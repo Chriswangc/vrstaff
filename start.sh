@@ -1,0 +1,373 @@
+#!/usr/bin/env bash
+# ============================================================
+# VRstaff 一键启动脚本
+# ============================================================
+# 用法:
+#   ./start.sh              # 启动全部（Neo4j + 后端 + 前端）
+#   ./start.sh start        # 同上
+#   ./start.sh stop         # 停止全部
+#   ./start.sh status       # 查看运行状态
+#   ./start.sh logs backend # 跟踪后端日志（frontend 同理）
+#   ./start.sh seed         # 强制重新导入知识图谱 + 向量数据
+#
+# 启动链路:
+#   环境检查 → .env 初始化 → Neo4j 容器(等健康) → Python venv
+#   → 依赖安装 → 数据种子(已导过则跳过) → 后端(等健康) → 前端
+# ============================================================
+
+set -u
+
+# ---------- 路径与常量 ----------
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+cd "$ROOT"
+
+RUN_DIR="$ROOT/.run"          # PID 文件目录
+LOG_DIR="$ROOT/logs"          # 日志目录
+mkdir -p "$RUN_DIR" "$LOG_DIR"
+
+NEO4J_CONTAINER="vrstaff-neo4j"
+BACKEND_PORT=8000
+FRONTEND_PORT=3000
+
+# ---------- 颜色输出 ----------
+CYAN='\033[0;36m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; RED='\033[0;31m'; NC='\033[0m'
+info() { echo -e "${CYAN}[INFO]${NC} $1"; }
+ok()   { echo -e "${GREEN}[ OK ]${NC} $1"; }
+warn() { echo -e "${YELLOW}[WARN]${NC} $1"; }
+err()  { echo -e "${RED}[FAIL]${NC} $1"; }
+
+# ---------- 工具函数 ----------
+
+# docker compose v2 优先，回退 v1
+compose() {
+    if docker compose version >/dev/null 2>&1; then
+        docker compose -f "$ROOT/docker/docker-compose.yml" "$@"
+    else
+        docker-compose -f "$ROOT/docker/docker-compose.yml" "$@"
+    fi
+}
+
+# 读取 venv 里的 python（Windows 与 Linux 路径不同）
+venv_python() {
+    if [ -f "$ROOT/backend/.venv/Scripts/python.exe" ]; then
+        echo "$ROOT/backend/.venv/Scripts/python.exe"
+    elif [ -f "$ROOT/backend/.venv/bin/python" ]; then
+        echo "$ROOT/backend/.venv/bin/python"
+    else
+        echo ""
+    fi
+}
+
+# 杀掉 PID 文件对应的进程（Windows 下用 taskkill 杀整棵进程树，避免残留子进程）
+kill_pid() {
+    local pidfile="$1"
+    [ -f "$pidfile" ] || return 0
+    local pid
+    pid=$(cat "$pidfile" 2>/dev/null || true)
+    if [ -n "${pid:-}" ] && kill -0 "$pid" 2>/dev/null; then
+        if command -v taskkill >/dev/null 2>&1; then
+            # Git Bash 里 // 前缀防止 MSYS 把 /PID 当路径转换
+            taskkill //F //T //PID "$pid" >/dev/null 2>&1 || kill "$pid" 2>/dev/null || true
+        else
+            kill "$pid" 2>/dev/null || true
+        fi
+    fi
+    rm -f "$pidfile"
+}
+
+# 等待某个 URL 返回 2xx/3xx
+wait_http() {
+    local url="$1" name="$2" timeout="${3:-60}"
+    local i=0
+    while [ $i -lt $timeout ]; do
+        if curl -s -o /dev/null -m 2 "$url"; then
+            return 0
+        fi
+        sleep 1
+        i=$((i + 1))
+    done
+    return 1
+}
+
+# ---------- 各启动步骤 ----------
+
+check_env_tools() {
+    info "检查环境依赖..."
+    local missing=0
+    command -v docker >/dev/null 2>&1 || { err "未找到 docker，请先安装 Docker Desktop"; missing=1; }
+    command -v python >/dev/null 2>&1 || { err "未找到 python，请先安装 Python 3.11+"; missing=1; }
+    command -v npm    >/dev/null 2>&1 || { err "未找到 npm，请先安装 Node.js 18+"; missing=1; }
+    command -v curl   >/dev/null 2>&1 || { err "未找到 curl"; missing=1; }
+    [ $missing -eq 1 ] && exit 1
+
+    # Docker Desktop 装了但没启动的情况（Windows 常见）
+    if ! docker info >/dev/null 2>&1; then
+        err "Docker 守护进程未运行，请先启动 Docker Desktop 后重试"
+        exit 1
+    fi
+    ok "docker / python / npm / curl 就绪"
+}
+
+ensure_env_file() {
+    if [ ! -f "$ROOT/backend/.env" ]; then
+        cp "$ROOT/backend/.env.example" "$ROOT/backend/.env"
+        warn "已从 .env.example 生成 backend/.env"
+    fi
+    # 加载 .env（脚本内读取 Neo4j 连接信息用）
+    set -a; # shellcheck disable=SC1091
+    source "$ROOT/backend/.env" 2>/dev/null || true
+    set +a
+
+    # 提醒填写真实 API Key（不阻断——健康检查/闲聊以外的功能才需要 LLM）
+    if grep -q "sk-your-api-key-here" "$ROOT/backend/.env" 2>/dev/null; then
+        warn "DEEPSEEK_API_KEY 还是占位符！请在 backend/.env 中填入真实 Key，否则对话功能不可用"
+    fi
+}
+
+start_neo4j() {
+    info "启动 Neo4j 容器..."
+    compose up -d neo4j
+
+    info "等待 Neo4j 健康检查通过（首次拉取镜像可能较慢）..."
+    local i=0
+    while [ $i -lt 120 ]; do
+        local status
+        status=$(docker inspect --format='{{.State.Health.Status}}' "$NEO4J_CONTAINER" 2>/dev/null || echo "starting")
+        if [ "$status" = "healthy" ]; then
+            ok "Neo4j 就绪 → http://localhost:7474 (neo4j/password)"
+            return 0
+        fi
+        # 每 10 秒提示一次，避免用户以为卡死
+        if [ $((i % 10)) -eq 0 ] && [ $i -gt 0 ]; then
+            info "  ...仍在等待 Neo4j（当前状态: $status，已等 ${i}s）"
+        fi
+        sleep 1
+        i=$((i + 1))
+    done
+    err "Neo4j 健康检查超时，查看日志: docker logs $NEO4J_CONTAINER"
+    exit 1
+}
+
+ensure_backend_venv() {
+    local PY
+    PY="$(venv_python)"
+    if [ -z "$PY" ]; then
+        info "创建 Python 虚拟环境 backend/.venv ..."
+        (cd "$ROOT/backend" && python -m venv .venv) || { err "创建 venv 失败"; exit 1; }
+        PY="$(venv_python)"
+    fi
+
+    # 依赖是否已装：用无缓存的方式探测一个关键包
+    if ! "$PY" -c "import fastapi, langgraph" >/dev/null 2>&1; then
+        info "安装后端依赖（首次安装含 torch/BGE-M3 相关库，可能需要较长时间）..."
+        "$PY" -m pip install --quiet -r "$ROOT/backend/requirements.txt" \
+            || { err "依赖安装失败，请检查网络或换国内 pip 源"; exit 1; }
+    fi
+    ok "后端 Python 环境就绪"
+}
+
+# 检查 Neo4j 里是否已有数据，没有才执行种子导入
+seed_if_needed() {
+    local force="${1:-false}"
+    local PY
+    PY="$(venv_python)"
+
+    if [ "$force" != "true" ]; then
+        info "检查知识图谱是否已导入数据..."
+        local count
+        count=$("$PY" - <<'PYEOF'
+import os, sys
+try:
+    from neo4j import GraphDatabase
+    d = GraphDatabase.driver(
+        os.environ.get("NEO4J_URI", "bolt://localhost:7687"),
+        auth=(os.environ.get("NEO4J_USER", "neo4j"),
+              os.environ.get("NEO4J_PASSWORD", "password")),
+    )
+    with d.session() as s:
+        rec = s.run("MATCH (n) RETURN count(n) AS c").single()
+        print(rec["c"])
+    d.close()
+except Exception:
+    print("-1")
+PYEOF
+)
+        if [ "$count" != "0" ] && [ "$count" != "-1" ]; then
+            ok "知识图谱已有 $count 个节点，跳过种子导入（强制重导: ./start.sh seed）"
+            return 0
+        fi
+    fi
+
+    info "导入知识图谱 + 向量数据（首次运行会下载 BGE-M3 模型，约 2GB，请耐心等待）..."
+    (cd "$ROOT/backend" && "$PY" -m data.seed_data) || {
+        err "数据导入失败，请确认 Neo4j 已启动"
+        exit 1
+    }
+    ok "数据导入完成"
+}
+
+start_backend() {
+    if curl -s -o /dev/null -m 2 "http://localhost:$BACKEND_PORT/api/health"; then
+        warn "端口 $BACKEND_PORT 已有服务在运行，跳过后端启动"
+        return 0
+    fi
+
+    local PY
+    PY="$(venv_python)"
+    info "启动后端 FastAPI (端口 $BACKEND_PORT)..."
+    (cd "$ROOT/backend" && exec "$PY" -m uvicorn app.main:app \
+        --host 0.0.0.0 --port $BACKEND_PORT) \
+        > "$LOG_DIR/backend.log" 2>&1 &
+    echo $! > "$RUN_DIR/backend.pid"
+
+    info "等待后端健康检查..."
+    if wait_http "http://localhost:$BACKEND_PORT/api/health" 60; then
+        ok "后端就绪 → http://localhost:$BACKEND_PORT/api/health"
+    else
+        err "后端启动超时，最近日志："
+        tail -n 20 "$LOG_DIR/backend.log" || true
+        exit 1
+    fi
+}
+
+start_frontend() {
+    if curl -s -o /dev/null -m 2 "http://localhost:$FRONTEND_PORT"; then
+        warn "端口 $FRONTEND_PORT 已有服务在运行，跳过前端启动"
+        return 0
+    fi
+
+    if [ ! -d "$ROOT/frontend/node_modules" ]; then
+        info "安装前端依赖 npm install ..."
+        (cd "$ROOT/frontend" && npm install) || { err "npm install 失败"; exit 1; }
+    fi
+
+    info "启动前端 Vite 开发服务器 (端口 $FRONTEND_PORT)..."
+    (cd "$ROOT/frontend" && exec npm run dev) > "$LOG_DIR/frontend.log" 2>&1 &
+    echo $! > "$RUN_DIR/frontend.pid"
+
+    if wait_http "http://localhost:$FRONTEND_PORT" 60; then
+        ok "前端就绪 → http://localhost:$FRONTEND_PORT"
+    else
+        err "前端启动超时，最近日志："
+        tail -n 20 "$LOG_DIR/frontend.log" || true
+        exit 1
+    fi
+}
+
+# ---------- 子命令 ----------
+
+cmd_start() {
+    echo "=============================================="
+    echo "  VRstaff 企业智能客服 — 一键启动"
+    echo "=============================================="
+    check_env_tools
+    ensure_env_file
+    start_neo4j
+    ensure_backend_venv
+    seed_if_needed false
+    start_backend
+    start_frontend
+
+    echo ""
+    echo "=============================================="
+    ok "全部服务已启动！"
+    echo "=============================================="
+    echo "  前端对话界面:  http://localhost:$FRONTEND_PORT"
+    echo "  后端 API:      http://localhost:$BACKEND_PORT/api/health"
+    echo "  Neo4j 浏览器:  http://localhost:7474  (neo4j/password)"
+    echo ""
+    echo "  查看日志:  ./start.sh logs backend | ./start.sh logs frontend"
+    echo "  停止全部:  ./start.sh stop"
+    echo "=============================================="
+    echo ""
+
+    # Ctrl+C 时清理后端/前端进程（Neo4j 容器保留，stop 时才停）
+    trap 'echo ""; info "正在停止后端/前端..."; kill_pid "$RUN_DIR/backend.pid"; kill_pid "$RUN_DIR/frontend.pid"; ok "已停止"; exit 0' INT TERM
+
+    info "按 Ctrl+C 停止后端与前端（Neo4j 容器保持运行）"
+    wait
+}
+
+cmd_stop() {
+    info "停止后端与前端..."
+    kill_pid "$RUN_DIR/backend.pid"
+    kill_pid "$RUN_DIR/frontend.pid"
+
+    info "停止 Neo4j 容器..."
+    compose stop neo4j >/dev/null 2>&1 || true
+    ok "全部已停止（数据卷保留，下次启动数据仍在）"
+}
+
+cmd_status() {
+    echo "================ 运行状态 ================"
+    # Neo4j
+    local neo_status
+    neo_status=$(docker inspect --format='{{.State.Health.Status}}' "$NEO4J_CONTAINER" 2>/dev/null || echo "未启动")
+    echo "Neo4j   : $neo_status"
+
+    # 后端
+    if curl -s -o /dev/null -m 2 "http://localhost:$BACKEND_PORT/api/health"; then
+        echo "后端    : 运行中 → http://localhost:$BACKEND_PORT"
+    else
+        echo "后端    : 未运行"
+    fi
+
+    # 前端
+    if curl -s -o /dev/null -m 2 "http://localhost:$FRONTEND_PORT"; then
+        echo "前端    : 运行中 → http://localhost:$FRONTEND_PORT"
+    else
+        echo "前端    : 未运行"
+    fi
+    echo "=========================================="
+}
+
+cmd_logs() {
+    local target="${1:-backend}"
+    local logfile="$LOG_DIR/$target.log"
+    if [ ! -f "$logfile" ]; then
+        err "日志文件不存在: $logfile"
+        exit 1
+    fi
+    info "跟踪 $target 日志（Ctrl+C 退出）..."
+    tail -n 50 -f "$logfile"
+}
+
+cmd_seed() {
+    check_env_tools
+    ensure_env_file
+    start_neo4j
+    ensure_backend_venv
+    seed_if_needed true
+}
+
+cmd_help() {
+    cat <<'EOF'
+VRstaff 一键启动脚本
+
+用法: ./start.sh [命令]
+
+命令:
+  start          启动全部服务（默认，可省略）
+  stop           停止全部服务（后端/前端进程 + Neo4j 容器）
+  status         查看各服务运行状态
+  logs <target>  跟踪日志，target = backend | frontend
+  seed           强制重新导入知识图谱 + 向量数据
+  help           显示本帮助
+
+首次运行说明:
+  1. 需要 Docker Desktop、Python 3.11+、Node.js 18+
+  2. 首次会在 backend/.env 生成配置，请填入 DEEPSEEK_API_KEY
+  3. 首次安装依赖 + 下载 BGE-M3 模型（约 2GB），耗时较长属正常
+EOF
+}
+
+# ---------- 入口 ----------
+case "${1:-start}" in
+    start) cmd_start ;;
+    stop)  cmd_stop ;;
+    status) cmd_status ;;
+    logs)  cmd_logs "${2:-backend}" ;;
+    seed)  cmd_seed ;;
+    help|--help|-h) cmd_help ;;
+    *) err "未知命令: $1（查看帮助: ./start.sh help）"; exit 1 ;;
+esac

@@ -1,0 +1,31 @@
+# ============================================================
+# VRstaff — 企业智能客服 Agent 系统
+# ============================================================
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+.env
+backend/data/
+backend/.venv/
+
+# 一键启动脚本产物
+logs/
+.run/
+
+# Node
+node_modules/
+dist/
+.vite/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db

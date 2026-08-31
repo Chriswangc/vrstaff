@@ -1,0 +1,147 @@
+"""
+================================================================
+模块名: main.py
+作用: FastAPI 应用入口 — 挂载所有路由 + 中间件 + 启动事件
+
+设计思路:
+  1. 为什么用 lifespan 而不是 @app.on_event？
+     → lifespan 是 FastAPI 推荐的异步生命周期管理方式，支持 async/await
+  2. 为什么单进程托管 API + 前端？
+     → Demo 简化部署，不需要 nginx 反向代理
+================================================================
+"""
+
+import os
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+
+from app.config import settings
+
+
+# ============================================================
+# 应用生命周期管理
+# ============================================================
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """
+    应用启动/关闭时的回调
+    
+    启动时:
+      - 确保数据目录存在
+      - 连接 Neo4j（延迟到首次使用，避免阻塞启动）
+      - 初始化 ChromaDB
+    关闭时:
+      - 清理资源（连接池等）
+    """
+    # 启动
+    data_dir = Path("./data")
+    data_dir.mkdir(exist_ok=True)
+    
+    chroma_dir = Path(settings.CHROMA_PERSIST_DIR)
+    chroma_dir.mkdir(parents=True, exist_ok=True)
+    
+    print(f"[VRstaff] 服务启动 -> http://{settings.HOST}:{settings.PORT}")
+    print(f"[VRstaff] Neo4j -> {settings.NEO4J_URI}")
+    print(f"[VRstaff] ChromaDB -> {settings.CHROMA_PERSIST_DIR}")
+    print(f"[VRstaff] SQLite -> {settings.SQLITE_PATH}")
+    
+    yield
+    
+    # 关闭
+    print("[VRstaff] 服务关闭")
+
+
+# ============================================================
+# FastAPI 应用实例
+# ============================================================
+
+app = FastAPI(
+    title="VRstaff — 企业智能客服 Agent 系统",
+    description="基于 LangGraph 的 9 Agent 智能客服系统",
+    version="1.0.0",
+    lifespan=lifespan,
+)
+
+# ============================================================
+# CORS 中间件 — 允许前端跨域访问
+# ============================================================
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # Demo 放宽限制，生产环境应指定具体域名
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+# ============================================================
+# 路由注册
+# ============================================================
+
+# 健康检查
+@app.get("/api/health")
+async def health_check():
+    """
+    健康检查端点
+
+    真实探测各组件连通性（而不是返回写死的 "connected"）：
+      - Neo4j: verify_connectivity() 做一次轻量握手
+      - ChromaDB: heartbeat() 确认客户端可用
+      - LLM: 检查 API Key 是否已配置
+    任一存储组件异常 → 整体状态 degraded
+    """
+    neo4j_status = "connected"
+    try:
+        from app.kg.queries import get_neo4j_driver
+        get_neo4j_driver().verify_connectivity()
+    except Exception as e:
+        neo4j_status = f"error: {type(e).__name__}"
+
+    chroma_status = "connected"
+    try:
+        import chromadb
+        chromadb.PersistentClient(path=settings.CHROMA_PERSIST_DIR).heartbeat()
+    except Exception as e:
+        chroma_status = f"error: {type(e).__name__}"
+
+    llm_status = "available" if settings.DEEPSEEK_API_KEY else "not_configured"
+
+    overall = (
+        "healthy"
+        if neo4j_status == "connected" and chroma_status == "connected"
+        else "degraded"
+    )
+
+    return {
+        "status": overall,
+        "neo4j": neo4j_status,
+        "chromadb": chroma_status,
+        "llm": llm_status,
+    }
+
+
+# 对话 API（延迟导入，避免循环依赖）
+from app.api import chat, conversation, feedback
+app.include_router(chat.router)
+app.include_router(conversation.router)
+app.include_router(feedback.router)
+
+
+# ============================================================
+# 直接运行入口
+# ============================================================
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(
+        "app.main:app",
+        host=settings.HOST,
+        port=settings.PORT,
+        reload=settings.DEBUG,
+    )
