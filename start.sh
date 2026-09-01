@@ -21,6 +21,34 @@ set -u
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"
 
+# ---------- Docker 镜像预拉取（绕过 credential helper 问题）----------
+# 问题: Git Bash 调用 docker.exe 拉镜像时，docker-credential-desktop
+#   可能不在有效 PATH 中，导致公共镜像拉取失败。
+# 解决: 预拉取镜像时用临时 DOCKER_CONFIG（不含 credsStore），
+#   compose up 时用正常配置（compose 插件可用），镜像已在本地不需要拉取。
+pull_image_if_needed() {
+    local image="$1"
+    if docker images "$image" --format "{{.Repository}}:{{.Tag}}" 2>/dev/null | grep -q "^${image}$"; then
+        return 0
+    fi
+    info "拉取镜像 $image ..."
+    local tmp_config
+    tmp_config=$(mktemp -d 2>/dev/null || echo "$RUN_DIR/docker_tmp")
+    mkdir -p "$tmp_config"
+    python -c "
+import json, os
+try:
+    cfg = json.load(open(os.path.expanduser('~/.docker/config.json'), encoding='utf-8'))
+except: cfg = {'auths': {}}
+cfg.pop('credsStore', None)
+json.dump(cfg, open('$tmp_config/config.json', 'w'), indent=2)
+" 2>/dev/null || echo '{"auths":{}}' > "$tmp_config/config.json"
+    DOCKER_CONFIG="$tmp_config" docker pull "$image" || {
+        warn "镜像拉取失败: $image（可能是网络问题，稍后 compose up 会重试）"
+    }
+    rm -rf "$tmp_config"
+}
+
 RUN_DIR="$ROOT/.run"          # PID 文件目录
 LOG_DIR="$ROOT/logs"          # 日志目录
 mkdir -p "$RUN_DIR" "$LOG_DIR"
@@ -126,11 +154,24 @@ ensure_env_file() {
 
 start_neo4j() {
     info "启动 Neo4j 容器..."
-    compose up -d neo4j
+    pull_image_if_needed "neo4j:5.25-community"
+    if ! compose up -d neo4j; then
+        err "docker compose up 失败。可能原因:"
+        err "  1. Docker Desktop 未运行 → 启动 Docker Desktop 后重试"
+        err "  2. 镜像拉取失败 → 检查网络或手动执行: docker pull neo4j:5.25-community"
+        err "  3. credential helper 缺失 → 已自动修复 PATH，如仍失败请重启 Docker Desktop"
+        exit 1
+    fi
 
     info "等待 Neo4j 健康检查通过（首次拉取镜像可能较慢）..."
     local i=0
     while [ $i -lt 120 ]; do
+        # 先检查容器是否存在（不存在说明启动失败）
+        if ! docker inspect "$NEO4J_CONTAINER" >/dev/null 2>&1; then
+            err "容器 $NEO4J_CONTAINER 不存在，启动失败"
+            err "查看错误: docker compose -f docker/docker-compose.yml up neo4j"
+            exit 1
+        fi
         local status
         status=$(docker inspect --format='{{.State.Health.Status}}' "$NEO4J_CONTAINER" 2>/dev/null || echo "starting")
         if [ "$status" = "healthy" ]; then
@@ -174,6 +215,7 @@ download_models_if_needed() {
 # 启动 Infinity 向量化服务（bge-m3 + bge-reranker）
 start_infinity() {
     info "启动 Infinity 向量化服务..."
+    pull_image_if_needed "michaelf34/infinity:latest"
     compose up -d infinity
 
     info "等待 Infinity 健康检查（首次加载模型可能较慢）..."
@@ -204,9 +246,11 @@ ensure_backend_venv() {
 
     # 依赖是否已装：用无缓存的方式探测一个关键包
     if ! "$PY" -c "import fastapi, langgraph" >/dev/null 2>&1; then
-        info "安装后端依赖（首次安装含 torch/BGE-M3 相关库，可能需要较长时间）..."
-        "$PY" -m pip install --quiet -r "$ROOT/backend/requirements.txt" \
-            || { err "依赖安装失败，请检查网络或换国内 pip 源"; exit 1; }
+        info "安装后端依赖（首次安装较慢，包含 chromadb/langgraph/rank_bm25 等库）..."
+        # 默认用清华源（国内快），如需官方源设 PIP_INDEX_URL 环境变量覆盖
+        local pip_index="${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}"
+        "$PY" -m pip install --quiet -i "$pip_index" -r "$ROOT/backend/requirements.txt" \
+            || { err "依赖安装失败，请检查网络或手动执行: cd backend && .venv/Scripts/python.exe -m pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple"; exit 1; }
     fi
     ok "后端 Python 环境就绪"
 }
@@ -303,7 +347,7 @@ start_frontend() {
 
 cmd_start() {
     echo "=============================================="
-    echo "  VRstaff 企业智能客服 — 一键启动"
+    echo "  VRstaff 企业智能员工 — 一键启动"
     echo "=============================================="
     check_env_tools
     ensure_env_file
