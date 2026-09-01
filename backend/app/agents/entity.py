@@ -1,12 +1,11 @@
 """
 ================================================================
 模块名: entity.py
-作用: 实体抽取 Agent — 从用户消息中抽取保险领域关键实体
+作用: 实体抽取 Agent — 从用户消息中抽取内部技术领域关键实体
 
-设计思路:
-  1. 实体抽取是 GraphRAG 检索的前置条件
-  2. 保险领域核心实体: 保险产品名/保障责任/错误码/条款名/部门/保单号/案件号
-  3. Entity Linking 将口语化表达映射到知识图谱规范实体（阈值 0.85）
+实体类型:
+  system(内部系统名) / feature(功能模块) / error_code(错误码)
+  / policy(运维制度) / department(团队) / ticket(工单)
 ================================================================
 """
 
@@ -18,45 +17,44 @@ from app.utils.llm import get_llm
 from app.retrieval.entity_linker import link_entities_batch
 
 
-ENTITY_SYSTEM_PROMPT = """你是一个保险领域实体抽取专家。从用户消息中抽取关键实体。
+ENTITY_SYSTEM_PROMPT = """你是一个企业内部技术领域的实体抽取专家。从用户消息中抽取关键实体。
 
 ## 实体类型
-- product: 保险产品名称（如"康宁终身重疾险"、"安心百万医疗"、"安行天下意外险"）
-- feature: 保障责任（如"重大疾病保障"、"住院医疗报销"、"意外身故伤残"）
-- error_code: 错误码（如"ERR-I1001"、"ERR-C4002"）
-- policy: 保险条款/政策（如"犹豫期"、"健康告知"、"免责条款"、"不可抗辩"）
-- department: 部门（如"理赔部"、"核保部"、"法务部"）
-- claim: 理赔相关（如"理赔材料"、"理赔进度"、"案件号 CLM-xxx"）
+- system: 内部系统/服务名称（如"订单中心"、"支付网关"、"用户中心"、"数据平台"）
+- feature: 系统功能模块（如"支付回调"、"订单状态机"、"权限校验"、"灰度发布"）
+- error_code: 错误码（如"ERR-SYS5001"、"ERR-DB3002"、"ERR-AUTH1001"）
+- policy: 运维制度/流程（如"发布管理制度"、"值班制度"、"权限申请流程"）
+- department: 技术团队（如"研发部"、"运维部"、"DBA 组"）
+- ticket: 工单相关（如"工单"、"TKT-2024001"、"工单进度"）
 
 ## 输出格式
 只返回 JSON 数组，不要其他内容：
-[{"type": "product", "value": "康宁终身重疾险"}, {"type": "error_code", "value": "ERR-I1001"}]
+[{"type": "system", "value": "支付网关"}, {"type": "error_code", "value": "ERR-SYS5001"}]
 
 ## 示例
-用户: "康宁终身重疾险投保时报 ERR-I1001 怎么办？"
-输出: [{"type": "product", "value": "康宁终身重疾险"}, {"type": "error_code", "value": "ERR-I1001"}]
+用户: "支付网关报 ERR-SYS5001 怎么处理？"
+输出: [{"type": "system", "value": "支付网关"}, {"type": "error_code", "value": "ERR-SYS5001"}]
 
-用户: "重疾理赔需要什么材料？"
-输出: [{"type": "claim", "value": "重疾理赔材料"}]
+用户: "订单系统的支付流程是怎样的？"
+输出: [{"type": "system", "value": "订单中心"}, {"type": "feature", "value": "支付流程"}]
 
-用户: "犹豫期内退保能退多少钱？"
-输出: [{"type": "policy", "value": "犹豫期"}]
+用户: "工单 TKT-2024001 处理到哪了？"
+输出: [{"type": "ticket", "value": "TKT-2024001"}]
 
-用户: "安心百万医疗的免赔额是多少？"
-输出: [{"type": "product", "value": "安心百万医疗险"}, {"type": "policy", "value": "免赔额"}]
+用户: "灰度发布怎么做？"
+输出: [{"type": "feature", "value": "灰度发布"}]
 
 ## 注意
-- 保险产品名通常含"险"字，注意完整抽取（如"康宁终身重大疾病保险"不要截断）
-- 错误码格式 ERR-字母+数字，注意大小写
-- 如果用户消息中没有明确实体，返回空数组 []
-- 理赔相关的关键词（报案/材料/进度/到账/复议）归为 claim 类型"""
+- 错误码格式 ERR-字母+数字，注意大小写完整抽取
+- 系统名通常是"XX中心/XX系统/XX网关/XX平台"
+- 没有明确实体时返回空数组 []"""
 
 
 class EntityExtractionAgent(BaseAgent):
     """实体抽取 Agent"""
 
     name = "entity_extraction"
-    description = "从用户消息中抽取保险领域关键实体，并链接到知识图谱"
+    description = "从用户消息中抽取内部技术领域实体，并链接到知识图谱"
 
     def __call__(self, state: AgentState) -> dict:
         user_message = ""
@@ -86,7 +84,6 @@ class EntityExtractionAgent(BaseAgent):
 
         self.log(f"原始实体: {raw_entities}")
 
-        # Entity Linking
         linked_entities = link_entities_batch(raw_entities, threshold=0.85)
 
         self.log(f"链接后实体: {[e.get('canonical', '?') for e in linked_entities]}")

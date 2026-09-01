@@ -179,7 +179,7 @@ class KnowledgeGraphBuilder:
         
         参数:
             relations: 关系列表，每条格式:
-                {"from": ("Product", "康宁终身重大疾病保险"), "to": ("Feature", "重大疾病保障"), "type": "HAS_FEATURE"}
+                {"from": ("Product", "支付网关"), "to": ("Feature", "支付回调"), "type": "HAS_FEATURE"}
         """
         with self.driver.session() as session:
             for rel in relations:

@@ -3,31 +3,44 @@
 模块名: text2cypher.py
 作用: 自然语言转 Cypher 查询 — 5 层安全防护
 
+状态: 预留/教学模块 — 当前主管线未接入（business/knowledge/troubleshoot/claim
+Agent 走 GraphRAG 双路检索，不走 Text2Cypher）。保留此模块供未来多跳查询场景
+和作为 Text2Cypher 安全工程的参考实现。
+
 设计思路:
   1. 为什么需要 Text2Cypher？
-     → 用户可能问"康宁重疾险有哪些保障责任"，这需要多跳图谱查询
+     → 用户可能问"支付网关有哪些功能模块"，这需要多跳图谱查询
      → 向量检索只能找到语义相似的文本，不能做关系推理
      → Text2Cypher 将自然语言转为 Cypher 查询，实现结构化推理
-  2. 为什么有 5 层安全防护？
-     → Cypher 注入风险：恶意用户可能通过 Prompt 注入执行危险的 Cypher
-     → 5 层防护确保数据库只读，不会被执行写操作
+  2. 5 层安全防护:
+     第 1 层: 节点标签白名单（只允许知识图谱中已定义的 8 种标签）
+     第 2 层: 禁止写操作关键字（CREATE/DELETE/SET/MERGE/...）
+     第 3 层: 必须以 MATCH 开头
+     第 4 层: 必须包含 RETURN
+     第 5 层: 长度限制（防止注入超长语句）
 ================================================================
 """
 
+import re
 from langchain_core.language_models import BaseChatModel
+from app.kg.schema import NodeLabel, RelationType
 
 
 # ============================================================
-# 第 1 层: 只读查询模板白名单
+# 第 1 层: 节点标签白名单 + 关系类型白名单
 # ============================================================
-# 只允许这些模板模式，其他一律拒绝
+# 生成 Cypher 时只能引用这些标签，防止恶意用户构造未知节点类型
+ALLOWED_LABELS = [
+    NodeLabel.PRODUCT, NodeLabel.FEATURE, NodeLabel.FAQ,
+    NodeLabel.ERROR_CODE, NodeLabel.POLICY, NodeLabel.DEPARTMENT,
+    NodeLabel.RESTRICTION, NodeLabel.PRICE_PLAN,
+]
 
-READONLY_TEMPLATES = [
-    "MATCH (n:{label} {{name: $name}}) RETURN n",
-    "MATCH (a:{label} {{name: $name}})-[r]->(b) RETURN b, type(r)",
-    "MATCH (a:{label} {{name: $name}})<-[r]-(b) RETURN b, type(r)",
-    "MATCH (a:{label} {{name: $name}})-[r]-(b) RETURN b, type(r)",
-    "MATCH (n) WHERE n.name CONTAINS $keyword RETURN n",
+ALLOWED_RELATIONS = [
+    RelationType.HAS_FEATURE, RelationType.HAS_FAQ, RelationType.HAS_RESTRICTION,
+    RelationType.HAS_PLAN, RelationType.CAUSES_ERROR, RelationType.RESOLVES,
+    RelationType.RELATES_TO, RelationType.GOVERNS, RelationType.APPLIES_TO,
+    RelationType.HANDLES, RelationType.RECOMMENDS, RelationType.REQUIRES,
 ]
 
 
@@ -38,16 +51,15 @@ def generate_cypher(
 ) -> str:
     """
     将自然语言问题转为只读 Cypher 查询
-    
+
     参数:
         llm: LLM 实例
         question: 用户自然语言问题
         schema_info: 知识图谱 Schema 描述（节点类型、关系类型）
-    
+
     返回:
         Cypher 查询字符串
     """
-    # 构建 Prompt
     prompt = f"""你是一个 Neo4j Cypher 查询生成器。根据用户问题生成只读 Cypher 查询。
 
 ## 知识图谱 Schema
@@ -63,27 +75,42 @@ def generate_cypher(
 {question}
 
 ## 生成的 Cypher 查询（只输出查询语句，不要其他内容）"""
-    
+
     response = llm.invoke(prompt)
     cypher = response.content.strip()
-    
+
     # 移除 markdown 代码块标记
     if cypher.startswith("```"):
         cypher = cypher.split("\n", 1)[1] if "\n" in cypher else cypher[3:]
         if cypher.endswith("```"):
             cypher = cypher[:-3]
-    
+
     return cypher.strip()
 
 
 def validate_cypher(cypher: str) -> tuple[bool, str]:
     """
-    第 2-5 层: Cypher 安全校验
-    
+    5 层 Cypher 安全校验
+
     返回:
         (is_valid, error_message)
     """
-    
+
+    # ============================================================
+    # 第 1 层: 节点标签白名单（只允许已定义的标签）
+    # ============================================================
+    # 提取 Cypher 中所有 :Label 形式的标签引用
+    label_pattern = re.compile(r':(\w+)')
+    found_labels = set(label_pattern.findall(cypher))
+    for label in found_labels:
+        # 排除关系类型（在 [] 中的）和变量名
+        if label not in ALLOWED_LABELS and label not in ALLOWED_RELATIONS:
+            # 检查是否是已知的函数名（如 toLower, count 等）
+            known_funcs = {"toLower", "toUpper", "count", "sum", "size",
+                          "collect", "distinct", "type", "labels", "keys"}
+            if label not in known_funcs:
+                return False, f"未授权的节点标签或关系类型: {label}"
+
     # ============================================================
     # 第 2 层: 禁止写操作关键字
     # ============================================================
@@ -91,42 +118,42 @@ def validate_cypher(cypher: str) -> tuple[bool, str]:
         "CREATE", "DELETE", "SET", "MERGE", "REMOVE", "DROP",
         "DETACH", "LOAD", "CALL", "FOREACH", "UNWIND",
     ]
-    
+
     cypher_upper = cypher.upper()
     for keyword in FORBIDDEN_KEYWORDS:
         if keyword in cypher_upper:
             return False, f"禁止的 Cypher 关键字: {keyword}"
-    
+
     # ============================================================
     # 第 3 层: 必须以 MATCH 开头
     # ============================================================
     if not cypher_upper.strip().startswith("MATCH"):
         return False, "Cypher 必须以 MATCH 开头"
-    
+
     # ============================================================
-    # 第 4 层: 必须以 RETURN 结尾
+    # 第 4 层: 必须包含 RETURN
     # ============================================================
     if "RETURN" not in cypher_upper:
         return False, "Cypher 必须包含 RETURN"
-    
+
     # ============================================================
     # 第 5 层: 长度限制（防止注入超长恶意语句）
     # ============================================================
     if len(cypher) > 1000:
         return False, "Cypher 查询过长（超过 1000 字符）"
-    
+
     return True, ""
 
 
 def execute_readonly_cypher(driver, cypher: str, params: dict = None) -> list[dict]:
     """
     执行只读 Cypher 查询
-    
+
     参数:
         driver: Neo4j 驱动
         cypher: 经过校验的 Cypher 查询
         params: 查询参数
-    
+
     返回:
         查询结果列表
     """
@@ -134,7 +161,7 @@ def execute_readonly_cypher(driver, cypher: str, params: dict = None) -> list[di
     is_valid, error = validate_cypher(cypher)
     if not is_valid:
         raise ValueError(f"Cypher 安全校验失败: {error}")
-    
+
     with driver.session() as session:
         result = session.run(cypher, params or {})
         return [dict(record) for record in result]

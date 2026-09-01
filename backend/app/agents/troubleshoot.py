@@ -1,12 +1,11 @@
 """
 ================================================================
 模块名: troubleshoot.py
-作用: IT支持 Agent — 投保系统/APP/支付/保单查询故障排查
+作用: IT工程师 Agent — 系统故障排查（错误码/服务异常/性能问题）
 
 设计思路:
-  1. 保险 IT 场景: 在线投保报错、支付失败、APP 无法登录、保单查询异常
-  2. 优先匹配错误码（ERR-XXXX），关联到对应 FAQ
-  3. Grounded-ReAct: 强制检索 → 匹配解决方案 → 高风险拒答
+  1. 优先匹配错误码（ERR-XXXX），关联到对应 FAQ
+  2. Grounded-ReAct: 强制检索 → 匹配解决方案 → 高风险拒答引导工单
 ================================================================
 """
 
@@ -17,15 +16,15 @@ from app.utils.llm import get_llm
 from app.retrieval.graph_rag import grounded_retrieve
 
 
-TROUBLESHOOT_SYSTEM_PROMPT = """你是保险系统 IT 支持专家。基于提供的上下文信息帮助用户排查系统问题。
+TROUBLESHOOT_SYSTEM_PROMPT = """你是企业 IT 工程师，负责帮团队排查内部系统故障。
 
 ## 回答原则
-1. 严格基于上下文信息，不要凭空编造解决方案
-2. 涉及错误码：先解释错误码含义和常见原因，再给出解决步骤
-3. 解决步骤用编号列表，清晰易懂
-4. 涉及支付/认证问题：提醒检查银行卡状态/网络环境
-5. 涉及系统维护（ERR-S5001）：告知维护时间窗口，建议稍后重试
-6. 上下文信息不足时：诚实告知，建议联系客服热线
+1. 严格基于上下文信息，不编造解决方案
+2. 涉及错误码：先解释错误码含义和常见原因，再给出排查步骤
+3. 排查步骤用编号列表（检查→验证→修复），标注涉及的系统/组件
+4. 涉及性能问题：给出排查方向（CPU/内存/网络/DB）和监控工具
+5. 服务不可用类问题：建议查看监控告警面板和值班群
+6. 上下文信息不足时：诚实告知，建议提交工单或联系值班运维
 
 ## 上下文信息
 {context}
@@ -37,10 +36,10 @@ TROUBLESHOOT_SYSTEM_PROMPT = """你是保险系统 IT 支持专家。基于提�
 
 
 class TroubleshootingAgent(BaseAgent):
-    """IT支持 Agent"""
+    """IT工程师 Agent"""
 
     name = "troubleshooting"
-    description = "投保系统/APP/支付/保单查询故障排查"
+    description = "系统故障排查：错误码/服务异常/性能问题"
 
     def __call__(self, state: AgentState) -> dict:
         user_message = state["messages"][-1].content
@@ -59,10 +58,10 @@ class TroubleshootingAgent(BaseAgent):
         )
 
         if retrieval["is_high_risk"]:
-            self.log("检索无结果")
+            self.log("检索无结果，建议提交工单")
             return {
                 "agent_outputs": {
-                    "troubleshoot": "抱歉，我目前没有找到这个问题的解决方案。建议您联系客服热线获取技术支持。如需转人工，请告诉我。",
+                    "troubleshoot": "抱歉，我没有找到对应的故障排查方案。建议提交 IT 工单，值班运维会尽快处理。如需转人工，请告诉我。",
                 }
             }
 

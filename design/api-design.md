@@ -1,8 +1,8 @@
-# API 设计文档（保险垂类）
+# API 设计文档（企业内部知识库）
 
 ## 概述
 
-基于 FastAPI 的 RESTful API，核心对话接口使用 SSE（Server-Sent Events）实现流式输出。安全合规信息（保险合同声明 / 理赔时效 / 投资风险 / 脱敏标记）通过 SSE 事件单独下发，便于前端高亮展示。
+基于 FastAPI 的 RESTful API，核心对话接口使用 SSE（Server-Sent Events）实现流式输出。安全合规信息（信息声明 / 工单时效 / 脱敏标记 / 保密提示）通过 SSE 事件单独下发，便于前端高亮展示。
 
 ---
 
@@ -20,7 +20,7 @@ Accept: text/event-stream
 
 ```json
 {
-  "message": "重疾理赔需要什么材料？",
+  "message": "支付网关报 ERR-SYS5001 怎么处理？",
   "conversation_id": "conv_abc123"  // 可选，不传则新建对话
 }
 ```
@@ -28,17 +28,17 @@ Accept: text/event-stream
 **响应**（SSE 流）：
 
 ```
-data: {"type": "token", "content": "重疾", "conversation_id": "conv_abc123"}
+data: {"type": "token", "content": "ERR-SYS5001", "conversation_id": "conv_abc123"}
 
-data: {"type": "token", "content": "理赔", "conversation_id": "conv_abc123"}
+data: {"type": "token", "content": "为", "conversation_id": "conv_abc123"}
 
-data: {"type": "token", "content": "需要", "conversation_id": "conv_abc123"}
+data: {"type": "token", "content": "支付网关", "conversation_id": "conv_abc123"}
 
 ...
 
 data: {"type": "done", "conversation_id": "conv_abc123", "message_id": "msg_xyz789"}
 
-data: {"type": "safety", "disclaimer": true, "claim_timeline": true, "sensitive_masked": false, "investment_risk": false}
+data: {"type": "safety", "disclaimer": true, "ticket_timeline": false, "sensitive_masked": false, "confidential_notice": true}
 ```
 
 **SSE 事件类型**：
@@ -48,31 +48,30 @@ data: {"type": "safety", "disclaimer": true, "claim_timeline": true, "sensitive_
 | `token` | 流式输出的文本片段 | `content`, `conversation_id` |
 | `done` | 回答完成 | `conversation_id`, `message_id` |
 | `error` | 发生错误 | `message` |
-| `safety` | 安全合规信息 | `disclaimer` (bool), `claim_timeline` (bool), `sensitive_masked` (bool), `investment_risk` (bool) |
+| `safety` | 安全合规信息 | `disclaimer` (bool), `ticket_timeline` (bool), `sensitive_masked` (bool), `confidential_notice` (bool) |
 | `role` | 当前回答对应的客服角色 | `name`, `badge`, `color` |
 | `thinking` | 思考链路步骤 | `step`, `label`, `desc` |
 | `transfer` | 建议转人工 | `reason`, `summary` |
 
-**`role` 字段取值**（保险垂类 7 角色）：
+**`role` 字段取值**（企业知识库 6 角色）：
 
 | role | name | badge | color |
 |------|------|-------|-------|
-| product | 保险销售 | 销 | #2563eb |
-| troubleshoot | IT支持 | 技 | #059669 |
-| order | 保单员 | 单 | #d97706 |
-| policy | 法务 | 法 | #475569 |
-| claim | 理赔员 | 赔 | #0891b2 |
+| knowledge | 知识管家 | 知 | #2563eb |
+| business | 业务专家 | 业 | #0891b2 |
+| troubleshoot | IT工程师 | 技 | #059669 |
+| claim | 工单专员 | 单 | #d97706 |
 | transfer | 接线员 | 线 | #dc2626 |
-| general | 机器人 | 机 | #7c3aed |
+| general | 小助手 | 助 | #7c3aed |
 
 **`safety` 字段对照 4 条安全规则**：
 
 | 字段 | 对应规则 | 含义 |
 |------|---------|------|
-| `disclaimer` | 规则 1 保险合同声明 | 是否追加了合同声明 |
-| `claim_timeline` | 规则 2 理赔时效提示 | 是否追加了理赔时效提示 |
+| `disclaimer` | 规则 1 信息声明 | 是否追加了"以最新技术文档和系统实际配置为准"声明 |
+| `ticket_timeline` | 规则 2 工单时效提示 | 是否追加了 P1 4h / P2 8h / 标准 2 工作日时效提示 |
 | `sensitive_masked` | 规则 3 敏感信息脱敏 | 是否执行了脱敏 |
-| `investment_risk` | 规则 4 投资风险提示 | 是否追加了投资风险提示 |
+| `confidential_notice` | 规则 4 保密提示 | 是否追加了"内部资料不得外传"保密提示 |
 
 **设计要点**：
 - 使用 `async generator` 实现 SSE 流式输出
@@ -95,9 +94,9 @@ GET /api/conversations
   "conversations": [
     {
       "id": "conv_abc123",
-      "title": "重疾理赔材料咨询",
-      "created_at": "2026-08-31T10:30:00",
-      "updated_at": "2026-08-31T10:30:45",
+      "title": "支付网关 ERR-SYS5001 排查",
+      "created_at": "2026-09-01T10:30:00",
+      "updated_at": "2026-09-01T10:30:45",
       "message_count": 3
     }
   ]
@@ -118,7 +117,6 @@ POST /api/conversations
 ```
 
 **请求体**（可选）：
-
 ```json
 {
   "title": "自定义标题"
@@ -131,7 +129,7 @@ POST /api/conversations
 {
   "id": "conv_new456",
   "title": "自定义标题",
-  "created_at": "2026-08-31T11:00:00"
+  "created_at": "2026-09-01T11:00:00"
 }
 ```
 
@@ -152,27 +150,27 @@ GET /api/conversations/{conversation_id}
 ```json
 {
   "id": "conv_abc123",
-  "title": "重疾理赔材料咨询",
-  "created_at": "2026-08-31T10:30:00",
-  "updated_at": "2026-08-31T10:30:45",
+  "title": "支付网关 ERR-SYS5001 排查",
+  "created_at": "2026-09-01T10:30:00",
+  "updated_at": "2026-09-01T10:30:45",
   "messages": [
     {
       "id": "msg_001",
       "role": "user",
-      "content": "重疾理赔需要什么材料？",
-      "created_at": "2026-08-31T10:30:00"
+      "content": "支付网关报 ERR-SYS5001 怎么处理？",
+      "created_at": "2026-09-01T10:30:00"
     },
     {
       "id": "msg_002",
       "role": "assistant",
-      "content": "重疾险理赔一般需要准备以下材料：1. 理赔申请书；2. 重大疾病确诊证明书（二级及以上医院出具）；3. 门诊/住院病历；4. 被保险人身份证；5. 受益人银行账户信息……\n\n> 理赔时效提示：简单案件 3-5 个工作日，常规 5-15 个工作日，复杂案件 30 日内核定。达成协议后 10 日内赔款到账。\n\n---\n以上信息仅供参考，具体保障内容、责任免除及理赔条件以保险合同条款为准。如有疑问，请联系您的保险顾问或拨打客服热线确认。",
+      "content": "ERR-SYS5001 为支付网关超时错误，建议按以下步骤排查：1. 检查支付网关实例健康状态；2. 确认下游银行通道是否正常；3. 查看限流计数是否触发 ERR-API2003；4. 必要时切流或重启实例。若 P1 紧急请提交工单升级。\n\n> 保密提示：以上内容涉及公司内部系统信息，仅供内部技术人员参考，不得外传或用于非工作用途。\n\n---\n以上信息仅供参考，请以最新技术文档和系统实际配置为准。如有疑问，请咨询对应系统的负责团队或提交工单确认。",
       "safety": {
         "disclaimer": true,
-        "claim_timeline": true,
+        "ticket_timeline": false,
         "sensitive_masked": false,
-        "investment_risk": false
+        "confidential_notice": true
       },
-      "created_at": "2026-08-31T10:30:30"
+      "created_at": "2026-09-01T10:30:30"
     }
   ]
 }
@@ -209,7 +207,7 @@ POST /api/feedback
 {
   "message_id": "msg_002",
   "rating": "up",  // "up" 或 "down"
-  "comment": "材料清单很详细"  // 可选
+  "comment": "排查步骤很清晰"  // 可选
 }
 ```
 
@@ -282,46 +280,74 @@ GET /api/health
 
 ## 典型对话示例
 
-### 示例 A：产品咨询（触发规则 1 + 规则 4）
+### 示例 A：知识查询（触发规则 1）
 
 **请求**：
 ```json
-{ "message": "康宁终身重疾险保哪些病？", "conversation_id": null }
+{ "message": "支付网关有哪些核心功能？", "conversation_id": null }
 ```
 
 **SSE 流**：
 ```
-data: {"type": "role", "name": "保险销售", "badge": "销", "color": "#2563eb"}
+data: {"type": "role", "name": "知识管家", "badge": "知", "color": "#2563eb"}
 data: {"type": "thinking", "step": "intent_recognition", "label": "意图识别", "desc": "分析您的问题类型"}
-data: {"type": "thinking", "step": "entity_extraction", "label": "信息提取", "desc": "提取关键保险实体"}
-data: {"type": "thinking", "step": "product_qa", "label": "产品查询", "desc": "检索保险产品知识库"}
-data: {"type": "token", "content": "康宁"}
-data: {"type": "token", "content": "终身"}
-data: {"type": "token", "content": "重大疾病保险"}
+data: {"type": "thinking", "step": "entity_extraction", "label": "信息提取", "desc": "提取关键系统/功能实体"}
+data: {"type": "thinking", "step": "knowledge_qa", "label": "知识查询", "desc": "检索内部系统知识库"}
+data: {"type": "token", "content": "支付"}
+data: {"type": "token", "content": "网关"}
+data: {"type": "token", "content": "核心功能包括……"}
 ...
-data: {"type": "token", "content": "提供 120 种重大疾病确诊即赔保障，按基本保额 100% 给付……"}
+data: {"type": "token", "content": "支付回调（接收渠道异步通知、幂等校验）、对账、渠道路由等。"}
 ...
 data: {"type": "done", "conversation_id": "conv_abc123", "message_id": "msg_001"}
-data: {"type": "safety", "disclaimer": true, "claim_timeline": false, "sensitive_masked": false, "investment_risk": false}
+data: {"type": "safety", "disclaimer": true, "ticket_timeline": false, "sensitive_masked": false, "confidential_notice": false}
 ```
 
-### 示例 B：理赔服务（触发规则 1 + 规则 2）
-
-见上文「流式对话」与「对话详情」示例：`disclaimer=true, claim_timeline=true`。
-
-### 示例 C：投资型产品（触发规则 1 + 规则 4）
+### 示例 B：业务流程（触发规则 1 + 规则 4）
 
 **请求**：
 ```json
-{ "message": "福禄年金险多少岁可以开始领钱？", "conversation_id": "conv_abc123" }
+{ "message": "订单支付流程是怎样的？", "conversation_id": "conv_abc123" }
 ```
 
-**安全事件**：
+**SSE 流**：
 ```
-data: {"type": "safety", "disclaimer": true, "claim_timeline": false, "sensitive_masked": false, "investment_risk": true}
+data: {"type": "role", "name": "业务专家", "badge": "业", "color": "#0891b2"}
+data: {"type": "thinking", "step": "intent_recognition", "label": "意图识别", "desc": "分析您的问题类型"}
+data: {"type": "thinking", "step": "entity_extraction", "label": "信息提取", "desc": "提取流程相关实体"}
+data: {"type": "thinking", "step": "business_process", "label": "业务流程", "desc": "检索业务流程与运维制度"}
+data: {"type": "token", "content": "订单"}
+data: {"type": "token", "content": "支付"}
+data: {"type": "token", "content": "流程如下：1. 订单中心创建订单（待支付）；2. 拉起支付网关调用渠道；3. 渠道扣款后异步回调支付网关；4. 支付回调幂等校验后回写订单状态机为已支付……"}
+...
+data: {"type": "done", "conversation_id": "conv_abc123", "message_id": "msg_002"}
+data: {"type": "safety", "disclaimer": true, "ticket_timeline": false, "sensitive_masked": false, "confidential_notice": true}
 ```
 
-回答末尾将包含投资风险提示："年金险……不保证收益，演示利益基于精算假设，过往业绩不代表未来表现。"
+回答末尾将包含信息声明与保密提示（因涉及内部系统流程）。
+
+### 示例 C：故障排查（触发规则 1 + 规则 4）
+
+**请求**：
+```json
+{ "message": "支付网关报 ERR-SYS5001 怎么处理？", "conversation_id": "conv_abc123" }
+```
+
+**SSE 流**：
+```
+data: {"type": "role", "name": "IT工程师", "badge": "技", "color": "#059669"}
+data: {"type": "thinking", "step": "intent_recognition", "label": "意图识别", "desc": "分析您的问题类型"}
+data: {"type": "thinking", "step": "entity_extraction", "label": "信息提取", "desc": "提取错误码与系统实体"}
+data: {"type": "thinking", "step": "troubleshooting", "label": "故障排查", "desc": "检索错误码与排障知识"}
+data: {"type": "token", "content": "ERR-SYS5001"}
+data: {"type": "token", "content": "为"}
+data: {"type": "token", "content": "支付网关超时错误，建议排查：1. 检查实例健康；2. 确认下游通道；3. 查看限流；4. 必要时切流重启。P1 紧急请提工单升级。"}
+...
+data: {"type": "done", "conversation_id": "conv_abc123", "message_id": "msg_003"}
+data: {"type": "safety", "disclaimer": true, "ticket_timeline": false, "sensitive_masked": false, "confidential_notice": true}
+```
+
+回答末尾将包含信息声明与保密提示（因涉及内部系统架构）。
 
 ---
 
@@ -383,9 +409,9 @@ export async function sendMessage(
         } else if (data.type === 'safety') {
           onSafety?.({
             disclaimer: data.disclaimer,
-            claimTimeline: data.claim_timeline,
+            ticketTimeline: data.ticket_timeline,
             sensitiveMasked: data.sensitive_masked,
-            investmentRisk: data.investment_risk,
+            confidentialNotice: data.confidential_notice,
           })
         } else if (data.type === 'error') {
           onError(data.message)

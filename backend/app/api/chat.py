@@ -40,16 +40,15 @@ class ChatRequest(BaseModel):
 
 
 # ============================================================
-# 意图 → 客服角色 映射（保险垂类，口语化角色名）
+# 意图 → 客服角色 映射（企业内部知识库，6 角色）
 # ============================================================
 ROLE_MAP = {
-    "product":      {"name": "保险销售", "badge": "销", "color": "#2563eb"},
-    "troubleshoot": {"name": "IT支持",   "badge": "技", "color": "#059669"},
-    "order":        {"name": "保单员",   "badge": "单", "color": "#d97706"},
-    "policy":       {"name": "法务",     "badge": "法", "color": "#475569"},
-    "claim":        {"name": "理赔员",   "badge": "赔", "color": "#0891b2"},
-    "transfer":     {"name": "接线员",   "badge": "线", "color": "#dc2626"},
-    "general":      {"name": "机器人",   "badge": "机", "color": "#7c3aed"},
+    "knowledge":     {"name": "知识管家", "badge": "知", "color": "#2563eb"},
+    "business":      {"name": "业务专家", "badge": "业", "color": "#0891b2"},
+    "troubleshoot":  {"name": "IT工程师", "badge": "技", "color": "#059669"},
+    "claim":         {"name": "工单专员", "badge": "单", "color": "#d97706"},
+    "transfer":      {"name": "接线员",   "badge": "线", "color": "#dc2626"},
+    "general":       {"name": "小助手",   "badge": "助", "color": "#7c3aed"},
 }
 
 
@@ -58,12 +57,11 @@ ROLE_MAP = {
 # ============================================================
 STEP_INFO = {
     "intent_recognition":   {"label": "意图识别", "desc": "分析您的问题类型"},
-    "entity_extraction":    {"label": "信息提取", "desc": "提取关键保险实体"},
-    "product_qa":           {"label": "产品查询", "desc": "检索保险产品知识库"},
-    "troubleshooting":      {"label": "故障匹配", "desc": "匹配系统解决方案"},
-    "order_account":        {"label": "保单查询", "desc": "查询保单服务信息"},
-    "policy_compliance":    {"label": "条款解读", "desc": "检索保险条款原文"},
-    "claim_agent":          {"label": "理赔处理", "desc": "匹配理赔流程与材料"},
+    "entity_extraction":    {"label": "信息提取", "desc": "提取关键实体"},
+    "knowledge_agent":      {"label": "知识检索", "desc": "检索系统文档与配置"},
+    "business_agent":       {"label": "业务分析", "desc": "检索业务流程文档"},
+    "troubleshooting":      {"label": "故障匹配", "desc": "匹配故障排查方案"},
+    "claim_agent":          {"label": "工单处理", "desc": "匹配工单流程"},
     "safety_compliance":    {"label": "安全审核", "desc": "合规与脱敏检查"},
     "answer_fusion":        {"label": "组织回复", "desc": "整合并生成回答"},
     "general_conversation": {"label": "对话处理", "desc": "理解并生成回复"},

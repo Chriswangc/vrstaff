@@ -1,28 +1,27 @@
-# VRstaff — 保险智能客服 Agent 系统
+# VRstaff — 企业知识库智能助手
 
-基于 SDD（Specification-Driven Development）方法论构建的**保险垂类**智能客服 Agent 系统 Demo。覆盖重疾 / 医疗 / 意外 / 寿险 / 年金 / 万能六大险种及理赔全流程。
+基于 SDD（Specification-Driven Development）方法论构建的**企业内部知识库**智能助手 Agent 系统 Demo。面向公司内部技术团队，聚焦三大高频需求：**系统故障排查**（错误码 / 排查步骤 / 应急预案）、**业务流程了解**（订单支付 / 权限申请 / 灰度发布）、**工单服务**（提交 / 进度 / 时效）。
 
 ## 核心架构
 
 ```
-用户 → Vue3 前端 (SSE) → FastAPI → LangGraph (10 Agent) → GraphRAG (Neo4j + ChromaDB) → DeepSeek LLM
+用户 → React 前端 (SSE) → FastAPI → LangGraph (9 Agent) → GraphRAG (Neo4j + ChromaDB) → DeepSeek LLM
 ```
 
-- **7 大意图**：产品咨询 / 系统故障 / 保单服务 / 条款咨询 / 理赔服务（新增）/ 转人工 / 闲聊
-- **8 类知识节点 × 12 种关系**：保险产品、保障责任、投保限制、保费、保险条款、错误码、FAQ、部门（共 85 条领域数据：20 产品 / 38 FAQ / 15 错误码 / 10 条款）
-- **4 条安全规则**：保险合同声明 + 理赔时效提示 + 敏感信息脱敏 + 投资风险提示（纯规则引擎，100% 覆盖）
+- **6 大意图**：知识查询 / 业务流程 / 故障排查 / 工单服务 / 转人工 / 闲聊
+- **8 类知识节点 × 12 种关系**：内部系统、系统功能、系统限制、SLA 等级、运维制度、错误码、FAQ、技术团队（共 83 条领域数据：20 系统 / 38 FAQ / 15 错误码 / 10 制度）
+- **4 条安全规则**：信息声明 + 工单时效提示 + 敏感信息脱敏 + 保密提示（纯规则引擎，100% 覆盖）
 
-## 7 大核心场景
+## 6 大核心场景
 
 | 场景 | 意图 | 客服角色 | 典型问法 |
 |------|------|---------|---------|
-| 产品咨询 | product | 保险销售（销） | "康宁终身重疾险保哪些病？" |
-| 系统故障 | troubleshoot | IT支持（技） | "投保提示 ERR-I1001 怎么办？" |
-| 保单服务 | order | 保单员（单） | "如何变更受益人？" |
-| 条款咨询 | policy | 法务（法） | "犹豫期内退保能退多少钱？" |
-| 理赔服务 | claim | 理赔员（赔） | "重疾理赔需要什么材料？" |
+| 知识查询 | knowledge | 知识管家（知） | "支付网关有哪些核心功能？" |
+| 业务流程 | business | 业务专家（业） | "订单支付流程是怎样的？" |
+| 故障排查 | troubleshoot | IT工程师（技） | "支付网关报 ERR-SYS5001 怎么处理？" |
+| 工单服务 | claim | 工单专员（单） | "工单 TKT-2024001 处理得怎么样了？" |
 | 转人工 | transfer | 接线员（线） | "转人工" |
-| 闲聊 | general | 机器人（机） | "你好" |
+| 闲聊 | general | 小助手（助） | "你好" |
 
 ## 快速开始
 
@@ -90,10 +89,10 @@ npm run dev
 VRstaff/
 ├── specs/              # 规约文档（需求 / Agent / 安全 / 评估金标集）
 ├── design/             # 设计文档（架构 / 知识图谱 / API）
-├── backend/            # Python 后端 (FastAPI + LangGraph，10 Agent)
-│   ├── app/agents/     #   意图/实体/产品/故障/保单/条款/理赔/安全/融合/闲聊
-│   └── data/mock/      #   保险领域数据（产品/FAQ/错误码/条款）
-├── frontend/           # Vue3 前端（思考链路 + 角色徽标）
+├── backend/            # Python 后端 (FastAPI + LangGraph，9 Agent)
+│   ├── app/agents/     #   意图/实体/知识/业务/故障/工单/安全/融合/闲聊
+│   └── data/mock/      #   企业知识库数据（系统/FAQ/错误码/制度）
+├── frontend/           # React 前端（思考链路 + 角色徽标）
 └── docker/             # Docker Compose 配置
 ```
 
@@ -101,11 +100,11 @@ VRstaff/
 
 | 层级 | 技术 |
 |------|------|
-| LLM | DeepSeek API |
-| Agent 编排 | LangGraph（StateGraph，10 Agent） |
+| 前端 | React 18 + Ant Design 5 + Zustand + TypeScript + Vite |
+| 后端 | Python + FastAPI |
+| Agent 编排 | LangGraph（StateGraph，9 Agent） |
 | 向量数据库 | ChromaDB |
 | 图数据库 | Neo4j |
 | 嵌入模型 | BGE-M3 |
-| 后端 | FastAPI + Python |
-| 前端 | Vue3 + Element Plus |
-| 评估 | RAGAS + 金标集（57 用例 / 7 场景） |
+| LLM | DeepSeek API |
+| 评估 | RAGAS + 金标集（48 用例 / 6 场景） |

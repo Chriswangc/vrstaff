@@ -1,0 +1,123 @@
+# VRstaff — 企业知识库智能助手
+
+## 项目概述
+
+基于 SDD（Specification-Driven Development）方法论构建的企业内部知识库智能助手 Demo。9 个 Agent 通过 LangGraph StateGraph 编排，GraphRAG 双路检索（Neo4j + ChromaDB），4 条安全合规规则，48 条黄金评估集。
+
+## 目录结构
+
+```
+VRstaff/
+├── specs/            # SDD 规约（需求/Agent/安全/黄金评估集）
+├── design/           # SDD 设计（架构/图谱Schema/API）
+├── backend/
+│   ├── app/
+│   │   ├── agents/     # 9 个 Agent（意图/实体/知识/业务/故障/工单/安全/融合/闲聊）
+│   │   ├── graph/      # LangGraph State + 条件路由
+│   │   ├── kg/         # Neo4j Schema/建图/查询
+│   │   ├── retrieval/  # ChromaDB/Embedder/EntityLink/Text2Cypher/GraphRAG
+│   │   ├── api/        # FastAPI SSE 对话 + 对话历史 + 反馈
+│   │   ├── evaluation/ # 4 层评估 + Runner
+│   │   └── utils/      # LLM 封装 + 敏感信息脱敏
+│   ├── data/mock/      # 企业知识库数据（系统20/FAQ38/错误码15/制度10）
+│   ├── data/seed_data.py  # 一键导入 Neo4j + ChromaDB
+│   └── tests/
+├── frontend/src/     # React 18 + Ant Design 5 + Zustand + TypeScript
+├── docker/           # docker-compose.yml（Neo4j）
+└── start.sh          # 一键启动脚本
+```
+
+> 注：React 组件在 `frontend/src/components/*.tsx`，store 在 `frontend/src/stores/*.ts` (Zustand)。
+
+## 常用命令
+
+```bash
+./start.sh                    # 启动全部（Neo4j + 后端 + 前端）
+./start.sh stop               # 停止全部
+./start.sh status             # 查看运行状态
+./start.sh logs backend       # 跟踪后端日志（frontend 同理）
+./start.sh seed               # 强制重新导入知识图谱 + 向量数据
+
+# 手动后端
+cd backend && python -m app.main
+
+# 手动前端
+cd frontend && npm run dev
+
+# 评估
+cd backend && python -m app.evaluation.runner --dry-run   # 只验结构
+cd backend && python -m app.evaluation.runner --limit 5    # 快速冒烟
+
+# 测试
+cd backend && pytest tests/
+```
+
+## 架构边界
+
+- **四层架构**: Frontend (React SSE) → API (FastAPI) → Agent (LangGraph) → Data (Neo4j + ChromaDB + SQLite)
+- **6 意图分类**: knowledge / business / troubleshoot / claim / transfer / general
+- **6 客服角色**: 知识管家（知）/ 业务专家（业）/ IT工程师（技）/ 工单专员（单）/ 接线员（线）/ 小助手（助）
+- **意图→Agent 路由** (`graph/router.py`): 4 个业务 Agent → 强制收敛到 Safety → Fusion；闲聊跳过 Safety
+- **领域无关的管线**: LangGraph 编排、GraphRAG 检索、安全层规则引擎、评估框架不随领域变化
+
+## 关键约定
+
+### 1. 角色名三处同步（改一处必须改三处）
+
+后端 `api/chat.py` 的 `ROLE_MAP` ↔ 前端 `ThinkingProcess.tsx` 的 `roleFromIntent` ↔ 前端 `stores/chat.ts` 的 `currentRole` 默认值。
+
+### 2. seed_data.py 关系字符串精确匹配
+
+`create_relations` 中的 FAQ 名称必须与 `faqs.json` 的 `question` 字段**完全一致**（Neo4j 用 name 属性做 MERGE 关联）。修改 FAQ 时同步检查 seed_data.py。
+
+### 3. Neo4j 驱动是进程级单例
+
+`kg/queries.py` 的 `get_neo4j_driver()` 返回全局单例。检索路径（`graph_rag.py`、`entity_linker.py`）中**不可** `close()` 驱动。
+
+### 4. 安全层是纯规则引擎
+
+`agents/safety.py` 不调用 LLM，4 条规则全部确定性：
+1. 信息声明（所有业务回答："以最新技术文档和系统实际配置为准"）
+2. 工单时效提示（claim 意图：P1 紧急 4h / P2 优先 8h / 标准 2 工作日）
+3. 敏感信息脱敏（手机号/身份证/银行卡正则）
+4. 保密提示（关键词触发：内部系统/架构设计/部署拓扑/IP地址/数据库配置/密钥/生产环境/内网）
+
+### 5. 注释规范
+
+每个 Python 模块顶部用中文 docstring 说明"为什么这样设计"（设计思路 1/2/3），便于学习 Agent 开发全链路。
+
+## 环境配置
+
+- `backend/.env`（从 `.env.example` 复制）：必须配置 `DEEPSEEK_API_KEY`
+- Neo4j: Docker 容器 `vrstaff-neo4j`，bolt://localhost:7687，neo4j/password
+- ChromaDB: 嵌入式，数据在 `backend/data/chroma_db/`
+- SQLite: `backend/data/conversations.db`（零配置）
+- LLM: DeepSeek API（兼容 OpenAI SDK），模型 `deepseek-chat`
+- Embedding: BGE-M3（智源，1024 维，首次运行下载约 2GB）
+
+## 技术栈
+
+| 层级 | 技术 |
+|------|------|
+| LLM | DeepSeek API |
+| Embedding | BGE-M3 (sentence-transformers) |
+| Agent 编排 | LangGraph + LangChain |
+| 向量数据库 | ChromaDB (嵌入式) |
+| 图数据库 | Neo4j 5.x (Docker) |
+| 后端 | Python 3.11 + FastAPI |
+| 前端 | React 18 + Ant Design 5 + Zustand + TypeScript + Vite |
+| 持久化 | SQLite |
+| 评估 | RAGAS + 自定义规则引擎 |
+| 容器 | Docker Compose |
+
+## 改领域时的 Checklist
+
+管线机制不动，只需改这些：
+1. `data/mock/*.json` 4 个文件
+2. `data/seed_data.py`（features/restrictions/price_plans/departments/relations）
+3. `agents/*.py` 的 Prompt 文案（角色名 + few-shot 示例）
+4. `api/chat.py` 的 `ROLE_MAP` + `STEP_INFO`
+5. 前端 `ThinkingProcess.tsx` 的 `roleFromIntent` + `stores/chat.ts` 的 `currentRole`
+6. `specs/` + `design/` 全部文档同步
+7. `agents/safety.py` 的安全规则文案 + 关键词
+8. `graph/router.py` 的 `route_after_entity` 的 `agent_map`（如果增减 Agent）

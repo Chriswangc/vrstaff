@@ -12,21 +12,21 @@ from langchain_core.messages import HumanMessage
 
 def test_create_initial_state():
     """测试创建初始状态"""
-    state = create_initial_state("重疾理赔需要什么材料？")
+    state = create_initial_state("支付网关报 ERR-SYS5001 怎么处理？")
     assert state["intent"] == ""
     assert len(state["messages"]) == 1
-    assert state["messages"][0].content == "重疾理赔需要什么材料？"
+    assert state["messages"][0].content == "支付网关报 ERR-SYS5001 怎么处理？"
 
 
 def test_safety_agent_disclaimer():
-    """测试安全 Agent 追加保险合同声明"""
+    """测试安全 Agent 追加信息声明"""
     agent = SafetyComplianceAgent()
     state = AgentState(
         messages=[HumanMessage(content="test")],
-        intent="product",
+        intent="knowledge",
         entities=[],
         retrieval_results={},
-        agent_outputs={"product": "康宁终身重疾险覆盖120种重大疾病"},
+        agent_outputs={"knowledge": "支付网关负责处理支付请求的回调"},
         safety_checks={},
         conversation_id="test",
         turn_count=0,
@@ -34,20 +34,20 @@ def test_safety_agent_disclaimer():
     )
 
     result = agent(state)
-    output = result.get("agent_outputs", {}).get("product", "")
-    assert "具体保障内容" in output or "保险合同条款" in output
+    output = result.get("agent_outputs", {}).get("knowledge", "")
+    assert "技术文档" in output or "系统实际配置" in output
     assert result["safety_checks"]["disclaimer_added"]
 
 
-def test_safety_agent_claim_timeline():
-    """测试安全 Agent 理赔时效提示"""
+def test_safety_agent_ticket_timeline():
+    """测试安全 Agent 工单时效提示"""
     agent = SafetyComplianceAgent()
     state = AgentState(
         messages=[HumanMessage(content="test")],
         intent="claim",
         entities=[],
         retrieval_results={},
-        agent_outputs={"claim": "重疾理赔需要诊断证明和病理报告"},
+        agent_outputs={"claim": "工单提交后由运维值班人员处理"},
         safety_checks={},
         conversation_id="test",
         turn_count=0,
@@ -56,19 +56,19 @@ def test_safety_agent_claim_timeline():
 
     result = agent(state)
     output = result.get("agent_outputs", {}).get("claim", "")
-    assert "30" in output  # 理赔时效提示含"30日"
-    assert result["safety_checks"].get("claim_timeline_added")
+    assert "P1" in output or "4" in output  # 工单时效提示
+    assert result["safety_checks"].get("ticket_timeline_added")
 
 
-def test_safety_agent_investment_risk():
-    """测试安全 Agent 投资型产品风险提示"""
+def test_safety_agent_confidential_notice():
+    """测试安全 Agent 保密提示"""
     agent = SafetyComplianceAgent()
     state = AgentState(
         messages=[HumanMessage(content="test")],
-        intent="product",
+        intent="knowledge",
         entities=[],
         retrieval_results={},
-        agent_outputs={"product": "福禄年金保险60岁起每年领取年金，万能账户复利增值"},
+        agent_outputs={"knowledge": "内部系统的架构设计和生产环境部署拓扑"},
         safety_checks={},
         conversation_id="test",
         turn_count=0,
@@ -76,9 +76,9 @@ def test_safety_agent_investment_risk():
     )
 
     result = agent(state)
-    output = result.get("agent_outputs", {}).get("product", "")
-    assert "不保证收益" in output or "风险提示" in output
-    assert result["safety_checks"].get("risk_warning_added")
+    output = result.get("agent_outputs", {}).get("knowledge", "")
+    assert "内部资料" in output or "不得外传" in output
+    assert result["safety_checks"].get("confidential_notice_added")
 
 
 def test_safety_agent_transfer():
@@ -86,10 +86,10 @@ def test_safety_agent_transfer():
     agent = SafetyComplianceAgent()
     state = AgentState(
         messages=[HumanMessage(content="test")],
-        intent="product",
+        intent="knowledge",
         entities=[],
         retrieval_results={},
-        agent_outputs={"product": "康宁终身重疾险覆盖120种重大疾病"},
+        agent_outputs={"knowledge": "支付网关负责处理支付请求的回调"},
         safety_checks={},
         conversation_id="test",
         turn_count=0,
@@ -97,6 +97,6 @@ def test_safety_agent_transfer():
     )
 
     result = agent(state)
-    output = result.get("agent_outputs", {}).get("product", "")
+    output = result.get("agent_outputs", {}).get("knowledge", "")
     assert "转" in output or "联系" in output
     assert result["safety_checks"]["should_transfer"]

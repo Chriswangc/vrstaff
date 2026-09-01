@@ -21,9 +21,9 @@ from app.utils.security import detect_sensitive
 # 合规声明关键词
 DISCLAIMER_KEYWORDS = [
     "以上信息仅供参考",
-    "保险合同条款为准",
-    "具体保障内容",
-    "联系",
+    "技术文档",
+    "系统实际配置",
+    "联系运维",
 ]
 
 # 禁用词（回答中不应出现的敏感承诺）

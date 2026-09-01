@@ -3,18 +3,11 @@
 模块名: safety.py
 作用: 安全合规 Agent — 纯规则引擎，不依赖 LLM
 
-设计思路:
-  1. 为什么是纯规则引擎？
-     → LLM 不能自己监督自己——如果让 LLM 做安全检查，
-        它可能"忘记"追加免责声明或"偷懒"跳过脱敏
-     → 规则引擎是确定性的，100% 可预测，不会出现随机遗漏
-  2. 保险行业 4 条强制规则:
-     (1) 保险合同声明: 产品类回答强制追加"具体保障以保险合同条款为准"
-     (2) 理赔时效提示: 理赔类回答追加"简单案件3-5天，30日内核定"的监管标准
-     (3) 敏感信息脱敏: 手机号/身份证/银行卡自动打码（保险场景高频需要）
-     (4) 投资风险提示: 投资型产品（年金/万能/分红）回答追加"不保证收益"风险提示
-  3. 为什么是强制收敛点？
-     → 所有业务分支必须经过此节点，架构级别保证安全
+4 条规则（企业内部知识库场景）:
+  1. 信息声明: 所有业务回答追加"以最新技术文档为准"
+  2. 工单时效提示: claim 意图回答追加 SLA 时效
+  3. 敏感信息脱敏: 手机号/身份证/银行卡自动打码
+  4. 保密提示: 内部系统涉密关键词触发"内部资料不得外传"
 ================================================================
 """
 
@@ -24,37 +17,37 @@ from app.utils.security import mask_sensitive, detect_sensitive
 
 
 # ============================================================
-# 保险专用合规声明模板
+# 声明模板（企业内部知识库场景）
 # ============================================================
 
-# 规则 1: 保险合同声明（产品/条款类回答）
-DISCLAIMER_INSURANCE = "\n\n---\n以上信息仅供参考，具体保障内容、责任免除及理赔条件以保险合同条款为准。如有疑问，请联系您的保险顾问或拨打客服热线确认。"
+# 规则 1: 信息声明
+DISCLAIMER = "\n\n---\n以上信息仅供参考，具体以最新技术文档和系统实际配置为准。如有疑问，请联系运维或对应系统负责人。"
 
-# 规则 2: 理赔时效提示（理赔类回答）
-CLAIM_TIMELINE_NOTICE = "\n\n> 理赔时效提示：简单案件 3-5 个工作日，常规 5-15 个工作日，复杂案件 30 日内核定。达成协议后 10 日内赔款到账。"
+# 规则 2: 工单时效提示
+TICKET_TIMELINE_NOTICE = "\n\n> 工单时效：P1 紧急 4 小时内响应，P2 优先 8 小时内响应，普通工单 2 个工作日内处理。"
 
 # 规则 3: 转人工提示
-TRANSFER_HINT = "\n\n> 如需进一步帮助，请联系理赔专员或拨打客服热线，我们将为您安排专人服务。"
+TRANSFER_HINT = "\n\n> 如需进一步帮助，请联系 IT 服务台（内部热线 6000），我们将为您安排专人支持。"
 
-# 规则 4: 投资型产品风险提示
-INVESTMENT_RISK_WARNING = "\n\n> 风险提示：保险产品中的分红、万能账户结算利率及投连单位价值均为非保证。过往业绩不代表未来表现。购买前请充分了解风险，根据自身风险承受能力谨慎投保。"
+# 规则 4: 保密提示（内部系统涉密内容）
+CONFIDENTIAL_NOTICE = "\n\n> 保密提醒：以上内容涉及公司内部系统信息，仅限内部团队使用，不得外传。"
 
 # 隐私保护提示
-PRIVACY_NOTICE = "\n\n> 已自动隐藏您的敏感信息，保障您的隐私安全。"
+PRIVACY_NOTICE = "\n\n> 已自动隐藏您的敏感信息。"
 
-# 投资型产品关键词（用于规则 4 触发判断）
-INVESTMENT_KEYWORDS = ["年金", "万能", "分红", "投连", "投资", "收益", "结算利率", "保底利率"]
+# 保密关键词（用于规则 4 触发判断）
+CONFIDENTIAL_KEYWORDS = ["内部系统", "架构设计", "部署拓扑", "IP 地址", "数据库配置", "密钥", "生产环境", "内网"]
 
 
 class SafetyComplianceAgent(BaseAgent):
     """
     安全合规 Agent — 强制收敛点
 
-    纯规则引擎，不调用 LLM。所有逻辑确定性可预测。
+    纯规则引擎，不调用 LLM，所有逻辑确定性可预测。
     """
 
     name = "safety_compliance"
-    description = "纯规则引擎：保险合同声明 + 理赔时效 + 脱敏 + 投资风险提示"
+    description = "纯规则引擎：信息声明 + 工单时效 + 脱敏 + 保密提示"
 
     def __call__(self, state: AgentState) -> dict:
         agent_outputs = dict(state.get("agent_outputs", {}))
@@ -62,11 +55,10 @@ class SafetyComplianceAgent(BaseAgent):
 
         # 获取上游 Agent 的回答
         answer = (
-            agent_outputs.get("claim")
-            or agent_outputs.get("product")
+            agent_outputs.get("business")
+            or agent_outputs.get("knowledge")
             or agent_outputs.get("troubleshoot")
-            or agent_outputs.get("order_account")
-            or agent_outputs.get("policy")
+            or agent_outputs.get("claim")
             or ""
         )
 
@@ -77,22 +69,22 @@ class SafetyComplianceAgent(BaseAgent):
         modified = False
 
         # ============================================================
-        # 规则 1: 保险合同声明（产品/条款类回答）
+        # 规则 1: 信息声明
         # ============================================================
         if not safety_checks.get("disclaimer_added"):
-            answer += DISCLAIMER_INSURANCE
+            answer += DISCLAIMER
             safety_checks["disclaimer_added"] = True
             modified = True
-            self.log("已追加保险合同声明")
+            self.log("已追加信息声明")
 
         # ============================================================
-        # 规则 2: 理赔时效提示（理赔类回答）
+        # 规则 2: 工单时效提示（claim 意图）
         # ============================================================
-        if intent == "claim" and not safety_checks.get("claim_timeline_added"):
-            answer += CLAIM_TIMELINE_NOTICE
-            safety_checks["claim_timeline_added"] = True
+        if intent == "claim" and not safety_checks.get("ticket_timeline_added"):
+            answer += TICKET_TIMELINE_NOTICE
+            safety_checks["ticket_timeline_added"] = True
             modified = True
-            self.log("已追加理赔时效提示")
+            self.log("已追加工单时效提示")
 
         # ============================================================
         # 规则 3: 敏感信息脱敏
@@ -107,16 +99,15 @@ class SafetyComplianceAgent(BaseAgent):
                 self.log(f"已脱敏敏感信息: {detected_types}")
 
         # ============================================================
-        # 规则 4: 投资型产品风险提示
+        # 规则 4: 保密提示（关键词匹配，不依赖 LLM）
         # ============================================================
-        # 判断回答是否涉及投资型产品（用关键词匹配，不依赖 LLM）
-        if not safety_checks.get("risk_warning_added"):
-            is_investment = any(kw in answer for kw in INVESTMENT_KEYWORDS)
-            if is_investment:
-                answer += INVESTMENT_RISK_WARNING
-                safety_checks["risk_warning_added"] = True
+        if not safety_checks.get("confidential_notice_added"):
+            is_confidential = any(kw in answer for kw in CONFIDENTIAL_KEYWORDS)
+            if is_confidential:
+                answer += CONFIDENTIAL_NOTICE
+                safety_checks["confidential_notice_added"] = True
                 modified = True
-                self.log("已追加投资型产品风险提示")
+                self.log("已追加保密提示")
 
         # ============================================================
         # 转人工判定
@@ -128,8 +119,7 @@ class SafetyComplianceAgent(BaseAgent):
             modified = True
             self.log(f"连续 {unresolved_count} 轮未解决，建议转人工")
 
-        # 高风险拒答关键词
-        transfer_keywords = ["联系理赔部", "联系理赔专员", "建议联系", "无法解决", "未找到"]
+        transfer_keywords = ["联系运维", "联系IT服务台", "建议联系", "无法解决", "未找到"]
         if any(kw in answer for kw in transfer_keywords):
             if not safety_checks.get("should_transfer"):
                 answer += TRANSFER_HINT
@@ -139,7 +129,7 @@ class SafetyComplianceAgent(BaseAgent):
 
         # 更新 agent_outputs（构建新字典，不修改原 state）
         if modified:
-            for key in ["claim", "product", "troubleshoot", "order_account", "policy"]:
+            for key in ["business", "knowledge", "troubleshoot", "claim"]:
                 if key in agent_outputs:
                     agent_outputs[key] = answer
                     break

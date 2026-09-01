@@ -4,14 +4,11 @@
 作用: 意图识别 Agent — 整个 LangGraph 管线的第一个节点
 
 设计思路:
-  1. 为什么拆成独立 Agent 而不是一个大 Prompt？
-     → 单一职责：意图识别与后续问答解耦，路由逻辑清晰可测
-     → 意图识别错误会导致整个管线走错分支，独立出来便于单独优化
-  2. 为什么用 LLM 做意图分类而不是规则匹配？
-     → 用户表达方式多样（"帮我看下"、"怎么赔"、"我那个单子"），
-        规则匹配覆盖不全，LLM 对口语化表达的泛化能力更强
-  3. 7 个意图分类: product/troubleshoot/order/policy/claim/transfer/general
-     → claim 是保险垂类核心场景（报案/材料/进度/到账），独立出来保证路由精度
+  1. 6 个意图: knowledge/business/troubleshoot/claim/transfer/general
+     → knowledge: 系统功能/配置/文档（技术视角）"怎么配置""有什么功能"
+     → business: 业务流程/规则（业务视角）"流程怎么跑""规则是什么"
+     → 两者的边界是 intent 准确率的关键，few-shot 必须讲清楚
+  2. 用 LLM 做分类而非规则匹配：口语化表达泛化能力更强
 ================================================================
 """
 
@@ -22,60 +19,64 @@ from app.graph.state import AgentState
 from app.utils.llm import get_llm
 
 
-INTENT_SYSTEM_PROMPT = """你是一个保险客服意图识别专家。分析用户消息，判断其意图类别。
+INTENT_SYSTEM_PROMPT = """你是一个企业内部知识库助手的意图识别专家。分析用户消息，判断其意图类别。
 
 ## 意图类别
-- product: 保险产品咨询（保障范围、保费、投保年龄、产品对比、产品推荐）
-- troubleshoot: 系统故障（投保系统报错、支付失败、APP 无法登录、保单查询异常）
-- order: 保单/账户服务（保单查询、续保、退保、变更受益人、保单贷款、缴费状态）
-- policy: 条款与合规（犹豫期、健康告知、免责条款、理赔时效、不可抗辩、宽限期）
-- claim: 理赔服务（报案、理赔材料、理赔进度、理赔到账、理赔复议、理赔被拒）
-- transfer: 转人工（明确要求转人工、投诉、抱怨）
+- knowledge: 系统知识查询（系统功能、配置方式、参数说明、权限申请、系统文档）
+- business: 业务流程咨询（业务流程怎么跑、业务规则、状态流转、端到端链路、业务逻辑）
+- troubleshoot: 故障排查（系统报错、错误码、服务异常、性能问题、登录失败）
+- claim: 工单服务（提交工单、查询工单进度、工单升级、催办）
+- transfer: 转人工（明确要求人工、投诉、抱怨机器人解决不了）
 - general: 闲聊（问候、无关话题、超出能力范围）
+
+## knowledge vs business 的边界（关键！）
+- knowledge 回答"系统是什么/怎么用"：功能列表、配置参数、申请流程
+- business 回答"业务怎么运作"：支付流程、订单流转、退款规则、审批链路
+- 涉及"流程"且主语是业务（订单/支付/退款/审批）→ business
+- 涉及"流程"且主语是操作（申请权限/配置/发布）→ knowledge
 
 ## 输出格式
 只返回 JSON，不要其他内容：
-{"intent": "product", "confidence": 0.95, "reason": "用户询问保险产品保障范围"}
+{"intent": "knowledge", "confidence": 0.95, "reason": "用户查询系统配置"}
 
 ## 示例
-用户: "重疾险保哪些病？"
-输出: {"intent": "product", "confidence": 0.95, "reason": "询问产品保障范围"}
+用户: "网关的限流阈值怎么配置？"
+输出: {"intent": "knowledge", "confidence": 0.95, "reason": "查询系统配置方式"}
 
-用户: "投保时报 ERR-I1001 怎么办？"
-输出: {"intent": "troubleshoot", "confidence": 0.95, "reason": "系统错误码排查"}
+用户: "订单系统有哪些状态？"
+输出: {"intent": "business", "confidence": 0.93, "reason": "询问业务状态流转"}
 
-用户: "我的保单到期了吗？"
-输出: {"intent": "order", "confidence": 0.92, "reason": "保单查询"}
+用户: "支付流程从下单到成功是怎么走的？"
+输出: {"intent": "business", "confidence": 0.97, "reason": "端到端业务流程"}
 
-用户: "犹豫期内退保能退多少钱？"
-输出: {"intent": "policy", "confidence": 0.93, "reason": "犹豫期条款咨询"}
+用户: "ERR-SYS5001 报错怎么处理？"
+输出: {"intent": "troubleshoot", "confidence": 0.97, "reason": "错误码排查"}
 
-用户: "重疾理赔需要准备什么材料？"
-输出: {"intent": "claim", "confidence": 0.97, "reason": "理赔材料咨询"}
+用户: "我的工单 TKT-2024001 到哪一步了？"
+输出: {"intent": "claim", "confidence": 0.96, "reason": "工单进度查询"}
 
-用户: "理赔到账了吗？"
-输出: {"intent": "claim", "confidence": 0.95, "reason": "理赔进度查询"}
+用户: "怎么提交一个新工单？"
+输出: {"intent": "claim", "confidence": 0.94, "reason": "工单提交流程"}
 
-用户: "转人工"
+用户: "转人工，机器人解决不了"
 输出: {"intent": "transfer", "confidence": 0.99, "reason": "明确要求转人工"}
 
 用户: "你好"
 输出: {"intent": "general", "confidence": 0.99, "reason": "问候语"}
 
 ## 注意
-- 涉及理赔（报案/材料/进度/到账/被拒）一定是 claim
 - 涉及错误码（ERR-XXXX）一定是 troubleshoot
-- 涉及犹豫期/健康告知/免责/不可抗辩/宽限期一定是 policy
-- 涉及保单查询/续保/退保/变更一定是 order
-- 明确说"转人工"/"人工客服"/"真人"一定是 transfer
-- 问候或无关闲聊一定是 general"""
+- 涉及工单（提交/进度/催办/TKT-编号）一定是 claim
+- 业务规则/流程/状态机 → business；系统功能/配置/文档 → knowledge
+- 明确说"转人工"/"真人" → transfer
+- 问候或无关闲聊 → general"""
 
 
 class IntentRecognitionAgent(BaseAgent):
     """意图识别 Agent"""
 
     name = "intent_recognition"
-    description = "识别用户意图，决定后续路由分支（7 路）"
+    description = "识别用户意图，决定后续路由分支（6 路）"
 
     def __call__(self, state: AgentState) -> dict:
         user_message = ""

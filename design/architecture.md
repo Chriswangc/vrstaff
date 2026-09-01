@@ -1,15 +1,15 @@
-# 四层架构设计（保险垂类）
+# 四层架构设计（企业内部知识库）
 
 ## 整体架构
 
 ```
 ┌──────────────────────────────────────────────────────┐
 │                   Frontend Layer                      │
-│  Vue3 + Element Plus + TypeScript + Pinia             │
+│  React 18 + Ant Design 5 + Zustand + TypeScript      │
 │  ├─ ChatWindow: 对话窗口 + 流式渲染                   │
-│  ├─ Sidebar: 对话历史侧边栏（DeepSeek 风格）           │
+│  ├─ Sidebar: 对话历史侧边栏                           │
 │  ├─ ChatInput: 输入框 + 快捷键                        │
-│  ├─ ThinkingProcess: 思考链路（角色徽标 销/技/单/法/赔/线/机）│
+│  ├─ ThinkingProcess: 思考链路（角色徽标 知/业/技/单/线/助）│
 │  └─ ComplianceNotice: 合规提示 + 转人工入口            │
 │                                                       │
 │  SSE 连接 ──→ /api/chat                                │
@@ -30,12 +30,12 @@
                          ▼
 ┌──────────────────────────────────────────────────────┐
 │                   Agent Layer                         │
-│  LangGraph StateGraph（10 个 Agent）                  │
+│  LangGraph StateGraph（9 个 Agent）                   │
 │                                                       │
 │  ┌─────────────────────────────────────────────────┐ │
 │  │              Intent Recognition                  │ │
-│  │            (7 意图: product/troubleshoot/        │ │
-│  │             order/policy/claim/transfer/general) │ │
+│  │            (6 意图: knowledge/business/          │ │
+│  │             troubleshoot/claim/transfer/general) │ │
 │  │                    │                             │ │
 │  │     ┌──────────────┼──────────────┐              │ │
 │  │     ▼              ▼              ▼              │ │
@@ -43,15 +43,14 @@
 │  │     │              │              │              │ │
 │  │     ▼              ▼              ▼              │ │
 │  │ Entity Extract   General       Transfer          │ │
-│  │     │                                             │ │
+│  │     │             (小助手)      (接线员)          │ │
 │  │     ▼                                             │ │
 │  │ GraphRAG 检索                                     │ │
 │  │     │                                             │ │
-│  │     ├── Product Q&A      （保险销售）             │ │
-│  │     ├── Troubleshooting  （IT支持）               │ │
-│  │     ├── Order & Account  （保单员）               │ │
-│  │     ├── Policy & Compliance（法务）               │ │
-│  │     └── Claim Service   （理赔员）← 保险新增      │ │
+│  │     ├── Knowledge Q&A     （知识管家）            │ │
+│  │     ├── Business Process  （业务专家）← 新增     │ │
+│  │     ├── Troubleshooting   （IT工程师）            │ │
+│  │     └── Claim Service     （工单专员）           │ │
 │  │              │                                    │ │
 │  │              ▼                                    │ │
 │  │     Safety & Compliance ←── 强制收敛（4 条规则）   │ │
@@ -64,8 +63,8 @@
                          ▼
 ┌──────────────────────────────────────────────────────┐
 │                    Data Layer                         │
-│  ├─ Neo4j (Docker)    知识图谱  8 节点/12 关系/85 条数据│
-│  │                    （20 产品/38 FAQ/15 错误码/10 条款）│
+│  ├─ Neo4j (Docker)    知识图谱  8 节点/12 关系/83 条数据│
+│  │                    （20 系统/38 FAQ/15 错误码/10 制度）│
 │  ├─ ChromaDB (嵌入式) 向量索引  BGE-M3 1024 维         │
 │  └─ SQLite (本地文件) 对话历史  零配置                 │
 └──────────────────────────────────────────────────────┘
@@ -80,21 +79,29 @@
 **职责**：用户交互界面，负责消息展示、输入、流式渲染、思考链路可视化
 
 **技术选型理由**：
-- Vue3 + Composition API：响应式数据流，适合聊天场景
-- Element Plus：成熟的 Vue3 组件库，有 MessageBox、Drawer 等组件可直接用
-- Pinia：Vue3 官方推荐的状态管理，轻量
+- React 18 + Hooks：响应式数据流，适合聊天场景，生态成熟
+- Ant Design 5：成熟的企业级 React 组件库，有 Drawer、Message 等组件可直接用，契合企业内部知识库调性
+- Zustand：轻量状态管理，API 简洁，无样板代码，比 Redux 更适合中等复杂度应用
 - TypeScript：类型安全，减少运行时错误
+- Vite：极速 HMR，开发体验好
 
-**核心组件**：
+**核心组件**（`frontend/src/components/*.tsx`）：
 
 | 组件 | 职责 |
 |------|------|
-| ChatWindow | 消息列表容器，管理滚动、自动滚动到底部 |
-| MessageBubble | 单条消息渲染，支持 Markdown + 流式打字机效果 + 角色徽标 |
-| ChatInput | 输入框 + 发送按钮，支持 Ctrl+Enter 快捷键 |
-| Sidebar | 对话历史列表，新建/切换/删除对话 |
-| ThinkingProcess | 思考链路展示：意图识别 → 实体抽取 → 检索 → 业务 Agent（带角色徽标）→ 安全检查 |
-| ComplianceNotice | 悬浮合规声明（保险合同声明 / 理赔时效 / 投资风险）+ 转人工入口 |
+| ChatWindow.tsx | 消息列表容器，管理滚动、自动滚动到底部 |
+| MessageBubble.tsx | 单条消息渲染，支持 Markdown + 流式打字机效果 + 角色徽标 |
+| ChatInput.tsx | 输入框 + 发送按钮，支持 Ctrl+Enter 快捷键 |
+| Sidebar.tsx | 对话历史列表，新建/切换/删除对话 |
+| ThinkingProcess.tsx | 思考链路展示：意图识别 → 实体抽取 → 检索 → 业务 Agent（带角色徽标）→ 安全检查 |
+| ComplianceNotice.tsx | 悬浮合规声明（信息声明 / 工单时效 / 保密提示）+ 转人工入口 |
+
+**状态管理**（`frontend/src/stores/*.ts`，Zustand）：
+
+| Store | 职责 |
+|-------|------|
+| chat.ts | 当前对话、流式 token、角色徽标、安全合规标记 |
+| conversation.ts | 对话历史列表、新建/切换/删除 |
 
 ---
 
@@ -121,19 +128,19 @@
 
 **SSE 数据格式**：
 ```
-data: {"type": "token", "content": "重疾"}
-data: {"type": "token", "content": "理赔"}
-data: {"type": "token", "content": "需要"}
+data: {"type": "token", "content": "支付"}
+data: {"type": "token", "content": "网关"}
+data: {"type": "token", "content": "报"}
 ...
 data: {"type": "done", "conversation_id": "xxx"}
-data: {"type": "safety", "disclaimer": true, "claim_timeline": true, "sensitive_masked": false}
+data: {"type": "safety", "disclaimer": true, "ticket_timeline": false, "sensitive_masked": false, "confidential_notice": true}
 ```
 
 ---
 
 ### Agent Layer
 
-**职责**：智能问答核心，10 个 Agent 通过 LangGraph 编排
+**职责**：智能问答核心，9 个 Agent 通过 LangGraph 编排
 
 **技术选型理由**：
 - LangGraph：LangChain 生态的 Agent 编排框架，StateGraph 可以定义复杂的状态流转
@@ -146,8 +153,8 @@ class AgentState(TypedDict):
     # 消息历史
     messages: List[BaseMessage]
 
-    # 意图识别结果（7 类）
-    intent: str  # product | troubleshoot | order | policy | claim | transfer | general
+    # 意图识别结果（6 类）
+    intent: str  # knowledge | business | troubleshoot | claim | transfer | general
 
     # 实体抽取结果
     entities: List[dict]
@@ -156,11 +163,11 @@ class AgentState(TypedDict):
     retrieval_results: dict  # {"vector": [...], "graph": [...], "merged": [...]}
 
     # 各 Agent 输出
-    agent_outputs: dict  # {"product": "...", "claim": "...", "safety": "..."}
+    agent_outputs: dict  # {"knowledge": "...", "business": "...", "safety": "..."}
 
     # 安全标记（4 条规则）
-    safety_checks: dict  # {"disclaimer_added", "claim_timeline_added",
-                          #  "sensitive_masked", "investment_risk_added"}
+    safety_checks: dict  # {"disclaimer_added", "ticket_timeline_added",
+                          #  "sensitive_masked", "confidential_notice_added"}
 
     # 对话元信息
     conversation_id: str
@@ -178,7 +185,7 @@ def route_after_intent(state: AgentState) -> str:
     elif intent == "transfer":
         return "transfer_handler"
     else:
-        # product/troubleshoot/order/policy/claim 走业务分支
+        # knowledge/business/troubleshoot/claim 走业务分支
         return "entity_extraction"
 ```
 
@@ -192,22 +199,22 @@ def route_after_intent(state: AgentState) -> str:
 
 | 存储 | 技术 | 用途 |
 |------|------|------|
-| 知识图谱 | Neo4j (Docker) | 结构化知识：保险产品、保障责任、FAQ、错误码、保险条款、投保限制、保费方案、部门 |
+| 知识图谱 | Neo4j (Docker) | 结构化知识：内部系统、系统功能、FAQ、错误码、运维制度、技术团队、系统限制、SLA 等级 |
 | 向量索引 | ChromaDB (嵌入式) | 语义检索：FAQ 和知识条目的向量化匹配（BGE-M3 1024 维） |
 | 对话历史 | SQLite (本地文件) | 对话记录持久化，支持历史查看 |
 
-**保险领域数据规模（共 85 条）**：
+**企业知识库领域数据规模（共 83 条）**：
 
 | 数据类型 | 数量 | 示例 |
 |---------|------|------|
-| 保险产品（Product） | 20 | 康宁终身重大疾病保险、安心百万医疗险、安行天下综合意外险、福禄年金保险、万福万能型终身寿险 |
-| 常见问题（FAQ） | 38 | 如何在线投保、重疾理赔需要什么材料、犹豫期内退保能退多少钱、两年不可抗辩条款是什么 |
-| 错误码（ErrorCode） | 15 | ERR-I1001 实名认证失败、ERR-P2002 支付失败、ERR-Q3001 保单号不存在、ERR-C4001 案件号不存在 |
-| 保险条款（Policy） | 10 | 犹豫期规定、健康告知要求、理赔时效规定、免责条款、投资风险提示 |
+| 内部系统（Product） | 20 | 订单中心、支付网关、用户中心、消息队列、配置中心、CI-CD 流水线 |
+| 常见问题（FAQ） | 38 | 订单支付流程是怎样的、ERR-SYS5001 怎么处理、如何申请权限 |
+| 错误码（ErrorCode） | 15 | ERR-SYS5001 支付网关超时、ERR-DB3002 连接池耗尽、ERR-AUTH1001 鉴权失败 |
+| 运维制度（Policy） | 10 | 发布管理制度、值班制度、应急预案、权限申请流程 |
 
 **为什么用 ChromaDB 而不是 Milvus？**
 - ChromaDB 是嵌入式数据库，无需独立部署，`pip install chromadb` 即可使用
-- 对于 demo 级别的数据量（~85 条），ChromaDB 性能完全足够
+- 对于 demo 级别的数据量（~83 条），ChromaDB 性能完全足够
 - 学习成本低，API 简洁
 
 **为什么用 SQLite 而不是 MySQL？**
@@ -217,10 +224,10 @@ def route_after_intent(state: AgentState) -> str:
 
 ---
 
-## 端到端数据流（以理赔材料咨询为例）
+## 端到端数据流（以支付网关故障排查为例）
 
 ```
-用户输入 "重疾理赔需要什么材料？"
+用户输入 "支付网关报 ERR-SYS5001 怎么处理？"
     │
     ▼
 [Frontend] POST /api/chat
@@ -230,44 +237,47 @@ def route_after_intent(state: AgentState) -> str:
     │
     ▼
 [Agent Layer] LangGraph 管线:
-    1. Intent Recognition → intent="claim"
-       （识别为理赔服务，而非产品咨询 / 条款咨询）
-    2. Entity Extraction → entities=[{"type":"product","value":"重疾",
-       "canonical":"康宁终身重大疾病保险"}]
+    1. Intent Recognition → intent="troubleshoot"
+       （识别为故障排查，而非知识查询 / 业务流程）
+    2. Entity Extraction → entities=[{"type":"product","value":"支付网关",
+       "canonical":"支付网关"},{"type":"error_code","value":"ERR-SYS5001",
+       "canonical":"ERR-SYS5001"}]
     3. GraphRAG 检索:
-       - 向量路径: "重疾理赔材料" → ChromaDB → 语义相似 FAQ
-         命中 "重疾理赔需要什么材料？"
-       - 图谱路径: 实体"康宁终身重大疾病保险" → Neo4j →
-         HAS_FAQ → "重疾理赔需要什么材料？"
-         HAS_FEATURE → "重大疾病保障"
-    4. Claim Service（理赔员 Agent）→ 基于检索结果生成材料清单：
-       重大疾病确诊书、病历、身份证、银行卡、理赔申请书……
+       - 向量路径: "支付网关 ERR-SYS5001" → ChromaDB → 语义相似 FAQ
+         命中 "ERR-SYS5001 怎么处理？"
+       - 图谱路径: 实体"支付网关" → Neo4j →
+         HAS_FAQ → "ERR-SYS5001 怎么处理？"
+         HAS_FEATURE → "支付回调"（可能产生该错误码的功能）
+         ErrorCode"ERR-SYS5001" → RESOLVES → "ERR-SYS5001 怎么处理？"
+    4. Troubleshooting（IT工程师 Agent）→ 基于检索结果生成排查步骤：
+       检查支付网关实例健康、确认下游银行通道状态、查看限流计数、
+       必要时切流或重启实例，按 P1 紧急升级……
     5. Safety & Compliance → 依次执行 4 条规则：
-       - 规则 1 保险合同声明：追加"具体以保险合同条款为准"
-       - 规则 2 理赔时效提示：追加"简单案件 3-5 天，30 日内核定，10 日内到账"
+       - 规则 1 信息声明：追加"以最新技术文档和系统实际配置为准"
+       - 规则 2 工单时效提示：本例非工单意图，跳过
        - 规则 3 敏感信息脱敏：本例无敏感信息，跳过
-       - 规则 4 投资风险提示：本例不涉及投资型产品，跳过
+       - 规则 4 保密提示：命中"生产环境"/"内部系统"等关键词，追加"内部资料不得外传"
     6. Answer Fusion → 输出最终回答
     │
     ▼
 [API Layer] SSE 流式输出:
-    data: {"type": "token", "content": "重疾理赔需要准备以下材料..."}
+    data: {"type": "token", "content": "ERR-SYS5001 为支付网关超时..."}
     ...
-    data: {"type": "safety", "disclaimer": true, "claim_timeline": true,
-           "sensitive_masked": false, "investment_risk": false}
+    data: {"type": "safety", "disclaimer": true, "ticket_timeline": false,
+           "sensitive_masked": false, "confidential_notice": true}
     data: {"type": "done", "conversation_id": "conv_xxx"}
     │
     ▼
-[Frontend] 流式渲染消息气泡（理赔员徽标"赔"），
+[Frontend] 流式渲染消息气泡（IT工程师徽标"技"），
            底部展示思考链路与合规提示
     │
     ▼
 [Data Layer] 保存对话历史到 SQLite
 ```
 
-**为什么这个例子能体现保险垂类特性？**
+**为什么这个例子能体现企业知识库特性？**
 
-1. **意图分流**：同是"重疾"，"重疾保哪些病"走 product 分支，"重疾理赔需要什么材料"走 claim 分支——claim 是保险垂类新增的第 5 个业务意图
-2. **图谱扩展**：从产品节点出发，沿 HAS_FAQ 关系找到对应的理赔材料 FAQ，沿 HAS_FEATURE 找到保障责任——这是纯向量检索做不到的结构化推理
-3. **安全收敛**：理赔类回答强制触发规则 2 理赔时效提示，这是保险监管要求的提示义务，由规则引擎 100% 保证
-4. **角色可视化**：前端思考链路显示理赔员（赔）徽标，让用户感知到"专业分工"
+1. **意图分流**：同是"支付网关"，"支付网关有哪些功能"走 knowledge 分支，"支付网关报 ERR-SYS5001 怎么处理"走 troubleshoot 分支——意图识别决定了后续整个流程
+2. **图谱扩展**：从系统节点出发，沿 HAS_FAQ 关系找到对应的排查 FAQ，沿 ErrorCode → RESOLVES 关系找到解决方案——这是纯向量检索做不到的结构化推理
+3. **安全收敛**：故障类回答强制触发规则 1 信息声明和规则 4 保密提示，企业内部资料不得外传，由规则引擎 100% 保证
+4. **角色可视化**：前端思考链路显示 IT工程师（技）徽标，让用户感知到"专业分工"

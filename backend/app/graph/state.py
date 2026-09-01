@@ -37,11 +37,11 @@ class AgentState(TypedDict):
     messages: Annotated[Sequence[BaseMessage], add_messages]
     
     # ---- 意图识别 ----
-    # product | troubleshoot | order | policy | transfer | general
+    # knowledge | business | troubleshoot | claim | transfer | general
     intent: str
     
     # ---- 实体抽取 ----
-    # [{"type": "product", "value": "康宁终身重疾险", "canonical": "康宁终身重大疾病保险", "linked": true, "score": 0.92}]
+    # [{"type": "system", "value": "支付网关", "canonical": "支付网关", "linked": true, "score": 0.92}]
     entities: list[dict]
     
     # ---- 检索结果 ----
@@ -49,7 +49,7 @@ class AgentState(TypedDict):
     retrieval_results: dict
     
     # ---- 各 Agent 输出 ----
-    # {"product": "康宁重疾险保障...", "safety": "已添加保险合同声明..."}
+    # {"knowledge": "支付网关的主要功能...", "safety": "已添加信息声明..."}
     agent_outputs: dict
     
     # ---- 安全合规 ----

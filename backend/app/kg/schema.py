@@ -17,7 +17,7 @@ class NodeLabel:
     """
     节点类型常量
     
-    在 Cypher 查询中使用: MATCH (n:Product) WHERE n.name = '康宁终身重大疾病保险' RETURN n
+    在 Cypher 查询中使用: MATCH (n:Product) WHERE n.name = '支付网关' RETURN n
     在 Python 驱动中使用: NodeLabel.PRODUCT
     """
     PRODUCT = "Product"           # 产品/服务

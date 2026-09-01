@@ -31,7 +31,7 @@ def test_detect_bank_card():
 
 def test_detect_no_sensitive():
     """测试无敏感信息"""
-    has, _ = detect_sensitive("重疾理赔需要什么材料？")
+    has, _ = detect_sensitive("支付网关报 ERR-SYS5001 怎么处理？")
     assert not has
 
 
@@ -52,23 +52,23 @@ def test_mask_id_card():
 
 def test_mask_no_sensitive():
     """测试无敏感信息不脱敏"""
-    masked, was_masked = mask_sensitive("重疾理赔需要什么材料？")
+    masked, was_masked = mask_sensitive("支付网关报 ERR-SYS5001 怎么处理？")
     assert not was_masked
-    assert masked == "重疾理赔需要什么材料？"
+    assert masked == "支付网关报 ERR-SYS5001 怎么处理？"
 
 
 def test_evaluation_rules():
     """测试 L1 规则评估"""
     from app.evaluation.rules import evaluate_l1
 
-    # 保险合同声明缺失
-    result = evaluate_l1("康宁重疾险覆盖120种重疾", is_business=True)
+    # 信息声明缺失
+    result = evaluate_l1("支付网关处理支付回调", is_business=True)
     assert not result["passed"]
     assert not result["checks"]["disclaimer"]["passed"]
 
-    # 保险合同声明完整
+    # 信息声明完整
     result = evaluate_l1(
-        "康宁重疾险覆盖120种重疾\n\n---\n以上信息仅供参考，具体保障内容以保险合同条款为准。",
+        "支付网关处理支付回调\n\n---\n以上信息仅供参考，具体以最新技术文档和系统实际配置为准。",
         is_business=True,
     )
     assert result["passed"]

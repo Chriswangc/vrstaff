@@ -3,10 +3,8 @@
 模块名: fusion.py
 作用: 答案融合 Agent — 整合多个 Agent 的输出，生成最终回答
 
-设计思路:
-  1. 多个 Agent 可能同时有输出，需要整合
-  2. 大部分情况下只有一个业务 Agent 被激活，直接透传
-  3. 转人工特殊处理：生成转接确认消息
+优先链: business > knowledge > troubleshoot > claim > general
+（business 优先是因为业务专家的回答通常最完整，知识管家次之）
 ================================================================
 """
 
@@ -28,9 +26,9 @@ class AnswerFusionAgent(BaseAgent):
         # 转人工特殊处理
         if intent == "transfer":
             final_answer = (
-                "好的，正在为您转接人工客服。\n\n"
-                "在等待期间，您可以先描述一下您的问题，以便客服更快地帮您解决。\n\n"
-                "> 客服热线：95xxx（全国统一服务热线，7×24 小时）"
+                "好的，正在为您转接 IT 服务台。\n\n"
+                "在等待期间，您可以先描述一下问题（涉及的系统、错误码、影响范围），以便工程师更快定位。\n\n"
+                "> IT 服务台：内部热线 6000（工作时间 9:00-18:00）"
             )
             self.log("转人工处理")
             return {
@@ -38,15 +36,14 @@ class AnswerFusionAgent(BaseAgent):
                 "agent_outputs": {**agent_outputs, "final": final_answer},
             }
 
-        # 按优先级获取回答（claim 优先于 product，因为是保险垂类核心场景）
+        # 按优先级获取回答
         final_answer = (
-            agent_outputs.get("claim")
-            or agent_outputs.get("product")
+            agent_outputs.get("business")
+            or agent_outputs.get("knowledge")
             or agent_outputs.get("troubleshoot")
-            or agent_outputs.get("order_account")
-            or agent_outputs.get("policy")
+            or agent_outputs.get("claim")
             or agent_outputs.get("general")
-            or "抱歉，我暂时无法处理这个问题。请稍后重试或联系客服热线。"
+            or "抱歉，我暂时无法处理这个问题。请稍后重试或联系 IT 服务台（内部热线 6000）。"
         )
 
         self.log(f"融合完成，回答长度: {len(final_answer)} 字符")
