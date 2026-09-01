@@ -2,7 +2,7 @@
 
 ## 项目概述
 
-基于 SDD（Specification-Driven Development）方法论构建的企业内部知识库智能助手 Demo。9 个 Agent 通过 LangGraph StateGraph 编排，GraphRAG 双路检索（Neo4j + ChromaDB），4 条安全合规规则，48 条黄金评估集。
+基于 SDD（Specification-Driven Development）方法论构建的企业内部知识库智能助手 Demo。9 个 Agent 通过 LangGraph StateGraph 编排，三路混合检索（向量 + BM25 召回 → RRF 融合 → 重排 → 图谱补充，Neo4j + ChromaDB + Infinity），4 条安全合规规则，48 条黄金评估集。
 
 ## 目录结构
 
@@ -15,15 +15,15 @@ VRstaff/
 │   │   ├── agents/     # 9 个 Agent（意图/实体/知识/业务/故障/工单/安全/融合/闲聊）
 │   │   ├── graph/      # LangGraph State + 条件路由
 │   │   ├── kg/         # Neo4j Schema/建图/查询
-│   │   ├── retrieval/  # ChromaDB/Embedder/EntityLink/Text2Cypher/GraphRAG
+│   │   ├── retrieval/  # ChromaDB/BM25/Reranker/EntityLink/Text2Cypher/GraphRAG
 │   │   ├── api/        # FastAPI SSE 对话 + 对话历史 + 反馈
 │   │   ├── evaluation/ # 4 层评估 + Runner
-│   │   └── utils/      # LLM 封装 + 敏感信息脱敏
+│   │   └── utils/      # LLM 封装 + Infinity 嵌入/重排客户端 + 敏感信息脱敏
 │   ├── data/mock/      # 企业知识库数据（系统20/FAQ38/错误码15/制度10）
 │   ├── data/seed_data.py  # 一键导入 Neo4j + ChromaDB
 │   └── tests/
 ├── frontend/src/     # React 18 + Ant Design 5 + Zustand + TypeScript
-├── docker/           # docker-compose.yml（Neo4j）
+├── docker/           # docker-compose.yml（Neo4j + Infinity）
 └── start.sh          # 一键启动脚本
 ```
 
@@ -32,11 +32,11 @@ VRstaff/
 ## 常用命令
 
 ```bash
-./start.sh                    # 启动全部（Neo4j + 后端 + 前端）
+./start.sh                    # 启动全部（Neo4j → 模型下载(首次) → Infinity → seed → 后端 + 前端）
 ./start.sh stop               # 停止全部
 ./start.sh status             # 查看运行状态
 ./start.sh logs backend       # 跟踪后端日志（frontend 同理）
-./start.sh seed               # 强制重新导入知识图谱 + 向量数据
+./start.sh seed               # 强制重新导入知识图谱 + 向量数据 + BM25 索引
 
 # 手动后端
 cd backend && python -m app.main
@@ -50,11 +50,14 @@ cd backend && python -m app.evaluation.runner --limit 5    # 快速冒烟
 
 # 测试
 cd backend && pytest tests/
+
+# 手动下载模型（bge-m3 + bge-reranker-v2-m3，约 4.5GB，从 ModelScope；start.sh 自动处理）
+cd backend && python scripts/download_models.py
 ```
 
 ## 架构边界
 
-- **四层架构**: Frontend (React SSE) → API (FastAPI) → Agent (LangGraph) → Data (Neo4j + ChromaDB + SQLite)
+- **四层架构**: Frontend (React SSE) → API (FastAPI) → Agent (LangGraph) → Data (Neo4j + ChromaDB + Infinity + SQLite)
 - **6 意图分类**: knowledge / business / troubleshoot / claim / transfer / general
 - **6 客服角色**: 知识管家（知）/ 业务专家（业）/ IT工程师（技）/ 工单专员（单）/ 接线员（线）/ 小助手（助）
 - **意图→Agent 路由** (`graph/router.py`): 4 个业务 Agent → 强制收敛到 Safety → Fusion；闲聊跳过 Safety
@@ -70,9 +73,9 @@ cd backend && pytest tests/
 
 `create_relations` 中的 FAQ 名称必须与 `faqs.json` 的 `question` 字段**完全一致**（Neo4j 用 name 属性做 MERGE 关联）。修改 FAQ 时同步检查 seed_data.py。
 
-### 3. Neo4j 驱动是进程级单例
+### 3. Neo4j 驱动是进程级单例；Infinity 客户端无状态
 
-`kg/queries.py` 的 `get_neo4j_driver()` 返回全局单例。检索路径（`graph_rag.py`、`entity_linker.py`）中**不可** `close()` 驱动。
+`kg/queries.py` 的 `get_neo4j_driver()` 返回全局单例。检索路径（`graph_rag.py`、`entity_linker.py`）中**不可** `close()` 驱动。Infinity 的嵌入/重排客户端（`utils/embedding_client.py`）是无状态 HTTP 调用，无需单例。`graph_rag.py` 中三路检索（向量/BM25/图谱）任一路径失败均优雅降级，不影响其余路径。
 
 ### 4. 安全层是纯规则引擎
 
@@ -93,14 +96,17 @@ cd backend && pytest tests/
 - ChromaDB: 嵌入式，数据在 `backend/data/chroma_db/`
 - SQLite: `backend/data/conversations.db`（零配置）
 - LLM: DeepSeek API（兼容 OpenAI SDK），模型 `deepseek-chat`
-- Embedding: BGE-M3（智源，1024 维，首次运行下载约 2GB）
+- Embedding/Rerank: Infinity Docker 容器（端口 7997），托管 bge-m3 + bge-reranker-v2-m3；配置 `EMBEDDING_API_URL`/`RERANK_API_URL`（默认 localhost:7997），`EMBEDDING_MODEL_NAME`/`RERANK_MODEL_NAME`
+- BM25 索引: 配置 `BM25_INDEX_PATH`（默认 `data/bm25_index.pkl`），进程内 rank_bm25 + jieba
 
 ## 技术栈
 
 | 层级 | 技术 |
 |------|------|
 | LLM | DeepSeek API |
-| Embedding | BGE-M3 (sentence-transformers) |
+| Embedding | BGE-M3 via Infinity (Docker HTTP) |
+| Reranker | BGE-reranker-v2-m3 via Infinity |
+| 关键词检索 | BM25 (rank_bm25 + jieba, 进程内) |
 | Agent 编排 | LangGraph + LangChain |
 | 向量数据库 | ChromaDB (嵌入式) |
 | 图数据库 | Neo4j 5.x (Docker) |
@@ -121,3 +127,4 @@ cd backend && pytest tests/
 6. `specs/` + `design/` 全部文档同步
 7. `agents/safety.py` 的安全规则文案 + 关键词
 8. `graph/router.py` 的 `route_after_entity` 的 `agent_map`（如果增减 Agent）
+9. 重建 BM25 索引：改领域数据后需 `./start.sh seed` 重新生成 `data/bm25_index.pkl`

@@ -137,7 +137,6 @@ start_neo4j() {
             ok "Neo4j 就绪 → http://localhost:7474 (neo4j/password)"
             return 0
         fi
-        # 每 10 秒提示一次，避免用户以为卡死
         if [ $((i % 10)) -eq 0 ] && [ $i -gt 0 ]; then
             info "  ...仍在等待 Neo4j（当前状态: $status，已等 ${i}s）"
         fi
@@ -145,6 +144,52 @@ start_neo4j() {
         i=$((i + 1))
     done
     err "Neo4j 健康检查超时，查看日志: docker logs $NEO4J_CONTAINER"
+    exit 1
+}
+
+# 下载 bge-m3 + bge-reranker 模型（首次需要 ~4.5GB，从 ModelScope）
+download_models_if_needed() {
+    local model_dir="$ROOT/models"
+    if [ -f "$model_dir/bge-m3/config.json" ] && [ -f "$model_dir/bge-reranker-v2-m3/config.json" ]; then
+        ok "模型已就绪: $model_dir"
+        return 0
+    fi
+
+    local PY
+    PY="$(venv_python)"
+    if [ -z "$PY" ]; then
+        err "venv 未创建，无法下载模型。请先运行 ./start.sh（会自动创建 venv）"
+        exit 1
+    fi
+
+    info "下载向量化模型（bge-m3 + bge-reranker，首次约 4.5GB，从 ModelScope）..."
+    info "如果网络较慢，可手动运行: (cd backend && python scripts/download_models.py)"
+    (cd "$ROOT/backend" && exec "$PY" scripts/download_models.py) || {
+        err "模型下载失败，请检查网络或手动从 ModelScope 下载到 models/ 目录"
+        exit 1
+    }
+    ok "模型下载完成"
+}
+
+# 启动 Infinity 向量化服务（bge-m3 + bge-reranker）
+start_infinity() {
+    info "启动 Infinity 向量化服务..."
+    compose up -d infinity
+
+    info "等待 Infinity 健康检查（首次加载模型可能较慢）..."
+    local i=0
+    while [ $i -lt 180 ]; do
+        if curl -s -o /dev/null -m 2 "http://localhost:7997/health"; then
+            ok "Infinity 就绪 → http://localhost:7997 (bge-m3 + bge-reranker)"
+            return 0
+        fi
+        if [ $((i % 15)) -eq 0 ] && [ $i -gt 0 ]; then
+            info "  ...仍在等待 Infinity 加载模型（已等 ${i}s）"
+        fi
+        sleep 1
+        i=$((i + 1))
+    done
+    err "Infinity 健康检查超时，查看日志: docker logs vrstaff-infinity"
     exit 1
 }
 
@@ -264,6 +309,8 @@ cmd_start() {
     ensure_env_file
     start_neo4j
     ensure_backend_venv
+    download_models_if_needed
+    start_infinity
     seed_if_needed false
     start_backend
     start_frontend
@@ -275,8 +322,9 @@ cmd_start() {
     echo "  前端对话界面:  http://localhost:$FRONTEND_PORT"
     echo "  后端 API:      http://localhost:$BACKEND_PORT/api/health"
     echo "  Neo4j 浏览器:  http://localhost:7474  (neo4j/password)"
+    echo "  向量化服务:    http://localhost:7997/health (Infinity: bge-m3 + bge-reranker)"
     echo ""
-    echo "  查看日志:  ./start.sh logs backend | ./start.sh logs frontend"
+    echo "  查看日志:  ./start.sh logs backend | frontend | infinity"
     echo "  停止全部:  ./start.sh stop"
     echo "=============================================="
     echo ""
@@ -293,8 +341,8 @@ cmd_stop() {
     kill_pid "$RUN_DIR/backend.pid"
     kill_pid "$RUN_DIR/frontend.pid"
 
-    info "停止 Neo4j 容器..."
-    compose stop neo4j >/dev/null 2>&1 || true
+    info "停止 Neo4j + Infinity 容器..."
+    compose stop neo4j infinity >/dev/null 2>&1 || true
     ok "全部已停止（数据卷保留，下次启动数据仍在）"
 }
 
@@ -304,6 +352,13 @@ cmd_status() {
     local neo_status
     neo_status=$(docker inspect --format='{{.State.Health.Status}}' "$NEO4J_CONTAINER" 2>/dev/null || echo "未启动")
     echo "Neo4j   : $neo_status"
+
+    # Infinity
+    local inf_status="未启动"
+    if curl -s -o /dev/null -m 2 "http://localhost:7997/health"; then
+        inf_status="运行中"
+    fi
+    echo "Infinity : $inf_status"
 
     # 后端
     if curl -s -o /dev/null -m 2 "http://localhost:$BACKEND_PORT/api/health"; then

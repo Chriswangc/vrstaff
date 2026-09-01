@@ -1,5 +1,5 @@
 # ============================================================
-# VRstaff — 企业智能客服 Agent 系统
+# VRstaff — 企业内部知识库
 # Python 依赖清单
 # ============================================================
 
@@ -12,9 +12,11 @@ langchain==0.3.0
 langchain-openai==0.2.0       # DeepSeek 兼容 OpenAI SDK
 langgraph==0.2.0              # Agent 编排（StateGraph）
 
-# --- 向量 & 嵌入 ---
-chromadb==0.5.0               # 轻量向量数据库（嵌入式）
-sentence-transformers==3.1.0  # BGE-M3 嵌入模型
+# --- 检索生态 ---
+chromadb==0.5.0               # 向量数据库（嵌入式，仅存向量）
+rank_bm25==0.2.2              # BM25 关键词检索（进程内）
+jieba==0.42.1                 # 中文分词（BM25 前置）
+httpx==0.27.0                 # HTTP 客户端（调 Infinity 向量化/重排服务）
 
 # --- 知识图谱 ---
 neo4j==5.25.0                 # Neo4j Python 驱动
@@ -24,10 +26,17 @@ pydantic==2.9.0
 pydantic-settings==2.5.0      # .env 配置加载
 python-dotenv==1.0.0
 
+# --- 模型下载（ModelScope，仅首次下载 bge 模型时用）---
+modelscope==1.18.0
+
 # --- 评估 ---
 ragas==0.2.0                  # RAG 评估框架
 
 # --- 测试 ---
 pytest==8.3.0
 pytest-asyncio==0.24.0
-httpx==0.27.0                 # FastAPI 测试客户端
+
+# 说明:
+# - 嵌入模型 bge-m3 与重排模型 bge-reranker-v2-m3 由 Docker 的 Infinity
+#   服务承载（见 docker/docker-compose.yml），后端通过 HTTP 调用，
+#   因此不再依赖 sentence-transformers/torch（安装体积省 2GB+）。

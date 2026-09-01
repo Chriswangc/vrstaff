@@ -5,7 +5,7 @@
 ## 核心架构
 
 ```
-用户 → React 前端 (SSE) → FastAPI → LangGraph (9 Agent) → GraphRAG (Neo4j + ChromaDB) → DeepSeek LLM
+用户 → React 前端 (SSE) → FastAPI → LangGraph (9 Agent) → GraphRAG (向量+BM25→RRF融合→重排→图谱, Neo4j+ChromaDB+Infinity) → DeepSeek LLM
 ```
 
 - **6 大意图**：知识查询 / 业务流程 / 故障排查 / 工单服务 / 转人工 / 闲聊
@@ -32,7 +32,9 @@
 ./start.sh
 ```
 
-脚本会自动完成：环境检查 → Neo4j 容器启动 → 依赖安装 → 数据导入（已导过自动跳过）→ 后端 → 前端。
+脚本会自动完成：环境检查 → Neo4j 容器启动 → 模型下载（首次，bge-m3 + bge-reranker 约 4.5GB，从 ModelScope 拉取）→ Infinity 容器启动（嵌入/重排服务）→ 依赖安装 → 数据导入（已导过自动跳过）→ 后端 → 前端。
+
+> **注意**：首次运行需下载模型（bge-m3 + bge-reranker，约 4.5GB，从 ModelScope），`start.sh` 自动处理，仅需等待一次。
 
 其他子命令：
 
@@ -40,7 +42,7 @@
 ./start.sh stop           # 停止全部服务
 ./start.sh status         # 查看运行状态
 ./start.sh logs backend   # 跟踪后端日志（frontend 同理）
-./start.sh seed           # 强制重新导入知识图谱 + 向量数据
+./start.sh seed           # 强制重新导入知识图谱 + 向量数据 + BM25 索引
 ```
 
 ### 方式二：手动分步启动
@@ -59,11 +61,14 @@ cd docker
 docker-compose up -d
 ```
 
+启动 Neo4j（图谱数据库）与 Infinity（嵌入/重排服务，端口 7997，托管 bge-m3 + bge-reranker-v2-m3，模型需先下载到 `models/` 目录，可用 `python backend/scripts/download_models.py`）。
+
 ### 3. 访问
 
 - 前端: http://localhost:3000
 - 后端 API: http://localhost:8000
 - Neo4j 浏览器: http://localhost:7474 (neo4j/password)
+- Infinity (嵌入/重排): http://localhost:7997
 
 ## 本地开发
 
@@ -105,6 +110,8 @@ VRstaff/
 | Agent 编排 | LangGraph（StateGraph，9 Agent） |
 | 向量数据库 | ChromaDB |
 | 图数据库 | Neo4j |
-| 嵌入模型 | BGE-M3 |
+| 嵌入模型 | BGE-M3 via **Infinity**（Docker，OpenAI 兼容 HTTP `/embeddings`） |
+| 重排模型 | BGE-reranker-v2-m3 via Infinity（`/rerank`） |
+| 关键词检索 | BM25: rank_bm25 + jieba（进程内） |
 | LLM | DeepSeek API |
 | 评估 | RAGAS + 金标集（48 用例 / 6 场景） |

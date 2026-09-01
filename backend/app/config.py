@@ -46,6 +46,16 @@ class Settings(BaseSettings):
     # ========== ChromaDB 向量数据库 ==========
     CHROMA_PERSIST_DIR: str = "./data/chroma_db"
 
+    # ========== 向量化生态服务（Infinity Docker）==========
+    # 本地开发用 localhost，后端在 Docker 内用 http://infinity:7997
+    EMBEDDING_API_URL: str = "http://localhost:7997"
+    EMBEDDING_MODEL_NAME: str = "bge-m3"
+    RERANK_API_URL: str = "http://localhost:7997"
+    RERANK_MODEL_NAME: str = "bge-reranker"
+
+    # ========== BM25 索引（进程内 rank_bm25 + jieba）==========
+    BM25_INDEX_PATH: str = "./data/bm25_index.pkl"
+
     # ========== SQLite 对话历史 ==========
     SQLITE_PATH: str = "./data/conversations.db"
 

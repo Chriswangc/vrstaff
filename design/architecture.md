@@ -65,7 +65,10 @@
 │                    Data Layer                         │
 │  ├─ Neo4j (Docker)    知识图谱  8 节点/12 关系/83 条数据│
 │  │                    （20 系统/38 FAQ/15 错误码/10 制度）│
-│  ├─ ChromaDB (嵌入式) 向量索引  BGE-M3 1024 维         │
+│  ├─ Infinity (Docker) 嵌入+重排  bge-m3 / bge-reranker  │
+│  │                    OpenAI 兼容 HTTP  端口 7997      │
+│  ├─ ChromaDB (嵌入式) 向量索引  BGE-M3 1024 维(经Infinity)│
+│  ├─ BM25 (进程内)     关键词检索  rank_bm25 + jieba    │
 │  └─ SQLite (本地文件) 对话历史  零配置                 │
 └──────────────────────────────────────────────────────┘
 ```
@@ -159,8 +162,8 @@ class AgentState(TypedDict):
     # 实体抽取结果
     entities: List[dict]
 
-    # GraphRAG 检索结果
-    retrieval_results: dict  # {"vector": [...], "graph": [...], "merged": [...]}
+    # GraphRAG 检索结果（三路混合检索: 向量+BM25 召回 → RRF 融合 → 重排 → 图谱补充）
+    retrieval_results: dict  # {"vector": [...], "bm25": [...], "rrf_merged": [...], "reranked": [...], "graph": [...]}
 
     # 各 Agent 输出
     agent_outputs: dict  # {"knowledge": "...", "business": "...", "safety": "..."}
@@ -200,7 +203,9 @@ def route_after_intent(state: AgentState) -> str:
 | 存储 | 技术 | 用途 |
 |------|------|------|
 | 知识图谱 | Neo4j (Docker) | 结构化知识：内部系统、系统功能、FAQ、错误码、运维制度、技术团队、系统限制、SLA 等级 |
-| 向量索引 | ChromaDB (嵌入式) | 语义检索：FAQ 和知识条目的向量化匹配（BGE-M3 1024 维） |
+| 嵌入+重排服务 | Infinity (Docker, 端口 7997) | bge-m3 向量化（OpenAI 兼容 `/embeddings`）+ bge-reranker-v2-m3 精排（`/rerank`），后端经 HTTP 调用 |
+| 向量索引 | ChromaDB (嵌入式) | 语义检索：FAQ 和知识条目的向量化匹配（BGE-M3 1024 维，嵌入经 Infinity 服务） |
+| 关键词索引 | BM25 (进程内, rank_bm25 + jieba) | 关键词召回，中文分词，持久化 `data/bm25_index.pkl` |
 | 对话历史 | SQLite (本地文件) | 对话记录持久化，支持历史查看 |
 
 **企业知识库领域数据规模（共 83 条）**：
@@ -216,6 +221,12 @@ def route_after_intent(state: AgentState) -> str:
 - ChromaDB 是嵌入式数据库，无需独立部署，`pip install chromadb` 即可使用
 - 对于 demo 级别的数据量（~83 条），ChromaDB 性能完全足够
 - 学习成本低，API 简洁
+
+**为什么用 Infinity 托管嵌入/重排模型？**
+- Infinity 是 Docker 部署的推理服务，同时托管 bge-m3（嵌入）和 bge-reranker-v2-m3（重排）
+- 通过 OpenAI 兼容 HTTP 接口（`/embeddings`、`/rerank`）调用，后端无需将模型加载进进程
+- 原先用 sentence-transformers 进程内加载，改为 Infinity 后模型内存与主进程解耦，重启更快、资源隔离更清晰
+- 任一检索路径失败时优雅降级（向量/BM25/重排/图谱互不影响）
 
 **为什么用 SQLite 而不是 MySQL？**
 - 零配置，不需要 Docker 容器
@@ -242,13 +253,17 @@ def route_after_intent(state: AgentState) -> str:
     2. Entity Extraction → entities=[{"type":"product","value":"支付网关",
        "canonical":"支付网关"},{"type":"error_code","value":"ERR-SYS5001",
        "canonical":"ERR-SYS5001"}]
-    3. GraphRAG 检索:
-       - 向量路径: "支付网关 ERR-SYS5001" → ChromaDB → 语义相似 FAQ
-         命中 "ERR-SYS5001 怎么处理？"
-       - 图谱路径: 实体"支付网关" → Neo4j →
+    3. GraphRAG 三路混合检索:
+       - 向量召回: "支付网关 ERR-SYS5001" → Infinity(bge-m3) 向量化
+         → ChromaDB → top-10 语义相似，命中 "ERR-SYS5001 怎么处理？"
+       - BM25 召回: jieba 分词 → rank_bm25 → top-10 关键词命中
+       - RRF 融合(k=60): 向量 + BM25 结果合并去重 → top-10
+       - 重排: Infinity(bge-reranker-v2-m3) /rerank → top-5 精排
+       - 图谱补充: 实体"支付网关" → Neo4j →
          HAS_FAQ → "ERR-SYS5001 怎么处理？"
          HAS_FEATURE → "支付回调"（可能产生该错误码的功能）
          ErrorCode"ERR-SYS5001" → RESOLVES → "ERR-SYS5001 怎么处理？"
+       （任一路径失败时优雅降级，不影响其余路径）
     4. Troubleshooting（IT工程师 Agent）→ 基于检索结果生成排查步骤：
        检查支付网关实例健康、确认下游银行通道状态、查看限流计数、
        必要时切流或重启实例，按 P1 紧急升级……
@@ -278,6 +293,6 @@ def route_after_intent(state: AgentState) -> str:
 **为什么这个例子能体现企业知识库特性？**
 
 1. **意图分流**：同是"支付网关"，"支付网关有哪些功能"走 knowledge 分支，"支付网关报 ERR-SYS5001 怎么处理"走 troubleshoot 分支——意图识别决定了后续整个流程
-2. **图谱扩展**：从系统节点出发，沿 HAS_FAQ 关系找到对应的排查 FAQ，沿 ErrorCode → RESOLVES 关系找到解决方案——这是纯向量检索做不到的结构化推理
+2. **图谱补充**：在向量 + BM25 召回并经 RRF 融合、bge-reranker 重排后，图谱路径从系统节点出发，沿 HAS_FAQ 关系找到对应的排查 FAQ，沿 ErrorCode → RESOLVES 关系找到解决方案——这是向量 + 关键词检索做不到的结构化推理
 3. **安全收敛**：故障类回答强制触发规则 1 信息声明和规则 4 保密提示，企业内部资料不得外传，由规则引擎 100% 保证
 4. **角色可视化**：前端思考链路显示 IT工程师（技）徽标，让用户感知到"专业分工"

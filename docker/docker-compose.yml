@@ -1,5 +1,5 @@
 # ============================================================
-# VRstaff — 企业智能客服 Agent 系统 — Docker Compose
+# VRstaff — 企业内部知识库 — Docker Compose
 # ============================================================
 # 启动方式: docker-compose up -d
 # 停止方式: docker-compose down
@@ -31,6 +31,29 @@ services:
       retries: 5
 
   # ============================================================
+  # Infinity — 向量化生态服务（bge-m3 嵌入 + bge-reranker 重排）
+  # 一个容器同时服务 embedding 和 reranker，OpenAI 兼容 API
+  # 模型从挂载的 /models 目录离线加载（需先运行 download_models.py）
+  # ============================================================
+  infinity:
+    image: michaelf34/infinity:latest
+    container_name: vrstaff-infinity
+    command: >
+      infinity v2 --host 0.0.0.0 --port 7997
+      --model-id /models/bge-m3 --served-model-name bge-m3
+      --model-id /models/bge-reranker-v2-m3 --served-model-name bge-reranker
+    volumes:
+      - ../models:/models                 # 模型目录（ModelScope 下载）
+    ports:
+      - "7997:7997"                       # HTTP API
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:7997/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  # ============================================================
   # 后端 API 服务 — FastAPI + Agent 管线
   # ============================================================
   backend:
@@ -49,15 +72,23 @@ services:
       - DEEPSEEK_MODEL=${DEEPSEEK_MODEL:-deepseek-chat}
       - CHROMA_PERSIST_DIR=/app/data/chroma_db
       - SQLITE_PATH=/app/data/conversations.db
+      # 向量化服务（容器内通过服务名访问 infinity）
+      - EMBEDDING_API_URL=http://infinity:7997
+      - EMBEDDING_MODEL_NAME=bge-m3
+      - RERANK_API_URL=http://infinity:7997
+      - RERANK_MODEL_NAME=bge-reranker
+      - BM25_INDEX_PATH=/app/data/bm25_index.pkl
     volumes:
       - ../backend/data:/app/data         # 数据持久化
       - ../backend/app:/app/app           # 代码热更新（开发时）
     depends_on:
       neo4j:
         condition: service_healthy
+      infinity:
+        condition: service_healthy
 
   # ============================================================
-  # 前端 — Vue3 + Element Plus
+  # 前端 — React + Ant Design
   # ============================================================
   frontend:
     build:
