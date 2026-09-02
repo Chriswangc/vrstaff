@@ -84,22 +84,37 @@ def extract_from_chunk(chunk: str) -> dict:
             SystemMessage(content=EXTRACT_SYSTEM_PROMPT),
             HumanMessage(content=f"## 待抽取文本\n\n{chunk}"),
         ])
-        result = json.loads(response.content)
+        raw = response.content.strip()
+
+        # 剥离 markdown 代码围栏（部分模型/中转会把 JSON 包在 ```json ... ``` 里）
+        if raw.startswith("```"):
+            first_nl = raw.find("\n")
+            raw = raw[first_nl + 1:] if first_nl != -1 else raw[3:]
+            if raw.rstrip().endswith("```"):
+                raw = raw.rstrip()[:-3]
+            raw = raw.strip()
+
+        result = json.loads(raw)
         if not isinstance(result, dict):
             return {"entities": [], "relations": []}
         return _validate(result)
-    except (json.JSONDecodeError, Exception) as e:
-        print(f"[Extractor] 单块抽取失败（跳过）: {type(e).__name__}")
+    except Exception as e:
+        print(f"[Extractor] 单块抽取失败（跳过）: {type(e).__name__}: {str(e)[:100]}")
         return {"entities": [], "relations": []}
 
 
-def extract_from_chunks(chunks: list[str], max_chunks: int = 8) -> dict:
+def extract_from_chunks(
+    chunks: list[str],
+    max_chunks: int = 8,
+    progress_cb=None,
+) -> dict:
     """
     从多个分块批量抽取并合并结果
 
     参数:
         chunks: 分块列表
         max_chunks: 最多处理的分块数（控制 LLM 成本，默认前 8 块）
+        progress_cb: 进度回调 (done_count, total) —— 供前端进度条展示
 
     返回:
         合并去重后的 {"entities": [...], "relations": [...]}
@@ -110,7 +125,16 @@ def extract_from_chunks(chunks: list[str], max_chunks: int = 8) -> dict:
     all_entities = {}  # (name, label) → entity dict，按 key 去重
     all_relations = {}  # (from, to, type) → relation dict
 
-    for chunk in chunks[:max_chunks]:
+    targets = chunks[:max_chunks]
+    total = len(targets)
+
+    for idx, chunk in enumerate(targets):
+        if progress_cb:
+            try:
+                progress_cb(idx + 1, total)
+            except Exception:
+                pass  # 进度回调失败不影响抽取
+
         result = extract_from_chunk(chunk)
 
         for ent in result.get("entities", []):

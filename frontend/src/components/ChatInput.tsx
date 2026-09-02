@@ -1,5 +1,5 @@
 /**
- * ChatInput.tsx — 消息输入区（Ant Design Input.TextArea）
+ * ChatInput.tsx — 消息输入区
  */
 
 import { useState, useRef, useEffect } from 'react'
@@ -9,11 +9,12 @@ interface Props {
   onSend: (message: string) => void
 }
 
+const quickTags = ['故障排查', '业务流程', '工单服务', '权限申请']
+
 export default function ChatInput({ disabled, onSend }: Props) {
   const [text, setText] = useState('')
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
-  // 自动增高
   useEffect(() => {
     const el = textareaRef.current
     if (!el) return
@@ -37,15 +38,49 @@ export default function ChatInput({ disabled, onSend }: Props) {
 
   return (
     <div style={{
-      padding: '12px 24px 14px',
-      background: '#fff',
-      borderTop: '1px solid #e2e8f0',
+      padding: 'var(--space-md) var(--space-2xl) var(--space-lg)',
+      background: 'var(--color-bg)',
+      borderTop: '1px solid var(--color-border)',
       flexShrink: 0,
     }}>
+      {/* 快捷标签 */}
+      <div style={{ maxWidth: 780, margin: '0 auto', display: 'flex', gap: 8, marginBottom: 8 }}>
+        {quickTags.map((tag) => (
+          <button
+            key={tag}
+            onClick={() => onSend(tag)}
+            disabled={disabled}
+            style={{
+              padding: '2px 12px',
+              background: 'var(--color-bg-section)',
+              border: '1px solid var(--color-border-light)',
+              borderRadius: 'var(--radius-sm)',
+              fontSize: 'var(--font-size-caption)',
+              color: 'var(--color-text-secondary)',
+              cursor: disabled ? 'not-allowed' : 'pointer',
+              transition: 'all 0.2s ease',
+            }}
+            onMouseEnter={(e) => {
+              if (!disabled) {
+                e.currentTarget.style.borderColor = 'var(--color-primary)'
+                e.currentTarget.style.color = 'var(--color-primary)'
+              }
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.borderColor = 'var(--color-border-light)'
+              e.currentTarget.style.color = 'var(--color-text-secondary)'
+            }}
+          >{tag}</button>
+        ))}
+      </div>
+
+      {/* 输入区 */}
       <div style={{
         maxWidth: 780, margin: '0 auto',
-        background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10,
-        transition: 'border-color 0.15s',
+        background: 'var(--color-bg)',
+        border: '1px solid var(--color-border)',
+        borderRadius: 'var(--radius-md)',
+        transition: 'border-color 0.2s ease, box-shadow 0.2s ease',
       }}>
         <textarea
           ref={textareaRef}
@@ -53,14 +88,15 @@ export default function ChatInput({ disabled, onSend }: Props) {
           onChange={(e) => setText(e.target.value)}
           onKeyDown={handleKeyDown}
           disabled={disabled}
-          placeholder="请描述您的问题..."
+          placeholder="请描述您的问题，越精准简洁越容易得到你想要的！"
           style={{
             display: 'block', width: '100%',
-            padding: '10px 14px 4px',
+            padding: 'var(--space-sm) var(--space-md)',
             border: 'none', outline: 'none',
             background: 'transparent',
-            fontSize: 14, fontFamily: 'inherit', lineHeight: 1.5,
-            resize: 'none', color: '#1e293b',
+            fontSize: 'var(--font-size-body)', fontFamily: 'inherit',
+            lineHeight: 'var(--line-height-body)',
+            resize: 'none', color: 'var(--color-text)',
             maxHeight: 96,
           }}
         />
@@ -69,26 +105,22 @@ export default function ChatInput({ disabled, onSend }: Props) {
           gap: 10, padding: '4px 10px 8px',
         }}>
           <span style={{
-            fontSize: 11,
-            color: text.length > 500 ? '#dc2626' : '#cbd5e1',
+            fontSize: 'var(--font-size-micro)',
+            color: text.length > 500 ? 'var(--color-error)' : 'var(--color-text-tertiary)',
           }}>{text.length}/500</span>
           <button
             onClick={handleSend}
             disabled={!text.trim() || disabled}
             style={{
-              padding: '6px 18px',
-              background: !text.trim() || disabled ? '#94a3b8' : '#2563eb',
-              color: '#fff', border: 'none', borderRadius: 6,
-              fontSize: 13, fontWeight: 500, cursor: 'pointer',
-              transition: 'background 0.15s',
+              padding: '4px 16px',
+              background: !text.trim() || disabled ? 'var(--color-text-tertiary)' : 'var(--color-primary)',
+              color: '#fff', border: 'none', borderRadius: 'var(--radius-md)',
+              fontSize: 'var(--font-size-caption)', fontWeight: 500,
+              cursor: !text.trim() || disabled ? 'not-allowed' : 'pointer',
+              transition: 'background 0.2s ease',
             }}
-          >
-            {disabled ? '处理中' : '发送'}
-          </button>
+          >发送</button>
         </div>
-      </div>
-      <div style={{ textAlign: 'center', fontSize: 11, color: '#cbd5e1', marginTop: 8 }}>
-        Enter 发送 · Shift + Enter 换行
       </div>
     </div>
   )

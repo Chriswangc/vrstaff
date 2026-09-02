@@ -109,6 +109,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
       case 'error':
         set({ error: data.message })
+        // 错误同时写进气泡，否则用户只看到"空白回答"
+        useConversationStore.getState().appendToLastMessage(`\n\n[错误] ${data.message || '生成回答失败'}`)
         break
     }
   },

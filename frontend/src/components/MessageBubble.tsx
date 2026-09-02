@@ -1,15 +1,16 @@
 /**
- * MessageBubble.tsx — 消息气泡（角色徽章 + Markdown + 流式光标）
+ * MessageBubble.tsx — 消息渲染
+ *
+ * 用户: 极轻灰色文字右对齐
+ * 助手: 纯文本渲染（无气泡、无角色标签、无闪烁光标）
  */
 
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { Message } from '../stores/conversation'
-import type { AgentRole } from '../stores/chat'
 
 interface Props {
   message: Message
-  role: AgentRole
   isStreaming: boolean
 }
 
@@ -18,74 +19,47 @@ function formatTime(iso: string): string {
   return new Date(iso).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
 }
 
-export default function MessageBubble({ message, role, isStreaming }: Props) {
-  const isUser = message.role === 'user'
-
-  return (
-    <div style={{
-      display: 'flex',
-      gap: 10,
-      padding: '14px 0',
-      flexDirection: isUser ? 'row-reverse' : 'row',
-      animation: 'fadeIn 0.25s ease',
-    }}>
-      {/* 头像/徽章 */}
+export default function MessageBubble({ message, isStreaming }: Props) {
+  // 用户消息: 极简右对齐
+  if (message.role === 'user') {
+    return (
       <div style={{
-        width: 32, height: 32, borderRadius: 8,
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
-        fontSize: 13, fontWeight: 600, color: '#fff', flexShrink: 0,
-        background: isUser ? '#475569' : role.color,
+        textAlign: 'right', padding: '8px 0',
+        animation: 'fade-in 0.2s ease',
       }}>
-        {isUser ? '我' : role.badge}
-      </div>
-
-      {/* 消息主体 */}
-      <div style={{ maxWidth: '72%', minWidth: 80 }}>
-        {/* 角色标签 */}
-        {!isUser && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 5 }}>
-            <span style={{
-              width: 20, height: 20, borderRadius: 5,
-              background: role.color, color: '#fff',
-              display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-              fontSize: 11, fontWeight: 600,
-            }}>{role.badge}</span>
-            <span style={{ fontSize: 12, color: '#334155', fontWeight: 500 }}>{role.name}</span>
-            <span style={{ fontSize: 11, color: '#94a3b8' }}>{formatTime(message.created_at)}</span>
-          </div>
-        )}
-        {isUser && (
-          <div style={{ textAlign: 'right', fontSize: 11, color: '#94a3b8', marginBottom: 5 }}>
-            {formatTime(message.created_at)}
-          </div>
-        )}
-
-        {/* 内容 */}
-        <div className="markdown-body" style={{
-          padding: '10px 14px',
-          borderRadius: 10,
-          fontSize: 14,
-          lineHeight: 1.65,
-          wordBreak: 'break-word',
-          background: isUser ? '#2563eb' : '#fff',
-          color: isUser ? '#fff' : '#1e293b',
-          border: isUser ? 'none' : '1px solid #e2e8f0',
+        <span style={{
+          fontSize: 'var(--font-size-caption)',
+          color: 'var(--color-text-tertiary)',
+          background: 'var(--color-bg-section)',
+          padding: '4px 12px',
+          borderRadius: 'var(--radius-md)',
         }}>
-          {message.content ? (
-            <ReactMarkdown remarkPlugins={[remarkGfm]}>
-              {message.content}
-            </ReactMarkdown>
-          ) : null}
-          {isStreaming && (
-            <span style={{
-              display: 'inline-block',
-              width: 7, height: 16,
-              background: '#2563eb', borderRadius: 1,
-              animation: 'blink 1s steps(2) infinite',
-              verticalAlign: 'text-bottom', marginLeft: 2,
-            }} />
-          )}
-        </div>
+          {message.content}
+        </span>
+        <span style={{
+          fontSize: 'var(--font-size-micro)',
+          color: 'var(--color-text-tertiary)',
+          marginLeft: 8,
+        }}>
+          {formatTime(message.created_at)}
+        </span>
+      </div>
+    )
+  }
+
+  // 助手消息: 纯文本渲染（无气泡、无角色徽章、无光标）
+  return (
+    <div style={{ padding: '4px 0', animation: 'fade-in 0.2s ease' }}>
+      <div className="markdown-body" style={{
+        fontSize: 'var(--font-size-body)',
+        lineHeight: 'var(--line-height-body)',
+        color: 'var(--color-text)',
+      }}>
+        {message.content ? (
+          <ReactMarkdown remarkPlugins={[remarkGfm]}>
+            {message.content}
+          </ReactMarkdown>
+        ) : null}
       </div>
     </div>
   )

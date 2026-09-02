@@ -1,7 +1,8 @@
 /**
- * Sidebar.tsx — 对话历史侧边栏
+ * Sidebar.tsx — 会话历史侧边栏
  */
 
+import { useMemo } from 'react'
 import { PlusOutlined, DeleteOutlined } from '@ant-design/icons'
 import type { Conversation } from '../stores/conversation'
 
@@ -28,101 +29,103 @@ function formatTime(iso: string): string {
   return date.toLocaleDateString('zh-CN')
 }
 
+/** 日期分组 */
+function groupByDate(items: Conversation[]) {
+  const now = new Date()
+  const today = now.toDateString()
+  const yesterday = new Date(now.getTime() - 86400000).toDateString()
+  const groups: { label: string; items: Conversation[] }[] = [
+    { label: '今天', items: [] },
+    { label: '昨天', items: [] },
+    { label: '更早', items: [] },
+  ]
+  for (const item of items) {
+    const d = new Date(item.updated_at).toDateString()
+    if (d === today) groups[0].items.push(item)
+    else if (d === yesterday) groups[1].items.push(item)
+    else groups[2].items.push(item)
+  }
+  return groups.filter((g) => g.items.length > 0)
+}
+
 export default function Sidebar({ conversations, activeId, onSelect, onCreate, onDelete }: Props) {
+  const groups = useMemo(() => groupByDate(conversations), [conversations])
+
   return (
-    <div style={{ height: '100vh', display: 'flex', flexDirection: 'column' }}>
+    <div style={{ height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
       {/* 新建按钮 */}
-      <div style={{ padding: '14px' }}>
+      <div style={{ padding: 'var(--space-md)' }}>
         <button
           onClick={onCreate}
           style={{
-            width: '100%',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 6,
-            padding: '9px',
-            background: '#2563eb',
-            color: '#fff',
-            border: 'none',
-            borderRadius: 8,
-            fontSize: 13,
-            fontWeight: 500,
-            cursor: 'pointer',
+            width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center',
+            gap: 6, padding: '7px', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)',
+            background: 'var(--color-bg)', color: 'var(--color-text)', fontSize: 'var(--font-size-caption)',
+            cursor: 'pointer', transition: 'all 0.2s ease',
           }}
+          onMouseEnter={(e) => e.currentTarget.style.background = 'var(--color-bg-section)'}
+          onMouseLeave={(e) => e.currentTarget.style.background = 'var(--color-bg)'}
         >
-          <PlusOutlined />
-          新建会话
+          <PlusOutlined /> 新建会话
         </button>
       </div>
 
-      <div style={{ padding: '4px 18px 8px', fontSize: 11, color: '#94a3b8', fontWeight: 500, letterSpacing: 0.5 }}>
-        历史会话
-      </div>
-
-      {/* 会话列表 */}
+      {/* 会话列表（按日期分组） */}
       <div style={{ flex: 1, overflowY: 'auto', padding: '0 10px' }}>
         {conversations.length === 0 && (
-          <div style={{ textAlign: 'center', padding: '36px 16px', color: '#94a3b8', fontSize: 13 }}>
+          <div style={{ textAlign: 'center', padding: '36px 16px', color: 'var(--color-text-tertiary)', fontSize: 'var(--font-size-caption)' }}>
             暂无历史会话
-            <div style={{ fontSize: 11, marginTop: 4 }}>点击上方按钮开始</div>
           </div>
         )}
-        {conversations.map((conv) => (
-          <div
-            key={conv.id}
-            onClick={() => onSelect(conv.id)}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              padding: '10px 8px',
-              marginBottom: 2,
-              borderRadius: 8,
-              cursor: 'pointer',
-              border: '1px solid transparent',
-              background: conv.id === activeId ? '#eff6ff' : undefined,
-              borderColor: conv.id === activeId ? '#bfdbfe' : undefined,
-              transition: 'background 0.12s',
-            }}
-            onMouseEnter={(e) => {
-              if (conv.id !== activeId) e.currentTarget.style.background = '#f8fafc'
-            }}
-            onMouseLeave={(e) => {
-              if (conv.id !== activeId) e.currentTarget.style.background = 'transparent'
-            }}
-          >
+        {groups.map((group) => (
+          <div key={group.label} style={{ marginBottom: 8 }}>
             <div style={{
-              width: 3, height: 28, borderRadius: 2, flexShrink: 0,
-              background: conv.id === activeId ? '#2563eb' : 'transparent',
-            }} />
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{
-                fontSize: 13, color: '#1e293b', marginBottom: 3,
-                overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-              }}>{conv.title}</div>
-              <div style={{ display: 'flex', gap: 8, fontSize: 11, color: '#94a3b8' }}>
-                <span>{formatTime(conv.updated_at)}</span>
-                {conv.message_count ? <span>{conv.message_count} 条</span> : null}
-              </div>
+              padding: '4px 8px', fontSize: 'var(--font-size-micro)',
+              color: 'var(--color-text-secondary)', fontWeight: 500,
+            }}>
+              {group.label}
             </div>
-            <button
-              onClick={(e) => { e.stopPropagation(); onDelete(conv.id) }}
-              style={{
-                border: 'none', background: 'none', color: '#cbd5e1',
-                cursor: 'pointer', padding: 4, borderRadius: 4, opacity: 0,
-                transition: 'opacity 0.12s', flexShrink: 0,
-              }}
-              onMouseEnter={(e) => { e.currentTarget.style.opacity = '1' }}
-            >
-              <DeleteOutlined />
-            </button>
+            {group.items.map((conv) => (
+              <div
+                key={conv.id}
+                onClick={() => onSelect(conv.id)}
+                style={{
+                  padding: '8px', borderRadius: 'var(--radius-md)',
+                  cursor: 'pointer', transition: 'background 0.15s',
+                  background: conv.id === activeId ? 'var(--color-bg-section)' : undefined,
+                  marginBottom: 2,
+                }}
+                onMouseEnter={(e) => {
+                  if (conv.id !== activeId) e.currentTarget.style.background = 'var(--color-bg-hover)'
+                }}
+                onMouseLeave={(e) => {
+                  if (conv.id !== activeId) e.currentTarget.style.background = 'transparent'
+                }}
+              >
+                <div style={{
+                  fontSize: 'var(--font-size-caption)', color: 'var(--color-text)',
+                  overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                  marginBottom: 2,
+                }}>{conv.title}</div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <span style={{ fontSize: 'var(--font-size-micro)', color: 'var(--color-text-tertiary)' }}>
+                    {formatTime(conv.updated_at)}
+                  </span>
+                  <button
+                    onClick={(e) => { e.stopPropagation(); onDelete(conv.id) }}
+                    style={{
+                      border: 'none', background: 'none', color: 'var(--color-text-tertiary)',
+                      cursor: 'pointer', padding: 2, borderRadius: 'var(--radius-sm)', opacity: 0,
+                      transition: 'opacity 0.15s',
+                    }}
+                    onMouseEnter={(e) => { e.currentTarget.style.opacity = '1'; e.currentTarget.style.color = 'var(--color-error)' }}
+                    onMouseLeave={(e) => { e.currentTarget.style.opacity = '0'; e.currentTarget.style.color = 'var(--color-text-tertiary)' }}
+                  ><DeleteOutlined /></button>
+                </div>
+              </div>
+            ))}
           </div>
         ))}
-      </div>
-
-      <div style={{ padding: '10px 18px', fontSize: 11, color: '#cbd5e1', borderTop: '1px solid #f1f5f9' }}>
-        VRstaff v2.0
       </div>
     </div>
   )

@@ -12,18 +12,17 @@ export interface ImportedDocument {
   chunk_count: number
   entity_count: number
   relation_count: number
-  status: 'ok' | 'partial'
+  status: 'processing' | 'ok' | 'partial' | 'error'
+  progress: number
+  stage: string
+  error_msg?: string
   created_at: string
 }
 
 export interface IngestResult {
   doc_id: string
   name: string
-  type: string
-  chunk_count: number
-  entity_count: number
-  relation_count: number
-  status: 'ok' | 'partial'
+  status: string
 }
 
 async function handle(res: Response) {

@@ -145,11 +145,16 @@ def link_entities_batch(
         }
         candidate_labels = type_to_label.get(entity.get("type", ""), None)
 
-        result = link_entity(
-            entity_text=entity.get("value", ""),
-            candidate_labels=candidate_labels,
-            threshold=threshold,
-        )
+        # 单个实体链接失败（如向量服务暂不可用）跳过，不中断检索管线
+        try:
+            result = link_entity(
+                entity_text=entity.get("value", ""),
+                candidate_labels=candidate_labels,
+                threshold=threshold,
+            )
+        except Exception as e:
+            print(f"[EntityLinker] 单实体链接失败（跳过）: {entity.get('value')}: {type(e).__name__}")
+            result = None
 
         linked_entity = {
             **entity,

@@ -1,5 +1,5 @@
 /**
- * ComplianceNotice.tsx — 合规提示条（Ant Design Alert 风格）
+ * ComplianceNotice.tsx — 合规声明（v2: 极简文字，已集成到回答卡片底部，此组件仅备用于 App.tsx 引用）
  */
 
 interface Props {
@@ -12,40 +12,21 @@ export default function ComplianceNotice({ visible, onTransfer }: Props) {
 
   return (
     <div style={{
-      padding: '6px 24px',
-      background: '#fffbeb',
-      borderTop: '1px solid #fef3c7',
+      padding: '6px var(--space-2xl)',
+      borderTop: '1px solid var(--color-border-light)',
       flexShrink: 0,
     }}>
       <div style={{
-        display: 'flex', alignItems: 'center', gap: 8,
         maxWidth: 780, margin: '0 auto',
-        fontSize: 12, color: '#92400e',
+        fontSize: 'var(--font-size-caption)',
+        color: 'var(--color-text-tertiary)',
+        display: 'flex', justifyContent: 'space-between',
       }}>
-        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2"
-          style={{ flexShrink: 0, color: '#d97706' }}>
-          <circle cx="12" cy="12" r="10" />
-          <path d="M12 8v4M12 16h.01" />
-        </svg>
-        <span style={{ flex: 1 }}>以上信息仅供参考，具体以最新技术文档为准</span>
-        <button
+        <span>以上信息仅供参考，以最新技术文档为准</span>
+        <span
           onClick={onTransfer}
-          style={{
-            padding: '3px 12px',
-            background: '#fff', border: '1px solid #d97706',
-            color: '#b45309', borderRadius: 4,
-            fontSize: 12, cursor: 'pointer', flexShrink: 0,
-            transition: 'all 0.15s',
-          }}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.background = '#d97706'
-            e.currentTarget.style.color = '#fff'
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.background = '#fff'
-            e.currentTarget.style.color = '#b45309'
-          }}
-        >转人工客服</button>
+          style={{ color: 'var(--color-primary)', cursor: 'pointer' }}
+        >转人工</span>
       </div>
     </div>
   )

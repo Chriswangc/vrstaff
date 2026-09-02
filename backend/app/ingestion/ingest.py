@@ -1,20 +1,20 @@
 """
 ================================================================
 模块名: ingest.py
-作用: 文档导入编排器 — 解析→分块→向量化→LLM抽取→图谱→持久化
+作用: 文档导入编排器 — 解析→分块→向量化→LLM抽取→图谱→持久化（带进度）
 
 设计思路:
-  1. 编排职责（单一入口 ingest_document）:
-     parse → chunk → [快路径]全部分块向量化 ChromaDB
-                  → [慢路径]前 8 块 LLM 实体抽取 Neo4j
-                  → SQLite 元信息 → BM25 索引重建
-  2. 删除清理链（delete_document 四处全清，不留脏数据）:
-     ChromaDB 分块 → Neo4j Document 节点(DETACH DELETE 连边)
-     → SQLite 记录 → BM25 重建（抽取的实体节点保留，它们已并入图谱）
-  3. 幂等导入：同名文件重复上传时，先走删除清理再导入，
-     避免 ChromaDB 分块重复堆积
-  4. BM25 重建数据源：从 ChromaDB 读回 faqs + documents 两个集合
-     （单一数据源原则，不依赖 mock JSON 文件路径）
+  1. 异步任务模型:
+     → API 层收到上传后立即建 SQLite 记录（status=processing）并返回
+     → 导入流水线在后台线程执行，进度实时写入 SQLite（progress + stage）
+     → 前端轮询 GET /api/documents 展示进度条
+  2. 进度分段（0-100）:
+     5 解析中 / 15 分块中 / 20-60 向量化 / 60-92 LLM抽取(块 i/N)
+     / 95 写入图谱 / 99 重建索引 / 100 完成
+  3. 删除清理链（delete_document 四处全清，不留脏数据）:
+     ChromaDB 分块 → Neo4j Document 节点(DETACH DELETE)
+     → SQLite 记录 → BM25 重建（抽取的实体保留，已并入图谱资产）
+  4. 幂等导入：同名文件重复上传时，先走删除清理再导入
 ================================================================
 """
 
@@ -47,7 +47,7 @@ def _get_db() -> sqlite3.Connection:
 
 
 def _ensure_documents_table():
-    """确保 documents 表存在（幂等）"""
+    """确保 documents 表存在 + 旧表补列（幂等迁移）"""
     conn = _get_db()
     try:
         conn.execute("""
@@ -60,16 +60,47 @@ def _ensure_documents_table():
                 entity_count INTEGER NOT NULL DEFAULT 0,
                 relation_count INTEGER NOT NULL DEFAULT 0,
                 status TEXT NOT NULL DEFAULT 'ok',
+                progress INTEGER NOT NULL DEFAULT 0,
+                stage TEXT NOT NULL DEFAULT '',
+                error_msg TEXT DEFAULT '',
                 created_at TEXT NOT NULL
             )
         """)
+        # 旧表补列（CREATE IF NOT EXISTS 不会给已存在的表加列）
+        for col_def in (
+            ("progress", "INTEGER NOT NULL DEFAULT 0"),
+            ("stage", "TEXT NOT NULL DEFAULT ''"),
+            ("error_msg", "TEXT DEFAULT ''"),
+        ):
+            try:
+                conn.execute(f"ALTER TABLE documents ADD COLUMN {col_def[0]} {col_def[1]}")
+            except sqlite3.OperationalError:
+                pass  # 列已存在
         conn.commit()
     finally:
         conn.close()
 
 
+def _update_doc(doc_id: str, **fields):
+    """更新文档记录的指定字段（进度/阶段/结果都走这里）"""
+    if not fields:
+        return
+    conn = _get_db()
+    try:
+        sets = ", ".join(f"{k} = ?" for k in fields)
+        conn.execute(
+            f"UPDATE documents SET {sets} WHERE id = ?",
+            (*fields.values(), doc_id),
+        )
+        conn.commit()
+    except sqlite3.OperationalError:
+        pass  # 记录已被删除（如导入中用户删了）→ 静默跳过
+    finally:
+        conn.close()
+
+
 def list_documents() -> list[dict]:
-    """列出全部已导入文档（按时间倒序）"""
+    """列出全部已导入文档（按时间倒序，含进度字段）"""
     _ensure_documents_table()
     conn = _get_db()
     try:
@@ -81,17 +112,55 @@ def list_documents() -> list[dict]:
         conn.close()
 
 
-def find_by_name(name: str) -> dict | None:
-    """按文件名查已导入文档（幂等导入用）"""
+def get_document(doc_id: str) -> dict | None:
+    """查单个文档记录"""
     _ensure_documents_table()
     conn = _get_db()
     try:
         row = conn.execute(
-            "SELECT * FROM documents WHERE name = ?", (name,)
+            "SELECT * FROM documents WHERE id = ?", (doc_id,)
         ).fetchone()
         return dict(row) if row else None
     finally:
         conn.close()
+
+
+def find_by_name(name: str) -> dict | None:
+    """按文件名查已导入文档（幂等导入用）"""
+    return get_document_by("name", name)
+
+
+def get_document_by(field: str, value: str) -> dict | None:
+    """按字段查文档（白名单限制字段防注入）"""
+    if field not in ("id", "name"):
+        return None
+    _ensure_documents_table()
+    conn = _get_db()
+    try:
+        row = conn.execute(
+            f"SELECT * FROM documents WHERE {field} = ?", (value,)
+        ).fetchone()
+        return dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def create_document_record(filename: str, file_type: str, size: int) -> str:
+    """创建 processing 状态的文档记录，返回 doc_id（API 层先建记录再起线程）"""
+    _ensure_documents_table()
+    doc_id = f"doc_{uuid.uuid4().hex[:12]}"
+    conn = _get_db()
+    try:
+        conn.execute(
+            "INSERT INTO documents (id, name, type, size, status, progress, stage, created_at) "
+            "VALUES (?, ?, ?, ?, 'processing', 0, '排队中', ?)",
+            (doc_id, filename, file_type, size,
+             datetime.now().isoformat()),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return doc_id
 
 
 # ============================================================
@@ -118,98 +187,75 @@ def _rebuild_bm25():
 
 
 # ============================================================
-# 导入编排
+# 导入编排（后台线程执行）
 # ============================================================
 
-def ingest_document(filename: str, content: bytes) -> dict:
+def run_ingest(doc_id: str, filename: str, content: bytes):
     """
-    导入单个文档（完整流水线）
+    执行完整导入流水线（在后台线程中运行；异常写入 error_msg，不抛出）
 
-    流程:
-      0. 同名幂等：已存在则先删除清理
-      1. 解析 → 纯文本
-      2. 分块（500 字/100 重叠）
-      3. 全部分块 → Infinity 向量化 → ChromaDB "documents"
-      4. 前 8 块 → LLM 实体关系抽取 → Neo4j（失败降级 partial）
-      5. SQLite 记录元信息
-      6. BM25 重建
-
-    返回:
-        {"doc_id", "name", "type", "chunk_count",
-         "entity_count", "relation_count", "status"}
+    进度: 5 解析 / 15 分块 / 20-60 向量化 / 60-92 LLM抽取
+          / 95 图谱 / 99 索引 / 100 完成
     """
-    file_type = get_file_type(filename)
-    if not file_type:
-        raise ValueError(f"不支持的文件类型: {filename}")
-
-    # 0. 幂等：同名文件先清理旧数据
-    existing = find_by_name(filename)
-    if existing:
-        print(f"[Ingest] 同名文件已存在，先清理: {filename}")
-        delete_document(existing["id"])
-
-    doc_id = f"doc_{uuid.uuid4().hex[:12]}"
-
-    # 1-2. 解析 + 分块
-    text = parse_document(filename, content)
-    chunks = chunk_text(text)
-    print(f"[Ingest] {filename}: {len(text)} 字 → {len(chunks)} 块")
-
-    # 3. 全部分块向量化（快路径，Infinity 秒级）
-    store = get_chroma_store()
-    store.add_documents(
-        collection_name="documents",
-        ids=[f"{doc_id}_chunk_{i}" for i in range(len(chunks))],
-        documents=chunks,
-        metadatas=[
-            {"doc_id": doc_id, "doc_name": filename, "chunk_index": i}
-            for i in range(len(chunks))
-        ],
-    )
-    print(f"[Ingest] ChromaDB 向量化完成: {len(chunks)} 块")
-
-    # 4. LLM 实体抽取（慢路径，前 8 块；失败降级）
-    entity_count = 0
-    relation_count = 0
-    status = "ok"
-
     try:
-        extraction = extract_from_chunks(chunks, max_chunks=MAX_EXTRACT_CHUNKS)
-        entity_count = len(extraction["entities"])
-        relation_count = len(extraction["relations"])
-        _write_to_graph(doc_id, filename, extraction)
-        print(f"[Ingest] 图谱写入: {entity_count} 实体, {relation_count} 关系")
-    except Exception as e:
-        status = "partial"
-        print(f"[Ingest] LLM 抽取失败，降级为仅向量化: {type(e).__name__}: {e}")
+        _update_doc(doc_id, progress=5, stage="解析文档")
+        text = parse_document(filename, content)
 
-    # 5. SQLite 元信息
-    _ensure_documents_table()
-    conn = _get_db()
-    try:
-        conn.execute(
-            "INSERT INTO documents (id, name, type, size, chunk_count, entity_count, relation_count, status, created_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (doc_id, filename, file_type, len(content),
-             len(chunks), entity_count, relation_count, status,
-             datetime.now().isoformat()),
+        _update_doc(doc_id, progress=15, stage="文本分块")
+        chunks = chunk_text(text)
+        print(f"[Ingest] {filename}: {len(text)} 字 → {len(chunks)} 块")
+
+        # 快路径：全部分块向量化
+        _update_doc(doc_id, progress=20, stage=f"向量化 0/{len(chunks)} 块")
+        store = get_chroma_store()
+        store.add_documents(
+            collection_name="documents",
+            ids=[f"{doc_id}_chunk_{i}" for i in range(len(chunks))],
+            documents=chunks,
+            metadatas=[
+                {"doc_id": doc_id, "doc_name": filename, "chunk_index": i}
+                for i in range(len(chunks))
+            ],
         )
-        conn.commit()
-    finally:
-        conn.close()
+        _update_doc(doc_id, progress=60, stage=f"向量化 {len(chunks)}/{len(chunks)} 块")
+        print(f"[Ingest] ChromaDB 向量化完成: {len(chunks)} 块")
 
-    # 6. BM25 重建（faqs + documents）
-    _rebuild_bm25()
+        # 慢路径：前 N 块 LLM 实体抽取（逐块报进度）
+        entity_count = 0
+        relation_count = 0
+        status = "ok"
 
-    return {
-        "doc_id": doc_id,
-        "name": filename,
-        "type": file_type,
-        "chunk_count": len(chunks),
-        "entity_count": entity_count,
-        "relation_count": relation_count,
-        "status": status,
-    }
+        def on_extract(done, total):
+            pct = 60 + int((done / total) * 32) if total else 92
+            _update_doc(doc_id, progress=pct, stage=f"LLM 抽取 {done}/{total} 块")
+
+        try:
+            extraction = extract_from_chunks(
+                chunks, max_chunks=MAX_EXTRACT_CHUNKS, progress_cb=on_extract,
+            )
+            entity_count = len(extraction["entities"])
+            relation_count = len(extraction["relations"])
+
+            _update_doc(doc_id, progress=95, stage="写入知识图谱")
+            _write_to_graph(doc_id, filename, extraction)
+            print(f"[Ingest] 图谱写入: {entity_count} 实体, {relation_count} 关系")
+        except Exception as e:
+            status = "partial"
+            print(f"[Ingest] LLM 抽取失败，降级为仅向量化: {type(e).__name__}: {e}")
+
+        _update_doc(doc_id, progress=99, stage="重建检索索引")
+        _rebuild_bm25()
+
+        _update_doc(
+            doc_id, progress=100, stage="完成", status=status,
+            chunk_count=len(chunks), entity_count=entity_count,
+            relation_count=relation_count,
+        )
+
+    except Exception as e:
+        msg = f"{type(e).__name__}: {e}"
+        print(f"[Ingest] 导入失败 {filename}: {msg}")
+        _update_doc(doc_id, status="error", stage="失败", error_msg=msg[:500])
 
 
 def _write_to_graph(doc_id: str, filename: str, extraction: dict):
@@ -249,7 +295,6 @@ def _write_to_graph(doc_id: str, filename: str, extraction: dict):
 
         # 实体间关系（from/to 按名字匹配；找不到端点的关系静默跳过）
         for rel in relations:
-            # 在抽取实体集中查找 name → label 映射
             src_label = _find_label(rel["from"], entities)
             dst_label = _find_label(rel["to"], entities)
             if not src_label or not dst_label:
@@ -288,7 +333,6 @@ def delete_document(doc_id: str) -> bool:
     """
     _ensure_documents_table()
 
-    # 查记录是否存在
     conn = _get_db()
     try:
         row = conn.execute(

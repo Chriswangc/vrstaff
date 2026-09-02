@@ -105,8 +105,10 @@ async def health_check():
 
     chroma_status = "connected"
     try:
-        import chromadb
-        chromadb.PersistentClient(path=settings.CHROMA_PERSIST_DIR).heartbeat()
+        # 复用 ChromaStore 单例：直接 PersistentClient 会因 Settings 不同
+        # 与 chroma_store 冲突（"already exists with different settings"）
+        from app.retrieval.chroma_store import get_chroma_store
+        get_chroma_store().client.heartbeat()
     except Exception as e:
         chroma_status = f"error: {type(e).__name__}"
 
