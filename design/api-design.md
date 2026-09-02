@@ -240,6 +240,162 @@ GET /api/health
 
 ---
 
+### 8. 文档上传导入
+
+```
+POST /api/documents/upload
+Content-Type: multipart/form-data
+```
+
+**请求**：`file` 字段，支持 `.pdf` / `.docx` / `.md` / `.txt`，≤20MB
+
+**响应**（IngestResult，同步完成：解析 → 分块 → 向量化 → LLM 实体抽取 → 图谱写入）：
+
+```json
+{
+  "doc_id": "doc_a1b2c3d4e5f6",
+  "name": "支付网关运维手册.pdf",
+  "type": "pdf",
+  "chunk_count": 12,
+  "entity_count": 23,
+  "relation_count": 18,
+  "status": "ok"
+}
+```
+
+**status 取值**：
+
+| status | 说明 |
+|--------|------|
+| `ok` | 全流程完成（向量化 + 实体抽取 + 图谱写入）|
+| `partial` | 仅向量化完成，LLM 实体抽取失败自动降级 |
+
+**设计要点**：
+- 同名文档重复上传幂等：先删旧文档（清理链）再导入，API 层不处理重复
+- 端点用 `def`（非 `async def`）：导入含同步 LLM 抽取（前 8 块，数秒/块），放线程池避免阻塞事件循环
+- 导入后 BM25 索引自动重建（faqs + documents 双集合），内容立即可被对话检索（来源标记"导入文档"）
+
+---
+
+### 9. 文档列表
+
+```
+GET /api/documents
+```
+
+**响应**：
+
+```json
+{
+  "documents": [
+    {
+      "id": "doc_a1b2c3d4e5f6",
+      "name": "支付网关运维手册.pdf",
+      "type": "pdf",
+      "size": 452618,
+      "chunk_count": 12,
+      "entity_count": 23,
+      "relation_count": 18,
+      "status": "ok",
+      "created_at": "2026-09-01T14:20:00"
+    }
+  ]
+}
+```
+
+**设计要点**：
+- 按 `created_at` 降序排列
+- 分页预留（demo 阶段不分页）
+
+---
+
+### 10. 删除文档
+
+```
+DELETE /api/documents/{doc_id}
+```
+
+**响应**：
+
+```json
+{
+  "deleted": true,
+  "doc_id": "doc_a1b2c3d4e5f6"
+}
+```
+
+**设计要点**：
+- 清理链四处全清：ChromaDB documents 集合分块（where doc_id）→ Neo4j Document 节点（DETACH DELETE，连带 MENTIONS 边）→ SQLite documents 记录 → BM25 索引重建
+- 已抽取的实体节点保留在图谱，不随文档删除
+
+---
+
+### 11. 知识图谱可视化
+
+```
+GET /api/graph
+```
+
+**响应**（GraphData，节点上限 300）：
+
+```json
+{
+  "nodes": [
+    { "id": "4:abc123:0", "name": "支付网关", "label": "Product" },
+    { "id": "4:def456:0", "name": "支付网关运维手册.pdf", "label": "Document" }
+  ],
+  "edges": [
+    { "source": "4:def456:0", "target": "4:abc123:0", "type": "MENTIONS" }
+  ],
+  "stats": { "node_count": 156, "edge_count": 203 }
+}
+```
+
+**设计要点**：
+- 节点 `id` 用 Neo4j `elementId`（全局唯一），前端 G6 直接作为节点主键
+- `label` 覆盖 9 类可视化标签（8 类种子 + Document，`kg/schema.py` 的 `ALL_VISUAL_LABELS`）
+- 与对话管线解耦，图谱不可用时返回 502，前端展示可读错误
+
+---
+
+### 12. 图谱节点详情
+
+```
+GET /api/graph/node/{element_id}
+```
+
+**响应**：
+
+```json
+{
+  "node": {
+    "name": "支付网关",
+    "description": "统一支付渠道接入与调度服务",
+    "doc_id": null
+  },
+  "label": "Product",
+  "neighbors": [
+    { "name": "支付回调", "label": "Feature", "relation": "HAS_FEATURE", "direction": "out" },
+    { "name": "支付网关运维手册.pdf", "label": "Document", "relation": "MENTIONS", "direction": "in" }
+  ]
+}
+```
+
+**字段说明**：
+
+| 字段 | 说明 |
+|------|------|
+| `node` | 节点全部属性（不同 label 属性集不同）|
+| `label` | 节点主标签 |
+| `neighbors[].relation` | 相邻关系类型（13 种之一）|
+| `neighbors[].direction` | `"out"` 出边（本节点指向邻居）/ `"in"` 入边（邻居指向本节点）|
+
+**设计要点**：
+- 邻居双向查询（出边 + 入边），上限 50 条
+- 节点不存在返回 404
+
+---
+
 ## 错误处理
 
 **统一错误响应格式**：

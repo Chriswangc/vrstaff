@@ -211,3 +211,128 @@ def get_full_graph_context(
             "relations": relations,
             "path_count": len(relations),
         }
+
+
+# ============================================================
+# 图谱可视化查询
+# ============================================================
+
+def get_graph_for_visualization(limit: int = 300) -> dict:
+    """
+    获取全图数据（前端 G6 可视化用）
+
+    返回:
+        {
+            "nodes": [{"id": elementId, "name", "label"}],
+            "edges": [{"source": elementId, "target": elementId, "type"}],
+            "stats": {"node_count", "edge_count"}
+        }
+
+    设计说明:
+      - 节点 id 用 Neo4j elementId()（name 可能跨标签重复，elementId 唯一）
+      - 节点上限 300 防止大图卡顿（demo 数据量 ~150 天然安全）
+      - 同一对节点多种关系类型会产生多条边（G6 支持多边）
+    """
+    driver = get_neo4j_driver()
+    with driver.session() as session:
+        result = session.run(f"""
+            MATCH (n)
+            WITH n LIMIT {limit}
+            OPTIONAL MATCH (n)-[r]->(m)
+            RETURN elementId(n) AS src_id,
+                   n.name AS src_name,
+                   labels(n) AS src_labels,
+                   elementId(m) AS dst_id,
+                   type(r) AS rel_type
+        """)
+
+        nodes = {}
+        edges = []
+
+        for record in result:
+            src_id = record["src_id"]
+            if src_id not in nodes:
+                labels = record["src_labels"] or []
+                nodes[src_id] = {
+                    "id": src_id,
+                    "name": record["src_name"] or "(未命名)",
+                    "label": labels[0] if labels else "Unknown",
+                }
+
+            dst_id = record["dst_id"]
+            if dst_id is not None:
+                # 目标节点补录（可能不在前 limit 个 src 中）
+                if dst_id not in nodes:
+                    dst_result = session.run(
+                        "MATCH (m) WHERE elementId(m) = $eid "
+                        "RETURN elementId(m) AS id, m.name AS name, labels(m) AS labels",
+                        eid=dst_id,
+                    ).single()
+                    if dst_result:
+                        labels = dst_result["labels"] or []
+                        nodes[dst_id] = {
+                            "id": dst_id,
+                            "name": dst_result["name"] or "(未命名)",
+                            "label": labels[0] if labels else "Unknown",
+                        }
+                edges.append({
+                    "source": src_id,
+                    "target": dst_id,
+                    "type": record["rel_type"],
+                })
+
+        return {
+            "nodes": list(nodes.values()),
+            "edges": edges,
+            "stats": {
+                "node_count": len(nodes),
+                "edge_count": len(edges),
+            },
+        }
+
+
+def get_node_detail(element_id: str) -> dict | None:
+    """
+    获取节点详情 + 邻居（前端点击节点的 Drawer 展示用）
+
+    返回:
+        {"node": {属性}, "label", "neighbors": [{"name", "label", "relation", "direction"}]}
+        不存在返回 None
+    """
+    driver = get_neo4j_driver()
+    with driver.session() as session:
+        record = session.run(
+            "MATCH (n) WHERE elementId(n) = $eid "
+            "RETURN n, labels(n) AS labels",
+            eid=element_id,
+        ).single()
+
+        if not record:
+            return None
+
+        labels = record["labels"] or []
+        node = dict(record["n"])
+
+        # 邻居（双向：出边 + 入边）
+        neighbors = []
+        result = session.run(
+            "MATCH (n)-[r]-(m) WHERE elementId(n) = $eid "
+            "RETURN m.name AS name, labels(m) AS labels, type(r) AS rel, "
+            "CASE WHEN startNode(r) = n THEN 'out' ELSE 'in' END AS direction "
+            "LIMIT 50",
+            eid=element_id,
+        )
+        for rec in result:
+            n_labels = rec["labels"] or []
+            neighbors.append({
+                "name": rec["name"] or "(未命名)",
+                "label": n_labels[0] if n_labels else "Unknown",
+                "relation": rec["rel"],
+                "direction": rec["direction"],
+            })
+
+        return {
+            "node": node,
+            "label": labels[0] if labels else "Unknown",
+            "neighbors": neighbors,
+        }

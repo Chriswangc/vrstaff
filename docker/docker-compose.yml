@@ -36,8 +36,11 @@ services:
   infinity:
     image: michaelf34/infinity:latest
     container_name: vrstaff-infinity
+    # 注意: 镜像 ENTRYPOINT 已是 infinity_emb，command 只写子命令和参数
+    # （写 "infinity v2 ..." 会拼成 infinity_emb infinity v2 → 多余参数报错）
+    # --no-model-warmup: 跳过预热基准测试（CPU 上要 15-20 分钟），首个请求稍慢可接受
     command: >
-      infinity v2 --host 0.0.0.0 --port 7997
+      v2 --host 0.0.0.0 --port 7997 --no-model-warmup
       --model-id /models/bge-m3 --served-model-name bge-m3
       --model-id /models/bge-reranker-v2-m3 --served-model-name bge-reranker
     volumes:
@@ -48,7 +51,8 @@ services:
       test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:7997/health')"]
       interval: 10s
       timeout: 5s
-      retries: 10
+      retries: 60
+      start_period: 15m
     restart: unless-stopped
 
   # ============================================================

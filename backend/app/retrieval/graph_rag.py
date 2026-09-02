@@ -106,24 +106,29 @@ def hybrid_retrieve(
     bm25_results = []
     graph_results = []
 
-    # --- 路径 1: 向量召回（ChromaDB + Infinity 嵌入）---
+    # --- 路径 1: 向量召回（双集合：faqs 内置 + documents 用户导入）---
     try:
         store = get_chroma_store()
-        vector_raw = store.search(
-            collection_name="faqs",
-            query=question,
-            n_results=10,
-        )
-        if vector_raw["ids"] and vector_raw["ids"][0]:
-            for i, doc_id in enumerate(vector_raw["ids"][0]):
-                score = 1 - vector_raw["distances"][0][i]
-                doc = vector_raw["documents"][0][i] if vector_raw["documents"] else ""
-                vector_results.append({
-                    "source": "vector",
-                    "id": doc_id,
-                    "content": doc,
-                    "score": round(score, 4),
-                })
+        for collection, source_tag in (("faqs", "vector"), ("documents", "doc")):
+            try:
+                vector_raw = store.search(
+                    collection_name=collection,
+                    query=question,
+                    n_results=10,
+                )
+                if vector_raw["ids"] and vector_raw["ids"][0]:
+                    for i, doc_id in enumerate(vector_raw["ids"][0]):
+                        score = 1 - vector_raw["distances"][0][i]
+                        doc = vector_raw["documents"][0][i] if vector_raw["documents"] else ""
+                        vector_results.append({
+                            "source": source_tag,
+                            "id": doc_id,
+                            "content": doc,
+                            "score": round(score, 4),
+                        })
+            except Exception as e:
+                # documents 集合可能不存在（尚未导入过文档），单独降级不影响 faqs
+                print(f"[GraphRAG] {collection} 集合检索失败（跳过）: {type(e).__name__}")
     except Exception as e:
         print(f"[GraphRAG] 向量召回失败，降级为纯 BM25: {type(e).__name__}")
 
@@ -241,6 +246,8 @@ def _build_context_text(results: list[dict]) -> str:
         source = r.get("source", "")
         if source == "vector":
             source_label = "向量检索"
+        elif source == "doc":
+            source_label = "导入文档"
         elif source == "bm25":
             source_label = "关键词检索"
         elif source == "graph":

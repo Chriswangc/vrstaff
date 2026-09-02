@@ -2,7 +2,7 @@
 
 ## 项目概述
 
-基于 SDD（Specification-Driven Development）方法论构建的企业内部知识库智能助手 Demo。9 个 Agent 通过 LangGraph StateGraph 编排，三路混合检索（向量 + BM25 召回 → RRF 融合 → 重排 → 图谱补充，Neo4j + ChromaDB + Infinity），4 条安全合规规则，48 条黄金评估集。
+基于 SDD（Specification-Driven Development）方法论构建的企业内部知识库智能助手 Demo。9 个 Agent 通过 LangGraph StateGraph 编排，三路混合检索（向量 + BM25 召回 → RRF 融合 → 重排 → 图谱补充，Neo4j + ChromaDB + Infinity），4 条安全合规规则，48 条黄金评估集。支持文档导入（PDF/DOCX/MD/TXT → 分块向量化 + LLM 实体抽取入图谱）与 G6 知识图谱可视化。
 
 ## 目录结构
 
@@ -16,7 +16,8 @@ VRstaff/
 │   │   ├── graph/      # LangGraph State + 条件路由
 │   │   ├── kg/         # Neo4j Schema/建图/查询
 │   │   ├── retrieval/  # ChromaDB/BM25/Reranker/EntityLink/Text2Cypher/GraphRAG
-│   │   ├── api/        # FastAPI SSE 对话 + 对话历史 + 反馈
+│   │   ├── ingestion/  # 文档导入流水线: parser/chunker/extractor/ingest
+│   │   ├── api/        # FastAPI SSE 对话 + 对话历史 + 反馈 + 文档(documents)/图谱(graph)
 │   │   ├── evaluation/ # 4 层评估 + Runner
 │   │   └── utils/      # LLM 封装 + Infinity 嵌入/重排客户端 + 敏感信息脱敏
 │   ├── data/mock/      # 企业知识库数据（系统20/FAQ38/错误码15/制度10）
@@ -58,6 +59,7 @@ cd backend && python scripts/download_models.py
 ## 架构边界
 
 - **四层架构**: Frontend (React SSE) → API (FastAPI) → Agent (LangGraph) → Data (Neo4j + ChromaDB + Infinity + SQLite)
+- **三视图前端**（无路由，App.tsx 内 Sider 顶部图标切换）: 对话（SSE 流式）/ 知识库（DocumentManager 文档导入管理）/ 图谱（GraphView，G6 v5 力导向图）
 - **6 意图分类**: knowledge / business / troubleshoot / claim / transfer / general
 - **6 客服角色**: 知识管家（知）/ 业务专家（业）/ IT工程师（技）/ 工单专员（单）/ 接线员（线）/ 小助手（助）
 - **意图→Agent 路由** (`graph/router.py`): 4 个业务 Agent → 强制收敛到 Safety → Fusion；闲聊跳过 Safety
@@ -88,6 +90,14 @@ cd backend && python scripts/download_models.py
 ### 5. 注释规范
 
 每个 Python 模块顶部用中文 docstring 说明"为什么这样设计"（设计思路 1/2/3），便于学习 Agent 开发全链路。
+
+### 6. 文档导入幂等（同名先删）
+
+`ingestion/ingest.py` 的 `ingest_document` 检测到同名文档时自动先执行删除清理链再重新导入，重复上传无需手动删旧。图谱写入时 Document 节点用 MENTIONS 关系指向实体；实体按 name+label MERGE 融合（与种子数据同名实体自动合并为同一节点，不重复建）。
+
+### 7. 删除文档清理链四处全清
+
+`ingestion/ingest.py` 的 `delete_document` 依次清理：ChromaDB documents 集合全部分块（where doc_id）→ Neo4j Document 节点（DETACH DELETE，连带 MENTIONS 边）→ SQLite documents 表行 → BM25 索引重建（faqs + documents 双集合）。已抽取的实体节点保留在图谱。新增文档相关存储时必须同步扩展此清理链。
 
 ## 环境配置
 

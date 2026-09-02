@@ -10,11 +10,16 @@ dist/
 .env
 backend/data/
 backend/.venv/
-models/               # bge-m3/reranker 模型文件（~4.5GB，首次下载）
+
+# 模型文件（~4.5GB，由 scripts/download_models.py 下载，不入库）
+models/
 
 # 一键启动脚本产物
 logs/
 .run/
+
+# 本地会话/Agent 状态（非项目资产）
+.zcode/
 
 # Node
 node_modules/

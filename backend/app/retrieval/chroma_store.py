@@ -113,6 +113,43 @@ class ChromaStore:
         except Exception:
             pass
 
+    def get_all(self, collection_name: str) -> list[dict]:
+        """
+        获取 Collection 全部文档（BM25 重建用）
+
+        返回:
+            [{"id", "text", "metadata"}, ...]
+        """
+        collection = self.get_or_create_collection(collection_name)
+        result = collection.get()
+        docs = []
+        for i, doc_id in enumerate(result.get("ids", [])):
+            docs.append({
+                "id": doc_id,
+                "text": result["documents"][i] if result.get("documents") else "",
+                "metadata": result["metadatas"][i] if result.get("metadatas") else {},
+            })
+        return docs
+
+    def delete_by_where(self, collection_name: str, where: dict) -> int:
+        """
+        按元数据条件删除（删除某文档的全部分块用）
+
+        参数:
+            where: ChromaDB 过滤条件，如 {"doc_id": "doc_xxx"}
+
+        返回:
+            删除的文档数（尽力获取，失败返回 0）
+        """
+        collection = self.get_or_create_collection(collection_name)
+        try:
+            existing = collection.get(where=where)
+            count = len(existing.get("ids", []))
+        except Exception:
+            count = 0
+        collection.delete(where=where)
+        return count
+
 
 # 全局单例
 _chroma_store: ChromaStore = None

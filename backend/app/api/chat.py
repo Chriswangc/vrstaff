@@ -36,7 +36,8 @@ router = APIRouter(prefix="/api/chat", tags=["chat"])
 class ChatRequest(BaseModel):
     """对话请求"""
     message: str
-    conversation_id: str = ""
+    # 兼容前端传 null（新会话场景），为空时后端自动生成
+    conversation_id: str | None = None
 
 
 # ============================================================

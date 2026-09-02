@@ -128,9 +128,12 @@ async def health_check():
 
 # 对话 API（延迟导入，避免循环依赖）
 from app.api import chat, conversation, feedback
+from app.api import documents, graph
 app.include_router(chat.router)
 app.include_router(conversation.router)
 app.include_router(feedback.router)
+app.include_router(documents.router)
+app.include_router(graph.router)
 
 
 # ============================================================

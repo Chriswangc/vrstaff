@@ -31,9 +31,11 @@ pull_image_if_needed() {
     if docker images "$image" --format "{{.Repository}}:{{.Tag}}" 2>/dev/null | grep -q "^${image}$"; then
         return 0
     fi
-    info "拉取镜像 $image ..."
-    local tmp_config
-    tmp_config=$(mktemp -d 2>/dev/null || echo "$RUN_DIR/docker_tmp")
+    # 生成去掉 credsStore 的 Docker 配置（避免 credential helper 问题）
+    # 注意: 同时去掉 currentContext —— context 元数据在 ~/.docker/contexts/
+    # 里，临时目录没有它，带 currentContext 会导致 "context not found"。
+    # 去掉后 docker 走默认 context（Docker Desktop 命名管道），本机可用。
+    local tmp_config="$RUN_DIR/docker_pull"
     mkdir -p "$tmp_config"
     python -c "
 import json, os
@@ -41,12 +43,29 @@ try:
     cfg = json.load(open(os.path.expanduser('~/.docker/config.json'), encoding='utf-8'))
 except: cfg = {'auths': {}}
 cfg.pop('credsStore', None)
+cfg.pop('currentContext', None)
 json.dump(cfg, open('$tmp_config/config.json', 'w'), indent=2)
 " 2>/dev/null || echo '{"auths":{}}' > "$tmp_config/config.json"
-    DOCKER_CONFIG="$tmp_config" docker pull "$image" || {
-        warn "镜像拉取失败: $image（可能是网络问题，稍后 compose up 会重试）"
-    }
+    # 大镜像网络易中断，自动重试（已下载的层有缓存，重试更快）
+    local attempt=1 max=3
+    while [ $attempt -le $max ]; do
+        info "拉取镜像 $image（第 ${attempt}/${max} 次，大镜像可能较慢）..."
+        if DOCKER_CONFIG="$tmp_config" docker pull "$image"; then
+            rm -rf "$tmp_config"
+            return 0
+        fi
+        warn "拉取中断（网络波动？已完成的层有缓存，重试更快）"
+        attempt=$((attempt + 1))
+        sleep 3
+    done
     rm -rf "$tmp_config"
+    # 最终确认镜像是否存在（有时 pull 报错但镜像实际已完整）
+    if docker images "$image" --format "{{.Repository}}:{{.Tag}}" 2>/dev/null | grep -q "^${image}$"; then
+        return 0
+    fi
+    err "镜像拉取失败: $image（已重试 ${max} 次）"
+    err "请手动重试: docker pull $image"
+    return 1
 }
 
 RUN_DIR="$ROOT/.run"          # PID 文件目录
@@ -154,7 +173,7 @@ ensure_env_file() {
 
 start_neo4j() {
     info "启动 Neo4j 容器..."
-    pull_image_if_needed "neo4j:5.25-community"
+    pull_image_if_needed "neo4j:5.25-community" || exit 1
     if ! compose up -d neo4j; then
         err "docker compose up 失败。可能原因:"
         err "  1. Docker Desktop 未运行 → 启动 Docker Desktop 后重试"
@@ -215,18 +234,18 @@ download_models_if_needed() {
 # 启动 Infinity 向量化服务（bge-m3 + bge-reranker）
 start_infinity() {
     info "启动 Infinity 向量化服务..."
-    pull_image_if_needed "michaelf34/infinity:latest"
+    pull_image_if_needed "michaelf34/infinity:latest" || exit 1
     compose up -d infinity
 
-    info "等待 Infinity 健康检查（首次加载模型可能较慢）..."
+    info "等待 Infinity 健康检查（CPU 环境首次加载双模型可能需要 15-20 分钟，请耐心等待）..."
     local i=0
-    while [ $i -lt 180 ]; do
+    while [ $i -lt 1200 ]; do
         if curl -s -o /dev/null -m 2 "http://localhost:7997/health"; then
             ok "Infinity 就绪 → http://localhost:7997 (bge-m3 + bge-reranker)"
             return 0
         fi
-        if [ $((i % 15)) -eq 0 ] && [ $i -gt 0 ]; then
-            info "  ...仍在等待 Infinity 加载模型（已等 ${i}s）"
+        if [ $((i % 60)) -eq 0 ] && [ $i -gt 0 ]; then
+            info "  ...仍在加载模型（已等 $((i/60)) 分钟，CPU 首次启动属正常）"
         fi
         sleep 1
         i=$((i + 1))

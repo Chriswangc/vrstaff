@@ -122,7 +122,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
       convStore.create()
     }
 
-    const convId = convStore.activeConversationId!
+    // Zustand 闭包陷阱: convStore 是调用前的快照，create() 之后必须
+    // 重新读取状态，否则 activeConversationId 还是 null → 发给后端
+    // 的 conversation_id 为 null → FastAPI str 校验失败 → 422
+    const convId = useConversationStore.getState().activeConversationId || ''
 
     // 用户消息立即上屏
     const userMsg: Message = {
