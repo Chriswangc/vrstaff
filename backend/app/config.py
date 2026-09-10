@@ -56,6 +56,11 @@ class Settings(BaseSettings):
     # ========== BM25 索引（进程内 rank_bm25 + jieba）==========
     BM25_INDEX_PATH: str = "./data/bm25_index.pkl"
 
+    # ========== 代码仓路径（诊断 Agent 自动代码检索）==========
+    # 默认指向 D:\kd-codeplace（本地 63 个仓库根目录）
+    # 可通过环境变量 CODE_REPO_PATH 覆盖为其他路径
+    CODE_REPO_PATH: str = "D:\\kd-codeplace"
+
     # ========== SQLite 对话历史 ==========
     SQLITE_PATH: str = "./data/conversations.db"
 
