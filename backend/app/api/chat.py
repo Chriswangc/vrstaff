@@ -20,7 +20,7 @@
 
 import json
 import asyncio
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
@@ -28,6 +28,7 @@ from app.graph.state import create_initial_state
 from app.graph.router import get_graph
 from app.utils.security import mask_sensitive
 from app.api.conversation import ensure_conversation, save_message
+from app.api.deps import get_current_user, UserContext
 
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
@@ -38,6 +39,9 @@ class ChatRequest(BaseModel):
     message: str
     # 兼容前端传 null（新会话场景），为空时后端自动生成
     conversation_id: str | None = None
+    # 多轮对话记忆：最近 N 条历史消息（user/assistant 交替）
+    # 由前端从当前会话累积的 messages 提取，每次请求作为上下文传入
+    history: list[dict] = []
 
 
 # ============================================================
@@ -74,7 +78,12 @@ def _sse(event: dict) -> str:
     return f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
 
 
-async def _stream_response(message: str, conversation_id: str):
+async def _stream_response(
+    message: str,
+    conversation_id: str,
+    history: list[dict] = None,
+    user: UserContext = None,
+):
     """
     流式生成对话回复
 
@@ -85,13 +94,80 @@ async def _stream_response(message: str, conversation_id: str):
       4. 推送 thinking_end
       5. 分段推送最终回答
       6. 持久化 + done + safety
+
+    ⭐ SPEC 2.3 — 检索侧推过滤:
+      1. 业务层计算 user 的 permitted_doc_ids (基于 documents 表权限字段)
+      2. 注入 state.user_id / roles / team_id / permitted_doc_ids
+      3. graph 内的检索 Agent 读取 state 调 hybrid_retrieve,
+         permitted_doc_ids 下推到 ChromaDB where + 二次兜底
+      4. LLM 永远拿不到无权文档片段 — 闭合权限链
     """
+    if history is None:
+        history = []
+
+    # 计算 permitted_doc_ids (⭐ SPEC 2.3 — 检索阶段鉴权)
+    permitted_doc_ids: list[str] = []
+    if user is not None:
+        try:
+            from app.permissions.retrieval_filter import compute_permitted_doc_ids
+            from app.ingestion.ingest import list_documents as _list_docs
+            all_docs = _list_docs()
+            docs_for_perm = [
+                {
+                    "id": d["id"],
+                    "author_id": d.get("author_id"),
+                    "team_id": d.get("team_id", "team_default"),
+                    "is_public": bool(d.get("is_public", 1)),
+                    "status": d.get("doc_status", "published"),
+                    "read_deny_user": _safe_json_list(d.get("read_deny_user", "[]")),
+                    "security_level": d.get("security_level", "public"),
+                }
+                for d in all_docs
+            ]
+            user_dict = {
+                "id": user.id,
+                "roles": list(user.roles),
+                "team_id": user.team_id,
+            }
+            permitted_doc_ids = compute_permitted_doc_ids(docs_for_perm, user_dict)
+        except Exception as e:
+            print(f"[Chat] 计算 permitted_doc_ids 失败: {type(e).__name__}: {e}")
+            # 失败时仅允许公开默认级文档 (保守降级, 不泄露 internal/conf)
+            from app.ingestion.ingest import list_documents as _list_docs
+            permitted_doc_ids = [
+                d["id"] for d in _list_docs()
+                if d.get("security_level", "public") == "public"
+                and d.get("doc_status", "published") == "published"
+            ]
+
     try:
         state = create_initial_state(
             user_message=message,
             conversation_id=conversation_id,
             turn_count=1,
+            user_id=user.id if user else "",
+            user_roles=list(user.roles) if user else [],
+            team_id=user.team_id or "" if user else "",
+            permitted_doc_ids=permitted_doc_ids,
         )
+
+        # 注入多轮对话历史（new!）
+        # history 是 [{role, content}, ...]，转成 HumanMessage/AIMessage 放入 state['messages']
+        # LangGraph 的 add_messages reducer 会自动与 current message 合并
+        if history:
+            from langchain_core.messages import HumanMessage, AIMessage
+            history_msgs = []
+            for h in history:
+                role = h.get("role", "user")
+                content = h.get("content", "")
+                if not content:
+                    continue
+                if role == "assistant":
+                    history_msgs.append(AIMessage(content=content))
+                else:
+                    history_msgs.append(HumanMessage(content=content))
+            state["messages"] = history_msgs + state["messages"]
+
         graph = get_graph()
 
         final_answer = ""
@@ -136,6 +212,7 @@ async def _stream_response(message: str, conversation_id: str):
                     step_data = {
                         "has_results": retrieval.get("has_results", True),
                         "result_count": len(retrieval.get("merged", [])),
+                        "weknora_count": len(retrieval.get("weknora_results", [])),
                     }
 
                 # 安全审核
@@ -198,16 +275,26 @@ async def _stream_response(message: str, conversation_id: str):
 
 
 @router.post("")
-async def chat(request: ChatRequest):
-    """流式对话接口（SSE）"""
-    message = request.message.strip()
+async def chat(
+    body: ChatRequest,
+    user: UserContext = Depends(get_current_user),
+):
+    """流式对话接口（SSE）- 需登录, 自动归属 user_id.
+
+    SSE 流式响应 (EventSource / fetchStream) 客户端无法自定义 Authorization header,
+    接受 ?token=<access_token> query 参数作为 fallback (与 header 等价).
+    """
+    message = body.message.strip()
     if not message:
         return StreamingResponse(
             _stream_error("消息不能为空"),
             media_type="text/event-stream",
         )
 
-    conversation_id = request.conversation_id or f"conv_{id(request)}"
+    conversation_id = body.conversation_id
+
+    # 归属当前用户 (会话隔离, SPEC 1.6)
+    ensure_conversation(conversation_id, user_id=user.id)
 
     # 敏感信息脱敏（入口处）
     message, was_masked = mask_sensitive(message)
@@ -215,7 +302,7 @@ async def chat(request: ChatRequest):
         print("[Chat] 已脱敏用户消息中的敏感信息")
 
     return StreamingResponse(
-        _stream_response(message, conversation_id),
+        _stream_response(message, conversation_id, body.history, user=user),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
@@ -228,3 +315,15 @@ async def chat(request: ChatRequest):
 async def _stream_error(message: str):
     """错误响应"""
     yield _sse({"type": "error", "message": message})
+
+
+def _safe_json_list(s) -> list:
+    """安全解析 JSON list 字符串 (read_deny_user)."""
+    import json as _json
+    if not s:
+        return []
+    try:
+        v = _json.loads(s)
+        return v if isinstance(v, list) else []
+    except (ValueError, TypeError):
+        return []

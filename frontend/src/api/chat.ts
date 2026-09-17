@@ -1,26 +1,10 @@
 /**
- * ================================================================
- * chat.ts — 前端 API 调用封装
- * ================================================================
- * 
- * 封装与后端 API 的通信，统一错误处理
- * 被 stores/conversation.ts 使用
+ * api/chat.ts — 对话 + 反馈 API
+ * 改用 api/client.ts 的 request() — 自动加 Authorization header + 401 自动 refresh.
+ * SSE chat 调用在 stores/chat.ts 用 fetchStream 走 query token.
  */
 
-const BASE_URL = '/api'
-
-/** 统一请求封装 */
-async function request<T>(url: string, options?: RequestInit): Promise<T> {
-  const response = await fetch(`${BASE_URL}${url}`, {
-    headers: { 'Content-Type': 'application/json' },
-    ...options,
-  })
-  if (!response.ok) {
-    const err = await response.json().catch(() => ({ detail: '网络错误' }))
-    throw new Error(err.detail || err.error?.message || `请求失败 (${response.status})`)
-  }
-  return response.json()
-}
+import { request } from './client'
 
 /** 获取对话列表 */
 export async function getConversations() {
@@ -47,8 +31,20 @@ export async function deleteConversation(id: string) {
   })
 }
 
+/** 重命名对话 */
+export async function renameConversation(id: string, title: string) {
+  return request<{ ok: boolean; id: string; title: string }>(`/conversations/${id}/title`, {
+    method: 'PUT',
+    body: JSON.stringify({ title }),
+  })
+}
+
 /** 提交反馈 */
-export async function submitFeedback(messageId: string, rating: 'up' | 'down', comment?: string) {
+export async function submitFeedback(
+  messageId: string,
+  rating: 'up' | 'down',
+  comment?: string,
+) {
   return request<{ received: boolean }>('/feedback', {
     method: 'POST',
     body: JSON.stringify({ message_id: messageId, rating, comment }),

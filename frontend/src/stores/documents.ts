@@ -12,8 +12,8 @@ import {
   getDocuments,
   uploadDocument,
   deleteDocument as apiDelete,
-  type ImportedDocument,
 } from '../api/documents'
+import type { ImportedDocument } from '../api/documents'
 
 interface DocumentsState {
   documents: ImportedDocument[]

@@ -577,3 +577,87 @@ export async function sendMessage(
   }
 }
 ```
+
+---
+
+## 5. 认证与权限 API（⭐ 新增）
+
+对应规约：`specs/auth-permissions-spec.md`。所有 `/api/*` 端点（除显式标记"公开"外）需带 `Authorization: Bearer <access_token>` header，由 `Depends(get_current_user)` 校验。
+
+### 5.1 认证 API（4 个）
+
+| 方法 | 路径 | 权限 | 请求体 | 响应 |
+|------|------|------|--------|------|
+| POST | `/api/auth/login` | 公开 | `{username, password}` | `{access_token, refresh_token, user: {id, username, roles, team_id}, must_change_password}` |
+| POST | `/api/auth/refresh` | 公开（需 refresh_token） | `{refresh_token}` | `{access_token}` |
+| POST | `/api/auth/change-password` | 认证用户 | `{old_password, new_password}` | `{ok: true}` |
+| POST | `/api/auth/logout` | 认证用户 | `{}` | `{ok: true}` |
+
+**错误响应**：
+- 401 `{"detail": "Invalid credentials"}` — 用户名或密码错
+- 401 `{"detail": "User disabled"}` — 用户已禁用
+- 422 `{"detail": "Password too short (min 6 chars)"}` — 密码不符合策略
+
+### 5.2 用户管理 API（5 个，需 `user:manage`）
+
+| 方法 | 路径 | 请求体 | 响应 |
+|------|------|--------|------|
+| GET | `/api/admin/users` | — | `{users: [{id, username, status, team_id, roles, must_change_password, created_at}]}` |
+| POST | `/api/admin/users` | `{username, role_ids: [string], team_id}` | `{user_id, initial_password}`（一次性返回） |
+| PUT | `/api/admin/users/{id}` | `{role_ids?, team_id?, status?}` | `{ok: true}` |
+| DELETE | `/api/admin/users/{id}` | — | `{ok: true}`（软删除，status=disabled） |
+| POST | `/api/admin/users/{id}/reset-password` | — | `{initial_password}`（一次性返回） |
+
+### 5.3 角色 / 权限管理 API（5 个，需 `role:manage`）
+
+| 方法 | 路径 | 请求体 | 响应 |
+|------|------|--------|------|
+| GET | `/api/admin/roles` | — | `{roles: [{id, name, description, is_system, permissions: [code]}]}` |
+| POST | `/api/admin/roles` | `{name, description, permission_ids: [string]}` | `{role_id}` |
+| PUT | `/api/admin/roles/{id}` | `{name?, description?, permission_ids?}` | `{ok: true}`（系统角色可改权限分配，不可改名/删除） |
+| DELETE | `/api/admin/roles/{id}` | — | `{ok: true}`（系统角色拒绝，409） |
+| GET | `/api/admin/permissions` | — | `{permissions: [{id, code, description, category}]}` |
+
+### 5.4 团队管理 API（4 个，需 `team:manage`）
+
+| 方法 | 路径 | 请求体 | 响应 |
+|------|------|--------|------|
+| GET | `/api/admin/teams` | — | `{teams: [{id, name, description, member_count}]}` |
+| POST | `/api/admin/teams` | `{name, description}` | `{team_id}` |
+| PUT | `/api/admin/teams/{id}` | `{name?, description?}` | `{ok: true}` |
+| DELETE | `/api/admin/teams/{id}` | — | `{ok: true}`（团队下有用户则拒绝，409） |
+
+### 5.5 文档权限 API（2 个）
+
+| 方法 | 路径 | 权限 | 请求体 | 响应 |
+|------|------|------|--------|------|
+| GET | `/api/documents/{id}/permissions` | 文档可见用户 | — | `{author_id, team_id, is_public, status, read_deny_user, security_level}` |
+| PUT | `/api/documents/{id}/permissions` | 作者 或 `doc:permission:manage` 或 admin | `{is_public?, status?, read_deny_user?, security_level?}` | `{ok: true}` |
+
+### 5.6 现有 API 加 `Depends(get_current_user)`
+
+| 现有端点 | 行为变化 |
+|----------|----------|
+| POST `/api/chat` | 解析 JWT → 取 user → 计算 permitted_doc_ids → ChromaDB/Neo4j 侧推过滤 → 二次兜底校验 → 写入 user_id 到 conversations |
+| GET / POST / DELETE `/api/conversations/*` | WHERE `user_id = current_user`；admin（`user:read:any`）可查所有 |
+| POST `/api/documents/upload` | 写入 `author_id = current_user_id`，`team_id = current_user.team_id` |
+| GET / DELETE `/api/documents/*` | 仅返回 / 可删除有权限的文档 |
+| GET `/api/graph` | 仅展示有权限的 Document / Entity 节点 |
+
+### 5.7 CORS 收紧
+
+```python
+# backend/app/main.py
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",   # Vite dev 默认端口
+        "http://localhost:3000",
+    ],
+    allow_credentials=False,        # JWT 走 Authorization header，无需 cookie
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+```
+
+**为什么从 `["*"]` 收紧？** 任何来源的页面都可调用 API 是企业级应用的大忌。生产环境应按前端部署域名白名单配置。

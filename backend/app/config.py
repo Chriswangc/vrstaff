@@ -61,6 +61,14 @@ class Settings(BaseSettings):
     # 可通过环境变量 CODE_REPO_PATH 覆盖为其他路径
     CODE_REPO_PATH: str = "D:\\kd-codeplace"
 
+    # ========== WeKnora 外部知识库（hybrid_search REST API）==========
+    # WEKNORA_ENABLED=False 时不发起请求（关闭外部知识库）
+    # WEKNORA_KB_IDS 逗号分隔多个 KB，每个都查一次
+    WEKNORA_BASE_URL: str = "https://kb.kedongnet.com/api/v1"
+    WEKNORA_API_KEY: str = "sk-WNAfIk40AogFcVNjSoX35Xq9iRNsAJCe2yZvdbFssyQ"
+    WEKNORA_KB_IDS: str = "62005a7b-67d6-42d7-8a3d-b00cf2a12ccc,75af2507-4474-4c7c-a54a-81355f437d03,29d4229e-316e-4ee7-83f8-8790842d0756"
+    WEKNORA_ENABLED: bool = True
+
     # ========== SQLite 对话历史 ==========
     SQLITE_PATH: str = "./data/conversations.db"
 

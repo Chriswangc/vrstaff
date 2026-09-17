@@ -264,7 +264,7 @@ cd ../frontend && npm install && npm run dev
 ```
 VRstaff/
 ├── start.sh / start.bat    # 一键启动（Windows 双击 start.bat）
-├── specs/                  # SDD 规约（需求 / Agent / 安全 / 48 条金标集）
+├── specs/                  # SDD 规约（需求 / Agent / 安全 / 登录与文档权限 / 48 条金标集）
 ├── design/                 # SDD 设计（架构 / 知识图谱 Schema / API）
 ├── models/                 # bge-m3 + bge-reranker（首次下载生成）
 ├── backend/
@@ -345,12 +345,13 @@ MATCH (n:Product)-[r:HAS_FEATURE]->(f:Feature) RETURN n, r, f LIMIT 50
 ### 5.5 深入阅读顺序（学习路径）
 
 1. `specs/agents-spec.md` — 9 Agent 职责与路由设计
-2. `backend/app/graph/router.py` — LangGraph 编排核心（120 行看懂全流程）
-3. `backend/app/retrieval/graph_rag.py` — 三路混合检索 + RRF + 降级
-4. `backend/app/agents/safety.py` — 纯规则安全引擎（为什么不用 LLM 做安全）
-5. `backend/app/api/chat.py` — SSE 流式 + 思考步骤推送
-6. `frontend/src/stores/chat.ts` — Zustand SSE 消费
-7. `design/architecture.md` — 端到端数据流走读
+2. `specs/auth-permissions-spec.md` — 登录与文档权限规约（细粒度 RBAC + 检索侧推过滤 + 审计）
+3. `backend/app/graph/router.py` — LangGraph 编排核心（120 行看懂全流程）
+4. `backend/app/retrieval/graph_rag.py` — 三路混合检索 + RRF + 降级
+5. `backend/app/agents/safety.py` — 纯规则安全引擎（为什么不用 LLM 做安全）
+6. `backend/app/api/chat.py` — SSE 流式 + 思考步骤推送
+7. `frontend/src/stores/chat.ts` — Zustand SSE 消费
+8. `design/architecture.md` — 端到端数据流走读
 
 ---
 

@@ -19,10 +19,11 @@
 import sqlite3
 from datetime import datetime
 from typing import Optional
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
 
 from app.config import settings
+from app.api.deps import get_current_user, UserContext
 
 
 router = APIRouter(prefix="/api/conversations", tags=["conversations"])
@@ -64,10 +65,16 @@ def init_db():
         CREATE TABLE IF NOT EXISTS conversations (
             id TEXT PRIMARY KEY,
             title TEXT DEFAULT '新对话',
+            user_id TEXT,
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
         )
     """)
+    # 幂等迁移: 老库无 user_id 列时 ALTER TABLE 补上
+    try:
+        conn.execute("ALTER TABLE conversations ADD COLUMN user_id TEXT")
+    except Exception:
+        pass
     conn.execute("""
         CREATE TABLE IF NOT EXISTS messages (
             id TEXT PRIMARY KEY,
@@ -90,11 +97,15 @@ class CreateConversationRequest(BaseModel):
     title: str = "新对话"
 
 
+class RenameConversationRequest(BaseModel):
+    title: str
+
+
 # ============================================================
 # 持久化辅助函数（供 chat.py 调用）
 # ============================================================
 
-def ensure_conversation(conversation_id: str, title: str = "新对话"):
+def ensure_conversation(conversation_id: str, title: str = "新对话", user_id: Optional[str] = None):
     """
     确保对话记录存在（不存在则创建）
 
@@ -102,14 +113,17 @@ def ensure_conversation(conversation_id: str, title: str = "新对话"):
       前端自己生成 conversation_id，第一次发消息时数据库里还没有这行。
       如果直接 save_message，会插入引用不存在对话的孤儿消息。
       INSERT OR IGNORE 保证幂等：存在则跳过，不存在则创建。
+
+    user_id: 会话所属用户（用于会话隔离，SPEC 1.6 节）
     """
     ensure_db()
     conn = get_db()
     try:
         now = datetime.now().isoformat()
         conn.execute(
-            "INSERT OR IGNORE INTO conversations (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)",
-            (conversation_id, title or "新对话", now, now),
+            "INSERT OR IGNORE INTO conversations (id, title, user_id, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (conversation_id, title or "新对话", user_id, now, now),
         )
         conn.commit()
     finally:
@@ -134,22 +148,57 @@ def save_message(conversation_id: str, msg_id: str, role: str, content: str):
         conn.close()
 
 
+def load_messages(conversation_id: str, limit: int = 50) -> list[dict]:
+    """
+    加载指定会话的消息历史（按时间升序，最近 N 条）
+
+    参数:
+        conversation_id: 会话 ID
+        limit: 最大加载条数（默认 50）
+
+    返回:
+        [{"role": "user"|"assistant", "content": "..."}, ...]
+        按 created_at 升序排列，空会话或无会话返回空列表
+    """
+    ensure_db()
+    conn = get_db()
+    try:
+        rows = conn.execute(
+            "SELECT role, content FROM messages WHERE conversation_id = ? "
+            "ORDER BY created_at ASC LIMIT ?",
+            (conversation_id, limit),
+        ).fetchall()
+        return [{"role": r["role"], "content": r["content"]} for r in rows]
+    finally:
+        conn.close()
+
+
 # ============================================================
 # API 端点（def 而非 async def：让 FastAPI 在线程池中执行同步 DB 操作）
 # ============================================================
 
 @router.get("")
-def list_conversations():
-    """获取对话列表，按 updated_at 降序"""
+def list_conversations(user: UserContext = Depends(get_current_user)):
+    """获取对话列表, 按 updated_at 降序, 按当前用户过滤 (admin 可见全部)."""
     conn = get_db()
     try:
-        rows = conn.execute("""
-            SELECT c.*, COUNT(m.id) as message_count
-            FROM conversations c
-            LEFT JOIN messages m ON c.id = m.conversation_id
-            GROUP BY c.id
-            ORDER BY c.updated_at DESC
-        """).fetchall()
+        if user.has_permission("user:read:any"):
+            rows = conn.execute("""
+                SELECT c.*, COUNT(m.id) as message_count
+                FROM conversations c
+                LEFT JOIN messages m ON c.id = m.conversation_id
+                GROUP BY c.id
+                ORDER BY c.updated_at DESC
+            """).fetchall()
+        else:
+            rows = conn.execute("""
+                SELECT c.*, COUNT(m.id) as message_count
+                FROM conversations c
+                LEFT JOIN messages m ON c.id = m.conversation_id
+                WHERE c.user_id = ?
+                GROUP BY c.id
+                ORDER BY c.updated_at DESC
+            """, (user.id,)).fetchall()
 
         return {
             "conversations": [
@@ -168,17 +217,22 @@ def list_conversations():
 
 
 @router.post("")
-def create_conversation(req: Optional[CreateConversationRequest] = None):
-    """新建对话"""
-    conv_id = f"conv_{datetime.now().strftime('%Y%m%d%H%M%S')}_{id(req)}"
+def create_conversation(
+    req: Optional[CreateConversationRequest] = None,
+    user: UserContext = Depends(get_current_user),
+):
+    """新建对话 (自动写入当前 user_id)."""
+    import uuid
+    conv_id = f"conv_{uuid.uuid4().hex[:12]}"
     now = datetime.now().isoformat()
     title = req.title if req and req.title else "新对话"
 
     conn = get_db()
     try:
         conn.execute(
-            "INSERT INTO conversations (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)",
-            (conv_id, title, now, now),
+            "INSERT INTO conversations (id, title, user_id, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (conv_id, title, user.id, now, now),
         )
         conn.commit()
         return {"id": conv_id, "title": title, "created_at": now}
@@ -187,8 +241,11 @@ def create_conversation(req: Optional[CreateConversationRequest] = None):
 
 
 @router.get("/{conversation_id}")
-def get_conversation(conversation_id: str):
-    """获取对话详情（含消息历史）"""
+def get_conversation(
+    conversation_id: str,
+    user: UserContext = Depends(get_current_user),
+):
+    """获取对话详情（含消息历史）. 非 owner 非 admin → 404 隔离."""
     conn = get_db()
     try:
         conv = conn.execute(
@@ -197,6 +254,8 @@ def get_conversation(conversation_id: str):
         ).fetchone()
 
         if not conv:
+            raise HTTPException(status_code=404, detail="对话不存在")
+        if conv["user_id"] != user.id and not user.has_permission("user:read:any"):
             raise HTTPException(status_code=404, detail="对话不存在")
 
         messages = conn.execute(
@@ -224,15 +283,21 @@ def get_conversation(conversation_id: str):
 
 
 @router.delete("/{conversation_id}")
-def delete_conversation(conversation_id: str):
-    """
-    删除对话及其所有消息
-
-    虽然 PRAGMA foreign_keys=ON 已启用 CASCADE，
-    这里仍显式删消息——双保险，避免连接配置遗漏时留下孤儿数据
-    """
+def delete_conversation(
+    conversation_id: str,
+    user: UserContext = Depends(get_current_user),
+):
+    """删除对话及其所有消息. 非 owner 非 admin → 404 隔离."""
     conn = get_db()
     try:
+        conv = conn.execute(
+            "SELECT user_id FROM conversations WHERE id = ?",
+            (conversation_id,),
+        ).fetchone()
+        if not conv:
+            raise HTTPException(status_code=404, detail="对话不存在")
+        if conv["user_id"] != user.id and not user.has_permission("user:read:any"):
+            raise HTTPException(status_code=404, detail="对话不存在")
         conn.execute(
             "DELETE FROM messages WHERE conversation_id = ?",
             (conversation_id,),
@@ -242,8 +307,36 @@ def delete_conversation(conversation_id: str):
             (conversation_id,),
         )
         conn.commit()
-        if cursor.rowcount == 0:
-            raise HTTPException(status_code=404, detail="对话不存在")
         return {"deleted": True, "id": conversation_id}
+    finally:
+        conn.close()
+
+
+@router.put("/{conversation_id}/title")
+def rename_conversation(
+    conversation_id: str,
+    req: RenameConversationRequest,
+    user: UserContext = Depends(get_current_user),
+):
+    """重命名对话标题. 仅 owner 或 admin 可操作."""
+    conn = get_db()
+    try:
+        conv = conn.execute(
+            "SELECT user_id FROM conversations WHERE id = ?",
+            (conversation_id,),
+        ).fetchone()
+        if not conv:
+            raise HTTPException(status_code=404, detail="对话不存在")
+        if conv["user_id"] != user.id and not user.has_permission("user:read:any"):
+            raise HTTPException(status_code=404, detail="对话不存在")
+        if not req.title.strip():
+            raise HTTPException(status_code=422, detail="标题不能为空")
+        now = datetime.now().isoformat()
+        conn.execute(
+            "UPDATE conversations SET title = ?, updated_at = ? WHERE id = ?",
+            (req.title.strip(), now, conversation_id),
+        )
+        conn.commit()
+        return {"ok": True, "id": conversation_id, "title": req.title.strip()}
     finally:
         conn.close()

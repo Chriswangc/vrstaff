@@ -63,7 +63,13 @@ def _ensure_documents_table():
                 progress INTEGER NOT NULL DEFAULT 0,
                 stage TEXT NOT NULL DEFAULT '',
                 error_msg TEXT DEFAULT '',
-                created_at TEXT NOT NULL
+                created_at TEXT NOT NULL,
+                author_id TEXT,
+                team_id TEXT DEFAULT 'team_default',
+                is_public INTEGER DEFAULT 1,
+                doc_status TEXT DEFAULT 'published',
+                read_deny_user TEXT DEFAULT '[]',
+                security_level TEXT DEFAULT 'public'
             )
         """)
         # 旧表补列（CREATE IF NOT EXISTS 不会给已存在的表加列）
@@ -71,6 +77,12 @@ def _ensure_documents_table():
             ("progress", "INTEGER NOT NULL DEFAULT 0"),
             ("stage", "TEXT NOT NULL DEFAULT ''"),
             ("error_msg", "TEXT DEFAULT ''"),
+            ("author_id", "TEXT"),
+            ("team_id", "TEXT DEFAULT 'team_default'"),
+            ("is_public", "INTEGER DEFAULT 1"),
+            ("doc_status", "TEXT DEFAULT 'published'"),
+            ("read_deny_user", "TEXT DEFAULT '[]'"),
+            ("security_level", "TEXT DEFAULT 'public'"),
         ):
             try:
                 conn.execute(f"ALTER TABLE documents ADD COLUMN {col_def[0]} {col_def[1]}")
@@ -145,17 +157,33 @@ def get_document_by(field: str, value: str) -> dict | None:
         conn.close()
 
 
-def create_document_record(filename: str, file_type: str, size: int) -> str:
-    """创建 processing 状态的文档记录，返回 doc_id（API 层先建记录再起线程）"""
+def create_document_record(
+    filename: str,
+    file_type: str,
+    size: int,
+    author_id: str = None,
+    team_id: str = "team_default",
+    is_public: bool = True,
+    security_level: str = "public",
+) -> str:
+    """创建 processing 状态的文档记录，返回 doc_id（API 层先建记录再起线程）.
+
+    携带权限元数据 (author_id/team_id/is_public/security_level),
+    与 SPEC 2.1 节"权限字段三处同步"对齐——SQLite 是定义层,
+    ChromaDB/Neo4j 同步在 _write_to_graph / store.add_documents 阶段.
+    """
     _ensure_documents_table()
     doc_id = f"doc_{uuid.uuid4().hex[:12]}"
     conn = _get_db()
     try:
         conn.execute(
-            "INSERT INTO documents (id, name, type, size, status, progress, stage, created_at) "
-            "VALUES (?, ?, ?, ?, 'processing', 0, '排队中', ?)",
+            "INSERT INTO documents (id, name, type, size, status, progress, stage, "
+            "created_at, author_id, team_id, is_public, doc_status, security_level) "
+            "VALUES (?, ?, ?, ?, 'processing', 0, '排队中', ?, ?, ?, ?, 'published', ?)",
             (doc_id, filename, file_type, size,
-             datetime.now().isoformat()),
+             datetime.now().isoformat(),
+             author_id, team_id, 1 if is_public else 0,
+             security_level),
         )
         conn.commit()
     finally:

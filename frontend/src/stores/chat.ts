@@ -1,17 +1,14 @@
 /**
- * stores/chat.ts — Zustand 聊天状态
+ * stores/chat.ts — 多轮记忆支持（v2 upgrade）+ auth SSE 调用
  *
- * SSE 事件处理 + 思考步骤跟踪 + 角色跟踪
- *
- * Pinia → Zustand 映射:
- *   ref(value).value = x  →  set({ field: x })
- *   computed              →  useChatStore(selector) 或 get()
- *   action                →  function in create()
- *
- * SSE 事件: thinking_start / step / role / thinking_end / token / done / safety / error
+ * sendMessage 改用 fetchStream (api/client.ts) — SSE 流式响应走 ?token=
+ * query 参数, 因 EventSource/fetch 流式读 body 时无法自定义 Authorization header.
+ * 后端 deps.py 已支持 query token fallback.
  */
 
 import { create } from 'zustand'
+import { XStream } from '@ant-design/x'
+import { fetchStream } from '../api/client'
 import { useConversationStore, type Message } from './conversation'
 
 export interface ThinkingStep {
@@ -25,19 +22,15 @@ export interface ThinkingStep {
 export interface AgentRole {
   name: string
   badge: string
-  color: string
 }
 
 interface ChatState {
   isStreaming: boolean
-  isThinking: boolean
   error: string | null
-  lastSafetyEvent: any | null
   thinkingSteps: ThinkingStep[]
   currentRole: AgentRole
 
   sendMessage: (content: string) => Promise<void>
-  resetThinking: () => void
   handleSSEEvent: (data: any) => void
 }
 
@@ -47,24 +40,17 @@ function generateMsgId(): string {
 
 export const useChatStore = create<ChatState>((set, get) => ({
   isStreaming: false,
-  isThinking: false,
   error: null,
-  lastSafetyEvent: null,
   thinkingSteps: [],
   currentRole: {
     name: '小助手',
     badge: '助',
-    color: '#7c3aed',
-  },
-
-  resetThinking: () => {
-    set({ thinkingSteps: [], isThinking: false })
   },
 
   handleSSEEvent: (data) => {
     switch (data.type) {
       case 'thinking_start':
-        set({ isThinking: true, thinkingSteps: [] })
+        set({ thinkingSteps: [] })
         break
 
       case 'step':
@@ -87,13 +73,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
           currentRole: {
             name: data.role,
             badge: data.badge,
-            color: data.color,
           },
         })
         break
 
       case 'thinking_end':
-        set({ isThinking: false })
         break
 
       case 'token':
@@ -104,7 +88,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
         break
 
       case 'safety':
-        set({ lastSafetyEvent: data })
+        // 安全事件: 写入 ThoughtChain extra (由 ChatWindow 通过 thinkingSteps 末项 data.disclaimer 读取)
+        // 此处无需保存到 state
         break
 
       case 'error':
@@ -117,16 +102,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   sendMessage: async (content) => {
     const convStore = useConversationStore.getState()
-    set({ error: null })
-    get().resetThinking()
+    set({ error: null, thinkingSteps: [] })
 
-    if (!convStore.activeConversation) {
+    if (!convStore.activeConversation()) {
       convStore.create()
     }
 
-    // Zustand 闭包陷阱: convStore 是调用前的快照，create() 之后必须
-    // 重新读取状态，否则 activeConversationId 还是 null → 发给后端
-    // 的 conversation_id 为 null → FastAPI str 校验失败 → 422
+    // Zustand 闭包陷阱: create() 后必须重新读状态
     const convId = useConversationStore.getState().activeConversationId || ''
 
     // 用户消息立即上屏
@@ -149,11 +131,26 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
     set({ isStreaming: true })
 
+    // ============================================================
+    // 多轮记忆：提取当前会话最近 10 条消息作为 history 传给后端
+    // ============================================================
+    // 重新读 store：addMessage 后 activeMessages 已包含刚加的 user+assistant 占位
+    const currentMsgs = useConversationStore.getState().activeMessages() || []
+    // 排除刚刚上屏的用户消息和 assistant 占位（最后两条），只取之前的历史
+    const recentHistory = currentMsgs.slice(0, Math.max(0, currentMsgs.length - 2))
+    const history = recentHistory
+      .filter((m) => m.role === 'user' || m.role === 'assistant')
+      .slice(-10)
+      .map((m) => ({ role: m.role, content: m.content }))
+
     try {
-      const response = await fetch('/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: content, conversation_id: convId }),
+      // SSE 流式: 用 fetchStream (api/client.ts), token 走 query 参数,
+      // 因 EventSource / 流式读 body 时无法设置 Authorization header.
+      // 后端 deps._extract_bearer 已支持 ?token= fallback.
+      const response = await fetchStream('/chat', {
+        message: content,
+        conversation_id: convId,
+        history,
       })
 
       if (!response.ok) {
@@ -161,41 +158,18 @@ export const useChatStore = create<ChatState>((set, get) => ({
         throw new Error(errData.error?.message || `请求失败 (${response.status})`)
       }
 
-      const reader = response.body!.getReader()
-      const decoder = new TextDecoder()
-      let buffer = ''
-      const handleEvent = get().handleSSEEvent
-
-      while (true) {
-        const { done, value } = await reader.read()
-
-        if (done) {
-          // 处理缓冲区残留
-          if (buffer.trim() && buffer.startsWith('data: ')) {
-            try {
-              handleEvent(JSON.parse(buffer.slice(6)))
-            } catch { /* ignore */ }
-          }
-          break
-        }
-
-        buffer += decoder.decode(value, { stream: true })
-        const lines = buffer.split('\n')
-        buffer = lines.pop() || ''
-
-        for (const line of lines) {
-          if (line.startsWith('data: ')) {
-            try {
-              handleEvent(JSON.parse(line.slice(6)))
-            } catch { /* ignore */ }
-          }
-        }
+      // ⭐ Phase 2: 用 XStream 替代手写 getReader + TextDecoder + buffer.split
+      for await (const chunk of XStream({ readableStream: response.body! })) {
+        try {
+          const data = JSON.parse(chunk.data)
+          get().handleSSEEvent(data)
+        } catch { /* ignore parse errors */ }
       }
     } catch (e: any) {
       set({ error: e.message || '发送失败，请重试' })
       convStore.appendToLastMessage(`\n\n[错误] ${e.message}`)
     } finally {
-      set({ isStreaming: false, isThinking: false })
+      set({ isStreaming: false })
     }
   },
 }))

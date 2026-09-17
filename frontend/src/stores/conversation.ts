@@ -12,6 +12,7 @@ import {
   getConversations,
   getConversation,
   deleteConversation as apiDeleteConversation,
+  renameConversation as apiRenameConversation,
 } from '../api/chat'
 
 export interface Message {
@@ -34,7 +35,10 @@ interface ConversationState {
   conversations: Conversation[]
   activeConversationId: string | null
 
-  // 计算（非 reactive，用 selector 读取）
+  // 派生属性（通过 get() 计算而非存储）
+  activeConversation: () => Conversation | null
+  activeMessages: () => Message[]
+
   create: (title?: string) => Conversation
   setActive: (id: string) => void
   addMessage: (message: Message) => void
@@ -42,6 +46,7 @@ interface ConversationState {
   loadFromServer: () => Promise<void>
   fetchMessages: (id: string) => Promise<void>
   remove: (id: string) => Promise<void>
+  rename: (id: string, title: string) => Promise<void>
 }
 
 function generateId(): string {
@@ -51,6 +56,19 @@ function generateId(): string {
 export const useConversationStore = create<ConversationState>((set, get) => ({
   conversations: [],
   activeConversationId: null,
+
+  // 派生属性：当前活跃会话对象
+  activeConversation: () => {
+    const state = get()
+    return state.conversations.find((c) => c.id === state.activeConversationId) ?? null
+  },
+
+  // 派生属性：当前活跃会话的消息列表
+  activeMessages: () => {
+    const state = get()
+    const conv = state.conversations.find((c) => c.id === state.activeConversationId)
+    return conv?.messages ?? []
+  },
 
   create: (title) => {
     const conv: Conversation = {
@@ -138,5 +156,18 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
       }
       return { conversations, activeConversationId }
     })
+  },
+
+  rename: async (id, title) => {
+    try {
+      await apiRenameConversation(id, title)
+    } catch {
+      // 后端重命名失败，本地仍更新
+    }
+    set((state) => ({
+      conversations: state.conversations.map((c) =>
+        c.id === id ? { ...c, title } : c,
+      ),
+    }))
   },
 }))

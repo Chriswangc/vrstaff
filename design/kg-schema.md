@@ -248,3 +248,89 @@
 - 错误码正则化：用户输入"5001"应补全为"ERR-SYS5001"再匹配 ErrorCode 节点（前缀分组：SYS/DB/AUTH/API/OPS）
 - 系统简称泛化：用户说"支付"应保留为泛化实体，用于多系统召回（支付网关、支付回调等）
 - 工单号正则化：用户输入"2024001"应补全为"TKT-2024001"再匹配
+
+---
+
+## 权限属性（⭐ 新增）
+
+对应规约：`specs/auth-permissions-spec.md` 第 2.1 / 2.4 / 2.5 节。权限不是后置过滤，而是嵌入全链路元数据——SQLite + ChromaDB + Neo4j 三处存储必须打相同权限标签。
+
+### Document 节点（直接挂载全部权限字段）
+
+| 属性 | 类型 | 说明 |
+|------|------|------|
+| `author_id` | str | 上传者 user_id |
+| `team_id` | str | 所属团队 |
+| `is_public` | bool | true = 所有认证用户可见 |
+| `status` | str | draft / published / archived |
+| `read_deny_user` | list[str] | 黑名单用户 ID 列表（最高优先级） |
+| `security_level` | str | public / internal / confidential |
+
+**Cypher 写入**（在 `_write_to_graph` 步骤）：
+```cypher
+MERGE (d:Document {doc_id: $doc_id})
+SET d.name = $name,
+    d.author_id = $author_id,
+    d.team_id = $team_id,
+    d.is_public = $is_public,
+    d.status = $status,
+    d.read_deny_user = $read_deny_user,
+    d.security_level = $security_level,
+    d.created_at = datetime()
+```
+
+### Entity 节点（继承来源文档权限 + `source_doc_ids`）
+
+Entity 节点不直接复制权限字段，而是记录"我从哪些文档来"——权限通过 source_doc_ids 动态计算。
+
+| 属性 | 类型 | 说明 |
+|------|------|------|
+| `source_doc_ids` | list[str] | 该实体是从哪些文档抽取出来的（可能来自多篇） |
+
+**为什么用 source_doc_ids 而不是复制权限？**
+- 同一实体可能来自多篇文档，若复制权限会出现"实体本身可见但来源冲突"的不一致
+- `source_doc_ids` 配合文档权限层是单一事实源——文档权限改，实体可见性自动跟着变
+- 实体抽取时写入 source_doc_ids，运行时通过 Cypher ANY 谓词动态校验
+
+### Relationship 边（同 Entity）
+
+边同样绑定 `source_doc_ids` 属性，记录"这条关系是从哪些文档抽取的"。检索时只返回 source_doc_ids 与 permitted_doc_ids 有交集的边。
+
+### 图谱查询规则（鉴权下推）
+
+```cypher
+// 实体可见 = 至少一个来源文档用户有权访问
+MATCH (e:Entity)-[r:REL]->(e2:Entity)
+WHERE ANY(doc_id IN e.source_doc_ids
+          WHERE doc_id IN $permitted_doc_ids)
+  AND NOT $user_id IN e.read_deny_user
+RETURN e, r, e2
+```
+
+**全部来源文档无权访问** → 实体直接隐藏，不返回。
+**部分文档有权** → 只返回有权文档对应的实体关系，屏蔽涉密来源子图。
+
+### ⚠️ 关键：不要图谱查出实体后前端隐藏
+
+必须在 Cypher WHERE 中过滤，无权子图不加载。前端隐藏无法防止：
+- 网络抓包：API 直接返回无权实体
+- 二次查询：通过别的接口绕开前端 UI
+- LLM prompt 注入：实体已送入上下文，前端隐藏无意义
+
+### 权限变更时的图谱更新
+
+修改文档权限字段（PUT `/api/documents/{id}/permissions`）的清理链：
+
+```cypher
+// 1. 更新 Document 节点属性
+MATCH (d:Document {doc_id: $doc_id})
+SET d.is_public = $is_public,
+    d.status = $status,
+    d.read_deny_user = $read_deny_user,
+    d.security_level = $security_level
+
+// 2. Entity 节点无需修改属性 (权限通过 source_doc_ids 动态计算)
+//    检索时 ANY 子句自动用最新文档权限重算
+```
+
+**为什么实体节点不需要更新？** 因为可见性 = `ANY(source_doc_ids IN permitted_doc_ids)`，而 `permitted_doc_ids` 是运行时计算的最新结果。这是单一事实源 + 实时生效架构。

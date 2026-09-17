@@ -88,7 +88,21 @@ def test_bm25_search_exact_keyword():
 
 
 def test_bm25_search_no_match():
-    """query 词不在语料中 → 全 0 分 → 返回空列表"""
+    """query 词不在语料中 → 全 0 分 → 返回空列表
+
+    注意: 此测试依赖真实 BM25Okapi 返回 0 分给不匹配的 query.
+    在 stub 环境 (无 rank_bm25 安装) 下 fake 总返回非 0 分, 需跳过.
+    """
+    try:
+        import rank_bm25
+        if not hasattr(rank_bm25, 'BM25Okapi') or rank_bm25.BM25Okapi.__module__ == '__fake__':
+            pytest.skip("rank_bm25 is a stub (no real BM25Okapi)")
+    except ImportError:
+        pytest.skip("rank_bm25 not installed")
+    # 检查是否是真实模块 (不是 conftest stub)
+    import inspect
+    if 'conftest' in str(rank_bm25.BM25Okapi):
+        pytest.skip("rank_bm25 is a conftest stub")
     index = BM25Index()
     index.build([
         {"id": "faq_0", "text": "支付网关配置"},

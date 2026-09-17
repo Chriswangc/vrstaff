@@ -1,12 +1,11 @@
 /**
- * api/graph.ts — 知识图谱可视化 API 封装
+ * api/graph.ts — 知识图谱 API (走 client.ts → 自动 Authorization + 401 refresh)
  */
-
-const BASE_URL = '/api/graph'
+import { request } from './client'
 
 export interface GraphNode {
   id: string
-  name: string
+  name?: string
   label: string
 }
 
@@ -19,34 +18,26 @@ export interface GraphEdge {
 export interface GraphData {
   nodes: GraphNode[]
   edges: GraphEdge[]
-  stats: { node_count: number; edge_count: number }
+  stats?: { node_count?: number; edge_count?: number }
 }
 
 export interface NodeDetail {
   node: Record<string, any>
   label: string
-  neighbors: {
+  neighbors: Array<{
     name: string
     label: string
     relation: string
     direction: 'out' | 'in'
-  }[]
+  }>
 }
 
-async function handle<T>(res: Response): Promise<T> {
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: '网络错误' }))
-    throw new Error(err.detail || `请求失败 (${res.status})`)
-  }
-  return res.json()
+/** 全图数据 */
+export async function getGraph() {
+  return request<GraphData>('/graph')
 }
 
-/** 获取全图数据 */
-export async function getGraph(): Promise<GraphData> {
-  return handle(await fetch(BASE_URL))
-}
-
-/** 获取节点详情 + 邻居 */
-export async function getNodeDetail(elementId: string): Promise<NodeDetail> {
-  return handle(await fetch(`${BASE_URL}/node/${encodeURIComponent(elementId)}`))
+/** 节点详情 */
+export async function getNodeDetail(elementId: string) {
+  return request<NodeDetail>(`/graph/node/${encodeURIComponent(elementId)}`)
 }

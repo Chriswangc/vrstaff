@@ -73,8 +73,15 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Demo 放宽限制，生产环境应指定具体域名
-    allow_credentials=True,
+    # SPEC 4.7: 从 ["*"] 收紧为白名单, 避免任何来源都能调 API
+    # 生产环境按前端部署域名配置 (环境变量 CORS_ALLOWED_ORIGINS, 逗号分隔)
+    allow_origins=[
+        "http://localhost:5173",   # Vite dev 默认端口
+        "http://localhost:3000",   # 备用端口
+        "http://127.0.0.1:5173",
+        "http://127.0.0.1:3000",
+    ],
+    allow_credentials=False,        # JWT 走 Authorization header, 无需 cookie
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -131,11 +138,19 @@ async def health_check():
 # 对话 API（延迟导入，避免循环依赖）
 from app.api import chat, conversation, feedback
 from app.api import documents, graph
+from app.api import weknora
+from app.api import auth as auth_api
+from app.api import admin as admin_api
+from app.api import extensions as extensions_api
 app.include_router(chat.router)
 app.include_router(conversation.router)
 app.include_router(feedback.router)
 app.include_router(documents.router)
 app.include_router(graph.router)
+app.include_router(weknora.router)
+app.include_router(auth_api.router)
+app.include_router(admin_api.router)
+app.include_router(extensions_api.router)
 
 
 # ============================================================

@@ -1,0 +1,345 @@
+/* ============================================================
+   VRstaff Design Tokens — 极简墨黑 (Linear × Raycast 风格)
+   Zinc 中性灰调色板 + 电光蓝 #3B82F6 点缀
+   单一来源 (ConfigProvider 也从此文件读取)
+   ============================================================ */
+
+:root,
+[data-theme="light"] {
+  /* ---------- 品牌色: 电光蓝 (Linear/Vercel 验证过的合法企业 SaaS 主色) ---------- */
+  --brand: #3B82F6;
+  --brand-hover: #2563EB;
+  --brand-active: #1D4ED8;
+  --brand-soft: #DBEAFE;
+  --brand-soft-hover: #BFDBFE;
+  --brand-text: #1E40AF;
+  --brand-ring: rgba(59, 130, 246, 0.16);
+
+  /* ---------- 背景层级 (Zinc 中性, 微暖) ---------- */
+  --bg-app: #FFFFFF;
+  --bg-canvas: #FFFFFF;
+  --bg-subtle: #FAFAFA;
+  --bg-hover: #F4F4F5;
+  --bg-active: #E4E4E7;
+  --bg-overlay: rgba(0, 0, 0, 0.32);
+  --bg-glass: rgba(255, 255, 255, 0.72);
+
+  /* ---------- 文字 (Zinc) ---------- */
+  --text-primary: #18181B;
+  --text-secondary: #52525B;
+  --text-tertiary: #A1A1AA;
+  --text-inverse: #FAFAFA;
+  --text-link: #3B82F6;
+  --text-disabled: #D4D4D8;
+
+  /* ---------- 边框 (1px sharp, Linear 风格) ---------- */
+  --border-subtle: #F4F4F5;
+  --border-default: #E4E4E7;
+  --border-strong: #D4D4D8;
+  --border-focus: #3B82F6;
+
+  /* ---------- 状态色 (克制使用, 非霓虹) ---------- */
+  --success: #10B981;
+  --success-soft: #D1FAE5;
+  --warning: #F59E0B;
+  --warning-soft: #FEF3C7;
+  --danger: #F43F5E;
+  --danger-soft: #FFE4E6;
+  --info: #3B82F6;
+
+  /* ---------- 字体 (Google Fonts Inter + CJK fallback) ---------- */
+  --font-display: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-body: var(--font-display);
+  --font-mono: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, monospace;
+
+  /* ---------- 字号 (14px base, Linear 紧凑尺度) ---------- */
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-base: 13px;
+  --text-md: 14px;
+  --text-lg: 16px;
+  --text-xl: 20px;
+  --text-2xl: 24px;
+  --text-3xl: 32px;
+
+  /* ---------- 间距 (4px 基础, Linear 风格偏紧凑) ---------- */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  /* ---------- 圆角 (sharp Linear: 2/4/6/8px) ---------- */
+  --radius-xs: 2px;
+  --radius-sm: 3px;
+  --radius-md: 4px;
+  --radius-lg: 6px;
+  --radius-xl: 8px;
+  --radius-full: 9999px;
+
+  /* ---------- 阴影 (极轻, 优先 1px 边框) ---------- */
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.06);
+  --shadow-md: 0 2px 8px rgba(0, 0, 0, 0.08);
+  --shadow-lg: 0 4px 16px rgba(0, 0, 0, 0.10);
+  --shadow-xl: 0 8px 24px rgba(0, 0, 0, 0.12);
+
+  /* ---------- 布局尺寸 ---------- */
+  --sider-width: 240px;
+  --sider-collapsed: 56px;
+  --topbar-height: 52px;
+  --content-max-width: 1600px;
+  --chat-max-width: 760px;
+
+  /* ---------- AntD X 知识图谱节点色 (替代 Tailwind pastel) ---------- */
+  --node-product: #DBEAFE;
+  --node-product-text: #1E40AF;
+  --node-feature: #D1FAE5;
+  --node-feature-text: #065F46;
+  --node-error-code: #FFE4E6;
+  --node-error-code-text: #9F1239;
+  --node-policy: #FEF3C7;
+  --node-policy-text: #92400E;
+  --node-department: #EDE9FE;
+  --node-department-text: #5B21B6;
+  --node-faq: #CFFAFE;
+  --node-faq-text: #155E75;
+  --node-document: #F4F4F5;
+  --node-document-text: #18181B;
+
+  /* ---------- Markdown 代码块颜色 ---------- */
+  --code-bg: #18181B;
+  --code-color: #E4E4E7;
+  --code-border: #27272A;
+
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  /* ---------- 品牌色 (暗色版更亮, 提升对比度) ---------- */
+  --brand: #60A5FA;
+  --brand-hover: #93C5FD;
+  --brand-active: #BFDBFE;
+  --brand-soft: #1E3A5F;
+  --brand-soft-hover: #1E40AF;
+  --brand-text: #93C5FD;
+  --brand-ring: rgba(96, 165, 250, 0.20);
+
+  /* ---------- 背景层级 (Zinc-950 近黑, 无紫调) ---------- */
+  --bg-app: #09090B;
+  --bg-canvas: #18181B;
+  --bg-subtle: #1E1E22;
+  --bg-hover: #27272A;
+  --bg-active: #3F3F46;
+  --bg-overlay: rgba(0, 0, 0, 0.64);
+  --bg-glass: rgba(9, 9, 11, 0.72);
+
+  /* ---------- 文字 (亮色于暗色) ---------- */
+  --text-primary: #FAFAFA;
+  --text-secondary: #A1A1AA;
+  --text-tertiary: #71717A;
+  --text-inverse: #09090B;
+  --text-link: #60A5FA;
+  --text-disabled: #52525B;
+
+  /* ---------- 边框 ---------- */
+  --border-subtle: #1E1E22;
+  --border-default: #27272A;
+  --border-strong: #3F3F46;
+  --border-focus: #60A5FA;
+
+  /* ---------- 状态色 (暗色版) ---------- */
+  --success: #34D399;
+  --success-soft: #064E3B;
+  --warning: #FBBF24;
+  --warning-soft: #78350F;
+  --danger: #FB7185;
+  --danger-soft: #881337;
+  --info: #60A5FA;
+
+  /* ---------- 间距/字号/圆角/阴影 同浅色 (设计一致) ---------- */
+
+  /* ---------- 知识图谱节点色 (暗色版) ---------- */
+  --node-product: #1E3A5F;
+  --node-product-text: #93C5FD;
+  --node-feature: #064E3B;
+  --node-feature-text: #6EE7B7;
+  --node-error-code: #881337;
+  --node-error-code-text: #FDA4AF;
+  --node-policy: #78350F;
+  --node-policy-text: #FCD34D;
+  --node-department: #4C1D95;
+  --node-department-text: #C4B5FD;
+  --node-faq: #155E75;
+  --node-faq-text: #67E8F9;
+  --node-document: #27272A;
+  --node-document-text: #E4E4E7;
+
+  /* ---------- Markdown 代码块 (暗色版) ---------- */
+  --code-bg: #09090B;
+  --code-color: #A1A1AA;
+  --code-border: #1E1E22;
+
+  color-scheme: dark;
+}
+
+/* ============================================================
+   基础 reset / 全局样式
+   ============================================================ */
+
+* {
+  box-sizing: border-box;
+}
+
+html, body, #root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: var(--font-display);
+  font-size: var(--text-base);
+  color: var(--text-primary);
+  background: var(--bg-app);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-feature-settings: 'cv11', 'ss01';
+  -webkit-font-feature-settings: 'cv11', 'ss01';
+}
+
+/* 自定义滚动条 (Zinc 中性) */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: var(--radius-full);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-tertiary);
+}
+
+/* 文本选中色 */
+::selection {
+  background: var(--brand-soft);
+  color: var(--brand-text);
+}
+
+/* 主题切换时颜色平滑过渡 */
+body, body * {
+  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+}
+
+/* ============================================================
+   Markdown 代码块 (AntD X XMarkdown)
+   ============================================================ */
+.markdown-body {
+  font-size: var(--text-md);
+  line-height: 1.65;
+  color: var(--text-primary);
+}
+.markdown-body p { margin: 0 0 12px; }
+.markdown-body p:last-child { margin-bottom: 0; }
+.markdown-body strong { font-weight: 600; color: var(--text-primary); }
+.markdown-body em { font-style: italic; }
+.markdown-body a {
+  color: var(--text-link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.markdown-body code {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  padding: 2px 6px;
+  background: var(--bg-hover);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+}
+.markdown-body pre {
+  margin: 12px 0;
+  padding: 14px 16px;
+  background: var(--code-bg);
+  border: 1px solid var(--code-border);
+  border-radius: var(--radius-md);
+  overflow-x: auto;
+}
+.markdown-body pre code {
+  padding: 0;
+  background: transparent;
+  color: var(--code-color);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.markdown-body ul, .markdown-body ol {
+  margin: 8px 0 12px;
+  padding-left: 22px;
+}
+.markdown-body li { margin: 4px 0; }
+.markdown-body blockquote {
+  margin: 10px 0;
+  padding: 4px 14px;
+  border-left: 2px solid var(--brand);
+  color: var(--text-secondary);
+  background: var(--bg-subtle);
+}
+.markdown-body table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 12px 0;
+  font-size: 13px;
+}
+.markdown-body th, .markdown-body td {
+  padding: 6px 10px;
+  border: 1px solid var(--border-default);
+  text-align: left;
+}
+.markdown-body th {
+  background: var(--bg-subtle);
+  font-weight: 600;
+}
+.markdown-body hr {
+  border: none;
+  border-top: 1px solid var(--border-default);
+  margin: 14px 0;
+}
+
+/* ============================================================
+   Skeleton loading (替换 AntD Spin, 极简骨架)
+   ============================================================ */
+@keyframes skeleton-shimmer {
+  0% { background-position: -200px 0; }
+  100% { background-position: calc(200px + 100%) 0; }
+}
+.skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--bg-subtle) 0%,
+    var(--bg-hover) 50%,
+    var(--bg-subtle) 100%
+  );
+  background-size: 200px 100%;
+  background-repeat: no-repeat;
+  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+  border-radius: var(--radius-sm);
+}
+[data-theme="dark"] .skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--bg-canvas) 0%,
+    var(--bg-hover) 50%,
+    var(--bg-canvas) 100%
+  );
+  background-size: 200px 100%;
+}
+
+/* ============================================================
+   Fade-in 动画
+   ============================================================ */
+@keyframes fade-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}

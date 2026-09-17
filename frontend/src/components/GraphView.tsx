@@ -1,28 +1,69 @@
 /**
- * GraphView.tsx — 知识图谱可视化（G6 v5 力导向图 + 节点类型筛选）
+ * GraphView.tsx — 知识图谱可视化（Linear 风格 · 骨架 loading）
  *
- * 两类节点:
- *   知识节点（8 种领域类型，圆形）+ 导入文档节点（Document，粉色矩形）
- * 三种视图: 全部 / 纯知识图谱（隐藏文档）/ 导入文档（文档 + 其关联邻域）
+ * - 顶部 toolbar 由 App 的 TopBar 提供，这里只做"适配画布/刷新"两个轻操作
+ * - Loading 用骨架占位代替 Spin 旋转
+ * - 节点颜色：浅色系填充 + 深色文字
+ * - 文档节点用粉色矩形 + MENTIONS 边粉色高亮
+ * - 侧栏图例可点击 toggle（筛选图谱）
  */
 
 import { useEffect, useRef, useState, useCallback } from 'react'
-import { Button, Drawer, Spin, Tag, Empty, App as AntApp, Segmented } from 'antd'
-import { ReloadOutlined, FullscreenOutlined } from '@ant-design/icons'
+import { Button, Drawer, Tag, Empty, App as AntApp } from 'antd'
+import { ReloadOutlined, AimOutlined } from '@ant-design/icons'
 import { Graph } from '@antv/g6'
 import { getGraph, getNodeDetail, type GraphData, type NodeDetail } from '../api/graph'
 
-/** 节点类型 → 颜色（v2: 浅色系填充，去高饱和） */
+/**
+ * 节点类型 → 填充色 + 文字色
+ *
+ * G6 canvas 不解析 CSS var(), 必须用 hex 字面量.
+ * 色值取自 tokens.css 的 Zinc 调色板 + 语义色 (亮色主题下):
+ *   --node-product: #DBEAFE  (蓝)
+ *   --node-feature: #D1FAE5  (绿)
+ *   --node-error-code: #FFE4E6 (红)
+ *   --node-policy: #FEF3C7    (黄)
+ *   --node-department: #EDE9FE (紫)
+ *   --node-faq: #CFFAFE      (青)
+ *   --node-document: #F4F4F5  (灰)
+ *
+ * 暗色主题通过 ThemeToggle 切换 fill (css var override)
+ */
 export const LABEL_COLORS: Record<string, string> = {
-  Product: '#dbeafe',     // 内部系统 (浅蓝)
-  Feature: '#d1fae5',     // 功能模块 (浅绿)
-  ErrorCode: '#fee2e2',   // 错误码 (浅红)
-  Policy: '#e2e8f0',      // 运维制度 (浅灰)
-  Department: '#fef3c7',  // 技术团队 (浅黄)
-  Restriction: '#cffafe', // 系统限制 (浅青)
-  FAQ: '#ede9fe',         // 常见问题 (浅紫)
-  PricePlan: '#f1f5f9',   // SLA 等级 (极浅灰)
-  Document: '#fce7f3',    // 导入文档 (浅粉)
+  Product: '#DBEAFE',
+  Feature: '#D1FAE5',
+  ErrorCode: '#FFE4E6',
+  Policy: '#FEF3C7',
+  Department: '#EDE9FE',
+  Restriction: '#CFFAFE',
+  FAQ: '#CFFAFE',
+  PricePlan: '#DBEAFE',
+  Document: '#F4F4F5',
+}
+
+export const LABEL_TEXT_COLORS: Record<string, string> = {
+  Product: '#1E40AF',
+  Feature: '#065F46',
+  ErrorCode: '#9F1239',
+  Policy: '#92400E',
+  Department: '#5B21B6',
+  Restriction: '#155E75',
+  FAQ: '#155E75',
+  PricePlan: '#1E40AF',
+  Document: '#18181B',
+}
+
+/** 暗色主题下节点填充 (Zinc-950 背景上的深色调) */
+export const LABEL_COLORS_DARK: Record<string, string> = {
+  Product: '#1E3A5F',
+  Feature: '#064E3B',
+  ErrorCode: '#881337',
+  Policy: '#78350F',
+  Department: '#4C1D95',
+  Restriction: '#155E75',
+  FAQ: '#155E75',
+  PricePlan: '#1E3A5F',
+  Document: '#27272A',
 }
 
 export const LABEL_NAMES: Record<string, string> = {
@@ -37,74 +78,36 @@ export const LABEL_NAMES: Record<string, string> = {
   Document: '导入文档',
 }
 
-type GraphFilter = 'all' | 'knowledge' | 'documents'
+/** 所有标签列表（App.tsx 侧栏图例用） */
+export const ALL_LABELS = Object.keys(LABEL_NAMES)
 
-const FILTER_OPTIONS = [
-  { label: '全部', value: 'all' },
-  { label: '知识图谱', value: 'knowledge' },
-  { label: '导入文档', value: 'documents' },
-]
-
-/** 按筛选条件过滤全图数据（纯前端过滤，无需后端支持） */
-function filterGraphData(data: GraphData, filter: GraphFilter): GraphData {
-  if (filter === 'all') return data
-
-  if (filter === 'knowledge') {
-    // 纯知识图谱: 隐藏 Document 节点及其连边
-    const visibleIds = new Set(
-      data.nodes.filter((n) => n.label !== 'Document').map((n) => n.id)
-    )
-    return {
-      nodes: data.nodes.filter((n) => visibleIds.has(n.id)),
-      edges: data.edges.filter(
-        (e) => visibleIds.has(e.source) && visibleIds.has(e.target)
-      ),
-      stats: data.stats,
-    }
-  }
-
-  // documents: Document 节点 + 其一跳邻居（MENTIONS 连接的实体）
-  const docIds = new Set(
-    data.nodes.filter((n) => n.label === 'Document').map((n) => n.id)
-  )
-  const neighborIds = new Set<string>()
-  const docEdges: GraphData['edges'] = []
-
-  for (const e of data.edges) {
-    if (docIds.has(e.source) || docIds.has(e.target)) {
-      docEdges.push(e)
-      neighborIds.add(e.source)
-      neighborIds.add(e.target)
-    }
-  }
-  const visibleIds = new Set([...docIds, ...neighborIds])
-
-  return {
-    nodes: data.nodes.filter((n) => visibleIds.has(n.id)),
-    edges: data.edges.filter(
-      (e) => visibleIds.has(e.source) && visibleIds.has(e.target)
-    ),
-    stats: data.stats,
-  }
+interface GraphViewProps {
+  filter?: Set<string>
+  onToggleFilter?: (label: string) => void
 }
 
-export default function GraphView() {
+export default function GraphView({ filter: externalFilter, onToggleFilter }: GraphViewProps = {}) {
   const containerRef = useRef<HTMLDivElement>(null)
   const graphRef = useRef<any>(null)
   const [loading, setLoading] = useState(true)
-  const [filter, setFilter] = useState<GraphFilter>('all')
+  const [internalFilter, setInternalFilter] = useState<Set<string>>(new Set(Object.keys(LABEL_COLORS)))
+  // 优先用外部传入的 filter（App.tsx 侧栏控制），否则用内部 state
+  const filter = externalFilter ?? internalFilter
   const [rawData, setRawData] = useState<GraphData | null>(null)
-  const [stats, setStats] = useState({ node_count: 0, edge_count: 0 })
   const [error, setError] = useState<string | null>(null)
   const [detail, setDetail] = useState<NodeDetail | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
   const { message } = AntApp.useApp()
 
-  /** 渲染/重渲染图（filter 或数据变化时调用） */
-  const renderGraph = useCallback((data: GraphData, currentFilter: GraphFilter) => {
+  /** 渲染图（filter 或数据变化时调用） */
+  const renderGraph = useCallback((data: GraphData, currentFilter: Set<string>) => {
     if (!containerRef.current) return
 
-    const filtered = filterGraphData(data, currentFilter)
+    const filteredNodes = data.nodes.filter((n) => currentFilter.has(n.label))
+    const visibleIds = new Set(filteredNodes.map((n) => n.id))
+    const filteredEdges = data.edges.filter(
+      (e) => visibleIds.has(e.source) && visibleIds.has(e.target)
+    )
 
     if (graphRef.current) {
       graphRef.current.destroy()
@@ -116,12 +119,12 @@ export default function GraphView() {
       autoFit: 'view',
       padding: 40,
       data: {
-        nodes: filtered.nodes.map((n) => ({
+        nodes: filteredNodes.map((n) => ({
           id: n.id,
-          type: n.label === 'Document' ? 'rect' : undefined, // 文档节点用矩形区分
+          type: n.label === 'Document' ? 'rect' : undefined,
           data: { name: n.name, label: n.label },
         })),
-        edges: filtered.edges.map((e, i) => ({
+        edges: filteredEdges.map((e, i) => ({
           id: `e_${i}`,
           source: e.source,
           target: e.target,
@@ -132,8 +135,13 @@ export default function GraphView() {
         style: {
           size: (d: any) => (d?.data?.label === 'Document' ? [46, 26] : 22),
           radius: (d: any) => (d?.data?.label === 'Document' ? 6 : 11),
-          fill: (d: any) => LABEL_COLORS[d?.data?.label] || '#94a3b8',
-          stroke: '#fff',
+          fill: (d: any) => {
+            const label = d?.data?.label
+            const isDark = document.documentElement.dataset.theme === 'dark'
+            const map = isDark ? LABEL_COLORS_DARK : LABEL_COLORS
+            return map[label] || (isDark ? '#27272A' : '#F4F4F5')
+          },
+          stroke: document.documentElement.dataset.theme === 'dark' ? '#3F3F46' : '#E4E4E7',
           lineWidth: 1.5,
           labelText: (d: any) => {
             const name: string = d?.data?.name || ''
@@ -141,12 +149,13 @@ export default function GraphView() {
           },
           labelPlacement: 'bottom',
           labelFontSize: 11,
-          labelFill: '#1A1B1C',
+          labelFill: document.documentElement.dataset.theme === 'dark' ? '#FAFAFA' : '#18181B',
+          labelFontWeight: 500,
         },
       },
       edge: {
         style: {
-          stroke: '#D9D9D9',
+          stroke: (d: any) => (d?.data?.type === 'MENTIONS' ? '#f9a8d4' : '#D9D9D9'),
           strokeWidth: 1,
           endArrow: true,
           endArrowSize: 5,
@@ -179,14 +188,13 @@ export default function GraphView() {
     graphRef.current = graph
   }, [])
 
-  /** 拉取全图数据 */
+  /** 加载数据 */
   const loadGraph = useCallback(async () => {
     setLoading(true)
     setError(null)
     try {
       const data = await getGraph()
       setRawData(data)
-      setStats(data.stats)
       renderGraph(data, filter)
     } catch (e: any) {
       setError(e.message)
@@ -205,102 +213,111 @@ export default function GraphView() {
     }
   }, [])
 
-  /** 筛选切换 → 用已缓存数据重渲染（不发请求） */
-  const handleFilterChange = (value: GraphFilter) => {
-    setFilter(value)
-    if (rawData) renderGraph(rawData, value)
+  /** 切换图例 toggle（点击即过滤） */
+  const toggleLabel = (label: string) => {
+    if (onToggleFilter) {
+      onToggleFilter(label)
+      return
+    }
+    const next = new Set(internalFilter)
+    if (next.has(label)) next.delete(label)
+    else next.add(label)
+    setInternalFilter(next)
+    if (rawData) renderGraph(rawData, next)
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-      {/* 工具栏 */}
-      <div style={{
-        display: 'flex', alignItems: 'center', gap: 12,
-        padding: '12px 20px', background: '#fff',
-        borderBottom: '1px solid #e2e8f0', flexShrink: 0,
-      }}>
-        <h2 style={{ fontSize: 16, margin: 0 }}>知识图谱</h2>
-        <Segmented options={FILTER_OPTIONS} value={filter}
-          onChange={(v) => handleFilterChange(v as GraphFilter)} />
-        <span style={{ fontSize: 12, color: '#94a3b8' }}>
-          {stats.node_count} 节点 · {stats.edge_count} 关系
+    <div style={styles.layout}>
+      {/* 工具条：极简、右侧对齐 */}
+      <div style={styles.toolbar}>
+        <span style={styles.stats}>
+          {(rawData?.stats?.node_count ?? 0)} 节点 · {(rawData?.stats?.edge_count ?? 0)} 关系
         </span>
         <div style={{ flex: 1 }} />
-        <Button icon={<FullscreenOutlined />} size="small"
-          onClick={() => graphRef.current?.fitView()}>
-          适配画布
+        <Button icon={<AimOutlined />} size="small" onClick={() => graphRef.current?.fitView()}>
+          适配
         </Button>
-        <Button icon={<ReloadOutlined />} size="small"
-          onClick={loadGraph} loading={loading}>
+        <Button icon={<ReloadOutlined />} size="small" onClick={loadGraph} loading={loading}>
           刷新
         </Button>
       </div>
 
       {/* 画布 */}
-      <div style={{ flex: 1, position: 'relative', background: '#f8fafc' }}>
+      <div style={styles.canvasWrap}>
+        {/* 加载骨架（替代 Spinner 旋转） */}
         {loading && (
-          <div style={{
-            position: 'absolute', inset: 0, zIndex: 10,
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            background: 'rgba(255,255,255,0.8)',
-          }}>
-            <div style={{ color: 'var(--color-text-secondary)', fontSize: 'var(--font-size-caption)' }}>加载中…</div>
+          <div style={styles.loadingOverlay}>
+            <div className="skeleton" style={{ width: 140, height: 12, borderRadius: 4, marginBottom: 12 }} />
+            <div className="skeleton" style={{ width: 220, height: 12, borderRadius: 4, marginBottom: 12 }} />
+            <div className="skeleton" style={{ width: 180, height: 12, borderRadius: 4 }} />
           </div>
         )}
+
+        {/* 错误态 */}
         {error && !loading && (
-          <div style={{
-            position: 'absolute', inset: 0, zIndex: 10,
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-          }}>
+          <div style={styles.center}>
             <Empty description={error} />
           </div>
         )}
-        <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
+
+        {/* G6 画布 */}
+        <div ref={containerRef} style={styles.canvas} />
       </div>
 
       {/* 节点详情 Drawer */}
       <Drawer
-        title={detail ? `${LABEL_NAMES[detail.label] || detail.label} · ${detail.node?.name || ''}` : '节点详情'}
+        title={
+          detail
+            ? `${LABEL_NAMES[detail.label] || detail.label} · ${detail.node?.name || ''}`
+            : '节点详情'
+        }
         open={!!detail || detailLoading}
-        onClose={() => { setDetail(null); setDetailLoading(false) }}
-        width={380}
+        onClose={() => {
+          setDetail(null)
+          setDetailLoading(false)
+        }}
+        width={400}
       >
-        {detailLoading && <Spin style={{ display: 'block', margin: '40px auto' }} />}
+        {detailLoading && (
+          <div>
+            <div className="skeleton" style={{ width: '60%', height: 12, borderRadius: 4, marginBottom: 10 }} />
+            <div className="skeleton" style={{ width: '90%', height: 12, borderRadius: 4, marginBottom: 10 }} />
+            <div className="skeleton" style={{ width: '70%', height: 12, borderRadius: 4 }} />
+          </div>
+        )}
         {detail && (
           <>
-            <Tag color={LABEL_COLORS[detail.label]?.replace('#', '')}>
+            <Tag color={LABEL_TEXT_COLORS[detail.label]?.replace('#', '')}>
               {LABEL_NAMES[detail.label] || detail.label}
             </Tag>
             <div style={{ marginTop: 16 }}>
               {Object.entries(detail.node).map(([k, v]) => (
-                <div key={k} style={{ marginBottom: 8, fontSize: 13 }}>
-                  <span style={{ color: '#94a3b8', marginRight: 8 }}>{k}:</span>
+                <div key={k} style={styles.attrRow}>
+                  <span style={styles.attrKey}>{k}</span>
                   <span style={{
-                    color: 'var(--color-text)',
-                    wordBreak: 'break-all',
-                    display: k === 'description' || k === 'content' || k === 'answer' ? 'block' : 'inline',
+                    ...styles.attrVal,
+                    display: ['description', 'content', 'answer', 'name'].includes(k) ? 'block' : 'inline',
                   }}>
-                    {String(v).length > 300 ? String(v).slice(0, 300) + '...' : String(v)}
+                    {String(v).length > 300 ? String(v).slice(0, 300) + '…' : String(v)}
                   </span>
                 </div>
               ))}
             </div>
             {detail.neighbors.length > 0 && (
               <>
-                <h4 style={{ margin: '16px 0 8px' }}>关联节点（{detail.neighbors.length}）</h4>
+                <h4 style={{ margin: '16px 0 8px', fontSize: 14, fontWeight: 600 }}>
+                  关联节点（{detail.neighbors.length}）
+                </h4>
                 {detail.neighbors.map((nb, i) => (
-                  <div key={i} style={{
-                    display: 'flex', alignItems: 'center', gap: 8,
-                    padding: '6px 0', fontSize: 13,
-                    borderBottom: '1px solid #f1f5f9',
-                  }}>
+                  <div key={i} style={styles.neighborRow}>
                     <span style={{
                       width: 10, height: 10, borderRadius: '50%',
-                      background: LABEL_COLORS[nb.label] || '#94a3b8',
+                      background: LABEL_COLORS[nb.label] || '#F4F4F5',
+                      border: `1px solid ${LABEL_TEXT_COLORS[nb.label] || '#ccc'}`,
                       flexShrink: 0,
                     }} />
                     <span style={{ fontWeight: 500 }}>{nb.name}</span>
-                    <span style={{ color: '#94a3b8', fontSize: 11, marginLeft: 'auto' }}>
+                    <span style={{ color: 'var(--text-tertiary)', fontSize: 'var(--text-xs)', marginLeft: 'auto' }}>
                       {nb.direction === 'out' ? '→' : '←'} {nb.relation}
                     </span>
                   </div>
@@ -312,4 +329,110 @@ export default function GraphView() {
       </Drawer>
     </div>
   )
+}
+
+const styles: Record<string, React.CSSProperties> = {
+  layout: {
+    display: 'flex',
+    flexDirection: 'column',
+    height: '100%',
+  },
+  toolbar: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 'var(--space-2)',
+    padding: 'var(--space-2) var(--space-4)',
+    borderBottom: '1px solid var(--border-default)',
+    flexShrink: 0,
+  },
+  stats: {
+    fontSize: 'var(--text-xs)',
+    color: 'var(--text-tertiary)',
+  },
+  canvasWrap: {
+    flex: 1,
+    position: 'relative',
+    background: 'var(--bg-canvas)',
+    overflow: 'hidden',
+  },
+  loadingOverlay: {
+    position: 'absolute',
+    inset: 0,
+    zIndex: 10,
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'center',
+    background: 'rgba(255,255,255,0.85)',
+  },
+  center: {
+    position: 'absolute',
+    inset: 0,
+    zIndex: 10,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  canvas: {
+    width: '100%',
+    height: '100%',
+  },
+  attrRow: {
+    marginBottom: 'var(--space-2)',
+    fontSize: 'var(--text-sm)',
+  },
+  attrKey: {
+    color: 'var(--text-tertiary)',
+    marginRight: 'var(--space-2)',
+    fontSize: 'var(--text-xs)',
+  },
+  attrVal: {
+    color: 'var(--text-primary)',
+    wordBreak: 'break-all',
+  },
+  neighborRow: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 'var(--space-2)',
+    padding: '6px 0',
+    fontSize: 'var(--text-sm)',
+    borderBottom: '1px solid var(--border-subtle)',
+  },
+  legend: {
+    position: 'absolute',
+    top: 16,
+    right: 16,
+    padding: 'var(--space-3)',
+    background: 'var(--bg-canvas)',
+    border: '1px solid var(--border-default)',
+    borderRadius: 'var(--radius-md)',
+    boxShadow: 'var(--shadow-md)',
+    zIndex: 1000,
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 4,
+    minWidth: 120,
+    maxHeight: 'calc(100% - 32px)',
+    overflowY: 'auto',
+  },
+  legendTitle: {
+    fontSize: 'var(--text-xs)',
+    color: 'var(--text-tertiary)',
+    fontWeight: 600,
+    marginBottom: 2,
+    letterSpacing: 0.3,
+  },
+  legendItem: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 6,
+    padding: '2px 0',
+    background: 'transparent',
+    border: 'none',
+    cursor: 'pointer',
+    fontSize: 'var(--text-xs)',
+    color: 'var(--text-secondary)',
+    textAlign: 'left',
+    transition: 'opacity 0.12s ease',
+  },
 }

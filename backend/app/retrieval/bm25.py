@@ -13,11 +13,14 @@
      → BM25 是纯 CPU 词法算法，38 条 FAQ 的索引内存 <1MB，查询 <1ms
      → 独立服务反而增加运维成本，没有收益
   3. 中文分词: jieba（rank_bm25 不自带分词，必须先切词）
+     → 停用词过滤: "的/是/了/在/和/与/或" 等高频虚词不参与匹配
+     → 自定义词典: ERR-SYS5001 / TKT-2024001 等专有 token 不被 jieba 拆开
   4. 索引生命周期: seed_data 构建后 pickle 持久化，运行时懒加载
 ================================================================
 """
 
 import pickle
+import re
 from pathlib import Path
 
 import jieba
@@ -25,10 +28,58 @@ from rank_bm25 import BM25Okapi
 
 from app.config import settings
 
+# 停用词 (高频虚词/标点, 不贡献语义匹配)
+_STOPWORDS = frozenset({
+    '的', '是', '了', '在', '和', '与', '或', '也', '都', '就', '不', '有',
+    '为', '对', '到', '从', '把', '被', '让', '使', '给', '向', '于', '以',
+    '及', '等', '这', '那', '其', '之', '而', '则', '可', '需', '应', '请',
+    '我', '你', '他', '她', '它', '们', '个', '中', '上', '下', '里', '外',
+    '一个', '一些', '什么', '怎么', '如何', '为什么', '可以', '需要', '想要',
+    '吗', '呢', '吧', '啊', '哦', '嗯', '哈', '嘛', '呀',
+    ' ', '\t', '\n', '\r',
+})
+
+# 专有 token 正则 (不被 jieba 拆开, 整体保留)
+_PROPRIETARY_PATTERN = re.compile(r'(ERR-[A-Z]+-\d+|ERR-[A-Z]+\d+|TKT-\d+|doc_\w+)')
+
+
+def _init_jieba_dict():
+    """添加自定义词典, 确保专有 token 不被拆开
+
+    使用 suggest_freq 而非 add_word (兼容性更好, 不会被 jieba 拆开已有词)
+    """
+    # 常见错误码前缀 + 系统名 (调高频率, 确保不被拆分)
+    proprietary_tokens = [
+        'ERR-SYS', 'ERR-DB', 'ERR-AUTH', 'ERR-API', 'ERR-OPS',
+        'TKT-2024', 'TKT-2025', 'TKT-2026',
+        '支付网关', '订单中心', '用户中心', '配置中心', '消息队列',
+        'CI-CD', '支付回调', '订单状态机', 'DB连接池',
+    ]
+    for token in proprietary_tokens:
+        try:
+            jieba.suggest_freq(token, tune=True)
+        except Exception:
+            pass  # jieba 未初始化时忽略, lcut 会自动初始化
+
+
+# 延迟初始化 (jieba 首次调用时自动初始化, suggest_freq 在 lcut 后生效)
+try:
+    _init_jieba_dict()
+except Exception:
+    pass
+
 
 def _tokenize(text: str) -> list[str]:
-    """中文分词（jieba 切词 + 过滤空白）"""
-    return [t for t in jieba.lcut(text) if t.strip()]
+    """中文分词（jieba 切词 + 停用词过滤 + 专有 token 保护）"""
+    # 先提取专有 token, 避免被 jieba 拆开
+    proprietary_tokens = _PROPRIETARY_PATTERN.findall(text)
+    # 将专有 token 替换为占位符, jieba 不会拆开占位符
+    masked = _PROPRIETARY_PATTERN.sub(' ', text)
+    # jieba 分词 + 停用词过滤
+    tokens = [t for t in jieba.lcut(masked) if t.strip() and t not in _STOPWORDS]
+    # 加回专有 token
+    tokens.extend(proprietary_tokens)
+    return tokens
 
 
 class BM25Index:

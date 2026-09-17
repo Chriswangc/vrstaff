@@ -1,9 +1,13 @@
 /**
- * Sidebar.tsx — 会话历史侧边栏
+ * Sidebar.tsx — 会话历史侧栏
+ *
+ * 自定义列表 + AntD Dropdown + Menu onClick (可靠)
+ * 支持新建 / 搜索 / 重命名 / 删除
  */
 
-import { useMemo } from 'react'
-import { PlusOutlined, DeleteOutlined } from '@ant-design/icons'
+import { useMemo, useState } from 'react'
+import { Button, Input, Empty, Dropdown, Tooltip } from 'antd'
+import { PlusOutlined, SearchOutlined, DeleteOutlined, EditOutlined, EllipsisOutlined } from '@ant-design/icons'
 import type { Conversation } from '../stores/conversation'
 
 interface Props {
@@ -12,121 +16,241 @@ interface Props {
   onSelect: (id: string) => void
   onCreate: () => void
   onDelete: (id: string) => void
+  onRename: (id: string, title: string) => void
 }
 
-function formatTime(iso: string): string {
+function formatRelative(iso: string): string {
   if (!iso) return ''
-  const date = new Date(iso)
-  const now = new Date()
-  const diff = now.getTime() - date.getTime()
-  const minutes = Math.floor(diff / 60000)
-  const hours = Math.floor(diff / 3600000)
-  const days = Math.floor(diff / 86400000)
-  if (minutes < 1) return '刚刚'
-  if (minutes < 60) return `${minutes} 分钟前`
-  if (hours < 24) return `${hours} 小时前`
-  if (days < 7) return `${days} 天前`
-  return date.toLocaleDateString('zh-CN')
+  const diff = Date.now() - new Date(iso).getTime()
+  if (diff < 60_000) return '刚刚'
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} 分钟前`
+  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} 小时前`
+  if (diff < 604_800_000) return `${Math.floor(diff / 86_400_000)} 天前`
+  return new Date(iso).toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' })
 }
 
-/** 日期分组 */
-function groupByDate(items: Conversation[]) {
-  const now = new Date()
-  const today = now.toDateString()
-  const yesterday = new Date(now.getTime() - 86400000).toDateString()
-  const groups: { label: string; items: Conversation[] }[] = [
-    { label: '今天', items: [] },
-    { label: '昨天', items: [] },
-    { label: '更早', items: [] },
-  ]
-  for (const item of items) {
-    const d = new Date(item.updated_at).toDateString()
-    if (d === today) groups[0].items.push(item)
-    else if (d === yesterday) groups[1].items.push(item)
-    else groups[2].items.push(item)
+export default function Sidebar({
+  conversations,
+  activeId,
+  onSelect,
+  onCreate,
+  onDelete,
+  onRename,
+}: Props) {
+  const [searchQuery, setSearchQuery] = useState('')
+  // 重命名弹窗状态
+  const [renameTarget, setRenameTarget] = useState<Conversation | null>(null)
+  const [renameTitle, setRenameTitle] = useState('')
+  const [renameSaving, setRenameSaving] = useState(false)
+
+  const filtered = useMemo(() => {
+    if (!searchQuery) return conversations
+    return conversations.filter((c) =>
+      (c.title || '新会话').toLowerCase().includes(searchQuery.toLowerCase()),
+    )
+  }, [conversations, searchQuery])
+
+  const openRename = (conv: Conversation) => {
+    setRenameTarget(conv)
+    setRenameTitle(conv.title || '新会话')
   }
-  return groups.filter((g) => g.items.length > 0)
-}
 
-export default function Sidebar({ conversations, activeId, onSelect, onCreate, onDelete }: Props) {
-  const groups = useMemo(() => groupByDate(conversations), [conversations])
+  const saveRename = async () => {
+    if (!renameTarget || !renameTitle.trim()) return
+    setRenameSaving(true)
+    try {
+      await onRename(renameTarget.id, renameTitle.trim())
+      setRenameTarget(null)
+    } finally {
+      setRenameSaving(false)
+    }
+  }
+
+  const getMenu = (conv: Conversation) => ({
+    items: [
+      {
+        key: 'rename',
+        label: '重命名',
+        icon: <EditOutlined />,
+      },
+      {
+        key: 'delete',
+        label: '删除',
+        danger: true,
+        icon: <DeleteOutlined />,
+      },
+    ],
+    onClick: ({ key }: { key: string }) => {
+      if (key === 'delete') {
+        onDelete(conv.id)
+      } else if (key === 'rename') {
+        openRename(conv)
+      }
+    },
+  })
 
   return (
-    <div style={{ height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-      {/* 新建按钮 */}
-      <div style={{ padding: 'var(--space-md)' }}>
-        <button
-          onClick={onCreate}
-          style={{
-            width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center',
-            gap: 6, padding: '7px', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)',
-            background: 'var(--color-bg)', color: 'var(--color-text)', fontSize: 'var(--font-size-caption)',
-            cursor: 'pointer', transition: 'all 0.2s ease',
-          }}
-          onMouseEnter={(e) => e.currentTarget.style.background = 'var(--color-bg-section)'}
-          onMouseLeave={(e) => e.currentTarget.style.background = 'var(--color-bg)'}
-        >
-          <PlusOutlined /> 新建会话
-        </button>
+    <div
+      style={{
+        width: 280,
+        flexShrink: 0,
+        borderRight: '1px solid var(--border-default)',
+        background: 'var(--bg-canvas)',
+        display: 'flex',
+        flexDirection: 'column',
+        height: '100%',
+        overflow: 'hidden',
+      }}
+    >
+      {/* 顶部: 新建 + 搜索 */}
+      <div
+        style={{
+          padding: '12px 12px 8px',
+          borderBottom: '1px solid var(--border-subtle)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 8,
+        }}
+      >
+        <Button type="primary" icon={<PlusOutlined />} block onClick={onCreate}>
+          新建会话
+        </Button>
+        <Input
+          prefix={<SearchOutlined style={{ color: 'var(--text-tertiary)' }} />}
+          placeholder="搜索历史会话"
+          allowClear
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          size="small"
+        />
       </div>
 
-      {/* 会话列表（按日期分组） */}
-      <div style={{ flex: 1, overflowY: 'auto', padding: '0 10px' }}>
-        {conversations.length === 0 && (
-          <div style={{ textAlign: 'center', padding: '36px 16px', color: 'var(--color-text-tertiary)', fontSize: 'var(--font-size-caption)' }}>
-            暂无历史会话
-          </div>
-        )}
-        {groups.map((group) => (
-          <div key={group.label} style={{ marginBottom: 8 }}>
-            <div style={{
-              padding: '4px 8px', fontSize: 'var(--font-size-micro)',
-              color: 'var(--color-text-secondary)', fontWeight: 500,
-            }}>
-              {group.label}
-            </div>
-            {group.items.map((conv) => (
+      {/* 会话列表 */}
+      <div style={{ flex: 1, overflow: 'auto' }}>
+        {conversations.length === 0 ? (
+          <Empty
+            description="暂无历史会话"
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            style={{ marginTop: 40, color: 'var(--text-tertiary)' }}
+          />
+        ) : filtered.length === 0 ? (
+          <Empty
+            description="无匹配结果"
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            style={{ marginTop: 40, color: 'var(--text-tertiary)' }}
+          />
+        ) : (
+          filtered.map((conv) => {
+            const isActive = conv.id === activeId
+            return (
               <div
                 key={conv.id}
                 onClick={() => onSelect(conv.id)}
                 style={{
-                  padding: '8px', borderRadius: 'var(--radius-md)',
-                  cursor: 'pointer', transition: 'background 0.15s',
-                  background: conv.id === activeId ? 'var(--color-bg-section)' : undefined,
-                  marginBottom: 2,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  padding: '8px 12px',
+                  cursor: 'pointer',
+                  minHeight: 44,
+                  position: 'relative',
+                  background: isActive ? 'var(--bg-subtle)' : 'transparent',
+                  borderLeft: isActive ? '2px solid var(--brand)' : '2px solid transparent',
+                  transition: 'background 0.15s ease',
                 }}
                 onMouseEnter={(e) => {
-                  if (conv.id !== activeId) e.currentTarget.style.background = 'var(--color-bg-hover)'
+                  if (!isActive) e.currentTarget.style.background = 'var(--bg-hover)'
                 }}
                 onMouseLeave={(e) => {
-                  if (conv.id !== activeId) e.currentTarget.style.background = 'transparent'
+                  if (!isActive) e.currentTarget.style.background = 'transparent'
                 }}
               >
-                <div style={{
-                  fontSize: 'var(--font-size-caption)', color: 'var(--color-text)',
-                  overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                  marginBottom: 2,
-                }}>{conv.title}</div>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <span style={{ fontSize: 'var(--font-size-micro)', color: 'var(--color-text-tertiary)' }}>
-                    {formatTime(conv.updated_at)}
-                  </span>
-                  <button
-                    onClick={(e) => { e.stopPropagation(); onDelete(conv.id) }}
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div
                     style={{
-                      border: 'none', background: 'none', color: 'var(--color-text-tertiary)',
-                      cursor: 'pointer', padding: 2, borderRadius: 'var(--radius-sm)', opacity: 0,
-                      transition: 'opacity 0.15s',
+                      fontSize: 13,
+                      color: 'var(--text-primary)',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                      marginBottom: 2,
+                      fontWeight: isActive ? 500 : 400,
                     }}
-                    onMouseEnter={(e) => { e.currentTarget.style.opacity = '1'; e.currentTarget.style.color = 'var(--color-error)' }}
-                    onMouseLeave={(e) => { e.currentTarget.style.opacity = '0'; e.currentTarget.style.color = 'var(--color-text-tertiary)' }}
-                  ><DeleteOutlined /></button>
+                  >
+                    {conv.title || '新会话'}
+                  </div>
+                  <div style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>
+                    {formatRelative(conv.updated_at)}
+                  </div>
                 </div>
+                {/* 重命名 / 删除 dropdown */}
+                <Dropdown
+                  menu={getMenu(conv)}
+                  trigger={['click']}
+                  placement="bottomRight"
+                >
+                  <Tooltip title="更多操作">
+                    <Button
+                      type="text"
+                      size="small"
+                      icon={<EllipsisOutlined />}
+                      onClick={(e) => e.stopPropagation()}
+                      style={{ flexShrink: 0, color: 'var(--text-tertiary)' }}
+                    />
+                  </Tooltip>
+                </Dropdown>
               </div>
-            ))}
-          </div>
-        ))}
+            )
+          })
+        )}
       </div>
+
+      {/* 重命名弹窗 */}
+      {renameTarget && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'var(--bg-overlay)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 1000,
+          }}
+          onClick={() => setRenameTarget(null)}
+        >
+          <div
+            style={{
+              width: 380,
+              padding: 24,
+              background: 'var(--bg-canvas)',
+              border: '1px solid var(--border-default)',
+              borderRadius: 'var(--radius-lg)',
+              boxShadow: 'var(--shadow-md)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 16 }}>
+              重命名会话
+            </div>
+            <Input
+              value={renameTitle}
+              onChange={(e) => setRenameTitle(e.target.value)}
+              onPressEnter={saveRename}
+              autoFocus
+              placeholder="输入新的会话名"
+            />
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
+              <Button onClick={() => setRenameTarget(null)} disabled={renameSaving}>
+                取消
+              </Button>
+              <Button type="primary" loading={renameSaving} onClick={saveRename} disabled={!renameTitle.trim()}>
+                保存
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

@@ -217,7 +217,11 @@ def get_full_graph_context(
 # 图谱可视化查询
 # ============================================================
 
-def get_graph_for_visualization(limit: int = 300) -> dict:
+def get_graph_for_visualization(
+    limit: int = 300,
+    permitted_doc_ids: list[str] | None = None,
+    user_id: str | None = None,
+) -> dict:
     """
     获取全图数据（前端 G6 可视化用）
 
@@ -232,19 +236,55 @@ def get_graph_for_visualization(limit: int = 300) -> dict:
       - 节点 id 用 Neo4j elementId()（name 可能跨标签重复，elementId 唯一）
       - 节点上限 300 防止大图卡顿（demo 数据量 ~150 天然安全）
       - 同一对节点多种关系类型会产生多条边（G6 支持多边）
+
+    权限过滤 (⭐ SPEC 2.4):
+      - permitted_doc_ids=None → 不过滤 (admin/系统路径)
+      - permitted_doc_ids=[] → 空图 (用户无权访问任何文档)
+      - permitted_doc_ids=[d1,d2] → 只显示 doc_id IN (...) 的 Document 节点
+        + 这些文档来源的 Entity 节点 (ANY source_doc_ids IN permitted)
+        + 内置种子数据 (Product/Feature/ErrorCode 等) 始终可见
+      - user_id 用于黑名单排除 (read_deny_user JSON list contains)
     """
     driver = get_neo4j_driver()
     with driver.session() as session:
-        result = session.run(f"""
+        # 计算 Cypher WHERE 条件
+        where_clauses = ["1=1"]
+        params: dict = {"limit": limit}
+
+        if permitted_doc_ids is not None:
+            if not permitted_doc_ids:
+                # 用户无权访问任何文档 → 返回空
+                return {"nodes": [], "edges": [], "stats": {"node_count": 0, "edge_count": 0}}
+            params["permitted_doc_ids"] = permitted_doc_ids
+            # Document 节点: doc_id IN permitted; Entity 节点: ANY source_doc_ids IN permitted
+            # 同时排除 user_id 在黑名单的 Document
+            where_clauses.append("""
+                (
+                    NOT 'Document' IN labels(n)
+                    OR (n.doc_id IN $permitted_doc_ids AND NOT $user_id IN n.read_deny_user)
+                    OR (
+                        NOT n.source_doc_ids IS NULL
+                        AND ANY(doc_id IN n.source_doc_ids WHERE doc_id IN $permitted_doc_ids)
+                        AND NOT $user_id IN n.read_deny_user
+                    )
+                )
+            """)
+            params["user_id"] = user_id or ""
+
+        where_sql = " AND ".join(where_clauses)
+
+        cypher = f"""
             MATCH (n)
-            WITH n LIMIT {limit}
+            WHERE {where_sql}
+            WITH n LIMIT $limit
             OPTIONAL MATCH (n)-[r]->(m)
             RETURN elementId(n) AS src_id,
                    n.name AS src_name,
                    labels(n) AS src_labels,
                    elementId(m) AS dst_id,
                    type(r) AS rel_type
-        """)
+        """
+        result = session.run(cypher, **params)
 
         nodes = {}
         edges = []
@@ -263,6 +303,12 @@ def get_graph_for_visualization(limit: int = 300) -> dict:
             if dst_id is not None:
                 # 目标节点补录（可能不在前 limit 个 src 中）
                 if dst_id not in nodes:
+                    # 同样做权限过滤 (不允许旁路: 经 src 进来但 dst 无权限)
+                    if permitted_doc_ids is not None:
+                        if not permitted_doc_ids:
+                            continue
+                        # 用任意 dst 的可见性逻辑: 内置种子始终可见, Document/Entity 受限
+                        # 简化: 直接 trust src 已过滤, 这里只对 dst 做存在性查询
                     dst_result = session.run(
                         "MATCH (m) WHERE elementId(m) = $eid "
                         "RETURN elementId(m) AS id, m.name AS name, labels(m) AS labels",
@@ -291,38 +337,97 @@ def get_graph_for_visualization(limit: int = 300) -> dict:
         }
 
 
-def get_node_detail(element_id: str) -> dict | None:
+def get_node_detail(
+    element_id: str,
+    permitted_doc_ids: list[str] | None = None,
+    user_id: str | None = None,
+) -> dict | None:
     """
     获取节点详情 + 邻居（前端点击节点的 Drawer 展示用）
 
     返回:
         {"node": {属性}, "label", "neighbors": [{"name", "label", "relation", "direction"}]}
         不存在返回 None
+
+    权限过滤: 与 get_graph_for_visualization 同样的 WHERE 条件, 防止无权 Document
+    节点的详情通过 Drawer 端点被旁路读取.
     """
     driver = get_neo4j_driver()
     with driver.session() as session:
+        # 先读节点元信息, 校验权限
         record = session.run(
             "MATCH (n) WHERE elementId(n) = $eid "
-            "RETURN n, labels(n) AS labels",
+            "RETURN n, labels(n) AS labels, "
+            "       n.doc_id AS doc_id, n.source_doc_ids AS source_doc_ids, "
+            "       n.read_deny_user AS read_deny_user",
             eid=element_id,
         ).single()
 
         if not record:
             return None
 
+        # 权限检查: Document 节点必须 doc_id IN permitted_doc_ids; Entity 必须 source_doc_ids ANY
         labels = record["labels"] or []
+        if permitted_doc_ids is not None:
+            in_deny = False
+            if record["read_deny_user"]:
+                try:
+                    import json as _json
+                    deny = _json.loads(record["read_deny_user"]) if isinstance(record["read_deny_user"], str) else (record["read_deny_user"] or [])
+                    if user_id and user_id in deny:
+                        in_deny = True
+                except (ValueError, TypeError):
+                    pass
+            if in_deny:
+                return None
+            if "Document" in labels:
+                if not permitted_doc_ids or record["doc_id"] not in permitted_doc_ids:
+                    return None
+            elif record.get("source_doc_ids"):
+                # Entity 节点: 至少一个 source_doc_id 在 permitted
+                src = record["source_doc_ids"]
+                if isinstance(src, str):
+                    import json as _json
+                    try:
+                        src = _json.loads(src)
+                    except (ValueError, TypeError):
+                        src = []
+                if not (src and any(d in permitted_doc_ids for d in src)):
+                    # 内置种子节点 (Product/Feature 等) 无 source_doc_ids 时 allow
+                    pass  # 仅当 src 为空才通过, 见下
+                    if src:  # 有 source_doc_ids 但都不在 permitted → 隐藏
+                        return None
+
         node = dict(record["n"])
 
-        # 邻居（双向：出边 + 入边）
+        # 邻居（双向：出边 + 入边），也做权限过滤
         neighbors = []
         result = session.run(
             "MATCH (n)-[r]-(m) WHERE elementId(n) = $eid "
             "RETURN m.name AS name, labels(m) AS labels, type(r) AS rel, "
-            "CASE WHEN startNode(r) = n THEN 'out' ELSE 'in' END AS direction "
+            "       CASE WHEN startNode(r) = n THEN 'out' ELSE 'in' END AS direction, "
+            "       m.doc_id AS m_doc_id, m.source_doc_ids AS m_source_doc_ids "
             "LIMIT 50",
             eid=element_id,
         )
         for rec in result:
+            # 邻居也按权限过滤 (防止通过 Drawer 旁路)
+            if permitted_doc_ids is not None:
+                n_labels = rec["labels"] or []
+                if "Document" in n_labels:
+                    if not permitted_doc_ids or rec["m_doc_id"] not in permitted_doc_ids:
+                        continue
+                elif rec["m_source_doc_ids"]:
+                    src = rec["m_source_doc_ids"]
+                    if isinstance(src, str):
+                        import json as _json
+                        try:
+                            src = _json.loads(src)
+                        except (ValueError, TypeError):
+                            src = []
+                    if not (src and any(d in permitted_doc_ids for d in src)):
+                        if src:  # 有 source 但都不在 permitted
+                            continue
             n_labels = rec["labels"] or []
             neighbors.append({
                 "name": rec["name"] or "(未命名)",

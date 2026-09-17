@@ -54,6 +54,9 @@ class TroubleshootingAgent(BaseAgent):
             question=user_message,
             linked_entities=entities,
             top_k=5,
+            permitted_doc_ids=state.get("permitted_doc_ids") or None,
+            user_id=state.get("user_id") or None,
+            user_roles=state.get("user_roles") or None,
         )
 
         # KB 命中 → 直接返回检索结果（22.9% 场景，省最多）

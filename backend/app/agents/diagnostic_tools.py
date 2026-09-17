@@ -91,6 +91,8 @@ def search_kb_tool(query: str) -> str:
     from app.retrieval.graph_rag import hybrid_retrieve
 
     try:
+        # 工具层无 state 上下文, 当前阶段保留全量召回 (诊断 agent 内部已调用 graph).
+        # 如需精确权限隔离, 应在 diagnostic agent 内将 state.user_context 注入工具调用.
         result = hybrid_retrieve(query, linked_entities=[], top_k=5)
         merged = result.get("merged", [])
         if not merged:

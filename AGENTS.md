@@ -99,6 +99,16 @@ cd backend && python scripts/download_models.py
 
 `ingestion/ingest.py` 的 `delete_document` 依次清理：ChromaDB documents 集合全部分块（where doc_id）→ Neo4j Document 节点（DETACH DELETE，连带 MENTIONS 边）→ SQLite documents 表行 → BM25 索引重建（faqs + documents 双集合）。已抽取的实体节点保留在图谱。新增文档相关存储时必须同步扩展此清理链。
 
+### 8. 权限字段三处同步（⭐ 新增）
+
+文档的权限元数据（`author_id`, `team_id`, `is_public`, `status`, `read_deny_user`, `security_level`）必须同步写入三处存储：
+
+- **SQLite `documents` 表** —— 元数据主表，权限字段是定义层
+- **ChromaDB chunk metadata** —— 每块向量都带权限标签（除 `read_deny_user` 因 ChromaDB 不支持数组，业务层用 permitted_doc_ids 替代）
+- **Neo4j Document 节点属性** —— 图谱节点同步写入
+
+任何权限字段变更（PUT `/api/documents/{id}/permissions`）必须同步三处，缺失任一存储会导致权限绕过漏洞——LLM 仍可能从向量库或图谱召回无权数据送入 prompt。Entity 节点通过 `source_doc_ids` 引用文档权限，运行时动态计算，不需同步更新属性。
+
 ## 环境配置
 
 - `backend/.env`（从 `.env.example` 复制）：必须配置 `DEEPSEEK_API_KEY`

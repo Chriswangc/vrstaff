@@ -1,75 +1,14 @@
 /* ============================================================
-   VRstaff Design Tokens & Global Styles (v2 — 去AI感)
-   ============================================================
-   Color: single primary (#1677ff), neutral grays, clean borders
-   Type: Inter + PingFang SC, weight-based hierarchy
-   Spacing: 8px scale
-   Motion: no spin/blink/fadeIn/pulse —subtle transitions only
+   VRstaff Global Styles (Linear-inspired)
+   tokens.css 包含 design tokens + markdown 样式 + skeleton + fade-in
+   这里只放补充的 reset 与全局行为
    ============================================================ */
+@import './tokens.css';
 
 /* ============================================================
-   Design Tokens
+   Reset
    ============================================================ */
-:root {
-  /* Primary */
-  --color-primary: #1677ff;
-  --color-primary-hover: #4096ff;
-  --color-primary-active: #0958d9;
-
-  /* Text */
-  --color-text: #1A1B1C;
-  --color-text-secondary: #6B7280;
-  --color-text-tertiary: #9CA3AF;
-
-  /* Background */
-  --color-bg: #FFFFFF;
-  --color-bg-section: #F7F8FA;
-  --color-bg-hover: #F5F5F5;
-
-  /* Border */
-  --color-border: #E8E8E8;
-  --color-border-light: #F0F0F0;
-
-  /* Status */
-  --color-success: #52C41A;
-  --color-warning: #FAAD14;
-  --color-error: #EA6668;
-
-  /* Spacing (8px scale) */
-  --space-xs: 4px;
-  --space-sm: 8px;
-  --space-md: 12px;
-  --space-lg: 16px;
-  --space-xl: 20px;
-  --space-2xl: 24px;
-  --space-3xl: 32px;
-
-  /* Radius */
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
-
-  /* Shadow */
-  --shadow-card: 0 2px 8px rgba(0,0,0,0.06);
-
-  /* Font */
-  --font-family: 'Inter', 'PingFang SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-size-h1: 18px;
-  --font-size-h2: 14px;
-  --font-size-body: 13.5px;
-  --font-size-caption: 12px;
-  --font-size-micro: 11px;
-  --line-height-heading: 1.3;
-  --line-height-body: 1.6;
-  --line-height-caption: 1.5;
-  --font-weight-heading: 600;
-  --font-weight-body: 400;
-}
-
-/* ============================================================
-   Reset & Global
-   ============================================================ */
-* {
+*, *::before, *::after {
   margin: 0;
   padding: 0;
   box-sizing: border-box;
@@ -80,162 +19,31 @@ html, body {
 }
 
 body {
-  font-family: var(--font-family);
+  font-family: var(--font-body);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  color: var(--color-text);
-  background: var(--color-bg-section);
-  font-size: var(--font-size-body);
-  font-weight: var(--font-weight-body);
-  line-height: var(--line-height-body);
+  color: var(--text-primary);
+  background: var(--bg-canvas);
+  font-size: var(--text-base);
+  line-height: var(--space-6);
+  font-feature-settings: 'cv11', 'ss01';
 }
 
-#app, #root {
-  height: 100%;
-}
-
-button {
+button, input, textarea, select {
   font-family: inherit;
 }
 
-/* ============================================================
-   Scrollbar
-   ============================================================ */
-::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
-}
-
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-::-webkit-scrollbar-thumb {
-  background: var(--color-border);
-  border-radius: var(--radius-sm);
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: var(--color-text-tertiary);
-}
-
-/* ============================================================
-   Markdown (document-card style)
-   ============================================================ */
-.markdown-body p {
-  margin: 0.4em 0;
-}
-
-.markdown-body p:first-child {
-  margin-top: 0;
-}
-
-.markdown-body p:last-child {
-  margin-bottom: 0;
-}
-
-.markdown-body code {
-  background: var(--color-bg-section);
-  padding: 1px 5px;
-  border-radius: var(--radius-sm);
-  font-size: 0.88em;
-  font-family: 'JetBrains Mono', Consolas, monospace;
-  color: var(--color-error);
-}
-
-.markdown-body pre {
-  background: var(--color-text);
-  color: var(--color-bg-section);
-  padding: 12px 14px;
-  border-radius: var(--radius-lg);
-  overflow-x: auto;
-  margin: 0.5em 0;
-}
-
-.markdown-body pre code {
-  background: none;
-  padding: 0;
+a {
   color: inherit;
-}
-
-.markdown-body ul,
-.markdown-body ol {
-  padding-left: 1.4em;
-  margin: 0.4em 0;
-}
-
-.markdown-body li {
-  margin: 0.2em 0;
-}
-
-.markdown-body table {
-  border-collapse: collapse;
-  margin: 0.6em 0;
-  width: 100%;
-  font-size: 0.92em;
-}
-
-.markdown-body th,
-.markdown-body td {
-  border: 1px solid var(--color-border);
-  padding: 6px 10px;
-  text-align: left;
-}
-
-.markdown-body th {
-  background: var(--color-bg-section);
-  font-weight: var(--font-weight-heading);
-  color: var(--color-text-secondary);
-}
-
-.markdown-body blockquote {
-  border-left: 3px solid var(--color-border);
-  padding: 2px 12px;
-  margin: 0.5em 0;
-  background: var(--color-bg-section);
-  border-radius: 0 var(--radius-md) var(--radius-md) 0;
-  color: var(--color-text-secondary);
-}
-
-.markdown-body hr {
-  border: none;
-  border-top: 1px solid var(--color-border);
-  margin: 0.8em 0;
-}
-
-.markdown-body a {
-  color: var(--color-primary);
   text-decoration: none;
 }
 
-.markdown-body a:hover {
-  text-decoration: underline;
-}
-
-.markdown-body strong {
-  font-weight: var(--font-weight-heading);
-}
-
 /* ============================================================
-   Subtle Animations (replaces spin/blink/fadeIn/pulse)
+   Honor reduced-motion preference
    ============================================================ */
-@keyframes fade-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-@keyframes shimmer {
-  0% { background-position: -200% 0; }
-  100% { background-position: 200% 0; }
-}
-
-.skeleton-shimmer {
-  background: linear-gradient(
-    90deg,
-    var(--color-bg-section) 0%,
-    var(--color-border-light) 40%,
-    var(--color-bg-section) 80%
-  );
-  background-size: 200% 100%;
-  animation: shimmer 1.5s ease-in-out infinite;
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }
