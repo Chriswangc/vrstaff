@@ -26,13 +26,14 @@ import {
   LogoutOutlined,
   UserOutlined,
   SettingOutlined,
+  DashboardOutlined,
 } from '@ant-design/icons'
 import { useThemeStore } from '../stores/theme'
 import { useAuthStore } from '../stores/auth'
 
 const { Sider } = Layout
 
-export type View = 'chat' | 'docs' | 'graph' | 'extensions' | 'admin'
+export type View = 'chat' | 'docs' | 'graph' | 'extensions' | 'admin' | 'dashboard'
 
 interface LeftNavProps {
   view: View
@@ -42,6 +43,7 @@ interface LeftNavProps {
 }
 
 const NAV_ITEMS = [
+  { key: 'dashboard' as View, icon: <DashboardOutlined />, label: '首页大盘' },
   { key: 'chat' as View, icon: <MessageOutlined />, label: '对话' },
   { key: 'docs' as View, icon: <FolderOutlined />, label: '知识库' },
   { key: 'graph' as View, icon: <ApartmentOutlined />, label: '图谱' },

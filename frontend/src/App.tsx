@@ -27,6 +27,7 @@ import DocumentManager from './components/DocumentManager'
 import GraphView from './components/GraphView'
 import ExtensionManager from './components/ExtensionManager'
 import LoginPage from './components/LoginPage'
+import DashboardView from './components/DashboardView'
 import { useAuthStore } from './stores/auth'
 import { useConversationStore } from './stores/conversation'
 import { useDocumentsStore } from './stores/documents'
@@ -35,7 +36,7 @@ import { setUnauthorizedHandler, clearTokens } from './api/client'
 const { Content } = Layout
 
 export default function App() {
-  const [view, setView] = useState<View>('chat')
+  const [view, setView] = useState<View>('dashboard')
   const [navCollapsed, setNavCollapsed] = useState(false)
 
   const conversationStore = useConversationStore()
@@ -44,15 +45,21 @@ export default function App() {
   const { user, mustChangePassword } = authStore
 
   // 路由守卫: 启动时从 localStorage 恢复登录态
+  // ⭐ 只在用户已登录时才设置 unauthorized handler,
+  //    避免登录前的残留 401 请求把刚存入的新 token 清掉
   useEffect(() => {
     authStore.initFromStorage()
+  }, [])
+
+  useEffect(() => {
+    if (!user) return
     setUnauthorizedHandler(() => {
+      console.warn('[VRstaff] 401 — token 失效, 清除并跳转登录页')
       clearTokens()
       localStorage.removeItem('vrstaff_user')
-      authStore.logout().catch(() => {})
       window.location.reload()
     })
-  }, [])
+  }, [user])
 
   // 加载会话列表 (登录后才有意义)
   useEffect(() => {
@@ -99,6 +106,14 @@ export default function App() {
         return []
       case 'extensions':
         return []
+      case 'dashboard':
+        return [
+          {
+            key: 'refresh-dashboard',
+            label: '刷新大盘',
+            onClick: () => window.dispatchEvent(new CustomEvent('dashboard:refresh')),
+          },
+        ]
       default:
         return []
     }
@@ -141,6 +156,7 @@ export default function App() {
           {view === 'docs' && <DocumentManager />}
           {view === 'graph' && <GraphView />}
           {view === 'extensions' && <ExtensionManager />}
+          {view === 'dashboard' && <DashboardView />}
           {view === 'admin' && (
             <Tabs
               style={{ padding: '0 24px', background: 'var(--bg-canvas)', height: '100%' }}

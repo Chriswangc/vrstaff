@@ -41,16 +41,18 @@ const BASE_URL = '/api'
 
 /** 通用 JSON 请求 (带 auth + 自动 refresh) */
 export async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
+  // login 请求不需要 auth, 也不应触发 unauthorized handler
+  const isAuthFree = url.includes('/auth/login') || url.includes('/auth/refresh')
   const doFetch = () => fetch(`${BASE_URL}${url}`, withAuth(options))
   let res = await doFetch()
-  if (res.status === 401 && getRefreshToken()) {
+  if (res.status === 401 && getRefreshToken() && !isAuthFree) {
     // 尝试 refresh
     const refreshed = await tryRefresh()
     if (refreshed) {
       res = await doFetch()
     }
   }
-  if (res.status === 401) {
+  if (res.status === 401 && !isAuthFree) {
     clearTokens()
     onUnauthorized?.()
     throw new Error('未登录或登录已过期')
@@ -66,6 +68,10 @@ export async function request<T>(url: string, options: RequestInit = {}): Promis
 
 function withAuth(options: RequestInit): RequestInit {
   const token = getAccessToken()
+  if (!token) {
+    console.warn('[VRstaff] withAuth: token 为空! localStorage keys:',
+      Object.keys(localStorage).filter(k => k.startsWith('vrstaff')))
+  }
   return {
     ...options,
     headers: {

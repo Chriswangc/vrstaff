@@ -1,40 +1,37 @@
 /**
- * ChatWindow.tsx — 对话主区域 (AntD X RICH 设计规范重构)
+ * ChatWindow.tsx — 对话主区域 (经典左右头像 · AI 宽文档式回答 · 操作按钮)
  *
- * RICH 范式实现:
- *   - Role: 角色徽章 + 意图标签 (header)
- *   - Intention: 5 种意图显式标注 (知识查询/业务流程/故障排查/工单服务/转人工)
- *   - Conversation: 流式 + 打字机 + ThoughtChain 思考透明化
- *   - Hybrid UI: 气泡 + 文档引用卡片 + 快捷追问
- *
- * 设计规范:
- *   - 用户消息右对齐主蓝底白字
- *   - AI 消息左对齐白底深灰字, header 含角色+意图
- *   - ThoughtChain 嵌入气泡 footer (非独立 div)
- *   - 快捷追问 2-3 条建议在回答后
- *   - 反馈按钮 (点赞/复制) 悬停显示
+ * v4 重构要点:
+ *   - 头像布局: AI 头像居左 / 用户头像居右, 与内容并排 (经典 IM 结构)
+ *   - AI 回答: 去气泡去卡片, 宽文档式排版 (markdown-body 结构化, 占满对话栏宽)
+ *   - 用户消息: 保留浅色卡片右对齐
+ *   - AI 回答底部: 操作按钮行 (复制 / 重新生成 / 点赞 / 点踩) + 免责声明
+ *   - 思考过程: AI 内容上方独立折叠区, 与正文对齐
  */
 
 import { useRef, useEffect, useMemo, useState } from 'react'
 import {
-  Bubble,
   Welcome,
-  ThoughtChain,
   Sender,
   Prompts,
-  type ThoughtChainItem,
   type PromptsProps,
 } from '@ant-design/x'
-import { Button, Space, Tag, Tooltip, message, Typography } from 'antd'
+import { Avatar, Space, Tag, Button, Tooltip, message } from 'antd'
 import { XMarkdown } from '@ant-design/x-markdown'
 import {
+  UserOutlined,
+  RobotOutlined,
+  ThunderboltOutlined,
   CopyOutlined,
+  CheckOutlined,
+  RedoOutlined,
   LikeOutlined,
+  LikeFilled,
   DislikeOutlined,
-  ReloadOutlined,
+  DislikeFilled,
 } from '@ant-design/icons'
 import { useConversationStore, type Message } from '../stores/conversation'
-import { useChatStore } from '../stores/chat'
+import { useChatStore, type ThinkingStep } from '../stores/chat'
 import { submitFeedback } from '../api/chat'
 
 const SUGGESTIONS: PromptsProps['items'] = [
@@ -62,6 +59,240 @@ const INTENT_COLOR: Record<string, string> = {
   general: 'default',
 }
 
+// 布局 token (Linear × Notion 文档风)
+const LAYOUT = {
+  avatarSize: 32,
+  avatarGap: 12,           // 头像与内容的间距
+  messageGap: 28,          // 消息之间的垂直呼吸
+  chatMaxWidth: 1080,      // 主区域总宽
+  contentMaxWidth: 920,    // AI 宽文档内容最大宽 (去气泡后放大)
+  userMaxWidth: 720,       // 用户消息卡片最大宽
+  borderRadius: 8,
+}
+
+// ============================================================
+// AI 回答底部操作按钮 (复制 / 重新生成 / 点赞 / 点踩)
+// ============================================================
+function MessageActions({
+  msg,
+  isLast,
+  onRegenerate,
+}: {
+  msg: Message
+  isLast: boolean
+  onRegenerate: () => void
+}) {
+  const [feedback, setFeedback] = useState<'up' | 'down' | null>(null)
+  const [copied, setCopied] = useState(false)
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(msg.content)
+      setCopied(true)
+      message.success('已复制到剪贴板')
+      setTimeout(() => setCopied(false), 1500)
+    } catch {
+      message.error('复制失败')
+    }
+  }
+
+  const handleFeedback = async (rating: 'up' | 'down') => {
+    const next = feedback === rating ? null : rating
+    setFeedback(next)
+    if (next) {
+      try {
+        await submitFeedback(msg.id, rating)
+      } catch {
+        // 反馈失败不阻塞 UI (后端当前仅记日志)
+      }
+    }
+  }
+
+  const btnStyle = { color: 'var(--text-tertiary)', fontSize: 12 } as React.CSSProperties
+
+  return (
+    <div
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 4,
+        marginTop: 12,
+        paddingTop: 10,
+        borderTop: '1px solid var(--border-subtle)',
+      }}
+    >
+      <Tooltip title="复制">
+        <Button
+          type="text"
+          size="small"
+          icon={copied ? <CheckOutlined style={{ color: 'var(--success)' }} /> : <CopyOutlined />}
+          onClick={handleCopy}
+          style={btnStyle}
+        >
+          复制
+        </Button>
+      </Tooltip>
+
+      {isLast && (
+        <Tooltip title="重新生成">
+          <Button
+            type="text"
+            size="small"
+            icon={<RedoOutlined />}
+            onClick={onRegenerate}
+            style={btnStyle}
+          >
+            重新生成
+          </Button>
+        </Tooltip>
+      )}
+
+      <Tooltip title="有帮助">
+        <Button
+          type="text"
+          size="small"
+          icon={feedback === 'up' ? <LikeFilled style={{ color: 'var(--brand)' }} /> : <LikeOutlined />}
+          onClick={() => handleFeedback('up')}
+          style={{
+            ...btnStyle,
+            color: feedback === 'up' ? 'var(--brand)' : 'var(--text-tertiary)',
+          }}
+        >
+          有用
+        </Button>
+      </Tooltip>
+
+      <Tooltip title="需改进">
+        <Button
+          type="text"
+          size="small"
+          icon={feedback === 'down' ? <DislikeFilled style={{ color: 'var(--danger)' }} /> : <DislikeOutlined />}
+          onClick={() => handleFeedback('down')}
+          style={{
+            ...btnStyle,
+            color: feedback === 'down' ? 'var(--danger)' : 'var(--text-tertiary)',
+          }}
+        >
+          无用
+        </Button>
+      </Tooltip>
+
+      <span
+        style={{
+          marginLeft: 'auto',
+          fontSize: 11,
+          color: 'var(--text-tertiary)',
+        }}
+      >
+        以上信息仅供参考，以最新技术文档为准。
+      </span>
+    </div>
+  )
+}
+
+// ============================================================
+// 思考过程 — AI 内容上方, 与正文对齐
+// ============================================================
+function ThinkingBlock({
+  steps,
+  isStreaming,
+}: {
+  steps: ThinkingStep[]
+  isStreaming: boolean
+}) {
+  if (steps.length === 0) {
+    if (isStreaming) {
+      return (
+        <div
+          style={{
+            padding: '8px 12px',
+            background: 'var(--bg-subtle)',
+            border: '1px dashed var(--border-default)',
+            borderRadius: LAYOUT.borderRadius,
+            color: 'var(--text-tertiary)',
+            fontSize: 12,
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 6,
+            marginBottom: 10,
+          }}
+        >
+          <ThunderboltOutlined spin />
+          正在分析您的问题…
+        </div>
+      )
+    }
+    return null
+  }
+  return (
+    <div
+      style={{
+        padding: '10px 12px',
+        background: 'var(--bg-subtle)',
+        border: '1px dashed var(--border-default)',
+        borderRadius: LAYOUT.borderRadius,
+        marginBottom: 10,
+        fontSize: 12,
+      }}
+    >
+      <div
+        style={{
+          fontSize: 11,
+          fontWeight: 600,
+          color: 'var(--text-tertiary)',
+          letterSpacing: 0.4,
+          textTransform: 'uppercase',
+          marginBottom: 6,
+        }}
+      >
+        思考过程 ({steps.length} 步)
+      </div>
+      {steps.map((s, i) => (
+        <div
+          key={i}
+          style={{
+            display: 'flex',
+            alignItems: 'flex-start',
+            gap: 6,
+            color: 'var(--text-secondary)',
+            lineHeight: 1.5,
+            padding: '2px 0',
+          }}
+        >
+          <span style={{ color: 'var(--brand)', fontWeight: 600, flexShrink: 0 }}>
+            {i + 1}.
+          </span>
+          <span style={{ fontWeight: 500 }}>{s.label}</span>
+          {s.desc && (
+            <span style={{ color: 'var(--text-tertiary)' }}>· {s.desc}</span>
+          )}
+          {s.data?.intent && (
+            <Tag
+              color={INTENT_COLOR[s.data.intent] || 'blue'}
+              style={{ margin: '0 0 0 4px', fontSize: 10, lineHeight: '14px', padding: '0 4px' }}
+            >
+              {INTENT_LABEL[s.data.intent] || s.data.intent}
+            </Tag>
+          )}
+          {s.data?.result_count !== undefined && (
+            <Tag
+              color={s.data.result_count > 0 ? 'green' : 'default'}
+              style={{ margin: '0 0 0 2px', fontSize: 10, lineHeight: '14px', padding: '0 4px' }}
+            >
+              {s.data.result_count} 条
+            </Tag>
+          )}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+// ============================================================
+// 单条消息行 — 经典左右头像布局
+// AI:    [头像] [宽文档内容 + 操作按钮]
+// 用户:                    [浅色卡片] [头像]
+// ============================================================
 export default function ChatWindow() {
   const scrollRef = useRef<HTMLDivElement>(null)
   const conversationStore = useConversationStore()
@@ -81,84 +312,26 @@ export default function ChatWindow() {
     }
   }, [messages.length, lastContent, thinkingSteps.length])
 
-  // ⭐ Fix 3: step.data → ThoughtChainItem.extra (意图/实体/检索数等溯源)
-  const thoughtItems: ThoughtChainItem[] = useMemo(
-    () =>
-      thinkingSteps.map((s) => {
-        const d = (s.data || {}) as Record<string, any>
-        const extras: React.ReactNode[] = []
-        if (d.intent) {
-          const label = INTENT_LABEL[d.intent as string] || d.intent
-          extras.push(
-            <Tag key="intent" color={INTENT_COLOR[d.intent as string] || 'blue'} style={{ margin: 0 }}>
-              {label}
-            </Tag>,
-          )
-        }
-        if (Array.isArray(d.entities) && d.entities.length > 0) {
-          d.entities.slice(0, 3).forEach((e: string) =>
-            extras.push(
-              <Tag key={`ent-${e}`} style={{ margin: 0 }}>
-                {e}
-              </Tag>,
-            ),
-          )
-        }
-        if (d.result_count !== undefined) {
-          extras.push(
-            <Tag
-              key="count"
-              color={d.result_count > 0 ? 'green' : 'default'}
-              style={{ margin: 0 }}
-            >
-              {d.result_count} 条结果
-            </Tag>,
-          )
-        }
-        if (d.weknora_count && d.weknora_count > 0) {
-          extras.push(
-            <Tag key="weknora" color="purple" style={{ margin: 0 }}>
-              外部 {d.weknora_count}
-            </Tag>,
-          )
-        }
-        if (d.disclaimer) {
-          extras.push(
-            <Tag key="disclaimer" color="orange" style={{ margin: 0 }}>
-              已加声明
-            </Tag>,
-          )
-        }
-        if (d.masked) {
-          extras.push(
-            <Tag key="masked" color="orange" style={{ margin: 0 }}>
-              已脱敏
-            </Tag>,
-          )
-        }
-        if (d.transfer) {
-          extras.push(
-            <Tag key="transfer" color="red" style={{ margin: 0 }}>
-              转人工
-            </Tag>,
-          )
-        }
-        return {
-          key: s.step,
-          title: s.label,
-          status: 'success' as const,
-          description: s.desc,
-          extra: extras.length > 0 ? (
-            <Space size={4} wrap style={{ marginTop: 4 }}>
-              {extras}
-            </Space>
-          ) : undefined,
-        }
-      }),
-    [thinkingSteps],
-  )
+  const handleSend = async (value: string) => {
+    if (!value.trim()) return
+    if (!conversationStore.activeConversation()) {
+      conversationStore.create()
+    }
+    await chatStore.sendMessage(value.trim())
+  }
 
-  // 快捷追问 (RICH 范式 Hybrid UI: 每条回答后 2-3 个建议追问)
+  // 重新生成: 找到该 AI 消息前面最近的用户提问并重发
+  const handleRegenerate = (aiMsg: Message) => {
+    if (isStreaming) return
+    const idx = messages.findIndex((m) => m.id === aiMsg.id)
+    for (let i = idx - 1; i >= 0; i--) {
+      if (messages[i].role === 'user') {
+        chatStore.sendMessage(messages[i].content)
+        return
+      }
+    }
+  }
+
   const FOLLOW_UP_PROMPTS: PromptsProps['items'] = useMemo(() => {
     if (!lastContent || isStreaming) return []
     return [
@@ -168,166 +341,113 @@ export default function ChatWindow() {
     ]
   }, [lastContent, isStreaming])
 
-  const handleSend = async (value: string) => {
-    if (!value.trim()) return
-    if (!conversationStore.activeConversation()) {
-      conversationStore.create()
-    }
-    await chatStore.sendMessage(value.trim())
-  }
-
-  const handleCopy = (text: string) => {
-    navigator.clipboard.writeText(text)
-    message.success('已复制到剪贴板')
-  }
-
-  // ⭐ Fix 1 + Fix 2: ThoughtChain 嵌入气泡 footer + Bubble typing 打字机
-  const bubbleItems = messages.map((msg, i) => {
-    const isLast = i === messages.length - 1
+  // AI 宽文档渲染 (XMarkdown 流式, 无气泡无卡片)
+  const renderMessageRow = (msg: Message, isLast: boolean) => {
     const isUser = msg.role === 'user'
-
-    if (isUser) {
-      return {
-        key: msg.id,
-        role: 'user',
-        content: msg.content,
-        placement: 'end' as const,
-      }
-    }
-
-    // assistant header: 角色名 + 角色徽章
     const intentFromStep = thinkingSteps[0]?.data?.intent as string | undefined
-    const header = (
-      <Space size={6} align="center">
-        <span
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            width: 24,
-            height: 24,
-            borderRadius: '50%',
-            background: 'var(--brand)',
-            color: '#fff',
-            fontSize: 12,
-            fontWeight: 600,
-          }}
-        >
-          {currentRole.badge}
-        </span>
-        <span style={{ color: 'var(--text-primary)', fontSize: 13, fontWeight: 500 }}>
-          {currentRole.name}
-        </span>
-        {intentFromStep && INTENT_LABEL[intentFromStep] && (
-          <Tag color={INTENT_COLOR[intentFromStep]} style={{ margin: 0, fontSize: 11 }}>
-            {INTENT_LABEL[intentFromStep]}
-          </Tag>
-        )}
-      </Space>
+    const showThinking =
+      !isUser &&
+      isLast &&
+      (thinkingSteps.length > 0 || isStreaming) &&
+      !(msg.content && !isStreaming)
+
+    const avatar = (
+      <Avatar
+        size={LAYOUT.avatarSize}
+        style={{
+          background: isUser ? 'var(--bg-active)' : 'var(--brand)',
+          color: isUser ? 'var(--text-secondary)' : '#fff',
+          flexShrink: 0,
+        }}
+        icon={isUser ? <UserOutlined /> : <RobotOutlined />}
+      />
     )
 
-    // footer: ThoughtChain + 安全声明 + 反馈按钮
-    const showFooter = isLast && (thoughtItems.length > 0 || isStreaming)
-    const footer = showFooter ? (
-      <div style={{ marginTop: 12 }}>
-        {thoughtItems.length > 0 ? (
-          <ThoughtChain items={thoughtItems} collapsible size="small" />
-        ) : (
+    // ---------- 用户消息: 右对齐 [卡片] [头像] ----------
+    if (isUser) {
+      return (
+        <div
+          key={msg.id}
+          style={{
+            display: 'flex',
+            justifyContent: 'flex-end',
+            alignItems: 'flex-start',
+            gap: LAYOUT.avatarGap,
+            marginBottom: LAYOUT.messageGap,
+          }}
+        >
           <div
             style={{
-              color: 'var(--text-tertiary)',
-              fontSize: 13,
-              padding: '4px 0',
+              maxWidth: LAYOUT.userMaxWidth,
+              background: 'var(--brand-soft)',
+              border: '1px solid var(--brand-soft-hover)',
+              borderRadius: LAYOUT.borderRadius,
+              padding: '12px 16px',
+              color: 'var(--text-primary)',
+              fontSize: 14,
+              lineHeight: 1.6,
+              wordBreak: 'break-word',
             }}
           >
-            正在分析您的问题…
+            {msg.content}
           </div>
-        )}
-        {!isStreaming && msg.content && (
-          <>
-            <div
-              style={{
-                marginTop: 12,
-                paddingTop: 12,
-                borderTop: '1px solid var(--border-subtle)',
-                fontSize: 12,
-                color: 'var(--text-tertiary)',
-              }}
-            >
-              以上信息仅供参考，以最新技术文档为准。
-            </div>
-            {/* 反馈工具栏 (悬停显示, 简洁) */}
-            <div
-              style={{
-                marginTop: 8,
-                display: 'flex',
-                gap: 4,
-              }}
-            >
-              <Tooltip title="复制">
-                <Button
-                  type="text"
-                  size="small"
-                  icon={<CopyOutlined />}
-                  onClick={() => handleCopy(msg.content)}
-                />
-              </Tooltip>
-              <Tooltip title="有帮助">
-                <Button
-                  type="text"
-                  size="small"
-                  icon={<LikeOutlined />}
-                  onClick={async () => {
-                    try {
-                      await submitFeedback(msg.id, 'up')
-                      message.success('感谢反馈')
-                    } catch {
-                      message.error('反馈失败')
-                    }
-                  }}
-                />
-              </Tooltip>
-              <Tooltip title="没帮助">
-                <Button
-                  type="text"
-                  size="small"
-                  icon={<DislikeOutlined />}
-                  onClick={async () => {
-                    try {
-                      await submitFeedback(msg.id, 'down')
-                      message.info('反馈已记录')
-                    } catch {
-                      message.error('反馈失败')
-                    }
-                  }}
-                />
-              </Tooltip>
-              <Tooltip title="重新生成">
-                <Button
-                  type="text"
-                  size="small"
-                  icon={<ReloadOutlined />}
-                  onClick={() => message.info('重新生成中…')}
-                />
-              </Tooltip>
-            </div>
-          </>
-        )}
-      </div>
-    ) : undefined
-
-    return {
-      key: msg.id,
-      role: 'ai',
-      content: msg.content || undefined,
-      placement: 'start' as const,
-      header,
-      footer,
-      variant: 'filled' as const,
+          {avatar}
+        </div>
+      )
     }
-  })
 
-  // 空状态: Welcome + 4 个 Prompts 快捷入口
+    // ---------- AI 消息: 左对齐 [头像] [宽文档] ----------
+    return (
+      <div
+        key={msg.id}
+        style={{
+          display: 'flex',
+          justifyContent: 'flex-start',
+          alignItems: 'flex-start',
+          gap: LAYOUT.avatarGap,
+          marginBottom: LAYOUT.messageGap,
+        }}
+      >
+        {avatar}
+        <div style={{ flex: 1, minWidth: 0, maxWidth: LAYOUT.contentMaxWidth }}>
+          {/* 名字 + 意图 tag */}
+          <Space size={8} style={{ marginBottom: 6 }}>
+            <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-primary)' }}>
+              {currentRole.name}
+            </span>
+            {intentFromStep && INTENT_LABEL[intentFromStep] && (
+              <Tag color={INTENT_COLOR[intentFromStep]} style={{ margin: 0, fontSize: 11 }}>
+                {INTENT_LABEL[intentFromStep]}
+              </Tag>
+            )}
+          </Space>
+
+          {showThinking && (
+            <ThinkingBlock steps={thinkingSteps} isStreaming={isStreaming} />
+          )}
+
+          {/* 宽文档式回答: 无卡片边框, 直接排版 */}
+          <div
+            className="markdown-body"
+            style={{ color: 'var(--text-primary)' }}
+          >
+            <XMarkdown>{String(msg.content ?? '')}</XMarkdown>
+          </div>
+
+          {/* 操作按钮: 流式结束后展示 */}
+          {msg.content && !isStreaming && (
+            <MessageActions
+              msg={msg}
+              isLast={isLast}
+              onRegenerate={() => handleRegenerate(msg)}
+            />
+          )}
+        </div>
+      </div>
+    )
+  }
+
+  // 空状态
   if (messages.length === 0) {
     return (
       <div
@@ -355,7 +475,7 @@ export default function ChatWindow() {
             style={{ maxWidth: 560 }}
           />
         </div>
-        <div style={{ padding: '0 24px 24px', maxWidth: 800, margin: '0 auto', width: '100%' }}>
+        <div style={{ padding: '0 24px 24px', maxWidth: LAYOUT.chatMaxWidth, margin: '0 auto', width: '100%' }}>
           <Prompts
             items={SUGGESTIONS}
             onItemClick={(info) => handleSend(info.data.label as string)}
@@ -370,7 +490,7 @@ export default function ChatWindow() {
             }}
           />
         </div>
-        <div style={{ padding: '0 24px 24px', maxWidth: 800, margin: '0 auto', width: '100%' }}>
+        <div style={{ padding: '0 24px 24px', maxWidth: LAYOUT.chatMaxWidth, margin: '0 auto', width: '100%' }}>
           <Sender
             placeholder="输入您的问题..."
             onSubmit={handleSend}
@@ -381,51 +501,44 @@ export default function ChatWindow() {
     )
   }
 
-  // 有消息: 气泡流 + 快捷追问 + 输入框
+  // 有消息 — 宽文档列表
   return (
-    <div ref={scrollRef} style={{ height: '100%', overflow: 'auto', background: 'var(--bg-app)' }}>
+    <div ref={scrollRef} style={{ height: '100%', overflow: 'auto' }}>
       <div
         style={{
-          maxWidth: 760,
+          maxWidth: LAYOUT.chatMaxWidth,
           margin: '0 auto',
-          padding: '24px 24px 8px',
+          padding: '24px 24px 12px',
         }}
       >
-        <Bubble.List
-          items={bubbleItems}
-          roles={{
-            ai: {
-              messageRender: (content: any) => (
-                <div className="markdown-body">
-                  <XMarkdown>{String(content ?? '')}</XMarkdown>
-                </div>
-              ),
-              // ⭐ Phase 1: 重新启用 Bubble typing 打字机 (x-markdown 与 typing 协同)
-              typing: { step: 2, interval: 30 } as any,
-            },
-          }}
-        />
+        {messages.map((msg, i) => renderMessageRow(msg, i === messages.length - 1))}
 
-        {/* Phase 4: 保留 Prompts 作追问 (v1.6.1 无 Suggest, 后续 v2 升级时切换) */}
+        {/* 快捷追问 */}
         {!isStreaming && FOLLOW_UP_PROMPTS.length > 0 && (
-          <div style={{ marginTop: 16, marginLeft: 56 }}>
-            <Typography.Text type="secondary" style={{ fontSize: 12, marginBottom: 8, display: 'block' }}>
-              继续提问
-            </Typography.Text>
+          <div style={{ marginTop: 8 }}>
             <Prompts
               items={FOLLOW_UP_PROMPTS}
-              onItemClick={(info) => handleSend(String(info.data?.label ?? ''))}
+              onItemClick={(info) => handleSend(info.data.label as string)}
+              styles={{
+                item: {
+                  width: 'auto',
+                  borderRadius: 'var(--radius-md)',
+                  background: 'var(--bg-canvas)',
+                  border: '1px solid var(--border-default)',
+                },
+                itemContent: { fontSize: 12 },
+              }}
             />
           </div>
         )}
       </div>
 
-      {/* 输入框 (底部固定 + backdrop-blur 半透明, Hybrid UI 悬浮感) */}
+      {/* 输入框 sticky 底部 */}
       <div
         style={{
-          maxWidth: 760,
+          maxWidth: LAYOUT.chatMaxWidth,
           margin: '0 auto',
-          padding: '12px 24px 24px',
+          padding: '12px 24px 20px',
           position: 'sticky',
           bottom: 0,
           background: 'var(--bg-glass)',

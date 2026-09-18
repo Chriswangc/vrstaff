@@ -33,6 +33,7 @@ const PAGE_TITLES: Record<View, string> = {
   graph: '图谱',
   extensions: '拓展',
   admin: '管理',
+  dashboard: '首页大盘',
 }
 
 export default function TopBar({ view, actions = [] }: TopBarProps) {

@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@ant-design/charts": "^2.6.7",
     "@ant-design/icons": "^5.5.0",
     "@ant-design/x": "^1.6.1",
     "@ant-design/x-markdown": "^2.9.0",

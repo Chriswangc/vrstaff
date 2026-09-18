@@ -17,13 +17,13 @@ VRstaff/
 │   │   ├── kg/         # Neo4j Schema/建图/查询
 │   │   ├── retrieval/  # ChromaDB/BM25/Reranker/EntityLink/Text2Cypher/GraphRAG
 │   │   ├── ingestion/  # 文档导入流水线: parser/chunker/extractor/ingest
-│   │   ├── api/        # FastAPI SSE 对话 + 对话历史 + 反馈 + 文档(documents)/图谱(graph)
+│   │   ├── api/        # FastAPI SSE 对话 + 对话历史 + 反馈 + 文档(documents)/图谱(graph)/首页大盘(dashboard)
 │   │   ├── evaluation/ # 4 层评估 + Runner
 │   │   └── utils/      # LLM 封装 + Infinity 嵌入/重排客户端 + 敏感信息脱敏
 │   ├── data/mock/      # 企业知识库数据（系统20/FAQ38/错误码15/制度10）
 │   ├── data/seed_data.py  # 一键导入 Neo4j + ChromaDB
 │   └── tests/
-├── frontend/src/     # React 18 + Ant Design 5 + Zustand + TypeScript
+├── frontend/src/     # React 18 + Ant Design 5 + @ant-design/charts + Zustand + TypeScript
 ├── docker/           # docker-compose.yml（Neo4j + Infinity）
 └── start.sh          # 一键启动脚本
 ```
@@ -59,7 +59,8 @@ cd backend && python scripts/download_models.py
 ## 架构边界
 
 - **四层架构**: Frontend (React SSE) → API (FastAPI) → Agent (LangGraph) → Data (Neo4j + ChromaDB + Infinity + SQLite)
-- **三视图前端**（无路由，App.tsx 内 Sider 顶部图标切换）: 对话（SSE 流式）/ 知识库（DocumentManager 文档导入管理）/ 图谱（GraphView，G6 v5 力导向图）
+- **多视图前端**（无路由，App.tsx 内 Sider 顶部图标切换，默认进首页大盘）: 首页大盘（DashboardView，7 模块数据可视化）/ 对话（SSE 流式）/ 知识库（DocumentManager 文档导入管理）/ 图谱（GraphView，G6 v5 力导向图）/ 拓展（ExtensionManager）/ 管理（admin only，Tabs 复用用户/团队/角色）
+- **首页大盘 7 模块**（`backend/app/api/dashboard.py` 单端点聚合）: KPI 卡行 / 近 30 天提问趋势折线 / 提问热点 Top10 关键词条形 / 高频问题 Top5 列表 / 图谱 label 分布环图 / 文档概览（格式条形+最近导入表）/ FAQ 分类环图。热点关键词用 jieba 离线聚合 `messages.role='user'`（零 LLM 成本），Neo4j/ChromaDB 失败优雅降级 0/[]。
 - **6 意图分类**: knowledge / business / troubleshoot / claim / transfer / general
 - **6 客服角色**: 知识管家（知）/ 业务专家（业）/ IT工程师（技）/ 工单专员（单）/ 接线员（线）/ 小助手（助）
 - **意图→Agent 路由** (`graph/router.py`): 4 个业务 Agent → 强制收敛到 Safety → Fusion；闲聊跳过 Safety

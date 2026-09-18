@@ -49,7 +49,18 @@ async def lifespan(app: FastAPI):
     print(f"[VRstaff] Neo4j -> {settings.NEO4J_URI}")
     print(f"[VRstaff] ChromaDB -> {settings.CHROMA_PERSIST_DIR}")
     print(f"[VRstaff] SQLite -> {settings.SQLITE_PATH}")
-    
+
+    # ⭐ 启动时自动初始化角色/权限/管理员账号
+    try:
+        from app.api.admin import seed_initial_admin
+        initial_pwd = seed_initial_admin()
+        if initial_pwd:
+            print(f"[VRstaff] 默认 admin 已创建, 初始密码: {initial_pwd}")
+        else:
+            print("[VRstaff] admin 已存在, 跳过 seed")
+    except Exception as e:
+        print(f"[VRstaff] seed_initial_admin 失败 (非致命): {e}")
+
     yield
     
     # 关闭
@@ -142,6 +153,7 @@ from app.api import weknora
 from app.api import auth as auth_api
 from app.api import admin as admin_api
 from app.api import extensions as extensions_api
+from app.api import dashboard as dashboard_api
 app.include_router(chat.router)
 app.include_router(conversation.router)
 app.include_router(feedback.router)
@@ -151,6 +163,7 @@ app.include_router(weknora.router)
 app.include_router(auth_api.router)
 app.include_router(admin_api.router)
 app.include_router(extensions_api.router)
+app.include_router(dashboard_api.router)
 
 
 # ============================================================
