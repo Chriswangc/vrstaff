@@ -3,12 +3,22 @@
 模块名: mcp_client.py
 作用: MCP (Model Context Protocol) 扩展源客户端
      支持 stdio (启动子进程) 和 SSE (远程 HTTP) 两种传输方式
+     Phase 2 升级: 从"固定 tool_name 的检索源"升级为"工具生态源" —
+     list_mcp_tools 动态发现服务器全部工具, mcp_tools_to_langchain
+     把 MCP 工具 schema 转成 LangChain BaseTool 供 agent bind_tools
 ================================================================
 """
 
 import asyncio
 import json
 from typing import Any
+
+import httpx
+from pydantic import BaseModel, Field, create_model
+
+# ⚠️ 安全 (P0-04): SSE 模式同样需要 SSRF 防护
+#   复用 custom_api_client 的 _validate_url (逻辑相同)
+from app.retrieval.custom_api_client import _validate_url
 
 
 async def search_mcp(query: str, config: dict) -> list[dict]:
@@ -61,6 +71,9 @@ async def _search_sse(query: str, config: dict) -> list[dict]:
     url = config.get('url')
     if not url:
         raise ValueError("SSE 模式需要 config.url 字段")
+
+    # ⚠️ 安全 (P0-04): URL 必须经 SSRF 校验, 防止内网扫描/云元数据泄露
+    _validate_url(url)
 
     try:
         import httpx
@@ -148,3 +161,203 @@ async def _search_stdio_sync(query: str, config: dict) -> list[dict]:
 def search_mcp_sync(query: str, config: dict) -> list[dict]:
     """RAG 同步调用入口. 当前线程中跑异步."""
     return asyncio.run(_search_stdio_sync(query, config))
+
+
+# ============================================================
+# Phase 2: 工具生态层 — 工具发现 + LangChain 适配
+# ============================================================
+
+# MCP inputSchema (JSON Schema) 类型 → Python 类型的映射
+_JSON_TYPE_MAP = {
+    "string": str,
+    "number": float,
+    "integer": int,
+    "boolean": bool,
+}
+
+
+async def list_mcp_tools(config: dict) -> list[dict]:
+    """
+    动态发现 MCP 服务器提供的全部工具 (tools/list)
+
+    返回: [{"name", "description", "input_schema"}]
+      input_schema 是 JSON Schema (MCP 协议标准: properties/required/type)
+    """
+    transport = config.get('transport', 'stdio')
+
+    if transport == 'sse':
+        url = config.get('url')
+        if not url:
+            raise ValueError("SSE 模式需要 config.url 字段")
+        _validate_url(url)
+        headers = config.get('headers', {})
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            init_resp = await client.post(url, json={
+                "jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": {"protocolVersion": "2024-11-05", "capabilities": {},
+                           "clientInfo": {"name": "VRstaff", "version": "1.0"}},
+            }, headers=headers)
+            session_id = init_resp.headers.get('mcp-session-id')
+            call_headers = {**headers}
+            if session_id:
+                call_headers['mcp-session-id'] = session_id
+            resp = await client.post(url, json={
+                "jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}
+            }, headers=call_headers)
+            data = resp.json()
+            if 'error' in data:
+                raise RuntimeError(f"MCP error: {data['error']}")
+            tools = (data.get('result') or {}).get('tools', [])
+            return [
+                {"name": t.get("name", ""),
+                 "description": t.get("description", ""),
+                 "input_schema": t.get("inputSchema", {})}
+                for t in tools
+            ]
+
+    # stdio
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    cmd = config.get('command')
+    if not cmd:
+        raise ValueError("stdio 模式需要 config.command 字段")
+
+    params = StdioServerParameters(
+        command=cmd, args=config.get('args', []), env=config.get('env'),
+    )
+    async with stdio_client(params) as (read, write):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+            tools = await session.list_tools()
+            return [
+                {"name": t.name,
+                 "description": t.description or "",
+                 "input_schema": t.inputSchema or {}}
+                for t in tools.tools
+            ]
+
+
+async def call_mcp_tool(config: dict, tool_name: str, tool_args: dict) -> list[dict]:
+    """按名调用 MCP 服务器上的任意工具 (不再限定 tool_name)"""
+    transport = config.get('transport', 'stdio')
+    if transport == 'sse':
+        url = config.get('url')
+        if not url:
+            raise ValueError("SSE 模式需要 config.url 字段")
+        _validate_url(url)
+        headers = config.get('headers', {})
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            init_resp = await client.post(url, json={
+                "jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": {"protocolVersion": "2024-11-05", "capabilities": {},
+                           "clientInfo": {"name": "VRstaff", "version": "1.0"}},
+            }, headers=headers)
+            session_id = init_resp.headers.get('mcp-session-id')
+            call_headers = {**headers}
+            if session_id:
+                call_headers['mcp-session-id'] = session_id
+            resp = await client.post(url, json={
+                "jsonrpc": "2.0", "id": 2,
+                "method": "tools/call",
+                "params": {"name": tool_name, "arguments": tool_args},
+            }, headers=call_headers)
+            return _parse_jsonrpc_result(resp.json())
+
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    params = StdioServerParameters(
+        command=config.get('command'),
+        args=config.get('args', []),
+        env=config.get('env'),
+    )
+    async with stdio_client(params) as (read, write):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+            result = await session.call_tool(tool_name, tool_args)
+            return _parse_mcp_result(result)
+
+
+def _schema_to_args_model(tool_name: str, schema: dict) -> type[BaseModel]:
+    """
+    MCP 工具的 JSON Schema → pydantic 动态模型 (StructuredTool 的 args_schema)
+
+    JSON Schema 的 properties/required 是工具参数的"协议级"描述 —
+    转成 pydantic 模型后, LangChain 的 bind_tools 能把它再转回
+    function calling schema, 且 LLM 传入的参数受类型校验。
+    """
+    props = schema.get("properties", {}) or {}
+    required = set(schema.get("required", []) or [])
+    fields: dict[str, tuple] = {}
+    for name, spec in props.items():
+        py_type = _JSON_TYPE_MAP.get((spec or {}).get("type"), str)
+        desc = (spec or {}).get("description", None)
+        if name in required:
+            fields[name] = (py_type, Field(..., description=desc))
+        else:
+            fields[name] = ((py_type | None), Field(default=None, description=desc))
+    if not fields:
+        # 无参工具: 给一个显式空参模型 (create_model 不接受空 fields)
+        fields["unused"] = (bool, Field(default=False, description="placeholder"))
+    safe_name = "".join(c for c in tool_name if c.isalnum() or c == "_") or "McpTool"
+    return create_model(f"{safe_name}_Args", **fields)
+
+
+def _format_tool_result(results: list[dict]) -> str:
+    """把 MCP 工具返回的 content 列表聚合成文本 (给 LLM 看)"""
+    if not results:
+        return "(工具无返回内容)"
+    parts = []
+    for r in results:
+        title = r.get("title") or ""
+        text = r.get("content") or ""
+        parts.append(f"{title}\n{text}" if title else text)
+    return "\n\n".join(parts)
+
+
+def mcp_tools_to_langchain(config: dict, server_label: str = "mcp") -> list:
+    """
+    把 MCP 服务器的全部工具转为 LangChain BaseTool 列表
+
+    - 同步入口 (内部 asyncio.run), 失败优雅降级为 [] — 单个 MCP 服务器
+      掉线不应拖垮整个 agent 的工具注册
+    - 产出的是 StructuredTool: args_schema 来自 MCP inputSchema (协议级
+      类型信息), LLM 调用时参数受 pydantic 校验
+    - 工具命名: mcp_{server}_{tool} — 命名空间隔离, 避免多个服务器的
+      同名工具互相覆盖
+    """
+    try:
+        descriptors = asyncio.run(list_mcp_tools(config))
+    except Exception:
+        return []
+
+    from langchain_core.tools import StructuredTool
+
+    def _build(desc: dict):
+        tool_name = desc["name"]
+        args_model = _schema_to_args_model(tool_name, desc.get("input_schema") or {})
+
+        def _call(**kwargs):
+            try:
+                results = asyncio.run(call_mcp_tool(config, tool_name, kwargs))
+                return _format_tool_result(results)
+            except Exception as e:
+                return f"[MCP 工具错误] {type(e).__name__}: {e}"
+
+        async def _acall(**kwargs):
+            try:
+                results = await call_mcp_tool(config, tool_name, kwargs)
+                return _format_tool_result(results)
+            except Exception as e:
+                return f"[MCP 工具错误] {type(e).__name__}: {e}"
+
+        return StructuredTool.from_function(
+            func=_call,
+            coroutine=_acall,
+            name=f"mcp_{server_label}_{tool_name}",
+            description=desc.get("description") or f"MCP tool {tool_name}",
+            args_schema=args_model,
+        )
+
+    return [_build(d) for d in descriptors]
