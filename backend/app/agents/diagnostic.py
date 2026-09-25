@@ -2,30 +2,36 @@
 ================================================================
 模块名: diagnostic.py
 作用: 诊断 Agent 编排器（ReAct 循环 + 8 轮硬约束 + 记忆入库）
+级别: L0 工业基线（langgraph 1.x 版）
 
 设计思路:
-  1. 为什么不用 LangGraph 而用 LangChain AgentExecutor？
-     → 诊断是 ReAct 风格（有界自主探索），LangChain 的 create_tool_calling_agent
-       天然支持：LLM 决策 → 调工具 → 工具结果 → LLM 决策 → ... 直到 conclude/give_up
-     → 不需要图状态机（不像业务对话有 9 个 Agent 分支）
+  1. 为什么用 LangGraph prebuilt 而不是 LangChain AgentExecutor？
+     → langchain 1.x 已移除 AgentExecutor/create_tool_calling_agent（legacy API）
+     → 官方继任者正是 langgraph.prebuilt.create_react_agent：同样是
+       "LLM 决策 → 调工具 → 工具结果 → LLM 决策" 的有界自主探索循环，
+       但多了图级能力（recursion_limit 死循环防护 / checkpoint / astream_events）
+     → 面试采分点: AgentExecutor 是旧生态, 2025 起 LangChain 官方明确
+       "agent = graph"，新项目一律用 LangGraph 表达 agent
   2. 架构级硬约束（而非 prompt 约束）：
-     → 8 轮：max_rounds 字段 + _step 内显式计数 + 触发自动 give_up
+     → 8 轮：recursion_limit = max_rounds*2+3（每轮=模型节点+工具节点各一步），
+       触发 GraphRecursionError 即强制 give_up
      → 人工工具暂停：识别工具返回中的 [WAITING_FOR_USER_INPUT] 标记
      → 写操作拦截：query_db 工具代码层拒绝 DROP/DELETE/UPDATE 等
   3. 记忆入库（项目记忆与进化）：
-     → 每次诊断完成 → ChromaDB "diagnostic_memory" 集合 + Neo4j Document 节点
+     → 每次诊断完成 → 诊断记忆集合 + Neo4j Document 节点
      → 下次类似故障 → search_kb 命中历史诊断 → 复用取证链
-  4. 与 LangGraph 的关系：
-     → Agent 单实例，不嵌入图（推理是线性 ReAct 循环）
+  4. 与 LangGraph 主图的关系：
+     → Agent 单实例，不嵌入主图（推理是线性 ReAct 循环）
      → troubleshoot Agent 在 KB 未命中时调用 DiagnosticAgent.run()
+       （Phase 3 将收编为 troubleshoot subagent 的子图 + interrupt 真 HITL）
 ================================================================
 """
 
-import re
 from typing import Optional
 
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
-from langchain.agents import create_tool_calling_agent, AgentExecutor
+from langchain_core.messages import HumanMessage, ToolMessage
+from langgraph.errors import GraphRecursionError
+from langgraph.prebuilt import create_react_agent
 
 from app.agents.diagnostic_tools import DIAGNOSTIC_TOOLS
 from app.agents.diagnostic_prompt import DIAGNOSTIC_SYSTEM_PROMPT
@@ -36,13 +42,13 @@ class DiagnosticAgent:
     """
     诊断 Agent 编排器
 
-    使用 LangChain create_tool_calling_agent + AgentExecutor 实现 ReAct 循环：
+    使用 langgraph.prebuilt.create_react_agent 实现 ReAct 循环：
       1. 用户输入故障现象
       2. Agent 先用 search_kb 工具检索知识库
       3. KB 命中 → Agent 直接给出结论
       4. KB 未命中 → Agent 进入诊断循环：search_code/read_file/query_db/search_log
       5. 人工工具（query_db/search_log）触发暂停 → 等用户回复
-      6. Agent 推理下一步（最多 8 轮）
+      6. Agent 推理下一步（最多 8 轮，recursion_limit 硬约束）
       7. conclude/give_up 终止循环
       8. 报告自动入库（项目记忆与进化）
     """
@@ -64,41 +70,19 @@ class DiagnosticAgent:
         self._memory_text: str = ""  # 待入库的诊断全文
         self._chat_history: list = []  # 多轮对话历史
 
-        # 延迟创建 LangChain Agent（首次 _step 时初始化）
-        self._agent_executor: Optional[AgentExecutor] = None
+        # 延迟创建 LangGraph ReAct Agent（首次 _diagnose_loop 时初始化）
+        self._agent = None
 
-    def _get_agent_executor(self) -> AgentExecutor:
-        """懒加载 LangChain AgentExecutor"""
-        if self._agent_executor is None:
+    def _get_agent(self):
+        """懒加载 LangGraph ReAct Agent（编译后的 StateGraph）"""
+        if self._agent is None:
             llm = get_llm(temperature=0.1)  # 低温度确保取证推理稳定
-            agent = create_tool_calling_agent(
-                llm=llm,
+            self._agent = create_react_agent(
+                model=llm,
                 tools=DIAGNOSTIC_TOOLS,
-                prompt=self._build_chat_prompt_template(),
+                prompt=DIAGNOSTIC_SYSTEM_PROMPT,
             )
-            self._agent_executor = AgentExecutor(
-                agent=agent,
-                tools=DIAGNOSTIC_TOOLS,
-                max_iterations=self.max_rounds,
-                max_execution_time=120,  # 2 分钟硬上限
-                return_intermediate_steps=True,
-                handle_parsing_errors=True,
-            )
-        return self._agent_executor
-
-    def _build_chat_prompt_template(self):
-        """
-        构建 LangChain ChatPromptTemplate
-        把系统 prompt 注入 + 占位符给 Agent 填入对话历史和用户输入
-        """
-        from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
-
-        return ChatPromptTemplate.from_messages([
-            ("system", DIAGNOSTIC_SYSTEM_PROMPT),
-            MessagesPlaceholder("chat_history", optional=True),
-            ("human", "{input}"),
-            MessagesPlaceholder("agent_scratchpad"),
-        ])
+        return self._agent
 
     def _search_kb_first(self, user_message: str) -> str:
         """诊断前先用 search_kb_tool 检查知识库"""
@@ -112,7 +96,7 @@ class DiagnosticAgent:
         诊断主入口
 
         1. 先调用 search_kb 检查知识库
-        2. KB 命中（score >= 0.7）→ 直接返回历史方案
+        2. KB 命中 → 直接返回历史方案
         3. KB 未命中 → 进入 ReAct 循环（Agent 自决调用工具）
 
         返回: 最终回复文本（用户消息或报告）
@@ -131,21 +115,29 @@ class DiagnosticAgent:
 
     def _diagnose_loop(self, user_message: str) -> str:
         """
-        ReAct 诊断循环
+        ReAct 诊断循环（LangGraph 编译图 + recursion_limit 死循环防护）
         """
-        executor = self._get_agent_executor()
+        agent = self._get_agent()
+        # 每轮诊断 = 模型节点 + 工具节点各一步；+3 给首尾余量
+        config = {"recursion_limit": self.max_rounds * 2 + 3}
+        input_messages = [*self._chat_history, HumanMessage(content=user_message)]
 
         try:
-            result = executor.invoke({
-                "input": user_message,
-                "chat_history": self._chat_history,
-            })
-
-            output = result.get("output", "")
+            result = agent.invoke({"messages": input_messages}, config=config)
+            msgs = result.get("messages", [])
+            output = msgs[-1].content if msgs else ""
             self.last_assistant_message = output
 
+            # 轮数 = 工具消息数（一次工具调用产生一条 ToolMessage）
+            tool_msgs = [m for m in msgs if isinstance(m, ToolMessage)]
+            self.rounds_used = len(tool_msgs)
+
             # 检测 WAITING 标记：用户需要执行查询/搜索指令
-            if self.WAITING_MARKER in output:
+            # 同时查最终输出和工具原文（LLM 复述标记或直接转发都算暂停）
+            all_text = output + "".join(
+                m.content for m in tool_msgs if isinstance(m.content, str)
+            )
+            if self.WAITING_MARKER in all_text:
                 self.waiting_for_user = True
 
             # 提取报告（conclude_tool 输出格式：## 故障定位报告）
@@ -155,12 +147,11 @@ class DiagnosticAgent:
                 if "需要补充信息" not in output:
                     self._store_to_memory()
 
-            # 累计轮数（LangChain AgentExecutor 不直接暴露，从 intermediate_steps 推断）
-            intermediate = result.get("intermediate_steps", [])
-            self.rounds_used = len(intermediate)
-
             return output
 
+        except GraphRecursionError:
+            # 架构级硬约束触发：强制 give_up，不允许静默继续
+            return self._handle_give_up({"reason": f"达到 {self.max_rounds} 轮硬约束"})
         except Exception as e:
             error_msg = f"## 诊断出错\n\n```\n{type(e).__name__}: {e}\n```\n\n建议检查网络或简化问题。"
             self.last_assistant_message = error_msg
@@ -171,25 +162,16 @@ class DiagnosticAgent:
     # ============================================================
 
     def _step(self):
-        """
-        执行一步（用于测试 max_rounds 约束）
-        """
-        from langchain_core.messages import HumanMessage
-
-        executor = self._get_agent_executor()
+        """执行一步（用于测试 max_rounds 约束）"""
         self.rounds_used += 1
 
         if self.rounds_used > self.max_rounds:
             self._handle_give_up({"reason": f"达到 {self.max_rounds} 轮硬约束"})
             return
 
-        # 单步执行（AgentExecutor 不支持 step-by-step API，用 invoke + 单条输入）
         try:
-            result = executor.invoke({"input": "继续诊断", "chat_history": []})
-            output = result.get("output", "")
+            output = self._diagnose_loop("继续诊断")
             self.last_assistant_message = output
-            if self.WAITING_MARKER in output:
-                self.waiting_for_user = True
         except Exception:
             pass
 
@@ -198,7 +180,7 @@ class DiagnosticAgent:
         raise NotImplementedError("test should mock this")
 
     # ============================================================
-    # 工具结果处理器（AgentExecutor 自动调用）
+    # 工具结果处理器（循环结束后由 _diagnose_loop 调用）
     # ============================================================
 
     def _handle_conclude(self, tool_args: dict) -> str:
@@ -234,7 +216,7 @@ class DiagnosticAgent:
 
     def _store_to_memory(self):
         """
-        诊断完成后自动入库（ChromaDB diagnostic_memory + Neo4j Document）
+        诊断完成后自动入库（诊断记忆集合 + Neo4j Document）
 
         通过 store_diagnosis_to_memory 函数实现，失败时静默（不影响 Agent 输出）
         """

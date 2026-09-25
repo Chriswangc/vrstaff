@@ -266,7 +266,8 @@ def test_troubleshoot_agent_reads_state_user_context():
         permitted_doc_ids=["d_public", "d_internal"],
     )
     with patch.object(ts_mod, "grounded_retrieve") as mock_gr, \
-         patch("app.agents.diagnostic.DiagnosticAgent") as mock_diag:
+         patch("app.agents.diagnostic.DiagnosticAgent") as mock_diag, \
+         patch("app.agents.troubleshoot.get_llm") as mock_llm:
         # grounded_retrieve 命中 → 不走 diagnostic 路径
         mock_gr.return_value = {
             "merged": [{"content": "some match", "source": "kb"}],
@@ -277,6 +278,9 @@ def test_troubleshoot_agent_reads_state_user_context():
             "graph_results": [], "weknora_results": [],
             "reranked": False,
         }
+        # LLM 返回固定 AIMessage, 避免打到真实 API
+        from langchain_core.messages import AIMessage
+        mock_llm.return_value.invoke.return_value = AIMessage(content="排查结果")
         ts_mod.TroubleshootingAgent()(state)
 
     call_kwargs = mock_gr.call_args.kwargs

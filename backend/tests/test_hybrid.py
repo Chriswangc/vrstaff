@@ -113,14 +113,23 @@ def test_bm25_search_no_match():
 
 
 def test_bm25_save_load(tmp_path):
-    """索引持久化与加载"""
+    """索引持久化与加载
+
+    注: 语料需 ≥3 文档且 query 词只命中其中 1 篇 — 真实 BM25Okapi 在
+    单文档语料下 IDF 为负 (ln(0.5/1.5) < 0), 会被 search 的 score>0
+    过滤器裁掉; 生产语料 (数百条) 不存在此问题.
+    """
     index_path = str(tmp_path / "bm25_test.pkl")
     index = BM25Index()
-    index.build([{"id": "faq_0", "text": "灰度发布怎么做"}])
+    index.build([
+        {"id": "faq_0", "text": "灰度发布怎么做"},
+        {"id": "faq_1", "text": "数据库连接池配置"},
+        {"id": "faq_2", "text": "报销流程说明"},
+    ])
     index.save(index_path)
 
     loaded = BM25Index.load(index_path)
-    assert loaded.ids == ["faq_0"]
+    assert loaded.ids == ["faq_0", "faq_1", "faq_2"]
     results = loaded.search("灰度发布", top_k=1)
     assert len(results) == 1
     assert results[0]["id"] == "faq_0"
