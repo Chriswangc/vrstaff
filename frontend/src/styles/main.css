@@ -26,7 +26,6 @@ body {
   background: var(--bg-canvas);
   font-size: var(--text-base);
   line-height: var(--space-6);
-  font-feature-settings: 'cv11', 'ss01';
 }
 
 button, input, textarea, select {

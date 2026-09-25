@@ -47,8 +47,8 @@
   --danger-soft: #FFE4E6;
   --info: #3B82F6;
 
-  /* ---------- 字体 (Google Fonts Inter + CJK fallback) ---------- */
-  --font-display: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  /* ---------- 字体 (Outfit 自托管可变字体 + CJK 系统栈; design-taste: 弃用 Inter) ---------- */
+  --font-display: 'Outfit Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --font-body: var(--font-display);
   --font-mono: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, monospace;
 
@@ -211,8 +211,6 @@ body {
   background: var(--bg-app);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  font-feature-settings: 'cv11', 'ss01';
-  -webkit-font-feature-settings: 'cv11', 'ss01';
 }
 
 /* 暗色模式字重微提 (450): 暗背景下笔画视觉变细,
@@ -367,9 +365,130 @@ body, .ant-layout, .ant-layout-header, .ant-layout-sider, .ant-layout-content,
 }
 
 /* ============================================================
-   Phase 5 品牌化升级 — 品牌渐变 / 引用溯源 / 精修细节
-   (在既有"极简墨黑"体系上做克制的高级化, 不引入新的主色)
+   Design-Taste 升级 (design-taste-frontend skill)
+   原则: 加层次不加颜色 / 只动 transform+opacity / 克制的永续微动效
    ============================================================ */
+
+:root,
+[data-theme="light"],
+[data-theme="dark"] {
+  /* ---------- 动效引擎 (MOTION 6: fluid CSS, 无线性缓动) ---------- */
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --motion-fast: 160ms;
+  --motion-base: 280ms;
+  --motion-slow: 420ms;
+
+  /* ---------- 材质: 扩散阴影 (背景色调染色, 非黑) ---------- */
+  --shadow-diffusion: 0 20px 40px -18px rgba(24, 24, 27, 0.08),
+                      0 2px 6px -2px rgba(24, 24, 27, 0.05);
+  --shadow-lift: 0 12px 28px -12px rgba(37, 99, 235, 0.18),
+                 0 2px 6px -2px rgba(24, 24, 27, 0.06);
+  --edge-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+[data-theme="dark"] {
+  --shadow-diffusion: 0 20px 40px -18px rgba(0, 0, 0, 0.55),
+                      0 2px 6px -2px rgba(0, 0, 0, 0.35);
+  --shadow-lift: 0 12px 28px -12px rgba(59, 130, 246, 0.25),
+                 0 2px 6px -2px rgba(0, 0, 0, 0.4);
+  --edge-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+/* ---------- 触感反馈 (Tactile): 按压 = 物理下沉 ---------- */
+.ant-btn:not(.ant-btn-text):not(.ant-btn-link),
+.ant-segmented-item,
+.ant-menu-item,
+.ant-tabs-tab {
+  transition: transform var(--motion-fast) var(--ease-out-expo),
+              box-shadow var(--motion-base) var(--ease-out-expo),
+              background-color var(--motion-fast) ease,
+              border-color var(--motion-fast) ease;
+}
+
+.ant-btn:not(.ant-btn-text):not(.ant-btn-link):active {
+  transform: translateY(1px) scale(0.98);
+}
+
+.ant-menu-item:active {
+  transform: scale(0.985);
+}
+
+/* ---------- 卡片悬浮: 扩散阴影抬升 (仅 elevation 有层级意义时) ---------- */
+.ant-card {
+  transition: transform var(--motion-base) var(--ease-out-expo),
+              box-shadow var(--motion-base) var(--ease-out-expo);
+}
+
+.panel-hover {
+  transition: transform var(--motion-base) var(--ease-out-expo),
+              box-shadow var(--motion-base) var(--ease-out-expo);
+}
+
+.panel-hover:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-diffusion);
+}
+
+/* ---------- Liquid Glass 折射边缘 (1px 内高光) ---------- */
+.glass-refract {
+  box-shadow: var(--edge-highlight), var(--shadow-diffusion);
+}
+
+/* ---------- 交错入场 (Stagger): 视图切换级联浮现 ---------- */
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.stagger-in {
+  animation: rise-in var(--motion-slow) var(--ease-out-expo) both;
+  animation-delay: calc(var(--stagger, 0) * 55ms);
+}
+
+/* ---------- 永续微动效: 在线状态呼吸点 ---------- */
+@keyframes breathe {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.55; transform: scale(0.86); }
+}
+
+.status-dot-live {
+  animation: breathe 2.4s var(--ease-out-expo) infinite;
+}
+
+/* ---------- 数字排版: 等宽 + 表格数字 (KPI/统计) ---------- */
+.stat-number {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+/* ---------- 焦点可见性 (键盘导航) ---------- */
+:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm, 4px);
+}
+
+/* ---------- reduced-motion: 一律静止 (保留 opacity) ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .stagger-in,
+  .status-dot-live,
+  .shimmer-brand,
+  .ant-avatar {
+    animation: none !important;
+  }
+  .ant-btn:not(.ant-btn-text):not(.ant-btn-link):active,
+  .panel-hover:hover,
+  .ant-card:hover {
+    transform: none;
+  }
+  .stagger-in {
+    opacity: 1;
+  }
+}
+
+/* ---------- 品牌化: 品牌渐变 / 引用溯源 / 精修细节 ---------- */
 
 :root,
 [data-theme="light"] {
@@ -386,12 +505,12 @@ body, .ant-layout, .ant-layout-header, .ant-layout-sider, .ant-layout-content,
 
 /* ---------- 引用溯源面板 ---------- */
 .sources-panel {
-  animation: fade-in 0.25s ease both;
+  animation: rise-in var(--motion-base) var(--ease-out-expo) both;
 }
 
 .sources-panel .citation-chip {
   border-bottom: 1px solid var(--border-subtle);
-  transition: background 0.15s ease;
+  transition: background var(--motion-fast) ease;
 }
 
 .sources-panel .citation-chip:last-child {
@@ -402,27 +521,27 @@ body, .ant-layout, .ant-layout-header, .ant-layout-sider, .ant-layout-content,
   background: var(--bg-hover);
 }
 
-/* ---------- 品牌渐变点缀 (主操作 / 头像) ---------- */
+/* ---------- 品牌渐变点缀 (主操作 / 头像, 全页克制使用) ---------- */
 .ant-avatar[style*="var(--brand)"],
 .ant-avatar[style*="var(--brand) "],
 .avatar-brand-gradient {
   background: var(--brand-gradient) !important;
 }
 
-/* ---------- 玻璃拟态精修 (顶栏/输入栏已有 backdrop-filter, 统一阴影) ---------- */
+/* ---------- 玻璃拟态精修 (折射边缘统一) ---------- */
 .glass-panel {
   background: var(--bg-glass);
   backdrop-filter: blur(12px) saturate(1.2);
   -webkit-backdrop-filter: blur(12px) saturate(1.2);
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--edge-highlight), var(--shadow-card);
 }
 
-/* ---------- 空态欢迎页精修 ---------- */
+/* ---------- 空态欢迎页 ---------- */
 .ant-x-welcome {
-  animation: fade-in 0.35s ease both;
+  animation: rise-in 0.35s var(--ease-out-expo) both;
 }
 
-/* ---------- 骨架屏 shimmer 品牌化 (蓝紫渐变) ---------- */
+/* ---------- 骨架屏 shimmer (蓝紫渐变, 品牌化) ---------- */
 @keyframes shimmer-brand {
   0% { background-position: -400px 0; }
   100% { background-position: 400px 0; }
@@ -432,4 +551,17 @@ body, .ant-layout, .ant-layout-header, .ant-layout-sider, .ant-layout-content,
   background: linear-gradient(90deg, var(--bg-hover) 25%, var(--brand-soft) 50%, var(--bg-hover) 75%);
   background-size: 800px 100%;
   animation: shimmer-brand 1.4s ease-in-out infinite;
+}
+
+/* ---------- KPI 行交错入场 (nth-child 级联, 无需内联索引) ---------- */
+.kpi-row .kpi-card {
+  animation: rise-in var(--motion-slow) var(--ease-out-expo) both;
+}
+.kpi-row > .ant-col:nth-child(1) .kpi-card { animation-delay: 0ms; }
+.kpi-row > .ant-col:nth-child(2) .kpi-card { animation-delay: 55ms; }
+.kpi-row > .ant-col:nth-child(3) .kpi-card { animation-delay: 110ms; }
+.kpi-row > .ant-col:nth-child(4) .kpi-card { animation-delay: 165ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  .kpi-row .kpi-card { animation: none !important; opacity: 1; }
 }

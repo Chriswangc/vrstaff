@@ -13,6 +13,10 @@ import { ConfigProvider, App as AntApp, theme as antdTheme } from 'antd'
 import { XProvider } from '@ant-design/x'
 import zhCN from 'antd/locale/zh_CN'
 import 'antd/dist/reset.css'
+// 自托管可变字体 (design-taste: 弃用 Inter; 离线可跑, 无 CDN 依赖)
+// Outfit = 展示/正文 Latin; CJK 回落到系统字体; JetBrains Mono = 数字/代码
+import '@fontsource-variable/outfit'
+import '@fontsource-variable/jetbrains-mono'
 import App from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { useThemeStore } from './stores/theme'
@@ -26,10 +30,9 @@ const baseToken = {
   colorSuccess: '#10B981',
   colorWarning: '#F59E0B',
   colorError: '#F43F5E',
-  colorTextBase: '#18181B', // 暗色下由 algorithm 派生
 
   fontFamily:
-    "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif",
+    "'Outfit Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif",
   fontSize: 13,
   fontSizeLG: 16,
   fontSizeXL: 20,
@@ -47,6 +50,11 @@ const baseToken = {
 
   wireframe: false,
 }
+
+// 暗色下 AntD 用 colorTextBase 派生 colorText / colorTextSecondary / colorTextTertiary
+// 必须显式设为浅色, 否则 darkAlgorithm 会以深色为基准推出"看不见"的灰
+const lightToken = { colorTextBase: '#18181B' }
+const darkToken = { colorTextBase: '#FAFAFA' }
 
 const lightComponents = {
   Layout: {
@@ -124,16 +132,20 @@ const darkComponents = {
   },
   Table: {
     headerBg: '#18181B',
-    headerColor: '#A1A1AA',
+    headerColor: '#D4D4D8',          // 表格表头文字提亮一档 (原 A1A1AA)
     rowHoverBg: '#27272A',
     borderColor: '#27272A',
+    colorText: '#FAFAFA',             // 表格正文
+    colorTextSecondary: '#D4D4D8',
   },
   Card: {
     headerBg: '#18181B',
+    colorText: '#FAFAFA',
+    colorTextDescription: '#A1A1AA',  // 卡片描述/次要文字
   },
   Tag: {
     defaultBg: '#27272A',
-    defaultColor: '#A1A1AA',
+    defaultColor: '#D4D4D8',          // 默认 tag 文字提亮
   },
   Modal: {
     contentBg: '#18181B',
@@ -145,7 +157,52 @@ const darkComponents = {
   Tabs: {
     cardBg: '#18181B',
     itemActiveColor: '#60A5FA',
+    itemColor: '#A1A1AA',              // 未选中 tab 文字
+    itemHoverColor: '#D4D4D8',
     inkBarColor: '#60A5FA',
+  },
+  Tooltip: {
+    colorBgSpotlight: '#27272A',
+    colorTextLightSolid: '#FAFAFA',   // 暗模式下 tooltip 文字接近全白
+  },
+  Popover: {
+    colorBgElevated: '#27272A',
+  },
+  Dropdown: {
+    colorBgElevated: '#18181B',
+    controlItemBgHover: '#27272A',
+  },
+  Segmented: {
+    trackBg: '#18181B',
+    itemSelectedBg: '#27272A',
+    itemSelectedColor: '#FAFAFA',
+    itemColor: '#A1A1AA',
+    itemHoverColor: '#D4D4D8',
+    itemHoverBg: '#27272A',
+  },
+  Select: {
+    colorBgContainer: '#18181B',
+    colorBgElevated: '#27272A',
+    optionSelectedBg: '#1E3A5F',
+    optionActiveBg: '#27272A',
+  },
+  Empty: {
+    colorTextDescription: '#A1A1AA',  // Empty 描述文字 (很常被忽视)
+  },
+  Statistic: {
+    titleFontSize: 12,
+    contentFontSize: 28,
+    colorText: '#FAFAFA',
+    colorTextDescription: '#A1A1AA',
+  },
+  Input: {
+    colorBgContainer: '#18181B',
+    activeBorderColor: '#60A5FA',
+    hoverBorderColor: '#93C5FD',
+  },
+  Skeleton: {
+    color: '#27272A',
+    colorGradientEnd: '#3F3F46',
   },
 }
 
@@ -157,7 +214,7 @@ function Root() {
     <ConfigProvider
       locale={zhCN}
       theme={{
-        token: baseToken,
+        token: { ...baseToken, ...(isDark ? darkToken : lightToken) },
         algorithm: isDark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
         components: isDark ? darkComponents : lightComponents,
       }}

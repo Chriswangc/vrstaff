@@ -150,10 +150,10 @@ export default function DashboardView() {
         </Button>
       </div>
 
-      {/* Row 1: 4 张 KPI 卡 */}
-      <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
+      {/* Row 1: 4 张 KPI 卡 (交错入场 + panel-hover) */}
+      <Row gutter={[16, 16]} className="kpi-row" style={{ marginBottom: 16 }}>
         <Col xs={12} sm={12} md={6}>
-          <Card styles={{ body: { padding: 20 } }}>
+          <Card className="stagger-in kpi-card panel-hover" styles={{ body: { padding: 20 } }}>
             <Statistic
               title={
                 <span style={styles.kpiTitle}>
@@ -162,12 +162,12 @@ export default function DashboardView() {
                 </span>
               }
               value={data.kpi.doc_count}
-              valueStyle={{ fontSize: 28, fontWeight: 600, color: 'var(--text-primary)' }}
+              valueStyle={{ fontSize: 28, fontWeight: 600, color: 'var(--text-primary)', fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}
             />
           </Card>
         </Col>
         <Col xs={12} sm={12} md={6}>
-          <Card styles={{ body: { padding: 20 } }}>
+          <Card className="stagger-in kpi-card panel-hover" styles={{ body: { padding: 20 } }}>
             <Statistic
               title={
                 <span style={styles.kpiTitle}>
@@ -176,12 +176,12 @@ export default function DashboardView() {
                 </span>
               }
               value={data.kpi.chunk_count}
-              valueStyle={{ fontSize: 28, fontWeight: 600, color: 'var(--text-primary)' }}
+              valueStyle={{ fontSize: 28, fontWeight: 600, color: 'var(--text-primary)', fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}
             />
           </Card>
         </Col>
         <Col xs={12} sm={12} md={6}>
-          <Card styles={{ body: { padding: 20 } }}>
+          <Card className="stagger-in kpi-card panel-hover" styles={{ body: { padding: 20 } }}>
             <Statistic
               title={
                 <span style={styles.kpiTitle}>
@@ -195,12 +195,12 @@ export default function DashboardView() {
                   · {data.kpi.relation_count}
                 </span>
               }
-              valueStyle={{ fontSize: 28, fontWeight: 600, color: 'var(--text-primary)' }}
+              valueStyle={{ fontSize: 28, fontWeight: 600, color: 'var(--text-primary)', fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}
             />
           </Card>
         </Col>
         <Col xs={12} sm={12} md={6}>
-          <Card styles={{ body: { padding: 20 } }}>
+          <Card className="stagger-in kpi-card panel-hover" styles={{ body: { padding: 20 } }}>
             <Statistic
               title={
                 <span style={styles.kpiTitle}>
@@ -214,7 +214,7 @@ export default function DashboardView() {
                   · {data.kpi.question_count}
                 </span>
               }
-              valueStyle={{ fontSize: 28, fontWeight: 600, color: 'var(--text-primary)' }}
+              valueStyle={{ fontSize: 28, fontWeight: 600, color: 'var(--text-primary)', fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}
             />
           </Card>
         </Col>

@@ -330,7 +330,7 @@ export default function DocumentManager() {
         )}
       </div>
 
-      {/* 文档权限编辑 Modal (⭐ SPEC 2.5 节 PUT /api/documents/{id}/permissions) */}
+      {/* 文档权限编辑 Modal (SPEC 2.5 节 PUT /api/documents/{id}/permissions) */}
       <Modal
         title={permDoc ? `编辑权限 — ${permDoc.name}` : '编辑权限'}
         open={!!permDoc}

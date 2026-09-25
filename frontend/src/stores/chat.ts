@@ -114,7 +114,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         useConversationStore.getState().appendToLastMessage(data.question || '')
         useConversationStore
           .getState()
-          .appendToLastMessage('\n\n> 💬 请直接回复上述信息，我将继续诊断。')
+          .appendToLastMessage('\n\n> 请直接回复上述信息，我将继续诊断。')
         break
 
       case 'done':
@@ -196,7 +196,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         throw new Error(errData.error?.message || `请求失败 (${response.status})`)
       }
 
-      // ⭐ Phase 2: 用 XStream 替代手写 getReader + TextDecoder + buffer.split
+      // Phase 2: 用 XStream 替代手写 getReader + TextDecoder + buffer.split
       for await (const chunk of XStream({ readableStream: response.body! })) {
         try {
           const data = JSON.parse(chunk.data)

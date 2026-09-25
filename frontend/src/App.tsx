@@ -45,7 +45,7 @@ export default function App() {
   const { user, mustChangePassword } = authStore
 
   // 路由守卫: 启动时从 localStorage 恢复登录态
-  // ⭐ 只在用户已登录时才设置 unauthorized handler,
+  // 只在用户已登录时才设置 unauthorized handler,
   //    避免登录前的残留 401 请求把刚存入的新 token 清掉
   useEffect(() => {
     authStore.initFromStorage()
