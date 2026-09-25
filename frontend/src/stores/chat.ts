@@ -31,12 +31,17 @@ interface ChatState {
   currentRole: AgentRole
 
   sendMessage: (content: string) => Promise<void>
+  stopGeneration: () => void
   handleSSEEvent: (data: any) => void
 }
 
 function generateMsgId(): string {
   return `msg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
 }
+
+// AbortController 不放 zustand state (非序列化对象), 模块级单例即可
+// (同一时刻至多一个流式请求在跑)
+let activeAbort: AbortController | null = null
 
 export const useChatStore = create<ChatState>((set, get) => ({
   isStreaming: false,
@@ -82,6 +87,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
       case 'token':
         useConversationStore.getState().appendToLastMessage(data.content)
+        break
+
+      case 'replace':
+        // Phase 1: safety 层改写了回答 (脱敏/转人工) — 整体替换而非追加
+        useConversationStore.getState().replaceLastMessage(data.content)
         break
 
       case 'done':
@@ -147,11 +157,16 @@ export const useChatStore = create<ChatState>((set, get) => ({
       // SSE 流式: 用 fetchStream (api/client.ts), token 走 query 参数,
       // 因 EventSource / 流式读 body 时无法设置 Authorization header.
       // 后端 deps._extract_bearer 已支持 ?token= fallback.
-      const response = await fetchStream('/chat', {
-        message: content,
-        conversation_id: convId,
-        history,
-      })
+      activeAbort = new AbortController()
+      const response = await fetchStream(
+        '/chat',
+        {
+          message: content,
+          conversation_id: convId,
+          history,
+        },
+        activeAbort.signal,
+      )
 
       if (!response.ok) {
         const errData = await response.json().catch(() => ({}))
@@ -166,10 +181,22 @@ export const useChatStore = create<ChatState>((set, get) => ({
         } catch { /* ignore parse errors */ }
       }
     } catch (e: any) {
-      set({ error: e.message || '发送失败，请重试' })
-      convStore.appendToLastMessage(`\n\n[错误] ${e.message}`)
+      if (e?.name === 'AbortError') {
+        // 用户主动停止: 不是错误, 气泡补一个标记即可
+        useConversationStore.getState().appendToLastMessage('\n\n_[已停止生成]_')
+      } else {
+        set({ error: e.message || '发送失败，请重试' })
+        convStore.appendToLastMessage(`\n\n[错误] ${e.message}`)
+      }
     } finally {
+      activeAbort = null
       set({ isStreaming: false })
     }
+  },
+
+  stopGeneration: () => {
+    // Phase 1: 停止生成 — abort fetch, 服务端感知断连后 SSE 生成器被 GC
+    activeAbort?.abort()
+    activeAbort = null
   },
 }))

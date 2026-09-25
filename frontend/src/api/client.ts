@@ -135,13 +135,15 @@ export async function logout() {
   clearTokens()
 }
 
-/** SSE 流式响应 (token via query string, 因为 EventSource 不支持自定义 header) */
-export function fetchStream(url: string, body: unknown): Promise<Response> {
+/** SSE 流式响应 (token via query string, 因为 EventSource 不支持自定义 header)
+ *  signal: AbortController 信号 — 停止生成用 (Phase 1) */
+export function fetchStream(url: string, body: unknown, signal?: AbortSignal): Promise<Response> {
   const token = getAccessToken()
   const sep = url.includes('?') ? '&' : '?'
   return fetch(`${BASE_URL}${url}${sep}token=${encodeURIComponent(token || '')}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
+    signal,
   })
 }

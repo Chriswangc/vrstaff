@@ -12,9 +12,11 @@
      → 意图识别后根据 intent 映射到不同客服角色（销售顾问/技术支持/...）
      → 推送 role 事件，前端切换头像和身份标识
      → 不同角色有不同的颜色主题，视觉上区分"谁在服务你"
-  3. 去 AI 味:
-     → 不再用🤖/👤 emoji，改用角色徽章（首字 + 品牌色圆角方块）
-     → 流式输出保持 12 字符/块 + 10ms 间隔（节奏自然不拖沓）
+  3. 真流式输出 (Phase 1):
+     → graph.astream_events(version="v2") 监听 on_chat_model_stream
+     → 答案节点的 LLM token 实时推送 (TTFT = LLM 首 token)
+     → intent/entity 的 LLM 调用被白名单排除, 不污染回答区
+     → safety 层改写时发 replace 事件, 前端整体替换
 ================================================================
 """
 
@@ -72,10 +74,105 @@ STEP_INFO = {
     "general_conversation": {"label": "对话处理", "desc": "理解并生成回复"},
 }
 
+# 产生"最终答案"的节点 (Phase 1 真流式): 只有这些节点内的 LLM token
+# 会实时推给前端。intent/entity 的 LLM 调用 (分类/抽取, 输出是元数据
+# 而非回答) 被排除, 避免意图 JSON 混进回答区。
+ANSWER_STREAM_NODES = {
+    "knowledge_agent",
+    "business_agent",
+    "troubleshooting",
+    "claim_agent",
+    "general_conversation",
+}
+
 
 def _sse(event: dict) -> str:
     """构造一条 SSE 事件"""
     return f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+
+
+def _build_step_payload(node_name: str, node_output: dict) -> dict:
+    """
+    由节点输出构造 step 事件 data (意图/实体/检索/安全 各有专属字段)
+
+    astream(stream_mode="updates") 与 astream_events 的 on_chain_end
+    输出形状一致 (节点返回的部分 state 更新), 此函数是两条路径共用的
+    唯一构造点。
+    """
+    step_data = {}
+
+    if node_name == "intent_recognition":
+        step_data = {"intent": node_output.get("intent", "general")}
+    elif node_name == "entity_extraction":
+        entities = node_output.get("entities", [])
+        step_data = {
+            "entities": [
+                e.get("canonical", "")
+                for e in entities if e.get("linked")
+            ],
+        }
+    elif "retrieval_results" in (node_output or {}):
+        retrieval = node_output.get("retrieval_results", {})
+        step_data = {
+            "has_results": retrieval.get("has_results", True),
+            "result_count": len(retrieval.get("merged", [])),
+            "weknora_count": len(retrieval.get("weknora_results", [])),
+        }
+    elif node_name == "safety_compliance":
+        checks = node_output.get("safety_checks", {})
+        step_data = {
+            "disclaimer": checks.get("disclaimer_added", False),
+            "masked": checks.get("sensitive_masked", False),
+            "transfer": checks.get("should_transfer", False),
+        }
+
+    return step_data
+
+
+async def _iter_graph_events(graph, state):
+    """
+    统一的图事件迭代器 (Phase 1 真流式核心)
+
+    产出 ("token", content) / ("step", node_name, node_output) 二元组:
+
+    - 优先 graph.astream_events(version="v2"): 真流式路径。
+      * on_chat_model_stream → 过滤 ANSWER_STREAM_NODES → 实时 token
+        (TTFT = LLM 首个 token, 而非"整个节点跑完")
+      * on_chain_end → 与 updates 模式同形的节点输出 → step 事件
+    - 回退 graph.astream(stream_mode="updates"): 兼容只实现 astream 的
+      fake graph (测试替身), 无 token 事件 (行为与 Phase 1 之前一致)。
+
+    ⚠️ 判别用 isinstance(CompiledStateGraph) 而非 hasattr: MagicMock 会
+    自动生成任意属性并预配置 __aiter__ (异步迭代静默返回空), hasattr
+    探测对测试替身永远为真且不报错。
+    """
+    from langgraph.graph.state import CompiledStateGraph
+
+    if isinstance(graph, CompiledStateGraph):
+        seen_nodes: set[str] = set()
+        async for event in graph.astream_events(state, version="v2"):
+            etype = event.get("event", "")
+            meta = event.get("metadata") or {}
+            node = meta.get("langgraph_node", "")
+
+            if etype == "on_chat_model_stream" and node in ANSWER_STREAM_NODES:
+                chunk = (event.get("data") or {}).get("chunk")
+                content = getattr(chunk, "content", "") or ""
+                if content:
+                    yield ("token", node, content)
+
+            elif (
+                etype == "on_chain_end"
+                and event.get("name") == node
+                and node in STEP_INFO
+                and node not in seen_nodes
+            ):
+                seen_nodes.add(node)
+                yield ("step", node, event.get("output") or {})
+    else:
+        async for update in graph.astream(state, stream_mode="updates"):
+            for node_name, node_output in (update or {}).items():
+                yield ("step", node_name, node_output or {})
 
 
 async def _stream_response(
@@ -172,89 +269,80 @@ async def _stream_response(
 
         final_answer = ""
         role_info = ROLE_MAP["general"]
+        streamed_parts: list[str] = []  # 已实时推送的 token (Phase 1 真流式)
 
         # 1. 思考开始
         yield _sse({"type": "thinking_start"})
 
-        # 2. 逐节点流式推送
-        #    astream(stream_mode="updates") 在每个节点完成时 yield 该节点的状态更新
-        #    格式: {"node_name": {state_update_dict}}
-        async for update in graph.astream(state, stream_mode="updates"):
-            for node_name, node_output in (update or {}).items():
-                step_meta = STEP_INFO.get(node_name, {"label": node_name, "desc": ""})
-                step_data = {}
-
-                # 意图识别 → 推送角色
-                if node_name == "intent_recognition":
-                    intent = node_output.get("intent", "general")
-                    role_info = ROLE_MAP.get(intent, ROLE_MAP["general"])
-                    step_data = {"intent": intent}
-                    yield _sse({
-                        "type": "role",
-                        "role": role_info["name"],
-                        "badge": role_info["badge"],
-                        "color": role_info["color"],
-                    })
-
-                # 实体抽取
-                elif node_name == "entity_extraction":
-                    entities = node_output.get("entities", [])
-                    step_data = {
-                        "entities": [
-                            e.get("canonical", "")
-                            for e in entities if e.get("linked")
-                        ],
-                    }
-
-                # 检索结果
-                elif "retrieval_results" in (node_output or {}):
-                    retrieval = node_output.get("retrieval_results", {})
-                    step_data = {
-                        "has_results": retrieval.get("has_results", True),
-                        "result_count": len(retrieval.get("merged", [])),
-                        "weknora_count": len(retrieval.get("weknora_results", [])),
-                    }
-
-                # 安全审核
-                elif node_name == "safety_compliance":
-                    checks = node_output.get("safety_checks", {})
-                    step_data = {
-                        "disclaimer": checks.get("disclaimer_added", False),
-                        "masked": checks.get("sensitive_masked", False),
-                        "transfer": checks.get("should_transfer", False),
-                    }
-
-                # 答案融合 → 提取最终回答
-                elif node_name == "answer_fusion":
-                    outputs = node_output.get("agent_outputs", {})
-                    final_answer = outputs.get("final", "")
-
+        # 2. 逐节点流式推送 + 答案 token 实时推送
+        async for kind, node_name, payload in _iter_graph_events(graph, state):
+            if kind == "token":
+                streamed_parts.append(payload)
                 yield _sse({
-                    "type": "step",
-                    "step": node_name,
-                    "label": step_meta["label"],
-                    "desc": step_meta["desc"],
-                    "status": "done",
-                    "data": step_data,
+                    "type": "token",
+                    "content": payload,
+                    "conversation_id": conversation_id,
                 })
+                continue
+
+            node_output = payload
+            step_meta = STEP_INFO.get(node_name, {"label": node_name, "desc": ""})
+            step_data = _build_step_payload(node_name, node_output)
+
+            # 意图识别 → 推送角色
+            if node_name == "intent_recognition":
+                intent = node_output.get("intent", "general")
+                role_info = ROLE_MAP.get(intent, ROLE_MAP["general"])
+                yield _sse({
+                    "type": "role",
+                    "role": role_info["name"],
+                    "badge": role_info["badge"],
+                    "color": role_info["color"],
+                })
+
+            # 答案融合 → 提取最终回答
+            elif node_name == "answer_fusion":
+                outputs = node_output.get("agent_outputs", {})
+                final_answer = outputs.get("final", "")
+
+            yield _sse({
+                "type": "step",
+                "step": node_name,
+                "label": step_meta["label"],
+                "desc": step_meta["desc"],
+                "status": "done",
+                "data": step_data,
+            })
 
         # 3. 思考结束
         yield _sse({"type": "thinking_end"})
 
-        # 4. 流式推送最终回答
+        # 4. 收尾: 补发未被实时流覆盖的内容
+        #    实时 token 只覆盖 LLM 原始输出; safety 合规层会在其后追加
+        #    免责声明/脱敏/转人工文案, 高风险拒答则完全不走 LLM。
+        #    → final_answer 以已推送内容为前缀: 只补发尾部增量 (通常极短)
+        #    → 中途被改写 (脱敏/整体替换): 发 replace 事件让前端整体换内容
         if not final_answer:
             yield _sse({"type": "error", "message": "生成回答失败"})
             return
 
-        chunk_size = 12
-        for i in range(0, len(final_answer), chunk_size):
-            chunk = final_answer[i:i + chunk_size]
+        streamed_text = "".join(streamed_parts)
+        if final_answer.startswith(streamed_text):
+            delta = final_answer[len(streamed_text):]
+            for i in range(0, len(delta), 1):
+                yield _sse({
+                    "type": "token",
+                    "content": delta[i:i + 1],
+                    "conversation_id": conversation_id,
+                })
+                await asyncio.sleep(0.001)
+        else:
+            # 安全层改写了回答 (脱敏/转人工) — 前端整体替换
             yield _sse({
-                "type": "token",
-                "content": chunk,
+                "type": "replace",
+                "content": final_answer,
                 "conversation_id": conversation_id,
             })
-            await asyncio.sleep(0.01)
 
         # 5. 持久化
         ensure_conversation(conversation_id, title=message[:20])

@@ -2,6 +2,10 @@
 ================================================================
 模块名: intent.py
 作用: 意图识别 Agent — 整个 LangGraph 管线的第一个节点
+级别: L0 工业基线（已生产可用）
+对应 SPEC: 6 意图分类 / 意图→Agent 路由
+对应面试题: Q3.2 LangGraph 条件边应用场景 / Q3.1 State 状态的作用
+对比课程: L1.03 Pydantic 结构化输出 / L3.01 StateGraph 基础
 
 设计思路:
   1. 6 个意图: knowledge/business/troubleshoot/claim/transfer/general
@@ -9,14 +13,36 @@
      → business: 业务流程/规则（业务视角）"流程怎么跑""规则是什么"
      → 两者的边界是 intent 准确率的关键，few-shot 必须讲清楚
   2. 用 LLM 做分类而非规则匹配：口语化表达泛化能力更强
+  3. JSON 输出 + json.loads() 解析（生产代码；L1.03 会升级到 PydanticOutputParser）
+  4. temperature=0.0: 意图分类要求确定性，禁止随机性
+
+LangChain/LangGraph 抽象映射:
+  - BaseAgent: Agent 基类（所有 9 个 Agent 都继承）
+  - get_llm() → ChatOpenAI 实例（DeepSeek 兼容 OpenAI SDK）
+  - llm.invoke([SystemMessage, HumanMessage]): BaseChatModel.invoke
+  - SystemMessage / HumanMessage: langchain_core.messages 标准消息类型
+  - json.loads(): LLM 输出解析（未来 L1.03 替换为 PydanticOutputParser）
 ================================================================
 """
 
 import json
+from typing import Literal
+
+from pydantic import BaseModel, Field
 from langchain_core.messages import HumanMessage, SystemMessage
 from app.agents.base import BaseAgent
 from app.graph.state import AgentState
 from app.utils.llm import get_llm
+
+
+class IntentResult(BaseModel):
+    """意图识别结构化输出 (Phase 1: json.loads -> with_structured_output)"""
+
+    intent: Literal[
+        "knowledge", "business", "troubleshoot", "claim", "transfer", "general"
+    ] = Field(description="识别出的意图类别")
+    confidence: float = Field(default=0.0, description="置信度 0~1")
+    reason: str = Field(default="", description="分类理由")
 
 
 INTENT_SYSTEM_PROMPT = """你是一个企业内部知识库助手的意图识别专家。分析用户消息，判断其意图类别。
@@ -90,11 +116,28 @@ class IntentRecognitionAgent(BaseAgent):
 
         self.log(f"分析消息: {user_message[:50]}...")
 
-        llm = get_llm(temperature=0.0)
-        response = llm.invoke([
+        messages = [
             SystemMessage(content=INTENT_SYSTEM_PROMPT),
             HumanMessage(content=user_message),
-        ])
+        ]
+
+        # Phase 1 结构化输出: with_structured_output 用 function calling 约束
+        # 输出为 IntentResult (Literal 枚举直接卡死 6 个合法值, 不存在
+        # "LLM 输出了别的字符串" 这类错误); 解析失败/异常时降级回
+        # json.loads 手工解析路径 (保底不阻断管线).
+        try:
+            structured_llm = get_llm(temperature=0.0).with_structured_output(
+                IntentResult
+            )
+            result = structured_llm.invoke(messages)
+            intent = result.intent
+            confidence = result.confidence
+            self.log(f"意图: {intent} (置信度: {confidence})")
+            return {"intent": intent}
+        except Exception as e:
+            self.log(f"结构化输出失败, 降级 json.loads: {type(e).__name__}: {e}")
+
+        response = get_llm(temperature=0.0).invoke(messages)
 
         try:
             result = json.loads(response.content)

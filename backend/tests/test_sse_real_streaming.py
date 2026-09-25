@@ -132,3 +132,67 @@ async def test_knowledge_agent_astream_yields_content():
     full = "".join(chunks)
     # 应含默认拒绝文本
     assert "知识库" in full or "未找到" in full or len(full) > 0
+
+
+# ============================================================
+# Phase 1 真流式: _iter_graph_events (astream_events 路径)
+# ============================================================
+
+def test_answer_stream_nodes_excludes_intent_entity():
+    """token 白名单必须排除 intent/entity (元数据调用不能混进回答区)"""
+    from app.api import chat as chat_mod
+    assert "intent_recognition" not in chat_mod.ANSWER_STREAM_NODES
+    assert "entity_extraction" not in chat_mod.ANSWER_STREAM_NODES
+    assert "general_conversation" in chat_mod.ANSWER_STREAM_NODES
+
+
+@pytest.mark.asyncio
+async def test_iter_graph_events_real_langgraph_emits_tokens_and_steps():
+    """真实编译图 (CompiledStateGraph) 走 astream_events: 应产出 token + step 事件"""
+    from typing import TypedDict
+
+    from langchain_core.language_models.fake_chat_models import FakeListChatModel
+    from langgraph.graph import StateGraph, END
+
+    from app.api import chat as chat_mod
+
+    class _St(TypedDict):
+        messages: list
+
+    def general_node(state: _St) -> dict:
+        # FakeListChatModel._stream 逐字符 yield → 真实 on_chat_model_stream 事件
+        llm = FakeListChatModel(responses=["你好"])
+        llm.invoke("任意输入")
+        return {"messages": state["messages"] + ["ok"]}
+
+    g = StateGraph(_St)
+    g.add_node("general_conversation", general_node)
+    g.set_entry_point("general_conversation")
+    g.add_edge("general_conversation", END)
+    graph = g.compile()
+
+    tokens, steps = [], []
+    async for kind, node, payload in chat_mod._iter_graph_events(graph, {"messages": []}):
+        if kind == "token":
+            tokens.append(payload)
+        elif kind == "step":
+            steps.append((node, payload))
+
+    assert "".join(tokens) == "你好", f"应流式收到 LLM token, 实际: {tokens}"
+    assert any(n == "general_conversation" for n, _ in steps), f"应收到节点 step 事件: {steps}"
+
+
+@pytest.mark.asyncio
+async def test_iter_graph_events_fake_graph_falls_back_to_updates():
+    """fake graph (只有 astream) 走回退路径: 只产 step 事件, 不产 token"""
+    from app.api import chat as chat_mod
+
+    class _FakeGraph:
+        async def astream(self, state, stream_mode=None, **kw):
+            yield {"intent_recognition": {"intent": "general"}}
+
+    events = []
+    async for kind, node, payload in chat_mod._iter_graph_events(_FakeGraph(), {}):
+        events.append((kind, node, payload))
+
+    assert events == [("step", "intent_recognition", {"intent": "general"})]

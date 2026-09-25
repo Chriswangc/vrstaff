@@ -43,6 +43,7 @@ interface ConversationState {
   setActive: (id: string) => void
   addMessage: (message: Message) => void
   appendToLastMessage: (content: string) => void
+  replaceLastMessage: (content: string) => void
   loadFromServer: () => Promise<void>
   fetchMessages: (id: string) => Promise<void>
   remove: (id: string) => Promise<void>
@@ -109,6 +110,18 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
     const last = conv.messages[conv.messages.length - 1]
     if (last.role === 'assistant') {
       last.content += content
+      set({ conversations: [...state.conversations] })
+    }
+  },
+
+  replaceLastMessage: (content) => {
+    // Phase 1 SSE replace 事件: safety 层改写回答 (脱敏/转人工) 时整体替换
+    const state = get()
+    const conv = state.conversations.find((c) => c.id === state.activeConversationId)
+    if (!conv || conv.messages.length === 0) return
+    const last = conv.messages[conv.messages.length - 1]
+    if (last.role === 'assistant') {
+      last.content = content
       set({ conversations: [...state.conversations] })
     }
   },

@@ -23,16 +23,26 @@ def get_llm(
 ) -> ChatOpenAI:
     """
     获取 LLM 实例
-    
+
     参数:
         model: 模型名称，默认使用配置中的 DEEPSEEK_MODEL
         temperature: 温度参数，越低越确定（0.0~1.0）
             - 意图识别用 0.0（要求确定性）
             - 闲聊用 0.7（增加多样性）
         max_tokens: 最大输出 token 数
-    
+
     返回:
         ChatOpenAI 实例，兼容 LangChain 生态
+
+    ⚠️ SSE 真流式 (P0-07): 删除了死代码 (get_llm_streaming 函数, 全工程零调用).
+       真流式应使用 llm.astream() (LangChain 内置) 而非 ChatOpenAI(streaming=True).
+       详细: streaming=True 是 LangChain 旧 API, 当前推荐 .astream() 异步流式.
+
+    ⚠️ streaming=True (Phase 1 真流式): ChatOpenAI 的 .invoke() 默认走单次阻塞
+       HTTP 请求, 不会产生 on_llm_new_token 回调; 置 streaming=True 后 .invoke()
+       内部改走流式端点并聚合结果 — 返回值不变, 但 astream_events 的
+       on_chat_model_stream 事件才有逐 token 数据可推给前端 (TTFT 从"整节点
+       完成"提前到"LLM 首个 token"). intent/entity 等非答案调用同样受益.
     """
     return ChatOpenAI(
         model=model or settings.DEEPSEEK_MODEL,
@@ -40,24 +50,5 @@ def get_llm(
         base_url=settings.DEEPSEEK_BASE_URL,
         temperature=temperature,
         max_tokens=max_tokens,
-    )
-
-
-def get_llm_streaming(
-    model: str = None,
-    temperature: float = 0.1,
-    max_tokens: int = 2048,
-) -> ChatOpenAI:
-    """
-    获取支持流式输出的 LLM 实例
-    
-    与 get_llm 的区别：开启 streaming=True，配合 FastAPI SSE 使用
-    """
-    return ChatOpenAI(
-        model=model or settings.DEEPSEEK_MODEL,
-        api_key=settings.DEEPSEEK_API_KEY,
-        base_url=settings.DEEPSEEK_BASE_URL,
-        temperature=temperature,
-        max_tokens=max_tokens,
-        streaming=True,  # 开启流式输出
+        streaming=True,
     )

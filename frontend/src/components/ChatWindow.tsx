@@ -302,6 +302,7 @@ export default function ChatWindow() {
   const isStreaming = chatStore.isStreaming
   const thinkingSteps = chatStore.thinkingSteps
   const currentRole = chatStore.currentRole
+  const stopGeneration = chatStore.stopGeneration
 
   const lastMessage = messages[messages.length - 1]
   const lastContent = lastMessage?.content || ''
@@ -494,6 +495,7 @@ export default function ChatWindow() {
           <Sender
             placeholder="输入您的问题..."
             onSubmit={handleSend}
+            onCancel={stopGeneration}
             loading={isStreaming}
           />
         </div>
@@ -550,6 +552,7 @@ export default function ChatWindow() {
         <Sender
           placeholder="输入您的问题..."
           onSubmit={handleSend}
+          onCancel={stopGeneration}
           loading={isStreaming}
         />
       </div>
