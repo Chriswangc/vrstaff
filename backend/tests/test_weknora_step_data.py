@@ -53,7 +53,7 @@ def test_chat_step_event_data_includes_weknora_count():
             "answer_fusion": {"agent_outputs": {"final": "回答内容"}},
         }
 
-    with patch.object(chat, "get_graph") as mock_get_graph:
+    with patch.object(chat, "_get_graph_for_stream") as mock_get_graph:
         mock_graph = MagicMock()
         mock_graph.astream = fake_astream
         mock_get_graph.return_value = mock_graph
@@ -96,7 +96,7 @@ def test_chat_step_event_data_zero_when_weknora_empty():
             },
         }
 
-    with patch.object(chat, "get_graph") as mock_get_graph:
+    with patch.object(chat, "_get_graph_for_stream") as mock_get_graph:
         mock_graph = MagicMock()
         mock_graph.astream = fake_astream
         mock_get_graph.return_value = mock_graph

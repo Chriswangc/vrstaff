@@ -131,6 +131,19 @@ def _build_step_payload(node_name: str, node_output: dict) -> dict:
     return step_data
 
 
+async def _get_graph_for_stream():
+    """
+    获取流式用图 (模块级 seam — 测试 patch 点)
+
+    优先 router.get_graph_async (带 AsyncSqliteSaver checkpoint);
+    fake router (测试注入的 stub 模块只有 get_graph) 自动回退。
+    """
+    from app.graph import router as router_mod
+    if hasattr(router_mod, "get_graph_async"):
+        return await router_mod.get_graph_async()
+    return router_mod.get_graph()
+
+
 async def _iter_graph_events(graph, state, config: dict | None = None):
     """
     统一的图事件迭代器 (Phase 1 真流式核心)
@@ -243,7 +256,7 @@ async def _stream_response(
             ]
 
     try:
-        graph = get_graph()
+        graph = await _get_graph_for_stream()
 
         # ⚠️ fake graph (MagicMock) 会自动生成任意属性 — checkpointer 判定
         # 必须先过 isinstance(CompiledStateGraph), 否则测试替身被误判为
@@ -276,7 +289,7 @@ async def _stream_response(
         # ---- Phase 3 HITL: 会话挂起中 → Command(resume) 恢复执行 ----
         resume_mode = False
         if _has_checkpointer:
-            snapshot = graph.get_state(langgraph_config)
+            snapshot = await graph.aget_state(langgraph_config)
             pending_interrupt = None
             if getattr(snapshot, "next", None):  # 有未完成的节点 → 图挂起中
                 for task in (snapshot.tasks or []):
@@ -379,7 +392,7 @@ async def _stream_response(
         #     astream_events 在 interrupt() 处自然结束 (图暂停, 无 fusion 输出),
         #     通过 get_state 检测挂起并提取 interrupt payload 下发给前端。
         if _has_checkpointer:
-            snapshot = graph.get_state(langgraph_config)
+            snapshot = await graph.aget_state(langgraph_config)
             if getattr(snapshot, "next", None):
                 interrupt_question = ""
                 for task in (snapshot.tasks or []):

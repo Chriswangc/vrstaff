@@ -150,7 +150,7 @@ def test_stream_response_emits_sources_event():
     fake_graph = MagicMock()
     fake_graph.astream = fake_astream
 
-    with patch.object(chat, "get_graph", return_value=fake_graph):
+    with patch.object(chat, "_get_graph_for_stream", return_value=fake_graph):
         events = _run_sse(chat._stream_response("网关", "conv_src"))
 
     parsed = [json.loads(e.replace("data: ", "").strip()) for e in events

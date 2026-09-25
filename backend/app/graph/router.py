@@ -15,7 +15,7 @@
     └─→ entity_extraction → supervisor →(条件)
           ├─→ knowledge_agent   ─┐
           ├─→ business_agent    ─┤
-          ├─→ troubleshooting   ─┼→ safety_compliance → answer_fusion → END
+          ├─→ troubleshooting   ─┼→ diagnostic_gate → safety_compliance → answer_fusion → END
           ├─→ claim_agent       ─┘
           └─→ safety_compliance (supervisor 直接作答)
 
@@ -23,10 +23,12 @@
   1. supervisor 用 LLM bind_tools 做 subagent 选择 (语义路由), 静态
      intent→agent 映射仅作为 LLM 失败时的降级路径 (见 supervisor.py)
   2. 红线不变: 所有业务路径强制收敛 safety_compliance (4 条合规规则)
-  3. Checkpointer: SqliteSaver 单例, thread_id = conversation_id —
-     多轮记忆从"前端每轮回传 history"改为"服务端 checkpoint 承载",
-     前端 history 参数保留但仅在无 checkpointer 的测试场景生效
-  4. 全局单例 _graph: 进程级缓存; _checkpointer: sqlite 连接进程级复用
+  3. Checkpointer: AsyncSqliteSaver 单例, thread_id = conversation_id —
+     ⚠️ 必须用 async 版: 图通过 astream_events/ainvoke 异步执行,
+     同步 SqliteSaver 会直接 NotImplementedError (黄金集回归抓出的 bug);
+     连接懒初始化 (首次异步调用时建), 进程内复用
+  4. get_graph() (同步) 编译不带 checkpointer 的图 — 仅供同步测试场景;
+     生产入口 (chat.py / evaluation.runner) 一律 await get_graph_async()
 
 LangChain/LangGraph 抽象映射:
   - workflow.compile(checkpointer=...): 图编译时注入持久化
@@ -34,8 +36,6 @@ LangChain/LangGraph 抽象映射:
   - 静态降级映射 (route_after_entity 旧逻辑) 收编进 supervisor.INTENT_TO_NODE
 ================================================================
 """
-
-import sqlite3
 
 from app.graph.state import AgentState
 from app.graph.supervisor import (
@@ -45,41 +45,49 @@ from app.graph.supervisor import (
 )
 from app.config import settings
 
-
 _graph = None
 _checkpointer = None
-_checkpointer_conn = None
 
 
-def get_checkpointer():
+async def get_checkpointer():
     """
-    SqliteSaver 进程级单例 (Phase 3)
+    AsyncSqliteSaver 进程级单例 (懒初始化)
 
-    为什么用 sync 版而不是 AsyncSqliteSaver: 图节点是同步函数,
-    astream_events 对 sync checkpointer 的调用在 executor 中执行,
-    单文件 sqlite 的写放大可接受; 换 AsyncSqliteSaver 需要托管
-    aiosqlite 连接生命周期, 复杂度收益不成比例 (面试加分: 讲清这个权衡)。
+    为什么 Async 而不是 Sync SqliteSaver:
+      图以 astream_events/ainvoke 异步执行, LangGraph 对异步执行中
+      的同步 checkpointer 直接抛 NotImplementedError — 这是黄金集
+      回归 (runner --limit 5) 抓出的真实 bug。
+    为什么懒初始化: aiosqlite 连接的建立需要事件循环 (await),
+      而 import 期没有 loop — 首次异步调用时再建。
     """
-    global _checkpointer, _checkpointer_conn
+    global _checkpointer
     if _checkpointer is None:
-        from langgraph.checkpoint.sqlite import SqliteSaver
+        import aiosqlite
+        from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
-        conn = sqlite3.connect(
-            settings.CHECKPOINT_DB_PATH,
-            check_same_thread=False,
-        )
-        _checkpointer_conn = conn
-        _checkpointer = SqliteSaver(conn)
+        conn = await aiosqlite.connect(settings.CHECKPOINT_DB_PATH)
+        saver = AsyncSqliteSaver(conn)
+        await saver.setup()  # 建 checkpoints 表
+        _checkpointer = saver
     return _checkpointer
 
 
+async def get_graph_async():
+    """生产入口: 编译带 checkpointer 的图 (chat.py / evaluation.runner)"""
+    global _graph
+    if _graph is None:
+        cp = await get_checkpointer()
+        _graph = build_supervisor_graph(checkpointer=cp)
+    return _graph
+
+
 def build_graph():
-    """构建 Supervisor 编排图 (含 checkpointer 持久化)"""
-    return build_supervisor_graph(checkpointer=get_checkpointer())
+    """同步编译 (不带 checkpointer) — 测试/同步兼容场景"""
+    return build_supervisor_graph()
 
 
 def get_graph():
-    """获取编译后的 LangGraph 单例"""
+    """同步获取编译图 (无 checkpointer; 生产代码请用 get_graph_async)"""
     global _graph
     if _graph is None:
         _graph = build_graph()

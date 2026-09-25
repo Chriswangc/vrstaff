@@ -116,13 +116,20 @@ async def run_case(case: dict) -> dict:
       4. 走 4 层评估
     """
     # 延迟导入——避免 --dry-run 模式下触发 Neo4j/ChromaDB/LLM 初始化
-    from app.graph.router import get_graph
+    from app.graph.router import get_graph_async
     from app.graph.state import create_initial_state
 
     question = case["question"]
 
     state = create_initial_state(user_message=question)
-    final_state = await get_graph().ainvoke(state)
+    # Phase 3: 生产图带 AsyncSqliteSaver checkpointer — 必须提供 thread_id
+    # (用例 ID + 随机后缀隔离线程, 保证每条用例/每次运行从干净状态起跑)
+    import uuid as _uuid
+    graph = await get_graph_async()
+    graph_cfg = {
+        "configurable": {"thread_id": f"eval_{case.get('id', 'unknown')}_{_uuid.uuid4().hex[:8]}"}
+    }
+    final_state = await graph.ainvoke(state, graph_cfg)
 
     predicted_intent = final_state.get("intent", "")
     predicted_entities = [
