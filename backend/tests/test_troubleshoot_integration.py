@@ -48,7 +48,7 @@ def test_troubleshoot_uses_diagnostic_when_kb_misses():
             "reranked": False,
         }
         with patch.object(agent, "_diagnose_with_agent") as mock_diag:
-            mock_diag.return_value = "## 诊断报告\n根因: 测试"
+            mock_diag.return_value = ("## 诊断报告\n根因: 测试", False)
 
             result = agent({"messages": [HumanMessage(content="故障")], "intent": "troubleshoot"})
 
@@ -97,15 +97,17 @@ def test_diagnose_with_agent_passes_user_message():
     with patch("app.agents.diagnostic.DiagnosticAgent") as mock_class:
         mock_instance = MagicMock()
         mock_instance.run.return_value = "## 报告"
+        mock_instance.waiting_for_user = False
         mock_class.return_value = mock_instance
 
         state = {"messages": [HumanMessage(content="ERR-5001 故障")]}
-        result = agent._diagnose_with_agent(state)
+        report, waiting = agent._diagnose_with_agent(state)
 
     # 验证传入了用户消息（而不是空字符串）
     call_args = mock_instance.run.call_args
     assert "ERR-5001" in call_args[0][0]
-    assert result == "## 报告"
+    assert report == "## 报告"
+    assert waiting is False
 
 
 # ============================================================
@@ -125,7 +127,8 @@ def test_diagnose_with_agent_handles_exceptions():
         mock_class.return_value = mock_instance
 
         state = {"messages": [HumanMessage(content="故障")]}
-        result = agent._diagnose_with_agent(state)
+        report, waiting = agent._diagnose_with_agent(state)
 
     # 应返回错误消息而不是抛异常
-    assert "故障排查出错" in result or "诊断" in result
+    assert "故障排查出错" in report or "诊断" in report
+    assert waiting is False

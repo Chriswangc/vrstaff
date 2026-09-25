@@ -39,22 +39,26 @@ class Settings(BaseSettings):
     DEEPSEEK_MODEL: str = "deepseek-chat"
 
     # ========== Neo4j 图数据库 ==========
-    NEO4J_URI: str = "bolt://localhost:7687"
+    NEO4J_URI: str = "bolt://localhost:27687"
     NEO4J_USER: str = "neo4j"
     NEO4J_PASSWORD: str = "password"
 
-    # ========== ChromaDB 向量数据库 ==========
-    CHROMA_PERSIST_DIR: str = "./data/chroma_db"
+    # ========== Milvus 向量数据库 (dev 分支新增) ==========
+    # 容器/进程外独立运行的 Milvus standalone, gRPC 端口 19530
+    MILVUS_HOST: str = "localhost"
+    MILVUS_PORT: int = 19530
+    MILVUS_COLLECTION: str = "vrstaff_docs"
 
-    # ========== 向量化生态服务（Infinity Docker）==========
-    # 本地开发用 localhost，后端在 Docker 内用 http://infinity:7997
-    EMBEDDING_API_URL: str = "http://localhost:7997"
-    EMBEDDING_MODEL_NAME: str = "bge-m3"
-    RERANK_API_URL: str = "http://localhost:7997"
-    RERANK_MODEL_NAME: str = "bge-reranker"
+    # ========== 本地嵌入/重排模型 (sentence-transformers + FlagEmbedding 直调) ==========
+    # 模型从 MODELS_DIR 加载, 不再走 HTTP 嵌入服务
+    MODELS_DIR: str = "D:/vrstaff-data/models"
+    EMBEDDING_MODEL_NAME: str = "BAAI/bge-m3"
+    RERANK_MODEL_NAME: str = "BAAI/bge-reranker-v2-m3"
+    # 无 CUDA 时强制 CPU, 否则默认 cuda
+    EMBEDDING_DEVICE: str = "cpu"
 
     # ========== BM25 索引（进程内 rank_bm25 + jieba）==========
-    BM25_INDEX_PATH: str = "./data/bm25_index.pkl"
+    BM25_INDEX_PATH: str = "D:/vrstaff-data/sqlite/bm25_index.pkl"
 
     # ========== 代码仓路径（诊断 Agent 自动代码检索）==========
     # 默认指向 D:\kd-codeplace（本地 63 个仓库根目录）
@@ -64,13 +68,22 @@ class Settings(BaseSettings):
     # ========== WeKnora 外部知识库（hybrid_search REST API）==========
     # WEKNORA_ENABLED=False 时不发起请求（关闭外部知识库）
     # WEKNORA_KB_IDS 逗号分隔多个 KB，每个都查一次
+    # ⚠️ 安全: API Key 必须从 .env 注入 (WEKNORA_API_KEY), 不在源码硬编码
+    #    weknora_client.search_weknora() 会在 WEKNORA_ENABLED=True 时校验 Key 非空
     WEKNORA_BASE_URL: str = "https://kb.kedongnet.com/api/v1"
-    WEKNORA_API_KEY: str = "sk-WNAfIk40AogFcVNjSoX35Xq9iRNsAJCe2yZvdbFssyQ"
+    WEKNORA_API_KEY: str = ""  # 必须从 .env 注入；weknora_client 启用时校验非空
     WEKNORA_KB_IDS: str = "62005a7b-67d6-42d7-8a3d-b00cf2a12ccc,75af2507-4474-4c7c-a54a-81355f437d03,29d4229e-316e-4ee7-83f8-8790842d0756"
     WEKNORA_ENABLED: bool = True
 
     # ========== SQLite 对话历史 ==========
-    SQLITE_PATH: str = "./data/conversations.db"
+    SQLITE_PATH: str = "D:/vrstaff-data/sqlite/conversations.db"
+
+    # ========== LangGraph Checkpoint 持久化 (Phase 3) ==========
+    # thread_id = conversation_id; 图状态 (含 messages) 跨请求持久化
+    CHECKPOINT_DB_PATH: str = "D:/vrstaff-data/sqlite/checkpoints.db"
+
+    # ========== 上传文档目录 ==========
+    UPLOAD_DIR: str = "D:/vrstaff-data/uploads"
 
     # ========== 服务配置 ==========
     HOST: str = "0.0.0.0"

@@ -2,6 +2,10 @@
 ================================================================
 模块名: state.py
 作用: LangGraph AgentState 定义 — 所有 Agent 节点共享的状态
+级别: L0 工业基线（已生产可用）
+对应 SPEC: LangGraph StateGraph / 权限元数据注入
+对应面试题: Q3.1 State 状态的作用 / Q3.1 为什么必须自定义状态
+对比课程: L3.01 StateGraph 基础 / L3.06 Checkpoint 持久化
 
 设计思路:
   1. 为什么用 TypedDict 而不是 Pydantic？
@@ -16,6 +20,17 @@
      - safety_checks: 安全合规标记
      - turn_count: 当前对话轮次
      - unresolved_count: 连续未解决轮次（用于转人工判定）
+  3. 用户上下文字段（user_id/team_id/permitted_doc_ids）注入到检索 Agent
+     → 业务层二次兜底校验（在 hybrid_retrieve 内完成）
+     → 不通过 State 注入会让 LLM 看到无权数据
+
+LangChain/LangGraph 抽象映射:
+  - TypedDict: Python 类型提示，LangGraph 原生支持
+  - Annotated[Sequence[BaseMessage], add_messages]: 自定义 reducer（langgraph.graph.message）
+  - BaseMessage: langchain_core.messages 抽象基类
+  - create_initial_state(): State 工厂函数，确保所有字段有默认值
+  - 注: L3 demo 会演示独立的 State 模式（如 ReAct 的 {messages, scratchpad, tool_calls, iteration_count}）
+  - 注: L3.06 会演示 MemorySaver / SqliteSaver 持久化 State
 ================================================================
 """
 
@@ -39,6 +54,12 @@ class AgentState(TypedDict):
     # ---- 意图识别 ----
     # knowledge | business | troubleshoot | claim | transfer | general
     intent: str
+
+    # ---- Phase 3 Supervisor 调度决策 ----
+    # supervisor 节点写入: subagent 节点名 | "direct"
+    # ⚠️ 必须在 AgentState schema 里声明 — 节点返回的未知 key 会被
+    #    LangGraph 静默丢弃, 条件边将永远走 intent 兜底 (真实踩坑)
+    supervisor_decision: str
     
     # ---- 实体抽取 ----
     # [{"type": "system", "value": "支付网关", "canonical": "支付网关", "linked": true, "score": 0.92}]
@@ -72,6 +93,11 @@ class AgentState(TypedDict):
     user_roles: list[str]
     team_id: str
     permitted_doc_ids: list[str]
+
+    # ---- Phase 3 HITL: 诊断等待用户补充 ----
+    # {"question": "..."} 非空时 diagnostic_gate 节点调用 interrupt() 暂停图;
+    # 用户回复经 Command(resume=...) 恢复执行。空 dict = 直通。
+    diagnostic_pending: dict
 
 
 def create_initial_state(
@@ -119,4 +145,5 @@ def create_initial_state(
         user_roles=list(user_roles) if user_roles else [],
         team_id=team_id,
         permitted_doc_ids=list(permitted_doc_ids) if permitted_doc_ids is not None else [],
+        diagnostic_pending={},
     )

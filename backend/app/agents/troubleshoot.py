@@ -2,8 +2,22 @@
 ================================================================
 模块名: troubleshoot.py
 作用: IT工程师 Agent — 系统故障排查（含诊断模式集成）
+级别: L0 工业基线（已生产可用）
+对应 SPEC: US-03 故障排查 / DiagnosticAgent ReAct 智能体
+对应面试题: Q3.2 LangGraph 条件边应用场景 / Q3.2 ReAct 范式
+对比课程: L3.02 ReAct 范式完整实现 / L3.07 死循环防护
 
-v2 升级：KB 检索未命中时调用 DiagnosticAgent 进入诊断模式
+设计思路:
+  1. 二级路由：KB 命中 → 走 LLM 生成；KB 未命中 → 启动 DiagnosticAgent 诊断模式
+  2. DiagnosticAgent 内部实现 ReAct 循环（自主工具 + 人工工具 + 元工具）
+  3. 故障排查输出结构化：编号步骤 + 涉及系统组件 + 监控工具
+  4. 错误码识别优先（entities 中的 error_code 类型直接走针对性排查）
+
+LangChain/LangGraph 抽象映射:
+  - BaseAgent: Agent 基类
+  - DiagnosticAgent.run(): ReAct 循环入口（langgraph graph + 自定义节点）
+  - grounded_retrieve(): GraphRAG 混合检索
+  - 注: DiagnosticAgent 是 L0 内部对 ReAct 的工业实现；L3.02 会作为"教学版"重新写
 ================================================================
 """
 
@@ -78,12 +92,20 @@ class TroubleshootingAgent(BaseAgent):
 
         # KB 未命中 → 进入诊断模式（new!）
         self.log("KB 未命中，启动 DiagnosticAgent 诊断模式")
-        diagnosis_report = self._diagnose_with_agent(state)
+        diagnosis_report, waiting_for_user = self._diagnose_with_agent(state)
+
+        # Phase 3 HITL: 诊断需要用户执行查询/贴日志 → 置 pending,
+        # 由图中的 diagnostic_gate 节点 interrupt() 暂停等待用户回复。
+        # 二次重入 (gate 恢复后的重诊断) 不再置 pending — 防无限循环。
+        if waiting_for_user and not state.get("diagnostic_resume_used"):
+            self.log("诊断需要用户补充信息 → 挂起等待输入")
+            return {"diagnostic_pending": {"question": diagnosis_report}}
+
         return {
             "agent_outputs": {"troubleshoot": diagnosis_report},
         }
 
-    def _diagnose_with_agent(self, state: AgentState) -> str:
+    def _diagnose_with_agent(self, state: AgentState) -> tuple[str, bool]:
         """
         诊断模式入口（new!）
 
@@ -91,6 +113,8 @@ class TroubleshootingAgent(BaseAgent):
           - 自主工具: search_code/read_file/search_kb（Agent 直接执行）
           - 人工工具: query_db/search_log（Agent 输出指令，用户执行后贴回）
           - 元工具: conclude/ask_user/give_up（控制流程）
+
+        返回: (报告文本, 是否等待用户输入)
 
         异常处理: DiagnosticAgent 任何异常都不应导致整个 Agent 管线崩溃
         """
@@ -100,23 +124,27 @@ class TroubleshootingAgent(BaseAgent):
         if not isinstance(user_message, str):
             user_message = str(user_message)
 
+        # gate 恢复后的重诊断: 把用户上一轮的补充信息并入问题上下文
+        resume_reply = state.get("diagnostic_resume_reply")
+        if resume_reply:
+            user_message = f"{user_message}\n\n[用户补充] {resume_reply}"
+
         try:
             diagnostic_agent = DiagnosticAgent()
             report = diagnostic_agent.run(user_message)
             self.log(f"诊断完成 ({len(report)} 字符)")
-            return report
+            return report, diagnostic_agent.waiting_for_user
         except Exception as e:
             error_msg = (
                 f"## 诊断模式启动失败\n\n"
                 f"```\n{type(e).__name__}: {e}\n```\n\n"
                 f"可能原因:\n"
-                f"- Infinity 服务未启动（向量化/重排不可用）\n"
                 f"- DeepSeek API 限流或超时\n"
                 f"- 代码仓路径 {self._get_repo_path()} 不可访问\n\n"
                 f"建议: 检查后端日志或联系运维"
             )
             self.log(f"诊断启动失败: {type(e).__name__}: {e}")
-            return error_msg
+            return error_msg, False
 
     def _get_repo_path(self) -> str:
         """获取代码仓路径（用于错误消息）"""

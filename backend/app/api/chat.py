@@ -65,9 +65,11 @@ ROLE_MAP = {
 STEP_INFO = {
     "intent_recognition":   {"label": "意图识别", "desc": "分析您的问题类型"},
     "entity_extraction":    {"label": "信息提取", "desc": "提取关键实体"},
+    "supervisor":           {"label": "智能调度", "desc": "选择最合适的专业 Agent"},
     "knowledge_agent":      {"label": "知识检索", "desc": "检索系统文档与配置"},
     "business_agent":       {"label": "业务分析", "desc": "检索业务流程文档"},
     "troubleshooting":      {"label": "故障匹配", "desc": "匹配故障排查方案"},
+    "diagnostic_gate":      {"label": "取证补充", "desc": "诊断需要你补充信息"},
     "claim_agent":          {"label": "工单处理", "desc": "匹配工单流程"},
     "safety_compliance":    {"label": "安全审核", "desc": "合规与脱敏检查"},
     "answer_fusion":        {"label": "组织回复", "desc": "整合并生成回答"},
@@ -129,11 +131,11 @@ def _build_step_payload(node_name: str, node_output: dict) -> dict:
     return step_data
 
 
-async def _iter_graph_events(graph, state):
+async def _iter_graph_events(graph, state, config: dict | None = None):
     """
     统一的图事件迭代器 (Phase 1 真流式核心)
 
-    产出 ("token", content) / ("step", node_name, node_output) 二元组:
+    产出 ("token", node, content) / ("step", node, node_output) 三元组:
 
     - 优先 graph.astream_events(version="v2"): 真流式路径。
       * on_chat_model_stream → 过滤 ANSWER_STREAM_NODES → 实时 token
@@ -145,12 +147,15 @@ async def _iter_graph_events(graph, state):
     ⚠️ 判别用 isinstance(CompiledStateGraph) 而非 hasattr: MagicMock 会
     自动生成任意属性并预配置 __aiter__ (异步迭代静默返回空), hasattr
     探测对测试替身永远为真且不报错。
+
+    config: LangGraph 运行配置 (Phase 3: thread_id=conversation_id
+    驱动 checkpointer 的会话状态隔离)
     """
     from langgraph.graph.state import CompiledStateGraph
 
     if isinstance(graph, CompiledStateGraph):
         seen_nodes: set[str] = set()
-        async for event in graph.astream_events(state, version="v2"):
+        async for event in graph.astream_events(state, version="v2", config=config):
             etype = event.get("event", "")
             meta = event.get("metadata") or {}
             node = meta.get("langgraph_node", "")
@@ -238,34 +243,60 @@ async def _stream_response(
             ]
 
     try:
-        state = create_initial_state(
-            user_message=message,
-            conversation_id=conversation_id,
-            turn_count=1,
-            user_id=user.id if user else "",
-            user_roles=list(user.roles) if user else [],
-            team_id=user.team_id or "" if user else "",
-            permitted_doc_ids=permitted_doc_ids,
-        )
-
-        # 注入多轮对话历史（new!）
-        # history 是 [{role, content}, ...]，转成 HumanMessage/AIMessage 放入 state['messages']
-        # LangGraph 的 add_messages reducer 会自动与 current message 合并
-        if history:
-            from langchain_core.messages import HumanMessage, AIMessage
-            history_msgs = []
-            for h in history:
-                role = h.get("role", "user")
-                content = h.get("content", "")
-                if not content:
-                    continue
-                if role == "assistant":
-                    history_msgs.append(AIMessage(content=content))
-                else:
-                    history_msgs.append(HumanMessage(content=content))
-            state["messages"] = history_msgs + state["messages"]
-
         graph = get_graph()
+
+        # 多轮对话记忆 (Phase 3 重构):
+        # 生产图带 SqliteSaver checkpointer, thread_id=conversation_id,
+        # 历史由 checkpoint 承载 — 输入只放本轮新消息 (add_messages
+        # reducer 自动追加), 不再注入前端回传的 history (避免重复)。
+        # history 注入逻辑保留: 仅当图没有 checkpointer 时使用 (测试/兼容)。
+        _has_checkpointer = getattr(graph, "checkpointer", None) is not None
+        langgraph_config = {
+            "configurable": {"thread_id": conversation_id}
+        } if _has_checkpointer else None
+
+        # ---- Phase 3 HITL: 会话挂起中 → Command(resume) 恢复执行 ----
+        resume_mode = False
+        if _has_checkpointer:
+            snapshot = graph.get_state(langgraph_config)
+            pending_interrupt = None
+            if getattr(snapshot, "next", None):  # 有未完成的节点 → 图挂起中
+                for task in (snapshot.tasks or []):
+                    for intr in (getattr(task, "interrupts", None) or []):
+                        pending_interrupt = getattr(intr, "value", None)
+                        break
+                    if pending_interrupt:
+                        break
+            resume_mode = pending_interrupt is not None
+
+        if _has_checkpointer and resume_mode:
+            # 恢复路径: interrupt() 在 gate 节点重执行时返回用户回复
+            from langgraph.types import Command
+            graph_input = Command(resume=message)
+        else:
+            state = create_initial_state(
+                user_message=message,
+                conversation_id=conversation_id,
+                turn_count=1,
+                user_id=user.id if user else "",
+                user_roles=list(user.roles) if user else [],
+                team_id=user.team_id or "" if user else "",
+                permitted_doc_ids=permitted_doc_ids,
+            )
+            if history and not _has_checkpointer:
+                from langchain_core.messages import HumanMessage, AIMessage
+                history_msgs = []
+                for h in history:
+                    role = h.get("role", "user")
+                    content = h.get("content", "")
+                    if not content:
+                        continue
+                    if role == "assistant":
+                        history_msgs.append(AIMessage(content=content))
+                    else:
+                        history_msgs.append(HumanMessage(content=content))
+                state["messages"] = history_msgs + state["messages"]
+            graph_input = state
 
         final_answer = ""
         role_info = ROLE_MAP["general"]
@@ -275,7 +306,7 @@ async def _stream_response(
         yield _sse({"type": "thinking_start"})
 
         # 2. 逐节点流式推送 + 答案 token 实时推送
-        async for kind, node_name, payload in _iter_graph_events(graph, state):
+        async for kind, node_name, payload in _iter_graph_events(graph, graph_input, langgraph_config):
             if kind == "token":
                 streamed_parts.append(payload)
                 yield _sse({
@@ -313,6 +344,47 @@ async def _stream_response(
                 "status": "done",
                 "data": step_data,
             })
+
+        # 2.5 Phase 3 HITL: 图挂起中 → 下发中断事件 (诊断追问)
+        #     astream_events 在 interrupt() 处自然结束 (图暂停, 无 fusion 输出),
+        #     通过 get_state 检测挂起并提取 interrupt payload 下发给前端。
+        if _has_checkpointer:
+            snapshot = graph.get_state(langgraph_config)
+            if getattr(snapshot, "next", None):
+                interrupt_question = ""
+                for task in (snapshot.tasks or []):
+                    for intr in (getattr(task, "interrupts", None) or []):
+                        v = getattr(intr, "value", None)
+                        if isinstance(v, dict):
+                            interrupt_question = v.get("question", "")
+                        elif v:
+                            interrupt_question = str(v)
+                        break
+                    if interrupt_question:
+                        break
+
+                yield _sse({"type": "thinking_end"})
+                if interrupt_question:
+                    yield _sse({
+                        "type": "interrupt",
+                        "question": interrupt_question,
+                        "conversation_id": conversation_id,
+                    })
+                    # 追问持久化为 assistant 消息 (刷新后历史完整)
+                    ensure_conversation(conversation_id, title=message[:20])
+                    msg_id = f"msg_{conversation_id}_{int(asyncio.get_event_loop().time() * 1000)}"
+                    save_message(conversation_id, f"{msg_id}_user", "user", message)
+                    save_message(conversation_id, msg_id, "assistant", interrupt_question)
+                    yield _sse({
+                        "type": "done",
+                        "conversation_id": conversation_id,
+                        "message_id": msg_id,
+                        "role": role_info["name"],
+                        "interrupted": True,
+                    })
+                else:
+                    yield _sse({"type": "error", "message": "生成回答失败"})
+                return
 
         # 3. 思考结束
         yield _sse({"type": "thinking_end"})

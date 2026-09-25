@@ -168,6 +168,7 @@ def test_end_to_end_troubleshoot_to_diagnostic_to_memory(monkeypatch):
     from app.agents import diagnostic as diag_module
     mock_diag = MagicMock()
     mock_diag.run.return_value = "## 诊断报告\n根因: 测试"
+    mock_diag.waiting_for_user = False
     monkeypatch.setattr(diag_module, "DiagnosticAgent", lambda: mock_diag)
 
     state = {"messages": [HumanMessage(content="故障测试")], "intent": "troubleshoot"}
