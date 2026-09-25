@@ -44,6 +44,7 @@ interface ConversationState {
   addMessage: (message: Message) => void
   appendToLastMessage: (content: string) => void
   replaceLastMessage: (content: string) => void
+  truncateFrom: (messageId: string) => void
   loadFromServer: () => Promise<void>
   fetchMessages: (id: string) => Promise<void>
   remove: (id: string) => Promise<void>
@@ -124,6 +125,19 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
       last.content = content
       set({ conversations: [...state.conversations] })
     }
+  },
+
+  truncateFrom: (messageId) => {
+    // Phase 5 可控性: 截断式重新生成/消息编辑 — 删除该消息及其后所有消息。
+    // 修复旧"重新生成"追加式重发污染上下文的问题 (重新生成 = 截断到
+    // 目标用户消息之前 + 重发, 本地即时生效; 服务端历史在刷新后合并)。
+    const state = get()
+    const conv = state.conversations.find((c) => c.id === state.activeConversationId)
+    if (!conv) return
+    const idx = conv.messages.findIndex((m) => m.id === messageId)
+    if (idx < 0) return
+    conv.messages = conv.messages.slice(0, idx)
+    set({ conversations: [...state.conversations] })
   },
 
   loadFromServer: async () => {

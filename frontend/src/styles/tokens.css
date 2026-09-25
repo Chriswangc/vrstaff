@@ -124,32 +124,37 @@
   --brand: #60A5FA;
   --brand-hover: #93C5FD;
   --brand-active: #BFDBFE;
-  --brand-soft: #1E3A5F;
-  --brand-soft-hover: #1E40AF;
-  --brand-text: #93C5FD;
-  --brand-ring: rgba(96, 165, 250, 0.20);
+  /* 用户消息气泡背景: 半透明蓝色叠层, 在暗背景下自然浮现, 不再死黑一块 */
+  --brand-soft: rgba(96, 165, 250, 0.14);
+  --brand-soft-hover: rgba(96, 165, 250, 0.22);
+  --brand-text: #BFDBFE;
+  --brand-ring: rgba(96, 165, 250, 0.28);
 
-  /* ---------- 背景层级 (Zinc-950 近黑, 无紫调) ---------- */
+  /* ---------- 背景层级 (Zinc 中性, 暗色下每档 +1 亮度阶, 拉开层次) ---------- */
   --bg-app: #09090B;
   --bg-canvas: #18181B;
-  --bg-subtle: #1E1E22;
-  --bg-hover: #27272A;
-  --bg-active: #3F3F46;
+  --bg-subtle: #27272A;   /* Zinc-800: 卡片 / 列表项底色, 与画布拉开 1 阶 */
+  --bg-hover: #3F3F46;    /* Zinc-700: hover, 清晰可辨 */
+  --bg-active: #52525B;   /* Zinc-600: active/选中, 强对比 */
   --bg-overlay: rgba(0, 0, 0, 0.64);
   --bg-glass: rgba(9, 9, 11, 0.72);
 
-  /* ---------- 文字 (亮色于暗色) ---------- */
+  /* ---------- 文字 (重新校准, 全部满足 WCAG AA 4.5:1) ----------
+     --text-primary #FAFAFA on #18181B ≈ 16.4:1  (AAA)
+     --text-secondary #D4D4D8 on #18181B ≈ 10.4:1 (AAA)
+     --text-tertiary #A1A1AA on #18181B ≈ 7.5:1  (AAA Large, AA Normal)
+     (原值 #71717A 仅 3.5:1, 11-13px 小字严重欠清) */
   --text-primary: #FAFAFA;
-  --text-secondary: #A1A1AA;
-  --text-tertiary: #71717A;
+  --text-secondary: #D4D4D8;
+  --text-tertiary: #A1A1AA;
   --text-inverse: #09090B;
   --text-link: #60A5FA;
-  --text-disabled: #52525B;
+  --text-disabled: #71717A;
 
-  /* ---------- 边框 ---------- */
-  --border-subtle: #1E1E22;
-  --border-default: #27272A;
-  --border-strong: #3F3F46;
+  /* ---------- 边框 (整体上调一档, 1px 边在暗背景下也清晰可见) ---------- */
+  --border-subtle: #27272A;
+  --border-default: #3F3F46;
+  --border-strong: #52525B;
   --border-focus: #60A5FA;
 
   /* ---------- 状态色 (暗色版) ---------- */
@@ -161,11 +166,9 @@
   --danger-soft: #881337;
   --info: #60A5FA;
 
-  /* ---------- 间距/字号/圆角/阴影 同浅色 (设计一致) ---------- */
-
-  /* ---------- 知识图谱节点色 (暗色版) ---------- */
+  /* ---------- 知识图谱节点色 (暗色版, 文字一律上提一档保证可读) ---------- */
   --node-product: #1E3A5F;
-  --node-product-text: #93C5FD;
+  --node-product-text: #BFDBFE;
   --node-feature: #064E3B;
   --node-feature-text: #6EE7B7;
   --node-error-code: #881337;
@@ -176,13 +179,13 @@
   --node-department-text: #C4B5FD;
   --node-faq: #155E75;
   --node-faq-text: #67E8F9;
-  --node-document: #27272A;
+  --node-document: #3F3F46;
   --node-document-text: #E4E4E7;
 
   /* ---------- Markdown 代码块 (暗色版) ---------- */
-  --code-bg: #09090B;
-  --code-color: #A1A1AA;
-  --code-border: #1E1E22;
+  --code-bg: #0D0D10;
+  --code-color: #D4D4D8;
+  --code-border: #27272A;
 
   color-scheme: dark;
 }
@@ -212,6 +215,12 @@ body {
   -webkit-font-feature-settings: 'cv11', 'ss01';
 }
 
+/* 暗色模式字重微提 (450): 暗背景下笔画视觉变细,
+   macOS / Apple HIG / Vercel 都用此技巧补偿 */
+[data-theme="dark"] body {
+  font-weight: 450;
+}
+
 /* 自定义滚动条 (Zinc 中性) */
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-track { background: transparent; }
@@ -229,9 +238,22 @@ body {
   color: var(--brand-text);
 }
 
-/* 主题切换时颜色平滑过渡 */
-body, body * {
-  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+/* 主题切换时颜色平滑过渡
+   ⭐ 只对布局容器 / AntD 表面做过渡, 避免 body * 影响长 markdown / 表格 / 列表造成闪烁
+   ⭐ 不过渡 color (文字淡入淡出在切换瞬间最难看), 仅 bg + border */
+body, .ant-layout, .ant-layout-header, .ant-layout-sider, .ant-layout-content,
+.ant-card, .ant-modal-content, .ant-modal-header, .ant-drawer-content,
+.ant-input, .ant-input-affix-wrapper, .ant-btn, .ant-tag, .ant-segmented,
+.ant-segmented-item, .ant-select-selector, .ant-table, .ant-table-thead > tr > th,
+.ant-table-tbody > tr > td, .ant-menu, .ant-menu-item, .ant-menu-submenu,
+.ant-tabs, .ant-tabs-tab, .ant-tabs-tabpane, .ant-list-item, .ant-empty,
+.ant-tooltip-inner, .ant-popover-inner, .ant-dropdown-menu, .ant-statistic,
+.ant-picker, .ant-checkbox-inner, .ant-radio-button-wrapper,
+.ant-upload, .ant-upload-drag, .ant-skeleton, .ant-skeleton-active .ant-skeleton-content .ant-skeleton-title,
+.ant-skeleton-active .ant-skeleton-content .ant-skeleton-paragraph > li,
+.skeleton, .markdown-body, .markdown-body pre, .markdown-body code,
+.markdown-body blockquote, .markdown-body th, .markdown-body td {
+  transition: background-color 0.2s ease, border-color 0.2s ease;
 }
 
 /* ============================================================
@@ -342,4 +364,72 @@ body, body * {
 @keyframes fade-in {
   from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: translateY(0); }
+}
+
+/* ============================================================
+   Phase 5 品牌化升级 — 品牌渐变 / 引用溯源 / 精修细节
+   (在既有"极简墨黑"体系上做克制的高级化, 不引入新的主色)
+   ============================================================ */
+
+:root,
+[data-theme="light"] {
+  --brand-gradient: linear-gradient(135deg, #3B82F6 0%, #6366F1 100%);
+  --brand-gradient-hover: linear-gradient(135deg, #2563EB 0%, #4F46E5 100%);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 16px rgba(0, 0, 0, 0.04);
+}
+
+[data-theme="dark"] {
+  --brand-gradient: linear-gradient(135deg, #3B82F6 0%, #6366F1 100%);
+  --brand-gradient-hover: linear-gradient(135deg, #60A5FA 0%, #818CF8 100%);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 16px rgba(0, 0, 0, 0.3);
+}
+
+/* ---------- 引用溯源面板 ---------- */
+.sources-panel {
+  animation: fade-in 0.25s ease both;
+}
+
+.sources-panel .citation-chip {
+  border-bottom: 1px solid var(--border-subtle);
+  transition: background 0.15s ease;
+}
+
+.sources-panel .citation-chip:last-child {
+  border-bottom: none;
+}
+
+.sources-panel .citation-chip:hover {
+  background: var(--bg-hover);
+}
+
+/* ---------- 品牌渐变点缀 (主操作 / 头像) ---------- */
+.ant-avatar[style*="var(--brand)"],
+.ant-avatar[style*="var(--brand) "],
+.avatar-brand-gradient {
+  background: var(--brand-gradient) !important;
+}
+
+/* ---------- 玻璃拟态精修 (顶栏/输入栏已有 backdrop-filter, 统一阴影) ---------- */
+.glass-panel {
+  background: var(--bg-glass);
+  backdrop-filter: blur(12px) saturate(1.2);
+  -webkit-backdrop-filter: blur(12px) saturate(1.2);
+  box-shadow: var(--shadow-card);
+}
+
+/* ---------- 空态欢迎页精修 ---------- */
+.ant-x-welcome {
+  animation: fade-in 0.35s ease both;
+}
+
+/* ---------- 骨架屏 shimmer 品牌化 (蓝紫渐变) ---------- */
+@keyframes shimmer-brand {
+  0% { background-position: -400px 0; }
+  100% { background-position: 400px 0; }
+}
+
+.shimmer-brand {
+  background: linear-gradient(90deg, var(--bg-hover) 25%, var(--brand-soft) 50%, var(--bg-hover) 75%);
+  background-size: 800px 100%;
+  animation: shimmer-brand 1.4s ease-in-out infinite;
 }

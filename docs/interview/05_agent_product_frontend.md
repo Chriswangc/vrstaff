@@ -1,0 +1,91 @@
+# Agent 产品前端设计（Phase 5 实战记录）
+
+> 面试定位：前端岗考"流式渲染与状态管理"，后端岗考"过程透明化与可控性
+> 的产品化"。本篇是 agent demo 的"演示层弹药"。
+
+## 1. 引用溯源 UI（RAG 可信度的最后一公里）
+
+**设计**（`ChatWindow.tsx: SourcesPanel`）：
+- SSE `sources` 事件 → zustand `chat.sources` → 最后一条 AI 消息下方渲染
+- 每条来源: `[序号] 标题 · 路径 · 相关度 Tag`（≥0.6 绿 / >0 橙 / 无分灰）
+- **时序细节**：sources 在 thinking_end 之后到达 → 来源面板不会打断
+  思考过程动画；与答案尾部 delta 并行到达，无闪烁
+
+**追问"相关度分数能直接展示给用户吗"**：能，但要标注语义——
+RRF/重排分数不是概率、跨查询不可比；UI 用"相关度 0.92"而非"92% 置信度"。
+
+## 2. 流式渲染的性能真相（每 token 全列表重渲染的根治）
+
+**问题**：消息列表 `messages.map(renderMessageRow)`，每条 AI 消息内嵌
+XMarkdown。流式时 `lastContent` 每 token 变化 → 整个列表组件树重渲染 →
+长会话必卡。
+
+**解法分层**（本项目落地了 1+2）：
+1. **memo 化消息体**（`MemoMarkdown = memo(...)`）— props 是 content 字符串，
+   历史消息 content 不变 → React.memo 直接跳过重渲染，只有最后一条
+   消息随 token 重渲染。一行代码解决 90% 的卡顿
+2. **可控钉底**：`stickToBottomRef` + onScroll 判定"距底 <60px"——
+   用户上滚读历史时解除自动跟随，滚回底部恢复。体验细节：
+   强制滚底 vs 用户阅读权的冲突是所有 chat 产品的必答题
+3. **虚拟滚动**（列表 >200 条再上）：antd List virtual / react-window，
+   变长 markdown 行高需要动态测量——复杂度高，demo 阶段 memo 已够
+
+**采分点**：先说瓶颈定位（React Profiler 看 commit 次数），再说解法分层，
+最后说"什么时候不做虚拟化"——过度设计也是扣分项。
+
+## 3. 对话可控性（停止 / 重生成 / 编辑）
+
+| 能力 | 实现 | 关键细节 |
+|---|---|---|
+| 停止生成 | AbortController + fetch signal | AbortError ≠ 错误，单独分支；气泡补"已停止"标记 |
+| 重新生成 | **截断式**：`truncateFrom(用户消息id)` 删本地尾部 → 重发 | 旧实现是"追加式重发"——旧答案留在上下文里，模型会参考自己的错误回答，越改越歪 |
+| 消息编辑 | 截断该消息及其后 → 新内容重发 | 只对最后一条用户消息开放（中间编辑会孤儿化后续对话） |
+
+**截断式的诚实边界**：本地立即生效，但服务端 SQLite 历史/checkpoint 里的
+旧消息仍在——刷新后合并旧历史。彻底解决需要后端消息删除 API +
+checkpoint 分支管理，demo 明确标注为已知限制。
+
+**追问"为什么编辑只开放最后一条"**：编辑中间消息 = 时间线分叉。
+要么截断其后所有（本方案），要么 fork 一个分支（ChatGPT 的树形消息）。
+fork 的存储与 UI 复杂度高一个量级，demo 价值密度低。
+
+## 4. Agent 过程透明化的产品化
+
+**演进路线**（对应本项目三代 UI）：
+1. **静态步骤列表**（现 ThinkingBlock）：step 事件逐条上屏，
+   label 来自后端 STEP_INFO 单一来源（角色名三处同步约定）——
+   supervisor 重构后自动多出"智能调度/取证补充"步骤，前端零改动
+2. **六模式可视化**（ThinkingProcess 组件，ReAct/Plan-Solve/
+   Agentic RAG/Multi-Agent 各有图标与状态机）——写好了但 SSE 尚未下发
+   mode 字段，**是死代码**；接入条件是后端 step 事件带 `mode` 元数据
+3. **工具调用卡片**：tool 名/参数/耗时——Phase 4 trace 已采集，
+   前端展示是纯透出工作
+
+**采分点**：透明化的本质是"**把不可解释的 LLM 决策包装成可解释的
+系统行为**"——用户要的不是 truth，是可审计的叙事。状态标签、步骤
+计数、来源引用都是叙事设备。
+
+## 5. 品牌化：在既有 token 体系上做克制的高级化
+
+本项目的设计系统是"极简墨黑"（Zinc + 电光蓝，`tokens.css` 367 行，
+暗色模式双层实现）。Phase 5 的品牌化原则：**加层次，不加颜色**：
+- `--brand-gradient`（蓝→靛 135°）只用于主操作与头像，全页 ≤3 处
+- 玻璃拟态统一 `--bg-glass + blur(12px) + saturate(1.2)`（顶栏/输入栏）
+- 引用面板/chip 复用既有 border/bg token，不发明新灰度
+- 动效统一 `fade-in 0.25s`，尊重 `prefers-reduced-motion`（已有全局规则）
+
+**面试采分点**：设计 token 的价值是"改品牌色 = 改 4 个变量"；
+高级感来自**一致性**（间距 4px 尺度、锐利圆角、单一主色+渐变点缀），
+不来自堆效果。
+
+## 6. 代码对照速查
+
+| 概念 | 文件:位置 |
+|---|---|
+| 引用来源面板 | frontend/src/components/ChatWindow.tsx SourcesPanel |
+| sources 状态接入 | frontend/src/stores/chat.ts handleSSEEvent 'sources' |
+| memo 化 markdown | frontend/src/components/ChatWindow.tsx MemoMarkdown |
+| 可控钉底 | frontend/src/components/ChatWindow.tsx stickToBottomRef/handleScroll |
+| 截断式重新生成 | frontend/src/components/ChatWindow.tsx handleRegenerate + conversation.ts truncateFrom |
+| 消息编辑 | frontend/src/components/ChatWindow.tsx handleEditMessage |
+| 品牌化 token | frontend/src/styles/tokens.css 末段（Phase 5 品牌化升级） |

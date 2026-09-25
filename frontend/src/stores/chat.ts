@@ -24,11 +24,19 @@ export interface AgentRole {
   badge: string
 }
 
+/** Phase 4 引用溯源: 检索 chunk 来源 (后端 sources 事件下发) */
+export interface SourceItem {
+  title: string
+  source: string
+  score: number
+}
+
 interface ChatState {
   isStreaming: boolean
   error: string | null
   thinkingSteps: ThinkingStep[]
   currentRole: AgentRole
+  sources: SourceItem[]
 
   sendMessage: (content: string) => Promise<void>
   stopGeneration: () => void
@@ -51,11 +59,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
     name: '小助手',
     badge: '助',
   },
+  sources: [],
 
   handleSSEEvent: (data) => {
     switch (data.type) {
       case 'thinking_start':
-        set({ thinkingSteps: [] })
+        set({ thinkingSteps: [], sources: [] })
         break
 
       case 'step':
@@ -92,6 +101,20 @@ export const useChatStore = create<ChatState>((set, get) => ({
       case 'replace':
         // Phase 1: safety 层改写了回答 (脱敏/转人工) — 整体替换而非追加
         useConversationStore.getState().replaceLastMessage(data.content)
+        break
+
+      case 'sources':
+        // Phase 4 引用溯源: 检索 chunk 来源 (引用角标 + 来源卡片)
+        set({ sources: (data.sources || []) as SourceItem[] })
+        break
+
+      case 'interrupt':
+        // Phase 3 HITL: 诊断暂停门 interrupt() — 追问上屏, 用户直接回复
+        // 即可续跑 (后端检测挂起态, 下一轮走 Command(resume))
+        useConversationStore.getState().appendToLastMessage(data.question || '')
+        useConversationStore
+          .getState()
+          .appendToLastMessage('\n\n> 💬 请直接回复上述信息，我将继续诊断。')
         break
 
       case 'done':

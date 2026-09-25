@@ -9,14 +9,14 @@
  *   - 思考过程: AI 内容上方独立折叠区, 与正文对齐
  */
 
-import { useRef, useEffect, useMemo, useState } from 'react'
+import { useRef, useEffect, useMemo, useState, memo } from 'react'
 import {
   Welcome,
   Sender,
   Prompts,
   type PromptsProps,
 } from '@ant-design/x'
-import { Avatar, Space, Tag, Button, Tooltip, message } from 'antd'
+import { Avatar, Space, Tag, Button, Tooltip, Input, message } from 'antd'
 import { XMarkdown } from '@ant-design/x-markdown'
 import {
   UserOutlined,
@@ -29,9 +29,11 @@ import {
   LikeFilled,
   DislikeOutlined,
   DislikeFilled,
+  EditOutlined,
+  LinkOutlined,
 } from '@ant-design/icons'
 import { useConversationStore, type Message } from '../stores/conversation'
-import { useChatStore, type ThinkingStep } from '../stores/chat'
+import { useChatStore, type ThinkingStep, type SourceItem } from '../stores/chat'
 import { submitFeedback } from '../api/chat'
 
 const SUGGESTIONS: PromptsProps['items'] = [
@@ -289,12 +291,94 @@ function ThinkingBlock({
 }
 
 // ============================================================
+// 引用来源面板 (Phase 4/5 溯源闭环) — 回答下方展示检索 chunk 来源
+// ============================================================
+function SourcesPanel({ sources }: { sources: SourceItem[] }) {
+  if (!sources.length) return null
+  return (
+    <div
+      className="sources-panel"
+      style={{
+        marginTop: 12,
+        padding: '10px 12px',
+        background: 'var(--bg-subtle)',
+        border: '1px solid var(--border-subtle)',
+        borderRadius: LAYOUT.borderRadius,
+      }}
+    >
+      <div
+        style={{
+          fontSize: 11,
+          fontWeight: 600,
+          color: 'var(--text-tertiary)',
+          letterSpacing: 0.4,
+          marginBottom: 6,
+        }}
+      >
+        <LinkOutlined /> 引用来源 ({sources.length})
+      </div>
+      {sources.map((s, i) => (
+        <div
+          key={i}
+          className="citation-chip"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            padding: '4px 0',
+            fontSize: 12,
+            color: 'var(--text-secondary)',
+          }}
+        >
+          <span
+            style={{
+              color: 'var(--brand)',
+              fontWeight: 600,
+              flexShrink: 0,
+              fontSize: 11,
+            }}
+          >
+            [{i + 1}]
+          </span>
+          <span style={{ fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {s.title}
+          </span>
+          {s.source && (
+            <span style={{ color: 'var(--text-tertiary)', fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {s.source}
+            </span>
+          )}
+          <Tag
+            color={s.score >= 0.6 ? 'green' : s.score > 0 ? 'orange' : 'default'}
+            style={{ margin: '0 0 0 auto', fontSize: 10, lineHeight: '16px', padding: '0 6px', flexShrink: 0 }}
+          >
+            {s.score > 0 ? `相关度 ${s.score.toFixed(2)}` : '来源'}
+          </Tag>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+// memo 化的 Markdown 块 (Phase 5 性能): 流式时只有最后一条消息变化,
+// memo 让历史消息的 markdown 跳过重渲染 (每 token 全列表重渲染的根治)
+const MemoMarkdown = memo(function MemoMarkdown({ content }: { content: string }) {
+  return (
+    <div className="markdown-body" style={{ color: 'var(--text-primary)' }}>
+      <XMarkdown>{String(content ?? '')}</XMarkdown>
+    </div>
+  )
+})
+
+// ============================================================
 // 单条消息行 — 经典左右头像布局
 // AI:    [头像] [宽文档内容 + 操作按钮]
 // 用户:                    [浅色卡片] [头像]
 // ============================================================
 export default function ChatWindow() {
   const scrollRef = useRef<HTMLDivElement>(null)
+  // 可控钉底 (Phase 5): 用户上滚阅读历史时解除自动跟随, 滚回底部恢复
+  const stickToBottomRef = useRef(true)
   const conversationStore = useConversationStore()
   const chatStore = useChatStore()
 
@@ -303,15 +387,26 @@ export default function ChatWindow() {
   const thinkingSteps = chatStore.thinkingSteps
   const currentRole = chatStore.currentRole
   const stopGeneration = chatStore.stopGeneration
+  const sources = chatStore.sources
 
   const lastMessage = messages[messages.length - 1]
   const lastContent = lastMessage?.content || ''
 
+  // Phase 5: 消息编辑状态 (仅一条处于编辑中)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editingText, setEditingText] = useState('')
+
   useEffect(() => {
-    if (scrollRef.current) {
+    if (scrollRef.current && stickToBottomRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight
     }
   }, [messages.length, lastContent, thinkingSteps.length])
+
+  const handleScroll = () => {
+    const el = scrollRef.current
+    if (!el) return
+    stickToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60
+  }
 
   const handleSend = async (value: string) => {
     if (!value.trim()) return
@@ -321,16 +416,26 @@ export default function ChatWindow() {
     await chatStore.sendMessage(value.trim())
   }
 
-  // 重新生成: 找到该 AI 消息前面最近的用户提问并重发
+  // 重新生成 (Phase 5 截断式): 删除"目标用户消息及其后"的全部本地消息,
+  // 再重发该用户消息 — 修复旧实现"追加式重发"重复污染上下文的缺陷
   const handleRegenerate = (aiMsg: Message) => {
     if (isStreaming) return
     const idx = messages.findIndex((m) => m.id === aiMsg.id)
     for (let i = idx - 1; i >= 0; i--) {
       if (messages[i].role === 'user') {
-        chatStore.sendMessage(messages[i].content)
+        const userContent = messages[i].content
+        conversationStore.truncateFrom(messages[i].id)
+        chatStore.sendMessage(userContent)
         return
       }
     }
+  }
+
+  // 编辑用户消息 (Phase 5): 截断该消息及其后 → 以新内容重发
+  const handleEditMessage = (userMsg: Message, newContent: string) => {
+    if (isStreaming || !newContent.trim()) return
+    conversationStore.truncateFrom(userMsg.id)
+    chatStore.sendMessage(newContent.trim())
   }
 
   const FOLLOW_UP_PROMPTS: PromptsProps['items'] = useMemo(() => {
@@ -366,6 +471,8 @@ export default function ChatWindow() {
 
     // ---------- 用户消息: 右对齐 [卡片] [头像] ----------
     if (isUser) {
+      // Phase 5: 消息编辑 — 截断该消息及其后, 以新内容重发
+      const editing = editingId === msg.id
       return (
         <div
           key={msg.id}
@@ -377,20 +484,77 @@ export default function ChatWindow() {
             marginBottom: LAYOUT.messageGap,
           }}
         >
-          <div
-            style={{
-              maxWidth: LAYOUT.userMaxWidth,
-              background: 'var(--brand-soft)',
-              border: '1px solid var(--brand-soft-hover)',
-              borderRadius: LAYOUT.borderRadius,
-              padding: '12px 16px',
-              color: 'var(--text-primary)',
-              fontSize: 14,
-              lineHeight: 1.6,
-              wordBreak: 'break-word',
-            }}
-          >
-            {msg.content}
+          <div style={{ maxWidth: LAYOUT.userMaxWidth, minWidth: 0 }}>
+            {editing ? (
+              <div
+                style={{
+                  background: 'var(--bg-subtle)',
+                  border: '1px solid var(--brand-soft-hover)',
+                  borderRadius: LAYOUT.borderRadius,
+                  padding: 10,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                }}
+              >
+                <Input.TextArea
+                  value={editingText}
+                  onChange={(e) => setEditingText(e.target.value)}
+                  autoSize={{ minRows: 1, maxRows: 6 }}
+                  autoFocus
+                />
+                <Space size={8} style={{ justifyContent: 'flex-end' }}>
+                  <Button size="small" onClick={() => setEditingId(null)}>
+                    取消
+                  </Button>
+                  <Button
+                    size="small"
+                    type="primary"
+                    disabled={!editingText.trim()}
+                    onClick={() => {
+                      handleEditMessage(msg, editingText)
+                      setEditingId(null)
+                    }}
+                  >
+                    发送
+                  </Button>
+                </Space>
+              </div>
+            ) : (
+              <>
+                <div
+                  style={{
+                    background: 'var(--brand-soft)',
+                    border: '1px solid var(--brand-soft-hover)',
+                    borderRadius: LAYOUT.borderRadius,
+                    padding: '12px 16px',
+                    color: 'var(--text-primary)',
+                    fontSize: 14,
+                    lineHeight: 1.6,
+                    wordBreak: 'break-word',
+                  }}
+                >
+                  {msg.content}
+                </div>
+                {/* 编辑入口: 仅最后一条用户消息且非流式中 (编辑 = 截断重发) */}
+                {isLast && !isStreaming && (
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 4 }}>
+                    <Button
+                      type="text"
+                      size="small"
+                      icon={<EditOutlined />}
+                      style={{ fontSize: 11, color: 'var(--text-tertiary)', padding: '0 4px', height: 20 }}
+                      onClick={() => {
+                        setEditingId(msg.id)
+                        setEditingText(msg.content)
+                      }}
+                    >
+                      编辑
+                    </Button>
+                  </div>
+                )}
+              </>
+            )}
           </div>
           {avatar}
         </div>
@@ -427,13 +591,11 @@ export default function ChatWindow() {
             <ThinkingBlock steps={thinkingSteps} isStreaming={isStreaming} />
           )}
 
-          {/* 宽文档式回答: 无卡片边框, 直接排版 */}
-          <div
-            className="markdown-body"
-            style={{ color: 'var(--text-primary)' }}
-          >
-            <XMarkdown>{String(msg.content ?? '')}</XMarkdown>
-          </div>
+          {/* 宽文档式回答: memo 化 — 流式时历史消息不重渲染 */}
+          <MemoMarkdown content={String(msg.content ?? '')} />
+
+          {/* 引用来源 (Phase 4/5): 最后一条 AI 消息 + 有检索来源时展示 */}
+          {isLast && !isUser && sources.length > 0 && <SourcesPanel sources={sources} />}
 
           {/* 操作按钮: 流式结束后展示 */}
           {msg.content && !isStreaming && (
@@ -505,7 +667,7 @@ export default function ChatWindow() {
 
   // 有消息 — 宽文档列表
   return (
-    <div ref={scrollRef} style={{ height: '100%', overflow: 'auto' }}>
+    <div ref={scrollRef} onScroll={handleScroll} style={{ height: '100%', overflow: 'auto' }}>
       <div
         style={{
           maxWidth: LAYOUT.chatMaxWidth,
