@@ -38,17 +38,30 @@ async def lifespan(app: FastAPI):
     关闭时:
       - 清理资源（连接池等）
     """
-    # 启动
-    data_dir = Path("./data")
-    data_dir.mkdir(exist_ok=True)
-    
-    chroma_dir = Path(settings.CHROMA_PERSIST_DIR)
-    chroma_dir.mkdir(parents=True, exist_ok=True)
-    
+    # 启动 (dev 分支: 所有数据目录改 D 盘, 业务代码在项目里, 数据在 D 盘)
+    for d in (
+        Path(settings.SQLITE_PATH).parent,
+        Path(settings.UPLOAD_DIR),
+        Path(settings.MODELS_DIR),
+    ):
+        d.mkdir(parents=True, exist_ok=True)
+
+    # ⚠️ 安全 (P0-03): JWT Secret Key 启动时强制校验 (fail-fast)
+    #   - 防止生产环境用默认 dev 密钥 → 攻击者可伪造任意 admin token
+    try:
+        from app.auth.jwt_handler import _get_secret_key
+        secret = _get_secret_key()
+        print(f"[VRstaff] JWT SECRET_KEY 校验通过 (长度={len(secret)})")
+    except RuntimeError as e:
+        print(f"[VRstaff] [FAIL] JWT_SECRET_KEY 校验失败: {e}")
+        raise  # 启动失败, 拒绝服务
+
     print(f"[VRstaff] 服务启动 -> http://{settings.HOST}:{settings.PORT}")
     print(f"[VRstaff] Neo4j -> {settings.NEO4J_URI}")
-    print(f"[VRstaff] ChromaDB -> {settings.CHROMA_PERSIST_DIR}")
+    print(f"[VRstaff] Milvus -> {settings.MILVUS_HOST}:{settings.MILVUS_PORT}  collection={settings.MILVUS_COLLECTION}")
+    print(f"[VRstaff] 模型目录 -> {settings.MODELS_DIR}")
     print(f"[VRstaff] SQLite -> {settings.SQLITE_PATH}")
+    print(f"[VRstaff] 上传目录 -> {settings.UPLOAD_DIR}")
 
     # ⭐ 启动时自动初始化角色/权限/管理员账号
     try:
@@ -60,6 +73,14 @@ async def lifespan(app: FastAPI):
             print("[VRstaff] admin 已存在, 跳过 seed")
     except Exception as e:
         print(f"[VRstaff] seed_initial_admin 失败 (非致命): {e}")
+
+    # 启动时确保 documents 表存在，避免 dashboard/stats 在空库时 500
+    try:
+        from app.ingestion.ingest import _ensure_documents_table
+        _ensure_documents_table()
+        print("[VRstaff] documents 表已就绪")
+    except Exception as e:
+        print(f"[VRstaff] documents 表初始化失败 (非致命): {e}")
 
     yield
     
@@ -123,10 +144,10 @@ async def health_check():
 
     chroma_status = "connected"
     try:
-        # 复用 ChromaStore 单例：直接 PersistentClient 会因 Settings 不同
-        # 与 chroma_store 冲突（"already exists with different settings"）
+        # dev 分支: ChromaStore 实际是 MilvusStore, 用 health_check() 探测
         from app.retrieval.chroma_store import get_chroma_store
-        get_chroma_store().client.heartbeat()
+        if not get_chroma_store().health_check():
+            chroma_status = "error: unreachable"
     except Exception as e:
         chroma_status = f"error: {type(e).__name__}"
 
@@ -141,7 +162,7 @@ async def health_check():
     return {
         "status": overall,
         "neo4j": neo4j_status,
-        "chromadb": chroma_status,
+        "milvus": chroma_status,
         "llm": llm_status,
     }
 
@@ -154,6 +175,7 @@ from app.api import auth as auth_api
 from app.api import admin as admin_api
 from app.api import extensions as extensions_api
 from app.api import dashboard as dashboard_api
+from app.api import traces as traces_api
 app.include_router(chat.router)
 app.include_router(conversation.router)
 app.include_router(feedback.router)
@@ -164,6 +186,7 @@ app.include_router(auth_api.router)
 app.include_router(admin_api.router)
 app.include_router(extensions_api.router)
 app.include_router(dashboard_api.router)
+app.include_router(traces_api.router)
 
 
 # ============================================================

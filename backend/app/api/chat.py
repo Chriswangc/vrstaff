@@ -245,15 +245,33 @@ async def _stream_response(
     try:
         graph = get_graph()
 
+        # ⚠️ fake graph (MagicMock) 会自动生成任意属性 — checkpointer 判定
+        # 必须先过 isinstance(CompiledStateGraph), 否则测试替身被误判为
+        # 带 checkpoint 的生产图 (真实踩坑: HITL 分支吞掉了收尾事件)
+        from langgraph.graph.state import CompiledStateGraph
+        _is_real_graph = isinstance(graph, CompiledStateGraph)
+
         # 多轮对话记忆 (Phase 3 重构):
         # 生产图带 SqliteSaver checkpointer, thread_id=conversation_id,
         # 历史由 checkpoint 承载 — 输入只放本轮新消息 (add_messages
         # reducer 自动追加), 不再注入前端回传的 history (避免重复)。
         # history 注入逻辑保留: 仅当图没有 checkpointer 时使用 (测试/兼容)。
-        _has_checkpointer = getattr(graph, "checkpointer", None) is not None
-        langgraph_config = {
-            "configurable": {"thread_id": conversation_id}
-        } if _has_checkpointer else None
+        _has_checkpointer = _is_real_graph and getattr(graph, "checkpointer", None) is not None
+
+        # Phase 4: TraceCallbackHandler 挂进运行 config — 节点/LLM/工具的
+        # 耗时与 token 用量自动入库, 业务代码零侵入
+        trace_handler = None
+        langgraph_config = None
+        if _has_checkpointer:
+            try:
+                from app.observability.tracer import TraceCallbackHandler
+                trace_handler = TraceCallbackHandler(thread_id=conversation_id)
+            except Exception:
+                trace_handler = None
+            langgraph_config = {
+                "configurable": {"thread_id": conversation_id},
+                **({"callbacks": [trace_handler]} if trace_handler else {}),
+            }
 
         # ---- Phase 3 HITL: 会话挂起中 → Command(resume) 恢复执行 ----
         resume_mode = False
@@ -301,6 +319,7 @@ async def _stream_response(
         final_answer = ""
         role_info = ROLE_MAP["general"]
         streamed_parts: list[str] = []  # 已实时推送的 token (Phase 1 真流式)
+        sources_acc: list[dict] = []    # 引用溯源 (Phase 4): 检索 chunk 来源
 
         # 1. 思考开始
         yield _sse({"type": "thinking_start"})
@@ -319,6 +338,17 @@ async def _stream_response(
             node_output = payload
             step_meta = STEP_INFO.get(node_name, {"label": node_name, "desc": ""})
             step_data = _build_step_payload(node_name, node_output)
+
+            # Phase 4 引用溯源: 检索节点的 merged 带来源元数据 → 收集
+            retrieval = (node_output or {}).get("retrieval_results") or {}
+            for item in (retrieval.get("merged") or [])[:5]:
+                if not item.get("content"):
+                    continue
+                sources_acc.append({
+                    "title": (item.get("title") or item.get("source") or "知识片段")[:80],
+                    "source": item.get("source") or "",
+                    "score": round(float(item.get("score") or item.get("rerank_score") or 0), 4),
+                })
 
             # 意图识别 → 推送角色
             if node_name == "intent_recognition":
@@ -388,6 +418,14 @@ async def _stream_response(
 
         # 3. 思考结束
         yield _sse({"type": "thinking_end"})
+
+        # 3.5 Phase 4: 引用溯源 — 检索来源下发 (前端渲染引用角标/来源卡片)
+        if sources_acc:
+            yield _sse({
+                "type": "sources",
+                "sources": sources_acc[:5],
+                "conversation_id": conversation_id,
+            })
 
         # 4. 收尾: 补发未被实时流覆盖的内容
         #    实时 token 只覆盖 LLM 原始输出; safety 合规层会在其后追加
