@@ -1,360 +1,317 @@
-# VRstaff — 企业知识库智能助手
+<div align="center">
 
-基于 SDD（Specification-Driven Development）方法论构建的**企业内部知识库**智能助手 Agent 系统。面向公司内部技术团队，聚焦三大高频需求：**系统故障排查**（错误码 / 排查步骤 / 应急预案）、**业务流程了解**（订单支付 / 权限申请 / 灰度发布）、**工单服务**（提交 / 进度 / 时效）。
+# VRstaff
 
-> 本项目是一个**学习型 Agent 应用全栈参考实现**：多 Agent 编排、GraphRAG 三路混合检索、LLM 流式输出、安全合规规则引擎、评估门禁，所有模块均带中文设计注释。骨架（~80% 代码）可复用至任意垂直领域，只需替换领域数据与 Prompt。
+**企业级 Agent + RAG 学习项目** · LangGraph 1.x Supervisor 多智能体
 
----
+[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
+[![LangGraph 1.x](https://img.shields.io/badge/langgraph-1.x-00C4B3.svg)](https://github.com/langchain-ai/langgraph)
+[![Tests](https://img.shields.io/badge/tests-761%20passed-success)](./backend/tests)
+[![L0~L4](https://img.shields.io/badge/levels-L0~L4-blueviolet)](./LEARN.md)
+[![TDD](https://img.shields.io/badge/methodology-TDD-red)](./CONTRIBUTING.md)
 
-## 一、技术栈架构
+[项目简介](#-项目简介) · [快速开始](#-快速开始) · [学习路线](#-学习路线) · [架构](#-架构) · [面试备战](#-面试备战) · [贡献](#-贡献)
 
-### 1.1 四层架构总览
-
-```
-┌───────────────────────────────────────────────────────────┐
-│  Frontend     React 18 + Ant Design 5 + Zustand + Vite    │
-│               SSE 流式对话 · 思考过程时间线 · 多角色徽章     │
-├───────────────────────────────────────────────────────────┤
-│  API Layer    FastAPI + Uvicorn                            │
-│               POST /api/chat (SSE) · 对话历史 · 反馈        │
-├───────────────────────────────────────────────────────────┤
-│  Agent Layer  LangGraph StateGraph（9 Agent）              │
-│               意图识别 → 6 路条件路由 → 安全强制收敛 → 融合  │
-├───────────────────────────────────────────────────────────┤
-│  Data Layer                                                │
-│  ├─ Infinity (Docker)   bge-m3 嵌入 + bge-reranker 重排    │
-│  ├─ ChromaDB (嵌入式)   faqs 集合 + documents 集合（导入）   │
-│  ├─ BM25 (进程内)       rank_bm25 + jieba 关键词检索        │
-│  ├─ Neo4j (Docker)      知识图谱 8 节点 / 12 关系           │
-│  └─ SQLite (本地文件)    对话历史                           │
-└───────────────────────────────────────────────────────────┘
-```
-
-### 1.2 三路混合检索流水线（GraphRAG 升级版）
-
-```
-用户问题
-   ├─ 向量召回: Infinity(bge-m3) → ChromaDB 语义检索 top-10
-   ├─ BM25 召回: jieba 分词 → rank_bm25 关键词匹配 top-10
-   │        ↓
-   │   RRF 融合 (Reciprocal Rank Fusion, k=60) → top-10
-   │        ↓
-   │   重排: Infinity(bge-reranker cross-encoder) → top-5
-   │        ↓
-   └─ 图谱补充: Neo4j 邻居关系扩展（去重追加）
-             ↓
-        LLM 上下文 → DeepSeek 生成回答
-```
-
-**为什么三路？** 向量管"意思像"（网关≈gateway）、BM25 管"字面命中"（错误码 ERR-SYS5001）、图谱管"关系推理"（支付网关→HAS_FEATURE→支付回调）。三者互补，覆盖各类 query 类型。
-
-**优雅降级**：任一路故障不中断——Infinity 挂了走纯 BM25、重排挂了保持 RRF 顺序、图谱挂了跳过补充。
-
-### 1.3 Agent 编排（9 Agent / 6 意图）
-
-```
-意图识别 (IntentRecognition)
-   ├─ knowledge  → 知识管家 → ┐
-   ├─ business   → 业务专家 → │
-   ├─ troubleshoot → IT工程师 → ├─ 全部强制收敛 → 安全审核 → 答案融合
-   ├─ claim      → 工单专员 → ┘       (纯规则引擎)    (统一输出)
-   ├─ transfer   → 直接融合（转人工确认）
-   └─ general    → 小助手 → 融合（跳过安全检查）
-```
-
-### 1.4 安全合规规则引擎（4 条，纯规则非 LLM）
-
-| 规则 | 触发条件 | 动作 |
-|------|---------|------|
-| 信息声明 | 所有业务回答 | 追加"以最新技术文档为准" |
-| 工单时效 | claim 意图 | 追加 P1 4h / P2 8h / 普通 2 工作日 |
-| 敏感信息脱敏 | 手机号/身份证/银行卡 | 正则打码（如 138\*\*\*\*5678） |
-| 保密提示 | 内部系统/架构/密钥等关键词 | 追加"内部资料不得外传" |
-
-### 1.5 技术栈清单
-
-| 层级 | 技术 | 选型理由 |
-|------|------|---------|
-| 前端 | React 18 + TypeScript + Vite | 组件生态成熟，类型安全 |
-| UI 组件库 | Ant Design 5 | 国内企业最主流 |
-| 状态管理 | Zustand | 轻量无样板代码，hook 风格 |
-| 后端 | Python 3.11 + FastAPI | 异步高性能，原生 SSE |
-| Agent 编排 | LangGraph StateGraph | 条件路由 + 强制收敛点 |
-| LLM | DeepSeek API | 便宜、中文好、OpenAI 兼容 |
-| 嵌入模型 | BGE-M3（1024 维） | 中文 SOTA，开源免费 |
-| 重排模型 | BGE-reranker-v2-m3 | cross-encoder 精排 |
-| 模型服务 | Infinity（Docker） | 一容器托管嵌入+重排，OpenAI 兼容 API |
-| 向量库 | ChromaDB（嵌入式） | 零配置，pip 即用 |
-| 关键词检索 | rank_bm25 + jieba | 纯 CPU 词法算法，<1ms 查询 |
-| 文档解析 | pypdf + python-docx | 文档导入的 PDF/DOCX 文本提取，零系统依赖 |
-| 图可视化 | AntV G6 v5（d3-force）| 力导向图渲染，节点交互开箱即用 |
-| 图数据库 | Neo4j 5.x（Docker） | 知识图谱标准选型 |
-| 持久化 | SQLite | 对话历史零配置 |
-| 评估 | RAGAS + 48 条金标集 | 4 层自动化评估 + CI 门禁 |
+</div>
 
 ---
 
-## 二、主要功能
+## 📖 项目简介
 
-### 2.1 六大对话场景（多角色客服）
+VRstaff 是一个面向 **2026 企业级 Agent + RAG** 的学习与面试准备项目。
 
-| 场景 | 意图 | 客服角色 | 典型问法 |
-|------|------|---------|---------|
-| 知识查询 | knowledge | 知识管家（知）| "支付网关有哪些核心功能？" |
-| 业务流程 | business | 业务专家（业）| "订单支付流程是怎样的？" |
-| 故障排查 | troubleshoot | IT工程师（技）| "支付网关报 ERR-SYS5001 怎么处理？" |
-| 工单服务 | claim | 工单专员（单）| "工单 TKT-2024001 处理得怎么样了？" |
-| 转人工 | transfer | 接线员（线）| "转人工" |
-| 闲聊 | general | 小助手（助）| "你好" |
+- **L0 工业基线**:LangGraph **Supervisor 多智能体**系统——LLM 用 function calling 语义调度 4 个专业 subagent,带 **AsyncSqliteSaver 多轮记忆**、**interrupt 真 human-in-the-loop** 故障诊断、**五路混合检索**、**MCP 工具生态**、**真流式 SSE**、**自建 trace 可观测**、**引用溯源**与权限纵深防御,可直接运行作为"工业参考"。
+- **L1-L4 课程**:28 个 vertical slice demos,按 **TDD(Red → Green → Refactor)** 实施,覆盖 LangChain LCEL/Runnable/Pydantic、LangGraph ReAct/Plan-and-Solve/Self-Reflect/Checkpoint、Agentic RAG、Multi-Agent Supervisor、缓存/限流/可观测/安全等企业生产核心能力。
 
-**角色动态切换**：意图识别后自动路由到对应角色，顶部栏和消息气泡实时显示当前服务角色（徽章 + 角色名 + 品牌色）。
+### 适用人群
 
-### 2.2 思考过程可视化
+- 🎯 AI 应用开发 / RAG 工程 / 智能体开发岗求职者
+- 📚 想系统学习 LangChain/LangGraph 技术栈的开发者
+- 🏗️ 想搭建可落地企业 RAG 系统的工程师
 
-回答生成前，实时展示 Agent 管线各步骤执行进度：
+### 核心亮点
 
-```
-✓ 意图识别    → IT工程师
-✓ 信息提取    → 支付网关、ERR-SYS5001
-✓ 故障匹配    → 3 条结果
-✓ 安全审核    → 已添加声明
-⟳ 组织回复...
-```
-
-每步附带结果数据（意图→角色、抽取实体、检索条数），思考中自动展开、完成后自动折叠（可手动展开回顾）。
-
-### 2.3 流式对话体验
-
-- SSE（Server-Sent Events）逐 token 推送，打字机效果
-- Markdown 渲染（表格/代码块/列表，remark-gfm）
-- 对话历史侧边栏，刷新不丢（SQLite 持久化 + 按需加载）
-
-### 2.4 企业级知识库数据
-
-| 数据 | 数量 | 内容 |
-|------|------|------|
-| 内部系统 | 20 | 订单中心/支付网关/用户中心/消息队列/CI-CD 等 |
-| FAQ | 38 | 故障排查 16 / 业务流程 14 / 工单 8 |
-| 错误码 | 15 | ERR-AUTH/API/DB/NET/SYS 五族 |
-| 运维制度 | 10 | 发布管理/值班/应急预案/权限流程等 |
-| 图谱关系 | 53+ | 产品↔功能↔错误码↔FAQ↔制度↔团队 |
-
-### 2.5 评估门禁（SDD 质量保障）
-
-48 条黄金评估集 × 4 层自动化评估：
-
-| 层级 | 方法 | 门禁指标 |
-|------|------|---------|
-| L1 规则 | 硬编码检查 | 信息声明覆盖率 = 100%（一票否决）|
-| L2 参考 | 精确匹配 | 意图准确率 ≥ 95% |
-| L3 RAGAS | RAG 框架 | 忠实度 / 相关性 / 召回率 |
-| L4 LLM Judge | LLM 评分 | 综合得分 ≥ 0.85 |
-
-```bash
-cd backend
-python -m app.evaluation.runner --dry-run   # 只验结构
-python -m app.evaluation.runner --limit 5   # 快速冒烟
-python -m app.evaluation.runner             # 全量评估（CI 门禁）
-```
-
-### 2.6 文档导入
-
-上传 PDF / DOCX / MD / TXT 文档（≤20MB），一条流水线自动沉淀为可检索知识：
-
-```
-上传 → 解析 → 分块 → 向量化入 ChromaDB（全部块）
-                         ↓
-              LLM 实体抽取（前 8 块）→ Neo4j 图谱写入
-                         ↓
-                    BM25 索引重建
-```
-
-- 导入后即可在对话中被向量 / BM25 检索，来源标记"导入文档"
-- 图谱新增 Document 节点 + MENTIONS 关系，实体按 name+label 融合
-- 同名文档重复导入自动幂等（先删旧再导新）
-- LLM 抽取失败自动降级为"仅向量化"（status=partial），导入不中断
-
-### 2.7 知识图谱可视化
-
-- AntV G6 v5 力导向图展示全图谱（节点上限 300），9 类节点彩色图例（Document 为粉色）
-- 点击节点弹出抽屉：节点属性 + 出边/入边邻居列表
-- 一键适应画布 / 刷新；随文档导入图谱实时"长"出新节点
+- ✅ **Supervisor 多智能体编排**(LLM bind_tools 语义调度 subagent,静态意图映射降级;安全合规层强制收敛不可绕过)
+- ✅ **真 human-in-the-loop**(LangGraph `interrupt()` 挂图等用户补充取证,`Command(resume)` 恢复——不是字符串标记的模拟)
+- ✅ **真流式 SSE**(`astream_events` 逐 token 推送,TTFT = LLM 首个 token,而非整节点跑完的假打字机)
+- ✅ **Durable execution**(AsyncSqliteSaver checkpointer,thread_id=会话,多轮记忆服务端承载)
+- ✅ **MCP 工具生态**(tools/list 动态发现 → JSON Schema 转 pydantic → StructuredTool;检索源/工具源双身份)
+- ✅ **五路混合检索**(向量 + BM25 + 知识图谱 + 外部知识库 + MCP/API 扩展源 → RRF 融合 → cross-encoder 重排)
+- ✅ **自建轻量可观测**(callback 采集节点/LLM/工具 span 入 SQLite,耗时/token/错误率聚合——FinOps for Agents)
+- ✅ **引用溯源**(检索 chunk 来源随 SSE 下发,前端来源面板)
+- ✅ **5 层渐进课程**(L0 工业基线 → L4 高阶生产,TDD 严格实施)
+- ✅ **可直接写简历 / 上面试**(761 后端测试 + 48 条黄金集 CI 门禁)
 
 ---
 
-## 三、启动方式
+## 🚀 快速开始
 
 ### 前置要求
 
-| 依赖 | 版本 | 用途 |
-|------|------|------|
-| Docker Desktop | 任意近期版本 | Neo4j + Infinity 容器 |
-| Git for Windows | 任意（Windows 必需）| 运行 start.sh |
-| Python | 3.11+ | 后端 |
-| Node.js | 18+ | 前端 |
-| 磁盘空间 | ~10GB | 模型 4.5GB + 镜像 14GB |
+- Python 3.11+
+- Node.js 18+
+- Docker(Neo4j 5.x + Milvus 3.x)
+- DeepSeek API Key
+- Git
 
-**首次启动耗时预估**：模型下载 ~10 分钟 + 镜像拉取 ~10 分钟 + 依赖安装 ~5 分钟 ≈ **25-30 分钟**（仅首次，之后 <2 分钟）。
-
-### 方式一：一键启动（推荐）
+### 一键启动(推荐)
 
 ```bash
-# Git Bash 中运行（Windows 可直接双击 start.bat）
-./start.sh
-```
+# 1. 克隆仓库
+git clone <repo-url>
+cd VRstaff
 
-自动完成：环境检查 → Neo4j 容器 → 模型下载（首次，ModelScope，自动跳过已下载）→ Infinity 容器（跳过预热，90 秒就绪）→ Python venv + 依赖（清华源）→ 数据导入（已导过自动跳过）→ 后端 → 前端。
-
-```bash
-./start.sh stop           # 停止全部
-./start.sh status         # 查看运行状态
-./start.sh logs backend   # 跟踪后端日志（frontend/infinity 同理）
-./start.sh seed           # 重新导入图谱+向量+BM25 索引
-```
-
-### 方式二：手动分步启动
-
-```bash
-# 1. 配置
+# 2. 配置环境(必须)
 cp backend/.env.example backend/.env
-# 编辑 .env 填入 DEEPSEEK_API_KEY（必填）
+# 编辑 backend/.env,至少填写:
+#   DEEPSEEK_API_KEY=sk-xxx                  # DeepSeek API Key
+#   JWT_SECRET_KEY=<python -c "import secrets;print(secrets.token_urlsafe(32))">
+#                                            # ≥32 字节,启动时强制校验
 
-# 2. 下载模型（首次，~4.5GB，ModelScope）
-cd backend && python scripts/download_models.py
+# 3. 启动全部(Neo4j + Milvus → 本地模型下载(首次,约 4.5GB) → seed → 后端 + 前端)
+./start.sh            # Windows: 双击 start.bat 或 cmd 下运行
 
-# 3. 启动容器（Neo4j + Infinity）
-cd ../docker && docker-compose up -d
-
-# 4. 安装后端依赖 + 导入数据
-cd ../backend
-python -m venv .venv
-.venv/Scripts/python -m pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
-.venv/Scripts/python -m data.seed_data
-
-# 5. 启动后端
-.venv/Scripts/python -m app.main
-
-# 6. 启动前端（新终端）
-cd ../frontend && npm install && npm run dev
+# 4. 浏览器访问
+# - 前端:http://localhost:5173
+# - 后端 API:http://localhost:8000/docs
 ```
 
-### 访问入口
+### 手动启动
 
-| 服务 | 地址 |
-|------|------|
-| 前端对话界面 | http://localhost:3000 |
-| 后端 API | http://localhost:8000/api/health |
-| Neo4j 浏览器 | http://localhost:7474（neo4j/password）|
-| Infinity 嵌入/重排 | http://localhost:7997/health |
+```bash
+# 后端
+cd backend
+pip install -r requirements.txt
+python -m app.main
 
-### 常见问题（Windows）
+# 前端(另一个终端)
+cd frontend
+npm install
+npm run dev
+```
 
-| 问题 | 原因与解决 |
-|------|-----------|
-| start.bat 双击闪退 | 已修复（纯 ASCII + 显式定位 Git Bash）。若仍无反应，检查是否安装 Git for Windows |
-| docker pull 报 credentials 错误 | start.sh 已内置绕过（临时 DOCKER_CONFIG 剥离 credsStore）|
-| Infinity 健康检查等很久 | 已加 `--no-model-warmup`，90 秒就绪；CPU 首次加载权重仍需 ~1 分钟 |
-| pip 安装慢/失败 | 默认已用清华源；可设 `PIP_INDEX_URL` 环境变量覆盖 |
-| requirements.txt 编码报错 | 已改纯 ASCII（Windows pip 按 GBK 读 requirements）|
+### 运行测试
+
+```bash
+# 全部测试(761 passed,生产链路 + L1-L4 课程)
+cd backend
+pytest tests/ -q
+
+# 仅 L1-L4 课程(纯 mock,无需基础设施与 API Key)
+pytest tests/learn_l1 tests/learn_l2 tests/learn_l3 tests/learn_l4 -q
+
+# 黄金评估集(48 条,LLM 依赖有效 API Key)
+python -m app.evaluation.runner --dry-run    # 只验结构
+python -m app.evaluation.runner --limit 5    # 快速冒烟
+```
+
+或者使用 Makefile:
+
+```bash
+make help              # 查看所有可用命令
+make test              # 跑全部测试
+make test-learn        # 仅跑 L1-L4
+make lint              # ruff 检查
+make test-cov          # 测试 + 覆盖率
+```
 
 ---
 
-## 四、项目结构
+## 📚 学习路线
+
+```
+L0 工业基线(已有)  →  L1 LangChain 筑基  →  L2 生产 RAG  →  L3 LangGraph 单 Agent  →  L4 高阶生产
+   Supervisor 多智能体     LCEL + Runnable         多级切片 + 混合检索    ReAct + Plan-and-Solve       Agentic RAG + Multi-Agent
+   checkpoint + HITL       Pydantic + Loader       Rerank + Reorder       Checkpoint + 防护             缓存 + 限流 + 可观测
+```
+
+| 级别 | 主题 | Demo 数 | 状态 |
+|------|------|---------|------|
+| **L0** | 工业基线(Supervisor / checkpoint / HITL / 真流式 / 工具生态) | — | ✅ |
+| **L1** | LangChain 核心筑基(LCEL/Runnable/Pydantic/Loader) | 6 | ✅ |
+| **L2** | 生产级 RAG 全链路(切片/Retriever/Rerank/Reorder) | 7 | ✅ |
+| **L3** | LangGraph 单智能体(StateGraph/ReAct/Plan/Self-Reflect/Checkpoint/Loop/Streaming) | 8 | ✅ |
+| **L4** | 高阶生产(Agentic RAG/Multi-Agent/缓存/限流/可观测/安全) | 7 | ✅ |
+
+**总计:28 个 demos,全部按 TDD vertical slicing 实施**
+
+📖 完整学习路线详见 **[LEARN.md](./LEARN.md)**
+🎯 面试考点速查详见 **[docs/learning/interview-qa.md](./docs/learning/interview-qa.md)**
+📚 术语表详见 **[docs/learning/glossary.md](./docs/learning/glossary.md)**
+
+---
+
+## 🏗️ 架构
+
+### 四层架构
+
+```
+┌────────────────────────────────────────────────────────────────┐
+│  Frontend      React 18 + Ant Design 5 + @ant-design/x + Zustand│
+│  SSE 真流式 · 引用来源面板 · 停止/截断重发/编辑 · 思考过程时间线    │
+├────────────────────────────────────────────────────────────────┤
+│  API Layer     FastAPI + Uvicorn                                │
+│  POST /api/chat (SSE) · traces(可观测) · traces 溯源 · 文档 · 大盘│
+├────────────────────────────────────────────────────────────────┤
+│  Agent Layer   LangGraph 1.x Supervisor 图 (10 节点)             │
+│                                                                │
+│  intent ──→ entity ──→ supervisor (LLM bind_tools 调度)          │
+│                ├─→ knowledge_agent ──┐                          │
+│                ├─→ business_agent  ──┤                          │
+│                ├─→ troubleshooting ──┼→ diagnostic_gate ─┐      │
+│                ├─→ claim_agent     ──┤                   │      │
+│                └─→ 直接作答 ──────────────────────────────┤      │
+│                                      safety_compliance ←┘(强制收敛)│
+│                                                ↓                │
+│                                          answer_fusion → END    │
+│                                                                │
+│  ⭐ AsyncSqliteSaver checkpointer (thread_id=会话, 多轮记忆)      │
+│  ⭐ interrupt() 真 HITL: 诊断等用户贴日志 → 挂起 → resume 恢复     │
+├────────────────────────────────────────────────────────────────┤
+│  Data Layer                                                     │
+│  ├─ Milvus 3.x          向量检索(faqs + documents, 权限元数据下推)│
+│  ├─ 本地 bge 模型        bge-m3 嵌入 + bge-reranker 重排(进程内)  │
+│  ├─ BM25 (进程内)       rank_bm25 + jieba 关键词检索             │
+│  ├─ Neo4j 5.x (Docker)  知识图谱(EntityLink → 多跳扩展)          │
+│  ├─ WeKnora / MCP       外部知识库 + MCP 工具服务器              │
+│  └─ SQLite              对话历史 + agent_traces(可观测) + checkpoint│
+└────────────────────────────────────────────────────────────────┘
+```
+
+**编排要点**(面试高频,详见 [docs/interview](./docs/interview)):
+
+- **Supervisor 语义调度**:每个 subagent 是一个 tool,LLM 读 description 选择;静态意图映射仅作降级;所有业务路径强制收敛安全合规层
+- **真流式**:`graph.astream_events(v2)` 监听 `on_chat_model_stream`,答案节点白名单过滤(intent/entity 元数据调用不推送)
+- **HITL**:中断点在独立幂等 gate 节点——LangGraph 恢复时重执行整个节点,拆出来业务节点(检索/LLM)不重跑
+- **工具生态**:`agents/tools/registry.py` 统一注册中心(builtin + MCP 动态发现),同名冲突 builtin 优先,MCP 服务器掉线优雅缺席
+
+### 项目结构
 
 ```
 VRstaff/
-├── start.sh / start.bat    # 一键启动（Windows 双击 start.bat）
-├── specs/                  # SDD 规约（需求 / Agent / 安全 / 登录与文档权限 / 48 条金标集）
-├── design/                 # SDD 设计（架构 / 知识图谱 Schema / API）
-├── models/                 # bge-m3 + bge-reranker（首次下载生成）
-├── backend/
+├── backend/                       # Python 后端
 │   ├── app/
-│   │   ├── agents/         # 9 个 Agent（单文件单职责）
-│   │   ├── graph/          # LangGraph State + 6 路条件路由
-│   │   ├── kg/             # Neo4j Schema / 建图 / 查询模板
-│   │   ├── retrieval/      # 三路混合检索（graph_rag/bm25/reranker/chroma_store）
-│   │   ├── ingestion/      # 文档导入流水线（解析/分块/向量化/LLM 实体抽取）
-│   │   ├── api/            # FastAPI SSE 对话 + 对话历史 + 文档/图谱 API
-│   │   ├── evaluation/     # 4 层评估 + Runner
-│   │   └── utils/          # LLM 封装 / Infinity 客户端 / 脱敏
-│   ├── data/mock/          # 领域数据（20 系统 / 38 FAQ / 15 错误码 / 10 制度）
-│   ├── data/seed_data.py   # 一键导入 Neo4j + ChromaDB + BM25
-│   ├── scripts/download_models.py
-│   └── tests/              # RRF/BM25/安全规则单测
-├── frontend/
+│   │   ├── agents/                # L0: 9 个工业 Agent
+│   │   │   └── tools/registry.py  # ⭐ 统一工具注册中心(builtin + MCP)
+│   │   ├── graph/                 # L0: supervisor.py(LLM 调度+诊断门) + router.py(checkpointer)
+│   │   ├── retrieval/             # L0: 检索基础设施 + mcp_client(MCP 发现/适配)
+│   │   ├── api/                   # L0: FastAPI 端点(chat SSE 真流式 / traces 可观测)
+│   │   ├── observability/         # ⭐ 自建 trace: TraceCallbackHandler + span 聚合
+│   │   ├── auth/ permissions/     # L0: 认证 + 权限(检索层过滤)
+│   │   ├── evaluation/            # L0: 黄金评估集(48 条) + CI 门禁
+│   │   ├── ingestion/             # L0: 文档导入
+│   │   ├── utils/                 # L0: LLM 封装(streaming) / 嵌入重排 / structlog
+│   │   └── learn/                 # ⭐ L1-L4 学习课程 (28 demos)
+│   │       ├── l1_langchain_basics/   # 6 demos
+│   │       ├── l2_rag_pipeline/        # 7 demos
+│   │       ├── l3_single_agent/        # 8 demos
+│   │       └── l4_advanced/            # 7 demos
+│   ├── data/                      # mock 数据 + SQLite + BM25 索引
+│   ├── tests/                     # 761 tests(L0 + learn_l1/2/3/4/)
+│   ├── scripts/                   # 运维脚本(dev/data)
+│   └── requirements.txt           # LangGraph 1.x / LangChain 1.x / MCP SDK
+├── frontend/                      # React 前端
 │   └── src/
-│       ├── components/     # 8 个 React 组件（含 DocumentManager / GraphView）
-│       ├── stores/         # Zustand（chat / conversation / documents）
-│       └── api/            # fetch 封装（chat / documents / graph）
-└── docker/docker-compose.yml  # Neo4j + Infinity + backend + frontend
+│       ├── components/            # ChatWindow(溯源/可控性) / DashboardView / GraphView
+│       ├── api/ stores/ styles/   # tokens.css 设计系统(暗色模式) / Outfit 字体
+│       └── App.tsx
+├── docs/
+│   ├── README.md                  # 文档总入口
+│   ├── interview/                 # ⭐ 面试作战手册 + 5 篇考点深讲(带代码行号对照)
+│   └── learning/
+│       ├── interview-qa.md        # 面试采分点速查
+│       └── glossary.md            # LangChain/LangGraph 术语表
+├── specs/ design/                 # 规约 + 设计文档
+├── docker/                        # docker-compose(Neo4j + Milvus)
+├── .github/workflows/             # CI(测试 + lint + 文档审计)
+├── LEARN.md / AGENTS.md / CHANGELOG.md / LICENSE / CONTRIBUTING.md
+├── Makefile / pyproject.toml
+└── start.sh / start.bat           # 一键启动
 ```
 
 ---
 
-## 五、开发建议
+## 🛠️ 技术栈
 
-### 5.1 换领域（骨架复用）
-
-管线机制（LangGraph 编排 / 检索 / 安全层 / 评估框架）领域无关，换领域只需 8 步（详见 `AGENTS.md` 的 Checklist）：
-
-1. 替换 `data/mock/*.json` 四个数据文件
-2. 重写 `data/seed_data.py` 的实体与关系
-3. 改 `agents/*.py` 的 Prompt 文案（角色名 + few-shot 示例）
-4. 改 `api/chat.py` 的 `ROLE_MAP` + `STEP_INFO`
-5. 同步前端 `ThinkingProcess.tsx` + `stores/chat.ts` 角色映射（**三处必须一致**）
-6. 改 `agents/safety.py` 安全规则文案与关键词
-7. 如增减意图：改 `graph/router.py` 的 `agent_map`
-8. 重跑 `./start.sh seed` 重建图谱 + 向量 + BM25 索引
-
-### 5.2 关键约定（改代码前必读）
-
-| 约定 | 说明 |
+| 层级 | 技术 |
 |------|------|
-| 角色名三处同步 | `chat.py ROLE_MAP` ↔ `ThinkingProcess.tsx` ↔ `stores/chat.ts` |
-| seed 关系字符串精确匹配 | relations 引用的 FAQ question / 系统名必须与 mock JSON 完全一致 |
-| Neo4j 驱动是进程单例 | `get_neo4j_driver()` 全局复用，检索路径**不可** close() |
-| Infinity 客户端无状态 | 纯 HTTP 调用，天然线程安全 |
-| Zustand 闭包陷阱 | `create()` 后必须 `getState()` 重读，旧快照是脏的 |
-| 中文注释规范 | 每个模块顶部 docstring 说明"为什么这样设计" |
-
-### 5.3 本地开发工作流
-
-```bash
-# 后端热重载开发（改 Python 代码自动重启）
-cd backend && .venv/Scripts/python -m uvicorn app.main:app --reload --port 8000
-
-# 前端 vite 热更新（改 tsx 代码浏览器自动刷新）
-cd frontend && npm run dev
-
-# 跑单测（纯逻辑，不需要 Docker/模型）
-cd backend && .venv/Scripts/python -m pytest tests/ -v
-
-# 看知识图谱（Neo4j 浏览器执行）
-MATCH (n:Product)-[r:HAS_FEATURE]->(f:Feature) RETURN n, r, f LIMIT 50
-```
-
-### 5.4 性能调优方向
-
-| 瓶颈 | 现状（CPU）| 优化方向 |
-|------|-----------|---------|
-| 嵌入吞吐 | ~19 条/秒 | Infinity 加 `--device cuda`（有 GPU 时自动启用）|
-| 重排延迟 | 数百 ms/批 | 同上；或降低召回候选数 |
-| LLM 延迟 | DeepSeek API 网络 | 流式已缓解体感；可换本地 vLLM |
-| 首次启动 | 模型加载 ~1 分钟 | 保持容器常驻（`restart: unless-stopped` 已配）|
-
-### 5.5 深入阅读顺序（学习路径）
-
-1. `specs/agents-spec.md` — 9 Agent 职责与路由设计
-2. `specs/auth-permissions-spec.md` — 登录与文档权限规约（细粒度 RBAC + 检索侧推过滤 + 审计）
-3. `backend/app/graph/router.py` — LangGraph 编排核心（120 行看懂全流程）
-4. `backend/app/retrieval/graph_rag.py` — 三路混合检索 + RRF + 降级
-5. `backend/app/agents/safety.py` — 纯规则安全引擎（为什么不用 LLM 做安全）
-6. `backend/app/api/chat.py` — SSE 流式 + 思考步骤推送
-7. `frontend/src/stores/chat.ts` — Zustand SSE 消费
-8. `design/architecture.md` — 端到端数据流走读
+| LLM | DeepSeek API(OpenAI SDK 兼容, streaming + function calling) |
+| Agent 编排 | LangGraph 1.x(Supervisor / checkpointer / interrupt)+ LangChain 1.x |
+| 嵌入 | BGE-M3(本地 sentence-transformers 进程内加载) |
+| Reranker | bge-reranker-v2-m3(本地 FlagEmbedding 进程内加载) |
+| 关键词检索 | BM25 (rank_bm25 + jieba) |
+| 向量数据库 | Milvus 3.x(Docker) |
+| 图数据库 | Neo4j 5.x(Docker) |
+| 工具协议 | MCP SDK(tools/list 动态发现, stdio + HTTP) |
+| 后端 | Python 3.11 + FastAPI + structlog |
+| 前端 | React 18 + Ant Design 5 + @ant-design/x + Zustand + TypeScript + Vite |
+| 持久化 | SQLite(对话历史 + agent_traces + checkpoint)+ AsyncSqliteSaver |
+| 评估 | RAGAS(占位)+ 启发式规则引擎 + LLM Judge + 48 条黄金集 CI 门禁 |
+| 容器 | Docker Compose |
+| 代码质量 | ruff + pytest(761 tests)+ pre-commit |
+| 前端字体 | Outfit Variable + JetBrains Mono(自托管) |
 
 ---
 
-## License
+## 🎯 面试备战
 
-MIT（仅供学习参考）
+本项目的最大特色是**每个流行模式都有真实的工程落地与踩坑记录**:
+
+| 主题 | 文档 | 亮点 |
+|------|------|------|
+| 作战手册(自述/追问链/防守反击) | [docs/interview/README.md](./docs/interview/README.md) | 三版本项目自述 + 5 条追问链 |
+| LangGraph 版本演进 | [docs/interview/00_langgraph_version_evolution.md](./docs/interview/00_langgraph_version_evolution.md) | 0.2→1.2 升级实录与踩坑 |
+| 流式与结构化输出 | [docs/interview/01_streaming_and_structured_output.md](./docs/interview/01_streaming_and_structured_output.md) | 真流式判定标准 / replace 事件 |
+| MCP 与工具工程 | [docs/interview/02_mcp_and_tool_engineering.md](./docs/interview/02_mcp_and_tool_engineering.md) | 协议三原语 / schema 转换 / 四层安全 |
+| LangGraph 编排与多智能体 | [docs/interview/03_langgraph_supervisor_and_hitl.md](./docs/interview/03_langgraph_supervisor_and_hitl.md) | Supervisor 选型 / checkpoint / interrupt 全链路 |
+| RAG 全链路与可观测 | [docs/interview/04_rag_pipeline_and_observability.md](./docs/interview/04_rag_pipeline_and_observability.md) | 五路检索 / RAGAS 指标 / FinOps |
+| Agent 产品前端 | [docs/interview/05_agent_product_frontend.md](./docs/interview/05_agent_product_frontend.md) | 流式渲染性能 / 透明化产品化 |
+
+所有文档带 `文件:行号` 级代码对照——面试时可以直接指着真实代码讲。
+
+---
+
+## 🤝 贡献
+
+我们欢迎所有形式的贡献!
+
+- 📖 阅读 **[CONTRIBUTING.md](./CONTRIBUTING.md)** 了解贡献流程与代码规范
+- 🐛 用 **GitHub Issues** 报告 Bug
+- 💡 用 **GitHub Discussions** 讨论架构与学习路线
+- 🔧 提 **PR** 时严格遵循 **TDD(Red → Green → Refactor)** 流程
+- 🏗️ 新增 Agent 编排能力时遵循 **[AGENTS.md](./AGENTS.md)** 的关键约定(安全强制收敛 / AgentState schema 声明 / registry 唯一来源)
+
+### 行为准则
+
+本项目采用 [Contributor Covenant](https://www.contributor-covenant.org/) 行为准则。
+
+---
+
+## 📜 许可证
+
+本项目采用 **MIT License** — 详见 [LICENSE](./LICENSE)。
+
+---
+
+## 🙏 致谢
+
+- [LangChain](https://github.com/langchain-ai/langchain) — RAG 链路 + Agent 编排核心
+- [LangGraph](https://github.com/langchain-ai/langgraph) — 状态机驱动 Agent(durable execution)
+- [DeepSeek](https://www.deepseek.com/) — 大语言模型 API
+- [BAAI](https://github.com/FlagOpen/FlagEmbedding) — BGE-M3 / bge-reranker 模型
+- [MCP](https://modelcontextprotocol.io/) — 模型上下文协议
+
+---
+
+## 📞 联系
+
+- **GitHub Issues**: https://github.com/your-org/VRstaff/issues
+- **Discussions**: https://github.com/your-org/VRstaff/discussions
+
+<div align="center">
+
+**[⭐ Star](#) 如果这个项目对你有帮助**
+
+Made with ❤️ for the LangChain + LangGraph learning community
+
+</div>
