@@ -1,0 +1,330 @@
+﻿diff --git a/start.sh b/start.sh
+index 6965543..0c81477 100644
+--- a/start.sh
++++ b/start.sh
+@@ -73,7 +73,7 @@ LOG_DIR="$ROOT/logs"          # 日志目录
+ mkdir -p "$RUN_DIR" "$LOG_DIR"
+ 
+ NEO4J_CONTAINER="vrstaff-neo4j"
+-BACKEND_PORT=8000
++BACKEND_PORT=18000   # 8000 在 Windows/WSL2 上被 socket 权限锁，改高位端口
+ FRONTEND_PORT=3000
+ 
+ # ---------- 颜色输出 ----------
+@@ -87,10 +87,14 @@ err()  { echo -e "${RED}[FAIL]${NC} $1"; }
+ 
+ # docker compose v2 优先，回退 v1
+ compose() {
++    local compose_file
++    # MSYS 把 /c/... 传给 Windows 原生 docker.exe 时会拼成 C:\c\...，
++    # 用 cygpath 转换成 C:/... 形式的原生 Windows 路径
++    compose_file="$(cygpath -w "$ROOT/docker/docker-compose.yml")"
+     if docker compose version >/dev/null 2>&1; then
+-        docker compose -f "$ROOT/docker/docker-compose.yml" "$@"
++        docker compose -f "$compose_file" "$@"
+     else
+-        docker-compose -f "$ROOT/docker/docker-compose.yml" "$@"
++        docker-compose -f "$compose_file" "$@"
+     fi
+ }
+ 
+@@ -122,12 +126,19 @@ kill_pid() {
+     rm -f "$pidfile"
+ }
+ 
++# 静默检查 URL 是否返回 2xx。
++# 注意: mingw curl + Git Bash 下 `curl -o /dev/null` 会失败（exit 23 write error），
++# 必须用 -o NUL（Windows NUL 设备）才稳。
++curl_quiet() {
++    curl -s -o NUL -m 2 "$1"
++}
++
+ # 等待某个 URL 返回 2xx/3xx
+ wait_http() {
+     local url="$1" name="$2" timeout="${3:-60}"
+     local i=0
+     while [ $i -lt $timeout ]; do
+-        if curl -s -o /dev/null -m 2 "$url"; then
++        if curl_quiet "$url"; then
+             return 0
+         fi
+         sleep 1
+@@ -142,11 +153,12 @@ check_env_tools() {
+     info "检查环境依赖..."
+     local missing=0
+     command -v docker >/dev/null 2>&1 || { err "未找到 docker，请先安装 Docker Desktop"; missing=1; }
+-    command -v python >/dev/null 2>&1 || { err "未找到 python，请先安装 Python 3.11+"; missing=1; }
++    command -v python >/dev/null 2>&1 \
++        || command -v python3 >/dev/null 2>&1 \
++        || command -v python.exe >/dev/null 2>&1 \
++        || { err "未找到 python，请先安装 Python 3.11+"; missing=1; }
+     command -v npm    >/dev/null 2>&1 || { err "未找到 npm，请先安装 Node.js 18+"; missing=1; }
+     command -v curl   >/dev/null 2>&1 || { err "未找到 curl"; missing=1; }
+-    [ $missing -eq 1 ] && exit 1
+-
+     # Docker Desktop 装了但没启动的情况（Windows 常见）
+     if ! docker info >/dev/null 2>&1; then
+         err "Docker 守护进程未运行，请先启动 Docker Desktop 后重试"
+@@ -173,11 +185,11 @@ ensure_env_file() {
+ 
+ start_neo4j() {
+     info "启动 Neo4j 容器..."
+-    pull_image_if_needed "neo4j:5.25-community" || exit 1
++    pull_image_if_needed "docker.m.daocloud.io/library/neo4j:5.25-community" || exit 1
+     if ! compose up -d neo4j; then
+         err "docker compose up 失败。可能原因:"
+         err "  1. Docker Desktop 未运行 → 启动 Docker Desktop 后重试"
+-        err "  2. 镜像拉取失败 → 检查网络或手动执行: docker pull neo4j:5.25-community"
++        err "  2. 镜像拉取失败 → 检查网络或手动执行: docker pull docker.m.daocloud.io/library/neo4j:5.25-community"
+         err "  3. credential helper 缺失 → 已自动修复 PATH，如仍失败请重启 Docker Desktop"
+         exit 1
+     fi
+@@ -231,26 +243,39 @@ download_models_if_needed() {
+     ok "模型下载完成"
+ }
+ 
+-# 启动 Infinity 向量化服务（bge-m3 + bge-reranker）
+-start_infinity() {
+-    info "启动 Infinity 向量化服务..."
+-    pull_image_if_needed "michaelf34/infinity:latest" || exit 1
+-    compose up -d infinity
++# 启动 Milvus 向量数据库（dev 分支替代 ChromaDB+Infinity 方案）
++start_milvus() {
++    info "启动 Milvus 向量数据库..."
++    pull_image_if_needed "docker.m.daocloud.io/milvusdb/milvus:v3.0.2" || exit 1
++    if ! compose up -d milvus; then
++        err "docker compose up milvus 失败。可能原因:"
++        err "  1. Docker Desktop 未运行 → 启动 Docker Desktop 后重试"
++        err "  2. 镜像拉取失败 → 检查网络或手动: docker pull docker.m.daocloud.io/milvusdb/milvus:v3.0.2"
++        err "  3. 端口 19530/9091 被占用"
++        exit 1
++    fi
+ 
+-    info "等待 Infinity 健康检查（CPU 环境首次加载双模型可能需要 15-20 分钟，请耐心等待）..."
++    info "等待 Milvus 健康检查（首次启动需初始化 etcd/数据目录，约 30-60 秒）..."
+     local i=0
+-    while [ $i -lt 1200 ]; do
+-        if curl -s -o /dev/null -m 2 "http://localhost:7997/health"; then
+-            ok "Infinity 就绪 → http://localhost:7997 (bge-m3 + bge-reranker)"
++    while [ $i -lt 120 ]; do
++        if ! docker inspect "vrstaff-milvus" >/dev/null 2>&1; then
++            err "容器 vrstaff-milvus 不存在，启动失败"
++            err "查看错误: docker compose -f docker/docker-compose.yml up milvus"
++            exit 1
++        fi
++        local status
++        status=$(docker inspect --format='{{.State.Health.Status}}' "vrstaff-milvus" 2>/dev/null || echo "starting")
++        if [ "$status" = "healthy" ]; then
++            ok "Milvus 就绪 → localhost:19530 (gRPC) / localhost:9091 (管理界面)"
+             return 0
+         fi
+-        if [ $((i % 60)) -eq 0 ] && [ $i -gt 0 ]; then
+-            info "  ...仍在加载模型（已等 $((i/60)) 分钟，CPU 首次启动属正常）"
++        if [ $((i % 10)) -eq 0 ] && [ $i -gt 0 ]; then
++            info "  ...仍在等待 Milvus（当前状态: $status，已等 ${i}s）"
+         fi
+         sleep 1
+         i=$((i + 1))
+     done
+-    err "Infinity 健康检查超时，查看日志: docker logs vrstaff-infinity"
++    err "Milvus 健康检查超时，查看日志: docker logs vrstaff-milvus"
+     exit 1
+ }
+ 
+@@ -263,12 +288,18 @@ ensure_backend_venv() {
+         PY="$(venv_python)"
+     fi
+ 
++    # Windows + Git Bash: 把 venv python 和 requirements 路径转成原生 Windows 路径，
++    # 否则 MSYS 把 /c/... 转成 C:\c\... 给原生 pip.exe，会找不到文件。
++    local PY_WIN REQ_FILE_WIN
++    PY_WIN="$(cygpath -w "$PY")"
++    REQ_FILE_WIN="$(cygpath -w "$ROOT/backend/requirements.txt")"
++
+     # 依赖是否已装：用无缓存的方式探测一个关键包
+-    if ! "$PY" -c "import fastapi, langgraph" >/dev/null 2>&1; then
++    if ! "$PY_WIN" -c "import fastapi, langgraph" >/dev/null 2>&1; then
+         info "安装后端依赖（首次安装较慢，包含 chromadb/langgraph/rank_bm25 等库）..."
+         # 默认用清华源（国内快），如需官方源设 PIP_INDEX_URL 环境变量覆盖
+         local pip_index="${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}"
+-        "$PY" -m pip install --quiet -i "$pip_index" -r "$ROOT/backend/requirements.txt" \
++        "$PY_WIN" -m pip install --quiet -i "$pip_index" -r "$REQ_FILE_WIN" \
+             || { err "依赖安装失败，请检查网络或手动执行: cd backend && .venv/Scripts/python.exe -m pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple"; exit 1; }
+     fi
+     ok "后端 Python 环境就绪"
+@@ -283,39 +314,29 @@ seed_if_needed() {
+     if [ "$force" != "true" ]; then
+         info "检查知识图谱是否已导入数据..."
+         local count
+-        count=$("$PY" - <<'PYEOF'
+-import os, sys
+-try:
+-    from neo4j import GraphDatabase
+-    d = GraphDatabase.driver(
+-        os.environ.get("NEO4J_URI", "bolt://localhost:7687"),
+-        auth=(os.environ.get("NEO4J_USER", "neo4j"),
+-              os.environ.get("NEO4J_PASSWORD", "password")),
+-    )
+-    with d.session() as s:
+-        rec = s.run("MATCH (n) RETURN count(n) AS c").single()
+-        print(rec["c"])
+-    d.close()
+-except Exception:
+-    print("-1")
+-PYEOF
+-)
++        # MSYS bash cannot pipe a heredoc through command substitution, so
++        # the count-check Python lives in scripts/check_neo4j_count.py.
++        count=$("$PY" "$ROOT/backend/scripts/check_neo4j_count.py" 2>/dev/null)
++        if [ -z "$count" ]; then
++            count=-1
++        fi
+         if [ "$count" != "0" ] && [ "$count" != "-1" ]; then
+             ok "知识图谱已有 $count 个节点，跳过种子导入（强制重导: ./start.sh seed）"
+             return 0
+         fi
+     fi
+ 
+-    info "导入知识图谱 + 向量数据（首次运行会下载 BGE-M3 模型，约 2GB，请耐心等待）..."
+-    (cd "$ROOT/backend" && "$PY" -m data.seed_data) || {
+-        err "数据导入失败，请确认 Neo4j 已启动"
+-        exit 1
+-    }
+-    ok "数据导入完成"
++    info "导入知识图谱 + 向量数据..."
++    if (cd "$ROOT/backend" && "$PY" -m data.seed_data); then
++        ok "数据导入完成"
++    else
++        warn "数据导入失败（可能 data.seed_data 模块不存在）— 跳过，后端/前端仍会启动"
++        warn "知识图谱与向量检索将不可用，其他功能（文档管理、对话、首页）正常"
++    fi
+ }
+ 
+ start_backend() {
+-    if curl -s -o /dev/null -m 2 "http://localhost:$BACKEND_PORT/api/health"; then
++    if curl_quiet "http://localhost:$BACKEND_PORT/api/health"; then
+         warn "端口 $BACKEND_PORT 已有服务在运行，跳过后端启动"
+         return 0
+     fi
+@@ -339,7 +360,7 @@ start_backend() {
+ }
+ 
+ start_frontend() {
+-    if curl -s -o /dev/null -m 2 "http://localhost:$FRONTEND_PORT"; then
++    if curl_quiet "http://localhost:$FRONTEND_PORT"; then
+         warn "端口 $FRONTEND_PORT 已有服务在运行，跳过前端启动"
+         return 0
+     fi
+@@ -366,14 +387,14 @@ start_frontend() {
+ 
+ cmd_start() {
+     echo "=============================================="
+-    echo "  VRstaff 企业智能员工 — 一键启动"
++    echo "  VRstaff 企业智能员工 — 一键启动 (dev 分支)"
+     echo "=============================================="
+     check_env_tools
+     ensure_env_file
+     start_neo4j
++    start_milvus
+     ensure_backend_venv
+     download_models_if_needed
+-    start_infinity
+     seed_if_needed false
+     start_backend
+     start_frontend
+@@ -385,17 +406,18 @@ cmd_start() {
+     echo "  前端对话界面:  http://localhost:$FRONTEND_PORT"
+     echo "  后端 API:      http://localhost:$BACKEND_PORT/api/health"
+     echo "  Neo4j 浏览器:  http://localhost:7474  (neo4j/password)"
+-    echo "  向量化服务:    http://localhost:7997/health (Infinity: bge-m3 + bge-reranker)"
++    echo "  Milvus gRPC:   localhost:19530 (嵌入向量由本地 bge-m3/bge-reranker 计算后写入)"
++    echo "  数据持久化:    D:\\vrstaff-data\\{neo4j,milvus,models,sqlite,uploads}"
+     echo ""
+-    echo "  查看日志:  ./start.sh logs backend | frontend | infinity"
++    echo "  查看日志:  ./start.sh logs backend | frontend"
+     echo "  停止全部:  ./start.sh stop"
+     echo "=============================================="
+     echo ""
+ 
+-    # Ctrl+C 时清理后端/前端进程（Neo4j 容器保留，stop 时才停）
++    # Ctrl+C 时清理后端/前端进程（Neo4j/Milvus 容器保留，stop 时才停）
+     trap 'echo ""; info "正在停止后端/前端..."; kill_pid "$RUN_DIR/backend.pid"; kill_pid "$RUN_DIR/frontend.pid"; ok "已停止"; exit 0' INT TERM
+ 
+-    info "按 Ctrl+C 停止后端与前端（Neo4j 容器保持运行）"
++    info "按 Ctrl+C 停止后端与前端（Neo4j/Milvus 容器保持运行）"
+     wait
+ }
+ 
+@@ -404,8 +426,8 @@ cmd_stop() {
+     kill_pid "$RUN_DIR/backend.pid"
+     kill_pid "$RUN_DIR/frontend.pid"
+ 
+-    info "停止 Neo4j + Infinity 容器..."
+-    compose stop neo4j infinity >/dev/null 2>&1 || true
++    info "停止 Neo4j + Milvus 容器..."
++    compose stop neo4j milvus >/dev/null 2>&1 || true
+     ok "全部已停止（数据卷保留，下次启动数据仍在）"
+ }
+ 
+@@ -416,22 +438,20 @@ cmd_status() {
+     neo_status=$(docker inspect --format='{{.State.Health.Status}}' "$NEO4J_CONTAINER" 2>/dev/null || echo "未启动")
+     echo "Neo4j   : $neo_status"
+ 
+-    # Infinity
+-    local inf_status="未启动"
+-    if curl -s -o /dev/null -m 2 "http://localhost:7997/health"; then
+-        inf_status="运行中"
+-    fi
+-    echo "Infinity : $inf_status"
++    # Milvus
++    local mil_status
++    mil_status=$(docker inspect --format='{{.State.Health.Status}}' "vrstaff-milvus" 2>/dev/null || echo "未启动")
++    echo "Milvus  : $mil_status"
+ 
+     # 后端
+-    if curl -s -o /dev/null -m 2 "http://localhost:$BACKEND_PORT/api/health"; then
++    if curl_quiet "http://localhost:$BACKEND_PORT/api/health"; then
+         echo "后端    : 运行中 → http://localhost:$BACKEND_PORT"
+     else
+         echo "后端    : 未运行"
+     fi
+ 
+     # 前端
+-    if curl -s -o /dev/null -m 2 "http://localhost:$FRONTEND_PORT"; then
++    if curl_quiet "http://localhost:$FRONTEND_PORT"; then
+         echo "前端    : 运行中 → http://localhost:$FRONTEND_PORT"
+     else
+         echo "前端    : 未运行"
+@@ -454,19 +474,20 @@ cmd_seed() {
+     check_env_tools
+     ensure_env_file
+     start_neo4j
++    start_milvus
+     ensure_backend_venv
+     seed_if_needed true
+ }
+ 
+ cmd_help() {
+     cat <<'EOF'
+-VRstaff 一键启动脚本
++VRstaff 一键启动脚本 (dev 分支: Milvus + 本地 bge-m3)
+ 
+ 用法: ./start.sh [命令]
+ 
+ 命令:
+   start          启动全部服务（默认，可省略）
+-  stop           停止全部服务（后端/前端进程 + Neo4j 容器）
++  stop           停止全部服务（后端/前端进程 + Neo4j + Milvus 容器）
+   status         查看各服务运行状态
+   logs <target>  跟踪日志，target = backend | frontend
+   seed           强制重新导入知识图谱 + 向量数据
+@@ -475,7 +496,8 @@ VRstaff 一键启动脚本
+ 首次运行说明:
+   1. 需要 Docker Desktop、Python 3.11+、Node.js 18+
+   2. 首次会在 backend/.env 生成配置，请填入 DEEPSEEK_API_KEY
+-  3. 首次安装依赖 + 下载 BGE-M3 模型（约 2GB），耗时较长属正常
++  3. 首次安装依赖 + 加载 BGE-M3 模型（约 2GB），耗时较长属正常
++  4. 数据持久化在 D:\vrstaff-data\（neo4j/milvus/models/sqlite/uploads）
+ EOF
+ }
+ 

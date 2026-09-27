@@ -1,37 +1,104 @@
 # ============================================================
 # VRstaff — 企业智能客服 Agent 系统
+# 社区标准 .gitignore(参考 GitHub / gitignore.io 模板)
 # ============================================================
 
-# Python
+# ----- Python -----
 __pycache__/
 *.py[cod]
+*$py.class
+*.so
+.Python
 *.egg-info/
+*.egg
 dist/
-.env
-backend/data/
+build/
+.eggs/
+.pytest_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.cache
+.ruff_cache/
+.mypy_cache/
+
+# 虚拟环境
+.venv/
+venv/
+env/
+ENV/
 backend/.venv/
 
-# 模型文件（~4.5GB，由 scripts/download_models.py 下载，不入库）
-models/
+# 环境变量
+.env
+.env.local
+.env.*.local
 
-# 一键启动脚本产物
-logs/
-.run/
-
-# 本地会话/Agent 状态（非项目资产）
-.zcode/
-
-# Node
+# ----- Node / Frontend -----
 node_modules/
 dist/
+build/
 .vite/
+.parcel-cache/
+.next/
+.nuxt/
+.turbo/
+.pnpm-store/
 
-# IDE
-.vscode/
+# ----- 数据 / 模型(大文件不入库) -----
+backend/data/
+models/
+*.pkl
+*.db
+*.sqlite
+*.sqlite3
+
+# ----- 日志 / 进程 / 临时 -----
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.tmp/
+tmp/
+
+# ----- IDE / 编辑器 -----
 .idea/
+.vscode/
 *.swp
 *.swo
+*~
+.run/
+.workbuddy/
+.review/
 
-# OS
+# ----- 操作系统 -----
 .DS_Store
 Thumbs.db
+desktop.ini
+ehthumbs.db
+$RECYCLE.BIN/
+
+# ----- 测试覆盖率报告(backend/ 根目录散落的 cov*.txt) -----
+/backend/cov*.txt
+
+# ----- 数据库连接 / 临时文件 -----
+*.pid
+*.seed
+*.pid.lock
+
+# ----- 演示 / 一次性脚本 -----
+upload_test.py
+verify_t5.py
+/backend/upload_test.py
+/backend/verify_t5.py
+
+# ----- 安全 / 凭据 -----
+*.pem
+*.key
+secrets/
+
+# ----- LangChain / LangGraph 缓存 -----
+.langchain/
+.lc_cache/

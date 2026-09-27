@@ -14,7 +14,18 @@
 ================================================================
 """
 
+from pathlib import Path
+
+from dotenv import load_dotenv
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# .env 以 backend/ 目录为锚点(绝对路径), 不受启动 CWD 影响
+_ENV_PATH = Path(__file__).resolve().parents[1] / ".env"
+
+# 模块导入即加载 .env 到 os.environ (override=False: 真实环境变量优先)
+# pydantic-settings 只喂自己的字段, 不写回 os.environ — 而 jwt_handler
+# 等模块直读 os.getenv("JWT_SECRET_KEY"), 不补这一步生产启动会失败
+load_dotenv(_ENV_PATH, override=False)
 
 
 class Settings(BaseSettings):
@@ -27,7 +38,7 @@ class Settings(BaseSettings):
 
     # pydantic-settings v2 的配置方式（替代已废弃的 class Config）
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=str(_ENV_PATH),
         env_file_encoding="utf-8",
         extra="ignore",  # 忽略 .env 中多余的变量，避免启动报错
     )

@@ -1,0 +1,64 @@
+# Pre-commit hooks configuration
+# 安装: pip install pre-commit && pre-commit install
+# 手动运行: pre-commit run --all-files
+
+# 排除大目录与构建产物
+exclude: |
+  (?x)^(
+    backend/data/chroma_db/.*|
+    backend/data/bm25_index\.pkl|
+    backend/data/conversations\.db|
+    backend/data/vrstaff\.db|
+    .*\.min\.(js|css)|
+    .*\.lock|
+    node_modules/.*
+  )$
+
+repos:
+  # ============================================================
+  # 通用检查(文件末尾空行、大文件、合并冲突标记等)
+  # ============================================================
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v4.6.0
+    hooks:
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+        # Markdown 允许尾随空格(用于换行)
+        args: [--markdown-linebreak-ext=md]
+      - id: check-yaml
+      - id: check-json
+      - id: check-toml
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: [--maxkb=1024]
+      - id: mixed-line-ending
+        args: [--fix=lf]
+      - id: no-commit-to-branch
+        args: [--branch=main, --branch=master]
+
+  # ============================================================
+  # Python:Ruff(lint + format)
+  # ============================================================
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.6.2
+    hooks:
+      - id: ruff
+        name: ruff lint
+        args: [--fix, --exit-non-zero-on-fix]
+        types_or: [python, pyi]
+      - id: ruff-format
+        name: ruff format
+        types_or: [python, pyi]
+
+  # ============================================================
+  # Python:基础检查
+  # ============================================================
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v4.6.0
+    hooks:
+      - id: check-ast
+        types: [python]
+      - id: debug-statements
+        types: [python]
+      - id: requirements-txt-fixer
+      - id: detect-private-key

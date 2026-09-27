@@ -1,0 +1,178 @@
+﻿diff --git a/backend/app/utils/embedding_client.py b/backend/app/utils/embedding_client.py
+index 0460748..dd825a7 100644
+--- a/backend/app/utils/embedding_client.py
++++ b/backend/app/utils/embedding_client.py
+@@ -1,55 +1,93 @@
+ """
+ ================================================================
+-模块名: embedding_client.py
+-作用: 本地向量化服务客户端 — 调用 Docker 部署的 Infinity (bge-m3)
+-
+-设计思路:
+-  1. 为什么改为 HTTP 服务而非进程内 sentence-transformers？
+-     → 向量化与业务进程解耦：后端重启不用重新加载 ~2GB 模型
+-     → 统一生态：embedding + reranker 由同一 Docker 服务提供
+-     → 省依赖：后端不再需要 torch/sentence-transformers（安装体积 -2GB+）
+-  2. API 协议: OpenAI 兼容的 POST /embeddings
+-     Infinity (v2) 同时服务多个模型，通过 model 字段路由
+-  3. 服务地址:
+-     → 本地开发: http://localhost:7997
+-     → 后端也在 Docker 内: http://infinity:7997（compose 服务名）
++模块名: embedding_client.py (dev 分支)
++作用: 本地 sentence-transformers + FlagEmbedding 直调 bge-m3 / bge-reranker-v2-m3
++
++设计思路 (dev 分支):
++  1. 旧版走 Docker Infinity HTTP 嵌入 -> 现本地进程内直调
++     优势: 少一层服务依赖, 少一个 Docker 容器, 启动更轻
++  2. 嵌入用 sentence-transformers (BAAI/bge-m3, 1024 维)
++     - 模型从 MODELS_DIR 离线加载, 不走 HF Hub
++     - normalize_embeddings=True 适配 COSINE 检索
++  3. 重排用 FlagEmbedding (BAAI/bge-reranker-v2-m3)
++     - 按 query/doc 对打分, 排序取 top-N
++  4. 设备: 配置 EMBEDDING_DEVICE (默认 cpu)
++  5. 接口保持向后兼容: embed_texts / embed_single / health_check
+ ================================================================
+ """
+ 
+-import httpx
++import os
++from functools import lru_cache
++from pathlib import Path as _Path
++from threading import Lock
++from typing import Sequence
++
+ from app.config import settings
+ 
+ 
+-def embed_texts(texts: list[str]) -> list[list[float]]:
+-    """
+-    批量文本嵌入
++_model_lock = Lock()
++_embedder = None
++_reranker = None
++
++
++def _local_model_path(model_name: str) -> str:
++    """解析模型本地路径: 优先 MODELS_DIR/<basename>, 否则返回原 model_name"""
++    basename = model_name.split("/")[-1]
++    local = _Path(settings.MODELS_DIR) / basename
++    if local.exists():
++        return str(local)
++    return model_name
+ 
+-    参数:
+-        texts: 待嵌入文本列表
+ 
+-    返回:
+-        嵌入向量列表（bge-m3 为 1024 维）
++@lru_cache(maxsize=1)
++def _get_embedder():
++    """懒加载 sentence-transformers BGE-m3"""
++    global _embedder
++    with _model_lock:
++        if _embedder is not None:
++            return _embedder
++        from sentence_transformers import SentenceTransformer
++        path = _local_model_path(settings.EMBEDDING_MODEL_NAME)
++        _embedder = SentenceTransformer(
++            path,
++            device=settings.EMBEDDING_DEVICE,
++            trust_remote_code=True,
++        )
++    return _embedder
++
++
++@lru_cache(maxsize=1)
++def _get_reranker():
++    """懒加载 FlagEmbedding BGE-reranker-v2-m3"""
++    global _reranker
++    with _model_lock:
++        if _reranker is not None:
++            return _reranker
++        try:
++            from FlagEmbedding import FlagReranker
++        except ImportError:
++            return None
++        path = _local_model_path(settings.RERANK_MODEL_NAME)
++        use_fp16 = settings.EMBEDDING_DEVICE != "cpu"
++        _reranker = FlagReranker(path, use_fp16=use_fp16)
++    return _reranker
+ 
+-    异常:
+-        httpx.HTTPError — 服务不可用/超时（调用方负责降级处理）
++
++def embed_texts(texts: Sequence[str]) -> list[list[float]]:
++    """
++    批量文本嵌入 (bge-m3 = 1024 维, 已 L2 归一化)
+     """
+     if not texts:
+         return []
+-
+-    response = httpx.post(
+-        f"{settings.EMBEDDING_API_URL}/embeddings",
+-        json={
+-            "model": settings.EMBEDDING_MODEL_NAME,
+-            "input": texts,
+-        },
+-        timeout=60.0,  # 大批量编码耗时较长
++    model = _get_embedder()
++    vecs = model.encode(
++        list(texts),
++        normalize_embeddings=True,
++        batch_size=16,
++        show_progress_bar=False,
++        convert_to_numpy=True,
+     )
+-    response.raise_for_status()
+-
+-    data = response.json()["data"]
+-    # 按 index 排序，保证与输入顺序一致
+-    data.sort(key=lambda d: d["index"])
+-    return [item["embedding"] for item in data]
++    return vecs.tolist()
+ 
+ 
+ def embed_single(text: str) -> list[float]:
+@@ -57,13 +95,33 @@ def embed_single(text: str) -> list[float]:
+     return embed_texts([text])[0]
+ 
+ 
++def rerank(query: str, documents: list[str], top_n: int | None = None) -> list[dict]:
++    """
++    重排: 按 (query, doc) 相关度打分, 返回 top_n (按 score 降序)
++    """
++    reranker = _get_reranker()
++    if reranker is None or not documents:
++        return [{"index": i, "score": 0.0, "text": d} for i, d in enumerate(documents)]
++
++    pairs = [[query, d] for d in documents]
++    scores = reranker.compute_score(pairs, normalize=True)
++    if isinstance(scores, float):
++        scores = [scores]
++
++    indexed = [
++        {"index": i, "score": float(s), "text": d}
++        for i, (s, d) in enumerate(zip(scores, documents))
++    ]
++    indexed.sort(key=lambda x: x["score"], reverse=True)
++    if top_n is not None:
++        indexed = indexed[:top_n]
++    return indexed
++
++
+ def health_check() -> bool:
+-    """检查向量化服务是否可用（用于健康检查/启动等待）"""
++    """检查嵌入模型可用"""
+     try:
+-        response = httpx.get(
+-            f"{settings.EMBEDDING_API_URL}/health",
+-            timeout=5.0,
+-        )
+-        return response.status_code == 200
+-    except httpx.HTTPError:
+-        return False
+\ No newline at end of file
++        _get_embedder()
++        return True
++    except Exception:
++        return False
