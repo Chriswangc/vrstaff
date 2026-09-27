@@ -85,7 +85,10 @@ def temp_db(monkeypatch):
         pass
     yield tmp.name
     try:
-        os.unlink(tmp.name)
+        try:
+            os.unlink(tmp.name)
+        except OSError:
+         pass  # Windows: sqlite 句柄延迟释放
     except FileNotFoundError:
         pass
 

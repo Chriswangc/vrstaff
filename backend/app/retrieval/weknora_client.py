@@ -54,6 +54,13 @@ def search_weknora(
     if not settings.WEKNORA_ENABLED:
         return []
 
+    # API Key 校验: ENABLED=True 但 Key 空/空白 → 明确报错
+    # (防止静默用空字符串发 X-API-Key: 服务端 401 或意外计费)
+    if not (settings.WEKNORA_API_KEY or "").strip():
+        raise ValueError(
+            "WEKNORA_API_KEY 未配置: WEKNORA_ENABLED=True 时必须提供有效 API Key"
+        )
+
     kb_ids = [kb.strip() for kb in settings.WEKNORA_KB_IDS.split(',') if kb.strip()]
     if not kb_ids:
         return []

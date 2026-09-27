@@ -37,29 +37,83 @@ router = APIRouter(prefix="/api/conversations", tags=["conversations"])
 _db_initialized = False
 
 
+class _ConnMgr:
+    """
+    SQLite 连接管理器（进程级单例 `_conn_mgr`）
+
+    设计:
+      1. 懒建库: 首次 connect()/ensure_db() 才建目录 + 建表（模块导入期不碰磁盘）
+      2. 路径感知: settings.SQLITE_PATH 变化时自动失效表初始化标志
+      3. 迁移: 老库缺 user_id 列时自动 ALTER TABLE 补齐
+    """
+
+    def __init__(self):
+        self._conn_path: str | None = None
+        self._initialized = False
+
+    def connect(self) -> sqlite3.Connection:
+        """
+        每次返回新连接 (现有调用方语义: 用完即 close).
+
+        路径变化 (测试切换 SQLITE_PATH) 时自动失效表初始化标志.
+        """
+        path = settings.SQLITE_PATH
+        if self._conn_path != path:
+            from pathlib import Path
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+            self._conn_path = path
+            self._initialized = False  # 新路径 → 表初始化状态失效
+        import os as _os
+        import app.config as _cfg
+        print("[DBG] connect path=", path, "| environ=", _os.environ.get("SQLITE_PATH"), "| cfg_id=", id(_cfg), "| settings_id=", id(settings))
+        conn = sqlite3.connect(path)
+        conn.row_factory = sqlite3.Row
+        # 启用外键约束（SQLite 默认关闭，必须每个连接显式开启）
+        conn.execute("PRAGMA foreign_keys=ON")
+        return conn
+
+    def ensure_db(self):
+        conn = self.connect()  # 路径变化时自动失效 _initialized
+        if self._initialized:
+            return
+        init_db(conn)
+        self._migrate_user_id_column(conn)
+        conn.commit()
+        self._initialized = True
+        global _db_initialized
+        _db_initialized = True
+        conn.close()  # Windows: 释放文件句柄, 否则测试 teardown 无法删除 tmp 库
+
+    def _migrate_user_id_column(self, conn: sqlite3.Connection):
+        """老库迁移: conversations 缺 user_id 列时补齐 (幂等)"""
+        cols = [r[1] for r in conn.execute("PRAGMA table_info(conversations)").fetchall()]
+        if cols and "user_id" not in cols:
+            conn.execute("ALTER TABLE conversations ADD COLUMN user_id TEXT")
+
+    def reset_for_tests(self):
+        """测试隔离: 重置初始化标志与路径记忆"""
+        self._conn_path = None
+        self._initialized = False
+
+
+_conn_mgr = _ConnMgr()
+
+
 def ensure_db():
     """确保数据库已初始化（延迟到首次使用时）"""
-    global _db_initialized
-    if not _db_initialized:
-        from pathlib import Path
-        Path(settings.SQLITE_PATH).parent.mkdir(parents=True, exist_ok=True)
-        init_db()
-        _db_initialized = True
+    _conn_mgr.ensure_db()
 
 
 def get_db() -> sqlite3.Connection:
     """获取数据库连接"""
     ensure_db()
-    conn = sqlite3.connect(settings.SQLITE_PATH)
-    conn.row_factory = sqlite3.Row
-    # 启用外键约束（SQLite 默认关闭，必须每个连接显式开启）
-    conn.execute("PRAGMA foreign_keys=ON")
-    return conn
+    return _conn_mgr.connect()
 
 
-def init_db():
-    """初始化数据库表"""
-    conn = sqlite3.connect(settings.SQLITE_PATH)
+def init_db(conn: sqlite3.Connection | None = None):
+    """初始化数据库表 (conn 缺省时自建连接 — 兼容旧调用方)"""
+    own_conn = conn is None
+    conn = conn or sqlite3.connect(settings.SQLITE_PATH)
     conn.execute("PRAGMA foreign_keys=ON")
     conn.execute("""
         CREATE TABLE IF NOT EXISTS conversations (
@@ -77,16 +131,18 @@ def init_db():
         pass
     conn.execute("""
         CREATE TABLE IF NOT EXISTS messages (
-            id TEXT PRIMARY KEY,
             conversation_id TEXT NOT NULL,
+            id TEXT NOT NULL,
             role TEXT NOT NULL,
             content TEXT NOT NULL,
             created_at TEXT NOT NULL,
+            PRIMARY KEY (conversation_id, id),
             FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
         )
     """)
     conn.commit()
-    conn.close()
+    if own_conn:
+        conn.close()
 
 
 # ============================================================
@@ -136,7 +192,7 @@ def save_message(conversation_id: str, msg_id: str, role: str, content: str):
     try:
         now = datetime.now().isoformat()
         conn.execute(
-            "INSERT OR REPLACE INTO messages (id, conversation_id, role, content, created_at) VALUES (?, ?, ?, ?, ?)",
+            "INSERT OR IGNORE INTO messages (id, conversation_id, role, content, created_at) VALUES (?, ?, ?, ?, ?)",
             (msg_id, conversation_id, role, content, now),
         )
         conn.execute(

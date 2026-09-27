@@ -121,7 +121,10 @@ def test_load_messages_returns_ordered_by_time():
         assert msgs[2]["content"] == "第三条消息"
     finally:
         config.settings.SQLITE_PATH = orig
-        os.unlink(tmp_name)
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass  # Windows: sqlite 句柄延迟释放, 清理失败不影响断言
 
 
 def test_load_messages_returns_empty_for_unknown_conversation():
@@ -156,7 +159,10 @@ def test_messages_isolated_between_conversations():
         assert len(msgs_b) == 1
     finally:
         config.settings.SQLITE_PATH = orig
-        os.unlink(tmp_name)
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass  # Windows: sqlite 句柄延迟释放, 清理失败不影响断言
 
 
 # ============================================================

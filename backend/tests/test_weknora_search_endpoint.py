@@ -13,6 +13,13 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from fastapi.testclient import TestClient
 
 
+def _auth_headers() -> dict:
+    """端点要求认证 — 签发 admin token (conftest 已注入 JWT_SECRET_KEY)"""
+    from app.auth.jwt_handler import issue_access_token
+    return {"Authorization": f"Bearer {issue_access_token('admin', 'admin', ['admin'])}"}
+
+
+
 def test_weknora_search_endpoint_returns_results():
     """GET /api/weknora/search?query=X 走 search_weknora 返回结果"""
     with patch("app.api.weknora.search_weknora") as mock_search:
@@ -35,7 +42,7 @@ def test_weknora_search_endpoint_returns_results():
 
         from app.main import app
         client = TestClient(app)
-        resp = client.get("/api/weknora/search", params={"query": "网关超时"})
+        resp = client.get("/api/weknora/search", params={"query": "网关超时"}, headers=_auth_headers())
         data = resp.json()
 
     assert resp.status_code == 200
@@ -49,7 +56,7 @@ def test_weknora_search_endpoint_returns_empty_when_query_missing():
     """缺 query 参数返回 400（FastAPI 验证）"""
     from app.main import app
     client = TestClient(app)
-    resp = client.get("/api/weknora/search")
+    resp = client.get("/api/weknora/search", headers=_auth_headers())
     assert resp.status_code == 422  # FastAPI validation
 
 
@@ -63,7 +70,7 @@ def test_weknora_search_endpoint_returns_empty_when_disabled():
 
         from app.main import app
         client = TestClient(app)
-        resp = client.get("/api/weknora/search", params={"query": "test"})
+        resp = client.get("/api/weknora/search", params={"query": "test"}, headers=_auth_headers())
         assert resp.status_code == 200
         assert resp.json() == []
 
@@ -83,6 +90,7 @@ def test_weknora_search_endpoint_supports_kb_ids_filter():
             resp = client.get(
                 "/api/weknora/search",
                 params={"query": "test", "kb_ids": "kb1,kb2"},
+                headers=_auth_headers(),
             )
 
     assert resp.status_code == 200
@@ -101,6 +109,6 @@ def test_weknora_search_endpoint_handles_search_exception():
 
             from app.main import app
             client = TestClient(app)
-            resp = client.get("/api/weknora/search", params={"query": "test"})
+            resp = client.get("/api/weknora/search", params={"query": "test"}, headers=_auth_headers())
 
     assert resp.status_code == 500

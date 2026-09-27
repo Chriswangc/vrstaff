@@ -14,18 +14,23 @@
 ================================================================
 """
 
+import os
 from pathlib import Path
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # .env 以 backend/ 目录为锚点(绝对路径), 不受启动 CWD 影响
 _ENV_PATH = Path(__file__).resolve().parents[1] / ".env"
 
-# 模块导入即加载 .env 到 os.environ (override=False: 真实环境变量优先)
+# 定向注入: 仅把 JWT_SECRET_KEY 补进 os.environ (缺失时)。
 # pydantic-settings 只喂自己的字段, 不写回 os.environ — 而 jwt_handler
-# 等模块直读 os.getenv("JWT_SECRET_KEY"), 不补这一步生产启动会失败
-load_dotenv(_ENV_PATH, override=False)
+# 直读 os.getenv("JWT_SECRET_KEY"), 不补这一步生产启动会失败。
+# ⚠️ 不能全量 load_dotenv: 会把 .env 的 SQLITE_PATH 等写进 os.environ,
+#    破坏测试通过 monkeypatch/settings 属性做的路径隔离 (真实踩坑)
+_ENV_KV = dotenv_values(_ENV_PATH) if _ENV_PATH.exists() else {}
+if _ENV_KV.get("JWT_SECRET_KEY") and not os.getenv("JWT_SECRET_KEY"):
+    os.environ["JWT_SECRET_KEY"] = _ENV_KV["JWT_SECRET_KEY"]
 
 
 class Settings(BaseSettings):
