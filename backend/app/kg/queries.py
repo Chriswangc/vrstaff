@@ -27,6 +27,32 @@ from app.config import settings
 _driver: Driver | None = None
 
 
+# ---- 白名单 (P0-02: 防 Cypher label/rel_type 注入) ----
+from app.kg.schema import ALL_NODE_LABELS, ALL_RELATION_TYPES
+
+# 可视化/查询允许的节点 label = 全部节点类型 + Document (文档节点)
+ALL_VISUAL_LABELS = [*ALL_NODE_LABELS, "Document"]
+
+
+def _validate_label(label: str) -> str:
+    """校验节点 label 必须在白名单内 (防 Cypher 注入), 非法抛 ValueError"""
+    if not label or label not in ALL_VISUAL_LABELS:
+        raise ValueError(f"Invalid label: {label!r} — 必须是 {ALL_VISUAL_LABELS} 之一")
+    return label
+
+
+def _validate_rel_types(rel_types: list[str] | None) -> list[str] | None:
+    """校验关系类型必须在白名单内, 非法抛 ValueError (None 表示不过滤, 允许)"""
+    if rel_types is None:
+        return None
+    for rt in rel_types:
+        if rt not in ALL_RELATION_TYPES:
+            raise ValueError(
+                f"Invalid relationship type: {rt!r} — 必须是 {ALL_RELATION_TYPES} 之一"
+            )
+    return rel_types
+
+
 def get_neo4j_driver() -> Driver:
     """
     获取 Neo4j 驱动单例
@@ -67,6 +93,7 @@ def get_entity_by_name(driver: Driver, label: str, name: str) -> dict | None:
     返回:
         实体属性字典，不存在返回 None
     """
+    _validate_label(label)  # P0-02: 白名单校验前置 (防 Cypher 注入)
     with driver.session() as session:
         result = session.run(
             f"MATCH (n:{label} {{name: $name}}) RETURN n",
@@ -98,6 +125,8 @@ def get_entity_neighbors(
     返回:
         [{"node": {...}, "relationship": "HAS_FEATURE"}, ...]
     """
+    _validate_label(label)  # P0-02: 白名单校验前置
+    _validate_rel_types(rel_types)
     # 构建方向子句
     if direction == "outgoing":
         pattern = f"(a:{label} {{name: $name}})-[r]->(b)"
@@ -146,6 +175,9 @@ def search_entities(
     if not labels:
         return []
 
+    for _lb in labels:  # P0-02: 任一非法即拒
+        _validate_label(_lb)
+
     label_filter = " OR ".join([
         f"n:{label}" for label in labels
     ])
@@ -181,6 +213,9 @@ def get_full_graph_context(
     注意: neo4j 驱动中关系类型用 rel.type 获取
     （type(rel) 是 Python 的内置函数，返回的是对象的类名 "Relationship"）
     """
+    _validate_label(entity_label)  # P0-02
+    if not isinstance(max_depth, int) or max_depth < 1 or max_depth > 5:
+        raise ValueError(f"Invalid max_depth: {max_depth!r} — 必须是 1~5 的整数")
     with driver.session() as session:
         result = session.run(
             f"""
@@ -245,6 +280,10 @@ def get_graph_for_visualization(
         + 内置种子数据 (Product/Feature/ErrorCode 等) 始终可见
       - user_id 用于黑名单排除 (read_deny_user JSON list contains)
     """
+    # 权限前置: 空列表 = 用户无任何文档权限 → 短路返回空图 (不连 Neo4j)
+    if permitted_doc_ids is not None and not permitted_doc_ids:
+        return {"nodes": [], "edges": [], "stats": {"node_count": 0, "edge_count": 0}}
+
     driver = get_neo4j_driver()
     with driver.session() as session:
         # 计算 Cypher WHERE 条件
@@ -352,6 +391,10 @@ def get_node_detail(
     权限过滤: 与 get_graph_for_visualization 同样的 WHERE 条件, 防止无权 Document
     节点的详情通过 Drawer 端点被旁路读取.
     """
+    # 权限前置: 空列表 = 用户无任何文档权限 → 返回 None (Drawer 404, 不连 Neo4j)
+    if permitted_doc_ids is not None and not permitted_doc_ids:
+        return None
+
     driver = get_neo4j_driver()
     with driver.session() as session:
         # 先读节点元信息, 校验权限

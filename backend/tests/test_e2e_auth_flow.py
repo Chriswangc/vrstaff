@@ -44,8 +44,8 @@ def temp_db(monkeypatch):
     yield tmp.name
     try:
         os.unlink(tmp.name)
-    except FileNotFoundError:
-        pass
+    except (FileNotFoundError, PermissionError):
+        pass  # Windows: sqlite 句柄延迟释放
 
 
 @pytest.fixture

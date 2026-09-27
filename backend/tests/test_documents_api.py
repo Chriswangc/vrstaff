@@ -34,17 +34,21 @@ def auth_client(temp_db):
     from app.auth.password import hash_password
     from app.auth.user_repo import get_user_by_username, update_password_hash
     from app.main import app
-    client = TestClient(app)
-    admin_api._ensure_tables()
-    initial_pwd = admin_api.seed_initial_admin()
-    if initial_pwd is None:
-        user = get_user_by_username("admin")
-        update_password_hash(user["id"], hash_password("admin123456"))
-        initial_pwd = "admin123456"
-    r = client.post("/api/auth/login", json={"username": "admin", "password": initial_pwd})
-    assert r.status_code == 200, r.text
-    token = r.json()["access_token"]
-    return client, {"Authorization": f"Bearer {token}"}
+    # P0-09 防护: upload 端点会启动 run_ingest daemon 线程 (真实库/跨测试污染),
+    # 文档 API 测试不测 ingest 本体 → 统一 mock 掉
+    with patch("app.api.documents.run_ingest"), \
+         patch("app.ingestion.ingest.run_ingest"):
+        client = TestClient(app)
+        admin_api._ensure_tables()
+        initial_pwd = admin_api.seed_initial_admin()
+        if initial_pwd is None:
+            user = get_user_by_username("admin")
+            update_password_hash(user["id"], hash_password("admin123456"))
+            initial_pwd = "admin123456"
+        r = client.post("/api/auth/login", json={"username": "admin", "password": initial_pwd})
+        assert r.status_code == 200, r.text
+        token = r.json()["access_token"]
+        yield client, {"Authorization": f"Bearer {token}"}
 
 
 # ============================================================
@@ -122,6 +126,14 @@ def test_upload_requires_auth(auth_client):
 def test_list_documents_empty(auth_client):
     """无文档 → 空列表."""
     client, headers = auth_client
+    # 防御: 同文件前序 upload 测试可能已写入文档 → 清空后验证空列表语义
+    from app.ingestion.ingest import _get_db
+    conn = _get_db()
+    try:
+        conn.execute("DELETE FROM documents")
+        conn.commit()
+    finally:
+        conn.close()
     r = client.get("/api/documents", headers=headers)
     assert r.status_code == 200
     assert r.json()["documents"] == []

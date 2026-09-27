@@ -52,6 +52,25 @@ class BaseAgent(ABC):
         """
         pass
     
+    async def astream(self, state):
+        """
+        异步流式入口 (逐 chunk yield 回答内容).
+
+        默认实现: 复用 __call__ 的完整结果, 按字符切块 yield,
+        让 chat.py 的 astream_events 协议能逐 token 渲染。
+        子类可覆盖为真流式 (llm.astream)。
+        """
+        import asyncio
+
+        result = self.__call__(state)
+        content = (result or {}).get("agent_outputs", {}).get(
+            self.name.replace("_agent", ""), ""
+        ) or (result or {}).get("final_answer", "")
+        chunk_size = 4
+        for i in range(0, len(content), chunk_size):
+            yield content[i:i + chunk_size]
+            await asyncio.sleep(0.005)
+
     def log(self, message: str):
         """统一日志输出"""
         print(f"[Agent:{self.name}] {message}")

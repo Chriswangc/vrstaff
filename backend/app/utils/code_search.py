@@ -221,6 +221,27 @@ def _infer_match_type(line: str) -> str:
     return "text"
 
 
+def _validate_file_path(file_path: str, repo_path: str) -> Path:
+    """
+    校验 file_path 落在 repo_path 之内 (P0-06 路径穿越防护).
+
+    拒绝: 绝对路径 / 含 .. 的相对路径 / symlink 解析后跳出仓库。
+    返回解析后的绝对路径。
+    """
+    repo_root = Path(repo_path).resolve()
+    candidate = Path(file_path)
+    if candidate.is_absolute():
+        raise ValueError(f"absolute path 不允许: {file_path}")
+    if ".." in candidate.parts:
+        raise ValueError(f"path traversal 不允许: {file_path}")
+    full_path = (repo_root / candidate).resolve()
+    try:
+        full_path.relative_to(repo_root)
+    except ValueError:
+        raise ValueError(f"path 逃逸出仓库 (traversal): {file_path}")
+    return full_path
+
+
 def read_file_lines(
     file_path: str,
     start_line: int,
@@ -243,6 +264,8 @@ def read_file_lines(
 
     if repo_path is None:
         repo_path = settings.CODE_REPO_PATH
+
+    _validate_file_path(file_path, repo_path)  # P0-06: 路径穿越防护
 
     full_path = Path(repo_path) / file_path
     if not full_path.exists():

@@ -17,6 +17,30 @@
 
 
 
+# 真 ragas 库可用性标志 (有库且配置了 LLM 时可走真实现路径)
+try:
+    import ragas as _ragas_lib  # noqa: F401
+
+    HAS_RAGAS = True
+except ImportError:
+    HAS_RAGAS = False
+
+USE_REAL_RAGAS = False  # 真 RAGAS 需 LLM 逐句 claim 分解, 默认关闭 (成本)
+
+
+def _evaluate_faithfulness_real(answer: str, context: str) -> float:
+    """
+    真 RAGAS Faithfulness (RAGAS EvaluationDataset.run() 流程).
+
+    占位: 需要 LLM 做逐句 claim 分解与判定, 单测环境不调用;
+    生产配置 LLM 后接入 (详见 docs/interview/04 RAGAS 章节).
+    """
+    raise NotImplementedError(
+        "真 RAGAS Faithfulness 需要 LLM 配置, 当前单元测试不调用. "
+        "生产环境用 RAGAS EvaluationDataset.run() 流程."
+    )
+
+
 def evaluate_faithfulness(answer: str, context: str) -> float:
     """
     评估回答忠实度

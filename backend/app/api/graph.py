@@ -79,7 +79,8 @@ def get_graph(user: UserContext = Depends(get_current_user)):
         # 无权限时 permitted 为空, Neo4j 查询返回空 (不漏数据)
         result = get_graph_for_visualization(
             limit=300,
-            permitted_doc_ids=list(permitted) if permitted else None,
+            # 三态: None=admin 不过滤 / []=无权限 (下游短路) / [...] =白名单
+            permitted_doc_ids=list(permitted) if permitted is not None else None,
         )
         return result
     except Exception as e:
@@ -99,7 +100,7 @@ def get_node(
     permitted = _get_user_permitted_doc_ids(user)
     result = get_node_detail(
         element_id,
-        permitted_doc_ids=list(permitted) if permitted else None,
+        permitted_doc_ids=list(permitted) if permitted is not None else None,
         user_id=user.id,
     )
     if not result:

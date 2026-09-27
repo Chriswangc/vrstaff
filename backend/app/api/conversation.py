@@ -63,9 +63,6 @@ class _ConnMgr:
             Path(path).parent.mkdir(parents=True, exist_ok=True)
             self._conn_path = path
             self._initialized = False  # 新路径 → 表初始化状态失效
-        import os as _os
-        import app.config as _cfg
-        print("[DBG] connect path=", path, "| environ=", _os.environ.get("SQLITE_PATH"), "| cfg_id=", id(_cfg), "| settings_id=", id(settings))
         conn = sqlite3.connect(path)
         conn.row_factory = sqlite3.Row
         # 启用外键约束（SQLite 默认关闭，必须每个连接显式开启）

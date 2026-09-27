@@ -28,9 +28,12 @@ def test_settings_code_repo_path_overridable_via_env(monkeypatch):
     """可通过环境变量覆盖"""
     monkeypatch.setenv("CODE_REPO_PATH", "/custom/path")
     # 重新加载 settings
+    import sys
     from importlib import reload
+    import app.config  # 确保在 sys.modules (conftest 会按测试删除 app.* 模块)
     from app import config as config_module
     reload(config_module)
+    config_module = sys.modules["app.config"]  # reload 产生新模块对象, 取新的
     try:
         assert config_module.settings.CODE_REPO_PATH == "/custom/path"
     finally:

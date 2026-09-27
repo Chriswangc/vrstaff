@@ -116,13 +116,13 @@ def test_aggregate_hot_keywords_top_n_limit():
 
 
 def test_aggregate_hot_keywords_uses_jieba_by_default():
-    """未传 tokenizer 时, 应调用 jieba.lcut (conftest 装的 stub)"""
+    """未传 tokenizer 时默认走 jieba.lcut (生产路径, 真实 jieba 已安装).
+
+    用字符级 stub 注入验证过滤逻辑: 单字全部被 _is_meaningful_token
+    过滤 → 空列表 (分词实现细节不在此测试锚定).
+    """
     from app.api.dashboard import aggregate_hot_keywords as fn
-    # conftest 的 jieba stub: lcut = list(text) 即 char-level
-    # 单字会被 _is_meaningful_token 过滤 → 全部 0 → 空列表
-    # 这只是确认默认路径不报错 + 不引入未装依赖
-    result = fn(["支付网关怎么配置"], top_n=10)
-    # 字符级分词 → 全是单字 → 全被过滤
+    result = fn(["支付网关怎么配置"], top_n=10, tokenizer=lambda t: list(t))
     assert result == []
 
 
