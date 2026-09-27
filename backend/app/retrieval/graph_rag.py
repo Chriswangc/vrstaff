@@ -25,7 +25,9 @@
 ================================================================
 """
 
+import asyncio
 import re
+from concurrent.futures import ThreadPoolExecutor
 
 from app.kg.queries import get_neo4j_driver, get_entity_neighbors
 from app.retrieval.chroma_store import get_chroma_store
@@ -116,6 +118,30 @@ def rrf_fuse(
 # ============================================================
 # 三路混合检索
 # ============================================================
+
+def _run_async_extension_safe(coro, timeout: float = 30.0) -> list[dict]:
+    """
+    在可能已有 running event loop 的上下文中安全执行扩展源协程 (P0-08).
+
+    - 无运行中 loop (同步 RAG 流程) → asyncio.run 直接执行
+    - 已有 running loop (LangGraph astream 内) → ThreadPoolExecutor 里
+      跑独立事件循环, 规避 "asyncio.run() cannot be called from a running loop"
+    - 协程异常/超时 → 返回 [] (优雅降级, 与五路召回降级哲学一致)
+    """
+    async def _guarded():
+        return await asyncio.wait_for(coro, timeout=timeout)
+
+    try:
+        try:
+            asyncio.get_running_loop()
+            with ThreadPoolExecutor(max_workers=1) as ex:
+                return ex.submit(asyncio.run, _guarded()).result(timeout=timeout + 10)
+        except RuntimeError:
+            return asyncio.run(_guarded())
+    except Exception as e:
+        print(f"[GraphRAG] 扩展源协程失败 (降级为空): {type(e).__name__}: {e}")
+        return []
+
 
 def hybrid_retrieve(
     question: str,
@@ -291,7 +317,7 @@ def hybrid_retrieve(
                     except Exception as inner_e:
                         print(f"[GraphRAG] 扩展源 {ext['id']} 召回失败: {type(inner_e).__name__}: {inner_e}")
                 return results
-            extension_results = asyncio.run(_run_all())
+            extension_results = _run_async_extension_safe(_run_all(), timeout=30.0)
     except Exception as e:
         print(f"[GraphRAG] 扩展源召回失败: {type(e).__name__}: {e}")
 

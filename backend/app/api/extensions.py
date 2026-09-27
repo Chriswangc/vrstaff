@@ -266,14 +266,19 @@ def extensions_status(_: UserContext = Depends(get_current_user)):
 # ============================================================
 
 async def dispatch_query(ext, query: str) -> list[dict]:
-    """按 ext.type 分发到对应检索器. RAG 流程用."""
-    if ext.type == "weknora":
+    """按 ext.type 分发到对应检索器. RAG 流程用.
+
+    ext 兼容 Extension 对象与 dict (graph_rag 的 list_enabled 场景).
+    """
+    et = ext.get("type") if isinstance(ext, dict) else ext.type
+    econfig = ext.get("config") if isinstance(ext, dict) else ext.config
+    if et == "weknora":
         from app.retrieval.weknora_client import search_weknora
         return search_weknora(query)
 
     if ext.type == "mcp":
         from app.retrieval.mcp_client import search_mcp
-        raw = await search_mcp(query, ext.config)
+        raw = await search_mcp(query, econfig)
         return [
             {"source": "mcp", "id": r.get("id", ""),
              "content": r.get("content", ""),
@@ -284,7 +289,7 @@ async def dispatch_query(ext, query: str) -> list[dict]:
 
     if ext.type == "api":
         from app.retrieval.custom_api_client import search_custom_api
-        raw = search_custom_api(query, ext.config)
+        raw = search_custom_api(query, econfig)
         return [
             {"source": "api", "id": r.get("id", ""),
              "content": r.get("content", ""),
@@ -293,4 +298,4 @@ async def dispatch_query(ext, query: str) -> list[dict]:
             for r in raw
         ]
 
-    raise ValueError(f"Unknown extension type: {ext.type}")
+    raise ValueError(f"Unknown extension type: {et}")
