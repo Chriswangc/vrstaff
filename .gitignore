@@ -15,6 +15,7 @@ dist/
 build/
 .eggs/
 .pytest_cache/
+.pytest-tmp*/
 .coverage
 .coverage.*
 coverage.xml
@@ -93,6 +94,13 @@ upload_test.py
 verify_t5.py
 /backend/upload_test.py
 /backend/verify_t5.py
+# 端到端/排查用的一次性探针 (手动写, 用完即删)
+/backend/_e2e_probe.py
+/backend/_shape_probe.py
+/backend/_values_probe.py
+/backend/_bm25_probe.py
+/backend/_none_probe.py
+/backend/_scan_probe.py
 
 # ----- 安全 / 凭据 -----
 *.pem

@@ -100,7 +100,7 @@ def search_kb_tool(query: str) -> str:
         lines = []
         for i, item in enumerate(merged, 1):
             source = item.get("source", "")
-            content = item.get("content", "")[:300]
+            content = (item.get("content") or "")[:300]
             lines.append(f"[{i}] ({source}) {content}")
         return "\n---\n".join(lines)
     except Exception as e:

@@ -1,23 +1,33 @@
 """
 ================================================================
 模块名: reranker.py
-作用: 本地重排服务客户端 — 调用 Docker 部署的 Infinity (bge-reranker-v2-m3)
+作用: 重排 (Rerank) — 进程内 bge-reranker-v2-m3 cross-encoder
+级别: L0 工业基线 (dev 分支: 模型本地加载, 无 Infinity 容器)
+================================================================
 
 设计思路:
   1. 为什么要重排（Rerank）？
-     → 召回阶段（向量+BM25）追求"快而全"，粗排 top-10
+     → 召回阶段（向量+BM25）追求"快而全"，粗排 top-20
      → 重排阶段用 cross-encoder 精确计算 query-doc 相关性，"慢而准"
      → 两阶段架构是工业界 RAG 标准做法
   2. bge-reranker-v2-m3:
      → 开源免费，与 bge-m3 同族，中文效果好
-     → cross-encoder 结构：query 和 doc 拼接后联合编码，精度高于 bi-encoder
-  3. 优雅降级:
-     → 重排服务不可用时，调用方（graph_rag）保持 RRF 融合顺序，不中断检索
+     → cross-encoder：query 和 doc 拼接后联合编码，精度高于 bi-encoder
+  3. ⭐ 为什么这里只剩一层薄壳？
+     → 原实现是 HTTP 客户端, 打 `settings.RERANK_API_URL`(Infinity 容器, 7997)。
+        但 docker-compose 里**早已没有 Infinity 服务**, 嵌入也已迁到进程内
+        bge-m3 —— 于是每次重排都连不上, 被 graph_rag 的降级分支吞掉,
+        结果是拿 RRF 原始顺序直接生成答案 (少了一层精排), 界面看不出任何异常。
+     → 更糟的是 `RERANK_API_URL` 这个字段**在 config 里根本不存在**,
+        抛的是 AttributeError 而不是连接错误, 排障方向会被带偏到"配置写错了"。
+     → 真正的实现在 app/utils/embedding_client.py (与嵌入同进程同模型族),
+        本模块保留是为了**不改动 graph_rag 的调用面**, 职责只剩"重排"这一件事。
+  4. 优雅降级:
+     → 重排模型不可用时保持 RRF 融合顺序, 不中断检索 (重排是增强, 不是硬依赖)
 ================================================================
 """
 
-import httpx
-from app.config import settings
+from app.utils import embedding_client
 
 
 def rerank(
@@ -34,43 +44,26 @@ def rerank(
         top_n: 返回前 N 条（None 表示全部）
 
     返回:
-        [{"index": 原始位置, "score": 分数}, ...] 按分数降序
+        [{"index": 原始位置, "relevance_score": 分数}, ...] 按分数降序
 
     异常:
-        httpx.HTTPError — 服务不可用时抛出（调用方负责降级）
+        RuntimeError — 模型不可用时抛出（调用方 graph_rag 负责降级保序）
     """
     if not documents:
         return []
-
-    payload = {
-        "model": settings.RERANK_MODEL_NAME,
-        "query": query,
-        "documents": documents,
-    }
-    if top_n is not None:
-        payload["top_n"] = top_n
-
-    response = httpx.post(
-        f"{settings.RERANK_API_URL}/rerank",
-        json=payload,
-        timeout=30.0,
-    )
-    response.raise_for_status()
-
-    results = response.json()["results"]
+    # ⚠️ 键名归一: embedding_client.rerank 返回的键是 "score",
+    # 而 graph_rag 读的是 r["relevance_score"]。两边不一致时
+    # graph_rag 会 KeyError 或读到 0.0, 重排"看起来没生效"。
+    # 薄壳的职责之一就是把下游契约固定住, 不让上游改。
     return [
-        {"index": r["index"], "relevance_score": r["relevance_score"]}
-        for r in results
+        {"index": r["index"], "relevance_score": r["score"]}
+        for r in embedding_client.rerank(query, documents, top_n=top_n)
     ]
 
 
 def health_check() -> bool:
-    """检查重排服务是否可用"""
+    """检查重排能力是否可用（用于 /api/health 与启动等待）"""
     try:
-        response = httpx.get(
-            f"{settings.RERANK_API_URL}/health",
-            timeout=5.0,
-        )
-        return response.status_code == 200
-    except httpx.HTTPError:
+        return embedding_client._get_reranker() is not None
+    except Exception:
         return False

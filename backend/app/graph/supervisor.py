@@ -48,6 +48,7 @@ from app.agents.claim import ClaimAgent
 from app.agents.safety import SafetyComplianceAgent
 from app.agents.fusion import AnswerFusionAgent
 from app.agents.general import GeneralConversationAgent
+from app.agents.judgment import tool_dispatch as judgment_dispatch
 from app.graph.state import AgentState
 from app.utils.llm import get_llm
 
@@ -147,6 +148,31 @@ class SupervisorAgent(BaseAgent):
         intent = state.get("intent", "") or "knowledge"
         self.log(f"调度问题: {user_message[:50]}...")
 
+        # ============================================================
+        # 判定式工具调度 (System One) — 只建议, 不执行
+        # ⚠️ 刻意**不参与**下面的路由决策。理由有两个:
+        #   1. 命名空间不同: supervisor 派的是 subagent (ask_knowledge 等),
+        #      判定调度选的是 registry 里的诊断工具 (search_code_tool 等),
+        #      两者不是同一套工具, 混用会出错。
+        #   2. 第一阶段定位是观测: 先把"判定会选哪个工具、置信多少"记进
+        #      state 供 /api/traces 对账, 拿到真实分布后再讨论是否采信。
+        # 开关关闭时**完全不进入**, 行为与接入前一致。
+        # ============================================================
+        tool_suggestion: dict = {}
+        if judgment_dispatch.is_enabled():
+            call = judgment_dispatch.suggest(user_message)
+            if call is not None:
+                tool_suggestion = {
+                    "tool": call.tool,
+                    "arguments": call.arguments,
+                    "omitted": call.omitted,
+                    "confidence": call.confidence,
+                    "trusted": call.trusted,
+                }
+                self.log(
+                    f"判定工具建议(不执行): {call} trusted={call.trusted}"
+                )
+
         # ---- LLM 工具选择 (失败降级到静态映射) ----
         try:
             llm = get_llm(temperature=0.0)
@@ -158,6 +184,7 @@ class SupervisorAgent(BaseAgent):
             self.log(f"supervisor LLM 失败, 静态降级: {type(e).__name__}: {e}")
             return {
                 "supervisor_decision": INTENT_TO_NODE.get(intent, "knowledge_agent"),
+                "judgment_tool_suggestion": tool_suggestion,
             }
 
         tool_calls = getattr(response, "tool_calls", None) or []
@@ -165,7 +192,10 @@ class SupervisorAgent(BaseAgent):
             chosen = TOOL_TO_NODE.get(tool_calls[0].get("name", ""), "")
             if chosen:
                 self.log(f"调度决策: {chosen} (via {tool_calls[0]['name']})")
-                return {"supervisor_decision": chosen}
+                return {
+                    "supervisor_decision": chosen,
+                    "judgment_tool_suggestion": tool_suggestion,
+                }
         else:
             # 无工具调用 → 直接作答 (answer_directly 未被调用时的兜底)
             content = (response.content or "").strip()
@@ -177,12 +207,14 @@ class SupervisorAgent(BaseAgent):
                         **(state.get("agent_outputs") or {}),
                         "supervisor": content,
                     },
+                    "judgment_tool_suggestion": tool_suggestion,
                 }
 
         # 形态异常 (空 tool_calls / 空内容) → 静态降级
         self.log("调度决策异常, 静态降级")
         return {
             "supervisor_decision": INTENT_TO_NODE.get(intent, "knowledge_agent"),
+            "judgment_tool_suggestion": tool_suggestion,
         }
 
 

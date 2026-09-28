@@ -76,6 +76,17 @@ STEP_INFO = {
     "general_conversation": {"label": "对话处理", "desc": "理解并生成回复"},
 }
 
+# a2a 调度: 节点名 → 展示用 Agent 名 (思考面板里显示"谁把活派给了谁")
+_AGENT_LABELS = {
+    "knowledge_agent": "知识管家",
+    "business_agent": "业务专家",
+    "troubleshooting": "IT 工程师",
+    "claim_agent": "工单专员",
+    "direct": "调度器直答",
+    "safety_compliance": "安全合规",
+    "answer_fusion": "组织回复",
+}
+
 # 产生"最终答案"的节点 (Phase 1 真流式): 只有这些节点内的 LLM token
 # 会实时推给前端。intent/entity 的 LLM 调用 (分类/抽取, 输出是元数据
 # 而非回答) 被排除, 避免意图 JSON 混进回答区。
@@ -95,40 +106,118 @@ def _sse(event: dict) -> str:
 
 def _build_step_payload(node_name: str, node_output: dict) -> dict:
     """
-    由节点输出构造 step 事件 data (意图/实体/检索/安全 各有专属字段)
+    由节点输出构造 step 事件 data (意图/a2a/检索/安全/判定 各有专属字段)
 
     astream(stream_mode="updates") 与 astream_events 的 on_chain_end
     输出形状一致 (节点返回的部分 state 更新), 此函数是两条路径共用的
     唯一构造点。
+
+    ⭐ 这里的每个分支都对应"思考面板"要展示的一层信息:
+      意图识别 → 判定来源 + 置信度 + 完整概率分布
+      a2a 调度 → 从哪个 agent 派到哪个 agent、派单依据、判定式工具建议
+      检索     → 门控统计 (多少段被证据/冲突/丢弃)
+      安全     → 4 条规则命中 + 判定护栏的各 hazard 概率
     """
-    step_data = {}
+    out = node_output or {}
+    step_data: dict = {}
 
     if node_name == "intent_recognition":
-        step_data = {"intent": node_output.get("intent", "general")}
+        step_data = {
+            "intent": out.get("intent", "general"),
+            # ⭐ 意图来源: 判定模型接管 还是 回落到 DeepSeek。
+            #   这是整条链路最关键的一个可观测点 —— 判定层是"增强"不是"依赖"
+            "source": out.get("intent_source", "deepseek"),
+            "confidence": out.get("intent_confidence", 0.0),
+            "probabilities": out.get("intent_probabilities", {}) or {},
+        }
+
     elif node_name == "entity_extraction":
-        entities = node_output.get("entities", [])
+        # `(out.get(...) or [])`: 键存在但值为 None 时 get 的默认值不生效,
+        # 下面 for 迭代 None 直接 TypeError
+        entities = out.get("entities") or []
         step_data = {
             "entities": [
-                e.get("canonical", "")
-                for e in entities if e.get("linked")
+                (e or {}).get("canonical", "")
+                for e in entities
+                if (e or {}).get("linked")
             ],
         }
-    elif "retrieval_results" in (node_output or {}):
-        retrieval = node_output.get("retrieval_results", {})
+
+    elif node_name == "supervisor":
+        # ⭐ a2a: 这次调度是"谁 → 谁、依据是什么"
+        decision = out.get("supervisor_decision", "")
+        step_data = {
+            "decision": decision,
+            "from_agent": "智能调度",
+            "to_agent": _AGENT_LABELS.get(decision, decision or "未决定"),
+            "kind": "a2a",
+            # 判定式工具调度的建议 (JUDGMENT_TOOL_DISPATCH_ENABLED 开启时才有)
+            "tool_suggestion": out.get("judgment_tool_suggestion", {}) or {},
+        }
+
+    elif "retrieval_results" in out:
+        # ⚠️ `(out.get(...) or {})` 同上: 键存在但值为 None 时 get 的默认值失效。
+        #   注意 out["retrieval_results"] 可能是 None (节点声明了但没填),
+        #   此时仍要正常产出统计字段, 不能让面板上"检索结果"整段消失。
+        retrieval = out.get("retrieval_results") or {}
+        gate = retrieval.get("judgment_gate_stats") or {}
         step_data = {
             "has_results": retrieval.get("has_results", True),
-            "result_count": len(retrieval.get("merged", [])),
-            "weknora_count": len(retrieval.get("weknora_results", [])),
+            "result_count": len(retrieval.get("merged") or []),
+            "weknora_count": len(retrieval.get("weknora_results") or []),
         }
+        # ⭐ RAG 段落门控统计: 多少段进了证据块/冲突块/被丢弃
+        if gate:
+            step_data["judgment_gate"] = gate
+
     elif node_name == "safety_compliance":
-        checks = node_output.get("safety_checks", {})
+        # safety 是红线, 这里的取值失败会让安全判定在面板上直接不可见,
+        # 所以同样要防 None (键存在但值为 None 时 get 的默认值不生效)
+        checks = out.get("safety_checks") or {}
         step_data = {
             "disclaimer": checks.get("disclaimer_added", False),
             "masked": checks.get("sensitive_masked", False),
             "transfer": checks.get("should_transfer", False),
         }
+        # ⭐ 判定护栏 (只观测不阻断, 见 agents/safety.py)
+        gr = checks.get("judgment_guardrail")
+        if gr:
+            step_data["guardrail"] = gr
 
     return step_data
+
+
+# ============================================================
+# 转人工 (transfer) 下发
+# ============================================================
+# ⭐ 为什么要独立事件, 而不是只靠 role:
+#   safety 触发的转人工 (高风险拒答 / 连续未解决) 与 intent=transfer 是**两回事**:
+#     · intent=transfer  → 用户主动要求人工, role 已经是"接线员"
+#     · safety 触发       → intent 仍是 knowledge/business, role 显示"知识管家",
+#                          但答案其实已经是"已为您转交给…"
+#   只靠 role 会出现"角色显示知识管家、正文却说转交给知识管家"的错位,
+#   而且前端无从知道该播转交动画。
+TRANSFER_HANDOFF_TO = {
+    "knowledge": "IT 服务台",
+    "business": "业务运营组",
+    "troubleshoot": "IT 服务台",
+    "claim": "工单中心",
+    "general": "IT 服务台",
+    "transfer": "IT 服务台",
+}
+
+
+def _transfer_payload(intent: str, reason: str = "") -> dict:
+    """构造 transfer 事件负载 (前端据此渲染转交动画 + 角色切换)"""
+    return {
+        "type": "transfer",
+        "to_agent": TRANSFER_HANDOFF_TO.get(intent or "general", "IT 服务台"),
+        "from_role": ROLE_MAP.get(intent or "general", ROLE_MAP["general"])["name"],
+        "reason": reason,
+        "hotline": "6000",
+        "hours": "工作时间 9:00-18:00",
+    }
+
 
 
 async def _get_graph_for_stream():
@@ -142,6 +231,36 @@ async def _get_graph_for_stream():
     if hasattr(router_mod, "get_graph_async"):
         return await router_mod.get_graph_async()
     return router_mod.get_graph()
+
+
+def _node_output(event: dict) -> dict:
+    """
+    从 on_chain_end 事件里取出**节点自身的返回值**。
+
+    ⚠️ 这里踩过两次坑, 结论是"必须实测, 不能照着文档想":
+      1. `event["output"]` 实测**恒为 None** (不是包装了一层, 是压根没值)
+      2. 真正的节点返回值在 `event["data"]["output"]`
+      3. 而且**每个节点会触发 3 次 on_chain_end**, 同名 `langgraph_node`:
+           #1 data.output 是结构化对象 (如 IntentResult) —— LLM 层
+           #2 data.output 是 str                        —— 链层
+           #3 data.output 才是 dict                     —— **节点返回值**
+      所以不能只取第一个, 也不能"取到就 return", 必须**只认 dict**,
+      非 dict 的层直接跳过, 留给下一个 on_chain_end。
+
+    症状极具迷惑性: **答案本身是对的**(图按真实意图跑完了), 但
+    `_build_step_payload` 里 `out.get("intent")` 取不到 → SSE 推
+    `intent: "general"` / `confidence: 0.0`, 前端思考面板显示"闲聊"。
+    看起来像意图识别坏了, 实际只是事件取值错了 —— 排障会被带偏到 LLM/prompt。
+    """
+    data = event.get("data") or {}
+    inner = data.get("output") if isinstance(data, dict) else None
+    if isinstance(inner, dict) and inner:
+        return inner
+    # 兜底: 少数版本/替身可能把返回值放在顶层
+    top = event.get("output")
+    if isinstance(top, dict) and top:
+        return top
+    return {}
 
 
 async def _iter_graph_events(graph, state, config: dict | None = None):
@@ -168,10 +287,22 @@ async def _iter_graph_events(graph, state, config: dict | None = None):
 
     if isinstance(graph, CompiledStateGraph):
         seen_nodes: set[str] = set()
+        # ⭐ 单行"正在思考"指示用的独立集合 —— 不能复用 seen_nodes,
+        #   否则 on_chain_start 先把节点标记掉, 随后的 on_chain_end 就发不出
+        #   step 事件了 (思考面板会永远停在"正在思考")
+        started_nodes: set[str] = set()
         async for event in graph.astream_events(state, version="v2", config=config):
             etype = event.get("event", "")
             meta = event.get("metadata") or {}
             node = meta.get("langgraph_node", "")
+
+            # 节点一开始跑就推"正在思考", 前端只保留最新一条 (动态单行, 不堆积)
+            if etype == "on_chain_start" and node in STEP_INFO and node not in started_nodes:
+                started_nodes.add(node)
+                yield ("reasoning", node, {
+                    "label": STEP_INFO[node]["label"],
+                    "desc": STEP_INFO[node]["desc"],
+                })
 
             if etype == "on_chat_model_stream" and node in ANSWER_STREAM_NODES:
                 chunk = (event.get("data") or {}).get("chunk")
@@ -185,11 +316,24 @@ async def _iter_graph_events(graph, state, config: dict | None = None):
                 and node in STEP_INFO
                 and node not in seen_nodes
             ):
+                # ⚠️ seen_nodes 只能在**真的拿到节点返回值时**才打标。
+                # 每个节点会触发 3 次 on_chain_end, 前两次的 output 是
+                # 结构化对象/字符串而不是 dict; 若在这里就 add, 第三次
+                # (唯一带 intent/entities 的那层) 会被 seen_nodes 挡掉,
+                # 于是面板永远显示默认值 —— 正是这个 bug 的成因。
+                out = _node_output(event)
+                if not out:
+                    continue
                 seen_nodes.add(node)
-                yield ("step", node, event.get("output") or {})
+                yield ("step", node, out)
     else:
         async for update in graph.astream(state, stream_mode="updates"):
             for node_name, node_output in (update or {}).items():
+                if node_name in STEP_INFO:
+                    yield ("reasoning", node_name, {
+                        "label": STEP_INFO[node_name]["label"],
+                        "desc": STEP_INFO[node_name]["desc"],
+                    })
                 yield ("step", node_name, node_output or {})
 
 
@@ -333,6 +477,9 @@ async def _stream_response(
         role_info = ROLE_MAP["general"]
         streamed_parts: list[str] = []  # 已实时推送的 token (Phase 1 真流式)
         sources_acc: list[dict] = []    # 引用溯源 (Phase 4): 检索 chunk 来源
+        # 最近一次 intent —— safety 触发转人工时要按原始意图决定转给哪个组,
+        # 且 intent 节点先于 safety 执行, 所以这里能取到
+        _last_intent = ""
 
         # 1. 思考开始
         yield _sse({"type": "thinking_start"})
@@ -344,6 +491,17 @@ async def _stream_response(
                 yield _sse({
                     "type": "token",
                     "content": payload,
+                    "conversation_id": conversation_id,
+                })
+                continue
+
+            # ⭐ 动态单行"正在思考": 节点刚开始跑就推, 前端只保留最新一条
+            if kind == "reasoning":
+                yield _sse({
+                    "type": "reasoning",
+                    "step": node_name,
+                    "label": payload.get("label", node_name),
+                    "desc": payload.get("desc", ""),
                     "conversation_id": conversation_id,
                 })
                 continue
@@ -366,6 +524,7 @@ async def _stream_response(
             # 意图识别 → 推送角色
             if node_name == "intent_recognition":
                 intent = node_output.get("intent", "general")
+                _last_intent = intent
                 role_info = ROLE_MAP.get(intent, ROLE_MAP["general"])
                 yield _sse({
                     "type": "role",
@@ -376,8 +535,29 @@ async def _stream_response(
 
             # 答案融合 → 提取最终回答
             elif node_name == "answer_fusion":
-                outputs = node_output.get("agent_outputs", {})
+                # ⚠️ 必须 `(node_output.get("agent_outputs") or {})`:
+                #   dict.get 的默认值只在**键不存在**时生效, 键存在但值为
+                #   None 时照样返回 None → 下一行 .get() 直接抛
+                #   'NoneType' object is not subscriptable。
+                #   实测: 只有 troubleshooting / safety / fusion / 图级 state
+                #   这几个节点带 agent_outputs, 其余节点该键存在但为 None。
+                outputs = node_output.get("agent_outputs") or {}
                 final_answer = outputs.get("final", "")
+
+            # ⭐ safety 触发转人工 → 下发 transfer 事件 (前端播动画 + 切角色)
+            if node_name == "safety_compliance" and step_data.get("transfer"):
+                transfer_acc = _transfer_payload(
+                    _last_intent,
+                    reason="高风险拒答 / 连续未解决" if _last_intent else "",
+                )
+                role_info = ROLE_MAP["transfer"]
+                yield _sse({
+                    "type": "role",
+                    "role": role_info["name"],
+                    "badge": role_info["badge"],
+                    "color": role_info["color"],
+                })
+                yield _sse({**transfer_acc, "conversation_id": conversation_id})
 
             yield _sse({
                 "type": "step",
@@ -482,7 +662,16 @@ async def _stream_response(
         })
 
     except Exception as e:
-        yield _sse({"type": "error", "message": str(e)})
+        # ⚠️ 不要把 str(e) 直接透给前端: 上游 LLM 的异常体里带 request_id、
+        # 账户/配额信息, 甚至可能回显提示词片段。对外只给用户可理解的通用文案,
+        # 完整异常进日志 —— 否则一个 429 就能把内部信息摊给前端控制台。
+        import logging
+        logging.getLogger(__name__).error(
+            "[chat] 会话流式失败: %s: %s", type(e).__name__, e, exc_info=True)
+        yield _sse({
+            "type": "error",
+            "message": "服务暂时不可用，请稍后重试",
+        })
 
 
 @router.post("")

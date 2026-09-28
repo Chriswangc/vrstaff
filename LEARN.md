@@ -20,9 +20,9 @@
 ## 📚 五层渐进课程结构
 
 ```
-L0 工业基线(已有)  →  L1 LangChain 筑基  →  L2 生产 RAG  →  L3 LangGraph 单 Agent  →  L4 高阶生产
-   9-Agent 系统          LCEL + Runnable         多级切片 + 混合检索    ReAct + Plan-and-Solve       Agentic RAG + Multi-Agent
-   (参考对照)            Pydantic + Loader        Rerank + Reorder       Checkpoint + 防护             缓存 + 限流 + 可观测
+L0 工业基线(已有)  →  L1 LangChain 筑基  →  L2 生产 RAG  →  L3 LangGraph 单 Agent  →  L4 高阶生产  →  L5 结构化判定
+   9-Agent 系统          LCEL + Runnable         多级切片 + 混合检索    ReAct + Plan-and-Solve       Agentic RAG + Multi-Agent     判定模型 + 置信门控
+   (参考对照)            Pydantic + Loader        Rerank + Reorder       Checkpoint + 防护             缓存 + 限流 + 可观测          (概率判定接入生产)
 ```
 
 | 级别 | 主题 | 状态 | demo 数 |
@@ -32,8 +32,9 @@ L0 工业基线(已有)  →  L1 LangChain 筑基  →  L2 生产 RAG  →  L3 L
 | **L2** | 生产级 RAG 全链路 | ✅ 已完成 | 7 |
 | **L3** | LangGraph 单智能体工程 | ✅ 已完成 | 8 |
 | **L4** | Agentic RAG + Multi-Agent + 工程化 | ✅ 已完成 | 7 |
+| **L5** | 结构化判定(System One 判定模型接入) | ✅ 已完成 | 5 |
 
-**总计: 28 个 demos,全部按 TDD (Red → Green → Refactor, vertical slicing) 完成**
+**总计: 33 个 demos,全部按 TDD (Red → Green → Refactor, vertical slicing) 完成**
 
 ---
 
@@ -59,6 +60,9 @@ python -m app.learn.l3_single_agent.l3_02_react_agent
 
 # L4 示例:运行 Agentic RAG demo
 python -m app.learn.l4_advanced.l4_01_agentic_rag
+
+# L5 示例:运行 Choice 闭集分类 demo(离线可跑, 无需 API Key)
+python -m app.learn.l5_typed_judgment.l5_01_choice_intent
 ```
 
 ### 测试
@@ -67,13 +71,13 @@ python -m app.learn.l4_advanced.l4_01_agentic_rag
 cd backend
 
 # 跑所有 L 层测试
-pytest tests/learn_l1/ tests/learn_l2/ tests/learn_l3/ tests/learn_l4/ -v
+pytest tests/learn_l1/ tests/learn_l2/ tests/learn_l3/ tests/learn_l4/ tests/learn_l5/ -v
 
 # 单独跑某层
 pytest tests/learn_l3/ -v
 
 # 跑 L0 回归
-pytest tests/ --ignore=tests/learn_l1 --ignore=tests/learn_l2 --ignore=tests/learn_l3 --ignore=tests/learn_l4 -q
+pytest tests/ --ignore=tests/learn_l1 --ignore=tests/learn_l2 --ignore=tests/learn_l3 --ignore=tests/learn_l4 --ignore=tests/learn_l5 -q
 ```
 
 ---
@@ -122,9 +126,67 @@ pytest tests/ --ignore=tests/learn_l1 --ignore=tests/learn_l2 --ignore=tests/lea
 | **L4.02** | Multi-hop | `decompose_query` + 并行检索 + merge | 子问题拆解;并行 vs 串行 |
 | **L4.03** | Multi-Agent Supervisor | Supervisor + SubAgent(subgraph) | 任务分发;状态隔离;失败兜底 |
 | **L4.04** | 缓存层 | `InMemoryCache`、LRU + TTL | 缓存粒度;命中率;TTL 策略 |
-| **L4.05** | 限流熔断 | `TokenBucket`、`CircuitBreaker`(CLOSED/OPEN/HALF_OPEN) | 状态机切换;半开探测 |
+| **L4.05** | 限流熔断 | `TokenBucket`、`CircuitBreaker`(CLOSED/OPEN/HALF_OPEN) | 状态机切换;半开探测;实现见 `app/utils/resilience.py` |
 | **L4.06** | 可观测 | 节点耗时装饰器 + LangSmith | Metrics/Logs/Traces 三大支柱 |
 | **L4.07** | 安全防御 | `<context>` 包裹 + 注入检测 + 权限隔离 | Prompt 注入类型;工具权限白名单 |
+
+## 📖 L5 结构化判定(已实施)
+
+判定层 = System One 决策模型(阿里云百炼 `decision-model-preview`)。一次前向返回
+**分类 / 是非判断 / 评分 + 概率分布 + 置信度,不生成文本**,路由与阈值全在代码里。
+L5 教的是**判定层**(阈值怎么设、路由顺序、置信门控),传输层见 L0
+`app/utils/decision_client.py`。
+
+| Demo | 主题 | 核心抽象 | 面试采分点 |
+|------|------|----------|------------|
+| **L5.01** | Choice 闭集分类 | `Choice` 原语 + `probabilities` + `confidence` | 生成式 JSON vs 带概率的判定;边界模糊为何可观测 |
+| **L5.02** | Noul 段落门控 | 4 问 Noul 电池 + 顺序敏感路由 | ⭐ 路由顺序两个陷阱(注入最先、矛盾早于 include) |
+| **L5.03** | Score 复合打分 | 4 维 Score + 代码内加权 | ⭐ 均分法的盲区:友好度满分把安全性拖过线 |
+| **L5.04** | 工具调用调度 | Choice 选工具 + `stated` Noul 省略 | ⭐ 没有 stated 问,闭集参数只能瞎猜还猜得很自信 |
+| **L5.05** | 置信门控与降级 | 双阈值 + 熔断 + 静默回落 | 概率化组件如何接进生产而不成为单点依赖 |
+
+**L5 全部离线可跑**(零 key 零网络),构造数据里故意混入低置信项让门控逻辑可见:
+
+```bash
+cd backend
+python -m app.learn.l5_typed_judgment.l5_01_choice_intent
+python -m app.learn.l5_typed_judgment.l5_02_noul_rag_gate
+python -m app.learn.l5_typed_judgment.l5_03_score_composite
+python -m app.learn.l5_typed_judgment.l5_04_tool_dispatch
+python -m app.learn.l5_typed_judgment.l5_05_confidence_gating
+```
+
+配好 `DASHSCOPE_API_KEY` 后,跑 A/B 基准决定 L0 哪些节点切换:
+
+```bash
+python -m app.evaluation.judgment_bench --replay            # 离线回放, 验 harness
+python -m app.evaluation.judgment_bench --live --full       # 48 条金标全量
+python -m app.evaluation.judgment_bench --live --repeat 3   # ⭐ 加跑几轮测模型噪声
+```
+
+**判定结论是三值的**:`Go` / `No-Go` / `噪声内`。唯一正确的对比是
+**门控后整条系统** vs **纯基线** 的**配对自助 95% CI**。
+
+三个容易踩的坑(本项目都真踩过):
+
+1. **别拿"高置信子集准确率"去比"基线全量准确率"**。门控只接管部分流量, 其余回落基线,
+   上线后跑的是混合体。拿子集比全量等于拿 64% 比 100%, 系统性高估判定侧。
+   实测: 子集口径 `0.7742 vs 0.75` 看着赢 2.4pt, 换成系统口径是 `0.75 vs 0.7917` —— **其实是输的**
+2. **点估计赢几个百分点不算赢**。48 条金标上那几个百分点完全落在抽样噪声里
+3. **改了对照组就要重跑**。基线一度因 prompt 打死 tool-calling 而长期走降级路径
+   (结构化成功率仅 3/6, 每题白烧一次 LLM)。修复后基线 0.75 → 0.7917、p50 1798ms → 1048ms。
+   A/B 结论绑定的是**当时的基线实现** —— 跟一个坏掉的对照组比出来的结论不算结论
+
+`--repeat` 的用途要说清: 它量的是**模型噪声**。本模型在 3 轮 48 条上逐题答案与打分
+**完全一致** (一致率 1.0, 置信度漂移 0.0) —— 它对同一输入是确定性的。所以:
+置信度作为门控信号**可信**; 但**重复跑基准不会让区间变窄**, 想缩小区间只能加金标条数。
+`--replay` 是确定性回放, 稳定性数字无意义, 脚本会强制降回 1 轮。
+
+报告里的**不一致对 (discordant pairs)** 是能力上限: 实测 48 条里只有 8 组不一致
+(1 组判定赢 / 7 组基线赢), **最大可测差值 0.167**。这个数直接告诉你还差多少金标。
+
+**当前实测结论 (2026-09-28)**: conf≥0.5/0.7/0.85 三档 CI 上界全部压着 0、点估计全为负,
+判定层**不构成上线依据**, 总开关保持关闭。真优势在**延迟** (108ms vs 1048ms, 快 10 倍)。
 
 ---
 
@@ -136,6 +198,7 @@ pytest tests/ --ignore=tests/learn_l1 --ignore=tests/learn_l2 --ignore=tests/lea
 | L2 | Lost in the Middle / Rerank 集成 / 混合检索 / 切片策略 | L2.07 / L2.05 / L2.06 / L2.01 |
 | L3 | ReAct / Plan-and-Solve / Self-Reflect / Checkpoint / 死循环防护 / 流式 | L3.02 / L3.03 / L3.04 / L3.06 / L3.07 / L3.08 |
 | L4 | Agentic RAG / Multi-Agent / 限流熔断 / 可观测 / Prompt 注入 | L4.01 / L4.03 / L4.05 / L4.06 / L4.07 |
+| L5 | 概率化判定接入生产 / 置信门控 / 闭集参数调度 / 顺序敏感路由 | L5.01 / L5.04 / L5.05 / L5.02 |
 
 ---
 

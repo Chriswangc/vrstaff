@@ -139,7 +139,7 @@ class TroubleshootingAgent(BaseAgent):
                 f"## 诊断模式启动失败\n\n"
                 f"```\n{type(e).__name__}: {e}\n```\n\n"
                 f"可能原因:\n"
-                f"- DeepSeek API 限流或超时\n"
+                f"- LLM API 限流或超时\n"
                 f"- 代码仓路径 {self._get_repo_path()} 不可访问\n\n"
                 f"建议: 检查后端日志或联系运维"
             )

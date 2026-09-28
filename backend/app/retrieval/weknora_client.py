@@ -22,9 +22,13 @@
 ================================================================
 """
 
+import logging
+
 import httpx
 
 from app.config import settings
+
+logger = logging.getLogger(__name__)
 
 
 def search_weknora(
@@ -67,6 +71,7 @@ def search_weknora(
 
     headers = {'X-API-Key': settings.WEKNORA_API_KEY}
     all_results: list[dict] = []
+    failed_kbs: list[str] = []
 
     for kb_id in kb_ids:
         url = f'{settings.WEKNORA_BASE_URL}/knowledge-bases/{kb_id}/hybrid-search'
@@ -81,7 +86,12 @@ def search_weknora(
             resp.raise_for_status()
             data = resp.json().get('data') or []
         except Exception as e:
-            print(f'[WeKnora] 检索失败 (kb={kb_id}): {type(e).__name__}: {e}')
+            # 降级: 单个 kb 挂掉不影响其余 (约定 #14), 但必须留下记录。
+            # 原来用 print, 且没有汇总 —— 全部 kb 挂掉时接口照常返回空,
+            # graph_rag 只会看到"weknora 无结果"而分不清是没命中还是全挂了。
+            failed_kbs.append(kb_id)
+            logger.warning("[weknora] 知识库 %s 检索失败: %s: %s",
+                           kb_id, type(e).__name__, e)
             continue
 
         for chunk in data:
@@ -92,6 +102,12 @@ def search_weknora(
                 'knowledge_description': chunk.get('knowledge_description', ''),
                 'score': chunk.get('score', 0.0),
             })
+
+    # 整批汇总: 全部 kb 都挂 → 这路检索等于不存在, 答案质量已经下降,
+    # 但函数照常返回空列表, 上游只能看到"weknora 无结果"。必须说清楚。
+    if kb_ids and len(failed_kbs) == len(kb_ids):
+        logger.error("[weknora] 全部 %d 个知识库均检索失败, WeKnora 路已完全降级",
+                     len(kb_ids))
 
     # 多库合并：按 score 降序
     all_results.sort(key=lambda x: x['score'], reverse=True)

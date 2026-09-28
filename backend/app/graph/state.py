@@ -55,6 +55,22 @@ class AgentState(TypedDict):
     # knowledge | business | troubleshoot | claim | transfer | general
     intent: str
 
+    # ---- 判定模型 (System One) 观测字段 ----
+    # ⚠️ 这三个字段必须在 schema 里声明, 否则节点返回的同名 key 会被
+    #    LangGraph **静默丢弃** (与上面的 supervisor_decision 同一个坑)。
+    #    声明后仍不改变任何行为: JUDGMENT_ENABLED=False 时恒为默认值。
+    # intent_confidence: 判定模型给出的置信度 0~1 (DeepSeek 路径恒为 0.0)
+    # intent_source:     "decision" | "deepseek", 供 A/B 对账
+    # intent_probabilities: 判定模型给的 6 类完整概率分布 (诊断 knowledge/business
+    #   边界判错时最有价值的信息: "0.46 vs 0.47" 说明题目本身有歧义)
+    # judgment_gate_stats: RAG 段落门控的路由统计 {include, conflicting_evidence, drop, unscored}
+    # judgment_tool_suggestion: 判定式工具调度的建议 (第一阶段只记录, 不执行)
+    intent_confidence: float
+    intent_source: str
+    intent_probabilities: dict
+    judgment_gate_stats: dict
+    judgment_tool_suggestion: dict
+
     # ---- Phase 3 Supervisor 调度决策 ----
     # supervisor 节点写入: subagent 节点名 | "direct"
     # ⚠️ 必须在 AgentState schema 里声明 — 节点返回的未知 key 会被
@@ -130,6 +146,12 @@ def create_initial_state(
     return AgentState(
         messages=[HumanMessage(content=user_message)],
         intent="",
+        # 判定模型观测字段的默认值 — 见 schema 处的说明
+        intent_confidence=0.0,
+        intent_source="deepseek",
+        intent_probabilities={},
+        judgment_gate_stats={},
+        judgment_tool_suggestion={},
         entities=[],
         retrieval_results={},
         agent_outputs={},

@@ -56,6 +56,8 @@ export interface ThinkingProcessProps {
   steps: ThinkingStep[]
   mode?: ThinkingMode
   isStreaming?: boolean
+  /** 动态单行"正在思考"指示 — 只保留最新一条, 跑完由 step 接管 */
+  thinkingNow?: { step: string; label: string; desc: string } | null
 }
 
 // ============================================================
@@ -67,8 +69,48 @@ const COLORS = {
   success: '#52c41a',
   warning: '#faad14',
   failed: '#ff4d4f',
+  muted: '#bfbfbf',
   subtle: 'var(--bg-subtle, #fafafa)',
   border: 'var(--border-default, #d9d9d9)',
+}
+
+/** 段落门控路由标签 */
+const GATE_LABELS: Record<string, string> = {
+  include: '进证据块',
+  conflicting_evidence: '进冲突块',
+  drop: '丢弃',
+  unscored: '未打分',
+  unavailable: '判定模型不可用',
+  pass: '放行',
+  review: '转人工复核',
+  block: '拦截',
+}
+
+const GATE_COLORS: Record<string, string> = {
+  include: 'green',
+  conflicting_evidence: 'gold',
+  drop: 'default',
+  unscored: 'default',
+  unavailable: 'default',
+}
+
+/** 6 意图徽标 (与后端 ROLE_MAP / STEP_INFO 对齐) */
+const INTENT_LABEL: Record<string, string> = {
+  knowledge: '知识',
+  business: '业务',
+  troubleshoot: '排障',
+  claim: '工单',
+  transfer: '转人工',
+  general: '闲聊',
+}
+
+const INTENT_COLOR: Record<string, string> = {
+  knowledge: 'blue',
+  business: 'purple',
+  troubleshoot: 'orange',
+  claim: 'green',
+  transfer: 'red',
+  general: 'default',
 }
 
 const MODE_META: Record<ThinkingMode, { icon: React.ReactNode; label: string }> = {
@@ -91,15 +133,204 @@ function StatusIcon({ status }: { status: ThinkingStep['status'] }) {
 }
 
 // ============================================================
-// 模式 1: static(时间线列表,现有 L0 默认)
+// 模式 1: static(时间线列表 + 每步可展开详情)
 // ============================================================
 
-function StaticTimeline({ steps, isStreaming }: ThinkingProcessProps) {
+/** 概率条 — 展示判定模型给的分布, 0~1 映射到宽度 */
+function ProbBar({ label, value, highlight }: { label: string; value: number; highlight?: boolean }) {
+  return (
+    <div style={probRowStyle}>
+      <span style={{ ...probLabelStyle, fontWeight: highlight ? 600 : 400 }}>{label}</span>
+      <div style={probTrackStyle}>
+        <div
+          style={{
+            ...probFillStyle,
+            width: `${Math.max(0, Math.min(1, value)) * 100}%`,
+            background: highlight ? COLORS.primary : COLORS.muted,
+          }}
+        />
+      </div>
+      <span style={probValueStyle}>{value.toFixed(2)}</span>
+    </div>
+  )
+}
+
+/** 键值明细行 */
+function DetailRow({ k, v }: { k: string; v: React.ReactNode }) {
+  return (
+    <div style={detailRowStyle}>
+      <span style={detailKeyStyle}>{k}</span>
+      <span style={detailValStyle}>{v}</span>
+    </div>
+  )
+}
+
+/** 判定来源徽标 — 判定模型接管 vs 回落 DeepSeek */
+function SourceTag({ source }: { source: string }) {
+  const isDecision = source === 'decision'
+  return (
+    <Tooltip title={isDecision ? '判定模型 (System One) 高置信接管' : '回落到 DeepSeek 结构化分类'}>
+      <Tag color={isDecision ? 'purple' : 'default'} style={{ marginLeft: 6, fontSize: 11 }}>
+        {isDecision ? 'Jev 判定' : 'DeepSeek'}
+      </Tag>
+    </Tooltip>
+  )
+}
+
+/**
+ * 每一步的专属详情。
+ * ⭐ 这块是本次改造的重点: 原来只显示 label + desc(一个标签一行),
+ *   现在把该环节的**决策依据**摊开 —— 意图的置信度与完整分布、
+ *   a2a 的派单去向、检索门控的路由计数、安全层的护栏判定。
+ */
+function StepDetail({ step }: { step: ThinkingStep }) {
+  const d = step.data || {}
+
+  // ---- 意图识别: 来源 + 置信度 + 6 类完整分布 ----
+  if (step.step === 'intent_recognition') {
+    const probs: Record<string, number> = d.probabilities || {}
+    const entries = Object.entries(probs).sort((a, b) => b[1] - a[1])
+    return (
+      <div style={detailBoxStyle}>
+        <DetailRow
+          k="判定来源"
+          v={<SourceTag source={d.source || 'deepseek'} />}
+        />
+        {(d.confidence ?? 0) > 0 && (
+          <DetailRow k="置信度" v={Number(d.confidence).toFixed(3)} />
+        )}
+        {entries.length > 0 && (
+          <div style={{ marginTop: 4 }}>
+            <div style={detailKeyStyle}>完整概率分布</div>
+            {entries.map(([k, v]) => (
+              <ProbBar key={k} label={k} value={v} highlight={k === d.intent} />
+            ))}
+            <div style={probHintStyle}>
+              分布越接近, 说明这句问话本身越有歧义(如 knowledge/business 边界), 而非模型没把握
+            </div>
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  // ---- a2a: 调度去向 + 判定式工具建议 ----
+  if (step.step === 'supervisor' && d.kind === 'a2a') {
+    const ts = d.tool_suggestion || {}
+    return (
+      <div style={detailBoxStyle}>
+        <div style={a2aRowStyle}>
+          <Tag color="blue">{d.from_agent}</Tag>
+          <span style={{ color: COLORS.primary }}>───▶</span>
+          <Tag color="geekblue">{d.to_agent}</Tag>
+        </div>
+        {ts.tool && (
+          <>
+            <DetailRow k="判定建议工具" v={<Tag color="purple">{ts.tool}</Tag>} />
+            {ts.arguments && Object.keys(ts.arguments).length > 0 && (
+              <DetailRow
+                k="建议参数"
+                v={Object.entries(ts.arguments).map(([k, v]) => `${k}=${v}`).join(', ')}
+              />
+            )}
+            <DetailRow
+              k="建议置信"
+              v={
+                <>
+                  {Number(ts.confidence ?? 0).toFixed(2)}
+                  <Tag color={ts.trusted ? 'green' : 'orange'} style={{ marginLeft: 6, fontSize: 11 }}>
+                    {ts.trusted ? '可采信(仅建议)' : '低于门限'}
+                  </Tag>
+                </>
+              }
+            />
+          </>
+        )}
+      </div>
+    )
+  }
+
+  // ---- 检索: 门控路由统计 ----
+  if (d.judgment_gate) {
+    const g = d.judgment_gate
+    return (
+      <div style={detailBoxStyle}>
+        <DetailRow k="命中段落" v={d.result_count ?? '—'} />
+        <div style={{ marginTop: 4 }}>
+          <div style={detailKeyStyle}>判定段落门控</div>
+          {Object.entries(g).map(([k, v]) => (
+            <DetailRow key={k} k={GATE_LABELS[k] || k} v={<Tag color={GATE_COLORS[k] || 'default'}>{String(v)}</Tag>} />
+          ))}
+        </div>
+      </div>
+    )
+  }
+
+  // ---- 安全层: 4 条规则 + 判定护栏 ----
+  if (step.step === 'safety_compliance') {
+    const gr = d.guardrail
+    return (
+      <div style={detailBoxStyle}>
+        <DetailRow
+          k="合规规则"
+          v={
+            <span>
+              {d.disclaimer ? <Tag color="blue" style={{ marginRight: 4 }}>信息声明</Tag> : null}
+              {d.masked ? <Tag color="orange" style={{ marginRight: 4 }}>敏感脱敏</Tag> : null}
+              {d.transfer ? <Tag color="red" style={{ marginRight: 4 }}>建议转人工</Tag> : null}
+              {!d.disclaimer && !d.masked && !d.transfer ? '无命中' : null}
+            </span>
+          }
+        />
+        {gr && (
+          <DetailRow
+            k="判定护栏"
+            v={
+              <>
+                <Tag color={gr.action === 'block' ? 'red' : gr.action === 'review' ? 'gold' : 'green'}>
+                  {GATE_LABELS[gr.action] || gr.action}
+                </Tag>
+                <span style={{ marginLeft: 6, color: 'var(--text-tertiary, #8c8c8c)', fontSize: 11 }}>
+                  危害度 {Number(gr.severity ?? 0).toFixed(1)}{gr.available ? ' · 仅记录不阻断' : ' · 判定模型不可用'}
+                </span>
+              </>
+            }
+          />
+        )}
+      </div>
+    )
+  }
+
+  // ---- 实体 ----
+  if (step.step === 'entity_extraction' && (d.entities || []).length > 0) {
+    return (
+      <div style={detailBoxStyle}>
+        <DetailRow
+          k="抽取实体"
+          v={d.entities.map((e: string) => (
+            <Tag key={e} color="cyan" style={{ marginRight: 4 }}>{e}</Tag>
+          ))}
+        />
+      </div>
+    )
+  }
+
+  return null
+}
+
+function StaticTimeline({ steps, isStreaming, thinkingNow }: ThinkingProcessProps) {
   if (steps.length === 0) {
     return isStreaming ? (
       <div style={streamingBoxStyle}>
         <ThunderboltOutlined spin />
-        正在分析您的问题…
+        {thinkingNow ? (
+          <span>
+            正在 <b>{thinkingNow.label}</b>
+            {thinkingNow.desc ? ` — ${thinkingNow.desc}` : ''}
+          </span>
+        ) : (
+          <span>正在分析您的问题…</span>
+        )}
       </div>
     ) : null
   }
@@ -107,14 +338,38 @@ function StaticTimeline({ steps, isStreaming }: ThinkingProcessProps) {
     <div style={containerStyle}>
       <div style={headerStyle}>
         思考过程 ({steps.length} 步)
+        {isStreaming && thinkingNow && (
+          <Tag color="processing" style={{ marginLeft: 'auto', fontSize: 11 }}>
+            正在 {thinkingNow.label}
+          </Tag>
+        )}
       </div>
-      {steps.map((s, i) => (
-        <div key={i} style={stepRowStyle}>
-          <StatusIcon status={s.status} />
-          <span style={{ fontWeight: 600, color: 'var(--text-primary, #262626)' }}>{s.label}</span>
-          <span style={{ color: 'var(--text-tertiary, #8c8c8c)', fontSize: 11 }}>{s.desc}</span>
-        </div>
-      ))}
+      {steps.map((s, i) => {
+        const detail = StepDetail({ step: s }) as React.ReactNode
+        return (
+          <div key={i} style={stepBlockStyle}>
+            <div style={stepRowStyle}>
+              <span style={stepIndexStyle}>{i + 1}.</span>
+              <StatusIcon status={s.status} />
+              <span style={{ fontWeight: 600, color: 'var(--text-primary, #262626)' }}>{s.label}</span>
+              {s.desc && <span style={stepDescStyle}>· {s.desc}</span>}
+              {/* 意图徽标 — 合并前内联在 ChatWindow 里, 单一真相源后挪到这里 */}
+              {s.data?.intent && (
+                <Tag color={INTENT_COLOR[s.data.intent] || 'blue'} style={miniTagStyle}>
+                  {INTENT_LABEL[s.data.intent] || s.data.intent}
+                </Tag>
+              )}
+              {/* 检索条数 */}
+              {s.data?.result_count !== undefined && (
+                <Tag color={s.data.result_count > 0 ? 'green' : 'default'} style={miniTagStyle}>
+                  {s.data.result_count} 条
+                </Tag>
+              )}
+            </div>
+            {detail}
+          </div>
+        )
+      })}
     </div>
   )
 }
@@ -312,6 +567,105 @@ const stepRowStyle: React.CSSProperties = {
   padding: '2px 0',
 }
 
+const stepBlockStyle: React.CSSProperties = {
+  marginBottom: 6,
+}
+
+const stepIndexStyle: React.CSSProperties = {
+  color: 'var(--brand, #1677ff)',
+  fontWeight: 600,
+  flexShrink: 0,
+}
+
+const miniTagStyle: React.CSSProperties = {
+  margin: '0 0 0 4px',
+  fontSize: 10,
+  lineHeight: '14px',
+  padding: '0 4px',
+}
+
+const stepDescStyle: React.CSSProperties = {
+  color: 'var(--text-tertiary, #8c8c8c)',
+  fontSize: 11,
+  marginLeft: 2,
+}
+
+const detailBoxStyle: React.CSSProperties = {
+  marginTop: 4,
+  marginLeft: 22,
+  padding: '6px 8px',
+  borderLeft: `2px solid ${COLORS.primary}`,
+  background: 'var(--bg-subtle, #fafafa)',
+  borderRadius: 4,
+  fontSize: 11,
+  color: 'var(--text-secondary, #595959)',
+}
+
+const detailRowStyle: React.CSSProperties = {
+  display: 'flex',
+  alignItems: 'baseline',
+  gap: 8,
+  padding: '1px 0',
+  flexWrap: 'wrap',
+}
+
+const detailKeyStyle: React.CSSProperties = {
+  color: 'var(--text-tertiary, #8c8c8c)',
+  minWidth: 72,
+  flexShrink: 0,
+}
+
+const detailValStyle: React.CSSProperties = {
+  flex: 1,
+  color: 'var(--text-primary, #262626)',
+}
+
+const probRowStyle: React.CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 8,
+  padding: '1px 0',
+}
+
+const probLabelStyle: React.CSSProperties = {
+  minWidth: 76,
+  color: 'var(--text-secondary, #595959)',
+}
+
+const probTrackStyle: React.CSSProperties = {
+  flex: 1,
+  height: 5,
+  background: 'var(--border-default, #f0f0f0)',
+  borderRadius: 3,
+  overflow: 'hidden',
+}
+
+const probFillStyle: React.CSSProperties = {
+  height: '100%',
+  borderRadius: 3,
+  transition: 'width .2s ease',
+}
+
+const probValueStyle: React.CSSProperties = {
+  minWidth: 30,
+  textAlign: 'right',
+  fontVariantNumeric: 'tabular-nums',
+}
+
+const probHintStyle: React.CSSProperties = {
+  color: 'var(--text-tertiary, #8c8c8c)',
+  fontSize: 10,
+  marginTop: 2,
+  lineHeight: 1.4,
+}
+
+const a2aRowStyle: React.CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 6,
+  marginBottom: 4,
+}
+
 const streamingBoxStyle: React.CSSProperties = {
   padding: '8px 12px',
   background: COLORS.subtle,
@@ -329,13 +683,13 @@ const streamingBoxStyle: React.CSSProperties = {
 // 组件入口(根据 mode 选择对应渲染器)
 // ============================================================
 
-export function ThinkingProcess({ steps, mode = 'static', isStreaming }: ThinkingProcessProps) {
+export function ThinkingProcess({ steps, mode = 'static', isStreaming, thinkingNow }: ThinkingProcessProps) {
   if (mode === 'react') return <ReactLoop steps={steps} isStreaming={isStreaming} />
   if (mode === 'plan_solve') return <PlanSolveView steps={steps} isStreaming={isStreaming} />
   if (mode === 'self_reflect') return <SelfReflectView steps={steps} isStreaming={isStreaming} />
   if (mode === 'agentic_rag') return <AgenticRAGView steps={steps} isStreaming={isStreaming} />
   if (mode === 'multi_agent') return <MultiAgentView steps={steps} isStreaming={isStreaming} />
-  return <StaticTimeline steps={steps} isStreaming={isStreaming} />
+  return <StaticTimeline steps={steps} isStreaming={isStreaming} thinkingNow={thinkingNow} />
 }
 
 export default ThinkingProcess

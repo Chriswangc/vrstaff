@@ -108,17 +108,41 @@ class KnowledgeGraphBuilder:
                 print(f"  [KG] FAQ: {faq['question'][:30]}...")
     
     def import_error_codes(self, error_codes: list[dict]):
-        """导入错误码数据"""
+        """
+        导入错误码数据
+
+        ⚠️ Cypher 里写 `$message` 就意味着**该参数必须存在**, 缺了会报
+        `ParameterMissing: Expected parameter(s): message` —— 而这会让整批导入
+        抛异常中断, 后面所有节点类型都导不进去。
+        而数据源 (data/mock/error_codes.json + seed_data 的 fallback) 的 30 条
+        错误码**都没有 message 字段**(只有 code/category/severity/cause/solution)。
+        所以这里显式补齐参数, 缺 message 时用 code 兜底, 保证
+        "每个 ErrorCode 节点都有 message 属性" 这个下游可依赖的不变量。
+        """
         with self.driver.session() as session:
             for ec in error_codes:
+                code = ec.get("code") or ec.get("name") or ""
+                if not code:
+                    continue
+                params = {
+                    "code": code,
+                    # 缺 message 时用 code 兜底: 节点属性不能为空, 下游
+                    # (诊断 Agent 的 get_error_code 等) 依赖 message 存在
+                    "message": ec.get("message") or code,
+                    "severity": ec.get("severity", "info"),
+                    "cause": ec.get("cause", ""),
+                    "solution": ec.get("solution", ""),
+                    "category": ec.get("category", ""),
+                }
                 session.run("""
                     MERGE (n:ErrorCode {name: $code})
                     SET n.message = $message,
                         n.severity = $severity,
                         n.cause = $cause,
-                        n.solution = $solution
-                """, ec)
-                print(f"  [KG] ErrorCode: {ec['code']}")
+                        n.solution = $solution,
+                        n.category = $category
+                """, params)
+                print(f"  [KG] ErrorCode: {code}")
     
     def import_policies(self, policies: list[dict]):
         """导入政策数据"""

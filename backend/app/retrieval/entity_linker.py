@@ -13,15 +13,27 @@
      → 0.85 是经验值，平衡准确率和召回率，宁漏勿错
   3. Neo4j 驱动说明：
      → 使用进程级单例驱动（queries.get_neo4j_driver），不手动 close
+  4. ⭐ 降级必须**可观测**（AGENTS.md #14 的另一半）
+     → 降级本身是对的: Neo4j 挂了不该让整个管线崩, 图谱退化成纯向量仍能答。
+     → 但本模块曾把失败全静默成 linked=False。**"图谱挂了"和"实体确实不在图谱里"
+        在下游完全不可区分** —— 生产环境 Neo4j 掉了, 图谱检索已经退化成纯向量,
+        却没有任何一处记录, 没人知道检索质量已经降级。
+     → 关键信号是**耗时**: Neo4j 不可达时每次调用会重试数秒, 本机实测单实体
+        24~30s。慢到不像话本身就是"依赖挂了"的证据, 必须打出来而不是咽下去。
 ================================================================
 """
 
-from app.retrieval.chroma_store import get_chroma_store
+import logging
+import time
+
 from app.kg.queries import (
-    get_neo4j_driver,
     get_entity_by_name,
+    get_neo4j_driver,
     search_entities,
 )
+from app.retrieval.chroma_store import get_chroma_store
+
+logger = logging.getLogger(__name__)
 
 
 def link_entity(
@@ -54,15 +66,25 @@ def link_entity(
     if candidate_labels:
         where_filter = {"label": {"$in": candidate_labels}}
 
-    results = store.search(
-        collection_name="entities",
-        query=entity_text,
-        n_results=5,
-        where=where_filter,
-    )
+    # ⚠️ ChromaDB 不可用时**不能**当成"没找到实体": 那会把"向量库挂了"伪装成
+    # "这个词没建过实体", 两种情况的下游处置完全不同 (前者是故障, 后者是正常未命中)。
+    # 所以这里单独捕获并降级到图谱模糊搜索, 同时给出明确的降级原因。
+    try:
+        results = store.search(
+            collection_name="entities",
+            query=entity_text,
+            n_results=5,
+            where=where_filter,
+        )
+    except Exception as e:
+        logger.warning(
+            "[entity_linker] 向量检索不可用, 降级到图谱模糊搜索: entity=%s %s: %s",
+            entity_text, type(e).__name__, e,
+        )
+        return _fallback_search(entity_text, candidate_labels, reason="vector_store_unavailable")
 
     if not results["ids"] or not results["ids"][0]:
-        return _fallback_search(entity_text, candidate_labels)
+        return _fallback_search(entity_text, candidate_labels, reason="no_vector_hit")
 
     # 步骤 2: 阈值判定
     best_score = 1 - results["distances"][0][0]  # ChromaDB 返回距离，转为相似度
@@ -70,14 +92,27 @@ def link_entity(
 
     if best_score < threshold:
         # 向量检索不够自信，尝试降级策略
-        return _fallback_search(entity_text, candidate_labels)
+        return _fallback_search(
+            entity_text, candidate_labels,
+            reason=f"below_threshold({best_score:.3f}<{threshold})",
+        )
 
     # 步骤 3: 从元数据获取节点类型，并在 Neo4j 中确认实体存在
     label = "Product"  # 默认
     if results["metadatas"] and results["metadatas"][0]:
         label = results["metadatas"][0][0].get("label", "Product")
 
-    entity = get_entity_by_name(get_neo4j_driver(), label, best_doc)
+    # ⚠️ Neo4j 不可达与"图谱里没这个节点"必须分开报。前者每次调用要重试数秒
+    # (本机实测单实体 24~30s), 是依赖故障的强信号, 静默咽掉等于让图谱检索
+    # 在无人知晓的情况下退化成纯向量检索。
+    try:
+        entity = get_entity_by_name(get_neo4j_driver(), label, best_doc)
+    except Exception as e:
+        logger.warning(
+            "[entity_linker] Neo4j 确认实体失败 (图谱检索已降级), entity=%s %s: %s",
+            best_doc, type(e).__name__, e,
+        )
+        return None
 
     if entity:
         return {
@@ -89,18 +124,33 @@ def link_entity(
     return None
 
 
-def _fallback_search(entity_text: str, candidate_labels: list[str] = None) -> dict | None:
+def _fallback_search(
+    entity_text: str,
+    candidate_labels: list[str] = None,
+    reason: str = "",
+) -> dict | None:
     """
-    降级策略：在 Neo4j 中模糊搜索
+    降级策略：在 Neo4j 中按名称包含关系模糊搜索
 
-    当向量检索相似度不足时，直接在 Neo4j 中按名称包含关系搜索
+    当向量检索相似度不足时，直接在 Neo4j 中按名称包含关系搜索。
+
+    ⚠️ Neo4j 本身不可达时**必须打日志**: 这不是"没找到", 是依赖故障,
+    且每次调用要重试数秒。静默返回 None 会让整条图谱检索链路无声失效。
     """
-    results = search_entities(
-        get_neo4j_driver(),
-        labels=candidate_labels or ["Product", "Feature", "FAQ", "ErrorCode", "Policy", "Department"],
-        keyword=entity_text,
-        limit=3,
-    )
+    try:
+        results = search_entities(
+            get_neo4j_driver(),
+            labels=candidate_labels or ["Product", "Feature", "FAQ", "ErrorCode", "Policy", "Department"],
+            keyword=entity_text,
+            limit=3,
+        )
+    except Exception as e:
+        logger.warning(
+            "[entity_linker] Neo4j 模糊搜索失败 (图谱链路已完全降级), "
+            "entity=%s reason=%s %s: %s",
+            entity_text, reason or "n/a", type(e).__name__, e,
+        )
+        return None
 
     if results:
         best = results[0]
@@ -132,6 +182,7 @@ def link_entities_batch(
         - score: 链接置信度
     """
     linked = []
+    failed: list[str] = []
     for entity in entities:
         # 根据 entity type 确定候选标签
         type_to_label = {
@@ -146,6 +197,7 @@ def link_entities_batch(
         candidate_labels = type_to_label.get(entity.get("type", ""), None)
 
         # 单个实体链接失败（如向量服务暂不可用）跳过，不中断检索管线
+        started = time.perf_counter()
         try:
             result = link_entity(
                 entity_text=entity.get("value", ""),
@@ -153,8 +205,23 @@ def link_entities_batch(
                 threshold=threshold,
             )
         except Exception as e:
-            print(f"[EntityLinker] 单实体链接失败（跳过）: {entity.get('value')}: {type(e).__name__}")
+            logger.warning(
+                "[entity_linker] 单实体链接失败（跳过）: %s: %s", entity.get("value"),
+                f"{type(e).__name__}: {e}",
+            )
             result = None
+        elapsed_ms = (time.perf_counter() - started) * 1000
+
+        # 单实体耗时异常高 = 底层依赖在重试 (Neo4j 不可达时本机实测 24~30s)。
+        # 正常链路是百毫秒级, 慢了 100 倍本身就是"依赖挂了"的证据, 值得打出来。
+        if elapsed_ms > 5_000:
+            logger.warning(
+                "[entity_linker] 实体链接耗时异常 %.0fms (阈值 %.0fms), 疑似依赖不可达: %s",
+                elapsed_ms, 5_000, entity.get("value"),
+            )
+
+        if result is None:
+            failed.append(str(entity.get("value", "")))
 
         linked_entity = {
             **entity,
@@ -165,5 +232,13 @@ def link_entities_batch(
             "score": result.get("score", 0) if result else 0,
         }
         linked.append(linked_entity)
+
+    # 整批汇总: 全部未链接成功几乎不可能是正常的, 通常意味着 ChromaDB/Neo4j 故障,
+    # 此时图谱检索已静默退化为纯向量检索 —— 质量下降但接口照常返回, 不打出来就没人知道。
+    if entities and len(failed) == len(entities):
+        logger.warning(
+            "[entity_linker] 全部 %d 个实体均未链接成功, 图谱检索疑似已降级: %s",
+            len(entities), failed,
+        )
 
     return linked

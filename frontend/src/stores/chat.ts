@@ -31,12 +31,44 @@ export interface SourceItem {
   score: number
 }
 
+/**
+ * 动态单行"正在思考"指示 (后端 reasoning 事件)
+ * ⭐ 只保留最新一条 —— 节点刚开始跑时推, 跑完由 step 事件接管并清空。
+ *   与 thinkingSteps 的区别: 前者是"正在发生什么"的瞬时态, 后者是"已经发生了什么"。
+ */
+export interface ThinkingNow {
+  step: string
+  label: string
+  desc: string
+}
+
+/**
+ * 转人工事件 (后端 safety 层触发时下发)
+ *
+ * ⭐ 为什么需要独立事件, 而不是只靠 role 变化:
+ *   safety 触发的转人工与"用户主动要求人工"是两回事 —— 前者 intent 仍是
+ *   knowledge/business, 只是答案被判定为高风险/未解决。只靠 role 无法区分
+ *   "答完了" 和 "转出去了", 前端也就无从播转交动画。
+ */
+export interface TransferInfo {
+  toAgent: string
+  fromRole: string
+  reason: string
+  hotline: string
+  hours: string
+  /** 动画开始时间戳, 用于计算已等待时长 */
+  at: number
+}
+
 interface ChatState {
   isStreaming: boolean
   error: string | null
   thinkingSteps: ThinkingStep[]
+  thinkingNow: ThinkingNow | null
   currentRole: AgentRole
   sources: SourceItem[]
+  /** 转人工状态 (null = 未转交); 转交后用于渲染转交动画卡片 */
+  transfer: TransferInfo | null
 
   sendMessage: (content: string) => Promise<void>
   stopGeneration: () => void
@@ -55,20 +87,31 @@ export const useChatStore = create<ChatState>((set, get) => ({
   isStreaming: false,
   error: null,
   thinkingSteps: [],
+  thinkingNow: null,
   currentRole: {
     name: '小助手',
     badge: '助',
   },
   sources: [],
+  transfer: null,
 
   handleSSEEvent: (data) => {
     switch (data.type) {
       case 'thinking_start':
-        set({ thinkingSteps: [], sources: [] })
+        // ⚠️ 新一轮开始要清掉上一轮的转交状态, 否则动画会一直挂着
+        set({ thinkingSteps: [], sources: [], thinkingNow: null, transfer: null })
+        break
+
+      // ⭐ 动态单行"正在思考": 只保留最新一条, 不堆积
+      //   (节点刚开始跑就推, 跑完由 step 事件接管)
+      case 'reasoning':
+        set({ thinkingNow: { step: data.step, label: data.label, desc: data.desc } })
         break
 
       case 'step':
         set((state) => ({
+          // 节点已完成 → 单行指示交给步骤面板接管
+          thinkingNow: state.thinkingNow?.step === data.step ? null : state.thinkingNow,
           thinkingSteps: [
             ...state.thinkingSteps,
             {
@@ -125,6 +168,20 @@ export const useChatStore = create<ChatState>((set, get) => ({
         // 此处无需保存到 state
         break
 
+      // ⭐ 转人工: 后端 safety 判定高风险 / 连续未解决时下发
+      case 'transfer':
+        set({
+          transfer: {
+            toAgent: data.to_agent || 'IT 服务台',
+            fromRole: data.from_role || '',
+            reason: data.reason || '',
+            hotline: data.hotline || '6000',
+            hours: data.hours || '工作时间 9:00-18:00',
+            at: Date.now(),
+          },
+        })
+        break
+
       case 'error':
         set({ error: data.message })
         // 错误同时写进气泡，否则用户只看到"空白回答"
@@ -135,7 +192,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   sendMessage: async (content) => {
     const convStore = useConversationStore.getState()
-    set({ error: null, thinkingSteps: [] })
+    set({ error: null, thinkingSteps: [], thinkingNow: null, transfer: null })
 
     if (!convStore.activeConversation()) {
       convStore.create()

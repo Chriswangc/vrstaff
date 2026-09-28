@@ -53,14 +53,32 @@ def _get_reranker():
     懒加载 bge-reranker-v2-m3 重排模型 (进程内单例).
 
     加载失败返回 None (调用方保序降级) — 重排是增强项, 不是硬依赖.
+
+    ⚠️ 两条加载路径 (按依赖可得性):
+      1. FlagEmbedding.FlagReranker — 官方封装, 需要额外装 FlagEmbedding 包
+      2. sentence_transformers.CrossEncoder — **零新增依赖** (本项目已有
+         sentence-transformers 6.1.0), 同样的 bge-reranker 模型和权重
+      原来只走第 1 条, 而本机没装 FlagEmbedding → 重排恒不可用,
+      每次都静默降级成"全 0 分保序", 等于整层精排缺失却没有任何报错。
     """
+    path = _local_model_path(settings.RERANK_MODEL_NAME)
     try:
         from FlagEmbedding import FlagReranker
 
-        path = _local_model_path(settings.RERANK_MODEL_NAME)
         return FlagReranker(path, use_fp16=False)
+    except ImportError:
+        pass  # 没装 FlagEmbedding, 走下面的 CrossEncoder
     except Exception as e:
-        print(f"[embedding_client] reranker 加载失败, 降级保序: {type(e).__name__}: {e}")
+        print(f"[embedding_client] FlagReranker 加载失败, 尝试 CrossEncoder: "
+              f"{type(e).__name__}: {e}")
+
+    try:
+        from sentence_transformers import CrossEncoder
+
+        return CrossEncoder(path, device=settings.EMBEDDING_DEVICE)
+    except Exception as e:
+        print(f"[embedding_client] reranker 加载失败, 降级保序: "
+              f"{type(e).__name__}: {e}")
         return None
 
 
@@ -125,13 +143,22 @@ def rerank(
         return items[:top_n] if top_n else items
 
     pairs = [[query, d] for d in documents]
-    scores = reranker.compute_score(pairs)
+    # ⚠️ 两条加载路径的调用接口不同:
+    #   FlagReranker.compute_score(pairs) -> list[float]
+    #   CrossEncoder.predict(pairs)       -> ndarray
+    # 统一在这里抹平, 让 rerank() 对两种后端表现一致。
+    if hasattr(reranker, "compute_score"):
+        scores = reranker.compute_score(pairs)
+    else:
+        scores = list(reranker.predict(pairs))
     if isinstance(scores, (int, float)):
         scores = [scores]
 
     items = [
         {"index": i, "score": float(s), "text": d}
-        for i, (s, d) in enumerate(zip(scores, documents))
+        # strict=True: scores 与 documents 数量必须一致。CrossEncoder.predict
+        # 若因 batch 截断少返回几个, 少了 strict 会静默少几条而不是报错。
+        for i, (s, d) in enumerate(zip(scores, documents, strict=True))
     ]
     items.sort(key=lambda x: x["score"], reverse=True)
     return items[:top_n] if top_n else items

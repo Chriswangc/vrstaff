@@ -1,0 +1,35 @@
+"""临时探针: 用 values 模式确认节点是否把 intent 写进 state (用完即删)"""
+import asyncio
+import os
+import tempfile
+
+from langchain_core.messages import HumanMessage
+
+from app.graph.router import get_graph_async
+from app.graph.state import create_initial_state
+
+Q = "支付网关的 API 限流是多少？"
+
+
+async def main():
+    g = await get_graph_async()
+    st = create_initial_state(user_message=Q, conversation_id="probe_values")
+    st["messages"] = [HumanMessage(content=Q)]
+    out = []
+    last = {}
+    async for state in g.astream(
+        st, stream_mode="values", config={"configurable": {"thread_id": "probe_values"}}
+    ):
+        last = state
+    out.append("state keys = %s" % sorted(last.keys()))
+    for k in ("intent", "intent_source", "intent_confidence", "entities", "supervisor_decision"):
+        out.append("  %-20s = %r" % (k, last.get(k)))
+    n = len(last.get("messages") or [])
+    out.append("  messages count = %d" % n)
+    p = os.path.join(tempfile.gettempdir(), "vr_values.txt")
+    with open(p, "w", encoding="utf-8") as f:
+        f.write("\n".join(out))
+    print("WROTE_VALUES", p)
+
+
+asyncio.run(main())

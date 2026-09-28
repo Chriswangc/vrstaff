@@ -1,0 +1,44 @@
+{
+  "schemaVersion": "mimosa-finding-history/v1",
+  "runId": "20260928T070535973Z-5608-16eb5e0e1108",
+  "runStatus": "inconclusive",
+  "errors": [
+    "candidate-select:_probe_isolation.py: changed_file_unreadable: observed changed file no longer exists or cannot be read",
+    "candidate-select:_probe_full.py: changed_file_unreadable: observed changed file no longer exists or cannot be read",
+    "candidate-select:_spyplugin.py: changed_file_unreadable: observed changed file no longer exists or cannot be read",
+    "candidate-select:tests/test_zz_probe_isolation.py: changed_file_unreadable: observed changed file no longer exists or cannot be read",
+    "baseline:.: baseline_partial: baseline capture had enumeration or snapshot errors"
+  ],
+  "target": ".",
+  "revision": "3963e61aaecbcdd6234dfc6c572d061c35a22153",
+  "diffHash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+  "rulesVersion": "unavailable",
+  "recordedAt": "2026-09-28T07:05:35.973Z",
+  "timing": {
+    "startedAt": "2026-09-28T07:05:34.252Z",
+    "completedAt": "2026-09-28T07:05:35.973Z",
+    "durationMs": 1721
+  },
+  "tokens": {
+    "input": 0,
+    "output": 0,
+    "total": 0,
+    "modelCalls": 0,
+    "measurement": "known-zero"
+  },
+  "findings": {
+    "total": 0,
+    "bySeverity": {},
+    "byStatus": {}
+  },
+  "coverage": {
+    "status": "partial",
+    "reasonCounts": {
+      "changed_file_unreadable": 4,
+      "baseline_partial": 1,
+      "project_check_failed": 5
+    }
+  },
+  "evidenceBoundary": "static_only",
+  "immutableReport": ".mimosa/reports/task-review-sess_223654be-9f5c-4bdb-88e7-b5ab807c969d-20260928T070535973Z-5608-16eb5e0e1108.json"
+}

@@ -184,7 +184,14 @@ async def test_iter_graph_events_real_langgraph_emits_tokens_and_steps():
 
 @pytest.mark.asyncio
 async def test_iter_graph_events_fake_graph_falls_back_to_updates():
-    """fake graph (只有 astream) 走回退路径: 只产 step 事件, 不产 token"""
+    """
+    fake graph (只有 astream) 走回退路径: 产 reasoning + step, **不产 token**
+
+    ⚠️ 契约演进: 回退路径现在也会先产一条 reasoning 事件(动态单行"正在思考"),
+       否则接在真图上才有单行、回退时前端却是空白 —— 两种路径行为不一致。
+       本测试真正要守的是"回退路径没有流式 token"(fake graph 不产 on_chat_model_stream),
+       所以断言改成不依赖事件序列的完整形状。
+    """
     from app.api import chat as chat_mod
 
     class _FakeGraph:
@@ -195,4 +202,11 @@ async def test_iter_graph_events_fake_graph_falls_back_to_updates():
     async for kind, node, payload in chat_mod._iter_graph_events(_FakeGraph(), {}):
         events.append((kind, node, payload))
 
-    assert events == [("step", "intent_recognition", {"intent": "general"})]
+    kinds = [k for k, _, _ in events]
+    # 核心断言: 回退路径不产 token
+    assert "token" not in kinds
+    # step 事件的 payload 形状保持不变 (这是前端 step 消费依赖的契约)
+    assert ("step", "intent_recognition", {"intent": "general"}) in events
+    # reasoning 只在节点存在于 STEP_INFO 时才发
+    assert ("reasoning", "intent_recognition", events[0][2]) in events
+    assert events[0][2]["label"] == "意图识别"

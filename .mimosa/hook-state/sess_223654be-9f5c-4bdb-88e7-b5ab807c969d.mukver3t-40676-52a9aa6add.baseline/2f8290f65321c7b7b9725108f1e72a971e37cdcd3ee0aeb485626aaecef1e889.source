@@ -1,0 +1,381 @@
+"""
+================================================================
+模块名: chroma_store.py
+作用: 向量存储封装 — Milvus 后端 + ChromaDB 兼容 API (dev 分支)
+级别: L0 工业基线
+
+设计思路:
+  1. 为什么保留 "chroma_store" 文件名与 Chroma 风格 API？
+     → 上游调用方 (graph_rag/entity_linker/ingest) 面向 Chroma 形状
+       ({"ids": [[...]], "documents": [[...]], ...}) 编码, 后端切换
+       Milvus 时上游零改动 — 端口适配器模式
+  2. 元数据持久化 (P0-09): metadata 序列化为 JSON 字符串存 Milvus
+     动态字段 (enable_dynamic_field=True), schema 无需为每个权限字段建列
+  3. SSRF/权限: where 过滤经 _to_milvus_filter 转 Milvus expr,
+     permitted_doc_ids 以 $in 列表下推 (检索层权限纵深防御)
+  4. 降级: 连接/查询失败向上抛, 由 graph_rag 的五路降级逻辑兜底
+     (部分可用优于整体不可用)
+
+ChromaDB where → Milvus expr 对照:
+  {"name": "alice"}                    → name == "alice"
+  {"age": 30}                          → age == 30
+  {"id": {"$in": ["a", "b"]}}          → id in ["a", "b"]
+  {"a": "x", "b": "y"}                 → a == "x" and b == "y"
+  {"x": {"$gt": 5}} (不支持的操作)      → None (调用方跳过过滤)
+================================================================
+"""
+
+import json
+import logging
+
+import pymilvus
+
+from app.config import settings
+from app.utils import embedding_client
+
+logger = logging.getLogger(__name__)
+
+# bge-m3 输出维度
+_EMBED_DIM = 1024
+
+# collection 检索时的向量索引参数
+_SEARCH_PARAMS = {"metric_type": "COSINE", "params": {"nprobe": 16}}
+
+# 建索引参数 (HNSW: 召回/构建速度均衡, COSINE 与 _SEARCH_PARAMS 一致)
+_INDEX_PARAMS = {
+    "index_type": "HNSW",
+    "metric_type": "COSINE",
+    "params": {"M": 16, "efConstruction": 128},
+}
+
+
+def _to_milvus_filter(where: dict | None) -> str | None:
+    """
+    ChromaDB where 字典 → Milvus 布尔表达式.
+
+    - None / {} → None (不过滤)
+    - 值为标量 → 等值比较; 字符串带双引号
+    - 值为 {"$in": [...]} → in 列表 (字符串带引号, 数字原样)
+    - 其他操作符 ($gt/$lt 等) 尚不支持 → 该条件跳过;
+      若所有条件均被跳过 → 返回 None
+    """
+    if not where:
+        return None
+
+    def _fmt(v) -> str:
+        if isinstance(v, str):
+            return json.dumps(v, ensure_ascii=False)
+        return repr(v)
+
+    clauses = []
+    for key, cond in where.items():
+        if isinstance(cond, dict):
+            if "$in" in cond:
+                vals = cond["$in"]
+                clauses.append(f'{key} in [{", ".join(_fmt(v) for v in vals)}]')
+            # 其余操作符 ($gt/$gte/$lt/$lte/$ne) 不支持 → 跳过该条件
+            continue
+        clauses.append(f"{key} == {_fmt(cond)}")
+
+    if not clauses:
+        return None
+    return " and ".join(clauses)
+
+
+class ChromaStore:
+    """
+    向量存储封装 (Milvus 后端)
+
+    提供 Collection 管理、文档添加、语义检索等基础操作。
+    连接懒建立: 首次操作时 connect, 避免模块导入期触碰网络。
+    """
+
+    def __init__(self):
+        self._collection_cache: dict = {}
+        self._connections: dict = {}
+        self._utility = pymilvus.utility
+
+    # ---------- 连接 ----------
+
+    def _ensure_connection(self) -> str:
+        conns = getattr(self, "_connections", None)
+        if conns is None:
+            self._connections = {}
+            conns = self._connections
+        alias = "default"
+        if alias not in conns:
+            pymilvus.connections.connect(
+                alias=alias,
+                host=settings.MILVUS_HOST,
+                port=str(settings.MILVUS_PORT),
+            )
+            conns[alias] = True
+        return alias
+
+    def health_check(self) -> bool:
+        """Milvus 连通性探测 (用于 /api/health 与启动等待)"""
+        try:
+            self._ensure_connection()
+            version = pymilvus.utility.get_server_version()
+            return isinstance(version, str) and len(version) > 0
+        except Exception:
+            return False
+
+    # ---------- Collection 管理 ----------
+
+    def _expected_field_names(self) -> list[str]:
+        """当前代码期望的 schema 字段 (与 _get_or_create_collection 保持一致)"""
+        return ["id", "document", "embedding", "meta_str"]
+
+    def _schema_matches(self, collection) -> bool:
+        """
+        检查已存在的 collection schema 是否与代码期望的一致。
+
+        ⚠️ 为什么必须查: `has_collection()` 为真时直接 `Collection(name)` 复用了
+        **历史遗留的 schema**。P0-09 往 schema 里加了 `meta_str` (权限过滤随行),
+        但老 collection 还是 3 字段的, 于是 insert 传 4 列直接被 Milvus 拒:
+            DataNotMatchException: expect 3 list, got 4
+        而且这个错只在**导入时**才爆, 表现成 "数据导入失败, 不影响主链路" ——
+        检索静默降级, 很难第一时间联想到是 schema 版本问题。
+        """
+        try:
+            existing = [
+                f.name for f in collection.schema.fields if f.name in set(
+                    self._expected_field_names()
+                )
+            ]
+            return set(existing) == set(self._expected_field_names())
+        except Exception:
+            # 拿不到 schema 信息就保守当作不匹配? 不 —— 探测失败不该删数据。
+            # 返回 True 让它照常复用, 真正的字段不匹配会在 insert 时明确报错。
+            return True
+
+    def _get_or_create_collection(self, name: str):
+        if name in self._collection_cache:
+            # ⚠️ 缓存命中也必须确认已 load: Milvus 服务重启 / 被别的进程
+            # unload 后, 集合句柄还在但内存里没有数据, search 直接报
+            # "collection not loaded"。只在创建时 load 一次是不够的。
+            self._ensure_index(name, self._collection_cache[name])
+            return self._collection_cache[name]
+
+        # 函数内 import: 让 patch("pymilvus.Collection") 在测试中生效
+        from pymilvus import Collection, CollectionSchema, DataType, FieldSchema
+
+        self._ensure_connection()
+        if not self._utility.has_collection(name):
+            fields = [
+                FieldSchema(name="id", dtype=DataType.VARCHAR, is_primary=True, max_length=128),
+                FieldSchema(name="document", dtype=DataType.VARCHAR, max_length=65535),
+                FieldSchema(name="embedding", dtype=DataType.FLOAT_VECTOR, dim=_EMBED_DIM),
+                # P0-09: metadata JSON 序列化存动态字段, 权限过滤随行
+                FieldSchema(name="meta_str", dtype=DataType.VARCHAR, max_length=65535),
+            ]
+            schema = CollectionSchema(fields, description=name, enable_dynamic_field=True)
+            collection = Collection(name, schema=schema)
+        else:
+            collection = Collection(name)
+            if not self._schema_matches(collection):
+                # schema 落后于代码 → 删了重建。存量是可从 seed 重建的派生数据,
+                # 留着反而会让 insert 一直失败, 不如重建得干净。
+                print(
+                    f"[Milvus] collection {name} 的 schema 已过时 (期望 "
+                    f"{self._expected_field_names()}), 删除重建以匹配当前代码"
+                )
+                self._utility.drop_collection(name)
+                fields = [
+                    FieldSchema(name="id", dtype=DataType.VARCHAR, is_primary=True, max_length=128),
+                    FieldSchema(name="document", dtype=DataType.VARCHAR, max_length=65535),
+                    FieldSchema(name="embedding", dtype=DataType.FLOAT_VECTOR, dim=_EMBED_DIM),
+                    FieldSchema(name="meta_str", dtype=DataType.VARCHAR, max_length=65535),
+                ]
+                schema = CollectionSchema(fields, description=name, enable_dynamic_field=True)
+                collection = Collection(name, schema=schema)
+
+        self._collection_cache[name] = collection
+        self._ensure_index(name, collection)
+        return collection
+
+    def _ensure_index(self, name: str, collection) -> None:
+        """
+        确保集合建了向量索引并已 load 到内存。
+
+        ⚠️ **建了集合 ≠ 能检索** —— 这是 Milvus 最容易踩的坑, 而且它**不报错**:
+          · `Collection(name)` 只是拿到句柄, 不建索引;
+          · `insert()` 不需要索引, 所以 **seed 会显示成功**;
+          · 但 `search()` 之前必须 `load()`, 而 load 依赖索引存在 → 报
+            "collection not loaded"。
+        结果是: 数据明明写进去了, 检索却永远返回空, 而且整条链路看起来
+        正常 (只有一句 "collection not loaded")。本机 6 个集合全是这状态。
+
+        因此索引的创建与 load 必须在**集合创建/复用的同一处**保证, 不能指望
+        调用方记得 —— 漏一处就是"能写不能读"的静默故障。
+        """
+        from pymilvus import utility
+
+        alias = "default"  # 与 _ensure_connection 保持一致
+        try:
+            # ⚠️ pymilvus 3.0.x 没有 utility.has_index, 只有 list_indexes
+            # (查过: dir(utility) 里只有 index_building_progress /
+            #  list_indexes / wait_for_index_building_complete)
+            if not utility.list_indexes(collection_name=name, using=alias):
+                logger.info("[milvus] 集合 %s 无索引, 正在创建 (HNSW/%s维)", name, _EMBED_DIM)
+                collection.create_index(field_name="embedding", index_params=_INDEX_PARAMS)
+                # 建索引是异步的, 不等完成直接 load 会拿到半成品索引
+                utility.wait_for_index_building_complete(
+                    collection_name=name, using=alias, timeout=120)
+        except Exception as e:
+            # 建索引失败不阻断写入 (数据仍可落库), 但必须报出来:
+            # 否则就是"seed 成功、检索恒空"且无人知晓
+            logger.error("[milvus] 集合 %s 建索引失败, 检索将不可用: %s: %s",
+                         name, type(e).__name__, e)
+            return
+
+        try:
+            collection.load()
+        except Exception as e:
+            logger.error("[milvus] 集合 %s 加载失败, 检索将返回空: %s: %s",
+                         name, type(e).__name__, e)
+
+    def get_or_create_collection(self, name: str):
+        """兼容旧调用方: 返回 Milvus collection (经缓存)"""
+        return self._get_or_create_collection(name)
+
+    def clear_collection(self, name: str):
+        """删除并重建 Collection（用于重新导入数据）"""
+        try:
+            self._ensure_connection()
+            if self._utility.has_collection(name):
+                self._utility.drop_collection(name)
+        except Exception:
+            pass
+        self._collection_cache.pop(name, None)
+
+    # ---------- 数据操作 ----------
+
+    def add_documents(
+        self,
+        collection_name: str,
+        ids: list[str],
+        documents: list[str],
+        metadatas: list[dict] = None,
+    ):
+        """
+        向 Collection 添加文档.
+
+        embeddings 由本地 bge-m3 计算; metadatas 序列化为 JSON 动态字段.
+        - metadatas=None → 仅 3 列 (向后兼容)
+        - metadatas 长度与 ids 不匹配 → 降级仅写核心字段 (不抛错)
+        """
+        collection = self._get_or_create_collection(collection_name)
+        embeddings = embedding_client.embed_texts(documents)
+
+        use_meta = (
+            metadatas is not None
+            and len(metadatas) == len(ids)
+        )
+        if use_meta:
+            meta_strs = [json.dumps(m, ensure_ascii=False) for m in metadatas]
+            collection.insert([ids, documents, embeddings, meta_strs])
+        else:
+            collection.insert([ids, documents, embeddings])
+
+    def search(
+        self,
+        collection_name: str,
+        query: str,
+        n_results: int = 5,
+        where: dict = None,
+    ) -> dict:
+        """
+        语义检索 (向量 + Milvus expr 过滤).
+
+        返回 Chroma 形状 (双层列表):
+            {"ids": [[...]], "documents": [[...]], "distances": [[...]], "metadatas": [[...]]}
+        """
+        collection = self._get_or_create_collection(collection_name)
+        query_embedding = embedding_client.embed_single(query)
+
+        expr = _to_milvus_filter(where)
+        results = collection.search(
+            data=[query_embedding],
+            anns_field="embedding",
+            param=_SEARCH_PARAMS,
+            limit=n_results,
+            expr=expr,
+        )
+
+        hits = results[0] if results else []
+        out_ids, out_docs, out_dists, out_metas = [], [], [], []
+        for h in hits:
+            out_ids.append(str(h.id))
+            meta_raw = h.entity.get("meta_str") if h.entity else None
+            try:
+                out_metas.append(json.loads(meta_raw) if meta_raw else {})
+            except (ValueError, TypeError):
+                out_metas.append({})
+            out_docs.append(h.entity.get("document") if h.entity else "")
+            out_dists.append(float(h.distance))
+
+        return {
+            "ids": [out_ids],
+            "documents": [out_docs],
+            "distances": [out_dists],
+            "metadatas": [out_metas],
+        }
+
+    def get_all(self, collection_name: str) -> list[dict]:
+        """
+        获取 Collection 全部文档（BM25 重建用）
+
+        返回:
+            [{"id", "text", "metadata"}, ...]
+        """
+        collection = self._get_or_create_collection(collection_name)
+        try:
+            rows = collection.query(expr='id != ""', output_fields=["text", "meta_str"])
+        except Exception:
+            return []  # BM25 重建降级: 查询失败返回空 (部分可用优于整体不可用)
+        docs = []
+        for r in rows:
+            meta_raw = r.get("meta_str")
+            try:
+                meta = json.loads(meta_raw) if meta_raw else {}
+            except (ValueError, TypeError):
+                meta = {}
+            docs.append({
+                "id": r.get("id"),
+                "text": r.get("text", ""),
+                "metadata": meta,
+            })
+        return docs
+
+    def delete_by_where(self, collection_name: str, where: dict) -> int:
+        """
+        按元数据条件删除（删除某文档的全部分块用）
+
+        返回:
+            删除的文档数（尽力获取，失败返回 0）
+        """
+        collection = self._get_or_create_collection(collection_name)
+        expr = _to_milvus_filter(where)
+        if not expr:
+            return 0
+        try:
+            existing = collection.query(expr=expr, output_fields=["id"])
+            count = len(existing)
+        except Exception:
+            count = 0
+        collection.delete(expr=expr)
+        return count
+
+
+# 全局单例
+_store: ChromaStore | None = None
+
+
+def get_chroma_store() -> ChromaStore:
+    """获取向量存储全局单例"""
+    global _store
+    if _store is None:
+        _store = ChromaStore()
+    return _store

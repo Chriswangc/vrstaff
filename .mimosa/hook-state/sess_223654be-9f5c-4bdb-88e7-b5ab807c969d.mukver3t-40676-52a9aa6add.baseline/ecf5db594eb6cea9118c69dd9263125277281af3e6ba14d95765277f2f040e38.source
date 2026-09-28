@@ -1,0 +1,99 @@
+"""app/main.py 单元测试 — lifespan + health_check + route 注册."""
+import os, sys, pytest
+from unittest.mock import MagicMock, patch
+from fastapi.testclient import TestClient
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+
+def test_health_check_all_connected():
+    from app.main import app
+    driver = MagicMock()
+    store = MagicMock()
+    store.health_check.return_value = True
+    with patch("app.kg.queries.get_neo4j_driver", return_value=driver), \
+         patch("app.retrieval.chroma_store.get_chroma_store", return_value=store), \
+         patch("app.main.settings") as ms:
+        ms.DEEPSEEK_API_KEY = "sk-test"
+        with TestClient(app) as client:
+            r = client.get("/api/health")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["status"] == "healthy"
+    assert body["neo4j"] == "connected"
+    assert body["milvus"] == "connected"
+    assert body["llm"] == "available"
+
+
+def test_health_check_neo4j_error():
+    from app.main import app
+    store = MagicMock()
+    store.health_check.return_value = True
+    with patch("app.kg.queries.get_neo4j_driver", side_effect=Exception("down")), \
+         patch("app.retrieval.chroma_store.get_chroma_store", return_value=store), \
+         patch("app.main.settings") as ms:
+        ms.DEEPSEEK_API_KEY = "sk-test"
+        with TestClient(app) as client:
+            r = client.get("/api/health")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["status"] == "degraded"
+    assert body["neo4j"].startswith("error:")
+
+
+def test_health_check_milvus_unreachable():
+    from app.main import app
+    driver = MagicMock()
+    store = MagicMock()
+    store.health_check.return_value = False
+    with patch("app.kg.queries.get_neo4j_driver", return_value=driver), \
+         patch("app.retrieval.chroma_store.get_chroma_store", return_value=store), \
+         patch("app.main.settings") as ms:
+        ms.DEEPSEEK_API_KEY = "sk-test"
+        with TestClient(app) as client:
+            r = client.get("/api/health")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["status"] == "degraded"
+    assert body["milvus"] == "error: unreachable"
+
+
+def test_health_check_milvus_throws():
+    from app.main import app
+    driver = MagicMock()
+    with patch("app.kg.queries.get_neo4j_driver", return_value=driver), \
+         patch("app.retrieval.chroma_store.get_chroma_store", side_effect=Exception("crash")), \
+         patch("app.main.settings") as ms:
+        ms.DEEPSEEK_API_KEY = ""
+        with TestClient(app) as client:
+            r = client.get("/api/health")
+    body = r.json()
+    assert body["milvus"].startswith("error:")
+    assert body["llm"] == "not_configured"
+    assert body["status"] == "degraded"
+
+
+def test_app_routes_registered():
+    from app.main import app
+    # starlette 1.7 的 include_router 用 _IncludedRouter 包装(不再拍平),
+    # 遍历 app.routes 拿不到嵌套 path → 用 OpenAPI schema(公共稳定 API)
+    paths = list(app.openapi().get("paths", {}).keys())
+    # 健康检查
+    assert "/api/health" in paths
+    # 至少 8 个 router 注册
+    chat_paths = [p for p in paths if "/chat" in p or "/conversation" in p]
+    doc_paths = [p for p in paths if "/documents" in p]
+    ext_paths = [p for p in paths if "/extensions" in p]
+    dash_paths = [p for p in paths if "/dashboard" in p]
+    admin_paths = [p for p in paths if "/admin" in p]
+    assert len(chat_paths) > 0
+    assert len(doc_paths) > 0
+    assert len(ext_paths) > 0
+    assert len(dash_paths) > 0
+    assert len(admin_paths) > 0
+
+
+def test_app_metadata():
+    from app.main import app
+    assert app.title == "VRstaff — 企业智能客服 Agent 系统"
+    assert app.version == "1.0.0"

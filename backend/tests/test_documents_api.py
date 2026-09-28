@@ -52,6 +52,32 @@ def auth_client(temp_db):
 
 
 # ============================================================
+# 回归守卫: DB 隔离的模块身份不变量
+# ============================================================
+
+def test_sqlite_isolation_module_identity():
+    """回归守卫: 隔离依赖 `from app import config` 拿到的实例就是 sys.modules 注册的那个.
+
+    conftest._reset_app_modules 曾漏清裸 app 包 —— sys.modules 里的 app.* 被删后,
+    包对象因被引用而存活, `from app import config` 通过 getattr 命中上一个测试遗留的
+    旧实例（不触发重新 import, sys.modules 里没有它）, fixture 补丁打在死对象上;
+    随后 auth_client 的 import 链重新 import 出第二个 app.config（读 .env → 生产库
+    路径), 请求路径全部绑定它 → 测试数据静默写进生产库。
+    2026-09-28 实踩: 生产 documents 表被测试整表清空 + 留下永久 processing 记录。
+
+    本测试作为同 session 第 2 个及之后的测试运行时才暴露问题（首个测试二者天然一致）.
+    """
+    import sys
+
+    from app import config
+    registered = sys.modules.get("app.config")
+    assert registered is config, (
+        "app.config 实例与 sys.modules 脱钩 — _reset_app_modules 漏清了裸 app 包, "
+        "DB 隔离将静默失效并把测试数据写进生产库"
+    )
+
+
+# ============================================================
 # upload_document
 # ============================================================
 
@@ -124,16 +150,15 @@ def test_upload_requires_auth(auth_client):
 # ============================================================
 
 def test_list_documents_empty(auth_client):
-    """无文档 → 空列表."""
+    """无文档 → 空列表.
+
+    隔离正常时每个测试的 temp db 天然为空, 无需清表.
+    ⚠️ 曾在这里无条件 `DELETE FROM documents` 兜底前序测试的污染 —— 隔离失效时
+    这行清空的是【生产库】(2026-09-28 实踩, 生产 documents 被整表清掉)。现在由
+    conftest 修复 + test_sqlite_isolation_module_identity 守卫; 若本测试失败,
+    说明隔离又坏了, 应修隔离而不是恢复清表。
+    """
     client, headers = auth_client
-    # 防御: 同文件前序 upload 测试可能已写入文档 → 清空后验证空列表语义
-    from app.ingestion.ingest import _get_db
-    conn = _get_db()
-    try:
-        conn.execute("DELETE FROM documents")
-        conn.commit()
-    finally:
-        conn.close()
     r = client.get("/api/documents", headers=headers)
     assert r.status_code == 200
     assert r.json()["documents"] == []

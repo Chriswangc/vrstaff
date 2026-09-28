@@ -190,15 +190,25 @@ _REAL_APP_MODULES = [
 @pytest.fixture(autouse=True)
 def _reset_app_modules():
     """每个测试前清掉 app.* 的 cached modules, 防止 test_chat_sse_auth 的 fake
-    state 污染其他测试."""
+    state 污染其他测试.
+
+    ⚠️ 必须连裸 `app` 包一起清（`name == "app"`）: 只清 `app.*` 时, 包对象因被
+    其他引用持有而存活, 其 __dict__ 里仍挂着上一个测试的子模块实例 —
+    `from app import config` 会经 getattr 命中旧实例而不触发重新 import,
+    sys.modules 里却没有它。结果: 测试 fixture 把 DB 路径补丁打在旧实例上,
+    而 import 链重新 import 出第二个 app.config（读 .env → 生产库路径）,
+    测试数据静默写进生产库, 且 test_list_documents_empty 的 `DELETE FROM
+    documents` 会整表清空生产数据 (2026-09-28 实踩)。
+    守卫: tests/test_documents_api.py::test_sqlite_isolation_module_identity
+    """
     for name in list(sys.modules):
-        if name in _REAL_APP_MODULES or name.startswith("app."):
+        if name == "app" or name in _REAL_APP_MODULES or name.startswith("app."):
             del sys.modules[name]
     # 重装 stubs (因 app.* 被清了, 依赖它们的 stub 也需重新生成)
     _install()
     yield
     for name in list(sys.modules):
-        if name in _REAL_APP_MODULES or name.startswith("app."):
+        if name == "app" or name in _REAL_APP_MODULES or name.startswith("app."):
             del sys.modules[name]
 
 

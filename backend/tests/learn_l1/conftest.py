@@ -16,13 +16,11 @@
 """
 
 import sys
-import json
 from pathlib import Path
 from unittest.mock import MagicMock
-from langchain_core.messages import AIMessage
 
 import pytest
-
+from langchain_core.messages import AIMessage
 
 # 让测试可以 import backend.app.*
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
@@ -31,8 +29,31 @@ if str(BACKEND_ROOT) not in sys.path:
 
 
 # ============================================================
-# Fixtures: Mock LLM(避免依赖真实 DeepSeek API)
+# Fixtures: Mock LLM(避免依赖真实 LLM API)
 # ============================================================
+
+@pytest.fixture(autouse=True)
+def placeholder_llm_key(monkeypatch):
+    """
+    给结构性测试一个占位 LLM key。
+
+    背景: app/utils/llm.py 的 get_llm() 在缺 key 时**刻意 fail-fast** 并抛我们
+    自己的错误(而不是 SDK 那句误导性的 "set OPENAI_API_KEY" —— 那不是本项目的
+    配置变量名)。而"只想搭出 chain 并检查它有 invoke/stream/ainvoke"这类测试
+    根本不调模型, 不该被配置问题拦住。
+
+    所以这里显式注入占位 key, 而不是让生产路径为测试降级 ——
+    否则就等于把"没配 key 也能跑生产"的坏行为固化下来。
+
+    需要真实 LLM 行为的测试用 mock_llm fixture 覆盖。
+    """
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "LLM_API_KEY", "sk-placeholder-for-structure-test",
+                        raising=False)
+    monkeypatch.setattr(settings, "DEEPSEEK_API_KEY", "sk-placeholder-for-structure-test",
+                        raising=False)
+
 
 @pytest.fixture
 def mock_llm():

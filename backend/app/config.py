@@ -48,8 +48,37 @@ class Settings(BaseSettings):
         extra="ignore",  # 忽略 .env 中多余的变量，避免启动报错
     )
 
-    # ========== DeepSeek API ==========
-    # 兼容 OpenAI SDK，所以用 OpenAI 兼容的配置方式
+    # ========== LLM 供应商（通用层）==========
+    # 换厂商只改这层, 业务代码一行不动。预设见 app/utils/llm.py 的 LLM_PROVIDERS。
+    # LLM_PROTOCOL:
+    #   openai    → 用 langchain_openai.ChatOpenAI (零新增依赖, bind_tools/
+    #               with_structured_output/astream_events 全部原生可用)
+    #   anthropic → 用 langchain_anthropic.ChatAnthropic (需额外 pip install)
+    # ⚠️ MiniMax 国内站用 api.minimax.cn/v1, 国际站用 api.minimax.io/v1
+    LLM_PROVIDER: str = "minimax"
+    LLM_PROTOCOL: str = "openai"
+    # 通用 key。留空时自动回落到 DEEPSEEK_* (兼容旧配置, 不会突然断线)
+    LLM_API_KEY: str = ""
+    LLM_BASE_URL: str = ""   # 留空 = 用 provider 预设的 base_url
+    LLM_MODEL: str = ""      # 留空 = 用 provider 预设的 model
+    # ⚠️ MiniMax 把 thinking token 计入 max_tokens 上限, 设小了会
+    #    stop_reason=max_tokens 且无文本输出。2048 偏小, 默认给 8192。
+    LLM_MAX_TOKENS: int = 8192
+    LLM_TEMPERATURE: float = 0.1
+    # 思考块处理 (MiniMax 特有):
+    #   off    → 请求带 thinking:{type:disabled}, 模型不思考。更快更省, 且避开
+    #            "多轮工具调用必须回带 reasoning_details" 的坑。
+    #   split  → 请求带 reasoning_split=true, 思考内容分离到 reasoning_details,
+    #            正文 content 保持干净。
+    # ⚠️ 不管选哪个, 都不设 extra_body 的话 content 会以 "<think>..." 开头,
+    #    而 langchain 的 with_structured_output 默认走 json_schema 严格模式,
+    #    MiniMax 不支持 response_format → 必然解析失败。两个都要设。
+    LLM_THINKING: str = "off"   # off | split
+    # with_structured_output 的实现方式。MiniMax 只支持 function_calling。
+    LLM_STRUCTURED_METHOD: str = "function_calling"
+
+    # ========== DeepSeek API（保留: provider 预设 + 旧配置回落）==========
+    # 兼容 OpenAI API，所以用 OpenAI 兼容的配置方式
     DEEPSEEK_API_KEY: str = ""
     DEEPSEEK_BASE_URL: str = "https://api.deepseek.com"
     DEEPSEEK_MODEL: str = "deepseek-chat"
@@ -73,6 +102,15 @@ class Settings(BaseSettings):
     # 无 CUDA 时强制 CPU, 否则默认 cuda
     EMBEDDING_DEVICE: str = "cpu"
 
+    # ========== 重排服务地址 ==========
+    # ⚠️ 这个字段曾**根本不存在**, 而 retrieval/reranker.py 在读它 ——
+    # 于是每次重排都抛 AttributeError, 被 graph_rag 的降级分支吞掉,
+    # 结果是拿 RRF 原始顺序直接生成答案 (少了一层精排), 界面完全看不出异常。
+    # 判别特征: 检索日志里出现 "重排服务不可用 ... 'Settings' object has no
+    # attribute 'RERANK_API_URL'"。
+    # 嵌入 (bge-m3) 已迁到进程内本地推理, 不再需要 EMBEDDING_API_URL。
+    RERANK_API_URL: str = "http://localhost:7997"
+
     # ========== BM25 索引（进程内 rank_bm25 + jieba）==========
     BM25_INDEX_PATH: str = "D:/vrstaff-data/sqlite/bm25_index.pkl"
 
@@ -91,6 +129,40 @@ class Settings(BaseSettings):
     WEKNORA_KB_IDS: str = "62005a7b-67d6-42d7-8a3d-b00cf2a12ccc,75af2507-4474-4c7c-a54a-81355f437d03,29d4229e-316e-4ee7-83f8-8790842d0756"
     WEKNORA_ENABLED: bool = True
 
+    # ========== 决策模型 System One (百炼 decision-model-preview)==========
+    # 一次前向返回 分类/是非判断/评分 + 概率分布 + 置信度, 不生成文本。
+    # JUDGMENT_ENABLED=False 时所有判定代码路径完全不进入, 生产行为与接入前一致。
+    # ⚠️ 安全: API Key 必须从 .env 注入 (DASHSCOPE_API_KEY), 不在源码硬编码
+    # ⚠️ 定价: 百炼该模型当前「限时免费」, 限额 (1200 RPM / 2M TPM) 才是真瓶颈
+    JUDGMENT_ENABLED: bool = False
+    DASHSCOPE_API_KEY: str = ""
+    # ⚠️ 端点三段式: {WorkspaceId}.cn-beijing.maas.aliyuncs.com + /compatible-mode/v1/systemone
+    #    只写到 /compatible-mode/v1 会 404 —— 那是 OpenAI 兼容基址, 不是 System One 端点。
+    # ⚠️ WorkspaceId 形如 ws-xxxx (与 key 前缀 sk-ws- 对应), 不是纯数字。
+    JUDGMENT_ENDPOINT: str = (
+        "https://ws-h541hh4dj5xhyyr6.cn-beijing.maas.aliyuncs.com"
+        "/compatible-mode/v1/systemone"
+    )
+    # ⚠️ 模型是 preview 别名, 无版本号可钉 — 换版本只改这里, 不改代码
+    JUDGMENT_MODEL: str = "decision-model-preview"
+    JUDGMENT_TIMEOUT: float = 10.0
+    JUDGMENT_MAX_RETRIES: int = 2  # 仅针对 429 / 5xx; 400/422 视为代码 bug 不重试
+    # 官方建议单请求问题数 <= 16 (延迟随问题数近线性增长)
+    JUDGMENT_MAX_QUESTIONS_PER_CALL: int = 16
+    # 无 key 时走 fixture 回放而非报错, 让 L5 教学层与单测离线可跑
+    JUDGMENT_OFFLINE: bool = True
+    # 录制模式: 有 key 时真实调用并把响应存档到 data/decision_fixtures/
+    JUDGMENT_RECORD: bool = False
+
+    # 各切入点独立开关 (总开关 JUDGMENT_ENABLED 关闭时它们一律无效)
+    JUDGMENT_INTENT_ENABLED: bool = False
+    JUDGMENT_RAG_GATE_ENABLED: bool = False
+    JUDGMENT_GUARDRAIL_ENABLED: bool = False
+    JUDGMENT_JUDGE_ENABLED: bool = False
+    JUDGMENT_TOOL_DISPATCH_ENABLED: bool = False
+    # 段落门控只对重排后前 N 段打分 — 8 段 = 8 次请求, 是 RPM 预算的主要消耗方
+    JUDGMENT_RAG_GATE_TOP_N: int = 8
+
     # ========== SQLite 对话历史 ==========
     SQLITE_PATH: str = "D:/vrstaff-data/sqlite/conversations.db"
 
@@ -101,10 +173,31 @@ class Settings(BaseSettings):
     # ========== 上传文档目录 ==========
     UPLOAD_DIR: str = "D:/vrstaff-data/uploads"
 
+    # ========== 初始化管理员 ==========
+    # ADMIN_SEED_PASSWORD 为空时, 首次启动生成随机密码并打印一次 (生产推荐)。
+    # 本地开发可在此设为固定密码 —— 从 .env 注入, **不要写进源码**, 否则凭据会进 git。
+    # ⚠️ 该密码只在 users 表为空时生效; 改它不会重置已存在的账号密码。
+    #    要改已存在账号的密码, 走 PATCH /api/auth/me/password 或直接改库。
+    ADMIN_SEED_PASSWORD: str = ""
+
     # ========== 服务配置 ==========
     HOST: str = "0.0.0.0"
-    PORT: int = 8000
+    # ⚠️ 必须是 18000, 不能是 8000:
+    #   - start.sh 的 BACKEND_PORT=18000 (8000 在 Windows/WSL2 上被 socket 权限锁)
+    #   - frontend/vite.config.ts 的代理写死 http://localhost:18000
+    #   写成 8000 会导致"后端起来了但前端连不上", 而直连 :8000 自测却完全正常,
+    #   极易误判成"已修好"。本项目踩过: 修复打在一个前端根本不连的进程上。
+    PORT: int = 18000
     DEBUG: bool = True
+    # ========== 热重载 ==========
+    # ⚠️ 必须与 DEBUG 分开, 不能用 `reload=settings.DEBUG`:
+    #   本项目把 bge-m3 嵌入 + bge-reranker 两个 ~2GB 模型**进程内**加载,
+    #   reload 每次改代码都要重载它们 → 内存峰值翻倍、启动要几十秒,
+    #   内存紧张时还会把 Docker 里的 Neo4j 一起拖死 (实测容器被杀、
+    #   FreeRAM 只剩 224MB, 检索全线报 "依赖不可达")。
+    #   DEBUG 只该控制"额外调试信息", 是否热重载是独立决策。
+    #   本机/生产默认关: 改完代码手动重启更稳; 纯前端改动用不上它。
+    RELOAD: bool = False
 
 
 # 全局单例 — 任何模块导入即可使用

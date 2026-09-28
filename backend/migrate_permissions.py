@@ -257,8 +257,13 @@ def seed_admin_if_empty() -> bool:
         if n > 0:
             print(f"  [=] users 表已有 {n} 个用户, 跳过 admin seed")
             return False
-        alphabet = string.ascii_letters + string.digits
-        initial = "admin" + "".join(secrets.choice(alphabet) for _ in range(12))
+        # 固定密码 (本地开发, 从 .env 注入) 或随机密码 (生产默认)
+        # ⚠️ 与 app/api/admin.py:seed_initial_admin 保持同一取值来源
+        if settings.ADMIN_SEED_PASSWORD:
+            initial = settings.ADMIN_SEED_PASSWORD
+        else:
+            alphabet = string.ascii_letters + string.digits
+            initial = "admin" + "".join(secrets.choice(alphabet) for _ in range(12))
         conn.execute(
             "INSERT INTO users (id, username, password_hash, must_change_password, "
             "team_id, status, created_at, updated_at) "

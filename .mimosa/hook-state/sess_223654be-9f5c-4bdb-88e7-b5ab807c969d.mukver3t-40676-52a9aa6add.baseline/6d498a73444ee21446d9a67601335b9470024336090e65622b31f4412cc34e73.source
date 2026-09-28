@@ -1,0 +1,20 @@
+"""临时探针: BM25 索引状态 (用完即删)"""
+import glob
+import os
+import tempfile
+
+from app.config import settings
+from app.retrieval.bm25 import BM25Index
+
+out = ["path=%s" % settings.BM25_INDEX_PATH,
+       "exists=%s" % os.path.exists(settings.BM25_INDEX_PATH)]
+try:
+    idx = BM25Index.load(settings.BM25_INDEX_PATH)
+    out.append("ids=%d" % len(getattr(idx, "ids", []) or []))
+except Exception as e:
+    out.append("LOAD_FAIL %s: %s" % (type(e).__name__, e))
+out.append("pkl files: %s" % (glob.glob("data/*.pkl") + glob.glob("D:/vrstaff-data/sqlite/*.pkl")))
+p = os.path.join(tempfile.gettempdir(), "vr_bm.txt")
+with open(p, "w", encoding="utf-8") as f:
+    f.write("\n".join(out))
+print("WROTE", p)

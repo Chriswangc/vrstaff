@@ -132,11 +132,14 @@ async def run_case(case: dict) -> dict:
     final_state = await graph.ainvoke(state, graph_cfg)
 
     predicted_intent = final_state.get("intent", "")
+    # ⚠️ `(x or ...)`: 键存在但值为 None 时 dict.get 的默认值不生效,
+    # 紧接着 .get()/迭代 None 会抛 'NoneType' object is not subscriptable
     predicted_entities = [
-        e.get("canonical", "") for e in final_state.get("entities", [])
+        (e or {}).get("canonical", "")
+        for e in (final_state.get("entities") or [])
     ]
-    answer = final_state.get("agent_outputs", {}).get("final", "")
-    context = final_state.get("retrieval_results", {}).get("context_text", "")
+    answer = (final_state.get("agent_outputs") or {}).get("final", "")
+    context = (final_state.get("retrieval_results") or {}).get("context_text", "")
 
     result = run_single_evaluation(
         question=question,

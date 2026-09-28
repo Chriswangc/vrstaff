@@ -18,7 +18,7 @@
 LangChain/LangGraph 抽象映射:
   - BaseAgent: 所有业务 Agent 的公共基类（langchain_core.runnables 风格）
   - AgentState (TypedDict): LangGraph StateGraph 共享状态
-  - get_llm() → ChatOpenAI 实例（DeepSeek 兼容 OpenAI SDK）
+  - get_llm() → BaseChatModel 实例（provider 无关；当前 MiniMax，走 OpenAI 兼容端点）
   - llm.invoke([SystemMessage, HumanMessage]): BaseChatModel.invoke
   - grounded_retrieve(): GraphRAG 混合检索（向量 + BM25 + 图谱 + RRF）
   - 注: 此处未使用 LCEL 链式（与 L0 工业代码风格保持一致；L1+ 才升级到 LCEL）
@@ -70,7 +70,8 @@ class KnowledgeAgent(BaseAgent):
         """异步流式入口 — 逐 chunk 返回, 用于 LangGraph astream_events 监听"""
         result = _run_knowledge_sync(state)
         # 把完整字符串拆成单字符流, 让 chat.py 收到 on_chat_model_stream 事件
-        content = result.get("agent_outputs", {}).get("knowledge", "")
+        # ⚠️ `(x or {})`: agent_outputs 键存在但值为 None 时 get 的默认值不生效
+        content = (result.get("agent_outputs") or {}).get("knowledge", "")
         chunk_size = 4  # 每 chunk 4 字符, 平衡事件频率与延迟
         for i in range(0, len(content), chunk_size):
             yield content[i:i + chunk_size]

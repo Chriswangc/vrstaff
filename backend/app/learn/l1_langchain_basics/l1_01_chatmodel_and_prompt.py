@@ -56,7 +56,7 @@ def get_llm(temperature: float = 0.1):
     """
     LLM 工厂(模块级, 测试可通过 module.get_llm = lambda: mock 替换)
 
-    复用 L0 现有 LLM 工厂(DeepSeek 兼容 OpenAI SDK)
+    复用 L0 现有 LLM 工厂 (provider 无关, 见 app/utils/llm.py)
     """
     from app.utils.llm import get_llm as _get_llm
     return _get_llm(temperature=temperature)

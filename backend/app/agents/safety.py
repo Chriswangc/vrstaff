@@ -15,6 +15,12 @@ from app.agents.base import BaseAgent
 from app.graph.state import AgentState
 from app.utils.security import mask_sensitive, detect_sensitive
 
+# 判定层护栏 (System One) — 仅用于观测记录
+# ⚠️ 安全层是 AGENTS.md 标注的「强制收敛红线, 不可绕过」, 所以判定结果
+#    **只写入 safety_checks 供 trace 展示, 不参与这里的任何判定**。
+#    概率性组件不进这条判定路径 —— 4 条规则保持完全确定性。
+from app.agents.judgment import guardrail as judgment_guardrail
+
 
 # ============================================================
 # 声明模板（企业内部知识库场景）
@@ -27,7 +33,34 @@ DISCLAIMER = "\n\n---\n以上信息仅供参考，具体以最新技术文档和
 TICKET_TIMELINE_NOTICE = "\n\n> 工单时效：P1 紧急 4 小时内响应，P2 优先 8 小时内响应，普通工单 2 个工作日内处理。"
 
 # 规则 3: 转人工提示
-TRANSFER_HINT = "\n\n> 如需进一步帮助，请联系 IT 服务台（内部热线 6000），我们将为您安排专人支持。"
+# ⚠️ 必须是**可执行**的下一步, 不能只是一句"请联系 IT 服务台":
+#   用户看到"已为您转交…"之后如果不知道该做什么, 对话就断在这里 ——
+#   表现为"转交后停止作答", 观感上像系统崩了。
+#   所以要写明: 转给谁 / 怎么找到他们 / 在等什么 / 手上要准备什么。
+TRANSFER_HANDOFF = {
+    "knowledge": "IT 服务台（知识与权限支持）",
+    "business": "业务运营组（流程与规则咨询）",
+    "troubleshoot": "IT 服务台（技术支持）",
+    "claim": "工单中心（工单受理）",
+    "general": "IT 服务台",
+    "transfer": "IT 服务台",
+}
+
+TRANSFER_NEXT_STEPS = (
+    "\n\n**接下来您可以：**\n"
+    "1. 拨打内部热线 **6000** 转接受理人（工作时间 9:00-18:00）\n"
+    "2. 或在【拓展】页新建工单，选择对应分类，可附上问题截图与时间点\n"
+    "3. 受理人会在 30 分钟内（紧急故障 15 分钟）与您联系\n"
+)
+
+
+def build_transfer_hint(intent: str = "general") -> str:
+    """按意图给出对应的转交说明 + 可执行的下一步"""
+    target = TRANSFER_HANDOFF.get(intent or "general", TRANSFER_HANDOFF["general"])
+    return (
+        f"\n\n> **已为您转交【{target}】**，请稍候。"
+        f"{TRANSFER_NEXT_STEPS}"
+    )
 
 # 规则 4: 保密提示（内部系统涉密内容）
 CONFIDENTIAL_NOTICE = "\n\n> 保密提醒：以上内容涉及公司内部系统信息，仅限内部团队使用，不得外传。"
@@ -64,6 +97,13 @@ class SafetyComplianceAgent(BaseAgent):
 
         if not answer:
             return {"safety_checks": state.get("safety_checks", {})}
+
+        # ⭐ 保留一份**未经本层改写**的原文, 供转人工关键词判定使用。
+        #   否则规则 1 追加的 DISCLAIMER 里的"如有疑问请联系运维"会命中关键词
+        #   "联系运维" → **每次追加免责声明都会自我触发转人工**,
+        #   于是正常答案也显示"已为您转交…", 用户完全看不懂为什么。
+        #   实测: 未改前 {"disclaimer_added": True, "should_transfer": True} 必然同时出现。
+        upstream_answer = answer
 
         safety_checks = dict(state.get("safety_checks", {}))
         modified = False
@@ -112,18 +152,27 @@ class SafetyComplianceAgent(BaseAgent):
         # ============================================================
         # 转人工判定
         # ============================================================
+        # 按 intent 决定转给哪个组 —— 故障转技术支持、工单转工单中心,
+        # 统一转 IT 服务台会让用户"转了但还是找不到人"
+        _intent = state.get("intent") or "general"
         unresolved_count = state.get("unresolved_count", 0)
         if unresolved_count >= 3:
-            answer += TRANSFER_HINT
+            answer += build_transfer_hint(_intent)
             safety_checks["should_transfer"] = True
+            safety_checks["transfer_target"] = TRANSFER_HANDOFF.get(
+                _intent, TRANSFER_HANDOFF["general"])
             modified = True
             self.log(f"连续 {unresolved_count} 轮未解决，建议转人工")
 
+        # ⚠️ 只在上游原始回答里匹配, 不能匹配改写后的 answer ——
+        #   否则本层自己追加的免责声明("如有疑问请联系运维")会触发转人工。
         transfer_keywords = ["联系运维", "联系IT服务台", "建议联系", "无法解决", "未找到"]
-        if any(kw in answer for kw in transfer_keywords):
+        if any(kw in upstream_answer for kw in transfer_keywords):
             if not safety_checks.get("should_transfer"):
-                answer += TRANSFER_HINT
+                answer += build_transfer_hint(_intent)
                 safety_checks["should_transfer"] = True
+                safety_checks["transfer_target"] = TRANSFER_HANDOFF.get(
+                    _intent, TRANSFER_HANDOFF["general"])
                 modified = True
                 self.log("高风险拒答，建议转人工")
 
@@ -133,6 +182,27 @@ class SafetyComplianceAgent(BaseAgent):
                 if key in agent_outputs:
                     agent_outputs[key] = answer
                     break
+
+        # ============================================================
+        # 判定护栏 (只观测, 不阻断)
+        # 上线第一阶段形态: 记录判定建议到 safety_checks, 供 /api/traces
+        # 展示与后续阈值调优。**刻意不接入**上面的 4 条规则 ——
+        # 它们是确定性规则引擎, 加概率性组件会让红线变得不可预测。
+        # 拿到金标集上的召回/误报数据后再讨论是否阻断。
+        # ============================================================
+        if judgment_guardrail.is_enabled():
+            verdict = judgment_guardrail.screen(answer, side="output")
+            safety_checks["judgment_guardrail"] = {
+                "action": verdict["action"],
+                "available": verdict["available"],
+                "severity": verdict["severity"],
+                "latency_ms": verdict["latency_ms"],
+            }
+            if verdict["available"] and verdict["action"] != "pass":
+                self.log(
+                    f"判定护栏提示: {verdict['action']} "
+                    f"(severity={verdict['severity']:.1f}) — 仅记录, 未阻断"
+                )
 
         return {
             "agent_outputs": agent_outputs,

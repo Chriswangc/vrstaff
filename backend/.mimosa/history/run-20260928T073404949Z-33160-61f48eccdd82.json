@@ -1,0 +1,45 @@
+{
+  "schemaVersion": "mimosa-finding-history/v1",
+  "runId": "20260928T073404949Z-33160-61f48eccdd82",
+  "runStatus": "inconclusive",
+  "errors": [
+    "baseline:.: baseline_partial: baseline capture had enumeration or snapshot errors",
+    "scan:tests/test_documents_api.py: scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT",
+    "scan:tests/conftest.py: scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT",
+    "scan:tests/test_ingestion_crud.py: scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT",
+    "scan:app/ingestion/ingest.py: scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT",
+    "scan:app/main.py: scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT"
+  ],
+  "target": ".",
+  "revision": "3963e61aaecbcdd6234dfc6c572d061c35a22153",
+  "diffHash": "95400479279ac1f6d7f8c5bc04669ec83474ec345a76c269985dc7469f5f613c",
+  "rulesVersion": "unavailable",
+  "recordedAt": "2026-09-28T07:34:04.949Z",
+  "timing": {
+    "startedAt": "2026-09-28T07:34:01.184Z",
+    "completedAt": "2026-09-28T07:34:04.949Z",
+    "durationMs": 3765
+  },
+  "tokens": {
+    "input": 0,
+    "output": 0,
+    "total": 0,
+    "modelCalls": 0,
+    "measurement": "known-zero"
+  },
+  "findings": {
+    "total": 0,
+    "bySeverity": {},
+    "byStatus": {}
+  },
+  "coverage": {
+    "status": "partial",
+    "reasonCounts": {
+      "baseline_partial": 1,
+      "scanner_failed": 5,
+      "project_check_failed": 6
+    }
+  },
+  "evidenceBoundary": "static_only",
+  "immutableReport": ".mimosa/reports/task-review-sess_223654be-9f5c-4bdb-88e7-b5ab807c969d-20260928T073404949Z-33160-61f48eccdd82.json"
+}

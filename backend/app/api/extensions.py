@@ -108,15 +108,40 @@ def list_all():
 
 
 def list_enabled():
-    """RAG 检索内部调用: 仅返回已启用扩展源."""
+    """
+    RAG 检索内部调用: 仅返回已启用扩展源.
+
+    ⚠️ 必须按 name 去重 (取最早一条):
+    历史版本对 name 没有唯一性约束, 重复提交会不断追加行 —— 本机实测
+    93 行 / 仅 5 个不同 name。不去重的话, 每次检索会把同一个源重复调用
+    十几遍: 变慢、日志刷屏、外部 API 配额被白白消耗。
+    写入侧已改成同名 upsert, 这里再去重是为了**存量脏数据也能立刻受益** ——
+    只修写入的话, 老库要等用户手工清理才会好转。
+    """
     _ensure_extensions_table()
     conn = _conn()
     try:
+        # ⚠️ 这里的 _conn() **不设 row_factory** (返回 tuple), 而下面按 r["name"]
+        # 取值会 TypeError → 整个 list_enabled 抛异常 → 五路检索的扩展源路
+        # 彻底失效。所以必须按下标访问, 不能用 _row_to_ext 之外的列名写法。
+        #
+        # (别改成给 _conn() 加 row_factory: 它被本模块所有函数共用, 一改就波及
+        #  全部调用点, 属于超出本次修复范围的行为变更。)
         rows = conn.execute(
             "SELECT id, name, description, type, config, enabled, status, created_at, updated_at "
-            "FROM extensions WHERE enabled=1"
+            "FROM extensions WHERE enabled=1 ORDER BY updated_at DESC, created_at DESC"
         ).fetchall()
-        return [_row_to_ext(r) for r in rows]
+        seen: set[str] = set()
+        unique: list = []
+        for r in rows:
+            # 按 updated_at 倒序遍历, 每个 name 只留第一条 = **最近修改过的那份**。
+            # 去重不是随便留哪条都行: 重复行里最新配置才代表用户当前意图。
+            name = r[1]
+            if name in seen:
+                continue
+            seen.add(name)
+            unique.append(_row_to_ext(r))
+        return unique
     finally:
         conn.close()
 
@@ -145,12 +170,41 @@ def create_extension(
     req: ExtensionCreate,
     user: UserContext = Depends(require_permission("user:manage")),
 ):
-    """添加扩展源. 仅 admin."""
+    """
+    添加扩展源. 仅 admin.
+
+    ⚠️ 同名即更新 (upsert), 不是每次都新增 —— 这是修一个真实问题:
+    原来对 name 没有任何唯一性约束, 重复提交同一个源会一直插新行。
+    后果不只是数据脏: `list_enabled()` 会把 N 条同名副本全返回,
+    于是**每次检索把同一个源重复调用 N 遍** —— 检索变慢、日志刷屏、
+    外部 API 配额被白白消耗 (本机实测 93 行 / 5 个 name / 70 行 enabled,
+    一次检索打了 75 条扩展源告警)。
+
+    同名视为"用户想改这个源", 而不是"想再建一个" —— 这也符合 PUT 语义,
+    用户不需要先查一遍列表才知道能不能 POST。
+    """
     _ensure_extensions_table()
-    ext_id = f"ext_{uuid.uuid4().hex[:12]}"
     now = datetime.now(timezone.utc).isoformat()
     conn = _conn()
     try:
+        existing = conn.execute(
+            "SELECT id FROM extensions WHERE name = ? ORDER BY created_at ASC LIMIT 1",
+            (req.name,),
+        ).fetchone()
+        if existing:
+            # 下标 0 = id, 与 _row_to_ext 的取值方式一致 (_conn() 不设 row_factory)
+            ext_id = existing[0]
+            conn.execute(
+                "UPDATE extensions SET description = ?, type = ?, config = ?, "
+                "enabled = ?, status = 'active', updated_at = ? WHERE id = ?",
+                (req.description, req.type,
+                 json.dumps(req.config, ensure_ascii=False),
+                 1 if req.enabled else 0, now, ext_id),
+            )
+            conn.commit()
+            return {"id": ext_id, "ok": True, "updated": True}
+
+        ext_id = f"ext_{uuid.uuid4().hex[:12]}"
         conn.execute(
             "INSERT INTO extensions (id, name, description, type, config, enabled, status, created_at, updated_at) "
             "VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?)",
@@ -161,7 +215,7 @@ def create_extension(
         conn.commit()
     finally:
         conn.close()
-    return {"id": ext_id, "ok": True}
+    return {"id": ext_id, "ok": True, "updated": False}
 
 
 @router.put("/{ext_id}", response_model=dict)

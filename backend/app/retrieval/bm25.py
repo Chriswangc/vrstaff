@@ -19,6 +19,7 @@
 ================================================================
 """
 
+import logging
 import pickle
 import re
 from pathlib import Path
@@ -27,6 +28,8 @@ import jieba
 from rank_bm25 import BM25Okapi
 
 from app.config import settings
+
+logger = logging.getLogger(__name__)
 
 # 停用词 (高频虚词/标点, 不贡献语义匹配)
 _STOPWORDS = frozenset({
@@ -168,16 +171,26 @@ def get_bm25() -> BM25Index:
     """
     获取 BM25 索引单例
 
-    索引文件不存在时返回空索引（检索降级为纯向量路，不中断）
+    索引文件不存在时返回空索引（检索降级为纯向量路，不中断）。
+
+    ⚠️ 降级必须可观测: 原来只 print 一行, 而 hybrid_retrieve 只看"这路有没有
+    结果" —— 索引缺失表现为"BM25 无命中", 会被归类成**正常无命中**。
+    但 BM25 是关键词路的唯一来源 (错误码/工单号全靠它), 索引没了等于
+    这条路彻底废掉, 属于故障而非没命中。降级是必要的, 静默才是 bug。
     """
     global _bm25_index
     if _bm25_index is None:
         try:
             _bm25_index = BM25Index.load(settings.BM25_INDEX_PATH)
         except FileNotFoundError:
-            print(f"[BM25] 索引文件不存在: {settings.BM25_INDEX_PATH}（请先运行 seed）")
+            logger.error(
+                "[bm25] 索引文件不存在: %s —— BM25 路已完全失效, "
+                "关键词检索 (错误码/工单号) 将无结果。请先运行 seed 重建索引。",
+                settings.BM25_INDEX_PATH,
+            )
             _bm25_index = BM25Index()
         except Exception as e:
-            print(f"[BM25] 索引加载失败: {e}，降级为空索引")
+            logger.error("[bm25] 索引加载失败: %s —— BM25 路已完全失效: %s",
+                         type(e).__name__, e)
             _bm25_index = BM25Index()
     return _bm25_index

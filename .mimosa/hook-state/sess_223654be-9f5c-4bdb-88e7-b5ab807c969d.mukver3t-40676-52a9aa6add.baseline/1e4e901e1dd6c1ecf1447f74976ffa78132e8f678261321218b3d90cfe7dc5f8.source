@@ -1,0 +1,44 @@
+"""临时探针: 复现 NoneType subscriptable (用完即删)"""
+import asyncio
+import os
+import tempfile
+import traceback
+
+from langchain_core.messages import HumanMessage
+
+from app.graph.router import get_graph_async
+from app.graph.state import create_initial_state
+
+Q = os.environ.get("PROBE_Q", "ERR-SYS5001 报错怎么处理？")
+CID = "probe_none"
+
+
+async def main():
+    g = await get_graph_async()
+    st = create_initial_state(user_message=Q, conversation_id=CID)
+    st["messages"] = [HumanMessage(content=Q)]
+    out = []
+    cfg = {"configurable": {"thread_id": CID}}
+    try:
+        async for ev in g.astream_events(st, version="v2", config=cfg):
+            if ev.get("event") != "on_chain_end":
+                continue
+            node = (ev.get("metadata") or {}).get("langgraph_node", "")
+            data = ev.get("data") or {}
+            inner = data.get("output") if isinstance(data, dict) else None
+            if not isinstance(inner, dict):
+                continue
+            out.append("NODE %s keys=%s" % (node, list(inner.keys())))
+            ao = inner.get("agent_outputs")
+            out.append("   agent_outputs type=%s value=%r" % (type(ao).__name__, str(ao)[:160]))
+            if ao is None:
+                out.append("   *** agent_outputs is None -> outputs.get() 会抛 NoneType ***")
+    except Exception:
+        out.append("EXC:\n" + traceback.format_exc()[:2000])
+    p = os.path.join(tempfile.gettempdir(), "vr_none.txt")
+    with open(p, "w", encoding="utf-8") as f:
+        f.write("\n".join(out) or "NONE")
+    print("WROTE", p)
+
+
+asyncio.run(main())

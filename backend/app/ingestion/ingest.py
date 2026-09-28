@@ -15,9 +15,13 @@
      ChromaDB 分块 → Neo4j Document 节点(DETACH DELETE)
      → SQLite 记录 → BM25 重建（抽取的实体保留，已并入图谱资产）
   4. 幂等导入：同名文件重复上传时，先走删除清理再导入
+  5. 孤儿清扫：导入跑在 daemon 线程, 进程重启即死 — 启动时把残留的
+     processing 记录统一标记为失败（sweep_stale_processing, main.py lifespan 调用）,
+     否则前端永远显示"排队中/导入中"且界面删不掉（DELETE 对 processing 返回 409）
 ================================================================
 """
 
+import logging
 import sqlite3
 import uuid
 from datetime import datetime
@@ -34,6 +38,8 @@ from app.ingestion.extractor import extract_from_chunks
 
 # LLM 实体抽取的最大分块数（控制耗时与 token 成本）
 MAX_EXTRACT_CHUNKS = 8
+
+logger = logging.getLogger(__name__)
 
 
 # ============================================================
@@ -107,6 +113,35 @@ def _update_doc(doc_id: str, **fields):
         conn.commit()
     except sqlite3.OperationalError:
         pass  # 记录已被删除（如导入中用户删了）→ 静默跳过
+    finally:
+        conn.close()
+
+
+def sweep_stale_processing() -> int:
+    """启动清扫: 把残留的 processing 导入记录标记为失败, 返回清理条数.
+
+    为什么需要: 导入流水线跑在 daemon 线程里（documents.py 上传时起线程）,
+    进程重启 = 线程死, SQLite 里的 processing 记录就永远停在"排队中/导入中"
+    —— 前端进度条不动, 且 DELETE 端点对 processing 返回 409, 界面上也删不掉。
+    启动时点不存在任何在跑的导入线程, 此时的 processing 记录必然是孤儿,
+    全部标记为失败是安全的（真实导入由用户重新上传触发）。
+    """
+    _ensure_documents_table()
+    conn = _get_db()
+    try:
+        cur = conn.execute(
+            "UPDATE documents SET status='error', stage='失败', "
+            "error_msg=? WHERE status='processing'",
+            ("导入中断: 服务在导入完成前重启, 请重新上传",),
+        )
+        conn.commit()
+        swept = cur.rowcount
+        if swept:
+            logger.warning(
+                "[ingest] 启动清扫: %d 条孤儿导入记录(processing)标记为失败 "
+                "— 导入线程随上次进程退出死亡", swept,
+            )
+        return swept
     finally:
         conn.close()
 
@@ -196,9 +231,22 @@ def create_document_record(
 # ============================================================
 
 def _rebuild_bm25():
-    """从 ChromaDB 读回两集合文本，重建 BM25 索引"""
+    """
+    从 Milvus 读回两集合文本，重建 BM25 索引。
+
+    ⚠️ ⭐ 读不到数据时**绝不覆盖**已有索引 —— 这是踩过的真坑:
+      本机 Milvus 处于 collection not loaded 状态时, 两个 get_all 都抛异常,
+      entries 为空, 而旧代码照样 `index.build([])` + `save()`,
+      把生产路径上的索引覆盖成 42 字节的空索引, 还打印"重建完成: 0 条文档"。
+      后果: 用户导入一份文档, 反而把原本能用的关键词检索**整条腿打断**,
+      错误码/工单号全召不回, 且没有任何报错 (BM25 只是"无结果")。
+
+      降级不是破坏: 拿不到新数据就保留旧索引, 宁可索引是旧的 (可能缺新文档),
+      也不能是空的 (什么都不剩)。
+    """
     store = get_chroma_store()
     entries = []
+    failed = []
 
     for collection in ("faqs", "documents"):
         try:
@@ -206,12 +254,25 @@ def _rebuild_bm25():
                 if doc["text"].strip():
                     entries.append({"id": doc["id"], "text": doc["text"]})
         except Exception as e:
-            print(f"[Ingest] BM25 重建读取 {collection} 失败: {type(e).__name__}")
+            failed.append(collection)
+            logger.warning(
+                "[ingest] BM25 重建读取 %s 失败: %s: %s",
+                collection, type(e).__name__, e,
+            )
+
+    if not entries:
+        logger.error(
+            "[ingest] BM25 重建中止: 读回 0 条文档 (失败集合: %s)。"
+            "保留原索引不覆盖 —— 写入空索引会让关键词检索彻底失效。",
+            failed or "无",
+        )
+        return
 
     index = BM25Index()
     index.build(entries)
     index.save(settings.BM25_INDEX_PATH)
-    print(f"[Ingest] BM25 重建完成: {len(entries)} 条文档")
+    logger.info("[ingest] BM25 重建完成: %d 条文档 -> %s",
+                len(entries), settings.BM25_INDEX_PATH)
 
 
 # ============================================================

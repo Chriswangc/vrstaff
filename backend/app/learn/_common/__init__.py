@@ -6,7 +6,7 @@
 对应 SPEC: 所有 L 层的依赖复用层
 
 设计思路:
-  1. LLM 工厂函数: 复用 L0 现有 get_llm() (DeepSeek 兼容 OpenAI SDK)
+  1. LLM 工厂函数: 复用 L0 现有 get_llm() (provider 无关工厂, 见 app/utils/llm.py)
      → 学习者可专心学 LangChain 抽象,无需重复配置
   2. mock fixtures 集中管理:
      → tests/learn_lN/conftest.py 共享 mock_llm / mock_embedder

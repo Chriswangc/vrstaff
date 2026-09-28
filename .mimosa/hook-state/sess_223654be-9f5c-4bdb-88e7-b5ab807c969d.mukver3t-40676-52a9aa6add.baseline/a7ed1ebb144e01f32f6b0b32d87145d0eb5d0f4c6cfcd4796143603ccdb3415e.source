@@ -1,0 +1,184 @@
+"""app/retrieval/graph_rag.py 额外覆盖 — rrf_fuse, _build_context_text, grounded_retrieve, _normalize_query"""
+from unittest.mock import MagicMock, patch
+
+
+def test_rrf_fuse_basic():
+    """rrf_fuse merges ranked lists by 1/(k+rank) score."""
+    from app.retrieval.graph_rag import rrf_fuse
+    a = [{"content": "doc A"}, {"content": "doc B"}]
+    b = [{"content": "doc B"}, {"content": "doc C"}]
+    out = rrf_fuse([a, b], k=60)
+    # doc B appears in both lists → highest score
+    keys = [r["content"] for r in out]
+    assert "doc B" in keys
+    assert "doc A" in keys
+    assert "doc C" in keys
+    # rrf_score should be present
+    for r in out:
+        assert "rrf_score" in r
+    # doc B should rank highest (appears in 2 lists)
+    assert keys[0] == "doc B"
+
+
+def test_rrf_fuse_dedup_by_content_prefix():
+    """rrf_fuse uses content[:100] as dedup key."""
+    from app.retrieval.graph_rag import rrf_fuse
+    a = [{"content": "long text " * 10 + "TAIL"}]
+    b = [{"content": "long text " * 10 + "DIFFERENT"}]
+    out = rrf_fuse([a, b], k=60)
+    # Same first-100-char prefix → dedup to one entry with merged score
+    assert len(out) == 1
+    assert out[0]["rrf_score"] > 0
+
+
+def test_rrf_fuse_skip_empty_content():
+    """Items with empty content are skipped (no key generated)."""
+    from app.retrieval.graph_rag import rrf_fuse
+    a = [{"content": ""}, {"content": "valid"}]
+    out = rrf_fuse([a], k=60)
+    assert len(out) == 1
+    assert out[0]["content"] == "valid"
+
+
+def test_rrf_fuse_custom_k():
+    """Different k values produce different score magnitudes."""
+    from app.retrieval.graph_rag import rrf_fuse
+    a = [{"content": "doc1"}]
+    out_k10 = rrf_fuse([a], k=10)
+    out_k100 = rrf_fuse([a], k=100)
+    # 1/(10+0) > 1/(100+0)
+    assert out_k10[0]["rrf_score"] > out_k100[0]["rrf_score"]
+
+
+def test_rrf_fuse_empty_input():
+    """Empty ranked_lists returns empty result."""
+    from app.retrieval.graph_rag import rrf_fuse
+    assert rrf_fuse([]) == []
+    assert rrf_fuse([[]]) == []
+    assert rrf_fuse([[], []]) == []
+
+
+def test_build_context_text_empty():
+    """Empty results → fallback Chinese text."""
+    from app.retrieval.graph_rag import _build_context_text
+    out = _build_context_text([])
+    assert "未找到" in out
+
+
+def test_build_context_text_all_sources():
+    """Each known source type gets a Chinese label."""
+    from app.retrieval.graph_rag import _build_context_text
+    results = [
+        {"content": "v1", "source": "vector"},
+        {"content": "v2", "source": "doc"},
+        {"content": "v3", "source": "bm25"},
+        {"content": "v4", "source": "graph"},
+        {"content": "v5", "source": "weknora"},
+    ]
+    out = _build_context_text(results)
+    assert "向量检索" in out
+    assert "导入文档" in out
+    assert "关键词检索" in out
+    assert "知识图谱" in out
+    assert "外部知识库" in out
+
+
+def test_build_context_text_unknown_source_passthrough():
+    """Unknown source label is passed through verbatim."""
+    from app.retrieval.graph_rag import _build_context_text
+    results = [{"content": "x", "source": "custom_source"}]
+    out = _build_context_text(results)
+    assert "custom_source" in out
+
+
+def test_build_context_text_skips_empty_content():
+    """Items with empty content are not included."""
+    from app.retrieval.graph_rag import _build_context_text
+    results = [
+        {"content": "real", "source": "vector"},
+        {"content": "", "source": "vector"},
+        {"content": "real2", "source": "vector"},
+    ]
+    out = _build_context_text(results)
+    # enumerate uses original index, so positions are [1] and [3] (skipping [2])
+    assert "[1]" in out
+    assert "[3]" in out
+    assert "[2]" not in out
+
+
+def test_normalize_query_basic():
+    """_normalize_query cleans whitespace and punctuation."""
+    from app.retrieval.graph_rag import _normalize_query
+    # If function is implementation-dependent, just verify return is str
+    out = _normalize_query("  hello world  ")
+    assert isinstance(out, str)
+    assert out  # non-empty
+
+
+def test_grounded_retrieve_returns_high_risk_when_empty():
+    """grounded_retrieve delegates to hybrid_retrieve + adds risk flags."""
+    from app.retrieval import graph_rag
+    mock_hybrid = {
+        "merged": [],
+        "vector_results": [], "bm25_results": [],
+        "graph_results": [], "weknora_results": [],
+        "context_text": "empty", "reranked": False,
+    }
+    with patch.object(graph_rag, "hybrid_retrieve", return_value=mock_hybrid):
+        out = graph_rag.grounded_retrieve("q", [], top_k=5)
+    assert out["has_results"] is False
+    assert out["is_high_risk"] is True
+
+
+def test_grounded_retrieve_returns_low_risk_with_results():
+    """When hybrid_retrieve returns merged, risk flags are False."""
+    from app.retrieval import graph_rag
+    mock_hybrid = {
+        "merged": [{"content": "x"}],
+        "vector_results": [{"content": "x"}],
+        "bm25_results": [], "graph_results": [], "weknora_results": [],
+        "context_text": "...", "reranked": True,
+    }
+    with patch.object(graph_rag, "hybrid_retrieve", return_value=mock_hybrid):
+        out = graph_rag.grounded_retrieve("q", [], top_k=5)
+    assert out["has_results"] is True
+    assert out["is_high_risk"] is False
+    # All hybrid fields also present
+    assert "context_text" in out
+    assert "reranked" in out
+
+
+def test_hybrid_retrieve_invokes_three_paths():
+    """hybrid_retrieve calls vector, BM25, graph, weknora paths."""
+    from app.retrieval import graph_rag
+    fake_chroma = MagicMock()
+    fake_chroma.search.return_value = {"ids": [[]], "documents": [[]]}
+    with patch.object(graph_rag, "get_chroma_store", return_value=fake_chroma), \
+         patch.object(graph_rag, "get_bm25", return_value=MagicMock()), \
+         patch.object(graph_rag, "search_weknora", return_value=[]), \
+         patch.object(graph_rag, "get_entity_neighbors", return_value=[]):
+        out = graph_rag.hybrid_retrieve("q", [])
+    assert "merged" in out
+    assert "vector_results" in out
+    assert "bm25_results" in out
+    assert "graph_results" in out
+    assert "weknora_results" in out
+
+
+def test_hybrid_retrieve_with_permission_filter():
+    """permitted_doc_ids is passed to chroma where filter."""
+    from app.retrieval import graph_rag
+    fake_chroma = MagicMock()
+    captured = {}
+    def capture_search(*args, **kwargs):
+        captured.setdefault("wheres", []).append(kwargs.get("where"))
+        return {"ids": [[]], "documents": [[]]}
+    fake_chroma.search.side_effect = capture_search
+    with patch.object(graph_rag, "get_chroma_store", return_value=fake_chroma), \
+         patch.object(graph_rag, "get_bm25", return_value=MagicMock()), \
+         patch.object(graph_rag, "search_weknora", return_value=[]), \
+         patch.object(graph_rag, "get_entity_neighbors", return_value=[]):
+        graph_rag.hybrid_retrieve("q", [], permitted_doc_ids=["d1", "d2"])
+    # documents collection should receive {"doc_id": {"$in": ["d1", "d2"]}}
+    doc_filter = [w for w in captured.get("wheres", []) if w and "d1" in str(w)]
+    assert doc_filter, f"expected doc_id filter with d1, got {captured}"

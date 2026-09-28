@@ -56,7 +56,21 @@ async def lifespan(app: FastAPI):
         print(f"[VRstaff] [FAIL] JWT_SECRET_KEY 校验失败: {e}")
         raise  # 启动失败, 拒绝服务
 
-    print(f"[VRstaff] 服务启动 -> http://{settings.HOST}:{settings.PORT}")
+    # ⚠️ 印实际监听的端口, 而不是 settings.PORT:
+    #   `uvicorn app.main:app --port 18000` 这类显式传参会绕过 settings,
+    #   届时横幅会印 8000 而服务跑在 18000 —— 排查时会被直接带偏
+    #   (本项目踩过: 连错端口, 以为"修好了"其实用户根本没连上)。
+    _uv_port = None
+    for _srv in getattr(app, "servers", []) or []:
+        _socks = getattr(_srv, "sockets", None) or []
+        if _socks:
+            _uv_port = _socks[0].getsockname()[1]
+            break
+    _shown_port = _uv_port or settings.PORT
+    print(f"[VRstaff] 服务启动 -> http://{settings.HOST}:{_shown_port}")
+    if _uv_port and _uv_port != settings.PORT:
+        print(f"[VRstaff] ⚠️ 实际端口 {_uv_port} 与 settings.PORT "
+              f"({settings.PORT}) 不一致 —— 前端代理连的是 settings.PORT, 会连不上")
     print(f"[VRstaff] Neo4j -> {settings.NEO4J_URI}")
     print(f"[VRstaff] Milvus -> {settings.MILVUS_HOST}:{settings.MILVUS_PORT}  collection={settings.MILVUS_COLLECTION}")
     print(f"[VRstaff] 模型目录 -> {settings.MODELS_DIR}")
@@ -81,6 +95,16 @@ async def lifespan(app: FastAPI):
         print("[VRstaff] documents 表已就绪")
     except Exception as e:
         print(f"[VRstaff] documents 表初始化失败 (非致命): {e}")
+
+    # 孤儿导入清扫: 导入跑在 daemon 线程, 进程重启即死, 残留的 processing
+    # 记录会永远卡在"排队中/导入中"且界面删不掉 (409) — 启动时统一标记失败
+    try:
+        from app.ingestion.ingest import sweep_stale_processing
+        swept = sweep_stale_processing()
+        if swept:
+            print(f"[VRstaff] 已清扫 {swept} 条中断的导入记录 (标记为失败, 可在界面删除)")
+    except Exception as e:
+        print(f"[VRstaff] 孤儿导入清扫失败 (非致命): {e}")
 
     yield
     
@@ -195,9 +219,12 @@ app.include_router(traces_api.router)
 
 if __name__ == "__main__":
     import uvicorn
+    # reload 走独立开关 settings.RELOAD, 不再挂在 DEBUG 上 ——
+    # 两个 ~2GB 模型是进程内加载的, 每次 reload 都重载一遍内存会翻倍,
+    # 曾把 Docker 里的 Neo4j 一起拖死 (见 config.RELOAD 注释)。
     uvicorn.run(
         "app.main:app",
         host=settings.HOST,
         port=settings.PORT,
-        reload=settings.DEBUG,
+        reload=settings.RELOAD,
     )

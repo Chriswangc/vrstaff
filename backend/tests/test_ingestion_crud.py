@@ -69,7 +69,13 @@ def test_create_document_record_with_perms(tmp_sqlite):
     assert doc["security_level"] == "confidential"
 
 
-def _test_list_documents_isolated_issue(tmp_sqlite):
+def test_list_documents_isolated_issue(tmp_sqlite):
+    """list 只返回当前 temp db 的记录（隔离性回归哨兵）.
+
+    曾因 conftest._reset_app_modules 漏清裸 app 包导致隔离静默失效而禁用
+    （生产库有残留时 `== 3` 断言必挂, 当时选择改名禁用而非修根因）。
+    2026-09-28 已修 conftest, 重新启用 — 它再挂就说明隔离又坏了.
+    """
     from app.ingestion.ingest import create_document_record, list_documents
     for i in range(3):
         create_document_record(f"f{i}.txt", "txt", 100 * (i + 1))
@@ -138,6 +144,43 @@ def test_update_doc_silent_on_missing(tmp_sqlite):
     from app.ingestion import ingest as ingest_mod
     # 不应抛异常
     ingest_mod._update_doc("doc_nonexistent", status="x")
+
+
+# ============================================================
+# sweep_stale_processing（启动清扫: 孤儿 processing 记录）
+# ============================================================
+
+def test_sweep_marks_orphan_processing_failed(tmp_sqlite):
+    """processing 记录在启动清扫后变为 error/失败."""
+    from app.ingestion.ingest import create_document_record, get_document, sweep_stale_processing
+    doc_id = create_document_record("stuck.txt", "txt", 100)
+    assert sweep_stale_processing() == 1
+    doc = get_document(doc_id)
+    assert doc["status"] == "error"
+    assert doc["stage"] == "失败"
+    assert "重启" in doc["error_msg"]
+
+
+def test_sweep_keeps_finished_rows(tmp_sqlite):
+    """清扫只动 processing, ok/error 记录不受影响."""
+    from app.ingestion import ingest as ingest_mod
+    from app.ingestion.ingest import create_document_record, get_document, sweep_stale_processing
+    ok_id = create_document_record("done.txt", "txt", 100)
+    ingest_mod._update_doc(ok_id, status="ok", progress=100, stage="完成")
+    err_id = create_document_record("failed.txt", "txt", 100)
+    ingest_mod._update_doc(err_id, status="error", stage="失败", error_msg="x")
+    assert sweep_stale_processing() == 0
+    assert get_document(ok_id)["status"] == "ok"
+    assert get_document(err_id)["status"] == "error"
+
+
+def test_sweep_idempotent(tmp_sqlite):
+    """重复清扫是幂等的（第二次 0 条）."""
+    from app.ingestion.ingest import create_document_record, sweep_stale_processing
+    create_document_record("a.txt", "txt", 100)
+    create_document_record("b.txt", "txt", 100)
+    assert sweep_stale_processing() == 2
+    assert sweep_stale_processing() == 0
 
 
 # ============================================================

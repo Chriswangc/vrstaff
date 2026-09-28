@@ -21,7 +21,6 @@ import { XMarkdown } from '@ant-design/x-markdown'
 import {
   UserOutlined,
   RobotOutlined,
-  ThunderboltOutlined,
   CopyOutlined,
   CheckOutlined,
   RedoOutlined,
@@ -35,6 +34,8 @@ import {
 import { useConversationStore, type Message } from '../stores/conversation'
 import { useChatStore, type ThinkingStep, type SourceItem } from '../stores/chat'
 import { submitFeedback } from '../api/chat'
+import { ThinkingProcess } from './ThinkingProcess'
+import { TransferHandoff } from './TransferHandoff'
 
 const SUGGESTIONS: PromptsProps['items'] = [
   { key: '1', label: '故障排查流程是什么？' },
@@ -194,99 +195,26 @@ function MessageActions({
 
 // ============================================================
 // 思考过程 — AI 内容上方, 与正文对齐
-// ============================================================
+// ⭐ 复用 ThinkingProcess 组件(单一真相源)。
+//   原来这里内联了一份重复的静态时间线, 而 ThinkingProcess.tsx 处于无人引用的
+//   死代码状态 —— 两份实现各自漂移。现在统一走组件, 新增的判定详情面板
+//   (意图置信度/概率分布、a2a 派单、段落门控、护栏判定) 才会真正渲染出来。
 function ThinkingBlock({
   steps,
   isStreaming,
+  thinkingNow,
 }: {
   steps: ThinkingStep[]
   isStreaming: boolean
+  thinkingNow?: { step: string; label: string; desc: string } | null
 }) {
-  if (steps.length === 0) {
-    if (isStreaming) {
-      return (
-        <div
-          style={{
-            padding: '8px 12px',
-            background: 'var(--bg-subtle)',
-            border: '1px dashed var(--border-default)',
-            borderRadius: LAYOUT.borderRadius,
-            color: 'var(--text-tertiary)',
-            fontSize: 12,
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 6,
-            marginBottom: 10,
-          }}
-        >
-          <ThunderboltOutlined spin />
-          正在分析您的问题…
-        </div>
-      )
-    }
-    return null
-  }
   return (
-    <div
-      style={{
-        padding: '10px 12px',
-        background: 'var(--bg-subtle)',
-        border: '1px dashed var(--border-default)',
-        borderRadius: LAYOUT.borderRadius,
-        marginBottom: 10,
-        fontSize: 12,
-      }}
-    >
-      <div
-        style={{
-          fontSize: 11,
-          fontWeight: 600,
-          color: 'var(--text-tertiary)',
-          letterSpacing: 0.4,
-          textTransform: 'uppercase',
-          marginBottom: 6,
-        }}
-      >
-        思考过程 ({steps.length} 步)
-      </div>
-      {steps.map((s, i) => (
-        <div
-          key={i}
-          style={{
-            display: 'flex',
-            alignItems: 'flex-start',
-            gap: 6,
-            color: 'var(--text-secondary)',
-            lineHeight: 1.5,
-            padding: '2px 0',
-          }}
-        >
-          <span style={{ color: 'var(--brand)', fontWeight: 600, flexShrink: 0 }}>
-            {i + 1}.
-          </span>
-          <span style={{ fontWeight: 500 }}>{s.label}</span>
-          {s.desc && (
-            <span style={{ color: 'var(--text-tertiary)' }}>· {s.desc}</span>
-          )}
-          {s.data?.intent && (
-            <Tag
-              color={INTENT_COLOR[s.data.intent] || 'blue'}
-              style={{ margin: '0 0 0 4px', fontSize: 10, lineHeight: '14px', padding: '0 4px' }}
-            >
-              {INTENT_LABEL[s.data.intent] || s.data.intent}
-            </Tag>
-          )}
-          {s.data?.result_count !== undefined && (
-            <Tag
-              color={s.data.result_count > 0 ? 'green' : 'default'}
-              style={{ margin: '0 0 0 2px', fontSize: 10, lineHeight: '14px', padding: '0 4px' }}
-            >
-              {s.data.result_count} 条
-            </Tag>
-          )}
-        </div>
-      ))}
-    </div>
+    <ThinkingProcess
+      steps={steps}
+      mode="static"
+      isStreaming={isStreaming}
+      thinkingNow={thinkingNow}
+    />
   )
 }
 
@@ -385,9 +313,14 @@ export default function ChatWindow() {
   const messages: Message[] = conversationStore.activeMessages?.() ?? []
   const isStreaming = chatStore.isStreaming
   const thinkingSteps = chatStore.thinkingSteps
+  // ⭐ 动态单行"正在思考" — 节点刚开始跑时出现, 跑完由 step 事件清空
+  const thinkingNow = chatStore.thinkingNow
   const currentRole = chatStore.currentRole
   const stopGeneration = chatStore.stopGeneration
   const sources = chatStore.sources
+  // ⭐ 转人工状态 (后端 safety 触发时下发) — 存在时用转交卡片替代常规角色展示,
+  //   避免出现"角色显示知识管家、正文却说已转交"的错位
+  const transfer = chatStore.transfer
 
   const lastMessage = messages[messages.length - 1]
   const lastContent = lastMessage?.content || ''
@@ -575,20 +508,29 @@ export default function ChatWindow() {
       >
         {avatar}
         <div style={{ flex: 1, minWidth: 0, maxWidth: LAYOUT.contentMaxWidth }}>
-          {/* 名字 + 意图 tag */}
-          <Space size={8} style={{ marginBottom: 6 }}>
-            <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-primary)' }}>
-              {currentRole.name}
-            </span>
-            {intentFromStep && INTENT_LABEL[intentFromStep] && (
-              <Tag color={INTENT_COLOR[intentFromStep]} style={{ margin: 0, fontSize: 11 }}>
-                {INTENT_LABEL[intentFromStep]}
-              </Tag>
-            )}
-          </Space>
+          {/* 名字 + 意图 tag —— 转交后由 TransferHandoff 接管, 避免角色错位 */}
+          {!transfer && (
+            <Space size={8} style={{ marginBottom: 6 }}>
+              <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-primary)' }}>
+                {currentRole.name}
+              </span>
+              {intentFromStep && INTENT_LABEL[intentFromStep] && (
+                <Tag color={INTENT_COLOR[intentFromStep]} style={{ margin: 0, fontSize: 11 }}>
+                  {INTENT_LABEL[intentFromStep]}
+                </Tag>
+              )}
+            </Space>
+          )}
+
+          {/* ⭐ 转交动画: 位于思考过程之上、正文之下, 是"正在进行的状态" */}
+          {transfer && <TransferHandoff transfer={transfer} />}
 
           {showThinking && (
-            <ThinkingBlock steps={thinkingSteps} isStreaming={isStreaming} />
+            <ThinkingBlock
+              steps={thinkingSteps}
+              isStreaming={isStreaming}
+              thinkingNow={thinkingNow}
+            />
           )}
 
           {/* 宽文档式回答: memo 化 — 流式时历史消息不重渲染 */}

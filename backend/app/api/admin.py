@@ -231,8 +231,8 @@ def seed_initial_admin() -> Optional[str]:
             ("role_admin", "admin", "系统管理员", _now()),
         )
         admin_id = "user_admin_seed"
-        # 固定密码 + 随机后缀 (生产应强制改密)
-        initial_pwd = "admin" + _gen_password(12)
+        # 固定密码 (本地开发) 或随机密码 (生产默认) — 见 config.ADMIN_SEED_PASSWORD
+        initial_pwd = config.settings.ADMIN_SEED_PASSWORD or ("admin" + _gen_password(12))
         c.execute(
             "INSERT INTO users (id, username, password_hash, must_change_password, "
             "team_id, status, created_at, updated_at) VALUES (?, ?, ?, 0, ?, 'active', ?, ?)",

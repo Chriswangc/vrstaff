@@ -26,17 +26,27 @@ ChromaDB where → Milvus expr 对照:
 """
 
 import json
+import logging
 
 import pymilvus
 
 from app.config import settings
 from app.utils import embedding_client
 
+logger = logging.getLogger(__name__)
+
 # bge-m3 输出维度
 _EMBED_DIM = 1024
 
 # collection 检索时的向量索引参数
 _SEARCH_PARAMS = {"metric_type": "COSINE", "params": {"nprobe": 16}}
+
+# 建索引参数 (HNSW: 召回/构建速度均衡, COSINE 与 _SEARCH_PARAMS 一致)
+_INDEX_PARAMS = {
+    "index_type": "HNSW",
+    "metric_type": "COSINE",
+    "params": {"M": 16, "efConstruction": 128},
+}
 
 
 def _to_milvus_filter(where: dict | None) -> str | None:
@@ -113,8 +123,39 @@ class ChromaStore:
 
     # ---------- Collection 管理 ----------
 
+    def _expected_field_names(self) -> list[str]:
+        """当前代码期望的 schema 字段 (与 _get_or_create_collection 保持一致)"""
+        return ["id", "document", "embedding", "meta_str"]
+
+    def _schema_matches(self, collection) -> bool:
+        """
+        检查已存在的 collection schema 是否与代码期望的一致。
+
+        ⚠️ 为什么必须查: `has_collection()` 为真时直接 `Collection(name)` 复用了
+        **历史遗留的 schema**。P0-09 往 schema 里加了 `meta_str` (权限过滤随行),
+        但老 collection 还是 3 字段的, 于是 insert 传 4 列直接被 Milvus 拒:
+            DataNotMatchException: expect 3 list, got 4
+        而且这个错只在**导入时**才爆, 表现成 "数据导入失败, 不影响主链路" ——
+        检索静默降级, 很难第一时间联想到是 schema 版本问题。
+        """
+        try:
+            existing = [
+                f.name for f in collection.schema.fields if f.name in set(
+                    self._expected_field_names()
+                )
+            ]
+            return set(existing) == set(self._expected_field_names())
+        except Exception:
+            # 拿不到 schema 信息就保守当作不匹配? 不 —— 探测失败不该删数据。
+            # 返回 True 让它照常复用, 真正的字段不匹配会在 insert 时明确报错。
+            return True
+
     def _get_or_create_collection(self, name: str):
         if name in self._collection_cache:
+            # ⚠️ 缓存命中也必须确认已 load: Milvus 服务重启 / 被别的进程
+            # unload 后, 集合句柄还在但内存里没有数据, search 直接报
+            # "collection not loaded"。只在创建时 load 一次是不够的。
+            self._ensure_index(name, self._collection_cache[name])
             return self._collection_cache[name]
 
         # 函数内 import: 让 patch("pymilvus.Collection") 在测试中生效
@@ -133,9 +174,67 @@ class ChromaStore:
             collection = Collection(name, schema=schema)
         else:
             collection = Collection(name)
+            if not self._schema_matches(collection):
+                # schema 落后于代码 → 删了重建。存量是可从 seed 重建的派生数据,
+                # 留着反而会让 insert 一直失败, 不如重建得干净。
+                print(
+                    f"[Milvus] collection {name} 的 schema 已过时 (期望 "
+                    f"{self._expected_field_names()}), 删除重建以匹配当前代码"
+                )
+                self._utility.drop_collection(name)
+                fields = [
+                    FieldSchema(name="id", dtype=DataType.VARCHAR, is_primary=True, max_length=128),
+                    FieldSchema(name="document", dtype=DataType.VARCHAR, max_length=65535),
+                    FieldSchema(name="embedding", dtype=DataType.FLOAT_VECTOR, dim=_EMBED_DIM),
+                    FieldSchema(name="meta_str", dtype=DataType.VARCHAR, max_length=65535),
+                ]
+                schema = CollectionSchema(fields, description=name, enable_dynamic_field=True)
+                collection = Collection(name, schema=schema)
 
         self._collection_cache[name] = collection
+        self._ensure_index(name, collection)
         return collection
+
+    def _ensure_index(self, name: str, collection) -> None:
+        """
+        确保集合建了向量索引并已 load 到内存。
+
+        ⚠️ **建了集合 ≠ 能检索** —— 这是 Milvus 最容易踩的坑, 而且它**不报错**:
+          · `Collection(name)` 只是拿到句柄, 不建索引;
+          · `insert()` 不需要索引, 所以 **seed 会显示成功**;
+          · 但 `search()` 之前必须 `load()`, 而 load 依赖索引存在 → 报
+            "collection not loaded"。
+        结果是: 数据明明写进去了, 检索却永远返回空, 而且整条链路看起来
+        正常 (只有一句 "collection not loaded")。本机 6 个集合全是这状态。
+
+        因此索引的创建与 load 必须在**集合创建/复用的同一处**保证, 不能指望
+        调用方记得 —— 漏一处就是"能写不能读"的静默故障。
+        """
+        from pymilvus import utility
+
+        alias = "default"  # 与 _ensure_connection 保持一致
+        try:
+            # ⚠️ pymilvus 3.0.x 没有 utility.has_index, 只有 list_indexes
+            # (查过: dir(utility) 里只有 index_building_progress /
+            #  list_indexes / wait_for_index_building_complete)
+            if not utility.list_indexes(collection_name=name, using=alias):
+                logger.info("[milvus] 集合 %s 无索引, 正在创建 (HNSW/%s维)", name, _EMBED_DIM)
+                collection.create_index(field_name="embedding", index_params=_INDEX_PARAMS)
+                # 建索引是异步的, 不等完成直接 load 会拿到半成品索引
+                utility.wait_for_index_building_complete(
+                    collection_name=name, using=alias, timeout=120)
+        except Exception as e:
+            # 建索引失败不阻断写入 (数据仍可落库), 但必须报出来:
+            # 否则就是"seed 成功、检索恒空"且无人知晓
+            logger.error("[milvus] 集合 %s 建索引失败, 检索将不可用: %s: %s",
+                         name, type(e).__name__, e)
+            return
+
+        try:
+            collection.load()
+        except Exception as e:
+            logger.error("[milvus] 集合 %s 加载失败, 检索将返回空: %s: %s",
+                         name, type(e).__name__, e)
 
     def get_or_create_collection(self, name: str):
         """兼容旧调用方: 返回 Milvus collection (经缓存)"""
