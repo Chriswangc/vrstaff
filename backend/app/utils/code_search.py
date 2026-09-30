@@ -265,9 +265,13 @@ def read_file_lines(
     if repo_path is None:
         repo_path = settings.CODE_REPO_PATH
 
-    _validate_file_path(file_path, repo_path)  # P0-06: 路径穿越防护
-
-    full_path = Path(repo_path) / file_path
+    # P0-06: 路径穿越防护。
+    # ⚠️ 必须**使用返回值**，不能校验完就丢掉再自己拼一次:
+    #   `_validate_file_path` 返回的是 resolve() 之后的绝对路径(已展开 symlink)。
+    #   重新 `Path(repo_path) / file_path` 拼出来的是**未解析**的路径 —— 两者
+    #   在 repo_path 本身是 symlink/相对路径 时指向不同位置, 于是"校验通过"
+    #   与"实际读取"落在两个文件上, 防护等于没有。校验与使用必须是同一个值。
+    full_path = _validate_file_path(file_path, repo_path)
     if not full_path.exists():
         raise FileNotFoundError(f"文件不存在: {full_path}")
 

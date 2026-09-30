@@ -27,15 +27,18 @@
 ================================================================
 """
 
+import logging
 from typing import Optional
 
 from langchain_core.messages import HumanMessage, ToolMessage
 from langgraph.errors import GraphRecursionError
 from langgraph.prebuilt import create_react_agent
 
-from app.agents.diagnostic_tools import DIAGNOSTIC_TOOLS
+from app.agents.diagnostic_tools import build_diagnostic_tools
 from app.agents.diagnostic_prompt import DIAGNOSTIC_SYSTEM_PROMPT
 from app.utils.llm import get_llm
+
+logger = logging.getLogger(__name__)
 
 
 class DiagnosticAgent:
@@ -57,12 +60,21 @@ class DiagnosticAgent:
     MAX_ROUNDS_DEFAULT = 8
     WAITING_MARKER = "[WAITING_FOR_USER_INPUT]"
 
-    def __init__(self, max_rounds: int = MAX_ROUNDS_DEFAULT):
+    def __init__(self, max_rounds: int = MAX_ROUNDS_DEFAULT, permitted_doc_ids: list | None = None):
         """
         参数:
             max_rounds: 最大工具调用轮数（默认 8，硬约束）
+            permitted_doc_ids: 调用者可访问的文档白名单, 传给工具层的检索范围。
+                None = 显式不过滤(仅限无用户上下文的内部调用, 例如评估 runner);
+                []   = 对所有文档都无权; [..] = 白名单。
+
+        ⚠️ 为什么不设默认值就等于"不过滤": 工具层曾经拿不到 state, 于是干脆不传,
+           零权限用户因此拿到全量语料, 而结果被逐字拼进用户可见答案。
+           scope 现在在构造期闭包注入工具, 模型看不见也改不了(见
+           diagnostic_tools.build_diagnostic_tools)。
         """
         self.max_rounds = max_rounds
+        self.permitted_doc_ids = permitted_doc_ids
         self.rounds_used = 0
         self.report: Optional[str] = None
         self.waiting_for_user = False
@@ -73,20 +85,33 @@ class DiagnosticAgent:
         # 延迟创建 LangGraph ReAct Agent（首次 _diagnose_loop 时初始化）
         self._agent = None
 
+        # 带检索范围的诊断工具集, **构造一次**。
+        #
+        # 刻意不复用模块级 DIAGNOSTIC_TOOLS: 那份是无范围版本, 只用于"列出工具名"。
+        # 每个 DiagnosticAgent 都由 troubleshoot 节点按当前 state 新建, 所以
+        # 闭包里的 scope 就是本轮对话的 scope。
+        #
+        # ⚠️ 必须在 __init__ 里建一次, 不能做成 @property: property 每次访问都
+        #   重新构造, 于是 _get_agent / _search_kb_first / _handle_conclude /
+        #   _handle_give_up 拿到的是**四个不同的闭包实例**。范围值虽然相同,
+        #   但"本轮的检索范围"这件事就没有单一所有者了 —— 将来若某个工具
+        #   持有状态(计数器/缓存), 四份实例会各记各的。
+        self.tools = build_diagnostic_tools(self.permitted_doc_ids)
+
     def _get_agent(self):
         """懒加载 LangGraph ReAct Agent（编译后的 StateGraph）"""
         if self._agent is None:
             llm = get_llm(temperature=0.1)  # 低温度确保取证推理稳定
             self._agent = create_react_agent(
                 model=llm,
-                tools=DIAGNOSTIC_TOOLS,
+                tools=self.tools,
                 prompt=DIAGNOSTIC_SYSTEM_PROMPT,
             )
         return self._agent
 
     def _search_kb_first(self, user_message: str) -> str:
-        """诊断前先用 search_kb_tool 检查知识库"""
-        for tool in DIAGNOSTIC_TOOLS:
+        """诊断前先用 search_kb_tool 检查知识库（携带本轮检索范围）"""
+        for tool in self.tools:
             if tool.name == "search_kb_tool":
                 return tool.invoke({"query": user_message})
         return ""
@@ -188,7 +213,7 @@ class DiagnosticAgent:
         处理 conclude_tool 调用 → 生成结构化报告 + 入库
         """
         # 调用 conclude_tool 本身（它会返回格式化的 Markdown）
-        for tool in DIAGNOSTIC_TOOLS:
+        for tool in self.tools:
             if tool.name == "conclude_tool":
                 report = tool.invoke(tool_args)
                 self.report = report
@@ -202,7 +227,7 @@ class DiagnosticAgent:
         """
         处理 give_up_tool 调用 → 强制 reason + 退出
         """
-        for tool in DIAGNOSTIC_TOOLS:
+        for tool in self.tools:
             if tool.name == "give_up_tool":
                 result = tool.invoke(tool_args)
                 self.report = result
@@ -228,7 +253,10 @@ class DiagnosticAgent:
                 confidence=self._extract_confidence(),
             )
         except Exception as e:
-            print(f"[DiagnosticAgent] 记忆入库失败（不影响报告输出）: {type(e).__name__}: {e}")
+            # 记忆入库失败不影响报告输出是对的(记忆是增强, 不是主链路),
+            # 但必须留日志: 否则"诊断记忆从不积累"完全无从察觉。
+            logger.warning("[diagnostic] 记忆入库失败（不影响报告输出）: %s: %s",
+                           type(e).__name__, e)
 
     def _extract_confidence(self) -> str:
         """从报告提取置信度"""

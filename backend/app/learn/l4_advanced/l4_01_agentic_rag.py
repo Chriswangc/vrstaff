@@ -34,6 +34,9 @@ LangChain/LangGraph 抽象映射:
   - query_rewriter: 查询改写节点
   - 最大迭代次数: RecursionLimit + 自定义 max_hops
 ================================================================
+
+运行方式:
+  python -m app.learn.l4_advanced.l4_01_agentic_rag
 """
 
 from typing import TypedDict, Annotated, Sequence, List as ListType

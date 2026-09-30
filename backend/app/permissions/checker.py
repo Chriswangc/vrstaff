@@ -15,6 +15,10 @@ from typing import Tuple, Dict, Any
 
 from app.rbac import get_user_permissions
 
+# documents 表 doc_status 列的合法取值。**白名单**: 认不出的状态一律无权。
+# 见 check_document_permission 第 3 级 —— 未知状态曾被当成 published 放行。
+_KNOWN_STATUSES = frozenset({"draft", "published", "archived"})
+
 
 def check_document_permission(doc: Dict[str, Any], user: Dict[str, Any]) -> Tuple[bool, str]:
     """4 级权限校验链. 返回 (allowed, reason).
@@ -43,7 +47,19 @@ def check_document_permission(doc: Dict[str, Any], user: Dict[str, Any]) -> Tupl
         return False, "security_level"
 
     # --- 3. 状态 ---
-    status = doc.get("status", "published")
+    # ⚠️ 状态**未知**即无权。这里曾经是 `doc.get("status", "published")` ——
+    #   缺省站在**宽松**那一侧, 与 ADR-0001 删掉的 `permitted_doc_ids=None`
+    #   是同一类味道: 漏传/写错字段时静默放宽。
+    #
+    #   注意不能只判"键是否存在": row_adapter 在 doc_status 缺失时会写入
+    #   status=None, 键**在**、值是未知 —— 只查键会漏过去, 而下面两个 elif
+    #   都不匹配, 于是直接落到可见性检查并被当成 published 放行。
+    #   实测正是如此(管理员也一样)。所以这里用**白名单**: 认得的值才继续。
+    #   isinstance 守卫不可省: `[] not in frozenset(...)` 抛 TypeError
+    #   (unhashable), 即一个类型错误的字段能让权限判定整个崩掉。
+    status = doc.get("status")
+    if not isinstance(status, str) or status not in _KNOWN_STATUSES:
+        return False, "status"
     if status == "draft":
         if user_id == doc.get("author_id") or is_admin:
             pass  # 通过, 进入可见性检查

@@ -61,7 +61,7 @@ class TestRouteOrder:
 
     def test_contradiction_threshold_is_strictly_greater(self):
         t = RAG_GATE_THRESHOLDS
-        at = t["contradicts_min"]
+        at = t["contradicts_max"]
         assert j_gate.route_passage(_probs(contradicts_query_premise=at)) == j_gate.ROUTE_INCLUDE
         assert j_gate.route_passage(
             _probs(contradicts_query_premise=at + 0.01)
@@ -75,10 +75,10 @@ class TestRouteOrder:
     def test_evidence_threshold_strictly_greater(self):
         t = RAG_GATE_THRESHOLDS
         assert j_gate.route_passage(
-            _probs(contains_answer_evidence=t["evidence_min"])
+            _probs(contains_answer_evidence=t["evidence_max"])
         ) == j_gate.ROUTE_DROP
         assert j_gate.route_passage(
-            _probs(contains_answer_evidence=t["evidence_min"] + 0.01)
+            _probs(contains_answer_evidence=t["evidence_max"] + 0.01)
         ) == j_gate.ROUTE_INCLUDE
 
     def test_all_three_routes_reachable(self):
@@ -160,8 +160,8 @@ class TestDemoOffline:
     def test_order_trap_present_in_demo_data(self):
         """演示数据必须真的能触发顺序陷阱, 否则 demo 教不到东西"""
         trap = DEMO_GATE_ANSWERS[2]
-        assert trap["contradicts_query_premise"] > RAG_GATE_THRESHOLDS["contradicts_min"]
-        assert trap["contains_answer_evidence"] > RAG_GATE_THRESHOLDS["evidence_min"]
+        assert trap["contradicts_query_premise"] > RAG_GATE_THRESHOLDS["contradicts_max"]
+        assert trap["contains_answer_evidence"] > RAG_GATE_THRESHOLDS["evidence_max"]
         assert j_gate.route_passage(trap) == j_gate.ROUTE_CONFLICT
 
     def test_injection_present_in_demo_data(self):

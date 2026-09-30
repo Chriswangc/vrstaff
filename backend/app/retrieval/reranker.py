@@ -27,6 +27,7 @@
 ================================================================
 """
 
+from app.config import settings
 from app.utils import embedding_client
 
 
@@ -47,10 +48,25 @@ def rerank(
         [{"index": 原始位置, "relevance_score": 分数}, ...] 按分数降序
 
     异常:
-        RuntimeError — 模型不可用时抛出（调用方 graph_rag 负责降级保序）
+        RuntimeError — 重排后端不可用时抛出。
+        ⚠️ 这里必须**抛**而不是返回全 0 分: 上游 graph_rag 用
+           `reranked = True` + 无告警地接受全 0 分, 表现是"精排层整个缺失,
+           却对外宣称重排成功, 日志里一行都没有"。静默降级是对的,
+           但静默到"连降级都没人知道"就是故障伪装成正常。
+           让调用方走 except 分支, 它才有办法打 warning。
     """
     if not documents:
         return []
+
+    # ⚠️ 先探一次后端: embedding_client.rerank 在模型缺失时返回全 0 分
+    #   (它服务的是 embedding 这种"尽量给个数"的场景), 但重排是**排序**,
+    #   全 0 分排序 = 原序, 精排层名存实亡。这里显式区分。
+    if embedding_client._get_reranker() is None:
+        raise RuntimeError(
+            "重排后端不可用: FlagEmbedding 与 CrossEncoder 均无法加载 "
+            f"(模型目录 {settings.RERANK_MODEL_NAME})"
+        )
+
     # ⚠️ 键名归一: embedding_client.rerank 返回的键是 "score",
     # 而 graph_rag 读的是 r["relevance_score"]。两边不一致时
     # graph_rag 会 KeyError 或读到 0.0, 重排"看起来没生效"。

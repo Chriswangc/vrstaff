@@ -62,6 +62,10 @@ export default function LeftNav({ view, onViewChange, collapsed, onCollapsedChan
 
   return (
     <Sider
+      // ⚠️ width/collapsedWidth 是 AntD Sider 的 **props**, 不是 style ——
+      //   读不到 CSS var。这两个值必须与 tokens.css 的
+      //   --sider-width (240) / --sider-collapsed (64) 保持一致:
+      //   改宽度要**两边同时改**, 单改 token 不会有任何效果。
       width={240}
       collapsedWidth={64}
       collapsed={collapsed}
@@ -73,10 +77,10 @@ export default function LeftNav({ view, onViewChange, collapsed, onCollapsedChan
         height: '100vh',
       }}
     >
-      {/* 品牌 + 折叠按钮 */}
+      {/* 品牌 + 折叠按钮 (高度与 TopBar 对齐, 读 --topbar-height 保持一条基线) */}
       <div
         style={{
-          height: 52,
+          height: 'var(--topbar-height)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: collapsed ? 'center' : 'space-between',

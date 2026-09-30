@@ -19,7 +19,17 @@
 6. 键名不一致: embedding_client 返回 "score", graph_rag 读 "relevance_score"
 
 六个环节任意一环断了, 表现都是同一个: "答案质量略差", 无任何报错。
+
+⚠️ 还有第七环(本轮补上): 后端不可用时返回的是**全 0 分**而非异常,
+   全 0 分排序 = 原序, 上游还会把 reranked 置 True —— 于是"精排整个缺失"
+   这个事实连降级日志都不会留下。见 TestRerankDegradationIsObservable。
 """
+
+import inspect
+
+import pytest
+from app.retrieval import graph_rag
+
 
 class TestRerankerShimContract:
     """薄壳必须固定下游契约: graph_rag 读的是 relevance_score"""
@@ -45,6 +55,7 @@ class TestRerankerShimContract:
                 {"index": 1, "score": 0.1, "text": docs[1]},
             ],
         )
+        monkeypatch.setattr(embedding_client, "_get_reranker", lambda: object())
         out = reranker.rerank("q", ["a", "b"])
         assert [r["relevance_score"] for r in out] == [0.9, 0.1]
         assert all("score" not in r for r in out), "不应把上游键名泄漏给下游"
@@ -63,6 +74,7 @@ class TestRerankerShimContract:
             return [{"index": 0, "score": 1.0, "text": docs[0]}]
 
         monkeypatch.setattr(embedding_client, "rerank", fake)
+        monkeypatch.setattr(embedding_client, "_get_reranker", lambda: object())
         reranker.rerank("限流", ["文档A", "文档B"], top_n=2)
         assert seen == {"query": "限流", "docs": ["文档A", "文档B"], "top_n": 2}
 
@@ -167,6 +179,64 @@ class TestScoreBackendCompatibility:
         out = embedding_client.rerank("q", ["a", "b", "c"])
         assert [r["index"] for r in out] == [0, 1, 2]
         assert all(r["score"] == 0.0 for r in out)
+
+
+class TestRerankDegradationIsObservable:
+    """
+    ⚠️⚠️ 精排层缺失曾**完全无声**。
+
+    embedding_client.rerank 在模型不可用时返回全 0 分(它服务的是
+    embedding 那种"尽量给个数"的场景), 但重排是**排序**: 全 0 分排序
+    等于原序, 精排名存实亡。上游拿到这份全 0 分后:
+      · sort 是稳定空操作 → 什么都没排
+      · reranked = True   → 对外宣称"精排已生效"
+      · except 分支       → 永不触发 → 一行 warning 都没有
+
+    结果: 整层精排缺失, trace 里显示已重排, 日志里什么都没有。
+    比"重排真的挂了"更难发现 —— 后者至少有报错。
+
+    所以 retrieval/reranker.py 现在在探到后端缺席时**抛 RuntimeError**,
+    把降级交回给 graph_rag 的 except, 那里有唯一会打 warning 的地方。
+    """
+
+    def test_reranker_raises_when_backend_missing(self, monkeypatch):
+        from app.retrieval import reranker
+        from app.utils import embedding_client
+
+        monkeypatch.setattr(embedding_client, "_get_reranker", lambda: None)
+        with pytest.raises(RuntimeError, match="重排后端不可用"):
+            reranker.rerank("q", ["a", "b"])
+
+    def test_reranker_ok_when_backend_present(self, monkeypatch):
+        from app.retrieval import reranker
+        from app.utils import embedding_client
+
+        monkeypatch.setattr(embedding_client, "_get_reranker", lambda: object())
+        monkeypatch.setattr(
+            embedding_client, "rerank",
+            lambda q, docs, top_n=None: [
+                {"index": i, "score": s, "text": docs[i]}
+                for i, s in enumerate([0.9, 0.1])
+            ],
+        )
+        out = reranker.rerank("q", ["a", "b"])
+        assert [r["relevance_score"] for r in out] == [0.9, 0.1]
+
+    def test_graph_rag_flags_all_zero_as_failure(self):
+        """
+        上游 graph_rag 也必须自己认一遍全 0 分 ——
+        防御"后端存在但返回了退化结果"这一路。
+        """
+        src = inspect.getsource(graph_rag)
+        assert "if not any(index_map.values()):" in src, \
+            "graph_rag 必须检测全零分数并转入降级分支, 而不是静默 sort"
+
+    def test_graph_rag_keeps_reranked_false_on_degradation(self):
+        """降级时 reranked 必须保持 False, 让 /api/traces 能看到"本次没精排" """
+        src = inspect.getsource(graph_rag)
+        # reranked = True 只能出现在"分数非全零"的判断之后
+        assert src.index("if not any(index_map.values()):") < src.index("reranked = True"), \
+            "全零判断必须发生在置位 reranked 之前"
 
 
 class TestConfigFieldExists:

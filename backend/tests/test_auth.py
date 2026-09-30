@@ -19,15 +19,20 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 # ============================================================
 # Helper: 临时 SQLite 数据库
 # ============================================================
+# ⚠️ 2026-09-29: 隔离已由 conftest._isolate_sqlite 全局守卫负责, 这里**不再**
+#   自己改 config.settings.SQLITE_PATH —— conftest 会删 sys.modules 里的 app.*,
+#   patch 落在会被丢弃的旧实例上, 于是测试数据会静默写进生产库。
+#   保留本 helper 是因为既有测试用 `with ...: tmp, orig = setup_temp_db()` 的
+#   结构; 返回当前守卫路径即可, orig 恒为 None (不再需要还原)。
 
 def setup_temp_db():
-    """建临时 SQLite 数据库，返回 (tmp_path, orig_path)"""
+    """返回 (守卫分配的临时库路径, None)。
+
+    第二个返回值保留是为了兼容既有 `with` 块里的 `orig` 变量,
+    它在本 fixture 模式下不再有还原语义。
+    """
     from app import config
-    tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
-    tmp.close()
-    orig = config.settings.SQLITE_PATH
-    config.settings.SQLITE_PATH = tmp.name
-    return tmp.name, orig
+    return config.settings.SQLITE_PATH, None
 
 
 # ============================================================

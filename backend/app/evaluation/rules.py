@@ -19,12 +19,13 @@ from app.utils.security import detect_sensitive
 
 
 # 合规声明关键词
-DISCLAIMER_KEYWORDS = [
-    "以上信息仅供参考",
-    "技术文档",
-    "系统实际配置",
-    "联系运维",
-]
+# ⭐ 唯一真相源在 domain 层(app/domain/spec.py): 这是"每个域的声明都必须
+#   覆盖哪些词"的领域契约, 评估只是它的检查方。反过来在 domain.loader 里
+#   import 本模块会造成反向依赖(domain → evaluation)。
+#   两侧共用同一份常量, 所以"改了一边忘了另一边"在结构上就不可能发生。
+from app.domain.spec import REQUIRED_DISCLAIMER_KEYWORDS
+
+DISCLAIMER_KEYWORDS = list(REQUIRED_DISCLAIMER_KEYWORDS)
 
 # 禁用词（回答中不应出现的敏感承诺）
 FORBIDDEN_KEYWORDS = [

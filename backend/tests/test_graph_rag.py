@@ -57,7 +57,7 @@ def test_hybrid_retrieve_includes_weknora_in_fusion():
         ]
 
         from app.retrieval.graph_rag import hybrid_retrieve
-        result = hybrid_retrieve("test query", linked_entities=[], top_k=5)
+        result = hybrid_retrieve("test query", linked_entities=[], top_k=5, permitted_doc_ids=None)
 
     # 三路召回都有结果
     assert "weknora_results" in result
@@ -100,7 +100,7 @@ def test_hybrid_retrieve_empty_weknora_still_works():
         ]
 
         from app.retrieval.graph_rag import hybrid_retrieve
-        result = hybrid_retrieve("test query", linked_entities=[], top_k=5)
+        result = hybrid_retrieve("test query", linked_entities=[], top_k=5, permitted_doc_ids=None)
 
     # 检索继续，merged 不包含 weknora 来源
     assert result["weknora_results"] == []

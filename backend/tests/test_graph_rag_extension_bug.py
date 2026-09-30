@@ -52,7 +52,8 @@ def test_sync_call_extensions_works(monkeypatch):
         mock_list.return_value = [{"id": "ext_a", "type": "api"}]
 
         from app.retrieval.graph_rag import hybrid_retrieve
-        result = hybrid_retrieve("test query", linked_entities=[], top_k=5)
+        result = hybrid_retrieve("test query", linked_entities=[], top_k=5,
+                                 permitted_doc_ids=None)
 
         # 扩展源结果应被返回 (修复前会因 RuntimeError 被吞)
         merged = result.get("merged", []) if isinstance(result, dict) else result
@@ -98,7 +99,8 @@ def test_async_context_extensions_still_return(monkeypatch):
             # 修复前: 会触发 RuntimeError: asyncio.run() cannot be called from a running event loop
             # 修复后: 扩展源结果应正常返回
             from app.retrieval.graph_rag import hybrid_retrieve
-            return hybrid_retrieve("test query in async ctx", linked_entities=[], top_k=5)
+            return hybrid_retrieve("test query in async ctx", linked_entities=[], top_k=5,
+                                   permitted_doc_ids=None)
 
         result = asyncio.run(call_in_async_ctx())
 

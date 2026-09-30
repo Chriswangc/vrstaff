@@ -9,7 +9,7 @@
 [project]
 name = "vrstaff"
 version = "0.5.0"
-description = "Enterprise Agent + RAG showcase (LangChain + LangGraph) with L0-L4 curriculum"
+description = "Enterprise Agent + RAG showcase (LangChain + LangGraph) with L0-L5 curriculum"
 readme = "README.md"
 license = { text = "MIT" }
 authors = [
@@ -92,6 +92,7 @@ markers = [
     "l2: L2 RAG 全链路测试",
     "l3: L3 LangGraph 单 Agent 测试",
     "l4: L4 高阶生产测试",
+    "l5: L5 结构化判定测试",
     "slow: 慢速测试 (需要真实 API)",
 ]
 

@@ -97,7 +97,16 @@ def test_chroma_store_get_all_empty_on_error():
 
 
 def test_chroma_store_get_all_returns_zipped():
-    """get_all zips ids with texts into dict list."""
+    """
+    get_all 把 Milvus 行转成 [{"id","text","metadata"}]。
+
+    ⚠️ fake 必须返回生产真实字段名 **`document`**。
+    原 fake 返回 {"id","text"} —— 与 Milvus schema(id/document/embedding/
+    meta_str)对不上, 于是这个"绿"的测试守着的是一段生产里根本走不到的
+    形状: get_all 在真实 Milvus 上要么查询报错返回 [], 要么拿到空 text,
+    调用方只见"0 条文档", BM25 索引从此永不更新, 而全部测试都是绿的。
+    **替身比生产更宽容 = 假绿。**
+    """
     from app.retrieval import chroma_store as cs
     fake = cs.ChromaStore.__new__(cs.ChromaStore)
     fake._connections = MagicMock()
@@ -105,14 +114,43 @@ def test_chroma_store_get_all_returns_zipped():
     fake._collection_cache = {}
     mock_coll = MagicMock()
     mock_coll.query.return_value = [
-        {"id": "1", "text": "hello"},
-        {"id": "2", "text": "world"},
+        {"id": "1", "document": "hello", "meta_str": None},
+        {"id": "2", "document": "world", "meta_str": '{"doc_id": "d2"}'},
     ]
     fake._get_or_create_collection = MagicMock(return_value=mock_coll)
     out = fake.get_all("x")
     assert len(out) == 2
     assert out[0] == {"id": "1", "text": "hello", "metadata": {}}
-    assert out[1] == {"id": "2", "text": "world", "metadata": {}}
+    assert out[1] == {"id": "2", "text": "world", "metadata": {"doc_id": "d2"}}
+
+
+def test_chroma_store_get_all_requests_real_column_names():
+    """
+    ⚠️ 回归: output_fields 必须与建表 schema 同名。写成 "text" 时 Milvus
+    会拒绝查询不存在的列 → get_all 恒返回 [] → BM25 重建永远拿到 0 条 →
+    叠加下游"空则不覆盖"的守卫后, 索引从此再也不更新, 且只留下一句
+    "读回 0 条", 与"向量库被清空"无法区分。
+    """
+    from app.retrieval import chroma_store as cs
+
+    fake = cs.ChromaStore.__new__(cs.ChromaStore)
+    fake._connections = MagicMock()
+    fake._utility = MagicMock()
+    fake._collection_cache = {}
+    mock_coll = MagicMock()
+    mock_coll.query.return_value = []
+    fake._get_or_create_collection = MagicMock(return_value=mock_coll)
+
+    fake.get_all("faqs")
+
+    _args, kwargs = mock_coll.query.call_args
+    requested = set(kwargs.get("output_fields") or [])
+    expected = set(fake._expected_field_names())
+    assert requested <= expected, (
+        f"get_all 请求了不存在的列 {requested - expected}; "
+        f"真实 schema 只有 {expected}"
+    )
+    assert "document" in requested, "正文列名必须是 document 而不是 text"
 
 
 def test_chroma_store_delete_by_where_empty():

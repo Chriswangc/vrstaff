@@ -104,3 +104,37 @@ export async function updateDocumentPermissions(
   }
   return res.json()
 }
+
+// ============================================================
+// 文档预览 (原文件 / 转换内容)
+// ============================================================
+//
+// ⚠️ 为什么不走 client.ts 的 request():
+//   request() 末尾固定 `return res.json()`, 二进制会直接解析失败。
+//   与本文件其它函数保持一致, 手写 fetch。
+
+/** 取原始文件字节 (PDF 走这里, 交给浏览器原生查看器) */
+export async function fetchDocumentFile(docId: string): Promise<Blob> {
+  const token = getAccessToken()
+  const res = await fetch(`${BASE_URL}/${docId}/file`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: '网络错误' }))
+    throw new Error(err.detail || `读取原文件失败 (${res.status})`)
+  }
+  return res.blob()
+}
+
+/** 取预览内容 (markdown/text 原文, docx 转好的 HTML) */
+export async function fetchDocumentPreview(docId: string): Promise<string> {
+  const token = getAccessToken()
+  const res = await fetch(`${BASE_URL}/${docId}/preview`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: '网络错误' }))
+    throw new Error(err.detail || `预览失败 (${res.status})`)
+  }
+  return res.text()
+}

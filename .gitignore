@@ -95,12 +95,9 @@ verify_t5.py
 /backend/upload_test.py
 /backend/verify_t5.py
 # 端到端/排查用的一次性探针 (手动写, 用完即删)
-/backend/_e2e_probe.py
-/backend/_shape_probe.py
-/backend/_values_probe.py
-/backend/_bm25_probe.py
-/backend/_none_probe.py
-/backend/_scan_probe.py
+# ⚠️ 用 glob 而不是逐个列文件名: 逐个列举必然漏掉后来新建的探针,
+#   而漏掉的那个会带着明文口令跟着 `git add -A` 进提交。
+/backend/_*probe.py
 
 # ----- 安全 / 凭据 -----
 *.pem

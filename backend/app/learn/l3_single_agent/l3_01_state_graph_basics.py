@@ -29,6 +29,9 @@ LangChain/LangGraph 抽象映射:
   - workflow.compile(): 编译为可执行图
   - graph.invoke(state): 同步执行
 ================================================================
+
+运行方式:
+  python -m app.learn.l3_single_agent.l3_01_state_graph_basics
 """
 
 from typing import TypedDict

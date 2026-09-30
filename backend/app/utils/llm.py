@@ -26,8 +26,14 @@
        langchain-anthropic, 且 MiniMax 的 thinking 块回传规则要额外适配。
      → 所以 anthropic 协议**保留但非默认**, 供确有需要时切换。
 
-  3. 兼容性: 通用配置为空时自动回落到 DEEPSEEK_*
-     → 老 .env 只配了 DEEPSEEK_API_KEY 的部署不会因为升级而突然断线。
+  3. ⚠️ 兼容性: **不跨厂商静默回落** —— 老 .env 只配了 DEEPSEEK_API_KEY
+     的部署, 升级后会在 get_llm() 处**明确报错**, 而不是偷偷拿 DeepSeek key
+     去打默认厂商(MiniMax)换一个含义完全不同的 401。
+     → 为什么"报错"比"自动兼容"好: 后者把排障方向带偏到"key 失效/网络/模型名",
+        而真实原因只是"该换厂商配置了"。明确的报错文案里直接给出要补哪几行。
+     → 迁移方式: 在 .env 补 LLM_PROVIDER=deepseek (或改成新厂商的 key)。
+     曾有一段不可达的"自动回落"代码, 会让读代码的人误以为老配置能平滑迁移,
+     实际运行时会硬失败 —— 已删除, 见 resolve_llm_config 的 api_key 段注释。
 
   4. ⚠️ MiniMax 特有的两个坑 (已在这里处理, 别处不需要知道):
      a) max_tokens **把 thinking token 计入上限**。设小了会得到
@@ -114,17 +120,21 @@ LLM_PROVIDERS: dict[str, ProviderSpec] = {
     "openai": ProviderSpec(
         name="openai",
         protocol="openai",
-        base_url=None,
-        model=None,
+        base_url="https://api.openai.com/v1",
+        # ⚠️ model/base_url 不能留 None: 留 None 时若 LLM_MODEL 也没配,
+        #   ChatOpenAI 会抛裸 pydantic ValidationError ("model Input should be
+        #   a valid string"), 把排障带偏到 pydantic —— 而不是我们自己的报错。
+        model="gpt-4o-mini",
         api_key="",
         max_tokens=4096,
         temperature_range=(0.0, 2.0),
+        note="需 LLM_API_KEY; base_url/model 可被 LLM_BASE_URL/LLM_MODEL 覆盖",
     ),
     "anthropic": ProviderSpec(
         name="anthropic",
         protocol="anthropic",
         base_url=None,
-        model=None,
+        model="claude-sonnet-4-5",
         api_key="",
         max_tokens=8192,
         temperature_range=(0.0, 1.0),
@@ -181,9 +191,7 @@ def resolve_llm_config(
       3. provider 预设
       4. DeepSeek 旧配置 (仅当 provider=deepseek)
     """
-    provider_name = (settings.LLM_PROVIDER or "").strip().lower()
-    raw_provider = provider_name          # 区分"显式指定"与"没配"
-    provider_name = provider_name or "deepseek"
+    provider_name = (settings.LLM_PROVIDER or "").strip().lower() or "deepseek"
     spec = LLM_PROVIDERS.get(provider_name)
     if spec is None:
         # 未登记的 provider 不该让整个应用起不来: 退回 openai 协议 + 通用配置
@@ -205,35 +213,47 @@ def resolve_llm_config(
 
     # --- api_key ---
     # ⚠️ 严格模式: **不跨厂商静默回落**。
-    #    LLM_PROVIDER 的类默认值是 "minimax", 所以下面 raw_provider 几乎永远
-    #    非空 —— 这意味着"老 .env 只配了 DEEPSEEK_API_KEY"的部署升级后会明确
-    #    报错, 而不是偷偷拿 DeepSeek key 去打 MiniMax 拿到一个 401。
+    #    LLM_PROVIDER 的类默认值是 "minimax", 所以只有显式把 provider 设成
+    #    deepseek 时才会读 DEEPSEEK_API_KEY。这意味着"老 .env 只配了
+    #    DEEPSEEK_API_KEY"的部署升级后会**明确报错**, 而不是偷偷拿 DeepSeek
+    #    key 去打 MiniMax 拿到一个 401。
     #    明确报错 >> 401: 后者会把排障方向带偏到"key 失效"上, 而真实原因是
     #    "该换厂商配置了"。迁移方法见 get_llm() 的报错文案与 .env.example。
     api_key = settings.LLM_API_KEY or spec.api_key
-    using_fallback = False
     if not api_key and provider_name == "deepseek":
         api_key = settings.DEEPSEEK_API_KEY
-    if not api_key and not raw_provider:
-        # 防御性分支: 仅当 LLM_PROVIDER 被显式置空(类默认值被覆盖)时可达
-        api_key = settings.DEEPSEEK_API_KEY
-        using_fallback = bool(api_key)
-    if using_fallback:
-        base_url = base_url or settings.DEEPSEEK_BASE_URL
-        final_model = final_model or settings.DEEPSEEK_MODEL
-        provider_name = "deepseek"
-        logger.info("LLM_PROVIDER / LLM_API_KEY 均未配置, 回落到 DEEPSEEK_API_KEY")
 
     # --- 采样参数: 钳制到 provider 允许的范围 ---
     lo, hi = spec.temperature_range
     final_temp = settings.LLM_TEMPERATURE if temperature is None else temperature
     final_temp = max(lo, min(float(final_temp), hi))
 
-    final_max = max_tokens or settings.LLM_MAX_TOKENS or spec.max_tokens
+    # ⚠️ 顺序: 显式调用参数 > provider 预设 > 通用配置。
+    #    反过来写 (settings 在前) 会让预设永远不生效: LLM_MAX_TOKENS 默认 8192
+    #    是真值, deepseek/openai 预设里写的 4096 永远轮不到 —— 预设表就成了
+    #    一个骗人的字段。通用配置作为"用户显式调过"的信号, 放在预设之后。
+    final_max = max_tokens or spec.max_tokens or settings.LLM_MAX_TOKENS
+
+    # --- protocol 解析 ---
+    # ⚠️ 显式选中某个预设时, **预设的 protocol 优先**。
+    #    LLM_PROTOCOL 有类默认值 "openai" (绝大多数用户不会去动它),
+    #    若写成 `settings.LLM_PROTOCOL or spec.protocol`, 预设里的协议永远
+    #    被那个默认值挡住: LLM_PROVIDER=anthropic 会构造出一个 base_url 指向
+    #    api.anthropic.com 的 **ChatOpenAI**, OpenAI SDK 打 Anthropic Messages
+    #    API → 每次调用 404/400, 而且没有任何提示指向 protocol, 排障方向被带偏。
+    #    只有当用户**显式改过** LLM_PROTOCOL 时才让用户的选择说话。
+    _explicit_protocol = (settings.LLM_PROTOCOL or "").strip().lower()
+    _spec_protocol = (spec.protocol or "openai").strip().lower()
+    if _explicit_protocol and _explicit_protocol != "openai":
+        # 用户显式指定了协议 (含 anthropic) —— 尊重用户
+        protocol = _explicit_protocol
+    else:
+        # 默认值或未设置 → 用预设自己的协议
+        protocol = _spec_protocol
 
     return ResolvedLLM(
         provider=provider_name,
-        protocol=(settings.LLM_PROTOCOL or spec.protocol).strip().lower(),
+        protocol=protocol,
         base_url=base_url,
         api_key=api_key,
         model=final_model,
@@ -298,25 +318,6 @@ def get_llm(
     return _build_openai(cfg)
 
 
-def _thinking_extra_body() -> dict:
-    """
-    MiniMax 的思考块处理。
-
-    ⚠️ 坑 1: 不带任何 extra_body 时, MiniMax-M3 的 content 会以 "<think>...</think>"
-       开头 —— 思考内容混在正文里。任何按正文解析的下游(结构化输出、JSON 打分、
-       前端渲染)都会吃到这坨标记, 表现为莫名其妙的解析失败。
-
-    ⚠️ 坑 2: 官方文档要求 split 模式下, **多轮工具调用必须原样回带完整 assistant
-       消息(含 reasoning_details)**, 否则思维链断裂。而 LangChain 默认不保留该
-       字段。所以默认选 off —— 对企业内部知识库这类以分类/抽取/检索问答为主的场景,
-       关思考更快更省, 也避开这个往返陷阱。确实需要推理(如故障诊断)时改 split。
-    """
-    mode = (settings.LLM_THINKING or "off").strip().lower()
-    if mode == "split":
-        return {"reasoning_split": True}
-    return {"thinking": {"type": "disabled"}}
-
-
 def structured_output_kwargs() -> dict:
     """
     with_structured_output 的 provider 相关参数。**所有调用点共用这一份**。
@@ -330,6 +331,34 @@ def structured_output_kwargs() -> dict:
     return {"method": settings.LLM_STRUCTURED_METHOD or "function_calling"}
 
 
+def _thinking_extra_body(provider: str = "") -> dict:
+    """
+    MiniMax 的思考块处理。**只对 minimax 生效**。
+
+    ⚠️ 坑 1: 不带任何 extra_body 时, MiniMax-M3 的 content 会以 "<think>...</think>"
+       开头 —— 思考内容混在正文里。任何按正文解析的下游(结构化输出、JSON 打分、
+       前端渲染)都会吃到这坨标记, 表现为莫名其妙的解析失败。
+
+    ⚠️ 坑 2: 官方文档要求 split 模式下, **多轮工具调用必须原样回带完整 assistant
+       消息(含 reasoning_details)**, 否则思维链断裂。而 LangChain 默认不保留该
+       字段。所以默认选 off —— 对企业内部知识库这类以分类/抽取/检索问答为主的场景,
+       关思考更快更省, 也避开这个往返陷阱。确实需要推理(如故障诊断)时改 split。
+
+    ⚠️ 坑 3 (跨厂商): `thinking` / `reasoning_split` 是 **MiniMax 私有参数**。
+       把它塞进任何 OpenAI 协议请求里, 对方要么忽略、要么直接拒:
+       OpenAI 会返回 `Unrecognized request argument supplied: thinking` → 全部 400。
+       本模块的卖点是"换厂商只改配置", 所以这里必须按 provider 分支,
+       否则切到 openai/anthropic/任何第三方兼容端点时全线打不通。
+    """
+    if (provider or "").strip().lower() != "minimax":
+        return {}
+
+    mode = (settings.LLM_THINKING or "off").strip().lower()
+    if mode == "split":
+        return {"reasoning_split": True}
+    return {"thinking": {"type": "disabled"}}
+
+
 def _build_openai(cfg: ResolvedLLM) -> BaseChatModel:
     """OpenAI 兼容协议 — 覆盖 MiniMax / DeepSeek / OpenAI, 零额外依赖"""
     from langchain_openai import ChatOpenAI
@@ -341,7 +370,7 @@ def _build_openai(cfg: ResolvedLLM) -> BaseChatModel:
         temperature=cfg.temperature,
         max_tokens=cfg.max_tokens,
         streaming=True,          # 见 get_llm() docstring 的 SSE 说明
-        extra_body=_thinking_extra_body(),
+        extra_body=_thinking_extra_body(cfg.provider),
     )
 
 

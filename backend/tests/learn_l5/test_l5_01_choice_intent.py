@@ -21,15 +21,20 @@ class TestIntentCriteria:
     def test_criteria_covers_closed_set(self):
         assert set(j_intent.INTENT_CRITERIA) == j_intent.VALID_INTENTS
 
-    def test_criteria_keys_match_intent_literal(self):
-        """与 agents/intent.py 的 Literal 保持一致 (约定: 意图名多处同步)"""
-        import typing
+    def test_criteria_keys_match_domain_profile(self):
+        """与 DomainProfile 的意图闭集保持一致（约定: 意图名单一真相源）
 
-        from app.agents.intent import IntentResult
+        ⚠️ 这条断言的形态在 PR-3 变过: 闭集的真相源曾是 intent.py 的
+        ``Literal[...]``。泛化后意图变成 profile 的运行时数据, 若继续比对
+        Literal, get_args(str) 返回空集, 这条测试会**静默失去意义**。
+        """
+        from app.domain import get_profile
 
-        literal_args = set(typing.get_args(IntentResult.__annotations__["intent"]))
-        assert literal_args == j_intent.VALID_INTENTS
-        assert set(j_intent.INTENT_CRITERIA) == literal_args
+        profile = get_profile()
+        assert set(j_intent.INTENT_CRITERIA) == set(profile.intent_ids)
+        assert j_intent.VALID_INTENTS == frozenset(profile.intent_ids)
+        # criteria 必须非空: 空 criteria 会让判定模型无从下手
+        assert all(c for c in j_intent.INTENT_CRITERIA.values())
 
     def test_single_question_per_call(self):
         assert list(j_intent.INTENT_QUESTIONS) == [j_intent.INTENT_QID]

@@ -10,7 +10,7 @@
 本模块守的是这句话的**另一半**: 静默降级可以, 但不能**无声**降级。
 
 曾经的真实问题: `link_entity` 把 ChromaDB 异常、Neo4j 不可达、阈值未达
-三���失败全压成 `linked=False`。下游无法区分:
+三次失败全压成 `linked=False`。下游无法区分:
   - "图谱挂了,检索已退化成纯向量" —— 故障, 检索质量下降
   - "这个词确实没建过实体"        —— 正常未命中, 一切正常
 生产环境 Neo4j 掉了, 图谱链路静默失效, 没有任何记录 (本机实测每次调用
@@ -105,7 +105,11 @@ class TestNeo4jFailure:
             calls["n"] += 1
             return 0.0 if calls["n"] == 1 else 30_000.0
 
-        monkeypatch.setattr(el.time, "perf_counter", fake_perf)
+        # ⚠️ patch 模块自己的 `_now`, **不是** time.perf_counter。
+        #   直接 patch 标准库的函数会把整个进程的时钟换掉 ——
+        #   asyncio 调度、日志、覆盖率统计全都跟着变, 一个单测的行为
+        #   溢出到整轮测试, 故障现场会变得极难复现。
+        monkeypatch.setattr(el, "_now", fake_perf)
         with caplog.at_level(logging.WARNING, logger="app.retrieval.entity_linker"):
             el.link_entities_batch([{"value": "支付网关", "type": "system"}])
         assert any("耗时异常" in r.message for r in caplog.records)

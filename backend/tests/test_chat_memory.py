@@ -19,19 +19,19 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 # ============================================================
 
 def setup_temp_db():
-    """创建临时数据库，建 messages 表，返回 (tmp_path, orig_path)"""
+    """建表并返回 (守卫分配的临时库路径, None)。
+
+    ⚠️ 2026-09-29: 路径隔离交给 conftest._isolate_sqlite 全局守卫。
+    这里**不再**自己改 config.settings.SQLITE_PATH —— conftest 会删
+    sys.modules 里的 app.*, patch 落在会被丢弃的旧实例上, 测试数据会
+    静默写进生产库。第二个返回值保留仅为兼容既有 with 块里的 orig。
+    """
     from app.api import conversation
     from app import config
 
-    tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
-    tmp.close()
-    orig = config.settings.SQLITE_PATH
-    config.settings.SQLITE_PATH = tmp.name
-
-    # 重置模块级缓存标志（否则 ensure_db 因 _db_initialized=True 而跳过 CREATE TABLE）
     conversation._db_initialized = False
     conversation.ensure_db()
-    return tmp.name, orig
+    return config.settings.SQLITE_PATH, None
 
 
 # ============================================================

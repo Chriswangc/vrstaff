@@ -20,7 +20,7 @@
      → prompt 写"只返回 JSON 数组"+JSON few-shot → 模型照做直接写正文、
         **不发 tool_call** → with_structured_output 返回 None → 结构化路径
         变死代码，白烧一次降级 LLM 调用。所以本 prompt 显式要求
-        "必须调用 report_entities 工具"，few-shot 只讲判定依据。
+        「必须调用 ExtractedEntities 工具」——few-shot 只讲判定依据。
      → 降级走 parse_entity_json()（剥 ```json 围栏）。注意本模块期望
         **顶层是数组**（实体 value 里可能带花括号），所以截取兜底用
         `[` 到 `]`，不能像 intent.py 那样用 `{` 到 `}`。
@@ -35,21 +35,22 @@ LangChain/LangGraph 抽象映射:
 
 import json
 import re
-from typing import Literal
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
 
 from app.agents.base import BaseAgent
+from app.domain.loader import get_profile
 from app.graph.state import AgentState
 from app.retrieval.entity_linker import link_entities_batch
 from app.utils.llm import get_llm, structured_output_kwargs
 
 
 class ExtractedEntity(BaseModel):
-    type: Literal[
-        "system", "feature", "error_code", "policy", "department", "ticket"
-    ] = Field(description="实体类型")
+    # ⚠️ 与 IntentResult 同样的理由: 6 类实体不再是编译期常量, 而是
+    #   DomainProfile 的运行时数据。Literal 写死 = 把领域配置钉回源码。
+    #   代价是丢掉编译期保护, 由 _normalize_entity_type() 在运行期补回。
+    type: str = Field(description="实体类型（取值须在当前 domain profile 声明的闭集内）")
     value: str = Field(description="实体名称原文")
 
 
@@ -97,30 +98,63 @@ def _json_candidates(text: str) -> list[str]:
     return candidates
 
 
-ENTITY_SYSTEM_PROMPT = """你是一个企业内部技术领域的实体抽取专家。从用户消息中抽取关键实体。
+_PROFILE = get_profile()
 
-## 实体类型
-- system: 内部系统/服务名称（如"订单中心"、"支付网关"、"用户中心"、"数据平台"）
-- feature: 系统功能模块（如"支付回调"、"订单状态机"、"权限校验"、"灰度发布"）
-- error_code: 错误码（如"ERR-SYS5001"、"ERR-DB3002"、"ERR-AUTH1001"）
-- policy: 运维制度/流程（如"发布管理制度"、"值班制度"、"权限申请流程"）
-- department: 技术团队（如"研发部"、"运维部"、"DBA 组"）
-- ticket: 工单相关（如"工单"、"TKT-2024001"、"工单进度"）
+# 运行期闭集（Literal 降级为 str 后, 由 profile 负责收敛）
+VALID_ENTITY_TYPES: frozenset[str] = frozenset(
+    et.type for et in _PROFILE.entity_types
+)
 
-## 输出
-必须调用 report_entities 工具上报抽取结果，不要直接输出文本。
-每个实体给出 type（六类之一）与 value（原文照抄，不要改写或翻译）。
 
-## 抽取示例（体现判定依据）
-- "支付网关报 ERR-SYS5001 怎么处理？" → 抽出 system=支付网关, error_code=ERR-SYS5001
-- "订单系统的支付流程是怎样的？" → 抽出 system=订单中心, feature=支付流程
-- "工单 TKT-2024001 处理到哪了？" → 抽出 ticket=TKT-2024001
-- "灰度发布怎么做？" → 抽出 feature=灰度发布
+def _normalize_entity_type(value: str) -> str | None:
+    """把模型返回的 type 收敛到 profile 声明的闭集内（越界即 None）
 
-## 注意
-- 错误码格式 ERR-字母+数字，注意大小写完整抽取
-- 系统名通常是"XX中心/XX系统/XX网关/XX平台"
-- 没有明确实体时返回空数组 []"""
+    ⚠️ 越界的 type 不是"分类错了扣点分": entity_linker 会拿它去查图谱标签,
+       查不到就静默退化成"不链接", 而实体抽取结果照样返回给 LLM ——
+       表现为"抽到了实体但 GraphRAG 好像没起作用", 没有任何报错。
+    """
+    return value if value in VALID_ENTITY_TYPES else None
+
+
+def _build_entity_prompt() -> str:
+    """由 DomainProfile 拼装实体抽取 prompt（脚手架中立 + 类型清单来自 profile）"""
+    lines = [
+        "你是一个企业内部技术领域的实体抽取专家。从用户消息中抽取关键实体。",
+        "",
+        "## 实体类型",
+    ]
+    for et in _PROFILE.entity_types:
+        lines.append(f"- {et.type}: {et.description}")
+
+    if _PROFILE.entity_instructions:
+        lines += ["", _PROFILE.entity_instructions]
+
+    lines += [
+        "",
+        "## 输出",
+        "必须调用系统提供的实体抽取工具（ExtractedEntities）上报抽取结果，"
+        "不要直接输出文本。",
+        f"每个实体给出 type（{'、'.join(VALID_ENTITY_TYPES)} 之一）与 value"
+        "（原文照抄，不要改写或翻译）。",
+        "",
+        "## 抽取示例（体现判定依据）",
+    ]
+    for et in _PROFILE.entity_types:
+        if not et.examples:
+            continue
+        sample = "、".join(et.examples[:2])
+        lines.append(f"- 提到\"{sample}\"之类 → 抽出 {et.type}")
+    lines += [
+        "",
+        "## 注意",
+        "- 错误码格式 ERR-字母+数字，注意大小写完整抽取",
+        "- 系统名通常是\"XX中心/XX系统/XX网关/XX平台\"",
+        "- 没有明确实体时返回空数组 []",
+    ]
+    return "\n".join(lines)
+
+
+ENTITY_SYSTEM_PROMPT = _build_entity_prompt()
 
 
 class EntityExtractionAgent(BaseAgent):
@@ -151,7 +185,7 @@ class EntityExtractionAgent(BaseAgent):
         #
         # ⚠️ 同 intent.py: prompt 里的 "只返回 JSON" 会跟 tool-calling 抢话语权,
         # 模型照做直接写正文 → with_structured_output 返回 None → 走降级。
-        # 所以 prompt 改成显式要求"必须调用 report_entities 工具"。
+        # 所以 prompt 改成显式要求「必须调用 ExtractedEntities 工具」。
         try:
             # method 由 structured_output_kwargs() 统一给 (见 intent.py 同处说明)
             structured_llm = get_llm(temperature=0.0).with_structured_output(
@@ -176,7 +210,21 @@ class EntityExtractionAgent(BaseAgent):
 
         self.log(f"原始实体: {raw_entities}")
 
-        linked_entities = link_entities_batch(raw_entities, threshold=0.85)
+        # ⚠️ 越界收敛必须在**链接之前**: entity_linker 拿 type 去查图谱标签,
+        #   查不到就静默退化成"不链接", 而实体照样返回给 LLM ——
+        #   表现是"抽到了实体但 GraphRAG 好像没起作用", 全程无报错。
+        filtered = []
+        for ent in raw_entities:
+            norm = _normalize_entity_type((ent or {}).get("type", ""))
+            if norm is None:
+                self.log(f"丢弃越界实体类型 {(ent or {}).get('type')!r} "
+                         f"(合法值: {sorted(VALID_ENTITY_TYPES)})")
+                continue
+            filtered.append({"type": norm, "value": (ent or {}).get("value", "")})
+        if len(filtered) != len(raw_entities):
+            self.log(f"实体类型收敛: {len(raw_entities)} → {len(filtered)}")
+
+        linked_entities = link_entities_batch(filtered, threshold=0.85)
 
         self.log(f"链接后实体: {[e.get('canonical', '?') for e in linked_entities]}")
 

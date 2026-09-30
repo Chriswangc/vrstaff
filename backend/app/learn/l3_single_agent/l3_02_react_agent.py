@@ -31,6 +31,9 @@ LangChain/LangGraph 抽象映射:
   - AIMessage.tool_calls: LLM 输出中的工具调用决策
   - ToolMessage: 工具执行结果消息
 ================================================================
+
+运行方式:
+  python -m app.learn.l3_single_agent.l3_02_react_agent
 """
 
 from typing import TypedDict, Annotated, Sequence

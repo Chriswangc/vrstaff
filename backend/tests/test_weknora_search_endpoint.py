@@ -14,7 +14,35 @@ from fastapi.testclient import TestClient
 
 
 def _auth_headers() -> dict:
-    """端点要求认证 — 签发 admin token (conftest 已注入 JWT_SECRET_KEY)"""
+    """端点要求认证 — 签发 admin token (conftest 已注入 JWT_SECRET_KEY)
+
+    ⚠️ 必须**先建号再签 token**（2026-09-29 实测）:
+      conftest 的 autouse `_isolate_sqlite` 把 SQLITE_PATH 指向空的临时库,
+      于是 `users` 表是空的。而 `get_current_user` 的认证流程是
+      "token 里的 username → get_user_by_username() 查库", 查不到就直接
+      `401 User not found` —— **token 本身有效也不行**。
+
+      这 5 条测试本来是绿的: 加 `_isolate_sqlite` 之前 SQLITE_PATH 指向生产库,
+      里面恰好有 admin。加上隔离后 users 表空了, 于是集体转红。
+      注意这不是"少跑 5 条测试", 而是**认证类端点测试集体失去意义** ——
+      它们在断言状态码之前就 401 短路了, 后面的断言根本没执行。
+
+    ⚠️ 为什么不放到 conftest 里统一种:
+      test_admin_api.py 的 admin_token 断言 `seed_initial_admin()` 返回密码,
+      即断言 admin **尚不存在**。全局种子会让该文件 16 条 ERROR。
+      两个前提互斥, 所以建号留在需要它的测试内部。
+    """
+    from app.auth.password import hash_password
+    from app.auth.user_repo import create_user, get_user_by_username
+
+    if get_user_by_username("admin") is None:
+        create_user(
+            username="admin",
+            password_hash=hash_password("test-admin-pw"),
+            role_ids=["role_admin"],
+            team_id="team_default",
+        )
+
     from app.auth.jwt_handler import issue_access_token
     return {"Authorization": f"Bearer {issue_access_token('admin', 'admin', ['admin'])}"}
 

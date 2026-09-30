@@ -19,12 +19,17 @@
 """
 
 import json
+import logging
+
 from langchain_core.messages import HumanMessage, SystemMessage
+
 from app.utils.llm import get_llm
 from app.kg.schema import (
     NodeLabel, RelationType,
     ALL_NODE_LABELS, ALL_RELATION_TYPES,
 )
+
+logger = logging.getLogger(__name__)
 
 
 # 抽取 Prompt：Schema 约束 + few-shot 示例
@@ -99,7 +104,11 @@ def extract_from_chunk(chunk: str) -> dict:
             return {"entities": [], "relations": []}
         return _validate(result)
     except Exception as e:
-        print(f"[Extractor] 单块抽取失败（跳过）: {type(e).__name__}: {str(e)[:100]}")
+        # 单块抽取失败降级为空是**对的设计**(不中断整篇导入), 但必须留日志:
+        # 否则"文档导入成功却一条实体都没进图谱"完全无法追溯 ——
+        # 界面只显示导入成功, 没有任何异常可查。
+        logger.warning("[extractor] 单块抽取失败（跳过）: %s: %s",
+                       type(e).__name__, str(e)[:100])
         return {"entities": [], "relations": []}
 
 

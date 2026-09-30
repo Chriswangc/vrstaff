@@ -135,3 +135,34 @@ describe('chat store · 判定详情透传', () => {
     expect(useChatStore.getState().thinkingSteps[0].data?.guardrail?.action).toBe('block')
   })
 })
+
+/**
+ * role 事件必须透传 color (链路带的角色身份依赖它)
+ *
+ * ⚠️ 后端 ROLE_MAP 的每个角色都备了 color, `role` 事件也一直在下发
+ *   data.color —— 但前端此前只取 name/badge 把它丢了。
+ *   后果是"功能做了但数据没用上", 且**不会报任何错**: 链路带拿不到颜色,
+ *   6 个角色只能共用一个品牌蓝, 看不出是谁在答。
+ */
+describe('chat store · role 事件的 color 透传', () => {
+  beforeEach(reset)
+
+  it('保留后端下发的 name / badge / color', () => {
+    useChatStore.getState().handleSSEEvent({
+      type: 'role',
+      role: '业务专家',
+      badge: '业',
+      color: '#0891b2',
+    })
+    const role = useChatStore.getState().currentRole
+    expect(role.name).toBe('业务专家')
+    expect(role.badge).toBe('业')
+    expect(role.color).toBe('#0891b2')
+  })
+
+  it('后端未下发 color 时 color 为 undefined, 不应崩也不应造默认值', () => {
+    useChatStore.getState().handleSSEEvent({ type: 'role', role: '小助手', badge: '助' })
+    const role = useChatStore.getState().currentRole
+    expect(role.color).toBeUndefined()
+  })
+})

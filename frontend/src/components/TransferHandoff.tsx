@@ -47,24 +47,30 @@ export function TransferHandoff({ transfer }: { transfer: TransferInfo }) {
 
   return (
     <div
+      // ⚠️ 配色全部走 token。原值是一整套 Tailwind 浅色阶
+      //   (#f0fdf4 底 / #86efac 边 / #16a34a / #d97706 / #374151 / #6b7280 / #9ca3af),
+      //   后果是**暗色模式下这是一块惨白惨绿的亮块** —— 周围是 #18181B,
+      //   这块却接近纯白, 亮出一个数量级, 是全站最刺眼的破口。
+      //   现在用 --success-soft / --success, 暗色下自动变成深绿底 (#064E3B),
+      //   与背景同处一个亮度层。
       style={{
         margin: '12px 0 4px',
         padding: '14px 16px',
-        borderRadius: 10,
-        border: connected ? '1px solid #86efac' : '1px solid #fde68a',
-        background: connected ? '#f0fdf4' : '#fffbeb',
-        transition: 'all .4s ease',
+        borderRadius: 'var(--radius-xl)',
+        border: `1px solid ${connected ? 'var(--success)' : 'var(--warning)'}`,
+        background: connected ? 'var(--success-soft)' : 'var(--warning-soft)',
+        transition: 'background .4s ease, border-color .4s ease',
       }}
     >
       {/* 头部: 转移动画 + 状态文案 */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
-        <SwapOutlined style={{ color: connected ? '#16a34a' : '#d97706', fontSize: 16 }} />
+        <SwapOutlined style={{ color: connected ? 'var(--success)' : 'var(--warning)', fontSize: 16 }} />
         <Text strong style={{ fontSize: 14 }}>
           {connected ? '已转接至人工坐席' : '正在为您转接人工坐席'}
         </Text>
 
         {connected ? (
-          <CheckCircleFilled style={{ color: '#16a34a' }} />
+          <CheckCircleFilled style={{ color: 'var(--success)' }} />
         ) : (
           // 3 点跳动 —— 明确表达"进行中", 而不是静态文字
           <span data-testid="handoff-dots">
@@ -77,7 +83,7 @@ export function TransferHandoff({ transfer }: { transfer: TransferInfo }) {
                   height: 5,
                   marginRight: 3,
                   borderRadius: '50%',
-                  background: '#d97706',
+                  background: 'var(--warning)',
                   animation: `handoffPulse 1.2s ${i * 0.2}s infinite ease-in-out`,
                 }}
               />
@@ -87,10 +93,10 @@ export function TransferHandoff({ transfer }: { transfer: TransferInfo }) {
       </div>
 
       {/* 转交详情 */}
-      <div style={{ fontSize: 13, lineHeight: 1.9, color: '#374151' }}>
+      <div style={{ fontSize: 13, lineHeight: 1.9, color: 'var(--text-secondary)' }}>
         {transfer.fromRole && transfer.fromRole !== transfer.toAgent && (
           <div>
-            {transfer.fromRole} <span style={{ color: '#9ca3af' }}>→</span>{' '}
+            {transfer.fromRole} <span style={{ color: 'var(--text-tertiary)' }}>→</span>{' '}
             <Text strong>{transfer.toAgent}</Text>
           </div>
         )}
@@ -100,10 +106,10 @@ export function TransferHandoff({ transfer }: { transfer: TransferInfo }) {
           </div>
         )}
         {transfer.reason && (
-          <div style={{ color: '#6b7280' }}>转接原因: {transfer.reason}</div>
+          <div style={{ color: 'var(--text-tertiary)' }}>转接原因: {transfer.reason}</div>
         )}
         {connected && elapsed > 0 && (
-          <div style={{ color: '#6b7280' }}>
+          <div style={{ color: 'var(--text-tertiary)' }}>
             已等待 {elapsed} 秒，坐席将尽快接入
           </div>
         )}
@@ -125,7 +131,7 @@ export function TransferHandoff({ transfer }: { transfer: TransferInfo }) {
         </Button>
       </Space>
 
-      <div style={{ marginTop: 8, fontSize: 12, color: '#9ca3af' }}>
+      <div style={{ marginTop: 8, fontSize: 12, color: 'var(--text-tertiary)' }}>
         服务时间 {transfer.hours} · 紧急故障 15 分钟内响应
       </div>
 

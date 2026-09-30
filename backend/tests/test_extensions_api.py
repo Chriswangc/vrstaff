@@ -10,18 +10,16 @@ from fastapi.testclient import TestClient
 
 
 @pytest.fixture
-def temp_db(tmp_path, monkeypatch):
-    from app import config
+def temp_db(tmp_path):
     from app.api import conversation
     from app.api.extensions import _ensure_extensions_table
     db = tmp_path / "ext.db"
-    orig = config.settings.SQLITE_PATH
-    monkeypatch.setenv("SQLITE_PATH", str(db))
-    config.settings.SQLITE_PATH = str(db)
+    # ⚠️ 2026-09-29: 路径隔离已由 conftest._isolate_sqlite 全局守卫负责。
+    # 这里只重置连接管理器并建表 —— 原先自己改 SQLITE_PATH, 而 conftest 会删
+    # sys.modules 里的 app.*, patch 落在会被丢弃的旧实例上 → 有写进生产库的风险。
     conversation._conn_mgr._initialized = False
     _ensure_extensions_table()
     yield str(db)
-    config.settings.SQLITE_PATH = orig
     conversation._conn_mgr._initialized = False
 
 
@@ -244,12 +242,19 @@ def test_ensure_extensions_table_idempotent(temp_db):
     _ensure_extensions_table()  # 二次调用应不报错
 
 
-def test_get_by_id_missing():
+def test_get_by_id_missing(temp_db):
+    """⚠️ 必须依赖 temp_db 建表。
+
+    此前这个测试**不依赖任何 fixture**, 于是它读的是**生产库**里已存在的
+    extensions 表 —— 隔离守卫上线后临时库是空的, 于是报
+    "no such table"。这正是隐式依赖生产数据的典型: 测试"通过"了,
+    只是因为它根本没在自己造的库里跑。
+    """
     from app.api.extensions import get_by_id
     assert get_by_id("ext_does_not_exist") is None
 
 
-def test_list_enabled_helper():
+def test_list_enabled_helper(temp_db):
     from app.api.extensions import list_enabled
     out = list_enabled()
     assert isinstance(out, list)

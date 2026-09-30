@@ -27,6 +27,9 @@ LangChain/LangGraph 抽象映射:
   → 支持 .model_dump() / .model_validate() 序列化
   → 与 LangChain 生态深度集成
 ================================================================
+
+运行方式:
+  python -m app.learn.l1_langchain_basics.l1_03_pydantic_parser
 """
 
 from langchain_core.output_parsers import PydanticOutputParser

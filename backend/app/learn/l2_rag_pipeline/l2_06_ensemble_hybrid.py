@@ -28,6 +28,9 @@ LangChain/LangGraph 抽象映射:
   - BaseRetriever: 检索器抽象基类
   - 注: 本模块自实现 RRF;L0 graph_rag.py 是工业基线对照版
 ================================================================
+
+运行方式:
+  python -m app.learn.l2_rag_pipeline.l2_06_ensemble_hybrid
 """
 
 from typing import List, Optional

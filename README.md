@@ -6,8 +6,8 @@
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![LangGraph 1.x](https://img.shields.io/badge/langgraph-1.x-00C4B3.svg)](https://github.com/langchain-ai/langgraph)
-[![Tests](https://img.shields.io/badge/tests-761%20passed-success)](./backend/tests)
-[![L0~L4](https://img.shields.io/badge/levels-L0~L4-blueviolet)](./LEARN.md)
+[![Tests](https://img.shields.io/badge/tests-1256%20collected-success)](./backend/tests)
+[![L0~L5](https://img.shields.io/badge/levels-L0~L5-blueviolet)](./LEARN.md)
 [![TDD](https://img.shields.io/badge/methodology-TDD-red)](./CONTRIBUTING.md)
 
 [项目简介](#-项目简介) · [快速开始](#-快速开始) · [学习路线](#-学习路线) · [架构](#-架构) · [面试备战](#-面试备战) · [贡献](#-贡献)
@@ -21,7 +21,7 @@
 VRstaff 是一个面向 **2026 企业级 Agent + RAG** 的学习与面试准备项目。
 
 - **L0 工业基线**:LangGraph **Supervisor 多智能体**系统——LLM 用 function calling 语义调度 4 个专业 subagent,带 **AsyncSqliteSaver 多轮记忆**、**interrupt 真 human-in-the-loop** 故障诊断、**五路混合检索**、**MCP 工具生态**、**真流式 SSE**、**自建 trace 可观测**、**引用溯源**与权限纵深防御,可直接运行作为"工业参考"。
-- **L1-L4 课程**:28 个 vertical slice demos,按 **TDD(Red → Green → Refactor)** 实施,覆盖 LangChain LCEL/Runnable/Pydantic、LangGraph ReAct/Plan-and-Solve/Self-Reflect/Checkpoint、Agentic RAG、Multi-Agent Supervisor、缓存/限流/可观测/安全等企业生产核心能力。
+- **L1-L5 课程**:33 个 vertical slice demos,按 **TDD(Red → Green → Refactor)** 实施,覆盖 LangChain LCEL/Runnable/Pydantic、LangGraph ReAct/Plan-and-Solve/Self-Reflect/Checkpoint、Agentic RAG、Multi-Agent Supervisor、缓存/限流/可观测/安全,以及 **L5 结构化判定层**(Choice / Noul / Score 原语 + 置信门控)。
 
 ### 适用人群
 
@@ -39,8 +39,9 @@ VRstaff 是一个面向 **2026 企业级 Agent + RAG** 的学习与面试准备�
 - ✅ **五路混合检索**(向量 + BM25 + 知识图谱 + 外部知识库 + MCP/API 扩展源 → RRF 融合 → cross-encoder 重排)
 - ✅ **自建轻量可观测**(callback 采集节点/LLM/工具 span 入 SQLite,耗时/token/错误率聚合——FinOps for Agents)
 - ✅ **引用溯源**(检索 chunk 来源随 SSE 下发,前端来源面板)
-- ✅ **5 层渐进课程**(L0 工业基线 → L4 高阶生产,TDD 严格实施)
-- ✅ **可直接写简历 / 上面试**(761 后端测试 + 48 条黄金集 CI 门禁)
+- ✅ **5 层渐进课程**(L0 工业基线 → L5 结构化判定,TDD 严格实施,每个 demo 都有测试)
+- ✅ **可执行的完整性门禁**(`make demos` 校验 demo ↔ 测试配对、`make audit-docs` 校验注释规范,两者均为 CI 硬门禁)
+- ✅ **可直接写简历 / 上面试**(1256 条后端测试 + 48 条黄金集 CI 门禁)
 
 ---
 
@@ -53,6 +54,10 @@ VRstaff 是一个面向 **2026 企业级 Agent + RAG** 的学习与面试准备�
 - Docker(Neo4j 5.x + Milvus 3.x)
 - DeepSeek API Key
 - Git
+- **ripgrep(`rg`)** — 诊断 Agent 的代码仓检索走 `rg`，缺失时回落到 Python
+  扫描，而 Python 回落**只扫** `.java/.py/.xml/.yml/.yaml`（不含 `.js/.ts`），
+  于是 `test_code_search.py` 会因"检索不到 .js 文件"而红。安装：
+  `winget install BurntSushi.ripgrep.MSVC`（装完需重开 shell 才会进 PATH）。
 
 ### 一键启动(推荐)
 
@@ -93,26 +98,59 @@ npm run dev
 ### 运行测试
 
 ```bash
-# 全部测试(761 passed,生产链路 + L1-L4 课程)
+# 全部测试(生产链路 + L1-L5 课程)
 cd backend
 pytest tests/ -q
 
-# 仅 L1-L4 课程(纯 mock,无需基础设施与 API Key)
-pytest tests/learn_l1 tests/learn_l2 tests/learn_l3 tests/learn_l4 -q
+# 仅 L1-L5 课程(纯 mock,无需基础设施与 API Key)
+pytest tests/learn_l1 tests/learn_l2 tests/learn_l3 tests/learn_l4 tests/learn_l5 -q
 
 # 黄金评估集(48 条,LLM 依赖有效 API Key)
 python -m app.evaluation.runner --dry-run    # 只验结构
 python -m app.evaluation.runner --limit 5    # 快速冒烟
 ```
 
+> ⚠️ **跑全量时进程可能原生崩溃(退出码 `-1073741819` / `-1073740791`)**
+> —— 那是 `STATUS_ACCESS_VIOLATION` / `STATUS_STACK_BUFFER_OVERRUN`，
+> **不是测试失败**：输出里 0 个 FAILED/ERROR，进程在 ~40%~80% 处直接死掉。
+>
+> 原因是内存：bge-m3 嵌入模型约 2GB，加上 pymilvus / torch 等原生库，
+> 单个 pytest 进程跑完 1300+ 用例后常驻内存持续上涨，触发原生扩展崩溃。
+> 本机 16GB 内存、同时开着 Docker(Milvus+Neo4j)时必现。
+>
+> 变通办法：分批跑，每个进程只装一次模型，峰值内存减半。
+> ```bash
+> # PowerShell: 按文件分 4 批, 逐批执行(任一批失败会立刻看到是哪一批)
+> $files = Get-ChildItem tests -Recurse -Filter "test_*.py" | % { $_.FullName } | Sort-Object
+> $n = [math]::Ceiling($files.Count / 4)
+> 0..3 | % { pytest @($files | Select-Object -Skip ($_*$n) -First $n) -q }
+> ```
+> 实测 4 批全绿: 152 + 407 + 448 + 365 = 1372 passed / 4 skipped / 0 failed。
+>
+> 根因修复方向：给 fixture 加 `embed_client` 之类的进程级单例释放，
+> 或把重模型加载移出 pytest 进程。
+
 或者使用 Makefile:
 
 ```bash
 make help              # 查看所有可用命令
 make test              # 跑全部测试
-make test-learn        # 仅跑 L1-L4
+make test-learn        # 仅跑 L1-L5(211 tests)
+make test-l5           # 仅跑 L5
+make demos             # 列出全部 33 个 demo 及其配对测试(缺测试则非 0 退出)
+make audit-docs        # 审计 L1-L5 模块注释规范
 make lint              # ruff 检查
 make test-cov          # 测试 + 覆盖率
+```
+
+### 单独运行某个 demo
+
+每个 demo 都是独立可运行的模块(下面以 L3.07 死循环防护为例):
+
+```bash
+cd backend
+python -m app.learn.l3_single_agent.l3_07_loop_protection
+python -m app.learn.l5_typed_judgment.l5_02_noul_rag_gate   # L5 全部离线可跑
 ```
 
 ---
@@ -120,9 +158,9 @@ make test-cov          # 测试 + 覆盖率
 ## 📚 学习路线
 
 ```
-L0 工业基线(已有)  →  L1 LangChain 筑基  →  L2 生产 RAG  →  L3 LangGraph 单 Agent  →  L4 高阶生产
-   Supervisor 多智能体     LCEL + Runnable         多级切片 + 混合检索    ReAct + Plan-and-Solve       Agentic RAG + Multi-Agent
-   checkpoint + HITL       Pydantic + Loader       Rerank + Reorder       Checkpoint + 防护             缓存 + 限流 + 可观测
+L0 工业基线(已有)  →  L1 LangChain 筑基  →  L2 生产 RAG  →  L3 LangGraph 单 Agent  →  L4 高阶生产  →  L5 结构化判定
+   Supervisor 多智能体     LCEL + Runnable         多级切片 + 混合检索    ReAct + Plan-and-Solve       Agentic RAG + Multi-Agent      Choice / Noul / Score
+   checkpoint + HITL       Pydantic + Loader       Rerank + Reorder       Checkpoint + 防护             缓存 + 限流 + 可观测            段落门控 + 置信门控
 ```
 
 | 级别 | 主题 | Demo 数 | 状态 |
@@ -132,8 +170,16 @@ L0 工业基线(已有)  →  L1 LangChain 筑基  →  L2 生产 RAG  →  L3 L
 | **L2** | 生产级 RAG 全链路(切片/Retriever/Rerank/Reorder) | 7 | ✅ |
 | **L3** | LangGraph 单智能体(StateGraph/ReAct/Plan/Self-Reflect/Checkpoint/Loop/Streaming) | 8 | ✅ |
 | **L4** | 高阶生产(Agentic RAG/Multi-Agent/缓存/限流/可观测/安全) | 7 | ✅ |
+| **L5** | 结构化判定(System One 判定模型接入 / 段落门控 / 置信门控) | 5 | ✅ |
 
-**总计:28 个 demos,全部按 TDD vertical slicing 实施**
+**总计:33 个 demos,全部按 TDD vertical slicing 实施,且每个 demo 都配有测试**
+
+完整性由两道可执行门禁保证(CI 硬门禁,失败即阻断 PR):
+
+```bash
+make demos          # 列出 33 个 demo ↔ 测试配对;有 demo 缺测试则退出码 1
+make audit-docs     # 审计每个模块 docstring 的 级别/SPEC/设计思路/抽象映射/运行方式
+```
 
 📖 完整学习路线详见 **[LEARN.md](./LEARN.md)**
 🎯 面试考点速查详见 **[docs/learning/interview-qa.md](./docs/learning/interview-qa.md)**
@@ -201,14 +247,15 @@ VRstaff/
 │   │   ├── evaluation/            # L0: 黄金评估集(48 条) + CI 门禁
 │   │   ├── ingestion/             # L0: 文档导入
 │   │   ├── utils/                 # L0: LLM 封装(streaming) / 嵌入重排 / structlog
-│   │   └── learn/                 # ⭐ L1-L4 学习课程 (28 demos)
+│   │   └── learn/                 # ⭐ L1-L5 学习课程 (33 demos)
 │   │       ├── l1_langchain_basics/   # 6 demos
 │   │       ├── l2_rag_pipeline/        # 7 demos
 │   │       ├── l3_single_agent/        # 8 demos
-│   │       └── l4_advanced/            # 7 demos
+│   │       ├── l4_advanced/            # 7 demos
+│   │       └── l5_typed_judgment/       # 5 demos(判定原语 + 置信门控)
 │   ├── data/                      # mock 数据 + SQLite + BM25 索引
-│   ├── tests/                     # 761 tests(L0 + learn_l1/2/3/4/)
-│   ├── scripts/                   # 运维脚本(dev/data)
+│   ├── tests/                     # 1256 tests(L0 + learn_l1/2/3/4/5/)
+│   ├── scripts/                   # 运维脚本(dev/data) + audit_learn_docs / list_learn_demos
 │   └── requirements.txt           # LangGraph 1.x / LangChain 1.x / MCP SDK
 ├── frontend/                      # React 前端
 │   └── src/
@@ -248,7 +295,7 @@ VRstaff/
 | 持久化 | SQLite(对话历史 + agent_traces + checkpoint)+ AsyncSqliteSaver |
 | 评估 | RAGAS(占位)+ 启发式规则引擎 + LLM Judge + 48 条黄金集 CI 门禁 |
 | 容器 | Docker Compose |
-| 代码质量 | ruff + pytest(761 tests)+ pre-commit |
+| 代码质量 | ruff + pytest(1256 tests)+ pre-commit |
 | 前端字体 | Outfit Variable + JetBrains Mono(自托管) |
 
 ---
@@ -280,6 +327,7 @@ VRstaff/
 - 💡 用 **GitHub Discussions** 讨论架构与学习路线
 - 🔧 提 **PR** 时严格遵循 **TDD(Red → Green → Refactor)** 流程
 - 🏗️ 新增 Agent 编排能力时遵循 **[AGENTS.md](./AGENTS.md)** 的关键约定(安全强制收敛 / AgentState schema 声明 / registry 唯一来源)
+- 📚 新增 L 层 demo 时,提交前跑 `make demos` 与 `make audit-docs`:缺测试或缺「运行方式」注释都会被 CI 拦下
 
 ### 行为准则
 

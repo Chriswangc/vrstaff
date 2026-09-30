@@ -19,7 +19,7 @@
      → prompt 写"只返回 JSON"+纯 JSON few-shot → 模型照做直接写正文、
         **不发 tool_call** → with_structured_output 返回 None → 结构化路径
         变死代码，每次白烧一次降级 LLM 调用。所以本 prompt 显式要求
-        "必须调用 report_intent 工具"，few-shot 只讲判定依据不示范正文。
+        「必须调用 IntentResult 工具」——few-shot 只讲判定依据不示范正文。
      → 模型还会给 JSON 套 ```json 围栏，裸 json.loads 会抛。降级走
         parse_intent_json()（剥围栏 + 截取兜底）而非 json.loads。
         **这个降级不是中性的**：对抗类请求被判成 general 等于绕开了守卫路径。
@@ -35,7 +35,6 @@ LangChain/LangGraph 抽象映射:
 
 import json
 import re
-from typing import Literal
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
@@ -43,6 +42,7 @@ from pydantic import BaseModel, Field
 from app.agents.base import BaseAgent
 from app.agents.judgment import intent as judgment_intent
 from app.config import settings
+from app.domain.loader import get_profile
 from app.graph.state import AgentState
 from app.utils.decision_client import get_decision_client
 from app.utils.llm import get_llm, structured_output_kwargs
@@ -51,49 +51,79 @@ from app.utils.llm import get_llm, structured_output_kwargs
 class IntentResult(BaseModel):
     """意图识别结构化输出 (Phase 1: json.loads -> with_structured_output)"""
 
-    intent: Literal[
-        "knowledge", "business", "troubleshoot", "claim", "transfer", "general"
-    ] = Field(description="识别出的意图类别")
+    # ⚠️ 从 Literal[...] 降级为 str 的原因: 6 个意图不再是编译期常量,
+    #   而是 DomainProfile 的运行时数据 —— Literal 写死就等于把领域配置
+    #   重新钉回源码, 换领域必须改这个文件。
+    #
+    # ⚠️ 代价是丢掉编译期保护, 所以**必须有运行期兜底**（见 _normalize_intent）:
+    #   越界的 intent 会让下游条件边静默走兜底分支, 故障点离现场很远。
+    #   抄 judgment/intent.py 的越界防御模板: 同一个坑不踩两次。
+    intent: str = Field(description="识别出的意图类别（取值须在当前 domain profile 声明的闭集内）")
     confidence: float = Field(default=0.0, description="置信度 0~1")
     reason: str = Field(default="", description="分类理由")
 
 
-INTENT_SYSTEM_PROMPT = """你是一个企业内部知识库助手的意图识别专家。分析用户消息，判断其意图类别。
+def _normalize_intent(value: str) -> str | None:
+    """把模型返回的 intent 收敛到 profile 声明的闭集内（越界即 None）"""
+    if value in VALID_INTENTS:
+        return value
+    return None
 
-## 意图类别
-- knowledge: 系统知识查询（系统功能、配置方式、参数说明、权限申请、系统文档）
-- business: 业务流程咨询（业务流程怎么跑、业务规则、状态流转、端到端链路、业务逻辑）
-- troubleshoot: 故障排查（系统报错、错误码、服务异常、性能问题、登录失败）
-- claim: 工单服务（提交工单、查询工单进度、工单升级、催办）
-- transfer: 转人工（明确要求人工、投诉、抱怨机器人解决不了）
-- general: 闲聊（问候、无关话题、超出能力范围）
 
-## knowledge vs business 的边界（关键！）
-- knowledge 回答"系统是什么/怎么用"：功能列表、配置参数、申请流程
-- business 回答"业务怎么运作"：支付流程、订单流转、退款规则、审批链路
-- 涉及"流程"且主语是业务（订单/支付/退款/审批）→ business
-- 涉及"流程"且主语是操作（申请权限/配置/发布）→ knowledge
+def _build_intent_prompt() -> str:
+    """由 DomainProfile 拼装意图识别 prompt。
 
-## 分类示例（体现判定依据）
-- "网关的限流阈值怎么配置？" → 查系统配置参数 → knowledge
-- "订单系统有哪些状态？" → 问业务状态流转 → business
-- "支付流程从下单到成功是怎么走的？" → 端到端业务流程 → business
-- "ERR-SYS5001 报错怎么处理？" → 错误码排查 → troubleshoot
-- "我的工单 TKT-2024001 到哪一步了？" → 工单进度查询 → claim
-- "怎么提交一个新工单？" → 工单提交流程 → claim
-- "转人工，机器人解决不了" → 明确要求转人工 → transfer
-- "你好" → 问候语 → general
+    ⚠️ 脚手架（标题/工具调用指令）是**机制**, 领域中立, 留在这里;
+       领域内容（意图清单/criteria/边界规则/示例/注意）全部来自 profile。
+       换领域只改 profile, 本函数不动。
 
-## 注意
-- 涉及错误码（ERR-XXXX）一定是 troubleshoot
-- 涉及工单（提交/进度/催办/TKT-编号）一定是 claim
-- 业务规则/流程/状态机 → business；系统功能/配置/文档 → knowledge
-- 明确说"转人工"/"真人" → transfer
-- 问候或无关闲聊 → general
+    ⚠️ⓘ 措辞与 tool-calling 互斥（本模块踩过两次坑）:
+       prompt 里任何"只返回 JSON / 不要其他内容"的措辞都会跟 tool-calling
+       抢话语权 —— 模型选择照 prompt 写正文、**不发 tool_call**,
+       with_structured_output 于是返回 None, 结构化路径变死代码。
+       所以末段显式要求「必须调用 IntentResult 工具」,
+       few_shots 只讲判定依据, 不示范正文长什么样。
+    """
+    p = _PROFILE
+    lines = [
+        "你是一个企业内部知识库助手的意图识别专家。分析用户消息，判断其意图类别。",
+        "",
+        "## 意图类别",
+    ]
+    for spec in p.intents:
+        # ⚠️ 用 prompt_description_line 而不是 criteria: 两者语义相同但措辞不同,
+        #   这里是重构前就存在的原文（中文括号）。Q4 要求 IT 域逐字节保兼容,
+        #   而实测 knowledge/business 边界用例(G004)对这个措辞敏感 ——
+        #   换成判定模型那套冒号写法等于在没有基线的情况下改分类 prompt。
+        desc = spec.prompt_description_line or spec.criteria
+        lines.append(f"- {spec.id}: {desc}")
 
-## 输出
-必须调用 report_intent 工具上报分类结果，不要直接输出文本。
-intent 只取六个合法值之一，confidence 为 0~1 的小数，reason 用一句话说明判定依据。"""
+    if p.intent_boundary_section:
+        lines += ["", p.intent_boundary_section]
+
+    few_shots = [s for spec in p.intents for s in spec.few_shots]
+    if few_shots:
+        lines += ["", "## 分类示例（体现判定依据）"]
+        lines += [f"- {s}" for s in few_shots]
+
+    if p.intent_notes:
+        lines += ["", "## 注意"]
+        lines += [f"- {n}" for n in p.intent_notes]
+
+    lines += [
+        "",
+        "## 输出",
+        "必须调用系统提供的分类工具（IntentResult）上报分类结果，不要直接输出文本。",
+        f"intent 只取下列合法值之一：{'、'.join(p.intent_ids)}；"
+        "confidence 为 0~1 的小数，reason 用一句话说明判定依据。",
+    ]
+    return "\n".join(lines)
+
+
+# 从 profile 派生（模块级常量保留: 测试与判定层按名字引用）
+_PROFILE = get_profile()
+VALID_INTENTS: frozenset[str] = frozenset(_PROFILE.intent_ids)
+INTENT_SYSTEM_PROMPT = _build_intent_prompt()
 
 
 def parse_intent_json(content: str) -> dict | None:
@@ -214,7 +244,7 @@ class IntentRecognitionAgent(BaseAgent):
         # ⚠️ prompt 里的输出格式措辞会跟 tool-calling 抢话语权: 写了"只返回
         # JSON"并给纯 JSON few-shot, 模型会照做直接写正文, 根本不发 tool_call,
         # with_structured_output 于是返回 None。所以本 prompt 显式要求
-        # "必须调用 report_intent 工具", 分类示例也只讲判定依据不规定格式。
+        # 「必须调用 IntentResult 工具」, 分类示例也只讲判定依据不规定格式。
         try:
             # method 由 structured_output_kwargs() 统一给: langchain 1.x 默认走
             # json_schema(response_format), MiniMax 不支持 → 必须 function_calling
@@ -228,7 +258,18 @@ class IntentRecognitionAgent(BaseAgent):
                 self.log("结构化输出返回 None (模型未发 tool_call, 多为 prompt "
                          "与 tool-calling 抢话语权), 降级 json.loads")
             else:
-                intent = result.intent
+                intent = _normalize_intent(result.intent)
+                if intent is None:
+                    # 越界: Literal 降级为 str 后失去了编译期保护, 这里补回来。
+                    # 静默放过会让下游条件边走兜底分支, 故障点离现场很远
+                    self.log(f"结构化输出返回越界意图 {result.intent!r}, "
+                             f"合法值={sorted(VALID_INTENTS)}, 降级 general")
+                    return {
+                        "intent": "general",
+                        "intent_confidence": 0.0,
+                        "intent_source": "deepseek_out_of_range",
+                        "intent_probabilities": {},
+                    }
                 confidence = result.confidence
                 self.log(f"意图: {intent} (置信度: {confidence})")
                 # ⚠️ confidence 必须回传: 前端思考面板要显示它,
@@ -255,7 +296,7 @@ class IntentRecognitionAgent(BaseAgent):
                 "intent_probabilities": {},
             }
 
-        intent = parsed.get("intent", "general")
+        intent = _normalize_intent(parsed.get("intent", "")) or "general"
         confidence = parsed.get("confidence", 0.0)
         self.log(f"意图: {intent} (置信度: {confidence})")
         return {

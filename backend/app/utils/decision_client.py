@@ -71,6 +71,33 @@ _FIXTURE_ROOT = Path(__file__).resolve().parents[2] / "data" / "decision_fixture
 _RETRYABLE_STATUS = frozenset({429, 500, 502, 503, 504})
 
 
+def _parse_retry_after(response) -> float | None:
+    """
+    解析 Retry-After 响应头 (秒数形式)。
+
+    ⚠️ 只认**整数秒**形式。HTTP-date 形式(Retry-After: Wed, 21 Oct 2026
+    07:28:00 GMT)在实际限流响应里极少出现, 且解析需要依赖服务器时钟
+    与本地时钟一致 —— 时钟不同步时算出来的等待时长可能完全错误。
+    解析不了就返回 None, 退回指数退避: 猜一个 1~8 秒的等待, 好过照着
+    一个可能算错的日期睡过去。
+
+    非数字 / 负数一律视为无效。
+    """
+    try:
+        raw = response.headers.get("Retry-After")
+    except Exception:  # pragma: no cover - 替身可能没有 headers
+        return None
+    if not raw:
+        return None
+    try:
+        seconds = float(str(raw).strip())
+    except (TypeError, ValueError):
+        return None
+    if seconds < 0:
+        return None
+    return seconds
+
+
 class DecisionUnavailable(RuntimeError):
     """决策模型不可用 (无 key / 网络失败 / 契约不符) — 调用方据此静默降级"""
 
@@ -158,6 +185,9 @@ class DecisionClient:
             max_retries if max_retries is not None else settings.JUDGMENT_MAX_RETRIES
         )
         self.max_questions = settings.JUDGMENT_MAX_QUESTIONS_PER_CALL
+        # Retry-After 的采纳上限: 服务端说等 10 分钟时, 我们不能真等 ——
+        # 那会让整条判定链路卡死。封顶后照常退避, 并打日志便于发现异常 header。
+        self._max_retry_after = 30.0
 
         # 1200 RPM = 20 req/s, 留一档余量
         self._bucket = bucket or TokenBucket(capacity=10, refill_rate=15)
@@ -268,12 +298,17 @@ class DecisionClient:
             "Content-Type": "application/json",
         }
         last_reason = "unknown"
+        # 上一次响应给出的 Retry-After(秒)。有它就该听它的 ——
+        # 限流服务的 Retry-After 才是真实的服务端节奏, 自己按 1s/2s 猜
+        # 只会持续撞墙, 把本可用于其他调用的配额白白烧掉。
+        retry_after: float | None = None
 
         for attempt in range(self.max_retries + 1):
             if attempt > 0:
-                # 指数退避; 429 若带 Retry-After 则优先采用
-                delay = self._retry_delay(attempt)
+                # 指数退避; 服务端给了 Retry-After 则优先采用
+                delay = retry_after if retry_after is not None else self._retry_delay(attempt)
                 time.sleep(delay)
+                retry_after = None  # 只对紧接着的那次重试生效
 
             try:
                 response = self._client.post(self.endpoint, json=payload, headers=headers)
@@ -312,6 +347,17 @@ class DecisionClient:
 
             if status in _RETRYABLE_STATUS:
                 last_reason = f"HTTP {status}: {body}"
+                retry_after = _parse_retry_after(response)
+                if retry_after is not None:
+                    # 服务端明确说了等多久 —— 听它的, 但封顶避免被
+                    # 一个畸形 header 卡死整条链路 (并留日志便于发现)
+                    capped = min(retry_after, self._max_retry_after)
+                    if capped != retry_after:
+                        logger.warning(
+                            "decision[%s]: Retry-After=%.1fs 超过上限 %.1fs, 已截断",
+                            purpose, retry_after, self._max_retry_after,
+                        )
+                    retry_after = capped
                 continue
 
             logger.warning("decision[%s]: 未预期的状态 %d, body=%s", purpose, status, body)

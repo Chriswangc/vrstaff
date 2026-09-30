@@ -32,6 +32,9 @@ LangChain/LangGraph 抽象映射:
   - SQLAlchemyCache: 持久化缓存
   - langchain.globals.set_llm_cache(): 全局 LLM 缓存
 ================================================================
+
+运行方式:
+  python -m app.learn.l4_advanced.l4_04_caching_layer
 """
 
 import hashlib

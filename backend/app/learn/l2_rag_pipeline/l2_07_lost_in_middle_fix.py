@@ -29,6 +29,9 @@ LangChain/LangGraph 抽象映射:
   - DocumentReorder: LangChain 文档重排抽象
   - 注: 本模块自实现核心算法,演示 LongContextReorder 思路
 ================================================================
+
+运行方式:
+  python -m app.learn.l2_rag_pipeline.l2_07_lost_in_middle_fix
 """
 
 from typing import List

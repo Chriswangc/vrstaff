@@ -30,6 +30,9 @@ LangChain/LangGraph 抽象映射:
   - chain.invoke / chain.stream: 同步调用
   - chain.ainvoke / chain.astream: 异步调用
 ================================================================
+
+运行方式:
+  python -m app.learn.l1_langchain_basics.l1_02_lcel_basics
 """
 
 from typing import Iterator, Union

@@ -29,6 +29,9 @@ LangChain/LangGraph 抽象映射:
   - @traceable: LangChain 装饰器(自动 trace)
   - Callbacks: LangChain 回调机制
 ================================================================
+
+运行方式:
+  python -m app.learn.l4_advanced.l4_06_observability
 """
 
 import functools

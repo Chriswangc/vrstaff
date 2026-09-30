@@ -141,22 +141,26 @@ def test_schema_uses_dynamic_field():
 
 
 # ============================================================
-# T3: ingest.py 写入完整权限元数据
+# T3: ChromaStore 存储层接受并保留 metadata
 # ============================================================
+#
+# ⚠️ 范围更正（本用例曾经名不副实）:
+#   原名 test_ingest_writes_full_permission_metadata + docstring 声称验证
+#   run_ingest, 实际在测试体里**手搓** metadatas 直接喂 store.add_documents,
+#   run_ingest 一次都没调用。它证明的只是"ChromaStore 收到 metadata 不丢",
+#   **不证明生产路径会传** —— 而生产路径曾一个权限字段都不传（S1 缺陷）。
+#   这正是 AGENTS.md 约定 #14「替身比生产更宽容 = 假绿」的典型。
+#
+#   现拆成两个测试，各守各的 seam:
+#     · 本用例 → 存储层：metadata → meta_str JSON 的序列化正确（仍有价值）
+#     · tests/test_ingest_permission_metadata.py → 生产路径：真的调 run_ingest
+#       并断言它转发出去的 metadatas
 
-def test_ingest_writes_full_permission_metadata():
-    """ingestion/ingest.py run_ingest 应在 store.add_documents 调用中传完整 5 个权限字段
 
-    通过 mock get_chroma_store 验证 add_documents 被传入完整 metadatas
-    """
+def test_chroma_store_preserves_metadata_on_write():
+    """存储层: ChromaStore 收到完整 metadata 时应原样序列化进 meta_str"""
     from unittest.mock import MagicMock, patch
-    # 直接测试 ingest.py:239 处的 add_documents 调用应包含完整权限字段
-    # 这里测试逻辑: 调用 ingest 中的实际 store.add_documents 应被传入完整 metadata
 
-    mock_store = MagicMock()
-    metadatas_passed = []
-
-    # 用真实的 add_documents 调用模式 (模拟 ingest.py:239-246)
     metadatas_full = [
         {
             "doc_id": "doc_abc",
@@ -165,6 +169,7 @@ def test_ingest_writes_full_permission_metadata():
             "author_id": "user_1",  # P0-09 新增
             "team_id": "team_alpha",  # P0-09 新增
             "is_public": True,  # P0-09 新增
+            "doc_status": "published",
             "security_level": "internal",  # P0-09 新增
             "read_deny_user": [],  # P0-09 新增
         }
@@ -188,12 +193,13 @@ def test_ingest_writes_full_permission_metadata():
 
     mock_coll = store._collection_cache["documents"]
     call_args = mock_coll.insert.call_args.args[0]
-    # 验证 metadata JSON 字符串含全部 5 字段
+    # 验证 metadata JSON 字符串含全部权限字段
     meta_strs = call_args[3]
     for i, meta_str in enumerate(meta_strs):
         meta = json.loads(meta_str)
         assert meta["author_id"] == "user_1", f"chunk {i} 缺 author_id"
         assert meta["team_id"] == "team_alpha", f"chunk {i} 缺 team_id"
         assert meta["is_public"] is True, f"chunk {i} 缺 is_public"
+        assert meta["doc_status"] == "published", f"chunk {i} 缺 doc_status"
         assert meta["security_level"] == "internal", f"chunk {i} 缺 security_level"
         assert meta["read_deny_user"] == []

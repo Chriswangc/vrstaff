@@ -26,6 +26,9 @@ LangChain/LangGraph 抽象映射:
   - similarity_score_threshold: LangChain 官方实现
   - 注: 本模块自实现简化版,演示过滤逻辑
 ================================================================
+
+运行方式:
+  python -m app.learn.l2_rag_pipeline.l2_03_threshold_retriever
 """
 
 from typing import Any, List, Optional

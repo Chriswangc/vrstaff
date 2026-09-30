@@ -27,6 +27,9 @@ LangChain/LangGraph 抽象映射:
   - verify_node: 验证结果(LLM 判断)
   - 条件边:验证通过 → END;不通过 → execute_node 继续
 ================================================================
+
+运行方式:
+  python -m app.learn.l3_single_agent.l3_03_plan_and_solve
 """
 
 from typing import TypedDict, Annotated, Sequence

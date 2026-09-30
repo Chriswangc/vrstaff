@@ -6,9 +6,9 @@
  */
 
 import { Layout, Breadcrumb, Button, Space, Badge } from 'antd'
-import { HomeOutlined, MessageOutlined, FileTextOutlined, ApartmentOutlined } from '@ant-design/icons'
+import { HomeOutlined, MessageOutlined, FileTextOutlined } from '@ant-design/icons'
 import type { View } from './LeftNav'
-import { useConversationStore } from '../stores/conversation'
+import { useConversationStore, getMessageCount } from '../stores/conversation'
 import { useDocumentsStore } from '../stores/documents'
 import { useChatStore } from '../stores/chat'
 
@@ -41,15 +41,25 @@ export default function TopBar({ view, actions = [] }: TopBarProps) {
   const conversations = useConversationStore((s) => s.conversations)
   const activeConvId = useConversationStore((s) => s.activeConversationId)
   const activeConv = conversations.find((c) => c.id === activeConvId)
-  const activeMessageCount = activeConv?.messages?.length ?? 0
+  // ⭐ 消息数走 getMessageCount —— 这是全项目唯一的计数口径。
+  //   不能直接数 messages.length: loadFromServer 故意把 messages 置空
+  //   (列表接口不返回正文, 正文由 fetchMessages 按需载入), 启动后恒为 0,
+  //   于是界面显示"0 条消息"而实际有若干轮对话 —— 用户报的正是这个。
+  //   也不能用 `message_count ?? messages.length`: 正文载入后旧快照仍生效。
+  const activeMessageCount = getMessageCount(activeConv)
   const isStreaming = useChatStore((s) => s.isStreaming)
 
   const documents = useDocumentsStore((s) => s.documents)
   const documentCount = documents.length
   const totalChunks = documents.reduce((sum, d) => sum + (d.chunk_count || 0), 0)
 
-  // graph 视图上下文 (从 nodes/edges 计数)
-  const graphStats = (window as any).__VRSTAFF_GRAPH_STATS__ ?? null
+  // ⚠️ 这里原来读 `(window as any).__VRSTAFF_GRAPH_STATS__` 给图谱视图显示
+  //   "N 节点 · M 关系"。但全项目 grep 只有**这一处**读取, 没有任何写入点 ——
+  //   于是这个值恒为 null, 图谱视图的 TopBar 状态永远不显示。
+  //   属于典型的"看起来做了、实际是死代码"。
+  //   不补写入方: GraphView 自己的 toolbar 已经在显示同样的统计
+  //   (GraphView.tsx 的 stats 行), TopBar 再显示一次是重复。
+  //   真要在这里显示, 应该给 GraphView 加一个 props 或 store, 而不是全局变量。
 
   const contextStatus = (() => {
     switch (view) {
@@ -74,15 +84,6 @@ export default function TopBar({ view, actions = [] }: TopBarProps) {
             </span>
           </Space>
         )
-      case 'graph':
-        return graphStats ? (
-          <Space size={12} style={{ color: 'var(--text-secondary)', fontSize: 13 }}>
-            <span>
-              <ApartmentOutlined style={{ marginRight: 4 }} />
-              {graphStats.nodes} 节点 · {graphStats.edges} 关系
-            </span>
-          </Space>
-        ) : null
       default:
         return null
     }

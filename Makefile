@@ -66,7 +66,7 @@ dev-backend: ## 仅启动后端(假设基础设施已就绪)
 	@cd $(BACKEND_DIR) && $(PYTHON) -m app.main
 
 .PHONY: test
-test: ## 跑全部测试(L0 + L1-L4)
+test: ## 跑全部测试(L0 + L1-L5)
 	@cd $(BACKEND_DIR) && pytest tests/ -v
 
 .PHONY: test-l0
@@ -76,11 +76,12 @@ test-l0: ## 仅跑 L0 回归测试
 		--ignore=tests/learn_l2 \
 		--ignore=tests/learn_l3 \
 		--ignore=tests/learn_l4 \
+		--ignore=tests/learn_l5 \
 		-q
 
 .PHONY: test-learn
-test-learn: ## 跑全部 L1-L4 学习测试
-	@cd $(BACKEND_DIR) && pytest tests/learn_l1 tests/learn_l2 tests/learn_l3 tests/learn_l4 -v
+test-learn: ## 跑全部 L1-L5 学习测试
+	@cd $(BACKEND_DIR) && pytest tests/learn_l1 tests/learn_l2 tests/learn_l3 tests/learn_l4 tests/learn_l5 -v
 
 .PHONY: test-l1
 test-l1: ## 仅跑 L1 测试
@@ -98,9 +99,13 @@ test-l3: ## 仅跑 L3 测试
 test-l4: ## 仅跑 L4 测试
 	@cd $(BACKEND_DIR) && pytest tests/learn_l4 -v
 
+.PHONY: test-l5
+test-l5: ## 仅跑 L5 测试(离线,无需 API Key)
+	@cd $(BACKEND_DIR) && pytest tests/learn_l5 -v
+
 .PHONY: test-cov
 test-cov: ## 跑测试 + 生成覆盖率报告
-	@cd $(BACKEND_DIR) && pytest tests/learn_l1 tests/learn_l2 tests/learn_l3 tests/learn_l4 \
+	@cd $(BACKEND_DIR) && pytest tests/learn_l1 tests/learn_l2 tests/learn_l3 tests/learn_l4 tests/learn_l5 \
 		--cov=app/learn \
 		--cov-report=html \
 		--cov-report=term-missing
@@ -131,6 +136,14 @@ demo-l3: ## 运行 L3 demo
 .PHONY: demo-l4
 demo-l4: ## 运行 L4 demo
 	@cd $(BACKEND_DIR) && $(PYTHON) -m app.learn.l4_advanced.l4_$(N)_$(NAME)
+
+.PHONY: demo-l5
+demo-l5: ## 运行 L5 demo(离线可跑)
+	@cd $(BACKEND_DIR) && $(PYTHON) -m app.learn.l5_typed_judgment.l5_$(N)_$(NAME)
+
+.PHONY: demos
+demos: ## 列出全部 L1-L5 demo 模块(make demos 清单)
+	@cd $(BACKEND_DIR) && $(PYTHON) -m scripts.list_learn_demos
 
 # ============================================================
 # 前端
@@ -178,7 +191,7 @@ clean-data: ## 清理数据库(谨慎!会删除所有对话历史)
 # 代码审计(注释规范)
 # ============================================================
 .PHONY: audit-docs
-audit-docs: ## 审计 L1-L4 模块的注释规范(级别/SPEC/设计思路/抽象映射)
+audit-docs: ## 审计 L1-L5 模块的注释规范(级别/SPEC/设计思路/抽象映射/运行方式)
 	@cd $(BACKEND_DIR) && $(PYTHON) scripts/audit_learn_docs.py
 
 # ============================================================

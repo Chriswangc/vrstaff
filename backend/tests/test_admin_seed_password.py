@@ -31,27 +31,51 @@ class TestSeedPasswordSource:
 
         assert Settings.model_fields["ADMIN_SEED_PASSWORD"].default == ""
 
-    def test_empty_value_means_random(self, monkeypatch):
-        """留空 → 必须回落到随机密码, 不能变成空密码"""
-        from app.api.admin import seed_initial_admin
-        from app import config
+    def test_empty_value_means_random(self, monkeypatch, tmp_path):
+        """
+        留空 → 必须回落到随机密码, 不能变成空密码。
 
+        ⚠️ 这条曾经 monkeypatch 了配置却**从不调用 seed_initial_admin**,
+        只对源码做 `inspect.getsource` 字符串匹配 —— 于是分支 unreachable、
+        `or` 短路顺序写反、甚至整个函数被删掉, 它照样绿。
+        字符串断言守不住运行时行为。这里改成**真的跑一遍**,
+        再用 verify_password 反查落库的那个哈希。
+        """
+        from app import config
+        from app.api import admin as admin_mod
+        from app.auth.password import verify_password
+
+        _use_tmp_db(monkeypatch, tmp_path)
         monkeypatch.setattr(config.settings, "ADMIN_SEED_PASSWORD", "", raising=False)
-        src = _source_of(seed_initial_admin)
-        assert 'or ("admin" + _gen_password(12))' in src, (
-            "ADMIN_SEED_PASSWORD 为空时必须回落随机密码 —— "
-            "or 短路缺失会让初始密码变成空串"
-        )
 
-    def test_seed_reads_config(self, monkeypatch):
-        from app.api.admin import seed_initial_admin
+        returned = admin_mod.seed_initial_admin()
+        assert returned, "留空时必须生成随机密码, 不能返回空串"
+        assert returned != "admin" or len(returned) > 5, \
+            "随机密码应带随机后缀, 而不是裸 'admin'"
+
+        # 落库的哈希必须能用返回的密码校验通过
+        row = _fetch_admin_hash(admin_mod)
+        assert row, "users 表应有一行 admin"
+        assert verify_password(returned, row) is True, \
+            "落库哈希必须与返回的密码匹配, 否则 admin 永远登不上"
+
+    def test_seed_reads_config(self, monkeypatch, tmp_path):
+        """配置了固定密码时, 必须用它建账号而不是随机密码"""
         from app import config
+        from app.api import admin as admin_mod
+        from app.auth.password import verify_password
 
+        _use_tmp_db(monkeypatch, tmp_path)
         monkeypatch.setattr(
-            config.settings, "ADMIN_SEED_PASSWORD", "Abc123", raising=False
+            config.settings, "ADMIN_SEED_PASSWORD", "ConfiguredPw123", raising=False
         )
-        src = _source_of(seed_initial_admin)
-        assert "ADMIN_SEED_PASSWORD" in src, "seed 必须读配置, 不能写死密码"
+
+        returned = admin_mod.seed_initial_admin()
+        assert returned == "ConfiguredPw123", \
+            "配置了固定密码就必须用它, 不能被随机分支覆盖"
+        assert verify_password(
+            "ConfiguredPw123", _fetch_admin_hash(admin_mod)
+        ) is True
 
     def test_migrate_permissions_uses_same_source(self):
         """两条 seed 路径必须同一取值来源, 否则行为分叉"""
@@ -59,8 +83,8 @@ class TestSeedPasswordSource:
 
         src = (Path(__file__).resolve().parents[1]
                / "migrate_permissions.py").read_text(encoding="utf-8")
-        assert "ADMIN_SEED_PASSWORD" in src
-        assert "migrate_permissions" or True  # 该文件已存在即可
+        assert "ADMIN_SEED_PASSWORD" in src, \
+            "migrate_permissions.py 必须读同一配置项, 否则两条路径行为分叉"
 
     def test_no_hardcoded_credential_in_source(self):
         """源码里不应出现具体密码字面量"""
@@ -88,3 +112,26 @@ def _source_of(fn) -> str:
     import inspect
 
     return inspect.getsource(fn)
+
+
+def _use_tmp_db(monkeypatch, tmp_path):
+    """把 admin 模块的 SQLite 指向临时文件, 不碰生产库"""
+    db = tmp_path / "admin_test.db"
+    from app.api import admin as admin_mod
+
+    # admin 模块是 `from app.config import config`, 所以要改它自己引用的那个对象
+    monkeypatch.setattr(admin_mod.config.settings, "SQLITE_PATH", str(db),
+                        raising=False)
+    return db
+
+
+def _fetch_admin_hash(admin_mod) -> str | None:
+    """直读 users 表拿 admin 的哈希 —— 不走 seed 的返回值, 验证真实落库结果"""
+    conn = admin_mod._conn()
+    try:
+        row = conn.execute(
+            "SELECT password_hash FROM users WHERE username='admin'"
+        ).fetchone()
+        return row[0] if row else None
+    finally:
+        conn.close()

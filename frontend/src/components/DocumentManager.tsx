@@ -20,8 +20,10 @@ import {
 } from '@ant-design/icons'
 import type { UploadProps } from 'antd'
 import { useDocumentsStore } from '../stores/documents'
+import { useNavigationStore } from '../stores/navigation'
 import { updateDocumentPermissions, type ImportedDocument } from '../api/documents'
 import { listTeams, type AdminTeam } from '../api/admin'
+import DocumentPreview from './DocumentPreview'
 
 const { Dragger } = Upload
 
@@ -49,6 +51,70 @@ export default function DocumentManager() {
   const [permSaving, setPermSaving] = useState(false)
   const [permTeam, setPermTeam] = useState<string>('')
   const [teams, setTeams] = useState<AdminTeam[]>([])
+
+  // ============================================================
+  // 引用来源跳转落地: 高亮 + 滚动到目标行
+  // ============================================================
+  // ⚠️ 必须等 documents 加载完再定位: 跳转请求可能早于 fetchDocuments 返回,
+  //   此时 documents 为空, 直接找行会找不到 —— 那正是"点了没反应"。
+  //   所以把 docId 存起来, 一旦列表里出现它就落地。
+  const [highlightId, setHighlightId] = useState<string | null>(null)
+  const pendingDocId = useNavigationStore((s) => s.pendingDocId)
+
+  useEffect(() => {
+    if (pendingDocId) setHighlightId(pendingDocId)
+  }, [pendingDocId])
+
+  useEffect(() => {
+    if (!highlightId) return
+    const row = document.querySelector(`[data-doc-row-id="${highlightId}"]`)
+    if (!row) return
+    row.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    // 高亮只留一瞬: 让用户看到"定位到了", 又不至于一直挂着黄底
+    const t = setTimeout(() => setHighlightId(null), 2400)
+    return () => clearTimeout(t)
+  }, [highlightId, documents])
+
+  // ⭐ 目标文档不存在时如实告知, 不能静默什么都不做 ——
+  //   文档可能已被删除, 或用户对该文档无权限(权限过滤下检索侧仍可能有缓存结果)。
+  useEffect(() => {
+    if (!pendingDocId || loading || documents.length === 0) return
+    useNavigationStore.getState().consumePendingDoc()
+    if (!documents.some((d) => d.id === pendingDocId)) {
+      message.warning('未找到该来源文档，可能已被删除或无访问权限')
+    }
+  }, [pendingDocId, documents, loading, message])
+
+  // ============================================================
+  // 原文件预览
+  // ============================================================
+  const [previewDoc, setPreviewDoc] = useState<ImportedDocument | null>(null)
+
+  /** 导入中的文档不提供预览: 原件虽已落盘, 但用户会以为预览的是完整导入结果 */
+  const canPreview = (d: ImportedDocument) => d.status === 'ok' || d.status === 'partial'
+
+  const openPreview = (doc: ImportedDocument) => {
+    if (doc.status === 'processing') {
+      message.info('文档正在导入中，请等待完成后再预览')
+      return
+    }
+    setPreviewDoc(doc)
+  }
+
+  // 引用来源跳转时: 先按现有逻辑高亮定位, 若请求了预览则同时打开弹窗。
+  // ⚠️ 必须等 documents 加载完 —— 跳转请求可能早于列表返回, 此刻
+  //   找不到 doc 对象, 直接开预览会传 undefined (那正是"点了没反应")。
+  useEffect(() => {
+    if (!pendingDocId) return
+    if (loading || documents.length === 0) return
+    const nav = useNavigationStore.getState()
+    const wantsPreview = nav.consumeOpenPreview()
+    if (!wantsPreview) return
+    const target = documents.find((d) => d.id === pendingDocId)
+    if (target) setPreviewDoc(target)
+    // 找不到时不做提示: 上面的"未找到该来源文档" effect 已经负责告知,
+    // 这里再弹一次就是同一件事说两遍
+  }, [pendingDocId, documents, loading])
 
   const openPermModal = (doc: ImportedDocument) => {
     setPermDoc(doc)
@@ -227,10 +293,36 @@ export default function DocumentManager() {
       key: 'name',
       render: (name: string, record: any) => {
         const t = typeTag(record.type)
+        const clickable = canPreview(record)
         return (
           <Space>
             <span style={{ color: t.color }}>{t.icon}</span>
-            <span style={{ fontWeight: 500 }}>{name}</span>
+            {/* ⭐ 文件名本身是预览入口。
+                role="button" 必须同时配 tabIndex + 键盘处理,
+                否则 Tab 能选中却按 Enter 没反应 —— 那是假按钮。 */}
+            <span
+              role={clickable ? 'button' : undefined}
+              tabIndex={clickable ? 0 : undefined}
+              onClick={clickable ? () => openPreview(record) : undefined}
+              onKeyDown={
+                clickable
+                  ? (e: React.KeyboardEvent) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        openPreview(record)
+                      }
+                    }
+                  : undefined
+              }
+              title={clickable ? '点击预览原文件' : '导入完成后可预览'}
+              style={{
+                fontWeight: 500,
+                cursor: clickable ? 'pointer' : 'default',
+                color: clickable ? 'var(--brand)' : undefined,
+              }}
+            >
+              {name}
+            </span>
           </Space>
         )
       },
@@ -321,6 +413,14 @@ export default function DocumentManager() {
           pagination={false}
           locale={{ emptyText: '暂无导入文档' }}
           rowClassName="doc-table-row"
+          // ⭐ data-doc-row-id: 跳转高亮的锚点。antd Table 会把它透传到
+          //   渲染出的 <tr>, 于是 scrollIntoView/querySelector 能定位到行。
+          //   ⭐ 同时按目标行加高亮 class —— 只滚动不标高亮的话, 行滚动到
+          //   视口中间后用户根本看不出是哪一行(表格行高很矮)。
+          onRow={(record) => ({
+            'data-doc-row-id': record.id,
+            className: highlightId === record.id ? 'doc-row-highlight' : undefined,
+          } as React.HTMLAttributes<HTMLTableRowElement>)}
         />
 
         {anyProcessing && (
@@ -481,6 +581,9 @@ export default function DocumentManager() {
           })()}
         </div>
       </Modal>
+
+      {/* 原文件预览弹窗 (PDF 原生 / DOCX 转 HTML / MD·TXT 文本) */}
+      <DocumentPreview doc={previewDoc} onClose={() => setPreviewDoc(null)} />
     </div>
   )
 }

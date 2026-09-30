@@ -32,6 +32,9 @@ LangChain/LangGraph 抽象映射:
   - graph.invoke(input, config={"configurable": {"thread_id": "..."}})
   - graph.get_state(config): 获取当前 State
 ================================================================
+
+运行方式:
+  python -m app.learn.l3_single_agent.l3_06_checkpoint_memory
 """
 
 from typing import TypedDict, Annotated, Sequence

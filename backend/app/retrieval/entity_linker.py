@@ -26,6 +26,7 @@
 import logging
 import time
 
+from app.domain.loader import get_profile
 from app.kg.queries import (
     get_entity_by_name,
     get_neo4j_driver,
@@ -34,6 +35,17 @@ from app.kg.queries import (
 from app.retrieval.chroma_store import get_chroma_store
 
 logger = logging.getLogger(__name__)
+
+# 实体类型与图谱标签的唯一真相源（此前是三处独立硬编码）
+_PROFILE = get_profile()
+
+
+# 时钟 seam: 模块级名字, 测试可替换。
+# ⚠️ 不要在测试里 monkeypatch `time.perf_counter` —— 那是**标准库的全局**,
+#   会连带影响同进程内 asyncio 调度、日志、覆盖率统计等所有调用方,
+#   让一个单测的行为溢出到整轮测试。改成替换本模块的这个名字,
+#   作用域就锁死在 entity_linker 里。
+_now = time.perf_counter
 
 
 def link_entity(
@@ -138,9 +150,14 @@ def _fallback_search(
     且每次调用要重试数秒。静默返回 None 会让整条图谱检索链路无声失效。
     """
     try:
+        # 兜底候选标签集也来自 profile（此前是一份硬编码的 6 标签列表,
+        # 与 kg/schema.py 的标签集又是一次独立复制）
+        fallback_labels = candidate_labels or [
+            et.kg_label for et in _PROFILE.entity_types
+        ]
         results = search_entities(
             get_neo4j_driver(),
-            labels=candidate_labels or ["Product", "Feature", "FAQ", "ErrorCode", "Policy", "Department"],
+            labels=fallback_labels,
             keyword=entity_text,
             limit=3,
         )
@@ -184,20 +201,16 @@ def link_entities_batch(
     linked = []
     failed: list[str] = []
     for entity in entities:
-        # 根据 entity type 确定候选标签
-        type_to_label = {
-            "system": ["Product"],
-            "business": ["Product"],
-            "feature": ["Feature"],
-            "error_code": ["ErrorCode"],
-            "policy": ["Policy"],
-            "department": ["Department"],
-            "ticket": ["FAQ"],
-        }
-        candidate_labels = type_to_label.get(entity.get("type", ""), None)
+        # 实体类型 → 候选图谱标签: **从 DomainProfile 派生**
+        # ⚠️ 此前是一份硬编码字典, 与 entity.py 的类型闭集、kg/schema.py 的标签集
+        #   是三处独立维护。任一处新增类型而另一处漏改, 后果是"抽到了实体
+        #   但连不上图谱" —— GraphRAG 静默退化为纯向量, 不报错、不告警。
+        #   现在三者同源, 换域只需换一个 profile。
+        candidate_labels = [et.kg_label for et in _PROFILE.entity_types
+                            if et.type == entity.get("type", "")] or None
 
         # 单个实体链接失败（如向量服务暂不可用）跳过，不中断检索管线
-        started = time.perf_counter()
+        started = _now()
         try:
             result = link_entity(
                 entity_text=entity.get("value", ""),
@@ -210,7 +223,7 @@ def link_entities_batch(
                 f"{type(e).__name__}: {e}",
             )
             result = None
-        elapsed_ms = (time.perf_counter() - started) * 1000
+        elapsed_ms = (_now() - started) * 1000
 
         # 单实体耗时异常高 = 底层依赖在重试 (Neo4j 不可达时本机实测 24~30s)。
         # 正常链路是百毫秒级, 慢了 100 倍本身就是"依赖挂了"的证据, 值得打出来。

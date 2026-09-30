@@ -38,6 +38,9 @@ LangChain/LangGraph 抽象映射:
   - 生产可用 resilience4j / pybreaker 库
   - 判定模型的 1200 RPM 配额由 TokenBucket 守护 (限流而非成本才是瓶颈)
 ================================================================
+
+运行方式:
+  python -m app.learn.l4_advanced.l4_05_rate_limit_circuit_breaker
 """
 
 # 教学层反向引用 L0 的生产实现 — 公开 API 保持不变, 现有测试无需修改

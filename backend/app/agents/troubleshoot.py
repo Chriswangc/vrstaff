@@ -51,6 +51,7 @@ class TroubleshootingAgent(BaseAgent):
     """IT工程师 Agent"""
 
     name = "troubleshooting"
+    output_key = "troubleshoot"
     description = "系统故障排查：错误码/服务异常/性能问题"
 
     def __call__(self, state: AgentState) -> dict:
@@ -68,7 +69,10 @@ class TroubleshootingAgent(BaseAgent):
             question=user_message,
             linked_entities=entities,
             top_k=5,
-            permitted_doc_ids=state.get("permitted_doc_ids") or None,
+            # ⚠️ 不能 `or None`: [] = 零权限, None = 不过滤。
+            # 改写后零权限用户会拿到全量语料（越权且无告警）。
+            # 三态见 tests/test_permissions_semantics.py
+            permitted_doc_ids=state.get("permitted_doc_ids"),
             user_id=state.get("user_id") or None,
             user_roles=state.get("user_roles") or None,
         )
@@ -130,7 +134,14 @@ class TroubleshootingAgent(BaseAgent):
             user_message = f"{user_message}\n\n[用户补充] {resume_reply}"
 
         try:
-            diagnostic_agent = DiagnosticAgent()
+            # ⚠️ 必须把本轮 state 的检索范围交给 DiagnosticAgent。
+            #   工具层拿不到 state, 曾经因此干脆不传 permitted_doc_ids,
+            #   等于让诊断路径**全量召回**并把结果逐字拼进用户可见答案。
+            #   scope 在 DiagnosticAgent 构造期闭包注入工具, 模型不可见、不可改。
+            #   注意这里**不能**写 `or None`: [] 是"对所有文档都无权"。
+            diagnostic_agent = DiagnosticAgent(
+                permitted_doc_ids=state.get("permitted_doc_ids"),
+            )
             report = diagnostic_agent.run(user_message)
             self.log(f"诊断完成 ({len(report)} 字符)")
             return report, diagnostic_agent.waiting_for_user

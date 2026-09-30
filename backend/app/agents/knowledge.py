@@ -55,29 +55,19 @@ class KnowledgeAgent(BaseAgent):
     """知识管家 Agent"""
 
     name = "knowledge_agent"
+    output_key = "knowledge"
     description = "内部系统文档/配置/功能查询"
 
     def __call__(self, state: AgentState) -> dict:
-        """同步入口 (向后兼容, 业务 Agent.__call__ 是同步的)
-
-        ⚠️ SSE 真流式 (P0-07): 同时提供 astream() 异步流式入口, chat.py 用
-        LangGraph astream_events 监听 on_chat_model_stream 事件逐 token 推送.
-        astream() 与 __call__ 输出等价, 但逐 chunk 返回, 支持前端 TTFT < 1s.
-        """
+        """同步入口 (业务 Agent.__call__ 是同步的)"""
         return _run_knowledge_sync(state)
 
-    async def astream(self, state: AgentState):
-        """异步流式入口 — 逐 chunk 返回, 用于 LangGraph astream_events 监听"""
-        result = _run_knowledge_sync(state)
-        # 把完整字符串拆成单字符流, 让 chat.py 收到 on_chat_model_stream 事件
-        # ⚠️ `(x or {})`: agent_outputs 键存在但值为 None 时 get 的默认值不生效
-        content = (result.get("agent_outputs") or {}).get("knowledge", "")
-        chunk_size = 4  # 每 chunk 4 字符, 平衡事件频率与延迟
-        for i in range(0, len(content), chunk_size):
-            yield content[i:i + chunk_size]
-            # 模拟流式 (实际已生成, 但走 astream_events 协议让前端逐 token 渲染)
-            import asyncio as _asyncio
-            await _asyncio.sleep(0.005)
+
+# ⚠️ 原来的 `astream` 覆盖已删除 (ADR-0004)。
+#   它做的是"先把完整答案生成完, 再按 4 字符切块 + sleep 5ms"—— 那是**模拟**
+#   流式, 不是真流式; 而 LangGraph 根本不调它(探针实测), 所以它连模拟都算不上,
+#   只是一段死代码。留着它会误导人以为 TTFT 靠它, 进而想去删 llm.py 里真正
+#   撑起 on_chat_model_stream 的 `streaming=True`。真流式在 llm.py, 不在这里。
 
 
 def _run_knowledge_sync(state: AgentState) -> dict:
@@ -92,7 +82,14 @@ def _run_knowledge_sync(state: AgentState) -> dict:
         question=user_message,
         linked_entities=entities,
         top_k=5,
-        permitted_doc_ids=state.get("permitted_doc_ids") or None,
+        # ⚠️ 三态语义，**不能**写 `or None`（曾经写错过，是活跃越权漏洞）:
+        #   None = 无权限上下文的内部调用（不过滤，只有 KB 工具走这条）
+        #   []   = 该用户对所有文档都无权 → 检索层过滤掉全部文档
+        #   [..] = 白名单
+        # `[] or None` 会把"零权限"改写成"不过滤"，方向与直觉相反:
+        # 最该被拦住的零权限用户反而拿到全量语料，且不报错、不告警。
+        # 详见 tests/test_permissions_semantics.py（三态的可执行定义）。
+        permitted_doc_ids=state.get("permitted_doc_ids"),
         user_id=state.get("user_id") or None,
         user_roles=state.get("user_roles") or None,
     )

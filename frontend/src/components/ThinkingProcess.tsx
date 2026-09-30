@@ -7,15 +7,23 @@
  *
  * 设计思路:
  *  1. 5 种模式通过 `mode` prop 切换:
- *     - 'static': 时间线列表(现有 L0 默认)
+ *     - 'static': 时间线列表(现有 L0 默认) ← **生产链路唯一使用的模式**
  *     - 'react': 嵌套折叠(思考/工具/观察循环)
  *     - 'plan_solve': 左侧 Plan + 右侧执行日志
  *     - 'agentic_rag': 横向步骤条(查询改写→检索→评估→生成→反思)
  *     - 'multi_agent': 树形结构(Supervisor → SubAgent → Tool)
  *  2. 数据契约: SSE 事件 step_type 字段标识模式,data 字段携带步骤内容
- *  3. 视觉规范:
- *     - 不同模式用不同 Ant Design 图标前缀
- *     - 配色: 主色 #1677ff, 成功 #52c41a, 评估中 #faad14, 失败 #ff4d4f
+ *  3. 视觉规范: 配色全部走 tokens.css 的语义 token (--brand/--success/
+ *     --warning/--danger), 与全站唯一色源一致
+ *
+ * ⚠️ 关于 2-5 号模式 (@deprecated, 保留勿删):
+ *   它们**生产链路不调用** —— ChatWindow 只传 mode="static"。
+ *   保留原因: LEARN.md「前端 ThinkingProcess 5 模式」把 5 模式列为已完成
+ *   交付项并勾了 [x], CHANGELOG.md / docs/interview/05_agent_product_frontend.md
+ *   均引用"六模式可视化", .github/CODEOWNERS 把本文件划给 curriculum-team。
+ *   删掉会让上述文档当场失真。若要下线, 先同步这四处文档 + CODEOWNERS。
+ *   新增能力请加在 static 模式 (即 StepDetail) 里, 不要新增 mode 分支 ——
+ *   分支越多, 生产链路与演示代码的漂移越大。
  */
 
 import React from 'react'
@@ -61,18 +69,22 @@ export interface ThinkingProcessProps {
 }
 
 // ============================================================
-// 配色常量
+// 配色 — 全部走 tokens.css, 不留硬编码 hex
 // ============================================================
-
+// ⚠️ 原来这里是 AntD 旧色 (#1677ff / #52c41a / #faad14 / #ff4d4f / #bfbfbf),
+//   与全站 token 体系的 --brand / --success / --warning / --danger 全部冲突 ——
+//   表现为**同一个界面里蓝色出现两种值**(链路带是 #3B82F6, 这里还是 #1677ff)。
+//   G2 图表那样的 canvas 渲染确实不能读 CSS var, 但普通 DOM 可以;
+//   拿"可能渲不到 var()" 当理由留在组件里, 等于把不一致写进了代码。
 const COLORS = {
-  primary: '#1677ff',
-  success: '#52c41a',
-  warning: '#faad14',
-  failed: '#ff4d4f',
-  muted: '#bfbfbf',
-  subtle: 'var(--bg-subtle, #fafafa)',
-  border: 'var(--border-default, #d9d9d9)',
-}
+  primary: 'var(--brand)',
+  success: 'var(--success)',
+  warning: 'var(--warning)',
+  failed: 'var(--danger)',
+  muted: 'var(--text-tertiary)',
+  subtle: 'var(--bg-subtle)',
+  border: 'var(--border-default)',
+} as const
 
 /** 段落门控路由标签 */
 const GATE_LABELS: Record<string, string> = {
@@ -94,8 +106,19 @@ const GATE_COLORS: Record<string, string> = {
   unavailable: 'default',
 }
 
-/** 6 意图徽标 (与后端 ROLE_MAP / STEP_INFO 对齐) */
-const INTENT_LABEL: Record<string, string> = {
+/**
+ * ⚠️ 意图徽标的**兜底**文案, 不是真相源。
+ *
+ * 真值由后端 SSE 的 `intent_label` / `intent_badge` 下发（见 chat.py
+ * `_build_step_payload` 的 intent_recognition 分支, 数据来自
+ * DomainProfile）。此前本文件与 TraceRail.tsx 各有一份 INTENT_LABEL,
+ * 而两者对 troubleshoot 给出不同中文（"排障" / "故障排查"）——
+ * 同一屏上两个面板对同一个意图显示不同名字, 用户以为系统前后不一致。
+ *
+ * 保留这张表只为**后端未下发时不至于显示原始英文 id**; 一旦后端下发,
+ * 以后端为准。新增领域时无需改这里。
+ */
+const INTENT_LABEL_FALLBACK: Record<string, string> = {
   knowledge: '知识',
   business: '业务',
   troubleshoot: '排障',
@@ -290,7 +313,7 @@ function StepDetail({ step }: { step: ThinkingStep }) {
                 <Tag color={gr.action === 'block' ? 'red' : gr.action === 'review' ? 'gold' : 'green'}>
                   {GATE_LABELS[gr.action] || gr.action}
                 </Tag>
-                <span style={{ marginLeft: 6, color: 'var(--text-tertiary, #8c8c8c)', fontSize: 11 }}>
+                <span style={{ marginLeft: 6, color: 'var(--text-tertiary)', fontSize: 11 }}>
                   危害度 {Number(gr.severity ?? 0).toFixed(1)}{gr.available ? ' · 仅记录不阻断' : ' · 判定模型不可用'}
                 </span>
               </>
@@ -351,12 +374,13 @@ function StaticTimeline({ steps, isStreaming, thinkingNow }: ThinkingProcessProp
             <div style={stepRowStyle}>
               <span style={stepIndexStyle}>{i + 1}.</span>
               <StatusIcon status={s.status} />
-              <span style={{ fontWeight: 600, color: 'var(--text-primary, #262626)' }}>{s.label}</span>
+              <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{s.label}</span>
               {s.desc && <span style={stepDescStyle}>· {s.desc}</span>}
-              {/* 意图徽标 — 合并前内联在 ChatWindow 里, 单一真相源后挪到这里 */}
+              {/* 意图徽标 — 合并前内联在 ChatWindow 里, 单一真相源后挪到这里。
+                  文案优先用后端下发的 intent_label, 兜底才查本地表。 */}
               {s.data?.intent && (
                 <Tag color={INTENT_COLOR[s.data.intent] || 'blue'} style={miniTagStyle}>
-                  {INTENT_LABEL[s.data.intent] || s.data.intent}
+                  {s.data.intent_label || INTENT_LABEL_FALLBACK[s.data.intent] || s.data.intent}
                 </Tag>
               )}
               {/* 检索条数 */}
@@ -398,7 +422,7 @@ function ReactLoop({ steps }: ThinkingProcessProps) {
               </Tooltip>
             )}
           </div>
-          <div style={{ marginTop: 4, fontSize: 11, color: 'var(--text-tertiary, #8c8c8c)' }}>
+          <div style={{ marginTop: 4, fontSize: 11, color: 'var(--text-tertiary)' }}>
             {s.desc}
           </div>
         </div>
@@ -529,12 +553,12 @@ function MultiAgentView({ steps }: ThinkingProcessProps) {
 // ============================================================
 // 通用样式
 // ============================================================
-
+// ⚠️ 容器刻意**没有**边框和底色了。
+//   原来是一个 `1px dashed` + 灰底的独立盒子, 视觉上等于"这块信息是外挂的、
+//   可折叠的、不重要"。现在思考详情是 TraceRail 展开态的**内容区**,
+//   外框由链路带提供 —— 虚线盒与链路带首尾相接, 变成两个套在一起的框。
 const containerStyle: React.CSSProperties = {
-  padding: '10px 12px',
-  background: COLORS.subtle,
-  border: `1px dashed ${COLORS.border}`,
-  borderRadius: 6,
+  padding: '2px 0',
   marginBottom: 10,
   fontSize: 12,
 }
@@ -542,19 +566,20 @@ const containerStyle: React.CSSProperties = {
 const headerStyle: React.CSSProperties = {
   fontSize: 11,
   fontWeight: 600,
-  color: 'var(--text-tertiary, #8c8c8c)',
+  color: 'var(--text-tertiary)',
   letterSpacing: 0.4,
-  textTransform: 'uppercase',
   marginBottom: 6,
   display: 'flex',
   alignItems: 'center',
   gap: 6,
+  // ⚠️ 原来这里有 textTransform: 'uppercase' —— 中文没有大写形式,
+  //   这条 CSS 对本组件唯一的实际使用者(中文标签)是纯噪音。
 }
 
 const subHeaderStyle: React.CSSProperties = {
   fontSize: 11,
   fontWeight: 600,
-  color: 'var(--text-secondary, #595959)',
+  color: 'var(--text-secondary)',
   marginBottom: 6,
 }
 
@@ -562,7 +587,7 @@ const stepRowStyle: React.CSSProperties = {
   display: 'flex',
   alignItems: 'flex-start',
   gap: 6,
-  color: 'var(--text-secondary, #595959)',
+  color: 'var(--text-secondary)',
   lineHeight: 1.5,
   padding: '2px 0',
 }
@@ -572,7 +597,7 @@ const stepBlockStyle: React.CSSProperties = {
 }
 
 const stepIndexStyle: React.CSSProperties = {
-  color: 'var(--brand, #1677ff)',
+  color: 'var(--brand)',
   fontWeight: 600,
   flexShrink: 0,
 }
@@ -585,7 +610,7 @@ const miniTagStyle: React.CSSProperties = {
 }
 
 const stepDescStyle: React.CSSProperties = {
-  color: 'var(--text-tertiary, #8c8c8c)',
+  color: 'var(--text-tertiary)',
   fontSize: 11,
   marginLeft: 2,
 }
@@ -595,10 +620,10 @@ const detailBoxStyle: React.CSSProperties = {
   marginLeft: 22,
   padding: '6px 8px',
   borderLeft: `2px solid ${COLORS.primary}`,
-  background: 'var(--bg-subtle, #fafafa)',
+  background: 'var(--bg-subtle)',
   borderRadius: 4,
   fontSize: 11,
-  color: 'var(--text-secondary, #595959)',
+  color: 'var(--text-secondary)',
 }
 
 const detailRowStyle: React.CSSProperties = {
@@ -610,14 +635,14 @@ const detailRowStyle: React.CSSProperties = {
 }
 
 const detailKeyStyle: React.CSSProperties = {
-  color: 'var(--text-tertiary, #8c8c8c)',
+  color: 'var(--text-tertiary)',
   minWidth: 72,
   flexShrink: 0,
 }
 
 const detailValStyle: React.CSSProperties = {
   flex: 1,
-  color: 'var(--text-primary, #262626)',
+  color: 'var(--text-primary)',
 }
 
 const probRowStyle: React.CSSProperties = {
@@ -629,13 +654,13 @@ const probRowStyle: React.CSSProperties = {
 
 const probLabelStyle: React.CSSProperties = {
   minWidth: 76,
-  color: 'var(--text-secondary, #595959)',
+  color: 'var(--text-secondary)',
 }
 
 const probTrackStyle: React.CSSProperties = {
   flex: 1,
   height: 5,
-  background: 'var(--border-default, #f0f0f0)',
+  background: 'var(--border-default)',
   borderRadius: 3,
   overflow: 'hidden',
 }
@@ -653,7 +678,7 @@ const probValueStyle: React.CSSProperties = {
 }
 
 const probHintStyle: React.CSSProperties = {
-  color: 'var(--text-tertiary, #8c8c8c)',
+  color: 'var(--text-tertiary)',
   fontSize: 10,
   marginTop: 2,
   lineHeight: 1.4,
@@ -671,7 +696,7 @@ const streamingBoxStyle: React.CSSProperties = {
   background: COLORS.subtle,
   border: `1px dashed ${COLORS.border}`,
   borderRadius: 6,
-  color: 'var(--text-tertiary, #8c8c8c)',
+  color: 'var(--text-tertiary)',
   fontSize: 12,
   display: 'inline-flex',
   alignItems: 'center',

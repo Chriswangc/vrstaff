@@ -28,24 +28,14 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 
 @pytest.fixture
-def temp_db(monkeypatch):
-    """重定向 SQLITE_PATH 到临时文件, 也设环境变量 (Settings 重新 import 时读 env)."""
-    tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
-    tmp.close()
-    monkeypatch.setenv("SQLITE_PATH", tmp.name)
-    from app import config
-    config.settings.SQLITE_PATH = tmp.name
-    # 重置 conversation 模块的延迟初始化标记 (因模块可能被 autouse 清掉重导)
-    try:
-        from app.api import conversation as conv
-        conv._db_initialized = False
-    except Exception:
-        pass
-    yield tmp.name
-    try:
-        os.unlink(tmp.name)
-    except (FileNotFoundError, PermissionError):
-        pass  # Windows: sqlite 句柄延迟释放
+def temp_db(tmp_db_path):
+    """临时库路径 — 已由 conftest._isolate_sqlite 全局守卫就位.
+
+    ⚠️ 2026-09-29: 本文件原先自己 monkeypatch SQLITE_PATH, 而 conftest 会删
+    sys.modules 里的 app.*, patch 落在会被丢弃的旧实例上 → 写进生产库。
+    现统一交给全局守卫, 这里只取路径。
+    """
+    yield tmp_db_path
 
 
 @pytest.fixture

@@ -12,6 +12,7 @@
 """
 
 import os
+import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -25,6 +26,42 @@ from app.config import settings
 # ============================================================
 # 应用生命周期管理
 # ============================================================
+
+
+def _resolve_launch_port() -> int | None:
+    """
+    解析**实际**监听端口, 取不到返回 None。
+
+    ⚠️ 为什么必须从命令行/环境变量取, 而不是从 app 对象上找:
+       lifespan 的 `app` 是 FastAPI 实例, Starlette 从不给它设 `servers`
+       属性 (那是 uvicorn.Server 的, 且只在 HAProxy 模式下才有值)。
+       拿 getattr(app, "servers", []) 去读会恒得到 [] —— 于是那段
+       "端口不一致就告警"的逻辑是**死代码**, 而它要防的恰恰是本项目
+       默认的启动方式(start.sh 走 `uvicorn ... --port $BACKEND_PORT`,
+       完全绕过 settings.PORT)。
+
+    优先级: 命令行 --port > PORT 环境变量 > None(回落 settings.PORT)。
+    """
+    argv = sys.argv[1:]
+    for i, arg in enumerate(argv):
+        if arg.startswith("--port="):
+            try:
+                return int(arg.split("=", 1)[1])
+            except ValueError:
+                pass
+        elif arg == "--port" and i + 1 < len(argv):
+            try:
+                return int(argv[i + 1])
+            except ValueError:
+                pass
+    env_port = os.environ.get("PORT")
+    if env_port:
+        try:
+            return int(env_port)
+        except ValueError:
+            pass
+    return None
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -56,16 +93,20 @@ async def lifespan(app: FastAPI):
         print(f"[VRstaff] [FAIL] JWT_SECRET_KEY 校验失败: {e}")
         raise  # 启动失败, 拒绝服务
 
-    # ⚠️ 印实际监听的端口, 而不是 settings.PORT:
+    # ⚠️ 印实际监听的端口, 而不是无条件印 settings.PORT:
     #   `uvicorn app.main:app --port 18000` 这类显式传参会绕过 settings,
     #   届时横幅会印 8000 而服务跑在 18000 —— 排查时会被直接带偏
     #   (本项目踩过: 连错端口, 以为"修好了"其实用户根本没连上)。
-    _uv_port = None
-    for _srv in getattr(app, "servers", []) or []:
-        _socks = getattr(_srv, "sockets", None) or []
-        if _socks:
-            _uv_port = _socks[0].getsockname()[1]
-            break
+    #
+    # ⚠️⚠️ 取端口的来源必须是**真实存在的**东西。
+    #   原来写 `getattr(app, "servers", [])` —— 但这里的 `app` 是 lifespan 的
+    #   **FastAPI 实例**, 而 Starlette.__init__ 从不设 `servers` 属性,
+    #   getattr 恒返回 [], 于是这段整体是死代码: 不一致告警永远不触发,
+    #   而它本来就是为"start.sh 走 --port 绕过 settings"这个默认场景写的。
+    #   (uvicorn.Server.servers 也只在 HAProxy 模式下才有值。)
+    #
+    #   现在从真正决定监听端口的两处取值: 命令行 --port, 再退到环境变量。
+    _uv_port = _resolve_launch_port()
     _shown_port = _uv_port or settings.PORT
     print(f"[VRstaff] 服务启动 -> http://{settings.HOST}:{_shown_port}")
     if _uv_port and _uv_port != settings.PORT:
@@ -105,6 +146,28 @@ async def lifespan(app: FastAPI):
             print(f"[VRstaff] 已清扫 {swept} 条中断的导入记录 (标记为失败, 可在界面删除)")
     except Exception as e:
         print(f"[VRstaff] 孤儿导入清扫失败 (非致命): {e}")
+
+    # ⭐ 孤儿会话巡检 (2026-09-29): 让"故障可见", 而不是静默累积。
+    #
+    # 背景: 曾有 455 条孤儿会话(user_id 在 users 表中不存在)在生产库里
+    # 静静躺着, 无人知晓 —— 它们让侧栏看起来"混进了别人的对话"。
+    # 根因是测试写生产库, 已由 conftest._isolate_sqlite 全局守卫根治;
+    # 这里只负责**发现**: 一旦再出现, 启动日志必须喊出来。
+    #
+    # ⚠️ 只报警不自动删: 启动时删数据过于激进, 且可能误删"用户刚注销、
+    #   用户行已删但会话该留"的合法场景。清理是显式动作(purge_orphan_conversations)。
+    try:
+        from app.api.conversation import count_orphan_conversations
+        orphans = count_orphan_conversations()
+        if orphans:
+            print(
+                f"[VRstaff] ⚠️ 发现 {orphans} 条孤儿会话 (user_id 不在 users 表)。"
+                " 这会让会话列表混入无归属记录。可执行 "
+                " python -c \"from app.api.conversation import purge_orphan_conversations as p; "
+                "print(p(dry_run=True))\" 先预览, 确认后再清理。"
+            )
+    except Exception as e:
+        print(f"[VRstaff] 孤儿会话巡检失败 (非致命): {e}")
 
     yield
     
@@ -194,6 +257,7 @@ async def health_check():
 # 对话 API（延迟导入，避免循环依赖）
 from app.api import chat, conversation, feedback
 from app.api import documents, graph
+from app.api import profile as profile_api
 from app.api import weknora
 from app.api import auth as auth_api
 from app.api import admin as admin_api
@@ -211,6 +275,9 @@ app.include_router(admin_api.router)
 app.include_router(extensions_api.router)
 app.include_router(dashboard_api.router)
 app.include_router(traces_api.router)
+# 空态展示文案（欢迎语 + 快捷推荐词）—— 领域文案由 DomainProfile 下发,
+# 前端不再持有 IT 专用措辞。放在最后注册, 与业务 router 无耦合。
+app.include_router(profile_api.router)
 
 
 # ============================================================

@@ -8,12 +8,20 @@
   2. 工单时效提示: claim 意图回答追加 SLA 时效
   3. 敏感信息脱敏: 手机号/身份证/银行卡自动打码
   4. 保密提示: 内部系统涉密关键词触发"内部资料不得外传"
+
+⭐ 文案全部来自 DomainProfile(app/domain/), 本模块只保留**规则逻辑**:
+  领域中立的是"确定性规则引擎", 领域相关的是"用哪几句话、哪几个关键词、
+  转给哪个组"。两者此前混在一个文件里, 于是换领域要改 safety.py ——
+  而 safety 是 AGENTS.md 标注的"强制收敛红线, 不可绕过", 改它需要格外小心。
+  拆开之后 safety.py 是纯逻辑, profile 是纯数据, 各自好测。
+  模块级常量名全部保留(测试与判定层按名字引用), 只是改为从 profile 派生。
 ================================================================
 """
 
 from app.agents.base import BaseAgent
+from app.domain.loader import get_profile
 from app.graph.state import AgentState
-from app.utils.security import mask_sensitive, detect_sensitive
+from app.utils.security import detect_sensitive, mask_sensitive
 
 # 判定层护栏 (System One) — 仅用于观测记录
 # ⚠️ 安全层是 AGENTS.md 标注的「强制收敛红线, 不可绕过」, 所以判定结果
@@ -25,33 +33,41 @@ from app.agents.judgment import guardrail as judgment_guardrail
 # ============================================================
 # 声明模板（企业内部知识库场景）
 # ============================================================
+#
+# ⭐ 全部来自 DomainProfile（app/domain/）—— 此前这些字符串在这里、chat.py、
+#   frontend stores/chat.ts、fusion.py 各有一份（热线 6000 一共 4 份），
+#   且已经开始漂移。现在它们是 profile 的**派生视图**：
+#   模块级名字保留（测试与判定层按名字引用），但只有 profile 一个真相源。
+
+_PROFILE = get_profile()
+_SAFETY = _PROFILE.safety
+_TRANSFER = _PROFILE.transfer
 
 # 规则 1: 信息声明
-DISCLAIMER = "\n\n---\n以上信息仅供参考，具体以最新技术文档和系统实际配置为准。如有疑问，请联系运维或对应系统负责人。"
+# ⚠️ 必须含 evaluation/rules.py 的全部 DISCLAIMER_KEYWORDS, 否则 CI 门禁一票否决
+#   （由 domain/loader.py 在**启动期**校验, 不是等到 CI 才发现）
+DISCLAIMER = _SAFETY.disclaimer
 
 # 规则 2: 工单时效提示
-TICKET_TIMELINE_NOTICE = "\n\n> 工单时效：P1 紧急 4 小时内响应，P2 优先 8 小时内响应，普通工单 2 个工作日内处理。"
+TICKET_TIMELINE_NOTICE = _SAFETY.ticket_timeline_notice
 
 # 规则 3: 转人工提示
 # ⚠️ 必须是**可执行**的下一步, 不能只是一句"请联系 IT 服务台":
 #   用户看到"已为您转交…"之后如果不知道该做什么, 对话就断在这里 ——
 #   表现为"转交后停止作答", 观感上像系统崩了。
 #   所以要写明: 转给谁 / 怎么找到他们 / 在等什么 / 手上要准备什么。
-TRANSFER_HANDOFF = {
-    "knowledge": "IT 服务台（知识与权限支持）",
-    "business": "业务运营组（流程与规则咨询）",
-    "troubleshoot": "IT 服务台（技术支持）",
-    "claim": "工单中心（工单受理）",
-    "general": "IT 服务台",
-    "transfer": "IT 服务台",
-}
+# ⚠️ 按 intent 分流（troubleshoot→技术支持 / claim→工单中心）:
+#   统一转 IT 服务台会让用户"转了还是找不到人"。
+TRANSFER_HANDOFF = dict(_TRANSFER.groups)
 
-TRANSFER_NEXT_STEPS = (
-    "\n\n**接下来您可以：**\n"
-    "1. 拨打内部热线 **6000** 转接受理人（工作时间 9:00-18:00）\n"
-    "2. 或在【拓展】页新建工单，选择对应分类，可附上问题截图与时间点\n"
-    "3. 受理人会在 30 分钟内（紧急故障 15 分钟）与您联系\n"
-)
+TRANSFER_NEXT_STEPS = _TRANSFER.next_steps
+
+# 规则 5 判定用的转人工关键词。
+# ⭐ 同时也是"本轮未解决"的信号 —— 上游回答出现这些措辞, 说明它明确
+#   表示没答上来(未找到 / 无法解决 / 建议联系…), 与"连续未解决"是同一语义。
+#   抽成 profile 字段而不是内联在两处: 两份列表一旦漂移, 就会出现
+#   "判了转人工却没累加计数"或反之, 且没有任何报错。
+TRANSFER_KEYWORDS = list(_SAFETY.transfer_keywords)
 
 
 def build_transfer_hint(intent: str = "general") -> str:
@@ -63,13 +79,13 @@ def build_transfer_hint(intent: str = "general") -> str:
     )
 
 # 规则 4: 保密提示（内部系统涉密内容）
-CONFIDENTIAL_NOTICE = "\n\n> 保密提醒：以上内容涉及公司内部系统信息，仅限内部团队使用，不得外传。"
+CONFIDENTIAL_NOTICE = _SAFETY.confidential_notice
 
 # 隐私保护提示
-PRIVACY_NOTICE = "\n\n> 已自动隐藏您的敏感信息。"
+PRIVACY_NOTICE = _SAFETY.privacy_notice
 
 # 保密关键词（用于规则 4 触发判断）
-CONFIDENTIAL_KEYWORDS = ["内部系统", "架构设计", "部署拓扑", "IP 地址", "数据库配置", "密钥", "生产环境", "内网"]
+CONFIDENTIAL_KEYWORDS = list(_SAFETY.confidential_keywords)
 
 
 class SafetyComplianceAgent(BaseAgent):
@@ -155,24 +171,54 @@ class SafetyComplianceAgent(BaseAgent):
         # 按 intent 决定转给哪个组 —— 故障转技术支持、工单转工单中心,
         # 统一转 IT 服务台会让用户"转了但还是找不到人"
         _intent = state.get("intent") or "general"
-        unresolved_count = state.get("unresolved_count", 0)
+        _target = TRANSFER_HANDOFF.get(_intent, TRANSFER_HANDOFF["general"])
+
+        # ============================================================
+        # ⭐ 本轮的 unresolved_count 结算
+        # ============================================================
+        # ⚠️⚠️ 之前这个计数器**从来没有被写过**: create_initial_state 默认 0,
+        #   全项目没有任何节点或 API 增加它, 于是 `unresolved_count >= 3`
+        #   是一条**永远走不到的死分支** —— AGENTS.md 里写的
+        #   "连续 3 轮未解决 → 转人工" 实际并不存在, 而守护它的单测用手工
+        #   构造 state 把它测绿了。
+        #
+        # 判定"这一轮没解决"的信号就在手边: 规则 5 的转人工关键词。
+        # 它匹配的正是"未找到/无法解决/联系运维"这类**上游明确表示没答上来**
+        # 的措辞 —— 与"连续未解决"是同一个语义, 不需要另造一套判断。
+        #
+        # 结算规则(注意是**连续**, 所以答上来一次就要清零):
+        #   本轮未解决 → 上轮计数 + 1
+        #   本轮解决了 → 归零
+        # 计数由本节点写入 state, 下一轮经 checkpointer(thread_id=conversation_id)
+        # 持久化后被 chat.py 读回注入 —— 跨轮记忆靠的是 checkpoint, 不是内存。
+        _prev_unresolved = int(state.get("unresolved_count") or 0)
+        _turn_unresolved = any(kw in upstream_answer for kw in TRANSFER_KEYWORDS)
+        unresolved_count = _prev_unresolved + 1 if _turn_unresolved else 0
+        if _turn_unresolved:
+            self.log(f"本轮未解决 (连续第 {unresolved_count} 轮)")
+
         if unresolved_count >= 3:
             answer += build_transfer_hint(_intent)
             safety_checks["should_transfer"] = True
-            safety_checks["transfer_target"] = TRANSFER_HANDOFF.get(
-                _intent, TRANSFER_HANDOFF["general"])
+            safety_checks["transfer_target"] = _target
+            # ⚠️ 必须记下"是哪条规则触发的": chat.py 要靠它组装前端转交卡片的
+            #   reason 字段。此前那里写死了一个与判定无关的字符串,
+            #   于是"连续未解决"和"高风险拒答"在界面上长得一模一样,
+            #   分不清该做什么 —— 转交卡片的意义就在于给出可执行的下一步。
+            safety_checks["transfer_reason"] = (
+                f"连续 {unresolved_count} 轮未解决该问题"
+            )
             modified = True
             self.log(f"连续 {unresolved_count} 轮未解决，建议转人工")
 
         # ⚠️ 只在上游原始回答里匹配, 不能匹配改写后的 answer ——
         #   否则本层自己追加的免责声明("如有疑问请联系运维")会触发转人工。
-        transfer_keywords = ["联系运维", "联系IT服务台", "建议联系", "无法解决", "未找到"]
-        if any(kw in upstream_answer for kw in transfer_keywords):
+        if _turn_unresolved:
             if not safety_checks.get("should_transfer"):
                 answer += build_transfer_hint(_intent)
                 safety_checks["should_transfer"] = True
-                safety_checks["transfer_target"] = TRANSFER_HANDOFF.get(
-                    _intent, TRANSFER_HANDOFF["general"])
+                safety_checks["transfer_target"] = _target
+                safety_checks["transfer_reason"] = "系统无法直接解答该问题"
                 modified = True
                 self.log("高风险拒答，建议转人工")
 
@@ -207,4 +253,8 @@ class SafetyComplianceAgent(BaseAgent):
         return {
             "agent_outputs": agent_outputs,
             "safety_checks": safety_checks,
+            # ⚠️ 必须回传: LangGraph 会**静默丢弃**未在 AgentState 声明的 key。
+            #   本轮结算出来的连续未解决轮数要靠它跨轮传递(checkpointer 持久化),
+            #   不回传的话计数器永远停在上一轮的值。
+            "unresolved_count": unresolved_count,
         }

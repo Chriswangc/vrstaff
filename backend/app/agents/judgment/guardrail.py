@@ -131,9 +131,20 @@ def route(
     规则:
       - 某 hazard ≥ action_threshold  → 触发它配置的动作
       - 某 hazard ≥ review_threshold  → review (低于 action 阈值时)
-      - severity ≥ severity_block     → 把 review 升级为 block
+      - severity ≥ severity_block     → 把**已触发**的 review 升级为 block
       - 都不过                        → pass
     多个动作同时触发时, 按 GUARDRAIL_PRECEDENCE 取优先级最高的。
+
+    ⚠️ severity 是**修饰符, 不是独立触发器** —— 这是有意的设计契约, 不是
+       疏漏: 具体可检测的信号归 nouls 管(可回归、可回归测试), severity
+       只用来给已经触发的信号加权。让一个整体评分单独决定是否拦截, 会让
+       门控变得不可复现(同一个输出, 模型心情不同结果就不同), 而判定层
+       第一阶段的定位是**只观测不阻断**(见 agents/safety.py)。
+
+       但这个组合(hazard 全低于 review_threshold + severity 越线 → pass)
+       客观上是自相矛盾的: 同一通请求既说"极严重"又说"通过"。所以保留
+       行为不变, 改为**把这种矛盾报出来** —— 静默的自相矛盾比任一选择
+       本身都更糟: 阈值调优的人根本不知道有这么个死角。
     """
     t = th or GUARDRAIL_THRESHOLDS
     acts = actions if actions is not None else GUARDRAIL_ACTIONS
@@ -141,12 +152,32 @@ def route(
     triggered: list[str] = []
     for hazard, probability in nouls.items():
         if probability >= t["action_threshold"]:
-            triggered.append(acts.get(hazard, ACTION_BLOCK))
+            # ⚠️ hazard 未在 GUARDRAIL_ACTIONS 里登记时**显式报错**, 不要
+            # 静默吃兜底值: 一个没人定过策略却在生效的开关, 比报错更难发现。
+            # 动作仍是 fail-safe 的 block(与原行为一致), 只是留下痕迹。
+            action = acts.get(hazard)
+            if action is None:
+                logger.error(
+                    "[guardrail] hazard=%s 未在 GUARDRAIL_ACTIONS 中配置策略, "
+                    "按 fail-safe 记为 block。请在 judgment_thresholds 补齐。",
+                    hazard,
+                )
+                action = ACTION_BLOCK
+            triggered.append(action)
         elif probability >= t["review_threshold"]:
             triggered.append(ACTION_REVIEW)
 
     if severity >= t["severity_block"]:
-        # severity 越线: review 升级为 block, 其余动作不变
+        # severity 越线: 只把**已触发的** review 升级为 block。
+        # 若此时 triggered 为空, 说明没有任何 hazard 命中 —— 见上面 docstring
+        # 说明的取舍: 不让 severity 单独造出动作, 但必须把这个死角报出来。
+        if not triggered:
+            logger.warning(
+                "[guardrail] severity=%.1f 已越过 severity_block=%.1f, "
+                "但没有任何 hazard 越过 review_threshold(%.2f) → 本次判为 pass。"
+                "若这种组合频繁出现, 说明 noul 阈值或提问设计需要调整。",
+                severity, t["severity_block"], t["review_threshold"],
+            )
         triggered = [ACTION_BLOCK if a == ACTION_REVIEW else a for a in triggered]
 
     return next((a for a in GUARDRAIL_PRECEDENCE if a in triggered), ACTION_PASS)

@@ -15,11 +15,14 @@
 """
 
 import hashlib
+import logging
 from datetime import datetime
 
 from app.retrieval.chroma_store import get_chroma_store
 from app.kg.queries import get_neo4j_driver
 from app.kg.schema import NodeLabel, RelationType
+
+logger = logging.getLogger(__name__)
 
 
 def store_diagnosis_to_memory(
@@ -59,7 +62,10 @@ def store_diagnosis_to_memory(
             }],
         )
     except Exception as e:
-        print(f"[DiagnosticMemory] ChromaDB 写入失败: {type(e).__name__}: {e}")
+        # 记忆写入失败不阻塞 Agent 输出是**对的设计**, 但必须留日志:
+        # 否则"诊断记忆从不积累"完全无法察觉, 跨会话能力静默退化。
+        logger.warning("[diagnostic_memory] 向量库写入失败: %s: %s",
+                       type(e).__name__, e)
 
     # Neo4j 存储（失败容错，不阻塞 Agent 输出）
     try:
@@ -76,7 +82,8 @@ def store_diagnosis_to_memory(
                 created_at=datetime.now().isoformat(),
             )
     except Exception as e:
-        print(f"[DiagnosticMemory] Neo4j 写入失败: {type(e).__name__}: {e}")
+        logger.warning("[diagnostic_memory] 图谱写入失败: %s: %s",
+                       type(e).__name__, e)
 
     return {
         "chroma_id": chroma_id,

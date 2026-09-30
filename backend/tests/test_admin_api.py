@@ -15,19 +15,13 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 
 @pytest.fixture
-def temp_db(monkeypatch):
-    from app import config
-    tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
-    tmp.close()
-    orig = config.settings.SQLITE_PATH
-    monkeypatch.setenv("SQLITE_PATH", tmp.name)
-    config.settings.SQLITE_PATH = tmp.name
-    yield tmp.name
-    config.settings.SQLITE_PATH = orig
-    try:
-        os.unlink(tmp.name)
-    except OSError:
-        pass
+def temp_db(tmp_db_path):
+    """临时库路径 — 已由 conftest._isolate_sqlite 全局守卫就位.
+
+    ⚠️ 2026-09-29: 原先在这里自己改 SQLITE_PATH, 但 conftest 会删 sys.modules
+    里的 app.*, patch 落在会被丢弃的旧实例上 → 有写进生产库的风险。
+    """
+    yield tmp_db_path
 
 
 @pytest.fixture

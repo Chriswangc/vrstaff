@@ -18,25 +18,43 @@
      → on_tool_start / on_tool_end
      → on_retriever_start / on_retriever_end
   3. 关键技巧:
-     → 用 stream_mode="events" 监听事件流
+     → 用 version="v2" 监听事件流(不是 stream_mode="events")
      → 过滤 on_chat_model_stream → 提取 token → 推 SSE
      → on_tool_start 给前端展示"调用工具"
+     → ⚠️ 白名单过滤不能省: on_chain_start/on_chain_end 是图内部结构,
+       混进 SSE 会让前端思考面板出现"没有对应步骤"的幽灵事件
+       (与 L0 ANSWER_STREAM_NODES 白名单同源问题)
   4. 生产实践:
      → FastAPI SSE → 监听 graph.astream_events
      → yield 每个 token 给前端(EventSource)
+     → 单条事件 data 要截断, 否则整个 payload 灌进 SSE 撑爆前端渲染
+  5. ⚠️ collaborator 必须在模块级绑定(见下方 import):
+     → 函数体内延迟 import 会让 monkeypatch 失效, 单测打到真实 API
+     → 与 L0 约定一致: 模块级名字 + 测试替身
 
 LangChain/LangGraph 抽象映射:
   - graph.astream_events(input, version="v2"): 异步事件流
   - event["event"]: 事件类型
   - event["data"]: 事件数据(包含 chunk/output)
   - asyncio: Python 异步运行时
+  - AsyncIterator: 惰性消费, 边跑边推(不能先物化成 list)
+
+运行方式:
+  python -m app.learn.l3_single_agent.l3_08_async_streaming
 ================================================================
 """
 
-import asyncio
-from typing import AsyncIterator
+from collections.abc import AsyncIterator
 
 from langchain_core.messages import HumanMessage
+
+from app.learn.l3_single_agent.l3_02_react_agent import build_react_graph
+
+# 放行给前端的事件白名单(其余图内部事件一律过滤)
+STREAM_WHITELIST = ("on_chat_model_stream", "on_tool_start", "on_tool_end")
+
+# 单条事件 data 上限, 防止整个 payload 推进 SSE
+MAX_EVENT_DATA_CHARS = 200
 
 
 # ============================================================
@@ -51,10 +69,8 @@ async def stream_react(query: str) -> AsyncIterator[dict]:
         query: 用户查询
 
     Yields:
-        {"event_type": ..., "data": ...}
+        {"event_type": ..., "name": ..., "data": ...}
     """
-    from app.learn.l3_single_agent.l3_02_react_agent import build_react_graph
-
     graph = build_react_graph()
 
     async for event in graph.astream_events(
@@ -62,12 +78,12 @@ async def stream_react(query: str) -> AsyncIterator[dict]:
         version="v2",
     ):
         event_type = event.get("event", "")
-        # 简化:只转发 chat_model_stream 和 tool 事件
-        if event_type in ("on_chat_model_stream", "on_tool_start", "on_tool_end"):
+        # 只放行白名单事件(见 STREAM_WHITELIST 说明)
+        if event_type in STREAM_WHITELIST:
             yield {
                 "event_type": event_type,
                 "name": event.get("name", ""),
-                "data": str(event.get("data", ""))[:200],
+                "data": str(event.get("data", ""))[:MAX_EVENT_DATA_CHARS],
             }
 
 
@@ -112,4 +128,4 @@ if __name__ == "__main__":
     print("  async for event in stream_react('支付网关'):")
     print("      print(event)")
 
-    print("\n[4] 测试见 tests/learn_l3/test_l3_08_streaming.py")
+    print("\n[4] 测试见 tests/learn_l3/test_l3_08_streaming.py(离线替身, 无需 API Key)")

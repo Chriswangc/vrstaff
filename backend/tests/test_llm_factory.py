@@ -186,6 +186,14 @@ class TestBuilder:
         assert llm_obj.with_structured_output(R) is not None
 
     def test_anthropic_protocol_without_dep_raises_hint(self, fresh):
+        """
+        ⚠️ 原来写成裸 try/except + 断言只在 except 分支里 —— 一旦
+        langchain-anthropic 装了 (构造成功, 不抛), 整个测试体零断言,
+        pytest 照样报绿。那不是"通过", 是"什么都没检查"。
+        这里改成显式判断: 构造成功就 skip, 抛错才断言提示内容。
+        """
+        import pytest
+
         fresh(LLM_PROVIDER="anthropic", LLM_PROTOCOL="anthropic", LLM_API_KEY="k")
         try:
             llm_mod.get_llm()
@@ -193,6 +201,22 @@ class TestBuilder:
             # 若已装 langchain-anthropic 则正常构造, 否则应给出可操作提示
             assert "langchain-anthropic" in str(e)
             assert "openai" in str(e), "应提示零依赖的替代方案"
+        else:
+            pytest.skip("已安装 langchain-anthropic, 构造成功属于预期")
+
+    def test_anthropic_preset_selects_anthropic_protocol(self, fresh):
+        """
+        ⚠️ 回归: LLM_PROTOCOL 有类默认值 "openai", 若解析写成
+        `settings.LLM_PROTOCOL or spec.protocol`, 预设里的协议永远被默认值挡住 ——
+        LLM_PROVIDER=anthropic 会构造出一个 base_url 指向 api.anthropic.com 的
+        **ChatOpenAI**, OpenAI SDK 打 Anthropic Messages API → 每次调用 404/400,
+        且没有任何提示指向 protocol。
+        """
+        fresh(LLM_PROVIDER="anthropic", LLM_API_KEY="k", LLM_PROTOCOL="")
+        cfg = llm_mod.resolve_llm_config()
+        assert cfg.protocol == "anthropic", (
+            f"anthropic 预设应解析为 anthropic 协议, 实际 {cfg.protocol}"
+        )
 
 
 class TestMiniMaxStructuredOutput:
@@ -214,19 +238,43 @@ class TestMiniMaxStructuredOutput:
 
     def test_thinking_is_controlled_by_default(self, fresh):
         fresh(LLM_PROVIDER="minimax", LLM_API_KEY="k", LLM_THINKING="off")
-        body = llm_mod._thinking_extra_body()
+        body = llm_mod._thinking_extra_body("minimax")
         assert body == {"thinking": {"type": "disabled"}}
         # 绝不返回空 dict —— 那等于让 <think> 污染 content
         assert body
 
     def test_split_mode_uses_reasoning_split(self, fresh):
         fresh(LLM_PROVIDER="minimax", LLM_API_KEY="k", LLM_THINKING="split")
-        assert llm_mod._thinking_extra_body() == {"reasoning_split": True}
+        assert llm_mod._thinking_extra_body("minimax") == {"reasoning_split": True}
 
     def test_built_client_carries_extra_body(self, fresh):
         fresh(LLM_PROVIDER="minimax", LLM_API_KEY="k", LLM_THINKING="off")
         llm_obj = llm_mod.get_llm()
         assert llm_obj.extra_body == {"thinking": {"type": "disabled"}}
+
+    def test_extra_body_is_minimax_only(self, fresh):
+        """
+        ⚠️ 私有参数必须**按 provider 分支**, 这是"换厂商只改配置"的底线。
+
+        `thinking` / `reasoning_split` 是 MiniMax 私有字段, 塞进任何其他
+        OpenAI 兼容端点都会被拒:
+            OpenAI 直接回 `Unrecognized request argument supplied: thinking`
+        也就是把 LLM_PROVIDER 切到 openai 后, 全部调用 400 —— 而配置本身
+        看起来完全正确, 排障会被带偏到"key / 网络 / 模型名"上。
+        """
+        for provider in ("openai", "deepseek", "anthropic"):
+            fresh(LLM_PROVIDER=provider, LLM_API_KEY="k")
+            assert llm_mod._thinking_extra_body(provider) == {}, (
+                f"{provider} 不该收到 MiniMax 私有参数 thinking/reasoning_split"
+            )
+
+    def test_non_minimax_client_has_no_extra_body(self, fresh):
+        """端到端确认: 非 minimax 构造出的 ChatOpenAI 不带私有字段"""
+        fresh(LLM_PROVIDER="openai", LLM_API_KEY="k", LLM_BASE_URL="", LLM_MODEL="")
+        llm_obj = llm_mod.get_llm()
+        assert not llm_obj.extra_body, (
+            f"openai provider 的请求体不应含私有参数: {llm_obj.extra_body}"
+        )
 
     def test_structured_method_is_function_calling(self, fresh):
         """
@@ -277,7 +325,91 @@ class TestUnknownProvider:
         cfg = llm_mod.resolve_llm_config()
         assert cfg.has_key is True
 
+    def test_registered_providers_all_have_usable_defaults(self, fresh):
+        """
+        ⚠️ 每个**已登记**的 provider 都必须能直接构造出客户端。
+        曾把 openai / anthropic 预设的 model 留成 None, 于是
+        `LLM_PROVIDER=openai + LLM_API_KEY=sk-x` 会在 ChatOpenAI 构造时抛
+        裸 pydantic ValidationError("model Input should be a valid string"),
+        而不是本模块自己设计的可操作报错 —— 排障会被带偏到 pydantic。
+        """
+        fresh(LLM_BASE_URL="", LLM_MODEL="")
+        for name in llm_mod.list_providers():
+            fresh(LLM_PROVIDER=name, LLM_API_KEY="k")
+            cfg = llm_mod.resolve_llm_config()
+            assert cfg.model, f"provider {name} 未解析出 model"
+            assert cfg.protocol in ("openai", "anthropic"), \
+                f"provider {name} 的协议非法: {cfg.protocol}"
+
     def test_describe_masks_key(self, fresh):
         fresh(LLM_PROVIDER="minimax", LLM_API_KEY="sk-supersecret-value")
         text = llm_mod.describe_llm()
         assert "sk-supersecret-value" not in text, "自检输出绝不能泄露 key"
+
+
+class TestNoCrossVendorKeyReuse:
+    """
+    ⭐ 绝不跨厂商静默回落。
+
+    老 .env 只配了 DEEPSEEK_API_KEY 的部署, 升级后 LLM_PROVIDER 的类默认值是
+    "minimax"。若悄悄拿 DeepSeek key 去打 MiniMax, 用户拿到的是 401,
+    排障方向会被带偏到"key 失效 / 网络 / 模型名", 而真实原因只是
+    "该换厂商配置了"。明确报错 >> 误导性的 401。
+    """
+
+    def test_minimax_never_borrows_deepseek_key(self, fresh):
+        fresh(LLM_PROVIDER="minimax", LLM_API_KEY="", LLM_BASE_URL="", LLM_MODEL="")
+        fresh(DEEPSEEK_API_KEY="sk-deepseek-only")
+        cfg = llm_mod.resolve_llm_config()
+        assert cfg.api_key != "sk-deepseek-only", \
+            "minimax 绝不能借用 DEEPSEEK_API_KEY"
+        assert not cfg.has_key, "无 key 时应明确为空, 由 get_llm() 抛可操作报错"
+
+    def test_get_llm_fails_loudly_without_key(self, fresh):
+        fresh(LLM_PROVIDER="minimax", LLM_API_KEY="", LLM_BASE_URL="", LLM_MODEL="")
+        fresh(DEEPSEEK_API_KEY="sk-deepseek-only")
+        with pytest.raises(RuntimeError) as exc:
+            llm_mod.get_llm()
+        msg = str(exc.value)
+        assert "api_key" in msg, "报错必须点名缺的是什么"
+        assert "minimax" in msg, "报错必须指明当前 provider, 便于判断要补哪几行"
+        assert "DEEPSEEK_API_KEY" in msg, "应说明不会拿 DeepSeek 的 key 去打别的厂商"
+
+    def test_deepseek_provider_still_reads_its_own_key(self, fresh):
+        """显式指定 deepseek 时当然要读 DEEPSEEK_API_KEY —— 那是它自己的 key"""
+        fresh(LLM_PROVIDER="deepseek", LLM_API_KEY="", LLM_BASE_URL="", LLM_MODEL="")
+        fresh(DEEPSEEK_API_KEY="sk-deepseek-only")
+        cfg = llm_mod.resolve_llm_config()
+        assert cfg.api_key == "sk-deepseek-only"
+        assert cfg.provider == "deepseek"
+
+
+class TestDocstringMatchesBehavior:
+    """
+    ⚠️ 模块 docstring 曾声称"通用配置为空时自动回落到 DEEPSEEK_*,
+    老 .env 不会突然断线" —— 而代码里那段逻辑**不可达**(raw_provider 为空时
+    provider_name 已被赋成 "deepseek", 上面就把 key 取到了), 实际运行是硬失败。
+
+    文档比代码更乐观, 危害很大: 运维据此判断"升级安全"而没去改 .env,
+    上线后才发现服务起不来。所以这里把 docstring 与行为绑在一起断言。
+    """
+
+    def test_docstring_does_not_promise_automatic_migration(self):
+        doc = llm_mod.__doc__ or ""
+        assert "不会因为升级而突然断线" not in doc, \
+            "docstring 不得承诺代码做不到的自动兼容"
+        # 文档可以**解释**这段逻辑被删掉了(那是给人看的历史说明),
+        # 但不能把它写成当前的运行时行为。区分方式: 承诺性措辞 vs 说明性措辞。
+        for line in doc.splitlines():
+            if "自动回落" in line:
+                assert "曾" in line or "已删除" in line, (
+                    f"不得把自动回落描述成当前行为: {line.strip()}"
+                )
+
+    def test_no_dead_fallback_branch_in_source(self):
+        import inspect
+
+        src = inspect.getsource(llm_mod.resolve_llm_config)
+        assert "using_fallback" not in src, \
+            "不可达的兜底分支应删除 —— 它让人误以为老配置能自动迁移"
+        assert "raw_provider" not in src, "同理由, 仅为那条死分支服务的变量也该删"

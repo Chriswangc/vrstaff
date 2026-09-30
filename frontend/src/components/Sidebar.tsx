@@ -5,10 +5,12 @@
  * 支持新建 / 搜索 / 重命名 / 删除
  */
 
-import { useMemo, useState } from 'react'
-import { Button, Input, Empty, Dropdown, Tooltip } from 'antd'
-import { PlusOutlined, SearchOutlined, DeleteOutlined, EditOutlined, EllipsisOutlined } from '@ant-design/icons'
+import { useMemo, useState, useCallback } from 'react'
+import { Button, Input, Empty, Dropdown, Tooltip, Modal } from 'antd'
+import { PlusOutlined, SearchOutlined, DeleteOutlined, EditOutlined, EllipsisOutlined, DownOutlined, RightOutlined } from '@ant-design/icons'
 import type { Conversation } from '../stores/conversation'
+import { useConversationStore } from '../stores/conversation'
+import { useAuthStore } from '../stores/auth'
 
 interface Props {
   conversations: Conversation[]
@@ -29,6 +31,9 @@ function formatRelative(iso: string): string {
   return new Date(iso).toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' })
 }
 
+/** 超过这个数量才提示"已加载全部" —— 否则一两页用户看不到滚动条, 提示是噪音 */
+const PAGE_HINT = 50
+
 export default function Sidebar({
   conversations,
   activeId,
@@ -43,12 +48,47 @@ export default function Sidebar({
   const [renameTitle, setRenameTitle] = useState('')
   const [renameSaving, setRenameSaving] = useState(false)
 
+  // ============================================================
+  // ⭐ 归属分区 (2026-09-29)
+  // ============================================================
+  // 需求: "明显区分自己的与他人的对话"。数据前提是后端下发的
+  // owner_id / owner_name (LEFT JOIN users 带出)。
+  //
+  // ⚠️ 本地新建的会话没有 owner_id(undefined) —— 判定归属时**必须**按
+  //    "缺省即自己"处理, 否则用户刚建的会话会掉进"其他用户"区,
+  //    看起来像是别人的。
+  const myId = useAuthStore((s) => s.user?.id)
+  const isOwn = useCallback(
+    (c: Conversation) => !c.owner_id || c.owner_id === myId,
+    [myId],
+  )
+
   const filtered = useMemo(() => {
     if (!searchQuery) return conversations
     return conversations.filter((c) =>
       (c.title || '新会话').toLowerCase().includes(searchQuery.toLowerCase()),
     )
   }, [conversations, searchQuery])
+
+  // 分区: 各区**保持原顺序**(后端按 updated_at DESC, 混排会丢掉"最近使用"语义)
+  const mine = useMemo(() => filtered.filter(isOwn), [filtered, isOwn])
+  const others = useMemo(() => filtered.filter((c) => !isOwn(c)), [filtered, isOwn])
+
+  // 他人分区默认折叠 —— 他人对话是敏感内容(SPEC 1.6 隐私取向), 收起比展开安全
+  const [othersExpanded, setOthersExpanded] = useState(false)
+
+  // ⭐ 分页: 滚动到底部加载下一页
+  const hasMore = useConversationStore((s) => s.hasMore)
+  const loadingMore = useConversationStore((s) => s.loadingMore)
+  const loadMore = useConversationStore((s) => s.loadMore)
+
+  const handleListScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    const el = e.currentTarget
+    // 提前 200px 触发, 否则用户要滚到最底才看到加载, 体感是"卡一下"
+    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 200) {
+      void loadMore()
+    }
+  }
 
   const openRename = (conv: Conversation) => {
     setRenameTarget(conv)
@@ -66,28 +106,158 @@ export default function Sidebar({
     }
   }
 
-  const getMenu = (conv: Conversation) => ({
-    items: [
-      {
-        key: 'rename',
-        label: '重命名',
-        icon: <EditOutlined />,
+  const getMenu = (conv: Conversation) => {
+    const own = isOwn(conv)
+    const owner = conv.owner_name || '其他用户'
+    return {
+      items: [
+        {
+          key: 'rename',
+          label: '重命名',
+          icon: <EditOutlined />,
+        },
+        {
+          key: 'delete',
+          label: '删除',
+          danger: true,
+          icon: <DeleteOutlined />,
+        },
+      ],
+      onClick: ({ key }: { key: string }) => {
+        if (key === 'delete') {
+          // ⭐ 他人会话: 二次确认并**明示归属**。
+          //   "删除对话?" 用户可能顺手确认; "删除 Alice 的对话?" 会让他停一下。
+          //   这是"保留操作但加强确认"的落点 —— 不剥夺能力, 只让误操作
+          //   需要多一次有意识的动作。
+          if (own) {
+            onDelete(conv.id)
+          } else {
+            Modal.confirm({
+              title: '删除他人对话',
+              content: `确定删除「${conv.title || '新会话'}」吗？这是 ${owner} 的对话，删除后无法恢复。`,
+              okText: '删除',
+              okType: 'danger',
+              cancelText: '取消',
+              // ⚠️ 必须高于侧栏自绘弹窗的 zIndex(1000), 否则确认框会被压在下面
+              zIndex: 1100,
+              onOk: () => onDelete(conv.id),
+            })
+          }
+        } else if (key === 'rename') {
+          if (own) {
+            openRename(conv)
+          } else {
+            Modal.confirm({
+              title: '重命名他人对话',
+              content: `确定重命名 ${owner} 的对话「${conv.title || '新会话'}」吗？`,
+              okText: '重命名',
+              cancelText: '取消',
+              zIndex: 1100,
+              onOk: () => openRename(conv),
+            })
+          }
+        }
       },
-      {
-        key: 'delete',
-        label: '删除',
-        danger: true,
-        icon: <DeleteOutlined />,
-      },
-    ],
-    onClick: ({ key }: { key: string }) => {
-      if (key === 'delete') {
-        onDelete(conv.id)
-      } else if (key === 'rename') {
-        openRename(conv)
-      }
-    },
-  })
+    }
+  }
+
+  /** 单条会话行 */
+  const renderRow = (conv: Conversation) => {
+    const isActive = conv.id === activeId
+    const own = isOwn(conv)
+    return (
+      <div
+        key={conv.id}
+        onClick={() => onSelect(conv.id)}
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 8,
+          padding: '8px 12px',
+          cursor: 'pointer',
+          minHeight: 44,
+          position: 'relative',
+          background: isActive ? 'var(--bg-subtle)' : 'transparent',
+          borderLeft: isActive ? '2px solid var(--brand)' : '2px solid transparent',
+          transition: 'background 0.15s ease',
+        }}
+        onMouseEnter={(e) => {
+          if (!isActive) e.currentTarget.style.background = 'var(--bg-hover)'
+        }}
+        onMouseLeave={(e) => {
+          if (!isActive) e.currentTarget.style.background = 'transparent'
+        }}
+      >
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div
+            style={{
+              fontSize: 13,
+              color: 'var(--text-primary)',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+              marginBottom: 2,
+              fontWeight: isActive ? 500 : 400,
+            }}
+          >
+            {conv.title || '新会话'}
+          </div>
+          <div style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>
+            {/* 他人会话额外显示归属人 —— 分区里需要一眼看出是谁的 */}
+            {!own && (
+              <span style={{ color: 'var(--brand)', marginRight: 6 }}>
+                {conv.owner_name || '其他用户'}
+              </span>
+            )}
+            {formatRelative(conv.updated_at)}
+          </div>
+        </div>
+        {/* 重命名 / 删除 dropdown */}
+        <Dropdown
+          menu={getMenu(conv)}
+          trigger={['click']}
+          placement="bottomRight"
+        >
+          <Tooltip title="更多操作">
+            <Button
+              type="text"
+              size="small"
+              icon={<EllipsisOutlined />}
+              onClick={(e) => e.stopPropagation()}
+              style={{ flexShrink: 0, color: 'var(--text-tertiary)' }}
+            />
+          </Tooltip>
+        </Dropdown>
+      </div>
+    )
+  }
+
+  /** 分区标题 */
+  const renderSectionHeader = (label: string, count: number, collapsible?: boolean) => (
+    <div
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 6,
+        padding: '8px 12px 4px',
+        fontSize: 11,
+        fontWeight: 600,
+        color: 'var(--text-tertiary)',
+        letterSpacing: 0.4,
+        cursor: collapsible ? 'pointer' : 'default',
+        userSelect: 'none',
+      }}
+      onClick={collapsible ? () => setOthersExpanded((v) => !v) : undefined}
+    >
+      {collapsible &&
+        (othersExpanded ? (
+          <DownOutlined style={{ fontSize: 10 }} />
+        ) : (
+          <RightOutlined style={{ fontSize: 10 }} />
+        ))}
+      {label} ({count})
+    </div>
+  )
 
   return (
     <div
@@ -125,8 +295,11 @@ export default function Sidebar({
         />
       </div>
 
-      {/* 会话列表 */}
-      <div style={{ flex: 1, overflow: 'auto' }}>
+      {/* 会话列表 — ⭐ 分区: 我的 / 其他用户(折叠), 滚动到底部加载下一页 */}
+      <div
+        style={{ flex: 1, overflow: 'auto' }}
+        onScroll={handleListScroll}
+      >
         {conversations.length === 0 ? (
           <Empty
             description="暂无历史会话"
@@ -140,68 +313,58 @@ export default function Sidebar({
             style={{ marginTop: 40, color: 'var(--text-tertiary)' }}
           />
         ) : (
-          filtered.map((conv) => {
-            const isActive = conv.id === activeId
-            return (
+          <>
+            {renderSectionHeader('我的会话', mine.length)}
+            {mine.length === 0 ? (
               <div
-                key={conv.id}
-                onClick={() => onSelect(conv.id)}
                 style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 8,
                   padding: '8px 12px',
-                  cursor: 'pointer',
-                  minHeight: 44,
-                  position: 'relative',
-                  background: isActive ? 'var(--bg-subtle)' : 'transparent',
-                  borderLeft: isActive ? '2px solid var(--brand)' : '2px solid transparent',
-                  transition: 'background 0.15s ease',
-                }}
-                onMouseEnter={(e) => {
-                  if (!isActive) e.currentTarget.style.background = 'var(--bg-hover)'
-                }}
-                onMouseLeave={(e) => {
-                  if (!isActive) e.currentTarget.style.background = 'transparent'
+                  fontSize: 12,
+                  color: 'var(--text-tertiary)',
                 }}
               >
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div
-                    style={{
-                      fontSize: 13,
-                      color: 'var(--text-primary)',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                      marginBottom: 2,
-                      fontWeight: isActive ? 500 : 400,
-                    }}
-                  >
-                    {conv.title || '新会话'}
-                  </div>
-                  <div style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>
-                    {formatRelative(conv.updated_at)}
-                  </div>
-                </div>
-                {/* 重命名 / 删除 dropdown */}
-                <Dropdown
-                  menu={getMenu(conv)}
-                  trigger={['click']}
-                  placement="bottomRight"
-                >
-                  <Tooltip title="更多操作">
-                    <Button
-                      type="text"
-                      size="small"
-                      icon={<EllipsisOutlined />}
-                      onClick={(e) => e.stopPropagation()}
-                      style={{ flexShrink: 0, color: 'var(--text-tertiary)' }}
-                    />
-                  </Tooltip>
-                </Dropdown>
+                暂无自己的会话
               </div>
-            )
-          })
+            ) : (
+              mine.map(renderRow)
+            )}
+
+            {/* ⚠️ 仅在真的存在他人会话时才渲染这个分区。
+                普通用户后端只返回自己的会话, 若无条件渲染会得到一个
+                空的"其他用户 (0)" —— 徒增视觉噪音, 还暗示"你的会话在别处"。 */}
+            {others.length > 0 && (
+              <>
+                {renderSectionHeader('其他用户', others.length, true)}
+                {othersExpanded && others.map(renderRow)}
+              </>
+            )}
+
+            {/* 分页加载状态: 让用户知道还有更多, 而不是列表凭空断掉 */}
+            {loadingMore && (
+              <div
+                style={{
+                  padding: '10px 12px',
+                  fontSize: 12,
+                  color: 'var(--text-tertiary)',
+                  textAlign: 'center',
+                }}
+              >
+                加载中…
+              </div>
+            )}
+            {!hasMore && conversations.length > PAGE_HINT && (
+              <div
+                style={{
+                  padding: '10px 12px',
+                  fontSize: 11,
+                  color: 'var(--text-tertiary)',
+                  textAlign: 'center',
+                }}
+              >
+                已加载全部 {conversations.length} 条
+              </div>
+            )}
+          </>
         )}
       </div>
 

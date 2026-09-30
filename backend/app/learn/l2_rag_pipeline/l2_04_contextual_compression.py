@@ -30,6 +30,9 @@ LangChain/LangGraph 抽象映射:
   - BaseRetriever: 检索器抽象基类
   - 注: 本模块自实现简化版,演示核心压缩逻辑
 ================================================================
+
+运行方式:
+  python -m app.learn.l2_rag_pipeline.l2_04_contextual_compression
 """
 
 from typing import List, Optional

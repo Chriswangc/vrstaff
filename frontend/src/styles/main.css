@@ -25,7 +25,10 @@ body {
   color: var(--text-primary);
   background: var(--bg-canvas);
   font-size: var(--text-base);
-  line-height: var(--space-6);
+  /* ⚠️ 不要用 var(--space-6) 当行高: 间距 token 与排版尺度是两件事,
+     共用一个值会让"调间距"意外改变全站行距 (原来就是 24px, 13px 正文上
+     行距高达 1.85, 中文正文读起来散)。行高用无单位倍数, 与字号解耦。 */
+  line-height: 1.55;
 }
 
 button, input, textarea, select {
@@ -35,6 +38,19 @@ button, input, textarea, select {
 a {
   color: inherit;
   text-decoration: none;
+}
+
+/* ============================================================
+   引用来源跳转落地高亮 (DocumentManager)
+   ============================================================ */
+/* 表格行很矮, 只滚动不高亮的话用户看不出定位到哪一行。
+   用品牌色左边框 + 淡背景, 2400ms 后由组件移除 class 收起。 */
+.doc-table-row.doc-row-highlight > td {
+  background: var(--brand-soft) !important;
+  transition: background var(--space-4) ease;
+}
+.doc-table-row.doc-row-highlight > td:first-child {
+  box-shadow: inset 3px 0 0 var(--brand);
 }
 
 /* ============================================================

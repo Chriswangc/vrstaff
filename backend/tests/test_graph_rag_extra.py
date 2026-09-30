@@ -125,7 +125,7 @@ def test_grounded_retrieve_returns_high_risk_when_empty():
         "context_text": "empty", "reranked": False,
     }
     with patch.object(graph_rag, "hybrid_retrieve", return_value=mock_hybrid):
-        out = graph_rag.grounded_retrieve("q", [], top_k=5)
+        out = graph_rag.grounded_retrieve("q", [], top_k=5, permitted_doc_ids=None)
     assert out["has_results"] is False
     assert out["is_high_risk"] is True
 
@@ -140,7 +140,7 @@ def test_grounded_retrieve_returns_low_risk_with_results():
         "context_text": "...", "reranked": True,
     }
     with patch.object(graph_rag, "hybrid_retrieve", return_value=mock_hybrid):
-        out = graph_rag.grounded_retrieve("q", [], top_k=5)
+        out = graph_rag.grounded_retrieve("q", [], top_k=5, permitted_doc_ids=None)
     assert out["has_results"] is True
     assert out["is_high_risk"] is False
     # All hybrid fields also present
@@ -157,7 +157,7 @@ def test_hybrid_retrieve_invokes_three_paths():
          patch.object(graph_rag, "get_bm25", return_value=MagicMock()), \
          patch.object(graph_rag, "search_weknora", return_value=[]), \
          patch.object(graph_rag, "get_entity_neighbors", return_value=[]):
-        out = graph_rag.hybrid_retrieve("q", [])
+        out = graph_rag.hybrid_retrieve("q", [], permitted_doc_ids=None)
     assert "merged" in out
     assert "vector_results" in out
     assert "bm25_results" in out

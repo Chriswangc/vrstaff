@@ -1,0 +1,476 @@
+"""
+================================================================
+模块名: app/domain/profiles/it_support.py
+作用: IT 支持域 profile —— 现有行为逐字节搬入（默认 profile）
+================================================================
+设计思路:
+  1. 这个文件是**搬运**, 不是重写: 每一个字符串都能在重构前的副本里
+     找到出处（注释里标了行号）。理由: "IT 域 = 默认 profile, 逐字节保兼容"
+     是 Q4 的决策 —— 泛化的正确性由"重构前后行为完全一致"来证明, 而不是
+     由"我觉得这样更好"来证明。
+  2. ⭐ 不一致的地方**保留原样并标注**, 不趁重构之机统一:
+     - "IT工程师"（ROLE_MAP）vs "IT 工程师"（_AGENT_LABELS）: 两处前端
+       分别消费, 合并会改掉其中一处的显示
+     - entity_linker 里 "ticket" → FAQ 映射: 语义上可疑（工单实体指向
+       FAQ 节点），但改了会改变现有检索行为
+     - entity_linker 里多出的 "business" → Product 键: 抽取器的 6 类里
+       没有 business, 该键当前**不可达**; 由 profile 派生映射后自然消失
+     这三处都已在计划 §6.1 记录, 属于独立技术债。
+  3. 安全相关文案（disclaimer 等）必须与 evaluation/rules.py 同步,
+     由 tests/test_disclaimer_eval_consistency.py 守住。
+
+运行方式:
+  python -m app.domain.profiles.it_support
+================================================================
+"""
+
+from app.domain.spec import (
+    DiagnosticSpec,
+    DomainProfile,
+    EntityTypeSpec,
+    IntentSpec,
+    KGSpec,
+    RoleSpec,
+    SafetySpec,
+    TransferSpec,
+)
+
+# ============================================================
+# 6 客服角色（chat.py ROLE_MAP:53-60 + _AGENT_LABELS:81-89 + STEP_INFO:66-78）
+# ============================================================
+
+KNOWLEDGE_ROLE = RoleSpec(
+    name="知识管家", badge="知", color="#2563eb",
+    step_label="知识检索", step_desc="检索系统文档与配置",
+    agent_label="知识管家",
+    no_result_text=(
+        "抱歉，我目前的知识库中没有找到相关系统文档。"
+        "建议联系运维或对应系统负责人获取配置信息。"
+    ),
+)
+
+BUSINESS_ROLE = RoleSpec(
+    name="业务专家", badge="业", color="#0891b2",
+    step_label="业务分析", step_desc="检索业务流程文档",
+    agent_label="业务专家",
+    no_result_text=(
+        "抱歉，我目前的知识库中没有找到相关业务流程文档。"
+        "建议联系对应业务线负责人或查阅业务Wiki。"
+    ),
+)
+
+TROUBLESHOOT_ROLE = RoleSpec(
+    name="IT工程师", badge="技", color="#059669",
+    step_label="故障匹配", step_desc="匹配故障排查方案",
+    agent_label="IT 工程师",          # ⚠️ 刻意带空格，与上面 name 不同
+    no_result_text=(
+        "抱歉，我没有找到对应的故障排查方案。"
+        "建议提供系统名称、错误码和日志片段以便进一步定位。"
+    ),
+    # troubleshoot.py 对 error_code 实体的特判：抽到错误码就进入取证追问
+    focus_entity_types=("error_code",),
+)
+
+CLAIM_ROLE = RoleSpec(
+    name="工单专员", badge="单", color="#d97706",
+    step_label="工单处理", step_desc="匹配工单流程",
+    agent_label="工单专员",
+    no_result_text=(
+        "抱歉，我没有找到对应的工单流程信息。"
+        "建议直接联系 IT 服务台（内部热线 6000）或登录工单系统提交。"
+    ),
+)
+
+TRANSFER_ROLE = RoleSpec(
+    name="接线员", badge="线", color="#dc2626",
+    step_label="转接人工", step_desc="转接人工坐席",
+    agent_label="接线员",
+)
+
+GENERAL_ROLE = RoleSpec(
+    name="小助手", badge="助", color="#7c3aed",
+    step_label="对话处理", step_desc="理解并生成回复",
+    agent_label="小助手",
+)
+
+
+# ============================================================
+# 6 意图（intent.py:61-96 + judgment/intent.py:51-69 + supervisor.py:60-111）
+# ============================================================
+
+KNOWLEDGE = IntentSpec(
+    id="knowledge",
+    role=KNOWLEDGE_ROLE,
+    node="knowledge_agent",
+    tool_name="ask_knowledge",
+    routing_desc=(
+        "把问题转交给【知识管家】: 适合\"系统是什么/怎么用/怎么配置\"类问题。"
+        "例如: 系统功能列表、参数怎么配、权限怎么申请、文档在哪、版本差异。"
+    ),
+    criteria="系统知识查询:系统功能、配置方式、参数说明、权限申请、系统文档",
+    # ⚠️ 与 criteria 同义不同措辞: 这是 prompt 里那一行的**原文**（中文括号）。
+    #   判定模型用紧凑的冒号形式, DeepSeek prompt 用括号形式 —— 两套字面量
+    #   都是重构前就写死的, 强行合并会改变 prompt 措辞, 而 intent 准确率
+    #   对这段措辞敏感（knowledge/business 边界用例 G004）。
+    prompt_description_line="系统知识查询（系统功能、配置方式、参数说明、权限申请、系统文档）",
+    # 空态推荐词（node 非空 → loader 强制要求）
+    # ⚠️ 刻意**不逐字复用** specs/evaluation-golden-set.json 里的题: 那是评估集,
+    #   出现在生产 UI 上等于把评测面公开, 调参时也容易不自觉地"对着界面里的题优化"。
+    #   这里保持同域、同粒度、可答, 但措辞是重写的。
+    sample_question="支付网关有哪些核心功能？",
+    few_shots=(
+        "\"网关的限流阈值怎么配置？\" → 查系统配置参数 → knowledge",
+        "\"订单系统有哪些状态？\" → 问业务状态流转 → business",
+    ),
+)
+
+BUSINESS = IntentSpec(
+    id="business",
+    role=BUSINESS_ROLE,
+    node="business_agent",
+    tool_name="ask_business",
+    routing_desc=(
+        "把问题转交给【业务专家】: 适合\"业务怎么运作\"类问题。"
+        "例如: 支付/退款/审批流程怎么走、订单状态流转、业务规则、端到端链路。"
+    ),
+    criteria="业务流程咨询:业务流程怎么跑、业务规则、状态流转、端到端链路、业务逻辑",
+    prompt_description_line="业务流程咨询（业务流程怎么跑、业务规则、状态流转、端到端链路、业务逻辑）",
+    sample_question="订单支付流程是怎样的？",
+    few_shots=(
+        "\"支付流程从下单到成功是怎么走的？\" → 端到端业务流程 → business",
+    ),
+)
+
+TROUBLESHOOT = IntentSpec(
+    id="troubleshoot",
+    role=TROUBLESHOOT_ROLE,
+    node="troubleshooting",
+    tool_name="ask_troubleshoot",
+    routing_desc=(
+        "把问题转交给【IT工程师】: 适合故障与异常类问题。"
+        "例如: 系统报错、错误码 (ERR-XXXX)、服务不可用、性能下降、登录失败。"
+    ),
+    criteria="故障排查:系统报错、错误码、服务异常、性能问题、登录失败",
+    prompt_description_line="故障排查（系统报错、错误码、服务异常、性能问题、登录失败）",
+    sample_question="支付网关报 ERR-SYS5001 怎么处理？",
+    few_shots=(
+        "\"ERR-SYS5001 报错怎么处理？\" → 错误码排查 → troubleshoot",
+    ),
+)
+
+CLAIM = IntentSpec(
+    id="claim",
+    role=CLAIM_ROLE,
+    node="claim_agent",
+    tool_name="ask_claim",
+    routing_desc=(
+        "把问题转交给【工单专员】: 适合工单类诉求。"
+        "例如: 提交工单、查询工单进度 (TKT-编号)、催办、工单升级。"
+    ),
+    criteria="工单服务:提交工单、查询工单进度、工单升级、催办",
+    prompt_description_line="工单服务（提交工单、查询工单进度、工单升级、催办）",
+    sample_question="怎么提交工单？",
+    few_shots=(
+        "\"我的工单 TKT-2024001 到哪一步了？\" → 工单进度查询 → claim",
+        "\"怎么提交一个新工单？\" → 工单提交流程 → claim",
+    ),
+)
+
+TRANSFER_INTENT = IntentSpec(
+    id="transfer",
+    role=TRANSFER_ROLE,
+    node=None,
+    tool_name=None,
+    routing_desc="明确要求人工、投诉、抱怨机器人解决不了",
+    criteria="转人工:明确要求人工、投诉、抱怨机器人解决不了",
+    prompt_description_line="转人工（明确要求人工、投诉、抱怨机器人解决不了）",
+    few_shots=("\"转人工，机器人解决不了\" → 明确要求转人工 → transfer",),
+    short_circuit="answer_fusion",   # route_after_intent 直接进融合节点
+)
+
+GENERAL = IntentSpec(
+    id="general",
+    role=GENERAL_ROLE,
+    node=None,
+    tool_name=None,
+    routing_desc="问候、无关话题、超出能力范围",
+    criteria="闲聊:问候、无关话题、超出能力范围",
+    prompt_description_line="闲聊（问候、无关话题、超出能力范围）",
+    few_shots=("\"你好\" → 问候语 → general",),
+    short_circuit="general_conversation",
+)
+
+
+# 跨意图的通用判定边界（judgment/intent.py:61-69 INTENT_INSTRUCTIONS）
+INTENT_INSTRUCTIONS = (
+    "判断这条企业内部知识库用户消息的主要意图。"
+    "关键边界:knowledge 回答『系统是什么/怎么用』(功能列表、配置参数、申请流程);"
+    "business 回答『业务怎么运作』(支付流程、订单流转、退款规则、审批链路)。"
+    "涉及『流程』且主语是业务对象(订单/支付/退款/审批)→ business;"
+    "主语是操作(申请权限/配置/发布)→ knowledge。"
+    "另外: 出现错误码 (ERR-XXXX) → troubleshoot; 出现工单编号 (TKT-) 或"
+    "提交/催办工单 → claim; 明确要求人工或真人 → transfer; 问候或无关闲聊 → general。"
+)
+
+
+# ============================================================
+# 6 实体类型（entity.py:50-52 Literal + :100-118 prompt + entity_linker:196-204）
+# ============================================================
+
+ENTITY_TYPES = (
+    EntityTypeSpec(
+        type="system", kg_label="Product",
+        description="内部系统/服务名称（如\"订单中心\"、\"支付网关\"、\"用户中心\"、\"数据平台\"）",
+        examples=("订单中心", "支付网关", "用户中心", "数据平台"),
+    ),
+    EntityTypeSpec(
+        type="feature", kg_label="Feature",
+        description="系统功能模块（如\"支付回调\"、\"订单状态机\"、\"权限校验\"、\"灰度发布\"）",
+        examples=("支付回调", "订单状态机", "权限校验", "灰度发布"),
+    ),
+    EntityTypeSpec(
+        type="error_code", kg_label="ErrorCode",
+        description="错误码（如\"ERR-SYS5001\"、\"ERR-DB3002\"、\"ERR-AUTH1001\"）",
+        examples=("ERR-SYS5001", "ERR-DB3002", "ERR-AUTH1001"),
+    ),
+    EntityTypeSpec(
+        type="policy", kg_label="Policy",
+        description="运维制度/流程（如\"发布管理制度\"、\"值班制度\"、\"权限申请流程\"）",
+        examples=("发布管理制度", "值班制度", "权限申请流程"),
+    ),
+    EntityTypeSpec(
+        type="department", kg_label="Department",
+        description="技术团队（如\"研发部\"、\"运维部\"、\"DBA 组\"）",
+        examples=("研发部", "运维部", "DBA 组"),
+    ),
+    EntityTypeSpec(
+        type="ticket", kg_label="FAQ",
+        # ⚠️ ticket → FAQ 是 IT 域特例: 工单实体被链到 FAQ 节点。
+        #    语义上可疑, 但逐字节保兼容优先（计划 §6.1 已记录为技术债）
+        description="工单相关（如\"工单\"、\"TKT-2024001\"、\"工单进度\"）",
+        examples=("工单", "TKT-2024001", "工单进度"),
+    ),
+)
+
+KG = KGSpec(
+    # kg/schema.py:16-31 + 前端 GraphView.tsx:69-74 LABEL_NAMES
+    node_labels={
+        "Product": "内部系统",
+        "Feature": "功能模块",
+        "ErrorCode": "错误码",
+        "Policy": "运维制度",
+        "Department": "技术团队",
+        "Restriction": "系统限制",
+        "FAQ": "常见问题",
+        "PricePlan": "SLA 等级",
+        "Document": "导入文档",
+    },
+    # kg/schema.py:41-53 ALL_RELATION_TYPES
+    relations=(
+        "HAS_FEATURE", "HAS_FAQ", "HAS_RESTRICTION", "HAS_PLAN",
+        "CAUSES_ERROR", "RESOLVES", "RELATES_TO", "GOVERNS",
+        "APPLIES_TO", "HANDLES", "RECOMMENDS", "REQUIRES", "MENTIONS",
+    ),
+)
+
+
+# ============================================================
+# 转人工（safety.py:40-54 + chat.py:237-238 + fusion.py:43-47）
+# ============================================================
+# ⚠️ 热线 6000 / 工作时间 9:00-18:00 此前有 **4 份**副本
+#   (safety.py / chat.py / frontend stores/chat.ts / fusion.py),
+#   其中 chat.py:210-215 的注释自己就承认是双源。现统一到 profile。
+
+# ⚠️ 名字必须与上面的 TRANSFER_INTENT 区分开: 同名会让后定义的 TransferSpec
+#   悄悄覆盖前面的 IntentSpec, 于是 profile.intents 里少一个意图,
+#   而所有校验都"看起来正常"（它校验的是被覆盖后剩下的那批）
+TRANSFER_SPEC = TransferSpec(
+    # 按 intent 分流: 统一转 IT 服务台会让用户"转了还是找不到人"
+    groups={
+        "knowledge": "IT 服务台（知识与权限支持）",
+        "business": "业务运营组（流程与规则咨询）",
+        "troubleshoot": "IT 服务台（技术支持）",
+        "claim": "工单中心（工单受理）",
+        "general": "IT 服务台",
+        "transfer": "IT 服务台",
+    },
+    hotline="6000",
+    hours="工作时间 9:00-18:00",
+    # 必须是**可执行**的下一步, 不能只是一句"请联系 IT 服务台" ——
+    # 用户看到"已为您转交…"之后若不知道该做什么, 对话就断在这里,
+    # 表现为"转交后停止作答", 观感上像系统崩了
+    next_steps=(
+        "\n\n**接下来您可以：**\n"
+        "1. 拨打内部热线 **6000** 转接受理人（工作时间 9:00-18:00）\n"
+        "2. 或在【拓展】页新建工单，选择对应分类，可附上问题截图与时间点\n"
+        "3. 受理人会在 30 分钟内（紧急故障 15 分钟）与您联系\n"
+    ),
+    # fusion.py:43-47
+    handoff_text=(
+        "好的，正在为您转接 IT 服务台。\n\n"
+        "在等待期间，您可以先描述一下问题（涉及的系统、错误码、影响范围），"
+        "以便工程师更快定位。\n\n"
+        "> IT 服务台：内部热线 6000（工作时间 9:00-18:00）"
+    ),
+)
+
+
+# ============================================================
+# 安全（safety.py:30/33/79/82/61-67/85）
+# ============================================================
+
+SAFETY = SafetySpec(
+    # ⚠️ 必须含 evaluation/rules.py:22-27 的全部关键词，否则 CI 门禁一票否决
+    disclaimer=(
+        "\n\n---\n以上信息仅供参考，具体以最新技术文档和系统实际配置为准。"
+        "如有疑问，请联系运维或对应系统负责人。"
+    ),
+    ticket_timeline_notice=(
+        "\n\n> 工单时效：P1 紧急 4 小时内响应，P2 优先 8 小时内响应，"
+        "普通工单 2 个工作日内处理。"
+    ),
+    privacy_notice="\n\n> 已自动隐藏您的敏感信息。",
+    confidential_notice=(
+        "\n\n> 保密提醒：以上内容涉及公司内部系统信息，仅限内部团队使用，不得外传。"
+    ),
+    # ⚠️ 只能在"上游原始回答"里匹配, 不能匹配本层改写后的文本:
+    #   disclaimer 里含"如有疑问，请联系运维"，而"联系运维"正是转人工关键词
+    #   → 每次追加免责声明都会自我触发转人工
+    transfer_keywords=(
+        "联系运维", "联系IT服务台", "建议联系", "无法解决", "未找到",
+    ),
+    confidential_keywords=(
+        "内部系统", "架构设计", "部署拓扑", "IP 地址", "数据库配置",
+        "密钥", "生产环境", "内网",
+    ),
+)
+
+
+# ============================================================
+# 诊断能力（Q7：编排留内核，内容进 profile）
+# ============================================================
+# ⚠️ 诊断的 system_prompt / 取证清单 / 报告模板 全部是 IT 专属内容
+#   (log_analyzer / code_search / config_checker 这套工具链)。
+#   它们留在 diagnostic.py 与 diagnostic_prompt.py, 由本 profile **声明**可用。
+#   之所以不整段搬进 profile: 那几个模块共 300+ 行, 且全部是 IT 语义。
+#   搬进来会让 PR-3 的 diff 失去可评审性, 且对第二域没有复用价值
+#   (HR 域不会用 log_analyzer)。真正需要泛化的是**能力开关**与**工具集**。
+
+DIAGNOSTIC = DiagnosticSpec(
+    enabled=True,
+    # ⚠️ 必须是**真实的工具名**（app/agents/diagnostic_tools.py 注册的名字）,
+    #   不是"看起来像"的名字。loader 会拿这张表与 builtin_tools() 求差集,
+    #   差集非空即启动失败 —— 否则这张表就是一张永远没人验证的僵尸配置:
+    #   写错了也只有在真正调用工具时才会发现, 而那时是运行期故障。
+    tools=(
+        "search_log_tool",     # 检索应用日志
+        "search_code_tool",    # 代码仓检索
+        "read_file_tool",      # 读文件
+        "search_kb_tool",      # 知识库检索
+        "query_db_tool",       # 只读查询
+        "conclude_tool",       # 收口并给结论
+        "ask_user_tool",       # 向用户追问
+        "give_up_tool",        # 明确放弃
+    ),
+    # ⭐ 必须 ⊆ tools: 只读工具白名单是"判定调度可以预测"的子集,
+    #   含终止/挂起语义的工具进去会让判定模型建议一个会中断流程的调用
+    read_only_tools=(
+        "search_code_tool",
+        "read_file_tool",
+        "search_kb_tool",
+        "search_log_tool",
+    ),
+    system_prompt="",   # 仍由 diagnostic_prompt.py 持有（见上方说明）
+    confidence_markers={
+        "L4": "已定位到具体代码位置",
+        "L3": "已定位到模块范围",
+        "L2": "仅缩小到系统范围",
+    },
+    report_markers=("## 故障定位报告",),
+)
+
+
+# ============================================================
+# 思考面板步骤（chat.py STEP_INFO:66-78 + ANSWER_STREAM_NODES:94-100）
+# ============================================================
+
+STEPS = {
+    "intent_recognition": ("意图识别", "分析您的问题类型"),
+    "entity_extraction": ("信息提取", "提取关键实体"),
+    "supervisor": ("智能调度", "选择最合适的专业 Agent"),
+    "diagnostic_gate": ("取证补充", "诊断需要你补充信息"),
+    "safety_compliance": ("安全审核", "合规与脱敏检查"),
+    "answer_fusion": ("组织回复", "整合并生成回答"),
+    "general_conversation": ("对话处理", "理解并生成回复"),
+}
+
+# 真流式白名单: intent/entity 的 LLM 输出是元数据不是回答, 放行会污染回答区
+ANSWER_STREAM_NODES = (
+    "knowledge_agent", "business_agent", "troubleshooting",
+    "claim_agent", "general_conversation",
+)
+
+
+# 分类 prompt 的"注意事项"补充规则（intent.py 原文的 ## 注意 小节）
+INTENT_NOTES = (
+    "涉及错误码（ERR-XXXX）一定是 troubleshoot",
+    "涉及工单（提交/进度/催办/TKT-编号）一定是 claim",
+    "业务规则/流程/状态机 → business；系统功能/配置/文档 → knowledge",
+    "明确说\"转人工\"/\"真人\" → transfer",
+    "问候或无关闲聊 → general",
+)
+
+# ⭐ prompt 里的跨意图边界小节 —— **逐字搬运**自重构前的 intent.py。
+#
+# ⚠️ 为什么必须与 INTENT_INSTRUCTIONS 分开存:
+#   INTENT_INSTRUCTIONS 是给**判定模型**(Choice) 的 instructions, 用『』符号、
+#   写成一段连贯散文; 这一段是给 **DeepSeek 分类 prompt** 的, 用""引号、
+#   写成 4 条列表。两者语义重叠但**措辞不同, 而意图准确率对这个措辞敏感**。
+#   实测: knowledge/business 边界用例 G004 长期被判成 business
+#   (见 data/eval_reports/judgment_bench_*_20260928 的历史记录)。
+#   既然要动这块, 就不要顺手"统一"成一套 —— 那会把一个已知的边界难题
+#   变成一个没人知道原因的难题。
+INTENT_BOUNDARY_SECTION = """## knowledge vs business 的边界（关键！）
+- knowledge 回答"系统是什么/怎么用"：功能列表、配置参数、申请流程
+- business 回答"业务怎么运作"：支付流程、订单流转、退款规则、审批链路
+- 涉及"流程"且主语是业务（订单/支付/退款/审批）→ business
+- 涉及"流程"且主语是操作（申请权限/配置/发布）→ knowledge"""
+
+
+# ============================================================
+# 空态展示文案（由 /api/profile 下发，前端不再持有领域文案）
+# ============================================================
+# ⚠️ 能力清单必须与 intents 对齐 —— 少写一个, 用户在空态就看不到那个能力;
+#   多写一个, 界面上会出现一个根本路由不到的能力, 白白浪费一次会话。
+#   顺序刻意按"业务问题 → 知识问题 → 排障 → 工单"而非 intents 声明顺序:
+#   排障是最需要引导的, 但放在第一条会让整个空态看起来又变成"故障助手"。
+WELCOME_TITLE = "VRstaff 企业知识助手"
+WELCOME_DESCRIPTION = (
+    "基于企业内部文档的智能问答 — 知识查询 · 业务流程 · 故障排查 · 工单服务"
+)
+
+
+IT_SUPPORT = DomainProfile(
+    name="it_support",
+    schema_version=1,
+    intents=(KNOWLEDGE, BUSINESS, TROUBLESHOOT, CLAIM, TRANSFER_INTENT, GENERAL),
+    entity_types=ENTITY_TYPES,
+    kg=KG,
+    transfer=TRANSFER_SPEC,
+    safety=SAFETY,
+    intent_instructions=INTENT_INSTRUCTIONS,
+    intent_notes=INTENT_NOTES,
+    intent_boundary_section=INTENT_BOUNDARY_SECTION,
+    # fusion.py:56-63 的取值优先级
+    fusion_priority=(
+        "business", "knowledge", "troubleshoot", "claim", "supervisor", "general",
+    ),
+    diagnostic=DIAGNOSTIC,
+    steps=STEPS,
+    answer_stream_nodes=ANSWER_STREAM_NODES,
+    welcome_title=WELCOME_TITLE,
+    welcome_description=WELCOME_DESCRIPTION,
+)
+
+# loader 约定的导出名
+PROFILE = IT_SUPPORT

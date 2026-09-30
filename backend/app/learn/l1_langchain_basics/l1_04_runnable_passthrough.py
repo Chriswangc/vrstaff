@@ -26,6 +26,9 @@ LangChain/LangGraph 抽象映射:
   - RunnableLambda: 把任意 Python 函数包装为 Runnable
   - LCEL 表达式: prompt | model | parser 可与 RunnablePassthrough 串联
 ================================================================
+
+运行方式:
+  python -m app.learn.l1_langchain_basics.l1_04_runnable_passthrough
 """
 
 from langchain_core.output_parsers import StrOutputParser

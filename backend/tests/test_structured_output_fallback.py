@@ -115,6 +115,36 @@ class TestPromptDoesNotFightToolCalling:
         assert "必须调用" in prompt
         assert "工具" in prompt
 
+    @pytest.mark.parametrize(
+        "prompt,schema_cls",
+        [(INTENT_SYSTEM_PROMPT, "IntentResult"), (ENTITY_SYSTEM_PROMPT, "ExtractedEntities")],
+    )
+    def test_prompt_names_a_tool_that_actually_exists(self, prompt, schema_cls):
+        """
+        ⚠️⚠️ prompt 里点名的工具必须**真的在 tools 列表里**。
+
+        with_structured_output 用 function calling 时, 注册的工具名取自
+        **schema 类名**(实测 convert_to_openai_tool(IntentResult) → "IntentResult")。
+        而 prompt 曾写"必须调用 report_intent 工具" —— 那个工具并不存在。
+
+        后果: 告诉模型去调一个列表里没有的工具, 模型只能改写正文,
+        于是 with_structured_output 返回 None → 正是本模块在修的那个故障。
+        **指着一个不存在的工具喊话, 比不喊更糟** —— 模型会尝试服从。
+
+        原测试只断言"必须调用"/"工具"两个词存在, 完全抓不到名字对不对。
+        """
+
+        assert schema_cls in prompt, (
+            f"prompt 必须点名真实存在的工具 {schema_cls}, "
+            f"否则模型会去找一个不存在的工具并改用正文输出"
+        )
+        # 反向断言: 不该再残留编造的工具名
+        for invented in ("report_intent", "report_entities"):
+            assert invented not in prompt, (
+                f"prompt 里的 {invented} 不是 with_structured_output 注册的工具名, "
+                f"真实名字是 schema 类名"
+            )
+
     @pytest.mark.parametrize("prompt", [INTENT_SYSTEM_PROMPT, ENTITY_SYSTEM_PROMPT])
     def test_few_shot_no_longer_shows_raw_json_payloads(self, prompt):
         """

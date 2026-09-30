@@ -29,6 +29,9 @@ LangChain/LangGraph 抽象映射:
   - generate_node / reflect_node / revise_node: 三阶段节点
   - 循环结构:revise → reflect → revise (max_revisions 次)
 ================================================================
+
+运行方式:
+  python -m app.learn.l3_single_agent.l3_04_self_reflect
 """
 
 from typing import TypedDict, Annotated, Sequence

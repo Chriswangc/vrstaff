@@ -1,32 +1,39 @@
 """
 ================================================================
 模块名: audit_learn_docs.py
-作用: 审计 L1-L4 学习模块的注释规范完整性
+作用: 审计 L1-L5 学习模块的注释规范完整性
 级别: 工具脚本(非学习 demo)
 对应 SPEC: Phase 9.4 注释完整度 audit 脚本
 
 设计思路:
-  1. 扫描 backend/app/learn/l{1,2,3,4}/**/*.py
+  1. 扫描 backend/app/learn/l{1,2,3,4,5}/**/*.py
   2. 每个文件 docstring 必须包含:
-     - "级别: L" 关键字(L1/L2/L3/L4)
+     - "级别: L" 关键字(L1/L2/L3/L4/L5)
      - "对应 SPEC" 或 "对应面试题" 关键字
      - "设计思路" + 至少 3 条编号
      - "抽象映射" 或 "LangChain 抽象" 关键字
-     - "运行方式" 关键字
+     - "运行方式" 关键字 + 形如 python -m 的命令
   3. 输出 audit 报告: 通过率 / 缺失项清单
   4. 退出码: 全部通过 → 0,有缺失 → 1
+
+  5. 扫描范围只含"教学面"文件:
+     → 跳过 __init__.py(包索引, 不是 demo)
+     → 跳过 _ 前缀的辅助模块(如 _demo_client): 它们是传输层/夹具,
+       不承担教学职责, 强行要求"运行方式 + 抽象映射"是凑数
 
 使用方式(在 backend 目录下):
     python scripts/audit_learn_docs.py
 
 CI 集成:
-    GitHub Actions 单独 job 运行,失败时阻断 PR
+    GitHub Actions audit-docs job,失败时阻断 PR
 
 设计动机:
   - 每个学习模块都应有"为什么这样设计"的注释
   - 学习者看代码前先看 docstring 了解设计动机
   - 缺注释的模块会破坏学习体验
   - 自动化审计比人工 review 更可靠
+  - ⚠️ 门禁必须是硬的: CI 曾用 `|| echo ::warning::` 降级成警告,
+    结果 29 个模块集体缺「运行方式」长期无人发现
 ================================================================
 """
 
@@ -131,18 +138,20 @@ def audit_file(file_path: Path) -> AuditResult:
 
 
 def scan_learn_directory() -> list[AuditResult]:
-    """扫描 L1-L4 全部 .py 文件"""
+    """扫描 L1-L5 全部教学面 .py 文件"""
     results: list[AuditResult] = []
     for level_dir in sorted(LEARN_DIR.iterdir()):
         if not level_dir.is_dir() or not level_dir.name.startswith("l"):
             continue
-        if level_dir.name == "_common":
-            continue  # 跳过共享 fixtures
+        if level_dir.name.startswith("_"):
+            continue  # 跳过 _common 等共享包
 
-        # 扫描 level_dir/**/*.py(但不包括 __init__.py)
+        # 扫描 level_dir/**/*.py
         for py_file in sorted(level_dir.rglob("*.py")):
             if py_file.name == "__init__.py":
                 continue  # __init__.py 不需要完整的 demo docstring
+            if py_file.name.startswith("_"):
+                continue  # 跳过 _demo_client 等辅助模块(非教学面)
             results.append(audit_file(py_file))
 
     return results

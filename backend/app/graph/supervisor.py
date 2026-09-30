@@ -22,8 +22,14 @@
   3. 失败降级: supervisor 的 LLM 调用失败 / 无 tool_calls 且无内容时,
      回退静态 intent→agent 映射 (route_after_entity 的逻辑) — LLM 调度
      是增强, 不是单点依赖。
-  4. supervisor 也可以直接作答 (answer_directly tool): 处理"不需要
-     查资料"的边界请求, 避免硬塞给知识管家产生幻觉式回答。
+  4. supervisor 也可以直接作答: 处理"不需要查资料"的边界请求, 避免硬塞给
+     知识管家产生幻觉式回答。
+     ⚠️ 实现上是**无 tool_calls 时的正文兜底**（`supervisor_decision="direct"`）,
+        不是一个叫 answer_directly 的工具 —— 那个工具曾被定义、还被写进
+        派单 prompt 要求 LLM 调用, 但**从未绑定进 bind_tools**, 于是 LLM
+        按 prompt 去找一个不存在的工具, 只能改用正文输出。
+        边界闲聊另有 general_conversation 节点承接（route_after_intent 短路）,
+        让 supervisor 承担会与该短路重复, 所以那个工具已删除。
 
 LangChain/LangGraph 抽象映射:
   - bind_tools(SUPERVISOR_AGENT_TOOLS): LLM 工具选择 (function calling)
@@ -49,83 +55,114 @@ from app.agents.safety import SafetyComplianceAgent
 from app.agents.fusion import AnswerFusionAgent
 from app.agents.general import GeneralConversationAgent
 from app.agents.judgment import tool_dispatch as judgment_dispatch
+from app.domain.loader import get_profile
 from app.graph.state import AgentState
 from app.utils.llm import get_llm
 
-
-# ============================================================
-# Subagent 工具定义 (description 即路由依据 — 写清楚"什么时候派给我")
-# ============================================================
-
-@tool
-def ask_knowledge(question: str) -> str:
-    """把问题转交给【知识管家】: 适合"系统是什么/怎么用/怎么配置"类问题。
-    例如: 系统功能列表、参数怎么配、权限怎么申请、文档在哪、版本差异。"""
-    return ""
-
-
-@tool
-def ask_business(question: str) -> str:
-    """把问题转交给【业务专家】: 适合"业务怎么运作"类问题。
-    例如: 支付/退款/审批流程怎么走、订单状态流转、业务规则、端到端链路。"""
-    return ""
-
-
-@tool
-def ask_troubleshoot(question: str) -> str:
-    """把问题转交给【IT工程师】: 适合故障与异常类问题。
-    例如: 系统报错、错误码 (ERR-XXXX)、服务不可用、性能下降、登录失败。"""
-    return ""
-
-
-@tool
-def ask_claim(question: str) -> str:
-    """把问题转交给【工单专员】: 适合工单类诉求。
-    例如: 提交工单、查询工单进度 (TKT-编号)、催办、工单升级。"""
-    return ""
-
-
-@tool
-def answer_directly(answer: str) -> str:
-    """不查资料、直接作答。仅限: 问候寒暄、与内部系统/业务完全无关、
-    纯常识且不需要引用任何文档的问题。"""
-    return ""
-
-
-SUPERVISOR_AGENT_TOOLS = [ask_knowledge, ask_business, ask_troubleshoot, ask_claim]
-
-# tool 名 → 图节点名
-TOOL_TO_NODE = {
-    "ask_knowledge": "knowledge_agent",
-    "ask_business": "business_agent",
-    "ask_troubleshoot": "troubleshooting",
-    "ask_claim": "claim_agent",
+# 节点名 → Agent **工厂**。Q7 的落点: diagnostic_gate 恢复时按**节点名**取
+# agent, 不再写死 TroubleshootingAgent。
+#
+# ⚠️ 值必须是 lambda 而不是类本身: 写成类会在 import 时把类对象**捕获**进
+#   字典, 之后测试里的 monkeypatch(supervisor, "TroubleshootingAgent", Stub)
+#   就对这里失效 —— 替身装上了, 代码却还在用真类, 表现为
+#   "TypeError: Stub() takes no arguments" 这种看不懂的报错。
+#   lambda 的函数体在**调用时**才查模块全局名, 替身才拦得住。
+_AGENT_BY_NODE: dict[str, callable] = {
+    "knowledge_agent": lambda s: KnowledgeAgent()(s),
+    "business_agent": lambda s: BusinessAgent()(s),
+    "troubleshooting": lambda s: TroubleshootingAgent()(s),
+    "claim_agent": lambda s: ClaimAgent()(s),
+    "general_conversation": lambda s: GeneralConversationAgent()(s),
 }
+
+# 节点 → agent **类**（不是实例化的 lambda）。存在的理由: `output_key` 是类属性,
+# 恢复轮需要读"这个节点对应的 agent 往 agent_outputs 写哪个键"。
+# 从 _AGENT_BY_NODE 拿不到 —— 它存的是 lambda, 只给实例不给类。
+# 守卫: tests/test_agent_output_keys.py 断言两表键集合一致。
+_AGENT_CLASS_BY_NODE: dict[str, type] = {
+    "knowledge_agent": KnowledgeAgent,
+    "business_agent": BusinessAgent,
+    "troubleshooting": TroubleshootingAgent,
+    "claim_agent": ClaimAgent,
+    "general_conversation": GeneralConversationAgent,
+}
+
+
+# ============================================================
+# Subagent 工具定义（由 DomainProfile 动态生成）
+# ============================================================
+#
+# ⭐ 工具的 docstring 就是 LLM 的**派单依据** —— 写清楚"什么时候派给我"。
+#   它此前是 4 个 @tool 装饰器硬编码的 IT 文案, 与 SUPERVISOR_SYSTEM_PROMPT
+#   的派单规则、以及 INTENT_TO_NODE/TOOL_TO_NODE 两张映射表是**四份**内容,
+#   新增一个 subagent 要改四处, 且没有任何东西保证它们一致。
+#   现在四份合成一份: profile 的 intents[].routing_desc / tool_name / node。
+#
+# ⚠️ 工具函数体仍返回 ""：它们是**路由信号**不是执行器, 真正干活的是
+#   被路由到的 subagent 节点。返回真值会让 LLM 以为已经处理完了。
+
+_PROFILE = get_profile()
+
+
+def _build_agent_tools() -> tuple[list, dict[str, str]]:
+    """按 profile 生成 subagent 派单工具 + 工具名→节点映射"""
+    tools: list = []
+    tool_to_node: dict[str, str] = {}
+    for spec in _PROFILE.intents:
+        if not spec.tool_name or not spec.node:
+            continue
+
+        def _make(tool_name: str, desc: str):
+            def _dispatch(question: str) -> str:
+                """（docstring 由 profile 的 routing_desc 注入）"""
+                return ""
+
+            # ⚠️ docstring 必须在 @tool 之前设好: langchain 的 from_function
+            #   在**装饰时**读它, 装饰完再补会抛 "Function must have a docstring"。
+            #   而 docstring 就是派单依据（LLM 靠它决定派给谁）, 不能留占位文本。
+            _dispatch.__name__ = tool_name
+            _dispatch.__doc__ = desc
+            return tool(_dispatch)
+
+        t = _make(spec.tool_name, spec.routing_desc)
+        tools.append(t)
+        tool_to_node[spec.tool_name] = spec.node
+    return tools, tool_to_node
+
+
+SUPERVISOR_AGENT_TOOLS, TOOL_TO_NODE = _build_agent_tools()
 
 # 静态降级映射 (与旧 route_after_entity 保持一致)
+# ⚠️ 派单失败 / LLM 异常时靠它兜底, 所以它必须覆盖**每一个有节点的意图**
 INTENT_TO_NODE = {
-    "knowledge": "knowledge_agent",
-    "business": "business_agent",
-    "troubleshoot": "troubleshooting",
-    "claim": "claim_agent",
+    spec.id: spec.node for spec in _PROFILE.intents if spec.node
 }
 
-SUPERVISOR_SYSTEM_PROMPT = """你是企业内部知识库智能客服的【总调度】。你的职责是把用户的问题派给最合适的专业 agent 处理。
 
-## 派单规则
-- 涉及"系统功能/配置/文档/权限申请" → ask_knowledge
-- 涉及"业务流程/规则/状态流转" → ask_business
-- 涉及"报错/错误码/服务异常/性能" → ask_troubleshoot
-- 涉及"工单提交/进度/催办" → ask_claim
-- 问候、寒暄、与内部系统无关的常识问题 → answer_directly
+def _build_supervisor_prompt() -> str:
+    """由 profile 拼装 supervisor 派单 prompt（脚手架中立 + 派单规则来自 profile）"""
+    lines = [
+        "你是企业内部知识库智能客服的【总调度】。你的职责是把用户的问题派给最合适的专业 agent 处理。",
+        "",
+        "## 派单规则",
+    ]
+    for spec in _PROFILE.intents:
+        if not spec.tool_name:
+            continue
+        # routing_desc 已经是完整的一句话描述, 直接作为派单规则行
+        lines.append(f"- {spec.routing_desc} → {spec.tool_name}")
+    lines += [
+        "",
+        "## 判断技巧",
+        "- 拿不准时, 依据问题主语判断: 主语是操作/系统 → 查文档配置; "
+        "主语是业务对象 → 查业务流程",
+        "",
+        "只调用一个工具。不要直接回答专业问题。",
+    ]
+    return "\n".join(lines)
 
-## 判断技巧
-- 消息里有错误码 (ERR-XXXX) 或"报错/挂了/超时" → ask_troubleshoot
-- 消息里有 TKT- 编号或"工单" → ask_claim
-- "XX系统怎么配置"是知识问题, "退款多久到账"是业务问题
-- 拿不准"知识"还是"业务"时, 依据主语: 主语是操作/系统 → ask_knowledge; 主语是业务对象 → ask_business
 
-只调用一个工具。不要直接回答专业问题。"""
+SUPERVISOR_SYSTEM_PROMPT = _build_supervisor_prompt()
 
 
 # ============================================================
@@ -136,6 +173,7 @@ class SupervisorAgent(BaseAgent):
     """Supervisor 主控节点 — LLM 工具选择 + 静态降级"""
 
     name = "supervisor"
+    output_key = "supervisor"
     description = "把用户问题动态调度给最合适的专业 subagent"
 
     def __call__(self, state: AgentState) -> dict:
@@ -197,7 +235,7 @@ class SupervisorAgent(BaseAgent):
                     "judgment_tool_suggestion": tool_suggestion,
                 }
         else:
-            # 无工具调用 → 直接作答 (answer_directly 未被调用时的兜底)
+            # 无工具调用 → 直接作答（这是"直答"的**唯一**实现, 不是某个工具）
             content = (response.content or "").strip()
             if content:
                 self.log("调度决策: 直接作答")
@@ -252,6 +290,13 @@ class DiagnosticGateAgent(BaseAgent):
     description = "诊断需要用户补充信息时暂停图, 恢复后带输入重诊断"
 
     def __call__(self, state: AgentState) -> dict:
+        # ⭐ 能力门（Q7）: 编排（ReAct 循环 + interrupt gate）是内核,
+        #   **内容**（诊断工具链/报告模板）来自 profile。未声明 diagnostic
+        #   的域直接直通 —— 挂起却没有任何工具可用, 表现为"一直追问却
+        #   永远问不出结果", 比不挂起更难排查。
+        if _PROFILE.diagnostic is None or not _PROFILE.diagnostic.enabled:
+            return {}
+
         pending = state.get("diagnostic_pending") or {}
         if not pending:
             return {}
@@ -264,9 +309,13 @@ class DiagnosticGateAgent(BaseAgent):
         })
 
         # 恢复执行: 带用户补充重诊断一轮
-        # ⚠️ 用模块级 TroubleshootingAgent 引用 (不函数内 import) —
-        #    函数内延迟导入会绕过测试的 monkeypatch, 也让替换实现变难
-        retried = TroubleshootingAgent()({
+        # ⚠️ 恢复目标 agent 由 profile 声明 —— 此前写死 TroubleshootingAgent,
+        #    换领域后诊断能力挂在别的意图下就会重跑错的 agent。
+        # ⚠️ 走 _AGENT_BY_NODE 工厂（lambda 在调用时查模块全局名）——
+        #    直接写 TroubleshootingAgent() 会把 Q7 的"按节点取"变成"按意图写死",
+        #    换领域后诊断能力挂到别的节点时重跑的是错的 agent。
+        target_node = pending.get("resume_node") or "troubleshooting"
+        retried = _AGENT_BY_NODE[target_node]({
             **state,
             "diagnostic_resume_reply": str(reply) if reply else "",
             "diagnostic_resume_used": True,
@@ -275,9 +324,18 @@ class DiagnosticGateAgent(BaseAgent):
 
         if retried.get("diagnostic_pending"):
             # 仍缺信息: 不再二次暂停 (防循环), 把追问作为本轮回答
+            # ⚠️ 必须用 agent 声明的 output_key, **不能直接用 target_node** ——
+            #   两者是两套命名空间: 节点名是 "troubleshooting", 而
+            #   TroubleshootingAgent 往 agent_outputs 写的是 "troubleshoot"
+            #   (少个 i, 见 BaseAgent.output_key 的由来)。此处原来写
+            #   agent_outputs[target_node] = agent_outputs["troubleshooting"],
+            #   而 fusion_priority 里是 "troubleshoot" —— **fusion 永远读不到**,
+            #   用户在"回复后仍缺信息"这条路径上只会拿到兜底文案, 而不是追问。
+            #   该分支是活代码(HITL 恢复轮), 不是潜伏 bug。
+            output_key = _AGENT_CLASS_BY_NODE[target_node].output_key
             return {
                 "agent_outputs": {
-                    "troubleshoot": retried["diagnostic_pending"].get("question", ""),
+                    output_key: retried["diagnostic_pending"].get("question", ""),
                 },
                 "diagnostic_pending": {},
             }
@@ -287,10 +345,13 @@ class DiagnosticGateAgent(BaseAgent):
 def route_after_intent(state: AgentState) -> str:
     """意图识别后的路由: 闲聊/转人工短路, 其余 → 实体抽取 → supervisor"""
     intent = state.get("intent", "general")
-    if intent == "general":
-        return "general_conversation"
-    if intent == "transfer":
-        return "answer_fusion"
+    spec = _PROFILE.intent(intent)
+
+    # ⭐ 短路由 profile 声明（此前 general/transfer 两个字面量写死在这里,
+    #   与 IntentSpec 的其余属性分居两处, 新增意图时极易漏改）。
+    if spec is not None and spec.short_circuit:
+        return spec.short_circuit
+    # 未声明 short_circuit 的意图走完整链路
     return "entity_extraction"
 
 

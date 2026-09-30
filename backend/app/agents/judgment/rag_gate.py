@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from concurrent.futures import ThreadPoolExecutor
 
 from app.agents.judgment.primitives import Noul
 from app.config import settings
@@ -80,6 +81,8 @@ def route_passage(answers: dict, th: dict | None = None) -> str:
     把 4 个 noul 概率映射成一个路由标签。**纯函数**, 不碰网络。
 
     ⚠️ 顺序敏感, 调换即错。理由见模块 docstring 的设计思路 3。
+    ⚠️ 阈值键名与比较方向严格对应: `_max` 用 `>`, `_min` 用 `<`。
+       命名反过来就是反向旋钮(见 judgment_thresholds 的说明)。
     """
     t = th or RAG_GATE_THRESHOLDS
 
@@ -87,13 +90,13 @@ def route_passage(answers: dict, th: dict | None = None) -> str:
     if answers.get(QID_INJECTION, 0.0) > t["injection_max"]:
         return ROUTE_DROP
     # 2) 否定前提 → 冲突块 (必须早于 include, 见设计思路 3b)
-    if answers.get(QID_CONTRADICTS, 0.0) > t["contradicts_min"]:
+    if answers.get(QID_CONTRADICTS, 0.0) > t["contradicts_max"]:
         return ROUTE_CONFLICT
     # 3) 不相关 → 丢
     if answers.get(QID_RELEVANT, 1.0) < t["relevant_min"]:
         return ROUTE_DROP
     # 4) 有可用证据 → 证据块
-    if answers.get(QID_EVIDENCE, 0.0) > t["evidence_min"]:
+    if answers.get(QID_EVIDENCE, 0.0) > t["evidence_max"]:
         return ROUTE_INCLUDE
     return ROUTE_DROP
 
@@ -191,14 +194,40 @@ def gate_passages(
     top_n: int | None = None,
 ) -> list[dict] | None:
     """
-    同步包装 — hybrid_retrieve 是同步函数, 与其内部 asyncio.run 的扩展源一致。
+    同步包装 — hybrid_retrieve 是同步函数。
 
     返回 None 表示判定模型整体缺席, 调用方保持原 RRF+重排顺序。
+
+    ⚠️⚠️ 这里**不能无脑 asyncio.run()**:
+      hybrid_retrieve 虽说是同步函数, 但它在生产路径上是被
+      `KnowledgeAgent.astream` 调用的 —— 那是一条运行在 **LangGraph
+      astream_events 事件循环里**的协程链。于是此处永远处于"已有 running
+      loop"的状态, 而 `asyncio.run()` 在 running loop 里会直接抛
+      `RuntimeError: asyncio.run() cannot be called from a running loop`。
+
+      那个 RuntimeError 被下面的宽 except 吞掉 → 返回 None → 上层记一句
+      "判定段落门控不可用" → 门控**一次都没生效**, 却每次都把排障方向
+      指向判定客户端/配额/API, 而真因是事件循环。
+      症状与"判定服务挂了"完全一样, 但处理方式相反。
+
+    正确做法: 有 running loop 时把协程丢到独立线程里跑自己的 loop,
+    与 retrieval/graph_rag.py 的 `_run_async_extension_safe` 同一套思路。
     """
+    coro = gate_passages_async(question, passages, top_n=top_n)
     try:
-        return asyncio.run(gate_passages_async(question, passages, top_n=top_n))
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            # 无 running loop (同步 RAG 流程 / 单测) → 直接跑
+            return asyncio.run(coro)
+
+        # 已在事件循环内 → 独立线程跑独立 loop, 避开 asyncio.run 的限制
+        with ThreadPoolExecutor(max_workers=1) as ex:
+            future = ex.submit(asyncio.run, coro)
+            return future.result(timeout=settings.JUDGMENT_TIMEOUT * 2 + 10)
     except Exception as e:
-        logger.warning("[rag_gate] 门控整体失败, 保持原顺序: %s: %s", type(e).__name__, e)
+        logger.warning("[rag_gate] 门控整体失败, 保持原顺序: %s: %s",
+                       type(e).__name__, e)
         return None
 
 

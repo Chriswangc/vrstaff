@@ -212,4 +212,135 @@ def _reset_app_modules():
             del sys.modules[name]
 
 
+# ============================================================
+# ⭐⭐ 全局 SQLite 隔离守卫 (2026-09-29 污染事故的根治措施)
+# ============================================================
+#
+# 事故: 生产库里堆了 455 条孤儿会话, 全部是 test_api_auth_integration.py
+# 的 Alice/Bob 测试会话。为什么隔离 fixture 会失效?
+#
+#   conftest._reset_app_modules 每个测试前后删除 sys.modules 里的 app.*,
+#   于是各测试文件里"改 config.settings.SQLITE_PATH"的写法**有两个致命问题**:
+#
+#   1. 它 patch 的是**即将被丢弃的旧模块实例**; 之后 import 链会造出第二个
+#      app.config, 那个实例走 load_dotenv 读到 .env 里的**生产路径**。
+#   2. 只重置 conversation._db_initialized 不够 —— 真正记着"我在哪个路径
+#      建过库"的是 _conn_mgr._conn_path。路径记忆不清, 它就认为"建过了",
+#      跳过 CREATE TABLE 并继续用旧(生产)路径。
+#
+# 根治方式: 不再让各测试自己管这件事, 由这里 autouse 统一兜底 ——
+# 新增测试**默认就是隔离的**, 不可能再忘记。
+#
+# ⚠️ 四条缺一不可 (每条都对应上面那个坑):
+#   1. 必须在 _reset_app_modules **之后**跑, 否则 patch 打在会被丢弃的实例上
+#   2. 必须 monkeypatch.setenv, 而不只是改 settings 对象 —— 新 import 的
+#      app.config 走 load_dotenv, 环境变量优先级高于 .env
+#   3. 必须 _conn_mgr.reset_for_tests(), 清 _conn_path 路径记忆
+#   4. 必须清 _db_initialized 与各模块级 DB 缓存
+@pytest.fixture(autouse=True)
+def _isolate_sqlite(tmp_path, monkeypatch):
+    """强制所有测试使用临时 SQLite + 临时上传目录, 杜绝写生产数据。"""
+    db = tmp_path / "test.db"
+    # ⚠️ UPLOAD_DIR 必须与 SQLITE_PATH 一起隔离 (2026-09 文档预览功能):
+    #   上传端点会把原件写进 UPLOAD_DIR/{doc_id}{ext}。只隔离数据库时,
+    #   每个测试的原件都会落到真实的 D:/vrstaff-data/uploads ——
+    #   与 2026-09-28 生产库污染同类的根因 (测试写生产路径), 只是换了介质。
+    #   而且这些文件永远不会被清 (测试不会走真实删除链), 会持续堆积。
+    uploads = tmp_path / "uploads"
+    uploads.mkdir(parents=True, exist_ok=True)
+    # (2) setenv 压过 .env —— 这是"重新 import 的 config 也安全"的关键
+    monkeypatch.setenv("SQLITE_PATH", str(db))
+    monkeypatch.setenv("UPLOAD_DIR", str(uploads))
+
+    def _apply() -> None:
+        """把临时路径应用到**当前**这一批 app.* 实例上。
+
+        ⚠️ 这里改的是 sys.modules 里**此刻已存在**的实例。测试体里
+        `from app.api import conversation` 会命中同一个对象, 所以路径生效。
+        若测试体 import 的是尚未加载的模块, 它会走 load_dotenv 读到 .env
+        的生产路径 —— 那时靠 setenv 兜底(见下方 _patch_future_imports)。
+        """
+        from app import config as _config
+        _config.settings.SQLITE_PATH = db
+        _config.settings.UPLOAD_DIR = str(uploads)
+
+        try:
+            from app.api import conversation as _conv
+        except Exception:
+            return
+        # (3)(4) 清连接管理器的路径记忆与初始化标志
+        _conv._db_initialized = False
+        _conn_mgr = getattr(_conv, "_conn_mgr", None)
+        if _conn_mgr is not None and hasattr(_conn_mgr, "reset_for_tests"):
+            _conn_mgr.reset_for_tests()
+        elif _conn_mgr is not None:
+            # 兼容旧的模块级标志写法
+            _conn_mgr._conn_path = None
+            _conn_mgr._initialized = False
+
+    def _patch_future_imports() -> None:
+        """给"之后才被 import"的 app 模块打上临时路径。
+
+        setenv 只挡得住 config; 若某个模块在 import 期就把路径读进自己
+        的常量(或建了自己的连接管理器), 仍可能落到生产库。
+        这里在测试**结束后**再扫一遍 sys.modules 兜底, 把漏网的实例拉回来。
+        """
+        for name, mod in list(sys.modules.items()):
+            if not name.startswith("app.") or mod is None:
+                continue
+            settings_obj = getattr(mod, "settings", None)
+            if settings_obj is None:
+                continue
+            # ⚠️ 两个字段都要扫: 只补 SQLITE_PATH 会让 import 期就读走
+            #   UPLOAD_DIR 的模块继续把原件写进生产目录。
+            for field, value in (("SQLITE_PATH", db), ("UPLOAD_DIR", str(uploads))):
+                if hasattr(settings_obj, field):
+                    try:
+                        setattr(settings_obj, field, value)
+                    except Exception:
+                        pass
+
+    _apply()
+    yield db
+    # 复位: 避免下一个测试在清 sys.modules 前用到生产路径
+    _apply()
+    _patch_future_imports()
+
+
+# ⚠️ 这里**曾经**尝试给隔离库统一种一个 admin 用户, 以修复 5 条 weknora 端点测试
+#   (401 User not found: token 里的 username 要能在库中查到)。
+#   已撤销 —— 它与 test_admin_api.py 的前提直接冲突:
+#     · weknora 测试需要 admin **已存在**
+#     · test_admin_api.admin_token 断言 seed_initial_admin() 返回密码,
+#       即断言 admin **不存在**
+#   两者不可能同时满足, 全局种子导致该文件 16 条 ERROR。
+#   改为在需要用户的测试内部自行建号(见 test_weknora_search_endpoint._auth_headers),
+#   与本 fixture "只管隔离、不管业务数据" 的职责一致。
+
+
+# ============================================================
+# 给测试文件用的公共入口: 取代各自为战的 temp_db fixture
+# ============================================================
+# 2026-09-29 之前有 8 个测试文件各写一份临时库 fixture, 全部依赖
+# "改 config.settings.SQLITE_PATH" 这个易碎姿势 —— 而 conftest 会删 sys.modules,
+# 于是 patch 落在会被丢弃的旧实例上, 测试数据静默写进生产库。
+# 现在统一由 _isolate_sqlite 兜底, 测试文件只需:
+#
+#     @pytest.fixture
+#     def temp_db(tmp_db_path):
+#         yield tmp_db_path
+#
+# 保留 temp_db 这个 fixture 名, 是为了让既有测试签名不用改。
+
+@pytest.fixture
+def tmp_db_path() -> str:
+    """当前隔离用的临时库路径 (_isolate_sqlite 已就位)。
+
+    ⚠️ 不要再在测试里改 settings.SQLITE_PATH —— 全局守卫已经做过了,
+    而且各改各的正是生产库污染的根因。
+    """
+    from app import config
+    return config.settings.SQLITE_PATH
+
+
 _install()

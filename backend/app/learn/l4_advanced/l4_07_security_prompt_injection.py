@@ -28,6 +28,9 @@ LangChain/LangGraph 抽象映射:
   - RunnableConfig: LangChain 调用配置(可注入 callbacks)
   - 本模块自实现注入检测(基于正则 + 关键词)
 ================================================================
+
+运行方式:
+  python -m app.learn.l4_advanced.l4_07_security_prompt_injection
 """
 
 import re

@@ -24,6 +24,9 @@ LangChain/LangGraph 抽象映射:
   - RunnableLambda: 把条件函数包装为 Runnable
   - chain.invoke: 同步调用,自动选择分支
 ================================================================
+
+运行方式:
+  python -m app.learn.l1_langchain_basics.l1_05_runnable_branch
 """
 
 from langchain_core.output_parsers import StrOutputParser

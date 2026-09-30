@@ -13,7 +13,11 @@
 """
 
 from abc import ABC, abstractmethod
+import logging
+
 from app.graph.state import AgentState
+
+logger = logging.getLogger(__name__)
 
 
 class BaseAgent(ABC):
@@ -34,6 +38,21 @@ class BaseAgent(ABC):
     
     # Agent 名称（用于日志和调试）
     name: str = "base"
+
+    # ⭐ 本 Agent 往 `agent_outputs` 里写的键（ADR-0004）
+    #
+    # 为什么要显式声明: 程序里有**三套**名字在流通 ——
+    #   图节点名  knowledge_agent / troubleshooting / general_conversation …
+    #   输出键    knowledge / troubleshoot / general …
+    #   白名单    ANSWER_STREAM_NODES(节点名) 与 fusion_priority(输出键)
+    # 以前 `astream` 靠 `name.replace("_agent", "")` **猜**这个映射, 5 个里错 2 个
+    # (troubleshooting→troubleshoot 少个 i, general_conversation→general)。
+    # 而且 supervisor.py 曾把节点名当输出键写进 agent_outputs, fusion 永远读不到。
+    #
+    # 键是**写它的那一方**的责任, 所以声明放在 agent 旁边: 把映射挪到集中注册表
+    # 正是当初 replace() 那个 bug 的成因 —— 知识离开使用点就会漂移。
+    # 留空表示本 Agent 不写 agent_outputs(intent/entity/safety 等)。
+    output_key: str = ""
     
     # Agent 描述
     description: str = "Base agent"
@@ -51,26 +70,24 @@ class BaseAgent(ABC):
             例如: {"intent": "product", "entities": [...]}
         """
         pass
-    
-    async def astream(self, state):
-        """
-        异步流式入口 (逐 chunk yield 回答内容).
 
-        默认实现: 复用 __call__ 的完整结果, 按字符切块 yield,
-        让 chat.py 的 astream_events 协议能逐 token 渲染。
-        子类可覆盖为真流式 (llm.astream)。
-        """
-        import asyncio
-
-        result = self.__call__(state)
-        content = (result or {}).get("agent_outputs", {}).get(
-            self.name.replace("_agent", ""), ""
-        ) or (result or {}).get("final_answer", "")
-        chunk_size = 4
-        for i in range(0, len(content), chunk_size):
-            yield content[i:i + chunk_size]
-            await asyncio.sleep(0.005)
+# ⚠️ 原来的 `astream` 已删除 (ADR-0004)。它做过的三件事没有一件是活的:
+#   1. LangGraph 对普通对象节点**只调 `__call__`** —— 探针脚本 (真实 StateGraph
+#      + astream_events) 实测 astream 从未被触发, 整段是死代码。
+#   2. 它的键推导 `name.replace("_agent", "")` 在 5 个产答案的 agent 里错 2 个。
+#   3. 兜底 `get("final_answer", "")` 里的 `final_answer` 键**全仓无人写入**
+#      (fusion 写的真键是 "final"), 即使被调用也永远不触发。
+#
+# 真流式来自 llm.py 的 `streaming=True` + astream_events 的 on_chat_model_stream,
+# 按**节点名**过滤 (ANSWER_STREAM_NODES)。保留"把已生成的答案按 4 字符切块 +
+# sleep 5ms"的模拟流式, 只会让人以为可以删掉 streaming=True。
 
     def log(self, message: str):
-        """统一日志输出"""
-        print(f"[Agent:{self.name}] {message}")
+        """统一日志输出
+
+        ⚠️ 走 logger 而非 print: Agent 的每一次调度都会打一行, 而 print
+        不受日志级别控制、无法被任何采集器收到。生产部署里这些行要么淹没在
+        stdout 里没人看, 要么在 DEBUG 关闭后仍然刷屏 —— 两种都让人无法
+        用"关掉日志"来降噪。
+        """
+        logger.info("[Agent:%s] %s", self.name, message)

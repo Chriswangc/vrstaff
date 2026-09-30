@@ -8,8 +8,6 @@
 
 import os
 import sys
-import pytest
-from unittest.mock import patch, MagicMock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -202,22 +200,12 @@ def test_compute_permitted_doc_ids_respects_security_level():
 # ============================================================
 # T4 ChromaDB where 下推 (检索阶段鉴权)
 # ============================================================
-
-def test_build_chroma_where_filter():
-    """检索前应构造 where 过滤: doc_id IN permitted_doc_ids"""
-    from app.permissions.retrieval_filter import build_chroma_where_filter
-    where = build_chroma_where_filter(
-        permitted_doc_ids=["d1", "d2", "d3"],
-    )
-    assert where == {"doc_id": {"$in": ["d1", "d2", "d3"]}}
-
-
-def test_build_chroma_where_filter_empty():
-    """permitted_doc_ids 为空时返回不允许任何文档的过滤器"""
-    from app.permissions.retrieval_filter import build_chroma_where_filter
-    where = build_chroma_where_filter(permitted_doc_ids=[])
-    # 空集合的 $in 应该匹配不到任何 doc
-    assert where == {"doc_id": {"$in": []}}
+#
+# ⚠️ 原 build_chroma_where_filter 的用例已删除。
+# 该函数是 test-only 死代码: 生产路径不调用它, where 构造内联在
+# graph_rag.hybrid_retrieve, 且内联版多了"空集直接 continue"的短路。
+# 下推行为改由 tests/test_permissions_semantics.py 直接打
+# hybrid_retrieve 断言（打的是生产真正执行的代码, 不是替身）。
 
 
 # ============================================================
@@ -257,23 +245,10 @@ def test_build_cypher_for_entity_source_doc_filter():
 # ============================================================
 # T6 二次兜底校验 (防御引擎绕过)
 # ============================================================
-
-def test_secondary_validation_drops_unauthorized_chunk():
-    """召回结果二次校验: 任何不在 permitted_doc_ids 的 chunk 必须丢弃"""
-    from app.permissions.retrieval_filter import secondary_validate_chunks
-
-    chunks = [
-        {"doc_id": "d1", "content": "ok"},
-        {"doc_id": "d_evil", "content": "leaked"},  # 不在白名单
-    ]
-    permitted = ["d1"]
-    validated = secondary_validate_chunks(chunks, permitted)
-    assert len(validated) == 1
-    assert validated[0]["doc_id"] == "d1"
-
-
-def test_secondary_validation_empty_chunks():
-    """空召回结果必须返回空, 不能抛异常"""
-    from app.permissions.retrieval_filter import secondary_validate_chunks
-    validated = secondary_validate_chunks([], ["d1"])
-    assert validated == []
+#
+# ⚠️ 原 secondary_validate_chunks 的用例已删除 —— 该函数同样是 test-only
+# 死代码, 且**语义是错的**: 它按 c.get("doc_id") 过滤, 依赖 metadata;
+# 而降级写入时 metadata 可能缺失(graph_rag 自己的注释就写了这一点),
+# 此时有权访问的 chunk 会被静默丢弃(假阴性)。
+# 生产实现从恒存在的分块 id 字符串取 owner, 不依赖 metadata。
+# 该行为的可执行定义见 tests/test_permissions_semantics.py。

@@ -81,8 +81,8 @@ def run() -> None:
 
     print("\n【2】门控结果")
     t = RAG_GATE_THRESHOLDS
-    print(f"  阈值: inj>{t['injection_max']}→丢  con>{t['contradicts_min']}→冲突  "
-          f"rel<{t['relevant_min']}→丢  evi>{t['evidence_min']}→证据")
+    print(f"  阈值: inj>{t['injection_max']}→丢  con>{t['contradicts_max']}→冲突  "
+          f"rel<{t['relevant_min']}→丢  evi>{t['evidence_max']}→证据")
     print()
     print(f"  {'段落':<18} {'路由':<22} 注入  矛盾  相关  证据")
     print("  " + "-" * 70)
@@ -98,9 +98,9 @@ def run() -> None:
     print("\n【3】⭐ 路由顺序: 两个调换即错的陷阱")
     trap = DEMO_GATE_ANSWERS[2]
     print(f"  段落 3「网关计费说明」 contradicts={trap['contradicts_query_premise']:.2f} "
-          f"> {t['contradicts_min']}")
+          f"> {t['contradicts_max']}")
     print(f"                 evidence  ={trap['contains_answer_evidence']:.2f} "
-          f"> {t['evidence_min']}   ← 证据分也够高!")
+          f"> {t['evidence_max']}   ← 证据分也够高!")
     print("  正确路由: conflicting_evidence")
     print("  若把 include 判定提到 contradicts 之前, 这段会进证据块 ——")
     print("  生成模型看不到这是'用户在假设错误'的信号, 会照着用户的错前提编下去。")

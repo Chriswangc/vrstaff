@@ -165,11 +165,15 @@ def test_end_to_end_troubleshoot_to_diagnostic_to_memory(monkeypatch):
     })
 
     # mock DiagnosticAgent.run() 直接返回报告
+    # ⚠️ 替身签名必须与生产构造调用一致: 生产是
+    #   DiagnosticAgent(permitted_doc_ids=state.get("permitted_doc_ids")),
+    #   零参 lambda 会在 troubleshoot 的 except Exception 里被吞成
+    #   "诊断模式启动失败", 表现为 run() 从未被调用 —— 假绿变假红, 很难归因。
     from app.agents import diagnostic as diag_module
     mock_diag = MagicMock()
     mock_diag.run.return_value = "## 诊断报告\n根因: 测试"
     mock_diag.waiting_for_user = False
-    monkeypatch.setattr(diag_module, "DiagnosticAgent", lambda: mock_diag)
+    monkeypatch.setattr(diag_module, "DiagnosticAgent", lambda **kw: mock_diag)
 
     state = {"messages": [HumanMessage(content="故障测试")], "intent": "troubleshoot"}
     result = agent(state)
@@ -178,3 +182,65 @@ def test_end_to_end_troubleshoot_to_diagnostic_to_memory(monkeypatch):
     mock_diag.run.assert_called_once_with("故障测试")
     # 验证: 报告进入 agent_outputs
     assert "诊断报告" in result["agent_outputs"]["troubleshoot"]
+
+
+def test_diagnosis_scope_is_forwarded_to_the_agent(monkeypatch):
+    """⭐ 检索范围必须从 state 一路传到 DiagnosticAgent (ADR-0001)。
+
+    为什么单独一条: 上面那条 E2E 用 `lambda **kw: mock_diag` 承接构造调用,
+    签名对得上就绿 —— 但**传没传 permitted_doc_ids 它根本看不见**。
+    而这条恰恰是本次修复的核心: 诊断路径曾经拿不到范围就干脆不过滤,
+    零权限用户因此拿到全量语料, 且结果被逐字拼进用户可见答案。
+    替身能接受新参数 ≠ 生产真的传了, 所以必须在这里显式断言。
+    """
+    from langchain_core.messages import HumanMessage
+
+    from app.agents.diagnostic import DiagnosticAgent
+    from app.agents.troubleshoot import TroubleshootingAgent
+
+    agent = TroubleshootingAgent()
+
+    from app.agents import troubleshoot as troubleshoot_module
+
+    monkeypatch.setattr(troubleshoot_module, "grounded_retrieve", lambda **kw: {
+        "merged": [], "has_results": False, "is_high_risk": True,
+        "context_text": "未找到相关上下文",
+        "vector_results": [], "bm25_results": [], "graph_results": [], "reranked": False,
+    })
+
+    captured = {}
+
+    class _SpyAgent:
+        def __init__(self, **kw):
+            captured.update(kw)
+
+        def run(self, msg):
+            return "## 诊断报告\n根因: 测试"
+
+        waiting_for_user = False
+
+    monkeypatch.setattr("app.agents.diagnostic.DiagnosticAgent", _SpyAgent)
+
+    # 零权限用户: [] 必须原样传下去, 不能变成 None(= 不过滤)
+    agent({
+        "messages": [HumanMessage(content="故障测试")],
+        "intent": "troubleshoot",
+        "permitted_doc_ids": [],
+    })
+    assert "permitted_doc_ids" in captured, "诊断 agent 没收到检索范围"
+    assert captured["permitted_doc_ids"] == [], (
+        "零权限被改写成了不过滤 —— 这正是本次修复的越权漏洞"
+    )
+
+    # 白名单同样原样传递
+    captured.clear()
+    agent({
+        "messages": [HumanMessage(content="故障测试")],
+        "intent": "troubleshoot",
+        "permitted_doc_ids": ["d1", "d2"],
+    })
+    assert captured["permitted_doc_ids"] == ["d1", "d2"]
+
+    # 确认生产构造签名确实接受该参数(防止上面断言的是替身而非生产)
+    import inspect
+    assert "permitted_doc_ids" in inspect.signature(DiagnosticAgent.__init__).parameters

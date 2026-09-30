@@ -22,10 +22,12 @@
 
 import json
 import asyncio
+import logging
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
+from app.domain.loader import get_profile
 from app.graph.state import create_initial_state
 from app.graph.router import get_graph
 from app.utils.security import mask_sensitive
@@ -47,56 +49,61 @@ class ChatRequest(BaseModel):
 
 
 # ============================================================
+# ⭐ 以下 4 张表全部由 DomainProfile 派生（app/domain/）
+# ============================================================
+# 此前它们是 4 份独立硬编码，且已与 safety.py / fusion.py / frontend 漂移。
+# 现在 profile 是唯一真相源: 换领域只需换一个 profile, 本文件不动。
+#
+# ⚠️ 下游契约不能变: 前端 ThinkingProcess / TraceRail 按这些 key 取值,
+#   test_sse_thinking_detail.py 也按 _AGENT_LABELS 的键逐个断言。
+#   所以这里是"从 profile 重建同样的表", 不是"改成新结构"。
+
+_DOMAIN = get_profile()
+
+# ============================================================
 # 意图 → 客服角色 映射（企业内部知识库，6 角色）
 # ============================================================
 ROLE_MAP = {
-    "knowledge":     {"name": "知识管家", "badge": "知", "color": "#2563eb"},
-    "business":      {"name": "业务专家", "badge": "业", "color": "#0891b2"},
-    "troubleshoot":  {"name": "IT工程师", "badge": "技", "color": "#059669"},
-    "claim":         {"name": "工单专员", "badge": "单", "color": "#d97706"},
-    "transfer":      {"name": "接线员",   "badge": "线", "color": "#dc2626"},
-    "general":       {"name": "小助手",   "badge": "助", "color": "#7c3aed"},
+    spec.id: {
+        "name": spec.role.name,
+        "badge": spec.role.badge,
+        "color": spec.role.color,
+    }
+    for spec in _DOMAIN.intents
 }
 
 
 # ============================================================
 # Agent 节点 → 展示步骤信息 映射
 # ============================================================
-STEP_INFO = {
-    "intent_recognition":   {"label": "意图识别", "desc": "分析您的问题类型"},
-    "entity_extraction":    {"label": "信息提取", "desc": "提取关键实体"},
-    "supervisor":           {"label": "智能调度", "desc": "选择最合适的专业 Agent"},
-    "knowledge_agent":      {"label": "知识检索", "desc": "检索系统文档与配置"},
-    "business_agent":       {"label": "业务分析", "desc": "检索业务流程文档"},
-    "troubleshooting":      {"label": "故障匹配", "desc": "匹配故障排查方案"},
-    "diagnostic_gate":      {"label": "取证补充", "desc": "诊断需要你补充信息"},
-    "claim_agent":          {"label": "工单处理", "desc": "匹配工单流程"},
-    "safety_compliance":    {"label": "安全审核", "desc": "合规与脱敏检查"},
-    "answer_fusion":        {"label": "组织回复", "desc": "整合并生成回答"},
-    "general_conversation": {"label": "对话处理", "desc": "理解并生成回复"},
+# ⚠️ 业务节点的步骤文案来自各 RoleSpec, 内核节点的来自 profile.steps
+STEP_INFO: dict[str, dict[str, str]] = {
+    node: {"label": label, "desc": desc}
+    for node, (label, desc) in _DOMAIN.steps.items()
 }
+for _spec in _DOMAIN.intents:
+    if _spec.node and _spec.role.step_label:
+        STEP_INFO.setdefault(
+            _spec.node,
+            {"label": _spec.role.step_label, "desc": _spec.role.step_desc},
+        )
 
 # a2a 调度: 节点名 → 展示用 Agent 名 (思考面板里显示"谁把活派给了谁")
 _AGENT_LABELS = {
-    "knowledge_agent": "知识管家",
-    "business_agent": "业务专家",
-    "troubleshooting": "IT 工程师",
-    "claim_agent": "工单专员",
+    spec.node: spec.role.agent_label
+    for spec in _DOMAIN.intents
+    if spec.node and spec.role.agent_label
+}
+_AGENT_LABELS.update({
     "direct": "调度器直答",
     "safety_compliance": "安全合规",
     "answer_fusion": "组织回复",
-}
+})
 
 # 产生"最终答案"的节点 (Phase 1 真流式): 只有这些节点内的 LLM token
 # 会实时推给前端。intent/entity 的 LLM 调用 (分类/抽取, 输出是元数据
 # 而非回答) 被排除, 避免意图 JSON 混进回答区。
-ANSWER_STREAM_NODES = {
-    "knowledge_agent",
-    "business_agent",
-    "troubleshooting",
-    "claim_agent",
-    "general_conversation",
-}
+ANSWER_STREAM_NODES = set(_DOMAIN.answer_stream_nodes)
 
 
 def _sse(event: dict) -> str:
@@ -122,8 +129,16 @@ def _build_step_payload(node_name: str, node_output: dict) -> dict:
     step_data: dict = {}
 
     if node_name == "intent_recognition":
+        intent_id = out.get("intent", "general")
         step_data = {
-            "intent": out.get("intent", "general"),
+            "intent": intent_id,
+            # ⭐ 意图的中文名与色系由**后端下发**: 前端此前有两份 INTENT_LABEL,
+            #   而它们对 troubleshoot 给出不同中文（"排障" vs "故障排查"）——
+            #   同一屏上两个面板对同一个意图显示不同名字, 用户以为系统不一致。
+            #   前端只保留兜底, 不再作为真相源。
+            "intent_label": (ROLE_MAP.get(intent_id) or {}).get("name", intent_id),
+            "intent_badge": (ROLE_MAP.get(intent_id) or {}).get("badge", ""),
+            "intent_color": (ROLE_MAP.get(intent_id) or {}).get("color", ""),
             # ⭐ 意图来源: 判定模型接管 还是 回落到 DeepSeek。
             #   这是整条链路最关键的一个可观测点 —— 判定层是"增强"不是"依赖"
             "source": out.get("intent_source", "deepseek"),
@@ -179,6 +194,14 @@ def _build_step_payload(node_name: str, node_output: dict) -> dict:
             "masked": checks.get("sensitive_masked", False),
             "transfer": checks.get("should_transfer", False),
         }
+        # ⭐ 受理组与触发原因随 step 一起下发: _stream_response 靠它们组装
+        #   transfer 事件, 不必再在这里维护第二张映射表 (见 TRANSFER_HANDOFF 注释)
+        _target = checks.get("transfer_target")
+        if _target:
+            step_data["transfer_target"] = _target
+        _reason = checks.get("transfer_reason")
+        if _reason:
+            step_data["transfer_reason"] = _reason
         # ⭐ 判定护栏 (只观测不阻断, 见 agents/safety.py)
         gr = checks.get("judgment_guardrail")
         if gr:
@@ -197,25 +220,39 @@ def _build_step_payload(node_name: str, node_output: dict) -> dict:
 #                          但答案其实已经是"已为您转交给…"
 #   只靠 role 会出现"角色显示知识管家、正文却说转交给知识管家"的错位,
 #   而且前端无从知道该播转交动画。
-TRANSFER_HANDOFF_TO = {
-    "knowledge": "IT 服务台",
-    "business": "业务运营组",
-    "troubleshoot": "IT 服务台",
-    "claim": "工单中心",
-    "general": "IT 服务台",
-    "transfer": "IT 服务台",
-}
+#
+# ⚠️⚠️ 受理组名**只有一个真相源**: agents/safety.py 的 TRANSFER_HANDOFF。
+#   此前这里另存了一张 TRANSFER_HANDOFF_TO 表, 与 safety 的那张漂移 ——
+#   正文明明写"已为您转交【IT 服务台（知识与权限支持）】", 卡片却显示"IT 服务台",
+#   用户看到两个不同的受理组, 而给任一张表加 intent 都会让另一张静默过期。
+#   现在 safety 已经把解析结果写进 safety_checks["transfer_target"],
+#   下游只读它 —— 加 intent 只改一处。
+def _transfer_payload(
+    intent: str,
+    reason: str = "",
+    target: str | None = None,
+) -> dict:
+    """
+    构造 transfer 事件负载 (前端据此渲染转交动画 + 角色切换)
 
+    target: safety 层已解析的受理组; 缺省时回落到本模块的兜底映射,
+    供"还没跑到 safety"的用户主动转人工路径使用。
+    """
+    key = intent or "general"
+    if not target:
+        from app.agents.safety import TRANSFER_HANDOFF
 
-def _transfer_payload(intent: str, reason: str = "") -> dict:
-    """构造 transfer 事件负载 (前端据此渲染转交动画 + 角色切换)"""
+        target = TRANSFER_HANDOFF.get(key, TRANSFER_HANDOFF["general"])
     return {
         "type": "transfer",
-        "to_agent": TRANSFER_HANDOFF_TO.get(intent or "general", "IT 服务台"),
-        "from_role": ROLE_MAP.get(intent or "general", ROLE_MAP["general"])["name"],
+        "to_agent": target,
+        "from_role": ROLE_MAP.get(key, ROLE_MAP["general"])["name"],
         "reason": reason,
-        "hotline": "6000",
-        "hours": "工作时间 9:00-18:00",
+        # ⭐ 热线/工时来自 profile —— 此前这里是第 2 份副本
+        #   (本函数上方的注释自己就承认是双源), 与 safety/fusion/frontend
+        #   共 4 份, 且已经漂移。改热线只改 profile 一个地方。
+        "hotline": _DOMAIN.transfer.hotline,
+        "hours": _DOMAIN.transfer.hours,
     }
 
 
@@ -369,18 +406,13 @@ async def _stream_response(
     if user is not None:
         try:
             from app.permissions.retrieval_filter import compute_permitted_doc_ids
+            from app.permissions.row_adapter import to_checkable_doc
             from app.ingestion.ingest import list_documents as _list_docs
             all_docs = _list_docs()
+            # 投影由 permissions.row_adapter 独占(ADR-0003): doc_status→status
+            # 的重命名曾在 5 处逐字手写, 漏改任一处的后果是"草稿静默变可见"。
             docs_for_perm = [
-                {
-                    "id": d["id"],
-                    "author_id": d.get("author_id"),
-                    "team_id": d.get("team_id", "team_default"),
-                    "is_public": bool(d.get("is_public", 1)),
-                    "status": d.get("doc_status", "published"),
-                    "read_deny_user": _safe_json_list(d.get("read_deny_user", "[]")),
-                    "security_level": d.get("security_level", "public"),
-                }
+                to_checkable_doc(d, context="api/chat.py:permitted_doc_ids")
                 for d in all_docs
             ]
             user_dict = {
@@ -432,8 +464,24 @@ async def _stream_response(
 
         # ---- Phase 3 HITL: 会话挂起中 → Command(resume) 恢复执行 ----
         resume_mode = False
+        # 跨轮记忆: 从 checkpoint 读回上一轮的 unresolved_count / turn_count。
+        # ⚠️ 之前 turn_count 恒为 1、unresolved_count 恒为 0 —— 计数器从来没被
+        #   写进过 state, 于是"连续 N 轮未解决 → 转人工"是一条走不到的死分支。
+        #   跨轮的记忆载体是 checkpointer(thread_id=conversation_id), 不是内存:
+        #   每轮 create_initial_state 都会造一个全新的 state, 不回读就等于清零。
+        _prev_unresolved = 0
+        _prev_turn = 0
         if _has_checkpointer:
             snapshot = await graph.aget_state(langgraph_config)
+            _values = getattr(snapshot, "values", None) or {}
+            try:
+                _prev_unresolved = int(_values.get("unresolved_count") or 0)
+            except (TypeError, ValueError):
+                _prev_unresolved = 0
+            try:
+                _prev_turn = int(_values.get("turn_count") or 0)
+            except (TypeError, ValueError):
+                _prev_turn = 0
             pending_interrupt = None
             if getattr(snapshot, "next", None):  # 有未完成的节点 → 图挂起中
                 for task in (snapshot.tasks or []):
@@ -452,7 +500,8 @@ async def _stream_response(
             state = create_initial_state(
                 user_message=message,
                 conversation_id=conversation_id,
-                turn_count=1,
+                turn_count=_prev_turn + 1,
+                unresolved_count=_prev_unresolved,
                 user_id=user.id if user else "",
                 user_roles=list(user.roles) if user else [],
                 team_id=user.team_id or "" if user else "",
@@ -477,9 +526,19 @@ async def _stream_response(
         role_info = ROLE_MAP["general"]
         streamed_parts: list[str] = []  # 已实时推送的 token (Phase 1 真流式)
         sources_acc: list[dict] = []    # 引用溯源 (Phase 4): 检索 chunk 来源
-        # 最近一次 intent —— safety 触发转人工时要按原始意图决定转给哪个组,
-        # 且 intent 节点先于 safety 执行, 所以这里能取到
+        # 最近一次 intent —— safety 触发转人工时要按原始意图决定转给哪个组。
+        # ⚠️ HITL 恢复轮必须从 checkpoint 回填: resume 时图从被打断的
+        #    diagnostic_gate 继续, intent_recognition **不会重跑**, 只等它赋值
+        #    会永远拿到空串 —— 于是转交卡片渲染成"小助手 → IT 服务台"(角色是错的)
+        #    且 reason 为空, 而界面上的角色其实是 IT工程师, 两者互相矛盾。
         _last_intent = ""
+        if _has_checkpointer and resume_mode:
+            try:
+                _snap = await graph.aget_state(langgraph_config)
+                _last_intent = ((getattr(_snap, "values", None) or {}).get("intent") or "")
+            except Exception:
+                # 回填失败不该阻断整条流, 退化成"按 general 受理"即可
+                _last_intent = ""
 
         # 1. 思考开始
         yield _sse({"type": "thinking_start"})
@@ -512,13 +571,31 @@ async def _stream_response(
 
             # Phase 4 引用溯源: 检索节点的 merged 带来源元数据 → 收集
             retrieval = (node_output or {}).get("retrieval_results") or {}
-            for item in (retrieval.get("merged") or [])[:5]:
-                if not item.get("content"):
-                    continue
+            merged_items = [
+                it for it in (retrieval.get("merged") or [])[:5]
+                if (it or {}).get("content")
+            ]
+            # ⭐ 文件名回查: 存量 chunk 的 metadata.doc_name 是 None (实测),
+            #   所以按 doc_id 查一次 documents 表补名。查不到才回落来源标签。
+            _names = _resolve_doc_names([it.get("doc_id") or "" for it in merged_items])
+            for item in merged_items:
+                # ⚠️ `(item.get(...) or ...)`: 键存在但值为 None 时 get 的默认值
+                #   不生效 (约定 #11.2), 下面 round(float(...)) 会直接抛。
+                # ⭐ title 回退顺序: 文档名(回查) > metadata 名 > 来源标签。
+                #   原实现是 `item.get("title") or item.get("source")`, 而 merged
+                #   里**没有 title 字段**(实测), 于是每条来源都显示成 "bm25"/"doc",
+                #   引用溯源等于没有溯源。
+                _doc_id = item.get("doc_id") or ""
+                _doc_name = (
+                    _names.get(_doc_id)
+                    or (item.get("doc_name") or "").strip()
+                )
                 sources_acc.append({
-                    "title": (item.get("title") or item.get("source") or "知识片段")[:80],
+                    "title": (_doc_name or item.get("title") or item.get("source") or "知识片段")[:80],
                     "source": item.get("source") or "",
                     "score": round(float(item.get("score") or item.get("rerank_score") or 0), 4),
+                    # 跳转所需: 归属文档 id (FAQ/图谱/外部源为空 → 前端不渲染链接)
+                    "doc_id": _doc_id,
                 })
 
             # 意图识别 → 推送角色
@@ -533,6 +610,18 @@ async def _stream_response(
                     "color": role_info["color"],
                 })
 
+                # ⭐ 用户**主动**要求人工 (intent=transfer) 也要下发 transfer 事件。
+                #   这条路径按 supervisor 的路由直达 answer_fusion, **不经过
+                #   safety_compliance**, 所以安全层永远不会触发 transfer 事件 ——
+                #   结果是"用户自己说要人工"这种最常见的情况反而拿不到转交卡片、
+                #   拿不到热线按钮, 只得到一段模板文案。而 safety 触发的那种
+                #   (用户压根没要求) 却有完整卡片: 恰好反了。
+                if intent == "transfer":
+                    yield _sse({
+                        **_transfer_payload(intent, reason="用户主动要求人工"),
+                        "conversation_id": conversation_id,
+                    })
+
             # 答案融合 → 提取最终回答
             elif node_name == "answer_fusion":
                 # ⚠️ 必须 `(node_output.get("agent_outputs") or {})`:
@@ -546,9 +635,14 @@ async def _stream_response(
 
             # ⭐ safety 触发转人工 → 下发 transfer 事件 (前端播动画 + 切角色)
             if node_name == "safety_compliance" and step_data.get("transfer"):
+                # ⚠️ 受理组与原因都来自 safety 层 (唯一真相源), 不在这里推断:
+                #   此前 reason 写死成 "高风险拒答 / 连续未解决" 并用 `_last_intent`
+                #   的真值当条件, 于是恢复轮(HITL)永远 reason="" —— 而转交卡片的
+                #   全部价值就在于告诉用户"为什么转、下一步做什么"。
                 transfer_acc = _transfer_payload(
                     _last_intent,
-                    reason="高风险拒答 / 连续未解决" if _last_intent else "",
+                    reason=step_data.get("transfer_reason", ""),
+                    target=step_data.get("transfer_target"),
                 )
                 role_info = ROLE_MAP["transfer"]
                 yield _sse({
@@ -717,13 +811,64 @@ async def _stream_error(message: str):
     yield _sse({"type": "error", "message": message})
 
 
-def _safe_json_list(s) -> list:
-    """安全解析 JSON list 字符串 (read_deny_user)."""
-    import json as _json
-    if not s:
-        return []
-    try:
-        v = _json.loads(s)
-        return v if isinstance(v, list) else []
-    except (ValueError, TypeError):
-        return []
+# ============================================================
+# doc_id → 文档名 回查 (引用来源标题兜底)
+# ============================================================
+# ⚠️ 为什么需要回查而不是直接用 metadata.doc_name:
+#   实测存量数据的 chunk metadata 里 **doc_name 是 None** (老版本导入时
+#   没写这个字段), 于是来源标题会退化成 "doc"/"bm25" 这种技术标签,
+#   用户看到的是"点得动但不知道点去哪"。
+#   documents 表是文档名的事实源, 按 doc_id 回查一次即可补上。
+#
+# 带 TTL 缓存: 同一会话的 5 条来源会查 5 次, 而文档列表很少变。
+# 缓存只是省开销, 查不到/查失败一律回落到调用方的默认值, 不影响主链路。
+_DOC_NAME_CACHE: dict[str, str] = {}
+_DOC_NAME_CACHE_TS = 0.0
+_DOC_NAME_TTL_SECONDS = 60.0
+
+
+def _resolve_doc_names(doc_ids: list[str]) -> dict[str, str]:
+    """
+    doc_id 集合 → {doc_id: 文件名}。
+
+    查不到就**不返回该 key** (而不是返回空串): 调用方据此判断"没有名字",
+    从而回落到来源标签 —— 空串会让 `or` 链把空串当成有效值吞掉。
+    """
+    global _DOC_NAME_CACHE_TS
+    import time as _time
+
+    wanted = [d for d in dict.fromkeys(doc_ids) if d]
+    if not wanted:
+        return {}
+
+    now = _time.time()
+    if now - _DOC_NAME_CACHE_TS > _DOC_NAME_TTL_SECONDS:
+        _DOC_NAME_CACHE.clear()
+        _DOC_NAME_CACHE_TS = now
+
+    missing = [d for d in wanted if d not in _DOC_NAME_CACHE]
+    if missing:
+        try:
+            from app.ingestion.ingest import list_documents as _list_docs
+            for doc in _list_docs():
+                did = doc.get("id")
+                if did:
+                    _DOC_NAME_CACHE[did] = doc.get("name") or ""
+        except Exception as e:
+            # ⚠️ 静默降级: 文件名只是展示, 查不到不该影响回答/引用溯源
+            #   整体 (约定 #14: 部分可用优于整体不可用)。
+            logging.getLogger(__name__).debug(
+                "[chat] 回查文档名失败(降级为来源标签): %s", type(e).__name__)
+
+    return {
+        d: _DOC_NAME_CACHE[d]
+        for d in wanted
+        if d in _DOC_NAME_CACHE and _DOC_NAME_CACHE[d]
+    }
+
+
+# ⚠️ 原来的 `_safe_json_list` 已删除: 它与 graph.py / documents.py 的两份实现
+#   逐字相同, 5 份实现散在 API 层。读取侧统一收进
+#   permissions.row_adapter.parse_id_list —— 严格解析 + 非法值记 warning,
+#   因为 read_deny_user 是**黑名单**, 解析失败返回 [] 等于"不拦任何人"。
+#   见 docs/adr/0003-document-row-projection.md

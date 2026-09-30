@@ -7,33 +7,45 @@
 """
 
 import json
+import logging
 import sqlite3
 import uuid
 from datetime import datetime, timezone
-from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from app.api.deps import UserContext, get_current_user, require_permission
 from app.config import settings
-from app.api.deps import get_current_user, require_permission, UserContext
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/extensions", tags=["extensions"])
 
 
 class ExtensionCreate(BaseModel):
+    """
+    新建 / 更新扩展源的请求体。
+
+    ⚠️ 字段**必须是 Optional 且默认 None**, 不能给非 None 默认值:
+    同名 POST 走的是 upsert 分支 (写 UPDATE), 所以"没传的字段"必须能被
+    区分于"传了默认值"。若 `enabled` 默认 True、`config` 默认 {}、
+    `description` 默认 "", 那么一个只想改描述的 POST 会顺手把
+    **被禁用的源重新启用**、把它的 config 覆盖成空 —— 源重新开始
+    被每次检索调用, 且带着空配置。
+    """
     name: str = Field(..., min_length=1, max_length=128)
-    description: str = ""
-    type: str = Field(..., pattern="^(mcp|api|weknora)$")
-    config: dict = Field(default_factory=dict)
-    enabled: bool = True
+    description: str | None = None
+    type: str | None = Field(None, pattern="^(mcp|api|weknora)$")
+    config: dict | None = None
+    enabled: bool | None = None
 
 
 class ExtensionUpdate(BaseModel):
-    name: Optional[str] = None
-    description: Optional[str] = None
-    config: Optional[dict] = None
-    enabled: Optional[bool] = None
+    name: str | None = None
+    description: str | None = None
+    config: dict | None = None
+    enabled: bool | None = None
 
 
 class ExtensionTestRequest(BaseModel):
@@ -72,6 +84,26 @@ def _ensure_extensions_table():
                 updated_at TEXT NOT NULL
             )
         """)
+        # ⚠️ 写入侧去重不能只靠应用层的 "SELECT ... LIMIT 1 然后 UPDATE":
+        #   那是 TOCTOU —— 两个并发 POST(双击/重试) 之间仍会各插一行,
+        #   而 list_enabled() 的读侧去重只保证"不重复调用", 保证不了数据不脏。
+        #   UNIQUE 约束才是数据库级的最后一道闸。
+        try:
+            conn.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_extensions_name ON extensions(name)"
+            )
+        except sqlite3.IntegrityError:
+            # 存量脏数据里有同名行(实测 93 行 / 仅 5 个 name) → 建索引失败。
+            # 此时退化成"读侧去重 + 写侧 upsert"的应用层方案, 功能不受影响,
+            # 但必须报出来: 否则没人知道库里还有重复行, 也无从判断何时能清理。
+            dup = conn.execute(
+                "SELECT name, COUNT(*) c FROM extensions GROUP BY name HAVING c > 1"
+            ).fetchall()
+            logger.warning(
+                "[extensions] name 唯一索引创建失败: 库中仍有 %d 个同名扩展源 "
+                "(如 %s)。读侧已去重, 功能正常; 清理重复行后可自动建立约束。",
+                len(dup), ", ".join(str(r[0]) for r in dup[:3]),
+            )
         now = datetime.now(timezone.utc).isoformat()
         conn.execute("""
             INSERT OR IGNORE INTO extensions
@@ -94,15 +126,44 @@ def _row_to_ext(row) -> Extension:
     )
 
 
+def _dedup_by_name(rows) -> list:
+    """
+    按 name 去重, **保留最近修改过的那条**。
+
+    ⚠️ 顺序敏感: 必须先按 updated_at DESC 排序再"每个 name 只留第一条"。
+    随便留哪条都不行 —— 重复行里最新配置才代表用户当前意图, 而"最早那条"
+    会让用户编辑保存后看不到效果(读侧返回的根本不是他改的那一行)。
+
+    SQLite 在 DESC 排序下把 NULL 排到最后, 所以 updated_at 缺失的脏数据
+    会正确地让位给有时间的行。
+    """
+    seen: set[str] = set()
+    unique: list = []
+    for r in rows:
+        name = r[1]
+        if name in seen:
+            continue
+        seen.add(name)
+        unique.append(r)
+    return unique
+
+
 def list_all():
+    """
+    列出所有扩展源 (UI + 状态汇总用)。
+
+    ⚠️ 同样要去重: 库里可能有历史遗留的同名行(实测 93 行 / 仅 5 个 name)。
+    不去重的话, 用户在列表里会看到 13 条一模一样的源, 分不清哪条才是
+    真正生效的那条 —— 点开编辑也会编辑到一条读侧永远不会返回的行。
+    """
     _ensure_extensions_table()
     conn = _conn()
     try:
         rows = conn.execute(
             "SELECT id, name, description, type, config, enabled, status, created_at, updated_at "
-            "FROM extensions ORDER BY created_at DESC"
+            "FROM extensions ORDER BY updated_at DESC, created_at DESC"
         ).fetchall()
-        return [_row_to_ext(r) for r in rows]
+        return [_row_to_ext(r) for r in _dedup_by_name(rows)]
     finally:
         conn.close()
 
@@ -111,19 +172,19 @@ def list_enabled():
     """
     RAG 检索内部调用: 仅返回已启用扩展源.
 
-    ⚠️ 必须按 name 去重 (取最早一条):
+    ⚠️ 必须按 name 去重 (取最近修改过的那条):
     历史版本对 name 没有唯一性约束, 重复提交会不断追加行 —— 本机实测
     93 行 / 仅 5 个不同 name。不去重的话, 每次检索会把同一个源重复调用
     十几遍: 变慢、日志刷屏、外部 API 配额被白白消耗。
-    写入侧已改成同名 upsert, 这里再去重是为了**存量脏数据也能立刻受益** ——
-    只修写入的话, 老库要等用户手工清理才会好转。
+    写入侧已改成同名 upsert + UNIQUE 索引, 这里再去重是为了**存量脏数据
+    也能立刻受益** —— 只修写入的话, 老库要等用户手工清理才会好转。
     """
     _ensure_extensions_table()
     conn = _conn()
     try:
-        # ⚠️ 这里的 _conn() **不设 row_factory** (返回 tuple), 而下面按 r["name"]
-        # 取值会 TypeError → 整个 list_enabled 抛异常 → 五路检索的扩展源路
-        # 彻底失效。所以必须按下标访问, 不能用 _row_to_ext 之外的列名写法。
+        # ⚠️ 这里的 _conn() **不设 row_factory** (返回 tuple), 所以按 r[1] 取列名。
+        # 写成 r["name"] 会 TypeError → 整个 list_enabled 抛异常 → 五路检索的
+        # 扩展源路彻底失效。
         #
         # (别改成给 _conn() 加 row_factory: 它被本模块所有函数共用, 一改就波及
         #  全部调用点, 属于超出本次修复范围的行为变更。)
@@ -131,17 +192,7 @@ def list_enabled():
             "SELECT id, name, description, type, config, enabled, status, created_at, updated_at "
             "FROM extensions WHERE enabled=1 ORDER BY updated_at DESC, created_at DESC"
         ).fetchall()
-        seen: set[str] = set()
-        unique: list = []
-        for r in rows:
-            # 按 updated_at 倒序遍历, 每个 name 只留第一条 = **最近修改过的那份**。
-            # 去重不是随便留哪条都行: 重复行里最新配置才代表用户当前意图。
-            name = r[1]
-            if name in seen:
-                continue
-            seen.add(name)
-            unique.append(_row_to_ext(r))
-        return unique
+        return [_row_to_ext(r) for r in _dedup_by_name(rows)]
     finally:
         conn.close()
 
@@ -182,40 +233,73 @@ def create_extension(
 
     同名视为"用户想改这个源", 而不是"想再建一个" —— 这也符合 PUT 语义,
     用户不需要先查一遍列表才知道能不能 POST。
+
+    ⚠️ upsert 分支只写**调用方真的传了**的字段。字段若带非 None 默认值,
+    一个只想改描述的 POST 会顺手把被禁用的源重新启用、把 config 覆盖成空 ——
+    源重新开始被每次检索调用, 且带着空配置。这比改动前(POST 总是新建行、
+    不动存量)严格更差。
     """
     _ensure_extensions_table()
     now = datetime.now(timezone.utc).isoformat()
     conn = _conn()
     try:
+        # ⚠️ 必须与 list_enabled() 的去重键**完全一致**
+        #   (updated_at DESC, created_at DESC 取第一条)。
+        #   曾经这里按 created_at ASC 取最早那条, 而读侧保留最新的那条 ——
+        #   于是"用户编辑了一条陈旧重复行"会更新到读侧根本不会返回的那一行,
+        #   表现为"保存成功但没生效", 且没有任何报错。
         existing = conn.execute(
-            "SELECT id FROM extensions WHERE name = ? ORDER BY created_at ASC LIMIT 1",
+            "SELECT id FROM extensions WHERE name = ? "
+            "ORDER BY updated_at DESC, created_at DESC LIMIT 1",
             (req.name,),
         ).fetchone()
         if existing:
             # 下标 0 = id, 与 _row_to_ext 的取值方式一致 (_conn() 不设 row_factory)
             ext_id = existing[0]
+            # 只写调用方显式传了的字段; 其余保持原值
+            updates: dict = {}
+            if req.description is not None:
+                updates["description"] = req.description
+            if req.type is not None:
+                updates["type"] = req.type
+            if req.config is not None:
+                updates["config"] = json.dumps(req.config, ensure_ascii=False)
+            if req.enabled is not None:
+                updates["enabled"] = 1 if req.enabled else 0
+                # status 只在显式给了 enabled 时才跟着变 ——
+                # 否则一次"只改描述"的 POST 会把一个已停用的源重新标成 active
+                updates["status"] = "active" if req.enabled else "inactive"
+            if not updates:
+                # 一个字段都没传 → 什么都不该改 (否则会把现有配置清空)
+                return {"id": ext_id, "ok": True, "updated": False, "fields": []}
+            updates["updated_at"] = now
+            set_clause = ", ".join(f"{k}=?" for k in updates)
             conn.execute(
-                "UPDATE extensions SET description = ?, type = ?, config = ?, "
-                "enabled = ?, status = 'active', updated_at = ? WHERE id = ?",
-                (req.description, req.type,
-                 json.dumps(req.config, ensure_ascii=False),
-                 1 if req.enabled else 0, now, ext_id),
+                f"UPDATE extensions SET {set_clause} WHERE id=?",
+                (*updates.values(), ext_id),
             )
             conn.commit()
-            return {"id": ext_id, "ok": True, "updated": True}
+            return {
+                "id": ext_id,
+                "ok": True,
+                "updated": True,
+                "fields": sorted(updates.keys()),
+            }
 
+        # 新建分支: 这里才能用默认值 (调用方确实没提供过)
         ext_id = f"ext_{uuid.uuid4().hex[:12]}"
         conn.execute(
             "INSERT INTO extensions (id, name, description, type, config, enabled, status, created_at, updated_at) "
             "VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?)",
-            (ext_id, req.name, req.description, req.type,
-             json.dumps(req.config, ensure_ascii=False), 1 if req.enabled else 0,
+            (ext_id, req.name, req.description or "", req.type or "api",
+             json.dumps(req.config or {}, ensure_ascii=False),
+             1 if (req.enabled is None or req.enabled) else 0,
              now, now),
         )
         conn.commit()
     finally:
         conn.close()
-    return {"id": ext_id, "ok": True, "updated": False}
+    return {"id": ext_id, "ok": True, "updated": False, "fields": []}
 
 
 @router.put("/{ext_id}", response_model=dict)

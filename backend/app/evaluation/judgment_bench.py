@@ -117,14 +117,26 @@ def self_check(cases: list[dict]) -> dict:
 # ============================================================
 
 
-def run_decision_side(cases: list[dict], run: int = 0) -> list[dict]:
+def run_decision_side(cases: list[dict], run: int = 0, force_offline: bool = False) -> list[dict]:
     """
     对每条金标问一次判定模型。ask() 内部已降级, 拿不到就是 None。
 
     `run` 只是给行打上轮次标记, 供 --repeat 的稳定性统计按题对齐多轮结果;
     单轮调用默认 0, 与改造前的行为逐字节一致。
+
+    ⚠️ `force_offline`: --replay 声称"离线回放", 但 DecisionClient.ask 里
+    `offline` 只是**优先**读 fixture, fixture 缺失且有 key 时会真的发 HTTP ——
+    于是"离线"跑出了计费请求, 而且结果混进了实时模型输出, 与录制时的
+    基线不可比(A/B 结论就此失去意义)。回放模式必须显式关掉网络。
     """
-    client = get_decision_client()
+    if force_offline:
+        # 绕过全局单例, 用一个强制离线的实例 —— 单例可能已被别处按
+        # offline=False 构造过, 直接改它的属性会污染同进程的其他调用方
+        from app.utils.decision_client import DecisionClient
+
+        client = DecisionClient(offline=True)
+    else:
+        client = get_decision_client()
     out: list[dict] = []
     for case in cases:
         question = case.get("question", "")
@@ -837,9 +849,13 @@ def main() -> None:
 
     runs: list[list[dict]] = []
     if args.live or args.replay:
+        # --replay 必须真离线: 否则 fixture 缺失时会静默发出计费请求,
+        # 且混入实时模型输出, 让回放结果与录制时的基线不可比
+        force_offline = (mode == "replay")
         for i in range(repeat):
-            print(f"[bench] 判定侧 第 {i + 1}/{repeat} 轮 ...")
-            runs.append(run_decision_side(cases, run=i))
+            print(f"[bench] 判定侧 第 {i + 1}/{repeat} 轮 "
+                  f"({'强制离线' if force_offline else '实时调用'}) ...")
+            runs.append(run_decision_side(cases, run=i, force_offline=force_offline))
     decision_rows = runs[0] if runs else None
 
     baseline_rows = None

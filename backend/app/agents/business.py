@@ -42,6 +42,7 @@ class BusinessAgent(BaseAgent):
     """业务专家 Agent"""
 
     name = "business_agent"
+    output_key = "business"
     description = "业务流程/规则咨询"
 
     def __call__(self, state: AgentState) -> dict:
@@ -54,7 +55,10 @@ class BusinessAgent(BaseAgent):
             question=user_message,
             linked_entities=entities,
             top_k=5,
-            permitted_doc_ids=state.get("permitted_doc_ids") or None,
+            # ⚠️ 不能 `or None`: [] = 零权限, None = 不过滤。
+            # 改写后零权限用户会拿到全量语料（越权且无告警）。
+            # 三态见 tests/test_permissions_semantics.py
+            permitted_doc_ids=state.get("permitted_doc_ids"),
             user_id=state.get("user_id") or None,
             user_roles=state.get("user_roles") or None,
         )

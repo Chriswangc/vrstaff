@@ -40,6 +40,7 @@ class ClaimAgent(BaseAgent):
     """工单专员 Agent"""
 
     name = "claim_agent"
+    output_key = "claim"
     description = "工单提交/进度/升级/催办"
 
     def __call__(self, state: AgentState) -> dict:
@@ -52,7 +53,10 @@ class ClaimAgent(BaseAgent):
             question=user_message,
             linked_entities=entities,
             top_k=5,
-            permitted_doc_ids=state.get("permitted_doc_ids") or None,
+            # ⚠️ 不能 `or None`: [] = 零权限, None = 不过滤。
+            # 改写后零权限用户会拿到全量语料（越权且无告警）。
+            # 三态见 tests/test_permissions_semantics.py
+            permitted_doc_ids=state.get("permitted_doc_ids"),
             user_id=state.get("user_id") or None,
             user_roles=state.get("user_roles") or None,
         )

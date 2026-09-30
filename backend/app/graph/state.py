@@ -104,7 +104,15 @@ class AgentState(TypedDict):
     # user_id: 用于黑名单 JSON 排除 (read_deny_user)
     # user_roles: 当前用户角色 (admin bypass 可见性检查)
     # team_id: 同团队可见性
-    # permitted_doc_ids: 业务层预算的 doc_id 白名单 (None=不过滤)
+    # permitted_doc_ids: 业务层预算的 doc_id 白名单
+    #   ⚠️ 本 state 里**永远是 list, 不存在 None**: 类型声明是 list[str],
+    #     create_initial_state 也把 None 归一成 [], 且 chat.py 只会赋
+    #     compute_permitted_doc_ids 的返回值(恒为 list)。
+    #     "None=不过滤" 只存在于 hybrid_retrieve 的**入参**边界上, 唯一合法
+    #     来源是无权限上下文的内部调用(见 tools/registry.py 的 search_knowledge_tool)。
+    #     别在本 state 里引入 None: 业务 Agent 一旦 `or None`, 零权限用户([] )
+    #     会被改写成"不过滤", 反而拿到全量语料(越权)。
+    #     可执行定义见 tests/test_permissions_semantics.py
     user_id: str
     user_roles: list[str]
     team_id: str

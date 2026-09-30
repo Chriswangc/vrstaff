@@ -28,6 +28,9 @@ LangChain/LangGraph 抽象映射:
   - merge_answer: LLM 综合多个答案
   - LangChain Runnable: 检索链路可组合
 ================================================================
+
+运行方式:
+  python -m app.learn.l4_advanced.l4_02_multi_hop_retrieval
 """
 
 from typing import List

@@ -31,6 +31,9 @@ LangChain/LangGraph 抽象映射:
   - 注: 本模块演示"如何把现有解析器包装为 LangChain 兼容 Loader"
      → 学习价值: 跨项目移植、企业代码平滑接入 LangChain 生态
 ================================================================
+
+运行方式:
+  python -m app.learn.l1_langchain_basics.l1_06_custom_document_loader
 """
 
 from datetime import datetime

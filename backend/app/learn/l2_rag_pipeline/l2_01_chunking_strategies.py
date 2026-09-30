@@ -31,6 +31,9 @@ LangChain/LangGraph 抽象映射:
   - SemanticChunker: LangChain 实验性语义切片器(基于 embedder)
   - 注: 本模块自己实现简化版本(避免硬依赖 LangChain 实验包),展示核心思想
 ================================================================
+
+运行方式:
+  python -m app.learn.l2_rag_pipeline.l2_01_chunking_strategies
 """
 
 import re

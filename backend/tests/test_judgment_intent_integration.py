@@ -31,15 +31,36 @@ class TestFlagsDefaultOff:
             assert getattr(fresh, flag) is False, f"{flag} 必须默认关闭"
 
     def test_goldenset_intent_contract_unchanged(self):
-        """判定层的 criteria 闭集必须与现有 Literal 严格一致"""
+        """意图闭集在**三层**严格一致: profile / 判定闭集 / 判定 criteria
+
+        ⚠️ 这条断言的形态在 PR-3 变过。此前闭集的真相源是 intent.py 的
+        ``Literal[...]``，判定层拿 ``typing.get_args`` 去比对它。
+        泛化之后意图变成 DomainProfile 的运行时数据（Literal 降级为 str）,
+        真相源换成了 profile —— 若继续比对 Literal，get_args(str) 返回空集,
+        这条测试会**静默失去意义**（set() == set() 恒成立）。
+
+        所以现在的契约是: 抽取 schema 接受任意 str，但**运行期**必须由
+        profile 收敛；判定层认可的闭集与 profile 必须逐字相同。
+        """
         import typing
 
-        from app.agents.intent import IntentResult
+        from app.agents.intent import IntentResult, VALID_INTENTS
         from app.agents.judgment import intent as j_intent
+        from app.domain.loader import get_profile
 
-        literal = set(typing.get_args(IntentResult.__annotations__["intent"]))
-        assert literal == j_intent.VALID_INTENTS
-        assert set(j_intent.INTENT_CRITERIA) == literal
+        # schema 不再钉死闭集（Literal → str）
+        assert IntentResult.__annotations__["intent"] is str, (
+            "意图字段应当是 str（领域配置移到 profile），"
+            "若改回 Literal，profile 就不是唯一真相源了"
+        )
+
+        profile = get_profile()
+        # 判定层闭集 / criteria 键 / 运行期白名单 三者必须与 profile 一致
+        assert j_intent.VALID_INTENTS == frozenset(profile.intent_ids)
+        assert set(j_intent.INTENT_CRITERIA) == set(profile.intent_ids)
+        assert VALID_INTENTS == j_intent.VALID_INTENTS
+        # 且每条 criteria 非空 —— 空 criteria 会让判定模型无从下手
+        assert all(c for c in j_intent.INTENT_CRITERIA.values())
 
 
 class TestIntentNodeUnchanged:
@@ -72,13 +93,33 @@ class TestIntentNodeUnchanged:
         ]
         assert decision_returns, "判定接管分支应返回 intent_source"
 
-        # 兜底的 DeepSeek 返回仍然只有 intent (不能被顺手改了返回结构)
-        plain_intent_returns = [
+        # 兜底的 DeepSeek 返回必须**仍带** intent_confidence / intent_source /
+        # intent_probabilities —— 丢 confidence 会让前端思考面板恒显示 0.0,
+        # 看起来像"模型没把握", 而日志里明明是 0.95。
+        #
+        # ⚠️ 原来这条断言找的是"只返回 {intent} 的那条 return", 而全模块里
+        # 唯一符合的是**空消息守卫**(intent.py 的 `return {"intent": "general"}`)——
+        # 也就是说它守的其实是另一条路径, DeepSeek 分支被删掉它照样绿。
+        # 现在改为按 intent_source 的取值精确定位 DeepSeek 分支。
+        deepseek_returns = [
             n for n in ast.walk(method)
             if isinstance(n, ast.Return) and isinstance(n.value, ast.Dict)
-            and [k.value for k in n.value.keys if isinstance(k, ast.Constant)] == ["intent"]
+            and any(
+                isinstance(k, ast.Constant)
+                and k.value == "intent_source"
+                and isinstance(n.value.values[k_index], ast.Constant)
+                and str(n.value.values[k_index].value).startswith("deepseek")
+                for k_index, k in enumerate(n.value.keys)
+            )
         ]
-        assert plain_intent_returns, "DeepSeek 兜底路径的返回结构应保持 {intent} 不变"
+        assert deepseek_returns, (
+            "DeepSeek 兜底分支应返回 intent_source (deepseek / deepseek_fallback)"
+        )
+        for ret in deepseek_returns:
+            keys = {k.value for k in ret.value.keys if isinstance(k, ast.Constant)}
+            assert "intent_confidence" in keys, (
+                "DeepSeek 分支丢了 intent_confidence → 面板恒显示 0.0"
+            )
 
     def test_judgment_gate_precedes_deepseek_call(self):
         """判定分支必须在 get_llm() 之前 return, 否则省不掉那次 LLM 调用"""
@@ -122,6 +163,65 @@ class TestRagGateOrdering:
         rerank_idx = src.index("reranker.rerank(")
         gate_idx = src.index("judgment_gate.gate_passages")
         assert gate_idx > rerank_idx, "门控应在重排之后, 拿最相关的几段打分"
+
+    def test_gate_actually_runs_inside_a_running_event_loop(self):
+        """
+        ⚠️⚠️ 这是本次最隐蔽的一个: 门控在生产路径上**永远没生效过**。
+
+        hybrid_retrieve 虽是同步函数, 但它经 KnowledgeAgent.astream 被调用 ——
+        那条链运行在 LangGraph astream_events 的事件循环里。
+        而 gate_passages 原先是无脑 `asyncio.run(...)`, 在 running loop 内
+        直接抛 `RuntimeError: asyncio.run() cannot be called from a running
+        loop`, 又被宽 except 吞掉返回 None。
+
+        结果: 每次都记一句"判定段落门控不可用", 然后返回原始顺序 ——
+        门控一次都没生效, 而日志把排障指向判定客户端/配额/API,
+        真因(事件循环)无人能猜到。症状与"判定服务挂了"完全一样。
+
+        这条测试**实际在 running loop 里调用一次** gate_passages,
+        验证它不再抛 RuntimeError —— 源码 grep 守不住这个。
+        """
+        import asyncio
+
+        from app.agents.judgment import rag_gate
+
+        async def _fake_async(question, passages, top_n=None):
+            return [{**p, "judgment_route": "include", "judgment_probs": {}}
+                    for p in passages]
+
+        original = rag_gate.gate_passages_async
+        rag_gate.gate_passages_async = _fake_async
+        try:
+            async def _drive():
+                return rag_gate.gate_passages("q", [{"content": "a"}, {"content": "b"}])
+
+            out = asyncio.run(_drive())
+        finally:
+            rag_gate.gate_passages_async = original
+
+        assert out is not None, (
+            "在运行中的事件循环里调用 gate_passages 必须成功执行, "
+            "不能因 asyncio.run() 抛 RuntimeError 而静默退化成 no-op"
+        )
+        assert len(out) == 2
+        assert all(p.get("judgment_route") == "include" for p in out)
+
+    def test_gate_works_without_running_loop_too(self):
+        """同步上下文(单测/CLI/评估 runner)下也必须能跑, 不能只修好一条路径"""
+        from app.agents.judgment import rag_gate
+
+        async def _fake_async(question, passages, top_n=None):
+            return [{**p, "judgment_route": "include", "judgment_probs": {}}
+                    for p in passages]
+
+        original = rag_gate.gate_passages_async
+        rag_gate.gate_passages_async = _fake_async
+        try:
+            out = rag_gate.gate_passages("q", [{"content": "a"}])
+        finally:
+            rag_gate.gate_passages_async = original
+
+        assert out is not None and len(out) == 1
 
     def test_gate_failure_keeps_original_order(self):
         """门控返回 None = 判定缺席, 必须保持 RRF+重排顺序而不是丢结果"""

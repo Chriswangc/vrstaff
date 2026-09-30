@@ -9,7 +9,11 @@ def test_run_single_evaluation_calls_all_layers(monkeypatch):
     monkeypatch.setattr(runner, "evaluate_l2",
                         lambda **kw: {"score": 1.0, "checks": {"intent": {"passed": True}}})
     monkeypatch.setattr(runner, "evaluate_l3", lambda a, q, ctx: {"score": 1.0, "checks": {}})
-    monkeypatch.setattr(runner, "evaluate_l4", lambda a, q: {"score": 1.0, "checks": {}})
+    # 替身签名必须与生产一致: evaluate_l4 新增了 evidence 形参
+    # (判定模型路径用它核对答案是否忠于检索证据)。替身少收一个关键字就会
+    # TypeError —— 这正是「替身比生产更窄 / 与生产脱节」最直接的表现。
+    monkeypatch.setattr(runner, "evaluate_l4",
+                        lambda a, q, evidence="": {"score": 1.0, "checks": {}})
     out = runner.run_single_evaluation(
         question="q", answer="a", predicted_intent="kb_lookup",
         expected_intent="kb_lookup", predicted_entities=[],
@@ -26,7 +30,8 @@ def test_run_single_evaluation_below_threshold(monkeypatch):
     monkeypatch.setattr(runner, "evaluate_l2",
                         lambda **kw: {"score": 0.0, "checks": {}})
     monkeypatch.setattr(runner, "evaluate_l3", lambda a, q, ctx: {"score": 0.0, "checks": {}})
-    monkeypatch.setattr(runner, "evaluate_l4", lambda a, q: {"score": 0.0, "checks": {}})
+    monkeypatch.setattr(runner, "evaluate_l4",
+                        lambda a, q, evidence="": {"score": 0.0, "checks": {}})
     out = runner.run_single_evaluation(
         question="q", answer="a", predicted_intent="x", expected_intent="y",
         predicted_entities=[], expected_entities=[],

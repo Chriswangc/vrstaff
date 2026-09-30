@@ -81,10 +81,11 @@ cd backend && python scripts/dev/download_models.py
 ## 架构边界
 
 - **四层架构**: Frontend (React SSE 真流式) → API (FastAPI) → Agent (LangGraph 1.x Supervisor 图) → Data (Milvus + BM25 + Neo4j + WeKnora/MCP 扩展源 + SQLite)
-- **Supervisor 编排** (`graph/supervisor.py`): intent →(闲聊/转人工短路)→ entity → **supervisor 节点用 bind_tools 语义调度 subagent**（ask_knowledge/ask_business/ask_troubleshoot/ask_claim，或 answer_directly 直答）→ **所有业务路径强制收敛 safety_compliance（红线，不可绕过）** → fusion。LLM 失败降级回静态 intent→agent 映射（`INTENT_TO_NODE`）
+- **Supervisor 编排** (`graph/supervisor.py`): intent →(闲聊/转人工短路)→ entity → **supervisor 节点用 bind_tools 语义调度 subagent**（ask_knowledge/ask_business/ask_troubleshoot/ask_claim，工具名与 docstring 由 profile 生成）→ **所有业务路径强制收敛 safety_compliance（红线，不可绕过）** → fusion。LLM 失败降级回静态 intent→agent 映射（`INTENT_TO_NODE`）。⚠️ 无 tool_calls 时走**正文兜底**（`supervisor_decision="direct"`）；曾存在的 `answer_directly` 工具从未被绑定进 bind_tools（prompt 要求调用一个不存在的工具 = 比不要求更糟），已删除
 - **HITL 诊断门** (`DiagnosticGateAgent`): 诊断等待用户输入 → `interrupt()` 挂图（状态持久化）→ SSE `interrupt` 事件下发追问 → 用户回复 → 后端检测挂起态走 `Command(resume)` 恢复。中断点放独立幂等 gate 节点，业务节点不重跑
 - **多轮记忆**: `AsyncSqliteSaver`（thread_id=conversation_id）承载会话状态；⚠️ 同步 SqliteSaver 在 astream_events/ainvoke 下直接 NotImplementedError。生产入口一律 `await get_graph_async()`（`get_graph()` 同步版无 checkpointer，仅测试）
-- **真流式** (`api/chat.py: _iter_graph_events`): `astream_events(v2)` 监听 `on_chat_model_stream`，答案节点白名单 `ANSWER_STREAM_NODES` 过滤（intent/entity 的元数据调用不放行）；safety 改写时前缀增量补发 + `replace` 事件兜底
+- **真流式** (`api/chat.py: _iter_graph_events`): `astream_events(v2)` 监听 `on_chat_model_stream`，答案节点白名单 `ANSWER_STREAM_NODES` 过滤（intent/entity 的元数据调用不放行）；safety 改写时前缀增量补发 + `replace` 事件兜底。⚠️ **token 来自 `utils/llm.py` 的 `streaming=True`，不是来自 Agent 的 `astream()`** —— 后者已于 2026-09-30 删除：LangGraph 对普通对象节点**只调 `__call__`**（探针实测），它那段"切块 + sleep"只是模拟流式，留着会让人以为可以删 `streaming=True`
+- **⚠️ 节点名 ≠ 输出键**（2026-09-30，ADR-0004）: 图节点名是 `troubleshooting`/`general_conversation`，而 `agent_outputs` 的键是 `troubleshoot`/`general`。映射由每个 agent 用 `BaseAgent.output_key` **自己声明**，不再靠 `name.replace("_agent","")` 推导（那玩意儿 5 个里错 2 个）。`supervisor.py` 恢复轮曾把**节点名**当输出键写进 `agent_outputs`，`fusion_priority` 永远读不到 → HITL 追问变兜底文案。新增 agent 必须同时声明 `output_key` 并登记 `fusion_priority` + `ANSWER_STREAM_NODES`，`tests/test_agent_output_keys.py` 交叉校验
 - **工具生态** (`agents/tools/registry.py`): builtin 工具 + MCP 动态工具（`mcp_client.py` tools/list 发现 → inputSchema 转 pydantic → StructuredTool，命名空间 `mcp_{server}_{tool}`，双层降级）；MCP 同时保留第 5 路检索源身份
 - **可观测/溯源** (`observability/tracer.py` + `api/traces.py`): TraceCallbackHandler 自动采节点/LLM/工具 span（耗时/token）入 SQLite；SSE `sources` 事件下发检索来源（引用溯源）
 - **多视图前端**(无路由，App.tsx 内切换): 首页大盘 / 对话（XStream+XMarkdown 流式、引用来源面板、停止/截断重发/编辑、可控钉底）/ 知识库 / 图谱 / 拓展 / 管理
@@ -126,9 +127,28 @@ L0 工业基线(已有)  →  L1 LangChain 筑基  →  L2 生产 RAG  →  L3 L
 
 ## 关键约定
 
-### 1. 角色名三处同步（改一处必须改三处）
+### 1. 角色名/意图名单一真相源 = `DomainProfile`（⭐ 2026-09-29 重写）
 
-后端 `api/chat.py` 的 `ROLE_MAP` ↔ 前端 `ThinkingProcess.tsx` 的 `roleFromIntent` ↔ 前端 `stores/chat.ts` 的 `currentRole` 默认值。
+⚠️ **本条此前是错的**：原文要求「后端 `api/chat.py` 的 `ROLE_MAP` ↔ 前端
+`ThinkingProcess.tsx` 的 `roleFromIntent` ↔ 前端 `stores/chat.ts` 的 `currentRole`
+三处同步」，但 **`roleFromIntent` 在前端根本不存在**（全仓只有 AGENTS.md 自身与
+陈旧快照命中）。任何只依据本节写的计划都会去改一个不存在的符号。
+
+现在角色名/意图名/热线/标签集的唯一真相源是 **`app/domain/`**：
+
+- `app/domain/spec.py` —— `DomainProfile` 及全部子 dataclass（纯数据，无 I/O）
+- `app/domain/loader.py` —— 启动期加载 + 全量校验，**fail fast 不降级**
+- `app/domain/profiles/it_support.py` —— IT 域 profile（默认）
+
+`api/chat.py` 的 `ROLE_MAP` / `STEP_INFO` / `_AGENT_LABELS` / `ANSWER_STREAM_NODES`
+与 `agents/safety.py` 的全部文案，现在都是**从 profile 派生的视图**（模块级名字保留，
+但不再是真相源）。前端 `ThinkingProcess.tsx` / `TraceRail.tsx` 的意图中文名改由
+**后端 SSE 下发**（`step.data.intent_label`），本地表只作兜底。
+
+**加一个意图要改的地方**：只改 profile 一处。新增 subagent 节点仍需改
+`loader.GRAPH_NODES` 与 `graph/supervisor.py::_AGENT_BY_NODE` —— 11 节点拓扑是
+**内核常量**（Q1-A 决策），profile 只能引用已注册节点，不能凭空发明。
+逐字节兼容证据见 `tests/fixtures/it_support_baseline.py` + `tests/test_domain_profile.py`。
 
 ### 2. seed_data.py 关系字符串精确匹配
 
@@ -177,6 +197,100 @@ L0 工业基线(已有)  →  L1 LangChain 筑基  →  L2 生产 RAG  →  L3 L
 - **Neo4j Document 节点属性** —— 图谱节点同步写入
 
 任何权限字段变更（PUT `/api/documents/{id}/permissions`）必须同步三处，缺失任一存储会导致权限绕过漏洞——LLM 仍可能从向量库或图谱召回无权数据送入 prompt。Entity 节点通过 `source_doc_ids` 引用文档权限，运行时动态计算，不需同步更新属性。
+
+#### 8.0 「三处同步」的**读侧**只有一个实现（⭐ 2026-09-30）
+
+上表说的是**写侧**（改权限字段要落三处）。读侧同样只有一个真相源：
+`permissions/row_adapter.py` 的 `to_checkable_doc(row)`，把 `documents` 表的行
+投影成 `checker` 唯一接受的「可判定文档」。
+
+⚠️ **承重的是列名重命名**：`checker` 读 `status`，DB 列叫 `doc_status`。
+这层翻译曾在 5 个 API 调用点逐字手写（`chat.py` / `graph.py` / `documents.py`×3），
+漏改任一处的后果是 `status` 静默取默认 `"published"` → **草稿对所有人可见**。
+复制粘贴时代价为零，漏改时代价是越权，所以要防的是"别再写第五遍"：
+`tests/test_document_projection.py` 用 AST 扫 `app/api/**`，
+任何同时含 `status` + `security_level` 的 dict 字面量即失败。
+
+⚠️ **禁的是形状不是标识符**：`PermissionsUpdate.doc_status` 是权限更新接口的
+**请求字段**，合法存在；按标识符拦会直接打断权限更新。
+
+⚠️ **`read_deny_user` 是黑名单**，读取侧解析失败返回 `[]` 等于"不拦任何人" ——
+失败方向在宽松那一侧。读取侧实现（`row_adapter.parse_id_list`）严格且记 warning；
+写入侧（`ingest.py::_parse_id_list`）保留逗号分隔容错。**这个不对称是对的**，
+合成一份反而把写入的容错带进权限判定。
+
+投影的输出**不参与 API 响应构造**（响应体从原始行取，前端仍读 `doc_status`），
+所以改列名不用连带动前端。详见 ADR-0003。
+
+### 8.1 `permitted_doc_ids` 的三态语义（⭐ 2026-09-29 首次修复 / 2026-09-30 收紧为必填）
+
+`hybrid_retrieve(permitted_doc_ids=...)` 是**三态**，`None` 不是"没传"而是"显式不过滤"：
+
+| 入参 | 含义 | 行为 | 谁在传 |
+|---|---|---|---|
+| `None` | 无权限上下文的内部调用，显式信任 | 不过滤 | 仅评估 runner 等确实没有用户上下文的调用 |
+| `[]` | 用户对所有文档都无权 | 过滤掉全部用户文档 | chat 链路（用户无权限时） |
+| `[d1,d2]` | 白名单 | 只放行这些 | chat 链路（用户有权限时） |
+
+⚠️ **绝不写 `state.get("permitted_doc_ids") or None`**（4 个业务 Agent 曾全犯）：
+`[]` 是 falsy → 被改写成 `None` → 不过滤。后果方向与直觉相反 ——
+**零权限用户拿到全量语料**，且不报错、不告警（权限过滤"没生效"表现为答案质量变高）。
+
+**不存在 admin 旁路**：管理员走"集合里包含全部 doc_id"这条 `[..]` 路径。
+`graph/state.py` 的 state 恒为 `list`，`None` 态到不了 chat 链路。
+
+#### 8.1.1 参数**已改为 keyword-only 必填**（2026-09-30）⚠️ 与旧文档矛盾处以此为准
+
+`permitted_doc_ids` 之前有缺省值 `None`，而 `None` 恰是**宽松**的那一态 ——
+于是"忘了传"和"显式要全量"在代码里长得**完全一样**。后果已经发生过一次：
+`diagnostic_tools.search_kb_tool` 漏传，零权限用户拿到全量语料，
+且结果被 `diagnostic.py` **逐字拼进用户可见答案**（不经 LLM，无二次拦截）。
+
+现在：
+
+- `permitted_doc_ids` 在 `hybrid_retrieve` / `grounded_retrieve` 上是
+  **keyword-only 且无默认值** → 漏传是 `TypeError`。
+- 诊断工具的检索范围在**构造期闭包注入**（`diagnostic_tools.build_diagnostic_tools`），
+  经 `troubleshoot.py` 传入 `state` 的 scope。模型既看不到 `permitted_doc_ids`
+  （不在 `args_schema` 里），也传了也无效（闭包值胜出）。
+- ⚠️ 旧文档说 `None` 的"唯一合法来源"是 `registry.py` 的 `search_knowledge_tool` ——
+  **这句话从来就不成立**：该函数在 `app/` 内零调用方，被当作唯一守卫的规则
+  守的是一条从不执行的代码路径，而真正会执行的诊断工具却在漏传。
+  现在 `None` 由每个调用点显式写出（参数有值了），不再需要"登记唯一来源"。
+
+#### 8.1.2 两条**独立**的不变量（别再混成一条）
+
+§8.1 一直把这两件事当成一件，于是两个洞都从它底下漏了过去：
+
+1. **每个调用点都必须传 scope**（防"漏传即静默放宽"）
+2. **每条召回路径都必须读 scope**（防"传了但没人用"）
+
+只守 1 漏掉 WeKnora/扩展源 —— 它们在 `app/` 内**从不**引用 `permitted_set`，
+任何 scope 下都不参与过滤，而 `WEKNORA_ENABLED` 默认 `True` 指向真实外部知识库。
+豁免现在声明在 `graph_rag.RECALL_SCOPE_POLICY`，并在有 scope 时经
+`scope_exempt_paths` 返回值可观测。
+
+**种子 FAQ 在 `[]` 下照常返回**：过滤代码显式跳过 `source_tag == "doc"` 之外的集合，
+而 `seed_data.py` 此前给 faqs 写的元数据里**没有任何权限字段** ——
+生效上公开、声明上空白，于是本节"`[]` = 过滤掉全部"长期是假的。
+现在 `seed_data.py` 会写 `is_public: True` / `security_level: "public"`，
+豁免理由记在 `graph_rag.FAQ_SCOPE_POLICY`。**若将来 faqs 要承载团队专属内容，
+必须给每条 FAQ 真正的 `doc_id` + 权限字段并去掉豁免** —— 那时它是私有而非公开。
+
+可执行定义：`tests/test_permissions_semantics.py`（三态转发）+ 
+`tests/test_recall_scope_policy.py`（AST 遍历守不变量 1、策略登记表守不变量 2、工具 schema 守"模型不可控"）。
+
+### 8.2 profile / 策略类配置不参与静默降级（fail fast）
+
+`app/domain/loader.py` 与 `app/chunking/registry.py` 加载/校验失败即抛，**不回落默认值**。
+理由：静默回落 = "配置改了没生效"，而检索质量的差异极难归因，最终变成集体排查。
+
+⚠️ 因此**配置字段必须被校验**，否则就是僵尸配置：profile 的
+`diagnostic.tools` 曾写着 8 个**全部不存在**的工具名（`log_analyzer` vs 真实
+`search_log_tool`），没有任何东西报错，直到运行期真调用工具才炸。
+loader 现在拿它与 `builtin_tools()` 求差集，差集非空即启动失败。
+**新增任何 profile 字段时，同步在 `_validate` 里给它加一条校验**——
+不能验证的配置字段等于没写。
 
 ### 9. 权限/认证执行模块
 
@@ -247,6 +361,25 @@ LangGraph 会**静默丢弃**节点返回的未知 state key（不报错）。Ph
 - **配置字段不存在：** `RERANK_API_URL` 被 `retrieval/reranker.py` 读取，但它**在 config 里根本没有** → 每次抛 `AttributeError` → 被降级吞掉 → 整层精排静默缺失。写配置字段的代码要先确认字段存在；报 `AttributeError` 时优先怀疑"字段没定义"而不是"值不对"
 
 **共同的教训：seed/初始化脚本的"✓"只证明写入没抛异常，不证明数据能被读到。** 修完必须**回读校验**（`BM25Index.load()` 后检查 `ids` 非空）并做一次真实检索——本项目正是靠"跑一次真查询看到 merged=5"才确认整条链路活了。
+
+#### 14.1.1 变种：整条链路"成功"，但其中几路**从未查过**同一个东西 ⭐（2026-09-30）
+
+14.1 讲的是"写进去了读不出来"。还有一个方向相反的变种：**每一路都返回成功，
+但其中几路根本没有参与那个必须参与的步骤**，于是整条链路看起来完全健康。
+
+真实案例：混合检索五路召回里，`permitted_set` 只出现在向量/BM25/图谱三路的代码中。
+WeKnora 与扩展源**从不引用它**，任何 scope 下都不参与过滤 —— 而
+`WEKNORA_ENABLED` 默认 `True`、指向真实外部知识库。结果是**每次调用都"成功"**，
+日志没有一行告警，但外部内容对所有人可见，与用户的文档权限无关。
+
+读代码时之所以看不出来：调用方看到的是"五路都参与 RRF 融合"的整体印象，
+事实是其中两路没接进那条链路。**缺省没做某件事，与做了但结果为空，在返回值上无法区分。**
+
+**通则：凡是一条链路上"每一环都必须做"的步骤（权限过滤、审计、限流、脱敏），
+就要给每一环一个可断言的登记（策略表 / 计数器 / 返回字段），而不是指望每一环都记得写。**
+豁免可以存在，但必须**声明**且**可观测** —— 静默豁免才是缺陷。
+本项目落在 `graph_rag.RECALL_SCOPE_POLICY` + 返回值 `scope_exempt_paths`，
+由 `tests/test_recall_scope_policy.py` 守护：新增召回路径若没登记策略，测试直接红。
 
 ### 14.2 降级不得破坏既有状态 ⭐（#14 的对偶）
 
@@ -338,6 +471,45 @@ LangGraph 会**静默丢弃**节点返回的未知 state key（不报错）。Ph
 - 侧栏教训：曾用无条件清表"兜底"前序污染——兜底代码在根因存在时会**放大破坏**（清的是生产库）。修根因，删兜底
 - 配套：`ingest.sweep_stale_processing()`（main.py lifespan 启动时调用）把残留 processing 记录标记为失败——导入线程随进程重启死亡后，记录不再永久卡死，且变成可删除状态
 
+### 22. 评估门禁"红"不等于"效果差"，先看它是不是根本没跑 ⭐（2026-09-29 实踩）
+
+`evaluation/llm_judge.py` 曾写 `JUDGE_SYSTEM_PROMPT.format(question=..., answer=...)`，
+而模板里有一段 **JSON 输出示例**（`{ "accuracy": 0.9, ... }`）。
+`str.format` 把 JSON 花括号当占位符 → **每条用例都抛 `KeyError`** →
+`run_case` 整条失败 → `results_list` 为空 → `run_ci_gate` 恒返回
+`veto_reasons=["无评估结果"]`。
+
+⭐ 也就是说 **L4 判定层（占综合分 20%）从未真正生效过**。它能活这么久，
+是因为 `run_full_evaluation` 用 `except Exception` 把异常吞成一行
+`⚠ 执行失败`；门禁本来就是红的，于是没人把"红"和"L4 崩了"联系起来。
+
+修法与通则：
+- **不要用 `{{ }}` 转义**——改法对但脆弱：下次往模板里再加一段 JSON 示例就再踩一次，
+  且没有任何测试会红。正确做法是 system prompt **保持静态**、用户内容进 `HumanMessage`。
+  顺带两个好处：system 前缀稳定能命中 prompt 缓存；用户输入属于不可信文本，
+  不该占 system 角色的话语权（与约定 #17 一致）
+- 回归哨兵 `tests/test_llm_judge_prompt.py`：断言模板里**不存在** `{name}` 占位符
+  （结构不变式，比"调一次看会不会抛"更根本）
+- ⚠️ 通则：**`except Exception` 吞掉的异常，会让"这一层从没跑过"和"这一层效果差"
+  在报告里长得一模一样**。评估/门禁类代码里，异常必须留下**可区分**的痕迹
+  （单独计数、单独的 comments 文本），否则门禁红只是"反正一直红"
+
+### 23. 隔离 fixture 与"业务数据前提"会互斥 ⚠️（2026-09-29 实踩）
+
+`_isolate_sqlite`（autouse）把 `SQLITE_PATH` 指向空的临时库后，
+**`users` 表是空的**，于是所有走 `Depends(get_current_user)` 的端点测试
+一律 `401 User not found`——**token 本身有效也不行**，因为认证是
+"token 里的 username → 查库"。
+
+看起来该在 conftest 里统一种一个 admin 用户。**但那样会打断另一个文件的前提**：
+`test_admin_api.py` 断言 `seed_initial_admin()` 返回密码，即断言 admin **尚不存在**。
+两个前提互斥，全局种子让该文件 16 条 ERROR。
+
+- 结论：**conftest 只管隔离，不管业务数据**。需要用户的测试在自己内部建号
+- 通则：给 autouse fixture 加"全局数据种子"前，先 `grep` 有多少测试
+  断言了"这张表**应该**是空的"——那类测试会集体变红，而报错（`assert None is not None`）
+  与真实原因（种子抢跑）毫无关联
+
 ## 环境配置
 
 - `backend/.env`（从 `.env.example` 复制）：必须配置 `DEEPSEEK_API_KEY`
@@ -369,18 +541,29 @@ LangGraph 会**静默丢弃**节点返回的未知 state key（不报错）。Ph
 | 评估 | RAGAS + 自定义规则引擎 |
 | 容器 | Docker Compose |
 
-## 改领域时的 Checklist
+## 换领域时的 Checklist（⭐ 2026-09-29 更新）
 
-管线机制不动，只需改这些：
-1. `data/mock/*.json` 4 个文件
-2. `data/seed_data.py`（features/restrictions/price_plans/departments/relations）
-3. `agents/*.py` 的 Prompt 文案（角色名 + few-shot 示例）
-4. `api/chat.py` 的 `ROLE_MAP` + `STEP_INFO`
-5. 前端 `ThinkingProcess.tsx` 的 `roleFromIntent` + `stores/chat.ts` 的 `currentRole`
-6. `specs/` + `design/` 全部文档同步
-7. `agents/safety.py` 的安全规则文案 + 关键词
-8. `graph/router.py` 的 `route_after_entity` 的 `agent_map`（如果增减 Agent）
-9. 重建 BM25 索引：改领域数据后需 `./start.sh seed` 重新生成 `data/bm25_index.pkl`
+管线机制不动。**语义配置集中到 `app/domain/profiles/<新域>.py` 一个文件**，
+然后把 `config.DOMAIN_PROFILE` 指过去（启动期加载，校验不过进程起不来）。
+
+1. `data/mock/*.json` 4 个文件 + `data/seed_data.py`（图谱种子数据）
+2. **新建 `app/domain/profiles/<新域>.py`** —— 一次写全：
+   6 类角色/意图、实体类型与图谱标签、转人工受理组与热线、5 条安全规则文案与关键词、
+   `fusion_priority`、`steps`、诊断能力（无诊断则 `diagnostic=None`，gate 自动直通）
+3. `config.DOMAIN_PROFILE` 指向新 profile
+4. `specs/` + `design/` 文档同步
+5. 重建 BM25 索引：`./start.sh seed`（改领域数据后必做）
+6. 若要**新增 subagent 节点**（而非复用现有 4 个业务节点）：改
+   `app/graph/supervisor.py::_AGENT_BY_NODE` + `loader.GRAPH_NODES` + `build_graph()`。
+   11 节点拓扑是内核常量，profile 只能引用已注册节点 —— 这是 Q1-A 决策的已知边界
+7. **安全面必须一起换**（最容易被漏）：合规声明关键词在
+   `app/domain/spec.py::REQUIRED_DISCLAIMER_KEYWORDS` 是**全局常量**、写死 IT 措辞；
+   脱敏规则在 `app/utils/security.py` 的固定正则里，换不掉。
+   推演结论与修法见 `design/domain-profile-hr-walkthrough.md`（§2.3 / §2.4）——
+   **这两条不改，新域连启动都过不了**
+
+⚠️ 前端无需改动：意图中文名与色系由后端 SSE `step.data.intent_label` 下发，
+`ThinkingProcess.tsx` / `TraceRail.tsx` 的本地表只在后端未下发时兜底。
 
 ## ⭐ 后端端口是 18000，不是 8000
 

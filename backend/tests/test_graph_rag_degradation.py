@@ -123,7 +123,7 @@ class TestDegradationSummary:
         """
         wired()
         with caplog.at_level(logging.WARNING, logger="app.retrieval.graph_rag"):
-            gr.hybrid_retrieve("支付网关有哪些功能？", [])
+            gr.hybrid_retrieve("支付网关有哪些功能？", [], permitted_doc_ids=None)
         assert [r for r in caplog.records if "故障=[" in r.message
                 and "故障=无" not in r.message] == []
         assert not [r for r in caplog.records if "完全降级" in r.message]
@@ -135,7 +135,7 @@ class TestDegradationSummary:
         """
         wired(vector="fail")
         with caplog.at_level(logging.WARNING, logger="app.retrieval.graph_rag"):
-            gr.hybrid_retrieve("支付网关有哪些功能？", [])
+            gr.hybrid_retrieve("支付网关有哪些功能？", [], permitted_doc_ids=None)
         hit = [r for r in caplog.records if "召回路径" in r.message]
         assert hit, "向量路失败必须产生降级汇总"
         assert "故障=['vector']" in hit[0].message, (
@@ -144,7 +144,7 @@ class TestDegradationSummary:
     def test_partial_failure_names_the_dead_path(self, wired, caplog):
         wired(bm25="fail")
         with caplog.at_level(logging.WARNING, logger="app.retrieval.graph_rag"):
-            gr.hybrid_retrieve("支付网关有哪些功能？", [])
+            gr.hybrid_retrieve("支付网关有哪些功能？", [], permitted_doc_ids=None)
         hit = [r for r in caplog.records if "召回路径" in r.message]
         assert hit and "故障=['bm25']" in hit[0].message
 
@@ -155,7 +155,7 @@ class TestDegradationSummary:
         """
         wired(vector="fail", bm25="fail", weknora="fail", graph="fail")
         with caplog.at_level(logging.ERROR, logger="app.retrieval.graph_rag"):
-            gr.hybrid_retrieve("支付网关有哪些功能？", [])
+            gr.hybrid_retrieve("支付网关有哪些功能？", [], permitted_doc_ids=None)
         assert [r for r in caplog.records if "完全降级" in r.message]
 
     def test_retrieval_still_returns_results_when_some_paths_die(self, wired):
@@ -163,7 +163,7 @@ class TestDegradationSummary:
         降级契约本身不能被改坏: 一路挂了, 其余路的命中仍要正常返回。
         """
         wired(vector="fail")
-        out = gr.hybrid_retrieve("支付网关有哪些功能？", [])
+        out = gr.hybrid_retrieve("支付网关有哪些功能？", [], permitted_doc_ids=None)
         assert out["bm25_results"], "BM25 路仍应返回结果"
         assert out["vector_results"] == []
         assert out["merged"], "融合结果不应为空"
@@ -195,14 +195,14 @@ class TestEmptyIndexIsFaultNotMiss:
         wired()
         monkeypatch.setattr(gr, "get_bm25", lambda: _BM25(n=0))
         with caplog.at_level(logging.ERROR, logger="app.retrieval.graph_rag"):
-            gr.hybrid_retrieve("ERR-SYS5001 怎么处理？", [])
+            gr.hybrid_retrieve("ERR-SYS5001 怎么处理？", [], permitted_doc_ids=None)
         assert any("BM25 索引为空" in r.getMessage() for r in caplog.records), \
             "空索引必须被报成故障, 不能归为正常无命中"
 
     def test_populated_index_is_not_flagged(self, wired, caplog):
         wired()
         with caplog.at_level(logging.ERROR, logger="app.retrieval.graph_rag"):
-            gr.hybrid_retrieve("支付网关有哪些功能？", [])
+            gr.hybrid_retrieve("支付网关有哪些功能？", [], permitted_doc_ids=None)
         assert not [r for r in caplog.records if "BM25 索引为空" in r.getMessage()]
 
 
@@ -211,6 +211,6 @@ class TestEmptyIndexStillReturnsWithoutCrashing:
         """报告故障 ≠ 抛异常 —— 降级契约不能因为多了告警而被破坏"""
         wired()
         monkeypatch.setattr(gr, "get_bm25", lambda: _BM25(n=0))
-        out = gr.hybrid_retrieve("支付网关有哪些功能？", [])
+        out = gr.hybrid_retrieve("支付网关有哪些功能？", [], permitted_doc_ids=None)
         assert out["bm25_results"] == []
         assert isinstance(out["merged"], list)

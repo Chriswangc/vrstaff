@@ -26,6 +26,9 @@ LangChain/LangGraph 抽象映射:
   - _get_relevant_documents: BaseRetriever 抽象方法,返回 list[Document]
   - 注: 本模块自实现简化版 MultiQueryRetriever;生产可用 LangChain 官方版本
 ================================================================
+
+运行方式:
+  python -m app.learn.l2_rag_pipeline.l2_02_multi_query_retriever
 """
 
 from typing import Any, List, Optional

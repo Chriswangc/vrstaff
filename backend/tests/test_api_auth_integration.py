@@ -23,18 +23,19 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 # ============================================================
 # Fixtures: 临时 SQLite + 测试用户种子
 # ============================================================
+# ⭐ 2026-09-29: 本文件是**生产库污染事故的源头** —— 这里的 temp_db 用
+# "改 config.settings.SQLITE_PATH" 的姿势, 而 conftest._reset_app_modules
+# 每个测试都会删掉 sys.modules 里的 app.*, patch 落在**会被丢弃的旧实例**上;
+# 之后 import 链另造一个读 .env(生产路径)的新实例, 于是 Alice/Bob 的会话
+# 一路写进 D:/vrstaff-data/sqlite/conversations.db (实测累积 455 条)。
+#
+# 现在 SQLITE_PATH 隔离由 conftest._isolate_sqlite 全局守卫负责, 这里不再
+# 自己管路径 —— 只保留 fixture 名(temp_db)供既有测试签名使用。
 
 @pytest.fixture
-def temp_db():
-    """重定向 SQLITE_PATH 到临时文件, 启动时清空."""
-    from app import config
-    tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
-    tmp.close()
-    orig = config.settings.SQLITE_PATH
-    config.settings.SQLITE_PATH = tmp.name
-    yield tmp.name
-    config.settings.SQLITE_PATH = orig
-    os.unlink(tmp.name)
+def temp_db(tmp_db_path):
+    """临时库路径 — 已由 conftest._isolate_sqlite 全局守卫就位."""
+    yield tmp_db_path
 
 
 @pytest.fixture

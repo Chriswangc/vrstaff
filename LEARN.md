@@ -255,13 +255,19 @@ backend/app/learn/
 │   └── l1_06_custom_document_loader.py
 ├── l2_rag_pipeline/               # L2: 多级切片/Retriever/Rerank (7 demos)
 ├── l3_single_agent/               # L3: StateGraph + 三大范式 (8 demos)
-└── l4_advanced/                   # L4: Agentic RAG + Multi-Agent + 工程化 (7 demos)
+├── l4_advanced/                   # L4: Agentic RAG + Multi-Agent + 工程化 (7 demos)
+└── l5_typed_judgment/             # L5: 判定原语 + 段落门控 + 置信门控 (5 demos)
 
 backend/tests/
 ├── learn_l1/                      # L1 测试 (conftest.py + 6 test files)
 ├── learn_l2/                      # L2 测试
 ├── learn_l3/                      # L3 测试
-└── learn_l4/                      # L4 测试
+├── learn_l4/                      # L4 测试
+└── learn_l5/                      # L5 测试 (离线, 零 key 零网络)
+
+完整性门禁(CI 硬门禁):
+  python scripts/list_learn_demos.py --check   # 33 个 demo ↔ 测试配对, 缺测试即失败
+  python scripts/audit_learn_docs.py           # 每个模块 docstring 五要素
 ```
 
 ---

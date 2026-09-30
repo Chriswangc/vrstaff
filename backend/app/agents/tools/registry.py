@@ -28,9 +28,12 @@ LangChain/LangGraph 抽象映射:
 ================================================================
 """
 
-from app.agents.diagnostic_tools import DIAGNOSTIC_TOOLS
-from langchain_core.tools import tool
+import functools
 
+from langchain_core.tools import StructuredTool, tool
+from pydantic import BaseModel, Field
+
+from app.agents.diagnostic_tools import DIAGNOSTIC_TOOLS
 
 # ============================================================
 # Builtin 工具: 五路混合检索 (graph_rag 的能力化封装)
@@ -38,12 +41,46 @@ from langchain_core.tools import tool
 
 @tool
 def search_knowledge_tool(query: str) -> str:
-    """检索企业知识库。五路混合检索: 向量 + BM25 + 知识图谱 + 外部知识库
-    (WeKnora/MCP/API 扩展源) → RRF 融合 → 重排。适用于任何"查资料/找文档/
-    找配置/找流程"类问题。返回按相关度排序的 top-5 片段。"""
+    """检索企业知识库（⚠️ 兼容导出，见 build_search_knowledge_tool）。
+
+    **不要直接执行这个。** 它的检索范围固定为 None（不过滤），仅为
+    `get_registry()` 的"工具名清单"存在。真实调用一律用
+    `build_search_knowledge_tool(permitted_doc_ids)` —— 范围在构造期闭包注入。
+    """
+    return _search_knowledge_impl(query, None)
+
+
+class _SearchKnowledgeInput(BaseModel):
+    """只暴露模型可填的字段 —— 检索范围故意不在这里 (ADR-0002)。
+
+    与 `diagnostic_tools._SearchKbInput` 同一套做法: 安全参数不写进 args_schema,
+    模型就既看不到也改不了它。`tool_dispatch.build_dispatcher` 用
+    `getattr(t, "func", None) or getattr(t, "_run", None)` 取原始可调用对象做
+    签名检查, 所以**把范围写进 @tool 签名就等于交给了模型** ——
+    安全性必须来自结构, 不能来自"记得别填"。
+    """
+
+    query: str = Field(description="检索问题")
+
+
+def _search_knowledge_impl(query: str, permitted_doc_ids: list[str] | None) -> str:
+    """search_knowledge_tool 的真实实现。scope 由闭包注入, 不是参数。"""
     try:
         from app.retrieval.graph_rag import hybrid_retrieve
-        res = hybrid_retrieve(question=query, linked_entities=[], top_k=5)
+        # ⚠️ 过去这里"故意不传" permitted_doc_ids, 并把它写成"全仓唯一合法传 None
+        #   的地方"。实测该工具在 app/ 内**零调用方** —— 被当作唯一守卫的规则,
+        #   守的是一条从不执行的代码路径; 而真正会执行的诊断工具却在漏传。
+        #   现在范围走闭包注入: 模型填不了, "漏传"也不再是可能。
+        #
+        # ⚠️ 仍**不能**为了"统一风格"补 `or None` 或 `[]`：
+        #   - 补 `[]` → 谁都检索不到，知识库工具恒空转
+        #   - 在业务 Agent 侧补 `or None` → 零权限用户拿到全量语料（真实越权漏洞）
+        res = hybrid_retrieve(
+            question=query,
+            linked_entities=[],
+            top_k=5,
+            permitted_doc_ids=permitted_doc_ids,
+        )
         merged = res.get("merged", []) or []
         if not merged:
             return "[KB_EMPTY] 知识库未命中相关内容"
@@ -59,8 +96,30 @@ def search_knowledge_tool(query: str) -> str:
         return f"[检索错误] {type(e).__name__}: {e}"
 
 
+def build_search_knowledge_tool(permitted_doc_ids: list[str] | None) -> StructuredTool:
+    """构造带检索范围的知识检索工具。scope 在构造期闭包注入。"""
+    return StructuredTool(
+        name="search_knowledge_tool",
+        description=(
+            "检索企业知识库。五路混合检索: 向量 + BM25 + 知识图谱 + 外部知识库"
+            "(WeKnora/MCP/API 扩展源) → RRF 融合 → 重排。适用于任何"
+            '"查资料/找文档/找配置/找流程"类问题。返回按相关度排序的 top-5 片段。'
+        ),
+        args_schema=_SearchKnowledgeInput,
+        func=functools.partial(_search_knowledge_impl, permitted_doc_ids=permitted_doc_ids),
+    )
+
+
 def builtin_tools() -> list:
-    """内置工具: 诊断取证 8 件套 + 知识检索"""
+    """内置工具: 诊断取证 8 件套 + 知识检索
+
+    ⚠️ 这里列出的两个检索工具都是**无范围**实例(permitted_doc_ids=None),
+    仅用于"列出有哪些工具"(describe_registry / get_registry 的用途)。
+    **用户可达的检索路径不走这里** —— DiagnosticAgent 用
+    `build_diagnostic_tools(state 的 scope)` 构造带范围的工具集。
+    这两个实例的 schema 里**没有** permitted_doc_ids, 所以模型即便想传也传不进来
+    (ADR-0002: 安全性来自结构, 不来自纪律)。
+    """
     return [*DIAGNOSTIC_TOOLS, search_knowledge_tool]
 
 

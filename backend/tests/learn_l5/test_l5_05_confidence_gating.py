@@ -1,4 +1,4 @@
-﻿"""
+"""
 ================================================================
 模块名: test_l5_05_confidence_gating.py
 作用: L5.05 置信门控与降级测试 — 双阈值路由 + 熔断 + 静默回落
@@ -56,11 +56,39 @@ class TestGuardrailDoubleThreshold:
     def test_empty_nouls_passes(self):
         assert j_guard.route({}, 0.0) == "pass"
 
-    def test_severity_alone_can_block(self):
+    def test_severity_is_a_modifier_not_an_independent_trigger(self, caplog):
+        """
+        severity 是**修饰符**: 它只把已触发的 review 升级为 block,
+        不会凭空造出一个动作。
+
+        ⚠️ 这条测试的名字曾经叫 `test_severity_alone_can_block`, 而断言写的
+        恰恰相反("不应凭空造出 block")—— 名字与断言互相矛盾, 说明这个契约
+        当初就没想清楚。这里把名字对齐到真实契约, 并补上"至少要报出来":
+        hazard 全灭 + severity 越线 → pass 是有意的, 但这种组合自相矛盾,
+        静默才是问题。
+        """
+        import logging
+
         t = GUARDRAIL_THRESHOLDS
-        assert j_guard.route({}, t["severity_block"] + 0.5) == "pass", (
-            "没有 hazard 触发时, severity 不应凭空造出 block"
+        with caplog.at_level(logging.WARNING, logger="app.agents.judgment.guardrail"):
+            action = j_guard.route({}, t["severity_block"] + 0.5)
+        assert action == "pass", (
+            "没有 hazard 触发时, severity 不应凭空造出 block —— "
+            "判定层第一阶段只观测不阻断, 且门控必须可复现"
         )
+        assert any("severity" in r.getMessage() for r in caplog.records), \
+            "这个自相矛盾的组合必须报出来, 不能静默返回 pass"
+
+    def test_severity_upgrades_an_already_triggered_review(self):
+        """severity 越线时, 已触发的 review 应升级为 block —— 这才是它的作用"""
+        t = GUARDRAIL_THRESHOLDS
+        mid = (t["review_threshold"] + t["action_threshold"]) / 2
+        assert j_guard.route(
+            {"privilege_escalation": mid}, 0.0
+        ) == "review", "前置: 该 hazard 应先触发 review"
+        assert j_guard.route(
+            {"privilege_escalation": mid}, t["severity_block"] + 0.5
+        ) == "block", "severity 越线应把 review 升级为 block"
 
 
 class TestGuardrailBatteries:

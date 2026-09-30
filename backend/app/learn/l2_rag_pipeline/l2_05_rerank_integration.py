@@ -27,6 +27,9 @@ LangChain/LangGraph 抽象映射:
   - BaseRetriever: 检索器抽象
   - 注: 本模块演示核心逻辑;生产推荐 LangChain 官方 CrossEncoderReranker
 ================================================================
+
+运行方式:
+  python -m app.learn.l2_rag_pipeline.l2_05_rerank_integration
 """
 
 from typing import Any, Callable, List, Optional

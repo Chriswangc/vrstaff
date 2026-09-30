@@ -84,7 +84,10 @@ def run_single_evaluation(
     results["l3"] = evaluate_l3(answer, question, context)
 
     # L4: LLM Judge
-    results["l4"] = evaluate_l4(answer, question)
+    # ⚠️ 必须传 evidence: 判定模型路径用它核对"答案是否忠于检索到的证据",
+    # 不传就是拿空字符串打分 —— 一条看着在跑、实际闭着眼评分的路径。
+    # (context 在上面 L3 已经算出来了, 不传等于白算)
+    results["l4"] = evaluate_l4(answer, question, evidence=context)
 
     # 综合得分（加权平均）
     weights = {"l1": 0.3, "l2": 0.3, "l3": 0.2, "l4": 0.2}

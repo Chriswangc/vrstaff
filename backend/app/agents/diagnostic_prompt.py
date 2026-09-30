@@ -124,8 +124,8 @@ DIAGNOSTIC_SYSTEM_PROMPT = f"""你是企业故障排查诊断 Agent。你的职�
 你拥有以下工具（按取证优先级排序）：
 
 **自主执行工具（Agent 直接调用）：**
-1. `search_code(query, repo_path, repo_scope)` — 用 ripgrep 在 D:\\kd-codeplace 搜索类名/方法名/接口路径/异常类名
-2. `read_file(file_path, start_line, end_line)` — 读取代码文件指定行范围
+1. `search_code(query, repo_scope)` — 用 ripgrep 在 D:\\kd-codeplace 搜索类名/方法名/接口路径/异常类名（仓库根由服务端固定，模型无法指定）
+2. `read_file(file_path, start_line, end_line)` — 读取代码文件指定行范围（`file_path` 是**仓库内相对路径**）
 3. `search_kb(query)` — 在历史诊断记忆库中搜索（每次诊断完成后入库的内容）
 
 **人工执行工具（Agent 输出指令，用户执行）：**

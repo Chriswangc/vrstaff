@@ -32,6 +32,9 @@ LangChain/LangGraph 抽象映射:
   - conditional edges: 动态路由到 SubAgent
   - asyncio.gather: 并行执行多个 SubAgent
 ================================================================
+
+运行方式:
+  python -m app.learn.l4_advanced.l4_03_multi_agent_supervisor
 """
 
 from typing import TypedDict, List

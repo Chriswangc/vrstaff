@@ -19,7 +19,7 @@ knowledge/business 边界靠 few-shot 硬抠。
 LLM 读工具 description 做**语义路由**：
 - 描述即路由：新 agent 只写 description，不改路由代码（开闭原则）
 - 边界模糊场景（"这个报错同时涉及配置"）由语义理解兜住
-- `answer_directly` 处理无需查资料的边界请求，避免硬塞给知识管家
+- 无 tool_calls 时走**正文兜底**（`supervisor_decision="direct"`）处理无需查资料的边界请求，避免硬塞给知识管家。⚠️ 别答"有个 `answer_directly` 工具"——它曾被定义并写进派单 prompt，但**从未绑定进 `bind_tools`**，等于叫模型去调一个不存在的工具（指着一个不存在的工具喊话，比不喊更糟），已删除；边界闲聊实际由 `general_conversation` 节点经 `route_after_intent` 短路承接
 
 **为什么保留 intent_recognition 节点**（追问必到）：
 1. 闲聊/转人工短路省一次 supervisor LLM 调用（成本控制）

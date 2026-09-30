@@ -152,24 +152,39 @@ class TestBaselineGuarding:
     """
 
     def test_blank_llm_key_skips_baseline(self, monkeypatch):
-        from app.utils.llm import resolve_llm_config
+        """
+        ⚠️ 原来写的是 `monkeypatch.setattr(resolve_llm_config(), "api_key", "")` ——
+        resolve_llm_config() 每次返回**新实例**, 而 run_llm_baseline 内部会
+        重新解析一次, 于是这个 patch 永远到不了被测代码。
 
-        monkeypatch.setattr(resolve_llm_config(), "api_key", "")
+        后果比"测试失效"更糟: 在**配了 key 的机器**上, 这条测试会真的发
+        LLM 请求, 然后因为返回了 ≥2 种不同 intent 而变红 —— 一个依赖本机
+        环境、且方向相反的测试(有 key 必红, 无 key 必绿)。
+
+        现在直接 patch 配置源, 才是 run_llm_baseline 真正读的那个对象。
+        """
+        from app.config import settings
+
+        monkeypatch.setattr(settings, "LLM_API_KEY", "", raising=False)
+        monkeypatch.setattr(settings, "DEEPSEEK_API_KEY", "", raising=False)
         assert bench.run_llm_baseline([{"id": "G1", "question": "q"}]) is None
 
     def test_baseline_guard_checks_generic_llm_not_deepseek(self, monkeypatch):
         """
         ⚠️ 回归: 守卫曾查 DEEPSEEK_API_KEY 占位值。LLM 层改成 provider 无关后,
         那样会漏掉真正可跑的基线 (用户配的是 LLM_API_KEY, DeepSeek 仍是占位)。
+
+        ⚠️ 原断言 `cfg.has_key is True` 直接依赖**开发者本机**的 .env ——
+        换台机器(比如 CI)就直接红。这里改成显式注入 key, 不依赖环境。
         """
         from app.config import settings
         from app.utils.llm import resolve_llm_config
 
+        monkeypatch.setattr(settings, "LLM_API_KEY", "sk-test-for-guard", raising=False)
         cfg = resolve_llm_config()
-        assert cfg.has_key is True, "本机已配 LLM_API_KEY"
-        # DeepSeek 仍是占位值, 但这不该再阻止基线运行
-        assert "your-api-key" in (settings.DEEPSEEK_API_KEY or "") or \
-            not settings.DEEPSEEK_API_KEY
+        assert cfg.has_key is True
+        # 守卫读的是通用 key, 不是 DeepSeek 占位值
+        assert cfg.api_key == "sk-test-for-guard"
 
 
 class TestReportRecordsBaselineProvider:
@@ -478,8 +493,13 @@ class TestRepeatSafety:
 
     def test_replay_force_single_run(self, monkeypatch, capsys):
         # 替掉真实调用: 这个测试要守的是"回放模式别报稳定性", 不是网络
-        monkeypatch.setattr(bench, "run_decision_side",
-                            lambda cases, run=0: [_row("G1", "knowledge", 0.9, run=run)])
+        # ⚠️ 必须接受 force_offline 关键字: 回放模式现在会显式传它,
+        #   替身签名对不上会 TypeError —— 那正是"替身与生产契约脱节"的表现
+        monkeypatch.setattr(
+            bench, "run_decision_side",
+            lambda cases, run=0, force_offline=False: [
+                _row("G1", "knowledge", 0.9, run=run)
+            ])
         monkeypatch.setattr("sys.argv", ["judgment_bench", "--replay", "--repeat", "3",
                                          "--no-baseline"])
         bench.main()  # 正常解析不抛 SystemExit, 直接跑完
@@ -487,4 +507,5 @@ class TestRepeatSafety:
         assert "确定性回放" in out
         assert "强制回到 1 轮" in out
         assert "判定侧轮数=1" in out, "回放模式必须实际降到 1 轮"
+        assert "强制离线" in out, "回放模式必须强制离线, 否则会发出计费请求"
 

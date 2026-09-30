@@ -123,6 +123,71 @@ class TestRebuildStillWorksNormally:
         assert loaded.ids, "读到部分数据时仍应写入"
 
 
+class TestRebuildInvalidatesProcessCache:
+    """
+    ⚠️ "写进磁盘" ≠ "本进程读得到"。
+
+    get_bm25() 把索引缓存在模块级 `_bm25_index`, 导入流水线重建索引后
+    若不失效, 本进程仍拿着重建前的旧对象 —— 用户刚导入的文档召不回,
+    要重启后端才生效。表现为"导入成功了但检索不到", 且没有任何报错
+    (BM25 只是"无结果", 会被降级链当成正常未命中)。
+    """
+
+    def test_rebuild_invalidates_cache(self, tmp_path, monkeypatch):
+        from app.retrieval import bm25 as bm25_mod
+
+        path = _seed_existing_index(tmp_path)
+        monkeypatch.setattr(ing, "get_chroma_store", lambda: _StoreOK())
+        monkeypatch.setattr(ing.settings, "BM25_INDEX_PATH", str(path))
+        monkeypatch.setattr(bm25_mod.settings, "BM25_INDEX_PATH", str(path))
+
+        # 先让缓存里躺着一个"旧索引"
+        bm25_mod.invalidate_bm25_cache()
+        assert bm25_mod._bm25_index is None
+
+        ing._rebuild_bm25()
+
+        assert bm25_mod._bm25_index is None, (
+            "重建后必须清掉进程内缓存, 否则新导入的文档在本次运行中召不回"
+        )
+
+    def test_invalidate_is_idempotent(self):
+        from app.retrieval import bm25 as bm25_mod
+
+        bm25_mod.invalidate_bm25_cache()
+        bm25_mod.invalidate_bm25_cache()
+        assert bm25_mod._bm25_index is None
+
+
+class TestRebuildVerifiesArtifact:
+    """
+    ⚠️ "save 没抛异常" ≠ "索引可读且非空"。磁盘满、路径不可写、序列化异常
+    都可能留下一个能 load 但内容为空的文件 —— 而 BM25 无结果会被降级链
+    当成"正常未命中", 于是又是一次无声的数据损坏。
+    """
+
+    def test_readback_failure_is_logged(self, tmp_path, monkeypatch, caplog):
+        path = _seed_existing_index(tmp_path)
+        monkeypatch.setattr(ing, "get_chroma_store", lambda: _StoreOK())
+        monkeypatch.setattr(ing.settings, "BM25_INDEX_PATH", str(path))
+
+        # 让回读校验拿到空索引: save 之后 load 返回空的
+        real_load = ing.BM25Index.load
+
+        def _empty_load(p):
+            idx = real_load(p)
+            idx.ids = []
+            return idx
+
+        monkeypatch.setattr(ing.BM25Index, "load", staticmethod(_empty_load))
+
+        with caplog.at_level(logging.ERROR, logger="app.ingestion.ingest"):
+            ing._rebuild_bm25()
+
+        assert any("回读校验失败" in r.getMessage() for r in caplog.records), \
+            "产物回读校验失败必须报 ERROR, 不能只写完就宣布成功"
+
+
 class TestNoPrintInRebuild:
     def test_uses_logger(self, monkeypatch, tmp_path):
         """print 不受日志级别控制、无法被采集 —— 统一用 logger"""

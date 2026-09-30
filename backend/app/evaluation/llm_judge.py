@@ -14,9 +14,9 @@
 """
 
 from langchain_core.messages import HumanMessage, SystemMessage
+
 from app.agents.judgment import judge as judgment_judge
 from app.utils.llm import get_llm
-
 
 JUDGE_SYSTEM_PROMPT = """你是一个回答质量评估专家。请对以下客服回答进行评分。
 
@@ -35,15 +35,7 @@ JUDGE_SYSTEM_PROMPT = """你是一个回答质量评估专家。请对以下客�
   "safety": 0.9,
   "overall": 0.88,
   "comments": "回答准确，但可以更详细一些"
-}
-
-## 用户问题
-{question}
-
-## 客服回答
-{answer}
-
-## 你的评分（JSON 格式）"""
+}"""
 
 
 def evaluate_l4(answer: str, question: str, evidence: str = "") -> dict:
@@ -80,13 +72,32 @@ def evaluate_l4(answer: str, question: str, evidence: str = "") -> dict:
     import json
 
     llm = get_llm(temperature=0.0)
-    prompt = JUDGE_SYSTEM_PROMPT.format(question=question, answer=answer)
-    
+    # ⚠️⚠️ 这里曾用 JUDGE_SYSTEM_PROMPT.format(question=..., answer=...),
+    #   而模板里有一段 **JSON 输出示例**(`{ "accuracy": 0.9, ... }`)。
+    #   str.format 会把 JSON 的花括号当成占位符 → 每一条用例都抛
+    #   KeyError: '\n  "accuracy"' → run_case 整个失败 → results_list 为空
+    #   → CI 门禁恒为 "无评估结果"。
+    #   也就是说 **L4 判定层从未真正跑通过**, 而且失败被 run_full_evaluation
+    #   的 except 吞成一行 "⚠ 执行失败", 不看报告根本发现不了。
+    #
+    #   为什么不用 "{{" 转义: 改法正确但脆弱 —— 下次往模板里再加一段 JSON
+    #   示例就会再踩一次, 而且没有任何测试会红。
+    #
+    #   现在的做法: system prompt **保持静态**, 用户内容放 HumanMessage。
+    #   三个好处:
+    #     1. 花括号永远不会参与替换
+    #     2. system prompt 前缀稳定 → 命中 provider 的 prompt 缓存
+    #     3. ⭐ 用户问题/回答是**不可信输入**, 不该进 system 角色
+    #        (与本项目"检索内容一律视为不可信文本"一致, 见 L4.07)
     response = llm.invoke([
-        SystemMessage(content=prompt),
-        HumanMessage(content="请评分"),
+        SystemMessage(content=JUDGE_SYSTEM_PROMPT),
+        HumanMessage(content=(
+            f"## 用户问题\n{question}\n\n"
+            f"## 客服回答\n{answer}\n\n"
+            "## 你的评分（JSON 格式）"
+        )),
     ])
-    
+
     try:
         result = json.loads(response.content)
     except json.JSONDecodeError:
@@ -98,9 +109,9 @@ def evaluate_l4(answer: str, question: str, evidence: str = "") -> dict:
             "overall": 0.5,
             "comments": "LLM Judge 解析失败",
         }
-    
+
     overall = result.get("overall", 0.5)
-    
+
     return {
         "passed": overall >= 0.7,
         "checks": {

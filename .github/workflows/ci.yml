@@ -57,13 +57,14 @@ jobs:
             --ignore=tests/learn_l2 \
             --ignore=tests/learn_l3 \
             --ignore=tests/learn_l4 \
+            --ignore=tests/learn_l5 \
             --tb=short -q
 
-      # ----- L1-L4 学习测试(无需真实 LLM,纯 mock) -----
-      - name: L1-L4 learn tests (TDD demos)
+      # ----- L1-L5 学习测试(无需真实 LLM,纯 mock) -----
+      - name: L1-L5 learn tests (TDD demos)
         working-directory: backend
         run: |
-          pytest tests/learn_l1 tests/learn_l2 tests/learn_l3 tests/learn_l4 \
+          pytest tests/learn_l1 tests/learn_l2 tests/learn_l3 tests/learn_l4 tests/learn_l5 \
             --tb=short -v
 
       - name: Run Golden Set dry-run
@@ -131,10 +132,10 @@ jobs:
           fi
 
   # ============================================================
-  # 注释规范审计(L1-L4 模块 docstring 完整性)
+  # 课程完整性门禁(L1-L5 注释规范 + demo ↔ 测试配对)
   # ============================================================
   audit-docs:
-    name: Learn docs audit (注释规范)
+    name: Learn docs & demo coverage audit
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
@@ -147,9 +148,11 @@ jobs:
 
       - name: Run audit (注释规范检查)
         working-directory: backend
-        run: |
-          if [ -f scripts/audit_learn_docs.py ]; then
-            python scripts/audit_learn_docs.py || echo "::warning::注释规范审计发现问题"
-          else
-            echo "::notice::audit_learn_docs.py 尚未实现, 跳过"
-          fi
+        # 硬门禁: 注释规范是 AGENTS.md 明文约定, 失败即阻断 PR
+        # (历史上用 `|| echo ::warning::` 降级, 导致 29 个模块长期缺项也没人发现)
+        run: python scripts/audit_learn_docs.py
+
+      - name: Check demo ↔ test coverage (每个 demo 都必须有测试)
+        working-directory: backend
+        # 防止"实现了但没接入": 新增 demo 忘记补测试时直接失败
+        run: python scripts/list_learn_demos.py --check

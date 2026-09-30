@@ -76,62 +76,74 @@ def test_get_llm_streaming_not_called_anywhere():
 
 
 # ============================================================
-# T2: Agent 层提供 astream() 接口
+# T2: Agent 层**不得**再有 astream() (ADR-0004)
 # ============================================================
+#
+# 这组测试原先断言"KnowledgeAgent 有 astream 且逐 chunk yield 内容"。它是**假绿**:
+#   - `hasattr` + `inspect.getsource(...) 含 "yield"` 只能证明方法**存在**,
+#     不能证明它**被调用过**;
+#   - 探针脚本 (真实 StateGraph + astream_events) 实测 LangGraph 对普通对象节点
+#     只调 `__call__`, astream 从未被触发;
+#   - 且它"流式"的方式是先生成完整答案再按 4 字符切块 + sleep 5ms —— 模拟流式。
+# 真流式来自 llm.py 的 streaming=True + on_chat_model_stream, 按节点名过滤。
+#
+# 所以这里反过来守: 别把它加回来。
 
-def test_knowledge_agent_has_astream():
-    """KnowledgeAgent 应有 astream() 异步流式方法 (供 LangGraph astream_events 监听)"""
-    from app.agents.knowledge import KnowledgeAgent
+
+def test_base_agent_has_no_astream():
+    """BaseAgent 不应再有 astream —— 加回来只会伪装成有流式"""
     from app.agents.base import BaseAgent
-    agent = KnowledgeAgent()
-    assert hasattr(agent, "astream"), "KnowledgeAgent 应实现 astream() 方法"
-    # 通过检查基类有 astream 定义 (agent.astream 来自 BaseAgent.astream 抽象方法)
-    import inspect
-    assert hasattr(BaseAgent, "astream"), "BaseAgent 应定义 astream 抽象方法"
-    src = inspect.getsource(BaseAgent.astream)
-    assert "yield" in src, "BaseAgent.astream 应使用 yield (异步生成器)"
-    assert "async def" in src or "@abstractmethod" in src, "BaseAgent.astream 应是 async def"
+
+    assert not hasattr(BaseAgent, "astream"), (
+        "BaseAgent.astream 已删除(死代码)。真流式靠 llm.py 的 streaming=True, "
+        "不要用切块 + sleep 的模拟流式冒充"
+    )
+
+
+def test_knowledge_agent_has_no_astream():
+    from app.agents.knowledge import KnowledgeAgent
+
+    assert not hasattr(KnowledgeAgent(), "astream"), "模拟流式覆盖已删除(ADR-0004)"
 
 
 @pytest.mark.asyncio
-async def test_knowledge_agent_astream_yields_content():
-    """KnowledgeAgent.astream() 应逐 chunk yield 回答内容"""
-    from app.agents.knowledge import KnowledgeAgent
-    from app.agents import knowledge as kn_mod
-    from langchain_core.messages import HumanMessage
-    from unittest.mock import patch
+async def test_streaming_still_works_via_chat_model_stream():
+    """⭐ 删掉 astream 之后, 真 token 流式必须照常工作。
 
-    agent = KnowledgeAgent()
-    # 提供有效 messages (走 high_risk 分支, 不调 LLM)
-    state = {
-        "messages": [HumanMessage(content="不相关的问题")],
-        "entities": [],
-        "permitted_doc_ids": None,
-        "user_id": None,
-        "user_roles": None,
-    }
+    这是那组假绿测试真正该守的东西: 不是"接口存在", 而是
+    `_iter_graph_events` 能从 on_chat_model_stream 收到逐 token 数据。
+    """
+    from typing import TypedDict
 
-    # patch 检索: 强制 high_risk 拒答路径, 不打真实 LLM API
-    with patch.object(kn_mod, "grounded_retrieve") as mock_gr:
-        mock_gr.return_value = {
-            "merged": [],
-            "context_text": "",
-            "has_results": False,
-            "is_high_risk": True,
-            "vector_results": [], "bm25_results": [],
-            "graph_results": [], "weknora_results": [],
-            "reranked": False,
-        }
-        # 检索无结果时 astream 仍应 yield 默认拒绝文本
-        chunks = []
-        async for chunk in agent.astream(state):
-            chunks.append(chunk)
-            if len(chunks) > 100:
-                break  # 防无限循环
-    assert len(chunks) > 0, "astream 应至少 yield 一个 chunk"
-    full = "".join(chunks)
-    # 应含默认拒绝文本
-    assert "知识库" in full or "未找到" in full or len(full) > 0
+    from langchain_core.language_models.fake_chat_models import FakeListChatModel
+    from langgraph.graph import END, StateGraph
+
+    from app.api import chat as chat_mod
+
+    class _St(TypedDict):
+        messages: list
+
+    def knowledge_node(state: _St) -> dict:
+        # streaming=True 的 LLM 即使 .invoke() 也会走流式端点并聚合,
+        # 于是 astream_events 能观察到 on_chat_model_stream —— 与生产同源
+        llm = FakeListChatModel(responses=["知识库答案"])
+        llm.invoke("任意输入")
+        return {"messages": state["messages"] + ["ok"]}
+
+    g = StateGraph(_St)
+    g.add_node("knowledge_agent", knowledge_node)
+    g.set_entry_point("knowledge_agent")
+    g.add_edge("knowledge_agent", END)
+    graph = g.compile()
+
+    tokens = []
+    async for kind, node, payload in chat_mod._iter_graph_events(graph, {"messages": []}):
+        if kind == "token":
+            tokens.append(payload)
+
+    assert "".join(tokens) == "知识库答案", (
+        f"删掉 Agent.astream 后真流式应不受影响, 实际收到: {tokens}"
+    )
 
 
 # ============================================================

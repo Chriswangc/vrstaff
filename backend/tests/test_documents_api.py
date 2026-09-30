@@ -14,17 +14,16 @@ from fastapi.testclient import TestClient
 
 
 @pytest.fixture
-def temp_db(tmp_path, monkeypatch):
-    from app import config
+def temp_db(tmp_path):
+    """临时库路径 — 已由 conftest._isolate_sqlite 全局守卫就位.
+
+    ⚠️ 2026-09-29: 本文件曾整表清空生产 documents(2026-09-28 实踩)。
+    现在路径隔离由全局守卫统一负责, 这里不再自己改 SQLITE_PATH ——
+    原写法在 conftest 删 sys.modules 后 patch 会落在旧实例上, 等于没隔离。
+    """
     from app.api import conversation
-    db = tmp_path / "test.db"
-    orig = config.settings.SQLITE_PATH
-    monkeypatch.setenv("SQLITE_PATH", str(db))
-    config.settings.SQLITE_PATH = str(db)
-    print("[DBG-A] id(settings)=", id(config.settings), "path=", config.settings.SQLITE_PATH)
     conversation._conn_mgr._initialized = False
-    yield str(db)
-    config.settings.SQLITE_PATH = orig
+    yield str(tmp_path / "test.db")
     conversation._conn_mgr._initialized = False
 
 
@@ -324,24 +323,26 @@ def test_update_permissions_success(auth_client):
 
 
 # ============================================================
-# json_loads helper
+# read_deny_user 解析器 (读取侧, 唯一实现在 permissions.row_adapter)
 # ============================================================
+# ⚠️ 这组测试原先 import 的是 `app.api.documents.json_loads` —— 那个逐字重复的
+#   本地实现已删除, 5 份实现收成 1 份(ADR-0003)。断言全部保留, 只改 import。
 
 def test_json_loads_none_returns_empty():
-    from app.api.documents import json_loads
-    assert json_loads(None) == []
+    from app.permissions.row_adapter import parse_id_list
+    assert parse_id_list(None) == []
 
 
 def test_json_loads_invalid_json_returns_empty():
-    from app.api.documents import json_loads
-    assert json_loads("not json") == []
+    from app.permissions.row_adapter import parse_id_list
+    assert parse_id_list("not json") == []
 
 
 def test_json_loads_non_list_returns_empty():
-    from app.api.documents import json_loads
-    assert json_loads('{"x": 1}') == []
+    from app.permissions.row_adapter import parse_id_list
+    assert parse_id_list('{"x": 1}') == []
 
 
 def test_json_loads_valid_list():
-    from app.api.documents import json_loads
-    assert json_loads('["a","b"]') == ["a", "b"]
+    from app.permissions.row_adapter import parse_id_list
+    assert parse_id_list('["a","b"]') == ["a", "b"]

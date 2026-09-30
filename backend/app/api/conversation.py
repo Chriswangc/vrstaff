@@ -231,27 +231,58 @@ def load_messages(conversation_id: str, limit: int = 50) -> list[dict]:
 # ============================================================
 
 @router.get("")
-def list_conversations(user: UserContext = Depends(get_current_user)):
-    """获取对话列表, 按 updated_at 降序, 按当前用户过滤 (admin 可见全部)."""
+def list_conversations(
+    limit: int = 50,
+    offset: int = 0,
+    user: UserContext = Depends(get_current_user),
+):
+    """获取对话列表, 按 updated_at 降序, 按当前用户过滤 (admin 可见全部).
+
+    ⭐ 分页 (2026-09-29): 曾一次性返回全部会话 —— 生产库被测试数据堆到
+    478 条时, admin 每次登录都要拉全量, 前端侧栏全量渲染。
+    现在 limit 默认 50、上限 200, 并返回同过滤条件下的 total。
+
+    ⭐ owner_name: 前端要"明显区分自己的与他人的对话"(分区展示),
+    必须知道每条会话归谁 —— 而 conversations 表只有 user_id, username 在
+    users 表, 所以这里 LEFT JOIN 出来。
+
+    ⚠️ LEFT JOIN 而非 INNER JOIN: 孤儿会话(user_id 无对应用户)在清理后
+    理论上不该存在, 但清理与读取之间有时间窗, 也可能有人手工删过 users 行。
+    INNER JOIN 会让它们**从列表静默消失** —— 用户会以为对话丢了。
+    LEFT JOIN + COALESCE 兜底成 "(已删除用户)", 让它可见但归属明确
+    (AGENTS.md 约定 #14: 静默降级不得反噬业务链路)。
+    """
+    # 上限钳制: 防止 limit=99999 把整库拖出来
+    limit = max(1, min(int(limit), 200))
+    offset = max(0, int(offset))
+
     conn = get_db()
     try:
-        if user.has_permission("user:read:any"):
-            rows = conn.execute("""
-                SELECT c.*, COUNT(m.id) as message_count
-                FROM conversations c
-                LEFT JOIN messages m ON c.id = m.conversation_id
-                GROUP BY c.id
-                ORDER BY c.updated_at DESC
-            """).fetchall()
-        else:
-            rows = conn.execute("""
-                SELECT c.*, COUNT(m.id) as message_count
-                FROM conversations c
-                LEFT JOIN messages m ON c.id = m.conversation_id
-                WHERE c.user_id = ?
-                GROUP BY c.id
-                ORDER BY c.updated_at DESC
-            """, (user.id,)).fetchall()
+        is_admin_view = user.has_permission("user:read:any")
+        where = "" if is_admin_view else "WHERE c.user_id = ?"
+        params: tuple = () if is_admin_view else (user.id,)
+
+        rows = conn.execute(f"""
+            SELECT c.id, c.title, c.created_at, c.updated_at,
+                   c.user_id,
+                   COALESCE(u.username, '(已删除用户)') AS owner_name,
+                   COUNT(m.id) AS message_count
+            FROM conversations c
+            LEFT JOIN messages m ON c.id = m.conversation_id
+            LEFT JOIN users u     ON c.user_id = u.id
+            {where}
+            GROUP BY c.id
+            ORDER BY c.updated_at DESC
+            LIMIT ? OFFSET ?
+        """, params + (limit, offset)).fetchall()
+
+        # ⚠️ total 必须走**同一过滤条件**, 且**不带 JOIN** ——
+        #   JOIN messages 后一个会话会展开成多行, COUNT(*) 会重复计数。
+        #   同样, 普通用户分支必须带 WHERE user_id, 否则会看到
+        #   "总数 478" 却只翻得到自己那几条。
+        total = conn.execute(
+            f"SELECT COUNT(*) FROM conversations c {where}", params
+        ).fetchone()[0]
 
         return {
             "conversations": [
@@ -261,10 +292,80 @@ def list_conversations(user: UserContext = Depends(get_current_user)):
                     "created_at": row["created_at"],
                     "updated_at": row["updated_at"],
                     "message_count": row["message_count"],
+                    # 前端据此区分"我的会话"与"其他用户"
+                    "owner_id": row["user_id"] or "",
+                    "owner_name": row["owner_name"],
                 }
                 for row in rows
-            ]
+            ],
+            "total": total,
         }
+    finally:
+        conn.close()
+
+
+# ============================================================
+# 孤儿会话清理 (2026-09-29 污染事故的补救)
+# ============================================================
+
+def count_orphan_conversations() -> int:
+    """统计孤儿会话数 (user_id 为空, 或在 users 表中不存在)。
+
+    这些是测试写生产库留下的垃圾: 实测 478 条里 455 条属于此类。
+    """
+    conn = get_db()
+    try:
+        return conn.execute("""
+            SELECT COUNT(*) FROM conversations c
+            LEFT JOIN users u ON c.user_id = u.id
+            WHERE u.id IS NULL OR c.user_id IS NULL
+        """).fetchone()[0]
+    finally:
+        conn.close()
+
+
+def purge_orphan_conversations(dry_run: bool = False) -> dict:
+    """删除孤儿会话及其消息。返回 {"conversations": N, "messages": M}。
+
+    ⚠️ 消息**显式删除**, 不依赖 ON DELETE CASCADE:
+       级联删除要求连接开 `PRAGMA foreign_keys=ON`(虽然 _ConnMgr.connect()
+       已经开了), 但一旦某条路径用了没开 PRAGMA 的连接(比如 admin.py 的
+       `_conn()`), 级联就会静默失效 —— 删完留下一堆孤儿 messages,
+       而 messages 表自己又没有外键, 没人会发现。显式两段删除更可靠。
+
+    dry_run=True 时只统计不删除 —— 清理不可逆, 先看清楚再动手。
+    """
+    conn = get_db()
+    try:
+        orphan_ids = [
+            r[0] for r in conn.execute("""
+                SELECT c.id FROM conversations c
+                LEFT JOIN users u ON c.user_id = u.id
+                WHERE u.id IS NULL OR c.user_id IS NULL
+            """).fetchall()
+        ]
+        if not orphan_ids:
+            return {"conversations": 0, "messages": 0, "dry_run": dry_run}
+
+        placeholders = ",".join("?" * len(orphan_ids))
+        msg_count = conn.execute(
+            f"SELECT COUNT(*) FROM messages WHERE conversation_id IN ({placeholders})",
+            orphan_ids,
+        ).fetchone()[0]
+
+        if dry_run:
+            return {"conversations": len(orphan_ids), "messages": msg_count, "dry_run": True}
+
+        conn.execute(
+            f"DELETE FROM messages WHERE conversation_id IN ({placeholders})",
+            orphan_ids,
+        )
+        conn.execute(
+            f"DELETE FROM conversations WHERE id IN ({placeholders})",
+            orphan_ids,
+        )
+        conn.commit()
+        return {"conversations": len(orphan_ids), "messages": msg_count, "dry_run": False}
     finally:
         conn.close()
 

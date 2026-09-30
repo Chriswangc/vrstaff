@@ -71,26 +71,19 @@ def app_client(temp_db):
 
 
 @pytest.fixture
-def temp_db(monkeypatch):
-    """重定向 SQLITE_PATH, 也设环境变量以兼容 Settings 重新加载."""
-    tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
-    tmp.close()
-    monkeypatch.setenv("SQLITE_PATH", tmp.name)
-    from app import config
-    config.settings.SQLITE_PATH = tmp.name
+def temp_db(tmp_db_path):
+    """临时库路径 — 已由 conftest._isolate_sqlite 全局守卫就位.
+
+    ⚠️ 2026-09-29: 原先在这里改 SQLITE_PATH + monkeypatch env, 但 conftest 会删
+    sys.modules 里的 app.*, patch 落在会被丢弃的旧实例上 → 有写进生产库的风险。
+    现统一交给全局守卫。
+    """
     try:
         from app.api import conversation as conv
         conv._db_initialized = False
     except Exception:
         pass
-    yield tmp.name
-    try:
-        try:
-            os.unlink(tmp.name)
-        except OSError:
-         pass  # Windows: sqlite 句柄延迟释放
-    except FileNotFoundError:
-        pass
+    yield tmp_db_path
 
 
 def _login_as_admin(client: TestClient) -> str:

@@ -363,7 +363,10 @@ const styles: Record<string, React.CSSProperties> = {
     flexDirection: 'column',
     alignItems: 'center',
     justifyContent: 'center',
-    background: 'rgba(255,255,255,0.85)',
+    // ⚠️ 原值 rgba(255,255,255,0.85) 是**硬编码白色** —— 暗色模式下加载
+    //   图谱会先闪一整块白屏, 再变成黑底, 视觉上像闪退。
+    //   --bg-glass 亮暗双主题都已正确定义 (亮 rgba(255,255,255,.72) / 暗 rgba(9,9,11,.72))。
+    background: 'var(--bg-glass)',
   },
   center: {
     position: 'absolute',

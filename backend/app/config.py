@@ -114,6 +114,27 @@ class Settings(BaseSettings):
     # ========== BM25 索引（进程内 rank_bm25 + jieba）==========
     BM25_INDEX_PATH: str = "D:/vrstaff-data/sqlite/bm25_index.pkl"
 
+    # ========== 领域配置 ==========
+    # 启动期选定的 DomainProfile（见 app/domain/）。加载或校验失败 = 进程起不来,
+    # **不降级**回落到硬编码默认值 —— 那等于泛化没做, 只是多包了一层。
+    DOMAIN_PROFILE: str = "it_support"
+
+    # ========== 文本分块（可插拔策略，见 app/chunking/）==========
+    # 默认值与重构前 chunker.py 的模块常量逐字一致, 保证换策略是纯重构
+    CHUNK_STRATEGY: str = "sliding_window"
+    CHUNK_SIZE: int = 500
+    # ⭐ CHUNK_SIZE_UNIT 不可省: 现状是**字符级**。中文 500 字 ≈ 500-800
+    #   bge-m3 token, 同一个数字在两种单位下产出的块大小差 ~1.5 倍。
+    #   单位不声明 → 将来切 token 时"500"静默变成大 1.5 倍的块,
+    #   表现为"换了嵌入模型以后召回质量下降", 且没有任何报错。
+    CHUNK_SIZE_UNIT: str = "char"
+    CHUNK_OVERLAP: int = 100
+    # 边界搜索下界: 只在窗口末端的 30% 内找断点, 否则文档开头一个空行
+    # 就会把第一块切得只剩几十字
+    CHUNK_BOUNDARY_RATIO: float = 0.7
+    # 边界优先级表: 前 n-1 项为段落/换行分隔符, 末项为句读字符集
+    CHUNK_BOUNDARY_SEPARATORS: list[str] = ["\n\n", "\n", "。；;.!？?"]
+
     # ========== 代码仓路径（诊断 Agent 自动代码检索）==========
     # 默认指向 D:\kd-codeplace（本地 63 个仓库根目录）
     # 可通过环境变量 CODE_REPO_PATH 覆盖为其他路径

@@ -25,6 +25,9 @@ LangChain/LangGraph 抽象映射:
   → 与 L0 工业代码风格保持一致,便于学习者对比 LCEL 升级前后差异
   → 真实生产中,简单场景用 invoke 即可,只有高并发/流式场景才需要 stream/ainvoke
 ================================================================
+
+运行方式:
+  python -m app.learn.l1_langchain_basics.l1_01_chatmodel_and_prompt
 """
 
 from langchain_core.messages import HumanMessage, SystemMessage

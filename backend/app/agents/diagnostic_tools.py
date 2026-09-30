@@ -14,15 +14,24 @@
   3. 安全边界（query_db 阻断写操作）:
      → 即使 LLM 生成 DROP/DELETE 也被代码层拒绝（架构安全）
      → 不是 prompt 约束，是 if 拦截
-  4. give_up 强制 reason：防 LLM 静默放弃（幻觉防护）
+  4. 安全边界（仓库根不可由 LLM 指定）:
+     → search_code_tool / read_file_tool 曾把 repo_path 暴露为工具参数, 而
+       file_path 的穿越校验**只管 file_path 不管 repo_path**: 换成
+       repo_path="C:\\Users\\<user>\\.aws" 就能读进程能读的任何文件。
+     → 现在仓库根固定为 settings.CODE_REPO_PATH, 模型既看不到也填不了。
+       "让模型无法指定" 比 "校验它是否在允许列表里" 更不容易漏 ——
+       允许列表需要有人记得写, 参数不存在则无需任何人记得。
+  5. give_up 强制 reason：防 LLM 静默放弃（幻觉防护）
 ================================================================
 """
 
+import functools
 import json
 import re
 from typing import List
 
-from langchain_core.tools import tool
+from langchain_core.tools import StructuredTool, tool
+from pydantic import BaseModel, Field
 
 from app.utils.code_search import search_code as _search_code, read_file_lines as _read_file_lines
 
@@ -32,7 +41,7 @@ from app.utils.code_search import search_code as _search_code, read_file_lines a
 # ============================================================
 
 @tool
-def search_code_tool(query: str, repo_path: str = None, repo_scope: str = "all", max_results: int = 10) -> str:
+def search_code_tool(query: str, repo_scope: str = "all", max_results: int = 10) -> str:
     """
     在代码仓库中搜索关键词（类名/方法名/接口路径/异常类名/错误码）。
 
@@ -41,19 +50,24 @@ def search_code_tool(query: str, repo_path: str = None, repo_scope: str = "all",
 
     Args:
         query: 搜索关键词（必须是非空字符串）
-        repo_path: 仓库根目录（默认读 settings.CODE_REPO_PATH）
         repo_scope: 仓库名过滤（如 "beijingRoastDuck"），"all" 表示全部
         max_results: 最大返回条数（默认 10）
     """
     try:
-        results = _search_code(query, repo_path, repo_scope, max_results=max_results)
+        # ⚠️ 仓库根目录**故意不是工具参数**: 它曾是 LLM 可填的 repo_path,
+        # 于是 "repo_path=C:\\Users\\<user>\\.aws + file_path=credentials"
+        # 能通过 read_file_tool 的全部校验(那条校验只管 file_path, 不管
+        # repo_path 本身), 读到进程能读的任何文件 —— 不需要绕过任何权限。
+        # 单租户部署下仓库只有一个(settings.CODE_REPO_PATH), 让模型无法
+        # 指定根目录, 比"校验它是否在允许列表里"更不容易漏。
+        results = _search_code(query, repo_scope=repo_scope, max_results=max_results)
         return json.dumps(results, ensure_ascii=False)
-    except Exception as e:
+    except Exception:
         return json.dumps([])
 
 
 @tool
-def read_file_tool(file_path: str, start_line: int, end_line: int, repo_path: str = None) -> str:
+def read_file_tool(file_path: str, start_line: int, end_line: int) -> str:
     """
     读取代码文件的指定行范围（带行号）。
 
@@ -61,39 +75,39 @@ def read_file_tool(file_path: str, start_line: int, end_line: int, repo_path: st
         file_path: 相对仓库的文件路径（如 "src/main/java/.../Controller.java"）
         start_line: 起始行号（1-based）
         end_line: 结束行号（inclusive）
-        repo_path: 仓库根目录
 
     Returns:
         带行号的代码文本（行号右对齐 4 字符）
     """
     try:
-        return _read_file_lines(file_path, start_line, end_line, repo_path)
+        # 仓库根固定为 settings.CODE_REPO_PATH, 不接受调用方指定(见 search_code_tool)
+        return _read_file_lines(file_path, start_line, end_line)
     except FileNotFoundError as e:
         return f"[ERROR] 文件不存在: {e}"
     except Exception as e:
         return f"[ERROR] 读取失败: {type(e).__name__}: {e}"
 
 
-@tool
-def search_kb_tool(query: str) -> str:
-    """
-    搜索知识库（历史故障记录 + FAQ），返回相关条目。
+def _kb_search(query: str, permitted_doc_ids: list | None) -> str:
+    """search_kb_tool 的真实实现。scope 由闭包注入, 不是参数。
 
-    使用现有 GraphRAG 混合检索（BM25 + 向量 + RRF + 重排）。
-
-    Args:
-        query: 搜索查询
-
-    Returns:
-        格式化的检索结果文本（多条用 --- 分隔）
-        无结果时返回 "[KB_EMPTY] 知识库无匹配"
+    ⚠️ 必须是**同步**函数: DiagnosticAgent._search_kb_first 用 `tool.invoke()`
+    同步调用它(KB 快速通道在进入 ReAct 循环之前跑)。若只给 StructuredTool 传
+    `coroutine=`, langchain 会抛 "StructuredTool does not support sync
+    invocation" —— 那条通道是用户可见的主路径, 崩了整个故障排查都进不去。
+    ReAct 的 ToolNode 同样能调用同步工具(在线程池里跑), 所以同步实现两边通用。
     """
     from app.retrieval.graph_rag import hybrid_retrieve
 
     try:
-        # 工具层无 state 上下文, 当前阶段保留全量召回 (诊断 agent 内部已调用 graph).
-        # 如需精确权限隔离, 应在 diagnostic agent 内将 state.user_context 注入工具调用.
-        result = hybrid_retrieve(query, linked_entities=[], top_k=5)
+        # ⚠️ permitted_doc_ids **必填**: 漏传就是"不过滤", 而漏传曾经真的发生过 ——
+        #   工具层拿不到 state 就干脆不传, 零权限用户因此拿到全量语料, 且
+        #   hybrid_retrieve.py:110 会把结果**逐字拼进用户可见答案**(不经 LLM)。
+        #   现在 scope 由 build_diagnostic_tools 在构造期闭包注入, 模型既看不到
+        #   也无法覆盖它; 真正需要"不过滤"的调用方必须显式传 None。
+        result = hybrid_retrieve(
+            query, linked_entities=[], top_k=5, permitted_doc_ids=permitted_doc_ids
+        )
         merged = result.get("merged", [])
         if not merged:
             return "[KB_EMPTY] 知识库无匹配，请进入诊断取证模式"
@@ -105,6 +119,52 @@ def search_kb_tool(query: str) -> str:
         return "\n---\n".join(lines)
     except Exception as e:
         return f"[KB_ERROR] 检索失败: {type(e).__name__}: {e}"
+
+
+class _SearchKbInput(BaseModel):
+    """只暴露模型可填的字段 —— permitted_doc_ids 故意不在这里。
+
+    若把它写进 args_schema, 模型就能把 scope 改成 [] 或 None 来"优化"检索。
+    实测 (langchain 1.4.2): 未知键被静默丢弃、闭包值胜出, 所以模型填了也无效,
+    但让它看不见比让它填了无效更清楚 —— 工具签名本身就是文档。
+    """
+
+    query: str = Field(description="搜索查询")
+
+
+def build_search_kb_tool(permitted_doc_ids: list | None) -> StructuredTool:
+    """构造带检索范围的 search_kb_tool。scope 在构造期闭包注入。"""
+    return StructuredTool(
+        name="search_kb_tool",
+        description="搜索知识库（历史故障记录 + FAQ），返回相关条目。",
+        args_schema=_SearchKbInput,
+        func=functools.partial(_kb_search, permitted_doc_ids=permitted_doc_ids),
+    )
+
+
+def build_diagnostic_tools(permitted_doc_ids: list | None) -> list:
+    """诊断 Agent 的 8 件套, 其中 search_kb_tool 携带调用者的检索范围。
+
+    这里是 scope 进入工具层的**唯一**入口: 范围在构造期绑定, 模型不可见、不可改。
+    调用方(troubleshoot.py)有 state, 所以它必须把 scope 传进来; 工具层自己
+    不再去猜"没有 state 就不过滤"。
+    """
+    return [
+        search_code_tool,
+        read_file_tool,
+        build_search_kb_tool(permitted_doc_ids),
+        query_db_tool,
+        search_log_tool,
+        conclude_tool,
+        ask_user_tool,
+        give_up_tool,
+    ]
+
+
+# 兼容导出: 供 tools/registry.py 列举工具名与 DomainProfile 校验使用。
+# ⚠️ 这里的 search_kb_tool 是**无范围**版本, 只用于"列出有哪些工具", 不应被直接
+#    执行 —— 真实执行路径一律走 build_diagnostic_tools(scope)。
+search_kb_tool = build_search_kb_tool(None)
 
 
 # ============================================================

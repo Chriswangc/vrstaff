@@ -175,21 +175,24 @@ class ChromaStore:
         else:
             collection = Collection(name)
             if not self._schema_matches(collection):
-                # schema 落后于代码 → 删了重建。存量是可从 seed 重建的派生数据,
-                # 留着反而会让 insert 一直失败, 不如重建得干净。
-                print(
-                    f"[Milvus] collection {name} 的 schema 已过时 (期望 "
-                    f"{self._expected_field_names()}), 删除重建以匹配当前代码"
+                # ⚠️⚠️ **不删重建**。schema 落后时直接报错, 由管理员显式执行
+                #   `./start.sh seed` (或 clear_collection) 处理。
+                #
+                #   为什么: 这段代码在**读路径**上 —— 第一次 search() 就会走到。
+                #   drop_collection 对 faqs 尚可(可从 seed 重建), 对 documents
+                #   则是删光所有用户上传的向量。而 SQLite documents 表和
+                #   Neo4j Document 节点并不会跟着删 → 界面继续列出这些文档,
+                #   但它们永远检索不到。这就是"优雅降级"变成"优雅地弄坏":
+                #   一个**读操作**静默销毁了用户的知识库, 且没有任何报错。
+                #
+                #   正确做法是让不匹配变成一个显眼的、可操作的错误。
+                raise RuntimeError(
+                    f"Milvus 集合 {name} 的 schema 与代码不一致 "
+                    f"(期望 {self._expected_field_names()})。\n"
+                    f"这是**数据版本问题, 不能自动修复** —— 自动 drop 会删掉已导入的向量。\n"
+                    f"处理方式: 备份后执行 `./start.sh seed` 重建该集合, "
+                    f"或调用 clear_collection('{name}') 后重新导入。"
                 )
-                self._utility.drop_collection(name)
-                fields = [
-                    FieldSchema(name="id", dtype=DataType.VARCHAR, is_primary=True, max_length=128),
-                    FieldSchema(name="document", dtype=DataType.VARCHAR, max_length=65535),
-                    FieldSchema(name="embedding", dtype=DataType.FLOAT_VECTOR, dim=_EMBED_DIM),
-                    FieldSchema(name="meta_str", dtype=DataType.VARCHAR, max_length=65535),
-                ]
-                schema = CollectionSchema(fields, description=name, enable_dynamic_field=True)
-                collection = Collection(name, schema=schema)
 
         self._collection_cache[name] = collection
         self._ensure_index(name, collection)
@@ -329,10 +332,21 @@ class ChromaStore:
 
         返回:
             [{"id", "text", "metadata"}, ...]
+
+        ⚠️ 正文字段的 Milvus 列名是 **`document`**, 不是 `text`。
+           曾经写错成 `output_fields=["text", ...]` + `r.get("text")`:
+           Milvus 会拒绝查询不存在的列 → 走 except 返回 []; 即便放行,
+           r 里也没有 `text` 键 → 拿到 ""。两种情况下调用方看到的都是
+           "0 条文档", 于是 `_rebuild_bm25` 把 entries 攒成空列表。
+           叠加下游的"空则不覆盖"守卫后, 表现为 **BM25 索引永远不再更新**,
+           而日志只有一句"读回 0 条" —— 与真正的"向量库被清空"无法区分。
+           字段名必须与 `_expected_field_names()` / 建表 schema 保持同一真相源。
         """
         collection = self._get_or_create_collection(collection_name)
         try:
-            rows = collection.query(expr='id != ""', output_fields=["text", "meta_str"])
+            rows = collection.query(
+                expr='id != ""', output_fields=["document", "meta_str"]
+            )
         except Exception:
             return []  # BM25 重建降级: 查询失败返回空 (部分可用优于整体不可用)
         docs = []
@@ -344,7 +358,7 @@ class ChromaStore:
                 meta = {}
             docs.append({
                 "id": r.get("id"),
-                "text": r.get("text", ""),
+                "text": r.get("document", "") or "",
                 "metadata": meta,
             })
         return docs

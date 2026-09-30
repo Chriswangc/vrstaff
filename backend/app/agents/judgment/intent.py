@@ -14,14 +14,14 @@
         只能兜底; 判定模型直接返回 choice + probabilities + confidence,
         没有任何解析环节, 而且 probabilities 给出完整的混淆分布 ——
         这是排查"knowledge/business 边界判错"最需要的信息。
-  2. 为什么 criteria 直接复用 intent.py 的 few-shot 文案?
-     → 现有文案 (intent.py:51-56) 已经是打磨过的领域知识, 判定模型的 criteria
-        就是它的结构化版本。**不重写文案**, 避免两套定义漂移。
+  2. 为什么 criteria 直接复用 intent 的领域文案?
+     → 那些文案已经是打磨过的领域知识, 判定模型的 criteria 就是它的结构化版本。
+        **不重写文案**, 避免两套定义漂移 —— 现在两者都从 DomainProfile 派生。
   3. 为什么必须做置信门控而不是直接采信?
      → 判定模型的输出是**概率**不是事实, 而意图决定整条管线的路由。
         高置信时接管, 低置信/越界/缺席时回落 DeepSeek —— 判定是增强,
         不是单点依赖 (与 supervisor.py 的静态降级同一哲学)。
-  4. ⚠️ 越界防御: choice 越出 6 类闭集一律不信任。协议保证不会发生,
+  4. ⚠️ 越界防御: choice 越出闭集一律不信任。协议保证不会发生,
      但代码必须防御 —— 一旦发生, 一个非法 intent 会让下游条件边静默走兜底。
 ================================================================
 """
@@ -32,6 +32,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from app.agents.judgment.primitives import Choice
+from app.domain.loader import get_profile
 from app.utils.decision_client import DecisionResult
 from app.utils.judgment_thresholds import (
     JUDGMENT_INTENT_HIGH_CONFIDENCE,
@@ -40,33 +41,24 @@ from app.utils.judgment_thresholds import (
 )
 
 # ============================================================
-# 6 意图闭集 (与 agents/intent.py:41-43 的 Literal 严格一致)
+# 6 意图闭集（来自 DomainProfile，app/domain/）
 # ============================================================
+# ⭐ 此前这里是一份**独立硬编码**，与 agents/intent.py 的 Literal 各写一遍。
+#   两份一旦漂移，判定层会认可一个下游根本不认识的 intent，
+#   而那个 intent 会让条件边静默走兜底 —— 故障点离现场很远。
+#   现在三者（profile / 抽取 schema / 判定闭集）同源。
 
-VALID_INTENTS: frozenset[str] = frozenset({
-    "knowledge", "business", "troubleshoot", "claim", "transfer", "general",
-})
+_DOMAIN = get_profile()
 
-# criteria 描述复用 intent.py:51-56 的原文
+VALID_INTENTS: frozenset[str] = frozenset(_DOMAIN.intent_ids)
+
+# criteria 描述：判定模型每个选项的说明
 INTENT_CRITERIA: dict[str, str] = {
-    "knowledge": "系统知识查询:系统功能、配置方式、参数说明、权限申请、系统文档",
-    "business": "业务流程咨询:业务流程怎么跑、业务规则、状态流转、端到端链路、业务逻辑",
-    "troubleshoot": "故障排查:系统报错、错误码、服务异常、性能问题、登录失败",
-    "claim": "工单服务:提交工单、查询工单进度、工单升级、催办",
-    "transfer": "转人工:明确要求人工、投诉、抱怨机器人解决不了",
-    "general": "闲聊:问候、无关话题、超出能力范围",
+    spec.id: spec.criteria for spec in _DOMAIN.intents
 }
 
-# instructions 承载 knowledge/business 的边界规则 (复用 intent.py:58-62 的 few-shot 核心)
-INTENT_INSTRUCTIONS = (
-    "判断这条企业内部知识库用户消息的主要意图。"
-    "关键边界:knowledge 回答『系统是什么/怎么用』(功能列表、配置参数、申请流程);"
-    "business 回答『业务怎么运作』(支付流程、订单流转、退款规则、审批链路)。"
-    "涉及『流程』且主语是业务对象(订单/支付/退款/审批)→ business;"
-    "主语是操作(申请权限/配置/发布)→ knowledge。"
-    "另外: 出现错误码 (ERR-XXXX) → troubleshoot; 出现工单编号 (TKT-) 或"
-    "提交/催办工单 → claim; 明确要求人工或真人 → transfer; 问候或无关闲聊 → general。"
-)
+# instructions 承载 knowledge/business 的边界规则
+INTENT_INSTRUCTIONS = _DOMAIN.intent_instructions
 
 INTENT_QID = "intent"
 

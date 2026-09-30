@@ -27,6 +27,9 @@ LangChain/LangGraph 抽象映射:
   - BaseTool: 所有工具的基类
   - args_schema: Pydantic BaseModel,定义参数结构
 ================================================================
+
+运行方式:
+  python -m app.learn.l3_single_agent.l3_05_tool_engineering
 """
 
 from typing import Literal, Optional

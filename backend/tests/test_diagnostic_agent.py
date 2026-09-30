@@ -40,7 +40,9 @@ def _reset_modules(monkeypatch):
     import app.agents.diagnostic as diag_mod
     monkeypatch.setattr(diag_mod, "get_llm", lambda **kw: MagicMock())
     monkeypatch.setattr(diag_mod, "create_react_agent", lambda **kw: _FAKE_AGENT)
-    monkeypatch.setattr(diag_mod, "DIAGNOSTIC_TOOLS", _make_tools())
+    # 工具集现在由 build_diagnostic_tools(permitted_doc_ids) 在构造期生成(见 ADR-0001),
+    # 模块级 DIAGNOSTIC_TOOLS 只是"工具名清单", 不再是执行路径, 所以这里改 patch 工厂。
+    monkeypatch.setattr(diag_mod, "build_diagnostic_tools", lambda *a, **k: _make_tools())
     monkeypatch.setattr(diag_mod.DiagnosticAgent, "_get_agent", lambda self: _FAKE_AGENT)
     return
 
@@ -68,7 +70,7 @@ def test_search_kb_first_hit():
 
 def test_search_kb_first_no_tool():
     from app.agents.diagnostic import DiagnosticAgent
-    with patch("app.agents.diagnostic.DIAGNOSTIC_TOOLS", []):
+    with patch("app.agents.diagnostic.build_diagnostic_tools", lambda *a, **k: []):
         a = DiagnosticAgent()
         result = a._search_kb_first("anything")
     assert result == ""
@@ -83,7 +85,7 @@ def test_run_kb_hit_short_circuits():
 
 def test_run_kb_empty_falls_through_to_loop():
     from app.agents.diagnostic import DiagnosticAgent
-    with patch("app.agents.diagnostic.DIAGNOSTIC_TOOLS", _make_tools(include_search_kb=False)):
+    with patch("app.agents.diagnostic.build_diagnostic_tools", lambda *a, **k: _make_tools(include_search_kb=False)):
         _FAKE_AGENT.invoke.return_value = _graph_result("## 故障定位报告", n_tool=2)
         a = DiagnosticAgent()
         out = a.run("磁盘满了")
@@ -94,7 +96,7 @@ def test_run_kb_empty_falls_through_to_loop():
 
 def test_run_loop_sets_waiting_marker():
     from app.agents.diagnostic import DiagnosticAgent
-    with patch("app.agents.diagnostic.DIAGNOSTIC_TOOLS", _make_tools(include_search_kb=False)):
+    with patch("app.agents.diagnostic.build_diagnostic_tools", lambda *a, **k: _make_tools(include_search_kb=False)):
         _FAKE_AGENT.invoke.return_value = _graph_result("请提供日志 [WAITING_FOR_USER_INPUT]")
         a = DiagnosticAgent()
         a.run("测试")
@@ -104,7 +106,7 @@ def test_run_loop_sets_waiting_marker():
 def test_run_loop_sets_waiting_marker_from_tool_output():
     """工具原文含 WAITING 标记也应暂停(LLM 复述标记或直接转发都算)"""
     from app.agents.diagnostic import DiagnosticAgent
-    with patch("app.agents.diagnostic.DIAGNOSTIC_TOOLS", _make_tools(include_search_kb=False)):
+    with patch("app.agents.diagnostic.build_diagnostic_tools", lambda *a, **k: _make_tools(include_search_kb=False)):
         _FAKE_AGENT.invoke.return_value = _graph_result(
             "请在数据库执行上述查询", n_tool=1
         )
@@ -122,7 +124,7 @@ def test_run_loop_sets_waiting_marker_from_tool_output():
 
 def test_run_loop_handles_exception():
     from app.agents.diagnostic import DiagnosticAgent
-    with patch("app.agents.diagnostic.DIAGNOSTIC_TOOLS", _make_tools(include_search_kb=False)):
+    with patch("app.agents.diagnostic.build_diagnostic_tools", lambda *a, **k: _make_tools(include_search_kb=False)):
         _FAKE_AGENT.invoke.side_effect = RuntimeError("LLM 401")
         a = DiagnosticAgent()
         out = a.run("测试")
@@ -134,7 +136,7 @@ def test_run_loop_needs_more_info_does_not_store(monkeypatch):
     from app.agents.diagnostic import DiagnosticAgent
     store_called = []
     monkeypatch.setattr("app.agents.diagnostic.DiagnosticAgent._store_to_memory", lambda self: store_called.append("called"))
-    with patch("app.agents.diagnostic.DIAGNOSTIC_TOOLS", _make_tools(include_search_kb=False)):
+    with patch("app.agents.diagnostic.build_diagnostic_tools", lambda *a, **k: _make_tools(include_search_kb=False)):
         _FAKE_AGENT.invoke.return_value = _graph_result("## 需要补充信息\n请提供日志")
         a = DiagnosticAgent()
         a.run("测试")
@@ -153,7 +155,7 @@ def test_handle_conclude_stores_and_returns_report(monkeypatch):
 
 def test_handle_conclude_no_tool_returns_error():
     from app.agents.diagnostic import DiagnosticAgent
-    with patch("app.agents.diagnostic.DIAGNOSTIC_TOOLS", []):
+    with patch("app.agents.diagnostic.build_diagnostic_tools", lambda *a, **k: []):
         a = DiagnosticAgent()
         out = a._handle_conclude({})
     assert out == "[ERROR] conclude_tool 未注册"
@@ -169,7 +171,7 @@ def test_handle_give_up_returns_reason():
 
 def test_handle_give_up_no_tool_returns_error():
     from app.agents.diagnostic import DiagnosticAgent
-    with patch("app.agents.diagnostic.DIAGNOSTIC_TOOLS", []):
+    with patch("app.agents.diagnostic.build_diagnostic_tools", lambda *a, **k: []):
         a = DiagnosticAgent()
         out = a._handle_give_up({})
     assert out == "[ERROR] give_up_tool 未注册"
@@ -223,7 +225,7 @@ def test_store_to_memory_swallows_exception(monkeypatch):
 
 def test_step_increments_rounds():
     from app.agents.diagnostic import DiagnosticAgent
-    with patch("app.agents.diagnostic.DIAGNOSTIC_TOOLS", _make_tools(include_search_kb=False)):
+    with patch("app.agents.diagnostic.build_diagnostic_tools", lambda *a, **k: _make_tools(include_search_kb=False)):
         # 单步 = 一次工具调用 + 一次模型回复
         _FAKE_AGENT.invoke.return_value = _graph_result("继续", n_tool=1)
         a = DiagnosticAgent()
@@ -233,7 +235,7 @@ def test_step_increments_rounds():
 
 def test_step_exceeds_max_calls_give_up():
     from app.agents.diagnostic import DiagnosticAgent
-    with patch("app.agents.diagnostic.DIAGNOSTIC_TOOLS", _make_tools()):
+    with patch("app.agents.diagnostic.build_diagnostic_tools", lambda *a, **k: _make_tools()):
         a = DiagnosticAgent(max_rounds=2)
         a.rounds_used = 5
         a._step()

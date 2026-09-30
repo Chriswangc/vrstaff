@@ -89,11 +89,25 @@
   --shadow-xl: 0 8px 24px rgba(0, 0, 0, 0.12);
 
   /* ---------- 布局尺寸 ---------- */
+  /* ⚠️ --sider-width / --sider-collapsed 的**值**与 LeftNav.tsx 的
+     <Sider width collapsedWidth> 一一对应 (240 / 64)。AntD Sider 的这两个
+     参数是 props 而非 style, 读不到 CSS var —— 所以改宽度必须**两边同时改**,
+     单改 token 不会有任何效果。 */
   --sider-width: 240px;
-  --sider-collapsed: 56px;
+  --sider-collapsed: 64px;
   --topbar-height: 52px;
   --content-max-width: 1600px;
-  --chat-max-width: 760px;
+  /* 对话区总宽 (消息列表 + 输入框共用)。改这里 = 改 ChatWindow 的整栏宽度 */
+  --chat-max-width: 1080px;
+
+  /* ---------- Agent 链路带 (Trace Rail) ---------- */
+  /* 签名元素: 每条 AI 回答头部的那条拓扑轨道。只在对话页使用, 克制使用。 */
+  --rail-track: #E4E4E7;        /* 未激活轨道 / 连接线 */
+  --rail-dot: #A1A1AA;           /* 未到达节点 (空心描边) */
+  --rail-dot-done: #52525B;      /* 已完成节点 (实心) */
+  --rail-active: #3B82F6;        /* 当前正在跑的节点 */
+  --rail-fail: #F43F5E;          /* 失败节点 (防御性: 后端目前只推 done) */
+  --rail-spent: #E4E4E7;         /* 已耗时轨道 */
 
   /* ---------- AntD X 知识图谱节点色 (替代 Tailwind pastel) ---------- */
   --node-product: #DBEAFE;
@@ -186,6 +200,15 @@
   --code-bg: #0D0D10;
   --code-color: #D4D4D8;
   --code-border: #27272A;
+
+  /* ---------- Agent 链路带 (暗色版) ---------- */
+  /* 暗背景下轨道要比亮色更亮一档, 否则 1px 连线会消失 */
+  --rail-track: #3F3F46;
+  --rail-dot: #71717A;
+  --rail-dot-done: #A1A1AA;
+  --rail-active: #60A5FA;
+  --rail-fail: #FB7185;
+  --rail-spent: #52525B;
 
   color-scheme: dark;
 }
@@ -456,6 +479,46 @@ body, .ant-layout, .ant-layout-header, .ant-layout-sider, .ant-layout-content,
   animation: breathe 2.4s var(--ease-out-expo) infinite;
 }
 
+/* ============================================================
+   Agent 链路带 (Trace Rail) — 签名元素
+   ============================================================
+   每条 AI 回答头部的一条单行拓扑轨道, 把"这个答案经过了哪些环节"
+   摊开给人看。展开后承载决策详情 + 引用来源。
+
+   为什么节点用圆点+连线而不是编号圆圈:
+   后端 STEP_INFO 的 11 个节点按**实际执行路径动态出现**
+   (answer_fusion 不一定跑, diagnostic_gate 只在 HITL 出现)。
+   圆点链让"这一轮实际走了哪些"一眼可见; 编号圆圈暗示固定完整流程, 反而误导。
+
+   为什么实时态用节点脉冲而不是骨架屏:
+   链路带本身就是进度指示器, 再叠 spinner 是双重表达。
+   一次只动一个点, 视线不需要搜索。 */
+
+/* 当前节点脉冲 (与 .status-dot-live 共用 breathe 关键帧) */
+@keyframes rail-pulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.35); opacity: 0.7; }
+}
+
+.rail-node-active {
+  animation: rail-pulse 1.3s var(--ease-out-expo) infinite;
+  transform-origin: center;
+}
+
+/* 展开态入场 (与 .sources-panel 同一节奏, 全页只有这一处纵向展开) */
+.rail-expanded {
+  animation: rise-in var(--motion-base) var(--ease-out-expo) both;
+}
+
+/* 细线: 把"步骤详情"与"引用来源"串成同一段回答的组成部分。
+   用 hairline 而非卡片分隔 —— 卡片会让来源看起来是另一件事。 */
+.rail-divider {
+  height: 1px;
+  background: var(--border-subtle);
+  margin: 10px 0;
+  border: none;
+}
+
 /* ---------- 数字排版: 等宽 + 表格数字 (KPI/统计) ---------- */
 .stat-number {
   font-family: var(--font-mono);
@@ -475,6 +538,8 @@ body, .ant-layout, .ant-layout-header, .ant-layout-sider, .ant-layout-content,
   .stagger-in,
   .status-dot-live,
   .shimmer-brand,
+  .rail-node-active,
+  .rail-expanded,
   .ant-avatar {
     animation: none !important;
   }
@@ -483,7 +548,8 @@ body, .ant-layout, .ant-layout-header, .ant-layout-sider, .ant-layout-content,
   .ant-card:hover {
     transform: none;
   }
-  .stagger-in {
+  .stagger-in,
+  .rail-expanded {
     opacity: 1;
   }
 }

@@ -43,6 +43,7 @@ class GeneralConversationAgent(BaseAgent):
     """小助手 Agent"""
 
     name = "general_conversation"
+    output_key = "general"
     description = "处理非业务闲聊，提供友好的对话体验"
 
     def __call__(self, state: AgentState) -> dict:

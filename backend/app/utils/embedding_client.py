@@ -18,10 +18,13 @@
 """
 
 import hashlib
+import logging
 from functools import lru_cache
 from pathlib import Path
 
 from app.config import settings
+
+logger = logging.getLogger(__name__)
 
 # 文本级嵌入缓存 (进程内; 上限超出后整体清空 — 简单可靠)
 _EMBED_CACHE: dict[str, list[float]] = {}
@@ -69,16 +72,23 @@ def _get_reranker():
     except ImportError:
         pass  # 没装 FlagEmbedding, 走下面的 CrossEncoder
     except Exception as e:
-        print(f"[embedding_client] FlagReranker 加载失败, 尝试 CrossEncoder: "
-              f"{type(e).__name__}: {e}")
+        logger.warning("[embedding_client] FlagReranker 加载失败, 尝试 CrossEncoder: %s: %s",
+                       type(e).__name__, e)
 
     try:
         from sentence_transformers import CrossEncoder
 
         return CrossEncoder(path, device=settings.EMBEDDING_DEVICE)
     except Exception as e:
-        print(f"[embedding_client] reranker 加载失败, 降级保序: "
-              f"{type(e).__name__}: {e}")
+        # ⚠️ logger 而非 print: print 不受日志级别控制、无法被采集,
+        #   而"精排层整个缺失"恰恰是最需要事后追溯的故障。
+        #   注意重排是**增强项**: 缺失时上层会降级保序, 但那一层降级本身
+        #   静默(见 retrieval/reranker.py 的 RuntimeError 约定), 所以这里
+        #   是这条链路上唯一会说人话的日志。
+        logger.error(
+            "[embedding_client] reranker 加载失败, 降级保序 (整层精排将缺失): %s: %s",
+            type(e).__name__, e,
+        )
         return None
 
 

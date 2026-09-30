@@ -68,27 +68,74 @@ class TestPortsAligned:
         """
         assert settings.PORT != 8000, "后端端口不应是 8000"
 
-    def test_startup_banner_warns_on_mismatch(self):
+    def test_startup_banner_warns_on_mismatch(self, monkeypatch, capsys):
         """
         ⭐ 防线: `uvicorn --port X` 会绕过 settings, 此时横幅若只印
         settings.PORT 就会**误导排查** ("服务启动 -> :8000" 而实际在 18000)。
-        必须印实际端口, 且不一致时告警 —— 这正是本项目踩过的坑。
-        """
-        import inspect
 
+        ⚠️ 这条曾经是对 lifespan 源码做 `inspect.getsource` + 两个字符串
+        grep (`"_shown_port" in src` / `"不一致" in src`), 于是那段逻辑
+        整体是死代码也照样绿 —— 它当时写的是
+        `getattr(app, "servers", [])`, 而 lifespan 的 `app` 是 FastAPI 实例,
+        Starlette 从不设 `servers` 属性, getattr 恒返回 []。
+        **对源码 grep 守不住运行时行为**, 这里改成真的调用一次并看输出。
+        """
+        import asyncio
+        import sys
+
+        from app import config
         from app.main import lifespan
 
-        src = inspect.getsource(lifespan)
-        assert "_shown_port" in src, "横幅应使用实际监听端口"
-        assert "不一致" in src, "实际端口与 settings 不一致时应告警"
+        monkeypatch.setattr(
+            sys, "argv",
+            ["uvicorn", "app.main:app", "--port", "9999"], raising=False)
+        # 让"实际端口 != settings.PORT"这个场景成立
+        monkeypatch.setattr(config.settings, "PORT", 18000, raising=False)
+
+        async def _drive():
+            async with lifespan(object()):
+                pass
+
+        try:
+            asyncio.run(_drive())
+        except Exception:
+            pass  # lifespan 里其他初始化失败不影响横幅断言
+
+        out = capsys.readouterr().out
+        assert "服务启动" in out
+        assert ":9999" in out, f"横幅必须印实际端口 9999, 实际输出: {out!r}"
+        assert "不一致" in out, "实际端口与 settings 不一致时必须告警, 否则会误导排查"
+
+    def test_banner_falls_back_to_settings_port(self, monkeypatch, capsys):
+        """没传 --port 时回落 settings.PORT, 不该把 None 印进 URL"""
+        import asyncio
+        import sys
+
+        from app import config
+        from app.main import lifespan
+
+        monkeypatch.setattr(sys, "argv", ["uvicorn", "app.main:app"], raising=False)
+        monkeypatch.setattr(config.settings, "PORT", 18000, raising=False)
+        monkeypatch.delenv("PORT", raising=False)
+
+        async def _drive():
+            async with lifespan(object()):
+                pass
+
+        try:
+            asyncio.run(_drive())
+        except Exception:
+            pass
+
+        out = capsys.readouterr().out
+        assert f":{config.settings.PORT}" in out, f"应回落 settings.PORT: {out!r}"
+        assert "None" not in out
 
     def test_env_file_does_not_pin_8000(self):
         """
         .env 会**覆盖** config 类默认值 —— 曾因此"改了 config 却没生效"。
         这里守住 .env 里的 PORT 与 config 一致 (只校验值, 不读密钥)。
         """
-        import os
-
         env = REPO / "backend" / ".env"
         if not env.exists():
             return  # 无 .env 时类默认值即生效
@@ -98,6 +145,26 @@ class TestPortsAligned:
                 assert line.split("=", 1)[1].strip() == str(settings.PORT), (
                     ".env 的 PORT 与 settings.PORT 不一致, 会静默覆盖类默认值"
                 )
-        assert os.environ.get("PORT") in (None, str(settings.PORT)), \
-            "环境变量 PORT 会覆盖 .env, 应与 settings.PORT 一致或未设置"
+
+    def test_env_example_port_matches(self):
+        """
+        ⚠️ .env.example 曾经因为编码损坏(GBK 保存 + BOM + 注释吞行尾换行),
+        `PORT=18000` 整行被拖进上一行的注释里 —— 用户照抄它建 .env,
+        PORT 静默落回类默认值。这里守住模板文件本身。
+        """
+        example = REPO / "backend" / ".env.example"
+        assert example.exists(), "应保留 .env.example 作为配置模板"
+        raw = example.read_bytes()
+        assert not raw.startswith(b"\xef\xbb\xbf"), (
+            ".env.example 不应有 UTF-8 BOM —— 部分工具读第一行会带上 BOM"
+        )
+        text = raw.decode("utf-8")  # 编码损坏会在这里直接抛
+        port_lines = [
+            ln for ln in text.splitlines()
+            if ln.strip().startswith("PORT=") and not ln.strip().startswith("#")
+        ]
+        assert port_lines, ".env.example 里应有可用的 PORT 赋值行"
+        assert port_lines[0].split("=", 1)[1].strip() == str(settings.PORT), (
+            f".env.example 的 PORT 与 settings.PORT({settings.PORT}) 不一致"
+        )
 

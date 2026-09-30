@@ -50,12 +50,38 @@ class TestTransferPayload:
     def test_payload_shape(self):
         from app.api.chat import _transfer_payload
 
-        p = _transfer_payload("troubleshoot", reason="高风险拒答")
+        p = _transfer_payload("troubleshoot", reason="系统无法直接解答该问题")
         assert p["type"] == "transfer"
-        assert p["to_agent"] == "IT 服务台"
+        assert p["to_agent"], "必须有受理组"
         assert p["from_role"] == "IT工程师"
-        assert p["reason"] == "高风险拒答"
+        assert p["reason"] == "系统无法直接解答该问题"
         assert p["hotline"] == "6000"
+
+    def test_target_comes_from_safety_single_source(self):
+        """
+        ⚠️ 受理组名必须与正文里看到的完全一致。
+
+        此前 chat.py 自带一张 TRANSFER_HANDOFF_TO 表, 与 safety 的
+        TRANSFER_HANDOFF 漂移: 正文写"IT 服务台（技术支持）", 卡片显示
+        "IT 服务台" —— 用户看到两个不同的受理组。加 intent 时也只改一张,
+        另一张静默过期。现在只读 safety 的解析结果。
+        """
+        from app.agents.safety import TRANSFER_HANDOFF
+        from app.api.chat import _transfer_payload
+
+        for intent in ("knowledge", "business", "troubleshoot", "claim"):
+            p = _transfer_payload(intent)
+            assert p["to_agent"] == TRANSFER_HANDOFF[intent], (
+                f"intent={intent} 的受理组与 safety 层不一致: "
+                f"{p['to_agent']} != {TRANSFER_HANDOFF[intent]}"
+            )
+
+    def test_explicit_target_wins(self):
+        """safety 层已解析出受理组时, 必须原样透传"""
+        from app.api.chat import _transfer_payload
+
+        p = _transfer_payload("knowledge", target="自定义受理组")
+        assert p["to_agent"] == "自定义受理组"
 
     def test_general_intent_has_fallback(self):
         from app.api.chat import _transfer_payload
@@ -63,6 +89,33 @@ class TestTransferPayload:
         p = _transfer_payload("")
         assert p["type"] == "transfer"
         assert p["to_agent"], "空 intent 也要有兜底受理组"
+
+
+class TestStepPayloadCarriesTransferInfo:
+    def test_safety_step_exposes_target_and_reason(self):
+        """
+        ⭐ _stream_response 靠 step_data 里的 transfer_target / transfer_reason
+        组装前端卡片。这两个字段必须真的从 safety_checks 透出来, 否则
+        reason 会退化成空字符串 —— 而转交卡片的价值恰恰在于告诉用户
+        "为什么转、下一步做什么"。
+        """
+        from app.agents.safety import SafetyComplianceAgent
+        from app.api.chat import _build_step_payload
+
+        state = {
+            "messages": [],
+            "agent_outputs": {"knowledge": "这个我未找到相关信息"},
+            "intent": "knowledge",
+            "unresolved_count": 0,
+        }
+        safety_out = SafetyComplianceAgent()(state)
+        step = _build_step_payload("safety_compliance", safety_out)
+
+        assert step["transfer"] is True
+        assert step["transfer_target"], "必须带受理组"
+        assert step["transfer_reason"], "必须带触发原因, 不能为空"
+        # 卡片显示的受理组 = 正文里的受理组
+        assert step["transfer_target"] == safety_out["safety_checks"]["transfer_target"]
 
 
 class TestRoleMapHasTransfer:
@@ -95,13 +148,22 @@ class TestSafetyTransferCheck:
         checks = out["safety_checks"]
         assert checks.get("should_transfer") is True
         assert "transfer_target" in checks, "应记录转给哪个组"
+        assert checks.get("transfer_reason"), "应记录是哪条规则触发的"
 
     def test_unresolved_count_triggers_transfer(self):
         from app.agents.safety import SafetyComplianceAgent
 
+        # ⭐ 必须是"上一轮已累计 2 + **本轮也没答上来**"这个真实形态。
+        #   unresolved_count 由 safety 依据本轮回答结算, 不是外部输入;
+        #   旧用例给的是 3 + 一个正常回答, 那是个生产中不存在的矛盾状态 ——
+        #   而它恰恰把"连续 3 轮"这条曾经永远走不到的分支测绿了。
         out = SafetyComplianceAgent()(
-            self._state(unresolved_count=3, agent_outputs={"knowledge": "正常答案"}))
-        assert out["safety_checks"].get("should_transfer") is True
+            self._state(unresolved_count=2,
+                        agent_outputs={"knowledge": "抱歉，我未找到相关的配置文档。"}))
+        checks = out["safety_checks"]
+        assert checks.get("should_transfer") is True
+        assert "3" in checks.get("transfer_reason", ""), \
+            "原因里应体现连续轮数, 否则用户看不出为什么被转走"
 
     def test_clean_answer_does_not_trigger(self):
         """

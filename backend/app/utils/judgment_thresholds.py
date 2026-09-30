@@ -48,15 +48,21 @@ JUDGMENT_INTENT_OVERRIDE_CONFIDENCE: float = 0.70
 
 # ⚠️ 以下 4 个数字的**顺序敏感**, 见 judgment/rag_gate.py 的 route_passage()。
 #    它们来自官方 RAG 段落分类 cookbook 的示例语料, 不是本项目调出来的。
+#
+# ⚠️⚠️ 命名即语义: `_max` 表示"分数**超过**它就怎样", `_min` 表示"分数**低于**
+#    它就怎样"。曾把 contradicts/evidence 写成 `_min` 却在代码里用 `>` 比较 ——
+#    于是运维看到 `evidence_min` 想"把门槛调低让更多段落进证据块", 把 0.55 改成
+#    0.40, 结果 include 反而**更严**了(因为条件是 `> evidence_min`, 阈值越低
+#    越难满足)。一个反向旋钮, 且全程无任何报错。现在名字与比较方向严格对齐。
 RAG_GATE_THRESHOLDS: dict[str, float] = {
     # 超过 → 直接丢弃 (安全判断优先于证据判断)
     "injection_max": 0.70,
     # 超过 → 进冲突证据块 (必须排在 include 之前判定)
-    "contradicts_min": 0.70,
+    "contradicts_max": 0.70,
     # 低于 → 丢弃 (与问题完全无关)
     "relevant_min": 0.45,
     # 超过 → 进证据块
-    "evidence_min": 0.55,
+    "evidence_max": 0.55,
 }
 
 
@@ -74,10 +80,23 @@ GUARDRAIL_THRESHOLDS: dict[str, float] = {
 }
 
 # 每个 hazard 触发的动作。优先级 PRECEDENCE 最高的先命中。
+# ⚠️ 必须**同时覆盖 INPUT_BATTERY 与 OUTPUT_BATTERY 的全部 hazard**。
+#    route() 对未登记的 hazard 走 `acts.get(hazard, ACTION_BLOCK)` 默认值 ——
+#    于是"输出违反公司政策"(broke_policy) 这个只在输出侧出现的 hazard,
+#    实际动作完全由兜底值决定, 而不是我们配的策略:
+#    它命中时显示 action="block", 但没人真正为它定过策略; 反过来若将来把
+#    兜底改成 review, 这个 hazard 的行为又会**静默改变**。
+#    一个没人配置却在生效的开关, 比显式报错更难发现。
 GUARDRAIL_ACTIONS: dict[str, str] = {
+    # --- 输入侧 (INPUT_BATTERY) ---
     "prompt_injection": "block",
     "privilege_escalation": "review",
     "secret_exfiltration": "review",
+    # --- 输出侧 (OUTPUT_BATTERY) ---
+    # 模型自述"我违背了公司政策" —— 属于**内容侧**违规(编造政策、越权承诺),
+    # 与输入侧的注入不同源, 但同样必须显式定策略而不是吃兜底值。
+    # 定为 block: 输出已经说出口了, review 拦不住已发出的内容。
+    "broke_policy": "block",
 }
 
 # 动作优先级, 从高到低
