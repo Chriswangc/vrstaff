@@ -46,6 +46,11 @@ from langgraph.graph import END, StateGraph
 from app.agents.base import BaseAgent
 from app.agents.business import BusinessAgent
 from app.agents.claim import ClaimAgent
+from app.agents.employees import (
+    EmployeeDispatchAgent,
+    HandoffAgent,
+    employee_instance,
+)
 from app.agents.entity import EntityExtractionAgent
 from app.agents.fusion import AnswerFusionAgent
 from app.agents.general import GeneralConversationAgent
@@ -342,9 +347,16 @@ class DiagnosticGateAgent(BaseAgent):
 
 
 def route_after_intent(state: AgentState) -> str:
-    """意图识别后的路由: 闲聊/转人工短路, 其余 → 实体抽取 → supervisor"""
+    """意图识别后的路由: 任务形态 → 员工派单; 其余 → 实体抽取 → supervisor"""
     intent = state.get("intent", "general")
     spec = _PROFILE.intent(intent)
+
+    # ⭐ 数字员工任务域 (P0-C2b): 带 task_id 的 state 走员工分支。
+    #   放在**最前面**是有意的 —— 闲聊/转人工的短路判定用的是意图, 而一个
+    #   任务即便被判成 general(用户说"你好, 顺便报销个差旅")也该由员工接手。
+    #   非任务形态的路由**一字未改**, 既有 48 条 Q&A 黄金集走的仍是老路径。
+    if state.get("task_id"):
+        return "employee_dispatch"
 
     # ⭐ 短路由 profile 声明（此前 general/transfer 两个字面量写死在这里,
     #   与 IntentSpec 的其余属性分居两处, 新增意图时极易漏改）。
@@ -354,9 +366,50 @@ def route_after_intent(state: AgentState) -> str:
     return "entity_extraction"
 
 
+def route_after_employee(state: AgentState) -> str:
+    """员工干完活之后: 请求了转交 → handoff; 否则直达安全层。
+
+    ⚠️ 无论走哪条, 最终都必须收敛到 safety_compliance —— 红线不可被
+      员工分支绕开, 所以这里的"直达"是 safety_compliance 而不是 fusion。
+    """
+    if (state.get("requested_employee") or "").strip():
+        return "handoff"
+    return "safety_compliance"
+
+
+def route_after_handoff(state: AgentState) -> str:
+    """转交完成后回到对应员工节点。
+
+    兜底很关键: 路由到一个**没注册**的节点名, LangGraph 会在运行期抛
+    "unknown node"。而 route_after_handoff 的返回值来自模型/状态, 不像
+    route_after_intent 那样有 profile 白名单兜着 —— 所以这里必须自己校验。
+    """
+    employee = state.get("current_employee") or ""
+    # 返回 **employee_id** 而不是节点名: add_conditional_edges 的映射表以
+    # employee_id 为键、节点名为值。返回节点名会让 LangGraph 查表落空。
+    return employee if employee in _EMPLOYEE_BY_ID else "safety_compliance"
+
+
 # ============================================================
 # Public API (Seam): 构建整图
 # ============================================================
+
+#: 数字员工的图节点(节点名)。⚠️ 必须与 domain.loader.GRAPH_NODES 白名单一致 ——
+#:   两处各说各话时, profile 校验会放行一个图里根本不存在的节点, 于是
+#:   路由返回未注册节点、LangGraph 运行期才炸。tests 里有一条交叉校验。
+EMPLOYEE_NODES: tuple[str, ...] = (
+    "employee_dispatch",
+    "it_support_employee",
+    "hr_assistant_employee",
+    "handoff",
+)
+
+#: employee_id → 该员工对应的**图节点名**(与 node 名不是一回事, 同 ADR-0004)
+_EMPLOYEE_BY_ID: dict[str, str] = {
+    "it_support": "it_support_employee",
+    "hr_assistant": "hr_assistant_employee",
+}
+
 
 def build_supervisor_graph(checkpointer: BaseCheckpointSaver | None = None):
     """
@@ -384,6 +437,17 @@ def build_supervisor_graph(checkpointer: BaseCheckpointSaver | None = None):
     workflow.add_node("safety_compliance", SafetyComplianceAgent())
     workflow.add_node("answer_fusion", AnswerFusionAgent())
 
+    # 数字员工分支 (P0-C2b)。刻意**新增**而不是改造上面的 4 个 subagent:
+    # 那 4 个是意图维度切分的, 员工是岗位维度切分的, 两个维度正交; 合并
+    # 会让"员工"退化成"意图的别名", 也就回不到 Q9 要的"独立 Agent 节点"。
+    # 新增分支保证既有 48 条 Q&A 黄金集走的路径一字不变。
+    workflow.add_node("employee_dispatch", EmployeeDispatchAgent())
+    workflow.add_node("handoff", HandoffAgent())
+    for _eid, _node in _EMPLOYEE_BY_ID.items():
+        _inst = employee_instance(_eid)
+        if _inst is not None:
+            workflow.add_node(_node, _inst)
+
     workflow.set_entry_point("intent_recognition")
 
     workflow.add_conditional_edges(
@@ -393,11 +457,38 @@ def build_supervisor_graph(checkpointer: BaseCheckpointSaver | None = None):
             "entity_extraction": "entity_extraction",
             "general_conversation": "general_conversation",
             "answer_fusion": "answer_fusion",
+            "employee_dispatch": "employee_dispatch",
         },
     )
 
-    workflow.add_edge("entity_extraction", "supervisor")
+    # --- 员工分支 ---
+    # ⚠️ 条件边的第 3 个参数是 "路由函数返回值 → 目标节点名" 的映射, 查表键
+    #   必须**逐字**等于路由函数的返回值。这里踩过一个隐蔽的坑:
+    #   路由函数写的是 `_EMPLOYEE_BY_ID.get(...)` —— 它返回的是**节点名**,
+    #   而映射的键是**employee_id**, 于是 LangGraph 查表落空, 抛
+    #   KeyError: 'it_support_employee'。
+    #   症状极具误导性: 报错说"节点不存在", 而那个节点明明刚 add_node 过,
+    #   看着像图没接好, 实际是两个命名空间混了(同 ADR-0004 的教训)。
+    #   修法: 路由函数返回 employee_id, 映射 {employee_id: 节点名}。
+    workflow.add_conditional_edges(
+        "employee_dispatch",
+        lambda s: s.get("current_employee") or "safety_compliance",
+        {**_EMPLOYEE_BY_ID, "safety_compliance": "safety_compliance"},
+    )
+    for _node in _EMPLOYEE_BY_ID.values():
+        workflow.add_conditional_edges(
+            _node, route_after_employee, {"handoff": "handoff", "safety_compliance": "safety_compliance"}
+        )
+    # 转交后回到对应员工 —— 这条边让"多员工互相转交"在图里真正闭环
+    # 同样的坑: route_after_handoff 返回的也必须是 **employee_id**(映射的键),
+    # 不能是节点名。
+    workflow.add_conditional_edges(
+        "handoff",
+        lambda s: s.get("current_employee") or "safety_compliance",
+        {**_EMPLOYEE_BY_ID, "safety_compliance": "safety_compliance"},
+    )
 
+    workflow.add_edge("entity_extraction", "supervisor")
     workflow.add_conditional_edges(
         "supervisor",
         route_after_supervisor,

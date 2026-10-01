@@ -131,14 +131,23 @@ def find_cycle(graph: Mapping[str, tuple[str, ...]]) -> list[str] | None:
                 stack[-1] = (node, idx + 1)
                 nxt = nbrs[idx]
                 state = color.get(nxt, WHITE)
-                if state == GREY:  # 回边 → 成环
-                    path = [nxt]
-                    cur: str | None = node
-                    while cur is not None and cur != nxt:
-                        path.append(cur)
-                        cur = parent.get(cur)
-                    path.append(nxt)
-                    return list(reversed(path))
+                if state == GREY:  # 回边 → 有向回路
+                    # ⚠️ 长度 2 的往返(a→b→a)**不算**环。
+                    #   图论上它是长度 2 的环, 但对 handoff 语义它恰恰是
+                    #   最常见且合法的形态: 两个人工岗位互相转办(问 IT「我能休
+                    #   几天假」→ IT 发现自己不对 → 转回 HR)。
+                    #   真正要拦的是"转来转去回不到起点"的有向回路 A→B→C→A
+                    #   —— 那种会让任务在几个岗位间无限弹跳。
+                    #   曾经不区分两者, 后果是唯一符合直觉的 handoff 配置在
+                    #   加载期起不来, 而报错只说"成环", 指不出真正的问题。
+                    if nxt != parent.get(node):
+                        path = [nxt]
+                        cur: str | None = node
+                        while cur is not None and cur != nxt:
+                            path.append(cur)
+                            cur = parent.get(cur)
+                        path.append(nxt)
+                        return list(reversed(path))
                 if state == WHITE:
                     color[nxt] = GREY
                     parent[nxt] = node
@@ -227,26 +236,46 @@ def _spec_from_module(name: str) -> EmployeeSpec | None:
     这样**现有 profile 不用改一行**也能被当作员工注册, 不必为了接入数字
     员工就先把已有资产改一遍。
     """
+    declared = _declared_employee(f"app.domain.profiles.{name}")
+    if declared is not None:
+        return _spec_from_declared(declared, name)
+
+    # 员工**不是** domain profile 时(HR 助理这类新岗位本来就没有 IT 域的
+    # 意图/图谱标签), 从 app/domain/employees_profiles/ 读。两者共用同一个
+    # EMPLOYEE 形状, 所以"员工从哪来"对注册表完全透明。
+    declared = _declared_employee(f"app.domain.employees_profiles.{name}")
+    if declared is not None:
+        return _spec_from_declared(declared, name)
+
+    return _spec_from_profile(name)
+
+
+def _declared_employee(module_path: str) -> dict | None:
     try:
-        module = importlib.import_module(f"app.domain.profiles.{name}")
+        module = importlib.import_module(module_path)
     except ImportError:
         return None
-    declared = getattr(module, "EMPLOYEE", None)
-    if declared:
-        return EmployeeSpec(
-            employee_id=declared.get("employee_id", name),
-            display_name=declared.get("display_name", name),
-            title=declared.get("title", ""),
-            node=declared.get("node", ""),
-            handoff_targets=tuple(declared.get("handoff_targets", ())),
-            mcp_servers=tuple(declared.get("mcp_servers", ())),
-            risk_overrides=dict(declared.get("risk_overrides", {})),
-        )
+    return getattr(module, "EMPLOYEE", None)
 
+
+def _spec_from_declared(declared: dict, fallback_id: str) -> EmployeeSpec:
+    return EmployeeSpec(
+        employee_id=declared.get("employee_id", fallback_id),
+        display_name=declared.get("display_name", fallback_id),
+        title=declared.get("title", ""),
+        node=declared.get("node", ""),
+        handoff_targets=tuple(declared.get("handoff_targets", ())),
+        mcp_servers=tuple(declared.get("mcp_servers", ())),
+        risk_overrides=dict(declared.get("risk_overrides", {})),
+    )
+
+
+def _spec_from_profile(name: str) -> EmployeeSpec | None:
+    """从 DomainProfile 派生一个员工 spec(现有 profile 无需改动即可注册)。"""
+    module = importlib.import_module(f"app.domain.profiles.{name}")
     profile = getattr(module, "PROFILE", None)
     if profile is None:
         return None
-    nodes = [i.node for i in profile.intents if i.node]
     primary = next(
         (i for i in profile.intents if i.role and i.role.agent_label),
         profile.intents[0] if profile.intents else None,
@@ -255,8 +284,12 @@ def _spec_from_module(name: str) -> EmployeeSpec | None:
         employee_id=name,
         display_name=(primary.role.agent_label if primary else name) or name,
         title=primary.role.name if primary else "",
-        # 落到第一个有节点的意图; 全是短路意图时留空, 由 _validate_spec_fields 拦
-        node=nodes[0] if nodes else "",
+        # ⚠️ 落到**员工自己的**图节点, 不是 profile 里的第一个业务节点。
+        #   派生自 profile 时员工与 profile 同名(都是 it_support), 节点名
+        #   遵循 supervisor.EMPLOYEE_NODES 的命名规则(去 _agent 后缀的
+        #   <id>_employee 形式)。曾写成"取第一个有节点的意图" —— 那会把员工
+        #   指向 knowledge_agent, 于是转交回 hr 时路由到图里根本没有的节点。
+        node=f"{name}_employee",
     )
 
 
@@ -273,20 +306,39 @@ def _validate_spec_fields(spec: EmployeeSpec) -> None:
         )
 
 
+#: 员工来源包。domain profile 优先(现有资产零改动), 其次员工专用 profile。
+_EMPLOYEE_SOURCE_PKGS = ("app.domain.profiles", "app.domain.employees_profiles")
+
+
 @lru_cache(maxsize=1)
 def load_employees() -> dict[str, EmployeeSpec]:
-    """扫描 app/domain/profiles/ 并构建注册表（启动期单例, fail fast）。"""
-    import app.domain.profiles as pkg
+    """扫描员工来源包并构建注册表（启动期单例, fail fast）。
 
+    两个来源包都扫, 同一个模块名**只认第一个** —— 否则 it_support 会同时
+    出现在两个包下, 于是注册表里出现重复 id, 错误信息还会指向错的那个来源。
+    """
     specs: list[EmployeeSpec] = []
-    for mod in pkgutil.iter_modules(pkg.__path__):
-        spec = _spec_from_module(mod.name)
-        if spec is not None:
-            _validate_spec_fields(spec)
-            specs.append(spec)
+    seen: set[str] = set()
+    for pkg_path in _EMPLOYEE_SOURCE_PKGS:
+        try:
+            pkg = importlib.import_module(pkg_path)
+        except ImportError:
+            continue
+        for mod in pkgutil.iter_modules(pkg.__path__):
+            if mod.name in seen:
+                continue
+            seen.add(mod.name)
+            spec = _spec_from_module(mod.name)
+            if spec is not None:
+                _validate_spec_fields(spec)
+                specs.append(spec)
 
-    registry = build_registry(specs)
-    return registry
+    return build_registry(specs)
+
+
+def reset_employees_cache() -> None:
+    """清空员工注册表单例缓存 (测试用)。"""
+    load_employees.cache_clear()
 
 
 if __name__ == "__main__":  # pragma: no cover - 手工自检

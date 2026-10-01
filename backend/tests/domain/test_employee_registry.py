@@ -102,17 +102,25 @@ class TestHandoffTargetsMustExist:
         with pytest.raises(EmployeeRegistryError, match="自环"):
             _registry(_spec("it_support", handoffs=["it_support"]))
 
-    def test_two_node_cycle_raises(self):
-        """E4: A→B→A —— 最容易被配出来的一类环。"""
-        from app.domain.employees import EmployeeRegistryError
+    def test_two_node_round_trip_is_allowed(self):
+        """E4: a↔b 互相转办是**合法且最常见**的形态, 不是环。
 
-        with pytest.raises(EmployeeRegistryError, match="环"):
-            _registry(
-                _spec("it_support", handoffs=["hr_assistant"]),
-                _spec("hr_assistant", handoffs=["it_support"]),
-            )
+        图论上 a→b→a 是长度 2 的环, 但 handoff 语义完全不同: 两个岗位互相
+        转办是现实需求(问 IT「我能休几天假」→ IT 发现自己不对 → 转回 HR)。
+        真正要拦的是"转来转去回不到起点"的有向回路 A→B→C→A。
+
+        曾经不区分两者, 后果是: 唯一符合直觉的 handoff 配置在加载期直接起不来,
+        于是被迫把出边删掉、"IT 也能转 HR"这个能力消失, 而报错只说"成环",
+        完全指不出真正的问题(判定模型用错了)。
+        """
+        reg = _registry(
+            _spec("it_support", handoffs=["hr_assistant"]),
+            _spec("hr_assistant", handoffs=["it_support"]),
+        )
+        assert len(reg) == 2
 
     def test_three_node_cycle_raises(self):
+        """A→B→C→A 才是真要拦的有向回路。"""
         from app.domain.employees import EmployeeRegistryError
 
         with pytest.raises(EmployeeRegistryError, match="环"):
@@ -121,6 +129,15 @@ class TestHandoffTargetsMustExist:
                 _spec("b", handoffs=["c"]),
                 _spec("c", handoffs=["a"]),
             )
+
+    def test_three_node_dag_with_round_trip_is_allowed(self):
+        """A↔B 且 B→C、C→A 无 —— 菱形带往返不是环。"""
+        reg = _registry(
+            _spec("a", handoffs=["b"]),
+            _spec("b", handoffs=["a", "c"]),
+            _spec("c", handoffs=["b"]),
+        )
+        assert len(reg) == 3
 
     def test_longer_cycle_raises(self):
         from app.domain.employees import EmployeeRegistryError
@@ -148,13 +165,24 @@ class TestHandoffTargetsMustExist:
         assert len(_registry(_spec("a"), _spec("b"))) == 2
 
     def test_cycle_error_message_names_the_cycle(self):
-        """错误信息必须指出是哪条环, 否则只能自己二分排查。"""
+        """错误信息必须指出是哪条环, 否则只能自己二分排查。
+
+        用**三节点**回路而不是 a↔b: 后者是合法形态(见上面的往返用例),
+        用它测报错会得到"没抛异常"而不是可读的错误信息。
+        """
         from app.domain.employees import EmployeeRegistryError, build_registry
 
         with pytest.raises(EmployeeRegistryError) as ei:
-            build_registry([_spec("a", handoffs=["b"]), _spec("b", handoffs=["a"])])
+            build_registry(
+                [
+                    _spec("a", handoffs=["b"]),
+                    _spec("b", handoffs=["c"]),
+                    _spec("c", handoffs=["a"]),
+                ]
+            )
         msg = str(ei.value)
-        assert "a" in msg and "b" in msg, msg
+        for node in ("a", "b", "c"):
+            assert node in msg, f"错误信息没提到 {node}: {msg}"
 
 
 # ============================================================

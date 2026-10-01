@@ -1,0 +1,408 @@
+"""
+================================================================
+测试: 员工节点接入图拓扑 (P0-C2b)
+================================================================
+把 handoff 从"一个纯函数"变成"图里真实走得通的一条边"。
+
+本 slice 的关键风险不是逻辑写错, 而是**静默失效**:
+  1. AgentState 少声明一个字段 → LangGraph **静默丢弃**节点返回的同名 key,
+     看起来一切正常, 但 handoff 永远不生效(Phase 3 踩过, AGENTS.md §11)
+  2. 新节点加进图但没进 GRAPH_NODES → profile 校验与路由两处不一致
+  3. 员工节点的答案没进 agent_outputs / fusion_priority → 答案选不中,
+     前端看到兜底文案
+上面三条都会被下面的用例钉住, 因为它们**都不会报错**。
+
+本文件守的不变量:
+  V1  AgentState 声明了 task_id / current_employee / requested_employee /
+      handoff_hops 四个字段(防静默丢弃)
+  V2  图里存在 employee_dispatch / 两个员工节点 / handoff 四个节点
+  V3  GRAPH_NODES 白名单与图里实际注册的节点一致
+  V4  task 形态的 state 路由到 employee_dispatch; 非 task 形态走**原路径**
+      (既有 48 条 Q&A 用例不受影响, 这是本 slice 不破坏回归的关键)
+  V5  dispatch 按任务声明的员工 id 选出节点
+  V6  员工请求转交 → 走 handoff; 不请求 → 直达 safety_compliance(红线不被绕)
+  V7  handoff 节点更新 current_employee / handoff_hops, 并写一条 task_event
+  V8  非法转交目标被拒, 员工保持不变
+  V9  ⭐ 端到端: 派单 → 员工A → 转交 → 员工B → 安全层, 全程只跑真图
+  V10 转交跳数用尽后不再转交(与 handoff.plan_handoff 的上限一致)
+================================================================
+"""
+
+import importlib
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
+
+
+# ============================================================
+# V1 / V2 / V3 —— 结构
+# ============================================================
+
+class TestGraphStructure:
+    def test_state_declares_the_four_fields(self):
+        """V1: 少声明一个, LangGraph 就静默丢弃节点的返回 —— 不报错, 只是不生效。"""
+        from app.graph.state import AgentState
+
+        for f in ("task_id", "current_employee", "requested_employee", "handoff_hops"):
+            assert f in AgentState.__annotations__, (
+                f"AgentState 缺 {f} —— 节点返回的同名 key 会被 LangGraph 静默丢弃"
+            )
+
+    def test_initial_state_has_defaults(self):
+        from app.graph.state import create_initial_state
+
+        st = create_initial_state("hi")
+        assert st["task_id"] == ""
+        assert st["current_employee"] == ""
+        assert st["requested_employee"] == ""
+        assert st["handoff_hops"] == 0
+
+    def test_graph_registers_the_employee_nodes(self):
+        """V2"""
+        from app.graph.supervisor import EMPLOYEE_NODES
+
+        for n in ("employee_dispatch", "it_support_employee", "hr_assistant_employee", "handoff"):
+            assert n in EMPLOYEE_NODES, f"图里没有 {n} 节点"
+
+    def test_graph_nodes_whitelist_covers_them(self):
+        """V3: 白名单与实际注册必须一致, 否则两处各说各话。"""
+        from app.domain.loader import GRAPH_NODES
+        from app.graph.supervisor import EMPLOYEE_NODES
+
+        missing = [n for n in EMPLOYEE_NODES if n not in GRAPH_NODES]
+        assert not missing, f"这些节点在图里但不在 GRAPH_NODES 白名单: {missing}"
+
+    def test_employees_have_output_keys(self):
+        """员工节点的答案必须声明 output_key 并登记进 fusion_priority,
+        否则写进 agent_outputs 的答案永远选不中(V2 第 3 条风险)。"""
+        from app.agents.employees import HrAssistantEmployee, ItSupportEmployee
+        from app.domain.loader import get_profile
+
+        profile = get_profile()
+        for cls in (ItSupportEmployee, HrAssistantEmployee):
+            assert cls.output_key, f"{cls.__name__} 没声明 output_key"
+            assert cls.output_key in profile.fusion_priority, (
+                f"{cls.output_key} 不在 fusion_priority 里 —— 它的答案永远选不中"
+            )
+
+
+# ============================================================
+# V4 —— 路由: task 形态 vs 原有 Q&A 形态
+# ============================================================
+
+class TestRouting:
+    def test_task_state_routes_to_dispatch(self):
+        from app.graph.supervisor import route_after_intent
+
+        assert route_after_intent({"task_id": "t1", "intent": "knowledge"}) == (
+            "employee_dispatch"
+        )
+
+    def test_qa_state_keeps_the_old_route(self):
+        """V4: 非 task 形态必须**一字不变** —— 48 条 Q&A 回归靠它。"""
+        from app.graph.supervisor import route_after_intent
+
+        assert route_after_intent({"task_id": "", "intent": "knowledge"}) == (
+            "entity_extraction"
+        )
+        assert route_after_intent({"task_id": "", "intent": "general"}) == (
+            "general_conversation"
+        )
+        assert route_after_intent({"task_id": "", "intent": "transfer"}) == "answer_fusion"
+
+    def test_employee_routes_to_handoff_or_safety(self):
+        from app.graph.supervisor import route_after_employee
+
+        assert route_after_employee({"requested_employee": "hr_assistant"}) == "handoff"
+        assert route_after_employee({"requested_employee": ""}) == "safety_compliance"
+        assert route_after_employee({}) == "safety_compliance"
+
+    def test_handoff_routes_back_to_an_employee(self):
+        """返回值必须是 **employee_id**, 不是节点名。
+
+        add_conditional_edges 的映射表以 employee_id 为键、节点名为值。
+        曾在这里返回节点名, 于是 LangGraph 查表落空并抛
+        KeyError: 'it_support_employee' —— 而那个节点明明刚 add_node 过,
+        报错信息极具误导性(像是图没接好, 实际是两个命名空间混了)。
+        """
+        from app.graph.supervisor import _EMPLOYEE_BY_ID, route_after_handoff
+
+        assert route_after_handoff({"current_employee": "it_support"}) == "it_support"
+        assert route_after_handoff({"current_employee": "hr_assistant"}) == "hr_assistant"
+        # 返回值必须真的是映射表的键
+        for returned in ("it_support", "hr_assistant"):
+            assert returned in _EMPLOYEE_BY_ID
+            assert _EMPLOYEE_BY_ID[returned].endswith("_employee")
+
+    def test_handoff_to_unknown_employee_falls_back_to_safety(self):
+        """路由到一个没注册的员工会让 LangGraph 运行时炸 —— 这里兜住。"""
+        from app.graph.supervisor import route_after_handoff
+
+        assert route_after_handoff({"current_employee": "nobody"}) == "safety_compliance"
+
+
+# ============================================================
+# V5 / V7 / V8 —— 节点行为
+# ============================================================
+
+def _task(current="it_support", employee_id="it_support"):
+    from app.tasks import repo
+
+    repo.ensure_schema()
+    return repo.create_task(
+        title="报销差旅", employee_id=employee_id, source="manual", created_by="u1"
+    )
+
+
+class TestDispatchNode:
+    def test_dispatch_selects_the_task_employee(self):
+        from app.agents.employees import EmployeeDispatchAgent
+
+        tid = _task(employee_id="hr_assistant")
+        out = EmployeeDispatchAgent()({"task_id": tid, "requested_employee": ""})
+        assert out["current_employee"] == "hr_assistant"
+
+    def test_dispatch_falls_back_to_it_support(self):
+        from app.agents.employees import EmployeeDispatchAgent
+
+        assert EmployeeDispatchAgent()({"task_id": "", "requested_employee": ""})[
+            "current_employee"
+        ] == "it_support"
+
+    def test_dispatch_of_unknown_employee_falls_back(self):
+        from app.agents.employees import EmployeeDispatchAgent
+
+        tid = _task(employee_id="ghost")
+        assert EmployeeDispatchAgent()({"task_id": tid, "requested_employee": ""})[
+            "current_employee"
+        ] == "it_support"
+
+
+class TestHandoffNode:
+    def test_handoff_switches_employee_and_counts(self):
+        from app.agents.employees import HandoffAgent
+
+        tid = _task(current="it_support")
+        out = HandoffAgent()(
+            {
+                "task_id": tid,
+                "current_employee": "it_support",
+                "requested_employee": "hr_assistant",
+                "handoff_hops": 0,
+            }
+        )
+        assert out["current_employee"] == "hr_assistant"
+        assert out["handoff_hops"] == 1
+        assert out["requested_employee"] == "", "转交后必须清空请求, 否则会连锁转交"
+
+    def test_handoff_writes_a_task_event(self):
+        """V7: 转交必须留痕, 否则事后查不出这个任务被谁接手过。"""
+        from app.agents.employees import HandoffAgent
+        from app.tasks import repo
+
+        tid = _task()
+        before = len(repo.list_events(tid))
+        HandoffAgent()(
+            {
+                "task_id": tid,
+                "current_employee": "it_support",
+                "requested_employee": "hr_assistant",
+                "handoff_hops": 0,
+            }
+        )
+        assert len(repo.list_events(tid)) == before + 1
+
+    def test_illegal_target_keeps_current_employee(self):
+        """V8"""
+        from app.agents.employees import HandoffAgent
+
+        tid = _task()
+        out = HandoffAgent()(
+            {
+                "task_id": tid,
+                "current_employee": "it_support",
+                "requested_employee": "finance",  # it_support 未声明可转 finance
+                "handoff_hops": 0,
+            }
+        )
+        assert out["current_employee"] == "it_support"
+        assert out["handoff_hops"] == 0
+
+    def test_hop_exhaustion_stops_handoff(self):
+        """V10: 跳数用尽后不再转交 —— 成本刹车。"""
+        from app.agents.employees import HandoffAgent
+        from app.tasks.handoff import DEFAULT_MAX_HOPS
+
+        tid = _task()
+        out = HandoffAgent()(
+            {
+                "task_id": tid,
+                "current_employee": "it_support",
+                "requested_employee": "hr_assistant",
+                "handoff_hops": DEFAULT_MAX_HOPS,
+            }
+        )
+        assert out["current_employee"] == "it_support"
+        assert out["handoff_hops"] == DEFAULT_MAX_HOPS
+
+
+# ============================================================
+# V9 —— 端到端跑真图
+# ============================================================
+
+class TestEndToEnd:
+    def _graph(self):
+        from app.graph.router import get_graph
+
+        return get_graph()
+
+    def test_handoff_path_runs_end_to_end(self, monkeypatch, tmp_db_path):
+        """⭐ 派单 → 员工A → 请求转交 → handoff 节点 → 员工B → 安全层。
+
+        用真 StateGraph 跑(不用 checkpointer), 员工与融合的 LLM/检索
+        全部 mock —— 我们验的是**图的走向**, 不是答案质量。
+        """
+        from app.agents import employees as emp
+        from app.graph import router
+        from app.graph import supervisor as sup
+        from langchain_core.messages import HumanMessage
+
+        def _no_intent(state):
+            # 员工分支从 employee_dispatch 入场, 不经过 intent_recognition;
+            # 但**入口点仍是它**, 所以必须让它放行(否则短路到 answer_fusion,
+            # 员工节点一次都不会跑 —— 症状是 calls==0, 看着像图没接上)。
+            return {"intent": "knowledge"}
+
+        def _fresh_graph():
+            """每次都从**当前**的模块状态下重建整图。
+
+            ⚠️ 踩过的坑: 一开始只 reload(sup) + reset_graph_cache(), 结果报
+            "Unknown node: it_support_employee" —— 因为 router 在 reload 之前
+            就已经编译并缓存过一张**旧**图, 而 reset_graph_cache() 清的是 router
+            自己的模块级变量, 对已传给调用方的那个对象无效(它是被 build 出来的
+            局部绑定)。
+            可靠做法: 让 router 的缓存与 supervisor 的模块状态**同步刷新** ——
+            改 sup 就重建图, 不依赖任何一层"记得失效"。
+            """
+            importlib.reload(sup)
+            router._graph = None
+            router._checkpointer = None
+            sup.IntentRecognitionAgent = _NoopIntent
+            return sup.build_supervisor_graph()
+
+        # 图在**导入期**就把员工实例固化进节点了, 所以必须清掉已编译的图
+        # 再重建, 否则替身永远不生效 —— 而症状是"断言说没调用, 其实调了"。
+        # 员工: 检索命中, 第一个员工请求转交, 第二个不请求
+        calls = {"n": 0}
+
+        class _FakeEmployee:
+            output_key = "knowledge"
+            name = "fake"
+            # 节点名与 employee_id **不是**一回事(同 ADR-0004): 图节点靠
+            # node.name 自我标识, 员工身份靠 state.current_employee。混用两者
+            # 会让转交后的第二次调用算错员工 —— 而症状是"转交次数对、员工错",
+            # 极难定位。这里显式用 state 而不是 name 来判定身份。
+            def __init__(self, emp_id):
+                self.emp_id = emp_id
+
+            def __call__(self, state):
+                calls["n"] += 1
+                emp_id = state.get("current_employee") or self.emp_id
+                request = "hr_assistant" if emp_id == "it_support" else ""
+                return {
+                    "agent_outputs": {self.output_key: f"{emp_id} 的答复"},
+                    "requested_employee": request,
+                }
+
+        def _fake_grounded(**kw):
+            return {
+                "merged": [{"content": "制度条文", "source": "policy"}],
+                "context_text": "制度条文",
+                "has_results": True,
+                "is_high_risk": False,
+                "vector_results": [],
+                "bm25_results": [],
+                "graph_results": [],
+                "weknora_results": [],
+                "reranked": False,
+            }
+
+        monkeypatch.setattr(emp, "grounded_retrieve", _fake_grounded)
+        # ⚠️ 节点实例在 supervisor 的 **import 期**就被 employee_instance()
+        # 取走交给 add_node 了, 所以之后改字典无效 —— 必须 reload supervisor
+        # 让它重新读到被 patch 的字典, 再清掉已编译的图。
+        monkeypatch.setattr(emp, "_EMPLOYEE_INSTANCES", {
+            "it_support": _FakeEmployee("it_support"),
+            "hr_assistant": _FakeEmployee("hr_assistant"),
+        })
+        # ⚠️ reload(sup) 之后, router._graph 里**旧**那张编译好的图仍持有旧的
+        #   节点表(它是在 reload 之前 build 的)。reset_graph_cache() 只清 router
+        #   自己的模块级变量, 而 router 也持有旧引用 —— 所以必须连 router 一起
+        #   reload, 它才会在下次 get_graph() 时用**新的** build_supervisor_graph。
+        #   症状: "Unknown node: it_support_employee", 出现在 employee_dispatch
+        #   之后 —— 看着像路由错了, 实际是图是旧的。
+        graph = _fresh_graph()
+
+        tid = _task(employee_id="it_support")
+        out = graph.invoke(
+            {
+                "messages": [HumanMessage(content="我要报销差旅")],
+                "task_id": tid,
+                "current_employee": "",
+                "requested_employee": "",
+                "handoff_hops": 0,
+                "agent_outputs": {},
+            }
+        )
+        assert calls["n"] == 2, f"两个员工应各执行一次, 实际 {calls['n']} 次"
+        assert out["current_employee"] == "hr_assistant"
+        assert out["handoff_hops"] == 1
+        assert "safety_checks" in out, "员工路径必须收敛到安全层(红线不可绕)"
+
+    def test_qa_path_is_untouched(self, monkeypatch, tmp_db_path):
+        """V4 的端到端确认: 无 task 的 state 仍走原 Q&A 路径。
+
+        ⚠️ 断言用的是 **route_after_intent 的返回值**而不是跑完图的 state:
+        真实 IntentRecognitionAgent 会调 LLM 分类, 在测试环境里它的输出与本用例
+        无关(P0 不测分类质量), 拿它当断言对象只会让用例因 LLM 不可用而红 ——
+        那是"测试依赖了它不验证的东西"。路由函数才是这里真正的不变量。
+        """
+        from app.graph.supervisor import route_after_intent
+
+        assert route_after_intent({"task_id": "", "intent": "general"}) == (
+            "general_conversation"
+        )
+        assert route_after_intent({"task_id": "", "intent": "knowledge"}) == (
+            "entity_extraction"
+        )
+        assert route_after_intent({"task_id": "", "intent": "transfer"}) == "answer_fusion"
+
+
+# ============================================================
+# 替身
+# ============================================================
+
+class _NoopSafety:
+    name = "noop_safety"
+    output_key = ""
+
+    def __call__(self, state):
+        return {"safety_checks": {"disclaimer_added": True, "sensitive_masked": False}}
+
+
+class _NoopFusion:
+    name = "noop_fusion"
+    output_key = "final"
+
+    def __call__(self, state):
+        outs = state.get("agent_outputs") or {}
+        return {"agent_outputs": {**outs, "final": "整合后的答案"}}
+
+
+class _NoopIntent:
+    name = "noop_intent"
+    output_key = ""
+
+    def __call__(self, state):
+        return {"intent": state.get("intent") or "general"}

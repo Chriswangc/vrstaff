@@ -129,6 +129,15 @@ class AgentState(TypedDict):
     # 用户回复经 Command(resume=...) 恢复执行。空 dict = 直通。
     diagnostic_pending: dict
 
+    # ---- 数字员工任务域 (P0-C2b) ----
+    # ⚠️ 这四个字段**必须在这里声明**, 否则节点返回的同名 key 会被
+    #   LangGraph **静默丢弃** —— 表现是 handoff 永远不生效而没有任何报错
+    #   (与 supervisor_decision 当年的坑同源, 见 schema 处的说明)。
+    task_id: str                      # 空串 = 非任务形态, 走原 Q&A 路径
+    current_employee: str             # 当前受理员工 id
+    requested_employee: str           # 员工请求转交的目标; 空 = 不转交
+    handoff_hops: int                 # 已转交次数(成本刹车, 见 tasks/handoff.py)
+
 
 def create_initial_state(
     user_message: str,
@@ -183,4 +192,8 @@ def create_initial_state(
         team_id=team_id,
         permitted_doc_ids=list(permitted_doc_ids) if permitted_doc_ids is not None else [],
         diagnostic_pending={},
+        task_id="",
+        current_employee="",
+        requested_employee="",
+        handoff_hops=0,
     )

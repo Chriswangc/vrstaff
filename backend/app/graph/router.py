@@ -95,3 +95,15 @@ def get_graph():
     if _graph is None:
         _graph = build_graph()
     return _graph
+
+
+def reset_graph_cache() -> None:
+    """清掉已编译的图 (测试用)。
+
+    为什么需要: 节点实例在 **build 时**就被固化进图里了, 所以测试里替换
+    app.agents.employees._EMPLOYEE_INSTANCES 之后必须重建图, 否则替身永远
+    不生效 —— 而症状是"断言说没被调用, 其实真图里调的还是旧实例", 极难定位。
+    """
+    global _graph, _checkpointer
+    _graph = None
+    _checkpointer = None

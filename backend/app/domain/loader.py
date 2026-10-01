@@ -52,6 +52,12 @@ GRAPH_NODES: frozenset[str] = frozenset({
     "safety_compliance",
     "answer_fusion",
     "general_conversation",
+    # 数字员工分支 (P0-C2b)。员工节点是**新增**的独立分支, 不替换上面任何一个 ——
+    # 上面 4 个 subagent 是意图维度切分的, 员工是岗位维度切分的。
+    "employee_dispatch",
+    "it_support_employee",
+    "hr_assistant_employee",
+    "handoff",
 })
 
 # 短路终点（不属于 subagent，但同样是已注册节点）
