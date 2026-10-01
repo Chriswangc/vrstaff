@@ -82,7 +82,9 @@ async def _search_sse(query: str, config: dict) -> list[dict]:
     headers = config.get('headers', {})
     # SSE MCP 协议: POST initialize -> GET sse stream
     # 简化实现: 直接 POST /messages, 用 httpx 流式
-    async with httpx.AsyncClient(timeout=30.0) as client:
+    async with httpx.AsyncClient(
+        timeout=_http_timeout(config, default_read=DEFAULT_READ_TIMEOUT)
+    ) as client:
         # 1. initialize
         init_resp = await client.post(url, json={
             "jsonrpc": "2.0", "id": 1, "method": "initialize",
@@ -163,6 +165,75 @@ def search_mcp_sync(query: str, config: dict) -> list[dict]:
 
 
 # ============================================================
+# 传输超时语义 (P0)
+# ============================================================
+#
+# ⚠️ 原来这里是 `httpx.AsyncClient(timeout=30.0)` 写死。作为**只读检索**的
+#   传输, 30s 绰绰有余; 但 Slice 5b 之后 MCP 成了数字员工**唯一的副作用执行
+#   通路**, 一次"建工单 + 通知财务"超过 30s 是常态 —— 写死的短超时会在动作
+#   执行到一半时把连接掐掉, 而**服务端可能已经把工单建好了**。
+#
+# 三个超时必须分开:
+#   connect —— 目标不可达时要**快速失败**。用 read 的值会让调用方白等 5 分钟
+#              才发现服务器根本没起来, 而任务还挂在那儿等结果。
+#   read    —— 动作路径远长于检索路径; 可被 config["timeout"] 覆盖。
+#   上限    —— 无上限的 timeout 会被一个慢服务器永久挂住, 必须有顶。
+
+#: 只读检索路径的默认读超时(秒)
+DEFAULT_READ_TIMEOUT = 30.0
+#: 动作执行路径的默认读超时(秒)。一次跨系统动作常需等待下游/异步回调。
+DEFAULT_ACTION_TIMEOUT = 300.0
+#: 连接超时(秒)。刻意远小于 read —— 快速失败比慢慢等更有用。
+DEFAULT_CONNECT_TIMEOUT = 10.0
+#: read 超时的上限(秒)。防止一个写错的值把 worker 永久钉住。
+MAX_TIMEOUT = 900.0
+
+
+def _coerce_timeout(value, default: float) -> float:
+    """把配置里的超时值转成合法正数。**任何非法输入都回退默认, 永不抛**。
+
+    理由: 这是配置的**旁路**, 不是主流程。timeout 写错(负数/字符串/NaN)
+    不该让整条任务链路挂掉 —— 而"让配置错误炸掉一切"正是我们反复在别处
+    修的病(缺省宽松 / 校验失败不降级)。这里选**响亮地退回默认**。
+    """
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return default
+    if num != num:  # NaN
+        return default
+    if num <= 0:
+        return default
+    return min(num, MAX_TIMEOUT)
+
+
+def _http_timeout(config: dict, *, default_read: float):
+    """按 config 构造 httpx 超时。connect 始终短于 read。"""
+    read = _coerce_timeout(config.get('timeout'), default_read)
+    connect = _coerce_timeout(config.get('connect_timeout'), DEFAULT_CONNECT_TIMEOUT)
+    # 纵使有人把 connect 配得比 read 还大, 也把它压下去 ——
+    # "连不上" 与 "连上了但慢" 是两回事, 后者值得等, 前者不值得。
+    connect = min(connect, read)
+    return httpx.Timeout(connect=connect, read=read, write=connect, pool=connect)
+
+
+def action_timeout_error(tool_name: str, seconds: float) -> str:
+    """动作超时的错误文案。**必须**带"可能已生效 / 勿重试"警告。
+
+    为什么这条文案本身是个安全措施:
+      ActionBus 按设计不自动重试失败动作, 因为"超时"不等于"没执行" ——
+      服务端可能已落库。若这里只写 "timeout", 操作者看到就会手动重试,
+      不可逆动作于是执行两次。警告要出现在**会进审计表的 error 字段**里,
+      事后复盘的人才看得到。
+    """
+    return (
+        f"MCP 动作 `{tool_name}` 超过 {seconds:g}s 未返回。"
+        "⚠️ 超时**不等于**没有执行 —— 服务端可能已完成该动作。"
+        "请先到目标系统核对状态, 勿直接重试(不可逆动作重试会造成重复副作用)。"
+    )
+
+
+# ============================================================
 # Phase 2: 工具生态层 — 工具发现 + LangChain 适配
 # ============================================================
 
@@ -190,7 +261,9 @@ async def list_mcp_tools(config: dict) -> list[dict]:
             raise ValueError("SSE 模式需要 config.url 字段")
         _validate_url(url)
         headers = config.get('headers', {})
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with httpx.AsyncClient(
+        timeout=_http_timeout(config, default_read=DEFAULT_READ_TIMEOUT)
+    ) as client:
             init_resp = await client.post(url, json={
                 "jsonrpc": "2.0", "id": 1, "method": "initialize",
                 "params": {"protocolVersion": "2024-11-05", "capabilities": {},
@@ -238,7 +311,11 @@ async def list_mcp_tools(config: dict) -> list[dict]:
 
 
 async def call_mcp_tool(config: dict, tool_name: str, tool_args: dict) -> list[dict]:
-    """按名调用 MCP 服务器上的任意工具 (不再限定 tool_name)"""
+    """按名调用 MCP 服务器上的任意工具 (不再限定 tool_name)
+
+    ⚠️ 这条是**动作执行**路径(Slice 5b 之后), 所以用 DEFAULT_ACTION_TIMEOUT
+      而不是检索路径的 30s, 并且超时时抛的错误带"可能已生效 / 勿重试"警告。
+    """
     transport = config.get('transport', 'stdio')
     if transport == 'sse':
         url = config.get('url')
@@ -246,22 +323,29 @@ async def call_mcp_tool(config: dict, tool_name: str, tool_args: dict) -> list[d
             raise ValueError("SSE 模式需要 config.url 字段")
         _validate_url(url)
         headers = config.get('headers', {})
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            init_resp = await client.post(url, json={
-                "jsonrpc": "2.0", "id": 1, "method": "initialize",
-                "params": {"protocolVersion": "2024-11-05", "capabilities": {},
-                           "clientInfo": {"name": "VRstaff", "version": "1.0"}},
-            }, headers=headers)
-            session_id = init_resp.headers.get('mcp-session-id')
-            call_headers = {**headers}
-            if session_id:
-                call_headers['mcp-session-id'] = session_id
-            resp = await client.post(url, json={
-                "jsonrpc": "2.0", "id": 2,
-                "method": "tools/call",
-                "params": {"name": tool_name, "arguments": tool_args},
-            }, headers=call_headers)
-            return _parse_jsonrpc_result(resp.json())
+        timeout = _http_timeout(config, default_read=DEFAULT_ACTION_TIMEOUT)
+        try:
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                init_resp = await client.post(url, json={
+                    "jsonrpc": "2.0", "id": 1, "method": "initialize",
+                    "params": {"protocolVersion": "2024-11-05", "capabilities": {},
+                               "clientInfo": {"name": "VRstaff", "version": "1.0"}},
+                }, headers=headers)
+                session_id = init_resp.headers.get('mcp-session-id')
+                call_headers = {**headers}
+                if session_id:
+                    call_headers['mcp-session-id'] = session_id
+                resp = await client.post(url, json={
+                    "jsonrpc": "2.0", "id": 2,
+                    "method": "tools/call",
+                    "params": {"name": tool_name, "arguments": tool_args},
+                }, headers=call_headers)
+                return _parse_jsonrpc_result(resp.json())
+        except httpx.TimeoutException as exc:
+            # ⚠️ 换掉 httpx 的原始文案: 裸 "ReadTimeout" 会被操作者当成
+            # "没执行" 而直接重试。改写后 ActionBus 落进审计表的 error
+            # 里带着"可能已生效 / 勿重试"。
+            raise RuntimeError(action_timeout_error(tool_name, timeout.read)) from exc
 
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
