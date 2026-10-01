@@ -56,17 +56,11 @@ PURE_HELPERS = frozenset(
 
 # 豁免登记表。形状对齐 graph_rag.RECALL_SCOPE_POLICY:
 #   "模块路径::外层函数名" -> (kind, reason, expires_after)
-# ⚠️ 本表在 Slice 5(ActionBus 落地) 后应当**清空**, 并迁进 app/actions/bus.py
-#   以便运行期能像 scope_exempt_paths 那样把豁免报出来。
-DECLARED_BYPASSES: dict[str, tuple[str, str, str]] = {
-    "retrieval/mcp_client.py::mcp_tools_to_langchain": (
-        "exempt",
-        "历史通路: 动作总线落地前, MCP 工具只能直接包成 StructuredTool 给 LLM 调。"
-        "此时还没有任何 MCP server 具备写能力, 所以风险面为零; "
-        "但通路本身已就位, P1 接写工具前必须先改造。",
-        "Slice 5",
-    ),
-}
+# ⭐ 2026-10-01: **已清空**。Slice 5b 把 mcp_tools_to_langchain 的 func 改成
+#   转发 ActionBus.invoke() 后, 唯一那条"直连 MCP 的工具"已不存在, 豁免到期。
+#   本表保留为空壳而不是删掉: 新增绕过时仍然会红, 且"这里曾经有过一条
+#   豁免、现在还掉了"这件事在 git 历史与本文件里都看得见。
+DECLARED_BYPASSES: dict[str, tuple[str, str, str]] = {}
 
 
 def _iter_source_files():
@@ -341,23 +335,20 @@ class TestBypassRegistryHygiene:
                 f"{site} 没写到期点 —— 没有到期点的豁免就是一个永不还的洞"
             )
 
-    def test_the_known_debt_is_still_registered(self):
-        """当前唯一的绕过必须**在册**。
+    def test_no_exemptions_remain(self):
+        """Slice 5b 之后豁免表必须是空的。
 
-        反向守卫: 防止有人为了"让测试变绿"直接删掉登记项 —— 删了之后
-        B1 会因为扫不到任何东西而一直绿, 而生产里的绕过还在。
+        这条守的是"债务已还"这个事实本身: 将来谁又写了一个直连 MCP 的工具,
+        B1 会先红; 而如果有人为了让它变绿而**往表里加一行**, 这条会红。
+        两条合起来才闭环 —— 只留 B1 的话, "加一条豁免"就成了唯一出路。
         """
-        assert "retrieval/mcp_client.py::mcp_tools_to_langchain" in DECLARED_BYPASSES, (
-            "已知的 MCP 直通豁免被移除了。若动作总线已接管它, 请连同 B1 的"
-            "豁免机制一起删掉整张表; 若还没接管, 就把它登记回去。"
+        assert DECLARED_BYPASSES == {}, (
+            f"豁免表非空: {DECLARED_BYPASSES}。Slice 5b 之后所有 MCP 工具都应"
+            "经 ActionBus, 不该再有绕过。要么改走总线, 要么在表里写明理由与"
+            "到期点(且要能回答'这条路为什么不过滤')。"
         )
 
-    def test_exemption_is_marked_undelivered(self):
-        """豁免的 kind 必须是 exempt 且带到期点 —— 它是**未偿还的债**,
-        不是"这条路安全"。Slice 5 落地后本断言应随整表删除。"""
-        site = "retrieval/mcp_client.py::mcp_tools_to_langchain"
-        kind, _reason, expires = DECLARED_BYPASSES[site]
-        assert kind == "exempt"
-        assert expires == "Slice 5", (
-            f"到期点被改成了 {expires!r} —— 豁免到期点只允许收紧(不得推迟), 推迟一次就会推迟第二次"
-        )
+    def test_the_real_detector_finds_nothing(self):
+        """正向: 真扫一遍 app/, 应扫不出任何绕过。"""
+        found = _find_bypass_sites()
+        assert found == [], f"扫到未登记的绕过: {found}"

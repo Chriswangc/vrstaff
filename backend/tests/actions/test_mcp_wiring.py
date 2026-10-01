@@ -1,0 +1,253 @@
+"""
+================================================================
+测试: MCP 工具确实走 ActionBus (Slice 5b)
+================================================================
+Slice 2 立的 AST 守卫在 Slice 5b 之后豁免表已清空, 那证明的是
+"不再有直连 MCP 的 StructuredTool"。本文件补上另一半 —— 证明**它确实
+经过了总线**: 走完之后该有的副作用一个不少(审计行/审批/幂等/风险档)。
+
+只验"没有绕过"是不够的: 万一有人把工具改成什么都不做, 守卫照样绿。
+
+本文件守的不变量:
+
+  W1  工具被调用后, task_actions 必须有一行, 且 server_id / tool_name /
+      risk_level 都落对。**这是"所有副作用都有归属"的最后一米。**
+  W2  没有任务上下文时**抛错**, 且不留下任何动作行。
+      宁可失败也不许留下无归属的副作用 —— 那样事后查不出是谁干的。
+  W3  风险档位取自 MCP server 配置 config["risk"]。
+  W4  配置里没写 risk → 按 DESTRUCTIVE 处理(等审批), **MCP 不会被调用**。
+  W5  已审批的高风险动作才会真正打到 MCP。
+  W6  MCP 抛错 → 动作记 FAILED(**不是** EXECUTED)。
+      曾经 _call 里 except 掉并返回错误字符串, 总线会把失败记成成功。
+================================================================
+"""
+
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
+
+_DESCRIPTOR = {
+    "name": "create_ticket",
+    "description": "创建工单",
+    "input_schema": {
+        "type": "object",
+        "properties": {"amount": {"type": "number"}},
+        "required": ["amount"],
+    },
+}
+
+
+@pytest.fixture
+def mcp(monkeypatch, tmp_db_path):
+    """假 MCP 服务器 + 已建表的 repo。返回 (工具列表, 调用记录)。"""
+    from app.retrieval import mcp_client
+    from app.tasks import repo
+
+    repo.ensure_schema()
+    calls: list[tuple] = []
+
+    async def _fake_list(_config):
+        return [dict(_DESCRIPTOR)]
+
+    async def _fake_call(_config, tool_name, tool_args):
+        calls.append((tool_name, dict(tool_args)))
+        return [{"title": "工单", "content": "TKT-1 已创建"}]
+
+    monkeypatch.setattr(mcp_client, "list_mcp_tools", _fake_list)
+    monkeypatch.setattr(mcp_client, "call_mcp_tool", _fake_call)
+    return mcp_client, calls
+
+
+def _task(tmp_db_path):
+    from app.tasks import repo
+
+    return repo.create_task(
+        title="报销差旅", employee_id="hr_assistant", source="manual", created_by="u1"
+    )
+
+
+def _ctx(task_id, **over):
+    from app.actions.bus import ActionContext
+
+    kw = {"task_id": task_id, "requested_by": "u1", "task_status": "EXECUTING"}
+    kw.update(over)
+    return ActionContext(**kw)
+
+
+# ============================================================
+# W1 / W3 —— 走总线并留痕
+# ============================================================
+
+
+class TestToolGoesThroughBus:
+    def test_action_row_is_written(self, mcp, tmp_db_path):
+        """W1: 调用工具后审计表有一行, 且各字段落对。"""
+        from app.actions.bus import action_scope
+        from app.tasks import repo
+
+        mcp_client, calls = mcp
+        tid = _task(tmp_db_path)
+        tools = mcp_client.mcp_tools_to_langchain({"risk": "WRITE"}, server_label="hr")
+        assert len(tools) == 1
+
+        with action_scope(_ctx(tid)):
+            out = tools[0].invoke({"amount": 100})
+
+        assert "TKT-1" in out
+        rows = repo.list_actions(tid)
+        assert len(rows) == 1, "工具走了总线却没有留下审计行"
+        assert rows[0]["server_id"] == "hr"
+        assert rows[0]["tool_name"] == "create_ticket"
+        assert rows[0]["risk_level"] == "WRITE"
+        assert rows[0]["status"] == "EXECUTED"
+        assert calls == [("create_ticket", {"amount": 100})]
+
+    def test_second_identical_call_replays(self, mcp, tmp_db_path):
+        """幂等穿过工具层依然成立。"""
+        from app.actions.bus import action_scope
+        from app.tasks import repo
+
+        mcp_client, calls = mcp
+        tid = _task(tmp_db_path)
+        tools = mcp_client.mcp_tools_to_langchain({"risk": "WRITE"}, server_label="hr")
+
+        with action_scope(_ctx(tid)):
+            tools[0].invoke({"amount": 100})
+            out2 = tools[0].invoke({"amount": 100})
+
+        assert len(calls) == 1, "重放又把 MCP 打了一次"
+        assert len(repo.list_actions(tid)) == 1
+        assert "TKT-1" in out2
+
+
+# ============================================================
+# W2 —— 无上下文必须失败
+# ============================================================
+
+
+class TestNoContextMeansNoAction:
+    def test_missing_context_raises(self, mcp, tmp_db_path):
+        from app.tasks import repo
+
+        mcp_client, calls = mcp
+        tools = mcp_client.mcp_tools_to_langchain({"risk": "WRITE"}, server_label="hr")
+
+        with pytest.raises(RuntimeError, match="动作上下文未绑定"):
+            tools[0].invoke({"amount": 100})
+
+        assert calls == [], "无上下文竟然真的打到了 MCP"
+        assert repo.list_tasks() == [], "无上下文竟然留下了任务相关的副作用"
+
+    def test_context_is_restored_after_scope(self, mcp, tmp_db_path):
+        """作用域退出后上下文必须复原, 不能泄漏给下一个请求。"""
+        from app.actions.bus import action_scope, current_action_context
+
+        mcp_client, _ = mcp
+        tid = _task(tmp_db_path)
+        assert current_action_context() is None
+        with action_scope(_ctx(tid)):
+            assert current_action_context() is not None
+        assert current_action_context() is None
+
+
+# ============================================================
+# W3 / W4 / W5 —— 风险档位来自 MCP server 配置
+# ============================================================
+
+
+class TestRiskComesFromServerConfig:
+    def test_undeclared_risk_waits_and_never_calls_mcp(self, mcp, tmp_db_path):
+        """W4: 没写 risk 的新 server, 第一个动作就得等审批, 且 MCP 不会被触达。"""
+        from app.actions.bus import action_scope
+        from app.tasks import repo
+
+        mcp_client, calls = mcp
+        tid = _task(tmp_db_path)
+        tools = mcp_client.mcp_tools_to_langchain({}, server_label="hr")
+
+        with action_scope(_ctx(tid)):
+            out = tools[0].invoke({"amount": 100})
+
+        assert "待审批" in out, f"没写 risk 竟然直接执行了: {out!r}"
+        assert calls == [], "未审批的不可逆动作打到了 MCP"
+        assert repo.list_actions(tid)[0]["status"] == "PENDING_APPROVAL"
+        assert repo.list_actions(tid)[0]["risk_level"] == "DESTRUCTIVE"
+
+    def test_external_declared_risk_waits(self, mcp, tmp_db_path):
+        from app.actions.bus import action_scope
+
+        mcp_client, calls = mcp
+        tid = _task(tmp_db_path)
+        tools = mcp_client.mcp_tools_to_langchain({"risk": "EXTERNAL"}, server_label="hr")
+
+        with action_scope(_ctx(tid)):
+            out = tools[0].invoke({"amount": 100})
+
+        assert "待审批" in out
+        assert calls == []
+
+    def test_approved_high_risk_reaches_mcp(self, mcp, tmp_db_path):
+        """W5"""
+        from app.actions.bus import action_scope
+
+        mcp_client, calls = mcp
+        tid = _task(tmp_db_path)
+        tools = mcp_client.mcp_tools_to_langchain({"risk": "DESTRUCTIVE"}, server_label="hr")
+
+        with action_scope(_ctx(tid, approved_by="boss")):
+            out = tools[0].invoke({"amount": 100})
+
+        assert "TKT-1" in out
+        assert calls == [("create_ticket", {"amount": 100})]
+
+    def test_self_approval_is_blocked_at_the_tool_layer(self, mcp, tmp_db_path):
+        from app.actions.bus import action_scope
+        from app.tasks import repo
+
+        mcp_client, calls = mcp
+        tid = _task(tmp_db_path)
+        tools = mcp_client.mcp_tools_to_langchain({"risk": "DESTRUCTIVE"}, server_label="hr")
+
+        with action_scope(_ctx(tid, approved_by="u1")):
+            out = tools[0].invoke({"amount": 100})
+
+        assert "被拒" in out, f"自审批竟然过了: {out!r}"
+        assert calls == []
+        assert repo.list_actions(tid)[0]["status"] == "REJECTED"
+
+
+# ============================================================
+# W6 —— MCP 失败要记 FAILED
+# ============================================================
+
+
+class TestMcpFailureIsRecordedAsFailed:
+    def test_mcp_exception_marks_the_action_failed(self, mcp, tmp_db_path, monkeypatch):
+        """W6: MCP 抛错时动作记 FAILED, 而不是 EXECUTED。
+
+        曾经 _call 里 except 掉并返回 "[MCP 工具错误] ..." 文本, 总线于是把
+        这条记成 EXECUTED —— 审计里看起来一切正常, 实际压根没跑成。
+        """
+        from app.actions.bus import action_scope
+        from app.tasks import repo
+
+        mcp_client, _ = mcp
+
+        async def _boom(_config, _tool_name, _tool_args):
+            raise RuntimeError("mcp server 不可达")
+
+        monkeypatch.setattr(mcp_client, "call_mcp_tool", _boom)
+
+        tid = _task(tmp_db_path)
+        tools = mcp_client.mcp_tools_to_langchain({"risk": "WRITE"}, server_label="hr")
+
+        with action_scope(_ctx(tid)):
+            out = tools[0].invoke({"amount": 100})
+
+        assert "失败" in out, out
+        row = repo.list_actions(tid)[0]
+        assert row["status"] == "FAILED", f"失败被记成了 {row['status']!r}"
+        assert "mcp server 不可达" in (row["error"] or ""), "失败原因没落库"

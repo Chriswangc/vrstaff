@@ -42,7 +42,9 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 
 from app.actions.risk import RiskLevel, evaluate, normalize_risk, requires_approval
@@ -132,6 +134,62 @@ def _load(blob: str | None) -> str:
         return (json.loads(blob) or {}).get("text", "")
     except (TypeError, ValueError):
         return ""
+
+
+# ============================================================
+# 任务上下文
+# ============================================================
+
+
+@dataclass(frozen=True)
+class ActionContext:
+    """一次任务执行期间的动作上下文。
+
+    为什么用 contextvars 而不是模块级全局变量:
+      服务端是并发的, 多个请求同时跑任务。全局变量会让 A 任务的动作带上
+      B 任务的 task_id —— 审计表直接串行错位, 而每个动作看起来都"成功"。
+      ContextVar 在 asyncio 里按 Task 隔离, 这是它唯一正确的用途。
+    """
+
+    task_id: str
+    step_index: int = 0
+    requested_by: str = ""
+    task_status: str = "EXECUTING"
+    approved_by: str | None = None
+
+
+_CURRENT: ContextVar[ActionContext | None] = ContextVar("vrstaff_action_context", default=None)
+
+
+@contextmanager
+def action_scope(ctx: ActionContext) -> Iterator[None]:
+    """在本作用域内把动作上下文绑定为 ctx。退出时复原。"""
+    token = _CURRENT.set(ctx)
+    try:
+        yield
+    finally:
+        _CURRENT.reset(token)
+
+
+def current_action_context() -> ActionContext | None:
+    return _CURRENT.get()
+
+
+def require_action_context() -> ActionContext:
+    """取当前上下文, 取不到就**立刻报错**。
+
+    ⚠️ 绝不退化成"无上下文也放行"。MCP 工具的 func 拿不到任务上下文,
+      说明它被在任务之外被调用了(比如某个老代码路径直接 bind_tools)。
+      那时若悄悄放行, 这个动作在 task_actions 里**没有归属**, 事后查不出
+      是谁干的 —— 而这正是整套审计要防的那类洞。
+    """
+    ctx = _CURRENT.get()
+    if ctx is None:
+        raise RuntimeError(
+            "动作上下文未绑定: MCP 工具只能在 action_scope() 内调用。"
+            "无上下文执行会留下无归属的副作用, 不允许发生。"
+        )
+    return ctx
 
 
 class ActionBus:
@@ -269,6 +327,24 @@ class ActionBus:
             action_id=row.get("id"),
             error=row.get("error"),
         )
+
+
+def render_outcome(out: ActionOutcome) -> str:
+    """把 outcome 渲染成给 LLM 看的文本。
+
+    ⚠️ 待审批与被拒必须**说清是哪一种**。都写成"没执行"的话, 模型下一次
+    很可能换个参数再试一次不可逆动作 —— 它看不出"等一下人批就行"和
+    "这条路被封了"的区别。
+    """
+    if out.status == STATUS_EXECUTED:
+        return out.result
+    if out.status == STATUS_PENDING_APPROVAL:
+        return f"[动作待审批] {out.reason}（任务已挂起, 等人工批准后自动继续）"
+    if out.status in (STATUS_REJECTED, STATUS_DENIED):
+        return f"[动作未执行·被拒] {out.reason}"
+    if out.status == STATUS_FAILED:
+        return f"[动作失败] {out.error or out.reason}"
+    return out.result or out.reason
 
 
 def _self_check() -> None:  # pragma: no cover - 手工自检

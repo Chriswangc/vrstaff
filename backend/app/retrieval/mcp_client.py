@@ -325,6 +325,13 @@ def mcp_tools_to_langchain(config: dict, server_label: str = "mcp") -> list:
       类型信息), LLM 调用时参数受 pydantic 校验
     - 工具命名: mcp_{server}_{tool} — 命名空间隔离, 避免多个服务器的
       同名工具互相覆盖
+
+    ⭐ Slice 5b: 工具的 func **不再直接调 MCP**, 而是转发到 ActionBus。
+      风险档位取自 config["risk"]; 未声明时由 risk.normalize_risk 降级为
+      DESTRUCTIVE(等审批)。**不再持有任何传输层细节** —— MCP 调用只存在于
+      _executor 内部, 而它只能被 ActionBus 调用。
+      ⚠️ 无任务上下文(require_action_context 抛错)时宁可失败也不执行:
+        否则这个动作在 task_actions 里没有归属, 事后查不出是谁干的。
     """
     try:
         descriptors = asyncio.run(list_mcp_tools(config))
@@ -333,23 +340,49 @@ def mcp_tools_to_langchain(config: dict, server_label: str = "mcp") -> list:
 
     from langchain_core.tools import StructuredTool
 
+    def _executor(tool_name: str, args: dict) -> str:
+        """真正的 MCP 执行器。**不吞异常** —— 让 ActionBus 记 FAILED。
+
+        曾经在这里 except 掉并返回错误字符串, 后果是总线把失败的动作记成
+        EXECUTED(result 是那句错误文本), 审计里看不出它其实没跑成。
+        """
+        return _format_tool_result(asyncio.run(call_mcp_tool(config, tool_name, args)))
+
+    async def _aexecutor(tool_name: str, args: dict) -> str:
+        return _format_tool_result(await call_mcp_tool(config, tool_name, args))
+
     def _build(desc: dict):
+        from app.actions.bus import (
+            ActionBus,
+            ActionRequest,
+            render_outcome,
+            require_action_context,
+        )
+
         tool_name = desc["name"]
         args_model = _schema_to_args_model(tool_name, desc.get("input_schema") or {})
 
+        def _request(kwargs: dict):
+            ctx = require_action_context()
+            return ActionRequest(
+                task_id=ctx.task_id,
+                step_index=ctx.step_index,
+                server_id=server_label,
+                tool_name=tool_name,
+                args=dict(kwargs),
+                declared_risk=config.get("risk"),
+                requested_by=ctx.requested_by,
+                task_status=ctx.task_status,
+                approved_by=ctx.approved_by,
+            )
+
         def _call(**kwargs):
-            try:
-                results = asyncio.run(call_mcp_tool(config, tool_name, kwargs))
-                return _format_tool_result(results)
-            except Exception as e:
-                return f"[MCP 工具错误] {type(e).__name__}: {e}"
+            bus = ActionBus(executor=lambda t, a: _executor(t, a))
+            return render_outcome(bus.invoke(_request(kwargs)))
 
         async def _acall(**kwargs):
-            try:
-                results = await call_mcp_tool(config, tool_name, kwargs)
-                return _format_tool_result(results)
-            except Exception as e:
-                return f"[MCP 工具错误] {type(e).__name__}: {e}"
+            bus = ActionBus(executor=lambda t, a: _aexecutor(t, a))
+            return render_outcome(bus.invoke(_request(kwargs)))
 
         return StructuredTool.from_function(
             func=_call,
