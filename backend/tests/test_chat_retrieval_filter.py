@@ -17,8 +17,7 @@
 
 import os
 import sys
-import pytest
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -71,13 +70,12 @@ def test_hybrid_retrieve_filters_by_permitted_doc_ids_chroma():
         ],
     })
     fake_bm25 = _mock_bm25([])
-    fake_weknora = MagicMock(search=MagicMock(return_value=[]))
 
     with patch("app.retrieval.graph_rag.get_chroma_store", return_value=fake_chroma), \
          patch("app.retrieval.graph_rag.get_bm25", return_value=fake_bm25), \
          patch("app.retrieval.graph_rag.search_weknora", return_value=[]), \
          patch("app.retrieval.graph_rag.get_neo4j_driver") as mock_neo4j, \
-         patch("app.retrieval.graph_rag.get_entity_neighbors", return_value=[]), \
+         patch("app.retrieval.graph_rag.get_entity_neighbors_batch", return_value={}), \
          patch("app.retrieval.graph_rag.reranker") as mock_reranker:
         # reranker 直接返回原序
         mock_reranker.rerank = lambda q, texts, top_n: [
@@ -251,11 +249,10 @@ def test_knowledge_agent_reads_state_user_context():
 
 def test_troubleshoot_agent_reads_state_user_context():
     """TroubleshootingAgent.__call__ 同样从 state 读 user context."""
-    from app.graph.state import create_initial_state
-    from app.agents import troubleshoot as ts_mod
-
     # 触发 dynamic import of diagnostic module (在 agent 内部 lazy import)
     import app.agents.diagnostic  # noqa: F401
+    from app.agents import troubleshoot as ts_mod
+    from app.graph.state import create_initial_state
 
     state = create_initial_state(
         user_message="ERR-SYS5001",
@@ -266,7 +263,7 @@ def test_troubleshoot_agent_reads_state_user_context():
         permitted_doc_ids=["d_public", "d_internal"],
     )
     with patch.object(ts_mod, "grounded_retrieve") as mock_gr, \
-         patch("app.agents.diagnostic.DiagnosticAgent") as mock_diag, \
+         patch("app.agents.diagnostic.DiagnosticAgent"), \
          patch("app.agents.troubleshoot.get_llm") as mock_llm:
         # grounded_retrieve 命中 → 不走 diagnostic 路径
         mock_gr.return_value = {
@@ -295,9 +292,6 @@ def test_troubleshoot_agent_reads_state_user_context():
 def test_chat_endpoint_viewer_excludes_confidential_chunks():
     """端到端 SSE: viewer 发问 → 后端计算 permitted=[d_public] →
     retrieval 召回仅 d_public → context_text 不含 conf 文档字串."""
-    import asyncio
-    import json as _json
-    from unittest.mock import patch, MagicMock, AsyncMock
 
     # 这个测试需 chat 端点 + graph 执行, 复杂 mock.
     # 直接验证: 写一段最小逻辑 — viewer permitted_doc_ids 计算后,

@@ -12,7 +12,6 @@
 ================================================================
 """
 
-import pytest
 
 
 class TestBuildBranchChain:
@@ -33,11 +32,10 @@ class TestClassifyAndRoute:
 
     def test_short_query_routes_to_simple(self, mock_llm):
         """短 query 应该走 simple 分支"""
+        import app.learn.l1_langchain_basics.l1_05_runnable_branch as module
         from app.learn.l1_langchain_basics.l1_05_runnable_branch import (
             classify_and_route,
         )
-
-        import app.learn.l1_langchain_basics.l1_05_runnable_branch as module
         module.get_chat_model = lambda: mock_llm
 
         result = classify_and_route("退款")
@@ -45,11 +43,10 @@ class TestClassifyAndRoute:
 
     def test_long_query_routes_to_complex(self, mock_llm):
         """长 query(> 30 字符)应该走 complex 分支"""
+        import app.learn.l1_langchain_basics.l1_05_runnable_branch as module
         from app.learn.l1_langchain_basics.l1_05_runnable_branch import (
             classify_and_route,
         )
-
-        import app.learn.l1_langchain_basics.l1_05_runnable_branch as module
         module.get_chat_model = lambda: mock_llm
 
         long_query = "我想了解一下支付网关的接入流程以及回调机制,还有退款处理逻辑和手续费计算规则"
@@ -58,11 +55,10 @@ class TestClassifyAndRoute:
 
     def test_returns_string(self, mock_llm):
         """结果必须是字符串"""
+        import app.learn.l1_langchain_basics.l1_05_runnable_branch as module
         from app.learn.l1_langchain_basics.l1_05_runnable_branch import (
             classify_and_route,
         )
-
-        import app.learn.l1_langchain_basics.l1_05_runnable_branch as module
         module.get_chat_model = lambda: mock_llm
 
         result = classify_and_route("支付网关有什么功能?")

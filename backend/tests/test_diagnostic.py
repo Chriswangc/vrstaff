@@ -7,9 +7,7 @@
 
 import os
 import sys
-import json
-import pytest
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -46,7 +44,7 @@ def test_diagnostic_agent_max_8_rounds():
     assert agent.max_rounds == 3
 
     # 直接累加 rounds_used 模拟 Agent 执行到上限
-    for i in range(10):  # 模拟 10 轮
+    for _ in range(10):  # 模拟 10 轮
         agent.rounds_used += 1
         # 检查是否触发退出逻辑
         if agent.rounds_used > agent.max_rounds:

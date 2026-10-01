@@ -23,11 +23,12 @@ import logging
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from app.utils.llm import get_llm
 from app.kg.schema import (
-    NodeLabel, RelationType,
-    ALL_NODE_LABELS, ALL_RELATION_TYPES,
+    ALL_NODE_LABELS,
+    ALL_RELATION_TYPES,
+    RelationType,
 )
+from app.utils.llm import get_llm
 
 logger = logging.getLogger(__name__)
 

@@ -12,7 +12,7 @@
 
 import os
 import sys
-import tempfile
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -41,8 +41,8 @@ def temp_db(tmp_db_path):
 @pytest.fixture
 def app_client(temp_db):
     """最小 FastAPI 子应用, 仅挂载 auth/admin/conversation."""
-    from app.api import auth as auth_api
     from app.api import admin as admin_api
+    from app.api import auth as auth_api
     from app.api import conversation as conversation_api
     # 重置 conversations._db_initialized, 强制 init_db 用新路径
     conversation_api._db_initialized = False
@@ -70,9 +70,8 @@ def _login_as_admin(client: TestClient) -> str:
     后续调用需要从 DB 重读密码哈希来登录.
     """
     from app.api import admin as admin_api
-    from app.auth.user_repo import get_user_by_username
-    from app.auth.password import verify_password, hash_password as _hp
-    from app.auth.user_repo import update_password_hash
+    from app.auth.password import hash_password as _hp
+    from app.auth.user_repo import get_user_by_username, update_password_hash
     admin_api._ensure_tables()
     initial_pwd = admin_api.seed_initial_admin()
     if initial_pwd is None:
@@ -152,7 +151,7 @@ def test_invalid_token_returns_401(app_client):
 def test_login_with_wrong_password_returns_401(app_client):
     """错误密码登录 → 401."""
     _seed_admin_and_users(None)
-    admin_token = _login_as_admin(app_client)
+    _login_as_admin(app_client)
     r = app_client.post("/api/auth/login", json={
         "username": "admin", "password": "WRONG-PASSWORD",
     })
@@ -168,7 +167,7 @@ def test_login_returns_token_and_user(app_client):
 def test_refresh_token_issues_new_access(app_client):
     """refresh token → 新 access token."""
     admin_token = _login_as_admin(app_client)
-    viewer_token = _create_user_and_login(
+    _create_user_and_login(
         app_client, admin_token, "refresh_user", "role_viewer", "refresh-pwd-1",
     )
     # 用 viewer_token 反向拿 refresh? 但 login 接口已返回, 重做一次更简单
@@ -310,7 +309,7 @@ def test_admin_can_see_all_conversations(app_client):
 def test_viewer_permission_set_lacks_internal(app_client):
     """viewer 角色的权限集合不应包含 doc:read:internal / doc:read:confidential."""
     admin_token = _login_as_admin(app_client)
-    viewer_token = _create_user_and_login(
+    _create_user_and_login(
         app_client, admin_token, "viewer_x", "role_viewer", "viewer-x-pwd",
     )
     # 用 admin API 验证: viewer 角色只能查 role_viewer 的权限矩阵

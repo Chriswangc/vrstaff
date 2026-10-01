@@ -33,14 +33,12 @@ LangChain/LangGraph 抽象映射:
   python -m app.learn.l4_advanced.l4_02_multi_hop_retrieval
 """
 
-from typing import List
-
 
 # ============================================================
 # Public API(Seam 1: decompose_query)
 # ============================================================
 
-def decompose_query(query: str) -> List[str]:
+def decompose_query(query: str) -> list[str]:
     """
     把复杂 query 拆解为多个子问题
 

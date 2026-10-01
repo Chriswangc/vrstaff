@@ -26,11 +26,13 @@
      - 引用溯源读 **metadata**(可能缺失, 所以有 rsplit 兜底) —— 展示可降级
    把权限校验也改成读 metadata, 等于把假阴性缺陷重新引入。
 
-2. build_neo4j_doc_where_clause / build_neo4j_entity_cypher:
-   实体权限通过 ANY(source_doc_ids IN permitted_doc_ids) 动态计算,
-   避免实体节点复制权限字段造成的同步问题。
-   ⚠️ 已知技术债: kg/queries.py 目前走的是内联 params 形式, 不是这两个
-   helper 的输出 —— 待另行处置, 不在本次范围内。
+2. ⚠️ 曾有的 build_neo4j_doc_where_clause / build_neo4j_entity_cypher 已删除(2026-09-30):
+   它们**零生产调用方** —— 只有 tests/test_rbac.py 引用, 而那些测试断言的是
+   两段**从不被执行**的 Cypher 字符串, 属于"绿灯、零覆盖"。真正的权限下推在
+   kg/queries.py 与 graph_rag.py 里内联实现, 与这两个 helper 的字符串**按构造就不一致**:
+   看着像"权限下推"的实现, 读的人却以为那是真正在跑的那份。删除测试结论 —
+   删掉它们, 生产逐字节不变。
+   若将来要把内联查询收敛成 helper, 应先让 kg/queries.py 真的消费它, 再补行为测试。
 ================================================================
 """
 
@@ -51,47 +53,6 @@ def compute_permitted_doc_ids(docs: list[dict[str, Any]], user: dict[str, Any]) 
                 permitted.append(doc_id)
     return permitted
 
-
-def build_neo4j_doc_where_clause(
-    permitted_doc_ids: list[str],
-    user_id: str,
-) -> tuple[str, dict[str, Any]]:
-    """构造 Document 节点 Cypher WHERE 子句 + 参数.
-
-    黑名单通过 JSON 包含排除 (read_deny_user 是 JSON 字符串列表).
-    """
-    where = (
-        "d.doc_id IN $permitted_doc_ids "
-        "AND NOT $user_id IN d.read_deny_user"
-    )
-    params = {
-        "permitted_doc_ids": list(permitted_doc_ids),
-        "user_id": user_id,
-    }
-    return where, params
-
-
-def build_neo4j_entity_cypher(
-    permitted_doc_ids: list[str],
-    user_id: str,
-) -> tuple[str, dict[str, Any]]:
-    """构造 Entity 节点查询 Cypher.
-
-    实体权限: ANY(source_doc_ids IN permitted_doc_ids),
-    不在实体节点复制权限字段——source_doc_ids 是单一事实源.
-    """
-    cypher = (
-        "MATCH (e:Entity)-[r:REL]->(e2:Entity) "
-        "WHERE ANY(doc_id IN e.source_doc_ids "
-        "          WHERE doc_id IN $permitted_doc_ids) "
-        "AND NOT $user_id IN e.read_deny_user "
-        "RETURN e, r, e2"
-    )
-    params = {
-        "permitted_doc_ids": list(permitted_doc_ids),
-        "user_id": user_id,
-    }
-    return cypher, params
 
 
 def _as_id_list(value: Any) -> list[str]:

@@ -12,7 +12,6 @@
 ================================================================
 """
 
-import pytest
 from langchain_core.documents import Document
 from langchain_core.retrievers import BaseRetriever
 
@@ -44,12 +43,12 @@ class TestThresholdRetriever:
 
     def test_filters_low_score_documents(self):
         """应过滤掉相似度 < threshold 的文档"""
+        # 模拟 mock 检索器,根据阈值过滤
+        from unittest.mock import MagicMock
+
         from app.learn.l2_rag_pipeline.l2_03_threshold_retriever import (
             ThresholdRetriever,
         )
-
-        # 模拟 mock 检索器,根据阈值过滤
-        from unittest.mock import MagicMock
         inner = MagicMock(spec=BaseRetriever)
         inner._get_relevant_documents.return_value = [
             Document(page_content="high score", metadata={"score": 0.9}),
@@ -66,11 +65,11 @@ class TestThresholdRetriever:
 
     def test_returns_empty_when_all_below_threshold(self):
         """所有文档都低于阈值时返回空列表"""
+        from unittest.mock import MagicMock
+
         from app.learn.l2_rag_pipeline.l2_03_threshold_retriever import (
             ThresholdRetriever,
         )
-
-        from unittest.mock import MagicMock
         inner = MagicMock(spec=BaseRetriever)
         inner._get_relevant_documents.return_value = [
             Document(page_content="low1", metadata={"score": 0.3}),

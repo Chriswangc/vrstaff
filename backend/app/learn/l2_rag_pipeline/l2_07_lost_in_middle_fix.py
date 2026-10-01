@@ -34,16 +34,14 @@ LangChain/LangGraph 抽象映射:
   python -m app.learn.l2_rag_pipeline.l2_07_lost_in_middle_fix
 """
 
-from typing import List
 
 from langchain_core.documents import Document
-
 
 # ============================================================
 # Public API(Seam 1: reorder_for_lost_in_middle)
 # ============================================================
 
-def reorder_for_lost_in_middle(docs: List[Document]) -> List[Document]:
+def reorder_for_lost_in_middle(docs: list[Document]) -> list[Document]:
     """
     把高相关文档放首尾,中等相关放中间(治 LLM "Lost in the Middle")
 

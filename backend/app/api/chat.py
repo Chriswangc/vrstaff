@@ -20,20 +20,19 @@
 ================================================================
 """
 
-import json
 import asyncio
+import json
 import logging
+
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
+from app.api.conversation import ensure_conversation, save_message
+from app.api.deps import UserContext, get_current_user
 from app.domain.loader import get_profile
 from app.graph.state import create_initial_state
-from app.graph.router import get_graph
 from app.utils.security import mask_sensitive
-from app.api.conversation import ensure_conversation, save_message
-from app.api.deps import get_current_user, UserContext
-
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 
@@ -109,6 +108,19 @@ ANSWER_STREAM_NODES = set(_DOMAIN.answer_stream_nodes)
 def _sse(event: dict) -> str:
     """构造一条 SSE 事件"""
     return f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+
+
+def chunk_text(text: str, size: int = 12) -> list[str]:
+    """
+    把文本切成 ≤size 的块 (尾部增量补发用)
+
+    为什么不是逐字符: safety 追加免责声明/转交文案后的 delta 可达上百字符,
+    逐字符 yield = 上百次事件循环往返 + sleep。12 字符分块在保持打字机观感
+    的同时把往返次数降一个数量级。空文本返回 [] (一次事件都不发)。
+    """
+    if not text:
+        return []
+    return [text[i:i + size] for i in range(0, len(text), size)]
 
 
 def _build_step_payload(node_name: str, node_output: dict) -> dict:
@@ -405,31 +417,50 @@ async def _stream_response(
     permitted_doc_ids: list[str] = []
     if user is not None:
         try:
+            from app.ingestion.ingest import list_documents as _list_docs
             from app.permissions.retrieval_filter import compute_permitted_doc_ids
             from app.permissions.row_adapter import to_checkable_doc
-            from app.ingestion.ingest import list_documents as _list_docs
-            all_docs = _list_docs()
-            # 投影由 permissions.row_adapter 独占(ADR-0003): doc_status→status
-            # 的重命名曾在 5 处逐字手写, 漏改任一处的后果是"草稿静默变可见"。
-            docs_for_perm = [
-                to_checkable_doc(d, context="api/chat.py:permitted_doc_ids")
-                for d in all_docs
-            ]
-            user_dict = {
-                "id": user.id,
-                "roles": list(user.roles),
-                "team_id": user.team_id,
-            }
-            permitted_doc_ids = compute_permitted_doc_ids(docs_for_perm, user_dict)
+
+            def _compute_permitted() -> list[str]:
+                # ⭐ 同步 SQLite 全表扫描必须挪出事件循环 (asyncio.to_thread):
+                #   本块发生在第一个 SSE 事件之前, 直接计入首字节延迟;
+                #   且阻塞事件循环会拖慢同一进程内其他并发用户的流。
+                all_docs = _list_docs()
+                # 投影由 permissions.row_adapter 独占(ADR-0003): doc_status→status
+                # 的重命名曾在 5 处逐字手写, 漏改任一处的后果是"草稿静默变可见"。
+                docs_for_perm = [
+                    to_checkable_doc(d, context="api/chat.py:permitted_doc_ids")
+                    for d in all_docs
+                ]
+                user_dict = {
+                    "id": user.id,
+                    "roles": list(user.roles),
+                    "team_id": user.team_id,
+                }
+                return compute_permitted_doc_ids(docs_for_perm, user_dict)
+
+            permitted_doc_ids = await asyncio.to_thread(_compute_permitted)
         except Exception as e:
-            print(f"[Chat] 计算 permitted_doc_ids 失败: {type(e).__name__}: {e}")
-            # 失败时仅允许公开默认级文档 (保守降级, 不泄露 internal/conf)
-            from app.ingestion.ingest import list_documents as _list_docs
-            permitted_doc_ids = [
-                d["id"] for d in _list_docs()
-                if d.get("security_level", "public") == "public"
-                and d.get("doc_status", "published") == "published"
-            ]
+            # ⚠️ 走 logger 不走 print(约定 #14): print 不受日志级别控制、不被任何
+            #   采集器收到。这条是**权限计算失败**的降级分支 —— 降级本身是对的
+            #   (保守收窄到公开级), 但如果它用 print 报障, 那么"权限层挂了、
+            #   所有人退化成只看公开文档"这件事在日志里就是隐形的, 表现为
+            #   "检索好像变差了"而非"权限计算失败", 排障方向会被带偏。
+            logging.getLogger(__name__).error(
+                "[Chat] 计算 permitted_doc_ids 失败, 降级为仅公开文档: %s: %s",
+                type(e).__name__, e,
+            )
+
+            def _public_only_docs() -> list[str]:
+                # 失败时仅允许公开默认级文档 (保守降级, 不泄露 internal/conf)
+                from app.ingestion.ingest import list_documents as _list_docs
+                return [
+                    d["id"] for d in _list_docs()
+                    if d.get("security_level", "public") == "public"
+                    and d.get("doc_status", "published") == "published"
+                ]
+
+            permitted_doc_ids = await asyncio.to_thread(_public_only_docs)
 
     try:
         graph = await _get_graph_for_stream()
@@ -508,7 +539,7 @@ async def _stream_response(
                 permitted_doc_ids=permitted_doc_ids,
             )
             if history and not _has_checkpointer:
-                from langchain_core.messages import HumanMessage, AIMessage
+                from langchain_core.messages import AIMessage, HumanMessage
                 history_msgs = []
                 for h in history:
                     role = h.get("role", "user")
@@ -534,8 +565,9 @@ async def _stream_response(
         _last_intent = ""
         if _has_checkpointer and resume_mode:
             try:
-                _snap = await graph.aget_state(langgraph_config)
-                _last_intent = ((getattr(_snap, "values", None) or {}).get("intent") or "")
+                # ⭐ 复用上方已取的 snapshot: 同一请求内 state 不会被改写,
+                #   再 fetch 一次 = 多反序列化一遍整个 checkpoint (含全部历史消息)
+                _last_intent = ((getattr(snapshot, "values", None) or {}).get("intent") or "")
             except Exception:
                 # 回填失败不该阻断整条流, 退化成"按 general 受理"即可
                 _last_intent = ""
@@ -688,10 +720,11 @@ async def _stream_response(
                         "conversation_id": conversation_id,
                     })
                     # 追问持久化为 assistant 消息 (刷新后历史完整)
-                    ensure_conversation(conversation_id, title=message[:20])
+                    # ⭐ 同步 SQLite 写挪出事件循环 (不阻塞并发用户的流)
+                    await asyncio.to_thread(ensure_conversation, conversation_id, title=message[:20])
                     msg_id = f"msg_{conversation_id}_{int(asyncio.get_event_loop().time() * 1000)}"
-                    save_message(conversation_id, f"{msg_id}_user", "user", message)
-                    save_message(conversation_id, msg_id, "assistant", interrupt_question)
+                    await asyncio.to_thread(save_message, conversation_id, f"{msg_id}_user", "user", message)
+                    await asyncio.to_thread(save_message, conversation_id, msg_id, "assistant", interrupt_question)
                     yield _sse({
                         "type": "done",
                         "conversation_id": conversation_id,
@@ -726,10 +759,12 @@ async def _stream_response(
         streamed_text = "".join(streamed_parts)
         if final_answer.startswith(streamed_text):
             delta = final_answer[len(streamed_text):]
-            for i in range(0, len(delta), 1):
+            # ⭐ 12 字符分块而非逐字符 (chunk_text): 上百字符的免责声明/转交
+            #   文案逐字符推 = 上百次事件循环往返; 分块后观感不变, 往返少一个量级
+            for piece in chunk_text(delta, size=12):
                 yield _sse({
                     "type": "token",
-                    "content": delta[i:i + 1],
+                    "content": piece,
                     "conversation_id": conversation_id,
                 })
                 await asyncio.sleep(0.001)
@@ -741,11 +776,11 @@ async def _stream_response(
                 "conversation_id": conversation_id,
             })
 
-        # 5. 持久化
-        ensure_conversation(conversation_id, title=message[:20])
+        # 5. 持久化 (⭐ 同步 SQLite 写挪出事件循环, 理由同上)
+        await asyncio.to_thread(ensure_conversation, conversation_id, title=message[:20])
         msg_id = f"msg_{conversation_id}_{int(asyncio.get_event_loop().time() * 1000)}"
-        save_message(conversation_id, f"{msg_id}_user", "user", message)
-        save_message(conversation_id, msg_id, "assistant", final_answer)
+        await asyncio.to_thread(save_message, conversation_id, f"{msg_id}_user", "user", message)
+        await asyncio.to_thread(save_message, conversation_id, msg_id, "assistant", final_answer)
 
         # 6. 完成事件
         yield _sse({
@@ -759,7 +794,9 @@ async def _stream_response(
         # ⚠️ 不要把 str(e) 直接透给前端: 上游 LLM 的异常体里带 request_id、
         # 账户/配额信息, 甚至可能回显提示词片段。对外只给用户可理解的通用文案,
         # 完整异常进日志 —— 否则一个 429 就能把内部信息摊给前端控制台。
-        import logging
+        # ⚠️ logging 用模块级的(第 25 行): 函数内再 import 会让 logging 变成
+        #   全函数局部名, 前段权限降级分支引用即抛 UnboundLocalError
+        #   (曾实踩, 有结构哨兵 tests/test_chat_stream_logging_guard.py)
         logging.getLogger(__name__).error(
             "[chat] 会话流式失败: %s: %s", type(e).__name__, e, exc_info=True)
         yield _sse({
@@ -788,12 +825,15 @@ async def chat(
     conversation_id = body.conversation_id
 
     # 归属当前用户 (会话隔离, SPEC 1.6)
-    ensure_conversation(conversation_id, user_id=user.id)
+    # ⭐ 同步 SQLite 写挪出事件循环 (返回 StreamingResponse 前的最后一次阻塞点)
+    await asyncio.to_thread(ensure_conversation, conversation_id, user_id=user.id)
 
     # 敏感信息脱敏（入口处）
     message, was_masked = mask_sensitive(message)
     if was_masked:
-        print("[Chat] 已脱敏用户消息中的敏感信息")
+        # ⚠️ logger 而非 print(约定 #14): 脱敏命中是安全事件, 必须能被采集,
+        #   否则"有人发了手机号/身份证"这件事没有任何痕迹
+        logging.getLogger(__name__).info("[Chat] 已脱敏用户消息中的敏感信息")
 
     return StreamingResponse(
         _stream_response(message, conversation_id, body.history, user=user),

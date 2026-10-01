@@ -21,7 +21,7 @@ import json
 import shutil
 import subprocess
 from pathlib import Path
-from typing import List, Dict, Any
+from typing import Any
 
 
 def is_ripgrep_available() -> bool:
@@ -33,9 +33,9 @@ def search_code(
     query: str,
     repo_path: str = None,
     repo_scope: str = "all",
-    file_types: List[str] = None,
+    file_types: list[str] = None,
     max_results: int = 10,
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """
     在代码仓库中搜索关键词
 
@@ -75,9 +75,9 @@ def _search_with_ripgrep(
     query: str,
     repo_root: Path,
     repo_scope: str,
-    file_types: List[str],
+    file_types: list[str],
     max_results: int,
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """使用 ripgrep JSON 输出搜索"""
     cmd = [
         "rg",
@@ -158,9 +158,9 @@ def _search_with_python_fallback(
     query: str,
     repo_root: Path,
     repo_scope: str,
-    file_types: List[str],
+    file_types: list[str],
     max_results: int,
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """ripgrep 不可用时的 Python 字符串扫描降级"""
     if file_types is None:
         file_types = [".java", ".py", ".xml", ".yml", ".yaml"]
@@ -238,7 +238,7 @@ def _validate_file_path(file_path: str, repo_path: str) -> Path:
     try:
         full_path.relative_to(repo_root)
     except ValueError:
-        raise ValueError(f"path 逃逸出仓库 (traversal): {file_path}")
+        raise ValueError(f"path 逃逸出仓库 (traversal): {file_path}") from None
     return full_path
 
 

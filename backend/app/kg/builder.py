@@ -13,35 +13,36 @@
 """
 
 from neo4j import GraphDatabase
+
 from app.config import settings
-from app.kg.schema import NodeLabel, RelationType, ALL_NODE_LABELS
+from app.kg.schema import ALL_NODE_LABELS
 
 
 class KnowledgeGraphBuilder:
     """
     知识图谱构建器
-    
+
     负责 Neo4j 连接管理、Schema 创建、数据导入
     """
-    
+
     def __init__(self):
         self.driver = GraphDatabase.driver(
             settings.NEO4J_URI,
             auth=(settings.NEO4J_USER, settings.NEO4J_PASSWORD),
         )
-    
+
     def close(self):
         """关闭驱动连接"""
         self.driver.close()
-    
+
     # ============================================================
     # Schema 创建
     # ============================================================
-    
+
     def create_schema(self):
         """
         创建知识图谱 Schema
-        
+
         包括：唯一约束（确保 name 属性唯一）和索引（加速查询）
         所有节点类型都创建 name 唯一约束，因为 name 是实体标识
         """
@@ -53,23 +54,23 @@ class KnowledgeGraphBuilder:
                     FOR (n:{label}) REQUIRE n.name IS UNIQUE
                 """)
                 print(f"[KG] 创建约束: {label}.name UNIQUE")
-            
+
             print("[KG] Schema 创建完成")
-    
+
     # ============================================================
     # 数据导入
     # ============================================================
-    
+
     def clear_all(self):
         """清空所有数据（重新导入前使用）"""
         with self.driver.session() as session:
             session.run("MATCH (n) DETACH DELETE n")
             print("[KG] 已清空所有数据")
-    
+
     def import_products(self, products: list[dict]):
         """
         导入产品数据
-        
+
         每个产品创建 Product 节点，并关联限制条件和定价
         """
         with self.driver.session() as session:
@@ -81,7 +82,7 @@ class KnowledgeGraphBuilder:
                         n.description = $description
                 """, p)
                 print(f"  [KG] Product: {p['name']}")
-    
+
     def import_features(self, features: list[dict]):
         """导入功能模块数据"""
         with self.driver.session() as session:
@@ -93,7 +94,7 @@ class KnowledgeGraphBuilder:
                         n.tier = $tier
                 """, f)
                 print(f"  [KG] Feature: {f['name']}")
-    
+
     def import_faqs(self, faqs: list[dict]):
         """导入 FAQ 数据"""
         with self.driver.session() as session:
@@ -106,7 +107,7 @@ class KnowledgeGraphBuilder:
                         n.priority = $priority
                 """, faq)
                 print(f"  [KG] FAQ: {faq['question'][:30]}...")
-    
+
     def import_error_codes(self, error_codes: list[dict]):
         """
         导入错误码数据
@@ -143,7 +144,7 @@ class KnowledgeGraphBuilder:
                         n.category = $category
                 """, params)
                 print(f"  [KG] ErrorCode: {code}")
-    
+
     def import_policies(self, policies: list[dict]):
         """导入政策数据"""
         with self.driver.session() as session:
@@ -156,7 +157,7 @@ class KnowledgeGraphBuilder:
                         n.source_url = $source_url
                 """, pol)
                 print(f"  [KG] Policy: {pol['name']}")
-    
+
     def import_departments(self, departments: list[dict]):
         """导入部门数据"""
         with self.driver.session() as session:
@@ -167,7 +168,7 @@ class KnowledgeGraphBuilder:
                         n.contact = $contact
                 """, dept)
                 print(f"  [KG] Department: {dept['name']}")
-    
+
     def import_restrictions(self, restrictions: list[dict]):
         """导入限制条件数据"""
         with self.driver.session() as session:
@@ -179,7 +180,7 @@ class KnowledgeGraphBuilder:
                         n.description = $description
                 """, r)
                 print(f"  [KG] Restriction: {r['name']}")
-    
+
     def import_price_plans(self, price_plans: list[dict]):
         """导入定价方案数据"""
         with self.driver.session() as session:
@@ -192,15 +193,15 @@ class KnowledgeGraphBuilder:
                         n.user_range = $user_range
                 """, pp)
                 print(f"  [KG] PricePlan: {pp['name']}")
-    
+
     # ============================================================
     # 关系创建
     # ============================================================
-    
+
     def create_relations(self, relations: list[dict]):
         """
         批量创建关系
-        
+
         参数:
             relations: 关系列表，每条格式:
                 {"from": ("Product", "支付网关"), "to": ("Feature", "支付回调"), "type": "HAS_FEATURE"}
@@ -210,13 +211,13 @@ class KnowledgeGraphBuilder:
                 from_label, from_name = rel["from"]
                 to_label, to_name = rel["to"]
                 rel_type = rel["type"]
-                
+
                 session.run(f"""
                     MATCH (a:{from_label} {{name: $from_name}})
                     MATCH (b:{to_label} {{name: $to_name}})
                     MERGE (a)-[:{rel_type}]->(b)
                 """, from_name=from_name, to_name=to_name)
-                
+
                 print(f"  [KG] Relation: ({from_name})-[{rel_type}]->({to_name})")
 
 

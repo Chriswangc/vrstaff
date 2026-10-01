@@ -16,9 +16,9 @@
 ================================================================
 """
 
-from neo4j import GraphDatabase, Driver
-from app.config import settings
+from neo4j import Driver, GraphDatabase
 
+from app.config import settings
 
 # ============================================================
 # 驱动单例
@@ -62,9 +62,14 @@ def get_neo4j_driver() -> Driver:
     """
     global _driver
     if _driver is None:
+        # ⚠️ 超时必须显式配置: 驱动默认无超时, Neo4j 不可达时每实体重试
+        #   24~30s (entity_linker docstring 实测), 故障场景请求路径被拖死。
+        #   配了超时后连接失败秒级抛出, 走既有 linked=False 降级 (语义不变, 只是快了)。
         _driver = GraphDatabase.driver(
             settings.NEO4J_URI,
             auth=(settings.NEO4J_USER, settings.NEO4J_PASSWORD),
+            connection_timeout=settings.NEO4J_CONNECTION_TIMEOUT,
+            connection_acquisition_timeout=settings.NEO4J_CONNECTION_ACQUISITION_TIMEOUT,
         )
     return _driver
 
@@ -155,6 +160,68 @@ def get_entity_neighbors(
             {"node": dict(record["b"]), "relationship": record["relationship"]}
             for record in result
         ]
+
+
+def get_entity_neighbors_batch(
+    driver: Driver,
+    entities: list[dict],
+    limit: int = 10,
+    direction: str = "outgoing",
+) -> dict[str, list[dict]]:
+    """
+    批量查询实体邻居 — 按 label 分组, 每 label 一条 UNWIND 查询
+
+    为什么按 label 分组: Neo4j 的 label 不能参数化 (P0-02 白名单校验后内插),
+    没法把不同 label 的实体塞进同一条查询; 同 label 的实体用 UNWIND 一次
+    带走 —— N 个实体通常集中在 1-2 个 label 上, 查询次数从 N 降到 label 数,
+    图谱召回路不再为每个实体付一次完整往返。
+
+    参数:
+        entities: [{"label": ..., "canonical": ..., "linked": bool}, ...]
+            linked=False / canonical 为空的条目被跳过
+        limit: 每条查询的返回上限 (同一 label 的实体共享 limit×实体数 的预算)
+
+    返回:
+        {canonical_name: [{"node": {...}, "relationship": ...}, ...]}
+        值的形状与逐个调 get_entity_neighbors 完全一致 (消费方零改动)
+    """
+    grouped: dict[str, list[str]] = {}
+    for entity in entities:
+        if not entity.get("linked"):
+            continue
+        name = entity.get("canonical")
+        if not name:
+            continue
+        label = entity.get("label") or entity.get("type") or "Product"
+        grouped.setdefault(label, []).append(name)
+
+    out: dict[str, list[dict]] = {}
+    if not grouped:
+        return out
+
+    if direction == "outgoing":
+        pattern = "-[r]->(b)"
+    elif direction == "incoming":
+        pattern = "<-[r]-(b)"
+    else:
+        pattern = "-[r]-(b)"
+
+    with driver.session() as session:
+        for label, names in grouped.items():
+            _validate_label(label)  # P0-02: 白名单校验前置, 批量也不豁免
+            query = f"""
+                UNWIND $names AS name
+                MATCH (a:{label} {{name: name}}){pattern}
+                RETURN name, b, type(r) as relationship
+                LIMIT {limit * len(names)}
+            """
+            result = session.run(query, names=names)
+            for record in result:
+                out.setdefault(record["name"], []).append({
+                    "node": dict(record["b"]),
+                    "relationship": record["relationship"],
+                })
+    return out
 
 
 def search_entities(

@@ -4,7 +4,6 @@
 ================================================================
 """
 
-import pytest
 from app.agents.safety import SafetyComplianceAgent
 from app.graph.state import AgentState, create_initial_state
 from langchain_core.messages import HumanMessage

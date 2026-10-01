@@ -12,8 +12,6 @@
 ================================================================
 """
 
-import pytest
-from langchain_core.document_loaders import BaseLoader
 from langchain_core.documents import Document
 from langchain_core.retrievers import BaseRetriever
 
@@ -23,15 +21,16 @@ class TestMultiQueryKB:
 
     def test_inherits_base_retriever(self):
         """RED → GREEN: 必须继承 BaseRetriever"""
+        from unittest.mock import MagicMock
+
         from app.learn.l2_rag_pipeline.l2_02_multi_query_retriever import (
             MultiQueryKB,
         )
+        from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+        from langchain_core.messages import AIMessage
 
         # 创建一个最小实现测试继承关系
         from langchain_core.vectorstores import VectorStore
-        from unittest.mock import MagicMock
-        from langchain_core.messages import AIMessage
-        from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 
         mock_vs = MagicMock(spec=VectorStore)
         mock_vs.similarity_search.return_value = []

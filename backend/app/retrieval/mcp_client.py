@@ -10,7 +10,6 @@
 """
 
 import asyncio
-import json
 from typing import Any
 
 import httpx
@@ -45,7 +44,7 @@ async def _search_stdio(query: str, config: dict) -> list[dict]:
         from mcp import ClientSession, StdioServerParameters
         from mcp.client.stdio import stdio_client
     except ImportError:
-        raise RuntimeError("mcp 包未安装, 请运行: pip install mcp")
+        raise RuntimeError("mcp 包未安装, 请运行: pip install mcp") from None
 
     cmd = config.get('command')
     if not cmd:
@@ -78,7 +77,7 @@ async def _search_sse(query: str, config: dict) -> list[dict]:
     try:
         import httpx
     except ImportError:
-        raise RuntimeError("httpx 包未安装")
+        raise RuntimeError("httpx 包未安装") from None
 
     headers = config.get('headers', {})
     # SSE MCP 协议: POST initialize -> GET sse stream

@@ -19,16 +19,15 @@
 """
 
 from app.agents.base import BaseAgent
-from app.domain.loader import get_profile
-from app.graph.state import AgentState
-from app.utils.security import detect_sensitive, mask_sensitive
 
 # 判定层护栏 (System One) — 仅用于观测记录
 # ⚠️ 安全层是 AGENTS.md 标注的「强制收敛红线, 不可绕过」, 所以判定结果
 #    **只写入 safety_checks 供 trace 展示, 不参与这里的任何判定**。
 #    概率性组件不进这条判定路径 —— 4 条规则保持完全确定性。
 from app.agents.judgment import guardrail as judgment_guardrail
-
+from app.domain.loader import get_profile
+from app.graph.state import AgentState
+from app.utils.security import detect_sensitive, mask_sensitive
 
 # ============================================================
 # 声明模板（企业内部知识库场景）

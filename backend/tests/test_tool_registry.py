@@ -5,11 +5,9 @@
 ================================================================
 """
 
-import asyncio
-import json
 import os
 import sys
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -35,8 +33,9 @@ def test_registry_contains_builtin_tools():
 
 def test_registry_builtin_wins_on_name_conflict():
     """同名工具: builtin 优先, MCP 工具不覆盖本地实现"""
-    from app.agents.tools.registry import get_registry
     from unittest.mock import MagicMock
+
+    from app.agents.tools.registry import get_registry
 
     fake_mcp_tool = MagicMock()
     fake_mcp_tool.name = "search_kb_tool"  # 与 builtin 同名
@@ -109,7 +108,7 @@ def test_schema_to_args_model_types_and_required():
     model = _schema_to_args_model("search", schema)
 
     # required 字段缺失 → 校验失败
-    with pytest.raises(Exception):
+    with pytest.raises(Exception):  # noqa: B017 — pydantic 校验异常类型随版本变化, 故意宽匹配
         model(limit=5)
     # 合法参数 → 实例化成功
     inst = model(query="支付网关", limit=5)

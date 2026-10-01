@@ -12,7 +12,6 @@
 ================================================================
 """
 
-import pytest
 
 
 class TestBuildReactGraph:
@@ -20,12 +19,11 @@ class TestBuildReactGraph:
 
     def test_returns_compiled_graph(self, all_mock_tools, mock_llm_with_tool_call):
         """RED → GREEN: 应返回编译后的图"""
+        # monkeypatch get_llm to return mock
+        import app.learn.l3_single_agent.l3_02_react_agent as module
         from app.learn.l3_single_agent.l3_02_react_agent import (
             build_react_graph,
         )
-
-        # monkeypatch get_llm to return mock
-        import app.learn.l3_single_agent.l3_02_react_agent as module
         module.get_llm = lambda *a, **kw: mock_llm_with_tool_call
 
         graph = build_react_graph(tools=all_mock_tools)
@@ -37,11 +35,10 @@ class TestRunReact:
 
     def test_returns_dict_with_final_answer(self, all_mock_tools, mock_llm_with_tool_call):
         """应返回包含 final_answer 的 dict"""
+        import app.learn.l3_single_agent.l3_02_react_agent as module
         from app.learn.l3_single_agent.l3_02_react_agent import (
             run_react,
         )
-
-        import app.learn.l3_single_agent.l3_02_react_agent as module
         module.get_llm = lambda *a, **kw: mock_llm_with_tool_call
 
         result = run_react("支付网关", tools=all_mock_tools)
@@ -50,11 +47,10 @@ class TestRunReact:
 
     def test_has_trace_field(self, all_mock_tools, mock_llm_with_tool_call):
         """应包含 trace 字段(思考/工具调用日志)"""
+        import app.learn.l3_single_agent.l3_02_react_agent as module
         from app.learn.l3_single_agent.l3_02_react_agent import (
             run_react,
         )
-
-        import app.learn.l3_single_agent.l3_02_react_agent as module
         module.get_llm = lambda *a, **kw: mock_llm_with_tool_call
 
         result = run_react("支付网关", tools=all_mock_tools)

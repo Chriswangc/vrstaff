@@ -11,9 +11,8 @@
 
 import os
 import sys
-import tempfile
-import json
 import types
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -55,8 +54,8 @@ def app_client(temp_db):
     fake_security.mask_sensitive = lambda msg, **kw: (msg, False)
     _sys.modules["app.utils.security"] = fake_security
 
-    from app.api import auth as auth_api
     from app.api import admin as admin_api
+    from app.api import auth as auth_api
     from app.api import chat as chat_api
     from app.api import conversation as conversation_api
 
@@ -91,8 +90,8 @@ def _login_as_admin(client: TestClient) -> str:
     admin_api._ensure_tables()
     pwd = admin_api.seed_initial_admin()
     if pwd is None:
-        from app.auth.user_repo import get_user_by_username, update_password_hash
         from app.auth.password import hash_password as _hp
+        from app.auth.user_repo import get_user_by_username, update_password_hash
         u = get_user_by_username("admin")
         update_password_hash(u["id"], _hp("admin123456"))
         pwd = "admin123456"
@@ -142,7 +141,7 @@ def test_chat_with_query_token(app_client):
         json={"message": "hello", "history": []},
     )
     assert r.status_code != 401, (
-        f"query token 应被接受, 但返回 401. 可能是 deps._extract_bearer 没支持 query."
+        "query token 应被接受, 但返回 401. 可能是 deps._extract_bearer 没支持 query."
     )
 
 

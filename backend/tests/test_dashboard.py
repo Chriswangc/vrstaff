@@ -8,16 +8,13 @@
 
 import datetime
 
-import pytest
-
 from app.api.dashboard import (
+    _is_meaningful_token,
     aggregate_hot_keywords,
     aggregate_hot_questions,
     fill_trend_gaps,
     normalize_question,
-    _is_meaningful_token,
 )
-
 
 # ============================================================
 # 1. _is_meaningful_token
@@ -107,7 +104,8 @@ def test_aggregate_hot_keywords_filters_extra_stopwords():
 
 
 def test_aggregate_hot_keywords_top_n_limit():
-    tokenizer = lambda t: t.split()
+    def tokenizer(t):
+        return t.split()
     contents = ["苹果 香蕉 葡萄 橙子 西瓜 桃子"] * 3
     result = aggregate_hot_keywords(contents, tokenizer=tokenizer, top_n=3)
     assert len(result) == 3

@@ -10,11 +10,11 @@
 ================================================================
 """
 
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import SystemMessage
+
 from app.agents.base import BaseAgent
 from app.graph.state import AgentState
 from app.utils.llm import get_llm
-
 
 GENERAL_SYSTEM_PROMPT = """你是企业内部知识库小助手。用户正在进行非业务闲聊。
 

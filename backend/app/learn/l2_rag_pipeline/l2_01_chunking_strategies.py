@@ -37,8 +37,7 @@ LangChain/LangGraph 抽象映射:
 """
 
 import re
-from typing import Callable, Optional
-
+from collections.abc import Callable
 
 # ============================================================
 # Public API(Seam 1: chunk_by_recursive)

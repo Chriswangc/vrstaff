@@ -22,9 +22,10 @@ Agent 走 GraphRAG 双路检索，不走 Text2Cypher）。保留此模块供未�
 """
 
 import re
-from langchain_core.language_models import BaseChatModel
-from app.kg.schema import NodeLabel, RelationType
 
+from langchain_core.language_models import BaseChatModel
+
+from app.kg.schema import NodeLabel, RelationType
 
 # ============================================================
 # 第 1 层: 节点标签白名单 + 关系类型白名单

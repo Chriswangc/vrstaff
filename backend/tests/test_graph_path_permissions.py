@@ -132,9 +132,10 @@ class TestGraphRagAppliesTheFilter:
     def test_graph_rag_imports_and_calls_filter(self):
         from app.retrieval import graph_rag
 
-        src = __import__("inspect").getsource(graph_rag.hybrid_retrieve)
+        # ⭐ 并发化后图谱路逻辑在 _recall_graph worker 里 (2026-10-01)
+        src = __import__("inspect").getsource(graph_rag._recall_graph)
         assert "filter_visible_nodes" in src, \
-            "hybrid_retrieve 必须调用权限过滤, 否则图谱路无权限边界"
+            "图谱路必须调用权限过滤, 否则图谱路无权限边界"
         # 过滤必须发生在**取内容之前**
         assert src.index("filter_visible_nodes") < src.index(
             'node.get("description")'
@@ -144,10 +145,16 @@ class TestGraphRagAppliesTheFilter:
         """
         ⭐ AGENTS.md 不变量: 判定门控必须排在权限过滤之后。
         门控在权限过滤之前 = 给越权数据开一条进 prompt 的通道。
+
+        ⭐ 并发化后过滤在 _recall_graph worker、门控在 hybrid_retrieve 融合段
+        —— 二者分处两个函数, 以**模块级源码顺序**守这条不变量
+        (worker 定义在先且必在门控段落之前被 await 汇合)。
         """
+        import inspect
+
         from app.retrieval import graph_rag
 
-        src = __import__("inspect").getsource(graph_rag.hybrid_retrieve)
+        src = inspect.getsource(graph_rag)
         assert src.index("filter_visible_nodes") < src.index(
             "judgment_gate.gate_passages"
         ), "门控必须排在图谱权限过滤之后"

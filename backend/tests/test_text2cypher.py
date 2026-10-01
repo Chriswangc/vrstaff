@@ -138,7 +138,6 @@ def test_execute_readonly_cypher_with_params():
     execute_readonly_cypher(driver, "MATCH (n:Product {id: $pid}) RETURN n LIMIT 10", {"pid": 5})
     # 校验 params 传到 session.run
     sess.run.assert_called_once()
-    args = sess.run.call_args
     args_tuple, kwargs = sess.run.call_args
     params_arg = args_tuple[1] if len(args_tuple) > 1 else kwargs.get("params", {})
     assert params_arg.get("pid") == 5

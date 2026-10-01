@@ -11,13 +11,12 @@
 ================================================================
 """
 
-import os
 import sqlite3
 import uuid
-from typing import List, Dict, Any, Optional
+from datetime import UTC
+from typing import Any
 
 from app import config
-
 
 _USERS_SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -47,15 +46,15 @@ def _ensure_users_table():
 
 
 def _now() -> str:
-    from datetime import datetime, timezone
-    return datetime.now(timezone.utc).isoformat()
+    from datetime import datetime
+    return datetime.now(UTC).isoformat()
 
 
 def create_user(
     username: str,
     password_hash: str,
-    role_ids: Optional[List[str]] = None,
-    team_id: Optional[str] = None,
+    role_ids: list[str] | None = None,
+    team_id: str | None = None,
     must_change_password: bool = False,
     status: str = "active",
 ) -> str:
@@ -104,7 +103,7 @@ def create_user(
     return user_id
 
 
-def get_user_by_username(username: str) -> Optional[Dict[str, Any]]:
+def get_user_by_username(username: str) -> dict[str, Any] | None:
     """按 username 查用户. 返回 dict 或 None."""
     _ensure_users_table()
     conn = sqlite3.connect(config.settings.SQLITE_PATH)
@@ -122,10 +121,11 @@ def get_user_by_username(username: str) -> Optional[Dict[str, Any]]:
         "id", "username", "password_hash", "must_change_password",
         "status", "team_id", "created_at", "updated_at",
     ]
-    return dict(zip(keys, row))
+    # strict=True: SELECT 列与 keys 一一对应, 列变更时宁可炸也不静默错位
+    return dict(zip(keys, row, strict=True))
 
 
-def get_user_roles(user_id: str) -> List[str]:
+def get_user_roles(user_id: str) -> list[str]:
     """查用户的角色 ID 列表."""
     _ensure_users_table()
     conn = sqlite3.connect(config.settings.SQLITE_PATH)

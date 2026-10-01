@@ -21,7 +21,6 @@
 
 import logging
 
-import pytest
 from app.ingestion import ingest as ing
 from app.retrieval.bm25 import BM25Index
 

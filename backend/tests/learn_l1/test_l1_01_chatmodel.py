@@ -12,7 +12,6 @@
 ================================================================
 """
 
-import pytest
 from langchain_core.prompts import ChatPromptTemplate
 
 
@@ -58,12 +57,11 @@ class TestInvokeSimpleChain:
 
     def test_returns_string(self, mock_llm_with_text_response):
         """RED → GREEN: 应返回字符串"""
+        # 替换函数内的 get_llm 为 mock(需兼容 temperature 等 kwargs)
+        import app.learn.l1_langchain_basics.l1_01_chatmodel_and_prompt as module
         from app.learn.l1_langchain_basics.l1_01_chatmodel_and_prompt import (
             invoke_simple_chain,
         )
-
-        # 替换函数内的 get_llm 为 mock(需兼容 temperature 等 kwargs)
-        import app.learn.l1_langchain_basics.l1_01_chatmodel_and_prompt as module
         original = getattr(module, "get_llm", None)
         module.get_llm = lambda *a, **kw: mock_llm_with_text_response
         try:
@@ -76,11 +74,10 @@ class TestInvokeSimpleChain:
 
     def test_uses_chat_model_invoke(self, mock_llm_with_text_response):
         """应调用 ChatModel 的 invoke 方法"""
+        import app.learn.l1_langchain_basics.l1_01_chatmodel_and_prompt as module
         from app.learn.l1_langchain_basics.l1_01_chatmodel_and_prompt import (
             invoke_simple_chain,
         )
-
-        import app.learn.l1_langchain_basics.l1_01_chatmodel_and_prompt as module
         module.get_llm = lambda *a, **kw: mock_llm_with_text_response
         invoke_simple_chain(["测试问题"])
         assert mock_llm_with_text_response.invoke.called

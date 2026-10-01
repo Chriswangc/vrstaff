@@ -12,20 +12,19 @@ FastAPI Depends: 当前用户 + 权限校验
 ================================================================
 """
 
-from typing import List, Set, Optional
 
 from fastapi import Depends, HTTPException, Request, status
 from pydantic import BaseModel
 
 from app.auth.jwt_handler import decode_token
-from app.auth.user_repo import get_user_by_username, get_user_roles, _ensure_users_table
+from app.auth.user_repo import _ensure_users_table, get_user_by_username, get_user_roles
 from app.rbac import get_user_permissions
 
 
 # 简单 Bearer header 提取, 不依赖 OAuth2PasswordBearer (后者走 form-encoded,
 # 与 TestClient 兼容性差). 直接从 Authorization header 拿 token 更稳.
 # 也接受 ?token=<jwt> query 参数 (SSE EventSource 无法设置 header 时用).
-def _extract_bearer(request: Request) -> Optional[str]:
+def _extract_bearer(request: Request) -> str | None:
     auth = request.headers.get("Authorization", "")
     if auth.lower().startswith("bearer "):
         return auth[7:].strip() or None
@@ -48,9 +47,9 @@ class UserContext(BaseModel):
     """注入到受保护端点的当前用户上下文."""
     id: str
     username: str
-    team_id: Optional[str] = None
-    roles: List[str] = []
-    permissions: Set[str] = set()
+    team_id: str | None = None
+    roles: list[str] = []
+    permissions: set[str] = set()
 
     def has_permission(self, code: str) -> bool:
         return code in self.permissions
@@ -72,7 +71,7 @@ def get_current_user(request: Request) -> UserContext:
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired token",
             headers={"WWW-Authenticate": "Bearer"},
-        )
+        ) from None
     if payload.get("type") != "access":
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -96,18 +95,6 @@ def get_current_user(request: Request) -> UserContext:
         roles=short_roles,
         permissions=get_user_permissions(short_roles),
     )
-
-
-def require_permission(code: str):
-    """依赖工厂: 要求当前用户拥有指定权限码."""
-    def _checker(user: UserContext = Depends(get_current_user)) -> UserContext:
-        if not user.has_permission(code):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"Missing permission: {code}",
-            )
-        return user
-    return _checker
 
 
 def require_permission(code: str):

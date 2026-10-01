@@ -77,9 +77,9 @@ def wired(monkeypatch):
             else _hit("weknora"))
         monkeypatch.setattr(gr, "get_neo4j_driver", lambda: object())
         monkeypatch.setattr(
-            gr, "get_entity_neighbors",
+            gr, "get_entity_neighbors_batch",
             lambda *a, **k: (_ for _ in ()).throw(RuntimeError("down")) if graph == "fail"
-            else [{"node": {"name": "N", "description": "d"}, "relationship": "R"}])
+            else {"N": [{"node": {"name": "N", "description": "d"}, "relationship": "R"}]})
         monkeypatch.setattr(gr, "reranker", type("R", (), {
             "rerank": lambda self, q, docs, top_n: [
                 {"index": i, "relevance_score": 1.0} for i in range(len(docs))]

@@ -200,7 +200,7 @@ def test_extract_from_chunks_respects_max_chunks():
     from app.ingestion import extractor
     llm = MagicMock()
     llm.invoke.return_value = _make_response('{"entities": [], "relations": []}')
-    with patch.object(extractor, "get_llm", return_value=llm) as glm:
+    with patch.object(extractor, "get_llm", return_value=llm):
         extractor.extract_from_chunks(["c1", "c2", "c3", "c4", "c5"], max_chunks=2)
     assert llm.invoke.call_count == 2
 

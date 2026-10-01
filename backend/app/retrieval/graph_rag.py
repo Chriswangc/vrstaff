@@ -43,7 +43,7 @@ from concurrent.futures import ThreadPoolExecutor
 # (约定 #12: 延迟导入会绕过测试的 monkeypatch, 也让替换实现变难)
 from app.agents.judgment import rag_gate as judgment_gate
 from app.config import settings
-from app.kg.queries import get_entity_neighbors, get_neo4j_driver
+from app.kg.queries import get_entity_neighbors_batch, get_neo4j_driver
 from app.permissions.retrieval_filter import filter_visible_nodes
 from app.retrieval import reranker
 from app.retrieval.bm25 import get_bm25
@@ -220,6 +220,292 @@ def _run_async_extension_safe(coro, timeout: float = 30.0) -> list[dict]:
 
 
 
+# ============================================================
+# 五路召回 worker (并发化 2026-10-01)
+# ============================================================
+# 五路原本是 hybrid_retrieve 里五个顺序 try 块, 总耗时 = 各路之和, 任一路
+# 变慢 (Neo4j 卡 24-30s / WeKnora 慢) 都全额计入 TTFT。各路互不依赖
+# (只吃入参, 唯一汇合点是 RRF 融合), 因此抽成独立 worker 交给线程池并发。
+#
+# ⚠️ 语义约束 (守卫: tests/test_graph_rag_parallel.py + test_recall_scope_policy.py):
+#   1. 每个 worker **自吞异常**并返回 failed 标记 —— 降级登记语义逐字保留
+#   2. permitted_set 仍由每个本地路 worker 自行读取 (召回范围不变量 2)
+#   3. worker 内只引用**模块级**名字 (get_chroma_store/get_bm25/...),
+#      测试的 monkeypatch 才能照常拦截
+# ============================================================
+
+def _recall_vector(question: str, permitted_set: set[str] | None) -> dict:
+    """路径 1: 向量召回（双集合：faqs 内置 + documents 用户导入, top-20）"""
+    results: list[dict] = []
+    failed_collections: set[str] = set()
+    ok_collections: set[str] = set()
+    failed = False
+    try:
+        store = get_chroma_store()
+        for collection, source_tag in (("faqs", "vector"), ("documents", "doc")):
+            try:
+                where_filter = None
+                if source_tag == "doc" and permitted_set is not None:
+                    if not permitted_set:
+                        continue
+                    where_filter = {"doc_id": {"$in": list(permitted_set)}}
+                # 向量检索用原始 question (语义检索不需要补全)
+                vector_raw = store.search(
+                    collection_name=collection,
+                    query=question,
+                    n_results=20,  # 召回量 10→20
+                    where=where_filter,
+                )
+                if vector_raw["ids"] and vector_raw["ids"][0]:
+                    ok_collections.add(collection)
+                    for i, doc_id in enumerate(vector_raw["ids"][0]):
+                        score = 1 - vector_raw["distances"][0][i]
+                        doc = vector_raw["documents"][0][i] if vector_raw["documents"] else ""
+                        # 二次兜底: 即使 where 失败, 业务层再校验 doc_id
+                        if permitted_set is not None:
+                            # doc_id 格式: "{doc_id}_chunk_{i}", 提取 doc_id
+                            if "_chunk_" in doc_id:
+                                owner = doc_id.rsplit("_chunk_", 1)[0]
+                                if owner not in permitted_set:
+                                    continue
+                        # ⭐ 透传 metadata: 引用溯源要靠它拿到 doc_id/doc_name,
+                        #   否则下游只能拿到 "{doc_id}_chunk_{i}" 这种分块 id,
+                        #   既显示不出文档名, 也无法跳转到知识库的对应行。
+                        #   ⚠️ metadatas 长度不一定与 ids 对齐 (降级写入时可能缺失),
+                        #   所以逐条防御性取值, 不能直接按下标硬取。
+                        metas = vector_raw.get("metadatas") or []
+                        meta = metas[0][i] if metas and i < len(metas[0]) else None
+                        meta = meta if isinstance(meta, dict) else {}
+                        results.append({
+                            "source": source_tag,
+                            "id": doc_id,
+                            "content": doc,
+                            "score": round(score, 4),
+                            "metadata": meta,
+                            # 预先解析出归属文档: 导入文档的块 id 带 "_chunk_",
+                            # faqs 集合的 id 本身就是 "faq-N", 不属于文档库。
+                            "doc_id": meta.get("doc_id") or (
+                                doc_id.rsplit("_chunk_", 1)[0]
+                                if "_chunk_" in doc_id else ""
+                            ),
+                            "doc_name": meta.get("doc_name") or "",
+                        })
+            except Exception as e:
+                # documents 集合可能不存在（尚未导入过文档），单独降级不影响 faqs。
+                # ⚠️ 但集合级失败**也要登记**: 原本只有外层 except 会登记,
+                # 于是"两个集合全挂"(向量路彻底不可用) 只留下两行 print,
+                # 汇总却报"正常无命中" —— 检索退化成纯 BM25 无人知晓。
+                logger.warning("[graph_rag] %s 集合检索失败（跳过）: %s",
+                               collection, type(e).__name__)
+                # ⚠️ 只登记**集合名**, 不登记 "vector":
+                #   faqs 成功、documents 失败时, 向量路其实还活着(有 faqs 结果),
+                #   直接 add("vector") 会让汇总把同一路径同时列进"故障"和"存活",
+                #   读日志的人反而不知道该信哪一列。
+                #   真正整条向量路死掉的情况, 由 hybrid_retrieve 里的
+                #   vector_all_dead 判定, 它看的是**两个集合是否一个都没成功**。
+                failed_collections.add(collection)
+    except Exception as e:
+        logger.warning("[graph_rag] 向量召回失败，降级为纯 BM25: %s", type(e).__name__)
+        failed = True
+    return {
+        "results": results,
+        "failed_collections": failed_collections,
+        "ok_collections": ok_collections,
+        "failed": failed,
+    }
+
+
+def _recall_bm25(enhanced_question: str, permitted_set: set[str] | None) -> dict:
+    """路径 2: BM25 召回（rank_bm25 + jieba）"""
+    results: list[dict] = []
+    failed = False
+    try:
+        bm25 = get_bm25()
+        bm25_raw = bm25.search(enhanced_question, top_k=20)  # BM25 用补全后的 query
+        # ⭐ 索引**存在但为空**时, get_bm25() 不会报错 (文件读到了), 也不会
+        # 打任何日志, 于是这路表现为"正常无命中"。但空索引 = 关键词路彻底
+        # 失效 (错误码/工单号全靠它), 属于故障 —— 必须在这里识别。
+        if not getattr(bm25, "ids", None):
+            logger.error(
+                "[graph_rag] BM25 索引为空, 关键词路已完全失效 "
+                "(错误码/工单号将无法召回)。请运行 seed 重建索引。")
+            failed = True
+        for item in bm25_raw:
+            bm25_id = item["id"]
+            # 二次兜底: BM25 索引不直接支持 metadata, 业务层过滤
+            if permitted_set is not None and "_chunk_" in bm25_id:
+                owner = bm25_id.rsplit("_chunk_", 1)[0]
+                if owner not in permitted_set:
+                    continue
+            results.append({
+                "source": "bm25",
+                "id": bm25_id,
+                "content": item["text"],
+                "score": item["score"],
+                # 与向量路同口径: 从分块 id 反解归属文档, 供引用溯源跳转。
+                # BM25 索引不带 metadata, 所以这里只能靠 id 形态判断 ——
+                # faqs 的 id 是 "faq-N"(无 "_chunk_"), 不属于文档库, doc_id 留空。
+                "doc_id": (
+                    bm25_id.rsplit("_chunk_", 1)[0] if "_chunk_" in bm25_id else ""
+                ),
+                "doc_name": "",
+            })
+    except Exception as e:
+        logger.warning("[graph_rag] BM25 召回失败: %s", type(e).__name__)
+        failed = True
+    return {"results": results, "failed": failed}
+
+
+def _recall_weknora(enhanced_question: str) -> dict:
+    """路径 3: WeKnora 外部知识库（REST hybrid_search）"""
+    # 跨项目/跨团队的企业知识：bug 排查文档、架构图、运维 SOP
+    # 失败时返回空列表，不中断整个检索管线（优雅降级）
+    results: list[dict] = []
+    failed = False
+    try:
+        results = search_weknora(enhanced_question)  # WeKnora 用补全后的 query
+    except Exception as e:
+        logger.warning("[graph_rag] WeKnora 召回失败: %s", type(e).__name__)
+        failed = True
+    return {"results": results, "failed": failed}
+
+
+def _recall_graph(linked_entities: list[dict], permitted_set: set[str] | None,
+                  user_id: str | None) -> dict:
+    """路径 4: 图谱召回（Neo4j 邻居关系, 参与RRF融合）"""
+    results: list[dict] = []
+    failed = False
+    # ⚠️ 必须做权限二次校验。图谱路的节点属性里带 source_doc_ids(来自用户导入
+    #   的文档), 而这些节点的富文本字段(描述/答案/解决方案)会进 context_text
+    #   → prompt。向量路与 BM25 路都有 permitted_set 过滤, 图谱路原本**没有** ——
+    #   同一个 permitted_doc_ids 下, 机密文档的实体描述照样能被 LLM 读到。
+    #   规则实现在 permissions/retrieval_filter.py, 不在这里内联(AGENTS.md #9)。
+    graph_nodes_filtered = 0
+    try:
+        driver = get_neo4j_driver()  # 单例，不 close
+        # ⭐ 批量邻居查询: 按 label 分组 UNWIND, N 实体 → label 数次往返
+        #   (返回形状与逐个调 get_entity_neighbors 一致, 消费方零改动)
+        neighbors_by_entity = get_entity_neighbors_batch(
+            driver,
+            [
+                {
+                    "label": entity.get("label") or entity.get("type") or "Product",
+                    "canonical": entity["canonical"],
+                    "linked": entity.get("linked"),
+                }
+                for entity in linked_entities
+            ],
+            limit=10,
+        )
+        for entity in linked_entities:
+            if not entity.get("linked"):
+                continue
+            canonical_name = entity["canonical"]
+
+            neighbors = neighbors_by_entity.get(canonical_name, [])
+
+            # 先按权限裁掉无权节点, 再取内容 —— 顺序不能反:
+            # 反了就是"先把无权内容读进内存再判断要不要用", 一旦后续
+            # 有人给这段加日志/埋点, 无权内容就泄出去了。
+            raw_nodes = [n["node"] for n in neighbors]
+            visible = filter_visible_nodes(
+                raw_nodes,
+                list(permitted_set) if permitted_set is not None else None,
+                user_id or "",
+            )
+            graph_nodes_filtered += len(raw_nodes) - len(visible)
+            allowed_ids = {id(n) for n in visible}
+
+            for neighbor in neighbors:
+                if id(neighbor["node"]) not in allowed_ids:
+                    continue
+                node = neighbor["node"]
+                rel = neighbor["relationship"]
+                # 覆盖所有节点类型的富文本字段
+                content = (
+                    node.get("description")
+                    or node.get("answer")
+                    or node.get("content")
+                    or node.get("message")
+                    or node.get("solution")
+                    or node.get("responsibility")
+                    or node.get("value")
+                    or node.get("name", "")
+                )
+                results.append({
+                    "source": "graph",
+                    "entity": canonical_name,
+                    "related_entity": node.get("name", ""),
+                    "relationship": rel,
+                    "content": content,
+                })
+        if graph_nodes_filtered:
+            # 过滤条数必须报出来: 否则"图谱召回结果突然变少"无法区分是
+            # 权限裁剪(正常)还是查询本身召回变少(故障)
+            logger.info(
+                "[graph_rag] 图谱权限过滤: 隐藏 %d 个无权节点", graph_nodes_filtered)
+    except Exception as e:
+        logger.warning("[graph_rag] 图谱召回失败: %s", type(e).__name__)
+        failed = True
+    return {"results": results, "failed": failed}
+
+
+def _recall_extensions(enhanced_question: str) -> dict:
+    """路径 5: 动态扩展源召回 (MCP / 自定义 API / 已启用扩展源)"""
+    results: list[dict] = []
+    failed = False
+    # 用户在 UI 中添加的 MCP 服务器或自定义 API, 动态加载并参与 RRF 融合
+    try:
+        from app.api.extensions import dispatch_query, list_enabled
+        ext_list = list_enabled()
+        if ext_list:
+            # 串行执行 (避免并发 + 限流); 单源超时 10s
+            async def _run_all():
+                results_inner = []
+                inner_failed = False
+                for ext in ext_list:
+                    # ⚠️ list_enabled() 返回的是 Extension (pydantic 模型), 不是 dict。
+                    # 这里曾写成 ext['id'], 一旦走到异常分支就抛 TypeError,
+                    # **把真正的 inner_e 盖掉** —— 排障时看到的是一个与根因
+                    # 毫无关系的报错, 而真实的扩展源失败原因彻底丢失。
+                    ext_id = getattr(ext, "id", "?")
+                    try:
+                        r = await asyncio.wait_for(
+                            dispatch_query(ext, enhanced_question),
+                            timeout=10.0,
+                        )
+                        results_inner.extend(r)
+                    except Exception as inner_e:
+                        inner_failed = True
+                        logger.warning(
+                            "[graph_rag] 扩展源 %s 召回失败: %s: %s",
+                            ext_id, type(inner_e).__name__, inner_e,
+                        )
+                if inner_failed:
+                    # 用哨兵把"至少一个源失败"带回调用方 —— 比闭包 nonlocal
+                    # 更直白: worker 的返回值本身就是跨线程边界。
+                    results_inner.append(_EXTENSION_FAILED_SENTINEL)
+                return results_inner
+
+            ext_results = _run_async_extension_safe(_run_all(), timeout=30.0)
+            # 分离哨兵与真实结果 (未配置任何扩展源 → 空列表, 正常不标故障)
+            results = [r for r in ext_results if r is not _EXTENSION_FAILED_SENTINEL]
+            if _EXTENSION_FAILED_SENTINEL in ext_results:
+                # 只有"配了却至少一个失败"才是故障。
+                failed = True
+    except Exception as e:
+        logger.warning("[graph_rag] 扩展源召回整体失败: %s: %s", type(e).__name__, e)
+        failed = True
+    return {"results": results, "failed": failed}
+
+
+class _ExtensionFailed:
+    """扩展源"至少一源失败"的哨兵 (不进召回结果)"""
+
+
+_EXTENSION_FAILED_SENTINEL = _ExtensionFailed()
+
+
 def hybrid_retrieve(
     question: str,
     linked_entities: list[dict],
@@ -303,233 +589,45 @@ def hybrid_retrieve(
                 [RECALL_SCOPE_POLICY[n][1] for n in scope_exempt_paths],
             )
 
-    # --- 路径 1: 向量召回（双集合：faqs 内置 + documents 用户导入, top-20）---
-    try:
-        store = get_chroma_store()
-        for collection, source_tag in (("faqs", "vector"), ("documents", "doc")):
-            try:
-                where_filter = None
-                if source_tag == "doc" and permitted_set is not None:
-                    if not permitted_set:
-                        continue
-                    where_filter = {"doc_id": {"$in": list(permitted_set)}}
-                # 向量检索用原始 question (语义检索不需要补全)
-                vector_raw = store.search(
-                    collection_name=collection,
-                    query=question,
-                    n_results=20,  # 召回量 10→20
-                    where=where_filter,
-                )
-                if vector_raw["ids"] and vector_raw["ids"][0]:
-                    vector_ok_collections.add(collection)
-                    for i, doc_id in enumerate(vector_raw["ids"][0]):
-                        score = 1 - vector_raw["distances"][0][i]
-                        doc = vector_raw["documents"][0][i] if vector_raw["documents"] else ""
-                        # 二次兜底: 即使 where 失败, 业务层再校验 doc_id
-                        if permitted_set is not None:
-                            # doc_id 格式: "{doc_id}_chunk_{i}", 提取 doc_id
-                            if "_chunk_" in doc_id:
-                                owner = doc_id.rsplit("_chunk_", 1)[0]
-                                if owner not in permitted_set:
-                                    continue
-                        # ⭐ 透传 metadata: 引用溯源要靠它拿到 doc_id/doc_name,
-                        #   否则下游只能拿到 "{doc_id}_chunk_{i}" 这种分块 id,
-                        #   既显示不出文档名, 也无法跳转到知识库的对应行。
-                        #   ⚠️ metadatas 长度不一定与 ids 对齐 (降级写入时可能缺失),
-                        #   所以逐条防御性取值, 不能直接按下标硬取。
-                        metas = vector_raw.get("metadatas") or []
-                        meta = metas[0][i] if metas and i < len(metas[0]) else None
-                        meta = meta if isinstance(meta, dict) else {}
-                        vector_results.append({
-                            "source": source_tag,
-                            "id": doc_id,
-                            "content": doc,
-                            "score": round(score, 4),
-                            "metadata": meta,
-                            # 预先解析出归属文档: 导入文档的块 id 带 "_chunk_",
-                            # faqs 集合的 id 本身就是 "faq-N", 不属于文档库。
-                            "doc_id": meta.get("doc_id") or (
-                                doc_id.rsplit("_chunk_", 1)[0]
-                                if "_chunk_" in doc_id else ""
-                            ),
-                            "doc_name": meta.get("doc_name") or "",
-                        })
-            except Exception as e:
-                # documents 集合可能不存在（尚未导入过文档），单独降级不影响 faqs。
-                # ⚠️ 但集合级失败**也要登记**: 原本只有外层 except 会登记,
-                # 于是"两个集合全挂"(向量路彻底不可用) 只留下两行 print,
-                # 汇总却报"正常无命中" —— 检索退化成纯 BM25 无人知晓。
-                logger.warning("[graph_rag] %s 集合检索失败（跳过）: %s",
-                               collection, type(e).__name__)
-                # ⚠️ 只登记**集合名**, 不登记 "vector":
-                #   faqs 成功、documents 失败时, 向量路其实还活着(有 faqs 结果),
-                #   直接 add("vector") 会让汇总把同一路径同时列进"故障"和"存活",
-                #   读日志的人反而不知道该信哪一列。
-                #   真正整条向量路死掉的情况, 由下面的 vector_all_dead 判定,
-                #   它看的是**两个集合是否一个都没成功**, 而不是有没有异常。
-                failed_collections.add(collection)
-    except Exception as e:
-        logger.warning("[graph_rag] 向量召回失败，降级为纯 BM25: %s", type(e).__name__)
+    # --- 五路并发召回 ---
+    # ⭐ 各路只吃入参互不依赖, 汇合点是下面的 RRF 融合 —— 并发后总耗时
+    #   ≈ 最慢单路, 而不是各路之和 (任一路变慢不再全额计入 TTFT)。
+    #   每个 worker 自吞异常并返回 failed 标记, 降级登记语义与串行版逐字一致;
+    #   集合级故障/存活集合由向量路 worker 带回, "整条向量路已死"的判定
+    #   仍在融合段统一做 (与串行版同一处代码)。
+    with ThreadPoolExecutor(max_workers=len(RECALL_PATHS), thread_name_prefix="recall") as _pool:
+        _futures = {
+            "vector": _pool.submit(_recall_vector, question, permitted_set),
+            "bm25": _pool.submit(_recall_bm25, enhanced_question, permitted_set),
+            "weknora": _pool.submit(_recall_weknora, enhanced_question),
+            "graph": _pool.submit(_recall_graph, linked_entities, permitted_set, user_id),
+            "extension": _pool.submit(_recall_extensions, enhanced_question),
+        }
+        vector_out = _futures["vector"].result()
+        bm25_out = _futures["bm25"].result()
+        weknora_out = _futures["weknora"].result()
+        graph_out = _futures["graph"].result()
+        extension_out = _futures["extension"].result()
+
+    vector_results = vector_out["results"]
+    bm25_results = bm25_out["results"]
+    weknora_results = weknora_out["results"]
+    graph_results = graph_out["results"]
+    extension_results = extension_out["results"]
+
+    if vector_out["failed"]:
         failed_paths.add("vector")
-
-    # --- 路径 2: BM25 召回（rank_bm25 + jieba）---
-    try:
-        bm25 = get_bm25()
-        bm25_raw = bm25.search(enhanced_question, top_k=20)  # BM25 用补全后的 query
-        # ⭐ 索引**存在但为空**时, get_bm25() 不会报错 (文件读到了), 也不会
-        # 打任何日志, 于是这路表现为"正常无命中"。但空索引 = 关键词路彻底
-        # 失效 (错误码/工单号全靠它), 属于故障 —— 必须在这里识别。
-        if not getattr(bm25, "ids", None):
-            logger.error(
-                "[graph_rag] BM25 索引为空, 关键词路已完全失效 "
-                "(错误码/工单号将无法召回)。请运行 seed 重建索引。")
-            failed_paths.add("bm25")
-        for item in bm25_raw:
-            bm25_id = item["id"]
-            # 二次兜底: BM25 索引不直接支持 metadata, 业务层过滤
-            if permitted_set is not None and "_chunk_" in bm25_id:
-                owner = bm25_id.rsplit("_chunk_", 1)[0]
-                if owner not in permitted_set:
-                    continue
-            bm25_results.append({
-                "source": "bm25",
-                "id": bm25_id,
-                "content": item["text"],
-                "score": item["score"],
-                # 与向量路同口径: 从分块 id 反解归属文档, 供引用溯源跳转。
-                # BM25 索引不带 metadata, 所以这里只能靠 id 形态判断 ——
-                # faqs 的 id 是 "faq-N"(无 "_chunk_"), 不属于文档库, doc_id 留空。
-                "doc_id": (
-                    bm25_id.rsplit("_chunk_", 1)[0] if "_chunk_" in bm25_id else ""
-                ),
-                "doc_name": "",
-            })
-    except Exception as e:
-        logger.warning("[graph_rag] BM25 召回失败: %s", type(e).__name__)
+    if bm25_out["failed"]:
         failed_paths.add("bm25")
-
-    # --- 路径 3: WeKnora 外部知识库（REST hybrid_search）---
-    # 跨项目/跨团队的企业知识：bug 排查文档、架构图、运维 SOP
-    # 失败时返回空列表，不中断整个检索管线（优雅降级）
-    try:
-        weknora_results = search_weknora(enhanced_question)  # WeKnora 用补全后的 query
-    except Exception as e:
-        logger.warning("[graph_rag] WeKnora 召回失败: %s", type(e).__name__)
+    if weknora_out["failed"]:
         failed_paths.add("weknora")
-
-    # --- 路径 4: 图谱召回（Neo4j 邻居关系, 参与RRF融合）---
-    # ⚠️ 必须做权限二次校验。图谱路的节点属性里带 source_doc_ids(来自用户导入
-    #   的文档), 而这些节点的富文本字段(描述/答案/解决方案)会进 context_text
-    #   → prompt。向量路与 BM25 路都有 permitted_set 过滤, 图谱路原本**没有** ——
-    #   同一个 permitted_doc_ids 下, 机密文档的实体描述照样能被 LLM 读到。
-    #   规则实现在 permissions/retrieval_filter.py, 不在这里内联(AGENTS.md #9)。
-    graph_nodes_filtered = 0
-    try:
-        driver = get_neo4j_driver()  # 单例，不 close
-        for entity in linked_entities:
-            if not entity.get("linked"):
-                continue
-            canonical_name = entity["canonical"]
-            entity_label = entity.get("label") or entity.get("type") or "Product"
-
-            neighbors = get_entity_neighbors(
-                driver,
-                label=entity_label,
-                name=canonical_name,
-                limit=10,
-            )
-
-            # 先按权限裁掉无权节点, 再取内容 —— 顺序不能反:
-            # 反了就是"先把无权内容读进内存再判断要不要用", 一旦后续
-            # 有人给这段加日志/埋点, 无权内容就泄出去了。
-            raw_nodes = [n["node"] for n in neighbors]
-            visible = filter_visible_nodes(
-                raw_nodes,
-                list(permitted_set) if permitted_set is not None else None,
-                user_id or "",
-            )
-            graph_nodes_filtered += len(raw_nodes) - len(visible)
-            allowed_ids = {id(n) for n in visible}
-
-            for neighbor in neighbors:
-                if id(neighbor["node"]) not in allowed_ids:
-                    continue
-                node = neighbor["node"]
-                rel = neighbor["relationship"]
-                # 覆盖所有节点类型的富文本字段
-                content = (
-                    node.get("description")
-                    or node.get("answer")
-                    or node.get("content")
-                    or node.get("message")
-                    or node.get("solution")
-                    or node.get("responsibility")
-                    or node.get("value")
-                    or node.get("name", "")
-                )
-                graph_results.append({
-                    "source": "graph",
-                    "entity": canonical_name,
-                    "related_entity": node.get("name", ""),
-                    "relationship": rel,
-                    "content": content,
-                })
-        if graph_nodes_filtered:
-            # 过滤条数必须报出来: 否则"图谱召回结果突然变少"无法区分是
-            # 权限裁剪(正常)还是查询本身召回变少(故障)
-            logger.info(
-                "[graph_rag] 图谱权限过滤: 隐藏 %d 个无权节点", graph_nodes_filtered)
-    except Exception as e:
-        logger.warning("[graph_rag] 图谱召回失败: %s", type(e).__name__)
+    if graph_out["failed"]:
         failed_paths.add("graph")
-
-    # --- 路径 5: 动态扩展源召回 (MCP / 自定义 API / 已启用扩展源) ---
-    # 用户在 UI 中添加的 MCP 服务器或自定义 API, 动态加载并参与 RRF 融合
-    extension_results: list[dict] = []
-    # 必须先初始化: 未配置任何扩展源时 if ext_list 分支整个不执行,
-    # 后面的读取会撞 UnboundLocalError
-    extension_failed = False
-    try:
-        import asyncio
-
-        from app.api.extensions import dispatch_query, list_enabled
-        ext_list = list_enabled()
-        if ext_list:
-            # 串行执行 (避免并发 + 限流); 单源超时 10s
-            async def _run_all():
-                # ⚠️ 必须 nonlocal: 闭包里裸赋值会创建**局部**变量, 外层的
-                # extension_failed 永远是 False, 故障统计静默失效 ——
-                # 这类"看起来对但其实没生效"的 bug 最难发现。
-                nonlocal extension_failed
-                results = []
-                for ext in ext_list:
-                    # ⚠️ list_enabled() 返回的是 Extension (pydantic 模型), 不是 dict。
-                    # 这里曾写成 ext['id'], 一旦走到异常分支就抛 TypeError,
-                    # **把真正的 inner_e 盖掉** —— 排障时看到的是一个与根因
-                    # 毫无关系的报错, 而真实的扩展源失败原因彻底丢失。
-                    ext_id = getattr(ext, "id", "?")
-                    try:
-                        r = await asyncio.wait_for(
-                            dispatch_query(ext, enhanced_question),
-                            timeout=10.0,
-                        )
-                        results.extend(r)
-                    except Exception as inner_e:
-                        extension_failed = True
-                        logger.warning(
-                            "[graph_rag] 扩展源 %s 召回失败: %s: %s",
-                            ext_id, type(inner_e).__name__, inner_e,
-                        )
-                return results
-
-            extension_results = _run_async_extension_safe(_run_all(), timeout=30.0)
-            # 空结果也可能是没配置任何扩展源 —— 那属正常, 不标故障。
-            # 只有"配了却至少一个失败"才是故障。
-            if extension_failed and ext_list:
-                failed_paths.add("extension")
-    except Exception as e:
-        logger.warning("[graph_rag] 扩展源召回整体失败: %s: %s", type(e).__name__, e)
+    if extension_out["failed"]:
         failed_paths.add("extension")
+
+    failed_collections = vector_out["failed_collections"]
+    vector_ok_collections = vector_out["ok_collections"]
 
     # --- 融合: RRF (五路: 向量 + BM25 + WeKnora + 图谱 + 扩展源) ---
     recall_lists = [vector_results, bm25_results, weknora_results, graph_results, extension_results]
@@ -601,7 +699,9 @@ def hybrid_retrieve(
             # ⚠️ `(item.get(...) or "")`: 键存在但值为 None 时 get 的默认值不生效,
             #   reranker 拿到 None 会在 encode 时炸, 降级成"精排缺失"这种无关报错
             doc_texts = [(item.get("content") or "") for item in fused]
-            rerank_result = reranker.rerank(question, doc_texts, top_n=len(fused))
+            # ⭐ top_n 来自 settings.RERANK_TOP_N (默认 10): CPU 重排 20 对
+            #   典型 1-4s 全在答案开始前; 精排只对进入 prompt 的头部候选有意义
+            rerank_result = reranker.rerank(question, doc_texts, top_n=settings.RERANK_TOP_N)
             # 按重排分数重新排序
             index_map = {r["index"]: r["relevance_score"] for r in rerank_result}
             # ⚠️ 全零检测: 后端退化时会返回一份全 0 分(排序 = 原序)。

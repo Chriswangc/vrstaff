@@ -87,6 +87,11 @@ class Settings(BaseSettings):
     NEO4J_URI: str = "bolt://localhost:27687"
     NEO4J_USER: str = "neo4j"
     NEO4J_PASSWORD: str = "password"
+    # ⚠️ 连接超时必须显式配置: 驱动默认无超时, Neo4j 不可达时每实体重试
+    #    24~30s (entity_linker 实测), 3 实体最坏拖死请求路径 70~180s。
+    #    connection_timeout = TCP 建连; acquisition_timeout = 从连接池取连接。
+    NEO4J_CONNECTION_TIMEOUT: float = 3.0
+    NEO4J_CONNECTION_ACQUISITION_TIMEOUT: float = 5.0
 
     # ========== Milvus 向量数据库 (dev 分支新增) ==========
     # 容器/进程外独立运行的 Milvus standalone, gRPC 端口 19530
@@ -110,6 +115,10 @@ class Settings(BaseSettings):
     # attribute 'RERANK_API_URL'"。
     # 嵌入 (bge-m3) 已迁到进程内本地推理, 不再需要 EMBEDDING_API_URL。
     RERANK_API_URL: str = "http://localhost:7997"
+    # ⭐ 重排候选上限 (2026-10-01): CPU cross-encoder 对 20 对打分典型 1-4s,
+    #   全部发生在答案 LLM 开始之前 (计入 TTFT)。精排只对进入 prompt 的头部
+    #   候选有意义, 尾部本来就会被 top_k 截掉 —— 收紧到 10, 黄金集回归观察质量。
+    RERANK_TOP_N: int = 10
 
     # ========== BM25 索引（进程内 rank_bm25 + jieba）==========
     BM25_INDEX_PATH: str = "D:/vrstaff-data/sqlite/bm25_index.pkl"
@@ -149,6 +158,9 @@ class Settings(BaseSettings):
     WEKNORA_API_KEY: str = ""  # 必须从 .env 注入；weknora_client 启用时校验非空
     WEKNORA_KB_IDS: str = "62005a7b-67d6-42d7-8a3d-b00cf2a12ccc,75af2507-4474-4c7c-a54a-81355f437d03,29d4229e-316e-4ee7-83f8-8790842d0756"
     WEKNORA_ENABLED: bool = True
+    # 单 KB 请求超时 (秒)。WeKnora 是可降级的增强源, 不值得为其阻塞检索路
+    # (旧默认 30s × 3 KB 串行 = 最坏 90s 全部计入 TTFT; 现已并发 + 缺省 8s)
+    WEKNORA_TIMEOUT: float = 8.0
 
     # ========== 决策模型 System One (百炼 decision-model-preview)==========
     # 一次前向返回 分类/是非判断/评分 + 概率分布 + 置信度, 不生成文本。

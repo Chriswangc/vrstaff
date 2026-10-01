@@ -1,5 +1,6 @@
 """graph/router.py + supervisor.py 单元测试 — Phase 3 Supervisor 编排"""
-import os, sys, pytest
+import os
+import sys
 from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -127,8 +128,9 @@ def _build_fake_graph(monkeypatch, tmp_path, troubleshoot_factory=None, decision
     troubleshoot_factory: 自定义诊断节点工厂 (HITL 测试用)
     """
     import sqlite3
-    from langgraph.checkpoint.sqlite import SqliteSaver
+
     from app.graph import supervisor as sup
+    from langgraph.checkpoint.sqlite import SqliteSaver
 
     def _node(update):
         return lambda state: update(state)

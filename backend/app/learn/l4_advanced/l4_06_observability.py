@@ -35,11 +35,10 @@ LangChain/LangGraph 抽象映射:
 """
 
 import functools
-import statistics
 import time
 from collections import defaultdict
-from typing import Any, Callable
-
+from collections.abc import Callable
+from typing import Any
 
 # ============================================================
 # 指标存储
@@ -75,7 +74,7 @@ def trace_node(name: str) -> Callable:
                 elapsed = time.time() - start
                 _node_metrics[name].append(elapsed)
                 return result
-            except Exception as e:
+            except Exception:
                 elapsed = time.time() - start
                 _node_metrics[name].append(elapsed)
                 _node_errors[name] += 1

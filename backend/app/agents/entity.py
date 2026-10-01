@@ -171,7 +171,16 @@ class EntityExtractionAgent(BaseAgent):
                 break
 
         if not user_message:
-            return {"entities": []}
+            return {"entities": [], "entities_from_intent": False}
+
+        # ⭐ 合并调用透传 (2026-10-01): intent 节点的结构化调用已顺带抽出实体
+        #   (entities_from_intent=True) 时, 这里**跳过 LLM 抽取** —— 但归一化
+        #   与链接照做, 因为下游 (graph_rag/subagent) 消费的是链接后的实体。
+        #   标记处理完立即复位: 防止状态残留让后续轮次误跳过抽取。
+        if state.get("entities_from_intent"):
+            self.log("实体来自意图节点合并调用, 跳过 LLM 抽取 (链接照常)")
+            linked = self._normalize_and_link(state.get("entities") or [])
+            return {"entities": linked, "entities_from_intent": False}
 
         self.log(f"抽取实体: {user_message[:50]}...")
 
@@ -209,7 +218,12 @@ class EntityExtractionAgent(BaseAgent):
                 raw_entities = []
 
         self.log(f"原始实体: {raw_entities}")
+        linked_entities = self._normalize_and_link(raw_entities)
 
+        return {"entities": linked_entities, "entities_from_intent": False}
+
+    def _normalize_and_link(self, raw_entities: list[dict]) -> list[dict]:
+        """类型收敛 + 图谱链接 (合并透传路径与自身 LLM 路径共用)"""
         # ⚠️ 越界收敛必须在**链接之前**: entity_linker 拿 type 去查图谱标签,
         #   查不到就静默退化成"不链接", 而实体照样返回给 LLM ——
         #   表现是"抽到了实体但 GraphRAG 好像没起作用", 全程无报错。
@@ -227,5 +241,4 @@ class EntityExtractionAgent(BaseAgent):
         linked_entities = link_entities_batch(filtered, threshold=0.85)
 
         self.log(f"链接后实体: {[e.get('canonical', '?') for e in linked_entities]}")
-
-        return {"entities": linked_entities}
+        return linked_entities

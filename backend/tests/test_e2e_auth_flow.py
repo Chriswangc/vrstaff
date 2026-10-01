@@ -13,8 +13,7 @@
 
 import os
 import sys
-import tempfile
-import types
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -41,8 +40,8 @@ def temp_db(tmp_db_path):
 @pytest.fixture
 def app_client(temp_db):
     """最小 FastAPI: auth/admin/conversation/documents."""
-    from app.api import auth as auth_api
     from app.api import admin as admin_api
+    from app.api import auth as auth_api
     from app.api import conversation as conversation_api
     from app.api import documents as documents_api
     conversation_api._db_initialized = False
@@ -62,8 +61,8 @@ def _bootstrap_admin_and_login(client: TestClient) -> str:
     admin_api._ensure_tables()
     pwd = admin_api.seed_initial_admin()
     if pwd is None:
-        from app.auth.user_repo import get_user_by_username, update_password_hash
         from app.auth.password import hash_password as _hp
+        from app.auth.user_repo import get_user_by_username, update_password_hash
         u = get_user_by_username("admin")
         update_password_hash(u["id"], _hp("admin123456"))
         pwd = "admin123456"
@@ -139,12 +138,12 @@ def test_refresh_token_flow(app_client):
     admin_api._ensure_tables()
     pwd = admin_api.seed_initial_admin()
     if pwd is None:
-        from app.auth.user_repo import get_user_by_username, update_password_hash
         from app.auth.password import hash_password as _hp
+        from app.auth.user_repo import get_user_by_username, update_password_hash
         u = get_user_by_username("admin")
         update_password_hash(u["id"], _hp("admin123456"))
         pwd = "admin123456"
-    r = client_login = app_client.post("/api/auth/login", json={"username": "admin", "password": pwd})
+    r = app_client.post("/api/auth/login", json={"username": "admin", "password": pwd})
     data = r.json()
     refresh_token = data["refresh_token"]
     # 用 refresh 换新 access

@@ -20,17 +20,15 @@
 """
 
 import re
-import sqlite3
 from collections import Counter
+from collections.abc import Callable, Iterable
 from datetime import datetime, timedelta
-from typing import Callable, Iterable, Optional
 
 from fastapi import APIRouter, Depends
 
 from app.api.conversation import get_db
-from app.api.deps import get_current_user, UserContext
+from app.api.deps import UserContext, get_current_user
 from app.utils.security import mask_sensitive
-
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 
@@ -43,7 +41,7 @@ router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 _EXTRA_STOPWORDS = frozenset({
     '的', '了', '呢', '吧', '啊', '哦', '嗯', '哈', '嘛', '呀', '吗',
     ',', '，', '.', '。', '!', '！', '?', '？', ';', '；', ':', '：',
-    '"', '"', ''', ''', '(', ')', '（', '）', '[', ']', '【', '】',
+    '"', ''', ''', '(', ')', '（', '）', '[', ']', '【', '】',
     '{', '}', '/', '\\', '|', '-', '_', '+', '=', '*', '&', '^',
     '%', '$', '#', '@', '~', '`', '<', '>',
 })
@@ -71,7 +69,7 @@ def _is_meaningful_token(tok: str) -> bool:
 def aggregate_hot_keywords(
     contents: Iterable[str],
     top_n: int = 10,
-    tokenizer: Optional[Callable[[str], list[str]]] = None,
+    tokenizer: Callable[[str], list[str]] | None = None,
 ) -> list[dict]:
     """
     对用户提问文本集合做关键词聚合, 返回 Top N.
@@ -134,7 +132,7 @@ def aggregate_hot_questions(
 def fill_trend_gaps(
     date_counts: dict,
     days: int = 30,
-    end_date: Optional[datetime] = None,
+    end_date: datetime | None = None,
 ) -> list[dict]:
     """
     把日期计数字典补齐成连续 N 天, 缺失日补 0. 顺序: 早→晚.

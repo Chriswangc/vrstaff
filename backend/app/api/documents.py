@@ -33,7 +33,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
-from app.api.deps import UserContext, get_current_user, require_permission
+from app.api.deps import UserContext, get_current_user
 from app.ingestion.ingest import (
     create_document_record,
     delete_document,

@@ -18,9 +18,9 @@ import hashlib
 import logging
 from datetime import datetime
 
-from app.retrieval.chroma_store import get_chroma_store
 from app.kg.queries import get_neo4j_driver
-from app.kg.schema import NodeLabel, RelationType
+from app.kg.schema import NodeLabel
+from app.retrieval.chroma_store import get_chroma_store
 
 logger = logging.getLogger(__name__)
 

@@ -12,8 +12,8 @@
 ================================================================
 """
 
-from abc import ABC, abstractmethod
 import logging
+from abc import ABC, abstractmethod
 
 from app.graph.state import AgentState
 
@@ -23,19 +23,19 @@ logger = logging.getLogger(__name__)
 class BaseAgent(ABC):
     """
     Agent 基类
-    
+
     所有 Agent 必须实现 __call__ 方法，接收 State 返回部分 State 更新
-    
+
     使用示例:
         class MyAgent(BaseAgent):
             name = "my_agent"
             description = "我的 Agent"
-            
+
             def __call__(self, state: AgentState) -> dict:
                 # 处理逻辑
                 return {"agent_outputs": {"my_agent": "result"}}
     """
-    
+
     # Agent 名称（用于日志和调试）
     name: str = "base"
 
@@ -53,18 +53,18 @@ class BaseAgent(ABC):
     # 正是当初 replace() 那个 bug 的成因 —— 知识离开使用点就会漂移。
     # 留空表示本 Agent 不写 agent_outputs(intent/entity/safety 等)。
     output_key: str = ""
-    
+
     # Agent 描述
     description: str = "Base agent"
-    
+
     @abstractmethod
     def __call__(self, state: AgentState) -> dict:
         """
         执行 Agent 逻辑
-        
+
         参数:
             state: 当前 AgentState
-        
+
         返回:
             部分 State 更新的字典（不需要返回完整 State）
             例如: {"intent": "product", "entities": [...]}

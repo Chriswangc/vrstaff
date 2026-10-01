@@ -12,7 +12,6 @@
 ================================================================
 """
 
-import pytest
 from langchain_core.documents import Document
 from langchain_core.retrievers import BaseRetriever
 
@@ -22,11 +21,11 @@ class TestRerankedKB:
 
     def test_inherits_base_retriever(self):
         """RED → GREEN: 必须继承 BaseRetriever"""
+        from unittest.mock import MagicMock
+
         from app.learn.l2_rag_pipeline.l2_05_rerank_integration import (
             RerankedKB,
         )
-
-        from unittest.mock import MagicMock
         inner = MagicMock(spec=BaseRetriever)
         inner._get_relevant_documents.return_value = []
 
@@ -38,11 +37,11 @@ class TestRerankedKB:
 
     def test_returns_reranked_documents(self):
         """应返回按 rerank 分数降序的 Documents"""
+        from unittest.mock import MagicMock
+
         from app.learn.l2_rag_pipeline.l2_05_rerank_integration import (
             RerankedKB,
         )
-
-        from unittest.mock import MagicMock
         inner = MagicMock(spec=BaseRetriever)
         inner._get_relevant_documents.return_value = [
             Document(page_content="doc1", metadata={"score": 0.5}),

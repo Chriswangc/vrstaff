@@ -13,15 +13,14 @@
 
 import os
 import sys
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
-
 
 # ============================================================
 # 应用生命周期管理
@@ -63,11 +62,57 @@ def _resolve_launch_port() -> int | None:
     return None
 
 
+def _warmup_disabled() -> bool:
+    """
+    预热豁免判定。
+
+    ⚠️ 测试环境必须跳过: pytest 的 TestClient 会跑完整 lifespan —— 不豁免的
+    话**每个**起 app 的测试都要在 CPU 上加载 ~4GB 模型 (数十秒/次),
+    整个测试套件会被拖到不可用 (2026-10-01 实测: 套件从 ~9 分钟涨到 >40 分钟)。
+    测试进程内 PYTEST_CURRENT_TEST 恒被 pytest 设置; 另留显式开关供手工场景。
+    """
+    if "PYTEST_CURRENT_TEST" in os.environ:
+        return True
+    if os.environ.get("VRSTAFF_DISABLE_MODEL_WARMUP") == "1":
+        return True
+    return False
+
+
+def _start_background_warmup() -> threading.Thread | None:
+    """
+    启动后台预热线程: 本地大模型 (bge-m3 + reranker) 与 Milvus 常用集合
+
+    为什么后台线程: 模型加载 ~25s, 同步预热会拖住服务启动; daemon=True
+    保证进程退出不被预热拖住。失败已在 warmup_models/warmup_collections
+    内部静默降级并记录 (约定 #14), 这里只兜 import 级意外。
+    """
+    if _warmup_disabled():
+        return None
+
+    def _run():
+        try:
+            from app.utils.embedding_client import warmup_models
+            warmup_models()
+        except Exception as e:
+            print(f"[VRstaff] 模型预热意外失败 (非致命): {type(e).__name__}: {e}")
+        try:
+            from app.retrieval.chroma_store import warmup_collections
+            warmed = warmup_collections()
+            if warmed:
+                print(f"[VRstaff] 向量集合预热完成: {', '.join(warmed)}")
+        except Exception as e:
+            print(f"[VRstaff] 向量集合预热意外失败 (非致命): {type(e).__name__}: {e}")
+
+    thread = threading.Thread(target=_run, name="model-warmup", daemon=True)
+    thread.start()
+    return thread
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """
     应用启动/关闭时的回调
-    
+
     启动时:
       - 确保数据目录存在
       - 连接 Neo4j（延迟到首次使用，避免阻塞启动）
@@ -169,8 +214,13 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[VRstaff] 孤儿会话巡检失败 (非致命): {e}")
 
+    # ⭐ 启动期预热 (2026-10-01): 把 ~25s 的本地大模型加载与 Milvus 首查的
+    #    index 等待移出用户的首个请求 —— 首请求 TTFT 从 ~25s 回到正常基线。
+    #    后台 daemon 线程, 不阻塞启动; 失败已在预热函数内部降级并记录。
+    _start_background_warmup()
+
     yield
-    
+
     # 关闭
     print("[VRstaff] 服务关闭")
 
@@ -255,15 +305,14 @@ async def health_check():
 
 
 # 对话 API（延迟导入，避免循环依赖）
-from app.api import chat, conversation, feedback
-from app.api import documents, graph
-from app.api import profile as profile_api
-from app.api import weknora
-from app.api import auth as auth_api
 from app.api import admin as admin_api
-from app.api import extensions as extensions_api
+from app.api import auth as auth_api
+from app.api import chat, conversation, documents, feedback, graph, weknora
 from app.api import dashboard as dashboard_api
+from app.api import extensions as extensions_api
+from app.api import profile as profile_api
 from app.api import traces as traces_api
+
 app.include_router(chat.router)
 app.include_router(conversation.router)
 app.include_router(feedback.router)

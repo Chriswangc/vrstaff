@@ -22,11 +22,11 @@ LangChain/LangGraph 抽象映射:
 """
 
 from langchain_core.messages import HumanMessage
+
 from app.agents.base import BaseAgent
 from app.graph.state import AgentState
-from app.utils.llm import get_llm
 from app.retrieval.graph_rag import grounded_retrieve
-
+from app.utils.llm import get_llm
 
 TROUBLESHOOT_SYSTEM_PROMPT = """你是保险 IT 工程师。基于提供的上下文信息帮助用户排查系统故障。
 

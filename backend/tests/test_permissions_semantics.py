@@ -140,7 +140,7 @@ def _hybrid_with_capture(permitted_doc_ids):
     with (
         patch.object(graph_rag, "get_chroma_store", return_value=store),
         patch.object(graph_rag, "get_bm25", return_value=bm25),
-        patch.object(graph_rag, "get_entity_neighbors", return_value=[]),
+        patch.object(graph_rag, "get_entity_neighbors_batch", return_value={}),
         patch.object(graph_rag, "search_weknora", return_value=[]),
         patch.object(graph_rag, "get_neo4j_driver", MagicMock()),
         patch.object(graph_rag.reranker, "rerank", side_effect=RuntimeError("no rerank")),

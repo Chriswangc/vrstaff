@@ -8,8 +8,6 @@
 
 import os
 import sys
-import tempfile
-import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -26,8 +24,8 @@ def setup_temp_db():
     sys.modules 里的 app.*, patch 落在会被丢弃的旧实例上, 测试数据会
     静默写进生产库。第二个返回值保留仅为兼容既有 with 块里的 orig。
     """
-    from app.api import conversation
     from app import config
+    from app.api import conversation
 
     conversation._db_initialized = False
     conversation.ensure_db()
@@ -68,8 +66,8 @@ def test_chat_request_history_defaults_to_empty():
 
 def test_agent_state_loads_history_into_messages():
     """AgentState 应能把 history 转成 HumanMessage/AIMessage 注入 messages"""
-    from langchain_core.messages import HumanMessage, AIMessage
     from app.graph.state import AgentState
+    from langchain_core.messages import AIMessage, HumanMessage
 
     history = [
         {"role": "user", "content": "ERR-5001"},
@@ -103,8 +101,8 @@ def test_agent_state_loads_history_into_messages():
 
 def test_load_messages_returns_ordered_by_time():
     """load_messages 应按 created_at 升序返回"""
-    from app.api.conversation import save_message, load_messages, ensure_db, ensure_conversation
     from app import config
+    from app.api.conversation import ensure_conversation, ensure_db, load_messages, save_message
 
     tmp_name, orig = setup_temp_db()
     try:
@@ -140,8 +138,8 @@ def test_load_messages_returns_empty_for_unknown_conversation():
 
 def test_messages_isolated_between_conversations():
     """A 会话不出现 B 会话内容"""
-    from app.api.conversation import save_message, load_messages, ensure_conversation
     from app import config
+    from app.api.conversation import ensure_conversation, load_messages, save_message
 
     tmp_name, orig = setup_temp_db()
     try:
@@ -180,7 +178,9 @@ def test_send_chat_request_passes_history():
 def test_history_is_limited_to_last_n():
     """history 限制为最近 N 条（防上下文爆炸）"""
     class FakeMsg:
-        def __init__(self, role, content): self.role = role; self.content = content
+        def __init__(self, role, content):
+            self.role = role
+            self.content = content
     messages = [
         FakeMsg("user" if i % 2 == 0 else "assistant", f"msg-{i}")
         for i in range(20)
@@ -209,7 +209,9 @@ def test_full_flow_new_conversation_then_followup():
     assert history1 == []
 
     class FakeMsg:
-        def __init__(self, role, content): self.role = role; self.content = content
+        def __init__(self, role, content):
+            self.role = role
+            self.content = content
     messages2 = [
         FakeMsg("user", "ERR-5001"),
         FakeMsg("assistant", "查 X.java"),

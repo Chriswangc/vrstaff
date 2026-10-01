@@ -97,7 +97,23 @@ verify_t5.py
 # 端到端/排查用的一次性探针 (手动写, 用完即删)
 # ⚠️ 用 glob 而不是逐个列文件名: 逐个列举必然漏掉后来新建的探针,
 #   而漏掉的那个会带着明文口令跟着 `git add -A` 进提交。
-/backend/_*probe.py
+#   范围从 /backend/_*probe.py 放宽到 /backend/_* —— 实践中漏网的
+#   正是 _check_prompt.py / _orig_intent.py 这类**不叫 probe** 的一次性脚本。
+/backend/_*
+/backend/temp_*.py
+/backend/tests/conftest_*.py
+*.bak
+
+# ----- 控制台输出转存(跑测试/评估时重定向留下的) -----
+# ⚠️ `*.log` 盖不住这些: 它们是 .txt, 且都在 backend/ 根目录。
+#   历史上已积到 ~1.9MB(含一份 860KB 的评审 diff), 会跟着 `git add -A` 进库。
+/backend/*_out.txt
+/backend/chunk_*.txt
+/backend/pytest_out.txt
+
+# ----- 评审工具产物 -----
+# `.review/` 只盖住目录, 盖不住 .review_*.diff / .review_*.txt
+/.review_*
 
 # ----- 安全 / 凭据 -----
 *.pem
@@ -107,3 +123,5 @@ secrets/
 # ----- LangChain / LangGraph 缓存 -----
 .langchain/
 .lc_cache/
+# ----- ZCode 插件会话产物 (Mimosa 安全扫描状态, 非项目代码) -----
+.mimosa/

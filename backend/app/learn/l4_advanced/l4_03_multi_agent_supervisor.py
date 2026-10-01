@@ -37,7 +37,7 @@ LangChain/LangGraph 抽象映射:
   python -m app.learn.l4_advanced.l4_03_multi_agent_supervisor
 """
 
-from typing import TypedDict, List
+from typing import TypedDict
 
 from langgraph.graph import END, StateGraph
 
@@ -45,7 +45,7 @@ from langgraph.graph import END, StateGraph
 class SupervisorState(TypedDict):
     """Supervisor 状态"""
     task: str
-    worker_assignments: List[str]  # SubAgent 分派列表
+    worker_assignments: list[str]  # SubAgent 分派列表
     worker_outputs: dict  # SubAgent 输出
     supervisor_decision: str  # Supervisor 综合决策
 
@@ -154,7 +154,7 @@ if __name__ == "__main__":
 
     result = run_supervisor("请解析这份发布管理 SOP 并入库")
     print(f"\n[1] Worker 分派: {result['worker_assignments']}")
-    print(f"\n[2] Worker 输出:")
+    print("\n[2] Worker 输出:")
     for w, out in result["worker_outputs"].items():
         print(f"  {w}: {out}")
     print(f"\n[3] Supervisor 决策: {result['supervisor_decision']}")

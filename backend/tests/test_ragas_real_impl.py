@@ -17,6 +17,7 @@
 
 import os
 import sys
+
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -46,7 +47,7 @@ def test_ragas_real_impl_returns_score_in_range():
     from app.evaluation import ragas_eval
 
     answer = "支付网关支持异步回调，最长 30 秒超时"
-    question = "支付网关超时多久"
+    _question = "支付网关超时多久"
     context = "支付网关文档: 异步回调超时 30 秒, 同步回调立即返回"
 
     # 真实现路径
@@ -127,9 +128,10 @@ def test_evaluate_faithfulness_fallback_when_ragas_missing(monkeypatch):
     monkeypatch.setitem(sys.modules, "ragas", FakeModule())
     monkeypatch.setitem(sys.modules, "ragas.metrics", FakeModule())
 
-    from app.evaluation import ragas_eval
     # 重新加载以触发真/伪分支判断
     import importlib
+
+    from app.evaluation import ragas_eval
     importlib.reload(ragas_eval)
 
     score = ragas_eval.evaluate_faithfulness(

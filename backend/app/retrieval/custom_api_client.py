@@ -9,7 +9,6 @@
 import ipaddress
 import json
 import os
-import re
 from typing import Any
 from urllib.parse import urlparse
 
@@ -106,7 +105,7 @@ def search_custom_api(query: str, config: dict) -> list[dict]:
         try:
             payload = json.loads(body_str)
         except json.JSONDecodeError as e:
-            raise ValueError(f"body_template JSON 解析失败: {e}")
+            raise ValueError(f"body_template JSON 解析失败: {e}") from e
     else:
         payload = {query_field: query}
 

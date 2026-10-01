@@ -36,13 +36,12 @@ LangChain/LangGraph 抽象映射:
   python -m app.learn.l1_langchain_basics.l1_06_custom_document_loader
 """
 
+from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
-from typing import Iterator
 
 from langchain_core.document_loaders import BaseLoader
 from langchain_core.documents import Document
-
 
 # ============================================================
 # Public API(Seam 1: VRCompanyDocLoader)
@@ -116,7 +115,6 @@ if __name__ == "__main__":
     print("=" * 60)
 
     # 演示:加载 mock 数据中的一个 Markdown 文件(如果有)
-    import sys
     md_files = [
         "README.md",
         "AGENTS.md",

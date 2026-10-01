@@ -1,8 +1,8 @@
 """agents/diagnostic.py 单元测试 (langgraph 1.x ReAct seam)"""
 import sys
-import pytest
 from unittest.mock import MagicMock, patch
 
+import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 
 # Module-level fake agent — visible to all tests

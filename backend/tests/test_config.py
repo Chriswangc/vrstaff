@@ -6,7 +6,6 @@
 
 import os
 import sys
-import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -30,7 +29,7 @@ def test_settings_code_repo_path_overridable_via_env(monkeypatch):
     # 重新加载 settings
     import sys
     from importlib import reload
-    import app.config  # 确保在 sys.modules (conftest 会按测试删除 app.* 模块)
+
     from app import config as config_module
     reload(config_module)
     config_module = sys.modules["app.config"]  # reload 产生新模块对象, 取新的

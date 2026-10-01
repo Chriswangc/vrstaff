@@ -11,7 +11,7 @@
 ================================================================
 """
 
-from typing import Tuple, Dict, Any
+from typing import Any
 
 from app.rbac import get_user_permissions
 
@@ -20,7 +20,7 @@ from app.rbac import get_user_permissions
 _KNOWN_STATUSES = frozenset({"draft", "published", "archived"})
 
 
-def check_document_permission(doc: Dict[str, Any], user: Dict[str, Any]) -> Tuple[bool, str]:
+def check_document_permission(doc: dict[str, Any], user: dict[str, Any]) -> tuple[bool, str]:
     """4 级权限校验链. 返回 (allowed, reason).
 
     优先级:

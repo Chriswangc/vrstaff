@@ -1,7 +1,7 @@
 """
 ================================================================
 模块名: tracer.py
-作用: 自建轻量可观测 — agent 运行 trace (节点/工具/LLM 耗时 + token) 
+作用: 自建轻量可观测 — agent 运行 trace (节点/工具/LLM 耗时 + token)
 级别: L0 工业基线 (Phase 4)
 
 对应 SPEC: 可观测性与成本治理 (FinOps for Agents)

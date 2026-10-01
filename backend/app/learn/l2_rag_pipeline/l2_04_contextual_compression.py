@@ -35,13 +35,11 @@ LangChain/LangGraph 抽象映射:
   python -m app.learn.l2_rag_pipeline.l2_04_contextual_compression
 """
 
-from typing import List, Optional
 
 from langchain_core.callbacks import CallbackManagerForRetrieverRun
 from langchain_core.documents import Document
 from langchain_core.language_models import BaseChatModel
 from langchain_core.retrievers import BaseRetriever
-
 
 # ============================================================
 # Public API(Seam 1: CompressedKB)
@@ -65,8 +63,8 @@ class CompressedKB(BaseRetriever):
         self,
         query: str,
         *,
-        run_manager: Optional[CallbackManagerForRetrieverRun] = None,
-    ) -> List[Document]:
+        run_manager: CallbackManagerForRetrieverRun | None = None,
+    ) -> list[Document]:
         """
         检索 + 压缩
 

@@ -34,7 +34,9 @@ LangChain/LangGraph 抽象映射:
 ================================================================
 """
 
-from typing import TypedDict, Annotated, Sequence
+from collections.abc import Sequence
+from typing import Annotated, TypedDict
+
 from langchain_core.messages import BaseMessage
 from langgraph.graph.message import add_messages
 
@@ -42,15 +44,15 @@ from langgraph.graph.message import add_messages
 class AgentState(TypedDict):
     """
     LangGraph 共享状态
-    
+
     所有 Agent 节点通过此 State 进行数据传递。
     messages 使用 add_messages reducer，自动合并新消息到历史中。
     """
-    
+
     # ---- 消息历史 ----
     # add_messages: 自动追加新消息到列表，而不是覆盖
     messages: Annotated[Sequence[BaseMessage], add_messages]
-    
+
     # ---- 意图识别 ----
     # knowledge | business | troubleshoot | claim | transfer | general
     intent: str
@@ -76,23 +78,27 @@ class AgentState(TypedDict):
     # ⚠️ 必须在 AgentState schema 里声明 — 节点返回的未知 key 会被
     #    LangGraph 静默丢弃, 条件边将永远走 intent 兜底 (真实踩坑)
     supervisor_decision: str
-    
+
     # ---- 实体抽取 ----
     # [{"type": "system", "value": "支付网关", "canonical": "支付网关", "linked": true, "score": 0.92}]
     entities: list[dict]
-    
+    # ⭐ intent+entity 合并调用标记 (2026-10-01): intent 节点的结构化调用
+    #   顺带抽出实体时置 True, entity 节点据此跳过 LLM 抽取 (只做链接),
+    #   处理完立即复位。合并失败/判定路径不置位 → entity 节点照常走 LLM。
+    entities_from_intent: bool
+
     # ---- 检索结果 ----
     # {"vector_results": [...], "graph_results": [...], "merged": [...], "context_text": "..."}
     retrieval_results: dict
-    
+
     # ---- 各 Agent 输出 ----
     # {"knowledge": "支付网关的主要功能...", "safety": "已添加信息声明..."}
     agent_outputs: dict
-    
+
     # ---- 安全合规 ----
     # {"disclaimer_added": false, "sensitive_masked": false, "should_transfer": false}
     safety_checks: dict
-    
+
     # ---- 对话元信息 ----
     conversation_id: str
     turn_count: int
@@ -161,6 +167,7 @@ def create_initial_state(
         judgment_gate_stats={},
         judgment_tool_suggestion={},
         entities=[],
+        entities_from_intent=False,
         retrieval_results={},
         agent_outputs={},
         safety_checks={

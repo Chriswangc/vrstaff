@@ -393,3 +393,36 @@ def get_chroma_store() -> ChromaStore:
     if _store is None:
         _store = ChromaStore()
     return _store
+
+
+def warmup_collections() -> list[str]:
+    """
+    启动期预热常用集合 (faqs/documents): 触发建索引等待 + load
+
+    为什么存在: Milvus 的 index 等待 (最坏 120s) 与 collection load 都发生在
+    首次 search() 内 —— 重启后的第一个用户请求要替所有人垫付这笔成本。
+    在启动后台线程调用本函数可把它移出请求路径。
+
+    约定 #14: 预热是增强, 单集合失败只告警跳过, **永不抛** —— Milvus 未就绪
+    不能阻塞启动, 也不能让预热线程崩掉。
+
+    返回: 成功预热的集合名列表
+    """
+    warmed: list[str] = []
+    try:
+        store = get_chroma_store()
+    except Exception as e:
+        # 连接都没建起来的场景 (Milvus 未启动): 汇总一条即可, 不逐集合重试
+        logging.getLogger(__name__).warning(
+            "[chroma_store] 集合预热跳过 (存储不可达): %s: %s", type(e).__name__, e)
+        return warmed
+
+    for name in ("faqs", "documents"):
+        try:
+            store.get_or_create_collection(name)
+            warmed.append(name)
+        except Exception as e:
+            logging.getLogger(__name__).warning(
+                "[chroma_store] 集合 %s 预热失败 (首查时将重试): %s: %s",
+                name, type(e).__name__, e)
+    return warmed

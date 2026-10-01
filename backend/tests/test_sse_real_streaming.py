@@ -16,10 +16,11 @@
 """
 
 import os
-import sys
 import re
-import pytest
+import sys
 from pathlib import Path
+
+import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -115,10 +116,9 @@ async def test_streaming_still_works_via_chat_model_stream():
     """
     from typing import TypedDict
 
+    from app.api import chat as chat_mod
     from langchain_core.language_models.fake_chat_models import FakeListChatModel
     from langgraph.graph import END, StateGraph
-
-    from app.api import chat as chat_mod
 
     class _St(TypedDict):
         messages: list
@@ -137,7 +137,7 @@ async def test_streaming_still_works_via_chat_model_stream():
     graph = g.compile()
 
     tokens = []
-    async for kind, node, payload in chat_mod._iter_graph_events(graph, {"messages": []}):
+    async for kind, _node, payload in chat_mod._iter_graph_events(graph, {"messages": []}):
         if kind == "token":
             tokens.append(payload)
 
@@ -163,10 +163,9 @@ async def test_iter_graph_events_real_langgraph_emits_tokens_and_steps():
     """真实编译图 (CompiledStateGraph) 走 astream_events: 应产出 token + step 事件"""
     from typing import TypedDict
 
-    from langchain_core.language_models.fake_chat_models import FakeListChatModel
-    from langgraph.graph import StateGraph, END
-
     from app.api import chat as chat_mod
+    from langchain_core.language_models.fake_chat_models import FakeListChatModel
+    from langgraph.graph import END, StateGraph
 
     class _St(TypedDict):
         messages: list

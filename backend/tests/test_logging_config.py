@@ -41,7 +41,6 @@ def test_trace_id_isolated_between_contexts():
     assert get_trace_id() == "ctx-a"
 
     # 在新 context 跑 (模拟并发请求)
-    var = contextvars.ContextVar("test", default="none")
 
     def in_new_context():
         set_trace_id("ctx-b")

@@ -7,10 +7,23 @@
 
 import os
 import sys
-import pytest
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+
+class _FakeClient:
+    """替身 httpx.Client: post 透传给外部可控的 MagicMock (保留 call_args/call_count 语义)"""
+
+    def __init__(self, post_mock):
+        self.post = post_mock
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
 
 
 # ============================================================
@@ -19,7 +32,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 def test_search_weknora_returns_results_from_api():
     """search_weknora 应正确解析 hybrid_search 响应并返回结果列表"""
-    with patch("app.retrieval.weknora_client.httpx.post") as mock_post:
+    mock_post = MagicMock()
+    with patch("app.retrieval.weknora_client.httpx.Client", return_value=_FakeClient(mock_post)):
         mock_resp = MagicMock()
         mock_resp.raise_for_status = MagicMock()
         mock_resp.json.return_value = {
@@ -69,7 +83,8 @@ def test_search_weknora_returns_results_from_api():
 
 def test_search_weknora_uses_x_api_key_header():
     """search_weknora 必须用 X-API-Key header（不是 Bearer Token）"""
-    with patch("app.retrieval.weknora_client.httpx.post") as mock_post:
+    mock_post = MagicMock()
+    with patch("app.retrieval.weknora_client.httpx.Client", return_value=_FakeClient(mock_post)):
         mock_resp = MagicMock()
         mock_resp.raise_for_status = MagicMock()
         mock_resp.json.return_value = {"success": True, "data": []}
@@ -96,7 +111,8 @@ def test_search_weknora_uses_x_api_key_header():
 
 def test_search_weknora_iterates_all_configured_kbs():
     """search_weknora 应遍历配置的多个 KB ID，每个库都搜索"""
-    with patch("app.retrieval.weknora_client.httpx.post") as mock_post:
+    mock_post = MagicMock()
+    with patch("app.retrieval.weknora_client.httpx.Client", return_value=_FakeClient(mock_post)):
         mock_resp = MagicMock()
         mock_resp.raise_for_status = MagicMock()
         mock_resp.json.return_value = {"success": True, "data": [{"content": "test"}]}
@@ -123,7 +139,8 @@ def test_search_weknora_iterates_all_configured_kbs():
 
 def test_search_weknora_returns_empty_on_http_error():
     """HTTP 错误时返回空列表，不抛异常（与其他检索路一致）"""
-    with patch("app.retrieval.weknora_client.httpx.post") as mock_post:
+    mock_post = MagicMock()
+    with patch("app.retrieval.weknora_client.httpx.Client", return_value=_FakeClient(mock_post)):
         mock_post.side_effect = Exception("network error")
 
         with patch("app.retrieval.weknora_client.settings") as mock_settings:
@@ -140,7 +157,8 @@ def test_search_weknora_returns_empty_on_http_error():
 
 def test_search_weknora_returns_empty_when_disabled():
     """WEKNORA_ENABLED=False 时不发起请求，直接返回空列表"""
-    with patch("app.retrieval.weknora_client.httpx.post") as mock_post:
+    mock_post = MagicMock()
+    with patch("app.retrieval.weknora_client.httpx.Client", return_value=_FakeClient(mock_post)):
         with patch("app.retrieval.weknora_client.settings") as mock_settings:
             mock_settings.WEKNORA_ENABLED = False
             mock_settings.WEKNORA_BASE_URL = "https://kb.example.com/api/v1"
@@ -160,7 +178,8 @@ def test_search_weknora_returns_empty_when_disabled():
 
 def test_search_weknora_endpoint_url():
     """端点 URL 应为 {base}/knowledge-bases/{kb_id}/hybrid-search"""
-    with patch("app.retrieval.weknora_client.httpx.post") as mock_post:
+    mock_post = MagicMock()
+    with patch("app.retrieval.weknora_client.httpx.Client", return_value=_FakeClient(mock_post)):
         mock_resp = MagicMock()
         mock_resp.raise_for_status = MagicMock()
         mock_resp.json.return_value = {"success": True, "data": []}
@@ -185,7 +204,8 @@ def test_search_weknora_endpoint_url():
 
 def test_search_weknora_payload_uses_low_thresholds():
     """payload 使用 vector_threshold=0.3 / keyword_threshold=0.2（探索发现默认 0.7/0.5 太严）"""
-    with patch("app.retrieval.weknora_client.httpx.post") as mock_post:
+    mock_post = MagicMock()
+    with patch("app.retrieval.weknora_client.httpx.Client", return_value=_FakeClient(mock_post)):
         mock_resp = MagicMock()
         mock_resp.raise_for_status = MagicMock()
         mock_resp.json.return_value = {"success": True, "data": []}
@@ -213,7 +233,8 @@ def test_search_weknora_payload_uses_low_thresholds():
 
 def test_search_weknora_sorts_results_by_score_desc():
     """多库合并时按 score 降序排序"""
-    with patch("app.retrieval.weknora_client.httpx.post") as mock_post:
+    mock_post = MagicMock()
+    with patch("app.retrieval.weknora_client.httpx.Client", return_value=_FakeClient(mock_post)):
         mock_resp = MagicMock()
         mock_resp.raise_for_status = MagicMock()
         # 两次调用返回不同分数
@@ -250,7 +271,8 @@ def test_search_weknora_sorts_results_by_score_desc():
 
 def test_search_weknora_output_has_required_fields():
     """输出每项必须有 source='weknora' + content + score（hybrid_retrieve 依赖）"""
-    with patch("app.retrieval.weknora_client.httpx.post") as mock_post:
+    mock_post = MagicMock()
+    with patch("app.retrieval.weknora_client.httpx.Client", return_value=_FakeClient(mock_post)):
         mock_resp = MagicMock()
         mock_resp.raise_for_status = MagicMock()
         mock_resp.json.return_value = {

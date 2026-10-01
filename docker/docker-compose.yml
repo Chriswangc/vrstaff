@@ -5,9 +5,12 @@
 # 停止方式: docker-compose down
 # ============================================================
 # 数据约定:
-#   所有运行时数据 (Neo4j 数据/日志、Milvus 向量库/etcd 元数据、
+#   绝大多数运行时数据 (Neo4j 数据/日志、Milvus 向量库、
 #   嵌入模型、SQLite、上传文档) 全部落在 D:/vrstaff-data/
 #   项目代码仅保留源码,绝不持久化数据。
+#   例外: 内嵌 etcd 的元数据/WAL 用 Docker named volume (vrstaff-milvus-etcd),
+#         因为它对 fsync 延迟极敏感,放 Windows bind mount 会导致 Milvus
+#         无限重启循环。详见 milvus 服务里 ETCD_DATA_DIR 上方的注释。
 #   容器内路径约定:
 #     /vrstaff-data/neo4j   -> D:/vrstaff-data/neo4j
 #     /vrstaff-data/milvus  -> D:/vrstaff-data/milvus
@@ -59,13 +62,35 @@ services:
     command: ["milvus", "run", "standalone"]
     environment:
       ETCD_USE_EMBED: "true"
-      ETCD_DATA_DIR: /var/lib/milvus/etcd
+      # ⚠️ etcd 数据目录必须用 Docker named volume,不能放 D: bind mount。
+      # 原因(2026-09-30 实测): 内嵌 etcd 的选主超时只有 1s(election-timeout=1s),
+      # 而 D: bind mount 上实测 fsync 延迟 p50=24ms / p99=40ms / max=42ms,
+      # named volume 为 p50=16ms / p99=23ms。宿主内存吃紧时延迟进一步放大,
+      # etcd 选不出 leader -> Milvus 以 ExitCode=0 自行退出 ->
+      # restart:unless-stopped 立刻拉起 -> 无限重启循环(实测 RestartCount=10),
+      # healthcheck 从不触发重启(只认进程退出),于是表现为"Up N minutes (unhealthy)"。
+      # 大块数据(rdb_data/data)仍留在 D:,只有延迟敏感的 WAL 挪到 VM 原生 ext4。
+      #
+      # ⚠️⚠️ 换机器 / `docker compose down -v` 之后,named volume 是 root:root 755,
+      # 而 Milvus 以 uid=999(gid=999) 运行 -> 写不进去。后果不是报错退出,而是更难查的链:
+      #   InitEtcdServer 失败(can not access data directory: ... permission denied)
+      #     -> GetEmbedEtcdClient() 返回 nil
+      #     -> GetEtcdClient() 解引用 nil
+      #     -> panic: SIGSEGV (etcd_server.go:23 / etcd_util.go:127)
+      #     -> 进程带 ExitCode=0 退出 -> restart:unless-stopped 立刻拉起 -> 无限重启循环
+      # 也就是说"换了存储层但忘了 chown"会伪装成和原来一模一样的症状。
+      # 重建 volume 后必须执行一次(见 start.sh 的 fix_milvus_etcd_perm):
+      #   docker run --rm -u root -v vrstaff-milvus-etcd:/etcd \
+      #     --entrypoint sh <milvus-image> -c "chown -R 999:999 /etcd && chmod 700 /etcd"
+      # (700 是 etcd 自己要求的权限,见 fileutil.go 的 recommended permission 告警)
+      ETCD_DATA_DIR: /var/lib/milvus-etcd
       ETCD_CONFIG_PATH: /milvus/configs/embedEtcd.yaml
       COMMON_STORAGETYPE: "local"
       DEPLOY_MODE: "STANDALONE"
       MILVUS_LOG_LEVEL: "info"
     volumes:
-      - D:/vrstaff-data/milvus:/var/lib/milvus       # Milvus 元数据 + etcd 内嵌数据
+      - D:/vrstaff-data/milvus:/var/lib/milvus       # Milvus 数据(rdb_data/data)—— 批量写,对 fsync 延迟不敏感
+      - milvus-etcd:/var/lib/milvus-etcd            # 内嵌 etcd 元数据 + WAL —— 必须 VM 原生存储
       - D:/vrstaff-data/milvus/embedEtcd.yaml:/milvus/configs/embedEtcd.yaml:ro
       - D:/vrstaff-data/milvus/user.yaml:/milvus/configs/user.yaml:ro
     ports:
@@ -133,5 +158,13 @@ services:
       - backend
 
 # ============================================================
-# 不再声明 named volume,所有卷直接 bind mount 到 D:/vrstaff-data/
+# 卷约定(2026-09-30 修正):
+#   绝大多数运行时数据仍直接 bind mount 到 D:/vrstaff-data/。
+#   唯一例外是 milvus-etcd —— 内嵌 etcd 的 WAL 对 fsync 延迟极敏感,
+#   放 Windows bind mount 会导致选主失败 → Milvus 无限重启循环。
+#   详见 milvus 服务里 ETCD_DATA_DIR 上方的注释。
 # ============================================================
+
+volumes:
+  milvus-etcd:
+    name: vrstaff-milvus-etcd

@@ -42,9 +42,8 @@ class TestFlagsDefaultOff:
         所以现在的契约是: 抽取 schema 接受任意 str，但**运行期**必须由
         profile 收敛；判定层认可的闭集与 profile 必须逐字相同。
         """
-        import typing
 
-        from app.agents.intent import IntentResult, VALID_INTENTS
+        from app.agents.intent import VALID_INTENTS, IntentResult
         from app.agents.judgment import intent as j_intent
         from app.domain.loader import get_profile
 

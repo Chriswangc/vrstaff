@@ -39,17 +39,16 @@ LangChain/LangGraph 抽象映射:
 
 import hashlib
 import time
-from typing import Any, List
+from typing import Any
 
 from langchain_core.documents import Document
 from langchain_core.retrievers import BaseRetriever
-
 
 # ============================================================
 # 缓存存储(全局字典)
 # ============================================================
 
-_retrieval_cache: dict[str, tuple[float, List[Document]]] = {}
+_retrieval_cache: dict[str, tuple[float, list[Document]]] = {}
 _llm_cache: dict[str, tuple[float, Any]] = {}
 _cache_stats = {"hits": 0, "misses": 0}
 

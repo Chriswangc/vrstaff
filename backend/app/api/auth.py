@@ -12,28 +12,26 @@
 ================================================================
 """
 
-from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
+from app.api.deps import UserContext, get_current_user
 from app.auth.jwt_handler import (
+    decode_token,
     issue_access_token,
     issue_refresh_token,
-    decode_token,
 )
-from app.auth.providers import LocalAuthProvider
 from app.auth.password import (
     hash_password,
-    verify_password,
     validate_password_strength,
+    verify_password,
 )
+from app.auth.providers import LocalAuthProvider
 from app.auth.user_repo import (
     get_user_by_username,
     update_password_hash,
 )
-from app.api.deps import get_current_user, UserContext
-
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -59,7 +57,7 @@ class ChangePasswordRequest(BaseModel):
 class UserSummary(BaseModel):
     id: str
     username: str
-    team_id: Optional[str] = None
+    team_id: str | None = None
     roles: list[str] = []
 
 
@@ -120,7 +118,7 @@ def refresh(req: RefreshRequest):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid refresh token",
-        )
+        ) from None
     if payload.get("type") != "refresh":
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -162,7 +160,7 @@ def change_password(
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=str(e),
-        )
+        ) from e
     update_password_hash(db_user["id"], hash_password(req.new_password))
     return {"ok": True}
 

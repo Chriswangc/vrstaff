@@ -31,11 +31,10 @@ class TestBuildLCELChain:
 
     def test_chain_invoke_returns_string(self, mock_llm_with_text_response):
         """LCEL 链 invoke 应该返回字符串"""
+        import app.learn.l1_langchain_basics.l1_02_lcel_basics as module
         from app.learn.l1_langchain_basics.l1_02_lcel_basics import (
             build_lcel_chain,
         )
-
-        import app.learn.l1_langchain_basics.l1_02_lcel_basics as module
         module.get_chat_model = lambda: mock_llm_with_text_response
 
         chain = build_lcel_chain()
@@ -48,9 +47,8 @@ class TestRunChain:
 
     def test_sync_mode_returns_string(self, mock_llm_with_text_response):
         """sync 模式应该返回字符串"""
-        from app.learn.l1_langchain_basics.l1_02_lcel_basics import run_chain
-
         import app.learn.l1_langchain_basics.l1_02_lcel_basics as module
+        from app.learn.l1_langchain_basics.l1_02_lcel_basics import run_chain
         module.get_chat_model = lambda: mock_llm_with_text_response
 
         result = run_chain({"question": "测试"}, mode="sync")
@@ -58,9 +56,8 @@ class TestRunChain:
 
     def test_stream_mode_returns_iterator(self, mock_llm_with_text_response):
         """stream 模式应该返回迭代器"""
-        from app.learn.l1_langchain_basics.l1_02_lcel_basics import run_chain
-
         import app.learn.l1_langchain_basics.l1_02_lcel_basics as module
+        from app.learn.l1_langchain_basics.l1_02_lcel_basics import run_chain
         module.get_chat_model = lambda: mock_llm_with_text_response
 
         result = run_chain({"question": "测试"}, mode="stream")

@@ -7,7 +7,6 @@
 ================================================================
 """
 
-import pytest
 
 
 class TestCachedRetriever:
@@ -15,12 +14,13 @@ class TestCachedRetriever:
 
     def test_caches_results(self):
         """RED → GREEN: 重复 query 第二次应命中缓存"""
+        from unittest.mock import MagicMock
+
         from app.learn.l4_advanced.l4_04_caching_layer import (
             CachedRetriever,
         )
         from langchain_core.documents import Document
         from langchain_core.retrievers import BaseRetriever
-        from unittest.mock import MagicMock
 
         inner = MagicMock(spec=BaseRetriever)
         inner.invoke.return_value = [Document(page_content="x", metadata={})]
@@ -40,11 +40,11 @@ class TestCachedLLM:
 
     def test_caches_responses(self):
         """重复相同 prompt 第二次应命中"""
+        from unittest.mock import MagicMock
+
         from app.learn.l4_advanced.l4_04_caching_layer import (
             CachedLLM,
         )
-
-        from unittest.mock import MagicMock
         inner = MagicMock()
         from langchain_core.messages import AIMessage
         inner.invoke.return_value = AIMessage(content="相同答案")

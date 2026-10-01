@@ -7,17 +7,14 @@
 
 import os
 import sys
-import re
-import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from app.agents.diagnostic_prompt import (
     DIAGNOSTIC_SYSTEM_PROMPT,
-    SAMPLE_CASES,
     REPO_INVENTORY,
+    SAMPLE_CASES,
 )
-
 
 # ============================================================
 # T3.1 Prompt 必备章节

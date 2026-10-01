@@ -5,16 +5,16 @@
 ================================================================
 """
 
-import pytest
 import os
 import sys
+
+import pytest
 
 # 让 import 能找到 app 包（从 tests/ 上一级目录）
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from app.retrieval.graph_rag import rrf_fuse
 from app.retrieval.bm25 import BM25Index, _tokenize
-
+from app.retrieval.graph_rag import rrf_fuse
 
 # ============================================================
 # RRF 融合测试
@@ -100,7 +100,6 @@ def test_bm25_search_no_match():
     except ImportError:
         pytest.skip("rank_bm25 not installed")
     # 检查是否是真实模块 (不是 conftest stub)
-    import inspect
     if 'conftest' in str(rank_bm25.BM25Okapi):
         pytest.skip("rank_bm25 is a conftest stub")
     index = BM25Index()

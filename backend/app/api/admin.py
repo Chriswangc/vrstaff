@@ -13,16 +13,15 @@
 """
 
 import secrets
-import string
 import sqlite3
-from typing import List, Optional
+import string
+from datetime import UTC
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from app.api.deps import require_permission, UserContext
 from app import config
-
+from app.api.deps import UserContext, require_permission
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -134,8 +133,8 @@ def _ensure_tables():
 
 
 def _now():
-    from datetime import datetime, timezone
-    return datetime.now(timezone.utc).isoformat()
+    from datetime import datetime
+    return datetime.now(UTC).isoformat()
 
 
 # ============================================================
@@ -144,22 +143,22 @@ def _now():
 
 class CreateUserRequest(BaseModel):
     username: str
-    role_ids: List[str] = []
-    team_id: Optional[str] = None
+    role_ids: list[str] = []
+    team_id: str | None = None
     must_change_password: bool = True
 
 
 class UpdateUserRequest(BaseModel):
-    role_ids: Optional[List[str]] = None
-    team_id: Optional[str] = None
-    status: Optional[str] = None
+    role_ids: list[str] | None = None
+    team_id: str | None = None
+    status: str | None = None
 
 
 class UserOut(BaseModel):
     id: str
     username: str
-    team_id: Optional[str] = None
-    roles: List[str] = []
+    team_id: str | None = None
+    roles: list[str] = []
     status: str
     must_change_password: bool
 
@@ -167,13 +166,13 @@ class UserOut(BaseModel):
 class CreateRoleRequest(BaseModel):
     name: str
     description: str = ""
-    permission_ids: List[str] = []
+    permission_ids: list[str] = []
 
 
 class UpdateRoleRequest(BaseModel):
-    name: Optional[str] = None
-    description: Optional[str] = None
-    permission_ids: Optional[List[str]] = None
+    name: str | None = None
+    description: str | None = None
+    permission_ids: list[str] | None = None
 
 
 class RoleOut(BaseModel):
@@ -181,7 +180,7 @@ class RoleOut(BaseModel):
     name: str
     description: str
     is_system: bool
-    permissions: List[str] = []
+    permissions: list[str] = []
 
 
 class CreateTeamRequest(BaseModel):
@@ -190,8 +189,8 @@ class CreateTeamRequest(BaseModel):
 
 
 class UpdateTeamRequest(BaseModel):
-    name: Optional[str] = None
-    description: Optional[str] = None
+    name: str | None = None
+    description: str | None = None
 
 
 class TeamOut(BaseModel):
@@ -205,7 +204,7 @@ class TeamOut(BaseModel):
 # ============================================================
 
 
-def seed_initial_admin() -> Optional[str]:
+def seed_initial_admin() -> str | None:
     """首次启动时创建默认 admin 账号 (如不存在). 返回初始密码或 None.
 
     设计: 此函数绕过权限检查 (无 token 也可调用),
@@ -293,7 +292,7 @@ def create_user(
                  req.team_id, "active", _now(), _now()),
             )
         except sqlite3.IntegrityError:
-            raise HTTPException(status_code=409, detail="Username already exists")
+            raise HTTPException(status_code=409, detail="Username already exists") from None
         for rid in req.role_ids:
             c.execute(
                 "INSERT OR IGNORE INTO user_roles (user_id, role_id) VALUES (?, ?)",
@@ -424,7 +423,7 @@ def create_role(
                 (role_id, req.name, req.description, _now()),
             )
         except sqlite3.IntegrityError:
-            raise HTTPException(status_code=409, detail="Role name already exists")
+            raise HTTPException(status_code=409, detail="Role name already exists") from None
         for pid in req.permission_ids:
             c.execute(
                 "INSERT OR IGNORE INTO role_permissions (role_id, permission_id) VALUES (?, ?)",
@@ -544,7 +543,7 @@ def create_team(
                 (team_id, req.name, req.description, _now()),
             )
         except sqlite3.IntegrityError:
-            raise HTTPException(status_code=409, detail="Team name already exists")
+            raise HTTPException(status_code=409, detail="Team name already exists") from None
         c.commit()
     finally:
         c.close()

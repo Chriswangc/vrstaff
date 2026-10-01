@@ -37,13 +37,16 @@ LangChain/LangGraph 抽象映射:
 ================================================================
 """
 
-from app.graph.state import AgentState
+from app.config import settings
 from app.graph.supervisor import (
     build_supervisor_graph,
-    route_after_intent,
-    route_after_supervisor,
+    # ⚠️ 这两个是**兼容性再导出**: 本模块内没有调用它们, 但 router.py 是
+    #   图构建的对外入口, 调用方(含 tests/test_graph_router.py)从这里 import。
+    #   ruff F401 会把它们当"未使用导入"删掉 —— 那会打断再导出, 且测试只在
+    #   import 时报错, 静态检查看不出来。删之前必须确认没有外部 import 本模块的这两个名字。
+    route_after_intent,  # noqa: F401  (再导出, 见上)
+    route_after_supervisor,  # noqa: F401  (再导出, 见上)
 )
-from app.config import settings
 
 _graph = None
 _checkpointer = None

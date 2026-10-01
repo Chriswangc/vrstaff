@@ -12,17 +12,17 @@ IdentityProvider 抽象 + LocalAuthProvider 实现
 """
 
 from abc import ABC, abstractmethod
-from typing import Any, Dict, Optional
+from typing import Any
 
-from app.auth.user_repo import get_user_by_username, get_user_roles
 from app.auth.password import verify_password
+from app.auth.user_repo import get_user_by_username, get_user_roles
 
 
 class IdentityProvider(ABC):
     """抽象认证 Provider. OAuth2/SSO 未来继承此类."""
 
     @abstractmethod
-    def authenticate(self, username: str, password: str) -> Optional[Dict[str, Any]]:
+    def authenticate(self, username: str, password: str) -> dict[str, Any] | None:
         """认证成功返回 user dict, 失败返回 None. 不抛异常防 timing attack."""
         pass
 
@@ -39,7 +39,7 @@ class LocalAuthProvider(IdentityProvider):
         "role_viewer": "viewer",
     }
 
-    def authenticate(self, username: str, password: str) -> Optional[Dict[str, Any]]:
+    def authenticate(self, username: str, password: str) -> dict[str, Any] | None:
         user = get_user_by_username(username)
         if user is None:
             # 仍然跑一次 verify 防 timing attack（用任意 hash 对照）

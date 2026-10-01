@@ -31,14 +31,12 @@ LangChain/LangGraph 抽象映射:
   python -m app.learn.l2_rag_pipeline.l2_02_multi_query_retriever
 """
 
-from typing import Any, List, Optional
 
 from langchain_core.callbacks import CallbackManagerForRetrieverRun
 from langchain_core.documents import Document
 from langchain_core.language_models import BaseChatModel
 from langchain_core.retrievers import BaseRetriever
 from langchain_core.vectorstores import VectorStore
-
 
 # ============================================================
 # Public API(Seam 1: MultiQueryKB)
@@ -63,8 +61,8 @@ class MultiQueryKB(BaseRetriever):
         self,
         query: str,
         *,
-        run_manager: Optional[CallbackManagerForRetrieverRun] = None,
-    ) -> List[Document]:
+        run_manager: CallbackManagerForRetrieverRun | None = None,
+    ) -> list[Document]:
         """
         多 query 检索实现
 
@@ -137,7 +135,7 @@ if __name__ == "__main__":
     print("=" * 60)
 
     print("\n[1] 类继承关系:")
-    print(f"  MultiQueryKB 继承 BaseRetriever: True(预期)")
+    print("  MultiQueryKB 继承 BaseRetriever: True(预期)")
 
     print("\n[2] 真实运行需 mock vector store + 真实 LLM:")
     print("  (测试见 tests/learn_l2/test_l2_02_multi_query.py)")

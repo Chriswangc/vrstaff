@@ -18,10 +18,9 @@
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 import pytest
-
+from langchain_core.messages import AIMessage
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 if str(BACKEND_ROOT) not in sys.path:

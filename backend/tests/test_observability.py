@@ -11,7 +11,7 @@ import os
 import sys
 import tempfile
 import time
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -103,7 +103,7 @@ def test_record_span_failure_is_silent():
 # ============================================================
 
 def test_aggregate_traces_summary(trace_db):
-    from app.observability.tracer import record_span, aggregate_traces
+    from app.observability.tracer import aggregate_traces, record_span
 
     # 基线 -> 写入 -> 增量断言 (对同库其他测试的写入不敏感)
     before = aggregate_traces(days=30, db_path=trace_db)

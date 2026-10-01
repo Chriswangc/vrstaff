@@ -24,17 +24,16 @@
 ================================================================
 """
 
-import json
-import asyncio
 import argparse
+import asyncio
+import json
 import sys
 from pathlib import Path
 
-from app.evaluation.rules import evaluate_l1
-from app.evaluation.reference import evaluate_l2
-from app.evaluation.ragas_eval import evaluate_l3
 from app.evaluation.llm_judge import evaluate_l4
-
+from app.evaluation.ragas_eval import evaluate_l3
+from app.evaluation.reference import evaluate_l2
+from app.evaluation.rules import evaluate_l1
 
 # 黄金评估集路径
 GOLDEN_SET_PATH = Path(__file__).parent.parent.parent.parent / "specs" / "evaluation-golden-set.json"
@@ -42,7 +41,7 @@ GOLDEN_SET_PATH = Path(__file__).parent.parent.parent.parent / "specs" / "evalua
 
 def load_golden_set() -> list[dict]:
     """加载黄金评估集"""
-    with open(GOLDEN_SET_PATH, "r", encoding="utf-8") as f:
+    with open(GOLDEN_SET_PATH, encoding="utf-8") as f:
         data = json.load(f)
     return data.get("golden_set", [])
 

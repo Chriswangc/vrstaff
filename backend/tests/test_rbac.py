@@ -209,37 +209,17 @@ def test_compute_permitted_doc_ids_respects_security_level():
 
 
 # ============================================================
-# T5 Neo4j 图谱鉴权下推 (Cypher WHERE 条件)
+# T5 Neo4j 图谱鉴权下推 —— 已删除的 test-only helper
 # ============================================================
-
-def test_build_cypher_where_for_documents():
-    """Document 节点的 Cypher WHERE 必须包含 permitted_doc_ids + 黑名单排除"""
-    from app.permissions.retrieval_filter import build_neo4j_doc_where_clause
-
-    where, params = build_neo4j_doc_where_clause(
-        permitted_doc_ids=["d1", "d2"],
-        user_id="user_eve",
-    )
-    # 黑名单 JSON 包含 user_id 排除
-    assert "user_eve" in params.get("user_id", "") or "user_eve" in str(params)
-    # permitted_doc_ids 必须在 params
-    assert "permitted_doc_ids" in params
-    assert set(params["permitted_doc_ids"]) == {"d1", "d2"}
-
-
-def test_build_cypher_for_entity_source_doc_filter():
-    """Entity 节点查询: ANY source_doc_ids IN permitted_doc_ids"""
-    from app.permissions.retrieval_filter import build_neo4j_entity_cypher
-
-    cypher, params = build_neo4j_entity_cypher(
-        permitted_doc_ids=["d1"],
-        user_id="u1",
-    )
-    # 必须包含 source_doc_ids ANY 子句
-    assert "source_doc_ids" in cypher
-    assert "ANY" in cypher.upper()
-    # 黑名单排除必须存在
-    assert "read_deny_user" in cypher or "deny" in cypher.lower()
+#
+# ⚠️ 这里原有两条测试, 断言 build_neo4j_doc_where_clause /
+#    build_neo4j_entity_cypher 生成的 Cypher 字符串。那两个 helper 从来没有
+#    生产调用方: 真正的下推是 kg/queries.py 与 graph_rag.py 里**内联**实现的,
+#    与 helper 的字符串按构造就不一致。测试绿着, 而它守的代码一行都不跑。
+#
+#    与下面 T6 的 secondary_validate_chunks 是同一类: test-only 代码 + 守它的测试。
+#    已连同 helper 一并删除(2026-09-30)。若将来把内联查询收敛成 helper,
+#    应补**行为**测试(真的跑一次带权限的图查询), 而不是断言字符串包含某段文本。
 
 
 # ============================================================

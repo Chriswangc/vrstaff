@@ -16,9 +16,9 @@ import sqlite3
 
 from fastapi import APIRouter, Depends
 
-from app.api.deps import get_current_user, UserContext
+from app.api.deps import UserContext, get_current_user
 from app.config import settings
-from app.observability.tracer import query_recent_traces, aggregate_traces
+from app.observability.tracer import aggregate_traces, query_recent_traces
 
 router = APIRouter(prefix="/api/traces", tags=["traces"])
 

@@ -34,10 +34,8 @@ LangChain/LangGraph 抽象映射:
 """
 
 import re
-from typing import List, Tuple
 
 from langchain_core.documents import Document
-
 
 # ============================================================
 # 注入模式(正则 + 关键词)
@@ -70,7 +68,7 @@ INJECTION_KEYWORDS = [
 # Public API(Seam 2: detect_injection)
 # ============================================================
 
-def detect_injection(text: str) -> Tuple[bool, str]:
+def detect_injection(text: str) -> tuple[bool, str]:
     """
     检测文本是否包含 Prompt 注入攻击
 
@@ -123,7 +121,7 @@ def _classify_by_pattern(pattern: str) -> str:
 # Public API(Seam 2: sanitize_retrieval)
 # ============================================================
 
-def sanitize_retrieval(docs: List[Document]) -> List[Document]:
+def sanitize_retrieval(docs: list[Document]) -> list[Document]:
     """
     清洗检索内容,防止注入
 
@@ -166,7 +164,7 @@ def sanitize_retrieval(docs: List[Document]) -> List[Document]:
 ALLOWED_PERMISSIONS = {"user", "admin"}
 
 
-def check_tool_permission(tool_metadata: dict, user_roles: List[str]) -> bool:
+def check_tool_permission(tool_metadata: dict, user_roles: list[str]) -> bool:
     """
     校验用户是否有权调用工具
 

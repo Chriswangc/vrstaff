@@ -12,7 +12,6 @@
 ================================================================
 """
 
-import pytest
 from langchain_core.documents import Document
 from langchain_core.retrievers import BaseRetriever
 
@@ -22,11 +21,11 @@ class TestHybridRRFRetriever:
 
     def test_inherits_base_retriever(self):
         """RED → GREEN: 必须继承 BaseRetriever"""
+        from unittest.mock import MagicMock
+
         from app.learn.l2_rag_pipeline.l2_06_ensemble_hybrid import (
             HybridRRFRetriever,
         )
-
-        from unittest.mock import MagicMock
         r1 = MagicMock(spec=BaseRetriever)
         r1._get_relevant_documents.return_value = []
         r2 = MagicMock(spec=BaseRetriever)
@@ -37,11 +36,11 @@ class TestHybridRRFRetriever:
 
     def test_rrf_fusion_dedupes_and_scores(self):
         """同一文档出现在多路时,RRF 分数累加;按 RRF 分数降序"""
+        from unittest.mock import MagicMock
+
         from app.learn.l2_rag_pipeline.l2_06_ensemble_hybrid import (
             HybridRRFRetriever,
         )
-
-        from unittest.mock import MagicMock
         # 第一路:doc1, doc2
         r1 = MagicMock(spec=BaseRetriever)
         r1._get_relevant_documents.return_value = [
@@ -67,11 +66,11 @@ class TestHybridRRFRetriever:
 
     def test_empty_inputs_returns_empty(self):
         """所有路返回空时,结果应为空"""
+        from unittest.mock import MagicMock
+
         from app.learn.l2_rag_pipeline.l2_06_ensemble_hybrid import (
             HybridRRFRetriever,
         )
-
-        from unittest.mock import MagicMock
         r1 = MagicMock(spec=BaseRetriever)
         r1._get_relevant_documents.return_value = []
         r2 = MagicMock(spec=BaseRetriever)

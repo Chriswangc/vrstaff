@@ -36,13 +36,14 @@ LangChain/LangGraph 抽象映射:
   python -m app.learn.l3_single_agent.l3_02_react_agent
 """
 
-from typing import TypedDict, Annotated, Sequence
-from langchain_core.messages import BaseMessage, AIMessage, HumanMessage, ToolMessage
+from collections.abc import Sequence
+from typing import Annotated, TypedDict
+
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langchain_core.tools import Tool
 from langgraph.graph import END, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode
-
 
 # ============================================================
 # State 定义

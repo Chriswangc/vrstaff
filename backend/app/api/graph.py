@@ -14,12 +14,12 @@
 ================================================================
 """
 
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, Depends, HTTPException
 
+from app.api.deps import UserContext, get_current_user
 from app.kg.queries import get_graph_for_visualization, get_node_detail
-from app.api.deps import get_current_user, UserContext
 from app.permissions.retrieval_filter import compute_permitted_doc_ids
-
+from app.permissions.row_adapter import to_checkable_doc
 
 router = APIRouter(prefix="/api/graph", tags=["graph"])
 
@@ -80,7 +80,7 @@ def get_graph(user: UserContext = Depends(get_current_user)):
         return result
     except Exception as e:
         # Neo4j 未启动等场景给前端可读的错误
-        raise HTTPException(502, f"知识图谱查询失败: {type(e).__name__}")
+        raise HTTPException(502, f"知识图谱查询失败: {type(e).__name__}") from e
 
 
 @router.get("/node/{element_id}")

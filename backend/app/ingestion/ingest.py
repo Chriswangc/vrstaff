@@ -35,7 +35,7 @@ from pathlib import Path
 from app.chunking.registry import get_strategy
 from app.config import settings
 from app.ingestion.extractor import extract_from_chunks
-from app.ingestion.parser import get_file_type, parse_document
+from app.ingestion.parser import parse_document
 from app.kg.queries import get_neo4j_driver
 from app.kg.schema import NodeLabel, RelationType
 from app.retrieval.bm25 import BM25Index, invalidate_bm25_cache

@@ -18,13 +18,12 @@
 
 import sqlite3
 from datetime import datetime
-from typing import Optional
-from fastapi import APIRouter, HTTPException, Depends
+
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+from app.api.deps import UserContext, get_current_user
 from app.config import settings
-from app.api.deps import get_current_user, UserContext
-
 
 router = APIRouter(prefix="/api/conversations", tags=["conversations"])
 
@@ -158,7 +157,7 @@ class RenameConversationRequest(BaseModel):
 # 持久化辅助函数（供 chat.py 调用）
 # ============================================================
 
-def ensure_conversation(conversation_id: str, title: str = "新对话", user_id: Optional[str] = None):
+def ensure_conversation(conversation_id: str, title: str = "新对话", user_id: str | None = None):
     """
     确保对话记录存在（不存在则创建）
 
@@ -372,7 +371,7 @@ def purge_orphan_conversations(dry_run: bool = False) -> dict:
 
 @router.post("")
 def create_conversation(
-    req: Optional[CreateConversationRequest] = None,
+    req: CreateConversationRequest | None = None,
     user: UserContext = Depends(get_current_user),
 ):
     """新建对话 (自动写入当前 user_id)."""
@@ -456,7 +455,7 @@ def delete_conversation(
             "DELETE FROM messages WHERE conversation_id = ?",
             (conversation_id,),
         )
-        cursor = conn.execute(
+        conn.execute(
             "DELETE FROM conversations WHERE id = ?",
             (conversation_id,),
         )

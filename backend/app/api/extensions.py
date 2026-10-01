@@ -10,7 +10,7 @@ import json
 import logging
 import sqlite3
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -104,7 +104,7 @@ def _ensure_extensions_table():
                 "(如 %s)。读侧已去重, 功能正常; 清理重复行后可自动建立约束。",
                 len(dup), ", ".join(str(r[0]) for r in dup[:3]),
             )
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
         conn.execute("""
             INSERT OR IGNORE INTO extensions
                 (id, name, description, type, config, enabled, status, created_at, updated_at)
@@ -240,7 +240,7 @@ def create_extension(
     不动存量)严格更差。
     """
     _ensure_extensions_table()
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     conn = _conn()
     try:
         # ⚠️ 必须与 list_enabled() 的去重键**完全一致**
@@ -330,7 +330,7 @@ def update_extension(
     if not updates:
         return {"ok": True, "updated": []}
 
-    updates["updated_at"] = datetime.now(timezone.utc).isoformat()
+    updates["updated_at"] = datetime.now(UTC).isoformat()
     set_clause = ", ".join(f"{k}=?" for k in updates.keys())
     conn = _conn()
     try:

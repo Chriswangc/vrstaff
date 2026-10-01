@@ -18,10 +18,9 @@
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock
-from langchain_core.documents import Document
 
 import pytest
-
+from langchain_core.documents import Document
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 if str(BACKEND_ROOT) not in sys.path:
@@ -120,8 +119,8 @@ def sample_long_text():
 # spec 用 shim 类: pydantic 校验(BaseRetriever/VectorStore/BaseChatModel 的
 # isinstance 检查)要求 mock 具备真实类型, 同时又需要 embed_documents 等
 # 额外方法供 chunking 测试复用 → 用一个实现全部抽象方法的最小子类做 spec
-from langchain_core.vectorstores import VectorStore
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+from langchain_core.vectorstores import VectorStore
 
 
 class _SpecVectorStore(VectorStore):

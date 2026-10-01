@@ -7,9 +7,7 @@
 ================================================================
 """
 
-import sqlite3
 
-import pytest
 
 
 class TestSeedPasswordSource:

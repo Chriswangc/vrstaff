@@ -35,11 +35,11 @@ LangChain/LangGraph 抽象映射:
   python -m app.learn.l1_langchain_basics.l1_02_lcel_basics
 """
 
-from typing import Iterator, Union
+from collections.abc import Iterator
+
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import Runnable
-
 
 # ============================================================
 # 工厂函数(在测试中可被 monkeypatch 替换为 mock_llm)
@@ -79,7 +79,7 @@ def run_chain(
     input_dict: dict,
     *,
     mode: str = "sync",
-) -> Union[str, Iterator[str]]:
+) -> str | Iterator[str]:
     """
     用 LCEL 链处理输入,支持 sync/stream 两种模式
 

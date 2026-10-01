@@ -16,7 +16,7 @@
 class NodeLabel:
     """
     节点类型常量
-    
+
     在 Cypher 查询中使用: MATCH (n:Product) WHERE n.name = '支付网关' RETURN n
     在 Python 驱动中使用: NodeLabel.PRODUCT
     """
@@ -34,7 +34,7 @@ class NodeLabel:
 class RelationType:
     """
     关系类型常量
-    
+
     命名规范: 动词大写 + 下划线分隔
     方向: (A)-[:RELATION]->(B) 表示 A 到 B 的关系
     """

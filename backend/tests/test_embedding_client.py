@@ -78,7 +78,10 @@ def test_embed_single_returns_first():
     import numpy as np
     from app.utils import embedding_client
     fake_model = MagicMock()
-    fake_model.encode.return_value = np.array([[0.1, 0.2, 0.3], [0.4, 0.5, 0.6]])
+    # ⚠️ 替身契约: encode 对每条输入返回一个向量 (1 输入 → 1 行)。
+    #   曾经固定返回 2 行, 靠 embed_texts 里 zip 的截断行为才"碰巧绿"——
+    #   zip 加 strict=True 后立即暴露 (替身必须与生产运行时契约一致, 约定 #14)。
+    fake_model.encode.return_value = np.array([[0.1, 0.2, 0.3]])
     embedding_client._EMBED_CACHE.clear()
     with patch.object(embedding_client, "_get_embedder", return_value=fake_model):
         v = embedding_client.embed_single("test")

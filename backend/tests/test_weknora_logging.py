@@ -18,6 +18,20 @@ from unittest.mock import MagicMock, patch
 import httpx
 
 
+class _FakeClient:
+    """替身 httpx.Client: post 透传给外部可控的 MagicMock (保留 call_args/call_count 语义)"""
+
+    def __init__(self, post_mock):
+        self.post = post_mock
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+
+
 def _settings(kb_ids: str):
     mock = MagicMock()
     mock.WEKNORA_ENABLED = True
@@ -35,7 +49,9 @@ class TestPerKbFailureIsReported:
         """
         from app.retrieval import weknora_client
 
-        with patch("app.retrieval.weknora_client.httpx.post") as mock_post:
+        mock_post = MagicMock()
+
+        with patch("app.retrieval.weknora_client.httpx.Client", return_value=_FakeClient(mock_post)):
             mock_post.side_effect = ConnectionError("kb.example.com:443 unreachable")
             with patch("app.retrieval.weknora_client.settings",
                        _settings("kb1")):
@@ -61,7 +77,8 @@ class TestPerKbFailureIsReported:
         kb2.json.return_value = {
             "data": [{"content": "ok", "knowledge_filename": "kb2.pdf", "score": 0.5}],
         }
-        with patch("app.retrieval.weknora_client.httpx.post") as mock_post:
+        mock_post = MagicMock()
+        with patch("app.retrieval.weknora_client.httpx.Client", return_value=_FakeClient(mock_post)):
             mock_post.side_effect = [kb1, kb2]
             with patch("app.retrieval.weknora_client.settings",
                        _settings("kb1,kb2")):
@@ -79,7 +96,9 @@ class TestPerKbFailureIsReported:
         """403 静默吞掉会让用户完全看不到问题 (key 配错时尤其致命)"""
         from app.retrieval import weknora_client
 
-        with patch("app.retrieval.weknora_client.httpx.post") as mock_post:
+        mock_post = MagicMock()
+
+        with patch("app.retrieval.weknora_client.httpx.Client", return_value=_FakeClient(mock_post)):
             resp = MagicMock()
             resp.raise_for_status.side_effect = httpx.HTTPStatusError(
                 "403 Forbidden", request=MagicMock(), response=MagicMock())
@@ -106,7 +125,9 @@ class TestFullOutageIsSummarised:
         """
         from app.retrieval import weknora_client
 
-        with patch("app.retrieval.weknora_client.httpx.post") as mock_post:
+        mock_post = MagicMock()
+
+        with patch("app.retrieval.weknora_client.httpx.Client", return_value=_FakeClient(mock_post)):
             mock_post.side_effect = ConnectionError("down")
             with patch("app.retrieval.weknora_client.settings",
                        _settings("kb1,kb2,kb3")):
@@ -127,7 +148,8 @@ class TestFullOutageIsSummarised:
         good = MagicMock()
         good.raise_for_status = MagicMock()
         good.json.return_value = {"data": [{"content": "ok", "score": 0.5}]}
-        with patch("app.retrieval.weknora_client.httpx.post") as mock_post:
+        mock_post = MagicMock()
+        with patch("app.retrieval.weknora_client.httpx.Client", return_value=_FakeClient(mock_post)):
             mock_post.side_effect = [bad, good]
             with patch("app.retrieval.weknora_client.settings",
                        _settings("kb1,kb2")):

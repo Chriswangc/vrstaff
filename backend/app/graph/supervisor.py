@@ -39,22 +39,21 @@ LangChain/LangGraph 抽象映射:
 """
 
 from langchain_core.messages import HumanMessage, SystemMessage
-from langgraph.graph import StateGraph, END
-from langgraph.checkpoint.base import BaseCheckpointSaver
-
 from langchain_core.tools import tool
+from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.graph import END, StateGraph
 
 from app.agents.base import BaseAgent
-from app.agents.intent import IntentRecognitionAgent
-from app.agents.entity import EntityExtractionAgent
-from app.agents.knowledge import KnowledgeAgent
 from app.agents.business import BusinessAgent
-from app.agents.troubleshoot import TroubleshootingAgent
 from app.agents.claim import ClaimAgent
-from app.agents.safety import SafetyComplianceAgent
+from app.agents.entity import EntityExtractionAgent
 from app.agents.fusion import AnswerFusionAgent
 from app.agents.general import GeneralConversationAgent
+from app.agents.intent import IntentRecognitionAgent
 from app.agents.judgment import tool_dispatch as judgment_dispatch
+from app.agents.knowledge import KnowledgeAgent
+from app.agents.safety import SafetyComplianceAgent
+from app.agents.troubleshoot import TroubleshootingAgent
 from app.domain.loader import get_profile
 from app.graph.state import AgentState
 from app.utils.llm import get_llm

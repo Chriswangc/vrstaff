@@ -224,7 +224,7 @@ def test_get_graph_for_visualization_with_permitted_empty():
     """get_graph_for_visualization with permitted_doc_ids=[] returns empty graph."""
     from app.kg import queries
     queries._driver = None
-    with patch.object(queries, "get_neo4j_driver") as mock_gd:
+    with patch.object(queries, "get_neo4j_driver"):
         out = queries.get_graph_for_visualization(permitted_doc_ids=[], user_id="u1")
     assert out == {"nodes": [], "edges": [], "stats": {"node_count": 0, "edge_count": 0}}
 

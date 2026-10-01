@@ -40,6 +40,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
 
 from app.agents.base import BaseAgent
+from app.agents.entity import ExtractedEntity
 from app.agents.judgment import intent as judgment_intent
 from app.config import settings
 from app.domain.loader import get_profile
@@ -61,6 +62,14 @@ class IntentResult(BaseModel):
     intent: str = Field(description="识别出的意图类别（取值须在当前 domain profile 声明的闭集内）")
     confidence: float = Field(default=0.0, description="置信度 0~1")
     reason: str = Field(default="", description="分类理由")
+    # ⭐ 合并调用 (2026-10-01): intent 与 entity 两次 LLM 调用输入完全相同
+    #   (最后一条 HumanMessage), 输出互不依赖 —— 合并成一次调用省 1-2s TTFT。
+    #   实体在这里只出**原始形态** {type, value}; 链接 (canonical/linked) 仍由
+    #   entity_extraction 节点完成 —— 只省一次 LLM 往返, 不省链接步骤。
+    entities: list[ExtractedEntity] = Field(
+        default_factory=list,
+        description="从用户消息中顺带抽取的关键实体，没有则留空数组",
+    )
 
 
 def _normalize_intent(value: str) -> str | None:
@@ -106,6 +115,15 @@ def _build_intent_prompt() -> str:
         lines += ["", "## 分类示例（体现判定依据）"]
         lines += [f"- {s}" for s in few_shots]
 
+    if p.entity_types:
+        # ⭐ 合并调用: 实体类型清单进同一个 prompt (一次调用同时出分类+实体)
+        lines += ["", "## 顺带抽取的实体"]
+        lines.append("在分类的同时，从用户消息中抽取关键实体（没有则留空数组）。实体类型：")
+        for et in p.entity_types:
+            lines.append(f"- {et.type}: {et.description}")
+        if p.entity_instructions:
+            lines += [p.entity_instructions]
+
     if p.intent_notes:
         lines += ["", "## 注意"]
         lines += [f"- {n}" for n in p.intent_notes]
@@ -116,6 +134,7 @@ def _build_intent_prompt() -> str:
         "必须调用系统提供的分类工具（IntentResult）上报分类结果，不要直接输出文本。",
         f"intent 只取下列合法值之一：{'、'.join(p.intent_ids)}；"
         "confidence 为 0~1 的小数，reason 用一句话说明判定依据。",
+        "entities 填抽取到的实体（type 须在上述实体类型清单内，value 为原文），没有则传空数组。",
     ]
     return "\n".join(lines)
 
@@ -275,11 +294,18 @@ class IntentRecognitionAgent(BaseAgent):
                 # ⚠️ confidence 必须回传: 前端思考面板要显示它,
                 # 判定层门控也读得到。丢了它, 面板上恒显示 0.0,
                 # 看起来像"模型没有把握", 实际日志里明明是 0.95。
+                #
+                # ⭐ 合并调用: 顺带产出的原始实体 + 标记 (entity 节点据此跳过
+                #   LLM 抽取, 只做归一化+链接; 失败分支不置标记 → 照常兜底)
                 return {
                     "intent": intent,
                     "intent_confidence": confidence,
                     "intent_source": "deepseek",
                     "intent_probabilities": {},
+                    "entities": [
+                        {"type": e.type, "value": e.value} for e in result.entities
+                    ],
+                    "entities_from_intent": True,
                 }
         except Exception as e:
             self.log(f"结构化输出异常, 降级 json.loads: {type(e).__name__}: {e}")

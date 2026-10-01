@@ -28,14 +28,13 @@
 """
 
 import logging
-from typing import Optional
 
 from langchain_core.messages import HumanMessage, ToolMessage
 from langgraph.errors import GraphRecursionError
 from langgraph.prebuilt import create_react_agent
 
-from app.agents.diagnostic_tools import build_diagnostic_tools
 from app.agents.diagnostic_prompt import DIAGNOSTIC_SYSTEM_PROMPT
+from app.agents.diagnostic_tools import build_diagnostic_tools
 from app.utils.llm import get_llm
 
 logger = logging.getLogger(__name__)
@@ -76,9 +75,9 @@ class DiagnosticAgent:
         self.max_rounds = max_rounds
         self.permitted_doc_ids = permitted_doc_ids
         self.rounds_used = 0
-        self.report: Optional[str] = None
+        self.report: str | None = None
         self.waiting_for_user = False
-        self.last_assistant_message: Optional[str] = None
+        self.last_assistant_message: str | None = None
         self._memory_text: str = ""  # 待入库的诊断全文
         self._chat_history: list = []  # 多轮对话历史
 

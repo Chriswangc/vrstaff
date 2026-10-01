@@ -39,7 +39,9 @@ LangChain/LangGraph 抽象映射:
   python -m app.learn.l4_advanced.l4_01_agentic_rag
 """
 
-from typing import TypedDict, Annotated, Sequence, List as ListType
+from collections.abc import Sequence
+from typing import Annotated, TypedDict
+
 from langchain_core.messages import BaseMessage
 from langgraph.graph import END, StateGraph
 from langgraph.graph.message import add_messages
@@ -49,9 +51,9 @@ class AgenticRAGState(TypedDict):
     """Agentic RAG 状态"""
     messages: Annotated[Sequence[BaseMessage], add_messages]
     original_query: str
-    query_rewrites: ListType[str]
-    retrieval_history: ListType[dict]  # 每次检索的结果
-    relevance_grades: ListType[float]  # 每次检索的相关性评分
+    query_rewrites: list[str]
+    retrieval_history: list[dict]  # 每次检索的结果
+    relevance_grades: list[float]  # 每次检索的相关性评分
     final_answer: str
 
 
@@ -142,7 +144,7 @@ if __name__ == "__main__":
     print("=" * 60)
 
     result = run_agentic_rag("支付回调延迟完整排查")
-    print(f"\n[1] Query 改写链:")
+    print("\n[1] Query 改写链:")
     for q in result["query_rewrites"]:
         print(f"  - {q}")
     print(f"\n[2] 检索历史: {len(result['retrieval_history'])} 次")

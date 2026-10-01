@@ -26,11 +26,11 @@ LangChain/LangGraph 抽象映射:
 """
 
 from langchain_core.messages import HumanMessage, SystemMessage
+
 from app.agents.base import BaseAgent
 from app.graph.state import AgentState
-from app.utils.llm import get_llm
 from app.retrieval.graph_rag import grounded_retrieve
-
+from app.utils.llm import get_llm
 
 KNOWLEDGE_SYSTEM_PROMPT = """你是企业内部知识管家，负责解答内部系统的功能、配置、文档相关查询。
 
@@ -77,7 +77,6 @@ def _run_knowledge_sync(state: AgentState) -> dict:
 
     # 复用模块级导入 (get_llm / grounded_retrieve): 函数内重复延迟导入
     # 会遮蔽模块属性, 导致测试 patch.object(kn_mod, ...) 失效
-    log_prefix = "KnowledgeAgent"
     retrieval = grounded_retrieve(
         question=user_message,
         linked_entities=entities,

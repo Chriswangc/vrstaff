@@ -12,7 +12,6 @@
 ================================================================
 """
 
-import pytest
 from pydantic import BaseModel
 
 
@@ -43,12 +42,11 @@ class TestParseIntent:
 
     def test_returns_intent_result_instance(self, mock_llm):
         """RED → GREEN: 应返回 IntentResult 实例"""
-        from app.learn.l1_langchain_basics.l1_03_pydantic_parser import (
-            parse_intent,
-            IntentResult,
-        )
-
         import app.learn.l1_langchain_basics.l1_03_pydantic_parser as module
+        from app.learn.l1_langchain_basics.l1_03_pydantic_parser import (
+            IntentResult,
+            parse_intent,
+        )
         module.get_chat_model = lambda: mock_llm
 
         result = parse_intent("支付网关有什么功能?")
@@ -56,11 +54,10 @@ class TestParseIntent:
 
     def test_extracts_intent_field(self, mock_llm):
         """应能正确解析 intent 字段"""
+        import app.learn.l1_langchain_basics.l1_03_pydantic_parser as module
         from app.learn.l1_langchain_basics.l1_03_pydantic_parser import (
             parse_intent,
         )
-
-        import app.learn.l1_langchain_basics.l1_03_pydantic_parser as module
         module.get_chat_model = lambda: mock_llm
 
         result = parse_intent("测试问题")
@@ -70,10 +67,9 @@ class TestParseIntent:
     def test_returns_fallback_on_parse_failure(self, mock_llm):
         """LLM 输出无法解析时,应返回兜底 IntentResult"""
         from app.learn.l1_langchain_basics.l1_03_pydantic_parser import (
-            parse_intent,
             IntentResult,
+            parse_intent,
         )
-
         from langchain_core.messages import AIMessage
         mock_llm.invoke.return_value = AIMessage(content="这不是合法 JSON")
 

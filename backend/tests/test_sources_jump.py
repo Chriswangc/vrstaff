@@ -48,9 +48,11 @@ def test_chunk_id_to_doc_id(chunk_id, expected_doc_id):
 def test_vector_path_carries_doc_id_and_doc_name():
     """graph_rag 向量路必须透传 doc_id/doc_name (否则下游无从跳转)"""
     import inspect
+
     from app.retrieval import graph_rag
 
-    src = inspect.getsource(graph_rag.hybrid_retrieve)
+    # ⭐ 并发化后透传逻辑在 _recall_vector worker 里 (2026-10-01)
+    src = inspect.getsource(graph_rag._recall_vector)
     # 透传字段必须真的写进结果 dict
     assert '"doc_id"' in src, "向量路未透传 doc_id"
     assert '"doc_name"' in src, "向量路未透传 doc_name"
@@ -60,9 +62,11 @@ def test_vector_path_carries_doc_id_and_doc_name():
 def test_bm25_path_carries_doc_id():
     """BM25 路也按同口径透传 doc_id (否则命中导入文档时跳不动)"""
     import inspect
+
     from app.retrieval import graph_rag
 
-    src = inspect.getsource(graph_rag.hybrid_retrieve)
+    # ⭐ 并发化后 BM25 透传逻辑在 _recall_bm25 worker 里 (2026-10-01)
+    src = inspect.getsource(graph_rag._recall_bm25)
     assert '"source": "bm25"' in src
 
 
@@ -82,8 +86,8 @@ def test_resolve_doc_names_unknown_id_returns_empty_dict(monkeypatch):
     空串会被调用方的 `name or fallback` 链当成有效值, 于是标题
     永久退化成 "bm25" 而永远走不到 fallback。
     """
-    from app.api import chat as chat_mod
     import app.ingestion.ingest as ingest_mod
+    from app.api import chat as chat_mod
 
     monkeypatch.setattr(
         ingest_mod, "list_documents",
@@ -97,8 +101,8 @@ def test_resolve_doc_names_unknown_id_returns_empty_dict(monkeypatch):
 
 
 def test_resolve_doc_names_finds_real_doc(monkeypatch):
-    from app.api import chat as chat_mod
     import app.ingestion.ingest as ingest_mod
+    from app.api import chat as chat_mod
 
     monkeypatch.setattr(
         ingest_mod, "list_documents",
@@ -115,8 +119,8 @@ def test_resolve_doc_names_degrades_on_error(monkeypatch):
     ⚠️ list_documents 抛异常必须静默降级, 不能让整个 SSE 流挂掉
     (约定 #14: 文件名只是展示, 部分可用优于整体不可用)。
     """
-    from app.api import chat as chat_mod
     import app.ingestion.ingest as ingest_mod
+    from app.api import chat as chat_mod
 
     def _boom():
         raise RuntimeError("db down")
@@ -129,8 +133,8 @@ def test_resolve_doc_names_degrades_on_error(monkeypatch):
 
 def test_resolve_doc_names_dedupes_queries(monkeypatch):
     """重复 id 只查一次 (来源面板 5 条常来自同一份文档)"""
-    from app.api import chat as chat_mod
     import app.ingestion.ingest as ingest_mod
+    from app.api import chat as chat_mod
 
     calls = {"n": 0}
 
@@ -184,6 +188,7 @@ def test_sources_score_never_none():
 def test_sources_payload_includes_doc_id_key():
     """sources 事件必须带 doc_id 字段 (前端按它决定能否跳转)"""
     import inspect
+
     from app.api import chat as chat_mod
 
     src = inspect.getsource(chat_mod._stream_response)

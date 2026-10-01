@@ -8,7 +8,6 @@ triggering "unterminated here-document" warnings.
 """
 
 import os
-import sys
 
 try:
     from neo4j import GraphDatabase

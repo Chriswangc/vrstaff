@@ -12,9 +12,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 # _parse_mcp_result
 # ============================================================
 
-def test_parse_mcp_result_dict_items():
-    pass
-
 def _mcp_installed():
     try:
         import mcp  # noqa
@@ -22,7 +19,15 @@ def _mcp_installed():
     except ImportError:
         return False
 
-    # 模拟 CallToolResult (dict 形式)
+
+def test_parse_mcp_result_dict_items():
+    """content items 是 dict 形式 (原始 JSON 响应) → 带 mime 键.
+
+    ⚠️ 本测试曾整体丢失: 函数体只剩 pass, 断言被误粘进 _mcp_installed 的
+    return 之后成为不可达死代码 —— 测试恒绿但什么都没测 (F821 才暴露)。
+    """
+    from app.retrieval.mcp_client import _parse_mcp_result
+
     result = {
         "content": [
             {"type": "text", "text": "first result", "name": "Doc1", "mimeType": "text/plain"},
@@ -41,12 +46,6 @@ def _mcp_installed():
 def test_parse_mcp_result_object_items():
     """content items 是带 .text/.name 属性的对象."""
     from app.retrieval.mcp_client import _parse_mcp_result
-
-    try:
-        import mcp  # noqa
-        return True
-    except ImportError:
-        return False
 
     c1 = MagicMock()
     c1.text = "via object"
@@ -68,24 +67,12 @@ def test_parse_mcp_result_object_items():
 def test_parse_mcp_result_empty_content():
     from app.retrieval.mcp_client import _parse_mcp_result
 
-    try:
-        import mcp  # noqa
-        return True
-    except ImportError:
-        return False
-
     result = {"content": []}
     assert _parse_mcp_result(result) == []
 
 
 def test_parse_mcp_result_fallback_to_str():
     from app.retrieval.mcp_client import _parse_mcp_result
-
-    try:
-        import mcp  # noqa
-        return True
-    except ImportError:
-        return False
 
     # 既不是 dict 也没有 .text/.name
     result = {"content": [42]}

@@ -32,11 +32,12 @@ LangChain/LangGraph 抽象映射:
   python -m app.learn.l3_single_agent.l3_03_plan_and_solve
 """
 
-from typing import TypedDict, Annotated, Sequence
+from collections.abc import Sequence
+from typing import Annotated, TypedDict
+
 from langchain_core.messages import BaseMessage
 from langgraph.graph import END, StateGraph
 from langgraph.graph.message import add_messages
-
 
 # ============================================================
 # State 定义
@@ -62,9 +63,9 @@ def plan_node(state: PlanSolveState) -> dict:
     task = state["task"]
     plan = [
         f"步骤 1:理解任务 '{task}' 的目标",
-        f"步骤 2:查询相关知识/工具调用",
-        f"步骤 3:执行并收集结果",
-        f"步骤 4:验证结果是否满足目标",
+        "步骤 2:查询相关知识/工具调用",
+        "步骤 3:执行并收集结果",
+        "步骤 4:验证结果是否满足目标",
     ]
     return {
         "plan": plan,
@@ -167,12 +168,12 @@ if __name__ == "__main__":
     print("=" * 60)
 
     result = run_plan_solve("申请生产数据库查询权限")
-    print(f"\n[1] Plan:")
-    for i, step in enumerate(result["plan"], 1):
+    print("\n[1] Plan:")
+    for step in result["plan"]:
         print(f"  {step}")
 
-    print(f"\n[2] Step Results:")
-    for i, sr in enumerate(result["step_results"], 1):
+    print("\n[2] Step Results:")
+    for sr in result["step_results"]:
         print(f"  {sr}")
 
     print(f"\n[3] Verify Status: {result['verify_status']}")

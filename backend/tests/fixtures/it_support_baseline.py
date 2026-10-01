@@ -169,6 +169,11 @@ ENTITY_TYPES = (
 # 注: 末两行用的是 IntentResult / "下列合法值" 而非旧版的 report_intent /
 #     "六个合法值" —— 那是本次重构**之前**就已修复的 tool-calling 措辞问题
 #     (见 tests/test_structured_output_fallback.py), 属既有工作区状态。
+# 2026-10-01 变更 (性能深度包 C1): intent+entity 合并为一次 LLM 调用 ——
+#   两次调用的输入完全相同, 合并省 1-2s TTFT。prompt 因此新增
+#   "## 顺带抽取的实体"小节 + entities 输出说明; 意图分类的措辞
+#   (意图清单/边界/示例/注意/「必须调用 IntentResult 工具」指令) 逐字未动。
+#   按 #20: 改 LLM 基线后 judgment_bench 需重跑, 详见变更说明。
 INTENT_SYSTEM_PROMPT = """你是一个企业内部知识库助手的意图识别专家。分析用户消息，判断其意图类别。
 
 ## 意图类别
@@ -195,6 +200,15 @@ INTENT_SYSTEM_PROMPT = """你是一个企业内部知识库助手的意图识别
 - "转人工，机器人解决不了" → 明确要求转人工 → transfer
 - "你好" → 问候语 → general
 
+## 顺带抽取的实体
+在分类的同时，从用户消息中抽取关键实体（没有则留空数组）。实体类型：
+- system: 内部系统/服务名称（如"订单中心"、"支付网关"、"用户中心"、"数据平台"）
+- feature: 系统功能模块（如"支付回调"、"订单状态机"、"权限校验"、"灰度发布"）
+- error_code: 错误码（如"ERR-SYS5001"、"ERR-DB3002"、"ERR-AUTH1001"）
+- policy: 运维制度/流程（如"发布管理制度"、"值班制度"、"权限申请流程"）
+- department: 技术团队（如"研发部"、"运维部"、"DBA 组"）
+- ticket: 工单相关（如"工单"、"TKT-2024001"、"工单进度"）
+
 ## 注意
 - 涉及错误码（ERR-XXXX）一定是 troubleshoot
 - 涉及工单（提交/进度/催办/TKT-编号）一定是 claim
@@ -204,7 +218,9 @@ INTENT_SYSTEM_PROMPT = """你是一个企业内部知识库助手的意图识别
 
 ## 输出
 必须调用系统提供的分类工具（IntentResult）上报分类结果，不要直接输出文本。
-intent 只取下列合法值之一：knowledge、business、troubleshoot、claim、transfer、general；confidence 为 0~1 的小数，reason 用一句话说明判定依据。"""
+intent 只取下列合法值之一：knowledge、business、troubleshoot、claim、transfer、general；confidence 为 0~1 的小数，reason 用一句话说明判定依据。
+entities 填抽取到的实体（type 须在上述实体类型清单内，value 为原文），没有则传空数组。"""
+
 
 # ---- agents/entity.py 的实体抽取 prompt：逐字节锚点 ----
 # ⚠️ 同样按原文冻结（描述行 + 结尾的"## 注意"三条），避免换措辞影响抽取。

@@ -28,13 +28,12 @@
 import functools
 import json
 import re
-from typing import List
 
 from langchain_core.tools import StructuredTool, tool
 from pydantic import BaseModel, Field
 
-from app.utils.code_search import search_code as _search_code, read_file_lines as _read_file_lines
-
+from app.utils.code_search import read_file_lines as _read_file_lines
+from app.utils.code_search import search_code as _search_code
 
 # ============================================================
 # 自主执行工具（Agent 直接调用）

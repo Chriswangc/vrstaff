@@ -266,6 +266,32 @@ def resolve_llm_config(
 # Public API (Seam)
 # ============================================================
 
+# ============================================================
+# 实例缓存 (连接池复用)
+# ============================================================
+# 每次新建 ChatOpenAI 意味着每实例独享一个 httpx 连接池 → 一次对话请求内
+# 4-6 次 LLM 调用互不复用 TCP/TLS, 每次重新握手 ~100-300ms 全部计入 TTFT。
+# 缓存按「解析后配置」键控: env/预设变更自然产生新键, 不会拿到过期实例;
+# ChatOpenAI/ChatAnthropic 线程安全, bind_tools/with_structured_output
+# 返回新包装对象而不改底层实例, 复用是安全的。
+# 测试隔离: conftest._reset_app_modules 每测试清空 app.* 模块 → 缓存随之重建。
+_LLM_INSTANCE_CACHE: dict[tuple, BaseChatModel] = {}
+
+
+def _llm_cache_key(cfg: ResolvedLLM) -> tuple:
+    """缓存键 = resolve_llm_config 的全部输出维度 (少一个维度就可能串味)"""
+    return (
+        cfg.provider, cfg.protocol, cfg.base_url, cfg.api_key,
+        cfg.model, cfg.temperature, cfg.max_tokens,
+    )
+
+
+def clear_llm_cache() -> int:
+    """清空 LLM 实例缓存 (换配置/测试用), 返回清除的实例数"""
+    n = len(_LLM_INSTANCE_CACHE)
+    _LLM_INSTANCE_CACHE.clear()
+    return n
+
 
 def get_llm(
     model: str | None = None,
@@ -313,9 +339,18 @@ def get_llm(
             f"  若只是想搭链子/验 Runnable 协议而不调模型, 请显式注入占位 key。"
         )
 
+    # 同配置复用同一实例 (连接池复用); 不同配置/配置变更 → 新键 → 新实例
+    key = _llm_cache_key(cfg)
+    cached = _LLM_INSTANCE_CACHE.get(key)
+    if cached is not None:
+        return cached
+
     if cfg.protocol == "anthropic":
-        return _build_anthropic(cfg)
-    return _build_openai(cfg)
+        llm = _build_anthropic(cfg)
+    else:
+        llm = _build_openai(cfg)
+    _LLM_INSTANCE_CACHE[key] = llm
+    return llm
 
 
 def structured_output_kwargs() -> dict:

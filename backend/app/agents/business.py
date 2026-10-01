@@ -13,11 +13,11 @@
 """
 
 from langchain_core.messages import HumanMessage, SystemMessage
+
 from app.agents.base import BaseAgent
 from app.graph.state import AgentState
-from app.utils.llm import get_llm
 from app.retrieval.graph_rag import grounded_retrieve
-
+from app.utils.llm import get_llm
 
 BUSINESS_SYSTEM_PROMPT = """你是企业业务专家，负责解答内部业务流程和规则相关问题。
 

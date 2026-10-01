@@ -12,8 +12,6 @@ RBAC 角色 → 权限聚合
 ================================================================
 """
 
-from typing import List, Set
-
 
 # 系统角色权限矩阵 (SPEC 1.3 节种子数据)
 _SYSTEM_ROLE_PERMS: dict = {
@@ -48,14 +46,14 @@ _SYSTEM_ROLE_PERMS: dict = {
 }
 
 
-def get_user_permissions(user_roles: List[str]) -> Set[str]:
+def get_user_permissions(user_roles: list[str]) -> set[str]:
     """聚合用户所有角色的权限码, 返回 set (并集)."""
-    perms: Set[str] = set()
+    perms: set[str] = set()
     for role in user_roles or []:
         perms.update(_SYSTEM_ROLE_PERMS.get(role, set()))
     return perms
 
 
-def has_permission(user_roles: List[str], code: str) -> bool:
+def has_permission(user_roles: list[str], code: str) -> bool:
     """检查用户角色是否包含指定权限码."""
     return code in get_user_permissions(user_roles)

@@ -18,9 +18,8 @@
 
 import io
 
-from pypdf import PdfReader
 from docx import Document as DocxDocument
-
+from pypdf import PdfReader
 
 # 支持的文件类型（扩展名 → 类型标识）
 SUPPORTED_TYPES = {

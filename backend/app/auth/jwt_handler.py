@@ -18,9 +18,9 @@ JWT 签发 / 验证（HS256, access 2h + refresh 30d）
 import os
 import time
 from functools import lru_cache
-from typing import List, Dict, Any
+from typing import Any
 
-from jose import jwt, JWTError
+from jose import JWTError, jwt
 
 # 2h access token, 30d refresh token (Demo 简化策略)
 ACCESS_TOKEN_EXPIRE_SECONDS = 2 * 60 * 60
@@ -68,7 +68,7 @@ def _get_secret_key() -> str:
     return secret
 
 
-def issue_access_token(user_id: str, username: str, roles: List[str]) -> str:
+def issue_access_token(user_id: str, username: str, roles: list[str]) -> str:
     """签发 access token (2h 过期)."""
     now = int(time.time())
     payload = {
@@ -95,7 +95,7 @@ def issue_refresh_token(user_id: str, username: str) -> str:
     return jwt.encode(payload, _get_secret_key(), algorithm=ALGORITHM)
 
 
-def decode_token(token: str) -> Dict[str, Any]:
+def decode_token(token: str) -> dict[str, Any]:
     """解码 JWT, 返回 payload dict. 非法/过期抛 JWTError."""
     if not token:
         raise JWTError("empty token")

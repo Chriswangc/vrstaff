@@ -12,8 +12,7 @@
 ================================================================
 """
 
-import pytest
-from langchain_core.tools import BaseTool, Tool
+from langchain_core.tools import BaseTool
 
 
 class TestBuildToolRegistry:

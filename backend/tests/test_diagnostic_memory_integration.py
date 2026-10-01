@@ -12,8 +12,9 @@ T7 验证场景:
 
 import os
 import sys
+from unittest.mock import MagicMock, patch
+
 import pytest
-from unittest.mock import patch, MagicMock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -23,8 +24,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 @pytest.fixture(autouse=True)
 def isolate_external_services(monkeypatch):
     """每个测试前 patch ChromaDB/Neo4j 客户端函数"""
-    from app.retrieval import chroma_store
     from app.kg import queries
+    from app.retrieval import chroma_store
     # 直接修改模块属性（影响后续 from X import Y）
     monkeypatch.setattr(chroma_store, "get_chroma_store", lambda: MagicMock())
     monkeypatch.setattr(queries, "get_neo4j_driver", lambda: MagicMock())
@@ -193,10 +194,9 @@ def test_diagnosis_scope_is_forwarded_to_the_agent(monkeypatch):
     零权限用户因此拿到全量语料, 且结果被逐字拼进用户可见答案。
     替身能接受新参数 ≠ 生产真的传了, 所以必须在这里显式断言。
     """
-    from langchain_core.messages import HumanMessage
-
     from app.agents.diagnostic import DiagnosticAgent
     from app.agents.troubleshoot import TroubleshootingAgent
+    from langchain_core.messages import HumanMessage
 
     agent = TroubleshootingAgent()
 

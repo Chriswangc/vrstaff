@@ -34,7 +34,9 @@ LangChain/LangGraph 抽象映射:
   python -m app.learn.l3_single_agent.l3_04_self_reflect
 """
 
-from typing import TypedDict, Annotated, Sequence
+from collections.abc import Sequence
+from typing import Annotated, TypedDict
+
 from langchain_core.messages import BaseMessage
 from langgraph.graph import END, StateGraph
 from langgraph.graph.message import add_messages
@@ -158,10 +160,10 @@ if __name__ == "__main__":
     print("L3.04 Self-Reflect 演示")
     print("=" * 60)
     result = run_self_reflect("复杂错误码 ERR-DB3002 排查", max_revisions=2)
-    print(f"\n[1] Draft 多版本:")
+    print("\n[1] Draft 多版本:")
     for d in result["draft"]:
         print(f"  {d}")
-    print(f"\n[2] Reflections:")
+    print("\n[2] Reflections:")
     for r in result["reflections"]:
         print(f"  {r}")
     print(f"\n[3] Final: {result['final']}")

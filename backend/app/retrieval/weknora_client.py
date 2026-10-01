@@ -23,12 +23,24 @@
 """
 
 import logging
+from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 
 from app.config import settings
+from app.retrieval.custom_api_client import _validate_url
 
 logger = logging.getLogger(__name__)
+
+
+def _assert_safe_base_url(base_url: str) -> None:
+    """
+    SSRF 防护 (与 mcp_client/custom_api_client 的 P0-04 同源):
+    base_url 是管理员配置, 但配置错误(粘贴了内网地址/云元数据)不该静默放行
+    —— 与上面 API Key 校验同类: 配置错误大声抛, 而不是发出 N 个请求后降级。
+    VRSTAFF_ALLOW_PRIVATE_NETWORK=true 时放宽 (开发联调, 本机 WeKnora 用)。
+    """
+    _validate_url(base_url)
 
 
 def search_weknora(
@@ -36,7 +48,7 @@ def search_weknora(
     match_count: int = 5,
     vector_threshold: float = 0.3,
     keyword_threshold: float = 0.2,
-    timeout: float = 30.0,
+    timeout: float | None = None,
 ) -> list[dict]:
     """
     在配置的所有 WeKnora 知识库中搜索，返回统一格式的结果列表
@@ -46,7 +58,7 @@ def search_weknora(
         match_count: 每个 KB 返回的最多结果数
         vector_threshold: 向量相似度阈值（探索发现默认 0.7 太严）
         keyword_threshold: 关键词匹配阈值
-        timeout: HTTP 请求超时（秒）
+        timeout: HTTP 请求超时（秒）; None = 取 settings.WEKNORA_TIMEOUT
 
     返回:
         [{"source": "weknora", "content": ..., "knowledge_filename": ...,
@@ -69,12 +81,22 @@ def search_weknora(
     if not kb_ids:
         return []
 
-    headers = {'X-API-Key': settings.WEKNORA_API_KEY}
-    all_results: list[dict] = []
-    failed_kbs: list[str] = []
+    base_url = settings.WEKNORA_BASE_URL
+    # SSRF 防护 (P0-04 同源, 复用 custom_api_client._validate_url):
+    # 仅允许 http/https, 拒绝回环/私有/link-local/云元数据地址。
+    # base_url 是管理员配置, 但配置错误不该静默放行 —— 与上面 API Key
+    # 校验同类: 配置错误大声抛。VRSTAFF_ALLOW_PRIVATE_NETWORK=true 放宽(联调用)。
+    _validate_url(base_url)
 
-    for kb_id in kb_ids:
-        url = f'{settings.WEKNORA_BASE_URL}/knowledge-bases/{kb_id}/hybrid-search'
+    headers = {'X-API-Key': settings.WEKNORA_API_KEY}
+    # 缺省超时走 settings (启动期可调, 不再硬编码 30s); 显式传参优先
+    effective_timeout = settings.WEKNORA_TIMEOUT if timeout is None else timeout
+
+    def _fetch_kb(kb_id: str, client: httpx.Client):
+        """单个 KB 的检索 (异常不外抛, 打包返回给主线程统一登记)"""
+        url = f'{base_url}/knowledge-bases/{kb_id}/hybrid-search'
+        # 逐 KB 复核完整 URL (防 kb_id 异常字符改写请求路径); 失败按 KB 级降级
+        _validate_url(url)
         payload = {
             'query_text': query,
             'match_count': match_count,
@@ -82,26 +104,44 @@ def search_weknora(
             'keyword_threshold': keyword_threshold,
         }
         try:
-            resp = httpx.post(url, json=payload, headers=headers, timeout=timeout)
+            resp = client.post(url, json=payload, headers=headers)
             resp.raise_for_status()
             data = resp.json().get('data') or []
         except Exception as e:
-            # 降级: 单个 kb 挂掉不影响其余 (约定 #14), 但必须留下记录。
-            # 原来用 print, 且没有汇总 —— 全部 kb 挂掉时接口照常返回空,
-            # graph_rag 只会看到"weknora 无结果"而分不清是没命中还是全挂了。
-            failed_kbs.append(kb_id)
-            logger.warning("[weknora] 知识库 %s 检索失败: %s: %s",
-                           kb_id, type(e).__name__, e)
-            continue
+            return kb_id, e
 
+        chunks = []
         for chunk in data:
-            all_results.append({
+            chunks.append({
                 'source': 'weknora',
                 'content': chunk.get('matched_content') or chunk.get('content', ''),
                 'knowledge_filename': chunk.get('knowledge_filename', ''),
                 'knowledge_description': chunk.get('knowledge_description', ''),
                 'score': chunk.get('score', 0.0),
             })
+        return kb_id, chunks
+
+    all_results: list[dict] = []
+    failed_kbs: list[str] = []
+
+    # ⚠️ 多 KB 必须并发: 串行时最坏 len(kb_ids)×timeout 全部叠加在检索路内
+    #   (3 KB × 30s = 90s 计入 TTFT); 并发后总耗时 ≈ 最慢单 KB。
+    #   逐 KB 降级语义不变: 失败的 KB 记入 failed_kbs 并告警, 不拖垮其余。
+    # follow_redirects=False: 重定向可把校验过的 URL 带去任意主机 (SSRF 绕过)
+    with httpx.Client(timeout=effective_timeout, follow_redirects=False) as client:
+        with ThreadPoolExecutor(max_workers=len(kb_ids)) as pool:
+            futures = [pool.submit(_fetch_kb, kb_id, client) for kb_id in kb_ids]
+            for fut in futures:
+                kb_id, result = fut.result()
+                if isinstance(result, Exception):
+                    # 降级: 单个 kb 挂掉不影响其余 (约定 #14), 但必须留下记录。
+                    # 原来用 print, 且没有汇总 —— 全部 kb 挂掉时接口照常返回空,
+                    # graph_rag 只会看到"weknora 无结果"而分不清是没命中还是全挂了。
+                    failed_kbs.append(kb_id)
+                    logger.warning("[weknora] 知识库 %s 检索失败: %s: %s",
+                                   kb_id, type(result).__name__, result)
+                    continue
+                all_results.extend(result)
 
     # 整批汇总: 全部 kb 都挂 → 这路检索等于不存在, 答案质量已经下降,
     # 但函数照常返回空列表, 上游只能看到"weknora 无结果"。必须说清楚。

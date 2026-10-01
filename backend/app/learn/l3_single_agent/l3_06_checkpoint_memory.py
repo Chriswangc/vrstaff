@@ -37,12 +37,13 @@ LangChain/LangGraph 抽象映射:
   python -m app.learn.l3_single_agent.l3_06_checkpoint_memory
 """
 
-from typing import TypedDict, Annotated, Sequence
+from collections.abc import Sequence
+from typing import Annotated, TypedDict
+
 from langchain_core.messages import BaseMessage, HumanMessage
+from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, StateGraph
 from langgraph.graph.message import add_messages
-from langgraph.checkpoint.memory import MemorySaver
-
 
 # ============================================================
 # State 定义
@@ -156,6 +157,6 @@ if __name__ == "__main__":
     print("  - 生产实践:SqliteSaver + thread_id 命名规范")
 
     result = resume_thread("demo-thread", {"messages": [HumanMessage(content="开始")]})
-    print(f"\n[5] 演示运行结果:")
+    print("\n[5] 演示运行结果:")
     print(f"  iteration_count = {result['state_snapshot']['iteration_count']}")
     print(f"  next_node = {result['state_snapshot']['next_node']}")

@@ -8,10 +8,8 @@
 
 import os
 import sys
-import time
-import tempfile
+
 import pytest
-from unittest.mock import patch, MagicMock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -75,7 +73,7 @@ def test_password_min_length():
 
 def test_issue_and_decode_access_token():
     """签发 access_token 后能解出 payload, 含 user_id/roles/exp"""
-    from app.auth.jwt_handler import issue_access_token, decode_token
+    from app.auth.jwt_handler import decode_token, issue_access_token
     token = issue_access_token(user_id="user_abc", username="alice", roles=["editor"])
     payload = decode_token(token)
     assert payload["user_id"] == "user_abc"
@@ -102,7 +100,7 @@ def decode_token_safe(token):
 def test_decode_invalid_token_raises():
     """非法 token 必须抛异常 (不静默放行)"""
     from app.auth.jwt_handler import decode_token
-    with pytest.raises(Exception):
+    with pytest.raises(Exception):  # noqa: B017 — 故意宽匹配: 任何解析失败都必须炸
         decode_token("this.is.not.a.jwt")
 
 

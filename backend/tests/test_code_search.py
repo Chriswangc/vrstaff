@@ -7,20 +7,19 @@
 
 import os
 import sys
-import pytest
 import tempfile
 from pathlib import Path
-from unittest.mock import patch, MagicMock
+
+import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from app.utils.code_search import (
-    is_ripgrep_available,
-    search_code,
-    read_file_lines,
     _infer_match_type,
+    is_ripgrep_available,
+    read_file_lines,
+    search_code,
 )
-
 
 # ============================================================
 # T1.1 is_ripgrep_available

@@ -32,11 +32,9 @@ LangChain/LangGraph 抽象映射:
   python -m app.learn.l3_single_agent.l3_05_tool_engineering
 """
 
-from typing import Literal, Optional
 
 from langchain_core.tools import Tool, tool
 from pydantic import BaseModel, Field
-
 
 # ============================================================
 # Pydantic Schemas(参数结构)

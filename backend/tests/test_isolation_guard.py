@@ -27,8 +27,6 @@ import os
 import sqlite3
 from pathlib import Path
 
-import pytest
-
 
 def _live_settings():
     """取**当前 sys.modules 里的** settings 实例。

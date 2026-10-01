@@ -1,6 +1,8 @@
 """app/main.py 单元测试 — lifespan + health_check + route 注册."""
-import os, sys, pytest
+import os
+import sys
 from unittest.mock import MagicMock, patch
+
 from fastapi.testclient import TestClient
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))

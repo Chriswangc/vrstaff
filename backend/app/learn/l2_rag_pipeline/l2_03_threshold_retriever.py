@@ -31,12 +31,10 @@ LangChain/LangGraph 抽象映射:
   python -m app.learn.l2_rag_pipeline.l2_03_threshold_retriever
 """
 
-from typing import Any, List, Optional
 
 from langchain_core.callbacks import CallbackManagerForRetrieverRun
 from langchain_core.documents import Document
 from langchain_core.retrievers import BaseRetriever
-
 
 # ============================================================
 # Public API(Seam 1: ThresholdRetriever)
@@ -60,8 +58,8 @@ class ThresholdRetriever(BaseRetriever):
         self,
         query: str,
         *,
-        run_manager: Optional[CallbackManagerForRetrieverRun] = None,
-    ) -> List[Document]:
+        run_manager: CallbackManagerForRetrieverRun | None = None,
+    ) -> list[Document]:
         """
         调用 inner 检索后,过滤低分文档
 

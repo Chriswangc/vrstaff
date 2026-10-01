@@ -156,7 +156,7 @@ def test_hybrid_retrieve_invokes_three_paths():
     with patch.object(graph_rag, "get_chroma_store", return_value=fake_chroma), \
          patch.object(graph_rag, "get_bm25", return_value=MagicMock()), \
          patch.object(graph_rag, "search_weknora", return_value=[]), \
-         patch.object(graph_rag, "get_entity_neighbors", return_value=[]):
+         patch.object(graph_rag, "get_entity_neighbors_batch", return_value={}):
         out = graph_rag.hybrid_retrieve("q", [], permitted_doc_ids=None)
     assert "merged" in out
     assert "vector_results" in out
@@ -177,7 +177,7 @@ def test_hybrid_retrieve_with_permission_filter():
     with patch.object(graph_rag, "get_chroma_store", return_value=fake_chroma), \
          patch.object(graph_rag, "get_bm25", return_value=MagicMock()), \
          patch.object(graph_rag, "search_weknora", return_value=[]), \
-         patch.object(graph_rag, "get_entity_neighbors", return_value=[]):
+         patch.object(graph_rag, "get_entity_neighbors_batch", return_value={}):
         graph_rag.hybrid_retrieve("q", [], permitted_doc_ids=["d1", "d2"])
     # documents collection should receive {"doc_id": {"$in": ["d1", "d2"]}}
     doc_filter = [w for w in captured.get("wheres", []) if w and "d1" in str(w)]

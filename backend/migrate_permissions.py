@@ -17,10 +17,9 @@
 ================================================================
 """
 
-import json
 import sqlite3
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 # 允许从 backend 目录运行
@@ -37,7 +36,7 @@ except ImportError as e:
     _ensure_documents_table = None
 
 try:
-    from app.api.conversation import init_db, ensure_db
+    from app.api.conversation import ensure_db, init_db
 except ImportError as e:
     print(f"  [!] 缺重依赖, conversation 部分跳过: {e}")
     init_db = None
@@ -47,6 +46,7 @@ except ImportError as e:
 # 当用户从项目根目录 (而非 backend/) 跑 python backend/migrate_permissions.py 时
 # settings.SQLITE_PATH 默认 "./data/conversations.db" 相对 CWD 解析, ./data 可能不存在.
 from pathlib import Path as _Path
+
 _sqlite_parent = _Path(settings.SQLITE_PATH).parent
 _sqlite_parent.mkdir(parents=True, exist_ok=True)
 # 若是相对路径, 提示用户绝对路径解析结果 (避免静默写错地方)
@@ -54,7 +54,7 @@ print(f"[init] SQLite 父目录: {_sqlite_parent.resolve()} (exists={_sqlite_par
 
 
 def _now():
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def migrate_sqlite() -> dict:
@@ -197,7 +197,8 @@ def migrate_chromadb() -> dict:
         ids = result.get("ids") or []
         metas = result.get("metadatas") or []
         updates = []
-        for cid, meta in zip(ids, metas):
+        # strict=True: Milvus 契约上 ids/metas 等长, 错位时中止迁移而非写错元数据
+        for cid, meta in zip(ids, metas, strict=True):
             new_meta = dict(meta or {})
             new_meta.setdefault("author_id", "admin")
             new_meta.setdefault("team_id", "team_default")
@@ -248,8 +249,10 @@ def seed_admin_if_empty() -> bool:
     """users 表为空时, 创建默认 admin (与 admin_api.seed_initial_admin 等效).
     返回是否创建了新 admin.
     """
+    import secrets
+    import string
+
     from app.auth.password import hash_password
-    import secrets, string
 
     conn = sqlite3.connect(settings.SQLITE_PATH)
     try:
@@ -282,7 +285,7 @@ def seed_admin_if_empty() -> bool:
         )
         conn.commit()
         print(f"  [+] 默认 admin 已创建, 初始密码: {initial}")
-        print(f"      (请登录后立即改密)")
+        print("      (请登录后立即改密)")
         return True
     finally:
         conn.close()

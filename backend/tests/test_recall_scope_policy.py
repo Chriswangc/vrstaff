@@ -188,6 +188,14 @@ class TestRecallScopePolicy:
             mp.setattr(graph_rag, "get_bm25", lambda: _FakeBM25())
             mp.setattr(graph_rag, "search_weknora", lambda q: [{"content": "wk", "source": "weknora"}])
             mp.setattr(graph_rag, "get_neo4j_driver", lambda: _FakeDriver())
+            # ⚠️ reranker 必须 mock: 它会**加载真的 bge-reranker 模型**(数百 MB),
+            #   不 mock 的话这条测试会把整个测试套件拖到超时(实测 900s 未跑完)。
+            #   本用例只关心 scope_exempt_paths 出现在返回值里, 与精排无关。
+            mp.setattr(graph_rag.reranker, "rerank",
+                       lambda q, texts, top_n=0: [{"index": i, "relevance_score": 1.0}
+                                                  for i in range(len(texts))])
+            # 扩展源同样要断网
+            mp.setattr("app.api.extensions.list_enabled", lambda: [])
 
             scoped = graph_rag.hybrid_retrieve("q", [], permitted_doc_ids=["d1"])
             unscoped = graph_rag.hybrid_retrieve("q", [], permitted_doc_ids=None)

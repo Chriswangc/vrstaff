@@ -30,9 +30,7 @@ LangChain/LangGraph 抽象映射:
   python -m app.learn.l1_langchain_basics.l1_01_chatmodel_and_prompt
 """
 
-from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.prompts import ChatPromptTemplate
-
 
 # ============================================================
 # Public API(Seam 1: build_chat_prompt)
@@ -94,7 +92,7 @@ if __name__ == "__main__":
 
     prompt = build_chat_prompt()
     print(f"\n[1] 模板类型: {type(prompt).__name__}")
-    print(f"[2] 格式化消息(填充 question='支付网关有什么功能?'):")
+    print("[2] 格式化消息(填充 question='支付网关有什么功能?'):")
     for msg in prompt.format_messages(question="支付网关有什么功能?"):
         print(f"  - {msg.type}: {msg.content[:80]}...")
 

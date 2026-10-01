@@ -98,10 +98,6 @@ def _parse_retry_after(response) -> float | None:
     return seconds
 
 
-class DecisionUnavailable(RuntimeError):
-    """决策模型不可用 (无 key / 网络失败 / 契约不符) — 调用方据此静默降级"""
-
-
 class DecisionResult(BaseModel):
     """System One 响应。answers 的 value 是原样 dict —— 三种原语字段并集。"""
 

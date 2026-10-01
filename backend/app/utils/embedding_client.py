@@ -113,7 +113,7 @@ def embed_texts(texts: list[str]) -> list[list[float]]:
         _EMBED_CACHE.clear()
 
     keys = [_embed_cache_key(t) for t in texts]
-    missing = [(i, t) for i, (t, k) in enumerate(zip(texts, keys)) if k not in _EMBED_CACHE]
+    missing = [(i, t) for i, (t, k) in enumerate(zip(texts, keys, strict=True)) if k not in _EMBED_CACHE]
 
     if missing:
         model = _get_embedder()
@@ -121,7 +121,7 @@ def embed_texts(texts: list[str]) -> list[list[float]]:
 
         arr = model.encode([t for _, t in missing])
         vectors = np.atleast_2d(arr).tolist()
-        for (idx, _), vec in zip(missing, vectors):
+        for (idx, _), vec in zip(missing, vectors, strict=True):
             _EMBED_CACHE[keys[idx]] = vec
 
     return [_EMBED_CACHE[k] for k in keys]
@@ -181,3 +181,47 @@ def health_check() -> bool:
         return True
     except Exception:
         return False
+
+
+def warmup_models() -> dict:
+    """
+    预热嵌入 + 重排两个本地大模型 (供启动期后台线程调用, 不在请求路径上加载)
+
+    为什么存在: 两个模型 ~4GB、懒加载首触发在用户对话请求内 → 首请求 TTFT
+    ~25s+(两次加载串联)。启动时在后台线程各跑一次哑调用, 把加载成本移出
+    首请求; 对已加载后的请求零影响。
+
+    约定 #14: 预热是增强不是硬依赖 —— 任一模型失败记状态返回, **永不抛**,
+    嵌入失败也不阻断重排预热 (两模型独立, 部分可用优于整体不可用)。
+
+    返回: {"embed_ok": bool, "rerank_ok": bool, "embed_ms": int|None, "rerank_ms": int|None}
+    """
+    import time as _time
+
+    status: dict = {"embed_ok": False, "rerank_ok": False, "embed_ms": None, "rerank_ms": None}
+
+    t0 = _time.perf_counter()
+    try:
+        embed_texts(["模型预热"])  # 触发 bge-m3 加载 + 一次真实前向
+        status["embed_ok"] = True
+    except Exception as e:
+        logger.error("[embedding_client] 嵌入模型预热失败: %s: %s", type(e).__name__, e)
+    finally:
+        status["embed_ms"] = int((_time.perf_counter() - t0) * 1000)
+
+    t0 = _time.perf_counter()
+    try:
+        rerank("预热查询", ["预热文档"], top_n=1)  # 触发 reranker 加载 + 一次打分
+        status["rerank_ok"] = True
+    except Exception as e:
+        # rerank() 内部对加载失败已保序降级, 走到这说明异常在别处 —— 照实记录
+        logger.warning("[embedding_client] 重排模型预热失败: %s: %s", type(e).__name__, e)
+    finally:
+        status["rerank_ms"] = int((_time.perf_counter() - t0) * 1000)
+
+    logger.info(
+        "[embedding_client] 模型预热完成: embed_ok=%s (%dms), rerank_ok=%s (%dms)",
+        status["embed_ok"], status["embed_ms"] or 0,
+        status["rerank_ok"], status["rerank_ms"] or 0,
+    )
+    return status

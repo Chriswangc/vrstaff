@@ -2,7 +2,10 @@
 
 跳过 run_ingest/_write_to_graph/_rebuild_bm25 (依赖 Milvus/Chroma/Neo4j).
 """
-import sys, os, tempfile
+import os
+import sys
+import tempfile
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import pytest
@@ -35,9 +38,7 @@ def tmp_sqlite(monkeypatch):
 # ============================================================
 
 def test_create_document_record_basic(tmp_sqlite):
-    from app.ingestion.ingest import (
-        create_document_record, list_documents, get_document
-    )
+    from app.ingestion.ingest import create_document_record, get_document
     doc_id = create_document_record(
         filename="test.txt", file_type="txt", size=1024,
     )
@@ -93,9 +94,7 @@ def test_get_document_nonexistent(tmp_sqlite):
 
 
 def test_get_document_by_field(tmp_sqlite):
-    from app.ingestion.ingest import (
-        create_document_record, get_document_by
-    )
+    from app.ingestion.ingest import create_document_record, get_document_by
     create_document_record("hello.txt", "txt", 100)
     create_document_record("world.md", "md", 200)
     doc = get_document_by("name", "hello.txt")
@@ -115,10 +114,11 @@ def test_find_by_name(tmp_sqlite):
 
 def test_update_doc_via_update_doc(tmp_sqlite):
     """_update_doc 更新字段成功."""
-    from app.ingestion.ingest import (
-        create_document_record, get_document,
-    )
     from app.ingestion import ingest as ingest_mod
+    from app.ingestion.ingest import (
+        create_document_record,
+        get_document,
+    )
     doc_id = create_document_record("u.txt", "txt", 100)
     ingest_mod._update_doc(doc_id, status="ok", progress=100, stage="完成")
     doc = get_document(doc_id)
@@ -129,10 +129,11 @@ def test_update_doc_via_update_doc(tmp_sqlite):
 
 def test_update_doc_noop_when_empty(tmp_sqlite):
     """_update_doc 无字段时不报错."""
-    from app.ingestion.ingest import (
-        create_document_record, get_document,
-    )
     from app.ingestion import ingest as ingest_mod
+    from app.ingestion.ingest import (
+        create_document_record,
+        get_document,
+    )
     doc_id = create_document_record("n.txt", "txt", 100)
     ingest_mod._update_doc(doc_id)  # 无 kwargs → 直接返回
     doc = get_document(doc_id)
@@ -190,7 +191,7 @@ def test_sweep_idempotent(tmp_sqlite):
 def _milvus_available() -> bool:
     """delete_document 清理链会连 Milvus — 服务未起时跳过该集成路径."""
     import socket
-    from app import config
+
     host, port = "localhost", 19530
     try:
         with socket.create_connection((host, port), timeout=0.5):
@@ -201,7 +202,9 @@ def _milvus_available() -> bool:
 
 def test_delete_document_success(tmp_sqlite):
     from app.ingestion.ingest import (
-        create_document_record, get_document, delete_document,
+        create_document_record,
+        delete_document,
+        get_document,
     )
     if not _milvus_available():
         pytest.skip("Milvus (localhost:19530) 未运行 — delete 清理链依赖向量库")

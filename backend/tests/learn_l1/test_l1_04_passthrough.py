@@ -12,7 +12,6 @@
 ================================================================
 """
 
-import pytest
 
 
 class TestBuildPassthroughChain:
@@ -33,11 +32,10 @@ class TestRunWithInjectedContext:
 
     def test_returns_dict_with_answer(self, mock_llm_with_text_response):
         """RED → GREEN: 应返回包含 answer 字段的 dict"""
+        import app.learn.l1_langchain_basics.l1_04_runnable_passthrough as module
         from app.learn.l1_langchain_basics.l1_04_runnable_passthrough import (
             run_with_injected_context,
         )
-
-        import app.learn.l1_langchain_basics.l1_04_runnable_passthrough as module
         module.get_chat_model = lambda: mock_llm_with_text_response
 
         result = run_with_injected_context(
@@ -49,11 +47,10 @@ class TestRunWithInjectedContext:
 
     def test_context_passed_through_to_answer(self, mock_llm_with_text_response):
         """注入的 context 应能影响 LLM 输出(mock 验证 invoke 被调用)"""
+        import app.learn.l1_langchain_basics.l1_04_runnable_passthrough as module
         from app.learn.l1_langchain_basics.l1_04_runnable_passthrough import (
             run_with_injected_context,
         )
-
-        import app.learn.l1_langchain_basics.l1_04_runnable_passthrough as module
         module.get_chat_model = lambda: mock_llm_with_text_response
 
         run_with_injected_context(query="Q", context="测试 context")

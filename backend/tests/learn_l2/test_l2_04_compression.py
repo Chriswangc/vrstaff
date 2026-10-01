@@ -12,7 +12,6 @@
 ================================================================
 """
 
-import pytest
 from langchain_core.documents import Document
 from langchain_core.retrievers import BaseRetriever
 
@@ -22,11 +21,11 @@ class TestCompressedKB:
 
     def test_inherits_base_retriever(self):
         """RED → GREEN: 必须继承 BaseRetriever"""
+        from unittest.mock import MagicMock
+
         from app.learn.l2_rag_pipeline.l2_04_contextual_compression import (
             CompressedKB,
         )
-
-        from unittest.mock import MagicMock
         from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
         from langchain_core.messages import AIMessage
 
@@ -41,11 +40,11 @@ class TestCompressedKB:
 
     def test_returns_documents(self, mock_llm_for_rag):
         """应返回压缩后的 Document 列表"""
+        from unittest.mock import MagicMock
+
         from app.learn.l2_rag_pipeline.l2_04_contextual_compression import (
             CompressedKB,
         )
-
-        from unittest.mock import MagicMock
         inner = MagicMock(spec=BaseRetriever)
         inner._get_relevant_documents.return_value = [
             Document(page_content="原始长文本片段,与 query 相关", metadata={"score": 0.8}),
@@ -57,11 +56,11 @@ class TestCompressedKB:
 
     def test_calls_llm_for_extraction(self, mock_llm_for_rag):
         """应调用 LLM 做抽取/压缩"""
+        from unittest.mock import MagicMock
+
         from app.learn.l2_rag_pipeline.l2_04_contextual_compression import (
             CompressedKB,
         )
-
-        from unittest.mock import MagicMock
         inner = MagicMock(spec=BaseRetriever)
         inner._get_relevant_documents.return_value = [
             Document(page_content="长文本", metadata={"score": 0.8}),
