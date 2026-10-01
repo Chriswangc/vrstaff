@@ -43,7 +43,6 @@ import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
 from typing import Any
 
 from app.actions.risk import normalize_risk, requires_approval
@@ -70,7 +69,8 @@ _SCHEMA = (
         conversation_id TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
-        finished_at TEXT
+        finished_at TEXT,
+        due_at TEXT
     )
     """,
     """
@@ -139,12 +139,14 @@ _INDEXES = (
     "CREATE INDEX IF NOT EXISTS idx_approvals_status ON task_approvals(status)",
     # T4: 幂等重放的唯一保证来源。Slice 5 靠它把"审批后重试"变成查表而非重跑。
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_actions_idem ON task_actions(idempotency_key)",
+    # 定时巡检走 (status, due_at)
+    "CREATE INDEX IF NOT EXISTS idx_tasks_due ON tasks(status, due_at)",
 )
 
 _TASK_COLS = (
     "task_id, title, goal, acceptance_criteria, employee_id, source, created_by, "
     "parent_task_id, status, plan_json, result_json, conversation_id, "
-    "created_at, updated_at, finished_at"
+    "created_at, updated_at, finished_at, due_at"
 )
 _EVENT_COLS = "id, task_id, from_status, to_status, actor, reason, created_at"
 _ACTION_COLS = (
@@ -165,14 +167,26 @@ def using_db(db_path: str) -> Iterator[None]:
     这就是唯一可信的测法。
 
     用完在 finally 复原, 不留残留状态。
+
+    ⚠️⚠️ 必须改 `app.config.settings` **对象上的属性**, 不能用 `global settings`
+       把本模块的名字重新绑定。踩过的坑: `global settings; settings =
+       SimpleNamespace(...)` 只让 `repo` 自己的 `settings` 名字变了 ——
+       其他 `from app.config import settings` 的模块(queue / org_facts)仍指向
+       原对象, 于是它们**继续连生产库**。
+       症状极具误导性: 作用域内 `repo.settings.SQLITE_PATH` 显示是临时库,
+       而 `queue.settings.SQLITE_PATH` 仍是生产路径, 于是报
+       "no such table: tasks" —— 而 `create_task` 明明刚在临时库里成功过。
+       同一对象不可能一个属性变一个不变, 看到这种输出就该立刻怀疑
+       "这两个名字指向的不是同一个对象"。
     """
-    global settings
-    previous = settings
-    settings = SimpleNamespace(SQLITE_PATH=db_path)
+    from app.config import settings as _settings
+
+    previous = _settings.SQLITE_PATH
+    _settings.SQLITE_PATH = db_path
     try:
         yield
     finally:
-        settings = previous
+        _settings.SQLITE_PATH = previous
 
 
 def _conn() -> sqlite3.Connection:
@@ -197,7 +211,33 @@ def ensure_schema() -> None:
             conn.execute(ddl)
         for ddl in _INDEXES:
             conn.execute(ddl)
+        # ⚠️ 幂等迁移: CREATE TABLE IF NOT EXISTS **不会**给已存在的表补列。
+        #   漏了这段, 旧库上的定时巡检会报 "no such column: due_at" ——
+        #   而 ensure_schema 是幂等的, 所以这类问题只在**存量库**上出现,
+        #   测试用全新临时库时永远看不到。
+        _ensure_column(conn, "tasks", "due_at", "TEXT")
         conn.commit()
+    finally:
+        conn.close()
+
+
+def _ensure_column(conn: sqlite3.Connection, table: str, column: str, ddl: str) -> None:
+    """给已存在的表补一列(幂等)。"""
+    cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}  # noqa: S608
+    if column not in cols:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")  # noqa: S608
+
+
+def mark_due(task_id: str, due_at: str) -> bool:
+    """给任务设到期时间(定时巡检用)。返回是否命中。"""
+    conn = _conn()
+    try:
+        cur = conn.execute(
+            "UPDATE tasks SET due_at = ?, updated_at = ? WHERE task_id = ?",
+            (due_at, _now(), task_id),
+        )
+        conn.commit()
+        return cur.rowcount == 1
     finally:
         conn.close()
 

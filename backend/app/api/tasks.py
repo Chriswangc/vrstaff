@@ -185,6 +185,107 @@ def decide_approval(
 # ============================================================
 
 
+class TriggerHookRequest(BaseModel):
+    """事件触发载荷。"""
+
+    employee_id: str = Field(description="要派给哪个员工")
+    title: str = Field(min_length=1)
+    goal: str = ""
+    acceptance_criteria: str = ""
+    #: ⭐ 上游事件 id。**必填** —— 没有它就无法去重, 而重复投递会被上游
+    #: 的"至少一次"重试放大成多个任务, 每个都真的发动作。
+    event_id: str | None = Field(
+        default=None,
+        description="上游事件 id, 用于去重。强烈建议提供。",
+    )
+
+
+@router.post("/tasks/hooks/scan")
+def trigger_scan(
+    user: UserContext = Depends(require_permission("task:create")),
+) -> dict:
+    """手动触发一次定时巡检(便于验证与演示)。
+
+    ⚠️ **必须注册在 /tasks/hooks/{source} 之前**: FastAPI 按注册顺序匹配,
+       放在后面的话 source="scan" 会被通配路由吃掉, 变成"一个叫 scan 的
+       事件源", 而演示时看到的是 422 参数错误 —— 与真实故障毫无关系。
+       同理 /tasks/{task_id} 系列也不能含有字面量子路径。
+
+    生产上应由调度器周期调用; 暴露成端点是为了让"定时巡检到底做了什么"
+    在演示时可被观察, 而不是只能等。
+    """
+    from app.tasks import queue as q
+
+    q.ensure_schema()
+    created = q.scan_due()
+    return {"created": created}
+
+
+@router.post("/tasks/hooks/{source}")
+def trigger_hook(
+    source: str,
+    body: TriggerHookRequest,
+    user: UserContext = Depends(require_permission("task:create")),
+) -> dict:
+    """事件触发(webhook)。P2。
+
+    ⭐ 去重是这个端点存在的**全部理由**的一半: 上游 webhook 按"至少一次"
+    语义重试, 没有 dedup_key 时一次重试就会多发一整轮动作(建工单/发通知)。
+    ActionBus 的幂等键只覆盖"同一 task_id 内的同一动作", **救不了跨任务的重复**。
+
+    没给 event_id 时照常入队(人工/可信上游), 但响应里明确标出"未去重",
+    让调用方知道重试会被放大。
+    """
+    from app.domain.employees import load_employees
+    from app.tasks import queue as q
+
+    if body.employee_id not in load_employees():
+        raise HTTPException(
+            status_code=400,
+            detail=f"未注册的员工: {body.employee_id}",
+        )
+
+    dedup_key = f"hook:{source}:{body.event_id}" if body.event_id else None
+    try:
+        res = q.enqueue(
+            title=body.title,
+            goal=body.goal,
+            acceptance_criteria=body.acceptance_criteria,
+            employee_id=body.employee_id,
+            source="event",
+            created_by=user.id,
+            dedup_key=dedup_key,
+        )
+    except q.QueueConflict as exc:
+        # ⭐ 载荷冲突**要说出来**。静默返回旧任务会让上游以为投递成功,
+        #   而系统里跑的是另一个意图 —— 两边都绿灯, 属于最难查的一类谎报。
+        #   409 + 显式 dedup_conflict, 上游能据此告警而不是默默跑偏。
+        return {
+            "task_id": None,
+            "deduped": True,
+            "dedup_conflict": True,
+            "detail": str(exc),
+        }
+
+    task = repo.get_task(res.task_id)
+    return {
+        "task_id": res.task_id,
+        "deduped": res.deduped,
+        "dedup_conflict": False,
+        "deduplicated": bool(res.deduped),
+        "untrusted_retry": dedup_key is None,
+        "task": task,
+    }
+
+
+@router.get("/tasks/queue")
+def list_queue(
+    user: UserContext = Depends(require_permission("task:read")),
+) -> list[dict]:
+    from app.tasks import queue as q
+
+    q.ensure_schema()
+    return q.list_queued()
 @router.get("/employees")
 def list_employees(
     user: UserContext = Depends(require_permission("task:read")),
