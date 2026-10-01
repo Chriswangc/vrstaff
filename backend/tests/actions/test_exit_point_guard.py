@@ -152,6 +152,70 @@ class TestSingleExitPoint:
             "require_action_context() 抛错, 而员工本身看起来完全正常"
         )
 
+    def test_the_binding_lives_in_the_agent_that_actually_runs_actions(self):
+        """S2 的精确版: 绑定必须在**员工基类**里, 而不是随便某个文件。
+
+        为什么上一版不够: 它只检查"app/ 内某处有绑定"。若有人把绑定挪到
+        派单节点或转交节点, 它照样绿 —— 而那两个节点**本来就不该有**绑定
+        (派单只查库, 转交只写 task_events, 都不发副作用)。症状是
+        "绑定在那儿、绿着, 但员工一调工具仍然 500"。
+
+        ⚠️ 找的是基类而不是某个具体员工: ItSupportEmployee 与
+        HrAssistantEmployee 都继承 BaseEmployeeAgent, 绑定写在基类里
+        两个都覆盖。写成"每个员工类各绑一次"会诱导人复制粘贴。
+        """
+        src = (APP_DIR / "agents" / "employees.py").read_text(encoding="utf-8")
+        tree = ast.parse(src)
+        base = next(
+            (n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "BaseEmployeeAgent"),
+            None,
+        )
+        assert base is not None, "找不到 BaseEmployeeAgent —— 员工基类被改名或拆分了?"
+        call = next(
+            (m for m in base.body if isinstance(m, ast.FunctionDef) and m.name == "__call__"),
+            None,
+        )
+        assert call is not None, "BaseEmployeeAgent 没有 __call__"
+        has = any(
+            isinstance(n, ast.With)
+            and "action_scope" in ast.dump(n.items[0].context_expr)
+            for n in ast.walk(call)
+        )
+        assert has, (
+            "BaseEmployeeAgent.__call__ 里没有 action_scope 绑定 —— "
+            "员工经 MCP 工具发任何动作都会抛 '动作上下文未绑定' 而 500, "
+            "而员工本身(检索/作答)看起来完全正常"
+        )
+
+    def test_non_action_nodes_are_not_required_to_bind(self):
+        """反向: 派单/转交节点**本来就不该**有绑定。
+
+        把它们也算进"必须有绑定"会诱导人给纯查询节点加无意义的
+        action_scope —— 那会让真正该守的地方变得不显眼。
+        """
+        src = (APP_DIR / "agents" / "employees.py").read_text(encoding="utf-8")
+        tree = ast.parse(src)
+        for cls_name in ("EmployeeDispatchAgent", "HandoffAgent"):
+            cls = next(
+                (n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == cls_name),
+                None,
+            )
+            assert cls is not None, f"找不到 {cls_name}"
+            call = next(
+                (m for m in cls.body if isinstance(m, ast.FunctionDef) and m.name == "__call__"),
+                None,
+            )
+            assert call is not None
+            has = any(
+                isinstance(n, ast.With)
+                and "action_scope" in ast.dump(n.items[0].context_expr)
+                for n in ast.walk(call)
+            )
+            assert not has, (
+                f"{cls_name}.__call__ 里有 action_scope 绑定 —— "
+                "这个节点不发副作用(只查库/只写事件), 绑了没有意义"
+            )
+
 
 # ============================================================
 # 收尾 —— 测试自身不能是空的
