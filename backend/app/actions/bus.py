@@ -55,6 +55,10 @@ STATUS_EXECUTED = "EXECUTED"
 STATUS_FAILED = "FAILED"
 STATUS_REJECTED = "REJECTED"
 STATUS_PENDING_APPROVAL = "PENDING_APPROVAL"
+#: 瞬时态: 审批通过后被某个调用**认领**为执行中。存在它是为了让并发下
+#: 只有一个调用能真正执行(见 repo.claim_pending_action)。若没这个状态,
+#: 两个并发重放会同时看到"已批准"并各执行一次不可逆动作。
+STATUS_EXECUTING = "EXECUTING"
 #: 仅出现在返回值里, 不入库 —— 库中那行是 PENDING_APPROVAL, 重放时也要还原成它
 STATUS_REPLAYED = "REPLAYED"
 STATUS_DENIED = "DENIED"
@@ -298,6 +302,11 @@ class ActionBus:
                 return self._replay(existing, level, key)
             raise  # noqa: B904 - 真查不到就说明不是幂等冲突, 必须暴露
 
+        # 审批单必须**自动**建。交给调用方"记得去建"的话, 一定会出现
+        # "动作等人批、审批中心里却看不到它"的漏接 —— 而那种漏接不报错。
+        if status == STATUS_PENDING_APPROVAL:
+            repo.create_approval(req.task_id, action_id, requested_by=req.requested_by)
+
         return ActionOutcome(
             status=status,
             executed=status == STATUS_EXECUTED,
@@ -313,6 +322,8 @@ class ActionBus:
 
     def _replay(self, row: dict, level: RiskLevel, key: str) -> ActionOutcome:
         stored = row.get("status") or STATUS_FAILED
+        if stored == STATUS_PENDING_APPROVAL:
+            return self._resume_after_approval(row, level, key)
         return ActionOutcome(
             status=stored,
             # executed 恒为 False: 本次调用**没有**跑执行器。status 仍如实
@@ -326,6 +337,109 @@ class ActionBus:
             idempotency_key=key,
             action_id=row.get("id"),
             error=row.get("error"),
+        )
+
+    def _resume_after_approval(self, row: dict, level: RiskLevel, key: str) -> ActionOutcome:
+        """审批闭环: 重放时先读审批状态, 批过了才真正执行。
+
+        ⚠️ 没有这一步, 审批就是死路: 第一次调用落 PENDING_APPROVAL 并记了
+        幂等键, 审批通过后再调一次走的是重放分支。若重放只是"返回存储结果",
+        动作永远停在待审批 —— 而表里每一步看起来都正常, 任务却永远完不成。
+
+        ⚠️ 批过之后还要先 claim 再执行: 同一个幂等键可能被并发调用多次,
+        大家都会看到"已批准"。行已存在、不会撞唯一约束, 幂等键在这里救不了
+        场, 必须靠行状态迁移来仲裁。
+        """
+        action_id = row.get("id")
+        approval = repo.find_pending_approval_by_action(action_id)
+        if approval is None:
+            return ActionOutcome(
+                status=STATUS_DENIED,
+                executed=False,
+                replayed=True,
+                needs_approval=False,
+                result="",
+                reason="找不到对应的审批单, 按未获批处理(查不到批过就当没批过)",
+                level=level,
+                idempotency_key=key,
+                action_id=action_id,
+            )
+
+        st = approval.get("status")
+        if st in ("pending", "expired"):
+            return ActionOutcome(
+                status=STATUS_PENDING_APPROVAL,
+                executed=False,
+                replayed=True,
+                needs_approval=True,
+                result="",
+                reason=f"审批状态={st}, 动作仍在等人批",
+                level=level,
+                idempotency_key=key,
+                action_id=action_id,
+            )
+        if st == "rejected":
+            repo.finish_action(
+                action_id, STATUS_REJECTED, error=approval.get("decision_note") or "审批被拒"
+            )
+            return ActionOutcome(
+                status=STATUS_REJECTED,
+                executed=False,
+                replayed=True,
+                needs_approval=False,
+                result="",
+                reason=f"审批被拒: {approval.get('decision_note') or '(无理由)'}",
+                level=level,
+                idempotency_key=key,
+                action_id=action_id,
+            )
+
+        if not repo.claim_pending_action(action_id):
+            fresh = repo.get_action(action_id) or {}
+            return ActionOutcome(
+                status=fresh.get("status") or STATUS_EXECUTING,
+                executed=False,
+                replayed=True,
+                needs_approval=False,
+                result=_load(fresh.get("result_json")),
+                reason="另一个调用已认领该动作, 本次不重复执行",
+                level=level,
+                idempotency_key=key,
+                action_id=action_id,
+            )
+
+        try:
+            args = json.loads(row.get("args_json") or "{}")
+        except (TypeError, ValueError):
+            args = {}
+        try:
+            text = self._executor(row.get("tool_name") or "", args)
+        except Exception as exc:  # noqa: BLE001
+            err = f"{type(exc).__name__}: {exc}"
+            repo.finish_action(action_id, STATUS_FAILED, error=err)
+            return ActionOutcome(
+                status=STATUS_FAILED,
+                executed=False,
+                replayed=True,
+                needs_approval=False,
+                result="",
+                reason=f"审批通过后执行失败: {err}",
+                level=level,
+                idempotency_key=key,
+                action_id=action_id,
+                error=err,
+            )
+        repo.finish_action(action_id, STATUS_EXECUTED, result_json=_dump(text))
+        return ActionOutcome(
+            status=STATUS_EXECUTED,
+            executed=True,
+            replayed=True,
+            needs_approval=False,
+            result=text,
+            reason=f"审批({approval.get('decided_by')})通过后执行",
+            level=level,
+            idempotency_key=key,
+            action_id=action_id,
         )
 
 

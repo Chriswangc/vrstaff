@@ -42,7 +42,7 @@ import sqlite3
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
@@ -548,6 +548,203 @@ def _self_check() -> None:
             assert len(list_actions(tid)) == 2
 
     print("OK: 四表就绪 / 乐观并发 / 事件审计 / 风险归一 / 幂等唯一 全部通过")
+
+
+# ============================================================
+# task_approvals
+# ============================================================
+
+_APPROVAL_COLS = (
+    "id, task_id, action_id, requested_by, status, decided_by, decision_note, "
+    "decided_at, expires_at, created_at"
+)
+
+#: 默认审批有效期 72h。过期后请求不该突然生效。
+DEFAULT_APPROVAL_TTL_HOURS = 72
+
+
+def create_approval(
+    task_id: str,
+    action_id: int,
+    *,
+    requested_by: str,
+    ttl_hours: int = DEFAULT_APPROVAL_TTL_HOURS,
+) -> int:
+    """为一条待审批动作建审批单, 返回 approval_id。由 ActionBus 在落
+    PENDING_APPROVAL 时自动调用 —— 审批单不该由调用方记得去建, 否则
+    "动作等人批、审批中心里却看不到"是必然的漏接。"""
+    now = _now()
+    expires = (datetime.now(UTC) + timedelta(hours=ttl_hours)).isoformat()
+    conn = _conn()
+    try:
+        cur = conn.execute(
+            """
+            INSERT INTO task_approvals
+                (task_id, action_id, requested_by, status, decided_by, decision_note,
+                 decided_at, expires_at, created_at)
+            VALUES (?, ?, ?, 'pending', NULL, NULL, NULL, ?, ?)
+            """,
+            (task_id, int(action_id), requested_by or "unknown", expires, now),
+        )
+        conn.commit()
+        return cur.lastrowid
+    finally:
+        conn.close()
+
+
+def get_approval(approval_id: int) -> dict | None:
+    conn = _conn()
+    try:
+        row = conn.execute(
+            f"SELECT {_APPROVAL_COLS} FROM task_approvals WHERE id = ?",
+            (approval_id,),  # noqa: S608
+        ).fetchone()
+    finally:
+        conn.close()
+    return _row_to_dict(_APPROVAL_COLS, row)
+
+
+def find_pending_approval_by_action(action_id: int) -> dict | None:
+    conn = _conn()
+    try:
+        row = conn.execute(
+            f"SELECT {_APPROVAL_COLS} FROM task_approvals "  # noqa: S608
+            "WHERE action_id = ? ORDER BY id DESC LIMIT 1",
+            (action_id,),
+        ).fetchone()
+    finally:
+        conn.close()
+    return _row_to_dict(_APPROVAL_COLS, row)
+
+
+def list_approvals(*, status: str | None = None, limit: int = 50) -> list[dict]:
+    clause = " WHERE status = ?" if status is not None else ""
+    params: tuple = (status,) if status is not None else ()
+    conn = _conn()
+    try:
+        rows = conn.execute(
+            f"SELECT {_APPROVAL_COLS} FROM task_approvals{clause} "  # noqa: S608
+            "ORDER BY id DESC LIMIT ?",
+            (*params, int(limit)),
+        ).fetchall()
+    finally:
+        conn.close()
+    return [_row_to_dict(_APPROVAL_COLS, r) for r in rows]
+
+
+def set_approval_expiry(approval_id: int, expires_at: str) -> None:
+    conn = _conn()
+    try:
+        conn.execute(
+            "UPDATE task_approvals SET expires_at = ? WHERE id = ?",
+            (expires_at, approval_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def decide_approval(
+    approval_id: int,
+    *,
+    decided_by: str,
+    approve: bool,
+    note: str = "",
+) -> dict:
+    """定审批。**自审批抛 SelfApprovalError, 且不改动任何状态。**
+
+    为什么自审批要在这一层拦而不是 API 层:
+      API 层拦不住定时任务 / worker / 未来新增的内部调用路径。放在领域层,
+      任何入口都绕不掉。判定是纯函数式的, 便于单测穷举。
+
+    为什么拒绝**不消耗**审批额度(状态仍 pending):
+      若自审批把状态改成 rejected, 攻击者就能把一个本该被真人批准的动作
+      永久卡死 —— 那是拒绝服务, 不只是"没拦住"。
+
+    不可改判: 已 approved 的再决定, 一律返回原结果不翻转。"先批 → 执行 →
+    再翻成已拒绝"能配合幂等键给二次执行做掩护。
+    """
+    from app.tasks.approval import self_approval_denied  # 局部导入, 避免循环
+
+    row = get_approval(approval_id)
+    if row is None:
+        raise LookupError(f"审批单不存在: {approval_id}")
+
+    # ⚠️ 比较的是**传入的**审批人与库里的发起人, 不是库里已存的 decided_by。
+    #   曾经写成 `row["decided_by"] == row["requested_by"]` —— 待审批时
+    #   decided_by 是 NULL, 于是这个分支**永远不触发**, 自审批一路畅通。
+    #   三条测试同时变红才把它揪出来。
+    violation = self_approval_denied(row["requested_by"], decided_by)
+    if violation is not None:
+        raise violation
+
+    if row["status"] in ("approved", "rejected", "expired"):
+        return row  # A4: 已定过就不再改判
+
+    if row["expires_at"] and row["expires_at"] < _now():
+        _set_approval_status(approval_id, "expired")
+        return get_approval(approval_id)
+
+    _set_approval_status(
+        approval_id, "approved" if approve else "rejected", decided_by=decided_by, note=note
+    )
+    return get_approval(approval_id)
+
+
+def _set_approval_status(
+    approval_id: int, status: str, *, decided_by: str | None = None, note: str = ""
+) -> None:
+    conn = _conn()
+    try:
+        conn.execute(
+            "UPDATE task_approvals SET status = ?, decided_by = ?, decision_note = ?, "
+            "decided_at = ? WHERE id = ?",
+            (status, decided_by, note, _now(), approval_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+# ============================================================
+# 动作行状态推进(审批闭环用)
+# ============================================================
+
+
+def claim_pending_action(action_id: int) -> bool:
+    """把 PENDING_APPROVAL 行**认领**为执行中。并发下只有一个能成功。
+
+    为什么需要它: 审批通过后同一个幂等键可能被并发调用多次。若都看到
+    PENDING_APPROVAL+已批准就各自执行, 不可逆动作会被执行多次 ——
+    幂等键在这里救不了场, 因为行已经存在、不会撞唯一约束。
+    """
+    conn = _conn()
+    try:
+        cur = conn.execute(
+            "UPDATE task_actions SET status = 'EXECUTING' "
+            "WHERE id = ? AND status = 'PENDING_APPROVAL'",
+            (action_id,),
+        )
+        conn.commit()
+        return cur.rowcount == 1
+    finally:
+        conn.close()
+
+
+def finish_action(
+    action_id: int, status: str, *, result_json: str = "{}", error: str | None = None
+) -> None:
+    """把已认领的动作行落成终态, 补上结果与执行时间。"""
+    conn = _conn()
+    try:
+        conn.execute(
+            "UPDATE task_actions SET status = ?, result_json = ?, error = ?, "
+            "executed_at = ? WHERE id = ?",
+            (status, result_json, error, _now(), action_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
 
 
 if __name__ == "__main__":  # pragma: no cover - 手工自检

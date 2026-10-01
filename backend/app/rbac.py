@@ -12,7 +12,6 @@ RBAC 角色 → 权限聚合
 ================================================================
 """
 
-
 # 系统角色权限矩阵 (SPEC 1.3 节种子数据)
 _SYSTEM_ROLE_PERMS: dict = {
     "admin": {
@@ -32,6 +31,10 @@ _SYSTEM_ROLE_PERMS: dict = {
         "role:manage",
         "team:manage",
         "audit:read",
+        # 数字员工任务域 (Slice 6)
+        "task:read",
+        "task:create",
+        "action:approve",
     },
     "editor": {
         "doc:read:public",
@@ -39,9 +42,16 @@ _SYSTEM_ROLE_PERMS: dict = {
         "doc:write",
         "doc:delete:own",
         "doc:publish",
+        # ⚠️ 刻意**不给** action:approve: 审批权与执行权分离是数字员工的
+        #   核心安全属性。editor 能发起任务、能执行低风险动作, 但不能批。
+        #   只有 admin 能批 —— 即使演示场景只有一个人用, 也要让它在权限层
+        #   就**不可能**自批, 而不是靠前端藏按钮。
+        "task:read",
+        "task:create",
     },
     "viewer": {
         "doc:read:public",
+        "task:read",
     },
 }
 
