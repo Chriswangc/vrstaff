@@ -193,12 +193,29 @@ class BaseEmployeeAgent(BaseAgent):
                 question = str(content)
                 break
 
+        # ⭐ 必须把动作上下文**绑在作用域里**, 否则经 ActionBus 走的 MCP 工具
+        #   会因 require_action_context() 抛错 —— 症状是"员工一调工具就 500"。
+        #   绑定放在**检索之后、作答之前**这个位置是有意的: 检索本身是只读的,
+        #   不该被动作上下文的约束波及; 而真正要发副作用的阶段一定在它之后。
+        #
+        #   ⚠️ 这层绑定目前只覆盖"员工自己的直接调用"。若将来有别处经总线
+        #   调工具, 它**同样**必须自己绑 action_scope —— 绑不到就抛错, 这是
+        #   有意的(宁可失败也不留无归属的副作用), 但代价是新接入点必须知道
+        #   要绑。P1 接 mock MCP server 时会撞上这条, 届时需要收口。
+        from app.actions.bus import ActionContext, action_scope
+
         ctx = grounded_retrieve(
             query=question,
             permitted_doc_ids=list(state.get("permitted_doc_ids") or []) or None,
         )
         context_text = (ctx.get("context_text") or "").strip()
-        answer = self._answer(question, context_text)
+        action_ctx = ActionContext(
+            task_id=state.get("task_id") or "",
+            requested_by=state.get("user_id") or "",
+            task_status=state.get("status") or "EXECUTING",
+        )
+        with action_scope(action_ctx):
+            answer = self._answer(question, context_text)
         self.log(f"[{emp_id}] 已作答(检索{'命中' if context_text else '未命中'})")
 
         return {

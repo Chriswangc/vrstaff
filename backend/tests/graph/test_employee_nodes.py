@@ -248,6 +248,71 @@ class TestHandoffNode:
 
 
 # ============================================================
+# V11 —— 员工必须绑动作上下文(回归)
+# ============================================================
+
+class TestEmployeeBindsActionContext:
+    """⭐ 少了 action_scope 这一层, 经 ActionBus 的 MCP 工具会因
+    require_action_context() 抛错 —— 症状是"员工一调工具就 500", 而员工本身
+    看起来完全正常(能检索能作答), 排查方向很容易跑偏到 MCP server 本身。
+    """
+
+    @staticmethod
+    def _probe(seen: list):
+        from app.actions.bus import current_action_context
+
+        seen.append(current_action_context() is not None)
+        return "答复"
+
+    def test_context_is_bound_while_answering(self, monkeypatch, tmp_db_path):
+        from app.agents import employees as emp
+
+        seen: list = []
+
+        def _fake_grounded(**kw):
+            return {
+                "merged": [{"content": "制度条文", "source": "policy"}],
+                "context_text": "制度条文",
+                "has_results": True,
+                "is_high_risk": False,
+                "vector_results": [],
+                "bm25_results": [],
+                "graph_results": [],
+                "weknora_results": [],
+                "reranked": False,
+            }
+
+        monkeypatch.setattr(emp, "grounded_retrieve", _fake_grounded)
+        agent = emp.ItSupportEmployee()
+        agent._answer = lambda q, c: self._probe(seen)  # type: ignore[method-assign]
+
+        tid = _task(employee_id="it_support")
+        out = agent({
+            "messages": [], "task_id": tid, "current_employee": "it_support",
+            "user_id": "u1", "status": "EXECUTING",
+        })
+        assert seen, "作答路径没被走到"
+        assert all(seen), "作答时动作上下文**没有**绑定 —— 经 ActionBus 的工具会抛错"
+        assert "knowledge" in (out.get("agent_outputs") or {})
+
+    def test_context_is_released_afterwards(self, monkeypatch, tmp_db_path):
+        """作用域退出必须复原 —— 否则会泄漏给下一个请求(跨任务串味)。"""
+        from app.actions.bus import current_action_context
+        from app.agents import employees as emp
+
+        monkeypatch.setattr(emp, "grounded_retrieve", lambda **kw: {
+            "merged": [], "context_text": "条文", "has_results": True, "is_high_risk": False,
+            "vector_results": [], "bm25_results": [], "graph_results": [],
+            "weknora_results": [], "reranked": False,
+        })
+        agent = emp.ItSupportEmployee()
+        agent._answer = lambda q, c: "答复"  # type: ignore[method-assign]
+        agent({"messages": [], "task_id": _task(), "current_employee": "it_support"})
+
+        assert current_action_context() is None, "作用域退出后上下文泄漏了"
+
+
+# ============================================================
 # V9 —— 端到端跑真图
 # ============================================================
 
