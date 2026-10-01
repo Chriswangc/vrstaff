@@ -117,7 +117,18 @@ _SCHEMA = (
         created_at TEXT NOT NULL
     )
     """,
+    """
+    CREATE TABLE IF NOT EXISTS org_facts (
+        subject TEXT PRIMARY KEY,
+        content TEXT NOT NULL,
+        source_task_id TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )
+    """,
 )
+
+_ORG_FACT_COLS = "subject, content, source_task_id, created_at, updated_at"
 
 _INDEXES = (
     "CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status)",
@@ -743,6 +754,74 @@ def finish_action(
             (status, result_json, error, _now(), action_id),
         )
         conn.commit()
+    finally:
+        conn.close()
+
+
+# ============================================================
+# org_facts (组织级事实, Q13)
+# ============================================================
+
+def upsert_org_fact(
+    *,
+    subject: str,
+    content: str,
+    source_task_id: str,
+    updated_at: str | None = None,
+) -> str:
+    """同 subject 覆盖更新。
+
+    为什么按 subject 覆盖而不是追加: 组织事实会**演进**(差旅标准 500 → 600)。
+    追加会让检索召回一堆互相矛盾的旧版本, 选哪条全凭运气。覆盖语义等于
+    "一条制度一个最新版本", 且 updated_at 能看出它最近被谁改的。
+    """
+    now = updated_at or _now()
+    conn = _conn()
+    try:
+        conn.execute(
+            """
+            INSERT INTO org_facts (subject, content, source_task_id, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(subject) DO UPDATE SET
+                content = excluded.content,
+                source_task_id = excluded.source_task_id,
+                updated_at = excluded.updated_at
+            """,
+            (subject, content, source_task_id, now, now),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return subject
+
+
+def list_org_facts(*, source_task_id: str | None = None) -> list[dict]:
+    clause = " WHERE source_task_id = ?" if source_task_id else ""
+    params: tuple = (source_task_id,) if source_task_id else ()
+    conn = _conn()
+    try:
+        rows = conn.execute(
+            f"SELECT {_ORG_FACT_COLS} FROM org_facts{clause} ORDER BY subject",  # noqa: S608
+            params,
+        ).fetchall()
+    finally:
+        conn.close()
+    return [_row_to_dict(_ORG_FACT_COLS, r) for r in rows]
+
+
+def delete_org_facts_by_source(source_task_id: str) -> int:
+    """撤销某任务沉淀的全部事实, 返回删除条数。
+
+    这是"可回溯"的另一半: 回溯能回答"这条哪来的", 撤销能回答"错了怎么办"。
+    两者缺一, 组织事实就只是单向不可控的写入。
+    """
+    conn = _conn()
+    try:
+        cur = conn.execute(
+            "DELETE FROM org_facts WHERE source_task_id = ?", (source_task_id,)
+        )
+        conn.commit()
+        return cur.rowcount
     finally:
         conn.close()
 
