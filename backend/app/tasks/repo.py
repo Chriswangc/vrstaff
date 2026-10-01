@@ -404,6 +404,8 @@ def insert_action(
     server_id: str = "",
     args_json: str = "{}",
     status: str | None = None,
+    result_json: str | None = None,
+    error: str | None = None,
 ) -> int:
     """落一条动作审计行, 返回 action_id。
 
@@ -412,8 +414,11 @@ def insert_action(
     被算成"已执行"—— 而它本该按 DESTRUCTIVE 等人批。落什么、算什么,
     必须来自同一个归一化后的值。
 
-    幂等键重复时**抛 sqlite3.IntegrityError**(不静默忽略): 那是 Slice 5
+    幂等键重复时**抛 sqlite3.IntegrityError**(不静默忽略): 那是 ActionBus
     判断"这条已经做过"的信号, 悄悄返回旧 id 会让调用方以为执行了。
+
+    result_json / error 必须在**入库时**写, 不能只留在调用方的内存里:
+    动作失败后进程可能立刻退出, 而"为什么失败"是事后唯一能查的东西。
     """
     level = normalize_risk(risk_level)
     conn = _conn()
@@ -424,7 +429,7 @@ def insert_action(
                 (task_id, step_index, server_id, tool_name, args_json, risk_level,
                  status, idempotency_key, result_json, error, approved_by,
                  approved_at, created_at, executed_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, '{}', NULL, NULL, NULL, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?)
             """,
             (
                 task_id,
@@ -435,6 +440,8 @@ def insert_action(
                 level.value,
                 status or _default_action_status(level),
                 idempotency_key,
+                result_json if result_json is not None else "{}",
+                error,
                 _now(),
                 _now(),
             ),

@@ -1,0 +1,337 @@
+"""
+================================================================
+模块名: app/actions/bus.py
+作用: ActionBus —— 所有副作用的唯一收口点(幂等 + 双闸 + 审计)
+级别: 数字员工重构 Slice 5
+对应 SPEC: 重构计划 §2.3 动作总线
+对应测试: tests/actions/test_idempotency.py
+守护测试: tests/actions/test_bypass_guard.py (AST 强制所有 MCP 工具经此)
+
+设计思路:
+  1. 为什么总线**不认识 MCP**?
+     → 执行器是一个注入进来的 callable。这样总线里不会出现任何传输层细节,
+       MCP 只是"众多执行器之一"。带来两个好处: (a) 能用一个记录调用次数的
+       假执行器验证"到底执行没执行", 而不必 mock 一个 MCP 服务器;
+       (b) 将来接别的业务系统(HTTP/内部 RPC)不用改总线。
+  2. 为什么幂等键要含 args 而不是只含 task+step+tool?
+     → 同一个步骤里换一个参数发起另一个动作是**正常**的(比如先查再建)。
+       键里没有 args, 第二个动作会被第一个的记录顶掉, 永远执行不到。
+       所以键里必须放**规范化后的 args** —— sort_keys 保证仅键序不同
+       不会被算成两个动作。
+  3. 为什么失败的动作重放时**不自动重跑**?
+     → 自动重试一个可能已部分生效的动作("创建工单"请求已到服务端但响应
+       丢了)会造成重复副作用。是否重跑必须由调用方显式决定。失败保持失败,
+       这是"重放=读结果"这条不变量的必然推论。
+  4. 为什么要"双闸"而不是一个?
+     → 状态机答"这个任务此刻能不能动", 风险闸答"这个人批没批"。两者不可
+       互替: EXECUTING 下一个已审批的 DESTRUCTIVE 该放行(状态机放), 而
+       WAITING_APPROVAL 下一个已审批的 DESTRUCTIVE 仍不放行(状态机拦)。
+       缺任何一个都会漏。
+
+LangChain/LangGraph 抽象映射:
+  - ActionRequest/ActionOutcome: 纯数据契约, 不依赖 LangGraph
+  - executor: 与 LangGraph 的 Tool 节点对接时, 传入 StructuredTool.func 即可
+
+运行方式:
+  python -m app.actions.bus   (自检: 幂等/双闸/审计三条链路)
+================================================================
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import sqlite3
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+from app.actions.risk import RiskLevel, evaluate, normalize_risk, requires_approval
+from app.tasks import repo, state_machine
+
+#: 动作终态取值。与 task_actions.status 列一致。
+STATUS_EXECUTED = "EXECUTED"
+STATUS_FAILED = "FAILED"
+STATUS_REJECTED = "REJECTED"
+STATUS_PENDING_APPROVAL = "PENDING_APPROVAL"
+#: 仅出现在返回值里, 不入库 —— 库中那行是 PENDING_APPROVAL, 重放时也要还原成它
+STATUS_REPLAYED = "REPLAYED"
+STATUS_DENIED = "DENIED"
+
+
+def idempotency_key_for(*, task_id: str, step_index: int, tool_name: str, args: dict | None) -> str:
+    """算幂等键。args 参与键, 且按 key 排序。
+
+    ⚠️ 用 sort_keys: 重试时 args 的键序完全可能不同(不同代码路径构造的 dict)。
+      不排序会让"同一次意图"被算成两个动作, 幂等在最需要它的重试场景失效。
+    ⚠️ default=str: args 里混入不可 JSON 序列化的对象(datetime/Decimal)时
+      不该让整条动作崩掉 —— 退化到 str 仍然能保证"同输入同键"。
+
+    ⚠️⚠️ **risk_level 刻意不进键**, 这是刻意取舍, 别"顺手补上":
+      若把 risk 塞进键, 同一个 (task, step, tool, args) 在风险档位被上调
+      (比如某个 MCP server 被重新标注成 DESTRUCTIVE) 后会得到**另一个键**,
+      于是"已经执行过"的保护失效, 不可逆动作被执行两次。
+      反过来, 风险档位上调时漏过闸的代价只是"没重新拦一次**已经发生过**
+      的动作" —— 它挽回不了任何东西, 而重复执行能。
+      风险标注变更的正确处置是: 清理该 server 的 PENDING_APPROVAL 行,
+      而不是让键变多。
+    """
+    payload = json.dumps(
+        args or {}, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str
+    )
+    raw = f"{task_id}|{int(step_index)}|{tool_name}|{payload}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+@dataclass(frozen=True)
+class ActionRequest:
+    """一次动作调用的输入。"""
+
+    task_id: str
+    tool_name: str
+    args: dict = field(default_factory=dict)
+    step_index: int = 0
+    server_id: str = ""
+    declared_risk: object = None
+    requested_by: str = ""
+    task_status: str = "EXECUTING"
+    approved_by: str | None = None
+
+
+@dataclass(frozen=True)
+class ActionOutcome:
+    """一次动作调用的结果。**每种结果都有对应的 task_actions 行**, 不留无痕路径。
+
+    ⚠️ executed 与 status 是**两件事**, 混用会写出错误的重放逻辑:
+      - `executed`  = **本次调用**是否真的跑了执行器
+      - `status`     = 该动作**当前**处于什么状态
+      于是重放一个已 EXECUTED 的动作时, status="EXECUTED" 而 executed=False。
+      曾经把 executed 写成"曾执行过", 结果重放返回 True, 上层据此重复计
+      进度 —— 幂等最需要它的地方反而出了错。
+    """
+
+    status: str
+    executed: bool
+    replayed: bool
+    needs_approval: bool
+    result: str
+    reason: str
+    level: RiskLevel
+    idempotency_key: str
+    action_id: int | None = None
+    error: str | None = None
+
+
+def _dump(text: str) -> str:
+    return json.dumps({"text": text}, ensure_ascii=False, default=str)
+
+
+def _load(blob: str | None) -> str:
+    if not blob:
+        return ""
+    try:
+        return (json.loads(blob) or {}).get("text", "")
+    except (TypeError, ValueError):
+        return ""
+
+
+class ActionBus:
+    """所有副作用的唯一收口点。
+
+    典型接线(Slice 5b): 把 mcp_client 的 StructuredTool.func 换成
+    ``functools.partial(bus.invoke_as_tool, bus)`` —— 届时 bypass 守卫会
+    因为不再存在直连 MCP 的构造点而允许删除那张豁免登记表。
+    """
+
+    def __init__(self, executor: Callable[[str, dict], str]) -> None:
+        if not callable(executor):
+            raise TypeError("executor 必须是可调用对象 —— 总线自己不碰任何传输层")
+        self._executor = executor
+
+    # ------------------------------------------------------------------
+    def invoke(self, req: ActionRequest) -> ActionOutcome:
+        """执行一次动作。永不抛异常: 失败以 outcome.status 表达。"""
+        level = normalize_risk(req.declared_risk)
+        key = idempotency_key_for(
+            task_id=req.task_id,
+            step_index=req.step_index,
+            tool_name=req.tool_name,
+            args=req.args,
+        )
+
+        # --- 1. 幂等: 已存在同键动作 → 返回存储结果, 不重跑 ---
+        existing = repo.find_action_by_key(key)
+        if existing is not None:
+            return self._replay(existing, level, key)
+        args_blob = json.dumps(req.args or {}, sort_keys=True, ensure_ascii=False, default=str)
+
+        # --- 2. 状态闸 ---
+        status = state_machine.normalize_status(req.task_status)
+        verdict = state_machine.may_execute(
+            req.task_status, level, has_approval=bool(req.approved_by)
+        )
+        if status is None or status in state_machine.TERMINAL_STATES:
+            return self._record(req, level, key, args_blob, STATUS_DENIED, verdict.reason)
+        if not verdict.allowed:
+            if requires_approval(level) and not req.approved_by:
+                return self._record(
+                    req, level, key, args_blob, STATUS_PENDING_APPROVAL, verdict.reason
+                )
+            return self._record(req, level, key, args_blob, STATUS_DENIED, verdict.reason)
+
+        # --- 3. 风险闸(自审批等) ---
+        gate = evaluate(
+            level,
+            has_approval=bool(req.approved_by),
+            approved_by=req.approved_by,
+            requested_by=req.requested_by,
+        )
+        if not gate.allowed:
+            return self._record(req, level, key, args_blob, STATUS_REJECTED, gate.reason)
+
+        # --- 4. 真执行 ---
+        try:
+            text = self._executor(req.tool_name, dict(req.args or {}))
+        except Exception as exc:  # noqa: BLE001 - 降级哲学: 单动作失败不炸整条链
+            return self._record(
+                req,
+                level,
+                key,
+                args_blob,
+                STATUS_FAILED,
+                f"{type(exc).__name__}: {exc}",
+                error=f"{type(exc).__name__}: {exc}",
+            )
+        return self._record(
+            req, level, key, args_blob, STATUS_EXECUTED, f"已执行 {req.tool_name}", result=text
+        )
+
+    # ------------------------------------------------------------------
+    def _record(
+        self,
+        req: ActionRequest,
+        level: RiskLevel,
+        key: str,
+        args_blob: str,
+        status: str,
+        reason: str,
+        *,
+        result: str = "",
+        error: str | None = None,
+    ) -> ActionOutcome:
+        """落一行审计并返回 outcome。撞唯一约束 = 并发已做, 退回读。"""
+        try:
+            action_id = repo.insert_action(
+                task_id=req.task_id,
+                step_index=req.step_index,
+                server_id=req.server_id,
+                tool_name=req.tool_name,
+                args_json=args_blob,
+                risk_level=level.value,
+                status=status,
+                idempotency_key=key,
+                result_json=_dump(result),
+                error=error,
+            )
+        except sqlite3.IntegrityError:
+            # 并发: 有人在我们 find 之后、insert 之前写下了同键的一行。
+            # 这不是异常情况, 是"已经做过了"的正常信号。
+            existing = repo.find_action_by_key(key)
+            if existing is not None:
+                return self._replay(existing, level, key)
+            raise  # noqa: B904 - 真查不到就说明不是幂等冲突, 必须暴露
+
+        return ActionOutcome(
+            status=status,
+            executed=status == STATUS_EXECUTED,
+            replayed=False,
+            needs_approval=status == STATUS_PENDING_APPROVAL,
+            result=result,
+            reason=reason,
+            level=level,
+            idempotency_key=key,
+            action_id=action_id,
+            error=error,
+        )
+
+    def _replay(self, row: dict, level: RiskLevel, key: str) -> ActionOutcome:
+        stored = row.get("status") or STATUS_FAILED
+        return ActionOutcome(
+            status=stored,
+            # executed 恒为 False: 本次调用**没有**跑执行器。status 仍如实
+            # 报出 stored, 两者不能混。
+            executed=False,
+            replayed=True,
+            needs_approval=stored == STATUS_PENDING_APPROVAL,
+            result=_load(row.get("result_json")),
+            reason=f"命中幂等键, 返回已存储结果(status={stored}); 未重复执行",
+            level=level,
+            idempotency_key=key,
+            action_id=row.get("id"),
+            error=row.get("error"),
+        )
+
+
+def _self_check() -> None:  # pragma: no cover - 手工自检
+    """不依赖 pytest/conftest 的独立自检。临时库, 不碰生产。"""
+    import tempfile
+    from pathlib import Path
+
+    seen: list[tuple] = []
+
+    def _executor(tool, args):
+        seen.append((tool, dict(args)))
+        return "created-42"
+
+    with tempfile.TemporaryDirectory(prefix="vrstaff_bus_selfcheck_") as tmp:
+        with repo.using_db(str(Path(tmp) / "bus.db")):
+            repo.ensure_schema()
+            bus = ActionBus(executor=_executor)
+            tid = repo.create_task(
+                title="t", employee_id="hr_assistant", source="manual", created_by="u1"
+            )
+            base = {
+                "task_id": tid,
+                "step_index": 0,
+                "server_id": "ext_hr",
+                "tool_name": "create_ticket",
+                "requested_by": "u1",
+                "task_status": "EXECUTING",
+            }
+
+            def _req(amount, risk, approved_by=None):
+                # ⚠️ 每个场景必须用**不同的 args**: 幂等键含 args, 同参数的
+                #    第二个调用会命中重放, 根本走不到审批/拒绝分支 —— 这条
+                #    自检一开始就是这么写错的(22 个测试全绿、自检全红)。
+                return ActionRequest(
+                    args={"amount": amount},
+                    declared_risk=risk,
+                    approved_by=approved_by,
+                    **base,
+                )
+
+            a = bus.invoke(_req(100, "READ"))
+            b = bus.invoke(_req(100, "READ"))
+            assert a.executed and not b.executed and b.replayed, (a, b)
+            assert len(seen) == 1, f"执行器被调 {len(seen)} 次, 幂等失效"
+            assert b.result == "created-42", b.result
+
+            c = bus.invoke(_req(200, "DESTRUCTIVE"))
+            assert c.needs_approval and not c.executed, c
+            d = bus.invoke(_req(300, "DESTRUCTIVE", approved_by="u1"))
+            assert d.status == STATUS_REJECTED, f"自审批竟然通过了: {d}"
+
+            e = bus.invoke(_req(400, "READ", approved_by="boss"))
+            assert e.executed, e
+
+            assert len(repo.list_actions(tid)) == 4, "审计行数不对"
+    print("OK: 幂等重放 / 双闸 / 自审批拦截 / 审计完整性 全部通过")
+
+
+if __name__ == "__main__":  # pragma: no cover
+    import sys
+
+    try:
+        _self_check()
+    except AssertionError as exc:
+        print(f"FAIL: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
