@@ -29,6 +29,7 @@ interface TopBarProps {
 
 const PAGE_TITLES: Record<View, string> = {
   chat: '对话',
+  workforce: '员工工作台',
   docs: '知识库',
   graph: '图谱',
   extensions: '拓展',

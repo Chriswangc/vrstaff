@@ -28,7 +28,14 @@
 
 import { create } from 'zustand'
 
-export type View = 'chat' | 'docs' | 'graph' | 'extensions' | 'admin' | 'dashboard'
+export type View =
+  | 'chat'
+  | 'docs'
+  | 'graph'
+  | 'extensions'
+  | 'admin'
+  | 'dashboard'
+  | 'workforce'
 
 interface NavigationState {
   /** 请求切换视图 (由 App 订阅并 setView) */

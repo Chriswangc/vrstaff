@@ -281,3 +281,54 @@ class TestAuditAndInvariants:
     def test_unknown_approval_is_404(self, client, admin_headers):
         r = client.post("/api/approvals/999999", headers=admin_headers, json={"approve": True})
         assert r.status_code == 404
+
+
+class TestEmployeeRosterEndpoint:
+    """员工名册是**静态注册表**(启动期从 profile 派生), 与动态任务账本分开。
+
+    前端的审批下拉框与名册页都要求"还没建过任务就能看到有哪些员工" ——
+    若名册从任务里聚合, 空库时审批中心是空的, 却分不清是"没人"还是"没数据"。
+    """
+
+    def test_roster_needs_token(self, client):
+        assert client.get("/api/employees").status_code == 401
+
+    def test_roster_lists_all_five_employees(self, client, admin_headers):
+        r = client.get("/api/employees", headers=admin_headers)
+        assert r.status_code == 200, r.text
+        emps = r.json()["employees"]
+        assert {e["employee_id"] for e in emps} == {
+            "it_support", "hr_assistant", "finance", "sales", "ops"
+        }
+
+    def test_roster_exposes_what_the_ui_needs(self, client, admin_headers):
+        """前端渲染名册卡片 + 画 handoff 箭头所需的字段必须齐。"""
+        r = client.get("/api/employees", headers=admin_headers)
+        for e in r.json()["employees"]:
+            assert e["display_name"], f"{e['employee_id']} 没有展示名"
+            assert e["node"], f"{e['employee_id']} 没有图节点"
+            assert isinstance(e["handoff_targets"], list)
+
+    def test_roster_is_populated_with_zero_tasks(self, client, admin_headers):
+        """名册不依赖任务存在 —— 零任务时也必须返回全部员工。"""
+        r = client.get("/api/employees", headers=admin_headers)
+        assert r.json()["employees"], "零任务时名册为空, 前端会误判成'没有员工'"
+
+    def test_viewer_can_read_roster(self, client, admin_headers):
+        """viewer 在 rbac 里已有 task:read, 所以能看名册(审批仍不行)。"""
+        from app.auth.password import hash_password
+        from app.auth.user_repo import get_user_by_username, update_password_hash
+
+        r = client.post(
+            "/api/admin/users", headers=admin_headers,
+            json={"username": "vw", "password": "Vw123456!", "role_ids": ["role_viewer"]},
+        )
+        assert r.status_code in (200, 201), r.text
+        u = get_user_by_username("vw")
+        update_password_hash(u["id"], hash_password("Vw123456!"))
+        lr = client.post("/api/auth/login", json={"username": "vw", "password": "Vw123456!"})
+        assert lr.status_code == 200, lr.text
+        h = {"Authorization": f"Bearer {lr.json()['access_token']}"}
+        assert client.get("/api/employees", headers=h).status_code == 200
+        # ⭐ 但审批仍必须被拒 —— 名册可读不等于可批
+        assert client.get("/api/approvals", headers=h).status_code == 403

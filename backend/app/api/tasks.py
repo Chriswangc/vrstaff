@@ -185,6 +185,34 @@ def decide_approval(
 # ============================================================
 
 
+@router.get("/employees")
+def list_employees(
+    user: UserContext = Depends(require_permission("task:read")),
+) -> dict:
+    """员工名册(静态注册表)。
+
+    ⭐ 名册是**启动期从 profile 派生**的静态数据, 与动态的任务账本分开。
+       前端的审批下拉框与名册页都要求"还没建过任务就能看到有哪些员工" ——
+       若名册从任务里聚合, 空库时整个审批中心是空的, 却看不出是"没人"
+       还是"没数据"。
+    """
+    from app.domain.employees import load_employees
+
+    return {
+        "employees": [
+            {
+                "employee_id": s.employee_id,
+                "display_name": s.display_name,
+                "title": s.title,
+                "node": s.node,
+                "handoff_targets": list(s.handoff_targets),
+                "mcp_servers": list(s.mcp_servers),
+            }
+            for s in load_employees().values()
+        ]
+    }
+
+
 @router.get("/taskmeta/health")
 def tasks_health(
     user: UserContext = Depends(get_current_user),

@@ -27,13 +27,21 @@ import {
   UserOutlined,
   SettingOutlined,
   DashboardOutlined,
+  RobotOutlined,
 } from '@ant-design/icons'
 import { useThemeStore } from '../stores/theme'
 import { useAuthStore } from '../stores/auth'
 
 const { Sider } = Layout
 
-export type View = 'chat' | 'docs' | 'graph' | 'extensions' | 'admin' | 'dashboard'
+export type View =
+  | 'chat'
+  | 'docs'
+  | 'graph'
+  | 'extensions'
+  | 'admin'
+  | 'dashboard'
+  | 'workforce'
 
 interface LeftNavProps {
   view: View
@@ -45,6 +53,9 @@ interface LeftNavProps {
 const NAV_ITEMS = [
   { key: 'dashboard' as View, icon: <DashboardOutlined />, label: '首页大盘' },
   { key: 'chat' as View, icon: <MessageOutlined />, label: '对话' },
+  // 数字员工工作台放在"对话"之后、知识库之前: 它的主入口是派单, 而派单
+  // 是员工体系里最高频的动作, 不该埋在"拓展"那种配置型页签里。
+  { key: 'workforce' as View, icon: <RobotOutlined />, label: '员工工作台' },
   { key: 'docs' as View, icon: <FolderOutlined />, label: '知识库' },
   { key: 'graph' as View, icon: <ApartmentOutlined />, label: '图谱' },
   { key: 'extensions' as View, icon: <ApiOutlined />, label: '拓展' },

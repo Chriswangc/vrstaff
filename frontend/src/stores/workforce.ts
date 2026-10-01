@@ -1,0 +1,155 @@
+/**
+ * ============================================================
+ * stores/workforce.ts — 数字员工名册 / 任务台 / 审批中心
+ * ============================================================
+ *
+ * ⭐ 为什么把这三块放一个 store 而不是三个:
+ *   它们共享**同一份**"当前任务上下文"—— 审批中心批的就是任务台里那一行,
+ *   名册里的员工是任务台的派单下拉项。拆成三个 store 会让"刷新任务后
+ *   审批列表要不要跟着刷"变成跨 store 的同步问题, 而这恰恰是最容易漏的一步:
+ *   批完之后任务状态从 WAITING_APPROVAL 变 EXECUTING, 若不同步,
+ *   审批中心会**继续显示**一条已批过的待办, 用户会以为没生效而重复批。
+ *   单 store 里 decide() 内部先刷审批再刷任务, 顺序被写死在同一处。
+ *
+ * ⭐ 状态徽标的中文名本地维护而**不**由后端下发:
+ *   状态机的取值是内核契约(app.tasks.state_machine), 但"徽标长什么样"
+ *   是展示层的事。放进后端会让每次改文案都要发版; 放进前端则与既有
+ *   ThinkingProcess.tsx 的做法一致(前端只做兜底映射)。
+ */
+
+import { create } from 'zustand'
+import {
+  listEmployees,
+  listTasks,
+  listApprovals,
+  decideApproval,
+  createTask,
+  getTaskActions,
+  type TaskItem,
+  type TaskActionItem,
+  type ApprovalItem,
+  type EmployeeItem,
+  type TaskStatus,
+} from '../api/tasks'
+
+/** 状态徽标文案。key 与后端 TaskStatus 逐字一致。 */
+export const STATUS_LABELS: Record<TaskStatus, string> = {
+  PENDING: '待规划',
+  PLANNING: '规划中',
+  PLANNED: '已规划',
+  EXECUTING: '执行中',
+  WAITING_APPROVAL: '等审批',
+  VERIFYING: '验收中',
+  DONE: '已完成',
+  FAILED: '已失败',
+  CANCELLED: '已取消',
+}
+
+/** 终态: 不可再迁出。任务台据此决定是否显示"推进"操作。 */
+export const TERMINAL_STATUSES: TaskStatus[] = ['DONE', 'FAILED', 'CANCELLED']
+
+/** 风险档位徽标。缺省档在闸门里是 DESTRUCTIVE, 这里也照样标红。 */
+export const RISK_LABELS: Record<string, { text: string; color: string }> = {
+  READ: { text: '只读', color: 'default' },
+  WRITE: { text: '可逆写', color: 'blue' },
+  EXTERNAL: { text: '外部副作用', color: 'orange' },
+  DESTRUCTIVE: { text: '不可逆', color: 'red' },
+}
+
+interface WorkforceState {
+  employees: EmployeeItem[]
+  tasks: TaskItem[]
+  approvals: ApprovalItem[]
+  /** 选中的任务 id; 任务台右侧详情面板据此加载动作账本 */
+  selectedTaskId: string | null
+  selectedActions: TaskActionItem[]
+
+  loadingRoster: boolean
+  loadingTasks: boolean
+  loadingApprovals: boolean
+  deciding: number | null
+  error: string | null
+
+  loadRoster: () => Promise<void>
+  loadTasks: (filter?: { status?: string; employee_id?: string }) => Promise<void>
+  loadApprovals: (status?: string) => Promise<void>
+  selectTask: (taskId: string | null) => Promise<void>
+  createTask: (data: Parameters<typeof createTask>[0]) => Promise<void>
+  decide: (approvalId: number, approve: boolean, note?: string) => Promise<void>
+}
+
+export const useWorkforceStore = create<WorkforceState>((set, get) => ({
+  employees: [],
+  tasks: [],
+  approvals: [],
+  selectedTaskId: null,
+  selectedActions: [],
+  loadingRoster: false,
+  loadingTasks: false,
+  loadingApprovals: false,
+  deciding: null,
+  error: null,
+
+  loadRoster: async () => {
+    set({ loadingRoster: true, error: null })
+    try {
+      const res = await listEmployees()
+      set({ employees: res.employees, loadingRoster: false })
+    } catch (e: any) {
+      set({ loadingRoster: false, error: e.message })
+    }
+  },
+
+  loadTasks: async (filter) => {
+    set({ loadingTasks: true, error: null })
+    try {
+      set({ tasks: await listTasks(filter), loadingTasks: false })
+    } catch (e: any) {
+      set({ loadingTasks: false, error: e.message })
+    }
+  },
+
+  loadApprovals: async (status = 'pending') => {
+    set({ loadingApprovals: true, error: null })
+    try {
+      set({ approvals: await listApprovals(status), loadingApprovals: false })
+    } catch (e: any) {
+      set({ loadingApprovals: false, error: e.message })
+    }
+  },
+
+  selectTask: async (taskId) => {
+    set({ selectedTaskId: taskId, selectedActions: [] })
+    if (!taskId) return
+    try {
+      set({ selectedActions: await getTaskActions(taskId) })
+    } catch (e: any) {
+      set({ error: e.message })
+    }
+  },
+
+  createTask: async (data) => {
+    await createTask(data)
+    await get().loadTasks()
+  },
+
+  /**
+   * ⭐ 批完之后**先刷审批、再刷任务**。
+   *   顺序有讲究: 审批列表是"现在还有人等我批吗", 任务列表是"任务现在到哪
+   *   哪一步了"。先刷任务会让用户在审批还没消失时短暂看到任务已推进,
+   *   像是自己没批成功; 先刷审批则相反 —— 列表先一致, 不会重复批。
+   */
+  decide: async (approvalId, approve, note) => {
+    set({ deciding: approvalId, error: null })
+    try {
+      await decideApproval(approvalId, { approve, note })
+      await get().loadApprovals()
+      await get().loadTasks()
+      if (get().selectedTaskId) await get().selectTask(get().selectedTaskId!)
+    } catch (e: any) {
+      set({ error: e.message })
+    } finally {
+      set({ deciding: null })
+    }
+  },
+}))

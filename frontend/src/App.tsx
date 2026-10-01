@@ -28,6 +28,7 @@ import GraphView from './components/GraphView'
 import ExtensionManager from './components/ExtensionManager'
 import LoginPage from './components/LoginPage'
 import DashboardView from './components/DashboardView'
+import WorkforceView from './components/WorkforceView'
 import { useAuthStore } from './stores/auth'
 import { useConversationStore } from './stores/conversation'
 import { useChatStore } from './stores/chat'
@@ -205,7 +206,8 @@ export default function App() {
               </div>
             </div>
           )}
-          {view === 'docs' && <DocumentManager />}
+          {view === 'workforce' && <WorkforceView />}
+        {view === 'docs' && <DocumentManager />}
           {view === 'graph' && <GraphView />}
           {view === 'extensions' && <ExtensionManager />}
           {view === 'dashboard' && <DashboardView />}
