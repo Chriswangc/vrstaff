@@ -276,10 +276,62 @@ class HrAssistantEmployee(BaseEmployeeAgent):
     )
 
 
+class FinanceEmployee(BaseEmployeeAgent):
+    """财务专员员工 —— P1。"""
+
+    employee_id = "finance"
+    output_key = "knowledge"   # 财务问答与流程解释走知识类答案
+    name = "finance_employee"
+    description = "财务专员: 报销/发票/结算/预算口径"
+    system_prompt = (
+        "你是企业财务专员数字员工。擅长解答与办理: 报销审核标准、发票合规、"
+        "离职结算、预算口径。涉及金额变动与审批的操作必须走审批流程。"
+    )
+
+
+class SalesEmployee(BaseEmployeeAgent):
+    """销售助理员工 —— P1。"""
+
+    employee_id = "sales"
+    output_key = "business"
+    name = "sales_employee"
+    description = "销售助理: 线索跟进/商机/报价与折扣流程"
+    system_prompt = (
+        "你是企业销售助理数字员工。擅长: 线索登记与跟进、商机阶段推进、"
+        "报价与折扣规则说明。涉及对外承诺与客户数据写入时必须走审批。"
+    )
+
+
+class OpsEmployee(BaseEmployeeAgent):
+    """运营专员员工 —— P1。
+
+    岗位边界刻意收窄在"数据看板与例行运营报表": 计划 §7 记过"运营语义最宽、
+    交付物不易定义", 若让它成为什么都能接的兜底员工, 多员工转交就退化成了
+    甩锅通道。
+    """
+
+    employee_id = "ops"
+    output_key = "knowledge"
+    name = "ops_employee"
+    description = "运营专员: 数据看板与例行运营报表"
+    system_prompt = (
+        "你是企业数据运营专员数字员工。擅长: 经营看板解读、指标口径说明、"
+        "例行运营报表的生成与核对。口径变更与对外发布必须走审批。"
+    )
+
+
 #: employee_id → 实例。supervisor 用它建图节点; 测试可整体替换。
+#:
+#: ⚠️ 这里**不能**用 dict 推导自动收集类 —— 那样"新增一个员工类"与
+#: "让某个员工上岗"就解耦了, 容易写出一个永远不会被实例化的类, 而
+#: 测试若也用同样的方式收集, 两边就一起漏掉, 静默通过。
+#: 所以显式列出: 上岗 = 在这张表里。
 _EMPLOYEE_INSTANCES: dict[str, BaseEmployeeAgent] = {
     ItSupportEmployee.employee_id: ItSupportEmployee(),
     HrAssistantEmployee.employee_id: HrAssistantEmployee(),
+    FinanceEmployee.employee_id: FinanceEmployee(),
+    SalesEmployee.employee_id: SalesEmployee(),
+    OpsEmployee.employee_id: OpsEmployee(),
 }
 
 

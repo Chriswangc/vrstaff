@@ -59,6 +59,7 @@ from app.agents.judgment import tool_dispatch as judgment_dispatch
 from app.agents.knowledge import KnowledgeAgent
 from app.agents.safety import SafetyComplianceAgent
 from app.agents.troubleshoot import TroubleshootingAgent
+from app.domain.employees import load_employees
 from app.domain.loader import get_profile
 from app.graph.state import AgentState
 from app.utils.llm import get_llm
@@ -397,17 +398,24 @@ def route_after_handoff(state: AgentState) -> str:
 #: 数字员工的图节点(节点名)。⚠️ 必须与 domain.loader.GRAPH_NODES 白名单一致 ——
 #:   两处各说各话时, profile 校验会放行一个图里根本不存在的节点, 于是
 #:   路由返回未注册节点、LangGraph 运行期才炸。tests 里有一条交叉校验。
+#:
+#: 同样从注册表派生: 加员工时忘了改这张元组, 守卫
+#: test_graph_nodes_whitelist_covers_them 会立刻红, 而不是等到派单才炸。
 EMPLOYEE_NODES: tuple[str, ...] = (
     "employee_dispatch",
-    "it_support_employee",
-    "hr_assistant_employee",
     "handoff",
+    *(spec.node for spec in load_employees().values()),
 )
 
 #: employee_id → 该员工对应的**图节点名**(与 node 名不是一回事, 同 ADR-0004)
+#:
+#: ⚠️ 从员工注册表**派生**, 不再手写。手写版本在 P1 加三个员工时就出现过
+#:   危险的分叉: profile 声明了员工, 这张表没跟上 → 图里没有该节点 →
+#:   派单时 LangGraph 运行期才抛 "Unknown node"。而注册表加载、profile
+#:   校验、5 个单测**全绿** —— 崩的是线上第一次派单到那个岗位时。
+#:   派生让两者不可能不一致; 不一致只会变成 import 期的明确报错。
 _EMPLOYEE_BY_ID: dict[str, str] = {
-    "it_support": "it_support_employee",
-    "hr_assistant": "hr_assistant_employee",
+    eid: spec.node for eid, spec in load_employees().items()
 }
 
 

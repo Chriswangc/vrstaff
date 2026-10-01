@@ -397,10 +397,16 @@ class TestEndToEnd:
         # ⚠️ 节点实例在 supervisor 的 **import 期**就被 employee_instance()
         # 取走交给 add_node 了, 所以之后改字典无效 —— 必须 reload supervisor
         # 让它重新读到被 patch 的字典, 再清掉已编译的图。
-        monkeypatch.setattr(emp, "_EMPLOYEE_INSTANCES", {
-            "it_support": _FakeEmployee("it_support"),
-            "hr_assistant": _FakeEmployee("hr_assistant"),
-        })
+        # ⚠️ 替身必须**覆盖注册表里的全部员工**。
+        #   图的边是按 _EMPLOYEE_BY_ID(从注册表派生) 建的, 只替身两个员工
+        #   就会引用到不存在的 sales_employee, 报
+        #   "Found edge starting at unknown node" —— 症状看着像图没接好,
+        #   真因是替身与生产派生的**契约不一致**。
+        #   这里按注册表逐个生成替身, 替身集合与生产集合同源, 就不再有缺口。
+        from app.domain.employees import load_employees
+
+        fakes = {eid: _FakeEmployee(eid) for eid in load_employees()}
+        monkeypatch.setattr(emp, "_EMPLOYEE_INSTANCES", fakes)
         # ⚠️ reload(sup) 之后, router._graph 里**旧**那张编译好的图仍持有旧的
         #   节点表(它是在 reload 之前 build 的)。reset_graph_cache() 只清 router
         #   自己的模块级变量, 而 router 也持有旧引用 —— 所以必须连 router 一起

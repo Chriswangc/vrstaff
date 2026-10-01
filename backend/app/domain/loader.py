@@ -52,13 +52,25 @@ GRAPH_NODES: frozenset[str] = frozenset({
     "safety_compliance",
     "answer_fusion",
     "general_conversation",
-    # 数字员工分支 (P0-C2b)。员工节点是**新增**的独立分支, 不替换上面任何一个 ——
-    # 上面 4 个 subagent 是意图维度切分的, 员工是岗位维度切分的。
-    "employee_dispatch",
-    "it_support_employee",
-    "hr_assistant_employee",
-    "handoff",
 })
+
+# 数字员工分支 (P0-C2b/P1-3)。员工节点是**新增**的独立分支, 不替换上面任何一个 ——
+# 上面 4 个 subagent 是意图维度切分的, 员工是岗位维度切分的。
+#
+# ⚠️ 白名单必须与 supervisor.EMPLOYEE_NODES 一致, 而两边都从**员工注册表**
+#   派生, 所以加员工时不可能漏。曾经两边各写一份: 加三个员工时注册表多了
+#   3 个、白名单没跟上 → test_graph_nodes_whitelist_covers_them 立刻红了。
+#   这正是那条交叉校验存在的意义。
+#
+# ⚠️ 从 domain.employees 派生而**不是**从 graph.supervisor 派生:
+#   supervisor import loader, 若 loader 反过来 import supervisor 就成环。
+#   源头必须是数据(注册表), 两个消费方各自从它派生。
+from app.domain.employees import load_employees as _load_employees  # noqa: E402
+
+GRAPH_NODES = GRAPH_NODES | (
+    frozenset({"employee_dispatch", "handoff"})
+    | frozenset(spec.node for spec in _load_employees().values())
+)
 
 # 短路终点（不属于 subagent，但同样是已注册节点）
 SHORT_CIRCUIT_NODES: frozenset[str] = frozenset({
