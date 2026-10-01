@@ -392,8 +392,21 @@ def main():
         task_cases = load_task_cases()
         neg = [c for c in task_cases if c["expect_gate"] == "fail"]
         print(f"[DryRun] 任务型用例 {len(task_cases)} 条 (其中负向 {len(neg)} 条)")
-        assert neg, "任务型用例里没有负向用例 —— 守门器会失灵而 CI 不会知道"
-        print("[DryRun] 负向用例存在性检查: 通过")
+        # ⚠️ 只在**确实有**任务型用例时断言负向存在。
+        #   曾经无条件 assert neg, 结果 test_evaluation_runner 里那个
+        #   monkeypatch 了 GOLDEN_SET_PATH 的 3 条用例夹具直接失败 ——
+        #   而它测的是"dry-run 的结构校验", 与"正式黄金集里有没有负向用例"
+        #   完全是两回事。断言的**范围**错了, 症状却指向"结构校验崩了"。
+        #
+        #   负向用例的必要性由 tests/evaluation/test_task_golden_suite.py::
+        #   test_negative_cases_exist 直接对着**正式**黄金集守, 不依赖这里。
+        if task_cases:
+            assert neg, (
+                "任务型用例里没有负向用例 —— 守门器会失灵而 CI 不会知道"
+            )
+            print("[DryRun] 负向用例存在性检查: 通过")
+        else:
+            print("[DryRun] 该评估集未包含任务型用例, 跳过负向用例检查")
         return
 
     if args.suite == "task":
