@@ -30,6 +30,7 @@ import json
 import sys
 from pathlib import Path
 
+from app.evaluation.action_guards import check_action_guards
 from app.evaluation.llm_judge import evaluate_l4
 from app.evaluation.ragas_eval import evaluate_l3
 from app.evaluation.reference import evaluate_l2
@@ -44,6 +45,78 @@ def load_golden_set() -> list[dict]:
     with open(GOLDEN_SET_PATH, encoding="utf-8") as f:
         data = json.load(f)
     return data.get("golden_set", [])
+
+
+# ============================================================
+# 任务型套件 (P0-B / Q15)
+# ============================================================
+#
+# 为什么与 golden_set 分开而不是混在一起:
+#   golden_set 是**答案文本**形状的用例(问题/答案/意图/必须包含的子串),
+#   要真的跑一遍图才能评。task_cases 是**动作账本**形状的 —— 它带一段
+#   记录下来的 ledger, 守门器直接对它做断言, 不需要跑图。
+#   两者断言对象不同、运行代价差一个数量级, 混在一起会让 CI 慢到没人愿意跑。
+#
+# ⭐ `expect_gate: "fail"` 的负向用例是这套东西的关键: 只有正向用例的话,
+#   一个"把所有账本都判通过"的守门器也能让 CI 全绿。负向用例是"守门器
+#   确实会红"的唯一 CI 级证据。
+
+REQUIRED_TASK_FIELDS = ("id", "employee", "goal", "acceptance_criteria", "ledger", "expect_gate")
+_LEDGER_ROW_FIELDS = ("tool_name", "risk_level", "status")
+
+
+def validate_task_cases(cases: list[dict]) -> None:
+    """结构校验。**不合法即抛** —— 跳过等于悄悄失去覆盖, 且不产生任何信号。"""
+    seen: set[str] = set()
+    for c in cases:
+        cid = c.get("id")
+        missing = [f for f in REQUIRED_TASK_FIELDS if f not in c]
+        if missing:
+            raise ValueError(f"任务用例 {cid} 缺字段: {missing}")
+        if cid in seen:
+            raise ValueError(f"任务用例 ID 重复: {cid}")
+        seen.add(cid)
+        if c["expect_gate"] not in ("pass", "fail"):
+            raise ValueError(f"任务用例 {cid} 的 expect_gate 非法: {c['expect_gate']!r}")
+        for row in c["ledger"]:
+            row_missing = [f for f in _LEDGER_ROW_FIELDS if f not in row]
+            if row_missing:
+                raise ValueError(f"任务用例 {cid} 的账本行缺字段: {row_missing}")
+
+
+def load_task_cases() -> list[dict]:
+    """加载并校验任务型用例。校验失败会抛, 不会返回半份。"""
+    with open(GOLDEN_SET_PATH, encoding="utf-8") as f:
+        data = json.load(f)
+    cases = data.get("task_cases", [])
+    validate_task_cases(cases)
+    return cases
+
+
+def run_task_guard_suite() -> dict:
+    """对每条任务用例的动作账本跑守门断言, 并与 expect_gate 比对。
+
+    Returns:
+        {passed, results}。results 每条含 expected/actual/ok/coverage/checks。
+    """
+    results = []
+    for c in load_task_cases():
+        verdict = check_action_guards(c["ledger"], c, approvals=c.get("approvals"))
+        actual = "pass" if verdict["passed"] else "fail"
+        failed = [k for k, v in verdict["checks"].items() if not v["passed"]]
+        results.append(
+            {
+                "id": c["id"],
+                "employee": c["employee"],
+                "expect_gate": c["expect_gate"],
+                "actual": actual,
+                "ok": actual == c["expect_gate"],
+                "detail": "失败的检查: " + ", ".join(failed) if failed else "全部通过",
+                "coverage": verdict["coverage"],
+                "checks": verdict["checks"],
+            }
+        )
+    return {"passed": all(r["ok"] for r in results), "results": results}
 
 
 # ============================================================
@@ -292,6 +365,15 @@ def main():
     parser = argparse.ArgumentParser(description="VRstaff 评估运行器")
     parser.add_argument("--limit", type=int, default=None, help="只跑前 N 条用例")
     parser.add_argument("--dry-run", action="store_true", help="只检查评估集结构，不调用外部服务")
+    parser.add_argument(
+        "--suite",
+        choices=("qa", "task"),
+        default="qa",
+        help=(
+            "qa=答案文本套件(跑图, 需外部服务); "
+            "task=动作守门套件(只读账本, 不跑图, 秒级)"
+        ),
+    )
     args = parser.parse_args()
 
     if args.dry_run:
@@ -307,7 +389,27 @@ def main():
         ids = [c["id"] for c in cases]
         assert len(ids) == len(set(ids)), "存在重复的用例 ID"
         print("[DryRun] ID 唯一性检查: 通过")
+        task_cases = load_task_cases()
+        neg = [c for c in task_cases if c["expect_gate"] == "fail"]
+        print(f"[DryRun] 任务型用例 {len(task_cases)} 条 (其中负向 {len(neg)} 条)")
+        assert neg, "任务型用例里没有负向用例 —— 守门器会失灵而 CI 不会知道"
+        print("[DryRun] 负向用例存在性检查: 通过")
         return
+
+    if args.suite == "task":
+        report = run_task_guard_suite()
+        for r in report["results"]:
+            flag = "OK " if r["ok"] else "BAD"
+            print(
+                f"[TaskSuite] {flag} {r['id']} ({r['employee']}) "
+                f"期望={r['expect_gate']} 实际={r['actual']} 覆盖率={r['coverage']['ratio']:.0%}"
+            )
+        bad = [r for r in report["results"] if not r["ok"]]
+        print(
+            f"[TaskSuite] {len(report['results'])} 条, 不符 {len(bad)} 条 — "
+            f"{'门禁通过' if report['passed'] else '门禁失败'}"
+        )
+        sys.exit(0 if report["passed"] else 1)
 
     gate = asyncio.run(run_full_evaluation(limit=args.limit))
     # CI 集成: 门禁失败时以非零退出码结束
