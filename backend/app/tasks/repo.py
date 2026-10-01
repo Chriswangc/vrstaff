@@ -1,0 +1,556 @@
+"""
+================================================================
+模块名: app/tasks/repo.py
+作用: 任务域四表 (tasks / task_events / task_actions / task_approvals) 的
+      建表与读写, 含乐观并发迁移原语
+级别: 数字员工重构 Slice 3
+对应 SPEC: 重构计划 §3 数据模型 / §4 并发与恢复语义
+对应测试: tests/tasks/test_repo.py
+
+设计思路:
+  1. 为什么任务要落库, 不能只活在 LangGraph state 里?
+     → 对话随时能被关掉、重开、换设备继续; 而任务有验收标准、要等审批、
+       要在无人值守时(P2 定时巡检)继续往下走。checkpoint 存的是**执行现场**,
+       不是**业务事实** —— 业务事实要能查、能审计、能在进程重启后作为
+       恢复依据。所以 task_actions / task_approvals 必须落库。
+  2. 为什么状态迁移用乐观并发而不是"先查后写"?
+     → "SELECT 看看当前状态, 是 X 就改成 Y" 是 TOCTOU: 审批通过把任务推回
+       EXECUTING 的同时 worker 也在推, 两边都读到 X, 于是双执行。
+       少这一条, 审批与执行会互相踩, 而状态看起来仍然"正常"。
+       UPDATE ... WHERE status=? 让数据库做仲裁, rowcount 即裁决结果。
+  3. 为什么事件与迁移必须在同一个事务里?
+     → task_events 是审计与调试的唯一真相。若迁移成功后才另开事务写事件,
+       中间崩掉就留下"状态变了但没有记录"的空洞, 而这恰恰是最需要事后
+       查证的那种时刻。
+  4. 为什么 events 是 append-only 而没有 update/delete?
+     → 重试、回滚、状态来回都会产生"看起来重复"的事件。覆盖写会把真实
+       历史抹平。查不清就等于没发生。
+
+LangChain/LangGraph 抽象映射:
+  - 与 LangGraph 无耦合: 本模块是纯持久化层, 不感知图结构
+  - thread_id 的语义由调用方(Slice 4/5)绑定为 task_id, 本层不关心
+
+运行方式:
+  python -m app.tasks.repo   (建表 + 自检)
+================================================================
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from types import SimpleNamespace
+from typing import Any
+
+from app.actions.risk import normalize_risk, requires_approval
+from app.config import settings
+
+# ============================================================
+# 建表
+# ============================================================
+
+_SCHEMA = (
+    """
+    CREATE TABLE IF NOT EXISTS tasks (
+        task_id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        goal TEXT NOT NULL DEFAULT '',
+        acceptance_criteria TEXT NOT NULL DEFAULT '',
+        employee_id TEXT NOT NULL,
+        source TEXT NOT NULL,
+        created_by TEXT DEFAULT '',
+        parent_task_id TEXT,
+        status TEXT NOT NULL,
+        plan_json TEXT NOT NULL DEFAULT '{}',
+        result_json TEXT NOT NULL DEFAULT '{}',
+        conversation_id TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        finished_at TEXT
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS task_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id TEXT NOT NULL,
+        from_status TEXT NOT NULL DEFAULT '',
+        to_status TEXT NOT NULL,
+        actor TEXT NOT NULL,
+        reason TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS task_actions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id TEXT NOT NULL,
+        step_index INTEGER NOT NULL DEFAULT 0,
+        server_id TEXT NOT NULL DEFAULT '',
+        tool_name TEXT NOT NULL,
+        args_json TEXT NOT NULL DEFAULT '{}',
+        risk_level TEXT NOT NULL,
+        status TEXT NOT NULL,
+        idempotency_key TEXT NOT NULL,
+        result_json TEXT NOT NULL DEFAULT '{}',
+        error TEXT,
+        approved_by TEXT,
+        approved_at TEXT,
+        created_at TEXT NOT NULL,
+        executed_at TEXT
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS task_approvals (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id TEXT NOT NULL,
+        action_id INTEGER NOT NULL,
+        requested_by TEXT NOT NULL,
+        status TEXT NOT NULL,
+        decided_by TEXT,
+        decision_note TEXT,
+        decided_at TEXT,
+        expires_at TEXT,
+        created_at TEXT NOT NULL
+    )
+    """,
+)
+
+_INDEXES = (
+    "CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status)",
+    "CREATE INDEX IF NOT EXISTS idx_tasks_employee ON tasks(employee_id)",
+    "CREATE INDEX IF NOT EXISTS idx_events_task ON task_events(task_id, id)",
+    "CREATE INDEX IF NOT EXISTS idx_actions_task ON task_actions(task_id, id)",
+    "CREATE INDEX IF NOT EXISTS idx_approvals_task ON task_approvals(task_id, id)",
+    "CREATE INDEX IF NOT EXISTS idx_approvals_status ON task_approvals(status)",
+    # T4: 幂等重放的唯一保证来源。Slice 5 靠它把"审批后重试"变成查表而非重跑。
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_actions_idem ON task_actions(idempotency_key)",
+)
+
+_TASK_COLS = (
+    "task_id, title, goal, acceptance_criteria, employee_id, source, created_by, "
+    "parent_task_id, status, plan_json, result_json, conversation_id, "
+    "created_at, updated_at, finished_at"
+)
+_EVENT_COLS = "id, task_id, from_status, to_status, actor, reason, created_at"
+_ACTION_COLS = (
+    "id, task_id, step_index, server_id, tool_name, args_json, risk_level, status, "
+    "idempotency_key, result_json, error, approved_by, approved_at, created_at, executed_at"
+)
+
+
+@contextmanager
+def using_db(db_path: str) -> Iterator[None]:
+    """把本模块后续所有读写切到指定库。**仅供自检与测试**。
+
+    为什么要它: 缺省路径来自 settings.SQLITE_PATH, 那是**生产库**。
+    正常测试由 conftest 的 _isolate_sqlite 全局守卫改写 settings, 但那条
+    链路有三层(setenv / 实例身份 / 连接管理器路径记忆), 一层没接上就是
+    静默写生产库。给自检一条不经过它的独立通路, 才能在**没有 pytest 的
+    守卫**的环境里安全验证本模块 —— 前提是"守卫到底生效没有"本身存疑时,
+    这就是唯一可信的测法。
+
+    用完在 finally 复原, 不留残留状态。
+    """
+    global settings
+    previous = settings
+    settings = SimpleNamespace(SQLITE_PATH=db_path)
+    try:
+        yield
+    finally:
+        settings = previous
+
+
+def _conn() -> sqlite3.Connection:
+    """建库连接。
+
+    ⚠️ settings.SQLITE_PATH 必须在**调用时**解析。若在模块导入期取快照,
+      conftest 的 _isolate_sqlite 全局守卫就改不到它, 测试会直接写生产库
+      —— 这正是 test_documents_api 那条 module-identity 守卫在防的事。
+    """
+    return sqlite3.connect(settings.SQLITE_PATH)
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def ensure_schema() -> None:
+    """建四表 + 索引。可重复调用, 不清数据 (T5)。"""
+    conn = _conn()
+    try:
+        for ddl in _SCHEMA:
+            conn.execute(ddl)
+        for ddl in _INDEXES:
+            conn.execute(ddl)
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _row_to_dict(cols: str, row: Any) -> dict:
+    """tuple 行 → dict。列名由本模块的列常量给出, 不依赖外部 row_factory。"""
+    if row is None:
+        return None
+    return dict(zip((c.strip() for c in cols.split(",")), row, strict=True))
+
+
+# ============================================================
+# tasks
+# ============================================================
+
+
+def create_task(
+    *,
+    title: str,
+    goal: str = "",
+    acceptance_criteria: str = "",
+    employee_id: str,
+    source: str,
+    created_by: str = "",
+    parent_task_id: str | None = None,
+    conversation_id: str | None = None,
+    status: str = "PENDING",
+) -> str:
+    """建任务, 返回 task_id。
+
+    状态默认 PENDING: 任务先落地, 再由员工去规划。**不要**在这里直接置成
+    EXECUTING —— 那样会绕过"先有计划再动手"这条不变量。
+    """
+    task_id = f"task_{uuid.uuid4().hex[:16]}"
+    now = _now()
+    conn = _conn()
+    try:
+        conn.execute(
+            """
+            INSERT INTO tasks
+                (task_id, title, goal, acceptance_criteria, employee_id, source,
+                 created_by, parent_task_id, status, plan_json, result_json,
+                 conversation_id, created_at, updated_at, finished_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', '{}', ?, ?, ?, NULL)
+            """,  # noqa: S608 - 列名是模块常量, 无用户输入
+            (
+                task_id,
+                title,
+                goal,
+                acceptance_criteria,
+                employee_id,
+                source,
+                created_by,
+                parent_task_id,
+                status,
+                conversation_id,
+                now,
+                now,
+            ),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return task_id
+
+
+def get_task(task_id: str) -> dict | None:
+    conn = _conn()
+    try:
+        row = conn.execute(
+            f"SELECT {_TASK_COLS} FROM tasks WHERE task_id = ?",
+            (task_id,),  # noqa: S608
+        ).fetchone()
+    finally:
+        conn.close()
+    return _row_to_dict(_TASK_COLS, row)
+
+
+def list_tasks(
+    *,
+    status: str | None = None,
+    employee_id: str | None = None,
+    source: str | None = None,
+    limit: int = 50,
+) -> list[dict]:
+    where, params = [], []
+    if status is not None:
+        where.append("status = ?")
+        params.append(status)
+    if employee_id is not None:
+        where.append("employee_id = ?")
+        params.append(employee_id)
+    if source is not None:
+        where.append("source = ?")
+        params.append(source)
+    clause = f" WHERE {' AND '.join(where)}" if where else ""
+    conn = _conn()
+    try:
+        rows = conn.execute(
+            f"SELECT {_TASK_COLS} FROM tasks{clause} "  # noqa: S608
+            "ORDER BY created_at DESC, task_id DESC LIMIT ?",
+            (*params, int(limit)),
+        ).fetchall()
+    finally:
+        conn.close()
+    return [_row_to_dict(_TASK_COLS, r) for r in rows]
+
+
+# ============================================================
+# task_events (append-only)
+# ============================================================
+
+
+def record_event(
+    task_id: str,
+    *,
+    to_status: str,
+    from_status: str = "",
+    actor: str = "",
+    reason: str = "",
+) -> int:
+    """追加一条状态迁移事件, 返回 id。**没有** update/delete 对应物。"""
+    conn = _conn()
+    try:
+        cur = conn.execute(
+            """
+            INSERT INTO task_events
+                (task_id, from_status, to_status, actor, reason, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (task_id, from_status, to_status, actor or "unknown", reason or "", _now()),
+        )
+        conn.commit()
+        return cur.lastrowid
+    finally:
+        conn.close()
+
+
+def list_events(task_id: str) -> list[dict]:
+    conn = _conn()
+    try:
+        rows = conn.execute(
+            f"SELECT {_EVENT_COLS} FROM task_events WHERE task_id = ? ORDER BY id",  # noqa: S608
+            (task_id,),
+        ).fetchall()
+    finally:
+        conn.close()
+    return [_row_to_dict(_EVENT_COLS, r) for r in rows]
+
+
+def compare_and_set_status(
+    task_id: str,
+    *,
+    from_status: str,
+    to_status: str,
+    actor: str = "",
+    reason: str = "",
+) -> bool:
+    """乐观并发迁移。**成功才**在同一事务里写一条事件。
+
+    Returns:
+        True 仅当本次调用真的把状态从 from_status 改成了 to_status。
+        状态不匹配 / 任务不存在都返回 False —— 调用方(Slice 4 状态机)
+        据此判定"有人抢先了", 而不是重读再重试。
+    """
+    conn = _conn()
+    try:
+        cur = conn.execute(
+            "UPDATE tasks SET status = ?, updated_at = ? WHERE task_id = ? AND status = ?",
+            (to_status, _now(), task_id, from_status),
+        )
+        if cur.rowcount != 1:
+            conn.rollback()
+            return False
+        conn.execute(
+            """
+            INSERT INTO task_events
+                (task_id, from_status, to_status, actor, reason, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (task_id, from_status, to_status, actor or "unknown", reason or "", _now()),
+        )
+        conn.commit()
+        return True
+    finally:
+        conn.close()
+
+
+# ============================================================
+# task_actions
+# ============================================================
+
+
+def _default_action_status(risk_level: str) -> str:
+    """高风险入库即 PENDING_APPROVAL, 低风险视为已执行。
+
+    缺省方向是**保守**那一侧: 不可逆/外部副作用动作若被默认成"已执行",
+    审批就只剩展示作用, 而审计里看不出它本该等人批。
+
+    ⚠️ 判定必须**问** app.actions.risk, 不能在这里重写一份档位名单。
+    曾经写成 `if risk_level in ("EXTERNAL", "DESTRUCTIVE")`, 与
+    risk.APPROVAL_REQUIRED 各存一份 —— 将来加第五档或改规则时, 这里会
+    静默分叉, 而分叉的后果正是"该等人批的动作被记成已执行"。
+    """
+    return "PENDING_APPROVAL" if requires_approval(risk_level) else "EXECUTED"
+
+
+def insert_action(
+    *,
+    task_id: str,
+    tool_name: str,
+    idempotency_key: str,
+    risk_level: str,
+    step_index: int = 0,
+    server_id: str = "",
+    args_json: str = "{}",
+    status: str | None = None,
+) -> int:
+    """落一条动作审计行, 返回 action_id。
+
+    risk_level 落库前**强制归一化**。不归一的话, 传个 "SUPER_SAFE" 会同时
+    造成两个后果: 库里存下一个非规范档名(审计没法按档位聚合), 且缺省状态
+    被算成"已执行"—— 而它本该按 DESTRUCTIVE 等人批。落什么、算什么,
+    必须来自同一个归一化后的值。
+
+    幂等键重复时**抛 sqlite3.IntegrityError**(不静默忽略): 那是 Slice 5
+    判断"这条已经做过"的信号, 悄悄返回旧 id 会让调用方以为执行了。
+    """
+    level = normalize_risk(risk_level)
+    conn = _conn()
+    try:
+        cur = conn.execute(
+            """
+            INSERT INTO task_actions
+                (task_id, step_index, server_id, tool_name, args_json, risk_level,
+                 status, idempotency_key, result_json, error, approved_by,
+                 approved_at, created_at, executed_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, '{}', NULL, NULL, NULL, ?, ?)
+            """,
+            (
+                task_id,
+                int(step_index),
+                server_id,
+                tool_name,
+                args_json,
+                level.value,
+                status or _default_action_status(level),
+                idempotency_key,
+                _now(),
+                _now(),
+            ),
+        )
+        conn.commit()
+        return cur.lastrowid
+    finally:
+        conn.close()
+
+
+def get_action(action_id: int) -> dict | None:
+    conn = _conn()
+    try:
+        row = conn.execute(
+            f"SELECT {_ACTION_COLS} FROM task_actions WHERE id = ?",
+            (action_id,),  # noqa: S608
+        ).fetchone()
+    finally:
+        conn.close()
+    return _row_to_dict(_ACTION_COLS, row)
+
+
+def find_action_by_key(idempotency_key: str) -> dict | None:
+    conn = _conn()
+    try:
+        row = conn.execute(
+            f"SELECT {_ACTION_COLS} FROM task_actions WHERE idempotency_key = ?",  # noqa: S608
+            (idempotency_key,),
+        ).fetchone()
+    finally:
+        conn.close()
+    return _row_to_dict(_ACTION_COLS, row)
+
+
+def list_actions(task_id: str) -> list[dict]:
+    conn = _conn()
+    try:
+        rows = conn.execute(
+            f"SELECT {_ACTION_COLS} FROM task_actions WHERE task_id = ? ORDER BY id",  # noqa: S608
+            (task_id,),
+        ).fetchall()
+    finally:
+        conn.close()
+    return [_row_to_dict(_ACTION_COLS, r) for r in rows]
+
+
+def _self_check() -> None:
+    """不依赖 pytest / 不依赖 conftest 守卫的独立自检。
+
+    ⚠️ 全程在**临时库**上跑, 绝不碰生产库。
+    ⚠️ 判成功看**退出码**, 不看打印内容 —— 一次流程"全部写完却在最后
+       打印时抛异常"的历史教训: 退出码非 0 时上层会把成功判成失败。
+    """
+    with tempfile.TemporaryDirectory(prefix="vrstaff_tasks_selfcheck_") as tmp:
+        with using_db(str(Path(tmp) / "selfcheck.db")):
+            ensure_schema()
+            ensure_schema()  # 幂等
+
+            tid = create_task(
+                title="报销差旅",
+                goal="提交 8 月差旅报销",
+                acceptance_criteria="工单已建且财务已收到通知",
+                employee_id="hr_assistant",
+                source="manual",
+                created_by="u1",
+            )
+            assert get_task(tid)["status"] == "PENDING", "新任务应落在 PENDING"
+
+            # 乐观并发: 第二次同 from 的迁移必须失败
+            assert compare_and_set_status(tid, from_status="PENDING", to_status="PLANNING")
+            assert not compare_and_set_status(tid, from_status="PENDING", to_status="PLANNING"), (
+                "并发迁移必须只有一方成功"
+            )
+            assert len(list_events(tid)) == 1, "成功迁移应恰好写一条事件"
+
+            # 高风险动作入库即待审批
+            aid = insert_action(
+                task_id=tid,
+                tool_name="create_ticket",
+                idempotency_key="k-1",
+                risk_level="DESTRUCTIVE",
+            )
+            assert get_action(aid)["status"] == "PENDING_APPROVAL", "不可逆动作不得默认已执行"
+
+            # 脏档位降级为最严, 且不抛
+            aid2 = insert_action(
+                task_id=tid, tool_name="t", idempotency_key="k-2", risk_level="SUPER_SAFE"
+            )
+            assert get_action(aid2)["risk_level"] == "DESTRUCTIVE", "脏档位必须降级为 DESTRUCTIVE"
+
+            # 幂等键唯一
+            try:
+                insert_action(
+                    task_id=tid,
+                    tool_name="create_ticket",
+                    idempotency_key="k-1",
+                    risk_level="DESTRUCTIVE",
+                )
+            except sqlite3.IntegrityError:
+                pass
+            else:
+                raise AssertionError("重复幂等键竟然没被 UNIQUE 索引挡住")
+            assert find_action_by_key("k-1")["id"] == aid
+            assert len(list_actions(tid)) == 2
+
+    print("OK: 四表就绪 / 乐观并发 / 事件审计 / 风险归一 / 幂等唯一 全部通过")
+
+
+if __name__ == "__main__":  # pragma: no cover - 手工自检
+    import sys
+    import tempfile
+    from pathlib import Path
+
+    try:
+        _self_check()
+    except AssertionError as exc:
+        print(f"FAIL: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+    print(json.dumps({"schemas": len(_SCHEMA), "indexes": len(_INDEXES)}, ensure_ascii=False))
