@@ -305,9 +305,29 @@ async def list_mcp_tools(config: dict) -> list[dict]:
             return [
                 {"name": t.name,
                  "description": t.description or "",
-                 "input_schema": t.inputSchema or {}}
+                 "input_schema": _tool_input_schema(t)}
                 for t in tools.tools
             ]
+
+
+def _tool_input_schema(tool: Any) -> dict:
+    """读工具的 input schema, 兼容 mcp 1.x / 2.x 的字段名差异。
+
+    ⚠️ 这里曾硬读 `tool.inputSchema`(1.x 字段名), 而环境里装的是 mcp 2.2.0,
+    字段已改名为 `input_schema` → **抛 AttributeError**。
+    而 list_mcp_tools 的调用方把异常 `except: return []` 掉了, 于是:
+      - 工具发现静默返回**空列表**
+      - stdio MCP 通路整条不可用
+      - 全部相关测试因为都 mock 了 list_mcp_tools 而**全绿**
+    所以这不只是版本兼容, 是"错误被降级成'没有工具'"的典型: 失败方向看起来
+    像"还没配 server", 于是没人往代码 bug 上想。缺省必须取**空 schema**而不是
+    让字段名猜错变成 AttributeError。
+    """
+    for attr in ("input_schema", "inputSchema"):
+        schema = getattr(tool, attr, None)
+        if schema:
+            return schema
+    return {}
 
 
 async def call_mcp_tool(config: dict, tool_name: str, tool_args: dict) -> list[dict]:
@@ -359,6 +379,17 @@ async def call_mcp_tool(config: dict, tool_name: str, tool_args: dict) -> list[d
         async with ClientSession(read, write) as session:
             await session.initialize()
             result = await session.call_tool(tool_name, tool_args)
+            # ⭐ MCP 的"工具执行失败"**不是**异常, 而是 isError 标志的正常返回。
+            #   不显式检查的话, ActionBus 会把失败当成功记成 EXECUTED ——
+            #   审计里显示工单已建, 实际没建。这与"工具内部 except 掉异常"是
+            #   同一类谎报的两个面: 一个把异常吞成文本, 一个把失败吞成成功。
+            #   唯一可靠的判据就是协议自带的错误标志。
+            #   ⚠️ 字段名跨版本不同: mcp 1.x 是 isError, 2.x 的 pydantic 模型
+            #   是 is_error。只查一个会在另一个版本上静默漏判 —— 那正是这里
+            #   第一次写成 isError 时的后果(6 条测试里唯一那条红的根因)。
+            if getattr(result, "is_error", None) or getattr(result, "isError", None):
+                detail = _format_tool_result(_parse_mcp_result(result))
+                raise RuntimeError(f"MCP 工具 {tool_name} 执行失败: {detail}")
             return _parse_mcp_result(result)
 
 
@@ -460,13 +491,29 @@ def mcp_tools_to_langchain(config: dict, server_label: str = "mcp") -> list:
                 approved_by=ctx.approved_by,
             )
 
+        def _render_or_raise(outcome):
+            """失败必须以**异常**穿透边界, 不能渲染成文本。
+
+            ⚠️ 这里踩过一次很隐蔽的坑: 直接 `return render_outcome(...)` 时,
+               总线已经正确记了 FAILED, 但渲染把它变成了一段"描述失败的
+               文本"正常返回 —— 于是总线**自己的调用方**(Agent)看到的是
+               "工具成功执行了, 结果是[动作失败]..."。
+               审计与实际行为就此分叉: 账本说失败, Agent 以为成功。
+               这与 P0 修掉的"工具内部 except 掉异常"是同一类谎报的第三种
+               形态 —— 异常被吞成文本、失败被吞成成功、现在又来了"失败被
+               渲染成成功文本"。所以判断必须在**渲染之前**。
+            """
+            if outcome.status == "FAILED":
+                raise RuntimeError(outcome.error or outcome.reason)
+            return render_outcome(outcome)
+
         def _call(**kwargs):
             bus = ActionBus(executor=lambda t, a: _executor(t, a))
-            return render_outcome(bus.invoke(_request(kwargs)))
+            return _render_or_raise(bus.invoke(_request(kwargs)))
 
         async def _acall(**kwargs):
             bus = ActionBus(executor=lambda t, a: _aexecutor(t, a))
-            return render_outcome(bus.invoke(_request(kwargs)))
+            return _render_or_raise(bus.invoke(_request(kwargs)))
 
         return StructuredTool.from_function(
             func=_call,

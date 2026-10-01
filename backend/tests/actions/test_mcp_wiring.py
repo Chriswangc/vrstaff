@@ -244,10 +244,16 @@ class TestMcpFailureIsRecordedAsFailed:
         tid = _task(tmp_db_path)
         tools = mcp_client.mcp_tools_to_langchain({"risk": "WRITE"}, server_label="hr")
 
-        with action_scope(_ctx(tid)):
-            out = tools[0].invoke({"amount": 100})
+        # ⭐ 失败以**异常**穿透, 不是渲染成文本返回。
+        #   LangChain 的 Tool.invoke 契约就是"失败抛异常", ToolNode/Agent 靠
+        #   捕获它做错误恢复; 返回"成功文本"会让 Agent 拿着失败当结果继续决策。
+        #   这一条是被 tests/actions/test_real_mcp_path.py 逼出来的: 真实 MCP
+        #   server 把失败包成 is_error 的**正常返回**, 于是总线记了 FAILED,
+        #   但 _call 把它渲染成"[动作失败]..."正常交回 —— 账本说失败、Agent
+        #   以为成功。判断必须在渲染**之前**。
+        with action_scope(_ctx(tid)), pytest.raises(RuntimeError, match="mcp server 不可达"):
+            tools[0].invoke({"amount": 100})
 
-        assert "失败" in out, out
         row = repo.list_actions(tid)[0]
         assert row["status"] == "FAILED", f"失败被记成了 {row['status']!r}"
         assert "mcp server 不可达" in (row["error"] or ""), "失败原因没落库"

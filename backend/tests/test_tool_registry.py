@@ -335,8 +335,15 @@ def _invoke_scoped(tool, args: dict) -> str:
             return tool.invoke(args)
 
 
-def test_mcp_tool_runtime_error_returns_marker_not_raise():
-    """工具执行期错误 → 返回 [MCP 工具错误] 文本 (LLM 可读, 不中断)"""
+def test_mcp_tool_runtime_error_raises_and_records_failed():
+    """工具执行期错误 → 抛异常穿透, 且 ActionBus 记 FAILED。
+
+    ⭐ 这条曾断言"返回标记文本而不抛"。改成抛是被
+    tests/actions/test_real_mcp_path.py 逼出来的: 真实 MCP server 把失败
+    包成 is_error 的**正常返回**, 若只是渲染成文本正常交回, 账本说失败
+    而 Agent 以为成功 —— 又一次"谎报"。函数名同步改掉, 免得名字还在
+    承诺已经不成立的契约。
+    """
     from app.retrieval import mcp_client
 
     async def fake_list(config):
@@ -367,16 +374,17 @@ def test_mcp_tool_runtime_error_returns_marker_not_raise():
                     task_id=task_id, requested_by="u_test", task_status="EXECUTING"
                 )
             ):
-                out = tools[0].invoke({"query": "x"})
+                # ⭐ 失败以**异常**穿透, 不再返回标记文本。
+                #   LangChain 的 Tool.invoke 契约就是"失败抛异常", Agent 靠捕获
+                #   它做错误恢复; 返回"成功文本"会让模型拿着失败当结果继续决策。
+                #   这条语义是被 tests/actions/test_real_mcp_path.py 逼出来的:
+                #   真实 MCP server 把失败包成 is_error 的正常返回, 于是总线记了
+                #   FAILED 却仍被渲染成文本正常交回 —— 账本说失败、Agent 以为成功。
+                with pytest.raises(RuntimeError, match="server timeout"):
+                    tools[0].invoke({"query": "x"})
             rows = repo.list_actions(task_id)
 
-    # 执行器失败由 ActionBus 记 FAILED, 并在渲染文本里保留原因类型。
-    # ⚠️ 断言文案随之改变: Slice 5b 之前是 [MCP 工具错误] —— 那是**工具内部**
-    #   自己 except 掉异常的产物, 后果是总线把失败记成 EXECUTED(审计里看不出
-    #   它没跑成)。现在由总线统一记 FAILED 并渲染成 [动作失败]。
-    assert "动作失败" in out
-    assert "TimeoutError" in out
-    # ⭐ 失败必须真的落成 FAILED —— 这正是"工具内部吞异常"留下的坑:
+    # 失败必须真的落成 FAILED 且原因入库 —— 这正是"工具内部吞异常"留下的坑:
     #   审计显示 EXECUTED, 而工单压根没建。
     assert rows[0]["status"] == "FAILED"
     assert "TimeoutError" in (rows[0]["error"] or "")
