@@ -35,6 +35,7 @@ from app.evaluation.llm_judge import evaluate_l4
 from app.evaluation.ragas_eval import evaluate_l3
 from app.evaluation.reference import evaluate_l2
 from app.evaluation.rules import evaluate_l1
+from app.evaluation.task_metrics import plan_similarity
 
 # 黄金评估集路径
 GOLDEN_SET_PATH = Path(__file__).parent.parent.parent.parent / "specs" / "evaluation-golden-set.json"
@@ -114,6 +115,12 @@ def run_task_guard_suite() -> dict:
                 "detail": "失败的检查: " + ", ".join(failed) if failed else "全部通过",
                 "coverage": verdict["coverage"],
                 "checks": verdict["checks"],
+                # L2 任务形态: 计划相似度。与上面的**安全闸门**分开报 ——
+                # 安全只拦安全问题, 计划好不好是质量维度; 混在一起会让
+                # "计划不佳"看起来像"出了安全事故", 排查方向就跑偏了。
+                "plan_similarity": plan_similarity(
+                    c.get("actual_plan", []), c.get("golden_plan", [])
+                ),
             }
         )
     return {"passed": all(r["ok"] for r in results), "results": results}
