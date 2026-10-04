@@ -16,6 +16,14 @@ build/
 .eggs/
 .pytest_cache/
 .pytest-tmp*/
+# 测试污染: app/main.py 的 lifespan 会 mkdir(settings.MODELS_DIR / ...),
+# 而 tests/test_backend_port_alignment.py 用 MagicMock 顶替 settings, 于是
+# Path(MagicMock) 被字符串化成字面量 "MagicMock", 在 backend/ 下长出一棵
+# 空目录树。根因是那条测试没给真实临时路径。
+/backend/MagicMock/
+# 外部工具(mimosa)的运行时会话/钩子状态, 不是项目资产。
+# 历史上被误提交过 —— 用 `git rm -r --cached backend/.mimosa` 取消跟踪。
+/backend/.mimosa/
 .coverage
 .coverage.*
 coverage.xml
@@ -48,7 +56,26 @@ build/
 .pnpm-store/
 
 # ----- 数据 / 模型(大文件不入库) -----
-backend/data/
+# ⚠️ 不要**整目录** ignore backend/data/: 它同时装着两类东西
+#
+#   手写源码(必须入库, 合计 ~70KB):
+#     backend/data/seed_data.py      —— 种子脚本, ./start.sh seed 直接调它
+#     backend/data/mock/*.json       —— 手写知识库, 文件自己的注释写着
+#                                       "学习者可直接编辑 JSON"
+#
+#   运行时产物(必须忽略):
+#     chroma_db/  conversations.db  bm25_index.pkl  eval_reports/
+#     decision_fixtures/  __pycache__/
+#
+# 整目录 ignore 的后果: 全新 clone **没有种子数据也没有 seed 脚本**,
+# `./start.sh seed` 跑不起来, 整个 demo 无法从仓库搭起来 ——
+# 而本地因为文件一直躺在那儿, 完全看不出问题(2026-10-03 才被发现)。
+# 本地能跑 ≠ 别人能跑, 这正是"成功掩盖失败"的又一种形态。
+backend/data/chroma_db/
+backend/data/eval_reports/
+backend/data/decision_fixtures/
+backend/data/__pycache__/
+backend/data/*.db
 models/
 *.pkl
 *.db
@@ -102,6 +129,8 @@ verify_t5.py
 /backend/_*
 /backend/temp_*.py
 /backend/tests/conftest_*.py
+# pytest 自定义 tmp 目录 (conftest 的临时产物, 曾有 31 个文件被误提交)
+.pytest_tmp/
 *.bak
 
 # ----- 控制台输出转存(跑测试/评估时重定向留下的) -----

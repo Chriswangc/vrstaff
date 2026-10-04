@@ -1,0 +1,454 @@
+"""
+================================================================
+tests_e2e/conftest.py — 端到端真实进程测试基础设施
+================================================================
+
+级别: E2E（独立于 backend/tests/ 主套件，marker=e2e）
+对应 SPEC: deliverables/digital-workforce/implementation-verification-2026-10-01.md
+          「每一层的单测全绿, 端到端闭环不通」
+
+设计思路:
+1. 真实进程, 不是 TestClient —— spawn 一个真实的 uvicorn 子进程
+   (随机空闲端口), 用 httpx 打真实 HTTP。main.py 的 lifespan、CORS、
+   路由注册顺序、SSE 真流式全部在环 —— 这些正是进程内测试永远验不到、
+   而 2026-10-01 验证报告里连环断裂的那一层。
+2. 数据绝对隔离 —— SQLITE_PATH/UPLOAD_DIR/CHECKPOINT_DB_PATH/
+   BM25_INDEX_PATH 全部指向 pytest 临时目录。本项目曾发生测试写生产库
+   的事故 (AGENTS.md §21/§23), E2E 起的是完整 app, 隔离必须比单元测试更严。
+3. 降级开关全部显式关闭 —— WEKNORA_ENABLED=false (不碰外部知识库)、
+   TASK_SCHEDULER_ENABLED=false (巡检由用例手动驱动, 时序确定)、
+   VRSTAFF_DISABLE_MODEL_WARMUP=1 (不加载 4.5GB 本地模型, 启动秒级)。
+   Neo4j/Milvus 不在环: /api/health 报 degraded 而非 5xx, 这本身就是一个
+   被断言的降级行为 (约定 #14: 降级必须可观测)。
+
+LangChain/LangGraph 抽象映射: 无 (纯 HTTP 层, 不 import app 任何模块 ——
+这是有意的: 测试进程与被测进程零共享状态)。
+
+运行方式:
+    cd backend && pytest tests_e2e -m e2e -v          # 全量 (llm 用例需 key)
+    cd backend && pytest tests_e2e -m "e2e and not llm" -v   # 跳过 LLM 用例
+    make test-e2e / make test-e2e-fast
+================================================================
+"""
+
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+import uuid
+from pathlib import Path
+
+import httpx
+import pytest
+
+# ------------------------------------------------------------
+# 定位与常量
+# ------------------------------------------------------------
+
+BACKEND_ROOT = Path(__file__).resolve().parents[1]
+
+#: 与生产 main.py 行为一致: E2E 也加载 backend/.env (LLM key 检测用)。
+#: 已存在的环境变量不会被覆盖。
+from dotenv import load_dotenv  # noqa: E402
+
+load_dotenv(BACKEND_ROOT / ".env")
+
+#: LLM 可用性: 决定 @llm 用例是否 skip (conftest 钩子统一处理)。
+#: ⚠️ CI 会给测试进程注入占位 key (如 'sk-test-dummy') —— 有占位等于没有,
+#:    否则 llm 用例会拿假 key 打真端点, 401 假失败。
+def _llm_key_present() -> bool:
+    for name in ("LLM_API_KEY", "DEEPSEEK_API_KEY"):
+        value = (os.environ.get(name) or "").strip()
+        if not value:
+            continue
+        low = value.lower()
+        if "dummy" in low or low.startswith(("sk-test", "test-", "ci-")):
+            continue
+        return True
+    return False
+
+
+HAS_LLM = _llm_key_present()
+
+# ------------------------------------------------------------
+# 凭据: 会话期动态生成, 不落源码 (硬编码凭据是安全扫描红线)。
+# 种子 admin 密码由同一值注入子进程 env, 生命周期 = 本 pytest 进程。
+# ------------------------------------------------------------
+
+E2E_ADMIN_PASSWORD = "E2e-" + uuid.uuid4().hex
+#: JWT_SECRET_KEY 缺失时 lifespan fail-fast 拒绝启动 (main.py P0-03,
+#: 要求 ≥32 字节)
+E2E_JWT_SECRET = "e2e-" + uuid.uuid4().hex + uuid.uuid4().hex
+
+#: 启动超时: uvicorn 冷启动 import langchain 全家桶约 10-30s, 留足余量
+SERVER_STARTUP_TIMEOUT = 180.0
+
+#: 任务执行超时: LLM 多轮 (intent + supervisor + 员工作答/工具循环) 可达数分钟
+TASK_TIMEOUT = 420.0
+
+#: httpx 超时: POST /tasks/{id}/run 是同步执行 (await execute_task 后才返回),
+#: 响应可能挂几分钟 —— 默认 5s 超时必炸
+HTTP_TIMEOUT = httpx.Timeout(connect=10.0, read=600.0, write=60.0, pool=60.0)
+
+
+# ------------------------------------------------------------
+# marker 处理: 本目录全部测试自动带 e2e; 无 LLM key 时 llm 用例统一 skip
+# ------------------------------------------------------------
+
+
+def pytest_collection_modifyitems(config, items):
+    for item in items:
+        item.add_marker(pytest.mark.e2e)
+    if HAS_LLM:
+        return
+    skip = pytest.mark.skip(
+        reason="需要真实 LLM key (backend/.env 的 LLM_API_KEY / DEEPSEEK_API_KEY)"
+    )
+    for item in items:
+        if "llm" in item.keywords:
+            item.add_marker(skip)
+
+
+# ------------------------------------------------------------
+# 子进程管理
+# ------------------------------------------------------------
+
+
+def _free_port() -> int:
+    """向 OS 要一个空闲端口 (绑定后立即释放; 极小概率被抢, 可接受)。"""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _stop_process_tree(proc: subprocess.Popen) -> None:
+    """杀掉服务进程整棵树。
+
+    Windows 用 taskkill /T: uvicorn 虽然跑在 python 进程内, 但保险起见
+    按树杀 (与 start.sh 同款做法, 防止半杀留下占端口的僵尸)。
+    """
+    if proc.poll() is not None:
+        return
+    if sys.platform == "win32":
+        subprocess.run(
+            ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+            capture_output=True,
+            check=False,
+        )
+    else:
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+
+
+@pytest.fixture(scope="session")
+def e2e_server(tmp_path_factory):
+    """session 级: 起一个隔离配置的真实 uvicorn, 全部测试共用。
+
+    返回 SimpleNamespace(base_url=..., log_path=..., proc=...)。
+    """
+    from types import SimpleNamespace
+
+    tmp_dir = tmp_path_factory.mktemp("e2e_server")
+    upload_dir = tmp_dir / "uploads"
+    upload_dir.mkdir()
+    log_path = tmp_dir / "uvicorn_e2e.log"
+    port = _free_port()
+
+    # ⚠️ PYTHONUTF8=1: app 里大量中文 print, Windows 子进程默认走 GBK
+    #    编码, 遇到 emoji/特殊字符会 UnicodeEncodeError 把 lifespan 打死
+    env = {
+        **os.environ,
+        "PYTHONUTF8": "1",
+        "PYTHONUNBUFFERED": "1",
+        # 数据隔离四件套 —— 绝不碰生产库
+        "SQLITE_PATH": str(tmp_dir / "conversations.db"),
+        "UPLOAD_DIR": str(upload_dir),
+        "CHECKPOINT_DB_PATH": str(tmp_dir / "checkpoints.db"),
+        "BM25_INDEX_PATH": str(tmp_dir / "bm25_index.pkl"),
+        # 降级开关: 显式关闭, 行为确定
+        "WEKNORA_ENABLED": "false",
+        "TASK_SCHEDULER_ENABLED": "false",
+        "VRSTAFF_DISABLE_MODEL_WARMUP": "1",
+        # 可复现凭据 (会话期生成, 见文件头)
+        "JWT_SECRET_KEY": E2E_JWT_SECRET,
+        "ADMIN_SEED_PASSWORD": E2E_ADMIN_PASSWORD,
+        "PORT": str(port),
+    }
+
+    with open(log_path, "ab") as log_file:
+        proc = subprocess.Popen(
+            [
+                sys.executable, "-m", "uvicorn",
+                "app.main:app",
+                "--host", "127.0.0.1",
+                "--port", str(port),
+            ],
+            cwd=str(BACKEND_ROOT),
+            env=env,
+            stdout=log_file,
+            stderr=subprocess.STDOUT,
+        )
+
+    base_url = f"http://127.0.0.1:{port}"
+    deadline = time.monotonic() + SERVER_STARTUP_TIMEOUT
+    try:
+        while time.monotonic() < deadline:
+            if proc.poll() is not None:
+                # 进程提前退出 = 启动失败, 把日志尾部甩出来
+                tail = _read_log_tail(log_path)
+                raise RuntimeError(
+                    f"E2E 服务进程启动即退出 (exit={proc.returncode})。\n"
+                    f"--- uvicorn 日志尾部 ---\n{tail}"
+                )
+            try:
+                resp = httpx.get(f"{base_url}/api/health", timeout=3.0)
+                if resp.status_code == 200:
+                    break
+            except httpx.HTTPError:
+                pass
+            time.sleep(0.5)
+        else:
+            _stop_process_tree(proc)
+            tail = _read_log_tail(log_path)
+            raise RuntimeError(
+                f"E2E 服务 {SERVER_STARTUP_TIMEOUT}s 内未就绪。\n"
+                f"--- uvicorn 日志尾部 ---\n{tail}"
+            )
+    except BaseException:
+        _stop_process_tree(proc)
+        raise
+
+    server = SimpleNamespace(
+        base_url=base_url, log_path=log_path, proc=proc, port=port
+    )
+    yield server
+
+    _stop_process_tree(proc)
+
+
+def _read_log_tail(log_path: Path, lines: int = 60) -> str:
+    try:
+        content = log_path.read_text(encoding="utf-8", errors="replace")
+        return "\n".join(content.splitlines()[-lines:])
+    except OSError:
+        return "(日志文件不可读)"
+
+
+# ------------------------------------------------------------
+# HTTP 客户端
+# ------------------------------------------------------------
+
+
+class E2eClient:
+    """带认证态的 httpx 薄封装。一个登录身份 = 一个实例。"""
+
+    def __init__(self, base_url: str, token: str | None = None):
+        self.base_url = base_url
+        headers = {"Accept": "application/json"}
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        self._client = httpx.Client(
+            base_url=base_url, headers=headers, timeout=HTTP_TIMEOUT
+        )
+
+    def get(self, path: str, **kw) -> httpx.Response:
+        return self._client.get(path, **kw)
+
+    def post(self, path: str, **kw) -> httpx.Response:
+        return self._client.post(path, **kw)
+
+    def put(self, path: str, **kw) -> httpx.Response:
+        return self._client.put(path, **kw)
+
+    def delete(self, path: str, **kw) -> httpx.Response:
+        return self._client.delete(path, **kw)
+
+    def sse(self, path: str, payload: dict) -> list[dict]:
+        """POST 一个 SSE 端点, 阻塞收完全部事件, 返回事件 dict 列表。
+
+        事件格式 (api/chat.py::_sse): 每条为 `data: {json}\\n\\n`。
+        认证走 `?token=` query (SSE 客户端无法设 header 的后端兜底路径)。
+        """
+        token = ""
+        auth = self._client.headers.get("Authorization", "")
+        if auth.startswith("Bearer "):
+            token = auth[len("Bearer "):]
+        events: list[dict] = []
+        with self._client.stream(
+            "POST",
+            f"{path}?token={token}" if token else path,
+            json=payload,
+            headers={"Accept": "text/event-stream"},
+            timeout=httpx.Timeout(connect=10.0, read=600.0, write=60.0, pool=60.0),
+        ) as resp:
+            resp.raise_for_status()
+            for line in resp.iter_lines():
+                line = line.strip()
+                if not line.startswith("data:"):
+                    continue
+                body = line[len("data:"):].strip()
+                if not body:
+                    continue
+                try:
+                    events.append(json.loads(body))
+                except json.JSONDecodeError:
+                    events.append({"type": "_unparsed", "raw": body})
+        return events
+
+
+@pytest.fixture(scope="session")
+def admin_client(e2e_server) -> E2eClient:
+    """种子 admin 的已登录客户端 (users 表为空时 lifespan 按注入密码 seed)。"""
+    tokens = _login(e2e_server.base_url, "admin", E2E_ADMIN_PASSWORD)
+    return E2eClient(e2e_server.base_url, tokens["access_token"])
+
+
+@pytest.fixture(scope="session")
+def admin_password() -> str:
+    """种子 admin 密码 (会话期生成, 与注入子进程 env 的值一致)。"""
+    return E2E_ADMIN_PASSWORD
+
+
+def _login(base_url: str, username: str, password: str) -> dict:
+    resp = httpx.post(
+        f"{base_url}/api/auth/login",
+        json={"username": username, "password": password},
+        timeout=HTTP_TIMEOUT,
+    )
+    resp.raise_for_status()
+    return resp.json()
+
+
+# ------------------------------------------------------------
+# 可复用操作 (以 fixture 工厂形式暴露给用例)
+# ------------------------------------------------------------
+
+
+@pytest.fixture(scope="session")
+def make_user(admin_client):
+    """经 admin API 建号并返回已登录客户端。
+
+    建号响应直接返回 {user_id, initial_password} (admin.py::create_user),
+    无需再调 reset-password。用户名带随机后缀: 跨文件/跨用例不冲突。
+    """
+
+    def _make(role_id: str = "role_editor") -> tuple[E2eClient, dict]:
+        username = f"e2e_{role_id.replace('role_', '')}_{uuid.uuid4().hex[:8]}"
+        resp = admin_client.post(
+            "/api/admin/users",
+            json={"username": username, "role_ids": [role_id]},
+        )
+        resp.raise_for_status()
+        body = resp.json()
+        user_id = body["user_id"]
+        password = body["initial_password"]
+        tokens = _login(admin_client.base_url, username, password)
+        client = E2eClient(admin_client.base_url, tokens["access_token"])
+        return client, {"id": user_id, "username": username, "password": password}
+
+    return _make
+
+
+@pytest.fixture(scope="session")
+def make_task(admin_client):
+    """建任务并返回任务 dict (断言 201 + PENDING 起步)。"""
+
+    def _make(
+        employee_id: str,
+        goal: str,
+        title: str | None = None,
+        actor: E2eClient | None = None,
+        **extra,
+    ) -> dict:
+        client = actor or admin_client
+        resp = client.post(
+            "/api/tasks",
+            json={
+                "title": title or goal[:30],
+                "goal": goal,
+                "employee_id": employee_id,
+                **extra,
+            },
+        )
+        assert resp.status_code == 201, f"建任务失败: {resp.status_code} {resp.text}"
+        task = resp.json()
+        assert task["status"] == "PENDING", task
+        return task
+
+    return _make
+
+
+def run_task_to_completion(client: E2eClient, task_id: str) -> dict:
+    """驱动任务到终态或 WAITING_APPROVAL, 返回 run 端点响应。
+
+    run 是同步执行 (await execute_task), 响应即结果; 这里只做兜底轮询,
+    处理"响应说 EXECUTING 但实际已收敛"的理论竞态。
+    """
+    resp = client.post(f"/api/tasks/{task_id}/run")
+    resp.raise_for_status()
+    result = resp.json()
+    if result.get("status") in {"DONE", "FAILED", "CANCELLED", "WAITING_APPROVAL"}:
+        _skip_on_llm_quota(result)
+        return result
+    deadline = time.monotonic() + TASK_TIMEOUT
+    while time.monotonic() < deadline:
+        current = client.get(f"/api/tasks/{task_id}").json()
+        if current.get("status") in {
+            "DONE", "FAILED", "CANCELLED", "WAITING_APPROVAL"
+        }:
+            _skip_on_llm_quota(current)
+            return current
+        time.sleep(1.0)
+    raise TimeoutError(f"任务 {task_id} 在 {TASK_TIMEOUT}s 内未到终态/等待态: {result}")
+
+
+#: LLM 供应商配额/限流的错误特征 —— 配额耗尽是环境容量问题, 不是被测
+#: 行为的失败, 标 skip 而不是红 (key 缺失同理: 有 key 但额度打光了)。
+_LLM_QUOTA_MARKERS = ("rate_limit", "429", "用量上限", "quota")
+
+
+def _skip_on_llm_quota(result: dict) -> None:
+    err = str(result.get("error") or "")
+    if result.get("status") == "FAILED" and any(
+        m in err.lower() for m in _LLM_QUOTA_MARKERS
+    ):
+        pytest.skip(f"LLM 配额耗尽/限流, 环境问题跳过: {err[:140]}")
+
+
+@pytest.fixture(scope="session")
+def run_to_completion():
+    """暴露 run_task_to_completion 给用例。"""
+    return run_task_to_completion
+
+
+def wait_for_approval(client: E2eClient, task_id: str, timeout: float = 30.0) -> dict:
+    """轮询审批列表, 找到指定任务的 pending 审批单并返回。
+
+    审批单由总线在动作落 PENDING_APPROVAL 时自动创建 —— 这是被断言的
+    行为本身 (曾断在"approve 只改审批表, 什么都不会发生"的接缝上)。
+    GET /api/approvals 直接返回数组 (list_approvals -> list[dict])。
+    """
+    deadline = time.monotonic() + timeout
+    last: list = []
+    while time.monotonic() < deadline:
+        resp = client.get("/api/approvals", params={"status_filter": "pending"})
+        resp.raise_for_status()
+        body = resp.json()
+        last = body if isinstance(body, list) else body.get("approvals", [])
+        for item in last:
+            if item.get("task_id") == task_id:
+                return item
+        time.sleep(0.5)
+    raise TimeoutError(
+        f"任务 {task_id} 的审批单 {timeout}s 内未出现; pending 列表: {last}"
+    )
+
+
+@pytest.fixture(scope="session")
+def wait_approval():
+    return wait_for_approval

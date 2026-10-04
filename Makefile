@@ -110,6 +110,24 @@ test-cov: ## 跑测试 + 生成覆盖率报告
 		--cov-report=html \
 		--cov-report=term-missing
 
+# ------------------------------------------------------------
+# E2E (backend/tests_e2e/ — 真实 uvicorn 子进程 + 真实 HTTP)
+# ------------------------------------------------------------
+.PHONY: test-e2e
+test-e2e: ## 跑端到端测试(真实后端进程; llm 用例需 .env 有 LLM key)
+	@cd $(BACKEND_DIR) && pytest tests_e2e -m e2e -v
+
+.PHONY: test-e2e-fast
+test-e2e-fast: ## 跑端到端测试(跳过依赖真实 LLM 的用例)
+	@cd $(BACKEND_DIR) && pytest tests_e2e -m "e2e and not llm" -v
+
+.PHONY: test-safe
+test-safe: ## 分 4 个进程顺序跑全量测试(规避 Windows 全量内存崩溃, 见 README)
+	@cd $(BACKEND_DIR) && pytest tests/ --ignore=tests/learn_l1 --ignore=tests/learn_l2 --ignore=tests/learn_l3 --ignore=tests/learn_l4 --ignore=tests/learn_l5 --ignore=tests/evaluation -q; \
+	pytest tests/evaluation -q; \
+	pytest tests/learn_l1 tests/learn_l2 -q; \
+	pytest tests/learn_l3 tests/learn_l4 tests/learn_l5 -q
+
 .PHONY: lint
 lint: ## 用 ruff 检查代码
 	@cd $(BACKEND_DIR) && ruff check app/ tests/

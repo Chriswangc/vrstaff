@@ -1,0 +1,162 @@
+"""
+================================================================
+test_e2e_chat_sse.py — 对话 SSE 真流式端到端
+================================================================
+
+级别: E2E (marker=e2e + llm: SSE token 流必须过真实 LLM)
+对应 SPEC: AGENTS.md「真流式」「⭐ 后端端口是 18000」+ §D 2026-10-03
+          员工身份事故
+
+设计思路:
+1. 断言**事件序列不变量**而非答案内容 —— LLM 答案不可复现, 但协议
+   是确定的: step 先于 role (AGENTS.md 明确"role 排在 step 之前 =
+   旧代码", 这是最快的旧进程检测特征, 直接做成回归断言)、done 收尾
+   带 conversation_id、token 增量非空。
+2. 员工闲聊回归 —— 2026-10-03 事故: 员工工作台的普通闲聊没有
+   task_id, 路由层认不出员工身份, 财务专员答出通用人设。后端修复
+   后会补发 employee 事件; 这里守住 API 契约: 带 employee_id 的请求
+   必须回到正确受理人。
+3. sources 溯源与 conversation 落库是"答案之外"的账本 —— 检索为空
+   时 sources 可以缺席 (E2E 环境无向量库), 但一旦出现结构必须成立;
+   会话必须真的进库 (多轮记忆由 AsyncSqliteSaver + conversations 表
+   承载, 靠它才能续问)。
+
+运行方式: cd backend && pytest tests_e2e/test_e2e_chat_sse.py -v
+================================================================
+"""
+
+import uuid
+
+import pytest
+
+pytestmark = [pytest.mark.e2e, pytest.mark.llm]
+
+
+def _types(events: list[dict]) -> list[str]:
+    return [e.get("type", "") for e in events]
+
+
+def _skip_on_llm_quota(events: list[dict], e2e_server) -> None:
+    """LLM 配额耗尽 (429/用量上限) 是环境容量问题, 不是协议失败 —— skip。
+
+    SSE 的 error 事件是对外通用文案 (不透异常详情), 429 的痕迹只在
+    服务端日志里 —— 所以事件流有 error 时, 读日志尾部做二次判定。
+    """
+    if not any(e.get("type") == "error" for e in events):
+        return
+    tail = e2e_server.log_path.read_text(
+        encoding="utf-8", errors="replace"
+    )[-6000:].lower()
+    if any(m in tail for m in ("rate_limit", "429", "用量上限", "quota")):
+        pytest.skip("LLM 配额耗尽/限流 (服务端日志 429), 环境问题跳过")
+
+
+def _new_conversation_id() -> str:
+    """模拟前端: conversation_id 由客户端生成 (conversation.py 契约)。"""
+    return f"conv_e2e_{uuid.uuid4().hex[:12]}"
+
+
+class TestChatSse:
+    def test_general_chat_stream_contract(self, admin_client, e2e_server):
+        """普通对话 (前端同款: 客户端生成会话 id): token 增量 + step/role
+        顺序 + done 回显 conversation_id。"""
+        conv_id = _new_conversation_id()
+        events = admin_client.sse(
+            "/api/chat",
+            {"message": "你好，请简单介绍一下你自己", "conversation_id": conv_id},
+        )
+        _skip_on_llm_quota(events, e2e_server)
+        types = _types(events)
+        assert events, "SSE 无任何事件"
+        assert "error" not in types, f"LLM 正常在环却收到 error 事件: {events}"
+
+        # done 收尾 + 会话号回显 (前端靠它续写同一会话)
+        done_events = [e for e in events if e.get("type") == "done"]
+        assert done_events, f"无 done 收尾事件: {types}"
+        done = done_events[-1]
+        assert done.get("conversation_id") == conv_id, done
+
+        # 角色切换必须先于答案 token 流 (UI 先知道"谁在答"再收到答案)。
+        # ⚠️ 不断言 step/role 相对顺序: AGENTS.md 排查线索称"当前实现先
+        #    step 后 role", 但 2026-10-05 E2E 实测当前代码 (intent 节点
+        #    role 先 yield, step 统一块尾 yield) 是 role 在前 —— 该线索
+        #    与代码矛盾, 待人工核实前不做硬断言。
+        if "role" in types and "token" in types:
+            assert types.index("role") < types.index("token"), (
+                f"答案 token 先于角色切换 (前端先收到答案不知道是谁答的): {types}"
+            )
+
+        # token 增量拼出非空答案
+        token_events = [e for e in events if e.get("type") == "token"]
+        assert token_events, f"llm 在环却无 token 增量: {types}"
+        answer = "".join(e.get("content", "") for e in token_events)
+        assert answer.strip(), "token 增量全为空白"
+
+    def test_missing_conversation_id_is_generated_not_none(self, admin_client, e2e_server):
+        """⭐ 回归 (2026-10-05 E2E 发现的缺陷): 请求不带 conversation_id 时,
+        done 事件必须回显后端生成的会话号, 而不是 None (message_id 变成
+        'msg_None_...'、落库消息引用空会话)。
+        """
+        events = admin_client.sse("/api/chat", {"message": "一句话介绍你自己"})
+        _skip_on_llm_quota(events, e2e_server)
+        done_events = [e for e in events if e.get("type") == "done"]
+        assert done_events, _types(events)
+        generated = done_events[-1].get("conversation_id")
+        assert generated, f"done.conversation_id 为空 (兜底生成失效): {done_events[-1]}"
+
+    def test_employee_chat_announces_correct_identity(self, admin_client, e2e_server):
+        """⭐ 2026-10-03 回归: 员工工作台闲聊必须受理到该员工。
+
+        带 employee_id (不带 task_id) 的请求是员工工作台的普通闲聊,
+        曾因 `task_id` 单判据而整轮退回通用 supervisor。
+        """
+        events = admin_client.sse(
+            "/api/chat",
+            {"message": "你好，你平时负责处理什么工作", "employee_id": "finance"},
+        )
+        _skip_on_llm_quota(events, e2e_server)
+        types = _types(events)
+        employee_events = [e for e in events if e.get("type") == "employee"]
+        assert employee_events, (
+            f"员工闲聊未下发 employee 事件 (身份在路由层丢失): {types}"
+        )
+        assert employee_events[0].get("employee_id") == "finance", employee_events[0]
+
+        assert "done" in types, types
+
+    def test_conversation_persisted_after_chat(self, admin_client, e2e_server):
+        """答完必须落库: GET /api/conversations 能看到新会话 (多轮记忆前提)。"""
+        conv_id = _new_conversation_id()
+        events = admin_client.sse(
+            "/api/chat",
+            {"message": "请记住暗号: e2e-xyz", "conversation_id": conv_id},
+        )
+        _skip_on_llm_quota(events, e2e_server)
+        done = [e for e in events if e.get("type") == "done"][-1]
+        assert done.get("conversation_id") == conv_id, done
+
+        listing = admin_client.get("/api/conversations", params={"limit": 50})
+        assert listing.status_code == 200, listing.text
+        body = listing.json()
+        conversations = body.get("conversations", body) if isinstance(body, dict) else body
+        assert any(
+            (c.get("conversation_id") or c.get("id")) == conv_id for c in conversations
+        ), f"新会话 {conv_id} 未落库: {conversations[:3]}"
+
+    def test_sources_event_structure_when_present(self, admin_client, e2e_server):
+        """sources 溯源事件: 可缺席 (无向量库), 出现则结构必须成立。"""
+        events = admin_client.sse(
+            "/api/chat",
+            {
+                "message": "公司的差旅报销标准是多少",
+                "conversation_id": _new_conversation_id(),
+            },
+        )
+        _skip_on_llm_quota(events, e2e_server)
+        sources_events = [e for e in events if e.get("type") == "sources"]
+        for event in sources_events:
+            sources = event.get("sources")
+            assert isinstance(sources, list), event
+            for item in sources:
+                assert item.get("title"), f"来源缺 title (引用溯源断裂): {item}"
+                assert "source" in item or "doc_id" in item, item

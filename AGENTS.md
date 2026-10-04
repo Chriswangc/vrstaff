@@ -14,24 +14,40 @@ VRstaff/
 ├── deliverables/     # 已提交的工程保障产物（code-review 报告等，改敏感区域前可先查历史评审结论）
 ├── backend/
 │   ├── app/
-│   │   ├── agents/     # 9 个 Agent + tools/registry.py（统一工具注册中心: builtin + MCP）
+│   │   ├── agents/     # 18 个节点图 + tools/registry.py（统一工具注册中心: builtin + MCP）
 │   │   │              # + judgment/（判定层: Choice/Noul/Score questions + 纯函数路由）
+│   │   │              # + employees.py（数字员工节点: 派单/干活/转交, 5 个岗位）
+│   │   ├── actions/    # ⭐ 动作总线: risk.py（四档风险分级 + 缺省 DESTRUCTIVE）
+│   │   │              #   + bus.py（ActionBus 副作用唯一收口点: 幂等+双闸+审计）
+│   │   │              #   + resume.py（审批定案后的恢复驱动）
+│   │   ├── tasks/      # ⭐ 任务域: repo.py（六表+乐观并发）/ state_machine.py（纯函数状态机）
+│   │   │              #   / approval.py（自审批拦截）/ handoff.py（转交）/ queue.py（队列+巡检）
+│   │   │              #   / runner.py（任务运行器: PENDING→…→DONE/WAITING_APPROVAL）
+│   │   ├── memory/     # ⭐ 组织级事实记忆 org_facts.py（只从 DONE 任务沉淀, 带 source_task_id）
 │   │   ├── graph/      # supervisor.py（LLM 调度 + 诊断 interrupt 门）+ router.py（AsyncSqliteSaver 单例）
 │   │   ├── kg/         # Neo4j Schema/建图/查询
-│   │   ├── retrieval/  # Milvus/BM25/Reranker/EntityLink/Text2Cypher/GraphRAG + mcp_client（工具发现/适配）
+│   │   ├── retrieval/  # Milvus/BM25/Reranker/EntityLink/Text2Cypher/GraphRAG + mcp_client（工具发现/适配, 经 ActionBus 执行）
 │   │   ├── ingestion/  # 文档导入流水线: parser/chunker/extractor/ingest
 │   │   ├── api/        # FastAPI SSE 真流式对话 + traces（可观测查询）+ 文档/图谱/大盘
+│   │   │              # + tasks.py（任务/审批 REST + 员工名册 + webhook + 巡检）
 │   │   ├── observability/ # ⭐ 自建 trace: TraceCallbackHandler + agent_traces 表（FinOps）
 │   │   ├── auth/       # JWT 认证（jwt_handler/password/providers/user_repo）
 │   │   ├── permissions/ # 权限执行（checker.py 检查 + retrieval_filter.py 检索层过滤）
-│   │   ├── evaluation/ # 4 层评估 + Runner（CI 门禁）+ judgment_bench.py（判定模型 A/B 基准）
+│   │   ├── domain/     # DomainProfile（loader/spec/profiles/it_support.py）
+│   │   │              # + employees.py + employees_profiles/（五员工注册表, handoff 防环）
+│   │   ├── evaluation/ # 4 层评估 + Runner（CI 门禁）+ action_guards.py（L1 动作守门断言）
+│   │   │              # + task_metrics.py（L2 计划相似度 / L3 任务完成度）+ judgment_bench.py
 │   │   ├── learn/      # L1-L5 教学模块（_common + l1_langchain_basics ... l5_typed_judgment）
 │   │   └── utils/      # LLM 封装(streaming=True) + 嵌入/重排客户端 + 脱敏 + logging_config(structlog)
 │   │                    # + decision_client.py（System One 判定模型传输层）
 │   │                    # + judgment_thresholds.py（判定层阈值唯一可调面）+ resilience.py（限流熔断）
 │   ├── data/mock/      # 企业知识库数据
 │   ├── data/seed_data.py
-│   └── tests/
+│   ├── mcp_servers/    # ⭐ 领域 demo MCP server（stdio, hr/finance/sales/ops）
+│   │                   #   注册表在 extensions.py::BUILTIN_MCP_SERVERS, 启动期自动进扩展
+│   ├── tests/          # 单元/集成/守卫测试（进程内 TestClient + conftest stub 置换）
+│   └── tests_e2e/      # ⭐ E2E 真实进程测试（独立 uvicorn 子进程 + 真实 HTTP;
+│                       #   marker=e2e/llm, 见 docs/e2e-testing.md, make test-e2e）
 ├── frontend/src/     # React 18 + Ant Design 5 + @ant-design/x + Zustand + TypeScript
 ├── docker/           # docker-compose.yml
 ├── start.sh          # 一键启动脚本（真实逻辑在此，需 Git Bash）
@@ -56,7 +72,7 @@ VRstaff/
 make test                     # 全部测试（pytest tests/ 全量 = L0 + L1-L5）
 make test-cov                 # 测试 + 覆盖率报告
 make lint / make format       # ruff 检查 / 自动格式化
-make audit-docs               # 审计 L1-L4 模块注释规范
+make audit-docs               # 审计 L1-L5 模块注释规范
 
 # 手动后端
 cd backend && python -m app.main
@@ -74,8 +90,13 @@ cd backend && python -m app.evaluation.runner --limit 5    # 快速冒烟
 # 测试
 cd backend && pytest tests/
 
+# E2E 端到端（真实 uvicorn 子进程 + 真实 HTTP；llm 用例需 .env 有真实 LLM key）
+make test-e2e                  # 全量（≈5 分钟）
+make test-e2e-fast             # 跳过 llm 用例（≈1.5 分钟，CI 同款）
+make test-safe                 # 分 4 进程跑全量 tests/（规避 Windows 内存崩溃）
+
 # 手动下载模型（bge-m3 + bge-reranker-v2-m3，约 4.5GB，从 ModelScope；start.sh 自动处理）
-cd backend && python scripts/dev/download_models.py
+cd backend && python scripts/download_models.py
 ```
 
 ## 架构边界
@@ -88,23 +109,90 @@ cd backend && python scripts/dev/download_models.py
 - **⚠️ 节点名 ≠ 输出键**（2026-09-30，ADR-0004）: 图节点名是 `troubleshooting`/`general_conversation`，而 `agent_outputs` 的键是 `troubleshoot`/`general`。映射由每个 agent 用 `BaseAgent.output_key` **自己声明**，不再靠 `name.replace("_agent","")` 推导（那玩意儿 5 个里错 2 个）。`supervisor.py` 恢复轮曾把**节点名**当输出键写进 `agent_outputs`，`fusion_priority` 永远读不到 → HITL 追问变兜底文案。新增 agent 必须同时声明 `output_key` 并登记 `fusion_priority` + `ANSWER_STREAM_NODES`，`tests/test_agent_output_keys.py` 交叉校验
 - **工具生态** (`agents/tools/registry.py`): builtin 工具 + MCP 动态工具（`mcp_client.py` tools/list 发现 → inputSchema 转 pydantic → StructuredTool，命名空间 `mcp_{server}_{tool}`，双层降级）；MCP 同时保留第 5 路检索源身份
 - **可观测/溯源** (`observability/tracer.py` + `api/traces.py`): TraceCallbackHandler 自动采节点/LLM/工具 span（耗时/token）入 SQLite；SSE `sources` 事件下发检索来源（引用溯源）
-- **多视图前端**(无路由，App.tsx 内切换): 首页大盘 / 对话（XStream+XMarkdown 流式、引用来源面板、停止/截断重发/编辑、可控钉底）/ 知识库 / 图谱 / 拓展 / 管理
+- **无路由多视图前端**，**视图注册表 `frontend/src/views.ts` 是唯一真相源**（加视图只改这一个文件）:
+  - **员工名册（首屏）**`employees` → `EmployeesRoster.tsx`：卡片阵（手绘 SVG 头像 / 状态灯 / 能力标签 / 任务统计）
+  - **员工工作台**`workspace` + `activeEmployeeId` → `EmployeeWorkspace.tsx`：对话 / 任务 / 动作账本三 tab
+  - 任务台 `tasks` / 审批中心 `approvals` → `WorkforceView.tsx`（`initialTab` 区分）
+  - 对话 `chat`（XStream+XMarkdown 流式、**员工动态条 `EmployeeActivityBar`**、引用来源面板、停止/截断重发/编辑、可控钉底）/ 概览大盘 `dashboard` / 知识库 `docs` / 图谱 `graph` / 拓展 `extensions` / 管理 `admin`
+  - 侧栏分三区（虚拟员工 / 知识资产 / 管理），员工组在最上方
 - **6 意图分类**: knowledge / business / troubleshoot / claim / transfer / general（保留作短路、角色映射与降级依据）
 - **6 客服角色**: 知识管家（知）/ 业务专家（业）/ IT工程师（技）/ 工单专员（单）/ 接线员（线）/ 小助手（助）
 - **领域无关的管线**: LangGraph 编排、GraphRAG 检索、安全层规则引擎、评估框架不随领域变化
+- **数字员工分支** (`graph/supervisor.py` + `agents/employees.py`): `route_after_intent` 里 **state 带 task_id 即走 employee_dispatch**（优先于闲聊/转人工短路）→ 按任务派单 → 员工节点（检索+作答）→ 转交或 safety（员工分支同样强制收敛 safety 红线）→ fusion。五员工 `it_support/hr_assistant/finance/sales/ops` 从 `domain/employees.py` 注册表派生节点与路由表；handoff 防环：a↔b 双向合法，3+ 节点环 import 期拒绝加载，跳数上限 `tasks/handoff.py::DEFAULT_MAX_HOPS`
+
+## ⭐ 数字员工子系统（ActionBus / 任务域）——本次重构的承重墙
+
+「企业智能员工」把 VRstaff 从问答 chatbot 升级为执行任务的虚拟员工。以下不变量**全部有守卫测试**，改这些区域前先读对应测试。
+
+### A. 动作总线（`app/actions/`）—— 所有副作用的唯一收口点
+
+- **四档风险分级**（`risk.py`）：`READ`（自动）/ `WRITE`（可逆写，自动+审计）/ `EXTERNAL`（外部副作用，需审批）/ `DESTRUCTIVE`（不可逆，需审批+确认）。⚠️ **未声明 risk 的工具一律按 `DESTRUCTIVE`**——`normalize_risk` 对 None/空串/未知名/unhashable 输入归最严档且**不抛异常**。缺省宽松 = 静默越权（与 §8.1 的 `permitted_doc_ids` 同源教训）。守卫：`tests/actions/test_risk_gate.py`
+- **`ActionBus.invoke()` 是唯一执行入口**（`bus.py`）：幂等键 `sha256(task_id|step_index|tool_name|canonical_json(args))` + `task_actions.idempotency_key` UNIQUE；重放=读存储结果**不重跑**；双闸 = 状态机闸（`may_execute`）+ 风险闸（含**自审批拦截** `decided_by != requested_by`，在纯函数层，API/定时/测试都逃不掉）；每种结局（EXECUTED/FAILED/REJECTED/DENIED/PENDING_APPROVAL）必落一行 `task_actions`。守卫：`tests/actions/test_idempotency.py` + `test_risk_gate.py`
+- **AST 守卫两件套**（改工具/MCP 接线前必读）：
+  - `tests/actions/test_bypass_guard.py`：全 `app/**` 扫描，任何绕过 ActionBus 直接把 MCP 传输层包成 StructuredTool 的位置即红。⚠️ 词汇表封闭在 mcp_client 的函数名上——裸用 mcp SDK 的旁路抓不到，别绕开 StructuredTool 路线
+  - `tests/actions/test_exit_point_guard.py`：`call_mcp_tool/list_mcp_tools` 只能出现在 mcp_client 的总线执行器闭包内；`action_scope` 必须绑在员工 `__call__` 里
+- **执行器工厂唯一**：`mcp_client.make_server_executor(config)`——工具包装与审批恢复驱动共用，别复制执行语义
+- **MCP 失败语义三件事**（每件都曾把失败变成"成功"）：① 传输层错误要抛（不吞成文本）② `is_error`/`isError` 标志要查（stdio 与 **SSE 两条路径都要**，MCP 失败是正常返回不是异常）③ 失败判定必须在 `render_outcome` **之前**（渲染成"[动作失败]…"文本交回 = Agent 以为成功）。守卫：`tests/actions/test_mcp_wiring.py` + `tests/retrieval/test_mcp_transport.py`
+
+### B. 任务域（`app/tasks/`）—— 任务是一等公民
+
+- **状态机**（`state_machine.py`，纯函数）：9 状态 15 转移，穷尽表、终态不可迁出；`may_execute` 规定 WAITING_APPROVAL 下任何高风险动作不得执行（即使带审批标志）。⚠️ `repo.compare_and_set_status` 是**唯一写入口**且内置转移表校验（非法迁移抛 ValueError，合法但状态不匹配返回 False——两个失败轴不要混）；新代码禁止直写 `UPDATE tasks SET status`。守卫：`tests/tasks/test_state_machine.py` + `test_repo.py`
+- **审批是独立资源**：`POST /api/approvals/{id}`（不是 `/tasks/{id}/approve`——审批中心是跨任务待办列表）；自审批 403 且**不消耗审批额度**；审批单由总线在落 PENDING_APPROVAL 时**自动**创建；动作停进 PENDING_APPROVAL 时总线同时把任务 CAS 到 WAITING_APPROVAL
+- **审批定案后必须驱动恢复**（`actions/resume.py::resume_after_decision`）：批准→重放已批动作（claim 仲裁 + `approved_by` 回写动作行）→ `runner.finalize_task` 收敛 DONE/FAILED；拒绝→动作 REJECTED、任务 CANCELLED。曾断在这里：approve 只改审批表，`render_outcome` 承诺"自动继续"但什么都不会发生
+- **任务运行器**（`runner.py`）：`execute_task()` 把 PENDING 沿合法链推进（规划=单步计划，如实声明）；`POST /api/tasks/{id}/run` 手动驱动；`POST /api/chat` 带 `task_id` = 以任务身份对话（员工分支）；`POST /api/tasks/hooks/scan` = scan_due + **排空队列 + 过期审批清扫**（只入队不执行的话无人值守完成差最后一公里）。图执行 `thread_id=task_id`（checkpoint 任务谱系与对话谱系隔离；chat.py 的对话路径仍是 conversation_id）；state 带 `task_id` + `status`（`AgentState.status` 已声明——不声明会被图静默丢弃，动作闸失明）
+- **队列**（`queue.py`）：dedup_key UNIQUE 承担跨任务幂等（webhook 至少一次语义 + 周期巡检都会重复投递）；任务终态必须 `release()` 释放 dedup_key，否则周期任务第二轮被永久去重；⚠️ `scan_due` 入队的必须是**原任务**，克隆新任务 = 审计分裂在两个 task_id 上
+- **`GET /api/tasks/queue` 等字面量路由必须注册在 `/tasks/{task_id}` 之前**——FastAPI 按注册顺序匹配，遮蔽后 404 "Task not found: queue"（同一坑踩过三遍：hooks/scan、taskmeta/health、queue）
+- **组织级事实记忆**（`memory/org_facts.py`）：只从 **DONE** 任务沉淀 SOP/制度类事实（不从对话抽取——防幻觉固化），每条带 `source_task_id` 可回溯可撤销，写入走总线 risk=WRITE
+
+### C. 新表与新权限位
+
+- 新表（内联 `CREATE TABLE IF NOT EXISTS`，无迁移框架）：`tasks` / `task_events`（append-only 审计）/ `task_actions`（幂等+审计）/ `task_approvals` / `org_facts` / `task_queue`
+- RBAC 新权限位（`app/rbac.py`——注意在 app 根不在 auth/ 下）：`task:read` / `task:create` / `action:approve`（仅 admin）/ `action:execute`（admin+editor，驱动运行器与巡检）。**审批权与执行权分离**：editor 能发起能执行，不能批
+- 前端员工体系（员工是一等对象）：
+  `EmployeesRoster.tsx`（名册卡阵·首屏）、`EmployeeWorkspace.tsx`（工作台三 tab）、
+  `EmployeeAvatar.tsx`（手绘 SVG + `employee_id` 确定性 identicon 兜底）、
+  `EmployeeActivityBar.tsx`（对话流里的受理人 / 动作流水 / 等审批横幅）、
+  `views.ts`（视图注册表 + 侧栏宽度真相源）、
+  `styles/tokens.css`（暗色单主题设计系统，唯一真相源）、
+  API 封装 `frontend/src/api/tasks.ts`
+
+### D. 员工身份与能力（2026-10-03 修复，**先读这一节再改员工**）
+
+事故原委：在员工名册点开「财务专员」问"你能干什么"，收回的是"我是企业内部知识库助手，主要帮你处理：1. 查系统文档 2. 故障排查…"。名册卡上明明写着「报销/发票/结算/预算口径」。两层病因：
+
+1. **身份在路由层丢了**——`EmployeeWorkspace` 里的 `<ChatWindow/>` 过去**没有任何 props**，`ChatRequest` 也没有 `employee_id` 字段。员工工作台的**普通闲聊没有 task_id**，`route_after_intent` 的 `if state.get("task_id")` 判不中，整轮退回通用 supervisor，财务身份被换成通用人设。
+2. **身份本身是第二份真相源**——5 个员工类各写一个 `system_prompt = "..."` 硬编码，写完与 `domain/employees.py` 注册表彻底脱节。改完名册文案，员工还自称旧的。
+
+现在的**四条**不变量（都有守卫测试，改前先读 `backend/tests/agents/test_employee_prompt.py`）：
+
+- **身份只有一个出处**：`EmployeeSpec`（`display_name`/`title`/`description`/`duties`/`handoff_targets`）→ `app/agents/employee_prompt.py::build_system_prompt` 渲染。`BaseEmployeeAgent.system_prompt` 是 **property**，子类写类属性会**遮蔽**它并让身份退回第二份真相源——`test_system_prompt_is_generated_not_hardcoded` 专拦这个。
+- ⚠️ **字段叫 `duties` 不叫 `capabilities`**：`GET /api/employees` 的 `capabilities` 已被 extensions 派生的「绑了哪些 MCP server」占用（那个 docstring 里专门警告过别把员工职责塞进去），同名不同义放在相邻代码里必然被下一个人搞混，症状就是"能力栏写着财务系统、欢迎语推荐支付网关"。
+- **`task_id` 与 `current_employee` 是两个独立判据**：`route_after_intent` 是 `or` 关系。"这是不是一个任务"与"这是谁"是两件事，只留前者会让员工工作台的闲聊永远认不出自己。`create_initial_state` 恒等写 `current_employee=employee_id`，所以不带它的通用对话会把受理人**清回空**，不会从 checkpoint 残留。
+- **"你能干什么"不经 LLM**：`is_self_intro` 判出后由 `render_self_intro` 逐条渲染 `duties`。⚠️ 判定要**同时**满足能力词与「你/您」自指且长度 ≤40——只匹配能力词会把「报销系统支持哪些功能」也判成自述，于是技术问题被答成自我介绍。**宁可漏判不可误判**：漏判退化成正常检索作答，误判用户看不出发生了什么。
+- ⭐ **空态也必须说岗位的话**：`chatEmptyState.ts::resolveEmptyState` —— 员工工作台的欢迎语与推荐词取自 `EmployeeSpec.duties`（经 API 的 `duties` 字段），**不回落到 DomainProfile**。回落的表现是打开「财务专员」看到"知识查询 · 故障排查"和「支付网关有哪些核心功能?」，与本节事故同形。`duties` 为空时**留空数组**而不是回落领域推荐词——在员工对话框里摆别家领域的推荐词，比什么都不摆更糟。
+- **降级方向要匹配失败方向**：`_answer` 检索为空时说"没查到"，不拿别的领域语料凑答案；未绑定 MCP server 的员工在 prompt 里**如实**声明"没有接入可写入的业务系统"，不让它看起来什么都能干。两者都不得把 `employee_id` 或 `type(exc).__name__` 拼进用户可见文本。
+
+### E. 员工路径的已知边界（有意不做的，别当成遗漏）
+
+- 四个新员工 profile 的**领域图谱资产**（intents/实体/图谱标签/安全文案）仍为空——检索走 it_support 共享知识库。⭐ 但**岗位知识已补进 `data/mock/faqs.json`**（财务/人力/销售/运营各 5-7 条，共 116 条）：检索索引（Milvus `faqs` 集合 + BM25）**只吃 faqs.json**，`policies.json` 只进 Neo4j 不参与召回——只改 policies 是无效的，改完要 `./start.sh seed` 重建索引
+- **演示 MCP server 内置进扩展管理**（`backend/mcp_servers/`）：四个 stdio server 由 `extensions.py::BUILTIN_MCP_SERVERS` 声明、启动期 `INSERT OR IGNORE` 自动注册（与 WeKnora 内置同款先例；固定 id：hr_server=WRITE / finance_server=EXTERNAL / sales_server=WRITE / ops_server=READ）。⭐ 员工↔server 绑定的唯一真相 = `extensions.config.employee_id`（计划 §3），拓展管理页改绑定/改风险档/启停即改员工能力；名册 API 的 mcp_servers 是从扩展派生的只读视图。风险档是 **server 级**；给 server 传环境变量必须走 config 的 `env` 字段（SDK stdio 用净化环境，普通环境变量传不进去）
+- 员工工具循环：名下有绑定 server 的员工走 bind_tools 工具循环（每步独立 step_index 进幂等键，`MAX_TOOL_STEPS=8` 超限抛错→任务 FAILED）；**没有绑定 server** 的员工是"检索一次→作答一次"的单趟调用
+- 转交时机策略：`handoff_decider` 可注入（显式注入优先）；缺省不转交，`EMPLOYEE_HANDOFF_STRATEGY=llm` 启用 LLM 决策器（输出仅接受 handoff_targets 白名单，失败一律不转交）
+- 常驻调度器默认关（`TASK_SCHEDULER_ENABLED`）：开启后 lifespan 内每 N 秒巡检一轮；关闭时等价能力 = 外部 cron 打 `POST /api/tasks/hooks/scan`
+- 员工 output_key 复用 "knowledge"/"business"：handoff 链上后写覆盖先写（agent_outputs 无 reducer），独立命名空间待议
 
 ## L 层架构边界（L0-L4 学习路线）
 
-项目新增 **5 层渐进课程结构**（详见 `LEARN.md`），既有 9-Agent 工业系统作为 **L0 工业基线**，新增 L1-L4 教学模块：
+项目新增 **5 层渐进课程结构**（详见 `LEARN.md`），既有 18 节点图 工业系统作为 **L0 工业基线**，新增 L1-L5 教学模块：
 
 ```
 L0 工业基线(已有)  →  L1 LangChain 筑基  →  L2 生产 RAG  →  L3 LangGraph 单 Agent  →  L4 高阶生产  →  L5 结构化判定
-   9-Agent 系统          LCEL + Runnable         多级切片 + 混合检索    ReAct + Plan-and-Solve       Agentic RAG + Multi-Agent     判定模型 + 置信门控
+   18 节点图          LCEL + Runnable         多级切片 + 混合检索    ReAct + Plan-and-Solve       Agentic RAG + Multi-Agent     判定模型 + 置信门控
    (参考对照)            Pydantic + Loader        Rerank + Reorder       Checkpoint + 防护             缓存 + 限流 + 可观测          (概率判定接入生产)
 ```
 
-- **L0**：9-Agent LangGraph + 混合检索 + 安全规则 + 文档导入 + 图谱 + 评测 + 前端(已生产可用,作为"工业代码对照")
-- **L1-L4**：`backend/app/learn/l{1,2,3,4}_*/` 目录下，按 **seams 签字 → RED → GREEN → REFACTOR** TDD 流程实施
+- **L0**：18 节点图 LangGraph + 混合检索 + 安全规则 + 文档导入 + 图谱 + 评测 + 前端(已生产可用,作为"工业代码对照")
+- **L1-L5**：`backend/app/learn/l{1,2,3,4,5}_*/` 目录下，按 **seams 签字 → RED → GREEN → REFACTOR** TDD 流程实施
 - **L5**：`backend/app/learn/l5_typed_judgment/`，System One 判定模型（百炼 `decision-model-preview`）的 5 个 demo。**离线可跑**（零 key 零网络，用替身客户端）；传输层复用 L0 `utils/decision_client.py`
 - **L 层依赖关系**：L4 引用 L3 工具节点；L3 引用 L2/L1 抽象；L2 引用 L1 Runnable；L0 独立于 L 层（不互相依赖）——⚠️ 注意 L0 **不得** import `app/learn/*`（限流熔断的实现因此放在 L0 中立的 `utils/resilience.py`，L4.05 反向引用它）
 - **每个 L 层独立可运行**：`python -m app.learn.lN_xx_xxx`
@@ -146,7 +234,7 @@ L0 工业基线(已有)  →  L1 LangChain 筑基  →  L2 生产 RAG  →  L3 L
 **后端 SSE 下发**（`step.data.intent_label`），本地表只作兜底。
 
 **加一个意图要改的地方**：只改 profile 一处。新增 subagent 节点仍需改
-`loader.GRAPH_NODES` 与 `graph/supervisor.py::_AGENT_BY_NODE` —— 11 节点拓扑是
+`loader.GRAPH_NODES` 与 `graph/supervisor.py::_AGENT_BY_NODE` —— **11 内核**节点拓扑是
 **内核常量**（Q1-A 决策），profile 只能引用已注册节点，不能凭空发明。
 逐字节兼容证据见 `tests/fixtures/it_support_baseline.py` + `tests/test_domain_profile.py`。
 
@@ -186,14 +274,14 @@ L0 工业基线(已有)  →  L1 LangChain 筑基  →  L2 生产 RAG  →  L3 L
 
 ### 7. 删除文档清理链四处全清
 
-`ingestion/ingest.py` 的 `delete_document` 依次清理：ChromaDB documents 集合全部分块（where doc_id）→ Neo4j Document 节点（DETACH DELETE，连带 MENTIONS 边）→ SQLite documents 表行 → BM25 索引重建（faqs + documents 双集合）。已抽取的实体节点保留在图谱。新增文档相关存储时必须同步扩展此清理链。
+`ingestion/ingest.py` 的 `delete_document` 依次清理：向量库 documents 集合全部分块（where doc_id，经 `chroma_store.py` 适配器打到 Milvus）→ Neo4j Document 节点（DETACH DELETE，连带 MENTIONS 边）→ SQLite documents 表行 → BM25 索引重建（faqs + documents 双集合）。已抽取的实体节点保留在图谱。新增文档相关存储时必须同步扩展此清理链。
 
 ### 8. 权限字段三处同步（⭐ 新增）
 
 文档的权限元数据（`author_id`, `team_id`, `is_public`, `status`, `read_deny_user`, `security_level`）必须同步写入三处存储：
 
 - **SQLite `documents` 表** —— 元数据主表，权限字段是定义层
-- **ChromaDB chunk metadata** —— 每块向量都带权限标签（除 `read_deny_user` 因 ChromaDB 不支持数组，业务层用 permitted_doc_ids 替代）
+- **向量库 chunk metadata** —— 每块向量都带权限标签（除 `read_deny_user` 因 Milvus 动态字段不存数组，业务层用 permitted_doc_ids 替代）
 - **Neo4j Document 节点属性** —— 图谱节点同步写入
 
 任何权限字段变更（PUT `/api/documents/{id}/permissions`）必须同步三处，缺失任一存储会导致权限绕过漏洞——LLM 仍可能从向量库或图谱召回无权数据送入 prompt。Entity 节点通过 `source_doc_ids` 引用文档权限，运行时动态计算，不需同步更新属性。
@@ -520,7 +608,7 @@ WeKnora 与扩展源**从不引用它**，任何 scope 下都不参与过滤 —
 - Embedding/Rerank: **进程内本地推理**（`app/utils/embedding_client.py`）：bge-m3 嵌入 + bge-reranker-v2-m3 cross-encoder 重排，模型从 `settings.MODELS_DIR` 懒加载。⚠️ **Infinity 容器已废弃**，`docker-compose.yml` 里没有它；重排走 `sentence_transformers.CrossEncoder`（零新增依赖），没装 `FlagEmbedding` 也能跑
 - ⚠️ **`RERANK_API_URL` 已无调用方**：曾经 `retrieval/reranker.py` 打 7997 端口的 Infinity 服务，但该服务早已从 compose 移除，而 `RERANK_API_URL` 这个 config 字段**根本不存在** → 每次重排抛 `AttributeError` → 被 `graph_rag` 降级吞掉 → 整层精排静默缺失（答案质量下降但界面无异常）。现在 `retrieval/reranker.py` 只是薄壳，转调本地 `embedding_client.rerank` 并做 `score` → `relevance_score` 键名归一
 - 重排降级的判别特征：检索日志出现 `重排服务不可用, 保持 RRF 顺序`。**少了精排就是拿 RRF 原始顺序直接生成**，属静默质量降级，不是"正常路径"
-- BM25 索引: 配置 `BM25_INDEX_PATH`（默认 `D:/vrstaff-data/sqlite/bm25_index.pkl`），进程内 rank_bm25 + jieba。⚠️ `seed_data.py` 必须写 `settings.BM25_INDEX_PATH`，曾硬编码写 `backend/data/` 导致**写 A 读 B**，读到的永远是空索引（seed 打印"已保存"但检索恒为 0）
+- BM25 索引: 配置 `BM25_INDEX_PATH`（默认 `D:/vrstaff-data/sqlite/bm25_index.pkl`），进程内 rank_bm25 + jieba。⚠️ `seed_data.py` 必须写 `settings.BM25_INDEX_PATH`，曾硬编码写 `backend/data/` 导致**写 A 读 B**，读到的永远是空索引（seed 打印"已保存"但检索恒为 0）。⚠️ 2026-10-05 起**持久化格式为 JSON**（存 `{format:2, ids, texts}`，载入时确定性重建，不再反序列化 pickle 对象）—— 旧 pickle 索引不可读，需重跑 `./start.sh seed` 重建
 - LLM: **provider 无关**（`app/utils/llm.py` 的 `LLM_PROVIDERS` 预设表 + `LLM_PROVIDER`/`LLM_PROTOCOL`/`LLM_API_KEY`/`LLM_BASE_URL`/`LLM_MODEL`）。当前默认 **MiniMax-M3**，走 OpenAI 兼容端点 `https://api.minimax.cn/v1`（国际站 `api.minimax.io/v1`），Key 走 `LLM_API_KEY` 注入。⚠️ 把 thinking token 计入 `max_tokens`，别把 `LLM_MAX_TOKENS` 调小于 8192；⚠️ temperature 范围 [0,2]。旧配置 `DEEPSEEK_*` 保留为 provider 预设之一
 - 判定模型 System One: 阿里云百炼 `decision-model-preview`（华北2-北京,WorkspaceId `ws-h541hh4dj5xhyyr6`），端点 `https://ws-h541hh4dj5xhyyr6.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/systemone`（⚠️ 只写到 `/compatible-mode/v1` 会 404，必须再接 `/systemone`），Key 从 `DASHSCOPE_API_KEY` 注入。**当前限时免费**；硬约束是 1200 RPM 配额（限流而非成本才是瓶颈）。⚠️ 不支持 Function Calling，工具调度必须走 Choice 语义
 
@@ -533,7 +621,7 @@ WeKnora 与扩展源**从不引用它**，任何 scope 下都不参与过滤 —
 | Reranker | BGE-reranker-v2-m3 cross-encoder，进程内（`FlagReranker`，无此包时自动回退 `CrossEncoder`） |
 | 关键词检索 | BM25 (rank_bm25 + jieba, 进程内) |
 | Agent 编排 | LangGraph + LangChain |
-| 向量数据库 | ChromaDB (嵌入式) |
+| 向量数据库 | Milvus 3.x（`retrieval/chroma_store.py` 是端口适配器，见约定 #10.1）|
 | 图数据库 | Neo4j 5.x (Docker) |
 | 后端 | Python 3.11 + FastAPI |
 | 前端 | React 18 + Ant Design 5 + Zustand + TypeScript + Vite |
@@ -555,7 +643,10 @@ WeKnora 与扩展源**从不引用它**，任何 scope 下都不参与过滤 —
 5. 重建 BM25 索引：`./start.sh seed`（改领域数据后必做）
 6. 若要**新增 subagent 节点**（而非复用现有 4 个业务节点）：改
    `app/graph/supervisor.py::_AGENT_BY_NODE` + `loader.GRAPH_NODES` + `build_graph()`。
-   11 节点拓扑是内核常量，profile 只能引用已注册节点 —— 这是 Q1-A 决策的已知边界
+   **11 内核**节点拓扑是内核常量，profile 只能引用已注册节点 —— 这是 Q1-A 决策的已知边界
+   ⚠️ 数字员工分支另外注册 5 个 `{id}_employee` 节点 + `employee_dispatch` + `handoff`,
+   完整图共 **18 个节点**。它们不在 GRAPH_NODES 里(不属于 profile 语法的能力边界),
+   而是由 `app/domain/employees.py` 独立注册; 流式白名单由 `chat._streaming_nodes()` 在运行时求并集。
 7. **安全面必须一起换**（最容易被漏）：合规声明关键词在
    `app/domain/spec.py::REQUIRED_DISCLAIMER_KEYWORDS` 是**全局常量**、写死 IT 措辞；
    脱敏规则在 `app/utils/security.py` 的固定正则里，换不掉。

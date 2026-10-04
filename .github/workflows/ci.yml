@@ -73,6 +73,43 @@ jobs:
           python -m app.evaluation.runner --dry-run
 
   # ============================================================
+  # E2E 端到端 (真实 uvicorn 子进程 + 真实 HTTP, 不依赖 Docker/LLM)
+  # ============================================================
+  test-e2e:
+    name: E2E (real-process API)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Cache pip
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('backend/requirements.txt') }}
+          restore-keys: ${{ runner.os }}-pip-
+
+      - name: Install dependencies
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest pytest-asyncio httpx
+
+      # ⚠️ 故意不注入 LLM_API_KEY / DEEPSEEK_API_KEY: llm 用例必须 skip,
+      #    而不是拿占位 key 打真端点 (conftest 对占位 key 也有兜底识别)。
+      #    CI 覆盖: 健康降级 / 认证 / RBAC / 员工名册 / 任务合法终态。
+      - name: E2E tests (not llm)
+        working-directory: backend
+        run: |
+          pytest tests_e2e -m "e2e and not llm" --tb=short -v
+
+  # ============================================================
   # 前端构建
   # ============================================================
   test-frontend:
