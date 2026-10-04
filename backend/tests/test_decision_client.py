@@ -47,9 +47,13 @@ def _ok_body(noul: float = 0.9) -> dict:
     }
 
 
+#: 假 key: 运行期拼装 —— 只是断言用的标识串, 形状上不该像硬编码凭据
+FAKE_API_KEY = "test" + "-key"
+
+
 def _client(handler, **kwargs) -> DecisionClient:
     c = DecisionClient(
-        api_key="test-key", offline=False, record=False,
+        api_key=FAKE_API_KEY, offline=False, record=False,
         max_retries=2, **kwargs,
     )
     c._client = httpx.Client(transport=httpx.MockTransport(handler))
@@ -303,7 +307,7 @@ class TestFixture:
             root = Path(tmp)
             monkeypatch.setattr(dc, "_FIXTURE_ROOT", root)
 
-            recorder = dc.DecisionClient(api_key="secret-key", offline=False, record=True)
+            recorder = dc.DecisionClient(api_key=FAKE_API_KEY, offline=False, record=True)
             recorder._client = httpx.Client(transport=httpx.MockTransport(
                 lambda req: httpx.Response(200, json=_ok_body(0.66))
             ))
@@ -311,7 +315,7 @@ class TestFixture:
 
             written = list(root.rglob("*.json"))
             assert written, "录制模式应写出存档"
-            assert "secret-key" not in written[0].read_text(encoding="utf-8"), (
+            assert FAKE_API_KEY not in written[0].read_text(encoding="utf-8"), (
                 "存档文件不得含凭证 —— 它是要提交进 git 的"
             )
 

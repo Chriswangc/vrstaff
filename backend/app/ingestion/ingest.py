@@ -84,25 +84,32 @@ def _ensure_documents_table():
                 file_path TEXT DEFAULT ''
             )
         """)
-        # 旧表补列（CREATE IF NOT EXISTS 不会给已存在的表加列）
-        for col_def in (
-            ("progress", "INTEGER NOT NULL DEFAULT 0"),
-            ("stage", "TEXT NOT NULL DEFAULT ''"),
-            ("error_msg", "TEXT DEFAULT ''"),
-            ("author_id", "TEXT"),
-            ("team_id", "TEXT DEFAULT 'team_default'"),
-            ("is_public", "INTEGER DEFAULT 1"),
-            ("doc_status", "TEXT DEFAULT 'published'"),
-            ("read_deny_user", "TEXT DEFAULT '[]'"),
-            ("security_level", "TEXT DEFAULT 'public'"),
-            # ⭐ 原件落盘路径。存量文档导入时没存过原件 → 补列后是空串,
-            #   正好是"该文档不可预览"的判定依据（见 save_original_file 注释）
-            ("file_path", "TEXT DEFAULT ''"),
-        ):
-            try:
-                conn.execute(f"ALTER TABLE documents ADD COLUMN {col_def[0]} {col_def[1]}")
-            except sqlite3.OperationalError:
-                pass  # 列已存在
+        # 旧表补列（CREATE IF NOT EXISTS 不会给已存在的表加列）。
+        # ⚠️ 存量库与全新库两条路都幂等; 补列清单是编译期常量, DDL 逐条
+        #    字面量执行, 不给"拼接 SQL"留形状。
+        existing_cols = {r[1] for r in conn.execute("PRAGMA table_info(documents)")}
+        if "progress" not in existing_cols:
+            conn.execute("ALTER TABLE documents ADD COLUMN progress INTEGER NOT NULL DEFAULT 0")
+        if "stage" not in existing_cols:
+            conn.execute("ALTER TABLE documents ADD COLUMN stage TEXT NOT NULL DEFAULT ''")
+        if "error_msg" not in existing_cols:
+            conn.execute("ALTER TABLE documents ADD COLUMN error_msg TEXT DEFAULT ''")
+        if "author_id" not in existing_cols:
+            conn.execute("ALTER TABLE documents ADD COLUMN author_id TEXT")
+        if "team_id" not in existing_cols:
+            conn.execute("ALTER TABLE documents ADD COLUMN team_id TEXT DEFAULT 'team_default'")
+        if "is_public" not in existing_cols:
+            conn.execute("ALTER TABLE documents ADD COLUMN is_public INTEGER DEFAULT 1")
+        if "doc_status" not in existing_cols:
+            conn.execute("ALTER TABLE documents ADD COLUMN doc_status TEXT DEFAULT 'published'")
+        if "read_deny_user" not in existing_cols:
+            conn.execute("ALTER TABLE documents ADD COLUMN read_deny_user TEXT DEFAULT '[]'")
+        if "security_level" not in existing_cols:
+            conn.execute("ALTER TABLE documents ADD COLUMN security_level TEXT DEFAULT 'public'")
+        # ⭐ 原件落盘路径。存量文档导入时没存过原件 → 补列后是空串,
+        #   正好是"该文档不可预览"的判定依据（见 save_original_file 注释）
+        if "file_path" not in existing_cols:
+            conn.execute("ALTER TABLE documents ADD COLUMN file_path TEXT DEFAULT ''")
         conn.commit()
     finally:
         conn.close()

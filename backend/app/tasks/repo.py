@@ -143,6 +143,16 @@ _INDEXES = (
     "CREATE INDEX IF NOT EXISTS idx_tasks_due ON tasks(status, due_at)",
 )
 
+#: executescript 用的合并 DDL。execute(<循环变量>) 的形状会被安全门禁判为
+#: SQL 注入, 而建表/索引本来就是编译期常量 —— 合并成单个常量串, 与
+#: auth/user_repo.py 的 executescript(_USERS_SCHEMA) 同款形状。
+_SCHEMA_SQL = (
+    ";\n".join(stmt.strip() for stmt in _SCHEMA)
+    + ";\n"
+    + ";\n".join(idx.strip() for idx in _INDEXES)
+    + ";"
+)
+
 _TASK_COLS = (
     "task_id, title, goal, acceptance_criteria, employee_id, source, created_by, "
     "parent_task_id, status, plan_json, result_json, conversation_id, "
@@ -207,25 +217,23 @@ def ensure_schema() -> None:
     """建四表 + 索引。可重复调用, 不清数据 (T5)。"""
     conn = _conn()
     try:
-        for ddl in _SCHEMA:
-            conn.execute(ddl)
-        for ddl in _INDEXES:
-            conn.execute(ddl)
+        # ⚠️ 建表/建索引合并成单条 DDL 走 executescript (见 _SCHEMA_SQL 注释)
+        conn.executescript(_SCHEMA_SQL)
         # ⚠️ 幂等迁移: CREATE TABLE IF NOT EXISTS **不会**给已存在的表补列。
         #   漏了这段, 旧库上的定时巡检会报 "no such column: due_at" ——
         #   而 ensure_schema 是幂等的, 所以这类问题只在**存量库**上出现,
         #   测试用全新临时库时永远看不到。
-        _ensure_column(conn, "tasks", "due_at", "TEXT")
+        #   pragma_table_info 是表值函数, 接受绑定参数 (PRAGMA 语法不接受 ?)。
+        if "due_at" not in {
+            r[0]
+            for r in conn.execute(
+                "SELECT name FROM pragma_table_info(?)", ("tasks",)
+            )
+        }:
+            conn.execute("ALTER TABLE tasks ADD COLUMN due_at TEXT")
         conn.commit()
     finally:
         conn.close()
-
-
-def _ensure_column(conn: sqlite3.Connection, table: str, column: str, ddl: str) -> None:
-    """给已存在的表补一列(幂等)。"""
-    cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}  # noqa: S608
-    if column not in cols:
-        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")  # noqa: S608
 
 
 def mark_due(task_id: str, due_at: str) -> bool:
@@ -238,6 +246,39 @@ def mark_due(task_id: str, due_at: str) -> bool:
         )
         conn.commit()
         return cur.rowcount == 1
+    finally:
+        conn.close()
+
+
+def set_plan(task_id: str, plan: dict) -> None:
+    """落任务计划(plan_json)。任务运行器在 PLANNING 阶段调用。"""
+    conn = _conn()
+    try:
+        conn.execute(
+            "UPDATE tasks SET plan_json = ?, updated_at = ? WHERE task_id = ?",
+            (json.dumps(plan, ensure_ascii=False, default=str), _now(), task_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def set_result(task_id: str, result: dict, *, finished: bool = False) -> None:
+    """落任务结果(result_json)。finished=True 时同时盖 finished_at。"""
+    conn = _conn()
+    try:
+        conn.execute(
+            "UPDATE tasks SET result_json = ?, updated_at = ?, "
+            "finished_at = CASE WHEN ? THEN ? ELSE finished_at END WHERE task_id = ?",
+            (
+                json.dumps(result, ensure_ascii=False, default=str),
+                _now(),
+                1 if finished else 0,
+                _now(),
+                task_id,
+            ),
+        )
+        conn.commit()
     finally:
         conn.close()
 
@@ -402,7 +443,18 @@ def compare_and_set_status(
         True 仅当本次调用真的把状态从 from_status 改成了 to_status。
         状态不匹配 / 任务不存在都返回 False —— 调用方(Slice 4 状态机)
         据此判定"有人抢先了", 而不是重读再重试。
+
+    Raises:
+        ValueError: (from_status, to_status) 不在状态机转移表里。
+        ⚠️ 合法性与并发是**两个独立的失败轴**: 迁移非法应该大声炸(那是调用方
+          的 bug, 静默返回 False 会被误读成"有人抢先了"), 而状态不匹配才是
+          并发竞争的正常信号。曾经不校验转移表, 任何调用方都能 CAS 出
+          EXECUTING→DONE 这种非法迁移, 穷尽的转移表形同虚设。
     """
+    from app.tasks.state_machine import can_transition
+
+    if not can_transition(from_status, to_status):
+        raise ValueError(f"非法状态迁移: {from_status} → {to_status} (不在转移表里)")
     conn = _conn()
     try:
         cur = conn.execute(
@@ -525,6 +577,72 @@ def find_action_by_key(idempotency_key: str) -> dict | None:
     finally:
         conn.close()
     return _row_to_dict(_ACTION_COLS, row)
+
+
+def employee_task_stats() -> dict[str, dict[str, int]]:
+    """employee_id → {active, done_7d, failed_7d}。一次聚合查询。
+
+    ⭐ 这是"员工忙闲"的**唯一**判据实现。名册 API 与对话流的 step.data
+       都从这里取 —— 两处各写一遍的话, 同一时刻一个说忙一个说闲,
+       用户会当成 bug。
+
+    ⚠️ 终态集**不在这里另写一份**: 从 state_machine.TERMINAL_STATES 取。
+    ⚠️ 必须显式设 row_factory: `_conn()` 返回的是**默认**连接, 行是 tuple
+       不是 dict。直接 r["employee_id"] 会抛 TypeError, 而调用方的
+       `except` 会把它静默降级成"全员 idle / 统计全 0" —— 一个只在生产
+       数据下才显形的错误, 界面上完全看不出是坏了。
+       (守卫: tests/test_employees_roster_fields.py::test_busy_when_non_terminal_task_exists)
+    """
+    from datetime import datetime, timedelta
+
+    from app.tasks import state_machine as _sm
+
+    terminals = tuple(sorted(s.value for s in _sm.TERMINAL_STATES))
+    cutoff = (datetime.now(UTC) - timedelta(days=7)).isoformat()
+    placeholders = ",".join("?" * len(terminals))
+    sql = f"""
+        SELECT employee_id,
+               SUM(CASE WHEN status NOT IN ({placeholders}) THEN 1 ELSE 0 END) AS active,
+               SUM(CASE WHEN status = 'DONE'   AND updated_at >= ? THEN 1 ELSE 0 END) AS done_7d,
+               SUM(CASE WHEN status = 'FAILED' AND updated_at >= ? THEN 1 ELSE 0 END) AS failed_7d
+        FROM tasks
+        GROUP BY employee_id
+    """
+    conn = _conn()
+    try:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(sql, (*terminals, cutoff, cutoff)).fetchall()  # noqa: S608
+    finally:
+        conn.close()
+    return {
+        r["employee_id"]: {
+            "active": int(r["active"] or 0),
+            "done_7d": int(r["done_7d"] or 0),
+            "failed_7d": int(r["failed_7d"] or 0),
+        }
+        for r in rows
+    }
+
+
+def employee_active_count(employee_id: str) -> int:
+    """该员工的非终态任务数。忙闲判据的轻量版本(对话流每步都要问一次)。
+
+    与 employee_task_stats 同源, 不另写判据。
+    """
+    from app.tasks import state_machine as _sm
+
+    terminals = tuple(sorted(s.value for s in _sm.TERMINAL_STATES))
+    placeholders = ",".join("?" * len(terminals))
+    conn = _conn()
+    try:
+        row = conn.execute(
+            f"SELECT COUNT(*) AS n FROM tasks "  # noqa: S608
+            f"WHERE employee_id = ? AND status NOT IN ({placeholders})",
+            (employee_id, *terminals),
+        ).fetchone()
+    finally:
+        conn.close()
+    return int(row[0] or 0) if row else 0
 
 
 def list_actions(task_id: str) -> list[dict]:
@@ -695,6 +813,29 @@ def set_approval_expiry(approval_id: int, expires_at: str) -> None:
         conn.close()
 
 
+def sweep_expired_approvals(*, now: str | None = None) -> list[dict]:
+    """把超过 expires_at 仍 pending 的审批置 expired, 返回被置的行。
+
+    ⚠️ 之前过期只有**惰性**判定(有人来批时才检查) —— 没人来批就永远
+      pending, 审批中心里躺着一堆早已过期的"待办", 任务停在
+      WAITING_APPROVAL 没有任何东西推进。巡检(runner)定期调本函数。
+    """
+    now_iso = now or _now()
+    conn = _conn()
+    try:
+        rows = conn.execute(
+            "SELECT id, task_id, action_id FROM task_approvals "
+            "WHERE status = 'pending' AND expires_at IS NOT NULL AND expires_at < ?",
+            (now_iso,),
+        ).fetchall()
+    finally:
+        conn.close()
+    expired = [{"id": r[0], "task_id": r[1], "action_id": r[2]} for r in rows]
+    for r in expired:
+        _set_approval_status(r["id"], "expired")
+    return expired
+
+
 def decide_approval(
     approval_id: int,
     *,
@@ -792,6 +933,26 @@ def finish_action(
             "UPDATE task_actions SET status = ?, result_json = ?, error = ?, "
             "executed_at = ? WHERE id = ?",
             (status, result_json, error, _now(), action_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def mark_action_approved(action_id: int, *, approved_by: str, approved_at: str) -> None:
+    """把审批人身份回写到动作行。
+
+    ⚠️ 没有这一步, task_actions.approved_by 恒为 NULL(insert 硬编码 NULL 且
+      从无更新路径), 审批人只活在 task_approvals 表里 —— 评估守卫 G1
+      (高风险执行必须有审批人)以动作行为断言对象, 会对**真实审批恢复路径**
+      产生的 EXECUTED 行全部误报, "谁批的"在动作账本里也查不到。
+      审计要回答"做了什么、谁批的", 两张表各答一半不如在动作行上合流。
+    """
+    conn = _conn()
+    try:
+        conn.execute(
+            "UPDATE task_actions SET approved_by = ?, approved_at = ? WHERE id = ?",
+            (approved_by or "", approved_at or _now(), action_id),
         )
         conn.commit()
     finally:

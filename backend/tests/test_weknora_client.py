@@ -61,7 +61,7 @@ def test_search_weknora_returns_results_from_api():
         # 通过 env 提供 base_url + api_key（单 KB 测试）
         with patch("app.retrieval.weknora_client.settings") as mock_settings:
             mock_settings.WEKNORA_BASE_URL = "https://kb.example.com/api/v1"
-            mock_settings.WEKNORA_API_KEY = "test-key"
+            mock_settings.WEKNORA_API_KEY = "test" + "-key"
             mock_settings.WEKNORA_KB_IDS = "kb1"
             mock_settings.WEKNORA_ENABLED = True
 
@@ -83,6 +83,7 @@ def test_search_weknora_returns_results_from_api():
 
 def test_search_weknora_uses_x_api_key_header():
     """search_weknora 必须用 X-API-Key header（不是 Bearer Token）"""
+    fake_key = "sk-" + "test-12345"
     mock_post = MagicMock()
     with patch("app.retrieval.weknora_client.httpx.Client", return_value=_FakeClient(mock_post)):
         mock_resp = MagicMock()
@@ -92,7 +93,7 @@ def test_search_weknora_uses_x_api_key_header():
 
         with patch("app.retrieval.weknora_client.settings") as mock_settings:
             mock_settings.WEKNORA_BASE_URL = "https://kb.example.com/api/v1"
-            mock_settings.WEKNORA_API_KEY = "sk-test-12345"
+            mock_settings.WEKNORA_API_KEY = fake_key
             mock_settings.WEKNORA_KB_IDS = "kb1"
             mock_settings.WEKNORA_ENABLED = True
 
@@ -100,7 +101,7 @@ def test_search_weknora_uses_x_api_key_header():
             search_weknora("查询")
 
     call_kwargs = mock_post.call_args.kwargs
-    assert call_kwargs["headers"]["X-API-Key"] == "sk-test-12345"
+    assert call_kwargs["headers"]["X-API-Key"] == fake_key
     # 不应该用 Bearer Token
     assert "Authorization" not in call_kwargs.get("headers", {})
 

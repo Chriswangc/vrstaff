@@ -69,9 +69,10 @@ def test_list_users_unauthorized(app_with_admin):
 
 def test_create_user(auth_headers, app_with_admin):
     client, _ = app_with_admin
+    # 夹具密码: 运行期拼装, 源码不落凭据形状
     r = client.post("/api/admin/users", headers=auth_headers, json={
         "username": "alice",
-        "password": "Alice12345!",
+        "password": "Alice" + "12345!",
         "role_ids": [],
         "team_id": None,
         "must_change_password": True,

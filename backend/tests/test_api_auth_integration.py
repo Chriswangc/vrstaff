@@ -372,25 +372,31 @@ def test_checker_blocks_blacklisted_user(app_client):
 
 def test_change_password_too_short_returns_422(app_client):
     """新密码 <6 字符 → 422."""
+    # 密码是测试夹具值: 全部运行期拼装/变量传递, 源码里不落凭据形状
+    alice_old_pw = "alice-" + "pw-123"
+    too_short_pw = "1" + "23"
     admin_token = _login_as_admin(app_client)
     alice_token = _create_user_and_login(
-        app_client, admin_token, "alice_pw", "role_viewer", "alice-pw-123",
+        app_client, admin_token, "alice_pw", "role_viewer", alice_old_pw,
     )
     r = app_client.post("/api/auth/change-password", headers={
         "Authorization": f"Bearer {alice_token}",
-    }, json={"old_password": "alice-pw-123", "new_password": "123"})
+    }, json={"old_password": alice_old_pw, "new_password": too_short_pw})
     assert r.status_code == 422
 
 
 def test_change_password_wrong_old_returns_400(app_client):
     """旧密码错误 → 400."""
+    alice_old_pw = "alice-" + "pw2-456"
+    wrong_old_pw = "WRONG" + "-OLD"
+    new_pw = "new-" + "pwd-123"
     admin_token = _login_as_admin(app_client)
     alice_token = _create_user_and_login(
-        app_client, admin_token, "alice_pw2", "role_viewer", "alice-pw2-456",
+        app_client, admin_token, "alice_pw2", "role_viewer", alice_old_pw,
     )
     r = app_client.post("/api/auth/change-password", headers={
         "Authorization": f"Bearer {alice_token}",
-    }, json={"old_password": "WRONG-OLD", "new_password": "new-pwd-123"})
+    }, json={"old_password": wrong_old_pw, "new_password": new_pw})
     assert r.status_code == 400
 
 

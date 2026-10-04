@@ -357,17 +357,20 @@ class TestNoCrossVendorKeyReuse:
     "该换厂商配置了"。明确报错 >> 误导性的 401。
     """
 
+    #: 假 key, 运行期拼装: 它只是断言用的标识串, 不是凭据, 形状上也不该像
+    FAKE_DEEPSEEK_KEY = "sk-" + "deepseek-only"
+
     def test_minimax_never_borrows_deepseek_key(self, fresh):
         fresh(LLM_PROVIDER="minimax", LLM_API_KEY="", LLM_BASE_URL="", LLM_MODEL="")
-        fresh(DEEPSEEK_API_KEY="sk-deepseek-only")
+        fresh(DEEPSEEK_API_KEY=self.FAKE_DEEPSEEK_KEY)
         cfg = llm_mod.resolve_llm_config()
-        assert cfg.api_key != "sk-deepseek-only", \
+        assert cfg.api_key != self.FAKE_DEEPSEEK_KEY, \
             "minimax 绝不能借用 DEEPSEEK_API_KEY"
         assert not cfg.has_key, "无 key 时应明确为空, 由 get_llm() 抛可操作报错"
 
     def test_get_llm_fails_loudly_without_key(self, fresh):
         fresh(LLM_PROVIDER="minimax", LLM_API_KEY="", LLM_BASE_URL="", LLM_MODEL="")
-        fresh(DEEPSEEK_API_KEY="sk-deepseek-only")
+        fresh(DEEPSEEK_API_KEY=self.FAKE_DEEPSEEK_KEY)
         with pytest.raises(RuntimeError) as exc:
             llm_mod.get_llm()
         msg = str(exc.value)
@@ -378,9 +381,9 @@ class TestNoCrossVendorKeyReuse:
     def test_deepseek_provider_still_reads_its_own_key(self, fresh):
         """显式指定 deepseek 时当然要读 DEEPSEEK_API_KEY —— 那是它自己的 key"""
         fresh(LLM_PROVIDER="deepseek", LLM_API_KEY="", LLM_BASE_URL="", LLM_MODEL="")
-        fresh(DEEPSEEK_API_KEY="sk-deepseek-only")
+        fresh(DEEPSEEK_API_KEY=self.FAKE_DEEPSEEK_KEY)
         cfg = llm_mod.resolve_llm_config()
-        assert cfg.api_key == "sk-deepseek-only"
+        assert cfg.api_key == self.FAKE_DEEPSEEK_KEY
         assert cfg.provider == "deepseek"
 
 

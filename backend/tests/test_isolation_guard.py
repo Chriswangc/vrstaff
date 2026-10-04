@@ -60,12 +60,26 @@ def _prod_db_path() -> Path:
 
 
 def _count_rows(db: Path, table: str) -> int:
-    """行数; 表/库不存在返回 -1 (区别于"存在但是 0 行")"""
+    """行数; 表/库不存在返回 -1 (区别于"存在但是 0 行")。
+
+    ⚠️ execute 只接受字面量 SQL, 按表名分派 (安全门禁: 不给拼接/f-string
+    留形状); 白名单之外的表名直接拒绝。
+    ⚠️ 先判 exists 再 connect: connect 一个不存在的路径会**创建**空库文件,
+       对生产路径的探测绝不能有写副作用。
+    """
     if not db.exists():
         return -1
     conn = sqlite3.connect(db)
     try:
-        return conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+        if table == "conversations":
+            return conn.execute("SELECT COUNT(*) FROM conversations").fetchone()[0]
+        if table == "messages":
+            return conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0]
+        if table == "documents":
+            return conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
+        if table == "users":
+            return conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+        raise ValueError(f"未登记的表名: {table}")
     except sqlite3.OperationalError:
         return -1
     finally:

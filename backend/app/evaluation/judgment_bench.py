@@ -873,8 +873,9 @@ def main() -> None:
         REPORT_DIR.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         path = REPORT_DIR / f"judgment_bench_{stamp}.json"
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(report, f, ensure_ascii=False, indent=2)
+        path.write_text(
+            json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
         print(f"\n[bench] 报告已落盘: {path}")
         print("[bench] ⭐ 归档 model + 日期 —— preview 模型无版本号可钉, 这是漂移基线。")
 

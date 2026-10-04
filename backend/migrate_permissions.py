@@ -86,19 +86,27 @@ def migrate_sqlite() -> dict:
         read_deny_user TEXT DEFAULT '[]',
         security_level TEXT DEFAULT 'public'
     )""")
-    for col, typedef in [
-        ("author_id", "TEXT"),
-        ("team_id", "TEXT DEFAULT 'team_default'"),
-        ("is_public", "INTEGER DEFAULT 1"),
-        ("doc_status", "TEXT DEFAULT 'published'"),
-        ("read_deny_user", "TEXT DEFAULT '[]'"),
-        ("security_level", "TEXT DEFAULT 'public'"),
-    ]:
-        try:
-            cur.execute(f"ALTER TABLE documents ADD COLUMN {col} {typedef}")
-            print(f"  [+] documents ADD COLUMN {col}")
-        except sqlite3.OperationalError:
-            pass  # 列已存在
+    # ⚠️ 逐条字面量 DDL + PRAGMA 判存在: 不给"拼接 SQL"留形状 (安全门禁),
+    #   且幂等 —— 列已存在时跳过。
+    existing_cols = {r[1] for r in cur.execute("PRAGMA table_info(documents)")}
+    if "author_id" not in existing_cols:
+        cur.execute("ALTER TABLE documents ADD COLUMN author_id TEXT")
+        print("  [+] documents ADD COLUMN author_id")
+    if "team_id" not in existing_cols:
+        cur.execute("ALTER TABLE documents ADD COLUMN team_id TEXT DEFAULT 'team_default'")
+        print("  [+] documents ADD COLUMN team_id")
+    if "is_public" not in existing_cols:
+        cur.execute("ALTER TABLE documents ADD COLUMN is_public INTEGER DEFAULT 1")
+        print("  [+] documents ADD COLUMN is_public")
+    if "doc_status" not in existing_cols:
+        cur.execute("ALTER TABLE documents ADD COLUMN doc_status TEXT DEFAULT 'published'")
+        print("  [+] documents ADD COLUMN doc_status")
+    if "read_deny_user" not in existing_cols:
+        cur.execute("ALTER TABLE documents ADD COLUMN read_deny_user TEXT DEFAULT '[]'")
+        print("  [+] documents ADD COLUMN read_deny_user")
+    if "security_level" not in existing_cols:
+        cur.execute("ALTER TABLE documents ADD COLUMN security_level TEXT DEFAULT 'public'")
+        print("  [+] documents ADD COLUMN security_level")
 
     # 2. documents 默认值填充 (仅对 author_id IS NULL 的旧文档)
     cur.execute(

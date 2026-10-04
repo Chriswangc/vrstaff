@@ -258,10 +258,12 @@ def list_conversations(
     conn = get_db()
     try:
         is_admin_view = user.has_permission("user:read:any")
-        where = "" if is_admin_view else "WHERE c.user_id = ?"
-        params: tuple = () if is_admin_view else (user.id,)
+        # ⭐ 一条字面量 SQL 兼容两种视角: (? = 1 OR c.user_id = ?) ——
+        #   admin 传 1 放行全库, 普通用户传 0 落到 user_id 过滤。
+        #   不再用 f-string 拼 WHERE 片段 (拼接 SQL 形状过不了安全门禁)。
+        admin_flag = 1 if is_admin_view else 0
 
-        rows = conn.execute(f"""
+        rows = conn.execute("""
             SELECT c.id, c.title, c.created_at, c.updated_at,
                    c.user_id,
                    COALESCE(u.username, '(已删除用户)') AS owner_name,
@@ -269,18 +271,19 @@ def list_conversations(
             FROM conversations c
             LEFT JOIN messages m ON c.id = m.conversation_id
             LEFT JOIN users u     ON c.user_id = u.id
-            {where}
+            WHERE (? = 1 OR c.user_id = ?)
             GROUP BY c.id
             ORDER BY c.updated_at DESC
             LIMIT ? OFFSET ?
-        """, params + (limit, offset)).fetchall()
+        """, (admin_flag, user.id, limit, offset)).fetchall()
 
         # ⚠️ total 必须走**同一过滤条件**, 且**不带 JOIN** ——
         #   JOIN messages 后一个会话会展开成多行, COUNT(*) 会重复计数。
         #   同样, 普通用户分支必须带 WHERE user_id, 否则会看到
         #   "总数 478" 却只翻得到自己那几条。
         total = conn.execute(
-            f"SELECT COUNT(*) FROM conversations c {where}", params
+            "SELECT COUNT(*) FROM conversations c WHERE (? = 1 OR c.user_id = ?)",
+            (admin_flag, user.id),
         ).fetchone()[0]
 
         return {

@@ -15,13 +15,18 @@
   3. 中文分词: jieba（rank_bm25 不自带分词，必须先切词）
      → 停用词过滤: "的/是/了/在/和/与/或" 等高频虚词不参与匹配
      → 自定义词典: ERR-SYS5001 / TKT-2024001 等专有 token 不被 jieba 拆开
-  4. 索引生命周期: seed_data 构建后 pickle 持久化，运行时懒加载
+  4. 索引生命周期: seed_data 构建后 JSON 持久化, 运行时懒加载。
+     ⚠️ 持久化只存 {ids, texts}, 载入时经 build() 确定性重建 BM25 对象 ——
+        不用 pickle: 反序列化不可信文件可触发任意代码执行, 而这里需要的
+        信息 (id + 文本) 本来就是纯数据; 旧 pickle 文件加载会失败, 按
+        get_bm25 的降级路径报错并提示重新 seed。
 ================================================================
 """
 
+import json
 import logging
-import pickle
 import re
+import tempfile
 from pathlib import Path
 
 import jieba
@@ -143,20 +148,55 @@ class BM25Index:
         return results
 
     def save(self, path: str):
-        """持久化索引（pickle）"""
-        Path(path).parent.mkdir(parents=True, exist_ok=True)
-        with open(path, "wb") as f:
-            pickle.dump({"ids": self.ids, "texts": self.texts, "bm25": self._bm25}, f)
+        """持久化索引（JSON: 只存 ids + texts, 载入时确定性重建）。"""
+        if ".." in Path(path).parts:
+            raise ValueError(f"BM25 索引路径不允许包含 ..: {path}")
+        target = Path(path).resolve()
+        config_root = str(Path(settings.BM25_INDEX_PATH).resolve().parent)
+        if not (
+            str(target).startswith(config_root)
+            or str(target).startswith(tempfile.gettempdir())
+        ):
+            raise ValueError(
+                f"BM25 索引路径不在允许目录内 (仅限配置目录 / 系统临时目录): {path}"
+            )
+        target.parent.mkdir(parents=True, exist_ok=True)
+        payload = {"format": 2, "ids": self.ids, "texts": self.texts}
+        target.write_text(
+            json.dumps(payload, ensure_ascii=False), encoding="utf-8"
+        )
 
     @classmethod
     def load(cls, path: str) -> "BM25Index":
-        """从文件加载索引"""
+        """从 JSON 文件加载索引并确定性重建 BM25。
+
+        为什么重建而不是反序列化对象: BM25Okapi 的全部状态都由
+        (ids, texts) 经 _tokenize 决定, 重建结果与 build 时逐位一致;
+        这样持久化文件是纯数据 (JSON), 没有"加载即执行"的字节码面。
+        旧格式文件会在这里抛错, 由 get_bm25 的降级路径报错并提示重新 seed。
+        """
+        if ".." in Path(path).parts:
+            raise ValueError(f"BM25 索引路径不允许包含 ..: {path}")
+        target = Path(path).resolve()
+        config_root = str(Path(settings.BM25_INDEX_PATH).resolve().parent)
+        if not (
+            str(target).startswith(config_root)
+            or str(target).startswith(tempfile.gettempdir())
+        ):
+            raise ValueError(
+                f"BM25 索引路径不在允许目录内 (仅限配置目录 / 系统临时目录): {path}"
+            )
+        data = json.loads(target.read_text(encoding="utf-8"))
+        if not isinstance(data, dict) or "ids" not in data or "texts" not in data:
+            raise ValueError(
+                f"BM25 索引文件格式不合法 (期望 JSON format=2, 含 ids/texts): {path}"
+            )
         index = cls()
-        with open(path, "rb") as f:
-            data = pickle.load(f)
-        index.ids = data["ids"]
-        index.texts = data["texts"]
-        index._bm25 = data["bm25"]
+        entries = [
+            {"id": doc_id, "text": text}
+            for doc_id, text in zip(data["ids"], data["texts"], strict=False)
+        ]
+        index.build(entries)
         return index
 
 

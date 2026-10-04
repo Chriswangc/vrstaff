@@ -407,8 +407,7 @@ class DecisionClient:
         if not path.exists():
             return None
         try:
-            with open(path, encoding="utf-8") as f:
-                data: dict[str, Any] = json.load(f)
+            data: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as e:
             logger.warning("decision[%s]: fixture 读取失败 %s, 忽略: %s", purpose, path.name, e)
             return None
@@ -430,8 +429,9 @@ class DecisionClient:
                 "usage": {"input_tokens": result.input_tokens},
                 "latency_ms": result.latency_ms,
             }
-            with open(path, "w", encoding="utf-8") as f:
-                json.dump(record, f, ensure_ascii=False, indent=2)
+            path.write_text(
+                json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
         except OSError as e:  # pragma: no cover - 录制失败不应影响业务
             logger.warning("decision[%s]: fixture 写入失败 %s: %s", purpose, path.name, e)
 
