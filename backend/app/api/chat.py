@@ -23,6 +23,7 @@
 import asyncio
 import json
 import logging
+import uuid
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
@@ -45,6 +46,19 @@ class ChatRequest(BaseModel):
     # 多轮对话记忆：最近 N 条历史消息（user/assistant 交替）
     # 由前端从当前会话累积的 messages 提取，每次请求作为上下文传入
     history: list[dict] = []
+    # ⭐ 数字员工任务派单 (P0 §2.5 人工派单): 带 task_id 时本轮对话以
+    #   **任务身份**进图 —— thread_id=task_id(checkpoint 任务谱系),
+    #   state 带 task_id/status, 意图路由走 employee_dispatch 员工分支。
+    #   为空 = 普通对话, 行为一字不变。
+    task_id: str | None = None
+    # ⭐ 受理员工 (员工工作台入口): 用户正对着哪位员工说话。
+    #   与 task_id **正交** —— 带着它不代表这是一个任务, 只代表这一轮
+    #   应该由该岗位身份作答。空 = 走通用 Q&A 路径, 行为一字不变。
+    #
+    #   此前没有这个字段, 于是员工工作台里的 <ChatWindow/> 与员工完全脱钩:
+    #   用户点开财务专员对话框问"你能干什么", 拿回的是通用知识助手的自述。
+    #   前端 EmployeeWorkspace 必须带上它, 否则员工身份在 HTTP 边界就丢了。
+    employee_id: str | None = None
 
 
 # ============================================================
@@ -87,6 +101,40 @@ for _spec in _DOMAIN.intents:
             {"label": _spec.role.step_label, "desc": _spec.role.step_desc},
         )
 
+# ── 数字员工节点 ─────────────────────────────────────────────────────
+# ⭐ 员工节点**必须**进这张表: 真图路径(astream_events)的 reasoning/step
+#   闸门就是 `node in STEP_INFO` —— 员工分支此前不在表里, 于是工作台对话
+#   整条链一个 step 事件都不发, 思考面板只剩"意图识别/安全审核/组织回复"
+#   三步, _build_step_payload 里现成的员工身份字段与 _stream_response 的
+#   employee/role 事件(受理人条/链路带切员工名)全部断供成死代码。
+#   派生追加让新增员工自动进面板, 与 profile 表同一待遇。
+#   注册表不可用时降级为空: 最坏结果是面板少几步, 不该让对话起不来
+#   (与 _employee_stream_nodes 同一哲学)。
+try:
+    from app.domain.employees import load_employees as _load_employees_step_info
+
+    for _emp_spec in _load_employees_step_info().values():
+        if _emp_spec.node:
+            STEP_INFO.setdefault(
+                _emp_spec.node,
+                {
+                    "label": _emp_spec.display_name,
+                    "desc": _emp_spec.title or "数字员工受理中",
+                },
+            )
+    STEP_INFO.setdefault(
+        "employee_dispatch",
+        {"label": "员工派单", "desc": "把您的问题分配给合适的数字员工"},
+    )
+    STEP_INFO.setdefault(
+        "handoff",
+        {"label": "员工转交", "desc": "转交给更合适的岗位"},
+    )
+except Exception:  # noqa: BLE001 - 员工注册表不可用不该让对话模块挂掉
+    logging.getLogger(__name__).warning(
+        "[Chat] 员工注册表不可用, 思考面板将不展示员工派单/受理/转交步骤"
+    )
+
 # a2a 调度: 节点名 → 展示用 Agent 名 (思考面板里显示"谁把活派给了谁")
 _AGENT_LABELS = {
     spec.node: spec.role.agent_label
@@ -102,12 +150,185 @@ _AGENT_LABELS.update({
 # 产生"最终答案"的节点 (Phase 1 真流式): 只有这些节点内的 LLM token
 # 会实时推给前端。intent/entity 的 LLM 调用 (分类/抽取, 输出是元数据
 # 而非回答) 被排除, 避免意图 JSON 混进回答区。
+#
+# ⚠️ 本常量必须**严格等于** profile 的 answer_stream_nodes。
+#   tests/test_domain_profile.py::test_chat_derives_its_tables_from_profile
+#   守着这一条, 证明 chat.py 不维护 profile 的副本。员工节点**不**加进来 ——
+#   它们属于另一套注册表(domain.employees), 加进来会破坏这条守卫。
+#   流式判定用下面的 _STREAMING_NODES(并集), 见其注释。
 ANSWER_STREAM_NODES = set(_DOMAIN.answer_stream_nodes)
+
+
+def _employee_stream_nodes() -> set[str]:
+    """已注册员工对应的图节点名集合。
+
+    员工注册失败时返回空集而不是抛 —— 流式白名单缺几个员工节点,
+    最坏结果是那几条回答退回兜底 delta 路径, 不该让整个对话 500。
+    """
+    try:
+        from app.domain.employees import load_employees
+
+        return {s.node for s in load_employees().values() if s.node}
+    except Exception:  # noqa: BLE001
+        logging.getLogger(__name__).warning(
+            "[Chat] 员工注册表不可用, 员工回答将退回非流式补发路径"
+        )
+        return set()
+
+
+#: 实际用于 token 闸门判定的集合 = 业务 Agent ∪ 员工节点。
+#:
+#: ⭐ 员工节点此前**不在**流式白名单里, 于是员工回答只能靠兜底的 delta
+#:   路径补发 —— "员工在打字"这件事在前端看不出来, 用户分不清是在生成
+#:   还是在等。合并到判定集合即可让员工与普通 Agent 同等对待, 且新增员工
+#:   自动生效, 不用改这里。
+#:   ⚠️ 合并发生在**运行时**而不是写进 profile: profile 那个元组有一条
+#:      硬不变量(见上)。该不变量由
+#:      tests/test_agent_output_keys.py::TestStreamNodesMatchOutputKeys
+#:      强制(严格相等于 supervisor._AGENT_CLASS_BY_NODE)。
+#:
+#: ⚠️ 为什么是**函数**而不是模块级常量: 模块级只算一次, 若 import 期
+#:   员工注册表不可用(磁盘/配置问题), 之后整个进程生命周期的员工回答都
+#:   静默退回非流式 —— 只留一条 warning, 不自愈。每轮请求算一次才与
+#:   "新增员工自动生效"这句话相符。
+_STREAMING_CACHE: set[str] = set()
+
+
+def _reset_streaming_nodes_cache() -> None:
+    """清掉流式门控缓存。
+
+    ⚠️ 存在的理由: 缓存是**进程级**的, 被第一个调用者预热后, 后续任何测试
+    再去 monkeypatch 员工注册表都影响不了它 —— 于是"惰性求值"这个性质
+    无法被验证, 顺序还会让结果随执行次序漂移。测试通过它复位。
+    """
+    global _STREAMING_CACHE
+    _STREAMING_CACHE = set()
+
+
+def _streaming_nodes() -> set[str]:
+    """本次运行该放行 token 的节点集合(结果缓存到进程级, 首次失败不缓存)。"""
+    global _STREAMING_CACHE
+    if not _STREAMING_CACHE:
+        merged = ANSWER_STREAM_NODES | _employee_stream_nodes()
+        if merged != ANSWER_STREAM_NODES:
+            _STREAMING_CACHE = merged
+    return _STREAMING_CACHE or (ANSWER_STREAM_NODES | _employee_stream_nodes())
+
+
+async def _stream_with_actions(
+    message: str,
+    conversation_id: str,
+    history: list[dict] | None = None,
+    *,
+    user: UserContext = None,
+    task_id: str = "",
+    employee_id: str = "",
+):
+    """在流的全生命周期内挂上 ActionBus 的动作事件 sink。
+
+    ⭐ 为什么 sink 的生命周期归**端点**而不是 _stream_response:
+       sink 是 contextvar, 而 _stream_response 是一个 async generator ——
+       在 generator 内部 set/reset contextvar 会在生成器被提前关闭
+       (客户端断连) 时漏掉 reset, 于是这条请求的 sink 泄漏到同进程的后续
+       请求上, 把 A 用户的动作事件推给 B 用户。端点用 try/finally 兜住,
+       断连(GeneratorExit)也一定复位。
+    """
+    from app.actions.bus import action_sink
+
+    queue: list[dict] = []
+    # ⭐ 用 bus 的**公开** context manager, 不去碰它的私有 _SINK。
+    #   契约(token 记账 / 异常不复位)只该由 action_sink 一处维护。
+    with action_sink(queue.append):
+        async for chunk in _stream_response(
+            message, conversation_id, history, user=user, task_id=task_id,
+            employee_id=employee_id, action_queue=queue,
+        ):
+            yield chunk
 
 
 def _sse(event: dict) -> str:
     """构造一条 SSE 事件"""
     return f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+
+
+#: args_preview 的最大长度。动作参数可能很长(整份工单内容), 整包下发会
+#: 把 SSE 流撑爆, 而前端只需要一个"大概在动什么"的提示。
+_ARGS_PREVIEW_MAX = 160
+
+#: 这些风险档只发"正在调用"指示器, 不发完整 action 事件。
+#: ⭐ 理由: READ 通常占绝大多数动作, 逐条推会把真正需要人介入的
+#:   EXTERNAL/DESTRUCTIVE 淹没在噪音里 —— 用户在意的从来不是"又查了一次"。
+_RISK_SILENT = frozenset({"READ"})
+
+
+def _args_preview(args: object) -> str:
+    """把动作参数压成一行可展示的摘要(截断 + 脱敏)。
+
+    ⚠️ 脱敏不是可选项: args 里可能含手机号/身份证/银行卡/邮箱。动作账本是
+    审计面, 但 SSE 是**推给浏览器的**, 未经脱敏就等于把 PII 写进前端日志。
+    """
+    try:
+        text = json.dumps(args, ensure_ascii=False, default=str)
+    except (TypeError, ValueError):
+        text = str(args)
+    masked, _ = mask_sensitive(text)
+    if len(masked) <= _ARGS_PREVIEW_MAX:
+        return masked
+    return masked[:_ARGS_PREVIEW_MAX] + "…"
+
+
+def _action_sse_events(ev: dict, conversation_id: str, task_id: str) -> list[dict]:
+    """把一条总线事件翻译成 0~2 条 SSE 事件。
+
+    映射规则(与前端 store 一一对应):
+      READ                          → tool_call        (仅指示器, 无 args)
+      WRITE/EXTERNAL/DESTRUCTIVE    → action           (完整载荷)
+      status == PENDING_APPROVAL    → 追加 approval_required
+
+    ⚠️ 为什么 READ 不发完整事件: 见 _RISK_SILENT 的注释。
+    ⚠️ 审批事件是**在流内**推的: 动作停在 PENDING_APPROVAL 时这条流随即
+       结束, 所以"你批了"永远送不回来 —— 结果由前端轮询 /api/approvals
+       与 /api/tasks 感知。这不是缺陷, 是 SSE 生命周期的固有边界。
+    """
+    out: list[dict] = []
+    risk = ev.get("risk_level") or "DESTRUCTIVE"
+    base = {"task_id": task_id or None, "conversation_id": conversation_id}
+
+    if risk in _RISK_SILENT:
+        out.append({
+            **base,
+            "type": "tool_call",
+            "tool_name": ev.get("tool_name", ""),
+            "server_id": ev.get("server_id", ""),
+        })
+    else:
+        out.append({
+            **base,
+            "type": "action",
+            "action_id": ev.get("action_id"),
+            "step_index": ev.get("step_index", 0),
+            "tool_name": ev.get("tool_name", ""),
+            "server_id": ev.get("server_id", ""),
+            "risk_level": risk,
+            "status": ev.get("status", ""),
+            "idempotency_key": ev.get("idempotency_key", ""),
+            "args_preview": _args_preview(ev.get("args")),
+        })
+
+    if ev.get("status") == "PENDING_APPROVAL":
+        out.append({
+            **base,
+            "type": "approval_required",
+            "action_id": ev.get("action_id"),
+            # ⭐ approval_id / expires_at 来自总线的建单返回值。没有它们,
+            #   前端既跳不到具体那张审批单, 也不知道"这道审批会过期"。
+            "approval_id": ev.get("approval_id"),
+            "expires_at": ev.get("approval_expires_at", ""),
+            "tool_name": ev.get("tool_name", ""),
+            "risk_level": risk,
+            "requested_by": ev.get("requested_by", ""),
+        })
+    return out
 
 
 def chunk_text(text: str, size: int = 12) -> list[str]:
@@ -121,6 +342,24 @@ def chunk_text(text: str, size: int = 12) -> list[str]:
     if not text:
         return []
     return [text[i:i + size] for i in range(0, len(text), size)]
+
+
+def _employee_busy(employee_id: str) -> str:
+    """该员工此刻是 busy 还是 idle。与 GET /api/employees 同源。
+
+    ⚠️ 复用 repo 的聚合而不是在这里重写一遍判据: 名册与对话流显示的
+       "忙碌"若用两套规则, 同一时刻一个说忙一个说闲, 用户会当成 bug。
+    查不到就按 idle —— 展示字段, 宽松方向安全。
+    """
+    try:
+        from app.tasks.repo import employee_active_count
+
+        return "busy" if employee_active_count(employee_id) else "idle"
+    except Exception:  # noqa: BLE001
+        logging.getLogger(__name__).warning(
+            "[Chat] 员工忙闲查询失败, 按 idle 渲染"
+        )
+        return "idle"
 
 
 def _build_step_payload(node_name: str, node_output: dict) -> dict:
@@ -139,6 +378,56 @@ def _build_step_payload(node_name: str, node_output: dict) -> dict:
     """
     out = node_output or {}
     step_data: dict = {}
+
+    # ── 员工节点 (派单 / 受理 / 转交) ─────────────────────────────────
+    # 三类节点的共同点: 思考面板要显示的都是**名册里的这位员工**;
+    # kind 字段区分形态, 前端据此渲染转交动画(DispatchStrip)还是受理卡。
+    #
+    # ⭐ 身份从哪来:
+    #   - 受理节点 (`{employee_id}_employee`): 从**节点名**反推, 不读
+    #     state["current_employee"] —— _build_step_payload 的入参只有
+    #     (node_name, node_output) 拿不到完整 state, 而节点名是内核命名
+    #     规则 (supervisor.EMPLOYEE_NODES 派生), 是最稳的一条。
+    #   - 派单/转交节点: current_employee 就是节点算出来的受理人
+    #     (EmployeeDispatchAgent 派中的人 / HandoffAgent 改派后的人;
+    #      handoff 被拒时它原样回写 → 前端显示"仍由原员工处理")。
+    #
+    #   修掉的老问题: 此前这里**没有任何**员工分支, 于是员工节点的 step 事件
+    #   是 data={} + label="hr_assistant_employee" —— 前端把内部节点名
+    #   直接当人名显示给用户。
+    _EMP_NODE_KINDS = {"employee_dispatch": "dispatch", "handoff": "handoff"}
+    _emp_kind = _EMP_NODE_KINDS.get(node_name) or (
+        "employee" if node_name.endswith("_employee") else ""
+    )
+    if _emp_kind:
+        if _emp_kind == "employee":
+            _emp_id = node_name[: -len("_employee")]
+        else:
+            _emp_id = str(out.get("current_employee") or "")
+        try:
+            from app.domain.employees import load_employees
+
+            spec = load_employees().get(_emp_id)
+        except Exception:  # noqa: BLE001 - 员工表不可用不该让整条流断掉
+            spec = None
+        if spec is not None:
+            step_data = {
+                "kind": _emp_kind,
+                "employee_id": spec.employee_id,
+                "display_name": spec.display_name,
+                "title": spec.title,
+                "avatar": spec.avatar or spec.employee_id,
+                "description": spec.description,
+                "handoff_targets": list(spec.handoff_targets),
+                # 规格 §4.5 要求带 status。忙闲是推导出来的(存在非终态任务),
+                # 与 GET /api/employees 用**同一个**判据, 不另写一份。
+                "status": _employee_busy(spec.employee_id),
+            }
+            # 转交被拒: HandoffAgent 原样回写 current_employee 并带原因,
+            # 前端据此显示"转交未成, 仍由 X 处理"而不是凭空消失的转交。
+            _rejected = str(out.get("handoff_rejected_reason") or "")
+            if _rejected:
+                step_data["handoff_rejected_reason"] = _rejected
 
     if node_name == "intent_recognition":
         intent_id = out.get("intent", "general")
@@ -353,7 +642,7 @@ async def _iter_graph_events(graph, state, config: dict | None = None):
                     "desc": STEP_INFO[node]["desc"],
                 })
 
-            if etype == "on_chat_model_stream" and node in ANSWER_STREAM_NODES:
+            if etype == "on_chat_model_stream" and node in _streaming_nodes():
                 chunk = (event.get("data") or {}).get("chunk")
                 content = getattr(chunk, "content", "") or ""
                 if content:
@@ -391,6 +680,11 @@ async def _stream_response(
     conversation_id: str,
     history: list[dict] = None,
     user: UserContext = None,
+    task_id: str = "",
+    # ⭐ 用户正对着哪位员工说话(员工工作台入口带过来)。与 task_id 正交:
+    #   有它不代表这是任务, 只代表这一轮该由该岗位身份作答。
+    employee_id: str = "",
+    action_queue: list[dict] | None = None,
 ):
     """
     流式生成对话回复
@@ -476,6 +770,11 @@ async def _stream_response(
         # 历史由 checkpoint 承载 — 输入只放本轮新消息 (add_messages
         # reducer 自动追加), 不再注入前端回传的 history (避免重复)。
         # history 注入逻辑保留: 仅当图没有 checkpointer 时使用 (测试/兼容)。
+        #
+        # ⭐ 任务派单 (计划 §2.4 thread_id=task_id): 带 task_id 的请求以
+        #   **任务谱系**进图 —— checkpoint 与该任务绑定, 与会话谱系隔离;
+        #   且 state.task_id 非空让意图路由走 employee_dispatch 员工分支。
+        _graph_thread_id = task_id or conversation_id
         _has_checkpointer = _is_real_graph and getattr(graph, "checkpointer", None) is not None
 
         # Phase 4: TraceCallbackHandler 挂进运行 config — 节点/LLM/工具的
@@ -485,11 +784,11 @@ async def _stream_response(
         if _has_checkpointer:
             try:
                 from app.observability.tracer import TraceCallbackHandler
-                trace_handler = TraceCallbackHandler(thread_id=conversation_id)
+                trace_handler = TraceCallbackHandler(thread_id=_graph_thread_id)
             except Exception:
                 trace_handler = None
             langgraph_config = {
-                "configurable": {"thread_id": conversation_id},
+                "configurable": {"thread_id": _graph_thread_id},
                 **({"callbacks": [trace_handler]} if trace_handler else {}),
             }
 
@@ -537,6 +836,9 @@ async def _stream_response(
                 user_roles=list(user.roles) if user else [],
                 team_id=user.team_id or "" if user else "",
                 permitted_doc_ids=permitted_doc_ids,
+                task_id=task_id,
+                status="EXECUTING" if task_id else "",
+                employee_id=employee_id,
             )
             if history and not _has_checkpointer:
                 from langchain_core.messages import AIMessage, HumanMessage
@@ -573,15 +875,49 @@ async def _stream_response(
                 _last_intent = ""
 
         # 1. 思考开始
-        yield _sse({"type": "thinking_start"})
+        yield _sse({"type": "thinking_start", "task_id": task_id or None})
+
+        # ⭐ task 事件: 这轮对话关联哪个任务。
+        #   规格 §4.4 要求它, 且它是前端把"对话"与"任务台"对上的**唯一**线索 ——
+        #   在此之前 task_id 从不出现在任何事件里, 用户在对话里派了单,
+        #   切到任务台却找不到对应任务。
+        #   task_id 由调用方(worker 派单路径)传入; 普通问答没有, 不推。
+        _announced_employee = ""
+        if task_id:
+            yield _sse({
+                "type": "task",
+                "task_id": task_id,
+                "title": "",
+                "status": "EXECUTING",
+                "conversation_id": conversation_id,
+            })
 
         # 2. 逐节点流式推送 + 答案 token 实时推送
-        async for kind, node_name, payload in _iter_graph_events(graph, graph_input, langgraph_config):
+        #
+        # ⭐ 动作事件桥接(前端重构 P3):
+        #   动作发生在图的**内层**(员工节点的工具循环), 而 SSE 在图的**外层**,
+        #   所以流本身看不到动作。ActionBus 的 sink 把事件塞进 action_queue,
+        #   我们在每次图事件后把队列排空。之所以不能直接在 sink 回调里 yield ——
+        #   回调是同步的, 而 yield 属于这个 async generator, 跨执行上下文
+        #   调 yield 会直接炸。队列 + 排空是唯一安全做法。
+        async for kind, node_name, payload in _iter_graph_events(
+            graph, graph_input, langgraph_config
+        ):
+            # 先把上一段图执行期间积压的动作事件发出去, 再发本节点的 step。
+            # 顺序有意义: 用户应该先看到"他刚做了什么", 再看到"他现在到哪一步"。
+            if action_queue:
+                while action_queue:
+                    for _sse_ev in _action_sse_events(
+                        action_queue.pop(0), conversation_id, task_id
+                    ):
+                        yield _sse(_sse_ev)
+
             if kind == "token":
                 streamed_parts.append(payload)
                 yield _sse({
                     "type": "token",
-                    "content": payload,
+                                        "task_id": task_id or None,
+"content": payload,
                     "conversation_id": conversation_id,
                 })
                 continue
@@ -590,7 +926,8 @@ async def _stream_response(
             if kind == "reasoning":
                 yield _sse({
                     "type": "reasoning",
-                    "step": node_name,
+                                        "task_id": task_id or None,
+"step": node_name,
                     "label": payload.get("label", node_name),
                     "desc": payload.get("desc", ""),
                     "conversation_id": conversation_id,
@@ -637,7 +974,8 @@ async def _stream_response(
                 role_info = ROLE_MAP.get(intent, ROLE_MAP["general"])
                 yield _sse({
                     "type": "role",
-                    "role": role_info["name"],
+                                        "task_id": task_id or None,
+"role": role_info["name"],
                     "badge": role_info["badge"],
                     "color": role_info["color"],
                 })
@@ -679,11 +1017,49 @@ async def _stream_response(
                 role_info = ROLE_MAP["transfer"]
                 yield _sse({
                     "type": "role",
-                    "role": role_info["name"],
+                                        "task_id": task_id or None,
+"role": role_info["name"],
                     "badge": role_info["badge"],
                     "color": role_info["color"],
                 })
                 yield _sse({**transfer_acc, "conversation_id": conversation_id})
+
+            # ── employee 事件: 谁在受理这轮 ───────────────────────────
+            #   ⭐ 规格 §4.4 要求这条。受理人是在图里算出来的(派单/转交都可能
+            #   改写), 流在图外层拿不到 state —— 所以它挂在 step 管道上:
+            #   派单/受理/转交节点的 step.data 都带 employee_id(见
+            #   _build_step_payload), STEP_INFO 闸门已放行员工节点,
+            #   这里只是把它提升成一条独立事件, 让前端不必去翻 step 列表。
+            #   去掉重复: 同一个员工连续两步只推一次。
+            #   (历史注: 这条事件曾长期是死代码 —— STEP_INFO 不含员工节点,
+            #   step_data 永远没有 employee_id, 前端受理人条从不亮起。)
+            if step_data.get("employee_id") and step_data["employee_id"] != _announced_employee:
+                _announced_employee = step_data["employee_id"]
+                # ⭐ 同时切角色条: 员工分支**不经过 intent_recognition**,
+                #   那条唯一发 role 事件的路径整轮不跑, 于是 role_info 会一直
+                #   停在初值 ROLE_MAP["general"] —— 用户对着财务专员说话, 链路带
+                #   上写的却是"小助手"。员工受理就是角色, 这里补发。
+                _emp_name = step_data.get("display_name") or ""
+                if _emp_name:
+                    yield _sse({
+                        "type": "role",
+                        "task_id": task_id or None,
+                        "role": _emp_name,
+                        "badge": _emp_name[:1],
+                        # ⭐ 不下发 color: 6 个通用角色各有自己的色值, 员工没有;
+                        #   前端对缺色值的处理是"不画色条"(见 chat.ts 注释),
+                        #   比随手塞一个错的颜色诚实。
+                    })
+                yield _sse({
+                    "type": "employee",
+                    "employee_id": step_data["employee_id"],
+                    "display_name": step_data.get("display_name", ""),
+                    "title": step_data.get("title", ""),
+                    "avatar": step_data.get("avatar", ""),
+                    "status": step_data.get("status", ""),
+                    "task_id": task_id or None,
+                    "conversation_id": conversation_id,
+                })
 
             yield _sse({
                 "type": "step",
@@ -692,6 +1068,7 @@ async def _stream_response(
                 "desc": step_meta["desc"],
                 "status": "done",
                 "data": step_data,
+                "task_id": task_id or None,
             })
 
         # 2.5 Phase 3 HITL: 图挂起中 → 下发中断事件 (诊断追问)
@@ -712,11 +1089,12 @@ async def _stream_response(
                     if interrupt_question:
                         break
 
-                yield _sse({"type": "thinking_end"})
+                yield _sse({"type": "thinking_end", "task_id": task_id or None})
                 if interrupt_question:
                     yield _sse({
                         "type": "interrupt",
-                        "question": interrupt_question,
+                                                "task_id": task_id or None,
+"question": interrupt_question,
                         "conversation_id": conversation_id,
                     })
                     # 追问持久化为 assistant 消息 (刷新后历史完整)
@@ -727,23 +1105,25 @@ async def _stream_response(
                     await asyncio.to_thread(save_message, conversation_id, msg_id, "assistant", interrupt_question)
                     yield _sse({
                         "type": "done",
-                        "conversation_id": conversation_id,
+                                                "task_id": task_id or None,
+"conversation_id": conversation_id,
                         "message_id": msg_id,
                         "role": role_info["name"],
                         "interrupted": True,
                     })
                 else:
-                    yield _sse({"type": "error", "message": "生成回答失败"})
+                    yield _sse({"type": "error", "message": "生成回答失败", "task_id": task_id or None})
                 return
 
         # 3. 思考结束
-        yield _sse({"type": "thinking_end"})
+        yield _sse({"type": "thinking_end", "task_id": task_id or None})
 
         # 3.5 Phase 4: 引用溯源 — 检索来源下发 (前端渲染引用角标/来源卡片)
         if sources_acc:
             yield _sse({
                 "type": "sources",
-                "sources": sources_acc[:5],
+                                "task_id": task_id or None,
+"sources": sources_acc[:5],
                 "conversation_id": conversation_id,
             })
 
@@ -753,7 +1133,7 @@ async def _stream_response(
         #    → final_answer 以已推送内容为前缀: 只补发尾部增量 (通常极短)
         #    → 中途被改写 (脱敏/整体替换): 发 replace 事件让前端整体换内容
         if not final_answer:
-            yield _sse({"type": "error", "message": "生成回答失败"})
+            yield _sse({"type": "error", "message": "生成回答失败", "task_id": task_id or None})
             return
 
         streamed_text = "".join(streamed_parts)
@@ -764,7 +1144,8 @@ async def _stream_response(
             for piece in chunk_text(delta, size=12):
                 yield _sse({
                     "type": "token",
-                    "content": piece,
+                                        "task_id": task_id or None,
+"content": piece,
                     "conversation_id": conversation_id,
                 })
                 await asyncio.sleep(0.001)
@@ -772,7 +1153,8 @@ async def _stream_response(
             # 安全层改写了回答 (脱敏/转人工) — 前端整体替换
             yield _sse({
                 "type": "replace",
-                "content": final_answer,
+                                "task_id": task_id or None,
+"content": final_answer,
                 "conversation_id": conversation_id,
             })
 
@@ -785,7 +1167,8 @@ async def _stream_response(
         # 6. 完成事件
         yield _sse({
             "type": "done",
-            "conversation_id": conversation_id,
+                        "task_id": task_id or None,
+"conversation_id": conversation_id,
             "message_id": msg_id,
             "role": role_info["name"],
         })
@@ -802,6 +1185,7 @@ async def _stream_response(
         yield _sse({
             "type": "error",
             "message": "服务暂时不可用，请稍后重试",
+            "task_id": task_id or None,
         })
 
 
@@ -818,11 +1202,17 @@ async def chat(
     message = body.message.strip()
     if not message:
         return StreamingResponse(
-            _stream_error("消息不能为空"),
+            _stream_error("消息不能为空", body.task_id or ""),
             media_type="text/event-stream",
         )
 
-    conversation_id = body.conversation_id
+    # ⭐ conversation_id 兜底生成 (2026-10-05 E2E 发现): ChatRequest 注释
+    #    承诺"为空时后端自动生成", 实现却直接透传 None —— done 事件回显
+    #    conversation_id=None, message_id 变成 "msg_None_...", 落库消息
+    #    引用空会话。真实前端总是自己生成 id (conversation.py: "前端自己
+    #    生成 conversation_id"), 这个兜底只影响 API 直调漏传的场景,
+    #    传入 id 的行为一字不变。
+    conversation_id = body.conversation_id or f"conv_{uuid.uuid4().hex[:16]}"
 
     # 归属当前用户 (会话隔离, SPEC 1.6)
     # ⭐ 同步 SQLite 写挪出事件循环 (返回 StreamingResponse 前的最后一次阻塞点)
@@ -836,7 +1226,14 @@ async def chat(
         logging.getLogger(__name__).info("[Chat] 已脱敏用户消息中的敏感信息")
 
     return StreamingResponse(
-        _stream_response(message, conversation_id, body.history, user=user),
+        _stream_with_actions(
+            message,
+            conversation_id,
+            body.history,
+            user=user,
+            task_id=body.task_id or "",
+            employee_id=(body.employee_id or "").strip(),
+        ),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
@@ -846,9 +1243,14 @@ async def chat(
     )
 
 
-async def _stream_error(message: str):
-    """错误响应"""
-    yield _sse({"type": "error", "message": message})
+async def _stream_error(message: str, task_id: str = ""):
+    """错误响应。
+
+    ⚠️ task_id 走参数而不是闭包: 这是**请求入口的入参校验**失败路径
+       (消息为空), 那时还没进图, 但调用方手上已经有 body.task_id,
+       带上它前端才能把这笔失败对到具体任务上。
+    """
+    yield _sse({"type": "error", "message": message, "task_id": task_id or None})
 
 
 # ============================================================
