@@ -9,7 +9,7 @@
  *   - 思考过程: AI 内容上方独立折叠区, 与正文对齐
  */
 
-import { useRef, useEffect, useMemo, useState, memo } from 'react'
+import { useRef, useEffect, useMemo, useState, useCallback, memo } from 'react'
 import {
   Welcome,
   Sender,
@@ -36,9 +36,12 @@ import { useConversationStore, type Message } from '../stores/conversation'
 import { useChatStore, type ThinkingStep, type SourceItem } from '../stores/chat'
 import { useNavigationStore } from '../stores/navigation'
 import { useProfileStore } from '../stores/profile'
+import { useWorkforceStore } from '../stores/workforce'
+import { resolveEmptyState } from './chatEmptyState'
 import { submitFeedback } from '../api/chat'
 import { ThinkingProcess } from './ThinkingProcess'
 import TraceRail from './TraceRail'
+import { EmployeeActivityBar } from './EmployeeActivityBar'
 import { TransferHandoff } from './TransferHandoff'
 
 // ⚠️ 这里曾有一张写死的 `SUGGESTIONS` 表（4 条里 3 条是故障排查），以及
@@ -314,7 +317,7 @@ const MemoMarkdown = memo(function MemoMarkdown({ content }: { content: string }
 // AI:    [头像] [宽文档内容 + 操作按钮]
 // 用户:                    [浅色卡片] [头像]
 // ============================================================
-export default function ChatWindow() {
+export default function ChatWindow({ employeeId }: { employeeId?: string }) {
   const scrollRef = useRef<HTMLDivElement>(null)
   // 可控钉底 (Phase 5): 用户上滚阅读历史时解除自动跟随, 滚回底部恢复
   const stickToBottomRef = useRef(true)
@@ -358,6 +361,20 @@ export default function ChatWindow() {
   const domainWelcome = useProfileStore((s) => s.welcome)
   const domainSuggestions = useProfileStore((s) => s.suggestions)
 
+  // ⭐ 员工工作台的空态必须说**这位员工**的话, 不能沿用 IT 域的领域文案。
+  //   否则打开「财务专员」的对话框, 欢迎语写着"知识查询 · 业务流程 ·
+  //   故障排查", 推荐词是"支付网关有哪些核心功能?" —— 与用户报的
+  //   "问她能干什么, 她答我是企业内部知识库助手" 是同一个形态:
+  //   通用人设盖住了岗位身份。员工身份既然已经传进来了(见 employeeId),
+  //   空态就没什么理由再假装这是个通用问答框。
+  const employee = useWorkforceStore(
+    useCallback((s) => (employeeId ? s.employees.find((e) => e.employee_id === employeeId) : undefined), [employeeId]),
+  )
+  const empty = resolveEmptyState(employee, domainWelcome, domainSuggestions)
+  const welcome = empty.welcome
+  // 岗位职责转成可点的推荐词; 缺了就留空, 而不是回落领域推荐词(见 chatEmptyState.ts)
+  const suggestions = empty.suggestions
+
   const lastMessage = messages[messages.length - 1]
   const lastContent = lastMessage?.content || ''
 
@@ -386,7 +403,7 @@ export default function ChatWindow() {
     if (!convActions.activeConversation()) {
       convActions.create()
     }
-    await useChatStore.getState().sendMessage(value.trim())
+    await useChatStore.getState().sendMessage(value.trim(), { employeeId })
   }
 
   // 重新生成 (Phase 5 截断式): 删除"目标用户消息及其后"的全部本地消息,
@@ -398,7 +415,7 @@ export default function ChatWindow() {
       if (messages[i].role === 'user') {
         const userContent = messages[i].content
         useConversationStore.getState().truncateFrom(messages[i].id)
-        void useChatStore.getState().sendMessage(userContent)
+        void useChatStore.getState().sendMessage(userContent, { employeeId })
         return
       }
     }
@@ -408,7 +425,7 @@ export default function ChatWindow() {
   const handleEditMessage = (userMsg: Message, newContent: string) => {
     if (isStreaming || !newContent.trim()) return
     useConversationStore.getState().truncateFrom(userMsg.id)
-    void useChatStore.getState().sendMessage(newContent.trim())
+    void useChatStore.getState().sendMessage(newContent.trim(), { employeeId })
   }
 
   const FOLLOW_UP_PROMPTS: PromptsProps['items'] = useMemo(() => {
@@ -441,7 +458,9 @@ export default function ChatWindow() {
         size={LAYOUT.avatarSize}
         style={{
           background: isUser ? 'var(--bg-active)' : 'var(--brand)',
-          color: isUser ? 'var(--text-secondary)' : '#fff',
+          /* 实心品牌面上的字色走全站唯一 off-white (与 main.tsx 的
+             colorTextLightSolid=#F5F5F5 同源), 不用纯白 #fff */
+          color: isUser ? 'var(--text-secondary)' : 'var(--text-primary)',
           flexShrink: 0,
         }}
         icon={isUser ? <UserOutlined /> : <RobotOutlined />}
@@ -554,6 +573,12 @@ export default function ChatWindow() {
       >
         {avatar}
         <div style={{ flex: 1, minWidth: 0, maxWidth: LAYOUT.contentMaxWidth }}>
+          {/* ⭐ 员工动态条: 受理人 / 正在调用的工具 / 动作流水 / 等审批横幅。
+              ⚠️ 必须挂 isLast —— 同 trace rail 的理由: 这些都是**本轮**的
+                 瞬时态, 挂到每条历史消息上会让整段历史都长出"等审批"。
+              ⚠️ 在链路带**之上**: 先让人看见"谁在干活、卡在哪", 再看推理细节。 */}
+          {isLast && <EmployeeActivityBar />}
+
           {/* ⭐ 转交动画: 位于链路带之上、正文之下, 是"正在进行的状态" */}
           {isLast && transfer && <TransferHandoff transfer={transfer} />}
 
@@ -633,7 +658,7 @@ export default function ChatWindow() {
               下面的输入框 —— 用户仍可正常手打提问。
               刻意**不**给 title/description 兜底: 那是领域文案, 兜底值会在
               换域后继续说旧领域的话, 而接口 200 一切正常。 */}
-          {domainWelcome && (
+          {welcome && (
             <div
               style={{
                 flex: 1,
@@ -645,16 +670,16 @@ export default function ChatWindow() {
             >
               <Welcome
                 icon="https://mdn.alipayobjects.com/huamei_iwk9zp/afts/img/A*s5sNRo5LjfQAAAAAAAAAAAAADgCCAQ/fr/original"
-                title={domainWelcome.title}
-                description={domainWelcome.description}
+                title={welcome.title}
+                description={welcome.description}
                 style={{ maxWidth: 560 }}
               />
             </div>
           )}
-          {domainSuggestions.length > 0 && (
+          {suggestions.length > 0 && (
             <div style={{ padding: '0 24px 16px', maxWidth: LAYOUT.chatMaxWidth, margin: '0 auto', width: '100%' }}>
               <Prompts
-                items={domainSuggestions}
+                items={suggestions}
                 onItemClick={(info) => handleSend(info.data.label as string)}
                 styles={{
                   item: {
@@ -676,12 +701,25 @@ export default function ChatWindow() {
             maxWidth: LAYOUT.chatMaxWidth,
             width: '100%',
             margin: '0 auto',
-            background: 'var(--bg-glass)',
-            backdropFilter: 'blur(12px)',
-            WebkitBackdropFilter: 'blur(12px)',
-            borderTop: '1px solid var(--border-subtle)',
+            // ⭐ 与"有消息"分支保持同一套处理(不透明画布色 + 上方渐隐),
+            //   否则用户一进新会话, 输入框就从"融入"跳回"贴了个组件上去"。
+            background: 'var(--bg-app)',
+            position: 'relative',
           }}
         >
+          <div
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              bottom: '100%',
+              height: 24,
+              pointerEvents: 'none',
+              background:
+                'linear-gradient(to bottom, rgba(10, 10, 10, 0) 0%, var(--bg-app) 100%)',
+            }}
+          />
           <Sender
             placeholder="输入您的问题..."
             onSubmit={handleSend}
@@ -736,7 +774,17 @@ export default function ChatWindow() {
         </div>
       </div>
 
-      {/* 输入框 — 固定在底部, 不参与滚动 */}
+      {/* 输入框 — 固定在底部, 不参与滚动
+
+          ⭐ 背景为什么是"不透明画布色 + 上方渐隐"而不是玻璃拟态:
+            旧写法是 `--bg-glass`(半透明) + blur(12px) + 一条 borderTop。
+            在吸光黑画布(#0A0A0A)上, 那条半透明带会读成一块**独立灰板**,
+            硬边框又把它和画布切开 —— 视觉上是"贴了个输入框组件上去",
+            而不是"对话区自己长出来的输入区"。
+
+            现在: 输入区与画布**同色不透明**(接缝彻底消失), 上方加一条
+            渐隐遮罩让滚动内容溶进去, 而不是被一刀切断。
+            同时保留 iOS 安全区内边距。 */}
       <div
         style={{
           flexShrink: 0,
@@ -744,12 +792,25 @@ export default function ChatWindow() {
           width: '100%',
           margin: '0 auto',
           padding: '12px 24px 20px',
-          background: 'var(--bg-glass)',
-          backdropFilter: 'blur(12px)',
-          WebkitBackdropFilter: 'blur(12px)',
-          borderTop: '1px solid var(--border-subtle)',
+          // 与 --bg-app 同色 = 视觉上无缝; 不用半透明是为了在暗底上不产生色阶
+          background: 'var(--bg-app)',
+          position: 'relative',
         }}
       >
+        {/* 渐隐遮罩: 让上方滚动内容溶进输入区, 取代硬边框 */}
+        <div
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            bottom: '100%',
+            height: 24,
+            pointerEvents: 'none',
+            background:
+              'linear-gradient(to bottom, rgba(10, 10, 10, 0) 0%, var(--bg-app) 100%)',
+          }}
+        />
         {!isStreaming && FOLLOW_UP_PROMPTS.length > 0 && (
           <div style={{ marginBottom: 10 }}>
             <Prompts

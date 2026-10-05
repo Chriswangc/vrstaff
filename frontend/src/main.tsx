@@ -1,11 +1,12 @@
 /**
  * VRstaff 前端入口
- * - ConfigProvider: 极简墨黑 (Linear × Raycast) 主题, Zinc 中性 + 电光蓝 #3B82F6
+ * - ConfigProvider: 暗色单主题 (Linear 风格) —— 吸光黑画布 + 冷蓝强调色
  * - XProvider: AntD X (Bubble/Sender/Conversations/Welcome/ThoughtChain)
  * - AntApp: Modal/notification context (AntD v5 必需)
  *
- * 主题 token 来源: tokens.css CSS 变量 (亮/暗). 此处只定义不变的品牌色与字号基线.
- * AntD 通过 algorithm 派生暗色中性色, ConfigProvider token 覆盖特定组件.
+ * 主题 token 来源: tokens.css CSS 变量。此处只定义 AntD 侧的映射,
+ * 两边必须同步改 —— 见 tokens.css 顶部的"单一来源"注释。
+ * ⚠️ 暗色是唯一主题, 不存在 lightComponents 分支。
  */
 
 import { createRoot } from 'react-dom/client'
@@ -13,23 +14,33 @@ import { ConfigProvider, App as AntApp, theme as antdTheme } from 'antd'
 import { XProvider } from '@ant-design/x'
 import zhCN from 'antd/locale/zh_CN'
 import 'antd/dist/reset.css'
-// 自托管可变字体 (design-taste: 弃用 Inter; 离线可跑, 无 CDN 依赖)
-// Outfit = 展示/正文 Latin; CJK 回落到系统字体; JetBrains Mono = 数字/代码
+// 自托管可变字体 (离线可跑, 无 CDN 依赖)
+// Outfit = Latin 展示/正文; JetBrains Mono = 数字/代码
+// 中文回落系统栈 (PingFang SC / 微软雅黑) —— 理由与"中文展示字体槽位为何
+// 目前为空"见 tokens.css 的 --font-display 注释, 别在这里重复承诺一个没加载的字体。
 import '@fontsource-variable/outfit'
 import '@fontsource-variable/jetbrains-mono'
 import App from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
-import { useThemeStore } from './stores/theme'
 import './styles/tokens.css'
 
-// 极简墨黑主题 token (亮/暗共用品牌色与字号, 暗色用 darkAlgorithm 派生中性色)
+// 暗色主题 token。色值与 tokens.css 一一对应。
 const baseToken = {
-  colorPrimary: '#3B82F6',
-  colorLink: '#3B82F6',
-  colorInfo: '#3B82F6',
-  colorSuccess: '#10B981',
-  colorWarning: '#F59E0B',
-  colorError: '#F43F5E',
+  // 冷蓝, 刻意避开 Tailwind blue-500 (#3B82F6)
+  colorPrimary: '#4C82D6',
+  colorLink: '#4C82D6',
+  colorInfo: '#4C82D6',
+  colorSuccess: '#34D399',
+  colorWarning: '#FBBF24',
+  colorError: '#FB7185',
+
+  // 暗色下 AntD 用 colorTextBase 派生 colorText / Secondary / Tertiary。
+  // 必须显式设为浅色, 否则 darkAlgorithm 会以深色为基准推出"看不见"的灰。
+  colorTextBase: '#F5F5F5',
+  // 实心品牌面 (主按钮/头像/开关) 上的文字统一 off-white —— 与
+  // tokens.css 的 --text-primary 同值。AntD 默认是纯白 #fff,
+  // 全站一起收到 #F5F5F5 (ChatWindow 的 AI 头像字色与此同源)。
+  colorTextLightSolid: '#F5F5F5',
 
   fontFamily:
     "'Outfit Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif",
@@ -40,9 +51,10 @@ const baseToken = {
   fontSizeHeading2: 20,
   fontSizeHeading3: 16,
 
-  borderRadius: 4,
-  borderRadiusLG: 6,
-  borderRadiusSM: 3,
+  // 圆角上限收到 4px (锐利预算)
+  borderRadius: 3,
+  borderRadiusLG: 4,
+  borderRadiusSM: 2,
 
   controlHeight: 32,
   controlHeightSM: 24,
@@ -51,172 +63,112 @@ const baseToken = {
   wireframe: false,
 }
 
-// 暗色下 AntD 用 colorTextBase 派生 colorText / colorTextSecondary / colorTextTertiary
-// 必须显式设为浅色, 否则 darkAlgorithm 会以深色为基准推出"看不见"的灰
-const lightToken = { colorTextBase: '#18181B' }
-const darkToken = { colorTextBase: '#FAFAFA' }
-
-const lightComponents = {
+const components = {
   Layout: {
-    siderBg: '#FFFFFF',
-    headerBg: '#FFFFFF',
-    bodyBg: '#FAFAFA',
-    footerBg: '#FFFFFF',
+    siderBg: '#16161A',
+    headerBg: '#16161A',
+    bodyBg: '#0A0A0A',
+    footerBg: '#16161A',
   },
   Menu: {
-    itemBg: '#FFFFFF',
-    itemSelectedBg: '#DBEAFE',
-    itemSelectedColor: '#1E40AF',
-    itemHoverBg: '#F4F4F5',
-    itemHoverColor: '#18181B',
-    itemBorderRadius: 4,
+    itemBg: 'transparent',
+    itemSelectedBg: 'rgba(76, 130, 214, 0.14)',
+    itemSelectedColor: '#F5F5F5',
+    itemHoverBg: '#1E1E22',
+    itemHoverColor: '#F5F5F5',
+    darkItemBg: 'transparent',
+    darkSubMenuItemBg: 'transparent',
+    itemBorderRadius: 3,
   },
   Table: {
-    headerBg: '#FAFAFA',
-    headerColor: '#71717A',
-    rowHoverBg: '#F4F4F5',
-    borderColor: '#E4E4E7',
+    headerBg: '#16161A',
+    headerColor: '#A8A8B0',
+    rowHoverBg: '#1E1E22',
+    borderColor: 'rgba(255, 255, 255, 0.10)',
+    colorText: '#F5F5F5',
+    colorTextSecondary: '#A8A8B0',
   },
   Card: {
-    headerBg: '#FFFFFF',
+    headerBg: '#16161A',
+    colorText: '#F5F5F5',
+    colorTextDescription: '#A8A8B0',
   },
   Tag: {
-    defaultBg: '#F4F4F5',
-    defaultColor: '#52525B',
+    defaultBg: '#26262B',
+    defaultColor: '#D4D4D8',
+  },
+  Modal: {
+    contentBg: '#16161A',
+    headerBg: '#16161A',
+  },
+  Drawer: {
+    colorBgElevated: '#16161A',
+  },
+  Tabs: {
+    cardBg: '#16161A',
+    itemActiveColor: '#9CBEF0',
+    itemColor: '#8B8B95',
+    itemHoverColor: '#A8A8B0',
+    inkBarColor: '#4C82D6',
+  },
+  Tooltip: {
+    colorBgSpotlight: '#26262B',
+    colorTextLightSolid: '#F5F5F5',
+  },
+  Popover: {
+    colorBgElevated: '#26262B',
+  },
+  Dropdown: {
+    colorBgElevated: '#16161A',
+    controlItemBgHover: '#1E1E22',
+  },
+  Segmented: {
+    trackBg: '#16161A',
+    itemSelectedBg: '#26262B',
+    itemSelectedColor: '#F5F5F5',
+    itemColor: '#8B8B95',
+    itemHoverColor: '#A8A8B0',
+    itemHoverBg: '#1E1E22',
+  },
+  Select: {
+    colorBgContainer: '#16161A',
+    colorBgElevated: '#26262B',
+    optionSelectedBg: 'rgba(76, 130, 214, 0.18)',
+    optionActiveBg: '#1E1E22',
+  },
+  Empty: {
+    colorTextDescription: '#8B8B95',
+  },
+  Statistic: {
+    titleFontSize: 12,
+    contentFontSize: 28,
+    colorText: '#F5F5F5',
+    colorTextDescription: '#A8A8B0',
+  },
+  Input: {
+    colorBgContainer: '#16161A',
+    activeBorderColor: '#4C82D6',
+    hoverBorderColor: '#5C8FE0',
   },
   Button: {
     primaryShadow: 'none',
     defaultShadow: 'none',
     fontWeight: 500,
   },
-  Modal: {
-    contentBg: '#FFFFFF',
-    headerBg: '#FFFFFF',
-  },
-  Drawer: {
-    colorBgElevated: '#FFFFFF',
-  },
-  Input: {
-    activeBorderColor: '#3B82F6',
-    hoverBorderColor: '#93C5FD',
-  },
-  Segmented: {
-    trackBg: '#F4F4F5',
-    itemSelectedBg: '#FFFFFF',
-    itemSelectedColor: '#3B82F6',
-  },
-  Tabs: {
-    cardBg: '#FFFFFF',
-    itemActiveColor: '#3B82F6',
-    inkBarColor: '#3B82F6',
-    itemHoverColor: '#2563EB',
-  },
-}
-
-const darkComponents = {
-  Layout: {
-    siderBg: '#18181B',
-    headerBg: '#18181B',
-    bodyBg: '#09090B',
-    footerBg: '#18181B',
-  },
-  Menu: {
-    itemBg: '#18181B',
-    itemSelectedBg: '#1E3A5F',
-    itemSelectedColor: '#93C5FD',
-    itemHoverBg: '#27272A',
-    itemHoverColor: '#FAFAFA',
-    darkItemBg: '#18181B',
-    darkSubMenuItemBg: '#18181B',
-    itemBorderRadius: 4,
-  },
-  Table: {
-    headerBg: '#18181B',
-    headerColor: '#D4D4D8',          // 表格表头文字提亮一档 (原 A1A1AA)
-    rowHoverBg: '#27272A',
-    borderColor: '#27272A',
-    colorText: '#FAFAFA',             // 表格正文
-    colorTextSecondary: '#D4D4D8',
-  },
-  Card: {
-    headerBg: '#18181B',
-    colorText: '#FAFAFA',
-    colorTextDescription: '#A1A1AA',  // 卡片描述/次要文字
-  },
-  Tag: {
-    defaultBg: '#27272A',
-    defaultColor: '#D4D4D8',          // 默认 tag 文字提亮
-  },
-  Modal: {
-    contentBg: '#18181B',
-    headerBg: '#18181B',
-  },
-  Drawer: {
-    colorBgElevated: '#18181B',
-  },
-  Tabs: {
-    cardBg: '#18181B',
-    itemActiveColor: '#60A5FA',
-    itemColor: '#A1A1AA',              // 未选中 tab 文字
-    itemHoverColor: '#D4D4D8',
-    inkBarColor: '#60A5FA',
-  },
-  Tooltip: {
-    colorBgSpotlight: '#27272A',
-    colorTextLightSolid: '#FAFAFA',   // 暗模式下 tooltip 文字接近全白
-  },
-  Popover: {
-    colorBgElevated: '#27272A',
-  },
-  Dropdown: {
-    colorBgElevated: '#18181B',
-    controlItemBgHover: '#27272A',
-  },
-  Segmented: {
-    trackBg: '#18181B',
-    itemSelectedBg: '#27272A',
-    itemSelectedColor: '#FAFAFA',
-    itemColor: '#A1A1AA',
-    itemHoverColor: '#D4D4D8',
-    itemHoverBg: '#27272A',
-  },
-  Select: {
-    colorBgContainer: '#18181B',
-    colorBgElevated: '#27272A',
-    optionSelectedBg: '#1E3A5F',
-    optionActiveBg: '#27272A',
-  },
-  Empty: {
-    colorTextDescription: '#A1A1AA',  // Empty 描述文字 (很常被忽视)
-  },
-  Statistic: {
-    titleFontSize: 12,
-    contentFontSize: 28,
-    colorText: '#FAFAFA',
-    colorTextDescription: '#A1A1AA',
-  },
-  Input: {
-    colorBgContainer: '#18181B',
-    activeBorderColor: '#60A5FA',
-    hoverBorderColor: '#93C5FD',
-  },
   Skeleton: {
-    color: '#27272A',
-    colorGradientEnd: '#3F3F46',
+    color: '#1E1E22',
+    colorGradientEnd: '#26262B',
   },
 }
 
 function Root() {
-  const mode = useThemeStore((s) => s.mode)
-  const isDark = mode === 'dark'
-
   return (
     <ConfigProvider
       locale={zhCN}
       theme={{
-        token: { ...baseToken, ...(isDark ? darkToken : lightToken) },
-        algorithm: isDark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
-        components: isDark ? darkComponents : lightComponents,
+        token: baseToken,
+        algorithm: antdTheme.darkAlgorithm,
+        components,
       }}
     >
       <XProvider>

@@ -60,7 +60,8 @@ export default function LoginPage() {
   return (
     <div
       style={{
-        height: '100vh',
+        // dvh 而非 vh: 移动端地址栏收展时 100vh 会高出一截导致跳动
+        minHeight: '100dvh',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -74,14 +75,24 @@ export default function LoginPage() {
           background: 'var(--bg-canvas)',
           border: '1px solid var(--border-default)',
           borderRadius: 'var(--radius-lg)',
-          boxShadow: 'var(--shadow-md)',
+          /* 卡片零投影 (与全站"层级靠明度"纪律一致) —— 登录卡不是浮层,
+             发丝边 + 明度差足够把它从画布上托起来 */
         }}
       >
         <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 20 }}>
-          {/* V 字品牌标记 (放大版 48px) */}
-          <svg width="56" height="56" viewBox="0 0 56 56" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <rect width="56" height="56" rx="10" fill="var(--brand)" />
-            <path d="M16 14 L16 42 L28 33 L40 42 L40 14" stroke="white" strokeWidth="3.2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+          {/* V 字品牌标记 (放大版)
+              ⚠️ 此前是"实心品牌色圆角方块 + 白色 V"。暗色吸光黑体系下, 实心
+                 品牌色块是全屏唯一的高饱和面, 与"表面一律哑光零辉光"的
+                 锐利预算直接冲突 —— 改为纯描边, 与 LeftNav 品牌标同源。 */}
+          <svg width="52" height="52" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path
+              d="M8 7 L8 21 L14 16 L20 21 L20 7"
+              stroke="var(--brand-text)"
+              strokeWidth="2.4"
+              fill="none"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
           </svg>
         </div>
         <Title level={3} style={{ color: 'var(--text-primary)', textAlign: 'center', marginBottom: 4, letterSpacing: '-0.01em' }}>

@@ -1,58 +1,79 @@
 /* ============================================================
-   VRstaff Design Tokens — 极简墨黑 (Linear × Raycast 风格)
-   Zinc 中性灰调色板 + 电光蓝 #3B82F6 点缀
-   单一来源 (ConfigProvider 也从此文件读取)
+   VRstaff Design Tokens — 暗色单主题 (Linear 风格)
+   ------------------------------------------------------------
+   吸光黑画布 · 冷蓝强调色 · 发丝边 · 零投影靠明度分层
+   锐利质感预算: 只花在「结构层」(边/角/纹理)
+   辉光/流光:    只作「状态编码」, 不作装饰
+   单一来源: ConfigProvider 也从此文件读取 (main.tsx)
+
+   ⚠️ 本文件是暗色唯一主题, 不存在 [data-theme="light"] 分支。
+      新增 token 时请连带 main.tsx 的 antd 组件表一起校。
    ============================================================ */
 
-:root,
-[data-theme="light"] {
-  /* ---------- 品牌色: 电光蓝 (Linear/Vercel 验证过的合法企业 SaaS 主色) ---------- */
-  --brand: #3B82F6;
-  --brand-hover: #2563EB;
-  --brand-active: #1D4ED8;
-  --brand-soft: #DBEAFE;
-  --brand-soft-hover: #BFDBFE;
-  --brand-text: #1E40AF;
-  --brand-ring: rgba(59, 130, 246, 0.16);
+:root {
+  /* ---------- 强调色: 冷蓝, 脱离 Tailwind blue-500 ----------
+     刻意避开 #3B82F6 (= blue-500, 规范点名的"懒默认")。
+     墨绿被排除: 本产品是任务/审批密集界面, "绿=成功"约定极强,
+     主色用绿会让 success 状态色直接失效。 */
+  --brand: #4C82D6;
+  --brand-hover: #5C8FE0;
+  --brand-active: #3A6DC0;
+  --brand-soft: rgba(76, 130, 214, 0.14);
+  --brand-soft-hover: rgba(76, 130, 214, 0.22);
+  /* ⚠️ 暗底上的文字色必须用这个, 不能用 --brand (#4C82D6 仅 ≈4.3:1) */
+  --brand-text: #9CBEF0;
+  --brand-ring: rgba(76, 130, 214, 0.28);
 
-  /* ---------- 背景层级 (Zinc 中性, 微暖) ---------- */
-  --bg-app: #FFFFFF;
-  --bg-canvas: #FFFFFF;
-  --bg-subtle: #FAFAFA;
-  --bg-hover: #F4F4F5;
-  --bg-active: #E4E4E7;
-  --bg-overlay: rgba(0, 0, 0, 0.32);
-  --bg-glass: rgba(255, 255, 255, 0.72);
+  /* ---------- 背景层级: 吸光黑, 层级靠明度而非投影 ---------- */
+  --bg-app: #0A0A0A;        /* 页面画布 */
+  --bg-canvas: #0F0F10;     /* 内容区 */
+  --bg-subtle: #16161A;     /* 卡片 / 列表行 */
+  --bg-hover: #1E1E22;      /* hover */
+  --bg-active: #26262B;     /* 选中 / 按下 */
+  --bg-overlay: rgba(0, 0, 0, 0.72);
+  --bg-glass: rgba(15, 15, 16, 0.72);   /* 仅浮层: 下拉 / 弹窗 / 工具提示 */
 
-  /* ---------- 文字 (Zinc) ---------- */
-  --text-primary: #18181B;
-  --text-secondary: #52525B;
-  --text-tertiary: #A1A1AA;
-  --text-inverse: #FAFAFA;
-  --text-link: #3B82F6;
-  --text-disabled: #D4D4D8;
+  /* ---------- 文字 ----------
+     ⚠️ --text-tertiary 不得再降。历史上 #71717A 只有 3.5:1,
+        11-13px 小字严重欠清, 是一次真实回归。见 tokenContrast.test.ts */
+  --text-primary: #F5F5F5;    /* on --bg-canvas ≈ 17:1 */
+  --text-secondary: #A8A8B0;  /* ≈ 7.2:1 */
+  --text-tertiary: #8B8B95;   /* ≈ 5.3:1  ← 不得再降 */
+  --text-disabled: #5A5A62;   /* disabled 豁免对比度要求 */
+  --text-inverse: #0A0A0A;
+  --text-link: var(--brand-text);
 
-  /* ---------- 边框 (1px sharp, Linear 风格) ---------- */
-  --border-subtle: #F4F4F5;
-  --border-default: #E4E4E7;
-  --border-strong: #D4D4D8;
-  --border-focus: #3B82F6;
+  /* ---------- 边框: 锐利预算的锚点 ----------
+     默认边提到 .10, 1px 线在近黑底上清晰可辨。 */
+  --border-subtle: rgba(255, 255, 255, 0.06);   /* 卡内分隔线 */
+  --border-default: rgba(255, 255, 255, 0.10);  /* 卡片边缘 */
+  --border-strong: rgba(255, 255, 255, 0.16);   /* hover / 强调 */
+  --border-focus: var(--brand);
 
-  /* ---------- 状态色 (克制使用, 非霓虹) ---------- */
-  --success: #10B981;
-  --success-soft: #D1FAE5;
-  --warning: #F59E0B;
-  --warning-soft: #FEF3C7;
-  --danger: #F43F5E;
-  --danger-soft: #FFE4E6;
-  --info: #3B82F6;
+  /* ---------- 状态色 (与 --brand 保持可辨色相差) ---------- */
+  --success: #34D399;
+  --success-soft: #064E3B;
+  --warning: #FBBF24;
+  --warning-soft: #78350F;
+  --danger: #FB7185;
+  --danger-soft: #881337;
+  --info: var(--brand);
 
-  /* ---------- 字体 (Outfit 自托管可变字体 + CJK 系统栈; design-taste: 弃用 Inter) ---------- */
-  --font-display: 'Outfit Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
-  --font-body: var(--font-display);
-  --font-mono: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, monospace;
+  /* ---------- 字体 ----------
+     ⚠️ 中文展示字体这个槽位目前是**空的**, 别被注释里的字面量骗了。
+     要填它需要自托管一款中文 webfont(emfont.cc 那类), 但 CJK 字体即便
+     只切 500/600/700 三档, 完整字集仍有 5-8MB —— 对一个首屏要快的企业
+     后台不划算。Outfit Variable 承载拉丁与数字, 中文回落系统栈
+     (PingFang SC / 微软雅黑), 两者在本机质量都够用。
+     ⭐ 若日后要加, 只需改这一行 + 在上面加 @font-face, 因为
+        --font-display 已是全站唯一的展示字体入口。 */
+  --font-display: 'Outfit Variable', -apple-system, BlinkMacSystemFont,
+                  'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-body: 'Outfit Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI',
+               'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-mono: 'JetBrains Mono Variable', 'Fira Code', 'Cascadia Code', Consolas, monospace;
 
-  /* ---------- 字号 (14px base, Linear 紧凑尺度) ---------- */
+  /* ---------- 字号 (13px 基准: 高密度工作台, 不改) ---------- */
   --text-xs: 11px;
   --text-sm: 12px;
   --text-base: 13px;
@@ -62,7 +83,7 @@
   --text-2xl: 24px;
   --text-3xl: 32px;
 
-  /* ---------- 间距 (4px 基础, Linear 风格偏紧凑) ---------- */
+  /* ---------- 间距 (4px 基础, 不改) ---------- */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -73,142 +94,114 @@
   --space-10: 40px;
   --space-12: 48px;
 
-  /* ---------- 圆角 (sharp Linear: 2/4/6/8px) ---------- */
-  --radius-xs: 2px;
-  --radius-sm: 3px;
-  --radius-md: 4px;
-  --radius-lg: 6px;
-  --radius-xl: 8px;
+  /* ---------- 圆角 (锐利预算之二: 上限从 8px 收到 4px) ---------- */
+  --radius-xs: 0px;
+  --radius-sm: 2px;
+  --radius-md: 3px;
+  --radius-lg: 4px;
+  --radius-xl: 4px;
   --radius-full: 9999px;
 
-  /* ---------- 阴影 (极轻, 优先 1px 边框) ---------- */
-  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.04);
-  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.06);
-  --shadow-md: 0 2px 8px rgba(0, 0, 0, 0.08);
-  --shadow-lg: 0 4px 16px rgba(0, 0, 0, 0.10);
-  --shadow-xl: 0 8px 24px rgba(0, 0, 0, 0.12);
+  /* ---------- 投影: 只给浮层, 卡片一律零投影 ---------- */
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.45);
+  --shadow-md: 0 2px 8px rgba(0, 0, 0, 0.5);
+  --shadow-lg: 0 4px 16px rgba(0, 0, 0, 0.55);
+  --shadow-xl: 0 8px 24px rgba(0, 0, 0, 0.6);
 
-  /* ---------- 布局尺寸 ---------- */
-  /* ⚠️ --sider-width / --sider-collapsed 的**值**与 LeftNav.tsx 的
-     <Sider width collapsedWidth> 一一对应 (240 / 64)。AntD Sider 的这两个
-     参数是 props 而非 style, 读不到 CSS var —— 所以改宽度必须**两边同时改**,
-     单改 token 不会有任何效果。 */
+  /* ---------- 布局尺寸 ----------
+     ⚠️ --sider-width / --sider-collapsed 的**值**与
+        components/LeftNav.tsx 的 <Sider width collapsedWidth> 一一对应
+        (AntD 的这两个参数是 props 而非 style, 读不到 CSS var)。
+        单一真相源在 views.ts 的 SIDER_WIDTH / SIDER_COLLAPSED,
+        改宽度只改那一个文件。 */
   --sider-width: 240px;
   --sider-collapsed: 64px;
   --topbar-height: 52px;
   --content-max-width: 1600px;
-  /* 对话区总宽 (消息列表 + 输入框共用)。改这里 = 改 ChatWindow 的整栏宽度 */
   --chat-max-width: 1080px;
 
-  /* ---------- Agent 链路带 (Trace Rail) ---------- */
-  /* 签名元素: 每条 AI 回答头部的那条拓扑轨道。只在对话页使用, 克制使用。 */
-  --rail-track: #E4E4E7;        /* 未激活轨道 / 连接线 */
-  --rail-dot: #A1A1AA;           /* 未到达节点 (空心描边) */
-  --rail-dot-done: #52525B;      /* 已完成节点 (实心) */
-  --rail-active: #3B82F6;        /* 当前正在跑的节点 */
-  --rail-fail: #F43F5E;          /* 失败节点 (防御性: 后端目前只推 done) */
-  --rail-spent: #E4E4E7;         /* 已耗时轨道 */
+  /* ---------- Agent 链路带 (Trace Rail) ----------
+     签名元素: 每条 AI 回答头部的那条拓扑轨道。 */
+  --rail-track: #26262B;       /* 未激活轨道 / 连接线 */
+  --rail-dot: #5A5A62;         /* 未到达节点 (空心描边) */
+  --rail-dot-done: #A8A8B0;    /* 已完成节点 (实心) */
+  --rail-active: #9CBEF0;      /* 当前正在跑的节点 */
+  --rail-fail: #FB7185;        /* 失败节点 (防御性) */
+  --rail-spent: #3A3A42;       /* 已耗时轨道 */
 
-  /* ---------- AntD X 知识图谱节点色 (替代 Tailwind pastel) ---------- */
-  --node-product: #DBEAFE;
-  --node-product-text: #1E40AF;
-  --node-feature: #D1FAE5;
-  --node-feature-text: #065F46;
-  --node-error-code: #FFE4E6;
-  --node-error-code-text: #9F1239;
-  --node-policy: #FEF3C7;
-  --node-policy-text: #92400E;
-  --node-department: #EDE9FE;
-  --node-department-text: #5B21B6;
-  --node-faq: #CFFAFE;
-  --node-faq-text: #155E75;
-  --node-document: #F4F4F5;
-  --node-document-text: #18181B;
-
-  /* ---------- Markdown 代码块颜色 ---------- */
-  --code-bg: #18181B;
-  --code-color: #E4E4E7;
-  --code-border: #27272A;
-
-  color-scheme: light;
-}
-
-[data-theme="dark"] {
-  /* ---------- 品牌色 (暗色版更亮, 提升对比度) ---------- */
-  --brand: #60A5FA;
-  --brand-hover: #93C5FD;
-  --brand-active: #BFDBFE;
-  /* 用户消息气泡背景: 半透明蓝色叠层, 在暗背景下自然浮现, 不再死黑一块 */
-  --brand-soft: rgba(96, 165, 250, 0.14);
-  --brand-soft-hover: rgba(96, 165, 250, 0.22);
-  --brand-text: #BFDBFE;
-  --brand-ring: rgba(96, 165, 250, 0.28);
-
-  /* ---------- 背景层级 (Zinc 中性, 暗色下每档 +1 亮度阶, 拉开层次) ---------- */
-  --bg-app: #09090B;
-  --bg-canvas: #18181B;
-  --bg-subtle: #27272A;   /* Zinc-800: 卡片 / 列表项底色, 与画布拉开 1 阶 */
-  --bg-hover: #3F3F46;    /* Zinc-700: hover, 清晰可辨 */
-  --bg-active: #52525B;   /* Zinc-600: active/选中, 强对比 */
-  --bg-overlay: rgba(0, 0, 0, 0.64);
-  --bg-glass: rgba(9, 9, 11, 0.72);
-
-  /* ---------- 文字 (重新校准, 全部满足 WCAG AA 4.5:1) ----------
-     --text-primary #FAFAFA on #18181B ≈ 16.4:1  (AAA)
-     --text-secondary #D4D4D8 on #18181B ≈ 10.4:1 (AAA)
-     --text-tertiary #A1A1AA on #18181B ≈ 7.5:1  (AAA Large, AA Normal)
-     (原值 #71717A 仅 3.5:1, 11-13px 小字严重欠清) */
-  --text-primary: #FAFAFA;
-  --text-secondary: #D4D4D8;
-  --text-tertiary: #A1A1AA;
-  --text-inverse: #09090B;
-  --text-link: #60A5FA;
-  --text-disabled: #71717A;
-
-  /* ---------- 边框 (整体上调一档, 1px 边在暗背景下也清晰可见) ---------- */
-  --border-subtle: #27272A;
-  --border-default: #3F3F46;
-  --border-strong: #52525B;
-  --border-focus: #60A5FA;
-
-  /* ---------- 状态色 (暗色版) ---------- */
-  --success: #34D399;
-  --success-soft: #064E3B;
-  --warning: #FBBF24;
-  --warning-soft: #78350F;
-  --danger: #FB7185;
-  --danger-soft: #881337;
-  --info: #60A5FA;
-
-  /* ---------- 知识图谱节点色 (暗色版, 文字一律上提一档保证可读) ---------- */
-  --node-product: #1E3A5F;
-  --node-product-text: #BFDBFE;
-  --node-feature: #064E3B;
+  /* ---------- 知识图谱节点色 (G6, 暗底需深底浅字) ---------- */
+  --node-product: #1B2E4A;
+  --node-product-text: #9CBEF0;
+  --node-feature: #12342A;
   --node-feature-text: #6EE7B7;
-  --node-error-code: #881337;
+  --node-error-code: #4A1723;
   --node-error-code-text: #FDA4AF;
-  --node-policy: #78350F;
+  --node-policy: #45300C;
   --node-policy-text: #FCD34D;
-  --node-department: #4C1D95;
+  --node-department: #2A2145;
   --node-department-text: #C4B5FD;
-  --node-faq: #155E75;
+  --node-faq: #123A42;
   --node-faq-text: #67E8F9;
-  --node-document: #3F3F46;
-  --node-document-text: #E4E4E7;
+  --node-document: #26262B;
+  --node-document-text: #D4D4D8;
 
-  /* ---------- Markdown 代码块 (暗色版) ---------- */
-  --code-bg: #0D0D10;
+  /* ---------- Markdown 代码块 ---------- */
+  --code-bg: #121215;
   --code-color: #D4D4D8;
-  --code-border: #27272A;
+  --code-border: #26262B;
 
-  /* ---------- Agent 链路带 (暗色版) ---------- */
-  /* 暗背景下轨道要比亮色更亮一档, 否则 1px 连线会消失 */
-  --rail-track: #3F3F46;
-  --rail-dot: #71717A;
-  --rail-dot-done: #A1A1AA;
-  --rail-active: #60A5FA;
-  --rail-fail: #FB7185;
-  --rail-spent: #52525B;
+  /* ---------- 员工拟人头像色板 ----------
+     ⚠️ 裸 hex 只允许出现在本文件(darkOnlyTokens.test.ts 守卫)。
+     头像 SVG 全部经 var() 引用这里的值; 岗位色刻意与状态色
+     (success/warning/danger)错开色相, 避免身份色被误读成状态。 */
+  --avatar-ink: #33261D;          /* 五官: 暖近黑 */
+  --avatar-light: #EFE6DC;        /* 领口/抽绳等浅色细节 */
+  --avatar-skin-fair: #F0C4A0;
+  --avatar-skin-warm: #E2AC80;
+  --avatar-skin-deep: #C89068;
+  --avatar-hair-black: #262019;
+  --avatar-hair-brown: #4A3323;
+  --avatar-hair-chestnut: #5B3A24;
+  /* it_support: 冷蓝 = 品牌色(技术岗), 工装深蓝 */
+  --emp-it-support-cloth: #33517A;
+  --emp-it-support-deep: #24395A;
+  /* hr_assistant: 陶土玫瑰, 温和 */
+  --emp-hr_assistant-cloth: #A66A62;
+  --emp-hr_assistant-deep: #7E4E48;
+  --emp-hr_assistant-accent: #D9A099;
+  /* finance: 石板衬衫 + 金铜领带(结算/账目) */
+  --emp-finance-cloth: #3A4856;
+  --emp-finance-deep: #2B3642;
+  --emp-finance-accent: #C0A35B;
+  /* sales: 赭石开衫, 外向暖调 */
+  --emp-sales-cloth: #A3623C;
+  --emp-sales-deep: #7C492D;
+  --emp-sales-accent: #DD9A66;
+  /* ops: 青灰连帽衫 + 毛线帽(值守/轮班) */
+  --emp-ops-cloth: #4E7370;
+  --emp-ops-deep: #3A5653;
+  --emp-ops-accent: #7FB3AE;
+
+  /* ---------- 动效引擎 (动效只服务功能, 无线性缓动) ---------- */
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --motion-fast: 120ms;
+  --motion-base: 200ms;
+  --motion-slow: 320ms;
+
+  /* ---------- 辉光: 仅状态编码, 紧环非霓虹晕 ----------
+     ⚠️ 允许出现的位置只有 4 个: 员工在线灯 / 运行中节点 /
+        待审批徽标 / 风险升级徽标。其余表面一律禁止。
+        darkOnlyTokens.test.ts 会扫描约束这一点。 */
+  --glow-live: 0 0 0 3px rgba(52, 211, 153, 0.16);
+  --glow-running: 0 0 0 3px rgba(76, 130, 214, 0.20);
+  --glow-pending: 0 0 0 3px rgba(251, 191, 36, 0.20);
+  --glow-danger: 0 0 0 3px rgba(251, 113, 133, 0.20);
+
+  /* ---------- 浮层材质 (只给真正的浮层) ---------- */
+  --shadow-diffusion: 0 16px 40px -16px rgba(0, 0, 0, 0.7),
+                      0 2px 6px -2px rgba(0, 0, 0, 0.4);
 
   color-scheme: dark;
 }
@@ -228,41 +221,68 @@ html, body, #root {
 }
 
 body {
-  font-family: var(--font-display);
+  font-family: var(--font-body);
   font-size: var(--text-base);
+  line-height: 1.55;
   color: var(--text-primary);
   background: var(--bg-app);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-}
-
-/* 暗色模式字重微提 (450): 暗背景下笔画视觉变细,
-   macOS / Apple HIG / Vercel 都用此技巧补偿 */
-[data-theme="dark"] body {
+  /* 暗背景下笔画视觉变细, 字重微提补偿 (Apple HIG / Vercel 同款技巧) */
   font-weight: 450;
 }
 
-/* 自定义滚动条 (Zinc 中性) */
+button, input, textarea, select {
+  font-family: inherit;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* ---------- 微噪点 (锐利预算之三) ----------
+   静态 feTurbulence 颗粒, 2% 不透明度, 覆盖整个视口。
+   伪元素不进无障碍树, 故无需 aria-hidden。
+   pointer-events: none —— 绝不拦截任何交互。
+   不参与动效, 故不受 prefers-reduced-motion 影响。 */
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9999;
+  opacity: 0.02;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* ---------- 自定义滚动条 ---------- */
+/* Firefox 走 scrollbar-color 标准属性, 与下方 webkit 版保持同一灰阶 */
+html {
+  scrollbar-width: thin;
+  scrollbar-color: #3A3A42 transparent;
+}
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb {
-  background: var(--border-strong);
+  background: #3A3A42;
   border-radius: var(--radius-full);
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--text-tertiary);
+  background: #4A4A54;
 }
 
-/* 文本选中色 */
+/* ---------- 文本选中 ---------- */
 ::selection {
-  background: var(--brand-soft);
-  color: var(--brand-text);
+  background: var(--brand-soft-hover);
+  color: var(--text-primary);
 }
 
-/* 主题切换时颜色平滑过渡
-   ⭐ 只对布局容器 / AntD 表面做过渡, 避免 body * 影响长 markdown / 表格 / 列表造成闪烁
-   ⭐ 不过渡 color (文字淡入淡出在切换瞬间最难看), 仅 bg + border */
-body, .ant-layout, .ant-layout-header, .ant-layout-sider, .ant-layout-content,
+/* ---------- 主题切换时的色彩过渡 ----------
+   ⚠️ 暗色单主题, 不再需要主题切换过渡。
+      只保留"表面明度"过渡 (hover/active 变化), 且不过渡文字颜色
+      (文字淡入淡出最难看)。 */
+.ant-layout, .ant-layout-header, .ant-layout-sider, .ant-layout-content,
 .ant-card, .ant-modal-content, .ant-modal-header, .ant-drawer-content,
 .ant-input, .ant-input-affix-wrapper, .ant-btn, .ant-tag, .ant-segmented,
 .ant-segmented-item, .ant-select-selector, .ant-table, .ant-table-thead > tr > th,
@@ -270,15 +290,14 @@ body, .ant-layout, .ant-layout-header, .ant-layout-sider, .ant-layout-content,
 .ant-tabs, .ant-tabs-tab, .ant-tabs-tabpane, .ant-list-item, .ant-empty,
 .ant-tooltip-inner, .ant-popover-inner, .ant-dropdown-menu, .ant-statistic,
 .ant-picker, .ant-checkbox-inner, .ant-radio-button-wrapper,
-.ant-upload, .ant-upload-drag, .ant-skeleton, .ant-skeleton-active .ant-skeleton-content .ant-skeleton-title,
-.ant-skeleton-active .ant-skeleton-content .ant-skeleton-paragraph > li,
+.ant-upload, .ant-upload-drag, .ant-skeleton,
 .skeleton, .markdown-body, .markdown-body pre, .markdown-body code,
 .markdown-body blockquote, .markdown-body th, .markdown-body td {
-  transition: background-color 0.2s ease, border-color 0.2s ease;
+  transition: background-color var(--motion-fast) ease, border-color var(--motion-fast) ease;
 }
 
 /* ============================================================
-   Markdown 代码块 (AntD X XMarkdown)
+   Markdown 正文 (AntD X XMarkdown)
    ============================================================ */
 .markdown-body {
   font-size: var(--text-md);
@@ -351,7 +370,7 @@ body, .ant-layout, .ant-layout-header, .ant-layout-sider, .ant-layout-content,
 }
 
 /* ============================================================
-   Skeleton loading (替换 AntD Spin, 极简骨架)
+   Skeleton loading
    ============================================================ */
 @keyframes skeleton-shimmer {
   0% { background-position: -200px 0; }
@@ -369,62 +388,16 @@ body, .ant-layout, .ant-layout-header, .ant-layout-sider, .ant-layout-content,
   animation: skeleton-shimmer 1.4s ease-in-out infinite;
   border-radius: var(--radius-sm);
 }
-[data-theme="dark"] .skeleton {
-  background: linear-gradient(
-    90deg,
-    var(--bg-canvas) 0%,
-    var(--bg-hover) 50%,
-    var(--bg-canvas) 100%
-  );
-  background-size: 200px 100%;
-}
 
 /* ============================================================
-   Fade-in 动画
+   触感反馈: 按压 = 物理下沉
+   hover 只变表面明度, **禁止 scale** (Linear 不做 hover 缩放)
    ============================================================ */
-@keyframes fade-in {
-  from { opacity: 0; transform: translateY(4px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-/* ============================================================
-   Design-Taste 升级 (design-taste-frontend skill)
-   原则: 加层次不加颜色 / 只动 transform+opacity / 克制的永续微动效
-   ============================================================ */
-
-:root,
-[data-theme="light"],
-[data-theme="dark"] {
-  /* ---------- 动效引擎 (MOTION 6: fluid CSS, 无线性缓动) ---------- */
-  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
-  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
-  --motion-fast: 160ms;
-  --motion-base: 280ms;
-  --motion-slow: 420ms;
-
-  /* ---------- 材质: 扩散阴影 (背景色调染色, 非黑) ---------- */
-  --shadow-diffusion: 0 20px 40px -18px rgba(24, 24, 27, 0.08),
-                      0 2px 6px -2px rgba(24, 24, 27, 0.05);
-  --shadow-lift: 0 12px 28px -12px rgba(37, 99, 235, 0.18),
-                 0 2px 6px -2px rgba(24, 24, 27, 0.06);
-  --edge-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.55);
-}
-
-[data-theme="dark"] {
-  --shadow-diffusion: 0 20px 40px -18px rgba(0, 0, 0, 0.55),
-                      0 2px 6px -2px rgba(0, 0, 0, 0.35);
-  --shadow-lift: 0 12px 28px -12px rgba(59, 130, 246, 0.25),
-                 0 2px 6px -2px rgba(0, 0, 0, 0.4);
-  --edge-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.07);
-}
-
-/* ---------- 触感反馈 (Tactile): 按压 = 物理下沉 ---------- */
 .ant-btn:not(.ant-btn-text):not(.ant-btn-link),
 .ant-segmented-item,
 .ant-menu-item,
 .ant-tabs-tab {
   transition: transform var(--motion-fast) var(--ease-out-expo),
-              box-shadow var(--motion-base) var(--ease-out-expo),
               background-color var(--motion-fast) ease,
               border-color var(--motion-fast) ease;
 }
@@ -437,28 +410,25 @@ body, .ant-layout, .ant-layout-header, .ant-layout-sider, .ant-layout-content,
   transform: scale(0.985);
 }
 
-/* ---------- 卡片悬浮: 扩散阴影抬升 (仅 elevation 有层级意义时) ---------- */
+/* 卡片 hover: 只提亮表面, 不做 translateY 抬升 —— 抬升不承载功能 */
 .ant-card {
-  transition: transform var(--motion-base) var(--ease-out-expo),
-              box-shadow var(--motion-base) var(--ease-out-expo);
+  transition: background-color var(--motion-base) ease,
+              border-color var(--motion-base) ease;
 }
 
 .panel-hover {
-  transition: transform var(--motion-base) var(--ease-out-expo),
-              box-shadow var(--motion-base) var(--ease-out-expo);
+  transition: background-color var(--motion-base) ease,
+              border-color var(--motion-base) ease;
 }
 
 .panel-hover:hover {
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-diffusion);
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
 }
 
-/* ---------- Liquid Glass 折射边缘 (1px 内高光) ---------- */
-.glass-refract {
-  box-shadow: var(--edge-highlight), var(--shadow-diffusion);
-}
-
-/* ---------- 交错入场 (Stagger): 视图切换级联浮现 ---------- */
+/* ============================================================
+   交错入场 (Stagger)
+   ============================================================ */
 @keyframes rise-in {
   from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: translateY(0); }
@@ -466,7 +436,19 @@ body, .ant-layout, .ant-layout-header, .ant-layout-sider, .ant-layout-content,
 
 .stagger-in {
   animation: rise-in var(--motion-slow) var(--ease-out-expo) both;
-  animation-delay: calc(var(--stagger, 0) * 55ms);
+  animation-delay: calc(var(--stagger, 0) * 40ms);
+}
+
+/* ---------- 视图切换入场 (App.tsx 的 Content 挂 key={view} 触发) ----------
+   换视图时内容区整体淡入上浮一次 —— 让"切换"有到达感, 而不是硬切。
+   纪律同 stagger-in: 只动 transform/opacity, 320ms 一次, 无循环。 */
+@keyframes view-enter {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.view-enter {
+  animation: view-enter var(--motion-slow) var(--ease-out-expo) both;
 }
 
 /* ---------- 永续微动效: 在线状态呼吸点 ---------- */
@@ -480,15 +462,171 @@ body, .ant-layout, .ant-layout-header, .ant-layout-sider, .ant-layout-content,
 }
 
 /* ============================================================
+   状态辉光环 (仅 4 个允许位置)
+   ------------------------------------------------------------
+   这是全站唯一允许"发光"的地方。它们是紧环 (3px spread),
+   不是霓虹晕 —— 状态灯的语义, 不是装饰。
+   ============================================================ */
+.status-ring-live    { box-shadow: var(--glow-live); }
+.status-ring-running { box-shadow: var(--glow-running); }
+.status-ring-pending { box-shadow: var(--glow-pending); }
+.status-ring-danger  { box-shadow: var(--glow-danger); }
+
+/* ============================================================
+   员工工作状态动态反馈
+   ------------------------------------------------------------
+   busy = 头像外圈脉冲波(状态编码, 属"允许辉光"的在线灯语义)
+   只动 transform/opacity, 波纹自己淡出, 不依赖父级重渲染。
+   ============================================================ */
+@keyframes avatar-pulse {
+  0%   { opacity: 0.85; transform: scale(0.94); }
+  70%  { opacity: 0;    transform: scale(1.16); }
+  100% { opacity: 0;    transform: scale(1.16); }
+}
+
+.avatar-pulse {
+  animation: avatar-pulse 2.2s var(--ease-out-expo) infinite;
+  pointer-events: none;
+}
+
+/* ---------- TopBar 右上角用户菜单触发器 ---------- */
+.user-menu-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+  padding: 3px 10px 3px 3px;
+  cursor: pointer;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-base);
+  transition: background-color var(--motion-fast) ease,
+              border-color var(--motion-fast) ease;
+}
+.user-menu-trigger:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-default);
+  color: var(--text-primary);
+}
+.user-menu-trigger:active {
+  transform: translateY(1px) scale(0.98);
+}
+
+/* ============================================================
+   派单/转交流动条 (DispatchStrip — 思考面板"谁把活交给了谁")
+   ------------------------------------------------------------
+   from 卡片 ─ 流动点 ─ to 卡片: 转交动作一眼可见。
+   纪律同 avatar-pulse: 只动 transform/opacity;
+   reduced-motion 下卡片完整可见、点静止半透明。
+   ============================================================ */
+@keyframes dispatch-march {
+  0%   { opacity: 0;    transform: translateX(-4px); }
+  30%  { opacity: 1;    transform: translateX(6px); }
+  100% { opacity: 0;    transform: translateX(16px); }
+}
+
+@keyframes dispatch-card-in {
+  from { opacity: 0;    transform: translateX(-8px); }
+  to   { opacity: 1;    transform: translateX(0); }
+}
+
+.dispatch-strip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.dispatch-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  background: var(--bg-subtle);
+  font-size: var(--text-xs);
+  color: var(--text-primary);
+  white-space: nowrap;
+  min-width: 0;
+  animation: dispatch-card-in var(--motion-slow) var(--ease-spring) both;
+}
+/* to 卡片错峰入场: "接棒"的时序感 */
+.dispatch-card-to {
+  animation-delay: 140ms;
+}
+
+.dispatch-flow {
+  position: relative;
+  width: 34px;
+  height: 2px;
+  flex-shrink: 0;
+  background: var(--border-strong);
+  border-radius: var(--radius-full);
+}
+.dispatch-flow span {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 5px;
+  height: 5px;
+  margin-top: -2.5px;
+  border-radius: 50%;
+  background: var(--brand-text);
+  opacity: 0;
+  animation: dispatch-march 1.3s var(--ease-out-expo) infinite;
+}
+.dispatch-flow span:nth-child(2) { animation-delay: 280ms; }
+.dispatch-flow span:nth-child(3) { animation-delay: 560ms; }
+
+/* ============================================================
+   员工工作台的 Tabs 高度链
+   ------------------------------------------------------------
+   ⭐ 为什么必须显式建这条 flex 链:
+     antd 的 Tabs 根节点默认不是 flex 列, 它的内容区高度由内容决定。
+     于是"对话" tab 里的 ChatWindow 写 `height: 100%` 时, 父高度不確定
+     —— 百分比高度依赖父级, 父级又由内容算出, 循环依赖, 浏览器只能按
+     内容高度解析。表现就是**输入框贴在消息下方"浮"着, 而不是钉在底部**。
+
+     修法是让每一级都"确定": 根 flex 列 + 内容区 flex:1 + min-height:0。
+     ⚠️ min-height:0 不能省 —— flex 子项默认 min-height:auto,
+        内容一多就撑破容器, 外层跟着长高, 又是同一个症状。
+
+   滚动放在内容区, 三个 tab(对话/任务/账本)共用同一套行为。
+   ============================================================ */
+.workspace-tabs,
+.workspace-tabs .ant-tabs-content-holder,
+.workspace-tabs .ant-tabs-content,
+.workspace-tabs .ant-tabs-tabpane {
+  height: 100%;
+  min-height: 0;
+}
+
+.workspace-tabs {
+  display: flex;
+  flex-direction: column;
+}
+
+.workspace-tabs .ant-tabs-content-holder {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+/* ============================================================
    Agent 链路带 (Trace Rail) — 签名元素
    ============================================================
    每条 AI 回答头部的一条单行拓扑轨道, 把"这个答案经过了哪些环节"
    摊开给人看。展开后承载决策详情 + 引用来源。
 
    为什么节点用圆点+连线而不是编号圆圈:
-   后端 STEP_INFO 的 11 个节点按**实际执行路径动态出现**
-   (answer_fusion 不一定跑, diagnostic_gate 只在 HITL 出现)。
-   圆点链让"这一轮实际走了哪些"一眼可见; 编号圆圈暗示固定完整流程, 反而误导。
+   后端 STEP_INFO 的节点按**实际执行路径动态出现**。
+   圆点链让"这一轮实际走了哪些"一眼可见; 编号圆圈暗示固定完整
+   流程, 反而误导。
 
    为什么实时态用节点脉冲而不是骨架屏:
    链路带本身就是进度指示器, 再叠 spinner 是双重表达。
@@ -530,46 +668,49 @@ body, .ant-layout, .ant-layout-header, .ant-layout-sider, .ant-layout-content,
 :focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
-  border-radius: var(--radius-sm, 4px);
+  border-radius: var(--radius-sm);
 }
 
 /* ---------- reduced-motion: 一律静止 (保留 opacity) ---------- */
 @media (prefers-reduced-motion: reduce) {
   .stagger-in,
   .status-dot-live,
+  .avatar-pulse,
   .shimmer-brand,
   .rail-node-active,
   .rail-expanded,
+  .view-enter,
   .ant-avatar {
     animation: none !important;
   }
-  .ant-btn:not(.ant-btn-text):not(.ant-btn-link):active,
-  .panel-hover:hover,
-  .ant-card:hover {
-    transform: none;
+  .stagger-in,
+  .rail-expanded,
+  .view-enter {
+    opacity: 1;
   }
   .stagger-in,
   .rail-expanded {
     opacity: 1;
   }
+  /* 派单/转交条: 静止时卡片完整可见, 流动点收敛为半透明静态点 */
+  .dispatch-card {
+    animation: none;
+  }
+  .dispatch-flow span {
+    animation: none;
+    opacity: 0.6;
+  }
+  /* 脉冲波静态时必须是"看不见"而不是"常亮" —— 它只是动画的副产品 */
+  .avatar-pulse {
+    opacity: 0;
+  }
+  /* 噪点是静态的, 但仍降一档以免与 reduced-motion 意图冲突 */
+  body::after { opacity: 0.01; }
 }
 
-/* ---------- 品牌化: 品牌渐变 / 引用溯源 / 精修细节 ---------- */
-
-:root,
-[data-theme="light"] {
-  --brand-gradient: linear-gradient(135deg, #3B82F6 0%, #6366F1 100%);
-  --brand-gradient-hover: linear-gradient(135deg, #2563EB 0%, #4F46E5 100%);
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 16px rgba(0, 0, 0, 0.04);
-}
-
-[data-theme="dark"] {
-  --brand-gradient: linear-gradient(135deg, #3B82F6 0%, #6366F1 100%);
-  --brand-gradient-hover: linear-gradient(135deg, #60A5FA 0%, #818CF8 100%);
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 16px rgba(0, 0, 0, 0.3);
-}
-
-/* ---------- 引用溯源面板 ---------- */
+/* ============================================================
+   引用溯源面板
+   ============================================================ */
 .sources-panel {
   animation: rise-in var(--motion-base) var(--ease-out-expo) both;
 }
@@ -587,27 +728,12 @@ body, .ant-layout, .ant-layout-header, .ant-layout-sider, .ant-layout-content,
   background: var(--bg-hover);
 }
 
-/* ---------- 品牌渐变点缀 (主操作 / 头像, 全页克制使用) ---------- */
-.ant-avatar[style*="var(--brand)"],
-.ant-avatar[style*="var(--brand) "],
-.avatar-brand-gradient {
-  background: var(--brand-gradient) !important;
-}
-
-/* ---------- 玻璃拟态精修 (折射边缘统一) ---------- */
-.glass-panel {
-  background: var(--bg-glass);
-  backdrop-filter: blur(12px) saturate(1.2);
-  -webkit-backdrop-filter: blur(12px) saturate(1.2);
-  box-shadow: var(--edge-highlight), var(--shadow-card);
-}
-
 /* ---------- 空态欢迎页 ---------- */
 .ant-x-welcome {
-  animation: rise-in 0.35s var(--ease-out-expo) both;
+  animation: rise-in var(--motion-base) var(--ease-out-expo) both;
 }
 
-/* ---------- 骨架屏 shimmer (蓝紫渐变, 品牌化) ---------- */
+/* ---------- 骨架屏 shimmer ---------- */
 @keyframes shimmer-brand {
   0% { background-position: -400px 0; }
   100% { background-position: 400px 0; }
@@ -624,10 +750,25 @@ body, .ant-layout, .ant-layout-header, .ant-layout-sider, .ant-layout-content,
   animation: rise-in var(--motion-slow) var(--ease-out-expo) both;
 }
 .kpi-row > .ant-col:nth-child(1) .kpi-card { animation-delay: 0ms; }
-.kpi-row > .ant-col:nth-child(2) .kpi-card { animation-delay: 55ms; }
-.kpi-row > .ant-col:nth-child(3) .kpi-card { animation-delay: 110ms; }
-.kpi-row > .ant-col:nth-child(4) .kpi-card { animation-delay: 165ms; }
+.kpi-row > .ant-col:nth-child(2) .kpi-card { animation-delay: 40ms; }
+.kpi-row > .ant-col:nth-child(3) .kpi-card { animation-delay: 80ms; }
+.kpi-row > .ant-col:nth-child(4) .kpi-card { animation-delay: 120ms; }
 
 @media (prefers-reduced-motion: reduce) {
   .kpi-row .kpi-card { animation: none !important; opacity: 1; }
+}
+
+/* ============================================================
+   引用来源跳转落地高亮 (DocumentManager)
+   ------------------------------------------------------------
+   ⚠️ 这段原本住在 src/styles/main.css, 但那个文件从未被 import,
+      所以这段样式**一直没有生效**。现迁入本文件真正生效。
+      表格行很矮, 只滚动不高亮的话用户看不出定位到哪一行。
+   ============================================================ */
+.doc-table-row.doc-row-highlight > td {
+  background: var(--brand-soft) !important;
+  transition: background var(--motion-base) ease;
+}
+.doc-table-row.doc-row-highlight > td:first-child {
+  box-shadow: inset 3px 0 0 var(--brand);
 }
