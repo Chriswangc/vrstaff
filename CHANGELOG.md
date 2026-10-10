@@ -802,3 +802,44 @@ Markdown / TXT）与五个业务域（IT / 财务 / 人力 / 安全）。生成�
 
 顺带确认上层接线完好：`permitted_doc_ids` 是关键字必填（漏传即 TypeError），
 向量路另有业务层二次校验（`graph_rag.py:264`），属纵深防御。
+
+### 权限隔离真实用户 E2E（2026-10-10 续）
+
+`test_confidential_doc_not_retrievable_by_viewer`：造一份 internal 文档，
+三个**真实用户**各检索一次 —— admin 搜得到 / editor 搜得到 /
+**viewer 搜不到**。
+
+**为什么这条比"过滤能不能命中"更重要**：两个方向后果完全不对称。
+过滤命中失败（fail closed）→ 谁都搜不到 → **可见的故障**，会有人报；
+过滤放行（fail open）→ 别人看到机密内容 → **完全无感**，没有人会报。
+只有第二端值得用真实用户路径守住，也恰好是纯函数测试最容易漏的
+（`check_document_permission` 返回 False 是绿的，能不能**真的**不落到
+向量结果里，只有走完「算白名单 → 下推 Milvus → BM25 兜底 → 业务层二次
+校验」才有答案）。
+
+**⚠️ 中途踩到的假阳性（比测试本身更值得记）**
+
+第一次跑红报的是 `⚠️ viewer 搜到了 internal 文档 —— 权限泄漏`。看着是
+重大安全缺陷，真因是**测试自己改错了库**：
+
+```
+pytest 进程 : 读 backend/.env           → D:/vrstaff-data/...（生产库）
+E2E 子进程  : conftest 注入 SQLITE_PATH → pytest 临时目录
+```
+
+测试里 `sqlite3.connect(app.config.settings.SQLITE_PATH)` 改的是**生产库**，
+那里没有刚上传的文档 → 密级没改成 → 后端看到的仍是 `public` → viewer
+"有权看到"完全正确 → 测试红了。
+
+**是前置条件守卫救的**（改完立刻回读断言 `security_level == "internal"`）。
+改用真实 API `PUT /api/documents/{id}/permissions` 后通过。
+
+两条教训：① **跨进程测试绝不能用 `settings.XXX_PATH` 直连**，那是本进程的
+配置，与被测子进程注入的值可能不同；② **前置条件断言不是"多余的严谨"**，
+它是区分「产品坏了」与「测试没造出场景」的唯一手段。
+
+顺带修了定位探针 `probe_permission_leak.py`：它自己踩过一个坑 ——
+角色键是 `viewer`/`editor`/`admin`（**不带 `role_` 前缀**），写成
+`role_viewer` 会拿到空权限集，于是连 public 都判无权，看起来像"全员泄漏"。
+
+**验证**：在环档 5/5 全绿（160s，含本条新增用例）。
