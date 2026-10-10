@@ -78,6 +78,12 @@ frontend/e2e/.auth-state.json
 .zcode/
 .zcodeignore
 
+# 一次性探针文件(`_*_probe.py`): 用完即弃, 但删不掉的环境下别让它入库。
+# ⚠️ 曾经的教训: 守卫测试的变异验证脚本一度用 `_tmp_bypass_probe.py` 验证
+#   "出口守卫能不能抓到 scripts 下的旁路", 验证完该文件应当删除 —— 而删除
+#   在受限环境里未必可行。显式排除比"指望自己记得删"可靠。
+/backend/scripts/dev/_*probe.py
+
 # ----- 数据 / 模型(大文件不入库) -----
 # ⚠️ 不要**整目录** ignore backend/data/: 它同时装着两类东西
 #

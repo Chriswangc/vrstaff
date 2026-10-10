@@ -28,6 +28,8 @@ import re
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
 APP_DIR = Path(__file__).resolve().parent.parent.parent / "app"
@@ -240,3 +242,51 @@ class TestGuardIsNotVacuous:
             assert re.search(rf"^(async )?def {fn}\b", src, re.M), (
                 f"mcp_client 里找不到 {fn} 的定义 —— 守卫的函数名清单可能已过期"
             )
+
+    def test_scripts_outside_app_cannot_silently_bypass_the_bus(self):
+        """⭐ `scripts/` 不在 `_iter_app_sources()` 的扫描范围内 —— 这是**有意的**
+        (脚本不是运行时路径), 但也意味着"脚本里没有旁路"目前是**巧合**而非约束。
+
+        实测(2026-10-10): `scripts/dev/` 下确实没有任何传输层调用。但守卫看不到
+        这个事实 —— 将来有人写一个"临时调试脚本"直接调 `call_mcp_tool`, 它会
+        绕过风险分级/审批/审计, 而所有出口守卫**照样全绿**。
+
+        所以这里把它变成显式约束: 脚本里出现传输层调用 = 必须在同文件声明豁免,
+        且豁免要有理由。这样"脚本没有旁路"从运气变成纪律。
+        """
+        scripts_dir = APP_DIR.parent / "scripts"
+        if not scripts_dir.exists():
+            pytest.skip("scripts/ 不存在")
+
+        offenders = []
+        for path in sorted(scripts_dir.rglob("*.py")):
+            rel = path.relative_to(scripts_dir)
+            if rel.parts and rel.parts[0] == "__pycache__":
+                continue
+            raw = path.read_text(encoding="utf-8")
+            try:
+                tree = ast.parse(raw)
+            except SyntaxError:
+                continue
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+                name = (
+                    node.func.id
+                    if isinstance(node.func, ast.Name)
+                    else getattr(node.func, "attr", "")
+                )
+                if name not in TRANSPORT_FNS:
+                    continue
+                src = ast.get_source_segment(raw, node) or ""
+                # 同文件里有显式豁免声明则放行(且必须有理由)
+                if "# guardrail: demo-script-bypass" in raw:
+                    continue
+                offenders.append(f"{rel.as_posix()}:{node.lineno}  {src.strip()[:60]}")
+
+        assert not offenders, (
+            f"scripts/ 下直接调了 MCP 传输层, 绕开了 ActionBus 的风险闸/审批/审计:\n  "
+            + "\n  ".join(offenders)
+            + "\n若是演示脚本, 请在该文件加一行 `# guardrail: demo-script-bypass` "
+              "并说明理由 —— 让这个例外是显式的, 而不是悄悄存在。"
+        )
