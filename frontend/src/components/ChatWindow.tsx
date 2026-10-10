@@ -1,12 +1,18 @@
 /**
- * ChatWindow.tsx — 对话主区域 (经典左右头像 · AI 宽文档式回答 · 操作按钮)
+ * ChatWindow.tsx — 对话主区域 (AntD X Bubble.List 外壳 · AI 宽文档式回答)
  *
- * v4 重构要点:
- *   - 头像布局: AI 头像居左 / 用户头像居右, 与内容并排 (经典 IM 结构)
- *   - AI 回答: 去气泡去卡片, 宽文档式排版 (markdown-body 结构化, 占满对话栏宽)
- *   - 用户消息: 保留浅色卡片右对齐
- *   - AI 回答底部: 操作按钮行 (复制 / 重新生成 / 点赞 / 点踩) + 免责声明
- *   - 思考过程: AI 内容上方独立折叠区, 与正文对齐
+ * v5 重构要点 (SPEC antd-x-restyle-spec Phase 4, D4 边界):
+ *   - 消息列表迁回 `Bubble.List` 组件外壳: placement / variant / avatar /
+ *     header / footer 槽位全部走 X 组件, roles 按角色配置一次, items 只喂数据
+ *   - ⚠️ **typing 禁用**: 我们有自己的 rAF streamBuffer (stores/streamBuffer.ts),
+ *     开 Bubble typing = 双打字机; 且实测 1.6.1 Bubble.js:79 的 typing 样式类
+ *     条件是 `isTyping && !loading && !messageRender && !customSuffix` ——
+ *     带 messageRender 时样式类不生效但 useTypedEffect 照跑 (双重缓冲)。
+ *   - 自建行为零损失 (D4 不许动清单): 滚动容器 + 可控钉底 (<60px 判定)、
+ *     rAF streamBuffer、MemoMarkdown、用户消息编辑卡片、停止/截断重发/反馈
+ *   - AI = borderless 保持透明底宽文档; 用户 = filled 保持浅色卡
+ *   - header 槽: 员工动态条 / 转交动画 / TraceRail (签名元素, 自建保留)
+ *   - footer 槽: MessageActions (复制/重发/反馈) / 编辑入口
  */
 
 import { useRef, useEffect, useMemo, useState, useCallback, memo } from 'react'
@@ -14,9 +20,13 @@ import {
   Welcome,
   Sender,
   Prompts,
+  Bubble,
   type PromptsProps,
 } from '@ant-design/x'
-import { Avatar, Space, Tag, Button, Tooltip, Input, message } from 'antd'
+// BubbleDataType / RolesType 未从包根 re-export, 从模块路径取
+// (1.6.1 的 index.d.ts 只导出 BubbleProps)
+import type { BubbleDataType, RolesType } from '@ant-design/x/es/bubble/BubbleList'
+import { Avatar, Space, Button, Tooltip, Input, App as AntApp } from 'antd'
 import { XMarkdown } from '@ant-design/x-markdown'
 import {
   UserOutlined,
@@ -31,6 +41,8 @@ import {
   EditOutlined,
   LinkOutlined,
   ExportOutlined,
+  ExclamationCircleOutlined,
+  InfoCircleOutlined,
 } from '@ant-design/icons'
 import { useConversationStore, type Message } from '../stores/conversation'
 import { useChatStore, type ThinkingStep, type SourceItem } from '../stores/chat'
@@ -38,6 +50,10 @@ import { useNavigationStore } from '../stores/navigation'
 import { useProfileStore } from '../stores/profile'
 import { useWorkforceStore } from '../stores/workforce'
 import { resolveEmptyState } from './chatEmptyState'
+import SemanticTag from './SemanticTag'
+import { WelcomeGlyph } from './BrandMark'
+import CodeBlock from './CodeBlock'
+import { relevanceTone } from '../theme/semantic'
 import { submitFeedback } from '../api/chat'
 import { ThinkingProcess } from './ThinkingProcess'
 import TraceRail from './TraceRail'
@@ -50,12 +66,6 @@ import { TransferHandoff } from './TransferHandoff'
 //   重新加本地兜底常量 = 把刚消灭的第二真相源请回来：后端换域后界面仍在
 //   说旧领域的话，而接口一切正常、没有任何报错。
 //   取不到就不渲染（见下方空态分支）—— 少一块引导比说错话好。
-
-// ⚠️ 原来这里还有 INTENT_LABEL / INTENT_COLOR 两张意图映射表, 供消息上方的
-//   彩色 <Tag> 使用。那块已被 TraceRail 接管 —— 它的弱化 tint 直接读
-//   tokens.css 的语义色, 不再需要一张组件本地的颜色表。
-//   留着它们等于留一份"意图→颜色"的第二真相源: 后端加一个 intent,
-//   这张表不会跟着更新, 颜色就会静默落到 default。
 
 // 检索来源的技术标签 → 用户可读名称。
 // ⚠️ 之前直接把后端的 "bm25"/"doc"/"graph" 原样显示, 用户看到的是
@@ -74,8 +84,7 @@ const SOURCE_LABEL: Record<string, string> = {
 //   却无人读取 —— 两处真相源各说各话。现已统一到 token, 改宽度只改一处。
 const LAYOUT = {
   avatarSize: 32,
-  avatarGap: 12,           // 头像与内容的间距
-  messageGap: 28,          // 消息之间的垂直呼吸
+  messageGap: 28,          // 消息之间的垂直呼吸 (Bubble.List 的 gap)
   chatMaxWidth: 'var(--chat-max-width)', // 主区域总宽
   contentMaxWidth: 920,    // AI 宽文档内容最大宽 (去气泡后放大)
   userMaxWidth: 720,       // 用户消息卡片最大宽
@@ -83,7 +92,88 @@ const LAYOUT = {
 }
 
 // ============================================================
-// AI 回答底部操作按钮 (复制 / 重新生成 / 点赞 / 点踩)
+// Bubble roles — 按角色配置一次, items 只喂数据 (D4)
+// ============================================================
+// ⚠️ roles 是模块级常量: messageRender 的函数引用稳定, Bubble 内部的
+//   useMemo 不会因身份变化反复重建。样式全走 token (语义色见 theme/semantic.ts)。
+
+// AI: borderless = 透明底宽文档式 (与自绘时代的视觉一致)
+const AI_CONTENT_STYLE = {
+  padding: 0,
+  background: 'transparent',
+  maxWidth: LAYOUT.contentMaxWidth,
+}
+
+// 用户: filled + 受控样式 = 浅色卡 (品牌弱底 + 发丝边)
+const USER_CONTENT_STYLE = {
+  background: 'var(--brand-soft)',
+  border: '1px solid var(--brand-soft-hover)',
+  borderRadius: LAYOUT.borderRadius,
+  padding: '12px 16px',
+  color: 'var(--text-primary)',
+  fontSize: 'var(--text-md)',
+  lineHeight: 1.6,
+  wordBreak: 'break-word' as const,
+  maxWidth: LAYOUT.userMaxWidth,
+}
+
+// 编辑中的用户消息卡片: 底色换成中性表面 (与编辑态语义一致)
+const USER_EDITING_CONTENT_STYLE = {
+  ...USER_CONTENT_STYLE,
+  background: 'var(--bg-subtle)',
+  padding: 10,
+}
+
+const BUBBLE_ROLES: RolesType = {
+  ai: {
+    placement: 'start',
+    // ⚠️ typing 必须禁用 (见文件头注释) —— 这里**没有** typing prop 是刻意的
+    variant: 'borderless',
+    avatar: (
+      <Avatar
+        size={LAYOUT.avatarSize}
+        style={{
+          background: 'var(--brand)',
+          /* 实心品牌面上的字色走全站唯一 off-white (与 main.tsx 的
+             colorTextLightSolid=#F5F5F5 同源), 不用纯白 #fff */
+          color: 'var(--text-primary)',
+          flexShrink: 0,
+        }}
+        icon={<RobotOutlined />}
+      />
+    ),
+    messageRender: (content: unknown) => <MemoMarkdown content={String(content ?? '')} />,
+    styles: {
+      content: AI_CONTENT_STYLE,
+      // header/footer 与内容同宽 (TraceRail / MessageActions 不铺满整行)
+      header: { marginBottom: 0, maxWidth: LAYOUT.contentMaxWidth },
+      footer: { marginTop: 0, maxWidth: LAYOUT.contentMaxWidth },
+    },
+  },
+  user: {
+    placement: 'end',
+    variant: 'filled',
+    avatar: (
+      <Avatar
+        size={LAYOUT.avatarSize}
+        style={{
+          background: 'var(--bg-active)',
+          color: 'var(--text-secondary)',
+          flexShrink: 0,
+        }}
+        icon={<UserOutlined />}
+      />
+    ),
+    styles: {
+      content: USER_CONTENT_STYLE,
+      // 编辑入口行贴近卡片 (Bubble footer 默认 marginTop 12 太空)
+      footer: { marginTop: 4 },
+    },
+  },
+}
+
+// ============================================================
+// AI 回答底部操作按钮 (复制 / 重新生成 / 点赞 / 点踩) — Bubble footer 槽
 // ============================================================
 function MessageActions({
   msg,
@@ -94,6 +184,9 @@ function MessageActions({
   isLast: boolean
   onRegenerate: () => void
 }) {
+  // ⭐ message 必须从上下文取: 静态 import 的 message 不挂 AntApp 主题/层级
+  //   上下文 (全站唯一一个不走的, SPEC Phase 5-5)
+  const { message } = AntApp.useApp()
   const [feedback, setFeedback] = useState<'up' | 'down' | null>(null)
   const [copied, setCopied] = useState(false)
 
@@ -284,12 +377,12 @@ function SourcesPanel({ sources }: { sources: SourceItem[] }) {
                 {SOURCE_LABEL[s.source] ?? s.source}
               </span>
             )}
-            <Tag
-              color={s.score >= 0.6 ? 'green' : s.score > 0 ? 'orange' : 'default'}
+            <SemanticTag
+              tone={relevanceTone(s.score)}
               style={{ margin: '0 0 0 auto', fontSize: 10, lineHeight: '16px', padding: '0 6px', flexShrink: 0 }}
             >
               {s.score > 0 ? `相关度 ${s.score.toFixed(2)}` : '来源'}
-            </Tag>
+            </SemanticTag>
           </div>
         )
       })}
@@ -304,18 +397,19 @@ const EMPTY_MESSAGES: Message[] = []
 
 // memo 化的 Markdown 块 (Phase 5 性能): 流式时只有最后一条消息变化,
 // memo 让历史消息的 markdown 跳过重渲染 (每 token 全列表重渲染的根治)
+// ⭐ 在 Bubble.List 下同样承重: roles.messageRender 每 tick 都会生成新的
+//   MemoMarkdown element, React.memo 靠 content 不变跳过 XMarkdown 重解析。
 const MemoMarkdown = memo(function MemoMarkdown({ content }: { content: string }) {
   return (
     <div className="markdown-body" style={{ color: 'var(--text-primary)' }}>
-      <XMarkdown>{String(content ?? '')}</XMarkdown>
+      {/* 自定义 pre: 代码块复制按钮 (规范「反馈｜结果展示」), 见 CodeBlock.tsx */}
+      <XMarkdown components={{ pre: CodeBlock }}>{String(content ?? '')}</XMarkdown>
     </div>
   )
 })
 
 // ============================================================
-// 单条消息行 — 经典左右头像布局
-// AI:    [头像] [宽文档内容 + 操作按钮]
-// 用户:                    [浅色卡片] [头像]
+// 主组件 — Bubble.List 外壳 + 自建滚动/钉底/缓冲 (D4 边界)
 // ============================================================
 export default function ChatWindow({ employeeId }: { employeeId?: string }) {
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -326,8 +420,7 @@ export default function ChatWindow({ employeeId }: { employeeId?: string }) {
   //
   //   原来写的是 `useConversationStore()` —— 无 selector, 等于订阅**全部**
   //   state, 于是任何字段变化都让本组件重渲染。流式期间 appendToLastMessage
-  //   每来一个 token 就 set 一次 → 每 token 重渲染整棵消息树, 且每次都要
-  //   重跑 messages.map(renderMessageRow)。
+  //   每来一个 token 就 set 一次 → 每 token 重渲染整棵消息树。
   //
   //   ⚠️ 这条订阅能生效的前提是 appendToLastMessage 用**不可变更新**
   //   (新 messages 数组), 而不是原地 push —— 原地改的话 selector 返回的
@@ -340,9 +433,8 @@ export default function ChatWindow({ employeeId }: { employeeId?: string }) {
 
   // ⚠️ 与上面同一条纪律, 当时漏掉了这一处:
   //   `useChatStore()` 无 selector = 订阅**全部** state。流式期间
-  //   thinkingSteps 每来一个 step 就变一次, 于是本组件被整棵重渲染
-  //   (renderMessageRow 全量重跑)。逐字段订阅后, 只有真正用到的
-  //   字段变化才会触发重渲染。
+  //   thinkingSteps 每来一个 step 就变一次, 于是本组件被整棵重渲染。
+  //   逐字段订阅后, 只有真正用到的字段变化才会触发重渲染。
   const isStreaming = useChatStore((s) => s.isStreaming)
   const thinkingSteps = useChatStore((s) => s.thinkingSteps)
   // ⭐ 动态单行"正在思考" — 节点刚开始跑时出现, 跑完由 step 事件清空
@@ -352,6 +444,10 @@ export default function ChatWindow({ employeeId }: { employeeId?: string }) {
   // ⭐ 转人工状态 (后端 safety 触发时下发) — 存在时用转交卡片替代常规角色展示,
   //   避免出现"角色显示知识管家、正文却说已转交"的错位
   const transfer = useChatStore((s) => s.transfer)
+  // ⭐ 异常/终止态 (规范「确认｜生成过程」: 失败醒目不刺激 + 重试;
+  //   终止后保留已生成内容并清晰提示当前状态) — 驱动底部状态横幅
+  const chatError = useChatStore((s) => s.error)
+  const stopNotice = useChatStore((s) => s.stopNotice)
   // 动作是稳定引用, 用 getState() 按需取, 不必订阅 (见 handleSend 的注释)
   const stopGeneration = useChatStore((s) => s.stopGeneration)
 
@@ -364,9 +460,7 @@ export default function ChatWindow({ employeeId }: { employeeId?: string }) {
   // ⭐ 员工工作台的空态必须说**这位员工**的话, 不能沿用 IT 域的领域文案。
   //   否则打开「财务专员」的对话框, 欢迎语写着"知识查询 · 业务流程 ·
   //   故障排查", 推荐词是"支付网关有哪些核心功能?" —— 与用户报的
-  //   "问她能干什么, 她答我是企业内部知识库助手" 是同一个形态:
-  //   通用人设盖住了岗位身份。员工身份既然已经传进来了(见 employeeId),
-  //   空态就没什么理由再假装这是个通用问答框。
+  //   "问她能干什么, 她答我是企业内部知识库助手" 是同一个形态。
   const employee = useWorkforceStore(
     useCallback((s) => (employeeId ? s.employees.find((e) => e.employee_id === employeeId) : undefined), [employeeId]),
   )
@@ -428,6 +522,19 @@ export default function ChatWindow({ employeeId }: { employeeId?: string }) {
     void useChatStore.getState().sendMessage(newContent.trim(), { employeeId })
   }
 
+  // 状态横幅的"重新生成": 找引发本轮的最后一条用户消息, 截断重发
+  // (与 handleRegenerate 同一截断语义, 但入口是横幅而不是消息按钮)
+  const handleRetryFromBanner = () => {
+    if (isStreaming) return
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].role === 'user') {
+        useConversationStore.getState().truncateFrom(messages[i].id)
+        void useChatStore.getState().sendMessage(messages[i].content, { employeeId })
+        return
+      }
+    }
+  }
+
   const FOLLOW_UP_PROMPTS: PromptsProps['items'] = useMemo(() => {
     if (!lastContent || isStreaming) return []
     return [
@@ -437,202 +544,145 @@ export default function ChatWindow({ employeeId }: { employeeId?: string }) {
     ]
   }, [lastContent, isStreaming])
 
-  // AI 宽文档渲染 (XMarkdown 流式, 无气泡无卡片)
-  const renderMessageRow = (msg: Message, isLast: boolean) => {
-    const isUser = msg.role === 'user'
-    const intentFromStep = thinkingSteps[0]?.data?.intent as string | undefined
-  // ⭐ 意图中文名由**后端下发**（DomainProfile → chat.py → SSE step.data），
-  //   链路带与思考徽标读同一个值。此前两处各查自己的 INTENT_LABEL 表，
-  //   而它们对 troubleshoot 给出不同中文（"排障" / "故障排查"）——
-  //   同一屏上两个面板对同一个意图显示不同名字。
+  // ============================================================
+  // Bubble.List items — 数据映射 (D4: items 只喂数据, 外壳在 roles)
+  // ============================================================
+  // 链路带是**常驻**的 (不是"思考时才出现"): 只要这一轮产生过步骤, 或正在
+  // 流式, 就显示轨道。刻意**不**排除"已有正文"。
+  const showTraceRail = thinkingSteps.length > 0 || isStreaming
+  // ⭐ 意图/标签由**后端下发**（DomainProfile → chat.py → SSE step.data）
+  const intentFromStep = thinkingSteps[0]?.data?.intent as string | undefined
   const intentLabelFromStep = thinkingSteps[0]?.data?.intent_label as string | undefined
-    // ⭐ 链路带是**常驻**的 (不是"思考时才出现") ——
-    //   它承载的不只是"正在想什么", 还有"这个答案已经经过了哪些环节",
-    //   那部分信息在生成结束后依然有价值。所以条件比旧的 showThinking 宽:
-    //   只要这一轮产生过步骤, 或正在流式, 就显示轨道。
-    //   刻意**不**排除"已有正文": 回答写完了, 链路带恰恰是用户最想回看的东西。
-    const showTraceRail = thinkingSteps.length > 0 || isStreaming
 
-    const avatar = (
-      <Avatar
-        size={LAYOUT.avatarSize}
-        style={{
-          background: isUser ? 'var(--bg-active)' : 'var(--brand)',
-          /* 实心品牌面上的字色走全站唯一 off-white (与 main.tsx 的
-             colorTextLightSolid=#F5F5F5 同源), 不用纯白 #fff */
-          color: isUser ? 'var(--text-secondary)' : 'var(--text-primary)',
-          flexShrink: 0,
-        }}
-        icon={isUser ? <UserOutlined /> : <RobotOutlined />}
-      />
-    )
+  const bubbleItems: BubbleDataType[] = useMemo(() => {
+    return messages.map((msg, i) => {
+      const isLast = i === messages.length - 1
 
-    // ---------- 用户消息: 右对齐 [卡片] [头像] ----------
-    if (isUser) {
-      // Phase 5: 消息编辑 — 截断该消息及其后, 以新内容重发
-      const editing = editingId === msg.id
-      return (
-        <div
-          key={msg.id}
-          style={{
-            display: 'flex',
-            justifyContent: 'flex-end',
-            alignItems: 'flex-start',
-            gap: LAYOUT.avatarGap,
-            marginBottom: LAYOUT.messageGap,
-          }}
-        >
-          <div style={{ maxWidth: LAYOUT.userMaxWidth, minWidth: 0 }}>
-            {editing ? (
-              <div
-                style={{
-                  background: 'var(--bg-subtle)',
-                  border: '1px solid var(--brand-soft-hover)',
-                  borderRadius: LAYOUT.borderRadius,
-                  padding: 10,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 8,
-                }}
-              >
-                <Input.TextArea
-                  value={editingText}
-                  onChange={(e) => setEditingText(e.target.value)}
-                  autoSize={{ minRows: 1, maxRows: 6 }}
-                  autoFocus
-                />
-                <Space size={8} style={{ justifyContent: 'flex-end' }}>
-                  <Button size="small" onClick={() => setEditingId(null)}>
-                    取消
-                  </Button>
-                  <Button
-                    size="small"
-                    type="primary"
-                    disabled={!editingText.trim()}
-                    onClick={() => {
-                      handleEditMessage(msg, editingText)
-                      setEditingId(null)
-                    }}
-                  >
-                    发送
-                  </Button>
-                </Space>
-              </div>
-            ) : (
-              <>
-                <div
-                  style={{
-                    background: 'var(--brand-soft)',
-                    border: '1px solid var(--brand-soft-hover)',
-                    borderRadius: LAYOUT.borderRadius,
-                    padding: '12px 16px',
-                    color: 'var(--text-primary)',
-                    fontSize: 14,
-                    lineHeight: 1.6,
-                    wordBreak: 'break-word',
+      // ---------- 用户消息 ----------
+      if (msg.role === 'user') {
+        const editing = editingId === msg.id
+        return {
+          key: msg.id,
+          role: 'user',
+          // 编辑中把内容换成编辑卡片, 并整体换掉 content 样式
+          // (⚠️ useListData 是浅合并: item.styles 会整体替换 role.styles,
+          //  所以这里必须带全量 content 样式, 不能只写差异)
+          content: editing ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 260 }}>
+              <Input.TextArea
+                value={editingText}
+                onChange={(e) => setEditingText(e.target.value)}
+                autoSize={{ minRows: 1, maxRows: 6 }}
+                autoFocus
+              />
+              <Space size={8} style={{ justifyContent: 'flex-end' }}>
+                <Button size="small" onClick={() => setEditingId(null)}>
+                  取消
+                </Button>
+                <Button
+                  size="small"
+                  type="primary"
+                  disabled={!editingText.trim()}
+                  onClick={() => {
+                    handleEditMessage(msg, editingText)
+                    setEditingId(null)
                   }}
                 >
-                  {msg.content}
-                </div>
-                {/* 编辑入口: 仅最后一条用户消息且非流式中 (编辑 = 截断重发) */}
-                {isLast && !isStreaming && (
-                  <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 4 }}>
-                    <Button
-                      type="text"
-                      size="small"
-                      icon={<EditOutlined />}
-                      style={{ fontSize: 11, color: 'var(--text-tertiary)', padding: '0 4px', height: 20 }}
-                      onClick={() => {
-                        setEditingId(msg.id)
-                        setEditingText(msg.content)
-                      }}
-                    >
-                      编辑
-                    </Button>
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-          {avatar}
-        </div>
-      )
-    }
+                  发送
+                </Button>
+              </Space>
+            </div>
+          ) : (
+            msg.content
+          ),
+          ...(editing ? { styles: { content: USER_EDITING_CONTENT_STYLE } } : {}),
+          // 编辑入口: 仅最后一条用户消息且非流式中 (编辑 = 截断重发)
+          ...(isLast && !isStreaming && !editing
+            ? {
+                footer: (
+                  <Button
+                    type="text"
+                    size="small"
+                    icon={<EditOutlined />}
+                    style={{ fontSize: 11, color: 'var(--text-tertiary)', padding: '0 4px', height: 20 }}
+                    onClick={() => {
+                      setEditingId(msg.id)
+                      setEditingText(msg.content)
+                    }}
+                  >
+                    编辑
+                  </Button>
+                ),
+              }
+            : {}),
+        }
+      }
 
-    // ---------- AI 消息: 左对齐 [头像] [宽文档] ----------
-    return (
-      <div
-        key={msg.id}
-        style={{
-          display: 'flex',
-          justifyContent: 'flex-start',
-          alignItems: 'flex-start',
-          gap: LAYOUT.avatarGap,
-          marginBottom: LAYOUT.messageGap,
-        }}
-      >
-        {avatar}
-        <div style={{ flex: 1, minWidth: 0, maxWidth: LAYOUT.contentMaxWidth }}>
-          {/* ⭐ 员工动态条: 受理人 / 正在调用的工具 / 动作流水 / 等审批横幅。
-              ⚠️ 必须挂 isLast —— 同 trace rail 的理由: 这些都是**本轮**的
-                 瞬时态, 挂到每条历史消息上会让整段历史都长出"等审批"。
-              ⚠️ 在链路带**之上**: 先让人看见"谁在干活、卡在哪", 再看推理细节。 */}
-          {isLast && <EmployeeActivityBar />}
-
-          {/* ⭐ 转交动画: 位于链路带之上、正文之下, 是"正在进行的状态" */}
-          {isLast && transfer && <TransferHandoff transfer={transfer} />}
-
-          {/* ⭐ Agent 链路带 (签名元素) —— 角色身份 + 拓扑 + 决策详情 + 引用来源
-              全部收进这一个常驻元素。
-              ⚠️ 两处都必须挂 isLast: renderMessageRow 对**整个会话**调用,
-                  而 steps/transfer/sources 都是全局 store 状态(只在发消息/切会话时清)。
-                  不加 isLast 的话, 一次转人工会让历史每一条 AI 消息都长出
-                  一张转交卡片 + 一整条链路, 并把整段历史的角色名抹掉。
-              ⚠️ 布局不变量: 链路带是滚动区内的**普通流元素**, 不引入
-                  sticky/absolute/transform 层 —— 否则会重新触发
-                  "输入框跟着内容弹跳" 那个 bug (见下方 flex 兄弟节点注释)。 */}
-          {isLast && !transfer && showTraceRail && (
-            <TraceRail
-              steps={thinkingSteps}
-              isStreaming={isStreaming}
-              thinkingNow={thinkingNow}
-              role={currentRole}
-              sources={sources}
-              intent={intentFromStep}
-              intentLabel={intentLabelFromStep}
-            >
-              {/* 展开态上半段: 决策详情 (意图分布 / 派单 / 门控 / 护栏) */}
-              <ThinkingProcess
+      // ---------- AI 消息 ----------
+      // header 槽 (仅最后一条): 员工动态条 → 转交动画 → 链路带。
+      // ⚠️ 这些都是**本轮**的瞬时态 (steps/transfer/sources 是全局 store 状态,
+      //   只在发消息/切会话时清), 挂到每条历史消息上会让整段历史都长出
+      //   "等审批"和转交卡片。
+      const header = isLast ? (
+        <>
+          <EmployeeActivityBar />
+          {transfer ? (
+            <TransferHandoff transfer={transfer} />
+          ) : (
+            showTraceRail && (
+              <TraceRail
                 steps={thinkingSteps}
-                mode="static"
                 isStreaming={isStreaming}
                 thinkingNow={thinkingNow}
-              />
-              {/* 展开态下半段: 引用来源 (TraceRail 负责中间的细线分隔) */}
-              <SourcesPanel sources={sources} />
-            </TraceRail>
+                role={currentRole}
+                sources={sources}
+                intent={intentFromStep}
+                intentLabel={intentLabelFromStep}
+              >
+                {/* 展开态上半段: 决策详情 (意图分布 / 派单 / 门控 / 护栏) */}
+                <ThinkingProcess
+                  steps={thinkingSteps}
+                  mode="static"
+                  isStreaming={isStreaming}
+                  thinkingNow={thinkingNow}
+                />
+                {/* 展开态下半段: 引用来源 (TraceRail 负责中间的细线分隔) */}
+                <SourcesPanel sources={sources} />
+              </TraceRail>
+            )
           )}
+        </>
+      ) : undefined
 
-          {/* 宽文档式回答: memo 化 — 流式时历史消息不重渲染 */}
-          <MemoMarkdown content={String(msg.content ?? '')} />
-
-          {/* 操作按钮: 流式结束后展示 */}
-          {msg.content && !isStreaming && (
-            <MessageActions
-              msg={msg}
-              isLast={isLast}
-              onRegenerate={() => handleRegenerate(msg)}
-            />
-          )}
-        </div>
-      </div>
-    )
-  }
+      return {
+        key: msg.id,
+        role: 'ai',
+        content: msg.content,
+        ...(header ? { header } : {}),
+        // 操作按钮: 流式结束后展示 (Bubble footer 槽)
+        ...(msg.content && !isStreaming
+          ? {
+              footer: (
+                <MessageActions
+                  msg={msg}
+                  isLast={isLast}
+                  onRegenerate={() => handleRegenerate(msg)}
+                />
+              ),
+            }
+          : {}),
+        // 空占位 (assistant 已建、token 未到): 压掉 content 的 minHeight,
+        // 否则 Bubble 会渲染一个 40px 的空气泡条
+        ...(!msg.content ? { styles: { content: { ...AI_CONTENT_STYLE, minHeight: 0 } } } : {}),
+      }
+    })
+    // ⚠️ 依赖刻意最小化: 这批状态变化必然伴随 messages/thinkingSteps 变化,
+    //   重复列入只会多跑几次 map (与旧行为一致), 不列会读到过期闭包。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [messages, editingId, editingText, isStreaming, transfer, showTraceRail, thinkingSteps, thinkingNow, currentRole, sources, intentFromStep, intentLabelFromStep])
 
   // 空状态
   // ⚠️ 与"有消息"分支保持同一套布局不变量: 滚动区与输入框是**兄弟节点**。
-  //   这里输入框虽不在滚动区里, 但整个容器是 overflow:auto 的滚动容器,
-  //   Welcome 居中块一旦高于视口, 输入框就会被一起推走 —— 同样"弹上去"。
   if (messages.length === 0) {
     return (
       <div
@@ -660,6 +710,11 @@ export default function ChatWindow({ employeeId }: { employeeId?: string }) {
               换域后继续说旧领域的话, 而接口 200 一切正常。 */}
           {welcome && (
             <div
+              // ⭐ 可观测性锚点(不是"为测试而加"): 浏览器级回归(frontend/e2e)
+              //   需要在**渲染后**断言"空态说的是这位员工的话"。此前纯函数测试
+              //   与 API E2E 都看不见这一段 —— §D 身份漂移事故正是从这里漏过去的。
+              //   命名与既有的 employee-card-* / employee-activity 保持同一族。
+              data-testid="chat-empty-welcome"
               style={{
                 flex: 1,
                 display: 'flex',
@@ -669,7 +724,7 @@ export default function ChatWindow({ employeeId }: { employeeId?: string }) {
               }}
             >
               <Welcome
-                icon="https://mdn.alipayobjects.com/huamei_iwk9zp/afts/img/A*s5sNRo5LjfQAAAAAAAAAAAAADgCCAQ/fr/original"
+                icon={<WelcomeGlyph />}
                 title={welcome.title}
                 description={welcome.description}
                 style={{ maxWidth: 560 }}
@@ -677,7 +732,10 @@ export default function ChatWindow({ employeeId }: { employeeId?: string }) {
             </div>
           )}
           {suggestions.length > 0 && (
-            <div style={{ padding: '0 24px 16px', maxWidth: LAYOUT.chatMaxWidth, margin: '0 auto', width: '100%' }}>
+            <div
+              // 同上: 浏览器级回归要能断言"推荐词来自 duties、不是别家领域"。
+              data-testid="chat-empty-suggestions"
+              style={{ padding: '0 24px 16px', maxWidth: LAYOUT.chatMaxWidth, margin: '0 auto', width: '100%' }}>
               <Prompts
                 items={suggestions}
                 onItemClick={(info) => handleSend(info.data.label as string)}
@@ -707,6 +765,7 @@ export default function ChatWindow({ employeeId }: { employeeId?: string }) {
             position: 'relative',
           }}
         >
+          {/* 渐隐遮罩 (同下方的有消息分支: color-mix 防裸 transparent 灰边) */}
           <div
             aria-hidden="true"
             style={{
@@ -717,7 +776,7 @@ export default function ChatWindow({ employeeId }: { employeeId?: string }) {
               height: 24,
               pointerEvents: 'none',
               background:
-                'linear-gradient(to bottom, rgba(10, 10, 10, 0) 0%, var(--bg-app) 100%)',
+                'linear-gradient(to bottom, color-mix(in srgb, var(--bg-app) 0%, transparent) 0%, var(--bg-app) 100%)',
             }}
           />
           <Sender
@@ -731,19 +790,10 @@ export default function ChatWindow({ employeeId }: { employeeId?: string }) {
     )
   }
 
-  // 有消息 — 宽文档列表
+  // 有消息 — Bubble.List (X 组件外壳) + 自建滚动/钉底
   // ⭐ 布局不变量: **滚动区与输入框必须是兄弟节点**, 靠 flex 分隔,
-  //   输入框放在滚动区**外面**。
-  //
-  //   原来输入框是滚动容器的最后一个子元素 + position:sticky; bottom:0。
-  //   sticky 是相对**滚动视口**计算的, 而它又是最后一个子元素 ——
-  //   于是流式输出把内容撑高时, 它的锚点不断重算, 输入框会跟着"弹上去"
-  //   再落回来。表现为: AI 正在回答, 输入框却上下跳, 正在打的字差点点错位置。
-  //
-  //   改成 flex column (flex:1 + minHeight:0 的滚动区 / flexShrink:0 的输入框) 后,
-  //   输入框根本不在滚动流里, 位置由布局一次算定, 永远钉死。
-  //   ⚠️ `minHeight: 0` 不能省: flex 子项默认 min-height:auto,
-  //   不加它滚动区不会被压缩, 内容一多就撑破容器、外层跟着长高。
+  //   输入框放在滚动区**外面** (sticky 锚点重算会让输入框"弹上去", 见
+  //   旧版注释)。滚动与钉底逻辑一行不动 —— Bubble.List 只是渲染层。
   return (
     <div
       style={{
@@ -770,9 +820,56 @@ export default function ChatWindow({ employeeId }: { employeeId?: string }) {
             padding: '24px 24px 12px',
           }}
         >
-          {messages.map((msg, i) => renderMessageRow(msg, i === messages.length - 1))}
+          {/* ⚠️ autoScroll=false: 钉底由自建的 stickToBottom (<60px 判定) 负责,
+              Bubble.List 内置 autoScroll 操作的是它自己的滚动容器, 双方叠加
+              会出现"上翻后又被拉回底"的争夺 */}
+          <Bubble.List
+            items={bubbleItems}
+            roles={BUBBLE_ROLES}
+            autoScroll={false}
+            style={{ gap: LAYOUT.messageGap, overflowY: 'visible' }}
+          />
         </div>
       </div>
+
+      {/* ⭐ 状态横幅 (规范「确认｜生成过程」异常态): 失败/终止时保留已生成内容,
+          用一条横幅说清当前状态并给重试出口 —— "醒目但不刺激":
+          错误用 danger 弱底, 停止用中性弱底 (停止不是错误, 不该染红)。
+          放在滚动区与输入框之间 (flexShrink:0 兄弟节点), 永远可见不随内容滚动。 */}
+      {!isStreaming && (chatError || stopNotice) && (
+        <div
+          role="alert"
+          data-testid="chat-status-banner"
+          style={{
+            flexShrink: 0,
+            maxWidth: LAYOUT.chatMaxWidth,
+            width: '100%',
+            margin: '0 auto',
+            padding: '8px 24px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            background: chatError
+              ? 'color-mix(in srgb, var(--danger) 10%, transparent)'
+              : 'var(--bg-subtle)',
+            borderTop: '1px solid var(--border-subtle)',
+            fontSize: 'var(--text-sm)',
+            color: 'var(--text-secondary)',
+          }}
+        >
+          {chatError ? (
+            <ExclamationCircleOutlined style={{ color: 'var(--danger)', flexShrink: 0 }} />
+          ) : (
+            <InfoCircleOutlined style={{ color: 'var(--brand-text)', flexShrink: 0 }} />
+          )}
+          <span style={{ flex: 1, minWidth: 0 }}>
+            {chatError ? `生成失败：${chatError}` : '已停止生成，已生成的内容已保留。'}
+          </span>
+          <Button size="small" icon={<RedoOutlined />} onClick={handleRetryFromBanner}>
+            重新生成
+          </Button>
+        </div>
+      )}
 
       {/* 输入框 — 固定在底部, 不参与滚动
 
@@ -797,20 +894,24 @@ export default function ChatWindow({ employeeId }: { employeeId?: string }) {
           position: 'relative',
         }}
       >
-        {/* 渐隐遮罩: 让上方滚动内容溶进输入区, 取代硬边框 */}
-        <div
-          aria-hidden="true"
-          style={{
-            position: 'absolute',
-            left: 0,
-            right: 0,
-            bottom: '100%',
-            height: 24,
-            pointerEvents: 'none',
-            background:
-              'linear-gradient(to bottom, rgba(10, 10, 10, 0) 0%, var(--bg-app) 100%)',
-          }}
-        />
+          {/* 渐隐遮罩: 让上方滚动内容溶进输入区, 取代硬边框。
+              ⚠️ 首段用 color-mix(var(--bg-app) 0%, transparent) 而不是裸
+              transparent —— 裸 transparent 是 rgba(0,0,0,0), 渐变插值
+              途经黑色会出现一圈灰边; 同色 0% 混合保证整条插值路径都在
+              画布色相上。色值唯一出处仍是 var(--bg-app)。 */}
+          <div
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              bottom: '100%',
+              height: 24,
+              pointerEvents: 'none',
+              background:
+                'linear-gradient(to bottom, color-mix(in srgb, var(--bg-app) 0%, transparent) 0%, var(--bg-app) 100%)',
+            }}
+          />
         {!isStreaming && FOLLOW_UP_PROMPTS.length > 0 && (
           <div style={{ marginBottom: 10 }}>
             <Prompts

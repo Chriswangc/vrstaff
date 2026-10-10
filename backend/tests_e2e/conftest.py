@@ -97,14 +97,61 @@ HTTP_TIMEOUT = httpx.Timeout(connect=10.0, read=600.0, write=60.0, pool=60.0)
 # marker 处理: 本目录全部测试自动带 e2e; 无 LLM key 时 llm 用例统一 skip
 # ------------------------------------------------------------
 
+#: 用 `--offline-llm` 打开: llm 用例改打**假 LLM**, 不需要真实 key,
+#: 也不产生真实 token 花费, 断言变成完全确定性 (见 E2E_LLM_MODE)。
+#: ⚠️ 值在 pytest_configure 里写入 —— addoption 阶段手上只有 Parser,
+#:    拿不到选项值 (Parser 没有 getoption; 那是 Config 的方法)。
+OFFLINE_LLM = False
+
+
+def pytest_addoption(parser):
+    """E2E 专属开关, 不进 pyproject 的共享配置。
+
+    ⚠️ 为什么不在 pyproject 里加: 共享 ini 被 L0-L5 套件共用, 在那里塞一个
+    只对 tests_e2e 有意义的选项, 等于让所有开发者都要知道 E2E 的内部开关。
+    conftest 的 addoption 只在本目录的收集期生效。
+    """
+    parser.addoption(
+        "--offline-llm",
+        action="store_true",
+        default=False,
+        help="llm 用例改打 scripts/dev/fake_llm_server.py 的假 LLM "
+        "(无需真实 key, 结果确定, 适合 CI)",
+    )
+
+
+def pytest_configure(config):
+    """在这里(而非 addoption)读值: 此时拿到的才是 Config。"""
+    global OFFLINE_LLM
+    OFFLINE_LLM = bool(config.getoption("--offline-llm", default=False))
+
+
+def llm_mode() -> str:
+    """llm 用例当前跑在哪种 LLM 上。
+
+    "real" = backend/.env 的真 key (默认, 忠实反映线上)
+    "fake" = scripts/dev/fake_llm_server.py 的 OpenAI 兼容假服务
+
+    ⭐ 做成**函数**而不是模块常量: 常量会在 addoption 之前被求值,
+    于是它永远等于 "real" —— 用例里 `if llm_mode() == "fake"` 于是成了
+    死分支, 看起来接好了, 实际从来没生效过。同类教训: "配置相关的量"
+    一律延迟到真正读的时候再算。
+
+    两种模式下**断言完全相同** —— 这是本设计的全部意义: 用例不因为
+    换了 LLM 就换掉断言, 所以真 LLM 跑出来的绿是有意义的, 假 LLM 跑
+    出来的绿同样覆盖同一条链路。
+    """
+    return "fake" if OFFLINE_LLM else "real"
+
 
 def pytest_collection_modifyitems(config, items):
     for item in items:
         item.add_marker(pytest.mark.e2e)
-    if HAS_LLM:
+    if HAS_LLM or OFFLINE_LLM:
         return
     skip = pytest.mark.skip(
-        reason="需要真实 LLM key (backend/.env 的 LLM_API_KEY / DEEPSEEK_API_KEY)"
+        reason="需要真实 LLM key (backend/.env 的 LLM_API_KEY / DEEPSEEK_API_KEY), "
+        "或加 --offline-llm 走假 LLM"
     )
     for item in items:
         if "llm" in item.keywords:
@@ -146,7 +193,30 @@ def _stop_process_tree(proc: subprocess.Popen) -> None:
 
 
 @pytest.fixture(scope="session")
-def e2e_server(tmp_path_factory):
+def fake_llm():
+    """会话期假 LLM 服务。**仅在 `--offline-llm` 下真的起**。
+
+    ⚠️ 这个 fixture 被 e2e_server 依赖, 所以它**绝不能无条件 skip**:
+    skip 会沿依赖链把 e2e_server 一起废掉, 于是**真实 LLM 档的所有用例
+    都会变成 skipped**(实测踩过: 5/5 skipped, 而 .env 里明明有 key)。
+    正确写法是"不开就交还控制权"—— 假 LLM 只在需要时才起。
+    """
+    if not OFFLINE_LLM:
+        # 真实 LLM 档: 不起假服务, 但也不能 skip (会连坐 e2e_server)
+        yield None
+        return
+    sys.path.insert(0, str(BACKEND_ROOT))
+    from scripts.dev.fake_llm_server import FakeLLMServer
+
+    server = FakeLLMServer().start()
+    try:
+        yield server
+    finally:
+        server.stop()
+
+
+@pytest.fixture(scope="session")
+def e2e_server(tmp_path_factory, fake_llm):
     """session 级: 起一个隔离配置的真实 uvicorn, 全部测试共用。
 
     返回 SimpleNamespace(base_url=..., log_path=..., proc=...)。
@@ -180,6 +250,41 @@ def e2e_server(tmp_path_factory):
         "PORT": str(port),
     }
 
+    # ⚠️ 假 LLM 覆盖必须在 **.env 之后**: e2e_server 显式 env 优先于
+    #    load_dotenv, 而 LLM_BASE_URL 在 backend/.env 里指向真供应商。
+    #    顺序反了 → --offline-llm 静默打真端点(烧 token 且不确定),
+    #    症状是"加了 --offline-llm 结果还是随机失败"。
+    if OFFLINE_LLM:
+        env.update(
+            {
+                "LLM_BASE_URL": fake_llm.base_url,
+                "LLM_API_KEY": "fake-key-offline-e2e",
+                "LLM_MODEL": "fake-llm-e2e",
+                "LLM_PROVIDER": "openai",
+                "LLM_PROTOCOL": "openai",
+                # ⭐ 关掉 MiniMax 私有参数: provider 已是 openai,
+                #    thinking/reasoning_split 只有 minimax 会带, 这里一并钉死,
+                #    避免以后换默认 provider 时 stub 收到非标准字段。
+                "LLM_THINKING": "off",
+            }
+        )
+
+    # ⭐ 关于模型预热: 在环档**刻意不开**，这是一个用实测换来的结论，
+#    不是还没做完 (2026-10-10 两条路都走过):
+#
+#    · 关预热(默认, 即上面 VRSTAFF_DISABLE_MODEL_WARMUP=1): 首次 embed
+#      落在请求路径上同步加载 bge-m3, 本机 CPU 实测 >4 分钟 —— 慢, 但**能跑完**。
+#    · 开预热: 更糟。warmup_models() **依次**加载 embed + reranker(~4.5GB),
+#      实测 E2E 后端在加载 reranker(393 权重)时**进程直接崩掉**
+#      (httpx: Server disconnected without sending a response)。
+#
+#    ⚠️ 日志证明崩溃点在 insert+flush **之后** —— 摄取其实已经完成,
+#      Milvus 里也确实写进去了(documents row_count=4)。是预热把一个
+#      已经可用的服务打死, 不是摄取有问题。
+#
+#    取舍: 在环档验「摄取 → 向量 → 检索 → 召回」这条主线, **不验精排**。
+#    要验精排需要一台内存足够的机器(GPU 或大内存)。
+
     with open(log_path, "ab") as log_file:
         proc = subprocess.Popen(
             [
@@ -206,7 +311,11 @@ def e2e_server(tmp_path_factory):
                     f"--- uvicorn 日志尾部 ---\n{tail}"
                 )
             try:
-                resp = httpx.get(f"{base_url}/api/health", timeout=3.0)
+                # ⚠️ 超时必须 > /api/health 在依赖降级时的响应时间:
+                #   health 会真实探测 Milvus, Milvus 未启动时 pymilvus gRPC
+                #   wait_for_channel_ready 要等 ~3.4s 才返回 (实测), 3.0s
+                #   客户端超时会导致永远等不到 200 → 全套 E2E 假死在启动等待。
+                resp = httpx.get(f"{base_url}/api/health", timeout=10.0)
                 if resp.status_code == 200:
                     break
             except httpx.HTTPError:

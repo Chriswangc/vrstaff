@@ -17,6 +17,17 @@ test_e2e_employees.py — 员工名册端到端（身份单一真相源回归）
    两个字段都要在且语义不串。
 3. mcp_servers 是 lifespan 注册内置 demo server 后的派生视图 ——
    无需任何测试数据准备, 启动期 INSERT OR IGNORE 天然就位。
+4. ⭐ 名册断言用**基线子集**而不是精确集合 (2026-10-10 修正):
+   上一版写死 5 元素等值断言, 2026-10-09 上线第六个员工 researcher 后
+   立刻变红 —— 而产品是对的, 测试过期了。这类"名单等值断言"在项目里
+   已经复发过一次 (写死名单 → 每次加员工都要改测试 → 下次改动的人
+   往往选择改断言而不是理解它守的到底是什么)。
+   精确集合不变量由进程内测试 backend/tests/domain/test_employee_roster.py
+   对注册表承担 (它 import 的是 app.domain.employees 真源码)。
+   E2E 这一层守的是**跨进程真实链路**下的形态不变量:
+     · 基线员工一个都不能少 (少了 = 部署/注册在真实进程里没生效)
+     · 名册里**每一个**员工都形态完整 (新增员工自动纳入守卫,
+       不需要改测试 —— 下一个人加员工时守卫已经在盯着他)
 
 运行方式: cd backend && pytest tests_e2e/test_e2e_employees.py -v
 ================================================================
@@ -26,8 +37,11 @@ import pytest
 
 pytestmark = [pytest.mark.e2e]
 
-#: 五员工注册表 (AGENTS.md §架构边界: domain/employees.py 派生)
-EXPECTED_EMPLOYEES = {"it_support", "hr_assistant", "finance", "sales", "ops"}
+#: 基线五员工 (首批建制的岗位, 任何时候都必须在册)。
+#: ⚠️ 这里刻意**不含** researcher 等后续新增员工 —— 见文件头第 4 点:
+#:   "基线子集"守的是"老员工没被弄丢", "全员形态"守的是"新员工没被漏检",
+#:   两者都不需要为了新增员工而修改断言。
+BASELINE_EMPLOYEES = {"it_support", "hr_assistant", "finance", "sales", "ops"}
 
 #: 财务岗位的职责关键词 —— 2026-10-03 身份漂移事故的回归断言锚点
 FINANCE_DUTY_KEYWORDS = ("报销", "发票", "结算", "预算", "财务")
@@ -40,10 +54,24 @@ def _roster(admin_client) -> dict:
 
 
 class TestEmployeesRoster:
-    def test_roster_has_all_five_employees(self, admin_client):
+    def test_baseline_employees_all_present(self, admin_client):
+        """基线员工在真实进程里一个都不能少 (子集断言, 允许新增)。
+
+        少一个的两种真实病因: ① profile 没被注册进表; ② 注册了但
+        lifespan/导入期把它过滤掉(例如 handoff 环检测误杀)。两者都会
+        让派单路由到不存在的节点, 而**所有进程内单测都是绿的** ——
+        这正是 E2E 存在的理由。
+        """
         body = _roster(admin_client)
         ids = {e["employee_id"] for e in body["employees"]}
-        assert ids == EXPECTED_EMPLOYEES, f"名册员工不齐/多出: {ids}"
+        assert BASELINE_EMPLOYEES <= ids, (
+            f"基线员工缺失: 缺 {sorted(BASELINE_EMPLOYEES - ids)}; 实到 {sorted(ids)}"
+        )
+
+    def test_roster_entry_ids_are_unique(self, admin_client):
+        """id 重复 = 卡片阵里两张同名卡, 且后写的静默覆盖先写的。"""
+        ids = [e["employee_id"] for e in _roster(admin_client)["employees"]]
+        assert len(ids) == len(set(ids)), f"名册里有重复 employee_id: {ids}"
 
     def test_roster_identity_fields_complete(self, admin_client):
         """display_name/title/description/avatar 是名册卡片的渲染来源。"""
@@ -84,6 +112,24 @@ class TestEmployeesRoster:
         for e in _roster(admin_client)["employees"]:
             assert "capabilities" in e and isinstance(e["capabilities"], list), e
             assert "duties" in e and isinstance(e["duties"], list), e
+
+    def test_every_employee_has_working_node_name(self, admin_client):
+        """⭐ 名册卡片要能被任务路由到, node 必须真是内核命名规则。
+
+        名册是一个"给人看的目录", 图节点是"给机器跑的路由"。两者脱节时
+        症状极其隐蔽: 名册五张卡全绿, 建任务却路由到 Unknown node 或
+        静默落回通用员工 —— 用户看到的是"任务被接了但没人干活"。
+
+        内核规则是 `{employee_id}_employee` (supervisor.EMPLOYEE_NODES
+        由注册表派生), 所以这里反查: 去掉 `_employee` 后缀必须等于自身
+        employee_id。新增员工只要遵守该规则就自动过, 不用改测试。
+        """
+        for e in _roster(admin_client)["employees"]:
+            node = e["node"]
+            assert node == f"{e['employee_id']}_employee", (
+                f"{e['employee_id']} 的 node {node!r} 不符合内核命名规则 "
+                f"{e['employee_id']}_employee —— 派单会路由不到这个岗位"
+            )
 
     def test_mcp_servers_derived_from_builtin_registration(self, admin_client):
         """lifespan 注册的内置 demo server 必须出现在名册派生视图里。

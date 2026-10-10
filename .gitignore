@@ -55,6 +55,19 @@ build/
 .turbo/
 .pnpm-store/
 
+# ----- Playwright (frontend/e2e 浏览器级回归) -----
+# ⚠️ 逐项列而不是 `e2e/` 整目录: e2e/ 里装着**手写的** globalSetup /
+#    spec / 桥接脚本, 它们必须入库。整目录 ignore 会静默吞掉源码 ——
+#    本仓已经吃过一次"整目录 ignore 吞掉 seed_data.py"的亏(见下方
+#    数据/模型 段的警告)。
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/
+frontend/.playwright/
+# ⚠️ 路径要对齐真实位置: storageState 由 e2e/authState.ts 写在 e2e/ 下,
+#   不是 frontend/ 根。写错的话这份含 token 的登录态会被提交进仓库。
+frontend/e2e/.auth-state.json
+
 # ----- 数据 / 模型(大文件不入库) -----
 # ⚠️ 不要**整目录** ignore backend/data/: 它同时装着两类东西
 #

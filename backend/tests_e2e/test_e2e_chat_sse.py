@@ -77,13 +77,19 @@ class TestChatSse:
         assert done.get("conversation_id") == conv_id, done
 
         # 角色切换必须先于答案 token 流 (UI 先知道"谁在答"再收到答案)。
-        # ⚠️ 不断言 step/role 相对顺序: AGENTS.md 排查线索称"当前实现先
-        #    step 后 role", 但 2026-10-05 E2E 实测当前代码 (intent 节点
-        #    role 先 yield, step 统一块尾 yield) 是 role 在前 —— 该线索
-        #    与代码矛盾, 待人工核实前不做硬断言。
+        # ⭐ 2026-10-10 定案: 断言的是**语义不变量**而非绝对序号。
+        #   AGENTS.md 曾写"role 排在 step 前 = 旧代码", 但真实进程实测
+        #   (scripts/dev/probe_sse_order.py) 当前顺序是 role 先于 step ——
+        #   那条线索与代码矛盾且方向相反, 已删除。顺序类启发式会随代码
+        #   演进失效, 所以这里只钉"role 必须先于 token"和"role 必须先于
+        #   第一个 step"这两个有 UI 语义的下界, 不钉精确下标。
         if "role" in types and "token" in types:
             assert types.index("role") < types.index("token"), (
                 f"答案 token 先于角色切换 (前端先收到答案不知道是谁答的): {types}"
+            )
+        if "role" in types and "step" in types:
+            assert types.index("role") < types.index("step"), (
+                f"角色切换晚于首个思考步骤 (前端先画步骤还不知道是谁): {types}"
             )
 
         # token 增量拼出非空答案

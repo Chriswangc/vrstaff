@@ -1,0 +1,252 @@
+"""
+================================================================
+test_e2e_fullstack.py — 全真链路端到端（Milvus + Neo4j 在环）
+================================================================
+
+级别: E2E (marker=e2e + fullstack: **需要 Docker 里的 Milvus/Neo4j**)
+对应 SPEC: docs/e2e-testing.md §7 第 4 项「Milvus/Neo4j 在环全真链路」
+
+⭐ 为什么这条链路单独一档, 而不是并进 tests_e2e:
+   tests_e2e 那一套的全部前提是**没有外部依赖** —— conftest 关掉 WeKnora、
+   跳过模型预热, /api/health 报 degraded 而非 5xx, 于是它能在 CI 上稳定跑。
+   而本文件要验的恰恰是"依赖**在**的时候链路通不通":
+     上传 → 摄取 → 分块 → 向量化(真 bge-m3) → Milvus → 混合检索 →
+     对话 SSE 下发 sources → 引用溯源非空
+   这些在 tests_e2e 里全都表现为"降级但 200", 一个断言都抓不到。
+
+⚠️ 隔离纪律与 tests_e2e 相同, 但有一条**故意不同**:
+   SQLite/上传/BM25 仍然指向临时目录(**绝不碰生产数据**),
+   而 Milvus / Neo4j **连的是开发那套容器** —— 所以:
+     · 只**读**检索侧(Milvus collection 会被真写入, 用 run_id 前缀隔离)
+     · 绝不删 collection / 绝不写 Neo4j
+     · 文档用带随机 run_id 的**罕见关键词**, 断言只认自己那条
+   这样既能验真链路, 又不会踩到别人正在用的数据。
+
+运行方式:
+    docker compose -f docker/docker-compose.yml up -d milvus neo4j
+    cd backend && pytest tests_e2e/test_e2e_fullstack.py -v
+
+    无 Docker 时: 整个文件 skip(见 conftest 的 marker 处理), 不算失败。
+================================================================
+"""
+
+import os
+import time
+import uuid
+
+import pytest
+
+pytestmark = [pytest.mark.e2e, pytest.mark.fullstack]
+
+
+# ============================================================
+# 前置: 依赖是否在环
+# ============================================================
+
+def _milvus_reachable() -> bool:
+    try:
+        import socket
+
+        with socket.create_connection((os.getenv("MILVUS_HOST", "localhost"), 19530), timeout=3):
+            return True
+    except OSError:
+        return False
+
+
+def _neo4j_port() -> int:
+    """从**真实配置**里取 Bolt 端口, 不写死 7687。
+
+    ⚠️ 本项目 Neo4j 映射到 **27687**(Windows 动态端口范围 1024-14999 会锁住
+    7687, 故 compose 里统一 +20000, 见 docker-compose.yml 的注释)。
+    写死 7687 的后果是"容器明明 healthy 却报缺依赖" —— 看起来像环境坏了,
+    实际是探针查错了端口。同族于 AGENTS.md 记的"验证打在错误的地址上"。
+    """
+    uri = os.getenv("NEO4J_URI") or ""
+    if uri:
+        # bolt://localhost:27687 → 27687
+        port_part = uri.rsplit(":", 1)[-1].split("/", 1)[0]
+        try:
+            return int(port_part)
+        except ValueError:
+            pass
+    return 27687
+
+
+def _neo4j_reachable() -> bool:
+    try:
+        import socket
+
+        host = os.getenv("NEO4J_HOST") or (
+            os.getenv("NEO4J_URI", "").rsplit("://", 1)[-1].split(":", 1)[0] or "localhost"
+        )
+        with socket.create_connection((host, _neo4j_port()), timeout=3):
+            return True
+    except (OSError, ValueError):
+        return False
+
+
+@pytest.fixture(scope="module", autouse=True)
+def require_fullstack():
+    """依赖不在环就整档 skip —— 而不是让用例红。
+
+    ⚠️ skip 要说清"缺什么": 否则 CI 上看到一堆 skip 会以为"这些用例
+    没人写", 实际是没起容器。让人一眼知道该怎么让它跑起来。
+    """
+    missing = []
+    if not _milvus_reachable():
+        missing.append("Milvus(:19530)")
+    if not _neo4j_reachable():
+        missing.append(f"Neo4j(:{_neo4j_port()})")
+    if missing:
+        pytest.skip(
+            f"全真链路需要 Docker 依赖, 缺: {', '.join(missing)}。"
+            f"启动: docker compose -f docker/docker-compose.yml up -d milvus neo4j"
+        )
+
+
+# ============================================================
+# 用例
+# ============================================================
+
+#: 这份文档的内容用罕见词, 保证断言只可能命中自己刚上传的那条,
+#: 不受 Milvus 里已有数据干扰(run_id 每次不同)。
+_DOC_TEMPLATE = """# 检索探针文档 {run_id}
+
+故障代号: ZQ{run_id}-7731
+
+处理步骤:
+1. 确认工单 ZQ{run_id}-7731 的状态
+2. 查阅值班手册第 4 节
+3. 若仍失败, 升级至二线支持
+
+关键词: 独特定位串 XK{run_id}
+"""
+
+
+def test_health_reports_connected_when_dependencies_up(admin_client):
+    """依赖在环时 /api/health 必须说 connected —— 降级必须可观测(约定 #14)。
+
+    这条同时是"我确实连上了真 Milvus"的证据: tests_e2e 里它恒为 degraded,
+    两者对照就知道在环档位真的生效了。
+    """
+    body = admin_client.get("/api/health").json()
+    assert body["milvus"] == "connected", f"Milvus 未在环: {body}"
+    assert body["neo4j"] == "connected", f"Neo4j 未在环: {body}"
+    assert body["status"] == "healthy", body
+
+
+def test_upload_ingests_and_becomes_retrievable(admin_client, e2e_server):
+    """⭐ 主链路: 上传 → 摄取 → 真向量入库 → 检索能命中。
+
+    断言纪律: 不断言模型给的答案**内容**, 只断言
+      1. 摄取完成 (status 落到 published/ready 一类的终态)
+      2. **关键词确实能召回** —— 通过 /api/documents 列表或检索接口
+      3. 召回结果里出现我们独有的 run_id 标记
+
+    这里刻意**不断言** "答案里出现了 run_id": 那是 LLM 的自由发挥, 换模型
+    就漂。真正的链路证据是"检索这一路能召回", 那才是被测系统该保证的。
+    """
+    run_id = uuid.uuid4().hex[:8]
+    content = _DOC_TEMPLATE.format(run_id=run_id)
+    filename = f"probe-{run_id}.md"
+
+    resp = admin_client.post(
+        "/api/documents/upload",
+        files={"file": (filename, content.encode("utf-8"), "text/markdown")},
+    )
+    assert resp.status_code == 200, f"上传失败: {resp.status_code} {resp.text}"
+    body = resp.json()
+    doc_id = body.get("doc_id") or body.get("id")
+    assert doc_id, f"上传未返回 doc_id: {body}"
+
+    # 摄取是**异步线程**, 轮询到终态。
+    # ⚠️ 终态取值来自 ingest.py: status ∈ {ok, partial, error}
+    #   (partial = 图谱抽取失败但向量已写入, 是**合法降级**, 不算失败)。
+    #   这里只把 error 当失败 —— partial 后面仍会验 Milvus 召回,
+    #   若向量也没写进去, 后面那条 sources 断言会自己红。
+    terminal = {"ok", "partial", "error"}
+    # ⚠️ 超时按**这台机器的真实能力**给, 不是拍脑袋:
+    #   本机 EMBEDDING_DEVICE=cpu, bge-m3 加载+推理极慢(实测摄取一次 >4 分钟),
+    #   而 flush 修复后 ingest 多了同步的 flush 调用, 180s 在 CPU 上不够。
+    #   这里给 600s —— 本档位**只跑本机**(进环依赖 + CPU 推理),
+    #   不进 CI, 所以放宽超时不会拖慢流水线。
+    #   ⚠️ 别把这个超时调小去"优化"测试时长: 那是把环境限制
+    #   当成产品性能问题, 会掩盖真实的摄取耗时。
+    deadline = time.monotonic() + 600.0
+    item: dict = {}
+    while time.monotonic() < deadline:
+        item = admin_client.get(f"/api/documents/{doc_id}").json()
+        if item.get("status") in terminal:
+            break
+        time.sleep(3.0)
+    else:
+        pytest.fail(f"摄取 {doc_id} 600s 未到终态(最后状态 {item.get('status')})")
+
+    assert item["status"] != "error", f"摄取失败: {item.get('error_msg') or item}"
+    assert item.get("chunk_count", 0) > 0, f"未产出任何分块: {item}"
+
+    # ⭐ 真检索: 问一个只有这份文档能回答的问题, 看 sources 里有没有它。
+    #   这一步同时穿过: 向量嵌入 → Milvus → 混合检索 → RRF → rerank → sources。
+    #
+    #   ⚠️⚠️ 提问必须**明确指向知识库**, 否则会被判成闲聊而短路:
+    #     2026-10-10 实测: "故障代号 ZQ-xxx 应该怎么处理?" 被路由到
+    #     general_conversation(闲聊节点), 整条链是
+    #     [intent_recognition, general_conversation, safety_compliance,
+    #      answer_fusion] —— **压根没有检索节点**, 于是永远没有 sources。
+    #     而那种失败看起来像"检索链路没跑通", 会把人引向错误的方向
+    #     (去查 Milvus / 向量库), 真因只是问题没问对。
+    #   断言里因此带上 steps 列表: 有没有检索节点一眼可见。
+    conv_id = f"probe_conv_{run_id}"
+    events = admin_client.sse(
+        "/api/chat",
+        {
+            "message": f"请查阅知识库: 故障代号 ZQ{run_id}-7731 在公司文档里的处理办法是什么?",
+            "conversation_id": conv_id,
+        },
+    )
+    types = [e.get("type") for e in events]
+    assert "error" not in types, f"LLM 报错: {events}"
+
+    sources_events = [e for e in events if e.get("type") == "sources"]
+    # ⭐ 失败时把**完整事件流**打出来: "无 sources" 有好几种病因
+    #   (检索真的空 / 没派到检索节点 / 权限过滤掉 / 摄取没写进 Milvus),
+    #   而它们在断言处看起来一模一样。事件序列能一眼区分:
+    #   有 retrieval step = 检索跑过了但没结果; 没有 = 压根没进检索节点。
+    assert sources_events, (
+        f"无 sources 事件 —— 检索链路没跑通。"
+        f"摄取结果: status={item.get('status')} chunks={item.get('chunk_count')} "
+        f"err={item.get('error_msg')}。\n事件序列: {types}\n"
+        f"steps: {[e.get('step') for e in events if e.get('type') == 'step']}"
+    )
+
+    all_sources = [s for ev in sources_events for s in (ev.get("sources") or [])]
+    assert all_sources, "sources 事件存在但内容为空"
+    # 字段契约来自 chat.py:962-968 (title/source/score/doc_id) —— **没有 snippet**。
+    # 照抄一个不存在的字段名会让断言恒假, 而报错只会说"没命中"。
+    for s in all_sources:
+        assert s.get("title"), f"来源缺 title(引用溯源断裂): {s}"
+        assert "source" in s or "doc_id" in s, f"来源缺定位字段: {s}"
+
+    # ⭐ 命中判据: 我们上传的文档名里带 run_id, 而 sources 的 title 取自
+    #   文档名(chat.py:958-963 的回查顺序)。所以"title 里有 run_id"就是
+    #   "检索这一路确实召回了我们刚上传的那条"。
+    #   不断言"答案是对的" —— 那是 LLM 的活, 换模型就漂。
+    matched = [s for s in all_sources if run_id in (s.get("title") or "")]
+    assert matched, (
+        f"检索结果里没有本次上传的文档(run_id={run_id}) —— "
+        f"可能没写进 Milvus, 或检索没召回。"
+        f"实际来源: {[s.get('title') for s in all_sources]}"
+    )
+
+
+def test_upload_rejects_unsupported_type(admin_client):
+    """边界: 不支持的文件类型必须被**明确拒绝**, 不能静默入库。
+
+    这是 in-loop 档位容易漏掉的一条: 降级路径多, 容易顺手把校验也降级掉。
+    """
+    resp = admin_client.post(
+        "/api/documents/upload",
+        files={"file": ("bad.exe", b"MZ\x90\x00", "application/octet-stream")},
+    )
+    assert resp.status_code == 400, f"不支持的类型应 400, 实得 {resp.status_code}"
+    assert "不支持的文件类型" in resp.text, resp.text

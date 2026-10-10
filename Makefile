@@ -117,9 +117,25 @@ test-cov: ## 跑测试 + 生成覆盖率报告
 test-e2e: ## 跑端到端测试(真实后端进程; llm 用例需 .env 有 LLM key)
 	@cd $(BACKEND_DIR) && pytest tests_e2e -m e2e -v
 
+.PHONY: test-e2e-offline
+test-e2e-offline: ## 跑端到端测试(llm 用例走假 LLM: 无需 key、结果确定, CI 同款)
+	@cd $(BACKEND_DIR) && pytest tests_e2e -m e2e --offline-llm -v
+
 .PHONY: test-e2e-fast
 test-e2e-fast: ## 跑端到端测试(跳过依赖真实 LLM 的用例)
 	@cd $(BACKEND_DIR) && pytest tests_e2e -m "e2e and not llm" -v
+
+.PHONY: test-e2e-full
+test-e2e-full: ## 跑全真链路档(需 docker: Milvus+Neo4j 在环; 缺依赖自动 skip)
+	@cd $(BACKEND_DIR) && pytest tests_e2e -m "e2e and fullstack" -v --offline-llm
+
+.PHONY: test-browser-e2e
+test-browser-e2e: ## 浏览器级回归(Playwright: 真实浏览器 + 隔离后端 + 假 LLM)
+	@cd $(FRONTEND_DIR) && npx playwright test
+
+.PHONY: test-browser-e2e-headed
+test-browser-e2e-headed: ## 同上但可见浏览器(排障用)
+	@cd $(FRONTEND_DIR) && npx playwright test --headed
 
 .PHONY: test-safe
 test-safe: ## 分 4 个进程顺序跑全量测试(规避 Windows 全量内存崩溃, 见 README)
@@ -179,8 +195,8 @@ build-frontend: ## 构建前端生产包
 	@cd $(FRONTEND_DIR) && npm run build
 
 .PHONY: lint-frontend
-lint-frontend: ## 前端 lint
-	@cd $(FRONTEND_DIR) && npm run lint
+lint-frontend: ## 前端检查 (类型检查; 项目未配置 eslint, 勿改回 npm run lint)
+	@cd $(FRONTEND_DIR) && npx tsc --noEmit
 
 # ============================================================
 # 清理

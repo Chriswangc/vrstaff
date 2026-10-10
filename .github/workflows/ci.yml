@@ -76,9 +76,9 @@ jobs:
   # E2E 端到端 (真实 uvicorn 子进程 + 真实 HTTP, 不依赖 Docker/LLM)
   # ============================================================
   test-e2e:
-    name: E2E (real-process API)
+    name: E2E (real-process API, offline LLM)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
 
@@ -101,13 +101,16 @@ jobs:
           pip install -r requirements.txt
           pip install pytest pytest-asyncio httpx
 
-      # ⚠️ 故意不注入 LLM_API_KEY / DEEPSEEK_API_KEY: llm 用例必须 skip,
-      #    而不是拿占位 key 打真端点 (conftest 对占位 key 也有兜底识别)。
-      #    CI 覆盖: 健康降级 / 认证 / RBAC / 员工名册 / 任务合法终态。
-      - name: E2E tests (not llm)
+      # ⚠️ 故意不注入 LLM_API_KEY / DEEPSEEK_API_KEY: llm 用例改打**假 LLM**
+      #    (--offline-llm), 而不是拿占位 key 打真端点。假 LLM 由 pytest 进程
+      #    起线程、被测子进程经 LLM_BASE_URL 跨进程连过来, 拓扑与真实 LLM 一致。
+      #    CI 覆盖: 健康降级 / 认证 / RBAC / 员工名册 / 任务合法终态 /
+      #    **审批闭环(approve 之后到底有没有东西恢复执行)** / SSE 真流式 /
+      #    队列巡检 —— 最后三条此前在 CI 里是长期 skip 的。
+      - name: E2E tests (offline LLM)
         working-directory: backend
         run: |
-          pytest tests_e2e -m "e2e and not llm" --tb=short -v
+          pytest tests_e2e -m e2e --offline-llm --tb=short -v
 
   # ============================================================
   # 前端构建
@@ -132,9 +135,79 @@ jobs:
         working-directory: frontend
         run: npx tsc --noEmit
 
+      # ⭐ 守卫测试套件 (SPEC antd-x-restyle-spec §6-4): 暗色禁值扫描
+      # (darkOnlyTokens) / 对比度 (tokenContrast) / 生成物同步 (tokensGenSync)
+      # / X-First 防回退 (x-first) / 代码复制 (codeBlock) / 会话菜单守卫
+      # (sidebarConversations) / TraceRail D6 状态机 (traceRail) 等。
+      # 缺这一步等于把"设计决策"只挂在 PR review 上, 任何后续绕过
+      # 都能通过 CI 合并 —— 与本次样式重构的纪律直接冲突。
+      - name: Design-system guard tests
+        working-directory: frontend
+        run: npx vitest run
+
       - name: Build
         working-directory: frontend
         run: npm run build
+
+  # ============================================================
+  # 浏览器级回归 (Playwright: 真实浏览器 + 隔离后端 + 假 LLM)
+  # ============================================================
+  test-browser-e2e:
+    name: Browser E2E (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      # ⭐ 这条链路需要**两栈**: Node(浏览器 + vite) 与 Python(真实后端)。
+      #   所以它是独立 job 而不是挂在 test-frontend 下面 —— 那个 job 只
+      #   装了 Node, 起不了 uvicorn。
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Cache pip
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('backend/requirements.txt') }}
+          restore-keys: ${{ runner.os }}-pip-
+
+      - name: Install Python dependencies
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Install Node dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Install Playwright browser
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+
+      # ⚠️ 同样不注入任何 LLM key: 假 LLM 由 e2e/fake_llm_bridge.py 起在
+      #    独立 Python 子进程, 后端经 LLM_BASE_URL 连过去。
+      #    守住的是 AGENTS.md §D 身份漂移事故的**前端视角** —— 后端 API
+      #    测绿、纯函数测绿, 但用户看到的仍是错的那段文字。
+      - name: Browser E2E tests
+        working-directory: frontend
+        run: npx playwright test
+
+      - name: Upload trace on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-trace
+          path: frontend/test-results/
+          retention-days: 7
 
   # ============================================================
   # 安全审计

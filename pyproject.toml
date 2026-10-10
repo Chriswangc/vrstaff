@@ -96,7 +96,8 @@ markers = [
     "l5: L5 结构化判定测试",
     "slow: 慢速测试 (需要真实 API)",
     "e2e: 端到端真实进程测试 (backend/tests_e2e/, 独立 uvicorn 子进程 + 真实 HTTP)",
-    "llm: 依赖真实 LLM key 的端到端用例 (无 key 自动 skip; CI 只跑 not llm)",
+    "llm: 依赖 LLM 的端到端用例 (真实 key, 或 --offline-llm 走假 LLM)",
+    "fullstack: 需要 Docker 里 Milvus/Neo4j 在环的用例 (缺失自动 skip, 只跑本机)",
 ]
 
 # ============================================================
