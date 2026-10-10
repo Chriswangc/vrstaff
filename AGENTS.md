@@ -711,10 +711,17 @@ WeKnora 与扩展源**从不引用它**，任何 scope 下都不参与过滤 —
 ## ⭐ 后端端口是 18000，不是 8000
 
 **曾经** `config.PORT` / `.env PORT` / `vite.config.ts` 代理 / `start.sh` 的
-`BACKEND_PORT` 四处不一致（8000 vs 18000），而 `frontend/vite.config.ts` 的代理写死
-`target: 'http://localhost:18000'`。`start.sh:76` 注明 8000 在 Windows/WSL2 上被 socket
+`BACKEND_PORT` 四处不一致（8000 vs 18000）。`start.sh:76` 注明 8000 在 Windows/WSL2 上被 socket
 权限锁，所以改用高位端口。**现已全部统一为 18000**，并由
 `tests/test_backend_port_alignment.py` 守住这个不变式。
+
+⚠️ **改 vite 代理时必须同步那条守卫**（2026-10-10 实测踩过）：
+代理已改成 `target: process.env.VITE_E2E_BACKEND || 'http://localhost:18000'`
+（浏览器级 E2E 需要指向隔离后端，见 `docs/e2e-testing.md` §10），而守卫的正则
+最初**只认裸字面量** `target: 'http://localhost:18000'` → 提取出 `None` →
+断言红。**守卫失效比没有守卫更糟：它看起来还在跑，实际已不比对端口**。
+所以：改任何被测试用正则/字符串匹配的配置，都要同步改那条守卫，并让错误
+信息能区分「没匹配到目标行」与「值不一致」。
 
 ⚠️ **后果**：按 `config.PORT` 在 8000 起后端，**前端永远连不上**；而此时手工
 `curl :8000` 一切正常 → 会得出"修好了"的错误结论。本项目真实踩过：连续几轮端到端
