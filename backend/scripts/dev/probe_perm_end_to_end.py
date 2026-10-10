@@ -3,26 +3,23 @@
 脚本名: scripts/dev/probe_perm_end_to_end.py — 权限在**真实链路**上到底哪一步漏
 ================================================================
 
-已排除的:
-  · 纯函数层正确 (probe_permission_leak.py: viewer vs internal = False,
-    admin vs internal = True, 五路策略里 bm25/vector/graph 都是 scoped)
+仍可用于判别"E2E 报的权限泄漏是不是真的": 权限隔离 E2E 那条曾红过一次,
+报的是 `⚠️ viewer 搜到了 internal 文档`。有两种病因, 修法完全不同:
 
-仍未排除的 —— E2E 那条红了(viewer 在 sources 里看到了 internal 文档),
-有两种完全不同的病因, 修法不一样:
+  A. **测试自己的问题**(实际是这个): 直接 UPDATE SQLite 改密级时,
+     pytest 进程读 .env(生产库), 而 E2E 子进程读 conftest 注入的临时库
+     —— 两个进程两个库, UPDATE 落在生产库(那里还没这条文档),
+     后端的密级根本没变 → viewer"有权看到"完全正确 → 测试红了。
+     ✅ 已修: 改用真实 API `PUT /api/documents/{id}/permissions`,
+     并在改完立刻回读断言当前密级(前置条件守卫)。
 
-  A. **测试自己的问题**: 我直接 UPDATE SQLite 把密级改成 internal,
-     但对话链读的可能不是同一行/同一个库(或者 ingestion 用的是另一份
-     documents 表), 于是 viewer 看到的其实是**仍为 public 的那份**,
-     判定"有权"完全正确 → 这不是泄漏, 是我的测试没造出前置条件。
-     ⚠️ 这是最可能的情况: E2E 里改的是 SQLITE_PATH 指向的库,
-        而 Milvus 里的向量**没变**; 权限只在业务层生效, 所以只要
-        SQLite 生效了就不该漏 —— 反过来说, 如果漏了, 很可能就是
-        SQLite 没生效。
+  B. **真泄漏**: 下推或融合阶段缺了一路, viewer 真的拿到 internal 内容。
 
-  B. **真泄漏**: 下推或融合阶段缺了一路, viewer 真的拿到了 internal 内容。
+判别方法: 查 SQLite 里那行当前密级 —— 不是 internal 就是 A。
+**必须在改产品之前跑这一步**, 否则会去"修"一个并不存在的缺陷。
 
-判别方法: 直接查 SQLite 里那行的当前密级 —— 如果还是 public, 就是 A。
-这一步必须做, 否则就会去"修"一个其实不存在的缺陷(本项目吃过这种亏)。
+⚠️ 本脚本读的是**当前进程**的 SQLITE_PATH(通常是 .env 里的生产库)。
+   要看 E2E 临时库里的状态, 得在 E2E 跑完、临时目录尚未清理时执行。
 
 运行方式:
     cd backend && ./.venv/Scripts/python.exe scripts/dev/probe_perm_end_to_end.py

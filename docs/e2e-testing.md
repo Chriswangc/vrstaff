@@ -73,16 +73,17 @@ LLM 用例的断言纪律：**只断言结构与状态，不断言答案内容**
 - `scripts/dev/probe_sse_order.py` —— 真实进程打真实 HTTP，定案 `role`/`step` 顺序（§8）
 - `scripts/dev/probe_model_reload.py` —— 模拟 conftest 的模块重置，观测模型单例是否被反复加载（§9）
 
-## 4. 用例地图（39 条）
+## 4. 用例地图（44 条：39 常规 + 5 全真链路档）
 
-| 文件 | 链路 | 亮点断言 |
-|---|---|---|
-| `test_e2e_health_auth.py` | 健康降级 / 认证 / RBAC | 组件异常 ⟹ 整体 degraded（降级可观测）；editor 能发起不能批；审批 id 是 int |
-| `test_e2e_employees.py` | 员工名册 | ⭐ finance 的 `duties` 说财务的话（2026-10-03 身份漂移回归）；capabilities ≠ duties；⭐ **基线子集 + 全员形态守卫**（id 唯一、`node` 符合内核命名规则 —— 新增员工自动纳入，不用改测试）；忙闲随任务推导翻转 |
-| `test_e2e_task_lifecycle.py` | 任务生命周期 | 事件审计逐条对照状态机转移表（表外转移 = 有人绕开 CAS）；终态 run 幂等 skipped |
-| `test_e2e_approval_loop.py` | 审批闭环（llm） | EXTERNAL 动作→审批单自动创建；自审批 403 且不消耗；批准→重放→DONE→`approved_by` 回写；拒绝→CANCELLED |
-| `test_e2e_chat_sse.py` | SSE 真流式（llm） | done 回显 conversation_id；员工闲聊下发 employee 事件（2026-10-03 回归）；缺 id 兜底生成（2026-10-05 修复回归）；⭐ role/step 顺序语义断言（2026-10-10，见 §8） |
-| `test_e2e_queue_scan.py` | 队列 / 巡检（llm） | webhook 同 event_id 去重且是同一任务；载荷冲突显式报 `dedup_conflict`；scan 排空→终态→队列 release |
+| 文件 | 链路 | 条数 | 亮点断言 |
+|---|---|---|---|
+| `test_e2e_health_auth.py` | 健康降级 / 认证 / RBAC | 11 | 组件异常 ⟹ 整体 degraded（降级可观测）；editor 能发起不能批；审批 id 是 int |
+| `test_e2e_employees.py` | 员工名册 | 8 | ⭐ finance 的 `duties` 说财务的话（2026-10-03 身份漂移回归）；capabilities ≠ duties；**基线子集 + 全员形态守卫**（id 唯一、`node` 符合内核命名 —— 新增员工自动纳入，不用改测试）；忙闲随任务推导翻转 |
+| `test_e2e_task_lifecycle.py` | 任务生命周期 | 6 | 事件审计逐条对照状态机转移表（表外转移 = 有人绕开 CAS）；终态 run 幂等 skipped |
+| `test_e2e_approval_loop.py` | 审批闭环（llm） | 4 | EXTERNAL 动作→审批单自动创建；自审批 403 且不消耗；批准→重放→DONE→`approved_by` 回写；拒绝→CANCELLED |
+| `test_e2e_chat_sse.py` | SSE 真流式（llm） | 5 | done 回显 conversation_id；员工闲聊下发 employee 事件（2026-10-03 回归）；缺 id 兜底生成（2026-10-05 修复回归）；⭐ role/step 顺序语义断言（§8） |
+| `test_e2e_queue_scan.py` | 队列 / 巡检（llm） | 5 | webhook 同 event_id 去重且是同一任务；载荷冲突显式报 `dedup_conflict`；scan 排空→终态→队列 release |
+| `test_e2e_fullstack.py` | **全真链路**（fullstack） | 5 | 依赖在环时 health 报 connected；上传→摄取→真 Milvus→sources 召回；⭐ 删除真的清空 chunk；⭐ **权限隔离三角色**（admin/editor 搜得到、viewer 搜不到） |
 
 ## 5. 如何新增用例（迭代手册）
 
@@ -462,3 +463,22 @@ E2E 子进程    : conftest 注入 SQLITE_PATH → pytest 临时目录下的库
 2. **前置条件断言不是"多余的严谨"** —— 它是区分「产品坏了」与「测试没造出场景」
    的唯一手段。没有它，一个假阳性的安全告警会让人去改生产代码。
    本项目已因"测试写生产库"吃过好几次亏（§21/§23），这是同一族问题的又一次。
+
+### 真 LLM 档当前跑不了（2026-10-10 观察）
+
+`pytest tests_e2e/test_e2e_chat_sse.py`（不带 `--offline-llm`）5 条全部
+skip，原因是**服务端 429 / 配额耗尽**：
+
+```
+SKIPPED [5] LLM 配额耗尽/限流 (服务端日志 429), 环境问题跳过
+```
+
+这是**环境容量问题，不是回归** —— skip 机制按设计工作（`docs/e2e-testing.md`
+§3 的 marker 约定）。它也说明了为什么**离线档是默认的验证路径**：真 LLM
+依赖付费配额，而 CI 与日常回归都应当跑在确定性档上。
+
+要跑真 LLM 档时确保 `.env` 里有可用配额，然后：
+
+```bash
+make test-e2e   # 不带 --offline-llm
+```
