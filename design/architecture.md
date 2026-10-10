@@ -30,7 +30,7 @@
                          ▼
 ┌──────────────────────────────────────────────────────┐
 │                   Agent Layer                         │
-│  LangGraph StateGraph（9 个 Agent）                   │
+│  LangGraph StateGraph（18 个节点图）                   │
 │                                                       │
 │  ┌─────────────────────────────────────────────────┐ │
 │  │              Intent Recognition                  │ │
@@ -83,27 +83,32 @@
 
 **技术选型理由**：
 - React 18 + Hooks：响应式数据流，适合聊天场景，生态成熟
-- Ant Design 5：成熟的企业级 React 组件库，有 Drawer、Message 等组件可直接用，契合企业内部知识库调性
+- Ant Design 5 + @ant-design/x：企业级组件库 + AI 会话组件（Bubble.List / ThoughtChain / Conversations / Sender / Welcome / Prompts / XMarkdown / XStream）——AI 界面构成单元一律 X 组件优先（X-First），自建仅限白名单（TraceRail 拓扑轨道 / 员工头像等）
 - Zustand：轻量状态管理，API 简洁，无样板代码，比 Redux 更适合中等复杂度应用
 - TypeScript：类型安全，减少运行时错误
 - Vite：极速 HMR，开发体验好
+
+**主题与样式体系**（2026-10-06 样式重构，详见 `specs/antd-x-restyle-spec.md`）：
+- **token 管线**：`styles/tokens.css`（唯一真相源，暗色单主题）→ `scripts/gen-tokens.mjs` → `theme/tokens.gen.ts`（生成物）→ `main.tsx`（AntD ConfigProvider / XProvider 派生方）
+- **语义色**：`theme/semantic.ts` 是意图/任务状态/风险档/动作结局等语义色的唯一映射点；状态徽标走 `SemanticTag.tsx`（基于 antd Tag 的受控封装，修复 var() 被反色的问题）
+- **守卫测试**：`darkOnlyTokens.test.ts`（禁值扫描 + RGB 三元组）、`tokenContrast.test.ts`（WCAG AA）、`tokensGenSync.test.ts`（生成物同步）、`x-first.test.ts`（X-First 防回退）
 
 **核心组件**（`frontend/src/components/*.tsx`）：
 
 | 组件 | 职责 |
 |------|------|
-| ChatWindow.tsx | 消息列表容器，管理滚动、自动滚动到底部 |
-| MessageBubble.tsx | 单条消息渲染，支持 Markdown + 流式打字机效果 + 角色徽标 |
-| ChatInput.tsx | 输入框 + 发送按钮，支持 Ctrl+Enter 快捷键 |
-| Sidebar.tsx | 对话历史列表，新建/切换/删除对话 |
-| ThinkingProcess.tsx | 思考链路展示：意图识别 → 实体抽取 → 检索 → 业务 Agent（带角色徽标）→ 安全检查 |
-| ComplianceNotice.tsx | 悬浮合规声明（信息声明 / 工单时效 / 保密提示）+ 转人工入口 |
+| ChatWindow.tsx | 对话主区：`Bubble.List` 外壳（placement/variant/avatar/header/footer 槽位）+ 自建滚动钉底与 rAF 打字机缓冲；⚠️ Bubble `typing` 禁用（与自建缓冲双重打字机） |
+| Sidebar.tsx | 会话历史：`Conversations` 组件（分组/activeKey/menu），menu 回调带 key null 守卫 |
+| ThinkingProcess.tsx | 思考链路：static 模式用 `ThoughtChain` 外壳（StepDetail 富内容原样嵌入 content 节点）+ 5 个 deprecated 演示 mode 保留 |
+| TraceRail.tsx | Agent 链路带（签名元素，自建）：拓扑轨道 + 展开态状态机（流式展开/完成收起/手动优先） |
+| SemanticTag.tsx | 语义色徽标（基于 antd Tag 的受控封装） |
+| CodeBlock.tsx | markdown 代码块容器 + 复制按钮（XMarkdown 自定义 pre 渲染） |
 
 **状态管理**（`frontend/src/stores/*.ts`，Zustand）：
 
 | Store | 职责 |
 |-------|------|
-| chat.ts | 当前对话、流式 token、角色徽标、安全合规标记 |
+| chat.ts | 当前对话、流式 token（rAF 缓冲）、角色徽标、安全合规标记、停止/错误横幅态 |
 | conversation.ts | 对话历史列表、新建/切换/删除 |
 
 ---
@@ -143,7 +148,7 @@ data: {"type": "safety", "disclaimer": true, "ticket_timeline": false, "sensitiv
 
 ### Agent Layer
 
-**职责**：智能问答核心，9 个 Agent 通过 LangGraph 编排
+**职责**：智能问答核心，18 个节点图 通过 LangGraph 编排
 
 **技术选型理由**：
 - LangGraph：LangChain 生态的 Agent 编排框架，StateGraph 可以定义复杂的状态流转

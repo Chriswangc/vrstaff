@@ -651,7 +651,7 @@ export async function sendMessage(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
-        "http://localhost:5173",   # Vite dev 默认端口
+        "http://localhost:3000",   # Vite dev 默认端口
         "http://localhost:3000",
     ],
     allow_credentials=False,        # JWT 走 Authorization header，无需 cookie

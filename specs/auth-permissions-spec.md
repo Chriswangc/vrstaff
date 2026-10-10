@@ -531,7 +531,7 @@ def require_permission(code: str):
 ```python
 # main.py: allow_origins 从 ["*"] 收紧为指定前端地址
 allow_origins=[
-    "http://localhost:5173",   # Vite dev 默认端口
+    "http://localhost:3000",   # Vite dev 默认端口
     "http://localhost:3000",
 ]
 # 移除 allow_credentials=True（JWT 不依赖 cookie）

@@ -21,13 +21,13 @@
 
 ```
 L0 工业基线(已有)  →  L1 LangChain 筑基  →  L2 生产 RAG  →  L3 LangGraph 单 Agent  →  L4 高阶生产  →  L5 结构化判定
-   9-Agent 系统          LCEL + Runnable         多级切片 + 混合检索    ReAct + Plan-and-Solve       Agentic RAG + Multi-Agent     判定模型 + 置信门控
+   18 节点图          LCEL + Runnable         多级切片 + 混合检索    ReAct + Plan-and-Solve       Agentic RAG + Multi-Agent     判定模型 + 置信门控
    (参考对照)            Pydantic + Loader        Rerank + Reorder       Checkpoint + 防护             缓存 + 限流 + 可观测          (概率判定接入生产)
 ```
 
 | 级别 | 主题 | 状态 | demo 数 |
 |------|------|------|---------|
-| **L0** | 工业基线(已有 9-Agent LangGraph 系统) | ✅ 已有 | — |
+| **L0** | 工业基线(已有 18 节点 LangGraph 系统(11 内核 + 5 员工 + dispatch + handoff)) | ✅ 已有 | — |
 | **L1** | LangChain 核心筑基(LCEL/Runnable/Pydantic/Loader) | ✅ 已完成 | 6 |
 | **L2** | 生产级 RAG 全链路 | ✅ 已完成 | 7 |
 | **L3** | LangGraph 单智能体工程 | ✅ 已完成 | 8 |
@@ -129,6 +129,7 @@ pytest tests/ --ignore=tests/learn_l1 --ignore=tests/learn_l2 --ignore=tests/lea
 | **L4.05** | 限流熔断 | `TokenBucket`、`CircuitBreaker`(CLOSED/OPEN/HALF_OPEN) | 状态机切换;半开探测;实现见 `app/utils/resilience.py` |
 | **L4.06** | 可观测 | 节点耗时装饰器 + LangSmith | Metrics/Logs/Traces 三大支柱 |
 | **L4.07** | 安全防御 | `<context>` 包裹 + 注入检测 + 权限隔离 | Prompt 注入类型;工具权限白名单 |
+| **L4.08** | Deep Agents | `create_deep_agent` + `FilesystemMiddleware(tools=['read_file'])` | ⭐ 与生产不变量对齐(关闭 fs / 无 shell / 关内置 HITL);sub-agent 委派;SandboxBackendProtocol 与 execute 工具的关系 |
 
 ## 📖 L5 结构化判定(已实施)
 

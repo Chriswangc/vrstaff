@@ -18,8 +18,8 @@
 
 - Python 3.11+
 - Node.js 18+
-- Docker(Neo4j + Infinity)
-- `DEEPSEEK_API_KEY` 环境变量(L1-L4 demo 需真实 LLM 时使用)
+- Docker (Neo4j 5.x + Milvus 3.x)
+- `DEEPSEEK_API_KEY` 环境变量(L1-L5 demo 需真实 LLM 时使用)
 
 ### 本地开发
 
@@ -61,7 +61,7 @@ VRstaff/
 │   │   ├── evaluation/         # L0: 评估
 │   │   ├── ingestion/          # L0: 文档导入
 │   │   ├── utils/              # L0: 工具
-│   │   └── learn/              # L1-L4: 学习课程 (保留为独立目录)
+│   │   └── learn/              # L1-L5: 学习课程 (保留为独立目录)
 │   │       ├── l1_langchain_basics/   # 6 demos
 │   │       ├── l2_rag_pipeline/        # 7 demos
 │   │       ├── l3_single_agent/        # 8 demos
@@ -97,7 +97,7 @@ VRstaff/
 
 ### 1. 报告 Bug
 - 用 GitHub Issues 提交
-- 描述:复现步骤 / 期望行为 / 实际行为 / 截图 / 环境(L0 / L1-L4?)
+- 描述:复现步骤 / 期望行为 / 实际行为 / 截图 / 环境(L0 / L1-L5?)
 
 ### 2. 修复 Bug
 - Fork → 创建 fix branch → 提 PR
@@ -105,7 +105,7 @@ VRstaff/
 - 注释:遵循"级别 / 对应 SPEC / 设计思路 / 抽象映射"规范
 
 ### 3. 新增 L 层 Demo
-- 仅 L1-L4 可新增(L0 工业基线代码需经架构组评审)
+- 仅 L1-L5 可新增(L0 工业基线代码需经架构组评审)
 - 流程:
   1. 在 `app/learn/l{N}/` 下创建 `l{N}_{M}_{topic}.py`
   2. 在 `tests/learn_l{N}/` 下创建 `test_l{N}_{M}_{topic}.py`
@@ -178,7 +178,7 @@ Closes #123
 - 不 mock LangChain/LangGraph 内部(信任框架,只测自己的代码)
 
 **覆盖率目标**:
-- L1-L4 demos:每个 demo 至少 1 个测试,断言 public seam
+- L1-L5 demos:每个 demo 至少 1 个测试,断言 public seam
 - L0 工业基线:不强制覆盖率,但新增功能必须有测试
 
 ---

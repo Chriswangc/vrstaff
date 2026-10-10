@@ -2,15 +2,16 @@
 
 # VRstaff
 
-**企业级 Agent + RAG 学习项目** · LangGraph 1.x Supervisor 多智能体
+**企业级 Agent + RAG 学习项目** · LangGraph 1.x Supervisor + 数字员工执行层
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![LangGraph 1.x](https://img.shields.io/badge/langgraph-1.x-00C4B3.svg)](https://github.com/langchain-ai/langgraph)
-[![Tests](https://img.shields.io/badge/tests-1256%20collected-success)](./backend/tests)
+[![Backend Tests](https://img.shields.io/badge/backend-1927%20passed-success)](./backend/tests)
+[![Frontend Tests](https://img.shields.io/badge/frontend-235%20passed-success)](./frontend/tests)
 [![L0~L5](https://img.shields.io/badge/levels-L0~L5-blueviolet)](./LEARN.md)
 [![TDD](https://img.shields.io/badge/methodology-TDD-red)](./CONTRIBUTING.md)
 
-[项目简介](#-项目简介) · [快速开始](#-快速开始) · [学习路线](#-学习路线) · [架构](#-架构) · [面试备战](#-面试备战) · [贡献](#-贡献)
+[项目简介](#-项目简介) · [快速开始](#-快速开始) · [数字员工](#-数字员工-企业智能员工) · [学习路线](#-学习路线) · [架构](#-架构) · [面试备战](#-面试备战) · [贡献](#-贡献)
 
 </div>
 
@@ -18,10 +19,11 @@
 
 ## 📖 项目简介
 
-VRstaff 是一个面向 **2026 企业级 Agent + RAG** 的学习与面试准备项目。
+VRstaff 是一个面向 **2026 企业级 Agent + RAG** 的学习与面试准备项目,由两层组成:
 
-- **L0 工业基线**:LangGraph **Supervisor 多智能体**系统——LLM 用 function calling 语义调度 4 个专业 subagent,带 **AsyncSqliteSaver 多轮记忆**、**interrupt 真 human-in-the-loop** 故障诊断、**五路混合检索**、**MCP 工具生态**、**真流式 SSE**、**自建 trace 可观测**、**引用溯源**与权限纵深防御,可直接运行作为"工业参考"。
-- **L1-L5 课程**:33 个 vertical slice demos,按 **TDD(Red → Green → Refactor)** 实施,覆盖 LangChain LCEL/Runnable/Pydantic、LangGraph ReAct/Plan-and-Solve/Self-Reflect/Checkpoint、Agentic RAG、Multi-Agent Supervisor、缓存/限流/可观测/安全,以及 **L5 结构化判定层**(Choice / Noul / Score 原语 + 置信门控)。
+- **L0 问答工业基线** —— LangGraph **Supervisor 多智能体**:LLM 用 function calling 语义调度 4 个专业 subagent,带 **AsyncSqliteSaver 多轮记忆**、**interrupt 真 human-in-the-loop** 故障诊断、**五路混合检索**、**MCP 工具生态**、**真流式 SSE**、**自建 trace 可观测**、**引用溯源**与权限纵深防御。
+- **数字员工执行层** —— 把系统从"会答 chatbot"升级为"**会干活**":5 个虚拟员工具备 **四档风险闸**、**幂等动作总线**、**9 状态任务机**、**审批往返**与**动作账本**,每个员工挂自己的 MCP 能力服务器。
+- **L1-L5 课程** —— 33 个 vertical slice demos,按 **TDD(Red → Green → Refactor)** 实施,覆盖 LangChain LCEL/Runnable/Pydantic、LangGraph ReAct/Plan-and-Solve/Self-Reflect/Checkpoint、Agentic RAG、Multi-Agent Supervisor、缓存/限流/可观测/安全,以及 **L5 结构化判定层**(Choice / Noul / Score 原语 + 置信门控)。
 
 ### 适用人群
 
@@ -31,6 +33,8 @@ VRstaff 是一个面向 **2026 企业级 Agent + RAG** 的学习与面试准备�
 
 ### 核心亮点
 
+**问答基线**
+
 - ✅ **Supervisor 多智能体编排**(LLM bind_tools 语义调度 subagent,静态意图映射降级;安全合规层强制收敛不可绕过)
 - ✅ **真 human-in-the-loop**(LangGraph `interrupt()` 挂图等用户补充取证,`Command(resume)` 恢复——不是字符串标记的模拟)
 - ✅ **真流式 SSE**(`astream_events` 逐 token 推送,TTFT = LLM 首个 token,而非整节点跑完的假打字机)
@@ -39,9 +43,21 @@ VRstaff 是一个面向 **2026 企业级 Agent + RAG** 的学习与面试准备�
 - ✅ **五路混合检索**(向量 + BM25 + 知识图谱 + 外部知识库 + MCP/API 扩展源 → RRF 融合 → cross-encoder 重排)
 - ✅ **自建轻量可观测**(callback 采集节点/LLM/工具 span 入 SQLite,耗时/token/错误率聚合——FinOps for Agents)
 - ✅ **引用溯源**(检索 chunk 来源随 SSE 下发,前端来源面板)
+
+**数字员工执行层**
+
+- ✅ **四档风险闸**(`READ` 自动 / `WRITE` 可逆写自动+审计 / `EXTERNAL` 需审批 / `DESTRUCTIVE` 不可逆+确认),**缺省最严**——未声明档位一律按 DESTRUCTIVE
+- ✅ **幂等动作总线**(`sha256(task|step|tool|规范化args)`,重放=读结果,不重复执行)
+- ✅ **真审批往返**(动作停 `PENDING_APPROVAL` → 任务挂起 → 人批 → 恢复驱动重放 → 收敛 `DONE`)
+- ✅ **9 状态任务机**(`PENDING→PLANNING→PLANNED→EXECUTING→WAITING_APPROVAL→VERIFYING→DONE`,终态不可迁出)
+- ✅ **5 个虚拟员工 + 4 个 demo MCP server**(员工↔能力绑定写在 `extensions.config.employee_id`,拓展管理页改绑即改能力)
+
+**工程**
+
 - ✅ **5 层渐进课程**(L0 工业基线 → L5 结构化判定,TDD 严格实施,每个 demo 都有测试)
 - ✅ **可执行的完整性门禁**(`make demos` 校验 demo ↔ 测试配对、`make audit-docs` 校验注释规范,两者均为 CI 硬门禁)
-- ✅ **可直接写简历 / 上面试**(1256 条后端测试 + 48 条黄金集 CI 门禁)
+- ✅ **可执行的架构守卫**(`tests/actions/test_bypass_guard.py` AST 扫描:任何绕过动作总线直连 MCP 传输层的位置即红)
+- ✅ **可直接写简历 / 上面试**(1927 条后端测试 + 235 条前端测试 + 48 条意图黄金集 + 9 条任务黄金集)
 
 ---
 
@@ -54,10 +70,10 @@ VRstaff 是一个面向 **2026 企业级 Agent + RAG** 的学习与面试准备�
 - Docker(Neo4j 5.x + Milvus 3.x)
 - DeepSeek API Key
 - Git
-- **ripgrep(`rg`)** — 诊断 Agent 的代码仓检索走 `rg`，缺失时回落到 Python
-  扫描，而 Python 回落**只扫** `.java/.py/.xml/.yml/.yaml`（不含 `.js/.ts`），
-  于是 `test_code_search.py` 会因"检索不到 .js 文件"而红。安装：
-  `winget install BurntSushi.ripgrep.MSVC`（装完需重开 shell 才会进 PATH）。
+- **ripgrep(`rg`)** — 诊断 Agent 的代码仓检索走 `rg`,缺失时回落到 Python
+  扫描,而 Python 回落**只扫** `.java/.py/.xml/.yml/.yaml`(不含 `.js/.ts`),
+  于是 `test_code_search.py` 会因"检索不到 .js 文件"而红。安装:
+  `winget install BurntSushi.ripgrep.MSVC`(装完需重开 shell 才会进 PATH)。
 
 ### 一键启动(推荐)
 
@@ -77,9 +93,19 @@ cp backend/.env.example backend/.env
 ./start.sh            # Windows: 双击 start.bat 或 cmd 下运行
 
 # 4. 浏览器访问
-# - 前端:http://localhost:5173
-# - 后端 API:http://localhost:8000/docs
+# - 前端:http://localhost:3000
+# - 后端 API:http://localhost:18000/docs
 ```
+
+> ⚠️ 端口在 `frontend/vite.config.ts`(3000,`/api` 代理到 18000)与
+> `backend/.env` 的 `PORT` 各定义一次。改端口要**两边同时改**,单改一边前端
+> 会 404。
+
+### 首次登录
+
+管理员账号由初始化脚本创建,密码来自 `backend/.env` 的 `ADMIN_SEED_PASSWORD`;
+留空则生成随机密码并打印在启动日志里(`GET /api/taskmeta/health` 附近)。
+修改后在【管理 → 用户管理】里改。
 
 ### 手动启动
 
@@ -105,42 +131,50 @@ pytest tests/ -q
 # 仅 L1-L5 课程(纯 mock,无需基础设施与 API Key)
 pytest tests/learn_l1 tests/learn_l2 tests/learn_l3 tests/learn_l4 tests/learn_l5 -q
 
-# 黄金评估集(48 条,LLM 依赖有效 API Key)
+# 黄金评估集(48 条意图 + 9 条任务用例,LLM 依赖有效 API Key)
 python -m app.evaluation.runner --dry-run    # 只验结构
 python -m app.evaluation.runner --limit 5    # 快速冒烟
+python -m app.evaluation.runner --suite task # 只跑任务门禁
 ```
 
 > ⚠️ **跑全量时进程可能原生崩溃(退出码 `-1073741819` / `-1073740791`)**
-> —— 那是 `STATUS_ACCESS_VIOLATION` / `STATUS_STACK_BUFFER_OVERRUN`，
-> **不是测试失败**：输出里 0 个 FAILED/ERROR，进程在 ~40%~80% 处直接死掉。
+> —— 那是 `STATUS_ACCESS_VIOLATION` / `STATUS_STACK_BUFFER_OVERRUN`,
+> **不是测试失败**:输出里 0 个 FAILED/ERROR,进程在 ~40%~80% 处直接死掉。
 >
-> 原因是内存：bge-m3 嵌入模型约 2GB，加上 pymilvus / torch 等原生库，
-> 单个 pytest 进程跑完 1300+ 用例后常驻内存持续上涨，触发原生扩展崩溃。
-> 本机 16GB 内存、同时开着 Docker(Milvus+Neo4j)时必现。
+> 原因是内存:bge-m3 嵌入模型约 2GB,加上 pymilvus / torch 等原生库,
+> 单个 pytest 进程跑完 1900+ 用例后常驻内存持续上涨,触发原生扩展崩溃。
 >
-> 变通办法：分批跑，每个进程只装一次模型，峰值内存减半。
+> 变通办法:分批跑,每个进程只装一次模型,峰值内存减半。
 > ```bash
 > # PowerShell: 按文件分 4 批, 逐批执行(任一批失败会立刻看到是哪一批)
 > $files = Get-ChildItem tests -Recurse -Filter "test_*.py" | % { $_.FullName } | Sort-Object
 > $n = [math]::Ceiling($files.Count / 4)
 > 0..3 | % { pytest @($files | Select-Object -Skip ($_*$n) -First $n) -q }
 > ```
-> 实测 4 批全绿: 152 + 407 + 448 + 365 = 1372 passed / 4 skipped / 0 failed。
 >
-> 根因修复方向：给 fixture 加 `embed_client` 之类的进程级单例释放，
+> ⚠️ **切勿并发跑两个 pytest**。它们会争抢 Neo4j / Milvus / stdio MCP 子进程,
+> 表现是**CPU 几乎不动但任务不结束**(阻塞而非计算),看起来像卡死。
+> 一次只跑一个。
+>
+> 根因修复方向:给 fixture 加 `embed_client` 之类的进程级单例释放,
 > 或把重模型加载移出 pytest 进程。
 
 或者使用 Makefile:
 
 ```bash
 make help              # 查看所有可用命令
-make test              # 跑全部测试
-make test-learn        # 仅跑 L1-L5(211 tests)
-make test-l5           # 仅跑 L5
+make test              # 跑全部后端测试
+make test-learn        # 仅跑 L1-L5
 make demos             # 列出全部 33 个 demo 及其配对测试(缺测试则非 0 退出)
 make audit-docs        # 审计 L1-L5 模块注释规范
 make lint              # ruff 检查
 make test-cov          # 测试 + 覆盖率
+make install-frontend  # 安装前端依赖
+make lint-frontend     # 前端 lint
+make build-frontend    # 构建前端生产包
+
+# 前端测试(package.json 没有 test script, 直接用 vitest)
+cd frontend && npx vitest run
 ```
 
 ### 单独运行某个 demo
@@ -155,6 +189,75 @@ python -m app.learn.l5_typed_judgment.l5_02_noul_rag_gate   # L5 全部离线可
 
 ---
 
+## 🤖 数字员工(企业智能员工)
+
+问答系统答得再好也只是"会答"。数字员工层让它**接单、干活、要审批、留痕**。
+
+### 5 个员工
+
+| employee_id | 岗位 | 能力服务器 | 风险档 | 可转交 |
+|---|---|---|---|---|
+| `it_support` | IT 服务台 / 技术支持工程师 | **无**(仅共享知识库) | — | HR 助理 |
+| `hr_assistant` | HR 助理 / 人事行政专员 | `hr_server` HR 事务系统 | WRITE | IT 服务台 |
+| `finance` | 财务专员 / 财务专员 | `finance_server` 财务系统 | **EXTERNAL** | HR 助理、IT 服务台 |
+| `sales` | 销售助理 / 销售运营专员 | `sales_server` 销售系统 | WRITE | IT 服务台、财务专员 |
+| `ops` | 运营专员 / 数据运营专员 | `ops_server` 运营数据系统 | READ | 销售助理、财务专员 |
+
+> ⚠️ 4 个新员工(hr/finance/sales/ops)**目前只有岗位声明**,没有领域知识内容
+> (intents / 实体 / 图谱标签),检索走 `it_support` 共享知识库。这是**已知且
+> 有意的边界**,UI 不得暗示它们具备未验证的领域能力。
+> `it_support` 没有 MCP server 同样是真实能力边界,不是缺失。
+
+### 4 个 demo MCP server
+
+`backend/mcp_servers/` 下 4 个 stdio server,启动期由 `BUILTIN_MCP_SERVERS`
+幂等注册(`INSERT OR IGNORE` 以 id 为键,你在拓展管理页的编辑不会被重种子覆盖):
+
+| server | 工具 |
+|---|---|
+| `hr_server` | `query_employee_profile` / `create_onboarding_ticket` / `request_system_permission` |
+| `finance_server` | `query_reimbursement_policy` / `submit_reimbursement` / `list_reimbursements` |
+| `sales_server` | `register_lead` / `query_opportunity` / `update_opportunity_stage` |
+| `ops_server` | `query_kpi` / `generate_report_draft` / `list_report_drafts` |
+
+业务状态落 `mcp_servers/state/<domain>.json`——**文件而非内存**,因为 stdio
+子进程按需拉起,审批等待会跨进程重启,内存状态一重启就丢,于是"动作执行了"
+与"业务库里查得到"对不上。
+
+### 审批往返(演示主线)
+
+```
+建任务 → run → 触发 EXTERNAL 动作
+  → 落 PENDING_APPROVAL,任务 CAS 到 WAITING_APPROVAL,chat 流结束
+  → 人工在审批中心定案
+  → resume_after_decision 重放已批动作(命中幂等键,不重复执行)
+  → 动作转 EXECUTED 并回写审批人 → 任务收敛 DONE
+```
+
+审批**请求**走 SSE 入流(实时弹提示);审批**结果**由前端轮询感知——
+因为动作停 `PENDING_APPROVAL` 时那条流已经结束,"你批了"送不回已关闭的流。
+这是 SSE 生命周期的固有边界,不是漏做。
+
+### 跑一遍真实闭环
+
+```bash
+cd backend
+python demo_e2e_mcp.py
+```
+
+会真起 MCP stdio 子进程、真走审批往返,并把 `mcp_servers/state/` 填上数据,
+让你登录后在【任务台】和【员工工作台】里看到非空的动作账本。
+
+### 执行语义(承重墙,改动前先读)
+
+- **风险档缺省最严**:未声明 / 空串 / 未知名 / 不可哈希的声明,一律按 `DESTRUCTIVE`,**且不抛异常**。缺省宽松 = 静默越权。
+- **幂等键不含 `risk_level`**:这是刻意取舍。若风险档上调就换键,"已执行过"的保护会失效,不可逆动作被执行两次。
+- **自审批在纯函数层拦截**(比较本次请求审批人,而非库内 NULL)。API / 定时 / 测试都绕不掉。
+- **所有副作用只经 `ActionBus`**,`tests/actions/test_bypass_guard.py` 用 AST 扫描强制。
+- **`repo.compare_and_set_status` 是任务状态的唯一写入口**,内置转移表校验。
+
+---
+
 ## 📚 学习路线
 
 ```
@@ -166,6 +269,7 @@ L0 工业基线(已有)  →  L1 LangChain 筑基  →  L2 生产 RAG  →  L3 L
 | 级别 | 主题 | Demo 数 | 状态 |
 |------|------|---------|------|
 | **L0** | 工业基线(Supervisor / checkpoint / HITL / 真流式 / 工具生态) | — | ✅ |
+| **L0+** | 数字员工执行层(动作总线 / 任务机 / 审批 / 5 员工 / MCP 能力) | — | ✅ |
 | **L1** | LangChain 核心筑基(LCEL/Runnable/Pydantic/Loader) | 6 | ✅ |
 | **L2** | 生产级 RAG 全链路(切片/Retriever/Rerank/Reorder) | 7 | ✅ |
 | **L3** | LangGraph 单智能体(StateGraph/ReAct/Plan/Self-Reflect/Checkpoint/Loop/Streaming) | 8 | ✅ |
@@ -184,6 +288,7 @@ make audit-docs     # 审计每个模块 docstring 的 级别/SPEC/设计思路/
 📖 完整学习路线详见 **[LEARN.md](./LEARN.md)**
 🎯 面试考点速查详见 **[docs/learning/interview-qa.md](./docs/learning/interview-qa.md)**
 📚 术语表详见 **[docs/learning/glossary.md](./docs/learning/glossary.md)**
+🤖 数字员工子系统详见 **[docs/interview/06_digital_workforce.md](./docs/interview/06_digital_workforce.md)**
 
 ---
 
@@ -194,42 +299,70 @@ make audit-docs     # 审计每个模块 docstring 的 级别/SPEC/设计思路/
 ```
 ┌────────────────────────────────────────────────────────────────┐
 │  Frontend      React 18 + Ant Design 5 + @ant-design/x + Zustand│
-│  SSE 真流式 · 引用来源面板 · 停止/截断重发/编辑 · 思考过程时间线    │
+│  暗色单主题设计系统 · 员工名册(首屏) · 员工工作台 · SSE 真流式   │
+│  员工动态条(受理人/动作流水/等审批) · 引用来源面板 · 思考链路带  │
 ├────────────────────────────────────────────────────────────────┤
-│  API Layer     FastAPI + Uvicorn                                │
-│  POST /api/chat (SSE) · traces(可观测) · traces 溯源 · 文档 · 大盘│
+│  API Layer     FastAPI + Uvicorn  (:18000)                     │
+│  /chat(SSE) · /employees · /tasks · /approvals · /extensions  │
+│  /traces(可观测) · /documents · /graph · /stats               │
 ├────────────────────────────────────────────────────────────────┤
-│  Agent Layer   LangGraph 1.x Supervisor 图 (10 节点)             │
+│  Agent Layer   LangGraph 1.x Supervisor 图 (18 节点)           │
 │                                                                │
-│  intent ──→ entity ──→ supervisor (LLM bind_tools 调度)          │
+│  问答主干:                                                     │
+│  intent ──→ entity ──→ supervisor (LLM bind_tools 调度)         │
 │                ├─→ knowledge_agent ──┐                          │
 │                ├─→ business_agent  ──┤                          │
-│                ├─→ troubleshooting ──┼→ diagnostic_gate ─┐      │
-│                ├─→ claim_agent     ──┤                   │      │
-│                └─→ 直接作答 ──────────────────────────────┤      │
+│                ├─→ troubleshooting ──┼→ diagnostic_gate ─┐     │
+│                ├─→ claim_agent     ──┤                   │     │
+│                └─→ general_conversation ──────────────────┤     │
 │                                      safety_compliance ←┘(强制收敛)│
-│                                                ↓                │
-│                                          answer_fusion → END    │
+│                                                ↓                 │
+│                                          answer_fusion → END     │
 │                                                                │
-│  ⭐ AsyncSqliteSaver checkpointer (thread_id=会话, 多轮记忆)      │
-│  ⭐ interrupt() 真 HITL: 诊断等用户贴日志 → 挂起 → resume 恢复     │
+│  ⭐ 数字员工分支 (state 带 task_id 即进入):                      │
+│     employee_dispatch ──→ 5 个 *_employee 节点                  │
+│        │                        │                              │
+│        └─→ handoff ─────────────┘ (防环, 跳数上限)            │
+│                ↓                                               │
+│          每个员工节点: 工具循环 ──→ ActionBus(幂等+双闸+审计)     │
+│                            │                                     │
+│                            ├─ EXTERNAL/DESTRUCTIVE → 待审批挂起   │
+│                            │        ↓                            │
+│                            │   resume_after_decision 重放 → DONE  │
+│                            ↓                                     │
+│                      safety_compliance ←(员工分支同样强制收敛)   │
+│                                                                │
+│  ⭐ AsyncSqliteSaver checkpointer (thread_id: 任务路径=task_id,  │
+│     对话路径=conversation_id; 两者谱系隔离)                     │
+│  ⭐ interrupt() 真 HITL: 诊断等用户贴日志 → 挂起 → resume 恢复    │
 ├────────────────────────────────────────────────────────────────┤
 │  Data Layer                                                     │
 │  ├─ Milvus 3.x          向量检索(faqs + documents, 权限元数据下推)│
 │  ├─ 本地 bge 模型        bge-m3 嵌入 + bge-reranker 重排(进程内)  │
 │  ├─ BM25 (进程内)       rank_bm25 + jieba 关键词检索             │
 │  ├─ Neo4j 5.x (Docker)  知识图谱(EntityLink → 多跳扩展)          │
-│  ├─ WeKnora / MCP       外部知识库 + MCP 工具服务器              │
-│  └─ SQLite              对话历史 + agent_traces(可观测) + checkpoint│
+│  ├─ WeKnora / MCP       外部知识库 + 4 个 demo MCP server        │
+│  └─ SQLite              对话 / traces / checkpoint /            │
+│                         tasks·task_events·task_actions·         │
+│                         task_approvals·org_facts·task_queue     │
 └────────────────────────────────────────────────────────────────┘
 ```
 
 **编排要点**(面试高频,详见 [docs/interview](./docs/interview)):
 
-- **Supervisor 语义调度**:每个 subagent 是一个 tool,LLM 读 description 选择;静态意图映射仅作降级;所有业务路径强制收敛安全合规层
-- **真流式**:`graph.astream_events(v2)` 监听 `on_chat_model_stream`,答案节点白名单过滤(intent/entity 元数据调用不推送)
+- **Supervisor 语义调度**:每个 subagent 是一个 tool,LLM 读 description 选择;静态意图映射仅作降级;所有业务路径(含数字员工分支)强制收敛安全合规层
+- **真流式**:`graph.astream_events(v2)` 监听 `on_chat_model_stream`,答案节点白名单过滤(intent/entity 元数据调用不推送)。员工节点在运行时并入白名单
 - **HITL**:中断点在独立幂等 gate 节点——LangGraph 恢复时重执行整个节点,拆出来业务节点(检索/LLM)不重跑
 - **工具生态**:`agents/tools/registry.py` 统一注册中心(builtin + MCP 动态发现),同名冲突 builtin 优先,MCP 服务器掉线优雅缺席
+- **员工能力是运行时发现的**:`pkgutil` 扫 `app/domain/employees_profiles/`,新增一个带 `EMPLOYEE` 的模块就多一个员工,流式白名单与侧栏自动跟随
+
+### 前端设计系统
+
+- **暗色单主题**(无 light 分支),`tokens.css` 是唯一真相源,`darkOnlyTokens.test.ts` 扫描禁值
+- **锐利质感只花在结构层**:圆角上限 4px、发丝边 `rgba(255,255,255,.10)`、全局 2% 微噪点
+- **辉光只作状态编码**:仅 4 个位置(员工在线灯 / 运行中节点 / 待审批徽标 / 风险升级徽标),且守卫测试强制
+- **强调色冷蓝 `#4C82D6`**,刻意避开 Tailwind `blue-500`;禁蓝紫渐变
+- **文字 token 对比度 ≥4.5:1 有测试兜底**(历史上发生过 `--text-tertiary` 掉到 3.5:1 的真实回归)
 
 ### 项目结构
 
@@ -237,37 +370,53 @@ make audit-docs     # 审计每个模块 docstring 的 级别/SPEC/设计思路/
 VRstaff/
 ├── backend/                       # Python 后端
 │   ├── app/
-│   │   ├── agents/                # L0: 9 个工业 Agent
-│   │   │   └── tools/registry.py  # ⭐ 统一工具注册中心(builtin + MCP)
-│   │   ├── graph/                 # L0: supervisor.py(LLM 调度+诊断门) + router.py(checkpointer)
-│   │   ├── retrieval/             # L0: 检索基础设施 + mcp_client(MCP 发现/适配)
-│   │   ├── api/                   # L0: FastAPI 端点(chat SSE 真流式 / traces 可观测)
+│   │   ├── actions/               # ⭐ 数字员工承重墙
+│   │   │   ├── risk.py            #    四档风险闸(缺省最严)
+│   │   │   ├── bus.py             #    ActionBus 幂等+双闸+审计(唯一副作用收口)
+│   │   │   └── resume.py          #    审批定案后的恢复驱动
+│   │   ├── tasks/                 # ⭐ 任务域: repo(六表) / state_machine(9状态)
+│   │   │                              approval / handoff / queue / runner
+│   │   ├── memory/                # ⭐ 组织级事实记忆(只从 DONE 任务沉淀)
+│   │   ├── domain/                # ⭐ DomainProfile + 员工注册表
+│   │   │   ├── loader.py spec.py profiles/it_support.py
+│   │   │   └── employees.py employees_profiles/{hr,finance,sales,ops}.py
+│   │   ├── agents/                # L0: 工业 Agent + 数字员工 Agent
+│   │   │   ├── tools/registry.py  # ⭐ 统一工具注册中心(builtin + MCP)
+│   │   │   └── employees.py       #    派单 / 干活 / 转交
+│   │   ├── graph/                 # supervisor.py(18 节点) + router.py(checkpointer)
+│   │   ├── retrieval/             # 检索基础设施 + mcp_client(发现/适配/执行器工厂)
+│   │   ├── api/                   # FastAPI 端点(chat SSE / tasks / employees / traces)
 │   │   ├── observability/         # ⭐ 自建 trace: TraceCallbackHandler + span 聚合
-│   │   ├── auth/ permissions/     # L0: 认证 + 权限(检索层过滤)
-│   │   ├── evaluation/            # L0: 黄金评估集(48 条) + CI 门禁
-│   │   ├── ingestion/             # L0: 文档导入
-│   │   ├── utils/                 # L0: LLM 封装(streaming) / 嵌入重排 / structlog
+│   │   ├── auth/ permissions/     # 认证 + 权限(检索层过滤)
+│   │   ├── evaluation/            # 黄金集(48 意图 + 9 任务)+ CI 门禁
+│   │   ├── ingestion/             # 文档导入
+│   │   ├── utils/                 # LLM 封装 / 嵌入重排 / structlog / 限流熔断
 │   │   └── learn/                 # ⭐ L1-L5 学习课程 (33 demos)
-│   │       ├── l1_langchain_basics/   # 6 demos
-│   │       ├── l2_rag_pipeline/        # 7 demos
-│   │       ├── l3_single_agent/        # 8 demos
-│   │       ├── l4_advanced/            # 7 demos
-│   │       └── l5_typed_judgment/       # 5 demos(判定原语 + 置信门控)
+│   ├── mcp_servers/               # ⭐ 4 个 demo MCP server (stdio) + state/
 │   ├── data/                      # mock 数据 + SQLite + BM25 索引
-│   ├── tests/                     # 1256 tests(L0 + learn_l1/2/3/4/5/)
-│   ├── scripts/                   # 运维脚本(dev/data) + audit_learn_docs / list_learn_demos
-│   └── requirements.txt           # LangGraph 1.x / LangChain 1.x / MCP SDK
+│   ├── tests/                     # 1927 tests(L0 + 数字员工 + learn_l1..l5)
+│   ├── demo_e2e_mcp.py            # ⭐ 端到端演示脚本(真审批往返)
+│   └── scripts/                   # 运维脚本(dev/data) + audit_learn_docs
 ├── frontend/                      # React 前端
 │   └── src/
-│       ├── components/            # ChatWindow(溯源/可控性) / DashboardView / GraphView
-│       ├── api/ stores/ styles/   # tokens.css 设计系统(暗色模式) / Outfit 字体
-│       └── App.tsx
+│       ├── views.ts               # ⭐ 视图注册表(单一真相源)
+│       ├── components/
+│       │   ├── EmployeesRoster.tsx  # ⭐ 员工名册卡阵(首屏)
+│       │   ├── EmployeeWorkspace.tsx# ⭐ 员工工作台(对话/任务/账本)
+│       │   ├── EmployeeAvatar.tsx   # ⭐ 手绘 SVG + identicon 兜底
+│       │   ├── EmployeeActivityBar.tsx # ⭐ 对话流里的员工动态条
+│       │   ├── ChatWindow.tsx       #    SSE 真流式 + 溯源 + 员工动态条
+│       │   ├── TraceRail.tsx        #    思考链路带(签名元素)
+│       │   └── ...
+│       ├── assets/employees/      # ⭐ 5 张手绘 SVG 头像
+│       ├── stores/                # Zustand(chat / conversation / workforce / ...)
+│       ├── styles/tokens.css      # ⭐ 设计系统(暗色单主题, 唯一真相源)
+│       └── api/
 ├── docs/
 │   ├── README.md                  # 文档总入口
-│   ├── interview/                 # ⭐ 面试作战手册 + 5 篇考点深讲(带代码行号对照)
-│   └── learning/
-│       ├── interview-qa.md        # 面试采分点速查
-│       └── glossary.md            # LangChain/LangGraph 术语表
+│   ├── interview/                 # ⭐ 面试作战手册 + 6 篇考点深讲
+│   └── learning/                  # interview-qa / glossary
+├── deliverables/                  # 已提交的工程保障产物(code-review 报告等)
 ├── specs/ design/                 # 规约 + 设计文档
 ├── docker/                        # docker-compose(Neo4j + Milvus)
 ├── .github/workflows/             # CI(测试 + lint + 文档审计)
@@ -289,14 +438,14 @@ VRstaff/
 | 关键词检索 | BM25 (rank_bm25 + jieba) |
 | 向量数据库 | Milvus 3.x(Docker) |
 | 图数据库 | Neo4j 5.x(Docker) |
-| 工具协议 | MCP SDK(tools/list 动态发现, stdio + HTTP) |
+| 工具协议 | MCP SDK(tools/list 动态发现, stdio + SSE/HTTP) |
 | 后端 | Python 3.11 + FastAPI + structlog |
 | 前端 | React 18 + Ant Design 5 + @ant-design/x + Zustand + TypeScript + Vite |
-| 持久化 | SQLite(对话历史 + agent_traces + checkpoint)+ AsyncSqliteSaver |
-| 评估 | RAGAS(占位)+ 启发式规则引擎 + LLM Judge + 48 条黄金集 CI 门禁 |
+| 持久化 | SQLite(对话 / traces / checkpoint / 任务域六表)+ AsyncSqliteSaver |
+| 评估 | RAGAS(占位)+ 启发式规则引擎 + LLM Judge + 48 意图 + 9 任务黄金集 |
 | 容器 | Docker Compose |
-| 代码质量 | ruff + pytest(1256 tests)+ pre-commit |
-| 前端字体 | Outfit Variable + JetBrains Mono(自托管) |
+| 代码质量 | ruff + pytest(1927 tests)+ vitest(235 tests)+ pre-commit |
+| 前端字体 | Outfit Variable + JetBrains Mono(自托管, 离线可跑) |
 
 ---
 
@@ -306,13 +455,14 @@ VRstaff/
 
 | 主题 | 文档 | 亮点 |
 |------|------|------|
-| 作战手册(自述/追问链/防守反击) | [docs/interview/README.md](./docs/interview/README.md) | 三版本项目自述 + 5 条追问链 |
+| 作战手册(自述/追问链/防守反击) | [docs/interview/README.md](./docs/interview/README.md) | 三版本项目自述 + 追问链 |
 | LangGraph 版本演进 | [docs/interview/00_langgraph_version_evolution.md](./docs/interview/00_langgraph_version_evolution.md) | 0.2→1.2 升级实录与踩坑 |
 | 流式与结构化输出 | [docs/interview/01_streaming_and_structured_output.md](./docs/interview/01_streaming_and_structured_output.md) | 真流式判定标准 / replace 事件 |
 | MCP 与工具工程 | [docs/interview/02_mcp_and_tool_engineering.md](./docs/interview/02_mcp_and_tool_engineering.md) | 协议三原语 / schema 转换 / 四层安全 |
 | LangGraph 编排与多智能体 | [docs/interview/03_langgraph_supervisor_and_hitl.md](./docs/interview/03_langgraph_supervisor_and_hitl.md) | Supervisor 选型 / checkpoint / interrupt 全链路 |
 | RAG 全链路与可观测 | [docs/interview/04_rag_pipeline_and_observability.md](./docs/interview/04_rag_pipeline_and_observability.md) | 五路检索 / RAGAS 指标 / FinOps |
 | Agent 产品前端 | [docs/interview/05_agent_product_frontend.md](./docs/interview/05_agent_product_frontend.md) | 流式渲染性能 / 透明化产品化 |
+| 数字员工执行层 | [docs/interview/06_digital_workforce.md](./docs/interview/06_digital_workforce.md) | 风险闸 / 幂等总线 / 审批往返 / 任务机 |
 
 所有文档带 `文件:行号` 级代码对照——面试时可以直接指着真实代码讲。
 
@@ -326,7 +476,7 @@ VRstaff/
 - 🐛 用 **GitHub Issues** 报告 Bug
 - 💡 用 **GitHub Discussions** 讨论架构与学习路线
 - 🔧 提 **PR** 时严格遵循 **TDD(Red → Green → Refactor)** 流程
-- 🏗️ 新增 Agent 编排能力时遵循 **[AGENTS.md](./AGENTS.md)** 的关键约定(安全强制收敛 / AgentState schema 声明 / registry 唯一来源)
+- 🏗️ 改数字员工子系统前先读 **[AGENTS.md](./AGENTS.md)** 的执行语义一节(四档风险 / 幂等键 / 双闸 / 唯一写入口),那里有全部守卫测试的索引
 - 📚 新增 L 层 demo 时,提交前跑 `make demos` 与 `make audit-docs`:缺测试或缺「运行方式」注释都会被 CI 拦下
 
 ### 行为准则

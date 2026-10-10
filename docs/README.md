@@ -9,7 +9,6 @@
 ```
 docs/                                  # 本目录(文档索引)
 ├── README.md                          # 你正在看
-├── architecture/                      # 系统架构(后续从 design/architecture.md 迁移)
 ├── learning/                          # 学习路线补充材料
 │   ├── interview-qa.md                # 面试采分点速查
 │   └── glossary.md                    # 术语表(LangChain/LangGraph)
@@ -28,7 +27,7 @@ design/                                # 设计文档(保持原路径)
 ├── api-design.md                      # API 接口设计
 └── kg-schema.md                       # 知识图谱 Schema 设计
 
-LEARN.md                               # L1-L4 学习路线总入口(顶层)
+LEARN.md                               # L1-L5 学习路线总入口(顶层)
 AGENTS.md                              # Agent 架构规约(顶层)
 README.md                              # 项目自述(顶层)
 ```
@@ -41,22 +40,26 @@ README.md                              # 项目自述(顶层)
 
 ### 1. 新人入门
 - [README.md](../README.md) — 项目自述与快速开始
-- [LEARN.md](../LEARN.md) — L1-L4 学习路线总入口
+- [LEARN.md](../LEARN.md) — L1-L5 学习路线总入口
 - [AGENTS.md](../AGENTS.md) — Agent 架构规约
 
 ### 2. 了解项目
 - [specs/requirements.md](../specs/requirements.md) — 用户故事与验收标准
+- [specs/task-action-spec.md](../specs/task-action-spec.md) — 数字员工执行层(风险闸 / 幂等 / 任务机 / 审批)
 - [design/architecture.md](../design/architecture.md) — 系统架构(L0)
 - [design/api-design.md](../design/api-design.md) — API 接口契约
 
-### 3. 学习 L1-L4 课程
+### 3. 学习 L1-L5 课程
 - [LEARN.md](../LEARN.md) — 每层 demo 详情表 + 面试考点对照
 - L1 入门:[LCEL 链式 / Pydantic Parser / 自定义 Loader](../backend/app/learn/l1_langchain_basics/)
 - L2 进阶:[多级切片 / 混合检索 / Rerank](../backend/app/learn/l2_rag_pipeline/)
 - L3 高级:[ReAct / Plan-and-Solve / Self-Reflect](../backend/app/learn/l3_single_agent/)
 - L4 高阶:[Agentic RAG / Multi-Agent / 工程化](../backend/app/learn/l4_advanced/)
+- L5 判定:[System One 判定模型接入 / 置信门控](../backend/app/learn/l5_typed_judgment/)
 
 ### 4. 面试准备
+- [interview/README.md](./interview/README.md) — ⭐ 面试作战手册(30 秒 / 3 分钟 / 深挖三档自述)
+- [interview/06_digital_workforce.md](./interview/06_digital_workforce.md) — 数字员工执行层(本项目最新主线)
 - [learning/interview-qa.md](./learning/interview-qa.md) — 各 demo 对应的面试题速查
 - [learning/glossary.md](./learning/glossary.md) — LangChain / LangGraph 术语表
 
@@ -72,7 +75,7 @@ README.md                              # 项目自述(顶层)
 1. **新增规约** → `specs/`(根目录),如:`specs/l4-agentic-rag-spec.md`
 2. **新增设计** → `design/`(根目录),如:`design/l4-multi-agent-design.md`
 3. **教程补充材料** → `docs/learning/`
-4. **架构图更新** → `docs/architecture/`(后续迁移)
+4. **架构图更新** → [`design/architecture.md`](../design/architecture.md)
 5. **变更记录** → `CHANGELOG.md`(顶层)
 
 文档变更后,需要更新本 README 的索引。

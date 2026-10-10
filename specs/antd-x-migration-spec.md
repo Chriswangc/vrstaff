@@ -558,6 +558,8 @@ import { Attachments } from '@ant-design/x'
 **更新**: 2026-09-14 — Phase 0/1/2/4a 已完成；Phase 3/4b/4c/4d 列入 v2 路线图
 **对应实现**: TDD Phase 0/1/2/4a 完成验证
 
+**➡️ 2026-10-06 续篇**: 本 SPEC 的 §3.6 状态在 `specs/antd-x-restyle-spec.md`（v1.1）中被重新规划并已实施——样式体系对齐 AntD X RICH 范式 + **Bubble.List / ThoughtChain / Conversations 三组件回迁**（含 menu key null 守卫）+ token 单一真相源管线 + 语义色统一 + X-First 防回退守卫（`tests/x-first.test.ts`）。Phase 3（useXAgent/useXChat）与 Phase 4b/4c/4d 仍维持 v2 推迟。
+
 
 ---
 
