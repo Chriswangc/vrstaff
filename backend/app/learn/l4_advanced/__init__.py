@@ -95,6 +95,26 @@
     - 构造攻击 query("忽略以上指令...") → detect_injection 返回 True
     - sanitize_retrieval 后,文档内不再有 system 指令字样
 
+【Seam 8】 l4_08_deep_agents.py — Deep Agents 入门
+  Public API:
+    def build_demo_agent(model=None, *, extra_tools=(), system_prompt=None) -> CompiledStateGraph:
+        构造一个 deepagents 编译后的图, 显式收紧 fs 工具白名单(read_file only),
+        不暴露 write_file/edit_file/delete/execute/ls/glob/grep; 不启用 deepagents
+        内置 HITL (interrupt_on=None); 副作用必须经调用方 ActionBus, deepagents
+        自带 sandbox shell 默认关闭 (D-1/D-2/D-4 不变量)。
+    def list_exposed_tools(compiled_graph) -> list[str]:
+        提取模型可调用的工具名(取自 tools_node.tools_by_name)。
+    def run_demo(model, question="ping") -> str:
+        build_demo_agent + invoke 的薄壳, 取最后一条 AIMessage.content 返回。
+  核心抽象: create_deep_agent + FilesystemMiddleware(tools=['read_file']);
+             与 langgraph CompiledStateGraph 同形, 可挂任意 checkpointer。
+  面试采分点: Deep Agents vs vanilla create_react_agent;filesystem middleware;
+              sandbox backend 协议与 execute 工具的关系;sub-agent 委派(task 工具)。
+  TDD 关键断言:
+    - 永远不暴露 write_file / execute / edit_file / delete / ls / glob / grep
+    - extra_tools 与 FilesystemMiddleware 工具集是叠加关系
+    - run_demo 在 messages=[] 或 AIMessage.content="" 时返回空串不抛
+
 ================================================================
 TDD 工作流
 ================================================================

@@ -75,10 +75,36 @@ class EmployeeSpec:
     node: str = ""
     #: 可转交的员工 id
     handoff_targets: tuple[str, ...] = ()
-    #: 绑定的 MCP server(extensions.id)
-    mcp_servers: tuple[str, ...] = ()
+    #: ⭐ 员工↔MCP server 的绑定**不在 profile 里**(计划 §3): 唯一真相是
+    #:   extensions.config 的 employee_id 字段, 在拓展管理里维护 —— 改绑定/
+    #:   启停即改员工能力, 运行期生效。名册 API 从那里派生只读视图。
     #: 员工级风险**收紧**(只允许比基线更严), 见设计思路 4
     risk_overrides: Mapping[str, str] = field(default_factory=dict)
+
+    #: 头像键 (形如 "it_support", 通常等于 employee_id)。前端拿它映射到
+    #: 手绘 SVG; 认不出的值走前端 identicon 兜底, 所以这里**不**校验存在性 ——
+    #: 员工注册表是运行时发现的, 前端不该被后端的取值绑死。
+    avatar: str = ""
+    #: 一句话职责, 供名册卡与员工工作台 header 展示。空串是合法值
+    #: (前端有兜底文案), 不在加载期强校验 —— 这里的纪律是"缺省宽松只允许
+    #: 发生在纯展示字段上", 与风险档的"缺省最严"是相反的方向。
+    description: str = ""
+    #: ⭐ 岗位职责清单: 用户问"你能干什么"时逐条作答, 同时是 system_prompt
+    #:   的**唯一真相源**(见 agents/employee_prompt.py —— prompt 由它组合生成,
+    #:   不再是各员工类里各写一段的硬编码, 那 5 段已经和本注册表脱节过一次:
+    #:   名册上写着"报销/发票/结算/预算口径", 问它却答"我是企业内部知识库助手")。
+    #:
+    #:   ⚠️ 名字叫 duties 而**不是** capabilities, 是刻意的: `GET /api/employees`
+    #:   已经把 capabilities 用掉了, 指的是"绑了哪些 MCP server"(从 extensions
+    #:   派生的只读视图), 那个位置的 docstring 里还专门警告"绝不要把员工职责
+    #:   塞进 capabilities"。同名不同义放在相邻代码里, 下一个人一定会搞混,
+    #:   而搞混的后果是名册页显示的"能力"和员工自称的能力对不上 —— 正是
+    #:   本次事故的形态。
+    #:
+    #:   这里允许空元组(不炸), 但 tests 里有守卫要求每个上岗员工非空 ——
+    #:   加载期不拦是因为 profile 可能来自 _spec_from_profile 派生,
+    #:   那条路径的文案归 DomainProfile 所有, 强校验会把它也堵死。
+    duties: tuple[str, ...] = ()
 
 
 def _level(name: object) -> str:
@@ -259,14 +285,24 @@ def _declared_employee(module_path: str) -> dict | None:
 
 
 def _spec_from_declared(declared: dict, fallback_id: str) -> EmployeeSpec:
+    """从 profile 里的 EMPLOYEE 字面量建 spec。
+
+    ⚠️⚠️ 这里用 declared.get() **逐键**取值, 没有任何 schema 校验:
+    给 EmployeeSpec 加了字段却忘了在这里读, 那个字段就永远是默认值,
+    **而且不报任何错** —— profile 里明明写着值, API 却返回空串。
+    tests/tasks/test_employee_registry.py 里的 TestSpecFieldsSurviveDeclaration
+    就是为拦这个而存在的, 加字段时务必同步这里。
+    """
     return EmployeeSpec(
         employee_id=declared.get("employee_id", fallback_id),
         display_name=declared.get("display_name", fallback_id),
         title=declared.get("title", ""),
         node=declared.get("node", ""),
         handoff_targets=tuple(declared.get("handoff_targets", ())),
-        mcp_servers=tuple(declared.get("mcp_servers", ())),
         risk_overrides=dict(declared.get("risk_overrides", {})),
+        avatar=declared.get("avatar", ""),
+        description=declared.get("description", ""),
+        duties=tuple(declared.get("duties", ())),
     )
 
 
@@ -334,11 +370,6 @@ def load_employees() -> dict[str, EmployeeSpec]:
                 specs.append(spec)
 
     return build_registry(specs)
-
-
-def reset_employees_cache() -> None:
-    """清空员工注册表单例缓存 (测试用)。"""
-    load_employees.cache_clear()
 
 
 if __name__ == "__main__":  # pragma: no cover - 手工自检

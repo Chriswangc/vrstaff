@@ -48,7 +48,6 @@ def _spec(eid, handoffs=(), node=_UNSET, risk_overrides=None):
         title="t",
         node=(f"{eid}_node" if node is _UNSET else node),
         handoff_targets=tuple(handoffs),
-        mcp_servers=(),
         risk_overrides=risk_overrides or {},
     )
 

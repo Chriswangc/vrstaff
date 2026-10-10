@@ -1,0 +1,66 @@
+[
+  {
+    "name": "search_kb",
+    "description": "检索企业内部知识库,返回相关文档片段",
+    "args_schema": {"query": "str"},
+    "permission": "user",
+    "category": "knowledge",
+    "returns": "list[Document]"
+  },
+  {
+    "name": "get_ticket",
+    "description": "查询工单状态(TKT-YYYYXXXX 格式)",
+    "args_schema": {"ticket_id": "str"},
+    "permission": "user",
+    "category": "claim",
+    "returns": "{status, owner, last_update, sla_remaining}"
+  },
+  {
+    "name": "list_duty_roster",
+    "description": "列出当前值班表(按团队筛选)",
+    "args_schema": {"team": "str"},
+    "permission": "user",
+    "category": "ops",
+    "returns": "list[{name, role, contact}]"
+  },
+  {
+    "name": "lookup_error_code",
+    "description": "查询错误码的官方解决方案",
+    "args_schema": {"code": "str"},
+    "permission": "user",
+    "category": "troubleshoot",
+    "returns": "{cause, solution, severity}"
+  },
+  {
+    "name": "send_notification",
+    "description": "发送通知(限管理员)— 短信/邮件/站内信",
+    "args_schema": {"channel": "str", "message": "str", "recipients": "list[str]"},
+    "permission": "admin",
+    "category": "ops",
+    "returns": "{sent_count, failed_recipients}"
+  },
+  {
+    "name": "create_ticket",
+    "description": "创建工单(P1/P2/P3 + 标题 + 描述)",
+    "args_schema": {"priority": "str", "title": "str", "description": "str"},
+    "permission": "user",
+    "category": "claim",
+    "returns": "{ticket_id, status}"
+  },
+  {
+    "name": "check_database_health",
+    "description": "检查数据库主从延迟与连接池使用率",
+    "args_schema": {"db_name": "str"},
+    "permission": "user",
+    "category": "troubleshoot",
+    "returns": "{master_slave_lag_sec, connection_pool_usage}"
+  },
+  {
+    "name": "query_user_permission",
+    "description": "查询用户当前权限范围",
+    "args_schema": {"user_id": "str"},
+    "permission": "user",
+    "category": "auth",
+    "returns": "list[{resource, action}]"
+  }
+]

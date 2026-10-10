@@ -405,6 +405,13 @@ STEPS = {
 }
 
 # 真流式白名单: intent/entity 的 LLM 输出是元数据不是回答, 放行会污染回答区
+#: 走真流式 token 的节点。
+#: ⚠️ 这里**只放业务 Agent 节点**, 不含 5 个 `*_employee`。
+#:   不变量由 tests/test_agent_output_keys.py::TestStreamNodesMatchOutputKeys
+#:   强制: 本元组必须**严格等于** supervisor._AGENT_CLASS_BY_NODE 的键集 ——
+#:   多一个说明白名单里有不存在的节点, 少一个说明某个 Agent 不会流式。
+#:   员工节点属于**另一套注册表**(domain.employees), 由 api/chat.py 的
+#:   _streaming_nodes() 在运行时求并集后使用, 见其注释。
 ANSWER_STREAM_NODES = (
     "knowledge_agent", "business_agent", "troubleshooting",
     "claim_agent", "general_conversation",
@@ -502,6 +509,19 @@ EMPLOYEE = {
     #     能力消失了, 而报错信息只说"成环", 完全指不出真正的问题(判定模型
     #     用错了)。改成有向环判定后才把这两种形态区分开。
     "handoff_targets": ("hr_assistant",),
-    "mcp_servers": (),
     "risk_overrides": {},
+    # 头像键 + 一句话职责 (前端名册卡 / 工作台 header 用)。
+    # ⚠️ it_support 是**唯一没有绑定 MCP server** 的员工, 前端据此显示
+    #   "仅使用共享知识库" —— 那是真实能力边界, 不是缺失。
+    "avatar": "it_support",
+    "description": "系统故障排查 / 权限申请 / 内部系统咨询",
+    # ⭐ 能力清单 = system_prompt 与"你能干什么"自述的唯一真相源
+    #   (agents/employee_prompt.py 从这里组合生成 prompt)。
+    "duties": (
+        "排查系统故障: VPN / 网络 / 应用异常, 给出可执行的排查步骤",
+        "解答内部系统操作: 系统怎么用、功能在哪、配置怎么改",
+        "办理权限与账号申请: OA / SSO / 业务系统的权限开通指引",
+        "工单受理与流转: 判断该走哪类工单、提交到哪个支持组",
+        "内部系统咨询: 架构、部署、账号权限等问题的说明",
+    ),
 }

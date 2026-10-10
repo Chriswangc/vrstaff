@@ -11,6 +11,7 @@
 ================================================================
 """
 
+import asyncio
 import os
 import sys
 import threading
@@ -192,6 +193,17 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[VRstaff] 孤儿导入清扫失败 (非致命): {e}")
 
+    # ⭐ 内置 demo MCP server 注册 (P1 ⑦): 员工绑定的领域能力与 WeKnora
+    #    内置同款先例 —— 启动期 INSERT OR IGNORE 自动注册进 extensions,
+    #    拓展管理页可见可管(改 employee_id 绑定/改风险档/启停); 用户编辑
+    #    不会被覆盖, 删除后重启会回来(demo 组件)。
+    try:
+        from app.api.extensions import ensure_builtin_mcp_servers
+        server_ids = ensure_builtin_mcp_servers()
+        print(f"[VRstaff] 内置 demo MCP server 就绪: {', '.join(server_ids)}")
+    except Exception as e:
+        print(f"[VRstaff] demo MCP server 注册失败 (非致命, 员工退化为纯检索): {e}")
+
     # ⭐ 孤儿会话巡检 (2026-09-29): 让"故障可见", 而不是静默累积。
     #
     # 背景: 曾有 455 条孤儿会话(user_id 在 users 表中不存在)在生产库里
@@ -219,10 +231,41 @@ async def lifespan(app: FastAPI):
     #    后台 daemon 线程, 不阻塞启动; 失败已在预热函数内部降级并记录。
     _start_background_warmup()
 
+    # ⭐ 常驻任务调度器 (P2 收尾): 每 N 秒一轮 "到期入队 + 排空执行 + 过期审批清扫"。
+    #    默认**关**(TASK_SCHEDULER_ENABLED=False) —— 测试与演示要确定性;
+    #    关闭时的等价能力是外部 cron 定期打 POST /api/tasks/hooks/scan。
+    _scheduler_task = None
+    if settings.TASK_SCHEDULER_ENABLED:
+        _scheduler_task = asyncio.create_task(_task_scheduler_loop())
+        print(
+            f"[VRstaff] 任务调度器已启动: 每 {settings.TASK_SCHEDULER_INTERVAL_SECONDS}s "
+            "巡检一轮 (到期任务 / 队列执行 / 过期审批)"
+        )
+
     yield
 
     # 关闭
+    if _scheduler_task is not None:
+        _scheduler_task.cancel()
     print("[VRstaff] 服务关闭")
+
+
+async def _task_scheduler_loop() -> None:
+    """常驻巡检循环。单轮失败只记日志不退出 —— 调度器死了比一轮巡检
+    失败严重得多, 而 asyncio 任务静默退出正是那种"看起来一切正常"的故障。"""
+    from app.tasks.runner import run_due_tasks
+
+    interval = max(5, settings.TASK_SCHEDULER_INTERVAL_SECONDS)
+    while True:
+        try:
+            await asyncio.sleep(interval)
+            result = await run_due_tasks()
+            if result["executed"] or result["enqueued"] or result["expired_approvals"]:
+                print(f"[VRstaff][调度器] {result}")
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # noqa: BLE001 - 单轮崩溃不退循环
+            print(f"[VRstaff][调度器] 巡检一轮失败 (下轮重试): {type(e).__name__}: {e}")
 
 
 # ============================================================

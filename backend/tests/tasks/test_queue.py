@@ -230,6 +230,12 @@ class TestSchedulerScan:
         assert first == 1, f"首轮应入队 1 个, 实际 {first}"
         assert second == 0, f"同轮重复扫描又入了 {second} 个 —— 巡检不是幂等的"
 
+        queued = q.list_queued()
+        assert queued and queued[0]["task_id"] == tid, (
+            f"入队的必须是原任务本身, 实际 {queued} —— 克隆新 task_id 会让"
+            "审计分裂成两个任务, 原任务永远停在 PENDING"
+        )
+
     def test_not_due_is_skipped(self, tmp_db_path):
         from app.tasks import queue as q
         from app.tasks import repo

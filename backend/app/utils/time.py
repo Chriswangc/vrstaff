@@ -13,8 +13,3 @@ def now_iso() -> str:
       - 对话消息 / 用户 / 角色 / 团队 / 文档元数据
     """
     return datetime.now(UTC).isoformat()
-
-
-def now_naive() -> str:
-    """兼容老代码: UTC 但不带 timezone 标记. 用于历史表 (如 conversation.messages)."""
-    return datetime.utcnow().isoformat()

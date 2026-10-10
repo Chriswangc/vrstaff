@@ -286,13 +286,6 @@ def _llm_cache_key(cfg: ResolvedLLM) -> tuple:
     )
 
 
-def clear_llm_cache() -> int:
-    """清空 LLM 实例缓存 (换配置/测试用), 返回清除的实例数"""
-    n = len(_LLM_INSTANCE_CACHE)
-    _LLM_INSTANCE_CACHE.clear()
-    return n
-
-
 def get_llm(
     model: str | None = None,
     temperature: float | None = None,

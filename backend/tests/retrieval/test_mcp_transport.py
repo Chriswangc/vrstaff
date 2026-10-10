@@ -28,6 +28,8 @@ Slice 5b 之后, MCP 成了数字员工**唯一的副作用执行通路**。原�
 import os
 import sys
 
+import pytest
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
 
@@ -170,3 +172,42 @@ class TestCallPathUsesConfiguredTimeout:
             {"transport": "sse", "url": "https://x.test/mcp", "timeout": 77},
         )
         assert t.read == 77
+
+
+# ============================================================
+# X6 —— SSE 路径的 isError 标志(实施验证补全)
+# ============================================================
+
+
+class TestSseToolErrorFlag:
+    """MCP 的"工具执行失败"不是 JSON-RPC error, 而是 result.isError 的
+    正常返回。stdio 路径在 P1-5 已修(67948bd), SSE 路径漏了 —— 经 SSE 的
+    工具失败会被总线记成 EXECUTED, 审计说工单建了、实际没建。"""
+
+    def test_iserror_result_raises(self):
+        from app.retrieval.mcp_client import _parse_jsonrpc_result
+
+        data = {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "result": {
+                "content": [{"type": "text", "text": "权限不足"}],
+                "isError": True,
+            },
+        }
+        with pytest.raises(RuntimeError, match="执行失败"):
+            _parse_jsonrpc_result(data)
+
+    def test_is_error_snake_case_also_caught(self):
+        from app.retrieval.mcp_client import _parse_jsonrpc_result
+
+        data = {"result": {"content": [], "is_error": True}}
+        with pytest.raises(RuntimeError):
+            _parse_jsonrpc_result(data)
+
+    def test_normal_result_still_parses(self):
+        from app.retrieval.mcp_client import _parse_jsonrpc_result
+
+        data = {"result": {"content": [{"type": "text", "text": "TKT-1"}]}}
+        out = _parse_jsonrpc_result(data)
+        assert out and out[0]["content"] == "TKT-1"

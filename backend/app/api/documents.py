@@ -31,7 +31,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from app.api.deps import UserContext, get_current_user
 from app.ingestion.ingest import (
@@ -332,8 +332,8 @@ class PermissionsUpdate(BaseModel):
     read_deny_user: list[str] | None = None
     team_id: str | None = None  # 所属团队 (可转移文档归属团队)
 
-    class Config:
-        extra = "forbid"
+    # Pydantic V2: class Config 已弃用 (V3 移除), 改 model_config
+    model_config = ConfigDict(extra="forbid")
 
 
 @router.put("/{doc_id}/permissions")

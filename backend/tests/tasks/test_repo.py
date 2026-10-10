@@ -151,10 +151,24 @@ class TestOptimisticTransition:
     def test_transition_fails_when_status_differs(self, tmp_db_path):
         repo = _repo(tmp_db_path)
         tid = _mk_task(repo)
-        assert repo.compare_and_set_status(tid, from_status="EXECUTING", to_status="DONE") is False
+        # 用**合法**的转移对制造状态不匹配: 任务在 PENDING, 却声称从 PLANNING 迁。
+        # (非法转移对本身会被 compare_and_set_status 直接抛 ValueError, 见下一条)
+        assert repo.compare_and_set_status(tid, from_status="PLANNING", to_status="PLANNED") is False
         assert repo.get_task(tid)["status"] == "PENDING", (
             "状态不匹配时却改了状态 —— 两个 worker 会同时把任务推进两步"
         )
+
+    def test_illegal_transition_raises(self, tmp_db_path):
+        """非法迁移必须大声炸, 而不是静默返回 False 被误读成"有人抢先了"。
+
+        合法性与并发是两个独立的失败轴: EXECUTING→DONE 不在转移表里, 是
+        调用方的 bug —— 穷尽的转移表若不在唯一写入口强制, 就形同虚设。
+        """
+        repo = _repo(tmp_db_path)
+        tid = _mk_task(repo)
+        with pytest.raises(ValueError, match="非法状态迁移"):
+            repo.compare_and_set_status(tid, from_status="EXECUTING", to_status="DONE")
+        assert repo.get_task(tid)["status"] == "PENDING"
 
     def test_only_one_of_two_racing_transitions_wins(self, tmp_db_path):
         """T1: 同一目标状态并发推进, 只能有一个成功。
@@ -196,7 +210,7 @@ class TestOptimisticTransition:
         """T2 反面: 失败的迁移不能留下事件, 否则审计里会有一段不存在的历史"""
         repo = _repo(tmp_db_path)
         tid = _mk_task(repo)
-        repo.compare_and_set_status(tid, from_status="EXECUTING", to_status="DONE")
+        repo.compare_and_set_status(tid, from_status="PLANNING", to_status="PLANNED")
         assert repo.list_events(tid) == []
 
 

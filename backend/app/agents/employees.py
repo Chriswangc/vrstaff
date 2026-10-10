@@ -1,10 +1,11 @@
 """
 ================================================================
 模块名: app/agents/employees.py
-作用: 虚拟员工的图节点 —— 派单 / 干活 / 转交
-级别: 数字员工重构 P0-C2b
-对应 SPEC: 重构计划 §2.4 多员工与 handoff（拓扑部分）
-对应测试: tests/graph/test_employee_nodes.py
+作用: 虚拟员工的图节点 —— 派单 / 干活(含工具循环) / 转交
+级别: 数字员工重构 P0-C2b + P1 补全(工具循环 / 转交策略)
+对应 SPEC: 重构计划 §2.4 多员工与 handoff / specs/task-action-spec.md
+对应测试: tests/graph/test_employee_nodes.py + test_employee_tools.py
+          + test_employee_handoff_strategy.py
 
 设计思路:
   1. 为什么**新增**节点而不改造现有 4 个 subagent?
@@ -26,14 +27,24 @@
 
   4. ⭐ 为什么 handoff_decider 是**可注入**的?
      → 转交时机是一个**策略**问题(该不该转), 而转交机制是**机制**问题
-       (怎么转、限几次、留不留痕)。本 slice 只交付后者。做成可注入的
-       callable, 让机制能被独立测试, 策略由后续切片以 LLM 或规则实现 ——
-       机制没到位之前先定策略, 会出现"策略写好了但根本触发不了"的假完成。
+       (怎么转、限几次、留不留痕)。机制先交付; 策略做成可注入 callable
+       (llm_handoff_decider, 由 EMPLOYEE_HANDOFF_STRATEGY=llm 启用), 让
+       机制能被独立测试, 策略失败时缺省不转交(安全侧)。
+
+  5. ⭐ 为什么员工内是一个**有上限的工具循环**而不是单趟 LLM?
+     → 员工的能力 = extensions 里绑定给他的 MCP server(config.employee_id,
+       计划 §3, 拓展管理里可改); 只检索作答的话这些能力就是纸面声明。
+       循环复刻 LangGraph tools_condition 的语义: LLM 要工具就执行(经
+       ActionBus —— 幂等/风险闸/审计全在), 不要工具就收尾。上限
+       MAX_TOOL_STEPS 防死循环烧 token, 超限抛错让任务进 FAILED(计划
+       §2.4 "超限即转 FAILED")。每步独立 step_index 进幂等键: 同一工具
+       同一参数在不同步骤是两个动作, 在同一步重试才是同一个动作。
 
 LangChain/LangGraph 抽象映射:
   - 节点签名 (state) -> dict, 与 BaseAgent 一致
   - 员工答案写 agent_outputs[output_key], 由 fusion_priority 选中
-  - 转交通过 requested_employee 字段驱动条件边, 而不是节点内部跳转
+  - 工具循环 = 节点内的 ReAct(bind_tools + ToolMessage 回填), 与
+    LangGraph 预置 create_react_agent 同构, 但闸门审计由 ActionBus 承担
 
 运行方式:
   python -m app.agents.employees
@@ -44,6 +55,9 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from dataclasses import replace
+
+from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 
 from app.agents.base import BaseAgent
 from app.domain.employees import load_employees
@@ -54,7 +68,7 @@ from app.tasks.handoff import plan_handoff
 logger = logging.getLogger(__name__)
 
 #: 转交决策器: 接收 state, 返回要转交给的 employee_id 或 ""(不转交)。
-#: 默认**不转交** —— 机制先到位, 策略后续单独接。见设计思路 4。
+#: 默认**不转交** —— 机制先到位, 策略见 llm_handoff_decider。见设计思路 4。
 HandoffDecider = Callable[[dict], str]
 
 
@@ -63,8 +77,122 @@ def _no_handoff(_state: dict) -> str:
 
 
 # ============================================================
+# 工具装配(extensions 里绑定给员工的 MCP server → 经 ActionBus 的工具)
+# ============================================================
+
+
+def _mcp_tools_for_employee(employee_id: str) -> list:
+    """装配员工的能力: extensions 里 **config.employee_id 绑定给该员工** 的
+    启用 MCP server。装配结果**必然经 ActionBus**(mcp_tools_to_langchain
+    产出), 幂等/风险闸/审计自动生效。
+
+    ⚠️ 绑定的唯一真相在 extensions.config 的 employee_id 字段(计划 §3),
+      在拓展管理里可改 —— 改绑定/启停 = 直接改员工能力; 员工 profile
+      不再声明 mcp_servers(两处各说各话必然漂移)。
+    - 员工名下没有启用的 server → 空列表 = 单趟"检索+作答"(缺省行为)
+    - 单个 server 工具发现失败 → 跳过 + logger.warning(§14: 降级必须吭声)
+    - 装配整体失败 → 空列表 + warning: 宁可这轮不执行动作, 不可崩掉节点
+    """
+    try:
+        from app.api.extensions import list_enabled
+        from app.retrieval.mcp_client import mcp_tools_to_langchain
+
+        tools: list = []
+        for ext in list_enabled():
+            if getattr(ext, "type", "") != "mcp":
+                continue
+            cfg = ext.config if isinstance(ext.config, dict) else {}
+            if (cfg.get("employee_id") or "").strip() != employee_id:
+                continue
+            built = mcp_tools_to_langchain(cfg, server_label=ext.id)
+            if built:
+                tools.extend(built)
+            else:
+                logger.warning("[employees] 扩展源 %s 工具发现为空 (server 不可达或无工具)", ext.id)
+        return tools
+    except Exception as exc:  # noqa: BLE001 - 工具装配失败不崩节点
+        logger.warning(
+            "[employees] 员工 %s 工具装配失败, 本轮退化为单趟作答: %s: %s",
+            employee_id,
+            type(exc).__name__,
+            exc,
+        )
+        return []
+
+
+# ============================================================
+# 转交时机策略(opt-in)
+# ============================================================
+
+
+def llm_handoff_decider(state: dict) -> str:
+    """基于 LLM 的转交时机判定。由设置 EMPLOYEE_HANDOFF_STRATEGY=llm 启用,
+    否则恒不转交(机制缺省, 见 _resolve_decider)。
+
+    判定问题: "这个任务是否属于当前员工? 不属于则从 handoff_targets 挑一个"。
+    ⚠️ LLM 的输出**不可信**: 只接受白名单(handoff_targets)里的 id, 其余一律
+      视为不转交 —— 让模型"发明"一个不存在的员工会让转交节点回落兜底,
+      而转给不在允许名单里的人是越权。
+    判定失败/超时/输出不可解析 → 不转交(安全侧: 转错人比不转更糟)。
+    代价: 启用时每轮员工作答多一次 LLM 调用。
+    """
+    from app.config import settings as _settings
+
+    if (_settings.EMPLOYEE_HANDOFF_STRATEGY or "off").strip().lower() != "llm":
+        return ""
+    current = state.get("current_employee") or ""
+    registry = load_employees()
+    spec = registry.get(current)
+    targets = [t for t in (spec.handoff_targets if spec else []) or [] if t in registry]
+    if not targets:
+        return ""
+
+    question = ""
+    for msg in reversed(state.get("messages") or []):
+        content = getattr(msg, "content", None)
+        if content:
+            question = str(content)
+            break
+    roster = "; ".join(f"{eid}({registry[eid].title})" for eid in targets)
+    prompt = (
+        "你在企业数字员工系统里负责判断任务该由哪个岗位受理。\n"
+        f"当前受理员工: {current}\n"
+        f"任务内容: {question}\n"
+        f"可转交的岗位: {roster}\n\n"
+        "如果任务**不属于**当前员工的职责, 从可转交岗位里选出最合适的一个, "
+        "只输出它的 id(例如 finance)。如果属于当前员工职责或无法判断, 只输出空。\n"
+        "不要输出任何解释。"
+    )
+    from app.utils.llm import get_llm
+
+    try:
+        resp = get_llm().invoke(prompt)
+        text = str(getattr(resp, "content", resp) or "").strip()
+    except Exception as exc:  # noqa: BLE001 - 判定失败不转交
+        logger.warning("[handoff] 转交判定 LLM 失败, 本轮不转交: %s", exc)
+        return ""
+    if text in targets:
+        return text
+    for eid in targets:  # 宽松兜底: 输出里带了白名单 id 也认, 但绝不越白名单
+        if eid in text:
+            return eid
+    return ""
+
+
+def _resolve_decider() -> HandoffDecider:
+    """机制缺省 = 不转交; 显式启用策略时换 LLM 决策器。
+    显式注入(self.handoff_decider 被替换)优先级最高 —— 测试与定制不受配置影响。"""
+    from app.config import settings as _settings
+
+    if (_settings.EMPLOYEE_HANDOFF_STRATEGY or "off").strip().lower() == "llm":
+        return llm_handoff_decider
+    return _no_handoff
+
+
+# ============================================================
 # 派单
 # ============================================================
+
 
 class EmployeeDispatchAgent(BaseAgent):
     """按任务声明的 employee_id 选出受理员工。
@@ -81,9 +209,19 @@ class EmployeeDispatchAgent(BaseAgent):
     DEFAULT_EMPLOYEE = "it_support"
 
     def __call__(self, state) -> dict:
+        # ⭐ 受理人来源有**两个**, 不是两个"兜底"而是两种**入口**:
+        #   requested_employee = 转交链上的中转请求(瞬时态)
+        #   current_employee   = 用户正对着哪位员工说话(员工工作台入口带过来)
+        # 谁先到用谁; 都没有才去任务表按 task_id 查。顺序不能反:
+        # 交接进来的中转请求应当压过"用户原先点开的是谁"。
         requested = (state.get("requested_employee") or "").strip()
         employee_id = requested
         reason = "沿用 state 里已指定的员工"
+
+        if not employee_id:
+            employee_id = (state.get("current_employee") or "").strip()
+            if employee_id:
+                reason = "按会话指定的受理员工"
 
         if not employee_id:
             task_id = state.get("task_id") or ""
@@ -96,7 +234,8 @@ class EmployeeDispatchAgent(BaseAgent):
             if employee_id:
                 logger.warning(
                     "[employee_dispatch] 任务声明的员工 %r 不在注册表, 回落到 %s",
-                    employee_id, self.DEFAULT_EMPLOYEE,
+                    employee_id,
+                    self.DEFAULT_EMPLOYEE,
                 )
             employee_id = self.DEFAULT_EMPLOYEE
             reason = f"未指定或未注册, 回落默认员工 {employee_id}"
@@ -112,6 +251,7 @@ class EmployeeDispatchAgent(BaseAgent):
 # ============================================================
 # 转交
 # ============================================================
+
 
 class HandoffAgent(BaseAgent):
     """转交决策的**执行**节点: 跑 plan_handoff 并落审计。
@@ -156,12 +296,17 @@ class HandoffAgent(BaseAgent):
 
         self.log(decision.reason)
         if task_id and decision.record:
+            # ⚠️ task_events 的 from/to 是**状态机**的取值空间, 不是自由文本。
+            #   曾把 to_status 写成 "HANDOFF" —— 那不是 TaskStatus 枚举值,
+            #   事件流里混入非法状态名, 按状态聚合审计时它既不是起点也不是终点。
+            #   转交不改变任务状态, 所以两侧记当前状态, 转交信息放 actor + reason。
+            task_status = state.get("status") or "EXECUTING"
             repo.record_event(
                 task_id,
-                from_status=(state.get("current_employee") and "") or "",
-                to_status="HANDOFF",
+                from_status=task_status,
+                to_status=task_status,
                 actor=f"employee:{current}",
-                reason=decision.record["reason"],
+                reason=f"转交 {current} → {decision.to_employee}: {decision.record['reason']}",
             )
         return {
             "current_employee": decision.to_employee,
@@ -175,14 +320,49 @@ class HandoffAgent(BaseAgent):
 # 员工
 # ============================================================
 
+
 class BaseEmployeeAgent(BaseAgent):
-    """一个岗位的虚拟员工: 检索 → 作答 → (可选)请求转交。"""
+    """一个岗位的虚拟员工: 检索 → (需要时)工具循环 → 作答 → (可选)请求转交。"""
 
     employee_id = ""
     #: 写进 agent_outputs 的键, 必须登记进 profile.fusion_priority
     output_key = ""
-    system_prompt = "你是企业内部数字员工, 基于检索到的制度与流程回答。"
+
+    @property
+    def spec(self):
+        """该员工在注册表里的薄声明 —— 身份的**唯一真相源**。
+
+        查不到就抛, **不**返回 None: 返回 None 只会把错误推迟到某个下游
+        读 `.display_name` 的地方, 症状是 AttributeError 而不是"这个员工
+        没注册"。上岗表与注册表不一致是加载期问题, 就该响亮地炸。
+        """
+        spec = load_employees().get(self.employee_id)
+        if spec is None:
+            raise RuntimeError(
+                f"员工 {self.employee_id!r} 不在注册表里 —— "
+                "上岗表与 domain/employees.py 注册表不一致"
+            )
+        return spec
+
+    @property
+    def system_prompt(self) -> str:
+        """身份由 EmployeeSpec 组合生成, 不是这里硬编码的一段话。
+
+        ⭐ 曾经的写法是每个员工类各写一个 `system_prompt = "..."` 字符串。
+          那是**第二份真相源**, 写完就与注册表脱节: 名册上写着
+          「财务专员 · 报销/发票/结算/预算口径」, 它却自称
+          "我是企业内部知识库助手"。改成从 spec 渲染后, "名册上是什么"
+          与"它自称是什么"在结构上不可能不一致。
+          生成规则见 app/agents/employee_prompt.py。
+        """
+        from app.agents.employee_prompt import bound_systems_for, build_system_prompt
+
+        return build_system_prompt(self.spec, bound_systems=bound_systems_for(self.employee_id))
+
     handoff_decider: HandoffDecider = staticmethod(_no_handoff)
+    #: 工具循环步数上限(计划 §2.4: 防死循环烧 token)。每"一轮 LLM 调用"计一步,
+    #: 一步里可以并行发多个工具调用。超限抛错 → 任务 FAILED("超出最大步数")。
+    MAX_TOOL_STEPS = 8
 
     def __call__(self, state) -> dict:
         emp_id = state.get("current_employee") or self.employee_id
@@ -193,41 +373,148 @@ class BaseEmployeeAgent(BaseAgent):
                 question = str(content)
                 break
 
-        # ⭐ 必须把动作上下文**绑在作用域里**, 否则经 ActionBus 走的 MCP 工具
+        # ⭐ 岗位自述: 答案就是 EmployeeSpec 本身。
+        #   放在**检索之前**是有意的 —— "你能干什么"没有任何东西可检索,
+        #   走一遍 grounded_retrieve 只会把共享 IT 语料捞回来喂给模型, 让它
+        #   照着无关材料编一段自我介绍(事故原样)。这里直接确定性渲染:
+        #   逐条来自 capabilities, 逐字可测, 还省一次检索 + 一次 LLM。
+        from app.agents.employee_prompt import (
+            bound_systems_for,
+            is_self_intro,
+            render_self_intro,
+        )
+
+        if is_self_intro(question):
+            answer = render_self_intro(self.spec, bound_systems=bound_systems_for(self.employee_id))
+            self.log(f"[{emp_id}] 岗位自述(确定性渲染, 未检索)")
+            return {
+                "agent_outputs": {self.output_key: answer},
+                # 自述**不触发转交**: 用户问的是"你是谁", 答完就完了。
+                # 走 handoff 会让他看到一张莫名其妙的转接卡片。
+                "requested_employee": "",
+            }
+
+        # 必须把动作上下文**绑在作用域里**, 否则经 ActionBus 走的 MCP 工具
         #   会因 require_action_context() 抛错 —— 症状是"员工一调工具就 500"。
         #   绑定放在**检索之后、作答之前**这个位置是有意的: 检索本身是只读的,
         #   不该被动作上下文的约束波及; 而真正要发副作用的阶段一定在它之后。
-        #
-        #   ⚠️ 这层绑定目前只覆盖"员工自己的直接调用"。若将来有别处经总线
-        #   调工具, 它**同样**必须自己绑 action_scope —— 绑不到就抛错, 这是
-        #   有意的(宁可失败也不留无归属的副作用), 但代价是新接入点必须知道
-        #   要绑。P1 接 mock MCP server 时会撞上这条, 届时需要收口。
         from app.actions.bus import ActionContext, action_scope
 
-        ctx = grounded_retrieve(
-            query=question,
-            permitted_doc_ids=list(state.get("permitted_doc_ids") or []) or None,
+        # ⚠️ 三态语义, **不能**写 `or None`(knowledge.py 里那条活跃越权漏洞
+        #   的同款写法, 曾在员工路径上原样复活): `[]` = 该用户对所有文档无权,
+        #   必须原样传下去让检索层过滤掉全部文档; `[] or None` 会把它改写成
+        #   "不过滤", 零权限用户反而拿到全量语料, 且不报错、不告警。
+        # ⚠️ 调用形状必须与真身一致: grounded_retrieve(question, linked_entities,
+        #   *, permitted_doc_ids, ...)。曾经写成 query= 关键字且漏掉必填的
+        #   linked_entities —— 所有测试都替身了本模块的 grounded_retrieve,
+        #   替身签名比生产宽容, 于是全绿、上线第一次跑员工节点就 TypeError。
+        retrieval = grounded_retrieve(
+            question,
+            (state.get("entities") or []),
+            permitted_doc_ids=state.get("permitted_doc_ids"),
+            user_id=state.get("user_id") or None,
+            user_roles=state.get("user_roles") or None,
         )
-        context_text = (ctx.get("context_text") or "").strip()
+        context_text = (retrieval.get("context_text") or "").strip()
         action_ctx = ActionContext(
             task_id=state.get("task_id") or "",
             requested_by=state.get("user_id") or "",
+            # status 由 AgentState 承载(必须已声明, 否则被图静默丢弃),
+            # 任务运行器会把它设成任务的真实状态机状态。
             task_status=state.get("status") or "EXECUTING",
         )
         with action_scope(action_ctx):
-            answer = self._answer(question, context_text)
+            answer = self._run_turn(emp_id, question, context_text, action_ctx)
         self.log(f"[{emp_id}] 已作答(检索{'命中' if context_text else '未命中'})")
 
         return {
             "agent_outputs": {self.output_key: answer},
-            # 转交决策在**最后**跑: 它可能因为工���没做完而把活交给更合适的岗位,
+            # 转交决策在**最后**跑: 它可能因为工单没做完而把活交给更合适的岗位,
             # 而答案仍然要写(用户此刻就该看到进展)。
-            "requested_employee": self._decide_handoff(state, ctx) or "",
+            "requested_employee": self._decide_handoff(state, retrieval) or "",
         }
 
-    def _decide_handoff(self, state: dict, ctx: dict) -> str:
+    # ------------------------------------------------------------------
+    def _run_turn(self, emp_id: str, question: str, context_text: str, action_ctx) -> str:
+        """一轮员工工作: 有绑定工具且带任务上下文就走工具循环, 否则单趟作答。
+
+        ⚠️ 工具循环要求 task_id 非空: 循环里发的每个动作都要有任务归属,
+          无归属的副作用会被 require_action_context / 总线拒绝 —— 那是有意的,
+          所以纯对话路径(无任务)干脆不进循环, 而不是进去后每个工具都失败。
+        """
+        tools = _mcp_tools_for_employee(emp_id)
+        if not tools or not action_ctx.task_id:
+            return self._answer(question, context_text)
+        return self._run_tool_loop(emp_id, question, context_text, tools, action_ctx)
+
+    def _run_tool_loop(
+        self, emp_id: str, question: str, context_text: str, tools: list, action_ctx
+    ) -> str:
+        """ReAct 工具循环。每步的动作上下文带独立 step_index(进幂等键);
+        高风险动作会停在 PENDING_APPROVAL 并把等待语义回给模型;
+        超出 MAX_TOOL_STEPS 抛错 —— 由上层把任务判 FAILED。"""
+        from app.actions.bus import action_scope
+        from app.agents.employee_prompt import bound_systems_for, build_system_prompt
+        from app.utils.llm import get_llm
+
+        # ⭐ 工具循环的 prompt 走同**一个**生成器, 只是多传 tool_names ——
+        #   身份、能力、边界三段与单趟作答逐字相同。之前这里是
+        #   `self.system_prompt + "你可以调用以下工具..."` 手工拼接,
+        #   于是两条路径的岗位身份可能各自漂移。
+        system = build_system_prompt(
+            self.spec,
+            tool_names=[t.name for t in tools],
+            bound_systems=bound_systems_for(emp_id),
+        )
+        messages = [
+            SystemMessage(content=system),
+            HumanMessage(content=f"任务: {question}\n\n检索到的资料:\n{context_text or '(无)'}"),
+        ]
         try:
-            return self.handoff_decider(state) or ""
+            llm_with_tools = get_llm().bind_tools(tools)
+        except Exception as exc:  # noqa: BLE001 - bind_tools 失败退化为单趟作答
+            logger.warning("[%s] bind_tools 失败, 退化为单趟作答: %s", emp_id, exc)
+            return self._answer(question, context_text)
+
+        for step in range(self.MAX_TOOL_STEPS):
+            resp = llm_with_tools.invoke(messages)
+            calls = list(getattr(resp, "tool_calls", None) or [])
+            if not calls:
+                return str(getattr(resp, "content", "") or "").strip()
+            messages.append(resp)
+            for tc in calls:
+                tool = next((t for t in tools if t.name == tc.get("name")), None)
+                if tool is None:
+                    messages.append(
+                        ToolMessage(
+                            content=f"[错误] 未知工具 {tc.get('name')!r}",
+                            tool_call_id=str(tc.get("id") or ""),
+                        )
+                    )
+                    continue
+                # ⭐ 每步一个独立作用域: step_index 参与幂等键 —— 同一步里的
+                #   重试是同一个动作(幂等命中), 不同步骤的同名同参调用是两个动作。
+                with action_scope(replace(action_ctx, step_index=step)):
+                    try:
+                        args = tc.get("args")
+                        out = tool.invoke(args if isinstance(args, dict) else {})
+                        out_text = str(out)
+                    except Exception as exc:  # noqa: BLE001 - 单工具失败回填给模型
+                        # 审计行已由总线记 FAILED; 这里把失败如实回给 LLM,
+                        # 让它决定换路径还是收尾 —— 但不能渲染成"执行成功"。
+                        out_text = f"[动作失败] {type(exc).__name__}: {exc}"
+                messages.append(ToolMessage(content=out_text, tool_call_id=str(tc.get("id") or "")))
+        raise RuntimeError(
+            f"员工 {emp_id} 超出最大工具步数({self.MAX_TOOL_STEPS}), 任务终止以防死循环烧 token"
+        )
+
+    def _decide_handoff(self, state: dict, ctx: dict) -> str:
+        # 显式注入的决策器优先; 缺省时按配置解析(off=不转交, llm=LLM 判定)
+        decider = self.handoff_decider
+        if decider is _no_handoff:
+            decider = _resolve_decider()
+        try:
+            return decider(state) or ""
         except Exception as exc:  # noqa: BLE001
             # 决策器出错绝不能连带把任务带崩: 不转交就是当前员工自己扛。
             logger.warning("[%s] 转交决策器异常, 本轮不转交: %s", self.employee_id, exc)
@@ -237,56 +524,60 @@ class BaseEmployeeAgent(BaseAgent):
         from app.utils.llm import get_llm
 
         if not context_text:
-            return f"[{self.employee_id}] 未在知识库中检索到相关制度条文。"
+            # ⚠️ 缺省方向要与失败方向一致: 检索不到就说**没查到**, 不能拿
+            #   别的领域的资料凑一段像样的答案。这里原来还会把 employee_id
+            #   当前缀甩给用户看("[finance] 未在知识库中..."), 那既不像人话,
+            #   也把内部标识漏到了界面上。
+            return (
+                f"这块我没有查到明确的制度依据, 就不给你一个可能不准的答案了。\n\n"
+                f"建议: 把你的具体场景再说细一点(比如金额、时间、所属部门), "
+                f"或者直接问 {self.spec.display_name} 之外的对应岗位。"
+            )
         try:
             llm = get_llm()
             resp = llm.invoke(
                 self.system_prompt
                 + f"\n\n问题: {question}\n\n检索到的资料:\n{context_text}\n\n请给出可执行的答复。"
             )
-            return str(getattr(resp, "content", resp) or "").strip()
+            answer = str(getattr(resp, "content", resp) or "").strip()
+            if not answer:
+                # 模型返回空内容时**不能**原样把空串交给用户 —— 界面上会看到
+                # 一条空白回答, 而后端日志里什么都没有, 极难排查。
+                logger.warning("[%s] 模型返回空答复", self.employee_id)
+                return "我这轮没整理出有效内容, 麻烦换个说法再问一次。"
+            return answer
         except Exception as exc:  # noqa: BLE001
             logger.warning("[%s] 生成答案失败: %s", self.employee_id, exc)
-            return f"[{self.employee_id}] 生成答复时出错: {type(exc).__name__}"
+            # ⚠️ 不把 type(exc).__name__ 拼进用户可见文本: 那是内部实现细节,
+            #   出现在界面上既不解决问题又泄露结构。细节留在上面的日志里。
+            return "我这轮生成答复时出了点问题, 麻烦稍后再试一次。"
 
 
 class ItSupportEmployee(BaseEmployeeAgent):
     """IT 服务台员工 —— 保留 it_support 域的全部知识与话术。"""
 
     employee_id = "it_support"
-    output_key = "knowledge"   # 复用现有 fusion 优先级里的键
+    output_key = "knowledge"  # 复用现有 fusion 优先级里的键
     name = "it_support_employee"
     description = "IT 服务台: 系统故障排查 / 权限申请 / 内部系统咨询"
-    system_prompt = (
-        "你是企业 IT 服务台数字员工。擅长排查系统故障、处理权限申请、"
-        "解释内部系统功能。回答要给出可执行步骤。"
-    )
 
 
 class HrAssistantEmployee(BaseEmployeeAgent):
     """HR 助理员工 —— P0 的第二个员工。"""
 
     employee_id = "hr_assistant"
-    output_key = "business"    # 复用现有 fusion 优先级里的键
+    output_key = "business"  # 复用现有 fusion 优先级里的键
     name = "hr_assistant_employee"
     description = "HR 助理: 入职/转正/请假/报销等人事流程办理"
-    system_prompt = (
-        "你是企业 HR 助理数字员工。擅长解答并办理人事流程: 入职、转正、"
-        "请假、报销、社保。涉及不可逆操作时必须走审批。"
-    )
 
 
 class FinanceEmployee(BaseEmployeeAgent):
     """财务专员员工 —— P1。"""
 
     employee_id = "finance"
-    output_key = "knowledge"   # 财务问答与流程解释走知识类答案
+    output_key = "knowledge"  # 财务问答与流程解释走知识类答案
     name = "finance_employee"
     description = "财务专员: 报销/发票/结算/预算口径"
-    system_prompt = (
-        "你是企业财务专员数字员工。擅长解答与办理: 报销审核标准、发票合规、"
-        "离职结算、预算口径。涉及金额变动与审批的操作必须走审批流程。"
-    )
 
 
 class SalesEmployee(BaseEmployeeAgent):
@@ -296,10 +587,6 @@ class SalesEmployee(BaseEmployeeAgent):
     output_key = "business"
     name = "sales_employee"
     description = "销售助理: 线索跟进/商机/报价与折扣流程"
-    system_prompt = (
-        "你是企业销售助理数字员工。擅长: 线索登记与跟进、商机阶段推进、"
-        "报价与折扣规则说明。涉及对外承诺与客户数据写入时必须走审批。"
-    )
 
 
 class OpsEmployee(BaseEmployeeAgent):
@@ -314,10 +601,6 @@ class OpsEmployee(BaseEmployeeAgent):
     output_key = "knowledge"
     name = "ops_employee"
     description = "运营专员: 数据看板与例行运营报表"
-    system_prompt = (
-        "你是企业数据运营专员数字员工。擅长: 经营看板解读、指标口径说明、"
-        "例行运营报表的生成与核对。口径变更与对外发布必须走审批。"
-    )
 
 
 #: employee_id → 实例。supervisor 用它建图节点; 测试可整体替换。
@@ -326,16 +609,60 @@ class OpsEmployee(BaseEmployeeAgent):
 #: "让某个员工上岗"就解耦了, 容易写出一个永远不会被实例化的类, 而
 #: 测试若也用同样的方式收集, 两边就一起漏掉, 静默通过。
 #: 所以显式列出: 上岗 = 在这张表里。
-_EMPLOYEE_INSTANCES: dict[str, BaseEmployeeAgent] = {
-    ItSupportEmployee.employee_id: ItSupportEmployee(),
-    HrAssistantEmployee.employee_id: HrAssistantEmployee(),
-    FinanceEmployee.employee_id: FinanceEmployee(),
-    SalesEmployee.employee_id: SalesEmployee(),
-    OpsEmployee.employee_id: OpsEmployee(),
-}
+#:
+#: ⭐ 延迟填充(PEP 562): 包含 DeepAgentEmployee 会形成循环引用
+#:   (employees.py ← _EMPLOYEE_INSTANCES ← DeepAgentEmployee ← employees.py)。
+#:   用模块级 __getattr__ 在第一次访问 _EMPLOYEE_INSTANCES 时再 import
+#:   DeepAgentEmployee, 既保留"上岗=在这张表里"的显式语义, 又不破坏
+#:   import 图。测试 `from app.agents.employees import _EMPLOYEE_INSTANCES`
+#:   仍走 __getattr__ 路径(PEP 562 标准行为)。
+#:
+#: ⚠️ **不要**给这里加 `= {}` 初始化 —— 一旦模块 __dict__ 里有这个键(哪怕
+#:   是空 dict), PEP 562 __getattr__ 就不触发, 永远是空 dict。运行时验证:
+#:   `from app.agents import employees; employees._EMPLOYEE_INSTANCES` 应该
+#:   触发 __getattr__ → _populate_employee_instances() → 真实填好的 dict。
+_EMPLOYEE_INSTANCES: dict[str, BaseEmployeeAgent]
+
+
+def _populate_employee_instances() -> dict[str, BaseEmployeeAgent]:
+    """填充上岗表。模块级 __getattr__ 调用, **只**在第一次访问 _EMPLOYEE_INSTANCES
+    时跑 —— 缓存到 globals, 后续直读。
+
+    这里集中了"上岗"的所有事实: 上岗 = 在这张表里; 加新员工 = 加一行。
+    """
+    # 在函数内 import 避免模块顶层的循环 import
+    from app.agents.deep_employee import DeepAgentEmployee
+
+    d: dict[str, BaseEmployeeAgent] = {
+        ItSupportEmployee.employee_id: ItSupportEmployee(),
+        HrAssistantEmployee.employee_id: HrAssistantEmployee(),
+        FinanceEmployee.employee_id: FinanceEmployee(),
+        SalesEmployee.employee_id: SalesEmployee(),
+        OpsEmployee.employee_id: OpsEmployee(),
+        # ⭐ 第六个员工 —— 由 deepagents.create_deep_agent 提供长程编排能力。
+        #   见 app/agents/deep_employee.py; D-1/D-2/D-3/D-4 不变量由该模块
+        #   白盒测试守住。注册前请确认 domain/employees_profiles/researcher.py
+        #   已就绪且 load_employees() 能找到该 spec(否则派单节点会爆)。
+        DeepAgentEmployee.employee_id: DeepAgentEmployee(),
+    }
+    globals()["_EMPLOYEE_INSTANCES"] = d
+    return d
+
+
+def __getattr__(name: str):
+    """PEP 562 模块级延迟属性 —— 首次访问 _EMPLOYEE_INSTANCES 时触发填充。"""
+    if name == "_EMPLOYEE_INSTANCES":
+        return _populate_employee_instances()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def employee_instance(employee_id: str) -> BaseEmployeeAgent | None:
+    # ⭐ 显式触发 PEP 562 延迟填充: 函数体里 _EMPLOYEE_INSTANCES 是
+    #   模块全局名查找, 不会自动触发 __getattr__。这里调一次
+    #   _populate_employee_instances() 把全局名绑好, 后续访问走缓存。
+    global _EMPLOYEE_INSTANCES  # noqa: PLW0603 - 显式声明我们改全局
+    if "_EMPLOYEE_INSTANCES" not in globals() or not globals()["_EMPLOYEE_INSTANCES"]:
+        _populate_employee_instances()
     return _EMPLOYEE_INSTANCES.get(employee_id)
 
 

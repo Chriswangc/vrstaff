@@ -20,6 +20,16 @@ EMPLOYEE = {
     "title": "数据运营专员",
     "node": "ops_employee",
     "handoff_targets": ("sales", "finance"),
-    "mcp_servers": (),
     "risk_overrides": {},
+    "avatar": "ops",
+    "description": "数据看板与例行运营报表",
+    # ⭐ 岗位职责清单 = system_prompt 与"你能干什么"自述的唯一真相源
+    #   (agents/employee_prompt.py 从这里组合生成 prompt)。
+    "duties": (
+        "解读经营看板: 核心指标走势、异常波动、环比同比",
+        "解释指标口径: 每个指标怎么算、数据源是哪里、刷新频率",
+        "生成例行运营报表: 日报 / 周报 / 月报的取数与核对",
+        "例行报表核对: 数据异常排查、口径校验、差异说明",
+        "运营流程咨询: 报表分发、运营例会与数据申请流程",
+    ),
 }

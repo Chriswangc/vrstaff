@@ -25,7 +25,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
-EXPECTED_EMPLOYEES = {"it_support", "hr_assistant", "finance", "sales", "ops"}
+EXPECTED_EMPLOYEES = {"it_support", "hr_assistant", "finance", "sales", "ops", "researcher"}
 
 
 # ============================================================

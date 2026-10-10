@@ -275,11 +275,16 @@ def release(task_id: str, *, outcome: str = "done") -> None:
 
 
 def scan_due(now_iso: str | None = None) -> int:
-    """定时巡检: 把到期的 PENDING 任务入队, 返回**新建**任务数。
+    """定时巡检: 把到期的 PENDING 任务入队, 返回本轮**新入队**的任务数。
 
     ⭐ 幂等: 同一轮里同一到期任务只入队一次 —— 靠 dedup_key
     ("due:{task_id}:{due_at}") 与 UNIQUE 索引, 不靠"扫过就不再扫"的内存状态。
     用内存状态去重的话, 进程一重启就忘了扫到哪, 于是重复入队或永久漏扫。
+
+    ⚠️ 入队的必须是**原任务**(task_id 原样进 task_queue), 不是克隆一份新的:
+      曾经用 enqueue() 重建任务 —— 原任务永远停在 PENDING, 克隆体带着新的
+      task_id 去执行, 于是"用户看到的任务"与"实际执行并留审计的任务"是两个
+      id, task_events / task_actions 全部对不上号。
     """
     now_iso = now_iso or _now()
     ensure_schema()  # 独立可调用: 巡检常被调度器直接调, 不该要求调用方先建表
@@ -296,21 +301,26 @@ def scan_due(now_iso: str | None = None) -> int:
     created = 0
     for task_id, due_at in rows:
         task = repo.get_task(task_id) or {}
+        phash = _payload_hash(
+            title=task.get("title", ""),
+            goal=task.get("goal", ""),
+            employee_id=task.get("employee_id", ""),
+            acceptance_criteria=task.get("acceptance_criteria", ""),
+        )
+        conn = _conn()
         try:
-            res = enqueue(
-                title=task.get("title", "巡检"),
-                employee_id=task.get("employee_id", "it_support"),
-                source="schedule",
-                goal=task.get("goal", ""),
-                acceptance_criteria=task.get("acceptance_criteria", ""),
-                dedup_key=f"due:{task_id}:{due_at}",
+            conn.execute(
+                "INSERT INTO task_queue (task_id, dedup_key, payload_hash, "
+                "queue_status, enqueued_at) VALUES (?, ?, ?, 'QUEUED', ?)",
+                (task_id, f"due:{task_id}:{due_at}", phash, _now()),
             )
-        except QueueConflict:
-            # 同 key 不同载荷只可能因为任务被改过标题/目标; 巡检不阻塞,
-            # 但也不新建 —— 宁可漏一次也不能重复发动作。
+            conn.commit()
+        except sqlite3.IntegrityError:
+            # dedup_key 已在 = 同一 (task_id, due_at) 本轮已入过队, 幂等信号
             continue
-        if not res.deduped:
-            created += 1
+        finally:
+            conn.close()
+        created += 1
     return created
 
 

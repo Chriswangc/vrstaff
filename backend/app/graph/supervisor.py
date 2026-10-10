@@ -352,11 +352,17 @@ def route_after_intent(state: AgentState) -> str:
     intent = state.get("intent", "general")
     spec = _PROFILE.intent(intent)
 
-    # ⭐ 数字员工任务域 (P0-C2b): 带 task_id 的 state 走员工分支。
+    # ⭐ 数字员工域 (P0-C2b): 带 task_id 或已指定受理人的 state 走员工分支。
     #   放在**最前面**是有意的 —— 闲聊/转人工的短路判定用的是意图, 而一个
     #   任务即便被判成 general(用户说"你好, 顺便报销个差旅")也该由员工接手。
-    #   非任务形态的路由**一字未改**, 既有 48 条 Q&A 黄金集走的仍是老路径。
-    if state.get("task_id"):
+    #   非员工形态的路由**一字未改**, 既有 48 条 Q&A 黄金集走的仍是老路径。
+    #
+    # ⚠️ `current_employee` 与 `task_id` 是**两个独立的判据**, 不能只留后者:
+    #   员工工作台里对着财务专员闲聊("你能干什么")没有 task_id, 曾整轮退回
+    #   通用 supervisor, 财务身份被换成"企业内部知识库助手" —— 用户点的明明
+    #   是某位员工的对话框, 却拿到一个不认识岗位的通用问答。
+    #   两者是或的关系: 谁在受理, 或者有没有活要干。
+    if state.get("task_id") or (state.get("current_employee") or "").strip():
         return "employee_dispatch"
 
     # ⭐ 短路由 profile 声明（此前 general/transfer 两个字面量写死在这里,

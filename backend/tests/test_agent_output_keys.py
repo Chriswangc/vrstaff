@@ -143,6 +143,100 @@ class TestStreamNodesMatchOutputKeys:
             f"只在注册表里: {registered - stream_nodes}"
         )
 
+
+class TestEmployeeNodesAreStreamed:
+    """⭐ 员工节点必须真的走真流式 token。
+
+    为什么单独守: 员工节点**不在** profile 的 answer_stream_nodes 里
+    (那个元组有"严格等于已注册业务 Agent"的硬不变量, 塞进去会破坏它),
+    而是由 api/chat.py 的 _streaming_nodes() 在**运行时**求并集。
+
+    于是这里有一处真实的回归风险: 有人把 _streaming_nodes() 改回模块级
+    常量、或把员工集合算错, 员工回答就会静默退回兜底 delta 路径 ——
+    **界面上完全看不出坏了**, 只是"打字机效果没了"。上面那条不变量测试
+    抓不到它(它只看 profile 元组), 所以必须单独钉住。
+    """
+
+    def test_every_registered_employee_node_is_streamed(self):
+        from app.api.chat import _streaming_nodes
+        from app.domain.employees import load_employees
+
+        gated = _streaming_nodes()
+        specs = load_employees()
+        assert specs, "员工注册表为空, 这条测试会空跑 —— 先确认 profile 在位"
+
+        missing = {s.node for s in specs.values() if s.node} - gated
+        assert not missing, (
+            f"这些员工节点不在流式门控里, 他们的回答会退回非流式补发: {missing}"
+        )
+
+    def test_business_nodes_are_still_streamed(self):
+        """并集不能把业务 Agent 挤掉 —— 那是同一个并集操作的另一半。"""
+        from app.api.chat import _streaming_nodes
+        from app.domain.loader import get_profile
+
+        gated = _streaming_nodes()
+        missing = set(get_profile().answer_stream_nodes) - gated
+        assert not missing, f"业务 Agent 被挤出流式门控: {missing}"
+
+    def test_metadata_nodes_never_streamed(self):
+        """意图/实体抽取的 LLM 调用输出的是元数据, 混进回答区就是 JSON 糊脸。"""
+        from app.api.chat import _streaming_nodes
+
+        gated = _streaming_nodes()
+        for excluded in ("intent_recognition", "entity_extraction", "employee_dispatch"):
+            assert excluded not in gated, f"{excluded} 不该进 token 闸门"
+
+    def test_gate_is_not_frozen_at_import(self, monkeypatch):
+        """⭐ 门控必须是**惰性求值**, 且注册表坏掉时能自愈。
+
+        若改回模块级常量 `ANSWER_STREAM_NODES | _employee_stream_nodes()`:
+        import 期员工注册表一旦不可用, 该并集会被**永久**冻结成"不含员工"的
+        集合, 整个进程生命周期的员工回答都无流式, 只留一条 warning 不自愈。
+
+        ⚠️ 这条曾经写成"扫源码里有没有 `_STREAMING_NODES =`", 而真正的模块
+        级变量叫 `_STREAMING_CACHE` —— 正则**永远匹配不到**, 也就是说这个
+        缺陷被"守住"的方式是让它永远不会红。改为行为断言: 让注册表在调用
+        时刻抛异常, 门控必须退回业务节点集合(而不是变成空集或永久残缺)。
+        """
+        from app.api import chat
+
+        # 先复位: 缓存是进程级的, 可能被前面的用例预热
+        chat._reset_streaming_nodes_cache()
+
+        def _boom():
+            raise RuntimeError("员工注册表此刻不可用")
+
+        monkeypatch.setattr("app.domain.employees.load_employees", _boom)
+        gated = chat._streaming_nodes()
+
+        # 坏掉时必须仍能放行全部业务 Agent(不能变成空集)
+        assert set(chat.ANSWER_STREAM_NODES) <= gated, (
+            f"注册表不可用时业务 Agent 被挤出流式门控: {set(chat.ANSWER_STREAM_NODES) - gated}"
+        )
+        assert gated, "门控不能是空集 —— 那等于全站没有真流式"
+
+    def test_gate_recovers_after_registry_comes_back(self, monkeypatch):
+        """⭐ 注册表恢复后, 员工节点必须**重新**进得来(证明没有永久冻结)。"""
+        from app.api import chat
+        from app.domain.employees import load_employees as real_load
+
+        chat._reset_streaming_nodes_cache()
+
+        def _boom():
+            raise RuntimeError("暂时不可用")
+
+        monkeypatch.setattr("app.domain.employees.load_employees", _boom)
+        chat._streaming_nodes()  # 坏的时候调一次
+
+        monkeypatch.setattr("app.domain.employees.load_employees", real_load)
+        chat._reset_streaming_nodes_cache()
+        gated = chat._streaming_nodes()
+        from app.domain.employees import load_employees
+
+        emp = {s.node for s in load_employees().values() if s.node}
+        assert not (emp - gated), f"恢复后员工节点仍进不来: {emp - gated}"
+
     def test_stream_nodes_exclude_metadata_agents(self):
         """白名单只放产答案的节点, metadata 调用不能混进回答区"""
         from app.domain.loader import get_profile

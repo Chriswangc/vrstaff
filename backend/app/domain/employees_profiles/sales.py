@@ -16,6 +16,16 @@ EMPLOYEE = {
     "title": "销售运营专员",
     "node": "sales_employee",
     "handoff_targets": ("it_support", "finance"),
-    "mcp_servers": (),
     "risk_overrides": {},
+    "avatar": "sales",
+    "description": "线索跟进/商机/报价与折扣流程",
+    # ⭐ 岗位职责清单 = system_prompt 与"你能干什么"自述的唯一真相源
+    #   (agents/employee_prompt.py 从这里组合生成 prompt)。
+    "duties": (
+        "线索登记与跟进: 新线索录入、跟进节奏、转化状态维护",
+        "商机阶段推进: 阶段定义、推进条件、赢单/丢单登记",
+        "报价与折扣规则: 报价单生成、折扣权限区间、审批触发条件",
+        "客户与合同信息查询: 客户档案、合同状态、到期提醒",
+        "销售流程咨询: 销售制度、流程规范、报表口径解释",
+    ),
 }

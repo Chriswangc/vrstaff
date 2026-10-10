@@ -293,12 +293,12 @@ class TestEmployeeRosterEndpoint:
     def test_roster_needs_token(self, client):
         assert client.get("/api/employees").status_code == 401
 
-    def test_roster_lists_all_five_employees(self, client, admin_headers):
+    def test_roster_lists_all_six_employees(self, client, admin_headers):
         r = client.get("/api/employees", headers=admin_headers)
         assert r.status_code == 200, r.text
         emps = r.json()["employees"]
         assert {e["employee_id"] for e in emps} == {
-            "it_support", "hr_assistant", "finance", "sales", "ops"
+            "it_support", "hr_assistant", "finance", "sales", "ops", "researcher"
         }
 
     def test_roster_exposes_what_the_ui_needs(self, client, admin_headers):

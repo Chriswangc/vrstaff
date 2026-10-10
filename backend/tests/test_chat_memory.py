@@ -60,6 +60,19 @@ def test_chat_request_history_defaults_to_empty():
     assert req.history == []
 
 
+def test_chat_request_accepts_task_id_for_dispatch():
+    """⭐ 数字员工派单 (P0 §2.5): ChatRequest 必须支持 task_id ——
+    带 task_id 的对话以任务身份进图 (thread_id=task_id, 走员工分支),
+    为空 = 普通对话, 行为一字不变。"""
+    from app.api.chat import ChatRequest
+
+    fields = ChatRequest.model_fields
+    assert "task_id" in fields, "ChatRequest 缺少 task_id 字段 —— 人工派单的对话路径断了"
+    req = ChatRequest(message="提交 8 月差旅报销", task_id="task_abc123")
+    assert req.task_id == "task_abc123"
+    assert ChatRequest(message="普通问题").task_id is None
+
+
 # ============================================================
 # T1.2 后端：history 注入 AgentState
 # ============================================================

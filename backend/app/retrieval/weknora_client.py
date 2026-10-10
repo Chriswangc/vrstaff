@@ -33,16 +33,6 @@ from app.retrieval.custom_api_client import _validate_url
 logger = logging.getLogger(__name__)
 
 
-def _assert_safe_base_url(base_url: str) -> None:
-    """
-    SSRF 防护 (与 mcp_client/custom_api_client 的 P0-04 同源):
-    base_url 是管理员配置, 但配置错误(粘贴了内网地址/云元数据)不该静默放行
-    —— 与上面 API Key 校验同类: 配置错误大声抛, 而不是发出 N 个请求后降级。
-    VRSTAFF_ALLOW_PRIVATE_NETWORK=true 时放宽 (开发联调, 本机 WeKnora 用)。
-    """
-    _validate_url(base_url)
-
-
 def search_weknora(
     query: str,
     match_count: int = 5,

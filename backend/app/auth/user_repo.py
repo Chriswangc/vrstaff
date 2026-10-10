@@ -125,6 +125,32 @@ def get_user_by_username(username: str) -> dict[str, Any] | None:
     return dict(zip(keys, row, strict=True))
 
 
+def get_user_by_id(user_id: str) -> dict[str, Any] | None:
+    """按 id 查用户. 返回 dict 或 None.
+
+    任务域的 created_by 存的是 user["id"](不是 username), 任务运行器在
+    无人值守场景重建权限上下文(permitted_doc_ids)时只能按 id 反查 ——
+    那时没有 JWT, 拿不到 username。
+    """
+    _ensure_users_table()
+    conn = sqlite3.connect(config.settings.SQLITE_PATH)
+    try:
+        row = conn.execute(
+            "SELECT id, username, password_hash, must_change_password, status, "
+            "team_id, created_at, updated_at FROM users WHERE id = ?",
+            (user_id,),
+        ).fetchone()
+    finally:
+        conn.close()
+    if not row:
+        return None
+    keys = [
+        "id", "username", "password_hash", "must_change_password",
+        "status", "team_id", "created_at", "updated_at",
+    ]
+    return dict(zip(keys, row, strict=True))
+
+
 def get_user_roles(user_id: str) -> list[str]:
     """查用户的角色 ID 列表."""
     _ensure_users_table()

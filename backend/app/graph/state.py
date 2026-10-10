@@ -137,6 +137,11 @@ class AgentState(TypedDict):
     current_employee: str             # 当前受理员工 id
     requested_employee: str           # 员工请求转交的目标; 空 = 不转交
     handoff_hops: int                 # 已转交次数(成本刹车, 见 tasks/handoff.py)
+    # 任务状态机状态的镜像(TaskStatus 取值)。员工节点把它传给 ActionContext,
+    # 动作总线据此判"这个状态能不能执行这个风险档的动作"。
+    # ⚠️ 必须在这里声明: 未声明的 key 会被 LangGraph 静默丢弃(约定 #11),
+    #   表现是动作闸永远按默认 EXECUTING 判, WAITING_APPROVAL 的高风险拦截失明。
+    status: str
 
 
 def create_initial_state(
@@ -148,6 +153,9 @@ def create_initial_state(
     user_roles: list[str] | None = None,
     team_id: str = "",
     permitted_doc_ids: list[str] | None = None,
+    task_id: str = "",
+    status: str = "",
+    employee_id: str = "",
 ) -> AgentState:
     """
     创建初始 State
@@ -163,6 +171,17 @@ def create_initial_state(
         user_roles: 当前用户角色列表 (用于 RBAC bypass)
         team_id: 当前用户所属团队 (同团队可见性)
         permitted_doc_ids: 业务层预算的 doc_id 白名单 (注入检索 Agent)
+        task_id: 任务 id(非空 = 走员工派单分支); 对话问答路径留空
+        status: 任务状态机状态镜像(员工节点的动作闸判定依据)
+        employee_id: ⭐ 用户**正对着哪位员工说话**(员工工作台入口带过来)。
+            非空 = 本轮以该员工身份受理, 意图路由直接走 employee_dispatch,
+            跳过 supervisor 的 4 个通用 subagent。
+
+            ⚠️ 为什么不能只靠 task_id 判定"是不是员工对话":
+               task_id 表达的是"这是不是一个任务", 而员工身份是"这是谁"。
+               员工工作台里的**普通闲聊没有 task_id**, 曾因此整轮退回通用
+               知识助手 —— 用户问财务专员"你能干什么", 拿到的是
+               "我是企业内部知识库助手"。缺的是身份, 不是任务形态。
     """
     from langchain_core.messages import HumanMessage
 
@@ -192,8 +211,13 @@ def create_initial_state(
         team_id=team_id,
         permitted_doc_ids=list(permitted_doc_ids) if permitted_doc_ids is not None else [],
         diagnostic_pending={},
-        task_id="",
-        current_employee="",
+        task_id=task_id,
+        # ⭐ 受理人由入口显式指定(员工工作台)。空串 = 走通用 Q&A 路径。
+        #   写成恒等赋值而不是"有值才写"是刻意的: 每轮 create_initial_state
+        #   都会整体覆盖 checkpoint 里的同名键, 所以不带 employee_id 的
+        #   通用对话会把它**清回空**, 不会残留上一轮员工身份。
+        current_employee=employee_id,
         requested_employee="",
         handoff_hops=0,
+        status=status,
     )

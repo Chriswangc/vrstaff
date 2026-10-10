@@ -128,6 +128,18 @@ class Settings(BaseSettings):
     # **不降级**回落到硬编码默认值 —— 那等于泛化没做, 只是多包了一层。
     DOMAIN_PROFILE: str = "it_support"
 
+    # ========== 数字员工任务域 ==========
+    # 常驻调度器: 开启后 lifespan 起 asyncio 循环, 每 N 秒跑一轮
+    # "到期任务入队 + 排空执行 + 过期审批清扫"(tasks/runner.run_due_tasks)。
+    # ⚠️ 默认**关**: 测试与演示场景要确定性; 生产/无人值守演示置 True。
+    #   关闭时等价能力 = 外部 cron 定期打 POST /api/tasks/hooks/scan。
+    TASK_SCHEDULER_ENABLED: bool = False
+    TASK_SCHEDULER_INTERVAL_SECONDS: int = 60
+    # 转交时机策略(计划 §2.4 的"策略"半边): off = 不转交(机制默认);
+    # llm = 员工作答后用一次 LLM 判定"本任务是否属于本岗位", 不属于则从
+    # handoff_targets 里挑一个。判定失败/不确定一律不转交(安全侧)。
+    EMPLOYEE_HANDOFF_STRATEGY: str = "off"  # off | llm
+
     # ========== 文本分块（可插拔策略，见 app/chunking/）==========
     # 默认值与重构前 chunker.py 的模块常量逐字一致, 保证换策略是纯重构
     CHUNK_STRATEGY: str = "sliding_window"
@@ -205,6 +217,12 @@ class Settings(BaseSettings):
 
     # ========== 上传文档目录 ==========
     UPLOAD_DIR: str = "D:/vrstaff-data/uploads"
+
+    # ========== 数字员工工作区根 (read/write/edit/bash 沙箱) ==========
+    # workspace_server / shell_server 路径校验的根。任何文件操作必须落在此目录下
+    # (拒绝绝对路径 / 含 .. / symlink 逃逸, 见 mcp_servers/_workspace.py)。
+    # 演示期固定默认; 生产应经环境变量指向受控目录。
+    WORKSPACE_DIR: str = "D:/vrstaff-data/workspace"
 
     # ========== 初始化管理员 ==========
     # ADMIN_SEED_PASSWORD 为空时, 首次启动生成随机密码并打印一次 (生产推荐)。

@@ -10,6 +10,7 @@
 """
 
 import asyncio
+from collections.abc import Callable
 from typing import Any
 
 import httpx
@@ -134,12 +135,8 @@ def _parse_mcp_result(result: Any) -> list[dict]:
     return out
 
 
-def _parse_jsonrpc_result(data: dict) -> list[dict]:
-    """JSON-RPC 响应格式: {result: {content: [...]}} 或 error."""
-    if 'error' in data:
-        raise RuntimeError(f"MCP error: {data['error']}")
-    result = data.get('result', {})
-    contents = result.get('content', []) if isinstance(result, dict) else []
+def _parse_content_list(contents: list) -> list[dict]:
+    """MCP content 数组 → 统一的检索结果形状。"""
     out: list[dict] = []
     for i, c in enumerate(contents):
         if isinstance(c, dict):
@@ -152,6 +149,22 @@ def _parse_jsonrpc_result(data: dict) -> list[dict]:
         else:
             out.append({'id': f'mcp_{i}', 'content': str(c), 'title': f'Result {i + 1}', 'score': 1.0})
     return out
+
+
+def _parse_jsonrpc_result(data: dict) -> list[dict]:
+    """JSON-RPC 响应格式: {result: {content: [...]}} 或 error."""
+    if 'error' in data:
+        raise RuntimeError(f"MCP error: {data['error']}")
+    result = data.get('result', {})
+    # ⭐ MCP 协议的"工具执行失败"**不是** JSON-RPC error, 而是 result.isError
+    #   标志的正常返回(与 stdio 路径的 is_error 同一个语义, 见 call_mcp_tool)。
+    #   这里曾经只查传输层 'error' 键 —— 经 SSE 的工具失败被当成功记 EXECUTED,
+    #   审计说工单建了、实际没建。只修 stdio 不修 SSE, 是同一类谎报留了一半。
+    if isinstance(result, dict) and (result.get('isError') or result.get('is_error')):
+        detail = _format_tool_result(_parse_content_list(result.get('content', []) or []))
+        raise RuntimeError(f"MCP 工具执行失败: {detail}")
+    contents = result.get('content', []) if isinstance(result, dict) else []
+    return _parse_content_list(contents)
 
 
 async def _search_stdio_sync(query: str, config: dict) -> list[dict]:
@@ -430,6 +443,22 @@ def _format_tool_result(results: list[dict]) -> str:
     return "\n\n".join(parts)
 
 
+def make_server_executor(config: dict) -> Callable[[str, dict], str]:
+    """构造一个 (tool_name, args) -> str 的 MCP 执行器。
+
+    ActionBus 的 executor 形状。工具包装(mcp_tools_to_langchain)与审批恢复
+    驱动(actions/resume.py, 按 server_id 反查扩展源后重建执行器)共用这一个
+    工厂 —— 执行语义只有一份, 复制一份迟早漂移。
+    """
+
+    def _exec(tool_name: str, args: dict) -> str:
+        # ⚠️ 不吞异常: 失败让 ActionBus 记 FAILED(渲染成成功文本的那类谎报,
+        #   根因都在"执行器边界把异常变成了返回值")。
+        return _format_tool_result(asyncio.run(call_mcp_tool(config, tool_name, args)))
+
+    return _exec
+
+
 def mcp_tools_to_langchain(config: dict, server_label: str = "mcp") -> list:
     """
     把 MCP 服务器的全部工具转为 LangChain BaseTool 列表
@@ -461,7 +490,7 @@ def mcp_tools_to_langchain(config: dict, server_label: str = "mcp") -> list:
         曾经在这里 except 掉并返回错误字符串, 后果是总线把失败的动作记成
         EXECUTED(result 是那句错误文本), 审计里看不出它其实没跑成。
         """
-        return _format_tool_result(asyncio.run(call_mcp_tool(config, tool_name, args)))
+        return make_server_executor(config)(tool_name, args)
 
     async def _aexecutor(tool_name: str, args: dict) -> str:
         return _format_tool_result(await call_mcp_tool(config, tool_name, args))

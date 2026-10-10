@@ -102,6 +102,23 @@ def list_tasks(
     return repo.list_tasks(status=status_filter, employee_id=employee_id, limit=limit)
 
 
+@router.get("/tasks/queue")
+def list_queue(
+    user: UserContext = Depends(require_permission("task:read")),
+) -> list[dict]:
+    """队列视图。
+
+    ⚠️ **必须注册在 /tasks/{task_id} 之前**: FastAPI 按注册顺序匹配,
+       放在后面的话 "queue" 会被 {task_id} 先吃掉, 恒返回 404 "Task not
+       found: queue"。同文件 hooks/scan 与 taskmeta/health 都为这条纪律
+       挪过位置 —— 本端点曾漏网, 属于"同一坑踩三遍"。
+    """
+    from app.tasks import queue as q
+
+    q.ensure_schema()
+    return q.list_queued()
+
+
 @router.get("/tasks/{task_id}")
 def get_task(
     task_id: str,
@@ -165,10 +182,15 @@ def decide_approval(
     ⚠️ 自审批返回 403 且**不改变审批状态** —— 拦住的同时不消耗额度,
        别人仍可正常批。若这里改成 rejected, 攻击者就能把一个本该被真人
        批准的动作永久卡死, 那是拒绝服务。
+
+    ⭐ 定案后**必须**驱动恢复: 曾经只改审批单就返回 —— render_outcome
+       对模型承诺"等人工批准后自动继续", 而现实中什么都不会发生, 任务
+       永远停在等待态。批准 → 重放已批动作; 拒绝 → 动作落 REJECTED。
+       恢复失败不回滚审批定案(定案是事实), 错误进日志与任务审计。
     """
     repo.ensure_schema()
     try:
-        return repo.decide_approval(
+        row = repo.decide_approval(
             approval_id, decided_by=user.id, approve=body.approve, note=body.note
         )
     except SelfApprovalError as exc:
@@ -176,6 +198,43 @@ def decide_approval(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=str(exc),
         ) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    resume_summary: dict = {"resumed": [], "settled": [], "final": None}
+    if row.get("status") in ("approved", "rejected"):
+        try:
+            from app.actions.resume import resume_after_decision
+
+            resume_summary = resume_after_decision(row["task_id"], actor=f"user:{user.id}")
+        except Exception as exc:  # noqa: BLE001 - 恢复失败不回滚定案, 但必须可观测
+            import logging
+
+            logging.getLogger(__name__).error(
+                "[approvals] 审批 %s 定案后恢复失败 task=%s: %s: %s",
+                approval_id, row.get("task_id"), type(exc).__name__, exc,
+            )
+            resume_summary["error"] = f"{type(exc).__name__}: {exc}"
+
+    return {**row, "resume": resume_summary}
+
+
+@router.post("/tasks/{task_id}/run")
+async def run_task(
+    task_id: str,
+    user: UserContext = Depends(require_permission("action:execute")),
+) -> dict:
+    """手动驱动任务执行(P0 人工派单的落地路径)。
+
+    任务从 PENDING 一路推进到终态或 WAITING_APPROVAL; 图执行经
+    get_graph_async(生产入口), thread_id=task_id。幂等: 终态/等待态任务
+    再调一次只会得到 skipped, 不会重复执行动作(动作层另有总线幂等键)。
+    """
+    from app.tasks.runner import execute_task
+
+    repo.ensure_schema()
+    try:
+        return await execute_task(task_id, actor=f"user:{user.id}")
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
@@ -201,24 +260,22 @@ class TriggerHookRequest(BaseModel):
 
 
 @router.post("/tasks/hooks/scan")
-def trigger_scan(
-    user: UserContext = Depends(require_permission("task:create")),
+async def trigger_scan(
+    user: UserContext = Depends(require_permission("action:execute")),
 ) -> dict:
-    """手动触发一次定时巡检(便于验证与演示)。
+    """手动触发一轮完整巡检: 到期任务入队 + 串行执行(便于验证与演示)。
 
     ⚠️ **必须注册在 /tasks/hooks/{source} 之前**: FastAPI 按注册顺序匹配,
        放在后面的话 source="scan" 会被通配路由吃掉, 变成"一个叫 scan 的
        事件源", 而演示时看到的是 422 参数错误 —— 与真实故障毫无关系。
-       同理 /tasks/{task_id} 系列也不能含有字面量子路径。
 
-    生产上应由调度器周期调用; 暴露成端点是为了让"定时巡检到底做了什么"
-    在演示时可被观察, 而不是只能等。
+    ⭐ 排空队列是巡检的**另一半**: 只 scan_due 不认领执行的话, "事件/定时
+       触发的任务无人值守完成"(P2 出口)永远差最后一公里 —— 任务躺在队列
+       里, 没有任何消费者。需要 action:execute 权限: 巡检会真的跑动作。
     """
-    from app.tasks import queue as q
+    from app.tasks.runner import run_due_tasks
 
-    q.ensure_schema()
-    created = q.scan_due()
-    return {"created": created}
+    return await run_due_tasks()
 
 
 @router.post("/tasks/hooks/{source}")
@@ -278,26 +335,35 @@ def trigger_hook(
     }
 
 
-@router.get("/tasks/queue")
-def list_queue(
-    user: UserContext = Depends(require_permission("task:read")),
-) -> list[dict]:
-    from app.tasks import queue as q
-
-    q.ensure_schema()
-    return q.list_queued()
 @router.get("/employees")
 def list_employees(
     user: UserContext = Depends(require_permission("task:read")),
 ) -> dict:
-    """员工名册(静态注册表)。
+    """员工名册(静态注册表) + 从 extensions 派生的能力视图 + 推导态忙闲。
 
-    ⭐ 名册是**启动期从 profile 派生**的静态数据, 与动态的任务账本分开。
+    ⭐ 名册的**身份**是启动期从 profile 派生的静态数据, 与动态的任务账本分开。
        前端的审批下拉框与名册页都要求"还没建过任务就能看到有哪些员工" ——
        若名册从任务里聚合, 空库时整个审批中心是空的, 却看不出是"没人"
        还是"没数据"。
+    ⭐ 名册的**能力**(capabilities)是从 extensions 派生的只读视图 —— 绑定
+       唯一真相在 extensions.config 的 employee_id 字段(计划 §3), 拓展管理
+       里改绑定/启停, 名册刷新即变。这里失败降级为空列表 + 日志(§14)。
+       ⚠️ 绝不要把 capabilities 回写进 EmployeeSpec: 那会让"谁绑了哪个 server"
+          有两个真相源, 而两处声明必然漂移 —— 上一轮重构已经踩过这个坑。
+    ⭐ 忙闲是**推导**的, 不是存储的: busy = 存在非终态任务。零 schema 变更,
+       真相唯一, 进程重启无残留。代价是表达不出"已排队未开工"与"真闲着"的
+       区别 —— 但任务一创建即 PENDING 立刻可跑, 这个区分没有实际价值。
     """
     from app.domain.employees import load_employees
+
+    specs = load_employees()
+    capabilities = _employee_capabilities()
+    stats = _employee_task_stats()
+
+    # ⚠️ 排序: load_employees() 的顺序来自 pkgutil 的模块发现序, 跨环境
+    #   不保证稳定。前端侧栏与名册卡都按这个顺序渲染, 不排序的话用户
+    #   会看到员工在两处排列不一致。
+    ordered = sorted(specs.values(), key=lambda s: s.employee_id)
 
     return {
         "employees": [
@@ -305,13 +371,92 @@ def list_employees(
                 "employee_id": s.employee_id,
                 "display_name": s.display_name,
                 "title": s.title,
+                "description": s.description,
+                "avatar": s.avatar or s.employee_id,
                 "node": s.node,
                 "handoff_targets": list(s.handoff_targets),
-                "mcp_servers": list(s.mcp_servers),
+                "mcp_servers": [
+                    c["server_id"] for c in capabilities.get(s.employee_id, [])
+                ],
+                "capabilities": capabilities.get(s.employee_id, []),
+                # ⭐ 岗位职责(EmployeeSpec.duties) —— 与上面的 capabilities
+                #   **不是一回事**: capabilities 是"绑了哪些 MCP server"
+                #   (extensions 派生的只读视图), duties 是"这个人负责办什么"
+                #   (profile 声明的静态文案)。名字分开是刻意的, 见
+                #   EmployeeSpec.duties 的注释。
+                #
+                #   前端拿它做什么: 员工工作台的空态必须用**这位员工**的职责
+                #   当欢迎语与推荐词。此前它渲染的是 DomainProfile 的 IT 域
+                #   文案 —— 于是打开"财务专员"的对话框, 欢迎语写着
+                #   "知识查询 · 业务流程 · 故障排查", 推荐词是
+                #   "支付网关有哪些核心功能?"。与用户报的事故同一个形态:
+                #   通用人设盖住了岗位身份。
+                "duties": list(s.duties),
+                "status": "busy" if stats.get(s.employee_id, {}).get("active", 0) else "idle",
+                "stats": stats.get(s.employee_id, {"active": 0, "done_7d": 0, "failed_7d": 0}),
             }
-            for s in load_employees().values()
+            for s in ordered
         ]
     }
+
+
+def _employee_capabilities() -> dict[str, list[dict]]:
+    """employee_id → 绑定的启用扩展源(只读派生, 非真相源)。
+
+    返回 server_id / name / risk 三元组: 前端要展示**人类可读的名称**与
+    **风险档**, 裸 id 两者都给不出(名字在 extensions.name, 风险在 config.risk)。
+    ⚠️ 风险档是 **server 级**的(计划 §7.3), 不是工具级, 前端不得自行细分。
+    """
+    import logging
+
+    try:
+        from app.api.extensions import list_enabled
+
+        out: dict[str, list[dict]] = {}
+        for e in list_enabled():
+            if getattr(e, "type", "") != "mcp":
+                continue
+            cfg = e.config if isinstance(e.config, dict) else {}
+            bound_to = (cfg.get("employee_id") or "").strip()
+            if not bound_to:
+                # 缺省无能力 —— 与总线"缺省最严"同向: 没显式授予就不显示
+                continue
+            out.setdefault(bound_to, []).append(
+                {
+                    "server_id": e.id,
+                    "name": e.name,
+                    "risk": (cfg.get("risk") or "").strip().upper() or "DESTRUCTIVE",
+                }
+            )
+        return out
+    except Exception as exc:  # noqa: BLE001 - 扩展表不可用时名册仍要能出
+        logging.getLogger(__name__).warning(
+            "[employees] 读取 MCP 绑定失败, 名册能力视图降级为空: %s: %s",
+            type(exc).__name__, exc,
+        )
+        return {}
+
+
+def _employee_task_stats() -> dict[str, dict[str, int]]:
+    """employee_id → {active, done_7d, failed_7d}。
+
+    ⚠️ 这里**不含任何 SQL**。任务表是任务域的数据, 聚合查询属于 repo 的职责
+       (AGENTS.md §B); 在 API 层手写 `SELECT ... FROM tasks` 等于给表的契约
+       造了第二份副本, 改列名时这里会静默失效。
+    ⚠️ 失败降级为空: 任务表不可用时名册仍要能出(与能力视图同一纪律)。
+    """
+    import logging
+
+    try:
+        from app.tasks.repo import employee_task_stats
+
+        return employee_task_stats()
+    except Exception as exc:  # noqa: BLE001 - 任务表不可用时名册仍要能出
+        logging.getLogger(__name__).warning(
+            "[employees] 汇总任务统计失败, 名册忙闲降级为 idle: %s: %s",
+            type(exc).__name__, exc,
+        )
+        return {}
 
 
 @router.get("/taskmeta/health")

@@ -16,6 +16,10 @@ langchain>=1.4,<2
 langchain-openai>=1.6,<2
 langgraph>=1.2,<2
 langgraph-checkpoint-sqlite>=3.1
+# Deep Agents - LangChain team's opinionated agent harness on top of create_agent
+# (sub-agents / skills / filesystem). Used by app/agents/deep_employee.py + L4.08 demo.
+# 0.7.x requires langchain>=1.4 + langgraph>=1.2; pin loose upper bound (still Beta(4)).
+deepagents>=0.7,<1
 # MCP (Model Context Protocol) client SDK - required by retrieval/mcp_client.py
 mcp>=2.2
 

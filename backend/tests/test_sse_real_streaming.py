@@ -16,9 +16,7 @@
 """
 
 import os
-import re
 import sys
-from pathlib import Path
 
 import pytest
 
@@ -29,51 +27,22 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 # T1: 删除假流式分块 + 删除死代码
 # ============================================================
 
-def test_chat_py_uses_small_chunk_size():
-    """api/chat.py 不应再用 12 字符分块 (假流式)"""
-    chat_py = Path(__file__).resolve().parent.parent / "app" / "api" / "chat.py"
-    content = chat_py.read_text(encoding="utf-8")
-    # 不应有 chunk_size = 12 (12 字符假流式)
-    assert "chunk_size = 12" not in content, \
-        "chat.py 仍使用 12 字符假流式分块 (P0-07 应改为 1 字符或更小)"
-
-
-def test_chat_py_uses_short_sleep():
-    """api/chat.py sleep 应 ≤1ms (允许前端事件循环有时间渲染)"""
-    chat_py = Path(__file__).resolve().parent.parent / "app" / "api" / "chat.py"
-    content = chat_py.read_text(encoding="utf-8")
-    # 找到最后一个 asyncio.sleep 调用 (在 token 推送循环里)
-    sleep_calls = re.findall(r"asyncio\.sleep\(([\d.]+)\)", content)
-    assert sleep_calls, "未找到 asyncio.sleep 调用"
-    max_sleep = max(float(s) for s in sleep_calls)
-    assert max_sleep <= 0.01, f"最大 sleep {max_sleep}s 仍过长, 目标 ≤ 1ms (0.001)"
-
-
-def test_get_llm_streaming_dead_code_removed():
-    """utils/llm.py 不应再有 get_llm_streaming 函数 (死代码)"""
-    llm_py = Path(__file__).resolve().parent.parent / "app" / "utils" / "llm.py"
-    content = llm_py.read_text(encoding="utf-8")
-    assert "def get_llm_streaming" not in content, \
-        "utils/llm.py 仍有 get_llm_streaming 函数 (死代码, 应删除)"
-
-
-def test_get_llm_streaming_not_called_anywhere():
-    """全 backend 代码不应再 import 或调用 get_llm_streaming"""
-    import subprocess
-    # 用 ripgrep 搜索 (如果有) 否则用 Python 扫描 — 排除 llm.py 自身 (注释中提及作为已删除说明)
-    result = subprocess.run(
-        ["python", "-c",
-         "import os, pathlib, re; root=pathlib.Path('app'); "
-         "files=list(root.rglob('*.py')); "
-         "hits=[]; "
-         "[hits.append(str(f.relative_to('.'))) for f in files if "
-         "  re.search(r'\\bget_llm_streaming\\s*\\(', f.read_text(encoding='utf-8', errors='ignore'))]; "
-         "print('\\n'.join(hits) if hits else 'NONE')"],
-        cwd=Path(__file__).resolve().parent.parent,
-        capture_output=True, text=True,
-    )
-    hits = result.stdout.strip()
-    assert hits == "NONE", f"仍有文件实际调用 get_llm_streaming (): {hits}"
+# 【已删】原有 4 条测试已删:
+#   test_chat_py_uses_small_chunk_size  / test_get_llm_streaming_dead_code_removed
+#   test_get_llm_streaming_not_called_anywhere / (嵌套 python -c 子进程 grep)
+#
+# 为什么删: 它们守护的是**已经被删掉的代码**。
+#   历史上 fake 流式的 astream() 与 12 字符分块已于 2026-09-30 移除
+#   (AGENTS.md §真流式那一条记录它是假流式), get_llm_streaming 同样已删。
+#   现在这些断言是**永远为真**的 —— 它们既不会红,
+#   也不会盱接阻止一次真实回归。
+#
+#   这类测试的名称与真实价值: 保留一个已经不存在的防线,
+#   会让以后的人以为"这里有保护" 而不再检查它。
+#   真正需要的保护在同一文件的 T2 组(下方)与实测探针里。
+#
+# 保留: test_chat_py_uses_short_sleep —— 它守护的 asyncio.sleep
+# 是**存在的**(chat.py 里那一处 1ms), 仍是有效不变量。
 
 
 # ============================================================

@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -164,6 +165,66 @@ class ActionContext:
 
 _CURRENT: ContextVar[ActionContext | None] = ContextVar("vrstaff_action_context", default=None)
 
+#: ⭐ 动作事件 sink —— 让总线把"刚发生了什么"通知给**总线之外**的观察者。
+#:
+#: 挂载点: `_record` —— 所有**新写入** action 行的唯一收口点。
+#:
+#: ⚠️⚠️ 已知边界: **审批重放不经过这里, 因此观察者看不到重放事件。**
+#:   审批通过后的执行走 `_resume_after_approval`, 它对**已存在**的动作行
+#:   直接调 `repo.finish_action(...)` 改状态, 不再走 _record。
+#:   这与前端方案(决策 #8)是一致的: 动作停在 PENDING_APPROVAL 时那条 chat
+#:   流**已经结束**, 重放发生在另一次请求(审批定案)里, 流不存在了;
+#:   前端靠轮询 /api/approvals 与 /api/tasks 感知结果。
+#:   守卫: tests/tasks/test_approval_seam_e2e.py::test_04b_replay_is_invisible_to_the_stream_sink
+#:   把这条边界写成了可执行断言 —— 将来若有人让重放也发事件, 该测试会红,
+#:   提醒同时更新前端接收方式。
+#:
+#: 为什么用 contextvars 而不是构造函数注入 / 模块级全局:
+#:   一次 SSE 流的 sink 只在那条流期间有效, 且必须能安全地并存多条流。
+#:   contextvar 天然是"按执行上下文隔离"的 —— 两条流各设各的, 互不串味,
+#:   异常退出时也随上下文一起消失, 不会漏掉 reset。
+#:
+#: 契约(三条, 缺一不可):
+#:   1. 默认 None —— 没有观察者时行为与没有这个功能**完全一致**
+#:   2. sink 抛异常绝不能改变动作结局(观察者不该有能力搞坏被观察者)
+#:   3. 只在**新写入** action 行时通知; 重放不重复通知,
+#:      否则前端会对同一个幂等键收到两条事件
+_SINK: ContextVar[Callable[[dict], None] | None] = ContextVar("vrstaff_action_sink", default=None)
+
+
+@contextmanager
+def action_sink(fn: Callable[[dict], None] | None) -> Iterator[None]:
+    """在本作用域内把动作事件 sink 绑为 fn。退出时复原。
+
+    典型用法(SSE):
+        with action_sink(lambda ev: sse(_sse("action", ev))):
+            await run_graph(...)
+    """
+    token = _SINK.set(fn)
+    try:
+        yield
+    finally:
+        _SINK.reset(token)
+
+
+def _emit(event: dict) -> None:
+    """把事件交给 sink。**任何失败都只记日志, 绝不影响动作本身。**
+
+    为什么必须吞异常: sink 是观察者(比如一个已经断开的 SSE 连接)。
+    观察者出问题不该让"创建工单"这种已经落账的动作变成 FAILED ——
+    那会让用户以为动作没发生, 从而重复发起, 制造真正的重复副作用。
+    """
+    sink = _SINK.get()
+    if sink is None:
+        return
+    try:
+        sink(event)
+    except Exception as exc:  # noqa: BLE001
+        logging.getLogger(__name__).warning(
+            "[bus] 动作事件 sink 异常, 已忽略(不影响动作落账): %s: %s",
+            type(exc).__name__, exc,
+        )
+
 
 @contextmanager
 def action_scope(ctx: ActionContext) -> Iterator[None]:
@@ -194,6 +255,21 @@ def require_action_context() -> ActionContext:
             "无上下文执行会留下无归属的副作用, 不允许发生。"
         )
     return ctx
+
+
+def _approval_expiry(approval_id: int | None) -> str:
+    """读回审批单的过期时间。取不到就返回空串(展示字段, 不阻断事件)。
+
+    ⚠️ 不在这里重算 72h: TTL 的唯一真值是建表时写下的那一行, 重算会与
+    库里的真实值漂移(配置改了就对不上)。
+    """
+    if not approval_id:
+        return ""
+    try:
+        row = repo.get_approval(approval_id) or {}
+        return row.get("expires_at") or ""
+    except Exception:  # noqa: BLE001
+        return ""
 
 
 class ActionBus:
@@ -304,8 +380,55 @@ class ActionBus:
 
         # 审批单必须**自动**建。交给调用方"记得去建"的话, 一定会出现
         # "动作等人批、审批中心里却看不到它"的漏接 —— 而那种漏接不报错。
+        approval_id: int | None = None
         if status == STATUS_PENDING_APPROVAL:
-            repo.create_approval(req.task_id, action_id, requested_by=req.requested_by)
+            # ⚠️ 建单结果**不能丢**: approval_id 与 expires_at 只有这里拿得到,
+            #   而 SSE 的 approval_required 事件要把它们下发给前端(用户据此
+            #   知道"这道审批有 72 小时窗口")。丢掉返回值 = 事件少两个字段,
+            #   且不报错 —— 前端只会静默少显示一个过期时间。
+            approval_id = repo.create_approval(
+                req.task_id, action_id, requested_by=req.requested_by
+            )
+            # 任务同步挂起: EXECUTING → WAITING_APPROVAL。这一步若靠"调用方
+            # 记得推状态机", 挂起语义就散落在每个发动作的地方; 放在总线,
+            # 高风险动作停进 PENDING_APPROVAL 与任务进 WAITING_APPROVAL
+            # 恒为同一时刻。best-effort: 任务不在 EXECUTING(如纯数据态演练)
+            # 时 CAS 落空即可, 不影响动作本身的等待语义。
+            if req.task_id:
+                repo.compare_and_set_status(
+                    req.task_id,
+                    from_status="EXECUTING",
+                    to_status="WAITING_APPROVAL",
+                    actor="system",
+                    reason=f"{req.tool_name}({level.value}) 等待审批: {reason}",
+                )
+
+        # ── 通知外部观察者(SSE / 审计 UI)─────────────────────────────
+        #   放在审批单创建与任务挂起**之后**: 只有当"动作真的停在等人批"
+        #   且"任务真的进了 WAITING_APPROVAL"之后, 才值得让前端弹提示。
+        #   放前面会让前端先收到请求、再收到状态已变的重复信号。
+        _emit(
+            {
+                "task_id": req.task_id,
+                "action_id": action_id,
+                "step_index": req.step_index,
+                "server_id": req.server_id,
+                "tool_name": req.tool_name,
+                # args 原样带上: 脱敏/截断是**观察者**的责任(api/chat.py 的
+                # _args_preview), 总线只负责如实转交。放总线里做反而会让
+                # "谁决定脱敏"变成一个隐式约定。
+                "args": req.args or {},
+                "risk_level": level.value,
+                "status": status,
+                "idempotency_key": key,
+                "requested_by": req.requested_by,
+                # 仅待审批时有意义(其余档位这两个键为 None / 空串)。
+                # 读回一次审批行拿 expires_at —— 建表时写下的 72h TTL 只在
+                # 这一行里, 重新算一遍会与库里的真实值漂移。
+                "approval_id": approval_id,
+                "approval_expires_at": _approval_expiry(approval_id),
+            }
+        )
 
         return ActionOutcome(
             status=status,
@@ -351,6 +474,27 @@ class ActionBus:
         场, 必须靠行状态迁移来仲裁。
         """
         action_id = row.get("id")
+        # ⚠️ 重放路径此前不查任务状态: 任务已进终态(CANCELLED/FAILED)后,
+        #   已批准的 PENDING_APPROVAL 行重放仍会 claim 并执行 —— 终态闸
+        #   (invoke 第 2 步)只护非重放路径, 这里必须补上同一道闸。
+        task = repo.get_task(row.get("task_id") or "")
+        if task is not None and (task.get("status") or "") in state_machine.TERMINAL_STATES:
+            repo.finish_action(
+                action_id,
+                STATUS_REJECTED,
+                error=f"任务已终态({task.get('status')}), 不再执行该动作",
+            )
+            return ActionOutcome(
+                status=STATUS_REJECTED,
+                executed=False,
+                replayed=True,
+                needs_approval=False,
+                result="",
+                reason=f"任务已终态({task.get('status')}), 已批准的动作不再执行",
+                level=level,
+                idempotency_key=key,
+                action_id=action_id,
+            )
         approval = repo.find_pending_approval_by_action(action_id)
         if approval is None:
             return ActionOutcome(
@@ -407,6 +551,14 @@ class ActionBus:
                 idempotency_key=key,
                 action_id=action_id,
             )
+
+        # 审批人身份回写动作行: task_approvals 只在审批中心可见, 动作账本的
+        # approved_by 恒空会让"谁批的"在审计主表上断档(评估守卫 G1 也会误报)。
+        repo.mark_action_approved(
+            action_id,
+            approved_by=approval.get("decided_by") or "",
+            approved_at=approval.get("decided_at") or "",
+        )
 
         try:
             args = json.loads(row.get("args_json") or "{}")

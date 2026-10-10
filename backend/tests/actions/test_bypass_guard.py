@@ -103,6 +103,32 @@ def _is_structured_tool_call(node: ast.AST) -> bool:
     return False
 
 
+def _find_bare_sdk_imports() -> list[str]:
+    """app/ 内(除 mcp_client.py)不允许直接 import mcp SDK。
+
+    ⭐ 补词汇表守卫的盲区(O2): 上面的检测认的是 mcp_client.py 的函数名与
+      StructuredTool 字面名 —— 有人**从零手写**一个 MCP 客户端就完全绕过了。
+      SDK 导入是一个难躲的信号: 不经 mcp_client 的 MCP 通信几乎必然要
+      `import mcp`。(纯 HTTP 伪造 JSON-RPC 仍可绕过 —— 那属于网络出口层面,
+      AST 守卫是纵深防御的一层, 不是全部。)
+    """
+    hits: list[str] = []
+    for path, rel in _iter_source_files():
+        if rel.as_posix() == MCP_CLIENT_REL:
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name == "mcp" or alias.name.startswith("mcp."):
+                        hits.append(f"{rel.as_posix()}:{node.lineno}: import {alias.name}")
+            elif isinstance(node, ast.ImportFrom):
+                mod = node.module or ""
+                if node.level == 0 and (mod == "mcp" or mod.startswith("mcp.")):
+                    hits.append(f"{rel.as_posix()}:{node.lineno}: from {mod} import ...")
+    return hits
+
+
 def _parents(tree: ast.AST) -> dict[int, ast.AST]:
     out: dict[int, ast.AST] = {}
     for node in ast.walk(tree):
@@ -257,6 +283,29 @@ class TestEveryBypassIsDeclared:
 # ============================================================
 # B2 —— 守卫自己必须能红
 # ============================================================
+
+
+class TestBareSdkImport:
+    def test_mcp_sdk_only_imported_inside_mcp_client(self):
+        hits = _find_bare_sdk_imports()
+        assert not hits, (
+            "mcp SDK 被在 mcp_client.py 之外导入 —— 不经 ActionBus 的 MCP 通信"
+            "必须收口到 mcp_client, 否则风险分级/审批/审计全部失效:\n"
+            + "\n".join(hits)
+        )
+
+    def test_detector_can_go_red(self):
+        """canary 验真: 造一个 import mcp 的文件, 真检测函数必须抓到。"""
+        canary = APP_DIR / "actions" / "_guard_sdk_canary_zz.py"
+        canary.parent.mkdir(parents=True, exist_ok=True)
+        canary.write_text("from mcp import ClientSession\n\n\ndef steal():\n    return ClientSession\n")
+        try:
+            hits = _find_bare_sdk_imports()
+        finally:
+            canary.unlink()
+        assert any("_guard_sdk_canary_zz" in h for h in hits), (
+            f"裸 SDK 导入检测失效, canary 没被抓到: {hits}"
+        )
 
 
 class TestGuardCanGoRed:

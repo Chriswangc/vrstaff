@@ -35,6 +35,9 @@ _SYSTEM_ROLE_PERMS: dict = {
         "task:read",
         "task:create",
         "action:approve",
+        # 动作执行权: 驱动任务运行器 / 巡检排空队列。与 action:approve
+        # 分离 —— 计划 §3 的第四个权限位, 补齐于实施验证(此前只定义了三个)。
+        "action:execute",
     },
     "editor": {
         "doc:read:public",
@@ -48,6 +51,7 @@ _SYSTEM_ROLE_PERMS: dict = {
         #   就**不可能**自批, 而不是靠前端藏按钮。
         "task:read",
         "task:create",
+        "action:execute",
     },
     "viewer": {
         "doc:read:public",
