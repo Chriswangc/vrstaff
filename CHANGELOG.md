@@ -865,3 +865,22 @@ stub 本身踩了个坑：`employees.py` 的 `get_llm` 是**函数内 import**�
 模块属性打不到，必须 patch 源头 `app.utils.llm.get_llm`。
 
 **验证**：32/32（graph + port alignment）、检索/actions/守卫子集全绿、lint 全净。
+
+### 全量主套件最终验证（2026-10-10）
+
+```
+1787 passed, 5 skipped, 64 warnings in 677.03s (0:11:17)
+```
+
+5 条 skip 均为**环境所致**：已装 langchain-anthropic / 文件系统不支持 symlink /
+RAGAS 真实现未回移。无失败、无新增回归。
+
+至此本轮对生产核心存储层（`add_documents` 的行式 insert、metadata 动态列摊平、
+`insert`/`delete` 后 flush）的改动，通过全部四层验证：
+
+| 层 | 结果 |
+|---|---|
+| 进程内主套件 | 1787 passed |
+| 检索/actions/守卫子集 | 196/196 |
+| 离线 E2E（39 条） | 39/39 |
+| 全真链路（5 条，真 Milvus+Neo4j） | 5/5 |
