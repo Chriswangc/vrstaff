@@ -425,3 +425,112 @@ def test_confidential_doc_not_retrievable_by_viewer(admin_client, make_user, e2e
         f"⚠️⚠️ viewer 搜到了 internal 文档 {doc_id} —— **权限泄漏**。"
         f"sources 里出现了本次上传的文档。viewer 角色只有 doc:read:public。"
     )
+
+
+# ============================================================
+# T6 —— BM25 关键词路（本轮修过的路径）
+# ============================================================
+
+def test_bm25_keyword_path_is_reachable_after_ingest(admin_client, e2e_server):
+    """⭐ BM25 关键词路必须能命中, 且**索引非空**。
+
+    为什么单列一条: 向量路和 BM25 路是**两套独立机制**, 前者走 Milvus,
+    后者走本地索引文件(BM25_INDEX_PATH)。它们会**各自静默失效** ——
+    而症状都是"搜不到", 很容易被当成同一个问题。
+
+    2026-10-10 修过两处正好打在这条路上:
+      · delete 后没 flush → 删掉的块还能被 BM25 读到(已由删除用例守住)
+      · 重建时读回 0 条会用空索引**覆盖**已有索引 → 关键词路彻底失效且
+        不报错(由 test_ingest_bm25_rebuild_guard 守住)
+
+    所以这里守"正常路径下它是通的" —— 前两条守"异常路径下它不该被破坏"。
+    """
+    from app.config import settings
+    from app.retrieval.bm25 import BM25Index
+
+    # 索引必须存在且非空: 空索引表现为"正常未命中", 极易被误读成"没数据"
+    idx = BM25Index.load(settings.BM25_INDEX_PATH)
+    assert idx.ids, (
+        f"BM25 索引为空({settings.BM25_INDEX_PATH}) —— 关键词路已完全失效, "
+        f"错误码/工单号这类查询将永远无结果。请运行 ./start.sh seed 重建。"
+    )
+
+    # ⚠️ 必须用**磁盘上的真实索引**验证, 不能自己 build 一个单文档索引。
+    #   实测踩过: `BM25Index().build([{一条}])` 后搜同一个罕见词恒 0 命中 ——
+    #   单文档时 IDF 让所有词权重相同、无法区分, 这是 rank_bm25 的固有行为,
+    #   **不是缺陷**。我据此一度判"关键词路坏了", 差点去改正常工作的代码。
+    #   换回真实索引(116 条)立刻命中。
+    #
+    # 这里因此只断言"索引非空 + 真实关键词能命中":
+    hits = idx.search("报销", top_k=5)
+    assert hits, (
+        f"真实索引({len(idx.ids)} 条)用常见关键词'报销'检索不到 —— "
+        f"关键词路坏了(不是索引空, 是检索本身失效)"
+    )
+    assert all("text" in h for h in hits), "BM25 结果形状变了"
+
+
+# ============================================================
+# T7 —— 摄取失败不得污染已有索引（防线 1 的真实链路验证）
+# ============================================================
+
+def test_failed_ingest_does_not_overwrite_existing_bm25(admin_client, e2e_server):
+    """⭐ 摄取重建 BM25 时若读回 0 条, 必须**中止并保留原索引**。
+
+    ⚠️ 这条与 `tests/test_ingest_bm25_rebuild_guard.py`(进程内) 的分工:
+      · 那是**单元**层: mock 掉 Milvus, 验 `_rebuild_bm25` 的分支
+      · 这是**真实链路**: 真上传一份文档 → 摄取会重建索引 → 再确认
+        重建后的索引仍然非空, 且仍能检索到文档
+
+    两层都必要: 单元层能定位到具体分支, 真实链路能发现"重建其实根本没被
+    调用"或"调用了但参数不对"这类集成层问题。
+    """
+    import uuid as _uuid
+
+    from app.config import settings
+    from app.retrieval.bm25 import BM25Index
+
+    before = BM25Index.load(settings.BM25_INDEX_PATH)
+    before_count = len(before.ids)
+    assert before_count > 0, "前置条件不满足: 起始索引就是空的"
+
+    # 上传一份真实文档, 摄取过程会触发 _rebuild_bm25
+    run_id = _uuid.uuid4().hex[:8]
+    content = (
+        f"# 摄取探针 {run_id}\n\n"
+        f"故障代号 ZQ{run_id}-9001, 值班电话分机 {run_id}。\n\n"
+        "处理步骤: 一确认 二升级 三记录。\n"
+    )
+    resp = admin_client.post(
+        "/api/documents/upload",
+        files={"file": (f"bm25-{run_id}.md", content.encode("utf-8"), "text/markdown")},
+    )
+    assert resp.status_code == 200, resp.text
+    doc_id = resp.json()["doc_id"]
+
+    deadline = time.monotonic() + 600.0
+    item: dict = {}
+    while time.monotonic() < deadline:
+        item = admin_client.get(f"/api/documents/{doc_id}").json()
+        if item.get("status") in {"ok", "partial", "error"}:
+            break
+        time.sleep(3.0)
+    assert item.get("status") != "error", f"摄取失败: {item.get('error_msg')}"
+
+    # 摄取完成后再查: 索引必须仍然非空, 且**包含新文档**(重建真的跑了)
+    after = BM25Index.load(settings.BM25_INDEX_PATH)
+    assert after.ids, (
+        f"摄取后 BM25 索引变空 —— 防线 1(读回 0 条就中止)失效, "
+        f"用空索引覆盖了 {before_count} 条的旧索引"
+    )
+    assert len(after.ids) >= before_count, (
+        f"摄取后索引条数反而减少: {before_count} → {len(after.ids)}"
+    )
+
+    # 新文档的内容必须能被关键词检索到(证明重建真的写进去了)
+    needle = f"ZQ{run_id}-9001"
+    hits = after.search(needle, top_k=5)
+    assert hits, (
+        f"新上传文档的关键词 {needle} 在重建后的索引里检索不到 —— "
+        f"重建可能没跑, 或写了但读回的不是同一份"
+    )

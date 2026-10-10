@@ -126,8 +126,15 @@ test-e2e-fast: ## 跑端到端测试(跳过依赖真实 LLM 的用例)
 	@cd $(BACKEND_DIR) && pytest tests_e2e -m "e2e and not llm" -v
 
 .PHONY: test-e2e-full
-test-e2e-full: ## 跑全真链路档(需 docker: Milvus+Neo4j 在环; 缺依赖自动 skip)
-	@cd $(BACKEND_DIR) && pytest tests_e2e -m "e2e and fullstack" -v --offline-llm
+test-e2e-full: ## 全真链路档·快子集(需 docker; 单条 <10s, 适合日常)
+	@cd $(BACKEND_DIR) && pytest tests_e2e -m "e2e and fullstack" --offline-llm \
+		-k "health or unsupported or bm25_keyword" -v
+
+.PHONY: test-e2e-full-slow
+test-e2e-full-slow: ## 全真链路档·慢子集(真实摄取, 每条约 10 分钟)
+	@echo "⚠️ 慢: 每条要做一次完整摄取(分块+向量化+LLM抽取+BM25重建)"
+	@cd $(BACKEND_DIR) && pytest tests_e2e -m "e2e and fullstack" --offline-llm \
+		-k "ingests_and_becomes_retrievable or delete_actually or failed_ingest or confidential" -v
 
 .PHONY: test-browser-e2e
 test-browser-e2e: ## 浏览器级回归(Playwright: 真实浏览器 + 隔离后端 + 假 LLM)
