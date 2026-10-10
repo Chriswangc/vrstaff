@@ -68,6 +68,10 @@ frontend/.playwright/
 #   不是 frontend/ 根。写错的话这份含 token 的登录态会被提交进仓库。
 frontend/e2e/.auth-state.json
 
+# 提交信息临时文件(git commit -F 用; 多行 message 在 PowerShell 里会被拆成
+# 参数, 必须走文件)。用完即弃, 但删不掉的环境下别让它一直挂在 status 里。
+.git_commit_msg_*.txt
+
 # ----- 数据 / 模型(大文件不入库) -----
 # ⚠️ 不要**整目录** ignore backend/data/: 它同时装着两类东西
 #
