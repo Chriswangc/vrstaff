@@ -14,7 +14,7 @@ VRstaff/
 ├── deliverables/     # 已提交的工程保障产物（code-review 报告等，改敏感区域前可先查历史评审结论）
 ├── backend/
 │   ├── app/
-│   │   ├── agents/     # 18 个节点图 + tools/registry.py（统一工具注册中心: builtin + MCP）
+│   │   ├── agents/     # 19 个节点图 + tools/registry.py（统一工具注册中心: builtin + MCP）
 │   │   │              # + judgment/（判定层: Choice/Noul/Score questions + 纯函数路由）
 │   │   │              # + employees.py（数字员工节点: 派单/干活/转交, 5 个岗位）
 │   │   ├── actions/    # ⭐ 动作总线: risk.py（四档风险分级 + 缺省 DESTRUCTIVE）
@@ -46,9 +46,13 @@ VRstaff/
 │   ├── mcp_servers/    # ⭐ 领域 demo MCP server（stdio, hr/finance/sales/ops）
 │   │                   #   注册表在 extensions.py::BUILTIN_MCP_SERVERS, 启动期自动进扩展
 │   ├── tests/          # 单元/集成/守卫测试（进程内 TestClient + conftest stub 置换）
+│   ├── scripts/dev/    # 诊断探针 + fake_llm_server.py（E2E 离线档的 OpenAI 兼容假 LLM）
 │   └── tests_e2e/      # ⭐ E2E 真实进程测试（独立 uvicorn 子进程 + 真实 HTTP;
 │                       #   marker=e2e/llm, 见 docs/e2e-testing.md, make test-e2e）
-├── frontend/src/     # React 18 + Ant Design 5 + @ant-design/x + Zustand + TypeScript
+├── frontend/
+│   ├── src/     # React 18 + Ant Design 5 + @ant-design/x + Zustand + TypeScript
+│   └── e2e/     # ⭐ 浏览器级回归（Playwright: 真实浏览器 + 隔离后端 + 假 LLM;
+│                 #   补"渲染后才可见"的那层，make test-browser-e2e）
 ├── docker/           # docker-compose.yml
 ├── start.sh          # 一键启动脚本（真实逻辑在此，需 Git Bash）
 ├── start.bat         # Windows 入口（包装 start.sh；必须保持纯 ASCII，勿加中文注释）
@@ -90,9 +94,11 @@ cd backend && python -m app.evaluation.runner --limit 5    # 快速冒烟
 # 测试
 cd backend && pytest tests/
 
-# E2E 端到端（真实 uvicorn 子进程 + 真实 HTTP；llm 用例需 .env 有真实 LLM key）
-make test-e2e                  # 全量（≈5 分钟）
-make test-e2e-fast             # 跳过 llm 用例（≈1.5 分钟，CI 同款）
+# E2E 端到端（真实 uvicorn 子进程 + 真实 HTTP）
+make test-e2e                  # 全量，llm 用例走真实 LLM（≈5 分钟，需 .env 有 key）
+make test-e2e-offline          # 全量，llm 用例走**假 LLM**（无需 key、结果确定，CI 同款）
+make test-e2e-fast             # 跳过 llm 用例（≈1.5 分钟）
+make test-browser-e2e         # 浏览器级回归(Playwright: 真实浏览器 + 隔离后端 + 假 LLM)
 make test-safe                 # 分 4 进程跑全量 tests/（规避 Windows 内存崩溃）
 
 # 手动下载模型（bge-m3 + bge-reranker-v2-m3，约 4.5GB，从 ModelScope；start.sh 自动处理）
@@ -115,6 +121,13 @@ cd backend && python scripts/download_models.py
   - 任务台 `tasks` / 审批中心 `approvals` → `WorkforceView.tsx`（`initialTab` 区分）
   - 对话 `chat`（XStream+XMarkdown 流式、**员工动态条 `EmployeeActivityBar`**、引用来源面板、停止/截断重发/编辑、可控钉底）/ 概览大盘 `dashboard` / 知识库 `docs` / 图谱 `graph` / 拓展 `extensions` / 管理 `admin`
   - 侧栏分三区（虚拟员工 / 知识资产 / 管理），员工组在最上方
+- **⭐ 前端样式体系（2026-10-06 重构，SPEC `specs/antd-x-restyle-spec.md`）**:
+  - **token 单一真相源管线**：`styles/tokens.css` → `scripts/gen-tokens.mjs` → `theme/tokens.gen.ts` → `main.tsx`。改色只改 tokens.css 然后跑 `npm run gen:tokens`（predev/prebuild 自动挂）；忘了重新生成会被 `tests/tokensGenSync.test.ts` 拦下。⚠️ 会被 canvas 消费的 token（G6 节点色 / G2 图表色经 `cssToken()`）必须保持**字面量**，不能写 var() 引用——`getPropertyValue` 返回未解析的 var() 字符串
+  - **语义色唯一出处 = `theme/semantic.ts`**（INTENT_TONES / STATUS_TONES / RISK_TONES / ACTION_TONES / SOURCE_TONES 等）：同一语义一套色，全部经 `var(--*)` 引用。**禁止**向 antd Tag 的 `color` prop 塞 `var()`（会被当"自定义色"做反色 → 深底白字压浅底）——状态/风险/意图徽标一律走 `SemanticTag.tsx`（受控 style：token 文字色 + color-mix 软底 + 发丝边）；antd Timeline 的 `color` 例外（纯色圆点，var() 可用）。守卫：`tests/darkOnlyTokens.test.ts`（禁 antd 预设色 + 被禁 hex 的 **RGB 三元组形式**，§3.3 教训：只禁 hex 抓不住 rgba 透明形式）
+  - **X 组件优先（X-First，D0 硬性规定）**：AI 会话界面构成单元一律用 `@ant-design/x` 组件——消息列表 `Bubble.List`（ChatWindow）、思考过程 `ThoughtChain`（ThinkingProcess static mode）、会话历史 `Conversations`（Sidebar，menu 回调必须 `String(item.key ?? '')` 守卫——历史 bug：key 为 null → `DELETE /api/conversations/null`）。自建仅限登记白名单（TraceRail 拓扑轨道 / EmployeeAvatar / SemanticTag / DispatchStrip 动画 / 图表 / Conversations 外围件），防回退守卫 `tests/x-first.test.ts`——再次回退必须显式改测试
+  - **⚠️ Bubble 的 `typing` prop 禁用**：项目有自己的 rAF streamBuffer（`stores/streamBuffer.ts`），开 typing = 双打字机；且实测 `@ant-design/x@1.6.1` Bubble.js:79 的 typing 样式类条件是 `isTyping && !loading && !messageRender && !customSuffix`——带 `messageRender` 时样式类不生效但 `useTypedEffect` 照跑（双重缓冲）
+  - **TraceRail 展开态状态机（D6）**：流式中自动展开、完成后自动收起、用户手动切换优先（下一次 phase 跃迁清除 override）。取代 2026-09-29 的"默认展开"决策
+  - **vitest 必须预打包 @ant-design/x**（`vitest.config.ts` 的 `deps.optimizer.web.include`）：x 包内 `es/theme/useToken.js` 对 antd 的无扩展名 import 会被 Node 原生 ESM 拒绝（directory import），不配置则任何顶层 import X 组件的测试全部起不来；配套 `tests/setup.ts` stub 了 `matchMedia` / `ResizeObserver`
 - **6 意图分类**: knowledge / business / troubleshoot / claim / transfer / general（保留作短路、角色映射与降级依据）
 - **6 客服角色**: 知识管家（知）/ 业务专家（业）/ IT工程师（技）/ 工单专员（单）/ 接线员（线）/ 小助手（助）
 - **领域无关的管线**: LangGraph 编排、GraphRAG 检索、安全层规则引擎、评估框架不随领域变化
@@ -133,6 +146,23 @@ cd backend && python scripts/download_models.py
   - `tests/actions/test_exit_point_guard.py`：`call_mcp_tool/list_mcp_tools` 只能出现在 mcp_client 的总线执行器闭包内；`action_scope` 必须绑在员工 `__call__` 里
 - **执行器工厂唯一**：`mcp_client.make_server_executor(config)`——工具包装与审批恢复驱动共用，别复制执行语义
 - **MCP 失败语义三件事**（每件都曾把失败变成"成功"）：① 传输层错误要抛（不吞成文本）② `is_error`/`isError` 标志要查（stdio 与 **SSE 两条路径都要**，MCP 失败是正常返回不是异常）③ 失败判定必须在 `render_outcome` **之前**（渲染成"[动作失败]…"文本交回 = Agent 以为成功）。守卫：`tests/actions/test_mcp_wiring.py` + `tests/retrieval/test_mcp_transport.py`
+
+### A2. 员工文件/Shell 工具（2026-10-08 新增）⭐
+
+让数字员工真正"动手"——两个内置 stdio server，绑 it_support 试点：
+
+- **`workspace_server`**（`mcp_servers/workspace_server.py`，风险档 `WRITE`）：`read` / `write` / `edit` 三件套，路径严格落在 `WORKSPACE_DIR`（`config.py` 默认 `D:/vrstaff-data/workspace`，生产经环境变量覆盖）之内。校验用 `mcp_servers/_workspace.py::resolve_workspace_path` —— 拒绝绝对路径 / `..` / symlink 逃逸（code_search.py:224-242 同款三层防御，调用方**必须使用返回值**）。`read` 大于 256KB 截断+标注（防止 LLM 上下文被巨型日志撑爆），`edit` 非 `replace_all=True` 时 old_string 出现次数 ≠1 拒绝（防误替换）。
+- **`shell_server`**（`mcp_servers/shell_server.py`，风险档 `DESTRUCTIVE`，每条必审批）：**白名单 + 参数数组**实现（不是任意 `bash`）。名字沿用 `bash` 因用户原始需求，实现是 `subprocess.run([cmd, *args], shell=False, cwd=WORKSPACE_DIR, timeout=60s)`，命令名硬白名单（POSIX: `ls/cat/find/grep/head/tail/wc/pwd/echo` 等安全可读子集；Windows: `findstr/where`，env `ALLOWED_SHELL_COMMANDS` 可追加），参数走数组**不展开 shell 元字符**——LLM 无法用 `$VAR` / glob / `;` `&&` `|` 注入。**安全闸=审批**：每条必停 PENDING_APPROVAL + 审批后 `resume_after_decision` 重放真执行 + 自审批拦截（`risk.py:140-148` + `repo.decide_approval` 纯函数层双闸）。
+- ⭐ **白名单必须诚实**（2026-10-10 实测修正）：Windows 侧曾收录 `dir` / `type` / `cd` —— 它们是 **cmd.exe 内建、没有对应 exe**，而实现是 `shell=False` 的 `subprocess.run`，于是 100% `FileNotFoundError`，报成"命令 'dir' 不在 PATH 中"。**症状极具误导性**：白名单明明写着 dir，看到"不在 PATH"的人会去查 PATH 传递，而真因是这个能力从一开始就不存在。白名单是安全边界，**边界承诺做不到的能力比不做更糟**。守卫：`tests/actions/test_shell_server.py::test_windows_whitelist_has_no_shell_builtins`。加任何命令前先确认它在目标平台上**有真 exe**。
+- **stdio MCP 子进程 + stdlib 净化环境的坑**：`mcp SDK` 启动 server 用净化 env，普通 `os.environ` 传不到子进程 —— 任何 workspace/shell 路径相关 env **必须**经 `extensions.config["env"]` 字段注入（`MCP_STATE_DIR` 同款先例）。新测试在 fixture 里就这么做。**`PYTHONPATH` 必须显式塞进 env**（子进程需要能找到 `_workspace.py` 模块），这是 mcp_servers/ 跨进程启动的隐藏成本。
+- **沙箱不变量**（见 `mcp_servers/_workspace.py` 头注释）：
+  1. workspace_server / shell_server 共享 `resolve_workspace_path`，任何文件操作必须使用其返回值（**校验与使用不同值 = 防护失效**，code_search.py:268-274 同款教训）
+  2. tool 函数内不直接执行副作用，工具调用经 ActionBus → 走 `task_actions` 审计 + 幂等键（`sh256(task_id|step_index|tool_name|args)`）—— 所以同一个意图重试不会执行两次
+  3. 失败必须以异常穿透（`mcp_client._render_or_raise`），不能渲染成"成功"文本
+- 守卫：`tests/actions/test_workspace_server.py`（9 项）+ `tests/actions/test_shell_server.py`（7 项，含 DESTRUCTIVE 审批闭环实弹 + 自审批拦截）+ `tests/test_employees_roster_fields.py`（capability 形状漂移）+ `tests/test_demo_mcp_servers.py`（EXPECTED_TOOLS 同步）
+- 端到端演示：`backend/demo_e2e_workspace.py`（隔离库 + 临时 workspace → 建任务 → 分步 ActionBus 演示 read→edit→bash(审批→批准→重放)→write → 验收 config.ini 改了 + status.md 生成）
+- ⚠️ 拓展管理页可调整 server→employee 绑定 + risk 档（hr/finance/sales 等员工也能在需要时挂载）；改绑定=改能力，零代码改动（与 §A 的"风险档是 server 级"已知限制一致）
+- ⚠️ **it_support 绑了这两个 server 后, 它不再走"无工具单趟作答"**——任何有 `task_id` 的图状态都会进 `_run_tool_loop`。`graph/test_employee_nodes.py::TestEmployeeBindsActionContext::test_context_is_bound_while_answering` 用 `task_id=""` 强制走单趟路径, 反映真实边界
 
 ### B. 任务域（`app/tasks/`）—— 任务是一等公民
 
@@ -181,17 +211,38 @@ cd backend && python scripts/download_models.py
 - 常驻调度器默认关（`TASK_SCHEDULER_ENABLED`）：开启后 lifespan 内每 N 秒巡检一轮；关闭时等价能力 = 外部 cron 打 `POST /api/tasks/hooks/scan`
 - 员工 output_key 复用 "knowledge"/"business"：handoff 链上后写覆盖先写（agent_outputs 无 reducer），独立命名空间待议
 
+### F. Researcher 员工（deepagents 驱动，2026-10-09 新增）
+
+第六个员工 `researcher`（深度研究员）由 LangChain 出品的 `deepagents` 库（PyPI v0.7.x，~30k stars）提供长程编排能力。BaseEmployeeAgent + EmployeeSpec + ActionBus + grounded_retrieve + is_self_intro + handoff_decider 全部复用；唯一差异点是 `_run_turn` 在 `task_id` 非空 **且**绑定了 MCP 工具时，把裸 ReAct 换成 `deepagents.create_deep_agent`（factory 在 `app/agents/deep_employee.py::build_deep_agent`）。
+
+四条不变量（白盒测试守住）：
+
+- **D-1：deepagents 自带 fs 工具永不暴露**。`middleware=[FilesystemMiddleware(tools=['read_file'])]` 显式覆盖默认 middleware，只放行 `read_file`（StateBackend 内存读，无副作用）。`ls / write_file / edit_file / delete / glob / grep` 在模型侧 **零字段**。
+- **D-2：deepagents 自带 `execute`（sandbox shell）永不出现**。不传任何 `SandboxBackendProtocol` 后端（默认 `StateBackend` 不实现该协议），`execute` 即便源码声明了也不会注册。沙箱 shell 完全关闭。
+- **D-3：所有外部副作用经 ActionBus**。MCP 工具经 `mcp_tools_to_langchain` 走 ActionBus；`action_scope` 由 `BaseEmployeeAgent.__call__` 注入，`deepagents.invoke` 在该上下文内运行，`ContextVar` 自动传播到 MCP 工具栈。
+- **D-4：deepagents 自带 HITL 关闭**。不传 `interrupt_on`（默认 `None`），与项目 supervisor 的 `langgraph.types.interrupt()` 单一 HITL 通道不冲突。
+
+注册顺序（**必读**，避免循环 import）：
+
+`employees.py::_EMPLOYEE_INSTANCES` 用 PEP 562 `__getattr__` 延迟填充 —— `DeepAgentEmployee` 在 `deep_employee.py` 里继承 `BaseEmployeeAgent`，而 `deep_employee.py` 不能在模块顶层 import `employees.py`（会撞到半初始化的 `app.agents.employees`）。解法：
+
+1. 模块顶层 `_EMPLOYEE_INSTANCES: dict[str, BaseEmployeeAgent]` **只声明不赋值**（不能 `= {}`，否则 `__getattr__` 不触发，永远是空 dict）。
+2. `__getattr__` 在第一次访问 `_EMPLOYEE_INSTANCES` 时调 `_populate_employee_instances()`，里面再 import `DeepAgentEmployee`。
+3. `employee_instance()` 显式调一次 populate（函数体里 `_EMPLOYEE_INSTANCES` 是全局名查找，不会自动触发 `__getattr__`）。
+
+研发历史（**先看 `app/learn/l4_advanced/l4_08_deep_agents.py` 再改**）：教学 demo 8 条守卫测试覆盖 build_demo_agent 的 seam；员工类 10 条守卫测试覆盖 D-1~D-4 真实构造路径；全量 2041 通过 / 5 跳过 / 0 失败。
+
 ## L 层架构边界（L0-L4 学习路线）
 
 项目新增 **5 层渐进课程结构**（详见 `LEARN.md`），既有 18 节点图 工业系统作为 **L0 工业基线**，新增 L1-L5 教学模块：
 
 ```
 L0 工业基线(已有)  →  L1 LangChain 筑基  →  L2 生产 RAG  →  L3 LangGraph 单 Agent  →  L4 高阶生产  →  L5 结构化判定
-   18 节点图          LCEL + Runnable         多级切片 + 混合检索    ReAct + Plan-and-Solve       Agentic RAG + Multi-Agent     判定模型 + 置信门控
+   19 节点图          LCEL + Runnable         多级切片 + 混合检索    ReAct + Plan-and-Solve       Agentic RAG + Multi-Agent     判定模型 + 置信门控
    (参考对照)            Pydantic + Loader        Rerank + Reorder       Checkpoint + 防护             缓存 + 限流 + 可观测          (概率判定接入生产)
 ```
 
-- **L0**：18 节点图 LangGraph + 混合检索 + 安全规则 + 文档导入 + 图谱 + 评测 + 前端(已生产可用,作为"工业代码对照")
+- **L0**：19 节点图 LangGraph + 混合检索 + 安全规则 + 文档导入 + 图谱 + 评测 + 前端(已生产可用,作为"工业代码对照")
 - **L1-L5**：`backend/app/learn/l{1,2,3,4,5}_*/` 目录下，按 **seams 签字 → RED → GREEN → REFACTOR** TDD 流程实施
 - **L5**：`backend/app/learn/l5_typed_judgment/`，System One 判定模型（百炼 `decision-model-preview`）的 5 个 demo。**离线可跑**（零 key 零网络，用替身客户端）；传输层复用 L0 `utils/decision_client.py`
 - **L 层依赖关系**：L4 引用 L3 工具节点；L3 引用 L2/L1 抽象；L2 引用 L1 Runnable；L0 独立于 L 层（不互相依赖）——⚠️ 注意 L0 **不得** import `app/learn/*`（限流熔断的实现因此放在 L0 中立的 `utils/resilience.py`，L4.05 反向引用它）
@@ -644,8 +695,9 @@ WeKnora 与扩展源**从不引用它**，任何 scope 下都不参与过滤 —
 6. 若要**新增 subagent 节点**（而非复用现有 4 个业务节点）：改
    `app/graph/supervisor.py::_AGENT_BY_NODE` + `loader.GRAPH_NODES` + `build_graph()`。
    **11 内核**节点拓扑是内核常量，profile 只能引用已注册节点 —— 这是 Q1-A 决策的已知边界
-   ⚠️ 数字员工分支另外注册 5 个 `{id}_employee` 节点 + `employee_dispatch` + `handoff`,
-   完整图共 **18 个节点**。它们不在 GRAPH_NODES 里(不属于 profile 语法的能力边界),
+   ⚠️ 数字员工分支另外注册 6 个 `{id}_employee` 节点（it_support / hr_assistant /
+   finance / sales / ops + **researcher，由 deepagents 驱动**）+ `employee_dispatch` +
+   `handoff`，完整图共 **19 个节点**。它们不在 GRAPH_NODES 里(不属于 profile 语法的能力边界),
    而是由 `app/domain/employees.py` 独立注册; 流式白名单由 `chat._streaming_nodes()` 在运行时求并集。
 7. **安全面必须一起换**（最容易被漏）：合规声明关键词在
    `app/domain/spec.py::REQUIRED_DISCLAIMER_KEYWORDS` 是**全局常量**、写死 IT 措辞；
@@ -673,13 +725,18 @@ WeKnora 与扩展源**从不引用它**，任何 scope 下都不参与过滤 —
 - 端到端验证必须走**浏览器真实路径** `localhost:3000/api/*`（经 vite 代理），
   不要直连后端端口——直连会绕过"前端到底连了谁"这个致命问题
 - 改完先确认端口归谁：`Get-NetTCPConnection -LocalPort 18000` 看 PID + StartTime
-- **SSE 里 `role` 排在 `step` 之前 = 旧代码**（当前实现先 step 后 role），
-  这是判断"用户连的是不是新进程"最快的特征
+- **判"是不是新进程"用 PID + StartTime，不要靠 SSE 事件顺序**（2026-10-10 修正）：
+  `Get-NetTCPConnection -LocalPort 18000` 看 PID 与 StartTime 是**权威**判据。
+  ⚠️ 曾在本文件写过"SSE 里 `role` 排在 `step` 之前 = 旧代码"，该线索**是反的**：
+  2026-10-10 用真实进程实测（`backend/scripts/dev/probe_sse_order.py`）事件序列为
+  `thinking_start → reasoning → role → step → …`，即**当前实现 role 先于 step**
+  （`api/chat.py`：intent 节点先 yield role，step 在节点块尾统一 yield）。
+  顺序类启发式会随代码演进失效，且"错了会把人带偏"——比没有线索更糟
 - 重启后端：`python -m uvicorn app.main:app --host 0.0.0.0 --port 18000`
 
 ## 排查线索（本机实测踩过的坑）
 
-- ⭐ **"我修好了"可能完全无效 —— 先确认用户连的是不是新进程**：见上文「后端端口是 18000」。本项目连续几轮端到端验证全部打在 8000 上，而用户连的是 18000 上一个 10 小时前的旧进程。**判别**：`Get-NetTCPConnection -LocalPort 18000` 看 PID + StartTime；SSE 里 `role` 排在 `step` 之前 = 旧代码
+- ⭐ **"我修好了"可能完全无效 —— 先确认用户连的是不是新进程**：见上文「后端端口是 18000」。本项目连续几轮端到端验证全部打在 8000 上，而用户连的是 18000 上一个 10 小时前的旧进程。**判别**：`Get-NetTCPConnection -LocalPort 18000` 看 PID + StartTime（权威）；不要用 SSE 事件顺序当判据，理由见上文 2026-10-10 修正
 - **端口不一致时横幅会骗人**：`uvicorn --port X` 绕过 settings。启动横幅现印**实际绑定端口**，不一致会告警（`main.py` lifespan）
 - **端到端验证必须走浏览器真实路径** `localhost:3000/api`，不要直连后端端口——直连会绕过"前端到底连了谁"这个致命问题
 - **检索返回 0 条 / 答案没有依据**：先分层计时，别一上来怀疑 LLM。**seed 打印成功不代表检索能读到**（见约定 #14.1，本项目踩过 Milvus 缺索引 / BM25 写 A 读 B / 配置字段不存在三个坑）。修完务必跑一次真实 `hybrid_retrieve` 看 `merged` 是否非空

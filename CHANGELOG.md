@@ -9,6 +9,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 数字员工子系统 — 加入第六个员工（2026-10-09）
+
+`feat(employees): add deepagent-backed researcher employee`
+
+基于 LangChain 团队出品的 `deepagents` 库（v0.7.x，OpenAI 兼容协议）增加
+"深度研究员"员工，承担长程多步任务 / 子任务委派 / 上下文管理。仍走项目现有
+数字员工体系：BaseEmployeeAgent + EmployeeSpec + ActionBus + grounded_retrieve +
+is_self_intro + handoff_decider 全部复用；唯一差异点是 `_run_turn` 在有 task_id
+且绑定了 MCP 工具时把裸 ReAct 换成 `deepagents.create_deep_agent`。
+
+#### 新增
+
+- `backend/app/agents/deep_employee.py` — `DeepAgentEmployee`（子类） +
+  `build_deep_agent(model, mcp_tools, system_prompt, name)` 公开工厂
+- `backend/app/domain/employees_profiles/researcher.py` — `ResearcherSpec`
+  （handoff_targets 是完全图：与 5 个现有员工 + 自身互通）
+- `backend/app/learn/l4_advanced/l4_08_deep_agents.py` — L4.08 教学 demo
+
+#### 守卫（白盒测试守住的不变量）
+
+- **D-1**：deepagents 自带 fs 工具 `ls / write_file / edit_file / delete / glob / grep`
+  **永不暴露**。方法：`middleware=[FilesystemMiddleware(tools=['read_file'])]`
+  显式覆盖默认 middleware，只放行 `read_file`（StateBackend 内存读，无副作用）。
+- **D-2**：deepagents 自带 `execute`（sandbox shell）**永不出现**。方法：
+  不传任何 `SandboxBackendProtocol` 后端（默认 `StateBackend` 不实现该协议），
+  `execute` 即便源码声明了也不会注册。
+- **D-3**：所有外部副作用经 `ActionBus`。方法：MCP 工具经 `mcp_tools_to_langchain`
+  走 ActionBus；`action_scope` 由 `BaseEmployeeAgent.__call__` 注入，
+  `deepagents.invoke` 在该上下文内运行，`ContextVar` 自动传播到 MCP 工具栈。
+- **D-4**：deepagents 自带 HITL（`interrupt_on`）**关闭**。方法：不传 `interrupt_on`
+  （默认 `None`），与项目 supervisor 的 `langgraph.types.interrupt()` 单一 HITL
+  通道不冲突。
+
+#### 架构改动
+
+- `backend/app/agents/employees.py` 的 `_EMPLOYEE_INSTANCES` 改为 PEP 562
+  `__getattr__` 延迟填充：包含 `DeepAgentEmployee` 会形成循环引用
+  （`employees.py ← _EMPLOYEE_INSTANCES ← DeepAgentEmployee ← employees.py`），
+  用模块级 `__getattr__` 在第一次访问 `_EMPLOYEE_INSTANCES` 时再 import
+  `DeepAgentEmployee`，既保留"上岗=在这张表里"的显式语义，又不破坏 import 图。
+  ⚠️ **不要**给 `_EMPLOYEE_INSTANCES` 加 `= {}` 初始化 —— 一旦模块 `__dict__`
+  里有这个键（哪怕是空 dict），PEP 562 `__getattr__` 就不触发，永远是空 dict。
+- `backend/requirements.txt` 加 `deepagents>=0.7,<1`（与 `langchain>=1.4,<2` +
+  `langgraph>=1.2,<2` 对齐）。
+
+#### 测试
+
+- `backend/tests/agents/test_deep_employee.py`（10 条）：
+  D-1/D-2/D-3/D-4 不变量真实构造路径验证 + `_run_turn` 分流 + 边界降级
+- `backend/tests/learn_l4/test_l4_08_deep_agents.py`（8 条）：L4.08 demo seam
+- `backend/tests/domain/test_employee_roster.py` + `tests/tasks/test_approval_api.py`：
+  `EXPECTED_EMPLOYEES` 由 5 → 6（`researcher`）
+- 全量：`pytest tests/ tests/learn_l4/` — 2041 通过 / 5 跳过 / 0 失败
+
 ### E2E 端到端测试体系（2026-10-05）
 
 回答「**全绿的测试 ≠ 链路是通的**」（2026-10-01 实施验证报告的核心结论）：
@@ -50,11 +104,216 @@ SSE 真流式 / 状态机 / ActionBus / MCP stdio 全链在环，37 条用例 5 
 - **多待批单是合法形态**：LLM 工具循环每步独立 step_index = 独立幂等键，
   同一目标可产生多个 PENDING_APPROVAL；`finalize_task` 如实等待全部定案。
   审批测试/审批中心 UI 都要按"批完所有待批单"建模
-- **AGENTS.md 排查线索与代码矛盾待核实**：文档称"当前实现先 step 后 role"，
-  E2E 实测当前代码 role 先于 step（intent 节点 role 先 yield、step 块尾 yield）。
-  在定夺前，E2E 只断言"role 先于首个 token"这一稳定不变量
+- ~~**AGENTS.md 排查线索与代码矛盾待核实**~~ ✅ **2026-10-10 已定案**，见下方新条目
 - **LLM 配额耗尽自动 skip**：llm 用例在 429/用量上限时 skip（任务 FAILED 带
   限流特征 / SSE error + 服务端日志 429），配额恢复后恢复真跑
+
+### E2E 第二轮迭代：假 LLM 档 + 名册断言根治（2026-10-10）
+
+#### 新增
+- ⭐ **假 LLM（`--offline-llm`）**：`backend/scripts/dev/fake_llm_server.py`
+  提供 OpenAI 兼容端点（普通 / `stream=true` SSE 分片 / `tool_calls`），
+  由 pytest 起线程、被测子进程经 `LLM_BASE_URL` **跨进程**连过来。
+  同一批用例、**同一套断言**因此可离线确定性跑完 —— 此前 CI 无 key，
+  整档 skip，"approve 之后到底有没有东西恢复执行"这条最要命的接缝
+  长期无人看守。新增 `make test-e2e-offline`
+- **`scripts/dev/probe_sse_order.py`**：起真实进程打真实 HTTP，钉死
+  SSE 事件顺序（见下）
+- **`scripts/dev/probe_fake_llm.py`**：用项目自己的 `get_llm` 打假 LLM 三种形态
+- **`scripts/dev/probe_employee_tool_loop.py`**：把"任务直接 DONE"
+  拆成 5 段打印，一次定位断点（名册绑定 / 扩展表 / 动作行 / 假 LLM 收到什么 / 日志）
+- **守卫 `tests/test_fake_llm_scripts.py`（4 条）**：脚本工具名必须是**模型可见**的名字
+
+#### 修复
+- ⭐ **名册断言写死 5 员工，第 6 个 `researcher` 上线即红**：产品是对的、测试过期。
+  改成**基线子集 + 全员形态守卫**（id 唯一、`node` 符合 `{id}_employee` 规则）；
+  精确集合交由进程内 `tests/domain/test_employee_roster.py` 对注册表承担。
+  **新增员工不再需要改 E2E 测试**
+- ⭐ **AGENTS.md 的 `step`/`role` 顺序线索是反的**：文档称"role 在 step 前 = 旧代码"，
+  而真实进程实测为 `thinking_start → reasoning → role → step → …`，即**当前实现
+  role 在前**。该线索是判断"用户连的是不是新进程"用的，反了会主动误导排查。
+  已改为权威判据 `Get-NetTCPConnection -LocalPort 18000` 看 PID + StartTime，
+  并把结论固化成**语义断言**（role 必须先于 token、先于首个 step）而非钉死序号
+- **`mcp_servers/_workspace.py:58`** docstring 未转义反斜杠（`/ \ 开头`）导致
+  `SyntaxWarning: invalid escape sequence '\ '`
+
+#### 关键教训（静默回落比报错更贵）
+- 假 LLM 脚本里的工具名写错/漏命名空间前缀，**不报错**，只是永远不命中 →
+  回落纯文本 → 员工不调任何动作 → 没人卡审批 → 任务直接 DONE →
+  用例报出"**风险闸失效**"这种完全指错方向的结论。真实名字是
+  `mcp_{ext.id}_{tool}`（`mcp_client.py:550` + `employees.py:107`），
+  连踩两次（先 `finance_submit_expense`，再裸名）才定位到。
+  守卫因此按**与生产同一套前缀规则**展开可见名，而不是比对源码函数名
+- ⭐ **错误的测试基础设施能把健康的产品报成有致命缺陷**：上述 4 条审批
+  闭环红了三轮，看着像"风险闸 / 状态机 / 恢复驱动全断了"，实际全不是。
+  定位靠的是新写的 `probe_employee_tool_loop.py`（把"任务直接 DONE"拆成
+  5 段打印：名册绑定 / 扩展表 / 动作行 / 假 LLM 收到什么 / 服务端日志），
+  **不是**读产品代码 —— 因为产品代码本来就是对的
+- **无状态假 LLM 会让工具循环打满上限**：每步都回同一个 `tool_call` →
+  `MAX_TOOL_STEPS=8` 用尽 → 任务 FAILED。真实 LLM 是"看到工具结果就总结
+  收尾"，假 LLM 必须照抄
+- **判定"工具被调过"要看 `tool_call_id`，不能看 `ToolMessage.name`**：
+  生产构造的是 `ToolMessage(content=..., tool_call_id=...)`（employees.py:506），
+  **没有 name 字段**，序列化后为 null。守卫测试刻意用生产真实形状的消息做
+  输入，避免绿在假形状上
+- ⚠️ **被依赖的 fixture 绝不能 `skip`**：`fake_llm` 只在 `--offline-llm` 下
+  才起服务，不开时若 `pytest.skip`，skip 会沿依赖链把 `e2e_server` 一起
+  废掉 —— **真实 LLM 档全部用例静默变成 skipped**（实测 5/5 skipped，
+  而 `.env` 里明明有真 key）。这类失败没有任何报错，只有一份"全绿"的空报告
+- `pytest_addoption` 阶段手上只有 `Parser`（没有 `getoption`），选项值要在
+  `pytest_configure` 读；同理"配置相关的量"不要做成模块常量 —— 会在
+  参数解析前被求值，于是永远等于默认值，`if mode == "fake"` 成了死分支
+
+#### 验证
+- `test_e2e_employees.py`：**9/9 全绿**（新增 id 唯一性 + node 命名规则守卫）
+- `test_e2e_approval_loop.py --offline-llm`：**4/4 全绿**（116s）
+- `test_e2e_chat_sse.py` 真 LLM 档：**5/5 全绿**（104s，含新加的 role/step 顺序断言）
+- `tests/test_fake_llm_scripts.py`：**5/5 全绿**
+- ⭐ **全量离线档 `make test-e2e-offline`（即 CI 现在跑的）：39/39 全绿（272s）** —— 此前 CI 只有 23 条，审批闭环 / SSE 真流式 / 队列巡检三条最关键链路是长期 skip 的
+
+### shell_server 白名单诚实性修复（2026-10-10）
+
+回归 `tests/actions/` 时发现 3 条 shell 用例稳定红，报"命令 'ls' 不在 PATH 中"。
+逐层排查后确认**这不是测试写错，是产品缺陷**：
+
+- **白名单承诺了做不到的能力**：Windows 侧的 `dir` / `type` / `cd` 是
+  **cmd.exe 内建命令，没有对应 exe**，而实现是 `subprocess.run([cmd, *args])`
+  （`shell=False`）—— 于是它们 100% 抛 `FileNotFoundError`，被 catch 成
+  "不在 PATH 中"。症状极具误导性：白名单明明写着 `dir`，看到"不在 PATH"
+  的人会去查 PATH 传递，而真正原因是**这个能力从一开始就不存在**。
+  **白名单是安全边界，边界承诺做不到的能力比不做更糟。** 已移除这三个，
+  只保留真 exe（`findstr` / `where`），并加守卫
+  `test_windows_whitelist_has_no_shell_builtins`（用 `shutil.which` 验真 exe）。
+- **测试按平台选等价命令**（`_cmd_list_dir` / `_cmd_read_file`）：
+  Windows 用 `where a.txt b.txt` 验 cwd 钉死（打印绝对路径直接证明
+  cwd 是 workspace），用 `findstr hello a.txt` 验读文件。
+  ⚠️ 没有 skip —— skip 会让 Windows 上整条 DESTRUCTIVE 审批闭环失去覆盖。
+- **"元字符不展开"那条按平台重写**：POSIX 用 `echo $HOME`；Windows 用
+  `findstr '*.txt' a.txt` 并断言 stdout **不含**文件内容（若 shell 展开
+  glob 就会去读真文件）。两个平台共同的核心断言是 `a.txt` 未被删。
+- **顺带抓到一个自欺用例**：`test_bash_timeout` 写死 `ss.bash("echo", [])`，
+  在 Windows 上会在到达 timeout 分支**之前**就因命令不存在而返回，
+  于是这条用例实际验的是"echo 不存在"，超时处理路径一条都没跑到。
+
+**验证**：`tests/actions/` + `test_fake_llm_scripts.py` **118/118 全绿**。
+
+### 路线图 #5 探查结论（2026-10-10）：机制成立但不是主因
+
+`scripts/dev/probe_model_reload.py` 证实 conftest 的 `_reset_app_modules` 会让
+`embedding_client` 的模块级 `lru_cache` 单例**每测试失效**（5 轮 5 次加载）。
+但第二个探针实测：131 条用例跑完 **真 transformer 加载次数 = 0**（全程 mock）。
+
+**所以没有据此改产品代码** —— 那会是一次基于错误前提的"优化"。
+该机制只对将来任何真调 `embed_texts` 的用例是地雷；Windows 全量崩溃的真因
+仍未定位。
+
+### 浏览器级回归落地：Playwright（2026-10-10）
+
+路线图 #3。新增 `frontend/e2e/`（Playwright），**补上"渲染后才可见"的那一层**：
+后端 `tests_e2e/` 验 API 与 SSE 却是**不过浏览器**的，vitest 验纯函数，
+而 AGENTS.md §D 的身份漂移事故恰恰发生在中间那段 —— API 绿、纯函数绿，
+用户照样看到错的那段文字。
+
+**新增**
+- `frontend/e2e/globalSetup.ts`：起隔离的真实 uvicorn 子进程 + 假 LLM + 会话期凭据
+  （纪律与 `backend/tests_e2e` 完全一致：临时库、**绝不连 18000**）
+- `frontend/e2e/fake_llm_bridge.py`：让 Node 拉起 Python 假 LLM 并读回端口。
+  复用 backend 那份 `FakeLLMServer`，不重复实现
+- `frontend/e2e/identity.spec.ts`（6 条）：名册首屏 / **财务专员空态说财务的话**
+  / 不同员工空态互不相同 / 对话后受理条显示该员工 / 登录成功 / 错误凭据不被吞
+- `make test-browser-e2e` / `make test-browser-e2e-headed`
+- CI 新增 `test-browser-e2e` job（独立于 test-frontend：这条链路需要 Node + Python 两栈）
+
+**产品改动（为可观测性，不改行为）**
+- `ChatWindow.tsx`：空态欢迎语与推荐词容器补 `data-testid` —— 此前这两处
+  在渲染后**没有任何稳定锚点**，浏览器级回归无法断言
+- `vite.config.ts`：`/api` 代理目标改为可被 `VITE_E2E_BACKEND` 覆盖
+  （默认仍是 `18000`，本地开发行为一字不变）
+
+**踩坑：报错全都指错方向**
+1. **`getByRole('button', {name:'登录'})` 永远等不到** —— antd 给**双汉字**按钮
+   插入空格，可访问名实际是 `"登 录"`。报错是 60s 超时，完全看不出只差一个空格
+2. **`data-testid='employee-activity-bar'` 不存在** —— 真名 `employee-activity`。
+   **凭印象写 testid** 的代价是超时而不是明确报错
+3. **断言了条件渲染的东西** —— 受理条"没有员工/动作/审批时返回 null"，
+   且 `activeEmployee` 要 SSE 事件才设置；改成发一条消息后再断言
+4. **vite 只监听 localhost(IPv6 ::1)**，Playwright 健康检查打 127.0.0.1
+   永远连不上 → 报 "Timed out waiting 120000ms from config.webServer"，
+   而 vite 早已 `ready in 865ms`
+5. **JWT secret 用 `Math.random()` 只有 26 字节**，后端 lifespan 要求 ≥32
+   直接 fail-fast；症状是"E2E 后端 180s 未就绪"，真因在**测试脚手架**里
+
+**验证**
+- `npx playwright test`：**6/6 全绿（35.7s）**
+- `npx vitest run`：**281/281 全绿**（无回归）
+- `npx tsc --noEmit`：通过
+
+### ⭐ 全真链路档 + Milvus flush 缺陷（2026-10-10）
+
+路线图最后一项。新增 `backend/tests_e2e/test_e2e_fullstack.py`（marker=`fullstack`），
+补上 `tests_e2e` **刻意不覆盖**的那一层：那一套的前提是"没有外部依赖"
+（关 WeKnora、跳模型预热、health 报 degraded），所以 Milvus/Neo4j 真在环时
+"上传→摄取→检索→sources"是否通，一个断言都抓不到。
+
+**⭐ 抓到真实产品缺陷（E2E 的价值证明）**
+
+摄取一路 `status=ok`、`chunk_count=3`、日志一切正常，**但检索永远召不回**。
+定位链条：
+
+1. E2E 报"无 sources"（描述太笼统）
+2. **直接问 Milvus：`documents` row_count = 0** ← 决定性证据
+3. 探针单跑写入：`add_documents` 返回 `None`、不抛错、数据仍 0
+4. **对照实验定案**（`scripts/dev/probe_milvus_flush.py`）：同一个 insert，
+   补 `flush()` 的集合 `row_count=1`，不补的恒为 **0**
+
+根因：Milvus 的 `insert()` 是**异步持久化**，推进可见性要 `flush()`，
+而 insert **本身不抛错** —— 于是摄取"成功"但数据不可见。
+**这是最贵的一类静默失败：每一层自检都绿，断的只有跨组件可见性。**
+
+修复（`chroma_store.py::add_documents`）：insert 后补 `flush()`，
+flush 失败**抛出去**（静默吞掉就等于回到原症状）。
+
+守卫：`backend/tests/test_milvus_flush_guard.py`（3 条，进程内、CI 无需 Docker）。
+已做**变异验证**——移除 flush 块后 3/3 变红，还原后全绿，确认不是假绿守卫。
+
+**顺带修的两个测试自身缺陷**
+- 探针端口写死 `7687`，而本项目 Neo4j 映射在 **27687**（Windows 动态端口
+  范围 1024-14999 会锁住 7687，见 docker-compose 注释）。症状是"容器明明
+  healthy 却报缺依赖"——看起来像环境坏了，实为查错端口
+- 摄取超时按**本机实测能力**给（CPU 上 bge-m3 >4 分钟，给 600s）。
+  本档位只跑本机不进 CI，放宽不影响流水线。**别为了"优化测试时长"调小它**，
+  那是把环境限制当成产品性能问题
+
+**第三轮：假 LLM 缺 `IntentResult` 剧本 → 链路短路**
+
+修完 flush 后摄取已通（`status=ok chunks=1`），但对话仍无 `sources`。断言里
+加 `steps` 打印后一目了然：
+
+```
+steps: ['intent_recognition', 'general_conversation', 'safety_compliance', 'answer_fusion']
+```
+
+—— **压根没有检索节点**。假 LLM 缺 `IntentResult` 剧本 → intent 分类拿不到
+结果 → 一律落闲聊节点短路。症状极像"检索链路坏了"。
+
+已给假 LLM 补上结构化输出剧本（字段按 `app/agents/intent.py::IntentResult`
+**真模型**对齐，不是猜的），并加守卫
+`test_intent_script_matches_pydantic_schema`：字段齐全 + intent 值在
+profile 闭集内（少字段会被 pydantic 拒掉、越界被 `_normalize_intent`
+拒掉，**两者都是静默回落**）。
+
+**本机硬限制（如实记录，不硬扛）**：在环档用真模型时两条路都不通——
+关预热则首次 embed 落在请求路径（CPU 推理 >4 分钟）；开预热则
+`warmup_models()` 依次加载 embed+reranker（~4.5GB）**直接把后端进程打死**
+（`Server disconnected`）。日志证明崩溃点在 insert+flush **之后**，
+说明摄取早已完成，是预热打死了已经可用的服务。最终取舍：不开预热，
+只验「摄取→向量→检索→召回」主线，**不验精排**，并写进文档。
+
+**验证**
+- ⭐ **在环档 `make test-e2e-full`：3/3 全绿（76s）** —— 真 Milvus + 真 Neo4j
+  在环，`documents` 集合确实写入了 chunk（row_count=4），sources 召回成立
+- `tests/test_fake_llm_scripts.py`：**6/6**
+- `tests/test_milvus_flush_guard.py`：**3/3**，并做过变异验证
 
 ### 安全修复：清零 Mimosa 高危发现（2026-10-05）
 
