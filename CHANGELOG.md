@@ -731,3 +731,46 @@ Markdown / TXT）与五个业务域（IT / 财务 / 人力 / 安全）。生成�
 ## 贡献指南
 
 参见 [CONTRIBUTING.md](CONTRIBUTING.md)。所有 demo 必须遵循 **TDD(Red → Green → Refactor)** 流程,且每个 demo 的公共 API 必须在 `app/learn/l{N}/__init__.py` 登记。
+### ⭐ metadata 过滤恒不命中 —— 权限下推失效（2026-10-10 续）
+
+由删除可见性探针顺藤摸瓜发现的**第二个**产品缺陷，性质比 flush 更严重：
+它影响的是**权限边界**。
+
+**现象**：`meta_str` 里存的是序列化 JSON 字符串，而 `_to_milvus_filter`
+生成 `doc_id == "..."` —— Milvus 里根本不存在该列。实测该 expr 查询
+**0 行**，而对照 id 过滤 3 行（数据确实在）。
+
+**根因**：Milvus 的 JSON 路径函数（`with_json` / `json_extract` / 下标 /
+`json_contains`）**只对 JSON 类型字段有效**，对 VARCHAR 全部
+`cannot parse expression`。唯一能命中的 `like "%xxx%"` 会**误命中**
+（`parent_doc_id`、正文里的同名字符串）—— 一个会误命中的过滤器比没有
+过滤器更危险，因为它看起来在工作。
+
+**受影响两处**
+- `delete_by_where`（`ingest.py:732`）—— 删文档时向量块删不掉，留孤儿块
+- `search(where=...)`（`graph_rag` 权限下推 / `entity_linker`）——
+  **`permitted_doc_ids` 检索层纵深防御失效**
+
+**修法**：metadata 同时写「独立动态列」（可过滤）+ `meta_str`（向后兼容）。
+三个踩坑点：
+
+1. **ORM 与 MilvusClient API 不能混用** —— 列式
+   `insert([ids, docs, embs, strs, {col: [...]}])` 被拒
+   （`DataNotMatchException: expect 4 list, got 5`）；那个 dict 形态是
+   `MilvusClient.insert` 的 API，ORM `Collection.insert` 要 `list[dict]` 行式
+2. **bool 两侧必须一致** —— 写入转 0/1，过滤侧也必须输出 0/1；
+   写 `field == True` 能解析但**永不匹配**
+3. ⭐ **不能写死"权限字段白名单"** —— 第一版只摊平权限字段，结果 seed 的
+   `faqs`（question/category/tags/priority）一个都没进去。改成**通用摊平**：
+   所有标量进，dict/list/None 跳过
+
+**顺带修同族缺陷**：`delete_by_where` 后没 `flush()`。后果更敏感——删文档
+是权限撤销的一部分，删除不可见 = **已撤销的权限还能继续检索到数据**。
+
+**验证**（真 Milvus 4/4）：等值过滤 ✅ / bool 过滤 ✅ / `$in` ✅ /
+删除后目标不可见 ✅（三者此前恒 0 行）。重建集合 + 重新 seed 后**存量数据
+也生效**。检索相关 76/76 绿。
+
+**判据陷阱**：删除后 `get_collection_stats().row_count` **不降**（Milvus
+统计滞后），但目标数据立刻查不到。正确判据是「目标 doc 还查不查得到」
+（`probe_delete_effect.py`）—— 用 `row_count` 会去"修"一个不存在的问题。
