@@ -114,6 +114,26 @@ def _mutate(path: Path, pattern: str, replacement: str, label: str, probe: str =
     return restore
 
 
+#: ⚠️ 已评估但**不适合做变异**的守卫(2026-10-11 逐个看过)。
+#:
+#:   原因分三类, 都不是"守卫没用", 而是"这类守卫没有可破坏的产品分支":
+#:     · 自带 canary 验真 —— 守卫自己就造违规文件证明检测器能红
+#:       (test_bypass_guard: test_detector_can_go_red / test_detects_a_synthetic_bypass)
+#:     · 属性断言 —— 对**输出**的约束(如"所有块前 100 字不得相同"),
+#:       产品侧没有对应的判定分支, 变异它只能改测试本身
+#:     · 纯静态/结构检查 —— 如"这文件必须能被 AST 解析"
+#:   列出来是为了让"未进清单"这个状态有据可查, 而不是让它看起来像疏漏。
+ALREADY_JUSTIFIED = {
+    "tests/actions/test_bypass_guard.py": "自带 canary 验真",
+    "tests/actions/test_exit_point_guard.py": "自带 canary 验真",
+    "tests/evaluation/test_action_guards.py": "纯静态/结构检查(动作账本不变量)",
+    "tests/test_chat_stream_logging_guard.py": "纯静态(日志不变量)",
+    "tests/test_chunk_contract.py": "属性断言(分块输出形态), 无对应产品判定分支",
+    "tests/test_isolation_guard.py": "conftest 自身行为, 变异它=变异测试脚手架",
+    "tests/test_reexport_guard.py": "纯静态(转售面完整性)",
+}
+
+
 def _check_registry_freshness(covered: set[str]) -> list[str]:
     """找出**还没进变异清单**的新守卫文件。
 
@@ -133,7 +153,7 @@ def _check_registry_freshness(covered: set[str]) -> list[str]:
     uncovered = []
     for path in sorted(tests_dir.rglob("test_*.py")):
         rel = path.relative_to(BACKEND_ROOT).as_posix()
-        if rel in covered:
+        if rel in covered or rel in ALREADY_JUSTIFIED:
             continue
         # 只看"看起来像守卫"的, 不要求 tests/ 下每个文件都进清单
         if pattern.search(path.stem):
@@ -207,6 +227,15 @@ def main() -> int:
             r"^(\s+)if not entries:",
             r"\1if False:  # 变异: 去掉\"读回 0 条就中止\"的防线",
             ["tests/test_ingest_bm25_rebuild_guard.py"],
+        ),
+        (
+            "权限三态守卫（把空列表改写成 None = 关闭过滤）",
+            # S2 缺陷的原始形态: `or None` 会把 `[]`(零权限)改成 `None`(不过滤)。
+            # 后果方向与直觉相反 —— 最该被拦住的零权限用户反而拿到全量语料。
+            BACKEND_ROOT / "app" / "agents" / "employees.py",
+            r'^(\s+)permitted_doc_ids=state\.get\("permitted_doc_ids"\),',
+            r'\1permitted_doc_ids=state.get("permitted_doc_ids") or None,  # 变异',
+            ["tests/test_permissions_semantics.py"],
         ),
     ]
 
