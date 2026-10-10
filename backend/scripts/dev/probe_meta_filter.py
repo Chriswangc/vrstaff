@@ -38,26 +38,36 @@ def main() -> int:
 
     client = MilvusClient(uri=f"http://{os.getenv('MILVUS_HOST', 'localhost')}:19530")
 
+    # ⭐ 不硬编码集合名: documents 可能刚被重建/seed 删过, 硬写会撞上
+    #   "can't find collection"。自动挑一个**确实存在**的。
+    existing = client.list_collections()
+    target = next((c for c in ("faqs", "documents") if c in existing), None)
+    if target is None:
+        print(f"[probe] 找不到可测集合, 现有: {existing}")
+        return 2
+    print(f"[probe] 目标集合 = {target}")
+
     # ── 1. 字段清单 ──────────────────────────────────────────────
-    desc = client.describe_collection("documents")
+    desc = client.describe_collection(target)
     fields = [(f["name"], str(f["type"])) for f in desc["fields"]]
-    print(f"[probe] documents 字段: {fields}")
+    print(f"[probe] {target} 字段: {fields}")
 
     # ── 2. metadata 的实际内容 ───────────────────────────────────
-    rows = client.query("documents", filter="", output_fields=["id", "meta_str"], limit=2)
+    rows = client.query(target, filter="", output_fields=["id", "meta_str"], limit=2)
     for r in rows:
         print(f"[probe] id={r.get('id')}")
         print(f"[probe]   meta_str = {str(r.get('meta_str'))[:220]}")
 
     # ── 3. _to_milvus_filter 生成的 expr 能否命中 ─────────────────
     if rows:
-        sample = str(rows[0].get("meta_str") or "")
-        # 从 JSON 里取一个真实的 key=value 当作 where 条件
         import json
 
+        sample = str(rows[0].get("meta_str") or "")
         try:
             meta = json.loads(sample)
-            probe_key = next(iter(meta), None)
+            # ⭐ 优先挑 doc_id: 它是权限下推与删除**真正用到的**字段,
+            #   用 meta 的第一个键(可能只是 doc_name)证明力不足。
+            probe_key = "doc_id" if meta.get("doc_id") else next(iter(meta), None)
             probe_val = meta.get(probe_key) if probe_key else None
         except Exception as e:  # noqa: BLE001
             print(f"[probe] meta_str 不是 JSON: {type(e).__name__}: {sample[:80]}")
@@ -69,20 +79,20 @@ def main() -> int:
             print(f"\n[probe] where={where}")
             print(f"[probe] expr = {expr!r}")
             try:
-                got = client.query("documents", filter=expr, output_fields=["id"], limit=3)
+                got = client.query(target, filter=expr, output_fields=["id"], limit=3)
                 print(f"[probe] ⭐ 用该 expr 查询 -> {len(got)} 行 (命中则过滤可用)")
                 for g in got[:3]:
                     print(f"[probe]    id={g.get('id')}")
             except Exception as e:  # noqa: BLE001
                 print(f"[probe] ⭐ 查询失败: {type(e).__name__}: {str(e)[:200]}")
 
-            # 对照: 直接按 id 前缀过滤(不依赖 meta)
+            # 对照: 直接按 id 前缀过滤(不依赖 meta), 证明数据确实在
             try:
                 got2 = client.query(
-                    "documents", filter='id like "doc_%"',
+                    target, filter='id like "%"',
                     output_fields=["id"], limit=3,
                 )
-                print(f"[probe] 对照 id like 'doc_%' -> {len(got2)} 行")
+                print(f"[probe] 对照(任意 id) -> {len(got2)} 行 (证明数据在)")
             except Exception as e:  # noqa: BLE001
                 print(f"[probe] 对照查询失败: {type(e).__name__}: {str(e)[:150]}")
 

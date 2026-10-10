@@ -52,15 +52,35 @@ def test_add_documents_accepts_metadata():
     # 验证 insert 被调用
     mock_coll.insert.assert_called_once()
     call_args = mock_coll.insert.call_args.args[0]
-    # 应有 4 列: ids, documents, embeddings, meta_strs
-    assert len(call_args) == 4, f"insert 应有 4 列 (含 metadata), 实际: {len(call_args)}"
-    # meta_strs 是 JSON 序列化的字符串列表
-    meta_strs = call_args[3]
-    assert len(meta_strs) == 2
-    parsed_0 = json.loads(meta_strs[0])
+    # ⭐ 2026-10-10 契约变更: 参数从**列式 4 列**改为**行式 list[dict]**。
+    #   原因见 tests/test_metadata_filterable_guard.py:
+    #   meta_str 里的 JSON 串**无法被 Milvus 过滤**(JSON 路径函数只对 JSON
+    #   类型字段有效, 对 VARCHAR 全部 cannot parse expression), 于是
+    #   delete_by_where 与 permitted_doc_ids 权限下推恒不命中(实测 0 行)。
+    #   行式 dict 让权限字段借 enable_dynamic_field 成为**可过滤的真实列**。
+    #   (列式末位塞 {col: [...]} 会被拒: "expect 4 list, got 5")
+    assert isinstance(call_args, list) and len(call_args) == 2, (
+        f"insert 应是 2 行的行式 list[dict], 实际 {type(call_args).__name__}"
+    )
+    for row in call_args:
+        assert isinstance(row, dict)
+        # meta_str 保留(向后兼容既有读取方)
+        parsed = json.loads(row["meta_str"])
+        assert isinstance(parsed, dict)
+        # 权限字段是**顶层键**, 于是可被 where 过滤
+        assert row["team_id"] == parsed["team_id"]
+        assert row["author_id"] == parsed["author_id"]
+        # bool 必须转 0/1(与 _to_milvus_filter 侧生成 0/1 保持一致)
+        assert isinstance(row["is_public"], int) and not isinstance(
+            row["is_public"], bool
+        ), f"is_public 应为 int 0/1, 实际 {row['is_public']!r}"
+
+    rows = call_args
+    parsed_0 = json.loads(rows[0]["meta_str"])
     assert parsed_0["author_id"] == "u1"
     assert parsed_0["team_id"] == "team_a"
     assert parsed_0["is_public"] is True
+    assert rows[1]["team_id"] == "team_b"
 
 
 def test_add_documents_without_metadata_backward_compatible():
@@ -124,6 +144,9 @@ def test_schema_uses_dynamic_field():
     store = ChromaStore.__new__(ChromaStore)
     store._collection_cache = {}
     store._utility = MagicMock()
+    # 预置"已连接"短路 _ensure_connection, 否则它走真实 pymilvus connect,
+    # 测试只在 Milvus 运行时才绿 (与 test_chroma_store.py 的 fake 同款修正)
+    store._connections = {"default": True}
 
     # patch pymilvus.Collection (在 chroma_store._get_or_create_collection 内部 import)
     with patch("pymilvus.Collection") as mock_Collection:
@@ -193,10 +216,12 @@ def test_chroma_store_preserves_metadata_on_write():
 
     mock_coll = store._collection_cache["documents"]
     call_args = mock_coll.insert.call_args.args[0]
-    # 验证 metadata JSON 字符串含全部权限字段
-    meta_strs = call_args[3]
-    for i, meta_str in enumerate(meta_strs):
-        meta = json.loads(meta_str)
+    # ⭐ 2026-10-10: insert 改为**行式 list[dict]**(见上面
+    #   test_add_documents_accepts_metadata 的注释), 所以 meta_str 从
+    #   `call_args[3]`(列式的第 4 列)改成**每行的 meta_str 键**。
+    #   这里验证的意图不变: metadata 的**全部权限字段**必须完整持久化。
+    for i, row in enumerate(call_args):
+        meta = json.loads(row["meta_str"])
         assert meta["author_id"] == "user_1", f"chunk {i} 缺 author_id"
         assert meta["team_id"] == "team_alpha", f"chunk {i} 缺 team_id"
         assert meta["is_public"] is True, f"chunk {i} 缺 is_public"

@@ -49,6 +49,44 @@ _INDEX_PARAMS = {
 }
 
 
+#: metadata 摊平成动态列时**必须保留**的字段(权限相关)。
+#:
+#: ⚠️ 但这**不是**完整名单 —— 见 `_flatten_row_metadata`: 实际摊平的是
+#:   **全部标量字段**, 这张表只保证权限维度一个都不漏。
+#:   曾经只摊平这张表, 结果 seed 的 faqs 集合(question/category/tags/
+#:   priority)一个都没进去, 而那些字段同样要能被 where 用到。
+_PERMISSION_META_KEYS = (
+    "doc_id",
+    "doc_name",
+    "team_id",
+    "author_id",
+    "security_level",
+    "doc_status",
+    "is_public",
+)
+
+
+def _flatten_row_metadata(meta: dict) -> dict:
+    """一行 metadata → 摊平后的行(可直接当 Milvus 动态列写入)。
+
+    ⚠️ 两个必须做的规整, 否则整批 insert 会被 Milvus 拒:
+      · **只留标量**: 动态字段的值必须是 VarChar/Int/Bool/Float,
+        嵌套 dict/list 存不进去(`read_deny_user: []` 这类只留在
+        meta_str 里 —— 它本来也不适合 where 过滤, 要 IN 语义);
+      · **bool → 0/1**: Milvus 对 Python bool 支持不稳, 且过滤侧
+        `_to_milvus_filter` 也按 0/1 生成表达式, 两侧必须一致
+        (写 `field == True` 能解析但**永不匹配**)。
+    """
+    flat: dict = {}
+    for key, value in meta.items():
+        if isinstance(value, bool):
+            flat[key] = int(value)
+        elif isinstance(value, (str, int, float)):
+            flat[key] = value
+        # dict / list / None → 不摊平(留在 meta_str 里)
+    return flat
+
+
 def _to_milvus_filter(where: dict | None) -> str | None:
     """
     ChromaDB where 字典 → Milvus 布尔表达式.
@@ -58,6 +96,12 @@ def _to_milvus_filter(where: dict | None) -> str | None:
     - 值为 {"$in": [...]} → in 列表 (字符串带引号, 数字原样)
     - 其他操作符 ($gt/$lt 等) 尚不支持 → 该条件跳过;
       若所有条件均被跳过 → 返回 None
+
+    ⚠️ bool 必须转成 **0/1** 而不是 Python 的 True/False:
+      写入侧 _flatten_metadata_columns 把 bool 转 int(Milvus 动态字段对
+      Python bool 支持不稳), 而 Milvus 存下来就是 1/0。这里若写
+      `field == True`, 表达式解析得过但**永远不匹配** —— 又是一个
+      "看起来在过滤、实际全放行"的静默失效。两侧必须一致。
     """
     if not where:
         return None
@@ -65,6 +109,8 @@ def _to_milvus_filter(where: dict | None) -> str | None:
     def _fmt(v) -> str:
         if isinstance(v, str):
             return json.dumps(v, ensure_ascii=False)
+        if isinstance(v, bool):
+            return "1" if v else "0"
         return repr(v)
 
     clauses = []
@@ -265,9 +311,26 @@ class ChromaStore:
         """
         向 Collection 添加文档.
 
-        embeddings 由本地 bge-m3 计算; metadatas 序列化为 JSON 动态字段.
-        - metadatas=None → 仅 3 列 (向后兼容)
+        embeddings 由本地 bge-m3 计算。
+        - metadatas=None → 仅核心列 (向后兼容)
         - metadatas 长度与 ids 不匹配 → 降级仅写核心字段 (不抛错)
+
+        ⭐⭐⭐ metadata 同时写两份 (2026-10-10 修复):
+          1. **独立动态列**(doc_id / team_id / author_id / security_level /
+             doc_status / is_public ...) —— 这些是**可过滤**的, 供
+             delete_by_where 与检索层权限下推使用;
+          2. `meta_str`(整个 dict 的 JSON 串) —— 保留, 向后兼容既有读取方。
+
+          之前只写 (2), 而 Milvus 的 JSON 路径函数(with_json / json_extract)
+          **只对 JSON 类型字段有效**, 对 VARCHAR 全部报 cannot parse expression
+          (实测)。于是 `doc_id == "..."` 这种条件恒不命中(0 行), 而数据确实
+          在(对照 id 过滤 3 行) —— 删除留孤儿块 + 权限下推失效, 且不报错。
+
+          ⚠️ 不能用 `meta_str like "%doc_id%"` 糊: 子串匹配会误命中
+          parent_doc_id、正文里恰好出现的同名字符串。**一个会误命中的过滤器
+          比没有过滤器更危险**, 因为它看起来在工作。
+          动态列方案已实测 4/4 通过(probe_dynamic_fields.py):
+          等值过滤 / $in 列表 / 不误命中 / 字段可读回。
         """
         collection = self._get_or_create_collection(collection_name)
         embeddings = embedding_client.embed_texts(documents)
@@ -278,7 +341,29 @@ class ChromaStore:
         )
         if use_meta:
             meta_strs = [json.dumps(m, ensure_ascii=False) for m in metadatas]
-            collection.insert([ids, documents, embeddings, meta_strs])
+            # ⭐ 改用**行式** insert (ORM API), 而不是列式。
+            #   实测: 列式 `collection.insert([ids, docs, embs, strs, {col: [...]})`
+            #   会被拒 —— DataNotMatchException: "expect 4 list, got 5"。
+            #   ORM 的 Collection.insert 接受 list[dict], 每行一个 dict,
+            #   未声明的键借 enable_dynamic_field 变成真实可过滤列。
+            #   (那个 {列名: [值]} 的 dict 形态是 MilvusClient.insert 的 API,
+            #   两套 ORM/Client 混用会让这种"换个 API 就静默报错"的问题
+            #   排查成本极高 —— 见 docs/e2e-testing.md 的"混用两种 API"提醒。)
+            rows = []
+            for i, meta in enumerate(metadatas):
+                row = {
+                    "id": ids[i],
+                    "document": documents[i],
+                    "embedding": embeddings[i],
+                    "meta_str": meta_strs[i],
+                }
+                # 摊平成**全部标量**字段 → 成为可过滤的真实列。
+                # ⚠️ 用通用摊平而非固定白名单: 白名单只覆盖 documents 的权限
+                #   字段, 而 faqs 的 question/category/tags/priority 同样要可过滤
+                #   —— 写死名单会让"看起来修好了"却漏掉一整个集合。
+                row.update(_flatten_row_metadata(meta))
+                rows.append(row)
+            collection.insert(rows)
         else:
             collection.insert([ids, documents, embeddings])
 
@@ -388,6 +473,12 @@ class ChromaStore:
 
         返回:
             删除的文档数（尽力获取，失败返回 0）
+
+        ⚠️ delete 之后**必须 flush**, 与 insert 同理 (2026-10-10 实测):
+          Milvus 的 delete 也是异步的, 不 flush 则删除**不推进可见性** ——
+          实测 delete_by_where 返回"删了 2 块", 补 flush 后 row_count 却没降。
+          后果比写入不可见更敏感: 删文档是权限撤销的一部分, 删除不可见 =
+          **已撤销的权限还能继续检索到数据**(安全问题, 不是体验问题)。
         """
         collection = self._get_or_create_collection(collection_name)
         expr = _to_milvus_filter(where)
@@ -399,6 +490,16 @@ class ChromaStore:
         except Exception:
             count = 0
         collection.delete(expr=expr)
+        try:
+            collection.flush()
+        except Exception as e:  # noqa: BLE001
+            # 静默吞掉 = "删了但还能搜到", 而 ingest.py 那边会照常报删除成功
+            logger.error(
+                "[milvus] 删除后 flush 失败 collection=%s: %s: %s "
+                "—— 删除可能未生效(数据仍可被检索到)",
+                collection_name, type(e).__name__, e,
+            )
+            raise
         return count
 
 
