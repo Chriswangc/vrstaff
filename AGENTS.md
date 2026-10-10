@@ -46,9 +46,13 @@ VRstaff/
 │   ├── mcp_servers/    # ⭐ 领域 demo MCP server（stdio, hr/finance/sales/ops）
 │   │                   #   注册表在 extensions.py::BUILTIN_MCP_SERVERS, 启动期自动进扩展
 │   ├── tests/          # 单元/集成/守卫测试（进程内 TestClient + conftest stub 置换）
-│   ├── scripts/dev/    # 诊断探针 + fake_llm_server.py（E2E 离线档的 OpenAI 兼容假 LLM）
+│   │                   #   ⭐ 守卫纪律: 新写的守卫必须证明自己能红, 用
+│   │                   #   scripts/dev/verify_e2e_catches_regressions.py
+│   │                   #   (变异产品行为 → 守卫应变红), 见下
+│   ├── scripts/dev/    # 诊断探针 + fake_llm_server.py（E2E 离线档的假 LLM）
+│   │                   #   probe_* = 定位问题的脚本; verify_* = 验证工具自身有效
 │   └── tests_e2e/      # ⭐ E2E 真实进程测试（独立 uvicorn 子进程 + 真实 HTTP;
-│                       #   marker=e2e/llm, 见 docs/e2e-testing.md, make test-e2e）
+│                       #   marker=e2e/llm/fullstack, 见 docs/e2e-testing.md）
 ├── frontend/
 │   ├── src/     # React 18 + Ant Design 5 + @ant-design/x + Zustand + TypeScript
 │   └── e2e/     # ⭐ 浏览器级回归（Playwright: 真实浏览器 + 隔离后端 + 假 LLM;
