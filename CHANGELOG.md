@@ -774,3 +774,31 @@ Markdown / TXT）与五个业务域（IT / 财务 / 人力 / 安全）。生成�
 **判据陷阱**：删除后 `get_collection_stats().row_count` **不降**（Milvus
 统计滞后），但目标数据立刻查不到。正确判据是「目标 doc 还查不查得到」
 （`probe_delete_effect.py`）—— 用 `row_count` 会去"修"一个不存在的问题。
+
+### 删除链路真实回归 + 权限过滤 fail closed 验证（2026-10-10 续）
+
+**新增在环档用例** `test_document_delete_actually_removes_its_chunks`：
+摄取 → 查 Milvus 确认 chunk 已写入 → 走真实删除 API → 再查确认**归零**。
+覆盖的正是刚修掉的两个缺陷（`delete_by_where` 恒 0 行 + delete 后没 flush），
+症状都是"文档明明删了却还能搜到，且没有任何报错"。
+
+⚠️ 判据**不看 `row_count`**：实测删除后它不降（Milvus 统计滞后），但目标
+数据立刻查不到 —— 用错指标会去"修"一个不存在的问题。
+
+**验证权限过滤是 fail closed 而非 fail open**（`probe_search_filter_bypass.py`）：
+
+```
+匹配到的 where                          -> 3 命中
+匹配不到任何行的 where(不存在的 doc_id) -> 0 命中   ← fail closed ✅
+不带 where                              -> 3 命中（对照）
+```
+
+这是修完"过滤恒 0 行"后**必须回答**的问题：`fail open`（条件匹配不到时
+静默忽略、返回全部）是"看起来在工作、实际全放行"的静默失效里**最危险的
+一种** —— 检索照常返回内容、界面照常显示、没有任何报错，用户完全无感。
+
+判据要用**必然匹配 0 行**的条件，而不是"条件为空"——后者常被下游当成
+"不过滤"走另一条分支，测不到 fail open。
+
+顺带确认上层接线完好：`permitted_doc_ids` 是关键字必填（漏传即 TypeError），
+向量路另有业务层二次校验（`graph_rag.py:264`），属纵深防御。
