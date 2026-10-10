@@ -55,6 +55,15 @@ def _run(pytest_args: list[str]) -> tuple[bool, str]:
         env=env,
     )
     out = (proc.stdout or "") + (proc.stderr or "")
+    # ⭐⭐ 判据不能只看 returncode: "no tests ran"(路径写错/收集失败) 也让
+    #   返回码非 0, 会被误判成"守卫抓到了变异" —— 那是**假阳性**, 会让人
+    #   以为验证通过而其实什么都没验。实测踩过。
+    #   用 \d+ 约束数字: 否则 "0 failed" 这种字样也会被当成"跑了测试"。
+    ran = ("no tests ran" not in out) and bool(
+        re.search(r"\d+ (passed|failed|error)", out)
+    )
+    if not ran:
+        return False, f"[未真正执行测试] {out[-400:]}"
     return proc.returncode != 0, out[-800:]
 
 
