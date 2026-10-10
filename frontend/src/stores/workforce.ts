@@ -25,8 +25,10 @@ import {
   decideApproval,
   createTask,
   getTaskActions,
+  getTaskEvents,
   type TaskItem,
   type TaskActionItem,
+  type TaskEventItem,
   type ApprovalItem,
   type EmployeeItem,
   type TaskStatus,
@@ -48,12 +50,16 @@ export const STATUS_LABELS: Record<TaskStatus, string> = {
 /** 终态: 不可再迁出。任务台据此决定是否显示"推进"操作。 */
 export const TERMINAL_STATUSES: TaskStatus[] = ['DONE', 'FAILED', 'CANCELLED']
 
-/** 风险档位徽标。缺省档在闸门里是 DESTRUCTIVE, 这里也照样标红。 */
-export const RISK_LABELS: Record<string, { text: string; color: string }> = {
-  READ: { text: '只读', color: 'default' },
-  WRITE: { text: '可逆写', color: 'blue' },
-  EXTERNAL: { text: '外部副作用', color: 'orange' },
-  DESTRUCTIVE: { text: '不可逆', color: 'red' },
+/**
+ * 风险档位徽标文案。缺省档在闸门里是 DESTRUCTIVE, 这里也照样标"不可逆"。
+ * ⚠️ 颜色字段已删: 语义色唯一出处是 theme/semantic.ts 的 RISK_TONES ——
+ *   store 只管文案, 不再兼任第二份色表 (antd 预设那套曾与 CSS var 那套并存)。
+ */
+export const RISK_LABELS: Record<string, { text: string }> = {
+  READ: { text: '只读' },
+  WRITE: { text: '可逆写' },
+  EXTERNAL: { text: '外部副作用' },
+  DESTRUCTIVE: { text: '不可逆' },
 }
 
 interface WorkforceState {
@@ -63,6 +69,8 @@ interface WorkforceState {
   /** 选中的任务 id; 任务台右侧详情面板据此加载动作账本 */
   selectedTaskId: string | null
   selectedActions: TaskActionItem[]
+  /** 选中任务的状态流转事件(append-only) —— 转交/审批/验收的审计时间线 */
+  selectedEvents: TaskEventItem[]
 
   loadingRoster: boolean
   loadingTasks: boolean
@@ -84,6 +92,7 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
   approvals: [],
   selectedTaskId: null,
   selectedActions: [],
+  selectedEvents: [],
   loadingRoster: false,
   loadingTasks: false,
   loadingApprovals: false,
@@ -119,10 +128,16 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
   },
 
   selectTask: async (taskId) => {
-    set({ selectedTaskId: taskId, selectedActions: [] })
+    set({ selectedTaskId: taskId, selectedActions: [], selectedEvents: [] })
     if (!taskId) return
     try {
-      set({ selectedActions: await getTaskActions(taskId) })
+      // 动作账本与状态流转**并行拉**: 详情面板两个区块各读一份,
+      // 串行会让慢的那份拖住整个详情出现。
+      const [actions, events] = await Promise.all([
+        getTaskActions(taskId),
+        getTaskEvents(taskId),
+      ])
+      set({ selectedActions: actions, selectedEvents: events })
     } catch (e: any) {
       set({ error: e.message })
     }

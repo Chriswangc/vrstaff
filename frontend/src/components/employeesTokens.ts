@@ -1,0 +1,44 @@
+/**
+ * employeesTokens.ts — 员工/图谱/大盘视图的 **canvas 场景**token 读取层
+ *
+ * ⭐ 职责收窄 (antd-x-restyle-spec D2): 语义色映射 (风险档/任务状态/意图)
+ *   已全部收口到 theme/semantic.ts —— 这里不再定义第二份。本文件只剩
+ *   canvas 专属的两件事:
+ *
+ *   1. cssToken(): G6(知识图谱)与 AntV Charts(大盘)都走 **canvas**,
+ *      `fillStyle` **不解析 CSS var()** —— 这是硬约束, 不是疏忽。
+ *      但也不能因此把色值抄成第二份: tokens.css 一改, 图谱和大盘就会静默
+ *      停留在旧配色。折中: 运行时**读一次** token, token 仍是唯一真相源。
+ *      暗色是唯一主题且不切换, 所以读一次就够, 不需要监听 theme 变化。
+ *   2. CHART_ACCENT: 图表的"品牌色阶"投影。
+ *
+ *   ⚠️ 语义色消费方请直接 import theme/semantic.ts; 本文件的 re-export
+ *      只为 EmployeeActivityBar / EmployeesRoster 的既有引用兜底。
+ *   ⚠️ cssToken 的 fallback 一律传 tokens.gen 的值 (theme/tokens.gen.ts),
+ *      不要再写字面量 hex —— 那会变成第三份色值定义。
+ */
+
+import { tokens } from '../theme/tokens.gen'
+
+// 语义色的再导出: 老消费方 (EmployeesRoster / EmployeeActivityBar) 不改 import
+export { statusTone } from '../theme/semantic'
+export { RISK_TONES as RISK_TONE_BY_RISK } from '../theme/semantic'
+
+/**
+ * 从计算样式读一个 CSS 变量。
+ * @param name CSS 变量名(带 --)
+ * @param fallback 样式表尚未加载时(首帧 / 单元测试)用 —— 取 tokens.gen 值
+ */
+export function cssToken(name: string, fallback: string): string {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return fallback
+  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+  return v || fallback
+}
+
+/** 图表/图谱的"品牌色阶": 亮→暗, 用于渐变区间 */
+export const CHART_ACCENT = {
+  light: cssToken('--brand-text', tokens.brandText),
+  base: cssToken('--brand', tokens.brand),
+  deep: cssToken('--node-product', tokens.nodeProduct),
+  muted: cssToken('--text-tertiary', tokens.textTertiary),
+}

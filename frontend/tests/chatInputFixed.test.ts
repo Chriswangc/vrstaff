@@ -65,8 +65,10 @@ describe('ChatWindow 输入框固定', () => {
       emptyBranch.slice(0, 2500),
       '空状态分支也必须用 flex column + 兄弟节点结构',
     ).toMatch(/flexDirection:\s*'column'/)
+    // ⚠️ Bubble.List 迁移后锚点注释从"宽文档列表"改为 X 组件外壳,
+    //   结构不变量本身没变: 滚动区与输入框仍是兄弟节点
     expect(
-      src.slice(src.indexOf('// 有消息 — 宽文档列表')),
+      src.slice(src.indexOf('// 有消息 — Bubble.List')),
       '有消息分支必须用 flex column + 兄弟节点结构',
     ).toMatch(/flexDirection:\s*'column'/)
   })
@@ -100,10 +102,20 @@ describe('ChatWindow 输入框固定', () => {
   })
 
   it('空态展示区读取 profile store, 且欢迎语不写死', () => {
+    // ⚠️ 2026-10-03: 断言从 `domainWelcome.title` 改成了 `welcome.title`。
+    //   改的不是不变量, 是**变量名** —— 员工工作台空态改为走
+    //   resolveEmptyState(employee, domainWelcome, ...) 之后, JSX 上挂的不再是
+    //   store 的直取值, 而是它的派生结果。
+    //   不变量原样保留并被**加强**: 文案仍只能来自后端(store → resolveEmptyState),
+    //   且新增 chatEmptyState.test.ts 守住"员工空态不得泄漏 IT 域文案"。
     expect(src, '应从 stores/profile 取领域文案').toMatch(/useProfileStore/)
-    expect(src, '欢迎语标题应来自 profile').toMatch(/title=\{domainWelcome\.title\}/)
-    expect(src, '欢迎语说明应来自 profile').toMatch(
-      /description=\{domainWelcome\.description\}/,
+    // 派生链不能断: store 的值必须真的进了 resolveEmptyState
+    expect(src, '领域文案应经 resolveEmptyState 派生').toMatch(
+      /resolveEmptyState\(\s*employee,\s*domainWelcome,\s*domainSuggestions\s*\)/,
+    )
+    expect(src, '欢迎语标题应来自派生结果而非字面量').toMatch(/title=\{welcome\.title\}/)
+    expect(src, '欢迎语说明应来自派生结果而非字面量').toMatch(
+      /description=\{welcome\.description\}/,
     )
   })
 
@@ -115,11 +127,15 @@ describe('ChatWindow 输入框固定', () => {
     //   断言方式: 找到两个条件块的**收尾** )} , 再看第一个真正的 <Sender 标签
     //   是否出现在它们**之后**。比"截取整个分支再找"稳 —— 不依赖分支结尾的
     //   具体缩进(踩过: 猜错缩进会让 indexOf 落到 else 分支里去)。
+    //
+    //   ⚠️ 2026-10-03: 条件块的变量名从 domainWelcome/domainSuggestions 改成了
+    //   welcome/suggestions(同 resolveEmptyState 的重命名)。要防的事故没变, 所以
+    //   结构检查一步不让 —— 只是被指向了新的名字。
     const branchStart = src.indexOf('if (messages.length === 0)')
     expect(branchStart, '应能找到空态分支').toBeGreaterThan(-1)
 
-    const welcomeCond = src.indexOf('{domainWelcome && (', branchStart)
-    const promptsCond = src.indexOf('{domainSuggestions.length > 0 && (', branchStart)
+    const welcomeCond = src.indexOf('{welcome && (', branchStart)
+    const promptsCond = src.indexOf('{suggestions.length > 0 && (', branchStart)
     expect(welcomeCond, '欢迎语应条件渲染').toBeGreaterThan(-1)
     expect(promptsCond, '推荐词应条件渲染').toBeGreaterThan(-1)
 

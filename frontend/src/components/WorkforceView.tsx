@@ -48,33 +48,39 @@ import {
   useWorkforceStore,
   STATUS_LABELS,
   RISK_LABELS,
-  TERMINAL_STATUSES,
 } from '../stores/workforce'
 import type { TaskItem, ApprovalItem, TaskStatus } from '../api/tasks'
-
-/** 状态徽标。终态与等审批用更醒目的色, 其余按进度深浅。 */
-function statusColor(s: TaskStatus): string {
-  if (s === 'FAILED') return 'red'
-  if (s === 'CANCELLED') return 'default'
-  if (s === 'WAITING_APPROVAL') return 'gold'
-  if (s === 'DONE') return 'green'
-  if (s === 'EXECUTING' || s === 'VERIFYING') return 'blue'
-  return 'default'
-}
+import { statusTone, riskTone, actionTone } from '../theme/semantic'
+import SemanticTag from './SemanticTag'
 
 function RiskTag({ level }: { level: string }) {
-  const meta = RISK_LABELS[level]
   return (
     <Tooltip title={`风险档 ${level}`}>
-      <Tag color={meta?.color ?? 'red'}>{meta?.text ?? level}</Tag>
+      {/* ⭐ SemanticTag 受控色: 曾直接 `<Tag color={var()}>`, antd 把 var()
+          当"自定义色"做反色处理 → 深底白字, 白字压我们的浅色 token 底
+          对比度崩坏。D3 之后禁止再出现这种写法。 */}
+      <SemanticTag tone={riskTone(level)}>{RISK_LABELS[level]?.text ?? level}</SemanticTag>
     </Tooltip>
   )
 }
 
-export default function WorkforceView() {
+/**
+ * 任务台 / 审批中心 (P0 过渡形态)
+ *
+ * ⚠️ 名册已独立成首屏 (EmployeesRoster, 卡片 + SVG 头像), 本组件不再
+ *    承载名册 tab —— 同一个"名册"用表格和卡片各渲染一次, 会让用户
+ *    以为是两套数据。rosterColumns 常量已随之删除(见下方说明)。
+ *
+ * `initialTab` 让 App 能把任务台/审批中心路由到同一个组件的对应页签。
+ */
+export default function WorkforceView({
+  initialTab = 'tasks',
+}: {
+  initialTab?: 'tasks' | 'approvals'
+}) {
   const { message } = AntApp.useApp()
   const store = useWorkforceStore()
-  const [tab, setTab] = useState('roster')
+  const [tab, setTab] = useState<string>(initialTab)
   const [newOpen, setNewOpen] = useState(false)
   const [form] = Form.useForm()
 
@@ -90,62 +96,6 @@ export default function WorkforceView() {
 
   const pendingCount = store.approvals.length
 
-  // ------------------------------------------------------------
-  // 员工名册
-  // ------------------------------------------------------------
-  const rosterColumns = [
-    {
-      title: '员工',
-      dataIndex: 'display_name',
-      render: (_: string, e: any) => (
-        <Space direction="vertical" size={0}>
-          <strong>{e.display_name}</strong>
-          <span style={{ fontSize: 12, opacity: 0.65 }}>{e.title}</span>
-        </Space>
-      ),
-    },
-    {
-      title: 'id',
-      dataIndex: 'employee_id',
-      render: (v: string) => <code style={{ fontSize: 12 }}>{v}</code>,
-    },
-    {
-      title: '可转交给',
-      dataIndex: 'handoff_targets',
-      render: (targets: string[]) =>
-        targets?.length ? (
-          <Space size={4} wrap>
-            {targets.map((t) => (
-              <Tag key={t} icon={<ArrowRightOutlined />}>
-                {employeeName(t)}
-              </Tag>
-            ))}
-          </Space>
-        ) : (
-          <span style={{ opacity: 0.5 }}>—</span>
-        ),
-    },
-    {
-      title: '挂载的 MCP server',
-      dataIndex: 'mcp_servers',
-      render: (v: string[]) =>
-        v?.length ? (
-          <Space size={4} wrap>
-            {v.map((s) => (
-              <Tag key={s}>{s}</Tag>
-            ))}
-          </Space>
-        ) : (
-          <Tooltip title="未挂载任何 server —— 缺省语义是'没有能力', 与'有能力但没标风险档'(会被按不可逆等审批)完全不是一回事">
-            <Tag color="default">无</Tag>
-          </Tooltip>
-        ),
-    },
-  ]
-
-  // ------------------------------------------------------------
-  // 任务台
-  // ------------------------------------------------------------
   const taskColumns = [
     { title: '任务', dataIndex: 'title' },
     {
@@ -157,7 +107,7 @@ export default function WorkforceView() {
       title: '状态',
       dataIndex: 'status',
       render: (s: TaskStatus) => (
-        <Tag color={statusColor(s)}>{STATUS_LABELS[s] ?? s}</Tag>
+        <SemanticTag tone={statusTone(s)}>{STATUS_LABELS[s] ?? s}</SemanticTag>
       ),
     },
     {
@@ -173,6 +123,7 @@ export default function WorkforceView() {
   // ------------------------------------------------------------
   // 审批中心
   // ------------------------------------------------------------
+
   const approvalColumns = [
     {
       title: '审批单',
@@ -227,26 +178,16 @@ export default function WorkforceView() {
     },
   ]
 
+
+  // ⚠️ rosterColumns 已删: 名册表已独立成首屏卡阵(EmployeesRoster),
+  //   同一份数据用表格 + 卡片各渲染一次, 用户会以为是两套。
+
   return (
-    <div style={{ padding: 16, height: '100%', overflow: 'auto' }}>
+    <div style={{ padding: 'var(--space-4)', height: '100%', overflow: 'auto' }}>
       <Tabs
         activeKey={tab}
         onChange={setTab}
         items={[
-          {
-            key: 'roster',
-            label: `员工名册 (${store.employees.length})`,
-            children: (
-              <Table
-                rowKey="employee_id"
-                dataSource={store.employees}
-                columns={rosterColumns}
-                loading={store.loadingRoster}
-                pagination={false}
-                size="middle"
-              />
-            ),
-          },
           {
             key: 'tasks',
             label: `任务台 (${store.tasks.length})`,
@@ -270,21 +211,22 @@ export default function WorkforceView() {
                     onClick: () => store.selectTask(r.task_id),
                     style:
                       store.selectedTaskId === r.task_id
-                        ? { background: 'rgba(22,119,255,0.08)', cursor: 'pointer' }
+                        ? { background: 'var(--brand-soft)', cursor: 'pointer' }
                         : { cursor: 'pointer' },
                   })}
                 />
                 {selected && (
-                  <Card size="small" title={`动作账本 — ${selected.title}`}>
-                    <Descriptions size="small" column={2} style={{ marginBottom: 12 }}>
-                      <Descriptions.Item label="目标">{selected.goal || '—'}</Descriptions.Item>
-                      <Descriptions.Item label="验收标准">
-                        {selected.acceptance_criteria || '—'}
-                      </Descriptions.Item>
-                    </Descriptions>
-                    {store.selectedActions.length === 0 ? (
-                      <Empty description="该任务尚未执行任何动作" />
-                    ) : (
+                  <>
+                    <Card size="small" title={`动作账本 — ${selected.title}`}>
+                      <Descriptions size="small" column={2} style={{ marginBottom: 12 }}>
+                        <Descriptions.Item label="目标">{selected.goal || '—'}</Descriptions.Item>
+                        <Descriptions.Item label="验收标准">
+                          {selected.acceptance_criteria || '—'}
+                        </Descriptions.Item>
+                      </Descriptions>
+                      {store.selectedActions.length === 0 ? (
+                        <Empty description="该任务尚未执行任何动作" />
+                      ) : (
                       <Table
                         rowKey="id"
                         size="small"
@@ -304,19 +246,7 @@ export default function WorkforceView() {
                             dataIndex: 'status',
                             width: 140,
                             render: (v: string) => (
-                              <Tag
-                                color={
-                                  v === 'EXECUTED'
-                                    ? 'green'
-                                    : v === 'FAILED'
-                                      ? 'red'
-                                      : v === 'PENDING_APPROVAL'
-                                        ? 'gold'
-                                        : 'default'
-                                }
-                              >
-                                {v}
-                              </Tag>
+                              <SemanticTag tone={actionTone(v)}>{v}</SemanticTag>
                             ),
                           },
                           {
@@ -330,7 +260,7 @@ export default function WorkforceView() {
                             dataIndex: 'error',
                             render: (v: string | null) =>
                               v ? (
-                                <span style={{ color: '#cf1322' }}>{v}</span>
+                                <span style={{ color: 'var(--danger)' }}>{v}</span>
                               ) : (
                                 <span style={{ opacity: 0.4 }}>—</span>
                               ),
@@ -339,6 +269,36 @@ export default function WorkforceView() {
                       />
                     )}
                   </Card>
+                  {/* ⭐ 状态流转时间线 (P2 ⑭ 转交可视化): task_events 是
+                      审计的唯一真相 —— "任务被谁接手过 / 什么时候等的审批 /
+                      为什么失败"都在这里, 只看动作账本看不到这些。 */}
+                  <Card size="small" title="状态流转">
+                    {store.selectedEvents.length === 0 ? (
+                      <Empty description="暂无流转记录" />
+                    ) : (
+                      <Timeline
+                        items={store.selectedEvents.map((ev) => ({
+                          // Timeline 的 color 是纯色圆点, 不走 Tag 的反色逻辑,
+                          // var() 可直接用 (semantic.ts 是唯一色源)
+                          color: statusTone(ev.to_status),
+                          children: (
+                            <div key={ev.id}>
+                              <span style={{ fontWeight: 600 }}>
+                                {STATUS_LABELS[ev.from_status as TaskStatus] ?? ev.from_status} →{' '}
+                                {STATUS_LABELS[ev.to_status as TaskStatus] ?? ev.to_status}
+                              </span>
+                              <span style={{ marginLeft: 8, opacity: 0.65 }}>{ev.actor}</span>
+                              <div style={{ opacity: 0.8 }}>{ev.reason || '—'}</div>
+                              <div style={{ opacity: 0.45, fontSize: 12 }}>
+                                {new Date(ev.created_at).toLocaleString()}
+                              </div>
+                            </div>
+                          ),
+                        }))}
+                      />
+                    )}
+                  </Card>
+                </>
                 )}
               </Space>
             ),

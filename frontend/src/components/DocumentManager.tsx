@@ -9,7 +9,7 @@
  */
 
 import { useEffect, useState } from 'react'
-import { Button, Space, Table, Upload, App as AntApp, Tag, Modal, Select, Switch, Space as AntSpace, Input } from 'antd'
+import { Button, Space, Table, Upload, App as AntApp, Modal, Select, Switch, Space as AntSpace, Input } from 'antd'
 import {
   InboxOutlined,
   DeleteOutlined,
@@ -24,6 +24,8 @@ import { useNavigationStore } from '../stores/navigation'
 import { updateDocumentPermissions, type ImportedDocument } from '../api/documents'
 import { listTeams, type AdminTeam } from '../api/admin'
 import DocumentPreview from './DocumentPreview'
+import SemanticTag from './SemanticTag'
+import { docStatusTone } from '../theme/semantic'
 
 const { Dragger } = Upload
 
@@ -248,14 +250,15 @@ export default function DocumentManager() {
   }
 
   const renderStatus = (record: any) => {
-    const map: Record<string, { color: string; text: string }> = {
-      processing: { color: 'processing', text: '导入中' },
-      ok: { color: 'success', text: '完成' },
-      partial: { color: 'warning', text: '部分成功' },
-      error: { color: 'error', text: '失败' },
+    // 文案本地维护; 颜色统一走 semantic.ts 的 DOC_STATUS_TONES
+    // (原来是 antd 状态预设名, 与 Dashboard 的文档状态色各一套)
+    const map: Record<string, string> = {
+      processing: '导入中',
+      ok: '完成',
+      partial: '部分成功',
+      error: '失败',
     }
-    const s = map[record.status] || { color: 'default', text: record.status }
-    return <Tag color={s.color}>{s.text}</Tag>
+    return <SemanticTag tone={docStatusTone(record.status)}>{map[record.status] ?? record.status}</SemanticTag>
   }
 
   const renderProgress = (record: any) => {
@@ -334,7 +337,9 @@ export default function DocumentManager() {
       width: 90,
       render: (type: string) => {
         const t = typeTag(type)
-        return <Tag color={t.color}>{type.toUpperCase()}</Tag>
+        // ⚠️ 不能给 antd Tag 的 color prop 传 var() —— 会被当"自定义色"
+        //   做反色 (深底白字压浅色 token)。SemanticTag 用受控 style 上色。
+        return <SemanticTag tone={t.color}>{type.toUpperCase()}</SemanticTag>
       },
     },
     { title: '大小', dataIndex: 'size', key: 'size', width: 80,

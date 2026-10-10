@@ -1,13 +1,25 @@
 /**
- * Sidebar.tsx — 会话历史侧栏
+ * Sidebar.tsx — 会话历史侧栏 (AntD X `Conversations` 组件外壳)
  *
- * 自定义列表 + AntD Dropdown + Menu onClick (可靠)
- * 支持新建 / 搜索 / 重命名 / 删除
+ * ⭐ SPEC antd-x-restyle-spec D0「X 组件优先」: 会话列表本体回迁 `Conversations`
+ *   组件 (9 月迁移后曾回退自绘)。自建仅保留 D0 白名单允许的外围件:
+ *   「新建会话」按钮 / 搜索框 / 分页滚动容器 / 重命名弹窗 ——
+ *   Conversations 只管列表本体 (items / 分组 / menu / activeKey)。
+ *
+ * ⭐ 历史 bug 的修复在这里落 (旧迁移 SPEC §1.4 记录):
+ *   Conversations 的 menu 回调里会话 key 可能为 null → 曾发出
+ *   `DELETE /api/conversations/null`。现在 menu 回调统一走
+ *   `const convId = String(item.key ?? '')` + 空值守卫, 纳入 Phase 4 验收。
+ *
+ * 归属分区: "我的会话" / "其他用户(默认折叠语义 → 分组+计数)" 用
+ *   Conversations 的 groupable 表达; 他人对话是敏感内容, 排序永远在后。
  */
 
 import { useMemo, useState, useCallback } from 'react'
-import { Button, Input, Empty, Dropdown, Tooltip, Modal } from 'antd'
-import { PlusOutlined, SearchOutlined, DeleteOutlined, EditOutlined, EllipsisOutlined, DownOutlined, RightOutlined } from '@ant-design/icons'
+import { Button, Input, Empty, Modal, App as AntApp } from 'antd'
+import { PlusOutlined, SearchOutlined, DeleteOutlined, EditOutlined } from '@ant-design/icons'
+import { Conversations } from '@ant-design/x'
+import type { Conversation as XConversation } from '@ant-design/x'
 import type { Conversation } from '../stores/conversation'
 import { useConversationStore } from '../stores/conversation'
 import { useAuthStore } from '../stores/auth'
@@ -34,6 +46,9 @@ function formatRelative(iso: string): string {
 /** 超过这个数量才提示"已加载全部" —— 否则一两页用户看不到滚动条, 提示是噪音 */
 const PAGE_HINT = 50
 
+const GROUP_MINE = '我的会话'
+const GROUP_OTHERS = '其他用户'
+
 export default function Sidebar({
   conversations,
   activeId,
@@ -42,6 +57,7 @@ export default function Sidebar({
   onDelete,
   onRename,
 }: Props) {
+  const { modal } = AntApp.useApp()
   const [searchQuery, setSearchQuery] = useState('')
   // 重命名弹窗状态
   const [renameTarget, setRenameTarget] = useState<Conversation | null>(null)
@@ -70,12 +86,45 @@ export default function Sidebar({
     )
   }, [conversations, searchQuery])
 
-  // 分区: 各区**保持原顺序**(后端按 updated_at DESC, 混排会丢掉"最近使用"语义)
-  const mine = useMemo(() => filtered.filter(isOwn), [filtered, isOwn])
-  const others = useMemo(() => filtered.filter((c) => !isOwn(c)), [filtered, isOwn])
+  // ⭐ Conversations 数据源: group 字段驱动分区, label 承载两行信息
+  //   (标题 + 归属人/时间)。timestamp 供组件按需排序。
+  const convItems: XConversation[] = useMemo(
+    () =>
+      filtered.map((c) => ({
+        key: c.id,
+        group: isOwn(c) ? GROUP_MINE : GROUP_OTHERS,
+        timestamp: new Date(c.updated_at || c.created_at || 0).getTime(),
+        label: (
+          <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+            <div
+              style={{
+                fontSize: 'var(--text-base)',
+                color: 'var(--text-primary)',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+                fontWeight: c.id === activeId ? 500 : 400,
+              }}
+            >
+              {c.title || '新会话'}
+            </div>
+            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-tertiary)' }}>
+              {/* 他人会话额外显示归属人 —— 分区里需要一眼看出是谁的 */}
+              {!isOwn(c) && (
+                <span style={{ color: 'var(--brand)', marginRight: 6 }}>
+                  {c.owner_name || '其他用户'}
+                </span>
+              )}
+              {formatRelative(c.updated_at)}
+            </div>
+          </div>
+        ),
+      })),
+    [filtered, isOwn, activeId],
+  )
 
-  // 他人分区默认折叠 —— 他人对话是敏感内容(SPEC 1.6 隐私取向), 收起比展开安全
-  const [othersExpanded, setOthersExpanded] = useState(false)
+  const mineCount = useMemo(() => filtered.filter(isOwn).length, [filtered, isOwn])
+  const othersCount = filtered.length - mineCount
 
   // ⭐ 分页: 滚动到底部加载下一页
   const hasMore = useConversationStore((s) => s.hasMore)
@@ -90,9 +139,9 @@ export default function Sidebar({
     }
   }
 
-  const openRename = (conv: Conversation) => {
-    setRenameTarget(conv)
-    setRenameTitle(conv.title || '新会话')
+  const openRename = (convId: string, title: string) => {
+    setRenameTarget({ id: convId, title } as Conversation)
+    setRenameTitle(title || '新会话')
   }
 
   const saveRename = async () => {
@@ -106,158 +155,57 @@ export default function Sidebar({
     }
   }
 
-  const getMenu = (conv: Conversation) => {
-    const own = isOwn(conv)
-    const owner = conv.owner_name || '其他用户'
+  // ============================================================
+  // 会话操作菜单 (Conversations menu, 函数形式: 每条会话自己的菜单)
+  // ============================================================
+  // ⭐ key null 守卫见文件头注释 —— 这是真实发生过的 bug, 不是风格洁癖。
+  const conversationMenu = (conv: XConversation) => {
+    const convId = String(conv.key ?? '')
+    if (!convId) return undefined
+    const storeConv = conversations.find((c) => c.id === convId)
+    const own = !storeConv || isOwn(storeConv)
+    const owner = storeConv?.owner_name || '其他用户'
+    const title = storeConv?.title || '新会话'
     return {
       items: [
-        {
-          key: 'rename',
-          label: '重命名',
-          icon: <EditOutlined />,
-        },
-        {
-          key: 'delete',
-          label: '删除',
-          danger: true,
-          icon: <DeleteOutlined />,
-        },
+        { key: 'rename', label: '重命名', icon: <EditOutlined /> },
+        { key: 'delete', label: '删除', danger: true, icon: <DeleteOutlined /> },
       ],
       onClick: ({ key }: { key: string }) => {
+        if (!convId) return
         if (key === 'delete') {
           // ⭐ 他人会话: 二次确认并**明示归属**。
           //   "删除对话?" 用户可能顺手确认; "删除 Alice 的对话?" 会让他停一下。
           //   这是"保留操作但加强确认"的落点 —— 不剥夺能力, 只让误操作
           //   需要多一次有意识的动作。
           if (own) {
-            onDelete(conv.id)
+            onDelete(convId)
           } else {
-            Modal.confirm({
+            modal.confirm({
               title: '删除他人对话',
-              content: `确定删除「${conv.title || '新会话'}」吗？这是 ${owner} 的对话，删除后无法恢复。`,
+              content: `确定删除「${title}」吗？这是 ${owner} 的对话，删除后无法恢复。`,
               okText: '删除',
               okType: 'danger',
               cancelText: '取消',
-              // ⚠️ 必须高于侧栏自绘弹窗的 zIndex(1000), 否则确认框会被压在下面
-              zIndex: 1100,
-              onOk: () => onDelete(conv.id),
+              onOk: () => onDelete(convId),
             })
           }
         } else if (key === 'rename') {
           if (own) {
-            openRename(conv)
+            openRename(convId, title)
           } else {
-            Modal.confirm({
+            modal.confirm({
               title: '重命名他人对话',
-              content: `确定重命名 ${owner} 的对话「${conv.title || '新会话'}」吗？`,
+              content: `确定重命名 ${owner} 的对话「${title}」吗？`,
               okText: '重命名',
               cancelText: '取消',
-              zIndex: 1100,
-              onOk: () => openRename(conv),
+              onOk: () => openRename(convId, title),
             })
           }
         }
       },
     }
   }
-
-  /** 单条会话行 */
-  const renderRow = (conv: Conversation) => {
-    const isActive = conv.id === activeId
-    const own = isOwn(conv)
-    return (
-      <div
-        key={conv.id}
-        onClick={() => onSelect(conv.id)}
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 8,
-          padding: '8px 12px',
-          cursor: 'pointer',
-          minHeight: 44,
-          position: 'relative',
-          background: isActive ? 'var(--bg-subtle)' : 'transparent',
-          borderLeft: isActive ? '2px solid var(--brand)' : '2px solid transparent',
-          transition: 'background 0.15s ease',
-        }}
-        onMouseEnter={(e) => {
-          if (!isActive) e.currentTarget.style.background = 'var(--bg-hover)'
-        }}
-        onMouseLeave={(e) => {
-          if (!isActive) e.currentTarget.style.background = 'transparent'
-        }}
-      >
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div
-            style={{
-              fontSize: 13,
-              color: 'var(--text-primary)',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-              marginBottom: 2,
-              fontWeight: isActive ? 500 : 400,
-            }}
-          >
-            {conv.title || '新会话'}
-          </div>
-          <div style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>
-            {/* 他人会话额外显示归属人 —— 分区里需要一眼看出是谁的 */}
-            {!own && (
-              <span style={{ color: 'var(--brand)', marginRight: 6 }}>
-                {conv.owner_name || '其他用户'}
-              </span>
-            )}
-            {formatRelative(conv.updated_at)}
-          </div>
-        </div>
-        {/* 重命名 / 删除 dropdown */}
-        <Dropdown
-          menu={getMenu(conv)}
-          trigger={['click']}
-          placement="bottomRight"
-        >
-          <Tooltip title="更多操作">
-            <Button
-              type="text"
-              size="small"
-              icon={<EllipsisOutlined />}
-              onClick={(e) => e.stopPropagation()}
-              style={{ flexShrink: 0, color: 'var(--text-tertiary)' }}
-            />
-          </Tooltip>
-        </Dropdown>
-      </div>
-    )
-  }
-
-  /** 分区标题 */
-  const renderSectionHeader = (label: string, count: number, collapsible?: boolean) => (
-    <div
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: 6,
-        padding: '8px 12px 4px',
-        fontSize: 11,
-        fontWeight: 600,
-        color: 'var(--text-tertiary)',
-        letterSpacing: 0.4,
-        cursor: collapsible ? 'pointer' : 'default',
-        userSelect: 'none',
-      }}
-      onClick={collapsible ? () => setOthersExpanded((v) => !v) : undefined}
-    >
-      {collapsible &&
-        (othersExpanded ? (
-          <DownOutlined style={{ fontSize: 10 }} />
-        ) : (
-          <RightOutlined style={{ fontSize: 10 }} />
-        ))}
-      {label} ({count})
-    </div>
-  )
 
   return (
     <div
@@ -272,7 +220,7 @@ export default function Sidebar({
         overflow: 'hidden',
       }}
     >
-      {/* 顶部: 新建 + 搜索 */}
+      {/* 顶部: 新建 + 搜索 (D0 白名单: Conversations 只管列表本体) */}
       <div
         style={{
           padding: '12px 12px 8px',
@@ -295,11 +243,8 @@ export default function Sidebar({
         />
       </div>
 
-      {/* 会话列表 — ⭐ 分区: 我的 / 其他用户(折叠), 滚动到底部加载下一页 */}
-      <div
-        style={{ flex: 1, overflow: 'auto' }}
-        onScroll={handleListScroll}
-      >
+      {/* 会话列表 — Conversations 组件外壳, 外层滚动容器承担分页 */}
+      <div style={{ flex: 1, overflow: 'auto' }} onScroll={handleListScroll}>
         {conversations.length === 0 ? (
           <Empty
             description="暂无历史会话"
@@ -314,37 +259,27 @@ export default function Sidebar({
           />
         ) : (
           <>
-            {renderSectionHeader('我的会话', mine.length)}
-            {mine.length === 0 ? (
-              <div
-                style={{
-                  padding: '8px 12px',
-                  fontSize: 12,
-                  color: 'var(--text-tertiary)',
-                }}
-              >
-                暂无自己的会话
-              </div>
-            ) : (
-              mine.map(renderRow)
-            )}
-
-            {/* ⚠️ 仅在真的存在他人会话时才渲染这个分区。
-                普通用户后端只返回自己的会话, 若无条件渲染会得到一个
-                空的"其他用户 (0)" —— 徒增视觉噪音, 还暗示"你的会话在别处"。 */}
-            {others.length > 0 && (
-              <>
-                {renderSectionHeader('其他用户', others.length, true)}
-                {othersExpanded && others.map(renderRow)}
-              </>
-            )}
-
+            <Conversations
+              items={convItems}
+              activeKey={activeId ?? undefined}
+              onActiveChange={(id) => onSelect(String(id))}
+              menu={conversationMenu}
+              groupable={{
+                // 分组排序: 自己的在前, 他人对话在后 (敏感内容靠后)
+                sort: (a, b) => (a === GROUP_MINE ? -1 : b === GROUP_MINE ? 1 : 0),
+                title: (group) => (
+                  <div className="conv-group-title">
+                    {group} ({group === GROUP_MINE ? mineCount : othersCount})
+                  </div>
+                ),
+              }}
+            />
             {/* 分页加载状态: 让用户知道还有更多, 而不是列表凭空断掉 */}
             {loadingMore && (
               <div
                 style={{
                   padding: '10px 12px',
-                  fontSize: 12,
+                  fontSize: 'var(--text-sm)',
                   color: 'var(--text-tertiary)',
                   textAlign: 'center',
                 }}
@@ -356,7 +291,7 @@ export default function Sidebar({
               <div
                 style={{
                   padding: '10px 12px',
-                  fontSize: 11,
+                  fontSize: 'var(--text-xs)',
                   color: 'var(--text-tertiary)',
                   textAlign: 'center',
                 }}
@@ -368,52 +303,33 @@ export default function Sidebar({
         )}
       </div>
 
-      {/* 重命名弹窗 */}
-      {renameTarget && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'var(--bg-overlay)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1000,
-          }}
-          onClick={() => setRenameTarget(null)}
-        >
-          <div
-            style={{
-              width: 380,
-              padding: 24,
-              background: 'var(--bg-canvas)',
-              border: '1px solid var(--border-default)',
-              borderRadius: 'var(--radius-lg)',
-              boxShadow: 'var(--shadow-md)',
-            }}
-            onClick={(e) => e.stopPropagation()}
+      {/* 重命名弹窗 — antd Modal (受控), 代替自绘 fixed 定位弹层 */}
+      <Modal
+        title="重命名会话"
+        open={!!renameTarget}
+        onCancel={() => setRenameTarget(null)}
+        footer={[
+          <Button key="cancel" onClick={() => setRenameTarget(null)} disabled={renameSaving}>
+            取消
+          </Button>,
+          <Button
+            key="save"
+            type="primary"
+            loading={renameSaving}
+            onClick={saveRename}
+            disabled={!renameTitle.trim()}
           >
-            <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 16 }}>
-              重命名会话
-            </div>
-            <Input
-              value={renameTitle}
-              onChange={(e) => setRenameTitle(e.target.value)}
-              onPressEnter={saveRename}
-              autoFocus
-              placeholder="输入新的会话名"
-            />
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
-              <Button onClick={() => setRenameTarget(null)} disabled={renameSaving}>
-                取消
-              </Button>
-              <Button type="primary" loading={renameSaving} onClick={saveRename} disabled={!renameTitle.trim()}>
-                保存
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
+            保存
+          </Button>,
+        ]}
+      >
+        <Input
+          value={renameTitle}
+          onChange={(e) => setRenameTitle(e.target.value)}
+          onPressEnter={saveRename}
+          placeholder="输入新的会话名"
+        />
+      </Modal>
     </div>
   )
 }

@@ -88,13 +88,23 @@ describe('TraceRail', () => {
   })
 
   // ---------------------------------------------------------------
-  // 2. 展开 / 收起
+  // 2. 展开 / 收起 (D6 状态机: 流式自动展开 · 完成自动收起 · 手动优先)
   // ---------------------------------------------------------------
-  it('默认展开, children 直接可见', () => {
-    // ⚠️ 默认值是**展开**(2026-09-29 改): 链路带的主要价值是回答生成完
-    // 之后的决策详情回看, 默认收起等于让它默认不可见。
+  it('完成态挂载默认收起 (规范: 思考细节默认收敛)', () => {
+    // D6 取代了 2026-09-29 的"默认展开": 生成中自动展开保证可见性,
+    // 完成后自动收起让答案优先; 用户可手动展开 (见下方 override 测试)。
     render(
       <TraceRail {...baseProps}>
+        <div data-testid="detail">决策详情</div>
+      </TraceRail>,
+    )
+    expect(screen.queryByTestId('detail')).toBeNull()
+    expect(screen.getByRole('button')).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('流式挂载默认展开 (生成中让过程可见)', () => {
+    render(
+      <TraceRail {...baseProps} isStreaming>
         <div data-testid="detail">决策详情</div>
       </TraceRail>,
     )
@@ -102,18 +112,18 @@ describe('TraceRail', () => {
     expect(screen.getByRole('button')).toHaveAttribute('aria-expanded', 'true')
   })
 
-  it('点击轨道收起, aria-expanded 翻转, children 消失', () => {
+  it('完成态点击轨道展开, aria-expanded 翻转, children 出现', () => {
     render(
       <TraceRail {...baseProps}>
         <div data-testid="detail">决策详情</div>
       </TraceRail>,
     )
     fireEvent.click(screen.getByRole('button'))
-    expect(screen.queryByTestId('detail')).toBeNull()
-    expect(screen.getByRole('button')).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByTestId('detail')).toBeInTheDocument()
+    expect(screen.getByRole('button')).toHaveAttribute('aria-expanded', 'true')
   })
 
-  it('再次点击展开', () => {
+  it('再次点击收起', () => {
     render(
       <TraceRail {...baseProps}>
         <div data-testid="detail">决策详情</div>
@@ -122,8 +132,65 @@ describe('TraceRail', () => {
     const trigger = screen.getByRole('button')
     fireEvent.click(trigger)
     fireEvent.click(trigger)
+    expect(screen.queryByTestId('detail')).toBeNull()
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('D6: 流式中手动收起, 完成后不被自动展开覆盖', () => {
+    const { rerender } = render(
+      <TraceRail {...baseProps} isStreaming>
+        <div data-testid="detail">决策详情</div>
+      </TraceRail>,
+    )
+    const trigger = screen.getByRole('button')
+    // 流式中手动收起 (manualOverride = true)
+    fireEvent.click(trigger)
+    expect(screen.queryByTestId('detail')).toBeNull()
+    // streaming → completed 跃迁: override 生效, 不自动收/开
+    rerender(
+      <TraceRail {...baseProps} isStreaming={false}>
+        <div data-testid="detail">决策详情</div>
+      </TraceRail>,
+    )
+    expect(screen.queryByTestId('detail')).toBeNull()
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('D6: 流式中手动收起完成态保持, 但下一轮流式重新自动展开', () => {
+    const { rerender } = render(
+      <TraceRail {...baseProps} isStreaming>
+        <div data-testid="detail">决策详情</div>
+      </TraceRail>,
+    )
+    const trigger = screen.getByRole('button')
+    fireEvent.click(trigger) // 手动收起
+    rerender(<TraceRail {...baseProps} isStreaming={false}>
+      <div data-testid="detail">决策详情</div>
+    </TraceRail>)
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    // 下一轮: completed → streaming 跃迁, 自动展开
+    rerender(<TraceRail {...baseProps} isStreaming>
+      <div data-testid="detail">决策详情</div>
+    </TraceRail>)
     expect(screen.getByTestId('detail')).toBeInTheDocument()
     expect(trigger).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it('D6: 完成态手动展开后, 不会被后续渲染收回', () => {
+    const { rerender } = render(
+      <TraceRail {...baseProps}>
+        <div data-testid="detail">决策详情</div>
+      </TraceRail>,
+    )
+    const trigger = screen.getByRole('button')
+    fireEvent.click(trigger) // 手动展开 (override = true)
+    // isStreaming 引用未变 (false → false) 不触发跃迁, 重渲染保持展开
+    rerender(
+      <TraceRail {...baseProps} steps={[makeStep(), makeStep({ step: 'supervisor' })]}>
+        <div data-testid="detail">决策详情</div>
+      </TraceRail>,
+    )
+    expect(screen.getByTestId('detail')).toBeInTheDocument()
   })
 
   // ---------------------------------------------------------------
@@ -135,8 +202,8 @@ describe('TraceRail', () => {
         <div>详情</div>
       </TraceRail>,
     )
-    // 默认已展开, 不需要先点一下
-    expect(document.querySelector('.rail-divider')).not.toBeNull()
+    fireEvent.click(screen.getByRole('button')) // 完成态默认收起, 先展开
+    expect(document.querySelector('[data-testid="rail-divider"]')).not.toBeNull()
   })
 
   it('无来源时不渲染分隔细线 (不为不存在的东西留位置)', () => {
@@ -145,8 +212,8 @@ describe('TraceRail', () => {
         <div>详情</div>
       </TraceRail>,
     )
-    fireEvent.click(screen.getByRole('button'))
-    expect(document.querySelector('.rail-divider')).toBeNull()
+    // 收起态下展开区整个不存在, 细线自然也不存在
+    expect(document.querySelector('[data-testid="rail-divider"]')).toBeNull()
   })
 
   // ---------------------------------------------------------------
@@ -164,7 +231,9 @@ describe('TraceRail', () => {
     const nodes = screen.getAllByTestId('rail-node')
     expect(nodes[0]).toHaveAttribute('data-state', 'done')
     expect(nodes[1]).toHaveAttribute('data-state', 'current')
-    expect(nodes[1].className).toContain('rail-node-active')
+    // ★ 不再绑 className: 类名是样式细节, 改一次布局就会误报。
+    //   语义事实“这个节点正在跑”已由 data-state 表达。
+    expect(nodes[1].getAttribute('data-state')).toBe('current')
   })
 
   it('流式刚开始、尚无 step 时, 用一个占位节点而不是渲染空轨道', () => {
@@ -239,12 +308,12 @@ describe('TraceRail', () => {
     )
     const trigger = screen.getByRole('button')
 
-    // 默认已展开, 所以第一次按键是**收起**
+    // 完成态默认收起, 所以第一次按键是**展开**
     fireEvent.keyDown(trigger, { key: 'Enter' })
-    expect(screen.queryByTestId('detail')).toBeNull()
+    expect(screen.getByTestId('detail')).toBeInTheDocument()
 
     fireEvent.keyDown(trigger, { key: ' ' })
-    expect(screen.getByTestId('detail')).toBeInTheDocument()
+    expect(screen.queryByTestId('detail')).toBeNull()
   })
 
   it('轨道可聚焦 (tabIndex=0), aria-label 描述链路长度', () => {

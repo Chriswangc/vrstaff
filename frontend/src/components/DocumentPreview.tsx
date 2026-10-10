@@ -98,7 +98,7 @@ export default function DocumentPreview({
       onCancel={onClose}
       footer={null}
       width="70vw"
-      destroyOnClose
+      destroyOnHidden
       title={
         <span>
           {doc.name}

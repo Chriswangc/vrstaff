@@ -1,0 +1,64 @@
+/**
+ * SemanticTag.tsx — 基于 antd Tag 的受控封装 (SPEC: antd-x-restyle-spec.md D3)
+ *
+ * ⭐ 为什么不直接给 antd Tag 传 color="var(--success)":
+ *   antd 对预设色名 (green/red/...) 走内置调色板; 对**其它任何字符串**
+ *   (包括 var()) 按"自定义色"处理 —— 反色计算得出深底白字。我们的语义色
+ *   本身就是为暗底调校的浅色 (文字色即 token), 套上 antd 的反色逻辑后
+ *   变成"白字压浅底", 对比度崩掉 (WorkforceView 的状态列曾就是这么坏的)。
+ *
+ *   解法: 仍以 antd Tag 为基座 (保留其形状/字号/关闭能力), 但**不传 color**,
+ *   改传受控 style —— token 文字色 + color-mix 软底 + --border-default 发丝边。
+ *   文字色即 token 本身 (均已过 AA), 对比度天然安全。
+ *
+ * ⭐ 同时它是一处**防回退闸**: 组件里不出现向 Tag.color 塞 var() 的写法,
+ *   新代码要给状态/风险/意图上色时, 正确路径只有 SemanticTag。
+ */
+
+import type { CSSProperties, ReactNode } from 'react'
+import { Tag } from 'antd'
+
+export interface SemanticTagProps {
+  /** 语义色 token 值 (theme/semantic.ts 的输出, 形如 var(--success)) */
+  tone: string
+  children: ReactNode
+  /** 软底透明度百分比; 默认 10 —— 徽标是弱信息, 不抢正文 */
+  tintPercent?: number
+  /** antd Tag 原生能力透传 (运行状态徽标带图标) */
+  icon?: ReactNode
+  title?: string
+  className?: string
+  style?: CSSProperties
+  onClick?: () => void
+}
+
+export function SemanticTag({
+  tone,
+  children,
+  tintPercent = 10,
+  icon,
+  title,
+  className,
+  style,
+  onClick,
+}: SemanticTagProps) {
+  return (
+    <Tag
+      icon={icon}
+      title={title}
+      className={className}
+      onClick={onClick}
+      style={{
+        // 发丝边走中性 token: 彩边 + 彩字 + 彩底会糊成一块, 边只负责"有个边界"
+        borderColor: 'var(--border-default)',
+        background: `color-mix(in srgb, ${tone} ${tintPercent}%, transparent)`,
+        color: tone,
+        ...style,
+      }}
+    >
+      {children}
+    </Tag>
+  )
+}
+
+export default SemanticTag

@@ -4,10 +4,17 @@
    吸光黑画布 · 冷蓝强调色 · 发丝边 · 零投影靠明度分层
    锐利质感预算: 只花在「结构层」(边/角/纹理)
    辉光/流光:    只作「状态编码」, 不作装饰
-   单一来源: ConfigProvider 也从此文件读取 (main.tsx)
+
+   ⭐ 单一来源管线: 本文件 → scripts/gen-tokens.mjs → src/theme/tokens.gen.ts
+      → main.tsx (AntD ConfigProvider/XProvider)。本文件是色值的**唯一出处**:
+      改色只改这里, 然后跑 npm run gen:tokens (predev/prebuild 自动挂);
+      忘了重新生成会被 tests/tokensGenSync.test.ts 拦下。
+      语义色映射 (意图/任务状态/风险档) 统一消费 theme/semantic.ts。
 
    ⚠️ 本文件是暗色唯一主题, 不存在 [data-theme="light"] 分支。
-      新增 token 时请连带 main.tsx 的 antd 组件表一起校。
+   ⚠️ 会被 canvas 消费的 token (节点色/图表色) 必须保持字面量,
+      不能写成 var() 引用 —— getComputedStyle 返回未解析的 var() 字符串,
+      G6/AntV 的 fillStyle 解析不了。
    ============================================================ */
 
 :root {
@@ -39,6 +46,10 @@
   --text-primary: #F5F5F5;    /* on --bg-canvas ≈ 17:1 */
   --text-secondary: #A8A8B0;  /* ≈ 7.2:1 */
   --text-tertiary: #8B8B95;   /* ≈ 5.3:1  ← 不得再降 */
+  /* 比 secondary 亮一档的高对比中性灰: Tag 默认文字色等
+     "浅灰字压灰底"的场合。⚠️ 保持字面量, 别改成 var() 引用 ——
+     同值消费方 cssToken 会把它喂给 canvas, 解析不了 var()。 */
+  --text-high: #D4D4D8;
   --text-disabled: #5A5A62;   /* disabled 豁免对比度要求 */
   --text-inverse: #0A0A0A;
   --text-link: var(--brand-text);
@@ -58,6 +69,13 @@
   --danger: #FB7185;
   --danger-soft: #881337;
   --info: var(--brand);
+
+  /* ---------- 辅助强调色 (theme/semantic.ts 消费) ----------
+     violet: 判定模型(Jev)/business 意图的编码色相; cyan: 图谱实体徽标。
+     与状态色错开语义 —— 它们标记"这是谁判的/这是什么意图", 不是成败。
+     ⚠️ 保持字面量: DOM-only, 但 cssToken 消费方 (图表/图谱) 不解析 var()。 */
+  --accent-violet: #C4B5FD;
+  --accent-cyan: #67E8F9;
 
   /* ---------- 字体 ----------
      ⚠️ 中文展示字体这个槽位目前是**空的**, 别被注释里的字面量骗了。
@@ -82,6 +100,9 @@
   --text-xl: 20px;
   --text-2xl: 24px;
   --text-3xl: 32px;
+  /* KPI 大数字专用 (DashboardView 统计值): 介于 2xl 与 3xl 之间的排版角色,
+     等宽字体下 32 会喧宾夺主。加 token 而不是留裸 28 —— 消灭第六份手抄。 */
+  --text-stat: 28px;
 
   /* ---------- 间距 (4px 基础, 不改) ---------- */
   --space-1: 4px;
@@ -296,6 +317,13 @@ html {
   transition: background-color var(--motion-fast) ease, border-color var(--motion-fast) ease;
 }
 
+/* ---------- 数字员工对话 (AntD X Bubble.List) ----------
+   组件外壳用 X (placement/variant/avatar/header/footer), 布局细节
+   对齐自绘时代的基线: 头像与内容 12px (Bubble 默认 8px 太挤)。 */
+.ant-x-bubble {
+  column-gap: 12px;
+}
+
 /* ============================================================
    Markdown 正文 (AntD X XMarkdown)
    ============================================================ */
@@ -328,6 +356,43 @@ html {
   border: 1px solid var(--code-border);
   border-radius: var(--radius-md);
   overflow-x: auto;
+}
+/* ---------- 代码块复制按钮 (规范: 反馈｜结果展示) ----------
+   按钮由 CodeBlock.tsx 渲染在 pre 的兄弟位置; 悬停浮现,
+   不占常驻视觉预算 (代码块是内容, 按钮是工具)。 */
+.md-code-block {
+  position: relative;
+}
+.md-code-copy {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  background: var(--bg-hover);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--motion-fast) ease, background-color var(--motion-fast) ease;
+}
+.md-code-block:hover .md-code-copy,
+.md-code-copy:focus-visible {
+  opacity: 1;
+}
+.md-code-copy:hover {
+  background: var(--bg-active);
+  color: var(--text-primary);
+}
+.md-code-copy:active {
+  transform: translateY(1px);
 }
 .markdown-body pre code {
   padding: 0;
@@ -615,6 +680,37 @@ html {
   flex: 1;
   overflow-y: auto;
   overflow-x: hidden;
+}
+
+/* ---------- 会话历史侧栏 (AntD X Conversations) ----------
+   组件外壳用 X (items/groupable/menu/activeKey); 以下只做设计系统校平:
+   两行 label 需要的行高、暗色底上的 active/hover 表面、分组标题。 */
+.ant-x-conversations {
+  padding: 4px 8px 8px;
+}
+.ant-x-conversations .ant-x-conversations-item {
+  height: auto;
+  min-height: 44px;
+  padding-block: 6px;
+  border-left: 2px solid transparent;
+}
+.ant-x-conversations .ant-x-conversations-item-active {
+  background: var(--bg-subtle);
+  border-left-color: var(--brand);
+}
+.ant-x-conversations .ant-x-conversations-item-active .ant-x-conversations-label {
+  color: var(--text-primary);
+}
+.ant-x-conversations .conv-group-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 4px 4px;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--text-tertiary);
+  letter-spacing: 0.4;
+  user-select: none;
 }
 
 /* ============================================================

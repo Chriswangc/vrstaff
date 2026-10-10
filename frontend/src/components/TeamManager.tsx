@@ -67,7 +67,7 @@ export default function TeamManager() {
   ]
 
   return (
-    <div style={{ padding: 24 }}>
+    <div style={{ padding: 'var(--space-6)' }}>
       <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <h3 style={{ margin: 0 }}>团队管理</h3>
         <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>创建团队</Button>
@@ -76,15 +76,15 @@ export default function TeamManager() {
 
       <Modal title="创建团队" open={createOpen} onCancel={() => setCreateOpen(false)} onOk={handleCreate} confirmLoading={creating} okText="创建">
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div><div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 13 }}>团队名</div><Input value={createForm.name} onChange={e => setCreateForm({ ...createForm, name: e.target.value })} autoFocus /></div>
-          <div><div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 13 }}>描述</div><Input.TextArea value={createForm.description} onChange={e => setCreateForm({ ...createForm, description: e.target.value })} rows={2} /></div>
+          <div><div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>团队名</div><Input value={createForm.name} onChange={e => setCreateForm({ ...createForm, name: e.target.value })} autoFocus /></div>
+          <div><div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>描述</div><Input.TextArea value={createForm.description} onChange={e => setCreateForm({ ...createForm, description: e.target.value })} rows={2} /></div>
         </div>
       </Modal>
 
       <Modal title={editTeam ? `编辑团队 — ${editTeam.name}` : ''} open={!!editTeam} onCancel={() => setEditTeam(null)} onOk={handleSaveEdit} confirmLoading={saving} okText="保存">
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div><div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 13 }}>团队名</div><Input value={editForm.name} onChange={e => setEditForm({ ...editForm, name: e.target.value })} /></div>
-          <div><div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 13 }}>描述</div><Input.TextArea value={editForm.description} onChange={e => setEditForm({ ...editForm, description: e.target.value })} rows={2} /></div>
+          <div><div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>团队名</div><Input value={editForm.name} onChange={e => setEditForm({ ...editForm, name: e.target.value })} /></div>
+          <div><div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>描述</div><Input.TextArea value={editForm.description} onChange={e => setEditForm({ ...editForm, description: e.target.value })} rows={2} /></div>
         </div>
       </Modal>
     </div>

@@ -12,7 +12,6 @@ import {
   Input,
   Select,
   Switch,
-  Tag,
   Space,
   Tooltip,
   App as AntApp,
@@ -31,6 +30,7 @@ import {
 } from '@ant-design/icons'
 import { useExtensionsStore } from '../stores/extensions'
 import type { ExtensionItem } from '../api/extensions'
+import SemanticTag from './SemanticTag'
 
 const EXTENSION_TYPES = [
   { value: 'mcp', label: 'MCP (Model Context Protocol)', desc: 'stdio 子进程或 SSE 远程连接' },
@@ -185,7 +185,7 @@ export default function ExtensionManager() {
       render: (name: string, r: ExtensionItem) => (
         <Space>
           <strong>{name}</strong>
-          {r.id === 'ext_weknora_builtin' && <Tag color="blue" style={{ margin: 0 }}>内置</Tag>}
+          {r.id === 'ext_weknora_builtin' && <SemanticTag tone="var(--brand-text)" style={{ margin: 0 }}>内置</SemanticTag>}
         </Space>
       ),
     },
@@ -195,9 +195,12 @@ export default function ExtensionManager() {
       key: 'type',
       width: 120,
       render: (t: string) => (
-        <Tag color={t === 'mcp' ? 'purple' : t === 'api' ? 'cyan' : 'default'} style={{ margin: 0 }}>
+        <SemanticTag
+          tone={t === 'mcp' ? 'var(--accent-violet)' : t === 'api' ? 'var(--accent-cyan)' : 'var(--text-tertiary)'}
+          style={{ margin: 0 }}
+        >
           {t.toUpperCase()}
-        </Tag>
+        </SemanticTag>
       ),
     },
     {
@@ -206,10 +209,10 @@ export default function ExtensionManager() {
       key: 'status',
       width: 100,
       render: (s: string, r: ExtensionItem) => {
-        if (!r.enabled) return <Tag color="default">已禁用</Tag>
+        if (!r.enabled) return <SemanticTag tone="var(--text-tertiary)">已禁用</SemanticTag>
         return s === 'active'
-          ? <Tag color="green" icon={<CheckCircleOutlined />}>运行中</Tag>
-          : <Tag color="red" icon={<CloseCircleOutlined />}>错误</Tag>
+          ? <SemanticTag tone="var(--success)" icon={<CheckCircleOutlined />}>运行中</SemanticTag>
+          : <SemanticTag tone="var(--danger)" icon={<CloseCircleOutlined />}>错误</SemanticTag>
       },
     },
     {

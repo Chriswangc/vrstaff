@@ -27,15 +27,7 @@
  */
 
 import { create } from 'zustand'
-
-export type View =
-  | 'chat'
-  | 'docs'
-  | 'graph'
-  | 'extensions'
-  | 'admin'
-  | 'dashboard'
-  | 'workforce'
+import type { View } from '../views'
 
 interface NavigationState {
   /** 请求切换视图 (由 App 订阅并 setView) */
@@ -52,28 +44,44 @@ interface NavigationState {
    *   由发起方显式选择要哪种, 两个字段各自独立, 互不吞。
    */
   openPreviewAfterJump: boolean
+  /**
+   * 请求打开某个员工的工作台 (由 App 消费)。
+   *
+   * ⭐ 与 pendingView 的关系: 两者是**同一次跳转的两半**。
+   *   jumpToEmployee 同时写 pendingView='workspace' 与 pendingEmployeeId,
+   *   App 一次性消费。分开写会让"切了视图但员工没带上"或反之成为可能。
+   */
+  pendingEmployeeId: string | null
 
   /** 从对话里跳转: 切视图 + 定位文档 (一次原子操作) */
   jumpToDocument: (docId: string, view?: View, openPreview?: boolean) => void
   /** 仅切视图 */
   jumpToView: (view: View) => void
+  /** 打开某员工的工作台 (一次原子操作: 视图 + 员工) */
+  jumpToEmployee: (employeeId: string) => void
   /** DocumentManager 挂载后调用: 取走高亮目标并清空 */
   consumePendingDoc: () => string | null
   /** DocumentManager 挂载后调用: 取走"是否开预览"并清空 */
   consumeOpenPreview: () => boolean
   /** 切视图后清掉视图请求 (避免重复触发) */
   consumeView: () => void
+  /** App 消费: 取走员工 id 并清空 */
+  consumeEmployee: () => string | null
 }
 
 export const useNavigationStore = create<NavigationState>((set, get) => ({
   pendingView: null,
   pendingDocId: null,
   openPreviewAfterJump: false,
+  pendingEmployeeId: null,
 
   jumpToDocument: (docId, view = 'docs', openPreview = false) =>
     set({ pendingView: view, pendingDocId: docId, openPreviewAfterJump: openPreview }),
 
   jumpToView: (view) => set({ pendingView: view }),
+
+  jumpToEmployee: (employeeId) =>
+    set({ pendingView: 'workspace', pendingEmployeeId: employeeId }),
 
   consumePendingDoc: () => {
     const id = get().pendingDocId
@@ -90,4 +98,11 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
   },
 
   consumeView: () => set({ pendingView: null }),
+
+  consumeEmployee: () => {
+    const id = get().pendingEmployeeId
+    // ⚠️ 同 consumePendingDoc: 取走即清空, 否则离开再回来会重复跳转。
+    if (id) set({ pendingEmployeeId: null })
+    return id
+  },
 }))

@@ -1,4 +1,4 @@
-﻿/**
+/**
  * TraceRail.tsx — Agent 链路带 (签名元素)
  *
  * ============================================================
@@ -40,13 +40,13 @@
  */
 
 import { useState, useEffect, useRef, memo, type ReactNode } from 'react'
-import { Tag } from 'antd'
 import {
   DownOutlined,
   RightOutlined,
   ThunderboltOutlined,
 } from '@ant-design/icons'
 import type { ThinkingStep, AgentRole, SourceItem } from '../stores/chat'
+import { intentTone } from '../theme/semantic'
 
 // ============================================================
 // 意图 → 文案 / 色 (与后端 ROLE_MAP 的 6 意图对齐)
@@ -71,14 +71,10 @@ const INTENT_LABEL_FALLBACK: Record<string, string> = {
   general: '',
 }
 
-/** 链路带是克制的地方, 这里用中性色 + 极弱透明, 不做整块彩色 tag */
-const INTENT_TINT: Record<string, string> = {
-  knowledge: 'rgba(59, 130, 246, 0.10)',
-  business: 'rgba(59, 130, 246, 0.10)',
-  troubleshoot: 'rgba(245, 158, 11, 0.12)',
-  claim: 'rgba(59, 130, 246, 0.10)',
-  transfer: 'rgba(244, 63, 94, 0.12)',
-}
+// 意图弱色底已收口到 theme/semantic.ts 的 INTENT_TONES (经 intentTone().tint
+// 取值, color-mix 表达)。⚠️ 原来这里的 INTENT_TINT 是手写 rgba 三元组, 其中
+// knowledge/claim 的 rgba(59,130,246,0.10) 正是被禁的 Tailwind blue-500 的
+// 透明形式 —— hex 守卫抓不到它, 语义色统一时一并消灭。
 
 export interface TraceRailProps {
   steps: ThinkingStep[]
@@ -232,16 +228,39 @@ export default function TraceRail({
   intentLabel,
   children,
 }: TraceRailProps) {
-  // 展开态是**本地 UI 状态**, 不进 store: 它只描述"用户此刻想不想看",
-  //   切会话不该保留 (与 chatStore.resetTransient 的瞬时态哲学一致)。
+  // ============================================================
+  // 展开态状态机 (SPEC antd-x-restyle-spec D6)
+  // ============================================================
+  // phase 由 ChatWindow 的 isStreaming 推导 (streaming = 正在流式)。
   //
-  // ⚠️ 默认**展开**(2026-09-29 从 false 改回 true)。
-  //   链路带承载的不只是"正在想什么", 还有"这个答案已经经过了哪些环节" ——
-  //   答案生成完之后, 用户最想回看的恰恰是这段决策详情(意图分布/派单依据/
-  //   门控统计/护栏), 也就是 ThinkingProcess 渲染的内容。
-  //   默认收起等于让组件的主要价值默认不可见, 用户要先猜"点一下才有东西"。
-  //   仍然是本地状态: 用户手动收起后不该被下一次渲染弹回来。
-  const [expanded, setExpanded] = useState(true)
+  //   streaming  → 自动展开   (规范「确认｜生成过程」: 生成中让过程可见)
+  //   completed  → 自动收起   (规范: 思考细节默认收敛, 答案才是主角)
+  //   用户点击   → manualOverride = true, 完成态不再自动收
+  //                (用户手动展开后不被自动覆盖, 下一次 phase 跃迁时清除)
+  //
+  // ⚠️ 这取代了 2026-09-29 的"默认展开"决策 —— 那版解决的是"详情永远不可见",
+  //   却把信息过载带回来了: 每条 AI 回答都拖着一块决策面板。D6 两全:
+  //   生成中自动展开保证可见性, 完成后自动收起保证答案优先; 用户仍可手动展开。
+  //
+  // ⚠️ expanded 只描述"当前开不开", manualOverride 用 **ref** 而不是 state:
+  //   它只影响"下一次跃迁要不要自动收", 本身不需要触发渲染;
+  //   放进 state 反而让 effect 多跑一轮。
+  const [expanded, setExpanded] = useState(isStreaming)
+  const manualOverrideRef = useRef(false)
+  const prevStreamingRef = useRef(isStreaming)
+
+  useEffect(() => {
+    if (prevStreamingRef.current === isStreaming) return
+    prevStreamingRef.current = isStreaming
+    // phase 跃迁消费掉手动覆盖: 用户在流式中手动收起 → 完成时不再自动收
+    const override = manualOverrideRef.current
+    manualOverrideRef.current = false
+    if (isStreaming) {
+      setExpanded(true)
+    } else if (!override) {
+      setExpanded(false)
+    }
+  }, [isStreaming])
 
   const { elapsedMs } = useStepTimestamps(steps, isStreaming)
 
@@ -262,7 +281,12 @@ export default function TraceRail({
         }))
       : [{ key: '__pending__', status: 'running', isCurrent: true }]
 
-  const toggle = () => setExpanded((v) => !v)
+  // 用户点击 = 手动接管: 置 override, 本次会话内不再被自动态覆盖
+  // (直到下一次 phase 跃迁把它清掉, 见上方 effect)
+  const toggle = () => {
+    manualOverrideRef.current = true
+    setExpanded((v) => !v)
+  }
 
   // ⭐ 键盘可达: role="button" 不配键盘处理等于假按钮
   //   (与 SourcesPanel 里 citation-chip 的处理同一纪律)
@@ -331,7 +355,7 @@ export default function TraceRail({
               padding: '1px 6px',
               borderRadius: 'var(--radius-xs)',
               color: 'var(--text-secondary)',
-              background: (intent && INTENT_TINT[intent]) || 'var(--bg-subtle)',
+              background: (intent && intentTone(intent).tint) || 'var(--bg-subtle)',
               whiteSpace: 'nowrap',
             }}
           >
@@ -384,7 +408,9 @@ export default function TraceRail({
           {children}
 
           {/* 细线: 把步骤详情与引用来源串成同一段回答的组成部分 */}
-          {sources.length > 0 && <div className="rail-divider" role="separator" />}
+          {sources.length > 0 && (
+        <div className="rail-divider" role="separator" data-testid="rail-divider" />
+      )}
         </div>
       )}
     </div>

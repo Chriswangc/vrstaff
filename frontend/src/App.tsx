@@ -17,8 +17,8 @@
  *   LeftNav / navigation / TopBar 各声明一份, 加视图要改三处。
  */
 
-import { useEffect, useState } from 'react'
-import { Layout, Tabs, Empty } from 'antd'
+import { lazy, Suspense, useEffect, useState } from 'react'
+import { Layout, Tabs, Empty, Spin } from 'antd'
 import LeftNav from './components/LeftNav'
 import TopBar, { type ViewAction } from './components/TopBar'
 import ChatWindow from './components/ChatWindow'
@@ -27,10 +27,14 @@ import UserManager from './components/UserManager'
 import TeamManager from './components/TeamManager'
 import RoleManager from './components/RoleManager'
 import DocumentManager from './components/DocumentManager'
-import GraphView from './components/GraphView'
 import ExtensionManager from './components/ExtensionManager'
 import LoginPage from './components/LoginPage'
-import DashboardView from './components/DashboardView'
+// ⭐ 懒加载两个重型视图: @ant-design/charts (图表引擎) 与 @antv/g6 (图谱引擎)
+//   各约 1-2MB, 但分别只有 dashboard / graph 视图用到。静态导入会让首屏
+//   背上这两笔体积; 改为进入对应视图时才拉取 (graphLabels 的拆分使这成为
+//   可能, 见 components/graphLabels.ts 头部注释)。
+const DashboardView = lazy(() => import('./components/DashboardView'))
+const GraphView = lazy(() => import('./components/GraphView'))
 import EmployeesRoster from './components/EmployeesRoster'
 import EmployeeWorkspace from './components/EmployeeWorkspace'
 import WorkforceView from './components/WorkforceView'
@@ -45,6 +49,15 @@ import { setUnauthorizedHandler, clearTokens } from './api/client'
 import type { View } from './views'
 
 const { Content } = Layout
+
+/** 懒加载视图的分块加载占位 (dashboard / graph) */
+function ViewLoading() {
+  return (
+    <div style={{ display: 'flex', justifyContent: 'center', paddingTop: 120 }}>
+      <Spin />
+    </div>
+  )
+}
 
 export default function App() {
   // ⭐ 首屏是员工名册 —— 员工是这套系统的一等对象
@@ -270,9 +283,17 @@ export default function App() {
           {view === 'tasks' && <WorkforceView initialTab="tasks" />}
           {view === 'approvals' && <WorkforceView initialTab="approvals" />}
           {view === 'docs' && <DocumentManager />}
-          {view === 'graph' && <GraphView />}
+          {view === 'graph' && (
+            <Suspense fallback={<ViewLoading />}>
+              <GraphView />
+            </Suspense>
+          )}
           {view === 'extensions' && <ExtensionManager />}
-          {view === 'dashboard' && <DashboardView />}
+          {view === 'dashboard' && (
+            <Suspense fallback={<ViewLoading />}>
+              <DashboardView />
+            </Suspense>
+          )}
           {view === 'admin' && (
             <Tabs
               style={{ padding: '0 24px', background: 'var(--bg-canvas)', height: '100%' }}

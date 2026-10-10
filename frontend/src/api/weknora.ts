@@ -26,20 +26,6 @@ export interface WeknoraSearchResult {
   score: number
 }
 
-/** GET /api/weknora/status */
-export function getWeknoraStatus(): Promise<WeknoraStatus> {
-  return request<WeknoraStatus>('/weknora/status')
-}
-
-/** GET /api/weknora/knowledge-bases */
-export function listKnowledgeBases(): Promise<{
-  kb_count: number
-  kbs: WeknoraKB[]
-  error?: string
-}> {
-  return request('/weknora/knowledge-bases')
-}
-
 /** GET /api/weknora/search?query=... */
 export async function searchWeknora(
   query: string,

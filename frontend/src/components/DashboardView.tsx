@@ -11,6 +11,9 @@
  *   与 Linear 风格一致, 不依赖自家 CSS 变量 (canvas 解析不了 var()).
  */
 
+import { CHART_ACCENT } from './employeesTokens'
+import { docStatusTone } from '../theme/semantic'
+import SemanticTag from './SemanticTag'
 import { useEffect, useState, useCallback } from 'react'
 import {
   Row,
@@ -35,15 +38,13 @@ import {
 } from '@ant-design/icons'
 import { Line, Bar, Pie } from '@ant-design/charts'
 import { getDashboardStats, type DashboardStats } from '../api/dashboard'
-import { LABEL_NAMES } from './GraphView'
-import { useThemeStore } from '../stores/theme'
+import { LABEL_NAMES } from './graphLabels'
 
 export default function DashboardView() {
   const [data, setData] = useState<DashboardStats | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const { mode } = useThemeStore()
-  const isDark = mode === 'dark'
+  // 暗色单主题: 不再有 isDark 分支, 图表配色直接写死暗色档
   const { message } = AntApp.useApp()
 
   const fetchData = useCallback(async () => {
@@ -71,7 +72,7 @@ export default function DashboardView() {
     return () => window.removeEventListener('dashboard:refresh', handler)
   }, [fetchData])
 
-  const chartTheme = isDark ? 'dark' : 'classic'
+  const CHART_THEME = 'dark'
 
   // ============================================================
   // 派生数据
@@ -162,7 +163,7 @@ export default function DashboardView() {
                 </span>
               }
               value={data.kpi.doc_count}
-              valueStyle={{ fontSize: 28, fontWeight: 600, color: 'var(--text-primary)', fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}
+              valueStyle={{ fontSize: 'var(--text-stat)', fontWeight: 600, color: 'var(--text-primary)', fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}
             />
           </Card>
         </Col>
@@ -176,7 +177,7 @@ export default function DashboardView() {
                 </span>
               }
               value={data.kpi.chunk_count}
-              valueStyle={{ fontSize: 28, fontWeight: 600, color: 'var(--text-primary)', fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}
+              valueStyle={{ fontSize: 'var(--text-stat)', fontWeight: 600, color: 'var(--text-primary)', fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}
             />
           </Card>
         </Col>
@@ -191,11 +192,11 @@ export default function DashboardView() {
               }
               value={data.kpi.node_count}
               suffix={
-                <span style={{ fontSize: 14, color: 'var(--text-tertiary)', marginLeft: 6 }}>
+                <span style={{ fontSize: 'var(--text-md)', color: 'var(--text-tertiary)', marginLeft: 6 }}>
                   · {data.kpi.relation_count}
                 </span>
               }
-              valueStyle={{ fontSize: 28, fontWeight: 600, color: 'var(--text-primary)', fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}
+              valueStyle={{ fontSize: 'var(--text-stat)', fontWeight: 600, color: 'var(--text-primary)', fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}
             />
           </Card>
         </Col>
@@ -210,11 +211,11 @@ export default function DashboardView() {
               }
               value={data.kpi.conversation_count}
               suffix={
-                <span style={{ fontSize: 14, color: 'var(--text-tertiary)', marginLeft: 6 }}>
+                <span style={{ fontSize: 'var(--text-md)', color: 'var(--text-tertiary)', marginLeft: 6 }}>
                   · {data.kpi.question_count}
                 </span>
               }
-              valueStyle={{ fontSize: 28, fontWeight: 600, color: 'var(--text-primary)', fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}
+              valueStyle={{ fontSize: 'var(--text-stat)', fontWeight: 600, color: 'var(--text-primary)', fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}
             />
           </Card>
         </Col>
@@ -235,13 +236,13 @@ export default function DashboardView() {
                 xField="date"
                 yField="count"
                 height={260}
-                theme={chartTheme}
+                theme={CHART_THEME}
                 smooth
                 point={{ size: 3, shape: 'circle' }}
                 colorField="count"
                 scale={{
                   color: {
-                    range: isDark ? ['#60A5FA', '#3B82F6'] : ['#3B82F6', '#1D4ED8'],
+                    range: [CHART_ACCENT.light, CHART_ACCENT.base],
                   },
                 }}
                 axis={{
@@ -266,10 +267,10 @@ export default function DashboardView() {
                 xField="count"
                 yField="keyword"
                 height={260}
-                theme={chartTheme}
+                theme={CHART_THEME}
                 sort={{ reverse: true, by: 'x' }}
                 scale={{
-                  color: { range: isDark ? ['#1E3A5F', '#60A5FA'] : ['#DBEAFE', '#3B82F6'] },
+                  color: { range: [CHART_ACCENT.deep, CHART_ACCENT.light] },
                 }}
                 axis={{
                   x: { labelFontSize: 10 },
@@ -277,7 +278,7 @@ export default function DashboardView() {
                 }}
                 label={{
                   position: 'right',
-                  style: { fontSize: 11, fill: isDark ? '#A1A1AA' : '#52525B' },
+                  style: { fontSize: 11, fill: CHART_ACCENT.muted },
                 }}
               />
             )}
@@ -305,14 +306,18 @@ export default function DashboardView() {
                 renderItem={(item, idx) => (
                   <List.Item style={{ padding: '10px 0', borderBottom: '1px solid var(--border-subtle)' }}>
                     <div style={{ display: 'flex', alignItems: 'center', width: '100%', gap: 12 }}>
-                      <Tag color={idx === 0 ? 'blue' : idx < 3 ? 'cyan' : 'default'} style={{ minWidth: 24, textAlign: 'center' }}>
+                      {/* 排名徽标: 前三名加权, 色值统一走语义 token */}
+                      <SemanticTag
+                        tone={idx === 0 ? 'var(--brand-text)' : idx < 3 ? 'var(--accent-cyan)' : 'var(--text-tertiary)'}
+                        style={{ minWidth: 24, textAlign: 'center' }}
+                      >
                         {idx + 1}
-                      </Tag>
+                      </SemanticTag>
                       <span
                         style={{
                           flex: 1,
                           color: 'var(--text-primary)',
-                          fontSize: 13,
+                          fontSize: 'var(--text-base)',
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
                           whiteSpace: 'nowrap',
@@ -344,7 +349,7 @@ export default function DashboardView() {
                 radius={0.85}
                 innerRadius={0.5}
                 height={260}
-                theme={chartTheme}
+                theme={CHART_THEME}
                 legend={{ position: 'right', itemName: { style: { fontSize: 11 } } }}
                 label={{
                   text: 'count',
@@ -375,7 +380,7 @@ export default function DashboardView() {
                     xField="count"
                     yField="type"
                     height={180}
-                    theme={chartTheme}
+                    theme={CHART_THEME}
                     sort={{ reverse: true, by: 'x' }}
                     axis={{
                       x: { labelFontSize: 10 },
@@ -419,9 +424,7 @@ export default function DashboardView() {
                         dataIndex: 'status',
                         width: 72,
                         render: (s: string) => (
-                          <Tag color={s === 'ok' ? 'green' : s === 'processing' ? 'blue' : 'red'}>
-                            {s}
-                          </Tag>
+                          <SemanticTag tone={docStatusTone(s)}>{s}</SemanticTag>
                         ),
                       },
                       {
@@ -429,7 +432,7 @@ export default function DashboardView() {
                         dataIndex: 'created_at',
                         width: 140,
                         render: (t: string) => (
-                          <span style={{ color: 'var(--text-tertiary)', fontSize: 11 }}>
+                          <span style={{ color: 'var(--text-tertiary)', fontSize: 'var(--text-xs)' }}>
                             {t ? new Date(t).toLocaleString('zh-CN', { hour12: false }).slice(0, 16) : '—'}
                           </span>
                         ),
@@ -456,7 +459,7 @@ export default function DashboardView() {
                 radius={0.85}
                 innerRadius={0.5}
                 height={260}
-                theme={chartTheme}
+                theme={CHART_THEME}
                 legend={{
                   position: 'bottom',
                   itemName: { style: { fontSize: 11 } },
@@ -477,6 +480,9 @@ export default function DashboardView() {
 // 保留 BarChartOutlined 引用以避免 import 警告 (后续可拓展更多指标)
 void BarChartOutlined
 
+// ⚠️ 图表配置里残留的 fontSize: 11 数字是**有意保留**的: G2 走 canvas,
+//    fontSize 必须是数字, CSS var() 字符串解析不了 (同 CHART_ACCENT 的取舍)。
+
 // ============================================================
 // 样式 (CSS 变量优先, 不引外部 CSS)
 // ============================================================
@@ -495,28 +501,28 @@ const styles: Record<string, React.CSSProperties> = {
   },
   title: {
     margin: 0,
-    fontSize: 20,
+    fontSize: 'var(--text-xl)',
     fontWeight: 600,
     color: 'var(--text-primary)',
     letterSpacing: '-0.01em',
   },
   subtitle: {
-    fontSize: 12,
+    fontSize: 'var(--text-sm)',
     color: 'var(--text-tertiary)',
     marginTop: 4,
     display: 'block',
   },
   kpiTitle: {
-    fontSize: 12,
+    fontSize: 'var(--text-sm)',
     color: 'var(--text-secondary)',
     fontWeight: 500,
   },
   cardExtra: {
-    fontSize: 11,
+    fontSize: 'var(--text-xs)',
     color: 'var(--text-tertiary)',
   },
   subTitle: {
-    fontSize: 12,
+    fontSize: 'var(--text-sm)',
     fontWeight: 600,
     color: 'var(--text-secondary)',
     marginBottom: 8,

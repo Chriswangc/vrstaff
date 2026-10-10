@@ -4,8 +4,11 @@
  * - XProvider: AntD X (Bubble/Sender/Conversations/Welcome/ThoughtChain)
  * - AntApp: Modal/notification context (AntD v5 必需)
  *
- * 主题 token 来源: tokens.css CSS 变量。此处只定义 AntD 侧的映射,
- * 两边必须同步改 —— 见 tokens.css 顶部的"单一来源"注释。
+ * ⭐ token 真相源 = tokens.css (经 gen-tokens.mjs 生成 theme/tokens.gen.ts)。
+ *   本文件的 AntD 映射表是**派生方**: 每个色值都从 tokens.* 取, 不再手抄 hex。
+ *   ⚠️ 种子色 (colorPrimary 等) 必须是字面量 hex —— AntD 用它做派色计算,
+ *      传 var() 字符串会打断 palette 推导; 所以只取 tokens.css 里的字面量
+ *      token, 带 var() 引用的派生 token (textLink/borderFocus) 在这里不适用。
  * ⚠️ 暗色是唯一主题, 不存在 lightComponents 分支。
  */
 
@@ -23,39 +26,43 @@ import '@fontsource-variable/jetbrains-mono'
 import App from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import './styles/tokens.css'
+import { tokens } from './theme/tokens.gen'
 
-// 暗色主题 token。色值与 tokens.css 一一对应。
+/** '13px' → 13。AntD 的字号/圆角是数字, token 里带 px 单位。 */
+const px = (v: string) => parseFloat(v) || 0
+
+// 暗色主题 token —— 全部由 tokens.css 派生
 const baseToken = {
   // 冷蓝, 刻意避开 Tailwind blue-500 (#3B82F6)
-  colorPrimary: '#4C82D6',
-  colorLink: '#4C82D6',
-  colorInfo: '#4C82D6',
-  colorSuccess: '#34D399',
-  colorWarning: '#FBBF24',
-  colorError: '#FB7185',
+  colorPrimary: tokens.brand,
+  colorLink: tokens.brand,
+  colorInfo: tokens.brand,
+  colorSuccess: tokens.success,
+  colorWarning: tokens.warning,
+  colorError: tokens.danger,
 
   // 暗色下 AntD 用 colorTextBase 派生 colorText / Secondary / Tertiary。
   // 必须显式设为浅色, 否则 darkAlgorithm 会以深色为基准推出"看不见"的灰。
-  colorTextBase: '#F5F5F5',
+  colorTextBase: tokens.textPrimary,
   // 实心品牌面 (主按钮/头像/开关) 上的文字统一 off-white —— 与
   // tokens.css 的 --text-primary 同值。AntD 默认是纯白 #fff,
   // 全站一起收到 #F5F5F5 (ChatWindow 的 AI 头像字色与此同源)。
-  colorTextLightSolid: '#F5F5F5',
+  colorTextLightSolid: tokens.textPrimary,
 
-  fontFamily:
-    "'Outfit Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif",
-  fontSize: 13,
-  fontSizeLG: 16,
-  fontSizeXL: 20,
-  fontSizeHeading1: 24,
-  fontSizeHeading2: 20,
-  fontSizeHeading3: 16,
+  fontFamily: tokens.fontBody,
+  fontSize: px(tokens.textBase),
+  fontSizeLG: px(tokens.textLg),
+  fontSizeXL: px(tokens.textXl),
+  fontSizeHeading1: px(tokens.text2xl),
+  fontSizeHeading2: px(tokens.textXl),
+  fontSizeHeading3: px(tokens.textLg),
 
   // 圆角上限收到 4px (锐利预算)
-  borderRadius: 3,
-  borderRadiusLG: 4,
-  borderRadiusSM: 2,
+  borderRadius: px(tokens.radiusMd),
+  borderRadiusLG: px(tokens.radiusLg),
+  borderRadiusSM: px(tokens.radiusSm),
 
+  // 控件高度 tokens.css 未定义 (属 AntD 自身尺度), 保持字面量
   controlHeight: 32,
   controlHeightSM: 24,
   controlHeightLG: 40,
@@ -65,90 +72,92 @@ const baseToken = {
 
 const components = {
   Layout: {
-    siderBg: '#16161A',
-    headerBg: '#16161A',
-    bodyBg: '#0A0A0A',
-    footerBg: '#16161A',
+    siderBg: tokens.bgSubtle,
+    headerBg: tokens.bgSubtle,
+    bodyBg: tokens.bgApp,
+    footerBg: tokens.bgSubtle,
   },
   Menu: {
     itemBg: 'transparent',
-    itemSelectedBg: 'rgba(76, 130, 214, 0.14)',
-    itemSelectedColor: '#F5F5F5',
-    itemHoverBg: '#1E1E22',
-    itemHoverColor: '#F5F5F5',
+    itemSelectedBg: tokens.brandSoft,
+    itemSelectedColor: tokens.textPrimary,
+    itemHoverBg: tokens.bgHover,
+    itemHoverColor: tokens.textPrimary,
     darkItemBg: 'transparent',
     darkSubMenuItemBg: 'transparent',
-    itemBorderRadius: 3,
+    itemBorderRadius: px(tokens.radiusMd),
   },
   Table: {
-    headerBg: '#16161A',
-    headerColor: '#A8A8B0',
-    rowHoverBg: '#1E1E22',
-    borderColor: 'rgba(255, 255, 255, 0.10)',
-    colorText: '#F5F5F5',
-    colorTextSecondary: '#A8A8B0',
+    headerBg: tokens.bgSubtle,
+    headerColor: tokens.textSecondary,
+    rowHoverBg: tokens.bgHover,
+    borderColor: tokens.borderDefault,
+    colorText: tokens.textPrimary,
+    colorTextSecondary: tokens.textSecondary,
   },
   Card: {
-    headerBg: '#16161A',
-    colorText: '#F5F5F5',
-    colorTextDescription: '#A8A8B0',
+    headerBg: tokens.bgSubtle,
+    colorText: tokens.textPrimary,
+    colorTextDescription: tokens.textSecondary,
   },
   Tag: {
-    defaultBg: '#26262B',
-    defaultColor: '#D4D4D8',
+    defaultBg: tokens.bgActive,
+    defaultColor: tokens.textHigh,
   },
   Modal: {
-    contentBg: '#16161A',
-    headerBg: '#16161A',
+    contentBg: tokens.bgSubtle,
+    headerBg: tokens.bgSubtle,
   },
   Drawer: {
-    colorBgElevated: '#16161A',
+    colorBgElevated: tokens.bgSubtle,
   },
   Tabs: {
-    cardBg: '#16161A',
-    itemActiveColor: '#9CBEF0',
-    itemColor: '#8B8B95',
-    itemHoverColor: '#A8A8B0',
-    inkBarColor: '#4C82D6',
+    cardBg: tokens.bgSubtle,
+    itemActiveColor: tokens.brandText,
+    itemColor: tokens.textTertiary,
+    itemHoverColor: tokens.textSecondary,
+    inkBarColor: tokens.brand,
   },
   Tooltip: {
-    colorBgSpotlight: '#26262B',
-    colorTextLightSolid: '#F5F5F5',
+    colorBgSpotlight: tokens.bgActive,
+    colorTextLightSolid: tokens.textPrimary,
   },
   Popover: {
-    colorBgElevated: '#26262B',
+    colorBgElevated: tokens.bgActive,
   },
   Dropdown: {
-    colorBgElevated: '#16161A',
-    controlItemBgHover: '#1E1E22',
+    colorBgElevated: tokens.bgSubtle,
+    controlItemBgHover: tokens.bgHover,
   },
   Segmented: {
-    trackBg: '#16161A',
-    itemSelectedBg: '#26262B',
-    itemSelectedColor: '#F5F5F5',
-    itemColor: '#8B8B95',
-    itemHoverColor: '#A8A8B0',
-    itemHoverBg: '#1E1E22',
+    trackBg: tokens.bgSubtle,
+    itemSelectedBg: tokens.bgActive,
+    itemSelectedColor: tokens.textPrimary,
+    itemColor: tokens.textTertiary,
+    itemHoverColor: tokens.textSecondary,
+    itemHoverBg: tokens.bgHover,
   },
   Select: {
-    colorBgContainer: '#16161A',
-    colorBgElevated: '#26262B',
-    optionSelectedBg: 'rgba(76, 130, 214, 0.18)',
-    optionActiveBg: '#1E1E22',
+    colorBgContainer: tokens.bgSubtle,
+    colorBgElevated: tokens.bgActive,
+    // 与 Menu.itemSelectedBg 同语义 (选中项弱品牌底), 统一到 --brand-soft
+    optionSelectedBg: tokens.brandSoft,
+    optionActiveBg: tokens.bgHover,
   },
   Empty: {
-    colorTextDescription: '#8B8B95',
+    colorTextDescription: tokens.textTertiary,
   },
   Statistic: {
-    titleFontSize: 12,
+    titleFontSize: px(tokens.textSm),
+    // 28 无对应 token (--text-3xl 是 32), 保持字面量
     contentFontSize: 28,
-    colorText: '#F5F5F5',
-    colorTextDescription: '#A8A8B0',
+    colorText: tokens.textPrimary,
+    colorTextDescription: tokens.textSecondary,
   },
   Input: {
-    colorBgContainer: '#16161A',
-    activeBorderColor: '#4C82D6',
-    hoverBorderColor: '#5C8FE0',
+    colorBgContainer: tokens.bgSubtle,
+    activeBorderColor: tokens.brand,
+    hoverBorderColor: tokens.brandHover,
   },
   Button: {
     primaryShadow: 'none',
@@ -156,22 +165,23 @@ const components = {
     fontWeight: 500,
   },
   Skeleton: {
-    color: '#1E1E22',
-    colorGradientEnd: '#26262B',
+    color: tokens.bgHover,
+    colorGradientEnd: tokens.bgActive,
   },
+}
+
+// 主题配置单例: ConfigProvider 与 XProvider 共用同一份
+// (XProvider 透传后 Welcome/Prompts/Sender 等 X 组件才继承暗色 token)
+export const themeConfig = {
+  token: baseToken,
+  algorithm: antdTheme.darkAlgorithm,
+  components,
 }
 
 function Root() {
   return (
-    <ConfigProvider
-      locale={zhCN}
-      theme={{
-        token: baseToken,
-        algorithm: antdTheme.darkAlgorithm,
-        components,
-      }}
-    >
-      <XProvider>
+    <ConfigProvider locale={zhCN} theme={themeConfig}>
+      <XProvider theme={themeConfig}>
         <AntApp>
           <ErrorBoundary>
             <App />

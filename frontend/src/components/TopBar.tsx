@@ -1,16 +1,17 @@
 /**
  * TopBar.tsx — 顶部标题栏
  *
- * 极简: 左侧面包屑 + 右侧视图上下文状态 + 视图特定操作按钮.
+ * 极简: 左侧面包屑 + 右侧视图上下文状态 + 视图特定操作按钮 + 当前用户(右上角).
  * 上下文状态实时反映当前视图的核心指标 (chat 消息数 / docs 文档数 / graph 节点数).
  */
 
 import { Layout, Breadcrumb, Button, Space, Badge } from 'antd'
 import { HomeOutlined, MessageOutlined, FileTextOutlined } from '@ant-design/icons'
-import type { View } from './LeftNav'
+import { viewTitle, type View } from '../views'
 import { useConversationStore, getMessageCount } from '../stores/conversation'
 import { useDocumentsStore } from '../stores/documents'
 import { useChatStore } from '../stores/chat'
+import UserMenu from './UserMenu'
 
 const { Header } = Layout
 
@@ -25,19 +26,20 @@ export type ViewAction = {
 interface TopBarProps {
   view: View
   actions?: ViewAction[]
+  /**
+   * 覆盖面包屑标题。
+   *
+   * ⭐ 用于员工工作台: 那里真正的标题是**员工姓名**而不是"员工工作台",
+   *   而 View 联合是静态的、装不下这个参数。传 null 表示"用注册表里的默认标题"。
+   */
+  titleOverride?: string | null
 }
 
-const PAGE_TITLES: Record<View, string> = {
-  chat: '对话',
-  workforce: '员工工作台',
-  docs: '知识库',
-  graph: '图谱',
-  extensions: '拓展',
-  admin: '管理',
-  dashboard: '首页大盘',
-}
+// ⚠️ 这里曾有一份本地 PAGE_TITLES 副本, 与 LeftNav 的 NAV_ITEMS、
+//    navigation.ts 的 View 各维护一份 —— 三个真相源, 加视图要改三处。
+//    现统一到 views.ts::viewTitle()。
 
-export default function TopBar({ view, actions = [] }: TopBarProps) {
+export default function TopBar({ view, actions = [], titleOverride = null }: TopBarProps) {
   // 视图上下文状态 (实时反映 store 数据)
   const conversations = useConversationStore((s) => s.conversations)
   const activeConvId = useConversationStore((s) => s.activeConversationId)
@@ -115,24 +117,32 @@ export default function TopBar({ view, actions = [] }: TopBarProps) {
                 </Space>
               ),
             },
-            { title: PAGE_TITLES[view] },
+            { title: titleOverride ?? viewTitle(view) },
           ]}
         />
         {contextStatus}
       </div>
-      <Space size={8}>
-        {actions.map((a) => (
-          <Button
-            key={a.key}
-            type={a.primary ? 'primary' : 'default'}
-            icon={a.icon}
-            onClick={a.onClick}
-            size="small"
-          >
-            {a.label}
-          </Button>
-        ))}
-      </Space>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+        <Space size={8}>
+          {actions.map((a) => (
+            <Button
+              key={a.key}
+              type={a.primary ? 'primary' : 'default'}
+              icon={a.icon}
+              onClick={a.onClick}
+              size="small"
+            >
+              {a.label}
+            </Button>
+          ))}
+        </Space>
+        {/* 当前用户: 右上角固定席位 (从侧栏底部迁来, 见 UserMenu.tsx) */}
+        <span
+          aria-hidden="true"
+          style={{ width: 1, height: 20, background: 'var(--border-default)', margin: '0 4px' }}
+        />
+        <UserMenu />
+      </div>
     </Header>
   )
 }

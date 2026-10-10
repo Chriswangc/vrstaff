@@ -7,10 +7,10 @@
  */
 
 import { create } from 'zustand'
-import { XStream } from '@ant-design/x'
 import { fetchStream } from '../api/client'
 import { useConversationStore, type Message } from './conversation'
 import { createStreamBuffer, type StreamBuffer } from './streamBuffer'
+import { reduceSseState, TRANSIENT_RESET } from './chatSseReducer'
 
 export interface ThinkingStep {
   step: string
@@ -60,6 +60,54 @@ export interface ThinkingNow {
 }
 
 /**
+ * 员工身份 (后端 employee 事件 / 员工节点的 step.data)
+ *
+ * ⭐ 为什么要有它: 在此之前, 对话流里**完全认不出是哪个员工在干活** ——
+ *   step 事件只带节点名 `hr_assistant_employee`, 前端把它直接当标签显示。
+ *   "以虚拟员工为核心"的产品叙事, 首先要求流里能看见人。
+ */
+export interface ActiveEmployee {
+  employeeId: string
+  displayName: string
+  title: string
+  avatar: string
+  /** 忙闲。认不出来时是 undefined —— 组件据此不显示状态灯, 不猜 */
+  status?: 'busy' | 'idle'
+}
+
+/**
+ * 动作事件 (后端 action / tool_call 事件, 前端重构 P3)
+ *
+ * ⭐ READ 档只发 tool_call 且**不带 args**: 只读动作通常占绝大多数,
+ *   逐条铺开会把真正需要人介入的 EXTERNAL/DESTRUCTIVE 淹没掉。
+ *   tool_call 只用于驱动"正在调用 X"的指示器。
+ */
+export interface ActionEvent {
+  actionId?: number
+  toolName: string
+  serverId: string
+  riskLevel: string
+  status: string
+  argsPreview?: string
+  idempotencyKey?: string
+}
+
+/**
+ * 审批请求 (后端 approval_required 事件)
+ *
+ * ⭐ 这条流到这里就结束了 —— 动作停在 WAITING_APPROVAL 时 chat 流随之终止,
+ *   所以"你批了"永远送不回来。**结果由轮询感知**(store.decide 后刷审批
+ *   与任务), 不是漏做。批准后的重放由后端 resume_after_decision 驱动。
+ */
+export interface ApprovalRequest {
+  actionId?: number
+  toolName: string
+  riskLevel: string
+  requestedBy: string
+  at: number
+}
+
+/**
  * 转人工事件 (后端 safety 层触发时下发)
  *
  * ⭐ 为什么需要独立事件, 而不是只靠 role 变化:
@@ -86,8 +134,20 @@ interface ChatState {
   sources: SourceItem[]
   /** 转人工状态 (null = 未转交); 转交后用于渲染转交动画卡片 */
   transfer: TransferInfo | null
+  /** 本轮是否被用户主动停止 (瞬时态; 渲染"已停止 + 重新生成"横幅) */
+  stopNotice: boolean
+  /** 当前受理的员工 (employee 事件 / 员工节点 step.data); null = 走普通 Agent */
+  activeEmployee: ActiveEmployee | null
+  /** 动作流水 (action / tool_call 事件), 按发生顺序追加 */
+  actions: ActionEvent[]
+  /** 当前正在调用的工具名 (READ 档只更新这个指示器) */
+  currentTool: string | null
+  /** 待人工审批的动作; 非 null 时对话区显示"等人工确认" */
+  approvalRequest: ApprovalRequest | null
+  /** 本轮关联的任务 id (后端 task_id 回传); 用于把对话与任务台对上 */
+  taskId: string | null
 
-  sendMessage: (content: string) => Promise<void>
+  sendMessage: (content: string, opts?: { employeeId?: string }) => Promise<void>
   stopGeneration: () => void
   handleSSEEvent: (data: any) => void
   /** 切换会话时清掉上一会话遗留的瞬时态 (转交卡片/思考指示) */
@@ -133,56 +193,24 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
   sources: [],
   transfer: null,
+  stopNotice: false,
+  activeEmployee: null,
+  actions: [],
+  currentTool: null,
+  approvalRequest: null,
+  taskId: null,
 
   handleSSEEvent: (data) => {
+    // ⭐ 纯状态事件交给 chatSseReducer —— 它是一个**无 antd 依赖的纯函数**,
+    //   所以事件映射逻辑可以被真正测到(直接 import 本 store 会加载
+    //   @ant-design/x, 在 jsdom 下撞上 antd 内部的 directory import 而跑不起来)。
+    //   见 stores/chatSseReducer.ts 顶部的说明。
+    const patch = reduceSseState(get(), data)
+    if (patch) set(patch)
+
+    // 以下事件需要副作用(打字机缓冲 / 写入消息列表), 留在本文件
     switch (data.type) {
-      case 'thinking_start':
-        // ⚠️ 新一轮开始要清掉上一轮的转交状态, 否则动画会一直挂着
-        set({ thinkingSteps: [], sources: [], thinkingNow: null, transfer: null })
-        break
-
-      // ⭐ 动态单行"正在思考": 只保留最新一条, 不堆积
-      //   (节点刚开始跑就推, 跑完由 step 事件接管)
-      case 'reasoning':
-        set({ thinkingNow: { step: data.step, label: data.label, desc: data.desc } })
-        break
-
-      case 'step':
-        set((state) => ({
-          // 节点已完成 → 单行指示交给步骤面板接管
-          thinkingNow: state.thinkingNow?.step === data.step ? null : state.thinkingNow,
-          thinkingSteps: [
-            ...state.thinkingSteps,
-            {
-              step: data.step,
-              label: data.label,
-              desc: data.desc,
-              status: 'done',
-              data: data.data,
-            },
-          ],
-        }))
-        break
-
-      case 'role':
-        // ⭐ color 必须透传: 后端 ROLE_MAP 每个角色都备了色值, 链路带靠它
-        //   给 6 个角色各自的身份标识。此前只取 name/badge, 等于把后端
-        //   算好的信息扔掉了 (功能做了但数据没用上, 且不会报错)。
-        set({
-          currentRole: {
-            name: data.role,
-            badge: data.badge,
-            color: data.color,
-          },
-        })
-        break
-
-      case 'thinking_end':
-        break
-
       case 'token':
-        // ⚠️ 不能直接 appendToLastMessage: 见 activeBuffer 注释。
-        //   没有缓冲 (如测试直接调 handleSSEEvent) 时回退到直写。
         if (activeBuffer) {
           activeBuffer.push(data.content)
         } else {
@@ -191,7 +219,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
         break
 
       case 'replace':
-        // Phase 1: safety 层改写了回答 (脱敏/转人工) — 整体替换而非追加
         // ⭐ 必须先丢缓冲: 缓冲里还压着改写前的 token, 不清的话会在
         //   替换后的新内容**后面**继续冒出来, 正文变成两段拼接的乱码。
         if (activeBuffer) {
@@ -200,26 +227,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
         useConversationStore.getState().replaceLastMessage(data.content)
         break
 
-      case 'sources':
-        // Phase 4 引用溯源: 检索 chunk 来源 (引用角标 + 来源卡片)
-        // ⚠️ snake_case → camelCase: 后端下发 doc_id, 前端一律用 docId。
-        //   直接透传会让 docId 恒为 undefined, 来源全都渲染成不可点的纯文本
-        //   —— 表现为"功能做了但点不动", 而且没有任何报错。
-        set({
-          sources: ((data.sources || []) as any[]).map((s) => ({
-            title: s?.title ?? '',
-            source: s?.source ?? '',
-            score: Number(s?.score ?? 0),
-            docId: s?.doc_id || undefined,
-          })),
-        })
-        break
-
       case 'interrupt':
         // Phase 3 HITL: 诊断暂停门 interrupt() — 追问上屏, 用户直接回复
         // 即可续跑 (后端检测挂起态, 下一轮走 Command(resume))
         // ⭐ 先冲刷缓冲: 图挂起时可能还有 token 没放完, 不冲刷的话追问会
         //   插到半截回答中间 (追问在答案前面, 语义就乱了)。
+        //   ⚠️ 用 abort 而不是 reset: abort 会把残余 token 冲出去,
+        //   reset 只是丢弃 —— 丢弃会让用户以为自己说的话没被听到。
         if (activeBuffer) {
           activeBuffer.abort(() => {})
         }
@@ -229,42 +243,18 @@ export const useChatStore = create<ChatState>((set, get) => ({
           .appendToLastMessage('\n\n> 请直接回复上述信息，我将继续诊断。')
         break
 
-      case 'done':
-        break
-
-      case 'safety':
-        // 安全事件: 写入 ThoughtChain extra (由 ChatWindow 通过 thinkingSteps 末项 data.disclaimer 读取)
-        // 此处无需保存到 state
-        break
-
-      // ⭐ 转人工: 后端 safety 判定高风险 / 连续未解决时下发
-      case 'transfer':
-        // ⚠️ 下面这四个 `|| '字面量'` 是**兜底**, 不是真相源。
-        //   此前热线 6000 / 工时在前端这里是第 3 份硬编码副本
-        //   (后端 safety.py / fusion.py / chat.py 另有两份), 改热线要改四处,
-        //   且已经漂移过一次。真值由后端从 DomainProfile 下发
-        //   (chat.py 的 transfer 事件), 换领域时前端无需改动。
-        set({
-          transfer: {
-            toAgent: data.to_agent || '',
-            fromRole: data.from_role || '',
-            reason: data.reason || '',
-            hotline: data.hotline || '',
-            hours: data.hours || '',
-            at: Date.now(),
-          },
-        })
-        break
-
       case 'error':
-        // ⭐ 先丢缓冲: 出错后残留 token 继续冒出来会让 "[错误]" 前面多出
-        //   半截回答, 用户以为答案是完整的。
+        // ⭐ 先丢缓冲: 出错后残留 token 继续冒出来会让 "[错误]" 前面多出半截回答。
         if (activeBuffer) {
           activeBuffer.reset()
         }
         set({ error: data.message })
-        // 错误同时写进气泡，否则用户只看到"空白回答"
-        useConversationStore.getState().appendToLastMessage(`\n\n[错误] ${data.message || '生成回答失败'}`)
+        useConversationStore.getState().appendToLastMessage(
+          `\n\n[错误] ${data.message || '生成回答失败'}`
+        )
+        break
+
+      default:
         break
     }
   },
@@ -273,13 +263,15 @@ export const useChatStore = create<ChatState>((set, get) => ({
   //   "刚刚这一轮发生了什么"), 不是会话数据。不清的话, 在 A 会话触发过转人工后
   //   切到 B 会话, B 的第一条 AI 消息上会挂着 A 的转交卡片 ——
   //   用户看到的是一个根本没发生过的转接动画。
+  //   ⚠️ taskId 同样属于瞬时态: 它描述"本轮对话关联哪个任务", 换会话后
+  //   留着旧 task_id 会让任务台高亮一个不相干的任务。
   resetTransient: () => {
-    set({ transfer: null, thinkingNow: null, thinkingSteps: [], sources: [], error: null })
+    set({ ...TRANSIENT_RESET })
   },
 
-  sendMessage: async (content) => {
+  sendMessage: async (content, opts) => {
     const convStore = useConversationStore.getState()
-    set({ error: null, thinkingSteps: [], thinkingNow: null, transfer: null })
+    set({ ...TRANSIENT_RESET })
 
     // ⚠️ 上一轮若有残留缓冲, 必须先清: 否则它的 rAF 会把旧内容追加到
     //   这一次新建的 assistant 气泡上 (用户点"停止"后立刻重发就会撞上)
@@ -341,6 +333,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
           message: content,
           conversation_id: convId,
           history,
+          // ⭐ 员工工作台必须带上受理人。**不发这个字段 = 员工身份在 HTTP
+          //   边界就丢了**: 后端拿不到"这是哪位员工"就只能走通用 Q&A,
+          //   于是用户对着财务专员问"你能干什么", 收回来的是
+          //   "我是企业内部知识库助手"。
+          //   通用对话不传 → 后端走 create_initial_state(employee_id=""),
+          //   每轮把受理人清空, 不会残留上一次的员工身份。
+          ...(opts?.employeeId ? { employee_id: opts.employeeId } : {}),
         },
         activeAbort.signal,
       )
@@ -351,6 +350,17 @@ export const useChatStore = create<ChatState>((set, get) => ({
       }
 
       // Phase 2: 用 XStream 替代手写 getReader + TextDecoder + buffer.split
+      //
+      // ⚠️ 这里用**动态** import 而非顶层 import, 是为了让本 store 能被测试直接
+      //   import。顶层 import '@ant-design/x' 会把整条 antd 模块链拖进来, 而
+      //   antd 内部 `antd/es/theme/useToken.js` 对 'antd/es/version' 的
+      //   directory import 在 jsdom 下会被 Node 直接拒绝
+      //   ("Directory import ... is not supported"), 于是**任何** import 本
+      //   store 的测试都起不来。
+      //   代价是真实存在的: 测不到 store, 就只能去测抽出来的纯 reducer ——
+      //   而"reducer 全绿、组件根本不渲染"正是这次翻车的形态。
+      //   XStream 只在这里用到, 动态 import 对已打包的模块无额外开销。
+      const { XStream } = await import('@ant-design/x')
       for await (const chunk of XStream({ readableStream: response.body! })) {
         try {
           const data = JSON.parse(chunk.data)
@@ -375,8 +385,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
       }
 
       if (e?.name === 'AbortError') {
-        // 用户主动停止: 不是错误, 气泡补一个标记即可
+        // 用户主动停止: 不是错误。气泡补一个内容级标记 (留在消息里, 随历史
+        // 持久), 同时置 stopNotice 驱动 ChatWindow 的"已停止 + 重新生成"横幅
+        // (规范「确认｜生成过程」: 终止后保留已生成内容, 清晰提示当前状态)
         useConversationStore.getState().appendToLastMessage('\n\n_[已停止生成]_')
+        set({ stopNotice: true })
       } else {
         set({ error: e.message || '发送失败，请重试' })
         convStore.appendToLastMessage(`\n\n[错误] ${e.message}`)
@@ -414,6 +427,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
       activeBuffer = null
       buf.abort((rest) => emitToBubble(rest))
     }
-    set({ isStreaming: false })
+    // ⚠️ stopGeneration 有两条路径到这里: (a) fetch 抛 AbortError 走上面的
+    //   catch 分支置 stopNotice; (b) activeAbort 已是 null (流刚结束但缓冲
+    //   还在放) 时 abort() 不抛错 —— 这里补置一次, 两条路径都有横幅。
+    set({ isStreaming: false, stopNotice: true })
   },
 }))

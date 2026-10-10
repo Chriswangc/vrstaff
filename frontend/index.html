@@ -1,11 +1,16 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<!-- data-theme="dark": 暗色是**唯一**主题, tokens.css 的 token 挂在 :root 上,
+     这个属性不参与任何 CSS 匹配 —— 写在这里是为了让"没有亮色主题"这件事
+     在最显眼的地方可见, 避免后来者去找一个不存在的 light 主题。
+     (它替代了此前 stores/theme.ts 在运行时设置 data-theme 的职责,
+      而那个 store 在没有 toggle 之后已无任何消费者) -->
+<html lang="zh-CN" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>VRstaff · 企业知识助手</title>
   <meta name="description" content="知识驱动 · 智能问答 · 权限管控" />
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='4' fill='%2318181B'/%3E%3Cpath d='M7 6 L7 18 L12 14 L17 18 L17 6' stroke='%23FAFAFA' stroke-width='2.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='4' fill='%230A0A0A'/%3E%3Cpath d='M7 6 L7 18 L12 14 L17 18 L17 6' stroke='%239CBEF0' stroke-width='2.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
   <!-- 字体自托管 (@fontsource-variable, main.tsx 引入) — 离线可跑, 无 CDN 依赖 -->
 </head>
 <body>

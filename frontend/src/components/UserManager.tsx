@@ -4,8 +4,9 @@
  */
 
 import { useState, useEffect } from 'react'
-import { Table, Button, Modal, Input, Select, Tag, Space, App as AntApp, Tooltip } from 'antd'
+import { Table, Button, Modal, Input, Select, Space, App as AntApp, Tooltip } from 'antd'
 import { PlusOutlined, ReloadOutlined, StopOutlined, EditOutlined } from '@ant-design/icons'
+import SemanticTag from './SemanticTag'
 import {
   listUsers, createUser, updateUser, disableUser, resetPassword,
   listRoles, listTeams, type AdminUser, type AdminRole, type AdminTeam,
@@ -121,7 +122,7 @@ export default function UserManager() {
         <Space size={4} wrap>
           {r.roles.map(rid => {
             const role = roles.find(rr => rr.id === rid || rr.name === rid)
-            return <Tag key={rid} color={rid === 'role_admin' || rid === 'admin' ? 'blue' : 'default'}>{role?.name || rid}</Tag>
+            return <SemanticTag key={rid} tone={rid === 'role_admin' || rid === 'admin' ? 'var(--brand-text)' : 'var(--text-tertiary)'}>{role?.name || rid}</SemanticTag>
           })}
         </Space>
       ),
@@ -132,7 +133,7 @@ export default function UserManager() {
     },
     {
       title: '状态', dataIndex: 'status', key: 'status',
-      render: (s: string) => <Tag color={s === 'active' ? 'green' : 'red'}>{s === 'active' ? '正常' : '已禁用'}</Tag>,
+      render: (s: string) => <SemanticTag tone={s === 'active' ? 'var(--success)' : 'var(--danger)'}>{s === 'active' ? '正常' : '已禁用'}</SemanticTag>,
     },
     {
       title: '操作', key: 'action', width: 160,
@@ -147,7 +148,7 @@ export default function UserManager() {
   ]
 
   return (
-    <div style={{ padding: 24 }}>
+    <div style={{ padding: 'var(--space-6)' }}>
       <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <h3 style={{ margin: 0 }}>用户管理</h3>
         <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>创建用户</Button>
@@ -158,16 +159,16 @@ export default function UserManager() {
       <Modal title="创建用户" open={createOpen} onCancel={() => setCreateOpen(false)} onOk={handleCreate} confirmLoading={creating} okText="创建">
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div>
-            <div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 13 }}>用户名</div>
+            <div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>用户名</div>
             <Input value={createForm.username} onChange={e => setCreateForm({ ...createForm, username: e.target.value })} placeholder="输入用户名" autoFocus />
           </div>
           <div>
-            <div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 13 }}>角色</div>
+            <div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>角色</div>
             <Select mode="multiple" style={{ width: '100%' }} value={createForm.roleIds} onChange={v => setCreateForm({ ...createForm, roleIds: v })}
               options={roles.map(r => ({ value: r.id, label: `${r.name}${r.is_system ? ' (系统)' : ''}` }))} placeholder="选择角色" />
           </div>
           <div>
-            <div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 13 }}>团队</div>
+            <div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>团队</div>
             <Select style={{ width: '100%' }} value={createForm.teamId || undefined} onChange={v => setCreateForm({ ...createForm, teamId: v || '' })}
               options={teams.map(t => ({ value: t.id, label: t.name }))} placeholder="选择团队" allowClear />
           </div>
@@ -178,17 +179,17 @@ export default function UserManager() {
       <Modal title={editUser ? `编辑用户 — ${editUser.username}` : ''} open={!!editUser} onCancel={() => setEditUser(null)} onOk={handleSaveEdit} confirmLoading={saving} okText="保存">
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div>
-            <div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 13 }}>角色</div>
+            <div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>角色</div>
             <Select mode="multiple" style={{ width: '100%' }} value={editForm.roleIds} onChange={v => setEditForm({ ...editForm, roleIds: v })}
               options={roles.map(r => ({ value: r.id, label: `${r.name}${r.is_system ? ' (系统)' : ''}` }))} />
           </div>
           <div>
-            <div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 13 }}>团队</div>
+            <div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>团队</div>
             <Select style={{ width: '100%' }} value={editForm.teamId || undefined} onChange={v => setEditForm({ ...editForm, teamId: v || '' })}
               options={teams.map(t => ({ value: t.id, label: t.name }))} allowClear />
           </div>
           <div>
-            <div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 13 }}>状态</div>
+            <div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>状态</div>
             <Select style={{ width: '100%' }} value={editForm.status} onChange={v => setEditForm({ ...editForm, status: v })}
               options={[{ value: 'active', label: '正常' }, { value: 'disabled', label: '已禁用' }]} />
           </div>

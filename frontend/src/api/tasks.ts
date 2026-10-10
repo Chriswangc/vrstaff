@@ -84,13 +84,62 @@ export interface ApprovalItem {
   created_at: string
 }
 
+/**
+ * 员工挂载的外部能力 (MCP server)。
+ *
+ * ⚠️ 风险档是 **server 级**的, 不是工具级 —— 后端 extensions.config.risk
+ *    就只到 server 这层。要按工具分档得在 server 侧拆开, 前端不要臆造。
+ */
+export interface EmployeeCapability {
+  server_id: string
+  name: string
+  risk: string
+}
+
+/** 每员工的轻量任务统计。active = 非终态任务数 (与 status 同源) */
+export interface EmployeeStats {
+  active: number
+  done_7d: number
+  failed_7d: number
+}
+
 export interface EmployeeItem {
   employee_id: string
   display_name: string
   title: string
   node: string
   handoff_targets: string[]
-  mcp_servers: string[]
+  /** 一句话职责。空串表示后端未声明, UI 须有兜底文案而非留白 */
+  description: string
+  /** 头像键 (= employee_id); 认不出时前端走 identicon 兜底 */
+  avatar: string
+  /** 推导式在线态: busy = 存在非终态任务。不是存储字段。
+   *  后端还没补这个字段时为 undefined —— UI 据此不显示状态灯, 不猜 */
+  status?: 'busy' | 'idle'
+  /** 外部能力 (server 名称 + 风险档), 从 extensions 派生而非 EmployeeSpec */
+  capabilities?: EmployeeCapability[]
+  /**
+   * 岗位职责 —— 这位员工负责办什么(后端 EmployeeSpec.duties 的只读投影)。
+   *
+   * ⚠️ 与上面的 `capabilities` **不是一回事**: 那个是"绑了哪些业务系统"
+   *   (从 extensions 派生, 会随拓展管理页的启停/改绑而变), 这个是
+   *   "岗位能办什么事"(profile 声明的静态文案)。两个名字必须分开 ——
+   *   混用就会出现"能力栏写着财务系统、欢迎语却推荐支付网关"这种
+   *   自相矛盾。
+   *
+   * 用途: 员工工作台的空态欢迎语与推荐词。取不到时前端应回落到
+   * DomainProfile 的领域文案, 而不是留白。
+   */
+  duties?: string[]
+  stats?: EmployeeStats
+  /**
+   * ⚠️ 后端仍会下发这个**裸 id 列表**, 但前端没有任何消费方 ——
+   *   它是 capabilities 的子集, 后端保留只为向后兼容。
+   *   展示能力一律读 capabilities(含名称与风险档), 别用这个。
+   *   一致性由后端 tests/test_employees_roster_fields.py::
+   *   test_no_orphan_server_bindings 保证。
+   */
+  mcp_servers?: string[]
 }
 
 // ------------------------------------------------------------

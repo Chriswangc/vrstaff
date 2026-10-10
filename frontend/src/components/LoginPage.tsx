@@ -10,6 +10,7 @@
 import { useState, FormEvent } from 'react'
 import { Input, Button, Form, Typography, Alert, Space } from 'antd'
 import { LockOutlined, UserOutlined } from '@ant-design/icons'
+import { BrandGlyph } from './BrandMark'
 import { useAuthStore } from '../stores/auth'
 
 const { Title, Text } = Typography
@@ -80,20 +81,9 @@ export default function LoginPage() {
         }}
       >
         <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 20 }}>
-          {/* V 字品牌标记 (放大版)
-              ⚠️ 此前是"实心品牌色圆角方块 + 白色 V"。暗色吸光黑体系下, 实心
-                 品牌色块是全屏唯一的高饱和面, 与"表面一律哑光零辉光"的
-                 锐利预算直接冲突 —— 改为纯描边, 与 LeftNav 品牌标同源。 */}
-          <svg width="52" height="52" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <path
-              d="M8 7 L8 21 L14 16 L20 21 L20 7"
-              stroke="var(--brand-text)"
-              strokeWidth="2.4"
-              fill="none"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
+          {/* V 字品牌标记 (放大版) — 唯一出处 BrandMark.tsx。暗色吸光黑体系
+             下保持纯描边, 与 LeftNav 品牌标同源。 */}
+          <BrandGlyph size={52} />
         </div>
         <Title level={3} style={{ color: 'var(--text-primary)', textAlign: 'center', marginBottom: 4, letterSpacing: '-0.01em' }}>
           VRstaff

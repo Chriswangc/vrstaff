@@ -1,0 +1,159 @@
+/**
+ * theme/semantic.ts — 语义色统一模块 (SPEC: antd-x-restyle-spec.md D2)
+ *
+ * ⭐ 这是**唯一允许出现语义色映射的地方**。此前同一语义各有一套编码:
+ *   意图色   ThinkingProcess 的 INTENT_COLOR (antd 预设) vs TraceRail 的
+ *            INTENT_TINT (硬编码 rgba, 混进了被禁的 Tailwind blue-500 透明形式)
+ *   任务状态 WorkforceView 的 antd 预设 'green'/'red'/'gold'/'blue' vs
+ *            employeesTokens 的 statusTone (CSS var)
+ *   风险档   stores/workforce 的 RISK_LABELS.color (antd 预设) vs
+ *            employeesTokens 的 RISK_TONE_BY_RISK (CSS var)
+ * 同一意图在两个面板颜色语言不同、antd Tag 收 var() 被当"自定义色"渲染成
+ * 深底白字 —— 都是这张多套真相源的直接后果。现在全部收口到本文件。
+ *
+ * 硬规则:
+ *   1. 全部值经 var(--*) 引用 tokens.css —— 本文件**禁止裸 hex / 裸 rgb 三元组**
+ *      (rgba(59,130,246,0.10) 那类被禁值的透明形式, 用 color-mix 表达)
+ *   2. 弱色底一律 `color-mix(in srgb, var(--x) N%, transparent)`, 不再写 rgba
+ *   3. 新增语义先在 tokens.css 落 token, 再来这里映射; 组件里就地挑色的
+ *      写法一律走 SemanticTag / 本文件的表
+ */
+
+import type { TaskStatus } from '../api/tasks'
+
+// ============================================================
+// 意图 → { color: 文字/图标色, tint: 弱色底 }
+// ============================================================
+// 与后端 ROLE_MAP 的 6 意图对齐。色相语义:
+//   knowledge 蓝 = 品牌色相 (知识是本产品的主体业务)
+//   business  紫 = 判定/业务专属 (与状态色错开, 不暗示成败)
+//   troubleshoot 琥珀 = 注意/排查中 (与 warning 同相, 但语境是"排障")
+//   claim     绿 = 工单闭环 (办理完成导向)
+//   transfer  红 = 升级/人工介入 (与 danger 同相)
+//   general   中性灰 = 闲聊不参与编码
+export type IntentKey =
+  | 'knowledge'
+  | 'business'
+  | 'troubleshoot'
+  | 'claim'
+  | 'transfer'
+  | 'general'
+
+export interface IntentTone {
+  /** 文字/图标色 (已过 AA 的 token, 暗底可读) */
+  color: string
+  /** 弱色底: 徽标/竖条的 10-14% 透明形式 */
+  tint: string
+}
+
+/** 给定色 var 名生成弱色底 —— 统一透明度口径, 消灭散落的 rgba 手写 */
+function tintOf(colorVar: string, pct = 12): string {
+  return `color-mix(in srgb, ${colorVar} ${pct}%, transparent)`
+}
+
+export const INTENT_TONES: Record<IntentKey, IntentTone> = {
+  knowledge: { color: 'var(--brand-text)', tint: tintOf('var(--brand-text)') },
+  business: { color: 'var(--accent-violet)', tint: tintOf('var(--accent-violet)') },
+  troubleshoot: { color: 'var(--warning)', tint: tintOf('var(--warning)', 14) },
+  claim: { color: 'var(--success)', tint: tintOf('var(--success)') },
+  transfer: { color: 'var(--danger)', tint: tintOf('var(--danger)', 14) },
+  general: { color: 'var(--text-tertiary)', tint: 'var(--bg-subtle)' },
+}
+
+/** 后端可能下发本表之外的意图 id —— 兜底必须中性, 不能猜一个彩色 */
+export function intentTone(intent: string | undefined | null): IntentTone {
+  return (intent && INTENT_TONES[intent as IntentKey]) || INTENT_TONES.general
+}
+
+// ============================================================
+// 任务状态 → token
+// ============================================================
+// 语义分组(为什么这么分, 而不是"每个状态一个颜色"):
+//   成功   DONE            → 绿
+//   失败   FAILED          → 红
+//   封路   CANCELLED       → 中性灰(不是失败: "这条路被封了" ≠ "努力过没成")
+//   等待人 WAITING_APPROVAL→ 琥珀(需要人介入, 唯一会**卡住**的状态)
+//   进行中 EXECUTING/PLANNING/VERIFYING → 品牌色
+//   其余(待规划/已规划)    → 中性灰
+export const STATUS_TONES: Record<TaskStatus, string> = {
+  DONE: 'var(--success)',
+  FAILED: 'var(--danger)',
+  CANCELLED: 'var(--text-tertiary)',
+  WAITING_APPROVAL: 'var(--warning)',
+  EXECUTING: 'var(--brand-text)',
+  PLANNING: 'var(--brand-text)',
+  VERIFYING: 'var(--brand-text)',
+  PENDING: 'var(--text-tertiary)',
+  PLANNED: 'var(--text-tertiary)',
+}
+
+/** 未知状态兜底中性 (后端加了新状态而前端未跟进时, 不猜彩色) */
+export function statusTone(status: TaskStatus | string): string {
+  return STATUS_TONES[status as TaskStatus] ?? 'var(--text-tertiary)'
+}
+
+// ============================================================
+// 风险档 → token
+// ============================================================
+// 缺省走 tertiary: "未知风险"不该看起来很确定。
+export const RISK_TONES: Record<string, string> = {
+  READ: 'var(--text-tertiary)',
+  WRITE: 'var(--brand-text)',
+  EXTERNAL: 'var(--warning)',
+  DESTRUCTIVE: 'var(--danger)',
+}
+
+export function riskTone(risk: string | undefined | null): string {
+  return (risk && RISK_TONES[risk]) || 'var(--text-tertiary)'
+}
+
+// ============================================================
+// 动作结局 → token (动作账本的 status 列; 与任务状态是两个域)
+// ============================================================
+export const ACTION_TONES: Record<string, string> = {
+  EXECUTED: 'var(--success)',
+  FAILED: 'var(--danger)',
+  PENDING_APPROVAL: 'var(--warning)',
+  REJECTED: 'var(--text-tertiary)',
+  DENIED: 'var(--text-tertiary)',
+}
+
+export function actionTone(status: string | undefined | null): string {
+  return (status && ACTION_TONES[status]) || 'var(--text-tertiary)'
+}
+
+// ============================================================
+// 检索来源 → token (SourcesPanel 的来源标签)
+// ============================================================
+export const SOURCE_TONES: Record<string, string> = {
+  vector: 'var(--brand-text)',
+  doc: 'var(--brand-text)',
+  bm25: 'var(--warning)',
+  graph: 'var(--success)',
+  weknora: 'var(--accent-violet)',
+}
+
+/**
+ * 相关度分档 → token。>=0.6 高(绿) / >0 中(琥珀) / 无分中性。
+ * 替换 SourcesPanel 里 `<Tag color={score >= 0.6 ? 'green' : ...}>` 的 antd 预设。
+ */
+export function relevanceTone(score: number): string {
+  if (score >= 0.6) return 'var(--success)'
+  if (score > 0) return 'var(--warning)'
+  return 'var(--text-tertiary)'
+}
+
+// ============================================================
+// 文档导入状态 → token (DashboardView 文档概览 / DocumentManager 列表)
+// 与后端 documents.status 取值对齐: processing / ok / partial / error
+// ============================================================
+export const DOC_STATUS_TONES: Record<string, string> = {
+  ok: 'var(--success)',
+  processing: 'var(--brand-text)',
+  partial: 'var(--warning)',
+  error: 'var(--danger)',
+}
+
+export function docStatusTone(status: string | undefined | null): string {
+  return (status && DOC_STATUS_TONES[status]) || 'var(--text-tertiary)'
+}

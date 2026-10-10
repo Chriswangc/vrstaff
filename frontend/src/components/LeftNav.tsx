@@ -40,6 +40,7 @@ import { useAuthStore } from '../stores/auth'
 import { useWorkforceStore } from '../stores/workforce'
 import { useNavigationStore } from '../stores/navigation'
 import { EmployeeAvatar } from './EmployeeAvatar'
+import { BrandGlyph } from './BrandMark'
 import { VIEWS, GROUP_LABELS, SIDER_WIDTH, SIDER_COLLAPSED, canSee, type View } from '../views'
 
 const { Sider } = Layout
@@ -115,22 +116,13 @@ export default function LeftNav({
       >
         {!collapsed ? (
           <Space size={10}>
-            {/* V 字几何品牌标记: 单色描边, 与 token 体系同源 (不再用实心品牌色块) */}
-            <svg width="26" height="26" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <path
-                d="M8 7 L8 21 L14 16 L20 21 L20 7"
-                stroke="var(--brand-text)"
-                strokeWidth="2.4"
-                fill="none"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
+            {/* V 字品牌标记 — 唯一出处 BrandMark.tsx (原先这里有两份复制) */}
+            <BrandGlyph size={26} />
             <span
               style={{
                 fontFamily: 'var(--font-display)',
                 fontWeight: 600,
-                fontSize: 14,
+                fontSize: 'var(--text-md)',
                 color: 'var(--text-primary)',
                 letterSpacing: '-0.01em',
               }}
@@ -140,16 +132,7 @@ export default function LeftNav({
           </Space>
         ) : (
           <Tooltip title="VRstaff" placement="right">
-            <svg width="26" height="26" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <path
-                d="M8 7 L8 21 L14 16 L20 21 L20 7"
-                stroke="var(--brand-text)"
-                strokeWidth="2.4"
-                fill="none"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
+            <BrandGlyph size={26} />
           </Tooltip>
         )}
         <Button

@@ -30,4 +30,10 @@ export interface DomainView {
   suggestions: ProfileSuggestion[]
 }
 
-export const fetchProfile = () => request<DomainView>('/api/profile')
+// ⚠️ 这里**不能**写 '/api/profile': request() 已经在前面拼了 BASE_URL('/api'),
+//   写成带前缀的形式会得到 '/api/api/profile' → 404。
+//   症状极隐蔽: 空态欢迎语与快捷推荐词取不到, store 静默保持 null,
+//   界面只是"欢迎语没了", 控制台一条错误都没有 —— 而本文件顶部的注释
+//   恰好写着"取不到就是不显示(D6)", 于是这个 404 看起来像是**设计如此**。
+//   D6 说的是"不写本地兜底常量", 不是"接受接口 404"。
+export const fetchProfile = () => request<DomainView>('/profile')

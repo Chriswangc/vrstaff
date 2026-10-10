@@ -3,8 +3,9 @@
  */
 
 import { useState, useEffect, useMemo } from 'react'
-import { Table, Button, Modal, Input, Checkbox, Tag, App as AntApp, Tooltip, Space, Divider } from 'antd'
+import { Table, Button, Modal, Input, Checkbox, App as AntApp, Tooltip, Space, Divider } from 'antd'
 import { PlusOutlined, EditOutlined, DeleteOutlined } from '@ant-design/icons'
+import SemanticTag from './SemanticTag'
 import { listRoles, createRole, updateRole, deleteRole, listPermissions, type AdminRole, type AdminPermission } from '../api/admin'
 
 const CheckboxGroup = Checkbox.Group
@@ -77,7 +78,7 @@ export default function RoleManager() {
   }
 
   const columns = [
-    { title: '角色名', dataIndex: 'name', key: 'name', render: (name: string, r: AdminRole) => <Space>{name}{r.is_system && <Tag color="blue">系统</Tag>}</Space> },
+    { title: '角色名', dataIndex: 'name', key: 'name', render: (name: string, r: AdminRole) => <Space>{name}{r.is_system && <SemanticTag tone="var(--brand-text)">系统</SemanticTag>}</Space> },
     { title: '描述', dataIndex: 'description', key: 'description' },
     { title: '权限数', key: 'permCount', render: (_: any, r: AdminRole) => r.permissions.length },
     {
@@ -96,13 +97,13 @@ export default function RoleManager() {
     <div>
       {Object.entries(permissionGroups).map(([cat, perms]) => (
         <div key={cat} style={{ marginBottom: 16 }}>
-          <div style={{ marginBottom: 8, fontWeight: 600, fontSize: 13, color: 'var(--text-secondary)' }}>{cat}</div>
+          <div style={{ marginBottom: 8, fontWeight: 600, fontSize: 'var(--text-base)', color: 'var(--text-secondary)' }}>{cat}</div>
           <CheckboxGroup value={selected} onChange={onChange}>
             <Space direction="vertical" size={4}>
               {perms.map(p => (
                 <Checkbox key={p.id} value={p.id}>
-                  <span style={{ fontSize: 13 }}>{p.code}</span>
-                  <span style={{ color: 'var(--text-tertiary)', fontSize: 11, marginLeft: 8 }}>{p.description}</span>
+                  <span style={{ fontSize: 'var(--text-base)' }}>{p.code}</span>
+                  <span style={{ color: 'var(--text-tertiary)', fontSize: 'var(--text-xs)', marginLeft: 8 }}>{p.description}</span>
                 </Checkbox>
               ))}
             </Space>
@@ -113,7 +114,7 @@ export default function RoleManager() {
   )
 
   return (
-    <div style={{ padding: 24 }}>
+    <div style={{ padding: 'var(--space-6)' }}>
       <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <h3 style={{ margin: 0 }}>角色权限管理</h3>
         <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>创建角色</Button>
@@ -123,8 +124,8 @@ export default function RoleManager() {
       {/* 创建角色 Modal */}
       <Modal title="创建角色" open={createOpen} onCancel={() => setCreateOpen(false)} onOk={handleCreate} confirmLoading={creating} okText="创建" width={600}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div><div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 13 }}>角色名</div><Input value={createForm.name} onChange={e => setCreateForm({ ...createForm, name: e.target.value })} autoFocus /></div>
-          <div><div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 13 }}>描述</div><Input value={createForm.description} onChange={e => setCreateForm({ ...createForm, description: e.target.value })} /></div>
+          <div><div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>角色名</div><Input value={createForm.name} onChange={e => setCreateForm({ ...createForm, name: e.target.value })} autoFocus /></div>
+          <div><div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>描述</div><Input value={createForm.description} onChange={e => setCreateForm({ ...createForm, description: e.target.value })} /></div>
           <Divider style={{ margin: '4px 0' }} />
           {renderPermissionMatrix(createForm.permissionIds, ids => setCreateForm({ ...createForm, permissionIds: ids }))}
         </div>
@@ -134,11 +135,11 @@ export default function RoleManager() {
       <Modal title={editRole ? `编辑角色 — ${editRole.name}` : ''} open={!!editRole} onCancel={() => setEditRole(null)} onOk={handleSaveEdit} confirmLoading={saving} okText="保存" width={600}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div>
-            <div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 13 }}>角色名</div>
+            <div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>角色名</div>
             <Input value={editForm.name} onChange={e => setEditForm({ ...editForm, name: e.target.value })} disabled={editRole?.is_system} />
-            {editRole?.is_system && <span style={{ color: 'var(--text-tertiary)', fontSize: 11 }}>系统角色不可改名</span>}
+            {editRole?.is_system && <span style={{ color: 'var(--text-tertiary)', fontSize: 'var(--text-xs)' }}>系统角色不可改名</span>}
           </div>
-          <div><div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 13 }}>描述</div><Input value={editForm.description} onChange={e => setEditForm({ ...editForm, description: e.target.value })} disabled={editRole?.is_system} /></div>
+          <div><div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>描述</div><Input value={editForm.description} onChange={e => setEditForm({ ...editForm, description: e.target.value })} disabled={editRole?.is_system} /></div>
           <Divider style={{ margin: '4px 0' }} />
           {renderPermissionMatrix(editForm.permissionIds, ids => setEditForm({ ...editForm, permissionIds: ids }))}
         </div>

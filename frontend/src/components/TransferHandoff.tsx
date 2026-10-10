@@ -63,7 +63,7 @@ export function TransferHandoff({ transfer }: { transfer: TransferInfo }) {
       }}
     >
       {/* 头部: 转移动画 + 状态文案 */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginBottom: 'var(--space-2)' }}>
         <SwapOutlined style={{ color: connected ? 'var(--success)' : 'var(--warning)', fontSize: 16 }} />
         <Text strong style={{ fontSize: 14 }}>
           {connected ? '已转接至人工坐席' : '正在为您转接人工坐席'}

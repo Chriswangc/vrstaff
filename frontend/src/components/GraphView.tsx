@@ -13,73 +13,61 @@ import { Button, Drawer, Tag, Empty, App as AntApp } from 'antd'
 import { ReloadOutlined, AimOutlined } from '@ant-design/icons'
 import { Graph } from '@antv/g6'
 import { getGraph, getNodeDetail, type GraphData, type NodeDetail } from '../api/graph'
+import { cssToken } from './employeesTokens'
+// fallback 值的唯一出处 = tokens.gen (tokens.css 的投影), 不再手写第三份 hex
+import { tokens } from '../theme/tokens.gen'
+import { LABEL_NAMES } from './graphLabels'
 
 /**
- * 节点类型 → 填充色 + 文字色
+ * 节点类型 → 填充色 + 文字色。
  *
- * G6 canvas 不解析 CSS var(), 必须用 hex 字面量.
- * 色值取自 tokens.css 的 Zinc 调色板 + 语义色 (亮色主题下):
- *   --node-product: #DBEAFE  (蓝)
- *   --node-feature: #D1FAE5  (绿)
- *   --node-error-code: #FFE4E6 (红)
- *   --node-policy: #FEF3C7    (黄)
- *   --node-department: #EDE9FE (紫)
- *   --node-faq: #CFFAFE      (青)
- *   --node-document: #F4F4F5  (灰)
- *
- * 暗色主题通过 ThemeToggle 切换 fill (css var override)
+ * 值来自 tokens.css 的 --node-* token(暗色档), 经 cssToken 读取。
+ * 标签 → token 的对应关系:
+ *   Product/PricePlan → product · Feature → feature · ErrorCode → error-code
+ *   Policy → policy · Department → department · Restriction/FAQ → faq
+ *   Document → document
  */
-export const LABEL_COLORS: Record<string, string> = {
-  Product: '#DBEAFE',
-  Feature: '#D1FAE5',
-  ErrorCode: '#FFE4E6',
-  Policy: '#FEF3C7',
-  Department: '#EDE9FE',
-  Restriction: '#CFFAFE',
-  FAQ: '#CFFAFE',
-  PricePlan: '#DBEAFE',
-  Document: '#F4F4F5',
+const NODE_FILL_TOKEN: Record<string, string> = {
+  Product: '--node-product',
+  PricePlan: '--node-product',
+  Feature: '--node-feature',
+  ErrorCode: '--node-error-code',
+  Policy: '--node-policy',
+  Department: '--node-department',
+  Restriction: '--node-faq',
+  FAQ: '--node-faq',
+  Document: '--node-document',
 }
 
-export const LABEL_TEXT_COLORS: Record<string, string> = {
-  Product: '#1E40AF',
-  Feature: '#065F46',
-  ErrorCode: '#9F1239',
-  Policy: '#92400E',
-  Department: '#5B21B6',
-  Restriction: '#155E75',
-  FAQ: '#155E75',
-  PricePlan: '#1E40AF',
-  Document: '#18181B',
+const NODE_TEXT_TOKEN: Record<string, string> = {
+  Product: '--node-product-text',
+  PricePlan: '--node-product-text',
+  Feature: '--node-feature-text',
+  ErrorCode: '--node-error-code-text',
+  Policy: '--node-policy-text',
+  Department: '--node-department-text',
+  Restriction: '--node-faq-text',
+  FAQ: '--node-faq-text',
+  Document: '--node-document-text',
 }
 
-/** 暗色主题下节点填充 (Zinc-950 背景上的深色调) */
-export const LABEL_COLORS_DARK: Record<string, string> = {
-  Product: '#1E3A5F',
-  Feature: '#064E3B',
-  ErrorCode: '#881337',
-  Policy: '#78350F',
-  Department: '#4C1D95',
-  Restriction: '#155E75',
-  FAQ: '#155E75',
-  PricePlan: '#1E3A5F',
-  Document: '#27272A',
-}
+/** 节点填充色(暗色档; fallback 与 tokens.css 中的值一致, 取自 tokens.gen) */
+export const LABEL_COLORS: Record<string, string> = Object.fromEntries(
+  Object.entries(NODE_FILL_TOKEN).map(([label, token]) => [
+    label,
+    cssToken(token, token === '--node-document' ? tokens.nodeDocument : tokens.nodeProduct),
+  ])
+)
 
-export const LABEL_NAMES: Record<string, string> = {
-  Product: '内部系统',
-  Feature: '功能模块',
-  ErrorCode: '错误码',
-  Policy: '运维制度',
-  Department: '技术团队',
-  Restriction: '系统限制',
-  FAQ: '常见问题',
-  PricePlan: 'SLA 等级',
-  Document: '导入文档',
-}
+/** 节点文字色 */
+export const LABEL_TEXT_COLORS: Record<string, string> = Object.fromEntries(
+  Object.entries(NODE_TEXT_TOKEN).map(([label, token]) => [
+    label,
+    cssToken(token, token === '--node-document-text' ? tokens.nodeDocumentText : tokens.nodeProductText),
+  ])
+)
 
-/** 所有标签列表（App.tsx 侧栏图例用） */
-export const ALL_LABELS = Object.keys(LABEL_NAMES)
+// LABEL_NAMES 已拆到 ./graphLabels (见该文件头部注释: 拆它是为了让本组件能被懒加载)
 
 interface GraphViewProps {
   filter?: Set<string>
@@ -137,11 +125,10 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
           radius: (d: any) => (d?.data?.label === 'Document' ? 6 : 11),
           fill: (d: any) => {
             const label = d?.data?.label
-            const isDark = document.documentElement.dataset.theme === 'dark'
-            const map = isDark ? LABEL_COLORS_DARK : LABEL_COLORS
-            return map[label] || (isDark ? '#27272A' : '#F4F4F5')
+            // 暗色是唯一主题: 不再有 isDark 分支
+            return LABEL_COLORS[label] || cssToken('--node-document', tokens.nodeDocument)
           },
-          stroke: document.documentElement.dataset.theme === 'dark' ? '#3F3F46' : '#E4E4E7',
+          stroke: cssToken('--border-default', tokens.borderDefault),
           lineWidth: 1.5,
           labelText: (d: any) => {
             const name: string = d?.data?.name || ''
@@ -149,13 +136,16 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
           },
           labelPlacement: 'bottom',
           labelFontSize: 11,
-          labelFill: document.documentElement.dataset.theme === 'dark' ? '#FAFAFA' : '#18181B',
+          labelFill: cssToken('--text-primary', tokens.textPrimary),
           labelFontWeight: 500,
         },
       },
       edge: {
         style: {
-          stroke: (d: any) => (d?.data?.type === 'MENTIONS' ? '#f9a8d4' : '#D9D9D9'),
+          stroke: (d: any) =>
+            d?.data?.type === 'MENTIONS'
+              ? cssToken('--node-faq', tokens.nodeFaq)
+              : cssToken('--border-subtle', tokens.borderSubtle),
           strokeWidth: 1,
           endArrow: true,
           endArrowSize: 5,
@@ -312,8 +302,8 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
                   <div key={i} style={styles.neighborRow}>
                     <span style={{
                       width: 10, height: 10, borderRadius: '50%',
-                      background: LABEL_COLORS[nb.label] || '#F4F4F5',
-                      border: `1px solid ${LABEL_TEXT_COLORS[nb.label] || '#ccc'}`,
+                      background: LABEL_COLORS[nb.label] || cssToken('--node-document', tokens.nodeDocument),
+                      border: `1px solid ${LABEL_TEXT_COLORS[nb.label] || cssToken('--text-tertiary', tokens.textTertiary)}`,
                       flexShrink: 0,
                     }} />
                     <span style={{ fontWeight: 500 }}>{nb.name}</span>

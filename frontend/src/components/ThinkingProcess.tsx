@@ -38,7 +38,13 @@ import {
   ClockCircleOutlined,
   CloseCircleOutlined,
 } from '@ant-design/icons'
-import { Tag, Tooltip, Empty } from 'antd'
+import { Tooltip, Empty } from 'antd'
+import { ThoughtChain } from '@ant-design/x'
+// ThoughtChainItem 类型未从包根导出, 从模块路径取 (1.6.1)
+import type { ThoughtChainItem } from '@ant-design/x/es/thought-chain'
+import { EmployeeAvatar } from './EmployeeAvatar'
+import SemanticTag from './SemanticTag'
+import { INTENT_TONES, intentTone } from '../theme/semantic'
 
 // ============================================================
 // 类型定义(与后端 SSE step_type 对齐)
@@ -98,12 +104,24 @@ const GATE_LABELS: Record<string, string> = {
   block: '拦截',
 }
 
-const GATE_COLORS: Record<string, string> = {
-  include: 'green',
-  conflicting_evidence: 'gold',
-  drop: 'default',
-  unscored: 'default',
-  unavailable: 'default',
+/**
+ * 门控/护栏结果的语义色 (semantic.ts 的判定域色)。
+ * ⚠️ 原来这里是 antd 预设色名 ('green'/'gold'/'default') —— 预设为亮色调校,
+ *   且与 semantic.ts 的任务状态/风险档映射各说各话。现在统一走 token。
+ */
+const GATE_TONES: Record<string, string> = {
+  include: 'var(--success)',
+  conflicting_evidence: 'var(--warning)',
+  pass: 'var(--success)',
+  review: 'var(--warning)',
+  block: 'var(--danger)',
+  drop: 'var(--text-tertiary)',
+  unscored: 'var(--text-tertiary)',
+  unavailable: 'var(--text-tertiary)',
+}
+
+function gateTone(key: string | undefined): string {
+  return (key && GATE_TONES[key]) || 'var(--text-tertiary)'
 }
 
 /**
@@ -127,13 +145,20 @@ const INTENT_LABEL_FALLBACK: Record<string, string> = {
   general: '闲聊',
 }
 
-const INTENT_COLOR: Record<string, string> = {
-  knowledge: 'blue',
-  business: 'purple',
-  troubleshoot: 'orange',
-  claim: 'green',
-  transfer: 'red',
-  general: 'default',
+// 意图徽标的颜色映射已收口到 theme/semantic.ts 的 INTENT_TONES (经 intentTone()
+// 取值)。组件本地不再留第二份"意图 → 颜色"表 —— 那曾是同一意图在链路带与
+// 思考面板颜色不同的根因。
+
+/**
+ * a2a 派单卡的角色徽标兜底(与 INTENT_LABEL_FALLBACK 同一待遇: 只在后端
+ * 未下发时垫一下, 真相源是 DomainProfile 的 RoleSpec.badge)。键是**节点名**
+ * (supervisor step 的 data.decision), 不是意图 id。
+ */
+const NODE_BADGE_FALLBACK: Record<string, string> = {
+  knowledge_agent: '知',
+  business_agent: '业',
+  troubleshooting: '技',
+  claim_agent: '单',
 }
 
 const MODE_META: Record<ThinkingMode, { icon: React.ReactNode; label: string }> = {
@@ -191,23 +216,156 @@ function DetailRow({ k, v }: { k: string; v: React.ReactNode }) {
 /** 判定来源徽标 — 判定模型接管 vs 回落 DeepSeek */
 function SourceTag({ source }: { source: string }) {
   const isDecision = source === 'decision'
+  // ⭐ 不用 antd Tooltip: 5.22 之前 Tooltip 内部走 findDOMNode (React 18 deprecation),
+  //   改为 title 属性原生 hover 提示 —— 零运行时开销, 不依赖 Tooltip 的 RC 实现。
+  const tip = isDecision ? '判定模型 (System One) 高置信接管' : '回落到 DeepSeek 结构化分类'
   return (
-    <Tooltip title={isDecision ? '判定模型 (System One) 高置信接管' : '回落到 DeepSeek 结构化分类'}>
-      <Tag color={isDecision ? 'purple' : 'default'} style={{ marginLeft: 6, fontSize: 11 }}>
-        {isDecision ? 'Jev 判定' : 'DeepSeek'}
-      </Tag>
-    </Tooltip>
+    // violet = 判定模型的专属色相 (semantic.ts 的 --accent-violet 语义)
+    <SemanticTag
+      tone={isDecision ? 'var(--accent-violet)' : 'var(--text-tertiary)'}
+      style={{ marginLeft: 6, fontSize: 11 }}
+      title={tip}
+    >
+      {isDecision ? 'Jev 判定' : 'DeepSeek'}
+    </SemanticTag>
   )
+}
+
+// ============================================================
+// 派单/转交流动条 (动画样式在 tokens.css 的 .dispatch-*)
+// ============================================================
+// "谁把活交给了谁"的一眼可见: from 卡片 ─ 流动点 ─ to 卡片。
+// 员工分支的真实转交(名册员工, 带拟人头像)与通用对话的 a2a 派单
+// (抽象角色, 带角色徽标)共用同一条视觉语言 —— 但身份语义绝不混用:
+// 员工卡只渲染 step.data 里的名册身份, 角色卡只渲染 agent_label。
+
+function DispatchStrip({ from, to }: { from: React.ReactNode; to: React.ReactNode }) {
+  return (
+    <div className="dispatch-strip" data-testid="dispatch-strip">
+      <span className="dispatch-card">{from}</span>
+      <span className="dispatch-flow" aria-hidden="true">
+        <span />
+        <span />
+        <span />
+      </span>
+      <span className="dispatch-card dispatch-card-to" data-testid="dispatch-to">
+        {to}
+      </span>
+    </div>
+  )
+}
+
+/** 员工卡内容: 拟人头像 + 名册姓名 + 岗位 */
+function EmployeeChip({ data, size = 20 }: { data: Record<string, any>; size?: number }) {
+  const id = String(data.avatar || data.employee_id || '')
+  const name = String(data.display_name || data.employee_id || '')
+  return (
+    <>
+      <EmployeeAvatar employeeId={id} size={size} title={name} />
+      <b style={{ fontWeight: 600 }}>{name}</b>
+      {data.title ? (
+        <span style={{ color: COLORS.muted }}>{String(data.title)}</span>
+      ) : null}
+    </>
+  )
+}
+
+/** 在 index 之前找最近一个带员工身份的 step(转交条 from 侧的数据源) */
+function findPrevEmployee(steps: ThinkingStep[], index: number): Record<string, any> | null {
+  for (let i = index - 1; i >= 0; i--) {
+    const d = steps[i]?.data
+    if (d?.employee_id) return d
+  }
+  return null
 }
 
 /**
  * 每一步的专属详情。
  * ⭐ 这块是本次改造的重点: 原来只显示 label + desc(一个标签一行),
  *   现在把该环节的**决策依据**摊开 —— 意图的置信度与完整分布、
- *   a2a 的派单去向、检索门控的路由计数、安全层的护栏判定。
+ *   a2a 的派单去向(动画)、员工分支的名册真身与转交链、检索门控的
+ *   路由计数、安全层的护栏判定。
  */
-function StepDetail({ step }: { step: ThinkingStep }) {
+function StepDetail({
+  step,
+  steps,
+  index,
+}: {
+  step: ThinkingStep
+  steps: ThinkingStep[]
+  index: number
+}) {
   const d = step.data || {}
+
+  // ---- 员工派单: 意图识别 ─▶ 名册员工 (转交动画主舞台) ----
+  if (d.kind === 'dispatch') {
+    return (
+      <div style={detailBoxStyle}>
+        <DispatchStrip
+          from={<span style={{ color: 'var(--text-secondary)' }}>意图识别</span>}
+          to={<EmployeeChip data={d} />}
+        />
+      </div>
+    )
+  }
+
+  // ---- 员工受理: 名册真身卡 (头像 + 姓名 + 工作态) ----
+  if (d.kind === 'employee') {
+    return (
+      <div style={detailBoxStyle}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+          <EmployeeAvatar
+            employeeId={String(d.avatar || d.employee_id || '')}
+            size={28}
+            title={String(d.display_name || d.employee_id || '')}
+          />
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 'var(--text-sm)', fontWeight: 600, color: 'var(--text-primary)' }}>
+              {String(d.display_name || d.employee_id)}
+              {d.title ? (
+                <span style={{ color: COLORS.muted, fontWeight: 400, marginLeft: 6 }}>
+                  {String(d.title)}
+                </span>
+              ) : null}
+            </div>
+            <div style={{ fontSize: 'var(--text-xs)', color: COLORS.muted, marginTop: 2 }}>
+              {d.status === 'busy' ? '正在处理 · 工作中' : '受理处理中'}
+            </div>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  // ---- 员工转交: 员工A ─▶ 员工B; 被拒时如实显示"仍由原员工处理" ----
+  //  from 侧数据 = 转交步之前最近一个带员工身份的 step(派单/受理都行)。
+  //  被拒时 HandoffAgent 原样回写 current_employee → prev 与 to 相同,
+  //  此时不再画"A ─▶ A"的假动作, 改成单卡 + 原因。
+  if (d.kind === 'handoff') {
+    const prev = findPrevEmployee(steps, index)
+    const rejected = d.handoff_rejected_reason ? String(d.handoff_rejected_reason) : ''
+    if (rejected || !prev || prev.employee_id === d.employee_id) {
+      return (
+        <div style={detailBoxStyle}>
+          <div className="dispatch-strip">
+            <span className="dispatch-card">
+              <EmployeeChip data={d} />
+            </span>
+            {rejected ? (
+              <span style={{ fontSize: 'var(--text-xs)', color: COLORS.warning }}>
+                转交未成（{rejected}），仍由本岗位处理
+              </span>
+            ) : null}
+          </div>
+        </div>
+      )
+    }
+    return (
+      <div style={detailBoxStyle}>
+        <DispatchStrip from={<EmployeeChip data={prev} />} to={<EmployeeChip data={d} />} />
+      </div>
+    )
+  }
 
   // ---- 意图识别: 来源 + 置信度 + 6 类完整分布 ----
   if (step.step === 'intent_recognition') {
@@ -237,19 +395,46 @@ function StepDetail({ step }: { step: ThinkingStep }) {
     )
   }
 
-  // ---- a2a: 调度去向 + 判定式工具建议 ----
+  // ---- a2a: 调度去向(动画) + 判定式工具建议 ----
+  //  ⚠️ 通用对话的派单目标是抽象客服角色(知识管家/业务专家…, 来自
+  //    DomainProfile 的 agent_label), 不是员工名册里的数字员工 —— 两个
+  //    维度刻意正交。这里只做视觉升级(流动条), 不冒名员工。
   if (step.step === 'supervisor' && d.kind === 'a2a') {
     const ts = d.tool_suggestion || {}
+    const badge = NODE_BADGE_FALLBACK[String(d.decision || '')] || ''
     return (
       <div style={detailBoxStyle}>
-        <div style={a2aRowStyle}>
-          <Tag color="blue">{d.from_agent}</Tag>
-          <span style={{ color: COLORS.primary }}>───▶</span>
-          <Tag color="geekblue">{d.to_agent}</Tag>
-        </div>
+        <DispatchStrip
+          from={<span style={{ color: 'var(--text-secondary)' }}>智能调度</span>}
+          to={
+            <>
+              {badge && (
+                <span
+                  aria-hidden="true"
+                  style={{
+                    width: 16,
+                    height: 16,
+                    borderRadius: '50%',
+                    background: 'var(--brand-soft)',
+                    color: 'var(--brand-text)',
+                    fontSize: 10,
+                    fontWeight: 600,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  {badge}
+                </span>
+              )}
+              <b style={{ fontWeight: 600 }}>{String(d.to_agent)}</b>
+            </>
+          }
+        />
         {ts.tool && (
           <>
-            <DetailRow k="判定建议工具" v={<Tag color="purple">{ts.tool}</Tag>} />
+            <DetailRow k="判定建议工具" v={<SemanticTag tone="var(--accent-violet)">{ts.tool}</SemanticTag>} />
             {ts.arguments && Object.keys(ts.arguments).length > 0 && (
               <DetailRow
                 k="建议参数"
@@ -261,9 +446,12 @@ function StepDetail({ step }: { step: ThinkingStep }) {
               v={
                 <>
                   {Number(ts.confidence ?? 0).toFixed(2)}
-                  <Tag color={ts.trusted ? 'green' : 'orange'} style={{ marginLeft: 6, fontSize: 11 }}>
+                  <SemanticTag
+                    tone={ts.trusted ? 'var(--success)' : 'var(--warning)'}
+                    style={{ marginLeft: 6, fontSize: 11 }}
+                  >
                     {ts.trusted ? '可采信(仅建议)' : '低于门限'}
-                  </Tag>
+                  </SemanticTag>
                 </>
               }
             />
@@ -282,7 +470,7 @@ function StepDetail({ step }: { step: ThinkingStep }) {
         <div style={{ marginTop: 4 }}>
           <div style={detailKeyStyle}>判定段落门控</div>
           {Object.entries(g).map(([k, v]) => (
-            <DetailRow key={k} k={GATE_LABELS[k] || k} v={<Tag color={GATE_COLORS[k] || 'default'}>{String(v)}</Tag>} />
+            <DetailRow key={k} k={GATE_LABELS[k] || k} v={<SemanticTag tone={gateTone(k)}>{String(v)}</SemanticTag>} />
           ))}
         </div>
       </div>
@@ -298,9 +486,9 @@ function StepDetail({ step }: { step: ThinkingStep }) {
           k="合规规则"
           v={
             <span>
-              {d.disclaimer ? <Tag color="blue" style={{ marginRight: 4 }}>信息声明</Tag> : null}
-              {d.masked ? <Tag color="orange" style={{ marginRight: 4 }}>敏感脱敏</Tag> : null}
-              {d.transfer ? <Tag color="red" style={{ marginRight: 4 }}>建议转人工</Tag> : null}
+              {d.disclaimer ? <SemanticTag tone="var(--brand-text)" style={{ marginRight: 4 }}>信息声明</SemanticTag> : null}
+              {d.masked ? <SemanticTag tone="var(--warning)" style={{ marginRight: 4 }}>敏感脱敏</SemanticTag> : null}
+              {d.transfer ? <SemanticTag tone="var(--danger)" style={{ marginRight: 4 }}>建议转人工</SemanticTag> : null}
               {!d.disclaimer && !d.masked && !d.transfer ? '无命中' : null}
             </span>
           }
@@ -310,9 +498,7 @@ function StepDetail({ step }: { step: ThinkingStep }) {
             k="判定护栏"
             v={
               <>
-                <Tag color={gr.action === 'block' ? 'red' : gr.action === 'review' ? 'gold' : 'green'}>
-                  {GATE_LABELS[gr.action] || gr.action}
-                </Tag>
+                <SemanticTag tone={gateTone(gr.action)}>{GATE_LABELS[gr.action] || gr.action}</SemanticTag>
                 <span style={{ marginLeft: 6, color: 'var(--text-tertiary)', fontSize: 11 }}>
                   危害度 {Number(gr.severity ?? 0).toFixed(1)}{gr.available ? ' · 仅记录不阻断' : ' · 判定模型不可用'}
                 </span>
@@ -331,7 +517,7 @@ function StepDetail({ step }: { step: ThinkingStep }) {
         <DetailRow
           k="抽取实体"
           v={d.entities.map((e: string) => (
-            <Tag key={e} color="cyan" style={{ marginRight: 4 }}>{e}</Tag>
+            <SemanticTag key={e} tone="var(--accent-cyan)" style={{ marginRight: 4 }}>{e}</SemanticTag>
           ))}
         />
       </div>
@@ -339,6 +525,82 @@ function StepDetail({ step }: { step: ThinkingStep }) {
   }
 
   return null
+}
+
+// ============================================================
+// 模式 1: static — ThoughtChain 外壳 (D5, SPEC Phase 4-2)
+// ============================================================
+// thinkingSteps → ThoughtChainItem 映射:
+//   title       = 员工小头像(若有) + 标签 (单行, 由 ThoughtChain 省略保护)
+//   description = 描述 + 意图徽标 + 检索条数 (后端下发的 intent_label 优先)
+//   status      = 进行中 pending / 失败 error / 已完成 success
+//   content     = StepDetail 富内容原样嵌入 (ProbBar/DispatchStrip/员工卡/
+//                 检索门控/安全护栏), 零功能损失
+//
+// ⚠️ D5 兜底开关: ThoughtChain 的视觉 (间距/连接线/内容盒) 若与设计系统
+//   冲突且无法用 styles 校平, 置 false 退回自绘 StaticTimeline —— 一个
+//   布尔常量, 不阻塞其余 Phase。StaticTimeline 保留在下方。
+const USE_THOUGHT_CHAIN = true
+
+/** content-box 默认自带卡片底 + 边框, 与 StepDetail 自己的 detailBox 叠套;
+    校平成透明, 让 StepDetail 的样式做主。 */
+const CHAIN_CONTENT_STYLE: React.CSSProperties = {
+  padding: 0,
+  background: 'transparent',
+  border: 'none',
+  maxWidth: '100%',
+}
+
+function stepsToChainItems(
+  steps: ThinkingStep[],
+  isStreaming?: boolean,
+  thinkingNow?: ThinkingProcessProps['thinkingNow'],
+): ThoughtChainItem[] {
+  return steps.map((s, i) => {
+    const detail = StepDetail({ step: s, steps, index: i }) as React.ReactNode
+    // 进行中判定: reasoning 事件指向该步, 或是流式中的最后一步
+    const isPending =
+      thinkingNow?.step === s.step || (isStreaming && i === steps.length - 1)
+    return {
+      key: `${s.step}-${i}`,
+      title: (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          {/* 员工分支的名册真身: 行内小头像让"是谁在处理"在链路层面直接可见 */}
+          {s.data?.avatar && s.data?.display_name && (
+            <EmployeeAvatar
+              employeeId={String(s.data.avatar)}
+              size={16}
+              title={String(s.data.display_name)}
+            />
+          )}
+          {s.label}
+        </span>
+      ),
+      description: (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          {s.desc && <span style={stepDescStyle}>{s.desc}</span>}
+          {/* 意图徽标 — 文案优先用后端下发的 intent_label, 兜底才查本地表;
+              颜色统一走 semantic.ts 的 INTENT_TONES (与链路带同一出处) */}
+          {s.data?.intent && (
+            <SemanticTag tone={intentTone(s.data.intent).color} style={miniTagStyle}>
+              {s.data.intent_label || INTENT_LABEL_FALLBACK[s.data.intent] || s.data.intent}
+            </SemanticTag>
+          )}
+          {/* 检索条数 */}
+          {s.data?.result_count !== undefined && (
+            <SemanticTag
+              tone={s.data.result_count > 0 ? 'var(--success)' : 'var(--text-tertiary)'}
+              style={miniTagStyle}
+            >
+              {s.data.result_count} 条
+            </SemanticTag>
+          )}
+        </span>
+      ),
+      status: isPending ? 'pending' : s.status === 'failed' ? 'error' : 'success',
+      content: detail,
+    }
+  })
 }
 
 function StaticTimeline({ steps, isStreaming, thinkingNow }: ThinkingProcessProps) {
@@ -357,37 +619,71 @@ function StaticTimeline({ steps, isStreaming, thinkingNow }: ThinkingProcessProp
       </div>
     ) : null
   }
+  if (USE_THOUGHT_CHAIN) {
+    return (
+      <div style={containerStyle}>
+        <div style={headerStyle}>
+          思考过程 ({steps.length} 步)
+          {isStreaming && thinkingNow && (
+            <SemanticTag tone="var(--brand-text)" style={{ marginLeft: 'auto', fontSize: 11 }}>
+              正在 {thinkingNow.label}
+            </SemanticTag>
+          )}
+        </div>
+        {/* size="small": 思考详情是内嵌信息, 不是页面主角 */}
+        <ThoughtChain
+          items={stepsToChainItems(steps, isStreaming, thinkingNow)}
+          size="small"
+          styles={{ itemContent: CHAIN_CONTENT_STYLE }}
+        />
+      </div>
+    )
+  }
+  // ---------- 自绘 fallback (USE_THOUGHT_CHAIN=false 时启用) ----------
   return (
     <div style={containerStyle}>
       <div style={headerStyle}>
         思考过程 ({steps.length} 步)
         {isStreaming && thinkingNow && (
-          <Tag color="processing" style={{ marginLeft: 'auto', fontSize: 11 }}>
+          <SemanticTag tone="var(--brand-text)" style={{ marginLeft: 'auto', fontSize: 11 }}>
             正在 {thinkingNow.label}
-          </Tag>
+          </SemanticTag>
         )}
       </div>
       {steps.map((s, i) => {
-        const detail = StepDetail({ step: s }) as React.ReactNode
+        const detail = StepDetail({ step: s, steps, index: i }) as React.ReactNode
         return (
           <div key={i} style={stepBlockStyle}>
             <div style={stepRowStyle}>
               <span style={stepIndexStyle}>{i + 1}.</span>
               <StatusIcon status={s.status} />
+              {/* 员工分支的名册真身: 行内小头像让"是谁在处理"在时间线
+                  层面直接可见, 不必展开详情 */}
+              {s.data?.avatar && s.data?.display_name && (
+                <EmployeeAvatar
+                  employeeId={String(s.data.avatar)}
+                  size={20}
+                  title={String(s.data.display_name)}
+                />
+              )}
               <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{s.label}</span>
               {s.desc && <span style={stepDescStyle}>· {s.desc}</span>}
               {/* 意图徽标 — 合并前内联在 ChatWindow 里, 单一真相源后挪到这里。
-                  文案优先用后端下发的 intent_label, 兜底才查本地表。 */}
+                  文案优先用后端下发的 intent_label, 兜底才查本地表;
+                  颜色统一走 semantic.ts 的 INTENT_TONES (与链路带同一出处)。 */}
               {s.data?.intent && (
-                <Tag color={INTENT_COLOR[s.data.intent] || 'blue'} style={miniTagStyle}>
+                <SemanticTag tone={intentTone(s.data.intent).color} style={miniTagStyle}>
                   {s.data.intent_label || INTENT_LABEL_FALLBACK[s.data.intent] || s.data.intent}
-                </Tag>
+                </SemanticTag>
               )}
               {/* 检索条数 */}
               {s.data?.result_count !== undefined && (
-                <Tag color={s.data.result_count > 0 ? 'green' : 'default'} style={miniTagStyle}>
+                <SemanticTag
+                  tone={s.data.result_count > 0 ? 'var(--success)' : 'var(--text-tertiary)'}
+                  style={miniTagStyle}
+                >
                   {s.data.result_count} 条
-                </Tag>
+                </SemanticTag>
               )}
             </div>
             {detail}
@@ -411,14 +707,23 @@ function ReactLoop({ steps }: ThinkingProcessProps) {
       {steps.map((s, i) => (
         <div key={i} style={{ marginLeft: 12, padding: '6px 10px', borderLeft: `2px solid ${COLORS.primary}` }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <Tag color={s.status === 'failed' ? 'red' : s.status === 'running' ? 'gold' : 'blue'}>
+            {/* 演示模式: 逻辑/结构保持原样, 只有 Tag 色值随全站语义色收口迁移 */}
+            <SemanticTag
+              tone={
+                s.status === 'failed'
+                  ? 'var(--danger)'
+                  : s.status === 'running'
+                    ? 'var(--warning)'
+                    : 'var(--brand-text)'
+              }
+            >
               Iteration {i + 1}
-            </Tag>
+            </SemanticTag>
             <StatusIcon status={s.status} />
             <span style={{ fontWeight: 600 }}>{s.label}</span>
             {s.data?.tool_name && (
               <Tooltip title="工具调用">
-                <Tag color="purple">{s.data.tool_name}</Tag>
+                <SemanticTag tone="var(--accent-violet)">{s.data.tool_name}</SemanticTag>
               </Tooltip>
             )}
           </div>
@@ -449,7 +754,7 @@ function PlanSolveView({ steps }: ThinkingProcessProps) {
           <div style={subHeaderStyle}>计划</div>
           {planSteps.map((s, i) => (
             <div key={i} style={{ padding: '4px 0', display: 'flex', gap: 6, alignItems: 'center' }}>
-              <Tag color="blue">{i + 1}</Tag>
+              <SemanticTag tone="var(--brand-text)">{i + 1}</SemanticTag>
               <span>{s.label}</span>
             </div>
           ))}
@@ -486,7 +791,7 @@ function SelfReflectView({ steps }: ThinkingProcessProps) {
       </div>
       {drafts.map((s, i) => (
         <div key={i} style={{ padding: '6px 10px', borderLeft: `3px solid ${COLORS.primary}` }}>
-          <Tag color="purple">v{i + 1}</Tag>
+          <SemanticTag tone="var(--accent-violet)">v{i + 1}</SemanticTag>
           <span style={{ marginLeft: 6 }}>{s.label}</span>
         </div>
       ))}
@@ -507,12 +812,18 @@ function AgenticRAGView({ steps }: ThinkingProcessProps) {
       <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap', marginTop: 8 }}>
         {steps.map((s, i) => (
           <React.Fragment key={i}>
-            <Tag
-              color={s.status === 'failed' ? 'red' : s.status === 'running' ? 'gold' : 'blue'}
+            <SemanticTag
+              tone={
+                s.status === 'failed'
+                  ? 'var(--danger)'
+                  : s.status === 'running'
+                    ? 'var(--warning)'
+                    : 'var(--brand-text)'
+              }
               style={{ padding: '4px 8px', fontSize: 11 }}
             >
               {i + 1}. {s.label}
-            </Tag>
+            </SemanticTag>
             {i < steps.length - 1 && <span style={{ color: COLORS.primary }}>→</span>}
           </React.Fragment>
         ))}
@@ -539,7 +850,7 @@ function MultiAgentView({ steps }: ThinkingProcessProps) {
             {s.data?.sub_agents && (
               <div style={{ marginLeft: 24, marginTop: 4 }}>
                 {s.data.sub_agents.map((w: string, j: number) => (
-                  <Tag key={j} color="cyan" style={{ marginRight: 4 }}>{w}</Tag>
+                  <SemanticTag key={j} tone="var(--accent-cyan)" style={{ marginRight: 4 }}>{w}</SemanticTag>
                 ))}
               </div>
             )}
@@ -682,13 +993,6 @@ const probHintStyle: React.CSSProperties = {
   fontSize: 10,
   marginTop: 2,
   lineHeight: 1.4,
-}
-
-const a2aRowStyle: React.CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  gap: 6,
-  marginBottom: 4,
 }
 
 const streamingBoxStyle: React.CSSProperties = {
