@@ -409,3 +409,56 @@ Loading weights: 0%|          | 0/393 [00:00<?, ?it/s]                          
 > 上层接线也确认过：`permitted_doc_ids` 是**关键字必填**（漏传即 TypeError，
 > "忘记收紧"与"故意全量"在 diff 里一眼可辨），且向量路有**业务层二次校验**
 > （`graph_rag.py:264`），属于纵深防御。
+
+### 权限隔离的真实用户 E2E（比"过滤能命中"更重要）
+
+`test_confidential_doc_not_retrievable_by_viewer` 用**三个真实用户**验同
+一份 internal 文档：admin 搜得到 / editor 搜得到 / **viewer 搜不到**。
+
+为什么这条比"过滤能不能命中"更重要 —— 两个方向的故障后果完全不对称：
+
+| 方向 | 症状 | 用户感知 |
+|---|---|---|
+| 过滤命中失败（fail closed） | 谁都搜不到 | **可见的故障**，会有人报 |
+| 过滤放行（fail open） | 别人看到机密内容 | **完全无感**，没有人会报 |
+
+只有第二端值得用真实用户路径守住。而它恰好是纯函数测试最容易漏的——
+`check_document_permission` 返回 `False` 是绿的，能不能**真的**不落到
+向量结果里，只有走完「算白名单 → 下推 Milvus → 业务层二次校验」才有答案。
+
+**角色矩阵前提**（`app/rbac.py`）：viewer 只有 `doc:read:public`，
+editor 多一档 `internal`，admin 全有。
+
+> 实现说明：系统目前没有"改密级"的 API（`documents.py:94` 上传时固定
+> `public`），所以测试直接改 SQLite 把密级升到 `internal`。改的是 E2E 自己的
+> 临时库（conftest 注入 `SQLITE_PATH`），不碰生产。
+> 不这么做的后果是：只能写"viewer 能搜到"这种**证不了隔离**的正向断言——
+> 那是最容易假绿的形态。
+
+### ⚠️ 假阳性告警：跨进程测试里 `settings.XXX_PATH` 指向**另一个库**
+
+这条权限测试第一次跑红时报的是：
+`⚠️ viewer 搜到了 internal 文档 —— **权限泄漏**`。
+
+看起来是重大安全缺陷。真因是**测试自己改错了库**：
+
+```
+pytest 进程   : 读 backend/.env           → D:/vrstaff-data/sqlite/conversations.db  ← 生产库
+E2E 子进程    : conftest 注入 SQLITE_PATH → pytest 临时目录下的库
+```
+
+测试里 `sqlite3.connect(app.config.settings.SQLITE_PATH)` 改的是**生产库**，
+那里根本没有刚上传的文档 → UPDATE 没生效 → 后端看到的密级仍是 `public`
+→ viewer「有权看到」**完全正确** → 测试红了。
+
+**是前置条件守卫救的**：改完密级立刻回读断言
+`assert security_level == "internal"`，当场暴露"改的不是同一个库"。
+
+**修法**：改用真实 API `PUT /api/documents/{id}/permissions`，不碰数据库。
+
+**教训（两条，都可复用）**
+1. **跨进程测试绝不能用 `settings.XXX_PATH` 直连** —— 那读的是**本进程**的配置，
+   与被测子进程注入的值可能完全不同。要改数据就走**真实 API**。
+2. **前置条件断言不是"多余的严谨"** —— 它是区分「产品坏了」与「测试没造出场景」
+   的唯一手段。没有它，一个假阳性的安全告警会让人去改生产代码。
+   本项目已因"测试写生产库"吃过好几次亏（§21/§23），这是同一族问题的又一次。

@@ -322,3 +322,106 @@ def test_document_delete_actually_removes_its_chunks(admin_client, e2e_server):
     assert admin_client.get(f"/api/documents/{doc_id}").status_code == 404, (
         "删除后仍能查到文档记录(SQLite 侧没删干净)"
     )
+
+
+def test_confidential_doc_not_retrievable_by_viewer(admin_client, make_user, e2e_server):
+    """⭐⭐ 权限隔离: viewer 检索不到 internal 文档 —— 端到端真实用户路径。
+
+    这是 2026-10-10 那两个 metadata 过滤缺陷**最该守**的地方。
+    缺陷存在时, `doc_id in [白名单]` 这条 where 恒 0 行 —— 后果是
+    "什么都搜不到"(fail closed, 看着像功能坏了)。修好后这里要验的是
+    **反向**: 有权限的人能搜到, 没权限的人**真的搜不到**。
+
+    为什么这条比"过滤能不能命中"更重要:
+      · 过滤命中失败 → fail closed → 用户看到"搜不到"(可见的故障)
+      · 过滤放行      → fail open  → **别人能看到机密内容**(静默的泄漏)
+    后者才是必须用真实用户路径守住的那一端。
+
+    角色矩阵(rbac.py): viewer 只有 doc:read:public; editor 多一档 internal;
+    admin 全有。所以造一份 internal 文档, 断言:
+      admin 搜得到 / editor 搜得到 / **viewer 搜不到**
+    """
+    import uuid as _uuid
+
+    run_id = _uuid.uuid4().hex[:8]
+    content = _DOC_TEMPLATE.format(run_id=run_id)
+    filename = f"secret-{run_id}.md"
+
+    # admin 上传(上传时密级固定 public, 下面直接改库升到 internal)
+    resp = admin_client.post(
+        "/api/documents/upload",
+        files={"file": (filename, content.encode("utf-8"), "text/markdown")},
+    )
+    assert resp.status_code == 200, resp.text
+    doc_id = resp.json().get("doc_id")
+    assert doc_id
+
+    deadline = time.monotonic() + 600.0
+    item: dict = {}
+    while time.monotonic() < deadline:
+        item = admin_client.get(f"/api/documents/{doc_id}").json()
+        if item.get("status") in {"ok", "partial", "error"}:
+            break
+        time.sleep(3.0)
+    assert item.get("status") != "error", item
+    assert item.get("chunk_count", 0) > 0, item
+
+    # ⚠️ 用**真实 API** 改密级(PUT /api/documents/{id}/permissions),
+    #   不直接改 SQLite。
+    #
+    #   第一版这里是 `sqlite3.connect(app.config.settings.SQLITE_PATH)`,
+    #   结果改的是**生产库**(D:/vrstaff-data/...) —— pytest 进程读 .env,
+    #   而 E2E 子进程读的是 conftest 注入的临时库。两个进程两个库, 于是
+    #   UPDATE 落在生产库(且那里没有这条文档), 后端根本没被改到, 密级仍是
+    #   public → viewer "有权看到"完全正确 → 测试红了。
+    #
+    #   ⭐ 那次红是**测试自己的问题**, 不是权限泄漏。上面那句"改完立刻回读
+    #   断言"的前置守卫把它挡下来了 —— 否则就会去"修"一个不存在的安全缺陷,
+    #   而本项目已经因为"测试写生产库"吃过好几次亏(AGENTS.md §21/§23)。
+    resp = admin_client.put(
+        f"/api/documents/{doc_id}/permissions",
+        json={"security_level": "internal"},
+    )
+    assert resp.status_code == 200, f"改密级失败: {resp.status_code} {resp.text}"
+    # 回读确认真的生效(不是"以为改成功了" —— 前两次红都是这个环节)
+    after_perm = admin_client.get(f"/api/documents/{doc_id}").json()
+    assert after_perm.get("security_level") == "internal", (
+        f"密级未生效: {after_perm.get('security_level')!r} —— "
+        f"测试前置条件没造出来, 此时 viewer 能看到是**正确**行为"
+    )
+
+    def can_see(client) -> bool:
+        """该用户检索时, sources 里是否出现这份文档。"""
+        conv = f"perm_{run_id}_{_uuid.uuid4().hex[:6]}"
+        events = client.sse(
+            "/api/chat",
+            {
+                "message": f"请查阅知识库: 故障代号 ZQ{run_id}-7731 的处理办法?",
+                "conversation_id": conv,
+            },
+        )
+        titles = [
+            s.get("title") or ""
+            for ev in events
+            if ev.get("type") == "sources"
+            for s in (ev.get("sources") or [])
+        ]
+        return any(run_id in t for t in titles)
+
+    assert can_see(admin_client), (
+        f"admin(admin 有全部密级权限) 都搜不到 internal 文档 {doc_id} —— "
+        f"过滤条件本身失效(白名单推给了 Milvus 但没匹配上)"
+    )
+
+    editor, _info = make_user("role_editor")
+    assert can_see(editor), (
+        "editor 有 doc:read:internal 却搜不到 —— 过滤比该有的更严(fail closed), "
+        "属功能故障但不是泄漏"
+    )
+
+    viewer, _vinfo = make_user("role_viewer")
+    leaked = can_see(viewer)
+    assert not leaked, (
+        f"⚠️⚠️ viewer 搜到了 internal 文档 {doc_id} —— **权限泄漏**。"
+        f"sources 里出现了本次上传的文档。viewer 角色只有 doc:read:public。"
+    )
