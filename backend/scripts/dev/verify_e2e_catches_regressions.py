@@ -199,6 +199,15 @@ def main() -> int:
             r"\1permitted_doc_ids=None,  # 变异: 恒传 None = 关闭权限过滤",
             ["tests/test_graph_permission_bypass.py"],
         ),
+        (
+            "BM25 重建守卫（去掉\"读回 0 条就中止\"防线）",
+            # 防线 1: 读回 0 条时**中止并保留原索引**。去掉它 = 用空索引覆盖
+            # 已有索引 → 关键词检索(错误码/工单号)彻底失效且不报错。
+            BACKEND_ROOT / "app" / "ingestion" / "ingest.py",
+            r"^(\s+)if not entries:",
+            r"\1if False:  # 变异: 去掉\"读回 0 条就中止\"的防线",
+            ["tests/test_ingest_bm25_rebuild_guard.py"],
+        ),
     ]
 
     # ── 冗余断言分析(参考): 剥掉单条断言后整条是否仍绿 ────────────
