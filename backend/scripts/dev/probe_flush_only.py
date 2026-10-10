@@ -49,7 +49,21 @@ def main() -> int:
     vecs = [np.random.rand(dim).tolist() for _ in range(n)]
 
     t0 = time.perf_counter()
-    collection.insert([ids, docs, vecs])
+    # ⚠️ 必须用**行式** list[dict](ORM Collection.insert 的形态), 且必须**带上
+    #   每一列**: 集合是 store._get_or_create_collection 建的, schema 含
+    #   meta_str 这一列且**非 nullable**, 漏写会被拒
+    #   (Insert missed an field `meta_str` ...)。
+    #   列式 [ids, docs, vecs] 曾经可用, 但只要加上动态列就会被拒
+    #   (expect N list, got N+1) —— 同一个坑在 add_documents 里踩过一次。
+    collection.insert([
+        {
+            "id": ids[i],
+            "document": docs[i],
+            "embedding": vecs[i],
+            "meta_str": "{}",
+        }
+        for i in range(n)
+    ])
     t_insert = time.perf_counter() - t0
 
     t0 = time.perf_counter()

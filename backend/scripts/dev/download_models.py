@@ -3,6 +3,19 @@
 模块名: download_models.py
 作用: 从 ModelScope 下载 bge-m3 和 bge-reranker-v2-m3 到本地 models/ 目录
 
+⛔ 本文件是**重复副本, 请删除**。
+   真正被执行的那份是 `backend/scripts/download_models.py`（`start.sh:239`
+   调用的就是它），内容与本文件**逐字节相同**（忽略空白差异）。
+
+   历史成因: AGENTS.md 的"手动下载"示例曾经指向 `scripts/dev/` 这条路径,
+   于是有人复制了一份过去, 两边各改各的。AGENTS.md 现已统一指向
+   `scripts/download_models.py`, 本文件再无任何调用方
+   （`grep scripts/dev/download_models` 在 tests/ 与 scripts/ 里均为 0 命中）。
+
+   保留原因: 执行环境缺少可回收删除器(mavis-trash 不可用), 无法物理删除。
+   **不要修改本文件** —— 改 `scripts/download_models.py` 才是有效的。
+================================================================
+
 使用方式（在 backend 目录下）:
     python scripts/download_models.py
 

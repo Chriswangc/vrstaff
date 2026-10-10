@@ -60,7 +60,17 @@ def main() -> int:
     #    而我需要知道 flush 单独占多少(它可能是瓶颈也可能不是)。
     collection = store._get_or_create_collection(col)
     t0 = time.perf_counter()
-    collection.insert([ids, chunks, embeddings, [str(m) for m in metas]])
+    # ⚠️ 行式 list[dict](ORM Collection.insert 的形态)。列式 + 动态列会被拒:
+    #   DataNotMatchException: expect N list, got N+1。
+    collection.insert([
+        {
+            "id": ids[i],
+            "document": chunks[i],
+            "embedding": embeddings[i],
+            "meta_str": str(metas[i]),
+        }
+        for i in range(len(ids))
+    ])
     t_insert = time.perf_counter() - t0
     print(f"[probe] ③ Milvus insert({len(ids)} 块) = {t_insert:.2f}s")
 

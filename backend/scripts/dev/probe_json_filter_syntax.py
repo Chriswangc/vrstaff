@@ -71,12 +71,12 @@ def main() -> int:
 
     # ── 候选语法: 逐个真跑 ────────────────────────────────────────
     candidates = [
-        ('meta_str == "%s"' % meta_str, "直接整串等值"),
-        ('meta_str like "%%%s%%"' % marker, "VARCHAR like 子串"),
-        ('json_contains(meta_str, "%s")' % marker, "json_contains(旧函数)"),
-        ('with_json(meta_str, "$.doc_id") == "%s"' % marker, "with_json 路径取值"),
-        ('meta_str["doc_id"] == "%s"' % marker, "下标取值"),
-        ('json_extract(meta_str, "$.doc_id") == "%s"' % marker, "json_extract 路径"),
+        (f'meta_str == "{meta_str}"', "直接整串等值"),
+        (f'meta_str like "%{marker}%"', "VARCHAR like 子串"),
+        (f'json_contains(meta_str, "{marker}")', "json_contains(旧函数)"),
+        (f'with_json(meta_str, "$.doc_id") == "{marker}"', "with_json 路径取值"),
+        (f'meta_str["doc_id"] == "{marker}"', "下标取值"),
+        (f'json_extract(meta_str, "$.doc_id") == "{marker}"', "json_extract 路径"),
     ]
 
     winners = []

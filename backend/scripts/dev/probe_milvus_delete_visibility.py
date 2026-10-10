@@ -31,7 +31,6 @@ def main() -> int:
     from app.retrieval import chroma_store as cs
     from pymilvus import MilvusClient
 
-    dim = cs._EMBED_DIM
     run_id = uuid.uuid4().hex[:8]
     col = f"probe_del_{run_id}"
     n = 5
