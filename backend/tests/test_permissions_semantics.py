@@ -121,6 +121,188 @@ def test_whitelist_is_forwarded_unchanged(module_path, symbol):
 
 
 # ============================================================
+# T2b: 新增 Agent 必须登记进这份清单（防"第五个漏网"）
+# ============================================================
+
+def test_every_agent_forwarding_permitted_doc_ids_is_registered():
+    """⭐ 守卫最容易的漏网方式: **清单本身过期**。
+
+    上面两个用例只验"清单里的 4 个 Agent 是对的"。但如果将来新增第 5 个
+    Agent、它也把 `state.get("permitted_doc_ids") or None` 传给检索 ——
+    它**不在 AGENT_MODULES 里**, 于是所有用例照样全绿, 而越权漏洞已经
+    存在。这是本项目反复出现的形态: **清单/白名单过期 = 守卫静默失效**。
+
+    所以这里做**反向覆盖**: 全量扫 app/agents/, 找出所有转发
+    permitted_doc_ids 的模块, 逐个断言它在清单里。
+    新增 Agent 而忘了登记 → 这里立刻红, 且指名道姓。
+    """
+    import ast
+    from pathlib import Path
+
+    agents_dir = Path(__file__).resolve().parent.parent / "app" / "agents"
+    declared = {m for m, _ in AGENT_MODULES}
+    # ⭐ 已单独验过三态、只是**结构不同**(闭包注入/无 state)的两处:
+    #   见 T2c。它们不在 AGENT_MODULES 是因为 `_run_agent` 套不上,
+    #   不代表没被守住 —— 把它们列进"已覆盖"以免误报。
+    covered_elsewhere = {"app.agents.diagnostic_tools", "app.agents.employees"}
+
+    unregistered = []
+    for path in sorted(agents_dir.glob("*.py")):
+        raw = path.read_text(encoding="utf-8")
+        if "permitted_doc_ids" not in raw:
+            continue
+        try:
+            tree = ast.parse(raw)
+        except SyntaxError:
+            continue
+        # 只看"真的把它传给检索"的位置: 调用函数的实参里出现该变量
+        forwards = False
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            arg_src = ast.get_source_segment(raw, node) or ""
+            if "permitted_doc_ids" in arg_src and (
+                "grounded_retrieve" in arg_src or "hybrid_retrieve" in arg_src
+                or "rag_" in arg_src
+            ):
+                forwards = True
+                break
+        if not forwards:
+            continue
+        module_path = f"app.agents.{path.stem}"
+        if module_path not in declared and module_path not in covered_elsewhere:
+            unregistered.append(module_path)
+
+    assert not unregistered, (
+        "这些模块把 permitted_doc_ids 转发给了检索, 但**不在 AGENT_MODULES "
+        "清单里** → 上面两个三态用例验不到它们, 等于新增了一条越权通道:\n  "
+        + "\n  ".join(unregistered)
+        + "\n请把它加进 AGENT_MODULES 并补跑三态断言。"
+    )
+
+
+# ============================================================
+# T2c: 闭包/工具层转发者（结构不同, 单独验）
+# ============================================================
+
+def test_diagnostic_tools_forwards_scope_without_coercion():
+    """`diagnostic_tools._kb_search` 的 permitted_doc_ids 由**闭包注入**, 不是参数。
+
+    它与上面 4 个 Agent 结构不同(工具层拿不到 state, 靠 registry 闭包传 scope),
+    所以不能套用 `_run_agent`。但三态纪律**同样适用**, 而且这里更关键 ——
+    模块注释写着"漏传曾经真的发生过: 零权限用户因此拿到全量语料, 且结果被
+    逐字拼进用户可见答案(不经 LLM)"。即绕过 LLM 的直出通道。
+
+    ⚠️ 必须 patch **`app.retrieval.graph_rag.hybrid_retrieve`** 而不是
+       模块自己的属性: `_kb_search` 是在**函数体内** import 的
+       (`from app.retrieval.graph_rag import hybrid_retrieve`), 调用时从
+       源头取。patch `dt.hybrid_retrieve` 根本不存在这个属性, patch 到了也
+       打不到 —— 实测症状是"没走检索层" + 日志里冒出真实的
+       `Tool 'search' failed: Unknown tool`(真链路被跑起来了)。
+    """
+    from unittest.mock import patch
+
+    from app.agents import diagnostic_tools as dt
+    from app.retrieval import graph_rag
+
+    captured = {}
+
+    def _spy(*args, **kwargs):
+        captured.update(kwargs)
+        return {"merged": []}
+
+    with patch.object(graph_rag, "hybrid_retrieve", _spy):
+        out = dt._kb_search("ERP-5001 报错怎么办", [])
+
+    assert "permitted_doc_ids" in captured, (
+        f"_kb_search 没把 permitted_doc_ids 传给检索层(输出: {out!r})"
+    )
+    assert captured["permitted_doc_ids"] == [], (
+        f"diagnostic_tools 把零权限空列表改写成了 "
+        f"{captured['permitted_doc_ids']!r} —— 等于给零权限用户开全库检索"
+    )
+
+
+def test_employees_forwards_scope_without_coercion():
+    """`employees` 的 BaseEmployeeAgent 用 `state.get("permitted_doc_ids")` ——
+    注意是 `.get()` 而**不是** `or None`, 所以 `[]` 会原样传下去。
+
+    这正是 S2 缺陷的原始形态(`or None` 会把 `[]` 改写成 None = 关闭过滤)。
+    员工节点是 2026-10-03 之后新增的路径, 必须单独守住。
+    """
+    from app.agents import employees as emp
+
+    src = (emp.__file__ or "")
+    with open(src, encoding="utf-8") as f:
+        code = f.read()
+
+    # 直接查源码形态: 出现 `permitted_doc_ids=state.get(...) or None` 就是缺陷
+    offending = [
+        line.strip()
+        for line in code.splitlines()
+        if "permitted_doc_ids" in line and " or None" in line
+    ]
+    assert not offending, (
+        "employees.py 里 permitted_doc_ids 又被 `or None` 改写了(会关掉权限过滤):\n  "
+        + "\n  ".join(offending)
+    )
+
+
+class _FakeNoToolLLM:
+    """永不请求工具的假 LLM —— 员工节点带 task_id 会进工具循环直接打真供应商,
+    而本用例只关心"参数有没有被 `or None` 改写", 不该依赖付费配额。"""
+
+    class _Resp:
+        content = "（替身）"
+        tool_calls: list = []
+
+    def bind_tools(self, tools):  # noqa: ARG002
+        return self
+
+    def invoke(self, messages):  # noqa: ARG002
+        return self._Resp()
+
+
+def test_employees_behaviorally_forwards_empty_scope():
+    """行为验证: 真跑一次员工节点, 确认 `[]` **原样**到达检索层。
+
+    与上面那条源码形态检查互补: 那条抓"就这么写", 这条抓"实际传了什么"。
+    少任何一条都会留盲区 —— 前者对写法变形敏感, 后者对重构敏感。
+    """
+    import importlib
+    import uuid as _uuid
+    from unittest.mock import patch
+
+    mod = importlib.import_module("app.agents.employees")
+    captured: dict = {}
+
+    def _spy(*args, **kwargs):
+        captured.update(kwargs)
+        return {"is_high_risk": True, "context_text": "", "merged": [], "doc_results": []}
+
+    with (
+        patch.object(mod, "grounded_retrieve", _spy),
+        patch("app.utils.llm.get_llm", lambda *a, **k: _FakeNoToolLLM()),
+    ):
+        agent = mod.ItSupportEmployee()
+        agent._answer = lambda q, c: "答复"  # type: ignore[method-assign]
+        agent({
+            "messages": [],
+            "task_id": f"task_{_uuid.uuid4().hex[:8]}",
+            "current_employee": "it_support",
+            "permitted_doc_ids": [],
+            "user_id": "u_zero",
+            "user_roles": ["viewer"],
+        })
+
+    assert "permitted_doc_ids" in captured, "员工节点没调用检索层 —— 测试没打在真实路径上"
+    assert captured["permitted_doc_ids"] == [], (
+        f"employees 把零权限空列表改写成了 {captured['permitted_doc_ids']!r} —— "
+        f"等于给零权限用户打开全库检索"
+    )
+
+
+# ============================================================
 # T3/T4: 三态在检索层的**实际行为**（证明这个区分是有后果的）
 # ============================================================
 
