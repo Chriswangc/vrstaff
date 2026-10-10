@@ -363,3 +363,49 @@ Loading weights: 0%|          | 0/393 [00:00<?, ?it/s]                          
 **代价**：存储形态变了 → 需要**重建集合 + 重新 seed**，且是跨模块改动（写入侧 `add_documents` + 过滤侧 `_to_milvus_filter`）。这不是一行两行的小修，**需要人工决策后再动**。
 
 > 教训复用：`like` 子串"能用"不等于"该用" —— 一个会误命中的过滤器比没有过滤器更危险，因为它看起来在工作。
+
+#### 已修复：metadata 改为独立动态列（2026-10-10）
+
+**修法**：`add_documents` 同时写两份 ——
+1. **独立动态列**（`doc_id` / `team_id` / `author_id` / `security_level` / `doc_status` / `is_public`）→ 借 `enable_dynamic_field` 成为**可过滤的真实列**
+2. `meta_str`（整个 dict 的 JSON 串）→ **保留**，向后兼容既有读取方
+
+**两个踩坑点**
+
+- **ORM 与 MilvusClient 的 API 不能混用**：写成列式 `insert([ids, docs, embs, strs, {col: [...]}])` 会被拒 —— `DataNotMatchException: expect 4 list, got 5`。那个 `{列名: [值]}` 的 dict 形态是 **`MilvusClient.insert`** 的 API，而本模块用的是 ORM 的 `Collection.insert`，它要 **`list[dict]` 行式**。
+- **`bool` 两侧必须一致**：Milvus 动态字段对 Python `bool` 支持不稳，写入侧转 `0/1`；`_to_milvus_filter` 生成表达式时也必须输出 `0/1`（写 `field == True` 表达式能解析但**永不匹配** —— 又一个"看起来在过滤、实际全放行"的静默失效）。
+
+**验证（真 Milvus，4/4 通过）**
+
+```
+✅ 等值过滤 doc_id == "..."        -> 2 行（此前恒 0 行）
+✅ bool 过滤  is_public == 0       -> 1 行
+✅ $in 列表过滤                     -> 1 行
+✅ delete_by_where 删 2 块, 目标可见 0 行
+```
+
+**顺带修的同族缺陷**：`delete_by_where` 之后没 `flush()`。后果比写入不可见更敏感 —— 删文档是权限撤销的一部分，删除不可见 = **已撤销的权限还能继续检索到数据**。
+
+> ⚠️ **判据陷阱**：`get_collection_stats().row_count` 在删除后**不降**（Milvus 统计滞后），但目标数据其实立刻查不到了。用 `row_count` 当判据会去"修"一个不存在的问题 —— 正确判据是**目标 doc 还查不查得到**（见 `probe_delete_effect.py`）。
+
+### 修好过滤之后：确认它是 **fail closed** 而不是 fail open
+
+"过滤恒 0 行"修好之后，有一个**必须回答**的问题：条件匹配不到任何行时，
+检索层是返回空（安全），还是**静默忽略条件、返回全部**（危险）？
+
+实测（`probe_search_filter_bypass.py`，真 Milvus）：
+
+    匹配到的 where                        -> 3 命中
+    匹配不到任何行的 where(不存在的 doc_id) -> 0 命中    ← fail closed ✅
+    不带 where                            -> 3 命中（对照）
+
+**为什么值得单独验**：`fail open` 是「看起来在工作、实际全放行」的静默失效里
+**最危险的一种** —— 检索照常返回内容、界面照常显示、没有任何报错，用户完全
+无感。而 `fail closed` 至少表现为"搜不到东西"，看得见。
+
+判据要用**必然匹配 0 行**的条件（拿一个不存在的 doc_id），而不是"条件为空"
+—— 后者常被下游当成"不过滤"走另一条分支，测不到 fail open。
+
+> 上层接线也确认过：`permitted_doc_ids` 是**关键字必填**（漏传即 TypeError，
+> "忘记收紧"与"故意全量"在 diff 里一眼可辨），且向量路有**业务层二次校验**
+> （`graph_rag.py:264`），属于纵深防御。

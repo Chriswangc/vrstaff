@@ -250,3 +250,75 @@ def test_upload_rejects_unsupported_type(admin_client):
     )
     assert resp.status_code == 400, f"不支持的类型应 400, 实得 {resp.status_code}"
     assert "不支持的文件类型" in resp.text, resp.text
+
+
+def test_document_delete_actually_removes_its_chunks(admin_client, e2e_server):
+    """⭐ 删除必须**真的删掉**向量块, 而不是只删 SQLite 记录。
+
+    2026-10-10 修掉的两个缺陷都会让这条红:
+      · `delete_by_where` 的 where 条件恒 0 行(metadata 存 JSON 串) → 孤儿块
+      · delete 之后没 flush → 删除不推进可见性
+    症状都是"文档明明删了却还能搜到, 且没有任何报错"
+    (ingest.py 的注释其实早就预警过这句)。
+
+    断言方式**不看 row_count**: 实测删除后 row_count 不降(Milvus 统计滞后),
+    但目标数据立刻查不到 —— 用错指标会去"修"一个不存在的问题。
+    这里直接查 Milvus: 该 doc_id 的 chunk 还剩几行。
+    """
+    import uuid as _uuid
+
+    from pymilvus import MilvusClient
+
+    run_id = _uuid.uuid4().hex[:8]
+    content = _DOC_TEMPLATE.format(run_id=run_id)
+    filename = f"del-probe-{run_id}.md"
+
+    resp = admin_client.post(
+        "/api/documents/upload",
+        files={"file": (filename, content.encode("utf-8"), "text/markdown")},
+    )
+    assert resp.status_code == 200, resp.text
+    doc_id = resp.json().get("doc_id")
+    assert doc_id
+
+    # 等摄取到终态
+    deadline = time.monotonic() + 600.0
+    item: dict = {}
+    while time.monotonic() < deadline:
+        item = admin_client.get(f"/api/documents/{doc_id}").json()
+        if item.get("status") in {"ok", "partial", "error"}:
+            break
+        time.sleep(3.0)
+    assert item.get("status") != "error", item
+    assert item.get("chunk_count", 0) > 0, f"未产出分块, 无从验证删除: {item}"
+
+    # 直接查 Milvus: 删除前该 doc 有几行
+    client = MilvusClient(uri=f"http://{os.getenv('MILVUS_HOST', 'localhost')}:19530")
+    expr = f'doc_id == "{doc_id}"'
+
+    def chunks_left() -> int:
+        try:
+            return len(client.query("documents", filter=expr, output_fields=["id"], limit=50))
+        except Exception:  # noqa: BLE001
+            return -1
+
+    before = chunks_left()
+    assert before > 0, (
+        f"摄取完成后 Milvus 里查不到 {doc_id} 的任何 chunk —— "
+        f"说明写入侧的动态列没生效(上传时也该红)"
+    )
+
+    # 走真实删除 API
+    resp = admin_client.delete(f"/api/documents/{doc_id}")
+    assert resp.status_code == 200, f"删除失败: {resp.status_code} {resp.text}"
+
+    after = chunks_left()
+    assert after == 0, (
+        f"删除后 Milvus 里还剩 {after} 个 chunk —— 孤儿块(文档删了却仍能搜到)。"
+        f"删除前 {before} 行。doc_id={doc_id}"
+    )
+
+    # SQLite 侧也不该再有这条记录
+    assert admin_client.get(f"/api/documents/{doc_id}").status_code == 404, (
+        "删除后仍能查到文档记录(SQLite 侧没删干净)"
+    )
