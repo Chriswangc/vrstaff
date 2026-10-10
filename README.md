@@ -57,7 +57,7 @@ VRstaff 是一个面向 **2026 企业级 Agent + RAG** 的学习与面试准备�
 - ✅ **5 层渐进课程**(L0 工业基线 → L5 结构化判定,TDD 严格实施,每个 demo 都有测试)
 - ✅ **可执行的完整性门禁**(`make demos` 校验 demo ↔ 测试配对、`make audit-docs` 校验注释规范,两者均为 CI 硬门禁)
 - ✅ **可执行的架构守卫**(`tests/actions/test_bypass_guard.py` AST 扫描:任何绕过动作总线直连 MCP 传输层的位置即红)
-- ✅ **可直接写简历 / 上面试**(1927 条后端测试 + 235 条前端测试 + 48 条意图黄金集 + 9 条任务黄金集)
+- ✅ **可直接写简历 / 上面试**(后端 1787 条 + 前端 281 条 + E2E 四档共 50 条 + 意图黄金集 48 条 + 任务黄金集 9 条)
 
 ---
 
@@ -123,6 +123,35 @@ npm run dev
 
 ### 运行测试
 
+#### 四档 E2E 体系（选档位前先看这张表）
+
+| 档位 | 命令 | 需要什么 | 覆盖什么 | CI |
+|---|---|---|---|---|
+| **进程内** | `make test-safe` | 无 | 单元 / 集成 / 守卫（1900+） | ✅ |
+| **真实进程** | `make test-e2e`<br>`make test-e2e-offline` | 无（假 LLM） | API · SSE · 状态机 · **审批闭环** · 队列巡检 | ✅ 跑 offline |
+| **浏览器级** | `make test-browser-e2e` | Node | 组件树与**渲染后**才可见的东西 | ✅ |
+| **全真链路** | `make test-e2e-full` | Docker + 真模型 | Milvus / Neo4j 在环的摄取→召回→权限隔离 | ❌ 只跑本机 |
+
+四档**互补而非替代** —— 本项目最典型的形态就是"某一层全绿、另一层断裂"：
+API 层返回的 `duties` 是对的、纯函数也测对了，但用户在工作台看到的仍是错的那段文字。
+
+```bash
+# 最快的一档（不需要 key / Docker / 浏览器）
+make test-e2e-offline     # 39 条, 约 5 分钟
+
+# 浏览器级（首次需 npx playwright install chromium）
+make test-browser-e2e     # 6 条, 约 35 秒
+
+# 全真链路（需先起容器）
+docker compose -f docker/docker-compose.yml up -d milvus neo4j
+make test-e2e-full        # 5 条, 约 1.5 分钟
+```
+
+> 逐档的用例地图、各档已知限制、每轮抓到的缺陷，见
+> [`docs/e2e-testing.md`](docs/e2e-testing.md)。
+
+#### 常规测试
+
 ```bash
 # 全部测试(生产链路 + L1-L5 课程)
 cd backend
@@ -135,6 +164,11 @@ pytest tests/learn_l1 tests/learn_l2 tests/learn_l3 tests/learn_l4 tests/learn_l
 python -m app.evaluation.runner --dry-run    # 只验结构
 python -m app.evaluation.runner --limit 5    # 快速冒烟
 python -m app.evaluation.runner --suite task # 只跑任务门禁
+
+# ⭐ 守卫有效性验证: 破坏产品行为, 确认对应守卫**真的会红**
+#   一个永远绿的守卫和一个没有守卫, 安全水位完全等价 —— 而前者更危险,
+#   因为它给人虚假的安全感。已在 CI 里作为门禁。
+python scripts/dev/verify_e2e_catches_regressions.py
 ```
 
 > ⚠️ **跑全量时进程可能原生崩溃(退出码 `-1073741819` / `-1073740791`)**
@@ -143,6 +177,7 @@ python -m app.evaluation.runner --suite task # 只跑任务门禁
 >
 > 原因是内存:bge-m3 嵌入模型约 2GB,加上 pymilvus / torch 等原生库,
 > 单个 pytest 进程跑完 1900+ 用例后常驻内存持续上涨,触发原生扩展崩溃。
+> **这就是 `make test-safe` 存在的原因** —— 它分 4 批跑,而不是绕过这个问题。
 >
 > 变通办法:分批跑,每个进程只装一次模型,峰值内存减半。
 > ```bash
