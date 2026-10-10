@@ -290,3 +290,51 @@ class TestGuardIsNotVacuous:
             + "\n若是演示脚本, 请在该文件加一行 `# guardrail: demo-script-bypass` "
               "并说明理由 —— 让这个例外是显式的, 而不是悄悄存在。"
         )
+
+    def test_scripts_guard_can_go_red(self):
+        """canary 验真: 造一个真的旁路脚本, 本守卫**必须**抓到。
+
+        守卫最容易的失效方式不是"报了假警", 而是"永远不报" —— 扫描路径
+        算错、或者检测逻辑写坏了, 它都会一直绿着, 而你以为它在守。
+        所以必须造一个真违规证明它会红(与 test_bypass_guard 的 canary 同一
+        思路; 2026-10-10 本条缺失, 是补上的)。
+
+        顺带验证豁免机制: 加上 `# guardrail: demo-script-bypass` 后应放行 ——
+        否则"例外是显式的"这句承诺就没有被检验过。
+        """
+        scripts_dir = APP_DIR.parent / "scripts" / "dev"
+        if not scripts_dir.exists():
+            pytest.skip("scripts/dev/ 不存在")
+        canary = scripts_dir / "_guard_scripts_canary_zz.py"
+        bypass_src = (
+            '"""临时 canary: 模拟有人写脚本绕过 ActionBus。"""\n'
+            "from app.retrieval.mcp_client import call_mcp_tool\n\n\n"
+            "def debug_call(config, name, args):\n"
+            "    return call_mcp_tool(config, name, args)\n"
+        )
+        exempt_src = (
+            '"""临时 canary: 显式声明的例外。"""\n'
+            "# guardrail: demo-script-bypass\n"
+            "from app.retrieval.mcp_client import call_mcp_tool\n\n\n"
+            "def debug_call(config, name, args):\n"
+            "    return call_mcp_tool(config, name, args)\n"
+        )
+        try:
+            canary.write_text(bypass_src, encoding="utf-8")
+            with pytest.raises(AssertionError) as ei:
+                self.test_scripts_outside_app_cannot_silently_bypass_the_bus()
+            assert "_guard_scripts_canary_zz" in str(ei.value), (
+                f"守卫红了但没指向 canary 文件, 说明它是被别的原因弄红的: {ei.value}"
+            )
+
+            # 豁免机制: 声明之后应放行
+            canary.write_text(exempt_src, encoding="utf-8")
+            self.test_scripts_outside_app_cannot_silently_bypass_the_bus()
+        finally:
+            # ⚠️ 必须清理: 这个文件留在仓库里, 任何人看 scripts/ 都会以为
+            #   它是某个功能的一部分, 而它只是一次性验证残留。
+            try:
+                canary.unlink()
+            except OSError:
+                pass
+        assert not canary.exists(), "canary 没清理干净"
