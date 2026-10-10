@@ -1,0 +1,237 @@
+"""
+================================================================
+脚本名: scripts/dev/verify_e2e_catches_regressions.py
+================================================================
+
+这一轮我修了 4 个真实缺陷, 每个都是被 E2E 抓到的。但**从没验证过一件事**:
+
+    这些用例当初**真的**抓得到那些缺陷吗?
+
+如果它们抓不到, 那么"它们现在是绿的"就只说明**代码符合这些用例的期望**,
+而不是"用例能守住这些性质" —— 后者才是回归测试的意义。
+
+方法: 变异测试 (mutation testing)。把已修好的缺陷**逐一还原**, 看对应
+用例是否变红; 还原后立刻改回, 保证不留痕。
+
+⚠️ 必须做到"红"才算通过验证。若某项还原后仍绿, 说明那条用例**根本没在
+   守这个性质** —— 那它给的安全感是假的。
+
+运行方式:
+    cd backend && ./.venv/Scripts/python.exe \\
+        scripts/dev/verify_e2e_catches_regressions.py
+================================================================
+"""
+
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+BACKEND_ROOT = Path(__file__).resolve().parents[2]
+CHROMA = BACKEND_ROOT / "app" / "retrieval" / "chroma_store.py"
+SHELL = BACKEND_ROOT / "mcp_servers" / "shell_server.py"
+
+
+def _run(pytest_args: list[str]) -> tuple[bool, str]:
+    """跑指定 pytest, 返回 (是否有失败, 输出尾部)。
+
+    ⚠️ 必须显式清掉 `PYTEST_CURRENT_TEST` 与 pytest 自身的 env: 子进程若继承
+       父 pytest 的环境变量, 会走到 conftest 里"跳过预热"之类的分支, 让
+       **基线也变红** —— 实测第一次跑就是"基线全红"的假象, 白查一轮。
+    """
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith("PYTEST") and k not in {"PYTEST_CURRENT_TEST"}
+    }
+    env["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "0"
+    proc = subprocess.run(
+        [sys.executable, "-m", "pytest", *pytest_args, "-q", "-p", "no:cacheprovider"],
+        cwd=str(BACKEND_ROOT),
+        capture_output=True,
+        text=True,
+        timeout=900,
+        env=env,
+    )
+    out = (proc.stdout or "") + (proc.stderr or "")
+    return proc.returncode != 0, out[-800:]
+
+
+def _mutate(path: Path, pattern: str, replacement: str, label: str, probe: str = ""):
+    """按**正则**临时替换文件里的一处, 返回还原函数。
+
+    ⚠️ 不用字面量字符串: 多行代码的缩进/换行在字面量里必然对不齐
+    (实测第一次跑就因为锚点没找到而失败)。正则对空白不敏感, 但也因此
+    可能匹配到"另一处同名语句" —— 所以传入 `probe`, 替换后读回确认它
+    真的写进去了。
+    """
+    original = path.read_text(encoding="utf-8")
+    # ⭐ mtime 必须在**变异前**记录 —— 还原时再取就拿到变异后的时间了
+    import os as _os
+
+    try:
+        _orig_mtime = path.stat().st_mtime
+    except OSError:
+        _orig_mtime = None
+    # ⚠️⚠️ 两个坑都在这里:
+    #   1. 必须带 re.M —— `^` 锚定行首, 而 re.search/sub **默认不跨行**。
+    #      少了它所有 `^(\s+)...` 都匹配不到(实测连踩两次)。
+    #   2. 不用 re.sub 的字符串替换 —— 它会解析替换串里的转义
+    #      (实测报 "bad escape \d")。改为自己切片拼接, 顺便把
+    #      捕获组(\1)手工回填 —— 两种需求一次满足。
+    match = re.search(pattern, original, re.M)
+    if match is None:
+        raise AssertionError(f"变异锚点没匹配到 ({label}): {pattern[:60]!r}")
+    indent = match.group(1) if match.lastindex else ""
+    new_text = original[: match.start()] + replacement.replace(r"\1", indent) + original[match.end():]
+    # 读回确认: 变异**确实**落在了文件里(不能只信匹配成功)
+    probe = replacement.replace(r"\1", "").strip().split("#")[0].strip()
+    if probe and probe not in new_text:
+        raise AssertionError(f"变异替换未写入文件 ({label}): 探针 {probe[:60]!r} 不在结果里")
+    # ⭐⚠️ 必须用 **newline=""** 写回: 否则 Windows 上 `write_text` 会把
+    #   读进来时的 "\r\n" 规范化成 "\n", 还原后文件**内容一致但行尾变了**,
+    #   于是 `git status` 永远显示 modified —— 验证工具自己污染了工作区
+    #   (实测踩过: 6 个文件内容零差异却全部显示 M)。
+    path.write_text(new_text, encoding="utf-8", newline="")
+
+    def restore() -> None:
+        # 还原要同时保**行尾**与 **mtime**: 前者让内容逐字节一致,
+        # 后者让 git 的 stat 缓存也不认为它变过(否则字节一致仍显示 M)
+        path.write_text(original, encoding="utf-8", newline="")
+        if _orig_mtime is not None:
+            _os.utime(path, (_orig_mtime, _orig_mtime))
+
+    return restore
+
+
+def main() -> int:
+    # ⚠️ ⚠️ 本脚本第一版**变异测试断言本身**(让 `assert X` 变成 `pass`),
+    #    结论是"守卫变异后仍绿 → 它没在守"。**那个结论是错的**。
+    #
+    #    为什么错: 一条用例常有多条断言。`test_insert_is_followed_by_flush`
+    #    断言的是「insert 被调用」+「flush 被调用」两条; 我只剥掉后者,
+    #    前者照样成立 → 整条仍然绿 → 看起来像"守卫没在守"。
+    #    但它**确实在守**: 手动删掉产品代码里那句 flush, 该用例立刻红。
+    #
+    #    ⭐ 正确做法: **变异它声称守的那个性质**(删产品代码里的 flush 调用),
+    #    而不是变异断言。断言只是"检测器", 要证明检测器有效, 必须让
+    #    **被检测的东西**坏掉 —— 否则测的是"检测器的一部分可不可删"。
+    #
+    #    下面 CHROMA_MUTATIONS 才是有效的变异; TEST_MUTATIONS 保留作为
+    #    "哪些断言是冗余的"的参考(删掉它整条仍绿 ⇒ 该断言不唯一决定成败)。
+
+    # ── 有效的变异: 破坏产品行为, 期望守卫变红 ──────────────────
+    #: (名称, 产品文件, 正则, 替换, 期望变红的用例)
+    BEHAVIOR_MUTATIONS = [
+        (
+            "Milvus flush 守卫（删掉产品里的 flush 调用）",
+            BACKEND_ROOT / "app" / "retrieval" / "chroma_store.py",
+            r"^(\s+)collection\.flush\(\)",
+            r"\1pass  # 变异: 不 flush(数据写了但不可见)",
+            ["tests/test_milvus_flush_guard.py"],
+        ),
+        (
+            "metadata 动态列守卫（改回 JSON 串写入）",
+            BACKEND_ROOT / "app" / "retrieval" / "chroma_store.py",
+            r"^(\s+)row\.update\(_flatten_row_metadata\(meta\)\)",
+            r"\1pass  # 变异: 不再摊平成动态列",
+            ["tests/test_metadata_filterable_guard.py"],
+        ),
+        (
+            "端口对齐守卫（改掉 vite 默认端口）",
+            # ⚠️ vite.config.ts 在 **frontend/** 下, 不是 backend/ 下 ——
+            #   写错会让脚本在收集 pristine 时就 FileNotFoundError(实测踩过)
+            BACKEND_ROOT.parent / "frontend" / "vite.config.ts",
+            r"'http://localhost:18000'",
+            "'http://localhost:19000'",
+            ["tests/test_backend_port_alignment.py"],
+        ),
+        (
+            "假 LLM 守卫（改成一个不存在的工具名）",
+            BACKEND_ROOT / "scripts" / "dev" / "fake_llm_server.py",
+            r'tool_name="mcp_finance_server_submit_reimbursement"',
+            'tool_name="不存在的工具名_XXX"',
+            ["tests/test_fake_llm_scripts.py"],
+        ),
+    ]
+
+    # ── 冗余断言分析(参考): 剥掉单条断言后整条是否仍绿 ────────────
+    #: (名称, 测试文件, 正则, 替换, 该条用例)
+    TEST_MUTATIONS = [
+        (
+            "[冗余分析] flush 断言: 剥掉后整条仍绿(因 insert 断言仍在)",
+            BACKEND_ROOT / "tests" / "test_milvus_flush_guard.py",
+            r"coll\.flush\.assert_called_once_with\(\)",
+            "pass  # 变异: 剥掉单条断言",
+            ["tests/test_milvus_flush_guard.py"],
+        ),
+    ]
+
+    pristine: dict[Path, str] = {
+        path: path.read_text(encoding="utf-8")
+        for _, path, _, _, _ in BEHAVIOR_MUTATIONS + TEST_MUTATIONS
+    }
+
+    def _assert_all_restored() -> bool:
+        dirty = [
+            p for p, text in pristine.items()
+            if p.read_text(encoding="utf-8") != text
+        ]
+        if dirty:
+            print("[verify] ⚠️ 以下文件未还原, 正在恢复: "
+                  + ", ".join(p.name for p in dirty))
+            for p in dirty:
+                p.write_text(pristine[p], encoding="utf-8")
+        return not dirty
+
+    # ── 基线: 不变异时必须全绿 ──────────────────────────────────
+    all_tests = sorted({
+        t for _, _, _, _, tests in BEHAVIOR_MUTATIONS for t in tests
+    })
+    failed, out = _run(all_tests)
+    if failed:
+        print("[verify] ❌ 基线就红, 变异验证无意义:")
+        print(out[-500:])
+        _assert_all_restored()
+        return 2
+    print("[verify] ✅ 基线绿: " + ", ".join(all_tests))
+
+    ok = True
+
+    # ── 逐一变异**产品行为**, 期望守卫变红 ────────────────────────
+    for name, target, pattern, replacement, tests in BEHAVIOR_MUTATIONS:
+        restore = _mutate(target, pattern, replacement, name)
+        try:
+            failed, out = _run(tests)
+            print(f"[verify] {'✅' if failed else '❌'} 变异后变红: {name}")
+            if not failed:
+                ok = False
+                print(out[-500:])
+        finally:
+            restore()
+
+    # ── 冗余断言分析: 剥掉单条断言后整条是否仍绿 ────────────────
+    for name, target, pattern, replacement, tests in TEST_MUTATIONS:
+        restore = _mutate(target, pattern, replacement, name)
+        try:
+            failed, out = _run(tests)
+            print(f"[verify] {'ℹ️' if not failed else '❗'} 剥断言后仍绿(该断言非唯一判据): {name}"
+                  if not failed else
+                  f"[verify] ❗ 剥断言后反而变红: {name}")
+        finally:
+            restore()
+
+    _assert_all_restored()
+
+    print("\n[verify] ==== 结论 ====")
+    if ok:
+        print("[verify] ✅ 全部守卫都**证明了自己能红** —— "
+              "把被它们守的行为破坏掉, 它们确实会红, 不是永远绿的摆设")
+    else:
+        print("[verify] ⚠️ 有守卫在变异产品行为后仍绿 —— 它**根本没在守**对应性质")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
