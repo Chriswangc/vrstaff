@@ -114,6 +114,33 @@ def _mutate(path: Path, pattern: str, replacement: str, label: str, probe: str =
     return restore
 
 
+def _check_registry_freshness(covered: set[str]) -> list[str]:
+    """找出**还没进变异清单**的新守卫文件。
+
+    守卫纪律("新守卫必须证明自己能红")最常见的失效方式不是忘了做,
+    而是**忘了登记** —— 新守卫写好了、测试也全绿, 但没人把它加进
+    BEHAVIOR_MUTATIONS, 于是它从未被证明有效, 而流水线照样绿。
+
+    这里做反向覆盖: tests/ 下凡是命名像守卫(guard/semantics/alignment/
+    contract)的文件, 必须在清单里出现过, 否则点名报出。
+    """
+    import re as _re
+
+    pattern = _re.compile(
+        r"(guard|semantics|alignment|contract|bypass)", _re.IGNORECASE
+    )
+    tests_dir = BACKEND_ROOT / "tests"
+    uncovered = []
+    for path in sorted(tests_dir.rglob("test_*.py")):
+        rel = path.relative_to(BACKEND_ROOT).as_posix()
+        if rel in covered:
+            continue
+        # 只看"看起来像守卫"的, 不要求 tests/ 下每个文件都进清单
+        if pattern.search(path.stem):
+            uncovered.append(rel)
+    return uncovered
+
+
 def main() -> int:
     # ⚠️ ⚠️ 本脚本第一版**变异测试断言本身**(让 `assert X` 变成 `pass`),
     #    结论是"守卫变异后仍绿 → 它没在守"。**那个结论是错的**。
@@ -193,6 +220,17 @@ def main() -> int:
             for p in dirty:
                 p.write_text(pristine[p], encoding="utf-8")
         return not dirty
+
+    # ── 清单覆盖度自检(报告, 不阻断) ────────────────────────────
+    #   ⚠️ 不作为失败条件: 有些守卫是**纯静态检查**(例如"这个文件必须能被
+    #     AST 解析"), 它们天然没有"破坏产品行为"这一步, 强行变异只会制造
+    #     噪音。所以这里只点名提示, 由人决定要不要补变异项。
+    covered = {t for _, _, _, _, tests in BEHAVIOR_MUTATIONS for t in tests}
+    uncovered = _check_registry_freshness(covered)
+    if uncovered:
+        print("[verify] ℹ️ 以下守卫尚未进变异清单(未被证明有效, 也不阻断 CI):")
+        for rel in uncovered:
+            print(f"[verify]    · {rel}")
 
     # ── 基线: 不变异时必须全绿 ──────────────────────────────────
     all_tests = sorted({

@@ -112,6 +112,16 @@ jobs:
         run: |
           pytest tests_e2e -m e2e --offline-llm --tb=short -v
 
+      # ⭐ 守卫有效性门禁: 破坏产品行为, 确认对应守卫**真的会红**。
+      #    纪律原本只写在 AGENTS.md 注释里 —— 而注释靠自觉, 迟早会失效。
+      #    接进 CI 之后, "新守卫没被证明过" 会直接让流水线红。
+      #    ⚠️ 这不是"测试测试": 它验的是**守卫有没有守住东西**,
+      #        一个永远绿的守卫和一个没有守卫是等价的安全水位。
+      - name: Guard effectiveness (mutation verification)
+        working-directory: backend
+        run: |
+          python scripts/dev/verify_e2e_catches_regressions.py
+
   # ============================================================
   # 前端构建
   # ============================================================
