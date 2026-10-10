@@ -884,3 +884,21 @@ RAGAS 真实现未回移。无失败、无新增回归。
 | 检索/actions/守卫子集 | 196/196 |
 | 离线 E2E（39 条） | 39/39 |
 | 全真链路（5 条，真 Milvus+Neo4j） | 5/5 |
+
+### 验证缺口补齐（2026-10-10 结）
+
+此前"全量主套件"为了规避 Windows 内存崩溃, 排除了
+`tests/learn_l1~l5` 与 `tests/evaluation` —— 那两批**根本没跑过**,
+前端也只跑了 `tsc` 没跑真实构建。全部补齐:
+
+| 批次 | 结果 |
+|---|---|
+| `tests/evaluation` + `learn_l1` + `learn_l2` | **109 passed** (23.6s) |
+| `tests/learn_l3` + `learn_l4` + `learn_l5` | **168 passed** (18.6s) |
+| 前端 `npm run build`(生产构建, 非仅 tsc) | **✓ built in 26.19s**, 分包产物正常 |
+
+至此**全部测试分片 + 前端生产构建**都验证过, 本轮改动不存在未验证的缺口。
+
+> 顺带确认: CI 的 `test-frontend` job 已经跑 `tsc --noEmit` + `vitest run`
+> + `npm run build` 三层, 前端验证链是完整的 —— 本地补跑 build 是为了在
+> 合并前就发现问题, 而不是补 CI 的洞。
