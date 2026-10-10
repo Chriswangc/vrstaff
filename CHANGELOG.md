@@ -929,3 +929,34 @@ RAGAS 真实现未回移)。
 > `employee-card-${employee.employee_id}` 这类**动态模板**在源码里本就没有
 > 字面量, "查不到"完全无法区分「真没有」和「有但拼出来的」。验证 UI 选择器
 > 必须以浏览器/真实渲染为准(本例 Playwright 6/6 全绿)。
+
+### 安全面补强与收尾（2026-10-11）
+
+**权限语义守卫补上"清单过期"维度**
+
+`test_permissions_semantics` 原本只验"清单里那 4 个 Agent 三态正确"，但
+**清单本身可能过期**: 将来新增第 5 个 Agent 也转发 permitted_doc_ids, 它不在
+清单里 → 全部用例照样全绿, 而越权通道已存在。
+
+新增反向覆盖: 全量扫 `app/agents/`, 找出所有转发者并断言已登记。
+它当场抓出两个清单外转发者 `diagnostic_tools` / `employees` —— 查证后确认
+**两者都是正确转发**, 只是结构不同(闭包注入 / 无 state)。于是各补一条守卫:
+  · diagnostic_tools: 必须 patch **`graph_rag.hybrid_retrieve`**(函数内 import),
+    patch 模块自己的属性打不到 —— 实测症状极具欺骗性: 报错说"没走检索层",
+    而日志里冒出真实的 `Tool 'search' failed: Unknown tool`, 说明**真链路被跑起来了**
+  · employees: 源码形态检查(抓 `or None`) + **行为验证**(真跑节点看实际传了什么)。
+    两者互补: 前者对写法变形敏感, 后者对重构敏感, 少一条都留盲区
+
+**守卫有效性已验证**: 注入 S2 缺陷形态 `or None` → 两条守卫都红 → 还原后全绿
+
+**修掉变异验证工具的假阳性**
+
+`verify_e2e_catches_regressions._run()` 只看 `returncode != 0`, 但
+**`no tests ran` 也让返回码非 0** → 会打印"✅ 变异后变红"而其实什么都没验。
+已要求输出里确有测试结果(且 `\d+` 约束以免 "0 failed" 误判)。
+用不存在的路径验证: `red = False` + "[未真正执行测试]"。修复后重跑 4/4 通过。
+
+**最终回归**
+- `test_permissions_semantics.py`: **15/15**(2m52s; 慢点是 troubleshoot 两条
+  各 64s/62s —— 它连 Neo4j 做实体抽取, 与新增用例无关)
+- 安全守卫(bypass 10 / exit_point 9 / action_guards 27 + 其他): **47/47**(10s)
