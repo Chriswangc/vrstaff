@@ -282,6 +282,25 @@ class ChromaStore:
         else:
             collection.insert([ids, documents, embeddings])
 
+        # ⭐⭐⭐ 必须 flush, 否则**写进去了但查不到** (2026-10-10 实测定位)
+        #   Milvus 的 insert 是**异步持久化**: 数据先进 WAL/sealgment, 推进
+        #   可见性要靠 flush。实测(backend/scripts/dev/probe_milvus_flush.py):
+        #     同一个 insert, 补 flush 的集合 row_count=1, 不补的恒为 0。
+        #   而 insert 本身**不抛错** —— 于是摄取一路 status=ok、chunk_count>0,
+        #   看起来完全成功, 但检索永远召不回(表现为"上传了却搜不到")。
+        #   这是最贵的一类静默失败: 每一层自检都绿, 断的只有跨进程可见性。
+        #   flush 只保证可见性, 不等于 load/建索引(那是 _ensure_index 的事)。
+        try:
+            collection.flush()
+        except Exception as e:  # noqa: BLE001
+            # 降级必须可观测(约定 #14): flush 失败意味着"写入了但可能查不到",
+            #   属于故障而非正常。静默吞掉 = 回到上面那个静默失败。
+            logger.error(
+                "[milvus] flush 失败 collection=%s: %s: %s —— 数据可能写入但检索不到",
+                collection_name, type(e).__name__, e,
+            )
+            raise
+
     def search(
         self,
         collection_name: str,

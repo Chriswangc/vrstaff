@@ -63,7 +63,12 @@ def test_chroma_store_health_check_ok():
     """health_check returns True on Milvus ping success."""
     from app.retrieval import chroma_store as cs
     fake = cs.ChromaStore.__new__(cs.ChromaStore)
-    fake._connections = MagicMock()
+    # ⚠️ 必须是真实 dict 且预置已连接, 不能是 MagicMock:
+    #   `_ensure_connection` 用 `alias not in conns` 判断是否需要 connect,
+    #   MagicMock 的 __contains__ 恒 False → 会走**真实** pymilvus connect,
+    #   本测试由此只在 Milvus 运行时才绿 (环境依赖假失败)。
+    #   预置 {"default": True} = 声明"已连接", 短路网络。
+    fake._connections = {"default": True}
     fake._utility = MagicMock()
     fake._collection_cache = {}
     with patch("pymilvus.utility") as mock_util:
@@ -75,7 +80,12 @@ def test_chroma_store_health_check_fail():
     """health_check returns False on exception."""
     from app.retrieval import chroma_store as cs
     fake = cs.ChromaStore.__new__(cs.ChromaStore)
-    fake._connections = MagicMock()
+    # ⚠️ 必须是真实 dict 且预置已连接, 不能是 MagicMock:
+    #   `_ensure_connection` 用 `alias not in conns` 判断是否需要 connect,
+    #   MagicMock 的 __contains__ 恒 False → 会走**真实** pymilvus connect,
+    #   本测试由此只在 Milvus 运行时才绿 (环境依赖假失败)。
+    #   预置 {"default": True} = 声明"已连接", 短路网络。
+    fake._connections = {"default": True}
     fake._utility = MagicMock()
     fake._collection_cache = {}
     with patch("pymilvus.utility") as mock_util:
@@ -87,7 +97,12 @@ def test_chroma_store_get_all_empty_on_error():
     """get_all returns [] if query raises."""
     from app.retrieval import chroma_store as cs
     fake = cs.ChromaStore.__new__(cs.ChromaStore)
-    fake._connections = MagicMock()
+    # ⚠️ 必须是真实 dict 且预置已连接, 不能是 MagicMock:
+    #   `_ensure_connection` 用 `alias not in conns` 判断是否需要 connect,
+    #   MagicMock 的 __contains__ 恒 False → 会走**真实** pymilvus connect,
+    #   本测试由此只在 Milvus 运行时才绿 (环境依赖假失败)。
+    #   预置 {"default": True} = 声明"已连接", 短路网络。
+    fake._connections = {"default": True}
     fake._utility = MagicMock()
     fake._collection_cache = {}
     mock_coll = MagicMock()
@@ -109,7 +124,12 @@ def test_chroma_store_get_all_returns_zipped():
     """
     from app.retrieval import chroma_store as cs
     fake = cs.ChromaStore.__new__(cs.ChromaStore)
-    fake._connections = MagicMock()
+    # ⚠️ 必须是真实 dict 且预置已连接, 不能是 MagicMock:
+    #   `_ensure_connection` 用 `alias not in conns` 判断是否需要 connect,
+    #   MagicMock 的 __contains__ 恒 False → 会走**真实** pymilvus connect,
+    #   本测试由此只在 Milvus 运行时才绿 (环境依赖假失败)。
+    #   预置 {"default": True} = 声明"已连接", 短路网络。
+    fake._connections = {"default": True}
     fake._utility = MagicMock()
     fake._collection_cache = {}
     mock_coll = MagicMock()
@@ -134,7 +154,12 @@ def test_chroma_store_get_all_requests_real_column_names():
     from app.retrieval import chroma_store as cs
 
     fake = cs.ChromaStore.__new__(cs.ChromaStore)
-    fake._connections = MagicMock()
+    # ⚠️ 必须是真实 dict 且预置已连接, 不能是 MagicMock:
+    #   `_ensure_connection` 用 `alias not in conns` 判断是否需要 connect,
+    #   MagicMock 的 __contains__ 恒 False → 会走**真实** pymilvus connect,
+    #   本测试由此只在 Milvus 运行时才绿 (环境依赖假失败)。
+    #   预置 {"default": True} = 声明"已连接", 短路网络。
+    fake._connections = {"default": True}
     fake._utility = MagicMock()
     fake._collection_cache = {}
     mock_coll = MagicMock()
@@ -157,7 +182,12 @@ def test_chroma_store_delete_by_where_empty():
     """delete_by_where with empty filter expr returns 0."""
     from app.retrieval import chroma_store as cs
     fake = cs.ChromaStore.__new__(cs.ChromaStore)
-    fake._connections = MagicMock()
+    # ⚠️ 必须是真实 dict 且预置已连接, 不能是 MagicMock:
+    #   `_ensure_connection` 用 `alias not in conns` 判断是否需要 connect,
+    #   MagicMock 的 __contains__ 恒 False → 会走**真实** pymilvus connect,
+    #   本测试由此只在 Milvus 运行时才绿 (环境依赖假失败)。
+    #   预置 {"default": True} = 声明"已连接", 短路网络。
+    fake._connections = {"default": True}
     fake._utility = MagicMock()
     fake._collection_cache = {}
     mock_coll = MagicMock()
@@ -171,7 +201,12 @@ def test_chroma_store_delete_by_where_with_matches():
     """delete_by_where deletes when matches exist."""
     from app.retrieval import chroma_store as cs
     fake = cs.ChromaStore.__new__(cs.ChromaStore)
-    fake._connections = MagicMock()
+    # ⚠️ 必须是真实 dict 且预置已连接, 不能是 MagicMock:
+    #   `_ensure_connection` 用 `alias not in conns` 判断是否需要 connect,
+    #   MagicMock 的 __contains__ 恒 False → 会走**真实** pymilvus connect,
+    #   本测试由此只在 Milvus 运行时才绿 (环境依赖假失败)。
+    #   预置 {"default": True} = 声明"已连接", 短路网络。
+    fake._connections = {"default": True}
     fake._utility = MagicMock()
     fake._collection_cache = {}
     mock_coll = MagicMock()
@@ -186,7 +221,12 @@ def test_chroma_store_delete_by_where_query_fail():
     """delete_by_where returns 0 if pre-delete query fails."""
     from app.retrieval import chroma_store as cs
     fake = cs.ChromaStore.__new__(cs.ChromaStore)
-    fake._connections = MagicMock()
+    # ⚠️ 必须是真实 dict 且预置已连接, 不能是 MagicMock:
+    #   `_ensure_connection` 用 `alias not in conns` 判断是否需要 connect,
+    #   MagicMock 的 __contains__ 恒 False → 会走**真实** pymilvus connect,
+    #   本测试由此只在 Milvus 运行时才绿 (环境依赖假失败)。
+    #   预置 {"default": True} = 声明"已连接", 短路网络。
+    fake._connections = {"default": True}
     fake._utility = MagicMock()
     fake._collection_cache = {}
     mock_coll = MagicMock()
