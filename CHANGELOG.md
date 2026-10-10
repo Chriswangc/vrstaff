@@ -843,3 +843,25 @@ E2E 子进程  : conftest 注入 SQLITE_PATH → pytest 临时目录
 `role_viewer` 会拿到空权限集，于是连 public 都判无权，看起来像"全员泄漏"。
 
 **验证**：在环档 5/5 全绿（160s，含本条新增用例）。
+
+### 全量主套件回归：5 条失败全部修复（2026-10-10 续）
+
+改了生产核心存储层（`add_documents` 的 insert 形态、metadata 摊平、flush）之后
+第一次跑全量主套件：**1781 passed, 5 skipped, 5 failed**（17 分钟）。逐条定位后
+全部修复，且**都不是生产代码缺陷**：
+
+| 失败 | 真因 | 修法 |
+|---|---|---|
+| `test_backend_port_alignment` ×2 | ⭐ **守卫静默失效**：我把 vite 代理改成 `process.env.X \|\| 'http://localhost:18000'`，而守卫的正则只认裸字面量 → 提取出 `None` | 让守卫同时认两种写法，并加一条"env 覆盖时必须保留默认端口字面量" |
+| `test_employee_nodes` ×3 | 环境：真 LLM **429 配额耗尽**。这些用例带 `task_id` → 进 `_run_tool_loop` → **直接打真供应商** | 加 `_stub_llm_no_tools`，让它们不再依赖付费 LLM |
+
+**第一条是本轮最值得记的**：守卫失效比没有守卫更糟——它**看起来还在跑**，
+但已经不比对端口了。而它红的方式是"提取失败"而非"端口不一致"，很容易被
+误读成"配置坏了"。顺手把错误信息改成能区分这两种情况（打印实际匹配到的行）。
+
+**第二条顺带修掉一个脆弱性**：三条用例真正要验的是"动作上下文绑定"与
+"检索调用契约"，与 LLM 无关，却因为没 stub 而依赖付费配额 → 无配额环境必假红。
+stub 本身踩了个坑：`employees.py` 的 `get_llm` 是**函数内 import**，patch
+模块属性打不到，必须 patch 源头 `app.utils.llm.get_llm`。
+
+**验证**：32/32（graph + port alignment）、检索/actions/守卫子集全绿、lint 全净。

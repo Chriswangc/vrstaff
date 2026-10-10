@@ -23,15 +23,58 @@
 import pathlib
 import re
 
+import pytest
 from app.config import settings
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
+
+
+@pytest.fixture(autouse=True)
+def _isolate_data_dirs(tmp_path, monkeypatch):
+    """把 lifespan 会 mkdir 的三个数据目录全部指向临时路径。
+
+    ⭐ 为什么必须做: 本文件下面的横幅测试会真的跑一遍 `app.main.lifespan`,
+       而 lifespan 开头就是把 SQLITE_PATH 的父目录 / UPLOAD_DIR / MODELS_DIR
+       逐个 mkdir。conftest 的 `_isolate_sqlite` 只管前两个, **MODELS_DIR 不管**;
+       再叠加任何对 settings 的 mock, `Path(<MagicMock>)` 会被字符串化成字面量
+       "MagicMock", 于是在 backend/ 下长出一棵
+       `MagicMock/settings.MODELS_DIR/...` 空目录树。
+
+       那不是被测行为, 是测试自己制造的污染 —— 每跑一次留一身。
+    """
+    for attr in ("SQLITE_PATH", "UPLOAD_DIR", "MODELS_DIR"):
+        monkeypatch.setattr(settings, attr, str(tmp_path / attr.lower()), raising=False)
 
 
 def _port_from(path: pathlib.Path, pattern: str) -> int | None:
     text = path.read_text(encoding="utf-8")
     m = re.search(pattern, text)
     return int(m.group(1)) if m else None
+
+
+def _vite_target_line() -> str:
+    """vite.config.ts 里声明 /api 代理 target 的那一行(原样返回)。"""
+    text = (REPO / "frontend" / "vite.config.ts").read_text(encoding="utf-8")
+    for line in text.splitlines():
+        if "target:" in line and "localhost" in line:
+            return line.strip()
+    return ""
+
+
+def _vite_default_port() -> int | None:
+    """提取 vite 代理的**默认**后端端口。
+
+    同时认两种写法(2026-10-10 加第二种):
+      1. 裸字面量   `target: 'http://localhost:18000'`
+      2. env 覆盖   `target: process.env.VITE_E2E_BACKEND || 'http://localhost:18000'`
+         (浏览器级 E2E 需要把代理指向隔离后端, 见 docs/e2e-testing.md §10)
+
+    ⚠️ 原来只认 (1), 于是 (2) 出现后守卫**静默失效**(提取出 None),
+       三处对齐检查从此形同虚设 —— 它看起来还在跑, 实际已经不比对端口了。
+    """
+    return _port_from(
+        REPO / "frontend" / "vite.config.ts", r"http://localhost:(\d+)"
+    )
 
 
 class TestPortsAligned:
@@ -44,22 +87,45 @@ class TestPortsAligned:
         )
 
     def test_config_port_matches_vite_proxy(self):
-        vite = _port_from(
-            REPO / "frontend" / "vite.config.ts", r"target:\s*'http://localhost:(\d+)'")
-        assert vite is not None, "vite.config.ts 应声明 proxy target"
+        vite = _vite_default_port()
+        assert vite is not None, (
+            "vite.config.ts 应声明 proxy target 的**默认端口** —— "
+            f"当前正则没匹配到。目标行应形如:\n"
+            f"    target: process.env.VITE_E2E_BACKEND || 'http://localhost:18000',\n"
+            f"    或裸字面量 target: 'http://localhost:18000',"
+            f"实际内容:\n{_vite_target_line()}"
+        )
         assert settings.PORT == vite, (
-            f"config.PORT={settings.PORT} != vite proxy={vite}; "
+            f"config.PORT={settings.PORT} != vite proxy 默认={vite}; "
             "后端起在别的端口, 前端永远连不上"
         )
 
     def test_three_way_alignment(self):
         """config / vite / start.sh 三处必须同值"""
-        vite = _port_from(
-            REPO / "frontend" / "vite.config.ts", r"target:\s*'http://localhost:(\d+)'")
+        vite = _vite_default_port()
         start_sh = _port_from(REPO / "start.sh", r"BACKEND_PORT=(\d+)")
         assert settings.PORT == vite == start_sh, (
             f"三处不一致: config={settings.PORT} vite={vite} start.sh={start_sh}"
         )
+
+    def test_vite_proxy_env_override_is_optional(self):
+        """代理目标允许 env 覆盖(E2E 用), 但**默认值必须是 18000**。
+
+        ⚠️ 这条守卫最初只认字面量 `target: 'http://localhost:18000'`,
+           于是把代理改成 `process.env.X || 'http://localhost:18000'`
+           (为了浏览器级 E2E 能指向隔离后端)之后, 它**静默失效** ——
+           正则匹配不到 → 提取出 None → 三处对齐检查失去意义。
+           守卫失效比没有守卫更糟: 它看起来还在跑。
+        """
+        line = _vite_target_line()
+        assert "VITE_E2E_BACKEND" in line or re.search(
+            r"target:\s*'http://localhost:\d+'", line
+        ), f"vite proxy target 行无法识别: {line!r}"
+        # env 覆盖存在时, 必须仍带一个 http://localhost:<port> 的默认值
+        if "VITE_E2E_BACKEND" in line:
+            assert re.search(r"'http://localhost:\d+'", line), (
+                f"env 覆盖时必须保留默认端口字面量(守卫依赖它): {line!r}"
+            )
 
     def test_port_is_not_8000(self):
         """

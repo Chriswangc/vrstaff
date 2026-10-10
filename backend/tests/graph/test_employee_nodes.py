@@ -36,6 +36,42 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
 
 # ============================================================
+# 共享替身: 让"带 task_id 的员工节点"不依赖付费 LLM
+# ============================================================
+
+def _stub_llm_no_tools(monkeypatch) -> None:
+    """把 `get_llm()` 换成"永不请求工具"的假 LLM。
+
+    为什么需要它: 员工节点只要带 task_id 就会进 `_run_tool_loop`
+    (employees.py:474-480), 那里**直接调真供应商**
+    (`get_llm().bind_tools(tools).invoke()`)。于是这类用例在没有 LLM 配额的
+    环境里必然 429 —— 2026-10-10 实测三条这类用例一起红, 而它们真正要验的
+    是"动作上下文的绑定/复原"或"检索调用契约", 与 LLM 毫无关系。
+
+    ⚠️ 必须 patch **app.utils.llm.get_llm**(源头), 而不是
+       `app.agents.employees.get_llm` —— employees.py 的 get_llm 是
+       **函数内 import**(第 458 行), 调用时才从源头取; patch 模块属性
+       根本打不到。踩过一次: stub 写对了、调用了, 但测试照旧 429。
+
+    ⚠️ 假 LLM 回一个**无 tool_calls** 的消息: 于是 `_run_tool_loop` 走
+    `if not calls: return content` 正常收尾 —— 既不调工具、也不发请求,
+    而被验的那段逻辑(上下文绑定 / 检索契约)照样执行到了。
+    """
+    from types import SimpleNamespace
+
+    class _FakeLLM:
+        def bind_tools(self, tools):  # noqa: ARG002 - 与真签名同形
+            return self
+
+        def invoke(self, messages):  # noqa: ARG002
+            return SimpleNamespace(content="（替身）答复", tool_calls=[])
+
+    import app.utils.llm as llm_mod
+
+    monkeypatch.setattr(llm_mod, "get_llm", lambda *a, **k: _FakeLLM())
+
+
+# ============================================================
 # V1 / V2 / V3 —— 结构
 # ============================================================
 
@@ -265,11 +301,21 @@ class TestEmployeeBindsActionContext:
         return "答复"
 
     def test_context_is_bound_while_answering(self, monkeypatch, tmp_db_path):
+        """it_support 现在绑了 workspace_server + shell_server, _run_turn 走
+        工具循环; 当 task_id 为空时**降级**到 _answer 单趟作答(无工具路径)。
+        这一测保持原断言(单趟路径上下文绑定), 工具循环的上下文绑定在
+        actions/test_workspace_server.py / test_shell_server.py 的真实通路里
+        直接覆盖 (D3/D5)。
+        """
         from app.agents import employees as emp
 
         seen: list = []
 
-        def _fake_grounded(**kw):
+        # ⚠️ 替身签名必须与真身 grounded_retrieve(question, linked_entities, *,
+        #    permitted_doc_ids, ...) 一致: 替身比生产宽容 = 假绿(生产签名
+        #    改了测试照样过, 上线第一次跑员工节点才 TypeError)。
+        def _fake_grounded(question, linked_entities=None, *,
+                           permitted_doc_ids=None, user_id=None, user_roles=None):
             return {
                 "merged": [{"content": "制度条文", "source": "policy"}],
                 "context_text": "制度条文",
@@ -286,9 +332,11 @@ class TestEmployeeBindsActionContext:
         agent = emp.ItSupportEmployee()
         agent._answer = lambda q, c: self._probe(seen)  # type: ignore[method-assign]
 
-        tid = _task(employee_id="it_support")
+        # ⭐ task_id 为空 → 走 _answer 单趟路径 (工具循环需要 task_id)
+        # 旧测试建了 task_id 是因为当时 it_support 无工具, 单趟路径不需要 task_id;
+        # 新能力绑定后, 任何有 task_id 的调用都会进工具循环, 故须显式走单趟分支
         out = agent({
-            "messages": [], "task_id": tid, "current_employee": "it_support",
+            "messages": [], "task_id": "", "current_employee": "it_support",
             "user_id": "u1", "status": "EXECUTING",
         })
         assert seen, "作答路径没被走到"
@@ -300,16 +348,115 @@ class TestEmployeeBindsActionContext:
         from app.actions.bus import current_action_context
         from app.agents import employees as emp
 
-        monkeypatch.setattr(emp, "grounded_retrieve", lambda **kw: {
+        monkeypatch.setattr(emp, "grounded_retrieve", lambda question, linked_entities=None, *,
+                            permitted_doc_ids=None, user_id=None, user_roles=None: {
             "merged": [], "context_text": "条文", "has_results": True, "is_high_risk": False,
             "vector_results": [], "bm25_results": [], "graph_results": [],
             "weknora_results": [], "reranked": False,
         })
+        # ⚠️ 必须 stub 掉 LLM: 这条用例验的是"动作上下文的绑定与复原",
+        #   而 agent 带 task_id 会进 `_run_tool_loop` —— 那里**直接调真供应商**
+        #   (`get_llm().bind_tools(tools).invoke()`)。
+        #   2026-10-10 实测: 配额耗尽时这三条一起红(429 Token Plan 上限),
+        #   报错指向 LLM 调用, 与它们真正要验的东西毫无关系 ——
+        #   **依赖付费 API 的测试必然在无配额环境里假红**。
+        _stub_llm_no_tools(monkeypatch)
         agent = emp.ItSupportEmployee()
         agent._answer = lambda q, c: "答复"  # type: ignore[method-assign]
         agent({"messages": [], "task_id": _task(), "current_employee": "it_support"})
 
         assert current_action_context() is None, "作用域退出后上下文泄漏了"
+
+
+# ============================================================
+# V12 —— 员工检索调用契约(实施验证补全)
+# ============================================================
+
+class TestEmployeeRetrievalContract:
+    """⭐ 员工节点调 grounded_retrieve 必须**兼容真身签名**且遵守三态纪律。
+
+    曾经的调用形状是 `grounded_retrieve(query=..., permitted_doc_ids=...)`:
+    真身签名是 (question, linked_entities, *, permitted_doc_ids, ...) ——
+    query 不是合法关键字、linked_entities 是漏掉的必填位置参数, 员工节点
+    一执行就 TypeError。而全部测试都替身了本模块的 grounded_retrieve,
+    替身签名比生产宽容, 于是全绿、上线第一次跑员工节点就崩 ——
+    "加载期全绿、运行期才炸"的同款形态(约定 #14: 替身必须与生产的
+    运行时契约一致)。
+
+    本守卫的做法: 用**真函数的签名**去 bind 替身收到的实参 —— 签名漂移
+    (无论生产侧还是调用侧)立即红, 而不是等运行期。
+    """
+
+    @staticmethod
+    def _run_agent(monkeypatch, state_overrides, calls):
+        import inspect
+
+        from app.agents import employees as emp
+        from app.retrieval.graph_rag import grounded_retrieve as real_grounded
+
+        real_sig = inspect.signature(real_grounded)
+
+        def _spy(question, linked_entities=None, *, permitted_doc_ids=None,
+                 user_id=None, user_roles=None):
+            # 兼容性断言: 实参必须能绑到真身签名上
+            real_sig.bind(question, linked_entities,
+                          permitted_doc_ids=permitted_doc_ids,
+                          user_id=user_id, user_roles=user_roles)
+            calls.append({
+                "question": question,
+                "linked_entities": linked_entities,
+                "permitted_doc_ids": permitted_doc_ids,
+            })
+            return {
+                "merged": [{"content": "条文"}], "context_text": "条文",
+                "has_results": True, "is_high_risk": False,
+                "vector_results": [], "bm25_results": [], "graph_results": [],
+                "weknora_results": [], "reranked": False,
+            }
+
+        monkeypatch.setattr(emp, "grounded_retrieve", _spy)
+        # ⚠️ 同 _stub_llm_no_tools 的理由: 带 task_id 会进工具循环, 那里直接
+        #   打真供应商 —— 这两条要验的是"检索调用契约", 不该依赖 LLM 配额。
+        _stub_llm_no_tools(monkeypatch)
+        agent = emp.ItSupportEmployee()
+        agent._answer = lambda q, c: "答复"  # type: ignore[method-assign]
+        return agent(state_overrides)
+
+    def test_call_matches_real_signature(self, monkeypatch, tmp_db_path):
+        from langchain_core.messages import HumanMessage
+
+        calls: list[dict] = []
+        state = {
+            "messages": [HumanMessage(content="报销流程是什么")],
+            "task_id": _task(employee_id="it_support"),
+            "current_employee": "it_support",
+            "user_id": "u1",
+            "status": "EXECUTING",
+            "entities": [{"value": "报销", "type": "policy"}],
+            "permitted_doc_ids": ["doc_a"],
+        }
+        out = self._run_agent(monkeypatch, state, calls)
+        assert calls, "员工节点没有调检索"
+        assert calls[0]["question"] == "报销流程是什么"
+        assert calls[0]["linked_entities"] == [{"value": "报销", "type": "policy"}]
+        assert calls[0]["permitted_doc_ids"] == ["doc_a"]
+        assert "knowledge" in (out.get("agent_outputs") or {})
+
+    def test_empty_permitted_list_is_not_coerced_to_none(self, monkeypatch, tmp_db_path):
+        """三态纪律: `[]` = 零权限, 必须原样下传; `[] or None` 会把它改写成
+        "不过滤" —— 最该被拦住的零权限用户反而拿到全量语料(曾在本路径上
+        原样复活的活跃越权漏洞, knowledge.py 的注释里点名过)。"""
+        calls: list[dict] = []
+        state = {
+            "messages": [], "task_id": _task(employee_id="it_support"),
+            "current_employee": "it_support", "user_id": "u1",
+            "status": "EXECUTING", "entities": [],
+            "permitted_doc_ids": [],
+        }
+        self._run_agent(monkeypatch, state, calls)
+        assert calls[0]["permitted_doc_ids"] == [], (
+            "零权限 [] 被改写成了别的值 —— 员工路径的权限过滤被静默绕过"
+        )
 
 
 # ============================================================
@@ -380,7 +527,11 @@ class TestEndToEnd:
                     "requested_employee": request,
                 }
 
-        def _fake_grounded(**kw):
+        # ⚠️ 替身签名必须与真身 grounded_retrieve(question, linked_entities, *,
+        #    permitted_doc_ids, ...) 一致: 替身比生产宽容 = 假绿(生产签名
+        #    改了测试照样过, 上线第一次跑员工节点才 TypeError)。
+        def _fake_grounded(question, linked_entities=None, *,
+                           permitted_doc_ids=None, user_id=None, user_roles=None):
             return {
                 "merged": [{"content": "制度条文", "source": "policy"}],
                 "context_text": "制度条文",
