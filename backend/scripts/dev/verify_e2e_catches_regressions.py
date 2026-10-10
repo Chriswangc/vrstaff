@@ -190,6 +190,15 @@ def main() -> int:
             'tool_name="不存在的工具名_XXX"',
             ["tests/test_fake_llm_scripts.py"],
         ),
+        (
+            "图谱权限绕过守卫（把空权限改回 None = 不过滤）",
+            # ⚠️ 这是 P0 缺陷的原始形态: `[] if x is not None else None`。
+            #    改成恒传 None 后, 零权限用户的全图查询不再被过滤。
+            BACKEND_ROOT / "app" / "api" / "graph.py",
+            r"^(\s+)permitted_doc_ids=list\(permitted\) if permitted is not None else None,",
+            r"\1permitted_doc_ids=None,  # 变异: 恒传 None = 关闭权限过滤",
+            ["tests/test_graph_permission_bypass.py"],
+        ),
     ]
 
     # ── 冗余断言分析(参考): 剥掉单条断言后整条是否仍绿 ────────────
