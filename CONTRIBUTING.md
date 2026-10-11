@@ -44,6 +44,39 @@ cd ../backend
 pytest tests/learn_l{1,2,3,4}/ -v
 ```
 
+### 选对测试档位（新人最常踩的坑）
+
+本项目有**四档**测试，跑错档位会得到**误导性的结论**：
+
+| 档位 | 命令 | 需要 | 何时用 |
+|---|---|---|---|
+| **进程内**（默认） | `make test-safe` | 无 | 改 `app/` 下任何逻辑后 |
+| **真实进程** | `make test-e2e-offline` | 无 | 改 API / SSE / 状态机 / 审批链后 |
+| **浏览器级** | `make test-browser-e2e` | Node | 改前端组件 / 交互 / 渲染后可见的文案 |
+| **全真链路** | `make test-e2e-full` | Docker | 改摄取 / 向量库 / 权限下推后 |
+| （慢子集） | `make test-e2e-full-slow` | Docker | 改摄取链路后，每条约 10 分钟 |
+
+**为什么必须分层**：本项目反复出现的形态是"某一层全绿、另一层断裂"。
+例如 §D 的身份漂移事故 —— API 返回的 `duties` 是对的、纯函数也测对了，
+但用户在工作台看到的仍是错的那段文字。只有浏览器级能抓到它。
+
+```bash
+# 日常最小闭环（不需要 key / Docker / 浏览器）
+make test-e2e-offline
+```
+
+⚠️ **切勿并发跑两个 pytest**（同一台机器上）。它们会争抢 Neo4j / Milvus /
+stdio MCP 子进程与 CPU，表现是"CPU 几乎不动但任务不结束"，看起来像卡死。
+一次只跑一个，长任务放后台并等它自己结束。
+
+⚠️ **守卫必须证明自己能红**。一个永远绿的守卫和一个没有守卫，
+安全水位完全等价 —— 而前者更危险，因为它给人虚假的安全感。
+新增守卫后跑：
+
+```bash
+python scripts/dev/verify_e2e_catches_regressions.py
+```
+
 ---
 
 ## 📐 项目结构
@@ -68,15 +101,23 @@ VRstaff/
 │   │       └── l4_advanced/            # 7 demos
 │   ├── data/                   # 数据(mock/seed_data.py + SQLite + BM25)
 │   ├── tests/                  # 测试(L0 + learn_l1/2/3/4/)
+│   ├── tests_e2e/              # ⭐ E2E 真实进程测试(独立 uvicorn 子进程 + 真实 HTTP)
+│   │                           #   marker: e2e / llm / fullstack, 见 docs/e2e-testing.md
+│   ├── scripts/dev/            # ⭐ 诊断探针 + fake_llm_server(离线档的假 LLM)
+│   │                           #   probe_* 定位问题 / verify_* 验证工具自身有效
+│   ├── mcp_servers/            # 领域 demo MCP server(stdio)
 │   ├── scripts/                # 运维脚本
 │   ├── docs/                   # 后端相关文档
 │   └── pyproject.toml          # 后端项目元数据(可选)
 ├── frontend/                   # React 前端
+│   ├── src/                    # 组件 / store / theme
+│   ├── tests/                  # vitest 单元与守卫
+│   └── e2e/                    # ⭐ 浏览器级回归(Playwright, 真实浏览器 + 隔离后端)
 ├── docs/                       # 全局文档 (重构后)
-│   ├── architecture/           # 架构设计
-│   ├── specs/                  # 规约(specs/ 迁移)
-│   ├── design/                 # 设计(design/ 迁移)
-│   └── tutorials/              # 教程索引
+│   ├── adr/                    # 架构决策记录(ADR-0001~0004 + 权限 scope 计划)
+│   ├── interview/              # 面试篇章(00~06, 数字员工见 06)
+│   ├── learning/               # 学习资料(glossary / interview-qa)
+│   └── e2e-testing.md          # ⭐ E2E 四档体系详解(用例地图/已知限制/各轮发现)
 ├── specs/                      # 现有规约(保留,迁移到 docs/specs/)
 ├── design/                     # 现有设计(保留,迁移到 docs/design/)
 ├── docker/                     # Docker 配置
