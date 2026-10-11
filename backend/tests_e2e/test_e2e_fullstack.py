@@ -534,3 +534,59 @@ def test_failed_ingest_does_not_overwrite_existing_bm25(admin_client, e2e_server
         f"新上传文档的关键词 {needle} 在重建后的索引里检索不到 —— "
         f"重建可能没跑, 或写了但读回的不是同一份"
     )
+
+# ============================================================
+# T8 —— 知识图谱路（Neo4j 在环）
+# ============================================================
+
+def test_ingest_populates_graph_metadata(admin_client, e2e_server):
+    """⭐ 摄取必须产出图谱抽取结果（entity/relation 计数）。
+
+    ⚠️ 为什么守**计数**而不是"直接查 Neo4j 有没有节点":
+      直接查图谱需要 driver + 一堆断言, 且失败时难区分是"没写进去"
+      还是"权限/label 对不上"。而 documents 表里的 entity_count /
+      relation_count 是摄取自己写的**结果摘要** —— 它为 0 就说明
+      抽取链路没跑或跑了没产出, 这正是最该先发现的形态。
+
+    抽取失败时 `_write_to_graph` 抛错会被捕获 → status=partial,
+    向量仍然写入(合法降级)。所以本用例只在 status=ok 时要求计数 > 0,
+    partial 时只要求"计数字段存在"—— 否则会把**合法的降级**判成缺陷。
+    """
+    import uuid as _uuid
+
+    # 内容写成"带明确主谓宾"的形态, 提高 LLM 抽出实体/关系的概率
+    run_id = _uuid.uuid4().hex[:8]
+    content = (
+        f"# 图谱探针 {run_id}\n\n"
+        f"运维平台 ZK{run_id} 由 运维中心 负责维护。\n\n"
+        f"运维中心 位于 上海机房, 使用 监控服务器 MS{run_id} 采集指标。\n\n"
+        f"监控服务器 MS{run_id} 向 Prometheus 上报数据。\n"
+    )
+    resp = admin_client.post(
+        "/api/documents/upload",
+        files={"file": (f"graph-{run_id}.md", content.encode("utf-8"), "text/markdown")},
+    )
+    assert resp.status_code == 200, resp.text
+    doc_id = resp.json()["doc_id"]
+
+    deadline = time.monotonic() + 900.0
+    item: dict = {}
+    while time.monotonic() < deadline:
+        item = admin_client.get(f"/api/documents/{doc_id}").json()
+        if item.get("status") in {"ok", "partial", "error"}:
+            break
+        time.sleep(3.0)
+
+    assert item.get("status") != "error", f"摄取失败: {item.get('error_msg')}"
+    assert item.get("chunk_count", 0) > 0, f"未产出分块: {item}"
+
+    # 计数字段必须存在(即使为 0)—— 字段缺失说明 schema 没迁移到位
+    assert "entity_count" in item, f"文档记录缺 entity_count 字段: {item}"
+    assert "relation_count" in item, f"文档记录缺 relation_count 字段: {item}"
+
+    if item.get("status") == "ok":
+        # 完整成功时, 抽取应有产出(否则 status 本该是 partial)
+        assert item["entity_count"] > 0 or item["relation_count"] > 0, (
+            f"status=ok 但图谱抽取零产出(entity={item['entity_count']}, "
+            f"relation={item['relation_count']}) —— 状态判定与实际不符"
+        )
