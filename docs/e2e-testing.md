@@ -250,33 +250,16 @@ make test-e2e-full    # 等价 pytest tests_e2e -m "e2e and fullstack" --offline
 ### 两个"测试自己错了"的坑
 
 - **探针端口写死 7687**：本项目 Neo4j 映射在 **27687**（Windows 动态端口范围 1024-14999 会锁住 7687，见 docker-compose 注释）。症状是"容器明明 healthy 却报缺依赖" —— 看起来像环境坏了，实为查错端口
-- **超时拍脑袋**：摄取超时按本机实测能力给（`EMBEDDING_DEVICE=cpu` 时 bge-m3 一次 >4 分钟 → 600s）。本档位只跑本机、不进 CI，放宽不影响流水线。**别为"优化测试时长"调小它** —— 那是把环境限制当成产品性能问题
+- **超时拍脑袋**：摄取轮询上限统一为 `_INGEST_TIMEOUT_S = 900s`（全档一份，别再各处复制）。它是"放弃并报清楚"的兜底，**不是预期耗时**。⚠️ 别为"优化测试时长"调小它 —— 那是把环境限制当成产品性能问题
 
-### 在环档必须开模型预热（否则摄取卡在 processing）
+### 模型预热：在环档**刻意不开**
 
-默认 `VRSTAFF_DISABLE_MODEL_WARMUP=1` 是为了让别的档位启动快（不加载 4.5GB 模型）。但在环档**要真模型**，于是首次 `embed` 会落在**请求路径上**同步加载 bge-m3 —— 本机 `EMBEDDING_DEVICE=cpu` 实测一次 >4 分钟，摄取表现为"一直卡在 processing"。
-
-开法：`E2E_ENABLE_MODEL_WARMUP=1`（`make test-e2e-full` 已带上）。
-
-⚠️ **只清 `VRSTAFF_DISABLE_MODEL_WARMUP` 是不够的** —— `main.py::_warmup_disabled` 的判断顺序是：
-
-```python
-if "PYTEST_CURRENT_TEST" in os.environ:   # ← 排在这行之前就 return 了
-    return True
-if os.environ.get("VRSTAFF_DISABLE_MODEL_WARMUP") == "1":
-    return True
-```
-
-而 `PYTEST_CURRENT_TEST` 是**父 pytest 进程设的、被 `{**os.environ}` 继承进子进程**的。所以 conftest 里必须两个一起清（`env.pop(...)`），否则症状是"预热明明开了却没预热" —— 典型的"改了配置却没生效"。
-
-### ⚠️ 本机跑在环档的硬限制：预热会**崩进程**
-
-试过两条路，都不行 —— 这不是调参问题，是本机内存/算力约束：
+conftest 硬编码 `VRSTAFF_DISABLE_MODEL_WARMUP=1`，这一条是**用实测换来的结论，不是还没做完**：
 
 | 做法 | 结果 | 原因 |
 |---|---|---|
-| 关预热（默认） | 摄取卡在 `processing` 超时 | 首次 `embed` 落在请求路径上同步加载 bge-m3，本机 CPU 实测 >4 分钟 |
-| 开预热（`E2E_ENABLE_MODEL_WARMUP=1`） | **后端进程崩溃**（`Server disconnected without sending a response`） | `warmup_models()` **依次**加载 embed + reranker（~4.5GB），实测崩在加载 reranker（393 权重）时 |
+| 关预热（默认） | 能跑完 | 首次 `embed` 懒加载 bge-m3，代价是首个请求慢 |
+| 开预热 | **后端进程崩溃**（`Server disconnected without sending a response`） | `warmup_models()` **依次**加载 embed + reranker（~4.5GB），实测崩在加载 reranker（393 权重）时 |
 
 日志证据（`uvicorn_e2e.log`）：
 
@@ -290,7 +273,44 @@ Loading weights: 0%|          | 0/393 [00:00<?, ?it/s]                          
 
 注意崩溃点在 **insert+flush 之后** —— 摄取链路其实已经跑完，Milvus 里也确实写进去了（`documents row_count = 4`）。所以这不是摄取的问题，是**预热把已经可用的服务打死了**。
 
-**当前取舍**：在环档保持预热关闭（`VRSTAFF_DISABLE_MODEL_WARMUP=1`），让 embed 在摄取时懒加载。它验的是「摄取 → 向量 → 检索 → 召回」这条主线，**不验精排（reranker）**；要验精排需要一台内存足够的机器（GPU 或大内存）。
+> ⚠️ 曾有一版文档写着"在环档必须开预热，开法 `E2E_ENABLE_MODEL_WARMUP=1`（`make test-e2e-full` 已带上）"。
+> **这个变量在整个代码库里不存在**，Makefile 与 conftest 都没有它 —— 照着做只会得到"配了没反应"。
+> 与本节下面的结论正好相反，属于必须清掉的反向线索（同 AGENTS.md §「方向相反的排查线索」那类坑）。
+
+如果你一定要在别的机器上开预热：`main.py::_warmup_disabled` 的判断顺序是
+
+```python
+if "PYTEST_CURRENT_TEST" in os.environ:   # ← 排在这行之前就 return 了
+    return True
+if os.environ.get("VRSTAFF_DISABLE_MODEL_WARMUP") == "1":
+    return True
+```
+
+`PYTEST_CURRENT_TEST` 是**父 pytest 进程设的、被 `{**os.environ}` 继承进子进程**的。所以 conftest 里必须两个一起清（`env.pop(...)`），否则症状是"预热明明开了却没预热"。
+
+### ⚠️ 在环档的真正瓶颈是**内存**，不是预热
+
+2026-10-11 定案（此前一直误判成"预热没开导致卡住"）。本机实测数字：
+
+| 项 | 值 |
+|---|---|
+| 物理内存 | 15.4 GB |
+| 开发后端常驻（bge-m3 + reranker 都加载着） | **6.7 GB** |
+| bge-m3 落盘 / fp32 权重 | 4.4 GB / ~2.2 GB |
+| 剩余可用 | **2.1 ~ 2.4 GB** |
+| 单次真实摄取需要 | ~3 GB |
+
+于是 E2E 子进程要塞 2.2GB 进 2.4GB 余量里 → 换页颠簸 → **根本推进不了**，表现为：
+
+```
+status=processing   progress=20（"向量化 0/1 块"）   error_msg 为空
+```
+
+**这个症状长得像产品缺陷**（"摄取卡死"），会把人引去查 `ingest.py`，而真因是这台机器没有内存。实测卡过 15 分钟仍未到终态。
+
+所以真正的门是内存，现在由 `require_ingest_capacity` fixture 把关：可用内存 < 3GB 时那组用例**直接 skip 并说清缺多少、该停谁**（8 秒返回，而不是红 15 分钟）。阈值可用 `VRSTAFF_E2E_MIN_FREE_RAM_MB` 覆盖。
+
+> 这条判据的通用形式：**"某一层跑不完"要先分清是产品性能问题还是环境容量问题**。后者要记录成约束并让测试主动说清，不要靠调参硬扛。
 
 ### ⚠️ 假 LLM 必须覆盖**三个**调用点，不只是工具名
 
@@ -488,17 +508,21 @@ make test-e2e   # 不带 --offline-llm
 在环档每条「上传→摄取」用例都要跑一次**完整摄取**：分块 + bge-m3 向量化
 + LLM 实体抽取 + BM25 全量重建。实测单条 **~10 分钟**（601.84s）。
 
-7 条整档 ≈ 40+ 分钟，日常根本没法用 —— 一档「跑不完」的测试等于没有。
+8 条整档 ≈ 50 分钟，日常根本没法用 —— 一档「跑不完」的测试等于没有。
 所以拆成两个 target：
 
 | target | 条数 | 单条耗时 | 用途 |
 |---|---|---|---|
 | `make test-e2e-full` | 3 | <10s | **日常**（健康 / 类型拒绝 / BM25 可达性） |
-| `make test-e2e-full-slow` | 4 | ~10min | 改动摄取链路后跑 |
+| `make test-e2e-full-slow` | 5 | ~10min | 改动摄取链路后跑 |
 
-慢的 4 条都是**必须真摄取**才有意义的：召回 / 删除清块 / 权限隔离 /
-索引不被空覆盖。它们的慢来自真实工作量，不是测试写得笨 —— 别为了
+慢的 5 条都是**必须真摄取**才有意义的：召回 / 删除清块 / 权限隔离 /
+索引不被空覆盖 / 图谱抽取计数。它们的慢来自真实工作量，不是测试写得笨 —— 别为了
 「跑得快」去 mock 掉摄取，那样就把这一档的存在意义抹掉了。
+
+⚠️ **跑慢档前先看内存**：这 5 条受 `require_ingest_capacity` 门禁，可用内存
+不足 3GB 时会整组 skip 并说明该停谁（见上节「真正的瓶颈是内存」）。同时挂着
+开发后端（`./start.sh` 起的那个，常驻 6.7GB）是最常见的触发方式。
 
 > 与 `make test-e2e-fast`（跳过 llm 用例）的区别：那条按 **marker** 切，
 > 这条按**成本**切。前者回答「要不要 LLM」，后者回答「今天有没有时间」。

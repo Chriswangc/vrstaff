@@ -25,8 +25,15 @@ test_e2e_fullstack.py — 全真链路端到端（Milvus + Neo4j 在环）
 运行方式:
     docker compose -f docker/docker-compose.yml up -d milvus neo4j
     cd backend && pytest tests_e2e/test_e2e_fullstack.py -v
+    # 或者按成本分档(见 Makefile): test-e2e-full / test-e2e-full-slow
 
     无 Docker 时: 整个文件 skip(见 conftest 的 marker 处理), 不算失败。
+
+⚠️ 内存前置(require_ingest_capacity): 真实摄取要把 bge-m3(fp32 ~2.2GB)
+   装进内存, 可用内存不足 3GB 时那一组用例会**直接 skip 并说清缺多少**。
+   这是刻意设计: 内存不足时摄取不是"慢"而是**推进不了**, 表现为
+   status=processing / progress=20 / error_msg 为空 —— 那种红的报错长得
+   像产品缺陷(摄取卡死), 实测会把人引去查 ingest 逻辑。
 ================================================================
 """
 
@@ -105,6 +112,111 @@ def require_fullstack():
 
 
 # ============================================================
+# 容量前置: 真实摄取要把 bge-m3 装进内存
+# ============================================================
+
+#: bge-m3 权重 fp32 约 2.2GB, 加上 torch 运行时与分块缓冲, 一次真实摄取
+#: 实测需要 ~3GB **可用**内存。低于此数时 E2E 子进程不是在"慢",
+#: 而是**根本推进不了**。
+#:
+#: ⚠️ 症状极具误导性(2026-10-11 实测): 状态是 status=processing /
+#:   progress=20 / error_msg 为空, 也就是"向量化 0/1 块" —— 看起来像
+#:   产品缺陷(摄取卡死), 真因是内存不够、在换页里颠簸。
+#:   不设这道门的话每条用例会红满 15 分钟, 而报错长得像 bug,
+#:   会把人引去查 ingest 逻辑。测不出结果的测试比没有测试更费时间。
+#:
+#: 可用环境变量 VRSTAFF_E2E_MIN_FREE_RAM_MB 覆盖(内存充足的机器可以调低)。
+_REQUIRED_FREE_RAM_MB = int(os.getenv("VRSTAFF_E2E_MIN_FREE_RAM_MB", "3072"))
+
+
+def _free_ram_mb() -> int | None:
+    """当前可用物理内存(MB); 取不到返回 None → 不据此 skip。
+
+    只用标准库: psutil 在部分 Windows 环境下不可用, 而"探测内存失败"
+    绝不能被当成"内存不足" —— 那会把整档用例在正常机器上误跳过。
+    """
+    try:
+        if os.name == "nt":
+            import ctypes
+
+            class _MemStatus(ctypes.Structure):
+                _fields_ = [
+                    ("dwLength", ctypes.c_ulong),
+                    ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong),
+                    ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong),
+                    ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong),
+                    ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+                ]
+
+            st = _MemStatus()
+            st.dwLength = ctypes.sizeof(_MemStatus)
+            if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st)):
+                return None
+            return int(st.ullAvailPhys / (1024 * 1024))
+        return int(
+            os.sysconf("SC_AVPHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / (1024 * 1024)
+        )
+    except Exception:  # noqa: BLE001
+        return None
+
+
+@pytest.fixture(scope="module")
+def require_ingest_capacity():
+    """真实摄取的内存前置 —— 不够就**说清缺多少**, 而不是红 15 分钟。"""
+    free = _free_ram_mb()
+    if free is None or free >= _REQUIRED_FREE_RAM_MB:
+        return
+    pytest.skip(
+        f"可用内存 {free} MB < 摄取所需 {_REQUIRED_FREE_RAM_MB} MB"
+        f"(bge-m3 权重 ~2.2GB)。内存不足时摄取会卡在'向量化 0/1 块'且不报错, "
+        f"不是产品缺陷。请先释放内存重跑 —— 常年的元凶是同时挂着的开发后端"
+        f"(加载完模型常驻 ~6.7GB), 可用 ./start.sh stop 后端 关掉它。"
+    )
+
+
+# ============================================================
+# 摄取轮询: 全档共用一份
+# ============================================================
+
+#: 摄取终态取值来自 ingest.py。partial = 图谱抽取失败但向量已写入,
+#: 是**合法降级**, 所以只把 error 当失败。
+_INGEST_TERMINAL = {"ok", "partial", "error"}
+
+#: 轮询上限。这是"放弃并报清楚"的兜底, **不是**预期耗时 ——
+#: 内存充足时一次摄取只要几分钟。⚠️ 别把它调小去"优化"测试时长,
+#: 那是把环境限制当成产品性能问题, 会掩盖真实的摄取耗时。
+_INGEST_TIMEOUT_S = 900.0
+
+
+def _wait_for_ingest(client, doc_id: str, *, timeout: float = _INGEST_TIMEOUT_S) -> dict:
+    """轮询摄取到终态并返回文档记录; 超时则 fail。
+
+    ⚠️ 失败信息必须带 progress: 只说"未到终态"时, `status=processing /
+    progress=20` 与 `progress=90` 是完全不同的两种病(前者卡在向量化,
+    后者卡在图谱抽取/BM25 重建), 而"未到终态"这句话把两者抹平了。
+    """
+    deadline = time.monotonic() + timeout
+    item: dict = {}
+    while time.monotonic() < deadline:
+        item = client.get(f"/api/documents/{doc_id}").json()
+        if item.get("status") in _INGEST_TERMINAL:
+            return item
+        time.sleep(3.0)
+
+    pytest.fail(
+        f"摄取 {doc_id} {timeout:.0f}s 未到终态 —— "
+        f"status={item.get('status')!r} progress={item.get('progress')!r} "
+        f"chunk_count={item.get('chunk_count')!r} "
+        f"err={item.get('error_msg')!r}"
+    )
+    raise AssertionError("unreachable")  # pragma: no cover
+
+
+# ============================================================
 # 用例
 # ============================================================
 
@@ -135,7 +247,9 @@ def test_health_reports_connected_when_dependencies_up(admin_client):
     assert body["status"] == "healthy", body
 
 
-def test_upload_ingests_and_becomes_retrievable(admin_client, e2e_server):
+def test_upload_ingests_and_becomes_retrievable(
+    admin_client, e2e_server, require_ingest_capacity
+):
     """⭐ 主链路: 上传 → 摄取 → 真向量入库 → 检索能命中。
 
     断言纪律: 不断言模型给的答案**内容**, 只断言
@@ -159,28 +273,8 @@ def test_upload_ingests_and_becomes_retrievable(admin_client, e2e_server):
     doc_id = body.get("doc_id") or body.get("id")
     assert doc_id, f"上传未返回 doc_id: {body}"
 
-    # 摄取是**异步线程**, 轮询到终态。
-    # ⚠️ 终态取值来自 ingest.py: status ∈ {ok, partial, error}
-    #   (partial = 图谱抽取失败但向量已写入, 是**合法降级**, 不算失败)。
-    #   这里只把 error 当失败 —— partial 后面仍会验 Milvus 召回,
-    #   若向量也没写进去, 后面那条 sources 断言会自己红。
-    terminal = {"ok", "partial", "error"}
-    # ⚠️ 超时按**这台机器的真实能力**给, 不是拍脑袋:
-    #   本机 EMBEDDING_DEVICE=cpu, bge-m3 加载+推理极慢(实测摄取一次 >4 分钟),
-    #   而 flush 修复后 ingest 多了同步的 flush 调用, 180s 在 CPU 上不够。
-    #   这里给 600s —— 本档位**只跑本机**(进环依赖 + CPU 推理),
-    #   不进 CI, 所以放宽超时不会拖慢流水线。
-    #   ⚠️ 别把这个超时调小去"优化"测试时长: 那是把环境限制
-    #   当成产品性能问题, 会掩盖真实的摄取耗时。
-    deadline = time.monotonic() + 600.0
-    item: dict = {}
-    while time.monotonic() < deadline:
-        item = admin_client.get(f"/api/documents/{doc_id}").json()
-        if item.get("status") in terminal:
-            break
-        time.sleep(3.0)
-    else:
-        pytest.fail(f"摄取 {doc_id} 600s 未到终态(最后状态 {item.get('status')})")
+    # 摄取是**异步线程**, 轮询到终态(终态定义/超时口径见 _wait_for_ingest)。
+    item = _wait_for_ingest(admin_client, doc_id)
 
     assert item["status"] != "error", f"摄取失败: {item.get('error_msg') or item}"
     assert item.get("chunk_count", 0) > 0, f"未产出任何分块: {item}"
@@ -252,7 +346,9 @@ def test_upload_rejects_unsupported_type(admin_client):
     assert "不支持的文件类型" in resp.text, resp.text
 
 
-def test_document_delete_actually_removes_its_chunks(admin_client, e2e_server):
+def test_document_delete_actually_removes_its_chunks(
+    admin_client, e2e_server, require_ingest_capacity
+):
     """⭐ 删除必须**真的删掉**向量块, 而不是只删 SQLite 记录。
 
     2026-10-10 修掉的两个缺陷都会让这条红:
@@ -282,13 +378,7 @@ def test_document_delete_actually_removes_its_chunks(admin_client, e2e_server):
     assert doc_id
 
     # 等摄取到终态
-    deadline = time.monotonic() + 600.0
-    item: dict = {}
-    while time.monotonic() < deadline:
-        item = admin_client.get(f"/api/documents/{doc_id}").json()
-        if item.get("status") in {"ok", "partial", "error"}:
-            break
-        time.sleep(3.0)
+    item = _wait_for_ingest(admin_client, doc_id)
     assert item.get("status") != "error", item
     assert item.get("chunk_count", 0) > 0, f"未产出分块, 无从验证删除: {item}"
 
@@ -324,7 +414,9 @@ def test_document_delete_actually_removes_its_chunks(admin_client, e2e_server):
     )
 
 
-def test_confidential_doc_not_retrievable_by_viewer(admin_client, make_user, e2e_server):
+def test_confidential_doc_not_retrievable_by_viewer(
+    admin_client, make_user, e2e_server, require_ingest_capacity
+):
     """⭐⭐ 权限隔离: viewer 检索不到 internal 文档 —— 端到端真实用户路径。
 
     这是 2026-10-10 那两个 metadata 过滤缺陷**最该守**的地方。
@@ -356,13 +448,7 @@ def test_confidential_doc_not_retrievable_by_viewer(admin_client, make_user, e2e
     doc_id = resp.json().get("doc_id")
     assert doc_id
 
-    deadline = time.monotonic() + 600.0
-    item: dict = {}
-    while time.monotonic() < deadline:
-        item = admin_client.get(f"/api/documents/{doc_id}").json()
-        if item.get("status") in {"ok", "partial", "error"}:
-            break
-        time.sleep(3.0)
+    item = _wait_for_ingest(admin_client, doc_id)
     assert item.get("status") != "error", item
     assert item.get("chunk_count", 0) > 0, item
 
@@ -474,7 +560,9 @@ def test_bm25_keyword_path_is_reachable_after_ingest(admin_client, e2e_server):
 # T7 —— 摄取失败不得污染已有索引（防线 1 的真实链路验证）
 # ============================================================
 
-def test_failed_ingest_does_not_overwrite_existing_bm25(admin_client, e2e_server):
+def test_failed_ingest_does_not_overwrite_existing_bm25(
+    admin_client, e2e_server, require_ingest_capacity
+):
     """⭐ 摄取重建 BM25 时若读回 0 条, 必须**中止并保留原索引**。
 
     ⚠️ 这条与 `tests/test_ingest_bm25_rebuild_guard.py`(进程内) 的分工:
@@ -508,13 +596,7 @@ def test_failed_ingest_does_not_overwrite_existing_bm25(admin_client, e2e_server
     assert resp.status_code == 200, resp.text
     doc_id = resp.json()["doc_id"]
 
-    deadline = time.monotonic() + 600.0
-    item: dict = {}
-    while time.monotonic() < deadline:
-        item = admin_client.get(f"/api/documents/{doc_id}").json()
-        if item.get("status") in {"ok", "partial", "error"}:
-            break
-        time.sleep(3.0)
+    item = _wait_for_ingest(admin_client, doc_id)
     assert item.get("status") != "error", f"摄取失败: {item.get('error_msg')}"
 
     # 摄取完成后再查: 索引必须仍然非空, 且**包含新文档**(重建真的跑了)
@@ -539,7 +621,9 @@ def test_failed_ingest_does_not_overwrite_existing_bm25(admin_client, e2e_server
 # T8 —— 知识图谱路（Neo4j 在环）
 # ============================================================
 
-def test_ingest_populates_graph_metadata(admin_client, e2e_server):
+def test_ingest_populates_graph_metadata(
+    admin_client, e2e_server, require_ingest_capacity
+):
     """⭐ 摄取必须产出图谱抽取结果（entity/relation 计数）。
 
     ⚠️ 为什么守**计数**而不是"直接查 Neo4j 有没有节点":
@@ -569,13 +653,7 @@ def test_ingest_populates_graph_metadata(admin_client, e2e_server):
     assert resp.status_code == 200, resp.text
     doc_id = resp.json()["doc_id"]
 
-    deadline = time.monotonic() + 900.0
-    item: dict = {}
-    while time.monotonic() < deadline:
-        item = admin_client.get(f"/api/documents/{doc_id}").json()
-        if item.get("status") in {"ok", "partial", "error"}:
-            break
-        time.sleep(3.0)
+    item = _wait_for_ingest(admin_client, doc_id)
 
     assert item.get("status") != "error", f"摄取失败: {item.get('error_msg')}"
     assert item.get("chunk_count", 0) > 0, f"未产出分块: {item}"
