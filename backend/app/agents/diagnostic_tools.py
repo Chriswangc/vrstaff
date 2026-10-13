@@ -107,7 +107,7 @@ def _kb_search(query: str, permitted_doc_ids: list | None) -> str:
         result = hybrid_retrieve(
             query, linked_entities=[], top_k=5, permitted_doc_ids=permitted_doc_ids
         )
-        merged = result.get("merged", [])
+        merged = result.get("merged") or []
         if not merged:
             return "[KB_EMPTY] 知识库无匹配，请进入诊断取证模式"
         lines = []

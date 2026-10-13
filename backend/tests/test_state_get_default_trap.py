@@ -243,3 +243,178 @@ def test_no_unsafe_state_get_in_business_agents():
         "\n理由: §11.2 — d.get(k, default) 只在键不存在时返回 default;"
         "键存在但值为 None 时仍返回 None, 下游解包会炸。"
     )
+
+
+# ============================================================
+# T5-T8: 其他生产路径 (extractor / diagnostic / diagnostic_tools /
+#        employees) 的 §11.2 形态 —— T1-T3 之外的"另起炉灶"
+# ============================================================
+
+def test_extractor_validate_survives_entities_none():
+    """§11.2: _validate(result) 在 result['entities']=None 时:
+    - 第 188 行 `result.get('entities', [])` → None
+    - 第 189 行 `for ent in ...` 抛 'NoneType is not iterable'
+
+    修前: LLM 输出偶尔返回 entities=null (json.loads 不会自动 None→[]),
+          _validate 立即抛, 整条摄取流水线中断, 文档/图谱
+          那一步半途而废 —— 而且没有重试入口。
+    """
+    from app.ingestion.extractor import _validate
+
+    # entities 显式 None, 模拟 LLM 输出异常
+    result = _validate({"entities": None, "relations": []})
+    assert result["entities"] == [], f"entities=None 应降级为 [], 得到 {result['entities']!r}"
+
+
+def test_extractor_validate_survives_relations_none():
+    """§11.2: _validate 在 result['relations']=None 时同 T5。"""
+    from app.ingestion.extractor import _validate
+
+    result = _validate({"entities": [], "relations": None})
+    assert result["relations"] == [], f"relations=None 应降级为 [], 得到 {result['relations']!r}"
+
+
+def test_extractor_extract_chunks_survives_entities_none():
+    """§11.2: extract_from_chunks 在 result['entities']=None 时:
+    - 第 150 行 `for ent in result.get('entities', [])` 抛 TypeError
+    """
+    from app.ingestion.extractor import _validate as _  # noqa: F401  # 触发 import
+    from app.ingestion.extractor import extract_from_chunks
+
+    # extract_from_chunks 内部调 _validate 类似的 None 容错
+    # 用空 chunk + patch LLM 返回 None entities
+    from unittest.mock import patch, MagicMock
+    mock_llm = MagicMock()
+    mock_llm.invoke.return_value = MagicMock(
+        content='{"entities": null, "relations": null}'
+    )
+
+    with patch("app.ingestion.extractor.get_llm", return_value=mock_llm):
+        result = extract_from_chunks([{"content": "test chunk", "metadata": {}}])
+    assert isinstance(result, dict)
+    assert result["entities"] == []
+    assert result["relations"] == []
+
+
+def test_diagnostic_survives_messages_none():
+    """§11.2: diagnostic.py 的 result.get('messages', []) 在 None 时:
+    - 第 152 行 `msgs[-1].content if msgs else ""` → msgs=None 走 else
+      分支, 不会炸, 但行为还是错的 (应该给个 warning 而非静默)
+    验证: msgs=None 不抛 + output 是空字符串。
+    """
+    from unittest.mock import MagicMock, patch
+    from app.agents.diagnostic import DiagnosticAgent
+
+    agent = DiagnosticAgent(permitted_doc_ids=[])
+
+    # mock _get_agent() 返回的 ReAct 子图, 让其 invoke 返回 messages=None
+    fake_graph = MagicMock()
+    fake_graph.invoke.return_value = {"messages": None}
+
+    # patch _search_kb_first 让 KB 快速通道跳过, 直接进 _diagnose_loop
+    with (
+        patch.object(agent, "_search_kb_first", return_value="[KB_EMPTY]"),
+        patch.object(agent, "_get_agent", return_value=fake_graph),
+    ):
+        out = agent.run("test query")
+    assert out == "", f"messages=None 应降级为空字符串, 得到 {out!r}"
+
+
+def test_diagnostic_tool_survives_merged_none():
+    """§11.2: diagnostic_tools.py 的 result.get('merged', []) 在 None 时:
+    - 第 111 行 `if not merged` → None 走 if, return KB_EMPTY 字符串
+    - 不会炸, 但路径上 hybrid_retrieve 的 result 是 mocked
+    """
+    from unittest.mock import patch
+    from app.agents.diagnostic_tools import _kb_search
+
+    # ⚠️ hybrid_retrieve 是 diagnostic_tools.py 第 99 行的函数内 import,
+    #   patch 模块属性打不到, 必须 patch **源模块** graph_rag 的同名符号
+    #   (与 tests/test_permissions_semantics.py 同款教训)
+    # 直接调内部 _kb_search 而非 StructuredTool 包装层 (后者不可直接 call)
+    with patch("app.retrieval.graph_rag.hybrid_retrieve",
+               return_value={"merged": None}):
+        out = _kb_search("test query", permitted_doc_ids=[])
+    assert "[KB_EMPTY]" in out, f"merged=None 应给 KB_EMPTY 提示, 得到 {out!r}"
+
+
+def test_employee_spec_survives_risk_overrides_none():
+    """§11.2: domain/employees.py 的 dict(declared.get('risk_overrides', {}))
+    在 declared['risk_overrides']=None 时:
+    - dict(None) 抛 TypeError
+    后果: 启动期构造 EmployeeSpec 时炸, 整张名册都进不来;
+          员工工作台/名册首屏直接 500。
+    """
+    from app.domain.employees import _spec_from_declared
+
+    declared = {
+        "employee_id": "test",
+        "display_name": "Test",
+        # 显式 None 模拟 profile 配置缺失
+        "risk_overrides": None,
+    }
+    spec = _spec_from_declared(declared, fallback_id="test")
+    assert spec.risk_overrides == {}, (
+        f"risk_overrides=None 应降级为 {{}}, 得到 {spec.risk_overrides!r}"
+    )
+
+
+# ============================================================
+# T9: 全 app/ 扫查 —— 修完 T5-T8 后, 把 §11.2 形态锁死到
+#     "app/agents/ + app/ingestion + app/domain/employees" 之外
+#     也不再出现。
+# 注意: app/learn/ 是 L3/L4 教学模块, 故意保留反面教材,
+#       排除 (已在 T1-T3 的 safety/fusion 修复中明确);
+#       app/evaluation/ 也有类似形态但属离线评估, 单独治理。
+# ============================================================
+
+def test_no_unsafe_state_get_in_app_excluding_learn():
+    """AGENTS.md §11.2 扫描口诀的全 app 应用版:
+    app/agents/ + app/ingestion/ + app/domain/employees.py 下
+    不允许再出现 dict.get(k, default) (None 时炸) 的形态。
+
+    排除:
+      - app/learn/ 教学模块 (L3/L4 故意保留反面教材)
+      - app/evaluation/ 离线评估 (有独立覆盖)
+    """
+    import re
+    from pathlib import Path
+
+    app_dir = Path(__file__).resolve().parents[1] / "app"
+    # 检测: d.get(k, default) 形态 (任意 d, 不止 state)
+    # 默认值是 {} 或 [] 时 d.get(k, default) 才是 §11.2 形态
+    # ⚠️ 必须 negative-lookahead 跳过 .get(k, default) or default 形态
+    #   (那种已经修对了: None 会被 or 兜底成 default, 不再炸)
+    unsafe_pattern = re.compile(
+        r'\.get\(["\'](\w+)["\'], *(\{\}|\[\])\)(?!\s*or\b)'
+    )
+
+    # 要扫的目录白名单 + 文件白名单
+    scan_paths: list[Path] = [
+        app_dir / "agents",
+        app_dir / "ingestion",
+        app_dir / "domain" / "employees.py",
+        # api/ 也常有 dict 字面量回包, 但形态有差异 (chat.py 早就用
+        # out.get(k) or {} 模式), 暂时不扫, 留给后续轮次
+    ]
+
+    offenders = []
+    for p in scan_paths:
+        if p.is_file():
+            files = [p]
+        else:
+            files = list(p.rglob("*.py"))
+        for py_file in files:
+            text = py_file.read_text(encoding="utf-8")
+            for m in unsafe_pattern.finditer(text):
+                # 排除"形态守卫自己" —— 我们的 scan 本身要写 `get` 字面量
+                # 实际是文件名 + 行号粒度的精确报告
+                offenders.append(f"{py_file.relative_to(app_dir)}: {m.group(0)}")
+
+    assert not offenders, (
+        "AGENTS.md §11.2 陷阱的形态仍然存在于 app/ 生产路径:\n  "
+        + "\n  ".join(offenders)
+        + "\n\n修法: 把 .get(k, default) 改成 (.get(k) or default)。"
+        "\n理由: §11.2 — .get(k, default) 只在键不存在时返回 default;"
+        "键存在但值为 None 时仍返回 None, 下游解包会炸。"
+    )

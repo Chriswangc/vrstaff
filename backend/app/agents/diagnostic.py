@@ -148,7 +148,7 @@ class DiagnosticAgent:
 
         try:
             result = agent.invoke({"messages": input_messages}, config=config)
-            msgs = result.get("messages", [])
+            msgs = result.get("messages") or []
             output = msgs[-1].content if msgs else ""
             self.last_assistant_message = output
 

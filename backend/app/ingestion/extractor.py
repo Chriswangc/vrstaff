@@ -147,7 +147,7 @@ def extract_from_chunks(
 
         result = extract_from_chunk(chunk)
 
-        for ent in result.get("entities", []):
+        for ent in result.get("entities") or []:
             name = str(ent.get("name", "")).strip()
             label = str(ent.get("label", "")).strip()
             if not name or label not in valid_labels:
@@ -160,7 +160,7 @@ def extract_from_chunks(
                     "description": str(ent.get("description", ""))[:200],
                 }
 
-        for rel in result.get("relations", []):
+        for rel in result.get("relations") or []:
             src = str(rel.get("from", "")).strip()
             dst = str(rel.get("to", "")).strip()
             rtype = str(rel.get("type", "")).strip()
@@ -185,12 +185,12 @@ def _validate(result: dict) -> dict:
     valid_relations = set(ALL_RELATION_TYPES)
 
     entities = []
-    for ent in result.get("entities", []):
+    for ent in result.get("entities") or []:
         if isinstance(ent, dict) and ent.get("label") in valid_labels:
             entities.append(ent)
 
     relations = []
-    for rel in result.get("relations", []):
+    for rel in result.get("relations") or []:
         if not isinstance(rel, dict):
             continue
         if rel.get("type") not in valid_relations:

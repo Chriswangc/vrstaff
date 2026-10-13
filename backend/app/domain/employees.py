@@ -299,7 +299,7 @@ def _spec_from_declared(declared: dict, fallback_id: str) -> EmployeeSpec:
         title=declared.get("title", ""),
         node=declared.get("node", ""),
         handoff_targets=tuple(declared.get("handoff_targets", ())),
-        risk_overrides=dict(declared.get("risk_overrides", {})),
+        risk_overrides=dict(declared.get("risk_overrides") or {}),
         avatar=declared.get("avatar", ""),
         description=declared.get("description", ""),
         duties=tuple(declared.get("duties", ())),

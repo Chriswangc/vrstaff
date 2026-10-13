@@ -71,6 +71,67 @@ T4 红（精确指出 `knowledge.py: state.get("entities", [])`），T2/T3 不�
 
 总计 **2171 passed, 0 failed**。
 
+### §11.2 守卫扩展到全 app/ (2026-10-13)
+
+第一轮修完 `app/agents/` 下的 8 处 `state.get(k, default)` 形态后, T4 结构性
+扫描发现**业务 agent 之外的生产路径**仍存在 6 处同形陷阱。本轮把 T4 扩展
+到 `app/agents/ + app/ingestion/ + app/domain/employees.py` 三大目录, 同时
+新增 4 条行为测试 (T5-T8) 验证修后行为, 形态守卫升级为 T9。
+
+#### 修复 (6 处)
+
+| 文件:行 | 形态 | 修后 |
+|---|---|---|
+| `agents/diagnostic.py:151` | `result.get("messages", [])` | `result.get("messages") or []` |
+| `agents/diagnostic_tools.py:110` | `result.get("merged", [])` | `result.get("merged") or []` |
+| `ingestion/extractor.py:150` | `for ent in result.get("entities", []):` | `for ent in result.get("entities") or []:` |
+| `ingestion/extractor.py:163` | `for rel in result.get("relations", []):` | `for rel in result.get("relations") or []:` |
+| `ingestion/extractor.py:188` | 同 150 (在 `_validate` 里) | 同 150 修法 |
+| `ingestion/extractor.py:193` | 同 163 (在 `_validate` 里) | 同 163 修法 |
+| `domain/employees.py:302` | `dict(declared.get("risk_overrides", {}))` | `dict(declared.get("risk_overrides") or {})` |
+
+注: `agents/tools/registry.py:84` 形态上匹配 (`res.get("merged", []) or []`),
+但 `or` 已经兜底, 不会炸。T9 scan 加 negative-lookahead 跳过这类"已经
+修对"的形态, 避免误报。
+
+#### 新增守卫 (T5-T8 + T9)
+
+- **T5/T6**: `extractor._validate` 在 `entities=None` / `relations=None` 时
+  不抛 TypeError, 返回 `[]`。修前 LLM 输出偶尔 null 字段会导致整条摄取
+  流水线中断。
+- **T7**: `extract_from_chunks` 在 LLM 返回 null entities/relations 时
+  不中断, 返回空 list。
+- **T8a**: `DiagnosticAgent.run` 在 ReAct 子图返回 `messages=None` 时
+  不抛, 返回空字符串 (与 `msgs or []` 配套)。
+- **T8b**: `diagnostic_tools._kb_search` 在 `merged=None` 时返回
+  `[KB_EMPTY]` 提示, 不抛。
+- **T8c**: `domain.employees._spec_from_declared` 在
+  `risk_overrides=None` 时不抛, 返回空 dict —— 修前启动期构造
+  EmployeeSpec 直接 TypeError, **整张名册都进不来**, 员工工作台/名册
+  首屏直接 500。
+- **T9**: 扩展 T4 扫描范围, 覆盖 `app/agents/ + app/ingestion/ +
+  app/domain/employees.py` 三大目录, 任何 `dict.get(k, default)`
+  (default 为 `{}` 或 `[]`) 形态即红, **排除** `or` 兜底形态
+  (用 `(?!\s*or\b)` negative-lookahead) 与 `app/learn/` 教学模块
+  (L3/L4 故意保留反面教材)。
+
+#### 变异验证 (T9 证明自己会红)
+
+临时还原 `extractor.py:188` 形态 → T5 + T9 精准变红, 其它测试不受影响
+(T9 输出 `ingestion\extractor.py: .get("entities", [])` 指明 offender)。
+还原后 11/11 重绿, 证明守卫不是"永远绿的摆设"。
+
+#### 回归
+
+- 新增/扩展 trap 守卫: **11/11** ✅
+- 相关子集 (extractor / diagnostic / employees / agent prompt /
+  permissions / agents): **128/128, 1 skip** ✅
+- 全量主套件 L0 (无 learn/eval): **1803/1803, 6 skip** ✅ (11:20)
+- learn + evaluation: 277/277 ✅
+- e2e 离线档: 39/39 ✅
+
+总计 **2258 passed, 6 skipped, 0 failed**。
+
 ### 数字员工子系统 — 加入第六个员工（2026-10-09）
 
 `feat(employees): add deepagent-backed researcher employee`
