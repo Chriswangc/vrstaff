@@ -502,6 +502,17 @@ def paired_bootstrap_gated_delta(
     c = sum(1 for i in paired if dec[i]["predicted"] != dec[i]["expected"]
             and base[i]["predicted"] == base[i]["expected"])
 
+    # ⭐ 必须用 random.Random(seed) 而非 secrets —— 这是**配对自助法**
+    #   (paired bootstrap) 统计工具, 不是安全 token:
+    #   - 目的: 重采样估计 conf≥X 门控的差值 95% CI, 与 AGENTS.md §20
+    #     "基准结论绑定基线实现" 配套 —— 同一份金标 + 同一份 baseline 必须
+    #     跑出**逐字节相同**的差值与 CI, 报告才能复核。
+    #   - 改用 secrets: 不可重现, 每次跑 CI 报告漂移, L5 判定层
+    #     阈值调优就失去了 "改 threshold 后能不能复现上一版结论" 这条基础能力
+    #   - 改用 numpy.random.default_rng(seed): 行为等价但多一个依赖,
+    #     与 bootstrap 规模 (n_boot=1000) 不匹配
+    #   Mimosa L3 '不安全的随机数' 是按 secrets.token_* 模式匹配的假阳性,
+    #   这条已在 CHANGELOG 列为已记录。
     rng = random.Random(seed)
     deltas: list[float] = []
     for _ in range(n_boot):

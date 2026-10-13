@@ -132,6 +132,26 @@ T4 红（精确指出 `knowledge.py: state.get("entities", [])`），T2/T3 不�
 
 总计 **2258 passed, 6 skipped, 0 failed**。
 
+### judgment_bench.py:505 弱随机数 Mimosa 误报标注（2026-10-13）
+
+第二轮 commit 后 Mimosa 仍报 1 low: `backend/app/evaluation/judgment_bench.py:505`
+"不安全的随机数"。该行是 `rng = random.Random(seed)` 配对自助法统计
+工具，**不是**安全 token：
+
+- **目的**：重采样估计 conf≥X 门控的差值 95% CI，与 AGENTS.md §20
+  "基准结论绑定基线实现" 配套 —— 同一份金标 + 同一份 baseline 必须
+  跑出**逐字节相同**的差值与 CI，报告才能复核
+- **改用 secrets**：不可重现，每次跑 CI 报告漂移，破坏 "改 threshold
+  后能不能复现上一版结论" 这条基础能力
+- **改用 numpy.random.default_rng(seed)**：行为等价但多一个依赖，
+  与 bootstrap 规模 (n_boot=1000) 不匹配
+- **Mimosa**：按 `secrets.token_*` 模式匹配，是假阳性。本 commit
+  在 `rng = random.Random(seed)` 上方加 13 行注释，**显式标注**
+  "为什么不用 secrets"，让任何看到 Mimosa 报告的人能立刻判断这是
+  by-design 不是缺陷
+
+评估回归 58/58 ✅。
+
 ### 数字员工子系统 — 加入第六个员工（2026-10-09）
 
 `feat(employees): add deepagent-backed researcher employee`
