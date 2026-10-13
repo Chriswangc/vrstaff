@@ -9,6 +9,68 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### §11.2 业务 agent 目录全面补完（2026-10-13）
+
+AGENTS.md §11.2 长期教导"`(x.get(k) or {})` 才是 `x.get(k, {})` 的正确写法"，
+但**业务 agent 目录**（`app/agents/`）实际从未贯彻——§11.2 注释里那句
+"已修位置: agents/knowledge.py"是**文档自欺**，4 个业务 agent 全部
+仍然是 `state.get("entities", [])` 的不安全形态。
+
+修复前状态（被新守卫一次性扫出 8 处）：
+
+| 文件 | 实际写法 | 真实风险 |
+|---|---|---|
+| `agents/knowledge.py:76` | `state.get("entities", [])` | None 透传到 `grounded_retrieve` → `_recall_graph` 内的 `for entity in linked_entities` 抛 `'NoneType' is not iterable` |
+| `agents/business.py:50` | 同上 | 同上 |
+| `agents/claim.py:48` | 同上 | 同上 |
+| `agents/troubleshoot.py:59` | 同上 | **更敏感**：下面有 `[e for e in entities if e.get("type") == "error_code"]`，None 一进函数就炸 |
+| `agents/safety.py:101` | `dict(state.get("agent_outputs", {}))` | **高危**：`dict(None)` 抛 `TypeError`。safety 是 AGENTS.md 标注的"强制收敛红线, 不可绕过", 它炸 = 敏感信息直达用户 |
+| `agents/safety.py:114` | `state.get("safety_checks", {})` | 返回值后续若被修改会同样炸 |
+| `agents/safety.py:123` | `dict(state.get("safety_checks", {}))` | 同 101 |
+| `agents/fusion.py:45` | `state.get("agent_outputs", {})` | **高危**：第 78 行 `{**agent_outputs, "final": ...}`，`**None` 抛 `TypeError: 'NoneType' object is not a mapping` |
+
+#### 修复
+
+8 处统一改成 `(state.get("k") or default)`（与本项目 `agents/employees.py:413`、
+`agents/entity.py:182`、`evaluation/runner.py:221` 早已采用的形态一致），
+并就近加注释说明为什么这步不是"防御性冗余"。
+
+#### 守卫（REGRESSION 守门）
+
+新增 `backend/tests/test_state_get_default_trap.py`（4 条）：
+
+- **T1 行为层**：4 个业务 agent 在 `entities=None` 时必须把 `[]` 透传给
+  `grounded_retrieve`（用 `patch.object(mod, "grounded_retrieve", spy)`
+  形态，捕获 `linked_entities` 参数；与 `tests/test_permissions_semantics.py`
+  复用同一套 patch 形状）
+- **T2 safety 行为层**：`agent_outputs=None` + `safety_checks=None` 时
+  safety 不能抛 `TypeError`，且应返回空 `safety_checks`
+- **T3 fusion 行为层**：`agent_outputs=None` 时 fusion 不能抛 `TypeError`，
+  且要回填兜底文案
+- **T4 结构性扫描**：AST 扫 `app/agents/**/*.py`，任何 `state.get(k, default)`
+  形态（`{}` / `[]` 字面量作为默认值）即红，**直接列出 offender 文件:行**。
+  这一条是**修完后锁死形态**——防止下次写新 agent 时再次踩进同一个坑
+
+#### 变异验证（守卫证明自己会红）
+
+按本项目"守卫纪律"要求：任何新守卫必须能证明自己不是"永远绿的摆设"。
+
+临时把 `knowledge.py:76` 还原成 `state.get("entities", [])` → T1 红 +
+T4 红（精确指出 `knowledge.py: state.get("entities", [])`），T2/T3 不受影响
+（独立于该改动）。还原后 4/4 重绿。
+
+#### 回归
+
+- 新增 trap 守卫：4/4 ✅
+- 相关子集（agents/permissions/chat-retrieval/troubleshoot/diagnostic/
+  safety/judgment）：**150/150** ✅
+- 主套件 L0（不含 learn/evaluation）：**1701/1701, 6 skip** ✅（8:45）
+- learn + evaluation：**277/277** ✅
+- e2e 离线档（CI 同款）：**39/39, 8 skip** ✅（4:31，全真链路档需
+  Docker Milvus+Neo4j，与本改动无关）
+
+总计 **2171 passed, 0 failed**。
+
 ### 数字员工子系统 — 加入第六个员工（2026-10-09）
 
 `feat(employees): add deepagent-backed researcher employee`

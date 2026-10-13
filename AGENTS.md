@@ -465,7 +465,9 @@ LangGraph 会**静默丢弃**节点返回的未知 state key（不报错）。Ph
 - **正确写法一律是 `(x.get(k) or {})`**，不要写 `x.get(k, {})`
 - 列表同理：`get("entities", [])` → `(get("entities") or [])`；列表元素也可能是 `None`，`e.get(...)` → `(e or {}).get(...)`
 - 已修位置：`api/chat.py`（`agent_outputs`/`retrieval_results`/`safety_checks`/`entities`）、`retrieval/graph_rag.py`（`item["content"]`）、`agents/knowledge.py`、`evaluation/runner.py`、`api/extensions.py`（tuple 行用 `r["name"]`）
+- **2026-10-13 补完业务 agent 目录**：`agents/business.py` / `agents/claim.py` / `agents/troubleshoot.py` 的 `entities` 读取、`agents/safety.py` 的 `agent_outputs`/`safety_checks` 三处（含 `dict(None)` 直接抛 TypeError 的高危）、`agents/fusion.py` 的 `agent_outputs`（`{**None, ...}` 同样高危）。守卫：`tests/test_state_get_default_trap.py`（4 条） + T4 结构性扫描锁死形态防回退
 - **扫描口诀**：正则 `\.get\("(\w+)", *(\{\}|\[\])\)` 后面紧跟 `.` 或 `[` 的都是嫌疑
+- **防御性冗余 vs 真实漏洞的判别**：修完后不要急着觉得"现在多此一举"。`d.get(k, default)` 在值是 `None` 时**仍**返回 `None`——这不是边缘情况，是 LangGraph state 在多节点合并下的自然产物（§11.2 注释实测"6 个节点里有 4 个 agent_outputs 是 None"）。每次节点返回 `{"intent": ...}` 这种"局部返回"都会让合并后的 state 出现 None 值的键。**`(x.get(k) or default)` 不多写、不是冗余、它就是 `d.get(k, default)` 的正确写法**——只是原版的方法名暗示了一个它并不拥有的语义
 
 ### 12. 生产入口用 `get_graph_async()`；fake graph 判定用 isinstance
 

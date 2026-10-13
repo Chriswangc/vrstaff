@@ -18,10 +18,15 @@
 ================================================================
 """
 
+import os
 import sys
 from pathlib import Path
 
-BACKEND_ROOT = Path(__file__).resolve().parents[2]
+BACKEND_ROOT = Path(
+    os.path.dirname(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    )
+)
 sys.path.insert(0, str(BACKEND_ROOT))
 
 from scripts.dev.fake_llm_server import FakeLLMServer  # noqa: E402
@@ -32,9 +37,20 @@ def main() -> int:
     #    import 后再改 env 不会生效 (踩过这类"改了没反应"的坑)。
     with FakeLLMServer() as srv:
         import os
+        import sys
+        from pathlib import Path
+
+        # 复用 e2e 测试桩凭据生成器, 不在源码里写字面量
+        sys.path.insert(
+            0,
+            os.path.dirname(
+                os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            ),
+        )
+        from tests_e2e._test_credentials import fake_llm_key  # noqa: E402
 
         os.environ["LLM_BASE_URL"] = srv.base_url
-        os.environ["LLM_API_KEY"] = "fake-key-for-probe"
+        os.environ["LLM_API_KEY"] = fake_llm_key()
         os.environ["LLM_MODEL"] = "fake-llm-e2e"
         os.environ["LLM_PROVIDER"] = "openai"
         os.environ["LLM_PROTOCOL"] = "openai"

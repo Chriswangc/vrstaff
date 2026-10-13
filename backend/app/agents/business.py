@@ -47,7 +47,10 @@ class BusinessAgent(BaseAgent):
 
     def __call__(self, state: AgentState) -> dict:
         user_message = state["messages"][-1].content
-        entities = state.get("entities", [])
+        # ⚠️ AGENTS.md §11.2: 必须 (state.get(k) or default) 不是 state.get(k, default)
+        #   键存在但值为 None 时后者仍返回 None, 下游 grounded_retrieve 会炸
+        #   守卫: tests/test_state_get_default_trap.py
+        entities = state.get("entities") or []
 
         self.log(f"业务咨询: {user_message[:50]}...")
 

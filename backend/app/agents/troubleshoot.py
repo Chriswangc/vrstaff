@@ -56,7 +56,10 @@ class TroubleshootingAgent(BaseAgent):
 
     def __call__(self, state: AgentState) -> dict:
         user_message = state["messages"][-1].content
-        entities = state.get("entities", [])
+        # ⚠️ AGENTS.md §11.2: (state.get(k) or default) —— 不是 state.get(k, default)
+        #   本文件更敏感: 下面有 `for e in entities` 会立刻炸
+        #   守卫: tests/test_state_get_default_trap.py
+        entities = state.get("entities") or []
 
         self.log(f"故障排查: {user_message[:50]}...")
 

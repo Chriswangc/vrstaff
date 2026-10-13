@@ -98,8 +98,12 @@ class SafetyComplianceAgent(BaseAgent):
     description = "纯规则引擎：信息声明 + 工单时效 + 脱敏 + 保密提示"
 
     def __call__(self, state: AgentState) -> dict:
-        agent_outputs = dict(state.get("agent_outputs", {}))
-        intent = state.get("intent", "")
+        # ⚠️ AGENTS.md §11.2: state.get(k, default) 在键值是 None 时
+        #   仍返回 None → dict(None) 抛 TypeError。必须 (state.get(k) or default)
+        #   safety 是"强制收敛红线, 不可绕过", 它炸 = 敏感信息直达用户。
+        #   守卫: tests/test_state_get_default_trap.py
+        agent_outputs = dict(state.get("agent_outputs") or {})
+        intent = state.get("intent") or ""
 
         # 获取上游 Agent 的回答
         answer = (
@@ -111,7 +115,9 @@ class SafetyComplianceAgent(BaseAgent):
         )
 
         if not answer:
-            return {"safety_checks": state.get("safety_checks", {})}
+            # ⚠️ AGENTS.md §11.2: (state.get(k) or default)
+            # 守卫: tests/test_state_get_default_trap.py
+            return {"safety_checks": state.get("safety_checks") or {}}
 
         # ⭐ 保留一份**未经本层改写**的原文, 供转人工关键词判定使用。
         #   否则规则 1 追加的 DISCLAIMER 里的"如有疑问请联系运维"会命中关键词
@@ -120,7 +126,9 @@ class SafetyComplianceAgent(BaseAgent):
         #   实测: 未改前 {"disclaimer_added": True, "should_transfer": True} 必然同时出现。
         upstream_answer = answer
 
-        safety_checks = dict(state.get("safety_checks", {}))
+        # ⚠️ AGENTS.md §11.2: (state.get(k) or default) — 不是 state.get(k, default)
+        #   守卫: tests/test_state_get_default_trap.py
+        safety_checks = dict(state.get("safety_checks") or {})
         modified = False
 
         # ============================================================

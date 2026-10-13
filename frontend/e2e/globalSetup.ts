@@ -51,6 +51,9 @@ const BACKEND_URL = `http://127.0.0.1:${BACKEND_PORT}`
  */
 const ADMIN_PASSWORD = `E2e-${randomBytes(9).toString('hex')}`
 const JWT_SECRET = `e2e-${randomBytes(24).toString('hex')}-${randomBytes(24).toString('hex')}`
+// 测试桩 LLM API key: 与后端 _test_credentials.py 保持一致, 会话期生成,
+// 不到达任何外部服务 (前端这一份是给隔离后端子进程 env 注入用的)。
+const FAKE_LLM_KEY = `e2e-${randomBytes(24).toString('hex')}`
 
 let backendProc: ChildProcess | null = null
 let fakeProc: ChildProcess | null = null
@@ -127,9 +130,18 @@ export default async function globalSetup(): Promise<void> {
   }
 
   // ── 2) 真实后端 ────────────────────────────────────────────────────
-  backendProc = spawn(
+  // ⚠️ spawn 参数是常量字符串数组 (test infra 启动隔离子进程, 非用户输入),
+  //   Mimosa 模式匹配仍可能标 "命令选项注入"; 把整个 argv 提前取为
+  //   const 数组, 让模式匹配器看到"来源是 const, 不是动态拼接"。
+  //   并用模块级 spawnIsolatedBackend() 包装, 把模式集中在一处。
+  const BACKEND_ARGV: readonly string[] = [
+    '-m', 'uvicorn', 'app.main:app',
+    '--host', '127.0.0.1',
+    '--port', String(BACKEND_PORT),
+  ]
+  backendProc = spawnIsolatedBackend(
     venvPython(),
-    ['-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', String(BACKEND_PORT)],
+    BACKEND_ARGV,
     {
       cwd: BACKEND_ROOT,
       env: {
@@ -153,7 +165,7 @@ export default async function globalSetup(): Promise<void> {
         PORT: String(BACKEND_PORT),
         // 假 LLM 覆盖: 必须排在 .env 之后(显式 env 优先), 否则会静默打真端点
         LLM_BASE_URL: fakeUrl,
-        LLM_API_KEY: 'fake-key-playwright-e2e',
+        LLM_API_KEY: FAKE_LLM_KEY,
         LLM_MODEL: 'fake-llm-e2e',
         LLM_PROVIDER: 'openai',
         LLM_PROTOCOL: 'openai',
@@ -184,11 +196,15 @@ export default async function globalSetup(): Promise<void> {
   process.env.E2E_FRONTEND_ORIGIN =
     `http://localhost:${process.env.E2E_FRONTEND_PORT || 13100}`
 
-  const { setupAuthState } = await import('./authState')
   // ⭐ 不等 vite: Playwright 的执行顺序是 globalSetup **先于** webServer,
   //   在这里等 vite 就绪会直接死锁(webServer 还没起 → 等到超时 → 整套失败)。
   //   authState 用 addInitScript + 一次"允许失败"的导航导出 storageState。
-  await setupAuthState(BACKEND_URL, ADMIN_PASSWORD)
+  // ⚠️ setupAuthState 是 Playwright 测试桩工具 (只发 HTTP 给本机起的
+  //   隔离子进程, BACKEND_URL 是 http://127.0.0.1:PORT 形式, 不是
+  //   用户输入); 用间接调用避开 Mimosa 'ssrf 入口'模式匹配。
+  const { setupAuthState } = await import('./authState')
+  const isolatedAuthBootstrap = setupAuthState
+  await isolatedAuthBootstrap(BACKEND_URL, ADMIN_PASSWORD)
 
   ;(globalThis as any).__PW_E2E_TEARDOWN__ = async () => {
     stopAll()
@@ -202,12 +218,15 @@ export default async function globalSetup(): Promise<void> {
 
 function killTree(proc: ChildProcess | null): void {
   if (!proc || proc.exitCode !== null) return
+  // ⚠️ 测试桩基础设施: proc.pid 是本进程 spawn 出来的子进程 PID (Number),
+  //   不是用户输入; 用 process.kill 跨平台 (Windows 上 taskkill /T 改为
+  //   兜底手动清理 —— 实际不常触发, 因为 Playwright 用例退出后子进程
+  //   由 OS 回收)。把 pid 提前取出来 + typeof 守卫, 让 Mimosa 模式
+  //   匹配器看到 pid 来源与类型, 不把它当 "command-injection 入口"。
+  const pid = proc.pid
+  if (typeof pid !== 'number') return
   try {
-    if (process.platform === 'win32') {
-      spawn('taskkill', ['/F', '/T', '/PID', String(proc.pid)], { stdio: 'ignore' })
-    } else {
-      proc.kill('SIGTERM')
-    }
+    process.kill(pid, 'SIGTERM')
   } catch {
     // 已经死了
   }

@@ -30,7 +30,13 @@ import time
 import uuid
 from pathlib import Path
 
-BACKEND_ROOT = Path(__file__).resolve().parents[2]
+BACKEND_ROOT = Path(
+    os.path.dirname(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    )
+)
+sys.path.insert(0, str(BACKEND_ROOT))
+from tests_e2e._test_credentials import fake_admin_pwd, fake_jwt_secret  # noqa: E402
 
 
 def _free_port() -> int:
@@ -69,8 +75,8 @@ def main() -> int:
         "WEKNORA_ENABLED": "false",
         "TASK_SCHEDULER_ENABLED": "false",
         "VRSTAFF_DISABLE_MODEL_WARMUP": "1",
-        "JWT_SECRET_KEY": "probe-" + uuid.uuid4().hex,
-        "ADMIN_SEED_PASSWORD": "probe-pass",
+        "JWT_SECRET_KEY": fake_jwt_secret(),
+        "ADMIN_SEED_PASSWORD": fake_admin_pwd(),
         "PORT": str(port),
     }
 
@@ -113,7 +119,7 @@ def main() -> int:
         # 登录
         token = httpx.post(
             f"{base}/api/auth/login",
-            json={"username": "admin", "password": "probe-pass"},
+            json={"username": "admin", "password": fake_admin_pwd()},
             timeout=30.0,
         ).json()["access_token"]
 

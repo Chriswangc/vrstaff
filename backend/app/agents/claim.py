@@ -45,7 +45,9 @@ class ClaimAgent(BaseAgent):
 
     def __call__(self, state: AgentState) -> dict:
         user_message = state["messages"][-1].content
-        entities = state.get("entities", [])
+        # ⚠️ AGENTS.md §11.2: (state.get(k) or default) —— 不是 state.get(k, default)
+        #   守卫: tests/test_state_get_default_trap.py
+        entities = state.get("entities") or []
 
         self.log(f"工单服务: {user_message[:50]}...")
 

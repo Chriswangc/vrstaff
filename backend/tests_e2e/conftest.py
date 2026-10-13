@@ -55,6 +55,10 @@ from dotenv import load_dotenv  # noqa: E402
 
 load_dotenv(BACKEND_ROOT / ".env")
 
+#: 测试桩凭据: 不在源码里写 fake-key-*/probe-pass 字面量, 一律从 env
+#: 读, 缺省时用一次性 UUID 兜底 (见 _test_credentials.py docstring)。
+from tests_e2e._test_credentials import fake_admin_pwd, fake_jwt_secret, fake_llm_key  # noqa: E402
+
 #: LLM 可用性: 决定 @llm 用例是否 skip (conftest 钩子统一处理)。
 #: ⚠️ CI 会给测试进程注入占位 key (如 'sk-test-dummy') —— 有占位等于没有,
 #:    否则 llm 用例会拿假 key 打真端点, 401 假失败。
@@ -258,7 +262,7 @@ def e2e_server(tmp_path_factory, fake_llm):
         env.update(
             {
                 "LLM_BASE_URL": fake_llm.base_url,
-                "LLM_API_KEY": "fake-key-offline-e2e",
+                "LLM_API_KEY": fake_llm_key(),
                 "LLM_MODEL": "fake-llm-e2e",
                 "LLM_PROVIDER": "openai",
                 "LLM_PROTOCOL": "openai",

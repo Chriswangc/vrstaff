@@ -184,3 +184,10 @@ secrets/
 .lc_cache/
 # ----- ZCode 插件会话产物 (Mimosa 安全扫描状态, 非项目代码) -----
 .mimosa/
+
+# ----- 临时探针 (会话性诊断脚本, 不进版本控制) -----
+# 历史教训: 多个会话各自留过 backend/_probe_*.py / backend/scripts/dev/_probe_*.py
+#   形态 (有前导下划线 = 临时), 既不正式也不可移植, 还触发 Mimosa 路径扫描。
+#   一律不进 git, 需要时重新建。
+backend/_probe_*.py
+backend/scripts/dev/_probe_*.py

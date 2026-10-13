@@ -73,7 +73,11 @@ class KnowledgeAgent(BaseAgent):
 def _run_knowledge_sync(state: AgentState) -> dict:
     """知识 Agent 同步核心逻辑"""
     user_message = state["messages"][-1].content
-    entities = state.get("entities", [])
+    # ⚠️ AGENTS.md §11.2: state.get(k, default) 在键存在但值为 None 时
+    #   仍返回 None, 直接传到 grounded_retrieve 会让 _recall_graph 内
+    #   `for entity in linked_entities` 抛 'NoneType is not iterable'。
+    #   必须 (state.get(k) or default)。守卫: tests/test_state_get_default_trap.py
+    entities = state.get("entities") or []
 
     # 复用模块级导入 (get_llm / grounded_retrieve): 函数内重复延迟导入
     # 会遮蔽模块属性, 导致测试 patch.object(kn_mod, ...) 失效

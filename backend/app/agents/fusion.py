@@ -42,8 +42,12 @@ class AnswerFusionAgent(BaseAgent):
     description = "融合多个 Agent 的中间结果，生成最终回答"
 
     def __call__(self, state: AgentState) -> dict:
-        agent_outputs = state.get("agent_outputs", {})
-        intent = state.get("intent", "")
+        # ⚠️ AGENTS.md §11.2: state.get(k, default) 在键值是 None 时
+        #   仍返回 None, 下面 `{**agent_outputs, ...}` 会抛
+        #   "TypeError: 'NoneType' object is not a mapping"。
+        #   必须 (state.get(k) or default)。守卫: tests/test_state_get_default_trap.py
+        agent_outputs = state.get("agent_outputs") or {}
+        intent = state.get("intent") or ""
 
         # 转人工特殊处理
         if intent == "transfer":
