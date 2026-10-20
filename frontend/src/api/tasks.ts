@@ -85,6 +85,21 @@ export interface ApprovalItem {
 }
 
 /**
+ * POST /tasks/{id}/run 的返回体。
+ *
+ * skipped 有值 = 本次**没有推进**(已是终态 / 状态不在可执行集 / 状态被并发推进)。
+ * waiting_approval = 动作停在风险闸上等审批(任务 WAITING_APPROVAL)。
+ */
+export interface RunTaskResult {
+  task_id: string
+  status: string
+  skipped?: string
+  waiting_approval?: boolean
+  verdict?: string
+  error?: string
+}
+
+/**
  * 员工挂载的外部能力 (MCP server)。
  *
  * ⚠️ 风险档是 **server 级**的, 不是工具级 —— 后端 extensions.config.risk
@@ -174,6 +189,24 @@ export async function createTask(data: {
     method: 'POST',
     body: JSON.stringify(data),
   })
+}
+
+/**
+ * 手动驱动任务执行。对应后端 POST /tasks/{task_id}/run。
+ *
+ * ⭐ 为什么必须有这个入口:
+ *   人工建的任务 **due_at 为空** —— 巡检的 scan_due 只捞"到期"任务
+ *   (tasks.py: `due_at IS NOT NULL AND due_at <= now`), 所以调度器永远
+ *   不会捡起它。而"运行任务"这个动作此前**前端完全没有调用方**:
+ *   任务台只能建任务, 建完就永远停在 PENDING, 后面的执行 → 动作总线 →
+ *   审批 → 恢复 整条链在浏览器里根本走不到。
+ *
+ * ⚠️ 需要 action:execute 权限(admin + editor); viewer 调用会被 403。
+ *   审批权仍然只在 admin 手上 —— 执行与审批分离是数字员工的核心安全属性,
+ *   前端藏按钮不构成防线, 后端双闸才是(见 app/actions/risk.py)。
+ */
+export async function runTask(taskId: string) {
+  return request<RunTaskResult>(`/tasks/${taskId}/run`, { method: 'POST' })
 }
 
 export async function getTaskActions(taskId: string) {

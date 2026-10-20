@@ -24,6 +24,7 @@ import {
   listApprovals,
   decideApproval,
   createTask,
+  runTask,
   getTaskActions,
   getTaskEvents,
   type TaskItem,
@@ -32,6 +33,7 @@ import {
   type ApprovalItem,
   type EmployeeItem,
   type TaskStatus,
+  type RunTaskResult,
 } from '../api/tasks'
 
 /** 状态徽标文案。key 与后端 TaskStatus 逐字一致。 */
@@ -49,6 +51,18 @@ export const STATUS_LABELS: Record<TaskStatus, string> = {
 
 /** 终态: 不可再迁出。任务台据此决定是否显示"推进"操作。 */
 export const TERMINAL_STATUSES: TaskStatus[] = ['DONE', 'FAILED', 'CANCELLED']
+
+/**
+ * ⭐ 运行器**真正能推进**的状态。
+ *
+ * 真相在后端 app/tasks/runner.py::execute_task: 只有 PENDING(完整推进)
+ * 与 EXECUTING(重入) 会真的进图; 其余状态一律返回 skipped。
+ * 前端只在这两种状态上显示运行入口 —— 否则用户会点到一个注定返回
+ * "状态不在可执行集"的按钮, 而那在用户看来就是"点了没反应"。
+ *
+ * ⚠️ 这不是安全边界: 后端状态机才是。放在前端只是**别给人一个死按钮**。
+ */
+export const RUNNABLE_STATUSES: TaskStatus[] = ['PENDING', 'EXECUTING']
 
 /**
  * 风险档位徽标文案。缺省档在闸门里是 DESTRUCTIVE, 这里也照样标"不可逆"。
@@ -76,6 +90,8 @@ interface WorkforceState {
   loadingTasks: boolean
   loadingApprovals: boolean
   deciding: number | null
+  /** 正在被运行的任务 id(用于给该行的按钮转圈) */
+  runningTaskId: string | null
   error: string | null
 
   loadRoster: () => Promise<void>
@@ -83,6 +99,7 @@ interface WorkforceState {
   loadApprovals: (status?: string) => Promise<void>
   selectTask: (taskId: string | null) => Promise<void>
   createTask: (data: Parameters<typeof createTask>[0]) => Promise<void>
+  runTask: (taskId: string) => Promise<RunTaskResult>
   decide: (approvalId: number, approve: boolean, note?: string) => Promise<void>
 }
 
@@ -97,6 +114,7 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
   loadingTasks: false,
   loadingApprovals: false,
   deciding: null,
+  runningTaskId: null,
   error: null,
 
   loadRoster: async () => {
@@ -146,6 +164,33 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
   createTask: async (data) => {
     await createTask(data)
     await get().loadTasks()
+  },
+
+  /**
+   * ⭐ 手动驱动任务执行, 跑完**立刻刷任务列表与详情**。
+   *
+   * 为什么必须刷: 运行会改任务状态(可能一路推到 DONE, 也可能停在
+   * WAITING_APPROVAL), 而审批单是**独立资源** —— 任务停下等审批时
+   * 审批中心会多出一条待办。不刷的话用户点完"运行"看着状态没变,
+   * 只会再点一次(而重复执行是幂等的, 不会出事, 但会让人以为功能坏了)。
+   *
+   * ⚠️ 顺序: 先刷任务, 再刷审批, 最后刷当前选中任务的详情 ——
+   *   与 decide() 相反, 因为这里的状态变化是"任务先动"而不是"审批先动"。
+   */
+  runTask: async (taskId) => {
+    set({ runningTaskId: taskId, error: null })
+    try {
+      const res = await runTask(taskId)
+      await get().loadTasks()
+      await get().loadApprovals()
+      if (get().selectedTaskId) await get().selectTask(get().selectedTaskId)
+      return res
+    } catch (e: any) {
+      set({ error: e.message })
+      throw e
+    } finally {
+      set({ runningTaskId: null })
+    }
   },
 
   /**

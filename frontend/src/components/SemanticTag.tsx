@@ -16,6 +16,7 @@
  */
 
 import type { CSSProperties, ReactNode } from 'react'
+import { forwardRef } from 'react'
 import { Tag } from 'antd'
 
 export interface SemanticTagProps {
@@ -32,33 +33,40 @@ export interface SemanticTagProps {
   onClick?: () => void
 }
 
-export function SemanticTag({
-  tone,
-  children,
-  tintPercent = 10,
-  icon,
-  title,
-  className,
-  style,
-  onClick,
-}: SemanticTagProps) {
-  return (
-    <Tag
-      icon={icon}
-      title={title}
-      className={className}
-      onClick={onClick}
-      style={{
-        // 发丝边走中性 token: 彩边 + 彩字 + 彩底会糊成一块, 边只负责"有个边界"
-        borderColor: 'var(--border-default)',
-        background: `color-mix(in srgb, ${tone} ${tintPercent}%, transparent)`,
-        color: tone,
-        ...style,
-      }}
-    >
-      {children}
-    </Tag>
-  )
-}
+/**
+ * ⭐ 为什么必须 forwardRef:
+ *   antd 的 Tooltip(以及任何需要 DOM 节点做定位/测量的组件)拿到子组件后
+ *   会找它的 ref。子组件不转发 ref 时, antd 退回 **findDOMNode** ——
+ *   React 18 下那是一条弃用警告, 而本项目的跨视图烟测**把控制台警告当失败**
+ *   (理由: 页面看起来正常, 但里面在报错)。
+ *   症状极隐蔽: 徽标照样显示, 只是控制台多一句
+ *   "Warning: findDOMNode is deprecated ..."。
+ *   修法是让 SemanticTag 把 ref 转发给 antd Tag(它自己会落到真实 DOM 节点)。
+ */
+export const SemanticTag = forwardRef<HTMLSpanElement, SemanticTagProps>(
+  function SemanticTag(
+    { tone, children, tintPercent = 10, icon, title, className, style, onClick },
+    ref,
+  ) {
+    return (
+      <Tag
+        ref={ref}
+        icon={icon}
+        title={title}
+        className={className}
+        onClick={onClick}
+        style={{
+          // 发丝边走中性 token: 彩边 + 彩字 + 彩底会糊成一块, 边只负责"有个边界"
+          borderColor: 'var(--border-default)',
+          background: `color-mix(in srgb, ${tone} ${tintPercent}%, transparent)`,
+          color: tone,
+          ...style,
+        }}
+      >
+        {children}
+      </Tag>
+    )
+  },
+)
 
 export default SemanticTag

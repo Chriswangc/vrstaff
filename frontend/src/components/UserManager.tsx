@@ -75,7 +75,11 @@ export default function UserManager() {
     try {
       await updateUser(editUser.id, {
         role_ids: editForm.roleIds,
-        team_id: editForm.teamId || undefined,
+        // ⚠️ 必须发 `null` 而不是 `undefined`:
+        //   undefined 会被 JSON.stringify 整个丢掉 → 后端收不到 team_id →
+        //   清空团队被静默吞掉 → 界面弹「已更新」而团队纹丝不动。
+        //   null 会被原样发出, 后端据此判定"明确要清空"。
+        team_id: editForm.teamId || null,
         status: editForm.status,
       })
       message.success('已更新')
@@ -139,9 +143,11 @@ export default function UserManager() {
       title: '操作', key: 'action', width: 160,
       render: (_: any, r: AdminUser) => (
         <Space size={4}>
-          <Tooltip title="编辑"><Button type="text" size="small" icon={<EditOutlined />} onClick={() => handleEdit(r)} /></Tooltip>
-          <Tooltip title="重置密码"><Button type="text" size="small" icon={<ReloadOutlined />} onClick={() => handleReset(r)} /></Tooltip>
-          <Tooltip title="禁用"><Button type="text" size="small" danger icon={<StopOutlined />} onClick={() => handleDisable(r)} disabled={r.status === 'disabled'} /></Tooltip>
+          {/* ⚠️ aria-label 必填: Tooltip 的 title 只在悬停时进 DOM, 不是
+              按钮的可访问名。少了它读屏器只会念"按钮", 浏览器测试也定位不到。 */}
+          <Tooltip title="编辑"><Button type="text" size="small" aria-label={`编辑用户 ${r.username}`} icon={<EditOutlined />} onClick={() => handleEdit(r)} /></Tooltip>
+          <Tooltip title="重置密码"><Button type="text" size="small" aria-label={`重置密码 ${r.username}`} icon={<ReloadOutlined />} onClick={() => handleReset(r)} /></Tooltip>
+          <Tooltip title="禁用"><Button type="text" size="small" danger aria-label={`禁用用户 ${r.username}`} icon={<StopOutlined />} onClick={() => handleDisable(r)} disabled={r.status === 'disabled'} /></Tooltip>
         </Space>
       ),
     },
@@ -165,11 +171,13 @@ export default function UserManager() {
           <div>
             <div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>角色</div>
             <Select mode="multiple" style={{ width: '100%' }} value={createForm.roleIds} onChange={v => setCreateForm({ ...createForm, roleIds: v })}
+              data-testid="user-create-role"
               options={roles.map(r => ({ value: r.id, label: `${r.name}${r.is_system ? ' (系统)' : ''}` }))} placeholder="选择角色" />
           </div>
           <div>
             <div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>团队</div>
             <Select style={{ width: '100%' }} value={createForm.teamId || undefined} onChange={v => setCreateForm({ ...createForm, teamId: v || '' })}
+              data-testid="user-create-team"
               options={teams.map(t => ({ value: t.id, label: t.name }))} placeholder="选择团队" allowClear />
           </div>
         </div>
@@ -181,16 +189,19 @@ export default function UserManager() {
           <div>
             <div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>角色</div>
             <Select mode="multiple" style={{ width: '100%' }} value={editForm.roleIds} onChange={v => setEditForm({ ...editForm, roleIds: v })}
+              data-testid="user-edit-role"
               options={roles.map(r => ({ value: r.id, label: `${r.name}${r.is_system ? ' (系统)' : ''}` }))} />
           </div>
           <div>
             <div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>团队</div>
             <Select style={{ width: '100%' }} value={editForm.teamId || undefined} onChange={v => setEditForm({ ...editForm, teamId: v || '' })}
+              data-testid="user-edit-team"
               options={teams.map(t => ({ value: t.id, label: t.name }))} allowClear />
           </div>
           <div>
             <div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>状态</div>
             <Select style={{ width: '100%' }} value={editForm.status} onChange={v => setEditForm({ ...editForm, status: v })}
+              data-testid="user-edit-status"
               options={[{ value: 'active', label: '正常' }, { value: 'disabled', label: '已禁用' }]} />
           </div>
         </div>

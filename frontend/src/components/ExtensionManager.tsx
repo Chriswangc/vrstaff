@@ -29,7 +29,8 @@ import {
   SearchOutlined,
 } from '@ant-design/icons'
 import { useExtensionsStore } from '../stores/extensions'
-import type { ExtensionItem } from '../api/extensions'
+import type { ExtensionItem, ExtensionTestResult } from '../api/extensions'
+import { presentExtensionStatus } from './extensionStatus'
 import SemanticTag from './SemanticTag'
 
 const EXTENSION_TYPES = [
@@ -46,10 +47,10 @@ export default function ExtensionManager() {
   const [editingExt, setEditingExt] = useState<ExtensionItem | null>(null)
   const [form] = Form.useForm()
 
-  // 测试结果 Drawer
+  // 检测结果 Drawer
   const [testResult, setTestResult] = useState<{
     ext: ExtensionItem
-    data: { ok: boolean; result_count?: number; results?: any[]; error?: string }
+    data: ExtensionTestResult
   } | null>(null)
 
   // 配置 JSON 编辑器状态
@@ -141,10 +142,18 @@ export default function ExtensionManager() {
   const handleTest = async (ext: ExtensionItem) => {
     const res = await store.test(ext.id, '测试查询 ' + Date.now())
     setTestResult({ ext, data: res })
+    // ⚠️ 文案必须跟**结论**走, 不能一律说"返回 N 条结果":
+    //   工具型 MCP server 没有检索工具, 它返回的是"可达 + 发现了哪些工具",
+    //   硬套"返回 N 条结果"就变成了另一句谎话。
     if (res.ok) {
-      message.success(`测试成功, 返回 ${res.result_count || 0} 条结果`)
+      const tools = res.tools?.length
+      message.success(
+        tools
+          ? `检测通过, 发现 ${tools} 个工具`
+          : `检测通过${res.result_count != null ? `, 返回 ${res.result_count} 条结果` : ''}`,
+      )
     } else {
-      message.error(res.error || '测试失败')
+      message.error(res.error || res.detail || '检测失败')
     }
   }
 
@@ -207,12 +216,25 @@ export default function ExtensionManager() {
       title: '状态',
       dataIndex: 'status',
       key: 'status',
-      width: 100,
-      render: (s: string, r: ExtensionItem) => {
-        if (!r.enabled) return <SemanticTag tone="var(--text-tertiary)">已禁用</SemanticTag>
-        return s === 'active'
-          ? <SemanticTag tone="var(--success)" icon={<CheckCircleOutlined />}>运行中</SemanticTag>
-          : <SemanticTag tone="var(--danger)" icon={<CloseCircleOutlined />}>错误</SemanticTag>
+      width: 120,
+      // ⚠️ 状态列必须显示**真实结论**, 不是"启用了就是运行中"。
+      //   过去这里是 `s === 'active' ? 运行中 : 错误`, 而后端把 status 在
+      //   启动期写死成 'active' —— 于是连不上的 WeKnora 也显示「运行中」。
+      //   映射抽到 extensionStatus.ts(纯函数, 可穷举测试)。
+      render: (_s: string, r: ExtensionItem) => {
+        const p = presentExtensionStatus(r)
+        const icon = p.isError
+          ? <CloseCircleOutlined />
+          : p.label === '运行中'
+            ? <CheckCircleOutlined />
+            : undefined
+        return (
+          <Tooltip title={p.hint}>
+            <SemanticTag tone={p.tone} icon={icon}>
+              {p.label}
+            </SemanticTag>
+          </Tooltip>
+        )
       },
     },
     {
@@ -230,11 +252,25 @@ export default function ExtensionManager() {
       width: 200,
       render: (_: any, r: ExtensionItem) => (
         <Space size={4}>
-          <Tooltip title="测试"><Button type="text" size="small" icon={<ApiOutlined />} onClick={() => handleTest(r)} /></Tooltip>
-          <Tooltip title="编辑"><Button type="text" size="small" icon={<EditOutlined />} onClick={() => openEdit(r)} /></Tooltip>
+          {/* ⚠️ 图标按钮必须自带 aria-label: Tooltip 的 title 只在悬停时挂到
+              aria-describedby 上, 屏幕阅读器与自动化都拿不到名字 —— 表现是
+              "按钮存在但读不出它干什么"。Tooltip 继续负责视觉提示。 */}
+          <Tooltip title="检测">
+            <Button
+              type="text" size="small" aria-label={`检测 ${r.name}`}
+              icon={<ApiOutlined />} onClick={() => handleTest(r)}
+            />
+          </Tooltip>
+          <Tooltip title="编辑">
+            <Button
+              type="text" size="small" aria-label={`编辑 ${r.name}`}
+              icon={<EditOutlined />} onClick={() => openEdit(r)}
+            />
+          </Tooltip>
           <Tooltip title={r.id === 'ext_weknora_builtin' ? '内置不可删除' : '删除'}>
             <Button
-              type="text" size="small" danger icon={<DeleteOutlined />}
+              type="text" size="small" danger
+              aria-label={`删除 ${r.name}`}
               disabled={r.id === 'ext_weknora_builtin'}
               onClick={() => handleDelete(r)}
             />
@@ -251,6 +287,8 @@ export default function ExtensionManager() {
           <h3 style={{ margin: 0, color: 'var(--text-primary)' }}>扩展源</h3>
           <div style={{ color: 'var(--text-tertiary)', fontSize: 12, marginTop: 4 }}>
             MCP 服务器 / 自定义 API · 已启用扩展源参与 RAG 检索
+            <br />
+            「状态」列显示的是**检测结果** —— 点行内「检测」按钮可更新(只读探测, 不发副作用)
           </div>
         </div>
         <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
@@ -325,9 +363,9 @@ export default function ExtensionManager() {
         </Form>
       </Modal>
 
-      {/* 测试结果 Drawer */}
+      {/* 检测结果 Drawer */}
       <Drawer
-        title={testResult ? `测试结果 — ${testResult.ext.name}` : ''}
+        title={testResult ? `检测结果 — ${testResult.ext.name}` : ''}
         open={!!testResult}
         onClose={() => setTestResult(null)}
         width={560}
@@ -336,9 +374,29 @@ export default function ExtensionManager() {
           <div>
             {testResult.data.ok ? (
               <div>
+                {/* ⚠️ 结论先行: 说清"到底测出了什么" —— 连通性、可用工具、
+                    检索条数。这三件事对不同类型的源不一样, 混成一句
+                    "返回 N 条结果"就是把工具型 server 说成检索型 server。 */}
                 <div style={{ marginBottom: 12, color: 'var(--success)' }}>
-                  ✓ 返回 {testResult.data.result_count || 0} 条结果
+                  ✓ {testResult.data.detail || '检测通过'}
                 </div>
+                {!!testResult.data.tools?.length && (
+                  <div style={{ marginBottom: 12 }}>
+                    <div style={{ fontWeight: 600, marginBottom: 6 }}>可用工具</div>
+                    <Space size={4} wrap>
+                      {testResult.data.tools.map((t) => (
+                        <SemanticTag key={t} tone="var(--accent-violet)">
+                          {t}
+                        </SemanticTag>
+                      ))}
+                    </Space>
+                  </div>
+                )}
+                {testResult.data.result_count != null && (
+                  <div style={{ marginBottom: 12, color: 'var(--text-secondary)' }}>
+                    检索返回 {testResult.data.result_count} 条结果
+                  </div>
+                )}
                 {(testResult.data.results || []).map((r: any, i: number) => (
                   <div key={i} style={{ marginBottom: 12, padding: 12, background: 'var(--bg-subtle)', borderRadius: 'var(--radius-md)' }}>
                     {r.title && <div style={{ fontWeight: 600, marginBottom: 4 }}>{r.title}</div>}
@@ -347,13 +405,14 @@ export default function ExtensionManager() {
                     </div>
                   </div>
                 ))}
-                {(!testResult.data.results || testResult.data.results.length === 0) && (
-                  <Empty description="无结果" />
-                )}
+                {testResult.data.result_count != null &&
+                  (!testResult.data.results || testResult.data.results.length === 0) && (
+                    <Empty description="无结果" />
+                  )}
               </div>
             ) : (
               <div style={{ padding: 16, background: 'var(--danger-soft)', color: 'var(--danger)', borderRadius: 'var(--radius-md)' }}>
-                ✗ {testResult.data.error || '未知错误'}
+                ✗ {testResult.data.error || testResult.data.detail || '未知错误'}
               </div>
             )}
           </div>

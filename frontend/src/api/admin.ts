@@ -44,7 +44,16 @@ export async function createUser(username: string, roleIds: string[], teamId?: s
     method: 'POST', body: JSON.stringify({ username, role_ids: roleIds, team_id: teamId, must_change_password: false }),
   })
 }
-export async function updateUser(userId: string, data: { role_ids?: string[]; team_id?: string; status?: string }) {
+/**
+ * 更新用户.
+ *
+ * ⚠️ `team_id` 用 `string | null` 而不是 `string | undefined`:
+ *   `undefined` 会被 `JSON.stringify` **整个丢掉** → 后端收不到这个字段 →
+ *   团队清空操作被静默吞掉(界面弹「已更新」但团队没变)。
+ *   `null` 会被原样发出去 → 后端用 `model_fields_set` 判定"客户端明确要清空"。
+ *   后端语义见 backend/app/api/admin.py::update_user。
+ */
+export async function updateUser(userId: string, data: { role_ids?: string[]; team_id?: string | null; status?: string }) {
   return request<{ ok: boolean }>(`/admin/users/${userId}`, { method: 'PUT', body: JSON.stringify(data) })
 }
 export async function disableUser(userId: string) {

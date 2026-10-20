@@ -8,7 +8,7 @@
  * - 侧栏图例可点击 toggle（筛选图谱）
  */
 
-import { useEffect, useRef, useState, useCallback } from 'react'
+import { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { Button, Drawer, Tag, Empty, App as AntApp } from 'antd'
 import { ReloadOutlined, AimOutlined } from '@ant-design/icons'
 import { Graph } from '@antv/g6'
@@ -74,28 +74,89 @@ interface GraphViewProps {
   onToggleFilter?: (label: string) => void
 }
 
+/**
+ * 按标签过滤图数据。
+ *
+ * ⭐ 单独成函数的原因: **渲染与统计必须用同一套口径**。
+ *   画布画的是 filteredNodes/filteredEdges, 工具条报的是"多少节点/关系" ——
+ *   两处各算一遍, 一旦图例开始起作用, 数字与画面对不上(而且很难发现:
+ *   数字看着仍然"正常")。口径只有这一处。
+ */
+function filterGraphData(
+  data: GraphData,
+  currentFilter: Set<string>,
+): { nodes: GraphData['nodes']; edges: GraphData['edges'] } {
+  const nodes = data.nodes.filter((n) => currentFilter.has(n.label))
+  const visibleIds = new Set(nodes.map((n) => n.id))
+  const edges = data.edges.filter((e) => visibleIds.has(e.source) && visibleIds.has(e.target))
+  return { nodes, edges }
+}
+
 export default function GraphView({ filter: externalFilter, onToggleFilter }: GraphViewProps = {}) {
   const containerRef = useRef<HTMLDivElement>(null)
   const graphRef = useRef<any>(null)
   const [loading, setLoading] = useState(true)
-  const [internalFilter, setInternalFilter] = useState<Set<string>>(new Set(Object.keys(LABEL_COLORS)))
-  // 优先用外部传入的 filter（App.tsx 侧栏控制），否则用内部 state
-  const filter = externalFilter ?? internalFilter
+  /**
+   * ⭐ 被**隐藏**的标签集合(而不是"显示中的标签集合")。
+   *
+   * 为什么不是白名单: 图谱里的节点标签**不止图例那 9 种** ——
+   * 实测共享 Neo4j 有 222 个节点, 其中 8 个标签是 "Tool"(MCP 工具注册写进去的),
+   * 不在 Product/Feature/ErrorCode/Policy/... 这 9 种里。若用"白名单"语义,
+   * 这 8 个节点**永远画不出来**(把图例全关再全开也回不来), 而 API 报的
+   * node_count 仍然把它们算进去 → 工具条说 222, 画布只画 214, **数字与画面对不上**。
+   *
+   * 用"黑名单"语义: 默认全显示(数据里有啥就显示啥), 用户点图例才隐藏某一类。
+   * 标签集也跟着数据走(图例只列图里真有的类型), 于是"画出来的"永远等于"统计到的"。
+   */
+  const [hiddenLabels, setHiddenLabels] = useState<Set<string>>(new Set())
   const [rawData, setRawData] = useState<GraphData | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [detail, setDetail] = useState<NodeDetail | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
   const { message } = AntApp.useApp()
 
+  /** 图里实际出现的标签集合(数据驱动, 不写死)。 */
+  const dataLabels = useMemo(() => {
+    const labels = new Set<string>()
+    for (const n of rawData?.nodes ?? []) labels.add(n.label)
+    return labels
+  }, [rawData])
+
+  /** 生效的过滤集: 外部传入优先; 否则 = 数据里出现的标签 - 用户关掉的。 */
+  const filter = useMemo(() => {
+    if (externalFilter) return externalFilter
+    const next = new Set(dataLabels)
+    for (const l of hiddenLabels) next.delete(l)
+    return next
+  }, [externalFilter, dataLabels, hiddenLabels])
+
+  /**
+   * 当前**画出来**的节点/关系数（筛选后）。
+   * 与 renderGraph 用的是同一个 filterGraphData —— 口径只有一处，见该函数注释。
+   */
+  const { visibleNodeCount, visibleEdgeCount } = useMemo(() => {
+    if (!rawData) return { visibleNodeCount: 0, visibleEdgeCount: 0 }
+    const { nodes, edges } = filterGraphData(rawData, filter)
+    return { visibleNodeCount: nodes.length, visibleEdgeCount: edges.length }
+  }, [rawData, filter])
+
+  /**
+   * 每种标签各有几个节点（图例上标数量）。
+   * 没有它, "点了某类图例但数字没变"对用户是谜 —— 真相是那一类本来就没有节点。
+   */
+  const labelCounts = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const n of rawData?.nodes ?? []) {
+      counts.set(n.label, (counts.get(n.label) ?? 0) + 1)
+    }
+    return counts
+  }, [rawData])
+
   /** 渲染图（filter 或数据变化时调用） */
   const renderGraph = useCallback((data: GraphData, currentFilter: Set<string>) => {
     if (!containerRef.current) return
 
-    const filteredNodes = data.nodes.filter((n) => currentFilter.has(n.label))
-    const visibleIds = new Set(filteredNodes.map((n) => n.id))
-    const filteredEdges = data.edges.filter(
-      (e) => visibleIds.has(e.source) && visibleIds.has(e.target)
-    )
+    const { nodes: filteredNodes, edges: filteredEdges } = filterGraphData(data, currentFilter)
 
     if (graphRef.current) {
       graphRef.current.destroy()
@@ -185,13 +246,12 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
     try {
       const data = await getGraph()
       setRawData(data)
-      renderGraph(data, filter)
     } catch (e: any) {
       setError(e.message)
     } finally {
       setLoading(false)
     }
-  }, [filter, renderGraph])
+  }, [])
 
   useEffect(() => {
     loadGraph()
@@ -203,25 +263,45 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
     }
   }, [])
 
-  /** 切换图例 toggle（点击即过滤） */
+  /**
+   * 画图: 数据或过滤集变化时重画。
+   * ⭐ 这里**只留这一条**渲染路径 —— 之前是 loadGraph 里直接 renderGraph(data, filter),
+   *   图例 toggle 时又手动 renderGraph(rawData, next): 两处调用, 口径容易漂。
+   *   现在 filter 由数据派生, 数据或过滤一变这个 effect 就跑, 画布与统计永远同步。
+   */
+  useEffect(() => {
+    if (rawData) renderGraph(rawData, filter)
+  }, [rawData, filter, renderGraph])
+
+  /** 切换图例 toggle（点击即过滤/恢复显示） */
   const toggleLabel = (label: string) => {
     if (onToggleFilter) {
       onToggleFilter(label)
       return
     }
-    const next = new Set(internalFilter)
-    if (next.has(label)) next.delete(label)
-    else next.add(label)
-    setInternalFilter(next)
-    if (rawData) renderGraph(rawData, next)
+    // 只改"隐藏集", 生效的过滤集由它派生 → 画布重画交给上面那个 effect
+    setHiddenLabels((prev) => {
+      const next = new Set(prev)
+      if (next.has(label)) next.delete(label)
+      else next.add(label)
+      return next
+    })
   }
 
   return (
     <div style={styles.layout}>
       {/* 工具条：极简、右侧对齐 */}
       <div style={styles.toolbar}>
-        <span style={styles.stats}>
-          {(rawData?.stats?.node_count ?? 0)} 节点 · {(rawData?.stats?.edge_count ?? 0)} 关系
+        <span
+          style={styles.stats}
+          data-testid="graph-stats"
+          title={`全量 ${rawData?.stats?.node_count ?? 0} 节点 · ${rawData?.stats?.edge_count ?? 0} 关系`}
+        >
+          {/* ⭐ 显示的是**当前画出来的**数量, 不是 API 的全量 ——
+              图例一能筛选, 全量数字就成了"没有反馈的假数据": 点了图例之后
+              画布少了一半, 工具条还写着全量, 用户无从判断筛选是否生效。
+              全量放在 title 里, 需要时能查。 */}
+          {visibleNodeCount} 节点 · {visibleEdgeCount} 关系
         </span>
         <div style={{ flex: 1 }} />
         <Button icon={<AimOutlined />} size="small" onClick={() => graphRef.current?.fitView()}>
@@ -252,6 +332,78 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
 
         {/* G6 画布 */}
         <div ref={containerRef} style={styles.canvas} />
+
+        {/* ⭐ 图例 (可点击筛选)
+         *
+         * ⚠️ 为什么这里补上它: 本文件头注释一直写着"侧栏图例可点击 toggle
+         *   (筛选图谱)", styles.legend / legendTitle / legendItem 三个样式
+         *   与 toggleLabel() 也都在, 但 **JSX 从未渲染过** —— 于是:
+         *     · toggleLabel 是死代码 (git 913d8fe 引入后一次都没被调用)
+         *     · 用户按文档预期找不到图例, 也无法按节点类型过滤
+         *   文档承诺的功能与实际行为不一致, 这本身就是缺陷。
+         *   这里把预留的零件接上, 而不是删掉它们 —— 筛选能力对"节点很多的
+         *   图谱"是真需求(一次只看某一类节点), 而且 App.tsx 传的是
+         *   <GraphView /> (无 props), 走内部 filter 即可, 不必动 App。
+         *
+         * 可访问性: 用 button + aria-pressed 表达"该类型当前是否参与显示",
+         *   而不是只靠颜色/透明度 —— 颜色区分对读屏用户没有意义。
+         */}
+        {/* ⚠️ 数据没到之前不渲染图例: 图例上标着"每类有多少节点",
+         *   那是数据驱动的 —— 数据没来时显示一个"0 节点"的图例是在骗人。
+         *   同理, 图里一个节点都没有时也不显示图例(空壳没有意义)。 */}
+        {rawData && dataLabels.size > 0 && (
+        <div style={styles.legend} data-testid="graph-legend">
+          <div style={styles.legendTitle}>图例 · 点击筛选</div>
+          {/* ⭐ 图例条目**跟着数据走**(只列图里真有的标签):
+              写死那 9 种标签会漏掉 Tool 这类"别处写进来的"标签 ——
+              实测共享图谱 222 个节点里有 8 个 Tool, 它们不在那 9 种里,
+              于是永远画不出来, 而接口报的 node_count 仍把它们算进去 →
+              工具条数字与画面对不上。数据驱动就没有这个漏。 */}
+          {Array.from(dataLabels).map((label) => {
+            const on = filter.has(label)
+            const count = labelCounts.get(label) ?? 0
+            const empty = count === 0
+            const name = LABEL_NAMES[label] || label
+            return (
+              <button
+                key={label}
+                type="button"
+                aria-pressed={on}
+                data-testid={`graph-legend-${label}`}
+                disabled={empty}
+                title={empty ? `${name}: 暂无节点` : on ? `隐藏${name}` : `显示${name}`}
+                style={{
+                  ...styles.legendItem,
+                  opacity: empty ? 0.4 : on ? 1 : 0.35,
+                  // 关闭态不能只靠透明度: 文字也要能区分 (色觉障碍)
+                  textDecoration: on ? 'none' : 'line-through',
+                  cursor: empty ? 'default' : 'pointer',
+                }}
+                onClick={() => toggleLabel(label)}
+              >
+                <span
+                  style={{
+                    width: 10,
+                    height: 10,
+                    borderRadius: '50%',
+                    // 未知标签(不在 LABEL_COLORS 里, 例如写进图谱的 Tool 节点)
+                    // 用最中性的一对节点色兜底 —— 至少是个可见的圆点, 不是透明点。
+                    // ⚠️ 想要专属颜色得先加 tokens.css 的 --node-* 再 gen:tokens,
+                    //   那是另一件事, 这里不擅自扩色板。
+                    background:
+                      LABEL_COLORS[label] || cssToken('--node-document', tokens.nodeDocument),
+                    border: `1px solid ${LABEL_TEXT_COLORS[label] || 'var(--border-default)'}`,
+                    flexShrink: 0,
+                  }}
+                />
+                <span>{name}</span>
+                {/* 数量: 让图例本身带信息, 也让"点了没反应"(该类型本就 0 节点)可解释 */}
+                <span style={{ marginLeft: 'auto', opacity: 0.65 }}>{count}</span>
+              </button>
+            )
+          })}
+        </div>
+        )}
       </div>
 
       {/* 节点详情 Drawer */}

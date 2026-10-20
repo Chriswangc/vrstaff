@@ -85,8 +85,10 @@ export default function RoleManager() {
       title: '操作', key: 'action', width: 120,
       render: (_: any, r: AdminRole) => (
         <Space size={4}>
-          <Tooltip title="编辑"><Button type="text" size="small" icon={<EditOutlined />} onClick={() => handleEdit(r)} /></Tooltip>
-          <Tooltip title="删除"><Button type="text" size="small" danger icon={<DeleteOutlined />} onClick={() => handleDelete(r)} disabled={r.is_system} /></Tooltip>
+          {/* ⚠️ aria-label 必填: Tooltip 的 title 只在悬停时进 DOM, 不是
+              按钮的可访问名。少了它读屏器只会念"按钮", 浏览器测试也定位不到。 */}
+          <Tooltip title="编辑"><Button type="text" size="small" aria-label={`编辑角色 ${r.name}`} icon={<EditOutlined />} onClick={() => handleEdit(r)} /></Tooltip>
+          <Tooltip title="删除"><Button type="text" size="small" danger aria-label={`删除角色 ${r.name}`} icon={<DeleteOutlined />} onClick={() => handleDelete(r)} disabled={r.is_system} /></Tooltip>
         </Space>
       ),
     },

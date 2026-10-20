@@ -165,8 +165,13 @@ const components = {
     fontWeight: 500,
   },
   Skeleton: {
-    color: tokens.bgHover,
-    colorGradientEnd: tokens.bgActive,
+    // ⚠️ token 名在 antd 5.24+ 改过, 旧名仍兼容但每次渲染都打 deprecation 警告:
+    //   "Component Token `color` of Skeleton is deprecated. Please use
+    //    `gradientFromColor` instead."(colorGradientEnd → gradientToColor)
+    //   这条是浏览器级回归的"控制台错误"断言抓出来的 —— 页面看起来完全正常,
+    //   只有真渲染一次才看得见, 而这些警告会在 antd 升级后变成真正的失效。
+    gradientFromColor: tokens.bgHover,
+    gradientToColor: tokens.bgActive,
   },
 }
 

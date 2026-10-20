@@ -48,7 +48,9 @@ import {
   useWorkforceStore,
   STATUS_LABELS,
   RISK_LABELS,
+  RUNNABLE_STATUSES,
 } from '../stores/workforce'
+import { useAuthStore } from '../stores/auth'
 import type { TaskItem, ApprovalItem, TaskStatus } from '../api/tasks'
 import { statusTone, riskTone, actionTone } from '../theme/semantic'
 import SemanticTag from './SemanticTag'
@@ -63,6 +65,21 @@ function RiskTag({ level }: { level: string }) {
     </Tooltip>
   )
 }
+
+/**
+ * ⭐ 角色 → 权限的**镜像** (真相在后端 app/rbac.py::_SYSTEM_ROLE_PERMS)。
+ *
+ *   task:create    → admin, editor
+ *   action:execute → admin, editor
+ *   action:approve → 仅 admin
+ *
+ * 这里只用来"别给注定 403 的用户摆一个点不动的按钮" —— **不是安全边界**,
+ * 后端 require_permission 才是。将来权限矩阵变了, 这里要跟着改。
+ *
+ * ⚠️ 审批权**不在**这个集合里: editor 能发起、能跑, 但批不了 ——
+ *   审批与执行的分离是数字员工的核心安全属性, 靠权限层保证, 不是靠藏按钮。
+ */
+const TASK_MANAGE_ROLES = ['admin', 'editor']
 
 /**
  * 任务台 / 审批中心 (P0 过渡形态)
@@ -94,7 +111,35 @@ export default function WorkforceView({
   const employeeName = (id: string) =>
     store.employees.find((e) => e.employee_id === id)?.display_name ?? id
 
+  /**
+   * ⭐ 能不能驱动任务执行 = 有没有 action:execute 权限。
+   *
+   * ⚠️ 这里藏按钮**不是**安全措施(后端 require_permission 才是), 目的只是
+   *   别给一个注定 403 的用户摆一个点不动的按钮。
+   * ⚠️ 选择器里**不能**写 `s.user?.roles ?? []` —— 那每次都返回**新数组**,
+   *   zustand 的 getSnapshot 拿到不稳定的引用会触发 React 的
+   *   "getSnapshot should be cached" 告警/无限重渲染。取稳定引用, 派生在下面做。
+   */
+  const userRoles = useAuthStore((s) => s.user?.roles)
+  const canManageTasks = TASK_MANAGE_ROLES.some((r) => (userRoles ?? []).includes(r))
+
   const pendingCount = store.approvals.length
+
+  /** 手动驱动任务: 跑完把结果讲清楚(推进到哪 / 停在审批 / 没能推进)。 */
+  const handleRun = async (task: TaskItem) => {
+    try {
+      const res = await store.runTask(task.task_id)
+      if (res.waiting_approval) {
+        message.warning('该任务停在审批环节了 —— 请到「审批中心」处理待办')
+      } else if (res.skipped) {
+        message.info(`任务没有推进: ${res.skipped}`)
+      } else {
+        message.success(`任务已推进到「${STATUS_LABELS[res.status as TaskStatus] ?? res.status}」`)
+      }
+    } catch (e: any) {
+      message.error(`运行失败: ${e?.message ?? e}`)
+    }
+  }
 
   const taskColumns = [
     { title: '任务', dataIndex: 'title' },
@@ -116,6 +161,30 @@ export default function WorkforceView({
       render: (v: string) => <Tag>{v}</Tag>,
     },
     { title: '创建时间', dataIndex: 'created_at', width: 190 },
+    {
+      title: '操作',
+      key: 'actions',
+      width: 96,
+      render: (_: unknown, t: TaskItem) =>
+        canManageTasks && RUNNABLE_STATUSES.includes(t.status) ? (
+          <Tooltip title="驱动这个任务执行一遍(会真的发动作)">
+            <Button
+              size="small"
+              type="primary"
+              loading={store.runningTaskId === t.task_id}
+              // ⚠️ 必须挡掉行点击: 整行的 onClick 是"选中看详情",
+              //   不 stopPropagation 的话点运行会同时选中任务, 详情面板
+              //   在运行途中展开, 读起来像"点了按钮什么都没发生"。
+              onClick={(e) => {
+                e.stopPropagation()
+                void handleRun(t)
+              }}
+            >
+              运行
+            </Button>
+          </Tooltip>
+        ) : null,
+    },
   ]
 
   const selected = store.tasks.find((t) => t.task_id === store.selectedTaskId)
@@ -153,6 +222,10 @@ export default function WorkforceView({
             <Button
               size="small"
               type="primary"
+              // ⚠️ aria-label 不是装饰: Tooltip 的 title **只在悬停时进入 DOM**,
+              //   不是按钮的可访问名。没有它这个按钮对读屏器是"无名按钮",
+              //   浏览器测试也永远定位不到 —— 而审批是本页最该被点到的操作。
+              aria-label="批准"
               icon={<CheckOutlined />}
               loading={store.deciding === a.id}
               onClick={async () => {
@@ -165,6 +238,7 @@ export default function WorkforceView({
             <Button
               size="small"
               danger
+              aria-label="拒绝"
               icon={<CloseOutlined />}
               loading={store.deciding === a.id}
               onClick={async () => {
@@ -197,9 +271,14 @@ export default function WorkforceView({
                   <Button icon={<ReloadOutlined />} onClick={() => store.loadTasks()}>
                     刷新
                   </Button>
-                  <Button type="primary" onClick={() => setNewOpen(true)}>
-                    新建任务
-                  </Button>
+                  {/* ⚠️ 只有 task:create 权限(admin/editor)的用户才看得到这个入口 ——
+                      viewer 点它只会拿到一个 403。权限仍由后端把关, 这里只是
+                      别给注定失败的按钮。 */}
+                  {canManageTasks && (
+                    <Button type="primary" onClick={() => setNewOpen(true)}>
+                      新建任务
+                    </Button>
+                  )}
                 </Space>
                 <Table
                   rowKey="task_id"

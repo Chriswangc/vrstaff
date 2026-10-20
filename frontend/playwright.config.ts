@@ -29,8 +29,23 @@
 
 import { defineConfig, devices } from '@playwright/test'
 
-/** 被测后端的地址。globalSetup 已把子进程起在这里(默认随机端口由脚本决定)。 */
-const BACKEND_URL = process.env.E2E_BACKEND_URL || 'http://127.0.0.1:18999'
+/**
+ * 后端地址 —— 端口来源与 globalSetup **完全一致** (2026-10-19 修)。
+ *
+ * ⚠️ 为什么这里必须自己算一遍, 不能只靠 globalSetup 写 env:
+ *   Playwright 启动 webServer(vite) 与 globalSetup 的**先后顺序是 webServer 在前**
+ *   (实测: 把这里的 env 删掉后, vite 代理一直 ECONNREFUSED, 因为它启动时
+ *   读到的 VITE_E2E_BACKEND 还是空的, 回落到了默认的 18000)。
+ *   所以 vite 启动那一刻, globalSetup 还没跑, 端口只能由**同一个环境变量**
+ *   推导出来。两边都读 process.env.E2E_BACKEND_PORT, 于是天然一致。
+ *
+ * ⚠️ 原来的写法是硬编码 'http://127.0.0.1:18999', 而 globalSetup 读
+ *   E2E_BACKEND_PORT —— 两者不一致时"后端起来了、前端却代理到别的端口",
+ *   症状极具欺骗性: 登录能过, 凡是等数据的用例全红, 页面无任何报错。
+ *   两个端口默认值写在两个文件里 = 本项目反复踩过的"第二真相源"。
+ */
+const BACKEND_PORT = Number(process.env.E2E_BACKEND_PORT || 18999)
+const BACKEND_URL = `http://127.0.0.1:${BACKEND_PORT}`
 /** 前端 dev server。webServer 会自动起 vite。 */
 const FRONTEND_PORT = Number(process.env.E2E_FRONTEND_PORT || 13100)
 /**
@@ -80,6 +95,8 @@ export default defineConfig({
       // ⭐ vite 代理默认指向 18000(开发端口)。这里改指 E2E 自己的后端,
       //   避免"前端连的是谁的"这个本项目最致命的问题 —— 经浏览器真实路径
       //   (localhost:13100/api) 打过去, 代理转发到 E2E 后端。
+      //   ⚠️ 端口必须与 globalSetup 一致(同一个 E2E_BACKEND_PORT 推导),
+      //   否则前端会代理到另一个端口 —— 见上面 BACKEND_URL 的注释。
       VITE_E2E_BACKEND: BACKEND_URL,
     },
   },
@@ -91,5 +108,9 @@ export default defineConfig({
    *   另一个端口的旧进程上, 修复完全没生效)。
    */
   globalSetup: './e2e/globalSetup.ts',
-  globalTeardown: './e2e/globalSetup.ts',
+  // ⚠️ 必须与 globalSetup **分开一个文件**(2026-10-19 修):
+  //   两者写在一起时, Playwright 在清理阶段会挑中该文件的 default 导出(= setup)
+  //   执行, 于是 setup 被跑第二遍, 撞上自己刚起的后端端口, 报一条
+  //   "1 error was not a part of any test" 的无主错误。详见 e2e/globalTeardown.ts。
+  globalTeardown: './e2e/globalTeardown.ts',
 })

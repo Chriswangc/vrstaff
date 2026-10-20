@@ -157,6 +157,11 @@ export default function LeftNav({
               {gi > 0 && <Divider style={{ margin: '8px 0', borderColor: 'var(--border-subtle)' }} />}
               {!collapsed && (
                 <div
+                  // ⚠️ testid 与同文件的 nav-${view} / nav-employee-${id} 同一套约定。
+                  //   分组标题之前没有钩子, 于是"侧栏三区分组齐全"这条断言只能靠
+                  //   getByText —— 而「管理」既是分组标题又是 nav-admin 的行标题,
+                  //   strict mode 直接判失败(两处都合理, 错的是选择器写得太宽)。
+                  data-testid={`nav-group-${group}`}
                   style={{
                     padding: '6px 16px 4px',
                     fontSize: 10,
