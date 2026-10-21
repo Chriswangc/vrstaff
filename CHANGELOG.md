@@ -55,11 +55,32 @@ node span 计数虚高 2.7 倍。
 
 #### 守卫与验证
 
-- 新增 3 个守卫文件、**36 条**用例：`tests/test_logging_wiring_guard.py`（11）、
-  `tests/test_llm_usage_switch_guard.py`（19）、`tests/observability/test_node_span_dedup_guard.py`（6）
+- 新增 3 个守卫文件、**37 条**用例：`tests/test_logging_wiring_guard.py`（11）、
+  `tests/test_llm_usage_switch_guard.py`（20）、`tests/observability/test_node_span_dedup_guard.py`（6）
 - 手工变异验红：B-1 2 轮 4 处、B-2 2 轮 6 处 → 对应守卫**全部变红**；还原后复跑全绿
-- 变异清单登记：行为变异 **53 → 62** 条；62 条逐条"正则命中 + 替换后可编译"自检 0 problems
+- 变异清单登记：行为变异 **53 → 63** 条；逐条"正则命中 + 替换后可编译"自检 0 problems
 - 新增只读探针 `backend/scripts/dev/probe_span_dup_stats.py`（独立度量 span 重复度）
+
+#### ⭐ 变异点选错分支 = 变异成了空操作（本轮真实踩中）
+
+首轮全量复跑 62 条：**61 变红 + 1 条仍绿**（`chat_invoke 不落 span`）。
+**不是守卫坏了**：B-2 在 `chat_invoke` 里新增了一处**同名**的 `_record_llm_span(...)`
+（降级分支 12 空格），它排在主成功路径（4 空格）之前；而 `_mutate` 用 `re.search`
+只命中第一处 → 变异落到降级分支 → **行为等价** → 守卫正确地保持绿 → 被误读成"守卫失效"。
+
+处置：① 原变异锚点锚死 4 空格缩进；② 新增一条变异打降级分支那处，并补断言
+`test_downgraded_call_still_records_span`（降级路径也必须落 span，否则被降级的那次调用
+在成本面板上整条消失）；③ 两条均已手工验红。
+
+⭐ **可复用判据**：登记变异时替换串若不止一处出现，锚点必须收紧到"缩进 + 上下文"级，
+并用 `re.findall` 计数自查（命中数 > 1 必须加限定）——否则它会在你**新增同名代码行**
+的那一刻悄悄变成空操作。
+
+#### ⚠️ 验证环境隔离
+
+复跑期间有**另一个会话**在同一工作区改 `tasks.py` / `repo.py`。危害不是互相污染，
+而是**变异脚本会临时改写产品文件** → 对方此刻保存同一文件会被我的还原覆盖。
+处置：复跑改在 **git worktree 隔离副本**里进行，主工作区完全不动。
 
 ### 批次 7-A：谎报型缺陷修复 + 门禁跑得起来 + 判定层显式标注（2026-10-21）
 

@@ -656,9 +656,15 @@ node span 计数虚高 2.7 倍。接线后各自的不变量如下 —— 改这
   （可能误删同 run 内合法的同名节点两次执行）。
 - 独立度量（只读生产库）：`python scripts/dev/probe_span_dup_stats.py`。
 
-守卫：`tests/test_logging_wiring_guard.py`（11）、`tests/test_llm_usage_switch_guard.py`（19）、
+守卫：`tests/test_logging_wiring_guard.py`（11）、`tests/test_llm_usage_switch_guard.py`（20）、
 `tests/observability/test_node_span_dedup_guard.py`（6）；三条已登记进变异清单
-（53 → **62** 条行为变异）。
+（53 → **63** 条行为变异）。
+
+⚠️ **登记变异时的锚点纪律**（本轮真实踩中）：`_mutate` 用的是 `re.search` →
+只命中**第一处**同名代码。若替换串在文件里**不止一处**（例如新增了同名调用），
+变异会落到"另一支"上 → **行为等价** → 守卫正确地保持绿 → 被脚本读成"守卫失效"。
+处置：锚点收紧到"缩进 + 上下文"级（如 `^(    )_record_llm_span\(...\)`），
+并在登记时对替换串做 `re.findall` 计数 —— 命中数 > 1 必须加限定。
 
 ---
 
