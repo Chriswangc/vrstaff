@@ -267,6 +267,15 @@ class SupervisorAgent(BaseAgent):
         #   2. 第一阶段定位是观测: 先把"判定会选哪个工具、置信多少"记进
         #      state 供 /api/traces 对账, 拿到真实分布后再讨论是否采信。
         # 开关关闭时**完全不进入**, 行为与接入前一致。
+        #
+        # ⭐ 判定层未上线 (纯观测/纯开销项):
+        #   - 成本: 每轮 supervisor 多 **2 次 HTTP**(选工具 1 次 + 填参数 1 次),
+        #     而建议**不参与任何决策** → 开了只有开销没有决策收益。
+        #   - 消费方: SSE 的 tool_suggestion → 前端 ThinkingProcess 面板展示
+        #     (审计原结论"没有消费方"经复核不成立 —— 有观测消费方, 只是不参与路由)。
+        #   - 处置: 子开关默认关, 且被 config 构造期硬闸一并挡住
+        #     (config.py::_guard_judgment_not_backfilled) —— 阈值回填前
+        #     不可能真的跑起来。阈值回填后本标注必须撤掉。
         # ============================================================
         tool_suggestion: dict = {}
         if judgment_dispatch.is_enabled():

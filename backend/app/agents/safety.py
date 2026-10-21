@@ -26,7 +26,7 @@ from app.agents.base import BaseAgent
 #    **只写入 safety_checks 供 trace 展示, 不参与这里的任何判定**。
 #    概率性组件不进这条判定路径 —— 4 条规则保持完全确定性。
 from app.agents.citation import build_citation_entries, validate_citations
-from app.agents.fusion import build_transfer_hint, select_primary
+from app.agents.fusion import build_transfer_hint, select_primary_for_state
 from app.agents.judgment import guardrail as judgment_guardrail
 from app.config import settings
 from app.domain.loader import get_profile
@@ -108,7 +108,7 @@ def _retrieval_context(state: AgentState) -> tuple[str, dict]:
     """取本轮的检索上下文文本与检索结果字典。
 
     ⚠️ 两者都做**形状防御**: state 可能来自 checkpoint 反序列化,
-      retrieval_results 可能是 None 或缺 key(员工路径就没有检索结果)。
+      retrieval_results 可能是 None 或缺 key(例如还没有任何节点产出过检索结果时)。
     """
     retrieval = state.get("retrieval_results") or {}
     if not isinstance(retrieval, dict):
@@ -271,7 +271,12 @@ class SafetyComplianceAgent(BaseAgent):
         #   而那条答案照样发给了用户。
         #   现在两处共用 agents/fusion.py::select_primary (同一份优先级),
         #   且改写写回**同一个键**, 不会出现"改 A 读 B"的错位。
-        answer_key, answer = select_primary(agent_outputs)
+        # ⭐ 2026-10-21: 用 select_primary_for_state —— **本跳产出优先**。
+        #   回环第二跳时, 若仍按静态优先级取主答案, 读到的就是**上一跳**那条:
+        #   · 规则 1~4 改写的是上一跳的答案, 本跳的新答案**一条声明都没有**
+        #   · 回环判据(_evaluate_escalation)读的也是上一跳那条 → 升级信号
+        #     不随跳推进 → 第二跳拿到的还是同一个信号 → 再跳也是白跳
+        answer_key, answer = select_primary_for_state(state)
 
         # ⭐ 保留一份**未经本层改写**的原文, 供转人工关键词判定与回环判据使用。
         #   ⚠️ 必须在空答案兜底**之前**取: 上游的答案本来就是空的,
@@ -474,6 +479,10 @@ class SafetyComplianceAgent(BaseAgent):
         # 展示与后续阈值调优。**刻意不接入**上面的 4 条规则 ——
         # 它们是确定性规则引擎, 加概率性组件会让红线变得不可预测。
         # 拿到金标集上的召回/误报数据后再讨论是否阻断。
+        # ⭐ 判定层未上线: 护栏阈值是官方示例占位值, 未在本项目金标上校准,
+        #    故 config 构造期硬拒绝打开任何判定开关 (config.py::
+        #    _guard_judgment_not_backfilled)。阈值回填后本标注必须撤掉。
+        #    ⚠️ 本护栏永远不阻断 —— 概率性组件不进红线路径 (有意, 见审计报告)。
         # ============================================================
         if judgment_guardrail.is_enabled():
             # ⚠️ 变量名不能叫 verdict —— 上面那个名字装的是**回环升级判定**,

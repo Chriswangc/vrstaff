@@ -21,6 +21,12 @@ from dotenv import dotenv_values
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# 判定层上线状态的唯一真相源 (阈值模块)。
+# ⚠️ 为什么 config 反向依赖 utils: 能不能开判定层这件事, 由"阈值有没有回填"
+#    决定, 而阈值全部集中在 app/utils/judgment_thresholds.py。
+#    该模块不 import 任何 app.* 模块 → 无循环依赖。
+from app.utils.judgment_thresholds import THRESHOLDS_BACKFILLED
+
 # .env 以 backend/ 目录为锚点(绝对路径), 不受启动 CWD 影响
 _ENV_PATH = Path(__file__).resolve().parents[1] / ".env"
 
@@ -292,6 +298,14 @@ class Settings(BaseSettings):
     # JUDGMENT_ENABLED=False 时所有判定代码路径完全不进入, 生产行为与接入前一致。
     # ⚠️ 安全: API Key 必须从 .env 注入 (DASHSCOPE_API_KEY), 不在源码硬编码
     # ⚠️ 定价: 百炼该模型当前「限时免费」, 限额 (1200 RPM / 2M TPM) 才是真瓶颈
+    #
+    # ⭐⭐ 判定层未上线 —— 阈值仍是官方 cookbook 的示例占位值, 没有在本项目
+    #    48 条中文金标上校准过 (基准结论 No-Go, 判定侧 -4.2pt)。
+    #    所以这一组开关**默认全关**, 且**构造期硬拒绝**任何一项被打开:
+    #    见下面的 _guard_judgment_not_backfilled。
+    #    ⚠️ 不要用"默认关"当护栏 —— 默认关挡不住 .env 里的一行
+    #       JUDGMENT_ENABLED=true, 而占位阈值一旦上线, 生产路由会被没校准的
+    #       数字改写(意图判错/段落被误丢), 且全程**没有任何报错**。
     JUDGMENT_ENABLED: bool = False
     DASHSCOPE_API_KEY: str = ""
     # ⚠️ 端点三段式: {WorkspaceId}.cn-beijing.maas.aliyuncs.com + /compatible-mode/v1/systemone
@@ -313,6 +327,18 @@ class Settings(BaseSettings):
     JUDGMENT_RECORD: bool = False
 
     # 各切入点独立开关 (总开关 JUDGMENT_ENABLED 关闭时它们一律无效)
+    # ⚠️ 同样是「判定层未上线」状态: 默认全关, 且同样受构造期硬闸约束。
+    #    5 个切入点与生产路径的对应关系 (4 处有消费方 + 1 处在评估侧):
+    #      JUDGMENT_INTENT_ENABLED        → agents/intent.py     → SSE 判定来源
+    #      JUDGMENT_RAG_GATE_ENABLED      → retrieval/graph_rag.py → SSE 判定段落门控
+    #      JUDGMENT_GUARDRAIL_ENABLED     → agents/safety.py     → SSE 判定护栏
+    #      JUDGMENT_TOOL_DISPATCH_ENABLED → graph/supervisor.py  → SSE 判定建议工具
+    #                                        (⚠️ 每轮多 2 次 HTTP 且**不参与决策**,
+    #                                         纯观测项 —— 审计原结论"没有消费方"
+    #                                         经复核不成立: 前端 ThinkingProcess
+    #                                         会展示它, 只是不参与路由)
+    #      JUDGMENT_JUDGE_ENABLED         → evaluation/llm_judge.py (L4 评估侧,
+    #                                         不在对话主链路上)
     JUDGMENT_INTENT_ENABLED: bool = False
     JUDGMENT_RAG_GATE_ENABLED: bool = False
     JUDGMENT_GUARDRAIL_ENABLED: bool = False
@@ -320,6 +346,39 @@ class Settings(BaseSettings):
     JUDGMENT_TOOL_DISPATCH_ENABLED: bool = False
     # 段落门控只对重排后前 N 段打分 — 8 段 = 8 次请求, 是 RPM 预算的主要消耗方
     JUDGMENT_RAG_GATE_TOP_N: int = 8
+
+    @model_validator(mode="after")
+    def _guard_judgment_not_backfilled(self) -> "Settings":
+        """占位阈值下不许开判定层 —— 构造期硬拒绝, 不是"默认关"。
+
+        为什么必须是硬拒绝: "默认关"只挡默认值, 挡不住 .env 里的
+        JUDGMENT_ENABLED=true。而阈值此刻全是官方示例值
+        (见 utils/judgment_thresholds.py::THRESHOLDS_BACKFILLED),
+        用没校准的数字改生产路由, 表现是意图判错/段落被误丢, 全程无报错。
+
+        ⚠️ 采集数据不受这道闸影响: evaluation/judgment_bench.py 直接调
+        DecisionClient.ask(), 那条路径**不看总开关**(见 decision_client.py:
+        ask() 只看 offline/has_key/熔断/限流), 所以"先采数据 → 回填阈值
+        → 再开判定层"的流程不会被堵死。
+        """
+        flags = {
+            "JUDGMENT_ENABLED": self.JUDGMENT_ENABLED,
+            "JUDGMENT_INTENT_ENABLED": self.JUDGMENT_INTENT_ENABLED,
+            "JUDGMENT_RAG_GATE_ENABLED": self.JUDGMENT_RAG_GATE_ENABLED,
+            "JUDGMENT_GUARDRAIL_ENABLED": self.JUDGMENT_GUARDRAIL_ENABLED,
+            "JUDGMENT_JUDGE_ENABLED": self.JUDGMENT_JUDGE_ENABLED,
+            "JUDGMENT_TOOL_DISPATCH_ENABLED": self.JUDGMENT_TOOL_DISPATCH_ENABLED,
+        }
+        on = sorted(name for name, value in flags.items() if value)
+        if on and not THRESHOLDS_BACKFILLED:
+            raise ValueError(
+                "判定层未上线: 阈值仍是官方示例占位值 "
+                "(app/utils/judgment_thresholds.py::THRESHOLDS_BACKFILLED=False), "
+                f"不能打开 {', '.join(on)}。请先跑 "
+                "python -m app.evaluation.judgment_bench 采集数据并回填阈值, "
+                "再把 THRESHOLDS_BACKFILLED 置 True。"
+            )
+        return self
 
     # ========== SQLite 对话历史 ==========
     SQLITE_PATH: str = "D:/vrstaff-data/sqlite/conversations.db"

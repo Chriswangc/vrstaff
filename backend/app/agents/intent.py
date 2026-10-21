@@ -257,6 +257,9 @@ class IntentRecognitionAgent(BaseAgent):
         # ============================================================
         # 判定模型前置 (System One) — 开关关闭时**完全不进入**下面的分支,
         # 行为与接入前逐字节一致。门控规则见 judgment/intent.trustworthy()。
+        # ⭐ 判定层未上线: 阈值是官方示例占位值, 未在本项目金标上校准,
+        #    故 config 构造期硬拒绝打开任何判定开关 (config.py::
+        #    _guard_judgment_not_backfilled)。阈值回填后本标注必须撤掉。
         # ============================================================
         if settings.JUDGMENT_ENABLED and settings.JUDGMENT_INTENT_ENABLED:
             try:

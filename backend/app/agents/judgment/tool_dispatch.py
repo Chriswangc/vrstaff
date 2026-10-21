@@ -312,6 +312,13 @@ def build_dispatcher() -> Dispatcher:
 
 
 def is_enabled() -> bool:
+    """判定式工具调度是否生效。
+
+    ⭐ 判定层未上线 (纯观测/纯开销项): 建议**不参与任何决策**, 开启后每轮
+    supervisor 多 2 次 HTTP(选工具 + 填参数)。子开关默认关, 且被 config
+    构造期硬闸一并挡住 (config.py::_guard_judgment_not_backfilled) ——
+    阈值回填前不可能真的跑起来。阈值回填后本标注必须撤掉。
+    """
     return bool(settings.JUDGMENT_ENABLED and settings.JUDGMENT_TOOL_DISPATCH_ENABLED)
 
 
