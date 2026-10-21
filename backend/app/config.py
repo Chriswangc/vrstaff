@@ -18,6 +18,7 @@ import os
 from pathlib import Path
 
 from dotenv import dotenv_values
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # .env 以 backend/ 目录为锚点(绝对路径), 不受启动 CWD 影响
@@ -77,6 +78,49 @@ class Settings(BaseSettings):
     # with_structured_output 的实现方式。MiniMax 只支持 function_calling。
     LLM_STRUCTURED_METHOD: str = "function_calling"
 
+    # ========== LLM 韧性（主模型出口）==========
+    # ⚠️ 此前 utils/resilience.py 的限流/熔断/超时**只接在判定模型**上
+    #   (decision_client.py), 主 LLM 出口 (utils/llm.py::_build_openai)
+    #   不传 timeout/max_retries → 走 OpenAI SDK 默认值 (超时 ~600s、2 次重试),
+    #   且没有任何熔断。上游挂死时能把一个请求拖到分钟级, 而且没有"快速失败"的闸。
+    #   这三项让主出口与判定模型同款纪律 (同一份 utils/resilience.py 实现)。
+    LLM_TIMEOUT: float = 60.0
+    # ⚠️ 重试用 SDK 自带的 max_retries, **不要手写重试**: 手写重试会在
+    #   "已经吐过 token 之后"重放 → 答案重复。SDK 的重试发生在 HTTP 层、
+    #   尚未开始流式之前, 语义正确。
+    LLM_MAX_RETRIES: int = 2
+    # 熔断: 连续失败达阈值 → OPEN (快速失败); 等恢复窗口 → HALF_OPEN 放一次探测
+    LLM_CIRCUIT_FAILURE_THRESHOLD: int = 5
+    LLM_CIRCUIT_RECOVERY_TIMEOUT: float = 30.0
+    # 限流 (0 = 不限流)。⚠️ 与判定模型的配额**完全独立** —— 判定模型是百炼
+    #   1200 RPM 的独立配额, 两者混用会互相误伤 (一方打满把另一方也掐掉)。
+    LLM_RATE_LIMIT_RPM: int = 0
+    # token 口径: 流式下 OpenAI 兼容端点默认不回 usage → 只能按字符数估算。
+    #   True = 请求 include_usage 拿精确值; 端点不支持时**自动回退**到估算,
+    #   并在 span 的 meta.token_source 里标注口径 (估算值不许冒充精确值)。
+    LLM_INCLUDE_USAGE: bool = True
+    # 单价 (每百万 token)。0 = 未配置 → 前端显示"未配置单价", **不编造金额**。
+    LLM_INPUT_PRICE_PER_MILLION: float = 0.0
+    LLM_OUTPUT_PRICE_PER_MILLION: float = 0.0
+    # 计价币种 (只影响前端显示符号, 不做汇率换算)。
+    LLM_PRICE_CURRENCY: str = "CNY"
+
+    # ========== Supervisor 编排 ==========
+    # 回环上限 (跳数)。1 = 单跳 = 与编排重构前行为逐字一致 —— 这是回滚开关。
+    SUPERVISOR_MAX_HOPS: int = 2
+    # 直连路由的最低置信度: 意图属于 direct_route 且置信度 ≥ 此值 →
+    #   直接路由到该 agent 节点, 跳过 supervisor 的那次 LLM 往返。
+    #   ⚠️ 只有 profile 显式声明 direct_route 的意图才适用 (领域判断归 profile),
+    #   且 knowledge/business 这类边界重叠的意图永远不走直连。
+    SUPERVISOR_DIRECT_MIN_CONFIDENCE: float = 0.8
+    # ⭐ 直连路由总开关 (2026-10-21): False = 一律走 supervisor,
+    #   行为与本轮重构前逐字一致 —— 这是直连这条优化的**回滚开关**。
+    #   为什么要单独一个开关而不是只靠 direct_route 字段:
+    #   领域判断 (哪些意图可直连) 与"要不要启用直连"是两件事 ——
+    #   前者归 profile, 后者是**产品级决策**。两者混在一起时,
+    #   想临时关掉直连就得改 5 个 profile 声明, 改完还得记得改回来。
+    SUPERVISOR_DIRECT_ROUTE_ENABLED: bool = True
+
     # ========== DeepSeek API（保留: provider 预设 + 旧配置回落）==========
     # 兼容 OpenAI API，所以用 OpenAI 兼容的配置方式
     DEEPSEEK_API_KEY: str = ""
@@ -92,12 +136,50 @@ class Settings(BaseSettings):
     #    connection_timeout = TCP 建连; acquisition_timeout = 从连接池取连接。
     NEO4J_CONNECTION_TIMEOUT: float = 3.0
     NEO4J_CONNECTION_ACQUISITION_TIMEOUT: float = 5.0
+    # ⚠️ 单次 Cypher **执行**的软预算(秒)。2026-10-19 浏览器级回归加的:
+    #   overview 大盘实测在骨架屏上停了很久, 而 health 报 neo4j=connected
+    #   (verify_connectivity 只验握手, 不代表查询跑得动)。
+    #   ⚠️ 它**不是** neo4j 驱动的配置项 —— 本项目装的 5.28.6 上
+    #   `max_transaction_execution_time` 会抛 `ConfigurationError: Unexpected
+    #   config keys`, 整个驱动都建不起来(实测)。所以这里只作为
+    #   **应用层**的看门狗预算, 由调用点显式使用, 不传给驱动。
+    NEO4J_QUERY_BUDGET: float = 10.0
 
     # ========== Milvus 向量数据库 (dev 分支新增) ==========
     # 容器/进程外独立运行的 Milvus standalone, gRPC 端口 19530
     MILVUS_HOST: str = "localhost"
     MILVUS_PORT: int = 19530
     MILVUS_COLLECTION: str = "vrstaff_docs"
+    # ⚠️ 单次向量检索(gRPC search)的软预算(秒)。与 NEO4J_QUERY_BUDGET 同款:
+    #   它**不是** pymilvus 的配置项, 而是**应用层**看门狗预算, 由调用点显式使用。
+    #   为什么要: pymilvus 的 search 调用**没有默认 deadline** ——
+    #   Milvus "连得上但不返回"(外接盘坏态实测)时它会永远阻塞,
+    #   于是五路召回的线程池 shutdown(wait=True) 跟着一起等 →
+    #   整个检索请求挂死, 而所有 except 降级分支都成了死代码。
+    MILVUS_QUERY_BUDGET: float = 10.0
+
+    # ========== 运行时数据根 (单一真相源) ==========
+    #: 下列运行时路径全部由它派生:
+    #:   MODELS_DIR / BM25_INDEX_PATH / SQLITE_PATH / CHECKPOINT_DB_PATH
+    #:   / UPLOAD_DIR / WORKSPACE_DIR
+    #:
+    #: ⚠️ 为什么要有这个: 这 6 个路径原先各自硬编码 "D:/vrstaff-data/...",
+    #:   而 docker-compose.yml 里的 bind mount 也各写一份 D: —— 两份真相源。
+    #:   改存储位置时**只改一半**的后果是分裂脑: 容器写 C:、后端读 D:,
+    #:   症状是"数据导入了但检索恒空"(本项目已有同族事故: BM25 索引写 A 读 B,
+    #:   seed 打印"已保存"但检索 0 条)。
+    #:
+    #: ⚠️ 派生只在对应字段**未被显式设置**时生效: 显式设置(环境变量 / .env /
+    #:   构造参数)优先, 单个字段仍可单独覆盖。
+    #:
+    #: ⚠️ 这个盘必须是**稳定的本地盘**。实测(2026-10-20): 数据目录放在会复位的
+    #:   USB 外接盘上时, 读操作"永不返回"而不是抛异常, 于是:
+    #:     - Milvus 的 rocksdb 初始化阻塞 → **内嵌 etcd 与 Milvus 同进程**,
+    #:       raft 选不出 leader → Milvus 以 ExitCode=0 退出 → restart 拉起
+    #:       → 无限重启循环(实测 750 次)
+    #:     - 后端读模型权重 / BM25 索引同样挂死, except 降级分支全成死代码
+    #:   换盘只改这一个变量: VRSTAFF_DATA_DIR=C:/vrstaff-data
+    VRSTAFF_DATA_DIR: str = "D:/vrstaff-data"
 
     # ========== 本地嵌入/重排模型 (sentence-transformers + FlagEmbedding 直调) ==========
     # 模型从 MODELS_DIR 加载, 不再走 HTTP 嵌入服务
@@ -106,6 +188,21 @@ class Settings(BaseSettings):
     RERANK_MODEL_NAME: str = "BAAI/bge-reranker-v2-m3"
     # 无 CUDA 时强制 CPU, 否则默认 cuda
     EMBEDDING_DEVICE: str = "cpu"
+
+    # ========== 模型加载时间预算 (2026-10-19 外接盘故障实测) ==========
+    #: 嵌入/重排是 2GB 级本地权重, 冷加载实测 ~20s。
+    #: 预算的意义不是"快", 而是**到点就放弃**: 模型目录可能在不稳定的介质上
+    #: (实测: 外接 USB 盘链路复位时, 读 16MB 权重要 16.8 分钟)。那种情况下
+    #: "加载不出来"表现为**永不返回**而不是抛异常 —— 于是调用方的 except
+    #: 降级分支永远不触发, 检索请求整个挂死 (五路召回的线程池 shutdown(wait=True)
+    #: 会跟着一起等)。
+    #: 这里给加载本身一个预算, 超时即判定"模型不可用", 让上层按既有契约降级:
+    #: 向量路标记 failed, BM25/图谱/WeKnora 继续作答。
+    MODEL_LOAD_BUDGET_SECONDS: float = 120.0
+    #: 加载失败后的重试冷却: 失败一次就再起一个线程去读 2GB 权重, 而卡死的
+    #: 线程不会被回收 (它卡在内核 I/O 里, 连进程都杀不掉) —— 每个泄漏线程
+    #: 约占 1GB 内存。冷却期内直接快速失败, 不再重复起线程。
+    MODEL_LOAD_RETRY_COOLDOWN_SECONDS: float = 300.0
 
     # ========== 重排服务地址 ==========
     # ⚠️ 这个字段曾**根本不存在**, 而 retrieval/reranker.py 在读它 ——
@@ -122,6 +219,22 @@ class Settings(BaseSettings):
 
     # ========== BM25 索引（进程内 rank_bm25 + jieba）==========
     BM25_INDEX_PATH: str = "D:/vrstaff-data/sqlite/bm25_index.pkl"
+    # ⚠️ BM25 索引**加载**的软预算(秒)。与 MILVUS_QUERY_BUDGET / NEO4J_QUERY_BUDGET
+    #   同款的应用层看门狗: 索引文件在 D: 上(外接盘), 链路复位时读它会
+    #   **永不返回**而不是抛异常 → 检索请求整个挂死, except 降级分支成死代码。
+    #   超时即按"索引不可用"降级(关键词路标记故障, 其余路继续作答)。
+    BM25_INDEX_LOAD_BUDGET: float = 15.0
+
+    # ========== MCP 扩展源 ==========
+    # ⚠️ MCP 的 tools/list 软预算/缓存 TTL(秒)。
+    #   stdio 模式下**每次** tools/list 都要**拉起一个子进程**(实测每个 server
+    #   ~1.2s, 6 个内置 server ≈ 7s)。而"能力探测"(这个 server 到底有没有
+    #   检索类工具)本身就需要 tools/list —— 不缓存的话, 探测花的时间和直接
+    #   调用一样多, 探测就没有意义了。
+    #   所以工具列表按**连接参数指纹**缓存 TTL 秒, 由"注册中心发现"与
+    #   "第五路能力探测"**共享同一份** —— 一次发现, 两处用。
+    #   拓展页的「测试」按钮走**不缓存**的探活(用户就是要看此刻的真实状态)。
+    MCP_TOOL_DISCOVERY_TTL: float = 300.0
 
     # ========== 领域配置 ==========
     # 启动期选定的 DomainProfile（见 app/domain/）。加载或校验失败 = 进程起不来,
@@ -223,6 +336,42 @@ class Settings(BaseSettings):
     # (拒绝绝对路径 / 含 .. / symlink 逃逸, 见 mcp_servers/_workspace.py)。
     # 演示期固定默认; 生产应经环境变量指向受控目录。
     WORKSPACE_DIR: str = "D:/vrstaff-data/workspace"
+
+    @model_validator(mode="after")
+    def _derive_runtime_paths(self) -> "Settings":
+        """把运行时路径从 VRSTAFF_DATA_DIR 派生出来。
+
+        ⭐ 两条规则, 按"根有没有被显式设置"分流:
+
+        1. 根被显式设置(环境变量 / .env / 构造参数) → **根是整棵树的权威**,
+           6 个派生路径一律按根重算, 不管它们自己有没有被单独设置过。
+           为什么不是"谁被显式设置谁赢": .env 里常常已经钉死了其中几条
+           (实测钉了 MODELS_DIR / BM25_INDEX_PATH / SQLITE_PATH / UPLOAD_DIR),
+           若"单项优先", 那么"只改数据根"就只会搬走另外两条 ——
+           容器写新盘、后端读旧盘, **分裂脑**: 数据看似导入了, 检索却恒空,
+           而且没有任何报错。宁可"根一来就整棵搬走", 也不要静默搬一半。
+
+        2. 根用默认值(没显式设置) → 各字段保持"谁被显式设置谁赢",
+           也就是 .env 里钉的路径照旧生效。**这保证今天的默认行为一字不变。**
+           (model_fields_set 只含客户端实际给过的字段名: 默认值不在、
+            .env 在、os.environ 在、构造参数在 —— 已实测)
+
+        想单独留一个路径在别的盘? 那就**别设根**, 直接在 .env 里钉那 6 个字段。
+        """
+        root = self.VRSTAFF_DATA_DIR.rstrip("/\\")
+        derived = {
+            "MODELS_DIR": f"{root}/models",
+            "BM25_INDEX_PATH": f"{root}/sqlite/bm25_index.pkl",
+            "SQLITE_PATH": f"{root}/sqlite/conversations.db",
+            "CHECKPOINT_DB_PATH": f"{root}/sqlite/checkpoints.db",
+            "UPLOAD_DIR": f"{root}/uploads",
+            "WORKSPACE_DIR": f"{root}/workspace",
+        }
+        root_is_explicit = "VRSTAFF_DATA_DIR" in self.model_fields_set
+        for field, value in derived.items():
+            if root_is_explicit or field not in self.model_fields_set:
+                object.__setattr__(self, field, value)
+        return self
 
     # ========== 初始化管理员 ==========
     # ADMIN_SEED_PASSWORD 为空时, 首次启动生成随机密码并打印一次 (生产推荐)。

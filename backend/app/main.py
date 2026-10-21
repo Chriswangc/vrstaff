@@ -23,6 +23,18 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 
+#: 健康检查里每个外部依赖探针的时间预算(秒)。
+#:
+#: ⚠️ 唯一真相源仍是 `settings.NEO4J_QUERY_BUDGET` —— 这里只是**在模块加载时取一次**
+#:   快照, 理由是具体的:
+#:   · `settings` 这个名字在本模块里是**可被替换的绑定** —— 测试用
+#:     `patch("app.main.settings")` 整个替换掉它, 于是任何"从 settings 读一个
+#:     数值型配置"的地方都会拿到 MagicMock, 而 `Thread.join(MagicMock)` 直接
+#:     TypeError, 健康检查整个 500。快照在 import 时求值, 不受替换影响。
+#:   · 预算本质是**进程级常量**: 它描述的是"一次健康检查最多愿意等多久",
+#:     不是每次调用都可以变的参数。改它 = 改配置 = 重启进程。
+HEALTH_PROBE_BUDGET_SECONDS = float(settings.NEO4J_QUERY_BUDGET)
+
 # ============================================================
 # 应用生命周期管理
 # ============================================================
@@ -315,10 +327,25 @@ async def health_check():
       - LLM: 检查 API Key 是否已配置
     任一存储组件异常 → 整体状态 degraded
     """
+    # ⚠️ 两处探针都加了时间预算 (2026-10-19 浏览器级回归实测):
+    #   故障形态是"连得上、但不返回" —— Bolt 连接 Established、线程 0 CPU。
+    #   那种情况**不抛异常**, 于是下面两个 except 分支都成了死代码:
+    #     · /api/health 一直挂着 → E2E 后端起不来, 编排/探针系统跟着卡
+    #     · 概览页停在骨架屏
+    #   健康检查尤其不能被下游拖死: 它存在的意义就是告诉别人"我还能用"。
     neo4j_status = "connected"
     try:
         from app.kg.queries import get_neo4j_driver
-        get_neo4j_driver().verify_connectivity()
+        from app.utils.watchdog import call_with_budget
+
+        ok = call_with_budget(
+            lambda: get_neo4j_driver().verify_connectivity() or True,
+            HEALTH_PROBE_BUDGET_SECONDS,
+            "健康检查·Neo4j 握手",
+            default=None,
+        )
+        if ok is None:
+            neo4j_status = "error: timeout"
     except Exception as e:
         neo4j_status = f"error: {type(e).__name__}"
 
@@ -326,7 +353,17 @@ async def health_check():
     try:
         # dev 分支: ChromaStore 实际是 MilvusStore, 用 health_check() 探测
         from app.retrieval.chroma_store import get_chroma_store
-        if not get_chroma_store().health_check():
+        from app.utils.watchdog import call_with_budget
+
+        reachable = call_with_budget(
+            lambda: bool(get_chroma_store().health_check()),
+            HEALTH_PROBE_BUDGET_SECONDS,
+            "健康检查·Milvus 心跳",
+            default=None,
+        )
+        if reachable is None:
+            chroma_status = "error: timeout"
+        elif not reachable:
             chroma_status = "error: unreachable"
     except Exception as e:
         chroma_status = f"error: {type(e).__name__}"

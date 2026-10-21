@@ -21,6 +21,45 @@ set -u
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"
 
+# ---------- 运行时数据根 (单一真相源) ----------
+# 宿主侧所有运行时数据(Neo4j / Milvus / 模型 / SQLite / 上传 / 工作区)都在
+# 这个根下:
+#   - compose 用 ${VRSTAFF_DATA_DIR:-D:/vrstaff-data} 做 bind mount
+#   - 后端用同名环境变量派生出 6 个路径(app/config.py::VRSTAFF_DATA_DIR)
+# 两边同源 —— 只改一边就是分裂脑(容器写一处、后端读另一处)。
+#
+# ⚠️ 这个盘必须是**稳定的本地盘**。实测放在会复位的 USB 外接盘上时:
+#   Milvus 陷入无限重启循环(一晚 750 次) + 后端读模型权重挂死,
+#   所有 except 降级分支都成了死代码。详见 docker/docker-compose.yml 头部注释。
+
+# 决定最终的数据根。优先级: 外部环境变量 > backend/.env > 默认值。
+# ⚠️ 必须与后端(pydantic-settings)的优先级一致(那边是 os.environ > .env):
+#    两边规则不一致 = compose 按 .env 挂载、后端按环境变量读 → 分裂脑。
+resolve_data_dir() {
+    local from_env="${VRSTAFF_DATA_DIR:-}"
+    if [ -n "$from_env" ]; then
+        printf '%s' "$from_env"
+        return 0
+    fi
+    local from_file=""
+    if [ -f "$ROOT/backend/.env" ]; then
+        from_file=$(grep -E '^[[:space:]]*VRSTAFF_DATA_DIR=' "$ROOT/backend/.env" 2>/dev/null \
+            | head -n 1 | cut -d= -f2- | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+    fi
+    if [ -n "$from_file" ]; then
+        printf '%s' "$from_file"
+        return 0
+    fi
+    printf '%s' "D:/vrstaff-data"
+}
+
+# 用独立变量存一份"已定案"的值: 下面 ensure_env_file 会 `source backend/.env`,
+# 那会把 .env 里的同名键写进 VRSTAFF_DATA_DIR —— 优先级必须由本函数说了算,
+# 不能被 source 覆盖掉(否则又和后端不一致了)。
+_VRSTAFF_DATA_DIR_RESOLVED="$(resolve_data_dir)"
+VRSTAFF_DATA_DIR="$_VRSTAFF_DATA_DIR_RESOLVED"
+export VRSTAFF_DATA_DIR
+
 # ---------- Docker 镜像预拉取（绕过 credential helper 问题）----------
 # 问题: Git Bash 调用 docker.exe 拉镜像时，docker-credential-desktop
 #   可能不在有效 PATH 中，导致公共镜像拉取失败。
@@ -177,9 +216,30 @@ ensure_env_file() {
     source "$ROOT/backend/.env" 2>/dev/null || true
     set +a
 
+    # ⚠️ 把数据根恢复成 resolve_data_dir 定案的值:
+    #   上面 source .env 会把 .env 里的 VRSTAFF_DATA_DIR 写进来,
+    #   而优先级是"外部环境变量 > .env" —— .env 不能反过来盖掉外部设置。
+    #   (与后端 pydantic-settings 的 os.environ > .env 保持一致)
+    if [ -n "${_VRSTAFF_DATA_DIR_RESOLVED:-}" ]; then
+        VRSTAFF_DATA_DIR="$_VRSTAFF_DATA_DIR_RESOLVED"
+        export VRSTAFF_DATA_DIR
+    fi
+
     # 提醒填写真实 API Key（不阻断——健康检查/闲聊以外的功能才需要 LLM）
-    if grep -q "sk-your-api-key-here" "$ROOT/backend/.env" 2>/dev/null; then
-        warn "DEEPSEEK_API_KEY 还是占位符！请在 backend/.env 中填入真实 Key，否则对话功能不可用"
+    #
+    # ⚠️ 必须检查**应用真正会用的那个 key**:
+    #   app/config.py 的 LLM_API_KEY 留空时才回落到 DEEPSEEK_API_KEY,
+    #   而 LLM_PROVIDER 默认是 minimax。所以只盯 DEEPSEEK_API_KEY 会误报 ——
+    #   实测: LLM_API_KEY 已配好(minimax/MiniMax-M3), DEEPSEEK_API_KEY 仍是占位符,
+    #   脚本照样报"对话功能不可用", 而对话其实完全正常。
+    #   误报的代价: 让人以为配置坏了, 去反复改一个根本不会被读到的键。
+    local llm_key="${LLM_API_KEY:-}"
+    if [ -z "$llm_key" ]; then
+        llm_key="${DEEPSEEK_API_KEY:-}"
+    fi
+    if [ -z "$llm_key" ] || printf '%s' "$llm_key" | grep -qE 'your-.*-here|^sk-your'; then
+        warn "LLM_API_KEY 与 DEEPSEEK_API_KEY 都没有真实值（当前 provider=${LLM_PROVIDER:-minimax}）"
+        warn "  → 对话功能不可用。请在 backend/.env 里填入真实 Key（LLM_API_KEY 优先）"
     fi
 }
 
@@ -243,10 +303,127 @@ download_models_if_needed() {
     ok "模型下载完成"
 }
 
+# ============================================================
+# Milvus 相关: 数据卷属主 + 失败诊断
+# ============================================================
+
+# 修复内嵌 etcd 的 named volume 属主。
+#
+# compose 里 ETCD_DATA_DIR 指向 named volume(milvus-etcd), 它必须待在
+# **VM 原生 ext4** 上 —— 放 Windows bind mount 会放大 fsync 延迟,
+# etcd 选不出 leader(见 docker-compose.yml 里 ETCD_DATA_DIR 上方的注释)。
+#
+# 但 named volume 新建时是 root:root 755, 而 Milvus 以 uid=999 运行 ->
+# 写不进去。后果不是报错退出, 而是更难查的一条链:
+#   InitEtcdServer 失败(can not access data directory: permission denied)
+#     -> GetEmbedEtcdClient() 返回 nil
+#     -> GetEtcdClient() 解引用 nil
+#     -> panic: SIGSEGV (etcd_server.go:23 / etcd_util.go:127)
+#     -> 进程带 ExitCode=0 退出 -> restart:unless-stopped 立刻拉起
+#     -> 无限重启循环
+# 也就是说"换了存储层但忘了 chown"会伪装成和原来一模一样的症状。
+# 每次启动都确保属主正确(幂等: 已经是 999:999 就跳过, 不去重写整个目录)。
+fix_milvus_etcd_perm() {
+    local volume="vrstaff-milvus-etcd"
+    local image="docker.m.daocloud.io/milvusdb/milvus:v3.0.2"
+
+    # volume 还不存在 = 还没建过, 此时无所谓属主(下一步 compose 会建)
+    if ! docker volume inspect "$volume" >/dev/null 2>&1; then
+        return 0
+    fi
+
+    local owner
+    owner=$(docker run --rm -u root -v "$volume":/etcd --entrypoint sh "$image" \
+        -c "stat -c '%u:%g' /etcd 2>/dev/null" 2>/dev/null | tr -d '\r\n ')
+    if [ "$owner" = "999:999" ]; then
+        return 0
+    fi
+
+    info "修正 etcd 数据卷属主 ($owner → 999:999)..."
+    if docker run --rm -u root -v "$volume":/etcd --entrypoint sh "$image" \
+        -c "chown -R 999:999 /etcd && chmod 700 /etcd" >/dev/null 2>&1; then
+        ok "etcd 数据卷属主已修正"
+    else
+        warn "修正 etcd 数据卷属主失败 —— Milvus 可能陷入无限重启循环"
+        return 1
+    fi
+}
+
+# Milvus 起不来时的**可执行**诊断。
+#
+# 为什么不能只说"查看日志: docker logs vrstaff-milvus":
+#   Milvus 的日志里 99% 是 etcd 的 raft 噪声 —— "no leader at term N" 每秒几百行,
+#   真正的原因(存储层卡死)淹没在里面; 而"容器在反复重启"这个最关键的信号
+#   **只存在于 docker inspect 的 RestartCount 里**, 日志里根本看不到。
+#
+# 已知失败模式(按实测概率排序):
+#   1. 存储层卡死(数据目录所在的盘在复位/掉线, USB 外接盘最常见)
+#      → Milvus 的 rocksdb 初始化阻塞在 cgo 调用里
+#      → **内嵌 etcd 与 Milvus 是同一个进程**, raft 选主同样做不了
+#      → Milvus 等 etcd 超时 → 以 ExitCode=0 退出 → restart 拉起 → 再阻塞
+#      → 无限重启循环。日志特征: "no leader at term N" + RestartCount 疯涨。
+#   2. etcd 数据卷属主不对 → panic: SIGSEGV → 同样 ExitCode=0 → 同样循环。
+#   3. 端口被占 → compose up 直接失败(不是循环, 日志里有 bind 报错)。
+#
+# ⚠️ 本函数**不**自己查磁盘健康: 盘坏时 WMI/CIM 查询本身就会挂住,
+#    在启动路径里挂住比报错更糟。这里只给证据 + 给用户一条可粘贴的命令。
+diagnose_milvus() {
+    local restarts exit_code no_leader data_dir
+    restarts=$(docker inspect --format='{{.RestartCount}}' "vrstaff-milvus" 2>/dev/null || echo "?")
+    exit_code=$(docker inspect --format='{{.State.ExitCode}}' "vrstaff-milvus" 2>/dev/null || echo "?")
+
+    err "──────────── Milvus 诊断 ────────────"
+    err "重启次数   : $restarts"
+    err "上次退出码 : $exit_code   (0 = 进程自己退的, 不是被 kill)"
+
+    if [ "$restarts" != "?" ] && [ "$restarts" -gt 0 ] 2>/dev/null; then
+        err ""
+        err "⟂ 容器在反复重启 —— 这不是'启动慢', 是**起来就退**。"
+        err "  内嵌 etcd 与 Milvus 同进程: etcd 选不出 leader → Milvus 等超时 →"
+        err "  ExitCode=0 退出 → restart 策略立刻拉起 → 再退。无限循环。"
+    fi
+
+    no_leader=$(docker logs --tail 300 "vrstaff-milvus" 2>/dev/null | grep -c "no leader" || true)
+    if [ "${no_leader:-0}" -gt 0 ] 2>/dev/null; then
+        err ""
+        err "⟂ 日志证据: 最近 300 行里有 ${no_leader} 条 'no leader' → etcd 确实没选主"
+    fi
+
+    # ⭐ 判别"etcd 元数据已损坏" —— 这不是磁盘问题, 处置完全不同。
+    #   反复的非正常重启(ExitCode=0 → restart 拉起)会把内嵌 etcd 的
+    #   WAL/快照搞坏: 每次启动都在选主途中 panic, 于是永远起不来。
+    #   向量数据(rdb_data)没坏, 坏的只是**元数据**。
+    if docker logs --tail 300 "vrstaff-milvus" 2>/dev/null | grep -q "leader changed"; then
+        err ""
+        err "⟂ 日志证据: panic: etcdserver: leader changed"
+        err "  这是**内嵌 etcd 的 raft 状态损坏**, 与磁盘无关 —— 光换盘治不了。"
+        err "  处置: 重置 etcd 元数据卷(只丢集合元数据, 向量数据仍在 rdb_data),"
+        err "  然后重新 seed 重建集合:"
+        err "    docker stop vrstaff-milvus"
+        err "    docker run --rm -u root -v vrstaff-milvus-etcd:/etcd --entrypoint sh \\"
+        err "      docker.m.daocloud.io/milvusdb/milvus:v3.0.2 -c 'rm -rf /etcd/member'"
+        err "    ./start.sh start && ./start.sh seed"
+    fi
+
+    data_dir="${VRSTAFF_DATA_DIR:-D:/vrstaff-data}"
+    err ""
+    err "⟂ 优先怀疑存储层: 运行时数据目录 = $data_dir"
+    err "  查那个盘刚刚有没有复位/掉线(USB 外接盘的典型故障):"
+    err "    powershell -NoProfile -Command \"Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='UASPStor'} -MaxEvents 5 | Select-Object TimeCreated,Id\""
+    err "  查 NTFS 有没有报刷盘失败(会损坏数据):"
+    err "    powershell -NoProfile -Command \"Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Microsoft-Windows-Ntfs'} -MaxEvents 5 | Select-Object TimeCreated,Id,Message\""
+}
+
 # 启动 Milvus 向量数据库（dev 分支替代 ChromaDB+Infinity 方案）
 start_milvus() {
     info "启动 Milvus 向量数据库..."
     pull_image_if_needed "docker.m.daocloud.io/milvusdb/milvus:v3.0.2" || exit 1
+
+    # ⚠️ 顺序很要紧: 先确保 named volume 存在且属主正确, 再让容器起来。
+    #   反过来的话, 容器会先用 root:root 的卷启动一次, 撞上 panic 再循环。
+    docker volume create "vrstaff-milvus-etcd" >/dev/null 2>&1 || true
+    fix_milvus_etcd_perm
+
     if ! compose up -d milvus; then
         err "docker compose up milvus 失败。可能原因:"
         err "  1. Docker Desktop 未运行 → 启动 Docker Desktop 后重试"
@@ -257,6 +434,8 @@ start_milvus() {
 
     info "等待 Milvus 健康检查（首次启动需初始化 etcd/数据目录，约 30-60 秒）..."
     local i=0
+    local restarts_at_start=0
+    restarts_at_start=$(docker inspect --format='{{.RestartCount}}' "vrstaff-milvus" 2>/dev/null || echo 0)
     while [ $i -lt 120 ]; do
         if ! docker inspect "vrstaff-milvus" >/dev/null 2>&1; then
             err "容器 vrstaff-milvus 不存在，启动失败"
@@ -269,14 +448,49 @@ start_milvus() {
             ok "Milvus 就绪 → localhost:19530 (gRPC) / localhost:9091 (管理界面)"
             return 0
         fi
+
+        # ⚠️ 重启风暴检测: 容器反复被拉起 = 起来就退, 再等下去只是白等。
+        #   实测一次故障里 Milvus 在几小时内被拉起了 750 次, 每一次都在
+        #   同一块坏盘上重试 —— 而那块盘当时正在报 NTFS event 140
+        #   ("failed to flush data to the transaction log, corruption may occur")。
+        #   所以不但要认出它, 还要**停下来**: 见下面的 protect_storage。
+        local now_restarts
+        now_restarts=$(docker inspect --format='{{.RestartCount}}' "vrstaff-milvus" 2>/dev/null || echo 0)
+        if [ "$now_restarts" != "?" ] && [ "$now_restarts" -gt "$restarts_at_start" ] 2>/dev/null; then
+            if [ $((now_restarts - restarts_at_start)) -ge 3 ]; then
+                err "Milvus 在反复重启（已重启 $((now_restarts - restarts_at_start)) 次）—— 起来就退，不是启动慢"
+                diagnose_milvus
+                protect_storage
+                exit 1
+            fi
+        fi
+
         if [ $((i % 10)) -eq 0 ] && [ $i -gt 0 ]; then
             info "  ...仍在等待 Milvus（当前状态: $status，已等 ${i}s）"
         fi
         sleep 1
         i=$((i + 1))
     done
-    err "Milvus 健康检查超时，查看日志: docker logs vrstaff-milvus"
+    err "Milvus 健康检查超时"
+    diagnose_milvus
+    protect_storage
     exit 1
+}
+
+# 检测到"起来就退"时停掉容器, 保护存储层。
+#
+# 为什么: restart:unless-stopped 在容器**退出**时会拉起, 而 Milvus 起不来
+# 时的退出是 ExitCode=0(它自己认为"正常收工"), 于是形成无限重启。
+# 每一次重启都在**同一块正在出问题的盘**上重试 —— 实测 750 次重启把
+# USB 盘的复位问题从"偶发"变成"持续", NTFS 已经开始报刷盘失败。
+#
+# docker stop 之后 unless-stopped 不会自动拉起它(手动停的不算异常退出),
+# 所以这一条就够, 不用去改 restart 策略。
+protect_storage() {
+    err ""
+    err "⟂ 已停止 vrstaff-milvus 容器, 不再让它反复重启去锤存储层。"
+    err "  修好存储层后重新执行 ./start.sh 即可(容器会被重新拉起)。"
+    docker stop "vrstaff-milvus" >/dev/null 2>&1 || true
 }
 
 ensure_backend_venv() {
@@ -409,7 +623,7 @@ cmd_start() {
     echo "  后端 API:      http://localhost:$BACKEND_PORT/api/health"
     echo "  Neo4j 浏览器:  http://localhost:27474  (neo4j/password)"
     echo "  Milvus gRPC:   localhost:19530 (嵌入向量由本地 bge-m3/bge-reranker 计算后写入)"
-    echo "  数据持久化:    D:\\vrstaff-data\\{neo4j,milvus,models,sqlite,uploads}"
+    echo "  数据持久化:    $VRSTAFF_DATA_DIR\\{neo4j,milvus,models,sqlite,uploads}"
     echo ""
     echo "  查看日志:  ./start.sh logs backend | frontend"
     echo "  停止全部:  ./start.sh stop"
@@ -499,7 +713,9 @@ VRstaff 一键启动脚本 (dev 分支: Milvus + 本地 bge-m3)
   1. 需要 Docker Desktop、Python 3.11+、Node.js 18+
   2. 首次会在 backend/.env 生成配置，请填入 DEEPSEEK_API_KEY
   3. 首次安装依赖 + 加载 BGE-M3 模型（约 2GB），耗时较长属正常
-  4. 数据持久化在 D:\vrstaff-data\（neo4j/milvus/models/sqlite/uploads）
+  4. 数据持久化在 $VRSTAFF_DATA_DIR\{neo4j,milvus,models,sqlite,uploads}
+     （换盘改这一个变量即可：VRSTAFF_DATA_DIR=C:/vrstaff-data，
+       compose 的 bind mount 与后端的 6 个路径都由它派生，两边同源）
 EOF
 }
 

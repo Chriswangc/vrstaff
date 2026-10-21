@@ -67,6 +67,13 @@ frontend/.playwright/
 # ⚠️ 路径要对齐真实位置: storageState 由 e2e/authState.ts 写在 e2e/ 下,
 #   不是 frontend/ 根。写错的话这份含 token 的登录态会被提交进仓库。
 frontend/e2e/.auth-state.json
+# ⚠️ 检索能力预检的结论缓存(12h 有效): 它记的是**本机**能不能读模型权重,
+#   换一台机器结论就可能不同 —— 提交上去等于让别人的机器也按我的结论 skip。
+frontend/e2e/.retrieval-probe.json
+# ⚠️ E2E 隔离后端的运行日志(globalSetup 落盘, 每轮清空)。失败现场要靠它
+#   才能看到**后端自己**的说法 —— 只有健康检查失败时才会打印的旧做法, 会在
+#   真正的失败用例里什么都留不下。它是本机运行产物, 不进仓库。
+frontend/e2e/.backend.log
 
 # 提交信息临时文件(git commit -F 用; 多行 message 在 PowerShell 里会被拆成
 # 参数, 必须走文件)。用完即弃, 但删不掉的环境下别让它一直挂在 status 里。
@@ -191,3 +198,9 @@ secrets/
 #   一律不进 git, 需要时重新建。
 backend/_probe_*.py
 backend/scripts/dev/_probe_*.py
+
+# ----- 逐视图截图产物 -----
+# `frontend/scripts/shoot-views.mjs` 的输出: 每个视图一张 PNG。
+#   是**核验产物**(看渲染对不对), 不是源码; 进 git 只是给仓库塞二进制。
+#   要重新生成: $env:SHOT_PASS="<密码>"; node frontend/scripts/shoot-views.mjs
+frontend/.theme-shots/

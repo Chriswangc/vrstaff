@@ -228,6 +228,15 @@ def seed_retrieval() -> bool:
     try:
         from app.retrieval.chroma_store import get_chroma_store  # 类名保留兼容旧调用
         from app.retrieval.bm25 import BM25Index
+        from app.config import settings
+        # ⚠️ derive_source_name **必须在使用它之前**导入(它在下面的 FAQ 循环里
+        #   就要用)。导入语句若留在循环之后, Python 会把整个函数作用域的同名
+        #   名字判成**局部变量** -> 循环里第一次调用就抛
+        #   UnboundLocalError("cannot access local variable 'derive_source_name'
+        #   where it is not associated with a value")。
+        #   后果不是"少一个名字": 异常发生在写 Milvus **和** 建 BM25 之前,
+        #   两路检索一起废掉, 而外层只打印一句 "retrieval 导入失败"。
+        from app.retrieval.source_names import derive_source_name
     except Exception as e:
         print(f"[seed][WARN] retrieval 依赖未就绪,跳过 ({e})")
         return False
@@ -258,7 +267,17 @@ def seed_retrieval() -> bool:
                 "security_level": "public",
             })
             ids.append(f"faq-{i}")
-            entries.append({"id": f"faq-{i}", "text": text})
+            # ⭐ 引用展示名与向量路**必须同名**: 两路都从同一份
+            # metadatas[i] 调 derive_source_name, 而不是各自写一份规则。
+            #   FAQ 的 metadata 没有 doc_name, 派生会落到 question ——
+            #   也就是"用问题本身当标题", 这正是 FAQ 唯一的可读标题。
+            #   漏了它, FAQ 依据在来源面板会显示成 "bm25"/"vector" 技术标签
+            #   (见 source_names.py docstring 的事故说明)。
+            entries.append({
+                "id": f"faq-{i}",
+                "text": text,
+                "name": derive_source_name(metadatas[i]),
+            })
 
         # ⚠️ 必须写 Milvus 的 `faqs` 集合: graph_rag 的向量路读的是 faqs/documents,
         # 写进 vrstaff_docs 等于数据落在没人查的集合里 —— seed 报成功, 检索恒空。
@@ -270,6 +289,16 @@ def seed_retrieval() -> bool:
         #   "retrieval 导入失败", 看不出是哪一路废的(成功日志掩盖失败的老毛病)。
         try:
             store = get_chroma_store()
+            store.clear_collection("faqs")
+            # ⚠️⚠️ 必须**先清空再灌**: add_documents 走的是 collection.insert,
+            #   不是 upsert —— 而 Milvus 的主键默认**不唯一**, 同一个 id 再插一次
+            #   就是**多出一行**, 不是覆盖。
+            #   seed 的 id 是确定的(faq-0 … faq-N), 所以每跑一次 seed, faqs 集合
+            #   就**翻倍**(实测 116 → 232)。后果不是"多占点空间":
+            #   同一批 FAQ 在检索结果里出现两次, RRF 融合给它们双倍权重,
+            #   排名被灌水 —— 而 seed 打印的是"已写入 116 条", 一切看起来正常。
+            #   seed 的语义本就是"全量重导", 所以清空后重灌是对的。
+            #   (文档导入路径不受影响: 它的 id 带 uuid, 天然不会撞)
             store.add_documents(
                 collection_name="faqs",
                 ids=ids,
@@ -287,8 +316,6 @@ def seed_retrieval() -> bool:
         #   settings.BM25_INDEX_PATH (D:/vrstaff-data/sqlite/) —— 写 A 读 B,
         #   读到的永远是一个旧的空文件。seed 打印"已保存"但检索恒为 0 条,
         #   是典型的**成功日志掩盖失败**。
-        from app.config import settings
-
         bm25 = BM25Index()
         bm25.build(entries)
         bm25_path = settings.BM25_INDEX_PATH

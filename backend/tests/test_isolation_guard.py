@@ -45,17 +45,40 @@ def _prod_db_path() -> Path:
     """生产库真值。
 
     ⚠️ 不能读 settings.SQLITE_PATH —— 守卫生效时它已被指向 tmp_path,
-    那样读到的就是临时库, 断言会永远成立(假绿)。必须直接解析 .env 原文。
+    那样读到的就是临时库, 断言会永远成立(假绿)。必须自己算。
+
+    ⭐⚠️ 2026-10-21 实测修正: 原来只读 .env 里的 `SQLITE_PATH=`,
+    那是**死配置** —— config 的派生规则("根显式设置时根是整棵树的权威")
+    会用 VRSTAFF_DATA_DIR 把它重算掉, 所以 .env 里那条 D: 路径**根本不是**
+    实际使用的生产库。后果有两个方向:
+      ① 断言拿 D: 路径去比, 而测试实际用的是 C: 生产库 → **假绿**
+      ② `_count_rows(prod, ...)` 会对 D: 做 exists() 探测 ——
+         而 D: 是会复位的外接盘, 读操作可能**永久挂起**。
+    所以这里必须按**同一套派生规则**算出真实生产路径:
+    先看根(VRSTAFF_DATA_DIR)有没有显式设置, 有就从根派生; 没有才用
+    .env 里单独钉的 SQLITE_PATH。
     """
     env_file = Path(__file__).resolve().parents[1] / ".env"
+    env: dict[str, str] = {}
     if env_file.exists():
         for raw in env_file.read_text(encoding="utf-8").splitlines():
             line = raw.strip()
-            if line.startswith("SQLITE_PATH="):
-                value = line.split("=", 1)[1].strip()
-                if value:
-                    return Path(value)
-    # .env 缺失时回落 settings —— 此时无法断言隔离, 至少给出可诊断的路径
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            env[key.strip()] = value.strip()
+
+    # ① 根显式设置 → 根是权威, 路径从根派生 (与 config._derive_runtime_paths 同款)
+    root = env.get("VRSTAFF_DATA_DIR", "").rstrip("/\\")
+    if root:
+        return Path(root) / "sqlite" / "conversations.db"
+
+    # ② 根没设 → 用 .env 里单独钉的 SQLITE_PATH
+    value = env.get("SQLITE_PATH", "")
+    if value:
+        return Path(value)
+
+    # ③ .env 缺失时回落 settings —— 此时无法断言隔离, 至少给出可诊断的路径
     return Path(_live_settings().SQLITE_PATH)
 
 

@@ -6,18 +6,39 @@
 # ============================================================
 # 数据约定:
 #   绝大多数运行时数据 (Neo4j 数据/日志、Milvus 向量库、
-#   嵌入模型、SQLite、上传文档) 全部落在 D:/vrstaff-data/
-#   项目代码仅保留源码,绝不持久化数据。
+#   嵌入模型、SQLite、上传文档) 全部落在 **数据根** 下, 默认
+#   D:/vrstaff-data/。项目代码仅保留源码,绝不持久化数据。
+#
+#   ⭐ 数据根由环境变量 VRSTAFF_DATA_DIR 决定(单一真相源):
+#       VRSTAFF_DATA_DIR=C:/vrstaff-data docker compose up -d
+#     后端侧同步认这个变量(app/config.py 的 VRSTAFF_DATA_DIR 字段,
+#     派生出 MODELS_DIR / BM25_INDEX_PATH / SQLITE_PATH /
+#     CHECKPOINT_DB_PATH / UPLOAD_DIR / WORKSPACE_DIR 六个路径)。
+#     ⚠️ 两边必须同源: 只改一边 = 容器写一处、后端读另一处 =
+#       "数据导入了但检索恒空"的分裂脑。
+#     start.sh 会自动 export 这个变量, 所以日常只需改它一处。
+#
+#   ⚠️⚠️ 数据根必须是**稳定的本地盘**, 不能是会复位的 USB 外接盘。
+#     实测(2026-10-20, D: 是 USB 3.0 外接盘, 每 16 秒复位一次):
+#       盘一卡住, 读操作"永不返回"而不是抛异常 →
+#       Milvus 的 rocksdb 初始化阻塞 →
+#       **内嵌 etcd 与 Milvus 是同一个进程**, raft 选主同样做不了 →
+#       日志刷 "no leader at term N" → Milvus 以 ExitCode=0 退出 →
+#       restart:unless-stopped 立刻拉起 → 再阻塞 → 无限重启循环
+#       (实测一晚 750 次), 而 healthcheck 只认进程退出, 所以永远不报
+#       unhealthy, 用户只看到"健康检查超时"。
+#     同一条链上, 后端读 2GB 模型权重 / BM25 索引也会挂死, 于是
+#     所有 except 降级分支都成了死代码(见 config.py 的看门狗预算注释)。
+#
 #   例外: 内嵌 etcd 的元数据/WAL 用 Docker named volume (vrstaff-milvus-etcd),
 #         因为它对 fsync 延迟极敏感,放 Windows bind mount 会导致 Milvus
 #         无限重启循环。详见 milvus 服务里 ETCD_DATA_DIR 上方的注释。
-#   容器内路径约定:
-#     /vrstaff-data/neo4j   -> D:/vrstaff-data/neo4j
-#     /vrstaff-data/milvus  -> D:/vrstaff-data/milvus
-#     /vrstaff-data/etcd    -> D:/vrstaff-data/etcd
-#     /vrstaff-data/models  -> D:/vrstaff-data/models
-#     /vrstaff-data/sqlite  -> D:/vrstaff-data/sqlite
-#     /vrstaff-data/uploads -> D:/vrstaff-data/uploads
+#   容器内路径约定(容器内路径固定, 不随数据根变):
+#     /vrstaff-data/neo4j   -> <数据根>/neo4j
+#     /vrstaff-data/milvus  -> <数据根>/milvus
+#     /vrstaff-data/models  -> <数据根>/models
+#     /vrstaff-data/sqlite  -> <数据根>/sqlite
+#     /vrstaff-data/uploads -> <数据根>/uploads
 # ============================================================
 
 services:
@@ -35,11 +56,11 @@ services:
       NEO4J_AUTH: neo4j/[REDACTED]         # 用户名/密码
       NEO4J_PLUGINS: '["apoc"]'            # APOC 扩展库
     volumes:
-      - D:/vrstaff-data/neo4j/data:/data               # 图数据持久化
-      - D:/vrstaff-data/neo4j/logs:/logs               # 运行日志
-      - D:/vrstaff-data/neo4j/plugins:/plugins         # APOC 等插件
-      - D:/vrstaff-data/neo4j/import:/import           # CSV 导入目录
-      - D:/vrstaff-data/neo4j/conf:/conf               # 自定义配置
+      - ${VRSTAFF_DATA_DIR:-D:/vrstaff-data}/neo4j/data:/data               # 图数据持久化
+      - ${VRSTAFF_DATA_DIR:-D:/vrstaff-data}/neo4j/logs:/logs               # 运行日志
+      - ${VRSTAFF_DATA_DIR:-D:/vrstaff-data}/neo4j/plugins:/plugins         # APOC 等插件
+      - ${VRSTAFF_DATA_DIR:-D:/vrstaff-data}/neo4j/import:/import           # CSV 导入目录
+      - ${VRSTAFF_DATA_DIR:-D:/vrstaff-data}/neo4j/conf:/conf               # 自定义配置
     healthcheck:
       test: ["CMD", "cypher-shell", "-u", "neo4j", "-p", "[REDACTED]", "RETURN 1"]
       interval: 10s
@@ -83,16 +104,27 @@ services:
       #   docker run --rm -u root -v vrstaff-milvus-etcd:/etcd \
       #     --entrypoint sh <milvus-image> -c "chown -R 999:999 /etcd && chmod 700 /etcd"
       # (700 是 etcd 自己要求的权限,见 fileutil.go 的 recommended permission 告警)
+      #
+      # ⚠️⚠️ named volume 只保护 etcd 的 WAL, **保护不了 Milvus 自己的 rocksdb**
+      #   (rdb_data / rdb_data_meta_kv 仍在 <数据根>/milvus, 默认即 D:)。
+      #   而内嵌 etcd 与 Milvus 是**同一个进程** —— 盘卡住时 rocksdb 初始化
+      #   阻塞在 cgo 调用里, 同一进程里的 raft 选主同样做不了, 于是:
+      #     "no leader at term N" → Milvus 等 etcd 超时 → ExitCode=0 退出
+      #     → restart:unless-stopped 拉起 → 再阻塞 → 无限重启循环
+      #   结论: 挪 etcd 只能解决 etcd 自己的 fsync 延迟, 解决不了
+      #   "数据根所在盘不稳定"这个根因 —— 数据根必须放在稳定的本地盘上。
+      #   (2026-10-20 实测: D: 是 USB 3.0 外接盘, 每 16 秒复位一次,
+      #    一晚触发 750 次重启, NTFS 同时报出 event 140 刷盘失败)
       ETCD_DATA_DIR: /var/lib/milvus-etcd
       ETCD_CONFIG_PATH: /milvus/configs/embedEtcd.yaml
       COMMON_STORAGETYPE: "local"
       DEPLOY_MODE: "STANDALONE"
       MILVUS_LOG_LEVEL: "info"
     volumes:
-      - D:/vrstaff-data/milvus:/var/lib/milvus       # Milvus 数据(rdb_data/data)—— 批量写,对 fsync 延迟不敏感
+      - ${VRSTAFF_DATA_DIR:-D:/vrstaff-data}/milvus:/var/lib/milvus       # Milvus 数据(rdb_data/data)—— 批量写,对 fsync 延迟不敏感
       - milvus-etcd:/var/lib/milvus-etcd            # 内嵌 etcd 元数据 + WAL —— 必须 VM 原生存储
-      - D:/vrstaff-data/milvus/embedEtcd.yaml:/milvus/configs/embedEtcd.yaml:ro
-      - D:/vrstaff-data/milvus/user.yaml:/milvus/configs/user.yaml:ro
+      - ${VRSTAFF_DATA_DIR:-D:/vrstaff-data}/milvus/embedEtcd.yaml:/milvus/configs/embedEtcd.yaml:ro
+      - ${VRSTAFF_DATA_DIR:-D:/vrstaff-data}/milvus/user.yaml:/milvus/configs/user.yaml:ro
     ports:
       - "19530:19530"     # Milvus gRPC API
       - "9091:9091"       # Milvus HTTP API / healthz
@@ -134,9 +166,9 @@ services:
       - BM25_INDEX_PATH=/vrstaff-data/sqlite/bm25_index.pkl
       - UPLOAD_DIR=/vrstaff-data/uploads
     volumes:
-      - D:/vrstaff-data/sqlite:/vrstaff-data/sqlite
-      - D:/vrstaff-data/uploads:/vrstaff-data/uploads
-      - D:/vrstaff-data/models:/vrstaff-data/models:ro    # 只读挂载
+      - ${VRSTAFF_DATA_DIR:-D:/vrstaff-data}/sqlite:/vrstaff-data/sqlite
+      - ${VRSTAFF_DATA_DIR:-D:/vrstaff-data}/uploads:/vrstaff-data/uploads
+      - ${VRSTAFF_DATA_DIR:-D:/vrstaff-data}/models:/vrstaff-data/models:ro    # 只读挂载
       - ../backend/app:/app/app                           # 代码热更新（开发时）
     depends_on:
       neo4j:
@@ -158,11 +190,16 @@ services:
       - backend
 
 # ============================================================
-# 卷约定(2026-09-30 修正):
-#   绝大多数运行时数据仍直接 bind mount 到 D:/vrstaff-data/。
+# 卷约定(2026-09-30 修正, 2026-10-20 补充数据根):
+#   绝大多数运行时数据 bind mount 到**数据根**(默认 D:/vrstaff-data/,
+#   由 VRSTAFF_DATA_DIR 决定) 下。
 #   唯一例外是 milvus-etcd —— 内嵌 etcd 的 WAL 对 fsync 延迟极敏感,
 #   放 Windows bind mount 会导致选主失败 → Milvus 无限重启循环。
 #   详见 milvus 服务里 ETCD_DATA_DIR 上方的注释。
+#
+#   ⚠️ 但别把 named volume 当成"存储层已解决": 它保护不了 Milvus 自己的
+#     rocksdb(rdb_data 仍在数据根上), 而内嵌 etcd 与 Milvus 同进程 ——
+#     盘卡住时连 raft 选主都做不了。数据根必须在稳定的本地盘上。
 # ============================================================
 
 volumes:
