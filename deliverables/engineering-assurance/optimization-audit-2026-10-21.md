@@ -626,9 +626,28 @@ npm --prefix C:\codePlace\VRstaff\frontend run test
 
 | 项 | 结果 |
 |----|------|
-| `tests/graph tests/agents tests/tasks tests/retrieval` | 385 passed |
-| 判定层/融合/安全/升级相关 4 文件 | 56 passed |
+| `tests/` 后端全量 | **2554 passed / 5 skipped / 0 failed**（980.86 s = 16:20；基线 2498 → +56） |
 | 动作守门套件 `--suite task` | 9 条，不符 0 条，门禁通过 |
 | 多跳套件 `--suite multihop` | 6/6 通过，最大轮数 = 1，门禁通过 |
-| ruff `app tests` | All checks passed! |
-| 前端 vitest | 36 文件 / 323 测试全绿 |
+| 前端 vitest | 36 文件 / **323** 测试全绿（61.73 s） |
+| ruff `app tests scripts` | All checks passed! |
+| **变异验证（53 条行为变异，全量复跑）** | **53/53 全部变红，0 条仍绿，0 条未还原告警，退出码 0** |
+
+⚠️ **工具自检点名的两个既有守卫（本轮未登记）**：
+`tests/test_admin_user_update_semantics.py`、`tests/test_driver_api_contract.py`
+—— 变异脚本的 `_check_registry_freshness` 按设计把它们点出来（报告不阻断）。
+它们**不是**本轮新增的守卫，本轮未为其设计变异（避免又一次"变异点选错分支"的假绿），
+留作下一批补齐项。**工具的这项自检本身是有效的**：它证明"登记清单"这件事有人在盯。
+
+### 11.8 交付物清单（本轮 6 个 commit）
+
+| commit | 主题 |
+|--------|------|
+| `82bb61b` | fix(retrieval): 精排负分 + WeKnora kb_ids 契约 |
+| `d1b235c` | fix(orchestration): 员工分支回传检索结果 + state 键声明 + 回环第二跳产出优先 |
+| `3f4cb61` | feat(judgment): 判定层未上线标注 + 构造期硬闸 |
+| `e0a7035` | ci: 变异验证独立成 job + 动作守门套件进 CI + 新机照文档走得通 |
+| `0eae722` | fix(tooling): 变异验证的假绿 + 行尾不污染工作区 |
+| `6460306` | docs: 审计报告 §11 + AGENTS.md §15/§24 + CHANGELOG + 面试手册数字 |
+
+工作区状态：**干净（0 处改动）**。
