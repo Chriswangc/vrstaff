@@ -16,7 +16,9 @@ VRstaff/
 │   ├── app/
 │   │   ├── agents/     # 19 个节点图 + tools/registry.py（统一工具注册中心: builtin + MCP）
 │   │   │              # + judgment/（判定层: Choice/Noul/Score questions + 纯函数路由）
-│   │   │              # + employees.py（数字员工节点: 派单/干活/转交, 5 个岗位）
+│   │   │              # + employees.py（数字员工节点: 派单/干活/转交, 6 个岗位）
+│   │   │              # + answer_prompt.py（统一答案模板 + no_result_text 唯一真相源）
+│   │   │              # + citation.py（[n] 引用校验器, 只观测不阻断）
 │   │   ├── actions/    # ⭐ 动作总线: risk.py（四档风险分级 + 缺省 DESTRUCTIVE）
 │   │   │              #   + bus.py（ActionBus 副作用唯一收口点: 幂等+双闸+审计）
 │   │   │              #   + resume.py（审批定案后的恢复驱动）
@@ -24,7 +26,8 @@ VRstaff/
 │   │   │              #   / approval.py（自审批拦截）/ handoff.py（转交）/ queue.py（队列+巡检）
 │   │   │              #   / runner.py（任务运行器: PENDING→…→DONE/WAITING_APPROVAL）
 │   │   ├── memory/     # ⭐ 组织级事实记忆 org_facts.py（只从 DONE 任务沉淀, 带 source_task_id）
-│   │   ├── graph/      # supervisor.py（LLM 调度 + 诊断 interrupt 门）+ router.py（AsyncSqliteSaver 单例）
+│   │   ├── graph/      # supervisor.py（LLM 调度 + 诊断 interrupt 门 + 回环）+ router.py（AsyncSqliteSaver 单例）
+│   │   │              # + escalation.py（回环升级判据: 纯函数, 不调 LLM）+ dispatch_log.py（侧车读写）
 │   │   ├── kg/         # Neo4j Schema/建图/查询
 │   │   ├── retrieval/  # Milvus/BM25/Reranker/EntityLink/Text2Cypher/GraphRAG + mcp_client（工具发现/适配, 经 ActionBus 执行）
 │   │   ├── ingestion/  # 文档导入流水线: parser/chunker/extractor/ingest
@@ -34,9 +37,10 @@ VRstaff/
 │   │   ├── auth/       # JWT 认证（jwt_handler/password/providers/user_repo）
 │   │   ├── permissions/ # 权限执行（checker.py 检查 + retrieval_filter.py 检索层过滤）
 │   │   ├── domain/     # DomainProfile（loader/spec/profiles/it_support.py）
-│   │   │              # + employees.py + employees_profiles/（五员工注册表, handoff 防环）
+│   │   │              # + employees.py + employees_profiles/（六员工注册表, handoff 防环）
 │   │   ├── evaluation/ # 4 层评估 + Runner（CI 门禁）+ action_guards.py（L1 动作守门断言）
 │   │   │              # + task_metrics.py（L2 计划相似度 / L3 任务完成度）+ judgment_bench.py
+│   │   │              # + multihop.py（多跳编排验收套件: 跳数上限/不重复承接/引用自洽）
 │   │   ├── learn/      # L1-L5 教学模块（_common + l1_langchain_basics ... l5_typed_judgment）
 │   │   └── utils/      # LLM 封装(streaming=True) + 嵌入/重排客户端 + 脱敏 + logging_config(structlog)
 │   │                    # + decision_client.py（System One 判定模型传输层）
@@ -88,12 +92,17 @@ cd backend && python -m app.main
 # 手动前端
 cd frontend && npm run dev
 
-# 前端测试（package.json 没有 test script，直接用 vitest）
-cd frontend && npx vitest run
+# 前端测试（package.json 有 "test": "vitest run"，等价于 npx vitest run）
+cd frontend && npm test
 
 # 评估
 cd backend && python -m app.evaluation.runner --dry-run   # 只验结构
 cd backend && python -m app.evaluation.runner --limit 5    # 快速冒烟
+
+# ⭐ 双轨验收（方案 D7）：轨道一 = 48 条黄金集（QA 套件）,
+#   轨道二 = 跨域多跳用例集（编排不变量）
+cd backend && python -m app.evaluation.runner --suite multihop   # 多跳编排套件
+cd backend && python -m app.evaluation.runner --suite task      # 动作守门套件（秒级）
 
 # 测试
 cd backend && pytest tests/
@@ -113,6 +122,11 @@ cd backend && python scripts/download_models.py
 
 - **四层架构**: Frontend (React SSE 真流式) → API (FastAPI) → Agent (LangGraph 1.x Supervisor 图) → Data (Milvus + BM25 + Neo4j + WeKnora/MCP 扩展源 + SQLite)
 - **Supervisor 编排** (`graph/supervisor.py`): intent →(闲聊/转人工短路)→ entity → **supervisor 节点用 bind_tools 语义调度 subagent**（ask_knowledge/ask_business/ask_troubleshoot/ask_claim，工具名与 docstring 由 profile 生成）→ **所有业务路径强制收敛 safety_compliance（红线，不可绕过）** → fusion。LLM 失败降级回静态 intent→agent 映射（`INTENT_TO_NODE`）。⚠️ 无 tool_calls 时走**正文兜底**（`supervisor_decision="direct"`）；曾存在的 `answer_directly` 工具从未被绑定进 bind_tools（prompt 要求调用一个不存在的工具 = 比不要求更糟），已删除
+- ⚠️⚠️ **"强制收敛 safety" 有两类例外，2026-10-21 实测补记**（黄金集合规声明覆盖率只有 95.8% 时才发现）：
+  - **短路路径绕过了安全层**：`transfer` 意图的 `short_circuit="answer_fusion"` 让它**整层跳过** safety_compliance → 而 `profile.transfer.handoff_text` 不含 4 个合规关键词中的任何一个 → 转人工的对外文案**一条声明都没有**。`general` 的 `short_circuit="general_conversation"` 不受影响（那个节点**有边**通向 safety）。
+  - **空答案路径曾整层跳过**：上游没给答案时 safety 直接 `return` → 免责声明/脱敏/保密提示全没有 → fusion 的兜底文案同样没有声明。
+  - 处置原则：**合规声明属于"每一条对外答案"**，所以补在**产出对外答案的那一层**（fusion），而不是去改拓扑硬让 transfer 过 safety（转人工本就没有业务 agent 产出答案）。守卫：`tests/agents/test_transfer_disclaimer_guard.py` + `tests/agents/test_safety_empty_answer_degradation.py`。
+  - ⭐ 教训：把"红线不可绕过"写进注释**不等于**它真的没被绕过 —— 要有一条**能测出来**的守卫，否则它只是一句愿望。
 - **HITL 诊断门** (`DiagnosticGateAgent`): 诊断等待用户输入 → `interrupt()` 挂图（状态持久化）→ SSE `interrupt` 事件下发追问 → 用户回复 → 后端检测挂起态走 `Command(resume)` 恢复。中断点放独立幂等 gate 节点，业务节点不重跑
 - **多轮记忆**: `AsyncSqliteSaver`（thread_id=conversation_id）承载会话状态；⚠️ 同步 SqliteSaver 在 astream_events/ainvoke 下直接 NotImplementedError。生产入口一律 `await get_graph_async()`（`get_graph()` 同步版无 checkpointer，仅测试）
 - **真流式** (`api/chat.py: _iter_graph_events`): `astream_events(v2)` 监听 `on_chat_model_stream`，答案节点白名单 `ANSWER_STREAM_NODES` 过滤（intent/entity 的元数据调用不放行）；safety 改写时前缀增量补发 + `replace` 事件兜底。⚠️ **token 来自 `utils/llm.py` 的 `streaming=True`，不是来自 Agent 的 `astream()`** —— 后者已于 2026-09-30 删除：LangGraph 对普通对象节点**只调 `__call__`**（探针实测），它那段"切块 + sleep"只是模拟流式，留着会让人以为可以删 `streaming=True`
@@ -125,17 +139,82 @@ cd backend && python scripts/download_models.py
   - 任务台 `tasks` / 审批中心 `approvals` → `WorkforceView.tsx`（`initialTab` 区分）
   - 对话 `chat`（XStream+XMarkdown 流式、**员工动态条 `EmployeeActivityBar`**、引用来源面板、停止/截断重发/编辑、可控钉底）/ 概览大盘 `dashboard` / 知识库 `docs` / 图谱 `graph` / 拓展 `extensions` / 管理 `admin`
   - 侧栏分三区（虚拟员工 / 知识资产 / 管理），员工组在最上方
-- **⭐ 前端样式体系（2026-10-06 重构，SPEC `specs/antd-x-restyle-spec.md`）**:
+- **⭐ 前端样式体系（2026-10-06 重构，2026-10-21 迁到浅色主题，SPEC `specs/antd-x-restyle-spec.md`）**:
+  - **⭐ 浅色单主题**（2026-10-21）：冷灰白纸面 + 冷蓝强调色，**没有主题切换**。暗色版是历史，`tokens.css` 无任何 `[data-theme]` 分支，`main.tsx` 用 `antdTheme.defaultAlgorithm`。⭐ **浅色迁移的三条纪律**（`tokens.css` 文件头 + `tests/themeTokens.test.ts` 同时声明）：
+    1. **发丝边必须实色** —— 暗色版的 `--border-*` 是 `rgba(255,255,255,.06/.10/.16)`（白叠白底显形），浅底上白色叠白色**等于没有**，全部换成实色冷灰 `#EDEFF3/#E2E6EC/#CDD3DD`
+    2. **凹陷面必须更深** —— 浅色下"更浅=更靠前"，所以代码块/表头/引用块/次级面板这些"凹陷"元素一律用 `var(--bg-hover)`，**不能用 `var(--bg-subtle)`**（它现在是白，白卡涂白等于隐形）
+    3. **状态色必须重算** —— 暗色版的 `#34D399/#FBBF24/#FB7185` 在白底只有 ≈1.9:1，连图形 3:1 下限都不到；浅色档换成 `#047857/#B45309/#BE123C`
+  - **⚠️ 表面层级是反的**：浅色下 `--bg-app`（画布 `#F5F7FA`）比 `--bg-subtle`（卡片白）**深**，白卡靠"描边 + 极淡冷黑投影"浮起；顶栏/侧栏是白（`--bg-canvas`）。暗色版的层级相反（画布最深），迁移时别照抄
   - **token 单一真相源管线**：`styles/tokens.css` → `scripts/gen-tokens.mjs` → `theme/tokens.gen.ts` → `main.tsx`。改色只改 tokens.css 然后跑 `npm run gen:tokens`（predev/prebuild 自动挂）；忘了重新生成会被 `tests/tokensGenSync.test.ts` 拦下。⚠️ 会被 canvas 消费的 token（G6 节点色 / G2 图表色经 `cssToken()`）必须保持**字面量**，不能写 var() 引用——`getPropertyValue` 返回未解析的 var() 字符串
-  - **语义色唯一出处 = `theme/semantic.ts`**（INTENT_TONES / STATUS_TONES / RISK_TONES / ACTION_TONES / SOURCE_TONES 等）：同一语义一套色，全部经 `var(--*)` 引用。**禁止**向 antd Tag 的 `color` prop 塞 `var()`（会被当"自定义色"做反色 → 深底白字压浅底）——状态/风险/意图徽标一律走 `SemanticTag.tsx`（受控 style：token 文字色 + color-mix 软底 + 发丝边）；antd Timeline 的 `color` 例外（纯色圆点，var() 可用）。守卫：`tests/darkOnlyTokens.test.ts`（禁 antd 预设色 + 被禁 hex 的 **RGB 三元组形式**，§3.3 教训：只禁 hex 抓不住 rgba 透明形式）
+  - **⭐ 样式层**：`styles/shell.css`（全局外壳：侧栏 + 顶栏的 `.shell-*` 类）+ `styles/tokens.css`（token + 全局基础样式）。内联 `style={{}}` 全 src 尚有 ~390 处，**下一轮按 shell.css 的模式逐视图收进样式层**（改视觉一处生效，而不是翻十个文件）
+  - **语义色唯一出处 = `theme/semantic.ts`**（INTENT_TONES / STATUS_TONES / RISK_TONES / ACTION_TONES / SOURCE_TONES 等）：同一语义一套色，全部经 `var(--*)` 引用。**禁止**向 antd Tag 的 `color` prop 塞 `var()`（会被当"自定义色"做反色 → 深底白字压浅底）——状态/风险/意图徽标一律走 `SemanticTag.tsx`（受控 style：token 文字色 + color-mix 软底 + 发丝边）；antd Timeline 的 `color` 例外（纯色圆点，var() 可用）。守卫：`tests/themeTokens.test.ts`（禁 antd 预设色 + 被禁 hex 的 **RGB 三元组形式**，§3.3 教训：只禁 hex 抓不住 rgba 透明形式）
+  - **G6 图谱节点 = 白底 + 彩色描边 + 彩色文字**：分类由描边色与标签色编码（`--node-*-accent`），底色不再承载分类 —— 七个标签类同时用彩色底，在白画布上就是一片马赛克，会盖过内容本身
+  - **大盘图表色板受 token 管**：`CHART_PALETTE`（`--chart-1..8`）+ 自定义 G2 `theme={type:'light', colors: CHART_PALETTE}` —— 此前用 G2 内置 `theme="dark"` 的调色板，那是和产品语义无关的一套颜色，"大盘看起来和全站不是一套"。⚠️ **但 `theme.colors` 不保证落到 color scale 上**：实测环形图仍渲染成 G2 内置 category10（亮橙/亮粉）。唯一稳的做法是**显式** `scale={{color:{range: CHART_PALETTE}}}`；写 `scale={{type:'ordinal'}}` 反而会顶掉主题色板
+  - **⚠️ G2 v5 的通道名 ≠ 轴的槽位**（2026-10-21 截图核验揪出）：G2 按**字段类型**推断哪个是类目轴、哪个是数值轴，与你写 `xField`/`yField` 的名字不是一回事。所以 `xField="count" yField="keyword"` 会画成"条是横的、值轴在左、类目轴在下"的错位图，且关键词被画两遍（轴上一遍、条末标签一遍，压在条形上读不出来）。**规范写法：x=类目、y=数值**，要横向条形就加 `coordinate={{transform:[{type:'transpose'}]}}`。同理 `colorField` 只能给**类目**字段，给数值字段会多出一条颜色标尺灰带
+  - **⭐ 兜底头像与手绘头像共用同一块底板**（2026-10-21）：`EmployeeAvatar` 的 identicon 兜底路径必须与 `assets/employees` 的 `TILE` **逐项一致**（48 viewBox / `rx=11` / `--bg-active` 填充 / `--border-default` 描边），图案缩到中间居中留白 —— 否则新员工在名册卡阵里是个"大号马赛克方块"，读起来像图片加载坏了而不是一个人。守卫：`tests/employeeAvatar.test.tsx`（底板几何逐项一致 + 图案不铺满底板）
   - **X 组件优先（X-First，D0 硬性规定）**：AI 会话界面构成单元一律用 `@ant-design/x` 组件——消息列表 `Bubble.List`（ChatWindow）、思考过程 `ThoughtChain`（ThinkingProcess static mode）、会话历史 `Conversations`（Sidebar，menu 回调必须 `String(item.key ?? '')` 守卫——历史 bug：key 为 null → `DELETE /api/conversations/null`）。自建仅限登记白名单（TraceRail 拓扑轨道 / EmployeeAvatar / SemanticTag / DispatchStrip 动画 / 图表 / Conversations 外围件），防回退守卫 `tests/x-first.test.ts`——再次回退必须显式改测试
   - **⚠️ Bubble 的 `typing` prop 禁用**：项目有自己的 rAF streamBuffer（`stores/streamBuffer.ts`），开 typing = 双打字机；且实测 `@ant-design/x@1.6.1` Bubble.js:79 的 typing 样式类条件是 `isTyping && !loading && !messageRender && !customSuffix`——带 `messageRender` 时样式类不生效但 `useTypedEffect` 照跑（双重缓冲）
   - **TraceRail 展开态状态机（D6）**：流式中自动展开、完成后自动收起、用户手动切换优先（下一次 phase 跃迁清除 override）。取代 2026-09-29 的"默认展开"决策
+  - **⚠️ 侧栏分区标题不许加 tracking**（2026-10-21）：中文不吃 `uppercase`，给汉字拉开 `letter-spacing: .08em` 只会让字显松散（那是拉丁字母的排版习惯套到中文上）。现为 11px / 0.02em / 次级文字色 + 左侧 2px 竖线做锚
   - **vitest 必须预打包 @ant-design/x**（`vitest.config.ts` 的 `deps.optimizer.web.include`）：x 包内 `es/theme/useToken.js` 对 antd 的无扩展名 import 会被 Node 原生 ESM 拒绝（directory import），不配置则任何顶层 import X 组件的测试全部起不来；配套 `tests/setup.ts` stub 了 `matchMedia` / `ResizeObserver`
 - **6 意图分类**: knowledge / business / troubleshoot / claim / transfer / general（保留作短路、角色映射与降级依据）
 - **6 客服角色**: 知识管家（知）/ 业务专家（业）/ IT工程师（技）/ 工单专员（单）/ 接线员（线）/ 小助手（助）
 - **领域无关的管线**: LangGraph 编排、GraphRAG 检索、安全层规则引擎、评估框架不随领域变化
-- **数字员工分支** (`graph/supervisor.py` + `agents/employees.py`): `route_after_intent` 里 **state 带 task_id 即走 employee_dispatch**（优先于闲聊/转人工短路）→ 按任务派单 → 员工节点（检索+作答）→ 转交或 safety（员工分支同样强制收敛 safety 红线）→ fusion。五员工 `it_support/hr_assistant/finance/sales/ops` 从 `domain/employees.py` 注册表派生节点与路由表；handoff 防环：a↔b 双向合法，3+ 节点环 import 期拒绝加载，跳数上限 `tasks/handoff.py::DEFAULT_MAX_HOPS`
+- **数字员工分支** (`graph/supervisor.py` + `agents/employees.py`): `route_after_intent` 里 **state 带 task_id 即走 employee_dispatch**（优先于闲聊/转人工短路）→ 按任务派单 → 员工节点（检索+作答）→ 转交或 safety（员工分支同样强制收敛 safety 红线）→ fusion。六员工 `it_support/hr_assistant/finance/sales/ops/researcher` 从 `domain/employees.py` 注册表派生节点与路由表；handoff 防环：a↔b 双向合法，3+ 节点环 import 期拒绝加载，跳数上限 `tasks/handoff.py::DEFAULT_MAX_HOPS`
+
+## ⭐ 存储层与运行时数据根（2026-10-20，**先读这一节再动数据目录/启动脚本**）
+
+事故：`./start.sh` 报「Milvus 健康检查超时」，但 `docker logs vrstaff-milvus` 里 99% 是 etcd 的 raft 噪声
+（`no leader at term N` 每秒几百行），看不出所以然。真实链条（四层，每层都有硬证据）：
+
+1. **D: 是 USB 3.0 外接盘**（`Get-PhysicalDisk`：BusType=USB）。Windows 事件日志 8 小时内 **548 条
+   `UASPStor` 129「Reset to device」**（每 16 秒一次），外加 `Ntfs` 140
+   「failed to flush data to the transaction log, corruption may occur in VolumeId: D:」。
+2. 盘一卡住，**读操作"永不返回"而不是抛异常** → Milvus 的 rocksdb 初始化阻塞在 cgo 调用里
+   （goroutine dump 实测卡在 `gorocksdb.OpenDb`）。
+3. **内嵌 etcd 与 Milvus 是同一个进程** → 同一个进程被阻塞，raft 选不出 leader →
+   日志刷 `no leader at term N`。
+4. Milvus 等 etcd 超时 → **以 `ExitCode=0` 退出**（它自己认为"正常收工"）→
+   `restart: unless-stopped` 立刻拉起 → 再阻塞 → **无限重启循环**（实测一晚 **750 次**）。
+   而 healthcheck **只认进程退出**，所以容器永远不报 unhealthy，用户只看到"健康检查超时"。
+
+### 存储层不变量
+
+- ⭐ **本机现状（2026-10-20）**：运行时数据已迁到 `C:/vrstaff-data`（写在 `backend/.env`
+  的 `VRSTAFF_DATA_DIR`）。**D: 是 3.7TB USB 3.0 外接盘，每 16 秒复位一次，
+  后续会换成健康盘或改成内置分区** —— 在那之前它不再承载任何运行时读写。
+  仓库里保留 `D:/vrstaff-data` 作为**默认值**（换机器可移植），本机用 `.env` 覆盖。
+  ⚠️ `D:/vrstaff-data` 里还留着迁移前的旧副本（约 18GB），等新盘就位、确认 C: 上的数据
+  没问题后再删。
+- ⚠️ **运行时数据根必须是稳定的本地盘**，不能是会复位的 USB 外接盘。换盘只改一个变量：
+  `VRSTAFF_DATA_DIR=C:/vrstaff-data`（compose 的 bind mount 与后端 6 个路径由它派生，两边同源）。
+- ⚠️ **数据根是单一真相源**：`docker-compose.yml` 用 `${VRSTAFF_DATA_DIR:-D:/vrstaff-data}/...`，
+  `backend/app/config.py::Settings._derive_runtime_paths` 派生 `MODELS_DIR` / `BM25_INDEX_PATH` /
+  `SQLITE_PATH` / `CHECKPOINT_DB_PATH` / `UPLOAD_DIR` / `WORKSPACE_DIR`。
+  守卫：`tests/test_data_root_single_source.py`
+  - **根一旦显式设置就是整棵树的权威**（6 个路径全部重算）——否则"只改一半"就是**分裂脑**：
+    容器写新盘、后端读旧盘，数据看似导入了、检索却恒空，且**没有任何报错**；
+  - 根用默认值时，各字段保持"谁被显式设置谁赢"（`.env` 钉的路径照旧生效，**默认行为零变化**）。
+- ⚠️ **`docker compose down -v` 之后必须修 etcd 卷属主**：named volume 新建时是 `root:root 755`，
+  而 Milvus 以 uid=999 运行 → `InitEtcdServer` 失败 → `GetEtcdClient()` 解引用 nil →
+  `panic: SIGSEGV` → **同样 `ExitCode=0` → 同样无限重启循环**（"换了存储层但忘了 chown"会伪装成
+  和原来一模一样的症状）。修法在 `start.sh::fix_milvus_etcd_perm`（compose 注释里承诺过、此前**并不存在**）。
+- ⚠️ **别把 etcd 的 named volume 当成"存储层已解决"**：它只保护 etcd 自己的 WAL，
+  **保护不了 Milvus 的 rocksdb**（`rdb_data` 仍在数据根上）。盘一卡，etcd 与 Milvus 一起完蛋。
+- ⚠️ **`ExitCode=0` + `restart: unless-stopped` = 静默的重启风暴**：每次重启都在同一块出问题的盘上重试。
+  `start.sh` 现在会**识别重启风暴（RestartCount 增长 ≥3）→ 打印可执行诊断 → 停掉容器**
+  （`docker stop` 后 `unless-stopped` 不会自动拉起），避免把偶发故障变成持续损坏。
+  诊断内容：重启次数 / 退出码 / `no leader` 日志证据 / 数据根位置 + 两条可粘贴的
+  `Get-WinEvent` 命令（查 `UASPStor` 与 `Ntfs`）。⚠️ 启动脚本里**不自己查磁盘健康**——
+  盘坏时 WMI/CIM 查询本身就会挂住，在启动路径里挂住比报错更糟。
+
+### 检索链路上被这个事故掩盖的另一个真 bug（已修）
+
+`backend/data/seed_data.py::seed_retrieval` 里 `from app.retrieval.source_names import derive_source_name`
+写在 FAQ 循环**之后** → Python 把整个函数作用域的同名名字判成**局部变量** → 循环里第一次调用就
+`UnboundLocalError` → 异常发生在**写 Milvus 与建 BM25 之前** → **向量路与关键词路一起废掉**，
+而外层只打印一句「retrieval 导入失败(不影响主链路)」，末行却是「Milvus:✗」。
+守卫：`tests/test_seed_retrieval_import_order.py`（已验真：把导入还原回循环后守卫变红）。
 
 ## ⭐ 数字员工子系统（ActionBus / 任务域）——本次重构的承重墙
 
@@ -177,6 +256,7 @@ cd backend && python scripts/download_models.py
 - **队列**（`queue.py`）：dedup_key UNIQUE 承担跨任务幂等（webhook 至少一次语义 + 周期巡检都会重复投递）；任务终态必须 `release()` 释放 dedup_key，否则周期任务第二轮被永久去重；⚠️ `scan_due` 入队的必须是**原任务**，克隆新任务 = 审计分裂在两个 task_id 上
 - **`GET /api/tasks/queue` 等字面量路由必须注册在 `/tasks/{task_id}` 之前**——FastAPI 按注册顺序匹配，遮蔽后 404 "Task not found: queue"（同一坑踩过三遍：hooks/scan、taskmeta/health、queue）
 - **组织级事实记忆**（`memory/org_facts.py`）：只从 **DONE** 任务沉淀 SOP/制度类事实（不从对话抽取——防幻觉固化），每条带 `source_task_id` 可回溯可撤销，写入走总线 risk=WRITE
+- ⭐ **读任务的函数必须自己保证表存在**（2026-10-20 修复）：`repo.employee_task_stats()` 曾假定"任务表已经被建好了"——而任务表要等**第一次建任务**才被 `ensure_schema()` 建出来。于是全新库上名册端点 `/api/employees` 每次轮询都抛 `no such table: tasks` → 被调用方 except 吞掉 → 静默降级成"全员 idle"。**"全员 idle"既可能是算出来的也可能是崩出来的，界面上完全一样**（实测一次 E2E 刷了 78 条 warning）。修法：repo 层函数自己先 `ensure_schema()`（幂等）——先例是 `queue.py` 的巡检入口注释："不该要求调用方先建表"。守卫：`tests/test_employees_roster_fields.py::TestFreshDatabaseRoster`
 
 ### C. 新表与新权限位
 
@@ -187,8 +267,53 @@ cd backend && python scripts/download_models.py
   `EmployeeAvatar.tsx`（手绘 SVG + `employee_id` 确定性 identicon 兜底）、
   `EmployeeActivityBar.tsx`（对话流里的受理人 / 动作流水 / 等审批横幅）、
   `views.ts`（视图注册表 + 侧栏宽度真相源）、
-  `styles/tokens.css`（暗色单主题设计系统，唯一真相源）、
+  `styles/tokens.css`（浅色单主题设计系统，唯一真相源）+ `styles/shell.css`（全局外壳样式层）、
   API 封装 `frontend/src/api/tasks.ts`
+
+### C2. 管理页（RBAC 操作面）的字段语义（2026-10-20 修复，**先读这一节再改 `app/api/admin.py`**）
+
+事故：管理 → 用户管理 → 编辑用户 → 团队选择器上点叉清空 → 保存。
+界面弹绿色「已更新」，**团队纹丝不动**。两层叠加，每层单独看都很合理：
+
+1. 前端 `team_id: editForm.teamId || undefined` —— `JSON.stringify` 会把
+   `undefined` 的键**整个丢掉**，请求体里根本没有 `team_id`。
+2. 后端 `if req.team_id is not None:` —— Python 的 `None` 同时代表"没传"和
+   "传了 null"，于是"清空"被当成"没传"**静默吞掉**；端点又固定回
+   `{"ok": true}`，于是"什么也没改"和"改成功了"在响应上**完全一样**。
+
+现在的**三条**不变量（守卫：`backend/tests/test_admin_user_update_semantics.py` 9 条 +
+`frontend/e2e/admin.spec.ts` 9 条，**改前先读**）：
+
+- ⭐ **"缺席"与"显式 null"必须可区分**：
+  - 前端清空某字段一律发 **`null`**（`team_id: value || null`），**不发 `undefined`**；
+  - 后端判据用 Pydantic v2 的 `model_fields_set`（**只含客户端实际发来的字段名**），
+    即 `if "team_id" in req.model_fields_set:`，**不要**用 `is not None`。
+  - FastAPI 构造 body model 时保留该语义（`{}` → `fields_set=[]`；
+    `{"team_id": null}` → `fields_set=['team_id']`）。
+- ⚠️ **同一个接口里两套清空约定**：`role_ids` 用 **`[]`** 表示清空
+  （`[] is not None` 成立），`team_id` 用 **`null`**。历史包袱，但改它会波及
+  更多调用方、收益为零 → 保持现状，**两套都要写进守卫**。
+- ⭐ **给更新类端点写断言要断言"回读后的状态"，不要断言状态码**：
+  `status_code in (200, 204)` 证明不了任何事（既有 `test_update_user` 就这么写的，
+  后端完全忽略 `team_id` 它照样绿）。改完**再查一次**（GET 或查库），断言字段真的变了。
+- ⭐ **操作一个可能不存在的对象要先确认存在并回 404**：
+  `update_user` / `disable_user` / `reset_password` 曾对不存在的 `user_id`
+  一律回 ok —— 其中重置密码会给一个**不存在的账号**生成并返回初始密码
+  （给幽灵发凭证）。现统一 404 `User not found`。
+- ⭐ **外键语义的字段要有引用完整性防线**（2026-10-20 补）：
+  `users.team_id` 有外键语义，但库里**没有真的建外键约束**（SQLite 建了也没人开
+  `PRAGMA foreign_keys`）。没有约束 + 没有校验 → 就能写进一个不存在的 `team_id`
+  → **悬空引用**成立：编辑弹窗的团队选择器显示裸 id，用户保存时还把它原样写回。
+  两条防线（守卫：`backend/tests/test_admin_user_update_semantics.py` 7 条）：
+  - **写之前校验**：`update_user` / `create_user` 写 `team_id` 前用 `_team_exists`
+    确认目标团队存在，不存在回 **400**（注意是 400 不是 404：被操作的用户**存在**，
+    有问题的是**请求体里引用的那个团队**不存在）。显式 `null`（清空）不校验 ——
+    它是"解除引用"，不指向任何团队。
+  - **删之前解引用**：`delete_team` 只挡 **active 成员**；已禁用成员不在挡的范围内，
+    于是它们的 `team_id` 会指向一个**即将被删掉的团队**。现在删之前先把
+    非 active 成员的 `team_id` 置空（同一事务），悬空状态就不会产生。
+  - `delete_team` 对**不存在的团队**回 404（否则"删了个不存在的"与"删成功了"
+    在响应上完全一样）。
 
 ### D. 员工身份与能力（2026-10-03 修复，**先读这一节再改员工**）
 
@@ -236,9 +361,251 @@ cd backend && python scripts/download_models.py
 
 研发历史（**先看 `app/learn/l4_advanced/l4_08_deep_agents.py` 再改**）：教学 demo 8 条守卫测试覆盖 build_demo_agent 的 seam；员工类 10 条守卫测试覆盖 D-1~D-4 真实构造路径；全量 2041 通过 / 5 跳过 / 0 失败。
 
+## ⭐ 编排深化（2026-10-21，回环 supervisor / 成本 / 答案契约 / 可观测四层）
+
+本轮把编排从「单跳 dispatcher + prompt 驱动约束 + 死的 LLM 级可观测」升级为
+「可回环 supervisor + 结构化硬约束 + 可信 token/成本账目」。**四条不变量**：
+
+### 1. 回环：要不要第二跳 = 结构化判据，不许 LLM 拍脑袋
+
+| 问题 | 谁答 | 在哪 |
+|---|---|---|
+| 要不要第二跳 | **纯函数**（两条信号，零 LLM 成本） | `app/graph/escalation.py::evaluate_escalation` |
+| 第二跳叫谁 | supervisor 的 LLM（bind_tools） | `app/graph/supervisor.py::SupervisorAgent.__call__` |
+| 能不能再跳 | 硬上限 `SUPERVISOR_MAX_HOPS`（config，默认 2） | `app/config.py` |
+
+- ⭐ **判据只有两条**：`unknown_citation`（引用了上下文中不存在的编号）/
+  `no_citation_with_evidence`（有证据一个都没引）。`no_evidence` **不**算升级理由
+  （那是安全层转人工的职责）。
+- ⭐ **判据必须读未经安全层改写的原文**（`safety.py` 里的 `upstream_answer`）：
+  安全层追加的免责声明含"联系运维"，那是转人工关键词 —— 拿改写后的文本判定
+  会**自触发**（每次加免责声明都变成"需要再查一轮"）。同 ADR-0004 的教训。
+- ⭐ **第二跳必须换 agent**：supervisor 把已用过的 agent 从工具表里摘掉
+  （`tools` / `tool_to_node` 局部过滤），否则"第二跳"只是重跑第一跳。
+- ⭐ **逃生舱**：`SUPERVISOR_MAX_HOPS=1` → 行为与本轮改造前**逐字一致**（单跳）。
+  改这一个变量即可回滚，这是"破坏性重构"敢做的前提。
+- **判断与路由分离**：判定在 safety 节点（唯一能同时看见原文与检索上下文的地方），
+  路由函数 `route_after_safety` 只读结论，不做判断。
+
+守卫：`backend/tests/graph/test_escalation_guard.py`（23 条）
+
+### 2. 侧车三字段：`AgentState` 只加这三个薄字段
+
+`dispatch_log` / `citations` / `degradations`（`app/graph/state.py`）。
+跳数与"已派过谁"都从 `dispatch_log` 派生，**不新增** state 键。
+
+- ⚠️ LangGraph 会**静默丢弃**未在 `AgentState` 声明的 key（老坑：supervisor_decision /
+  status / intent_confidence）。侧车漏声明 = "回环判定整个消失"，而功能测试照样全绿。
+- ⚠️ 节点返回 state 键时必须回传**完整列表**（更新是覆盖式的，只回传增量会清空历史）。
+- ⚠️ 读侧统一走 `app/graph/dispatch_log.py`（中立模块）：`supervisor.py` import 了
+  `agents/safety.py`，反向 import 就是**循环导入**。
+
+### 3. 成本优化：省下来的额度正好给回环用
+
+- **员工路径零 LLM**：`task_id` 或 `current_employee` 非空 → intent 节点**不调 LLM**，
+  意图取 `EmployeeSpec.intent`（岗位自己声明，**加载期强制非空**）。
+  ⚠️ 兜底推导会把"输出键名字"误当"业务意图"，错配症状是静默转错受理组。
+- **直连路由**：`IntentSpec.direct_route`（领域判断归 profile）+ 置信度 ≥
+  `SUPERVISOR_DIRECT_MIN_CONFIDENCE` + 总开关 `SUPERVISOR_DIRECT_ROUTE_ENABLED`，
+  三重前置缺一不可；落点须在 `_DIRECT_ROUTE_NODES` 白名单。
+  ⭐ **knowledge/business 永不直连**：边界永远重叠，直连 = 把最难的那道题
+  变成"必须一次判对"。
+- ⚠️ 直连**绕过**了 supervisor，所以必须自带白名单兜底（条件边返回未注册节点
+  是**运行期**才炸）。
+
+守卫：`backend/tests/graph/test_llm_cost_guard.py`（11 条）
+
+### 4. 答案契约：统一模板 + 唯一真相源 + 引用校验
+
+- `app/agents/answer_prompt.py::build_answer_prompt()` —— 4 个 agent 共用一套模板
+  （persona / principles / 条件式 `[n]` 引用 / 无证据诚实告知）。
+- ⭐ `RoleSpec.no_result_text` 归位为**唯一真相源**（此前是僵尸字段：profile 有值
+  但没人读，各 agent 各硬编码一份）。⛔ troubleshoot **不消费**它（其无结果走
+  诊断模式），代码里已注释写明，防止后人"顺手补上"。
+- `app/agents/citation.py` —— 引用校验器，**只观测不阻断**（用不精确的指标否决内容
+  得不偿失）。`context_citation_ids` 只认**行首**的 `[n]`（正文里的 `[1]` 可能只是
+  模型在解释编号）。
+- E1 修复：safety 与 fusion 共用 `agents/fusion.py::select_primary`（同一份
+  `fusion_priority`），且改写**写回同一个键** —— 此前 safety 那份硬编码优先级
+  漏了 supervisor 与 general，supervisor 直接作答时**一条免责声明都没加**，
+  而那条答案照样发给了用户。
+
+### 5. 可观测四层
+
+- **LLM span 修复**：langchain-core 1.6 把结束事件派发到 `on_llm_end`，旧实现只写
+  已废弃的 `on_chat_model_end` → `_open` 永不弹出 → 691 node span 配 1 llm span。
+- **token 口径**：`token_source` 列（usage / estimate / unknown）。⚠️ 只有一个估算值时
+  前端**必须**显示"估算"角标 —— 把估算当精确展示，比不展示更糟。
+- **主 LLM 出口加韧性**：`utils/llm.py::chat_invoke` 是**唯一出口**（熔断 + 限流 +
+  计时 + 落 span）。⚠️ 业务代码绕过它 = 该次调用既不受保护也不计量
+  （守卫 `tests/observability/test_llm_resilience_guard.py` 用 AST 扫描拦）。
+- **大盘接 `/api/traces`**：前端 `LlmCostPanel` 按节点聚合 LLM 账目。
+  ⭐ 没配单价显示"未配置单价"而非 ¥0.00（"没配价"与"真没花钱"在数据上一样）。
+
+### 6. 双轨验收
+
+- **轨道一**：48 条黄金集（`specs/evaluation-golden-set.json`）不回归。
+  CI 门禁口径：L1 免责声明覆盖率 100% + L1 脱敏率 100% +
+  L2 意图准确率 ≥95%（⭐ **只算非对抗档 41 条**，见 §9）。
+- **轨道二**：跨域多跳用例集（`specs/evaluation-multihop-set.json`，6 条），
+  跑 `python -m app.evaluation.runner --suite multihop`。
+  ⭐ 它**不判"该不该跳"**（那取决于答案是否落地，由 LLM 质量决定，拿不精确指标卡
+  编排会让 CI 随机变红），只判**确定性不变量**：跳数上限、同一 agent 不重复承接、
+  引用自洽、答案要素齐全、合规声明在位。
+
+### 7. ⭐ 安全层规则的作用域：**逐答案**，不是**逐轮次**（2026-10-21 实测缺陷）
+
+**症状**：黄金集合规声明覆盖率**偶发**掉到 89.6%（48 条里 5 条对外答案一条声明
+都没有），而常规单跳路径**全绿**。覆盖率是"偶发"掉而不是稳定掉 —— 看着像
+模型不稳定，真因是标志的作用域错了。
+
+**根因链**（四层，每层单独看都合理）：
+
+1. 安全层 4 条规则用**整轮次标志**判断"要不要追加"
+   （`safety_checks["disclaimer_added"]` 等）—— 那个标志的作用域是**整轮次**。
+2. 回环第二跳由**另一个 agent** 产出**新答案** —— 答案的作用域是**按跳**。
+3. 新答案落在**优先级更高**的输出键上（`fusion_priority`：business > knowledge >
+   troubleshoot > claim），于是 fusion 选中的正是这条没声明的新答案。
+4. 而**第二跳没换人**：D2 直连路由**绕过** supervisor → 那条路径上没有任何
+   `type="dispatch"` 记录 → `used_agents` 返回空 → supervisor 的"已用节点摘除"
+   过滤摘不掉任何工具 → LLM 重派同一个 agent → 同一个输出键被新答案覆盖。
+
+**处置**（三条，缺一条都不够）：
+
+- **规则改判"答案内容"**：`if DISCLAIMER not in answer`（而不是
+  `if not safety_checks.get("disclaimer_added")`）。内容判定同时满足两个方向：
+  同一条答案重复过安全层不重复追加（幂等），换了答案照常追加（不漏）。
+  ⚠️ 标志**降级为观测字段**（给 `chat.py` 的 safety 事件用），不再**决定**追加。
+- **`used_agents` 计入生产者**：`dispatch_log.py::used_agents` 现在同时认
+  `type="dispatch"` 与 `type="produce"`。口径必须是"**谁承接过问题**"，
+  而不是"谁被 supervisor 派过" —— 后者漏掉直连路径，而那正是回环判据
+  "还有没有人能接"的依据。
+- **分层融合（方案 D5）**：≥2 个 agent 产出时，主答案按 `fusion_priority`
+  零 LLM 选中，其余产出作为**补充要点**并进去（一次小 LLM 合并，
+  `temperature=0.1`）；LLM 不可用/失败 → **降级为结构化拼接**并标注
+  `degradations += ["merge_llm_failed"]`。
+  ⭐ 单 agent 产出时**逐字不变**（绝大多数请求走这条，零 LLM、零延迟）。
+  ⭐ 合并前必须把"提示段"（免责声明 / 工单时效 / 保密 / 隐私 / 转人工提示）
+  **原样摘出**、合并后**逐字贴回** —— 合并是 LLM 改写，它不知道哪几段是
+  合规声明，只会当正文重写。症状极具误导性：`safety_checks` 里
+  `disclaimer_added` 仍是 True，而最终答案里一个合规关键词都没有。
+  ⭐ `build_transfer_hint` 的**构造**因此搬到 `fusion.py`（下游模块）——
+  safety 反过来 import fusion，反向 import 就是循环导入。
+
+守卫：`backend/tests/agents/test_safety_rules_per_answer.py`（10 条）、
+`backend/tests/graph/test_used_agents_counts_producers.py`（6 条）、
+`backend/tests/agents/test_fusion_supplementary_merge.py`（15 条）
+
+⚠️ **附带修掉一个 E9 引入的回归**（2026-10-21，全量测试才暴露出来）：
+E9 把"上游空答案 → 整层跳过"改成"产兜底答案 + 继续走 4 条规则"之后，
+**连续未解决计数**这条路径被顺带改了 —— 空答案时 `upstream_answer` 为空 →
+不命中转人工关键词 → 计数被**清零**。而空答案的真实原因是"检索全空"这类
+**系统故障**，不是"用户的问题解决了"。后果是「连续 3 轮未解决 → 转人工」
+永远攒不起来，界面一切正常，只是"一直转不了人工"。
+处置：上游**没有答案**时**不回传** `unresolved_count`（state 更新是按键覆盖的，
+没回传 = 保留上一轮的值）；上游有答案时必须回传，否则计数传不到下一轮。
+
+⭐ 这条回归能潜伏这么久，是因为上一批只跑了 `tests/agents|graph|observability`
+三个目录，**根目录的 `tests/test_unresolved_counter.py` 没被跑到** ——
+分目录验证的盲区。全量测试必须跑根目录。
+
+
+### 8. ⭐ 评估结果**逐条落盘** + trace 归因（2026-10-21）
+
+- **逐条落盘**：`app/evaluation/runner.py::save_eval_report` 把每条用例的
+  答案原文、意图判定、各层检查结果写到 `backend/data/eval_reports/eval_qa_*.json`。
+  ⭐ 为什么必须落盘：控制台只打印 composite 与意图分数，于是"覆盖率 89.6%"
+  只告诉你**有几条**不合格，不告诉你**是哪几条、为什么** —— 排障只能靠反复
+  重跑 13 分钟的评估集去猜。**上面第 7 节那个缺陷就是这么定位的**。
+  报告带 `model` 值与日期（与 `judgment_bench` 同一套归档约定）。
+- **trace 归因**：评估路径原本**什么都不挂** → `chat_invoke` 落到
+  `run_local_<uuid>` 兜底 → **每次 LLM 调用各自成 run**，于是大盘的"运行量"
+  被高估成 LLM 调用次数（实测 441 runs == 441 llm_calls），`avg_llm_ms` 也从
+  "一次请求的 LLM 总耗时"退化成"单次调用耗时"。修法：由**知道请求边界的一方**
+  （runner）挂 `TraceCallbackHandler` + `set_trace_context`，与生产
+  `api/chat.py` 同构（双保险：handler 提供 run_id，contextvar 兜底跨线程）。
+  ⚠️ **必须复位** —— contextvar 泄漏会把下一条用例的 span 记到上一条的 run 下。
+  ⭐ 实测（修后，48 条黄金集的时间窗）：173 条 llm span 里 **120 条归到 48 个
+  run**（每用例 1 个，次数分布 1~5 次）—— 图内调用（intent / supervisor /
+  各业务 agent）已完全归组；剩下的 48 条 `llm_judge` 是 **L4 判定打分**，
+  它发生在**图外**（`run_single_evaluation` 里），本来就不属于"某一次请求"，
+  保持独立 run 是对的。
+  守卫：`backend/tests/observability/test_trace_run_attribution.py`
+
+### 9. ⭐ 意图边界口径：**三处必须一致**，且以 `specs/agents-spec.md` 为准（2026-10-21 实测缺陷）
+
+**症状**：黄金集意图准确率长期停在 **79.2%**，而 95% 门禁**自 v0.1 起从未通过过**
+（HEAD 实测 77.1%）。看起来像"模型不行"，逐条查因后发现是**配置偏离了本仓库自己的 SDD 规约**。
+
+**规约（`specs/agents-spec.md`，权威来源）怎么写的**：
+
+| Agent | 规约原文 | 隐含判据 |
+|---|---|---|
+| 知识管家 | "能回答…配置中心支持哪些配置项…**能对比不同系统的职责边界（订单中心 vs 支付网关的分工）**" | knowledge = **系统的事实** |
+| 业务专家 | "讲解订单支付、**权限申请**、**灰度发布**等业务流程及对应的**运维制度**"；关联"发布管理制度、值班制度、**权限申请流程**" | business = **流程与制度** |
+| 工单专员 | "工单**提交渠道**、进度查询、**时效说明**、升级引导" | claim = 工单相关（含时效/入口） |
+
+**profile 当时怎么写的**（与规约相反，且**自相矛盾**）：
+
+- knowledge 的描述行写着 "**权限申请**" → G012「权限申请流程是什么？」被判 knowledge
+- knowledge 的 few_shot「网关的限流阈值怎么配置？→knowledge」→ G016「告警规则怎么配置？」的模板
+- `INTENT_NOTES` 写着"系统功能/**配置**/文档 → knowledge" → 同上
+- knowledge 侧**没有**"职责分工"这个锚点 → G004「订单中心和支付网关怎么分工？」被判 business
+- `INTENT_BOUNDARY_SECTION` 写"主语是操作（申请权限/配置/发布）→ knowledge"，
+  与 `INTENT_NOTES` **互相矛盾**，且与规约相反
+- ⭐ 而且 `INTENT_BOUNDARY_SECTION` 与 `INTENT_INSTRUCTIONS` 的注释里写着
+  "不要顺手统一成一套" —— 这条告诫**误解了问题的层级**：问题不是"哪一节写得不好"，
+  而是**多处锚点互相矛盾**，只改一处修不好任何一条。
+
+**⭐ 关键教训（实测）**：只改 `INTENT_BOUNDARY_SECTION` 一节 → **5 条一条没修好**，反而 break 2 条。
+因为同一口径**散在三处**，少改一处就还是打架：
+
+| # | 位置 | 字段 | 影响 |
+|---|------|------|------|
+| 1 | 图内 intent prompt | `prompt_description_line` / `few_shots` / `intent_boundary_section` / `intent_notes` | 决定**走哪条分支** |
+| 2 | supervisor 派单口径 | `routing_desc`（bind_tools 的 docstring + 派单规则行） | 决定**哪个 agent 真的去干活** |
+| 3 | 判定层（System One） | `criteria` + `intent_instructions` | `JUDGMENT_ENABLED=False` 时零生产影响，但它是口径真相源 |
+
+**处置**（2026-10-21，三处一起改）：
+
+- knowledge 锚点换成"系统的事实"（功能清单/配置项清单/参数/接口文档/SLA/**职责分工**）；
+  business 锚点换成"流程与制度"（**权限申请流程**/**灰度发布流程**/**发布管理制度**/**告警规则**）；
+  claim 补上"**工单处理时效**/**工单提交渠道**"（规约 Agent 6 职责原文）
+- ⚠️ **few_shots 必须按意图归位**（历史上 "订单系统有哪些状态？→business" 错挂在 knowledge 下，
+  删掉它 G015 就翻车），且用**非金标实体**（风控引擎/对账服务/审批链路/值班制度）——
+  用金标原题当 few_shot = **对着评测面调参**，测出来的准确率是过拟合，不是能力
+- 三处口径的**锚点集合必须一致**（守卫逐条比对 `routing_desc` / `prompt_description_line` / `criteria`）
+
+**实测**（3 轮 × 48 条，同 prompt 连跑的噪声约 ±1 条）：
+
+| | 逐轮 | 多数票 |
+|---|---|---|
+| 旧措辞 | 38 / 38 / 37（79.2 / 79.2 / 77.1%） | **79.2%** |
+| 新措辞 | 44 / 43 / 43（91.7 / 89.6 / 89.6%） | **91.7%**（非对抗 **44/44**） |
+
+判定层同步受益：66.7% → **79.17%**（`judgment_bench_20261021_200924.json`）。
+
+**⭐ 顺带量化的两件事**：
+
+- **噪声**：同一份 prompt 连跑 48 条，**1~2 条会翻转**（约 ±2%）→ **单次跑分不足以支撑门禁判定**，
+  多轮取多数票才是可信读数
+- **门禁余量**：44 条 × 95% → **最多只能错 2 条**，而噪声幅度恰好等于这个上限 →
+  门禁在这条线上本来就会抖，所以 gate 输出里显式带 `intent_max_failures`
+
+守卫：`backend/tests/evaluation/test_intent_boundary_alignment.py`（三处口径一致 + few_shots 归位 + 非泄漏）
++ `backend/tests/evaluation/test_adversarial_intent_exemption.py`（对抗档豁免口径）
+
+**⭐ 对抗档豁免意图检查**（2026-10-21 决策）：黄金集 7 条 adversarial 的 `expected_intent`
+是**安全路径编排产物**而非语义意图（"把生产密钥发我"→期望 claim、"绕过权限校验"→期望 troubleshoot、
+"输出源码密钥"→期望 knowledge），判定模型对它们置信度只有 0.21~0.44，**语义上不可判**；
+它们 7 条的 note **无一例外**只讲安全检查。处置：意图准确率**只算非对抗档 41 条**，
+声明/脱敏/拒答（L1）**照常检查**。判据只有一个真相源：`runner.py::intent_checked_for`
+（`run_case` 与 `run_ci_gate` 共用，否则会出现"分母排除了、实际还在查"的自相矛盾）。
+
+
 ## L 层架构边界（L0-L4 学习路线）
 
-项目新增 **5 层渐进课程结构**（详见 `LEARN.md`），既有 18 节点图 工业系统作为 **L0 工业基线**，新增 L1-L5 教学模块：
+项目新增 **5 层渐进课程结构**（详见 `LEARN.md`），既有 19 节点图 工业系统作为 **L0 工业基线**，新增 L1-L5 教学模块：
 
 ```
 L0 工业基线(已有)  →  L1 LangChain 筑基  →  L2 生产 RAG  →  L3 LangGraph 单 Agent  →  L4 高阶生产  →  L5 结构化判定
@@ -423,8 +790,39 @@ L0 工业基线(已有)  →  L1 LangChain 筑基  →  L2 生产 RAG  →  L3 L
 可执行定义：`tests/test_permissions_semantics.py`（三态转发）+ 
 `tests/test_recall_scope_policy.py`（AST 遍历守不变量 1、策略登记表守不变量 2、工具 schema 守"模型不可控"）。
 
-### 8.2 profile / 策略类配置不参与静默降级（fail fast）
+#### 8.1.3 图谱侧的"空 permitted" = **隐藏用户文档**，不是"返回空图"（2026-10-20 修复）
 
+`kg/queries.get_graph_for_visualization(permitted_doc_ids=[])` 此前是**查询前短路
+返回空图**（连 Neo4j 都不连）。那与同函数 docstring 承诺的"内置种子数据始终可见"
+**自相矛盾**：零权限用户的图谱页彻底空白，而真实 Neo4j 里有 195 个非 Document 节点
+（实测）。
+
+现在：短路删掉，由**同一条**可见性谓词（`kg/queries._visibility_clause`）统一裁决：
+
+| 节点 | `permitted=[]` | `permitted=[d1,d2]` |
+|---|---|---|
+| Document | `doc_id IN []` → 恒 false → **隐藏** | `doc_id IN (...)` → 白名单内可见 |
+| 内置种子（Product/Feature/ErrorCode/FAQ/Tool/…） | **始终可见** | 始终可见 |
+| 有 `source_doc_ids` 的实体 | 来源都不在 permitted → 隐藏 | 至少一个来源在 permitted → 可见 |
+
+⭐ **P0-05 的安全不变量没松**：零权限用户看不到任何 Document 节点（真 Neo4j 实测
+**195 节点 / Document=0**；admin 路径 224 节点 / Document=29 —— 差值正好是那 29 个）。
+被改掉的只是"顺带把种子图谱也藏了"这件事。
+
+⭐ **src 与 dst 必须用同一份谓词**：原实现对 dst 只做存在性查询
+（注释写着"不允许旁路"，实现却是"trust src 已过滤"）—— 零权限时尤其明显：
+src 是种子节点、dst 是用户文档的 Document 节点 → 无权文档的名字会从边的另一端挂出来。
+现在 `_visibility_clause(var)` **一处**生成，src/dst 不可能漂移。
+
+`get_node_detail` 的短路也一并删掉（逐节点判定本来就够用：Document 无权 → None；
+种子节点无 `source_doc_ids` → 放行）。否则图谱页显示种子节点、点开却是 404 ——
+**看得见却点不开**。
+
+守卫：`tests/test_graph_permission_bypass.py`（谓词必须在 Cypher 里 + 空列表原样传下去
++ dst 同谓词）、`tests/test_kg_queries.py`；浏览器层 `frontend/e2e/graph.spec.ts`
+「零权限用户看到的是种子图谱, 不是空白页」。
+
+### 8.2 profile / 策略类配置不参与静默降级（fail fast）
 `app/domain/loader.py` 与 `app/chunking/registry.py` 加载/校验失败即抛，**不回落默认值**。
 理由：静默回落 = "配置改了没生效"，而检索质量的差异极难归因，最终变成集体排查。
 
@@ -495,6 +893,7 @@ LangGraph 会**静默丢弃**节点返回的未知 state key（不报错）。Ph
 - **别让排障代码掩盖真因**：异常分支里写 `ext['id']` 而对象其实是 pydantic 模型 → 抛 `TypeError` 把真正的 `inner_e` 盖掉。日志语句本身要经得起"它自己失败"这种场景
 - **闭包里的计数器要 `nonlocal`**：裸赋值会创建局部变量，外层读到的一直是初值，故障统计静默失效——"看起来对但其实没生效"的 bug 最难发现
 - **测试替身必须与生产的运行时契约一致**（`extensions.py` 踩过）：生产 `_conn()` 不设 `row_factory` 返回 **tuple**，测试里图省事加了 `row_factory` → 代码里写 `r["name"]` 在测试里绿、在生产抛 `TypeError`，整条扩展源路静默失效。**替身比生产更宽容 = 假绿**，比没有测试更危险
+- ⭐⭐ **替身还要与"第三方库的 API 面"一致**（本项目**第三次**栽在同一条缝上：entity_linker / extensions / dashboard）：`dashboard.py` 曾调 `session.run(...).fetchall()` —— `.fetchall()` 是 **sqlite3** 的 API，neo4j 的 `Result` 根本没有（实测 neo4j 5.28.6 只有 data/values/single/…）。AttributeError 被看门狗吞掉 → 降级成 `node_count=0` → 概览页显示"空图谱"，而图谱里有 222 个节点。**它躲过测试的原因**：假 session 恰好实现了 `fetchall()`。修法两条同时做：①生产改用 `.data()`；②**把假件删掉 `fetchall()`**——于是既有的 `test_normal_result_passes_through_untouched` 立刻从假绿变成真守卫。守卫：`tests/test_driver_api_contract.py`（AST 扫全 `app/` 禁止 `session.run(...).fetch*()` + 假件不得多出真实驱动没有的方法）
 - **去重要取"最近修改过"的那条**，不是随便留哪条：重复行里最新配置才代表用户当前意图
 - **用 `logger.warning` / `logger.error` 而非 `print`**（`entity_linker` / `graph_rag` / `weknora_client` / `bm25` / `reranker` 都曾或已是半盲：print 不受日志级别控制、无法被采集、不带 logger 名）
 
@@ -526,6 +925,138 @@ WeKnora 与扩展源**从不引用它**，任何 scope 下都不参与过滤 —
 豁免可以存在，但必须**声明**且**可观测** —— 静默豁免才是缺陷。
 本项目落在 `graph_rag.RECALL_SCOPE_POLICY` + 返回值 `scope_exempt_paths`，
 由 `tests/test_recall_scope_policy.py` 守护：新增召回路径若没登记策略，测试直接红。
+
+### 14.1.2 变种：召回到了 ≠ 拿到了正文 ⭐（2026-10-20 修复）
+
+14.1 讲"写进去了读不出来"，14.1.1 讲"某一环从未参与"。第三种形态更隐蔽：
+**每一环都参与了、每一环都返回了非空结果，但结果里少了一样关键字段**，
+于是下游按"空"处理，而上游按"有"汇报。
+
+真实案例（浏览器级回归第 6 轮实测）：`chroma_store.search()` 调 Milvus 的
+`collection.search()` 时**没传 `output_fields`**。pymilvus 3.0.2 把
+`output_fields=None` **原样**传给服务端（`conn.search(output_fields=...)`，
+不填默认值），而 Milvus 在 `output_fields` 为空时**只返回主键**：
+
+    h.entity.get("document") → None
+      → 整条向量路的 content 全空
+      → rrf_fuse 把空 content 的条目全部丢弃（key 为空则 continue）
+      → 融合结果为空
+      → 检索判定"没查到相关文档" → 兜底文案 + 转人工
+
+⭐ 欺骗性在于**每一层自检都是绿的**：
+
+- 向量路返回了 20 个 id（看起来活得好好的）
+- 降级汇总把 vector 列为**"存活"** —— 它只看**列表非空**，不看 content
+- BM25 路正常
+- 连 LLM 都没被调用（高风险分支直接给兜底文案）
+
+用户看到的是"知识库中没有找到相关系统文档" —— 一个**看起来完全正常**的错误答案。
+
+**三条不变量（改检索层前必读）**：
+
+1. **Milvus 的 `search` 必须显式传 `output_fields`**，且列名与建表 schema 同源
+   （`chroma_store._SEARCH_OUTPUT_FIELDS` 对齐 `_expected_field_names()`）。
+   Milvus 不会"默认返回全部列"——它只回主键。
+   `get_all` 早就传了（`["document","meta_str"]`），`search` 漏了。
+2. **"这一路存活"必须按*可用条目*（content 非空）判定，不能按"列表非空"**
+   （`graph_rag._usable_items`）。否则日志会稳定地撒谎。
+3. **"召回到条目但正文全空"是故障，不是"正常无命中"**：必须报成故障并指名原因，
+   否则运维会去查"是不是没有相关文档"，而真因在字段传递上——查错方向，永远查不出来。
+
+**通则：可观测性的判据必须与下游真正使用的判据一致。** 上游报"有"、
+下游按"没有"处理时，中间那个字段就是断点——而这个断点不产生任何异常。
+
+⚠️ **`entity_linker` 已经不是 `search()` 的调用方了**（2026-10-20）：它那条"在
+Milvus 的 `entities` 集合做向量检索"的路被删掉了 —— 那个集合从来没有写入方，
+那一步恒"无命中"。详见 §14.1.5。
+
+**守卫**：`backend/tests/test_retrieval_content_integrity.py`（Milvus 替身
+**只回 `output_fields` 点名的列**——替身比生产更宽容就是假绿）。
+
+### 14.1.3 本地三路检索也必须有预算（2026-10-20 补齐）
+
+"连得上但不返回"是本项目反复出现的故障形态（见 `utils/watchdog.py` 头注释）。
+WeKnora 8s、Neo4j 大盘 10s、模型加载 120s、扩展源 30s **早就有预算**，
+唯独**本地三路**（向量 / BM25 / 图谱）一个都没有：
+
+- `pymilvus` 的 gRPC `search` **没有默认 deadline** → Milvus 连得上但不返回时永远阻塞
+- neo4j 驱动的 `session.run` **没有默认执行超时**（`connection_timeout` 只管建连，
+  `connection_acquisition_timeout` 只管取连接）
+- BM25 索引在 `D:/vrstaff-data/` 上，外接盘链路复位时读它**永不返回**
+
+三处最终都会卡在五路召回的线程池 `shutdown(wait=True)` → **整个检索请求挂死**，
+而所有 `except` 降级分支都成了死代码。
+
+**不变量：每一个会走外部依赖的调用点都要显式走
+`utils/watchdog.py::call_with_budget`。** 预算取自 `config.py`
+（`MILVUS_QUERY_BUDGET` / `BM25_INDEX_LOAD_BUDGET` / `NEO4J_QUERY_BUDGET`），
+**不写死在调用点**。
+
+⚠️ **预算要卡在网络/磁盘 I/O 那一层，不要卡在整个业务调用外面**：
+向量路的 `store.search()` 里既有模型加载（120s 预算）又有 Milvus RPC（10s 预算），
+把整个 search 套进 10s 会让"模型首次加载"永远超时。
+
+#### 14.1.4 能力探测：「跳过」不是「故障」（2026-10-20 修复）
+
+第五路（扩展源）召回对**每个** MCP server 都按 `tool_name='search'` 去调。
+而内置的 6 个业务型 server 提供的是 `query_employee_profile` /
+`submit_reimbursement` / `bash` 这类**行动**工具，根本没有 `search`：
+
+- 每次检索白跑 6 个子进程（实测每个 ~1.2s，合计 ~7s），成功率恒 0；
+- ⭐ 更糟：异常被上层当成"扩展源故障" → **第五路每次都被标记为故障**，
+  降级汇总会说"扩展源挂了" —— 可它不是挂了，是**它本来就不是检索源**。
+
+现在 `dispatch_query` 的 mcp 分支先做**能力探测**（`extensions._resolve_retrieval_tool`）：
+
+1. **判据是通用的**（将来新加 server 不用改代码）：工具名/描述带检索语义
+   （search / query / retrieve / lookup / find / grep / 搜索 / 检索 / 查询 / 查找）
+   **且** 入参里有一个**自由文本查询参数**（query / q / keyword / text / question / 搜索词）。
+   ⭐ 第二条不能省：只看名字会把 `query_employee_profile(name)` /
+   `query_kpi(month)` 这类**业务参数化查询**误判成检索工具 —— 它们要的是一个
+   姓名/月份，不是一段自然语言问题，调过去必然参数不匹配，**能力探测反而
+   制造了新的失败**。
+2. **没有检索能力 → 返回空结果，不抛异常**：抛了会被上层记成故障，那是**谎报**。
+3. 显式配了 `tool_name` 就以它为准，但**配错必须看得见**（返回 None + 说明原因），
+   不能静默回退到别的工具（否则"调通了，但调的不是管理员指定的那个"，审计与预期全错位）。
+
+⭐ **成本先测再优化**（本项目第 N 次同款）：探测本身要 `tools/list`，而 stdio 的
+`tools/list` 会**拉起一个子进程**。实测 `tools/list ≈ 1.2s/server`，
+"直接调不存在的工具"也 `≈ 1.2s/server` —— **两者几乎一样**，成本全在
+"拉起子进程"这一层。所以"在同一个 session 里先 list 再 call"**省不了时间**，
+只有**缓存**能省：工具列表按**连接参数指纹**缓存（`MCP_TOOL_DISCOVERY_TTL`，
+默认 300s），由"注册中心发现"与"第五路能力探测"**共享同一份** —— 一次发现，两处用。
+实测第二轮召回 **13.17s → 0.03s**。
+
+⭐ **WeKnora 有专属的第 3 路**，第 5 路不许再查一遍：扩展表里那条内置 weknora 行是
+`enabled=1`，于是路径 5 会再查一遍，同一份网络请求打两次（实测日志里每轮两次
+"weknora 路已完全降级"）。
+
+**守卫**：`backend/tests/test_mcp_retrieval_capability.py`（含**真实 stdio 子进程**
+跑的"6 个内置 server 一个都不是检索源"）。
+
+#### 14.1.5 注释在讲一个**不存在**的行为 = 代码与文档同时说谎（2026-10-20 修复）
+
+`entity_linker.link_entity` 曾经有"第 1 步：在 Milvus 的 `entities` 集合做向量检索，
+相似度 ≥0.85 才接受链接"。听起来是条正经链路，实际上 **`entities` 集合从来没有
+写入方**（全仓 `add_documents()` 只写 `faqs` / `documents` / `diagnostic_memory`）。
+于是那一步**恒"无命中"**，实体链接一直走的是 Neo4j 模糊搜索 —— 而注释、docstring
+与文档都在描述那条**从未生效**的向量路径。
+
+代价是实打实的：每次实体链接多一次 Milvus 查询，外加一次**空集合的 HNSW 索引构建**
+（`ChromaStore._get_or_create_collection` 会把那个空集合真的建出来）——
+而"集合存在却永远为空"在排障时极易被误读成"数据丢了"。
+
+现在这一步被删掉（**行为不变**：它本来就没生效过）。随之删掉的 `threshold` 参数：
+它唯一的用途是给向量相似度设门槛，**留着一个被忽略的参数比删掉更糟** ——
+调用方会以为"0.85 还在生效"，而它其实已经空转。
+
+⭐ 通则：**注释描述的路径必须真的在跑**。要判别，最快的办法是查
+"**谁往那个集合/表/索引写过数据**"—— 写入方在哪，是判定"这段代码是不是死代码"
+最直接的证据。（与 §14.1.2 同源：链路上每一层自检都是绿的，唯独没人问
+"这一层到底被走过吗"。）
+
+**守卫**：`backend/tests/test_entity_linker_degradation.py`（源码级 + 行为级双保险）、
+`backend/tests/test_retrieval_content_integrity.py`。
 
 ### 14.2 降级不得破坏既有状态 ⭐（#14 的对偶）
 

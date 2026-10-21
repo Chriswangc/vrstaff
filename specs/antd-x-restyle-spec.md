@@ -37,6 +37,7 @@
 - **不动 ThinkingProcess 的 5 个 deprecated 演示 mode**（react/plan_solve/self_reflect/agentic_rag/multi_agent，文件头声明保留原因），只迁移生产使用的 `mode="static"`
 - **TraceRail 拓扑轨道保持自建**：它是签名元素（AGENTS.md 明言），X 没有对应组件，不迁移
 - **暗色单主题不变**（tokens.css 无 light 分支，守卫测试盯着）
+  → ⚠️ **已被 v2.0 推翻**（2026-10-21，迁到浅色单主题）—— 见 §九。
 - **Suggest / Actions / Attachments 不做**：`@ant-design/x@1.6.1` 不导出（旧 SPEC §八 已推迟到 v2）
 - 后端零改动
 
@@ -349,8 +350,102 @@ SourcesPanel 挂在展开态内（现状不动），D6 生效后自然满足"参
 
 ---
 
-**SPEC 版本**：1.1
-**日期**：2026-10-06
+## 九、v2.0 · 浅色主题迁移（2026-10-21）
+
+> ⚠️ **本节推翻 §1.4 的非目标「暗色单主题不变」。**
+> 原 SPEC 的暗色单主题决策（2026-10-06）已被用户显式推翻，理由与实施见下。
+
+### 9.1 决策
+
+| 决策点 | 结论 |
+|--------|------|
+| 主题形态 | **浅色单主题**（无主题切换，无 `[data-theme]` 分支） |
+| 底色气质 | **冷灰白纸面**：画布 `#F5F7FA` / 顶栏与侧栏白 / 卡片白浮起 |
+| 强调色 | **保留冷蓝色相**，只为浅底重定明度（`#4C82D6` → `#2F62B8`，文字版 `#24529C`） |
+| 分层机制 | 白侧栏 + 白顶栏 + 浅灰画布 + 白卡（描边 + 极淡冷黑投影）浮起 |
+| 主战场 | **全局外壳**（侧栏 + 顶栏）——本轮把它们的排版规则抽进 `styles/shell.css` 样式层 |
+| 顶栏形态 | **去掉面包屑**，改为「视图名标题 + 右侧操作区」（面包屑首项是 `href="#"` 死链，且与持久侧栏职责重复） |
+| 中文排版 | **不引入中文 webfont**（CJK 完整可变字重 5-8MB，且正文是 LLM 动态生成无法 subset），改用**排版角色**（`--weight-display/--tracking-display/--leading-display`）与字形工艺（`text-wrap: balance/pretty`、`text-spacing-trim`） |
+| 侧栏分组标题 | **去模板感**：11px + 字距 0.02em + 次级文字色 + 左侧 2px 竖线锚（中文不吃 `uppercase`；给汉字拉开 0.08em 只会显松散） |
+
+### 9.2 ⭐ 迁移三纪律（**本节最重要的产出**）
+
+主题翻转**不是**"把颜色反过来"。三个反直觉的坑，每一条都写成了会红的守卫断言
+（`frontend/tests/themeTokens.test.ts` 的「浅色迁移三条纪律」）：
+
+| # | 纪律 | 原因 | 守卫断言 |
+|---|------|------|----------|
+| 1 | **发丝边必须实色** | 暗色版的 `--border-*` 是 `rgba(255,255,255,.06/.10/.16)`——靠**白色叠白底**显形。浅底上白色叠白色**等于没有边**，界面整个塌掉 | 边框 token 不得是半透明白，且必须是 6 位实色 hex |
+| 2 | **凹陷面必须更深** | 浅色下"更浅=更靠前"，所以代码块 / 表头 / 引用块 / 提示条这些"凹陷"元素一律改用 `var(--bg-hover)`；留在 `var(--bg-subtle)` 就变成"白卡涂白"直接隐形 | `--bg-hover` 明度必须 < `--bg-subtle`；`--bg-app` 明度必须 < `--bg-subtle` |
+| 3 | **状态色必须重算** | 暗色版 `#34D399/#FBBF24/#FB7185` 是给黑底调的，在白底只有 **≈1.9:1**，连图形的 3:1 下限都不到 | 状态色在白底 ≥ 3:1 |
+
+> 纪律 2 的连带修正：原暗色版里 `--bg-subtle`（卡片面）是比画布**更亮**的一档，
+> 浅色版里它是白（与 `--bg-canvas` 同值），"凹陷"语义整体翻到了 `--bg-hover`。
+
+### 9.3 其他实施要点
+
+- **守卫改名**：`darkOnlyTokens.test.ts` → `themeTokens.test.ts`（"darkOnly" 在浅色主题下是误导词）。
+  新增「浅色单主题形态断言」（`color-scheme: light` / `defaultAlgorithm` / `mode: 'light'`）与上述三纪律。
+- **对比度守卫重写**：`tokenContrast.test.ts` 的"暗色底不带紫调"用的是**代理量**（RGB 跨度 < 12 且 b-r ≤ 6）——
+  它是给近黑底设计的，浅色底的 b-r 天然更大。改为**直接算色相**：紫调带 255°-305°，
+  冷灰在 216° 附近，两者相距很远。
+- **G6 图谱节点改为「白底 + 彩色描边 + 彩色文字」**：分类由描边色与标签色编码（`--node-*-accent`），
+  底色不再承载分类——七个标签类同时用彩色底，在白画布上就是一片马赛克，会盖过内容本身。
+- **大盘图表色板收归 token**：`CHART_PALETTE`（`--chart-1..8`）+ 自定义 G2 `theme={type:'light', colors: CHART_PALETTE}`。
+  此前用 G2 内置 `theme="dark"` 的调色板——那是和产品语义无关的一套颜色，"大盘看起来和全站不是一套"。
+- **样式层建立**：`frontend/src/styles/shell.css` 收全局外壳的排版规则。
+  内联 `style={{}}` 全 src 尚有 ~390 处，下一轮按此模式逐视图收进样式层。
+
+### 9.4 顺带修掉的既有硬伤
+
+- 圆角破口 3 处（`ChatWindow` 的 `8` / `DocumentManager` 的 `6` / `DocumentPreview` 的 `6` ×2 / `ThinkingProcess` 的 `6`）——破掉"圆角上限 4px"的锐利预算
+- 任务台表格 `size="middle"` 而其余 6 张表是 `"small"`——密度差一档
+- `GraphView` 把 hex 塞给 antd `Tag` 的 `color` prop——走"自定义色"反色逻辑，浅底上深底白字
+- 裸字号 41 处收进 token（`fontSize: 10/11/12/13/14`）
+- `LeftNav` 用 `onMouseEnter` 直接改 `element.style.background`——绕过 CSS 伪类，改用 `:hover`
+
+### 9.5 视觉核验揪出的**渲染缺陷**（单测与类型检查都看不见的那一层）
+
+⭐ **本节是这一轮最反直觉的产出**：主题迁完之后，代码全绿、类型全绿、312 个单测全绿，
+但**渲染出来是坏的**。四个缺陷只有把每个视图**截图看一眼**才会暴露：
+
+1. **兜底头像像坏图**——`EmployeeAvatar` 的 identicon 路径是"直角白方块 + 灰格铺满整块"，
+   而手绘头像是"圆角矩形 + 人物坐在中间"。两者不像一家人：新员工的头像在名册卡阵里
+   是个**大号马赛克方块**。→ 兜底头像改为**与手绘头像共用同一块底板**（同 viewBox /
+   同 `rx=11` / 同 `--bg-active` 填充 / 同描边），图案缩到中间居中留白。
+   守卫：`tests/employeeAvatar.test.tsx`（底板几何逐项一致 + 图案不铺满底板）。
+2. **趋势图左上角压着一条灰带**——`colorField="count"` 把**数值字段**当颜色字段，
+   G2 为每个不同的 count 建一条 series，图上多出一条颜色标尺的灰带。→ 单色实线。
+3. **热点条形图的轴与条对不上**——`xField="count" / yField="keyword"` 不符合 G2 v5
+   规范写法；G2 按**字段类型**推断类目轴/数值轴，与通道名不是一回事，于是"条是横的、
+   值轴在左、类目轴在下"，关键词还被画两遍（轴上一遍、条末标签一遍，压在条上）。
+   → 规范写法（x=类目、y=数值）+ `coordinate={{transform:[{type:'transpose'}]}}`。
+4. **环形图用的是 G2 内置调色板**——`scale={{type:'ordinal'}}` 顶掉主题色板，
+   而 `theme.colors` 也不保证落到 color scale 上。→ 显式
+   `scale={{color:{range: CHART_PALETTE}}}`；小扇区数字叠字 → 只给占比 ≥6% 的扇区标数。
+
+⭐ **教训（写进守则）**：**渲染缺陷是单测看不见的那一层**。主题/布局这类改动的验收
+不能只有"测试全绿"，必须有**逐视图截图核验**。为此新增
+`frontend/scripts/shoot-views.mjs`（凭据走环境变量，不硬编码），
+输出目录 `.theme-shots/` 进 `.gitignore`。
+
+### 9.6 连带修掉的**基础设施事故**（与主题无关，但撞在同一轮）
+
+浏览器级 E2E 的数据隔离被**数据根迁移**废掉了：`backend/app/config.py::_derive_runtime_paths`
+的规则是"根被显式设置 → 根是整棵树的权威"，而本机 `backend/.env` 钉了 `VRSTAFF_DATA_DIR`，
+于是 E2E 子进程里显式注入的 `SQLITE_PATH` **全部被覆盖** → E2E 后端实际读写**真实开发库**。
+
+症状极具欺骗性：隔离库里 `users` 表非空 → `seed_initial_admin` 跳过 → 用注入密码登录必然 401，
+看起来像"凭据没生效"，真因是**连错了库**。更糟的是 `admin.spec.ts` 会改 admin 密码——
+一旦登录这关过了，E2E 就在往开发库里写真实数据。
+
+修法 = 遵守那条契约：想隔离就钉**根**（`VRSTAFF_DATA_DIR`），让 6 个路径从根派生。
+副作用：模型目录也随根派生 → 隔离目录无模型 → 嵌入/重排降级（与 E2E 环境定位一致）。
+
+---
+
+**SPEC 版本**：2.0
+**日期**：2026-10-06（v1.1）· 2026-10-21（v2.0 浅色主题迁移）
 
 > **v1.1 变更**（用户指令："spec 里面规定使用 ant design X 组件"）：
 > ① 新增 **D0「X 组件优先原则」**——AI 会话界面一律用 `@ant-design/x` 组件，自建仅限登记白名单，配 `x-first.test.ts` 防回退守卫；
@@ -358,5 +453,13 @@ SourcesPanel 挂在展开态内（现状不动），D6 生效后自然满足"参
 > ③ D3 SemanticTag 从"自绘 span"改为"基于 antd Tag 的受控封装"；
 > ④ Phase 4 工时 4h → 5.5h，总预估 12h → 13.5h。
 
-**状态**: ✅ 已实施（2026-10-06，Phase 0-6 全部完成；守卫测试 4 个新增/更新，vitest 全绿，build 通过，浏览器真实路径回归通过）
-**关联文档**: `specs/antd-x-migration-spec.md`（v1.1，组件迁移史）· `frontend/src/styles/tokens.css`（设计系统真相源）· `frontend/tests/darkOnlyTokens.test.ts`（设计决策的可执行形式）
+> **v2.0 变更**（用户指令："改为浅色"+"允许突破"+"主战场=全局外壳"）：
+> ① **推翻 §1.4 非目标「暗色单主题不变」**，改为浅色单主题（§九）；
+> ② 新增 **§9.2 迁移三纪律**并写成会红的守卫断言——这是本次迁移真正的产出；
+> ③ 守卫 `darkOnlyTokens.test.ts` → `themeTokens.test.ts`；
+> ④ 新增 `styles/shell.css` 样式层，全局外壳排版规则出 TSX；
+> ⑤ 新增 **§9.5 视觉核验**章节——记录"单测看不见的那一层"，并落成
+>    `frontend/scripts/shoot-views.mjs` 逐视图截图工具。
+
+**状态**: ✅ v1.1 已实施（2026-10-06，Phase 0-6 全部完成）；✅ v2.0 浅色主题迁移已实施（2026-10-21）
+**关联文档**: `specs/antd-x-migration-spec.md`（v1.1，组件迁移史）· `frontend/src/styles/tokens.css`（设计系统真相源）· `frontend/src/styles/shell.css`（外壳样式层）· `frontend/tests/themeTokens.test.ts`（设计决策的可执行形式）· `frontend/scripts/shoot-views.mjs`（逐视图截图核验工具）

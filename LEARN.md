@@ -21,20 +21,20 @@
 
 ```
 L0 工业基线(已有)  →  L1 LangChain 筑基  →  L2 生产 RAG  →  L3 LangGraph 单 Agent  →  L4 高阶生产  →  L5 结构化判定
-   18 节点图          LCEL + Runnable         多级切片 + 混合检索    ReAct + Plan-and-Solve       Agentic RAG + Multi-Agent     判定模型 + 置信门控
+   19 节点图          LCEL + Runnable         多级切片 + 混合检索    ReAct + Plan-and-Solve       Agentic RAG + Multi-Agent     判定模型 + 置信门控
    (参考对照)            Pydantic + Loader        Rerank + Reorder       Checkpoint + 防护             缓存 + 限流 + 可观测          (概率判定接入生产)
 ```
 
 | 级别 | 主题 | 状态 | demo 数 |
 |------|------|------|---------|
-| **L0** | 工业基线(已有 18 节点 LangGraph 系统(11 内核 + 5 员工 + dispatch + handoff)) | ✅ 已有 | — |
+| **L0** | 工业基线(已有 19 节点 LangGraph 系统(11 内核 + 6 员工 + dispatch + handoff)) | ✅ 已有 | — |
 | **L1** | LangChain 核心筑基(LCEL/Runnable/Pydantic/Loader) | ✅ 已完成 | 6 |
 | **L2** | 生产级 RAG 全链路 | ✅ 已完成 | 7 |
 | **L3** | LangGraph 单智能体工程 | ✅ 已完成 | 8 |
-| **L4** | Agentic RAG + Multi-Agent + 工程化 | ✅ 已完成 | 7 |
+| **L4** | Agentic RAG + Multi-Agent + 工程化 | ✅ 已完成 | 8 |
 | **L5** | 结构化判定(System One 判定模型接入) | ✅ 已完成 | 5 |
 
-**总计: 33 个 demos,全部按 TDD (Red → Green → Refactor, vertical slicing) 完成**
+**总计: 34 个 demos,全部按 TDD (Red → Green → Refactor, vertical slicing) 完成**
 
 ---
 

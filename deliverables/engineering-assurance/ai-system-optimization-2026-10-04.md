@@ -3,6 +3,48 @@
 > 日期: 2026-10-04 · 范围: 系统提示词 / RAG 检索 / 工具调用 / 权限过滤 / 文件结构
 > 方法: 全部结论基于本仓库真实代码（含 file:line 证据）与历史事故记录（deliverables/ + docs/adr/ + git fix 提交），无推测性系统行为描述。
 
+---
+
+## ⚠️ 落地状态看板（2026-10-17 逐条核对并回填）
+
+**这份报告写完时，除了 §6 文件结构，其余建议一条都没进代码。**
+2026-10-17 逐条核对代码后回填如下 —— 下一个人请先读这张表，
+不要把「报告里写了」当成「已经修好了」。
+
+| 项 | 问题 | 状态 | 落点 / 证据 |
+|----|------|------|-------------|
+| **P1** | 数字尾号污染 query | ✅ **已修** | `graph_rag.py::_normalize_query` 加上下文门控；守卫 `tests/test_query_normalize_gating.py` |
+| **P2** | BM25 路引用溯源断裂 | ✅ **已修（结论已修正，见下）** | 新增 `retrieval/source_names.py` 单一真相源；BM25 索引升 format 3 携带 names；守卫 `tests/test_source_names_citation.py` |
+| P3 | 外部源不受文档权限约束 | ⏸ **有意不做** | 豁免已声明且可观测（`RECALL_SCOPE_POLICY`），单租户可接受。**多租户生产前的硬前置**，见 §3.4 中期项 |
+| P4 | 四份答案 prompt 近似副本 | ❌ **未做** | `app/agents/answer_prompt.py` 至今不存在。方案见 §3.1(a) 仍有效 |
+| P5 | 员工 prompt 同一约束写两遍 | ❌ **未做** | `employee_prompt.py` 两处仍在。方案见 §3.1(c) |
+| P6 | supervisor 派单 prompt 无注入防护 | ❌ **未做** | `_build_supervisor_prompt` 无「安全约束」段。方案见 §3.1(b) |
+| P7 | 工具循环降级不可观测 | ❌ **未做** | `tool_loop_degraded` 全仓无匹配，`AgentState` 未声明该字段 |
+| P8 | 每轮固定 4 次串行 LLM 调用 | ❌ **未做** | 拓扑未变。属性能优化，非缺陷 |
+| P9 | RRF 去重键用内容前 100 字符 | ❌ **未做** | `graph_rag.py::rrf_fuse` 未改 |
+| §6 | 仓库清理（pytest_tmp 等） | ⚠️ **半完成** | git 侧已完成；**根目录 `models/`（6.4GB）与 `data/*.db` 残留未清**，`Dockerfile.backend` 未加 |
+
+### ⚠️ P2 的原始结论**不准确**，已修正
+
+原文说「BM25 路 `doc_name` 恒为空」。实测发现那只是一半：
+
+- **导入文档**：BM25 的 `doc_name` 确实是 `""`，但 `doc_id` 非空 →
+  `chat.py::_resolve_doc_names` 会回查 `documents` 表补出文件名 → **被自愈掩盖**，
+  一直看不出问题。
+- **FAQ**（`faq-N`）：id 不含 `_chunk_` → `doc_id` 解析成 `""` →
+  `_resolve_doc_names` 首行 `if d` 把空串滤掉 → 返回 `{}` →
+  标题一路掉到最后一跳 `item["source"]`，直接显示成 **「bm25」/「vector」**。
+
+所以真正的断点是 **FAQ 条目，且两条路都断**，不是「只有 BM25 断」。
+而错误码 / 工单号类问题**最依赖 FAQ**（`ERR-SYS5001` 这类专有 token 是 BM25
+主场，种子库里也只存在于 `faqs` 集合）—— 断链精准落在最需要溯源的那类问题上。
+
+修复因此不是「给 BM25 补个 doc_name」，而是：新增 `source_names.derive_source_name()`
+作为**两路共用**的派生入口，BM25 在**构建期**用它算好并存进索引（format 3），
+FAQ 落到 `question` —— FAQ 唯一可读的身份就是它的问题。
+
+---
+
 ## 1. 系统现状总结
 
 **架构骨架（健康部分，有守卫测试保护，本次不动）：**

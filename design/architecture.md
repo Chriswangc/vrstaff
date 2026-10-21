@@ -30,7 +30,7 @@
                          ▼
 ┌──────────────────────────────────────────────────────┐
 │                   Agent Layer                         │
-│  LangGraph StateGraph（18 个节点图）                   │
+│  LangGraph StateGraph（19 个节点图）                   │
 │                                                       │
 │  ┌─────────────────────────────────────────────────┐ │
 │  │              Intent Recognition                  │ │
@@ -67,7 +67,7 @@
 │  │                    （20 系统/38 FAQ/15 错误码/10 制度）│
 │  ├─ Infinity (Docker) 嵌入+重排  bge-m3 / bge-reranker  │
 │  │                    OpenAI 兼容 HTTP  端口 7997      │
-│  ├─ ChromaDB (嵌入式) 向量索引  BGE-M3 1024 维(经Infinity)│
+│  ├─ Milvus (Docker)     向量索引  BGE-M3 1024 维(经Infinity)│
 │  ├─ BM25 (进程内)     关键词检索  rank_bm25 + jieba    │
 │  └─ SQLite (本地文件) 对话历史  零配置                 │
 └──────────────────────────────────────────────────────┘
@@ -88,10 +88,11 @@
 - TypeScript：类型安全，减少运行时错误
 - Vite：极速 HMR，开发体验好
 
-**主题与样式体系**（2026-10-06 样式重构，详见 `specs/antd-x-restyle-spec.md`）：
-- **token 管线**：`styles/tokens.css`（唯一真相源，暗色单主题）→ `scripts/gen-tokens.mjs` → `theme/tokens.gen.ts`（生成物）→ `main.tsx`（AntD ConfigProvider / XProvider 派生方）
+**主题与样式体系**（2026-10-06 样式重构，2026-10-21 迁到浅色主题，详见 `specs/antd-x-restyle-spec.md`）：
+- **token 管线**：`styles/tokens.css`（唯一真相源，浅色单主题）→ `scripts/gen-tokens.mjs` → `theme/tokens.gen.ts`（生成物）→ `main.tsx`（AntD ConfigProvider / XProvider 派生方）
 - **语义色**：`theme/semantic.ts` 是意图/任务状态/风险档/动作结局等语义色的唯一映射点；状态徽标走 `SemanticTag.tsx`（基于 antd Tag 的受控封装，修复 var() 被反色的问题）
-- **守卫测试**：`darkOnlyTokens.test.ts`（禁值扫描 + RGB 三元组）、`tokenContrast.test.ts`（WCAG AA）、`tokensGenSync.test.ts`（生成物同步）、`x-first.test.ts`（X-First 防回退）
+- **样式层**：`styles/shell.css` 收全局外壳（侧栏 + 顶栏）的排版规则；内联样式正按视图逐个收进样式层
+- **守卫测试**：`themeTokens.test.ts`（禁值扫描 + RGB 三元组 + 浅色迁移三纪律）、`tokenContrast.test.ts`（WCAG AA）、`tokensGenSync.test.ts`（生成物同步）、`x-first.test.ts`（X-First 防回退）
 
 **核心组件**（`frontend/src/components/*.tsx`）：
 
@@ -132,7 +133,7 @@
 | `/api/conversations/{id}` | GET | 获取对话详情（含历史消息） |
 | `/api/conversations/{id}` | DELETE | 删除对话 |
 | `/api/feedback` | POST | 提交赞/踩反馈 |
-| `/api/health` | GET | 健康检查（Neo4j + ChromaDB 连通性） |
+| `/api/health` | GET | 健康检查（Neo4j + Milvus 连通性） |
 
 **SSE 数据格式**：
 ```
@@ -148,7 +149,7 @@ data: {"type": "safety", "disclaimer": true, "ticket_timeline": false, "sensitiv
 
 ### Agent Layer
 
-**职责**：智能问答核心，18 个节点图 通过 LangGraph 编排
+**职责**：智能问答核心，19 个节点图 通过 LangGraph 编排
 
 **技术选型理由**：
 - LangGraph：LangChain 生态的 Agent 编排框架，StateGraph 可以定义复杂的状态流转
@@ -167,8 +168,10 @@ class AgentState(TypedDict):
     # 实体抽取结果
     entities: List[dict]
 
-    # GraphRAG 检索结果（三路混合检索: 向量+BM25 召回 → RRF 融合 → 重排 → 图谱补充）
-    retrieval_results: dict  # {"vector": [...], "bm25": [...], "rrf_merged": [...], "reranked": [...], "graph": [...]}
+    # GraphRAG 检索结果（五路混合检索: 向量+BM25+WeKnora+图谱+扩展源 召回 → RRF 融合 → 重排 → 图谱补充）
+    retrieval_results: dict  # {"vector_results": [...], "bm25_results": [...], "weknora_results": [...],
+                               #  "graph_results": [...], "merged": [...], "context_text": "...",
+                               #  "reranked": bool, "failed_paths": [...]}
 
     # 各 Agent 输出
     agent_outputs: dict  # {"knowledge": "...", "business": "...", "safety": "..."}
@@ -209,7 +212,7 @@ def route_after_intent(state: AgentState) -> str:
 |------|------|------|
 | 知识图谱 | Neo4j (Docker) | 结构化知识：内部系统、系统功能、FAQ、错误码、运维制度、技术团队、系统限制、SLA 等级 |
 | 嵌入+重排服务 | Infinity (Docker, 端口 7997) | bge-m3 向量化（OpenAI 兼容 `/embeddings`）+ bge-reranker-v2-m3 精排（`/rerank`），后端经 HTTP 调用 |
-| 向量索引 | ChromaDB (嵌入式) | 语义检索：FAQ 和知识条目的向量化匹配（BGE-M3 1024 维，嵌入经 Infinity 服务） |
+| 向量索引 | Milvus (Docker, 端口 19530) | 语义检索：FAQ 和知识条目的向量化匹配（BGE-M3 1024 维，嵌入经 Infinity 服务）。⚠️ 实现文件仍叫 `app/retrieval/chroma_store.py` —— 它保留 **ChromaDB 兼容 API**（端口适配器模式），上层调用方零改动 |
 | 关键词索引 | BM25 (进程内, rank_bm25 + jieba) | 关键词召回，中文分词，持久化 `data/bm25_index.pkl` |
 | 对话历史 | SQLite (本地文件) | 对话记录持久化，支持历史查看 |
 
@@ -222,10 +225,11 @@ def route_after_intent(state: AgentState) -> str:
 | 错误码（ErrorCode） | 15 | ERR-SYS5001 支付网关超时、ERR-DB3002 连接池耗尽、ERR-AUTH1001 鉴权失败 |
 | 运维制度（Policy） | 10 | 发布管理制度、值班制度、应急预案、权限申请流程 |
 
-**为什么用 ChromaDB 而不是 Milvus？**
-- ChromaDB 是嵌入式数据库，无需独立部署，`pip install chromadb` 即可使用
-- 对于 demo 级别的数据量（~83 条），ChromaDB 性能完全足够
-- 学习成本低，API 简洁
+**为什么向量索引用 Milvus（而不是嵌入式 ChromaDB）？**
+- Milvus 以 Docker 容器独立部署，与 Neo4j 的运维方式一致；数据落在**稳定的本地盘**上（数据根由 `VRSTAFF_DATA_DIR` 单点派生）
+- ⚠️ 换存储层时**上层调用方零改动**：实现文件仍是 `app/retrieval/chroma_store.py`，它保留 ChromaDB 兼容 API（端口适配器模式），`where` 过滤经 `_to_milvus_filter` 翻译成 Milvus expr
+- ⭐ 代价是**运维面变大**：Milvus 自带 etcd，容器起不来时日志里 99% 是 `no leader at term N` 的 raft 噪声，真因往往被淹没 —— 排查抓手是 `docker inspect --format '{{.RestartCount}}'`，持续增长 = 起来就退（不是启动慢）
+- ⚠️ Milvus 的 `search` **必须显式传 `output_fields`**：不传时服务端只回主键，`content` 全是空串 → 融合层把结果全丢掉 → 检索恒空，而且每一层自检都是绿的（详见 `app/retrieval/chroma_store.py` 头注释）
 
 **为什么用 Infinity 托管嵌入/重排模型？**
 - Infinity 是 Docker 部署的推理服务，同时托管 bge-m3（嵌入）和 bge-reranker-v2-m3（重排）
@@ -258,17 +262,21 @@ def route_after_intent(state: AgentState) -> str:
     2. Entity Extraction → entities=[{"type":"product","value":"支付网关",
        "canonical":"支付网关"},{"type":"error_code","value":"ERR-SYS5001",
        "canonical":"ERR-SYS5001"}]
-    3. GraphRAG 三路混合检索:
+    3. GraphRAG 五路混合检索:
        - 向量召回: "支付网关 ERR-SYS5001" → Infinity(bge-m3) 向量化
-         → ChromaDB → top-10 语义相似，命中 "ERR-SYS5001 怎么处理？"
+         → Milvus → top-10 语义相似，命中 "ERR-SYS5001 怎么处理？"
        - BM25 召回: jieba 分词 → rank_bm25 → top-10 关键词命中
-       - RRF 融合(k=60): 向量 + BM25 结果合并去重 → top-10
-       - 重排: Infinity(bge-reranker-v2-m3) /rerank → top-5 精排
+       - WeKnora 召回: 外部知识库 REST hybrid_search（未配置/不可达 → 正常无命中）
+       - 扩展源召回: MCP 工具发现 + 自定义 API（未配置 → 正常无命中）
+       - RRF 融合(k=60): 五路结果合并去重 → top-20
+       - 重排: Infinity(bge-reranker-v2-m3) /rerank → 精排
        - 图谱补充: 实体"支付网关" → Neo4j →
          HAS_FAQ → "ERR-SYS5001 怎么处理？"
          HAS_FEATURE → "支付回调"（可能产生该错误码的功能）
          ErrorCode"ERR-SYS5001" → RESOLVES → "ERR-SYS5001 怎么处理？"
-       （任一路径失败时优雅降级，不影响其余路径）
+       （任一路径失败时优雅降级，不影响其余路径；
+        ⭐ 降级必须区分"抛异常"(故障)与"没命中"(正常)，且故障路径写进
+        retrieval_results.failed_paths —— 大盘/侧车据此显示"这次检索是半残的"）
     4. Troubleshooting（IT工程师 Agent）→ 基于检索结果生成排查步骤：
        检查支付网关实例健康、确认下游银行通道状态、查看限流计数、
        必要时切流或重启实例，按 P1 紧急升级……

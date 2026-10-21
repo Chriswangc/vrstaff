@@ -9,6 +9,1064 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 前端浅色主题迁移 + 全局外壳样式层（2026-10-21）
+
+前端从**暗色单主题**迁到**浅色单主题**（冷灰白纸面 + 冷蓝强调色）。SPEC 见
+`specs/antd-x-restyle-spec.md` v2.0 §九。
+
+#### ⭐ 迁移三纪律（本次真正的产出，每条都有会红的守卫断言）
+
+主题翻转**不是**"把颜色反过来"。三个反直觉的坑：
+
+1. **发丝边必须实色** —— 暗色版的 `--border-*` 是 `rgba(255,255,255,.06/.10/.16)`，
+   靠**白色叠白底**显形。浅底上白色叠白色**等于没有边**，界面整个塌掉 →
+   全部换成实色冷灰 `#EDEFF3/#E2E6EC/#CDD3DD`。
+2. **凹陷面必须更深** —— 浅色下"更浅 = 更靠前"，代码块/表头/引用块/提示条这些
+   "凹陷"元素从 `bg-subtle` 改成 `bg-hover`；留在 `bg-subtle` 就变成"白卡涂白"，
+   直接隐形。
+3. **状态色必须重算** —— 暗色版 `#34D399/#FBBF24/#FB7185` 是给黑底调的，在白底只有
+   **≈1.9:1**，连图形的 3:1 下限都不到 → 换成 `#047857/#B45309/#BE123C`。
+
+#### 配色与结构
+
+- 画布 `#F5F7FA` / 顶栏与侧栏白 / 卡片白浮起（描边 + 极淡冷黑投影 `rgba(16,24,40,·)`）
+- 强调色**保留冷蓝色相**，只为浅底重定明度：`#4C82D6` → `#2F62B8`（填充）/ `#24529C`（文字）
+- **顶栏去掉面包屑**（首项是 `href="#"` 死链，且与持久侧栏职责重复），改为
+  「视图名标题 + 右侧操作区」；标题成为顶栏视觉主体
+- **侧栏分区标题去模板感**：原 `fontSize:10 + letterSpacing:.08em + uppercase` 是模板感
+  最强的来源，而**中文不吃 uppercase**，给汉字拉开 0.08em 只会显松散 → 11px / 0.02em /
+  次级文字色 + 左侧 2px 竖线锚
+- **G6 图谱节点改「白底 + 彩色描边 + 彩色文字」**：分类由描边色与标签色编码
+  （`--node-*-accent`），底色不再承载分类 —— 七个标签类同时用彩色底，在白画布上
+  是一片马赛克，会盖过内容本身
+- **大盘图表色板收归 token**：`CHART_PALETTE`（`--chart-1..8`）+ 自定义 G2
+  `theme={type:'light'}`。此前用 G2 内置 `theme="dark"` 的调色板 —— 那是和产品语义
+  无关的一套颜色，"大盘看起来和全站不是一套"
+- 暗底专属的 2% 微噪点层移除（白底上是脏不是质感）；tooltip 改用深面 `--bg-inverse`
+  （浅底上浅灰 tooltip 读不出来）
+
+#### 样式层
+
+- 新建 `frontend/src/styles/shell.css`：**全局外壳（侧栏 + 顶栏）的排版规则出 TSX**，
+  进样式层。内联 `style={{}}` 全 src 尚有 ~390 处，下一轮按此模式逐视图收敛
+- 裸字号 **41 处**收进 token（`fontSize: 10/11/12/13/14` → `var(--text-xs/sm/base/md)`）
+
+#### 顺带修掉的既有硬伤
+
+- 圆角破口 5 处（`ChatWindow` 的 `8` / `DocumentManager` 的 `6` / `DocumentPreview` 的
+  `6` ×2 / `ThinkingProcess` 的 `6`）—— 破掉"圆角上限 4px"的锐利预算
+- 任务台表格 `size="middle"` 而其余 6 张表是 `"small"` —— 密度差一档
+- `GraphView` 把 hex 塞给 antd `Tag` 的 `color` prop —— 走"自定义色"反色逻辑，
+  浅底上变成深底白字 → 改走 `SemanticTag`
+- `LeftNav` 用 `onMouseEnter` 直接改 `element.style.background` —— 绕过 CSS 伪类
+
+#### 守卫
+
+- `darkOnlyTokens.test.ts` → **`themeTokens.test.ts`**（"darkOnly" 在浅色主题下是误导词）：
+  新增「浅色单主题形态断言」与**迁移三纪律**的断言
+- `tokenContrast.test.ts`：「暗色底不带紫调」原用代理量（RGB 跨度 < 12 且 b-r ≤ 6），
+  那是给近黑底设计的、浅色底天然不满足 → 改为**直接算色相**（紫调带 255°-305°，
+  冷灰在 216° 附近）
+- 新增图谱节点强调色在白底 ≥ 4.5:1 的断言（它们同时是 11px 标签**文字**色，
+  3:1 的图形下限不够）
+
+### 视觉核验揪出的四个渲染缺陷（2026-10-21，截图逐视图核验后修）
+
+浅色主题落地后跑了一轮**逐视图截图核验**（10 个视图，0 控制台错误）。截图本身
+暴露了四个"代码看着没问题、渲染出来是坏的"的缺陷 —— 这类缺陷单测与类型检查
+**都看不见**，只有眼睛能看见。
+
+1. **兜底头像像坏图**（`EmployeeAvatar` 的 identicon 路径）
+   旧版是"直角白方块 + 灰格铺满整块"，手绘头像是"圆角矩形 + 人物坐在中间"——
+   两者不像一家人：新员工的头像在名册卡阵里是个**大号马赛克方块**。
+   → 兜底头像改为**与手绘头像共用同一块底板**（同 viewBox / 同 `rx=11` / 同
+   `--bg-active` 填充 / 同描边），图案缩到中间 26/48 居中留白，改用 `--brand-text`。
+   守卫：`employeeAvatar.test.tsx` 新增两条 —— 底板几何**逐项一致** + 图案**不铺满**底板。
+
+2. **趋势图左上角压着一条灰带**（`DashboardView` 的 Line）
+   `colorField="count"` 把**数值字段**当颜色字段 → G2 为每个不同的 count 建一条
+   series，图上多出一条颜色标尺的渐变灰带，折线本身还被拆成段。
+   → 去掉 `colorField`，单色实线（趋势图本来就不需要"按值上色"）。
+
+3. **热点条形图的轴与条对不上**（`DashboardView` 的 Bar ×2）
+   `xField="count" / yField="keyword"` 不符合 G2 v5 的规范写法（x=类目，y=数值），
+   而 G2 的类型推断把字段分派到"类目轴/数值轴"两个槽位，**与通道名不是一回事**：
+   条是横的，值轴却在左边、类目轴在下面；关键词还被画了**两遍** —— 一遍在底部轴、
+   一遍作为条末标签**直接压在条形上**（蓝底蓝字读不出来）。
+   → 改成规范写法 + `coordinate={{transform:[{type:'transpose'}]}}`；去掉重复的条末标签；
+   去掉无颜色字段时会被摊到每根条上的色阶（每根条一个色，看着像多序列，其实没意义）。
+
+4. **环形图用的是 G2 内置调色板**（`DashboardView` 的 Pie ×2）
+   `scale={{type:'ordinal'}}` 顶掉了主题色板，而 `theme.colors` 也不一定落到
+   color scale 上 —— 实测两种写法都渲染成 G2 内置 category10（亮橙/亮粉），
+   和全站冷色系不是一家。→ 显式 `scale={{color:{range: CHART_PALETTE}}}`。
+   另外小扇区数字互相叠字（"23""4""8" 糊成一团）→ 只给占比 ≥6% 的扇区标数字，
+   数据仍在 tooltip 与图例里。
+
+### vite 代理崩溃会带走整个 dev server（2026-10-21）
+
+浏览器级回归跑到第 6 条用例后，后面 45 条全部 `ERR_CONNECTION_REFUSED`，而
+**后端日志里那条请求根本没到** —— uvicorn 的访问日志是**响应完成时**才写的，
+所以"日志里没有"既可能是"没发出去"，也可能是"发出去没回来"。这两种解释指向
+完全不同的排查方向，必须分清。
+
+真正的机制在 vite 代理：`http-proxy` 的 `'error'` 是 EventEmitter 的 **error 事件**，
+而 `vite.config.ts` 的 `configure` 钩子只挂了 `proxyReq`/`proxyRes`，**没挂 error** ——
+没有监听器的 error 事件会被 Node 当成**未捕获异常**抛出去，**整个 dev server 进程
+当场死亡**。症状极具欺骗性：页面还开着（已渲染的 DOM 照样能点、能交互），
+但后续请求一律连接被拒；进程不退出，系统事件日志里也没有崩溃记录。
+
+- 修法：`vite.config.ts` 接住 `proxy.on('error')` → 记一条警告 + 回 502，
+  **进程继续活着**
+- 同时把 Playwright `webServer` 的 `stdout/stderr` 接出来（默认 `'ignore'` 把 vite 的
+  全部输出丢掉 —— **看不见的那一行，恰恰就是全部的根因**），并改用
+  `node node_modules/vite/bin/vite.js` 直调，去掉 npx 那层包装
+
+### 检索能力预检在探一个**用不到**的目录 —— 假绿（2026-10-21）
+
+浏览器级回归里，`chat.spec.ts` 的"首轮问答"是唯一验 SSE 真流式的用例。
+它一直红着，而排查出的结论比症状本身更值得记。
+
+**假绿在哪**：`globalSetup.probeRetrievalCapability` 决定"要检索的用例是跑还是 skip"。
+但它 spawn 预检子进程时**没带** `VRSTAFF_DATA_DIR` —— 于是子进程读的是
+`backend/.env` 里那套**开发**配置，探的是开发那套模型目录；而隔离后端读的是
+`config.py` 派生出来的 `<隔离目录>/models` —— **空的**。判据（开发那套）与
+下游真正使用的（隔离那套）**不是同一个**，于是预检报"检索能力预检通过"，
+用例照跑，却在 150s 后以"回声没出现"失败 —— 一个环境事实被报成了产品缺陷。
+
+三处同源修正：
+
+1. **预检用隔离后端的那套配置**：spawn 时带上 `VRSTAFF_DATA_DIR=<隔离目录>`。
+   ⭐ 通用原则：**可观测性的判据必须与下游真正使用的判据一致** —— 上游报"有"、
+   下游按"有没有"消费时，中间那个字段就是断点，而这个断点**不产生任何异常**。
+2. **预检缓存带上被探的目录**：原来缓存只按 12h TTL 失效，于是上一轮在别的环境
+   探出来的结论会被这一轮直接复用 —— 环境变了，结论就该重探。
+3. **隔离目录按内存余量决定要不要挂真实模型**：`config.py` 的契约是"根显式 →
+   根是整棵树的权威"，所以隔离后端的 `MODELS_DIR` 必然是空的。挂真实模型
+   （目录链接，只读，O(1)）能让检索链路真的跑起来，但两个模型会**常驻** ~4.4GB ——
+   本机总内存 15.41GB 而空闲只有 3GB，硬上就是 OOM：Windows 把页压到页文件，
+   而页文件很可能就在那块每 16 秒复位一次的 USB 外接盘上 → 整机卡死。
+   所以：**空闲内存 ≥6GB 才挂**（不足就显式 skip 并说明原因），
+   `E2E_LINK_MODELS=1/0` 可手动覆盖。
+
+另外修了 `chat.spec.ts` 里一个声明了却没用上的预算：`COLD_START_TIMEOUT`（600s）
+只挂在用例超时上，而 `ask()` 内部的 expect 写死 150s —— 冷启动那条**永远**卡在
+150s 的 expect 上，报"回声没出现"，实际是模型还在加载。
+
+### 浏览器级回归：从「5 过 45 红」到「44 过 0 失败」（2026-10-21）
+
+本轮开工时，浏览器级 E2E 的状态是 **5 passed / 45 failed**（前 5 条过，第 6 条
+超时，之后全部 `ERR_CONNECTION_REFUSED`）。收工时是 **44 passed / 7 skipped / 0 failed**
+（3.3 分钟）。三个独立的原因，逐个挖出来的：
+
+1. **隔离后端连的是真实开发库**（见下一节）—— 登录就 401。
+2. **vite 代理崩溃会带走整个 dev server**（见上一节）—— 第 6 条之后全线拒绝连接。
+3. **检索能力预检在探一个用不到的目录**（见上一节）—— 假绿 + 150s 硬挂。
+
+剩下 7 条 skip 是**有理由的**：chat(4) + 知识库上传(3) 需要嵌入模型，而本机空闲
+内存只有 2.6GB（两个模型要常驻 ~4.4GB）—— 显式 skip 并打印原因，好过硬挂到超时
+被读成产品缺陷。
+
+顺带**证伪了一个前提**：`taskflow.spec.ts` 原本按"向量检索会挂住"整组 skip，
+但实测在向量路**整路降级**（只剩 BM25）的情况下它**照样 14 秒跑通** —— 所以那条
+skip 是过宽的。删掉之后，数字员工最核心的"任务—审批—完成"闭环在资源紧张的
+机器上也能验了。
+
+另外把两件静默的事说出来：
+
+- 隔离临时目录**每轮都在漏**（Windows 上 `process.kill(SIGTERM)` 对卡在内核 I/O
+  里的进程不生效 → SQLite 文件被占 → `rmSync` 删不掉 → 而 `catch {}` 把异常整个
+  咽了）。现在删不掉会**说出来**并隔一拍重试一次。实测残留 113 个目录 / 36.5MB。
+- 新增 `frontend/scripts/shoot-views.mjs`：逐视图截图的核验工具。凭据从环境变量来
+  （**不硬编码** —— 硬编码凭据是安全扫描红线），输出目录进 `.gitignore`。
+
+### 浏览器级 E2E 的数据隔离被数据根迁移废掉（2026-10-21，同一轮修复）⚠️ **这一条比主题本身更要紧**：`backend/app/config.py::_derive_runtime_paths` 的规则是
+"根被显式设置 → 根是整棵树的权威"，而本机 `backend/.env` 钉了 `VRSTAFF_DATA_DIR`
+→ E2E 子进程里显式注入的 `SQLITE_PATH` **全部被覆盖** → **E2E 后端实际读写真实开发库**。
+
+症状极具欺骗性：隔离库里 `users` 表非空 → `seed_initial_admin` 跳过 → 用注入的密码
+登录必然 401，看起来像"凭据没生效"，真因是**连错了库**。更糟的是 `admin.spec.ts`
+会改 admin 密码 —— 一旦登录这关过了，E2E 就在往开发库里写真实数据。
+
+修法 = 遵守那条契约：想隔离就钉**根**（`VRSTAFF_DATA_DIR`），让 6 个路径从根派生。
+副作用：模型目录也随根派生 → 隔离目录无模型 → 嵌入/重排降级（与 E2E 环境定位一致）。
+
+### 存储层事故复盘 + 数据根单一真相源（2026-10-20）
+
+`./start.sh` 报「Milvus 健康检查超时」而日志里 99% 是 etcd 的 raft 噪声，看不出所以然。
+这一轮把四层因果链挖到底，并把它变成了**会自己报警、能一键切换存储盘**的机制。
+
+#### 根因（四层，每层都有硬证据）
+
+1. **D: 是 USB 3.0 外接盘**：Windows 事件日志 8 小时内 **548 条 `UASPStor` 129
+   「Reset to device」**（每 16 秒一次），外加 `Ntfs` 140「failed to flush data to
+   the transaction log, corruption may occur in VolumeId: D:」。
+2. 盘一卡住，**读操作"永不返回"而不是抛异常** → Milvus 的 rocksdb 初始化阻塞在
+   cgo 调用里（goroutine dump 实测卡在 `gorocksdb.OpenDb`）。
+3. **内嵌 etcd 与 Milvus 是同一个进程** → 同一进程被阻塞，raft 选不出 leader →
+   日志刷 `no leader at term N`。
+4. Milvus 等 etcd 超时 → **以 `ExitCode=0` 退出**（它自己认为"正常收工"）→
+   `restart: unless-stopped` 立刻拉起 → 再阻塞 → **无限重启循环**（实测一晚 **750 次**）。
+   而 healthcheck **只认进程退出**，所以容器永远不报 unhealthy，用户只看到"健康检查超时"。
+
+#### 修复 1：运行时数据根成为单一真相源（`VRSTAFF_DATA_DIR`）
+
+原先运行时数据散落在**两份**硬编码里：`docker-compose.yml` 的 bind mount 与
+`backend/app/config.py` 的 6 个路径字段各写一份 `D:/vrstaff-data/...`。改存储位置时
+**只改一半**就是分裂脑：容器写新盘、后端读旧盘 → 数据看似导入了、检索却恒空，
+**且没有任何报错**（本项目已有同族事故：BM25 索引写 A 读 B）。
+
+- `docker/docker-compose.yml`：全部宿主挂载改为 `${VRSTAFF_DATA_DIR:-D:/vrstaff-data}/...`
+- `backend/app/config.py`：新增 `VRSTAFF_DATA_DIR` 字段 + `_derive_runtime_paths` 校验器，
+  派生 `MODELS_DIR` / `BM25_INDEX_PATH` / `SQLITE_PATH` / `CHECKPOINT_DB_PATH` /
+  `UPLOAD_DIR` / `WORKSPACE_DIR` 六个路径
+  - **根一旦显式设置就是整棵树的权威**（六个全部重算）——否则"只改一半"就是分裂脑；
+  - 根用默认值时保持"谁被显式设置谁赢"（`.env` 钉的路径照旧生效，**默认行为零变化**）
+- `start.sh`：`resolve_data_dir` 统一优先级（外部环境变量 > `backend/.env` > 默认），
+  与后端 pydantic-settings 的 `os.environ > .env` **保持一致**（两边规则不一致同样是分裂脑）
+- 守卫：`tests/test_data_root_single_source.py`（含"compose 不得再出现裸的 D: 挂载源"）
+  + `tests/test_start_script_data_root_precedence.py`（直接跑真实的 bash 函数验优先级）
+
+#### 修复 2：启动脚本不再"看着日志猜"
+
+- **补上 compose 注释里承诺过、但 `start.sh` 里并不存在的 `fix_milvus_etcd_perm`**：
+  named volume 新建时是 `root:root 755`，而 Milvus 以 uid=999 运行 →
+  `InitEtcdServer` 失败 → `GetEtcdClient()` 解引用 nil → `panic: SIGSEGV` →
+  同样 `ExitCode=0` → 同样无限重启循环。**"换了存储层但忘了 chown"会伪装成
+  和原来一模一样的症状。** 现在每次启动都确保属主正确（幂等：已是 999:999 就跳过）。
+- **识别重启风暴**（RestartCount 增长 ≥3）→ 打印可执行诊断 → **停掉容器**
+  （`docker stop` 后 `unless-stopped` 不会自动拉起）。理由：每次重启都在同一块
+  正在出问题的盘上重试，实测 750 次把偶发故障变成持续损坏。
+- 诊断内容：重启次数 / 退出码 / `no leader` 日志证据 / `panic: etcdserver: leader changed`
+  证据 / 数据根位置 + 两条可粘贴的 `Get-WinEvent` 命令（查 `UASPStor` 与 `Ntfs`）。
+  ⚠️ 启动脚本里**不自己查磁盘健康**——盘坏时 WMI/CIM 查询本身就会挂住，
+  在启动路径里挂住比报错更糟。
+
+#### 修复 3：seed 的两个真 bug（都曾让检索静默失效）
+
+- **导入位置晚于使用点**：`seed_retrieval` 里 `from ... import derive_source_name`
+  写在 FAQ 循环**之后** → Python 把整个函数作用域的同名名字判成**局部变量** →
+  循环里第一次调用就 `UnboundLocalError` → 异常发生在**写 Milvus 与建 BM25 之前** →
+  **向量路与关键词路一起废掉**，而外层只打印一句「retrieval 导入失败(不影响主链路)」。
+  守卫：`tests/test_seed_retrieval_import_order.py`（已验真：还原导入位置后守卫变红）。
+- **重复 seed 让行数翻倍**：`add_documents` 走的是 `collection.insert`（不是 upsert），
+  而 Milvus 的主键默认**不唯一** → 同一批 id 再插一次就是**多出一行**。实测 116 → 232，
+  后果是同一批 FAQ 在检索里出现两次、RRF 给它们双倍权重把排名灌水，而 seed 打印的是
+  "已写入 116 条"。修法：seed 语义本就是"全量重导"，所以**先 `clear_collection` 再灌**。
+
+#### 修复 4：消除 LLM key 误报
+
+`start.sh` 只检查 `DEEPSEEK_API_KEY` 是否还是占位符，但应用实际用的是
+`LLM_PROVIDER=minimax` + `LLM_API_KEY`（`config.py` 里 `LLM_API_KEY` 为空才回落到
+`DEEPSEEK_*`）。于是 key 都配好了仍报「对话功能不可用」——让人以为配置坏了，
+去反复改一个根本不会被读到的键。
+
+#### 迁移结果（本机）
+
+运行时数据已从 `D:/vrstaff-data` 迁到 `C:/vrstaff-data`（C: 是 NVMe；D: 是 3.7TB
+USB 外接盘，每 16 秒复位一次）。迁移中发现并修复了另一个独立故障：
+
+**etcd 元数据损坏** —— 750 次非正常重启把内嵌 etcd 的 raft 状态搞坏，迁到新盘后
+每次启动都在选主途中 `panic: etcdserver: leader changed`（apply 延迟 612ms →
+257ms → 153ms 逐次下降，但 1s 选主超时扛不住）。处置是重置 etcd 元数据卷
+（只丢集合元数据，向量数据在 rdb_data 里没坏）。重置后 **11 秒健康、0 次重启**。
+
+⚠️ 已知损失（如实记录）：`documents`（19 条历史导入分块）与 `diagnostic_memory`
+（56 条诊断记忆）的**集合元数据**随 etcd 一起没了。`faqs` 已由 seed 重建（116 条），
+`documents` 的源文件在 uploads 里本来就是 0 字节的旧测试文件，无法复原；
+`diagnostic_memory` 会随诊断对话重新积累。Neo4j 图谱与会话历史未受影响。
+
+#### 验证
+
+- 全量后端测试：**2254 passed / 5 skipped / 0 failed**（17 分 34 秒）
+- 迁移后对账：7 个运行时路径全部指向 `C:/vrstaff-data`；BM25 索引 116 条且 116 个引用名
+  非空；`faqs` 116 条（不再是翻倍后的 232）；Neo4j 195 节点 / 12 关系 / 9 标签；
+  SQLite 会话历史 11 条；检索链路向量路与关键词路均有命中且引用名正确派生
+
+### 浏览器级回归第 2 轮：给"会挂死"的路径补上时间预算（2026-10-19）
+
+上一轮把浏览器级回归跑起来之后，第一批暴露的不是"功能错"，
+而是**整页挂死** —— 而且故障形态是"连得上、但永不返回"，
+所有 `except` 降级分支全都成了死代码。
+
+#### 修复 1：模型加载加预算 —— 挂死变成快速降级
+
+**根因**：嵌入/重排是 2GB 级本地权重，实测外接 USB 盘链路复位时
+读 16MB 权重要 **16.8 分钟**。那种情况下"加载不出来"表现为**永不返回**
+而不是抛异常 → 调用方的 except 降级永远不触发 → 检索请求整个挂死
+（五路召回的线程池 `shutdown(wait=True)` 会跟着一起等）。
+
+**修复**：
+- `config.py`：新增 `MODEL_LOAD_BUDGET_SECONDS=120` /
+  `MODEL_LOAD_RETRY_COOLDOWN_SECONDS=300`
+- `utils/watchdog.py`（新增）：`call_with_budget(fn, budget, label, default)`，
+  用**裸 daemon 线程**做超时。
+  ⚠️ 刻意**不用** `ThreadPoolExecutor`：`shutdown(wait=False)` 只保证当前调用不等，
+  但 `concurrent.futures.thread` 在解释器退出时注册了 atexit 钩子，
+  **会 join 全部工作线程** —— 那个卡在 socket 读上的线程于是把**进程退出**
+  一起挂住（症状是"接口早就返回了，但服务关不掉"）。
+- `utils/embedding_client.py`：嵌入超时抛 `RuntimeError`（向量路标记 failed，
+  BM25/图谱/WeKnora 继续作答）；重排超时返回 `None` → **保序**不丢结果。
+  失败后进冷却，**不重复起线程** —— 卡死的线程收不回来，每个泄漏约 1GB。
+
+**守卫**：`backend/tests/test_embedding_load_budget.py`（8 条，3 个变异均能变红）。
+**真模型验证**：冷加载 29.0s / 维度 1024 / 命中缓存 0.000s / `health_check=True`。
+
+#### 修复 2：概览大盘与健康检查的看门狗
+
+`/api/dashboard/stats` 的三条 Neo4j 查询、`/api/health` 的每个依赖探针，
+都放进**应用层**的时间预算（`NEO4J_QUERY_BUDGET=10s`）。
+⚠️ 预算**不是** neo4j 驱动的配置项 —— 本项目装的 5.28.6 上
+`max_transaction_execution_time` 直接抛 `ConfigurationError: Unexpected config keys`，
+整个驱动都建不起来（实测），所以只作为应用层看门狗使用、不传给驱动。
+
+#### 修复 3：前端
+
+- 文档导入状态**自动刷新**：`stores/documents.ts` 的 `fetchDocuments()` 一旦看到
+  `status==='processing'` 就启动轮询（此前只有 upload() 会启动 ——
+  "刷新页面后再进知识库"这条路径上轮询永远不会开始，列表停在旧快照上）
+- antd Skeleton 的弃用 token（`color`/`colorGradientEnd` → `gradientFromColor`/`gradientToColor`）
+- `ExtensionManager` 的行内图标按钮补 `aria-label`（本轮第 3 条同类缺陷的先例）
+- `LeftNav`：名册轮询加进侧栏（员工忙闲状态在别的视图里也要是活的）
+
+#### 修复 4：E2E 套件自身的 5 个缺陷
+
+端口是第二真相源（配置硬编码 18999 vs globalSetup 读 env）/ setup 与 teardown
+写在同一文件（清理阶段会把 setup 再跑一遍）/ 残留进程占端口（Windows 上卡在内核
+I/O 的进程杀不掉）/ 预检探针挂死 / 旧断言把骨架屏也算"加载完成"。
+
+**教训**：写完的守卫必须**证明自己能红**（变异产品行为 → 守卫应变红），
+否则它可能是一条永远绿的摆设。
+
+### 浏览器级回归第 2-3 轮：数字员工闭环在浏览器里真正打通（2026-10-20）
+
+Playwright 回归从 6 个 spec / 30 条扩到 **10 个 spec / 50 条**，覆盖全部 10 个视图
+（⚠️ 口径: **50 条是套件总数**；离线档 `E2E_RETRIEVAL=0` 的结果是 42 通过 + 8 跳过，
+8 条跳过的是**检索组**——本项目反复被"只报通过数"误导过一次，
+所以这里把总数和分档结果分开写）。
+过程中挖出 **3 个真缺陷**（其中 1 个是"数字员工这条主语在浏览器里根本走不到"）、
+1 组"文档宣称但从未实现"的功能缺口，以及 1 类 a11y 缺陷（无名图标按钮）。
+
+#### 缺陷 1（最重）：任务在浏览器里永远跑不起来 → 整条数字员工链不可达
+
+**症状**：任务台能建任务，建完永远停在「待规划」；审批中心永远只有空态。
+
+**根因（三层叠加）**：
+1. 后端 `POST /api/tasks/{id}/run` 一直存在（`app/tasks/runner.py::execute_task`
+   是"任务是一等公民"的落地点），但**前端从来没有调用方** ——
+   `grep -rn "/run" frontend/src` 只搜得到视图路由。
+2. 人工建的任务 `due_at` 为空，而巡检 `scan_due` 只捞
+   `due_at IS NOT NULL AND due_at <= now` 的任务 → 调度器也永远不捡它。
+3. 于是 PENDING → PLANNING → PLANNED → EXECUTING → 动作总线 → 风险闸 →
+   审批单 → 审批后恢复，**整条链在浏览器这一层全部不可达**。
+   后端 `tests_e2e/test_e2e_approval_loop.py` 验的是 **API 层**的同一条链（绿），
+   vitest 验的是 **store 里的纯函数**（也绿）—— 用户在界面上却一步也走不了。
+   这正是本项目反复吃的那类亏：**测错了层**。
+
+**修复**：
+- `frontend/src/api/tasks.ts`：新增 `runTask(taskId)` → `POST /tasks/{id}/run`
+- `frontend/src/stores/workforce.ts`：新增 `runTask` 动作 + `runningTaskId`（按钮转圈），
+  跑完依次刷任务列表 → 审批列表 → 当前选中任务详情
+- `frontend/src/components/WorkforceView.tsx`：任务台新增「操作」列与「运行」按钮；
+  入口只显示在 `RUNNABLE_STATUSES = ['PENDING','EXECUTING']`
+  （真相在后端 `execute_task`：其余状态一律返回 skipped ——
+  摆一个注定失败的按钮，用户读到的就是"点了没反应"）
+- 权限门控：只有 `action:execute`（admin + editor）看得到「运行」；
+  「新建任务」同理按 `task:create` 门控（viewer 点了只会拿到 403）。
+  ⚠️ **藏按钮不是安全边界**，后端 `require_permission` 才是 ——
+  审批权仍然只在 admin 手上，执行与审批的分离由权限层保证。
+
+**守卫**：`frontend/tests/taskRunAction.test.tsx`（4 条）——
+非终态任务有「运行」按钮；点击**真的**调后端（不是只画个按钮）；
+终态任务不再显示「运行」；viewer 既看不到「运行」也看不到「新建任务」。
+变异验证：把入口条件改成 `false` → 2 条正向用例红、2 条反向用例仍绿。
+
+#### 缺陷 2：审批中心的「批准 / 拒绝」是**无名按钮**
+
+图标按钮只有 Tooltip 的 title —— 而 Tooltip 的 title **只在鼠标悬停时进入 DOM**，
+不是可访问名。后果：读屏器只会念"按钮"，浏览器测试连它都定位不到
+（而这两个按钮恰恰是审批中心最该被点到的操作）。
+同类问题还有用户/角色/团队管理的行内操作按钮（编辑 / 重置密码 / 禁用 / 删除）。
+
+**修复**：4 个组件补 `aria-label`（带行上下文，如「编辑用户 alice」）。
+**守卫**：`frontend/tests/iconButtonNames.test.ts` —— 源码级扫描
+`frontend/src/**/*.tsx` 的 `<Button icon={...}/>`，缺 `aria-label` /
+`title` / 文字子节点即红，并精确报出 `文件:行`。
+（扫描器必须**括号感知**：`icon={<CheckOutlined />}` 里那个 `>` 在花括号内，
+朴素的"找下一个 >"会把标签截断在 `icon={<CheckOutlined /`，
+后面的属性全看不见 → 守卫会误报。）变异验证：删掉一个 `aria-label`
+→ 守卫立刻报出 `WorkforceView.tsx:175`。
+
+#### 缺陷 3：「文档宣称但从未实现」—— 图谱页的图例面板
+
+`GraphView.tsx` 的文件头注释写着"侧栏图例可点击 toggle"，样式
+（`styles.legend/legendTitle/legendItem`）与 `toggleLabel()` 都在，
+**JSX 从未渲染过**（git `913d8fe` 引入后一次未被调用）。
+同类：工具条报的节点数与画面对不上 —— 标签集写死 9 种，而共享 Neo4j 实测
+222 个节点里有 **8 个 `Tool` 标签**（智能体/MCP 工具注册写入），
+它们永远被过滤掉，却算进了 API 的 `node_count`。
+
+**修复**：实现图例面板（button + `aria-pressed` + 数量 + title 提示，
+关闭态加删除线而不只靠透明度）；标签集改为**数据驱动**
+（黑名单语义：默认全显示，未知标签不再被静默吞掉）；工具条改报
+**当前画出来的**数量（全量放 `title`）；过滤口径收进单一函数
+`filterGraphData`，渲染路径统一为一个 effect。
+`Tool` 节点无专属色时用最中性的 `--node-document` 兜底，不擅自扩 tokens 色板。
+
+#### 新增浏览器级用例
+
+| spec | 条数 | 守什么 |
+|---|---|---|
+| `dashboard.spec.ts` | 4 | 必须**离开**加载态（骨架屏消失 + 标题出现）；KPI 数字与 `/api/dashboard/stats` 一致；刷新后仍能加载；无失败请求/未捕获异常。旧断言把 `.ant-skeleton` 也算通过 → 挂死回归测不出来 |
+| `graph.spec.ts` | 5 | 画布与工具条口径一致；图例列出图里每种标签与数量；点图例按类型筛选且统计**精确减少该类节点数**；刷新不偷偷重置筛选；无失败请求 |
+| `taskflow.spec.ts` | 1 | ⭐ **数字员工闭环**：editor 建任务 → 运行 → 停在审批 → admin 批准 → 任务完成，动作账本出现 EXECUTED。**必须用两个角色** —— 审批与执行分离且**发起人不能自批**（`risk.py` 纯函数层拦截，API/定时/测试都逃不掉） |
+| `extensions.spec.ts`（+1） | 5 | ⭐ **「改绑定 = 改能力」**（AGENTS.md §E 的头号主张）：在拓展页把 server 的 `config.employee_id` 从 `hr_assistant` 改成 `ops` → 刷新后运营专员的能力标签多出该系统、HR 助理的不再挂着 → 改回原状。**必须刷新页面**才能看到：名册只在 employees 为空时才重新拉，不刷新就是"改了没生效"的假象 |
+
+#### 踩坑：Playwright 的两个默认值各坑了我一次
+
+1. **手工 `browser.newContext()` 会继承配置里的 `use.storageState`**
+   → 那个"另一个角色(editor)的浏览器"其实**带着 admin 的登录态**，
+   界面上根本没有登录表单。症状是 `waiting for getByPlaceholder('用户名')`，
+   而报错完全看不出"这个浏览器已经是别人了"；更隐蔽的是那条用例里的
+   "建任务"其实是 admin 建的，**角色分离整个是假的**。
+   修法：`browser.newContext({ baseURL, storageState: { cookies: [], origins: [] } })`。
+2. **Playwright 的 action 默认**没有**超时**（`use.actionTimeout` 默认 0），
+   只有 navigation（30s）与 expect（配置值）有 → "元素永远不出现"会
+   **无限等**，整条用例空转到用例级超时（本例 600s）才暴露。
+   修法：每个 action 显式给 timeout；并且在填之前先
+   `expect(locator).toBeVisible()` 断言它**应该**在 ——
+   让"元素不存在"变成一句人话，而不是十分钟的沉默。
+
+3. **antd Select 打开时高亮已经在第一项上**：再按一次 ArrowDown 会选到**第二项**。
+   实测 ArrowDown+Enter 选出来的是「HR 助理」而不是「财务专员」——
+   `workforce.spec.ts` 的同名 helper 其实一直选的是第二项，
+   只因它的断言正则太宽（`/财务专员|HR|IT|.../`）才没暴露。
+   "想选第一项"要**直接按 Enter**。
+
+4. **断言要按状态机的真实顺序写，不能"读一次状态就下判断"**：
+   TraceRail 的 D6 状态机是"流式中自动展开、**完成后自动收起**"。
+   旧写法是"读到 `aria-expanded=true` 就不点" —— 可那一刻**还在流**，
+   下一瞬间流完就自动收起，于是 `.rail-expanded` 永远等不到，
+   报错是"element(s) not found"，看起来像"处理链路没渲染"。
+   （实测: 40 条那轮绿、41 条这轮红，纯时序问题。）
+   现在按真实顺序来，每步都可判定：**流式中**先确认轨道存在 →
+   等流结束（最后一条消息的「重新生成」按钮只在 `!isStreaming` 时渲染）→
+   等 `aria-expanded` 变 `false`（D6 的自动收起落地）→ 再手动展开
+   （此刻已无 phase 跃迁，状态稳定，不会被再收起）。
+
+#### 验证
+
+- 浏览器 E2E：**41/41 通过**（新增 11 条）
+- 前端 vitest：**34 文件 / 291 测试全通过**（新增 2 文件 / 6 测试）
+- `npx tsc --noEmit`：**exit 0**
+- 数字员工闭环的实跑证据（隔离库里的状态流转）：
+  `PENDING → PLANNING → PLANNED → EXECUTING → WAITING_APPROVAL`
+  → 批准后动作 `submit_reimbursement`(EXTERNAL) 回写 `EXECUTED` → 任务 `DONE`
+
+### 浏览器级回归第 4 轮：拓展页的「运行中」曾经是假绿（2026-10-20）
+
+上一轮把数字员工主线在浏览器里打通了之后，这一轮盯上了**拓展页**。
+浏览器一眼就看出不对：**每一行都写着「运行中」** —— 包括
+WeKnora（部署里 `WEKNORA_ENABLED=false`，服务根本没开）和六个内置
+demo MCP server（连"能不能通"都没验证过）。
+
+顺着这行字往下查，牵出**三处联动**的谎报。
+
+#### 缺陷 1：`status` 是启动期写死的，从来没被验证过
+
+**根因**：`extensions.status` 只有 `'active'` / `'inactive'` 两档，
+`'active'` 在 `_ensure_extensions_table()` 里写死，之后只在**改 enabled**
+时跟着动一下。于是「运行中」这三个字表达的是"这行是开着的"，
+而不是"这个源真的通着"。
+
+**修复**（`backend/app/api/extensions.py`）：
+- 引入五档状态词汇表（唯一真相源，前后端各一份但**同源**）：
+  `active`（探活通过）/ `inactive`（用户停用）/ `unavailable`
+  （本部署没开这个能力，如 `WEKNORA_ENABLED=false`）/ `error`（探活失败）/
+  ⭐ `unknown`（**从没探过活**）。
+  `unknown` 是最关键的一档：**没测过就不能说它好**。
+- 新增 `probe_extension()`：真探活。MCP 走 `tools/list`（协议自带的只读
+  枚举）、WeKnora 走健康检查、通用 API 走一次可达性判断。
+  ⚠️ 探活**绝不发副作用** —— 内置 server 上挂着 `submit_reimbursement`
+  这种会写业务数据的工具，"看看通不通"的动作绝不能真的建单。
+- 新增 `probed_at` / `status_detail` 两列存结论与探活时间；
+  存量库里"从没探过却写着 active"的行由迁移语句改成 `unknown`
+  （判据是 `probed_at IS NULL`，所以**不会**踩掉真的探活结论）。
+- 改配置 / 改启停 → 上次结论作废 → 退回 `unknown`。
+  留着旧的 `active` 就是新的假绿：用户改完 URL 还没测，界面却说
+  "运行中"，而那说的还是**改之前**那个源。
+
+#### 缺陷 2：stdio 检索路径漏查 `is_error` —— 失败被当成"1 条成功结果"
+
+**根因**：MCP 的"工具执行失败"**不是**异常，而是 `is_error` / `isError`
+标志的正常返回。动作路径（`call_mcp_tool`）查了，**检索路径
+（`_search_stdio`）漏了**。
+
+**实测后果**：内置 demo server 根本没有 `search` 工具（它们只有
+`submit_reimbursement` 这类业务工具），server 返回
+`is_error("Unknown tool: search")`，而检索路径把它**原样当成 1 条
+检索结果**返回 —— 于是：
+- 拓展页「测试」显示"测试成功，返回 1 条结果"（真相是失败）；
+- 更糟：它进了第五路召回的 RRF 融合，把一句错误文本当知识喂给 LLM。
+
+**修复**（`backend/app/retrieval/mcp_client.py`）：
+- 抽出 `_raise_if_tool_failed()`，动作路径与检索路径**共用同一份**判定
+  —— 两处各写一遍，迟早有一处漏改（这次就是）。
+- stdio 边界把 SDK 的 `ExceptionGroup` 摊平后重抛：否则第五路的告警与
+  审计表的 `error` 字段会写"unhandled errors in a TaskGroup (1
+  sub-exception)"，真因在叶子上没人看得见。
+- 错误文案只取正文不带合成的 "Result 1" 标题：
+  `MCP 工具 search 执行失败: Unknown tool: search`。
+
+#### 缺陷 3：「测试」对工具型 server 必然报失败
+
+**根因**：`/test` 端点只做"发个 query 试试"，而内置 demo server 是
+**工具型**的 —— 调 `search` 必然失败。界面于是对**每一个健康的 server**
+报"失败"，用户会以为 server 坏了。
+
+**修复**：端点改成「探活 + 按类型真检索」。
+- 工具型 MCP server（没配 `tool_name`）→ 只探活，报告**可达 + 有哪些工具**；
+- 检索型源（WeKnora / 通用 API / 显式配了 `tool_name` 的 MCP）→
+  探活 + 真检索一次。
+- 状态取**最强证据**：检索真的取到了东西 → `active`；检索抛错 →
+  `error`；检索 0 条 → 看探活。**不**"探活失败就不检索" ——
+  有的服务健康检查那个端点挂了、检索却是好的，那种情况下直接判死
+  反而比原来更没用。
+
+#### 前端
+
+- `components/extensionStatus.ts`（新增，纯函数）：状态 → 呈现的唯一映射。
+  ⚠️ 未知状态**保守**落到「未检测」而不是「运行中」—— 后端将来加一档
+  状态时，前端最坏是"我不知道"，而不是"它好着呢"。
+- 状态列改用该映射；`!enabled` 优先于任何状态（后端停用同步漏了也不怕）。
+- 「测试」改名「检测」：它现在做的是真探活，名字要对得上。
+  检测后**刷新列表**（不刷新的话状态列停在旧值，用户以为"测了也没用"）。
+- 结果抽屉分开说三件事：连通性、可用工具清单、检索条数 —— 混成一句
+  "返回 N 条结果"就是把工具型 server 说成检索型 server。
+
+#### 烟测抓到的两个回归（本轮自己造成的 + 一处环境硬挂）
+
+- ⚠️⭐ **`SemanticTag` 不转发 ref** → antd 的 `Tooltip` 拿不到 DOM 节点，
+  退回 **`findDOMNode`** → React 18 下抛弃用警告
+  "Warning: findDOMNode is deprecated ..."。跨视图烟测把**控制台警告当失败**
+  （理由: 页面看着正常，里面却在报错），于是红了。
+  症状极具隐蔽性：徽标照样显示，只是控制台多一句警告。
+  修法：`SemanticTag` 改用 `forwardRef` 把 ref 交给 antd Tag。
+  ⚠️ 这是**本轮自己引入**的 —— 状态列新加的 `Tooltip` 正好包住了不转发 ref 的
+  `SemanticTag`。若当时只跑目标 spec(extensions) 就发现不了，是跨视图烟测兜住的。
+- `graph.spec.ts` 的 `afterAll` 清理钩子：探针文档在**嵌入模型读不出来**时
+  会永远停在 `processing`（DELETE 对 processing 返 409）→ 钩子硬挂到 60s
+  超时，报 "afterAll hook timeout"，看起来像"图谱用例挂了"，真因是环境。
+  修法：等待有上限（12 × 2s），等不到终态就**放弃删除并说清原因** ——
+  留下一个 processing 文档无害（隔离库，teardown 整体删掉）。
+
+#### 守卫
+
+- `backend/tests/retrieval/test_mcp_transport.py`（新增 X7 组，5 条）：
+  stdio 检索路径遇 `is_error` 必须抛（用假 MCP session 钉住**标志**语义，
+  不依赖真 server 只能演示的那一种失败）、错误必须带真因、成功路径不被
+  误伤、两条路径**共用同一个实现**（AST 断言）。
+  **变异验证**：把 `_search_stdio` 里的判定去掉 → **3 条变红**（已实测）。
+- `backend/tests/test_extension_status_truth.py`（新增，17 条）：
+  种子必须是 `unknown`、存量假绿行必须被迁移、迁移不能踩掉真结论、
+  改配置必须退回 `unknown`、停用 → `inactive`、
+  `WEKNORA_ENABLED=false` → `unavailable`、探活结论必须落库、
+  探活不许调业务工具、工具型 server 不许被发检索查询、
+  ⭐ **探活不许绕过 SSRF 防护**（api 型源先过 `_validate_url`，
+  否则"能配置"就等于"能绕过"——探活会把云元数据读回来）。
+- `frontend/tests/extensionStatus.test.ts`（新增，10 条）：五档状态各一条，
+  尤其钉死 `unknown` → 「未检测」；外加**跨语言**两条 ——
+  前后端两份状态词汇表必须逐字一致（直接读后端源码比对，
+  否则后端加一档而前端没加，新状态会**静默**降级成「未检测」而不报错）。
+
+#### 验证
+
+- 浏览器 E2E（**离线档** `E2E_RETRIEVAL=0`）：**36 通过 / 8 跳过 / 0 失败**
+  （新增 3 条 —— 从没检测过的源显示「未检测」绝不是「运行中」/
+  WeKnora 未启用显示「未启用」/ 点「检测」后状态列变「运行中」且抽屉
+  列出 `submit_reimbursement`）
+  ⚠️ 8 条跳过的是**检索组**（chat/docs/taskflow），跳过理由写明
+  "本机读不出 bge-m3 权重 → 环境问题, 非产品缺陷"。
+  ⚠️ 本轮**没能跑检索档**：D: 盘（USB 外接盘，Docker 数据与模型都在它上面）
+  进入坏态 —— UASPStor 设备复位**每 16 秒一次**，64MB 权重读 >90s 不返回。
+  顺带查明: 上一次后端全量 pytest 挂在 31 分钟不出结果，进程 6 秒内
+  0 字节读写、0.14s CPU，而它有一条到 **:19530（Milvus gRPC）** 的
+  Established 连接 —— 是盘坏导致 Milvus 读挂、gRPC 无限等，**不是代码死锁**；
+  `docker ps` 里 Milvus 仍显示 healthy（容器健康检查不覆盖卷 I/O）。
+- 前端 vitest：**35 文件 / 301 测试全通过**（新增 1 文件 / 10 测试）
+- `npx tsc --noEmit`：**exit 0**
+- 后端受影响子集（retrieval / graph_rag / actions / extensions / mcp_client）：
+  **206 通过 / 0 失败**（1m54s，ruff 全清）
+- 后端**不依赖向量/图谱存储**的整块：**352（actions/agents/tasks/memory/domain）
+  + 58（evaluation）+ 51（learn_l1-2）+ 168（learn_l3-5）+ 107（顶层 batch 02）
+  = 736 通过 / 0 失败**
+- ⚠️ **后端全量（`pytest tests/`）本轮没跑完**: 凡是碰到 Milvus/Neo4j 的用例
+  都会在 gRPC 读上**无限期**阻塞（盘坏所致，见上），因此改成按块跑，
+  让"哪些能验、哪些验不了"分开可见，而不是让一个卡住的文件把其余 117 个的结果
+  全遮住。上一轮基线是 **2156 passed / 5 skipped / 0 failed**（当时盘是好的）。
+
+#### 待决策发现（已量化，本轮**未改**）
+
+- ⭐ **第五路召回每次查询都在起 6 个 MCP 子进程，而且每个都必然失败**。
+  实测：单次失败调用 **3.1s**（清空负载后测），6 个内置 demo server
+  串行 ≈ **19s/次检索**，而它们全是**工具型**的（只有
+  `submit_reimbursement` 这类业务工具，没有 `search` 工具）。
+  本轮把 is_error 查出来后，它们不再往 RRF 里塞错误文本（**结果不变**，
+  语义变正确），但**起子进程的代价还在**。
+  为什么不顺手改：第五路"哪些源参与召回"是**检索语义**，改它要么靠启发式
+  （例如"绑了 employee_id 的就是员工能力源、不参与召回"），要么加一个显式
+  配置位（`config.recall`）并配上 UI —— 两者都是产品决策，不该由我单方面定。
+  可选方案与代价见下。
+
+| 方案 | 做法 | 代价 | 风险 |
+|---|---|---|---|
+| A 启发式跳过 | 召回时跳过 `config.employee_id` 非空且未配 `tool_name` 的 MCP 源 | 改一处 `list_enabled` 的过滤 | 用户把知识型 MCP 源也绑给员工时会被误跳 |
+| B 显式配置位 | `config.recall: true` 才参与召回，UI 上给个开关 | 要动 extensions 配置 UI + 默认值 | 老配置默认参与 → 行为不变（安全）但默认仍浪费 |
+| C 保持现状 | 什么都不改 | 每次检索多 ~19s | 延迟持续恶化 |
+
+- 另：内置业务型 server 参与"知识召回"本身也可疑（它们是**动作**源不是知识源），
+  这与 A/B 是同一个根因。
+
+### 浏览器级回归第 5 轮：管理页的「已更新」曾经是谎报（2026-10-20）
+
+这一轮盯上了**管理模块**（RBAC 的操作面）。它此前的浏览器覆盖是：
+用户列表能列出 + 能创建用户 + 团队页能打开 + 角色页有内置角色 ——
+**编辑与删除路径一条都没有**。于是"改了一下，有生效吗"这个最基本的疑问，
+在浏览器里从来没人问过。
+
+问出来的第一个答案是：**没生效，而且界面还在说「已更新」**。
+
+#### 缺陷 1（核心）：编辑用户清空团队 → 弹「已更新」，团队纹丝不动
+
+**症状**：管理 → 用户管理 → 编辑某个有团队的用户 → 团队选择器上点叉清空
+→ 保存。界面弹绿色「已更新」，列表刷新，**团队列还是原来那个团队**。
+
+**根因是两层叠加，每一层单独看都"很合理"**：
+
+1. **前端**（`components/UserManager.tsx`）：
+   `team_id: editForm.teamId || undefined`
+   —— `undefined` 会被 `JSON.stringify` **整个字段丢掉**，请求体里根本没有
+   `team_id` 这个键。界面上那个 `allowClear`（可清空）选择器是个**承诺**：
+   产品本意就是"团队可以清空"。
+2. **后端**（`app/api/admin.py`）：
+   `if req.team_id is not None:`
+   —— Python 的 `None` 同时代表"没传"和"传了 null"，于是"清空"被当成
+   "没传"**静默吞掉**。而且端点固定回 `{"ok": true}`，
+   于是"什么也没改"和"改成功了"在响应上**完全一样**。
+
+**为什么此前没人发现**：`backend/tests/test_admin_api.py::test_update_user`
+确实发了 `{"status": "disabled", "team_id": None}`，但只断言
+`status_code in (200, 204)` —— **这条断言什么都没证明**：
+就算后端把 `team_id` 完全忽略掉，它照样绿。
+"接口返回 200" 不等于 "你要的改动生效了"。
+
+**修复**：
+
+- 后端 `update_user` 改用 Pydantic v2 的 `model_fields_set` 判定：
+  它只含**客户端实际发来**的字段名，于是"缺席"与"显式 null"被分开 ——
+  缺席 → 团队保持原样；显式 `null` → 团队被清掉。
+  （FastAPI 构造 body model 时保留该语义，已实测验证：
+  `{}` → `fields_set=[]`；`{"team_id": null}` → `fields_set=['team_id']`。）
+- 前端 `handleSaveEdit` 改发**显式 `null`**（`team_id: editForm.teamId || null`），
+  `api/admin.ts` 的类型同步改成 `string | null`。
+- `role_ids` 的语义**原样保留**：它一直用 `[]` 表示清空
+  （`[] is not None` 成立），缺席/显式 null 都按"不改"处理。
+  两条路径语义不同是历史包袱，但改它会波及更多调用方，收益为零。
+
+**顺带钉住一条反向不变量**：**只改状态时不能顺手把团队清了**。
+"缺席即不改"是这次修复的另一半，两半都要守。
+
+#### 缺陷 2：对不存在的用户"谎报成功"（同一族）
+
+`update_user` / `disable_user` / `reset_password` 对**不存在的** `user_id`
+一律回 `200 {"ok": true}`。其中最离谱的是重置密码：它会给一个**根本不存在的账号**
+生成并返回一个新的初始密码 —— 界面上弹一个「密码已重置」，
+而这个密码对应不到任何账号。
+
+三个端点统一改为 **404 User not found**。
+（后端没有任何其他调用方依赖旧语义：`grep -rn "admin/users"` 只有前端 API 封装、
+测试与文档。）
+
+#### 浏览器 E2E：admin.spec.ts 从 2 条扩到 9 条
+
+新增 7 条，**每条都做"界面 + 后端"双断言** —— 只看界面的话，
+"界面说已更新、库里没改"这种谎报恰恰是最骗人的（用户看不出发生了什么）：
+
+| 用例 | 钉住什么 |
+|---|---|
+| ⭐ 编辑用户清空团队 | 团队列变 `-` **且** API 回读 `team_id === null` |
+| 编辑用户只改状态 | 状态变「已禁用」**且** `team_id` 仍是 `team_default` |
+| 团队创建→改名→删除 | 列表真的更新（不是只弹了「已更新」） |
+| 角色权限矩阵 | 权限数从 2 变 1 **且** 后端真的少了一个 |
+| 重置密码全链路 | 新密码能登录 → 落在**首登强制改密**页 → 改完进名册；旧密码不能登录 |
+
+**守卫**：`backend/tests/test_admin_user_update_semantics.py`（新增，9 条）——
+显式 null 清团队 / 缺席不动团队 / 换团队 / `role_ids=[]` 清角色 /
+缺席不动角色 / 状态改回来 / 三个端点对未知用户 404。
+
+#### 变异验证（守卫必须证明自己能红）
+
+- 后端改回 `if req.team_id is not None:` → **正好 1 条变红**
+  （就是钉这个语义的那条），其余 9 条仍绿。
+- 前端改回 `team_id: ... || undefined` → 浏览器用例**红在正确的断言上**：
+  团队列仍是「默认团队」而不是 `-`（不是撞在别的偶发环节上）。
+
+#### 过程中修掉的 4 个"测试自身的缺陷"（都是本轮新写的用例踩出来的）
+
+1. **`page.evaluate` 读 localStorage 必须在 `page.goto('/')` 之后**：
+   空白页是 **opaque origin**，读 localStorage 直接抛
+   `SecurityError: Access is denied for this document`。
+   症状极具欺骗性 —— 报错指向 evaluate，看起来像"接口调不通"。
+2. **`getByRole` 的 `name` 默认是子串匹配**：团队改名后
+   `renamed = teamName + '_renamed'` → 用子串匹配时**旧名字依然"存在"**，
+   "改名生效"这条断言永远红（而且红得莫名其妙）。一律加 `exact: true`。
+3. **单选 Select 选中后按 `Escape` 会把 Modal 关掉**：单选选中后下拉
+   **自动收起**，此时 Escape 冒泡到 Modal → 弹窗被自己关掉 →
+   报错却是"「保存」按钮点不到"。（多选才需要 Escape，它选中后不自动收起。）
+4. **重置密码后 `must_change_password=1`**（SPEC §4.2），所以用新密码登录后
+   落在**首登强制改密**页而不是名册 —— 这是**设计行为**，是我的断言写错了。
+   顺带把这条设计本身变成被测语义（"少了它，重置就只是换了个密码字符串"）。
+
+#### 验证
+
+- 浏览器 E2E · `admin.spec.ts`：**9 通过 / 0 失败**（55.8s）
+- 浏览器 E2E · 全量套件（**离线档** `E2E_RETRIEVAL=0`）：
+  **41 通过 / 8 跳过 / 0 失败**（2.9m）
+  ⚠️ 8 条跳过的是**检索组**（chat / docs / taskflow），
+  跳过理由写明"本机读不出 bge-m3 权重 → 环境问题, 非产品缺陷"。
+  上一轮基线是 36 通过 / 8 跳过 —— 本轮净增的 5 条全在管理模块。
+- 前端 vitest：**35 文件 / 301 测试全通过**
+- `npx tsc --noEmit`：**exit 0**
+- 后端 admin/auth 整块（admin API + seed + auth 集成 + E2E 鉴权流 + 审批 API）：
+  **76 通过 / 0 失败**（1m15s，ruff 全清）
+- 后端大块（actions / agents / tasks / memory / domain / evaluation / learn_l1-5）：
+  **629 通过 / 0 失败**（3m12s）
+- 后端新增守卫 `tests/test_admin_user_update_semantics.py`：**9 条全通过**；
+  变异验证时**正好 1 条变红**（其余 8 条仍绿）
+- ⚠️ **后端全量（`pytest tests/`）本轮依旧跑不完**：
+  凡是碰到 Milvus/Neo4j 的用例都会在 gRPC 读上**无限期**阻塞
+  （D: 盘坏态，见第 4 轮记录；本轮复测：12 分钟内 12 次 UASPStor 设备复位，
+  读 8MB 权重要 5 秒）。上一轮基线 **2156 passed / 5 skipped / 0 failed**。
+
+#### 待决策发现（已量化，本轮**未改**）
+
+- **删除团队只挡"active 成员"**（`admin.py::delete_team` 判据是
+  `status = 'active'`）→ 一个**已禁用**的成员会让 `team_id` 变成悬空引用。
+  后果：那个用户再进"编辑"弹窗，团队选择器会显示一个**裸 id**
+  （`team_xxxx`，而不是团队名），而保存时还会把这个悬空 id 原样写回去。
+  要不要在删除时也检查全部成员 / 或把已禁用成员先踢出团队，是**产品策略**，
+  不该由我单方面定。
+- **`update_user` 不校验 `team_id` 是否存在**：传一个不存在的 team_id 会被照写。
+  加校验是合理增强，但会让"数据已经坏了的用户"连改角色都改不了，
+  属于要先定"坏数据怎么办"的问题。
+
+### 浏览器级回归第 6 轮：向量路的 content 全空 —— 检索恒空，而日志说"存活"（2026-10-20）
+
+D: 盘在本轮中途恢复健康，**检索档第一次真正跑起来**：审批闭环在浏览器里跑通
+（`taskflow.spec.ts` 1/1）、文档导入全链路 4/4（`docs.spec.ts`），
+但**问答首轮失败** —— 收回的不是假 LLM 的回声，而是
+「抱歉，我目前的知识库中没有找到相关系统文档」+ 转人工。
+
+#### 缺陷 1（核心）：`chroma_store.search()` 忘了传 `output_fields` → 向量路的正文一直是空的
+
+根因链（**每一层自检都是绿的**）：
+
+    collection.search(..., output_fields=None)     # pymilvus 3.0.2 原样传给服务端
+      → Milvus 只返回主键, entity 里没有正文列
+      → h.entity.get("document") → None
+      → 整条向量路的 content 全空
+      → rrf_fuse 把空 content 的条目全部丢弃 (key 为空则 continue)
+      → 融合结果为空
+      → 检索判定"没查到相关文档" → 兜底文案 + 转人工
+
+pymilvus 3.0.2 的 `Collection.search` 把 `output_fields=None` **原样**传给
+服务端（`conn.search(output_fields=output_fields)`），不填默认值 ——
+**没有"默认返回全部列"的兜底**。
+
+**受害者不止向量路**：`entity_linker.link_entity()` 也调同一个 `search()`，
+它拿 `documents[0][0]` 当**实体名**去 Neo4j 查节点
+（`get_entity_by_name(driver, label, best_doc)`）。空串去查 → 必然查不到 →
+`link_entity` 恒返回 None。同时 `metadatas` 也是空的 → 实体类型永远退化成
+默认的 `"Product"`，"按候选 label 过滤"那段逻辑形同虚设。
+
+⚠️ 但要如实说明**当前的生产现实**：Milvus 里的 `entities` 集合
+**从来没有被写入过**（全仓只有 `faqs`/`documents`/`diagnostic_memory` 三个集合
+有写入方）→ 实体链接的向量那一步恒"无命中" → **一直走的是 Neo4j 模糊搜索降级**。
+所以本次修复并没有"复活图谱路"（图谱路本来就没死在这条链上），
+它修的是**向量路**；实体链接那条属于**契约修复**（`entities` 一旦被灌数据就必须能通）。
+
+⚠️ 也不要过度解读 E2E 日志里的 `正常无命中=['graph','weknora']`：图谱路没有
+`linked_entities` 输入时本就没有可查的，那是**正常未命中**，不是故障。
+
+**欺骗性**：降级汇总判断"这一路存活"用的是 `if lst`（**列表非空**），
+而向量路恰恰是"有条目、没内容" —— 于是它被列为**存活**。
+用户看到的是"知识库中没有找到相关系统文档"，一个**看起来完全正常**的错误答案。
+
+**修复**：
+
+- `chroma_store.py`：新增 `_SEARCH_OUTPUT_FIELDS = ("document", "meta_str")`，
+  `collection.search(..., output_fields=list(_SEARCH_OUTPUT_FIELDS))`；
+  正文缺失归一成空串（`(… or "")`），不再把 `None` 一路传到下游
+- `graph_rag.py`：新增 `_usable_items()` —— "存活/无命中"改按**可用条目**
+  （content 非空）判定；"召回到条目但正文全空"报成**故障**并指名原因
+
+#### 缺陷 2：本地三路检索（向量 / BM25 / 图谱）一个时间预算都没有
+
+WeKnora 8s、Neo4j 大盘 10s、模型加载 120s、扩展源 30s **早就有预算**，
+唯独本地三路一个都没有：
+
+- `pymilvus` 的 gRPC `search` **没有默认 deadline** → 连得上但不返回时永远阻塞
+- neo4j 驱动的 `session.run` **没有默认执行超时**（`connection_timeout` 只管建连）
+- BM25 索引在 `D:/vrstaff-data/` 上，外接盘链路复位时读它**永不返回**
+
+三处最终都卡在五路召回的线程池 `shutdown(wait=True)` → **整个检索请求挂死**，
+而所有 `except` 降级分支都成了死代码（与 `utils/watchdog.py` 头注释描述的
+故障形态同源）。
+
+**修复**：三路都走 `utils/watchdog.py::call_with_budget`（裸 daemon 线程）。
+新增 `config.py`：`MILVUS_QUERY_BUDGET=10` / `BM25_INDEX_LOAD_BUDGET=15`；
+Neo4j 复用既有 `NEO4J_QUERY_BUDGET=10`。
+
+⚠️ 预算要卡在**网络/磁盘 I/O 那一层**，不能卡在整个业务调用外面：向量路的
+`store.search()` 里既有模型加载（120s 预算）又有 Milvus RPC（10s 预算），
+把整个 search 套进 10s 会让"模型首次加载"永远超时。
+
+**预算不是拍脑袋定的**（本轮实测，D: 盘恢复后）：
+
+| 调用点 | 实测耗时 | 预算 | 余量 |
+|---|---|---|---|
+| BM25 索引加载（135 条 / 38KB JSON） | **4.08s** | 15s | 3.7× |
+| Milvus 向量检索（faqs，20 条） | <1s | 10s | >10× |
+| Neo4j 邻居批量查询 | 亚秒级 | 10s | >10× |
+| bge-m3 冷加载 | ~20s | 120s | 6× |
+
+#### 缺陷 3：E2E 隔离后端的日志此前根本拿不到
+
+E2E 后端的 stdout/stderr 之前只进 globalSetup 的内存变量，且**仅在健康检查
+失败时**才打印 —— 失败现场拿不到后端自己的说法（本轮排查绕了远路）。
+现落盘到 `frontend/e2e/.backend.log`（globalSetup 写、每轮清空；
+globalTeardown 在日志含 ERROR/CRITICAL/Traceback 时打印尾部 80 行）。
+
+#### 缺陷 4：概览大盘的图谱统计**恒为 0**（`.fetchall()` 用在了 neo4j 上）
+
+**症状**：概览页"图谱统计"面板永远显示节点数 0、关系数 0、label 列表空 ——
+看上去就是"图谱是空的"，而图谱里其实有节点。
+
+**根因**：`app/api/dashboard.py` 调 `session.run(...).fetchall()`。
+`.fetchall()` 是 **sqlite3** 的 API —— neo4j 驱动的 `Result` 根本没有这个方法
+（实测 neo4j 5.28.6：public methods = closed/consume/data/fetch/graph/keys/
+peek/single/to_df/to_eager_result/value/values）。
+于是 AttributeError → 被看门狗吞掉 → 降级成
+`{"node_count": 0, "relation_count": 0, "graph_labels": []}` → 面板显示"空图谱"。
+
+⭐ **它为什么躲过了测试**：`tests/test_dashboard_watchdog.py` 的假 session
+**恰好实现了 `fetchall()`** —— 替身比生产宽容，于是既有测试全绿。
+这是本项目**第三次**栽在同一条缝上（entity_linker / extensions / dashboard）。
+
+**修复**：
+
+- `dashboard.py`：`session.run(...).data()`（返回 list[dict]，`r["label"]` 直接可用）
+- `test_dashboard_watchdog.py`：假件**删掉** `fetchall()`、补上 `data()`，
+  让它与真实驱动的 API 面一致 —— 于是既有的
+  `test_normal_result_passes_through_untouched` **从假绿变成真守卫**
+  （变异验证：改回 `.fetchall()` → 该用例变红）
+- 新增 `backend/tests/test_driver_api_contract.py`：
+  - **AST 守卫**：全 `app/` 扫描，禁止 `session.run(...).fetchall()/fetchone()/fetchmany()`
+  - **替身守卫**：假 Result 不得多出真实驱动没有的方法
+  - **行为守卫**：图谱统计不得被静默降级成全 0
+- `frontend/e2e/dashboard.spec.ts` 新增**跨接口交叉核对**用例：
+  原有"KPI 数字与后端接口返回一致"是**一致性**断言 —— 界面与接口**一起**说 0
+  时它照样绿。新用例与 `/api/graph`（**另一条独立代码路径**）核对：
+  图谱接口说有节点，大盘就不许说 0。
+
+**真 Neo4j 实证**（D: 盘恢复后直连容器）：
+
+```
+{"node_count": 222, "relation_count": 12,
+ "graph_labels": [{"label":"FAQ","count":116}, {"label":"ErrorCode","count":30},
+                  {"label":"Product","count":30}, {"label":"Tool","count":8},
+                  {"label":"Feature","count":4}, {"label":"Department","count":3},
+                  {"label":"Restriction","count":2}, {"label":"PricePlan","count":2}]}
+```
+
+#### 缺陷 5：全新库上名册的忙闲是**崩出来的**，不是算出来的
+
+**症状**：`/api/employees` 在全新库上把任务统计降级成"全员 idle"，
+并每次轮询刷一条 warning（实测一次 E2E 刷了 **78** 条）。
+
+**根因**：名册端点是**读**接口，不建任何东西；而任务表要等"第一次建任务"
+才被 `ensure_schema()` 建出来。于是：
+
+```
+employee_task_stats() → OperationalError: no such table: tasks
+  → 调用方 except → 静默降级成 "全员 idle"
+```
+
+后果是"全员 idle"既可能是**算出来的**（真的没人忙）也可能是**崩出来的**，
+界面上两者完全一样 —— 又一次"降级把故障伪装成正常"。
+
+**修复**：`repo.employee_task_stats()` 自己先 `ensure_schema()`（幂等）。
+先例是 `queue.py` 的巡检入口，注释写着同一句话
+（"独立可调用: 巡检常被调度器直接调, 不该要求调用方先建表"）。
+
+**守卫**：`tests/test_employees_roster_fields.py::TestFreshDatabaseRoster`（2 条）——
+全新库上名册**不得**产生"汇总任务统计失败"的 warning；repo 层直接调用也必须自建表。
+
+#### 守卫
+
+新增 `backend/tests/test_retrieval_content_integrity.py`（**13 条**）。
+
+⭐ Milvus 替身**只回 `output_fields` 点名的列** —— 替身比生产更宽容就是假绿。
+既有的 `tests/test_entity_linker_degradation.py` 正是栽在这里：它的替身直接返回
+`"documents": [["支付网关"]]`，比生产宽容，于是它一直绿 —— 而生产在
+`output_fields` 缺失时拿到的 `documents` 是**空串**。
+本轮新增的实体链接用例改用**真实 search 语义**（真 `ChromaStore` + 忠实
+Milvus 替身）钉死这条链路。
+
+#### 验证
+
+- 新守卫 `tests/test_retrieval_content_integrity.py`：**13 通过 / 0 失败**
+- 新守卫 `tests/test_driver_api_contract.py`：**5 通过 / 0 失败**
+  （真实驱动 API 面 2 条 + AST 守卫 1 条 + 替身守卫 1 条 + 行为守卫 1 条）
+- 名册全新库守卫 `test_employees_roster_fields.py::TestFreshDatabaseRoster`：**2 条**
+- 检索相关回归（12 文件：新守卫 + graph_rag 四件套 + chroma_store 两件套 +
+  recall_scope_policy + retrieval + hybrid + entity_linker + milvus_flush）：
+  **111 通过 / 0 失败**（66.3s）
+- 更大一组既有检索测试（8 文件）：**81 通过 / 0 失败**（69.7s）
+- `ruff check`（4 个产品文件 + 7 个测试文件）：**All checks passed**
+  （6 个本会话新增的测试文件 I001 一并修掉）
+- ⭐ **真 Milvus 实证**（D: 盘恢复后，探针 `vrstaff_probe_content.py`）：
+  修复前 `documents` 全是空串；修复后返回真实正文
+  （`content_len=117/125/121`，元数据 `category/question/tags/priority/is_public` 齐全），
+  向量路 20 条**全部有正文**、`failed=False`
+- ⭐ **真 Neo4j 实证**（直连容器跑 `_neo4j_stats()`）：
+  修复前恒为 `node_count=0 / graph_labels=[]`；修复后
+  `node_count=222 / relation_count=12 / 8 个 label`（FAQ 116 / ErrorCode 30 / Product 30 …）
+- **变异验证（守卫必须能红，两处都做）**：
+  - **M1** 删掉 `collection.search` 的 `output_fields` →
+    **5 红 / 8 绿**（向量路 4 条 + 实体链接 1 条）
+  - **M2** 还原"存活"判定为 `if lst` 并删掉"正文全空"故障块 →
+    **2 红 / 11 绿**（两条故障判定守卫）
+  - ⭐ **M3** 把 dashboard 的 `.data()` 改回 `.fetchall()` →
+    **3 红**（AST 守卫 + 新行为守卫 + 修正后的既有 `test_normal_result_passes_through_untouched`）
+  - ⭐ **M4** 删掉 `repo.employee_task_stats()` 里的 `ensure_schema()` →
+    **2 红**（两条全新库守卫；报错原文 `OperationalError: no such table: tasks`）
+  - ⭐ **M5**（**浏览器层**）把 dashboard 的 `.data()` 改回 `.fetchall()` →
+    `dashboard.spec.ts` **1 红 / 4 绿**，红的那条正是新增的
+    「图谱节点数是真值」用例（`Received: 0`）
+  - 五处变异**均已回滚**（已确认无残留 `MUTATION` 标记）
+  - ⭐ **M1 还做了"内存内还原"的对照组**：不写任何文件，只把那一行换回去
+    → **13 条全绿**。因果关系闭合（"守卫会红"且"红的原因正是这处变异"）
+  - ⭐ **M2 顺带暴露了一个覆盖缺口**：既有的
+    `tests/test_graph_rag_degradation.py`（10 条）在 M2 下**依然全绿** ——
+    它从来没覆盖"召回到但正文全空"这个判据。新守卫补的正是这一格
+  - 两处变异**均已回滚**（已确认无残留 `MUTATION` 标记，且 `output_fields` /
+    `_usable_items` / `_blank_content_paths` 都在位）
+- 前端：vitest **35 文件 / 301 测试全通过**；`npx tsc --noEmit` **exit 0**
+- 浏览器 E2E 全量（离线档 `E2E_RETRIEVAL=0`）：**42 通过 / 8 跳过 / 0 失败**（2.7m）
+  （套件共 50 条；42 = 50 − 8 条检索组）
+- 浏览器 E2E 检索档（`E2E_RETRIEVAL=1`，chat + docs + taskflow）：**9 通过 / 0 失败**（4.6m）
+- 后端最终回归（11 个大块 + 4 个新增/改动守卫文件）：**670 通过 / 0 失败**（3m03s）
+  ⭐ **收口时补跑全量 `pytest tests/`：2207 通过 / 5 跳过 / 0 失败**（11m06s，收集数 2212）——
+  上面的 670 是**子集**（11 个大块 + 4 个守卫文件），不是全量，别当成全量数字引用
+- `ruff check app/` + 本次 4 个测试文件：**All checks passed**
+
+#### 待决策发现（已核实，本轮**未改**）
+
+- **`entities` 集合没有任何写入方。** 全仓 `add_documents()` 只写了
+  `faqs`（seed）/ `documents`（导入）/ `diagnostic_memory`（诊断记忆）三个集合。
+  而 `entity_linker.link_entity()` 的步骤 1 是"在向量库里找语义最相似的实体"
+  —— 那个集合**永远是空的** → 向量那一步恒"无命中" → 实体链接一直走
+  **Neo4j 模糊搜索降级**（`search_entities`）。
+  后果：功能上是好的（能链接上），但**注释与文档宣称的那条向量路径从未生效**。
+  要不要在 `seed_data.py` 里把图谱实体也灌进 Milvus（多一路向量召回），
+  还是把那步向量检索删掉（少一次无谓查询）—— 是**产品取舍**，不该单方面定。
+- **读路径带写副作用。** `entity_linker` 每次 `search("entities")` 都会经
+  `_get_or_create_collection` **建出一个空集合 + 建 HNSW 索引 + load**
+  （`has_collection` 为假时直接创建）。多一次索引构建不说，
+  集合"存在却永远为空"这件事在排障时极易被误读成"数据丢了"。
+  要不要给 `ChromaStore` 加一条"只查不建"的只读入口，是**接口设计决策**。
+- ⭐ **"空 permitted 是否仍显示种子图谱"——本轮拿到直接证据**（第 4 轮遗留待决策 ③）：
+  `kg/queries.get_graph_for_visualization` 的 docstring 写着
+  "内置种子数据 (Product/Feature/ErrorCode 等) **始终可见**"，但函数**开头**是
+  `if permitted_doc_ids is not None and not permitted_doc_ids: return 空图` ——
+  **短路发生在查询之前**，那条"始终可见"根本没机会生效。
+  实测（E2E 隔离后端，admin 无任何文档权限）：`/api/graph` 返回
+  `node_count=0 / edge_count=0`，而同一时刻真实 Neo4j 里有 **193 个非 Document
+  节点**（FAQ 116 / ErrorCode 30 / Product 30 / Tool 8 / Feature 4 / Department 3 …）。
+  ⚠️ 也就是说：**零权限用户看不到任何种子图谱**，与 docstring 承诺相反。
+  这不是"顺带发现的"——它直接决定了零权限用户的图谱页长什么样，
+  该怎么定（空图 / 只给种子图谱 / 另开一条只读种子视图）是**产品决策**，本轮未改。
+
+#### ⭐ 第五路召回（扩展源）本轮拿到硬证据：它对内置 demo server **结构性不可用**
+
+第 4 轮记的"待决策 ④（第五路是否跳过内置业务型 MCP server）"当时只有耗时估算
+（6 个 server 串行 ≈19s/次检索）。本轮 E2E 拿到了**原因**，性质完全不同：
+
+```
+[graph_rag] 扩展源 hr_server 召回失败: RuntimeError: MCP 工具 search 执行失败: Unknown tool: search
+[graph_rag] 扩展源 finance_server 召回失败: … Unknown tool: search
+[graph_rag] 扩展源 sales_server 召回失败: … Unknown tool: search
+[graph_rag] 扩展源 ops_server 召回失败: … Unknown tool: search
+[graph_rag] 扩展源 workspace_server 召回失败: … Unknown tool: search
+[graph_rag] 扩展源 shell_server 召回失败: … Unknown tool: search
+[graph_rag] 召回路径 3/5 路无结果: 故障=['extension'] 正常无命中=['graph', 'weknora'] 存活=['vector', 'bm25']
+```
+
+根因：`search_mcp()` 用 `config.get('tool_name', 'search')` 取工具名，而
+`BUILTIN_MCP_SERVERS` 落库时的 config **没有 `tool_name` 字段** → 默认取
+`'search'`；而这些 demo server 暴露的是
+`query_employee_profile` / `create_onboarding_ticket` / `request_system_permission`
+这类**行动**工具，**根本没有 `search`**。
+
+所以结论从"慢"变成"**成功率恒为 0**"：每次检索都要起 6 个子进程、跑 6 次
+必然失败的工具调用（约 19s），换回 0 条结果 + 每次降级汇总里一条常驻的
+`故障=['extension']`。⚠️ 顺带说明：这条 `故障` 恰恰说明**新加的故障/无命中
+区分是对的** —— 它没有把"扩展源坏了"说成"正常无命中"。
+
+还要注意**类别错配**：这些 server 的 config 里带 `employee_id` / `risk`，
+AGENTS.md 明写"仅供 employee 调用"—— 它们是**员工能力（行动源）**，
+本就不该作为**知识源**参与 RRF 融合。员工侧的调用走
+`make_server_executor(config)`（ActionBus 口径），与检索侧是两条路。
+
+**建议（待用户拍板，本轮未改）**：检索侧跳过"不暴露检索工具"的源。两种粒度：
+
+- **按能力**（更通用）：用已存在的 `list_mcp_tools` 发现工具清单，
+  配置的 `tool_name` 不在其中 → 该源**不是检索源** → 跳过，
+  并**一次性**记为配置问题（不是每次检索一条故障）。顺带也修了
+  "用户加了个 server 但 `tool_name` 写错"这一类。
+- **按类别**（更省事，直接落地待决策 ④ 的 A 案）：检索侧跳过
+  `config.employee_id` 非空的 MCP 源 —— 即"已绑给员工当能力的源不是知识源"。
+
+两案都需要先确认 `tool_name` 的默认值语义（`'search'` 这个默认本身是否该改），
+所以**不擅自改**。
+
+#### ⭐ 端到端确认：那条失败的浏览器用例现在过了
+
+D: 盘在傍晚恢复后重跑**检索档**（`E2E_RETRIEVAL=1`）：
+
+```
+npx playwright test chat.spec.ts docs.spec.ts taskflow.spec.ts --reporter=list
+→ 9 passed (5.2m)
+```
+
+- `chat.spec.ts` 的首轮问答**从失败变通过** —— 修复前它收到的是
+  「抱歉，我目前的知识库中没有找到相关系统文档」+ 转人工
+- `docs.spec.ts` 4/4、`taskflow.spec.ts` 1/1 仍然通过（审批闭环没有回归）
+- 后端日志里五路汇总变成 `存活=['vector', 'bm25']` ——
+  **修复前是 `存活=['vector']` 但它一条都没贡献**（"存活"在撒谎）
+
+#### 仍需人工处理 / 尚未验证
+
+- **D: 盘健康是间歇性的**（本轮坏→好→又坏过一次）。检索档与后端全量
+  pytest 仍会在它坏时被 Milvus gRPC 读**无限期**阻塞。**建议把
+  `D:\vrstaff-data` 迁到 C: 或换线/换口**，否则这套回归长期不稳。
+- **后端全量 `pytest tests/`** 本轮没跑完（D: 盘在过程中又坏过一次）。
+  上一轮基线 2156 passed / 5 skipped / 0 failed；本轮受影响的检索块
+  已单独跑通（见上）。
+- **"删掉内置 demo server 的检索注册"** 待用户拍板（见上"待决策发现"），
+  本轮**未改**。
+
 ### §11.2 业务 agent 目录全面补完（2026-10-13）
 
 AGENTS.md §11.2 长期教导"`(x.get(k) or {})` 才是 `x.get(k, {})` 的正确写法"，
@@ -1141,3 +2199,293 @@ bge-m3 向量化 + LLM 实体抽取 + BM25 全量重建)。7 条整档 ≈ 40+ �
 据此判"关键词路坏了"。真因是 rank_bm25 在单文档下 IDF 让所有词权重相同、
 恒 0 命中 —— **库的固有行为, 不是缺陷**。改用真实索引(116 条)后通过。
 教训: 用合成数据验证真实组件, 可能落在组件盲区并给出与生产相反的结论。
+
+### 收口: 口径对齐 + 卫生清理 + 最终权威数字（2026-10-20）
+
+第 6 轮（检索层）修完 5 个缺陷后做收口核验, 逐条对照上一轮评审提出的
+"证据缺口"重新取证, 补掉两处**文档与实物不符**。
+
+#### 口径修正: 数字必须是权威值, 不是"当时那轮跑出来的数"
+
+三处数字对不上, 根因是**引用了子集的结果当全量**:
+
+| 位置 | 原写法 | 权威值 | 依据 |
+|---|---|---|---|
+| `README.md` | 后端 2080 条(L0 1803 + 教学 277) | **2212 条**(L0 1993 + 教学 219) | `pytest tests/ --collect-only` = 2212 |
+| `README.md` | 前端 281 条 | **301 条** | `vitest run` = 35 文件 / 301 测试 |
+| `CHANGELOG.md` | 后端最终回归 670 通过 | 670 是**子集**; 全量 **2207 通过 / 5 跳过** | `pytest tests/` 全跑 |
+
+⚠️ **教学数从 277 降到 219 不是"少写了"** —— 按 `tests/learn_l1..l5/` 目录
+实测切分是 27+24+45+30+93 = 219, 其余 1993 计入 L0 工业基线。
+旧数字的切分口径已不可复现, 所以**弃用旧值而不是修补它**。
+
+⭐ **套件总数与分档结果必须分开写**: `npx playwright test --list` 给出
+`Total: 50 tests in 10 files`; 离线档 `E2E_RETRIEVAL=0` 是 **42 通过 + 8 跳过**
+(8 条是检索组)。只报"通过数"会被读成"套件只有 42 条"—— 本项目已经吃过一次这个亏。
+
+#### 卫生清理: 两个残留文件进回收站
+
+- `frontend/probe-login.png`（142KB 调试截图残留）
+- `backend/scripts/dev/_probe_exit_test.py`（临时探针）
+
+⚠️ **可恢复删除通道本机一度"不可用"**, 报错是 `mavis-trash is not callable` ——
+看着像"本机没这个能力", 真因是 `bin/mavis-trash.cmd` 里的**安装路径被 mojibake 破坏**
+(中文用户名的 UTF-8 字节被按 GBK 解读, `王海彬` → `鐜嬫捣褰琝`),
+于是 exe 路径不存在。`mavis-trash.js` 本体完好, 直接用正确路径调它即可
+(仍走 `SendToRecycleBin` = **进回收站, 可恢复**, 不是永久删除)。
+
+⭐ 另一个坑: **Electron 是 GUI 子系统 → PowerShell 的 `&` 不等它**。
+调完立刻 `Test-Path` 仍显示"文件还在", 实则后台已回收 —— 差点误判成"删除失败"
+再去试别的路径。核验用 `Shell.Application` → `NameSpace(0xA).Items()`。
+
+#### 最终权威数字（当前代码状态, 逐条跑出来的）
+
+- 后端全量 `pytest tests/`：**2207 通过 / 5 跳过 / 0 失败**（11m06s, 收集数 2212）
+- 后端守卫 + 检索/动作/任务回归子集：**314 通过 / 0 失败**（2m25s）
+- `ruff check app/` + 本轮 5 个测试文件：**All checks passed**
+- 前端 `vitest run`：**35 文件 / 301 测试全通过**；`tsc --noEmit` **exit 0**
+- 浏览器 E2E 离线档：**42 通过 / 8 跳过 / 0 失败**（2.3m, 套件共 50 条）
+- 浏览器 E2E 检索档：**9 通过 / 0 失败**（3.8m, 收口时复跑）
+
+### 浏览器级回归第 7 轮：把第 6 轮留下的 4 项待决策全部落地（2026-10-20）
+
+第 6 轮末尾留下 4 个**产品取舍**（仓库证据答不了，属于偏好/边界判断），
+已逐条与用户确认后落地。本轮同时**测出 3 个新事实**，其中 1 个改变了实现方案。
+
+---
+
+#### 决策 1 → 第五路召回按**能力探测**走，不再无差别调 `search`
+
+**原状**：第五路（扩展源）对**每个** MCP server 都按 `tool_name='search'` 去调。
+而内置的 6 个业务型 server 提供的是 `query_employee_profile` /
+`submit_reimbursement` / `bash` 这类**行动**工具，根本没有 `search`：
+
+- 每次检索白跑 6 个子进程，命中率恒 0；
+- ⭐ 更糟：异常被上层当成"扩展源故障" → **第五路每次都被标记为故障**，
+  降级汇总里恒写着"扩展源挂了" —— 可它不是挂了，是**它本来就不是检索源**。
+
+**⭐ 先测再优化（这轮最值钱的一条实测）**：
+`tools/list ≈ 1.2s/server`，"直接调一个不存在的工具"也 `≈ 1.2s/server` ——
+**两者几乎一样**。也就是说成本全在"**拉起子进程**"这一层，不在失败的工具调用上。
+所以"在同一个 session 里先 list 再 call"**根本省不了时间**，只有**缓存**能省。
+（差点按"同 session 探测"的思路去改 —— 那是个看起来更优雅、实际零收益的方案。）
+
+**实现**：
+- `mcp_client.is_retrieval_tool()`：通用判据 = 工具名/描述带检索语义
+  **且** 入参里有一个**自由文本查询参数**。
+  ⭐ 第二条不能省：只看名字会把 `query_employee_profile(name)` /
+  `query_kpi(month)` 这类**业务参数化查询**误判成检索工具 —— 它们要的是一个
+  姓名/月份，不是一段自然语言问题，调过去必然参数不匹配，**能力探测反而制造了
+  新的失败**。实测 6 个内置 server 全带 query 字样，却没有一个是检索源。
+- `mcp_client.list_mcp_tools_cached()`：工具列表按**连接参数指纹**缓存
+  （`MCP_TOOL_DISCOVERY_TTL`，默认 300s），由"注册中心发现"与"第五路能力探测"
+  **共享同一份** —— 一次发现，两处用。
+- `extensions._resolve_retrieval_tool()`：**没有检索能力 → 返回空结果，不抛异常**
+  （抛了会被上层记成故障，那是**谎报**）。显式配了 `tool_name` 就以它为准，
+  但**配错必须看得见**，不能静默回退到别的工具。
+- 顺带修掉 **WeKnora 被第 3 路和第 5 路重复查两次**（扩展表里那条内置 weknora 行
+  是 `enabled=1`）→ 第 5 路现在跳过 weknora。
+- 顺带修掉 `dispatch_query` 的 `ext.type` 写法（dict 形态的 ext 会 AttributeError）。
+
+**实测效果**：6 个内置 server 从"每次 1.8~3s + 报错"变成"跳过"，
+**第二轮召回 13.17s → 0.03s**（缓存生效）。
+
+---
+
+#### 决策 2 → 删掉实体链接里那条**恒无命中**的向量检索
+
+`entity_linker.link_entity` 的"第 1 步"是在 Milvus 的 `entities` 集合做向量检索。
+但那个集合**从来没有写入方**（全仓 `add_documents()` 只写 `faqs` / `documents` /
+`diagnostic_memory`）→ 那一步恒"无命中" → 实体链接一直走的是 Neo4j 模糊搜索，
+而**注释与文档都在描述一条从未生效的路径**。
+
+代价是实打实的：每次实体链接多一次 Milvus 查询，外加一次**空集合的 HNSW 索引构建**
+（`ChromaStore._get_or_create_collection` 会把那个空集合真的建出来）——
+而"集合存在却永远为空"在排障时极易被误读成"数据丢了"。
+
+删掉它（**行为不变**：本来就没生效过），并连带删掉 `threshold` 参数：
+它唯一的用途是给向量相似度设门槛，**留着一个被忽略的参数比删掉更糟** ——
+调用方会以为"0.85 还在生效"，而它已经空转。
+
+---
+
+#### 决策 3 → 零权限用户**只隐藏用户文档**，种子图谱始终可见
+
+`get_graph_for_visualization(permitted_doc_ids=[])` 此前是"查询前短路返回空图"，
+与同函数 docstring 承诺的"内置种子数据始终可见"**自相矛盾**。
+
+**真 Neo4j 实证**（本机）：
+
+| | node_count | edge_count | Document 节点 |
+|---|---|---|---|
+| 零权限用户（`permitted=[]`） | **195** | 12 | **0** |
+| admin 路径（`permitted=None`） | 224 | 12 | 29 |
+
+差值正好是那 29 个 Document 节点 —— **P0-05 的安全不变量没松**，
+被改掉的只是"顺带把种子图谱也藏了"这件事。
+
+⭐ **顺带堵上一个旁路**：原实现对 dst（边的另一端）只做存在性查询
+（注释写着"不允许旁路"，实现却是"trust src 已过滤"）。零权限时尤其明显：
+src 是种子节点、dst 是用户文档的 Document 节点 → 无权文档的名字会从边的另一端
+挂出来。现在 src/dst **共用** `kg/queries._visibility_clause()` 一处生成的谓词。
+
+`get_node_detail` 的短路也删掉（逐节点判定本来就够用），否则图谱页显示种子节点、
+点开却是 404 —— **看得见却点不开**。
+
+---
+
+#### 决策 4 → `team_id` 的**引用完整性**闭合
+
+`users.team_id` 有外键语义，但库里**没有真的建外键约束**（SQLite 建了也没人开
+`PRAGMA foreign_keys`）。没有约束 + 没有校验 → 悬空引用成立：
+编辑弹窗的团队选择器显示裸 id，用户保存时还把它原样写回。
+
+两条防线：
+- **写之前校验**：`update_user` / `create_user` 写 `team_id` 前确认目标团队存在，
+  不存在回 **400**（被操作的用户**存在**，有问题的是请求体里引用的那个团队）。
+  只堵更新不堵创建，悬空引用照样能从"新建用户"这条路建出来 → 两处都堵。
+- **删之前解引用**：`delete_team` 只挡 active 成员；已禁用成员不在挡的范围内，
+  它们的 `team_id` 会指向一个即将被删掉的团队 → 删之前先置空（同一事务）。
+- `delete_team` 对不存在的团队回 404（否则"删了个不存在的"与"删成功了"完全一样）。
+
+---
+
+#### 本轮新增的守卫
+
+- `backend/tests/test_mcp_retrieval_capability.py`（**22 条**）—— 含**真实 stdio
+  子进程**跑的"6 个内置 server 一个都不是检索源"（用真实 server 的真实
+  `input_schema`，不自己编一份生产数据）
+- `backend/tests/test_entity_linker_degradation.py`（重写，**12 条**）——
+  从"向量库挂了要降级"改成"**根本不再碰向量库**"
+- `backend/tests/test_admin_user_update_semantics.py`（9 → **16 条**）
+- `backend/tests/test_graph_permission_bypass.py`（改写 2 条 + 新增 1 条）
+- `backend/tests/test_kg_queries.py`（改写 1 条）
+- `backend/tests/test_retrieval_content_integrity.py`（1 条改为反向守卫）
+- `frontend/e2e/graph.spec.ts`（新增「零权限用户看到的是种子图谱, 不是空白页」，
+  并**删掉**"上传空文档造前置条件"那套 hack —— 种子图谱一直都在）
+
+#### 变异验证（5 处，全部能红、全部回滚）
+
+| | 变异内容 | 期望变红的守卫 |
+|---|---|---|
+| M1 | 去掉 `dispatch_query` 的能力探测 | 3 条 |
+| M2 | 把实体链接的向量那步加回来 | 3 条 |
+| M3 | 把图谱的空 permitted 短路加回来 | 2 条 |
+| M4 | `delete_team` 不解引用已禁用成员 | 2 条 |
+| M5 | `update_user` 不校验 `team_id` 存在 | 1 条 |
+
+⭐ **变异验证本身也查出了两条"假守卫"**（第一轮跑出来 M1 只红了 1 条、M2 红了 1 条，
+其余"通过"其实是守卫**打不到**）：
+
+- M1 的 `-k` 过滤串写错了（`skips_non_retrieval` 与实际类名 `SkipsNonRetrievalServers`
+  不匹配）→ 24 条里只选中 1 条。**过滤串写错 = 以为验过了，其实没验。**
+- M2 的行为守卫 patch 错了目标：`entity_linker` 用的是
+  `from app.retrieval.chroma_store import get_chroma_store` —— 那个名字在**导入时**
+  就被复制到 entity_linker 自己的命名空间了，再 patch 源模块属性**打不到它**。
+  改成 `monkeypatch.setattr(el, "get_chroma_store", ..., raising=False)`
+  （patch **entity_linker 自己的那个名字**）后，这条守卫才真正长出牙齿。
+  ⭐ 与 AGENTS.md §11.2 同源：`dict.get` 的默认值拦不住 `None`，**绑定的时机**同样会
+  让你的 monkeypatch 落空。
+
+#### 最终验证数字（当前代码状态，逐条跑出来的）
+
+- 后端全量 `pytest tests/`：**2243 通过 / 5 跳过 / 0 失败**（27m34s）
+  （第 6 轮是 2207 —— 差的 36 条是本轮新增守卫）
+- 后端受影响面回归（retrieval/actions/tasks/agents/graph/kg/admin 等 24 个文件）：**624 通过 / 0 失败**（4m07s）
+- `ruff check app/` + 本轮 7 个测试文件：**All checks passed**（首跑报 3 处 import 顺序，已 `--fix`）
+- 前端 `vitest run`：**35 文件 / 301 测试全通过**；`tsc --noEmit` **exit 0**
+- 浏览器 E2E 离线档：**43 通过 / 8 跳过 / 0 失败**（3.2m，套件共 **51** 条；
+  43 + 8 = 51 —— 第 7 轮新增 1 条 graph 用例，套件从 50 条长到 51 条）
+- ⚠️ 浏览器 E2E 检索档：**本轮未重跑** —— Milvus 处于崩溃-重启循环。
+  ⭐ **取证（本轮最硬的一条环境证据）**：连续 48 秒采样 `docker inspect`，
+  `RestartCount` 从 **117 涨到 121** → **每 ~13 秒崩溃重启一次**：
+
+      [17:18:30] running   restarts=117  port19530=True
+      [17:18:38] running   restarts=118  port19530=True
+      [17:18:46] running   restarts=119  port19530=True
+      [17:18:56] restarting restarts=120  port19530=True
+      [17:19:04] running   restarts=120  port19530=True
+      [17:19:12] running   restarts=121  port19530=True
+
+  ⭐ **端口一直"通"是个陷阱**：`Test-NetConnection :19530` 全程 True ——
+  因为容器总有一半时间处在"刚起来"的窗口里。但**任何长于 13 秒的操作必然撞上崩溃**：
+  读 bge-m3 权重（2.27GB）单冷加载就要 ~20s > 13s 存活窗口 →
+  预检读不出权重 → 检索组 8 条被 skip。
+  **这不是"重试几次能过去"的问题，是存活窗口比任务还短。**
+  （`docker logs` 尾部是 Go runtime 的 goroutine dump；`docker-compose.yml` 自己的注释
+  就写着 Milvus 在 Windows bind mount 上会无限重启循环 —— 本机 D: 是外接 USB 盘。）
+  参照值为**第 6 轮收口时**的 **9 通过 / 0 失败**（3.8m）。
+  ⭐ **不要把上一轮的数字记成这一轮的**：那正是"用旧证据冒充新证据"。
+- 真服务实证：
+  - **Milvus**：向量路 20 条**全部有正文**
+    （⚠️ 这是**第 6 轮**跑出来的 —— 本轮 Milvus 在崩溃循环，这条没法重跑；
+    本轮未改动向量路，但数字的来源必须写清楚）
+  - **Neo4j 图谱**：零权限用户 **195 节点 / 12 边 / Document=0**；
+    admin 路径 224 节点 / Document=29（差值正好是那 29 个 Document）
+  - **MCP 第五路**：能力探测前 6 个内置 server 各 1.8~3.0s 且全部报错；
+    探测后全部"跳过"，第二轮召回 **13.17s → 0.03s**
+
+#### ⚠️ 一场**环境故障**伪装成"我的改动打挂了 E2E"——以及怎么把它证明清楚
+
+全量离线档第一次跑出来 **7 failed**（graph.spec 6 条 + dashboard「图谱节点数是真值」1 条），
+耗时 9.7m（平时 2.5m）—— 症状极像"Q3 改了图谱权限，把图谱页打挂了"。
+
+**取证（不猜，靠对照）**：
+1. `docker ps` → **Milvus `Restarting (134)`**（134 = SIGABRT，崩溃退出），
+   **Neo4j 2 分钟前刚重启**；`docker logs vrstaff-milvus` → `initChunkManager` panic 栈。
+2. E2E 后端日志 → `[graph_rag] faqs 集合检索失败（跳过）: MilvusException`；
+   同一时刻 `7474`/`19530` 端口连不上。
+3. `docker-compose.yml` 自己的注释就写着：Milvus 在 Windows bind mount 上会
+   **无限重启循环**（fsync 延迟敏感）。本机 D: 是外接 USB 盘。
+4. **对照组（决定性）**：容器恢复后**只复跑那 7 条**（+ 4 条 dashboard）→
+   **11 passed / 0 failed**（1.6m）。同一份代码、同一个环境，只有容器状态不同。
+
+结论：**7 条失败 100% 来自容器在 E2E 跑到一半时崩溃/重启**，与本轮改动无关。
+顺带证实了两件好事：Q3 的新行为在**真实浏览器**里成立
+（「零权限用户看到的是种子图谱, 不是空白页」通过），且真值断言
+「图谱节点数是真值」也通过。
+
+⭐ **教训**：E2E 整档跑挂时，先看**容器状态 + 后端日志**，再怀疑代码。
+"跑挂的用例正好是我刚改的那块"只是**相关性**，不是因果。
+`docker ps` 的一行 `Restarting (134)` 比读 300 行 traceback 快得多。
+
+#### ⚠️ 遗留发现（本机数据，不是产品缺陷；**本轮未擅自删**）
+本机 `extensions` 表有**历史脏数据**，是第五路"每轮报故障"的**另一半**原因
+（另一半是 6 个内置 MCP 盲调 `search`，本轮已修）：
+
+- **12 行**同名 `Test MCP`（config 只有 `endpoint`，**没有 `command`** → stdio 起不来）
+  + `E1` / `E3` 两行 `type=api` 但**没有 `url`** → 每次检索都抛
+  "MCP 工具发现失败 / API 模式需要 config.url"
+- 系统自己已经在报：`[extensions] name 唯一索引创建失败: 库中仍有 4 个同名扩展源
+  (如 E1, E3, Renamed)。读侧已去重, 功能正常; 清理重复行后可自动建立约束。`
+  —— 读侧去重兜住了（去重后 10 个参与检索，其中只有 1 个 "Test MCP"），
+  但那 1 个仍然坏着，第五路会**如实**把它报成故障（这是诚实行为，不是谎报）。
+- **处置建议（需人工操作）**：在「拓展管理」页删掉 `E1` / `E3` / `Test MCP` 这几行；
+  删完后 `name` 唯一索引会自动建上，重复提交不再追加行。
+  我**没有**代删 —— 那是用户库里的数据，删除应由使用者在界面上做。
+
+**回滚核验**：M1–M5 全部能红、全部回滚干净，全仓**无残留 `.bakmut` 文件、
+无 `MUTATION` 标记**。
+
+#### 仍需人工处理（**本机环境**，代码侧已尽；我不代做用户数据与环境变更）
+
+1. **Milvus 崩溃-重启循环**（阻塞 E2E 检索档的唯一原因）——
+   每 ~13 秒重启一次，存活窗口比"读 2.27GB 权重"还短。
+   根因是 D: 是**外接 USB 盘**（UASPStor 链路复位），而 Milvus 的数据卷就 bind mount 在
+   `D:/vrstaff-data` 上；`docker-compose.yml` 自己的注释也写着它在 Windows bind mount 上
+   会无限重启循环。
+   **建议**：把 `D:\vrstaff-data` 迁到 C:（或换线/换口/换硬盘）。
+   迁完 Milvus 稳定后，**补跑检索档**拿本轮的真数字：
+
+   ```powershell
+   cd C:\codePlace\VRstaff\frontend
+   $env:E2E_BACKEND_PORT="18999"; $env:E2E_RETRIEVAL="1"
+   npx playwright test chat.spec.ts docs.spec.ts taskflow.spec.ts --reporter=list
+   # 端口被占就换 18996（同时确保 13100 没有残留 vite）
+   ```
+
+2. **6 个杀不掉的僵尸进程**（其中一个占 18999）—— 需要**重启机器**才能清掉。
+
+3. **`extensions` 表历史脏数据**（`E1` / `E3` / 12 行 `Test MCP`）——
+   在「拓展管理」页删掉即可；删完后 `name` 唯一索引会自动建上。
+   ⭐ 属用户库数据，**本轮未代删**。
