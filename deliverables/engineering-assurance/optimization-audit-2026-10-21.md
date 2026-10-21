@@ -851,9 +851,49 @@ stdlib root logger 没有 handler 时，INFO/DEBUG **直接消失**（只有 WAR
 
 | 项 | 结果 |
 |----|------|
-| 新增守卫 | `test_logging_wiring_guard.py` 11 条 + `test_llm_usage_switch_guard.py` 19 条 + `test_node_span_dedup_guard.py` 6 条 = **36 条全绿** |
+| 新增守卫 | `test_logging_wiring_guard.py` 11 条 + `test_llm_usage_switch_guard.py` 20 条 + `test_node_span_dedup_guard.py` 6 条 = **37 条全绿** |
 | 手工变异验红 | B-1 2 轮 4 处、B-2 2 轮 6 处 → **对应守卫全部变红**，还原后复跑全绿 |
-| 变异清单锚点自检 | 62 条逐条"正则命中 + 替换后能编译" → **0 problems** |
-| ruff `app tests scripts` | All checks passed! |
-| 全量 pytest | 见 §12.7（变异全量复跑） |
+| 变异清单锚点自检 | 63 条逐条"正则命中 + 替换后能编译" → **0 problems** |
+| ruff `app tests scripts` | All checks passed!（**注**：另一会话在途的 office 新文件有 4 处 ruff 报错，**不属于**本轮改动） |
+| **后端全量 pytest** | **2590 passed / 5 skipped / 0 failed**（996.50 s = 16:36；基线 2554 → **+36**，正好等于本轮新增守卫数） |
+| **离线 E2E（真实 uvicorn 子进程 + 真实 HTTP）** | **39 passed**（非 fullstack 档），其中**聊天 SSE 5 条全过** → 新加的纯 ASGI 中间件**没有打断真流式** |
+| 变异验证全量复跑 | 见 §12.9 |
+
+⚠️ **E2E fullstack 档（7 条）在隔离环境里必然红**：它要 Docker + Milvus + Neo4j +
+本地 bge-m3 模型 + 已种子的 BM25 语料，而隔离副本（`VRSTAFF_DATA_DIR` 指向空目录）
+这些都没有 → 报"嵌入模型加载失败, 冷却中"与"bm25_index.pkl 不存在"。
+这是**环境缺失**，不是回归（同一套档需在主工作区 + 依赖就绪时才可跑）。
+
+### 12.9 变异验证全量复跑结果（63 条）
+
+在 **git worktree 隔离副本**（`C:\codePlace\vrstaff-verify`，checkout 到本轮 HEAD）
+里跑完整轮，主工作区完全不动（原因见 §12.8）。
+
+| 项 | 结果 |
+|----|------|
+| 行为变异条数 | **63**（本轮新增 10 条 + 修正 1 条锚点） |
+| 变异后**变红** | **63 / 63** ✅ |
+| 变异后**仍绿** | **0** |
+| 变异把文件改坏（收集期报错 = 假绿） | **0** |
+| 还原告警（工作区残留） | **0**（`git status` 干净） |
+| 脚本结论行 | `✅ 全部守卫都证明了自己能红 —— 把被它们守的行为破坏掉, 它们确实会红, 不是永远绿的摆设` |
+| 基线 | 绿（46 个守卫测试文件全通过） |
+
+其中本轮 10 条新变异**逐条变红**：
+
+```
+B-3 节点 span 不去重(嵌套链各写一行)
+B-1 setup_logging 不再接管 stdlib root logger
+B-1 lifespan 不再调用 _configure_logging
+B-1 日志不再注入 trace_id/run_id
+B-1 不注册请求级 trace 中间件
+B-2 usage 开关不接到客户端
+B-2 实例缓存键丢掉 usage 维度
+B-2 把 401/403 也当成'端点拒绝 usage'
+B-2 去掉 usage 也失败时仍然永久降级
+降级分支不落 llm span（被降级的那次调用在成本面板上消失）
+```
+
+⚠️ 工具自检仍点名两个**既有**守卫未登记（本轮未新增，故未补变异）：
+`tests/test_admin_user_update_semantics.py`、`tests/test_driver_api_contract.py`（报告不阻断）。
 
