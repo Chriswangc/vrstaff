@@ -384,10 +384,26 @@ def main() -> int:
             "chat_invoke 不落 span（计量出口自废 = 覆盖率归零）",
             # 摘掉"调用点自己写 span"这一步, LLM 级可观测就回到 0 ——
             # 而大盘与接口仍然正常返回 200, 没有任何报错。
+            # ⚠️⚠️ 必须锚死缩进(4 空格 = 主成功路径): B-2 接线之后, chat_invoke 里
+            #   有**两处**同名 `_record_llm_span(...)`(主路径 4 空格 / 降级分支 12 空格),
+            #   而 re.search 只命中**第一处** —— 变异到降级分支就成了**空操作**
+            #   (主路径照常写 span -> 守卫正确地保持绿 -> 被误读成"守卫失效")。
+            #   这不是守卫坏了, 是变异点选错了分支(与"定长 lookbehind 锁分支"同族)。
             BACKEND_ROOT / "app" / "utils" / "llm.py",
-            r"^(\s+)_record_llm_span\(node, llm, t0, status=\"ok\", messages=messages, response=response\)$",
+            r"^(    )_record_llm_span\(node, llm, t0, status=\"ok\", messages=messages, response=response\)$",
             r"\1pass  # 变异: 不再落 llm span",
             ["tests/observability/test_llm_span_coverage_guard.py"],
+        ),
+        (
+            "降级分支不落 llm span（被降级的那次调用在成本面板上消失）",
+            # B-2 的自验证降级分支自己也要落 span: 否则"端点拒绝 usage"的那一次
+            # 调用在成本面板上**整条不见** —— 而它恰恰是最需要被看见的一次
+            # (它标记着"本进程已永久切到估算口径")。
+            # ⚠️ 锚死 12 空格 = 降级分支那一处(主路径那一处由上一条变异负责)。
+            BACKEND_ROOT / "app" / "utils" / "llm.py",
+            r"^(            )_record_llm_span\(node, llm, t0, status=\"ok\", messages=messages, response=response\)$",
+            r"\1pass  # 变异: 降级路径不落 span",
+            ["tests/test_llm_usage_switch_guard.py"],
         ),
         (
             "熔断闸被摘掉（连续失败也不快速失败）",
