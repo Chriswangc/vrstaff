@@ -993,15 +993,22 @@ B-2 去掉 usage 也失败时仍然永久降级
 
 | 文件 | 断言数 | 守的是什么 |
 |------|--------|-----------|
-| `backend/tests/retrieval/test_context_index_numbering_guard.py` | 9 | 编号规则**只有一份**（graph_rag 必须**委托** context_index，函数体里不得再出现 `i+1`）；写侧产出的编号与 `citation.py` 读侧解析的编号一致 |
-| `backend/tests/test_sources_index_alignment_guard.py` | 12 | 每条来源带后端编号；**被引用的优先入选**；截断条数显式下发；跨节点不累加 |
-| `backend/tests/observability/test_citation_metrics_guard.py` | 7 | 真跑最小图断言 span meta 带引用计数；分母 0 → `None`；坏 meta 不让大盘失明 |
-| `backend/tests/observability/test_trace_retention_guard.py` | 7 | 默认开 + **独立于**任务调度器；只删超期行；days ≤ 0 拒绝执行 |
+| `backend/tests/retrieval/test_context_index_numbering_guard.py` | 10 | 编号规则**只有一份**（graph_rag 必须**委托** context_index，函数体里不得再出现 `i+1`）；写侧产出的编号与 `citation.py` 读侧解析的编号一致 |
+| `backend/tests/test_sources_index_alignment_guard.py` | 11 | 每条来源带后端编号；**被引用的优先入选**；截断条数显式下发；跨节点不累加 |
+| `backend/tests/observability/test_citation_metrics_guard.py` | 8 | 真跑最小图断言 span meta 带引用计数；分母 0 → `None`；坏 meta 不让大盘失明 |
+| `backend/tests/observability/test_trace_retention_guard.py` | 8 | 默认开 + **独立于**任务调度器；只删超期行；days ≤ 0 拒绝执行 |
 | `backend/tests/test_sse_run_id_guard.py` | 4 | `done` 带 run_id（挂起轮也带）；**三处 id 同号**（done 下发 == handler.run_id == trace 上下文） |
 | `frontend/tests/sourcesCitationIndex.test.ts` | 10 | 前端编号照搬后端（不许用数组下标）；`hidden` 搬进 store；截断要显式告知 |
 | `frontend/tests/traceRunEntry.test.tsx` | 11 | `done` 记 run_id；入口与抽屉真的接上；**没数据显示 "—" 不显示 0%** |
 
-合计 **后端 39 + 前端 21 = 60 条断言**。
+合计 **后端 41 + 前端 21 = 62 条断言**。
+
+> ⭐ 数字来源：**实跑收集数**，不是手数。
+> 后端用 `pytest --collect-only -q` 对这 5 个文件定点收集（实测 41 tests collected）；
+> 前端数 `it()`/`test()` 调用点。
+> 初稿里写的是「后端 39 / 合计 60」—— **手数会错**：写文档时按当时的印象记了分文件条数，
+> 而文件在提交前又增删过用例（`test_sources_index_alignment_guard.py` 实际是 11 条，不是 12）。
+> 交付物里的数字必须能被一条命令复现，否则下一个人没法判断它是不是还成立。
 
 ### 两条既有守卫被本轮改动撞到（改的是断言位置，不是意图）
 
@@ -1039,7 +1046,7 @@ B-2 去掉 usage 也失败时仍然永久降级
 
 | 项 | 结果 |
 |----|------|
-| 新增守卫 | 后端 5 文件 39 条 + 前端 2 文件 21 条 = **60 条全绿** |
+| 新增守卫 | 后端 5 文件 41 条 + 前端 2 文件 21 条 = **62 条全绿**（条数取实跑收集数，见 §13.5） |
 | **前端守卫手工变异验红** | 4 条（编号不映射 / hidden 不搬运 / done 不记 run_id / 没数据显示 0%）→ **全部变红**，按字节还原后全量 vitest 恢复绿 |
 | 变异清单锚点自检 | 77 条逐条"正则**唯一命中** + 替换后可编译 + 探针可见 + **非空操作**" → **0 problems** |
 | **前端全量 vitest** | **39 文件 / 368 测试全绿**（基线 367 → +1 = 本轮补的那条 TRANSIENT_RESET 键名守卫） |
