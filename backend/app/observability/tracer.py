@@ -389,6 +389,40 @@ def record_span(
         pass
 
 
+def purge_traces_older_than(days: int = 7, db_path: str | None = None) -> int:
+    """删除 N 天前的 trace 行, 返回删除行数。
+
+    ⭐ 2026-10-22 (B-4): agent_traces 是**纯增长表** —— 一次对话写十几行
+      (节点 + LLM + 工具), 而 /api/traces 的聚合还要按时间窗扫它。
+      没有保留期时, 库会随使用量线性膨胀, 且越旧的行越没人看。
+
+    ⚠️ days <= 0 一律拒绝执行: 0 天的语义是"删掉所有不是今天的数据",
+      而参数写错 (0 / 负数) 就会变成"清空整个可观测历史" —— 这类误删
+      不可逆, 所以在入口挡住, 而不是靠调用方自觉。
+    """
+    try:
+        days = int(days)
+    except (TypeError, ValueError):
+        return 0
+    if days <= 0:
+        return 0
+    try:
+        _ensure_table(db_path)
+        conn = sqlite3.connect(db_path or settings.SQLITE_PATH)
+        try:
+            cur = conn.execute(
+                "DELETE FROM agent_traces WHERE created_at < datetime('now', 'localtime', ?)",
+                (f"-{days} days",),
+            )
+            conn.commit()
+            return cur.rowcount or 0
+        finally:
+            conn.close()
+    except Exception:
+        # 清理失败不该影响服务 (返回 0 = 本轮没删东西)
+        return 0
+
+
 def query_recent_traces(limit: int = 50, db_path: str | None = None) -> list[dict]:
     """最近的 run 摘要 (每个 run_id 聚一行)"""
     try:
@@ -446,7 +480,9 @@ def aggregate_traces(days: int = 30, db_path: str | None = None) -> dict:
                        COALESCE(SUM(errors), 0) AS errors,
                        COALESCE(SUM(llm_calls), 0) AS llm_calls,
                        COALESCE(SUM(llm_exact), 0) AS llm_calls_exact,
-                       COALESCE(SUM(llm_estimated), 0) AS llm_calls_estimated
+                       COALESCE(SUM(llm_estimated), 0) AS llm_calls_estimated,
+                       COALESCE(SUM(citation_cited), 0) AS citation_cited,
+                       COALESCE(SUM(citation_unknown), 0) AS citation_unknown
                 FROM (
                     SELECT run_id,
                            SUM(CASE WHEN kind='node' THEN duration_ms ELSE 0 END) AS node_ms,
@@ -458,7 +494,19 @@ def aggregate_traces(days: int = 30, db_path: str | None = None) -> dict:
                            SUM(CASE WHEN kind='llm' AND token_source='usage' THEN 1 ELSE 0 END)
                                AS llm_exact,
                            SUM(CASE WHEN kind='llm' AND token_source='estimate' THEN 1 ELSE 0 END)
-                               AS llm_estimated
+                               AS llm_estimated,
+                           -- ⭐ B-5: 引用校验计数从 span meta 里取。
+                           --   ⚠️ json_valid 守卫: meta 是 TEXT, 理论上可能不是
+                           --   合法 JSON (手改过的库/未来别的写入方) —— 而
+                           --   json_extract 遇到非法 JSON 会**直接抛错**,
+                           --   于是整个聚合查询失败 → 大盘所有指标归零。
+                           --   一个坏行不该让整块大盘失明。
+                           COALESCE(SUM(CASE WHEN json_valid(meta)
+                               THEN COALESCE(json_extract(meta, '$.citation_cited'), 0)
+                               ELSE 0 END), 0) AS citation_cited,
+                           COALESCE(SUM(CASE WHEN json_valid(meta)
+                               THEN COALESCE(json_extract(meta, '$.citation_unknown'), 0)
+                               ELSE 0 END), 0) AS citation_unknown
                     FROM agent_traces
                     WHERE created_at >= datetime('now', 'localtime', ?)
                     GROUP BY run_id
@@ -466,6 +514,14 @@ def aggregate_traces(days: int = 30, db_path: str | None = None) -> dict:
                 """,
                 (f"-{days} days",),
             ).fetchone()
+            # ⭐ 引用合规率 / 幻觉引用率 (B-5)。
+            #   分母 = 合规引用 + 幻觉引用 (答案里总共引用了多少条)。
+            #   ⚠️ 分母为 0 时返回 **None 而不是 0** ——
+            #   "没有数据"与"0% 幻觉率"是两回事: 0% 是在断言"没有幻觉",
+            #   而没有数据是"还没测过"。混为一谈会让大盘给出虚假的安心。
+            citation_cited = row[9] or 0
+            citation_unknown = row[10] or 0
+            citation_total = citation_cited + citation_unknown
             return {
                 "runs": row[0] or 0,
                 "avg_node_ms": round(row[1] or 0, 1),
@@ -479,6 +535,16 @@ def aggregate_traces(days: int = 30, db_path: str | None = None) -> dict:
                 # ⭐ 成本块随 summary 一起给: 前端**不需要**再发一次请求,
                 #   而且两份数据来自同一次聚合 → 不会前后不一致。
                 "cost": cost_summary(row[3] or 0, row[4] or 0),
+                # ---- 引用质量 (B-5) ----
+                "citation_cited": citation_cited,
+                "citation_unknown": citation_unknown,
+                "citation_total": citation_total,
+                "citation_compliance_rate": (
+                    round(citation_cited / citation_total, 4) if citation_total else None
+                ),
+                "hallucination_citation_rate": (
+                    round(citation_unknown / citation_total, 4) if citation_total else None
+                ),
             }
         finally:
             conn.close()
@@ -486,7 +552,12 @@ def aggregate_traces(days: int = 30, db_path: str | None = None) -> dict:
         return {"runs": 0, "avg_node_ms": 0, "avg_llm_ms": 0,
                 "tokens_in": 0, "tokens_out": 0, "errors": 0,
                 "llm_calls": 0, "llm_calls_exact": 0, "llm_calls_estimated": 0,
-                "cost": cost_summary(0, 0)}
+                "cost": cost_summary(0, 0),
+                # ⚠️ 降级路径同样要带这两个字段 (值=None = 没数据),
+                #   否则前端会拿到 undefined 并显示成 NaN。
+                "citation_cited": 0, "citation_unknown": 0, "citation_total": 0,
+                "citation_compliance_rate": None,
+                "hallucination_citation_rate": None}
 
 
 def aggregate_llm_cost(days: int = 30, db_path: str | None = None) -> dict:
@@ -578,6 +649,47 @@ def aggregate_llm_cost(days: int = 30, db_path: str | None = None) -> dict:
     }
 
 
+def _citation_meta(outputs: Any) -> dict | None:
+    """从节点输出里提取**引用校验**的计数, 作为节点 span 的 meta。
+
+    ⭐ 为什么要落进 span (2026-10-22, B-5):
+      引用合规率 / 幻觉引用率是大盘指标, 而它们的原始证据只存在于
+      safety 节点的返回值里 (citations 侧车) —— 侧车不进 span 就等于
+      "算过了但谁都不知道": 下一轮想复算/追责时, 数据已经随状态一起没了。
+
+    ⭐ 三个计数的口径:
+      · citation_cited     —— 指向**真实证据**的引用数 (合规)
+      · citation_unknown   —— 指向**不存在**的证据的引用数 (幻觉)
+      · citation_available —— 上下文里可用的证据条数 (分母参照)
+    前两者相加 = 答案里总共引用了多少条。
+
+    ⚠️ 返回 None (而不是全 0) 表示"这个节点没有引用信息" ——
+      与"引用数为 0"是两回事, 聚合时不能把前者当成 0 计入分母。
+    """
+    if not isinstance(outputs, dict):
+        return None
+    entries = outputs.get("citations")
+    if not isinstance(entries, list):
+        return None
+    cited = 0
+    unknown = 0
+    available = 0
+    for e in entries:
+        if not isinstance(e, dict):
+            continue
+        if e.get("unknown"):
+            unknown += 1
+            continue
+        available += 1
+        if e.get("cited"):
+            cited += 1
+    return {
+        "citation_cited": cited,
+        "citation_unknown": unknown,
+        "citation_available": available,
+    }
+
+
 class TraceCallbackHandler(BaseCallbackHandler):
     """
     LangChain 回调 → trace span 采集器
@@ -641,7 +753,12 @@ class TraceCallbackHandler(BaseCallbackHandler):
         self._open[run_id] = ("node", node, time.time())
 
     def on_chain_end(self, outputs, *, run_id, parent_run_id=None, **kwargs):
-        self._close(run_id, "ok")
+        # ⭐ 2026-10-22 (B-5): 把节点的引用校验计数写进 span meta。
+        #   探针实测: LangGraph 的节点链 on_chain_end 收到的 outputs
+        #   **就是节点的返回值** (safety 节点 = {"citations": [...], ...})。
+        #   图级链也会触发 on_chain_end, 但它没有 langgraph_node 元数据 →
+        #   on_chain_start 早退了 → _close 找不到开口 → 不会多写一行 span。
+        self._close(run_id, "ok", meta=_citation_meta(outputs))
 
     def on_chain_error(self, error, *, run_id, parent_run_id=None, **kwargs):
         self._close(run_id, "error")

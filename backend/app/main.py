@@ -284,11 +284,23 @@ async def lifespan(app: FastAPI):
             "巡检一轮 (到期任务 / 队列执行 / 过期审批)"
         )
 
+    # ⭐ trace 保留期 (2026-10-22, B-4): **独立于任务调度器**的清理循环。
+    #    理由见 config.py 的注释 —— 挂在默认关的调度器下面 = 保留期形同虚设。
+    _retention_task = None
+    if settings.TRACE_RETENTION_ENABLED:
+        _retention_task = asyncio.create_task(_trace_retention_loop())
+        print(
+            f"[VRstaff] trace 保留期已启动: 每 {settings.TRACE_RETENTION_INTERVAL_SECONDS}s "
+            f"清理 {settings.TRACE_RETENTION_DAYS} 天前的 trace"
+        )
+
     yield
 
     # 关闭
     if _scheduler_task is not None:
         _scheduler_task.cancel()
+    if _retention_task is not None:
+        _retention_task.cancel()
     print("[VRstaff] 服务关闭")
 
 
@@ -308,6 +320,35 @@ async def _task_scheduler_loop() -> None:
             raise
         except Exception as e:  # noqa: BLE001 - 单轮崩溃不退循环
             print(f"[VRstaff][调度器] 巡检一轮失败 (下轮重试): {type(e).__name__}: {e}")
+
+
+async def _trace_retention_loop() -> None:
+    """trace 保留期清理循环 (2026-10-22, B-4)。
+
+    ⭐ 与任务调度器**分开**: 保留期是运维需求(别让可观测数据把磁盘撑爆),
+      默认开; 任务调度器是业务功能, 默认关。把两者绑一起的结果是
+      "开关关着 → 保留期也没了", 而配置看上去只说了一个开关。
+
+    ⚠️ 单轮失败只记日志不退出: 清理循环静默死掉 = 保留期悄悄失效,
+      而症状要几个月后以"数据库太大"的形式出现, 届时早已没人记得它。
+    """
+    from app.observability.tracer import purge_traces_older_than
+
+    interval = max(60, settings.TRACE_RETENTION_INTERVAL_SECONDS)
+    while True:
+        try:
+            await asyncio.sleep(interval)
+            # ⚠️ 同步 SQLite 写挪出事件循环 (与 chat.py 同一处置):
+            #   清理是 DELETE, 慢库上可能阻塞几百毫秒, 不该压住别的请求。
+            removed = await asyncio.to_thread(
+                purge_traces_older_than, settings.TRACE_RETENTION_DAYS
+            )
+            if removed:
+                print(f"[VRstaff][trace保留期] 已清理 {removed} 条超期 trace")
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # noqa: BLE001 - 单轮崩溃不退循环
+            print(f"[VRstaff][trace保留期] 清理一轮失败 (下轮重试): {type(e).__name__}: {e}")
 
 
 # ============================================================
