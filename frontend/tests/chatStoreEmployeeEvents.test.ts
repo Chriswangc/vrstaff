@@ -19,13 +19,22 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { reduceSseState, TRANSIENT_RESET, type SseSlice } from '../src/stores/chatSseReducer'
 
-/** 一个"空但合法"的初始状态 */
+/** 一个"空但合法"的初始状态
+ *
+ * ⚠️ 这个 helper 必须**镜像真实的 SseSlice** —— 它漏字段时不会有任何
+ *   报错(vitest 不做类型检查), 只是让"TRANSIENT_RESET 覆盖全部瞬时态"
+ *   那条守卫失真: stopNotice 就曾在这里漏了好一阵(断言的精确列表是
+ *   按 TRANSIENT_RESET 自己列的, 少一个字段两边一起少, 谁也发现不了)。
+ *   下面那条"每个键都必须是 SseSlice 的真实字段"就是为此而设。
+ */
 function initial(): SseSlice {
   return {
     thinkingSteps: [],
     thinkingNow: null,
     currentRole: { name: '小助手', badge: '助' },
     sources: [],
+    sourcesHidden: 0,
+    runId: null,
     transfer: null,
     activeEmployee: null,
     actions: [],
@@ -33,6 +42,7 @@ function initial(): SseSlice {
     approvalRequest: null,
     taskId: null,
     error: null,
+    stopNotice: false,
   }
 }
 
@@ -174,7 +184,7 @@ describe('瞬时态清理', () => {
     expect(after.currentTool).toBeNull()
   })
 
-  it('TRANSIENT_RESET 覆盖了全部 11 个瞬时态字段(漏一个就漏一次清理)', () => {
+  it('TRANSIENT_RESET 覆盖了全部 13 个瞬时态字段(漏一个就漏一次清理)', () => {
     expect(Object.keys(TRANSIENT_RESET).sort()).toEqual(
       [
         'actions',
@@ -183,6 +193,12 @@ describe('瞬时态清理', () => {
         'currentTool',
         'error',
         'sources',
+        // sourcesHidden: 被截断未展示的来源条数 (2026-10-22, A-4)
+        //   漏清 → 上一轮说"还有 3 条未展示", 下一轮面板还挂着它
+        'sourcesHidden',
+        // runId: 本轮 trace 的 run id (2026-10-22, B-6)
+        //   漏清 → 「查看本次 trace」入口指向**上一轮**的运行
+        'runId',
         // stopNotice: 用户停止生成的横幅驱动字段 (SPEC Phase 3-4)
         'stopNotice',
         'taskId',
@@ -191,6 +207,14 @@ describe('瞬时态清理', () => {
         'transfer',
       ].sort()
     )
+  })
+
+  it('⭐ TRANSIENT_RESET 的每个键都必须是 SseSlice 的真实字段(防拼错键名)', () => {
+    // 精确列表断言只能盯住 TRANSIENT_RESET 自身的增删;
+    // 拼错一个键名(比如 sourcesHiden)它照样绿, 而那个字段永远不会被清。
+    const sliceKeys = Object.keys(initial())
+    const bad = Object.keys(TRANSIENT_RESET).filter((k) => !sliceKeys.includes(k))
+    expect(bad).toEqual([])
   })
 })
 

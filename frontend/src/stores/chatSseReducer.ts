@@ -237,8 +237,13 @@ export function reduceSseState(state: SseSlice, data: any): Partial<SseSlice> | 
     // ⭐ done: 记下本轮 run_id (2026-10-22, B-6)。
     //   后端此前**不**下发 run_id, 于是前端无法把"这次对话"与
     //   /api/traces/{run_id} 里的 span 对上 —— 库里有数据, 却没人能查到。
+    //
+    // ⚠️ **没有 run_id 时返回 null 而不是 { runId: null }**:
+    //   空补丁会顶掉"这个事件不需要状态变更"的语义 ——
+    //   既有的"需要副作用的事件一律返回 null"那条不变量就名存实亡了。
+    //   真的没有 run_id 时保持原值即可(下一轮 thinking_start 会清)。
     case 'done':
-      return { runId: data.run_id || null }
+      return data.run_id ? { runId: data.run_id } : null
 
     default:
       // ⭐ 未知事件不抛: 后端加新事件不该让整条前端流挂掉
