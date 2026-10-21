@@ -14,10 +14,31 @@
 """
 
 import json
+import logging
 import os
 import sys
 
+import pytest
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+
+@pytest.fixture(autouse=True)
+def _restore_root_logger():
+    """复位 stdlib root logger (handler + 级别)。
+
+    ⚠️ setup_logging() 现在会接管 root logger —— 而 root 的级别是**进程级**的。
+    不复位的话, 这里的 setup_logging(level="INFO") 会把整个 pytest 会话
+    后续的 stdlib 日志级别抬到 INFO → 输出刷屏, 且与生产行为无关。
+    """
+    from app.utils.logging_config import ROOT_HANDLER_MARKER
+
+    root = logging.getLogger()
+    yield
+    for handler in list(root.handlers):
+        if getattr(handler, ROOT_HANDLER_MARKER, False):
+            root.removeHandler(handler)
+    root.setLevel(logging.WARNING)
 
 
 # ============================================================

@@ -458,6 +458,17 @@ class Settings(BaseSettings):
     #   本机/生产默认关: 改完代码手动重启更稳; 纯前端改动用不上它。
     RELOAD: bool = False
 
+    # ========== 结构化日志 ==========
+    # ⭐ 2026-10-22 (B-1): setup_logging 之前**全仓无人调用** →
+    #   业务代码 39 处 stdlib `logging.getLogger` 的日志一条都不输出
+    #   (root logger 没有 handler → INFO 直接消失)。
+    #   LOG_LEVEL = stdlib root logger 的级别 (DEBUG/INFO/WARNING/ERROR);
+    #   LOG_JSON = False 换成纯文本行 (开发时更好读)。
+    #   注意: root logger 的级别是**进程级**的, 一旦提到 INFO, 第三方库的
+    #   INFO 也会冒出来 —— 吵闹的那几个由 logging_config.NOISY_LOGGERS 压掉。
+    LOG_LEVEL: str = "INFO"
+    LOG_JSON: bool = True
+
 
 # 全局单例 — 任何模块导入即可使用
 settings = Settings()

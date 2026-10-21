@@ -22,6 +22,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
+from app.utils.logging_config import TraceIdMiddleware
 
 #: 健康检查里每个外部依赖探针的时间预算(秒)。
 #:
@@ -38,6 +39,31 @@ HEALTH_PROBE_BUDGET_SECONDS = float(settings.NEO4J_QUERY_BUDGET)
 # ============================================================
 # 应用生命周期管理
 # ============================================================
+
+
+def _configure_logging() -> None:
+    """装配结构化日志 (stdlib root handler + structlog)。
+
+    ⭐ 2026-10-22 (B-1): 这行接线之前, **全仓没有任何地方调用过
+    setup_logging()** —— 于是
+      · structlog 走的是默认配置 (无 processor → 没有 trace_id)
+      · 业务代码里 39 处 `logging.getLogger(__name__)` 更是**一条都不输出**
+        (root logger 没有 handler, INFO 直接消失)
+    现在它在启动时兜住, 失败也不阻断服务 (日志不是可用性依赖)。
+
+    ⚠️ 测试进程降级到 WARNING:
+      root logger 的级别是**进程级**的 —— 一旦在测试里提到 INFO,
+      后续整个 pytest 会话的 stdlib 日志都会冒出来 (刷屏, 且与生产行为
+      无关)。生产默认 INFO, 可用 .env 的 LOG_LEVEL 覆盖。
+    """
+    from app.utils.logging_config import setup_logging
+
+    in_test = "PYTEST_CURRENT_TEST" in os.environ or "pytest" in sys.modules
+    level = "WARNING" if in_test else settings.LOG_LEVEL
+    try:
+        setup_logging(level=level, json_output=settings.LOG_JSON)
+    except Exception as e:
+        print(f"[VRstaff] 日志初始化失败 (非致命): {type(e).__name__}: {e}")
 
 
 def _resolve_launch_port() -> int | None:
@@ -134,6 +160,10 @@ async def lifespan(app: FastAPI):
       - 清理资源（连接池等）
     """
     # 启动 (dev 分支: 所有数据目录改 D 盘, 业务代码在项目里, 数据在 D 盘)
+    # ⭐ 日志先于一切装配: 后面每一步的日志都要有 trace_id/JSON 格式,
+    #   装晚了前面那几行就丢了格式。
+    _configure_logging()
+
     for d in (
         Path(settings.SQLITE_PATH).parent,
         Path(settings.UPLOAD_DIR),
@@ -308,7 +338,15 @@ app.add_middleware(
     allow_credentials=False,        # JWT 走 Authorization header, 无需 cookie
     allow_methods=["*"],
     allow_headers=["*"],
+    # ⭐ 让浏览器 JS 能读到 X-Trace-ID (否则排障时前端拿不到这次请求的 id)
+    expose_headers=["X-Trace-ID"],
 )
+
+# ⭐ 请求级 trace (B-1): 每个 HTTP 请求一个 trace_id, 贯穿该请求的全部日志。
+#   放在 CORS **外面** (add_middleware 是"后加的更外层") → 于是
+#   · trace_id 在 CORS 处理之前就设好了 (CORS 的 preflight 也算一次请求)
+#   · 响应头 X-Trace-ID 由最外层补上, 不受 CORS 改写影响
+app.add_middleware(TraceIdMiddleware)
 
 
 # ============================================================
