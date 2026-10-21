@@ -284,11 +284,64 @@ def resolve_llm_config(
 _LLM_INSTANCE_CACHE: dict[tuple, BaseChatModel] = {}
 
 
-def _llm_cache_key(cfg: ResolvedLLM) -> tuple:
+#: ⭐ 进程级降级标志: 端点**不接受** usage 请求时置 True, 之后不再带。
+#:
+#: 为什么需要它: 有些 OpenAI 兼容端点不认 `stream_options.include_usage`
+#: → 直接 400。而"默认不请求 usage"又会让成本面板的精确档永远空着
+#: (这就是 LLM_INCLUDE_USAGE 此前是死配置的原因)。
+#: 正确姿态是: **要** usage, 但端点拒绝时**自动永久降级**并显式记录 ——
+#: 拿不到精确值还有估算兜底, 不该因为一个观测维度把整个对话打死。
+_USAGE_UNSUPPORTED: bool = False
+
+
+def _usage_request_enabled() -> bool:
+    """是否向端点请求 token usage。"""
+    if not settings.LLM_INCLUDE_USAGE:
+        return False
+    return not _USAGE_UNSUPPORTED
+
+
+def _is_bad_request_error(exc: BaseException) -> bool:
+    """端点是否拒了**请求本身**(400 类) —— 只有这类才值得"去掉 usage 再试一次"。
+
+    ⚠️ 刻意**不**把 401/403/429 算进来:
+      · 401/403 = 密钥/权限问题, 与 usage 无关, 重试只是白花一次请求;
+      · 429 = 限流, 那是 SDK 重试该管的事, 不是这里。
+    ⚠️ 状态码取不到时**保守**: 只在消息里出现明确的 400 形状时才认 ——
+      宁可漏判(不降级, 报错让人去看), 也不误判(把真实故障当成"端点不支持 usage")。
+    """
+    status = getattr(exc, "status_code", None)
+    if status is None:
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+    try:
+        status = int(status) if status is not None else None
+    except (TypeError, ValueError):
+        status = None
+    if status is not None:
+        return status in {400, 404, 413, 415, 422}
+    text = f"{type(exc).__name__}: {exc}".lower()
+    return "400" in text and any(
+        kw in text for kw in ("invalid", "unrecognized", "unsupported", "not supported")
+    )
+
+
+def _without_usage(llm: BaseChatModel) -> BaseChatModel:
+    """返回同一个模型但**不带 usage 请求**的副本。
+
+    ⚠️ 必须保留其余全部配置(model/base_url/key/连接池) —— 只改一个开关。
+    """
+    try:
+        return llm.model_copy(update={"stream_usage": False})
+    except Exception:
+        return llm
+
+
+def _llm_cache_key(cfg: ResolvedLLM, include_usage: bool = False) -> tuple:
     """缓存键 = resolve_llm_config 的全部输出维度 (少一个维度就可能串味)"""
     return (
         cfg.provider, cfg.protocol, cfg.base_url, cfg.api_key,
         cfg.model, cfg.temperature, cfg.max_tokens,
+        include_usage,
     )
 
 
@@ -339,7 +392,10 @@ def get_llm(
         )
 
     # 同配置复用同一实例 (连接池复用); 不同配置/配置变更 → 新键 → 新实例
-    key = _llm_cache_key(cfg)
+    # ⚠️ include_usage 进键: 降级后的实例(不带 usage)与原实例是**两个**缓存条目,
+    #   否则降级后 get_llm() 还会拿回那个会 400 的实例。
+    include_usage = _usage_request_enabled() and cfg.protocol != "anthropic"
+    key = _llm_cache_key(cfg, include_usage)
     cached = _LLM_INSTANCE_CACHE.get(key)
     if cached is not None:
         return cached
@@ -347,7 +403,7 @@ def get_llm(
     if cfg.protocol == "anthropic":
         llm = _build_anthropic(cfg)
     else:
-        llm = _build_openai(cfg)
+        llm = _build_openai(cfg, include_usage=include_usage)
     _LLM_INSTANCE_CACHE[key] = llm
     return llm
 
@@ -393,7 +449,7 @@ def _thinking_extra_body(provider: str = "") -> dict:
     return {"thinking": {"type": "disabled"}}
 
 
-def _build_openai(cfg: ResolvedLLM) -> BaseChatModel:
+def _build_openai(cfg: ResolvedLLM, include_usage: bool = False) -> BaseChatModel:
     """OpenAI 兼容协议 — 覆盖 MiniMax / DeepSeek / OpenAI, 零额外依赖"""
     from langchain_openai import ChatOpenAI
 
@@ -404,6 +460,14 @@ def _build_openai(cfg: ResolvedLLM) -> BaseChatModel:
         temperature=cfg.temperature,
         max_tokens=cfg.max_tokens,
         streaming=True,          # 见 get_llm() docstring 的 SSE 说明
+        # ⭐ 请求端点回 token usage (2026-10-22 接线)。
+        #   此前 LLM_INCLUDE_USAGE 是个**死配置**(定义在 config 里, 全仓无人读)
+        #   → 端点从不被要求回 usage → 成本面板的"精确档"恒空, 只剩估算档。
+        #   LangChain 的 stream_usage=True 会给流式请求加上
+        #   stream_options={"include_usage": true}, 让端点在最后一个 chunk 带上用量。
+        #   ⚠️ 不支持该参数的端点会 400 → chat_invoke 会自动去掉 usage 重试一次
+        #   并**永久降级**(见 _is_bad_request_error / _USAGE_UNSUPPORTED)。
+        stream_usage=include_usage,
         extra_body=_thinking_extra_body(cfg.provider),
         # ⚠️ 超时与重试 (2026-10-21): 此前这两个参数**没传** → 走 SDK 默认值
         #   (超时 ~600s、2 次重试)。上游挂死时一个请求能拖到分钟级, 而且
@@ -728,6 +792,10 @@ def chat_invoke(
         - 熔断打开 / 限流 → 抛 LLMCircuitOpen / LLMRateLimited, **不落 span**
           (根本没发出去, 记一条 span 会让"调用次数"虚高)。
     """
+    # ⚠️ global 必须在**任何使用之前**声明(用了再声明是 SyntaxError):
+    #   这个名字在本函数里既读又写(降级标志)。
+    global _USAGE_UNSUPPORTED
+
     breaker = _get_llm_breaker()
     bucket = _get_llm_bucket()
 
@@ -742,6 +810,10 @@ def chat_invoke(
         )
 
     t0 = time.time()
+    # ⭐ 降级后不要再用"会 400 的那个实例": 进程级标志已置位时, 后续每一次
+    #   调用都先换成不带 usage 的副本 → 只发一次请求, 不反复翻车。
+    if _USAGE_UNSUPPORTED and getattr(llm, "stream_usage", False):
+        llm = _without_usage(llm)
     try:
         # ⚠️ 这里抑制回调写 llm span —— 本函数自己写一行, 回调再写就双计了
         #   (token 与耗时都翻倍, 大盘数字直接失真)。
@@ -752,6 +824,28 @@ def chat_invoke(
         with suppress_callback_llm_span():
             response = llm.invoke(messages, **kwargs)
     except Exception as exc:
+        # ⭐⭐ 端点不认 usage 请求 → 去掉 usage 重试一次(2026-10-22 接线)。
+        #   判据是**自验证**的: 带 usage 失败、去掉 usage 成功 → 才认定是
+        #   usage 的锅(并永久降级); 去掉 usage **也**失败 → 抛**原始**错误,
+        #   真实原因不被掩盖(否则一次普通的 400 会被误判成"端点不支持 usage")。
+        if _is_bad_request_error(exc) and getattr(llm, "stream_usage", False):
+            fallback = _without_usage(llm)
+            try:
+                with suppress_callback_llm_span():
+                    response = fallback.invoke(messages, **kwargs)
+            except Exception:
+                breaker.record_failure()
+                _record_llm_span(node, llm, t0, status="error", messages=messages, error=exc)
+                raise
+            _USAGE_UNSUPPORTED = True
+            logger.warning(
+                "[llm] 端点拒绝了 usage 请求(去掉 include_usage 后成功) → "
+                "本进程不再请求 usage, token 口径回落为估算。原始错误: %s: %s",
+                type(exc).__name__, str(exc)[:200],
+            )
+            breaker.record_success()
+            _record_llm_span(node, llm, t0, status="ok", messages=messages, response=response)
+            return response
         breaker.record_failure()
         _record_llm_span(node, llm, t0, status="error", messages=messages, error=exc)
         raise
