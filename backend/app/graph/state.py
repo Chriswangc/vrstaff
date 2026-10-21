@@ -160,6 +160,15 @@ class AgentState(TypedDict):
     current_employee: str             # 当前受理员工 id
     requested_employee: str           # 员工请求转交的目标; 空 = 不转交
     handoff_hops: int                 # 已转交次数(成本刹车, 见 tasks/handoff.py)
+    # ⚠️ 转交被拒的原因(员工节点在**转交被拒**时回传, 见 agents/employees.py)。
+    #   2026-10-21 补: 这个键此前**没有**在这里声明 → 节点返回它时, LangGraph
+    #   按"只应用已声明 channel"的规则**静默丢弃**它(约定 #11 的形态)。
+    #   为什么 SSE 看起来正常: chat.py 是从**节点返回值**里读它的, 不是从 state
+    #   读的 → 用户看得到一句话, 但 state/checkpoint 里没有 → 恢复轮、审计、
+    #   下游节点都读不到"为什么没转交"。
+    #   ⚠️ 声明了就必须**回传**: state 更新是按键覆盖的, 不回传 = 保留上一轮的值
+    #   (与 unresolved_count 的处理同款, 见 safety.py)。
+    handoff_rejected_reason: str      # 空 = 没有转交被拒事件
     # 任务状态机状态的镜像(TaskStatus 取值)。员工节点把它传给 ActionContext,
     # 动作总线据此判"这个状态能不能执行这个风险档的动作"。
     # ⚠️ 必须在这里声明: 未声明的 key 会被 LangGraph 静默丢弃(约定 #11),
@@ -248,5 +257,8 @@ def create_initial_state(
         current_employee=employee_id,
         requested_employee="",
         handoff_hops=0,
+        # ⭐ 每轮清空: state 更新是按键覆盖的, 不回传 = 保留上一轮的值 ——
+        #   上一轮"转交被拒"的原因会漏到这一轮, 让界面显示一个不存在的拒绝。
+        handoff_rejected_reason="",
         status=status,
     )

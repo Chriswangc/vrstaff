@@ -37,6 +37,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from app.agents.base import BaseAgent
 from app.domain.loader import get_profile
 from app.graph.dispatch_log import current_hop
+from app.graph.dispatch_log import entries as dispatch_entries
 from app.graph.state import AgentState
 
 _PROFILE = get_profile()
@@ -133,6 +134,49 @@ def output_key_label(key: str) -> str:
         if spec.id == key:
             return spec.role.agent_label or spec.role.name
     return key
+
+
+def select_primary_for_state(state: AgentState) -> tuple[str, str]:
+    """选主答案: **本跳产出优先**, 否则退回静态 fusion_priority。
+
+    ⭐⭐ 为什么要有这个函数 (2026-10-21, 人工决策:「第二跳产出优先于静态优先级」):
+
+      回环第二跳的意义是"另一个 agent 带来了新信息"。若主答案仍按**静态**
+      fusion_priority 选, 就会出现:
+
+        hop1 = business_agent  → 写 "business"
+        hop2 = knowledge_agent → 写 "knowledge"
+        静态优先级 business > knowledge → 主答案仍是 hop1 那条
+
+      两个后果:
+        ① **新信息让位**: 第二跳的产出只能作为"补充要点"并进去, 而合并提示词
+           写的是"若与主答案冲突, 以主答案为准" → **冲突时新信息被丢弃**,
+           于是第二跳白跑(它本该带着不同的检索结果来补第一跳的不足)。
+        ② ⭐ **升级信号不随跳推进**: 安全层的回环判据读的是**主答案**,
+           也就是 hop1 那条 → 重算一遍"还是没引用" → 下一跳拿到的是同一个
+           信号 → 判据永远指向同一个问题, 再跳也是白跳。
+
+      处置: **本跳的产出**作为主答案, 上一跳的答案降级为"补充要点"
+      (D5 分层融合会把它们并进去) → 用户既拿到新信息, 也不丢旧信息。
+
+    ⚠️ 同一 output_key 被覆盖时(员工复用 knowledge/business 键)行为**不变** ——
+      agent_outputs 里只剩新的那份, 选谁都一样。
+    ⚠️ 本跳没产出记录时(例如直接调 fusion 的测试)退回静态优先级 ——
+      静态优先级仍然管"多个 agent 在同一轮里都产出了"的那种情形。
+    """
+    outputs = state.get("agent_outputs") or {}
+    hop = current_hop(state)
+    # 本跳的产出记录(可能多个, 取**最后一个** —— 后写赢)
+    hop_keys = [
+        e.get("output_key")
+        for e in dispatch_entries(state)
+        if e.get("type") == "produce" and e.get("hop") == hop and e.get("output_key")
+    ]
+    for key in reversed(hop_keys):
+        value = outputs.get(key)
+        if value:
+            return key, value
+    return select_primary(outputs)
 
 
 def supplementary_items(agent_outputs: dict | None, primary_key: str) -> list[tuple[str, str]]:
@@ -287,7 +331,10 @@ class AnswerFusionAgent(BaseAgent):
         # ⚠️ 与 safety 共用 select_primary —— 两份优先级曾经各写一份,
         #   safety 那份漏了 supervisor/general, 于是"直答路径不加免责声明"。
         #   详见 select_primary 的说明 (方案 E1)。
-        primary_key, final_answer = select_primary(agent_outputs)
+        # ⭐ 2026-10-21: 用 select_primary_for_state —— **本跳产出优先**。
+        #   回环第二跳的产出不能因为静态优先级靠后就让位给上一跳
+        #   (否则新信息被"以主答案为准"吃掉, 而回环判据也永远指向同一条答案)。
+        primary_key, final_answer = select_primary_for_state(state)
 
         # ============================================================
         # 分层融合: 补充要点 (方案 D5)
@@ -298,23 +345,38 @@ class AnswerFusionAgent(BaseAgent):
         degradations = list(state.get("degradations") or [])
         if supplements and final_answer:
             body, notices = split_notices(final_answer, intent)
-            merged, degraded = merge_answers(body, supplements)
-            # ⚠️ 提示段**逐字贴回** —— 合并只发生在正文上 (见 split_notices)
-            final_answer = merged + "".join(notices)
-            if degraded:
-                degradations = [
-                    *degradations,
-                    {
-                        "stage": "fusion",
-                        "reason": DEGRADATION_MERGE_FAILED,
-                        "round": current_hop(state),
-                    },
-                ]
-            self.log(
-                f"分层融合: 主答案 {primary_key}, "
-                f"补充要点 {[k for k, _ in supplements]}"
-                + (" (降级: 结构化拼接)" if degraded else "")
-            )
+            # ⚠️ 补充要点里可能带着**上一跳**已追加的提示段 ——
+            #   上一跳的答案过了安全层, 它的声明/时效/保密提示都写进了
+            #   agent_outputs。现在它降级成补充要点, 直接并进去 → 声明出现两次。
+            #   处置: 补充要点也摘一次提示段; 主答案没有的才补回去 ——
+            #   保证"每条对外答案**恰好**带一次声明"(多一次是噪音, 少一次是红线)。
+            cleaned: list[tuple[str, str]] = []
+            extra: list[str] = []
+            for key, text in supplements:
+                s_body, s_notices = split_notices(text, intent)
+                if s_body.strip():
+                    cleaned.append((key, s_body))
+                extra.extend(s_notices)
+            supplements = cleaned
+            notices = notices + [n for n in extra if n not in notices]
+            if supplements:
+                merged, degraded = merge_answers(body, supplements)
+                # ⚠️ 提示段**逐字贴回** —— 合并只发生在正文上 (见 split_notices)
+                final_answer = merged + "".join(notices)
+                if degraded:
+                    degradations = [
+                        *degradations,
+                        {
+                            "stage": "fusion",
+                            "reason": DEGRADATION_MERGE_FAILED,
+                            "round": current_hop(state),
+                        },
+                    ]
+                self.log(
+                    f"分层融合: 主答案 {primary_key}, "
+                    f"补充要点 {[k for k, _ in supplements]}"
+                    + (" (降级: 结构化拼接)" if degraded else "")
+                )
 
         if not final_answer:
             # 兜底也要带可执行的下一步，否则用户拿到一句死胡同

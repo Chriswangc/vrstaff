@@ -431,6 +431,15 @@ class BaseEmployeeAgent(BaseAgent):
 
         return self.with_producer(state, {
             "agent_outputs": {self.output_key: answer},
+            # ⭐ 回传检索结果 (2026-10-21 修复): 员工路径此前**丢弃**了
+            #   grounded_retrieve 的结果 → state 的 retrieval_results 恒空 →
+            #   · safety 的 context_text 恒为 "" → has_evidence 恒 False →
+            #     citations 侧车恒空(引用合规率在员工路径恒 0)
+            #   · SSE 的 sources 事件只从 retrieval_results 取 → 用户看不到来源
+            #   · 答案里也不会有 [n] 引用
+            #   症状与"检索全空"完全同形, 且员工恰是产品门面与最新分支。
+            #   与业务 agent 的形状保持一致(整个 retrieval 字典)。
+            "retrieval_results": retrieval,
             # ⭐ 回写**权威** intent (2026-10-21): 员工路径不跑 intent 的 LLM,
             #   所以岗位自己声明的 EmployeeSpec.intent 才是真相源。
             #   ⚠️ 必须回写: safety 层按 intent 决定转人工的受理组
