@@ -1,0 +1,634 @@
+# VRstaff 技术栈与编排优化机会清单（审计版）
+
+> 日期: 2026-10-21 · 范围: 技术栈 / 编排 / 检索 / 可观测 / 评估 / 交付纪律
+> 方法: 4 个只读子代理分头审计（编排层、检索与数据层、技术栈与基础设施、可观测与评估层），
+> 父代理对 P0/P1 关键条目**逐条读源码复核**。全部结论为**静态代码与配置证据**，未运行
+> pytest / 探针脚本 / 容器 / 评估（故凡标注"未实跑"者均属推导，需实跑确认）。
+> 复核状态: ✅ = 父代理亲自读过源码确认；⚠️ = 仅子代理证据，未实跑验证。
+
+---
+
+## 0. 一句话结论
+
+项目的**守卫纪律**已是同类 Demo 的上游水平（后端 2498 passed / 变异守卫 46/46 全能变红 /
+CI 门禁首次通过）。真正的欠账**不在"能力"，而在三类**：
+
+| 类别 | 一句话 | 代表 |
+|------|--------|------|
+| ① **谎报型静默缺陷** | 系统对外宣称"做过了"，实际没做 | 精排报"已生效"实则被 0.0 顶掉；员工分支报"有来源"实则一条没有 |
+| ② **可观测性底座未接线** | 仪表盘建好了，电线没接 | `setup_logging()` 生产零调用；成本面板"精确档"恒空；trace 无保留期 |
+| ③ **交付纪律欠账** | 门禁存在但跑不到，依赖存在但对不上 | CI job 超时杀掉唯一的守卫有效性验证；pymilvus 区间与服务端差一个大版本 |
+
+**190 个文件、+9398 行改动全部未提交**（123 modified + 66 untracked），是当下第一位的交付风险。
+
+> 📌 **实施进展（2026-10-21 当轮实跑）**：交付风险已清零（拆成 4 个 commit）；
+> 批次 7-A 的谎报型缺陷（A-1/A-2/A-3/A-5/A-6）、C-1/C-2 门禁、E-2 新机可跑、
+> D-3 回环语义（人工决策"改"）**已落地并逐条验过守卫能红**。
+> 详见 **§11 批次 7-A 实施结果**；§1~§10 其余条目仍是待办。
+
+---
+
+## 1. A 组：谎报型静默缺陷（最高优先——用户看得见，守卫测不出）
+
+### A-1 ⭐ 精排被"未打分候选的 0.0"顶掉，而对外仍报 `reranked=True`
+
+- **证据** ✅ `backend/app/retrieval/graph_rag.py:820-837`
+  ```python
+  rerank_result = reranker.rerank(question, doc_texts, top_n=settings.RERANK_TOP_N)
+  index_map = {r["index"]: r["relevance_score"] for r in rerank_result}
+  if not any(index_map.values()):        # 负分是 truthy → 全负分不触发降级
+      raise RuntimeError("重排后端返回全 0 分(精排未生效), 保持 RRF 顺序")
+  for i, item in enumerate(fused):
+      item["rerank_score"] = index_map.get(i, 0.0)   # 未打分的 10 条 = 0.0
+  fused.sort(key=lambda x: x.get("rerank_score", 0), reverse=True)
+  ```
+- **机制**: cross-encoder 输出是 **logit，可为负**。负分 < 0.0 < 未打分项的 0.0 →
+  **真正被打过分的候选被排到"从没被打分"的候选之后**；`top_k=5` 取到的很可能是
+  cross-encoder 从没看过的 RRF 序条目。而 `reranked=True` 照旧上报给 `/api/traces`。
+- **影响**: 精排对最终答案**零贡献甚至负贡献**，且状态面板显示"已精排"。
+- **修法**: 未打分项用 `-inf`（或只对已打分集合排序、其余按 RRF 序追加到末尾）；
+  `any()` 判据改为"存在正分"。
+- **代价**: 改 3 行 + 新增一条"负分不被 0.0 顶掉"的守卫。现有测试全用正分替身
+  （`tests/test_rerank_top_n.py`、`test_rerank_pipeline.py`）→ **测不到这个 bug**。
+- **前置**: 先用一段探针打印真实 20 条候选的分数分布（⚠️ 未实跑，负分常态未证实）。
+
+### A-2 ⭐ WeKnora 独立浏览端点恒 500（真实函数签名不匹配，被 mock 掩盖）
+
+- **证据** ✅ `backend/app/api/weknora.py:99` 调 `search_weknora(query, kb_ids=kb_list)`；
+  ✅ `backend/app/retrieval/weknora_client.py:36-42` 签名是
+  `(query, match_count=5, vector_threshold=0.3, keyword_threshold=0.2, timeout=None)`
+  —— **没有 `kb_ids`** → `TypeError` → 被 `except` 吞成 `HTTPException(500)`。
+- **掩盖机制**: ⚠️ 守卫 `backend/tests/test_weknora_search_endpoint.py:108` 用
+  `patch("app.api.weknora.search_weknora")` 替身，**签名从不校验** → 典型
+  "替身比生产宽容 = 假绿"（本项目已连栽 3 次的同族坑）。
+- **修法**: 给 `search_weknora` 加 `kb_ids: list[str] | None = None`（默认取
+  `settings.WEKNORA_KB_IDS`）+ 一条**不 mock 函数本身**、只 mock httpx 的测试；
+  `kb_ids` 需过现成的 SSRF 校验（`weknora_client.py:89`）。
+
+### A-3 ⭐ 员工分支不写 `retrieval_results` → 引用溯源在员工路径整体失效
+
+- **证据** ⚠️ `backend/app/agents/employees.py:432-444` 节点只返回
+  `agent_outputs/intent/requested_employee`；`:413-419` 明明调了 `grounded_retrieve`
+  却丢弃结果。SSE `sources` 只从 `node_output["retrieval_results"]` 收集
+  （`backend/app/api/chat.py:994-1019`）；safety 用 state 的 `retrieval_results`
+  取 `context_text` 做引用校验（`backend/app/agents/safety.py:317-320`）。
+- **影响**: 员工分支 `context_text` 恒为 `""` → `has_evidence=False` →
+  `citations` 侧车恒空 → **用户看不到来源、答案里无 `[n]`**；
+  引用率指标在员工路径恒 0，"没跑"与"跑出来是 0"不可区分。员工恰是产品门面与最新分支。
+- **修法**: 员工节点回传 `retrieval_results`（注意 `permitted_doc_ids` 三态语义，
+  `employees.py:405-419` 已正确处理，搬运时别写成 `or None`）。
+
+### A-4 `[n]` 编号与来源面板编号不同源 → 用户看到 [7] 找不到来源 7
+
+- **证据** ⚠️ 答案编号来自 `graph_rag.py:934-950` 对 `merged` 取下标（可到 `top_k*2`，
+  空 content 时**占号跳过** → 跳号）；前端编号来自数组下标
+  `frontend/src/components/ChatWindow.tsx:368` `[{i + 1}]`，而数组是
+  `chat.py:996-999` 过滤空 content + `[:5]` 截断后的 `merged_items`。
+- **影响**: ① 答案引用 [6]/[7] 时面板无对应条目；② merged 有空 content 时编号整体错位；
+  ③ 检索超 5 条被静默截断，用户不知道。
+- **修法**: 编号真相源定在**后端**——`sources` 事件带每条的 `index`，
+  前端只渲染后端给的 index；截断要标注"还有 N 条未展示"。
+
+### A-5 `handoff_rejected_reason` 未在 `AgentState` 声明 → 被 LangGraph 静默丢弃
+
+- **证据** ✅ 写：`backend/app/agents/employees.py:294,315`；
+  ✅ `backend/app/graph/state.py:44-167` 的 `AgentState` **无该字段**；
+  ✅ 读：`backend/app/api/chat.py:428` 从**节点返回值**读（不是从 state）→ SSE 正常，
+  掩盖了问题。
+- **影响**: SSE 看起来正常，但 state/checkpoint 里没有"转交被拒原因" → 恢复轮、
+  审计、下游节点都读不到。这正是约定 #11 的形态（已踩 3 次）。
+- **修法**: 要么在 `AgentState` 声明该键，要么改写 `task_events`（`employees.py:298-310` 已有通道）。
+
+### A-6 判定层"铺在主链路上但默认全关"——读者会误以为它在工作
+
+- **证据** ✅ 6 个开关默认全 False（`backend/app/config.py:295,316-320`）；
+  生产接入点 4 处（`intent.py:261-293` / `safety.py:478-506` / `supervisor.py:271-284` /
+  `graph_rag.py:869-886`）；阈值是官方占位值（`utils/judgment_thresholds.py:18-22` 自述"待回填"）。
+- **影响**: 代码量与实际价值严重不匹配；`judgment/tool_dispatch.py:236-290` 开启后
+  每次 supervisor 多 2 次 HTTP，但建议**没有消费方**（只写进 state 不参与决策）→ 纯开销。
+- **修法**: 二选一——真的开（先跑 bench 回填阈值），或明确标注"判定层未上线"并把
+  tool_dispatch 这种无消费方的接入点摘掉。
+
+#### ✅ 本轮处置（人工决策：保留接入点 + 显式标注 + 强制守卫）
+
+**复核更正（原结论部分不成立）**: "tool_dispatch 的建议**没有消费方**"经复核**不成立**。
+它经 `api/chat.py:470-471` 的 `tool_suggestion` 下发到 SSE，前端
+`ThinkingProcess.tsx:439` 会展示它 —— 有**观测消费方**，只是**不参与决策**。
+所以"摘掉接入点"会白摘掉一条已接好的观测线；正确处置是**保留 + 标注成本模型 + 挡住开启**。
+
+| 动作 | 位置 | 说明 |
+|------|------|------|
+| 上线状态单一真相源 | `app/utils/judgment_thresholds.py` | 新增 `THRESHOLDS_BACKFILLED=False` 与 `JUDGMENT_NOT_LIVE_MARKER="判定层未上线"` |
+| 构造期硬闸 | `app/config.py::_guard_judgment_not_backfilled` | 阈值未回填时，**任何一个**判定开关为 True → `Settings()` 直接抛错。理由："默认关"挡不住 `.env` 里的一行 `JUDGMENT_ENABLED=true`，而占位阈值一旦上线，生产路由会被没校准的数字改写且**全程无报错** |
+| 4 个接入点自报家门 | `intent.py` / `safety.py` / `supervisor.py` / `graph_rag.py` | 每个接入点所在函数内带「判定层未上线」横幅 |
+| 纯开销项标注 | `judgment/tool_dispatch.py::is_enabled` | 写清成本（每轮 +2 次 HTTP）与"不参与决策"的事实 |
+| 守卫 | `tests/test_judgment_not_live_guard.py`（22 条） | 三态校验：硬闸拒绝 / 横幅存在 / 横幅与标志**双向一致** |
+
+**"回填后守卫主动要求更新自己"**: 期望状态由 `THRESHOLDS_BACKFILLED` 决定 ——
+未回填 → 横幅**必须**在；已回填 → 横幅**必须不在**（留着就是一句谎话）。
+翻这一个布尔值就会让守卫变红，逼着维护者同时更新标注与守卫。
+
+**采集流程不被闸门堵死**: `evaluation/judgment_bench.py` 直接调 `DecisionClient.ask()`，
+而 `ask()` **不看总开关**（守卫 `test_bench_collection_path_ignores_master_switch` 守着这条）——
+否则"要回填得先开、要开得先回填"就是死锁。
+
+---
+
+## 2. B 组：可观测性底座（仪表盘建好了，电线没接）
+
+### B-1 ⭐ `setup_logging()` 生产零调用 → 20 处 `logger.info` 全部丢失
+
+- **证据** ✅ `backend/app/utils/logging_config.py:63` 定义 `setup_logging()`，
+  全仓调用点**只有 `backend/tests/test_logging_config.py:100,127`**；生产路径零调用。
+  `app/**` 内 `logger.info(` **20 处**（10 个文件）；`logger.warning/error(` **97 处**（22 个文件）；
+  唯一 structlog 调用点 `agents/fusion.py:235` 因未 setup 也不输出 JSON；
+  `app/main.py` 全部用 `print()`。
+- **精确影响**: 无 handler 时 root logger 只走 `logging.lastResort`（stderr，WARNING 以上）→
+  ① **WARN/ERROR 仍会进 `logs/backend.log`**（`start.sh:563-565` 把 stdout+stderr 重定向到该文件），
+  但**无格式、无时间戳、无 trace_id、无级别过滤**；② **20 处 INFO 全部静默丢弃**；
+  ③ `setup_logging` 的 JSON 结构化能力与 `set_trace_id` **从未生效**；
+  ④ 日志**无轮转**（`backend.log` 单调增长）；⑤ `app/main.py` 的 print 与 logger 混流。
+- **修法**: lifespan 里调用 `setup_logging(level=..., json_output=...)`；确认
+  `set_trace_id` 与请求 trace_id 打通；加轮转。
+- **代价**: JSON 日志会改变 `backend.log` 格式，解析脚本需同步（先找消费方）。
+
+### B-2 ⭐ 成本口径两处系统性偏差："精确档"在生产恒空 + 工具 schema 不计入输入
+
+- **证据** ⚠️ `backend/app/config.py:98-101` 声明 `LLM_INCLUDE_USAGE: bool = True`，
+  但 `include_usage` / `stream_options` 在 `app/**` **零命中** → **开关从未接线**；
+  `utils/llm.py:406,434` 全局 `streaming=True`。另一侧：`utils/llm.py:525-542` 的
+  `_messages_text` 只拍平 messages，而 `supervisor.py:293-298`、`agents/employees.py:483`
+  都是 `llm.bind_tools(tools)` → **工具 schema 不在 messages 里**，却用它估 `tokens_in`。
+- **影响**: ① 对不自发回 usage 的 OpenAI 兼容端点，`llm_calls_exact` 恒 0、
+  `llm_calls_estimated` = 全部 → "精确/估算分开报"的精确档**永远是空的**，
+  成本 = 估算 token × 单价（估值的估值）；② supervisor（绑 4 个 subagent 工具）与
+  员工（绑动作工具）输入 token 被**系统性低估**，而这恰是最贵的两类 →
+  成本面板"谁在烧钱"的相对排序失真。
+- **修法**: 要么按 provider 注入 `stream_options={"include_usage": True}`（端点不支持要能 400 回退），
+  要么**删掉该配置**并在注释写明"本项目 token 口径恒为估算"；估输入时把绑定工具的
+  schema 一并计入或在 meta 记 `tool_schema_bytes` 供事后校正。
+
+### B-3 node span 按嵌套 chain 重复写 → 计数虚高 + 事件循环被同步 commit 放大
+
+- **证据** ⚠️ `backend/app/observability/tracer.py:601-611`（`on_chain_start` 对每个带
+  `langgraph_node` 的 chain 都开一条 span，无去重）；`:393/442` 聚合直接 `SUM(...)`；
+  生产库同一节点一行内 ×11（见 `deliverables/engineering-assurance/orchestration-deepening-2026-10-21.md:265-267`，
+  已列为"已知遗留，本轮未修"）；每条 span 一次**同步 SQLite commit**（`tracer.py:360-377`），
+  而 `on_chain_end` 回调跑在事件循环线程上。
+- **影响**: `avg_node_ms` 可超过请求墙钟耗时；span_count / runs 比虚高；
+  **事件循环被阻塞的次数放大约 10 倍**——这条比"计数偏高"更值钱，它是延迟来源。
+- **修法**: `on_chain_start` 只认该节点的**最外层** chain（按 hop/step 区分而不是按节点名，
+  回环多轮必须区分）；span 写加 `meta.span_version=2`，聚合按版本过滤。
+- **代价**: 历史行与新行不可比（报告要显式标注台阶）；已有守卫
+  `tests/observability/test_llm_span_coverage_guard.py:137`、`tests/test_observability.py:68`
+  依赖现写入语义，要同改。
+
+### B-4 `agent_traces` 无 TTL / 无归档 / 与对话历史同文件
+
+- **证据** ⚠️ 全仓无 `DELETE FROM agent_traces` / `VACUUM` / TTL；
+  `tracer.py:298/362` 写 `settings.SQLITE_PATH` = `conversations.db`（`config.py:325`）；
+  只有两个索引（`tracer.py:325-330`）。`record_span` 已支持 `db_path`（`tracer.py:347`）→ 拆库成本低。
+- **影响**: 单文件无界增长（被 B-3 放大 ~10 倍）；对话库备份/导出体积被 trace 撑大；
+  没有"删对话连带删 trace"的机制。
+
+### B-5 引用校验"只观测"但**没有任何观测出口**
+
+- **证据** ⚠️ `backend/app/agents/citation.py:26` 自称"引用合规率、幻觉引用率都能进大盘"；
+  `safety.py:318-319` 算出 report 与 `citations` 并写进 state（`safety.py:516`）；
+  但 `citations` / `degradations` 在 `app/api/**` 与 `app/observability/**` **零命中**
+  → 没有 span meta、没有 API、没有前端；唯一消费者是评估侧 `evaluation/multihop.py:161-183`。
+- **影响**: 生产环境"引用了不存在的编号"的比例完全不可见——这是**幻觉引用率**的唯一测量点。
+- **修法**: 把 `citation_report` 聚合写进 safety 节点 span 的 `meta`；大盘加一行
+  "引用合规率 / 幻觉引用率"。
+
+### B-6 span 级 trace 在产品里不可见，SSE `done` 不带 `run_id` → UI 与库两套真相
+
+- **证据** ⚠️ `backend/app/api/traces.py:53`（`/recent`）与 `:78`（`/{run_id}`）暴露了
+  span 明细，但 `frontend/src/api/traces.ts` 只用 `/traces/summary` 与 `/traces/cost`
+  → **两个端点无前端消费者**；`chat.py:1221-1227` 的 `done` 事件不带 `run_id`
+  → 用户从会话**无法跳到自己的 trace**。
+- **影响**: 节点/工具/LLM 逐条 span 只能手敲 API；UI 的"思考链路"（TraceRail/ThinkingProcess）
+  来自 SSE `step` 事件，与库里存的 trace 是**两套来源**，出错时可能互相矛盾。
+
+### B-7 评估的 Judge 调用与多跳套件不在被评估 run 内 → "运行量"与成本被污染
+
+- **证据** ⚠️ `evaluation/runner.py:281-287` 的 `set_trace_context/reset` 只夹住
+  `graph.ainvoke`；`evaluate_l4` 在 `runner.py:304-315` 之后才跑 → 落到
+  `run_local_<uuid>`（每次一个新 run）；多跳轨更彻底：`evaluation/multihop.py:235-243`
+  只传 `thread_id`，**既不挂 handler 也不设 context**。
+- **影响**: 48 条用例 → 48 个独立 judge run；`COUNT(DISTINCT run_id)` 把每个 judge 调用
+  算成"一次运行" → 大盘运行量高估、`avg_llm_ms` 退化成单次调用耗时。
+
+---
+
+## 3. C 组：门禁与评估可信度
+
+### C-1 ⭐ CI job 超时**杀掉唯一的守卫有效性验证**
+
+- **证据** ✅ `.github/workflows/ci.yml:81` E2E job `timeout-minutes: 25`，
+  其内 `:120-123` 跑 `scripts/dev/verify_e2e_catches_regressions.py`
+  —— 该脚本按项目自己的记录耗时 **~45–50 分钟**
+  （`orchestration-deepening-2026-10-21.md:299` / `intent-boundary-alignment-2026-10-21.md:306`）。
+  ⚠️ 另一处: `ci.yml:21` Backend Tests job `timeout-minutes: 15`，而本机
+  core 分块单跑就要 **917.20s（15.3 分钟）**（`orchestration-deepening-2026-10-21.md:147`），
+  还没算安装时间。
+- **影响**: "新守卫必须证明自己能红"的**唯一拦截点**在 CI 里跑不完 → 门禁要么常态红、
+  要么形同虚设；而这正是本项目最强的方法论资产。
+- **修法**: 变异验证拆成独立 job（`timeout-minutes: 60`）或按变异分片并行；
+  Backend Tests job 提到 30 分钟。
+
+### C-2 ⭐ CI 从不执行真实门禁，且最该进 CI 的套件没进
+
+- **证据** ⚠️ `ci.yml:70-73` 只有 `python -m app.evaluation.runner --dry-run`
+  （仅验结构：ID 唯一、字段齐、负向用例存在，`runner.py:610-641`）；
+  `runner.py:643-680` 里 task/multihop 各自 `sys.exit` → **三个 suite 没有一条命令**；
+  Makefile **无 eval 目标**。
+- **影响**: PR 合并不会因为"意图准确率掉了"而红。而 `task` 套件是**纯账本断言、
+  不调 LLM、秒级、含负向用例**（`action_guards.py:230-236` + `runner.py:634-638`
+  的负向存在性守卫）→ 本该是最适合做硬门禁的东西，却在门外。
+
+### C-3 composite 门槛 0.85 不进任何 veto → "4 层评估"实际只有 3 个数字在拦
+
+- **证据** ⚠️ 阈值散落 7 处: `runner.py:220`（composite≥0.85）、`runner.py:539/541/543`
+  （1.0/1.0/0.95）、`reference.py:139`（L2≥0.7）、`ragas_eval.py:173`（L3≥0.6）、
+  `llm_judge.py:120`（L4≥0.7）、`multihop.py:292`。`run_ci_gate`（`runner.py:481-552`）
+  只产 3 个 veto，**逐条 `passed`（= composite≥0.85）完全没被读**。
+- **影响**: L3 RAGAS 与 L4 Judge 只影响 `composite_avg`（没人看的聚合数）→
+  读者会以为"4 层都在拦"。
+
+### C-4 L4 Judge 解析失败静默填 0.5，且逐条落盘不记 L3/L4
+
+- **证据** ⚠️ `evaluation/llm_judge.py:105-115`（JSON 解析失败 → 四维全 0.5 +
+  `comments="LLM Judge 解析失败"`）；`runner.py:354-382` 的逐条落盘只存 l1/l2 的 checks、
+  composite、answer → **不存 l3/l4 分、不存 judge comments**。
+- **影响**: "judge 挂了"与"答案质量差"在数据上不可区分；"解析失败"这个明确信号
+  只活在内存里，落盘报告也看不到 → 排障会去查 prompt 而不是查解析。
+  （约定 #22 记的是同类坑的另一面。）
+
+### C-5 意图准确率门禁被 LLM 温度污染，余量恰好等于噪声幅度
+
+- **证据** ✅ 温度**不是全局固定**：`config.LLM_TEMPERATURE` 默认 0.1（`config.py:68`），
+  但 intent 用 0.0、judge 用 0.0、diagnostic 用 0.1、闲聊用 0.7；
+  ⚠️ `runner.py:530-533` 自陈"同一份 prompt 连跑 48 条里 1~2 条会翻转"。
+- **影响**: 门禁余量 = 41×5% → 最多错 2 条，而噪声幅度恰好等于这个上限 →
+  绿灯不代表每条都对，红灯也可能是噪声。
+- **修法**: PR 层用确定性门禁（见 C-2）；qa 轨改为**按相对上一轮恶化**判红
+  （逐条 id 对齐后 diff，报告已逐条落盘 → 基础设施已具备）；判定层 A/B 继续走
+  `judgment_bench.py` 的配对自助法人工决策。
+
+---
+
+## 4. D 组：编排收口（可维护性）
+
+### D-1 ⭐ 加一个业务 agent 要改 7 处，其中边映射硬编码 4 节点
+
+- **证据** ⚠️ ① profile `IntentSpec`（`domain/profiles/it_support.py:102-233`）；
+  ② `graph/supervisor.py:79-85` `_AGENT_BY_NODE`；③ `:91-97` `_AGENT_CLASS_BY_NODE`
+  （②③ 两张**并行表**）；④ `:646-651` `add_node`；⑤ `:718-728` **硬编码边映射**
+  （只写死 4 个节点）；⑥ `domain/loader.py:43-55` `GRAPH_NODES`；
+  ⑦ `it_support.py:443-446` `ANSWER_STREAM_NODES`（必须**严格等于** ②③ 键集，
+  `tests/test_agent_output_keys.py:140`）+ `fusion_priority`。
+- **风险**: ⑤ 只覆盖 4 个节点，而 `route_after_supervisor` 可返回
+  `INTENT_TO_NODE.values()` 里**任意**节点 → profile 加第 5 个业务节点即**运行期 KeyError**
+  （项目已知坑，`tests/graph/test_llm_cost_guard.py:222` 明写"条件边返回未注册节点时
+  LangGraph 要到运行期才炸"）。同文件的 entity 边却是**派生**的
+  （`supervisor.py:715`）—— 同一份文件里两种做法。
+- **修法**: 把 ②③④⑤⑥⑦ 收敛成一张 `node → agent 类` 注册表，由它派生两张表、
+  add_node、边映射、GRAPH_NODES 交集、stream 白名单；profile 只允许引用注册表里的节点。
+
+### D-2 state 键守卫是逐字段手写，没有"节点返回键 ⊆ schema"的通用守卫
+
+- **证据** ⚠️ 全部是手写清单：`tests/graph/test_employee_nodes.py:79-86`、
+  `tests/graph/test_escalation_guard.py:297-302`、`tests/test_unresolved_counter.py:114-117`。
+  A-5 的漏网字段正是这个原因。
+- **修法**: 加一条 AST 守卫，扫 `app/agents/**`、`app/graph/**` 的 `return {...}` 字面量键
+  ⊆ `AgentState.__annotations__`（仓库已有 AST 守卫范式：`tests/actions/test_bypass_guard.py`）。
+
+### D-3 回环第二跳的产出可能被 fusion 静态优先级整条丢弃（付 3 次 LLM 的零收益）
+
+- **证据** ⚠️ 升级判据 `graph/escalation.py:118-131`；第二跳换人 `supervisor.py:229-236`；
+  fusion 取主答案按静态优先级 `agents/fusion.py:64-69` + `it_support.py:525-527`
+  （business > knowledge > troubleshoot > claim）；**safety 的升级判据读的也是
+  `select_primary` 选出的主答案**（`safety.py:274,280,320`）。
+- **场景**: hop1=business（写 `business`）→ 升级 → hop2=knowledge（写 `knowledge`）
+  → `select_primary` 仍取 `business` → **第二跳产出对用户完全不可见**；
+  且升级信号仍是同一条 business 答案重算（仍"没引用"）→ 信号不随跳推进。
+- **修法**: (a) hop≥1 时升级判据改判"**本跳新产出**"；(b) 第二跳发起前先算
+  "新答案的 output_key 在 fusion_priority 中是否压得住主答案"，压不住就放弃（省 2 次 LLM）。
+- **⚠️ 这是产品决策**（"最后一跳优先"会破坏"business 优先"的设计意图），不建议实现侧自行改。
+
+### D-4 supervisor 的 prompt 拿不到 intent 与 entities → 同一问题被分类两次
+
+- **证据** ⚠️ `supervisor.py:293-300` 只传 `SystemMessage(SUPERVISOR_SYSTEM_PROMPT)` +
+  `HumanMessage(user_message)`；`state["entities"]` **完全没进 prompt**——
+  而错误码/工单号在 intent 的合并调用里**已经抽出来了**（`intent.py:69-72,375-378`），
+  且 `routing_desc` 明写判据是"错误码 ERR-XXXX"（`it_support.py:168-171`）。
+- **影响**: 同一问题被分类两次，第二次只能靠模型重新识别字符串；上游已产出的结构化证据被丢弃；
+  intent 与 supervisor 决策**不一致时无人观测**（`dispatch_log` 只记 decision，不记 intent）。
+- **修法**: HumanMessage 附 `intent` + 实体摘要；`dispatch_log` 增一条 `intent_vs_decision`。
+- **⚠️ 代价**: 动派单 prompt 会改黄金集基线（门禁余量只有 2 条）→ 必须按批次 6 的做法
+  做 3 轮多数票 A/B。
+
+### D-5 直连路由用**模型自报置信度**当闸，且绕过唯一仲裁点
+
+- **证据** ⚠️ 置信度来自模型自报（`intent.py:362,398-399`）；直连三前置
+  `supervisor.py:457-473` + `config.py:115`（0.8）。目前只有 troubleshoot/claim 开了
+  `direct_route`（`it_support.py:180,203`），而这两个恰恰依赖"错误码/工单号是强信号"。
+- **影响**: 自报置信度普遍偏高；直连一旦误判，**再没有第二意见**（supervisor 是唯一仲裁点）。
+- **修法**: 闸门改为"是否带强信号实体（ERR-/TKT-）"这类**可判定条件**。
+
+### D-6 员工分支与业务分支的答案模板不同源 + 机制重复 3 处
+
+- **证据** ⚠️ 员工自拼 prompt（`agents/employees.py:551-555`：无 `[n]` 引用契约、
+  无"上下文不足诚实告知"）；业务 4 agent 走 `agents/answer_prompt.py:66-105`；
+  "无结果"话术**第三份**硬编码在 `employees.py:543-547`（唯一真相源是
+  `answer_prompt.py:123-138` 的 profile `no_result_text`）。
+  机制重复集中在 3 件事：检索调用 5 处各自拼 `permitted_doc_ids/user_id/user_roles`
+  （同一段三态语义注释抄了 4~5 遍）、输出键写入、intent 回写。
+- **修法**: 抽一个 domain-agnostic 内核 `run_grounded_answer(state, *, persona,
+  principles, output_key)`，4 个业务 agent + 6 个员工共用；检索参数由一处读取。
+  （复制粘贴改一处漏一处就是权限语义事故——`[] or None` 已发生过。）
+
+---
+
+## 5. E 组：技术栈与交付纪律
+
+### E-1 ⭐ pymilvus 客户端与服务端/代码的版本契约互相矛盾
+
+- **证据** ⚠️ `backend/requirements.txt:31` `pymilvus>=2.4.0,<2.5`；
+  服务端 `docker/docker-compose.yml:81` `milvus:v3.0.2`；代码全部按 3.0.2 行为写
+  （`retrieval/chroma_store.py:60` "pymilvus 3.0.2 的 Collection.search 把
+  output_fields=None 原样传给服务端"、`:289` "pymilvus 3.0.x 没有 utility.has_index"、
+  `tests/test_retrieval_content_integrity.py:119`）。
+- **影响**: 新机按 requirements 装到 2.4.x → 与 3.0.2 服务端行为不一致，
+  `output_fields=None` 那类**静默少返字段**的坑正是这个家族。
+- **修法**: 钉 `pymilvus>=3.0.2,<3.1` 并注明"必须与 compose 的 milvus:v3.0.2 同主版本"。
+
+### E-2 ⭐ `.env.example` 缺 `JWT_SECRET_KEY` 且 Neo4j 端口写错 → 新机照文档走起不来
+
+- **证据** ⚠️ 全仓 grep `JWT_SECRET_KEY` 只命中 `README.md:91`、`SECURITY.md:102`、
+  `ci.yml:52` 与代码，**`.env.example` 里没有这个键**；而 `app/main.py:146-152` 启动
+  fail-fast 拒绝启动，`start.sh:209-213` 只 `cp .env.example .env` 不生成密钥。
+  端口：`.env.example:41` `NEO4J_URI=bolt://localhost:7687`，而 compose 映射
+  `27687:7687`（`docker-compose.yml:54`）、`app/config.py:131` 默认 `bolt://localhost:27687`。
+- **影响**: `.env` 覆盖默认值 → 后端连不上图库（图谱路静默降级）或因缺密钥直接起不来。
+- **修法**: `.env.example` 补 `JWT_SECRET_KEY=`（空 + 生成提示）与
+  `NEO4J_URI=bolt://localhost:27687`；`start.sh::ensure_env_file` 首次生成随机密钥。
+
+### E-3 CI 安全扫描"报告不阻断" + 密钥扫描覆盖面窄
+
+- **证据** ⚠️ `.github/workflows/ci.yml:244` `pip-audit -r requirements.txt --strict || echo "::warning::..."`；
+  `:249` 的硬编码密钥 grep 只扫 `backend/app backend/.env.example`
+  （漏 `backend/mcp_servers/`、`backend/scripts/`、`frontend/src/`、`docker/`、`start.sh`）。
+
+### E-4 Python 侧无 lock；可选依赖被写成硬依赖；未声明依赖靠传递侥幸可用
+
+- **证据** ⚠️ 无 `requirements.lock`/`uv.lock`/`poetry.lock`；`httpx`/`mcp`/`ragas`/`pypdf`/
+  `modelscope`/`python-jose`/`jieba`/`rank_bm25` 均无上限（`backend/requirements.txt:28-30,50,53,57,64`）；
+  `FlagEmbedding>=1.2.0`（:35）实际可缺省（AGENTS.md:1210 "无此包时自动回退 CrossEncoder"）；
+  `langchain_anthropic` 被 `app/utils/llm.py:421` import 但**未声明**；
+  `aiosqlite`（`app/graph/router.py:68`）、`numpy` 同样未声明。
+- **修法**: 生成 lock 并在 CI 用 `--require-hashes`；`FlagEmbedding`/`ragas`/`langchain-anthropic`
+  移入 optional-dependencies。
+
+### E-5 `start.sh` 的依赖探测只看两个包 → requirements 变更后永远装不上新依赖
+
+- **证据** ⚠️ `start.sh:511-518` `if ! "$PY_WIN" -c "import fastapi, langgraph"` 才装依赖；
+  已有 venv 里新增任何依赖都跳过安装 → 运行期 ImportError，报错点离根因很远。
+  而本仓正新增依赖（`langchain-anthropic`、`aiosqlite` 等）。
+
+### E-6 无独立 worker：任务执行 + 巡检 + SSE 挤在一个 uvicorn 进程
+
+- **证据** ⚠️ `app/api/tasks.py:222-239` `POST /tasks/{id}/run` 直接 `await execute_task(...)`；
+  `app/main.py:250-255` 调度器 `asyncio.create_task` 常驻同进程；`start.sh:563-564` 单 worker；
+  `retrieval/graph_rag.py:698` 用**同步** `ThreadPoolExecutor` + `.result()`（无超时），
+  而 `agents/judgment/rag_gate.py:201-207` 自述"hybrid_retrieve 是同步函数"。
+
+### E-7 无迁移框架；唯一的"迁移"是 ALTER + 吞异常（自述后果：大盘整个 500）
+
+- **证据** ⚠️ 全部内联 `CREATE TABLE IF NOT EXISTS`（`tasks/queue.py:58-75` 等 6 张表）；
+  唯一迁移在 `observability/tracer.py:315-324`（`ALTER TABLE ... ADD COLUMN` +
+  `except sqlite3.OperationalError: pass`），其自述后果为"老库缺列 → 聚合查询直接报错
+  → **大盘整个 500**"；库里**没有 `schema_version`**。
+
+### E-8 SQLite 未开 WAL、19 处裸 connect
+
+- **证据** ⚠️ 全仓无 `PRAGMA journal_mode=WAL`；19 处 `sqlite3.connect` 无 `timeout`/
+  `isolation_level`（`tasks/queue.py:98`、`tasks/repo.py`、`auth/user_repo.py`(7)、
+  `observability/tracer.py:298,362`、`api/{admin,conversation,extensions,traces}.py`）。
+
+### E-9 compose 无资源上限；healthcheck 只验进程；`/api/health` 降级仍回 200
+
+- **证据** ⚠️ compose 全文无 `deploy.resources`/`mem_limit`；backend/frontend/neo4j **无 healthcheck**；
+  `app/main.py:373-384` 在 Neo4j/Milvus 故障时仍返回 HTTP 200 + `status="degraded"`；
+  `start.sh:171-187` 的 `wait_http` **只看 curl 退出码** → 依赖全挂时仍打印"后端就绪"。
+
+---
+
+## 6. F 组：流程债（父代理自查，非子代理）
+
+| # | 问题 | 证据 |
+|---|------|------|
+| F-1 | ✅ **已清零**：190 个文件改动按主题拆成 4 个 commit（`b10f72a` / `ec12382` / `59be7b5` / `0a41851`） | `git log --oneline -4`；见 §11.1 |
+| F-2 | 文档漂移：`docs/interview/README.md:37` 写 "1927 条后端测试 + 235 条前端测试"（实际 2498 / 323）、`:141` 写"图(18 节点+2 条件边)"（实际 19 节点） | 读 `docs/interview/README.md` |
+| F-3 | `deliverables/engineering-assurance/ai-system-optimization-2026-10-04.md` 的状态看板**已过期**：P4/P5/P7/P8 标 "❌ 未做"，但 P4（`answer_prompt.py`）已在 10-21 那批落地 | 该文件 §0 看板 vs `orchestration-deepening-2026-10-21.md` |
+| F-4 | 方案原文 `artifacts/plan.md` **不在仓库里** → "方案 §9 未决第 6 条"这类决策依据已丢失 | `glob **/plan*.md` 无命中 |
+
+---
+
+## 7. 建议的三批执行顺序
+
+### 批次 7-A：把"谎报"改掉 + 把门禁跑得起来（估计 1 天）
+1. A-1 重排负分（3 行 + 1 条守卫，先用探针打印分数分布）
+2. A-2 WeKnora 端点签名 + 不 mock 函数本身的测试
+3. A-3 员工分支回传 `retrieval_results`
+4. A-5 `handoff_rejected_reason` 声明进 `AgentState`
+5. C-1 CI job 超时（变异验证独立 job + 60 分钟；Backend Tests 提到 30 分钟）
+6. C-2 `task` 套件进 CI（纯账本断言、秒级、不调 LLM —— 最划算的一步）
+7. E-2 `.env.example` 两行（`JWT_SECRET_KEY` + Neo4j 端口 27687）
+
+### 批次 7-B：可观测底座接线（估计 1~2 天）
+8. B-1 `setup_logging()` 接线 + 轮转 + `set_trace_id` 打通
+9. B-2 `LLM_INCLUDE_USAGE` 要么接线要么删（别留死配置）
+10. B-3 node span 去重 + `meta.span_version`
+11. B-4 trace 保留期 / 拆独立库
+12. B-5 引用校验出口（span meta + 大盘一行）
+13. B-6 `done` 事件带 `run_id` + TraceRail 加"查看本次 trace"入口
+14. A-4 编号真相源定在���端
+
+### 批次 7-C：编排收口 + 依赖纪律（估计 2~3 天）
+15. D-1 节点注册表（消除"改 7 处"）
+16. D-2 state 键通用 AST 守卫
+17. D-6 员工/业务共用答案内核
+18. E-1 pymilvus 版本钉死 / E-4 lock / E-5 start.sh 依赖探测 / E-8 WAL
+19. D-3、D-4、D-5、A-6 属**产品决策**，需人工拍板后单独开批次
+
+---
+
+## 8. 明确排除项（有意设计，别当问题改）
+
+1. **transfer 短路绕过 safety** —— 有意。合规声明按"每条对外答案"补在 fusion 层
+   （`fusion.py:258-283`），守卫 `tests/agents/test_transfer_disclaimer_guard.py`。
+2. **空答案路径曾整层跳过 safety** —— 已修（E9，`safety.py:285-309`）。
+3. **intent 与 entity 合并成一次调用** —— 有意优化；剩余问题只在降级路径没继承标记。
+4. **knowledge/business 不走直连** —— 有意（边界永远重叠，直连 = 必须一次判对）。
+5. **判定层只观测不阻断** —— 有意（概率组件不进红线路径）。
+6. **员工 output_key 复用 `knowledge`/`business`（覆盖）** —— 有意
+   （`dispatch_log.py:98-115` 用 `producers`/`collisions` 记录归因）。
+7. **`SUPERVISOR_MAX_HOPS=2` 默认可回环 / `=1` 即回滚** —— 有意。
+8. **同步 `get_graph()` 无 checkpointer** —— 仅测试用。
+9. **WeKnora / 扩展源不按 `permitted_doc_ids` 过滤** —— **已声明豁免**且可观测
+   （`graph_rag.RECALL_SCOPE_POLICY` + `scope_exempt_paths`）；真实部署需租户/密钥级隔离。
+10. **P4/P5/P8 等 10-04 报告的"未做"项** —— 多数已在 10-21 那批落地，别重复做。
+
+---
+
+## 9. 未验证清单（诚实列出）
+
+以下结论为**静态推导**，需实跑确认后才能定级：
+
+1. bge-reranker 的**真实分数分布**（A-1 的前提：负分是否常态）—— 未加载模型、未推理。
+2. **实际安装的 pymilvus 版本**（E-1）—— 未核对本机 venv。
+3. Milvus `query()` 无 limit 的行为（超窗口是截断还是报错）—— 未连 Milvus。
+4. 真实语料规模（文档数 / chunk 数 / 每问实体数）—— P1-9/P1-12 的量化影响随规模线性变化。
+5. `agent_traces` 实际增长速度与 `conversations.db` 体积 —— 未访问数据根。
+6. D-3 第二跳被压制的**实际发生率** —— 需跑 `--suite multihop` + 查 `agent_traces`。
+7. 端点是否在流末自发回 usage（B-2）—— 无网络/无 key。
+8. 同一 thread 并发两请求时 checkpointer 层是否交错 —— 未实测。
+9. CI 超时的**实际后果**（job 被 GitHub kill vs 脚本先失败）—— 未实跑。
+10. 前端产物体积 —— 未跑 `npm run build`。
+
+---
+
+## 10. 复现命令（本机无 make）
+
+```powershell
+$env:PYTHONIOENCODING='utf-8'; $env:PYTHONPATH='C:\codePlace\VRstaff\backend'
+$B='C:\codePlace\VRstaff\backend'
+
+# 后端全量（4 进程分块；日志 $env:TEMP\vrstaff_testsafe.txt）
+& "$B\scripts\dev\run_tests_safe.ps1"
+
+# 黄金集 48 条（~13 min，门禁口径）
+& "$B\.venv\Scripts\python.exe" -m app.evaluation.runner
+
+# 动作守门套件（秒级，不调 LLM —— 最该进 CI 的那个）
+& "$B\.venv\Scripts\python.exe" -m app.evaluation.runner --suite task
+
+# 多跳套件（秒级）
+& "$B\.venv\Scripts\python.exe" -m app.evaluation.runner --suite multihop
+
+# 变异验证（~50-60 min，53 条行为变异）—— ⚠️ 会临时改写产品文件，别与别的任务并发
+& "$B\.venv\Scripts\python.exe" "$B\scripts\dev\verify_e2e_catches_regressions.py"
+
+# ruff / 前端
+& "$B\.venv\Scripts\python.exe" -m ruff check "$B\app" "$B\tests" "$B\scripts"
+npm --prefix C:\codePlace\VRstaff\frontend run test
+```
+
+---
+
+## 11. 批次 7-A 实施结果（2026-10-21 实跑，非推导）
+
+> 本节记录**已落地并实跑验证**的部分；§1~§10 的其余条目仍是待办。
+> 复核状态：本节全部 ✅ = 父代理亲自实跑/逐行核对过。
+
+### 11.1 交付风险已清零（F-1 ✅）
+
+190 个未提交文件（123 modified + 66 untracked，+9398 行）已按主题拆成 4 个 commit：
+
+| commit | 主题 |
+|--------|------|
+| `b10f72a` | fix(storage): 数据根单一真相源 + 调用预算看门狗 + seed 导入顺序修复 |
+| `ec12382` | feat(orchestration): 回环 supervisor + 分层融合 + 逐答案安全规则 + 引用契约 + 成本账目 |
+| `59be7b5` | feat(frontend): 浅色单主题迁移 + 样式层 + 设计系统守卫 |
+| `0a41851` | docs: 同步 AGENTS.md 边界约定 + 面试手册 + 规约 + 交付物 |
+
+提交前体检：ruff `All checks passed!`；前端 vitest 36 文件 / 323 测试全绿。
+
+### 11.2 A 组：谎报型缺陷（6 条里落地 5 条）
+
+| # | 处置 | 守卫（变红已验） |
+|---|------|------------------|
+| A-1 | `graph_rag.py` 新增 `_UNSCORED_RERANK_SCORE=-1e9` 作**纯 sort 比较键**（不进 item，避免 `-Infinity` 污染 JSON）；未打分项不再写 `rerank_score` | `tests/retrieval/test_rerank_negative_score_guard.py`（3 条变红） |
+| A-2 | `search_weknora` 增 keyword-only `kb_ids`，判据用 `is not None`（显式空列表 ≠ 没配置）；局部变量改名 `target_kb_ids` | `tests/retrieval/test_weknora_kb_ids_contract.py`（6 条全红，**不 mock 被测函数本身**） |
+| A-3 | 员工节点返回值补 `retrieval_results`（此前 safety 的 `context_text` 恒空 → 引用率在员工路径恒 0） | `tests/agents/test_employee_retrieval_results_guard.py` |
+| A-5 | `AgentState` 声明 `handoff_rejected_reason`，`create_initial_state` 每轮清空 | `tests/graph/test_state_declared_keys_guard.py`（3 条变红） |
+| A-6 | 见 §1 的 A-6 处置小节（标注 + 构造期硬闸） | `tests/test_judgment_not_live_guard.py`（22 条；4 类变异分别验红） |
+
+**A-4 未在本批次**：编号不同源需要前端与后端一起定真相源，跨端改动，单列。
+
+### 11.3 D-3：回环第二跳产出优先于静态优先级（人工决策：改）
+
+`fusion.py` 新增 `select_primary_for_state(state)`：按 `dispatch_log` 里 `type=="produce"`
+且 `hop == current_hop(state)` 取**本跳**产出为主答案，无产出记录才退回静态 `fusion_priority`。
+`safety.py` 与 `fusion.py` 的 `__call__` 同步改用它。
+
+**连带坑（当轮发现并修掉）**: 上一跳的答案已经带过合规声明，合并时会再贴一次 →
+声明出现两次。处置：fusion 合并前对补充要点也做 `split_notices`，主答案没有的提示段才补回。
+守卫 `tests/agents/test_hop_primary_priority_guard.py`（8 条；4 条变红 + 1 条声明重复变红）。
+
+### 11.4 C 组：门禁跑得起来
+
+- **C-1** CI：Backend Tests `timeout-minutes` 15 → 30；变异验证从 E2E job 拆成
+  **独立 job `test-guard-effectiveness`（60 分钟）**（原来挂在 E2E job 里，超时被连带 kill）。
+- **C-2** Backend job 新增 `python -m app.evaluation.runner --suite task`（秒级、纯账本断言）。
+  多跳套件需真 LLM，**不进 CI**——它的确定性不变量已由 `tests/evaluation/test_multihop_suite.py` 覆盖。
+
+### 11.5 E-2：新机照文档走得通
+
+- `.env.example` 补 `JWT_SECRET_KEY=`（空值 + 说明）与 `NEO4J_URI` 端口 **7687 → 27687**
+  （原值与容器映射/后端默认都不一致 → 图谱路**静默降级**，答案照样出）。
+- `start.sh::ensure_env_file` 首次生成 `.env` 时自动生成 64 位随机 `JWT_SECRET_KEY`
+  （已有值**绝不覆盖**，否则重启一次换一次密钥、所有人已签发 token 全失效）。
+- 守卫 `tests/test_env_example_bootstrap_guard.py`（真跑 bash 函数，不 grep 源码；2 条变红）。
+
+### 11.6 ⭐ 变异验证工具本身的假绿（当轮新发现，已修）
+
+`scripts/dev/verify_e2e_catches_regressions.py` 判定"守卫能红"的口径是
+**pytest 返回码非 0**。但返回码非 0 有两种完全不同的原因：
+
+1. 守卫断言失败 —— 这才是"守卫能红"的证据；
+2. **收集期就炸了**（语法错误/导入失败）—— 守卫**根本没跑**，但照样打印"✅ 变异后变红"。
+
+**清单里 9 条替换串写了转义引号（`\"`），落盘后是语法错误 —— 这 9 条一直是靠 (2) 在"通过"的，
+从来没证明过自己**（与本项目"替身比生产宽容 = 假绿"同族）。
+
+三处修正：
+
+| 修正 | 位置 |
+|------|------|
+| 9 条替换串改成"写入即合法"的文本（单引号外层 + `\\1`） | `BEHAVIOR_MUTATIONS` |
+| `_mutate` **落盘前**编译校验 `.py`（语法错误直接报错，不落盘） | `_mutate` |
+| 主循环改**三态**判定：收集期报错 ≠ 守卫能红（新增 `_is_broken_mutation`） | `main` |
+
+登记纪律（脚本自带 `_check_registry_freshness` 反向点名"新守卫没进清单"）：
+本轮 7 个新守卫**全部登记**，行为变异 46 → **53** 条。
+
+#### 全量复跑暴露的第二种假绿：变异点选错了分支
+
+首轮全量复跑（53 条）有 **1 条**报"变异后仍绿"：`转人工提示改回整轮次标志`。
+**不是守卫坏了，是变异选错了分支**：
+
+- `safety.py` 里有**两处** `if _hint not in answer:`（①「连续 3 轮未解决」分支、
+  ②「本轮高风险拒答」分支），而 `re.search` 只匹配**第一处**；
+- ① 必然蕴含 `_turn_unresolved` ⟹ ① 与 ② **总同时触发** → 把 ① 改成整轮次标志
+  在生产里**行为等价**（提示照样由 ② 加上）→ 守卫**正确地**保持绿；
+- 处置：用**定长 lookbehind** 精确锁定行为可观测的那一支（②）。
+  本地验证：该变异让 `test_transfer_hint_reaches_new_answer` 当场变红
+  （"第 2 跳的新答案没有转人工提示 —— 同一个作用域缺陷"）。
+
+⭐ **判据（可复用）**：看到"变异后守卫仍绿"，**先问"这个变异是空操作吗"**，
+再问"守卫是不是坏了"。特别地：**变异点所在的分支是不是总与别的分支一起触发**——
+一起触发就意味着改它可能什么也没改变。
+
+### 11.7 本轮实跑结果
+
+| 项 | 结果 |
+|----|------|
+| `tests/graph tests/agents tests/tasks tests/retrieval` | 385 passed |
+| 判定层/融合/安全/升级相关 4 文件 | 56 passed |
+| 动作守门套件 `--suite task` | 9 条，不符 0 条，门禁通过 |
+| 多跳套件 `--suite multihop` | 6/6 通过，最大轮数 = 1，门禁通过 |
+| ruff `app tests` | All checks passed! |
+| 前端 vitest | 36 文件 / 323 测试全绿 |

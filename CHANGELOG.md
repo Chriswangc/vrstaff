@@ -9,6 +9,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 批次 7-A：谎报型缺陷修复 + 门禁跑得起来 + 判定层显式标注（2026-10-21）
+
+审计来源：`deliverables/engineering-assurance/optimization-audit-2026-10-21.md`（§11 有完整实施记录）。
+
+#### ⭐ 谎报型静默缺陷（对外宣称"做过了"，实际没做）
+
+- **重排被"未打分候选的 0.0"顶掉**：cross-encoder 的 logit 可为负，未打分项用 `0.0`
+  当 sort 比较键 → 负分项排在未打分项**之后**，最相关的几条被丢掉，而对外仍报
+  `reranked=True`。改为 `_UNSCORED_RERANK_SCORE=-1e9` 作**纯比较键**（不进 item，
+  避免 `-Infinity` 污染 JSON），未打分项不再写 `rerank_score`
+- **WeKnora 独立浏览端点恒 500**：端点调 `search_weknora(query, kb_ids=...)`，而函数
+  签名里没有 `kb_ids` → `TypeError` 被上层 `except` 吞成 HTTP 500。签名补 keyword-only
+  `kb_ids`，判据用 `is not None`（"显式要检索 0 个库" ≠ "没配置"）
+- **员工分支丢弃检索结果** → 引用溯源在员工路径整体失效：`safety` 的 `context_text` 恒空
+  → `has_evidence` 恒 False → 引用侧车恒空 → 用户看不到来源、答案里没有 `[n]`。
+  症状与"检索全空"完全同形
+- **`handoff_rejected_reason` 未在 `AgentState` 声明** → 被 LangGraph **静默丢弃**
+  （SSE 从节点返回值读得到，state/checkpoint 里没有）
+
+#### ⭐ 判定层：显式标注「未上线」+ 构造期硬闸
+
+- 上线状态单一真相源 `judgment_thresholds.THRESHOLDS_BACKFILLED=False` + 横幅文案常量
+- `config.Settings()` **构造期拒绝**任何判定开关（阈值未回填时）——
+  "默认关"挡不住 `.env` 里的一行 `JUDGMENT_ENABLED=true`，而占位阈值上线后是
+  "意图判错 / 段落被误丢 + 全程无报错"
+- 4 个生产接入点（intent / safety / supervisor / graph_rag）自报「判定层未上线」；
+  阈值回填后必须撤掉，否则横幅成谎话（守卫期望状态随标志**双向**翻转）
+- `tool_dispatch` 标注成本模型：每轮 +2 次 HTTP、**不参与决策**、仅观测消费方
+
+#### ⭐ 回环语义：第二跳产出优先于静态优先级
+
+`fusion.select_primary_for_state` 按 `dispatch_log` 的 `produce.hop == current_hop` 取本跳
+产出为主答案（否则退回静态 `fusion_priority`）。连带修掉"上一跳答案已带合规声明，
+合并时又贴一次"导致声明出现两次的问题。
+
+#### 门禁与交付纪律
+
+- CI：Backend Tests 超时 15 → 30 分钟；变异验证拆成**独立 job**（60 分钟，原来挂在
+  E2E job 里被连带 kill）
+- CI 新增 `python -m app.evaluation.runner --suite task`（秒级、纯账本断言）
+- `.env.example` 补 `JWT_SECRET_KEY` + Neo4j 端口修正 7687 → **27687**；
+  `start.sh` 首次生成 `.env` 时自动生成 64 位随机密钥（**已有值绝不覆盖**）
+- ⭐ **变异验证工具自身的假绿**：判定"守卫能红"只看 pytest 返回码非 0，而返回码非 0
+  既可能是"断言失败"，也可能是"**收集期就炸了**（守卫根本没跑）"。清单里 9 条替换串
+  写了转义引号 → 落盘即语法错误 → 这 9 条一直是靠假绿在"通过"。修正：替换串写入即合法 +
+  `_mutate` 落盘前编译校验 + 主循环三态判定。行为变异 46 → **53** 条
+
 ### 前端浅色主题迁移 + 全局外壳样式层（2026-10-21）
 
 前端从**暗色单主题**迁到**浅色单主题**（冷灰白纸面 + 冷蓝强调色）。SPEC 见
