@@ -285,7 +285,9 @@ export default function WorkforceView({
                   dataSource={store.tasks}
                   columns={taskColumns}
                   loading={store.loadingTasks}
-                  size="middle"
+                  // ⚠️ 密度必须与其余 6 张表一致: 全站表格统一 size="small",
+                  //   这里曾是 "middle", 于是任务台比其他表高一档, 看起来像两套系统。
+                  size="small"
                   onRow={(r: TaskItem) => ({
                     onClick: () => store.selectTask(r.task_id),
                     style:

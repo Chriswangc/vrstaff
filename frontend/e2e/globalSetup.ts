@@ -25,10 +25,21 @@
  *   拓扑与 backend/tests_e2e 一致(跨进程 HTTP), 不是同进程共享内存。
  */
 
-import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
+import { spawn, execFileSync, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import {
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  rmdirSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs'
+import { freemem, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -68,6 +79,16 @@ const FAKE_LLM_KEY = `e2e-${randomBytes(24).toString('hex')}`
  *   **完全不返回** —— 那正是本机当前的状态。
  */
 const PROBE_READ_TIMEOUT_MS = 20_000
+/**
+ * 跑检索链路所需的**空闲内存**门槛 (MB)。
+ *
+ * ⭐ 为什么这是个门槛而不是"直接挂": bge-m3 + bge-reranker 两个模型会
+ *   **常驻**进程(合计 ~4.4GB 权重 + 运行时开销), 而本机总内存 15.41GB
+ *   空闲只有 3GB —— 硬上会 OOM, Windows 把页压到页文件, 而页文件很可能
+ *   在那块每 16 秒复位一次的 USB 外接盘上 → 整机卡死(见 AGENTS.md 存储层)。
+ *   宁可显式 skip, 也不要把开发机拖下水。
+ */
+const MODELS_RAM_BUDGET_MB = 6_000
 /** 预检结论缓存 12 小时: 够覆盖一个工作日, 又不至于长期掩盖环境的修复。 */
 const PROBE_CACHE_TTL_MS = 12 * 60 * 60 * 1000
 /** 缓存与 storageState 同目录(都是一次运行内的临时产物)。 */
@@ -76,6 +97,8 @@ const PROBE_CACHE_PATH = resolve(__dirname, '.retrieval-probe.json')
 let backendProc: ChildProcess | null = null
 let fakeProc: ChildProcess | null = null
 let dataDir = ''
+/** 隔离目录里的模型链接 (指向开发那套模型, 只读)。清理时必须先摘掉它。 */
+let modelsLink: string | null = null
 /** 后端端口: 唯一真相源在这里, 其余地方都从这里取。 */
 const BACKEND_PORT = Number(process.env.E2E_BACKEND_PORT || 18999)
 const BACKEND_URL = `http://127.0.0.1:${BACKEND_PORT}`
@@ -89,6 +112,109 @@ function venvPython(): string {
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+
+/**
+ * ⭐ 读出**开发那套**配置里的模型目录 (父进程 env, 没有数据根覆盖)。
+ *
+ * 为什么必须问后端而不是自己拼路径:
+ *   MODELS_DIR 的默认值写在 `backend/app/config.py`, 而且会被 `backend/.env`
+ *   钉死 —— 这里再抄一份就成了本项目最忌讳的"第二真相源"。
+ *   所以: 问一次后端自己的 settings。
+ */
+function readRealModelsDir(): string | null {
+  const script = [
+    'import sys',
+    'sys.path.insert(0, sys.argv[1])',
+    'from app.config import settings',
+    'print(settings.MODELS_DIR)',
+  ].join('\n')
+  try {
+    const out = execFileSync(venvPython(), ['-c', script, BACKEND_ROOT], {
+      cwd: BACKEND_ROOT,
+      encoding: 'utf-8',
+      env: { ...process.env, PYTHONUTF8: '1' },
+      timeout: 60_000,
+    })
+    return out.trim() || null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * ⭐⭐ 把真实模型目录**挂进**隔离目录 (只读链接), 而不是复制一份。
+ *
+ * 背景: `config.py::_derive_runtime_paths` 的契约是"根被显式设置 → 根是整棵树
+ *   的权威", 于是隔离后端的 `MODELS_DIR` 必然是 `<隔离目录>/models` ——
+ *   **那里是空的**。后果是嵌入模型与重排模型双双加载失败, 检索只剩 BM25,
+ *   而"要检索的用例"(chat.spec.ts)会硬挂到超时, 看起来像"对话功能坏了"。
+ *
+ * 为什么用链接而不是复制: bge-m3 权重 2.17GB + reranker ~2.2GB, 复制一次
+ *   要几分钟, 而这台机器读这些文件本身就可能很慢(见 AGENTS.md 存储层那段)。
+ *   目录链接(junction)是 O(1) 的, 且模型是**只读资产** —— 隔离后端只读不写。
+ *
+ * ⚠️⚠️ 为什么默认**不**挂: 检索链路会把这两个模型**常驻内存**(合计 ~4.4GB
+ *   权重 + 运行时开销 ≈ 5.5GB)。本机总内存 15.41GB 而空闲只有 3GB ——
+ *   硬上就是 OOM: Windows 会把页压到页文件, 而页文件很可能就在那块
+ *   **每 16 秒复位一次的 USB 外接盘**上(见 AGENTS.md 存储层事故)——
+ *   那会把整机拖进"读操作永不返回"的卡死, 受害的就不只是测试了。
+ *   所以: **按空闲内存自动决定**, 余量不足就老老实实 skip 并说明原因,
+ *   而不是硬挂到超时被读成产品缺陷。
+ *   手动开关: E2E_LINK_MODELS=1 强制挂 / =0 强制不挂。
+ */
+function linkModels(): string | null {
+  const override = process.env.E2E_LINK_MODELS
+  if (override === '0') return null
+  const freeMb = freemem() / (1024 * 1024)
+  if (override !== '1' && freeMb < MODELS_RAM_BUDGET_MB) {
+    console.log(
+      `[pw-e2e] 空闲内存 ${Math.round(freeMb)}MB < ${MODELS_RAM_BUDGET_MB}MB, 不挂模型目录`,
+    )
+    return null
+  }
+  const real = readRealModelsDir()
+  if (!real || !existsSync(real)) return null
+  const target = join(dataDir, 'models')
+  try {
+    // Windows 用 junction(免管理员权限, 且 rm/rmdir 都只摘链接本身)
+    symlinkSync(real, target, 'junction')
+    return target
+  } catch {
+    try {
+      // POSIX 用 dir 类型的符号链接
+      symlinkSync(real, target, 'dir')
+      return target
+    } catch {
+      return null
+    }
+  }
+}
+
+/**
+ * ⭐⭐ 摘掉模型链接 —— **必须先于**删除临时目录。
+ *
+ * ⚠️⚠️ 为什么这条不能省: 临时目录里有一个指向**真实模型目录**的链接。
+ *   若直接 `rmSync(dataDir, {recursive:true})` 而某个 Node 版本把 junction
+ *   当成普通目录递归下去, 被删掉的就是那 4.4GB 真实权重 —— 不可逆。
+ *   所以: 先 unlink/rmdir 掉**链接本身**(只删链接, 不碰目标), 再删目录;
+ *   万一摘不掉, **宁可留下临时目录**, 也不能冒删除真实模型的风险。
+ */
+function removeModelsLink(): boolean {
+  if (!modelsLink) return true
+  try {
+    unlinkSync(modelsLink)
+    modelsLink = null
+    return true
+  } catch {
+    try {
+      rmdirSync(modelsLink)
+      modelsLink = null
+      return true
+    } catch {
+      return false
+    }
+  }
+}
 
 /**
  * ⭐ 确认后端端口**可用**, 不可用就**明确报错** (2026-10-19 加)。
@@ -167,13 +293,20 @@ async function probeRetrievalCapability(): Promise<boolean> {
   if (override === '0' || override === '1') return override === '1'
 
   // 2) 缓存
+  //
+  // ⭐⚠️ 缓存键必须**带上被探的那个目录** (2026-10-21 修):
+  //   原来缓存只按时间失效, 于是"上一轮在别的环境下探出来的结论"会被
+  //   这一轮直接复用 —— 而预检要回答的是"**这一轮**的隔离后端有没有模型"。
+  //   环境一变(模型挂不挂、隔离目录换了)结论就该重探, 缓存必须跟着变。
+  const probeTarget = join(dataDir, 'models')
   try {
     if (existsSync(PROBE_CACHE_PATH)) {
       const cached = JSON.parse(readFileSync(PROBE_CACHE_PATH, 'utf-8')) as {
         ok: boolean
         at: number
+        target?: string
       }
-      if (Date.now() - cached.at < PROBE_CACHE_TTL_MS) {
+      if (Date.now() - cached.at < PROBE_CACHE_TTL_MS && cached.target === probeTarget) {
         console.log(`[pw-e2e] 检索能力预检(缓存, ${new Date(cached.at).toISOString()}): ${cached.ok}`)
         return cached.ok
       }
@@ -204,7 +337,14 @@ async function probeRetrievalCapability(): Promise<boolean> {
     }
     const child = spawn(venvPython(), ['-c', script, BACKEND_ROOT], {
       cwd: BACKEND_ROOT,
-      env: { ...process.env, PYTHONUTF8: '1' },
+      // ⚠️⚠️ 必须带上**隔离后端的那套**配置 (2026-10-21 修):
+      //   预检要回答的是"隔离后端有没有模型可用", 而不是"这台机器上
+      //   有没有模型"。而隔离后端的路径全部由 `VRSTAFF_DATA_DIR` 派生
+      //   (config.py: 根显式 → 根是整棵树的权威) —— 不带这个变量, 探的是
+      //   **开发那套**路径, 于是隔离后端明明一个模型都没有, 预检却报
+      //   "通过", 用例照跑 → 硬挂到超时 → 被读成"对话功能坏了"。
+      //   ⭐ 判据必须与**下游真正使用的那个配置**一致, 否则预检就是假绿。
+      env: { ...process.env, PYTHONUTF8: '1', VRSTAFF_DATA_DIR: dataDir },
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
     })
@@ -225,7 +365,12 @@ async function probeRetrievalCapability(): Promise<boolean> {
   })
 
   try {
-    writeFileSync(PROBE_CACHE_PATH, JSON.stringify({ ok, at: Date.now() }), 'utf-8')
+    // ⭐ 缓存里记下"探的是哪个目录" —— 环境变了结论就得重探(见上面第 2 步)
+    writeFileSync(
+      PROBE_CACHE_PATH,
+      JSON.stringify({ ok, at: Date.now(), target: probeTarget }),
+      'utf-8',
+    )
   } catch {
     // 缓存写不进去也不影响本次判定
   }
@@ -281,6 +426,15 @@ export default async function globalSetup(): Promise<void> {
   dataDir = mkdtempSync(join(tmpdir(), 'vrstaff-pw-e2e-'))
   const uploads = join(dataDir, 'uploads')
   mkdirSync(uploads, { recursive: true })
+  // ⭐ 先把真实模型挂进隔离目录(只读链接), 后端起之前就位 ——
+  //   否则隔离后端的 MODELS_DIR 是空的, 嵌入/重排双双降级,
+  //   "要检索的用例"会硬挂到超时(见 linkModels 的说明)。
+  modelsLink = linkModels()
+  console.log(
+    modelsLink
+      ? `[pw-e2e] 模型目录已挂进隔离目录: ${modelsLink}`
+      : '[pw-e2e] ⚠️ 模型目录挂载失败 → 检索类用例会 skip 并说明原因',
+  )
   const fakePortFile = join(dataDir, 'fake_llm.json')
   // ⭐ 每次运行**清空**后端日志: 它是"本轮后端说了什么"的唯一记录,
   //   跨轮累积会让上一次的报错被当成本轮的证据。
@@ -351,19 +505,35 @@ export default async function globalSetup(): Promise<void> {
         //   遇到特殊字符会 UnicodeEncodeError 把 lifespan 打死
         PYTHONUTF8: '1',
         PYTHONUNBUFFERED: '1',
-        // 数据隔离四件套 —— 绝不碰生产库
-        SQLITE_PATH: join(dataDir, 'conversations.db'),
-        UPLOAD_DIR: uploads,
-        CHECKPOINT_DB_PATH: join(dataDir, 'checkpoints.db'),
-        // ⚠️⚠️ 已知缺口 (2026-10-19 实测发现, 尚未修): 指向隔离目录意味着
-        //   **索引是空的**, 隔离后端每次检索都会走 get_bm25() 的
-        //   FileNotFoundError 分支 → 关键词召回路整路失效 + 每次打一条 ERROR。
-        //   也就是说 ERR-SYS5001 这类关键词查询在浏览器级回归里根本验不到。
+        // ── 数据隔离: 必须钉**数据根**, 不是子路径 ──────────────────
+        // ⚠️⚠️ 2026-10-21 修的真实事故: 这里原来只钉了 4 个子路径
+        //   (SQLITE_PATH / UPLOAD_DIR / CHECKPOINT_DB_PATH / BM25_INDEX_PATH),
+        //   而 backend/app/config.py 的 `_derive_runtime_paths` 规则是
+        //   "**根被显式设置 → 根是整棵树的权威**, 6 个派生路径一律重算,
+        //   不管它们自己有没有被单独设置过"。
+        //   本机 backend/.env 钉了 VRSTAFF_DATA_DIR → root_is_explicit=True
+        //   → 子进程里那 4 个环境变量**全部被覆盖**, E2E 后端实际读写的是
+        //   **真实开发库** (C:/vrstaff-data/sqlite/conversations.db)。
+        //
+        //   症状极具欺骗性: 隔离后端里 users 表非空 → seed_initial_admin 跳过
+        //   → 用注入的密码登录必然 401, 看起来像"凭据没生效";
+        //   真因是**根本连错了库**。更糟的是 admin.spec.ts 会改 admin 密码 ——
+        //   一旦登录这关过了, E2E 就在往开发库里写真实数据。
+        //
+        //   修法 = 遵守那条契约: 想隔离就钉**根**, 让 6 个路径从根派生。
+        //   (config.py 的原话: "想单独留一个路径在别的盘? 那就别设根")
+        //   ⚠️ 副作用: MODELS_DIR 也从根派生 → 隔离目录里没有模型 → 嵌入/重排
+        //   降级。这与 E2E 环境的定位一致(无 Neo4j/Milvus, health 报 degraded)。
+        VRSTAFF_DATA_DIR: dataDir,
+        // ⚠️⚠️ 已知缺口 (2026-10-19 实测发现, 尚未修): 索引是空的, 隔离后端
+        //   每次检索都会走 get_bm25() 的 FileNotFoundError 分支 → 关键词召回路
+        //   整路失效 + 每次打一条 ERROR。也就是说 ERR-SYS5001 这类关键词查询
+        //   在浏览器级回归里根本验不到。
         //   修法是"把已 seed 的索引复制进 dataDir"(只读开发环境那份, 绝不回写)。
         //   为什么当时没直接改: 那台机器上任何 spawn 出去的 python 都可能卡死
         //   (见 assertBackendPortFree 的注释), 无法在不冒险的前提下重新验证,
         //   所以宁可留缺口并写在这里, 也不提交未经验证的改动。
-        BM25_INDEX_PATH: join(dataDir, 'bm25.pkl'),
+        //   (索引路径现在也由数据根派生 —— 不再单独钉, 免得出现"两个真相源")
         // 降级开关
         WEKNORA_ENABLED: 'false',
         TASK_SCHEDULER_ENABLED: 'false',
@@ -457,10 +627,39 @@ export default async function globalSetup(): Promise<void> {
 
   ;(globalThis as any).__PW_E2E_TEARDOWN__ = async () => {
     stopAll()
-    try {
-      rmSync(dataDir, { recursive: true, force: true })
-    } catch {
-      // 临时目录清不掉不影响结论
+    // ⚠️⚠️ 先摘模型链接, 再删临时目录 (见 removeModelsLink 的说明):
+    //   摘不掉就**跳过**删除 —— 宁可留垃圾, 也不能误删真实模型目录。
+    if (!removeModelsLink()) {
+      console.warn(
+        `[pw-e2e] ⚠️ 摘不掉模型链接, 已跳过删除临时目录(宁可留垃圾也不能误删真实模型): ${dataDir}`,
+      )
+      return
+    }
+    // ⚠️ 删除会失败, 而且失败是**静默**的 (2026-10-21 修):
+    //   Windows 上 `process.kill(SIGTERM)` 对卡在内核 I/O 里的进程**不生效**
+    //   (killTree 的注释就写着这件事), 于是后端还活着、SQLite 文件被占着,
+    //   `rmSync` 就删不掉 —— 而原来那个 `catch {}` 把异常整个咽了,
+    //   于是**每一轮 E2E 都在 %TEMP% 里漏一个隔离目录**, 现场只剩一堆
+    //   `vrstaff-pw-e2e-XXXX` 残骸, 却没有任何一条日志说过这件事。
+    //   (实测: 113 个残留目录, 合计 36.5MB —— 不多, 但"静默地漏"本身不对。)
+    // 现在: 删不掉就**说出来**, 并隔一拍重试一次(后端可能刚好在退出)。
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        rmSync(dataDir, { recursive: true, force: true })
+        if (attempt > 1) console.log('[pw-e2e] 隔离临时目录已清掉(第二次尝试成功)')
+        return
+      } catch (e) {
+        if (attempt === 2) {
+          console.warn(
+            `[pw-e2e] ⚠️ 隔离临时目录删不掉(已重试一次): ${dataDir}\n` +
+              `        原因: ${String(e).split('\n')[0]}\n` +
+              '        通常是隔离后端还没真正退出、SQLite 文件被占着 —— 不影响结论, ' +
+              '但会留下一个残留目录, 可以手工删。',
+          )
+          return
+        }
+        await sleep(1500)
+      }
     }
   }
 }

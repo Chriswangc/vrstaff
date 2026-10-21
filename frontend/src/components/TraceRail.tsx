@@ -324,7 +324,7 @@ export default function TraceRail({
           borderRadius: 'var(--radius-sm)',
         }}
       >
-        <span style={{ color: 'var(--text-tertiary)', fontSize: 10, display: 'flex' }}>
+        <span style={{ color: 'var(--text-tertiary)', fontSize: 'var(--text-xs)', display: 'flex' }}>
           {expanded ? <DownOutlined /> : <RightOutlined />}
         </span>
 
@@ -339,7 +339,7 @@ export default function TraceRail({
             gap: 5,
             paddingLeft: 6,
             borderLeft: `2px solid ${role.color || 'var(--brand)'}`,
-            fontSize: 12,
+            fontSize: 'var(--text-sm)',
             fontWeight: 500,
             color: 'var(--text-primary)',
           }}
@@ -351,11 +351,11 @@ export default function TraceRail({
           <span
             data-testid="rail-intent"
             style={{
-              fontSize: 10,
+              fontSize: 'var(--text-xs)',
               padding: '1px 6px',
               borderRadius: 'var(--radius-xs)',
               color: 'var(--text-secondary)',
-              background: (intent && intentTone(intent).tint) || 'var(--bg-subtle)',
+              background: (intent && intentTone(intent).tint) || 'var(--bg-hover)',
               whiteSpace: 'nowrap',
             }}
           >
@@ -381,7 +381,7 @@ export default function TraceRail({
         {/* 流式态: 一个轻量的"正在处理"提示 (不叠 spinner, 见文件头取舍 3) */}
         {isStreaming && (
           <ThunderboltOutlined
-            style={{ fontSize: 11, color: 'var(--rail-active)' }}
+            style={{ fontSize: 'var(--text-xs)', color: 'var(--rail-active)' }}
             aria-label="正在处理"
           />
         )}
@@ -392,7 +392,7 @@ export default function TraceRail({
             data-testid="rail-elapsed"
             className="stat-number"
             style={{
-              fontSize: 10,
+              fontSize: 'var(--text-xs)',
               color: 'var(--text-tertiary)',
               whiteSpace: 'nowrap',
             }}

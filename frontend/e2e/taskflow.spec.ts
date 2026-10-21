@@ -36,13 +36,17 @@ import { AUTH_STATE_PATH } from './authState'
 test.use({ storageState: AUTH_STATE_PATH })
 
 /**
- * ⭐ 检索能力预检: 读不出 bge-m3 权重时整组 skip 并说明原因。
- * 显式 skip 好过硬挂到超时 —— 后者会被读成"数字员工坏了"。
+ * ⭐ 这组用例**不依赖向量检索**, 所以**不按检索能力 skip** (2026-10-21 实测后改)。
+ *
+ * 原来这里挂着 `test.skip(!RETRIEVAL_OK)`, 理由是"员工节点那一步向量检索会挂住"。
+ * 但 2026-10-21 的实测直接**证伪**了这个前提: 在隔离环境里嵌入模型加载失败、
+ * 向量路整路降级(只剩 BM25)的情况下, 这条用例**照样 14 秒跑通** ——
+ * 建任务 → 运行 → 停在审批 → 批准 → 任务完成, 全程不需要向量召回。
+ *
+ * 所以它被跳过的唯一原因, 变成了"这台机器上有没有模型" ——
+ * 而那与本组要守的"任务—审批—完成闭环"毫无关系。跳过的代价是真丢覆盖:
+ * 数字员工最核心的那条闭环, 在资源紧张的机器上就没人验了。
  */
-const RETRIEVAL_OK = process.env.E2E_RETRIEVAL_AVAILABLE === '1'
-const SKIP_REASON =
-  '本机读不出 bge-m3 权重文件, 员工节点那一步向量检索会挂住。' +
-  ' 这是环境问题(磁盘 I/O / 安全软件), 不是产品缺陷; 修好后本组自动恢复。'
 
 /** 任务标题: 每次运行唯一, 免得跟别的残留数据串味。 */
 const TASK_TITLE = `E2E 探针：请为市场部张三提交一笔报销 ${Date.now()}`
@@ -161,8 +165,6 @@ async function createTask(page: Page, title: string, goal: string): Promise<void
 }
 
 test.describe('数字员工闭环（浏览器级）', () => {
-  test.skip(!RETRIEVAL_OK, SKIP_REASON)
-
   test('⭐ editor 建任务并运行 → 停在审批 → admin 批准 → 任务完成', async ({ page, browser }) => {
     test.setTimeout(600_000)
 

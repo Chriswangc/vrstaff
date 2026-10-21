@@ -1,16 +1,23 @@
 /**
  * ============================================================
- * 禁值扫描: 暗色单主题 + 冷蓝强调色 (前端重构 P0)
+ * 禁值扫描: 浅色单主题 + 冷蓝强调色 (前端重构 P0 · 2026-10-21 主题迁移)
  * ============================================================
  *
  * ⭐ 这个文件是**设计决策的可执行形式**。计划里写下的每条禁令, 在这里
- *   变成一条会红的断言 —— 否则"下次有人顺手加个亮色分支"没有任何东西拦他。
+ *   变成一条会红的断言 —— 否则"下次有人顺手加个分支"没有任何东西拦他。
  *
- * 三条硬规则:
- *   1. 源码里不得再出现 #3B82F6 (它字面上就是 Tailwind blue-500,
- *      规范点名的"懒默认"; 我们换成了 #4C82D6)
- *   2. 源码里不得再出现 #6366F1 及其构成的蓝紫渐变 (规范明令禁的组合)
- *   3. 不得存在 lightComponents / [data-theme="light"] 分支 —— 暗色是唯一主题
+ * ⚠️ 2026-10-21: 本项目从**暗色单主题**迁到**浅色单主题**
+ *   (冷灰白纸面 + 冷蓝强调色)。文件名从 darkOnlyTokens 改为 themeTokens ——
+ *   "darkOnly" 在浅色主题下已经是误导词。
+ *
+ * 五组硬规则:
+ *   1. 禁值: #3B82F6 (Tailwind blue-500) 与 #6366F1 (蓝紫渐变另一端),
+ *      **含其 rgb/rgba 三元组形式** (§3.3 教训: 只禁 hex 抓不住 rgba 透明形式)
+ *   2. 单一主题: 不得存在 darkComponents 表或任何 [data-theme=...] 分支
+ *   3. 裸 hex: UI 组件里不出现裸 hex (色值唯一出处是 tokens.css)
+ *   4. 强调色身份: --brand 的具体值, 且 main.tsx 的 colorPrimary 必须同源派生
+ *   5. ⭐ 浅色迁移三条纪律 (见 tokens.css 文件头):
+ *      发丝边必须实色 / 凹陷面必须更深 / 状态色必须在白底过 3:1
  */
 
 import { describe, it, expect } from 'vitest'
@@ -70,7 +77,7 @@ const ALLOWED_HEX_FILES = new Set<string>([
   'components/DocumentPreview.tsx',
 ])
 
-describe('暗色单主题 · 禁值扫描', () => {
+describe('浅色单主题 · 禁值扫描', () => {
   it('扫到了文件(否则下面的断言全是空跑, 会假绿)', () => {
     expect(FILES.length).toBeGreaterThan(10)
   })
@@ -106,23 +113,24 @@ describe('暗色单主题 · 禁值扫描', () => {
     expect(hits.map((h) => h.path)).toEqual([])
   })
 
-  it('不再有 lightComponents 表', () => {
-    const hits = allSource().filter((f) => /lightComponents/.test(f.text))
+  it('不再有 darkComponents 表(暗色组件表不该回来)', () => {
+    const hits = allSource().filter((f) => /darkComponents/.test(f.text))
     expect(hits.map((h) => h.path)).toEqual([])
   })
 
-  it('不再有 [data-theme="light"] 选择器分支', () => {
-    const hits = allSource().filter((f) => /data-theme\s*=\s*["']light["']/.test(f.text))
+  it('不再有任何 [data-theme=...] 选择器分支(浅色是唯一主题)', () => {
+    // ⚠️ 同时禁 light 与 dark: 主题只有一套, 两个分支都是回归。
+    const hits = allSource().filter((f) => /data-theme\s*=\s*["'](light|dark)["']/.test(f.text))
     expect(hits.map((h) => h.path)).toEqual([])
   })
 
   it('不再有主题切换按钮文案残留', () => {
-    // LeftNav 原本有"浅色主题 / 深色主题"切换按钮, 暗色单主题下它无意义
+    // 曾经有过"浅色主题 / 深色主题"切换按钮, 单主题下它无意义
     const hits = allSource().filter((f) => /浅色主题|深色主题/.test(f.text))
     expect(hits.map((h) => h.path)).toEqual([])
   })
 
-  it('不再把主题**持久化**(暗色是常量, 持久化只会留下脏值)', () => {
+  it('不再把主题**持久化**(主题是常量, 持久化只会留下脏值)', () => {
     // ⚠️ 只禁**写入**。stores/theme.ts 里那次 removeItem 是**主动清理**
     //    历史脏值的, 属于本条规则的实现, 不能一起禁掉。
     const hits = allSource().filter((f) => /setItem\(\s*['"]vrstaff_theme/.test(f.text))
@@ -160,10 +168,34 @@ describe('暗色单主题 · 禁值扫描', () => {
   })
 })
 
+describe('浅色单主题 · 形态断言', () => {
+  const css = readFileSync(join(SRC, 'styles', 'tokens.css'), 'utf8')
+
+  it('tokens.css 声明 color-scheme: light', () => {
+    expect(css).toMatch(/color-scheme:\s*light/i)
+  })
+
+  it('tokens.css 没有 color-scheme: dark', () => {
+    expect(css).not.toMatch(/color-scheme:\s*dark/i)
+  })
+
+  it('main.tsx 用 defaultAlgorithm, 不是 darkAlgorithm', () => {
+    const main = readFileSync(join(SRC, 'main.tsx'), 'utf8')
+    expect(main).toMatch(/algorithm:\s*antdTheme\.defaultAlgorithm/)
+    expect(main).not.toMatch(/darkAlgorithm/)
+  })
+
+  it('stores/theme.ts 的 mode 是 light', () => {
+    const theme = readFileSync(join(SRC, 'stores', 'theme.ts'), 'utf8')
+    expect(theme).toMatch(/mode:\s*'light'/)
+    expect(theme).not.toMatch(/mode:\s*'dark'/)
+  })
+})
+
 describe('强调色身份', () => {
-  it('tokens.css 用的是新冷蓝 #4C82D6', () => {
+  it('tokens.css 用的是浅色档的冷蓝 #2F62B8', () => {
     const css = readFileSync(join(SRC, 'styles', 'tokens.css'), 'utf8')
-    expect(css).toMatch(/--brand:\s*#4C82D6/i)
+    expect(css).toMatch(/--brand:\s*#2F62B8/i)
   })
 
   it('main.tsx 的 AntD colorPrimary 与 token 同源(单一真相源)', () => {
@@ -199,5 +231,61 @@ describe('辉光只作状态编码', () => {
       }
     }
     expect(offenders, `这些规则在不该的地方用了辉光: ${offenders.join(' | ')}`).toEqual([])
+  })
+})
+
+describe('⭐ 浅色迁移三条纪律 (tokens.css 文件头声明的)', () => {
+  const css = readFileSync(join(SRC, 'styles', 'tokens.css'), 'utf8')
+
+  function token(name: string): string {
+    const m = css.match(new RegExp(`--${name}:\\s*([^;]+);`))
+    if (!m) throw new Error(`tokens.css 里没有 --${name}`)
+    return m[1].trim()
+  }
+
+  /** 相对亮度 0..1 */
+  function luminance(hex: string): number {
+    const h = hex.replace('#', '')
+    const full = h.length === 3 ? h.split('').map((c) => c + c).join('') : h
+    const [r, g, b] = [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16) / 255)
+    const lin = (v: number) => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4))
+    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+  }
+
+  it('纪律 1: 发丝边是**实色**, 不是白色半透明', () => {
+    // 暗色版的 --border-* 是 rgba(255,255,255,.06/.10/.16) —— 靠白叠白底显形。
+    // 浅底上白色叠白色等于没有, 必须全部改成实色冷灰。
+    for (const name of ['border-subtle', 'border-default', 'border-strong']) {
+      const v = token(name)
+      expect(v, `--${name}=${v} 用了半透明白 —— 浅底上等于没有这条边`).not.toMatch(
+        /rgba?\(\s*255\s*,\s*255\s*,\s*255/i
+      )
+      expect(v, `--${name}=${v} 必须是实色 hex`).toMatch(/^#[0-9A-Fa-f]{6}$/)
+    }
+  })
+
+  it('纪律 2: 凹陷面比卡片面更深(浅色下"更浅=更靠前")', () => {
+    // --bg-subtle 是卡片面(白), --bg-hover 是凹陷/次级面(浅灰)。
+    // 两者倒过来, 白卡上的"次级面"就变成白卡涂白 = 隐形。
+    const subtle = luminance(token('bg-subtle'))
+    const hover = luminance(token('bg-hover'))
+    expect(hover, `--bg-hover(${token('bg-hover')}) 必须比 --bg-subtle(${token('bg-subtle')}) 深`).toBeLessThan(subtle)
+  })
+
+  it('纪律 2b: 画布比卡片面深(白卡才浮得起来)', () => {
+    const app = luminance(token('bg-app'))
+    const subtle = luminance(token('bg-subtle'))
+    expect(app, `--bg-app(${token('bg-app')}) 必须比 --bg-subtle(${token('bg-subtle')}) 深`).toBeLessThan(subtle)
+  })
+
+  it('纪律 3: 状态色在白底上过 3:1(图形类 AA 下限)', () => {
+    // 暗色版的 success #34D399 在白底只有 ≈1.9:1, 连图形下限都不到。
+    // 这条把"浅色下状态色必须重算"钉成可执行断言。
+    const white = 1.0
+    for (const name of ['success', 'warning', 'danger']) {
+      const l = luminance(token(name))
+      const ratio = (white + 0.05) / (l + 0.05)
+      expect(ratio, `--${name}=${token(name)} 在白底只有 ${ratio.toFixed(2)}:1, 低于 3:1`).toBeGreaterThanOrEqual(3)
+    }
   })
 })

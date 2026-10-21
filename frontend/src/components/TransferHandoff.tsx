@@ -93,7 +93,7 @@ export function TransferHandoff({ transfer }: { transfer: TransferInfo }) {
       </div>
 
       {/* 转交详情 */}
-      <div style={{ fontSize: 13, lineHeight: 1.9, color: 'var(--text-secondary)' }}>
+      <div style={{ fontSize: 'var(--text-base)', lineHeight: 1.9, color: 'var(--text-secondary)' }}>
         {transfer.fromRole && transfer.fromRole !== transfer.toAgent && (
           <div>
             {transfer.fromRole} <span style={{ color: 'var(--text-tertiary)' }}>→</span>{' '}
@@ -131,7 +131,7 @@ export function TransferHandoff({ transfer }: { transfer: TransferInfo }) {
         </Button>
       </Space>
 
-      <div style={{ marginTop: 8, fontSize: 12, color: 'var(--text-tertiary)' }}>
+      <div style={{ marginTop: 8, fontSize: 'var(--text-sm)', color: 'var(--text-tertiary)' }}>
         服务时间 {transfer.hours} · 紧急故障 15 分钟内响应
       </div>
 

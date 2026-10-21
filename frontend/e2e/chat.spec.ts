@@ -50,8 +50,9 @@ const COLD_START_TIMEOUT = 600_000
  */
 const RETRIEVAL_OK = process.env.E2E_RETRIEVAL_AVAILABLE === '1'
 const SKIP_REASON =
-  '本机读不出 bge-m3 权重文件(pytorch_model.bin), 任何走向量路的检索都会永久挂住。' +
-  ' 这是环境问题(安全软件/磁盘 I/O), 不是产品缺陷; 修好后本组会自动恢复运行。'
+  '检索链路在本环境不可用 —— 要么读不出 bge-m3 权重文件(pytorch_model.bin), ' +
+  '要么隔离环境没有挂模型目录(内存不足以常驻 bge-m3 + reranker 两个 ~2GB 模型)。' +
+  '这是环境事实(安全软件/磁盘 I/O/内存), 不是产品缺陷; 环境满足后本组会自动恢复运行。'
 
 /** 打开对话视图并等输入框就绪。 */
 async function openChat(page: Page): Promise<void> {
@@ -61,12 +62,16 @@ async function openChat(page: Page): Promise<void> {
 }
 
 /** 发一条消息并等 AI 气泡出现(假 LLM 会回声这句话)。 */
-async function ask(page: Page, question: string): Promise<void> {
+async function ask(page: Page, question: string, timeoutMs = 60_000): Promise<void> {
   const input = page.getByPlaceholder('输入您的问题...')
   await input.fill(question)
   await input.press('Enter')
   // 回声前缀是假 LLM 的固定契约(_derive_reply), 出现即代表整条链路跑通
-  await expect(page.getByText(/（假 LLM）已收到/).first()).toBeVisible({ timeout: 150_000 })
+  // ⚠️ timeout 由调用方给: 第一条用例要背**冷加载 bge-m3 + reranker** 的
+  //   预算(本机 CPU 实测 >4 分钟, 见 COLD_START_TIMEOUT), 后面三条是热路径。
+  //   之前这里写死 150s, 而用例超时是 600s —— 于是**冷启动那条永远卡在
+  //   150s 的 expect 上**, 报"回声没出现", 实际是模型还在加载。
+  await expect(page.getByText(/（假 LLM）已收到/).first()).toBeVisible({ timeout: timeoutMs })
 }
 
 test.describe.serial('对话（浏览器级）', () => {
@@ -77,7 +82,7 @@ test.describe.serial('对话（浏览器级）', () => {
     // 它红了, serial 会把后面三条跳过并指向这里。
     test.setTimeout(COLD_START_TIMEOUT)
     await openChat(page)
-    await ask(page, '报销流程是怎样的?')
+    await ask(page, '报销流程是怎样的?', COLD_START_TIMEOUT)
 
     // 用户原话仍在气泡里 —— 证明输入确实发出去了
     await expect(page.getByText('报销流程是怎样的?').first()).toBeVisible()

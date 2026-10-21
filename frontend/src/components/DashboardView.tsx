@@ -6,12 +6,19 @@
  *   Row 2 (趋势 + 关键词)    : 趋势折线(16) + 关键词条形(8)
  *   Row 3 (高频 + 图谱)      : 高频问题(12) + 图谱 label 环图(12)
  *   Row 4 (文档 + FAQ)       : 文档概览(16) + FAQ 分类环图(8)
+ *   Row 5 (LLM 成本账目)     : 按节点聚合的成本表(24) —— 见 LlmCostPanel
  *
- * 暗色模式: G2 图表传 theme="dark" 走 G2 内置 dark 调色板;
- *   与 Linear 风格一致, 不依赖自家 CSS 变量 (canvas 解析不了 var()).
+ * ⚠️ Row 5 与前四行不是一类东西: 前四行是**业务资产**(慢变),
+ *   Row 5 是**工程账目**(每次对话都在变)。但它放在同一个页面是有意的 ——
+ *   "问答量涨了"和"账单涨了"必须能并排看到, 否则成本优化就没有抓手。
+ *
+ * 浅色主题: G2 图表传**自定义浅色 theme 对象**, 分类色板走自家 token
+ *   (CHART_PALETTE) —— 此前用的是 G2 内置 theme="dark" 的调色板, 那是
+ *   和产品语义无关的一套颜色, 于是"大盘看起来和全站不是一套"。
+ *   G2 走 canvas, 解析不了 CSS var(), 所以色值经 cssToken() 运行时读一次。
  */
 
-import { CHART_ACCENT } from './employeesTokens'
+import { CHART_ACCENT, CHART_PALETTE } from './employeesTokens'
 import { docStatusTone } from '../theme/semantic'
 import SemanticTag from './SemanticTag'
 import { useEffect, useState, useCallback } from 'react'
@@ -38,13 +45,45 @@ import {
 } from '@ant-design/icons'
 import { Line, Bar, Pie } from '@ant-design/charts'
 import { getDashboardStats, type DashboardStats } from '../api/dashboard'
+import LlmCostPanel from './LlmCostPanel'
 import { LABEL_NAMES } from './graphLabels'
+
+/**
+ * G2 图表主题 —— 浅色版, 且**分类色板受自家 token 管**。
+ *
+ * ⚠️ G2 v5 的 theme 接受主题配置对象: type 决定明暗基底, colors 决定
+ *   分类色阶。两者都由我们给, 不再吃 G2 内置调色板。
+ * ⚠️ background 必须显式给 'transparent' —— G2 默认会铺一层白底,
+ *   而图表是坐在**卡片**(也是白)上的, 白叠白看不出边界, 靠卡片描边
+ *   与投影交代边界。
+ * ⚠️ 放在**模块级**而不是组件体内: 主题对象每次渲染都换新引用,
+ *   G2 会当成"配置变了"重画整张图(实测表现为图表闪一下)。
+ */
+const CHART_THEME = {
+  type: 'light' as const,
+  colors: CHART_PALETTE,
+  background: 'transparent',
+}
+
+/**
+ * 环形图内圈数字的标注函数 —— 只给**占比够大**的扇区标数字。
+ *
+ * ⚠️ 为什么不全标 (2026-10-21 浅色迁移时修):
+ *   小扇区的数字会互相叠字 —— 实测"图谱节点分布"环图顶部把
+ *   "23" "4" "8" 三个数字糊成一团, **叠字比没数字更糟**。
+ *   门槛取最大值的 6%: 低于它的扇区不标, 数据仍在 tooltip 与图例里。
+ */
+function countLabeler(rows: { count: number }[]): (d: { count: number }) => string {
+  const max = Math.max(1, ...rows.map((r) => r.count))
+  const threshold = max * 0.06
+  return (d) => (d.count >= threshold ? String(d.count) : '')
+}
 
 export default function DashboardView() {
   const [data, setData] = useState<DashboardStats | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  // 暗色单主题: 不再有 isDark 分支, 图表配色直接写死暗色档
+  // 浅色单主题: 不再有 isDark 分支, 图表配色走 CHART_THEME + token 色板
   const { message } = AntApp.useApp()
 
   const fetchData = useCallback(async () => {
@@ -72,7 +111,9 @@ export default function DashboardView() {
     return () => window.removeEventListener('dashboard:refresh', handler)
   }, [fetchData])
 
-  const CHART_THEME = 'dark'
+  /**
+   * G2 图表主题 —— 见文件上方模块级 CHART_THEME。
+   */
 
   // ============================================================
   // 派生数据
@@ -89,6 +130,12 @@ export default function DashboardView() {
     })) ?? []
 
   const faqData = data?.faq_categories ?? []
+
+  // 环形图内圈数字的显示门槛 (见 CHART_THEME 上方注释):
+  // 占比太小的扇区标数字会互相叠字, 叠字比没数字更糟 —— 干脆不标,
+  // 数据仍在 tooltip 与图例里。
+  const graphCountLabel = countLabeler(graphLabelData)
+  const faqCountLabel = countLabeler(faqData)
 
   // ============================================================
   // Loading 骨架
@@ -238,13 +285,18 @@ export default function DashboardView() {
                 height={260}
                 theme={CHART_THEME}
                 smooth
-                point={{ size: 3, shape: 'circle' }}
-                colorField="count"
-                scale={{
-                  color: {
-                    range: [CHART_ACCENT.light, CHART_ACCENT.base],
-                  },
+                point={{
+                  size: 3,
+                  shape: 'circle',
+                  style: { fill: CHART_ACCENT.accent, stroke: CHART_ACCENT.accent },
                 }}
+                // ⭐ 不用 colorField="count" (2026-10-21 浅色迁移时修):
+                //   把**数值字段**当颜色字段, G2 会为每个不同的 count 建一条
+                //   series, 于是图上多出一条灰色渐变色带(颜色标尺的图例),
+                //   折线本身还被拆成一段段。实测截图: 折线图左上角压着一条
+                //   灰条 + 一个游离的蓝点 —— 浅色纸面上它不像渐变, 像渲染故障。
+                //   趋势图本来就不需要"按值上色", 单色实线才读得清。
+                style={{ stroke: CHART_ACCENT.accent, lineWidth: 2 }}
                 axis={{
                   x: { labelFontSize: 11 },
                   y: { labelFontSize: 11 },
@@ -264,21 +316,27 @@ export default function DashboardView() {
             ) : (
               <Bar
                 data={keywordData}
-                xField="count"
-                yField="keyword"
+                // ⭐ G2 v5 的规范写法: x=类目, y=数值 (2026-10-21 浅色迁移时修)。
+                //   原写法是 xField="count" / yField="keyword", 而 G2 v5 的
+                //   **类型推断**会把两个字段分派到"类目轴/数值轴"两个槽位,
+                //   与传入的通道名不是一回事 —— 结果是:
+                //     · 条是横的(长度=count), 值轴却在左边、类目轴在下面
+                //     · 关键词被画了**两遍**: 一遍在底部轴上, 一遍作为条末标签
+                //       直接压在条形上, 蓝底蓝字根本读不出来
+                //   规范写法 + transpose 坐标系 = 条与轴终于是一套坐标系。
+                xField="keyword"
+                yField="count"
+                coordinate={{ transform: [{ type: 'transpose' }] }}
                 height={260}
                 theme={CHART_THEME}
-                sort={{ reverse: true, by: 'x' }}
-                scale={{
-                  color: { range: [CHART_ACCENT.deep, CHART_ACCENT.light] },
-                }}
+                sort={{ reverse: true, by: 'y' }}
+                // ⭐ 不设 scale.color: 没有颜色字段时, 色阶 range 会被摊到
+                //   每根条上, 于是每根条一个色 —— 看着像"多序列", 其实没意义。
+                //   单色 (主题默认 accent) 才读得出"这是同一个指标"。
+                // ⭐ 不设 label: 类目已经在左侧轴上了, 再标一遍就是压条。
                 axis={{
-                  x: { labelFontSize: 10 },
-                  y: { labelFontSize: 11, labelAutoRotate: false },
-                }}
-                label={{
-                  position: 'right',
-                  style: { fontSize: 11, fill: CHART_ACCENT.muted },
+                  x: { labelFontSize: 11 },
+                  y: { labelFontSize: 10 },
                 }}
               />
             )}
@@ -352,10 +410,15 @@ export default function DashboardView() {
                 theme={CHART_THEME}
                 legend={{ position: 'right', itemName: { style: { fontSize: 11 } } }}
                 label={{
-                  text: 'count',
+                  text: graphCountLabel,
                   style: { fontSize: 11, fontWeight: 500 },
                 }}
-                scale={{ type: 'ordinal' }}
+                // ⚠️ 色板必须**显式**给 range:
+                //   只写 scale={{ type: 'ordinal' }} 会顶掉主题色板, 环图用回
+                //   G2 内置 category10(亮橙/亮粉那套) —— 与全站冷色系不是一家;
+                //   而 theme.colors 也不一定落到 color scale 上, 实测照样是
+                //   内置色板。唯一稳的做法: 直接把 range 给它。
+                scale={{ color: { range: CHART_PALETTE } }}
               />
             )}
           </Card>
@@ -363,7 +426,7 @@ export default function DashboardView() {
       </Row>
 
       {/* Row 4: 文档概览 (16) + FAQ 分类环图 (8) */}
-      <Row gutter={[16, 16]}>
+      <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
         <Col xs={24} md={16}>
           <Card
             title="文档概览"
@@ -377,14 +440,16 @@ export default function DashboardView() {
                 ) : (
                   <Bar
                     data={data.doc_types}
-                    xField="count"
-                    yField="type"
+                    // 同"提问热点": G2 v5 规范写法 (x=类目, y=数值) + transpose 坐标系
+                    xField="type"
+                    yField="count"
+                    coordinate={{ transform: [{ type: 'transpose' }] }}
                     height={180}
                     theme={CHART_THEME}
-                    sort={{ reverse: true, by: 'x' }}
+                    sort={{ reverse: true, by: 'y' }}
                     axis={{
-                      x: { labelFontSize: 10 },
-                      y: { labelFontSize: 11, labelAutoRotate: false },
+                      x: { labelFontSize: 11 },
+                      y: { labelFontSize: 10 },
                     }}
                   />
                 )}
@@ -465,12 +530,20 @@ export default function DashboardView() {
                   itemName: { style: { fontSize: 11 } },
                 }}
                 label={{
-                  text: 'count',
+                  text: faqCountLabel,
                   style: { fontSize: 11 },
                 }}
+                scale={{ color: { range: CHART_PALETTE } }}
               />
             )}
           </Card>
+        </Col>
+      </Row>
+
+      {/* Row 5: LLM 成本账目 (24) — 回答"钱烧在哪儿了" */}
+      <Row gutter={[16, 16]}>
+        <Col xs={24}>
+          <LlmCostPanel />
         </Col>
       </Row>
     </div>

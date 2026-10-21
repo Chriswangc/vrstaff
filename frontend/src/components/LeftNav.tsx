@@ -24,6 +24,11 @@
  *   员工是一等对象。把它放在"管理"那种配置型区之前, 等于声明
  *   "这个产品的主语是人(员工), 知识库只是他们的工具"。
  *
+ * ⭐ 样式层的归属:
+ *   本组件的排版规则全部住在 styles/shell.css 的 .shell-* 类里 ——
+ *   这里是**纯结构**, 不写内联样式, 也不写色值(色值一律 token)。
+ *   改视觉只改 shell.css 一处。
+ *
  * Props:
  *   - view / onViewChange: 当前视图
  *   - activeEmployeeId / onEmployeeSelect: 当前员工 (高亮 + 侧栏点击直接进工作台)
@@ -31,7 +36,7 @@
  */
 
 import { useEffect } from 'react'
-import { Layout, Button, Space, Tooltip, Divider } from 'antd'
+import { Layout, Button, Space, Tooltip } from 'antd'
 import {
   MenuFoldOutlined,
   MenuUnfoldOutlined,
@@ -95,40 +100,15 @@ export default function LeftNav({
       collapsed={collapsed}
       collapsible
       trigger={null}
-      style={{
-        borderRight: '1px solid var(--border-default)',
-        overflow: 'hidden',
-        height: '100dvh',
-        background: 'var(--bg-subtle)',
-      }}
+      className="shell-sider"
     >
       {/* 品牌 + 折叠按钮 (高度与 TopBar 对齐, 读 --topbar-height 保持一条基线) */}
-      <div
-        style={{
-          height: 'var(--topbar-height)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: collapsed ? 'center' : 'space-between',
-          padding: collapsed ? '0' : '0 12px 0 16px',
-          borderBottom: '1px solid var(--border-subtle)',
-          flexShrink: 0,
-        }}
-      >
+      <div className={`shell-sider-head${collapsed ? ' shell-sider-head--collapsed' : ''}`}>
         {!collapsed ? (
           <Space size={10}>
             {/* V 字品牌标记 — 唯一出处 BrandMark.tsx (原先这里有两份复制) */}
             <BrandGlyph size={26} />
-            <span
-              style={{
-                fontFamily: 'var(--font-display)',
-                fontWeight: 600,
-                fontSize: 'var(--text-md)',
-                color: 'var(--text-primary)',
-                letterSpacing: '-0.01em',
-              }}
-            >
-              VRstaff
-            </span>
+            <span className="shell-brand">VRstaff</span>
           </Space>
         ) : (
           <Tooltip title="VRstaff" placement="right">
@@ -145,7 +125,7 @@ export default function LeftNav({
       </div>
 
       {/* 导航主体: 按分区渲染, 组间用发丝分隔线 */}
-      <div style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', padding: '8px 0 12px' }}>
+      <div className="shell-sider-body">
         {GROUP_ORDER.map((group, gi) => {
           const groupViews = visible.filter((v) => VIEWS[v].group === group)
           // 员工组要额外渲染 5 个员工本体, 所以只要有名册数据就不为空
@@ -154,7 +134,7 @@ export default function LeftNav({
 
           return (
             <div key={group}>
-              {gi > 0 && <Divider style={{ margin: '8px 0', borderColor: 'var(--border-subtle)' }} />}
+              {gi > 0 && <div className="shell-group-divider" />}
               {!collapsed && (
                 <div
                   // ⚠️ testid 与同文件的 nav-${view} / nav-employee-${id} 同一套约定。
@@ -162,13 +142,7 @@ export default function LeftNav({
                   //   getByText —— 而「管理」既是分组标题又是 nav-admin 的行标题,
                   //   strict mode 直接判失败(两处都合理, 错的是选择器写得太宽)。
                   data-testid={`nav-group-${group}`}
-                  style={{
-                    padding: '6px 16px 4px',
-                    fontSize: 10,
-                    letterSpacing: '0.08em',
-                    color: 'var(--text-tertiary)',
-                    textTransform: 'uppercase',
-                  }}
+                  className="shell-group-title"
                 >
                   {GROUP_LABELS[group]}
                 </div>
@@ -222,7 +196,7 @@ export default function LeftNav({
   )
 }
 
-/** 单个导航行 —— 选中态用表面明度 + 左侧指示条, 不用彩色底 (避免与状态色撞车) */
+/** 单个导航行 —— 选中态用弱品牌底 + 左侧指示条, 不用彩色底 (避免与状态色撞车) */
 function NavRow({
   active,
   collapsed,
@@ -240,6 +214,14 @@ function NavRow({
   label: string
   testId: string
 }) {
+  const cls = [
+    'shell-nav-row',
+    collapsed ? 'shell-nav-row--collapsed' : '',
+    active ? 'shell-nav-row--active' : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
+
   const row = (
     <div
       data-testid={testId}
@@ -253,32 +235,10 @@ function NavRow({
           onClick()
         }
       }}
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: 'var(--space-2)',
-        height: 30,
-        padding: collapsed ? '0' : '0 16px',
-        justifyContent: collapsed ? 'center' : 'flex-start',
-        cursor: 'pointer',
-        background: active ? 'var(--bg-hover)' : 'transparent',
-        borderLeft: active
-          ? '2px solid var(--brand-text)'
-          : '2px solid transparent',
-        color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
-        fontSize: 'var(--text-sm)',
-        // min-w-0 + ellipsis: 长员工名不能撑破侧栏
-        minWidth: 0,
-      }}
-      onMouseEnter={(e) => {
-        if (!active) e.currentTarget.style.background = 'var(--bg-subtle)'
-      }}
-      onMouseLeave={(e) => {
-        if (!active) e.currentTarget.style.background = 'transparent'
-      }}
+      className={cls}
     >
       {avatar ?? icon}
-      {!collapsed && <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>}
+      {!collapsed && <span className="shell-nav-row-label">{label}</span>}
     </div>
   )
 

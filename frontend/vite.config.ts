@@ -54,6 +54,30 @@ export default defineConfig({
             delete proxyRes.headers['content-encoding']
             delete proxyRes.headers['content-length']
           })
+          // ⚠️⚠️ 必须监听 'error' (2026-10-21 补):
+          //   http-proxy 的 'error' 是 EventEmitter 的 **error 事件** ——
+          //   没有监听器时, Node 把它当成**未捕获异常**抛出去, **整个 dev
+          //   server 进程当场死亡**。
+          //   症状极具欺骗性:
+          //     · 页面还开着(已经渲染出来的 DOM 照样能点、能交互)
+          //     · 但所有后续请求一律 ERR_CONNECTION_REFUSED
+          //     · 进程不退出、也不在系统事件日志里留下崩溃记录
+          //   于是在浏览器级回归里表现为"第 6 条用例之后前端突然没了",
+          //   而后端日志里那条请求**根本没到**(uvicorn 的访问日志是响应
+          //   完成时才写的)—— 两条线索都指向"没人发过这个请求", 真正
+          //   的答案是"代理先崩了, 请求被掐死在半路"。
+          //   实测修法: 接住 error, 记一条警告, 回 502, **进程继续活着**。
+          proxy.on('error', (err, _req, res) => {
+            console.warn('[vite-proxy] 代理错误(已兜住, dev server 不会因此退出):', err?.message)
+            try {
+              if (res && !res.headersSent) {
+                res.writeHead(502, { 'Content-Type': 'application/json' })
+                res.end(JSON.stringify({ detail: `proxy error: ${err?.message ?? 'unknown'}` }))
+              }
+            } catch {
+              // 响应已经断了就算了 —— 关键是别让异常冒出去
+            }
+          })
         },
       },
     },

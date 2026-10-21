@@ -470,7 +470,7 @@ function ActionLedger({ tasks }: { tasks: ReturnType<typeof useWorkforceStore.ge
             key={t.task_id}
             style={{
               border: '1px solid var(--border-subtle)',
-              background: 'var(--bg-subtle)',
+              background: 'var(--bg-hover)',
               borderRadius: 'var(--radius-md)',
             }}
           >

@@ -112,4 +112,48 @@ describe('identicon 兜底的确定性', () => {
     expect(rects.length).toBeGreaterThan(1)
     expect(rects.length).toBeLessThanOrEqual(26)
   })
+
+  // ================================================================
+  // ⭐ 兜底头像与手绘头像必须"像一家人" (2026-10-21 浅色迁移时补)
+  // ================================================================
+  //
+  // 背景: 旧版兜底头像是"直角白方块 + 灰格铺满整块"。实测截图里,
+  //   名册卡阵中"深度研究员"(无手绘头像, 走兜底)显示成一个**大号马赛克方块**,
+  //   而旁边 5 个手绘头像都是小巧的圆角人像 —— 一眼就像"图片加载坏了",
+  //   而不是"一个员工"。于是"占位图反模式"其实是**已经在产品里发生了**。
+  //
+  // 这两条断言把"同底板 + 图案留白"钉死: 下一个人想改兜底头像的视觉,
+  // 必须先决定要不要改这条规则, 而不是顺手改掉。
+
+  it('⭐ 兜底头像与手绘头像共用同一块底板(几何/填充/描边逐项一致)', () => {
+    const hand = render(<EmployeeAvatar employeeId="it_support" size={48} />)
+    const handTile = hand.container.querySelector('svg rect')!
+    hand.unmount()
+
+    const fallback = render(<EmployeeAvatar employeeId="unknown_person" size={48} />)
+    const fallbackTile = fallback.container.querySelector('svg rect')!
+
+    for (const attr of ['x', 'y', 'width', 'height', 'rx', 'fill', 'stroke', 'stroke-width']) {
+      expect(fallbackTile.getAttribute(attr), `底板属性 ${attr} 与手绘头像不一致`).toBe(
+        handTile.getAttribute(attr),
+      )
+    }
+  })
+
+  it('⭐ 兜底图案居中留白, 不铺满底板(铺满 = 像坏图而不是像头像)', () => {
+    const { container } = render(<EmployeeAvatar employeeId="unknown_person" size={48} />)
+    const all = [...container.querySelectorAll('svg rect')]
+    const tile = all[0]
+    const cells = all.slice(1)
+    expect(cells.length).toBeGreaterThan(0)
+
+    const tileX = Number(tile.getAttribute('x'))
+    const tileRight = tileX + Number(tile.getAttribute('width'))
+    for (const c of cells) {
+      const x = Number(c.getAttribute('x'))
+      const right = x + Number(c.getAttribute('width'))
+      expect(x, '图案贴到左边框了 —— 没有留白就不是头像, 是色块').toBeGreaterThan(tileX)
+      expect(right, '图案贴到右边框了 —— 没有留白就不是头像, 是色块').toBeLessThan(tileRight)
+    }
+  })
 })

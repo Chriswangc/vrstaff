@@ -55,7 +55,7 @@ export interface ViewDef {
   requiresRole?: string
   /** 参与侧栏渲染。false = 只能被程序化跳转进入 (如 workspace) */
   inSidebar: boolean
-  /** TopBar 面包屑标题; 缺省用 label */
+  /** TopBar 标题; 缺省用 label */
   title?: string
 }
 

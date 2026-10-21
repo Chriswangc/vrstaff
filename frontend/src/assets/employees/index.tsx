@@ -13,7 +13,7 @@
  *   - 侧栏 22px 下仍可辨认: 只用大色块与粗轮廓, 不画 1px 细节;
  *   - 扁平 2D 矢量: 禁止渐变 / 发光 / 外阴影 / emoji / 塑料 3D;
  *   - ⚠️ 色值**必须**走 var() 引用 tokens.css 的「员工拟人头像色板」,
- *     darkOnlyTokens.test.ts 禁止组件裸 hex。岗位色刻意与状态色
+ *     themeTokens.test.ts 禁止组件裸 hex。岗位色刻意与状态色
  *     (success/warning/danger)错开色相, 身份色不得被误读成状态。
  *
  * 岗位特征速查:

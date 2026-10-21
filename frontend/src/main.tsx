@@ -1,6 +1,6 @@
 /**
  * VRstaff 前端入口
- * - ConfigProvider: 暗色单主题 (Linear 风格) —— 吸光黑画布 + 冷蓝强调色
+ * - ConfigProvider: 浅色单主题 (冷灰白纸面) —— 浅灰画布 + 冷蓝强调色
  * - XProvider: AntD X (Bubble/Sender/Conversations/Welcome/ThoughtChain)
  * - AntApp: Modal/notification context (AntD v5 必需)
  *
@@ -9,7 +9,7 @@
  *   ⚠️ 种子色 (colorPrimary 等) 必须是字面量 hex —— AntD 用它做派色计算,
  *      传 var() 字符串会打断 palette 推导; 所以只取 tokens.css 里的字面量
  *      token, 带 var() 引用的派生 token (textLink/borderFocus) 在这里不适用。
- * ⚠️ 暗色是唯一主题, 不存在 lightComponents 分支。
+ * ⚠️ 浅色是唯一主题, 不存在 darkComponents 分支, 也没有主题切换。
  */
 
 import { createRoot } from 'react-dom/client'
@@ -26,12 +26,15 @@ import '@fontsource-variable/jetbrains-mono'
 import App from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import './styles/tokens.css'
+// 全局外壳 (侧栏 + 顶栏) 的样式层: 内联样式收敛到这里的类,
+// 下一轮其余视图沿用同一模式。见 styles/shell.css 头部注释。
+import './styles/shell.css'
 import { tokens } from './theme/tokens.gen'
 
 /** '13px' → 13。AntD 的字号/圆角是数字, token 里带 px 单位。 */
 const px = (v: string) => parseFloat(v) || 0
 
-// 暗色主题 token —— 全部由 tokens.css 派生
+// 浅色主题 token —— 全部由 tokens.css 派生
 const baseToken = {
   // 冷蓝, 刻意避开 Tailwind blue-500 (#3B82F6)
   colorPrimary: tokens.brand,
@@ -41,13 +44,13 @@ const baseToken = {
   colorWarning: tokens.warning,
   colorError: tokens.danger,
 
-  // 暗色下 AntD 用 colorTextBase 派生 colorText / Secondary / Tertiary。
-  // 必须显式设为浅色, 否则 darkAlgorithm 会以深色为基准推出"看不见"的灰。
+  // 浅色下 AntD 用 colorTextBase 派生 colorText / Secondary / Tertiary。
+  // 必须显式设为深色, 否则默认算法会以浅色为基准推出"看不见"的字。
   colorTextBase: tokens.textPrimary,
-  // 实心品牌面 (主按钮/头像/开关) 上的文字统一 off-white —— 与
-  // tokens.css 的 --text-primary 同值。AntD 默认是纯白 #fff,
-  // 全站一起收到 #F5F5F5 (ChatWindow 的 AI 头像字色与此同源)。
-  colorTextLightSolid: tokens.textPrimary,
+  // 实心品牌面 (主按钮/头像/开关) 上的文字统一纯白 —— 与
+  // tokens.css 的 --text-inverse 同值。⚠️ 浅色主题下这里**不能**再用
+  // textPrimary (那是深色), 深字压蓝底会读不出来。
+  colorTextLightSolid: tokens.textInverse,
 
   fontFamily: tokens.fontBody,
   fontSize: px(tokens.textBase),
@@ -72,10 +75,12 @@ const baseToken = {
 
 const components = {
   Layout: {
-    siderBg: tokens.bgSubtle,
-    headerBg: tokens.bgSubtle,
+    // ⚠️ 浅色下画布与面板是**反过来**的: 内容区浅灰 (桌板), 顶栏/侧栏白。
+    //   暗色版是"画布最深、卡片最亮", 浅色版是"卡片最亮、画布后退"。
+    siderBg: tokens.bgCanvas,
+    headerBg: tokens.bgCanvas,
     bodyBg: tokens.bgApp,
-    footerBg: tokens.bgSubtle,
+    footerBg: tokens.bgCanvas,
   },
   Menu: {
     itemBg: 'transparent',
@@ -88,7 +93,8 @@ const components = {
     itemBorderRadius: px(tokens.radiusMd),
   },
   Table: {
-    headerBg: tokens.bgSubtle,
+    // 浅色下表头用次级面 (bg-hover), 不是白 —— 白表头在白卡上等于没有表头
+    headerBg: tokens.bgHover,
     headerColor: tokens.textSecondary,
     rowHoverBg: tokens.bgHover,
     borderColor: tokens.borderDefault,
@@ -96,7 +102,7 @@ const components = {
     colorTextSecondary: tokens.textSecondary,
   },
   Card: {
-    headerBg: tokens.bgSubtle,
+    headerBg: tokens.bgHover,
     colorText: tokens.textPrimary,
     colorTextDescription: tokens.textSecondary,
   },
@@ -105,11 +111,11 @@ const components = {
     defaultColor: tokens.textHigh,
   },
   Modal: {
-    contentBg: tokens.bgSubtle,
-    headerBg: tokens.bgSubtle,
+    contentBg: tokens.bgCanvas,
+    headerBg: tokens.bgCanvas,
   },
   Drawer: {
-    colorBgElevated: tokens.bgSubtle,
+    colorBgElevated: tokens.bgCanvas,
   },
   Tabs: {
     cardBg: tokens.bgSubtle,
@@ -119,27 +125,29 @@ const components = {
     inkBarColor: tokens.brand,
   },
   Tooltip: {
-    colorBgSpotlight: tokens.bgActive,
-    colorTextLightSolid: tokens.textPrimary,
+    // ⚠️ 浅色主题下 tooltip 必须**深于背景**, 否则读不出来。
+    //   所以这里用 --bg-inverse (深中性灰), 文字走 colorTextLightSolid (白)。
+    colorBgSpotlight: tokens.bgInverse,
+    colorTextLightSolid: tokens.textInverse,
   },
   Popover: {
-    colorBgElevated: tokens.bgActive,
+    colorBgElevated: tokens.bgCanvas,
   },
   Dropdown: {
-    colorBgElevated: tokens.bgSubtle,
+    colorBgElevated: tokens.bgCanvas,
     controlItemBgHover: tokens.bgHover,
   },
   Segmented: {
-    trackBg: tokens.bgSubtle,
-    itemSelectedBg: tokens.bgActive,
+    trackBg: tokens.bgHover,
+    itemSelectedBg: tokens.bgCanvas,
     itemSelectedColor: tokens.textPrimary,
-    itemColor: tokens.textTertiary,
-    itemHoverColor: tokens.textSecondary,
-    itemHoverBg: tokens.bgHover,
+    itemColor: tokens.textSecondary,
+    itemHoverColor: tokens.textPrimary,
+    itemHoverBg: tokens.bgActive,
   },
   Select: {
-    colorBgContainer: tokens.bgSubtle,
-    colorBgElevated: tokens.bgActive,
+    colorBgContainer: tokens.bgCanvas,
+    colorBgElevated: tokens.bgCanvas,
     // 与 Menu.itemSelectedBg 同语义 (选中项弱品牌底), 统一到 --brand-soft
     optionSelectedBg: tokens.brandSoft,
     optionActiveBg: tokens.bgHover,
@@ -155,7 +163,7 @@ const components = {
     colorTextDescription: tokens.textSecondary,
   },
   Input: {
-    colorBgContainer: tokens.bgSubtle,
+    colorBgContainer: tokens.bgCanvas,
     activeBorderColor: tokens.brand,
     hoverBorderColor: tokens.brandHover,
   },
@@ -176,10 +184,10 @@ const components = {
 }
 
 // 主题配置单例: ConfigProvider 与 XProvider 共用同一份
-// (XProvider 透传后 Welcome/Prompts/Sender 等 X 组件才继承暗色 token)
+// (XProvider 透传后 Welcome/Prompts/Sender 等 X 组件才继承浅色 token)
 export const themeConfig = {
   token: baseToken,
-  algorithm: antdTheme.darkAlgorithm,
+  algorithm: antdTheme.defaultAlgorithm,
   components,
 }
 

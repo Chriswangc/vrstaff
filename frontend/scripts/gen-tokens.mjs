@@ -11,7 +11,7 @@
  * 同步性守卫: tests/tokensGenSync.test.ts 重新执行本文件的 parseTokensCss,
  * 与仓库里的生成物逐键比对 —— 改了 tokens.css 忘了重新生成会直接红。
  *
- * ⚠️ 生成物允许含裸 hex (darkOnlyTokens 白名单登记: 值唯一出处是 tokens.css,
+ * ⚠️ 生成物允许含裸 hex (themeTokens 白名单登记: 值唯一出处是 tokens.css,
  *    生成物只是投影)。反过来, 本文件产出的值**必须保持字面量**, 不要在
  *    tokens.css 里给会被 canvas 消费的 token (节点色/图表色) 写 var() 引用 ——
  *    getPropertyValue 返回未解析的 var() 字符串, G6/AntV 的 fillStyle 解析不了。
@@ -56,7 +56,7 @@ const HEADER = `// ⚠️ GENERATED FILE — DO NOT EDIT
 // 改色值请改 tokens.css, 然后 npm run gen:tokens (predev/prebuild 会自动跑)。
 // 同步性由 tests/tokensGenSync.test.ts 守卫: tokens.css 变了而本文件没重新生成即红。
 //
-// 本文件允许含裸 hex (darkOnlyTokens 白名单已登记): 它是 tokens.css 的投影,
+// 本文件允许含裸 hex (themeTokens 白名单已登记): 它是 tokens.css 的投影,
 // 不是第二份真相源。值必须是字面量 —— canvas (G6/AntV) 消费方解析不了 var()。
 `
 

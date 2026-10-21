@@ -88,7 +88,9 @@ const COLORS = {
   warning: 'var(--warning)',
   failed: 'var(--danger)',
   muted: 'var(--text-tertiary)',
-  subtle: 'var(--bg-subtle)',
+  // ⚠️ 浅色主题下"次级面/凹陷面"是 bg-hover 而不是 bg-subtle ——
+  //   bg-subtle 现在是白, 拿它当底等于没有底 (见 styles/tokens.css 文件头纪律 2)。
+  subtle: 'var(--bg-hover)',
   border: 'var(--border-default)',
 } as const
 
@@ -417,7 +419,7 @@ function StepDetail({
                     borderRadius: '50%',
                     background: 'var(--brand-soft)',
                     color: 'var(--brand-text)',
-                    fontSize: 10,
+                    fontSize: 'var(--text-xs)',
                     fontWeight: 600,
                     display: 'inline-flex',
                     alignItems: 'center',
@@ -727,7 +729,7 @@ function ReactLoop({ steps }: ThinkingProcessProps) {
               </Tooltip>
             )}
           </div>
-          <div style={{ marginTop: 4, fontSize: 11, color: 'var(--text-tertiary)' }}>
+          <div style={{ marginTop: 4, fontSize: 'var(--text-xs)', color: 'var(--text-tertiary)' }}>
             {s.desc}
           </div>
         </div>
@@ -871,11 +873,11 @@ function MultiAgentView({ steps }: ThinkingProcessProps) {
 const containerStyle: React.CSSProperties = {
   padding: '2px 0',
   marginBottom: 10,
-  fontSize: 12,
+  fontSize: 'var(--text-sm)',
 }
 
 const headerStyle: React.CSSProperties = {
-  fontSize: 11,
+  fontSize: 'var(--text-xs)',
   fontWeight: 600,
   color: 'var(--text-tertiary)',
   letterSpacing: 0.4,
@@ -888,7 +890,7 @@ const headerStyle: React.CSSProperties = {
 }
 
 const subHeaderStyle: React.CSSProperties = {
-  fontSize: 11,
+  fontSize: 'var(--text-xs)',
   fontWeight: 600,
   color: 'var(--text-secondary)',
   marginBottom: 6,
@@ -915,14 +917,14 @@ const stepIndexStyle: React.CSSProperties = {
 
 const miniTagStyle: React.CSSProperties = {
   margin: '0 0 0 4px',
-  fontSize: 10,
+  fontSize: 'var(--text-xs)',
   lineHeight: '14px',
   padding: '0 4px',
 }
 
 const stepDescStyle: React.CSSProperties = {
   color: 'var(--text-tertiary)',
-  fontSize: 11,
+  fontSize: 'var(--text-xs)',
   marginLeft: 2,
 }
 
@@ -931,9 +933,10 @@ const detailBoxStyle: React.CSSProperties = {
   marginLeft: 22,
   padding: '6px 8px',
   borderLeft: `2px solid ${COLORS.primary}`,
-  background: 'var(--bg-subtle)',
-  borderRadius: 4,
-  fontSize: 11,
+  // ⚠️ 浅色下凹陷面用 bg-hover —— bg-subtle 是白, 白卡上白底等于没底
+  background: 'var(--bg-hover)',
+  borderRadius: 'var(--radius-lg)',
+  fontSize: 'var(--text-xs)',
   color: 'var(--text-secondary)',
 }
 
@@ -990,7 +993,7 @@ const probValueStyle: React.CSSProperties = {
 
 const probHintStyle: React.CSSProperties = {
   color: 'var(--text-tertiary)',
-  fontSize: 10,
+  fontSize: 'var(--text-xs)',
   marginTop: 2,
   lineHeight: 1.4,
 }
@@ -999,9 +1002,9 @@ const streamingBoxStyle: React.CSSProperties = {
   padding: '8px 12px',
   background: COLORS.subtle,
   border: `1px dashed ${COLORS.border}`,
-  borderRadius: 6,
+  borderRadius: 'var(--radius-lg)',
   color: 'var(--text-tertiary)',
-  fontSize: 12,
+  fontSize: 'var(--text-sm)',
   display: 'inline-flex',
   alignItems: 'center',
   gap: 6,

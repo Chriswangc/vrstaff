@@ -3,13 +3,14 @@
  *
  * - 顶部 toolbar 由 App 的 TopBar 提供，这里只做"适配画布/刷新"两个轻操作
  * - Loading 用骨架占位代替 Spin 旋转
- * - 节点颜色：浅色系填充 + 深色文字
- * - 文档节点用粉色矩形 + MENTIONS 边粉色高亮
+ * - 节点配色：**白底 + 彩色描边 + 彩色文字**（浅色主题方案）
+ *   分类信息由描边色与标签色编码，节点底色不再承载分类 ——
+ *   七个标签类同时用彩色底，在白画布上就是一片马赛克，会盖过内容本身。
  * - 侧栏图例可点击 toggle（筛选图谱）
  */
 
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react'
-import { Button, Drawer, Tag, Empty, App as AntApp } from 'antd'
+import { Button, Drawer, Empty, App as AntApp } from 'antd'
 import { ReloadOutlined, AimOutlined } from '@ant-design/icons'
 import { Graph } from '@antv/g6'
 import { getGraph, getNodeDetail, type GraphData, type NodeDetail } from '../api/graph'
@@ -17,55 +18,43 @@ import { cssToken } from './employeesTokens'
 // fallback 值的唯一出处 = tokens.gen (tokens.css 的投影), 不再手写第三份 hex
 import { tokens } from '../theme/tokens.gen'
 import { LABEL_NAMES } from './graphLabels'
+import SemanticTag from './SemanticTag'
 
 /**
- * 节点类型 → 填充色 + 文字色。
+ * 节点类型 → 强调色 (描边 + 文字共用一套色)。
  *
- * 值来自 tokens.css 的 --node-* token(暗色档), 经 cssToken 读取。
+ * 值来自 tokens.css 的 --node-*-accent token(浅色档), 经 cssToken 读取。
  * 标签 → token 的对应关系:
  *   Product/PricePlan → product · Feature → feature · ErrorCode → error-code
  *   Policy → policy · Department → department · Restriction/FAQ → faq
  *   Document → document
  */
-const NODE_FILL_TOKEN: Record<string, string> = {
-  Product: '--node-product',
-  PricePlan: '--node-product',
-  Feature: '--node-feature',
-  ErrorCode: '--node-error-code',
-  Policy: '--node-policy',
-  Department: '--node-department',
-  Restriction: '--node-faq',
-  FAQ: '--node-faq',
-  Document: '--node-document',
+const NODE_ACCENT_TOKEN: Record<string, string> = {
+  Product: '--node-product-accent',
+  PricePlan: '--node-product-accent',
+  Feature: '--node-feature-accent',
+  ErrorCode: '--node-error-code-accent',
+  Policy: '--node-policy-accent',
+  Department: '--node-department-accent',
+  Restriction: '--node-faq-accent',
+  FAQ: '--node-faq-accent',
+  Document: '--node-document-accent',
 }
 
-const NODE_TEXT_TOKEN: Record<string, string> = {
-  Product: '--node-product-text',
-  PricePlan: '--node-product-text',
-  Feature: '--node-feature-text',
-  ErrorCode: '--node-error-code-text',
-  Policy: '--node-policy-text',
-  Department: '--node-department-text',
-  Restriction: '--node-faq-text',
-  FAQ: '--node-faq-text',
-  Document: '--node-document-text',
-}
-
-/** 节点填充色(暗色档; fallback 与 tokens.css 中的值一致, 取自 tokens.gen) */
-export const LABEL_COLORS: Record<string, string> = Object.fromEntries(
-  Object.entries(NODE_FILL_TOKEN).map(([label, token]) => [
+/** 节点强调色: 描边与文字同色 (同一语义不搞两套色) */
+export const LABEL_ACCENT_COLORS: Record<string, string> = Object.fromEntries(
+  Object.entries(NODE_ACCENT_TOKEN).map(([label, token]) => [
     label,
-    cssToken(token, token === '--node-document' ? tokens.nodeDocument : tokens.nodeProduct),
+    cssToken(token, token === '--node-document-accent' ? tokens.nodeDocumentAccent : tokens.nodeProductAccent),
   ])
 )
 
-/** 节点文字色 */
-export const LABEL_TEXT_COLORS: Record<string, string> = Object.fromEntries(
-  Object.entries(NODE_TEXT_TOKEN).map(([label, token]) => [
-    label,
-    cssToken(token, token === '--node-document-text' ? tokens.nodeDocumentText : tokens.nodeProductText),
-  ])
-)
+/** 节点底色: 全部白。未知标签(如 Tool)用次级面兜底, 至少是个可见的圆点。 */
+const NODE_FILL = cssToken('--node-fill', tokens.nodeFill)
+const NODE_FILL_FALLBACK = cssToken('--node-fill-fallback', tokens.nodeFillFallback)
+
+/** 强调色缺失时的兜底 (中性描边, 不猜彩色) */
+const ACCENT_FALLBACK = cssToken('--border-strong', tokens.borderStrong)
 
 // LABEL_NAMES 已拆到 ./graphLabels (见该文件头部注释: 拆它是为了让本组件能被懒加载)
 
@@ -184,12 +173,16 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
         style: {
           size: (d: any) => (d?.data?.label === 'Document' ? [46, 26] : 22),
           radius: (d: any) => (d?.data?.label === 'Document' ? 6 : 11),
+          // ⭐ 浅色方案: 白底 + 彩色描边。分类由描边色编码, 底色不再承载分类 ——
+          //   七个标签类同时用彩色底, 在白画布上就是一片马赛克。
           fill: (d: any) => {
             const label = d?.data?.label
-            // 暗色是唯一主题: 不再有 isDark 分支
-            return LABEL_COLORS[label] || cssToken('--node-document', tokens.nodeDocument)
+            return LABEL_ACCENT_COLORS[label] ? NODE_FILL : NODE_FILL_FALLBACK
           },
-          stroke: cssToken('--border-default', tokens.borderDefault),
+          stroke: (d: any) => {
+            const label = d?.data?.label
+            return LABEL_ACCENT_COLORS[label] || ACCENT_FALLBACK
+          },
           lineWidth: 1.5,
           labelText: (d: any) => {
             const name: string = d?.data?.name || ''
@@ -197,7 +190,11 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
           },
           labelPlacement: 'bottom',
           labelFontSize: 11,
-          labelFill: cssToken('--text-primary', tokens.textPrimary),
+          // 标签文字也用分类色 —— 与描边同色, 同一语义不搞两套色
+          labelFill: (d: any) => {
+            const label = d?.data?.label
+            return LABEL_ACCENT_COLORS[label] || cssToken('--text-primary', tokens.textPrimary)
+          },
           labelFontWeight: 500,
         },
       },
@@ -205,7 +202,7 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
         style: {
           stroke: (d: any) =>
             d?.data?.type === 'MENTIONS'
-              ? cssToken('--node-faq', tokens.nodeFaq)
+              ? cssToken('--node-faq-accent', tokens.nodeFaqAccent)
               : cssToken('--border-subtle', tokens.borderSubtle),
           strokeWidth: 1,
           endArrow: true,
@@ -386,13 +383,13 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
                     width: 10,
                     height: 10,
                     borderRadius: '50%',
-                    // 未知标签(不在 LABEL_COLORS 里, 例如写进图谱的 Tool 节点)
-                    // 用最中性的一对节点色兜底 —— 至少是个可见的圆点, 不是透明点。
-                    // ⚠️ 想要专属颜色得先加 tokens.css 的 --node-* 再 gen:tokens,
+                    // 图例色点与画布上的节点**同一套表达**: 白底 + 彩色描边。
+                    // 未知标签(不在 LABEL_ACCENT_COLORS 里, 例如写进图谱的 Tool 节点)
+                    // 用次级面 + 中性描边兜底 —— 至少是个可见的圆点, 不是透明点。
+                    // ⚠️ 想要专属颜色得先加 tokens.css 的 --node-*-accent 再 gen:tokens,
                     //   那是另一件事, 这里不擅自扩色板。
-                    background:
-                      LABEL_COLORS[label] || cssToken('--node-document', tokens.nodeDocument),
-                    border: `1px solid ${LABEL_TEXT_COLORS[label] || 'var(--border-default)'}`,
+                    background: LABEL_ACCENT_COLORS[label] ? NODE_FILL : NODE_FILL_FALLBACK,
+                    border: `1px solid ${LABEL_ACCENT_COLORS[label] || ACCENT_FALLBACK}`,
                     flexShrink: 0,
                   }}
                 />
@@ -429,9 +426,11 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
         )}
         {detail && (
           <>
-            <Tag color={LABEL_TEXT_COLORS[detail.label]?.replace('#', '')}>
+            {/* ⚠️ 分类标签走 SemanticTag: 把 hex 塞给 antd Tag 的 color prop 会走
+               "自定义色"反色逻辑 —— 浅底上就是深底白字, 可读性直接崩掉。 */}
+            <SemanticTag tone={LABEL_ACCENT_COLORS[detail.label] || cssToken('--text-tertiary', tokens.textTertiary)}>
               {LABEL_NAMES[detail.label] || detail.label}
-            </Tag>
+            </SemanticTag>
             <div style={{ marginTop: 16 }}>
               {Object.entries(detail.node).map(([k, v]) => (
                 <div key={k} style={styles.attrRow}>
@@ -447,15 +446,15 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
             </div>
             {detail.neighbors.length > 0 && (
               <>
-                <h4 style={{ margin: '16px 0 8px', fontSize: 14, fontWeight: 600 }}>
+                <h4 style={{ margin: '16px 0 8px', fontSize: 'var(--text-md)', fontWeight: 600 }}>
                   关联节点（{detail.neighbors.length}）
                 </h4>
                 {detail.neighbors.map((nb, i) => (
                   <div key={i} style={styles.neighborRow}>
                     <span style={{
                       width: 10, height: 10, borderRadius: '50%',
-                      background: LABEL_COLORS[nb.label] || cssToken('--node-document', tokens.nodeDocument),
-                      border: `1px solid ${LABEL_TEXT_COLORS[nb.label] || cssToken('--text-tertiary', tokens.textTertiary)}`,
+                      background: LABEL_ACCENT_COLORS[nb.label] ? NODE_FILL : NODE_FILL_FALLBACK,
+                      border: `1px solid ${LABEL_ACCENT_COLORS[nb.label] || ACCENT_FALLBACK}`,
                       flexShrink: 0,
                     }} />
                     <span style={{ fontWeight: 500 }}>{nb.name}</span>
@@ -478,13 +477,23 @@ const styles: Record<string, React.CSSProperties> = {
     display: 'flex',
     flexDirection: 'column',
     height: '100%',
+    // ⭐ 浅色主题下, 图谱是一张**浮在浅灰画布上的白卡**(工具条 + 画布合成
+    //   一张卡: 工具条只有上/左/右边, 画布只有下/左/右边)。
+    //   暗色版是全出血的 —— 那时 bg-canvas 与 bg-app 只差一点点, 看不出接缝;
+    //   浅色下全出血的白会顶到视口边缘, 失去边界。
+    padding: 'var(--space-4)',
+    background: 'var(--bg-app)',
+    boxSizing: 'border-box',
   },
   toolbar: {
     display: 'flex',
     alignItems: 'center',
     gap: 'var(--space-2)',
     padding: 'var(--space-2) var(--space-4)',
-    borderBottom: '1px solid var(--border-default)',
+    background: 'var(--bg-canvas)',
+    border: '1px solid var(--border-default)',
+    borderBottom: 'none',
+    borderRadius: 'var(--radius-lg) var(--radius-lg) 0 0',
     flexShrink: 0,
   },
   stats: {
@@ -495,6 +504,8 @@ const styles: Record<string, React.CSSProperties> = {
     flex: 1,
     position: 'relative',
     background: 'var(--bg-canvas)',
+    border: '1px solid var(--border-default)',
+    borderRadius: '0 0 var(--radius-lg) var(--radius-lg)',
     overflow: 'hidden',
   },
   loadingOverlay: {

@@ -285,7 +285,7 @@ export default function ExtensionManager() {
       <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div>
           <h3 style={{ margin: 0, color: 'var(--text-primary)' }}>扩展源</h3>
-          <div style={{ color: 'var(--text-tertiary)', fontSize: 12, marginTop: 4 }}>
+          <div style={{ color: 'var(--text-tertiary)', fontSize: 'var(--text-sm)', marginTop: 4 }}>
             MCP 服务器 / 自定义 API · 已启用扩展源参与 RAG 检索
             <br />
             「状态」列显示的是**检测结果** —— 点行内「检测」按钮可更新(只读探测, 不发副作用)
@@ -398,9 +398,9 @@ export default function ExtensionManager() {
                   </div>
                 )}
                 {(testResult.data.results || []).map((r: any, i: number) => (
-                  <div key={i} style={{ marginBottom: 12, padding: 12, background: 'var(--bg-subtle)', borderRadius: 'var(--radius-md)' }}>
+                  <div key={i} style={{ marginBottom: 12, padding: 12, background: 'var(--bg-hover)', borderRadius: 'var(--radius-md)' }}>
                     {r.title && <div style={{ fontWeight: 600, marginBottom: 4 }}>{r.title}</div>}
-                    <div style={{ fontSize: 13, color: 'var(--text-secondary)', whiteSpace: 'pre-wrap' }}>
+                    <div style={{ fontSize: 'var(--text-base)', color: 'var(--text-secondary)', whiteSpace: 'pre-wrap' }}>
                       {String(r.content || '').slice(0, 500)}
                     </div>
                   </div>

@@ -88,7 +88,8 @@ const LAYOUT = {
   chatMaxWidth: 'var(--chat-max-width)', // 主区域总宽
   contentMaxWidth: 920,    // AI 宽文档内容最大宽 (去气泡后放大)
   userMaxWidth: 720,       // 用户消息卡片最大宽
-  borderRadius: 8,
+  // ⚠️ 圆角必须走 token: 锐利预算的上限是 4px, 这里曾硬写 8 (破口)。
+  borderRadius: 'var(--radius-lg)',
 }
 
 // ============================================================
@@ -120,7 +121,9 @@ const USER_CONTENT_STYLE = {
 // 编辑中的用户消息卡片: 底色换成中性表面 (与编辑态语义一致)
 const USER_EDITING_CONTENT_STYLE = {
   ...USER_CONTENT_STYLE,
-  background: 'var(--bg-subtle)',
+  // ⚠️ 浅色主题下"中性表面"是 bg-hover (白卡上的一层浅灰),
+  //   bg-subtle 现在是白 —— 白卡再涂白等于没涂。
+  background: 'var(--bg-hover)',
   padding: 10,
 }
 
@@ -285,7 +288,7 @@ function MessageActions({
       <span
         style={{
           marginLeft: 'auto',
-          fontSize: 11,
+          fontSize: 'var(--text-xs)',
           color: 'var(--text-tertiary)',
         }}
       >
@@ -309,7 +312,7 @@ function SourcesPanel({ sources }: { sources: SourceItem[] }) {
     <div className="sources-panel">
       <div
         style={{
-          fontSize: 11,
+          fontSize: 'var(--text-xs)',
           fontWeight: 600,
           color: 'var(--text-tertiary)',
           letterSpacing: 0.4,
@@ -348,7 +351,7 @@ function SourcesPanel({ sources }: { sources: SourceItem[] }) {
               alignItems: 'center',
               gap: 8,
               padding: '4px 0',
-              fontSize: 12,
+              fontSize: 'var(--text-sm)',
               color: 'var(--text-secondary)',
               cursor: clickable ? 'pointer' : 'default',
               borderRadius: 4,
@@ -359,7 +362,7 @@ function SourcesPanel({ sources }: { sources: SourceItem[] }) {
                 color: 'var(--brand)',
                 fontWeight: 600,
                 flexShrink: 0,
-                fontSize: 11,
+                fontSize: 'var(--text-xs)',
               }}
             >
               [{i + 1}]
@@ -369,17 +372,17 @@ function SourcesPanel({ sources }: { sources: SourceItem[] }) {
             </span>
             {clickable && (
               <ExportOutlined
-                style={{ fontSize: 11, color: 'var(--brand)', flexShrink: 0 }}
+                style={{ fontSize: 'var(--text-xs)', color: 'var(--brand)', flexShrink: 0 }}
               />
             )}
             {s.source && (
-              <span style={{ color: 'var(--text-tertiary)', fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              <span style={{ color: 'var(--text-tertiary)', fontSize: 'var(--text-xs)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {SOURCE_LABEL[s.source] ?? s.source}
               </span>
             )}
             <SemanticTag
               tone={relevanceTone(s.score)}
-              style={{ margin: '0 0 0 auto', fontSize: 10, lineHeight: '16px', padding: '0 6px', flexShrink: 0 }}
+              style={{ margin: '0 0 0 auto', fontSize: 'var(--text-xs)', lineHeight: '16px', padding: '0 6px', flexShrink: 0 }}
             >
               {s.score > 0 ? `相关度 ${s.score.toFixed(2)}` : '来源'}
             </SemanticTag>
@@ -604,7 +607,7 @@ export default function ChatWindow({ employeeId }: { employeeId?: string }) {
                     type="text"
                     size="small"
                     icon={<EditOutlined />}
-                    style={{ fontSize: 11, color: 'var(--text-tertiary)', padding: '0 4px', height: 20 }}
+                    style={{ fontSize: 'var(--text-xs)', color: 'var(--text-tertiary)', padding: '0 4px', height: 20 }}
                     onClick={() => {
                       setEditingId(msg.id)
                       setEditingText(msg.content)
@@ -851,7 +854,7 @@ export default function ChatWindow({ employeeId }: { employeeId?: string }) {
             gap: 8,
             background: chatError
               ? 'color-mix(in srgb, var(--danger) 10%, transparent)'
-              : 'var(--bg-subtle)',
+              : 'var(--bg-hover)',
             borderTop: '1px solid var(--border-subtle)',
             fontSize: 'var(--text-sm)',
             color: 'var(--text-secondary)',

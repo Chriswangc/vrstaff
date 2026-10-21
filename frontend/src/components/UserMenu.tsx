@@ -57,7 +57,7 @@ export default function UserMenu() {
                     <Tag
                       key={t.role}
                       style={{
-                        fontSize: 10,
+                        fontSize: 'var(--text-xs)',
                         lineHeight: '14px',
                         padding: '0 4px',
                         margin: 0,
@@ -95,7 +95,7 @@ export default function UserMenu() {
             border: '1px solid var(--border-default)',
             color: 'var(--brand-text)',
             fontFamily: 'var(--font-display)',
-            fontSize: 12,
+            fontSize: 'var(--text-sm)',
             fontWeight: 600,
             letterSpacing: '0.02em',
           }}

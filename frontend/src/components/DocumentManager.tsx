@@ -465,7 +465,7 @@ export default function DocumentManager() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           {/* 1. 可见性 (公开/私密) */}
           <div>
-            <div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 13, fontWeight: 500 }}>
+            <div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 'var(--text-base)', fontWeight: 500 }}>
               1. 可见性 (is_public)
             </div>
             <AntSpace>
@@ -485,7 +485,7 @@ export default function DocumentManager() {
 
           {/* 1.5. 团队归属 (可转移文档到不同团队) */}
           <div>
-            <div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 13, fontWeight: 500 }}>
+            <div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 'var(--text-base)', fontWeight: 500 }}>
               1.5 团队归属 (team_id)
             </div>
             <Select
@@ -495,14 +495,14 @@ export default function DocumentManager() {
               placeholder="选择团队"
               options={teams.map(t => ({ value: t.id, label: t.name }))}
             />
-            <div style={{ color: 'var(--text-tertiary)', fontSize: 11, marginTop: 4 }}>
+            <div style={{ color: 'var(--text-tertiary)', fontSize: 'var(--text-xs)', marginTop: 4 }}>
               非公开文档仅同团队成员可见. 转移团队可改变文档归属.
             </div>
           </div>
 
           {/* 2. 密级 */}
           <div>
-            <div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 13, fontWeight: 500 }}>
+            <div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 'var(--text-base)', fontWeight: 500 }}>
               2. 密级 (security_level)
             </div>
             <Select
@@ -516,14 +516,14 @@ export default function DocumentManager() {
                 { value: 'confidential', label: '机密 (confidential) — 需要 doc:read:confidential 权限 (仅 admin)' },
               ]}
             />
-            <div style={{ color: 'var(--text-tertiary)', fontSize: 11, marginTop: 4 }}>
+            <div style={{ color: 'var(--text-tertiary)', fontSize: 'var(--text-xs)', marginTop: 4 }}>
               密级与用户角色绑定: viewer 仅能读 public; editor 可读 public+internal; admin 可读全部
             </div>
           </div>
 
           {/* 3. 文档状态 */}
           <div>
-            <div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 13, fontWeight: 500 }}>
+            <div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 'var(--text-base)', fontWeight: 500 }}>
               3. 文档状态 (doc_status)
             </div>
             <Select
@@ -541,7 +541,7 @@ export default function DocumentManager() {
 
           {/* 4. 黑名单 */}
           <div>
-            <div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 13, fontWeight: 500 }}>
+            <div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 'var(--text-base)', fontWeight: 500 }}>
               4. 黑名单 user_id (read_deny_user)
             </div>
             <Input
@@ -550,7 +550,7 @@ export default function DocumentManager() {
               placeholder="例如 user_abc123, user_def456"
               allowClear
             />
-            <div style={{ color: 'var(--text-tertiary)', fontSize: 11, marginTop: 4 }}>
+            <div style={{ color: 'var(--text-tertiary)', fontSize: 'var(--text-xs)', marginTop: 4 }}>
               黑名单优先级最高, 即使公开/同团队也被拒绝
             </div>
           </div>
@@ -562,22 +562,22 @@ export default function DocumentManager() {
               <div
                 style={{
                   padding: 12,
-                  background: 'var(--bg-subtle)',
-                  borderRadius: 6,
+                  background: 'var(--bg-hover)',
+                  borderRadius: 'var(--radius-lg)',
                   border: '1px solid var(--border-default)',
                   marginTop: 4,
                 }}
               >
-                <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>
+                <div style={{ fontSize: 'var(--text-sm)', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>
                   访问范围预览
                 </div>
                 {visibleTo.length > 0 && (
-                  <div style={{ fontSize: 12, color: 'var(--success)', marginBottom: 4 }}>
+                  <div style={{ fontSize: 'var(--text-sm)', color: 'var(--success)', marginBottom: 4 }}>
                     可见: {visibleTo.join(' / ')}
                   </div>
                 )}
                 {hiddenFrom.length > 0 && (
-                  <div style={{ fontSize: 12, color: 'var(--danger)' }}>
+                  <div style={{ fontSize: 'var(--text-sm)', color: 'var(--danger)' }}>
                     不可见: {hiddenFrom.join(' / ')}
                   </div>
                 )}

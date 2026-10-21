@@ -57,7 +57,9 @@ export const INTENT_TONES: Record<IntentKey, IntentTone> = {
   troubleshoot: { color: 'var(--warning)', tint: tintOf('var(--warning)', 14) },
   claim: { color: 'var(--success)', tint: tintOf('var(--success)') },
   transfer: { color: 'var(--danger)', tint: tintOf('var(--danger)', 14) },
-  general: { color: 'var(--text-tertiary)', tint: 'var(--bg-subtle)' },
+  // ⚠️ general 的弱色底用 bg-hover 而不是 bg-subtle: 浅色主题下
+  //   bg-subtle 是白, 拿来做"底"等于没有底 (中性也要看得见它是个底)。
+  general: { color: 'var(--text-tertiary)', tint: 'var(--bg-hover)' },
 }
 
 /** 后端可能下发本表之外的意图 id —— 兜底必须中性, 不能猜一个彩色 */

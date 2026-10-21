@@ -87,10 +87,21 @@ export default defineConfig({
 
   /** 只起前端; 后端由 globalSetup 负责(需要能起 Python 进程, 不只是 node)。 */
   webServer: {
-    command: `npx vite --port ${FRONTEND_PORT} --strictPort`,
+    // ⭐ 直接调 vite 的 bin, 不用 npx:
+    //   npx 会先做一次"包在不在"的解析, 多一层进程包装 —— 而这一层包装
+    //   正是"Playwright 杀掉了 webServer 却在日志里什么都看不到"的来源。
+    //   直接 node <path> 只有一层, 退出码与 stderr 都能原样带出来。
+    command: `node node_modules/vite/bin/vite.js --port ${FRONTEND_PORT} --strictPort`,
     url: FRONTEND_URL,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
+    // ⚠️⚠️ 必须把 vite 的输出接到测试输出上 (2026-10-21 补):
+    //   Playwright 的 webServer 默认 `stdout: 'ignore'` —— vite 启动失败、
+    //   代理报错、依赖预构建报错, **全部被丢掉**, 只留下"连接被拒绝"。
+    //   实测代价: 一整轮浏览器级回归 45 条用例连锁红, 而根因只有一行
+    //   vite 的 stderr 能看见。看不见的那一行, 就是全部的根因。
+    stdout: 'pipe',
+    stderr: 'pipe',
     env: {
       // ⭐ vite 代理默认指向 18000(开发端口)。这里改指 E2E 自己的后端,
       //   避免"前端连的是谁的"这个本项目最致命的问题 —— 经浏览器真实路径

@@ -144,27 +144,52 @@ function EmployeeAvatarImpl({
   )
 }
 
-/** 兜底头像: 由 employee_id 确定性生成的几何图案 */
+/**
+ * 兜底头像: 由 employee_id 确定性生成的几何图案
+ *
+ * ⭐⭐ 与手绘头像**共用同一块底板** (2026-10-21 浅色迁移时修):
+ *   旧版兜底头像是"直角白方块 + 灰色格子铺满整块", 于是同一个名册里
+ *   新员工的头像和 5 个手绘头像**不像一家人**:
+ *   · 剪影是直角方块, 手绘那边是圆角矩形 (rx=11)
+ *   · 灰格铺满整块 → 视觉重量远大于手绘头像(手绘图只占中间, 四周有底板)
+ *   · 灰色格子在浅色纸面上读起来像"图片加载坏了"
+ *   实测截图: 名册卡阵里"深度研究员"的兜底头像是一个大号马赛克方块,
+ *   旁边五个手绘头像都是小巧的圆形人像 —— 一眼就像坏图。
+ *
+ *   现在的规则: **底板逐项照抄 assets/employees 的 TILE**(同 viewBox /
+ *   同圆角 / 同填充 / 同描边), 只把图案画在中间 —— 于是新员工的头像
+ *   一眼看过去就是"这个产品里的人", 而不是"一个占位块"。
+ */
 function Identicon({ employeeId, size, title }: { employeeId: string; size: number; title?: string }) {
   const cells = identiconCells(employeeId)
-  const unit = size / GRID
-  // 留 1px 内缩, 免得图案贴边显得挤
-  const inset = Math.max(0.5, size * 0.012)
+  // ⭐ 统一用 48×48 坐标系(与手绘头像一致) → 底板几何可以逐字对齐,
+  //   尺寸只是整体缩放, 内部比例永远不变。
+  const VB = 48
+  const TILE = { x: 1.5, y: 1.5, w: 45, h: 45, rx: 11 }
+  /** 图案区边长: 占底板 ~58% —— 居中留白, 与"人物坐在底板里"同一构图 */
+  const AREA = 26
+  const areaX = (VB - AREA) / 2
+  const unit = AREA / GRID
+  /** 格子之间留一道缝, 否则远看是一块糊死的色块 */
+  const gap = unit * 0.2
 
   return (
     <svg
       width={size}
       height={size}
-      viewBox={`0 0 ${size} ${size}`}
+      viewBox={`0 0 ${VB} ${VB}`}
       role="img"
       aria-label={title ?? employeeId}
       style={{ display: 'block' }}
     >
+      {/* 底板: 与 assets/employees/index.tsx 的 TILE 逐项一致 */}
       <rect
-        width={size}
-        height={size}
-        rx={3}
-        fill="var(--bg-subtle)"
+        x={TILE.x}
+        y={TILE.y}
+        width={TILE.w}
+        height={TILE.h}
+        rx={TILE.rx}
+        fill="var(--bg-active)"
         stroke="var(--border-default)"
         strokeWidth={1}
       />
@@ -172,13 +197,14 @@ function Identicon({ employeeId, size, title }: { employeeId: string; size: numb
         filled ? (
           <rect
             key={i}
-            x={(i % GRID) * unit + inset}
-            y={Math.floor(i / GRID) * unit + inset}
-            width={unit - inset * 2}
-            height={unit - inset * 2}
-            fill="var(--text-tertiary)"
+            x={areaX + (i % GRID) * unit + gap / 2}
+            y={areaX + Math.floor(i / GRID) * unit + gap / 2}
+            width={unit - gap}
+            height={unit - gap}
+            rx={1.4}
+            fill="var(--brand-text)"
           />
-        ) : null
+        ) : null,
       )}
     </svg>
   )

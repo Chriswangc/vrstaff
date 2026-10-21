@@ -1,12 +1,20 @@
 /**
  * TopBar.tsx — 顶部标题栏
  *
- * 极简: 左侧面包屑 + 右侧视图上下文状态 + 视图特定操作按钮 + 当前用户(右上角).
- * 上下文状态实时反映当前视图的核心指标 (chat 消息数 / docs 文档数 / graph 节点数).
+ * 极简: 左侧视图标题 (+ 视图上下文状态) + 右侧视图特定操作按钮 + 当前用户。
+ * 上下文状态实时反映当前视图的核心指标 (chat 消息数 / docs 文档数).
+ *
+ * ⭐ 为什么没有面包屑:
+ *   单页工作台有**持久侧栏**, "我在哪"已经由侧栏回答; 面包屑第二项与
+ *   标题完全重复, 第一项 "VRstaff" 还是 href="#" 的死链。去掉之后
+ *   标题才有机会成为顶栏的视觉主体(16px / 600 字重), 右侧操作区也
+ *   不再和一堆面包屑碎片抢注意力。
+ *
+ * ⭐ 样式层的归属: 排版规则全在 styles/shell.css 的 .shell-topbar-* 类里。
  */
 
-import { Layout, Breadcrumb, Button, Space, Badge } from 'antd'
-import { HomeOutlined, MessageOutlined, FileTextOutlined } from '@ant-design/icons'
+import { Layout, Button, Space, Badge } from 'antd'
+import { MessageOutlined, FileTextOutlined } from '@ant-design/icons'
 import { viewTitle, type View } from '../views'
 import { useConversationStore, getMessageCount } from '../stores/conversation'
 import { useDocumentsStore } from '../stores/documents'
@@ -27,7 +35,7 @@ interface TopBarProps {
   view: View
   actions?: ViewAction[]
   /**
-   * 覆盖面包屑标题。
+   * 覆盖标题。
    *
    * ⭐ 用于员工工作台: 那里真正的标题是**员工姓名**而不是"员工工作台",
    *   而 View 联合是静态的、装不下这个参数。传 null 表示"用注册表里的默认标题"。
@@ -68,24 +76,22 @@ export default function TopBar({ view, actions = [], titleOverride = null }: Top
     switch (view) {
       case 'chat':
         return (
-          <Space size={12} style={{ color: 'var(--text-secondary)', fontSize: 13 }}>
-            <span>
-              <MessageOutlined style={{ marginRight: 4 }} />
+          <span className="shell-topbar-meta">
+            <span className="shell-topbar-meta-item">
+              <MessageOutlined />
               {activeMessageCount} 条消息
             </span>
-            {isStreaming && (
-              <Badge status="processing" text="生成中" />
-            )}
-          </Space>
+            {isStreaming && <Badge status="processing" text="生成中" />}
+          </span>
         )
       case 'docs':
         return (
-          <Space size={12} style={{ color: 'var(--text-secondary)', fontSize: 13 }}>
-            <span>
-              <FileTextOutlined style={{ marginRight: 4 }} />
+          <span className="shell-topbar-meta">
+            <span className="shell-topbar-meta-item">
+              <FileTextOutlined />
               {documentCount} 文档 · {totalChunks} 分块
             </span>
-          </Space>
+          </span>
         )
       default:
         return null
@@ -93,36 +99,12 @@ export default function TopBar({ view, actions = [], titleOverride = null }: Top
   })()
 
   return (
-    <Header
-      style={{
-        height: 'var(--topbar-height)',
-        lineHeight: 'var(--topbar-height)',
-        padding: '0 24px',
-        background: 'var(--bg-canvas)',
-        borderBottom: '1px solid var(--border-default)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-      }}
-    >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 24 }}>
-        <Breadcrumb
-          items={[
-            {
-              href: '#',
-              title: (
-                <Space size={4}>
-                  <HomeOutlined />
-                  <span>VRstaff</span>
-                </Space>
-              ),
-            },
-            { title: titleOverride ?? viewTitle(view) },
-          ]}
-        />
+    <Header className="shell-topbar">
+      <div className="shell-topbar-title">
+        <span className="shell-topbar-title-text">{titleOverride ?? viewTitle(view)}</span>
         {contextStatus}
       </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+      <div className="shell-topbar-actions">
         <Space size={8}>
           {actions.map((a) => (
             <Button
@@ -137,10 +119,7 @@ export default function TopBar({ view, actions = [], titleOverride = null }: Top
           ))}
         </Space>
         {/* 当前用户: 右上角固定席位 (从侧栏底部迁来, 见 UserMenu.tsx) */}
-        <span
-          aria-hidden="true"
-          style={{ width: 1, height: 20, background: 'var(--border-default)', margin: '0 4px' }}
-        />
+        <span className="shell-topbar-sep" aria-hidden="true" />
         <UserMenu />
       </div>
     </Header>

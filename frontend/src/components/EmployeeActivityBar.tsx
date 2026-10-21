@@ -40,7 +40,9 @@ function EmployeeActivityBarImpl() {
         gap: 'var(--space-2)',
         padding: 'var(--space-3)',
         marginBottom: 'var(--space-3)',
-        background: 'var(--bg-subtle)',
+        // ⚠️ 浅色下"凹陷面"是 bg-hover (白卡上的一层浅灰); bg-subtle 是白,
+        //   白卡涂白等于这块条子不存在。
+        background: 'var(--bg-hover)',
         border: '1px solid var(--border-subtle)',
         borderRadius: 'var(--radius-md)',
       }}

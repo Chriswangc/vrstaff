@@ -1,7 +1,7 @@
 /* ============================================================
-   VRstaff Design Tokens — 暗色单主题 (Linear 风格)
+   VRstaff Design Tokens — 浅色单主题 (冷灰白纸面)
    ------------------------------------------------------------
-   吸光黑画布 · 冷蓝强调色 · 发丝边 · 零投影靠明度分层
+   冷灰纸面 · 冷蓝强调色 · 实色发丝边 · 极淡冷黑投影
    锐利质感预算: 只花在「结构层」(边/角/纹理)
    辉光/流光:    只作「状态编码」, 不作装饰
 
@@ -11,71 +11,97 @@
       忘了重新生成会被 tests/tokensGenSync.test.ts 拦下。
       语义色映射 (意图/任务状态/风险档) 统一消费 theme/semantic.ts。
 
-   ⚠️ 本文件是暗色唯一主题, 不存在 [data-theme="light"] 分支。
+   ⚠️ 本文件是浅色唯一主题, 不存在 [data-theme="dark"] 分支, 也没有主题切换。
    ⚠️ 会被 canvas 消费的 token (节点色/图表色) 必须保持字面量,
       不能写成 var() 引用 —— getComputedStyle 返回未解析的 var() 字符串,
       G6/AntV 的 fillStyle 解析不了。
+
+   ⭐ 浅色化的三条硬纪律 (2026-10-21 从暗色迁来时踩出来的):
+   1. **发丝边必须改实色**。暗色版的 --border-* 是 rgba(255,255,255,.06/.10/.16),
+      靠白色叠白底显形; 浅底上白色叠白色等于没有。全部换成实色冷灰。
+   2. **"凹陷面"的语义要翻面**。暗色下 bg-subtle 是比 bg-canvas 更暗的一档
+      (代码块/表头/引用块用它); 浅色下同一批元素要换成 bg-hover —— 白底上
+      "更浅=更靠前", 凹陷必须靠"更深"。
+   3. **状态色必须重算**。旧的 success #34D399 在白底只有 ≈1.9:1, 连图形的
+      3:1 下限都不到。深色版的语义色是为黑底调的, 浅底必须换成深一档的。
    ============================================================ */
 
 :root {
   /* ---------- 强调色: 冷蓝, 脱离 Tailwind blue-500 ----------
      刻意避开 #3B82F6 (= blue-500, 规范点名的"懒默认")。
      墨绿被排除: 本产品是任务/审批密集界面, "绿=成功"约定极强,
-     主色用绿会让 success 状态色直接失效。 */
-  --brand: #4C82D6;
-  --brand-hover: #5C8FE0;
-  --brand-active: #3A6DC0;
-  --brand-soft: rgba(76, 130, 214, 0.14);
-  --brand-soft-hover: rgba(76, 130, 214, 0.22);
-  /* ⚠️ 暗底上的文字色必须用这个, 不能用 --brand (#4C82D6 仅 ≈4.3:1) */
-  --brand-text: #9CBEF0;
-  --brand-ring: rgba(76, 130, 214, 0.28);
+     主色用绿会让 success 状态色直接失效。
+     ⚠️ 浅色档的明度与暗色档不同: 暗色版 #4C82D6 在近黑底上够亮,
+        同一个值放到白底上只有 3.84:1 (作实心按钮底时白字不够读),
+        所以浅色版把明度压下来 —— **色相不变, 明度下调**。 */
+  --brand: #2F62B8;
+  --brand-hover: #27549F;
+  --brand-active: #1F4480;
+  --brand-soft: rgba(47, 98, 184, 0.10);
+  --brand-soft-hover: rgba(47, 98, 184, 0.16);
+  /* ⚠️ 暗底上的文字色是"亮版", 浅底上必须反过来 —— 这里的 --brand-text
+     是**白底上**的品牌文字/图标色 (≈7.1:1), 比 --brand 更深。 */
+  --brand-text: #24529C;
+  --brand-ring: rgba(47, 98, 184, 0.24);
 
-  /* ---------- 背景层级: 吸光黑, 层级靠明度而非投影 ---------- */
-  --bg-app: #0A0A0A;        /* 页面画布 */
-  --bg-canvas: #0F0F10;     /* 内容区 */
-  --bg-subtle: #16161A;     /* 卡片 / 列表行 */
-  --bg-hover: #1E1E22;      /* hover */
-  --bg-active: #26262B;     /* 选中 / 按下 */
-  --bg-overlay: rgba(0, 0, 0, 0.72);
-  --bg-glass: rgba(15, 15, 16, 0.72);   /* 仅浮层: 下拉 / 弹窗 / 工具提示 */
+  /* ---------- 背景层级 ----------
+     ⭐ 浅色下层级靠"白 / 浅灰"两档 + 实色发丝边 + 极淡冷黑投影,
+        不靠投影堆叠 —— 堆多了就是通用 SaaS 卡片套。
+     --bg-app   = 页面画布 (内容区底, 浅灰"桌板")
+     --bg-canvas= 面板底 (顶栏 / 侧栏 / 会话历史栏 / 内容面板, 白)
+     --bg-subtle= 卡片面 (白; 靠描边 + 阴影浮起)
+     --bg-hover = 悬停表面 —— **浅色下"凹陷/次级面"也用它** (见纪律 2)
+     --bg-active= 选中 / 按下 */
+  --bg-app: #F5F7FA;        /* 页面画布 */
+  --bg-canvas: #FFFFFF;     /* 面板底 */
+  --bg-subtle: #FFFFFF;     /* 卡片 / 列表行 */
+  --bg-hover: #EFF1F4;      /* hover / 次级凹陷面 */
+  --bg-active: #E4E8F0;     /* 选中 / 按下 */
+  --bg-overlay: rgba(15, 23, 42, 0.45);
+  --bg-glass: rgba(255, 255, 255, 0.92);   /* 仅浮层: 下拉 / 弹窗 / 工具提示 */
+  /* 浅色主题下唯一需要"深面"的场合: 工具提示 / 反色提示条。
+     浅底上把 tooltip 做成浅灰会读不出来 —— 它必须比背景深。 */
+  --bg-inverse: #2B3038;
 
   /* ---------- 文字 ----------
-     ⚠️ --text-tertiary 不得再降。历史上 #71717A 只有 3.5:1,
-        11-13px 小字严重欠清, 是一次真实回归。见 tokenContrast.test.ts */
-  --text-primary: #F5F5F5;    /* on --bg-canvas ≈ 17:1 */
-  --text-secondary: #A8A8B0;  /* ≈ 7.2:1 */
-  --text-tertiary: #8B8B95;   /* ≈ 5.3:1  ← 不得再降 */
-  /* 比 secondary 亮一档的高对比中性灰: Tag 默认文字色等
-     "浅灰字压灰底"的场合。⚠️ 保持字面量, 别改成 var() 引用 ——
+     ⚠️ --text-tertiary 不得再降。历史上 #71717A 在深色底上只有 3.5:1,
+        11-13px 小字严重欠清, 是一次真实回归。见 tokenContrast.test.ts
+     ⚠️ 浅色档同样三档都要过 AA 4.5:1 —— 白底上"灰一点就看不见"更甚。 */
+  --text-primary: #15171C;    /* on 白 ≈ 17.9:1 */
+  --text-secondary: #434A57;  /* ≈ 9.7:1 */
+  --text-tertiary: #656C7A;   /* ≈ 5.3:1  ← 不得再降 */
+  /* 比 secondary 更深一档的高对比中性灰: Tag 默认文字色等
+     "浅灰字压浅底"的场合。⚠️ 保持字面量, 别改成 var() 引用 ——
      同值消费方 cssToken 会把它喂给 canvas, 解析不了 var()。 */
-  --text-high: #D4D4D8;
-  --text-disabled: #5A5A62;   /* disabled 豁免对比度要求 */
-  --text-inverse: #0A0A0A;
+  --text-high: #2B3038;
+  --text-disabled: #A8AEB9;   /* disabled 豁免对比度要求 */
+  --text-inverse: #FFFFFF;   /* 实心深色面上的文字 */
   --text-link: var(--brand-text);
 
   /* ---------- 边框: 锐利预算的锚点 ----------
-     默认边提到 .10, 1px 线在近黑底上清晰可辨。 */
-  --border-subtle: rgba(255, 255, 255, 0.06);   /* 卡内分隔线 */
-  --border-default: rgba(255, 255, 255, 0.10);  /* 卡片边缘 */
-  --border-strong: rgba(255, 255, 255, 0.16);   /* hover / 强调 */
+     ⚠️ 浅色下必须是**实色**: 白叠白等于没有 (见文件头纪律 1)。 */
+  --border-subtle: #EDEFF3;   /* 卡内分隔线 */
+  --border-default: #E2E6EC;  /* 卡片边缘 */
+  --border-strong: #CDD3DD;   /* hover / 强调 */
   --border-focus: var(--brand);
 
-  /* ---------- 状态色 (与 --brand 保持可辨色相差) ---------- */
-  --success: #34D399;
-  --success-soft: #064E3B;
-  --warning: #FBBF24;
-  --warning-soft: #78350F;
-  --danger: #FB7185;
-  --danger-soft: #881337;
+  /* ---------- 状态色 (与 --brand 保持可辨色相差) ----------
+     ⚠️ 深色版的 #34D399/#FBBF24/#FB7185 是给黑底调的, 浅底上最浅的成功绿
+        只有 ≈1.9:1 —— 图形类元素都过不了 3:1。浅色档全部压深一档。 */
+  --success: #047857;
+  --success-soft: #E3F4EC;
+  --warning: #B45309;
+  --warning-soft: #FDF0DC;
+  --danger: #BE123C;
+  --danger-soft: #FBE4E9;
   --info: var(--brand);
 
   /* ---------- 辅助强调色 (theme/semantic.ts 消费) ----------
      violet: 判定模型(Jev)/business 意图的编码色相; cyan: 图谱实体徽标。
      与状态色错开语义 —— 它们标记"这是谁判的/这是什么意图", 不是成败。
      ⚠️ 保持字面量: DOM-only, 但 cssToken 消费方 (图表/图谱) 不解析 var()。 */
-  --accent-violet: #C4B5FD;
-  --accent-cyan: #67E8F9;
+  --accent-violet: #6B4EC4;
+  --accent-cyan: #0E7490;
 
   /* ---------- 字体 ----------
      ⚠️ 中文展示字体这个槽位目前是**空的**, 别被注释里的字面量骗了。
@@ -90,6 +116,21 @@
   --font-body: 'Outfit Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI',
                'PingFang SC', 'Microsoft YaHei', sans-serif;
   --font-mono: 'JetBrains Mono Variable', 'Fira Code', 'Cascadia Code', Consolas, monospace;
+
+  /* ---------- 排版角色 (标题 / 正文) ----------
+     ⭐ 字体只有一套 (拉丁 Outfit + 中文系统栈), 所以人格**不靠换字体**,
+        靠的是"标题与正文是两套排版参数"。
+        --font-display 与 --font-body 现在是同一串字体栈 —— 它们是两个
+        **角色槽位**, 不是两套字族; 真正的差异表达在下面这六个值上。
+
+     ⚠️ 中文标题字重封顶 600: 浅底上 700 的中文字面偏重发硬 (拉丁不
+        存在这个问题, 所以不能照搬拉丁的 700)。 */
+  --weight-display: 600;
+  --weight-body: 450;
+  --tracking-display: -0.02em;   /* 标题字距收紧 */
+  --tracking-body: 0;
+  --leading-display: 1.25;       /* 标题行高收紧 */
+  --leading-body: 1.55;
 
   /* ---------- 字号 (13px 基准: 高密度工作台, 不改) ---------- */
   --text-xs: 11px;
@@ -115,7 +156,7 @@
   --space-10: 40px;
   --space-12: 48px;
 
-  /* ---------- 圆角 (锐利预算之二: 上限从 8px 收到 4px) ---------- */
+  /* ---------- 圆角 (锐利预算之二: 上限 4px) ---------- */
   --radius-xs: 0px;
   --radius-sm: 2px;
   --radius-md: 3px;
@@ -123,12 +164,14 @@
   --radius-xl: 4px;
   --radius-full: 9999px;
 
-  /* ---------- 投影: 只给浮层, 卡片一律零投影 ---------- */
-  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.45);
-  --shadow-md: 0 2px 8px rgba(0, 0, 0, 0.5);
-  --shadow-lg: 0 4px 16px rgba(0, 0, 0, 0.55);
-  --shadow-xl: 0 8px 24px rgba(0, 0, 0, 0.6);
+  /* ---------- 投影: 只给浮层与浮起卡片, 冷黑低透明 ----------
+     ⚠️ 浅色下的"分层"主力是**底色差 + 发丝边**, 投影只做补强。
+        暖黑投影在白底上会发脏, 所以用冷黑 rgba(16,24,40,·)。 */
+  --shadow-xs: 0 1px 2px rgba(16, 24, 40, 0.05);
+  --shadow-sm: 0 1px 3px rgba(16, 24, 40, 0.06), 0 1px 2px rgba(16, 24, 40, 0.04);
+  --shadow-md: 0 4px 12px -2px rgba(16, 24, 40, 0.08), 0 2px 4px -2px rgba(16, 24, 40, 0.04);
+  --shadow-lg: 0 12px 24px -4px rgba(16, 24, 40, 0.10), 0 4px 8px -4px rgba(16, 24, 40, 0.04);
+  --shadow-xl: 0 20px 40px -8px rgba(16, 24, 40, 0.14), 0 8px 12px -6px rgba(16, 24, 40, 0.05);
 
   /* ---------- 布局尺寸 ----------
      ⚠️ --sider-width / --sider-collapsed 的**值**与
@@ -144,36 +187,49 @@
 
   /* ---------- Agent 链路带 (Trace Rail) ----------
      签名元素: 每条 AI 回答头部的那条拓扑轨道。 */
-  --rail-track: #26262B;       /* 未激活轨道 / 连接线 */
-  --rail-dot: #5A5A62;         /* 未到达节点 (空心描边) */
-  --rail-dot-done: #A8A8B0;    /* 已完成节点 (实心) */
-  --rail-active: #9CBEF0;      /* 当前正在跑的节点 */
-  --rail-fail: #FB7185;        /* 失败节点 (防御性) */
-  --rail-spent: #3A3A42;       /* 已耗时轨道 */
+  --rail-track: #E2E6EC;       /* 未激活轨道 / 连接线 */
+  --rail-dot: #B4BAC4;         /* 未到达节点 (空心描边) */
+  --rail-dot-done: #6E7583;    /* 已完成节点 (实心) */
+  --rail-active: #24529C;      /* 当前正在跑的节点 */
+  --rail-fail: #BE123C;        /* 失败节点 (防御性) */
+  --rail-spent: #CDD3DD;       /* 已耗时轨道 */
 
-  /* ---------- 知识图谱节点色 (G6, 暗底需深底浅字) ---------- */
-  --node-product: #1B2E4A;
-  --node-product-text: #9CBEF0;
-  --node-feature: #12342A;
-  --node-feature-text: #6EE7B7;
-  --node-error-code: #4A1723;
-  --node-error-code-text: #FDA4AF;
-  --node-policy: #45300C;
-  --node-policy-text: #FCD34D;
-  --node-department: #2A2145;
-  --node-department-text: #C4B5FD;
-  --node-faq: #123A42;
-  --node-faq-text: #67E8F9;
-  --node-document: #26262B;
-  --node-document-text: #D4D4D8;
+  /* ---------- 知识图谱节点色 (G6) ----------
+     ⚠️ 浅底方案: **白底 + 彩色描边 + 彩色文字**。
+        节点底色不再承载分类信息 —— 分类由描边色与标签色编码。
+        七个标签类同时用彩色底, 在白画布上就是一片马赛克, 会盖过内容本身。
+        描边色与文字色共用一套 accent (同一语义不搞两套色)。 */
+  --node-fill: #FFFFFF;             /* 所有节点底色 */
+  --node-fill-fallback: #EFF1F4;    /* 未知标签(如 Tool)兜底 */
+  --node-product-accent: #1E5AA8;
+  --node-feature-accent: #0A6B4C;
+  --node-error-code-accent: #A3103A;
+  --node-policy-accent: #8A5208;
+  --node-department-accent: #533CA8;
+  --node-faq-accent: #0A6373;
+  --node-document-accent: #3D434E;
+
+  /* ---------- 图表分类色板 (G2/AntV) ----------
+     大盘的分类色板必须与全站同源 —— 否则"大盘看起来和全站不是一套"。
+     排序有意把**品牌色族**放前面、语义色 (绿/琥珀/红) 放后面:
+     图表里绿色只表示"这一类", 不表示"成功"。
+     ⚠️ canvas 消费方: 保持字面量, 不能写 var() 引用。 */
+  --chart-1: #2F62B8;
+  --chart-2: #0E7490;
+  --chart-3: #6B4EC4;
+  --chart-4: #5B6472;
+  --chart-5: #8C3E7A;
+  --chart-6: #047857;
+  --chart-7: #B45309;
+  --chart-8: #BE123C;
 
   /* ---------- Markdown 代码块 ---------- */
-  --code-bg: #121215;
-  --code-color: #D4D4D8;
-  --code-border: #26262B;
+  --code-bg: #F6F8FB;
+  --code-color: #2C313A;
+  --code-border: #E4E8EE;
 
   /* ---------- 员工拟人头像色板 ----------
-     ⚠️ 裸 hex 只允许出现在本文件(darkOnlyTokens.test.ts 守卫)。
+     ⚠️ 裸 hex 只允许出现在本文件(themeTokens.test.ts 守卫)。
      头像 SVG 全部经 var() 引用这里的值; 岗位色刻意与状态色
      (success/warning/danger)错开色相, 避免身份色被误读成状态。 */
   --avatar-ink: #33261D;          /* 五官: 暖近黑 */
@@ -188,9 +244,9 @@
   --emp-it-support-cloth: #33517A;
   --emp-it-support-deep: #24395A;
   /* hr_assistant: 陶土玫瑰, 温和 */
-  --emp-hr_assistant-cloth: #A66A62;
-  --emp-hr_assistant-deep: #7E4E48;
-  --emp-hr_assistant-accent: #D9A099;
+  --emp-hr-assistant-cloth: #A66A62;
+  --emp-hr-assistant-deep: #7E4E48;
+  --emp-hr-assistant-accent: #D9A099;
   /* finance: 石板衬衫 + 金铜领带(结算/账目) */
   --emp-finance-cloth: #3A4856;
   --emp-finance-deep: #2B3642;
@@ -214,17 +270,18 @@
   /* ---------- 辉光: 仅状态编码, 紧环非霓虹晕 ----------
      ⚠️ 允许出现的位置只有 4 个: 员工在线灯 / 运行中节点 /
         待审批徽标 / 风险升级徽标。其余表面一律禁止。
-        darkOnlyTokens.test.ts 会扫描约束这一点。 */
-  --glow-live: 0 0 0 3px rgba(52, 211, 153, 0.16);
-  --glow-running: 0 0 0 3px rgba(76, 130, 214, 0.20);
-  --glow-pending: 0 0 0 3px rgba(251, 191, 36, 0.20);
-  --glow-danger: 0 0 0 3px rgba(251, 113, 133, 0.20);
+        themeTokens.test.ts 会扫描约束这一点。
+     ⚠️ 白底上 3px 紧环的可见度低于黑底, 所以透明度整体上调一档。 */
+  --glow-live: 0 0 0 3px rgba(4, 120, 87, 0.18);
+  --glow-running: 0 0 0 3px rgba(47, 98, 184, 0.20);
+  --glow-pending: 0 0 0 3px rgba(180, 83, 9, 0.20);
+  --glow-danger: 0 0 0 3px rgba(190, 18, 60, 0.20);
 
   /* ---------- 浮层材质 (只给真正的浮层) ---------- */
-  --shadow-diffusion: 0 16px 40px -16px rgba(0, 0, 0, 0.7),
-                      0 2px 6px -2px rgba(0, 0, 0, 0.4);
+  --shadow-diffusion: 0 16px 40px -16px rgba(16, 24, 40, 0.18),
+                      0 2px 6px -2px rgba(16, 24, 40, 0.08);
 
-  color-scheme: dark;
+  color-scheme: light;
 }
 
 /* ============================================================
@@ -244,13 +301,15 @@ html, body, #root {
 body {
   font-family: var(--font-body);
   font-size: var(--text-base);
-  line-height: 1.55;
+  line-height: var(--leading-body);
   color: var(--text-primary);
   background: var(--bg-app);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   /* 暗背景下笔画视觉变细, 字重微提补偿 (Apple HIG / Vercel 同款技巧) */
-  font-weight: 450;
+  font-weight: var(--weight-body);
+  /* 中文排版工艺: 标点挤压 (Chrome 123+/Safari 17.5+), 不支持时静默降级 */
+  text-spacing-trim: space-first;
 }
 
 button, input, textarea, select {
@@ -262,35 +321,20 @@ a {
   text-decoration: none;
 }
 
-/* ---------- 微噪点 (锐利预算之三) ----------
-   静态 feTurbulence 颗粒, 2% 不透明度, 覆盖整个视口。
-   伪元素不进无障碍树, 故无需 aria-hidden。
-   pointer-events: none —— 绝不拦截任何交互。
-   不参与动效, 故不受 prefers-reduced-motion 影响。 */
-body::after {
-  content: '';
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 9999;
-  opacity: 0.02;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
-}
-
 /* ---------- 自定义滚动条 ---------- */
 /* Firefox 走 scrollbar-color 标准属性, 与下方 webkit 版保持同一灰阶 */
 html {
   scrollbar-width: thin;
-  scrollbar-color: #3A3A42 transparent;
+  scrollbar-color: #C3C9D2 transparent;
 }
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb {
-  background: #3A3A42;
+  background: #C3C9D2;
   border-radius: var(--radius-full);
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #4A4A54;
+  background: #AFB7C3;
 }
 
 /* ---------- 文本选中 ---------- */
@@ -300,7 +344,7 @@ html {
 }
 
 /* ---------- 主题切换时的色彩过渡 ----------
-   ⚠️ 暗色单主题, 不再需要主题切换过渡。
+   ⚠️ 浅色单主题, 不再需要主题切换过渡。
       只保留"表面明度"过渡 (hover/active 变化), 且不过渡文字颜色
       (文字淡入淡出最难看)。 */
 .ant-layout, .ant-layout-header, .ant-layout-sider, .ant-layout-content,
@@ -317,7 +361,8 @@ html {
   transition: background-color var(--motion-fast) ease, border-color var(--motion-fast) ease;
 }
 
-/* ---------- 数字员工对话 (AntD X Bubble.List) ----------
+/* ============================================================
+   数字员工对话 (AntD X Bubble.List) ----------
    组件外壳用 X (placement/variant/avatar/header/footer), 布局细节
    对齐自绘时代的基线: 头像与内容 12px (Bubble 默认 8px 太挤)。 */
 .ant-x-bubble {
@@ -331,6 +376,8 @@ html {
   font-size: var(--text-md);
   line-height: 1.65;
   color: var(--text-primary);
+  /* 中文正文段落首尾不出现孤字 */
+  text-wrap: pretty;
 }
 .markdown-body p { margin: 0 0 12px; }
 .markdown-body p:last-child { margin-bottom: 0; }
@@ -375,7 +422,7 @@ html {
   padding: 0;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
-  background: var(--bg-hover);
+  background: var(--bg-canvas);
   color: var(--text-secondary);
   font-size: 12px;
   line-height: 1;
@@ -388,7 +435,7 @@ html {
   opacity: 1;
 }
 .md-code-copy:hover {
-  background: var(--bg-active);
+  background: var(--bg-hover);
   color: var(--text-primary);
 }
 .md-code-copy:active {
@@ -411,7 +458,8 @@ html {
   padding: 4px 14px;
   border-left: 2px solid var(--brand);
   color: var(--text-secondary);
-  background: var(--bg-subtle);
+  /* ⚠️ 浅色下"凹陷面"用 bg-hover 而不是 bg-subtle —— 见文件头纪律 2 */
+  background: var(--bg-hover);
 }
 .markdown-body table {
   width: 100%;
@@ -425,7 +473,7 @@ html {
   text-align: left;
 }
 .markdown-body th {
-  background: var(--bg-subtle);
+  background: var(--bg-hover);
   font-weight: 600;
 }
 .markdown-body hr {
@@ -444,9 +492,9 @@ html {
 .skeleton {
   background: linear-gradient(
     90deg,
-    var(--bg-subtle) 0%,
-    var(--bg-hover) 50%,
-    var(--bg-subtle) 100%
+    var(--bg-hover) 0%,
+    var(--bg-active) 50%,
+    var(--bg-hover) 100%
   );
   background-size: 200px 100%;
   background-repeat: no-repeat;
@@ -613,7 +661,8 @@ html {
   padding: 0 8px;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-lg);
-  background: var(--bg-subtle);
+  /* ⚠️ 浅色下"凹陷/次级面"用 bg-hover (见文件头纪律 2) */
+  background: var(--bg-hover);
   font-size: var(--text-xs);
   color: var(--text-primary);
   white-space: nowrap;
@@ -695,7 +744,8 @@ html {
   border-left: 2px solid transparent;
 }
 .ant-x-conversations .ant-x-conversations-item-active {
-  background: var(--bg-subtle);
+  /* 选中态与侧栏导航行同语言: 浅蓝底 + 品牌色左竖条 */
+  background: var(--brand-soft);
   border-left-color: var(--brand);
 }
 .ant-x-conversations .ant-x-conversations-item-active .ant-x-conversations-label {
@@ -709,7 +759,7 @@ html {
   font-size: var(--text-xs);
   font-weight: 600;
   color: var(--text-tertiary);
-  letter-spacing: 0.4;
+  letter-spacing: 0.4px;
   user-select: none;
 }
 
@@ -720,13 +770,13 @@ html {
    摊开给人看。展开后承载决策详情 + 引用来源。
 
    为什么节点用圆点+连线而不是编号圆圈:
-   后端 STEP_INFO 的节点按**实际执行路径动态出现**。
-   圆点链让"这一轮实际走了哪些"一眼可见; 编号圆圈暗示固定完整
-   流程, 反而误导。
+     后端 STEP_INFO 的节点按**实际执行路径动态出现**。
+     圆点链让"这一轮实际走了哪些"一眼可见; 编号圆圈暗示固定完整
+     流程, 反而误导。
 
    为什么实时态用节点脉冲而不是骨架屏:
-   链路带本身就是进度指示器, 再叠 spinner 是双重表达。
-   一次只动一个点, 视线不需要搜索。 */
+     链路带本身就是进度指示器, 再叠 spinner 是双重表达。
+     一次只动一个点, 视线不需要搜索。 */
 
 /* 当前节点脉冲 (与 .status-dot-live 共用 breathe 关键帧) */
 @keyframes rail-pulse {
@@ -776,16 +826,13 @@ html {
   .rail-node-active,
   .rail-expanded,
   .view-enter,
-  .ant-avatar {
+  .ant-avatar,
+  .skeleton {
     animation: none !important;
   }
   .stagger-in,
   .rail-expanded,
   .view-enter {
-    opacity: 1;
-  }
-  .stagger-in,
-  .rail-expanded {
     opacity: 1;
   }
   /* 派单/转交条: 静止时卡片完整可见, 流动点收敛为半透明静态点 */
@@ -800,8 +847,6 @@ html {
   .avatar-pulse {
     opacity: 0;
   }
-  /* 噪点是静态的, 但仍降一档以免与 reduced-motion 意图冲突 */
-  body::after { opacity: 0.01; }
 }
 
 /* ============================================================
