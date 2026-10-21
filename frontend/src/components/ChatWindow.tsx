@@ -43,9 +43,11 @@ import {
   ExportOutlined,
   ExclamationCircleOutlined,
   InfoCircleOutlined,
+  ProfileOutlined,
 } from '@ant-design/icons'
 import { useConversationStore, type Message } from '../stores/conversation'
 import { useChatStore, type ThinkingStep, type SourceItem } from '../stores/chat'
+import TraceRunDrawer from './TraceRunDrawer'
 import { useNavigationStore } from '../stores/navigation'
 import { useProfileStore } from '../stores/profile'
 import { useWorkforceStore } from '../stores/workforce'
@@ -182,16 +184,21 @@ function MessageActions({
   msg,
   isLast,
   onRegenerate,
+  onOpenTrace,
 }: {
   msg: Message
   isLast: boolean
   onRegenerate: () => void
+  /** 打开「本次运行 trace」抽屉 (B-6) */
+  onOpenTrace: () => void
 }) {
   // ⭐ message 必须从上下文取: 静态 import 的 message 不挂 AntApp 主题/层级
   //   上下文 (全站唯一一个不走的, SPEC Phase 5-5)
   const { message } = AntApp.useApp()
   const [feedback, setFeedback] = useState<'up' | 'down' | null>(null)
   const [copied, setCopied] = useState(false)
+  // ⭐ 本轮 run_id (B-6): 后端 done 事件下发 → 「查看 trace」入口的数据源
+  const runId = useChatStore((s) => s.runId)
 
   const handleCopy = async () => {
     try {
@@ -285,6 +292,24 @@ function MessageActions({
         </Button>
       </Tooltip>
 
+      {/* ⭐ 「查看本次 trace」入口 (2026-10-22, B-6)。
+          只在**最后一条**且本轮有 run_id 时出现 ——
+          run_id 来自后端 done 事件, 没有它就查不到 span, 与其给个点不动的
+          按钮, 不如不给。排障时能看到"这一轮到底跑了哪些节点、各花多久"。*/}
+      {isLast && runId ? (
+        <Tooltip title="查看本次运行 trace（节点 / LLM / 工具耗时）">
+          <Button
+            type="text"
+            size="small"
+            icon={<ProfileOutlined />}
+            onClick={onOpenTrace}
+            style={btnStyle}
+          >
+            查看 trace
+          </Button>
+        </Tooltip>
+      ) : null}
+
       <span
         style={{
           marginLeft: 'auto',
@@ -305,7 +330,7 @@ function MessageActions({
 //   FAQ / 图谱 / 外部源没有 doc_id, 渲染为纯文本 (不可点),
 //   避免"点了没反应"的假链接。
 // ============================================================
-function SourcesPanel({ sources }: { sources: SourceItem[] }) {
+function SourcesPanel({ sources, hidden }: { sources: SourceItem[]; hidden?: number }) {
   const jumpToDocument = useNavigationStore((s) => s.jumpToDocument)
   if (!sources.length) return null
   return (
@@ -325,7 +350,7 @@ function SourcesPanel({ sources }: { sources: SourceItem[] }) {
         const clickable = !!s.docId
         return (
           <div
-            key={i}
+            key={s.index ?? i}
             className="citation-chip"
             role={clickable ? 'button' : undefined}
             tabIndex={clickable ? 0 : undefined}
@@ -365,7 +390,11 @@ function SourcesPanel({ sources }: { sources: SourceItem[] }) {
                 fontSize: 'var(--text-xs)',
               }}
             >
-              [{i + 1}]
+              {/* ⭐ 2026-10-22 (缺陷 A-4): 渲染**后端给的编号**,
+                  不用数组下标 i+1。
+                  此前面板自己编号 → 答案引用 [7] 时面板上只有 [1]..[5],
+                  用户点不到依据。后端缺 index 时**不渲染编号**而不是编一个。*/}
+              {typeof s.index === 'number' ? `[${s.index}]` : ''}
             </span>
             <span style={{ fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {s.title}
@@ -389,6 +418,19 @@ function SourcesPanel({ sources }: { sources: SourceItem[] }) {
           </div>
         )
       })}
+      {/* ⭐ 截断必须**显式告知** (2026-10-22): 只显示 5 条却不说"还有 N 条",
+          用户会以为那就是全部证据 —— 而"白召回"本身是一个质量信号。*/}
+      {hidden && hidden > 0 ? (
+        <div
+          style={{
+            fontSize: 'var(--text-xs)',
+            color: 'var(--text-tertiary)',
+            paddingTop: 4,
+          }}
+        >
+          还有 {hidden} 条未展示
+        </div>
+      ) : null}
     </div>
   )
 }
@@ -444,6 +486,10 @@ export default function ChatWindow({ employeeId }: { employeeId?: string }) {
   const thinkingNow = useChatStore((s) => s.thinkingNow)
   const currentRole = useChatStore((s) => s.currentRole)
   const sources = useChatStore((s) => s.sources)
+  // ⭐ 被截断未展示的来源条数 (2026-10-22, A-4): 面板要显式告知用户
+  const sourcesHidden = useChatStore((s) => s.sourcesHidden)
+  // ⭐ 本轮 run_id (2026-10-22, B-6): 「查看本次 trace」入口的数据源
+  const runId = useChatStore((s) => s.runId)
   // ⭐ 转人工状态 (后端 safety 触发时下发) — 存在时用转交卡片替代常规角色展示,
   //   避免出现"角色显示知识管家、正文却说已转交"的错位
   const transfer = useChatStore((s) => s.transfer)
@@ -478,6 +524,8 @@ export default function ChatWindow({ employeeId }: { employeeId?: string }) {
   // Phase 5: 消息编辑状态 (仅一条处于编辑中)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editingText, setEditingText] = useState('')
+  // ⭐ 「本次运行 trace」抽屉开关 (2026-10-22, B-6)
+  const [traceOpen, setTraceOpen] = useState(false)
 
   useEffect(() => {
     if (scrollRef.current && stickToBottomRef.current) {
@@ -650,7 +698,7 @@ export default function ChatWindow({ employeeId }: { employeeId?: string }) {
                   thinkingNow={thinkingNow}
                 />
                 {/* 展开态下半段: 引用来源 (TraceRail 负责中间的细线分隔) */}
-                <SourcesPanel sources={sources} />
+                <SourcesPanel sources={sources} hidden={sourcesHidden} />
               </TraceRail>
             )
           )}
@@ -670,6 +718,7 @@ export default function ChatWindow({ employeeId }: { employeeId?: string }) {
                   msg={msg}
                   isLast={isLast}
                   onRegenerate={() => handleRegenerate(msg)}
+                  onOpenTrace={() => setTraceOpen(true)}
                 />
               ),
             }
@@ -939,6 +988,16 @@ export default function ChatWindow({ employeeId }: { employeeId?: string }) {
           loading={isStreaming}
         />
       </div>
+
+      {/* ⭐ 「本次运行 trace」抽屉 (2026-10-22, B-6)
+          run_id 来自后端 done 事件 —— 此前后端从不下发它, 于是
+          /api/traces/{run_id} 这个端点虽然一直存在, 却没有任何消费者:
+          库里明明按 run 存着 span, 前端却查不到。*/}
+      <TraceRunDrawer
+        runId={runId || ''}
+        open={traceOpen}
+        onClose={() => setTraceOpen(false)}
+      />
     </div>
   )
 }

@@ -40,12 +40,21 @@ export interface AgentRole {
  * ⭐ docId: 归属的导入文档 id, 用于点击来源跳转到知识库对应行。
  *   FAQ / 图谱 / 外部源(WeKnora/MCP)没有本项目文档概念, 后端下发空串 ——
  *   空串即"不可跳转", 前端渲染成纯文本而不是假链接。
+ *
+ * ⭐ index: **后端给的引用编号** (= 答案正文里的 [n])。
+ *   2026-10-22 之前前端是用数组下标自己编号的 (i + 1) —— 于是答案引用
+ *   [7] 时面板上只有 [1]..[5], 用户点不到依据。现在前端**只渲染后端
+ *   下发的 index**, 编号规则只有后端一份 (app/retrieval/context_index.py)。
  */
 export interface SourceItem {
   title: string
   source: string
   score: number
   docId?: string
+  /** 后端编号 (= 答案里的 [n]); 缺失时前端不渲染编号而不是编一个 */
+  index?: number
+  /** 答案是否引用了这一条 (后端按"被引用的优先入选"规则标记) */
+  cited?: boolean
 }
 
 /**
@@ -132,6 +141,18 @@ interface ChatState {
   thinkingNow: ThinkingNow | null
   currentRole: AgentRole
   sources: SourceItem[]
+  /**
+   * ⭐ 被截断未展示的来源条数 (2026-10-22)。
+   *   面板只显示 5 条却不说"还有 N 条", 用户会以为那就是全部证据。
+   *   后端 sources 事件下发 hidden, 这里只做搬运。
+   */
+  sourcesHidden: number
+  /**
+   * ⭐ 本轮对话的 trace run_id (2026-10-22, B-6)。
+   *   后端 done 事件下发 → 前端据此提供「查看本次 trace」入口。
+   *   空串 = 本轮没有 trace (测试替身 / 后端未挂 handler)。
+   */
+  runId: string | null
   /** 转人工状态 (null = 未转交); 转交后用于渲染转交动画卡片 */
   transfer: TransferInfo | null
   /** 本轮是否被用户主动停止 (瞬时态; 渲染"已停止 + 重新生成"横幅) */
@@ -192,6 +213,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
     badge: '助',
   },
   sources: [],
+  sourcesHidden: 0,
+  runId: null,
   transfer: null,
   stopNotice: false,
   activeEmployee: null,

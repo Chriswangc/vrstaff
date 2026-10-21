@@ -7,10 +7,13 @@
  *   Row 3 (高频 + 图谱)      : 高频问题(12) + 图谱 label 环图(12)
  *   Row 4 (文档 + FAQ)       : 文档概览(16) + FAQ 分类环图(8)
  *   Row 5 (LLM 成本账目)     : 按节点聚合的成本表(24) —— 见 LlmCostPanel
+ *   Row 6 (引用质量)         : 引用合规率 / 幻觉引用率(24) —— 见 CitationQualityPanel
  *
  * ⚠️ Row 5 与前四行不是一类东西: 前四行是**业务资产**(慢变),
  *   Row 5 是**工程账目**(每次对话都在变)。但它放在同一个页面是有意的 ——
  *   "问答量涨了"和"账单涨了"必须能并排看到, 否则成本优化就没有抓手。
+ *   Row 6 同理: 引用合规率是**内容质量**的工程账目, 与业务量并排才看得出
+ *   "量涨了但质量掉了吗"。
  *
  * 浅色主题: G2 图表传**自定义浅色 theme 对象**, 分类色板走自家 token
  *   (CHART_PALETTE) —— 此前用的是 G2 内置 theme="dark" 的调色板, 那是
@@ -46,6 +49,7 @@ import {
 import { Line, Bar, Pie } from '@ant-design/charts'
 import { getDashboardStats, type DashboardStats } from '../api/dashboard'
 import LlmCostPanel from './LlmCostPanel'
+import CitationQualityPanel from './CitationQualityPanel'
 import { LABEL_NAMES } from './graphLabels'
 
 /**
@@ -544,6 +548,13 @@ export default function DashboardView() {
       <Row gutter={[16, 16]}>
         <Col xs={24}>
           <LlmCostPanel />
+        </Col>
+      </Row>
+
+      {/* Row 6: 引用质量 (24) — 回答"答案里的 [n] 有多少是真的" */}
+      <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
+        <Col xs={24}>
+          <CitationQualityPanel />
         </Col>
       </Row>
     </div>

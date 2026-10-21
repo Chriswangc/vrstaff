@@ -34,6 +34,17 @@ export interface SseSlice {
   thinkingNow: ThinkingNow | null
   currentRole: AgentRole
   sources: SourceItem[]
+  /**
+   * ⭐ 被截断未展示的来源条数 (2026-10-22, A-4)。
+   *   后端 sources 事件下发 hidden —— 面板只显示 5 条却不说"还有 N 条",
+   *   用户会以为那就是全部证据。
+   */
+  sourcesHidden: number
+  /**
+   * ⭐ 本轮对话的 trace run_id (2026-10-22, B-6)。
+   *   后端 done 事件下发 → 前端据此提供「查看本次 trace」入口。
+   */
+  runId: string | null
   transfer: TransferInfo | null
   activeEmployee: ActiveEmployee | null
   actions: ActionEvent[]
@@ -56,6 +67,8 @@ export const TRANSIENT_RESET = {
   thinkingNow: null,
   thinkingSteps: [],
   sources: [],
+  sourcesHidden: 0,
+  runId: null,
   error: null,
   stopNotice: false,
   activeEmployee: null,
@@ -118,6 +131,8 @@ export function reduceSseState(state: SseSlice, data: any): Partial<SseSlice> | 
       // ⚠️ 必须**显式列字段**而不是 { ...s, docId: s.doc_id }:
       //   score 需要兜底 0(Number(s?.score ?? 0)), 展开写法会让 undefined
       //   直接进 UI。
+      // ⭐ index 是**后端给的引用编号** (= 答案里的 [n]) —— 前端照着渲染,
+      //   绝不用数组下标自己编号 (2026-10-22, 缺陷 A-4)。
       return {
         sources: ((data.sources || []) as any[]).map((s) => ({
           title: s?.title ?? '',
@@ -127,7 +142,12 @@ export function reduceSseState(state: SseSlice, data: any): Partial<SseSlice> | 
           // 空串是 falsy, 两者都能"不跳转", 但 undefined 的语义更准
           // (是"没有这个字段", 不是"有个字段但是空的")
           docId: s?.doc_id || undefined,
+          // 后端编号缺失时留 undefined, 前端据此**不渲染编号**而不是编一个
+          index: typeof s?.index === 'number' ? s.index : undefined,
+          cited: s?.cited === true,
         })),
+        // 截断条数: 后端没下发就当 0 (没有未展示的条目)
+        sourcesHidden: Number(data.hidden ?? 0) || 0,
       }
 
     case 'transfer':
@@ -207,13 +227,18 @@ export function reduceSseState(state: SseSlice, data: any): Partial<SseSlice> | 
 
     // 这些要么无状态变化, 要么归 chat.ts 处理(需要动缓冲/会话)
     case 'thinking_end':
-    case 'done':
     case 'safety':
     case 'token':
     case 'replace':
     case 'interrupt':
     case 'error':
       return null
+
+    // ⭐ done: 记下本轮 run_id (2026-10-22, B-6)。
+    //   后端此前**不**下发 run_id, 于是前端无法把"这次对话"与
+    //   /api/traces/{run_id} 里的 span 对上 —— 库里有数据, 却没人能查到。
+    case 'done':
+      return { runId: data.run_id || null }
 
     default:
       // ⭐ 未知事件不抛: 后端加新事件不该让整条前端流挂掉
