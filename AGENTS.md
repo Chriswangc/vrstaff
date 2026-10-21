@@ -668,6 +668,91 @@ node span 计数虚高 2.7 倍。接线后各自的不变量如下 —— 改这
 
 ---
 
+## ⭐ 引用编号与引用质量（2026-10-22，批次 7-B 阶段二：A-4 / B-4 / B-5 / B-6）
+
+改前这四样都是**"看起来在工作、实际没接上"**：答案引用 `[7]` 而面板只到 `[5]`；
+引用校验算了却不落盘；`done` 不带 run_id → 端点零消费者；trace 表只增不减。
+
+### A-4 引用编号：唯一真相源在**后端**
+
+- ⭐ **编号规则只有一份**：`app/retrieval/context_index.py`
+  （`numbered_entries` / `build_context_text` / `source_label`）。
+  `graph_rag._build_context_text` 改为**薄封装**（委托），不再自己维护一份。
+  此前写侧（graph_rag）与读侧（api/chat.py 的 sources 事件）**各算各的**：
+  写侧按 merged 全表序号编号（空 content 占号但不渲染 → **跳号，刻意**），
+  读侧先 `[:5]` 再滤空 content 然后拿**数组下标**当编号 →
+  答案的 `[7]` 在面板上永远找不到（用户点不到依据，看着像"编的"）。
+- ⭐ **跳号是刻意的**：编号必须与 merged 的**下标**对得上，
+  侧车（`build_citation_entries`）与评估器才能用编号反查来源。
+  "顺手改成连续编号"会让人查错人 —— 守卫已钉死。
+- `chat.py::_build_sources_payload`：每条来源带**后端编号** `index`，
+  并下发 `total` / `displayed` / `hidden`。
+  ⭐ **选取规则：被答案引用的优先入选**，其余按编号升序补位 ——
+  面板的意义是让用户点得到依据；答案引 `[8]` 时面板必须有 `[8]`。
+  ⚠️ 只把编号改对**不够**："先 `[:5]` 再滤空"意味着即使编号对了，
+  被引用的那条排在第 6 位之后时面板照样没有它 —— 这是两件**独立**的事。
+- **只留最后一个检索节点**（= state 的覆盖语义 = safety 做引用校验时用的那份
+  上下文）。此前 `sources_acc` **跨节点累加** → 回环路径下同一编号被下发多次。
+- 前端：`SourcesPanel` 渲染 `{s.index}`；后端缺 `index` 时**不渲染编号**而不是编一个；
+  截断时显式显示"还有 N 条未展示"（只显示 5 条却不说还有几条 → 用户以为那就是全部证据）。
+
+### B-4 trace 保留期：**独立于** `TASK_SCHEDULER_ENABLED`
+
+- `tracer.purge_traces_older_than(days)` 删 N 天前的行。
+  ⚠️ **days ≤ 0 一律拒绝执行**：0 的语义是"删掉所有不是今天的数据"，
+  参数写错就等于清空整个可观测历史 —— 不可逆，在入口挡住。
+- `config.py`：`TRACE_RETENTION_ENABLED=True` / `DAYS=7` / `INTERVAL_SECONDS=3600`。
+- ⭐ `main._trace_retention_loop()` **独立于**任务调度器：
+  那个开关默认**关**（演示/测试要确定性），挂上去等于保留期形同虚设 ——
+  库照旧无限增长，而配置看上去"已经配过了"。保留期是**运维需求**，不是业务功能。
+
+### B-5 引用质量指标：没数据显示「—」，**不是 0%**
+
+- `tracer._citation_meta(outputs)` 从节点输出提取引用计数，
+  落进**节点 span 的 meta** —— 侧车不进 span 就等于"算过了但谁都不知道"。
+- ⭐ **探针实测**：LangGraph 的**节点链** `on_chain_end` 收到的 `outputs`
+  **就是节点的返回值**（safety 节点 = `{"citations": [...]}`）；
+  图级链也会触发 `on_chain_end`，但它没有 `langgraph_node` 元数据 →
+  `on_chain_start` 早退 → **不会多写一行 span**。
+- `aggregate_traces` 出 `citation_compliance_rate` / `hallucination_citation_rate`，
+  分母 = 合规引用 + 幻觉引用。
+  ⭐ **分母为 0 时返回 `None` 而不是 0** —— "没测过"与"测过且没有幻觉"是两回事；
+  0% 是在断言"没有幻觉"，混为一谈会让大盘给出**虚假的安心**。
+- ⭐ `json_valid(meta)` 守卫：`meta` 是 TEXT，非法 JSON 会让 `json_extract` 抛错 →
+  **整个聚合失败 → 大盘所有指标归零**。一个坏行不该让整块大盘失明。
+- 前端 `CitationQualityPanel`（大盘 Row 6）：比率**不在前端算**（后端已算好）；
+  没数据显示「—」而不是 0%。
+
+### B-6 `done` 带 run_id：链路的接口在 `done` 事件上
+
+- 症状：`/api/traces/{run_id}` 端点**一直存在**却**零消费者** ——
+  库里明明按 run 存着 span，前端却拿不到 id。
+  **不是"功能没做"，是链路断在中间**（后端存了有端点 ──✗── 前端拿不到 id）。
+- 后端 `done` 事件（正常轮 + 挂起轮）带 `run_id`；
+  前端 `chat` store 存 `runId`，消息底部加「查看 trace」入口，
+  新增 `TraceRunDrawer`（本轮节点/LLM/工具逐条耗时 + safety 的引用校验计数）。
+- ⚠️ **不改 TraceRail 去读库**：流式阶段库里还没有本轮的 span，读出来是空的。
+  TraceRail 管"正在发生什么"，抽屉管"已经发生了什么"。
+
+守卫：`tests/retrieval/test_context_index_numbering_guard.py`（9）、
+`tests/test_sources_index_alignment_guard.py`（12）、
+`tests/observability/test_citation_metrics_guard.py`（7）、
+`tests/observability/test_trace_retention_guard.py`（7）、
+`tests/test_sse_run_id_guard.py`（4）、
+`frontend/tests/sourcesCitationIndex.test.ts`（10）、
+`frontend/tests/traceRunEntry.test.tsx`（11）。
+
+⚠️ **变异登记的坑（本轮再踩一次）**：同一行代码出现两次时必须锚死缩进/上下文 ——
+本轮顺手收紧了**两条既有**锚点（Milvus flush 的两处 `collection.flush()`、
+图谱权限的两处同形调用），它们此前 `re.findall` 命中 **2 次**，只靠"先出现的那处"
+取胜；哪天前面多一行同名代码，变异就落到别处变成**空操作**（守卫照样绿）。
+⭐ 另外：前端守卫**暂不进**变异清单 —— 清单的跑器要能按扩展名分发到 vitest，
+而那套分发尚在落地中；只有 pytest 跑器时登记 `.ts` 用例，pytest 会报
+"file or directory not found"（返回码非 0 但**不是**断言失败）→ 被误判成
+"守卫抓到了变异" = **假绿**，比不登记更糟。前端守卫的"能红"先用**手工逐条变异**证明。
+
+---
+
 ## L 层架构边界（L0-L4 学习路线）
 
 项目新增 **5 层渐进课程结构**（详见 `LEARN.md`），既有 19 节点图 工业系统作为 **L0 工业基线**，新增 L1-L5 教学模块：

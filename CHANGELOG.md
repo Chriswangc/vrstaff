@@ -9,6 +9,64 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 批次 7-B 阶段二：引用编号对齐 + 引用质量 + trace 保留期 + run_id 链路（2026-10-22）
+
+审计来源：`deliverables/engineering-assurance/optimization-audit-2026-10-21.md`（§13 有完整实施记录与实跑数据）。
+
+改前这四样都是**"看起来在工作、实际没接上"**：答案引用 `[7]` 而来源面板只到 `[5]`；
+引用校验算了却不落盘；`done` 事件不带 run_id → 端点零消费者；trace 表只增不减。
+
+#### ⭐ A-4：引用编号的唯一真相源挪到后端
+
+- 新增 `app/retrieval/context_index.py`（编号规则的唯一真相源）；
+  `graph_rag._build_context_text` 改为**薄封装**（委托），写侧与读侧同源。
+  此前写侧（graph_rag）与读侧（api/chat.py 的 sources 事件）**各算各的**：
+  写侧按 merged 全表序号编号（空 content 占号但不渲染 → 跳号，刻意），
+  读侧先 `[:5]` 再滤空 content 然后拿**数组下标**当编号 → 答案的 `[7]` 面板上永远找不到。
+- `chat.py::_build_sources_payload`：每条来源带**后端编号** `index`，
+  并下发 `total` / `displayed` / `hidden`（截断必须显式告知）。
+  ⭐ **被答案引用的优先入选** —— 答案引 `[8]` 时面板必须有 `[8]`；
+  只把编号改对不够（"先 `[:5]` 再滤空"会让被引用的那条根本进不了候选集）。
+- 引用溯源由**跨检索节点累加**改为**只留最后一个检索节点**（= state 的覆盖语义
+  = safety 做引用校验时用的那份上下文）。
+- 前端 `SourcesPanel` 渲染 `{s.index}`，缺 `index` 时不渲染编号而不是编一个；
+  截断时显示"还有 N 条未展示"。
+
+#### ⭐ B-4：trace 保留期（独立于任务调度器）
+
+- `tracer.purge_traces_older_than(days)`；**days ≤ 0 拒绝执行**（误删不可逆）。
+- `config`：`TRACE_RETENTION_ENABLED=True` / `DAYS=7` / `INTERVAL_SECONDS=3600`。
+- `main._trace_retention_loop()` **独立于** `TASK_SCHEDULER_ENABLED` ——
+  那个开关默认关，挂上去等于保留期形同虚设。
+
+#### ⭐ B-5：引用合规率 / 幻觉引用率进大盘
+
+- 引用计数从 safety 的 citations 侧车落进**节点 span 的 meta**
+  （侧车不进 span 就等于"算过了但谁都不知道"）。
+  ⭐ 探针实测：节点链的 `on_chain_end` 收到的 outputs 就是节点返回值；
+  图级链没有 `langgraph_node` 元数据 → 不会多写一行 span。
+- `/api/traces/summary` 出 `citation_compliance_rate` / `hallucination_citation_rate`。
+  ⭐ **分母为 0 时是 `None` 不是 0**（"没测过" ≠ "测过且没有幻觉"）。
+- ⭐ `json_valid(meta)` 守卫：一个非法 JSON 的 meta 行不该让整块大盘失明。
+- 前端 `CitationQualityPanel`（大盘 Row 6）：没数据显示「—」而不是 0%；比率不在前端算。
+
+#### ⭐ B-6：`done` 带 run_id + 「查看本次 trace」入口
+
+- 后端 `done`（正常轮 + 挂起轮）带 `run_id`；前端 store 存 `runId`，
+  消息底部加入口，新增 `TraceRunDrawer`（本轮节点/LLM/工具逐条耗时 + 引用校验计数）。
+- 此前 `/api/traces/{run_id}` 端点一直存在却**零消费者** —— 链路断在中间，
+  不是"功能没做"。
+
+#### 守卫与验证
+
+- 新增 7 个守卫文件（后端 5 / 前端 2），共 **60 条断言**。
+- 变异清单新增 9 条行为变异；**顺手收紧两条既有锚点**（此前 `re.findall` 命中 2 次，
+  只靠"先出现的那处"取胜 → 哪天前面多一行同名代码就变成空操作）。
+- ⭐ 前端守卫**暂不进**变异清单：清单跑器要能按扩展名分发到 vitest，
+  而那套分发尚在落地中；只有 pytest 跑器时登记 `.ts` 用例，
+  pytest 会报"file or directory not found"（返回码非 0 但不是断言失败）
+  → 被误判成"守卫抓到了变异" = 假绿。前端守卫的"能红"先用**手工逐条变异**证明。
+
 ### 批次 7-B 阶段一：可观测三件套接线 —— B-1 日志 / B-2 token 口径 / B-3 span 去重（2026-10-22）
 
 审计来源：`deliverables/engineering-assurance/optimization-audit-2026-10-21.md`（§12 有完整实施记录与实跑数据）。

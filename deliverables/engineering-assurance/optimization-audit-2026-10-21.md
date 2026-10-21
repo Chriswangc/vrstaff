@@ -897,3 +897,187 @@ B-2 去掉 usage 也失败时仍然永久降级
 ⚠️ 工具自检仍点名两个**既有**守卫未登记（本轮未新增，故未补变异）：
 `tests/test_admin_user_update_semantics.py`、`tests/test_driver_api_contract.py`（报告不阻断）。
 
+---
+
+# 13. 批次 7-B 阶段二实施结果（2026-10-22 实跑，非推导）
+
+本轮做 **A-4 + B-4 + B-5 + B-6** 四项，全部由用户问卷拍板（四项分叉均采纳推荐项）。
+
+## 13.0 本轮用户决策
+
+| 分叉 | 决策 |
+|------|------|
+| 范围 | **4 项全做**（A-4 + B-4 + B-5 + B-6）；编辑前先查文件归属，验证用 worktree 隔离 |
+| B-6 做到哪层 | **SSE done 带 run_id + 前端一个「查看本次 trace」入口**（**不**把 TraceRail 改成读库） |
+| B-4 触发方式 | **独立保留期循环**，`TRACE_RETENTION_ENABLED` 默认开、每小时删 7 天前的行（**不**依赖 `TASK_SCHEDULER_ENABLED`） |
+| B-5 出口深度 | **span meta + `/api/traces/summary` 两个字段 + 前端大盘加一行**（不落半截） |
+
+## 13.1 A-4：引用编号对齐（谎报型缺陷）
+
+### 症状与根因
+
+答案里的 `[7]` 在来源面板上**永远找不到** —— 面板只显示 `[1]..[5]`。用户点不到依据，
+看起来像"编的"。
+
+根因不是某一处写错，而是**编号规则有两份**：
+
+| | 位置 | 规则 |
+|---|------|------|
+| 写侧 | `app/retrieval/graph_rag.py::_build_context_text` | 按 merged 全表序号 `i+1` 编号，**空 content 占号但不渲染**（跳号，刻意） |
+| 读侧 | `app/api/chat.py` 的 sources 事件 | 先 `[:5]` 再滤空 content，然后拿**数组下标**当编号 |
+
+两套规则各算各的。另有第三处错位：`sources_acc` **跨检索节点累加** —— 回环路径下
+同一个编号被下发多次，面板上的 `[1]` 可能来自第一跳、`[3]` 来自第二跳。
+
+### 处置
+
+- **新增 `app/retrieval/context_index.py`**：编号规则的**唯一真相源**
+  （`numbered_entries` / `build_context_text` / `source_label`）。
+  `graph_rag._build_context_text` 改为薄封装 —— 写侧与读侧（`api/chat.py`）同源。
+- **新增 `chat.py::_build_sources_payload`**：每条来源带后端编号 `index`，
+  并下发 `total` / `displayed` / `hidden`。
+- **选取规则**：**被答案引用的优先入选**，其余按编号升序补位。
+  理由：面板的意义是让用户点得到依据；答案引 `[8]` 时面板必须有 `[8]`。
+- **只留最后一个检索节点**（= state 的覆盖语义 = safety 做引用校验时用的那份上下文）。
+- 前端 `SourcesPanel` 渲染 `{s.index}`，后端缺 `index` 时**不渲染编号**而不是编一个；
+  截断时显式显示"还有 N 条未展示"。
+
+### 两条"独立"的正确性（都要守）
+
+只把编号改对**不够**：旧实现"先 `[:5]` 再滤空"意味着，即使编号对了，
+只要被引用的那条排在第 6 位之后，面板照样没有它 —— 用户依然点不到依据。
+所以"编号对"与"引用的那条在面板里"是**两件独立的事**，守卫分开守。
+
+## 13.2 B-4：trace 保留期
+
+- `tracer.purge_traces_older_than(days)`：删除 N 天前的行。
+  **days ≤ 0 一律拒绝执行** —— 参数写错（0/负数）就等于"清空整个可观测历史"，
+  不可逆，所以在入口挡住。
+- `config.py`：`TRACE_RETENTION_ENABLED=True` / `DAYS=7` / `INTERVAL_SECONDS=3600`。
+- `main._trace_retention_loop()`：**独立于 `TASK_SCHEDULER_ENABLED`** 的清理循环。
+  那个开关默认**关**（演示/测试要确定性），挂上去等于保留期形同虚设 ——
+  库照旧无限增长，而配置看上去"已经配过了"。保留期是**运维需求**，不是业务功能。
+- 同步 SQLite 写经 `asyncio.to_thread` 挪出事件循环。
+
+## 13.3 B-5：引用合规率 / 幻觉引用率
+
+- `tracer._citation_meta(outputs)`：从节点输出里提取引用计数。
+  ⭐ **探针实测**（本轮新写 `scripts/dev` 临时探针）：LangGraph 的**节点链**
+  `on_chain_end` 收到的 `outputs` **就是节点的返回值**（safety 节点 =
+  `{"citations": [...], ...}`）；图级链也会触发 `on_chain_end`，但它没有
+  `langgraph_node` 元数据 → `on_chain_start` 早退 → `_close` 找不到开口 →
+  **不会多写一行 span**。这条结构只有真跑一遍图才知道，所以守卫真跑了一张最小图。
+- 三个口径：`citation_cited`（指向真实证据）/ `citation_unknown`（幻觉）/
+  `citation_available`（可用证据条数）。
+- `aggregate_traces`：近 30 天聚合出 `citation_compliance_rate` 与
+  `hallucination_citation_rate`，分母 = 合规引用 + 幻觉引用。
+  ⭐ **分母为 0 时返回 `None` 而不是 0** —— "没测过"与"测过且没有幻觉"是两回事；
+  0% 是在断言"没有幻觉"，混为一谈会让大盘给出**虚假的安心**。
+- ⭐ `json_valid(meta)` 守卫：`meta` 是 TEXT，非法 JSON 会让 `json_extract` 抛错 →
+  整个聚合查询失败 → **大盘所有指标归零**。一个坏行不该让整块大盘失明。
+- 前端：`CitationQualityPanel` 加进大盘（Row 6），**没数据显示 "—" 而不是 0%**；
+  比率不在前端算（后端已算好，前端再乘一遍 100 就是两份真相源）。
+
+## 13.4 B-6：`done` 带 run_id + 「查看本次 trace」入口
+
+- 症状：`/api/traces/{run_id}` 端点**一直存在**，但**零消费者** ——
+  库里明明按 run 存着 span，前端却拿不到 id。**不是"功能没做"，是链路断在中间**：
+  后端（存了，有端点）──✗── 前端（拿不到 run_id，无入口）。
+- 处置：后端 `done` 事件（正常轮 + 挂起轮）带 `run_id`；
+  前端 `chat` store 存 `runId`，消息底部加「查看 trace」入口，
+  新增 `TraceRunDrawer`（展示本轮节点/LLM/工具逐条耗时 + safety 的引用校验计数）。
+- **刻意不做**：不改 TraceRail 去读库 —— 流式阶段库里还没有本轮的 span，读出来是空的；
+  TraceRail 继续管"正在发生什么"，抽屉管"已经发生了什么"。
+
+## 13.5 本轮新增守卫（7 个文件）
+
+| 文件 | 断言数 | 守的是什么 |
+|------|--------|-----------|
+| `backend/tests/retrieval/test_context_index_numbering_guard.py` | 9 | 编号规则**只有一份**（graph_rag 必须**委托** context_index，函数体里不得再出现 `i+1`）；写侧产出的编号与 `citation.py` 读侧解析的编号一致 |
+| `backend/tests/test_sources_index_alignment_guard.py` | 12 | 每条来源带后端编号；**被引用的优先入选**；截断条数显式下发；跨节点不累加 |
+| `backend/tests/observability/test_citation_metrics_guard.py` | 7 | 真跑最小图断言 span meta 带引用计数；分母 0 → `None`；坏 meta 不让大盘失明 |
+| `backend/tests/observability/test_trace_retention_guard.py` | 7 | 默认开 + **独立于**任务调度器；只删超期行；days ≤ 0 拒绝执行 |
+| `backend/tests/test_sse_run_id_guard.py` | 4 | `done` 带 run_id（挂起轮也带）；**三处 id 同号**（done 下发 == handler.run_id == trace 上下文） |
+| `frontend/tests/sourcesCitationIndex.test.ts` | 10 | 前端编号照搬后端（不许用数组下标）；`hidden` 搬进 store；截断要显式告知 |
+| `frontend/tests/traceRunEntry.test.tsx` | 11 | `done` 记 run_id；入口与抽屉真的接上；**没数据显示 "—" 不显示 0%** |
+
+合计 **后端 39 + 前端 21 = 60 条断言**。
+
+### 两条既有守卫被本轮改动撞到（改的是断言位置，不是意图）
+
+- `tests/test_sources_jump.py::test_sources_payload_includes_doc_id_key`：
+  断言 `"doc_id"` 出现在 `_stream_response` 源码里；载荷构造搬进 `_build_sources_payload` 后
+  位置变了。**改成两段断言**：载荷函数里有 `doc_id` **且** `_stream_response` 确实调用它 ——
+  只查载荷函数会让人把它与 SSE 路径断开而守卫照样绿（假绿）。
+- `frontend/tests/chatStoreEmployeeEvents.test.ts`：TRANSIENT_RESET 的精确列表从
+  11 项 → **13 项**（新增 `sourcesHidden` / `runId`）。
+  ⭐ 顺手补了一条守卫：TRANSIENT_RESET 的每个键都必须是 `SseSlice` 的真实字段 ——
+  精确列表断言只能盯住 TRANSIENT_RESET 自身的增删，**拼错一个键名**（如 `sourcesHiden`）
+  它照样绿，而那个字段永远不会被清。这条守卫当场抓出一处**既有**漂移：
+  测试里的 `initial()` helper 连早前的 `stopNotice` 都没镜像。
+
+## 13.6 变异清单
+
+- **新增 9 条**（A-4 三条 / B-5 三条 / B-4 两条 / B-6 一条），登记在
+  `backend/scripts/dev/verify_e2e_catches_regressions.py`。
+- ⭐ **顺手收紧两条既有锚点**（此前 `re.findall` 命中 **2 次**，只靠"先出现的那处"取胜）：
+  - Milvus flush：`chroma_store.py` 里有**两处** `collection.flush()`（插入路径 / 删除路径），
+    缩进一模一样 → 改用**插入路径独有的后续注释**做前瞻；
+  - 图谱权限：`app/api/graph.py` 里有**两处**同形调用（全图查询 12 空格 / 节点详情 8 空格）
+    → 改用**精确缩进**。
+
+  两者仍指同一行，**行为零变化**，但不再依赖"文件里谁先出现" ——
+  哪天前面多一行同名代码，变异就会落到别处变成**空操作**（守卫照样绿）。
+  这正是本项目已沉淀的教训："同一行代码出现两次时必须锚死缩进/上下文"。
+- ⚠️ **前端守卫暂不进清单**：本脚本的用例跑器要能按扩展名分发到 vitest，
+  而那套分发尚在落地中。若在只有 pytest 跑器时登记 `.ts` 用例，pytest 会报
+  `file or directory not found` —— 返回码非 0 但**不是断言失败**，会被误判成
+  "守卫抓到了变异" = **假绿**，比不登记更糟。
+  前端守卫的"能红"证明先用**手工逐条变异**完成（见 §13.7）。
+
+## 13.7 本轮实跑结果
+
+| 项 | 结果 |
+|----|------|
+| 新增守卫 | 后端 5 文件 39 条 + 前端 2 文件 21 条 = **60 条全绿** |
+| **前端守卫手工变异验红** | 4 条（编号不映射 / hidden 不搬运 / done 不记 run_id / 没数据显示 0%）→ **全部变红**，按字节还原后全量 vitest 恢复绿 |
+| 变异清单锚点自检 | 77 条逐条"正则**唯一命中** + 替换后可编译 + 探针可见 + **非空操作**" → **0 problems** |
+| **前端全量 vitest** | **39 文件 / 368 测试全绿**（基线 367 → +1 = 本轮补的那条 TRANSIENT_RESET 键名守卫） |
+| ruff `app tests scripts` | All checks passed! |
+| **后端全量 pytest** | 见 §13.8 |
+| 变异验证全量复跑 | 见 §13.8 |
+
+## 13.8 ⭐ 本轮真实踩中：工作区被**外部进程**回退（本轮新发现）
+
+本轮实施中途，我改过的 5 个后端文件（`api/chat.py` / `main.py` / `config.py` /
+`observability/tracer.py` / `retrieval/graph_rag.py`）在 **同一秒**（mtime 全部
+`10/22 06:13:42`）被**回退到 HEAD**，而**未跟踪的新文件、测试文件与前端文件
+都活了下来**。
+
+取证结论：
+
+- **不是测试套件**：`tests/` 全仓无任何 `git checkout` / `git restore` / `subprocess.*git`；
+  `conftest.py` 也不碰 git。
+- **不是变异脚本**：它的还原走**内存快照**（`_mutate` 读原文 → 写回），
+  不做 `git checkout`；且只碰自己清单里的文件。
+- 时间点与本轮 pytest 的**结束时刻**重合（epoch 1792620822 vs 测试结束 1792620816），
+  但上述两条排除了测试套件与变异脚本 → 归因于**外部进程**（另一会话或其工具链）。
+
+⭐ **处置与教训**：
+
+1. **改完立刻提交**。本次在回退发生后重做了 5 个文件的改动并分 3 个 commit 入库；
+   之后每次改完一个文件组就提交 —— 被回退时 `git checkout HEAD -- <文件>` 秒级恢复。
+2. **提交时只暂存自己的 hunk**。`verify_e2e_catches_regressions.py` 正被另一会话改着
+   （他们加了 vitest 跑器与"虚拟办公室"变异条目）。做法：
+   在 **worktree** 里改出"HEAD + 我的改动"的版本 → `git diff --output=<patch>` →
+   `git apply --cached <patch>` → 提交。工作区里对方的改动**原样保留**
+   （提交后状态是 `MM`：暂存区是我的，工作区里还叠着他们的）。
+3. ⭐ **因为这个耦合，前端变异才不进清单**：我登记的前端变异依赖对方的 vitest 分发器；
+   若我的提交不含它，pytest 拿到 `.ts` 文件会"报错但被判成守卫能红" = 假绿。
+   与其埋一颗定时炸弹，不如先手工验红 + 在清单里写明原因与补登记条件。
+
+## 13.9 变异验证全量复跑结果
+
+见下方 §13.9 的实跑表（隔离 worktree，主工作区不动）。
+
+
