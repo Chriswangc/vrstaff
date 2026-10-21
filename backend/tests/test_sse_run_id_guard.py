@@ -47,7 +47,6 @@ def _run_sse(gen) -> list[dict]:
 
 def _fake_graph_with_done():
     """最小可用图替身: 走完 intent → 检索 → safety → fusion。"""
-    from app.api import chat
 
     async def fake_astream(*args, **kwargs):
         yield {"intent_recognition": {"intent": "knowledge"}}
@@ -102,8 +101,8 @@ def test_run_id_is_the_one_used_for_writing_spans():
       done 事件里的 id == handler 的 run_id == 写进 trace 上下文的那个 id。
       这三者同号, 生产环境(真实图)才查得到。
     """
-    from app.api import chat
     import app.observability.tracer as tracer_mod
+    from app.api import chat
 
     captured: dict = {}
 

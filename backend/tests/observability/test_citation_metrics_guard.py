@@ -34,11 +34,9 @@
 import os
 import sqlite3
 import sys
-from typing import Any, Dict, List, TypedDict
+from typing import Any, TypedDict
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
-
-from langgraph.graph import END, START, StateGraph
 
 from app.observability.tracer import (
     TraceCallbackHandler,
@@ -46,7 +44,7 @@ from app.observability.tracer import (
     aggregate_traces,
     record_span,
 )
-
+from langgraph.graph import END, START, StateGraph
 
 # ============================================================
 # 1. 纯函数: 计数口径
@@ -91,10 +89,10 @@ def test_citation_meta_none_when_citations_not_list():
 # ============================================================
 
 class _S(TypedDict, total=False):
-    citations: List[Dict[str, Any]]
+    citations: list[dict[str, Any]]
 
 
-def _safety_node(state: _S) -> Dict[str, Any]:
+def _safety_node(state: _S) -> dict[str, Any]:
     return {
         "citations": [
             {"index": 1, "source": "向量检索", "cited": True, "unknown": False},
