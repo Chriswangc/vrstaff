@@ -9,6 +9,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 批次 7-B 阶段一：可观测三件套接线 —— B-1 日志 / B-2 token 口径 / B-3 span 去重（2026-10-22）
+
+审计来源：`deliverables/engineering-assurance/optimization-audit-2026-10-21.md`（§12 有完整实施记录与实跑数据）。
+
+改前这三样都是**仪表盘建好了、电线没接**：日志一条都不输出、token 精确档恒空、
+node span 计数虚高 2.7 倍。
+
+#### ⭐ B-1：`setup_logging()` 接线 + 请求级 trace
+
+- 改前 `setup_logging()` **全仓无人调用**，而且只配了 structlog —— 而业务代码 39 处走
+  stdlib `logging.getLogger`，root logger 没有 handler → **INFO 直接消失**
+  （"日志系统存在" ≠ "日志真的打出来"）
+- `install_root_log_handler()` 接管 **stdlib root logger**（stdout，JSON 行）；
+  ⚠️ **不用 `basicConfig(force=True)`** —— 它会拔掉 root 上已有的 handler（pytest 的
+  caplog 就在里面），把"handler 没装上"伪装成"日志没产生"
+- 每条 stdlib 日志自动带**两个 id**：`trace_id`（请求级，响应头 `X-Trace-ID` 回它）
+  与 `run_id`（span 级，= `agent_traces.run_id`）；⚠️ 两者**刻意不合并**
+- 新增**纯 ASGI** 的 `TraceIdMiddleware`（不用 `BaseHTTPMiddleware`：它把下游丢进另一个
+  task，而 `StreamingResponse` 在 ASGI spec < 2.4 时又在第三个 task 里迭代 body →
+  contextvar 隔着任务边界，**SSE 路径最先受害**）
+- `config.LOG_LEVEL` / `config.LOG_JSON` 两个可调面；测试进程自动降级到 WARNING
+  （root logger 级别是**进程级**的）
+
+#### ⭐ B-2：`LLM_INCLUDE_USAGE` 从死配置接到客户端
+
+- 改前它定义在 config、注释也写了，但**全仓无人读** → 端点从不被要求回 usage →
+  流式下 usage 恒缺 → 成本面板的"精确档"**永远是空的**
+- `ChatOpenAI(stream_usage=True)` → 流式请求自动带 `stream_options={"include_usage": true}`
+- ⭐ **自验证式降级**：带 usage 失败 → 去掉 usage 重试一次 → **成功才**永久降级；
+  去掉 usage **也**失败 → 抛**原始**错误（否则一次普通 400 会被误判成"端点不支持 usage"
+  而永久关掉开关，真因被永久掩盖）
+- 错误分类只认 400/404/413/415/422，**不含 401/403/429**；实例缓存键**含 usage 维度**
+- ⚠️ 未对真实端点实连验证（禁网）—— 首次接真端点时看降级 warning 有没有出现
+
+#### ⭐ B-3：node span 嵌套重复去重
+
+- 生产库实测（只读探针 `scripts/dev/probe_span_dup_stats.py`）：node span **4268 行 / 275 run
+  = 15.5 行/run**，`(run_id,name)` **重复组 827**；`run_0005c97978f9 / intent_recognition`
+  写 **11 行**（3 行各 ~6.4 秒）→ 大盘 `node_ms` 虚高 ≈ **2.7 倍**、span_count 同样虚高
+- 判据用**父链同名** + 单独维护 `_chain_node_root`（跳过时继承父链的根与名字）——
+  只查 `_open` 会让第三层把自己当顶层 → 仍然重复
+- 节点 span 写 `meta.span_version=2` 区分新旧口径；**历史重复行不做清理迁移**
+  （可能误删同 run 内合法的同名节点两次执行）
+
+#### 守卫与验证
+
+- 新增 3 个守卫文件、**36 条**用例：`tests/test_logging_wiring_guard.py`（11）、
+  `tests/test_llm_usage_switch_guard.py`（19）、`tests/observability/test_node_span_dedup_guard.py`（6）
+- 手工变异验红：B-1 2 轮 4 处、B-2 2 轮 6 处 → 对应守卫**全部变红**；还原后复跑全绿
+- 变异清单登记：行为变异 **53 → 62** 条；62 条逐条"正则命中 + 替换后可编译"自检 0 problems
+- 新增只读探针 `backend/scripts/dev/probe_span_dup_stats.py`（独立度量 span 重复度）
+
 ### 批次 7-A：谎报型缺陷修复 + 门禁跑得起来 + 判定层显式标注（2026-10-21）
 
 审计来源：`deliverables/engineering-assurance/optimization-audit-2026-10-21.md`（§11 有完整实施记录）。

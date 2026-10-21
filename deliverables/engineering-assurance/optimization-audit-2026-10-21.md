@@ -651,3 +651,166 @@ npm --prefix C:\codePlace\VRstaff\frontend run test
 | `6460306` | docs: 审计报告 §11 + AGENTS.md §15/§24 + CHANGELOG + 面试手册数字 |
 
 工作区状态：**干净（0 处改动）**。
+
+---
+
+## 12. 批次 7-B 阶段一实施结果（2026-10-22 实跑，非推导）
+
+> 本节只写**已落地并实跑验证**的 B-1 / B-2 / B-3。B-4~B-6 与 A-4 留到下一轮
+> （决策已锁定，见 §12.5）。复核状态：本节全部 ✅ = 父代理亲自实跑 / 逐行核对过。
+
+### 12.0 本轮用户决策（问卷拍板，全部采纳推荐项）
+
+| 决策点 | 结论 |
+|--------|------|
+| 7-B 先做哪几项 | **先做 B-1 + B-2 + B-3**（可观测三件套）；B-4 / B-5 / B-6 / A-4 下一轮 |
+| B-2 怎么接 | **接线** usage 开关（保留估算降级），不是"默认关" |
+| B-4 保留期与存储 | **保留 7 天 + 同库定期清理**（不拆独立库） |
+| A-4 编号真相源 | **后端检索格式化层**为准，前端按同一份编号渲染 |
+
+### 12.1 B-3：node span 嵌套重复去重（虚高的 `node_ms` 修掉了）
+
+**先量后修**（只读探针 `backend/scripts/dev/probe_span_dup_stats.py`，生产库 `mode=ro`）：
+
+| 指标 | 实测值 |
+|------|--------|
+| node span 总行数 / 覆盖 run 数 | 4268 / 275 → **15.5 行/run** |
+| `(run_id, name)` 重复组 | **827** |
+| 最重复的 (run, node) | `run_e6869ed8d726 / agent` **15 行**（3 行各 ~4.3~4.5s） |
+| `run_0005c97978f9 / intent_recognition` | **11 行**，耗时 `[6413.1, 6395.2, 6344.7, 39.7, 34.6, ...]` |
+
+`intent_recognition` 一个节点在 275 个 run 里累计写了 **2419 行**（≈8.8 行/run）。
+**3 行各 ~6.4 秒 = 同一个节点被算了 3 遍** → 大盘 `node_ms` 虚高 ≈ **2.7 倍**，
+`span_count` 同样虚高，且每行一次同步 sqlite commit 也翻三倍。
+
+根因：LangGraph 把节点的 `metadata` 传给节点**内部**的每一条链，于是"节点自身"与
+"节点内部的链"带着**同一个** `langgraph_node`。
+
+处置（`backend/app/observability/tracer.py`）：
+
+- `SPAN_VERSION = 2`（`tracer.py:89`）写进节点 span 的 `meta` —— 老行没有这个标记，
+  聚合时能把"去重前/去重后"分开看，**不假装历史数据也是准的**。
+- `on_chain_start`（`tracer.py:636` 附近）判据用**父链同名**：
+  父链是同名节点 → 判为同一次执行的内层链 → 跳过；
+  父链是**别的**节点（子图）→ 那是一次不同的节点执行 → 照记。
+  单独维护 `_chain_node_root`（跳过时**继承**父链的根与名字）——
+  只查 `_open` 会让第三层把自己当顶层 → 仍然重复。
+- `_close` 对被跳过的 run_id **明确不写 span**。
+
+**历史重复行不做清理迁移**：可能误删"同一 run 内合法的同名节点两次执行"。
+老数据口径用 `meta.span_version` 区分（当前生产库 `span_version=2` 的行数为 **0**，
+因为修复后服务还没跑过新请求 —— 这一栏在下一轮跑完真实流量后应重新量）。
+
+守卫：`backend/tests/observability/test_node_span_dedup_guard.py`（6 条）。
+变异验证：摘掉去重后**单元级 + 真实图路径两条同时变红**（真实图复现 `alpha` 写 3 行）。
+
+### 12.2 B-1：`setup_logging()` 接线 + 请求级 trace 打通
+
+**为什么这是"静默"的**：改前 `setup_logging()` **全仓无人调用**，而且它只配了 structlog；
+而业务代码里 **39 处**走的是 stdlib `logging.getLogger(__name__)`。
+stdlib root logger 没有 handler 时，INFO/DEBUG **直接消失**（只有 WARNING 以上走
+`logging.lastResort` 打到 stderr，格式还不是 JSON）。
+于是"日志系统存在"与"日志真的打出来"是两件事 —— 而后者从来没成立过。
+
+处置：
+
+| 位置 | 做什么 |
+|------|--------|
+| `backend/app/utils/logging_config.py:223` | `install_root_log_handler()`：**接管 stdlib root logger**（stdout，JSON 行）。⭐ **不用 `basicConfig(force=True)`** —— 它会拔掉 root 上已有的 handler（pytest 的 caplog 就在里面），把"handler 没装上"伪装成"日志没产生" |
+| `backend/app/utils/logging_config.py:134` | `TraceIdFilter`：给每条 stdlib 日志注入 `trace_id`（请求级）与 `run_id`（span 级）。`run_id` 从 tracer 的 trace 上下文读 → 业务代码**零改动**自动带上，日志与 span 靠它对齐 |
+| `backend/app/utils/logging_config.py:348` | `TraceIdMiddleware`：**纯 ASGI** 中间件。⭐ 不用 `BaseHTTPMiddleware` —— 它把下游丢进另一个 task，而 Starlette 的 `StreamingResponse` 在 ASGI spec < 2.4 时又会在第三个 task 里迭代 body，contextvar 在"设置"与"读取"之间隔着任务边界，SSE 路径最先受害 |
+| `backend/app/main.py:44` + `:165` | `_configure_logging()` 在 lifespan **第一件事**里接线；测试进程自动降级到 WARNING（root 级别是**进程级**的，提到 INFO 会让整个 pytest 会话刷屏） |
+| `backend/app/main.py:349` | `app.add_middleware(TraceIdMiddleware)`（放在 CORS **外面**）；响应回 `X-Trace-ID`，CORS `expose_headers` 放行 |
+| `backend/app/config.py:469-470` | `LOG_LEVEL` / `LOG_JSON` 两个可调面 |
+
+**两个 id 的分工**（刻意不合并）：`trace_id` = 请求级（一个 HTTP 请求一条链，响应头回它）；
+`run_id` = span 级（一次图执行 = 一个 run，与 `agent_traces.run_id` 同值）。
+日志同时带两者 → 既能按请求串，也能按 run 定位到具体 span。
+
+守卫：`backend/tests/test_logging_wiring_guard.py`（11 条）+ 给既有的
+`backend/tests/test_logging_config.py` 补了 **root logger 复位夹具**
+（不复位 → 一次 `setup_logging(level="INFO")` 会把整个会话后续日志级别抬到 INFO）。
+变异验证（2 轮 4 处）：不装 root handler / 删掉 lifespan 接线 / 不注入 trace_id /
+不注册中间件 —— **对应的守卫全部变红**。
+
+⚠️ **有意不做**：日志文件轮转。`start.sh` 已把后端 stdout/stderr 重定向到
+`logs/backend.log`，再加一个 `RotatingFileHandler` 写**同一个文件**就是两个写者抢一个文件
+（交错 + 轮转把重定向打断）。轮转应在 `start.sh` 侧做，本轮未动那个脚本
+（启动脚本在本机无法实跑验证，改它的风险高于收益）—— 列为下一轮待办。
+
+### 12.3 B-2：`LLM_INCLUDE_USAGE` 从死配置接到客户端
+
+改前：`config.LLM_INCLUDE_USAGE` 定义了、注释也写了"端点不支持时自动回退"，
+但**全仓无人读它** → 端点从不被要求回 usage → 流式下 usage 恒缺 →
+成本面板的"精确档"**永远是空的**，只剩估算档。而"默认不请求 usage"也不是好答案。
+
+处置（`backend/app/utils/llm.py`）：
+
+- `_usage_request_enabled()`（`:297`）读 `settings.LLM_INCLUDE_USAGE`；anthropic 协议除外
+  （它天然回 usage，不需要开关）。
+- `_build_openai(..., include_usage)` → `ChatOpenAI(stream_usage=include_usage)`
+  → langchain-openai 在流式请求上加 `stream_options={"include_usage": true}`
+  （已核对安装版本 `langchain-openai 1.6.6` 的 `_should_stream_usage` 实现）。
+- `_llm_cache_key(cfg, include_usage)`（`:339`）把 usage 维度**进键**：
+  否则降级后 `get_llm()` 还会拿回那个"会 400"的实例。
+- **自验证式降级**（`chat_invoke`）：带 usage 失败 → 去掉 usage 重试一次 →
+  **成功才**认定端点不支持并永久降级（`_USAGE_UNSUPPORTED` 进程级标志 + warning 日志）；
+  去掉 usage **也**失败 → 抛**原始**错误。
+  ⭐ 判据 `_is_bad_request_error()`（`:304`）只认 400/404/413/415/422，
+  **不含 401/403/429**（密钥/权限/限流不是 usage 的锅，重试只是白花请求）；
+  取不到状态码时**保守**（只在消息里出现明确的 400 形状时才认）。
+
+守卫：`backend/tests/test_llm_usage_switch_guard.py`（19 条；用**真 ChatOpenAI**
+只替换 `invoke` —— 降级走的是 `llm.model_copy(...)`，替身必须与生产的 pydantic 语义一致，
+"替身比生产宽容 = 假绿"）。
+变异验证（2 轮 6 处）：不接开关 / 缓存键丢维度 / 把 401 也当 400 / 去掉 usage 也失败时
+仍然永久降级 —— **对应的守卫全部变红**。
+
+⚠️ **未实连验证**：本轮禁网，**没有**对真实端点验证过 MiniMax/DeepSeek 是否接受
+`stream_options.include_usage`。自验证式降级就是为此准备的兜底（端点拒绝 → 自动降级 +
+显式 warning + token 口径回落到估算并标注）。**首次接真实端点时应看那条 warning 有没有出现**。
+
+### 12.4 变异清单登记（本轮新增 9 条，53 → 62）
+
+新增守卫 3 个文件、36 条用例，全部登记进
+`backend/scripts/dev/verify_e2e_catches_regressions.py` 的 `BEHAVIOR_MUTATIONS`：
+
+| 变异 | 期望变红的守卫 |
+|------|----------------|
+| 节点 span 不去重 | `tests/observability/test_node_span_dedup_guard.py` |
+| `setup_logging` 不接管 stdlib root logger | `tests/test_logging_wiring_guard.py` |
+| lifespan 不调用 `_configure_logging` | 同上 |
+| 日志不注入 `trace_id`/`run_id` | 同上 |
+| 不注册请求级 trace 中间件 | 同上 |
+| usage 开关不接到客户端 | `tests/test_llm_usage_switch_guard.py` |
+| 实例缓存键丢掉 usage 维度 | 同上 |
+| 把 401/403 也当成"端点拒绝 usage" | 同上 |
+| 去掉 usage 也失败时仍然永久降级 | 同上 |
+
+⭐ 两条踩坑记录（**锚点选择**）：
+
+1. `raise` 在 `llm.py` 里有**两处**（降级分支内 16 空格 / 外层 except 8 空格）——
+   锚点必须写死缩进（`^( {16})raise$`），否则会变异到另一处，守卫不会红。
+2. 降级分支的 `except Exception:` 改成单行 `except Exception: _X = True` 会让
+   **后续语句变成非预期缩进** → 落盘即语法错误 → 守卫在收集期就炸（假绿）。
+   改用 `;` 同行语句（`_USAGE_UNSUPPORTED = True; raise`）才是合法替换。
+
+### 12.5 已锁定但本轮不做的决策（下一轮直接执行）
+
+| 项 | 决策 |
+|----|------|
+| **B-4** trace 保留期 | **保留 7 天 + 同库定期清理**（不拆独立库）；清理走 `agent_traces` 的时间索引 |
+| **A-4** `[n]` 编号真相源 | **后端检索格式化层**；前端来源面板按同一份编号渲染（不再各自编号） |
+| B-5 / B-6 | 引用校验的观测出口、span 级 trace 在产品里的可见性 —— 下一轮 |
+| 日志文件轮转 | 在 `start.sh` 侧做（不加第二个写者），下一轮 |
+
+### 12.6 本轮实跑结果
+
+| 项 | 结果 |
+|----|------|
+| 新增守卫 | `test_logging_wiring_guard.py` 11 条 + `test_llm_usage_switch_guard.py` 19 条 + `test_node_span_dedup_guard.py` 6 条 = **36 条全绿** |
+| 手工变异验红 | B-1 2 轮 4 处、B-2 2 轮 6 处 → **对应守卫全部变红**，还原后复跑全绿 |
+| 变异清单锚点自检 | 62 条逐条"正则命中 + 替换后能编译" → **0 problems** |
+| ruff `app tests scripts` | All checks passed! |
+| 全量 pytest | 见 §12.7（变异全量复跑） |
+

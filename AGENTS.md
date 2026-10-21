@@ -603,6 +603,65 @@ E9 把"上游空答案 → 整层跳过"改成"产兜底答案 + 继续走 4 条
 （`run_case` 与 `run_ci_gate` 共用，否则会出现"分母排除了、实际还在查"的自相矛盾）。
 
 
+## ⭐ 可观测三件套接线（2026-10-22，批次 7-B 阶段一：B-1 / B-2 / B-3）
+
+改前这三样都是**仪表盘建好了、电线没接**：日志一条都不输出、token 精确档恒空、
+node span 计数虚高 2.7 倍。接线后各自的不变量如下 —— 改这些区域前先读对应守卫。
+
+### B-1 日志：stdlib root logger + 请求级 trace
+
+- ⚠️ **改前 `setup_logging()` 全仓无人调用，而且只配了 structlog** ——
+  业务代码 39 处走 stdlib `logging.getLogger`，root logger 没有 handler →
+  INFO 直接消失。"日志系统存在" ≠ "日志真的打出来"。
+- `logging_config.install_root_log_handler()` 接管 **stdlib root logger**（stdout，JSON 行）。
+  ⭐ **绝不用 `basicConfig(force=True)`**：它拔掉 root 上已有的 handler（pytest 的 caplog
+  就在里面）→ 测试里的日志断言诡异地失效，把"handler 没装上"伪装成"日志没产生"。
+- 每条 stdlib 日志自动带**两个 id**（`TraceIdFilter`）：`trace_id` = 请求级
+  （响应头 `X-Trace-ID` 回它）、`run_id` = span 级（= `agent_traces.run_id`）。
+  ⚠️ 两者**刻意不合并**：请求级串一次请求，span 级定位一次图执行。
+- `TraceIdMiddleware` 是**纯 ASGI** 中间件，⚠️ **不用 `BaseHTTPMiddleware`**：
+  它把下游丢进另一个 task，而 Starlette 的 `StreamingResponse` 在 ASGI spec < 2.4 时
+  又会在第三个 task 里迭代 body → contextvar 在"设置"与"读取"之间隔着任务边界，
+  **SSE 路径最先受害**。
+- root logger 的级别是**进程级**的：测试里 `setup_logging(level="INFO")` 会把整个 pytest
+  会话后续日志级别抬到 INFO → **复位夹具是必需品**（`tests/test_logging_config.py` 已有）。
+- 日志文件落点：`start.sh` 已把后端 stdout/stderr 重定向到 `logs/backend.log`。
+  ⚠️ **不要再加一个写同一个文件的 `RotatingFileHandler`** —— 两个写者抢一个文件
+  （交错 + 轮转打断重定向）。轮转应在 `start.sh` 侧做。
+
+### B-2 token 口径：`LLM_INCLUDE_USAGE` 接线 + 自验证式降级
+
+- ⚠️ 改前它是**死配置**（定义在 config、注释也写了，全仓无人读）→ 端点从不被要求回 usage
+  → 流式下 usage 恒缺 → 成本面板的"精确档"永远是空的。
+- `ChatOpenAI(stream_usage=True)` → langchain-openai 在流式请求上加
+  `stream_options={"include_usage": true}`（anthropic 协议天然回 usage，不走开关）。
+- ⭐ **降级必须自验证**：带 usage 失败 → 去掉 usage 重试一次 → **成功才**永久降级；
+  去掉 usage **也**失败 → 抛**原始**错误。否则一次普通的 400 会被误判成
+  "端点不支持 usage"而永久关掉开关（真因被永久掩盖）。
+- `_is_bad_request_error()` 只认 400/404/413/415/422，**不含 401/403/429**
+  （密钥/权限/限流不是 usage 的锅）；取不到状态码时**保守**（宁漏判不误判）。
+- 实例缓存键**必须含 usage 维度** —— 否则降级后 `get_llm()` 还会拿回"会 400"的实例。
+- ⚠️ 未对真实端点实连验证（禁网）：首次接真端点时看那条降级 warning 有没有出现。
+
+### B-3 node span 去重：`meta.span_version = 2`
+
+- ⚠️ 改前一次 `intent_recognition` 执行写 **11 行** span（3 行各 ~6.4 秒）→
+  大盘 `node_ms` 把同一个节点算 3 遍（虚高 ~2.7 倍），span_count 同样虚高，
+  每行一次同步 sqlite commit 也翻三倍。根因：LangGraph 把节点 `metadata` 传给
+  节点**内部**的每一条链。
+- 判据用**父链同名**（父链是同名节点 → 内层副本 → 跳过；父链是别的节点 → 子图 → 照记），
+  单独维护 `_chain_node_root`（跳过时**继承**父链的根与名字）——
+  只查 `_open` 会让第三层把自己当顶层 → 仍然重复。
+- 节点 span 的 `meta.span_version=2` 区分新旧口径；**历史重复行不做清理迁移**
+  （可能误删同 run 内合法的同名节点两次执行）。
+- 独立度量（只读生产库）：`python scripts/dev/probe_span_dup_stats.py`。
+
+守卫：`tests/test_logging_wiring_guard.py`（11）、`tests/test_llm_usage_switch_guard.py`（19）、
+`tests/observability/test_node_span_dedup_guard.py`（6）；三条已登记进变异清单
+（53 → **62** 条行为变异）。
+
+---
+
 ## L 层架构边界（L0-L4 学习路线）
 
 项目新增 **5 层渐进课程结构**（详见 `LEARN.md`），既有 19 节点图 工业系统作为 **L0 工业基线**，新增 L1-L5 教学模块：
