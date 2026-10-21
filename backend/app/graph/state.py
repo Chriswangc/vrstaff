@@ -129,6 +129,29 @@ class AgentState(TypedDict):
     # 用户回复经 Command(resume=...) 恢复执行。空 dict = 直通。
     diagnostic_pending: dict
 
+    # ---- ⭐ 侧车三字段 (2026-10-21, 方案 D6) ----
+    # ⚠️ 为什么只有这三个: 编排深化的**全部**可观测需求, 靠这三个薄字段就够,
+    #   不必把"第几跳/派了谁/降级了什么"揉进 agent_outputs —— 那样会把
+    #   "答案内容"和"编排元数据"混在一个字典里, 融合节点按优先级取值时
+    #   会把它们当同一类东西。
+    #
+    # ⚠️ 必须在这里声明: LangGraph 会**静默丢弃**未声明的 key
+    #   (与 supervisor_decision / status 当年的坑同源)。
+
+    #: 调度轨迹: [{"hop": 0, "decision": "troubleshoot", "source": "llm|direct|static", ...}]
+    #: ⭐ 记录"每一跳派了谁、为什么" —— 回环(多跳)能力必须**看得见**,
+    #:   否则"它到底跳了几跳"只能靠猜。
+    dispatch_log: list[dict]
+
+    #: 引用溯源: [{"index": 1, "source": "kb://docs/x", "cited": true}, ...]
+    #: ⭐ 答案里引用了哪几条检索证据。由 agents/citation.py 校验后回填。
+    citations: list[dict]
+
+    #: 降级记录: [{"stage": "supervisor", "reason": "llm_failed", "fallback": "static_map"}]
+    #: ⭐ 降级是**正常的**运行时形态(上游挂了要能答), 但它必须**可见** ——
+    #:   "静默降级"意味着用户拿到的是降级答案却以为那是正常答案。
+    degradations: list[dict]
+
     # ---- 数字员工任务域 (P0-C2b) ----
     # ⚠️ 这四个字段**必须在这里声明**, 否则节点返回的同名 key 会被
     #   LangGraph **静默丢弃** —— 表现是 handoff 永远不生效而没有任何报错
@@ -211,6 +234,12 @@ def create_initial_state(
         team_id=team_id,
         permitted_doc_ids=list(permitted_doc_ids) if permitted_doc_ids is not None else [],
         diagnostic_pending={},
+        # ⭐ 侧车三字段的初值: 必须是**列表**而不是 None ——
+        #   节点里 `state.get("dispatch_log") or []` 依赖这一点,
+        #   而"键存在但值是 None"是 AGENTS.md §11.2 记的那个坑。
+        dispatch_log=[],
+        citations=[],
+        degradations=[],
         task_id=task_id,
         # ⭐ 受理人由入口显式指定(员工工作台)。空串 = 走通用 Q&A 路径。
         #   写成恒等赋值而不是"有值才写"是刻意的: 每轮 create_initial_state

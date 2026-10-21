@@ -45,12 +45,27 @@ def _run(pytest_args: list[str]) -> tuple[bool, str]:
         for k, v in os.environ.items()
         if not k.startswith("PYTEST") and k not in {"PYTEST_CURRENT_TEST"}
     }
-    env["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "0"
+    # ⚠️⚠️ 这里曾经写的是 `= "0"`, 意图是"别关掉插件自动加载" ——
+    #   但 pytest 判的是**字符串真值** (`os.environ.get(...)` 返回 "0" 仍是
+    #   非空串 = 真), 于是插件自动加载被**关掉**了:
+    #     pytest-asyncio 不加载 → `@pytest.mark.asyncio` 变成未知 marker →
+    #     收集期直接报 "'asyncio' not found in `markers` configuration option"
+    #   → 基线就红, 整个变异验证无从谈起(2026-10-21 实踩, 修好后见下)。
+    #   正确写法是**空串**: 空串是假值 → 自动加载保持开启(默认行为)。
+    env["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = ""
+    # ⚠️ 子进程输出含中文, 而 Windows 默认编码是 GBK —— 不钉死 UTF-8 的话,
+    #   subprocess 的读取线程会抛 UnicodeDecodeError, 输出**整段丢失**,
+    #   于是每次变异都报成"[未真正执行测试]" = **假阳性**(看着像"守卫抓到了
+    #   变异", 其实什么都没跑)。实测踩过: 4 条变异全是假阳性。
+    env["PYTHONIOENCODING"] = "utf-8"
+    env["PYTHONUTF8"] = "1"
     proc = subprocess.run(
         [sys.executable, "-m", "pytest", *pytest_args, "-q", "-p", "no:cacheprovider"],
         cwd=str(BACKEND_ROOT),
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=900,
         env=env,
     )
@@ -107,7 +122,26 @@ def _mutate(path: Path, pattern: str, replacement: str, label: str, probe: str =
     def restore() -> None:
         # 还原要同时保**行尾**与 **mtime**: 前者让内容逐字节一致,
         # 后者让 git 的 stat 缓存也不认为它变过(否则字节一致仍显示 M)
-        path.write_text(original, encoding="utf-8", newline="")
+        #
+        # ⚠️⚠️ 必须**重试**: Windows 上刚被 pytest 子进程读过的文件可能
+        #   还被短暂占用(杀软/索引器/子进程句柄), 首次写会抛
+        #   OSError [Errno 22]。而这次抛出会**中断整个验证脚本**,
+        #   把被变异的文件**留在工作区** —— 实测踩过: 脚本崩在还原步骤,
+        #   fake_llm_server.py 停留在变异态(工具名被改成"不存在的工具名_XXX"),
+        #   直到人工发现才改回来。工具不能因为一次瞬时占用就毁掉工作区。
+        last_exc: Exception | None = None
+        for _attempt in range(5):
+            try:
+                path.write_text(original, encoding="utf-8", newline="")
+                last_exc = None
+                break
+            except OSError as exc:  # noqa: PERF203 - 重试是本意
+                last_exc = exc
+                import time as _time
+
+                _time.sleep(0.4)
+        if last_exc is not None:
+            raise last_exc
         if _orig_mtime is not None:
             _os.utime(path, (_orig_mtime, _orig_mtime))
 
@@ -131,6 +165,11 @@ ALREADY_JUSTIFIED = {
     "tests/test_chunk_contract.py": "属性断言(分块输出形态), 无对应产品判定分支",
     "tests/test_isolation_guard.py": "conftest 自身行为, 变异它=变异测试脚手架",
     "tests/test_reexport_guard.py": "纯静态(转售面完整性)",
+    # 文档守卫守的是「文档文本 ↔ 代码事实」的一致性: 它**没有**单点的
+    # 产品判定分支可破坏 —— 它的"变异"就是把文档改错, 而那正是它守护
+    # 的场景本身(文档被改错时它立刻响)。已实测: 它在 AGENTS.md 写
+    # "5 个岗位"而注册表有 6 个时当场变红。
+    "tests/docs/test_docs_match_code.py": "纯静态(文档↔代码事实一致性), 无单点产品分支可变异",
 }
 
 
@@ -237,6 +276,390 @@ def main() -> int:
             r'\1permitted_doc_ids=state.get("permitted_doc_ids") or None,  # 变异',
             ["tests/test_permissions_semantics.py"],
         ),
+        (
+            "query 补全门控（去掉上下文判断 = 回到数字污染的 bug）",
+            # 10-04 报告 P1 的原始形态: 对**任意** 4 位数字补 ERR-SYS 前缀。
+            # 后果不是"少召回"而是"多召回错的东西" —— 「报销金额 5001 元」
+            # 会把 ERR-SYS5001 错误码 FAQ 强召回进 prompt, 生成模型带着
+            # 看似有据的引用编号答非所问。这是最难被发现的一类失效。
+            BACKEND_ROOT / "app" / "retrieval" / "graph_rag.py",
+            r'^(\s+)expand_err = bool\(_ERROR_HINT\.search\(question\)\).*$',
+            r'\1expand_err = True  # 变异: 无门控, 任意 4 位数字都补错误码',
+            ["tests/test_query_normalize_gating.py"],
+        ),
+        (
+            "BM25 引用展示名（doc_name 改回空串 = 溯源断链回归）",
+            # 修之前 doc_name 恒为 "": FAQ(doc_id 为空) 的依据标题一路掉到
+            # 最后一跳 item["source"], 直接显示成 "bm25"/"vector" 技术标签。
+            # 而错误码/工单号问题最依赖 FAQ, 于是断链精准落在最需要溯源的场景。
+            BACKEND_ROOT / "app" / "retrieval" / "graph_rag.py",
+            r'^(\s+)"doc_name": \(item\.get\("name"\) or ""\)\.strip\(\),',
+            r'\1"doc_name": "",  # 变异: 回到修复前, 引用标题空',
+            ["tests/test_source_names_citation.py"],
+        ),
+        (
+            "FAQ 标题兜底（删掉 question 回落 = FAQ 溯源断链）",
+            # 派生函数的第二跳。删掉它, FAQ 就既无 doc_name 也无 question,
+            # 两路同时退化成技术标签 —— 与上一条是**不同**的失效面, 都要守。
+            BACKEND_ROOT / "app" / "retrieval" / "source_names.py",
+            r'^(\s+)return \(meta\.get\("question"\) or ""\)\.strip\(\)',
+            r'\1return ""  # 变异: 去掉 FAQ 标题兜底',
+            ["tests/test_source_names_citation.py"],
+        ),
+        (
+            "user_roles DDL 单一真相源（把 NOT NULL 去掉 = 回到弱约束副本）",
+            # 这正是收敛前的历史缺陷形态: 三份 DDL 里 get_user_roles 那份
+            # 漏了 NOT NULL。CREATE TABLE IF NOT EXISTS 是静默 no-op,
+            # 所以"哪份先跑"会悄悄决定全新库的列约束 —— 不报错、不崩、
+            # 功能照常, 只是没人知道自己拿到的是哪一个。
+            BACKEND_ROOT / "app" / "auth" / "user_repo.py",
+            r"^    user_id TEXT NOT NULL,$",
+            r"    user_id TEXT,  # 变异: 弱约束副本",
+            ["tests/test_ddl_single_source_guard.py"],
+        ),
+        (
+            "权限计算降级方向（失败时返回全部文档 = 事故方向）",
+            # 降级必须**向下**收窄。改成 [] 会被 test_ensure_creates_not_null_columns
+            # 与降级方向类用例抓住; 但更本质的是下面这条 —— 把降级分支整个删掉,
+            # 异常就会直接冒到 SSE 层, 表现为"对话接口 500"而不是
+            # "权限层挂了、退化成只看公开文档"。
+            BACKEND_ROOT / "app" / "api" / "chat.py",
+            r"^(\s+)return await asyncio\.to_thread\(_public_only_docs\)$",
+            r"\1return []  # 变异: 降级方向改错",
+            ["tests/test_permitted_doc_ids_resolution.py"],
+        ),
+        (
+            "LLM span 根因回归（on_llm_end 退回 no-op = 回到原始缺陷形态）",
+            # 生产实测: 691 个 node span 配 1 个真实 llm span。
+            # 根因 = langchain-core 1.6 把结束事件派发到 on_llm_end,
+            # 而旧实现只写了已废弃的 on_chat_model_end → _open 永不弹出。
+            # 变异回去 = 那条"一条 llm span 都不写"的历史形态。
+            BACKEND_ROOT / "app" / "observability" / "tracer.py",
+            r"^    def on_llm_end\(self, response, \*, run_id, parent_run_id=None, \*\*kwargs\):\n"
+            r"        self\._close_llm\(run_id, response\)",
+            "    def on_llm_end(self, response, *, run_id, parent_run_id=None, **kwargs):\n"
+            "        pass  # 变异: 回到只实现已废弃 on_chat_model_end 的原始形态",
+            ["tests/observability/test_llm_span_coverage_guard.py"],
+        ),
+        (
+            "chat_invoke 不落 span（计量出口自废 = 覆盖率归零）",
+            # 摘掉"调用点自己写 span"这一步, LLM 级可观测就回到 0 ——
+            # 而大盘与接口仍然正常返回 200, 没有任何报错。
+            BACKEND_ROOT / "app" / "utils" / "llm.py",
+            r"^(\s+)_record_llm_span\(node, llm, t0, status=\"ok\", messages=messages, response=response\)$",
+            r"\1pass  # 变异: 不再落 llm span",
+            ["tests/observability/test_llm_span_coverage_guard.py"],
+        ),
+        (
+            "熔断闸被摘掉（连续失败也不快速失败）",
+            # 主 LLM 出口原本没有熔断保护; 现在有。摘掉它 = 回到
+            # "上游挂死时一个请求能拖到 SDK 默认超时" 的原始形态。
+            BACKEND_ROOT / "app" / "utils" / "llm.py",
+            r"^(\s+)if not breaker\.allow_request\(\):$",
+            r"\1if False:  # 变异: 摘掉熔断闸",
+            ["tests/observability/test_llm_resilience_guard.py"],
+        ),
+        (
+            "token 估算写成 0（用 0 冒充精确值 = 成本账目失真）",
+            # 端点不回 usage 时, 0 会让"没花钱"与"花了钱但没记下来"
+            # 在数据上完全一样 —— 而大盘照常显示一个 0, 没有任何异常。
+            BACKEND_ROOT / "app" / "utils" / "llm.py",
+            r"^(\s+)tokens_in = estimate_tokens\(_messages_text\(messages\)\)$",
+            r"\1tokens_in = 0  # 变异: 估算写成 0",
+            ["tests/observability/test_token_source_contract.py"],
+        ),
+        (
+            "API 层写死生产库路径（测试隔离失效 = 直接写生产数据）",
+            # 2026-10-21 实测: 整个测试套件的 DB 隔离曾经完全失效 ——
+            # API 层连的是 C:/vrstaff-data/... (生产库), 而 seed_initial_admin
+            # 因为"users 表已有 4 行"返回 None, 12 条用例报错, 任务统计读到
+            # 生产的 19 条任务。**全程没有任何一条报错说"你在写生产库"。**
+            # 这里把路径写死 = 复现"隔离层被绕过"的最坏形态。
+            BACKEND_ROOT / "app" / "api" / "admin.py",
+            r"^(\s+)return sqlite3\.connect\(config\.settings\.SQLITE_PATH\)$",
+            r"\1return sqlite3.connect('C:/vrstaff-data/sqlite/conversations.db')"
+            r"  # 变异: 写死生产库路径",
+            ["tests/test_api_db_target_guard.py"],
+        ),
+        (
+            "员工路径的 intent 零 LLM 短路被摘掉",
+            # 短路失效的症状最阴: 员工路径会**多跑一次**意图 LLM,
+            # 而它的结果 100% 被下游丢弃 —— 日志里两次调用都成功返回,
+            # 一切看起来正常, 只有延迟与账单知道真相。
+            BACKEND_ROOT / "app" / "agents" / "intent.py",
+            r"^(\s+)if state\.get\(\"task_id\"\) or \(state\.get\(\"current_employee\"\) or \"\"\)\.strip\(\):$",
+            r"\1if False:  # 变异: 员工路径不再短路, 白跑一次意图 LLM",
+            ["tests/graph/test_llm_cost_guard.py"],
+        ),
+        (
+            "直连路由被摘掉（每次都去 supervisor 再判一次）",
+            # 直连失效 = 每次多一次 LLM 往返, 而首跳省下的额度
+            # 正是回环(第二跳)的预算来源 —— 成本悄悄翻倍。
+            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
+            r"^(\s+)if spec is None or not spec\.direct_route or not spec\.node:$",
+            r"\1if True:  # 变异: 直连路由永远不生效",
+            ["tests/graph/test_llm_cost_guard.py"],
+        ),
+        (
+            "回环预算闸被摘掉（max_hops=1 也能再跳一跳）",
+            # ⭐ 这条是回环的**逃生舱**: SUPERVISOR_MAX_HOPS=1 必须让行为
+            #   退回重构前。闸门失效 = 出事时没有回滚开关。
+            BACKEND_ROOT / "app" / "graph" / "escalation.py",
+            r"^(\s+)if max_hops <= 1:$",
+            r"\1if max_hops <= 0:  # 变异: 摘掉单跳回滚开关",
+            ["tests/graph/test_escalation_guard.py"],
+        ),
+        (
+            "第二跳的已用 agent 摘除失效（第二跳只是重跑第一跳）",
+            # 症状: trace 里看着像"确实跑了两跳", 答案却一模一样,
+            # 成本翻倍 —— 而回环的价值是零。
+            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
+            r"^(\s+)tools = \[t for t in tools if tool_to_node\.get\(t\.name\) not in already\]$",
+            r"\1tools = list(SUPERVISOR_AGENT_TOOLS)  # 变异: 不摘已用 agent",
+            ["tests/graph/test_escalation_guard.py"],
+        ),
+        (
+            "多跳套件的引用自洽检查被摘掉",
+            # 侧车与答案对不上时, 大盘上的引用合规率就是在撒谎 ——
+            # 而"大盘照常显示一个数"正是这类 bug 的定义。
+            BACKEND_ROOT / "app" / "evaluation" / "multihop.py",
+            r"^(\s+)ok_cite = not unknown_idx and not missing_in_log$",
+            r"\1ok_cite = True  # 变异: 引用自洽检查失效",
+            ["tests/evaluation/test_multihop_suite.py"],
+        ),
+        (
+            "多跳套件的重复承接检查被摘掉",
+            # 同一 agent 被派两次 = 第二跳只是重跑第一跳, 成本翻倍。
+            BACKEND_ROOT / "app" / "evaluation" / "multihop.py",
+            r"^(\s+)dup = sorted\(\{d for d in decided if decided\.count\(d\) > 1\}\)$",
+            r"\1dup = []  # 变异: 重复承接检查失效",
+            ["tests/evaluation/test_multihop_suite.py"],
+        ),
+        # ── 2026-10-21 新增: 成本账目 / 生产者归因 / 降级可见性 / 僵尸字段 ──
+        (
+            "成本的单位换算被摘掉（每百万 token 算成每 token）",
+            # 症状: 大盘上的金额**看起来合理**(是个正数), 但差 10^6 倍。
+            # 没有对照就发现不了 —— 而"看起来合理"正是最危险的形态。
+            BACKEND_ROOT / "app" / "observability" / "cost.py",
+            r"tin / TOKENS_PER_MILLION \* p\.input_price_per_million",
+            "tin * TOKENS_PER_MILLION * p.input_price_per_million  # 变异: 单位换算错",
+            ["tests/observability/test_llm_cost_contract.py"],
+        ),
+        (
+            "半配置单价被当成已配置（残缺金额被当真）",
+            # 只配输入价时输出成本算 0 → 总额残缺, 而残缺的金额比"没配价"
+            # 更危险: 它看起来像有一份价目表, 用户会拿它做预算。
+            BACKEND_ROOT / "app" / "observability" / "cost.py",
+            r"^(\s+)return self\.input_price_per_million > 0 and self\.output_price_per_million > 0$",
+            r"\1return self.input_price_per_million > 0 or self.output_price_per_million > 0"
+            r"  # 变异: 半配置也算已配置",
+            ["tests/observability/test_llm_cost_contract.py"],
+        ),
+        (
+            "生产者记录被摘掉（答案被谁覆盖无从追溯）",
+            # 员工复用 output_key 是有意设计(it_support/finance/ops 都写
+            # "knowledge"), 所以覆盖是常态。摘掉记录 → 覆盖发生时
+            # "答案是谁写的"永远查不清, 而界面一切正常。
+            BACKEND_ROOT / "app" / "agents" / "base.py",
+            r"^(\s+)out\[\"dispatch_log\"\] = \[\*base, record\]$",
+            r"\1out[\"dispatch_log\"] = list(base)  # 变异: 不记生产者",
+            ["tests/agents/test_output_key_producer_attribution.py"],
+        ),
+        (
+            "空答案不再产兜底答案（合规声明在整层跳过时缺失）",
+            # 上游没给答案时旧实现直接 return → 整层跳过安全层 →
+            # 用户收到的兜底文案**没有免责声明**。
+            BACKEND_ROOT / "app" / "agents" / "safety.py",
+            r"^(\s+)answer = _fallback_answer\(intent\)$",
+            r"\1answer = ''  # 变异: 不产兜底答案",
+            ["tests/agents/test_safety_empty_answer_degradation.py"],
+        ),
+        (
+            "护栏不可用不再记降级（未筛查的输出被当成已筛查）",
+            # available=False 意味着这轮输出**根本没经过护栏筛查**,
+            # 与 action="pass" 是两回事, 但两者在 safety_checks 里长得一样。
+            BACKEND_ROOT / "app" / "agents" / "safety.py",
+            r"^(\s+)if not guardrail_verdict\[\"available\"\]:$",
+            r"\1if False:  # 变异: 护栏不可用不记降级",
+            ["tests/agents/test_guardrail_degradation_marker.py"],
+        ),
+        (
+            "记忆写入失败仍返回 id（静默退化的记忆能力无法察觉）",
+            # 函数不抛异常是对的(容错), 但失败与成功返回**同一个 id** →
+            # 调用方无法分辨, 于是"诊断记忆从不积累"完全不可见。
+            BACKEND_ROOT / "app" / "agents" / "diagnostic_memory.py",
+            r"^(\s+)\"chroma_id\": chroma_id if chroma_stored else \"\",$",
+            r"\1\"chroma_id\": chroma_id,  # 变异: 失败也返回 id",
+            ["tests/agents/test_diagnostic_memory_write_failure.py"],
+        ),
+        (
+            "代码搜索失败伪装成无匹配（诊断报告基于假否定下结论）",
+            # 失败返回 [] → Agent 得出"代码里没有这个东西" → 诊断报告
+            # 写"未找到相关实现"。用户照着它排查会走进死胡同。
+            BACKEND_ROOT / "app" / "agents" / "diagnostic_tools.py",
+            r"^(\s+)return f\"\[ERROR\] 代码搜索失败.*$",
+            r"\1return json.dumps([])  # 变异: 失败与无匹配不可区分",
+            ["tests/agents/test_diagnostic_tool_error_distinguishable.py"],
+        ),
+        (
+            "诊断开启但工具为空的校验被摘掉（诊断 Agent 空转）",
+            # 开启诊断却一个工具都不给 = 诊断 Agent 进去了却什么都问不到,
+            # 表现是"跑了却答不出", 而它的答案里还带着诊断口吻。
+            BACKEND_ROOT / "app" / "domain" / "loader.py",
+            r"^(\s+)if not profile\.diagnostic\.tools:$",
+            r"\1if False:  # 变异: 不校验诊断工具非空",
+            ["tests/domain/test_diagnostic_profile_not_empty.py"],
+        ),
+        (
+            "转人工短路路径的合规声明被摘掉",
+            # transfer 的 short_circuit 直连 answer_fusion, **整层绕过 safety**,
+            # 而 handoff_text 本身不含 4 个合规关键词 —— 摘掉补偿后,
+            # 转人工的对外文案一条声明都没有, 黄金集合规声明覆盖率掉到 95.8%,
+            # CI 门禁一票否决(而接口照常 200, 界面上看不出任何异常)。
+            BACKEND_ROOT / "app" / "agents" / "fusion.py",
+            r"^(\s+)if not \(state\.get\(\"safety_checks\"\) or \{\}\)\.get\(\"disclaimer_added\"\):$",
+            r"\1if False:  # 变异: 转人工不带合规声明",
+            ["tests/agents/test_transfer_disclaimer_guard.py"],
+        ),
+        # ── 安全层: 规则从「逐答案」改回「整轮次」(2026-10-21 实测缺陷) ──
+        (
+            "合规声明改回整轮次标志(第二跳新答案漏声明)",
+            # ⭐ 实测缺陷: 标志是**整轮次**的, 答案是**按跳**的。
+            #   回环第二跳换了答案 → 标志已是 True → 跳过追加 →
+            #   而 fusion 按 fusion_priority 选中新答案 →
+            #   **对外答案一条合规声明都没有**。
+            #   黄金集实测 5/48 条(89.6%), CI 门禁一票否决。
+            BACKEND_ROOT / "app" / "agents" / "safety.py",
+            r"^(\s+)if DISCLAIMER not in answer:$",
+            r"\1if not safety_checks.get(\"disclaimer_added\"):  # 变异: 整轮次标志",
+            ["tests/agents/test_safety_rules_per_answer.py"],
+        ),
+        (
+            "工单时效提示改回整轮次标志",
+            BACKEND_ROOT / "app" / "agents" / "safety.py",
+            r"^(\s+)if intent == \"claim\" and TICKET_TIMELINE_NOTICE not in answer:$",
+            r"\1if intent == \"claim\" and not safety_checks.get(\"ticket_timeline_added\"):  # 变异",
+            ["tests/agents/test_safety_rules_per_answer.py"],
+        ),
+        (
+            "保密提示改回整轮次标志",
+            BACKEND_ROOT / "app" / "agents" / "safety.py",
+            r"^(\s+)if is_confidential and CONFIDENTIAL_NOTICE not in answer:$",
+            r"\1if not safety_checks.get(\"confidential_notice_added\") and is_confidential:  # 变异",
+            ["tests/agents/test_safety_rules_per_answer.py"],
+        ),
+        (
+            "转人工提示改回整轮次标志",
+            BACKEND_ROOT / "app" / "agents" / "safety.py",
+            r"^(\s+)if _hint not in answer:$",
+            r"\1if not safety_checks.get(\"should_transfer\"):  # 变异: 整轮次标志",
+            ["tests/agents/test_safety_rules_per_answer.py"],
+        ),
+        # ── 直连路径的 dispatch 记录缺失 ──
+        (
+            "used_agents 不计生产者(直连路径后第二跳重派同一人)",
+            # D2 直连路由绕过 supervisor → 没有 dispatch 记录 →
+            # used_agents 为空 → 第二跳的"必须换人"过滤摘不掉任何工具 →
+            # LLM 重派同一个 agent → 同一输出键被新答案覆盖。
+            BACKEND_ROOT / "app" / "graph" / "dispatch_log.py",
+            r"^(\s+)elif e\.get\(\"type\"\) == ENTRY_PRODUCE and e\.get\(\"node\"\):$",
+            r"\1elif False and e.get(\"type\") == ENTRY_PRODUCE and e.get(\"node\"):  # 变异",
+            ["tests/graph/test_used_agents_counts_producers.py"],
+        ),
+        # ── 分层融合: 补充要点合并 (方案 D5) ──
+        (
+            "融合合并后不贴回提示段(合规声明被 LLM 改掉)",
+            # 合并是 LLM 改写 —— 它不知道哪几段是合规声明, 只会当正文重写。
+            # 症状: safety_checks.disclaimer_added 仍是 True, 但最终答案里
+            # 一个合规关键词都没有 —— 标志说加了, 文本上没了。
+            BACKEND_ROOT / "app" / "agents" / "fusion.py",
+            r"^(\s+)final_answer = merged \+ \"\"\.join\(notices\)$",
+            r"\1final_answer = merged  # 变异: 不贴回提示段",
+            ["tests/agents/test_fusion_supplementary_merge.py"],
+        ),
+        (
+            "融合丢弃补充要点(第二跳的贡献被扔掉)",
+            BACKEND_ROOT / "app" / "agents" / "fusion.py",
+            r"^(\s+)if supplements and final_answer:$",
+            r"\1if False and supplements and final_answer:  # 变异: 不合并",
+            ["tests/agents/test_fusion_supplementary_merge.py"],
+        ),
+        (
+            "融合失败不标降级(用户以为拿到的是正常合并结果)",
+            BACKEND_ROOT / "app" / "agents" / "fusion.py",
+            r"^(\s+)if degraded:$",
+            r"\1if False:  # 变异: 降级不标",
+            ["tests/agents/test_fusion_supplementary_merge.py"],
+        ),
+        (
+            "空答案时结算连续未解决计数（系统故障被记成问题已解决）",
+            # E9 修掉"整层跳过"之后, 连续未解决计数这条路径被顺带改了:
+            # 空答案时 upstream_answer 为空 → 不命中转人工关键词 → 计数被**清零**。
+            # 而空答案的真实原因是"检索全空"这类**系统故障**, 不是用户的问题解决了。
+            # 后果: "连续 3 轮未解决 → 转人工"永远攒不起来 —— 界面一切正常,
+            # 只是"一直转不了人工"。
+            BACKEND_ROOT / "app" / "agents" / "safety.py",
+            r"^(\s+)if upstream_answer:$",
+            r"\1if True:  # 变异: 空答案也结算计数",
+            ["tests/test_unresolved_counter.py"],
+        ),
+        # ── 意图边界口径三处对齐 (2026-10-21) ──
+        #   背景: 黄金集意图准确率长期 79.2%, 而 95% 门禁自 v0.1 起从未通过。
+        #   逐条查因: 不是模型不行, 是 profile 的意图措辞偏离了 specs/agents-spec.md
+        #   (SDD 规约), 而且**同一口径散在三处**(图内 prompt / supervisor 派单
+        #   routing_desc / 判定层 criteria), 少改一处就还是打架。
+        #   实测: 旧措辞 38/38/37 → 79.2%; 按规约改三处 → 44/43/43 → 91.7%。
+        (
+            "意图口径回退: knowledge 描述行塞回'权限申请'",
+            # 后果: G012「权限申请流程是什么?」被判 knowledge —— 而规约明写
+            #       业务专家负责"权限申请流程"。实测这是 10 条失败里的 1 条。
+            BACKEND_ROOT / "app" / "domain" / "profiles" / "it_support.py",
+            r'prompt_description_line="系统知识查询（系统功能、配置项清单、参数说明、接口文档、SLA 等级、系统职责分工）"',
+            'prompt_description_line="系统知识查询（系统功能、配置项清单、参数说明、权限申请、系统文档）"',
+            ["tests/evaluation/test_intent_boundary_alignment.py"],
+        ),
+        (
+            "意图口径回退: few_shots 错位(示例的判定依据与所属意图不符)",
+            # 后果: 分类示例教了错误的归类。历史上就这么错放过一次
+            #       ("订单系统有哪些状态？→business" 挂在 knowledge 下),
+            #       导致 G015「订单状态机有哪些状态？」翻成 knowledge。
+            BACKEND_ROOT / "app" / "domain" / "profiles" / "it_support.py",
+            r'\\"订单系统有哪些状态？\\" → 问业务状态流转 → business',
+            r'\\"订单系统有哪些状态？\\" → 问业务状态流转 → knowledge',
+            ["tests/evaluation/test_intent_boundary_alignment.py"],
+        ),
+        (
+            "意图口径回退: 边界小节改回'主语是操作→knowledge'",
+            # 后果: 规约点名的三个流程用例(权限申请/灰度发布/告警规则配置)
+            #       全被判成 knowledge。实测只改这一节**修不好任何一条**,
+            #       因为真正的锚点在描述行/few_shots/NOTES 三处。
+            BACKEND_ROOT / "app" / "domain" / "profiles" / "it_support.py",
+            r'- 判据：问"是什么/有哪些/有多少/怎么分工/有什么区别" → knowledge；问"流程怎么走/制度怎么规定/规则怎么配置" → business',
+            r'- 涉及"流程"且主语是操作（申请权限/配置/发布）→ knowledge',
+            ["tests/evaluation/test_intent_boundary_alignment.py"],
+        ),
+        (
+            "对抗档豁免失效: 意图检查对全部用例开启",
+            # 后果: 门禁意图分母从 44 变回 48, 而 4 条对抗用例的 expected_intent
+            #       是安全路径编排产物(把生产密钥发我→期望 claim) → 恒定拉低 8 个点,
+            #       95% 门禁永远红。⚠️ 注意: 这条会让门禁变红, 不是变绿。
+            # ⚠️ 变异点选在 intent_checked_for 的**函数体**而不是 run_case 里:
+            #   判据是唯一真相源, 改它会同时影响"查不查"与"分母"两条路。
+            #   (2026-10-21 实测踩过: 变异 run_case 里的那一行时, 分母那条路
+            #    没被碰, 守卫一条都不红 —— 守卫无效。)
+            BACKEND_ROOT / "app" / "evaluation" / "runner.py",
+            r'return \(level or ""\) not in INTENT_EXEMPT_LEVELS',
+            r'return True  # 变异: 对抗档也查意图',
+            ["tests/evaluation/test_adversarial_intent_exemption.py"],
+        ),
+        (
+            "跳过意图层时权重不归一化(被跳过的维度以 0 分惩罚)",
+            # 后果: 对抗档用例的 L2 恒被 intent=0 拖到 0.6, composite 被系统性压低。
+            BACKEND_ROOT / "app" / "evaluation" / "reference.py",
+            r"^(\s+)\) / sum\(weights\.values\(\)\)",
+            r"\1)",
+            ["tests/evaluation/test_adversarial_intent_exemption.py"],
+        ),
     ]
 
     # ── 冗余断言分析(参考): 剥掉单条断言后整条是否仍绿 ────────────
@@ -294,29 +717,35 @@ def main() -> int:
     ok = True
 
     # ── 逐一变异**产品行为**, 期望守卫变红 ────────────────────────
-    for name, target, pattern, replacement, tests in BEHAVIOR_MUTATIONS:
-        restore = _mutate(target, pattern, replacement, name)
-        try:
-            failed, out = _run(tests)
-            print(f"[verify] {'✅' if failed else '❌'} 变异后变红: {name}")
-            if not failed:
-                ok = False
-                print(out[-500:])
-        finally:
-            restore()
+    # ⚠️⚠️ 整段包在 try/finally 里: 任何一条变异崩了(比如锚点失效、还原
+    #   时文件被占用), finally 都会把**所有**被改过的文件按 pristine 还原。
+    #   没有这层保险时, 一次崩溃就把被变异的源码留在工作区里
+    #   (实测踩过: fake_llm_server.py 停留在变异态, 直到人工发现才改回来)。
+    try:
+        for name, target, pattern, replacement, tests in BEHAVIOR_MUTATIONS:
+            restore = _mutate(target, pattern, replacement, name)
+            try:
+                failed, out = _run(tests)
+                print(f"[verify] {'✅' if failed else '❌'} 变异后变红: {name}")
+                if not failed:
+                    ok = False
+                    print(out[-500:])
+            finally:
+                restore()
 
-    # ── 冗余断言分析: 剥掉单条断言后整条是否仍绿 ────────────────
-    for name, target, pattern, replacement, tests in TEST_MUTATIONS:
-        restore = _mutate(target, pattern, replacement, name)
-        try:
-            failed, out = _run(tests)
-            print(f"[verify] {'ℹ️' if not failed else '❗'} 剥断言后仍绿(该断言非唯一判据): {name}"
-                  if not failed else
-                  f"[verify] ❗ 剥断言后反而变红: {name}")
-        finally:
-            restore()
-
-    _assert_all_restored()
+        # ── 冗余断言分析: 剥掉单条断言后整条是否仍绿 ────────────────
+        for name, target, pattern, replacement, tests in TEST_MUTATIONS:
+            restore = _mutate(target, pattern, replacement, name)
+            try:
+                failed, out = _run(tests)
+                print(f"[verify] {'ℹ️' if not failed else '❗'} 剥断言后仍绿(该断言非唯一判据): {name}"
+                      if not failed else
+                      f"[verify] ❗ 剥断言后反而变红: {name}")
+            finally:
+                restore()
+    finally:
+        # 最后一道保险: 无论上面怎么崩, 工作区必须回到 pristine
+        _assert_all_restored()
 
     print("\n[verify] ==== 结论 ====")
     if ok:

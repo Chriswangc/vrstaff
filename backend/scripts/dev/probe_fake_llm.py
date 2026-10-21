@@ -38,7 +38,6 @@ def main() -> int:
     with FakeLLMServer() as srv:
         import os
         import sys
-        from pathlib import Path
 
         # 复用 e2e 测试桩凭据生成器, 不在源码里写字面量
         sys.path.insert(

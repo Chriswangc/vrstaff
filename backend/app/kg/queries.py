@@ -65,6 +65,12 @@ def get_neo4j_driver() -> Driver:
         # ⚠️ 超时必须显式配置: 驱动默认无超时, Neo4j 不可达时每实体重试
         #   24~30s (entity_linker docstring 实测), 故障场景请求路径被拖死。
         #   配了超时后连接失败秒级抛出, 走既有 linked=False 降级 (语义不变, 只是快了)。
+        #
+        # ⚠️ 这里**故意只配连接级超时**, 不配事务执行超时:
+        #   `max_transaction_execution_time` 在本项目装的 neo4j 5.28.6 上根本不是
+        #   合法配置项 —— 实测 `GraphDatabase.driver(..., max_transaction_execution_time=5)`
+        #   直接抛 `ConfigurationError: Unexpected config keys`, 整个驱动建不起来,
+        #   所有图谱调用全挂。加之前必须先在目标驱动版本上验证这个键存在。
         _driver = GraphDatabase.driver(
             settings.NEO4J_URI,
             auth=(settings.NEO4J_USER, settings.NEO4J_PASSWORD),
@@ -319,6 +325,34 @@ def get_full_graph_context(
 # 图谱可视化查询
 # ============================================================
 
+def _visibility_clause(var: str) -> str:
+    """节点可见性谓词 (src 与 dst **共用同一份**)。
+
+    语义:
+      - 非 Document 节点 (Product/Feature/ErrorCode 等内置种子, 以及实体节点)
+        → **始终可见**
+      - Document 节点            → doc_id IN permitted 且不在 read_deny_user
+      - 带 source_doc_ids 的节点 → 至少一个来源文档在 permitted
+
+    ⭐ 为什么抽成函数: 图里有**两种**节点查询 —— 主查询(MATCH n)与
+      边的另一端(dst, MATCH m)。两份谓词一旦漂移, 就会出现
+      "src 可见但 dst 无权"的旁路 —— 注释里写着"不允许旁路",
+      实现却是"trust src 已过滤"(那是个明确的简化, 也是个洞)。
+      单一真相源 + 同一个谓词 = 两端不可能不一致。
+    """
+    return f"""
+        (
+            NOT 'Document' IN labels({var})
+            OR ({var}.doc_id IN $permitted_doc_ids AND NOT $user_id IN {var}.read_deny_user)
+            OR (
+                NOT {var}.source_doc_ids IS NULL
+                AND ANY(doc_id IN {var}.source_doc_ids WHERE doc_id IN $permitted_doc_ids)
+                AND NOT $user_id IN {var}.read_deny_user
+            )
+        )
+    """
+
+
 def get_graph_for_visualization(
     limit: int = 300,
     permitted_doc_ids: list[str] | None = None,
@@ -339,42 +373,37 @@ def get_graph_for_visualization(
       - 节点上限 300 防止大图卡顿（demo 数据量 ~150 天然安全）
       - 同一对节点多种关系类型会产生多条边（G6 支持多边）
 
-    权限过滤 (⭐ SPEC 2.4):
+    权限过滤 (⭐ SPEC 2.4, 2026-10-20 修正):
       - permitted_doc_ids=None → 不过滤 (admin/系统路径)
-      - permitted_doc_ids=[] → 空图 (用户无权访问任何文档)
+      - permitted_doc_ids=[] → **只隐藏用户文档**, 内置种子图谱仍然可见
+        ⚠️ 此前这里是"查询前短路返回空图" —— 那与本函数 docstring 承诺的
+        "内置种子数据始终可见"**自相矛盾**: 零权限用户看到的图谱页完全是
+        空白, 而真实 Neo4j 里有 193 个非 Document 节点躺在那儿。
+        短路删掉后, 由**同一条**可见性谓词统一裁决:
+          Document 节点 → doc_id IN [] → Cypher 里恒 false → 隐藏 (安全不变量不变)
+          非 Document 节点 → 种子/实体 → 照常返回
       - permitted_doc_ids=[d1,d2] → 只显示 doc_id IN (...) 的 Document 节点
         + 这些文档来源的 Entity 节点 (ANY source_doc_ids IN permitted)
         + 内置种子数据 (Product/Feature/ErrorCode 等) 始终可见
       - user_id 用于黑名单排除 (read_deny_user JSON list contains)
     """
-    # 权限前置: 空列表 = 用户无任何文档权限 → 短路返回空图 (不连 Neo4j)
-    if permitted_doc_ids is not None and not permitted_doc_ids:
-        return {"nodes": [], "edges": [], "stats": {"node_count": 0, "edge_count": 0}}
-
     driver = get_neo4j_driver()
     with driver.session() as session:
         # 计算 Cypher WHERE 条件
         where_clauses = ["1=1"]
         params: dict = {"limit": limit}
+        dst_where = "1=1"
 
         if permitted_doc_ids is not None:
-            if not permitted_doc_ids:
-                # 用户无权访问任何文档 → 返回空
-                return {"nodes": [], "edges": [], "stats": {"node_count": 0, "edge_count": 0}}
+            # ⚠️ 空列表也要**传下去**: `n.doc_id IN []` 在 Cypher 里恒为 false,
+            #   这正是"零权限用户看不到任何 Document 节点"的实现方式。
+            #   查询前的短路返回空图已被删除(见 docstring)。
             params["permitted_doc_ids"] = permitted_doc_ids
             # Document 节点: doc_id IN permitted; Entity 节点: ANY source_doc_ids IN permitted
             # 同时排除 user_id 在黑名单的 Document
-            where_clauses.append("""
-                (
-                    NOT 'Document' IN labels(n)
-                    OR (n.doc_id IN $permitted_doc_ids AND NOT $user_id IN n.read_deny_user)
-                    OR (
-                        NOT n.source_doc_ids IS NULL
-                        AND ANY(doc_id IN n.source_doc_ids WHERE doc_id IN $permitted_doc_ids)
-                        AND NOT $user_id IN n.read_deny_user
-                    )
-                )
-            """)
+            where_clauses.append(_visibility_clause("n"))
+            # ⭐ dst 用**同一份**谓词 —— 边的另一端不能绕过 src 的过滤。
+            dst_where = _visibility_clause("m")
             params["user_id"] = user_id or ""
 
         where_sql = " AND ".join(where_clauses)
@@ -409,16 +438,17 @@ def get_graph_for_visualization(
             if dst_id is not None:
                 # 目标节点补录（可能不在前 limit 个 src 中）
                 if dst_id not in nodes:
-                    # 同样做权限过滤 (不允许旁路: 经 src 进来但 dst 无权限)
-                    if permitted_doc_ids is not None:
-                        if not permitted_doc_ids:
-                            continue
-                        # 用任意 dst 的可见性逻辑: 内置种子始终可见, Document/Entity 受限
-                        # 简化: 直接 trust src 已过滤, 这里只对 dst 做存在性查询
+                    # ⭐ 同样做权限过滤: dst 走**与 src 同一份**可见性谓词。
+                    #   原实现是"trust src 已过滤" —— 那是个洞: 经 src 进来
+                    #   但 dst 自己无权的节点会从边的另一端漏进来。
+                    #   (零权限时尤其明显: src 是种子节点, dst 是用户文档的
+                    #    Document 节点 → 不带谓词就会把无权文档的名字挂出来。)
                     dst_result = session.run(
-                        "MATCH (m) WHERE elementId(m) = $eid "
-                        "RETURN elementId(m) AS id, m.name AS name, labels(m) AS labels",
+                        "MATCH (m) WHERE elementId(m) = $eid AND "
+                        + dst_where
+                        + " RETURN elementId(m) AS id, m.name AS name, labels(m) AS labels",
                         eid=dst_id,
+                        **{k: v for k, v in params.items() if k != "limit"},
                     ).single()
                     if dst_result:
                         labels = dst_result["labels"] or []
@@ -457,11 +487,15 @@ def get_node_detail(
 
     权限过滤: 与 get_graph_for_visualization 同样的 WHERE 条件, 防止无权 Document
     节点的详情通过 Drawer 端点被旁路读取.
-    """
-    # 权限前置: 空列表 = 用户无任何文档权限 → 返回 None (Drawer 404, 不连 Neo4j)
-    if permitted_doc_ids is not None and not permitted_doc_ids:
-        return None
 
+    ⭐ 2026-10-20: 去掉了"空 permitted → 直接返回 None"的查询前短路。
+      短路会让零权限用户**连种子节点的详情都点不开** —— 而图谱页现在
+      (按同一次决策) 会把种子图谱显示出来, 于是"看得见却点不开"。
+      逐节点判定本来就够用:
+        Document 节点      → doc_id 不在 permitted → 返回 None (无权, 不泄露)
+        有 source_doc_ids  → 来源文档都不在 permitted → 返回 None
+        内置种子节点       → 无 source_doc_ids → 放行
+    """
     driver = get_neo4j_driver()
     with driver.session() as session:
         # 先读节点元信息, 校验权限

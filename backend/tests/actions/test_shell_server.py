@@ -73,10 +73,10 @@ def _cmd_read_file(name: str) -> dict:
 
 @pytest.fixture
 def seeded_shell_server(tmp_db_path, tmp_path):
-    from app.api.extensions import _ensure_extensions_table, get_by_id
-    from app.actions.bus import ActionBus, ActionContext, ActionRequest, action_scope
-    from app.retrieval.mcp_client import make_server_executor
     from app import config
+    from app.actions.bus import ActionBus, ActionContext, ActionRequest, action_scope
+    from app.api.extensions import _ensure_extensions_table, get_by_id
+    from app.retrieval.mcp_client import make_server_executor
     from app.tasks import repo
 
     _ensure_extensions_table()
@@ -160,7 +160,10 @@ def _run_with_approval(seeded, ctx, args):
 
     返回 (outcome_after_resume, result_text_in_action_row)。
     """
-    from app.actions.bus import ActionBus, ActionContext, ActionRequest, action_scope
+    # ⚠️ 这里**不 import** ActionBus 等 —— 它们全部由 seeded 提供(见 _seeded 的
+    #   构造), 下面那几行赋值会把 import 整个覆盖, 是死代码。
+    #   留着它还会让 ruff 报 F811(重复定义), 而那种重复定义会掩盖
+    #   "到底用的是哪一个 ActionBus"这个问题。
     from app.tasks import repo
 
     ActionBus = seeded["ActionBus"]

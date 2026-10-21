@@ -163,10 +163,10 @@ def llm_handoff_decider(state: dict) -> str:
         "只输出它的 id(例如 finance)。如果属于当前员工职责或无法判断, 只输出空。\n"
         "不要输出任何解释。"
     )
-    from app.utils.llm import get_llm
+    from app.utils.llm import chat_invoke, get_llm
 
     try:
-        resp = get_llm().invoke(prompt)
+        resp = chat_invoke(get_llm(), prompt, node="handoff_decider")
         text = str(getattr(resp, "content", resp) or "").strip()
     except Exception as exc:  # noqa: BLE001 - 判定失败不转交
         logger.warning("[handoff] 转交判定 LLM 失败, 本轮不转交: %s", exc)
@@ -387,12 +387,14 @@ class BaseEmployeeAgent(BaseAgent):
         if is_self_intro(question):
             answer = render_self_intro(self.spec, bound_systems=bound_systems_for(self.employee_id))
             self.log(f"[{emp_id}] 岗位自述(确定性渲染, 未检索)")
-            return {
+            return self.with_producer(state, {
                 "agent_outputs": {self.output_key: answer},
                 # 自述**不触发转交**: 用户问的是"你是谁", 答完就完了。
                 # 走 handoff 会让他看到一张莫名其妙的转接卡片。
                 "requested_employee": "",
-            }
+                # 同上: 岗位自述也要带权威 intent, 否则转人工会按暂定值分流。
+                "intent": self.spec.intent or (state.get("intent") or "general"),
+            })
 
         # 必须把动作上下文**绑在作用域里**, 否则经 ActionBus 走的 MCP 工具
         #   会因 require_action_context() 抛错 —— 症状是"员工一调工具就 500"。
@@ -427,12 +429,19 @@ class BaseEmployeeAgent(BaseAgent):
             answer = self._run_turn(emp_id, question, context_text, action_ctx)
         self.log(f"[{emp_id}] 已作答(检索{'命中' if context_text else '未命中'})")
 
-        return {
+        return self.with_producer(state, {
             "agent_outputs": {self.output_key: answer},
+            # ⭐ 回写**权威** intent (2026-10-21): 员工路径不跑 intent 的 LLM,
+            #   所以岗位自己声明的 EmployeeSpec.intent 才是真相源。
+            #   ⚠️ 必须回写: safety 层按 intent 决定转人工的受理组
+            #   (TRANSFER_HANDOFF), 而员工节点跑在 safety **之前** ——
+            #   不回写的话转人工会按暂定值(general)转到通用客服,
+            #   于是"转给 IT 服务台"变成"转给综合客服", 用户还得再转一次。
+            "intent": self.spec.intent or (state.get("intent") or "general"),
             # 转交决策在**最后**跑: 它可能因为工单没做完而把活交给更合适的岗位,
             # 而答案仍然要写(用户此刻就该看到进展)。
             "requested_employee": self._decide_handoff(state, retrieval) or "",
-        }
+        })
 
     # ------------------------------------------------------------------
     def _run_turn(self, emp_id: str, question: str, context_text: str, action_ctx) -> str:
@@ -455,7 +464,7 @@ class BaseEmployeeAgent(BaseAgent):
         超出 MAX_TOOL_STEPS 抛错 —— 由上层把任务判 FAILED。"""
         from app.actions.bus import action_scope
         from app.agents.employee_prompt import bound_systems_for, build_system_prompt
-        from app.utils.llm import get_llm
+        from app.utils.llm import chat_invoke, get_llm
 
         # ⭐ 工具循环的 prompt 走同**一个**生成器, 只是多传 tool_names ——
         #   身份、能力、边界三段与单趟作答逐字相同。之前这里是
@@ -477,7 +486,10 @@ class BaseEmployeeAgent(BaseAgent):
             return self._answer(question, context_text)
 
         for step in range(self.MAX_TOOL_STEPS):
-            resp = llm_with_tools.invoke(messages)
+            # ⚠️ 经 chat_invoke (唯一出口): 熔断 + 限流 + llm span。
+            #    工具循环的每一步都是一次真实 LLM 调用, 必须逐次计量 ——
+            #    这个循环最多 8 步, 是单次请求里最贵的部分。
+            resp = chat_invoke(llm_with_tools, messages, node=self.name)
             calls = list(getattr(resp, "tool_calls", None) or [])
             if not calls:
                 return str(getattr(resp, "content", "") or "").strip()
@@ -521,7 +533,7 @@ class BaseEmployeeAgent(BaseAgent):
             return ""
 
     def _answer(self, question: str, context_text: str) -> str:
-        from app.utils.llm import get_llm
+        from app.utils.llm import chat_invoke, get_llm
 
         if not context_text:
             # ⚠️ 缺省方向要与失败方向一致: 检索不到就说**没查到**, 不能拿
@@ -535,9 +547,12 @@ class BaseEmployeeAgent(BaseAgent):
             )
         try:
             llm = get_llm()
-            resp = llm.invoke(
+            # ⚠️ 经 chat_invoke (唯一出口): 熔断 + 限流 + llm span。
+            resp = chat_invoke(
+                llm,
                 self.system_prompt
-                + f"\n\n问题: {question}\n\n检索到的资料:\n{context_text}\n\n请给出可执行的答复。"
+                + f"\n\n问题: {question}\n\n检索到的资料:\n{context_text}\n\n请给出可执行的答复。",
+                node=self.name,
             )
             answer = str(getattr(resp, "content", resp) or "").strip()
             if not answer:

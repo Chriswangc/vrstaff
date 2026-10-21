@@ -24,7 +24,6 @@
 import json
 import os
 import sys
-import uuid
 from pathlib import Path
 
 # 让 scripts/dev/ 单跑也能 import tests_e2e/_test_credentials.py
@@ -164,7 +163,6 @@ def main() -> int:
         # ⚠️ DEVNULL 模式下 uvicorn 不写日志文件, 段 5 信息来自段 4
         #   的假 LLM 请求记录 (那段直接读 srv.calls, 不依赖子进程日志)
         print("[probe][5] (跳过: DEVNULL 模式下 uvicorn 日志不可读)")
-                print(f"[probe][5] {line.strip()[:200]}")
 
         return 0
     finally:

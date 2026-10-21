@@ -16,7 +16,7 @@
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from app.agents.judgment import judge as judgment_judge
-from app.utils.llm import get_llm
+from app.utils.llm import chat_invoke, get_llm
 
 JUDGE_SYSTEM_PROMPT = """你是一个回答质量评估专家。请对以下客服回答进行评分。
 
@@ -89,14 +89,18 @@ def evaluate_l4(answer: str, question: str, evidence: str = "") -> dict:
     #     2. system prompt 前缀稳定 → 命中 provider 的 prompt 缓存
     #     3. ⭐ 用户问题/回答是**不可信输入**, 不该进 system 角色
     #        (与本项目"检索内容一律视为不可信文本"一致, 见 L4.07)
-    response = llm.invoke([
-        SystemMessage(content=JUDGE_SYSTEM_PROMPT),
-        HumanMessage(content=(
-            f"## 用户问题\n{question}\n\n"
-            f"## 客服回答\n{answer}\n\n"
-            "## 你的评分（JSON 格式）"
-        )),
-    ])
+    response = chat_invoke(
+        llm,
+        [
+            SystemMessage(content=JUDGE_SYSTEM_PROMPT),
+            HumanMessage(content=(
+                f"## 用户问题\n{question}\n\n"
+                f"## 客服回答\n{answer}\n\n"
+                "## 你的评分（JSON 格式）"
+            )),
+        ],
+        node="llm_judge",
+    )
 
     try:
         result = json.loads(response.content)

@@ -19,6 +19,8 @@ EMPLOYEE = {
     "display_name": "运营专员",
     "title": "数据运营专员",
     "node": "ops_employee",
+    # ⭐ 员工的确定性意图 (2026-10-21): 指标口径/例行报表 = 业务规则类 → business。
+    "intent": "business",
     "handoff_targets": ("sales", "finance"),
     "risk_overrides": {},
     "avatar": "ops",

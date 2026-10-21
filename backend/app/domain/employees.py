@@ -75,6 +75,18 @@ class EmployeeSpec:
     node: str = ""
     #: 可转交的员工 id
     handoff_targets: tuple[str, ...] = ()
+    #: ⭐ 员工的**确定性意图** (2026-10-21, 方案 D2):
+    #:   员工路径会**跳过 intent 节点的 LLM 调用**, 于是必须有一个
+    #:   非 LLM 来源的 intent —— 否则整条链路拿不到 intent,
+    #:   而 safety 层要按 intent 决定转给哪个受理组
+    #:   (safety.build_transfer_hint(intent))。
+    #:
+    #: ⚠️ 为什么**强制声明**而不是"按 output_key 兜底推导":
+    #:   兜底推导会把"输出键的名字"当成"业务意图", 而这两者只是碰巧同名。
+    #:   错配的症状是静默的 —— 转人工时被转给错误的受理组
+    #:   (统一转 IT 服务台), 用户"转了还是找不到人"。
+    #:   显式声明让配错在加载期就暴露。
+    intent: str = ""
     #: ⭐ 员工↔MCP server 的绑定**不在 profile 里**(计划 §3): 唯一真相是
     #:   extensions.config 的 employee_id 字段, 在拓展管理里维护 —— 改绑定/
     #:   启停即改员工能力, 运行期生效。名册 API 从那里派生只读视图。
@@ -203,6 +215,15 @@ def build_registry(
                 f"员工 {spec.employee_id!r} 没有声明 node —— "
                 "它不知道该落到哪个已注册的图节点"
             )
+        # ⭐ intent 必填: 员工路径跳过 intent 的 LLM 调用, 它的 intent
+        #   只有这一个来源。缺了它 → 整条链路拿不到 intent → safety 层
+        #   按 "general" 转人工 → 用户被转给错误的受理组, 且**不报错**。
+        #   (与 node 必填同款: 缺字段要在加载期炸, 不能靠运行期兜底。)
+        if not spec.intent:
+            raise EmployeeRegistryError(
+                f"员工 {spec.employee_id!r} 没有声明 intent —— "
+                "员工路径不跑 intent 的 LLM, 它的意图只能从这里来"
+            )
         if spec.employee_id in registry:
             raise EmployeeRegistryError(f"员工 id 重复: {spec.employee_id}")
         registry[spec.employee_id] = spec
@@ -299,6 +320,7 @@ def _spec_from_declared(declared: dict, fallback_id: str) -> EmployeeSpec:
         title=declared.get("title", ""),
         node=declared.get("node", ""),
         handoff_targets=tuple(declared.get("handoff_targets", ())),
+        intent=declared.get("intent", ""),
         risk_overrides=dict(declared.get("risk_overrides") or {}),
         avatar=declared.get("avatar", ""),
         description=declared.get("description", ""),
@@ -326,6 +348,9 @@ def _spec_from_profile(name: str) -> EmployeeSpec | None:
         #   <id>_employee 形式)。曾写成"取第一个有节点的意图" —— 那会把员工
         #   指向 knowledge_agent, 于是转交回 hr 时路由到图里根本没有的节点。
         node=f"{name}_employee",
+        # 派生路径的 intent 跟着 profile 的**主意图**走 —— 员工本来就承接
+        # 这个域的主意图。显式声明优先(见 _spec_from_declared)。
+        intent=(primary.id if primary else ""),
     )
 
 
@@ -339,6 +364,11 @@ def _validate_spec_fields(spec: EmployeeSpec) -> None:
         raise EmployeeRegistryError(
             f"员工 {spec.employee_id!r} 没有声明 node —— "
             "它不知道该落到哪个已注册的图节点"
+        )
+    if not spec.intent:
+        raise EmployeeRegistryError(
+            f"员工 {spec.employee_id!r} 没有声明 intent —— "
+            "员工路径不跑 intent 的 LLM, 它的意图只能从这里来"
         )
 
 

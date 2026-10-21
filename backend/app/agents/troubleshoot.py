@@ -23,28 +23,29 @@ LangChain/LangGraph 抽象映射:
 
 from langchain_core.messages import HumanMessage
 
+from app.agents.answer_prompt import build_answer_prompt
 from app.agents.base import BaseAgent
 from app.graph.state import AgentState
 from app.retrieval.graph_rag import grounded_retrieve
-from app.utils.llm import get_llm
+from app.utils.llm import chat_invoke, get_llm
 
-TROUBLESHOOT_SYSTEM_PROMPT = """你是保险 IT 工程师。基于提供的上下文信息帮助用户排查系统故障。
-
-## 回答原则
-1. 严格基于上下文信息，不编造解决方案
-2. 涉及错误码：先解释错误码含义和常见原因，再给出排查步骤
-3. 排查步骤用编号列表，标注涉及的系统/组件
-4. 涉及性能问题：给出排查方向（CPU/内存/网络/DB）和监控工具
-5. 服务不可用类问题：建议查看监控告警面板和值班群
-6. 上下文信息不足时：诚实告知，建议提交工单或联系值班运维
-
-## 上下文信息
-{context}
-
-## 用户问题
-{question}
-
-## 你的回答（技术排查，步骤清晰）"""
+# ⭐ 答案 prompt 统一模板 (2026-10-21, 方案 D3): 契约与脚手架归
+#   answer_prompt.build_answer_prompt, 这里只声明领域人格与领域原则。
+#
+# ⚠️ troubleshoot 的"无结果"路径**不走** no_result_text ——
+#   KB 未命中时它进的是**诊断模式**(ReAct 取证 + HITL 追问),
+#   那才是这个岗位该给用户的下一步, 而不是一句"没找到"。
+#   所以 TROUBLESHOOT_ROLE.no_result_text 是 loader 要求的必填字段,
+#   但在本 agent 里不消费 —— 这一点必须写清楚, 否则下一个人会以为
+#   "原来这里漏了, 补上吧", 然后把诊断路径改坏。
+TROUBLESHOOT_PERSONA = "保险 IT 工程师。基于提供的上下文信息帮助用户排查系统故障"
+TROUBLESHOOT_PRINCIPLES = (
+    "涉及错误码：先解释错误码含义和常见原因，再给出排查步骤",
+    "排查步骤用编号列表，标注涉及的系统/组件",
+    "涉及性能问题：给出排查方向（CPU/内存/网络/DB）和监控工具",
+    "服务不可用类问题：建议查看监控告警面板和值班群",
+)
+TROUBLESHOOT_OUTPUT_HINT = "技术排查，步骤清晰"
 
 
 class TroubleshootingAgent(BaseAgent):
@@ -83,19 +84,30 @@ class TroubleshootingAgent(BaseAgent):
         # KB 命中 → 直接返回检索结果（22.9% 场景，省最多）
         if not retrieval["is_high_risk"]:
             llm = get_llm(temperature=0.1)
-            prompt = TROUBLESHOOT_SYSTEM_PROMPT.format(
+            prompt = build_answer_prompt(
+                persona=TROUBLESHOOT_PERSONA,
+                principles=TROUBLESHOOT_PRINCIPLES,
                 context=retrieval["context_text"],
                 question=user_message,
+                output_hint=TROUBLESHOOT_OUTPUT_HINT,
             )
-            response = llm.invoke([
-                SystemMessage(content=prompt),
-                HumanMessage(content=user_message),
-            ])
+            # ⚠️ 经 chat_invoke (唯一出口): 熔断 + 限流 + llm span。
+            response = chat_invoke(
+                llm,
+                [
+                    SystemMessage(content=prompt),
+                    HumanMessage(content=user_message),
+                ],
+                node="troubleshooting",
+            )
             self.log(f"KB 命中，检索结果生成完成 ({len(response.content)} 字符)")
-            return {
-                "agent_outputs": {"troubleshoot": response.content},
+            # ⭐ 键取 self.output_key (声明), 不再硬编码 "troubleshoot" ——
+            #   硬编码的那份与 output_key 声明是**两份真相源**, 改一处不改
+            #   另一处就是 fusion 读不到(ADR-0004 那类坑的复发)。
+            return self.with_producer(state, {
+                "agent_outputs": {self.output_key: response.content},
                 "retrieval_results": retrieval,
-            }
+            })
 
         # KB 未命中 → 进入诊断模式（new!）
         self.log("KB 未命中，启动 DiagnosticAgent 诊断模式")
@@ -108,9 +120,9 @@ class TroubleshootingAgent(BaseAgent):
             self.log("诊断需要用户补充信息 → 挂起等待输入")
             return {"diagnostic_pending": {"question": diagnosis_report}}
 
-        return {
-            "agent_outputs": {"troubleshoot": diagnosis_report},
-        }
+        return self.with_producer(state, {
+            "agent_outputs": {self.output_key: diagnosis_report},
+        })
 
     def _diagnose_with_agent(self, state: AgentState) -> tuple[str, bool]:
         """

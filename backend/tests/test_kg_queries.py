@@ -221,12 +221,34 @@ def test_get_full_graph_context_with_paths():
 
 
 def test_get_graph_for_visualization_with_permitted_empty():
-    """get_graph_for_visualization with permitted_doc_ids=[] returns empty graph."""
+    """permitted_doc_ids=[] → **不再短路**: 查 Neo4j, 并带上权限谓词。
+
+    2026-10-20 之前是"空 permitted → 立即返回空图, 连 Neo4j 都不连"。
+    那与同函数 docstring 承诺的"内置种子数据始终可见"自相矛盾 ——
+    零权限用户的图谱页是彻底空白, 而真实 Neo4j 里有 193 个非 Document 节点。
+
+    现在的契约:
+      · 仍然查库 (种子图谱要看得见)
+      · 权限谓词**必须**在 Cypher 里 (Document 节点照常被挡住)
+      · 空列表原样传下去 —— `doc_id IN []` 在 Cypher 里恒为 false
+    """
     from app.kg import queries
     queries._driver = None
-    with patch.object(queries, "get_neo4j_driver"):
+    mock_driver = MagicMock()
+    sess = MagicMock()
+    mock_driver.session.return_value.__enter__.return_value = sess
+    sess.run.return_value = []
+    with patch.object(queries, "get_neo4j_driver", return_value=mock_driver):
         out = queries.get_graph_for_visualization(permitted_doc_ids=[], user_id="u1")
-    assert out == {"nodes": [], "edges": [], "stats": {"node_count": 0, "edge_count": 0}}
+    assert "nodes" in out
+    # 关键: 权限谓词必须在 Cypher 里, 且空列表要**传下去**
+    cypher = sess.run.call_args.args[0]
+    assert "doc_id IN $permitted_doc_ids" in cypher, (
+        f"空 permitted 也必须走权限谓词, 实际 Cypher: {cypher!r}"
+    )
+    kwargs = sess.run.call_args.kwargs
+    assert kwargs.get("permitted_doc_ids") == [], "空 permitted 必须原样传给 Cypher"
+    assert kwargs.get("user_id") == "u1"
 
 
 def test_get_graph_for_visualization_with_permitted_list():

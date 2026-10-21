@@ -592,10 +592,23 @@ def employee_task_stats() -> dict[str, dict[str, int]]:
        `except` 会把它静默降级成"全员 idle / 统计全 0" —— 一个只在生产
        数据下才显形的错误, 界面上完全看不出是坏了。
        (守卫: tests/test_employees_roster_fields.py::test_busy_when_non_terminal_task_exists)
+    ⚠️⚠️ **必须自己保证表存在**, 不能要求调用方先建表:
+       名册端点 `/api/employees` 是**读**接口, 它不建任何东西; 而任务表
+       要等"第一次建任务"才被 `ensure_schema()` 建出来。于是全新库上:
+         employee_task_stats() → OperationalError: no such table: tasks
+         → 调用方 except → 静默降级成"全员 idle"
+       后果: ①每次名册轮询都刷一条 warning(实测一次 E2E 刷了 **78** 条);
+            ②"全员 idle"既可能是**算出来的**也可能是**崩出来的**, 界面上
+            两者完全一样 —— 又一次"降级把故障伪装成正常"。
+       先例: `queue.py` 的巡检入口也带同一句注释
+       ("独立可调用: 巡检常被调度器直接调, 不该要求调用方先建表")。
+       ensure_schema() 是幂等的, 代价只有一次 executescript。
     """
     from datetime import datetime, timedelta
 
     from app.tasks import state_machine as _sm
+
+    ensure_schema()
 
     terminals = tuple(sorted(s.value for s in _sm.TERMINAL_STATES))
     cutoff = (datetime.now(UTC) - timedelta(days=7)).isoformat()

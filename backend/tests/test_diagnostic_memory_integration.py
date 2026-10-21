@@ -108,7 +108,16 @@ def test_search_kb_can_retrieve_stored_diagnosis():
 # ============================================================
 
 def test_store_failure_does_not_raise():
-    """ChromaDB/Neo4j 写入失败不应抛异常（store_diagnosis_to_memory 内部 try/except）"""
+    """ChromaDB/Neo4j 写入失败不应抛异常（store_diagnosis_to_memory 内部 try/except）
+
+    ⭐ 2026-10-21 (方案 E7): 本用例原先断言"失败也返回带 chroma_id 的结果" ——
+       那把**缺陷当成了契约**: 调用方拿到非空 id 就以为记忆已入库,
+       而实际上两个存储可能都挂了, 于是"诊断记忆从不积累"完全无法察觉。
+
+       现在契约是: **id 只在真的写入成功时非空**, 并额外给出显式的
+       chroma_stored / neo4j_stored / stored / errors 字段。
+       容错本身(不抛异常)不变 —— 记忆是增强, 不是主链路。
+    """
     with patch("app.agents.diagnostic_memory.get_chroma_store") as mock_get:
         mock_get.side_effect = RuntimeError("ChromaDB 挂了")
 
@@ -121,9 +130,11 @@ def test_store_failure_does_not_raise():
             confidence="medium",
         )
 
-    # 应返回带 chroma_id 的结果（Neo4j 可能也失败，但函数不抛）
-    assert "chroma_id" in result
-    assert "diag_" in result["chroma_id"]
+    # 失败必须**如实反映**: 向量库没写成 → id 空 + 标志 False + 记错误
+    assert result["chroma_stored"] is False
+    assert result["chroma_id"] == "", "写入失败却返回了 id —— 调用方会误以为存上了"
+    assert result["errors"], "失败原因必须留在返回值里"
+    assert any("chroma" in e for e in result["errors"])
 
 
 # ============================================================

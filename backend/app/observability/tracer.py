@@ -13,26 +13,38 @@
      → 离线可跑 (demo 无外网依赖) / 数据自主 (trace 与业务同域,
        直接进大盘) / 教学价值 (callback 机制亲手实现一遍)
      → 代价: 看板要自己做 — 本项目把聚合进 dashboard 正好闭环
-  2. 采集机制: LangChain BaseCallbackHandler — LangGraph 节点内的
-     每次 chain/LLM/tool 调用都会自动触发回调, 零业务代码侵入;
-     handler 挂在 chat.py 的运行 config.callbacks 上
+  2. ⭐ 采集机制分成两半 (2026-10-21 重构, 依据是生产库实测):
+     → **节点与工具** span: LangChain BaseCallbackHandler —
+       graph.astream_events(..., config={"callbacks": [handler]}) 自动触发。
+     → **LLM** span: utils/llm.py::chat_invoke (业务调用的唯一出口) 自己写。
+       为什么不交给回调: 实测生产库 691 个 node span 配 **1** 个真实 llm span
+       (同期 253 次 intent 节点执行, 每次都含一次 LLM 调用) ——
+       on_chat_model_start/end 对"图节点内部直接调用的 llm.invoke()"基本不触发。
+       交给 chat_invoke 之后, **覆盖率由构造保证**。
+       同时避免双写: handler 与 chat_invoke 都写会让同一个调用有两行,
+       token 与耗时直接翻倍。
   3. 表设计 (sqlite, 与 conversations 同库):
      agent_traces(run_id, thread_id, kind, name, duration_ms, status,
-                  tokens_in, tokens_out, meta, created_at)
+                  tokens_in, tokens_out, meta, token_source, created_at)
      - run_id: 一次对话请求 (uuid) — 一个 run 多个 span
      - kind: node / llm / tool
-     - tokens: streaming 模式下 openai 不回 usage, 记字符数估算
-       (meta.char_count), usage 可用时记精确值 — 两者都存, 诚实标注
+     - ⭐ token_source: 这一行 token 的口径 (usage=精确 / estimate=估算 /
+       unknown)。**必须有它**: 流式下端点默认不回 usage, 此前 tokens 恒为
+       NULL, 聚合里的 SUM(COALESCE(...,0)) 恒为 0 —— 大盘显示的 token 是
+       假的, 而每一层自检都是绿的。现在没 usage 就写**估算值**并标注口径,
+       聚合把两种口径分开报, 前端显示"估算"角标。
   4. 写入策略: span 结束即写 (单行 insert, 频率低); handler 异常
      静默 — 可观测故障不能反噬业务链路
 
 LangChain/LangGraph 抽象映射:
   - BaseCallbackHandler.on_chain_start/end: 节点级生命周期
-  - on_chat_model_end.llm_output.token_usage: 官方 token 通道
+  - utils/llm.py::chat_invoke: LLM 级生命周期 (自建, 不依赖回调传播)
   - config.callbacks: 运行时注入, 与图结构解耦
+  - contextvars.ContextVar: 请求级 trace 上下文 (run_id/thread_id)
 
 运行方式:
-  python -m app.observability.tracer   (建表 + 自检)
+  python -m app.observability.tracer                  (建表 + 自检)
+  python -m app.observability.tracer --estimate "文本"  (估算 token 数)
 ================================================================
 """
 
@@ -40,13 +52,243 @@ import json
 import sqlite3
 import time
 import uuid
+from contextlib import contextmanager
+from contextvars import ContextVar, Token
 from typing import Any
 
 from langchain_core.callbacks import BaseCallbackHandler
 
 from app.config import settings
+from app.observability.cost import cost_summary, estimate_cost, price_config
 
 _TABLE_READY = False
+
+# ============================================================
+# token 口径 (2026-10-21)
+# ============================================================
+# ⭐ 为什么要有"口径"这个概念:
+#   流式下 OpenAI 兼容端点**默认不回 usage** → tokens_in/tokens_out 恒为 NULL
+#   → 聚合里的 SUM(COALESCE(tokens_in,0)) 恒为 0 → **大盘显示的 token 是假的**,
+#   而每一层的自检都是绿的(接口 200、界面有数字)。
+#   修法不是"把 NULL 当 0", 而是:
+#     ① 有 usage 就写精确值, 没有就写**估算值**(绝不写 NULL/0 冒充精确);
+#     ② 每一行都带 token_source 标明这一行的口径;
+#     ③ 聚合把两种口径**分开报**, 前端必须显示"估算"角标。
+TOKEN_SOURCE_USAGE = "usage"       # 端点回了 usage → 精确
+TOKEN_SOURCE_ESTIMATE = "estimate"  # 按字符数估算
+TOKEN_SOURCE_UNKNOWN = "unknown"   # 拿不到任何输出(如调用前就失败)
+
+
+# ============================================================
+# 请求级 trace 上下文
+# ============================================================
+# ⭐ 为什么需要它: chat_invoke (utils/llm.py) 是 LLM 调用的唯一出口, 它要落
+#   一条 llm span, 但**不知道**自己属于哪一次请求 (agent 节点签名只有 state)。
+#   过去靠 LangChain callback 传 run_id —— 而实测那个通道在图节点内部
+#   直接调用的 llm.invoke() 上基本不触发 (生产库 691 个 node span 配 1 个
+#   llm span)。于是改成: 请求入口把 (run_id, thread_id) 放进 contextvar,
+#   chat_invoke 读出来写自己的 span。**覆盖率由构造保证, 不依赖回调传播。**
+_TRACE_CONTEXT: ContextVar[dict | None] = ContextVar("vrstaff_trace_context", default=None)
+
+
+def set_trace_context(
+    run_id: str,
+    thread_id: str = "",
+    db_path: str | None = None,
+) -> Token:
+    """设置当前请求的 trace 上下文。返回 token 供 reset 用。"""
+    return _TRACE_CONTEXT.set({
+        "run_id": run_id,
+        "thread_id": thread_id,
+        "db_path": db_path,
+    })
+
+
+def reset_trace_context(token: Token) -> None:
+    """复位 trace 上下文。
+
+    ⚠️ 必须在 finally 里调: contextvar 泄漏到同进程的后续请求上,
+    就会把 A 用户的 span 记到 B 用户的 run_id 下 (与 chat.py 里
+    action_sink 的泄漏是同一类问题, 那里已经踩过)。
+    """
+    try:
+        _TRACE_CONTEXT.reset(token)
+    except Exception:
+        # token 属于别的 Context (例如在别的线程里 reset) → 忽略,
+        # 但不能让它把整个请求打断
+        pass
+
+
+def current_trace_context() -> dict | None:
+    """当前请求的 trace 上下文 (没有则 None)。"""
+    return _TRACE_CONTEXT.get()
+
+
+def current_run_identity() -> tuple[str, str, str | None]:
+    """找出本次请求的 (run_id, thread_id, db_path)。
+
+    ⭐ 为什么要从**回调上下文**里反查, 而不是只靠 contextvar:
+      图节点是**同步函数**, LangGraph 会把它们丢到线程池里跑。contextvar
+      是否随线程传递取决于 LangGraph 用的是 copy_context() 还是裸
+      run_in_executor —— 后者就丢了。而"回调能不能送达"与"线程上下文
+      有没有传过去"是**同一条通路**: 回调送达了, 说明上下文传过去了。
+      所以从 var_child_runnable_config 里找我们的 handler, 拿它的 run_id,
+      与回调自己写的 span 天然落在同一个 run 下。
+      contextvar 只作为兜底 (CLI / 测试等没有回调上下文的场景)。
+
+    ⭐ db_path 必须一起带出来: 写 span 的库要与回调写 span 的库**同一个**。
+      只带 run_id 的话, chat_invoke 会写到默认库 (settings.SQLITE_PATH),
+      而回调写到 handler 指定的库 → 同一请求的 span 散在两个库 →
+      按 run 聚合时 LLM 与节点对不上号 (探针 [E] 就是这么红的)。
+    """
+    try:
+        from langchain_core.runnables.config import var_child_runnable_config
+
+        config = var_child_runnable_config.get()
+    except Exception:
+        config = None
+
+    if config:
+        for cb in _iter_handlers(config):
+            run_id = getattr(cb, "run_id", None)
+            if run_id:
+                return (
+                    str(run_id),
+                    str(getattr(cb, "thread_id", "") or ""),
+                    getattr(cb, "_db_path", None),
+                )
+
+    ctx = current_trace_context() or {}
+    return (
+        str(ctx.get("run_id") or ""),
+        str(ctx.get("thread_id") or ""),
+        ctx.get("db_path"),
+    )
+
+
+def _iter_handlers(config: Any) -> list:
+    """从 runnable config 里取出 callback handler 列表。
+
+    ⚠️ `config["callbacks"]` 有**三种**形状, 踩过其中一种就会静默取不到:
+      - list[BaseCallbackHandler]      —— 入口直接传 list 时
+      - CallbackManager                 —— **运行期**的形状。CallbackManager
+        **没有 __iter__**(实测 langchain-core 1.6.9), 直接 for 会抛
+        TypeError; 它的 handler 列表在 `.handlers` 属性上。
+      - None / 空
+    只认 list 会导致"运行期永远找不到自己的 handler" → chat_invoke 的
+    span 全部落到本地 run_id, 大盘按 run 聚合时对不上。
+    """
+    try:
+        callbacks = config.get("callbacks")
+    except Exception:
+        return []
+    if callbacks is None:
+        return []
+    # CallbackManager: 取 .handlers
+    handlers = getattr(callbacks, "handlers", None)
+    if handlers is not None:
+        return list(handlers)
+    if isinstance(callbacks, (list, tuple)):
+        return list(callbacks)
+    return []
+
+
+# ============================================================
+# LLM span 的"去重闸" (2026-10-21)
+# ============================================================
+# ⭐ 为什么需要它: LLM span 有**两个**可能的写入方 ——
+#   ① utils/llm.py::chat_invoke (业务调用的唯一出口, 覆盖率由构造保证)
+#   ② TraceCallbackHandler (回调链路, 覆盖"框架内部自己调的模型")
+#   两者都写 → 同一个调用两行 → token 与耗时双计, 大盘数字直接失真。
+#   规则: **chat_invoke 负责的那次调用, 回调不再写**; 回调只补 chat_invoke
+#   没覆盖到的路径。两边用同一个 contextvar 协调, 不靠猜。
+_LLM_SPAN_SUPPRESSED: ContextVar[bool] = ContextVar(
+    "vrstaff_llm_span_suppressed", default=False
+)
+
+
+@contextmanager
+def suppress_callback_llm_span():
+    """在上下文里禁止回调写 llm span (由 chat_invoke 亲自写)。"""
+    token = _LLM_SPAN_SUPPRESSED.set(True)
+    try:
+        yield
+    finally:
+        try:
+            _LLM_SPAN_SUPPRESSED.reset(token)
+        except Exception:
+            pass
+
+
+# ============================================================
+# "已计量"标记 —— 防双写的第二道闸 (2026-10-21)
+# ============================================================
+# ⭐ 为什么需要第二道闸: suppress_callback_llm_span 只能覆盖
+#   "被它包住的那次 invoke"。而 MeteredChatModel 这种**套壳**场景里,
+#   外层模型自己的 on_chat_model_start/on_chat_model_end 发生在
+#   _generate **之外**(框架先派发 start, 再调 _generate), 抑制不到 →
+#   外层回调会写一行, chat_invoke 也会写一行 → 同一个调用两行。
+#
+#   标记法: chat_invoke 写完 span 后在响应上盖一个章, 回调看到章就
+#   **只弹栈不写**。这与"谁写的"无关, 只与"这次调用已经有人写过了"有关,
+#   比"猜回调会不会触发"可靠。
+_METERED_MARKER = "_vrstaff_metered"
+
+
+def mark_metered(response: Any) -> Any:
+    """给响应盖"已计量"章 (原地改, 返回同一对象)。"""
+    try:
+        meta = getattr(response, "response_metadata", None)
+        if isinstance(meta, dict):
+            meta[_METERED_MARKER] = True
+    except Exception:
+        pass
+    return response
+
+
+def is_metered(response: Any) -> bool:
+    """这个响应是否已经被 chat_invoke 计量过。
+
+    ⚠️ 回调收到的**不是** AIMessage 而是 LLMResult —— 所以要同时看
+      ① 响应对象自身 ② 它的 generations[].message (那才是真正的 AIMessage)。
+      只看 ① 的话, 套壳场景永远判不出"已计量" → 双写照旧。
+    """
+    try:
+        meta = getattr(response, "response_metadata", None) or {}
+        if meta.get(_METERED_MARKER):
+            return True
+    except Exception:
+        pass
+    try:
+        for gens in (getattr(response, "generations", None) or []):
+            for g in gens:
+                msg = getattr(g, "message", None)
+                m = getattr(msg, "response_metadata", None) or {}
+                if m.get(_METERED_MARKER):
+                    return True
+    except Exception:
+        pass
+    return False
+
+
+def estimate_tokens(text: str) -> int:
+    """按字符数估算 token 数。
+
+    ⭐ 口径: 中日韩字符按 1 token/字, 其余按 4 字符/token (英文经验值)。
+    这个系数是**粗估**, 所以估算值必须带 token_source="estimate" 标签,
+    不许与端点给的精确值混在一起不加区分地展示。
+
+    运行方式:
+      python -m app.observability.tracer --estimate "一段中文文本"
+    """
+    if not text:
+        return 0
+    cjk = 0
+    for ch in text:
+        if "\u4e00" <= ch <= "\u9fff" or "\u3040" <= ch <= "\u30ff":
+            cjk += 1
+    other = len(text) - cjk
+    return int(cjk + other / 4) + 1
 
 
 def _ensure_table(db_path: str | None = None):
@@ -70,6 +312,16 @@ def _ensure_table(db_path: str | None = None):
                 created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
             )
         """)
+        # ⭐ 迁移: 加 token_source 列。
+        #   CREATE TABLE IF NOT EXISTS 对**已存在的表**不会补列, 所以老库
+        #   (2026-09 建的) 必须显式 ALTER。缺列时聚合查询会直接报错
+        #   ("no such column") → 大盘整个 500, 所以这里必须幂等地补上。
+        try:
+            conn.execute(
+                "ALTER TABLE agent_traces ADD COLUMN token_source TEXT NOT NULL DEFAULT 'unknown'"
+            )
+        except sqlite3.OperationalError:
+            pass  # 列已存在
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_traces_run ON agent_traces(run_id)"
         )
@@ -93,12 +345,17 @@ def record_span(
     tokens_out: int | None = None,
     meta: dict | None = None,
     db_path: str | None = None,
+    token_source: str = TOKEN_SOURCE_UNKNOWN,
 ):
     """写入一个 span (节点/工具/LLM 调用)。失败静默 — 可观测不反噬业务。
 
     db_path: 显式指定库文件 (测试隔离用); 缺省用 settings.SQLITE_PATH。
     ⚠️ 测试必须传 db_path 而非 patch settings — conftest 每测试重建
     app.* 模块, settings 单例会被换掉, patch 打在旧对象上会失效。
+
+    token_source: 这一行 token 的口径 (usage / estimate / unknown)。
+    ⚠️ 必须传 —— 不传就落成 'unknown', 聚合会把精确值与估算值混在一起加总,
+    那正是本模块要消灭的"数字看起来对但含义不明"。
     """
     try:
         _ensure_table(db_path)
@@ -106,11 +363,13 @@ def record_span(
         try:
             conn.execute(
                 "INSERT INTO agent_traces (run_id, thread_id, kind, name, duration_ms,"
-                " status, tokens_in, tokens_out, meta) VALUES (?,?,?,?,?,?,?,?,?)",
+                " status, tokens_in, tokens_out, meta, token_source)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?)",
                 (
                     run_id, thread_id, kind, name, round(duration_ms, 1), status,
                     tokens_in, tokens_out,
                     json.dumps(meta or {}, ensure_ascii=False),
+                    token_source,
                 ),
             )
             conn.commit()
@@ -136,7 +395,11 @@ def query_recent_traces(limit: int = 50, db_path: str | None = None) -> list[dic
                        SUM(CASE WHEN kind='llm' THEN duration_ms ELSE 0 END) AS llm_ms,
                        SUM(CASE WHEN status='error' THEN 1 ELSE 0 END) AS errors,
                        SUM(COALESCE(tokens_in,0)) AS tokens_in,
-                       SUM(COALESCE(tokens_out,0)) AS tokens_out
+                       SUM(COALESCE(tokens_out,0)) AS tokens_out,
+                       SUM(CASE WHEN kind='llm' AND token_source='usage' THEN 1 ELSE 0 END)
+                           AS llm_calls_exact,
+                       SUM(CASE WHEN kind='llm' AND token_source='estimate' THEN 1 ELSE 0 END)
+                           AS llm_calls_estimated
                 FROM agent_traces
                 GROUP BY run_id
                 ORDER BY MAX(created_at) DESC
@@ -152,7 +415,13 @@ def query_recent_traces(limit: int = 50, db_path: str | None = None) -> list[dic
 
 
 def aggregate_traces(days: int = 30, db_path: str | None = None) -> dict:
-    """大盘聚合: 近 N 天的运行量 / 平均耗时 / token 估算 / 错误率"""
+    """大盘聚合: 近 N 天的运行量 / 平均耗时 / token 用量 / 错误率
+
+    ⭐ token 口径分开报: tokens_in/tokens_out 是**合计值**(精确+估算),
+    llm_calls_exact / llm_calls_estimated 说明这个合计里有多少是精确的、
+    有多少是估出来的。**只有一个估算值时前端必须显示"估算"角标** ——
+    把估算值当成精确值展示, 比不展示更糟。
+    """
     try:
         _ensure_table(db_path)
         conn = sqlite3.connect(db_path or settings.SQLITE_PATH)
@@ -164,14 +433,22 @@ def aggregate_traces(days: int = 30, db_path: str | None = None) -> dict:
                        COALESCE(AVG(llm_ms), 0) AS avg_llm_ms,
                        COALESCE(SUM(tokens_in), 0) AS tokens_in,
                        COALESCE(SUM(tokens_out), 0) AS tokens_out,
-                       COALESCE(SUM(errors), 0) AS errors
+                       COALESCE(SUM(errors), 0) AS errors,
+                       COALESCE(SUM(llm_calls), 0) AS llm_calls,
+                       COALESCE(SUM(llm_exact), 0) AS llm_calls_exact,
+                       COALESCE(SUM(llm_estimated), 0) AS llm_calls_estimated
                 FROM (
                     SELECT run_id,
                            SUM(CASE WHEN kind='node' THEN duration_ms ELSE 0 END) AS node_ms,
                            SUM(CASE WHEN kind='llm' THEN duration_ms ELSE 0 END) AS llm_ms,
                            COALESCE(SUM(tokens_in), 0) AS tokens_in,
                            COALESCE(SUM(tokens_out), 0) AS tokens_out,
-                           SUM(CASE WHEN status='error' THEN 1 ELSE 0 END) AS errors
+                           SUM(CASE WHEN status='error' THEN 1 ELSE 0 END) AS errors,
+                           SUM(CASE WHEN kind='llm' THEN 1 ELSE 0 END) AS llm_calls,
+                           SUM(CASE WHEN kind='llm' AND token_source='usage' THEN 1 ELSE 0 END)
+                               AS llm_exact,
+                           SUM(CASE WHEN kind='llm' AND token_source='estimate' THEN 1 ELSE 0 END)
+                               AS llm_estimated
                     FROM agent_traces
                     WHERE created_at >= datetime('now', 'localtime', ?)
                     GROUP BY run_id
@@ -186,12 +463,109 @@ def aggregate_traces(days: int = 30, db_path: str | None = None) -> dict:
                 "tokens_in": row[3] or 0,
                 "tokens_out": row[4] or 0,
                 "errors": row[5] or 0,
+                "llm_calls": row[6] or 0,
+                "llm_calls_exact": row[7] or 0,
+                "llm_calls_estimated": row[8] or 0,
+                # ⭐ 成本块随 summary 一起给: 前端**不需要**再发一次请求,
+                #   而且两份数据来自同一次聚合 → 不会前后不一致。
+                "cost": cost_summary(row[3] or 0, row[4] or 0),
             }
         finally:
             conn.close()
     except Exception:
         return {"runs": 0, "avg_node_ms": 0, "avg_llm_ms": 0,
-                "tokens_in": 0, "tokens_out": 0, "errors": 0}
+                "tokens_in": 0, "tokens_out": 0, "errors": 0,
+                "llm_calls": 0, "llm_calls_exact": 0, "llm_calls_estimated": 0,
+                "cost": cost_summary(0, 0)}
+
+
+def aggregate_llm_cost(days: int = 30, db_path: str | None = None) -> dict:
+    """按节点聚合的 LLM 账目 —— "谁在烧钱"。
+
+    ⭐ 按 `name` 聚合而不是按 run: LLM span 的 name 是调用点传入的节点名
+      (utils/llm.py::chat_invoke 的 `node` 参数), 于是这张表直接回答
+      "supervisor 烧了多少 / knowledge_agent 烧了多少"——
+      而这正是回环 supervisor (方案 D1) 最需要盯的那个数:
+      回环让第二轮多走一次 LLM, 成本会翻倍, **必须看得见**。
+
+    ⚠️ estimated_cost 由 cost.estimate_cost 算, **后端唯一算钱的地方**。
+       前端再乘一遍单价 = 两份真相源(改了后端单价大盘还显示旧价)。
+
+    ⚠️ 未配单价时 estimated_cost 恒为 0, 且 summary 里的 priced=False ——
+       前端据此显示"未配置单价", 绝不显示 ¥0.00。
+    """
+    empty = {
+        "days": days,
+        "rows": [],
+        "totals": {
+            "calls": 0,
+            "tokens_in": 0,
+            "tokens_out": 0,
+            "duration_ms": 0.0,
+            "estimated_cost": 0.0,
+        },
+    }
+    try:
+        _ensure_table(db_path)
+        conn = sqlite3.connect(db_path or settings.SQLITE_PATH)
+        try:
+            rows = conn.execute(
+                """
+                SELECT name,
+                       COUNT(*) AS calls,
+                       SUM(CASE WHEN token_source='usage' THEN 1 ELSE 0 END) AS calls_exact,
+                       SUM(CASE WHEN token_source='estimate' THEN 1 ELSE 0 END) AS calls_estimated,
+                       COALESCE(SUM(tokens_in), 0) AS tokens_in,
+                       COALESCE(SUM(tokens_out), 0) AS tokens_out,
+                       COALESCE(SUM(duration_ms), 0) AS duration_ms
+                FROM agent_traces
+                WHERE kind='llm'
+                  AND created_at >= datetime('now', 'localtime', ?)
+                GROUP BY name
+                ORDER BY (COALESCE(SUM(tokens_in),0) + COALESCE(SUM(tokens_out),0)) DESC
+                """,
+                (f"-{days} days",),
+            ).fetchall()
+        finally:
+            conn.close()
+    except Exception:
+        return empty
+
+    prices = price_config()
+    out_rows: list[dict] = []
+    t_calls = t_in = t_out = 0
+    t_ms = 0.0
+    t_cost = 0.0
+    for r in rows:
+        name, calls, calls_exact, calls_estimated, tok_in, tok_out, dur = r
+        cost = estimate_cost(tok_in, tok_out, prices)
+        out_rows.append({
+            "name": name or "llm",
+            "calls": calls or 0,
+            "calls_exact": calls_exact or 0,
+            "calls_estimated": calls_estimated or 0,
+            "tokens_in": tok_in or 0,
+            "tokens_out": tok_out or 0,
+            "duration_ms": round(dur or 0.0, 1),
+            "estimated_cost": cost,
+        })
+        t_calls += calls or 0
+        t_in += tok_in or 0
+        t_out += tok_out or 0
+        t_ms += dur or 0.0
+        t_cost += cost
+
+    return {
+        "days": days,
+        "rows": out_rows,
+        "totals": {
+            "calls": t_calls,
+            "tokens_in": t_in,
+            "tokens_out": t_out,
+            "duration_ms": round(t_ms, 1),
+            "estimated_cost": round(t_cost, 6),
+        },
+    }
 
 
 class TraceCallbackHandler(BaseCallbackHandler):
@@ -201,6 +575,19 @@ class TraceCallbackHandler(BaseCallbackHandler):
     用法: graph.astream_events(..., config={"callbacks": [handler]})
     只记录真实图节点 (metadata.langgraph_node 存在) 的链路,
     LLM/tool 的 parent 链自然归属到所在节点。
+
+    ⭐⭐ 2026-10-21: 本 handler **不再写 llm span** —— LLM span 由
+    utils/llm.py::chat_invoke (业务调用的唯一出口) 写。
+    理由 (两条, 都是实测出来的):
+      1. **覆盖不可靠**: 生产库 (C:/vrstaff-data/sqlite/conversations.db) 里
+         691 个 node span 配 **1** 个真实 llm span —— 同期有 253 次
+         intent_recognition 节点执行, 每次都含一次 LLM 调用。也就是说
+         on_chat_model_start/end 对"图节点内部直接调用的 llm.invoke()"
+         基本不触发 (回调上下文没下沉到那一层)。
+      2. **双写会重复计数**: 如果 handler 与 chat_invoke 都写, 同一个
+         LLM 调用会有两行 → token 翻倍、耗时翻倍, 大盘数字直接失真。
+    所以这里的分工是: **handler 管节点与工具, chat_invoke 管 LLM**。
+    handler 仍然接收 LLM 回调 (忽略即可), 以免上游移除这些事件导致报错。
     """
 
     def __init__(self, thread_id: str = "", run_id: str | None = None,
@@ -223,18 +610,75 @@ class TraceCallbackHandler(BaseCallbackHandler):
     def on_chain_error(self, error, *, run_id, parent_run_id=None, **kwargs):
         self._close(run_id, "error")
 
-    # ---- LLM (token 用量) ----
+    # ---- LLM span ----
+    # ⭐⭐ 根因 (2026-10-21, 探针 scripts/dev/probe_llm_span_coverage.py 实测):
+    #   langchain-core 1.6 把 LLM 调用的**结束**事件派发到 `on_llm_end`,
+    #   而 `on_chat_model_end` 只在**开始**时还会被调用 (已废弃)。
+    #   此前本类只实现了 on_chat_model_end → `on_llm_end` 无实现 →
+    #   `self._open[run_id]` 永不弹出 → **一条 llm span 都不写**。
+    #   生产库实测: 691 个 node span 配 1 个真实 llm span。
+    #   修法: 新旧两套钩子都实现, 由 _open 的 pop 语义保证只写一行。
+    #
+    # ⚠️ 与 chat_invoke 的分工见 suppress_callback_llm_span 的注释:
+    #   chat_invoke 亲自写的调用, 这里被 contextvar 抑制 → 不会双写。
+
     def on_chat_model_start(self, serialized, messages, *, run_id,
                             parent_run_id=None, metadata=None, name=None, **kwargs):
+        self._open_llm(run_id, name)
+
+    def on_llm_start(self, serialized, messages, *, run_id,
+                     parent_run_id=None, metadata=None, name=None, **kwargs):
+        self._open_llm(run_id, name)
+
+    def _open_llm(self, run_id: Any, name: str | None):
+        if _LLM_SPAN_SUPPRESSED.get():
+            return
+        # on_chat_model_start 与 on_llm_start 可能都触发 → 已存在就不覆盖,
+        # 否则 t0 会被后一个覆盖, 耗时算短了。
+        if run_id in self._open:
+            return
         self._open[run_id] = ("llm", name or "chat_model", time.time())
 
     def on_chat_model_end(self, response, *, run_id, parent_run_id=None, **kwargs):
+        self._close_llm(run_id, response)
+
+    def on_llm_end(self, response, *, run_id, parent_run_id=None, **kwargs):
+        self._close_llm(run_id, response)
+
+    def on_chat_model_error(self, error, *, run_id, parent_run_id=None, **kwargs):
+        self._close(run_id, "error")
+
+    def on_llm_error(self, error, *, run_id, parent_run_id=None, **kwargs):
+        self._close(run_id, "error")
+
+    def _close_llm(self, run_id: Any, response: Any):
+        # ⭐ 先弹栈, 再决定写不写。必须弹: 不弹会让 _open 无限增长,
+        #   而 _open 是按 run_id 索引的, 泄漏的条目永远等不到配对的 end。
+        opened = self._open.pop(run_id, None)
+        if not opened:
+            return
+        # ⚠️ 已被 chat_invoke 计量过的响应 → 不再写第二行。
+        #   (套壳场景: 外层模型的回调事件在 _generate 之外发生, 抑制不到)
+        if is_metered(response):
+            return
+        kind, name, t0 = opened
         tokens_in = tokens_out = None
+        token_source = TOKEN_SOURCE_UNKNOWN
         char_out = 0
         try:
             usage = (getattr(response, "llm_output", None) or {}).get("token_usage") or {}
             tokens_in = usage.get("prompt_tokens")
             tokens_out = usage.get("completion_tokens")
+            if tokens_in is not None or tokens_out is not None:
+                token_source = TOKEN_SOURCE_USAGE
+        except Exception:
+            pass
+        try:
+            um = getattr(response, "usage_metadata", None) or {}
+            if tokens_in is None and um.get("input_tokens") is not None:
+                tokens_in = um.get("input_tokens")
+                tokens_out = um.get("output_tokens")
+                token_source = TOKEN_SOURCE_USAGE
         except Exception:
             pass
         try:
@@ -243,11 +687,24 @@ class TraceCallbackHandler(BaseCallbackHandler):
                     char_out += len(getattr(g, "text", "") or "")
         except Exception:
             pass
-        self._close(run_id, "ok", tokens_in=tokens_in, tokens_out=tokens_out,
-                    meta={"char_out": char_out})
-
-    def on_chat_model_error(self, error, *, run_id, parent_run_id=None, **kwargs):
-        self._close(run_id, "error")
+        # ⭐ 结构化输出(function_calling)时正文是空串, 真正的输出在
+        #   tool_calls 的参数里 —— 不算它, tokens_out 会被估成 0,
+        #   成本账目直接失真(结构化调用是最贵的一类调用)。
+        try:
+            for tc in (getattr(response, "tool_calls", None) or []):
+                args = getattr(tc, "args", None)
+                if args is not None:
+                    char_out += len(str(args))
+        except Exception:
+            pass
+        if tokens_in is None and tokens_out is None and char_out:
+            # 回调这条路拿不到 usage 时也写估算值, 并标注口径 ——
+            # 绝不写 NULL/0 冒充精确值 (那正是大盘 token 恒为 0 的成因)。
+            tokens_out = estimate_tokens("x" * char_out)
+            token_source = TOKEN_SOURCE_ESTIMATE
+        self._write_span(run_id, "ok", kind=kind, name=name, t0=t0,
+                         tokens_in=tokens_in, tokens_out=tokens_out,
+                         meta={"char_out": char_out}, token_source=token_source)
 
     # ---- tool ----
     def on_tool_start(self, serialized, input_str, *, run_id, parent_run_id=None,
@@ -261,26 +718,51 @@ class TraceCallbackHandler(BaseCallbackHandler):
         self._close(run_id, "error")
 
     # ---- 内部 ----
-    def _close(self, run_id, status, tokens_in=None, tokens_out=None, meta=None):
+    def _close(self, run_id, status, tokens_in=None, tokens_out=None, meta=None,
+               token_source: str = TOKEN_SOURCE_UNKNOWN):
         opened = self._open.pop(run_id, None)
         if not opened:
             return
         kind, name, t0 = opened
+        self._write_span(
+            run_id, status,
+            kind=kind, name=name, t0=t0,
+            tokens_in=tokens_in, tokens_out=tokens_out, meta=meta,
+            token_source=token_source,
+        )
+
+    def _write_span(self, run_id, status, *, kind=None, name=None, t0=None,
+                    tokens_in=None, tokens_out=None, meta=None,
+                    token_source: str = TOKEN_SOURCE_UNKNOWN):
+        """写一行 span (不负责弹栈 —— 弹栈由调用方决定)。"""
+        if kind is None or name is None:
+            opened = self._open.get(run_id)
+            if not opened:
+                return
+            kind, name, t0 = opened
         record_span(
             run_id=self.run_id,
             thread_id=self.thread_id,
             kind=kind,
             name=name,
-            duration_ms=(time.time() - t0) * 1000,
+            duration_ms=(time.time() - (t0 or time.time())) * 1000,
             status=status,
             tokens_in=tokens_in,
             tokens_out=tokens_out,
             meta=meta,
             db_path=self._db_path,
+            token_source=token_source,
         )
 
 
 if __name__ == "__main__":
+    import sys
+
+    if len(sys.argv) > 2 and sys.argv[1] == "--estimate":
+        text = " ".join(sys.argv[2:])
+        print(f"估算 token 数: {estimate_tokens(text)}  (口径: 粗估, 非端点精确值)")
+        sys.exit(0)
+
     _ensure_table()
     print("agent_traces 表就绪:", settings.SQLITE_PATH)
     print("近 30 天聚合:", aggregate_traces())

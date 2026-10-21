@@ -10,7 +10,12 @@
 """
 
 import asyncio
+import hashlib
+import json
+import threading
+import time
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -57,13 +62,31 @@ async def _search_stdio(query: str, config: dict) -> list[dict]:
         env=config.get('env'),
     )
 
-    async with stdio_client(params) as (read, write):
-        async with ClientSession(read, write) as session:
-            await session.initialize()
-            tool_name = config.get('tool_name', 'search')
-            tool_args = config.get('tool_args') or {'query': query}
-            result = await session.call_tool(tool_name, tool_args)
-            return _parse_mcp_result(result)
+    try:
+        async with stdio_client(params) as (read, write):
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                tool_name = config.get('tool_name', 'search')
+                tool_args = config.get('tool_args') or {'query': query}
+                result = await session.call_tool(tool_name, tool_args)
+                # ⚠️⭐ 失败标志必须在这里查(与 call_mcp_tool / SSE 路径同款)。
+                #   MCP 的"工具执行失败"**不是**异常, 而是 is_error/isError 标志的
+                #   正常返回 —— 不查就等于把失败当成功返回。
+                #   本次实测: 内置 demo server 根本没有 search 工具, server 返回
+                #   is_error("Unknown tool: search"), 而这条路径**原样当成 1 条
+                #   检索结果**返回 → 拓展页「测试」显示"成功, 1 条结果", 真相是失败;
+                #   更糟的是它进了第五路召回的 RRF 融合, 把一句错误文本当知识喂给 LLM。
+                #   查不到就抛, 让调用方按"该源失败"降级(第五路有 per-source 异常兜底)。
+                _raise_if_tool_failed(result, tool_name)
+                return _parse_mcp_result(result)
+    except ExceptionGroup as eg:
+        # ⚠️ MCP SDK 的 stdio_client 把整段会话包在 TaskGroup 里, 于是**任何**
+        #   异常(含上面那句"工具执行失败")在离开 async with 时都会被重包成
+        #   ExceptionGroup —— 上层看到的 str(exc) 是
+        #   "unhandled errors in a TaskGroup (1 sub-exception)", 真因在叶子上。
+        #   第五路召回的告警与审计表的 error 字段都会写这串天书, 排障时
+        #   既看不出"是工具失败"也看不出"是 server 没起来"。这里摊平一次。
+        _reraise_flattened(eg)
 
 
 async def _search_sse(query: str, config: dict) -> list[dict]:
@@ -133,6 +156,187 @@ def _parse_mcp_result(result: Any) -> list[dict]:
                 'score': 1.0,
             })
     return out
+
+
+def _raise_if_tool_failed(result: Any, tool_name: str) -> None:
+    """MCP 工具执行失败 → 抛异常(不返回"假结果")。
+
+    ⭐ MCP 协议的"工具执行失败"**不是** JSON-RPC error, 也不是 Python 异常,
+      而是 result 上的 isError(1.x) / is_error(2.x) 标志的**正常返回**。
+      不显式检查的后果有两层:
+        - 动作路径: ActionBus 把失败记成 EXECUTED —— 审计说工单建了, 实际没建;
+        - 检索路径: 失败文本被当成一条检索结果, 进 RRF 融合后当知识喂给 LLM。
+
+    ⚠️ 字段名跨版本不同(1.x=isError, 2.x=is_error), **两个都要查** ——
+      只查一个会在另一个版本上静默漏判。
+    ⚠️ 失败判定必须在任何"渲染/解析成成功结果"**之前**做: 先解析再判断,
+      失败内容已经被当成正常内容处理过了。
+    """
+    if getattr(result, "is_error", None) or getattr(result, "isError", None):
+        # ⚠️ 只取**正文**, 不带 _parse_mcp_result 合成出来的 "Result 1" 标题 ——
+        #   那是给检索结果用的占位标题, 混进错误文案就成了噪声
+        #   ("MCP 工具 search 执行失败: Result 1\nUnknown tool: search")。
+        #   错误文案要能直接读: "Unknown tool: search"。
+        texts = [
+            (item.get("content") or "").strip()
+            for item in _parse_mcp_result(result)
+        ]
+        texts = [t for t in texts if t]
+        detail = " / ".join(texts) or "(工具无返回内容)"
+        raise RuntimeError(f"MCP 工具 {tool_name} 执行失败: {detail}")
+
+
+# ============================================================
+# ⭐ 能力探测: 这个 MCP server 到底是不是"检索源"?
+# ============================================================
+#
+# 背景 (2026-10-20 浏览器级回归实测):
+#   第五路召回 (扩展源) 每次检索都会给**每个** MCP server 调一次
+#   `search` 工具。而内置的 6 个业务型 server (hr/finance/sales/ops/
+#   workspace/shell) 根本没有 `search` 这个工具 —— 它们提供的是
+#   `query_employee_profile` / `submit_reimbursement` / `bash` 这类
+#   **行动**工具。实测每次检索白跑 6 个子进程(每个 ~1.2s, 合计 ~7s),
+#   成功率恒 0, 而且每次都返回 "Unknown tool: search"。
+#
+# ⭐ 关键的成本认知 (实测, 别猜):
+#   tools/list ≈ 1.2s/server, 直接调不存在的工具 ≈ 1.2s/server ——
+#   **两者几乎一样**。也就是说成本全在"**拉起子进程**"这一层, 不在
+#   失败的工具调用上。所以"在同一个 session 里先 list 再 call"**省不了时间**,
+#   只有**缓存**能省 —— 于是工具列表必须缓存, 且要被"注册中心发现"与
+#   "第五路能力探测"**共享同一份**。
+#
+# 判据必须是**通用**的: 将来新加一个 server 不该改代码。
+
+#: 工具名/描述里出现这些词 → 语义上"像检索"
+_RETRIEVAL_NAME_HINTS = (
+    "search", "query", "retrieve", "lookup", "find", "grep",
+    "搜索", "检索", "查询", "查找",
+)
+
+#: 入参里出现这些名字的形参 → 它接受一段**自由文本**查询
+_QUERY_PARAM_HINTS = (
+    "query", "q", "keyword", "keywords", "text", "question", "search",
+    "搜索词", "关键词", "查询",
+)
+
+
+def _looks_like_retrieval(name: str, description: str) -> bool:
+    """工具名/描述带不带检索语义。"""
+    text = f"{name or ''} {description or ''}".lower()
+    return any(hint in text for hint in _RETRIEVAL_NAME_HINTS)
+
+
+def _has_text_query_param(schema: dict) -> bool:
+    """入参里有没有一个**自由文本查询**参数。"""
+    props = (schema or {}).get("properties") or {}
+    if not isinstance(props, dict):
+        return False
+    for pname in props:
+        low = str(pname).lower()
+        if any(hint == low or hint in low for hint in _QUERY_PARAM_HINTS):
+            return True
+    return False
+
+
+def is_retrieval_tool(descriptor: dict) -> bool:
+    """这个工具能不能当"检索源"用?
+
+    判据两条, **缺一不可**:
+
+    1. 名字/描述带检索语义 (search / query / retrieve / lookup / find /
+       grep / 搜索 / 检索 / 查询 / 查找)
+    2. 入参里有一个**自由文本查询参数** (query / q / keyword / text /
+       question / 搜索词 …) —— 因为第五路永远是用
+       ``{"query": <用户问题>}`` 去调的。
+
+    ⭐ 为什么第 2 条不能省: 只看名字会把 ``query_employee_profile(name)`` /
+       ``query_kpi(month, metric)`` 这类**业务参数化查询**误判成检索工具 ——
+       它们名字里带 query, 但要的是一个姓名/月份, 不是一段自然语言问题。
+       调过去必然参数不匹配, 于是"能力探测"反而制造了新的失败。
+       (实测 6 个内置 server 全部带 query 字样, 却没有一个是检索源。)
+    """
+    if not _looks_like_retrieval(
+        descriptor.get("name", ""), descriptor.get("description", "")
+    ):
+        return False
+    return _has_text_query_param(descriptor.get("input_schema") or {})
+
+
+def pick_retrieval_tool(descriptors: list[dict]) -> str | None:
+    """从 server 暴露的工具里挑出**检索工具**; 没有就返回 None(= 它不是检索源)。
+
+    ⭐ 这里只管**自动识别**。"操作者显式配了 tool_name" 那条路不走这里 ——
+      显式配置是**声明**, 它的对错该由真正的调用去报(服务器会回
+      "Unknown tool: xxx"), 而不是在这里被悄悄降级成"不是检索源" ——
+      那会把配置错误藏起来, 操作者只会看到"搜不到"。
+      (策略层在 `app/api/extensions._resolve_retrieval_tool`。)
+    """
+    for d in descriptors or []:
+        if is_retrieval_tool(d):
+            return d.get("name", "")
+    return None
+
+
+# ============================================================
+# 工具列表缓存 (tools/list 会拉起子进程, 必须缓存)
+# ============================================================
+
+_TOOL_LIST_CACHE: dict[str, tuple[float, list[dict]]] = {}
+_TOOL_LIST_CACHE_LOCK = threading.Lock()
+
+
+def _tool_list_cache_key(config: dict) -> str:
+    """缓存键 = **连接参数**的指纹。
+
+    只用连接参数(不把 risk/employee_id 之类算进去): 工具列表只取决于
+    "连到哪个 server", 与"这条扩展源绑给谁、风险档多少"无关。
+    """
+    payload = json.dumps(
+        {
+            "transport": (config or {}).get("transport", "stdio"),
+            "command": (config or {}).get("command"),
+            "args": (config or {}).get("args") or [],
+            "url": (config or {}).get("url"),
+        },
+        sort_keys=True,
+        ensure_ascii=False,
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def clear_tool_list_cache() -> None:
+    """清空工具列表缓存(测试隔离 / 配置变更后显式失效)。"""
+    with _TOOL_LIST_CACHE_LOCK:
+        _TOOL_LIST_CACHE.clear()
+
+
+async def list_mcp_tools_cached(config: dict, ttl: float | None = None) -> list[dict]:
+    """带缓存的 tools/list。
+
+    ⚠️ 为什么必须有缓存: 能力探测本身就要 tools/list, 而 stdio 的
+      tools/list 会**拉起一个子进程**(实测 ~1.2s/server)。不缓存的话
+      "探测"和"直接调"花的时间一样多 —— 探测就没有意义了(实测数据:
+      两者都是 ~1.2s)。
+
+    缓存由"注册中心发现"(:func:`mcp_tools_to_langchain`)与"第五路能力探测"
+    **共享** —— 一次发现, 两处用, 于是每轮对话的 6 次子进程拉起也一并省掉。
+
+    拓展页的「测试」按钮走 :func:`probe_mcp_server` 的**不缓存**路径 ——
+    用户点它就是要看此刻的真实状态, 不能拿 5 分钟前的缓存糊弄。
+    """
+    if ttl is None:
+        from app.config import settings
+        ttl = float(settings.MCP_TOOL_DISCOVERY_TTL)
+    key = _tool_list_cache_key(config)
+    now = time.monotonic()
+    with _TOOL_LIST_CACHE_LOCK:
+        hit = _TOOL_LIST_CACHE.get(key)
+        if hit is not None and (now - hit[0]) < ttl:
+            return hit[1]
+    descriptors = await list_mcp_tools(config)
+    with _TOOL_LIST_CACHE_LOCK:
+        _TOOL_LIST_CACHE[key] = (time.monotonic(), descriptors)
+    return descriptors
 
 
 def _parse_content_list(contents: list) -> list[dict]:
@@ -323,9 +527,101 @@ async def list_mcp_tools(config: dict) -> list[dict]:
             ]
 
 
+def _leaf_exceptions(exc: BaseException) -> list[BaseException]:
+    """摊平 ExceptionGroup, 返回叶子异常列表(按出现顺序, 不去重)。"""
+    if isinstance(exc, BaseExceptionGroup):
+        out: list[BaseException] = []
+        for sub in exc.exceptions:
+            out.extend(_leaf_exceptions(sub))
+        return out
+    return [exc]
+
+
+def _describe_error(exc: BaseException) -> str:
+    """把异常摊平成**人话**: ExceptionGroup 取叶子, 其余取类型+消息。
+
+    ⭐ 为什么需要: MCP SDK 的 stdio_client 把子进程启动/通信失败包成
+    ExceptionGroup(ExceptionGroup(MCPError: Connection closed))。直接 str(exc)
+    出来的是 "unhandled errors in a TaskGroup (1 sub-exception)" ——
+    用户在拓展页看到这句, 既不知道是路径错了还是 server 崩了, 也没法处置。
+    真因永远在叶子上, 所以取叶子。
+    """
+    leaves = _leaf_exceptions(exc)
+    uniq = list(dict.fromkeys(f"{type(e).__name__}: {e}" for e in leaves))
+    return "; ".join(uniq)
+
+
+def _reraise_flattened(exc: BaseException) -> None:
+    """把 TaskGroup 包装的异常按"人话"重新抛出。
+
+    - 只有一个叶子 → **原样抛那个叶子**: 它已经带着
+      "MCP 工具 X 执行失败: <真因>"这种成型文案, 再包一层只会变成
+      "RuntimeError: RuntimeError: ..."(双重前缀, 更难读)。
+    - 多个叶子 → 合成一条 RuntimeError(各叶子的类型+消息)。
+    """
+    leaves = _leaf_exceptions(exc)
+    if len(leaves) == 1:
+        raise leaves[0] from exc
+    raise RuntimeError(_describe_error(exc)) from exc
+
+
+def _stdio_script_missing(config: dict) -> str | None:
+    """stdio 模式: 脚本文件不存在时给出**具体**原因, 而不是"Connection closed"。
+
+    返回缺失的路径, 存在(或不是脚本路径)时返回 None。
+    ⚠️ 只在 args[0] 明确是 .py/.js 这类脚本文件时判断 ——
+       裸命令(如 "npx")没有可校验的路径, 不能瞎猜。
+    """
+    if config.get("transport", "stdio") != "stdio":
+        return None
+    args = config.get("args") or []
+    if not args:
+        return None
+    first = str(args[0])
+    if not first.lower().endswith((".py", ".js", ".mjs", ".cjs")):
+        return None
+    if Path(first).exists():
+        return None
+    return first
+
+
+async def probe_mcp_server(config: dict) -> dict:
+    """MCP server 探活: 只发 tools/list, **不发任何副作用**。
+
+    ⭐ 为什么探活要走 tools/list 而不是"调一个工具试试":
+      拓展页的「测试」按钮如果真去调工具, 调到的可能是 `submit_reimbursement`
+      这种**会写业务数据**的工具 —— 一个"看看这个源通不通"的动作,
+      绝不能有副作用。tools/list 是协议自带的只读枚举, 正好够回答
+      "这个 server 活着吗? 它到底提供哪些工具?"。
+
+    返回: {"ok": bool, "tools": [name, ...], "error": str | None}
+      - ok=False 时 error 是**人话**(含异常类型), 不是空串 ——
+        拓展页要把它显示出来, 空串等于没探。
+    """
+    missing = _stdio_script_missing(config)
+    if missing:
+        return {
+            "ok": False,
+            "tools": [],
+            "error": f"脚本不存在: {missing}",
+        }
+    try:
+        descriptors = await list_mcp_tools(config)
+    except Exception as exc:  # noqa: BLE001 - 探活失败是结论, 不是异常
+        return {
+            "ok": False,
+            "tools": [],
+            "error": _describe_error(exc),
+        }
+    return {
+        "ok": True,
+        "tools": [d.get("name", "") for d in descriptors],
+        "error": None,
+    }
+
+
 def _tool_input_schema(tool: Any) -> dict:
     """读工具的 input schema, 兼容 mcp 1.x / 2.x 的字段名差异。
-
     ⚠️ 这里曾硬读 `tool.inputSchema`(1.x 字段名), 而环境里装的是 mcp 2.2.0,
     字段已改名为 `input_schema` → **抛 AttributeError**。
     而 list_mcp_tools 的调用方把异常 `except: return []` 掉了, 于是:
@@ -388,22 +684,33 @@ async def call_mcp_tool(config: dict, tool_name: str, tool_args: dict) -> list[d
         args=config.get('args', []),
         env=config.get('env'),
     )
-    async with stdio_client(params) as (read, write):
-        async with ClientSession(read, write) as session:
-            await session.initialize()
-            result = await session.call_tool(tool_name, tool_args)
-            # ⭐ MCP 的"工具执行失败"**不是**异常, 而是 isError 标志的正常返回。
-            #   不显式检查的话, ActionBus 会把失败当成功记成 EXECUTED ——
-            #   审计里显示工单已建, 实际没建。这与"工具内部 except 掉异常"是
-            #   同一类谎报的两个面: 一个把异常吞成文本, 一个把失败吞成成功。
-            #   唯一可靠的判据就是协议自带的错误标志。
-            #   ⚠️ 字段名跨版本不同: mcp 1.x 是 isError, 2.x 的 pydantic 模型
-            #   是 is_error。只查一个会在另一个版本上静默漏判 —— 那正是这里
-            #   第一次写成 isError 时的后果(6 条测试里唯一那条红的根因)。
-            if getattr(result, "is_error", None) or getattr(result, "isError", None):
-                detail = _format_tool_result(_parse_mcp_result(result))
-                raise RuntimeError(f"MCP 工具 {tool_name} 执行失败: {detail}")
-            return _parse_mcp_result(result)
+    try:
+        async with stdio_client(params) as (read, write):
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                result = await session.call_tool(tool_name, tool_args)
+                # ⭐ MCP 的"工具执行失败"**不是**异常, 而是 isError 标志的正常返回。
+                #   不显式检查的话, ActionBus 会把失败当成功记成 EXECUTED ——
+                #   审计里显示工单已建, 实际没建。这与"工具内部 except 掉异常"是
+                #   同一类谎报的两个面: 一个把异常吞成文本, 一个把失败吞成成功。
+                #   唯一可靠的判据就是协议自带的错误标志。
+                #   ⚠️ 字段名跨版本不同: mcp 1.x 是 isError, 2.x 的 pydantic 模型
+                #   是 is_error。只查一个会在另一个版本上静默漏判 —— 那正是这里
+                #   第一次写成 isError 时的后果(6 条测试里唯一那条红的根因)。
+                #   ⚠️ 判定收敛到 _raise_if_tool_failed: 检索路径与动作路径必须
+                #   **同一份**语义 —— 两处各写一遍, 迟早有一处漏改(本次实测: 检索
+                #   路径就漏了, 于是失败被当成"1 条成功结果")。
+                _raise_if_tool_failed(result, tool_name)
+                return _parse_mcp_result(result)
+    except ExceptionGroup as eg:
+        # ⚠️ 同 _search_stdio: SDK 把会话包在 TaskGroup 里, 异常会被重包成
+        #   ExceptionGroup, 审计表的 error 字段会存成
+        #   "unhandled errors in a TaskGroup (1 sub-exception)" —— 事后复盘的人
+        #   既看不出是工具失败还是 server 没起来, 也没法判断该不该重试。
+        #   ⚠️ 这里**不**改写已成型的错误语义: 上面 SSE 分支的
+        #   action_timeout_error("可能已生效 / 勿重试") 不走这里(那是 httpx 超时,
+        #   不是 TaskGroup 包装), 不会被摊平掉警告。
+        _reraise_flattened(eg)
 
 
 def _schema_to_args_model(tool_name: str, schema: dict) -> type[BaseModel]:
@@ -478,7 +785,10 @@ def mcp_tools_to_langchain(config: dict, server_label: str = "mcp") -> list:
         否则这个动作在 task_actions 里没有归属, 事后查不出是谁干的。
     """
     try:
-        descriptors = asyncio.run(list_mcp_tools(config))
+        # ⭐ 用**带缓存**的发现: tools/list 会拉起子进程(实测 ~1.2s/server),
+        #   6 个内置 server ≈ 7s/次。注册中心每轮对话都要发现一次, 而
+        #   第五路的能力探测也要发现 —— 共用同一份缓存, 一次发现两处用。
+        descriptors = asyncio.run(list_mcp_tools_cached(config))
     except Exception:
         return []
 

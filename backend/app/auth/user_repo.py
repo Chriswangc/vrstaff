@@ -45,6 +45,52 @@ def _ensure_users_table():
         conn.close()
 
 
+# ⚠️⭐ user_roles 的**全仓唯一定义**。api/admin.py 也建这张表, 但它必须
+#   import 这个常量/函数, 不得自己再写一份 —— 见 _ensure_user_roles_table。
+_USER_ROLES_SCHEMA = """
+CREATE TABLE IF NOT EXISTS user_roles (
+    user_id TEXT NOT NULL,
+    role_id TEXT NOT NULL,
+    PRIMARY KEY (user_id, role_id)
+)
+"""
+
+
+def _ensure_user_roles_table(conn: sqlite3.Connection | None = None) -> None:
+    """幂等建 user_roles 表。传入 conn 可复用调用方已打开的连接。
+
+    ⚠️⭐ 为什么必须收敛到一处（2026-10-17 修的真实隐患）:
+
+      这里曾有两份 `user_roles` 的 DDL, api/admin.py 里还有第三份,
+      而 `get_user_roles` 那份**漏了 NOT NULL**:
+          user_repo.py:88   user_id TEXT NOT NULL, role_id TEXT NOT NULL
+          user_repo.py:160  user_id TEXT,         role_id TEXT      ← 弱
+          admin.py:67       user_id TEXT NOT NULL, role_id TEXT NOT NULL
+
+      麻烦不在于三份文本不同, 而在于 **`CREATE TABLE IF NOT EXISTS`
+      遇到已存在的表是静默 no-op** —— 谁先跑谁定 schema。于是同一个
+      "全新库", 首次请求打到登录接口还是打到管理接口, 拿到的
+      user_roles 列约束**可能不同**, 而两种都能正常跑。
+
+      这类缺陷不报错、不崩、行为差异小, 极难在测试里被发现 ——
+      但它和"类型对不齐"是同一族病: 系统安静地停在某个**没人选择过**的
+      状态上。
+
+      项目在角色名 / 意图名 / 端口号上都守住了"单一真相源", DDL 之前
+      漏在了同一标准之外。守卫见 tests/test_ddl_single_source_guard.py。
+    """
+    if conn is not None:
+        conn.executescript(_USER_ROLES_SCHEMA)
+        conn.commit()
+        return
+    own = sqlite3.connect(config.settings.SQLITE_PATH)
+    try:
+        own.executescript(_USER_ROLES_SCHEMA)
+        own.commit()
+    finally:
+        own.close()
+
+
 def _now() -> str:
     from datetime import datetime
     return datetime.now(UTC).isoformat()
@@ -83,15 +129,9 @@ def create_user(
         )
         # 写入用户-角色关联（user_roles 表如果存在则写入，否则跳过）
         if role_ids:
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS user_roles (
-                    user_id TEXT NOT NULL,
-                    role_id TEXT NOT NULL,
-                    PRIMARY KEY (user_id, role_id)
-                )
-                """
-            )
+            # ⚠️ DDL 收敛: 复用 _ensure_user_roles_table, 不再就地写一份。
+            #   传入当前 conn, 不额外开连接（否则事务边界会被切断）。
+            _ensure_user_roles_table(conn)
             for rid in role_ids:
                 conn.execute(
                     "INSERT OR IGNORE INTO user_roles (user_id, role_id) VALUES (?, ?)",
@@ -156,9 +196,10 @@ def get_user_roles(user_id: str) -> list[str]:
     _ensure_users_table()
     conn = sqlite3.connect(config.settings.SQLITE_PATH)
     try:
-        conn.execute(
-            "CREATE TABLE IF NOT EXISTS user_roles (user_id TEXT, role_id TEXT, PRIMARY KEY (user_id, role_id))"
-        )
+        # ⚠️ 这里曾就地写第三份 DDL 且**漏了 NOT NULL**。静默 no-op 之下,
+        #   全新库的最终约束取决于哪段代码先跑 —— 详见
+        #   _ensure_user_roles_table 的 docstring。
+        _ensure_user_roles_table(conn)
         rows = conn.execute(
             "SELECT role_id FROM user_roles WHERE user_id = ?", (user_id,)
         ).fetchall()

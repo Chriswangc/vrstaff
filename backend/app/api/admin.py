@@ -40,12 +40,42 @@ def _conn():
     return sqlite3.connect(config.settings.SQLITE_PATH)
 
 
+def _user_exists(c: sqlite3.Connection, user_id: str) -> bool:
+    """用户是否存在.
+
+    用于"操作一个不存在的用户时不要谎报成功": 原本三个端点
+    (改/禁用/重置密码) 对不存在的 user_id 一律回 ok, 界面就会弹
+    「已更新」/「已禁用」/「密码已重置」—— 而库里根本没这条记录。
+    """
+    row = c.execute("SELECT 1 FROM users WHERE id = ?", (user_id,)).fetchone()
+    return row is not None
+
+
+def _team_exists(c: sqlite3.Connection, team_id: str) -> bool:
+    """团队是否存在.
+
+    ⭐ `users.team_id` 是个**外键语义**的字段, 但库里没有真的建外键约束
+      (SQLite 建了也没人开 PRAGMA foreign_keys)。没有约束 + 没有校验,
+      就能写进一个不存在的 team_id —— 于是**悬空引用**成立:
+      用户编辑弹窗的团队选择器会显示一个裸 id, 保存时还把它原样写回。
+
+    所以凡是**写** team_id 的地方, 都要先用它确认目标存在。
+    """
+    row = c.execute("SELECT 1 FROM teams WHERE id = ?", (team_id,)).fetchone()
+    return row is not None
+
+
 def _ensure_tables():
     """幂等建表 + seed 系统角色/权限/团队 (幂等 INSERT OR IGNORE)."""
-    from app.auth.user_repo import _ensure_users_table
+    from app.auth.user_repo import _ensure_user_roles_table, _ensure_users_table
     _ensure_users_table()
     c = _conn()
     try:
+        # ⚠️ user_roles **不在**这个 script 里: 它的唯一定义在
+        #   auth/user_repo.py::_USER_ROLES_SCHEMA。这里曾有第三份副本,
+        #   而 CREATE TABLE IF NOT EXISTS 是静默 no-op —— 三份定义并存时,
+        #   全新库的列约束由"哪段先跑"决定, 而不是由意图决定。
+        #   细节见 _ensure_user_roles_table 的 docstring。
         c.executescript("""
         CREATE TABLE IF NOT EXISTS teams (
             id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL,
@@ -64,11 +94,9 @@ def _ensure_tables():
             role_id TEXT NOT NULL, permission_id TEXT NOT NULL,
             PRIMARY KEY (role_id, permission_id)
         );
-        CREATE TABLE IF NOT EXISTS user_roles (
-            user_id TEXT NOT NULL, role_id TEXT NOT NULL,
-            PRIMARY KEY (user_id, role_id)
-        );
         """)
+        # 建 RBAC 表用的是同一个连接 c —— 复用连接, 不切断事务边界
+        _ensure_user_roles_table(c)
         # Seed 默认团队
         c.execute(
             "INSERT OR IGNORE INTO teams (id, name, description, created_at) VALUES (?, ?, ?, ?)",
@@ -152,6 +180,12 @@ class UpdateUserRequest(BaseModel):
     role_ids: list[str] | None = None
     team_id: str | None = None
     status: str | None = None
+
+    # ⚠️ 字段语义 (2026-10-20 修, 见 update_user 的 docstring):
+    #   "缺席" 与 "显式 null" 必须可区分, 否则清空操作会被静默吞掉。
+    #   Pydantic v2 的 model_fields_set 只含**客户端实际发来**的字段名,
+    #   显式 null 的字段也在里面 → 用它区分"没传"与"传了 null"。
+    #   (FastAPI 构造 body model 时保留该语义, 已实测验证)
 
 
 class UserOut(BaseModel):
@@ -283,6 +317,10 @@ def create_user(
     initial_pwd = _gen_password()
     c = _conn()
     try:
+        # ⚠️ 写 team_id 前必须确认目标团队存在 (悬空引用防线)。
+        #   与 update_user 同一道校验 —— 只堵更新不堵创建, 悬空引用照样能建出来。
+        if req.team_id is not None and not _team_exists(c, req.team_id):
+            raise HTTPException(status_code=400, detail="Team not found")
         try:
             c.execute(
                 "INSERT INTO users (id, username, password_hash, must_change_password, "
@@ -310,20 +348,46 @@ def update_user(
     req: UpdateUserRequest,
     _: UserContext = Depends(require_permission("user:manage")),
 ):
+    """改用户的角色 / 团队 / 状态.
+
+    ⭐ 字段语义 —— "缺席" vs "显式 null" 必须可区分 (2026-10-20 修):
+        body 里 **不出现** team_id  → 客户端没打算改团队 → 团队保持原样
+        body 里 **出现** team_id:null → 客户端明确要清空 → 团队被清掉
+
+        原实现是 ``if req.team_id is not None:``, 而 Python 的 None 同时代表
+        "没传"和"传了null" → **清空团队被静默吞掉**: 界面弹「已更新」,
+        团队纹丝不动。改用 Pydantic 的 ``model_fields_set``(只含客户端实际
+        发来的字段名)把两者分开。
+
+        role_ids 不受影响: 它一直用 ``[]`` 表示清空(``[] is not None`` 成立),
+        语义仍然保留 —— 缺席/显式null 都按"不改"处理。
+    """
     _ensure_tables()
     c = _conn()
     try:
-        if req.status is not None:
+        if not _user_exists(c, user_id):
+            raise HTTPException(status_code=404, detail="User not found")
+        sent = req.model_fields_set
+        if "status" in sent and req.status is not None:
             c.execute(
                 "UPDATE users SET status = ?, updated_at = ? WHERE id = ?",
                 (req.status, _now(), user_id),
             )
-        if req.team_id is not None:
+        # ⭐ 判据是"客户端发了这个字段", 不是"这个字段不是 None"
+        if "team_id" in sent:
+            # ⚠️ 写 team_id 前必须确认目标团队存在 (悬空引用防线)。
+            #   没有真外键约束, 不校验就能写进一个不存在的 team_id →
+            #   编辑弹窗的团队选择器显示裸 id, 保存时还把它原样写回。
+            #   显式 null (清空) 不校验 —— 它是"解除引用", 不指向任何团队。
+            if req.team_id is not None and not _team_exists(c, req.team_id):
+                # 400 而不是 404: 被操作的用户**存在**(路由资源没问题),
+                # 有问题的是**请求体里引用的那个团队**不存在。
+                raise HTTPException(status_code=400, detail="Team not found")
             c.execute(
                 "UPDATE users SET team_id = ?, updated_at = ? WHERE id = ?",
                 (req.team_id, _now(), user_id),
             )
-        if req.role_ids is not None:
+        if "role_ids" in sent and req.role_ids is not None:
             c.execute("DELETE FROM user_roles WHERE user_id = ?", (user_id,))
             for rid in req.role_ids:
                 c.execute(
@@ -345,6 +409,10 @@ def disable_user(
     _ensure_tables()
     c = _conn()
     try:
+        # ⚠️ 对不存在的用户不能回 ok —— 调用方会以为禁用成功了,
+        #   而库里根本没这条记录 (界面就会弹「已禁用」)。
+        if not _user_exists(c, user_id):
+            raise HTTPException(status_code=404, detail="User not found")
         c.execute(
             "UPDATE users SET status = 'disabled', updated_at = ? WHERE id = ?",
             (_now(), user_id),
@@ -360,11 +428,15 @@ def reset_password(
     user_id: str,
     _: UserContext = Depends(require_permission("user:manage")),
 ):
-    from app.auth.password import hash_password as _hp
     _ensure_tables()
-    new_pwd = _gen_password()
+    from app.auth.password import hash_password as _hp
     c = _conn()
     try:
+        # ⚠️ 对不存在的用户不能还给他一个初始密码 —— 那是给幽灵发凭证:
+        #   界面上会弹一个「密码已重置」, 但没有任何账号能对应上这个密码。
+        if not _user_exists(c, user_id):
+            raise HTTPException(status_code=404, detail="User not found")
+        new_pwd = _gen_password()
         c.execute(
             "UPDATE users SET password_hash = ?, must_change_password = 1, "
             "updated_at = ? WHERE id = ?",
@@ -577,10 +649,25 @@ def delete_team(
     team_id: str,
     _: UserContext = Depends(require_permission("team:manage")),
 ):
+    """删团队.
+
+    ⭐ 两条语义 (2026-10-20 补):
+      1. **active 成员挡住删除** —— 团队是活的组织单元, 有人就删不得。
+      2. ⭐ **非 active 成员(已禁用)的 team_id 必须先置空** —— 原实现只挡
+         active 成员, 于是已禁用成员的 team_id 会指向一个**即将被删掉的团队**,
+         变成**悬空引用**: 编辑弹窗的团队选择器显示一个裸 id, 用户保存时还把
+         这个悬空 id 原样写回。于是"团队被删了, 人还挂在不存在的团队上"。
+         删之前先解除引用, 悬空状态就不会产生。
+    """
     _ensure_tables()
     c = _conn()
     try:
-        # 团队下有用户则拒绝
+        # ⚠️ 团队不存在也要回 404 —— 否则"删了一个不存在的团队"与"删成功了"
+        #   在响应上完全一样, 调用方无从分辨。
+        #   (顺序在成员检查之前: "团队不存在" 比 "团队里还有人" 更根本)
+        if not _team_exists(c, team_id):
+            raise HTTPException(status_code=404, detail="Team not found")
+        # 团队下有 active 用户则拒绝
         members = c.execute(
             "SELECT COUNT(*) FROM users WHERE team_id = ? AND status = 'active'",
             (team_id,),
@@ -590,8 +677,14 @@ def delete_team(
                 status_code=409,
                 detail=f"Team has {members} active members, cannot delete",
             )
+        # 先解除已禁用成员的引用, 再删团队 (同一事务, 不会留中间态)
+        detached = c.execute(
+            "UPDATE users SET team_id = NULL, updated_at = ? "
+            "WHERE team_id = ? AND status != 'active'",
+            (_now(), team_id),
+        ).rowcount
         c.execute("DELETE FROM teams WHERE id = ?", (team_id,))
         c.commit()
     finally:
         c.close()
-    return {"ok": True}
+    return {"ok": True, "detached_users": detached}

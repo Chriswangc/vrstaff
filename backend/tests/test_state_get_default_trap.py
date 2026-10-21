@@ -164,15 +164,26 @@ def test_safety_agent_survives_agent_outputs_none():
     )
 
     agent = SafetyComplianceAgent()
-    # 不能抛 TypeError; 应当返回空 answer, 不写 safety_checks
+    # 不能抛 TypeError; 必须回传 safety_checks
     result = agent(state)
 
     assert isinstance(result, dict), f"safety 返回的不是 dict: {type(result)}"
     assert "safety_checks" in result
-    # 既然上游没答案, safety 不应当修改任何东西
-    assert result["safety_checks"] == {}, (
-        f"上游答案为空时, safety 不应写出 safety_checks; "
+    # ⭐ 契约在 E9 (2026-10-21) 之后**变了**, 这里跟着改:
+    #   旧契约是"上游没答案 → safety 整层跳过 → safety_checks 保持空"。
+    #   而那正是 E9 修掉的缺陷 —— 整层跳过意味着这条路径上
+    #   没有免责声明 / 没有脱敏 / 没有降级标记, 而兜底文案照样发给用户,
+    #   于是"安全层是强制收敛红线"这句话在这条路径上是假的。
+    #   新契约: 上游没答案 → 产兜底答案 + 记降级 + **继续走 4 条规则**,
+    #   所以 safety_checks 里带着声明标记, 而不是空的。
+    assert result["safety_checks"].get("disclaimer_added") is True, (
+        f"上游答案为空时, safety 应当产出兜底答案并走完 4 条规则; "
         f"得到 {result['safety_checks']!r}"
+    )
+    # ⭐ 而"上游没答案"这条路径**不能**把"连续未解决"计数清零 ——
+    #   空答案是系统故障(检索全空), 不是"用户的问题解决了"。
+    assert "unresolved_count" not in result, (
+        f"上游没答案时不该结算连续未解决计数; 得到 {result.get('unresolved_count')!r}"
     )
 
 
@@ -278,12 +289,12 @@ def test_extractor_extract_chunks_survives_entities_none():
     """§11.2: extract_from_chunks 在 result['entities']=None 时:
     - 第 150 行 `for ent in result.get('entities', [])` 抛 TypeError
     """
-    from app.ingestion.extractor import _validate as _  # noqa: F401  # 触发 import
-    from app.ingestion.extractor import extract_from_chunks
-
     # extract_from_chunks 内部调 _validate 类似的 None 容错
     # 用空 chunk + patch LLM 返回 None entities
-    from unittest.mock import patch, MagicMock
+    from unittest.mock import MagicMock, patch
+
+    from app.ingestion.extractor import _validate as _  # noqa: F401  # 触发 import
+    from app.ingestion.extractor import extract_from_chunks
     mock_llm = MagicMock()
     mock_llm.invoke.return_value = MagicMock(
         content='{"entities": null, "relations": null}'
@@ -303,6 +314,7 @@ def test_diagnostic_survives_messages_none():
     验证: msgs=None 不抛 + output 是空字符串。
     """
     from unittest.mock import MagicMock, patch
+
     from app.agents.diagnostic import DiagnosticAgent
 
     agent = DiagnosticAgent(permitted_doc_ids=[])
@@ -326,6 +338,7 @@ def test_diagnostic_tool_survives_merged_none():
     - 不会炸, 但路径上 hybrid_retrieve 的 result 是 mocked
     """
     from unittest.mock import patch
+
     from app.agents.diagnostic_tools import _kb_search
 
     # ⚠️ hybrid_retrieve 是 diagnostic_tools.py 第 99 行的函数内 import,

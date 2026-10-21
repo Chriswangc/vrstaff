@@ -14,7 +14,7 @@ from langchain_core.messages import SystemMessage
 
 from app.agents.base import BaseAgent
 from app.graph.state import AgentState
-from app.utils.llm import get_llm
+from app.utils.llm import chat_invoke, get_llm
 
 GENERAL_SYSTEM_PROMPT = """你是企业内部知识库小助手。用户正在进行非业务闲聊。
 
@@ -50,13 +50,18 @@ class GeneralConversationAgent(BaseAgent):
         history = state["messages"][-4:]
 
         llm = get_llm(temperature=0.7)
-        response = llm.invoke([
-            SystemMessage(content=GENERAL_SYSTEM_PROMPT),
-            *history,
-        ])
+        # ⚠️ 经 chat_invoke (唯一出口): 熔断 + 限流 + llm span。
+        response = chat_invoke(
+            llm,
+            [
+                SystemMessage(content=GENERAL_SYSTEM_PROMPT),
+                *history,
+            ],
+            node="general_conversation",
+        )
 
         self.log("闲聊回复完成")
 
-        return {
+        return self.with_producer(state, {
             "agent_outputs": {"general": response.content},
-        }
+        })

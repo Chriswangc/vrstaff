@@ -186,6 +186,52 @@ _REAL_APP_MODULES = [
     "app.agents.diagnostic_tools",
 ]
 
+#: ⭐ 当前生效的隔离目标 (由 _isolate_sqlite 填写)。
+#:
+#: 为什么需要它: _reset_app_modules 会把 sys.modules 里的 app.* **整个清掉**,
+#:   于是下一次 `from app import config` 会造出一个**全新的** app.config,
+#:   那个实例重新走 load_dotenv 读 .env —— 路径又回到**生产库**。
+#:
+#: ⚠️⚠️ 2026-10-21 实测: 在隔离生效的情况下, 测试里的 API 实际连的是
+#:   C:/vrstaff-data/sqlite/conversations.db (生产库) —— 探针打印
+#:   tmp_db_path == 生产路径, seed_initial_admin 因为"users 表已有 4 行"
+#:   返回 None, 12 条名册用例全部报错, 任务统计读到了生产的 16 条任务。
+#:   根因是上面那条: 隔离打在一个**会被丢弃的模块实例**上。
+#:
+#: 修法: 把隔离目标记在**模块级**, _reset_app_modules 清完 app.* 之后
+#:   **重新应用**一次。这样不管 fixture 顺序如何, 新 import 出来的实例
+#:   拿到的都是临时路径。
+#:
+#: ⚠️ 为什么不改 config 的派生规则 (根是权威): 那条规则有守卫测试
+#:   (tests/test_data_root_single_source.py), 而且它的本意正是
+#:   "只改数据根就整棵搬走, 不分裂脑"。这里要的是**测试期**的隔离,
+#:   不该动生产期的语义。
+_ISOLATION: dict | None = None
+
+
+def _apply_isolation() -> None:
+    """把隔离目标应用到**当前**这一批 app.* 实例上 (可重复调用)。"""
+    if not _ISOLATION:
+        return
+    from app import config as _config
+
+    _config.settings.SQLITE_PATH = _ISOLATION["db"]
+    _config.settings.UPLOAD_DIR = _ISOLATION["uploads"]
+
+    try:
+        from app.api import conversation as _conv
+    except Exception:
+        return
+    # (3)(4) 清连接管理器的路径记忆与初始化标志
+    _conv._db_initialized = False
+    _conn_mgr = getattr(_conv, "_conn_mgr", None)
+    if _conn_mgr is not None and hasattr(_conn_mgr, "reset_for_tests"):
+        _conn_mgr.reset_for_tests()
+    elif _conn_mgr is not None:
+        # 兼容旧的模块级标志写法
+        _conn_mgr._conn_path = None
+        _conn_mgr._initialized = False
+
 
 @pytest.fixture(autouse=True)
 def _reset_app_modules():
@@ -200,12 +246,17 @@ def _reset_app_modules():
     测试数据静默写进生产库, 且 test_list_documents_empty 的 `DELETE FROM
     documents` 会整表清空生产数据 (2026-09-28 实踩)。
     守卫: tests/test_documents_api.py::test_sqlite_isolation_module_identity
+
+    ⭐ 清完之后**必须重新应用隔离** (见 _ISOLATION 的说明): 否则新 import
+    出来的 app.config 读 .env 拿回生产路径, 隔离形同虚设。
     """
     for name in list(sys.modules):
         if name == "app" or name in _REAL_APP_MODULES or name.startswith("app."):
             del sys.modules[name]
     # 重装 stubs (因 app.* 被清了, 依赖它们的 stub 也需重新生成)
     _install()
+    # ⭐ 重新应用隔离 —— 清掉 app.* 之后的**新实例**必须也指向临时库
+    _apply_isolation()
     yield
     for name in list(sys.modules):
         if name == "app" or name in _REAL_APP_MODULES or name.startswith("app."):
@@ -240,6 +291,7 @@ def _reset_app_modules():
 @pytest.fixture(autouse=True)
 def _isolate_sqlite(tmp_path, monkeypatch):
     """强制所有测试使用临时 SQLite + 临时上传目录, 杜绝写生产数据。"""
+    global _ISOLATION
     db = tmp_path / "test.db"
     # ⚠️ UPLOAD_DIR 必须与 SQLITE_PATH 一起隔离 (2026-09 文档预览功能):
     #   上传端点会把原件写进 UPLOAD_DIR/{doc_id}{ext}。只隔离数据库时,
@@ -251,6 +303,14 @@ def _isolate_sqlite(tmp_path, monkeypatch):
     # (2) setenv 压过 .env —— 这是"重新 import 的 config 也安全"的关键
     monkeypatch.setenv("SQLITE_PATH", str(db))
     monkeypatch.setenv("UPLOAD_DIR", str(uploads))
+    # ⭐ 登记隔离目标: _reset_app_modules 清掉 app.* 之后要靠它重新应用
+    #   (见 _ISOLATION 的说明 —— 不登记的话新 import 的实例会读 .env
+    #    拿回生产库路径, 隔离形同虚设, 实测过)。
+    # ⚠️ 必须是 **str**: config.SQLITE_PATH 的生产类型是 str, 隔离期把它换成
+    #   Path 会让类型悄悄漂移 —— 症状是断言 `opened == tmp_db_path` 恒假
+    #   (sqlite3 返回的是 str, 与 Path 比永远不等), 而这条断言本来是
+    #   "作用域真的生效了"的证据, 于是变成一个永远红的假信号。
+    _ISOLATION = {"db": str(db), "uploads": str(uploads)}
 
     def _apply() -> None:
         """把临时路径应用到**当前**这一批 app.* 实例上。
@@ -260,23 +320,7 @@ def _isolate_sqlite(tmp_path, monkeypatch):
         若测试体 import 的是尚未加载的模块, 它会走 load_dotenv 读到 .env
         的生产路径 —— 那时靠 setenv 兜底(见下方 _patch_future_imports)。
         """
-        from app import config as _config
-        _config.settings.SQLITE_PATH = db
-        _config.settings.UPLOAD_DIR = str(uploads)
-
-        try:
-            from app.api import conversation as _conv
-        except Exception:
-            return
-        # (3)(4) 清连接管理器的路径记忆与初始化标志
-        _conv._db_initialized = False
-        _conn_mgr = getattr(_conv, "_conn_mgr", None)
-        if _conn_mgr is not None and hasattr(_conn_mgr, "reset_for_tests"):
-            _conn_mgr.reset_for_tests()
-        elif _conn_mgr is not None:
-            # 兼容旧的模块级标志写法
-            _conn_mgr._conn_path = None
-            _conn_mgr._initialized = False
+        _apply_isolation()
 
     def _patch_future_imports() -> None:
         """给"之后才被 import"的 app 模块打上临时路径。
@@ -305,6 +349,7 @@ def _isolate_sqlite(tmp_path, monkeypatch):
     # 复位: 避免下一个测试在清 sys.modules 前用到生产路径
     _apply()
     _patch_future_imports()
+    _ISOLATION = None
 
 
 # ⚠️ 这里**曾经**尝试给隔离库统一种一个 admin 用户, 以修复 5 条 weknora 端点测试

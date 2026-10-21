@@ -20,6 +20,9 @@ EMPLOYEE = {
     "display_name": "财务专员",
     "title": "财务专员",
     "node": "finance_employee",
+    # ⭐ 员工的确定性意图 (2026-10-21): 财务专员承接"报销/发票/结算/预算口径"
+    #   这类**业务流程与规则**问题 → business。
+    "intent": "business",
     "handoff_targets": ("hr_assistant", "it_support"),
     "risk_overrides": {},
     "avatar": "finance",

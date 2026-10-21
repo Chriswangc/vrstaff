@@ -6,11 +6,23 @@
 设计思路:
   1. 为什么需要 Entity Linking？
      → 用户说"支付网关"，知识图谱中规范实体名为"支付网关"
-     → 向量检索可以找到语义相似的实体，但需要阈值控制避免错误链接
-  2. 为什么阈值是 0.85？
-     → 太低（0.7）："网关集群" 可能错误链接到 "支付网关"
-     → 太高（0.95）：很多有效链接被拒绝
-     → 0.85 是经验值，平衡准确率和召回率，宁漏勿错
+     → 靠 Neo4j 的名称模糊搜索对齐（见下方第 2 条）
+  2. ⭐ 为什么**没有**向量检索这一步（2026-10-20 删）
+     → 曾经的实现是"先在 Milvus 的 `entities` 集合做向量检索，取相似度 ≥0.85
+       的实体名，再拿这个名字去 Neo4j 确认节点存在"。听起来是条正经链路，
+       实际上 **entities 集合从来没有写入方**：全仓 `add_documents()` 只写了
+       faqs(seed) / documents(导入) / diagnostic_memory(诊断记忆) 三个集合。
+     → 于是那一步**恒"无命中"**，实体链接一直走的是 Neo4j 模糊搜索降级：
+       注释与文档宣称的那条向量路径从未生效过（注释在讲一个不存在的行为）。
+     → 留着它的代价是实打实的：每次实体链接多一次 Milvus 查询，外加一次
+       **空集合的 HNSW 索引构建**（`ChromaStore._get_or_create_collection` 会把
+       那个空集合真的建出来）—— 而"集合存在却永远为空"在排障时极易被误读成
+       "数据丢了"。
+     → 删掉它 = 少一次无谓查询 + 去掉读路径上的写副作用，**行为不变**
+       （那条路径本来就没生效过）。
+     → 随之删掉的 `threshold` 参数：它唯一的用途是给向量相似度设门槛。
+       模糊搜索没有相似度可设，**留着一个被忽略的参数比删掉更糟** ——
+       调用方会以为"0.85 还在生效"，而它其实已经是空转。
   3. Neo4j 驱动说明：
      → 使用进程级单例驱动（queries.get_neo4j_driver），不手动 close
   4. ⭐ 降级必须**可观测**（AGENTS.md #14 的另一半）
@@ -28,11 +40,9 @@ import time
 
 from app.domain.loader import get_profile
 from app.kg.queries import (
-    get_entity_by_name,
     get_neo4j_driver,
     search_entities,
 )
-from app.retrieval.chroma_store import get_chroma_store
 
 logger = logging.getLogger(__name__)
 
@@ -51,89 +61,27 @@ _now = time.perf_counter
 def link_entity(
     entity_text: str,
     candidate_labels: list[str] = None,
-    threshold: float = 0.85,
 ) -> dict | None:
     """
     将口语化实体文本链接到知识图谱中的规范实体
 
-    流程:
-      1. 向量检索 → 在 ChromaDB 中找语义最相似的实体
-      2. 阈值判定 → 相似度 >= 0.85 才接受链接
-      3. 降级策略 → 如果链接失败，在 Neo4j 中模糊搜索
+    流程 (2026-10-20 起**只有**一条路径):
+      1. 在 Neo4j 中按名称模糊搜索候选实体
+      2. 取最佳命中, 置信度记 0.5 (模糊匹配, 低于精确匹配)
+
+    ⚠️ 曾经还有"第 0 步: 在 Milvus 的 entities 集合做向量检索"。已删除, 原因
+       见模块 docstring 第 2 条 —— 那个集合从来没有写入方, 那一步恒无命中。
+       本函数**不再触碰向量库**: 调用方不需要知道这件事, 但维护者需要。
 
     参数:
         entity_text: 用户表达的实体文本（如 "网关"）
         candidate_labels: 候选节点类型列表（如 ["Product"]），None 表示不限
-        threshold: 链接阈值（0-1）
 
     返回:
-        链接成功: {"name": "支付网关", "label": "Product", "score": 0.92}
+        链接成功: {"name": "支付网关", "label": "Product", "score": 0.5}
         链接失败: None
     """
-    store = get_chroma_store()
-
-    # 步骤 1: 向量检索（按候选 label 过滤，防止 feature/department 类实体误链到 Product）
-    # ChromaDB where 语法: {"label": {"$in": [...]}}
-    where_filter = None
-    if candidate_labels:
-        where_filter = {"label": {"$in": candidate_labels}}
-
-    # ⚠️ ChromaDB 不可用时**不能**当成"没找到实体": 那会把"向量库挂了"伪装成
-    # "这个词没建过实体", 两种情况的下游处置完全不同 (前者是故障, 后者是正常未命中)。
-    # 所以这里单独捕获并降级到图谱模糊搜索, 同时给出明确的降级原因。
-    try:
-        results = store.search(
-            collection_name="entities",
-            query=entity_text,
-            n_results=5,
-            where=where_filter,
-        )
-    except Exception as e:
-        logger.warning(
-            "[entity_linker] 向量检索不可用, 降级到图谱模糊搜索: entity=%s %s: %s",
-            entity_text, type(e).__name__, e,
-        )
-        return _fallback_search(entity_text, candidate_labels, reason="vector_store_unavailable")
-
-    if not results["ids"] or not results["ids"][0]:
-        return _fallback_search(entity_text, candidate_labels, reason="no_vector_hit")
-
-    # 步骤 2: 阈值判定
-    best_score = 1 - results["distances"][0][0]  # ChromaDB 返回距离，转为相似度
-    best_doc = results["documents"][0][0] if results["documents"] else ""
-
-    if best_score < threshold:
-        # 向量检索不够自信，尝试降级策略
-        return _fallback_search(
-            entity_text, candidate_labels,
-            reason=f"below_threshold({best_score:.3f}<{threshold})",
-        )
-
-    # 步骤 3: 从元数据获取节点类型，并在 Neo4j 中确认实体存在
-    label = "Product"  # 默认
-    if results["metadatas"] and results["metadatas"][0]:
-        label = results["metadatas"][0][0].get("label", "Product")
-
-    # ⚠️ Neo4j 不可达与"图谱里没这个节点"必须分开报。前者每次调用要重试数秒
-    # (本机实测单实体 24~30s), 是依赖故障的强信号, 静默咽掉等于让图谱检索
-    # 在无人知晓的情况下退化成纯向量检索。
-    try:
-        entity = get_entity_by_name(get_neo4j_driver(), label, best_doc)
-    except Exception as e:
-        logger.warning(
-            "[entity_linker] Neo4j 确认实体失败 (图谱检索已降级), entity=%s %s: %s",
-            best_doc, type(e).__name__, e,
-        )
-        return None
-
-    if entity:
-        return {
-            "name": best_doc,
-            "label": label,
-            "score": best_score,
-        }
-
-    return None
+    return _fallback_search(entity_text, candidate_labels, reason="neo4j_fuzzy_search")
 
 
 def _fallback_search(
@@ -142,9 +90,7 @@ def _fallback_search(
     reason: str = "",
 ) -> dict | None:
     """
-    降级策略：在 Neo4j 中按名称包含关系模糊搜索
-
-    当向量检索相似度不足时，直接在 Neo4j 中按名称包含关系搜索。
+    在 Neo4j 中按名称包含关系模糊搜索（**唯一**的链接路径）
 
     ⚠️ Neo4j 本身不可达时**必须打日志**: 这不是"没找到", 是依赖故障,
     且每次调用要重试数秒。静默返回 None 会让整条图谱检索链路无声失效。
@@ -182,14 +128,15 @@ def _fallback_search(
 
 def link_entities_batch(
     entities: list[dict],
-    threshold: float = 0.85,
 ) -> list[dict]:
     """
     批量实体链接
 
     参数:
         entities: 实体列表，格式 [{"value": "支付网关", "type": "system"}]
-        threshold: 链接阈值
+        ⚠️ 2026-10-20 删掉了 `threshold` 参数: 它只对向量相似度有意义,
+           而向量那一步已被删除(见模块 docstring 第 2 条)。**留着一个被忽略的
+           参数比删掉更糟** —— 调用方会以为门槛还在生效, 实际已空转。
 
     返回:
         链接后的实体列表，每项包含:
@@ -215,7 +162,6 @@ def link_entities_batch(
             result = link_entity(
                 entity_text=entity.get("value", ""),
                 candidate_labels=candidate_labels,
-                threshold=threshold,
             )
         except Exception as e:
             logger.warning(

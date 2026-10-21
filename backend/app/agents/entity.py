@@ -43,7 +43,7 @@ from app.agents.base import BaseAgent
 from app.domain.loader import get_profile
 from app.graph.state import AgentState
 from app.retrieval.entity_linker import link_entities_batch
-from app.utils.llm import get_llm, structured_output_kwargs
+from app.utils.llm import chat_invoke, get_llm, structured_output_kwargs
 
 
 class ExtractedEntity(BaseModel):
@@ -197,10 +197,25 @@ class EntityExtractionAgent(BaseAgent):
         # 所以 prompt 改成显式要求「必须调用 ExtractedEntities 工具」。
         try:
             # method 由 structured_output_kwargs() 统一给 (见 intent.py 同处说明)
+            #
+            # ⚠️ include_raw=True (2026-10-21): 结构化后的 Pydantic 对象上没有
+            #   usage_metadata → token 取不到。raw 层才有。
+            #   语义不变: 没发 tool_call 时 parsed 仍是 None。
             structured_llm = get_llm(temperature=0.0).with_structured_output(
-                ExtractedEntities, **structured_output_kwargs()
+                ExtractedEntities, include_raw=True, **structured_output_kwargs()
             )
-            result = structured_llm.invoke(messages)
+            raw_result = chat_invoke(
+                structured_llm, messages, node="entity_extraction"
+            )
+            # ⚠️ include_raw=True 会返回 {"raw":…, "parsed":…, "parsing_error":…},
+            #   但不是所有 with_structured_output 实现都包这一层(老版本 langchain
+            #   与测试替身直接给解析结果)。两种形状都要认 ——
+            #   认错成"没解析出来" → 掉进 json.loads 降级 → 实体抽取静默失效,
+            #   而日志里看不出异常。
+            if isinstance(raw_result, dict) and "parsed" in raw_result:
+                result = raw_result.get("parsed")
+            else:
+                result = raw_result
             if result is None:
                 # 返回 None 不是异常, 是模型没发 tool_call。宽 except 会把它
                 # 误记成 AttributeError, 排障会被带偏到 pydantic/解析上去。
@@ -211,7 +226,10 @@ class EntityExtractionAgent(BaseAgent):
             ]
         except Exception as e:
             self.log(f"结构化输出未生效, 降级 json.loads: {type(e).__name__}")
-            response = get_llm(temperature=0.0).invoke(messages)
+            # ⚠️ 经 chat_invoke (唯一出口): 熔断 + 限流 + llm span。
+            response = chat_invoke(
+                get_llm(temperature=0.0), messages, node="entity_extraction"
+            )
             raw_entities = parse_entity_json(response.content)
             if raw_entities is None:
                 self.log(f"JSON 解析失败, 降级为空实体: {response.content[:100]}")
@@ -238,7 +256,9 @@ class EntityExtractionAgent(BaseAgent):
         if len(filtered) != len(raw_entities):
             self.log(f"实体类型收敛: {len(raw_entities)} → {len(filtered)}")
 
-        linked_entities = link_entities_batch(filtered, threshold=0.85)
+        # ⚠️ 不再传 threshold: 实体链接已删掉向量那一步(entities 集合从无写入方),
+        #   阈值只对向量相似度有意义, 留着是空转。
+        linked_entities = link_entities_batch(filtered)
 
         self.log(f"链接后实体: {[e.get('canonical', '?') for e in linked_entities]}")
         return linked_entities

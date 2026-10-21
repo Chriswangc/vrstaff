@@ -28,7 +28,7 @@ from app.kg.schema import (
     ALL_RELATION_TYPES,
     RelationType,
 )
-from app.utils.llm import get_llm
+from app.utils.llm import chat_invoke, get_llm
 
 logger = logging.getLogger(__name__)
 
@@ -86,10 +86,14 @@ def extract_from_chunk(chunk: str) -> dict:
     llm = get_llm(temperature=0.0)
 
     try:
-        response = llm.invoke([
-            SystemMessage(content=EXTRACT_SYSTEM_PROMPT),
-            HumanMessage(content=f"## 待抽取文本\n\n{chunk}"),
-        ])
+        response = chat_invoke(
+            llm,
+            [
+                SystemMessage(content=EXTRACT_SYSTEM_PROMPT),
+                HumanMessage(content=f"## 待抽取文本\n\n{chunk}"),
+            ],
+            node="ingestion_extractor",
+        )
         raw = response.content.strip()
 
         # 剥离 markdown 代码围栏（部分模型/中转会把 JSON 包在 ```json ... ``` 里）

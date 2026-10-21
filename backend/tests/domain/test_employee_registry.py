@@ -36,12 +36,14 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 _UNSET = object()
 
 
-def _spec(eid, handoffs=(), node=_UNSET, risk_overrides=None):
+def _spec(eid, handoffs=(), node=_UNSET, risk_overrides=None, intent=_UNSET):
     from app.domain.employees import EmployeeSpec
 
     # ⚠️ node 用哨兵而不是 `node or 默认值`: 后者会把"显式传空串"与"没传"
     # 混成同一个结果, 于是 test_node_must_be_declared 永远测不到东西 ——
     # 测试自己把待测的输入消掉了。
+    # ⚠️ intent 同样用哨兵: 它是**必填**字段(员工路径不跑 intent 的 LLM,
+    #   意图只能从这里来), 而"显式传空串"正是要测的那一档。
     return EmployeeSpec(
         employee_id=eid,
         display_name=eid,
@@ -49,6 +51,7 @@ def _spec(eid, handoffs=(), node=_UNSET, risk_overrides=None):
         node=(f"{eid}_node" if node is _UNSET else node),
         handoff_targets=tuple(handoffs),
         risk_overrides=risk_overrides or {},
+        intent=("business" if intent is _UNSET else intent),
     )
 
 

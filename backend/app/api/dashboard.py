@@ -19,6 +19,7 @@
 ================================================================
 """
 
+import logging
 import re
 from collections import Counter
 from collections.abc import Callable, Iterable
@@ -28,9 +29,13 @@ from fastapi import APIRouter, Depends
 
 from app.api.conversation import get_db
 from app.api.deps import UserContext, get_current_user
+from app.config import settings
 from app.utils.security import mask_sensitive
+from app.utils.watchdog import call_with_budget
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
+
+logger = logging.getLogger(__name__)
 
 
 # ============================================================
@@ -158,21 +163,37 @@ def fill_trend_gaps(
 def _neo4j_stats() -> dict:
     """获取图谱节点/关系总数 + 按 label 分组. 失败返回 0/[].
 
-    Document 节点从 label 分组中排除(导入文档会撑大基数, 单独看 KPI 即可).
+    Document 节点从 label 分组中排除(导入文档会撑大基数, 单独看 KPI 即可)。
+
+    ⚠️ 三条查询都放进**看门狗预算**: 故障形态不是"连不上"(那个 except 已经能接住),
+      而是"连上了、查询永不返回"。少了预算, 概览页就永久停在骨架屏。
     """
-    try:
+    def _collect() -> dict:
         from app.kg.queries import get_neo4j_driver
+
         driver = get_neo4j_driver()
         with driver.session() as session:
             total = session.run("MATCH (n) RETURN count(n) AS c").single()["c"]
             rels = session.run("MATCH ()-[r]->() RETURN count(r) AS c").single()["c"]
+            # ⚠️⚠️ 必须用 **`.data()`**, 不能用 `.fetchall()`。
+            #   `.fetchall()` 是 **sqlite3** 的 API —— neo4j 驱动的 `Result`
+            #   根本没有这个方法(实测 neo4j 5.28.6: public methods = closed/
+            #   consume/data/fetch/graph/keys/peek/single/to_df/to_eager_result/
+            #   value/values)。
+            #   写错的后果不是报错, 是**整块图谱统计恒为 0**:
+            #   AttributeError → 被看门狗吞掉 → 降级成
+            #   {"node_count": 0, "relation_count": 0, "graph_labels": []}
+            #   → 概览页显示"图谱是空的", 而图谱里其实有节点。
+            #   ⚠️ 既有测试 `tests/test_dashboard_watchdog.py` 的假 session
+            #   **恰好实现了 fetchall()** —— 替身比生产宽容 = 假绿(第三次同款)。
+            #   `.data()` 返回 list[dict], 下面 r["label"] / r["c"] 直接可用。
             label_rows = session.run(
                 "MATCH (n) UNWIND labels(n) AS l "
                 "WITH l, count(*) AS c "
                 "WHERE l <> 'Document' "
                 "RETURN l AS label, c "
                 "ORDER BY c DESC"
-            ).fetchall()
+            ).data()
             return {
                 "node_count": int(total or 0),
                 "relation_count": int(rels or 0),
@@ -181,8 +202,13 @@ def _neo4j_stats() -> dict:
                     for r in label_rows
                 ],
             }
-    except Exception:
-        return {"node_count": 0, "relation_count": 0, "graph_labels": []}
+
+    result = call_with_budget(
+        _collect, settings.NEO4J_QUERY_BUDGET, "Neo4j 图谱统计", default=None
+    )
+    return result if isinstance(result, dict) else {
+        "node_count": 0, "relation_count": 0, "graph_labels": [],
+    }
 
 
 def _faq_categories() -> list[dict]:

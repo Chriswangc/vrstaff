@@ -6,7 +6,8 @@
 
 Public API:
   GET /api/traces/recent   最近 N 个 run 的摘要
-  GET /api/traces/summary  近 30 天聚合 (runs/耗时/token/错误率)
+  GET /api/traces/summary  近 30 天聚合 (runs/耗时/token/错误率/成本块)
+  GET /api/traces/cost     近 N 天**按节点**聚合的 LLM 账目 (谁在烧钱)
   GET /api/traces/{run_id} 单次运行的 span 明细
 ================================================================
 """
@@ -18,7 +19,11 @@ from fastapi import APIRouter, Depends
 
 from app.api.deps import UserContext, get_current_user
 from app.config import settings
-from app.observability.tracer import aggregate_traces, query_recent_traces
+from app.observability.tracer import (
+    aggregate_llm_cost,
+    aggregate_traces,
+    query_recent_traces,
+)
 
 router = APIRouter(prefix="/api/traces", tags=["traces"])
 
@@ -53,8 +58,21 @@ def recent_traces(limit: int = 20, _: UserContext = Depends(get_current_user)):
 
 @router.get("/summary")
 def traces_summary(_: UserContext = Depends(get_current_user)):
-    """近 30 天聚合: 运行量 / 平均节点与 LLM 耗时 / token 用量 / 错误数"""
+    """近 30 天聚合: 运行量 / 平均节点与 LLM 耗时 / token 用量 / 错误数 / 成本块"""
     return aggregate_traces(days=30)
+
+
+@router.get("/cost")
+def traces_cost(days: int = 30, _: UserContext = Depends(get_current_user)):
+    """近 N 天**按节点**聚合的 LLM 账目 (谁在烧钱)
+
+    ⚠️ 路由顺序: 本端点必须注册在 `/{run_id}` **之前** ——
+       FastAPI 按注册顺序匹配路径参数, 否则 "cost" 会被当成 run_id
+       吃掉, 请求返回一个永远查不到数据的 404 形状。
+       (与前端 `DELETE /api/conversations/{key}` 的 null key 是同一族陷阱:
+       一个"看起来像路径"的字面量端点, 必须排在参数端点前面。)
+    """
+    return aggregate_llm_cost(days=max(1, min(days, 365)))
 
 
 @router.get("/{run_id}")

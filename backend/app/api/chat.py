@@ -675,6 +675,75 @@ async def _iter_graph_events(graph, state, config: dict | None = None):
                 yield ("step", node_name, node_output or {})
 
 
+async def _resolve_permitted_doc_ids(user: UserContext) -> list[str]:
+    """
+    计算本轮请求的 permitted_doc_ids（⭐ SPEC 2.3 — 检索阶段鉴权）。
+
+    ⭐ 从 `_stream_response` 里抽出来的原因（2026-10-17）：
+      原来这段是 `_stream_response` 内部的**嵌套函数 + 闭包**，有三个问题：
+        1. `_stream_response` 因此膨胀到 500+ 行，权限降级路径淹没在流式逻辑里；
+        2. 降级分支（except → public_only）**无法直接单测** ——
+           只能靠让 `list_documents` 真的抛异常才能走到；
+        3. 它是**纯值计算**（输入 user，输出 doc_id 列表），没有任何
+           流式副作用 —— 却和 500 行 SSE 事件逻辑绑死在同一个函数里。
+
+    ⚠️ 降级方向不变：计算失败 → 保守收窄到**仅公开已发布**文档。
+    失败是必须降级的（否则整个对话不可用），但必须**可观测**（见下面 logger）。
+
+    返回空列表的语义（AGENTS.md §8.1）：`[] = 谁都看不到`，不是"不过滤"。
+    所以这个函数**永不返回 None** —— None 在下游会被解读成"关闭权限下推"，
+    是本项目踩过的最危险的方向（零权限用户反而拿到全量语料）。
+    """
+    if user is None:
+        return []
+
+    try:
+        from app.ingestion.ingest import list_documents as _list_docs
+        from app.permissions.retrieval_filter import compute_permitted_doc_ids
+        from app.permissions.row_adapter import to_checkable_doc
+
+        def _compute_permitted() -> list[str]:
+            # ⭐ 同步 SQLite 全表扫描必须挪出事件循环 (asyncio.to_thread):
+            #   本块发生在第一个 SSE 事件之前, 直接计入首字节延迟;
+            #   且阻塞事件循环会拖慢同一进程内其他并发用户的流。
+            all_docs = _list_docs()
+            # 投影由 permissions.row_adapter 独占(ADR-0003): doc_status→status
+            # 的重命名曾在 5 处逐字手写, 漏改任一处的后果是"草稿静默变可见"。
+            docs_for_perm = [
+                to_checkable_doc(d, context="api/chat.py:permitted_doc_ids")
+                for d in all_docs
+            ]
+            user_dict = {
+                "id": user.id,
+                "roles": list(user.roles),
+                "team_id": user.team_id,
+            }
+            return compute_permitted_doc_ids(docs_for_perm, user_dict)
+
+        return await asyncio.to_thread(_compute_permitted)
+    except Exception as e:
+        # ⚠️ 走 logger 不走 print(约定 #14): print 不受日志级别控制、不被任何
+        #   采集器收到。这条是**权限计算失败**的降级分支 —— 降级本身是对的
+        #   (保守收窄到公开级), 但如果它用 print 报障, 那么"权限层挂了、
+        #   所有人退化成只看公开文档"这件事在日志里就是隐形的, 表现为
+        #   "检索好像变差了"而非"权限计算失败", 排障方向会被带偏。
+        logging.getLogger(__name__).error(
+            "[Chat] 计算 permitted_doc_ids 失败, 降级为仅公开文档: %s: %s",
+            type(e).__name__, e,
+        )
+
+        def _public_only_docs() -> list[str]:
+            # 失败时仅允许公开默认级文档 (保守降级, 不泄露 internal/conf)
+            from app.ingestion.ingest import list_documents as _list_docs
+            return [
+                d["id"] for d in _list_docs()
+                if d.get("security_level", "public") == "public"
+                and d.get("doc_status", "published") == "published"
+            ]
+
+        return await asyncio.to_thread(_public_only_docs)
+
+
 async def _stream_response(
     message: str,
     conversation_id: str,
@@ -703,58 +772,23 @@ async def _stream_response(
       3. graph 内的检索 Agent 读取 state 调 hybrid_retrieve,
          permitted_doc_ids 下推到 ChromaDB where + 二次兜底
       4. LLM 永远拿不到无权文档片段 — 闭合权限链
+
+    ⚠️ 本函数仍有 500+ 行（2026-10-17 只抽走了权限计算那 48 行）。
+      剩下的主体是 SSE 事件序列 —— 它的正确性只能靠**真实流式路径**验证
+      （tests_e2e/test_e2e_chat_sse.py + 前端浏览器 E2E），单测的 fake graph
+      覆盖不到事件顺序的细微回归。继续拆分前请先在有 Docker 的环境跑通
+      E2E，否则是在没有验证的情况下改最脆弱的代码。
     """
     if history is None:
         history = []
 
     # 计算 permitted_doc_ids (⭐ SPEC 2.3 — 检索阶段鉴权)
-    permitted_doc_ids: list[str] = []
-    if user is not None:
-        try:
-            from app.ingestion.ingest import list_documents as _list_docs
-            from app.permissions.retrieval_filter import compute_permitted_doc_ids
-            from app.permissions.row_adapter import to_checkable_doc
+    # ⚠️ 永不返回 None: [] = 谁都看不到, None = 关闭权限下推(见 §8.1)
+    permitted_doc_ids: list[str] = await _resolve_permitted_doc_ids(user)
 
-            def _compute_permitted() -> list[str]:
-                # ⭐ 同步 SQLite 全表扫描必须挪出事件循环 (asyncio.to_thread):
-                #   本块发生在第一个 SSE 事件之前, 直接计入首字节延迟;
-                #   且阻塞事件循环会拖慢同一进程内其他并发用户的流。
-                all_docs = _list_docs()
-                # 投影由 permissions.row_adapter 独占(ADR-0003): doc_status→status
-                # 的重命名曾在 5 处逐字手写, 漏改任一处的后果是"草稿静默变可见"。
-                docs_for_perm = [
-                    to_checkable_doc(d, context="api/chat.py:permitted_doc_ids")
-                    for d in all_docs
-                ]
-                user_dict = {
-                    "id": user.id,
-                    "roles": list(user.roles),
-                    "team_id": user.team_id,
-                }
-                return compute_permitted_doc_ids(docs_for_perm, user_dict)
-
-            permitted_doc_ids = await asyncio.to_thread(_compute_permitted)
-        except Exception as e:
-            # ⚠️ 走 logger 不走 print(约定 #14): print 不受日志级别控制、不被任何
-            #   采集器收到。这条是**权限计算失败**的降级分支 —— 降级本身是对的
-            #   (保守收窄到公开级), 但如果它用 print 报障, 那么"权限层挂了、
-            #   所有人退化成只看公开文档"这件事在日志里就是隐形的, 表现为
-            #   "检索好像变差了"而非"权限计算失败", 排障方向会被带偏。
-            logging.getLogger(__name__).error(
-                "[Chat] 计算 permitted_doc_ids 失败, 降级为仅公开文档: %s: %s",
-                type(e).__name__, e,
-            )
-
-            def _public_only_docs() -> list[str]:
-                # 失败时仅允许公开默认级文档 (保守降级, 不泄露 internal/conf)
-                from app.ingestion.ingest import list_documents as _list_docs
-                return [
-                    d["id"] for d in _list_docs()
-                    if d.get("security_level", "public") == "public"
-                    and d.get("doc_status", "published") == "published"
-                ]
-
-            permitted_doc_ids = await asyncio.to_thread(_public_only_docs)
+    # ⚠️ 必须在 try 之前初始化: finally 里会读它, 若异常发生在赋值之前
+    #   (比如取图失败), finally 里的 NameError 会**顶掉**真正的异常。
+    _trace_token = None
 
     try:
         graph = await _get_graph_for_stream()
@@ -779,18 +813,37 @@ async def _stream_response(
 
         # Phase 4: TraceCallbackHandler 挂进运行 config — 节点/LLM/工具的
         # 耗时与 token 用量自动入库, 业务代码零侵入
+        #
+        # ⭐ 2026-10-21: 挂载条件从 `if _has_checkpointer` 改成
+        #   **总是挂** (只要图是真实编译图)。原因: LLM span 现在由
+        #   utils/llm.py::chat_invoke 写, 而它要靠回调上下文反查
+        #   (run_id, thread_id) 才能与节点 span 落在同一个 run 下 ——
+        #   handler 不挂 → chat_invoke 只能落到本地随机 run_id →
+        #   大盘按 run 聚合时 LLM 与节点对不上号, 覆盖率又是假的。
+        #   ⚠️ fake graph (MagicMock) 仍然不挂: 它不是 CompiledStateGraph,
+        #   挂上去只会往真库写测试垃圾。
         trace_handler = None
         langgraph_config = None
-        if _has_checkpointer:
+        try:
+            from app.observability.tracer import TraceCallbackHandler
+            trace_handler = TraceCallbackHandler(thread_id=_graph_thread_id)
+        except Exception:
+            trace_handler = None
+        langgraph_config = {
+            "configurable": {"thread_id": _graph_thread_id},
+            **({"callbacks": [trace_handler]} if (trace_handler and _is_real_graph) else {}),
+        }
+
+        # ⭐ 请求级 trace 上下文: chat_invoke 读它拿 (run_id, thread_id)。
+        #   与 handler 共用同一个 run_id → 回调写的节点 span 与 chat_invoke
+        #   写的 LLM span 落在同一个 run 下, 大盘能按 run 对齐。
+        if trace_handler is not None:
             try:
-                from app.observability.tracer import TraceCallbackHandler
-                trace_handler = TraceCallbackHandler(thread_id=_graph_thread_id)
+                from app.observability.tracer import set_trace_context
+
+                _trace_token = set_trace_context(trace_handler.run_id, _graph_thread_id)
             except Exception:
-                trace_handler = None
-            langgraph_config = {
-                "configurable": {"thread_id": _graph_thread_id},
-                **({"callbacks": [trace_handler]} if trace_handler else {}),
-            }
+                _trace_token = None
 
         # ---- Phase 3 HITL: 会话挂起中 → Command(resume) 恢复执行 ----
         resume_mode = False
@@ -1187,6 +1240,18 @@ async def _stream_response(
             "message": "服务暂时不可用，请稍后重试",
             "task_id": task_id or None,
         })
+
+    finally:
+        # ⭐ 必须复位 trace 上下文: contextvar 泄漏到同进程的后续请求上,
+        #   就会把 A 用户的 LLM span 记到 B 用户的 run_id 下
+        #   (与 action_sink 的泄漏是同一类问题, 那里已经踩过)。
+        if _trace_token is not None:
+            try:
+                from app.observability.tracer import reset_trace_context
+
+                reset_trace_context(_trace_token)
+            except Exception:
+                pass
 
 
 @router.post("")

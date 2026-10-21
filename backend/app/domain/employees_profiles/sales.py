@@ -15,6 +15,8 @@ EMPLOYEE = {
     "display_name": "销售助理",
     "title": "销售运营专员",
     "node": "sales_employee",
+    # ⭐ 员工的确定性意图 (2026-10-21): 销售流程/报价规则 = 业务规则类 → business。
+    "intent": "business",
     "handoff_targets": ("it_support", "finance"),
     "risk_overrides": {},
     "avatar": "sales",

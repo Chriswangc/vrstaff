@@ -100,6 +100,21 @@ class IntentSpec:
     prompt_description_line: str = ""
     few_shots: tuple[str, ...] = ()            # 分类示例，只讲判定依据
     short_circuit: str | None = None           # 跳过 subagent 直达的节点
+    # ⭐ 是否可**确定性直连** (2026-10-21, 方案 D2):
+    #   True = 该意图的落点是唯一的, 不需要 LLM 再判一次"叫谁" →
+    #   supervisor 这一跳可以**跳过**, 直接进该意图的业务节点。
+    #
+    # ⚠️ 为什么这是**领域判断**而不是技术判断:
+    #   "knowledge 与 business 的边界永远重叠" → 两者**永不**直连;
+    #   "troubleshoot 就是 troubleshooting" / "claim 就是 claim_agent"
+    #   → 落点唯一, 直连零损失。
+    #   把这个判断塞进代码里等于把领域知识写死在编排层, 换域就错。
+    #
+    # ⚠️ 直连的**代价**必须写清楚: 直连**绕过**了 supervisor 的"无 tool_call
+    #   时正文兜底直答"能力。也就是说, 走直连的意图拿不到"supervisor 直接
+    #   作答"这条路 —— 这是**可接受的取舍**(这些意图本就不该直答),
+    #   但它是本字段存在代价, 不是纯粹的优化。
+    direct_route: bool = False
     # 空态推荐词：用户在空白对话框里点的第一个问题，原样当 user 消息发出。
     # ⭐ 之所以是**每个意图一个**而不是一个自由列表:
     #   "推荐的这些问题, 系统答得了吗" 由结构保证 —— 有 node 的意图才需要填,
@@ -167,21 +182,34 @@ class SafetySpec:
 
 @dataclass(frozen=True)
 class DiagnosticSpec:
-    """诊断 Agent 的**内容**配置。
+    """诊断 Agent 的**能力声明**（不是内容配置 —— 见下方"为什么没有内容字段"）。
 
     编排本身（ReAct 循环 + recursion_limit + interrupt gate）留在内核
     —— 那是面试讲点且与领域无关。未声明 diagnostic 的域，
     diagnostic_gate 节点直通，不挂起。
+
+    ⭐⭐ 为什么这里**只有能力、没有内容**（2026-10-21, 方案 E3）:
+      此前这里还有 6 个"内容字段" —— system_prompt / repo_inventory /
+      sample_cases / report_templates / report_markers / confidence_markers。
+      它们**全部是僵尸字段**: 全项目没有任何一处读它们 (真实内容硬编码在
+      agents/diagnostic_prompt.py 的 IT 文案里)。
+
+      "僵尸字段"是最阴的一类配置腐烂 —— 它**看起来是配置**(有名字、有类型、
+      profile 里还填了值), 于是人以为"改这里就能改行为", 改了却毫无反应;
+      而真正生效的那份文案在另一个文件里, 两份慢慢漂移。加载期没有任何东西
+      会报错, 因为"字段有值"这件事本身没毛病。
+
+      处置: **删字段**而不是"要求它非空" ——
+      删掉之后这类僵尸在**结构上**就不可能再出现 (没有字段可填)。
+      真要把诊断文案搬进 profile, 那是一次单独的迁移 (300+ 行 IT 语义),
+      搬的时候连同"谁读它"一起搬, 不留半截。
+
+    ⭐ 因此本 dataclass 的字段**一律无默认值**: 加一个带默认值的字段 =
+      重新打开僵尸的口子。守卫: tests/domain/test_diagnostic_profile_not_empty.py
     """
-    enabled: bool = False
-    tools: tuple[str, ...] = ()
-    read_only_tools: tuple[str, ...] = ()
-    system_prompt: str = ""
-    repo_inventory: tuple[str, ...] = ()
-    sample_cases: tuple[str, ...] = ()
-    report_templates: Mapping[str, str] = field(default_factory=dict)
-    report_markers: tuple[str, ...] = ()
-    confidence_markers: Mapping[str, str] = field(default_factory=dict)
+    enabled: bool
+    tools: tuple[str, ...]
+    read_only_tools: tuple[str, ...]
 
 
 # ============================================================

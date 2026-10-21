@@ -19,10 +19,12 @@
 
 import hashlib
 import logging
+import time
 from functools import lru_cache
 from pathlib import Path
 
 from app.config import settings
+from app.utils.watchdog import call_with_budget
 
 logger = logging.getLogger(__name__)
 
@@ -43,11 +45,79 @@ def _local_model_path(model_name: str) -> str:
 
 @lru_cache(maxsize=1)
 def _get_embedder():
-    """懒加载 bge-m3 嵌入模型 (进程内单例)"""
+    """
+    懒加载 bge-m3 嵌入模型 (进程内单例)
+
+    ⚠️ 加载有**时间预算**, 且失败有**冷却** —— 两者都不是"优化", 是"止住挂死":
+
+      故障形态 (2026-10-19 外接盘实测): 模型目录在一条不稳定的介质上
+      (外接 USB 盘, UASP 链路每 16 秒复位一次), 于是读取 16MB 权重要 16.8 分钟,
+      整个卷的元数据访问同时被拖住。这种情况下"加载失败"表现为
+      **永不返回**, 不是抛异常 —— 于是:
+        · 调用方的 except 降级分支永远不触发
+        · 进程里那个卡住的线程**杀不掉**(卡在内核 I/O 里, 连进程都杀不掉)
+      表现是: 检索请求整个挂死, 五路召回的线程池 shutdown(wait=True) 跟着一起等。
+
+      所以这里: 加载超预算 → 判定"模型不可用" → 抛 RuntimeError,
+      让上层按既有契约降级 (向量路标 failed, BM25/图谱/WeKnora 继续作答)。
+
+    ⚠️ 冷却期: 失败一次就再起一个线程去读 2GB 权重, 卡死的线程不会被回收
+      (每个约 1GB 内存)。冷却期内直接快速失败, 不重复起线程。
+    """
+    _raise_if_in_cooldown("嵌入模型")
+    model = call_with_budget(
+        _load_embedder,
+        settings.MODEL_LOAD_BUDGET_SECONDS,
+        "嵌入模型加载",
+        default=None,
+    )
+    if model is None:
+        _note_load_failure("嵌入模型")
+        raise RuntimeError("嵌入模型加载失败或超时, 已降级 (向量路将不可用)")
+    _note_load_success("嵌入模型")
+    return model
+
+
+def _load_embedder():
+    """真正干活的加载器 (被看门狗包住, 单独成函数才好测)"""
     from sentence_transformers import SentenceTransformer
 
     path = _local_model_path(settings.EMBEDDING_MODEL_NAME)
     return SentenceTransformer(path, device=settings.EMBEDDING_DEVICE)
+
+
+# 加载失败状态: {模型名: 失败时刻}
+_LOAD_FAILURES: dict[str, float] = {}
+
+
+def _in_cooldown(what: str) -> bool:
+    """冷却期内 → True (不再重复起线程去读 2GB 权重)。"""
+    failed_at = _LOAD_FAILURES.get(what)
+    if failed_at is None:
+        return False
+    return (time.monotonic() - failed_at) < settings.MODEL_LOAD_RETRY_COOLDOWN_SECONDS
+
+
+def _raise_if_in_cooldown(what: str) -> None:
+    """嵌入模型用: 冷却期内直接快速失败 (契约是抛 RuntimeError)。"""
+    if not _in_cooldown(what):
+        return
+    failed_at = _LOAD_FAILURES[what]
+    cooldown = settings.MODEL_LOAD_RETRY_COOLDOWN_SECONDS
+    elapsed = time.monotonic() - failed_at
+    raise RuntimeError(
+        f"{what}此前加载失败, 冷却中 ({cooldown - elapsed:.0f}s 后才重试), 直接降级"
+    )
+
+
+def _note_load_failure(what: str) -> None:
+    _LOAD_FAILURES[what] = time.monotonic()
+
+
+def _note_load_success(what: str) -> None:
+    """只清**自己**的失败记录 —— 别的模型失败与否与它无关,
+    混在一起清会让"重排失败"被"嵌入成功"顺手抹掉, 于是又去起一个新线程。"""
+    _LOAD_FAILURES.pop(what, None)
 
 
 @lru_cache(maxsize=1)
@@ -57,6 +127,13 @@ def _get_reranker():
 
     加载失败返回 None (调用方保序降级) — 重排是增强项, 不是硬依赖.
 
+    ⚠️ 与嵌入模型同样的两个防线:
+      1. **时间预算**: 权重同样在模型目录里, 介质不稳时同样是"永不返回"。
+         超时 → 返回 None → 调用方保序降级, 而不是把整个检索请求挂死。
+      2. **冷却**: 失败后不重复起线程 (卡死的线程杀不掉, 每个约 1GB)。
+         冷却期内直接返回 None —— 注意这里**不能抛**:
+         本函数的契约就是"失败返回 None", 抛出去会让 rerank() 的降级路径失效。
+
     ⚠️ 两条加载路径 (按依赖可得性):
       1. FlagEmbedding.FlagReranker — 官方封装, 需要额外装 FlagEmbedding 包
       2. sentence_transformers.CrossEncoder — **零新增依赖** (本项目已有
@@ -64,6 +141,30 @@ def _get_reranker():
       原来只走第 1 条, 而本机没装 FlagEmbedding → 重排恒不可用,
       每次都静默降级成"全 0 分保序", 等于整层精排缺失却没有任何报错。
     """
+    if _in_cooldown("重排模型"):
+        logger.warning(
+            "[embedding_client] 重排模型此前加载失败, 冷却期内直接降级保序 (不再重试加载)"
+        )
+        return None
+
+    reranker = call_with_budget(
+        _load_reranker,
+        settings.MODEL_LOAD_BUDGET_SECONDS,
+        "重排模型加载",
+        default=None,
+    )
+    if reranker is None:
+        _note_load_failure("重排模型")
+        logger.error(
+            "[embedding_client] reranker 加载失败或超时, 降级保序 (整层精排将缺失)"
+        )
+        return None
+    _note_load_success("重排模型")
+    return reranker
+
+
+def _load_reranker():
+    """真正干活的重排模型加载器 (被看门狗包住, 单独成函数才好测)"""
     path = _local_model_path(settings.RERANK_MODEL_NAME)
     try:
         from FlagEmbedding import FlagReranker
@@ -75,21 +176,9 @@ def _get_reranker():
         logger.warning("[embedding_client] FlagReranker 加载失败, 尝试 CrossEncoder: %s: %s",
                        type(e).__name__, e)
 
-    try:
-        from sentence_transformers import CrossEncoder
+    from sentence_transformers import CrossEncoder
 
-        return CrossEncoder(path, device=settings.EMBEDDING_DEVICE)
-    except Exception as e:
-        # ⚠️ logger 而非 print: print 不受日志级别控制、无法被采集,
-        #   而"精排层整个缺失"恰恰是最需要事后追溯的故障。
-        #   注意重排是**增强项**: 缺失时上层会降级保序, 但那一层降级本身
-        #   静默(见 retrieval/reranker.py 的 RuntimeError 约定), 所以这里
-        #   是这条链路上唯一会说人话的日志。
-        logger.error(
-            "[embedding_client] reranker 加载失败, 降级保序 (整层精排将缺失): %s: %s",
-            type(e).__name__, e,
-        )
-        return None
+    return CrossEncoder(path, device=settings.EMBEDDING_DEVICE)
 
 
 def clear_embed_cache() -> int:

@@ -125,7 +125,7 @@ def test_entity_node_falls_back_to_own_llm_when_not_merged(monkeypatch):
         return structured
 
     monkeypatch.setattr(entity_mod, "get_llm", _fake_get_llm)
-    monkeypatch.setattr(entity_mod, "link_entities_batch", lambda raw, threshold=0.85: raw)
+    monkeypatch.setattr(entity_mod, "link_entities_batch", lambda raw: raw)
 
     out = EntityExtractionAgent()(_state(entities=[], entities_from_intent=False))
 

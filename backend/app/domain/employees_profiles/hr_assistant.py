@@ -31,6 +31,9 @@ EMPLOYEE = {
     "title": "人事行政专员",
     # 落到 supervisor.py 里注册的图节点名(不是 employee_id, 两者是不同命名空间)
     "node": "hr_assistant_employee",
+    # ⭐ 员工的确定性意图 (2026-10-21): 员工路径不跑 intent 的 LLM,
+    #   这个值就是该岗位的意图来源。人事流程办理 = 业务规则类 → business。
+    "intent": "business",
     # P0 只登记一条边: HR → IT(申请系统权限需要 IT 受理)
     "handoff_targets": ("it_support",),
     # ⭐ 员工↔MCP server 的绑定在 extensions.config 的 employee_id 字段

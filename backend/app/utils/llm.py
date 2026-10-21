@@ -56,8 +56,14 @@ LangChain/LangGraph 抽象映射:
 from __future__ import annotations
 
 import logging
+import time
+import uuid
+from typing import Any
 
 from langchain_core.language_models import BaseChatModel
+from langchain_core.runnables import Runnable
+from langchain_core.runnables.config import run_in_executor
+from pydantic import ConfigDict
 
 from app.config import settings
 
@@ -399,6 +405,13 @@ def _build_openai(cfg: ResolvedLLM) -> BaseChatModel:
         max_tokens=cfg.max_tokens,
         streaming=True,          # 见 get_llm() docstring 的 SSE 说明
         extra_body=_thinking_extra_body(cfg.provider),
+        # ⚠️ 超时与重试 (2026-10-21): 此前这两个参数**没传** → 走 SDK 默认值
+        #   (超时 ~600s、2 次重试)。上游挂死时一个请求能拖到分钟级, 而且
+        #   没有任何"快速失败"的闸。
+        #   重试交给 SDK 而不是手写: SDK 的重试发生在 HTTP 层、**尚未开始流式
+        #   之前**, 手写重试会在"已经吐过 token 之后"重放 → 答案重复。
+        timeout=float(settings.LLM_TIMEOUT),
+        max_retries=max(0, int(settings.LLM_MAX_RETRIES)),
     )
 
 
@@ -432,6 +445,406 @@ def describe_llm() -> str:
 
 def list_providers() -> list[str]:
     return sorted(LLM_PROVIDERS)
+
+
+# ============================================================
+# 统一调用出口 chat_invoke (2026-10-21)
+# ============================================================
+# ⭐ 为什么需要它 (三个理由, 都是实测出来的):
+#   1. **LLM span 覆盖率**: 此前 LLM 级 trace 靠 LangChain callback 采集,
+#      而生产库里 691 个 node span 只配 1 个真实 llm span —— 回调事件对
+#      "图节点内部直接调用的 llm.invoke()" 基本不触发。改成由**调用点自己**
+#      写 span, 覆盖率由构造保证, 不依赖回调传播。
+#   2. **韧性**: 此前主 LLM 出口没有 timeout / 重试 / 熔断, 而
+#      utils/resilience.py 那套只接在判定模型上。现在两者共用同一份实现。
+#   3. **失败语义统一**: 调用点只管 try/except, 熔断打开与限流都变成
+#      明确的异常类型, 由各调用点按既有降级模式处理。
+#
+# ⚠️ 纪律: 业务代码**只经由** chat_invoke 调用模型。直接 llm.invoke() 的
+#   地方不会被计量、不会被熔断保护 —— 与"ActionBus 是副作用唯一收口点"同款。
+
+
+class LLMCircuitOpen(RuntimeError):
+    """熔断打开: 连续失败达阈值, 快速失败而不是继续堆积无效请求。
+
+    ⭐ 为什么单独一个异常类型: 调用点要能**区分**"上游挂了"与"参数错了" ——
+    熔断打开时的正确反应是走降级(静态映射/兜底文案), 而不是重试或报错。
+    """
+
+
+class LLMRateLimited(RuntimeError):
+    """限流: 超出 LLM_RATE_LIMIT_RPM。"""
+
+
+# 模块级单例 (与 decision_client.py 同款纪律: 熔断/限流状态必须跨实例共享,
+# 否则每个新的 LLM 实例都带一个全新的熔断器 → 永远触发不了阈值)
+_LLM_BREAKER: Any = None
+_LLM_BUCKET: Any = None
+
+
+def _get_llm_breaker():
+    """主 LLM 路径的熔断器 (模块级单例)。
+
+    ⚠️ 配置独立于判定模型: 判定模型是百炼 1200 RPM 的独立配额,
+    主模型是 MiniMax/DeepSeek 的配额。共用一套阈值会互相误伤。
+    """
+    global _LLM_BREAKER
+    if _LLM_BREAKER is None:
+        from app.utils.resilience import CircuitBreaker
+
+        _LLM_BREAKER = CircuitBreaker(
+            failure_threshold=max(1, int(settings.LLM_CIRCUIT_FAILURE_THRESHOLD)),
+            recovery_timeout=float(settings.LLM_CIRCUIT_RECOVERY_TIMEOUT),
+        )
+    return _LLM_BREAKER
+
+
+def _get_llm_bucket():
+    """主 LLM 路径的令牌桶 (0 RPM = 不限流 → 返回 None)。"""
+    global _LLM_BUCKET
+    rpm = int(settings.LLM_RATE_LIMIT_RPM or 0)
+    if rpm <= 0:
+        return None
+    if _LLM_BUCKET is None:
+        from app.utils.resilience import TokenBucket
+
+        _LLM_BUCKET = TokenBucket(
+            capacity=max(1, rpm // 60),
+            refill_rate=rpm / 60.0,
+        )
+    return _LLM_BUCKET
+
+
+def reset_llm_resilience() -> None:
+    """复位熔断/限流状态 (测试用; 生产不需要)。"""
+    global _LLM_BREAKER, _LLM_BUCKET
+    _LLM_BREAKER = None
+    _LLM_BUCKET = None
+
+
+def _messages_text(messages: Any) -> str:
+    """把 messages (或纯字符串) 拍平成文本, 用于 token 估算。"""
+    if isinstance(messages, str):
+        return messages
+    parts: list[str] = []
+    for m in messages or []:
+        content = getattr(m, "content", None)
+        if isinstance(content, str):
+            parts.append(content)
+        elif isinstance(content, list):
+            for part in content:
+                if isinstance(part, dict):
+                    parts.append(str(part.get("text", "")))
+                else:
+                    parts.append(str(part))
+        elif content is not None:
+            parts.append(str(content))
+    return "\n".join(parts)
+
+
+def _extract_token_usage(response: Any) -> tuple[int | None, int | None]:
+    """从响应里取 token 用量, 取不到返回 (None, None)。
+
+    ⭐ 三个来源按可靠性排序:
+      ① AIMessage.usage_metadata — LangChain 的标准位, 由 provider 的 usage
+         归一而来 (流式下若端点在最后一个 chunk 带了 usage, 也会被聚合到这里);
+      ② response_metadata["usage"] — 原始 OpenAI 形状;
+      ③ llm_output["token_usage"] — 老式通道。
+    ⚠️ **取不到就返回 None, 不要写 0**: 写 0 会让"没有用量"与"用量为零"
+    无法区分, 聚合出来就是个假的 0。
+    """
+    try:
+        um = getattr(response, "usage_metadata", None) or {}
+        ti = um.get("input_tokens")
+        to = um.get("output_tokens")
+        if ti is not None or to is not None:
+            return ti, to
+    except Exception:
+        pass
+    try:
+        usage = (getattr(response, "response_metadata", None) or {}).get("usage") or {}
+        ti = usage.get("prompt_tokens")
+        to = usage.get("completion_tokens")
+        if ti is None:
+            ti = usage.get("input_tokens")
+        if to is None:
+            to = usage.get("output_tokens")
+        if ti is not None or to is not None:
+            return ti, to
+    except Exception:
+        pass
+    try:
+        usage = (getattr(response, "llm_output", None) or {}).get("token_usage") or {}
+        ti = usage.get("prompt_tokens")
+        to = usage.get("completion_tokens")
+        if ti is not None or to is not None:
+            return ti, to
+    except Exception:
+        pass
+    return None, None
+
+
+def _response_output_text(response: Any) -> str:
+    """把响应里的**输出**拍平成文本 (用于 token 估算)。
+
+    ⚠️ 要算 tool_calls 的参数: 结构化输出走 function_calling 时,
+    content 是空串, 真正的输出在 tool_calls[].args 里 —— 只看 content
+    会把 tokens_out 估成 1, 成本账目直接失真。
+    """
+    parts: list[str] = []
+    content = getattr(response, "content", None)
+    if isinstance(content, str):
+        parts.append(content)
+    for tc in (getattr(response, "tool_calls", None) or []):
+        args = getattr(tc, "args", None)
+        if args is not None:
+            parts.append(str(args))
+    return "\n".join(parts)
+
+
+def _record_llm_span(
+    node: str,
+    llm: Any,
+    t0: float,
+    *,
+    status: str,
+    messages: Any = None,
+    response: Any = None,
+    error: BaseException | None = None,
+) -> None:
+    """落一条 llm span。失败静默 —— 可观测不反噬业务。"""
+    try:
+        from app.observability.tracer import (
+            TOKEN_SOURCE_ESTIMATE,
+            TOKEN_SOURCE_UNKNOWN,
+            TOKEN_SOURCE_USAGE,
+            current_run_identity,
+            current_trace_context,
+            estimate_tokens,
+            record_span,
+        )
+    except Exception:
+        return
+
+    # ⭐ include_raw=True 的结构化输出返回 {"raw": AIMessage, "parsed": ...}。
+    #   usage 只在 raw 上, 所以这里拆开 —— 否则结构化调用会被误判成
+    #   "没有输出", tokens_out 估成 0。
+    raw_response = response
+    if isinstance(response, dict) and response.get("raw") is not None:
+        raw_response = response["raw"]
+
+    # ⭐ 给响应盖"已计量"章 → 回调链路看到章就不写第二行。
+    #   套壳场景 (MeteredChatModel) 里外层模型的回调事件在 _generate 之外
+    #   发生, suppress_callback_llm_span 抑制不到, 只能靠这个章。
+    if raw_response is not None:
+        try:
+            from app.observability.tracer import mark_metered
+
+            mark_metered(raw_response)
+        except Exception:
+            pass
+
+    tokens_in: int | None = None
+    tokens_out: int | None = None
+    source = TOKEN_SOURCE_UNKNOWN
+
+    if status == "ok" and raw_response is not None:
+        tokens_in, tokens_out = _extract_token_usage(raw_response)
+        if tokens_in is not None or tokens_out is not None:
+            source = TOKEN_SOURCE_USAGE
+        else:
+            # ⭐ 没有 usage → 写**估算值**并标注口径。
+            #   写 NULL/0 会让聚合里的 SUM(COALESCE(...,0)) 恒为 0 ——
+            #   大盘显示的 token 是假的, 而每一层自检都是绿的。
+            tokens_in = estimate_tokens(_messages_text(messages))
+            tokens_out = estimate_tokens(_response_output_text(raw_response))
+            source = TOKEN_SOURCE_ESTIMATE
+
+    ctx = current_trace_context() or {}
+    meta = {
+        "model": str(
+            getattr(llm, "model_name", "") or getattr(llm, "model", "") or ""
+        ),
+        "token_source": source,
+    }
+    if error is not None:
+        meta["error_type"] = type(error).__name__
+        meta["error"] = str(error)[:200]
+
+    run_id, thread_id, run_db_path = current_run_identity()
+    if not run_id:
+        # 没有回调上下文 (CLI / 单测直调) → 用显式设置的上下文, 再兜一个本地 id
+        run_id = str(ctx.get("run_id") or f"run_local_{uuid.uuid4().hex[:12]}")
+        thread_id = str(ctx.get("thread_id") or "")
+    # ⚠️ 库的优先级: 回调上下文带出来的 db_path > contextvar 的。
+    #   两者都是"这次请求写哪个库"的同一个答案, 取不到才用默认库。
+    db_path = run_db_path or ctx.get("db_path")
+
+    try:
+        record_span(
+            run_id=run_id,
+            thread_id=thread_id,
+            kind="llm",
+            name=node or "llm",
+            duration_ms=(time.time() - t0) * 1000,
+            status=status,
+            tokens_in=tokens_in,
+            tokens_out=tokens_out,
+            meta=meta,
+            db_path=db_path,
+            token_source=source,
+        )
+    except Exception:
+        pass
+
+
+def chat_invoke(
+    llm: BaseChatModel,
+    messages: Any,
+    *,
+    node: str = "",
+    **kwargs: Any,
+) -> Any:
+    """**所有业务 LLM 调用的唯一出口**。
+
+    参数:
+        llm: 模型实例 (通常来自 get_llm())
+        messages: 消息列表或纯字符串
+        node: 归属的图节点名 (如 "knowledge_agent") —— 写进 span, 让
+            "这次 LLM 调用是哪个 agent 发的"有据可查
+        kwargs: 透传给 llm.invoke (如 stop=)
+
+    返回: 模型的响应对象 (AIMessage)
+
+    职责 (四件, 都必须在这里做, 散到调用点就会出现"有的调用被计量、有的没有"):
+      ① 熔断检查 —— 打开则抛 LLMCircuitOpen (快速失败)
+      ② 限流检查 —— 超额则抛 LLMRateLimited
+      ③ 调用并计时
+      ④ 落一条 llm span (token 有精确值写精确值, 没有就写估算值并标注口径)
+
+    失败语义:
+        - 调用异常 → 熔断计数 +1, 落 error span, **原样抛出** (不吞)
+          调用点按各自的既有降级模式处理。
+        - 熔断打开 / 限流 → 抛 LLMCircuitOpen / LLMRateLimited, **不落 span**
+          (根本没发出去, 记一条 span 会让"调用次数"虚高)。
+    """
+    breaker = _get_llm_breaker()
+    bucket = _get_llm_bucket()
+
+    if bucket is not None and not bucket.allow():
+        raise LLMRateLimited(
+            f"LLM 限流: 超过 {settings.LLM_RATE_LIMIT_RPM} RPM, 本次请求未发出"
+        )
+    if not breaker.allow_request():
+        raise LLMCircuitOpen(
+            f"LLM 熔断打开: 连续失败 {breaker.failures} 次, "
+            f"等待 {breaker.recovery_timeout}s 后半开探测"
+        )
+
+    t0 = time.time()
+    try:
+        # ⚠️ 这里抑制回调写 llm span —— 本函数自己写一行, 回调再写就双计了
+        #   (token 与耗时都翻倍, 大盘数字直接失真)。
+        #   回调那条路留着覆盖"框架内部自己调的模型"(如 ReAct 内部), 那些
+        #   没经过 chat_invoke 的调用不会撞上。
+        from app.observability.tracer import suppress_callback_llm_span
+
+        with suppress_callback_llm_span():
+            response = llm.invoke(messages, **kwargs)
+    except Exception as exc:
+        breaker.record_failure()
+        _record_llm_span(node, llm, t0, status="error", messages=messages, error=exc)
+        raise
+    breaker.record_success()
+    _record_llm_span(node, llm, t0, status="ok", messages=messages, response=response)
+    return response
+
+
+# ============================================================
+# 计量壳 (给"框架内部自己调模型"的场景用)
+# ============================================================
+# ⭐ 什么时候需要它: 有些 LLM 调用不是我们直接 invoke 的, 而是框架内部
+#   调的 —— ReAct 诊断 (create_react_agent) 与 deepagents 就是这种。
+#   它们拿到的是**模型实例**, 于是用 MeteredChatModel 把真模型包一层,
+#   让它们的内部调用也落 span。
+#
+# ⚠️ 为什么不直接用 callback: 同上, 回调通道在"嵌套调用"上更不可靠
+#   (生产库实测: 691 个 node span 只配 1 个真实 llm span)。
+
+
+class MeteredRunnable(Runnable):
+    """包装一个已 bind_tools 的 runnable, 调用时落 span。
+
+    ⚠️ 必须是 Runnable 子类: create_react_agent / with_structured_output
+    会对 bind_tools 的结果做 `|` 组合 (RunnableMap(raw=llm) | parser),
+    普通对象不支持运算符 → 会在构造期炸。
+    ⚠️ 但**不能**用 pydantic 字段写: langchain-core 1.6 的 Runnable **不是**
+    pydantic 模型 (没有 model_fields), 所以字段式构造会报
+    "MeteredRunnable() takes no arguments"。这里用普通 __init__。
+    """
+
+    def __init__(self, inner: Any, node: str = ""):
+        self.inner = inner
+        self.node = node
+
+    def invoke(self, input: Any, config: Any = None, **kwargs: Any) -> Any:
+        return chat_invoke(self.inner, input, node=self.node, **kwargs)
+
+    async def ainvoke(self, input: Any, config: Any = None, **kwargs: Any) -> Any:
+        return await run_in_executor(None, self.invoke, input, config, **kwargs)
+
+    def __getattr__(self, item: str) -> Any:
+        # 透传未实现的方法 (stream / batch / with_fallback 等) 给真实对象。
+        # ⚠️ 必须显式跳过 dunder, 否则 copy/pickle 之类会拿到奇怪的东西。
+        if item.startswith("__"):
+            raise AttributeError(item)
+        return getattr(self.inner, item)
+
+
+class MeteredChatModel(BaseChatModel):
+    """包在真实模型外面的计量壳 (见上方说明)。
+
+    ⚠️ 行为上必须与真模型等价: 业务代码只看得到"一个能 bind_tools、能 invoke
+    的模型", 不应该知道底下套了壳。所以 bind_tools 的结果仍然支持工具调用,
+    _generate 仍然返回正常的 ChatResult。
+    """
+
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    inner: Any = None
+    node: str = ""
+
+    @property
+    def _llm_type(self) -> str:
+        return "metered-chat-model"
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        from langchain_core.outputs import ChatGeneration, ChatResult
+
+        # ⚠️ 内层真实模型的回调事件要抑制 —— 否则一次逻辑调用会触发
+        #   "内层 + 外层"两对回调事件, 加上 chat_invoke 自己写的一行 → 2~3 行。
+        #   外层那一对靠"已计量章"抑制 (见 tracer.is_metered)。
+        from app.observability.tracer import suppress_callback_llm_span
+
+        with suppress_callback_llm_span():
+            response = chat_invoke(
+                self.inner, messages, node=self.node, stop=stop, **kwargs
+            )
+        return ChatResult(generations=[ChatGeneration(message=response)])
+
+    def bind_tools(self, tools, **kwargs):
+        bound = self.inner.bind_tools(tools, **kwargs)
+        return MeteredRunnable(bound, node=self.node)
+
+
+def metered_model(inner: Any, node: str = "") -> Any:
+    """把真实模型包成计量壳。**失败返回原模型** —— 宁可少计量, 不要弄坏主链路。"""
+    try:
+        return MeteredChatModel(inner=inner, node=node)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[LLM] 计量壳构造失败, 该路径不计量: %s: %s",
+                       type(exc).__name__, exc)
+        return inner
 
 
 if __name__ == "__main__":

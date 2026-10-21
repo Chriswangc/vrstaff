@@ -30,6 +30,9 @@ EMPLOYEE = {
     "display_name": "深度研究员",
     "title": "深度研究员",
     "node": "researcher_employee",
+    # ⭐ 员工的确定性意图 (2026-10-21): 研究员承接跨岗位的**资料与流程**调研
+    #   → business。⚠️ 它是"兜底升级"岗位, 真正的执行仍由具体岗位做。
+    "intent": "business",
     # ⭐ 完全图: 与 5 个现有员工互相可转交, 构成 6 节点对称网络。
     #   find_cycle 在加载期拒掉任何长度 ≥ 3 的环(a↔b 双向是合法场景)。
     #   真实运行期跳数由 tasks/handoff.py::DEFAULT_MAX_HOPS 兜底。

@@ -211,3 +211,145 @@ class TestSseToolErrorFlag:
         data = {"result": {"content": [{"type": "text", "text": "TKT-1"}]}}
         out = _parse_jsonrpc_result(data)
         assert out and out[0]["content"] == "TKT-1"
+
+
+# ============================================================
+# X7 —— stdio 检索路径的失败标志 (2026-10-20 补)
+# ============================================================
+#
+# 事故形态(浏览器级实测): 拓展页点「测试」, 内置 demo MCP server
+#   (只有 submit_reimbursement 这类业务工具, **没有 search 工具**)
+#   返回 is_error("Unknown tool: search"), 而 stdio 检索路径**没查这个标志**,
+#   于是把它当成 1 条"成功结果"返回:
+#     - 界面显示"测试成功, 返回 1 条结果" —— 真相是失败
+#     - 更糟: 它进了第五路召回的 RRF 融合, 把一句错误文本当知识喂给 LLM
+#
+# ⚠️ 这条与上面的 SSE 用例是**同一类谎报的两个面**: 动作路径查了标志,
+#   检索路径漏了。只修一边的历史已经发生过一次(见类 docstring),
+#   现在两条路径共用 _raise_if_tool_failed, 并各有一条行为守卫。
+#
+# 用假 MCP session 而不是真 server: 真 server 只能演示"某个工具不存在"
+# 这一种失败, 而这里要钉的是"**标志**被检查"这条语义本身。
+
+
+class _FakeTextContent:
+    def __init__(self, text: str):
+        self.text = text
+
+
+class _FakeCallResult:
+    """模拟 mcp 的 CallToolResult(2.x 风格: is_error)。"""
+
+    def __init__(self, is_error: bool, text: str):
+        self.is_error = is_error
+        self.content = [_FakeTextContent(text)]
+
+
+def _patch_mcp_sdk(monkeypatch, result):
+    """把 mcp SDK 的 stdio 通路换成假的 session。"""
+    import mcp
+    import mcp.client.stdio
+
+    class _FakeSession:
+        def __init__(self, read, write):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def initialize(self):
+            return None
+
+        async def call_tool(self, name, args):
+            return result
+
+    class _FakeStdio:
+        def __init__(self, params):
+            pass
+
+        async def __aenter__(self):
+            return (object(), object())
+
+        async def __aexit__(self, *a):
+            return False
+
+    monkeypatch.setattr(mcp, "ClientSession", _FakeSession)
+    monkeypatch.setattr(mcp.client.stdio, "stdio_client", _FakeStdio)
+
+
+class TestStdioToolErrorFlag:
+    """X7: stdio 检索路径必须把 is_error 当失败。"""
+
+    def test_search_path_raises_on_tool_error(self, monkeypatch):
+        import asyncio
+
+        from app.retrieval.mcp_client import search_mcp
+
+        _patch_mcp_sdk(monkeypatch, _FakeCallResult(True, "Unknown tool: search"))
+        with pytest.raises(RuntimeError, match="执行失败"):
+            asyncio.run(search_mcp("q", {"transport": "stdio", "command": "fake"}))
+
+    def test_search_path_error_carries_the_real_reason(self, monkeypatch):
+        """错误文案里必须有真因 —— 只写"执行失败"等于没写。"""
+        import asyncio
+
+        from app.retrieval.mcp_client import search_mcp
+
+        _patch_mcp_sdk(monkeypatch, _FakeCallResult(True, "Unknown tool: search"))
+        with pytest.raises(RuntimeError) as ei:
+            asyncio.run(search_mcp("q", {"transport": "stdio", "command": "fake"}))
+        assert "Unknown tool: search" in str(ei.value), (
+            f"错误里丢了真因, 排障时看不出是哪个工具不存在: {ei.value}"
+        )
+
+    def test_search_path_still_returns_results_on_success(self, monkeypatch):
+        """成功路径不能被误伤 —— 否则就是把谎报换成了"什么都不返回"。"""
+        import asyncio
+
+        from app.retrieval.mcp_client import search_mcp
+
+        _patch_mcp_sdk(monkeypatch, _FakeCallResult(False, "报销口径: ..."))
+        out = asyncio.run(search_mcp("q", {"transport": "stdio", "command": "fake"}))
+        assert out and "报销口径" in out[0]["content"]
+
+    def test_action_path_also_raises_on_tool_error(self, monkeypatch):
+        """动作路径的同一语义也要在(历史上它是对的, 别被改坏)。"""
+        import asyncio
+
+        from app.retrieval.mcp_client import call_mcp_tool
+
+        _patch_mcp_sdk(monkeypatch, _FakeCallResult(True, "工单已存在"))
+        with pytest.raises(RuntimeError, match="执行失败"):
+            asyncio.run(call_mcp_tool({"transport": "stdio", "command": "fake"}, "t", {}))
+
+    def test_both_paths_share_one_implementation(self):
+        """⭐ 检索路径与动作路径必须共用**同一份**判定。
+
+        两处各写一遍, 迟早有一处漏改 —— 本次事故正是这么来的:
+        动作路径查了 is_error, 检索路径没查。
+        收进同一个 helper 之后, "只改一处"就不再可能。
+        """
+        import ast
+        from pathlib import Path
+
+        src = (
+            Path(__file__).resolve().parents[2] / "app" / "retrieval" / "mcp_client.py"
+        ).read_text(encoding="utf-8")
+        tree = ast.parse(src)
+        callers = {
+            node.name
+            for node in ast.walk(tree)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and any(
+                isinstance(sub, ast.Call)
+                and getattr(sub.func, "id", "") == "_raise_if_tool_failed"
+                for sub in ast.walk(node)
+            )
+        }
+        assert {"_search_stdio", "call_mcp_tool"} <= callers, (
+            f"只有 {callers} 调用了 _raise_if_tool_failed —— "
+            "检索路径或动作路径又各写了一份判定, 迟早会漏一处"
+        )

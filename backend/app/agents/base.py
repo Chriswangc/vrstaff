@@ -91,3 +91,49 @@ class BaseAgent(ABC):
         用"关掉日志"来降噪。
         """
         logger.info("[Agent:%s] %s", self.name, message)
+
+    # ============================================================
+    # 生产者归因 (2026-10-21, 方案 E2)
+    # ============================================================
+
+    def with_producer(self, state: AgentState, result: dict) -> dict:
+        """在返回值里补一条 "谁写了哪个输出键" 的记录。
+
+        ⭐ 为什么由**写答案的一方**自己记, 而不是由派单方(supervisor)记:
+          派单方只覆盖"经它派出去"的路径。而**直连路由**
+          (route_after_entity 的 direct_route)与**员工路径**都不经过
+          supervisor —— 派单方在那两条路上记不到, 溯源就断在那儿,
+          而断掉的那段恰恰最需要溯源(员工转交时的答案覆盖)。
+          "谁写谁记" 没有盲区。
+
+        ⚠️ 记 type="produce" 而不是 type="dispatch":
+          dispatch 的 decision 字段装的是"派了谁"(节点名), produce 的
+          node 字段装的是"写了答案的是谁", 两者在员工路径上**不是**一回事
+          (派单方 = employee_dispatch, 生产者 = 具体岗位员工)。
+          分开记, used_agents() 不会被污染。
+
+        ⚠️ output_key 为空的 Agent(intent/entity/safety/fusion)不写答案,
+          所以不记 —— 记了就是噪声, 还会把"生产者"的语义搞脏。
+        """
+        key = self.output_key
+        if not key:
+            return result
+        from app.graph.dispatch_log import current_hop
+        from app.graph.dispatch_log import entries as _entries
+
+        record = {
+            "type": "produce",
+            "node": self.name,
+            "output_key": key,
+            "hop": current_hop(state),
+        }
+        # ⚠️ 必须**合并**而不是覆盖: 调用方可能已经在 result 里带了
+        #   dispatch_log (supervisor 的 direct 分支就是先记一条派单,
+        #   再写答案)。直接覆盖会**静默丢掉**那条派单记录 ——
+        #   而那条记录正是"派了谁"的事实, 丢了就只剩"谁写了"。
+        base = result.get("dispatch_log")
+        if not isinstance(base, list):
+            base = _entries(state)
+        out = dict(result)
+        out["dispatch_log"] = [*base, record]
+        return out

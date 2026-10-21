@@ -24,6 +24,7 @@ import logging
 
 import pytest
 from app.domain.employees import (
+    EmployeeRegistryError,
     EmployeeSpec,
     _spec_from_declared,
     build_registry,
@@ -98,12 +99,35 @@ class TestSpecFieldsSurviveDeclaration:
                 "node": "x_employee",
                 "avatar": "x",
                 "description": "描述",
+                # ⭐ intent 是**必填**字段(员工路径不跑 intent 的 LLM),
+                #   少它 build_registry 会在加载期就拒 —— 那正是要守的行为。
+                "intent": "business",
             },
             "x",
         )
         registry = build_registry([spec])
         assert registry["x"].avatar == "x"
         assert registry["x"].description == "描述"
+        assert registry["x"].intent == "business"
+
+    def test_missing_intent_is_rejected_at_load_time(self):
+        """⭐ 缺 intent 必须在**加载期**报错, 不能靠运行期兜底。
+
+        症状方向: 员工路径不跑 intent 的 LLM, 缺 intent → safety 层按
+        "general" 把转人工交给通用客服 → 用户"转了还是找不到人",
+        而**全程不报错**。这类静默降级必须在加载期拦下。
+        """
+        # ⚠️ EmployeeRegistryError 必须在**模块级**导入: conftest 每个测试
+        #   前后都会清掉 sys.modules 里的 app.*, 于是函数内 import 拿到的是
+        #   **另一个模块实例**里的类 —— 与 build_registry 抛的那个不是同一个
+        #   类对象 → pytest.raises 接不住, 异常直接穿透, 报成"用例失败"
+        #   而不是"断言不成立"。症状极具误导性。
+        spec = _spec_from_declared(
+            {"employee_id": "x", "display_name": "X", "node": "x_employee"},
+            "x",
+        )
+        with pytest.raises(EmployeeRegistryError, match="intent"):
+            build_registry([spec])
 
 
 # =================================================================
@@ -352,3 +376,49 @@ class TestDerivedBusy:
         employees = {e["employee_id"]: e for e in client_and_auth[0].get("/api/employees", headers=client_and_auth[1]).json()["employees"]}
         assert employees["it_support"]["status"] == "idle"
         assert employees["it_support"]["stats"]["active"] == 0
+
+
+# =================================================================
+# 四、全新库: 名册必须自己保证表存在
+# =================================================================
+
+
+class TestFreshDatabaseRoster:
+    """
+    ⭐ 名册在**全新库**上必须自己保证任务表存在, 而不是靠"第一次建任务"顺带建好。
+
+    事故 (2026-10-20 浏览器级回归第 6 轮实测): 名册端点 `/api/employees`
+    是**读**接口, 它不建任何东西; 而任务表要等"第一次建任务"才被
+    `ensure_schema()` 建出来。于是全新库上:
+
+        employee_task_stats() → OperationalError: no such table: tasks
+        → 调用方 except → 静默降级成"全员 idle"
+
+    后果: ①每次名册轮询刷一条 warning(实测一次 E2E 刷了 **78** 条);
+         ②"全员 idle"既可能是**算出来的**也可能是**崩出来的**, 界面上
+         完全一样 —— 又一次"降级把故障伪装成正常"。
+    """
+
+    def test_roster_on_fresh_db_has_no_degradation_warning(self, client_and_auth, caplog):
+        client, auth = client_and_auth
+        with caplog.at_level(logging.WARNING, logger="app.api.tasks"):
+            r = client.get("/api/employees", headers=auth)
+        assert r.status_code == 200, r.text
+        assert not [x for x in caplog.records if "汇总任务统计失败" in x.message], (
+            "全新库上名册走了'抛异常→静默降级'这条路 —— 统计函数应当自己保证"
+            "表存在, 于是'全员 idle'是**算出来的**而不是**崩出来的**"
+        )
+        for e in r.json()["employees"]:
+            assert e["status"] == "idle"
+            assert e["stats"] == {"active": 0, "done_7d": 0, "failed_7d": 0}
+
+    def test_employee_task_stats_creates_its_own_schema(self, tmp_db_path):
+        """repo 层直接调用也必须自建表 —— 调用方不该被要求先建表。
+
+        先例: `queue.py` 的巡检入口带同一句注释
+        ("独立可调用: 巡检常被调度器直接调, 不该要求调用方先建表")。
+        """
+        from app.tasks import repo
+
+        out = repo.employee_task_stats()
+        assert out == {}, f"空库应返回空统计, 实际 {out}"

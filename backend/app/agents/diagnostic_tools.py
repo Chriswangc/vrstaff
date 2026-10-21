@@ -45,7 +45,10 @@ def search_code_tool(query: str, repo_scope: str = "all", max_results: int = 10)
     在代码仓库中搜索关键词（类名/方法名/接口路径/异常类名/错误码）。
 
     返回格式: JSON 字符串，list of {file_path, line_number, snippet, match_type}
-    返回空 list 表示无匹配或仓库不可用。
+    返回空 list 表示**确实没有匹配**。
+
+    ⚠️ 搜索失败时返回 `[ERROR] 代码搜索失败: ...` 文本（**不是**空 list）——
+       见下面 except 分支的说明。
 
     Args:
         query: 搜索关键词（必须是非空字符串）
@@ -61,8 +64,19 @@ def search_code_tool(query: str, repo_scope: str = "all", max_results: int = 10)
         # 指定根目录, 比"校验它是否在允许列表里"更不容易漏。
         results = _search_code(query, repo_scope=repo_scope, max_results=max_results)
         return json.dumps(results, ensure_ascii=False)
-    except Exception:
-        return json.dumps([])
+    except Exception as e:
+        # ⭐⭐ 2026-10-21 (方案 E8): 此前这里返回 json.dumps([]) ——
+        #   与"确实没有匹配"**完全一样**, 两者不可区分。
+        #
+        #   后果: Agent 读到 [] 就得出结论"代码里没有这个东西",
+        #   于是诊断报告写"未找到相关实现"。而真相是"搜索工具炸了"
+        #   (仓库没配 / 路径不对 / 权限不足)。诊断报告于是**基于一个
+        #   假否定**得出根因, 而用户照着它排查会走进死胡同 ——
+        #   这是比"搜索失败"本身严重得多的一类错。
+        #
+        #   处置: 与 read_file_tool 的既有约定对齐, 用 [ERROR] 前缀的文本
+        #   显式表达失败, 让"没搜到"与"没搜成"在 Agent 眼里可区分。
+        return f"[ERROR] 代码搜索失败: {type(e).__name__}: {e}"
 
 
 @tool

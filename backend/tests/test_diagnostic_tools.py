@@ -40,15 +40,24 @@ def test_search_code_tool_returns_json_string(monkeypatch):
 
 
 def test_search_code_tool_handles_missing_repo_gracefully(monkeypatch):
-    """仓库路径不存在不应抛异常，应返回空 list"""
+    """仓库路径不存在不应抛异常，且**失败要与"没匹配"可区分**。
+
+    ⭐ 契约在 E8 (2026-10-21) 之后变了: 此前失败返回 `json.dumps([])` ——
+       与"搜遍了没匹配"**完全一样**。于是诊断 Agent 得出
+       "代码里没有这个东西", 诊断报告写"未找到相关实现",
+       用户照着它排查会走进死胡同 —— 而失败真实原因是"仓库路径不存在"。
+       现在失败返回 `[ERROR] 代码搜索失败: ...`, 与空结果可区分。
+       守卫: tests/agents/test_diagnostic_tool_error_distinguishable.py
+    """
     from app.agents.diagnostic_tools import search_code_tool
     from app.config import settings
 
     monkeypatch.setattr(settings, "CODE_REPO_PATH", "/nonexistent/path", raising=False)
     result = search_code_tool.invoke({"query": "x"})
-    parsed = json.loads(result)
-    assert isinstance(parsed, list)
-    assert len(parsed) == 0  # 空结果，不报错
+    assert "[ERROR]" in result, (
+        f"仓库不存在时的返回必须标出是失败, 而不是伪装成'没匹配': {result!r}"
+    )
+    assert "代码搜索失败" in result, f"失败文案应当说清是代码搜索失败: {result!r}"
 
 
 # ============================================================

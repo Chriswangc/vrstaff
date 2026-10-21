@@ -40,6 +40,7 @@ from app.kg.queries import get_neo4j_driver
 from app.kg.schema import NodeLabel, RelationType
 from app.retrieval.bm25 import BM25Index, invalidate_bm25_cache
 from app.retrieval.chroma_store import get_chroma_store
+from app.retrieval.source_names import derive_source_name
 
 # LLM 实体抽取的最大分块数（控制耗时与 token 成本）
 MAX_EXTRACT_CHUNKS = 8
@@ -337,7 +338,15 @@ def _rebuild_bm25():
                 # get 的默认值不生效, 下面 .strip() 直接 AttributeError
                 text = (doc.get("text") or "").strip()
                 if text:
-                    entries.append({"id": doc.get("id"), "text": text})
+                    # ⭐ 顺带把引用展示名存进索引（format 3）。
+                    #   与向量路同一个派生函数 → 同一条记录两路同名。
+                    #   `(doc.get("metadata") or {})`: 存量/测试桩的
+                    #   get_all 可能根本不返回 metadata 键, 缺键时留空名。
+                    entries.append({
+                        "id": doc.get("id"),
+                        "text": text,
+                        "name": derive_source_name(doc.get("metadata")),
+                    })
         except Exception as e:
             failed.append(collection)
             logger.warning(

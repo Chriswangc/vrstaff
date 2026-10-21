@@ -9,7 +9,10 @@
   - 结果: 无权用户看到全部 Document 节点及元数据
 目标:
   1. api/graph.py 传空 permitted 时不能传 None, 必须传 []
-  2. kg/queries.get_graph_for_visualization 空 list 时返回空图 (而非跳过过滤)
+  2. kg/queries.get_graph_for_visualization 空 list 时**不得泄露用户文档**
+     (2026-10-20 修正: 此前是"直接返回空图" —— 那让零权限用户连**种子图谱**
+      都看不见, 与 docstring 承诺的"内置种子始终可见"矛盾; 现在改为
+      "只隐藏用户文档, 种子图谱照常显示", 安全不变量本身不变)
   3. get_node_detail 同源修复
   4. 已有行为 (None = 不过滤/admin) 不能被破坏
 ================================================================
@@ -23,19 +26,77 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 
 # ============================================================
-# T1: kg/queries.get_graph_for_visualization 空 list 应返回空图
+# T1: kg/queries.get_graph_for_visualization —— 零权限不得看到用户文档
 # ============================================================
 
-def test_get_graph_empty_permitted_returns_empty():
-    """get_graph_for_visualization(permitted_doc_ids=[]) 必须返回空图 (而非跳过过滤)"""
+def test_get_graph_empty_permitted_never_exposes_document_nodes():
+    """零权限用户: **一个用户文档都不能看到** (种子节点仍然可见)。
+
+    ⭐ 2026-10-20 之前, 这条是"空 permitted → 短路返回空图, 连 Neo4j 都不连"。
+    现在短路被删掉了 —— 因为那与同函数 docstring 承诺的"内置种子数据始终可见"
+    自相矛盾: 零权限用户的图谱页彻底空白, 而真实 Neo4j 里有 193 个非 Document
+    节点躺着(企业知识库是全员共享底座)。
+
+    但 **P0-05 的安全不变量必须原样成立**: 用户的文档一个都不能泄露。
+    可见性由 Cypher 谓词裁决, 所以这条守卫钉的是**谓词在不在**与
+    **参数传没传对**:
+      · 谓词在 → Document 节点必须 doc_id IN $permitted_doc_ids
+      · 参数是 [] → `doc_id IN []` 在 Cypher 里恒为 false → 全部被挡掉
+    """
     from app.kg import queries
     queries._driver = None
-    with patch.object(queries, "get_neo4j_driver") as mock_gd:
+    mock_driver = MagicMock()
+    sess = MagicMock()
+    mock_driver.session.return_value.__enter__.return_value = sess
+    sess.run.return_value = []
+    with patch.object(queries, "get_neo4j_driver", return_value=mock_driver):
         out = queries.get_graph_for_visualization(permitted_doc_ids=[], user_id="u1")
-    # 必须返回空图, 而不是去 Neo4j 查全图
-    assert out == {"nodes": [], "edges": [], "stats": {"node_count": 0, "edge_count": 0}}
-    # 不应调用 Neo4j (空 list 提前 return)
-    mock_gd.assert_not_called()
+
+    # 不再是"空图"了 —— 种子图谱要看得见
+    assert "nodes" in out and "edges" in out, "返回结构必须完整"
+
+    # ⚠️ 关键安全断言: 权限谓词必须在 Cypher 里, 且空列表原样传下去
+    cypher = sess.run.call_args.args[0]
+    assert "doc_id IN $permitted_doc_ids" in cypher, (
+        f"零权限也必须走权限谓词, 否则 Document 节点会泄露。实际 Cypher: {cypher!r}"
+    )
+    kwargs = sess.run.call_args.kwargs
+    assert kwargs.get("permitted_doc_ids") == [], (
+        f"空 permitted 必须原样传给 Cypher(IN [] 恒 false), 实际: {kwargs!r}"
+    )
+
+
+def test_get_graph_dst_query_uses_the_same_visibility_predicate():
+    """⭐ dst(边的另一端) 必须走**同一份**谓词, 不能"trust src"。
+
+    原实现对 dst 只做存在性查询("简化: 直接 trust src 已过滤")。那是个洞:
+    src 是种子节点、dst 是用户文档的 Document 节点时, 无权文档的名字会
+    从边的另一端挂出来。谓词现在由 `_visibility_clause()` 一处生成, src/dst
+    共用 —— 这条守卫钉住"两端不会漂移"。
+    """
+    from app.kg import queries
+    queries._driver = None
+    mock_driver = MagicMock()
+    sess = MagicMock()
+    mock_driver.session.return_value.__enter__.return_value = sess
+
+    rec = {"src_id": "n1", "src_name": "支付网关", "src_labels": ["Product"],
+           "dst_id": "n2", "rel_type": "RELATED_TO"}
+    main_run = MagicMock()
+    main_run.__iter__.side_effect = lambda: iter([rec])
+    dst_run = MagicMock()
+    dst_run.single.return_value = None
+    sess.run.side_effect = [main_run, dst_run]
+
+    with patch.object(queries, "get_neo4j_driver", return_value=mock_driver):
+        queries.get_graph_for_visualization(permitted_doc_ids=[], user_id="u1")
+
+    assert sess.run.call_count == 2, "应当有主查询 + dst 查询两次"
+    dst_cypher = sess.run.call_args_list[1].args[0]
+    assert "doc_id IN $permitted_doc_ids" in dst_cypher, (
+        f"dst 查询也必须带权限谓词, 实际: {dst_cypher!r}"
+    )
+    assert "labels(m)" in dst_cypher, "dst 谓词必须作用在 m 上"
 
 
 def test_get_node_detail_empty_permitted_returns_none():

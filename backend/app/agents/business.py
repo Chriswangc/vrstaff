@@ -14,28 +14,22 @@
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
+from app.agents.answer_prompt import build_answer_prompt, no_result_text
 from app.agents.base import BaseAgent
 from app.graph.state import AgentState
 from app.retrieval.graph_rag import grounded_retrieve
-from app.utils.llm import get_llm
+from app.utils.llm import chat_invoke, get_llm
 
-BUSINESS_SYSTEM_PROMPT = """你是企业业务专家，负责解答内部业务流程和规则相关问题。
-
-## 回答原则
-1. 严格基于上下文信息回答，不凭空编造业务流程或规则
-2. 流程类问题：用编号步骤描述端到端链路，标注涉及的系统和角色
-3. 规则类问题：给出具体规则（如"退款金额 = 实付金额 - 已享优惠"），标注来源
-4. 状态流转类问题：用箭头或表格展示状态机
-5. 上下文信息不足时：诚实告知"未找到对应业务文档"，建议联系业务负责人
-6. 涉及业务与系统的交叉点：同时说明业务逻辑和对应系统实现
-
-## 上下文信息
-{context}
-
-## 用户问题
-{question}
-
-## 你的回答（业务视角，流程清晰）"""
+# ⭐ 答案 prompt 统一模板 (2026-10-21, 方案 D3): 契约与脚手架归
+#   answer_prompt.build_answer_prompt, 这里只声明领域人格与领域原则。
+BUSINESS_PERSONA = "企业业务专家，负责解答内部业务流程和规则相关问题"
+BUSINESS_PRINCIPLES = (
+    "流程类问题：用编号步骤描述端到端链路，标注涉及的系统和角色",
+    "规则类问题：给出具体规则（如\"退款金额 = 实付金额 - 已享优惠\"），标注来源",
+    "状态流转类问题：用箭头或表格展示状态机",
+    "涉及业务与系统的交叉点：同时说明业务逻辑和对应系统实现",
+)
+BUSINESS_OUTPUT_HINT = "业务视角，流程清晰"
 
 
 class BusinessAgent(BaseAgent):
@@ -68,26 +62,35 @@ class BusinessAgent(BaseAgent):
 
         if retrieval["is_high_risk"]:
             self.log("检索无结果，引导联系业务负责人")
-            return {
+            return self.with_producer(state, {
                 "agent_outputs": {
-                    "business": "抱歉，我目前的知识库中没有找到相关业务流程文档。建议联系对应业务线负责人或查阅业务Wiki。",
+                    # ⭐ 话术来自 profile (RoleSpec.no_result_text), 不硬编码
+                    "business": no_result_text("business"),
                 }
-            }
+            })
 
         llm = get_llm(temperature=0.1)
-        prompt = BUSINESS_SYSTEM_PROMPT.format(
+        prompt = build_answer_prompt(
+            persona=BUSINESS_PERSONA,
+            principles=BUSINESS_PRINCIPLES,
             context=retrieval["context_text"],
             question=user_message,
+            output_hint=BUSINESS_OUTPUT_HINT,
         )
 
-        response = llm.invoke([
-            SystemMessage(content=prompt),
-            HumanMessage(content=user_message),
-        ])
+        # ⚠️ 经 chat_invoke (唯一出口): 熔断 + 限流 + llm span。
+        response = chat_invoke(
+            llm,
+            [
+                SystemMessage(content=prompt),
+                HumanMessage(content=user_message),
+            ],
+            node="business_agent",
+        )
 
         self.log(f"回答完成 ({len(response.content)} 字符)")
 
-        return {
+        return self.with_producer(state, {
             "agent_outputs": {"business": response.content},
             "retrieval_results": retrieval,
-        }
+        })

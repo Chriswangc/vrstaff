@@ -46,7 +46,7 @@ from app.config import settings
 from app.domain.loader import get_profile
 from app.graph.state import AgentState
 from app.utils.decision_client import get_decision_client
-from app.utils.llm import get_llm, structured_output_kwargs
+from app.utils.llm import chat_invoke, get_llm, structured_output_kwargs
 
 
 class IntentResult(BaseModel):
@@ -195,6 +195,27 @@ class IntentRecognitionAgent(BaseAgent):
     name = "intent_recognition"
     description = "识别用户意图，决定后续路由分支（6 路）"
 
+    @staticmethod
+    def _employee_intent(state: AgentState) -> str:
+        """员工路径的暂定意图。
+
+        ⚠️ 这是**暂定**值: 权威来源是员工节点自己回写的 EmployeeSpec.intent。
+        这里只是让 state 在派单之前有个非空的 intent ——
+        空的 intent 会让 safety 层的 `TRANSFER_HANDOFF.get(intent)` 落到
+        general 兜底, 于是"转人工"被转给错误的受理组。
+        """
+        from app.domain.employees import load_employees
+
+        emp_id = (state.get("current_employee") or "").strip()
+        spec = load_employees().get(emp_id) if emp_id else None
+        if spec is not None and spec.intent:
+            return spec.intent
+        # 受理人还不知道(只有 task_id) → 派单节点会决定, 这里给中性值。
+        # ⚠️ 不能空串: 空 intent 会让下游按 general 兜底, 而"general"这个
+        #   兜底在 safety 层是**真实存在**的受理组(通用客服), 不会报错 ——
+        #   静默转错组, 比报错更难发现。
+        return "general"
+
     def __call__(self, state: AgentState) -> dict:
         user_message = ""
         for msg in reversed(state["messages"]):
@@ -204,6 +225,32 @@ class IntentRecognitionAgent(BaseAgent):
 
         if not user_message:
             return {"intent": "general"}
+
+        # ============================================================
+        # ⭐ 员工路径: 零 LLM 短路 (2026-10-21, 方案 D2)
+        # ============================================================
+        # 员工路径(intent → employee_dispatch → 员工节点)本来就**不用**意图
+        # 来选节点 —— 受理人已经确定了(工作台入口带过来, 或任务表声明)。
+        # 于是这一跳的意图识别是**纯浪费**: 一次完整的 LLM 往返 + 一次结构化
+        # 解析, 产出的结果还要被下游丢掉。
+        #
+        # ⚠️ 为什么以前没发现: 实测员工路径的 2 次 LLM 调用里, 第 1 次(intent)
+        #   的结果**100% 被丢弃** —— 而日志里两次调用都成功返回, 一切看起来正常。
+        #
+        # ⚠️ 短路后 intent 从哪来: EmployeeSpec.intent (岗位自己声明的意图)。
+        #   员工节点的 intent 由**员工节点自己**回写(权威来源), 这里给的只是
+        #   一个暂定值 —— 它只活到派单节点为止。
+        if state.get("task_id") or (state.get("current_employee") or "").strip():
+            provisional = self._employee_intent(state)
+            self.log(f"员工路径, 跳过意图 LLM (暂定 intent={provisional})")
+            return {
+                "intent": provisional,
+                "intent_confidence": 1.0,
+                # ⚠️ 标成 employee_profile 而不是 deepseek —— 前端思考面板
+                #   显示的是"来源", 说成"模型判定"就是在撒谎。
+                "intent_source": "employee_profile",
+                "intent_probabilities": {},
+            }
 
         self.log(f"分析消息: {user_message[:50]}...")
 
@@ -267,15 +314,38 @@ class IntentRecognitionAgent(BaseAgent):
         try:
             # method 由 structured_output_kwargs() 统一给: langchain 1.x 默认走
             # json_schema(response_format), MiniMax 不支持 → 必须 function_calling
+            #
+            # ⚠️ include_raw=True (2026-10-21): 结构化之后拿到的是 Pydantic 对象,
+            #   **上面没有 usage_metadata** → token 用量取不到, 只能估算。
+            #   include_raw=True 让它多返回一层 {"raw": AIMessage, "parsed": ...,
+            #   "parsing_error": ...}, raw 上有 usage。
+            #   ⚠️ 语义不变: 没发 tool_call 时 parsed 仍是 None (langchain 的
+            #   PydanticToolsParser(first_tool_only=True) 在无 tool_call 时返回 None),
+            #   所以下面 `result is None` 的降级分支照旧触发。
             structured_llm = get_llm(temperature=0.0).with_structured_output(
-                IntentResult, **structured_output_kwargs()
+                IntentResult, include_raw=True, **structured_output_kwargs()
             )
-            result = structured_llm.invoke(messages)
+            raw_result = chat_invoke(
+                structured_llm, messages, node="intent_recognition"
+            )
+            # ⚠️ include_raw=True 时返回的是 {"raw":…, "parsed":…, "parsing_error":…},
+            #   但**不是所有** with_structured_output 实现都会给这一层包装
+            #   (老版本 langchain、以及测试替身都直接给解析结果)。
+            #   所以两种形状都要认: 认错成"没解析出来" → 直接掉进 json.loads
+            #   降级分支 → 意图判错, 而日志里看不出任何异常。
+            if isinstance(raw_result, dict) and "parsed" in raw_result:
+                result = raw_result.get("parsed")
+                parse_error = raw_result.get("parsing_error")
+            else:
+                result = raw_result
+                parse_error = None
             if result is None:
                 # 不是异常, 是"模型选择不调工具直接写正文"。宽 except 会把它
                 # 记成 AttributeError, 排障时会被误导去查 pydantic/解析。
                 self.log("结构化输出返回 None (模型未发 tool_call, 多为 prompt "
-                         "与 tool-calling 抢话语权), 降级 json.loads")
+                         "与 tool-calling 抢话语权), 降级 json.loads"
+                         + (f"; parsing_error={type(parse_error).__name__}"
+                            if parse_error else ""))
             else:
                 intent = _normalize_intent(result.intent)
                 if intent is None:
@@ -310,7 +380,10 @@ class IntentRecognitionAgent(BaseAgent):
         except Exception as e:
             self.log(f"结构化输出异常, 降级 json.loads: {type(e).__name__}: {e}")
 
-        response = get_llm(temperature=0.0).invoke(messages)
+        # ⚠️ 经 chat_invoke (唯一出口): 熔断 + 限流 + llm span。
+        response = chat_invoke(
+            get_llm(temperature=0.0), messages, node="intent_recognition"
+        )
 
         parsed = parse_intent_json(response.content)
         if parsed is None:

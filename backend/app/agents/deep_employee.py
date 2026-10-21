@@ -190,7 +190,7 @@ class DeepAgentEmployee(BaseEmployeeAgent):
         包一层 action_scope, 否则会产生空 step_index 的副作用行。
         """
         from app.agents.employee_prompt import bound_systems_for, build_system_prompt
-        from app.utils.llm import get_llm
+        from app.utils.llm import get_llm, metered_model
 
         # 与 BaseEmployeeAgent._run_tool_loop 用**同一个**生成器, 只是
         # tool_names 包含 deepagents 自带的 read_file —— 身份/能力/边界
@@ -213,7 +213,11 @@ class DeepAgentEmployee(BaseEmployeeAgent):
 
         try:
             deep_agent = build_deep_agent(
-                model=llm,
+                # ⚠️ 套计量壳 (2026-10-21): deepagents 内部的模型调用同样
+                #   不经过 chat_invoke → 没有 llm span、没有熔断保护。
+                #   MeteredChatModel 是 BaseChatModel 子类, deepagents 的
+                #   isinstance 判定不会把它当成"模型名字符串"。
+                model=metered_model(llm, node=self.name),
                 mcp_tools=tools,
                 system_prompt=system,
                 name=f"deepagent_{emp_id}",

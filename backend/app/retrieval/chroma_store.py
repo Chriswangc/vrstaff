@@ -32,6 +32,7 @@ import pymilvus
 
 from app.config import settings
 from app.utils import embedding_client
+from app.utils.watchdog import call_with_budget
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +41,28 @@ _EMBED_DIM = 1024
 
 # collection 检索时的向量索引参数
 _SEARCH_PARAMS = {"metric_type": "COSINE", "params": {"nprobe": 16}}
+
+#: ⭐⭐ `search()` 必须**显式**请求的列 (2026-10-20 修复, 浏览器级回归实测)。
+#:
+#: 为什么这条至关重要: Milvus 的 `search` 在 `output_fields` 为空时**只返回主键**,
+#: entity 里没有正文列。于是:
+#:     h.entity.get("document") → None
+#:       → 整条向量路的 content 全空
+#:       → rrf_fuse 把 content 为空的条目**全部丢弃** (key 为空则 continue)
+#:       → 融合结果为空
+#:       → 检索判定"没查到相关文档", 走兜底答案 + 转人工
+#:
+#: ⚠️ 这条链上**每一层自检都是绿的**: 向量路返回了 20 个 id, 降级汇总里
+#: 还把 vector 列为"存活"(它只看列表非空, 不看 content), BM25 路正常,
+#: 连 LLM 都没被调用(判定为高风险直接兜底)。用户看到的只有一句
+#: "知识库中没有找到相关系统文档" —— 一个**看起来正常**的错误答案。
+#:
+#: ⚠️ pymilvus 3.0.2 的 `Collection.search` 把 `output_fields=None`
+#:   **原样**传给服务端 (`conn.search(output_fields=output_fields)`),
+#:   不做默认值填充 —— 不会有"默认返回全部列"的兜底。
+#:
+#: 列名必须与 `_expected_field_names()` / 建表 schema 同源 (get_all 已用同一套)。
+_SEARCH_OUTPUT_FIELDS = ("document", "meta_str")
 
 # 建索引参数 (HNSW: 召回/构建速度均衡, COSINE 与 _SEARCH_PARAMS 一致)
 _INDEX_PARAMS = {
@@ -403,15 +426,36 @@ class ChromaStore:
         query_embedding = embedding_client.embed_single(query)
 
         expr = _to_milvus_filter(where)
-        results = collection.search(
-            data=[query_embedding],
-            anns_field="embedding",
-            param=_SEARCH_PARAMS,
-            limit=n_results,
-            expr=expr,
+        # ⚠️⭐ output_fields **必须显式指定** (2026-10-20 修复)。
+        #   不传 = 只回主键 = 整条向量路的 content 全空 = 检索恒空,
+        #   而降级汇总还会把 vector 报成"存活"。详见 _SEARCH_OUTPUT_FIELDS。
+        #
+        # ⚠️ 这里用 call_with_budget 而不是直接调: pymilvus 的 gRPC search
+        #   **没有默认 deadline**, Milvus "连得上但不返回"时它会永远阻塞,
+        #   于是五路召回的线程池 shutdown(wait=True) 跟着一起等 →
+        #   整个检索请求挂死, 而所有 except 降级分支都成了死代码。
+        #   预算到期即放弃等待, 由调用方按既有契约降级(向量路标记 failed)。
+        search_result = call_with_budget(
+            lambda: collection.search(
+                data=[query_embedding],
+                anns_field="embedding",
+                param=_SEARCH_PARAMS,
+                limit=n_results,
+                expr=expr,
+                output_fields=list(_SEARCH_OUTPUT_FIELDS),
+            ),
+            settings.MILVUS_QUERY_BUDGET,
+            "Milvus 向量检索",
+            default=None,
         )
+        if search_result is None:
+            # 超时/失败的具体原因已由 watchdog 记进日志(含异常类型与消息),
+            # 这里只把"向量路不可用"这个事实交给上层降级登记。
+            raise RuntimeError(
+                f"Milvus 向量检索失败或超过 {settings.MILVUS_QUERY_BUDGET}s 预算"
+            )
 
-        hits = results[0] if results else []
+        hits = search_result[0] if search_result else []
         out_ids, out_docs, out_dists, out_metas = [], [], [], []
         for h in hits:
             out_ids.append(str(h.id))
@@ -420,7 +464,11 @@ class ChromaStore:
                 out_metas.append(json.loads(meta_raw) if meta_raw else {})
             except (ValueError, TypeError):
                 out_metas.append({})
-            out_docs.append(h.entity.get("document") if h.entity else "")
+            # ⚠️ `(… or "")`: 键存在但值为 None 时 get 的默认值**不生效**,
+            #   None 会一路流到 rrf_fuse 变成"key 为空 → 丢弃"。
+            #   正文缺失在这里就归一成空串, 由上层按"召回到但正文全空"报故障,
+            #   而不是静默变成 0 条结果。
+            out_docs.append((h.entity.get("document") if h.entity else "") or "")
             out_dists.append(float(h.distance))
 
         return {

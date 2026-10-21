@@ -48,7 +48,9 @@ from app.permissions.retrieval_filter import filter_visible_nodes
 from app.retrieval import reranker
 from app.retrieval.bm25 import get_bm25
 from app.retrieval.chroma_store import get_chroma_store
+from app.retrieval.source_names import derive_source_name
 from app.retrieval.weknora_client import search_weknora
+from app.utils.watchdog import call_with_budget
 
 logger = logging.getLogger(__name__)
 
@@ -115,6 +117,28 @@ _ERROR_CODE_TAIL = re.compile(r'(?<!\w)(\d{4})(?!\w)')
 # 纯数字 7 位 → 可能是工单号尾号 (TKT-2024001 → "2024001")
 _TICKET_TAIL = re.compile(r'(?<!\w)(\d{7})(?!\w)')
 
+# ⚠️⭐ 上下文门控 —— **补全只在问题本身表明"这是错误码/工单"时才做**。
+#   这不是优化项, 是修 bug: 旧实现对**任意** 4 位数字无条件补 ERR-SYS 前缀,
+#   而 `(?<!\w)(\d{4})(?!\w)` 会命中金额、年份、数量、单号里的一切四位数。
+#   可复现的失败链路:
+#       问「报销金额 5001 元的审批流程」
+#         → BM25 query 被追加 " ERR-SYS5001"
+#         → 种子库里真实存在的 ERR-SYS5001 错误码 FAQ 被**强召回**
+#         → 无关的错误码语料作为 [n] 依据进 prompt
+#         → 模型答非所问, 而且**带着看似有据的引用编号**
+#   这不是模型幻觉, 是检索层喂错了证据 —— 而且喂得"很有据", 最难被发现。
+#
+#   漏补全 vs 误补全, 方向不对称:
+#     漏补全 → 用户重打一次 "ERR-SYS5001" 就好, 可恢复, 且只是少召回
+#     误补全 → 答案里混入不相干的证据, **用户无从察觉**
+#   所以门控宁可收紧。
+_ERROR_HINT = re.compile(r'err|code|错误|报错|异常|故障', re.IGNORECASE)
+_TICKET_HINT = re.compile(r'tkt[-_]|ticket|工单', re.IGNORECASE)
+# 裸编号逃生口: 用户只贴了一个编号本身 ("5001"), 没有上下文可用。
+#   此时补全是唯一能让检索命中的办法, 必须放行 —— 否则门控把主场景也堵死了。
+_BARE_CODE = re.compile(r'^\d{4}$')
+_BARE_TICKET = re.compile(r'^\d{7}$')
+
 
 def _normalize_query(question: str) -> str:
     """补全用户输入的错误码/工单号前缀, 提升 BM25 精确匹配率
@@ -123,20 +147,31 @@ def _normalize_query(question: str) -> str:
     - 4 位数字 → 尝试补全为 ERR-* 格式 (追加原始 + 补全, 不替换)
     - 7 位数字 → 追加 TKT- 前缀
 
+    **门控 (关键)**: 只在满足下列之一时才补全
+      1. 问题里出现错误码语境词 (ERR / code / 错误 / 报错 / 异常 / 故障)
+      2. 问题里出现工单语境词 (TKT- / ticket / 工单)
+      3. 问题**整体**就是一个裸编号 (逃生口)
+
     策略: 不替换原始 query, 追加补全版本, 让 BM25 + 向量都能匹配
     """
     enhanced = question
+    stripped = question.strip()
+
+    expand_err = bool(_ERROR_HINT.search(question)) or bool(_BARE_CODE.match(stripped))
+    expand_tkt = bool(_TICKET_HINT.search(question)) or bool(_BARE_TICKET.match(stripped))
 
     # 4 位数字 → 可能是错误码
-    for match in _ERROR_CODE_TAIL.finditer(question):
-        num = match.group(1)
-        # 不替换, 追加补全版本
-        enhanced += f' ERR-SYS{num}'
+    if expand_err:
+        for match in _ERROR_CODE_TAIL.finditer(question):
+            num = match.group(1)
+            # 不替换, 追加补全版本
+            enhanced += f' ERR-SYS{num}'
 
     # 7 位数字 → 可能是工单号
-    for match in _TICKET_TAIL.finditer(question):
-        num = match.group(1)
-        enhanced += f' TKT-{num}'
+    if expand_tkt:
+        for match in _TICKET_TAIL.finditer(question):
+            num = match.group(1)
+            enhanced += f' TKT-{num}'
 
     return enhanced
 
@@ -188,6 +223,25 @@ def rrf_fuse(
         item["rrf_score"] = round(scores[key], 6)
         result.append(item)
     return result
+
+
+def _usable_items(items: list[dict]) -> list[dict]:
+    """一路召回里**真正能进 prompt** 的条目: content 非空。
+
+    ⭐ 为什么不能只看"这一路返回了东西"(2026-10-20 修复, 浏览器级回归实测):
+      降级汇总原本用 `if lst` 判断某路"存活"还是"无命中"。但**有条目 ≠
+      有内容**: Milvus 的 search 不传 output_fields 时只回主键, 于是向量路
+      返回 20 个 id、每个 item 的 content 都是空串。
+      后果是三重谎报:
+        · 融合层: rrf_fuse 把空 content 全部丢弃 → 融合结果为空
+        · 汇总层: 向量路被列为"存活" —— 它明明一条都没贡献
+        · 用户层: "知识库中没有找到相关系统文档" + 转人工
+      而向量路其实"活着", 只是**正文在传输链路上丢了**。这必须报成故障,
+      否则"检索恒空"永远查不出来。
+
+    判据: content 去空白后非空。纯空白串与 None 一视同仁。
+    """
+    return [it for it in items if (it.get("content") or "").strip()]
 
 
 # ============================================================
@@ -288,7 +342,10 @@ def _recall_vector(question: str, permitted_set: set[str] | None) -> dict:
                                 doc_id.rsplit("_chunk_", 1)[0]
                                 if "_chunk_" in doc_id else ""
                             ),
-                            "doc_name": meta.get("doc_name") or "",
+                            # ⭐ 展示名走共享派生（与 BM25 构建期同一个函数）,
+                            #   避免同一条记录因"哪一路赢了 RRF"显示两个标题。
+                            #   FAQ 没有 doc_name, 会落到 question —— 见 source_names.py。
+                            "doc_name": derive_source_name(meta),
                         })
             except Exception as e:
                 # documents 集合可能不存在（尚未导入过文档），单独降级不影响 faqs。
@@ -320,7 +377,19 @@ def _recall_bm25(enhanced_question: str, permitted_set: set[str] | None) -> dict
     results: list[dict] = []
     failed = False
     try:
-        bm25 = get_bm25()
+        # ⚠️ 索引加载要预算: 索引文件在 D: 上, 外接盘链路复位时读它会
+        #   **永不返回**而不是抛异常 → 整个检索请求挂死(见 watchdog.py 头注释)。
+        #   超时 → 这一路按故障处理, 其余路继续作答。
+        bm25 = call_with_budget(
+            get_bm25,
+            settings.BM25_INDEX_LOAD_BUDGET,
+            "BM25 索引加载",
+            default=None,
+        )
+        if bm25 is None:
+            raise RuntimeError(
+                f"BM25 索引加载失败或超过 {settings.BM25_INDEX_LOAD_BUDGET}s 预算"
+            )
         bm25_raw = bm25.search(enhanced_question, top_k=20)  # BM25 用补全后的 query
         # ⭐ 索引**存在但为空**时, get_bm25() 不会报错 (文件读到了), 也不会
         # 打任何日志, 于是这路表现为"正常无命中"。但空索引 = 关键词路彻底
@@ -343,12 +412,17 @@ def _recall_bm25(enhanced_question: str, permitted_set: set[str] | None) -> dict
                 "content": item["text"],
                 "score": item["score"],
                 # 与向量路同口径: 从分块 id 反解归属文档, 供引用溯源跳转。
-                # BM25 索引不带 metadata, 所以这里只能靠 id 形态判断 ——
                 # faqs 的 id 是 "faq-N"(无 "_chunk_"), 不属于文档库, doc_id 留空。
                 "doc_id": (
                     bm25_id.rsplit("_chunk_", 1)[0] if "_chunk_" in bm25_id else ""
                 ),
-                "doc_name": "",
+                # ⭐ 展示名**在索引构建期就存好了**(format 3 的 names 字段),
+                #   由与向量路同一个 derive_source_name 从同一份 metadata 派生。
+                #   `(item.get("name") or "")`: format 2 旧索引没有这个键,
+                #   且值可能是 None —— get 的默认值对 None 不生效(约定 #11.2)。
+                #   ⚠️ doc_id 为空的 FAQ 这条链救不了它(chat.py 会先按空 doc_id
+                #   查 documents 表, 查不到), 所以 FAQ 的标题只能靠这里。
+                "doc_name": (item.get("name") or "").strip(),
             })
     except Exception as e:
         logger.warning("[graph_rag] BM25 召回失败: %s", type(e).__name__)
@@ -385,18 +459,33 @@ def _recall_graph(linked_entities: list[dict], permitted_set: set[str] | None,
         driver = get_neo4j_driver()  # 单例，不 close
         # ⭐ 批量邻居查询: 按 label 分组 UNWIND, N 实体 → label 数次往返
         #   (返回形状与逐个调 get_entity_neighbors 一致, 消费方零改动)
-        neighbors_by_entity = get_entity_neighbors_batch(
-            driver,
-            [
-                {
-                    "label": entity.get("label") or entity.get("type") or "Product",
-                    "canonical": entity["canonical"],
-                    "linked": entity.get("linked"),
-                }
-                for entity in linked_entities
-            ],
-            limit=10,
+        #
+        # ⚠️ 必须有预算: neo4j 驱动的 `session.run` **没有默认执行超时**
+        #   (connection_timeout 只管建连, acquisition_timeout 只管取连接)。
+        #   Neo4j "连得上但不返回"时这一行会永远阻塞 → 五路召回的线程池
+        #   shutdown(wait=True) 跟着一起等 → 检索请求整个挂死,
+        #   而 except 降级分支成了死代码(见 watchdog.py 头注释)。
+        neighbors_by_entity = call_with_budget(
+            lambda: get_entity_neighbors_batch(
+                driver,
+                [
+                    {
+                        "label": entity.get("label") or entity.get("type") or "Product",
+                        "canonical": entity["canonical"],
+                        "linked": entity.get("linked"),
+                    }
+                    for entity in linked_entities
+                ],
+                limit=10,
+            ),
+            settings.NEO4J_QUERY_BUDGET,
+            "Neo4j 图谱召回",
+            default=None,
         )
+        if neighbors_by_entity is None:
+            raise RuntimeError(
+                f"Neo4j 图谱召回失败或超过 {settings.NEO4J_QUERY_BUDGET}s 预算"
+            )
         for entity in linked_entities:
             if not entity.get("linked"):
                 continue
@@ -458,6 +547,17 @@ def _recall_extensions(enhanced_question: str) -> dict:
     try:
         from app.api.extensions import dispatch_query, list_enabled
         ext_list = list_enabled()
+        # ⭐ WeKnora **不重复查**: 它已经有专属的第 3 路(_recall_weknora)。
+        #   扩展表里那条 weknora 行是内置种子(enabled=1), 于是路径 5 会
+        #   再查一遍 —— 同一份网络请求打两次(实测日志里每轮出现两次
+        #   "[weknora] 全部 3 个知识库均检索失败"), 纯属浪费。
+        #   ⚠️ ext 可能是 dict 也可能是 Extension 对象 —— 用 getattr 判 type
+        #   对 dict 恒为 None, 过滤会**静默失效**(重复查还在发生)。
+        ext_list = [
+            e for e in ext_list
+            if (e.get("type") if isinstance(e, dict) else getattr(e, "type", None))
+            != "weknora"
+        ]
         if ext_list:
             # 串行执行 (避免并发 + 限流); 单源超时 10s
             async def _run_all():
@@ -631,8 +731,10 @@ def hybrid_retrieve(
 
     # --- 融合: RRF (五路: 向量 + BM25 + WeKnora + 图谱 + 扩展源) ---
     recall_lists = [vector_results, bm25_results, weknora_results, graph_results, extension_results]
-    # 只用非空路融合
-    non_empty = [lst for lst in recall_lists if lst]
+    # 只用**有可用条目**的路融合。rrf_fuse 本身也会丢弃空 content,
+    # 这里先过一遍是为了让"这一路能不能贡献"与后面的降级汇总用**同一判据**
+    # (否则会出现"融合里没它、汇总里说它存活"的自相矛盾)。
+    non_empty = [lst for lst in recall_lists if _usable_items(lst)]
     fused = rrf_fuse(non_empty, k=60)[:20] if non_empty else []  # RRF top-10→20
 
     # ⭐ 逐路 print 只留下零散日志, 没人看得出"五路里有几路已经死了"。
@@ -664,8 +766,25 @@ def hybrid_retrieve(
     if failed_collections and not vector_ok_collections:
         failed_paths.add("vector")
 
-    _live = [n for n, lst in _pairs if lst]
-    _empty = [n for n, lst in _pairs if not lst]
+    _live = [n for n, lst in _pairs if _usable_items(lst)]
+    _empty = [n for n, lst in _pairs if not _usable_items(lst)]
+
+    # ⭐⭐ "召回到条目但正文全空" = **故障**, 不是"正常无命中"。
+    #   这是向量路最典型的失效形态: Milvus search 忘了传 output_fields →
+    #   服务端只回主键 → 每个 item 的 content 都是空串 → 一条都进不了 prompt。
+    #   它的欺骗性在于"有条目": 列表非空, 看起来这路活得好好的。
+    #   若按"无命中"上报, 运维会去查"是不是没有相关文档", 而真因在
+    #   检索层的字段传递上 —— 查错方向, 永远查不出来。
+    _blank_content_paths = [
+        n for n, lst in _pairs if lst and not _usable_items(lst)
+    ]
+    for _name in _blank_content_paths:
+        failed_paths.add(_name)
+        logger.error(
+            "[graph_rag] 召回路径 %s 命中 %d 条但正文全空 —— 检索层字段丢失"
+            "(向量路: Milvus search 必须显式传 output_fields), 该路按**故障**处理",
+            _name, len(dict(_pairs)[_name]),
+        )
     # 集合级故障: 即使 faqs 命中、vector 这条路整体"存活", documents 挂了
     # 也必须单独报出来 —— 否则用户导入的文档检索不到, 却没有任何线索。
     if failed_collections:
@@ -789,6 +908,11 @@ def hybrid_retrieve(
         "merged": merged,
         "context_text": context_text,
         "reranked": reranked,
+        # ⭐ 哪几路**抛异常**了 (故障), 区别于"这一路没命中"(正常)。
+        #   此前只在日志里报, state 里拿不到 → 大盘/侧车看不到"这次检索
+        #   是半残的"。降级必须**可观测**, 否则用户拿到的是降级答案却
+        #   以为那是正常答案 (AGENTS.md #14)。
+        "failed_paths": sorted(failed_paths),
         # 本次检索中**不受 permitted_doc_ids 约束**的路径(已声明豁免)。
         # 无 scope 时为空列表 —— 那时全链路都不过滤, 单独列出来没有意义。
         "scope_exempt_paths": scope_exempt_paths,

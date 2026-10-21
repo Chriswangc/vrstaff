@@ -35,7 +35,7 @@ from langgraph.prebuilt import create_react_agent
 
 from app.agents.diagnostic_prompt import DIAGNOSTIC_SYSTEM_PROMPT
 from app.agents.diagnostic_tools import build_diagnostic_tools
-from app.utils.llm import get_llm
+from app.utils.llm import get_llm, metered_model
 
 logger = logging.getLogger(__name__)
 
@@ -101,8 +101,15 @@ class DiagnosticAgent:
         """懒加载 LangGraph ReAct Agent（编译后的 StateGraph）"""
         if self._agent is None:
             llm = get_llm(temperature=0.1)  # 低温度确保取证推理稳定
+            # ⚠️ 套计量壳 (2026-10-21): ReAct 内部的模型调用是我们**看不见**的 ——
+            #   create_react_agent 自己 bind_tools + invoke, 不经过 chat_invoke,
+            #   于是既没有 llm span 也没有熔断保护。套壳之后:
+            #   每次内部调用都落 span, 且上游挂死时会快速失败而不是把
+            #   整个诊断拖到超时。
+            #   兼容性已由 scripts/dev/probe_llm_span_coverage.py 的 [C] 实测。
+            metered = metered_model(llm, node="troubleshooting_diagnostic")
             self._agent = create_react_agent(
-                model=llm,
+                model=metered,
                 tools=self.tools,
                 prompt=DIAGNOSTIC_SYSTEM_PROMPT,
             )

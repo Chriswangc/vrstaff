@@ -131,6 +131,22 @@ def _validate(profile: DomainProfile) -> None:
             )
         if not spec.criteria:
             errors.append(f"意图 {spec.id!r} 缺少 criteria（判定 prompt 会退化）")
+        # ⭐ direct_route 的前置条件 (2026-10-21):
+        #   直连 = "这个意图的落点是唯一的, 不用再问 LLM 叫谁"。落点唯一
+        #   的前提是**它有且只有一个业务节点**。
+        #   · 没有节点 → 直连无处可去, 条件边会返回未注册节点
+        #   · 有 short_circuit → 那一跳压根不走 supervisor, 标 direct_route
+        #     是自相矛盾(两个字段会打架, 且没人知道哪个赢)
+        if spec.direct_route and not spec.node:
+            errors.append(
+                f"意图 {spec.id!r} 声明了 direct_route 但没有 node —— "
+                "直连需要一个确定的落点, 否则条件边无处可去"
+            )
+        if spec.direct_route and spec.short_circuit:
+            errors.append(
+                f"意图 {spec.id!r} 同时声明了 direct_route 与 short_circuit —— "
+                "两者都在决定「跳过 supervisor」, 语义冲突, 必须只留一个"
+            )
         # 空态推荐词: 有 node 的意图（= 有 subagent 承接）必须给出一个可答的
         # 引导问题。前端 /api/profile 直接按 node 非空派生列表, 漏填 = 少一条
         # 引导, 而界面上只是"推荐少了一个", 没有任何报错。
@@ -204,6 +220,17 @@ def _validate(profile: DomainProfile) -> None:
     #   才炸在运行期。这就是"僵尸配置"的典型: 看起来是配置, 实际没人验证。
     if profile.diagnostic is not None and profile.diagnostic.enabled:
         from app.agents.tools.registry import builtin_tools
+
+        # ⚠️ 开启诊断却**一个工具都不给** = 诊断 Agent 进去了却什么都问不到。
+        #   表现是"agent 跑了但每轮都空转", 而它的答案里还带着诊断口吻,
+        #   用户看不出异常 —— 这正是 E3 之前那 6 个僵尸字段的同族问题:
+        #   配置看着填了, 实际那份能力根本不存在。
+        #   这里要求 tools 非空, 是把"诊断开着"从**声明**变成**可兑现**。
+        if not profile.diagnostic.tools:
+            errors.append(
+                "diagnostic.enabled=True 但 diagnostic.tools 为空 —— "
+                "诊断 Agent 会被调度但无工具可用, 表现为'跑了却答不出'"
+            )
 
         actual = {t.name for t in builtin_tools()}
         unknown = [t for t in profile.diagnostic.tools if t not in actual]

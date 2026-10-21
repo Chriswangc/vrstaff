@@ -17,10 +17,10 @@ EXPECTED_TOOLS = {"read", "write", "edit"}
 
 @pytest.fixture
 def seeded_workspace_server(tmp_db_path, tmp_path):
-    from app.api.extensions import _ensure_extensions_table, get_by_id
-    from app.actions.bus import ActionBus, ActionContext, ActionRequest, action_scope
-    from app.retrieval.mcp_client import make_server_executor
     from app import config
+    from app.actions.bus import ActionBus, ActionContext, ActionRequest, action_scope
+    from app.api.extensions import _ensure_extensions_table, get_by_id
+    from app.retrieval.mcp_client import make_server_executor
     from app.tasks import repo  # ensure_schema 见 app/tasks/repo.py
 
     _ensure_extensions_table()
@@ -198,7 +198,7 @@ def test_path_traversal_dotdot_rejected(seeded_workspace_server, task_ctx):
 
 def test_resolve_workspace_unit(tmp_path):
     """D4 (单元层): 解析器三条防御。"""
-    from mcp_servers._workspace import resolve_workspace_path, WorkspaceError
+    from mcp_servers._workspace import WorkspaceError, resolve_workspace_path
 
     root = tmp_path / "ws"
     root.mkdir()

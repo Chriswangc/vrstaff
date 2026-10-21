@@ -47,6 +47,18 @@ def _run_sse(gen):
 # ============================================================
 
 def test_trace_handler_records_node_llm_tool_spans(trace_db):
+    """⭐ handler 管 **node + tool**, llm span 由 chat_invoke 写 (2026-10-21 契约变更)。
+
+    为什么改契约:
+      生产库实测 691 个 node span 只配 **1** 个 llm span —— langchain 的
+      LLM 回调对"图节点内部直接调用的 llm.invoke()"基本不触发, 覆盖不可靠。
+      而如果 handler 与 chat_invoke 都写, 同一次调用会有两行 → token 与耗时
+      翻倍, 大盘数字直接失真。
+
+    所以分工是: **handler 管节点与工具, chat_invoke 管 LLM**。
+    这条用例守的就是这个分工 —— handler **不许**写 llm span。
+    (llm span 本身的覆盖率由 tests/observability/test_llm_span_coverage_guard.py 守)
+    """
     from app.observability.tracer import TraceCallbackHandler, query_recent_traces
 
     handler = TraceCallbackHandler(thread_id="conv_t1", db_path=trace_db)
@@ -57,12 +69,13 @@ def test_trace_handler_records_node_llm_tool_spans(trace_db):
     time.sleep(0.01)
     handler.on_chain_end({}, run_id="r1")
 
-    # LLM (带 usage)
+    # LLM 回调 (两个钩子都触发: 新版派发 on_llm_end, 旧的 on_chat_model_end 保留兼容)
     handler.on_chat_model_start(None, [], run_id="r2", name="ChatOpenAI")
     llm_result = MagicMock()
     llm_result.llm_output = {"token_usage": {"prompt_tokens": 100, "completion_tokens": 20}}
     llm_result.generations = [[MagicMock(text="回答内容")]]
     handler.on_chat_model_end(llm_result, run_id="r2")
+    handler.on_llm_end(llm_result, run_id="r2")
 
     # 工具
     handler.on_tool_start(None, "", run_id="r3", name="search_knowledge_tool")
@@ -76,8 +89,13 @@ def test_trace_handler_records_node_llm_tool_spans(trace_db):
     assert len(traces) == 1
     row = traces[0]
     assert row["thread_id"] == "conv_t1"
-    assert row["span_count"] == 3
-    assert row["tokens_in"] == 100 and row["tokens_out"] == 20
+    # node + tool = 2 条 (不再是 3: llm 那条不归 handler)
+    assert row["span_count"] == 2, (
+        f"handler 不该写 llm span (llm 归 chat_invoke), 实际 {row['span_count']} 条"
+    )
+    assert row["tokens_in"] == 0 and row["tokens_out"] == 0, (
+        "handler 不该记 token —— token 归 chat_invoke, 否则会双计"
+    )
 
 
 def test_trace_handler_records_errors(trace_db):

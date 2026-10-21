@@ -107,3 +107,35 @@ def reset_graph_cache() -> None:
     global _graph, _checkpointer
     _graph = None
     _checkpointer = None
+
+
+async def close_checkpointer() -> None:
+    """关闭 checkpointer 持有的 aiosqlite 连接。**进程退出前必须调。**
+
+    ⭐⭐ 2026-10-21 实测: 不调的话进程**永远不退出** ——
+      aiosqlite 的 Connection 背后是一个**非守护线程**, 它在
+      `close()` 之前会一直跑 `run()` 循环; 而 CPython 退出时要 join
+      所有非守护线程 → 进程卡在解释器关闭阶段, CPU 归零、什么都不再发生。
+      症状极具误导性: 评估的活**全都干完了**(最后一条 llm span 已经落库),
+      报告也算了, 但 stdout 因为缓冲**从没 flush** 出来 —— 看上去像
+      "评估跑了一半卡住", 实际是"跑完了但退不出去"。
+      ⚠️ 排查抓手: 看 agent_traces 的最后一条时间戳 vs 当前时间 ——
+      两者相差几分钟且 CPU 为 0 → 不是"还在跑", 是"退不出去"。
+
+    为什么之前没人发现: 服务端进程是被外部 kill 的(不需要自己退出),
+    只有**一次性脚本**(app/evaluation/runner.py) 才会撞上 ——
+    而它恰好是 AGENTS.md 里写着"评估黄金集"的那条命令。
+    """
+    global _checkpointer
+    saver = _checkpointer
+    _checkpointer = None
+    if saver is None:
+        return
+    conn = getattr(saver, "conn", None)
+    if conn is None:
+        return
+    try:
+        await conn.close()
+    except Exception:
+        # 关闭失败不该影响退出 —— 进程本来就要结束了
+        pass

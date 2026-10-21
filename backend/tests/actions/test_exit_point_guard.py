@@ -285,7 +285,7 @@ class TestGuardIsNotVacuous:
                 offenders.append(f"{rel.as_posix()}:{node.lineno}  {src.strip()[:60]}")
 
         assert not offenders, (
-            f"scripts/ 下直接调了 MCP 传输层, 绕开了 ActionBus 的风险闸/审批/审计:\n  "
+            "scripts/ 下直接调了 MCP 传输层, 绕开了 ActionBus 的风险闸/审批/审计:\n  "
             + "\n  ".join(offenders)
             + "\n若是演示脚本, 请在该文件加一行 `# guardrail: demo-script-bypass` "
               "并说明理由 —— 让这个例外是显式的, 而不是悄悄存在。"

@@ -59,10 +59,14 @@ from app.agents.judgment import tool_dispatch as judgment_dispatch
 from app.agents.knowledge import KnowledgeAgent
 from app.agents.safety import SafetyComplianceAgent
 from app.agents.troubleshoot import TroubleshootingAgent
+from app.config import settings
 from app.domain.employees import load_employees
 from app.domain.loader import get_profile
+from app.graph.dispatch_log import append as _append_dispatch
+from app.graph.dispatch_log import current_hop, used_agents
+from app.graph.dispatch_log import entries as dispatch_entries
 from app.graph.state import AgentState
-from app.utils.llm import get_llm
+from app.utils.llm import chat_invoke, get_llm
 
 # 节点名 → Agent **工厂**。Q7 的落点: diagnostic_gate 恢复时按**节点名**取
 # agent, 不再写死 TroubleshootingAgent。
@@ -91,6 +95,19 @@ _AGENT_CLASS_BY_NODE: dict[str, type] = {
     "claim_agent": ClaimAgent,
     "general_conversation": GeneralConversationAgent,
 }
+
+
+def output_key_of_node(node: str) -> str:
+    """节点名 → 它往 agent_outputs 写的键 (未知节点返回空串)。
+
+    ⭐ 派单记录里带这个字段, 是为了能对比"**打算**谁写"与"**实际**谁写":
+       两者不一致 = 编排出了错位(比如派了 troubleshooting 却把
+       agent_outputs["knowledge"] 改了)。而派单记录与 produce 记录
+       是两次独立的事实, 对不上时才有诊断价值 —— 只记其中一个,
+       错位就永远看不见。
+    """
+    cls = _AGENT_CLASS_BY_NODE.get(node)
+    return cls.output_key if cls is not None else ""
 
 
 # ============================================================
@@ -143,6 +160,14 @@ INTENT_TO_NODE = {
     spec.id: spec.node for spec in _PROFILE.intents if spec.node
 }
 
+#: 直连路由允许的落点白名单 (2026-10-21)。
+#: ⭐ 为什么要有白名单: 直连**绕过**了 supervisor, 而 supervisor 的路由
+#:   有一层"decision in INTENT_TO_NODE.values()"的兜底。直连没有 supervisor,
+#:   就必须自己带上这层 —— 否则 profile 里写错一个节点名, LangGraph 会在
+#:   运行期抛 "unknown node", 而那是在**某条特定问题**上才触发。
+#:   这里取"所有有节点的意图的节点名"的并集, 与 supervisor 的兜底同源。
+_DIRECT_ROUTE_NODES: frozenset[str] = frozenset(INTENT_TO_NODE.values())
+
 
 def _build_supervisor_prompt() -> str:
     """由 profile 拼装 supervisor 派单 prompt（脚手架中立 + 派单规则来自 profile）"""
@@ -191,6 +216,48 @@ class SupervisorAgent(BaseAgent):
         intent = state.get("intent", "") or "knowledge"
         self.log(f"调度问题: {user_message[:50]}...")
 
+        # ⭐ 回环感知 (2026-10-21, 方案 D1): 我是第几跳、上一跳派了谁。
+        #   两者都从侧车 dispatch_log 读 —— 不新增 state 键。
+        hop = current_hop(state)
+        already = used_agents(state)
+        if already:
+            self.log(f"第 {hop} 跳 (已派过: {already}), 需换一个承接方")
+
+        # 第二跳起, 把**已经用过的** agent 从工具表里摘掉 ——
+        # 否则 LLM 很可能再挑同一个, 于是"第二跳"只是把第一跳重跑一遍
+        # (成本翻倍, 答案一模一样)。摘掉之后它**只能**挑没派过的。
+        tools = list(SUPERVISOR_AGENT_TOOLS)
+        tool_to_node = dict(TOOL_TO_NODE)
+        if already:
+            tools = [t for t in tools if tool_to_node.get(t.name) not in already]
+            tool_to_node = {
+                name: node for name, node in tool_to_node.items()
+                if node not in already
+            }
+            if not tools:
+                # 没人可派了 → 不再调 LLM, 走静态兜底。
+                # ⚠️ 硬上限 SUPERVISOR_MAX_HOPS 会兜住"重复派同一个"的循环,
+                #   但那会白烧一次 LLM; 这里直接短路更省。
+                self.log("可用 agent 已用尽, 静态兜底")
+                decision = INTENT_TO_NODE.get(intent, "knowledge_agent")
+                return {
+                    "supervisor_decision": decision,
+                    "judgment_tool_suggestion": {},
+                    "dispatch_log": _append_dispatch(state, {
+                        "hop": hop,
+                        "type": "dispatch",
+                        "decision": decision,
+                        "output_key": output_key_of_node(decision),
+                        "source": "static_exhausted",
+                    }),
+                    "degradations": _append_degradation(state, {
+                        "stage": "supervisor",
+                        "reason": "agents_exhausted",
+                        "fallback": "static_map",
+                        "round": hop,
+                    }),
+                }
+
         # ============================================================
         # 判定式工具调度 (System One) — 只建议, 不执行
         # ⚠️ 刻意**不参与**下面的路由决策。理由有两个:
@@ -219,45 +286,98 @@ class SupervisorAgent(BaseAgent):
         # ---- LLM 工具选择 (失败降级到静态映射) ----
         try:
             llm = get_llm(temperature=0.0)
-            response = llm.bind_tools(SUPERVISOR_AGENT_TOOLS).invoke([
-                SystemMessage(content=SUPERVISOR_SYSTEM_PROMPT),
-                HumanMessage(content=user_message),
-            ])
+            # ⚠️ 经 chat_invoke (唯一出口): 熔断 + 限流 + llm span。
+            #    熔断打开时抛 LLMCircuitOpen → 落到下面的 except → 静态降级,
+            #    这正是"上游挂了也要给用户一个答案"的既有纪律。
+            # ⚠️ bind 的是**过滤后**的 tools: 第二跳起不能再派同一个 agent。
+            response = chat_invoke(
+                llm.bind_tools(tools),
+                [
+                    SystemMessage(content=SUPERVISOR_SYSTEM_PROMPT),
+                    HumanMessage(content=user_message),
+                ],
+                node="supervisor",
+            )
         except Exception as e:
             self.log(f"supervisor LLM 失败, 静态降级: {type(e).__name__}: {e}")
+            decision = INTENT_TO_NODE.get(intent, "knowledge_agent")
             return {
-                "supervisor_decision": INTENT_TO_NODE.get(intent, "knowledge_agent"),
+                "supervisor_decision": decision,
                 "judgment_tool_suggestion": tool_suggestion,
+                "dispatch_log": _append_dispatch(state, {
+                    "hop": hop,
+                    "type": "dispatch",
+                    "decision": decision,
+                    "output_key": output_key_of_node(decision),
+                    "source": "static_fallback",
+                    "error": f"{type(e).__name__}",
+                }),
+                "degradations": _append_degradation(state, {
+                    "stage": "supervisor",
+                    "reason": "llm_failed",
+                    "fallback": "static_map",
+                    "error": f"{type(e).__name__}",
+                    "round": hop,
+                }),
             }
 
         tool_calls = getattr(response, "tool_calls", None) or []
         if tool_calls:
-            chosen = TOOL_TO_NODE.get(tool_calls[0].get("name", ""), "")
+            chosen = tool_to_node.get(tool_calls[0].get("name", ""), "")
             if chosen:
                 self.log(f"调度决策: {chosen} (via {tool_calls[0]['name']})")
                 return {
                     "supervisor_decision": chosen,
                     "judgment_tool_suggestion": tool_suggestion,
+                    "dispatch_log": _append_dispatch(state, {
+                        "hop": hop,
+                        "type": "dispatch",
+                        "decision": chosen,
+                        "output_key": output_key_of_node(chosen),
+                        "source": "llm",
+                        "tool": tool_calls[0].get("name", ""),
+                    }),
                 }
         else:
             # 无工具调用 → 直接作答（这是"直答"的**唯一**实现, 不是某个工具）
             content = (response.content or "").strip()
             if content:
                 self.log("调度决策: 直接作答")
-                return {
+                return self.with_producer(state, {
                     "supervisor_decision": "direct",
                     "agent_outputs": {
                         **(state.get("agent_outputs") or {}),
                         "supervisor": content,
                     },
                     "judgment_tool_suggestion": tool_suggestion,
-                }
+                    "dispatch_log": _append_dispatch(state, {
+                        "hop": hop,
+                        "type": "dispatch",
+                        "decision": "direct",
+                        "output_key": SupervisorAgent.output_key,
+                        "source": "llm",
+                    }),
+                })
 
         # 形态异常 (空 tool_calls / 空内容) → 静态降级
         self.log("调度决策异常, 静态降级")
+        decision = INTENT_TO_NODE.get(intent, "knowledge_agent")
         return {
-            "supervisor_decision": INTENT_TO_NODE.get(intent, "knowledge_agent"),
+            "supervisor_decision": decision,
             "judgment_tool_suggestion": tool_suggestion,
+            "dispatch_log": _append_dispatch(state, {
+                "hop": hop,
+                "type": "dispatch",
+                "decision": decision,
+                "output_key": output_key_of_node(decision),
+                "source": "static_malformed",
+            }),
+            "degradations": _append_degradation(state, {
+                "stage": "supervisor",
+                "reason": "malformed_response",
+                "fallback": "static_map",
+                "round": hop,
+            }),
         }
 
 
@@ -270,6 +390,87 @@ def route_after_supervisor(state: AgentState) -> str:
         return decision
     # 决策缺失 → 按意图兜底
     return INTENT_TO_NODE.get(state.get("intent", ""), "knowledge_agent")
+
+
+# ============================================================
+# 回环支持: 跳数感知 + 排除已用 agent (2026-10-21, 方案 D1)
+# ============================================================
+#
+# ⭐ 回环的分工 (这是本轮编排深化的核心):
+#   · **要不要第二跳** → 由 graph/escalation.py 的**结构化判据**决定
+#     (不许"模型自己觉得够了")
+#   · **第二跳叫谁**   → 由 supervisor 的 LLM 决定 (它只负责"叫谁")
+#   · **能不能再跳**   → 由硬上限 SUPERVISOR_MAX_HOPS 决定 (1 = 回滚开关)
+#
+# 所以 supervisor 只需要知道两件事: 我是第几跳、上一跳派了谁。
+# 这两样都从 dispatch_log 读 —— 侧车字段, 不新增 state 键。
+#
+# ⚠️ 读侧的实现放在 app/graph/dispatch_log.py, 不放在这里 ——
+#   safety 层也要读同样的两个量(判预算/摘工具), 而 safety 被本模块 import,
+#   反向 import 就是循环导入。抽到中立模块后两侧都能安全依赖。
+
+
+def _append_degradation(state: AgentState, entry: dict) -> list[dict]:
+    """把一条降级记录并进侧车 degradations。
+
+    ⚠️ 返回**完整列表**: LangGraph 的 state 更新是覆盖式的, 只回传
+      增量会把安全层在上一轮写的降级记录清空 —— 表现为"第二轮的检索
+      故障不见了", 而这恰恰是排查降级时最需要看的那条。
+    """
+    prev = state.get("degradations") or []
+    return [*list(prev), entry]
+
+
+def route_after_safety(state: AgentState) -> str:
+    """安全层之后的条件边: 再来一跳 / 进融合。
+
+    ⭐ 判据来自 safety 节点写进 dispatch_log 的升级判定 ——
+       本函数**不做任何判断**, 只读结论。
+       为什么: 判断必须在**能看见原文与引用**的地方做(安全层),
+       而路由只负责"按结论走哪条边"。判断与路由分开, 两者都能单独测。
+    """
+    entries = dispatch_entries(state)
+    if entries:
+        last = entries[-1]
+        if last.get("type") == "escalation" and last.get("escalate"):
+            return "supervisor"
+    return "answer_fusion"
+
+
+def route_after_entity(state: AgentState) -> str:
+    """实体抽取后的条件边: 直连业务节点 / 进 supervisor。
+
+    ⭐ 直连路由 (2026-10-21, 方案 D2): 意图**落点唯一**且置信度够高时,
+    supervisor 在做的是"再判一次已经判清楚的事" —— 纯浪费一次 LLM 往返。
+    于是直接进该意图的业务节点。
+
+    ⚠️ 三个前置条件缺一不可:
+      ① profile 显式声明 direct_route (领域判断归 profile, 不写死在代码里)
+      ② 置信度 ≥ SUPERVISOR_DIRECT_MIN_CONFIDENCE (低置信时 supervisor 的
+         仲裁**才有价值** —— 那正是边界题)
+      ③ 总开关 SUPERVISOR_DIRECT_ROUTE_ENABLED 打开 (回滚开关)
+
+    ⚠️ 直连的**代价**: 走直连就拿不到 supervisor 的"正文兜底直答"能力。
+      这是可接受的取舍 —— 那条路是给"不需要查资料的边界请求"用的,
+      而声明了 direct_route 的意图(错误码/工单号)本就不该直答。
+    """
+    if not settings.SUPERVISOR_DIRECT_ROUTE_ENABLED:
+        return "supervisor"
+    intent = state.get("intent", "")
+    spec = _PROFILE.intent(intent) if intent else None
+    if spec is None or not spec.direct_route or not spec.node:
+        return "supervisor"
+    try:
+        confidence = float(state.get("intent_confidence") or 0.0)
+    except (TypeError, ValueError):
+        confidence = 0.0
+    if confidence < settings.SUPERVISOR_DIRECT_MIN_CONFIDENCE:
+        return "supervisor"
+    # ⚠️ 必须校验落点是**已注册**的节点: 直连绕过 supervisor, 没有第二道
+    #   白名单兜底 —— 条件边返回未注册节点时, LangGraph 运行期才炸。
+    if spec.node not in _DIRECT_ROUTE_NODES:
+        return "supervisor"
+    return spec.node
 
 
 # ============================================================
@@ -502,7 +703,18 @@ def build_supervisor_graph(checkpointer: BaseCheckpointSaver | None = None):
         {**_EMPLOYEE_BY_ID, "safety_compliance": "safety_compliance"},
     )
 
-    workflow.add_edge("entity_extraction", "supervisor")
+    # ⚠️ 2026-10-21: 这条边从"固定边"改成**条件边** —— 直连路由
+    #   (route_after_entity) 要在实体抽取后决定"进 supervisor 还是直接进
+    #   业务节点"。⚠️ 条件边的映射表必须**逐字**包含路由函数的全部可能
+    #   返回值, 漏一个就是运行期 KeyError (同 route_after_intent 的坑)。
+    workflow.add_conditional_edges(
+        "entity_extraction",
+        route_after_entity,
+        {
+            "supervisor": "supervisor",
+            **{node: node for node in _DIRECT_ROUTE_NODES},
+        },
+    )
     workflow.add_conditional_edges(
         "supervisor",
         route_after_supervisor,
@@ -523,7 +735,21 @@ def build_supervisor_graph(checkpointer: BaseCheckpointSaver | None = None):
                  "claim_agent", "general_conversation"]:
         workflow.add_edge(node, "safety_compliance")
 
-    workflow.add_edge("safety_compliance", "answer_fusion")
+    # ⭐ 2026-10-21: 安全层之后改成**条件边** —— 由 route_after_safety 决定
+    #   "进融合"还是"回环再来一跳"(方案 D1)。
+    #   ⚠️ 条件边的映射表必须**逐字**包含路由函数的全部可能返回值,
+    #   漏一个就是运行期 KeyError (同 route_after_intent 的坑)。
+    #   ⚠️ 回环目标写的是节点名 "supervisor" —— supervisor 节点早已注册,
+    #   所以不需要新节点; 跳数上限由 SUPERVISOR_MAX_HOPS 兜底。
+    workflow.add_conditional_edges(
+        "safety_compliance",
+        route_after_safety,
+        {
+            "answer_fusion": "answer_fusion",
+            "supervisor": "supervisor",
+        },
+    )
+
     workflow.add_edge("answer_fusion", END)
 
     if checkpointer is not None:

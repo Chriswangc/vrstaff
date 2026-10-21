@@ -27,28 +27,28 @@ LangChain/LangGraph 抽象映射:
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
+from app.agents.answer_prompt import build_answer_prompt, no_result_text
 from app.agents.base import BaseAgent
 from app.graph.state import AgentState
 from app.retrieval.graph_rag import grounded_retrieve
-from app.utils.llm import get_llm
+from app.utils.llm import chat_invoke, get_llm
 
-KNOWLEDGE_SYSTEM_PROMPT = """你是企业内部知识管家，负责解答内部系统的功能、配置、文档相关查询。
-
-## 回答原则
-1. 严格基于上下文信息回答，不凭空编造系统功能或配置
-2. 系统功能类问题：列出功能模块、关键配置项、使用方式
-3. 配置类问题：给出配置路径/参数名/默认值，标注来源文档
-4. 权限类问题：说明申请流程和审批层级
-5. 上下文信息不足时：诚实告知"未找到相关文档"，建议联系对应系统负责人或运维
-6. 涉及内部系统架构细节时：建议参考技术文档库或架构设计文档
-
-## 上下文信息
-{context}
-
-## 用户问题
-{question}
-
-## 你的回答（基于文档，专业准确）"""
+# ⭐ 答案 prompt 统一模板 (2026-10-21, 方案 D3):
+#   此前这里是**一份独立的 SYSTEM_PROMPT 常量**, 与 business/claim/troubleshoot
+#   的三份形状一样、内容微调 —— "严格基于上下文"与"上下文不足时诚实告知"
+#   这两条硬规则在 4 份里各写一遍, 漏改一个就有某个 agent 不守。
+#   现在: 契约与脚手架归 answer_prompt.build_answer_prompt (单一真相源),
+#   这里只声明**领域人格与领域原则**。
+KNOWLEDGE_PERSONA = (
+    "企业内部知识管家，负责解答内部系统的功能、配置、文档相关查询"
+)
+KNOWLEDGE_PRINCIPLES = (
+    "系统功能类问题：列出功能模块、关键配置项、使用方式",
+    "配置类问题：给出配置路径/参数名/默认值，标注来源文档",
+    "权限类问题：说明申请流程和审批层级",
+    "涉及内部系统架构细节时：建议参考技术文档库或架构设计文档",
+)
+KNOWLEDGE_OUTPUT_HINT = "基于文档，专业准确"
 
 
 class KnowledgeAgent(BaseAgent):
@@ -60,7 +60,11 @@ class KnowledgeAgent(BaseAgent):
 
     def __call__(self, state: AgentState) -> dict:
         """同步入口 (业务 Agent.__call__ 是同步的)"""
-        return _run_knowledge_sync(state)
+        # ⭐ with_producer: 记下"是知识管家写的 knowledge" (方案 E2)。
+        #   放在 __call__ 这一层而不是模块级核心函数里, 是因为核心函数
+        #   没有 self, 拿不到 output_key —— 而键必须来自**声明**,
+        #   不能在这里再硬编码一遍 (那正是 troubleshoot.py 曾干的事)。
+        return self.with_producer(state, _run_knowledge_sync(state))
 
 
 # ⚠️ 原来的 `astream` 覆盖已删除 (ADR-0004)。
@@ -100,21 +104,33 @@ def _run_knowledge_sync(state: AgentState) -> dict:
     if retrieval["is_high_risk"]:
         return {
             "agent_outputs": {
-                "knowledge": "抱歉，我目前的知识库中没有找到相关系统文档。建议联系运维或对应系统负责人获取配置信息。",
+                # ⭐ 话术来自 profile (RoleSpec.no_result_text) —— 此前这里
+                #   硬编码了一份, 而 profile 上那份是**僵尸字段**(没人读它)。
+                #   两份一旦漂移, 改 profile 就不生效, 而没人发现。
+                "knowledge": no_result_text("knowledge"),
             },
             "retrieval_results": retrieval,
         }
 
     llm = get_llm(temperature=0.1)
-    prompt = KNOWLEDGE_SYSTEM_PROMPT.format(
+    prompt = build_answer_prompt(
+        persona=KNOWLEDGE_PERSONA,
+        principles=KNOWLEDGE_PRINCIPLES,
         context=retrieval["context_text"],
         question=user_message,
+        output_hint=KNOWLEDGE_OUTPUT_HINT,
     )
 
-    response = llm.invoke([
-        SystemMessage(content=prompt),
-        HumanMessage(content=user_message),
-    ])
+    # ⚠️ 必须经 chat_invoke (业务 LLM 调用的唯一出口): 熔断 + 限流 +
+    #    llm span 都在里面做。直接 llm.invoke() 的地方不会被计量、不会被保护。
+    response = chat_invoke(
+        llm,
+        [
+            SystemMessage(content=prompt),
+            HumanMessage(content=user_message),
+        ],
+        node="knowledge_agent",
+    )
 
     return {
         "agent_outputs": {"knowledge": response.content},

@@ -275,8 +275,22 @@ class TestSupervisorSuggestionOnly:
     """工具调度第一阶段只建议不执行, 路由决策不受影响"""
 
     def test_routing_still_uses_bind_tools(self):
+        """路由必须仍然走 LLM 的 bind_tools 工具选择。
+
+        ⚠️ 断言的是**语义**而不是某一行字面量: 2026-10-21 起 LLM 调用统一经
+           `chat_invoke` (唯一出口: 熔断 + 限流 + llm span), 于是
+           `llm.bind_tools(SUPERVISOR_AGENT_TOOLS).invoke(...)` 这行**字面量**
+           变了。守的是"还在用 bind_tools 派单"这件事, 不是那串字符 ——
+           否则每次给出口加一层保护, 这条守卫就变成一个只会误报的绊线。
+        """
         src = _source("app/graph/supervisor.py")
-        assert "llm.bind_tools(SUPERVISOR_AGENT_TOOLS).invoke(" in src
+        assert "bind_tools(" in src, "supervisor 必须仍然用 bind_tools 做工具选择"
+        assert "SUPERVISOR_AGENT_TOOLS" in src, "工具表必须仍来自 profile 派生的全局表"
+        # 硬映射不得直接决定路由(否则判定层就会真的参与决策)
+        router = src.split("def route_after_supervisor", 1)[1]
+        assert "INTENT_TO_NODE.get" in router, (
+            "静态映射只能作为**兜底**, 不得取代 bind_tools 的主路径"
+        )
 
     def test_suggestion_does_not_feed_routing(self):
         src = _source("app/graph/supervisor.py")

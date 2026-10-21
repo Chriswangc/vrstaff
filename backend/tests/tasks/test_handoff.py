@@ -34,10 +34,15 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 def _spec(eid, handoffs=()):
     from app.domain.employees import EmployeeSpec
 
+    # ⚠️ intent 必须声明: 员工路径**不跑** intent 的 LLM, 意图只有
+    #   EmployeeSpec.intent 这一个来源, 所以它是加载期必填项
+    #   (见 app/domain/employees.py::build_registry)。fixture 必须是
+    #   **合法**的员工规格 —— 这一点本文件自己的注释也写了。
     return EmployeeSpec(
         employee_id=eid,
         display_name=eid,
         node=f"{eid}_node",
+        intent="business",
         handoff_targets=tuple(handoffs),
     )
 
