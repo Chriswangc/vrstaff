@@ -786,6 +786,92 @@ def main() -> int:
             r"\1if False and on and not THRESHOLDS_BACKFILLED:  # 变异: 摘掉硬闸",
             ["tests/test_judgment_not_live_guard.py"],
         ),
+        # ── 2026-10-22 批次 7-B: 可观测三件套 (B-1/B-2/B-3) ──────────────
+        (
+            "B-3 节点 span 不去重(嵌套链各写一行)",
+            # 后果: 生产库实测一次 intent_recognition 写了 11 行, 其中 3 行 ~6.4s →
+            # 大盘 node_ms 把同一个节点算了 3 遍(虚高 ~2.7 倍), span_count 同样虚高,
+            # 且每行一次同步 sqlite commit 也翻三倍。症状与"节点真的跑了很久"同形。
+            BACKEND_ROOT / "app" / "observability" / "tracer.py",
+            r"^(\s+)if parent_info is not None and parent_info\[1\] == node:",
+            r"\1if False:  # 变异: 去掉同名父链去重",
+            ["tests/observability/test_node_span_dedup_guard.py"],
+        ),
+        (
+            "B-1 setup_logging 不再接管 stdlib root logger",
+            # 后果: 业务代码里 39 处 `logging.getLogger(__name__)` 的 INFO 日志
+            # **一条都不输出**(root logger 没有 handler → INFO 直接消失)。
+            # 日志系统"存在"与日志"真的打出来"是两件事, 这一刀把后者切掉。
+            BACKEND_ROOT / "app" / "utils" / "logging_config.py",
+            r"^(\s+)install_root_log_handler\(level=level, json_output=json_output, stream=stream\)",
+            r"\1pass  # 变异: 不接管 stdlib root logger",
+            ["tests/test_logging_wiring_guard.py"],
+        ),
+        (
+            "B-1 lifespan 不再调用 _configure_logging",
+            # 后果: 回到"setup_logging 全仓无人调用"的原始状态 —— 配置模块存在,
+            # 但没有任何一行代码去用它。
+            BACKEND_ROOT / "app" / "main.py",
+            r"^(\s+)_configure_logging\(\)$",
+            r"\1pass  # 变异: 启动期不接线日志",
+            ["tests/test_logging_wiring_guard.py"],
+        ),
+        (
+            "B-1 日志不再注入 trace_id/run_id",
+            # 后果: stdlib 日志与 span 对不上号(排障只能靠时间戳猜),
+            # 且 run_id 缺失 → 一行日志无法定位到具体哪次图执行。
+            BACKEND_ROOT / "app" / "utils" / "logging_config.py",
+            r"^(\s+)handler\.addFilter\(TraceIdFilter\(\)\)$",
+            r"\1pass  # 变异: 不注入 trace_id/run_id",
+            ["tests/test_logging_wiring_guard.py"],
+        ),
+        (
+            "B-1 不注册请求级 trace 中间件",
+            # 后果: 请求入口没有 trace_id → 业务日志里全是空 trace_id,
+            # 一次请求的多条日志串不起来。
+            BACKEND_ROOT / "app" / "main.py",
+            r"^app\.add_middleware\(TraceIdMiddleware\)$",
+            "pass  # 变异: 不注册请求级 trace 中间件",
+            ["tests/test_logging_wiring_guard.py"],
+        ),
+        (
+            "B-2 usage 开关不接到客户端",
+            # 后果: 回到 LLM_INCLUDE_USAGE 是**死配置**的状态 —— 端点从不被要求
+            # 回 usage → 流式下 usage 恒缺 → 成本面板的精确档永远空着。
+            BACKEND_ROOT / "app" / "utils" / "llm.py",
+            r"^(\s+)stream_usage=include_usage,$",
+            r"\1stream_usage=False,  # 变异: 不请求 usage",
+            ["tests/test_llm_usage_switch_guard.py"],
+        ),
+        (
+            "B-2 实例缓存键丢掉 usage 维度",
+            # 后果: 端点拒绝 usage 后的降级实例与"会 400"的原实例同键 →
+            # 降级之后 get_llm() 仍拿回会 400 的实例 → 每次调用都翻车。
+            BACKEND_ROOT / "app" / "utils" / "llm.py",
+            r"^(\s+)include_usage,$",
+            r"\1# 变异: 缓存键丢掉 usage 维度",
+            ["tests/test_llm_usage_switch_guard.py"],
+        ),
+        (
+            "B-2 把 401/403 也当成'端点拒绝 usage'",
+            # 后果: 密钥错误会触发一次去掉 usage 的重试 → 白花一次请求,
+            # 且把"密钥不对"伪装成"端点不支持 usage"。
+            BACKEND_ROOT / "app" / "utils" / "llm.py",
+            r"return status in \{400, 404, 413, 415, 422\}",
+            "return status in {400, 401, 403, 404, 413, 415, 422}  # 变异",
+            ["tests/test_llm_usage_switch_guard.py"],
+        ),
+        (
+            "B-2 去掉 usage 也失败时仍然永久降级",
+            # 后果: 一次普通的 400(与 usage 无关的真实故障)会把进程永久切到
+            # "不再请求 usage" → 真因被掩盖, 且精确口径再也回不来。
+            # ⚠️ 用 16 空格缩进锚定**降级分支内部**那个 raise(全文只有两处裸 raise,
+            #   另一处是外层 except 的 8 空格版) —— 锚错就会变异到别处。
+            BACKEND_ROOT / "app" / "utils" / "llm.py",
+            r"^( {16})raise$",
+            r"\1_USAGE_UNSUPPORTED = True; raise  # 变异: 失败也永久降级",
+            ["tests/test_llm_usage_switch_guard.py"],
+        ),
     ]
 
     # ── 冗余断言分析(参考): 剥掉单条断言后整条是否仍绿 ────────────
