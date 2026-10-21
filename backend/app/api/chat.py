@@ -29,10 +29,12 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
+from app.agents.citation import extract_citations
 from app.api.conversation import ensure_conversation, save_message
 from app.api.deps import UserContext, get_current_user
 from app.domain.loader import get_profile
 from app.graph.state import create_initial_state
+from app.retrieval.context_index import numbered_entries
 from app.utils.security import mask_sensitive
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
@@ -789,6 +791,11 @@ async def _stream_response(
     # ⚠️ 必须在 try 之前初始化: finally 里会读它, 若异常发生在赋值之前
     #   (比如取图失败), finally 里的 NameError 会**顶掉**真正的异常。
     _trace_token = None
+    # ⭐ 2026-10-22 (B-6): 本轮的 run_id —— 随 done 事件下发给前端,
+    #   让"这次对话"能被 /api/traces/{run_id} 查到 (此前前端无从查起:
+    #   /traces/recent 与 /traces/{run_id} 两个端点零消费者)。
+    #   fake graph (测试替身) 没有 handler → 空串, 前端据此不显示入口。
+    _run_id = ""
 
     try:
         graph = await _get_graph_for_stream()
@@ -842,6 +849,8 @@ async def _stream_response(
                 from app.observability.tracer import set_trace_context
 
                 _trace_token = set_trace_context(trace_handler.run_id, _graph_thread_id)
+                # ⭐ B-6: 记下本轮 run_id, 随 done 事件下发
+                _run_id = trace_handler.run_id or ""
             except Exception:
                 _trace_token = None
 
@@ -911,7 +920,15 @@ async def _stream_response(
         final_answer = ""
         role_info = ROLE_MAP["general"]
         streamed_parts: list[str] = []  # 已实时推送的 token (Phase 1 真流式)
-        sources_acc: list[dict] = []    # 引用溯源 (Phase 4): 检索 chunk 来源
+        # ⭐ 2026-10-22 (缺陷 A-4): 引用溯源改为**只留最后一个检索节点**,
+        #   不再跨节点累加 (旧字段 sources_acc)。
+        #   理由: state 里的 retrieval_results 是**覆盖式**的 —— 最后一个
+        #   检索节点才是最终答案所依据的那份上下文, 也是 safety 做引用
+        #   校验时用的那份。累加会让回环路径下同一个编号被下发多次,
+        #   面板上的 [1] 可能来自第一跳、[3] 来自第二跳。
+        _last_retrieval: dict = {}
+        # safety 节点的 citations 侧车 (编号 ↔ 来源 ↔ 是否被引用)
+        _last_citations: list[dict] = []
         # 最近一次 intent —— safety 触发转人工时要按原始意图决定转给哪个组。
         # ⚠️ HITL 恢复轮必须从 checkpoint 回填: resume 时图从被打断的
         #    diagnostic_gate 继续, intent_recognition **不会重跑**, 只等它赋值
@@ -992,33 +1009,18 @@ async def _stream_response(
             step_data = _build_step_payload(node_name, node_output)
 
             # Phase 4 引用溯源: 检索节点的 merged 带来源元数据 → 收集
+            # ⭐ 2026-10-22 (缺陷 A-4): **只留最后一个检索节点** (覆盖式),
+            #   不再逐节点累加 —— 面板必须与答案所依据的那份上下文同源。
             retrieval = (node_output or {}).get("retrieval_results") or {}
-            merged_items = [
-                it for it in (retrieval.get("merged") or [])[:5]
-                if (it or {}).get("content")
-            ]
-            # ⭐ 文件名回查: 存量 chunk 的 metadata.doc_name 是 None (实测),
-            #   所以按 doc_id 查一次 documents 表补名。查不到才回落来源标签。
-            _names = _resolve_doc_names([it.get("doc_id") or "" for it in merged_items])
-            for item in merged_items:
-                # ⚠️ `(item.get(...) or ...)`: 键存在但值为 None 时 get 的默认值
-                #   不生效 (约定 #11.2), 下面 round(float(...)) 会直接抛。
-                # ⭐ title 回退顺序: 文档名(回查) > metadata 名 > 来源标签。
-                #   原实现是 `item.get("title") or item.get("source")`, 而 merged
-                #   里**没有 title 字段**(实测), 于是每条来源都显示成 "bm25"/"doc",
-                #   引用溯源等于没有溯源。
-                _doc_id = item.get("doc_id") or ""
-                _doc_name = (
-                    _names.get(_doc_id)
-                    or (item.get("doc_name") or "").strip()
-                )
-                sources_acc.append({
-                    "title": (_doc_name or item.get("title") or item.get("source") or "知识片段")[:80],
-                    "source": item.get("source") or "",
-                    "score": round(float(item.get("score") or item.get("rerank_score") or 0), 4),
-                    # 跳转所需: 归属文档 id (FAQ/图谱/外部源为空 → 前端不渲染链接)
-                    "doc_id": _doc_id,
-                })
+            if retrieval:
+                _last_retrieval = retrieval
+
+            # safety 的 citations 侧车: 编号 ↔ 来源 ↔ 是否被答案引用。
+            # 同样**只留最后一个** (与 state 的覆盖语义一致)。
+            if node_name == "safety_compliance":
+                _cits = (node_output or {}).get("citations")
+                if isinstance(_cits, list):
+                    _last_citations = _cits
 
             # 意图识别 → 推送角色
             if node_name == "intent_recognition":
@@ -1163,6 +1165,9 @@ async def _stream_response(
                         "message_id": msg_id,
                         "role": role_info["name"],
                         "interrupted": True,
+                        # ⭐ B-6: 挂起轮也带 run_id —— 中断的那一轮同样
+                        #   已经在库里落了 span, 用户在追问框里也想能看 trace。
+                        "run_id": _run_id,
                     })
                 else:
                     yield _sse({"type": "error", "message": "生成回答失败", "task_id": task_id or None})
@@ -1172,12 +1177,20 @@ async def _stream_response(
         yield _sse({"type": "thinking_end", "task_id": task_id or None})
 
         # 3.5 Phase 4: 引用溯源 — 检索来源下发 (前端渲染引用角标/来源卡片)
-        if sources_acc:
+        #
+        # ⭐ 2026-10-22 (缺陷 A-4): 每条来源带**后端编号** index (= 答案里的
+        #   [n]), 前端照着渲染 —— 前端不再用数组下标自己编号。
+        #   截断必须**显式下发条数** (hidden): 面板只显示 5 条却不说
+        #   "还有 3 条", 用户会以为那就是全部证据。
+        _sources_payload = _build_sources_payload(
+            _last_retrieval, _last_citations, final_answer
+        )
+        if _sources_payload["sources"]:
             yield _sse({
                 "type": "sources",
-                                "task_id": task_id or None,
-"sources": sources_acc[:5],
+                "task_id": task_id or None,
                 "conversation_id": conversation_id,
+                **_sources_payload,
             })
 
         # 4. 收尾: 补发未被实时流覆盖的内容
@@ -1224,6 +1237,11 @@ async def _stream_response(
 "conversation_id": conversation_id,
             "message_id": msg_id,
             "role": role_info["name"],
+            # ⭐ 2026-10-22 (B-6): 本轮 run_id —— 前端据此提供
+            #   「查看本次 trace」入口 (/api/traces/{run_id})。
+            #   此前这条链路是**断的**: 库里明明按 run 存着 span,
+            #   但前端拿不到 run_id, 于是"点了也查不到"。
+            "run_id": _run_id,
         })
 
     except Exception as e:
@@ -1371,6 +1389,102 @@ def _resolve_doc_names(doc_ids: list[str]) -> dict[str, str]:
         d: _DOC_NAME_CACHE[d]
         for d in wanted
         if d in _DOC_NAME_CACHE and _DOC_NAME_CACHE[d]
+    }
+
+
+# ============================================================
+# 引用来源面板载荷 (缺陷 A-4)
+# ============================================================
+# ⭐ 契约: **编号的真相源在检索侧** (app/retrieval/context_index.py),
+#   这里只做**转述** —— 每条来源带后端给的 index, 前端照着渲染,
+#   绝不自己用数组下标编一个号出来。
+#
+#   此前这个函数不存在, 编号逻辑内联在 SSE 循环里, 于是有三处错位:
+#     ① 先 [:5] 再滤空 content → 入选的不是前 5 条**可渲染**的
+#     ② 跨检索节点累加 → 回环路径下同一编号被下发多次
+#     ③ 用数组下标当编号 → 答案里的 [7] 在面板上找不到 (面板只到 [5])
+#
+#   现在: 编号来自 numbered_entries(与写上下文同一份规则),
+#   面板只展示**最后一个检索节点**的证据 (= state 里 retrieval_results 的
+#   最后一个写入者 = safety 做引用校验时用的那份上下文), 三者从此对齐。
+
+def _build_sources_payload(
+    retrieval: dict | None,
+    citations: list[dict] | None,
+    answer: str = "",
+    *,
+    limit: int = 5,
+) -> dict:
+    """构建 sources 事件的载荷。
+
+    返回:
+        {
+          "sources":  [{index, title, source, score, doc_id, cited}, ...],
+          "total":    int,   # 可渲染的证据条数 (全部)
+          "displayed": int,  # 实际下发的条数
+          "hidden":   int,   # 截断掉的条数 (前端要显式告诉用户)
+        }
+
+    ⭐ 选取规则: **被答案引用的优先入选**, 其余按编号升序补位。
+       理由: 面板存在的意义是让用户点得到答案的依据; 如果答案引的是 [7]
+       而面板只给了 [1]..[5], 用户点不到依据 —— 那面板就是摆设。
+    """
+    merged = (retrieval or {}).get("merged") or []
+    entries = numbered_entries(merged)
+    if not entries:
+        return {"sources": [], "total": 0, "displayed": 0, "hidden": 0}
+
+    by_index = dict(entries)
+
+    # 被引用的编号: 优先用 safety 的 citations 侧车 (它是引用校验的权威),
+    # 侧车缺失 (safety 被短路, 例如转人工路径) 时回落到从答案正文里抽编号。
+    cited: set[int] = set()
+    for c in citations or []:
+        if not isinstance(c, dict) or not c.get("cited") or c.get("unknown"):
+            continue
+        try:
+            cited.add(int(c.get("index")))
+        except (TypeError, ValueError):
+            continue
+    if not cited and answer:
+        cited = {i for i in extract_citations(answer) if i in by_index}
+
+    selected = sorted(i for i in cited if i in by_index)
+    if len(selected) < limit:
+        for idx, _ in entries:
+            if len(selected) >= limit:
+                break
+            if idx not in selected:
+                selected.append(idx)
+    selected.sort()
+
+    names = _resolve_doc_names([(by_index[i].get("doc_id") or "") for i in selected])
+    sources: list[dict] = []
+    for idx in selected:
+        item = by_index[idx]
+        _doc_id = item.get("doc_id") or ""
+        _doc_name = names.get(_doc_id) or (item.get("doc_name") or "").strip()
+        sources.append({
+            # ⭐ 后端编号 (= 答案里的 [n]): 前端直接渲染它
+            "index": idx,
+            # ⚠️ `(item.get(...) or ...)`: 键存在但值为 None 时 get 的默认值
+            #   不生效 (约定 #11.2), 下面 round(float(...)) 会直接抛。
+            #   title 回退顺序: 文档名(回查) > metadata 名 > 来源标签。
+            "title": (_doc_name or item.get("title") or item.get("source") or "知识片段")[:80],
+            "source": item.get("source") or "",
+            "score": round(float(item.get("score") or item.get("rerank_score") or 0), 4),
+            # 跳转所需: 归属文档 id (FAQ/图谱/外部源为空 → 前端不渲染链接)
+            "doc_id": _doc_id,
+            # 答案是否引用了这一条 (前端用来高亮)
+            "cited": idx in cited,
+        })
+
+    total = len(entries)
+    return {
+        "sources": sources,
+        "total": total,
+        "displayed": len(sources),
+        "hidden": max(0, total - len(sources)),
     }
 
 

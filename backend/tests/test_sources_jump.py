@@ -186,10 +186,29 @@ def test_sources_score_never_none():
 
 
 def test_sources_payload_includes_doc_id_key():
-    """sources 事件必须带 doc_id 字段 (前端按它决定能否跳转)"""
+    """sources 事件必须带 doc_id 字段 (前端按它决定能否跳转)
+
+    ⭐ 2026-10-22 (缺陷 A-4): 载荷构造搬进了模块级 `_build_sources_payload`
+      (编号规则要有一份真相源, 不能内联在 SSE 循环里), 所以断言的**位置**
+      跟着搬了 —— 但守的**意图**一字未变: doc_id 必须下发到前端。
+
+    ⚠️ 两段断言缺一不可:
+      · 只查 `_build_sources_payload` → 有人把 SSE 路径与它断开 (不再调用),
+        守卫照样绿, 而前端拿不到 doc_id;
+      · 只查 `_stream_response` → 载荷搬走了就误报 (本次就是)。
+    """
     import inspect
 
     from app.api import chat as chat_mod
 
-    src = inspect.getsource(chat_mod._stream_response)
-    assert '"doc_id"' in src, "sources 负载缺少 doc_id, 前端无法判断能否跳转"
+    assert hasattr(chat_mod, "_build_sources_payload"), (
+        "chat.py 找不到 _build_sources_payload —— sources 载荷的构建入口改名了?"
+    )
+    builder_src = inspect.getsource(chat_mod._build_sources_payload)
+    assert '"doc_id"' in builder_src, "sources 负载缺少 doc_id, 前端无法判断能否跳转"
+
+    stream_src = inspect.getsource(chat_mod._stream_response)
+    assert "_build_sources_payload(" in stream_src, (
+        "_stream_response 没有调用 _build_sources_payload —— "
+        "SSE 路径与载荷构建脱节, 守卫会变成假绿"
+    )

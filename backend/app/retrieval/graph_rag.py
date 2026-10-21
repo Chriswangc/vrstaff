@@ -48,6 +48,7 @@ from app.permissions.retrieval_filter import filter_visible_nodes
 from app.retrieval import reranker
 from app.retrieval.bm25 import get_bm25
 from app.retrieval.chroma_store import get_chroma_store
+from app.retrieval.context_index import build_context_text
 from app.retrieval.source_names import derive_source_name
 from app.retrieval.weknora_client import search_weknora
 from app.utils.watchdog import call_with_budget
@@ -962,30 +963,17 @@ def _build_context_text(results: list[dict]) -> str:
     将检索结果拼接为 LLM 可用的上下文字符串
 
     每个结果以编号和来源标注，便于 LLM 理解
+
+    ⭐ 2026-10-22 (缺陷 A-4): 实现已**下沉**到 app/retrieval/context_index.py。
+       编号规则此前只存在于本函数这一个 for 循环里，而"把编号展示给用户"的
+       那段代码 (app/api/chat.py 的 sources 事件) 另写了一套 —— 两套规则各算
+       各的，答案里的 [7] 在来源面板上永远找不到 (面板只显示 [1]..[5])。
+
+       根因不是某一处写错，而是**编号规则没有唯一真相源**。现在规则只有一份
+       (context_index.numbered_entries)，写侧(这里)与读侧(api/chat.py)同源。
+       本函数保留为薄封装 —— 调用点与既有测试都不必改。
     """
-    if not results:
-        return "未找到相关上下文信息。"
-
-    parts = []
-    for i, r in enumerate(results):
-        source = r.get("source", "")
-        if source == "vector":
-            source_label = "向量检索"
-        elif source == "doc":
-            source_label = "导入文档"
-        elif source == "bm25":
-            source_label = "关键词检索"
-        elif source == "graph":
-            source_label = "知识图谱"
-        elif source == "weknora":
-            source_label = "外部知识库"
-        else:
-            source_label = source
-        content = r.get("content", "")
-        if content:
-            parts.append(f"[{i+1}] ({source_label}) {content}")
-
-    return "\n\n".join(parts)
+    return build_context_text(results)
 
 
 def grounded_retrieve(
