@@ -211,6 +211,44 @@ ensure_env_file() {
         cp "$ROOT/backend/.env.example" "$ROOT/backend/.env"
         warn "已从 .env.example 生成 backend/.env"
     fi
+
+    # ⚠️ JWT_SECRET_KEY: 缺省 → 后端**启动期 fail-fast 拒绝启动**
+    #   (app/main.py::_get_secret_key 校验, 空值/占位符/短于 32 字节都拒绝)。
+    #   此前 .env.example 里根本没有这个键, 于是"照着模板抄一份"的新机
+    #   **一定起不来**, 而报错信息指向"密钥没配", 不会指向"模板里漏了这个键"。
+    #   处置: 首次生成 .env 时自动填一个随机值 —— 密钥由机器生成, 不由人编。
+    #   ⚠️ 只在**为空**时写; 已有值绝不覆盖(否则重启一次换一次密钥,
+    #   所有人已签发的 token 全部失效)。
+    local _jwt_secret
+    _jwt_secret=$(grep -E '^[[:space:]]*JWT_SECRET_KEY=' "$ROOT/backend/.env" 2>/dev/null \
+        | head -n 1 | cut -d= -f2- | tr -d '\r\n' \
+        | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+    if [ -z "$_jwt_secret" ]; then
+        _jwt_secret=$(python -c "import secrets; print(secrets.token_hex(32))" 2>/dev/null || true)
+        if [ -z "$_jwt_secret" ]; then
+            _jwt_secret=$(od -An -tx1 -N32 /dev/urandom 2>/dev/null | tr -d ' \n' || true)
+        fi
+        if [ -n "$_jwt_secret" ]; then
+            # 用 python 改写而不是 sed: .env 可能是 CRLF, 且 sed 的转义在
+            # Git Bash 与 Linux 上行为不一致 —— 这里要的是"改一行"这件事稳定。
+            python - "$ROOT/backend/.env" "$_jwt_secret" <<'PY' 2>/dev/null || true
+import io
+import re
+import sys
+
+path, secret = sys.argv[1], sys.argv[2]
+with io.open(path, "r", encoding="utf-8") as handle:
+    text = handle.read()
+text = re.sub(r"(?m)^JWT_SECRET_KEY=.*$", "JWT_SECRET_KEY=" + secret, text, count=1)
+with io.open(path, "w", encoding="utf-8", newline="") as handle:
+    handle.write(text)
+PY
+            ok "已生成 JWT_SECRET_KEY（随机 64 位十六进制）"
+        else
+            warn "无法自动生成 JWT_SECRET_KEY —— 请手动填写（长度 ≥ 32 字节），否则后端会拒绝启动"
+        fi
+    fi
+
     # 加载 .env（脚本内读取 Neo4j 连接信息用）
     set -a; # shellcheck disable=SC1091
     source "$ROOT/backend/.env" 2>/dev/null || true

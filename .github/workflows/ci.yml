@@ -18,7 +18,12 @@ jobs:
   test-backend:
     name: Backend Tests (L0 regression + L1-L4 learn)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # ⭐ 2026-10-21: 15 → 30 分钟。
+    #   本机实测 core 分块单跑 917 秒(15.3 分钟), 加上安装时间与 learn 分块,
+    #   15 分钟的 job 上限会被 GitHub **直接 kill** —— 症状是"CI 偶尔红,
+    #   但日志里没有一条失败断言", 排障方向会被带到"某条测试不稳定"上,
+    #   而真因是 job 被超时杀掉。给足余量。
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -43,7 +48,9 @@ jobs:
 
       - name: Lint with ruff
         working-directory: backend
-        run: ruff check app/ tests/
+        # ⚠️ scripts/ 也要 lint: 变异验证脚本本身是**工具**, 它的替换串一旦
+        #    写坏就会写出语法错误的文件(2026-10-21 实测踩过 9 条)。
+        run: ruff check app/ tests/ scripts/
 
       # ----- L0 工业基线回归测试 -----
       - name: L0 regression tests
@@ -71,6 +78,21 @@ jobs:
         working-directory: backend
         run: |
           python -m app.evaluation.runner --dry-run
+
+      # ⭐ 动作守门套件进 CI (2026-10-21):
+      #   它是**纯账本断言** —— 不跑图、不调 LLM、秒级完成, 却覆盖了
+      #   审批闭环 / 风险档 / 幂等键 / 状态机这些最要紧的不变量。
+      #   之前它只存在于"跑 --suite task"的命令行里, CI 从不执行 ——
+      #   于是"最该做硬门禁的套件"反而在门外。
+      #   ⚠️ 多跳套件(--suite multihop)要跑图 → 需要真 LLM → 暂不进 CI;
+      #     它的**确定性不变量**已由 tests/evaluation/test_multihop_suite.py
+      #     在上面的 pytest 步骤里覆盖(正向+负向对照都在)。
+      - name: Action guard suite (deterministic, no LLM)
+        working-directory: backend
+        env:
+          JWT_SECRET_KEY: ${{ secrets.JWT_SECRET_KEY || 'ci-test-secret-key-must-be-32bytes' }}
+        run: |
+          python -m app.evaluation.runner --suite task
 
   # ============================================================
   # E2E 端到端 (真实 uvicorn 子进程 + 真实 HTTP, 不依赖 Docker/LLM)
@@ -112,13 +134,58 @@ jobs:
         run: |
           pytest tests_e2e -m e2e --offline-llm --tb=short -v
 
-      # ⭐ 守卫有效性门禁: 破坏产品行为, 确认对应守卫**真的会红**。
-      #    纪律原本只写在 AGENTS.md 注释里 —— 而注释靠自觉, 迟早会失效。
-      #    接进 CI 之后, "新守卫没被证明过" 会直接让流水线红。
-      #    ⚠️ 这不是"测试测试": 它验的是**守卫有没有守住东西**,
-      #        一个永远绿的守卫和一个没有守卫是等价的安全水位。
+      # ⚠️ 守卫有效性门禁已**拆成独立 job**(见 test-guard-effectiveness):
+      #    原本放在这个 job 里, 而本 job 的 timeout-minutes 是 25 ——
+      #    脚本自身耗时 45~50 分钟(46→53 条变异), 于是**每次都跑不完就被 kill**。
+      #    后果比"门禁红"更糟: job 被 kill 时没有失败断言, 只有超时日志,
+      #    看的人会以为"某条变异没抓住", 而真相是它根本没跑到一半。
+
+  # ============================================================
+  # ⭐ 守卫有效性门禁(独立 job)
+  # ============================================================
+  # 为什么必须独立成 job(2026-10-21):
+  #   · 耗时 45~60 分钟(46→53 条变异), 而 E2E job 的上限是 25 分钟 → 每次都被 kill,
+  #     且**没有失败断言**, 只有超时日志 —— 看的人会误判成"某条变异没抓住";
+  #   · 它需要**可写工作区**(脚本会临时改写产品文件再还原),
+  #     与 E2E 跑真实子进程的拓扑混在一起会互相干扰;
+  #   · 它是本项目最强的方法论资产: "新写的守卫必须证明自己能红"。
+  #     让它常年跑不到 = 纪律只剩注释。
+  test-guard-effectiveness:
+    name: Guard Effectiveness (mutation verification)
+    runs-on: ubuntu-latest
+    # ⚠️ 60 → 75: 条数从 46 涨到 53, 脚本每条都要跑一次目标测试文件,
+    #    耗时随之增长 —— 上限卡太紧的后果不是"门禁红", 而是"没有失败断言
+    #    只有超时日志", 看的人会误判成"某条变异没抓住"。
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Cache pip
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('backend/requirements.txt') }}
+          restore-keys: ${{ runner.os }}-pip-
+
+      - name: Install dependencies
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest pytest-asyncio httpx pymilvus
+
+      # ⚠️ 不注入真 LLM key: 守卫验的是**状态机/账本/规则**,
+      #    不需要真模型。注入占位 key 反而会让某些用例去打真端点。
       - name: Guard effectiveness (mutation verification)
         working-directory: backend
+        env:
+          JWT_SECRET_KEY: ${{ secrets.JWT_SECRET_KEY || 'ci-test-secret-key-must-be-32bytes' }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY || 'sk-test-dummy' }}
         run: |
           python scripts/dev/verify_e2e_catches_regressions.py
 
