@@ -79,6 +79,16 @@ TOKEN_SOURCE_ESTIMATE = "estimate"  # 按字符数估算
 TOKEN_SOURCE_UNKNOWN = "unknown"   # 拿不到任何输出(如调用前就失败)
 
 
+#: span 结构版本 —— 写进节点 span 的 meta。
+#:
+#: v2 = 节点 span **按 langgraph_node 去重**(嵌套链不再重复写)。
+#: 生产库实测(2026-10-22): 去重前一次 intent_recognition 节点执行写 11 行,
+#: 其中 3 行 ~6.4 秒 → 大盘 node_ms 把 6.4 秒算了 3 遍(虚高 ~2.7 倍)。
+#: ⭐ 为什么要有版本号: 老行没有这个标记, 聚合时能把"去重前"与"去重后"分开看 ——
+#:   不必假装历史数据也是准的(那正是本项目反复吃的"数字看起来对但含义不明")。
+SPAN_VERSION = 2
+
+
 # ============================================================
 # 请求级 trace 上下文
 # ============================================================
@@ -588,6 +598,14 @@ class TraceCallbackHandler(BaseCallbackHandler):
          LLM 调用会有两行 → token 翻倍、耗时翻倍, 大盘数字直接失真。
     所以这里的分工是: **handler 管节点与工具, chat_invoke 管 LLM**。
     handler 仍然接收 LLM 回调 (忽略即可), 以免上游移除这些事件导致报错。
+
+    ⭐⭐⭐ 2026-10-22 (v2): 节点 span **去重**。
+    生产库实测: 一次 intent_recognition 节点执行写了 **11 行** span, 其中
+    3 行都是 ~6.4 秒 —— 大盘的 node_ms 把 6.4 秒的节点算了 3 遍(虚高 ~2.7 倍),
+    span_count 同样虚高, 而每行一次同步 sqlite commit 也翻三倍。
+    根因: LangGraph 把节点的 metadata 传给节点**内部**的每一条链, 于是
+    "节点自身"与"节点内部的链"带着**同一个** langgraph_node。
+    处置见 on_chain_start 的注释。
     """
 
     def __init__(self, thread_id: str = "", run_id: str | None = None,
@@ -596,13 +614,31 @@ class TraceCallbackHandler(BaseCallbackHandler):
         self.run_id = run_id or f"run_{uuid.uuid4().hex[:12]}"
         self._db_path = db_path
         self._open: dict[Any, tuple[str, str, float]] = {}  # run_id -> (kind, name, t0)
+        # ⭐ v2: 嵌套副本的 run_id (明确不写 span)
+        self._skip: set[Any] = set()
+        # ⭐ v2: run_id -> (节点根 run_id, 节点名)。
+        #   为什么不能只看 _open: 被跳过的父链不在 _open 里, 那样第三层会
+        #   把自己当成顶层 → 仍然重复。所以跳过时**继承**父链的根与名字。
+        self._chain_node_root: dict[Any, tuple[Any, str]] = {}
 
     # ---- chain (graph 节点) ----
     def on_chain_start(self, serialized, inputs, *, run_id, parent_run_id=None,
                        tags=None, metadata=None, name=None, **kwargs):
         node = (metadata or {}).get("langgraph_node") or ""
-        if node:
-            self._open[run_id] = ("node", node, time.time())
+        if not node:
+            return
+        # ⭐⭐ v2 去重 (2026-10-22, 生产库实测): **父链已经是同名节点**
+        #   → 我是它内部的嵌套副本 → 不记。
+        #   判据为什么是"父链同名"而不是"父链存在":
+        #     · 父链是**别的**节点(子图) → 那是一次不同的节点执行, 该记;
+        #     · 父链是**同名**节点 → 同一次执行的内层链, 不该记。
+        parent_info = self._chain_node_root.get(parent_run_id) if parent_run_id else None
+        if parent_info is not None and parent_info[1] == node:
+            self._skip.add(run_id)
+            self._chain_node_root[run_id] = parent_info
+            return
+        self._chain_node_root[run_id] = (run_id, node)
+        self._open[run_id] = ("node", node, time.time())
 
     def on_chain_end(self, outputs, *, run_id, parent_run_id=None, **kwargs):
         self._close(run_id, "ok")
@@ -720,10 +756,22 @@ class TraceCallbackHandler(BaseCallbackHandler):
     # ---- 内部 ----
     def _close(self, run_id, status, tokens_in=None, tokens_out=None, meta=None,
                token_source: str = TOKEN_SOURCE_UNKNOWN):
+        self._chain_node_root.pop(run_id, None)
+        if run_id in self._skip:
+            # ⭐ v2: 嵌套副本 → 明确不写 span。
+            #   以前它会跟外层链各写一行 → 同一次节点执行被算好几遍
+            #   (生产库实测: 一次 intent_recognition 写了 11 行, 其中 3 行 ~6.4s)。
+            self._skip.discard(run_id)
+            return
         opened = self._open.pop(run_id, None)
         if not opened:
             return
         kind, name, t0 = opened
+        if kind == "node":
+            # ⭐ span_version: 标记这行是"去重后"写的。
+            #   历史行没有这个标记 → 聚合时能把"去重前"与"去重后"分开看,
+            #   不必假装老数据也是准的。
+            meta = {**(meta or {}), "span_version": SPAN_VERSION}
         self._write_span(
             run_id, status,
             kind=kind, name=name, t0=t0,
