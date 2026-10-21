@@ -261,7 +261,13 @@ def main() -> int:
         (
             "Milvus flush 守卫（删掉产品里的 flush 调用）",
             BACKEND_ROOT / "app" / "retrieval" / "chroma_store.py",
-            r"^(\s+)collection\.flush\(\)",
+            # ⚠️ 2026-10-22 收紧锚点: chroma_store.py 里有**两处**
+            #   `collection.flush()` (插入路径 / 删除路径), 缩进一模一样。
+            #   原锚点 `^(\s+)collection\.flush\(\)` 两处都命中, 只靠
+            #   "先出现的那处"取胜 —— 哪天插入路径前面多一行 flush,
+            #   变异就落到删除路径上, 变成**空操作**(守卫照样绿)。
+            #   现在用**插入路径独有的后续注释**做前瞻, 锚点唯一且仍指同一行。
+            r"^(\s+)collection\.flush\(\)(?=\n\s+except Exception as e:  # noqa: BLE001\n\s+# 降级必须可观测)",
             r"\1pass  # 变异: 不 flush(数据写了但不可见)",
             ["tests/test_milvus_flush_guard.py"],
         ),
@@ -293,7 +299,13 @@ def main() -> int:
             # ⚠️ 这是 P0 缺陷的原始形态: `[] if x is not None else None`。
             #    改成恒传 None 后, 零权限用户的全图查询不再被过滤。
             BACKEND_ROOT / "app" / "api" / "graph.py",
-            r"^(\s+)permitted_doc_ids=list\(permitted\) if permitted is not None else None,",
+            # ⚠️ 2026-10-22 收紧锚点: app/api/graph.py 里有**两处**同形调用
+            #   (全图查询 12 空格 / 节点详情 8 空格), 原锚点 `^(\s+)` 两处都命中。
+            #   现在用**精确缩进**锁定全图查询那一处 —— 与原 re.search 选中的
+            #   是同一行, 行为零变化, 但不再依赖"谁先出现"。
+            #   ⚠️ 捕获组**必须保留**: 替换串里的 \1 靠它回填缩进,
+            #   去掉捕获组 → 替换后该行没有缩进 → IndentationError。
+            r"^( {12})permitted_doc_ids=list\(permitted\) if permitted is not None else None,",
             r"\1permitted_doc_ids=None,  # 变异: 恒传 None = 关闭权限过滤",
             ["tests/test_graph_permission_bypass.py"],
         ),
@@ -888,6 +900,103 @@ def main() -> int:
             r"\1_USAGE_UNSUPPORTED = True; raise  # 变异: 失败也永久降级",
             ["tests/test_llm_usage_switch_guard.py"],
         ),
+        # ── 批次 7-B 阶段二 (2026-10-22): A-4 编号对齐 / B-4 保留期
+        #    / B-5 引用指标 / B-6 run_id 链路 ────────────────────────────
+        # 这一组守的是**"看起来在工作、实际没接上"的四种形态**:
+        #   ① 编号规则出现第二份实现 → 答案的 [7] 在面板上永远找不到
+        #   ② 面板不告知截断条数 → 用户以为那就是全部证据
+        #   ③ 引用校验算了却不落盘 → 大盘看不到, 下一轮也没法复算
+        #   ④ done 不带 run_id → 库里有数据却没人查得到 (端点零消费者)
+        (
+            "A-4 编号守卫（改成连续编号，跳号消失）",
+            # 后果: 编号与 merged 下标脱钩 → 侧车/评估反查会查错人,
+            # 而面板显示的号与答案里的号也对不上。
+            BACKEND_ROOT / "app" / "retrieval" / "context_index.py",
+            r"^(\s+)out\.append\(\(i \+ 1, r\)\)",
+            r"\1out.append((len(out) + 1, r))  # 变异: 连续编号, 跳号消失",
+            ["tests/retrieval/test_context_index_numbering_guard.py"],
+        ),
+        (
+            "A-4 引用优先守卫（不再优先选被答案引用的条目）",
+            # 后果: 答案引 [8] 而面板只给 [1]..[5] → 用户点不到依据,
+            # 面板等于摆设 (这正是本缺陷的原始症状)。
+            BACKEND_ROOT / "app" / "api" / "chat.py",
+            r"^(\s+)selected = sorted\(i for i in cited if i in by_index\)",
+            r"\1selected = []  # 变异: 不再优先选被引用的条目",
+            ["tests/test_sources_index_alignment_guard.py"],
+        ),
+        (
+            "A-4 截断守卫（不再下发未展示条数）",
+            # 后果: 面板只显示 5 条却不说"还有 3 条" → 用户以为那就是全部证据,
+            # 而"召回了 8 条只用了 5 条"本身是一个质量信号。
+            BACKEND_ROOT / "app" / "api" / "chat.py",
+            r"^(\s+)\"hidden\": max\(0, total - len\(sources\)\),",
+            "\\1\"hidden\": 0,  # 变异: 不再告知截断条数",
+            ["tests/test_sources_index_alignment_guard.py"],
+        ),
+        (
+            "B-5 引用计数落盘守卫（span meta 不再带引用计数）",
+            # 后果: 引用校验"算过了"却没留痕 → 大盘看不到引用质量,
+            # 下一轮想复算/追责时数据已随状态一起没了。
+            BACKEND_ROOT / "app" / "observability" / "tracer.py",
+            r"^(\s+)self\._close\(run_id, \"ok\", meta=_citation_meta\(outputs\)\)",
+            "\\1self._close(run_id, \"ok\")  # 变异: 不再把引用计数写进 span",
+            ["tests/observability/test_citation_metrics_guard.py"],
+        ),
+        (
+            "B-5 没数据口径守卫（把 None 报成 0）",
+            # 后果: 0% 是在断言"没有幻觉", 而 None 说的是"还没测过" ——
+            # 混为一谈会让大盘给出虚假的安心信号。
+            BACKEND_ROOT / "app" / "observability" / "tracer.py",
+            r"round\(citation_cited / citation_total, 4\) if citation_total else None",
+            "round(citation_cited / citation_total, 4) if citation_total else 0  # 变异: 没数据也报 0",
+            ["tests/observability/test_citation_metrics_guard.py"],
+        ),
+        (
+            "B-5 坏 meta 守卫（去掉 json_valid 守卫）",
+            # 后果: 一个非法 JSON 的 meta 行让 json_extract 抛错 →
+            # 整个聚合查询失败 → 大盘所有指标归零 (一个坏行让整块大盘失明)。
+            BACKEND_ROOT / "app" / "observability" / "tracer.py",
+            r"COALESCE\(SUM\(CASE WHEN json_valid\(meta\)\s+THEN COALESCE\(json_extract\(meta, '\$\.citation_cited'\), 0\)\s+ELSE 0 END\), 0\)",
+            "COALESCE(SUM(COALESCE(json_extract(meta, '$.citation_cited'), 0)), 0)",
+            ["tests/observability/test_citation_metrics_guard.py"],
+        ),
+        (
+            "B-4 保留期开关守卫（默认关）",
+            # 后果: 保留期默认关 → 数据库照旧无限增长, 而配置看上去已配过。
+            BACKEND_ROOT / "app" / "config.py",
+            r"^(\s+)TRACE_RETENTION_ENABLED: bool = True$",
+            r"\1TRACE_RETENTION_ENABLED: bool = False  # 变异: 保留期默认关",
+            ["tests/observability/test_trace_retention_guard.py"],
+        ),
+        (
+            "B-4 误删守卫（不再拒绝非正 days）",
+            # 后果: days 写错(0/负数)就等于清空整个可观测历史 —— 不可逆。
+            BACKEND_ROOT / "app" / "observability" / "tracer.py",
+            r"^(\s+)if days <= 0:$",
+            r"\1if days < -1:  # 变异: 不再拒绝非正 days",
+            ["tests/observability/test_trace_retention_guard.py"],
+        ),
+        (
+            "B-6 run_id 守卫（done 事件不带 run_id）",
+            # 后果: /api/traces/{run_id} 端点零消费者 —— 库里明明按 run 存着
+            # span, 前端却拿不到 id, 链路断在中间。
+            # ⚠️ 用 12 空格缩进锚定**正常结束**那处(挂起轮那处是 24 空格),
+            #   两处代码长得一样, 锚错就变异到另一个分支。
+            BACKEND_ROOT / "app" / "api" / "chat.py",
+            r"^ {12}\"run_id\": _run_id,$",
+            "            \"run_id\": \"\",  # 变异: done 不带 run_id",
+            ["tests/test_sse_run_id_guard.py"],
+        ),
+        # ⚠️⚠️ 前端守卫 (frontend/tests/sourcesCitationIndex.test.ts 与
+        #   frontend/tests/traceRunEntry.test.tsx) **暂不进本清单**, 原因:
+        #   本脚本的用例跑器要能按扩展名分发到 vitest, 而那套分发尚在落地中。
+        #   若在只有 pytest 跑器的情况下登记 .ts 用例, pytest 会报
+        #   "file or directory not found" —— 返回码非 0 但**不是**断言失败,
+        #   会被误判成"守卫抓到了变异" = **假绿**。这比不登记更糟。
+        #   处置: 前端守卫的"能红"证明先用**手工逐条变异**完成
+        #   (改前端源码 → 跑 vitest → 确认变红 → 还原), 结论见交付报告;
+        #   待 vitest 跑器就绪后再登记进本清单。
     ]
 
     # ── 冗余断言分析(参考): 剥掉单条断言后整条是否仍绿 ────────────
