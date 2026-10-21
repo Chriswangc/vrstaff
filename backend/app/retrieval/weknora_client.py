@@ -39,6 +39,8 @@ def search_weknora(
     vector_threshold: float = 0.3,
     keyword_threshold: float = 0.2,
     timeout: float | None = None,
+    *,
+    kb_ids: list[str] | None = None,
 ) -> list[dict]:
     """
     在配置的所有 WeKnora 知识库中搜索，返回统一格式的结果列表
@@ -49,12 +51,23 @@ def search_weknora(
         vector_threshold: 向量相似度阈值（探索发现默认 0.7 太严）
         keyword_threshold: 关键词匹配阈值
         timeout: HTTP 请求超时（秒）; None = 取 settings.WEKNORA_TIMEOUT
+        kb_ids: 指定要检索的知识库 id 列表; None = 用 settings.WEKNORA_KB_IDS
+            （全部配置的知识库）。⭐ 显式传空列表 = "不检索任何知识库" →
+            直接返回 []，与"没配置"区别得开。
 
     返回:
         [{"source": "weknora", "content": ..., "knowledge_filename": ...,
           "knowledge_description": ..., "score": ...}, ...]
         按 score 降序排列
         错误时返回 []（不抛异常）
+
+    ⭐ 为什么 kb_ids 是 keyword-only 的显式参数（2026-10-21 修复）:
+      独立浏览端点 `GET /api/weknora/search?kb_ids=a,b` 一直在调
+      `search_weknora(query, kb_ids=kb_list)`, 而本函数的签名里**没有**
+      kb_ids → TypeError → 被上层 except 吞成 HTTP 500。
+      那个端点的守卫用 `patch()` 替身遮住了真实函数, **签名从不校验**,
+      于是"端点恒 500"这件事在测试里完全看不出来 ——
+      本项目第 4 次栽在"替身比生产宽容 = 假绿"这条缝上。
     """
     # 功能开关关闭 → 直接返回
     if not settings.WEKNORA_ENABLED:
@@ -67,8 +80,16 @@ def search_weknora(
             "WEKNORA_API_KEY 未配置: WEKNORA_ENABLED=True 时必须提供有效 API Key"
         )
 
-    kb_ids = [kb.strip() for kb in settings.WEKNORA_KB_IDS.split(',') if kb.strip()]
-    if not kb_ids:
+    # ⭐ 目标 KB 列表: 显式传 kb_ids 就用它, 否则用配置里的全部。
+    #   "显式传空列表"与"没配置"是两件事, 所以用 `is not None` 判, 不用真值判 ——
+    #   真值判会把"显式要检索 0 个库"错当成"用配置", 于是又去查了不该查的库。
+    if kb_ids is not None:
+        target_kb_ids = [kb.strip() for kb in kb_ids if kb and kb.strip()]
+    else:
+        target_kb_ids = [
+            kb.strip() for kb in settings.WEKNORA_KB_IDS.split(',') if kb.strip()
+        ]
+    if not target_kb_ids:
         return []
 
     base_url = settings.WEKNORA_BASE_URL
@@ -119,8 +140,8 @@ def search_weknora(
     #   逐 KB 降级语义不变: 失败的 KB 记入 failed_kbs 并告警, 不拖垮其余。
     # follow_redirects=False: 重定向可把校验过的 URL 带去任意主机 (SSRF 绕过)
     with httpx.Client(timeout=effective_timeout, follow_redirects=False) as client:
-        with ThreadPoolExecutor(max_workers=len(kb_ids)) as pool:
-            futures = [pool.submit(_fetch_kb, kb_id, client) for kb_id in kb_ids]
+        with ThreadPoolExecutor(max_workers=len(target_kb_ids)) as pool:
+            futures = [pool.submit(_fetch_kb, kb_id, client) for kb_id in target_kb_ids]
             for fut in futures:
                 kb_id, result = fut.result()
                 if isinstance(result, Exception):
@@ -135,9 +156,9 @@ def search_weknora(
 
     # 整批汇总: 全部 kb 都挂 → 这路检索等于不存在, 答案质量已经下降,
     # 但函数照常返回空列表, 上游只能看到"weknora 无结果"。必须说清楚。
-    if kb_ids and len(failed_kbs) == len(kb_ids):
+    if target_kb_ids and len(failed_kbs) == len(target_kb_ids):
         logger.error("[weknora] 全部 %d 个知识库均检索失败, WeKnora 路已完全降级",
-                     len(kb_ids))
+                     len(target_kb_ids))
 
     # 多库合并：按 score 降序
     all_results.sort(key=lambda x: x['score'], reverse=True)

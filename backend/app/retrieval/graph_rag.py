@@ -58,6 +58,18 @@ logger = logging.getLogger(__name__)
 # 降级汇总按位置对齐, 改一处忘另一处会把告警指向错误的路径。
 RECALL_PATHS = ("vector", "bm25", "weknora", "graph", "extension")
 
+# 未参与重排的候选在**排序比较**时用的哨兵值。
+# ⭐ 为什么需要它、为什么不用 0.0:
+#   cross-encoder(bge-reranker-v2-m3) 输出的是 **logit, 可以为负**。
+#   重排只覆盖 RRF 头部 top_n 条, 其余候选"没被打分" —— 它们没有分数, 而不是
+#   得了 0.0 分。之前用 0.0 当默认值, 于是"负分的真候选"排在"没被打分的候选"
+#   之后 → 精排把最相关的反而推到了 top_k 之外, 而 reranked 仍对外报 True。
+#   用一个**有限负数**而不是 float("-inf"): -inf 进 JSON 会写成 -Infinity,
+#   那是**非法 JSON**, 会污染 trace/接口响应。
+#   ⭐ 这个值只用于 sort 的比较键, **绝不写进 item** —— 未打分项不带
+#   rerank_score 字段(见下面的排序块)。
+_UNSCORED_RERANK_SCORE = -1e9
+
 # ============================================================
 # ⭐ 每条召回路径的**权限范围策略** —— 声明式, 不是实现细节
 # ============================================================
@@ -827,13 +839,30 @@ def hybrid_retrieve(
             #   此时 index_map 全零 → sort 是稳定空操作 → 我们却会把
             #   reranked 置 True, 对外宣称"精排已生效", 而实际一点没排。
             #   这是比"重排缺失"更坏的故障: 它连"降级"这个事实都抹掉了。
+            #   ⚠️ 判据是"全为 0"(无区分度), **不是**"全为负" ——
+            #   全负分说明模型在工作且判定"都不相关", 那是**有效判断**,
+            #   应当照常参与排序; 只有"全是 0"才是后端没给出任何信号。
             if not any(index_map.values()):
                 raise RuntimeError(
                     "重排后端返回全 0 分(精排未生效), 保持 RRF 顺序"
                 )
+            # ⭐ 未参与重排的候选**不能**拿 0.0 当默认分(2026-10-21 修复):
+            #   cross-encoder 输出是 logit(可为负), 负分 < 0.0 → "被打过分的
+            #   真候选"被"从没被打分的候选"反超 → 精排把最相关的排到 top_k 之外,
+            #   而 reranked 仍报 True(对外谎报"精排已生效")。
+            #   处置: 未打分项**不带** rerank_score, 排序时用哨兵值兜底 ——
+            #   哨兵只进 sort 的比较键, 不进 item, 也就不会流到 JSON/前端。
             for i, item in enumerate(fused):
-                item["rerank_score"] = index_map.get(i, 0.0)
-            fused.sort(key=lambda x: x.get("rerank_score", 0), reverse=True)
+                score = index_map.get(i)
+                if score is None:
+                    item.pop("rerank_score", None)
+                else:
+                    item["rerank_score"] = score
+            # sort 是稳定排序 → 同分项保持原有相对顺序(RRF 序)
+            fused.sort(
+                key=lambda x: x.get("rerank_score", _UNSCORED_RERANK_SCORE),
+                reverse=True,
+            )
             reranked = True
         except Exception as e:
             # ⚠️ 重排降级**不在**五路召回汇总里, 但同样静默降低答案质量
@@ -866,6 +895,13 @@ def hybrid_retrieve(
     #   隔离, 属于独立需求 —— 在此显式记录, 而不是留一句含糊的"已完成"。
     # 门控是过滤器不是安全边界: 分数低于阈值的段落仍会进 prompt。
     gate_stats: dict = {}
+    # ============================================================
+    # 判定段落门控 (System One) — 只对重排后前 N 段打分
+    # ⭐ 判定层未上线: 门控阈值是官方示例占位值, 未在本项目金标上校准,
+    #    故 config 构造期硬拒绝打开任何判定开关 (config.py::
+    #    _guard_judgment_not_backfilled)。阈值回填后本标注必须撤掉。
+    # ⚠️ 门控是过滤器不是安全边界: 分数低于阈值的段落仍会进 prompt。
+    # ============================================================
     if settings.JUDGMENT_ENABLED and settings.JUDGMENT_RAG_GATE_ENABLED and fused:
         gated = judgment_gate.gate_passages(question, fused)
         if gated is not None:
