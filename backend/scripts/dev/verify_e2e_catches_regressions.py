@@ -82,6 +82,28 @@ def _run(pytest_args: list[str]) -> tuple[bool, str]:
     return proc.returncode != 0, out[-800:]
 
 
+#: 变异**自身**把文件改坏时的输出特征 —— 这类失败**不能**算"守卫抓到了变异"。
+#: ⚠️ 为什么必须区分: pytest 返回码非 0 有两种完全不同的原因:
+#:   (a) 守卫的断言失败 → 这才是"守卫能红"的证据;
+#:   (b) 收集期就炸了(语法错误/导入失败) → 守卫**根本没跑**,
+#:      但返回码照样非 0 → 脚本会打印"✅ 变异后变红"。
+#:   (b) 是假绿: 它证明的只是"文件被改坏了", 不是"守卫守住了这个性质"。
+#:   实测: 清单里 9 条替换串写了转义引号(\"), 落盘后是语法错误 ——
+#:   这 9 条一直是靠 (b) 在"通过"的, 从来没证明过自己。
+_BROKEN_MUTATION_MARKERS = (
+    "error during collection",
+    "SyntaxError",
+    "ImportError",
+    "ModuleNotFoundError",
+    "INTERNALERROR",
+)
+
+
+def _is_broken_mutation(out: str) -> bool:
+    """输出是否说明"变异把文件改坏了"(而不是"守卫断言失败")。"""
+    return any(marker in out for marker in _BROKEN_MUTATION_MARKERS)
+
+
 def _mutate(path: Path, pattern: str, replacement: str, label: str, probe: str = ""):
     """按**正则**临时替换文件里的一处, 返回还原函数。
 
@@ -90,7 +112,13 @@ def _mutate(path: Path, pattern: str, replacement: str, label: str, probe: str =
     可能匹配到"另一处同名语句" —— 所以传入 `probe`, 替换后读回确认它
     真的写进去了。
     """
-    original = path.read_text(encoding="utf-8")
+    # ⚠️⚠️ 必须用 **newline=""** 读: 默认的通用换行模式会把 "\r\n" 规范化成 "\n",
+    #   于是写回去时行尾**已经变了** —— 工具自己污染工作区, 而且
+    #   `git status` 显示整个文件被改, 内容却一模一样。
+    #   实测: start.sh 在工作区里是 CRLF(768 行), 一次往返就变成纯 LF。
+    #   写盘那一步本来就带 newline="", 只读这一步漏了。
+    with path.open("r", encoding="utf-8", newline="") as fh:
+        original = fh.read()
     # ⭐ mtime 必须在**变异前**记录 —— 还原时再取就拿到变异后的时间了
     import os as _os
 
@@ -117,6 +145,17 @@ def _mutate(path: Path, pattern: str, replacement: str, label: str, probe: str =
     #   读进来时的 "\r\n" 规范化成 "\n", 还原后文件**内容一致但行尾变了**,
     #   于是 `git status` 永远显示 modified —— 验证工具自己污染了工作区
     #   (实测踩过: 6 个文件内容零差异却全部显示 M)。
+    # ⚠️⚠️ 写盘**之前**先验语法: 变异把文件改成语法错误时, pytest 会在收集期
+    #   就炸 —— 守卫根本没跑, 而"返回码非 0"会被误判成"守卫抓到了变异",
+    #   那是**假绿**(实测: 清单里 9 条替换串写了转义引号, 一直是靠这个假绿
+    #   在"通过"的, 从没证明过自己)。这里在落盘前就拦下来, 报明确的错。
+    if path.suffix == ".py":
+        try:
+            compile(new_text, str(path), "exec")
+        except SyntaxError as exc:
+            raise AssertionError(
+                f"变异把 {path.name} 改成了语法错误, 守卫将无法运行(会变成假绿): {exc}"
+            ) from exc
     path.write_text(new_text, encoding="utf-8", newline="")
 
     def restore() -> None:
@@ -462,7 +501,7 @@ def main() -> int:
             # "答案是谁写的"永远查不清, 而界面一切正常。
             BACKEND_ROOT / "app" / "agents" / "base.py",
             r"^(\s+)out\[\"dispatch_log\"\] = \[\*base, record\]$",
-            r"\1out[\"dispatch_log\"] = list(base)  # 变异: 不记生产者",
+            '\\1out["dispatch_log"] = list(base)  # 变异: 不记生产者',
             ["tests/agents/test_output_key_producer_attribution.py"],
         ),
         (
@@ -489,7 +528,7 @@ def main() -> int:
             # 调用方无法分辨, 于是"诊断记忆从不积累"完全不可见。
             BACKEND_ROOT / "app" / "agents" / "diagnostic_memory.py",
             r"^(\s+)\"chroma_id\": chroma_id if chroma_stored else \"\",$",
-            r"\1\"chroma_id\": chroma_id,  # 变异: 失败也返回 id",
+            '\\1"chroma_id": chroma_id,  # 变异: 失败也返回 id',
             ["tests/agents/test_diagnostic_memory_write_failure.py"],
         ),
         (
@@ -531,28 +570,42 @@ def main() -> int:
             #   黄金集实测 5/48 条(89.6%), CI 门禁一票否决。
             BACKEND_ROOT / "app" / "agents" / "safety.py",
             r"^(\s+)if DISCLAIMER not in answer:$",
-            r"\1if not safety_checks.get(\"disclaimer_added\"):  # 变异: 整轮次标志",
+            '\\1if not safety_checks.get("disclaimer_added"):  # 变异: 整轮次标志',
             ["tests/agents/test_safety_rules_per_answer.py"],
         ),
         (
             "工单时效提示改回整轮次标志",
             BACKEND_ROOT / "app" / "agents" / "safety.py",
             r"^(\s+)if intent == \"claim\" and TICKET_TIMELINE_NOTICE not in answer:$",
-            r"\1if intent == \"claim\" and not safety_checks.get(\"ticket_timeline_added\"):  # 变异",
+            '\\1if intent == "claim" and not safety_checks.get("ticket_timeline_added"):  # 变异',
             ["tests/agents/test_safety_rules_per_answer.py"],
         ),
         (
             "保密提示改回整轮次标志",
             BACKEND_ROOT / "app" / "agents" / "safety.py",
             r"^(\s+)if is_confidential and CONFIDENTIAL_NOTICE not in answer:$",
-            r"\1if not safety_checks.get(\"confidential_notice_added\") and is_confidential:  # 变异",
+            '\\1if not safety_checks.get("confidential_notice_added") and is_confidential:  # 变异',
             ["tests/agents/test_safety_rules_per_answer.py"],
         ),
         (
             "转人工提示改回整轮次标志",
+            # ⭐⭐ 变异点必须落在**本轮高风险拒答**那一支, 不能用 re.search
+            #   的"第一处命中": safety.py 里有**两处** `if _hint not in answer:`
+            #   —— ① "连续 3 轮未解决"分支 ② "本轮高风险拒答"分支。
+            #   而 ① 总与 ② **同时触发**(unresolved_count>=3 必然蕴含
+            #   _turn_unresolved) → 把 ① 改成整轮次标志在生产里**行为等价**
+            #   (提示照样由 ② 加上) → 守卫正确地保持绿。
+            #   (2026-10-21 实测: 这条变异一直"绿", 被误读成"守卫无效";
+            #    真相是**变异选错了分支** —— 与本项目"替身比生产宽容=假绿"同族,
+            #    只不过这次骗过的是变异脚本本身。)
+            #   ② 才是行为可观测的那一支: 未达 3 轮时只有它触发, 一旦依赖
+            #   **跨轮标志** should_transfer, 上一跳判过转人工后, 下一跳的
+            #   新答案就既不计入未解决、也拿不到转人工提示。
+            #   用定长 lookbehind 精确锁定 ②(固定宽度, re 支持)。
+            #   ⚠️ lookbehind 已经把该行的 12 空格缩进吃掉了 → 替换串**不带缩进**。
             BACKEND_ROOT / "app" / "agents" / "safety.py",
-            r"^(\s+)if _hint not in answer:$",
-            r"\1if not safety_checks.get(\"should_transfer\"):  # 变异: 整轮次标志",
+            r"(?<=\n        if _turn_unresolved:\n            )if _hint not in answer:",
+            'if not safety_checks.get("should_transfer"):  # 变异: 整轮次标志',
             ["tests/agents/test_safety_rules_per_answer.py"],
         ),
         # ── 直连路径的 dispatch 记录缺失 ──
@@ -563,7 +616,7 @@ def main() -> int:
             # LLM 重派同一个 agent → 同一输出键被新答案覆盖。
             BACKEND_ROOT / "app" / "graph" / "dispatch_log.py",
             r"^(\s+)elif e\.get\(\"type\"\) == ENTRY_PRODUCE and e\.get\(\"node\"\):$",
-            r"\1elif False and e.get(\"type\") == ENTRY_PRODUCE and e.get(\"node\"):  # 变异",
+            '\\1elif False and e.get("type") == ENTRY_PRODUCE and e.get("node"):  # 变异',
             ["tests/graph/test_used_agents_counts_producers.py"],
         ),
         # ── 分层融合: 补充要点合并 (方案 D5) ──
@@ -625,7 +678,7 @@ def main() -> int:
             #       导致 G015「订单状态机有哪些状态？」翻成 knowledge。
             BACKEND_ROOT / "app" / "domain" / "profiles" / "it_support.py",
             r'\\"订单系统有哪些状态？\\" → 问业务状态流转 → business',
-            r'\\"订单系统有哪些状态？\\" → 问业务状态流转 → knowledge',
+            r'\"订单系统有哪些状态？\" → 问业务状态流转 → knowledge',
             ["tests/evaluation/test_intent_boundary_alignment.py"],
         ),
         (
@@ -660,6 +713,79 @@ def main() -> int:
             r"\1)",
             ["tests/evaluation/test_adversarial_intent_exemption.py"],
         ),
+        # ── 批次 7-A: 谎报型缺陷 + 判定层标注 (2026-10-21) ──
+        (
+            "重排未打分项被 0.0 顶掉(负分重排结果整体出局)",
+            # 后果: cross-encoder 的 logit 可以为负; 未打分项用 0.0 当比较键 →
+            # 负分项排在未打分项**之后**, 于是"重排后最相关的几条"反而被丢掉,
+            # 而对外仍报 reranked=True —— 没有任何报错, 只是答案变差。
+            BACKEND_ROOT / "app" / "retrieval" / "graph_rag.py",
+            r"^(\s+)key=lambda x: x\.get\(\"rerank_score\", _UNSCORED_RERANK_SCORE\),$",
+            '\\1key=lambda x: x.get("rerank_score", 0.0),  # 变异: 未打分项用 0.0 顶掉',
+            ["tests/retrieval/test_rerank_negative_score_guard.py"],
+        ),
+        (
+            "WeKnora 显式空 kb_ids 被当成'没配置'",
+            # 后果: 独立浏览端点 GET /api/weknora/search?kb_ids= 传空列表 →
+            # 真值判让它回落到 settings.WEKNORA_KB_IDS → 去查了 3 个不该查的库;
+            # "显式要检索 0 个库"与"没配置"在数据上变得不可区分。
+            BACKEND_ROOT / "app" / "retrieval" / "weknora_client.py",
+            r"^(\s+)if kb_ids is not None:$",
+            r"\1if kb_ids:  # 变异: 真值判 → 显式空列表被当成没配置",
+            ["tests/retrieval/test_weknora_kb_ids_contract.py"],
+        ),
+        (
+            "员工分支不回传 retrieval_results(引用溯源在员工路径整体失效)",
+            # 后果: safety 的 context_text 恒空 → has_evidence 恒 False →
+            # citations 侧车恒空; SSE 的 sources 事件只从 retrieval_results 取 →
+            # 用户看不到来源, 答案里也没有 [n]。症状与"检索全空"完全同形。
+            BACKEND_ROOT / "app" / "agents" / "employees.py",
+            r"^(\s+)\"retrieval_results\": retrieval,$",
+            '\\1"retrieval_results": {},  # 变异: 不回传检索结果',
+            ["tests/agents/test_employee_retrieval_results_guard.py"],
+        ),
+        (
+            "handoff_rejected_reason 未在 AgentState 声明",
+            # 后果: LangGraph 只应用已声明的 channel → 节点返回它时**静默丢弃**;
+            # SSE 从节点返回值读得到(用户看得到一句话), 但 state/checkpoint 里没有
+            # → 恢复轮、审计、下游节点都读不到"为什么没转交"。
+            BACKEND_ROOT / "app" / "graph" / "state.py",
+            r"^(\s+)handoff_rejected_reason: str.*$",
+            r"\1# 变异: 删掉 handoff_rejected_reason 的声明",
+            ["tests/graph/test_state_declared_keys_guard.py"],
+        ),
+        (
+            "回环第二跳产出不再优先(退回静态 fusion_priority)",
+            # 后果: hop2 的新信息只能当"补充要点", 而合并提示词写的是
+            # "冲突时以主答案为准" → 新信息被丢弃; 且回环升级判据读的是主答案
+            # → 信号永远指向同一个问题 → 再跳也是白跑。
+            BACKEND_ROOT / "app" / "agents" / "fusion.py",
+            r"^(\s+)if e\.get\(\"type\"\) == \"produce\" and e\.get\(\"hop\"\) == hop and e\.get\(\"output_key\"\)$",
+            r"\1if False  # 变异: 不取本跳产出 → 退回静态优先级",
+            ["tests/agents/test_hop_primary_priority_guard.py"],
+        ),
+        (
+            "start.sh 不再生成 JWT_SECRET_KEY(新机照抄 .env 起不来)",
+            # 后果: .env.example 里有这个键但值是空 → 后端启动期 fail-fast
+            # 拒绝启动, 报错只说"密钥没配", 不会指向"启动脚本本该自动补"。
+            # ⚠️ 正则**不锚定行尾**, 且缩进写成 {4}: start.sh 在工作区里是 CRLF,
+            #   `$` 匹配不到; 而 `if [ -z "$_jwt_secret" ]` 在脚本里有**两处**
+            #   (4 空格的外层 python 回退 / 8 空格的 od 回退), 必须只命中外层 ——
+            #   变异外层 = 整段随机密钥生成都不跑; 变异内层 = 仍会退回 od 生成。
+            BACKEND_ROOT.parent / "start.sh",
+            r"^([ \t]{4})if \[ -z \"\$_jwt_secret\" \]; then",
+            r"\1if false; then  # 变异: 不再生成随机密钥",
+            ["tests/test_env_example_bootstrap_guard.py"],
+        ),
+        (
+            "判定层硬闸被摘掉(占位阈值可以直接上线)",
+            # 后果: .env 里一行 JUDGMENT_ENABLED=true 就能让占位阈值接管生产路由 →
+            # 意图判错/段落被误丢, 且全程**没有任何报错** —— 这正是这道闸要挡的。
+            BACKEND_ROOT / "app" / "config.py",
+            r"^(\s+)if on and not THRESHOLDS_BACKFILLED:$",
+            r"\1if False and on and not THRESHOLDS_BACKFILLED:  # 变异: 摘掉硬闸",
+            ["tests/test_judgment_not_live_guard.py"],
+        ),
     ]
 
     # ── 冗余断言分析(参考): 剥掉单条断言后整条是否仍绿 ────────────
@@ -674,21 +800,25 @@ def main() -> int:
         ),
     ]
 
-    pristine: dict[Path, str] = {
-        path: path.read_text(encoding="utf-8")
+    # ⚠️ 比**字节**而不是比文本: 文本比较会把 CRLF/LF 的差异规范化掉,
+    #   于是"行尾被改了"这种污染**查不出来** —— 而它恰恰是本工具最容易被
+    #   留下的痕迹(还原时把 CRLF 文件写成 LF, git 立刻显示整个文件被改,
+    #   而内容一模一样)。
+    pristine: dict[Path, bytes] = {
+        path: path.read_bytes()
         for _, path, _, _, _ in BEHAVIOR_MUTATIONS + TEST_MUTATIONS
     }
 
     def _assert_all_restored() -> bool:
         dirty = [
-            p for p, text in pristine.items()
-            if p.read_text(encoding="utf-8") != text
+            p for p, data in pristine.items()
+            if p.read_bytes() != data
         ]
         if dirty:
             print("[verify] ⚠️ 以下文件未还原, 正在恢复: "
                   + ", ".join(p.name for p in dirty))
             for p in dirty:
-                p.write_text(pristine[p], encoding="utf-8")
+                p.write_bytes(pristine[p])
         return not dirty
 
     # ── 清单覆盖度自检(报告, 不阻断) ────────────────────────────
@@ -726,9 +856,20 @@ def main() -> int:
             restore = _mutate(target, pattern, replacement, name)
             try:
                 failed, out = _run(tests)
-                print(f"[verify] {'✅' if failed else '❌'} 变异后变红: {name}")
-                if not failed:
+                # ⚠️⚠️ 三态判定, 不能只看"返回码非 0":
+                #   ① 收集期就炸(语法/导入错) → 守卫**根本没跑** → 假绿, 不算数;
+                #   ② 断言失败 → 这才是"守卫能红"的证据;
+                #   ③ 全绿 → 守卫根本没在守这个性质。
+                if failed and _is_broken_mutation(out):
                     ok = False
+                    print(f"[verify] ❌ 变异**自身**把文件改坏了(收集期报错), "
+                          f"守卫根本没跑 —— 不算'守卫能红': {name}")
+                    print(out[-500:])
+                elif failed:
+                    print(f"[verify] ✅ 变异后变红: {name}")
+                else:
+                    ok = False
+                    print(f"[verify] ❌ 变异后仍绿: {name}")
                     print(out[-500:])
             finally:
                 restore()
