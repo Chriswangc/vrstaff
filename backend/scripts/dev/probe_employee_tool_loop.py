@@ -108,7 +108,9 @@ def main() -> int:
                 print("(uvicorn 日志已重定向到 DEVNULL, 见返回码诊断)")
                 return 2
             try:
-                if httpx.get(f"{base}/api/health", timeout=10.0).status_code == 200:
+                # ⚠️ 2026-10-22 (批次 7-G, E-9): 依赖降级时 /api/health 回 **503**
+                #   ⇒ 判据从"==200"改成"收到 HTTP 响应"(进程起来了就算就绪)。
+                if httpx.get(f"{base}/api/health", timeout=10.0).status_code in (200, 503):
                     break
             except httpx.HTTPError:
                 pass

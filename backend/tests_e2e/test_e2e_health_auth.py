@@ -9,8 +9,9 @@ test_e2e_health_auth.py — 健康降级 + 认证/RBAC 端到端
 
 设计思路:
 1. 健康检查断言"降级可观测"而非"必须健康" —— E2E 环境没有 Neo4j/Milvus,
-   /api/health 应报 200 + degraded (约定 #14: 降级不崩, 但必须吭声)。
-   若本机 Docker 恰好在跑, healthy 也是合法结局, 不硬编码。
+   /api/health 应报 503 + degraded (约定 #14: 降级不崩, 但必须吭声;
+   2026-10-22 批次 7-G 起, 降级由 200 改为 **503**, body 结构不变)。
+   若本机 Docker 恰好在跑, healthy(200) 也是合法结局, 不硬编码。
 2. 认证链路走真实 HTTP: 错误密码 401 → 正确登录拿双 token → refresh
    换新 access token → 无 token 访问受保护端点 401。JWT 签发/校验、
    lifespan 的 seed_initial_admin 全部真实在环。
@@ -35,9 +36,16 @@ pytestmark = [pytest.mark.e2e]
 
 class TestHealth:
     def test_health_returns_structured_report(self, admin_client):
-        """200 + 结构化组件报告; 无外部服务时 degraded 而非 5xx。"""
+        """200/503 + 结构化组件报告; 无外部服务时 degraded 而非 5xx 空壳。
+
+        ⭐ 2026-10-22 (批次 7-G, E-9): 依赖降级时 /api/health 回 **503**
+        (不是 200)。约定 #14「降级不崩, 但必须吭声」仍然成立 ——
+        body 结构不变、组件字段照常给出; 改的是**状态码**:
+        200 = 能用, 503 = 活着但依赖不全。
+        本机 Docker 恰好在跑时 healthy 也是合法结局, 不硬编码。
+        """
         resp = admin_client.get("/api/health")
-        assert resp.status_code == 200, resp.text
+        assert resp.status_code in (200, 503), resp.text
         body = resp.json()
         # 组件字段齐全 —— "哪一路挂了"必须可读
         for key in ("status", "neo4j", "milvus", "llm"):
@@ -45,6 +53,22 @@ class TestHealth:
         # E2E 环境无 Docker: 若 neo4j/milvus 探测失败, 整体必须报
         # degraded (降级可观测), 绝不允许装健康
         assert body["status"] in {"healthy", "degraded"}, body
+        # ⭐ 状态码与 body 必须**一致** —— 两者打架就是"谎报"的另一种形态
+        expected = 200 if body["status"] == "healthy" else 503
+        assert resp.status_code == expected, (
+            f"status={body['status']} 但状态码是 {resp.status_code} —— "
+            f"健康端点在撒谎: {body}"
+        )
+
+    def test_health_live_is_always_200(self, admin_client):
+        """⭐ 存活探针与就绪探针分开: 依赖全挂时 live 仍 200。
+
+        为什么: 存活探针若用"能用"来判, 依赖一降级容器就被标 unhealthy
+        ⇒ 触发无谓的重建/重启风暴(而依赖降级通常不是容器自己的错)。
+        """
+        resp = admin_client.get("/api/health/live")
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["status"] == "alive"
 
     def test_health_reports_storage_degradation(self, admin_client):
         """内部一致性: 任一存储组件异常时, 整体必须报 degraded。

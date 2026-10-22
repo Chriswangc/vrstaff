@@ -357,8 +357,15 @@ def e2e_server(tmp_path_factory, fake_llm):
                 #   health 会真实探测 Milvus, Milvus 未启动时 pymilvus gRPC
                 #   wait_for_channel_ready 要等 ~3.4s 才返回 (实测), 3.0s
                 #   客户端超时会导致永远等不到 200 → 全套 E2E 假死在启动等待。
+                #
+                # ⭐ 2026-10-22 (批次 7-G, E-9): /api/health 在**依赖降级**时
+                #   回 **503** (不再是 200) ⇒ 这里不能再用 "==200" 判就绪,
+                #   否则 E2E 环境(本机没起 Docker)会永远等不到 200 → 假死。
+                #   正确的判据是"**收到 HTTP 响应**" —— 进程起来了就算就绪;
+                #   依赖是否可用由各用例自己断言 (test_e2e_health_auth 里
+                #   显式断言 status 与状态码一致)。
                 resp = httpx.get(f"{base_url}/api/health", timeout=10.0)
-                if resp.status_code == 200:
+                if resp.status_code in (200, 503):
                     break
             except httpx.HTTPError:
                 pass

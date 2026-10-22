@@ -186,6 +186,45 @@ wait_http() {
     return 1
 }
 
+# 取 HTTP 状态码 (连不上时输出空串)。
+# ⚠️ 不能用 curl -f: -f 遇 4xx/5xx 会返回非零 ⇒ "依赖降级(503)"会被
+#   当成"服务没起来", 于是"活着但降级"和"死了"长得一模一样 ——
+#   而这两者的处置完全不同(前者继续跑并提示, 后者该退出报错)。
+http_code() {
+    curl -s -o NUL -m 5 -w '%{http_code}' "$1" 2>/dev/null
+}
+
+# 等待后端**就绪**。判据 = HTTP 200 且 body.status == "healthy"。
+# ⚠️ 2026-10-22 (批次 7-G, E-9): 依赖降级时 /api/health 回 **503**,
+#   而此前 wait_http 只看 curl 退出码 —— curl 不带 -f 时**任何状态码
+#   都返回 0**, 于是依赖全挂时也照打"后端就绪" ⇒ 谎报。
+#   现在: 503 = 起来了但依赖不全 ⇒ 打警告并**继续启动**(用户拍板)。
+# 返回码: 0 = 健康就绪 / 2 = 已起来但依赖降级 / 1 = 超时未就绪。
+wait_backend_ready() {
+    local url="$1" timeout="${2:-60}"
+    local i=0 code body
+    while [ $i -lt $timeout ]; do
+        code="$(http_code "$url")"
+        if [ "$code" = "200" ]; then
+            # tr -d ' \n': 去掉 JSON 里的空格, 免得匹配不上带空格的排版
+            body="$(curl -s -m 5 "$url" 2>/dev/null | tr -d ' \n')"
+            case "$body" in
+                *'"status":"healthy"'*) return 0 ;;
+                *)
+                    warn "后端已响应但依赖降级 (body=$body) —— 继续启动"
+                    return 2
+                    ;;
+            esac
+        elif [ "$code" = "503" ]; then
+            warn "后端已响应但依赖降级 (HTTP 503) —— 继续启动"
+            return 2
+        fi
+        sleep 1
+        i=$((i + 1))
+    done
+    return 1
+}
+
 # ---------- 各启动步骤 ----------
 
 check_env_tools() {
@@ -626,8 +665,15 @@ start_backend() {
     echo $! > "$RUN_DIR/backend.pid"
 
     info "等待后端健康检查..."
-    if wait_http "http://localhost:$BACKEND_PORT/api/health" 60; then
+    # ⭐ 判据 = 200 且 body.status == healthy; 降级(503)打警告但继续启动
+    #   (2026-10-22 批次 7-G, E-9: 依赖降级不再被当成"就绪")
+    local rc=0
+    wait_backend_ready "http://localhost:$BACKEND_PORT/api/health" 60 || rc=$?
+    if [ "$rc" -eq 0 ]; then
         ok "后端就绪 → http://localhost:$BACKEND_PORT/api/health"
+    elif [ "$rc" -eq 2 ]; then
+        warn "后端已启动但依赖降级 → http://localhost:$BACKEND_PORT/api/health"
+        warn "图谱/向量检索将不可用, 其他功能（对话/文档/首页）正常"
     else
         err "后端启动超时，最近日志："
         tail -n 20 "$LOG_DIR/backend.log" || true
@@ -719,12 +765,15 @@ cmd_status() {
     mil_status=$(docker inspect --format='{{.State.Health.Status}}' "vrstaff-milvus" 2>/dev/null || echo "未启动")
     echo "Milvus  : $mil_status"
 
-    # 后端
-    if curl_quiet "http://localhost:$BACKEND_PORT/api/health"; then
-        echo "后端    : 运行中 → http://localhost:$BACKEND_PORT"
-    else
-        echo "后端    : 未运行"
-    fi
+    # 后端 (区分"依赖健康"与"依赖降级": 2026-10-22 批次 7-G, E-9)
+    local be_code
+    be_code="$(http_code "http://localhost:$BACKEND_PORT/api/health")"
+    case "$be_code" in
+        200) echo "后端    : 运行中（依赖健康）→ http://localhost:$BACKEND_PORT" ;;
+        503) echo "后端    : 运行中（依赖降级！）→ http://localhost:$BACKEND_PORT" ;;
+        "")  echo "后端    : 未运行" ;;
+        *)   echo "后端    : 有响应但状态异常 (HTTP $be_code)" ;;
+    esac
 
     # 前端
     if curl_quiet "http://localhost:$FRONTEND_PORT"; then

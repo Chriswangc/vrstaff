@@ -18,7 +18,7 @@ import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
@@ -411,7 +411,7 @@ app.add_middleware(TraceIdMiddleware)
 
 # 健康检查
 @app.get("/api/health")
-async def health_check():
+async def health_check(response: Response):
     """
     健康检查端点
 
@@ -420,6 +420,26 @@ async def health_check():
       - ChromaDB: heartbeat() 确认客户端可用
       - LLM: 检查 API Key 是否已配置
     任一存储组件异常 → 整体状态 degraded
+
+    ⭐⭐ 2026-10-22（批次 7-G, E-9）: **依赖降级时回 HTTP 503**，不再一律 200。
+
+      为什么改: 这条端点存在的意义是"告诉别人我还能不能用"。
+      降级时回 200，等于把"图谱查询不可用"说成"服务正常" ——
+      而这正是 D 盘故障那晚的形状: 容器在重启风暴里反复退出又拉起,
+      而 healthcheck 只认进程退出 ⇒ 永远不报 unhealthy ⇒
+      用户只看到"健康检查超时", 看不到"依赖其实早就没了"。
+
+      ⚠️ 约定 #14 的原话是"降级不崩, 但必须吭声" —— 降级**不崩**这条仍然成立
+        (body 结构不变, 组件字段照常给出); 改的是**状态码**:
+        200 = 能用, 503 = 活着但依赖不全。
+        仍要"进程活着"这个信号的话用 /api/health/live（见下）。
+
+      ⚠️ 谁在依赖这个状态码:
+        · start.sh 的就绪判定（改成"200 且 body.status == healthy"，
+          降级时打警告但继续启动）
+        · docker compose 的 backend healthcheck（用 /api/health/live，
+          因为 liveness 不该因为依赖降级就判死）
+        · E2E 的服务就绪等待（改成"有 HTTP 响应"即视为进程已起）
     """
     # ⚠️ 两处探针都加了时间预算 (2026-10-19 浏览器级回归实测):
     #   故障形态是"连得上、但不返回" —— Bolt 连接 Established、线程 0 CPU。
@@ -470,12 +490,38 @@ async def health_check():
         else "degraded"
     )
 
-    return {
+    body = {
         "status": overall,
         "neo4j": neo4j_status,
         "milvus": chroma_status,
         "llm": llm_status,
     }
+    # ⭐ 降级 ⇒ 503（见上面 docstring 的理由）。
+    #   用 Response 的 status_code 而不是抛 HTTPException:
+    #   抛异常会走 FastAPI 的错误处理, body 结构会变（detail 包裹）,
+    #   而"降级必须吭声"要求 body 仍然是那份结构化报告。
+    if overall != "healthy":
+        response.status_code = 503
+    return body
+
+
+@app.get("/api/health/live")
+async def health_live():
+    """存活探针 (liveness): 进程还在服务就回 200, **不碰任何依赖**。
+
+    ⭐ 为什么要单独一个端点（2026-10-22, 批次 7-G, E-9）:
+
+      "活着"和"能用"是两件事。
+      · /api/health        = 能用吗?（探测 Neo4j/Milvus, 降级回 503）
+      · /api/health/live   = 还在服务吗?（恒 200, 毫秒级返回）
+
+      容器编排里, **存活探针**若用"能用"来判, 那么依赖一降级
+      容器就被标 unhealthy —— 而依赖降级通常不是容器自己的错,
+      把它判死会引发无谓的重建/重启风暴（这正是 D 盘那晚的教训）。
+      所以 compose 的 backend healthcheck 用 live,
+      而 start.sh 的**就绪**判定用 /api/health（判"能不能用"）。
+    """
+    return {"status": "alive"}
 
 
 # 对话 API（延迟导入，避免循环依赖）

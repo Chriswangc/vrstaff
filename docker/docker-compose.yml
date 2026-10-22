@@ -135,6 +135,18 @@ services:
       retries: 10
       start_period: 60s
     restart: unless-stopped
+    # ⭐ 内存上限 (2026-10-22 批次 7-G, E-9): 容器没有上限时,
+    #   一旦宿主机内存吃紧, 内核的 OOM killer 会在**随机进程**里挑一个杀 ——
+    #   而 Milvus + 内嵌 etcd 是同进程, 它被杀 = 数据面直接消失。
+    #   有了上限, 超限只杀这个容器(restart: unless-stopped 会拉起),
+    #   不会连累同宿主机的 Neo4j / 后端。
+    #   ⚠️ 4g 是 standalone + bge-reranker(约 2GB 常驻)下的实测安全档;
+    #     调小会让 Milvus 在导入大语料时被 OOM 杀掉, 调大则与后端的 2 个
+    #     ~2GB 模型抢内存 —— 那个抢法在 2026-10-20 那晚表现为"读操作永不返回"。
+    #   ⚠️ etcd **没有独立服务**(ETCD_USE_EMBED=true, 与 Milvus 同容器),
+    #     所以它共享这 4g 预算, 不另设上限 —— 另起一个 etcd 容器会改变
+    #     部署形态(且 named volume 的 fsync 延迟问题会回来)。
+    mem_limit: 4g
 
   # ============================================================
   # 后端 API 服务 — FastAPI + Agent 管线
@@ -175,6 +187,19 @@ services:
         condition: service_healthy
       milvus:
         condition: service_healthy
+    # ⭐ 存活探针 (2026-10-22 批次 7-G, E-9)。
+    #   刻意用 /api/health/live 而不是 /api/health:
+    #   后者在依赖降级时回 503 —— 若拿它当**存活**判据, 依赖一降级容器
+    #   就被标 unhealthy ⇒ 触发无谓的重建/重启风暴, 而降级通常不是
+    #   容器自己的错(那正是 D 盘那晚的形状)。
+    #   "能不能用"由 start.sh 的就绪判定负责, 不由容器健康负责。
+    #   ⚠️ 镜像里没有 curl(基础镜像是 python:3.11-slim), 所以用标准库 urllib。
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/api/health/live', timeout=5)"]
+      interval: 15s
+      timeout: 8s
+      retries: 5
+      start_period: 60s
 
   # ============================================================
   # 前端 — React + Ant Design
@@ -188,6 +213,14 @@ services:
       - "3000:3000"
     depends_on:
       - backend
+    # ⭐ 存活探针 (2026-10-22 批次 7-G, E-9): nginx 起来了就回 200。
+    #   nginx:alpine 自带 busybox wget, 带 --spider 只探不取。
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:3000/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
 
 # ============================================================
 # 卷约定(2026-09-30 修正, 2026-10-20 补充数据根):

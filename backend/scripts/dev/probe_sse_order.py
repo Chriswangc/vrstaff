@@ -104,7 +104,9 @@ def main() -> int:
                 return 2
             try:
                 # timeout 要 > health 探测 Milvus 降级时的响应时间 (实测 ~3.4s)
-                if httpx.get(f"{base}/api/health", timeout=10.0).status_code == 200:
+                # ⚠️ 2026-10-22 (批次 7-G, E-9): 依赖降级时 /api/health 回 **503**
+                #   ⇒ 判据从"==200"改成"收到 HTTP 响应"(进程起来了就算就绪)。
+                if httpx.get(f"{base}/api/health", timeout=10.0).status_code in (200, 503):
                     ready = True
                     break
             except httpx.HTTPError:

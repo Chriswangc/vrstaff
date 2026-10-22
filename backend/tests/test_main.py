@@ -37,7 +37,9 @@ def test_health_check_neo4j_error():
         ms.DEEPSEEK_API_KEY = "sk-test"
         with TestClient(app) as client:
             r = client.get("/api/health")
-    assert r.status_code == 200
+    # ⭐ 2026-10-22 (批次 7-G, E-9): 降级回 **503** ——
+    #   health 的意义是"告诉别人我还能不能用", 降级时回 200 = 撒谎。
+    assert r.status_code == 503, r.text
     body = r.json()
     assert body["status"] == "degraded"
     assert body["neo4j"].startswith("error:")
@@ -54,7 +56,7 @@ def test_health_check_milvus_unreachable():
         ms.DEEPSEEK_API_KEY = "sk-test"
         with TestClient(app) as client:
             r = client.get("/api/health")
-    assert r.status_code == 200
+    assert r.status_code == 503, r.text
     body = r.json()
     assert body["status"] == "degraded"
     assert body["milvus"] == "error: unreachable"
@@ -70,9 +72,30 @@ def test_health_check_milvus_throws():
         with TestClient(app) as client:
             r = client.get("/api/health")
     body = r.json()
+    assert r.status_code == 503, r.text
     assert body["milvus"].startswith("error:")
     assert body["llm"] == "not_configured"
     assert body["status"] == "degraded"
+
+
+def test_health_live_endpoint_always_200():
+    """⭐ 存活探针 (liveness): 依赖全挂也必须 200。
+
+    为什么必须有这个端点 (2026-10-22, 批次 7-G, E-9):
+      "活着"与"能用"是两件事。若存活探针用"能用"来判, 依赖一降级
+      容器就被标 unhealthy ⇒ 触发无谓的重建/重启风暴 ——
+      而依赖降级通常不是容器自己的错。
+      ⇒ compose 的 backend healthcheck 用 live, 不用 /api/health。
+    """
+    from app.main import app
+    store = MagicMock()
+    store.health_check.return_value = False
+    with patch("app.kg.queries.get_neo4j_driver", side_effect=Exception("down")), \
+         patch("app.retrieval.chroma_store.get_chroma_store", return_value=store):
+        with TestClient(app) as client:
+            r = client.get("/api/health/live")
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "alive"
 
 
 def test_app_routes_registered():
@@ -82,6 +105,8 @@ def test_app_routes_registered():
     paths = list(app.openapi().get("paths", {}).keys())
     # 健康检查
     assert "/api/health" in paths
+    # ⭐ 存活探针 (liveness) 必须与就绪探针分开 (批次 7-G, E-9)
+    assert "/api/health/live" in paths
     # 至少 8 个 router 注册
     chat_paths = [p for p in paths if "/chat" in p or "/conversation" in p]
     doc_paths = [p for p in paths if "/documents" in p]
