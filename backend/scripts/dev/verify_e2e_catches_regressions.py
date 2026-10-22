@@ -1660,8 +1660,8 @@ def main() -> int:
             #   前瞻不消耗字符 ⇒ 块体原样保留, 只换条件 ⇒ 缩进不会被顶格。
             # ⚠️ 替换串是**字面量**(只回填 \1, 不经正则处理) ⇒ 里面出现双引号
             #   必须用单引号包整个 raw 串, 写成 \" 会原样落盘变成语法错误。
-            r'^([ \t]+)if not settings\.RERANK_ENABLED:(?=\n[ \t]+logger\.info\(\n[ \t]+"\[embedding_client\] 重排已通过)',
-            r"\1if False:  # 变异: 不再理会重排开关",
+            r'^([ \t]+)return not settings\.RERANK_ENABLED',
+            r"\1return False  # 变异: 不再理会重排开关",
             ["tests/test_model_local_load_guard.py"],
         ),
         (
@@ -1707,6 +1707,111 @@ def main() -> int:
             r"^([ \t]+)RERANK_ENABLED: 'false',",
             r"\1# 变异: 浏览器级 E2E 又开始加载重排模型",
             ["tests/test_model_local_load_guard.py"],
+        ),
+        # ── 批次 7-I: 模型加载闸门 (请求路径不再加载模型) ──────────────
+        (
+            "加载闸门守卫（请求路径不再被拦）",
+            # 后果: 请求路径重新开始加载 ~2GB 权重 ⇒ 首请求 TTFT +25s,
+            # 而模型目录在坏介质上时"加载"是**永不返回** ⇒ 整个请求挂死
+            # (2026-10-22 E2E 实测冻了 42 分钟: 预算早就到期, 但主线程
+            #  拿不到 GIL, 连降级日志都打不出来)。
+            BACKEND_ROOT / "app" / "utils" / "embedding_client.py",
+            r'^([ \t]+)_assert_may_use\("嵌入模型", "embedder", wait=True\)',
+            r"\1pass  # 变异: 去掉请求路径的加载闸门",
+            ["tests/test_model_preload_gate_guard.py"],
+        ),
+        (
+            "加载闸门守卫（预加载失败不再粘住）",
+            # 后果: 预加载失败后请求路径**又去加载** ⇒ 每次重试都起一个
+            # 回收不掉的线程(卡在内核 I/O 里, 连进程都杀不掉), 每个约 1GB。
+            BACKEND_ROOT / "app" / "utils" / "embedding_client.py",
+            r'^([ \t]+)_set_preload_state\("embedder", PRELOAD_FAILED, f"\{type\(e\)\.__name__\}: \{e\}"\)',
+            r'\1_set_preload_state("embedder", PRELOAD_READY)  # 变异: 失败也标成 ready(不再粘住)',
+            ["tests/test_model_preload_gate_guard.py"],
+        ),
+        (
+            "加载闸门守卫（配置矛盾不再 fail-fast）",
+            # 后果: MODEL_PRELOAD_ENABLED=false 且 MODEL_LOAD_ON_REQUEST=false
+            # 时服务照常起来, 但**没有任何路径能加载模型** ⇒ 向量检索永久
+            # 不可用且不报错(症状与"知识库里没有相关内容"同形)。
+            BACKEND_ROOT / "app" / "main.py",
+            r'^([ \t]+)if policy\["any_path"\]:',
+            r"\1if True:  # 变异: 不再拦配置矛盾",
+            ["tests/test_model_preload_gate_guard.py"],
+        ),
+        (
+            "加载闸门守卫（业务代码绕过闸门直取裸加载器）",
+            # 后果: 请求路径绕过闸门 ⇒ "请求路径不再加载模型"这条不变量
+            # 形同虚设, 而且**没人会知道**(闸门还在, 只是没走它)。
+            BACKEND_ROOT / "app" / "retrieval" / "reranker.py",
+            r"^([ \t]+)if embedding_client\.request_reranker\(\) is None:",
+            r"\1if embedding_client._get_reranker() is None:  # 变异: 绕过闸门",
+            ["tests/test_model_preload_gate_guard.py"],
+        ),
+        (
+            "加载闸门守卫（E2E 不再放行按需加载）",
+            # 后果: E2E 显式关掉了预热, 又不许按需加载 ⇒ 被测环境的向量路
+            # **永远**不可用 —— 那不是 E2E 要验的东西, 只是把配置改了。
+            BACKEND_ROOT / "tests_e2e" / "conftest.py",
+            r'^([ \t]+)"MODEL_LOAD_ON_REQUEST": "true",',
+            r'\1"MODEL_LOAD_ON_REQUEST": "false",  # 变异: E2E 不再放行按需加载',
+            ["tests/test_model_preload_gate_guard.py"],
+        ),
+        (
+            "加载闸门守卫（健康检查不再暴露模型状态）",
+            # 后果: "向量路降级"重新变成不可见的事实 —— 症状与"知识库里没有
+            # 相关内容"完全同形, 排查者根本想不到去看模型状态。
+            BACKEND_ROOT / "app" / "main.py",
+            r'^([ \t]+)"models": models_status,',
+            r"\1# 变异: 不暴露模型状态",
+            ["tests/test_model_preload_gate_guard.py"],
+        ),
+        (
+            "加载闸门守卫（重排不可用时不再保序降级）",
+            # 后果: 重排的契约是"失败就保序降级"; 抛出去会让 rerank() 的
+            # 降级路径失效, 整个检索请求被一条增强项带崩。
+            BACKEND_ROOT / "app" / "utils" / "embedding_client.py",
+            r"^([ \t]+)except RuntimeError as exc:",
+            r"\1except ZeroDivisionError as exc:  # 变异: 不再保序降级",
+            ["tests/test_model_preload_gate_guard.py"],
+        ),
+        # ── 批次 7-I: 派单上下文带 intent/entities (D-4 的可观测那一半) ──
+        (
+            "派单上下文守卫（派单记录不带上游证据）",
+            # 后果: 上游 intent 节点抽出的实体又被丢掉 ⇒ 同一问题被分类两次,
+            # 而"intent 与决策不一致"重新变成无人观测的事实。
+            BACKEND_ROOT / "app" / "graph" / "dispatch_log.py",
+            r"^([ \t]+)return append\(state, \{\*\*upstream_context\(state\), \*\*entry\}\})",
+            r"\1return append(state, entry)  # 变异: 派单记录不带上下文",
+            ["tests/test_dispatch_context_guard.py"],
+        ),
+        (
+            "派单上下文守卫（员工派单记成 produce）",
+            # 后果: produce 会被 used_agents() 计入 ⇒ supervisor 第二跳
+            # "已派过谁"的过滤口径被污染(员工 id 不是 agent), 路由会变。
+            BACKEND_ROOT / "app" / "agents" / "employees.py",
+            r'^([ \t]+)"type": "employee_dispatch",',
+            r'\1"type": "produce",  # 变异: 用 produce 类型(污染 used_agents)',
+            ["tests/test_dispatch_context_guard.py"],
+        ),
+        (
+            "派单上下文守卫（intent 与决策不一致不再可见）",
+            # 后果: "上游分类与下游派单打架"这个唯一的信号被吞掉 ⇒
+            # 没人知道发生过分歧, 也就没法评估派单质量。
+            BACKEND_ROOT / "app" / "graph" / "dispatch_log.py",
+            r'^([ \t]+)if decision == intent_node or decision == "direct":',
+            r"\1if True:  # 变异: 永远不算不一致",
+            ["tests/test_dispatch_context_guard.py"],
+        ),
+        (
+            "派单上下文守卫（把上游证据拼进 supervisor prompt）",
+            # 后果: 这是 D-4 最直觉的修法, 但黄金集跑的是**整图**(含
+            # supervisor), 门禁余量只有 2 条 ⇒ 动 prompt 会改黄金集基线。
+            # 本批的用户决策是"不动 prompt 模板、不动基线" ⇒ 必须钉住。
+            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
+            r"^([ \t]+)HumanMessage\(content=user_message\),",
+            r'\1HumanMessage(content=user_message + "\n[上游证据] intent=" + str(intent) + " entities=" + str(state.get("entities"))),',
+            ["tests/test_dispatch_context_guard.py"],
         ),
     ]
 
