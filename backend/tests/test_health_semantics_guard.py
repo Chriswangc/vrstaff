@@ -260,5 +260,157 @@ class TestE2EReadinessWait:
         )
 
 
+# ============================================================
+# ⑥ start.sh 的就绪判据 —— **行为级**（不是文本匹配）
+# ============================================================
+
+
+def _find_bash() -> str | None:
+    """找一个能用的 bash。
+
+    ⚠️ Windows 上 PATH 里的 `bash` 通常是 **WSL 启动器**
+    (C:\\Windows\\System32\\bash.exe) —— 它跑的是 WSL 发行版,
+    看不到 Windows 路径, 里面也未必有 curl ⇒ 必须优先找 **Git Bash**。
+    """
+    import os
+    import shutil
+
+    if os.name == "nt":
+        for candidate in (
+            r"C:\Program Files\Git\bin\bash.exe",
+            r"C:\Program Files (x86)\Git\bin\bash.exe",
+        ):
+            if Path(candidate).exists():
+                return candidate
+        found = shutil.which("bash")
+        if found and "system32" not in found.lower():
+            return found
+        return None
+    return shutil.which("bash")
+
+
+def _extract_bash_function(text: str, name: str) -> str:
+    """从 shell 脚本里抽出某个顶层函数的原文（到顶格 `}` 为止）。"""
+    lines = text.splitlines()
+    start = None
+    for i, line in enumerate(lines):
+        if line.startswith(f"{name}() {{"):
+            start = i
+            break
+    assert start is not None, f"start.sh 里找不到函数 {name}"
+    for j in range(start + 1, len(lines)):
+        if lines[j] == "}":
+            return "\n".join(lines[start : j + 1])
+    raise AssertionError(f"函数 {name} 没有找到结尾的顶格 `}}`")
+
+
+class _StubServer:
+    """一个只回固定 (status, body) 的极简 HTTP 服务。"""
+
+    def __init__(self, status: int, body: str) -> None:
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        import threading
+
+        payload = body.encode("utf-8")
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):  # noqa: N802
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+            def log_message(self, *args):  # 静音
+                pass
+
+        self._server = HTTPServer(("127.0.0.1", 0), Handler)
+        self.port = self._server.server_address[1]
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+
+    def __enter__(self) -> "_StubServer":
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self._server.shutdown()
+        self._server.server_close()
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self.port}/api/health"
+
+
+def _run_wait_backend_ready(url: str, timeout: int, tmp_path) -> int:
+    """在 bash 里跑 start.sh 的 wait_backend_ready, 返回它的退出码。"""
+    import subprocess
+
+    bash = _find_bash()
+    assert bash, "找不到可用的 bash (Windows 上需要 Git Bash)"
+
+    text = _start_sh_text()
+    script = "\n".join(
+        [
+            "CYAN='\\033[0;36m'; YELLOW='\\033[1;33m'; NC='\\033[0m'",
+            _extract_bash_function(text, "warn"),
+            _extract_bash_function(text, "http_code"),
+            _extract_bash_function(text, "wait_backend_ready"),
+            'wait_backend_ready "$1" "$2"',
+            'echo "RC=$?"',
+        ]
+    )
+    script_path = tmp_path / "probe_ready.sh"
+    script_path.write_text(script, encoding="utf-8")
+    proc = subprocess.run(
+        [bash, str(script_path), url, str(timeout)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=timeout + 30,
+    )
+    for line in proc.stdout.splitlines():
+        if line.startswith("RC="):
+            return int(line.split("=", 1)[1])
+    raise AssertionError(f"bash 没给出 RC: stdout={proc.stdout!r} stderr={proc.stderr!r}")
+
+
+class TestStartScriptReadinessBehavior:
+    """⭐ 行为级: 真起一个 HTTP 服务, 让 start.sh 的函数去判。
+
+    文本匹配抓不到"case 分支永远不匹配"这类实现错误 ——
+    而那正是最容易写错的地方(模式串里的引号/空格/JSON 排版)。
+    """
+
+    def test_healthy_backend_is_ready(self, tmp_path):
+        with _StubServer(200, '{"status":"healthy","neo4j":"connected"}') as srv:
+            rc = _run_wait_backend_ready(srv.url, 5, tmp_path)
+        assert rc == 0, f"健康后端应判就绪, 实际 RC={rc}"
+
+    def test_degraded_backend_is_warned_but_counted_as_started(self, tmp_path):
+        with _StubServer(503, '{"status":"degraded","neo4j":"error: down"}') as srv:
+            rc = _run_wait_backend_ready(srv.url, 5, tmp_path)
+        assert rc == 2, f"降级后端应返回 2(警告但继续), 实际 RC={rc}"
+
+    def test_healthy_http_but_degraded_body_is_not_called_ready(self, tmp_path):
+        """200 但 body 说 degraded ⇒ 仍然不能算"就绪"。
+
+        (老版本后端会这样; 现在的契约是 200 ⟺ healthy, 但防御性判据不能松)
+        """
+        with _StubServer(200, '{"status":"degraded","neo4j":"error: down"}') as srv:
+            rc = _run_wait_backend_ready(srv.url, 5, tmp_path)
+        assert rc == 2, f"body 说 degraded 时不该判就绪, 实际 RC={rc}"
+
+    def test_unreachable_backend_times_out(self, tmp_path):
+        """连不上 ⇒ 超时退出码 1(而不是把"死了"当成"降级"继续启动)。"""
+        import socket
+
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            free_port = s.getsockname()[1]
+        rc = _run_wait_backend_ready(f"http://127.0.0.1:{free_port}/api/health", 2, tmp_path)
+        assert rc == 1, f"连不上应超时退出(1), 实际 RC={rc}"
+
+
 if __name__ == "__main__":  # pragma: no cover
     pytest.main([__file__, "-v"])
