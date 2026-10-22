@@ -5,24 +5,32 @@
 
 ---
 
-## ⚠️ 落地状态看板（2026-10-17 逐条核对并回填）
+## ⚠️ 落地状态看板（2026-10-17 逐条核对并回填；2026-10-22 按当前代码复核）
 
 **这份报告写完时，除了 §6 文件结构，其余建议一条都没进代码。**
-2026-10-17 逐条核对代码后回填如下 —— 下一个人请先读这张表，
+2026-10-17 逐条核对代码后回填如下；**2026-10-22 又按当前代码复核了一遍**
+（当时 P4 被误标成「未做」）—— 下一个人请先读这张表，
 不要把「报告里写了」当成「已经修好了」。
+
+> ⭐ **复核方式**：`backend/tests/test_optimization_status_board_guard.py` 会把本表的每一条
+> 与**当前代码**对账 —— 「代码改了而表没改」或「表改了而代码没改」，那条测试就会红。
+> 新增条目必须在那份测试里登记，否则它会报「未登记」。
+>
+> ⚠️ 本表只覆盖 P1~P9。§6 那行的「残留未清」是**本机状态**（根目录 `models/`、
+> `data/*.db`），换台机器就不一样，因此不纳入自动对账。
 
 | 项 | 问题 | 状态 | 落点 / 证据 |
 |----|------|------|-------------|
 | **P1** | 数字尾号污染 query | ✅ **已修** | `graph_rag.py::_normalize_query` 加上下文门控；守卫 `tests/test_query_normalize_gating.py` |
 | **P2** | BM25 路引用溯源断裂 | ✅ **已修（结论已修正，见下）** | 新增 `retrieval/source_names.py` 单一真相源；BM25 索引升 format 3 携带 names；守卫 `tests/test_source_names_citation.py` |
 | P3 | 外部源不受文档权限约束 | ⏸ **有意不做** | 豁免已声明且可观测（`RECALL_SCOPE_POLICY`），单租户可接受。**多租户生产前的硬前置**，见 §3.4 中期项 |
-| P4 | 四份答案 prompt 近似副本 | ❌ **未做** | `app/agents/answer_prompt.py` 至今不存在。方案见 §3.1(a) 仍有效 |
-| P5 | 员工 prompt 同一约束写两遍 | ❌ **未做** | `employee_prompt.py` 两处仍在。方案见 §3.1(c) |
-| P6 | supervisor 派单 prompt 无注入防护 | ❌ **未做** | `_build_supervisor_prompt` 无「安全约束」段。方案见 §3.1(b) |
-| P7 | 工具循环降级不可观测 | ❌ **未做** | `tool_loop_degraded` 全仓无匹配，`AgentState` 未声明该字段 |
-| P8 | 每轮固定 4 次串行 LLM 调用 | ❌ **未做** | 拓扑未变。属性能优化，非缺陷 |
-| P9 | RRF 去重键用内容前 100 字符 | ❌ **未做** | `graph_rag.py::rrf_fuse` 未改 |
-| §6 | 仓库清理（pytest_tmp 等） | ⚠️ **半完成** | git 侧已完成；**根目录 `models/`（6.4GB）与 `data/*.db` 残留未清**，`Dockerfile.backend` 未加 |
+| P4 | 四份答案 prompt 近似副本 | ✅ **已做**（2026-10-22 复核更正） | `app/agents/answer_prompt.py` 是单一真相源：`build_answer_prompt` + `no_result_text` + `CITATION_RULE`（[n] 引用编号契约）；knowledge/business/troubleshoot/claim 四处共用它。⚠️ 10-17 那次回填把它误标成「未做」并写了「该文件至今不存在」—— 事实相反 |
+| P5 | 员工 prompt 同一约束写两遍 | ❌ **未做** | `employee_prompt.py:86` 与 `:133-136` 两处仍在。方案见 §3.1(c) |
+| P6 | supervisor 派单 prompt 无注入防护 | ❌ **未做** | `_build_supervisor_prompt`（`supervisor.py:217-237`）无「安全约束」段。方案见 §3.1(b) |
+| P7 | 工具循环降级不可观测 | ❌ **未做** | `tool_loop_degraded` 全仓无匹配，`AgentState` 未声明该字段；降级只留 `employees.py:494` 一行 warning |
+| P8 | 每轮固定 4 次串行 LLM 调用 | ❌ **未做** | 拓扑未变（intent → entity → supervisor → answer 仍全串行）。属性能优化，非缺陷 |
+| P9 | RRF 去重键用内容前 100 字符 | ❌ **未做** | `graph_rag.py::rrf_fuse` 仍用 `content[:100]` 做去重 key |
+| §6 | 仓库清理（pytest_tmp 等） | ⚠️ **半完成** | git 侧已完成；**根目录 `models/`（6.4GB）与 `data/*.db` 残留未清**，仓库也**没有 `.dockerignore`**（构建上下文会把它们带进去）。本机状态，不自动对账 |
 
 ### ⚠️ P2 的原始结论**不准确**，已修正
 
