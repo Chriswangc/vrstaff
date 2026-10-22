@@ -40,6 +40,14 @@ logger = logging.getLogger(__name__)
 # 图节点白名单 —— ⚠️ 这是**内核拓扑常量**, 不是领域配置。
 #   Q1-A 决策: 11 节点图拓扑固定不变, profile 只能声明"落到哪个已注册节点",
 #   不能凭空发明节点。改这个集合 = 改架构, 走 PR 而不是改 profile。
+#
+# ⭐ 与"业务节点注册表"(app/graph/supervisor.py::_BUSINESS_AGENT_CLASSES)
+#   的关系是**单向**的: 本白名单 ⊇ 注册表, 由 supervisor 在**建图期**做
+#   交叉自检(supervisor._assert_registry_consistent)。
+#   为什么不能反过来从这里派生注册表: 本模块的 _validate 要用这个白名单,
+#   而注册表要 import 业务 agent → agent 链最终 import 本模块 → **import 期成环**
+#   (症状: "cannot import name 'get_profile' from partially initialized module")。
+#   两边各写一份 + 建图期自检, 是这个环下唯一不靠运气的做法。
 GRAPH_NODES: frozenset[str] = frozenset({
     "intent_recognition",
     "entity_extraction",

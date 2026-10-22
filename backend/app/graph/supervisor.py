@@ -61,27 +61,64 @@ from app.agents.safety import SafetyComplianceAgent
 from app.agents.troubleshoot import TroubleshootingAgent
 from app.config import settings
 from app.domain.employees import load_employees
-from app.domain.loader import get_profile
+from app.domain.loader import GRAPH_NODES, get_profile
 from app.graph.dispatch_log import append as _append_dispatch
 from app.graph.dispatch_log import current_hop, used_agents
 from app.graph.dispatch_log import entries as dispatch_entries
 from app.graph.state import AgentState
 from app.utils.llm import chat_invoke, get_llm
 
+# ============================================================
+# 业务 Agent 节点注册表 (D-1, 2026-10-22)
+# ============================================================
+# ⭐ **唯一真相源**: 图节点名 → Agent 类。
+#
+#   此前"加一个业务 agent 要改 7 处", 其中 4 处是**各自硬编码的并行清单**:
+#     · _AGENT_BY_NODE / _AGENT_CLASS_BY_NODE 两张表
+#     · build_graph 里的 add_node 调用
+#     · supervisor 条件边的目标映射 (只写死了 4 个节点)
+#   漏掉边映射那一处时, LangGraph 要到**运行期**才抛 KeyError ——
+#   加载期校验全绿、单测全绿, 崩的是线上第一条命中那个节点的提问。
+#   现在两张表、add_node、边映射、安全收敛边全部**从这张表派生**,
+#   漏改的可能性从"7 处"降到"1 处"。
+#
+#   ⚠️ 值存**类**而不是实例: 实例会在 import 期就构造出来。
+_BUSINESS_AGENT_CLASSES: dict[str, type] = {
+    "knowledge_agent": KnowledgeAgent,
+    "business_agent": BusinessAgent,
+    "troubleshooting": TroubleshootingAgent,
+    "claim_agent": ClaimAgent,
+    "general_conversation": GeneralConversationAgent,
+}
+
+
+def _agent_class(node: str) -> type:
+    """节点名 → Agent 类。**调用时**回查模块全局, 保证 monkeypatch 有效。
+
+    ⚠️ 为什么不能直接返回注册表里那个类对象: 注册表在 import 期就把类捕获了,
+      而测试替身是**换掉模块属性**的 (monkeypatch(supervisor,
+      "TroubleshootingAgent", 替身))。两者脱节时替身装上了、代码却还在用真类,
+      表现为 "TypeError: 替身() takes no arguments" 这种看不懂的报错。
+      按**类名**回查模块全局能拿到替身; 万一替身改了类名才退回注册表里的类 ——
+      宁可少一层拦截, 也不能让建图直接炸掉。
+    """
+    cls = _BUSINESS_AGENT_CLASSES[node]
+    return globals().get(cls.__name__, cls)
+
+
 # 节点名 → Agent **工厂**。Q7 的落点: diagnostic_gate 恢复时按**节点名**取
 # agent, 不再写死 TroubleshootingAgent。
 #
-# ⚠️ 值必须是 lambda 而不是类本身: 写成类会在 import 时把类对象**捕获**进
-#   字典, 之后测试里的 monkeypatch(supervisor, "TroubleshootingAgent", Stub)
-#   就对这里失效 —— 替身装上了, 代码却还在用真类, 表现为
-#   "TypeError: Stub() takes no arguments" 这种看不懂的报错。
-#   lambda 的函数体在**调用时**才查模块全局名, 替身才拦得住。
+# ⚠️ 值必须是 lambda 而不是类本身: lambda 的函数体在**调用时**才查模块全局名,
+#   替身才拦得住。默认参数 `_n=node` 是为了把节点名绑死 —— 否则闭包会抓到
+#   循环变量, 所有节点都变成最后一个 (ruff B023)。
+# ⚠️ `_agent_class(_n)()` 必须**零参**调用: 拿到的可以是"类", 也可以是测试
+#   换上去的**零参工厂**(test_graph_router 就是这么换的), 两种都得先造出
+#   实例, 再把 state 交给实例。少写一层 () 会变成"把 state 传给工厂" ——
+#   症状是 "factory() takes 0 positional arguments but 1 was given"。
 _AGENT_BY_NODE: dict[str, callable] = {
-    "knowledge_agent": lambda s: KnowledgeAgent()(s),
-    "business_agent": lambda s: BusinessAgent()(s),
-    "troubleshooting": lambda s: TroubleshootingAgent()(s),
-    "claim_agent": lambda s: ClaimAgent()(s),
-    "general_conversation": lambda s: GeneralConversationAgent()(s),
+    node: (lambda s, _n=node: _agent_class(_n)()(s))
+    for node in _BUSINESS_AGENT_CLASSES
 }
 
 # 节点 → agent **类**（不是实例化的 lambda）。存在的理由: `output_key` 是类属性,
@@ -89,11 +126,7 @@ _AGENT_BY_NODE: dict[str, callable] = {
 # 从 _AGENT_BY_NODE 拿不到 —— 它存的是 lambda, 只给实例不给类。
 # 守卫: tests/test_agent_output_keys.py 断言两表键集合一致。
 _AGENT_CLASS_BY_NODE: dict[str, type] = {
-    "knowledge_agent": KnowledgeAgent,
-    "business_agent": BusinessAgent,
-    "troubleshooting": TroubleshootingAgent,
-    "claim_agent": ClaimAgent,
-    "general_conversation": GeneralConversationAgent,
+    node: _agent_class(node) for node in _BUSINESS_AGENT_CLASSES
 }
 
 
@@ -124,6 +157,18 @@ def output_key_of_node(node: str) -> str:
 #   被路由到的 subagent 节点。返回真值会让 LLM 以为已经处理完了。
 
 _PROFILE = get_profile()
+
+#: 走 HITL 诊断门（挂起追问、再由用户回复恢复）的业务节点。
+#:
+#: ⭐ 为什么从 profile 的 focus_entity_types 派生, 而不是把"我要走诊断门"
+#:   挂成 Agent 类上的属性: 建图时解析到的类**可能已被测试替换成替身**
+#:   (替身没有那个属性) —— 那样诊断门会被静默跳过, 表现为"追问功能不生效",
+#:   而所有加载期校验都是绿的。profile 是**领域声明**, 替不掉。
+#:   loader 的第 6 条校验保证"声明了 focus_entity_types 就必须开诊断"。
+_DIAGNOSTIC_GATE_NODES: frozenset[str] = frozenset(
+    spec.node for spec in _PROFILE.intents
+    if spec.node and spec.role.focus_entity_types
+)
 
 
 def _build_agent_tools() -> tuple[list, dict[str, str]]:
@@ -635,6 +680,52 @@ _EMPLOYEE_BY_ID: dict[str, str] = {
 }
 
 
+def _assert_registry_consistent() -> None:
+    """启动期自检: 节点注册表 / profile / 图节点白名单 三方必须一致。
+
+    ⭐ 为什么必须有这条 (D-1): profile 声明一个业务节点后, 它就进了
+    INTENT_TO_NODE, 而 route_after_supervisor 能返回它的**任意**值。
+    那个节点若没进注册表, 条件边映射表里就没有它 —— LangGraph 要到
+    **运行期**才抛 KeyError: 加载期校验全绿、单测全绿, 崩的是线上第一条
+    命中那个节点的提问。这里把它提前到**建图时**: 启动就炸, 而不是
+    用户提问才炸。
+
+    ⭐ 为什么 loader.GRAPH_NODES 不能反过来从这里派生: loader 校验 profile
+    时要用节点白名单, 而白名单若来自注册表, loader 就得 import 注册表 →
+    注册表 import 业务 agent → agent 链最终 import loader → **import 期成环**,
+    症状是 "cannot import name 'get_profile' from partially initialized module"。
+    所以这里是**单向**的: 注册表 --自检--> 白名单, 不是互相派生。
+    """
+    errors: list[str] = []
+
+    registered = set(_AGENT_CLASS_BY_NODE)
+    profile_nodes = {spec.node for spec in _PROFILE.intents if spec.node}
+    missing = profile_nodes - registered
+    if missing:
+        errors.append(
+            f"profile 声明的业务节点 {sorted(missing)} 不在节点注册表里 —— "
+            "加到 _BUSINESS_AGENT_CLASSES (app/graph/supervisor.py), "
+            "否则条件边映射表里没有它, LangGraph 会在运行期抛 KeyError"
+        )
+
+    not_whitelisted = registered - set(GRAPH_NODES)
+    if not_whitelisted:
+        errors.append(
+            f"注册表里的节点 {sorted(not_whitelisted)} 不在 domain.loader.GRAPH_NODES "
+            "白名单里 —— 白名单是 profile 校验的依据, 两处必须一致"
+        )
+
+    stream_missing = set(_PROFILE.answer_stream_nodes) - registered
+    if stream_missing:
+        errors.append(
+            f"profile.answer_stream_nodes 里的 {sorted(stream_missing)} 不在注册表里 —— "
+            "这些节点不会流式输出 token (用户看到的是整段补发)"
+        )
+
+    if errors:
+        raise RuntimeError("节点注册表一致性自检失败:\n  - " + "\n  - ".join(errors))
+
+
 def build_supervisor_graph(checkpointer: BaseCheckpointSaver | None = None):
     """
     构建 Supervisor 编排图
@@ -649,15 +740,24 @@ def build_supervisor_graph(checkpointer: BaseCheckpointSaver | None = None):
     """
     workflow = StateGraph(AgentState)
 
+    # ⭐ 建图前先自检三方一致 (D-1): 不一致就在**启动期**炸, 而不是等到
+    #   线上某条提问命中了没注册的节点才炸。
+    _assert_registry_consistent()
+
     workflow.add_node("intent_recognition", IntentRecognitionAgent())
     workflow.add_node("entity_extraction", EntityExtractionAgent())
     workflow.add_node("supervisor", SupervisorAgent())
-    workflow.add_node("knowledge_agent", KnowledgeAgent())
-    workflow.add_node("business_agent", BusinessAgent())
-    workflow.add_node("troubleshooting", TroubleshootingAgent())
-    workflow.add_node("diagnostic_gate", DiagnosticGateAgent())
-    workflow.add_node("claim_agent", ClaimAgent())
-    workflow.add_node("general_conversation", GeneralConversationAgent())
+    # ⭐ 业务节点从注册表派生 (D-1): 加一个业务 agent 只改 _BUSINESS_AGENT_CLASSES
+    #   一处, 不再需要在这里补一行 add_node。
+    #   ⚠️ 类必须**建图时**解析: 测试会用 monkeypatch 把这些类换成替身
+    #   (test_graph_router 把全部业务 agent 换成了零参 lambda 工厂),
+    #   建图时解析才拦得住 —— import 期捕获的真类会让替身形同虚设。
+    for _node in _AGENT_CLASS_BY_NODE:
+        workflow.add_node(_node, _agent_class(_node)())
+        # 诊断门紧跟在走 HITL 的那个业务节点后面 —— 顺序与旧的手写拓扑一致,
+        # 免得图的节点顺序变了(前端 G6 布局会跟着动)。
+        if _node in _DIAGNOSTIC_GATE_NODES:
+            workflow.add_node("diagnostic_gate", DiagnosticGateAgent())
     workflow.add_node("safety_compliance", SafetyComplianceAgent())
     workflow.add_node("answer_fusion", AnswerFusionAgent())
 
@@ -728,21 +828,24 @@ def build_supervisor_graph(checkpointer: BaseCheckpointSaver | None = None):
         "supervisor",
         route_after_supervisor,
         {
-            "knowledge_agent": "knowledge_agent",
-            "business_agent": "business_agent",
-            "troubleshooting": "troubleshooting",
-            "claim_agent": "claim_agent",
             "safety_compliance": "safety_compliance",
+            # ⭐ 业务落点从注册表派生 (D-1): route_after_supervisor 能返回
+            #   INTENT_TO_NODE.values() 里的**任意**节点, 映射表少一个就是
+            #   **运行期** KeyError (项目已知坑)。以前这里只写死了 4 个节点。
+            **{node: node for node in _AGENT_CLASS_BY_NODE},
         },
     )
 
     # 红线: 所有业务路径强制收敛到安全合规层 (4 条规则, 不可绕过)
-    # troubleshooting 先过 diagnostic_gate (HITL 暂停门) 再进安全层
-    workflow.add_edge("troubleshooting", "diagnostic_gate")
+    # ⭐ 从注册表派生 (D-1): 每个业务节点都必须收敛, 漏一个就等于开了一条
+    #   绕过安全层的旁路 —— 而"红线不可绕过"写在注释里**不等于**它真的
+    #   没被绕过。走 HITL 诊断门的那个先过门再收敛。
+    for _node in _AGENT_CLASS_BY_NODE:
+        if _node in _DIAGNOSTIC_GATE_NODES:
+            workflow.add_edge(_node, "diagnostic_gate")
+        else:
+            workflow.add_edge(_node, "safety_compliance")
     workflow.add_edge("diagnostic_gate", "safety_compliance")
-    for node in ["knowledge_agent", "business_agent",
-                 "claim_agent", "general_conversation"]:
-        workflow.add_edge(node, "safety_compliance")
 
     # ⭐ 2026-10-21: 安全层之后改成**条件边** —— 由 route_after_safety 决定
     #   "进融合"还是"回环再来一跳"(方案 D1)。
