@@ -1940,9 +1940,10 @@ def main() -> int:
     #   被变异的源码**留在工作区** ⇒ 下一轮基线因此变红, 而症状
     #   (某条语义守卫失败)离根因(内存不够)极远 —— 实测就是这样被带偏的。
     #   分块与 `make test-safe` 的切分思路一致(那边切 4 份, 这边切 20 份)。
-    def _chunked_baseline(tests: list[str], size: int = 20) -> tuple[bool, str]:
+    def _chunked_baseline(tests: list[str], size: int = 20) -> tuple[bool, str, bool]:
         failed = False
         last_out = ""
+        executed = True
         # ⭐ 每块**报一次进度**(2026-10-23 实测补记): 基线阶段要跑十几分钟,
         #   而它原先**一句都不打印** ⇒ 脱离会话跑时日志长期是 0 字节,
         #   "还在跑"与"崩了"从日志上完全分不开(实测为此白等了两轮)。
@@ -1951,12 +1952,21 @@ def main() -> int:
             chunk = tests[i:i + size]
             print(f"[verify] ⏳ 基线第 {i // size + 1}/{(len(tests) + size - 1) // size} 块: "
                   f"{len(chunk)} 个用例", flush=True)
-            f, o = _run_tests(chunk)
+            f, o, e = _run_tests(chunk)
             failed = failed or f
+            executed = executed and e
             last_out = o
-        return failed, last_out
+        return failed, last_out, executed
 
-    failed, out = _chunked_baseline(all_tests)
+    failed, out, executed = _chunked_baseline(all_tests)
+    # ⭐ 基线"没真正跑起来"比"基线红"更严重: 它意味着**什么都没验**,
+    #   却会因为 failed=False 而被读成"基线绿" ⇒ 后面所有变异结论都建立在
+    #   一个没跑过的基线上。必须单独判。
+    if not executed:
+        print("[verify] ❌ 基线**没有真正跑起来**(跑器未能执行测试), 变异验证无意义:")
+        print(out[-500:])
+        _assert_all_restored()
+        return 2
     if failed:
         print("[verify] ❌ 基线就红, 变异验证无意义:")
         print(out[-500:])
@@ -1998,7 +2008,14 @@ def main() -> int:
                 print(f"[verify] ℹ️ 跳过(锚点不适用): {name} :: {exc}")
                 continue
             try:
-                failed, out = _run_tests(_runnable)
+                failed, out, executed = _run_tests(_runnable)
+                # ⭐ 跑器**没能真正跑到测试** ⇒ 本轮无从判定红/绿 ⇒ 跳过并点名。
+                #   绝不能当成"没红"(那是**假阴性**: 守卫是好的, 结论说它没在守)。
+                if not executed:
+                    tests_skipped.append(name)
+                    print(f"[verify] ℹ️ 跳过(跑器未能真正执行测试): {name}")
+                    print(out[-300:])
+                    continue
                 # ⚠️⚠️ 三态判定, 不能只看"返回码非 0":
                 #   ① 收集期就炸(语法/导入错) → 守卫**根本没跑** → 假绿, 不算数;
                 #   ② 断言失败 → 这才是"守卫能红"的证据;
@@ -2034,7 +2051,12 @@ def main() -> int:
                 print(f"[verify] ℹ️ 跳过(锚点不适用): {name} :: {exc}")
                 continue
             try:
-                failed, out = _run_tests(_runnable)
+                failed, out, executed = _run_tests(_runnable)
+                if not executed:
+                    tests_skipped.append(name)
+                    print(f"[verify] ℹ️ 跳过(跑器未能真正执行测试): {name}")
+                    print(out[-300:])
+                    continue
                 print(f"[verify] {'ℹ️' if not failed else '❗'} 剥断言后仍绿(该断言非唯一判据): {name}"
                       if not failed else
                       f"[verify] ❗ 剥断言后反而变红: {name}")
