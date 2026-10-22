@@ -38,9 +38,16 @@ from pathlib import Path
 #   一次崩溃会被误读成"验证通过"。
 #   修法: 一进来就把两个流重配成 UTF-8; errors="replace" 是兜底,
 #   就算还有别的字符编不进去, 也不至于把输出整段丢掉。
+#
+# ⭐⭐ line_buffering=True 同样**必须**加(2026-10-23 实测补记):
+#   只钉编码**不够** —— 输出被重定向到文件时 stdout 默认是**块缓冲**,
+#   于是"跑到一半被中止/崩溃"与"还在跑"产生的日志**长得一模一样**:
+#   都是 0 字节。实测: 脱离会话跑, 跑满 70 秒, 日志文件 0 字节,
+#   而进程明明活着 —— 读日志的人无从判断它是"在跑"还是"崩了"。
+#   加了 line_buffering 之后, 每行 print 立刻落盘 ⇒ 日志能当**进度条**看。
 for _stream in (sys.stdout, sys.stderr):
     try:
-        _stream.reconfigure(encoding="utf-8", errors="replace")
+        _stream.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
     except (AttributeError, ValueError):  # pragma: no cover - 老解释器兜底
         pass
 
@@ -1889,8 +1896,19 @@ def main() -> int:
     # ⚠️ 只跑**文件真实存在**的用例: 指向未入库新文件的变异, 其用例文件
     #   在干净 checkout 里也不存在 —— 硬跑会得到"no tests ran"(非零返回码),
     #   于是基线被判成红, 而那与变异有效性无关。
+    #
+    # ⭐⭐ 路径必须**按跑器**解析(2026-10-23 实测踩到):
+    #   .py → 相对 backend/ (pytest); .ts/.tsx → 相对 frontend/ (vitest 的 cwd)。
+    #   一律按 backend/ 解析, 前端用例会被误判成"不存在"而**静默剔除**
+    #   ⇒ ① 那条变异"无测试可跑" ⇒ 被判成"变异后仍绿" = **假阴性**
+    #      (守卫是好的, 结论说它没在守); ② 基线也漏跑它 ⇒ 前端守卫从未被验证。
     def _existing_tests(tests: list[str]) -> list[str]:
-        return [t for t in tests if (BACKEND_ROOT / t).exists()]
+        def _exists(t: str) -> bool:
+            if t.endswith((".ts", ".tsx")):
+                return (BACKEND_ROOT.parent / "frontend" / t).exists()
+            return (BACKEND_ROOT / t).exists()
+
+        return [t for t in tests if _exists(t)]
 
     all_tests = sorted({
         t for _, _, _, _, tests in BEHAVIOR_MUTATIONS for t in _existing_tests(tests)
@@ -1906,8 +1924,15 @@ def main() -> int:
     def _chunked_baseline(tests: list[str], size: int = 20) -> tuple[bool, str]:
         failed = False
         last_out = ""
+        # ⭐ 每块**报一次进度**(2026-10-23 实测补记): 基线阶段要跑十几分钟,
+        #   而它原先**一句都不打印** ⇒ 脱离会话跑时日志长期是 0 字节,
+        #   "还在跑"与"崩了"从日志上完全分不开(实测为此白等了两轮)。
+        #   有了进度行, 日志既能当进度条看, 也能定位崩在哪一块。
         for i in range(0, len(tests), size):
-            f, o = _run_tests(tests[i:i + size])
+            chunk = tests[i:i + size]
+            print(f"[verify] ⏳ 基线第 {i // size + 1}/{(len(tests) + size - 1) // size} 块: "
+                  f"{len(chunk)} 个用例", flush=True)
+            f, o = _run_tests(chunk)
             failed = failed or f
             last_out = o
         return failed, last_out
@@ -1923,6 +1948,8 @@ def main() -> int:
     ok = True
     #: 锚点不适用而被跳过的变异(点名, 不静默)
     anchor_skipped: list[str] = []
+    #: 用例文件在本 checkout 不存在而被跳过的变异(点名, 不静默)
+    tests_skipped: list[str] = []
 
     # ── 逐一变异**产品行为**, 期望守卫变红 ────────────────────────
     # ⚠️⚠️ 整段包在 try/finally 里: 任何一条变异崩了(比如锚点失效、还原
@@ -1934,6 +1961,16 @@ def main() -> int:
             if not target.exists():
                 print(f"[verify] ℹ️ 跳过(目标文件不存在): {name}")
                 continue
+            # ⭐⭐ 用例文件全被过滤掉 ⇒ 本轮**无从验证**这条性质 ⇒ 跳过并点名。
+            #   绝不能"无测试可跑"地继续: _run_tests([]) 返回 failed=False
+            #   ⇒ 被判成"变异后仍绿" = **假阴性** —— 守卫是好的, 结论却说它
+            #   没在守。实测: 干净 checkout 里缺一个还没入库的新守卫文件就命中。
+            #   ⚠️ 放在 _mutate **之前**: 跳过时文件还没被变异, 不必还原。
+            _runnable = _existing_tests(tests)
+            if not _runnable:
+                tests_skipped.append(name)
+                print(f"[verify] ℹ️ 跳过(用例文件在此 checkout 不存在): {name}")
+                continue
             try:
                 restore = _mutate(target, pattern, replacement, name)
             except _AnchorMiss as exc:
@@ -1942,7 +1979,7 @@ def main() -> int:
                 print(f"[verify] ℹ️ 跳过(锚点不适用): {name} :: {exc}")
                 continue
             try:
-                failed, out = _run_tests(_existing_tests(tests))
+                failed, out = _run_tests(_runnable)
                 # ⚠️⚠️ 三态判定, 不能只看"返回码非 0":
                 #   ① 收集期就炸(语法/导入错) → 守卫**根本没跑** → 假绿, 不算数;
                 #   ② 断言失败 → 这才是"守卫能红"的证据;
@@ -1966,6 +2003,11 @@ def main() -> int:
             if not target.exists():
                 print(f"[verify] ℹ️ 跳过(目标文件不存在): {name}")
                 continue
+            _runnable = _existing_tests(tests)
+            if not _runnable:
+                tests_skipped.append(name)
+                print(f"[verify] ℹ️ 跳过(用例文件在此 checkout 不存在): {name}")
+                continue
             try:
                 restore = _mutate(target, pattern, replacement, name)
             except _AnchorMiss as exc:
@@ -1973,7 +2015,7 @@ def main() -> int:
                 print(f"[verify] ℹ️ 跳过(锚点不适用): {name} :: {exc}")
                 continue
             try:
-                failed, out = _run_tests(_existing_tests(tests))
+                failed, out = _run_tests(_runnable)
                 print(f"[verify] {'ℹ️' if not failed else '❗'} 剥断言后仍绿(该断言非唯一判据): {name}"
                       if not failed else
                       f"[verify] ❗ 剥断言后反而变红: {name}")
@@ -1995,6 +2037,14 @@ def main() -> int:
         print(f"[verify] ℹ️ 另有 {len(anchor_skipped)} 条变异因锚点不适用被跳过"
               f"(本轮未验证对应性质, 常见于指向别人未提交的在途改动):")
         for name in anchor_skipped:
+            print(f"[verify]    · {name}")
+    # ⭐ 同理点名"用例文件不在此 checkout"的跳过项: 它们既不是"抓到了"
+    #   也不是"失败", 而是"这条性质本轮没有被验证" —— 静默跳过会让人
+    #   以为清单是全跑过的。
+    if tests_skipped:
+        print(f"[verify] ℹ️ 另有 {len(tests_skipped)} 条变异因用例文件在本 checkout "
+              f"不存在被跳过(本轮未验证对应性质, 常见于指向还没入库的新守卫):")
+        for name in tests_skipped:
             print(f"[verify]    · {name}")
     return 0 if ok else 1
 
