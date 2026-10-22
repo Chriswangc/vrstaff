@@ -1696,6 +1696,18 @@ def main() -> int:
             r'\1"BM25_INDEX_PATH": f"{root}/bm25_index.pkl",  # 变异: 派生路径与 conftest 布局不一致',
             ["tests/test_e2e_path_isolation_guard.py"],
         ),
+        (
+            "浏览器级 E2E 守卫（重新加载重排模型）",
+            # 后果: 浏览器级 E2E 在内存允许时把真实模型目录挂进隔离后端,
+            # 两个 ~2GB 模型都进进程 ⇒ 重排冷加载时 torch 反序列化独占 GIL
+            # ⇒ 事件循环饿死(后端 E2E 实测冻了 42 分钟)。
+            BACKEND_ROOT.parent / "frontend" / "e2e" / "globalSetup.ts",
+            # ⚠️ 锚点用**精确字面量**: 该文件里注释也会提到 RERANK_ENABLED
+            #   (守卫自指), 粗匹配会命中注释。
+            r"^([ \t]+)RERANK_ENABLED: 'false',",
+            r"\1# 变异: 浏览器级 E2E 又开始加载重排模型",
+            ["tests/test_model_local_load_guard.py"],
+        ),
     ]
 
     # ── 冗余断言分析(参考): 剥掉单条断言后整条是否仍绿 ────────────

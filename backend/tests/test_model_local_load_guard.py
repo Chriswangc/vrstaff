@@ -306,3 +306,28 @@ def test_e2e_env_does_not_load_reranker():
         assert isinstance(value, ast.Constant) and value.value == "false", (
             f"RERANK_ENABLED 必须是字符串 'false', 实际 {ast.dump(value)}"
         )
+
+
+def test_browser_e2e_env_does_not_load_reranker():
+    """⭐ 浏览器级 E2E 也要关掉重排加载 —— 两级 E2E 必须是**同一口径**。
+
+    后端 E2E 已经关了(见上一条), 浏览器级这一侧原先没关 ⇒ 它在内存允许时
+    会把真实模型目录挂进隔离后端, **两个 ~2GB 模型都进进程** ⇒ 重排那一路
+    冷加载时 torch 反序列化独占 GIL ⇒ 事件循环饿死(后端 E2E 实测冻了 42 分钟)。
+
+    ⚠️ 用**精确字面量**计数而不是"含 RERANK_ENABLED": 注释里也会提到这个名字
+    (守卫自指 + 原因说明), 粗匹配会把注释当成配置。
+
+    变红方式: 从 frontend/e2e/globalSetup.ts 的 env 里删掉那一行。
+    """
+    setup = Path(__file__).resolve().parents[2] / "frontend" / "e2e" / "globalSetup.ts"
+    assert setup.is_file(), f"缺少 {setup}"
+    source = setup.read_text(encoding="utf-8")
+
+    hits = source.count("RERANK_ENABLED: 'false',")
+    assert hits == 1, (
+        f"浏览器级 E2E 的 env 里应当恰好有一处 RERANK_ENABLED: 'false',（实际 {hits} 处）\n"
+        "⇒ 重排模型会在请求路径上被加载: torch 反序列化独占 GIL ⇒ 事件循环饿死\n"
+        "  (后端 E2E 实测: 预算早就到期, 但主线程拿不到 GIL 连降级日志都打不出来,\n"
+        "   整个请求冻了 42 分钟, 审批 POST 排队到 600s 读超时)"
+    )

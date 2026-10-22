@@ -543,6 +543,17 @@ export default async function globalSetup(): Promise<void> {
         WEKNORA_ENABLED: 'false',
         TASK_SCHEDULER_ENABLED: 'false',
         VRSTAFF_DISABLE_MODEL_WARMUP: '1',
+        // ⭐ 重排模型不加载 (2026-10-22 批次 7-H, 与后端 E2E 对齐):
+        //   重排是进程内 ~2.2GB cross-encoder, 冷加载时 torch 反序列化
+        //   **长时间独占 GIL** ⇒ 事件循环被饿死 —— 后端 E2E 实测: 预算早就
+        //   到期, 但主线程拿不到 GIL 连那行"降级"日志都打不出来, 整个请求
+        //   冻了 42 分钟, 审批 POST 排队到 600s 读超时。
+        //   ⇒ 浏览器级回归的职责是 UI 行为, 不验精排层 ⇒ 直接关掉。
+        //     嵌入模型(bge-m3)保留: 向量召回路要它, 而且 linkModels() 挂进来
+        //     的就是真实目录, 预检会通过。
+        //   守卫: backend/tests/test_model_local_load_guard.py
+        //         ::test_browser_e2e_env_does_not_load_reranker
+        RERANK_ENABLED: 'false',
         // 可复现凭据
         JWT_SECRET_KEY: JWT_SECRET,
         ADMIN_SEED_PASSWORD: ADMIN_PASSWORD,
