@@ -61,16 +61,30 @@ def rerank(
     # ⚠️ 先探一次后端: embedding_client.rerank 在模型缺失时返回全 0 分
     #   (它服务的是 embedding 这种"尽量给个数"的场景), 但重排是**排序**,
     #   全 0 分排序 = 原序, 精排层名存实亡。这里显式区分。
-    if embedding_client._get_reranker() is None:
+    #   ⚠️ 走**带闸门**的入口(request_reranker): 请求路径不许自己加载模型。
+    if embedding_client.request_reranker() is None:
         # ⭐ 报错必须给出**真实的本地目录**与**真实原因**:
         #   · 这里原来只报模型名("BAAI/bge-reranker-v2-m3"), 排查者根本不知道
         #     它到底去哪儿找了 —— 2026-10-22 那次 42 分钟的挂死就是这么难定位的。
         #   · "被显式禁用"与"加载失败"是两种完全不同的处置, 不能混成一句话。
-        if not settings.RERANK_ENABLED:
+        #   · (批次 7-I)第三种: "预加载没就绪" —— 请求路径不再加载模型,
+        #     它是**配置/时序**问题, 处置是"修好预加载再重启", 不是"重试"。
+        if embedding_client._rerank_disabled():
             raise RuntimeError(
                 "重排后端不可用: 已通过 RERANK_ENABLED=false 显式禁用 "
                 "(检索按 RRF 原始顺序保序作答)"
             )
+        if not settings.MODEL_LOAD_ON_REQUEST:
+            # 只有"闸门把它拦下了"才是预加载状态问题; 放行了还拿到 None
+            # 才是"加载本身失败"(那是下面那条消息)。
+            state = embedding_client.preload_state()
+            if state.get("reranker") != embedding_client.PRELOAD_READY:
+                reason = state.get("reason", {}).get("reranker") or "无"
+                raise RuntimeError(
+                    f"重排后端不可用: 重排模型预加载状态={state.get('reranker')}({reason}) —— "
+                    "请求路径不再加载模型(重试 = 再起一个线程读 2GB 权重); "
+                    f"本地模型目录 {embedding_client.local_model_dir(settings.RERANK_MODEL_NAME)}"
+                )
         raise RuntimeError(
             "重排后端不可用: FlagEmbedding 与 CrossEncoder 均无法加载 "
             f"(本地模型目录 {embedding_client.local_model_dir(settings.RERANK_MODEL_NAME)})"
@@ -89,6 +103,6 @@ def rerank(
 def health_check() -> bool:
     """检查重排能力是否可用（用于 /api/health 与启动等待）"""
     try:
-        return embedding_client._get_reranker() is not None
+        return embedding_client.request_reranker() is not None
     except Exception:
         return False

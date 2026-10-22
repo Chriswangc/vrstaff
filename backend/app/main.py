@@ -101,6 +101,27 @@ def _resolve_launch_port() -> int | None:
     return None
 
 
+def _warmup_skip() -> tuple[str, str]:
+    """预热是否被跳过, 以及**为什么**。返回 ("", "") = 不跳过。
+
+    返回 (kind, reason), kind ∈ {"", "test", "env", "config"}:
+      · test   = pytest 进程内(每个 TestClient 都加载 ~4GB 模型会让套件不可用)
+      · env    = 显式环境变量
+      · config = 显式配置
+
+    ⚠️ 分 kind 是因为**处置不同**: "test" 是测试环境的必然, 不该在启动
+      日志里喊"向量路不可用"(那会变成永远在响的假警报); 而 env/config
+      是**运维显式选择**, 必须吭声(约定 #14)。
+    """
+    if "PYTEST_CURRENT_TEST" in os.environ:
+        return "test", "pytest 进程内跳过预热(避免每个 TestClient 都加载 ~4GB 模型)"
+    if os.environ.get("VRSTAFF_DISABLE_MODEL_WARMUP") == "1":
+        return "env", "环境变量 VRSTAFF_DISABLE_MODEL_WARMUP=1"
+    if not settings.MODEL_PRELOAD_ENABLED:
+        return "config", "配置 MODEL_PRELOAD_ENABLED=false"
+    return "", ""
+
+
 def _warmup_disabled() -> bool:
     """
     预热豁免判定。
@@ -110,11 +131,36 @@ def _warmup_disabled() -> bool:
     整个测试套件会被拖到不可用 (2026-10-01 实测: 套件从 ~9 分钟涨到 >40 分钟)。
     测试进程内 PYTEST_CURRENT_TEST 恒被 pytest 设置; 另留显式开关供手工场景。
     """
-    if "PYTEST_CURRENT_TEST" in os.environ:
-        return True
-    if os.environ.get("VRSTAFF_DISABLE_MODEL_WARMUP") == "1":
-        return True
-    return False
+    return bool(_warmup_skip()[0])
+
+
+def _assert_model_load_policy() -> None:
+    """⭐ 模型加载闸门的**构造期硬闸** (2026-10-23, 批次 7-I)。
+
+    两个开关都关 ⇒ **没有任何路径能加载模型** ⇒ 向量检索永久不可用:
+      · MODEL_PRELOAD_ENABLED=false  → 启动期不预加载
+      · MODEL_LOAD_ON_REQUEST=false  → 请求路径不许按需加载
+    这种组合**不会报错**, 只会让五路召回里的向量路**静默**降级 —— 而
+    "向量路 unavailable" 看起来跟"知识库里没有相关内容"一模一样。
+
+    ⇒ 启动期直接拒绝服务(与 JWT SECRET_KEY 的 fail-fast 同款处置):
+      宁可起不来, 也不要"起来了但检索恒空"。
+
+    ⚠️ 测试进程不在此处拦截: pytest 里预热本来就被跳过(见 _warmup_skip),
+      那不是"配置矛盾", 而是测试环境的必然。真正的矛盾只有**两个开关
+      同时为 false** 这一种, 上面已经判过了。
+    """
+    from app.utils.embedding_client import load_policy
+
+    policy = load_policy()
+    if policy["any_path"]:
+        return
+    raise RuntimeError(
+        "模型加载闸门配置矛盾: MODEL_PRELOAD_ENABLED=false 且 MODEL_LOAD_ON_REQUEST=false "
+        "⇒ 没有任何路径能加载本地模型, 向量检索将永久不可用(且不会报错)。"
+        "请保留其中之一: 启动期预加载(MODEL_PRELOAD_ENABLED=true, 推荐) "
+        "或显式允许按需加载(MODEL_LOAD_ON_REQUEST=true)"
+    )
 
 
 def _start_background_warmup() -> threading.Thread | None:
@@ -124,8 +170,19 @@ def _start_background_warmup() -> threading.Thread | None:
     为什么后台线程: 模型加载 ~25s, 同步预热会拖住服务启动; daemon=True
     保证进程退出不被预热拖住。失败已在 warmup_models/warmup_collections
     内部静默降级并记录 (约定 #14), 这里只兜 import 级意外。
+
+    ⭐ 2026-10-23(批次 7-I): 预热是**唯一**允许加载模型的地方。
+      预热被跳过时必须把状态**显式**标成 skipped —— 否则请求路径看到的
+      是"not_started", 错误文案会说"未预加载"却说不出为什么。
     """
+    kind, reason = _warmup_skip()
     if _warmup_disabled():
+        try:
+            from app.utils.embedding_client import mark_preload_skipped
+
+            mark_preload_skipped(reason or "预热被禁用")
+        except Exception as e:  # noqa: BLE001 - 状态标记失败不该阻断启动
+            print(f"[VRstaff] 标记预热跳过失败 (非致命): {type(e).__name__}: {e}")
         return None
 
     def _run():
@@ -185,6 +242,21 @@ async def lifespan(app: FastAPI):
         print(f"[VRstaff] SQLite WAL 已开启 ({len(_wal_on)} 个库)")
     else:
         print("[VRstaff] [WARN] SQLite WAL 未开启 —— 高并发下可能出现 database is locked")
+
+    # ⚠️ 模型加载闸门 (2026-10-23, 批次 7-I): 配置矛盾 ⇒ **启动失败**。
+    #   与 JWT SECRET_KEY 同款处置: 宁可起不来, 也不要"起来了但向量检索恒空"。
+    _assert_model_load_policy()
+
+    # ⚠️ 预热被**运维显式**跳过 (env/config), 而按需加载也没开 ⇒
+    #   向量路必然不可用。这不是测试环境的必然(test kind 不在这里喊),
+    #   必须吭声 —— 否则症状是"检索结果少了一路", 排查者根本想不到配置。
+    _skip_kind, _skip_reason = _warmup_skip()
+    if _skip_kind in ("env", "config") and not settings.MODEL_LOAD_ON_REQUEST:
+        print(
+            f"[VRstaff] ⚠️ 预热被跳过({_skip_reason}) 且未允许按需加载"
+            "(MODEL_LOAD_ON_REQUEST=false) ⇒ 向量检索路不可用, 检索将退化为"
+            "BM25/图谱/扩展源"
+        )
 
     # ⚠️ 安全 (P0-03): JWT Secret Key 启动时强制校验 (fail-fast)
     #   - 防止生产环境用默认 dev 密钥 → 攻击者可伪造任意 admin token
@@ -484,6 +556,21 @@ async def health_check(response: Response):
 
     llm_status = "available" if settings.DEEPSEEK_API_KEY else "not_configured"
 
+    # ⭐ 模型状态 (2026-10-23, 批次 7-I): 把"向量路到底有没有模型"**暴露出来**。
+    #   之前"向量路降级"是完全不可见的 —— 症状与"知识库里没有相关内容"同形。
+    #   ⚠️ 只报告状态, **不触发加载**(健康检查不该把模型加载起来: 冷加载 ~25s,
+    #     坏介质上还会挂住)。overall 也不因此变 degraded ——
+    #     模型是**增强**(向量路降级后 BM25/图谱仍能作答), 让它判死服务是错的。
+    try:
+        from app.utils.embedding_client import preload_state
+
+        _model_state = preload_state()
+        models_status = (
+            f"embedder:{_model_state['embedder']}, reranker:{_model_state['reranker']}"
+        )
+    except Exception as e:  # noqa: BLE001 - 状态读取失败不该让健康检查 500
+        models_status = f"error: {type(e).__name__}"
+
     overall = (
         "healthy"
         if neo4j_status == "connected" and chroma_status == "connected"
@@ -495,6 +582,7 @@ async def health_check(response: Response):
         "neo4j": neo4j_status,
         "milvus": chroma_status,
         "llm": llm_status,
+        "models": models_status,
     }
     # ⭐ 降级 ⇒ 503（见上面 docstring 的理由）。
     #   用 Response 的 status_code 而不是抛 HTTPException:
