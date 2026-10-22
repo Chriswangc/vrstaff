@@ -9,6 +9,72 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 批次 7-G：state 键通用守卫 + 健康语义说真话（2026-10-22）
+
+审计来源：`deliverables/engineering-assurance/optimization-audit-2026-10-21.md`（§18 有完整实施记录与实跑数据）。
+
+本批的用户拍板（问卷超时自动采纳推荐项）：范围 = D-2 + E-9；依赖降级时
+`/api/health` 回 **503**，`start.sh` 以「200 且 `body.status=healthy`」判定就绪，
+**降级打警告但继续启动**；compose 只给 milvus / etcd 设 `mem_limit`（4g / 2g），不设 cpu。
+
+#### D-2：state 键守卫从"逐文件手写清单"升级为通用口径
+
+- 病灶：LangGraph 会**静默丢弃**未声明的 state key，而此前只有一份手写清单
+  （`employees.py` + `supervisor.py`）⇒ 新加节点写了一个没声明的键，
+  只要落在别的文件里就没人管。
+- ⚠️ 审计原文的"全扫"会**假红**：包里还有 60 处**非 state 更新**的 dict
+  （引用校验报告 / 判定层结果 / 升级日志条目）。探针实测：真 state 更新 29 处，
+  载荷 60 处，**混合型 0 处** ⇒ 启发式成立。
+- 改后两个正交口径：**规则 A**（位置 + 启发式：`return {...}` / `return <局部变量>`
+  / `with_producer(state, {...})` 三处位置 + 至少一个已声明键 ⇒ 全部键必须已声明）
+  与**规则 B**（节点入口：运行期 19 个节点 × AST 定位的 19 个类，
+  `__call__` 返回的键必须全部已声明，**不设豁免**）。
+- ⭐ **规则 B 不是重复**：键名打错一个字母（`intent` → `intent_guess`）时，
+  返回的 dict 里一个已声明键都没有 ⇒ 规则 A 放过去 ⇒ 只有规则 B 能抓住。
+  那正是 A-5 的原始形状：不报错、不告警、日志里也看不出来。
+- 三条**防空转**断言：state 更新位置数 ≥20 / 每个运行期节点都要解析到源码类 /
+  反向断言载荷型 dict 确实存在（证明分类器不是"全都当 state 更新"）。
+
+#### E-9：健康语义不再撒谎
+
+- 动机不是洁癖：2026-10-20 那晚 Milvus 在会复位的 USB 外接盘上陷入无限重启循环
+  （实测一晚 750 次），而 healthcheck **只认进程退出** ⇒ 容器永远不报 unhealthy
+  ⇒ 用户只看到"健康检查超时"，看不到"依赖早就没了"。
+- 后端：`/api/health` 依赖降级时回 **503**（body 结构不变，约定 #14 仍成立）；
+  新增 **`/api/health/live`**（恒 200，不碰依赖）——
+  "活着"与"能用"是两件事，存活探针若用"能用"来判，依赖一降级就触发重建风暴。
+- compose：Milvus `mem_limit: 4g`；backend healthcheck 打 `/api/health/live`
+  （镜像无 curl ⇒ 用标准库 urllib）；frontend 补 healthcheck。
+- start.sh：就绪判据改为「200 且 `body.status == "healthy"`」，503 ⇒ 警告并继续；
+  ⛔ 后端就绪**不再用 `wait_http`**（curl 不带 `-f` 时任何状态码都返回 0 ⇒ 谎报）。
+- 调用方同步改 6 处（含 E2E 就绪等待 —— 不改会**假死**：没有失败断言，只有 job 超时）。
+
+#### 复核时发现审计原文已过期
+
+- **neo4j 本来就有 healthcheck**（审计说"无"是漏看）；
+- **etcd 没有独立服务**（`ETCD_USE_EMBED=true`，与 Milvus 同容器）
+  ⇒ 用户拍板的"etcd mem_limit 2g"**无处可设**，它共享 Milvus 的 4g 预算。
+
+#### 守卫
+
+- `tests/graph/test_state_declared_keys_guard.py`（重写，9 条）
+- `tests/test_health_semantics_guard.py`（新增，17 条，含 4 条**行为级**：
+  真起一个本地 HTTP 桩服务，把 `start.sh` 的 `http_code`/`wait_backend_ready` 抽出来
+  交给 Git Bash 真跑，断言退出码 0 / 2 / 2 / 1）
+- 变异登记 **9 条**，逐条定向实测 RED(good)、bad=0。
+
+#### 实跑（隔离副本，主工作区全程不动）
+
+| 项 | 结果 |
+|----|------|
+| 后端全量 pytest（4 组同 `make test-safe`） | **2748 passed / 5 skipped / 0 failed**（7-F 为 2727 ⇒ **+21**，逐项对得上：D-2 守卫 +3 / 健康守卫 +17 / live 端点用例 +1） |
+| 变异验证（全量 105 条） | 执行 100 条 → **100 变红 / 0 仍绿 / 0 broken**，5 条跳过（均为同伴尚未入库的办公室变异）⇒ `exit=0` |
+| ruff / `tsc --noEmit` / `bash -n` / `docker compose config` | 全过 |
+
+⚠️ 本批新踩的锚点陷阱：CRLF 文件（`start.sh` / `docker-compose.yml`）的正则
+**不能带 `$` 锚点**（`$` 匹配 `"\n"` 之前，而行尾是 `"\r\n"` ⇒ 永远 0 命中）；
+定长 lookbehind 里也**不能**写 `\r?` ⇒ 只能用捕获组把整段前缀圈住。
+
 ### 批次 7-F：答案契约与检索装配各自单源（2026-10-22）
 
 审计来源：`deliverables/engineering-assurance/optimization-audit-2026-10-21.md`（§17 有完整实施记录与实跑数据）。
