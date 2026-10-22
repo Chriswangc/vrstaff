@@ -171,6 +171,21 @@ async def lifespan(app: FastAPI):
     ):
         d.mkdir(parents=True, exist_ok=True)
 
+    # ⭐ 开启 WAL (2026-10-22, E-8): 全仓 19 处 sqlite3.connect 共享
+    #   settings.SQLITE_PATH, 而写入分布在并发路径上 (每轮 LLM 落 trace
+    #   span / 任务执行 / SSE 对话写会话)。默认的 rollback-journal 模式下
+    #   **读者会阻塞写者** —— 一次慢查询就能让另一次写入拿到
+    #   "database is locked"。
+    #   ⚠️ WAL 是**数据库文件的持久属性**: 切一次, 之后所有连接都受益,
+    #   所以不必去改那 19 处 connect。
+    from app.utils.sqlite_util import enable_runtime_wal
+
+    _wal_on = enable_runtime_wal()
+    if _wal_on:
+        print(f"[VRstaff] SQLite WAL 已开启 ({len(_wal_on)} 个库)")
+    else:
+        print("[VRstaff] [WARN] SQLite WAL 未开启 —— 高并发下可能出现 database is locked")
+
     # ⚠️ 安全 (P0-03): JWT Secret Key 启动时强制校验 (fail-fast)
     #   - 防止生产环境用默认 dev 密钥 → 攻击者可伪造任意 admin token
     try:
