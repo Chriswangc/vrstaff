@@ -1176,7 +1176,7 @@ B-2 去掉 usage 也失败时仍然永久降级
    当时只对我**列出来的 6 个文件**跑过，却写成了全量口径；补跑全量才发现 9 个错会**打断 CI**。
    这与"替身比生产宽容"同族：**验证比宣称窄，比失败更贵**。
 
-## 13.10 本轮新发现（未修，等你定夺）
+## 13.10 本轮新发现（当时未修；处置见 §14）
 
 **摄取 `status=ok` 但图谱抽取零产出**
 （fullstack 档 `test_e2e_fullstack.py::test_ingest_populates_graph_metadata` 变红）
@@ -1224,5 +1224,329 @@ B-2 去掉 usage 也失败时仍然永久降级
      才能证明"改完没把验证能力改坏"；
   ③ 对方已声明不再跑它 → 短期风险已下降。
   → 列为下一轮单独处理项（属于"验证工具自身可靠性"，与产品代码无关）。
+  ⚠️ **2026-10-22 批次 7-C 已修**：见 §14.3（工具兜底只认"自己的残留"）。
+  另在本轮复跑中发现该脚本的另一类事故源（另一会话的旧基线 checkout 会**静默回退**
+  已入库的工具修复，并删掉已提交的守卫文件），见 §14.3.3。
+
+---
+
+# 14. 批次 7-C：§13.10 两条发现的修复 + ⭐ E2E 跨进程路径隔离（2026-10-22 实跑）
+
+## 14.0 本轮做了什么
+
+| # | 项 | 类型 | 提交 |
+|---|---|---|---|
+| 1 | 摄取状态诚实性（全块抽取失败 ⇒ `status=partial`） | 产品 | `078d27e` |
+| 2 | 假 LLM 补图谱抽取剧本（按 system 提示词匹配） | 测试基础设施 | `078d27e` |
+| 3 | 变异脚本兜底还原只认"自己的残留" | 工具 | `1e59905` |
+| 4 | AGENTS.md 第 25 条纪律（三条） | 文档 | `d0c52d9` |
+| 5 | ⭐ E2E 用例读被测进程文件时必须用**被测侧权威路径** | 测试基础设施 | `94c7c8e` |
+| 6 | 路径隔离守卫补强（权威路径"名字在但值是空"也要红） | 守卫 | `5d8249d` |
+| 7 | AGENTS.md 第 26 条纪律（跨进程路径纪律） | 文档 | `ef43ee1` |
+| 8 | CHANGELOG 批次 7-C 条目 | 文档 | `885d5c1` |
+| 9 | 变异脚本：清单补登记 4 条 + stdout UTF-8 重配 | 工具 | ⏳ 未提交（属另一会话写集，已合并，等对方提交） |
+
+**5 是本轮真正的收获**：它不是"修一个红"，而是**发现 7-B 报告里的一次"全绿"是假绿**。
+
+## 14.1 发现 1 的修法：状态字段不许撒谎
+
+- **产品**（`app/ingestion/extractor.py`）：新增 `ExtractionFailed`；内部 `_extract_one()` 返回
+  `(结果, 是否成功)`；`extract_from_chunks` 在**全部块都失败**时抛 `ExtractionFailed`
+  → 下游**已有的**降级路径接管（`ingest.py:607` 的 `except Exception` → `status=partial`
+  + 降级日志，向量仍写入 = 合法降级）。
+  ⚠️ 部分块失败**不抛**（其余块的产出仍然有效），只记汇总 warning。
+  ⚠️ `extract_from_chunk` 的公共契约（失败返回空结构、不抛）**没动** —— 4 条既有测试依赖它。
+- **为什么是"全部失败才抛"**：部分失败时向量仍然写进去了、图谱有一半内容，
+  `status=ok` + 计数字段是**诚实的**；全部失败时图谱是空的而状态说"成功"，那才是撒谎。
+- **测试基础设施**（`scripts/dev/fake_llm_server.py`）：假 LLM 增加 `ScriptedTextReply`
+  —— 按 **system 提示词**匹配回纯文本（特征串取自产品常量 `EXTRACT_SYSTEM_PROMPT` 首行）。
+  ⭐ 原先的剧本表只按**工具名**匹配，而图谱抽取是**无 tools 的普通 invoke** → 永远命中不上
+  → 每块都 JSON 解析失败 → 抽取零产出。
+- ⚠️ **为什么不只改产品**：只改产品（`status` → `partial`）会让 fullstack 档"变绿"，
+  但那条用例的断言是 `if status == "ok": ...` 的形状 —— 降级后**断言整段被跳过**
+  → 图谱写入路径**无人验** → 变成**橡皮章**。所以必须同时让离线档真走到 `status=ok` + 计数 > 0。
+
+## 14.2 发现 2 的修法：工具兜底只认"自己的残留"
+
+- `MUTATED_SNAPSHOTS`：登记**本次运行实际变异过**的文件与当时的**变异态字节**。
+- `_restore_leftover_mutations(pristine)`（模块级函数，可被守卫直接调）：
+  - 当前字节 == 我的变异态 ⇒ 是我的残留 ⇒ **还原**；
+  - 当前字节 == pristine ⇒ 本来就没脏；
+  - **两边都不等 ⇒ 有人在我运行期间改了这个文件 ⇒ 只报告，绝不写回**。
+- 那行 `⚠️ 以下文件未还原, 正在恢复` 现在只列**我的**残留；别人的改动走
+  `ℹ️ ... 不动它们`。⭐ 那一行曾经是**事故报告**而不是警告（它点名的恰恰是受害者）。
+- 守卫：`backend/tests/test_mutation_script_restore_scope_guard.py`（5 条，直接调模块级函数）。
+- 手工验红 **5/5**：3 条登记在清单里的正则变异（抽取守卫那三条）
+  + 2 条针对工具自身修复的变异（把"只报告不写回"改回"见到差异就写回"）。
+
+## 14.3 工具侧细节 + 变异清单治理
+
+### 14.3.1 工具修复的代价：必须重跑一次全量变异验证
+
+改的是 **CI 的验证基础设施** → 必须证明"改完没把验证能力改坏" → 全量复跑（**79 条**，
+隔离 worktree，脱离会话跑，实测 ≈ 25 分钟）。
+
+### 14.3.2 变异清单的新登记纪律：反向点名
+
+脚本内 `_check_registry_freshness()` 会扫 `tests/` 下所有"名字像守卫"的文件，
+**没进清单就点名报出**。本轮新增的 `tests/test_e2e_path_isolation_guard.py` 会被它点名 →
+所以必须登记。⭐ 这比"靠自觉"可靠：**新守卫忘了登记，会被工具当场叫出来**。
+
+### 14.3.3 ⭐ 另一类事故源：并发会话的旧基线 checkout 会**静默回退**已入库的修复
+
+本轮开工时 `git status` 出现两条既不属于我、也不像有意为之的改动：
+
+- `D backend/tests/test_mutation_script_restore_scope_guard.py` —— **已提交**的守卫文件在工作区被删；
+- `backend/scripts/dev/verify_e2e_catches_regressions.py` 里 `MUTATED_SNAPSHOTS` /
+  `_restore_leftover_mutations` **0 处命中**，而 HEAD 版本有 6 处 —— 该文件回到了**旧基线**。
+
+⇒ 另一会话在某个时刻做过 `git checkout <旧基线> -- <路径>` 这类操作：
+它会把**别的工作区里已入库的修复**一起回退（`git checkout <commit> -- .` 会**删除**
+目标 commit 里没有的文件），而且**不留任何痕迹**（git 只知道自己被要求做的事）。
+
+**处置（不代劳重写）**：我的修复以 `git diff 078d27e 1e59905` 形式生成补丁，
+`git apply --check` 确认**能干净套用**在对方的旧基线版本上 → 套用 → 双方改动共存
+（对方的 vitest 跑器增量 + 我的兜底范围修复）。此后对方无论怎么提交，
+**提交出去的那份都带着我的修复** ⇒ 回退风险消除。
+⭐ 教训：发现对方工作区"看起来像旧版本"时，**先确认能不能干净合并**，再决定是
+"通知对方重贴"还是"我方套补丁"—— 后者能**当场消除风险**，而不只是转达。
+
+### 14.3.4 ⭐ 清单的"反向点名"当场抓出**我自己的漏登记**
+
+第一次全量复跑时，脚本开头就打出了：
+
+```
+[verify] ℹ️ 以下守卫尚未进变异清单(未被证明有效, 也不阻断 CI):
+[verify]    · tests/test_admin_user_update_semantics.py
+[verify]    · tests/test_driver_api_contract.py
+[verify]    · tests/test_mutation_script_restore_scope_guard.py
+```
+
+- 第 3 条是**我本轮自己新增**的守卫（`test_mutation_script_restore_scope_guard.py`）
+  —— 我做完"5/5 手工验红"就以为齐了，**没登记进清单** ⇒ 它从未被流水线证明过。
+  ⭐ 这正是该机制存在的意义：**"忘了登记"是纪律失效最常见的形态，而且它不会报错。**
+- 前两条是**既有**缺口（本轮之前就没人登记），不是本轮引入。
+
+**处置**：三条全部补登记，并各自配一条**破坏产品行为**的变异：
+
+| 守卫 | 变异 | 期望 |
+|---|---|---|
+| `test_mutation_script_restore_scope_guard.py` | 把兜底改回"见到差异就写回启动快照"（**变异本脚本自己**） | 别人的改动被写回 ⇒ 守卫红 |
+| `test_admin_user_update_semantics.py` | `if "team_id" in sent:` → `if req.team_id is not None:` | 显式 null 不再清空团队 ⇒ 守卫红 |
+| `test_driver_api_contract.py` | 图谱统计的 `.data()` → `.fetchall()`（sqlite3 取数法） | 恒为 0 的那块面板 ⇒ 守卫红 |
+
+⚠️ 第一条**变异的是验证脚本自己** —— 但运行中的进程用的是**已加载的字节码**（不受影响），
+子进程 import 时才看到变异态 ⇒ 守卫能红，而**这一轮验证自身的安全网完好**。
+⚠️ `app/api/dashboard.py` 是 **CRLF** 文件 ⇒ 锚点**不能带裸 `$`**
+（`$` 只匹配 `\n` 之前，遇到 `\r\n` 会落在 `\r` 后面 → 匹配不到）。三条锚点均已用
+`re.findall` 核过命中数 = 1。
+
+### 14.3.5 ⭐ 插曲：基线红 —— 根因是**我自己强杀留下的残留**
+
+复跑第一轮，脚本在基线阶段就报「❌ 基线就红, 变异验证无意义」，
+两条红在 `tests/test_permissions_semantics.py`。第一反应是"产品回归"，
+但 diff 显示 worktree 里 `app/agents/employees.py` 有一处：
+
+```diff
+-            permitted_doc_ids=state.get("permitted_doc_ids"),
++            permitted_doc_ids=state.get("permitted_doc_ids") or None,  # 变异
+```
+
+⇒ 这是**我强杀上一轮变异脚本时留下的变异态**（`Stop-Process -Force` 不走 `finally`
+兜底 ⇒ 还原逻辑没执行）。
+
+⭐ 三条可复用的结论：
+1. **强杀变异脚本会留下变异态** —— 处置是在**隔离 worktree** 里 `git checkout -- <file>`；
+   在**主工作区**绝不能这么干（会抹掉别人的在途改动）。
+2. 脚本"基线就红就中止"这个设计是对的：它把"环境/残留问题"与"守卫无效"分开了 ——
+   否则一整轮变异结果全是噪声。
+3. 残留的**识别特征**是文件里带 `# 变异` 标记 —— 一眼可辨，不必逐行读 diff。
+
+## 14.4 ⭐⭐ 本轮新发现：E2E 两条 BM25 用例转红 —— 根因在**测试基础设施**，不是产品
+
+### 14.4.1 现象
+
+批次 7-C 复跑离线 E2E，fullstack 档 **6 passed / 2 failed**，两条红的失败形态是：
+
+```
+FileNotFoundError: [Errno 2] No such file or directory:
+  'C:\\Users\\王海彬\\AppData\\Local\\Temp\\vrstaff_e2e_iso\\bm25_index.pkl'
+```
+
+（`test_bm25_keyword_path_is_reachable_after_ingest` / `test_failed_ingest_does_not_overwrite_existing_bm25`）
+
+### 14.4.2 根因：两个进程，两个环境
+
+| 进程 | `BM25_INDEX_PATH` 从哪来 | 实际值 |
+|---|---|---|
+| uvicorn 子进程（被测） | `tests_e2e/conftest.py:246` 注入 | `<pytest tmp>/e2e_server0/bm25_index.pkl` |
+| pytest 本体（测试） | 自己的 env / `.env` | `%TEMP%\vrstaff_e2e_iso\bm25_index.pkl`（我的 runner 脚本设的） |
+
+而用例读的是**测试进程自己**的 `settings.BM25_INDEX_PATH`（修前 `test_e2e_fullstack.py:501`、`:542`），
+服务端写的是**子进程**的那条路径 —— **两条路径不是同一个**。
+
+### 14.4.3 四条独立证据（排除"产品回归"）
+
+1. 服务端日志里 BM25 是**活的**：`[graph_rag] 召回路径 3/5 路无结果: 存活=['vector', 'bm25']`
+   （`pytest-1592\e2e_server0\uvicorn_e2e.log`）。
+2. 服务端**确实写了**索引文件：`pytest-1592\e2e_server0\bm25_index.pkl`，**34913 字节**，
+   mtime `08:38:41`（= 摄取完成时刻）。
+3. 失败路径 `%TEMP%\vrstaff_e2e_iso\bm25_index.pkl` 在磁盘上**不存在**
+   （该目录下只有 `uploads/`）—— 服务端从没往那儿写。
+4. 同一批产物的**常规档**日志写着 `[bm25] 索引文件不存在: ...\pytest-1591\e2e_server0\bm25_index.pkl`
+   —— 常规档没有摄取，索引本就不该存在，与本条红无关（排除"索引从未被写过"这一解释）。
+
+⇒ **服务端写入路径一直是对的**（`ingest.py:368` 的 `index.save(settings.BM25_INDEX_PATH)`
+用的是子进程 env 注入的路径）。错的只有"测试读哪一份"。
+
+### 14.4.4 ⭐ 更值钱的一半：7-B 那次的"绿"**验的不是被测进程写的那份文件**
+
+7-B 报告里 fullstack 档是「7 passed / 1 failed」，这两条 BM25 用例**当时是绿的**。
+按上面的路径错位反推：那个"绿"**不成立**。下面每一条都是**可证实的事实**，
+不依赖任何猜测：
+
+1. **两个路径确实不是同一个**（代码事实）：服务端写 `tmp_dir/bm25_index.pkl`
+   （conftest 注入子进程 env）；用例读 `settings.BM25_INDEX_PATH`（**pytest 进程自己**的）。
+2. **pytest 进程那个路径究竟指向哪**（实测）：在隔离副本里跑
+   `python -c "import app.config as c; print(c.settings.BM25_INDEX_PATH)"` →
+   **`D:/vrstaff-data/sqlite/bm25_index.pkl`** —— 因为隔离副本的最小 `.env`
+   只钉了 `SQLITE_PATH`、**没有钉数据根** → 根仍是默认值 `D:/vrstaff-data`。
+   ⇒ 即：**7-B 那两条用例读的是 `D:` 上那个索引，而 E2E 服务端从头到尾没往那儿
+   写过一行**（服务端写的是它自己的 tmp 目录）。
+3. ⇒ 那三条断言（索引非空 / 搜『报销』能命中 / 新文档关键词能搜到）验的是
+   **另一个文件**，不是被测进程写出的那份。
+4. **为什么当时还能"绿"**：那个文件**当时恰好存在且可读**，而它的内容来自
+   **共享的开发 Milvus**（fullstack 档按设计会真写 Milvus）⇒ 别的进程重建出来的
+   索引里会混进 E2E 上传的文档。
+   ⭐ 实证：**当前生产索引 `C:\vrstaff-data\sqlite\bm25_index.pkl`（120 条）里
+   躺着 3 份 E2E 测试文档**，含 T7 那个 `-9001` 探针的独特关键词：
+   `doc_ffd9729bc039_chunk_0` = "ZQ1612c8ab-9001"。
+   ⇒ 断言之所以能成立，靠的是**别的进程恰好在运行期间重建过那个索引**，
+   属于**时序运气**，不是被测行为。
+5. 顺带一个更糟的隐患：那次读的是 **`D:`**（2026-10-20 起就是每 16 秒复位一次的
+   USB 外接盘）⇒ 一旦它读不到，E2E 会**挂住**而不是红。
+
+⭐⭐ **同一个坑在同一个文件里踩了两次**：SQLite 版（用例直接改 `settings.SQLITE_PATH`，
+改的是**生产库**，见 `test_e2e_fullstack.py:421-429` 的注释）当时修了，
+**BM25 版没顺手修** —— 因为两处长得不一样、看起来不像同一类问题。
+⇒ 教训：**修了同一类问题的一个实例，要问"还有哪些实例"，而不是"这个改好了"**。
+⚠️ 附带纠正一处纪律：那条用例当时**读了 E2E 隔离目录之外的文件**，
+违反 `tests_e2e/conftest.py` 文件头写的「数据绝对隔离 —— 绝不碰生产库」。
+
+### 14.4.5 修法：单一真相源 + 被测侧权威路径
+
+1. `tests_e2e/conftest.py`：四条隔离路径**只算一次**
+   （`bm25_index` / `sqlite_path` / `checkpoint_db` / `upload_dir`），
+   子进程 env 与 fixture 暴露的权威路径**引用同一个变量**；
+   `e2e_server` 命名空间新增 `bm25_index_path` / `sqlite_path` /
+   `checkpoint_db_path` / `upload_dir`。
+2. `tests_e2e/test_e2e_fullstack.py`：T6/T7 改用 `e2e_server.bm25_index_path`。
+3. 顺手把 pytest 进程自己的 `os.environ["BM25_INDEX_PATH"]` 也指向同一条（第二道防线：
+   防止有人在测试进程里直接用 `settings.BM25_INDEX_PATH` 而**读生产文件**）。
+   ⚠️ 它只是防线、不是机制 —— `app.config` 若已被提前 import（单例已建），
+   改环境变量不生效。**机制是 fixture 暴露的权威路径**。
+
+### 14.4.6 守卫：`backend/tests/test_e2e_path_isolation_guard.py`（5 条）
+
+| 条 | 守什么 |
+|---|---|
+| 1 | `tests_e2e` 目录存在且有 `.py`（守卫自身写错路径要能立刻发现，而不是"扫了 0 个文件"） |
+| 2 | ⭐ `tests_e2e` 下**不许**出现 `settings.<路径字段>` 访问（AST 扫描） |
+| 3 | `e2e_server` 命名空间必须暴露 4 条权威路径，**且值不是 None/空** |
+| 4 | 隔离路径**单一真相源**：`"bm25_index.pkl"` 字面量只出现一次，env 与命名空间引用同一变量 |
+| 5 | BM25 两条用例确实用 `e2e_server.bm25_index_path`（"不许用 A"不等于"必须用 B"） |
+
+- ⭐ **为什么用 AST 而不是字符串扫描**：用例里有一段注释**正是拿 `settings.SQLITE_PATH`
+  当反面教材**讲坑的 → 字符串扫描会误报；AST 只看真实代码。
+- ⭐ 第 3 条是补强出来的：初版只查**字段名**在不在，实测把值改成 `None` 时初版全绿
+  → 补上"值不能是空"。
+- 手工验红 **4/4**：M1（用例改回 `settings`）→ 2 条红；M2（权威路径置 `None`）→ 2 条红；
+  M3（env 改用第二处字面量 = 真相源分裂）→ 1 条红；M4（改成随手取路径）→ 1 条红。
+- 变异登记 1 条（锚点唯一性已核：`re.findall` 命中 **1** 处，用前瞻把 T6 那处单独锁住 ——
+  T6/T7 两处缩进一模一样，靠"先出现的那处"取胜就是**空操作**的温床）。
+
+## 14.5 本轮新增守卫汇总
+
+| 文件 | 条数 | 覆盖 |
+|---|---|---|
+| `backend/tests/test_extraction_failure_status_guard.py` | 11 | 抽取状态诚实性 + 假 LLM 剧本 |
+| `backend/tests/test_mutation_script_restore_scope_guard.py` | 5 | 工具兜底不摧毁并发编辑 |
+| `backend/tests/test_e2e_path_isolation_guard.py` | 5 | E2E 跨进程路径隔离 |
+
+## 14.6 本轮实跑结果
+
+全部在**隔离 worktree**（`vrstaff-verify2` / `vrstaff-e2e`）跑，**主工作区一行未动**。
+
+| 档位 | 命令 | 结果 |
+|------|------|------|
+| **变异验证全量复跑** | `python -u scripts/dev/verify_e2e_catches_regressions.py`（隔离 worktree，**79** 条行为变异） | **79/79 全部变红 / 0 仍绿 / 0 改坏（假绿）**；结论行「✅ 全部守卫都**证明了自己能红**」；stderr **0 字节** |
+| **离线 E2E（常规档）** | `pytest tests_e2e -m "e2e and not fullstack" --offline-llm` | **39 passed**（216.95 s） |
+| **离线 E2E（fullstack 档）** | `pytest tests_e2e -m "e2e and fullstack" --offline-llm` | **8 passed**（137.03 s）—— ⭐ 比 7-B 的「7 passed / 1 failed」**多一条绿**（图谱抽取那条也转绿了），且两条 BM25 用例是**对着服务端自己的索引**验的 |
+| **后端全量 pytest** | `pytest tests/` 分 4 组顺序跑（明细见下） | **2653 passed / 5 skipped / 0 failed**（≈ 15.7 min） |
+| **手工变异验红** | 逐条改 → 跑守卫 → 必须红 → 按字节还原 | 抽取守卫 **6/6**、工具守卫 **5/5**、路径隔离守卫 **4/4**（M1~M4 四种破坏形态） |
+| **ruff** | `ruff check app/ tests/ scripts/`（= CI 那一行） | **All checks passed!** |
+
+### 后端全量 pytest 的分组明细
+
+| 组 | 范围 | 结果 | 耗时 |
+|----|------|------|------|
+| g1 | `tests/`（排除 `learn_l1..l5` 与 `evaluation`） | **2332 passed / 5 skipped / 0 failed** | 870.27 s |
+| g2 | `tests/evaluation` | **102 passed** | 19.71 s |
+| g3 | `tests/learn_l1` + `tests/learn_l2` | **51 passed** | 8.79 s |
+| g4 | `tests/learn_l3` + `l4` + `l5` | **168 passed** | 18.20 s |
+| | **合计** | **2653 passed / 5 skipped / 0 failed** | ≈ 15.7 min |
+
+⭐ **数字可对账**：7-B 基线 **2632 passed / 5 skipped**；本批次新增 3 个后端守卫文件
+共 **21** 条（§14.5）→ 2632 + 21 = **2653**。实测与推导**完全一致** → 既没漏跑也没多跑。
+
+⚠️ 本轮**没有跑前端 vitest / tsc**：本批次改动**不涉及任何前端文件**
+（`git diff --stat` 只含 backend 与文档）⇒ 沿用 7-B 的前端结论，
+不在本轮宣称范围内。
+
+### ⭐ fullstack 档 8/8 的含义（与 7-B 的「7 passed」不可比）
+
+| 用例 | 7-B | 7-C 修前 | 7-C 修后 |
+|---|---|---|---|
+| `test_bm25_keyword_path_is_reachable_after_ingest` | ✅（但**验的是另一个文件**） | ❌ `FileNotFoundError` | ✅ **验的是服务端自己写的索引** |
+| `test_failed_ingest_does_not_overwrite_existing_bm25` | ✅（同上） | ❌ `FileNotFoundError` | ✅ 同上 |
+| `test_ingest_populates_graph_metadata` | ❌（图谱抽取零产出） | ❌ | ✅（假 LLM 补了抽取剧本） |
+
+⇒ 本轮 E2E 的「全绿」与 7-B 的「全绿」**不是同一件事**：
+7-B 的两条 BM25 绿是**验错了对象**（§14.4.4），本轮的绿是**真验了**。
+
+### 变异清单的构成（79 条）
+
+| 段 | 条数 | 说明 |
+|---|---|---|
+| 既有 | 72 | 7-B 结转 |
+| 批次 7-C · 摄取状态诚实性 | 3 | 全失败不抛 / 假 LLM 不按提示词回剧本 / 特征串手抄 |
+| 批次 7-C · E2E 路径隔离 | 1 | 用例改回读自己进程的 settings |
+| 批次 7-C · 清单反向点名补登记 | 3 | 工具自身守卫（自变异）/ 用户更新字段语义 / 驱动 API 契约 |
+
+⚠️ 变异清单里的**自变异**（工具自己变异自己）看着吓人，实测安全：
+运行中的进程用的是**已加载的字节码**（不受文件改动影响），子进程 import 时才看到变异态
+⇒ 守卫能红，而这一轮验证**自身的安全网完好**。
+
+## 14.7 遗留与待办
+
+- ⭐ **变异脚本对"目标文件不存在"没有守卫**（另一会话独立核实）：
+  `verify_e2e_catches_regressions.py` 的 pristine 快照是**无条件** `path.read_bytes()`，
+  没有 `path.exists()` 判断 ⇒ 清单里只要有一个目标文件被改名/删除，
+  整轮验证会在**构建快照时** `FileNotFoundError` 直接崩掉 ⇒ **全轮 0 结果**
+  （不是"那一条变异失败"，是其余全部证据一起丢）。
+  ⇒ 建议：缺目标时**跳过该条 + 打印点名 + 结论里列出**，其余照常验完
+  （已就该项与用户确认中）。
+- **跨会话写集冲突**：另一会话的 `verify_e2e_catches_regressions.py` 与我的工具修复已合并
+  （§14.3.3），对方已独立复核（AST 通过 / ruff 全绿 / 语义自洽），
+  并就「是否提交」向用户确认；该文件**目前仍未提交**（属他们的写集）。
+- **生产侧 BM25 索引里混进了 E2E 测试文档**（§14.4.4 实证：120 条索引里有 3 份
+  E2E 上传的文档）—— fullstack 档按设计会真写开发 Milvus，而生产索引是从
+  **同一个开发 Milvus** 重建的 ⇒ E2E 数据会流进生产索引。
+  ⚠️ 这是**既有设计**（"Milvus 真写入 + run_id 前缀隔离"）的副作用，不是本轮引入；
+  但它意味着"生产索引非空"不能当作"E2E 检索链路是通的"的证据。
+- `%TEMP%\vrstaff_*` 约 200 个临时脚本/日志：本机删除被硬策略拦截（mavis-trash 不可调用），
+  需人工清理：
+  `Get-ChildItem $env:TEMP -Filter 'vrstaff_*' | Remove-Item -Recurse -Force`
+
 
 
