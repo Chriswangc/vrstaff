@@ -223,6 +223,22 @@ class Settings(BaseSettings):
     #   候选有意义, 尾部本来就会被 top_k 截掉 —— 收紧到 10, 黄金集回归观察质量。
     RERANK_TOP_N: int = 10
 
+    # ⭐ 重排能力开关 (2026-10-22, 批次 7-H): 关闭后重排模型**完全不被加载**
+    #   (连线程都不起), 检索走 RRF 原始顺序保序降级。默认 True = 零行为变化。
+    #
+    #   为什么需要它 (E2E 隔离环境实测):
+    #     重排是进程内加载的 ~2.2GB cross-encoder, 冷加载时 torch 反序列化
+    #     会**长时间独占 GIL** ⇒ 事件循环被饿死。实测: watchdog 的 120s 预算
+    #     早就到期了, 但主线程**拿不到 GIL** 连那行"降级"日志都打不出来,
+    #     整个请求冻了 **42 分钟**, 审批 POST 排队到 600s 读超时。
+    #     ⇒ 在内存受限的隔离环境(E2E)里, "不加载"是唯一可靠的降级;
+    #     watchdog 的时间预算对**GIL 被霸占**的重活**无效**(它只放弃等待,
+    #     不中断阻塞, 而放弃之后连降级逻辑都要排队等 GIL)。
+    #
+    #   ⚠️ 关掉它 = 整层精排缺失(检索质量降级), 但这是**显式**的降级:
+    #     graph_rag 会打 "重排服务不可用, 保持 RRF 顺序", 不会静默假装排过。
+    RERANK_ENABLED: bool = True
+
     # ========== BM25 索引（进程内 rank_bm25 + jieba）==========
     BM25_INDEX_PATH: str = "D:/vrstaff-data/sqlite/bm25_index.pkl"
     # ⚠️ BM25 索引**加载**的软预算(秒)。与 MILVUS_QUERY_BUDGET / NEO4J_QUERY_BUDGET

@@ -62,9 +62,18 @@ def rerank(
     #   (它服务的是 embedding 这种"尽量给个数"的场景), 但重排是**排序**,
     #   全 0 分排序 = 原序, 精排层名存实亡。这里显式区分。
     if embedding_client._get_reranker() is None:
+        # ⭐ 报错必须给出**真实的本地目录**与**真实原因**:
+        #   · 这里原来只报模型名("BAAI/bge-reranker-v2-m3"), 排查者根本不知道
+        #     它到底去哪儿找了 —— 2026-10-22 那次 42 分钟的挂死就是这么难定位的。
+        #   · "被显式禁用"与"加载失败"是两种完全不同的处置, 不能混成一句话。
+        if not settings.RERANK_ENABLED:
+            raise RuntimeError(
+                "重排后端不可用: 已通过 RERANK_ENABLED=false 显式禁用 "
+                "(检索按 RRF 原始顺序保序作答)"
+            )
         raise RuntimeError(
             "重排后端不可用: FlagEmbedding 与 CrossEncoder 均无法加载 "
-            f"(模型目录 {settings.RERANK_MODEL_NAME})"
+            f"(本地模型目录 {embedding_client.local_model_dir(settings.RERANK_MODEL_NAME)})"
         )
 
     # ⚠️ 键名归一: embedding_client.rerank 返回的键是 "score",

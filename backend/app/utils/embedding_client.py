@@ -43,6 +43,54 @@ def _local_model_path(model_name: str) -> str:
     return str(Path(settings.MODELS_DIR) / Path(model_name).name)
 
 
+def local_model_dir(model_name: str) -> Path:
+    """模型名 → 本地目录 (Path)。
+
+    ⚠️ 必须**经 `_local_model_path` 派生**: 它是"模型名 → 路径"的唯一实现,
+    加载路径、预检与诊断文案都从这里走 —— 否则测试与替身接不上。
+
+    公开给调用方做**诊断文案** —— 报"它到底去哪儿找了"(真实路径),
+    而不是报模型名。2026-10-22 实测: 故障消息里只有 "BAAI/bge-reranker-v2-m3"
+    这种模型名时, 排查者根本不知道它去找的是哪个目录。
+    """
+    return Path(_local_model_path(model_name))
+
+
+#: 权重文件后缀 —— 目录里有 config.json 还**不算**"模型就绪",
+#: 还得真的有权重, 否则下游会把它当成"要下载的仓库"而不是"本地模型"。
+_WEIGHT_SUFFIXES = (".safetensors", ".bin", ".pt")
+
+
+def _assert_local_model_ready(model_name: str, what: str) -> Path:
+    """加载前预检: 本地模型目录必须**存在且完整**, 否则立即失败。
+
+    ⭐⭐ 为什么不预检就会静默联网 (2026-10-22 实测):
+      本地目录不存在时, sentence_transformers / huggingface_hub 会把
+      这个**路径字符串当成仓库 ID**, 去 huggingface.co 找对应仓库并下载。
+      在离线/受限网络里, 那不是"快速失败", 而是**长时间静默重试**:
+      实测重排模型这一路挂掉整整 **42 分钟**, 期间请求全部排队。
+
+    ⇒ 所以这里在**进库之前**就把目录校验掉, 并且错误消息带**真实本地路径**
+      (而不是模型名) —— 排查时第一眼就要看到"它到底去哪儿找了"。
+
+    异常: RuntimeError (目录缺失/不完整)
+    """
+    path = local_model_dir(model_name)
+    if not path.is_dir():
+        raise RuntimeError(
+            f"{what}本地目录不存在: {path} —— 已禁止联网回退"
+            f"(离线环境下 HF 会把路径当仓库 ID 去下载, 表现为长时间静默挂起)"
+        )
+    if not (path / "config.json").is_file():
+        raise RuntimeError(f"{what}本地目录不完整(缺 config.json): {path}")
+    names = {p.name for p in path.iterdir()}
+    if not any(n.endswith(_WEIGHT_SUFFIXES) for n in names):
+        raise RuntimeError(
+            f"{what}本地目录不完整(缺权重文件 {'/'.join(_WEIGHT_SUFFIXES)}): {path}"
+        )
+    return path
+
+
 @lru_cache(maxsize=1)
 def _get_embedder():
     """
@@ -82,8 +130,17 @@ def _load_embedder():
     """真正干活的加载器 (被看门狗包住, 单独成函数才好测)"""
     from sentence_transformers import SentenceTransformer
 
-    path = _local_model_path(settings.EMBEDDING_MODEL_NAME)
-    return SentenceTransformer(path, device=settings.EMBEDDING_DEVICE)
+    # ⭐ 预检在**进库之前**: 目录不存在时 HF 会把路径当仓库 ID 去联网下载,
+    #   离线环境下那是"长时间静默挂起"而不是快速失败 (见 _assert_local_model_ready)。
+    path = _assert_local_model_ready(settings.EMBEDDING_MODEL_NAME, "嵌入模型")
+    try:
+        return SentenceTransformer(
+            str(path), device=settings.EMBEDDING_DEVICE, local_files_only=True
+        )
+    except TypeError:
+        # 旧版 sentence-transformers 没有 local_files_only 参数 —— 兜底,
+        # 但预检已经保证目录存在, 所以不会退化成联网下载。
+        return SentenceTransformer(str(path), device=settings.EMBEDDING_DEVICE)
 
 
 # 加载失败状态: {模型名: 失败时刻}
@@ -141,6 +198,14 @@ def _get_reranker():
       原来只走第 1 条, 而本机没装 FlagEmbedding → 重排恒不可用,
       每次都静默降级成"全 0 分保序", 等于整层精排缺失却没有任何报错。
     """
+    # ⭐ 能力开关: 关掉就**完全不碰**模型 (不起线程、不读权重、不联网)。
+    #   放最前面 —— 它是"显式禁用", 不该留下任何"尝试过加载"的痕迹。
+    if not settings.RERANK_ENABLED:
+        logger.info(
+            "[embedding_client] 重排已通过 RERANK_ENABLED=false 禁用, 不加载重排模型"
+        )
+        return None
+
     if _in_cooldown("重排模型"):
         logger.warning(
             "[embedding_client] 重排模型此前加载失败, 冷却期内直接降级保序 (不再重试加载)"
@@ -165,11 +230,11 @@ def _get_reranker():
 
 def _load_reranker():
     """真正干活的重排模型加载器 (被看门狗包住, 单独成函数才好测)"""
-    path = _local_model_path(settings.RERANK_MODEL_NAME)
+    path = _assert_local_model_ready(settings.RERANK_MODEL_NAME, "重排模型")
     try:
         from FlagEmbedding import FlagReranker
 
-        return FlagReranker(path, use_fp16=False)
+        return FlagReranker(str(path), use_fp16=False)
     except ImportError:
         pass  # 没装 FlagEmbedding, 走下面的 CrossEncoder
     except Exception as e:
@@ -178,7 +243,14 @@ def _load_reranker():
 
     from sentence_transformers import CrossEncoder
 
-    return CrossEncoder(path, device=settings.EMBEDDING_DEVICE)
+    try:
+        return CrossEncoder(
+            str(path), device=settings.EMBEDDING_DEVICE, local_files_only=True
+        )
+    except TypeError:
+        # 旧版 sentence-transformers 没有 local_files_only 参数 —— 兜底,
+        # 但预检已经保证目录存在, 所以不会退化成联网下载。
+        return CrossEncoder(str(path), device=settings.EMBEDDING_DEVICE)
 
 
 def clear_embed_cache() -> int:
@@ -299,14 +371,20 @@ def warmup_models() -> dict:
         status["embed_ms"] = int((_time.perf_counter() - t0) * 1000)
 
     t0 = _time.perf_counter()
-    try:
-        rerank("预热查询", ["预热文档"], top_n=1)  # 触发 reranker 加载 + 一次打分
-        status["rerank_ok"] = True
-    except Exception as e:
-        # rerank() 内部对加载失败已保序降级, 走到这说明异常在别处 —— 照实记录
-        logger.warning("[embedding_client] 重排模型预热失败: %s: %s", type(e).__name__, e)
-    finally:
-        status["rerank_ms"] = int((_time.perf_counter() - t0) * 1000)
+    if not settings.RERANK_ENABLED:
+        # ⚠️ 被显式禁用时**不能**报 rerank_ok=True: rerank() 在模型不可用时
+        # 返回全 0 分保序, 不抛异常 —— 不区分的话, 预热报告会谎称"重排可用"。
+        status["rerank_ok"] = False
+        logger.info("[embedding_client] 重排已禁用 (RERANK_ENABLED=false), 跳过重排预热")
+    else:
+        try:
+            rerank("预热查询", ["预热文档"], top_n=1)  # 触发 reranker 加载 + 一次打分
+            status["rerank_ok"] = True
+        except Exception as e:
+            # rerank() 内部对加载失败已保序降级, 走到这说明异常在别处 —— 照实记录
+            logger.warning("[embedding_client] 重排模型预热失败: %s: %s", type(e).__name__, e)
+        finally:
+            status["rerank_ms"] = int((_time.perf_counter() - t0) * 1000)
 
     logger.info(
         "[embedding_client] 模型预热完成: embed_ok=%s (%dms), rerank_ok=%s (%dms)",
