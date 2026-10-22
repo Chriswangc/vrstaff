@@ -388,7 +388,12 @@ async function waitForHealth(timeoutMs: number): Promise<void> {
       const timer = setTimeout(() => ctrl.abort(), 10_000)
       const resp = await fetch(`${BACKEND_URL}/api/health`, { signal: ctrl.signal })
       clearTimeout(timer)
-      if (resp.status === 200) return
+      // ⚠️ 2026-10-22 (批次 7-G, E-9): /api/health 在**依赖降级**时回 **503**
+      //   (不再是 200) ⇒ 只认 200 的话, 隔离 E2E 后端(无 Neo4j/Milvus, 必然降级)
+      //   **永远等不到** ⇒ 整套浏览器回归假死在启动等待(且没有任何失败断言)。
+      //   判据改成"收到 HTTP 响应": 进程起来了就算就绪;
+      //   依赖是否可用由各用例自己断言。
+      if (resp.status === 200 || resp.status === 503) return
     } catch {
       // 还没起来, 继续等
     }

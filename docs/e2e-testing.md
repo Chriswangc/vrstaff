@@ -214,7 +214,12 @@ Playwright globalSetup                    vite (webServer)
 
 ## 11. 全真链路档（`test_e2e_fullstack.py`，marker=`fullstack`）
 
-**它补的是哪一层**：`tests_e2e` 的全部前提是**没有外部依赖** —— conftest 关掉 WeKnora、跳过模型预热，`/api/health` 报 degraded 而非 5xx。正因如此，它在 CI 上稳定，但也因此**看不见依赖真在环时的行为**。
+**它补的是哪一层**：`tests_e2e` 的全部前提是**没有外部依赖** —— conftest 关掉 WeKnora、跳过模型预热，`/api/health` 报 **503 + degraded**（2026-10-22 起：依赖降级不再回 200，见批次 7-G / E-9）。正因如此，它在 CI 上稳定，但也因此**看不见依赖真在环时的行为**。
+
+> ⚠️ 因为降级是 503，`tests_e2e/conftest.py` 与 `frontend/e2e/globalSetup.ts`
+> 的**就绪等待**都改成「收到 HTTP 响应（200 或 503）」即视为进程已起 ——
+> 仍用「== 200」会让整套 E2E 假死在启动等待，且**没有任何失败断言**
+> （CI 上只留下 job 超时，看的人会误判成"某条用例不稳定"）。
 
 ```bash
 docker compose -f docker/docker-compose.yml up -d milvus neo4j
