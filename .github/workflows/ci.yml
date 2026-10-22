@@ -312,11 +312,24 @@ jobs:
 
       - name: Scan for hardcoded secrets
         run: |
-          # 检查 API Key / 私钥硬编码 (防止 P0-01 回归)
-          if grep -rE "sk-(test-[A-Za-z0-9_-]{20,}|WNAfIk)" backend/app backend/.env.example 2>/dev/null | grep -v "sk-test-" | grep -v "sk-your-"; then
-            echo "::error::检测到疑似硬编码的 API Key!"
-            exit 1
-          fi
+          # ⭐ 2026-10-22: 扫描逻辑**只有一份** —— backend/scripts/dev/scan_secrets.py。
+          #   原来是行内 grep:
+          #     grep -rE "sk-(test-[A-Za-z0-9_-]{20,}|<硬编码字面量>)" backend/app backend/.env.example
+          #   两个**结构性**缺陷(不是"没配好", 是设计错了):
+          #     ① 路径太窄 —— 只扫 backend/app + .env.example。实测那枚真实泄露的
+          #        Key 躺在 deliverables/engineering-assurance/review_results.json,
+          #        **完全不在扫描范围内**, 门禁一路绿灯;
+          #     ② 形状太窄 —— 唯一能匹配真 Key 的分支是硬编码字面量(只认那一枚),
+          #        换一枚新泄露的 Key 压根匹配不上。
+          #   而且"CI 的 grep + 本地守卫"两套实现必然漂移 —— 规则一改就不同步。
+          #
+          #   现在:
+          #     · 范围 = git 跟踪文件集合(= 会被提交进仓库的文件, 任意类型);
+          #     · 形状 = sk- 高熵 + 私钥块 / AWS Access Key / GitHub / Slack;
+          #     · 已知泄露的那一枚按 SHA-256 指纹认人(仓库里不存明文);
+          #     · 同一份实现被告警守卫 tests/test_config_security.py 复用 → 不漂移。
+          #   本步骤只用标准库 → 不必装后端依赖就能跑。
+          python backend/scripts/dev/scan_secrets.py
 
   # ============================================================
   # 课程完整性门禁(L1-L5 注释规范 + demo ↔ 测试配对)
