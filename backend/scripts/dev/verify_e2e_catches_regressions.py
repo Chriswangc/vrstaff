@@ -1781,7 +1781,7 @@ def main() -> int:
             # 后果: 上游 intent 节点抽出的实体又被丢掉 ⇒ 同一问题被分类两次,
             # 而"intent 与决策不一致"重新变成无人观测的事实。
             BACKEND_ROOT / "app" / "graph" / "dispatch_log.py",
-            r"^([ \t]+)return append\(state, \{\*\*upstream_context\(state\), \*\*entry\}\})",
+            r"^([ \t]+)return append\(state, \{\*\*upstream_context\(state\), \*\*entry\}\)",
             r"\1return append(state, entry)  # 变异: 派单记录不带上下文",
             ["tests/test_dispatch_context_guard.py"],
         ),
