@@ -546,13 +546,35 @@ ensure_backend_venv() {
     PY_WIN="$(cygpath -w "$PY")"
     REQ_FILE_WIN="$(cygpath -w "$ROOT/backend/requirements.txt")"
 
-    # 依赖是否已装：用无缓存的方式探测一个关键包
-    if ! "$PY_WIN" -c "import fastapi, langgraph" >/dev/null 2>&1; then
+    # 依赖是否已装：判据是 "requirements.txt 的安装戳"（2026-10-22, E-5），
+    # 而不是 `import fastapi, langgraph`。
+    # ⚠️ 旧判据只看**两个包**：requirements.txt 里新增任何依赖，它依然判"已装"
+    #    → 永远不装 → 运行期 ImportError，而报错点离根因（清单变了）很远。
+    #    本仓正在新增依赖（langchain-core / aiosqlite / numpy / langchain-anthropic），
+    #    这条判据正好会踩中。
+    local CHECK_REQ_WIN STAMP_WIN
+    CHECK_REQ_WIN="$(cygpath -w "$ROOT/backend/scripts/dev/check_requirements.py")"
+    STAMP_WIN="$(cygpath -w "$ROOT/backend/.venv/.requirements.sha256")"
+
+    if ! "$PY_WIN" "$CHECK_REQ_WIN" --requirements "$REQ_FILE_WIN" --stamp "$STAMP_WIN"; then
         info "安装后端依赖（首次安装较慢，包含 chromadb/langgraph/rank_bm25 等库）..."
         # 默认用清华源（国内快），如需官方源设 PIP_INDEX_URL 环境变量覆盖
         local pip_index="${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}"
-        "$PY_WIN" -m pip install --quiet -i "$pip_index" -r "$REQ_FILE_WIN" \
-            || { err "依赖安装失败，请检查网络或手动执行: cd backend && .venv/Scripts/python.exe -m pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple"; exit 1; }
+        if ! "$PY_WIN" -m pip install --quiet -i "$pip_index" -r "$REQ_FILE_WIN"; then
+            # ⚠️ 装不上不一定要命：离线机器上"清单变了但环境其实够用"是常态。
+            #    只要基础导入还正常就放行（并明确告警），否则直接退出 ——
+            #    放行时**不写戳**，下次启动仍会重试安装，不会把问题永久盖住。
+            if "$PY_WIN" -c "import fastapi, langgraph" >/dev/null 2>&1; then
+                warn "依赖安装失败，但基础导入正常 —— 继续启动（新增依赖可能缺失，运行期才会报错）"
+                warn "  修法: cd backend && .venv/Scripts/python.exe -m pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple"
+            else
+                err "依赖安装失败，请检查网络或手动执行: cd backend && .venv/Scripts/python.exe -m pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple"
+                exit 1
+            fi
+        else
+            "$PY_WIN" "$CHECK_REQ_WIN" --requirements "$REQ_FILE_WIN" --stamp "$STAMP_WIN" --write-stamp \
+                || warn "依赖安装戳写入失败（下次启动会重装依赖，不影响本次运行）"
+        fi
     fi
     ok "后端 Python 环境就绪"
 }
