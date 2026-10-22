@@ -63,6 +63,58 @@ NO_EVIDENCE_RULE = (
 )
 
 
+# ============================================================
+# 契约段 / 脚手架段 —— 两条路径共用 (2026-10-22, 批次 7-F)
+# ============================================================
+#
+# ⭐ 为什么把它们从 build_answer_prompt 里**拆出来**:
+#   此前"契约"与"脚手架"是 build_answer_prompt 的**内部实现**, 于是只有
+#   业务 4 个 agent 能拿到它们 —— 员工路径自拼 prompt, 于是:
+#     · 员工答案**没有 [n] 引用契约** ⇒ 引用溯源在员工路径恒失效
+#     · 员工 prompt 里连"## 上下文信息"这一段都不存在, 而引用契约
+#       原文写的是"若「上下文信息」里的段落带有 [n] 形式的编号" ——
+#       **契约指向一个不存在的段落**, 等于给模型一条无法执行的指令
+#   拆出来之后, 员工 prompt 与业务 prompt 用**同一份**契约与**同一段**
+#   脚手架 ⇒ "答案应该长什么样"重新有了单一定义。
+#
+# ⚠️ build_answer_prompt 的**输出必须逐字不变**(守卫:
+#   tests/test_answer_contract_single_source_guard.py 用黄金快照锁住) ——
+#   它是 4 个业务 agent 的既有 prompt, 改一个字都会让全部既有用例的
+#   断言漂移, 而那种漂移极难分辨是"改坏了"还是"预期变了"。
+
+def contract_block() -> str:
+    """「回答契约」段 —— 三条硬规则, 业务与员工共用。
+
+    ⚠️ 条款**只有这一份**: 此前员工路径在 employee_prompt 的边界块里
+    另写了一句"检索不到依据时直接说没查到…", 与 NO_EVIDENCE_RULE 语义
+    重叠 —— 同一份真相手抄两遍, 改一处漏一处就是某个路径悄悄不守。
+    """
+    return "\n".join(
+        [
+            "## 回答契约",
+            f"1. {GROUNDING_RULE}",
+            f"2. {CITATION_RULE}",
+            f"3. {NO_EVIDENCE_RULE}",
+        ]
+    )
+
+
+def context_section(context: str) -> str:
+    """「上下文信息」段 —— 检索结果原文 (含 [n] 编号)。
+
+    ⚠️ 段落标题**必须**叫"上下文信息": 引用契约的原文是
+    "若「上下文信息」里的段落带有 [n] 形式的编号" —— 标题对不上,
+    契约就成了一条指向不存在段落的指令。
+    """
+    return "## 上下文信息\n" + (context or "(无)")
+
+
+def context_block(context: str, question: str, output_hint: str = "") -> str:
+    """「上下文信息 + 用户问题 + 你的回答」三段脚手架。"""
+    tail = f"## 你的回答（{output_hint}）" if output_hint else "## 你的回答"
+    return f"{context_section(context)}\n\n## 用户问题\n{question}\n\n{tail}"
+
+
 def build_answer_prompt(
     *,
     persona: str,
@@ -85,23 +137,11 @@ def build_answer_prompt(
        提示注入的防线在"如何检索"与"如何判定", 不在"把原文洗一遍"
        (洗一遍反而会破坏引用编号的对应关系)。
     """
-    lines: list[str] = [f"你是{persona}。", "", "## 回答契约"]
-    lines.append(f"1. {GROUNDING_RULE}")
-    lines.append(f"2. {CITATION_RULE}")
-    lines.append(f"3. {NO_EVIDENCE_RULE}")
+    lines: list[str] = [f"你是{persona}。", "", contract_block()]
     if principles:
         lines += ["", "## 回答原则"]
         lines += [f"{i}. {p}" for i, p in enumerate(principles, start=1)]
-    lines += [
-        "",
-        "## 上下文信息",
-        context or "(无)",
-        "",
-        "## 用户问题",
-        question,
-        "",
-        f"## 你的回答（{output_hint}）" if output_hint else "## 你的回答",
-    ]
+    lines += ["", context_block(context, question, output_hint)]
     return "\n".join(lines)
 
 

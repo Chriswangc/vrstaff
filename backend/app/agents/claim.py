@@ -14,6 +14,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 
 from app.agents.answer_prompt import build_answer_prompt, no_result_text
 from app.agents.base import BaseAgent
+from app.agents.retrieval_args import retrieve_for_answer
 from app.graph.state import AgentState
 from app.retrieval.graph_rag import grounded_retrieve
 from app.utils.llm import chat_invoke, get_llm
@@ -39,22 +40,16 @@ class ClaimAgent(BaseAgent):
 
     def __call__(self, state: AgentState) -> dict:
         user_message = state["messages"][-1].content
-        # ⚠️ AGENTS.md §11.2: (state.get(k) or default) —— 不是 state.get(k, default)
-        #   守卫: tests/test_state_get_default_trap.py
-        entities = state.get("entities") or []
 
         self.log(f"工单服务: {user_message[:50]}...")
 
-        retrieval = grounded_retrieve(
+        # ⭐ 检索装配只有一处 (app/agents/retrieval_args.py): 参数与三态权限语义
+        #   都是单源。`retrieve=grounded_retrieve` 里的名字是**本模块的全局名**,
+        #   测试靠 monkeypatch 本模块属性来替身它 ⇒ 必须在调用时解析。
+        retrieval = retrieve_for_answer(
+            state,
             question=user_message,
-            linked_entities=entities,
-            top_k=5,
-            # ⚠️ 不能 `or None`: [] = 零权限, None = 不过滤。
-            # 改写后零权限用户会拿到全量语料（越权且无告警）。
-            # 三态见 tests/test_permissions_semantics.py
-            permitted_doc_ids=state.get("permitted_doc_ids"),
-            user_id=state.get("user_id") or None,
-            user_roles=state.get("user_roles") or None,
+            retrieve=grounded_retrieve,
         )
 
         if retrieval["is_high_risk"]:

@@ -311,10 +311,12 @@ class TestEmployeeBindsActionContext:
 
         seen: list = []
 
-        # ⚠️ 替身签名必须与真身 grounded_retrieve(question, linked_entities, *,
-        #    permitted_doc_ids, ...) 一致: 替身比生产宽容 = 假绿(生产签名
+        # ⚠️ 替身签名必须与真身 grounded_retrieve(question, linked_entities,
+        #    top_k=5, *, permitted_doc_ids, ...) 一致: 替身比生产宽容 = 假绿(生产签名
         #    改了测试照样过, 上线第一次跑员工节点才 TypeError)。
-        def _fake_grounded(question, linked_entities=None, *,
+        #    ⚠️ 2026-10-22(批次 7-F): 补上 `top_k` —— 替身比生产**更窄**同样会炸,
+        #    检索装配统一到 app/agents/retrieval_args.py 之后它就显式传了这一项。
+        def _fake_grounded(question, linked_entities=None, top_k=None, *,
                            permitted_doc_ids=None, user_id=None, user_roles=None):
             return {
                 "merged": [{"content": "制度条文", "source": "policy"}],
@@ -348,7 +350,7 @@ class TestEmployeeBindsActionContext:
         from app.actions.bus import current_action_context
         from app.agents import employees as emp
 
-        monkeypatch.setattr(emp, "grounded_retrieve", lambda question, linked_entities=None, *,
+        monkeypatch.setattr(emp, "grounded_retrieve", lambda question, linked_entities=None, top_k=None, *,
                             permitted_doc_ids=None, user_id=None, user_roles=None: {
             "merged": [], "context_text": "条文", "has_results": True, "is_high_risk": False,
             "vector_results": [], "bm25_results": [], "graph_results": [],
@@ -396,15 +398,18 @@ class TestEmployeeRetrievalContract:
 
         real_sig = inspect.signature(real_grounded)
 
-        def _spy(question, linked_entities=None, *, permitted_doc_ids=None,
+        def _spy(question, linked_entities=None, top_k=None, *, permitted_doc_ids=None,
                  user_id=None, user_roles=None):
             # 兼容性断言: 实参必须能绑到真身签名上
-            real_sig.bind(question, linked_entities,
+            # ⚠️ top_k 也要绑 (2026-10-22, 批次 7-F): 真身本来就有这个参数,
+            #   检索装配统一之后**显式**传了它 ⇒ 漏绑就等于漏验一个真参数。
+            real_sig.bind(question, linked_entities, top_k,
                           permitted_doc_ids=permitted_doc_ids,
                           user_id=user_id, user_roles=user_roles)
             calls.append({
                 "question": question,
                 "linked_entities": linked_entities,
+                "top_k": top_k,
                 "permitted_doc_ids": permitted_doc_ids,
             })
             return {
@@ -527,10 +532,12 @@ class TestEndToEnd:
                     "requested_employee": request,
                 }
 
-        # ⚠️ 替身签名必须与真身 grounded_retrieve(question, linked_entities, *,
-        #    permitted_doc_ids, ...) 一致: 替身比生产宽容 = 假绿(生产签名
+        # ⚠️ 替身签名必须与真身 grounded_retrieve(question, linked_entities,
+        #    top_k=5, *, permitted_doc_ids, ...) 一致: 替身比生产宽容 = 假绿(生产签名
         #    改了测试照样过, 上线第一次跑员工节点才 TypeError)。
-        def _fake_grounded(question, linked_entities=None, *,
+        #    ⚠️ 2026-10-22(批次 7-F): 补上 `top_k` —— 替身比生产**更窄**同样会炸,
+        #    检索装配统一到 app/agents/retrieval_args.py 之后它就显式传了这一项。
+        def _fake_grounded(question, linked_entities=None, top_k=None, *,
                            permitted_doc_ids=None, user_id=None, user_roles=None):
             return {
                 "merged": [{"content": "制度条文", "source": "policy"}],

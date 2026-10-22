@@ -47,6 +47,7 @@ LangChain/LangGraph 抽象映射:
 
 from __future__ import annotations
 
+from app.agents.answer_prompt import contract_block
 from app.domain.employees import EmployeeSpec
 
 # ============================================================
@@ -95,7 +96,13 @@ def _boundary_block(spec: EmployeeSpec, peers: dict[str, str]) -> str:
         "边界:",
         f"- 只回答与「{spec.display_name}」岗位相关的问题。检索到的资料若与本岗位无关, "
         "宁可回答「这块不在我的职责范围」, 也不要用它凑答案。",
-        "- 检索不到依据时直接说没查到, 不要编造制度条文、金额或时效。",
+        # ⚠️ 2026-10-22(批次 7-F) 删掉了原来这条:
+        #   "检索不到依据时直接说没查到, 不要编造制度条文、金额或时效。"
+        #   它与 answer_prompt.NO_EVIDENCE_RULE 是**同一件事的第二份** ——
+        #   同一份真相手抄两遍, 改一处漏一处就是某个路径悄悄不守。
+        #   现在证据规则由「回答契约」统一承载(见 build_system_prompt)。
+        #   ⚠️ 本块剩下的是**范围**边界(哪些问题不归我)与**权限**边界
+        #     (哪些动作要走审批) —— 与"证据不足时怎么办"是三件事, 不要混。
         "- 涉及金额变动、对外承诺、不可逆操作, 一律说明需要走审批流程, "
         "不能代替人做决定。",
     ]
@@ -119,6 +126,15 @@ def build_system_prompt(
     :param tool_names: 该员工已装配的工具名; 非空时追加"必须真调工具"的强指令
     :param bound_systems: 该员工绑定的 MCP server 名(展示用, 给人看的)
     :param peers: employee_id → display_name, 用于把 handoff_targets 说成人话
+
+    ⭐ 2026-10-22(批次 7-F): 这里**并入了「回答契约」** ——
+      此前员工 prompt 是自拼的, 不含 [n] 引用契约与 grounding 契约,
+      于是员工答案**没有引用编号**(引用溯源在员工路径恒失效),
+      而引用契约原文写的是"若「上下文信息」里的段落带有 [n] 形式的编号" ——
+      员工 prompt 里连"## 上下文信息"这一段都不存在, 契约指向一个
+      **不存在的段落** = 给模型一条无法执行的指令。
+      ⇒ 现在契约与脚手架都来自 answer_prompt(唯一真相源),
+        业务路径与员工路径用**同一份**规则。
     """
     peers = peers if peers is not None else _peer_names()
 
@@ -127,6 +143,8 @@ def build_system_prompt(
         _identity_line(spec),
         _capability_block(spec),
         _system_block(bound_systems),
+        # ⭐ 契约: 只依据上下文 / [n] 引用编号 / 证据不足时诚实告知
+        contract_block(),
         _boundary_block(spec, peers),
     ]
     if tool_names:
@@ -140,6 +158,30 @@ def build_system_prompt(
         "你是有具体岗位和职责的员工。"
     )
     return "\n\n".join(parts)
+
+
+def render_no_result(spec: EmployeeSpec) -> str:
+    """检索无结果时给用户的话 —— **唯一副本**(2026-10-22, 批次 7-F)。
+
+    ⚠️ 为什么它**不**用 profile 的 `no_result_text`:
+      两者回答的是**不同的问题** ——
+        · profile.no_result_text: 按**意图**给的通用话术
+          ("根据您目前的问题, 暂时没有找到足够的信息…")
+        · 本函数: 按**岗位**给的下一步建议
+          ("把场景再说细一点, 或者直接问 X 之外的对应岗位")
+      合并会丢掉岗位化建议(用户不知道下一步该找谁), 而只留通用话术
+      等于让员工"查不到就闭嘴", 那正是产品最不想要的形态。
+
+    ⚠️ 但它**必须只有一份**: 此前这段文案硬编码在 app/agents/employees.py
+      的 `_answer` 里, 与"员工 prompt 生成"这个纯函数层混在一起 ——
+      既不可单测(要造一个员工实例才能调), 又容易在改 prompt 时被顺手改掉。
+      ⇒ 归到本模块(纯函数层), 逐字可断言。
+    """
+    return (
+        f"这块我没有查到明确的制度依据, 就不给你一个可能不准的答案了。\n\n"
+        f"建议: 把你的具体场景再说细一点(比如金额、时间、所属部门), "
+        f"或者直接问 {spec.display_name} 之外的对应岗位。"
+    )
 
 
 def render_self_intro(spec: EmployeeSpec, bound_systems: tuple[str, ...] | list[str] = ()) -> str:

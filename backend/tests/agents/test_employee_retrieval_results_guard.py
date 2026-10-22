@@ -27,9 +27,18 @@
 import pytest
 
 
-def _fake_grounded(question, linked_entities=None, *,
+def _fake_grounded(question, linked_entities=None, top_k=None, *,
                    permitted_doc_ids=None, user_id=None, user_roles=None):
-    """替身签名与真身一致（约定 #21: 替身比生产宽容 = 假绿）。"""
+    """替身签名与真身一致（约定 #21: 替身比生产宽容 = 假绿）。
+
+    ⚠️ 2026-10-22(批次 7-F): 补上 `top_k` —— 真身
+    `grounded_retrieve(question, linked_entities, top_k=5, *, ...)` 本来就有
+    这个参数, 而本替身此前**比生产更窄**(少一个关键字参数)。
+    员工路径此前不传 top_k 所以没暴露; 检索装配统一到
+    app/agents/retrieval_args.py 之后**显式**传了它 ⇒ 替身立刻 TypeError。
+    ⇒ 这正是"替身比生产宽容"的**反面**: 替身比生产**更窄**同样会炸,
+    只是炸在测试里(好过炸在生产)。
+    """
     return {
         "merged": [
             {"content": "报销制度条文", "source": "policy", "doc_id": "d1", "score": 0.9},

@@ -29,6 +29,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 
 from app.agents.answer_prompt import build_answer_prompt, no_result_text
 from app.agents.base import BaseAgent
+from app.agents.retrieval_args import retrieve_for_answer
 from app.graph.state import AgentState
 from app.retrieval.graph_rag import grounded_retrieve
 from app.utils.llm import chat_invoke, get_llm
@@ -77,28 +78,16 @@ class KnowledgeAgent(BaseAgent):
 def _run_knowledge_sync(state: AgentState) -> dict:
     """知识 Agent 同步核心逻辑"""
     user_message = state["messages"][-1].content
-    # ⚠️ AGENTS.md §11.2: state.get(k, default) 在键存在但值为 None 时
-    #   仍返回 None, 直接传到 grounded_retrieve 会让 _recall_graph 内
-    #   `for entity in linked_entities` 抛 'NoneType is not iterable'。
-    #   必须 (state.get(k) or default)。守卫: tests/test_state_get_default_trap.py
-    entities = state.get("entities") or []
 
-    # 复用模块级导入 (get_llm / grounded_retrieve): 函数内重复延迟导入
-    # 会遮蔽模块属性, 导致测试 patch.object(kn_mod, ...) 失效
-    retrieval = grounded_retrieve(
+    # ⭐ 检索装配只有一处 (app/agents/retrieval_args.py): 参数与**三态权限语义**
+    #   都是单源, 改一处即改全仓 (见该模块的 docstring)。
+    #   ⚠️ `retrieve=grounded_retrieve` 里的 `grounded_retrieve` 是**本模块的全局名**
+    #     —— 测试正是靠 monkeypatch 本模块属性来替身它, 所以必须在调用时解析,
+    #     不能让内核自己去 import (否则替身全部失效)。
+    retrieval = retrieve_for_answer(
+        state,
         question=user_message,
-        linked_entities=entities,
-        top_k=5,
-        # ⚠️ 三态语义，**不能**写 `or None`（曾经写错过，是活跃越权漏洞）:
-        #   None = 无权限上下文的内部调用（不过滤，只有 KB 工具走这条）
-        #   []   = 该用户对所有文档都无权 → 检索层过滤掉全部文档
-        #   [..] = 白名单
-        # `[] or None` 会把"零权限"改写成"不过滤"，方向与直觉相反:
-        # 最该被拦住的零权限用户反而拿到全量语料，且不报错、不告警。
-        # 详见 tests/test_permissions_semantics.py（三态的可执行定义）。
-        permitted_doc_ids=state.get("permitted_doc_ids"),
-        user_id=state.get("user_id") or None,
-        user_roles=state.get("user_roles") or None,
+        retrieve=grounded_retrieve,
     )
 
     if retrieval["is_high_risk"]:

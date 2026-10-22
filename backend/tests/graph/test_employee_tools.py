@@ -80,7 +80,7 @@ def tool_env(tmp_db_path, monkeypatch):
 
     monkeypatch.setattr(
         emp, "grounded_retrieve",
-        lambda question, linked_entities=None, *, permitted_doc_ids=None,
+        lambda question, linked_entities=None, top_k=None, *, permitted_doc_ids=None,
         user_id=None, user_roles=None: {
             "merged": [], "context_text": "条文", "has_results": True,
             "is_high_risk": False, "vector_results": [], "bm25_results": [],

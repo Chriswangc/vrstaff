@@ -59,7 +59,9 @@ from dataclasses import replace
 
 from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 
+from app.agents.answer_prompt import context_block, context_section
 from app.agents.base import BaseAgent
+from app.agents.retrieval_args import retrieve_for_answer
 from app.domain.employees import load_employees
 from app.retrieval.graph_rag import grounded_retrieve
 from app.tasks import repo
@@ -402,20 +404,19 @@ class BaseEmployeeAgent(BaseAgent):
         #   不该被动作上下文的约束波及; 而真正要发副作用的阶段一定在它之后。
         from app.actions.bus import ActionContext, action_scope
 
-        # ⚠️ 三态语义, **不能**写 `or None`(knowledge.py 里那条活跃越权漏洞
-        #   的同款写法, 曾在员工路径上原样复活): `[]` = 该用户对所有文档无权,
-        #   必须原样传下去让检索层过滤掉全部文档; `[] or None` 会把它改写成
-        #   "不过滤", 零权限用户反而拿到全量语料, 且不报错、不告警。
         # ⚠️ 调用形状必须与真身一致: grounded_retrieve(question, linked_entities,
         #   *, permitted_doc_ids, ...)。曾经写成 query= 关键字且漏掉必填的
         #   linked_entities —— 所有测试都替身了本模块的 grounded_retrieve,
         #   替身签名比生产宽容, 于是全绿、上线第一次跑员工节点就 TypeError。
-        retrieval = grounded_retrieve(
-            question,
-            (state.get("entities") or []),
-            permitted_doc_ids=state.get("permitted_doc_ids"),
-            user_id=state.get("user_id") or None,
-            user_roles=state.get("user_roles") or None,
+        # ⭐ 2026-10-22(批次 7-F): 参数装配改走 app/agents/retrieval_args.py
+        #   —— 与业务 4 agent **同一份**装配点, 三态权限语义也只剩一份。
+        #   ⚠️ `retrieve=grounded_retrieve` 里的名字是**本模块的全局名**:
+        #     测试靠 monkeypatch 本模块属性来替身它 ⇒ 必须在调用时解析,
+        #     内核不能自己 import(否则那些替身全部失效)。
+        retrieval = retrieve_for_answer(
+            state,
+            question=question,
+            retrieve=grounded_retrieve,
         )
         context_text = (retrieval.get("context_text") or "").strip()
         action_ctx = ActionContext(
@@ -486,7 +487,13 @@ class BaseEmployeeAgent(BaseAgent):
         )
         messages = [
             SystemMessage(content=system),
-            HumanMessage(content=f"任务: {question}\n\n检索到的资料:\n{context_text or '(无)'}"),
+            # ⭐ 2026-10-22(批次 7-F): 上下文段落用**统一标题**
+            #   (answer_prompt.context_section) —— 引用契约写的是
+            #   "若「上下文信息」里的段落带有 [n] 形式的编号",
+            #   这里若仍叫"检索到的资料", 契约就指向一个不存在的段落。
+            #   ⚠️ 工具循环里不放"## 你的回答"脚手架: 那是单趟作答的收尾提示,
+            #     ReAct 循环里模型要么调工具要么自己收尾, 加它只会添噪声。
+            HumanMessage(content=f"任务: {question}\n\n{context_section(context_text)}"),
         ]
         try:
             llm_with_tools = get_llm().bind_tools(tools)
@@ -546,21 +553,29 @@ class BaseEmployeeAgent(BaseAgent):
 
         if not context_text:
             # ⚠️ 缺省方向要与失败方向一致: 检索不到就说**没查到**, 不能拿
-            #   别的领域的资料凑一段像样的答案。这里原来还会把 employee_id
-            #   当前缀甩给用户看("[finance] 未在知识库中..."), 那既不像人话,
-            #   也把内部标识漏到了界面上。
-            return (
-                f"这块我没有查到明确的制度依据, 就不给你一个可能不准的答案了。\n\n"
-                f"建议: 把你的具体场景再说细一点(比如金额、时间、所属部门), "
-                f"或者直接问 {self.spec.display_name} 之外的对应岗位。"
-            )
+            #   别的领域的资料凑一段像样的答案。
+            # ⭐ 2026-10-22(批次 7-F): 话术归 employee_prompt.render_no_result
+            #   (纯函数层, 唯一副本) —— 此前它硬编码在这里, 与"员工 prompt 生成"
+            #   混在一起, 既不可单测又容易被改 prompt 时顺手改掉。
+            from app.agents.employee_prompt import render_no_result
+
+            return render_no_result(self.spec)
         try:
             llm = get_llm()
             # ⚠️ 经 chat_invoke (唯一出口): 熔断 + 限流 + llm span。
+            # ⭐ 2026-10-22(批次 7-F): 形状与业务路径同形 ——
+            #   SystemMessage = 身份+能力+边界+**回答契约**,
+            #   HumanMessage = 「## 上下文信息 / ## 用户问题 / ## 你的回答」脚手架。
+            #   此前这里是字符串拼接, 上下文段落**没有标题**, 而引用契约写的是
+            #   "若「上下文信息」里的段落带有 [n] 形式的编号" ⇒ 契约指向一个
+            #   **不存在的段落**, 等于给模型一条无法执行的指令;
+            #   而且员工答案因此**没有 [n] 引用编号**, 引用溯源在员工路径恒失效。
             resp = chat_invoke(
                 llm,
-                self.system_prompt
-                + f"\n\n问题: {question}\n\n检索到的资料:\n{context_text}\n\n请给出可执行的答复。",
+                [
+                    SystemMessage(content=self.system_prompt),
+                    HumanMessage(content=context_block(context_text, question)),
+                ],
                 node=self.name,
             )
             answer = str(getattr(resp, "content", resp) or "").strip()
