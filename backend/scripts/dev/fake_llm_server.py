@@ -58,6 +58,66 @@ class ScriptedToolCall:
     when_no_tool_name: str | None = None
 
 
+@dataclass
+class ScriptedTextReply:
+    """按**提示词**匹配的纯文本回复规则。
+
+    ⭐ 为什么需要它（2026-10-22 加）：图谱抽取（`app/ingestion/extractor.py`）
+    用的是**无 tools 的普通 invoke** —— 上面那套"按工具名匹配"永远命中不了 →
+    假 LLM 只能回纯文本 → 抽取 JSON 解析失败 → **每一块都被跳过** →
+    抽取零产出 → 摄取 `status=ok` 却图谱为空 → fullstack 档那条用例恒红。
+
+    ⭐ 这类缺口的症状**极像产品缺陷**（"图谱抽取坏了"），真相却在测试基础设施里 ——
+    与 2026-10-10 那次"工具名拼错 → 风险闸失效"同族。
+    """
+
+    #: 出现在 **system 提示词**里的特征串（用它识别"这条请求是干什么的"）
+    marker: str
+    #: 直接回的正文 —— 必须是调用方期待的**原文格式**（这里是抽取 JSON）
+    text: str
+
+
+def _extraction_marker() -> str:
+    """抽取提示词的特征串。
+
+    ⭐ 从**产品常量**取，不手抄 —— 手抄的产品字符串一改，假 LLM 就**静默失配**，
+    症状是"抽取零产出"，看起来像产品坏了，实际是测试基础设施过期了。
+    （延迟 import：避免这个脚本被 import 时就把 app 整包拉起来。）
+    """
+    from app.ingestion.extractor import EXTRACT_SYSTEM_PROMPT
+
+    return EXTRACT_SYSTEM_PROMPT.splitlines()[0].strip()
+
+
+#: 假 LLM 回的抽取结果。标签/关系必须取自 app.kg.schema 的白名单
+#: （`extractor._validate` 会把不认识的标签丢掉、关系降级为 RELATES_TO）。
+_FAKE_EXTRACTION_JSON = json.dumps(
+    {
+        "entities": [
+            {"name": "运维平台", "label": "Product", "description": "承载监控与告警的核心平台"},
+            {"name": "监控服务器", "label": "Feature", "description": "采集主机与业务指标的采集节点"},
+            {"name": "Prometheus", "label": "Product", "description": "指标存储与查询系统"},
+        ],
+        "relations": [
+            {"from": "运维平台", "to": "监控服务器", "type": "HAS_FEATURE"},
+            {"from": "监控服务器", "to": "Prometheus", "type": "REQUIRES"},
+        ],
+    },
+    ensure_ascii=False,
+)
+
+#: 默认的**提示词剧本**：覆盖"无 tools 的结构化文本产出"这类链路。
+#:
+#: ⚠️ 做成**工厂函数**而不是模块级常量：构造它要 import 产品模块取特征串，
+#: 放在模块级会让"import 这个脚本"也依赖 app 能不能 import 成功 ——
+#: 一个测试工具不该因为产品模块的依赖问题整个起不来。
+def default_text_replies() -> list[ScriptedTextReply]:
+    """默认的提示词剧本（每次构造 server 时现取特征串）。"""
+    return [
+        ScriptedTextReply(marker=_extraction_marker(), text=_FAKE_EXTRACTION_JSON),
+    ]
+
+
 #: 默认脚本: 覆盖三条 E2E 链路各自需要的派单决定。
 #:
 #: ⚠️ 工具名必须与**模型实际看到的名字**一致, 而那不等于源码里的函数名:
@@ -224,13 +284,47 @@ def _sse_chunk(delta: dict, finish_reason: str | None = None) -> str:
     return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
-def _derive_reply(body: dict) -> str:
+def _match_text_reply(
+    body: dict, replies: list[ScriptedTextReply] | None
+) -> ScriptedTextReply | None:
+    """按 **system 提示词**里的特征串匹配纯文本剧本。
+
+    ⭐ 为什么按 system 而不是 user：system 提示词是**契约**（"你是知识图谱构建专家…"），
+    user 里是**待处理的数据**（每次都不同）。拿数据做匹配键 = 每次都要改剧本。
+
+    匹配不到返回 None（调用方回默认正文）—— 与 `_match_script` 同样的纪律：
+    **不要在这里抛错**，把"剧本没覆盖"变成一次 500，排查成本远高于让它回落。
+    """
+    if not replies:
+        return None
+    sys_text = "\n".join(
+        str(m.get("content") or "")
+        for m in (body.get("messages") or [])
+        if isinstance(m, dict) and m.get("role") == "system"
+    )
+    if not sys_text:
+        return None
+    for rule in replies:
+        if rule.marker and rule.marker in sys_text:
+            return rule
+    return None
+
+
+def _derive_reply(body: dict, text_replies: list[ScriptedTextReply] | None = None) -> str:
     """无 tool_calls 时的兜底正文。
+
+    顺序: **先看提示词剧本**，没有命中才回声。
+    ⚠️ 顺序不能反 —— 回声是兜底, 剧本是契约:
+    先回声的话, 抽取链路永远拿到"（假 LLM）已收到: …" → JSON 解析失败 →
+    抽取零产出 → 症状像"图谱抽取坏了"。
 
     用**最后一条 user 消息**做回声, 而不是固定串 —— 纯固定串也能过
     "token 非空" 断言, 但回声能让"模型确实看见了这句提问"这件事
     在用例出错时更容易被肉眼定位。
     """
+    rule = _match_text_reply(body, text_replies)
+    if rule is not None:
+        return rule.text
     for msg in reversed(body.get("messages") or []):
         if msg.get("role") == "user":
             content = msg.get("content")
@@ -243,6 +337,8 @@ def _derive_reply(body: dict) -> str:
 class _Handler(BaseHTTPRequestHandler):
     # 由 FakeLLMServer 注入(见 FakeLLMServer.__init__ 的 type(...))
     scripts: list[ScriptedToolCall] = DEFAULT_SCRIPTS
+    #: 提示词剧本（按 system 提示词匹配 → 回纯文本；见 ScriptedTextReply）
+    text_replies: list[ScriptedTextReply] = []
     #: 记录收到的请求, 供用例断言"确实打到了假 LLM"(而非静默走了别的路)
     calls: list[dict] = []
     #: 最近一次请求体(流式路径要用 messages 兜底回声)
@@ -335,7 +431,7 @@ class _Handler(BaseHTTPRequestHandler):
             msg = _tool_call_message(script, f"call_{_completion_id()}")
             finish = "tool_calls"
         else:
-            msg = _text_content(_derive_reply(type(self).last_body))
+            msg = _text_content(_derive_reply(type(self).last_body, type(self).text_replies))
             finish = "stop"
         return {
             "id": _completion_id(),
@@ -379,7 +475,7 @@ class _Handler(BaseHTTPRequestHandler):
                 )
                 self.wfile.write(_sse_chunk({}, "tool_calls").encode("utf-8"))
             else:
-                text = _derive_reply(type(self).last_body)
+                text = _derive_reply(type(self).last_body, type(self).text_replies)
                 self.wfile.write(_sse_chunk({"role": "assistant"}).encode("utf-8"))
                 # 逐字分片: 真流式用例断言的是"token 增量非空且能拼出正文",
                 # 分片粒度太粗会让它测不到"多段拼接"这条真实路径
@@ -401,12 +497,25 @@ class FakeLLMServer:
             env["LLM_BASE_URL"] = srv.base_url
     """
 
-    def __init__(self, scripts: list[ScriptedToolCall] | None = None, port: int = 0):
+    def __init__(
+        self,
+        scripts: list[ScriptedToolCall] | None = None,
+        text_replies: list[ScriptedTextReply] | None = None,
+        port: int = 0,
+    ):
         self._scripts = scripts if scripts is not None else list(DEFAULT_SCRIPTS)
+        self._text_replies = (
+            text_replies if text_replies is not None else default_text_replies()
+        )
         self._handler = type(
             "_BoundHandler",
             (_Handler,),
-            {"scripts": self._scripts, "calls": [], "last_body": {}},
+            {
+                "scripts": self._scripts,
+                "text_replies": self._text_replies,
+                "calls": [],
+                "last_body": {},
+            },
         )
         self._httpd = ThreadingHTTPServer(("127.0.0.1", port), self._handler)
         self._thread = threading.Thread(
