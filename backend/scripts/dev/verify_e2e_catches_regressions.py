@@ -56,8 +56,8 @@ CHROMA = BACKEND_ROOT / "app" / "retrieval" / "chroma_store.py"
 SHELL = BACKEND_ROOT / "mcp_servers" / "shell_server.py"
 
 
-def _run(pytest_args: list[str]) -> tuple[bool, str]:
-    """跑指定 pytest, 返回 (是否有失败, 输出尾部)。
+def _run(pytest_args: list[str]) -> tuple[bool, str, bool]:
+    """跑指定 pytest, 返回 (是否有失败, 输出尾部, 是否**真的**执行了测试)。
 
     ⚠️ 必须显式清掉 `PYTEST_CURRENT_TEST` 与 pytest 自身的 env: 子进程若继承
        父 pytest 的环境变量, 会走到 conftest 里"跳过预热"之类的分支, 让
@@ -101,12 +101,12 @@ def _run(pytest_args: list[str]) -> tuple[bool, str]:
         re.search(r"\d+ (passed|failed|error)", out)
     )
     if not ran:
-        return False, f"[未真正执行测试] {out[-400:]}"
-    return proc.returncode != 0, out[-800:]
+        return False, f"[未真正执行测试] {out[-400:]}", False
+    return proc.returncode != 0, out[-800:], True
 
 
-def _run_vitest(test_file: str) -> tuple[bool, str]:
-    """跑前端 vitest 用例, 返回 (是否有失败, 输出尾部)。
+def _run_vitest(test_file: str) -> tuple[bool, str, bool]:
+    """跑前端 vitest 用例, 返回 (是否有失败, 输出尾部, 是否**真的**执行了测试)。
 
     ⭐ 为什么**直接调 node 而不是 npx**:
        npx / npm 在 Windows 上是 .cmd 批处理, CreateProcess 不能直接执行
@@ -135,12 +135,14 @@ def _run_vitest(test_file: str) -> tuple[bool, str]:
         re.search(r"\d+ (passed|failed)", out)
     )
     if not ran:
-        return False, f"[未真正执行测试] {out[-400:]}"
-    return proc.returncode != 0, out[-800:]
+        return False, f"[未真正执行测试] {out[-400:]}", False
+    return proc.returncode != 0, out[-800:], True
 
 
-def _run_tests(tests: list[str]) -> tuple[bool, str]:
+def _run_tests(tests: list[str]) -> tuple[bool, str, bool]:
     """按用例文件的后缀选跑器: .py → pytest, .ts/.tsx → vitest。
+
+    返回 (是否有失败, 输出拼接, 是否**真的**执行了测试)。
 
     ⚠️ 为什么不加第六个字段给每条变异写"用哪个跑器":
        用例文件的扩展名已经**唯一**决定跑器(后端守卫全是 .py, 前端守卫
@@ -151,16 +153,23 @@ def _run_tests(tests: list[str]) -> tuple[bool, str]:
     frontend_tests = [t for t in tests if t.endswith((".ts", ".tsx"))]
     backend_tests = [t for t in tests if t not in frontend_tests]
     failed = False
+    # ⭐ "是否真的执行了测试"必须**单独**传出来(2026-10-23 实测补记):
+    #   "没跑到测试"与"跑完了没红"都表现为 failed=False, 只看 failed 的话,
+    #   前者会被读成后者 = **假阴性**(守卫是好的, 结论说它没在守)。
+    #   实测: 干净 checkout 里没有 frontend/node_modules 时, 前端那条变异正好命中。
+    executed = True
     chunks: list[str] = []
     if backend_tests:
-        f, out = _run(backend_tests)
+        f, out, e = _run(backend_tests)
         failed = failed or f
+        executed = executed and e
         chunks.append(out)
     for t in frontend_tests:
-        f, out = _run_vitest(t)
+        f, out, e = _run_vitest(t)
         failed = failed or f
+        executed = executed and e
         chunks.append(out)
-    return failed, "\n".join(chunks)
+    return failed, "\n".join(chunks), executed
 
 
 #: 变异**自身**把文件改坏时的输出特征 —— 这类失败**不能**算"守卫抓到了变异"。
@@ -1780,6 +1789,16 @@ def main() -> int:
             BACKEND_ROOT / "app" / "utils" / "embedding_client.py",
             r"^([ \t]+)except RuntimeError as exc:",
             r"\1except ZeroDivisionError as exc:  # 变异: 不再保序降级",
+            ["tests/test_model_preload_gate_guard.py"],
+        ),
+        (
+            "加载闸门守卫（浏览器级 E2E 不再放行按需加载）",
+            # 后果: 浏览器级 E2E 显式关掉了预热, 又不许按需加载 ⇒ 它的
+            # 向量召回路**永远**不可用 —— 而这一层的职责恰恰包含向量召回。
+            BACKEND_ROOT.parent / "frontend" / "e2e" / "globalSetup.ts",
+            # ⚠️ 锚点用**精确字面量**: 该文件里注释也会提到这个名字(守卫自指)。
+            r"^([ \t]+)MODEL_LOAD_ON_REQUEST: 'true',",
+            r"\1# 变异: 浏览器级 E2E 不再放行按需加载",
             ["tests/test_model_preload_gate_guard.py"],
         ),
         # ── 批次 7-I: 派单上下文带 intent/entities (D-4 的可观测那一半) ──

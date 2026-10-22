@@ -554,6 +554,15 @@ export default async function globalSetup(): Promise<void> {
         //   守卫: backend/tests/test_model_local_load_guard.py
         //         ::test_browser_e2e_env_does_not_load_reranker
         RERANK_ENABLED: 'false',
+        // ⭐ 允许"请求路径按需加载" (2026-10-23 批次 7-I):
+        //   加载的唯一合法入口已收敛成"启动期预加载", 而浏览器级 E2E
+        //   **显式关掉了预热**(上一行 VRSTAFF_DISABLE_MODEL_WARMUP=1)
+        //   ⇒ 若不放行按需加载, 它的向量召回路会**永远**不可用
+        //     (而这一层的职责恰恰包含向量召回: 上面注释说 bge-m3 保留)。
+        //   ⇒ 与后端 E2E 同一口径: 显式放行, 重排仍然不加载。
+        //   守卫: backend/tests/test_model_preload_gate_guard.py
+        //         ::test_browser_e2e_env_allows_load_on_request
+        MODEL_LOAD_ON_REQUEST: 'true',
         // 可复现凭据
         JWT_SECRET_KEY: JWT_SECRET,
         ADMIN_SEED_PASSWORD: ADMIN_PASSWORD,

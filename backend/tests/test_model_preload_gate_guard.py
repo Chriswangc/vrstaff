@@ -407,3 +407,28 @@ def test_e2e_env_allows_load_on_request():
         assert isinstance(value, ast.Constant) and value.value == "true", (
             f"MODEL_LOAD_ON_REQUEST 必须是字符串 'true', 实际 {ast.dump(value)}"
         )
+
+
+def test_browser_e2e_env_allows_load_on_request():
+    """⭐ 浏览器级 E2E 也必须放行按需加载 —— 两级 E2E 必须是**同一口径**。
+
+    后端 E2E 已经放行了(见上一条)。浏览器级这一侧**显式关掉了预热**
+    (VRSTAFF_DISABLE_MODEL_WARMUP=1), 若不放行按需加载, 它的向量召回路
+    会**永远**不可用 —— 而这一层的职责恰恰包含向量召回。
+
+    ⚠️ 用**精确字面量**计数而不是"含 MODEL_LOAD_ON_REQUEST": 注释里也会
+      提到这个名字(守卫自指 + 原因说明), 粗匹配会把注释当成配置。
+
+    变红方式: 从 frontend/e2e/globalSetup.ts 的 env 里删掉那一行。
+    """
+    setup = BACKEND_ROOT.parent / "frontend" / "e2e" / "globalSetup.ts"
+    assert setup.is_file(), f"缺少 {setup}"
+    source = setup.read_text(encoding="utf-8")
+
+    hits = source.count("MODEL_LOAD_ON_REQUEST: 'true',")
+    assert hits == 1, (
+        f"浏览器级 E2E 的 env 里应当恰好有一处 MODEL_LOAD_ON_REQUEST: 'true',"
+        f"(实际 {hits} 处)\n"
+        "⇒ 它显式关掉了预热, 又不放行按需加载 ⇒ 向量召回路永远不可用\n"
+        "  (后端 E2E 已放行: backend/tests_e2e/conftest.py)"
+    )
