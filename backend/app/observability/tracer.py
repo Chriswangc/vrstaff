@@ -690,6 +690,60 @@ def _citation_meta(outputs: Any) -> dict | None:
     }
 
 
+def _dispatch_meta(outputs: Any) -> dict | None:
+    """从节点输出里提取**派单摘要**(intent / 决策 / 是否与 intent 一致)。
+
+    ⭐ 为什么要落进 span (2026-10-23, 批次 7-I · D-4 的可观测那一半):
+      审计 D-4 指出"intent 与 supervisor 决策不一致时**无人观测**"。
+      本批把 intent/entities 补进了派单记录(sidecar), 但 **sidecar 只存在于
+      图状态里** —— 没有任何 API 暴露它 ⇒ 那只是"**可计算**", 不是"**看得见**"
+      (这正是"算过了但谁都不知道"的老毛病)。⇒ 这里把**最后一跳**的派单摘要
+      写进 span meta: `/api/traces` 的 span 明细能读到, 前端的 trace 视图也能显示。
+
+    ⚠️ 返回 None = "这个节点没有派单记录" —— 与"决策为空"是两回事,
+      聚合时不能把前者当成"没有分歧"。
+    """
+    if not isinstance(outputs, dict):
+        return None
+    log = outputs.get("dispatch_log")
+    if not isinstance(log, list):
+        return None
+    for e in reversed(log):
+        if not isinstance(e, dict):
+            continue
+        if e.get("type") not in ("dispatch", "employee_dispatch"):
+            continue
+        decision = e.get("decision") or ""
+        intent_node = e.get("intent_node") or ""
+        entities = e.get("entities") or []
+        # ⭐ "direct"(直接作答)是**合法分支**, 不算分歧。
+        mismatch = bool(
+            intent_node and decision and decision != intent_node and decision != "direct"
+        )
+        return {
+            "dispatch_decision": decision,
+            "dispatch_intent": e.get("intent") or "",
+            "dispatch_intent_node": intent_node,
+            "dispatch_mismatch": mismatch,
+            "dispatch_entity_count": len(entities) if isinstance(entities, list) else 0,
+            "dispatch_source": e.get("source") or "",
+        }
+    return None
+
+
+def _span_meta(outputs: Any) -> dict | None:
+    """节点 span 的 meta: 引用计数 + 派单摘要(有哪个算哪个)。
+
+    ⚠️ 两类信息都是"**没有就是没有**", 不是"全 0" ⇒ 没有就整体返回 None
+      (与 `_citation_meta` 的语义一致: 聚合时不能把 None 当 0 计入分母)。
+    """
+    meta = dict(_citation_meta(outputs) or {})
+    dispatch = _dispatch_meta(outputs)
+    if dispatch:
+        meta.update(dispatch)
+    return meta or None
+
+
 class TraceCallbackHandler(BaseCallbackHandler):
     """
     LangChain 回调 → trace span 采集器
@@ -758,7 +812,7 @@ class TraceCallbackHandler(BaseCallbackHandler):
         #   **就是节点的返回值** (safety 节点 = {"citations": [...], ...})。
         #   图级链也会触发 on_chain_end, 但它没有 langgraph_node 元数据 →
         #   on_chain_start 早退了 → _close 找不到开口 → 不会多写一行 span。
-        self._close(run_id, "ok", meta=_citation_meta(outputs))
+        self._close(run_id, "ok", meta=_span_meta(outputs))
 
     def on_chain_error(self, error, *, run_id, parent_run_id=None, **kwargs):
         self._close(run_id, "error")

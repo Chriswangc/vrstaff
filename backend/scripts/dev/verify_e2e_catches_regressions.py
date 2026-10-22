@@ -1127,8 +1127,11 @@ def main() -> int:
             # 后果: 引用校验"算过了"却没留痕 → 大盘看不到引用质量,
             # 下一轮想复算/追责时数据已随状态一起没了。
             BACKEND_ROOT / "app" / "observability" / "tracer.py",
-            r"^(\s+)self\._close\(run_id, \"ok\", meta=_citation_meta\(outputs\)\)",
-            "\\1self._close(run_id, \"ok\")  # 变异: 不再把引用计数写进 span",
+            # ⚠️ 2026-10-23(批次 7-I): 锚点随 `_span_meta` 的引入而改指
+            #   (原来的 `meta=_citation_meta(outputs)` 已被 `_span_meta` 取代)。
+            #   **锚点失效若不查, 这条变异会以"守卫没抓到"的面目悄悄消失。**
+            r"^([ \t]+)meta = dict\(_citation_meta\(outputs\) or \{\}\)",
+            r"\1meta = {}  # 变异: 引用计数不再进 span meta",
             ["tests/observability/test_citation_metrics_guard.py"],
         ),
         (
@@ -1800,6 +1803,24 @@ def main() -> int:
             r"^([ \t]+)MODEL_LOAD_ON_REQUEST: 'true',",
             r"\1# 变异: 浏览器级 E2E 不再放行按需加载",
             ["tests/test_model_preload_gate_guard.py"],
+        ),
+        (
+            "派单可见性守卫（不再判定 intent 与决策的分歧）",
+            # 后果: 分歧标记恒为 False ⇒ D-4 说的"无人观测"原样回来:
+            # 上游分类与下游派单打架时, 没有任何地方能看出来。
+            BACKEND_ROOT / "app" / "observability" / "tracer.py",
+            r'^([ \t]+)intent_node and decision and decision != intent_node and decision != "direct"',
+            r"\1False  # 变异: 不再判定分歧",
+            ["tests/test_trace_dispatch_visibility_guard.py"],
+        ),
+        (
+            "派单可见性守卫（派单摘要不并进 span meta）",
+            # 后果: 派单上下文只留在图状态里 ⇒ 没有任何 API 暴露它
+            # ⇒ "可计算"但"看不见"(D-4 要的是看得见)。
+            BACKEND_ROOT / "app" / "observability" / "tracer.py",
+            r"^([ \t]+)meta\.update\(dispatch\)",
+            r"\1pass  # 变异: 不并入派单摘要",
+            ["tests/test_trace_dispatch_visibility_guard.py"],
         ),
         # ── 批次 7-I: 派单上下文带 intent/entities (D-4 的可观测那一半) ──
         (
