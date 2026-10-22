@@ -93,24 +93,42 @@ def _backend_collected_count() -> int:
     """`pytest --collect-only` 的实际收集条数（权威值）。"""
     global _collected_cache
     if _collected_cache is None:
-        proc = subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                "pytest",
-                "tests/",
-                "--collect-only",
-                "-q",
-                "-p",
-                "no:cacheprovider",
-            ],
-            cwd=str(BACKEND_ROOT),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=900,
-        )
+        try:
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "pytest",
+                    "tests/",
+                    "--collect-only",
+                    "-q",
+                    "-p",
+                    "no:cacheprovider",
+                ],
+                cwd=str(BACKEND_ROOT),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=600,
+            )
+        except subprocess.TimeoutExpired as exc:
+            # ⭐ 超时必须**响亮地失败**, 不能挂死:
+            #   挂死时 CI 只会留下"job 超时"的日志、**没有一条失败断言**,
+            #   看的人会误判成"某条用例不稳定" —— 而真因是收集期卡在
+            #   某个不可达的路径上(本机实测: 隔离副本没有 .env 时,
+            #   运行时路径回落到每 16 秒复位一次的 D: 外接盘, 读操作
+            #   **永不返回**而不是抛异常)。
+            raise AssertionError(
+                "pytest --collect-only 超过 600s 未返回 —— 收集期卡住了。"
+                "\n大概率是运行时路径回落到了不可达的盘(隔离副本缺 .env 时"
+                "会回落到 D:/vrstaff-data)。"
+                "\n修法: 给这次运行补齐 6 个运行时路径的环境变量"
+                "(MODELS_DIR / BM25_INDEX_PATH / SQLITE_PATH / "
+                "CHECKPOINT_DB_PATH / UPLOAD_DIR / WORKSPACE_DIR),"
+                "\n**不要**设 VRSTAFF_DATA_DIR(设了根会按派生规则覆盖"
+                "conftest 的每测试隔离)。"
+            ) from exc
         match = re.search(r"(\d+)\s+tests? collected", proc.stdout)
         assert match, (
             "pytest --collect-only 没给出收集条数（守卫无法判断文档有没有吹大）:\n"
