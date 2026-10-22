@@ -20,6 +20,18 @@ tests_e2e/conftest.py — 端到端真实进程测试基础设施
    VRSTAFF_DISABLE_MODEL_WARMUP=1 (不加载 4.5GB 本地模型, 启动秒级)。
    Neo4j/Milvus 不在环: /api/health 报 degraded 而非 5xx, 这本身就是一个
    被断言的降级行为 (约定 #14: 降级必须可观测)。
+4. ⭐ **两个进程, 一套路径** —— E2E 同时跑着两个进程:
+   被测进程(uvicorn 子进程, env 由本文件注入) 与 测试进程(pytest 本体,
+   env 来自 .env / 调用方环境)。两者对"数据文件在哪"的认知**可能不同**。
+   本目录已经因此踩过两次:
+     · SQLite: 用例用自己进程的 settings.SQLITE_PATH 改库 → 改到**生产库**去
+     · BM25:   用例用自己进程的 settings.BM25_INDEX_PATH 读索引 → 读到
+       **生产索引**(假绿: 断言过了, 但验的根本不是被测进程写的那份),
+       或读到不存在的路径(直接 FileNotFoundError 红)。
+   ⇒ 规矩: **凡是要读写"被测进程写出的文件", 一律用 e2e_server fixture
+   暴露出来的权威路径**(bm25_index_path / sqlite_path / ...),
+   不许用自己进程的 settings.*。守卫:
+   backend/tests/test_e2e_path_isolation_guard.py
 
 LangChain/LangGraph 抽象映射: 无 (纯 HTTP 层, 不 import app 任何模块 ——
 这是有意的: 测试进程与被测进程零共享状态)。
@@ -233,17 +245,34 @@ def e2e_server(tmp_path_factory, fake_llm):
     log_path = tmp_dir / "uvicorn_e2e.log"
     port = _free_port()
 
+    # ⭐⭐ 四条隔离路径在这里**只算一次**, 子进程 env 与测试进程共用同一批值。
+    #
+    # 为什么必须是同一个值 —— E2E 是**两个进程**:
+    #   · 被测进程(uvicorn 子进程): env 由 conftest 注入 → 写 BM25 索引到这里
+    #   · 测试进程(pytest): 读 .env / 自己的环境变量 → **可能是另一条路径**
+    # 两个进程两个环境, 于是"服务端写的文件"与"测试读的文件"可能不是同一个。
+    # 这个坑在本目录**踩过两次**:
+    #   · SQLite 版: 测试直接改 settings.SQLITE_PATH → 改的是**生产库**
+    #     (见 test_e2e_fullstack.py 里那段注释)
+    #   · BM25 版: 测试用 settings.BM25_INDEX_PATH 读索引 → 读到的可能是
+    #     生产索引(假绿, 且违反"绝不碰生产数据"), 也可能是根本不存在的路径(红)
+    # 所以**权威路径由本 fixture 产出并显式暴露**(bm25_index_path 等),
+    # 测试一律从 server 命名空间取, 不再从自己进程的 settings 取。
+    bm25_index = tmp_dir / "bm25_index.pkl"
+    sqlite_path = tmp_dir / "conversations.db"
+    checkpoint_db = tmp_dir / "checkpoints.db"
+
     # ⚠️ PYTHONUTF8=1: app 里大量中文 print, Windows 子进程默认走 GBK
     #    编码, 遇到 emoji/特殊字符会 UnicodeEncodeError 把 lifespan 打死
     env = {
         **os.environ,
         "PYTHONUTF8": "1",
         "PYTHONUNBUFFERED": "1",
-        # 数据隔离四件套 —— 绝不碰生产库
-        "SQLITE_PATH": str(tmp_dir / "conversations.db"),
+        # 数据隔离四件套 —— 绝不碰生产库(值来自上面统一算出的那批路径)
+        "SQLITE_PATH": str(sqlite_path),
         "UPLOAD_DIR": str(upload_dir),
-        "CHECKPOINT_DB_PATH": str(tmp_dir / "checkpoints.db"),
-        "BM25_INDEX_PATH": str(tmp_dir / "bm25_index.pkl"),
+        "CHECKPOINT_DB_PATH": str(checkpoint_db),
+        "BM25_INDEX_PATH": str(bm25_index),
         # 降级开关: 显式关闭, 行为确定
         "WEKNORA_ENABLED": "false",
         "TASK_SCHEDULER_ENABLED": "false",
@@ -288,6 +317,15 @@ def e2e_server(tmp_path_factory, fake_llm):
 #
 #    取舍: 在环档验「摄取 → 向量 → 检索 → 召回」这条主线, **不验精排**。
 #    要验精排需要一台内存足够的机器(GPU 或大内存)。
+
+    # ⚠️ 让**测试进程自己**的 settings 也指向这份索引。
+    #   它只是**第二道防线**: 测试用例一律从 e2e_server.bm25_index_path 取权威值,
+    #   这里改的是"万一有人在测试进程里直接用 settings.BM25_INDEX_PATH"这种情况
+    #   —— 那种用法在 pytest 进程里解析出的是 .env/环境变量里的路径(可能是生产),
+    #   一旦读文件就会**碰生产数据**。
+    #   ⚠️ 若 app.config 已被提前 import(单例已建), 改环境变量不生效 ——
+    #      所以它只是防线, 不是机制。机制是上面暴露出来的 bm25_index_path。
+    os.environ["BM25_INDEX_PATH"] = str(bm25_index)
 
     with open(log_path, "ab") as log_file:
         proc = subprocess.Popen(
@@ -337,7 +375,16 @@ def e2e_server(tmp_path_factory, fake_llm):
         raise
 
     server = SimpleNamespace(
-        base_url=base_url, log_path=log_path, proc=proc, port=port
+        base_url=base_url,
+        log_path=log_path,
+        proc=proc,
+        port=port,
+        # ⭐ 权威路径: 被测进程实际写在哪, 测试就读哪。
+        #   用例**必须**从这里取, 不许用自己进程的 settings.*(两个进程两个环境)。
+        bm25_index_path=str(bm25_index),
+        sqlite_path=str(sqlite_path),
+        checkpoint_db_path=str(checkpoint_db),
+        upload_dir=str(upload_dir),
     )
     yield server
 

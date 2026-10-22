@@ -494,13 +494,22 @@ def test_bm25_keyword_path_is_reachable_after_ingest(admin_client, e2e_server):
 
     所以这里守"正常路径下它是通的" —— 前两条守"异常路径下它不该被破坏"。
     """
-    from app.config import settings
     from app.retrieval.bm25 import BM25Index
 
+    # ⭐⭐ 读**被测进程写的那份**索引, 不是测试进程自己 settings 里的路径。
+    #
+    #   E2E 是两个进程: uvicorn 子进程(env 由 conftest 注入) 与 pytest 本体
+    #   (env 来自 .env / 调用方环境变量)。两者对"索引在哪"的认知可以不同:
+    #     · 测试进程读自己的 settings.BM25_INDEX_PATH → 可能是**生产索引**
+    #       (断言照样过, 但验的根本不是被测进程写的那份 = 假绿, 且碰生产数据)
+    #     · 两条路径不一致时直接 FileNotFoundError 红(2026-10-22 实测)
+    #   权威路径由 e2e_server fixture 产出, 与子进程 env **同源**, 所以不会错位。
+    index_path = e2e_server.bm25_index_path
+
     # 索引必须存在且非空: 空索引表现为"正常未命中", 极易被误读成"没数据"
-    idx = BM25Index.load(settings.BM25_INDEX_PATH)
+    idx = BM25Index.load(index_path)
     assert idx.ids, (
-        f"BM25 索引为空({settings.BM25_INDEX_PATH}) —— 关键词路已完全失效, "
+        f"BM25 索引为空({index_path}) —— 关键词路已完全失效, "
         f"错误码/工单号这类查询将永远无结果。请运行 ./start.sh seed 重建。"
     )
 
@@ -536,10 +545,13 @@ def test_failed_ingest_does_not_overwrite_existing_bm25(admin_client, e2e_server
     """
     import uuid as _uuid
 
-    from app.config import settings
     from app.retrieval.bm25 import BM25Index
 
-    before = BM25Index.load(settings.BM25_INDEX_PATH)
+    # ⭐ 权威路径来自 e2e_server(与子进程 env 同源), 不用自己进程的 settings。
+    #   理由见 T6 的注释: 两个进程两个环境, 读错文件 = 假绿或误碰生产数据。
+    index_path = e2e_server.bm25_index_path
+
+    before = BM25Index.load(index_path)
     before_count = len(before.ids)
     assert before_count > 0, "前置条件不满足: 起始索引就是空的"
 
@@ -561,7 +573,7 @@ def test_failed_ingest_does_not_overwrite_existing_bm25(admin_client, e2e_server
     assert item.get("status") != "error", f"摄取失败: {item.get('error_msg')}"
 
     # 摄取完成后再查: 索引必须仍然非空, 且**包含新文档**(重建真的跑了)
-    after = BM25Index.load(settings.BM25_INDEX_PATH)
+    after = BM25Index.load(index_path)
     assert after.ids, (
         f"摄取后 BM25 索引变空 —— 防线 1(读回 0 条就中止)失效, "
         f"用空索引覆盖了 {before_count} 条的旧索引"
