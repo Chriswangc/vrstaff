@@ -9,6 +9,118 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 批次 7-E：编排注册表收口 + 运行期纪律（2026-10-22）
+
+审计来源：`deliverables/engineering-assurance/optimization-audit-2026-10-21.md`（§16 有完整实施记录与实跑数据）。
+
+本批的共同主题：**同一份真相被手抄了几遍**。D-1 是「节点清单被手抄成 4 份并行表」，
+E-5 是「依赖清单被手抄成两个包的 import 探测」，E-8 是「SQLite 模式从来没人设过」，
+F-3 是「做没做过被手抄成报告结论，没人对着代码核」。
+
+处置统一成一句话：**能派生的就派生；派生不了的就让它启动即失败** ——
+把「运行期才炸、且只在某条特定提问上炸」换成「进程起不来、且报错文案直接点名缺什么」。
+
+#### D-1：业务节点注册表单一真相源
+
+- `app/graph/supervisor.py::_BUSINESS_AGENT_CLASSES` 成为唯一真相源；
+  `_AGENT_BY_NODE` / `_AGENT_CLASS_BY_NODE` 两张并行表、`add_node` 调用、
+  supervisor 条件边目标映射、每个业务节点到安全层的收敛边 —— 全部从它派生。
+  ⇒ 加一个业务 agent 的改动点从 **7 处降到 2 处**（注册表 1 处 + profile 3 个字段，
+  其中 3 个字段有交叉守卫盯着）。
+- ⭐ **建图期做三方交叉自检**（注册表 / profile 声明的业务节点 / `loader.GRAPH_NODES`
+  白名单）：其中「profile 的业务节点 ⊆ 注册表」正是**运行期 KeyError** 那个洞 ——
+  profile 的节点会进 `INTENT_TO_NODE`，而 `route_after_supervisor` 能返回它的任意值；
+  节点没进注册表 ⇒ 条件边映射表里没有它 ⇒ LangGraph 到运行期才抛。
+  ⇒ 现在不一致就在建图期抛。
+- ⭐ **类必须在调用时解析**：测试用 `monkeypatch` 把 agent 类换成**零参 lambda 工厂**，
+  import 期捕获的真类会让替身形同虚设（报错是
+  `TypeError: 替身() takes 0 positional arguments but 1 was given`，完全指不到根因）。
+- ⭐ **诊断门归属从 profile 的 `focus_entity_types` 派生**，不挂在可被替换的类上 ——
+  挂在类上的话，替身没有那个属性 ⇒ 诊断门被静默跳过 ⇒「追问功能不生效」而处处绿灯。
+- ⚠️ `loader.GRAPH_NODES` 与注册表是**单向**耦合：loader 反向 import 注册表会成环
+  （`agents.judgment.intent` 在模块级调 `get_profile()`），症状是
+  `cannot import name 'get_profile' from partially initialized module`。
+  原因写进了两处注释，防止下一个人「顺手合并」。
+- 新守卫 `backend/tests/test_node_registry_guard.py`（13 条）：四方一致 + 红线收敛 +
+  自检能红 + AST 禁止业务节点名在代码里被写死。
+
+#### E-8：SQLite 开 WAL —— 读者不再阻塞写者
+
+- 全仓 19 处 `sqlite3.connect` 共享 `settings.SQLITE_PATH`，写入分布在同一个
+  uvicorn 进程的多个并发路径上（每轮 LLM 落 trace span / 任务执行 / SSE 对话写会话）。
+  默认 rollback-journal 模式下**读者会阻塞写者** ⇒ 一次慢查询就能让另一次写入拿到
+  `database is locked`，且只在并发时出现。
+- ⭐ `PRAGMA journal_mode=WAL` 是**数据库文件的持久属性**（不是连接属性）⇒
+  任何连接切一次，之后所有连接都受益 ⇒ **不必改那 19 处 connect**，启动期切一次就够。
+- 新增 `app/utils/sqlite_util.py`：读回 `PRAGMA` 的返回值判断是否**真的**切成功
+  （切不成时静默留在原模式、不抛异常）；切不成要**告警**而不是假装成功。
+  两个库都覆盖：主库 + checkpoint 库（后者每一步图执行都写）。
+- 新守卫 `backend/tests/test_sqlite_wal_guard.py`（7 条），含**反证**：
+  不开 WAL 时读者确实阻塞写者（否则"开了就不阻塞"可能只是碰巧过的）。
+
+#### E-5：依赖安装判据改 requirements 指纹戳
+
+- 旧判据 `python -c "import fastapi, langgraph"` 只看**两个包** ⇒ 清单新增任何依赖
+  都判「已装」⇒ 永远不装 ⇒ 运行期 ImportError，而报错点离根因（清单变了）很远。
+  本仓正在新增依赖（7-D 那批就补了 4 个声明），这条判据正好会踩中。
+- 新增 `backend/scripts/dev/check_requirements.py`：给 `requirements.txt` 算 sha256
+  指纹，与安装时留下的戳比对。**指纹对「清单变了没有」是完备的** ——
+  逐个 import 检查要维护「分发名 → import 名」映射表，而那张表必然漂移；
+  另配一个廉价的顶层包冒烟检查（`find_spec`）覆盖「环境被破坏」。
+- 装不上时**不一定要命**（离线机器上「清单变了但环境其实够用」是常态）：
+  基础导入正常就放行并告警；放行时**不写戳** ⇒ 下次启动仍会重试，不会永久盖住。
+- 新守卫 `backend/tests/test_requirements_stamp_guard.py`（13 条），含接线守卫：
+  `start.sh` 必须真的在用这个判据（工具对了但没接上 ⇒ 单测全绿、生产照旧）。
+
+#### F-3：状态看板与代码对账
+
+- 状态看板把 P4 标成「❌ 未做」并写「`answer_prompt.py` 至今不存在」——
+  而那个文件**确实存在**且已被 4 个业务 agent 共用。看板过期比没有看板更糟：
+  下一个人会照着「未做」去实现一个已经做完的东西。
+- 按**当前代码**逐条核实后回填（不是照抄上一份报告的转述）。
+- 新守卫 `backend/tests/test_optimization_status_board_guard.py`（4 个测试函数 / 12 个收集项
+  —— 其中 `test_status_matches_code` 按 `BOARD_CHECKS` 的 P1–P9 参数化，1 个函数展开成 9 项）：
+  「代码改了而看板没改」红、「看板改了而代码没改」红、「新增条目没登记」红。
+  逐条判定尽量用**行为**判据（如 P8 看 `route_after_intent` 还会不会先过实体抽取，
+  P9 看 `rrf_fuse` 还会不会把前 100 字符相同的文本并成一条）⇒ 代码改了判据自动翻转。
+
+#### 顺带修掉：变异脚本对「目标文件不存在 / 锚点不适用」没有守卫（7-C §14.7 遗留）
+
+- 旧行为：构建 pristine 快照时对每个变异目标 `read_bytes()` ⇒ 目标不存在就
+  `FileNotFoundError` ⇒ **整轮 0 结果**（前面所有变异白跑，且失败点在"读快照"）。
+- 新行为：**跳过并点名**（目标不在 ⇒ 那条性质此刻无从破坏）；基线用例列表也过滤掉
+  文件不存在的用例（否则 "no tests ran" 会被误判成「基线红」）。
+- ⭐ 同族第二处：锚点不匹配原本 `raise AssertionError` ⇒ **整轮崩**。常见成因是锚点
+  指向**别人还没提交的在途改动**，干净 checkout 里匹配不上 —— 那只是个局部事实，
+  不该让整轮 0 结果。新增专用异常 `_AnchorMiss`（**刻意不继承 AssertionError**，
+  否则会被「变异把文件改坏了」那类判据误处理成 broken mutation，方向就错了）⇒
+  跳过并点名，结论段列出未执行条数。
+- ⭐ 第三处：基线**分块**跑（每块 20 个守卫文件）。原先 61 个文件一次跑，峰值内存顶到
+  GB 级，Windows 上实测被**静默杀掉**（进程直接消失，连 traceback 都没有）⇒ 被杀进程
+  不执行 `finally` 还原，被变异的源码留在工作区 ⇒ 下一轮基线因此变红，而症状离根因极远。
+- ⇒ 脚本已可安全提交，**本批已随报告一并提交**（见报告 §16.9：文件与另一会话共享，
+  增量合并，未覆盖对方任何一行）。
+
+#### 实跑
+
+- 后端全量 pytest（隔离 worktree，分 4 进程，同 `make test-safe` 切分）：
+  **2709 passed / 5 skipped / 0 failed**（g1 2388 + g2 102 + g3 51 + g4 168）。
+- 新增守卫 **45 个 pytest 收集项**（13 + 7 + 13 + 12；对应 **37 个测试函数**，差异来自参数化）全部通过；
+  `ruff app/ tests/ scripts/` → All checks passed。
+- ⭐ 口径对账：本批新增 45 条，而总数比 7-D 基线只多 43 ⇒ 差 2 条**不是**测试消失，
+  而是**7-D 的基线实跑包含 2 条当时还没提交的测试**（提交态 5 条 / 工作副本 7 条）。
+  用同一口径重算：提交态基线 2664 + 45 = 2709 ✅；测试 ID 级 diff **零删除**。
+  ⇒ 教训：「本批新增 N 条」不能直接与「总数差」相减 —— 基线那次实跑的**工作区状态**
+  未必等于它**提交后的状态**，对账必须先统一口径。
+- ⭐ **变异验证实跑**（隔离 worktree `.wt7e`，基线 61 个守卫文件分 3 块跑）：**exit=0** ——
+  **87 条变异后变红 / 0 条仍绿 / 0 条 broken** / 4 条跳过（目标文件不存在）
+  / 1 条跳过（锚点不适用）。本批新增的 5 条（节点注册表 ×2 / WAL / 依赖指纹 /
+  状态看板）**逐条变红**。
+  ⇒ 最值得记的一条：那条被跳过的「办公室降级守卫」锚点指向**另一会话尚未提交**的
+  `app/api/tasks.py` 改动 ⇒ 旧实现会在此处崩掉整轮（0 结果），新实现跳过并点名 ⇒
+  后面 10 条变异照样跑完。**「局部事实不该毁掉全局结果」的代价与收益，实战验过了。**
+  ⚠️ 残余：那 5 条被跳过的是办公室那批 ⇒ **对应性质本轮未被验证**，等其入库后需补跑。
+
 ### 批次 7-D：依赖契约 + ⭐ 密钥扫描覆盖面 + 文档数字对账（2026-10-22）
 
 审计来源：`deliverables/engineering-assurance/optimization-audit-2026-10-21.md`（§15 有完整实施记录与实跑数据）。
