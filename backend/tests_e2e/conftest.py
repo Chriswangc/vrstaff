@@ -33,6 +33,17 @@ tests_e2e/conftest.py — 端到端真实进程测试基础设施
    不许用自己进程的 settings.*。守卫:
    backend/tests/test_e2e_path_isolation_guard.py
 
+⭐⭐ 数据隔离的**真正前提**(2026-10-22 批次 7-H 实测出来的):
+   `config._derive_runtime_paths` 的契约是"根被显式设置 → 根是整棵树的权威,
+   6 条派生路径一律按根重算, **不管它们自己有没有被单独设置过**"。
+   而 `backend/.env` 里通常钉着根 ⇒ 子进程读到 .env 后根就是显式的
+   ⇒ 光注入 SQLITE_PATH / BM25_INDEX_PATH 等**会被逐条覆盖**,
+     E2E 直接写生产库 + 生产 BM25 索引。
+   ⇒ 所以 env 里**必须**显式给 `VRSTAFF_DATA_DIR` = 本次运行的临时目录
+     (环境变量优先级高于 .env, 能压过它), 并让 6 条派生路径的布局
+     与 config 的派生规则逐字一致。
+   守卫: backend/tests/test_e2e_path_isolation_guard.py
+
 LangChain/LangGraph 抽象映射: 无 (纯 HTTP 层, 不 import app 任何模块 ——
 这是有意的: 测试进程与被测进程零共享状态)。
 
@@ -231,6 +242,54 @@ def fake_llm():
         server.stop()
 
 
+def _link_real_models(target: Path) -> str | None:
+    """把**真实**模型目录挂进隔离数据根 (只读链接), 返回挂载说明。
+
+    与浏览器级 E2E (`frontend/e2e/globalSetup.ts::linkModels`) 同一套路:
+    模型是 ~4.4GB 的**只读资产**, 复制一份要几分钟, 而链接是 O(1) 的。
+
+    ⭐ 不 import app.config: E2E 的规矩是"测试进程与被测进程零共享状态",
+      而且 config 的路径字段在**测试进程**里指向的常常是**生产** ——
+      拿它来算模型目录, 就是在拿生产路径当真相。
+      ⇒ 这里只认**环境变量**(conftest 顶部已 load_dotenv 过 backend/.env):
+        E2E_MODELS_DIR > MODELS_DIR > <VRSTAFF_DATA_DIR>/models。
+      都没有 ⇒ 返回 None(向量路降级), **绝不猜 config 的默认值** ——
+      默认值指向 D: 的迁移前旧副本(那块盘每 16 秒复位一次), 读它会挂死。
+
+    返回: "symlink -> <real>" / "junction -> <real>" / None
+    """
+    explicit = os.environ.get("E2E_MODELS_DIR") or os.environ.get("MODELS_DIR")
+    if explicit:
+        real = Path(explicit)
+    else:
+        root = os.environ.get("VRSTAFF_DATA_DIR")
+        if not root:
+            return None
+        real = Path(root) / "models"
+    if not real.is_dir():
+        return None
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.exists():
+        return None
+    try:
+        os.symlink(real, target, target_is_directory=True)
+        return f"symlink -> {real}"
+    except OSError:
+        pass
+    if os.name == "nt":
+        # Windows: os.symlink 需要"开发者模式"或管理员; junction 不需要。
+        proc = subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(target), str(real)],
+            capture_output=True,
+            text=True,
+            errors="replace",
+        )
+        if proc.returncode == 0:
+            return f"junction -> {real}"
+    return None
+
+
 @pytest.fixture(scope="session")
 def e2e_server(tmp_path_factory, fake_llm):
     """session 级: 起一个隔离配置的真实 uvicorn, 全部测试共用。
@@ -240,8 +299,17 @@ def e2e_server(tmp_path_factory, fake_llm):
     from types import SimpleNamespace
 
     tmp_dir = tmp_path_factory.mktemp("e2e_server")
+    # ⚠️ 目录布局必须与 `config.Settings._derive_runtime_paths` 的派生规则**逐字一致**
+    #   (数据根 → <root>/sqlite/... , <root>/uploads , <root>/workspace , <root>/models)。
+    #   原因见下面 "数据根 = 临时目录" 那段: 根一旦显式设置, 这 6 条路径**全部**
+    #   按根重算 —— 子进程里生效的是派生值, 不是我们注入的那几个。
+    sqlite_dir = tmp_dir / "sqlite"
+    sqlite_dir.mkdir()
     upload_dir = tmp_dir / "uploads"
     upload_dir.mkdir()
+    workspace_dir = tmp_dir / "workspace"
+    workspace_dir.mkdir()
+    models_dir = tmp_dir / "models"
     log_path = tmp_dir / "uvicorn_e2e.log"
     port = _free_port()
 
@@ -258,9 +326,13 @@ def e2e_server(tmp_path_factory, fake_llm):
     #     生产索引(假绿, 且违反"绝不碰生产数据"), 也可能是根本不存在的路径(红)
     # 所以**权威路径由本 fixture 产出并显式暴露**(bm25_index_path 等),
     # 测试一律从 server 命名空间取, 不再从自己进程的 settings 取。
-    bm25_index = tmp_dir / "bm25_index.pkl"
-    sqlite_path = tmp_dir / "conversations.db"
-    checkpoint_db = tmp_dir / "checkpoints.db"
+    bm25_index = sqlite_dir / "bm25_index.pkl"
+    sqlite_path = sqlite_dir / "conversations.db"
+    checkpoint_db = sqlite_dir / "checkpoints.db"
+
+    # ⭐ 把真实模型目录挂进隔离数据根(只读链接) —— 与浏览器级 E2E 同一套路。
+    #   拿不到就退化成"向量路不可用"(快速降级), 绝不猜路径。
+    models_link = _link_real_models(models_dir)
 
     # ⚠️ PYTHONUTF8=1: app 里大量中文 print, Windows 子进程默认走 GBK
     #    编码, 遇到 emoji/特殊字符会 UnicodeEncodeError 把 lifespan 打死
@@ -268,15 +340,43 @@ def e2e_server(tmp_path_factory, fake_llm):
         **os.environ,
         "PYTHONUTF8": "1",
         "PYTHONUNBUFFERED": "1",
+        # ⭐⭐⭐ 数据根 = 本次运行的临时目录 (2026-10-22, 批次 7-H)。
+        #
+        #   为什么必须显式设根 —— 这是**实测**出来的, 不是推演:
+        #     `config._derive_runtime_paths` 的契约是"根被显式设置 → 根是整棵树的权威,
+        #     6 条派生路径一律按根重算, **不管它们自己有没有被单独设置过**"。
+        #     而 `backend/.env` 里通常钉着根(本机: VRSTAFF_DATA_DIR=C:/vrstaff-data)
+        #     ⇒ 子进程读到 .env 后根就是显式的 ⇒ 下面那 4 条**逐条被覆盖**!
+        #     实测(往 os.environ 注入 tmp 路径后再读 settings):
+        #       SQLITE_PATH = C:/vrstaff-data/sqlite/conversations.db   ← 生产库
+        #     ⇒ "数据隔离四件套"在有 .env 的机器上**完全无效**,
+        #       E2E 会写生产库 + 生产 BM25 索引。
+        #   设了根之后: 6 条路径全部落在 tmp_dir ⇒ 彻底隔离, 且**压得过 .env**
+        #     (pydantic-settings 的优先级: 环境变量 > .env)。
+        "VRSTAFF_DATA_DIR": str(tmp_dir),
         # 数据隔离四件套 —— 绝不碰生产库(值来自上面统一算出的那批路径)
         "SQLITE_PATH": str(sqlite_path),
         "UPLOAD_DIR": str(upload_dir),
         "CHECKPOINT_DB_PATH": str(checkpoint_db),
         "BM25_INDEX_PATH": str(bm25_index),
+        # ⭐ 这两条也是派生路径, 根显式时会被重算 —— 显式写出来是为了
+        #   "派生规则变了能立刻看见"(而不是悄悄跑到别处)。
+        "WORKSPACE_DIR": str(workspace_dir),
+        "MODELS_DIR": str(models_dir),
         # 降级开关: 显式关闭, 行为确定
         "WEKNORA_ENABLED": "false",
         "TASK_SCHEDULER_ENABLED": "false",
         "VRSTAFF_DISABLE_MODEL_WARMUP": "1",
+        # ⭐ 重排模型**不加载** (2026-10-22 批次 7-H):
+        #   重排是进程内 ~2.2GB cross-encoder, 冷加载时 torch 反序列化
+        #   **长时间独占 GIL** ⇒ 事件循环被饿死。实测 (2026-10-22 首跑):
+        #   watchdog 的 120s 预算早就到期了, 但主线程**拿不到 GIL**,
+        #   连那行"降级"日志都打不出来 —— 整个请求冻了 **42 分钟**,
+        #   审批 POST 排队到 600s 读超时, 4 条用例失败。
+        #   ⇒ E2E 本来就"不验精排"(见下方取舍说明), 那就**别加载**它:
+        #     请求路径彻底不碰大模型, 也就没有 GIL 争抢。
+        #   守卫: tests/test_model_local_load_guard.py::test_e2e_env_does_not_load_reranker
+        "RERANK_ENABLED": "false",
         # 可复现凭据 (会话期生成, 见文件头)
         "JWT_SECRET_KEY": E2E_JWT_SECRET,
         "ADMIN_SEED_PASSWORD": E2E_ADMIN_PASSWORD,
@@ -317,6 +417,10 @@ def e2e_server(tmp_path_factory, fake_llm):
 #
 #    取舍: 在环档验「摄取 → 向量 → 检索 → 召回」这条主线, **不验精排**。
 #    要验精排需要一台内存足够的机器(GPU 或大内存)。
+#
+#    ⭐ 2026-10-22 (批次 7-H): 这个取舍原先只是**注释里的约定**, 代码并不执行 ——
+#    重排模型照样在请求路径上被懒加载, 于是 2026-10-22 首跑整整卡了 42 分钟。
+#    现在由 RERANK_ENABLED=false **真正落地**这条约定 (见上面 env 里的说明)。
 
     # ⚠️ 让**测试进程自己**的 settings 也指向这份索引。
     #   它只是**第二道防线**: 测试用例一律从 e2e_server.bm25_index_path 取权威值,
@@ -392,6 +496,11 @@ def e2e_server(tmp_path_factory, fake_llm):
         sqlite_path=str(sqlite_path),
         checkpoint_db_path=str(checkpoint_db),
         upload_dir=str(upload_dir),
+        # ⭐ 数据根与模型挂载情况 —— 诊断"向量路为什么降级"时第一眼要看这两个。
+        data_root=str(tmp_dir),
+        workspace_dir=str(workspace_dir),
+        models_dir=str(models_dir),
+        models_link=models_link,
     )
     yield server
 
