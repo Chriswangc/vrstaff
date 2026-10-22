@@ -1490,6 +1490,111 @@ def main() -> int:
             '    "请基于上下文回答问题。"  # 变异: grounding 契约被改写',
             ["tests/test_answer_contract_single_source_guard.py"],
         ),
+        (
+            "state 键守卫（节点把 state 键拼错了）",
+            # ⭐ 这是**规则 B 独有的**形状: 返回的 dict 里**一个已声明键都没有**
+            #   ⇒ 规则 A 的启发式("至少命中一个已声明键才算 state 更新")
+            #   会把它当成载荷放过去 ⇒ 只有节点入口那条口径能抓住。
+            # 真实形状: 键名打错一个字母("intent" → "intent_guess"),
+            #   LangGraph 按"只应用已声明 channel"静默丢弃 ⇒ 意图路由永远空,
+            #   而节点不报错、状态不报错、日志也不报错。
+            BACKEND_ROOT / "app" / "agents" / "intent.py",
+            # ⚠️ 必须带**捕获组**(_mutate 用 group(1) 取缩进再回填 \1);
+            #   锚点实测命中 **1** 处(全仓唯一)。
+            r'^([ \t]+)return \{"intent": "general"\}$',
+            r'\1return {"intent_guess": "general"}  # 变异: state 键拼错',
+            ["tests/graph/test_state_declared_keys_guard.py"],
+        ),
+        (
+            "state 键守卫（schema 里删掉一个已声明字段）",
+            # schema 少声明一个字段 ⇒ 节点返回它时会被 LangGraph 静默丢弃
+            #   ⇒ 表现是"该字段永远是默认值", 而不是任何报错。
+            #   这正是 A-5(handoff_rejected_reason)的原始形状:
+            #   当时是**节点**多返回一个键, 这里是**schema**少声明一个键 ——
+            #   两个方向的后果一样, 所以守卫要两个方向都守。
+            BACKEND_ROOT / "app" / "graph" / "state.py",
+            # ⚠️ 锚点实测命中 **1** 处; 替换串为空 = 整行删掉。
+            r"^([ \t]+)handoff_rejected_reason: str.*$",
+            "",
+            ["tests/graph/test_state_declared_keys_guard.py"],
+        ),
+        (
+            "state 键守卫（节点往返回里塞了一个没声明的键）",
+            # 规则 A 的形状: 返回的 dict **混了**一个未声明键 ⇒
+            #   那个键会被静默丢弃, 而 dict 里其余的键照常生效 ——
+            #   最隐蔽的一类(看起来一切正常, 只是少写了一个字段)。
+            BACKEND_ROOT / "app" / "agents" / "knowledge.py",
+            # ⚠️ 该文件里有**两处**同形的 `"retrieval_results": retrieval,`
+            #   (L101 在 is_high_risk 分支里, 缩进 12; L126 是正常返回, 缩进 8)
+            #   ⇒ 用 `^ {8}` **定长缩进**消歧, 否则变异可能落到分支里那处
+            #   ⇒ 行为等价(两处都在返回 dict 里, 但守卫判据只扫 L126 那一处
+            #   的上下文? —— 不, 两条都会被扫到, 但命中数 >1 必须加限定)。
+            r'^ {8}"retrieval_results": retrieval,$',
+            '        "retrieval_results": retrieval,\n        "undeclared_probe": 1,'
+            "  # 变异: 返回里塞了一个未声明的键",
+            ["tests/graph/test_state_declared_keys_guard.py"],
+        ),
+        (
+            "健康语义守卫（依赖降级不再回 503）",
+            # 降级回 200 = 把"图谱/向量不可用"说成"服务正常" ——
+            #   2026-10-20 那晚 Milvus 无限重启时, 唯一能看出问题的信号
+            #   就是 health 说不健康; 改回 200 等于把那个信号关掉。
+            BACKEND_ROOT / "app" / "main.py",
+            # ⚠️ 锚点实测命中 **1** 处(该文件是 LF, $ 锚点可用)。
+            r"^([ \t]+)response\.status_code = 503$",
+            r"\1response.status_code = 200  # 变异: 降级不再回 503",
+            ["tests/test_health_semantics_guard.py"],
+        ),
+        (
+            "健康语义守卫（compose 的存活探针改用就绪端点）",
+            # backend 的存活探针若打 /api/health: 依赖一降级(503) ⇒
+            #   容器被标 unhealthy ⇒ 重建/重启风暴 —— 而降级不是容器的错。
+            #   2026-10-20 那晚的教训: 别让"依赖的问题"变成"容器被判死"。
+            BACKEND_ROOT.parent / "docker" / "docker-compose.yml",
+            # ⚠️ 锚点必须**唯一**: 注释里也写了 "api/health/live" ⇒
+            #   只锚 urlopen(...) 那一段, 实测命中 1 处。
+            # ⚠️ **不能带 $ 锚点**: 该文件是 CRLF, $ 匹配的是 "\n" 之前的位置,
+            #   而行尾是 "\r\n" ⇒ 带 $ 的模式**永远匹配不到**(实测 0 命中)。
+            "urlopen\\('http://localhost:8000/api/health/live', timeout=5\\)",
+            "urlopen('http://localhost:8000/api/health', timeout=5)"
+            "  # 变异: 存活探针改用就绪端点",
+            ["tests/test_health_semantics_guard.py"],
+        ),
+        (
+            "健康语义守卫（Milvus 的内存上限被删）",
+            # 没有 mem_limit 时, 宿主机内存吃紧 ⇒ OOM killer 随机杀进程,
+            #   而 Milvus 与内嵌 etcd 同进程 ⇒ 一次被杀就是数据面消失。
+            BACKEND_ROOT.parent / "docker" / "docker-compose.yml",
+            # ⚠️ 同样**不能带 $**(CRLF); 也不带捕获组(替换里没有缩进要回填)。
+            r"^([ \t]+)mem_limit: 4g",
+            r"\1# (变异: mem_limit 被删除)",
+            ["tests/test_health_semantics_guard.py"],
+        ),
+        (
+            "健康语义守卫（start.sh 的就绪判据只看状态码）",
+            # 就绪判据退化成"只看 HTTP 状态码" ⇒ 依赖降级(503)时,
+            #   200 那条分支不再要求 body.status == healthy ⇒
+            #   "活着但降级"与"完全就绪"长得一样 ⇒ 谎报回来了。
+            #   而这正是 2026-10-20 那晚"用户只看到健康检查超时"的形态。
+            BACKEND_ROOT.parent / "start.sh",
+            # ⚠️ 该文件是 CRLF ⇒ **不能带 $ 锚点**(实测 0 命中)。
+            #   `[*]` 代替 `\*` 是为了少一层反斜杠转义。
+            # ⚠️ 用双引号串: 模式里有单引号, 单引号串里没法直接写。
+            "[*]'\"status\":\"healthy\"'[*]\\) return 0 ;;",
+            "*) return 0 ;;  # 变异: 不再要求 body.status == healthy",
+            ["tests/test_health_semantics_guard.py"],
+        ),
+        (
+            "健康语义守卫（E2E 就绪等待不再接受 503）",
+            # 依赖不在环时 /api/health 回 503 ⇒ 若只认 200, E2E 永远等不到
+            #   ⇒ 全套假死在启动等待, 且**没有任何失败断言** ——
+            #   CI 上只留下"job 超时", 看的人会误判成"某条用例不稳定"。
+            BACKEND_ROOT / "tests_e2e" / "conftest.py",
+            # ⚠️ 锚点实测命中 **1** 处(该文件是 LF)。
+            r"^([ \t]+)if resp\.status_code in \(200, 503\):$",
+            r"\1if resp.status_code == 200:  # 变异: 只认 200",
+            ["tests/test_health_semantics_guard.py"],
+        ),
     ]
 
     # ── 冗余断言分析(参考): 剥掉单条断言后整条是否仍绿 ────────────
