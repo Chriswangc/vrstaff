@@ -489,15 +489,17 @@ def main() -> int:
             ["tests/test_ingest_bm25_rebuild_guard.py"],
         ),
         (
-            "权限三态守卫（把空列表改写成 None = 关闭过滤）",
-            # S2 缺陷的原始形态: `or None` 会把 `[]`(零权限)改成 `None`(不过滤)。
-            # 后果方向与直觉相反 —— 最该被拦住的零权限用户反而拿到全量语料。
-            BACKEND_ROOT / "app" / "agents" / "employees.py",
-            r'^(\s+)permitted_doc_ids=state\.get\("permitted_doc_ids"\),',
-            r'\1permitted_doc_ids=state.get("permitted_doc_ids") or None,  # 变异',
-            ["tests/test_permissions_semantics.py"],
-        ),
-        (
+            # ⚠️ 2026-10-22(批次 7-F) **删除**了原来这条:
+            #   "权限三态守卫（把空列表改写成 None = 关闭过滤）"
+            #   它变异的是 app/agents/employees.py 里**内联**的那行
+            #   `permitted_doc_ids=state.get("permitted_doc_ids"),`。
+            #   F-1 把检索装配收口成**单一内核**后, employees.py 里不再有这行
+            #   ⇒ 该变异**永久不适用**(每轮都被"锚点不适用"跳过并点名,
+            #   成了 CI 结论里一条常驻噪声, 而它守的性质其实**没丢**)。
+            #   ⇒ 它的性质现在由新登记的
+            #     "检索装配三态守卫（把零权限改写成不过滤）" 守住 ——
+            #     那条变异打在**内核**上, 而内核是**所有**路径的唯一转发点
+            #     ⇒ 比原来那条(只盖员工路径)**更强**, 不是更弱。
             "query 补全门控（去掉上下文判断 = 回到数字污染的 bug）",
             # 10-04 报告 P1 的原始形态: 对**任意** 4 位数字补 ERR-SYS 前缀。
             # 后果不是"少召回"而是"多召回错的东西" —— 「报销金额 5001 元」
@@ -1397,6 +1399,96 @@ def main() -> int:
             r"\| P4 \| 四份答案 prompt 近似副本 \| ✅ \*\*已做\*\*",
             "| P4 | 四份答案 prompt 近似副本 | ❌ **未做**",
             ["tests/test_optimization_status_board_guard.py"],
+        ),
+        # ── 答案契约与检索装配单一真相源 (2026-10-22, 批次 7-F) ────────────
+        # 这一组守的是"同一份真相被手抄了几遍"这一族(D-6):
+        #   ① 检索装配被改回各拼一遍 → 三态权限语义多了一份手抄
+        #   ② 员工 prompt 不带契约   → 引用溯源在员工路径恒失效
+        #   ③ 员工路径绕过内核       → 新增一条未经守卫的越权通道
+        #   ④ 段落标题与契约原文对不上 → 契约指向一个不存在的段落
+        #   ⑤ 业务 prompt 的契约被改写 → 收口悄悄改了既有输出
+        (
+            "检索装配三态守卫（把零权限改写成不过滤）",
+            # ⭐ 复现的是**活跃越权漏洞**的原始形状: `[] or None`。
+            #   [] 是 falsy → 被改写成 None → 检索层收到 None → 完全不过滤
+            #   ⇒ 最该被拦住的零权限用户拿到全量语料, 且不报错、不告警。
+            # ⚠️ 锚点必须**定长缩进**: 该文件的**文档字符串里**也有一份
+            #   "抄了 5 遍"的示例(11 空格), 用 `^(\s+)` 会命中两处 ⇒
+            #   变异落到文档里 = 空操作, 守卫正确地保持绿却被误读成"守卫无效"。
+            BACKEND_ROOT / "app" / "agents" / "retrieval_args.py",
+            r'^ {8}permitted_doc_ids=state\.get\("permitted_doc_ids"\),$',
+            '        permitted_doc_ids=state.get("permitted_doc_ids") or None,'
+            "  # 变异: 零权限([])被改写成不过滤(None)",
+            ["tests/test_permissions_semantics.py"],
+        ),
+        (
+            "员工 prompt 契约守卫（去掉回答契约）",
+            # 员工 prompt 不带契约 ⇒ 员工答案没有 [n] 引用编号
+            #   ⇒ 引用溯源在员工路径恒失效(而员工恰是产品门面与最新分支)。
+            # ⚠️ 替换必须是**合法的列表元素**: 原来那行是 parts 的一个元素,
+            #   换成 `pass` 会让整个文件变成语法错误 ⇒ 守卫在收集期就炸,
+            #   那是"变异把文件改坏了"而不是"守卫抓到了变异"(假绿)。
+            #   ⇒ 用空串元素: join 照常工作, 只是契约那一段没了。
+            BACKEND_ROOT / "app" / "agents" / "employee_prompt.py",
+            # ⚠️ 必须带**捕获组**: _mutate 用 group(1) 取缩进再回填 \1,
+            #   没有组 ⇒ 缩进变成空串 ⇒ 替换后顶格 ⇒ 语法错误
+            #   (脚本自带的编译校验会拦下来, 但这条变异就白登记了)。
+            # ⚠️ 用 [ \t]+ 而不是 \s+: \s 在多行正则里**会匹配换行**,
+            #   于是 `^(\s+)` 可能从**上一行**的行首开始匹配, 把那一行的
+            #   缩进一起吞进 group(1) ⇒ 还原时行尾/缩进全乱。
+            r"^([ \t]+)contract_block\(\),$",
+            r'\1"",  # 变异: 员工 prompt 不再带回答契约',
+            ["tests/test_answer_contract_single_source_guard.py"],
+        ),
+        (
+            "员工路径绕过检索内核（自己拼参数）",
+            # 员工路径自己拼一遍检索参数 ⇒ 三态权限语义多了一份手抄,
+            #   而这一份**不在**任何守卫的判据面上(权限守卫只盯内核)。
+            # ⚠️ 替换串里**不能**用双引号包 state.get(...): 在 raw string 里
+            #   写 \" 会把反斜杠一起落盘 ⇒ 目标文件语法错误 ⇒ 收集期就炸
+            #   ⇒ 改用单引号, 落盘后是合法的 Python。
+            BACKEND_ROOT / "app" / "agents" / "employees.py",
+            # ⚠️ 必须带**捕获组**(: _mutate 用 group(1) 取缩进再回填 \1,
+            #   没有组 ⇒ 缩进变成空串 ⇒ 替换后顶格 ⇒ 语法错误)。
+            # ⚠️ 用 [ \t]+ 而不是 \s+: \s 会匹配换行 ⇒ `^(\s+)` 可能从上一行
+            #   的行首开始匹配, 把那一行的缩进一起吞掉。
+            r"^([ \t]+)retrieval = retrieve_for_answer\(\n[ \t]+state,\n"
+            r"[ \t]+question=question,\n[ \t]+retrieve=grounded_retrieve,\n[ \t]+\)$",
+            "\\1retrieval = grounded_retrieve(\n"
+            "            question=question,\n"
+            "            linked_entities=state.get('entities') or [],\n"
+            "            top_k=5,\n"
+            "            permitted_doc_ids=state.get('permitted_doc_ids'),\n"
+            "            user_id=state.get('user_id') or None,\n"
+            "            user_roles=state.get('user_roles') or None,\n"
+            "        )  # 变异: 员工路径自己拼检索参数(绕过内核)\n",
+            [
+                "tests/test_answer_contract_single_source_guard.py",
+                "tests/test_permissions_semantics.py",
+            ],
+        ),
+        (
+            "答案契约指向性守卫（段落标题与契约原文对不上）",
+            # 引用契约原文写的是"若「上下文信息」里的段落带有 [n] 形式的编号",
+            #   而脚手架的段落标题若改成别的 ⇒ 契约指向一个**不存在的段落**
+            #   ⇒ 等于给模型一条无法执行的指令, 且没有任何报错。
+            BACKEND_ROOT / "app" / "agents" / "answer_prompt.py",
+            # ⚠️ 必须带**捕获组**(: _mutate 用 group(1) 取缩进再回填 \1,
+            #   没有组 ⇒ 缩进变成空串 ⇒ 顶格 ⇒ 'return' outside function)。
+            r'^([ \t]+)return "## 上下文信息\\n" \+ \(context or "\(无\)"\)$',
+            r'\1return "## 检索到的资料\n" + (context or "(无)")'
+            "  # 变异: 段落标题与契约原文对不上",
+            ["tests/test_answer_contract_single_source_guard.py"],
+        ),
+        (
+            "答案契约黄金快照守卫（业务 prompt 的契约被改写）",
+            # 收口只许**复用**契约, 不许**改写**它 —— 改一个字都会让
+            #   4 个业务 agent 的既有行为漂移, 而那种漂移极难分辨是
+            #   "改坏了"还是"预期变了"。
+            BACKEND_ROOT / "app" / "agents" / "answer_prompt.py",
+            '^ {4}"严格基于下方「上下文信息」回答，不编造上下文里没有的功能、配置、流程或数值。"$',
+            '    "请基于上下文回答问题。"  # 变异: grounding 契约被改写',
+            ["tests/test_answer_contract_single_source_guard.py"],
         ),
     ]
 
