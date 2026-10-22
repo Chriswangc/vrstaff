@@ -34,8 +34,14 @@
    - "调度我做成 LLM bind_tools 语义路由，静态意图映射只做降级——为什么这么设计我可以展开"
    - "故障诊断是带 interrupt 的 human-in-the-loop，图会真正挂起等用户贴日志"
    - "可观测是自建 callback 采集器，节点/LLM/工具三级 span 入 SQLite，能回答慢在哪贵在哪"
-4. **数字**: 2554 条后端测试 + 323 条前端测试全绿 / 48 条意图黄金集 + 9 条任务黄金集 CI 门禁 /
+4. **数字**: 2600+ 条后端测试 + 300+ 条前端测试全绿 / 48 条意图黄金集 + 9 条任务黄金集 CI 门禁 /
    五路检索四级评估 / 权限三处同步（SQLite + 向量元数据 + 图谱）
+   ⭐ **数字的权威来源**（别背死数字 —— 它每批都在长，写死了就是假话）：
+   后端 `cd backend && pytest tests/ --collect-only -q` /
+   前端 `cd frontend && npm test` /
+   黄金集 `specs/evaluation-golden-set.json`（`golden_set` 48 条 + `task_cases` 9 条）/
+   图节点 `backend/app/graph/supervisor.py`（19 个业务节点，不含 `__start__`/`__end__`）
+   —— 这四条由 `backend/tests/test_docs_interview_numbers_guard.py` 守着，数字与代码不一致就红。
 5. **数字员工执行层**(护圈三定): 4 档风险共用一把门、连续执行可能重复副作用的幂等键、
    审批定案后的恢复驱动
 
@@ -103,7 +109,7 @@ MCP 是什么? → 模型↔工具的标准化协议 (M+N 问题), 三原语 too
 ### 工程链（体现资深度）
 ```
 测试策略? → 真依赖优先 (find_spec 探测), 只测 public seam, mock 打在
-   get_llm/DiagnosticAgent 等模块级工厂上; 755 tests + 门禁
+   get_llm/DiagnosticAgent 等模块级工厂上; 2600+ 条后端测试 + 门禁
 → 门禁抓过什么? → sync checkpointer 在异步图上 NotImplementedError —
    立刻暴露生产路径会炸, 这就是评估回归的价值
 → 升级怎么控风险? → Phase 0 单独 commit: 先摸 import 依赖面 (全库 grep),
@@ -143,4 +149,4 @@ MCP 是什么? → 模型↔工具的标准化协议 (M+N 问题), 三原语 too
 - [ ] 口述: interrupt 挂起→SSE→Command(resume) 全链路（对 03 篇 Q3）
 - [ ] 口述: 五路检索→RRF→重排→拒答→溯源（对 04 篇追问链）
 - [ ] 翻一遍 00 篇的"踩坑实录"——真实坑是简历上唯一无法伪造的部分
-- [ ] `make test` 跑一遍确认 755+ 全绿（面试官若要求现场跑）
+- [ ] `make test` 跑一遍确认 2600+ 条后端测试全绿（面试官若要求现场跑）
