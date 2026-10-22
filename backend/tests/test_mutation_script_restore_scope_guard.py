@@ -24,6 +24,8 @@ import os
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
 from scripts.dev import verify_e2e_catches_regressions as vm  # noqa: E402
@@ -120,3 +122,92 @@ def test_mutate_records_the_mutated_snapshot(tmp_path):
     finally:
         restore()
         vm.MUTATED_SNAPSHOTS.clear()
+
+
+# ============================================================
+# 变异"自身把文件改坏了"的判定 —— 别把断言文案当成 traceback
+# ============================================================
+
+def test_assertion_text_mentioning_an_exception_is_not_a_broken_mutation():
+    """⭐ 守卫的**断言文案**里提到异常类名 ≠ 变异把文件改坏了（2026-10-22 实测）。
+
+    背景：依赖契约守卫的提示语里写了 "try/except ImportError(可降度)"。
+    旧实现是"整段输出里 `in` 一下异常类名就算数" ⇒ 守卫**正确地红了**却被读成
+    "收集期报错、守卫根本没跑" ⇒ 这条变异不算数、整轮报失败。
+
+    方向是保守的（不会放行假绿），但会让人误以为自己的新守卫证明不了自己 ——
+    而真实原因只是**文案里提了一句异常名**。
+
+    判据：真 traceback 里异常类名后面一定跟着冒号
+    （"ModuleNotFoundError: No module named 'x'"），
+    断言文案里则是句子里提到它，后面跟的是别的字符。
+    """
+    assertion_out = (
+        "E   AssertionError: 以下第三方模块被代码直接 import, 但 requirements.txt 里没有声明\n"
+        "若它确实只在该 import 外面包了 try/except ImportError(可降级), "
+        "也**要声明** —— 否则用户第一次用到那个功能就撞 ImportError。\n"
+        "1 failed, 4 passed in 3.20s\n"
+    )
+    assert not vm._is_broken_mutation(assertion_out), (
+        "断言文案里提到异常类名被误判成'变异把文件改坏了' —— "
+        "守卫正确变红却不算数"
+    )
+
+
+def test_real_traceback_is_still_detected_as_broken_mutation():
+    """收紧判据**不能**放走真 traceback：收集期炸了仍然必须被识别出来。"""
+    collection_out = (
+        "ERROR collecting tests/test_x.py\n"
+        "E   ModuleNotFoundError: No module named 'scripts.dev.repo_files'\n"
+        "!!! Interrupted: 1 error during collection !!!\n"
+    )
+    assert vm._is_broken_mutation(collection_out), "真收集期报错没被识别出来"
+
+    syntax_out = "E   SyntaxError: invalid syntax\n"
+    assert vm._is_broken_mutation(syntax_out), "真语法错误没被识别出来"
+
+    vitest_out = "Failed to load ./tests/x.test.ts\n"
+    assert vm._is_broken_mutation(vitest_out), "vitest 侧的收集失败没被识别出来"
+
+
+# ============================================================
+# 锚点不适用 → 跳过，而不是让整轮崩掉（2026-10-22，批次 7-E）
+# ============================================================
+
+def test_anchor_miss_raises_a_dedicated_exception(tmp_path):
+    """⭐ 锚点不匹配必须抛**专用异常**，而不是 AssertionError。
+
+    背景（2026-10-22 实测）：某条变异指向 `app/tasks/repo.py` 里一段
+    **只有未提交版本才有**的代码 ⇒ 干净 checkout 里锚点不匹配 ⇒ 旧实现直接
+    `raise AssertionError` ⇒ **整轮崩**（结论段都没打印），后面几十条变异
+    一条没跑 —— 而"这条不适用"只是个局部事实。
+
+    专用异常的两个要求：
+      ① 必须是**可区分**的类型（调用方才能决定"跳过"还是"报错"）
+      ② **不能**继承 AssertionError —— 否则会被"变异写坏了"那类判据当成
+         broken mutation 处理，方向就错了
+    """
+    p = tmp_path / "target.py"
+    p.write_text("def f():\n    return 1\n", encoding="utf-8")
+
+    with pytest.raises(vm._AnchorMiss):
+        vm._mutate(p, r"^(\s+)never_here = 1$", r"\1never_here = 2", "探针用例")
+
+    assert not issubclass(vm._AnchorMiss, AssertionError), (
+        "_AnchorMiss 不能继承 AssertionError —— 否则它会被当成"
+        "'变异把文件改坏了'处理, 而它其实是'这条变异不适用'"
+    )
+
+
+def test_anchor_miss_leaves_the_file_untouched(tmp_path):
+    """锚点不匹配时**不能**改文件（更不能写坏它）。"""
+    original = "def f():\n    return 1\n"
+    p = tmp_path / "target.py"
+    p.write_text(original, encoding="utf-8")
+
+    with pytest.raises(vm._AnchorMiss):
+        vm._mutate(p, r"^(\s+)never_here = 1$", r"\1never_here = 2", "探针用例")
+
+    assert p.read_text(encoding="utf-8") == original, (
+        "锚点不匹配却动了文件 —— 那是变异失败后的残留"
+    )

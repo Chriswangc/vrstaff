@@ -28,6 +28,22 @@ import subprocess
 import sys
 from pathlib import Path
 
+# ⚠️⚠️ stdout/stderr 必须钉成 UTF-8(2026-10-22 实测踩到):
+#   Windows 上 Python 的 stdout 默认编码是 GBK, 而本脚本会打印 ℹ️ / ⚠️ /
+#   ✅ 这类**非 GBK 字符**。一旦输出被重定向到文件(脱离会话跑的标准做法),
+#   第一次 print 就抛 UnicodeEncodeError —— 而且脚本是**在跑任何变异之前**
+#   就死的(清单覆盖度自检那一行), 于是: 缓冲区里的输出在退出时再次编码失败
+#   → **整轮结果全丢, 日志 0 字节**。
+#   ⭐ 危害不是"崩了", 而是"崩了"与"跑完了"**看起来一样**(它没报任何错) ——
+#   一次崩溃会被误读成"验证通过"。
+#   修法: 一进来就把两个流重配成 UTF-8; errors="replace" 是兜底,
+#   就算还有别的字符编不进去, 也不至于把输出整段丢掉。
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError):  # pragma: no cover - 老解释器兜底
+        pass
+
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 CHROMA = BACKEND_ROOT / "app" / "retrieval" / "chroma_store.py"
 SHELL = BACKEND_ROOT / "mcp_servers" / "shell_server.py"
@@ -82,6 +98,64 @@ def _run(pytest_args: list[str]) -> tuple[bool, str]:
     return proc.returncode != 0, out[-800:]
 
 
+def _run_vitest(test_file: str) -> tuple[bool, str]:
+    """跑前端 vitest 用例, 返回 (是否有失败, 输出尾部)。
+
+    ⭐ 为什么**直接调 node 而不是 npx**:
+       npx / npm 在 Windows 上是 .cmd 批处理, CreateProcess 不能直接执行
+       (要用 shell=True, 而那会引入引号与转义的另一堆坑)。
+       `node node_modules/vitest/vitest.mjs` 走的是真正的 exe, 跨平台稳。
+
+    ⚠️ 判据与 _run 同款: 返回码非 0 可能只是"没跑到测试"(路径写错 /
+       收集期失败)。那种情况**不算**"守卫抓到了变异" —— 否则就是假绿。
+    """
+    frontend = BACKEND_ROOT.parent / "frontend"
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST")}
+    env["PYTHONIOENCODING"] = "utf-8"
+    env["PYTHONUTF8"] = "1"
+    proc = subprocess.run(
+        ["node", "node_modules/vitest/vitest.mjs", "run", test_file],
+        cwd=str(frontend),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=900,
+        env=env,
+    )
+    out = (proc.stdout or "") + (proc.stderr or "")
+    ran = ("No test files found" not in out) and bool(
+        re.search(r"\d+ (passed|failed)", out)
+    )
+    if not ran:
+        return False, f"[未真正执行测试] {out[-400:]}"
+    return proc.returncode != 0, out[-800:]
+
+
+def _run_tests(tests: list[str]) -> tuple[bool, str]:
+    """按用例文件的后缀选跑器: .py → pytest, .ts/.tsx → vitest。
+
+    ⚠️ 为什么不加第六个字段给每条变异写"用哪个跑器":
+       用例文件的扩展名已经**唯一**决定跑器(后端守卫全是 .py, 前端守卫
+       全是 .ts/.tsx), 加字段等于让人有机会写错 —— 而写错的后果是
+       "用 pytest 去跑一个 vitest 文件", 收集期失败, 返回码非 0,
+       于是被误判成"守卫抓到了变异" = 假绿。
+    """
+    frontend_tests = [t for t in tests if t.endswith((".ts", ".tsx"))]
+    backend_tests = [t for t in tests if t not in frontend_tests]
+    failed = False
+    chunks: list[str] = []
+    if backend_tests:
+        f, out = _run(backend_tests)
+        failed = failed or f
+        chunks.append(out)
+    for t in frontend_tests:
+        f, out = _run_vitest(t)
+        failed = failed or f
+        chunks.append(out)
+    return failed, "\n".join(chunks)
+
+
 #: 变异**自身**把文件改坏时的输出特征 —— 这类失败**不能**算"守卫抓到了变异"。
 #: ⚠️ 为什么必须区分: pytest 返回码非 0 有两种完全不同的原因:
 #:   (a) 守卫的断言失败 → 这才是"守卫能红"的证据;
@@ -90,18 +164,39 @@ def _run(pytest_args: list[str]) -> tuple[bool, str]:
 #:   (b) 是假绿: 它证明的只是"文件被改坏了", 不是"守卫守住了这个性质"。
 #:   实测: 清单里 9 条替换串写了转义引号(\"), 落盘后是语法错误 ——
 #:   这 9 条一直是靠 (b) 在"通过"的, 从来没证明过自己。
+#:
+#: ⚠️⚠️ 2026-10-22 拆成两类 —— **异常类名必须带冒号/括号才算命中**:
+#:   守卫的**断言文案**里常会提到异常类名(比如提示语写"try/except 兜住
+#:   导入失败"或"否则用户第一次用到就撞 ImportError")。旧实现是整段输出
+#:   里 `in` 一下就算数 ⇒ 守卫**正确地红了**却被读成"变异把文件改坏了",
+#:   于是这条变异**不算数**、整轮报失败(方向是保守的, 不会放行假绿,
+#:   但会让人以为自己的新守卫证明不了自己)。
+#:   真 traceback 里异常类名后面一定跟着 ":"(如 "ModuleNotFoundError: No
+#:   module named 'x'"), 断言文案里则是句子里提到它 —— 用这个差别区分。
 _BROKEN_MUTATION_MARKERS = (
     "error during collection",
+    "INTERNALERROR",
+    # ⭐ vitest 侧的对位物: 前端用例收集失败时它说 "Failed to load" /
+    #   "Transform failed", 而守卫**根本没跑** —— 与 (b) 同类的假绿。
+    "Failed to load",
+    "Transform failed",
+)
+
+#: 异常类名标记 —— 必须**紧跟冒号**才算"变异把文件改坏了"
+#: （真 traceback 一定是 "ModuleNotFoundError: No module named 'x'" 这种形状;
+#:   断言文案里提到类名时后面跟的是别的字符, 比如 "try/except ImportError(可降级)"）
+_EXCEPTION_MARKERS = (
     "SyntaxError",
     "ImportError",
     "ModuleNotFoundError",
-    "INTERNALERROR",
 )
 
 
 def _is_broken_mutation(out: str) -> bool:
     """输出是否说明"变异把文件改坏了"(而不是"守卫断言失败")。"""
-    return any(marker in out for marker in _BROKEN_MUTATION_MARKERS)
+    if any(marker in out for marker in _BROKEN_MUTATION_MARKERS):
+        return True
+    return any(f"{marker}:" in out for marker in _EXCEPTION_MARKERS)
 
 
 #: ⭐ 本次运行**实际变异过**的文件 → 当时写下的**变异态字节**。
@@ -158,6 +253,23 @@ def _restore_leftover_mutations(
     return dirty, foreign
 
 
+class _AnchorMiss(Exception):
+    """变异锚点在本 checkout 里**不存在** ⇒ 这条变异在此不适用。
+
+    ⭐ 为什么单独一个异常类型, 而不是复用 AssertionError:
+      锚点没匹配到**不是**"变异写错了", 而是"这条变异针对的代码在这个
+      checkout 里不存在" —— 最常见的原因是它指向**别人还没提交的在途改动**
+      (实测: 某条变异指向 app/tasks/repo.py 里一段只有未提交版本才有的代码,
+      干净 checkout 里锚点不匹配 → 旧行为直接 AssertionError → **整轮崩**,
+      后面所有变异一条没跑, 结论段都没打印出来)。
+
+      处置: **跳过并点名**(与"目标文件不存在"同一处置), 而不是崩掉 ——
+      崩掉会让本轮**0 结果**, 前面几十条变异全白跑, 而"这条不适用"是个
+      局部事实。⚠️ 但要**说出来**(且在结论里点名), 否则"锚点写错了"会被
+      当成"不适用"静默溜过去 —— 那种情况下那条性质其实没被验证。
+    """
+
+
 def _mutate(path: Path, pattern: str, replacement: str, label: str, probe: str = ""):
     """按**正则**临时替换文件里的一处, 返回还原函数。
 
@@ -188,7 +300,9 @@ def _mutate(path: Path, pattern: str, replacement: str, label: str, probe: str =
     #      捕获组(\1)手工回填 —— 两种需求一次满足。
     match = re.search(pattern, original, re.M)
     if match is None:
-        raise AssertionError(f"变异锚点没匹配到 ({label}): {pattern[:60]!r}")
+        # ⭐ 锚点不匹配 = 这条变异在**本 checkout** 里不适用 → 跳过, 不崩
+        #   (见 _AnchorMiss 的说明: 崩掉会让整轮 0 结果, 几十条变异白跑)
+        raise _AnchorMiss(f"变异锚点没匹配到 ({label}): {pattern[:60]!r}")
     indent = match.group(1) if match.lastindex else ""
     new_text = original[: match.start()] + replacement.replace(r"\1", indent) + original[match.end():]
     # 读回确认: 变异**确实**落在了文件里(不能只信匹配成功)
@@ -1075,6 +1189,59 @@ def main() -> int:
             '    return "你是知识图谱构建专家"  # 变异: 手抄特征串',
             ["tests/test_extraction_failure_status_guard.py"],
         ),
+        (
+            "E2E 路径隔离守卫（用例改回读自己进程的 settings）",
+            # 症状: 用例从**测试进程**自己的 settings 取 BM25 索引路径, 而被测
+            #   进程写的是 conftest 注入的**另一条**路径 —— 两个进程两个环境。
+            #   两条路径不一致时直接 FileNotFoundError(2026-10-22 批次 7-C 实测);
+            #   一致但指向生产时是**假绿**: 断言照样过, 但验的根本不是被测进程
+            #   写的那份, 而且碰了生产数据。
+            BACKEND_ROOT / "tests_e2e" / "test_e2e_fullstack.py",
+            # ⚠️ 锚点必须唯一: T6/T7 两处 `index_path = e2e_server.bm25_index_path`
+            #   缩进一模一样, 靠"先出现的那处"取胜就是**空操作**的温床 ——
+            #   用前瞻把 T6 那处单独锁住(下一行是 T6 独有的注释)。
+            r"^    index_path = e2e_server\.bm25_index_path$(?=\n\n    # 索引必须存在且非空)",
+            "    index_path = settings.BM25_INDEX_PATH  # 变异: 读测试进程自己的路径",
+            ["tests/test_e2e_path_isolation_guard.py"],
+        ),
+        (
+            "变异工具自身守卫（把'别人的改动'当成自己的残留写回）",
+            # ⭐ 这条**变异的是本脚本自己** —— 它守的正是"兜底还原会不会摧毁
+            #   并发编辑"这个性质, 所以只有把兜底改回"见到差异就写回启动快照",
+            #   守卫才会红。那正是 2026-10-22 实测出的真事故形态:
+            #   别人的 5 个在途文件被写回 HEAD 内容 ⇒ git status 显示干净 ⇒ 零信号。
+            # ⚠️ 变异的是**本文件**: 运行中的进程用的是已加载的字节码(不受影响),
+            #   子进程 import 时才看到变异态 ⇒ 守卫能红, 而验证本身的安全网完好。
+            BACKEND_ROOT / "scripts" / "dev" / "verify_e2e_catches_regressions.py",
+            # 锚点: "别人改过 ⇒ 只报告"那一行(全文件唯一)。
+            r"^            foreign\.append\(path\)  # 有人改过 → 只报告$",
+            "            dirty.append(path)  # 变异: 把别人的改动当成自己的残留写回",
+            ["tests/test_mutation_script_restore_scope_guard.py"],
+        ),
+        (
+            "用户更新字段语义守卫（把'显式 null'退回'非 None'判断）",
+            # 症状: 界面清空团队 → 提示"已更新" → 团队纹丝不动。
+            #   根因: `if req.team_id is not None:` 里 Python 的 None 同时代表
+            #   "没传"和"传了 null" → 清空操作被**静默吞掉**。
+            BACKEND_ROOT / "app" / "api" / "admin.py",
+            # 锚点唯一: 全文件只有这一处判"客户端发了这个字段"。
+            r"^        if \"team_id\" in sent:$",
+            '        if req.team_id is not None:  # 变异: 显式 null 不再清空团队',
+            ["tests/test_admin_user_update_semantics.py"],
+        ),
+        (
+            "驱动 API 契约守卫（把图谱统计改回 sqlite3 取数法）",
+            # 症状: 概览大盘"图谱统计"**恒为 0**(节点 0 / 关系 0 / label 空),
+            #   看上去像"图谱是空的", 而图谱里其实有节点。
+            #   根因: `.fetchall()` 是 **sqlite3** 的 API, neo4j 驱动的 Result
+            #   根本没有这个方法 → AttributeError → 被看门狗吞掉 → 降级成全 0。
+            BACKEND_ROOT / "app" / "api" / "dashboard.py",
+            # ⚠️ 这个文件是 **CRLF**: 正则里不能带裸 `$`(它只匹配 \n 之前,
+            #   遇到 \r\n 就落在 \r 后面 → 匹配不到)。所以锚点不带行尾断言。
+            r"^            \)\.data\(\)",
+            "            ).fetchall()  # 变异: 用 sqlite3 的取数法读 neo4j 结果",
+            ["tests/test_driver_api_contract.py"],
+        ),
         # ⚠️⚠️ 前端守卫 (frontend/tests/sourcesCitationIndex.test.ts 与
         #   frontend/tests/traceRunEntry.test.tsx) **暂不进本清单**, 原因:
         #   本脚本的用例跑器要能按扩展名分发到 vitest, 而那套分发尚在落地中。
@@ -1084,6 +1251,153 @@ def main() -> int:
         #   处置: 前端守卫的"能红"证明先用**手工逐条变异**完成
         #   (改前端源码 → 跑 vitest → 确认变红 → 还原), 结论见交付报告;
         #   待 vitest 跑器就绪后再登记进本清单。
+        # ── 虚拟办公室 (2026-10-22) ──────────────────────────────────
+        # 这一组守的是**办公室页面最容易骗人的四种形态**:
+        #   ① 把"等审批"从独立一态里抹掉 → 它就退化成"在忙"或"空闲"
+        #   ② 让等审批计数跟随主状态 → 一个既在执行又等人批的人, "卡住"被吞
+        #   ③ 把"判据不可信"降级成"空闲" → 一次数据库故障显示成全员没干活
+        #   ④ 前端把"等审批徽标"藏起来 → 两件事又互相吞
+        (
+            "办公室四态守卫（把等审批从分组里抹掉）",
+            BACKEND_ROOT / "app" / "tasks" / "office.py",
+            r"^(\s+)WORK_STATE_AWAITING_APPROVAL: frozenset\(\{TaskStatus\.WAITING_APPROVAL\.value\}\),",
+            r"\1WORK_STATE_AWAITING_APPROVAL: frozenset(),  # 变异: 等审批不再归入任何组",
+            ["tests/test_office_derivation.py", "tests/test_office_endpoint.py"],
+        ),
+        (
+            "办公室等审批计数守卫（让计数跟随主状态）",
+            # ⭐ 这条守的是 R3.1 的核心: 主状态回答"在不在动", 独立计数回答
+            #   "有没有卡住"。合成一个就必然丢掉一个真信息。
+            BACKEND_ROOT / "app" / "tasks" / "office.py",
+            r"^(\s+)return state, waiting$",
+            r"\1return state, (waiting if state == WORK_STATE_AWAITING_APPROVAL else 0)  # 变异: 计数跟随主状态",
+            ["tests/test_office_derivation.py", "tests/test_office_endpoint.py"],
+        ),
+        (
+            "办公室降级守卫（把'状态未知'改回'空闲'）",
+            # ⭐ 这条守的是"降级把故障伪装成正常"的反面: 数据库故障时
+            #   报"全员空闲", 是在对用户说谎。
+            BACKEND_ROOT / "app" / "api" / "tasks.py",
+            r"^(\s+)work_state, waiting = office_mod\.WORK_STATE_UNKNOWN, 0$",
+            r"\1work_state, waiting = office_mod.WORK_STATE_IDLE, 0  # 变异: 降级伪装成空闲",
+            ["tests/test_office_endpoint.py"],
+        ),
+        (
+            "办公室前端徽标守卫（藏掉等审批徽标）",
+            # ⚠️ 前端守卫也能用这个工具验 —— 用例文件是 .tsx, 走 vitest 跑器。
+            #   变异点选在**显示条件**上而不是组件实现上: 徽标要不要出现
+            #   是一条独立于"状态怎么算"的判断, 它自己得有人守。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeDeskCard.tsx",
+            r"^(\s+)const showPendingBadge = employee\.waiting_approval_count > 0 && !isPending$",
+            r"\1const showPendingBadge = false  # 变异: 等审批徽标被吞掉",
+            ["tests/virtualOffice.test.tsx"],
+        ),
+        (
+            "办公室当前任务守卫（终态判定退回原始字符串比较）",
+            # ⭐ 守的是"同一份数据, 同一个模块里的两个函数不许各说各话":
+            #   derive_work_state 走 normalize_status, pick_current_task 也必须走。
+            #   退回字符串比较后, 小写 "done" 这类脏状态名在主状态里算终态,
+            #   在"当前任务"里却算非终态 → 卡片自相矛盾(主状态"空闲",
+            #   手上却显示一个已完成的任务"在办")。
+            BACKEND_ROOT / "app" / "tasks" / "office.py",
+            r"^(\s+)return status is not None and status\.value in _TERMINAL_VALUES$",
+            r"\1return str(raw) in _TERMINAL_VALUES  # 变异: 退回原始字符串比较",
+            ["tests/test_office_derivation.py"],
+        ),
+        # ── 依赖契约 + 文档数字 (2026-10-22, 批次 7-D) ─────────────────────
+        # 这一组守的是「**声明/数字与代码事实对不上**」这一族:
+        #   ① 客户端与服务端主次版本不一致 → 装出来的客户端行为与服务端不同, 且不报错
+        #   ② 代码 import 的第三方模块没声明 → 靠传递依赖侥幸可用
+        #   ③ 文档里的数字与代码事实不一致 → 对外说谎
+        (
+            "依赖钉位守卫（把 pymilvus 钉位退回与服务端不一致的旧版）",
+            # ⚠️ 这条变异**复现的是真实历史缺陷**: 曾经 requirements 钉
+            #   >=2.4.0,<2.5 而 compose 跑 milvus:v3.0.2 —— 装完才发现客户端
+            #   与服务端行为不一致(output_fields=None 那族静默少返字段)。
+            BACKEND_ROOT / "requirements.txt",
+            r"^pymilvus>=3\.0\.2,<3\.1$",
+            # ⚠️ 替换串必须**纯 ASCII**: 该文件自己的规矩就是"纯 ASCII"
+            #   (pip 在中文 Windows 用 GBK 读它)。变异里塞中文会顺手把
+            #   "纯 ASCII"那条守卫也带红 → 反而说不清"到底是哪条抓到的"。
+            "pymilvus>=2.4.0,<2.5  # mutation: pin rolled back to a version contradicting the server",
+            ["tests/test_dependency_contract_guard.py"],
+        ),
+        (
+            "依赖声明守卫（删掉 numpy 的声明）",
+            # 删掉声明 → 代码里的 import numpy 退回"靠传递依赖侥幸可用" → 守卫 3 红。
+            # ⚠️ 替换串为空: 探针检查对空串直接跳过(见 _mutate), 而删除行用
+            #   非空替换串表达不了(要么留残渣, 要么把下一行也吃掉)。
+            BACKEND_ROOT / "requirements.txt",
+            r"^numpy>=1\.26$",
+            "",
+            ["tests/test_dependency_contract_guard.py"],
+        ),
+        (
+            "文档数字守卫（把面试手册里的图节点数改错）",
+            # ⭐ 文档守卫的"变异"就是把文档改错 —— 而那正是它守护的场景本身
+            #   (同 tests/docs/test_docs_match_code.py 的处置思路)。
+            BACKEND_ROOT.parent / "docs" / "interview" / "README.md",
+            r"图\(19 节点\)",
+            "图(24 节点)",
+            ["tests/test_docs_interview_numbers_guard.py"],
+        ),
+        # ── 节点注册表 + 运行期纪律 (2026-10-22, 批次 7-E) ─────────────────
+        # 这一组守的是"**声明与事实脱节**"这一族, 与上面"文档数字"同源:
+        #   ① 节点注册表漏了某个业务节点 → 条件边映射表没有它 → 运行期 KeyError
+        #   ② 建图时不做一致性自检 → 三方脱节一路跑到用户提问才炸
+        #   ③ 没开 WAL → 读者阻塞写者 → 零星 database is locked
+        #   ④ 依赖判据不比指纹 → 清单改了永远不装 → 运行期 ImportError
+        #   ⑤ 状态看板与代码脱节 → 下一个人照着过期结论做决策
+        (
+            "节点注册表守卫（让 supervisor 条件边少一个落点）",
+            # ⭐ 复现的是 D-1 的原始病灶: 条件边映射表曾**硬编码** 4 个节点,
+            #   而 route_after_supervisor 能返回 profile 里的任意业务节点。
+            #   少一个 → 命中那个节点的提问在**运行期**抛 KeyError,
+            #   而加载期校验与全部单测都是绿的。
+            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
+            r"\*\*\{node: node for node in _AGENT_CLASS_BY_NODE\}",
+            "**{node: node for node in list(_AGENT_CLASS_BY_NODE)[:-1]}",
+            ["tests/test_node_registry_guard.py"],
+        ),
+        (
+            "节点注册表守卫（建图时不做一致性自检）",
+            # 自检函数本身可能完全正确, 而**没有任何地方调用它** ——
+            #   那时三方不一致照样一路跑到运行期。变异点选在**调用点**上。
+            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
+            r"^(\s*)_assert_registry_consistent\(\)$",
+            r"\1pass  # 变异: 建图时不做注册表一致性自检",
+            ["tests/test_node_registry_guard.py"],
+        ),
+        (
+            "SQLite WAL 守卫（启动时不切 WAL）",
+            # 不开 WAL → 默认 rollback-journal 模式下**读者阻塞写者** →
+            #   一次慢查询就让另一次写入拿到 database is locked。
+            BACKEND_ROOT / "app" / "main.py",
+            r"^(\s*)_wal_on = enable_runtime_wal\(\)$",
+            r"\1_wal_on = []  # 变异: 不开 WAL",
+            ["tests/test_sqlite_wal_guard.py"],
+        ),
+        (
+            "依赖安装判据守卫（不再比指纹）",
+            # ⭐ 复现的是 E-5 的原始判据: 只看"能不能 import 两个包",
+            #   于是清单新增任何依赖都判"已装" → 永远不装 → 运行期 ImportError,
+            #   而报错点离根因(清单变了)很远。
+            BACKEND_ROOT / "scripts" / "dev" / "check_requirements.py",
+            r"^(\s*)if stamp != current:$",
+            r"\1if False:  # 变异: 不比指纹",
+            ["tests/test_requirements_stamp_guard.py"],
+        ),
+        (
+            "状态看板对账守卫（把已修的 P4 改回未做）",
+            # ⭐ 文档守卫的"变异"就是把文档改回过期状态 —— 而那正是它守护的场景
+            #   本身(2026-10-22 实测: 看板把 P4 标成未做, 而 answer_prompt.py
+            #   早就存在并被 4 个业务 agent 共用了)。
+            BACKEND_ROOT.parent / "deliverables" / "engineering-assurance"
+            / "ai-system-optimization-2026-10-04.md",
+            r"\| P4 \| 四份答案 prompt 近似副本 \| ✅ \*\*已做\*\*",
+            "| P4 | 四份答案 prompt 近似副本 | ❌ **未做**",
+            ["tests/test_optimization_status_board_guard.py"],
+        ),
     ]
 
     # ── 冗余断言分析(参考): 剥掉单条断言后整条是否仍绿 ────────────
@@ -1102,9 +1416,24 @@ def main() -> int:
     #   于是"行尾被改了"这种污染**查不出来** —— 而它恰恰是本工具最容易被
     #   留下的痕迹(还原时把 CRLF 文件写成 LF, git 立刻显示整个文件被改,
     #   而内容一模一样)。
+    #
+    # ⭐ 目标文件**不存在**的变异要跳过, 不能让整轮崩掉 (2026-10-22 加)。
+    #   场景: 某条变异指向一个还没入库的新文件 (工作区里有, 干净 checkout
+    #   里没有) —— 旧行为是这里的 `path.read_bytes()` 直接 FileNotFoundError,
+    #   **整轮 0 结果**: 前面所有变异白跑, 而且失败点在"读快照"这一步,
+    #   看不出是"清单里有条变异指向不存在的文件"。
+    #   跳过是保守且正确的: 目标不在 ⇒ 那条性质此刻无从破坏。
+    _missing_targets = sorted({
+        path.name for _, path, _, _, _ in BEHAVIOR_MUTATIONS + TEST_MUTATIONS
+        if not path.exists()
+    })
+    if _missing_targets:
+        print("[verify] ℹ️ 以下变异目标文件不存在, 已跳过: " + ", ".join(_missing_targets))
+
     pristine: dict[Path, bytes] = {
         path: path.read_bytes()
         for _, path, _, _, _ in BEHAVIOR_MUTATIONS + TEST_MUTATIONS
+        if path.exists()
     }
 
     def _assert_all_restored() -> bool:
@@ -1142,10 +1471,33 @@ def main() -> int:
             print(f"[verify]    · {rel}")
 
     # ── 基线: 不变异时必须全绿 ──────────────────────────────────
+    # ⚠️ 只跑**文件真实存在**的用例: 指向未入库新文件的变异, 其用例文件
+    #   在干净 checkout 里也不存在 —— 硬跑会得到"no tests ran"(非零返回码),
+    #   于是基线被判成红, 而那与变异有效性无关。
+    def _existing_tests(tests: list[str]) -> list[str]:
+        return [t for t in tests if (BACKEND_ROOT / t).exists()]
+
     all_tests = sorted({
-        t for _, _, _, _, tests in BEHAVIOR_MUTATIONS for t in tests
+        t for _, _, _, _, tests in BEHAVIOR_MUTATIONS for t in _existing_tests(tests)
     })
-    failed, out = _run(all_tests)
+
+    # ⭐ 基线**分块**跑(2026-10-22 加): 61 个守卫文件一次性跑, 峰值内存会顶到
+    #   GB 级 —— Windows 上实测被**静默杀掉**(进程直接消失, 连 traceback 都
+    #   没有, exit=1 而 stderr 为空)。
+    #   ⚠️ 危害远不止"这一轮白跑": 被杀的进程**不会**执行 finally 的还原 ⇒
+    #   被变异的源码**留在工作区** ⇒ 下一轮基线因此变红, 而症状
+    #   (某条语义守卫失败)离根因(内存不够)极远 —— 实测就是这样被带偏的。
+    #   分块与 `make test-safe` 的切分思路一致(那边切 4 份, 这边切 20 份)。
+    def _chunked_baseline(tests: list[str], size: int = 20) -> tuple[bool, str]:
+        failed = False
+        last_out = ""
+        for i in range(0, len(tests), size):
+            f, o = _run_tests(tests[i:i + size])
+            failed = failed or f
+            last_out = o
+        return failed, last_out
+
+    failed, out = _chunked_baseline(all_tests)
     if failed:
         print("[verify] ❌ 基线就红, 变异验证无意义:")
         print(out[-500:])
@@ -1154,6 +1506,8 @@ def main() -> int:
     print("[verify] ✅ 基线绿: " + ", ".join(all_tests))
 
     ok = True
+    #: 锚点不适用而被跳过的变异(点名, 不静默)
+    anchor_skipped: list[str] = []
 
     # ── 逐一变异**产品行为**, 期望守卫变红 ────────────────────────
     # ⚠️⚠️ 整段包在 try/finally 里: 任何一条变异崩了(比如锚点失效、还原
@@ -1162,9 +1516,18 @@ def main() -> int:
     #   (实测踩过: fake_llm_server.py 停留在变异态, 直到人工发现才改回来)。
     try:
         for name, target, pattern, replacement, tests in BEHAVIOR_MUTATIONS:
-            restore = _mutate(target, pattern, replacement, name)
+            if not target.exists():
+                print(f"[verify] ℹ️ 跳过(目标文件不存在): {name}")
+                continue
             try:
-                failed, out = _run(tests)
+                restore = _mutate(target, pattern, replacement, name)
+            except _AnchorMiss as exc:
+                # ⭐ 锚点在本 checkout 不适用 → 跳过并点名(不崩, 见 _AnchorMiss)
+                anchor_skipped.append(name)
+                print(f"[verify] ℹ️ 跳过(锚点不适用): {name} :: {exc}")
+                continue
+            try:
+                failed, out = _run_tests(_existing_tests(tests))
                 # ⚠️⚠️ 三态判定, 不能只看"返回码非 0":
                 #   ① 收集期就炸(语法/导入错) → 守卫**根本没跑** → 假绿, 不算数;
                 #   ② 断言失败 → 这才是"守卫能红"的证据;
@@ -1185,9 +1548,17 @@ def main() -> int:
 
         # ── 冗余断言分析: 剥掉单条断言后整条是否仍绿 ────────────────
         for name, target, pattern, replacement, tests in TEST_MUTATIONS:
-            restore = _mutate(target, pattern, replacement, name)
+            if not target.exists():
+                print(f"[verify] ℹ️ 跳过(目标文件不存在): {name}")
+                continue
             try:
-                failed, out = _run(tests)
+                restore = _mutate(target, pattern, replacement, name)
+            except _AnchorMiss as exc:
+                anchor_skipped.append(name)
+                print(f"[verify] ℹ️ 跳过(锚点不适用): {name} :: {exc}")
+                continue
+            try:
+                failed, out = _run_tests(_existing_tests(tests))
                 print(f"[verify] {'ℹ️' if not failed else '❗'} 剥断言后仍绿(该断言非唯一判据): {name}"
                       if not failed else
                       f"[verify] ❗ 剥断言后反而变红: {name}")
@@ -1203,6 +1574,13 @@ def main() -> int:
               "把被它们守的行为破坏掉, 它们确实会红, 不是永远绿的摆设")
     else:
         print("[verify] ⚠️ 有守卫在变异产品行为后仍绿 —— 它**根本没在守**对应性质")
+    # ⭐ 锚点不适用的变异要**在结论里点名**: 它既不是"抓到了"也不是"失败",
+    #   而是"这条性质本轮没有被验证" —— 静默跳过会让人以为清单是全跑过的。
+    if anchor_skipped:
+        print(f"[verify] ℹ️ 另有 {len(anchor_skipped)} 条变异因锚点不适用被跳过"
+              f"(本轮未验证对应性质, 常见于指向别人未提交的在途改动):")
+        for name in anchor_skipped:
+            print(f"[verify]    · {name}")
     return 0 if ok else 1
 
 
