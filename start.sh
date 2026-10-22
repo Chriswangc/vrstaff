@@ -191,7 +191,17 @@ wait_http() {
 #   当成"服务没起来", 于是"活着但降级"和"死了"长得一模一样 ——
 #   而这两者的处置完全不同(前者继续跑并提示, 后者该退出报错)。
 http_code() {
-    curl -s -o NUL -m 5 -w '%{http_code}' "$1" 2>/dev/null
+    # ⚠️ 输出目标要**分平台**: Git Bash 下 `curl -o /dev/null` 会 exit 23
+    #   (write error, 实测), 所以 Windows 用 NUL 设备; 而在 Linux/macOS 上
+    #   `-o NUL` 会真的**落一个名为 NUL 的文件**在工作目录里。
+    #   $MSYSTEM 由 Git Bash/MinGW 设置, 用来区分这两边。
+    #   (CI 的 ubuntu-latest 也会跑这组行为级守卫 —— 见
+    #    tests/test_health_semantics_guard.py::TestStartScriptReadinessBehavior)
+    if [ -n "${MSYSTEM:-}" ]; then
+        curl -s -o NUL -m 5 -w '%{http_code}' "$1" 2>/dev/null
+    else
+        curl -s -o /dev/null -m 5 -w '%{http_code}' "$1" 2>/dev/null
+    fi
 }
 
 # 等待后端**就绪**。判据 = HTTP 200 且 body.status == "healthy"。
