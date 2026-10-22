@@ -1548,5 +1548,370 @@ FileNotFoundError: [Errno 2] No such file or directory:
   需人工清理：
   `Get-ChildItem $env:TEMP -Filter 'vrstaff_*' | Remove-Item -Recurse -Force`
 
+---
+
+## 15. 批次 7-D：依赖契约 + 密钥扫描覆盖面 + 文档数字对账（2026-10-22）
+
+> 选题依据：§5 的 **E-1 / E-3 / E-4** 三条仍成立，§6 的 **F-2** 文档漂移仍成立。
+> （**D-2** 已被 7-A 修掉，不再是候选。）
+
+### 15.1 本批范围
+
+| 项 | 类别 | 状态 |
+|---|---|---|
+| **E-1** pymilvus 钉位与服务端镜像主次版本不一致 | 谎报型（装完才发现） | ✅ 已修 |
+| **E-4** 4 个第三方依赖只靠**传递依赖**侥幸可用 | 谎报型（换台机就炸） | ✅ 已修 |
+| **E-3** 密钥扫描覆盖面只到 `backend/app`，canary 还是明文 | 谎报型（门禁一直绿灯） | ✅ 已修 |
+| **F-2** 文档里的测试条数 / 节点数硬编码且已漂移 | 流程债 | ✅ 已修 |
+
+⭐ 本批的共同主题：**"门禁看着在，其实在漏"**。E-1/E-4 是"声明与事实对不上"，
+E-3 是"扫描器与真实泄露点对不上"，F-2 是"文档与代码事实对不上" ——
+三类都是**同一个形状**：某个"真相源"被手抄了一份，而那份抄件没人负责更新。
+
+### 15.2 E-1：pymilvus 钉位对齐到服务端镜像
+
+**历史事实**：`backend/requirements.txt` 钉 `pymilvus>=2.4.0,<2.5`，
+而 `docker/docker-compose.yml` 跑的是 `milvus:v3.0.2`，**代码也全部按 3.0.2 的
+行为写**（如"pymilvus 3.0.2 的 `Collection.search` 把 `output_fields=None`
+原样传给服务端"）。
+
+⇒ 新机照 requirements 装 2.4.x → 客户端与服务端行为不一致 →
+`output_fields=None` 那族**静默少返字段**的坑正是这个家族。
+
+**修法**：钉位改成 `pymilvus>=3.0.2,<3.1`，并加守卫把"钉位 ↔ 镜像 tag 同主次版本"
+钉死（§15.4）。
+
+⭐ **实测：只有清单在撒谎，运行环境一直是对的**。本机 venv 里**实际安装**的版本：
+
+| 发行名 | 已安装 | 新钉位 | 吻合 |
+|---|---|---|---|
+| pymilvus | **3.0.2** | `>=3.0.2,<3.1` | ✓ |
+| langchain-core | 1.6.9 | `>=1.0,<2` | ✓ |
+| aiosqlite | 0.22.1 | `>=0.20` | ✓ |
+| numpy | 2.4.6 | `>=1.26` | ✓ |
+| langchain-anthropic | 1.7.5 | `>=0.3` | ✓ |
+
+⇒ 这 5 条新声明描述的是**现状**，不是凭空写的下界。
+⇒ 也说明这个缺陷的真正危害：**本机跑得好好的**（因为 venv 是对的），
+换一台机器照清单装就会装到 2.4.x —— **错误只在"按文档/按清单重建环境"时才显形**，
+这类缺陷正是"本地全绿、交付即炸"的典型。
+
+⭐ 顺带修掉一个**自相矛盾**：requirements.txt 文件头写着
+「keep this file pure ASCII（pip 在中文 Windows 用 GBK 读它）」，
+而文件里却有 2 行**中文注释** ⇒ 实测该文件**在 GBK 下解码失败于第 2434 字节**
+⇒ 它自己违反了自己文件头的规矩。两行注释改英文。
+
+### 15.3 E-4：补声明 4 个"靠传递依赖侥幸可用"的依赖
+
+| 发行名 | 谁在 import | 此前为什么能用 |
+|---|---|---|
+| `langchain-core>=1.0,<2` | `app/agents/*`、`app/graph/state.py` 到处直接 import | langgraph 1.x 把 langchain-core 带到 1.x |
+| `aiosqlite>=0.20` | `AsyncSqliteSaver` 的异步驱动（`app/graph/router.py`） | `langgraph-checkpoint-sqlite` 恰好把它带进来 |
+| `numpy>=1.26` | `app/utils/embedding_client.py` | torch / sentence-transformers 传递带进来 |
+| `langchain-anthropic>=0.3` | anthropic provider 适配器 | 父包传递带进来 |
+
+**为什么这四条值得单独声明**：传递依赖是**运气**，不是契约 ——
+父包改 pin / 换实现 → import 断 → **报错点离根因很远**（"No module named
+'langchain_core'" 会让人去查 langchain，而不是去查谁改了 pin）。
+
+⭐ `langchain-anthropic` 是**惰性降级**的（`app/utils/llm.py` 里 try/except 包着），
+按纪律**也要声明**：否则用户第一次把 provider 切成 anthropic 才撞上，
+而那正是他需要它工作的时刻。
+
+### 15.4 新守卫：`backend/tests/test_dependency_contract_guard.py`（3 条）
+
+| 条 | 守什么 | 手法 |
+|---|---|---|
+| 1 | `requirements.txt` 必须**纯 ASCII** | 字节解码 + 逐行定位非 ASCII 字符 |
+| 2 | ⭐ pymilvus 钉位与服务端镜像 tag **同主次版本** | 解析 requirements + compose |
+| 3 | ⭐ 代码 import 的第三方模块**都必须在 requirements 里声明** | **AST** 扫描 `app/` `scripts/` `mcp_servers/` |
+
+- ⭐ **为什么用 AST 而不是字符串扫描**：requirements.txt 里有大量注释
+  （本文件就是例子），字符串扫描会把注释里的包名也当成"已声明"或"未声明"。
+- ⭐ **为什么要一张别名表**：import 名与 PyPI 发行名**不一定同名**
+  （`jose`→`python-jose`、`dotenv`→`python-dotenv`、`docx`→`python-docx`、
+  `yaml`→`pyyaml`、`bs4`→`beautifulsoup4`、`Crypto`→`pycryptodome` …）。
+  没有别名表，这条守卫会一直误报 —— 而**一直误报的守卫等于没有守卫**。
+- ⛔ **主动放弃的一条**（写在文件里，避免以后有人再捡起来）：
+  「声明了但没 import = 拼错？」**做不了**。三类无法机械判定的情形：
+  `langchain`（代码不 import 它，但它是 deepagents 的**版本地板**）、
+  `langgraph-checkpoint-sqlite`（提供的是**子命名空间**，顶层 import 名仍是 `langgraph`）、
+  `python-multipart`（FastAPI `Form()`/`UploadFile` 的**运行时**要求，代码永不 import）。
+  ⇒ "拼错发行名"这个失败模式由**守卫 3** 覆盖：拼错 → 被 import 的模块在声明表里找不到 → 直接红。
+
+### 15.5 E-3：密钥扫描 —— 明文 canary → SHA-256 指纹，范围 → git 跟踪文件
+
+**旧守卫（`backend/tests/test_config_security.py`）的两个结构性缺陷**：
+
+1. ⭐ **它自己就是泄露载体**：把真实 Key 的**明文字面量**写进测试文件当 canary。
+   源文件修好了，载体还在。
+2. ⭐ **扫描范围只到 `backend/**.py` 且跳过 tests 目录**（自己豁免自己）。
+
+**新做法的三处改变**：
+
+| 维度 | 旧 | 新 |
+|---|---|---|
+| canary | 明文字面量 | **SHA-256 指纹**（不可逆，仓库里不再有明文） |
+| 范围 | `backend/**.py`（跳过 tests） | **git 跟踪文件集合**（任意类型，含文档/脚本/前端/报告 JSON） |
+| 形状 | 只有那一枚 | `sk-` 高熵 + **私钥块 / AWS Access Key / GitHub token / Slack token** |
+
+⭐ **为什么范围是 git 跟踪文件**：「仓库里有什么」的**准确定义**是
+**git 会把它提交进去的文件**。直接遍历文件系统会扫到一堆**根本不属于仓库**的东西：
+
+- `backend/.env` —— 本来就该放真 Key（gitignored）⇒ 扫它 = 每次必红的假阳性；
+- `.mimosa/` / `.review/` / `.workbuddy/` —— 外部工具的会话状态，
+  仓库自己的 `.gitignore` 已声明"非项目代码"，但目录里躺着工具 token（高熵形状）；
+- `node_modules/` / 各种缓存 —— 慢且无意义。
+
+⇒ 范围收敛**不是削弱守卫**：它把守卫从"扫一堆无关目录"变成"扫该扫的东西"，
+真阳性不再被噪声淹没。实测耗时从 **12.29 s → 2.61 s**。
+
+⚠️ 指纹拦不住的：改了 Key 一位 → 指纹就不同了。所以指纹守的是
+「**这枚**泄露过的 Key 不许再出现」，通用形状扫描守的是「**任何**高熵 key 形状不许进仓库」。
+两条互补。
+
+### 15.6 ⭐ 覆盖缺口的实证：旧守卫对真泄露点**完全失明**
+
+这不是推理，是**实测**（隔离 worktree `vrstaff-keyproof`，把真 Key 追加进
+`deliverables/engineering-assurance/review_results.json`）：
+
+| 守卫 | 结果 | 结论 |
+|---|---|---|
+| **旧守卫**（HEAD 版） | **6 passed / 0 failed** | 🔴 **完全看不见**真泄露点 |
+| **新守卫** | **2 failed / 7 passed** | 🟢 抓到了（`test_no_leaked_key_anywhere_in_repo` + `test_no_high_entropy_key_anywhere_in_repo`） |
+
+⇒ 旧守卫"全绿"**不代表仓库干净**，只代表**它没看那儿**。这正是 §5 E-3 的实质。
+
+### 15.7 CI 密钥扫描：行内 grep → **单一真相源脚本**
+
+**CI 原来那一行**：
+
+```bash
+grep -rE "sk-(test-[A-Za-z0-9_-]{20,}|<硬编码字面量>)" backend/app backend/.env.example
+```
+
+两个结构性缺陷（不是"没配好"，是**设计错了**）：
+
+1. **路径太窄** —— 只扫 `backend/app` + `.env.example`。真泄露点在 `deliverables/`，**不在范围内**。
+2. **形状太窄** —— 唯一能匹配真 Key 的分支是**硬编码字面量**（只认那一枚）。
+   换一枚新泄露的 Key，压根匹配不上。
+
+而且「CI 的 grep」与「本地守卫」是**两套实现**，规则一改就不同步。
+
+**修法**：抽成 **`backend/scripts/dev/scan_secrets.py`**（**只用标准库** → CI 不用装后端依赖），
+`tests/test_config_security.py` 与 CI 的 security-audit 步骤**调同一个脚本** ⇒ 不可能漂移。
+
+- 仓库文件范围的权威查询抽到 `backend/scripts/dev/repo_files.py::git_tracked_files`
+  （密钥扫描与文档守卫共用，只回答"哪些文件属于仓库"，**不读内容**）。
+- CI 步骤已换成 `python backend/scripts/dev/scan_secrets.py`。
+- ⭐ 守卫的 T4/T5 断言本身就是这个脚本的调用方 ⇒ 一处实现。
+
+**实测（CI 入口，红/绿各一次）**：
+
+| 场景 | 返回码 | 输出 |
+|---|---|---|
+| 仓库里有真 Key | **1** | `::error file=report.md::known_leak: sk-WNAfIk40A...` + `FAIL: 1 suspicious string(s) found` |
+| 仓库干净 | **0** | `OK: no secret-shaped strings found in tracked files` |
+
+⇒ `::error file=...` 是 GitHub Actions 的注解格式 ⇒ 门禁红了会**直接标到文件上**。
+
+### 15.8 报告脱敏 + `.mimosa/` 移出索引
+
+- `deliverables/engineering-assurance/code-review-vrstaff-2026-09-20.md`：**2 处**明文 → 占位符。
+- `deliverables/engineering-assurance/review_results.json`：**1 处**明文 → 占位符
+  （它是评审工具的产物，里面**内嵌了旧版守卫的源码快照**，连 canary 一起带进去了）。
+  ⚠️ 脱敏后**校验过 JSON 仍可解析**；行尾保持 LF（脱敏前后 25914 个 LF、0 个 CRLF，
+  字节差 29 = 替换文本长度 ⇒ **只改了那一处**）。
+- `git rm --cached -r .mimosa backend/.mimosa`：**699 个**工具会话产物文件移出索引
+  （**磁盘文件全部保留**）。依据是 `.gitignore:193` 自己的声明
+  「ZCode 插件会话产物（Mimosa 安全扫描状态，非项目代码）」。
+  ⚠️ 顺带：这些被跟踪的文件里躺着 `sk-review-se...` 形状串（工具自己的 token）——
+  正是旧扫描范围**看不见**的那一类。
+
+### 15.9 F-2：文档数字对账 —— 指向权威来源，而不是再抄一遍
+
+**漂移实证**（`docs/interview/README.md`）：
+
+| 位置 | 原文 | 实际 |
+|---|---|---|
+| :37 | "2554 条后端测试 + 323 条前端测试全绿" | 后端收集 **2717** 条 / 前端 300+ |
+| :106 | "755 tests + 门禁" | 差了好几倍 |
+| :146 | "确认 755+ 全绿" | 同上 |
+| :141 | "图(19 节点)" | ✅ **正确**（运行时 21 − `__start__`/`__end__` = 19） |
+
+**修法不是"再抄一遍当前数字"**（那必然再次漂移），而是**让数字指向权威来源**：
+
+| 数字 | 权威来源 | 口径 |
+|---|---|---|
+| 意图黄金集 48 条 / 任务黄金集 9 条 | `specs/evaluation-golden-set.json` | **精确** |
+| 图 19 个业务节点 | **运行时**编译出来的图（`build_graph().get_graph().nodes`） | **精确** |
+| 后端测试条数 | `pytest tests/ --collect-only -q` | **下界** |
+| 前端测试条数 | `frontend/tests/**` 里 `it(`/`test(` 的静态计数 | **下界** |
+
+⭐ **为什么测试条数用下界（"2600+ 条"）而不是精确值**：精确值每加一条测试就过期
+⇒ 每批都要改文档 ⇒ 改到最后没人改 ⇒ 又是漂移。**下界只在"文档吹大了"时才红**
+（实际 < 声称），而**长测试永远不红**。守卫要卡的是"说谎"，不是"数字变老"。
+
+### 15.10 新守卫：`backend/tests/test_docs_interview_numbers_guard.py`（4 条）
+
+| 条 | 守什么 |
+|---|---|
+| 1 | 文档里的黄金集条数 == `evaluation-golden-set.json` 的实际条数（精确） |
+| 2 | 文档里的图节点数 == **运行时**那张图的业务节点数（精确，README 与 glossary 两处都要对） |
+| 3 | 文档声称的后端测试条数 ≤ `pytest --collect-only` 实际收集数（下界） |
+| 4 | 文档声称的前端测试条数 ≤ 前端测试文件的静态用例计数（下界） |
+
+⭐ **"找不到数字声明"也要红**：每条守卫都先断言"文档里确实有这类数字声明"
+（正则找不到 ⇒ 直接失败并说明）。否则有人把那段话删了，守卫就变成"永远绿"的摆设。
+
+### 15.11 ⭐ 顺带修掉变异验证工具的一个**误判**（它自己抓出来的）
+
+新登记的变异第一次实跑时，第二条被判成
+「❌ 变异**自身**把文件改坏了(收集期报错), 守卫根本没跑」。
+
+**根因**：`_is_broken_mutation()` 的实现是「整段输出里 `in` 一下异常类名就算数」。
+而**依赖契约守卫的断言文案里提到了 `ImportError`**
+（提示语写"try/except ImportError(可降级)"）⇒ 守卫**正确地红了**，
+却被读成"收集期报错" ⇒ 这条变异**不算数**、整轮报失败。
+
+| | 旧 | 新 |
+|---|---|---|
+| 裸标记 | `error during collection` / `INTERNALERROR` / `Failed to load` / `Transform failed` | 不变 |
+| 异常类名 | `SyntaxError` / `ImportError` / `ModuleNotFoundError`（裸 `in`） | ⭐ 必须**紧跟冒号**才算命中 |
+
+判据来自真 traceback 的形状（`ModuleNotFoundError: No module named 'x'`）
+与断言文案的形状（句子里提到类名，后面跟的是别的字符）。
+
+⚠️ 方向说明：这个误判是**保守**的（把"真的红了"读成"不算数"，**不会放行假绿**），
+但它会让人以为自己的新守卫证明不了自己 —— 而真实原因只是**文案里提了一句异常名**。
+
+- 守卫：`tests/test_mutation_script_restore_scope_guard.py` **+2 条**
+  （断言文案提到异常名 ⇒ **不**算 broken；真 traceback / vitest 收集失败 ⇒ 仍算）。
+- ⭐ 顺带把**我自己的**断言文案也改了（不再出现裸 `ImportError`）—— 两处都修，才不靠巧合。
+
+### 15.12 本轮新增守卫汇总
+
+| 文件 | 条数 | 覆盖 | 变异登记 |
+|---|---|---|---|
+| `backend/tests/test_dependency_contract_guard.py` | 3 | 依赖声明 ↔ 代码 import ↔ 服务端镜像 | 2 |
+| `backend/tests/test_config_security.py`（重写） | 10 | 指纹认人 + 全仓形状 + 扫描范围自证 | 0（自带 canary 验真） |
+| `backend/tests/test_docs_interview_numbers_guard.py` | 4 | 文档数字 ↔ 权威来源 | 1 |
+| `backend/tests/test_mutation_script_restore_scope_guard.py`（+2） | 7 | 工具自身的 broken-mutation 误判 | 0（工具自变异已登记） |
+
+⭐ `test_config_security.py` 的"自带 canary 验真"与 `ALREADY_JUSTIFIED` 里
+`test_bypass_guard.py` / `test_exit_point_guard.py` 同款：它自己造违规文件
+（临时 git 仓库里放合成 key / 私钥形状）证明检测器能红，**不需要**外部变异登记。
+
+### 15.13 本轮实跑结果
+
+除特别标注外，全部在**隔离 worktree**（`vrstaff-7d` / `vrstaff-mut7d` / `vrstaff-keyproof`）跑，
+**主工作区一行未动**。
+
+| 档位 | 命令 | 结果 |
+|------|------|------|
+| **3 条新变异逐条实跑** | 隔离 worktree 内调用脚本自己的 `_mutate` + `_run_tests` | 基线绿 + **3/3 全部真变红**，**0 条**被判成"改坏文件"（假绿） |
+| **密钥守卫新旧对照** | 把真 Key 注入 `review_results.json` 后各跑一次 | 旧守卫 **6 passed / 0 failed**（**完全失明**）→ 新守卫 **2 failed / 7 passed**（抓到了） |
+| **CI 入口脚本 红/绿对照** | `scan_secrets.py --root <临时 git 仓库>` | 有泄露 → **exit 1** + `::error file=report.md::known_leak: ...`；干净 → **exit 0** |
+| **扫描范围自证** | 守卫在 `tmp_path` 里建**真 git 仓库**放合成 key | 范围覆盖到已跟踪文件且被抓到 ✓（扫不到 = 范围机制坏了 = 守卫永远绿） |
+| **后端全量 pytest** | `pytest tests/` 分 4 组顺序跑 | 见下表 |
+| **ruff** | `ruff check app/ tests/ scripts/`（= CI 那一行） | **All checks passed!** |
+| **本轮 4 个守卫文件（主工作区）** | `pytest tests/test_config_security.py tests/test_dependency_contract_guard.py tests/test_docs_interview_numbers_guard.py tests/test_mutation_script_restore_scope_guard.py` | **24 passed**（10 + 3 + 4 + 7） |
+
+### 后端全量 pytest 的分组明细
+
+| 组 | 范围 | 结果 | 耗时 |
+|----|------|------|------|
+| g1 | `tests/`（排除 `learn_l1..l5` 与 `evaluation`） | **2345 passed / 5 skipped / 0 failed** | 908.85 s |
+| g2 | `tests/evaluation` | **102 passed** | 22.28 s |
+| g3 | `tests/learn_l1` + `tests/learn_l2` | **51 passed** | 7.25 s |
+| g4 | `tests/learn_l3` + `l4` + `l5` | **168 passed** | 21.74 s |
+| | **合计** | **2666 passed / 5 skipped / 0 failed** | ≈ 16 min |
+
+⭐ **数字可对账（三重一致）**：
+
+| 口径 | 数值 |
+|---|---|
+| 实跑合计 | 2345 + 102 + 51 + 168 = **2666 passed** / 5 skipped / 0 failed |
+| 7-C 基线 | 2653 passed / 5 skipped |
+| 本批次新增断言 | 依赖契约 3 + 密钥守卫 +4（6→10）+ 文档数字 4 + 变异工具 +2（5→7）= **13** |
+| 推导 | 2653 + 13 = **2666** ⇒ 与实跑**完全一致**（既没漏跑也没多跑） |
+| 收集数交叉验证 | `pytest --collect-only` 收集 **2671** 条 = 2666 passed + 5 skipped ✓ |
+
+⚠️ 本轮**没有跑前端 vitest / tsc**：本批次改动**不涉及任何前端文件**
+⇒ 沿用 7-C 的前端结论，不在本轮宣称范围内。
+⚠️ 本轮**没有跑离线 E2E**：改动不触及 E2E 链路（`tests_e2e/` 未改）⇒ 同上。
+
+### 15.13.1 ⚠️ 踩坑：隔离副本没有 `.env` ⇒ 运行时路径回落 D: 盘 ⇒ 测试**挂住**（不是变红）
+
+首次在隔离 worktree 跑全量 pytest 时，g1 跑了 **35 分钟仍未结束、日志 0 字节**
+（7-C 的同一组只要 14.5 分钟）。第一反应是"我改的东西把它拖慢了"，但**不是**。
+
+**根因（三步，全部有证据，不是推测）**：
+
+1. `backend/tests/conftest.py` 的全局隔离 fixture **只隔离 `SQLITE_PATH` 与 `UPLOAD_DIR`**
+   （`_isolate_sqlite`）；其余 4 个运行时路径（`MODELS_DIR` / `BM25_INDEX_PATH` /
+   `CHECKPOINT_DB_PATH` / `WORKSPACE_DIR`）由 `app/config.py` 的**默认值**给出 ——
+   而默认值是 `D:/vrstaff-data/...`。
+2. 隔离副本里**没有 `.env`**（它被 gitignore）⇒ `conftest` 的 `load_dotenv` 什么也没加载
+   ⇒ `config` 拿到的就是默认的 **D:** 路径。
+3. D: 是每 16 秒复位一次的 USB 外接盘 ⇒ **读操作"永不返回"而不是抛异常**
+   ⇒ 碰到它的测试**挂住**，pytest 于是永远不会输出任何东西。
+
+**两个反直觉的细节**：
+
+- ⭐ `pytest --collect-only` 在**同一个副本**里 **19.7 s 就完成了**（收集只 import 模块，
+  不碰磁盘）⇒ **"收集不卡"不代表"执行不卡"** —— 这就是第一轮查不到原因的原因。
+  我先怀疑是新写的文档守卫派生了收集子进程，探针一测就排除了。
+- ⭐ 补上 6 个路径的**环境变量**（用**文档记录的值** `C:/vrstaff-data`）后，同一组立刻正常推进。
+
+⚠️ **不要设 `VRSTAFF_DATA_DIR`**：设了根，`config._derive_runtime_paths` 会按根
+**重算全部 6 个路径**（`config.py:429-431`）⇒ conftest 的每测试隔离
+（`monkeypatch.setenv("SQLITE_PATH", tmp)`）会被**覆盖成生产库** ⇒ 测试数据写进生产库。
+这正是 `AGENTS.md` 说的"**分裂脑**"。⇒ 隔离副本要补的是**那 6 条路径**，不是根。
+
+**修法（已落进守卫）**：文档守卫的收集子进程加 **600 s 超时**，超时 → **响亮地失败**
+并把上面这段修法直接写进报错文案。
+⚠️ **挂死比失败更糟**：CI 只会留下"job 超时"的日志、**没有一条失败断言**，
+看的人会误判成"某条用例不稳定" —— 而真因是收集期卡在不可达的盘上。
+
+⚠️ **同一趟还踩到第二个坑（同一个机制的两副面孔）**：补齐路径后 g1 跑完了，
+但 `tests/test_isolation_guard.py` 的 **5 条核心防线一起红**。
+读代码才看清：`test_isolation_guard._prod_db_path()` **只读 `.env` 文件**
+（刻意不读 `settings.SQLITE_PATH` —— 守卫生效时那个值已被指向 tmp_path，
+读了断言就永远成立 = 假绿）。副本里没有 `.env` ⇒ 落到回落分支
+「返回 live settings.SQLITE_PATH」⇒ **prod 恰好等于 tmp** ⇒ 5 条一起红，
+而报错完全指不到真因。
+⇒ 修法（`AGENTS.md` 里已写明）：**给副本补一个只含 `SQLITE_PATH` 的 `.env`**
+（**别写根**，理由同上）。补上后这 5 条全绿。
+⚠️ 这条**不是本轮引入的**，是"在隔离副本里跑全量"这个动作本身的固有坑，
+此前只是没人把隔离副本与「无 `.env`」两件事放在一起看。
+
+### 15.13.2 变异清单的构成（本轮新增 3 条 ⇒ 共 82 条）
+
+| 段 | 条数 | 说明 |
+|---|---|---|
+| 既有 | 76 | 7-C 结转 |
+| 批次 7-C · 工具自变异等 | 3 | 7-C 登记的补登项 |
+| 批次 7-D · 依赖契约 | 2 | 钉位退回与服务端不一致的旧版 / 删掉 numpy 声明 |
+| 批次 7-D · 文档数字 | 1 | 把面试手册里的图节点数改错 |
+
+⚠️ 变异脚本**整体仍未提交**（属另一会话写集），详见 §15.14。
+
+### 15.14 遗留与待办
+
+- ⭐ **那枚百炼 key 是否已在供应商侧吊销/轮换，只有用户能确认**。
+  本轮做的是**止血**（仓库里不再有明文 + 守卫能挡住再犯），
+  **不等于**凭据已失效 —— 真凭据一旦进过 git，改文件不等于止损。
+  ⇒ 建议：供应商侧吊销/轮换该 key（`bailian.console.aliyun.com` 的 API Key 管理），
+  轮换后本机的 `backend/.env` 与 `DASHSCOPE_API_KEY` 同步更新。
+- ⭐ **git 历史里仍含那枚 key**（历史 blob + 已提交的 699 个 `.mimosa/` 文件）。
+  本轮只移除了**当前**索引里的 `.mimosa/`；彻底清除需 **history rewrite**
+  （`git filter-repo`），会改写全部 commit SHA ⇒ **必须由用户决定**。
+- **变异脚本仍属另一会话写集、未提交** —— 本轮新增的 3 条变异登记
+  （依赖钉位 / 依赖声明 / 文档数字）与 broken-mutation 判据修复都在那个文件里，
+  与对方的改动**共存**（增量合并，未覆盖对方任何一行）。
+- **变异脚本对"目标文件不存在"没有守卫**（7-C §14.7 遗留，仍未处理）。
+- `%TEMP%\vrstaff_*` 临时脚本/日志：删除被硬策略拦截，需人工清理。
+
 
 

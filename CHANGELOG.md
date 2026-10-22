@@ -9,6 +9,132 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 批次 7-D：依赖契约 + ⭐ 密钥扫描覆盖面 + 文档数字对账（2026-10-22）
+
+审计来源：`deliverables/engineering-assurance/optimization-audit-2026-10-21.md`（§15 有完整实施记录与实跑数据）。
+
+本批的共同主题：**「门禁看着在，其实在漏」**。E-1/E-4 是「声明与事实对不上」，
+E-3 是「扫描器与真实泄露点对不上」，F-2 是「文档与代码事实对不上」——
+三类都是同一个形状：某个**真相源**被手抄了一份，而那份抄件没人负责更新。
+
+#### E-1 / E-4：依赖契约（声明 ↔ 代码 import ↔ 服务端镜像）
+
+- `backend/requirements.txt`：`pymilvus` 钉位 `>=2.4.0,<2.5` → **`>=3.0.2,<3.1`**，
+  对齐 compose 实际跑的 `milvus:v3.0.2`。旧钉位让新机装到与服务端**行为不同**的客户端
+  （`Collection.search` 的 `output_fields=None` 处理两代不同，且**不报错**）。
+- ⭐ **实测：只有清单在撒谎，运行环境一直是对的** —— 本机 venv 里已安装的
+  `pymilvus` 就是 **3.0.2**，`langchain-core` 1.6.9 / `aiosqlite` 0.22.1 /
+  `numpy` 2.4.6 / `langchain-anthropic` 1.7.5 也全部吻合新声明
+  ⇒ 这几条声明描述的是**现状**；也说明危害在于「按清单重建环境时才显形」
+  —— 本地全绿、交付即炸。
+- 补声明 4 个**只靠传递依赖侥幸可用**的发行名：`langchain-core` / `aiosqlite` /
+  `numpy` / `langchain-anthropic`。传递依赖是运气不是契约：父包改 pin → import 断
+  → 报错点离根因很远。
+- ⭐ 顺带修掉该文件**自相矛盾**的一处：文件头写着「keep this file pure ASCII」
+  （pip 在中文 Windows 用 GBK 读它），文件里却有 2 行中文注释 ⇒ **实测在 GBK 下
+  解码失败于第 2434 字节**。两行注释改英文。
+- 新守卫 `backend/tests/test_dependency_contract_guard.py`（3 条）：纯 ASCII /
+  钉位 ↔ 镜像同主次版本 / **AST** 扫描 `app`+`scripts`+`mcp_servers` 的第三方 import
+  必须有声明（带 import 名 → 发行名别名表，否则会一直误报）。
+  ⛔ 主动放弃「声明了但没 import = 拼错」这条（假阳性太多；拼错由上面那条覆盖）——
+  放弃理由写在文件里，避免以后有人再捡起来。
+
+#### ⭐ E-3：密钥扫描覆盖面（canary 明文 → 指纹；范围 → git 跟踪文件）
+
+- `backend/tests/test_config_security.py` **重写**：不再存明文 canary，改存
+  **SHA-256 指纹**（不可逆）；扫描范围从「`backend/**.py` 且跳过 tests」扩到
+  **git 跟踪文件集合**（任意类型，含文档 / 脚本 / 前端 / 报告 JSON）；
+  另加私钥块 / AWS Access Key / GitHub token / Slack token 四类形状。
+- ⭐ **实测证明旧守卫对真泄露点完全失明**（隔离 worktree + 真实 key）：
+  旧守卫 **6 passed / 0 failed**，新守卫 **2 failed** ⇒ 旧守卫的「全绿」
+  不代表仓库干净，只代表**它没看那儿**。
+- ⭐ **范围为什么是 git 跟踪文件**：「仓库里有什么」= git 会提交进去的文件。
+  遍历文件系统会扫到 `backend/.env`（本来就该放真 key）、`.mimosa/` `.review/`
+  `.workbuddy/`（外部工具会话状态）、`node_modules/` —— 全是假阳性。
+  实测耗时 **12.29 s → 2.61 s**。
+- ⭐ **CI 那行 grep 换掉**（它有两个结构性缺陷：只扫 `backend/app` + `.env.example`，
+  且唯一能匹配真 key 的分支是硬编码字面量）。抽成单一真相源
+  `backend/scripts/dev/scan_secrets.py`（**只用标准库** → CI 不用装后端依赖），
+  守卫与 CI 的 security-audit 步骤**调同一个脚本** ⇒ 不可能漂移。
+  仓库文件范围的权威查询抽到 `backend/scripts/dev/repo_files.py::git_tracked_files`。
+- 报告脱敏：`code-review-vrstaff-2026-09-20.md` **2 处** + `review_results.json`
+  **1 处**明文 → 占位符（后者内嵌了旧版守卫的源码快照，连 canary 一起带进去了）。
+  脱敏后校验过 JSON 仍可解析、行尾仍是 LF（字节差 29 = 替换文本长度 ⇒ 只改了那一处）。
+- `git rm --cached -r .mimosa backend/.mimosa`：**699 个**工具会话产物文件移出索引
+  （磁盘文件全部保留），依据是 `.gitignore:193` 自己的声明「非项目代码」。
+
+#### F-2：文档数字对账（指向权威来源，而不是再抄一遍）
+
+- `docs/interview/README.md` 的「2554 条后端测试 / 323 条前端测试 / 755 tests /
+  确认 755+ 全绿」全部漂移（实际后端收集 **2717** 条）；「图(19 节点)」经核实**正确**。
+- 修法不是再抄一遍数字（那必然再次漂移），而是**让数字指向权威来源**：
+  黄金集 → `specs/evaluation-golden-set.json`；图节点 → **运行时**编译出来的图；
+  后端测试数 → `pytest --collect-only -q`；前端测试数 → `frontend/tests/**` 静态计数。
+- ⭐ **测试条数用下界（"2600+ 条"）而不是精确值**：精确值每加一条测试就过期
+  ⇒ 每批都要改 ⇒ 改到最后没人改 ⇒ 又是漂移。**下界只在「文档吹大了」时才红**，
+  长测试永远不红 —— 守卫要卡的是「说谎」，不是「数字变老」。
+- 新守卫 `backend/tests/test_docs_interview_numbers_guard.py`（4 条），
+  含「找不到数字声明也要红」——否则有人把那段话删了，守卫就变成永远绿的摆设。
+
+#### ⭐ 顺带修掉变异验证工具的一个误判（它自己抓出来的）
+
+- 新登记的变异第一次实跑时，第二条被判成「变异**自身**把文件改坏了」。
+  根因：`_is_broken_mutation()` 是「整段输出里 `in` 一下异常类名就算数」，而
+  依赖契约守卫的**断言文案里提到了 `ImportError`** ⇒ 守卫**正确地红了**却被读成
+  「收集期报错」⇒ 这条变异不算数、整轮报失败。
+- 修法：异常类名标记必须**紧跟冒号**才算命中（真 traceback 是
+  `ModuleNotFoundError: No module named 'x'`，断言文案是句子里提到它）。
+  守卫 `test_mutation_script_restore_scope_guard.py` **+2 条**；
+  我自己的断言文案也一并改掉（两处都修，不靠巧合）。
+
+#### 守卫与验证
+
+- 新增 / 重写守卫 **4 个文件，共 24 条断言**：依赖契约 3 + 密钥扫描 10（含重写）
+  + 文档数字 4 + 变异工具 +2。
+- 变异清单新增 **3 条**行为变异（依赖钉位退回旧版 / 删掉 numpy 声明 /
+  把文档里的图节点数改错），锚点唯一性已核（`re.findall` 命中均为 **1** 处）。
+- ⭐ 3 条变异在**隔离 worktree** 实跑：基线绿 → **3/3 全部真变红**，
+  且**无一条**被判成「改坏文件」（假绿）。
+
+#### 本轮实跑结果（隔离 worktree，主工作区不动）
+
+| 档位 | 结果 |
+|------|------|
+| 3 条新变异逐条实跑 | 基线绿 + **3/3 变红**（含「假绿」自检：0 条被判成 broken） |
+| 密钥守卫 新旧对照（真 key 注入 `review_results.json`） | 旧 **6 passed/0 failed** → 新 **2 failed/7 passed** |
+| CI 入口脚本 红/绿对照 | 有泄露 → **exit 1** + `::error file=...`；干净 → **exit 0** |
+| 后端全量 pytest（分 4 组顺序跑，隔离 worktree） | **2666 passed / 5 skipped / 0 failed**（7-C 基线 2653 + 本批新增 13，实测与推导完全一致；收集数 2671 = 2666 + 5 ✓） |
+| 本轮 4 个守卫文件（主工作区） | **24 passed**（10 + 3 + 4 + 7） |
+| ruff `app/ tests/ scripts/`（= CI 那一行） | All checks passed! |
+
+⚠️ 本轮**没有跑前端 vitest / tsc**，也**没有跑离线 E2E**：改动不涉及前端，
+也不触及 `tests_e2e/` ⇒ 沿用 7-C 的结论，不在本轮宣称范围内。
+
+⭐ 本轮还踩到并定位了**「在隔离副本里跑全量 pytest」的两个固有坑**（都不是产品缺陷，
+但报错完全指不到真因，写在这里免得下次再花半小时）：
+
+1. **隔离副本没有 `.env` ⇒ 运行时路径回落 `D:/vrstaff-data` ⇒ 测试挂住**
+   （g1 跑 35 分钟、日志 0 字节）。D: 是每 16 秒复位一次的 USB 外接盘，
+   **读操作永不返回而不是抛异常**。反直觉之处：`pytest --collect-only`
+   在同一副本里 19.7 s 就完成（收集只 import、不碰磁盘）⇒ **「收集不卡」≠「执行不卡」**。
+   修法：补 6 条路径的环境变量（用文档记录的值 `C:/vrstaff-data`），
+   **不要设 `VRSTAFF_DATA_DIR`** —— 设了根会按派生规则覆盖 conftest 的每测试隔离
+   ⇒ 测试数据写进生产库（分裂脑）。
+2. **同一个副本里 `test_isolation_guard` 的 5 条核心防线一起红**：
+   `_prod_db_path()` **只读 `.env` 文件**（刻意不读 `settings.SQLITE_PATH`，
+   否则断言永远成立 = 假绿）；没有 `.env` ⇒ 回落到 live settings = tmp
+   ⇒ prod 恰好等于 tmp。修法：给副本补一个**只含 `SQLITE_PATH`** 的 `.env`。
+
+#### ⭐ 仍需人工处理（代码改完 ≠ 止损）
+
+- **那枚百炼 key 是否已在供应商侧吊销/轮换，只有用户能确认。**
+  本轮是**止血**（仓库里不再有明文 + 守卫能挡住再犯），**不等于**凭据已失效。
+  建议在 `bailian.console.aliyun.com` 的 API Key 管理里吊销/轮换，
+  再同步本机 `backend/.env` 的 `DASHSCOPE_API_KEY`。
+- **git 历史里仍含那枚 key**（历史 blob + 已提交的 699 个 `.mimosa/` 文件）。
+  本轮只移除了**当前**索引里的 `.mimosa/`；彻底清除需 history rewrite
+  （`git filter-repo`，会改写全部 commit SHA）⇒ **必须由用户决定**。
+
 ### 批次 7-C：摄取状态诚实性 + 变异工具不摧毁并发编辑 + ⭐ E2E 跨进程路径隔离（2026-10-22）
 
 审计来源：`deliverables/engineering-assurance/optimization-audit-2026-10-21.md`（§14 有完整实施记录与实跑数据）。
