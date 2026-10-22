@@ -14,6 +14,11 @@ uvicorn[standard]>=0.53,<0.54
 # was removed in langchain 1.x (diagnostic.py uses langgraph prebuilt instead)
 langchain>=1.4,<2
 langchain-openai>=1.6,<2
+# langchain-core is imported DIRECTLY (app/agents/*, app/graph/state.py, ...),
+# so it must be declared here instead of arriving as a transitive dependency
+# of langchain/langgraph. Relying on a transitive pin is the "works by luck"
+# family: the parent package may change its pin and the import breaks.
+langchain-core>=1.0,<2
 langgraph>=1.2,<2
 langgraph-checkpoint-sqlite>=3.1
 # Deep Agents - LangChain team's opinionated agent harness on top of create_agent
@@ -22,19 +27,37 @@ langgraph-checkpoint-sqlite>=3.1
 deepagents>=0.7,<1
 # MCP (Model Context Protocol) client SDK - required by retrieval/mcp_client.py
 mcp>=2.2
+# Anthropic provider adapter. OPTIONAL in the sense that app/utils/llm.py
+# imports it lazily inside a try/except and degrades with a clear message,
+# so only provider=anthropic needs it. Declared anyway so the provider
+# actually works on a fresh install instead of failing at first call.
+langchain-anthropic>=0.3
 
 # --- Retrieval ecosystem ---
 # chromadb removed in dev branch (replaced by Milvus, see docker-compose.yml)
 rank_bm25>=0.2.2
 jieba>=0.42
 httpx>=0.27
-pymilvus>=2.4.0,<2.5
+# MUST match the server in docker/docker-compose.yml (milvus:v3.0.2).
+# The old pin (<2.5) contradicted the deployed server AND the installed
+# client (3.0.2) - a new machine would have installed 2.4.x and hit the
+# "output_fields=None is passed through as-is" family of silent
+# under-fetching bugs. Guard: tests/test_dependency_contract_guard.py
+pymilvus>=3.0.2,<3.1
 
 # --- Local embedding (dev branch: model runs in-process, no Infinity container) ---
 sentence-transformers>=3.0.0
 FlagEmbedding>=1.2.0
 torch>=2.1,<3.0
-# sentence-transformers 拉 torch (~2GB), FlagEmbedding 也依赖 torch, 装一次
+# sentence-transformers pulls torch (~2GB); FlagEmbedding needs torch too - install it once
+# numpy is imported directly by app/utils/embedding_client.py. It arrives
+# transitively via torch/sentence-transformers today, but that is luck, not
+# a contract - a future torch pin may drop it.
+numpy>=1.26
+# aiosqlite is the async driver behind langgraph's AsyncSqliteSaver
+# (app/graph/router.py). It is only present because
+# langgraph-checkpoint-sqlite happens to pull it in today.
+aiosqlite>=0.20
 
 # --- Knowledge graph ---
 neo4j>=5.20,<5.30
@@ -60,7 +83,7 @@ ragas>=0.2
 pytest>=8.3
 pytest-asyncio>=0.24
 
-# --- Auth (项目代码需要但 requirements 漏列，补回) ---
+# --- Auth (needed by the app code but missing from requirements; restored) ---
 python-jose[cryptography]>=3.3.0
 bcrypt>=4.0
 python-multipart>=0.0.9
