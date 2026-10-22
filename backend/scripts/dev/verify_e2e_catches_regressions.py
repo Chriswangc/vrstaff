@@ -104,6 +104,60 @@ def _is_broken_mutation(out: str) -> bool:
     return any(marker in out for marker in _BROKEN_MUTATION_MARKERS)
 
 
+#: ⭐ 本次运行**实际变异过**的文件 → 当时写下的**变异态字节**。
+#:
+#: 用途（2026-10-22 加）：兜底还原必须区分
+#:   「我留下的变异态」与「别人在我运行期间写的改动」——
+#:   前者该还原, 后者**绝不能碰**（碰了就是毁掉别人的工作, 实测真发生过:
+#:   别人的 5 个在途文件被写回启动快照, 而启动快照恰好 == HEAD,
+#:   于是 git status 显示干净、零信号, 双方都查不出发生过什么）。
+#:
+#: 判据: 当前字节 == 本表里的变异态 ⇒ 是我的残留 ⇒ 还原;
+#:        两边都不等 ⇒ 有人改过 ⇒ 只报告, 不动手。
+MUTATED_SNAPSHOTS: dict[Path, bytes] = {}
+
+
+def _restore_leftover_mutations(
+    pristine: dict[Path, bytes],
+) -> tuple[list[Path], list[Path]]:
+    """把**本次运行留下的变异态**还原, 并把"别人改过的文件"单独报出来。
+
+    返回 (dirty, foreign):
+      dirty   —— 仍是变异态、且能证明是本次运行留下的 ⇒ 已就地还原;
+      foreign —— 当前内容既不是 pristine 也不是本次的变异态
+                 ⇒ **有人在我运行期间改了这个文件** ⇒ 只报告, **绝不写回**。
+
+    ⚠️⚠️ 这一层区分是 2026-10-22 补的。此前兜底逻辑是
+    「当前字节 != 启动快照 ⇒ 未还原 ⇒ 写回启动快照」——
+    那个判据会把**别人并发写的改动**当成"我没还原干净"而**主动摧毁**它,
+    而且写回的是 HEAD 内容 ⇒ git status 显示干净 ⇒ **零信号**。
+
+    ⭐ 抽成模块级函数（而不是留在 main() 的闭包里）是为了**可测**:
+    守卫 tests/test_mutation_script_restore_scope_guard.py 直接调它,
+    证明"别人的改动不会被写回"这件事真的成立。
+    """
+    dirty: list[Path] = []
+    foreign: list[Path] = []
+    for path, data in pristine.items():
+        try:
+            current = path.read_bytes()
+        except OSError:
+            continue
+        if current == data:
+            continue  # 本来就没脏
+        mutated = MUTATED_SNAPSHOTS.get(path)
+        if mutated is not None and current == mutated:
+            dirty.append(path)  # 我留下的变异态 → 该还原
+        else:
+            foreign.append(path)  # 有人改过 → 只报告
+    for path in dirty:
+        try:
+            path.write_bytes(pristine[path])
+        except OSError:
+            pass
+    return dirty, foreign
+
+
 def _mutate(path: Path, pattern: str, replacement: str, label: str, probe: str = ""):
     """按**正则**临时替换文件里的一处, 返回还原函数。
 
@@ -157,6 +211,8 @@ def _mutate(path: Path, pattern: str, replacement: str, label: str, probe: str =
                 f"变异把 {path.name} 改成了语法错误, 守卫将无法运行(会变成假绿): {exc}"
             ) from exc
     path.write_text(new_text, encoding="utf-8", newline="")
+    # ⭐ 登记"变异态"字节: 兜底还原时用它区分"我的残留"与"别人的改动"
+    MUTATED_SNAPSHOTS[path] = new_text.encode("utf-8")
 
     def restore() -> None:
         # 还原要同时保**行尾**与 **mtime**: 前者让内容逐字节一致,
@@ -988,6 +1044,37 @@ def main() -> int:
             "            \"run_id\": \"\",  # 变异: done 不带 run_id",
             ["tests/test_sse_run_id_guard.py"],
         ),
+        # ── 批次 7-C: 摄取状态诚实性 + 假 LLM 覆盖图谱抽取 ──────────────
+        (
+            "摄取状态诚实性（全部块失败也不抛 = status 留在 ok）",
+            # 症状: 文档摄取"成功", 但图谱里一条实体都没有, 且**没有任何地方**
+            # 说这是降级 —— status=ok / entity_count=0 / relation_count=0。
+            # 根因: "每块失败就跳过"是对的, 但"每块都失败"时结果与
+            # "文档确实没有实体"完全一样, 而 ingest 只认"抛异常"这个降级信号。
+            BACKEND_ROOT / "app" / "ingestion" / "extractor.py",
+            r"^ {4}if total and ok_count == 0:",
+            "    if False:  # 变异: 全部块失败也不抛 → status 留在 ok",
+            ["tests/test_extraction_failure_status_guard.py"],
+        ),
+        (
+            "假 LLM 抽取剧本（回声优先 = 每块都 JSON 解析失败）",
+            # 假 LLM 只按**工具名**匹配剧本, 而图谱抽取是**无 tools 的普通 invoke**
+            # → 命中不上 → 回纯文本 → 每块都跳过 → 抽取零产出。
+            # 症状极像"产品抽取坏了", 真相在测试基础设施里。
+            BACKEND_ROOT / "scripts" / "dev" / "fake_llm_server.py",
+            r"^ {4}rule = _match_text_reply\(body, text_replies\)$",
+            "    rule = None  # 变异: 不按提示词回抽取剧本",
+            ["tests/test_extraction_failure_status_guard.py"],
+        ),
+        (
+            "抽取特征串手抄（不再取自产品常量 = 将来必静默失配）",
+            # 手抄的产品字符串当下还能用, 但产品提示词一改就**静默失配**
+            # → 症状是"抽取零产出", 看起来像产品坏了。
+            BACKEND_ROOT / "scripts" / "dev" / "fake_llm_server.py",
+            r"^ {4}return EXTRACT_SYSTEM_PROMPT\.splitlines\(\)\[0\]\.strip\(\)$",
+            '    return "你是知识图谱构建专家"  # 变异: 手抄特征串',
+            ["tests/test_extraction_failure_status_guard.py"],
+        ),
         # ⚠️⚠️ 前端守卫 (frontend/tests/sourcesCitationIndex.test.ts 与
         #   frontend/tests/traceRunEntry.test.tsx) **暂不进本清单**, 原因:
         #   本脚本的用例跑器要能按扩展名分发到 vitest, 而那套分发尚在落地中。
@@ -1021,15 +1108,26 @@ def main() -> int:
     }
 
     def _assert_all_restored() -> bool:
-        dirty = [
-            p for p, data in pristine.items()
-            if p.read_bytes() != data
-        ]
+        """最后一道保险: 把**本次运行留下的变异态**还原。
+
+        ⚠️ 只还原"我能证明是我留下的"那些文件（判据见 _restore_leftover_mutations）:
+        「当前字节 == 我写下的变异态」⇒ 是我的残留 ⇒ 还原成 pristine;
+        「当前字节 == pristine」⇒ 本来就没脏;
+        **两边都不等 ⇒ 有人在我运行期间改了这个文件** ⇒
+          **只报告, 绝不写回** —— 写回去就是把别人的改动按启动快照抹掉
+          （实测真发生过, 而且抹得无声无息: 写回的是 HEAD 内容,
+            git status 显示干净、零信号）。
+
+        ⭐ 那行 "⚠️ 以下文件未还原, 正在恢复" 曾经是**事故报告**而不是警告 ——
+        它点名的文件恰恰是"别人的在途改动"。现在它只列**我的**残留。
+        """
+        dirty, foreign = _restore_leftover_mutations(pristine)
         if dirty:
-            print("[verify] ⚠️ 以下文件未还原, 正在恢复: "
+            print("[verify] ⚠️ 以下文件仍是变异态, 正在恢复: "
                   + ", ".join(p.name for p in dirty))
-            for p in dirty:
-                p.write_bytes(pristine[p])
+        if foreign:
+            print("[verify] ℹ️ 以下文件在运行期间被改过（不是我改的, 不动它们）: "
+                  + ", ".join(p.name for p in foreign))
         return not dirty
 
     # ── 清单覆盖度自检(报告, 不阻断) ────────────────────────────
