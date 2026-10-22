@@ -243,10 +243,27 @@ class EmployeeDispatchAgent(BaseAgent):
             reason = f"未指定或未注册, 回落默认员工 {employee_id}"
 
         self.log(f"派单 → {employee_id} ({reason})")
+        # ⭐ 派单也要**留痕** (2026-10-23, 批次 7-I · D-4):
+        #   员工分支此前**一条派单记录都没有** —— 于是 trace 里看不出
+        #   "这个任务为什么落到这个岗位", 上游 intent/entities 也一并被丢弃
+        #   (D-4: "上游已产出的结构化证据被丢弃")。
+        #   ⚠️ 类型用 "employee_dispatch" 而不是 "dispatch":
+        #     dispatch_log.used_agents() 只认 "dispatch"/"produce" ——
+        #     混进去会污染 supervisor 第二跳"已派过谁"的过滤口径, 改变路由。
+        #     (base.py 的 with_producer 也是同一个理由才用 "produce"。)
+        from app.graph.dispatch_log import append_dispatch, current_hop
+
         return {
             "current_employee": employee_id,
             "requested_employee": "",
             "handoff_hops": 0,
+            "dispatch_log": append_dispatch(state, {
+                "hop": current_hop(state),
+                "type": "employee_dispatch",
+                "decision": employee_id,
+                "source": "employee_dispatch",
+                "reason": reason,
+            }),
         }
 
 

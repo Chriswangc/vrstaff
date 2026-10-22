@@ -170,3 +170,77 @@ def append(state: AgentState, entry: dict) -> list[dict]:
     存在的理由: 两侧都容易写错, 所以只留一个入口)。
     """
     return [*entries(state), entry]
+
+
+# ============================================================
+# 派单上下文 (2026-10-23, 批次 7-I · D-4 的可观测那一半)
+# ============================================================
+# ⭐ 背景: 审计 D-4 指出"supervisor 的 prompt 拿不到 intent 与 entities",
+#   于是**同一个问题被分类两次**(上游 intent 节点已经抽出了错误码/工单号,
+#   supervisor 只能让模型重新从字符串里认一遍), 而
+#   "intent 与 supervisor 决策不一致"这件事**无人观测**(本模块只记 decision)。
+#
+#   本批的处置(经用户拍板): **不动 prompt 模板、不动黄金集基线** ——
+#   黄金集跑的是**整图**(含 supervisor), 任何 prompt 改动都会动基线。
+#   ⇒ 能做的是把上游已经产出的结构化证据**带进派单上下文**:
+#     · 每条派单记录都带上 intent + entities(不再丢弃上游证据)
+#     · 每条派单记录都带上 intent_node(该 intent 映射到哪个节点)
+#       ⇒ "决策与 intent 不一致"这件事变成**可读的事实**, 而不是猜测
+#
+#   ⚠️ 为什么"不一致"要能被看见: 它是"上游分类与下游派单打架"的唯一信号。
+#     打架时不一定出错(LLM 可能更懂), 但**没有人知道它发生了**。
+
+
+def upstream_context(state: AgentState) -> dict:
+    """上游已产出的结构化证据(intent + entities) —— 派单上下文的公共部分。
+
+    ⚠️ entities 必须是**列表**: state.get("entities") 在"键存在但值为 None"
+      时返回 None, 直接透传会让下游遍历炸掉(AGENTS.md §11.2 那个坑)。
+    """
+    entities = state.get("entities") or []
+    if not isinstance(entities, list):
+        entities = []
+    return {
+        "intent": state.get("intent") or "",
+        "entities": list(entities),
+    }
+
+
+def append_dispatch(state: AgentState, entry: dict) -> list[dict]:
+    """追加一条**派单**记录 —— 自动带上上游结构化证据(intent/entities)。
+
+    ⚠️ 上下文放在**前**面: 调用方显式给的键优先(不许被上下文覆盖)。
+    """
+    return append(state, {**upstream_context(state), **entry})
+
+
+def intent_mismatches(state: AgentState) -> list[dict]:
+    """intent 与派单决策**不一致**的记录 (D-4 的可观测出口)。
+
+    判据: 决策节点 ≠ 该 intent 映射到的节点(intent_node)。
+      · "direct"(supervisor 直接作答)是**合法分支**, 不算不一致。
+      · 员工派单(decision = employee_id)不参与 —— 它的"落点"是岗位,
+        不是 intent→节点那张映射表里的东西。
+
+    返回: [{"hop", "intent", "intent_node", "decision", "source"}, ...]
+    """
+    out: list[dict] = []
+    for e in entries(state):
+        if e.get("type") != "dispatch":
+            continue
+        decision = e.get("decision") or ""
+        intent_node = e.get("intent_node") or ""
+        if not decision or not intent_node:
+            continue
+        if decision == intent_node or decision == "direct":
+            continue
+        out.append(
+            {
+                "hop": e.get("hop"),
+                "intent": e.get("intent") or "",
+                "intent_node": intent_node,
+                "decision": decision,
+                "source": e.get("source") or "",
+            }
+        )
+    return out

@@ -62,7 +62,7 @@ from app.agents.troubleshoot import TroubleshootingAgent
 from app.config import settings
 from app.domain.employees import load_employees
 from app.domain.loader import GRAPH_NODES, get_profile
-from app.graph.dispatch_log import append as _append_dispatch
+from app.graph.dispatch_log import append_dispatch as _append_dispatch
 from app.graph.dispatch_log import current_hop, used_agents
 from app.graph.dispatch_log import entries as dispatch_entries
 from app.graph.state import AgentState
@@ -259,6 +259,13 @@ class SupervisorAgent(BaseAgent):
                 break
 
         intent = state.get("intent", "") or "knowledge"
+        # ⭐ 该 intent 映射到哪个节点 —— 写进每条派单记录。
+        #   它让"**决策与 intent 不一致**"变成可读事实(D-4 的可观测出口):
+        #   此前 dispatch_log 只记 decision, 于是上游分类与下游派单打架时
+        #   **无人观测**。判定见 dispatch_log.intent_mismatches()。
+        #   ⚠️ 静态兜底三条路径的 decision 正是这个值 ⇒ 它们天然一致,
+        #   不会制造假告警。
+        intent_node = INTENT_TO_NODE.get(intent, "knowledge_agent")
         self.log(f"调度问题: {user_message[:50]}...")
 
         # ⭐ 回环感知 (2026-10-21, 方案 D1): 我是第几跳、上一跳派了谁。
@@ -292,6 +299,7 @@ class SupervisorAgent(BaseAgent):
                         "hop": hop,
                         "type": "dispatch",
                         "decision": decision,
+                        "intent_node": intent_node,
                         "output_key": output_key_of_node(decision),
                         "source": "static_exhausted",
                     }),
@@ -362,6 +370,7 @@ class SupervisorAgent(BaseAgent):
                     "hop": hop,
                     "type": "dispatch",
                     "decision": decision,
+                    "intent_node": intent_node,
                     "output_key": output_key_of_node(decision),
                     "source": "static_fallback",
                     "error": f"{type(e).__name__}",
@@ -387,6 +396,7 @@ class SupervisorAgent(BaseAgent):
                         "hop": hop,
                         "type": "dispatch",
                         "decision": chosen,
+                        "intent_node": intent_node,
                         "output_key": output_key_of_node(chosen),
                         "source": "llm",
                         "tool": tool_calls[0].get("name", ""),
@@ -408,6 +418,7 @@ class SupervisorAgent(BaseAgent):
                         "hop": hop,
                         "type": "dispatch",
                         "decision": "direct",
+                        "intent_node": intent_node,
                         "output_key": SupervisorAgent.output_key,
                         "source": "llm",
                     }),
@@ -423,6 +434,7 @@ class SupervisorAgent(BaseAgent):
                 "hop": hop,
                 "type": "dispatch",
                 "decision": decision,
+                "intent_node": intent_node,
                 "output_key": output_key_of_node(decision),
                 "source": "static_malformed",
             }),
