@@ -162,7 +162,19 @@ BAAI/bge-reranker-v2-m3` —— 它根本不是目录），现一律报**真实�
 
 #### 实跑
 
-见报告 §19.6。
+| 项 | 结果 |
+|----|------|
+| E2E 离线档 | **40 passed / 8 skipped / 0 failed，65.65 秒**（7-G 首跑：4 failed / 43 分 41 秒） |
+| 全量回归（4 组） | **2763 passed / 5 skipped / 0 failed**（7-G：2748 ⇒ **+15**） |
+| 变异验证（113 条） | 执行 108 条 → **108 变红 / 0 仍绿 / 0 broken**，5 条跳过（同伴未入库的办公室变异）⇒ `exit=0` |
+
+隔离实证：E2E 临时根里是 `sqlite/ uploads/ workspace/ models/`（models 为指向
+`C:\vrstaff-data\models` 的 Junction），而**生产** `C:/vrstaff-data/sqlite/` 三个文件
+的 mtime 全部早于本次 E2E ⇒ 没被碰。
+
+⚠️ 诚实记一条：g1 首跑有 4 条失败，根因是**我自己给隔离副本写的 `.env` 里放了
+`PORT=18099`**（端口对齐守卫钉的是 `config.PORT == 18000`）—— 不是产品回归，
+去掉后重跑 2442 passed / 0 failed。教训：隔离副本的 `.env` 不能随便写 `PORT`。
 
 #### 遗留
 
