@@ -43,7 +43,7 @@ VRstaff 在**业务架构**与**权限链路**设计上已达到企业 demo 标�
 
 | # | 类别 | 文件:行 | 问题 | 修复方案 | 影响 |
 |---|------|---------|------|---------|------|
-| C-01 | 密钥泄露 | `config.py:72` + `.env:41` + `.env.example:43` | **WeKnora API Key 硬编码**：`sk-WNAfIk40AogFcVNjSoX35Xq9iRNsAJCe2yZvdbFssyQ` 已写入源码 + `.env` + `.env.example` | **立即吊销**；删除源码默认值，仅 `.env` 读取并 `.gitignore`；CI 加 `git-secrets` 扫描 | 外部 KB 数据泄露/滥用计费 |
+| C-01 | 密钥泄露 | `config.py:72` + `.env:41` + `.env.example:43` | **WeKnora API Key 硬编码**：`sk-WNAfIk...(已脱敏; 该字面量已不在仓库中, 指纹 7a5ddc5f387039c1)` 已写入源码 + `.env` + `.env.example` | **立即吊销**；删除源码默认值，仅 `.env` 读取并 `.gitignore`；CI 加 `git-secrets` 扫描 | 外部 KB 数据泄露/滥用计费 |
 | C-02 | Cypher 注入 | `kg/queries.py:72,103-107,116,149-151,261,276` | **Cypher 标签 f-string 拼接未参数化**：`f"(a:{label} {{name: $name}})"` —— `name` 已参数化但 label 直接拼字符串 | label 走白名单（`ALL_NODE_LABELS`）或 `labels(n) IN $labels` 参数化 | 攻击者构造恶意 label 可执行任意 Cypher（`"} DETACH DELETE n //`） |
 | C-03 | 密钥/认证 | `auth/jwt_handler.py:24` | **JWT SECRET_KEY 回退硬编码**：`os.getenv("JWT_SECRET_KEY", "dev-secret-key-change-in-production")` | 启动时强制校验 `if not env: raise RuntimeError`；最小长度 ≥32 字节 | 攻击者用公开值伪造任意 admin token |
 | C-04 | SSRF | `retrieval/custom_api_client.py:32-65` + `retrieval/mcp_client.py:61-91` | **SSRF 漏洞**：admin 可让后端请求任意 URL（127.* / 169.254.169.254 / 10.* / 192.168.*）；`{query}` 注入 body 未转义 | URL 协议仅 http/https + 域名/IP 黑名单；`{query}` 用 `json.dumps` 转义 | 内网扫描 + 云元数据泄露 |
@@ -337,7 +337,7 @@ VRstaff 在**业务架构**与**权限链路**设计上已达到企业 demo 标�
 
 | # | 行动 | 负责角色 | 紧急度 | 预期完成 |
 |---|------|---------|--------|---------|
-| 1 | **吊销** `sk-WNAfIk40AogFcVNjSoX35Xq9iRNsAJCe2yZvdbFssyQ` 并从源码/`.env.example` 删除，仅 `.env` 读取 + `.gitignore` + CI `git-secrets` | 安全 | P0 | 当日 2h |
+| 1 | **吊销** `sk-WNAfIk...(已脱敏; 该字面量已不在仓库中, 指纹 7a5ddc5f387039c1)` 并从源码/`.env.example` 删除，仅 `.env` 读取 + `.gitignore` + CI `git-secrets` | 安全 | P0 | 当日 2h |
 | 2 | 修复 6 项安全漏洞（C-02 / C-03 / C-04 / C-05 / C-06 / C-07） | 安全 | P0 | 3 天 |
 | 3 | SSE 改真流式：`llm.astream` + `astream_events(v2)` 全链路（`api/chat.py:249-257` → 真实 token 流） | 后端 | P0 | 3 天 |
 | 4 | 修 `retrieval/graph_rag.py:294` `asyncio.run` → `await asyncio.gather`；删除死代码 `get_llm_streaming` / `retrieval/text2cypher.py` | 后端 | P0 | 0.5 天 |

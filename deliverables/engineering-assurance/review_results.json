@@ -17648,7 +17648,7 @@
         "",
         "",
         "# 真实泄漏的 Key 模式（精确匹配）",
-        "_LEAKED_KEY_LITERAL = \"sk-WNAfIk40AogFcVNjSoX35Xq9iRNsAJCe2yZvdbFssyQ\"",
+        "_LEAKED_KEY_LITERAL = \"sk-WNAfIk...(redacted; literal no longer in repo, fingerprint 7a5ddc5f3870)\"",
         "# 通用高熵 sk- 模式（防止新的真实 Key 通过）",
         "_SK_PATTERN = re.compile(r\"sk-[A-Za-z0-9_-]{30,}\")",
         "",
