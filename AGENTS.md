@@ -1391,14 +1391,96 @@ WeKnora 8s、Neo4j 大盘 10s、模型加载 120s、扩展源 30s **早就有预
   处置：用定长 lookbehind 精确锁定行为可观测的那一支。**判据**：变异点所在的分支
   是不是"总是与别的分支一起触发"——一起触发 = 变异可能什么也没改变
 
-## 环境配置
+### 25. 模型加载**只在启动期预加载**发生；请求路径不再加载模型 ⭐（2026-10-23 批次 7-I）
+
+`app/utils/embedding_client.py` 的加载有**唯一入口**：`warmup_models()`（启动期预加载）。
+请求路径只做两件事：**取已就绪的模型**（`request_embedder()` / `request_reranker()`），
+或者**快速降级**。
+
+**为什么必须收敛**（不是"首请求慢 25s"的小事）：
+
+- 模型目录在一条**会复位的 USB 盘**上时，读 2GB 权重的故障形态是**永不返回**
+  而不是抛异常 ⇒ 调用方的 `except` 降级分支**永远不触发**（它只在"肯失败"时才生效）；
+- watchdog 的 120s 预算**形同虚设**：2026-10-22 E2E 实测 —— 预算早就到期，
+  但主线程**拿不到 GIL**（torch 反序列化在 C 层独占），连那行"放弃等待"的日志都
+  打不出来 ⇒ 整个事件循环冻了 **42 分钟**；
+- 每次**重试**加载 = 再起一个**回收不掉**的线程（卡在内核 I/O 里，连进程都杀不掉），
+  每个约 1GB。
+
+**三条必须记住的语义**：
+
+1. **预加载失败要"粘住"**：请求路径**不再重试加载**，直接快速降级（向量路标 failed，
+   BM25/图谱/扩展源继续作答）。状态机：`not_started → pending → ready / failed / skipped`。
+2. **预加载进行中：嵌入等、重排不等**。嵌入是向量路的命脉（早到的请求等它 = 好过一次
+   检索少一路）；重排只是**增强**（保序降级即可），让它等 = 为锦上添花把请求挂住。
+3. ⭐ **闸门必须在外层**（不能塞进 `lru_cache` 装饰的那个函数里）：闸门在内层时，
+   "预加载进行中"的请求会**穿过**缓存未命中 → 进入函数体 → 放行 → **再加载一次**
+   ⇒ 两个 ~2GB 模型同时在内存里 + 两条卡死的线程。
+
+**配置面（两个开关都有明确默认）**：
+
+| 开关 | 默认 | 含义 |
+|---|---|---|
+| `MODEL_PRELOAD_ENABLED` | `True` | 启动期是否预加载 |
+| `MODEL_LOAD_ON_REQUEST` | `False` | **逃生舱**：请求路径是否被允许按需加载（测试/E2E/诊断脚本） |
+
+⭐ **两个都关 ⇒ 没有任何路径能加载模型** ⇒ 向量检索永久不可用且**不报错**
+（症状与"知识库里没有相关内容"完全同形）⇒ `main.py::_assert_model_load_policy`
+在**启动期 fail-fast**（与 JWT SECRET_KEY 同款处置：宁可起不来，也不要检索恒空）。
+
+⭐ **通则**：
+
+- **"降级"要能看见**：模型状态经 `/api/health` 的 `models` 字段暴露
+  （`embedder:ready, reranker:disabled`）；但 `overall` **不**因模型降级而变 degraded
+  —— 模型是增强，判死服务是错的。
+- **闸门会被绕过**：`app/` 里除 `embedding_client` 外**不得**直调裸加载器
+  `_get_embedder()` / `_get_reranker()`（守卫用 **AST** 扫，字符串扫描抓不住别名调用）。
+  绕过闸门 = "请求路径不再加载模型"这条不变量形同虚设，且**没人会知道**。
+- **本地模型三道闸**（2026-10-22 批次 7-H，与本条叠加）：① 进库前**预检本地目录**
+  （缺目录/缺 `config.json`/缺权重 ⇒ 立即失败，**禁联网回退** —— HF 会把路径当仓库 ID
+  去下载，离线环境那是长时间静默挂起）② `local_files_only=True` ③ `RERANK_ENABLED`
+  显式禁用。错误消息必须给**真实本地路径**（只报模型名 = 排查者不知道它去哪儿找了）。
+- **两级 E2E 口径必须一致**（后端 `tests_e2e/conftest.py` + 浏览器级
+  `frontend/e2e/globalSetup.ts`）：都关重排加载、都放行按需加载、都**显式设数据根**
+  （`VRSTAFF_DATA_DIR` 指向临时目录，**压得过 `.env` 里的根** —— 根一旦显式，
+  6 条派生路径一律按根重算，光注入子路径会被逐条覆盖 ⇒ 直接写生产库）。
+
+### 26. 派单上下文必须带 intent/entities；supervisor 的 prompt **一个字都不许动** ⭐（2026-10-23 批次 7-I）
+
+审计 D-4 指出"supervisor 的 prompt 拿不到 intent 与 entities ⇒ 同一问题被分类两次"，
+且"intent 与 supervisor 决策不一致时**无人观测**"。
+
+本批的处置（用户拍板）：**只把 intent/entities 补进派单上下文，不动 prompt 模板、
+不动黄金集基线**。
+
+- **为什么 prompt 不能动**：黄金集跑的是**整图**（`evaluation/runner.py::run_case` →
+  `get_graph_async().ainvoke`，supervisor 在图里）⇒ 改 prompt 就挪动基线，
+  而门禁余量只有 2 条 ⇒ 属于"动一处、动全局"。
+- **改法**：`dispatch_log.append_dispatch()` 让每条派单记录自动带 **intent + entities**，
+  并带 **intent_node**（该 intent 映射到哪个节点）⇒ "决策与 intent 不一致"从猜测变成
+  **可读事实**（`dispatch_log.intent_mismatches()`）。员工派单也**留痕**
+  （此前一条派单记录都没有 ⇒ 看不出"任务为什么落到这个岗位"），但类型用
+  `employee_dispatch` —— `dispatch` 会被 `used_agents()` 计入，污染 supervisor
+  第二跳"已派过谁"的过滤口径。
+- ⭐ **把"不动 prompt"变成能变红的守卫**：`tests/test_dispatch_context_guard.py::
+  test_supervisor_prompt_is_verbatim` 钉住"supervisor 发给 LLM 的消息必须**逐字**等于
+  用户原话、系统提示词必须逐字等于 `SUPERVISOR_SYSTEM_PROMPT`" ⇒ 以后谁想把 intent
+  塞进 prompt，必须**先显式改这条守卫**，而不是悄悄挪动黄金集基线。
+
+⭐ **通则**：
+
+- **"约束"写在报告里只是一句话** ⇒ 想把它变成纪律，就给它配一条**能变红的守卫**。
+- **上游已产出的结构化证据不要在下游丢掉**：intent 节点的合并调用已经抽出错误码/
+  工单号（`state["entities"]` 是**原始**实体），派单记录带上它们 ⇒ 同一问题不必被
+  分类两次（至少证据还在）。
+
 
 - `backend/.env`（从 `.env.example` 复制）：必须配置 `DEEPSEEK_API_KEY`
 - Neo4j: Docker 容器 `vrstaff-neo4j`，bolt://localhost:27687（HTTP 27474），neo4j/password
 - 向量库: **Milvus**（`app/retrieval/chroma_store.py` 是端口适配器——文件名与 Chroma 风格 API 是为了调用方 `graph_rag`/`entity_linker`/`ingest` 零改动，后端换 Milvus 只动这一处；元数据序列化成 JSON 存动态字段，别按 Chroma 的列式 schema 理解）
 - SQLite: `backend/data/conversations.db`（零配置）
 - LLM: DeepSeek API（兼容 OpenAI SDK），模型 `deepseek-chat`
-- Embedding/Rerank: **进程内本地推理**（`app/utils/embedding_client.py`）：bge-m3 嵌入 + bge-reranker-v2-m3 cross-encoder 重排，模型从 `settings.MODELS_DIR` 懒加载。⚠️ **Infinity 容器已废弃**，`docker-compose.yml` 里没有它；重排走 `sentence_transformers.CrossEncoder`（零新增依赖），没装 `FlagEmbedding` 也能跑
+- Embedding/Rerank: **进程内本地推理**（`app/utils/embedding_client.py`）：bge-m3 嵌入 + bge-reranker-v2-m3 cross-encoder 重排，模型从 `settings.MODELS_DIR` 加载。⚠️ **加载只在启动期预加载发生**（请求路径不再加载模型，见 §25）—— 预热被 `VRSTAFF_DISABLE_MODEL_WARMUP=1` 关掉时，向量路不可用，除非显式设 `MODEL_LOAD_ON_REQUEST=true`⚠️ **Infinity 容器已废弃**，`docker-compose.yml` 里没有它；重排走 `sentence_transformers.CrossEncoder`（零新增依赖），没装 `FlagEmbedding` 也能跑
 - ⚠️ **`RERANK_API_URL` 已无调用方**：曾经 `retrieval/reranker.py` 打 7997 端口的 Infinity 服务，但该服务早已从 compose 移除，而 `RERANK_API_URL` 这个 config 字段**根本不存在** → 每次重排抛 `AttributeError` → 被 `graph_rag` 降级吞掉 → 整层精排静默缺失（答案质量下降但界面无异常）。现在 `retrieval/reranker.py` 只是薄壳，转调本地 `embedding_client.rerank` 并做 `score` → `relevance_score` 键名归一
 - 重排降级的判别特征：检索日志出现 `重排服务不可用, 保持 RRF 顺序`。**少了精排就是拿 RRF 原始顺序直接生成**，属静默质量降级，不是"正常路径"
 - BM25 索引: 配置 `BM25_INDEX_PATH`（默认 `D:/vrstaff-data/sqlite/bm25_index.pkl`），进程内 rank_bm25 + jieba。⚠️ `seed_data.py` 必须写 `settings.BM25_INDEX_PATH`，曾硬编码写 `backend/data/` 导致**写 A 读 B**，读到的永远是空索引（seed 打印"已保存"但检索恒为 0）。⚠️ 2026-10-05 起**持久化格式为 JSON**（存 `{format:2, ids, texts}`，载入时确定性重建，不再反序列化 pickle 对象）—— 旧 pickle 索引不可读，需重跑 `./start.sh seed` 重建
