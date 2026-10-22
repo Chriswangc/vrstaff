@@ -73,11 +73,11 @@ LLM 用例的断言纪律：**只断言结构与状态，不断言答案内容**
 - `scripts/dev/probe_sse_order.py` —— 真实进程打真实 HTTP，定案 `role`/`step` 顺序（§8）
 - `scripts/dev/probe_model_reload.py` —— 模拟 conftest 的模块重置，观测模型单例是否被反复加载（§9）
 
-## 4. 用例地图（47 条：39 常规 + 8 全真链路档）
+## 4. 用例地图（48 条：40 常规 + 8 全真链路档）
 
 | 文件 | 链路 | 条数 | 亮点断言 |
 |---|---|---|---|
-| `test_e2e_health_auth.py` | 健康降级 / 认证 / RBAC | 11 | 组件异常 ⟹ 整体 degraded（降级可观测）；editor 能发起不能批；审批 id 是 int |
+| `test_e2e_health_auth.py` | 健康降级 / 认证 / RBAC | 12 | 组件异常 ⟹ 整体 degraded（降级可观测）；⭐ 状态码与 body 必须一致（降级回 503，健康回 200）；⭐ 存活探针 `/api/health/live` 恒 200（2026-10-22 批次 7-G / E-9）；editor 能发起不能批；审批 id 是 int |
 | `test_e2e_employees.py` | 员工名册 | 8 | ⭐ finance 的 `duties` 说财务的话（2026-10-03 身份漂移回归）；capabilities ≠ duties；**基线子集 + 全员形态守卫**（id 唯一、`node` 符合内核命名 —— 新增员工自动纳入，不用改测试）；忙闲随任务推导翻转 |
 | `test_e2e_task_lifecycle.py` | 任务生命周期 | 6 | 事件审计逐条对照状态机转移表（表外转移 = 有人绕开 CAS）；终态 run 幂等 skipped |
 | `test_e2e_approval_loop.py` | 审批闭环（llm） | 4 | EXTERNAL 动作→审批单自动创建；自审批 403 且不消耗；批准→重放→DONE→`approved_by` 回写；拒绝→CANCELLED |
