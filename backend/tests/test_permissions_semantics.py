@@ -124,29 +124,44 @@ def test_whitelist_is_forwarded_unchanged(module_path, symbol):
 # T2b: 新增 Agent 必须登记进这份清单（防"第五个漏网"）
 # ============================================================
 
-def test_every_agent_forwarding_permitted_doc_ids_is_registered():
-    """⭐ 守卫最容易的漏网方式: **清单本身过期**。
+def test_retrieval_forwarding_has_exactly_one_source():
+    """⭐ 2026-10-22(批次 7-F) 重写：转发点从"每个 agent 各一份"变成"内核一份"。
 
-    上面两个用例只验"清单里的 4 个 Agent 是对的"。但如果将来新增第 5 个
-    Agent、它也把 `state.get("permitted_doc_ids") or None` 传给检索 ——
-    它**不在 AGENT_MODULES 里**, 于是所有用例照样全绿, 而越权漏洞已经
-    存在。这是本项目反复出现的形态: **清单/白名单过期 = 守卫静默失效**。
+    **旧判据**(本文件上一版)是: 扫描 app/agents/, 找出所有转发
+    permitted_doc_ids 的模块, 断言它们都在 AGENT_MODULES 清单里。
 
-    所以这里做**反向覆盖**: 全量扫 app/agents/, 找出所有转发
-    permitted_doc_ids 的模块, 逐个断言它在清单里。
-    新增 Agent 而忘了登记 → 这里立刻红, 且指名道姓。
+    ⚠️⚠️ 检索装配集中到 `app/agents/retrieval_args.py` 之后, agent 模块里
+    **不再有转发点** ⇒ 旧判据会扫到**零个**模块 ⇒ "没有未登记的"恒成立
+    ⇒ **守卫静默失效**。这正是本文件上一版自己警告过的形态:
+    "清单/白名单过期 = 守卫静默失效" —— 只不过这次过期的是**判据本身**。
+
+    ⇒ **新判据(更强)**: 全仓 app/agents/ 下, 把 permitted_doc_ids 转发给检索的
+      模块**必须恰好是** {内核} ∪ {已单独验过的闭包注入者}。
+      · 多一个 ⇒ 新增了一条**绕过内核**的越权通道(内核是唯一有守卫的点)
+      · 少一个 ⇒ 内核自己没转发, 三态语义无处落地
     """
     import ast
     from pathlib import Path
 
     agents_dir = Path(__file__).resolve().parent.parent / "app" / "agents"
-    declared = {m for m, _ in AGENT_MODULES}
-    # ⭐ 已单独验过三态、只是**结构不同**(闭包注入/无 state)的两处:
-    #   见 T2c。它们不在 AGENT_MODULES 是因为 `_run_agent` 套不上,
-    #   不代表没被守住 —— 把它们列进"已覆盖"以免误报。
-    covered_elsewhere = {"app.agents.diagnostic_tools", "app.agents.employees"}
+    #: 检索装配的唯一真相源(2026-10-22, 批次 7-F 新增)
+    single_source = "app.agents.retrieval_args"
+    #: 已单独验过的转发者: 工具层拿不到 state, 靠 registry 闭包传 scope
+    #: (见 T2c 的 test_diagnostic_tools_forwards_scope_without_coercion)
+    covered_elsewhere = {"app.agents.diagnostic_tools"}
 
-    unregistered = []
+    #: 会被认成"把权限范围交给检索"的被调名
+    retrieval_callees = {"grounded_retrieve", "hybrid_retrieve", "retrieve"}
+
+    def _callee(node: ast.Call) -> str:
+        fn = node.func
+        if isinstance(fn, ast.Name):
+            return fn.id
+        if isinstance(fn, ast.Attribute):
+            return fn.attr
+        return ""
+
+    forwarding: set[str] = set()
     for path in sorted(agents_dir.glob("*.py")):
         raw = path.read_text(encoding="utf-8")
         if "permitted_doc_ids" not in raw:
@@ -155,29 +170,62 @@ def test_every_agent_forwarding_permitted_doc_ids_is_registered():
             tree = ast.parse(raw)
         except SyntaxError:
             continue
-        # 只看"真的把它传给检索"的位置: 调用函数的实参里出现该变量
-        forwards = False
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue
+            callee = _callee(node)
+            if callee not in retrieval_callees and not callee.startswith("rag_"):
+                continue
             arg_src = ast.get_source_segment(raw, node) or ""
-            if "permitted_doc_ids" in arg_src and (
-                "grounded_retrieve" in arg_src or "hybrid_retrieve" in arg_src
-                or "rag_" in arg_src
-            ):
-                forwards = True
+            if "permitted_doc_ids" in arg_src:
+                forwarding.add(f"app.agents.{path.stem}")
                 break
-        if not forwards:
-            continue
-        module_path = f"app.agents.{path.stem}"
-        if module_path not in declared and module_path not in covered_elsewhere:
-            unregistered.append(module_path)
 
-    assert not unregistered, (
-        "这些模块把 permitted_doc_ids 转发给了检索, 但**不在 AGENT_MODULES "
-        "清单里** → 上面两个三态用例验不到它们, 等于新增了一条越权通道:\n  "
-        + "\n  ".join(unregistered)
-        + "\n请把它加进 AGENT_MODULES 并补跑三态断言。"
+    expected = {single_source} | covered_elsewhere
+    assert forwarding == expected, (
+        "把 permitted_doc_ids 转发给检索的模块集合与预期不符:\n"
+        f"  实际: {sorted(forwarding)}\n"
+        f"  预期: {sorted(expected)}\n"
+        "· 多出来的 = 绕过内核的**新越权通道**(内核是唯一被三态守卫盯住的点)\n"
+        "· 少掉的 = 内核自己没转发, 三态语义无处落地\n"
+        "· 新增 Agent / 新增检索调用点时, 请走 app/agents/retrieval_args.py\n"
+        "  (那里有唯一一份三态语义注释与可执行定义)"
+    )
+
+
+def test_the_single_source_actually_forwards():
+    """⭐ 内核自己**必须**真的转发 —— 否则上面那条"集合恰好等于"可能靠
+    "内核里写错了名字"蒙混过关(集合仍等于预期, 但转发根本没发生)。
+
+    这与"集合相等"是**两件事**: 前者管"没有第二个出口", 后者管"这个出口通"。
+    """
+    import ast
+    from pathlib import Path
+
+    kernel = (
+        Path(__file__).resolve().parent.parent / "app" / "agents" / "retrieval_args.py"
+    )
+    raw = kernel.read_text(encoding="utf-8")
+    tree = ast.parse(raw)
+
+    forwarded = False
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        arg_src = ast.get_source_segment(raw, node) or ""
+        if "permitted_doc_ids" in arg_src and "state.get" in arg_src:
+            forwarded = True
+            break
+
+    assert forwarded, (
+        "app/agents/retrieval_args.py 里没有把 state 的 permitted_doc_ids "
+        "转发给检索 —— 三态语义无处落地"
+    )
+    # ⚠️ 三态的关键: 必须是**原样透传**, 任何 `or None` 都会把"零权限"
+    #   改写成"不过滤"(方向与直觉相反: 最该被拦的用户拿到全量语料)。
+    assert 'state.get("permitted_doc_ids") or None' not in raw, (
+        "内核把 permitted_doc_ids 写成了 `or None` —— "
+        "零权限([])会被改写成不过滤(None), 这是活跃越权漏洞"
     )
 
 
