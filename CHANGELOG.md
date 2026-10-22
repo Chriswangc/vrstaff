@@ -9,6 +9,76 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 批次 7-C：摄取状态诚实性 + 变异工具不摧毁并发编辑 + ⭐ E2E 跨进程路径隔离（2026-10-22）
+
+审计来源：`deliverables/engineering-assurance/optimization-audit-2026-10-21.md`（§14 有完整实施记录与实跑数据）。
+
+本批次做的是 §13.10 记录的**两条"已发现未修"**，外加复跑时挖出的**第三条** ——
+它比前两条更值钱，因为它是**一次假绿**：上一轮报告里"全绿"的两条 E2E 用例，
+验的根本不是被测进程写出的那份文件。
+
+#### ① 摄取状态不许撒谎（`status=ok` 必须意味着"该做的都做成了"）
+
+- `app/ingestion/extractor.py`：新增 `ExtractionFailed`；`extract_from_chunks` 在
+  **全部块都失败**时抛 → 下游**已有的**降级路径接管（`status=partial` + 降级日志，
+  向量仍写入 = 合法降级）。部分块失败**不抛**，只记汇总 warning。
+  ⚠️ `extract_from_chunk` 的公共契约（失败返回空结构、不抛）**未改动**。
+- `scripts/dev/fake_llm_server.py`：假 LLM 新增 `ScriptedTextReply` —— 按 **system 提示词**
+  匹配回纯文本（特征串取自产品常量 `EXTRACT_SYSTEM_PROMPT` 首行，不手抄）。
+  原先剧本表只按**工具名**匹配，而图谱抽取是**无 tools 的普通 invoke** → 永远命中不上
+  → 每块都 JSON 解析失败 → 抽取零产出。
+- ⚠️ **两处必须一起改**：只改产品会让 fullstack 档"变绿"，但那条用例的断言是
+  `if status == "ok":` 形状 → 降级后整段被跳过 → 图谱写入路径无人验 → 变成**橡皮章**。
+
+#### ② 变异验证脚本的兜底还原不再摧毁并发编辑
+
+- 新增 `MUTATED_SNAPSHOTS`（登记本次实际变异过的文件与其**变异态字节**）与模块级函数
+  `_restore_leftover_mutations()`：当前字节 == 我的变异态 ⇒ 还原；== pristine ⇒ 无事；
+  **两边都不等 ⇒ 有人在我运行期间改了这个文件 ⇒ 只报告，绝不写回**。
+- 那行 `⚠️ 以下文件未还原, 正在恢复` 曾经是**事故报告**（它点名的恰恰是受害者），
+  现在只列**我的**残留；别人的改动走 `ℹ️ ... 不动它们`。
+- 脚本头部新增 stdout/stderr 的 **UTF-8 重配**：Windows 下 stdout 默认 GBK，
+  脱离会话重定向到文件时会在第一行 print 就 `UnicodeEncodeError` 崩掉，
+  缓冲区输出在退出时二次编码失败 → **整轮结果全丢、日志 0 字节**
+  ⇒ "崩了"与"跑完了"看起来一模一样（实测踩到）。
+
+#### ③ ⭐ E2E 用例读被测进程写出的文件时，必须用**被测侧的权威路径**
+
+- **根因**：E2E 是**两个进程** —— uvicorn 子进程（env 由 `tests_e2e/conftest.py` 注入）
+  与 pytest 本体（env 来自 `.env` / 调用方环境变量）。用例却从**自己进程的**
+  `settings.BM25_INDEX_PATH` 取路径，于是读到的可能是**生产索引**
+  （断言照样过 = **假绿**，还碰了生产数据），两条路径不一致时直接 `FileNotFoundError`。
+- ⭐ 上一轮报告里"fullstack 档 7 passed"中的两条 BM25 用例**是假绿**：
+  它们当时对着**生产种子索引**过的；最强的那条断言（新文档的关键词必须能搜到）
+  能过，只能是因为**别的进程**恰好把共享 Milvus 里的 E2E 文档重建进了生产索引。
+- ⭐ **同一个坑在同一个文件里踩了两次**：SQLite 版（用例改的是**生产库**）当时修了，
+  BM25 版没顺手修 —— 两者长得不一样，看着不像同一类问题。
+- **修法**：`tests_e2e/conftest.py` 的四条隔离路径**只算一次**（单一真相源），
+  子进程 env 与 fixture 暴露的权威路径引用同一个变量；`e2e_server` 命名空间新增
+  `bm25_index_path` / `sqlite_path` / `checkpoint_db_path` / `upload_dir`；
+  T6/T7 改用 `e2e_server.bm25_index_path`。
+- **守卫**：`backend/tests/test_e2e_path_isolation_guard.py`（5 条）—— AST 扫描
+  `tests_e2e`，不许再出现 `settings.<路径字段>` 访问（用 AST 不用字符串：
+  用例里有一段注释正是拿 `settings.SQLITE_PATH` 当反面教材）；并断言隔离路径单一真相源、
+  权威路径确实被暴露且值不为空、BM25 两条用例确实用权威路径。
+- **登记**：新增 1 条变异（锚点唯一性已核：`re.findall` 命中 1 处，用前瞻把 T6 那处单独锁住）。
+
+#### 本批次新增守卫（3 个文件 / 21 条）
+
+| 文件 | 条数 | 覆盖 |
+|---|---|---|
+| `backend/tests/test_extraction_failure_status_guard.py` | 11 | 抽取状态诚实性 + 假 LLM 剧本 |
+| `backend/tests/test_mutation_script_restore_scope_guard.py` | 5 | 工具兜底不摧毁并发编辑 |
+| `backend/tests/test_e2e_path_isolation_guard.py` | 5 | E2E 跨进程路径隔离 |
+
+手工验红：抽取守卫 6/6、工具守卫 5/5、路径隔离守卫 4/4（M1~M4 四种破坏形态）。
+
+#### 文档
+
+- `AGENTS.md` 第 25 条纪律（状态字段不许撒谎 / 验证工具不许摧毁并发编辑 /
+  假 LLM 剧本覆盖 + 特征串取自产品常量）。
+- 报告新增 §14（批次 7-C 实施记录 + E2E 假绿的完整证据链）。
+
 ### 批次 7-B 阶段二：引用编号对齐 + 引用质量 + trace 保留期 + run_id 链路（2026-10-22）
 
 审计来源：`deliverables/engineering-assurance/optimization-audit-2026-10-21.md`（§13 有完整实施记录与实跑数据）。
