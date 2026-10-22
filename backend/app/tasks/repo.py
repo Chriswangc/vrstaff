@@ -387,6 +387,54 @@ def list_tasks(
     return [_row_to_dict(_TASK_COLS, r) for r in rows]
 
 
+def delete_tasks_by_source(source: str) -> int:
+    """删掉某个 source 的全部任务**及其级联数据**(动作/事件/审批单)。
+
+    返回删掉的任务数。
+
+    ⭐ 为什么级联删而不是只删 tasks 行:
+       动作/事件/审批单是那个任务的**审计**, 任务没了还留着孤儿审计行,
+       既查不出"这是什么活干的", 也会让办公室的
+       list_actions_by_employee JOIN 出幽灵条目(员工明明什么都没干,
+       抽屉里却有一条动过手的记录)。
+
+    ⚠️ 这是**按来源批量删**, 所以调用方必须确认这个 source 下的东西
+       全都是可再生的 —— demo 种子用它做幂等重置;
+       真实业务数据(source=manual/event/schedule)绝不能拿它删。
+       守卫: demo 种子脚本只用 source='demo'。
+    """
+    ensure_schema()
+    conn = _conn()
+    try:
+        rows = conn.execute(
+            "SELECT task_id FROM tasks WHERE source = ?", (source,)
+        ).fetchall()
+        ids = [r[0] for r in rows]
+        if not ids:
+            return 0
+        placeholders = ",".join("?" * len(ids))
+        conn.execute(
+            f"DELETE FROM task_actions WHERE task_id IN ({placeholders})",  # noqa: S608
+            ids,
+        )
+        conn.execute(
+            f"DELETE FROM task_events WHERE task_id IN ({placeholders})",  # noqa: S608
+            ids,
+        )
+        conn.execute(
+            f"DELETE FROM task_approvals WHERE task_id IN ({placeholders})",  # noqa: S608
+            ids,
+        )
+        cur = conn.execute(
+            f"DELETE FROM tasks WHERE task_id IN ({placeholders})",  # noqa: S608
+            ids,
+        )
+        conn.commit()
+        return cur.rowcount
+    finally:
+        conn.close()
+
+
 # ============================================================
 # task_events (append-only)
 # ============================================================
@@ -656,6 +704,160 @@ def employee_active_count(employee_id: str) -> int:
     finally:
         conn.close()
     return int(row[0] or 0) if row else 0
+
+
+# ============================================================
+# 员工维度视图 (虚拟办公室用) —— 零 schema 变更
+# ============================================================
+#
+# ⭐ 为什么这两个函数是**视图**而不是新表/新列:
+#   办公室要回答"某个员工此刻在忙什么、动过什么"。这些事实**已经**在
+#   tasks / task_actions 里, 缺的只是**按员工维度**看它们。
+#   加表或加列会造出第二份真相(同一件事存两遍, 迟早漂移), 而
+#   app/api/tasks.py:353-355 的既有纪律就是"忙闲是推导的, 不是存储的:
+#   零 schema 变更, 真相唯一, 进程重启无残留"。
+#   这里严格照做: 一次 JOIN / 一次 NOT IN, 什么都不新增。
+
+
+def list_active_tasks(employee_id: str | None = None, *, limit: int = 100) -> list[dict]:
+    """**非终态**任务(可按员工过滤)。视图函数, 不建表不改表。
+
+    ⚠️ 与 HTTP 层 GET /tasks 的 status_filter **不是一回事**:
+       那个是**单值精确匹配**(`status = ?`), 表达不了"非终态"
+       (要传一个列表, 或者传 NOT IN)。所以这里直接用 NOT IN。
+       —— 这不是重复实现, 是补上一个 HTTP 层没有的能力。
+
+    ⚠️ 终态集**不在这里另写一份**: 从 state_machine.TERMINAL_STATES 取。
+
+    ⚠️ 必须自己 ensure_schema(): 办公室端点是**读**接口, 它不建任何东西;
+       而任务表要等"第一次建任务"才被建出来。全新库上直接查会
+       "no such table: tasks"。ensure_schema() 是幂等的, 代价只有一次
+       executescript(同 employee_task_stats 的理由, 见其 docstring)。
+    """
+    from app.tasks import state_machine as _sm
+
+    ensure_schema()
+    terminals = tuple(sorted(s.value for s in _sm.TERMINAL_STATES))
+    placeholders = ",".join("?" * len(terminals))
+    where = f"WHERE status NOT IN ({placeholders})"
+    params: list[Any] = list(terminals)
+    if employee_id is not None:
+        where += " AND employee_id = ?"
+        params.append(employee_id)
+    conn = _conn()
+    try:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(
+            f"SELECT {_TASK_COLS} FROM tasks {where} "  # noqa: S608
+            "ORDER BY updated_at DESC, task_id DESC LIMIT ?",
+            (*params, int(limit)),
+        ).fetchall()
+    finally:
+        conn.close()
+    return [_row_to_dict(_TASK_COLS, r) for r in rows]
+
+
+#: list_actions_by_employee 返回的列(比 _ACTION_COLS 少, 且多了任务标题)。
+#: ⚠️ 少了 args_json / result_json / idempotency_key —— 办公室只显示
+#:    "他动过什么"(工具名/风险档/时间), 不回显参数与结果正文:
+#:    那些是审计账本的职责, 抽屉里塞满原文会淹掉状态信息。
+_OFFICE_ACTION_COLS = (
+    "id, task_id, step_index, server_id, tool_name, risk_level, status, "
+    "created_at, executed_at, task_title, employee_id"
+)
+
+
+def list_actions_by_employee(employee_id: str, *, limit: int = 30) -> list[dict]:
+    """某员工**最近**的动作(跨任务)。视图函数: JOIN tasks 取员工维度。
+
+    ⚠️⚠️ task_actions 表**没有 employee_id 列** —— 所以必须 JOIN tasks,
+       **不要**为了这个视图去加列。那会造出第二份"这条动作是谁做的"
+       的真相源, 而它迟早与 tasks.employee_id 漂移(转交之后
+       "谁做的"与"谁负责"本来就可能不是同一个人)。
+       JOIN 出来的 employee_id 是**任务归属**, 展示时要说清楚是"谁手上的活"。
+
+    ⚠️ 排序按 executed_at DESC, id DESC —— "最近动过什么"要的是**时间序**,
+       不是 id 序。id 序在并发写入下与时间序可以不一致。
+
+    ⚠️ 已完成才有 executed_at; 未执行的(PENDING_APPROVAL 那些)executed_at
+       为空, 排到最后 —— 它们"还没动手", 但**确实**是当前状态的一部分。
+       COALESCE 一下免得 NULL 排到最前。
+    """
+    ensure_schema()
+    conn = _conn()
+    try:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(
+            "SELECT a.id, a.task_id, a.step_index, a.server_id, a.tool_name, "
+            "a.risk_level, a.status, a.created_at, a.executed_at, "
+            "t.title AS task_title, t.employee_id "
+            "FROM task_actions a JOIN tasks t ON t.task_id = a.task_id "
+            "WHERE t.employee_id = ? "
+            "ORDER BY COALESCE(a.executed_at, a.created_at) DESC, a.id DESC LIMIT ?",
+            (employee_id, int(limit)),
+        ).fetchall()
+    finally:
+        conn.close()
+    return [_row_to_dict(_OFFICE_ACTION_COLS, r) for r in rows]
+
+
+def list_tasks_by_employee(employee_id: str, *, limit: int = 20) -> list[dict]:
+    """某员工的最近任务(含终态)。抽屉的"任务列表"用。
+
+    ⚠️ 与 list_active_tasks 的区别: 这里**要**含终态 —— 抽屉要能回答
+       "他刚做完什么", 而"已完成"正是"这个人最近在忙什么"的证据。
+    """
+    ensure_schema()
+    conn = _conn()
+    try:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(
+            f"SELECT {_TASK_COLS} FROM tasks WHERE employee_id = ? "  # noqa: S608
+            "ORDER BY updated_at DESC, task_id DESC LIMIT ?",
+            (employee_id, int(limit)),
+        ).fetchall()
+    finally:
+        conn.close()
+    return [_row_to_dict(_TASK_COLS, r) for r in rows]
+
+
+def list_last_actions_for_employees() -> list[dict]:
+    """每位员工**最近一条**动作(跨任务)。视图函数: JOIN + 窗口函数。
+
+    ⚠️ 为什么不用 list_actions_by_employee 循环 N 次:
+       办公室概览要的是"全员各一条最近动作", 逐个查就是 N+1 往返。
+       这里用 ROW_NUMBER() OVER (PARTITION BY employee_id ...) 一次拿全 ——
+       SQLite 3.25+ 支持窗口函数, Python 3.11 自带的 sqlite3 版本足够。
+
+    ⚠️ 排序与 list_actions_by_employee **保持同款**:
+       COALESCE(executed_at, created_at) DESC, id DESC。
+       两处排序若不一致, 概览卡上显示的"最近动作"会与抽屉里的对不上 ——
+       那是两个真相源, 即使各自都对。
+
+    ⚠️ 这条动作是"已完成或已落库"的, **不是** in-flight:
+       in-flight 的工具调用根本不落库(app/actions/bus.py 只在执行完成后
+       _record()), 所以办公室**无法**显示"此刻正在调工具 Z", 也不假装。
+    """
+    ensure_schema()
+    conn = _conn()
+    try:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(
+            "SELECT id, task_id, step_index, server_id, tool_name, risk_level, "
+            "status, created_at, executed_at, task_title, employee_id FROM ("
+            "  SELECT a.id, a.task_id, a.step_index, a.server_id, a.tool_name, "
+            "         a.risk_level, a.status, a.created_at, a.executed_at, "
+            "         t.title AS task_title, t.employee_id, "
+            "         ROW_NUMBER() OVER ("
+            "           PARTITION BY t.employee_id "
+            "           ORDER BY COALESCE(a.executed_at, a.created_at) DESC, a.id DESC"
+            "         ) AS rn "
+            "  FROM task_actions a JOIN tasks t ON t.task_id = a.task_id"
+            ") WHERE rn = 1"
+        ).fetchall()
+    finally:
+        conn.close()
+    return [_row_to_dict(_OFFICE_ACTION_COLS, r) for r in rows]
 
 
 def list_actions(task_id: str) -> list[dict]:

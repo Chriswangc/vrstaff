@@ -36,6 +36,7 @@ import LoginPage from './components/LoginPage'
 const DashboardView = lazy(() => import('./components/DashboardView'))
 const GraphView = lazy(() => import('./components/GraphView'))
 import EmployeesRoster from './components/EmployeesRoster'
+import VirtualOffice from './components/VirtualOffice'
 import EmployeeWorkspace from './components/EmployeeWorkspace'
 import WorkforceView from './components/WorkforceView'
 import { useAuthStore } from './stores/auth'
@@ -226,6 +227,8 @@ export default function App() {
           }}
         >
           {view === 'employees' && <EmployeesRoster />}
+
+          {view === 'office' && <VirtualOffice />}
 
           {view === 'workspace' &&
             (activeEmployee ? (

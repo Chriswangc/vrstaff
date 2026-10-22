@@ -31,13 +31,20 @@ from app.domain.employees import (
     load_employees,
 )
 
-# 五个已注册员工 (与 app/domain/employees_profiles/ + profiles/it_support.py 对齐)
+# 六个已注册员工 (与 app/domain/employees_profiles/ + profiles/it_support.py 对齐)
+# ⚠️ 2026-10-22 修正: 这里原来只有 5 位, 漏了 researcher —— 而后端注册表
+#   早就是 6 位 (权威断言见 tests/tasks/test_approval_api.py::
+#   TestEmployeeRosterEndpoint::test_roster_lists_all_six_employees)。
+#   那不是"少写一个"的无害遗漏: 这份名单是**这些断言的覆盖范围**,
+#   漏掉 researcher 就等于 researcher 的 avatar/description 从来没被检查过。
+#   症状是"守卫绿着, 但有一个员工没人在管"。
 KNOWN_EMPLOYEE_IDS = (
     "it_support",
     "hr_assistant",
     "finance",
     "sales",
     "ops",
+    "researcher",
 )
 
 

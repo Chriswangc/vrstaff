@@ -18,6 +18,7 @@ import type { View, NavGroup } from '../src/views'
 /** 项目里应当存在的全部视图(新增视图时同步这里) */
 const EXPECTED_VIEWS: View[] = [
   'employees',
+  'office',
   'workspace',
   'tasks',
   'approvals',
@@ -48,7 +49,7 @@ describe('注册表完整性', () => {
   })
 
   it('员工相关视图归在 employees 分组(它们是一等对象, 不是配置项)', () => {
-    for (const v of ['employees', 'workspace', 'tasks', 'approvals'] as View[]) {
+    for (const v of ['employees', 'office', 'workspace', 'tasks', 'approvals'] as View[]) {
       expect(VIEWS[v].group, `${v} 不该在 ${VIEWS[v].group} 分组`).toBe('employees')
     }
   })

@@ -32,9 +32,16 @@ EXPECTED_EMPLOYEES = {"it_support", "hr_assistant", "finance", "sales", "ops", "
 # R1 / R2 —— 注册与图节点一致
 # ============================================================
 
-class TestRegistryHasFiveEmployees:
-    def test_all_five_registered(self):
-        """R1"""
+class TestRegistryHasAllEmployees:
+    def test_all_registered(self):
+        """R1
+
+        ⚠️ 2026-10-22 改名: 类名/用例名原来写的是 "FiveEmployees" /
+           "test_all_five_registered", 但 EXPECTED_EMPLOYEES 里**一直**是 6 位
+           (含 researcher)。名字与断言不一致时, 读的人会以名字为准 ——
+           以为"少一个是预期的", 于是那个员工就永远没人管。
+           断言本身一直是对的, 错的只是名字。
+        """
         from app.domain.employees import load_employees
 
         assert set(load_employees()) == EXPECTED_EMPLOYEES, (

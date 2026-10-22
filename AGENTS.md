@@ -135,10 +135,20 @@ cd backend && python scripts/download_models.py
 - **可观测/溯源** (`observability/tracer.py` + `api/traces.py`): TraceCallbackHandler 自动采节点/LLM/工具 span（耗时/token）入 SQLite；SSE `sources` 事件下发检索来源（引用溯源）
 - **无路由多视图前端**，**视图注册表 `frontend/src/views.ts` 是唯一真相源**（加视图只改这一个文件）:
   - **员工名册（首屏）**`employees` → `EmployeesRoster.tsx`：卡片阵（手绘 SVG 头像 / 状态灯 / 能力标签 / 任务统计）
+  - **虚拟办公室**`office` → `VirtualOffice.tsx`：全员工位卡阵 + 右侧抽屉（2026-10-22 新增，见下）
   - **员工工作台**`workspace` + `activeEmployeeId` → `EmployeeWorkspace.tsx`：对话 / 任务 / 动作账本三 tab
   - 任务台 `tasks` / 审批中心 `approvals` → `WorkforceView.tsx`（`initialTab` 区分）
   - 对话 `chat`（XStream+XMarkdown 流式、**员工动态条 `EmployeeActivityBar`**、引用来源面板、停止/截断重发/编辑、可控钉底）/ 概览大盘 `dashboard` / 知识库 `docs` / 图谱 `graph` / 拓展 `extensions` / 管理 `admin`
   - 侧栏分三区（虚拟员工 / 知识资产 / 管理），员工组在最上方
+- **⭐ 虚拟办公室（2026-10-22 新增）** —— 全局态势页, 与名册**互补**（名册回答"有谁", 办公室回答"此刻"）:
+  - 后端 `app/tasks/office.py` 是**纯函数推导层**（不碰 DB / 不调 LLM, 与 `handoff.py` / `escalation.py` 同款分层）: 四态 `running` / `awaiting_approval` / `queued` / `idle` + **`unknown`**。⭐ 四态分组是状态机之外的**第二份状态名单** → 必须有锚点一致性守卫（分组 ∪ 终态 == 全部 TaskStatus）
+  - ⭐ **`unknown` 必须存在**: 让"算出来是空闲"与"算不出来"**可区分**。降级（DB 查不到）时全员 `unknown` + 顶层 `degraded=true`, **绝不**显示成"全员空闲"（守卫: `test_office_endpoint.py`）
+  - ⭐ **`waiting_approval_count` 独立于主状态**: 一个员工可能同时"在执行"且"有活卡在审批闸上", 合成一个必然丢一件信息。主状态回答"在不在动", 独立计数回答"有没有卡住"
+  - 端点 `GET /api/office` / `GET /api/office/{employee_id}`（权限 `task:read`; **零 schema 变更** —— 全靠 repo 视图函数 JOIN / 聚合派生, 不建表不加列不加索引）
+  - 前端 `api/office.ts` + `stores/office.ts`（10s 轮询: 单一计时器 + 丢弃过期响应 + 概览/详情**各自独立序号**）+ `OfficeDeskCard.tsx` / `OfficeEmployeeDrawer.tsx` / `styles/office.css`
+  - ⚠️ **工位顺序 = `employee_id` 字典序, 前端故意不重排**: 工位是固定座位, 人不该因为忙就换位置（位置跳变会让"盯着某个人看"失效）
+  - ⚠️ 办公室**不请求** `/api/employees`: 避免同一端点被两处轮询
+  - ⚠️ 办公室**不假装实时**: in-flight 的工具调用根本不落库（`actions/bus.py` 只在执行完成后 `_record()`）—— 能给的只有"已持久化的事实"
 - **⭐ 前端样式体系（2026-10-06 重构，2026-10-21 迁到浅色主题，SPEC `specs/antd-x-restyle-spec.md`）**:
   - **⭐ 浅色单主题**（2026-10-21）：冷灰白纸面 + 冷蓝强调色，**没有主题切换**。暗色版是历史，`tokens.css` 无任何 `[data-theme]` 分支，`main.tsx` 用 `antdTheme.defaultAlgorithm`。⭐ **浅色迁移的三条纪律**（`tokens.css` 文件头 + `tests/themeTokens.test.ts` 同时声明）：
     1. **发丝边必须实色** —— 暗色版的 `--border-*` 是 `rgba(255,255,255,.06/.10/.16)`（白叠白底显形），浅底上白色叠白色**等于没有**，全部换成实色冷灰 `#EDEFF3/#E2E6EC/#CDD3DD`
@@ -195,17 +205,6 @@ cd backend && python scripts/download_models.py
   - **根一旦显式设置就是整棵树的权威**（6 个路径全部重算）——否则"只改一半"就是**分裂脑**：
     容器写新盘、后端读旧盘，数据看似导入了、检索却恒空，且**没有任何报错**；
   - 根用默认值时，各字段保持"谁被显式设置谁赢"（`.env` 钉的路径照旧生效，**默认行为零变化**）。
-  - ⭐ **测试/E2E 进程里别乱设根**：`VRSTAFF_DATA_DIR` 一旦显式，派生规则会**连显式给的
-    `SQLITE_PATH` / `UPLOAD_DIR` / `CHECKPOINT_DB_PATH` / `BM25_INDEX_PATH` 一起覆盖** ——
-    E2E 的数据隔离四件套（`tests_e2e/conftest.py` 显式注入的临时路径）会被废掉 → **直写生产库**。
-    代价是 `MODELS_DIR` / `WORKSPACE_DIR` 会落到默认根 `D:/vrstaff-data`（D 盘不可访问），
-    所以这两个要**单独显式**钉到可用的盘。
-  - ⚠️ **隔离副本（worktree）必须有等价的 `backend/.env`**：`tests/test_isolation_guard.py`
-    的 `_prod_db_path()` **只读 `.env` 文件**（刻意**不**读 `settings.SQLITE_PATH` ——
-    守卫生效时那个值已被指向 tmp_path，读了断言就永远成立 = 假绿）。
-    副本没有 `.env` → 落到回落分支「返回 live settings.SQLITE_PATH」→ **prod 恰好等于 tmp**
-    → 5 条核心防线一起红，而报错完全指不到真因（2026-10-22 实测）。
-    补 `.env` 时**只写 `SQLITE_PATH`**（别写根，理由同上一条）。
 - ⚠️ **`docker compose down -v` 之后必须修 etcd 卷属主**：named volume 新建时是 `root:root 755`，
   而 Milvus 以 uid=999 运行 → `InitEtcdServer` 失败 → `GetEtcdClient()` 解引用 nil →
   `panic: SIGSEGV` → **同样 `ExitCode=0` → 同样无限重启循环**（"换了存储层但忘了 chown"会伪装成
@@ -275,11 +274,13 @@ cd backend && python scripts/download_models.py
 - RBAC 新权限位（`app/rbac.py`——注意在 app 根不在 auth/ 下）：`task:read` / `task:create` / `action:approve`（仅 admin）/ `action:execute`（admin+editor，驱动运行器与巡检）。**审批权与执行权分离**：editor 能发起能执行，不能批
 - 前端员工体系（员工是一等对象）：
   `EmployeesRoster.tsx`（名册卡阵·首屏）、`EmployeeWorkspace.tsx`（工作台三 tab）、
+  `VirtualOffice.tsx`（虚拟办公室·工位卡阵）+ `OfficeDeskCard.tsx` / `OfficeEmployeeDrawer.tsx`、
   `EmployeeAvatar.tsx`（手绘 SVG + `employee_id` 确定性 identicon 兜底）、
   `EmployeeActivityBar.tsx`（对话流里的受理人 / 动作流水 / 等审批横幅）、
   `views.ts`（视图注册表 + 侧栏宽度真相源）、
-  `styles/tokens.css`（浅色单主题设计系统，唯一真相源）+ `styles/shell.css`（全局外壳样式层）、
-  API 封装 `frontend/src/api/tasks.ts`
+  `styles/tokens.css`（浅色单主题设计系统，唯一真相源）+ `styles/shell.css`（全局外壳样式层）+
+  `styles/office.css`（虚拟办公室样式层）、
+  API 封装 `frontend/src/api/tasks.ts` + `frontend/src/api/office.ts`
 
 ### C2. 管理页（RBAC 操作面）的字段语义（2026-10-20 修复，**先读这一节再改 `app/api/admin.py`**）
 
@@ -1389,88 +1390,6 @@ WeKnora 8s、Neo4j 大盘 10s、模型加载 120s、扩展源 30s **早就有预
   在生产里**行为等价** → 守卫正确地保持绿。
   处置：用定长 lookbehind 精确锁定行为可观测的那一支。**判据**：变异点所在的分支
   是不是"总是与别的分支一起触发"——一起触发 = 变异可能什么也没改变
-
-### 25. ⭐ 状态字段不许撒谎 + 验证工具不许摧毁并发编辑（2026-10-22 实测并修复）
-
-**① 降级必须体现在状态字段里**
-
-`status=ok` 必须意味着"该做的都做成了"。抽取全失败却仍写 `status=ok` +
-`entity_count=0` → 对外表现是"摄取成功，但图谱是空的"，且**没有任何地方**说这是降级。
-
-- 根因形态：`extractor.extract_from_chunk` 单块失败"跳过"是**对的设计**，
-  但**每一块都失败**时，"全部跳过"与"文档确实没有实体"结果完全一样（都 0/0），
-  而 `ingest.py` 只在**整块抽取抛异常**时才降级为 `partial` → 那个分支永远不触发。
-- 修法：`extract_from_chunks` 在**全部块都失败**时抛 `ExtractionFailed`
-  → 下游**已有的**降级路径接管（`status=partial` + 降级日志，向量仍写入 = 合法降级）。
-  部分块失败**不抛**（其余块的产出仍然有效），只记汇总 warning。
-  ⚠️ `extract_from_chunk` 的公共契约（失败返回空结构、不抛）**不许动**（有既有测试依赖）——
-  需要"成功与否"信号时走内部的 `_extract_one`。
-- 守卫：`tests/test_extraction_failure_status_guard.py`（11 条）。
-
-**② 验证工具的兜底还原只认"自己的残留"**
-
-`scripts/dev/verify_e2e_catches_regressions.py` 的兜底还原曾把
-**别人在我运行期间写的改动**按启动快照覆盖掉 —— 而启动快照恰好 == HEAD，
-于是 `git status` 干净、`git diff` 为空 → **零信号**（实测：另一会话 5 个在途文件被抹）。
-
-- 现在的判据（`_restore_leftover_mutations`）：
-  当前字节 == 我写下的变异态 ⇒ 是我的残留 ⇒ 还原；
-  当前字节 == pristine ⇒ 本来就没脏；
-  **两边都不等 ⇒ 有人改过 ⇒ 只报告，绝不写回**。
-  为此 `_mutate` 会登记 `MUTATED_SNAPSHOTS`（变异态字节）——
-  没有这张表就分不清"我的残留"与"别人的改动"。
-- ⭐ 那行 `⚠️ 以下文件未还原, 正在恢复` 曾经是**事故报告**而不是警告 ——
-  它点名的文件恰恰是"别人的在途改动"。现在它只列**我的**残留；
-  别人的改动走新的 `ℹ️ 以下文件在运行期间被改过（不是我改的, 不动它们）`。
-- 守卫：`tests/test_mutation_script_restore_scope_guard.py`（5 条）。
-- ⭐ 推论：**会临时改写文件的工具一律在隔离 worktree 里跑**
-  （`git worktree add --detach`），主工作区一行都不碰 ——
-  这不只是"别互相污染"，是**别互相摧毁**。
-
-**③ 假 LLM 的剧本要覆盖 E2E 依赖的每条链路，且特征串取自产品常量**
-
-假 LLM 原来只按**工具名**匹配剧本，而图谱抽取是**无 tools 的普通 invoke**
-→ 永远命中不上 → 回纯文本 → 每块都 JSON 解析失败 → 抽取零产出。
-症状极像"产品抽取坏了"，真相在测试基础设施里（与"工具名拼错 → 风险闸失效"同族）。
-
-- 现在按 **system 提示词**匹配（`ScriptedTextReply`），阻塞与流式两条路径都接上。
-- ⭐ 特征串**必须取自产品常量**（`EXTRACT_SYSTEM_PROMPT` 首行），手抄会静默失配：
-  产品提示词一改 → 假 LLM 匹配不上 → 症状又变成"产品坏了"。
-  守卫断言的是"**等于**产品首行"而不是"是子串" —— 只验子串的话，
-  手抄一个前缀照样通过（实测变异验红时就是这么漏的）。
-- ⭐ 只修产品不修假 LLM 会让 fullstack 档"变绿"却**变成橡皮章**：
-  那条用例的断言是 `if status == "ok": 要求计数 > 0`，
-  status 变 partial 就跳过断言 → 图谱写入路径反而没人验了。
-
-### 26. ⭐ 跨进程读写文件，路径必须由**被测那一侧**产出（2026-10-22 实测并修复）
-
-**E2E 是两个进程，两套环境。**
-
-- 被测进程（uvicorn 子进程）：env 由 `backend/tests_e2e/conftest.py` 注入，
-  数据路径全部指向 pytest 临时目录。
-- 测试进程（pytest 本体）：env 来自 `backend/.env` 与调用方环境变量，
-  **同样的字段解析出的是另一个位置**（很可能是**生产**）。
-
-⇒ **凡是"读写被测进程写出的文件"，路径必须由被测侧显式产出**，
-不许在测试进程里用自己进程的 `settings.*` 推断。
-
-- **踩过的两个实例（同一个文件里两次）**：
-  ① SQLite：用例用 `settings.SQLITE_PATH` 改库 → 改的是**生产库**
-     （`tests_e2e/test_e2e_fullstack.py:421-429` 留了当时的注释）；
-  ② BM25：用例用 `settings.BM25_INDEX_PATH` 读索引 → 读到**生产索引**
-     （断言照样过 = **假绿**，还碰了生产数据），两条路径不一致时直接
-     `FileNotFoundError`。
-  ⭐ 两次长得不一样、看着不像同一类问题 —— 所以**修完一个实例要问
-  "还有哪些实例"**，而不是"这个改好了"。
-- **修法**：`tests_e2e/conftest.py` 的隔离路径**只算一次**（单一真相源），
-  子进程 env 与 fixture 暴露的权威路径引用**同一个变量**；
-  `e2e_server` 命名空间暴露 `bm25_index_path` / `sqlite_path` /
-  `checkpoint_db_path` / `upload_dir`，用例一律从这里取。
-- **守卫**：`backend/tests/test_e2e_path_isolation_guard.py`（5 条）。
-  ⭐ 用 **AST** 扫描而不是字符串扫描 —— 用例里有一段注释**正是拿
-  `settings.SQLITE_PATH` 当反面教材**讲坑的，字符串扫描会误报。
-- ⭐ 由此引出一条通用纪律：**"测试通过"要能回答"验的是哪一份数据"**。
-  一条断言如果可能在**另一份文件**上照样成立，它就同时是**假绿**和**越界读**。
 
 ## 环境配置
 

@@ -29,6 +29,8 @@ import './styles/tokens.css'
 // 全局外壳 (侧栏 + 顶栏) 的样式层: 内联样式收敛到这里的类,
 // 下一轮其余视图沿用同一模式。见 styles/shell.css 头部注释。
 import './styles/shell.css'
+// 虚拟办公室视图的样式层 (同款纪律: 只放类, 不放色值)
+import './styles/office.css'
 import { tokens } from './theme/tokens.gen'
 
 /** '13px' → 13。AntD 的字号/圆角是数字, token 里带 px 单位。 */

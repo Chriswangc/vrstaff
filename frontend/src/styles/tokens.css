@@ -602,6 +602,66 @@ html {
   pointer-events: none;
 }
 
+/* ============================================================
+   虚拟办公室 · 工位卡状态动效
+   ------------------------------------------------------------
+   ⭐ 卡顶活动条是**状态编码**, 不是装饰:
+     执行中 → 品牌色扫动条 (在动)
+     等审批 → 琥珀色环脉冲 (卡着等人批, 全站仅 4 处允许辉光之一)
+     排队   → 静态灰点     (排着队但还没开工)
+     空闲   → 无
+   纪律同 avatar-pulse: 只动 transform/opacity。
+
+   ⚠️ 扫动条**不带辉光**。辉光的语义是"需要你介入"(全站 4 个位置),
+      而"在动"不需要 —— 两者都发光的话, 等审批那条反而会被淹掉,
+      而等审批恰恰是唯一会**卡住**的状态。
+   ============================================================ */
+
+/* 卡顶活动条的轨道: 静止时也可见, 让"没有动画"不等于"没有信息" */
+.office-activity-track {
+  position: relative;
+  height: 3px;
+  border-radius: var(--radius-full);
+  overflow: hidden;
+  background: var(--bg-active);
+}
+
+/* 执行中: 一段品牌色在轨道里来回扫 */
+.office-activity-scan {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 40%;
+  height: 100%;
+  background: var(--brand-text);
+  animation: office-scan 1.8s var(--ease-out-expo) infinite;
+}
+
+@keyframes office-scan {
+  0%   { transform: translateX(-100%); }
+  100% { transform: translateX(250%); }
+}
+
+/* 排队待跑: 静态灰点 —— 排队是"有活但没动", 不该有动态 */
+.office-activity-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-disabled);
+}
+
+/* 等审批: 琥珀环脉冲的**动画**在这里, 环本身(伪元素样式)在 office.css。
+   ⚠️⭐ 类名必须是 parser 安全的: scripts/gen-tokens.mjs 的正则
+      `/--([a-zA-Z0-9-]+)\s*:\s*([^;]+);/` 会把 tokens.css 里**任何**
+      `--word:` 形态当成 token —— 于是 `.office-desk--pending::after`
+      会被解析出一个名叫 `pending` 的假 token, tokensGenSync 立刻红。
+      所以这里用单横线的 `office-desk-pending`, 不写 BEM 的 `--`。
+      (同理: tokens.css 里不要出现带 `--` 的类选择器。) */
+@keyframes office-pending-pulse {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: 0.45; }
+}
+
 /* ---------- TopBar 右上角用户菜单触发器 ---------- */
 .user-menu-trigger {
   display: inline-flex;
@@ -846,6 +906,16 @@ html {
   /* 脉冲波静态时必须是"看不见"而不是"常亮" —— 它只是动画的副产品 */
   .avatar-pulse {
     opacity: 0;
+  }
+  /* 办公室: 扫动条静止成一段可见的实线(不能消失 —— 消失等于"没在动",
+     那就把状态信息也一起丢了); 等审批的琥珀环静止成实线。 */
+  .office-activity-scan {
+    animation: none;
+    transform: translateX(0);
+  }
+  .office-desk-pending::after {
+    animation: none;
+    opacity: 1;
   }
 }
 

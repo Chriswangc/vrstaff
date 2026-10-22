@@ -53,6 +53,24 @@ export const STATUS_LABELS: Record<TaskStatus, string> = {
 export const TERMINAL_STATUSES: TaskStatus[] = ['DONE', 'FAILED', 'CANCELLED']
 
 /**
+ * ⭐ 工作态徽标文案(虚拟办公室)。与 STATUS_LABELS 是**两回事**:
+ *   STATUS_LABELS 说的是**任务**到哪一步了(9 态);
+ *   这里说的是**员工此刻在干什么**(4 态 + unknown)。
+ *   同一个 PENDING 任务, 在任务台是"待规划", 在办公室是"排队待跑"。
+ *
+ * ⚠️ unknown 必须在表里: "算出来是空闲"与"算不出来"在界面上必须可区分。
+ *   后端把统计查询失败显式标成 unknown(见 app/api/tasks.py::_office_stats),
+ *   前端不能把它悄悄落回"空闲"—— 那正是"降级把故障伪装成正常"。
+ */
+export const WORK_STATE_LABELS: Record<string, string> = {
+  running: '执行中',
+  awaiting_approval: '等审批',
+  queued: '排队待跑',
+  idle: '空闲',
+  unknown: '状态未知',
+}
+
+/**
  * ⭐ 运行器**真正能推进**的状态。
  *
  * 真相在后端 app/tasks/runner.py::execute_task: 只有 PENDING(完整推进)

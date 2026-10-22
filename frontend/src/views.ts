@@ -26,6 +26,7 @@ import {
   SettingOutlined,
   UnorderedListOutlined,
   CheckSquareOutlined,
+  BankOutlined,
 } from '@ant-design/icons'
 
 /** 侧栏宽度 (px)。改这里即可, 见上方注释。 */
@@ -34,6 +35,7 @@ export const SIDER_COLLAPSED = 64
 
 export type View =
   | 'employees'   // 首屏: 员工名册卡阵
+  | 'office'      // 虚拟办公室 (全局态势: 谁在动、谁卡着)
   | 'workspace'   // 员工工作台 (需 activeEmployeeId)
   | 'tasks'       // 任务台
   | 'approvals'   // 审批中心
@@ -63,6 +65,14 @@ export const VIEWS: Record<View, ViewDef> = {
   employees: {
     label: '员工名册',
     icon: UnorderedListOutlined,
+    group: 'employees',
+    inSidebar: true,
+  },
+  office: {
+    // ⭐ 名册回答"有谁", 办公室回答"此刻"。两者不是同一个视图的两种排版:
+    //   名册是静态清单(一次拉完就够), 办公室是持续刷新的态势页(10s 轮询)。
+    label: '虚拟办公室',
+    icon: BankOutlined,
     group: 'employees',
     inSidebar: true,
   },

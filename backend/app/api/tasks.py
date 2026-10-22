@@ -459,6 +459,225 @@ def _employee_task_stats() -> dict[str, dict[str, int]]:
         return {}
 
 
+# ============================================================
+# 虚拟办公室 (Virtual Office) —— 全局态势页的数据源
+# ============================================================
+#
+# ⭐ 为什么另起 `/api/office` 而不是给 `/api/employees` 加字段:
+#   名册的 docstring 明说它是"静态注册表 + 推导态忙闲"的**轻量快照**,
+#   而办公室要的是**活动详情**。把两者塞进一个响应会让名册变重、
+#   让它的既有守卫(test_employees_roster_fields.py::TestRosterResponse)
+#   变成一份"什么都断言"的基线 —— 而基线越宽, 越没人看。
+#   另起命名空间 = 各自有各自的契约与守卫。
+#
+# ⚠️ 办公室**不假装实时**: in-flight 的工具调用根本不落库
+#   (app/actions/bus.py 只在执行完成后 _record()), 所以这里能给的
+#   只有"已经持久化的事实": 任务状态 + 已完成的动作流水。
+
+
+def _office_stats() -> tuple[dict[str, dict[str, int]], bool]:
+    """员工任务统计 → (stats_by_employee, available)
+
+    ⭐ 为什么**不复用** _employee_task_stats():
+       名册那个降级成 {} —— 但"空表"与"查询失败"在它眼里**一样**,
+       于是名册会显示"全员 idle"。这对名册勉强能接受(它本来就是个概览),
+       对办公室**不行**: 办公室是**状态页**, 一次数据库故障显示成
+       "六个人都没在干活"正是本仓库反复警告的"降级把故障伪装成正常"。
+       所以这里自己 try/except, 把"降级了"这件事**显式带出去**。
+    """
+    import logging
+
+    try:
+        from app.tasks.repo import employee_task_stats
+
+        return employee_task_stats(), True
+    except Exception as exc:  # noqa: BLE001 - 统计不可用时办公室要显式降级
+        logging.getLogger(__name__).warning(
+            "[office] 汇总任务统计失败, 办公室降级为'状态未知'(不报 idle): %s: %s",
+            type(exc).__name__,
+            exc,
+        )
+        return {}, False
+
+
+def _office_employee_payload(
+    spec,
+    *,
+    active_tasks: list[dict],
+    last_action: dict | None,
+    stats: dict | None,
+    capabilities: list[dict],
+    stats_available: bool,
+) -> dict:
+    """把一名员工的办公室视图拼成一个 dict。
+
+    ⚠️ stats_available=False 时 **work_state 一律是 "unknown"**,
+       不是按 active_tasks 算出来的 —— 因为"算出来的空闲"与"算不出来"
+       必须可区分(见 _office_stats 的说明)。
+    """
+    from app.tasks import office as office_mod
+
+    if stats_available:
+        work_state, waiting = office_mod.derive_work_state(active_tasks)
+    else:
+        work_state, waiting = office_mod.WORK_STATE_UNKNOWN, 0
+
+    current = office_mod.pick_current_task(active_tasks)
+    return {
+        "employee_id": spec.employee_id,
+        "display_name": spec.display_name,
+        "title": spec.title,
+        "description": spec.description,
+        "avatar": spec.avatar or spec.employee_id,
+        "work_state": work_state,
+        "waiting_approval_count": waiting,
+        "active_task_count": len(active_tasks),
+        "stats": stats,
+        "current_task": current,
+        "last_action": last_action,
+        "capabilities": capabilities,
+        "handoff_targets": list(spec.handoff_targets),
+    }
+
+
+@router.get("/office")
+def list_office(
+    user: UserContext = Depends(require_permission("task:read")),
+) -> dict:
+    """虚拟办公室概览: 全员 + 各自的工作态。**一次请求拿全员**。
+
+    ⭐ 权限沿用 `task:read`(admin/editor/viewer 都有) —— 办公室只读,
+       不引入新权限位(rbac.py 的权限位是给人看的标签, 不是安全边界;
+       安全边界在"办公室不提供任何写操作"这件事本身)。
+
+    ⚠️ 降级语义(前端据此渲染"状态未知"而不是"空闲"):
+       - `degraded=True`  → 统计或非终态任务查询失败, 全员 work_state="unknown"
+       - `last_action_available=False` → 最近动作取不到, last_action 一律 null
+    """
+    import logging
+
+    from app.domain.employees import load_employees
+    from app.tasks import office as office_mod
+
+    specs = load_employees()
+    capabilities = _employee_capabilities()
+    stats_by_emp, stats_available = _office_stats()
+
+    degraded = not stats_available
+    active_by_emp: dict[str, list[dict]] = {}
+    if stats_available:
+        try:
+            for t in repo.list_active_tasks(limit=200):
+                active_by_emp.setdefault(t["employee_id"], []).append(t)
+        except Exception as exc:  # noqa: BLE001 - 取不到就显式降级, 不假装空闲
+            logging.getLogger(__name__).warning(
+                "[office] 读取非终态任务失败, 办公室降级为'状态未知': %s: %s",
+                type(exc).__name__,
+                exc,
+            )
+            degraded = True
+
+    last_action_available = True
+    last_by_emp: dict[str, dict] = {}
+    try:
+        for a in repo.list_last_actions_for_employees():
+            last_by_emp[a["employee_id"]] = a
+    except Exception as exc:  # noqa: BLE001 - 辅助字段, 降级不影响主状态
+        logging.getLogger(__name__).warning(
+            "[office] 读取最近动作失败, 该字段降级为空: %s: %s",
+            type(exc).__name__,
+            exc,
+        )
+        last_action_available = False
+
+    ordered = sorted(specs.values(), key=lambda s: s.employee_id)
+    return {
+        "employees": [
+            _office_employee_payload(
+                s,
+                active_tasks=active_by_emp.get(s.employee_id, []),
+                last_action=last_by_emp.get(s.employee_id),
+                stats=stats_by_emp.get(
+                    s.employee_id, {"active": 0, "done_7d": 0, "failed_7d": 0}
+                )
+                if stats_available
+                else None,
+                capabilities=capabilities.get(s.employee_id, []),
+                stats_available=stats_available and not degraded,
+            )
+            for s in ordered
+        ],
+        "degraded": degraded,
+        "last_action_available": last_action_available,
+        "work_states": list(office_mod.WORK_STATE_PRIORITY)
+        + [office_mod.WORK_STATE_IDLE, office_mod.WORK_STATE_UNKNOWN],
+    }
+
+
+@router.get("/office/{employee_id}")
+def office_employee_detail(
+    employee_id: str,
+    user: UserContext = Depends(require_permission("task:read")),
+) -> dict:
+    """单个员工的办公室详情(抽屉用)。点开时才拉, 不进概览轮询。
+
+    ⚠️ 路由**必须**注册在 `/office` 之后 —— FastAPI 按注册顺序匹配,
+       `/office/{employee_id}` 不会吃掉 `/office`(字面量段不同, 两条路径
+       不会互相遮蔽), 但保持"字面量在前"的既有惯例(/taskmeta/health 的
+       注释就是讲这个)。
+    """
+    import logging
+
+    from app.domain.employees import load_employees
+
+    specs = load_employees()
+    spec = specs.get(employee_id)
+    if spec is None:
+        raise HTTPException(status_code=404, detail=f"Employee not found: {employee_id}")
+
+    capabilities = _employee_capabilities()
+    stats_by_emp, stats_available = _office_stats()
+
+    degraded = not stats_available
+    active_tasks: list[dict] = []
+    recent_tasks: list[dict] = []
+    actions: list[dict] = []
+    if stats_available:
+        try:
+            active_tasks = repo.list_active_tasks(employee_id=employee_id, limit=50)
+            recent_tasks = repo.list_tasks_by_employee(employee_id, limit=20)
+            actions = repo.list_actions_by_employee(employee_id, limit=30)
+        except Exception as exc:  # noqa: BLE001
+            logging.getLogger(__name__).warning(
+                "[office] 读取员工 %s 的任务明细失败, 降级为'状态未知': %s: %s",
+                employee_id,
+                type(exc).__name__,
+                exc,
+            )
+            degraded = True
+
+    payload = _office_employee_payload(
+        spec,
+        active_tasks=active_tasks,
+        last_action=actions[0] if actions else None,
+        stats=stats_by_emp.get(employee_id, {"active": 0, "done_7d": 0, "failed_7d": 0})
+        if stats_available
+        else None,
+        capabilities=capabilities.get(employee_id, []),
+        stats_available=stats_available and not degraded,
+    )
+    payload.update(
+        {
+            "duties": list(spec.duties),
+            "active_tasks": active_tasks,
+            "recent_tasks": recent_tasks,
+            "actions": actions,
+            "degraded": degraded,
+        }
+    )
+    return payload
+
+
 @router.get("/taskmeta/health")
 def tasks_health(
     user: UserContext = Depends(get_current_user),

@@ -159,3 +159,36 @@ export const DOC_STATUS_TONES: Record<string, string> = {
 export function docStatusTone(status: string | undefined | null): string {
   return (status && DOC_STATUS_TONES[status]) || 'var(--text-tertiary)'
 }
+
+// ============================================================
+// 工作态 → token (虚拟办公室)
+// ============================================================
+// ⭐ 这**不是**任务状态 (STATUS_TONES 那张表), 是"员工此刻在干什么"。
+//   两者的差别是本项目最容易被搞混的一处:
+//   · STATUS_TONES 说的是**任务**到哪一步了 (9 态)
+//   · WORK_STATE_TONES 说的是**人**在忙还是在卡着 (4 态 + unknown)
+//   同一个任务 PENDING, 在任务表里是"待规划", 在办公室是"排队待跑"。
+//   两张表都留着, 因为它们回答的是两个不同的问题。
+//
+// ⚠️ unknown 不是一个可选的兜底 —— 它是**必须存在**的第三种读法:
+//   "算出来是空闲"与"算不出来"在界面上必须可区分, 否则一次数据库
+//   故障会被显示成"六个人都没在干活"(见 app/api/tasks.py 的 _office_stats)。
+export type WorkState =
+  | 'running'             // 执行中
+  | 'awaiting_approval'   // 等审批 (卡着等人批, 不是"在忙")
+  | 'queued'              // 排队待跑
+  | 'idle'                // 空闲
+  | 'unknown'             // 状态未知 (判据不可信)
+
+export const WORK_STATE_TONES: Record<WorkState, string> = {
+  running: 'var(--brand-text)',
+  awaiting_approval: 'var(--warning)',
+  queued: 'var(--text-tertiary)',
+  idle: 'var(--text-tertiary)',
+  unknown: 'var(--text-tertiary)',
+}
+
+/** 未知/缺失的工作态 → 中性。绝不猜一个彩色出来。 */
+export function workStateTone(state: WorkState | string | undefined | null): string {
+  return (state && WORK_STATE_TONES[state as WorkState]) || 'var(--text-tertiary)'
+}
