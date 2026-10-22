@@ -2217,6 +2217,270 @@ loader → node_registry → agents.knowledge → retrieval.graph_rag
 ⇒ 超时与"变异没抓住"**长得很像，代价完全不同**：前者是门禁没跑完，后者是门禁漏了。
 ⇒ 注释里同时写进了外推公式，避免下一个人凭感觉改。
 
+---
+
+## 17. 批次 7-F：答案契约与检索装配各自单源（D-6）
+
+### 17.1 本批主题：还是那一句话——同一份真相被手抄了几遍
+
+7-D 治"门禁看着在，其实在漏"，7-E 治"清单被手抄成 4 份并行表"，7-F 治的是**答案长什么样**
+与**检索参数怎么装配**这两件事。
+
+D-6 在 2026-10-21 审计里被记为"员工分支与业务分支的答案模板不同源 + 机制重复 3 处"。
+本批开工前**逐条复核到源码行**（不照抄审计报告），结论是：**两条病灶仍然成立，一条已过期**。
+
+| 病灶 | 复核结论（2026-10-22） |
+|---|---|
+| 检索调用 5 处各自拼 `permitted_doc_ids/user_id/user_roles`，同一段三态语义注释抄了 5 遍 | **仍然成立**（knowledge/business/claim/troubleshoot/employees 各一份） |
+| 员工 prompt 无 `[n]` 引用契约 ⇒ 引用溯源在员工路径恒失效 | **仍然成立**（`employee_prompt.build_system_prompt` 里没有任何引用契约） |
+| "无结果"话术**第三份**硬编码在 `employees.py` | ⚠️ **部分过期**：话术仍在 `employees.py`（`_answer` 里内联），但它**不是** `profile.no_result_text` 的副本，而是**岗位化**的另一种话术（见 §17.4） |
+
+⚠️ 这条"证据过期"本身值得记：**审计报告里的证据也会过期**，半年后照着它动手会改错东西。
+⇒ 处置原则不变：动手前先读源码。
+
+### 17.2 F-1：检索装配单一真相源（`app/agents/retrieval_args.py`）
+
+**改后**：全仓只有一处装配检索参数——
+
+```python
+# app/agents/retrieval_args.py
+retrieval = retrieve_for_answer(
+    state,
+    question=user_message,
+    retrieve=grounded_retrieve,   # ← 各模块的全局名
+)
+```
+
+⭐ **为什么被调函数要"注入"而不是内核自己 import**——这是本批最关键的一个设计决定：
+
+现有测试把 `grounded_retrieve` 作为**各 agent 模块的属性**来替身
+（`monkeypatch.setattr(kn_mod, "grounded_retrieve", fake)`），
+依赖的是"**调用发生在哪个模块的全局名字空间**"。
+如果内核自己 `from app.retrieval.graph_rag import grounded_retrieve`，
+**所有那些替身会一起失效** ⇒ 测试会打到真检索链路 ⇒
+症状是"测试变红/变慢/打真服务"，而根因（替身失效）离症状极远。
+⇒ 所以：**被调函数由调用方在自己的全局里解析后传进来**，内核只负责**装配参数**。
+
+这与 D-1 的教训同款（"类必须在调用时解析，不能在 import 期捕获"）——
+**同一个坑在检索侧的对应物**，只是这次体现在"哪个模块的全局"上。
+
+⚠️ **问题文本仍由调用方决定**，内核不统一：
+业务 4 agent 取 `state["messages"][-1].content`，
+员工路径取"**反向扫描的最后一条非空消息**"——两者**不等价**
+（员工那条更抗尾部空消息），统一会把其中一个路径的行为悄悄改成另一个。
+
+### 17.3 F-2：员工路径接入统一答案契约（这是本批真正修掉的功能缺陷）
+
+`answer_prompt.py` 拆出三个可复用件：`contract_block()` / `context_section()` / `context_block()`。
+业务路径与员工路径用**同一份**契约与**同一段**脚手架。
+
+病灶不止"少一条规则"，而是**三条**：
+
+1. **员工答案没有 `[n]` 引用编号** ⇒ 引用溯源在员工路径恒失效。
+   而员工恰是产品门面与最新分支（7-C 刚修好它丢弃 `retrieval_results` 的问题，
+   引用侧车的数据已经通了，**只差答案里那句"标出编号"**）。
+2. ⭐ **契约指向一个不存在的段落**——引用契约原文写的是
+   "若「**上下文信息**」里的段落带有 [n] 形式的编号"，
+   而员工 prompt 里**根本没有「上下文信息」这一段**（上下文是字符串拼进去的，没有标题）。
+   ⇒ 等于给模型一条**无法执行的指令**。
+   这条比"少一条规则"更隐蔽：它不报错、不降级，只是**静默地让引用失效**。
+3. **员工边界块里另有一份"检索不到依据时直接说没查到…"**，
+   与 `NO_EVIDENCE_RULE` 是**同一件事的第二份** ⇒ 已删除。
+
+⇒ 员工作答的消息形状也改成与业务路径同形：
+`SystemMessage`（身份+能力+边界+**契约**）+ `HumanMessage`（`## 上下文信息` / `## 用户问题` / `## 你的回答`）。
+
+⚠️ **业务路径的 prompt 必须逐字不变**——它改了会影响 4 个 agent 的既有行为，
+而那种漂移极难分辨是"改坏了"还是"预期变了"。
+⇒ 用**黄金快照**锁住（守卫见 §17.6）。
+
+### 17.4 F-3：员工兜底话术归位（纯函数层）
+
+原先那段话硬编码在 `employees.py` 的 `_answer` 里 ⇒ 既不可单测（要造一个员工实例才能调），
+又容易在改 prompt 时被顺手改掉。
+⇒ 移进 `employee_prompt.render_no_result(spec)`（纯函数，**唯一副本**）。
+
+⚠️ **刻意没有**改用 `profile.no_result_text`：
+
+| | 回答的问题 | 内容 |
+|---|---|---|
+| `profile.no_result_text` | 按**意图**的通用话术 | "根据您目前的问题，暂时没有找到足够的信息……" |
+| `render_no_result` | 按**岗位**的下一步建议 | "把场景再说细一点，或者直接问 X 之外的对应岗位" |
+
+合并会**丢掉岗位化建议**（用户不知道下一步该找谁）；
+而只留通用话术等于让员工"查不到就闭嘴"，那正是产品最不想要的形态。
+另外 `profile` 的 `general` / `transfer` 意图话术是**空的**
+⇒ 直接改用 `no_result_text()` 会引入一条**新的崩溃路径**
+（`no_result_text` 对空话术是抛 `ValueError` 的）。
+
+⇒ 结论：**它们回答的不是同一个问题，不该合并**；该做的是让每一份**只有一份**。
+
+### 17.5 新守卫与"守卫换判据"
+
+**新增** `backend/tests/test_answer_contract_single_source_guard.py`（13 条）：
+
+| 守卫 | 守的性质 |
+|---|---|
+| `test_business_prompt_output_is_unchanged` | 业务路径 prompt 的**黄金快照**（收口只许复用，不许改写） |
+| `test_employee_system_prompt_carries_the_shared_contract` | 员工 prompt 带**同一份**契约 |
+| `test_contract_text_is_identical_not_a_paraphrase` | 契约**逐字**相同，不是转述 |
+| `test_evidence_rule_is_not_duplicated_in_the_boundary_block` | "证据不足"只有一份说法 |
+| `test_contract_references_a_section_that_actually_exists` | 契约指向的段落**真的存在** |
+| `test_employee_answer_prompt_carries_the_context_section` | 员工作答消息带「## 上下文信息」段 |
+| `test_employee_no_result_text_has_exactly_one_copy` | 兜底话术只有一份副本 |
+| `test_business_agents_build_prompt_through_the_shared_template` | 4 个业务 agent 都走共享模板 |
+| `test_employee_path_builds_prompt_through_the_shared_pieces` | 员工路径走共享件，不手写段落标题 |
+| `test_all_five_paths_go_through_the_shared_retrieval_assembly` | 5 条路径共用同一个检索内核 |
+
+⭐ **重写** `tests/test_permissions_semantics.py` 的反向覆盖判据——这条必须单独说，
+因为它是本批**最容易被忽略的一类失效**：
+
+旧判据是"扫 `app/agents/`，找出所有转发 `permitted_doc_ids` 的模块，断言它们都在
+`AGENT_MODULES` 清单里"。检索装配集中之后，agent 模块里**不再有转发点**
+⇒ 旧判据会扫到**零个**模块 ⇒ "没有未登记的"**恒成立** ⇒ **守卫静默失效**。
+
+⚠️ 这正是那条守卫**自己**警告过的形态（"清单/白名单过期 = 守卫静默失效"），
+只不过这次过期的是**判据本身**。
+
+⇒ 新判据更强：全仓 `app/agents/` 下，转发 `permitted_doc_ids` 给检索的模块
+**必须恰好是** {内核} ∪ {已单独验过的闭包注入者}。
+多一个 ⇒ 绕过内核的**新越权通道**；少一个 ⇒ 内核自己没转发。
+另加一条"内核必须真的转发"——集合相等管"没有第二个出口"，这条管"这个出口通"。
+
+⭐ **判据用 AST 取字符串字面量，不用全文搜字符串**：
+本文件与 `employee_prompt.py` 里都有一段注释**正是拿那个反模式当教材**讲的
+（"删掉了原来这条：…"），字符串扫描会把它当成重复条款 ⇒ 守卫误报。
+（这个坑我踩了两次：第一次写完守卫就红，查下去才发现是自己的注释被判成违规。）
+
+### 17.6 变异验证：5 条新变异逐条变红
+
+| # | 变异点 | 期望变红的守卫 | 实跑 |
+|---|---|---|---|
+| 1 | 检索装配把零权限改写成不过滤（`or None`） | `test_permissions_semantics.py` | ✅ 变红 |
+| 2 | 员工 prompt 去掉回答契约 | `test_answer_contract_single_source_guard.py` | ✅ 变红 |
+| 3 | 员工路径绕过内核，自己拼检索参数 | 两条守卫 | ✅ 变红 |
+| 4 | 「上下文信息」段落标题改成别的 | `test_answer_contract_single_source_guard.py` | ✅ 变红 |
+| 5 | grounding 契约被改写（业务 prompt 漂移） | `test_answer_contract_single_source_guard.py` | ✅ 变红 |
+
+⚠️ 变异 1 复现的是**活跃越权漏洞**的原始形状（`[] or None`），
+变异 3 复现的是"有人把装配逻辑又抄回一份"——都不是凭空造的反例。
+
+**整轮结果**（隔离副本，基线 61 个守卫文件分 3 块跑）：
+
+| 指标 | 数值 |
+|---|---|
+| 变异后变红 | **91** |
+| 变异后仍绿 | **0** |
+| 变异**自身**把文件改坏（broken） | **0** |
+| 跳过（锚点不适用） | 1（另一会话尚未提交的「办公室降级守卫」） |
+| 跳过（目标文件不存在） | 4（「虚拟办公室」那批，指向未入库的文件） |
+| 清单总条数 | 97（含冗余断言分析用条） |
+
+结论段原文：「✅ 全部守卫都**证明了自己能红** —— 把被它们守的行为破坏掉,
+它们确实会红, 不是永远绿的摆设」。
+
+⭐⭐ **本轮最有价值的产出是"变异登记时被工具自己抓到的两个错"**：
+
+写完 5 条变异登记后我先跑了一次**探针**（用脚本自己的 `_mutate` 机制逐条试），
+结果 5 条里**有 2 条在落盘前就被拒**：
+
+```
+[probe] C 员工绕内核: MUTATE FAILED -> 变异把 employees.py 改成了语法错误:
+        守卫将无法运行(会变成假绿): unexpected indent (employees.py, line 425)
+[probe] D 段落标题: MUTATE FAILED -> 变异把 answer_prompt.py 改成了语法错误:
+        守卫将无法运行(会变成假绿): 'return' outside function (answer_prompt.py, line 109)
+```
+
+根因是**同一个**：我的锚点**漏了捕获组**。
+`_mutate` 用 `match.group(1)` 取缩进再回填 `\1`；没有组 ⇒ 缩进变成空串
+⇒ 替换后的代码**顶格** ⇒ 语法错误。
+
+⇒ 如果没有脚本自带的**落盘前编译校验**，这两条会以"守卫能红"的面目混进清单
+（因为它们确实会让测试变红——语法错误也会让 pytest 变红），
+而实际上**守卫根本没跑**——那是**假绿**。
+⭐ 这就是"变异把文件改坏了"这条判据存在的意义：**它把一类假绿挡在门外**。
+
+⭐ 顺带记一条**新踩的坑**（本批第一次遇到）：
+锚点里的 `^(\s+)` 里，`\s` **会匹配换行** ⇒ 多行正则下
+`^(\s+)` 可能从**上一行**的行首开始匹配，把那一行的缩进一起吞进捕获组。
+⇒ 锚点应写 `^([ \t]+)`（只匹空白、不吃换行）。
+
+⭐ **本轮还发现一条"因重构而永久失效"的旧变异，并做了处置**：
+原来那条「权限三态守卫」变异的是 `employees.py` 里**内联**的
+`permitted_doc_ids=state.get("permitted_doc_ids"),`。
+F-1 把装配收口成**单一内核**后，`employees.py` 里不再有这行
+⇒ 该变异**永久不适用**（每轮都被"锚点不适用"跳过并点名，
+成了 CI 结论里一条常驻噪声，**而它守的性质其实没丢**）。
+
+⇒ 处置：**删除该条**，并把理由写进代码注释。
+它守的性质现在由新登记的「检索装配三态守卫」覆盖——
+那条变异打在**内核**上，而内核是**所有**路径的唯一转发点
+⇒ 比原来那条（只盖员工路径）**更强**，不是更弱。
+⚠️ 这正是"锚点不适用 → 跳过并点名"这条机制的价值：
+它把"这条变异已经过期"**变成了一条可见的信息**，而不是一条悄悄的假绿。
+
+
+### 17.7 实跑数据
+
+**后端全量 pytest**（隔离 worktree `.wt7f`，4 组，切分与 `make test-safe` 同款）：
+
+| 组 | 结果 | 耗时 |
+|---|---|---|
+| g1（tests/ 去掉 learn_l1~l5 与 evaluation） | **2406 passed / 5 skipped** | 1064.87s |
+| g2（tests/evaluation） | 102 passed | 22.15s |
+| g3（tests/learn_l1 + learn_l2） | 51 passed | 6.83s |
+| g4（tests/learn_l3 + learn_l4 + learn_l5） | 168 passed | 22.45s |
+| **合计** | **2727 passed / 5 skipped / 0 failed** | — |
+
+**ruff**：`app/ tests/ scripts/` → `All checks passed!`
+
+**口径对账**（这一步**又一次**差点得出错误结论，必须记下来）：
+
+1. 同口径 collect-only（同一环境、同一 collect 方式、同一提交态）：
+   7-E 提交态（`b481fef`）**2718** → 7-F 提交态（`ea24d9a`）**2732** ⇒ **+14**。
+2. **+14 完全可归因**：新增守卫文件 **13** 条 + 一条守卫拆成两条（15 → 16）= **+14**。
+   **零文件消失、零测试消失**；node id 级 diff 只有 **1 条**"消失"，而它是**故意改名**的那条
+   （`test_every_agent_forwarding_permitted_doc_ids_is_registered`
+   → `test_retrieval_forwarding_has_exactly_one_source` + `test_the_single_source_actually_forwards`）。
+3. 实跑 2727 + 5 skipped = **2732** = collect 数 ⇒ 完全对得上 ✅
+
+⚠️⚠️ **但不能拿本轮的 2727 去减 7-E 报告里的 2709** ——
+7-E 那次实跑的 `models` 目录是**空的**（当时指向 `C:\codePlace\vrstaff-data`），
+本轮指向**真实的** `C:\vrstaff-data\models`（6.9GB 的 bge-m3 + reranker）
+⇒ **同一个提交态在两个环境下收集到的用例数不同**
+（7-E 提交态在真实环境下 collect 到 2718，在空 models 环境下只 collect 到 2714）。
+⇒ 差出来的 4 条是**环境差异**，既不是本批新增，也不是"测试消失"。
+
+⇒ 这是 §16.8 那条教训的**第二次应验**：「基线那次实跑的工作区/环境状态未必等于它
+提交后的状态」，对账必须先统一口径（同一 collect 方式、**同一环境**、同一提交态）再比。
+
+**隔离副本的环境配方**（两处细节是"环境不等价 ⇒ 挂住或假绿"的正解）：
+
+- 副本建在**工作区内部**（`.wt7f`）：桌面策略禁止写工作区外路径。
+- 副本的 `.env` **只含** `SQLITE_PATH` + `PORT`，**刻意不设 `VRSTAFF_DATA_DIR`** ——
+  设了根，`config._derive_runtime_paths` 会把 6 条路径**全部重算**，
+  **覆盖掉** conftest 每测试注入的临时 `SQLITE_PATH`
+  ⇒ 测试会写进真实生产库（分裂脑）。
+- `SQLITE_PATH` 指向**真实生产库** ⇒ `tests/test_isolation_guard.py` 的探针
+  **真的在盯生产库**；若指向一个不存在的路径，那条守卫会**空转通过**（假绿）。
+- 运行时 6 条路径指向真实的 `C:\vrstaff-data`（环境等价，不是空壳）。
+
+
+### 17.8 遗留与待办
+
+- ⭐ **变异脚本已提交**（7-E 的 `bcb78a1`），本批的 5 条变异登记随之入库
+  ⇒ CI 的 Guard Effectiveness job 已覆盖它们（超时上限同步按条目数重定标，见 §16.10）。
+- **D-3 / D-4 / D-5 仍属产品决策**（回环第二跳被丢弃 / 派单 prompt 缺 intent / 直连路由置信度闸）。
+- **D-6 本批只做了"契约与装配单源"这一半**；另一半是
+  "员工/业务**答案模板**统一"（不只是契约统一，而是让员工走 `build_answer_prompt` 那套脚手架）——
+  本批刻意没做：员工身份 prompt 的形状（身份+能力+边界+工具）与业务 prompt（一句人格+原则）
+  **本质不同**，强行套同一个函数会把两种形状揉在一起，反而又多一份真相。
+  ⇒ 需要一次单独的设计讨论（是否让员工也用"人格"表达身份）。
+- **E-7（无迁移框架）/ E-9（compose 无资源上限/healthcheck）** 未做。
+- 那枚百炼 key 是否已在供应商侧吊销/轮换、git history 是否 rewrite、
+  `%TEMP%` 临时文件清理 —— 仍需用户处理（见 §16.9）。
+
+
 
 
 
