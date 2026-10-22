@@ -1442,6 +1442,36 @@ WeKnora 8s、Neo4j 大盘 10s、模型加载 120s、扩展源 30s **早就有预
   那条用例的断言是 `if status == "ok": 要求计数 > 0`，
   status 变 partial 就跳过断言 → 图谱写入路径反而没人验了。
 
+### 26. ⭐ 跨进程读写文件，路径必须由**被测那一侧**产出（2026-10-22 实测并修复）
+
+**E2E 是两个进程，两套环境。**
+
+- 被测进程（uvicorn 子进程）：env 由 `backend/tests_e2e/conftest.py` 注入，
+  数据路径全部指向 pytest 临时目录。
+- 测试进程（pytest 本体）：env 来自 `backend/.env` 与调用方环境变量，
+  **同样的字段解析出的是另一个位置**（很可能是**生产**）。
+
+⇒ **凡是"读写被测进程写出的文件"，路径必须由被测侧显式产出**，
+不许在测试进程里用自己进程的 `settings.*` 推断。
+
+- **踩过的两个实例（同一个文件里两次）**：
+  ① SQLite：用例用 `settings.SQLITE_PATH` 改库 → 改的是**生产库**
+     （`tests_e2e/test_e2e_fullstack.py:421-429` 留了当时的注释）；
+  ② BM25：用例用 `settings.BM25_INDEX_PATH` 读索引 → 读到**生产索引**
+     （断言照样过 = **假绿**，还碰了生产数据），两条路径不一致时直接
+     `FileNotFoundError`。
+  ⭐ 两次长得不一样、看着不像同一类问题 —— 所以**修完一个实例要问
+  "还有哪些实例"**，而不是"这个改好了"。
+- **修法**：`tests_e2e/conftest.py` 的隔离路径**只算一次**（单一真相源），
+  子进程 env 与 fixture 暴露的权威路径引用**同一个变量**；
+  `e2e_server` 命名空间暴露 `bm25_index_path` / `sqlite_path` /
+  `checkpoint_db_path` / `upload_dir`，用例一律从这里取。
+- **守卫**：`backend/tests/test_e2e_path_isolation_guard.py`（5 条）。
+  ⭐ 用 **AST** 扫描而不是字符串扫描 —— 用例里有一段注释**正是拿
+  `settings.SQLITE_PATH` 当反面教材**讲坑的，字符串扫描会误报。
+- ⭐ 由此引出一条通用纪律：**"测试通过"要能回答"验的是哪一份数据"**。
+  一条断言如果可能在**另一份文件**上照样成立，它就同时是**假绿**和**越界读**。
+
 ## 环境配置
 
 - `backend/.env`（从 `.env.example` 复制）：必须配置 `DEEPSEEK_API_KEY`
