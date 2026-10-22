@@ -35,6 +35,13 @@ sys.path.insert(0, str(BACKEND_ROOT))
 
 
 def main() -> int:
+    # ⭐ 2026-10-23(批次 7-I): 本探针要**测**模型加载这件事, 所以必须允许
+    #   "请求路径按需加载" —— 加载的唯一合法入口已收敛成"启动期预加载",
+    #   而探针既不是服务也没有预加载阶段 ⇒ 默认会被闸门挡住。
+    #   ⚠️ 必须在 import app.* **之前**设: settings 是 import 期构造的单例,
+    #   之后再改环境变量已经来不及。
+    os.environ.setdefault("MODEL_LOAD_ON_REQUEST", "true")
+
     from app.retrieval import chroma_store as cs
     from app.utils import embedding_client
 
