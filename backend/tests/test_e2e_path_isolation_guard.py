@@ -98,6 +98,7 @@ def test_conftest_exposes_authoritative_paths():
     tree = _parsed(conftest)
 
     exposed: set[str] = set()
+    empty_valued: list[str] = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
@@ -105,8 +106,14 @@ def test_conftest_exposes_authoritative_paths():
         if not (isinstance(func, ast.Name) and func.id == "SimpleNamespace"):
             continue
         for kw in node.keywords:
-            if kw.arg:
-                exposed.add(kw.arg)
+            if not kw.arg:
+                continue
+            exposed.add(kw.arg)
+            # ⚠️ 光有字段名不够: 值写 None / 常量空串也算"没暴露"。
+            #   (实测踩过: 把 str(bm25_index) 改成 None, 字段名还在,
+            #    只查名字的守卫全绿 —— 用例拿到 None 才会炸在别处。)
+            if isinstance(kw.value, ast.Constant) and kw.value.value in (None, "", 0):
+                empty_valued.append(kw.arg)
 
     required = {"bm25_index_path", "sqlite_path", "checkpoint_db_path", "upload_dir"}
     missing = required - exposed
@@ -115,6 +122,10 @@ def test_conftest_exposes_authoritative_paths():
         f"实际暴露: {sorted(exposed)}\n"
         "用例要读被测进程写出的文件, 只能靠这些字段 —— "
         "否则会退回读自己进程的 settings(见上面那条规则)。"
+    )
+    assert not empty_valued, (
+        f"e2e_server 命名空间里的权威路径字段被写成了空值: {sorted(empty_valued)}\n"
+        "字段名在但值是 None/空串 = 实际上没有暴露权威路径。"
     )
 
 
