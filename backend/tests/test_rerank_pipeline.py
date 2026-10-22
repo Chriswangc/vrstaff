@@ -86,7 +86,7 @@ class TestRerankerBackendFallback:
     本机没装 FlagEmbedding, 只走第 1 条会恒不可用。
     """
 
-    def test_falls_back_to_cross_encoder(self, monkeypatch):
+    def test_falls_back_to_cross_encoder(self, monkeypatch, tmp_path):
         import builtins
 
         from app.utils import embedding_client
@@ -100,12 +100,25 @@ class TestRerankerBackendFallback:
             return real_import(name, *a, **k)
 
         monkeypatch.setattr(builtins, "__import__", fake_import)
-        monkeypatch.setattr(embedding_client, "_local_model_path", lambda n: "fake-path")
+        # ⚠️ 2026-10-22 (批次 7-H): 加载前加了**本地目录预检** ——
+        #   目录不存在/不完整就直接失败, 绝不让 HF 把路径当仓库 ID 去联网下载。
+        #   ⇒ 这里的假路径必须是**真实且完整**的目录; 原来那个 "fake-path"
+        #   字符串已经不再是合法输入(预检会先把它拦下来, 根本走不到回退分支)。
+        model_dir = tmp_path / "bge-reranker-v2-m3"
+        model_dir.mkdir()
+        (model_dir / "config.json").write_text("{}", encoding="utf-8")
+        (model_dir / "model.safetensors").write_bytes(b"x")
+        monkeypatch.setattr(
+            embedding_client, "_local_model_path", lambda n: str(model_dir)
+        )
         embedding_client._get_reranker.cache_clear()
 
+        seen: dict = {}
+
         class FakeCE:
-            def __init__(self, path, device=None):
+            def __init__(self, path, device=None, **kwargs):
                 self.path = path
+                seen.update(kwargs)
 
         import sentence_transformers
         monkeypatch.setattr(sentence_transformers, "CrossEncoder", FakeCE)
@@ -113,7 +126,13 @@ class TestRerankerBackendFallback:
         try:
             got = embedding_client._get_reranker()
             assert isinstance(got, FakeCE), "FlagEmbedding 缺失时必须回退 CrossEncoder"
-            assert got.path == "fake-path"
+            assert got.path == str(model_dir)
+            # ⭐ 回退到 CrossEncoder 时必须**显式禁止联网**:
+            #   local_files_only=False 时, 目录一旦出问题就会去 HF 下载,
+            #   离线环境里那表现为长时间静默挂起(实测 42 分钟)。
+            assert seen.get("local_files_only") is True, (
+                f"回退路径没有禁止联网: {seen}"
+            )
         finally:
             embedding_client._get_reranker.cache_clear()
 

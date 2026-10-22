@@ -220,3 +220,155 @@ def test_fullstack_bm25_cases_use_authoritative_path():
         f"只找到 {len(hits)} 处 e2e_server.bm25_index_path 引用 —— "
         "BM25 的两条用例(T6 可达性 / T7 不覆盖旧索引)都该用权威路径。"
     )
+
+
+# ==================================================================
+# 批次 7-H: 数据根必须显式设成隔离目录 (2026-10-22 实测出来的坑)
+# ==================================================================
+
+
+def _env_dict_nodes(tree: ast.Module) -> list[ast.Dict]:
+    return [node for node in ast.walk(tree) if isinstance(node, ast.Dict)]
+
+
+def test_e2e_env_sets_isolated_data_root():
+    """⭐⭐ E2E 的 env **必须**显式设 `VRSTAFF_DATA_DIR` = 临时目录。
+
+    为什么这是硬要求 (2026-10-22 实测, 不是推演):
+      `config._derive_runtime_paths` 的契约是"根被显式设置 → 根是整棵树的权威,
+      6 条派生路径一律按根重算, **不管它们自己有没有被单独设置过**"。
+      而 `backend/.env` 里通常钉着根 ⇒ 子进程读到 .env 后根就是显式的
+      ⇒ conftest 注入的那 4 条隔离路径**逐条被覆盖** ⇒ E2E 写的是
+      **生产库与生产 BM25 索引**。
+
+      实测(注入 tmp 路径后再读 settings):
+        SQLITE_PATH = C:/vrstaff-data/sqlite/conversations.db   ← 生产
+
+    变红方式: 从 conftest 的 env 字典里删掉 "VRSTAFF_DATA_DIR" 那一行。
+    """
+    conftest = E2E_DIR / "conftest.py"
+    tree = _parsed(conftest)
+
+    keys: set[str] = set()
+    for node in _env_dict_nodes(tree):
+        for key in node.keys:
+            if isinstance(key, ast.Constant) and isinstance(key.value, str):
+                keys.add(key.value)
+
+    assert "VRSTAFF_DATA_DIR" in keys, (
+        "E2E 的 env 里没有 VRSTAFF_DATA_DIR —— "
+        "backend/.env 里的数据根会显式生效, 于是 conftest 注入的隔离路径"
+        "全部被按根重算掉, E2E 直接写生产库。"
+    )
+
+
+def test_e2e_env_sets_all_derived_paths():
+    """根显式时, 6 条派生路径全部按根重算 —— 所以它们**必须**都指向隔离目录。
+
+    `WORKSPACE_DIR` 与 `MODELS_DIR` 尤其关键: 这两条没注入时,
+    在本机会落到默认的 `D:/vrstaff-data/...` —— 那是**迁移前的旧副本**,
+    所在的那块盘每 16 秒复位一次(见 AGENTS.md 存储层事故), 读它会挂死。
+    """
+    conftest = E2E_DIR / "conftest.py"
+    tree = _parsed(conftest)
+
+    keys: set[str] = set()
+    for node in _env_dict_nodes(tree):
+        for key in node.keys:
+            if isinstance(key, ast.Constant) and isinstance(key.value, str):
+                keys.add(key.value)
+
+    missing = {
+        "VRSTAFF_DATA_DIR",
+        "SQLITE_PATH",
+        "UPLOAD_DIR",
+        "CHECKPOINT_DB_PATH",
+        "BM25_INDEX_PATH",
+        "WORKSPACE_DIR",
+        "MODELS_DIR",
+    } - keys
+    assert not missing, (
+        f"E2E 的 env 缺少这些隔离路径: {sorted(missing)}\n"
+        "根一旦显式设置, 这些路径会**按根重算** —— 不显式写出来的话, "
+        "它们会落到 config 的默认值(本机是 D:/vrstaff-data/... , "
+        "那块盘是迁移前的旧副本且每 16 秒复位一次)。"
+    )
+
+
+def test_e2e_injected_paths_land_under_the_isolated_root(tmp_path):
+    """⭐ 行为级: 用**真的** `Settings` 解析一遍 E2E 注入的那批环境变量,
+    断言 6 条路径**全部**落在隔离数据根下。
+
+    为什么必须行为级: AST 断言只能证明"conftest 里写了这些键",
+    证明不了"config 解析出来的就是这些" —— 而真正的失效形态恰恰是
+    "键写了, 却被数据根重算掉了"(实测: 注入的 tmp 路径被 .env 的根覆盖成生产)。
+    ⇒ 这条用真配置跑一遍, 覆盖掉整个派生规则。
+
+    变红方式: 把注入值改成一个不在根下面的路径(如 C:/somewhere/else)。
+    """
+    from app.config import Settings
+
+    root = tmp_path / "e2e_server"
+    (root / "sqlite").mkdir(parents=True)
+    injected = {
+        "VRSTAFF_DATA_DIR": str(root),
+        "SQLITE_PATH": str(root / "sqlite" / "conversations.db"),
+        "UPLOAD_DIR": str(root / "uploads"),
+        "CHECKPOINT_DB_PATH": str(root / "sqlite" / "checkpoints.db"),
+        "BM25_INDEX_PATH": str(root / "sqlite" / "bm25_index.pkl"),
+        "WORKSPACE_DIR": str(root / "workspace"),
+        "MODELS_DIR": str(root / "models"),
+    }
+
+    resolved = Settings(**injected)
+
+    root_resolved = Path(injected["VRSTAFF_DATA_DIR"]).resolve()
+    for field in (
+        "SQLITE_PATH",
+        "UPLOAD_DIR",
+        "CHECKPOINT_DB_PATH",
+        "BM25_INDEX_PATH",
+        "WORKSPACE_DIR",
+        "MODELS_DIR",
+    ):
+        value = Path(getattr(resolved, field)).resolve()
+        assert value.is_relative_to(root_resolved), (
+            f"{field} 解析到隔离数据根之外: {value} (根={root_resolved})\n"
+            "⇒ E2E 会写到生产位置 —— 这正是 2026-10-22 查出来的那个坑。"
+        )
+        # ⭐ 还要**逐条相等**: 只判"在根下面"太弱 —— 派生规则改了位置
+        #   (比如把 BM25 从 <root>/sqlite/ 挪到 <root>/) 照样是"在根下",
+        #   但 conftest 造出来的目录布局就与 config 对不上了 ⇒ E2E 的
+        #   权威路径与被测进程实际写入的位置会错位。
+        assert value == Path(injected[field]).resolve(), (
+            f"{field} 解析成 {value}, 但 E2E 注入/暴露的是 {injected[field]}\n"
+            "⇒ conftest 的目录布局与 config 的派生规则不一致 —— "
+            "测试与被测进程会指向不同的文件。"
+        )
+
+
+def test_e2e_models_dir_is_not_hardcoded_to_a_legacy_path():
+    """模型目录必须**从环境变量**解析, 不许硬编码某个盘的数据路径。
+
+    背景: 本机 D:/vrstaff-data 里留着迁移前的旧副本(~18GB), 而那块盘
+    每 16 秒复位一次 —— 读它会表现为"永不返回", 不是抛异常。
+    ⇒ E2E 一旦硬编码到那儿, 就是 42 分钟的挂死(2026-10-22 首跑实测)。
+
+    ⭐ 用 AST 而不是字符串扫描: conftest 里有一大段**注释**正是拿这条坑
+    当反面教材讲(里面就写着那个生产路径), 字符串扫描会把注释当成硬编码。
+    AST 只看真实的字符串字面量, 注释进不来。
+    """
+    conftest = E2E_DIR / "conftest.py"
+    tree = _parsed(conftest)
+
+    offenders: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            if "vrstaff-data" in node.value:
+                offenders.append(f"{conftest.name}:{node.lineno} -> {node.value!r}")
+
+    assert not offenders, (
+        "conftest.py 里硬编码了数据路径:\n  " + "\n  ".join(offenders) + "\n"
+        "模型目录必须从环境变量(E2E_MODELS_DIR / MODELS_DIR / "
+        "<VRSTAFF_DATA_DIR>/models)解析, 否则会读到迁移前的旧副本。"
+    )

@@ -1614,6 +1614,88 @@ def main() -> int:
             r"\1return 0  # 变异: 降级被当成完全就绪",
             ["tests/test_health_semantics_guard.py"],
         ),
+        # ── 批次 7-H: 本地模型加载的"预检 / 禁网 / 可禁用"三道闸 ──────
+        # 这三道闸治的是 2026-10-22 E2E 首跑那场 **42 分钟**的冻结:
+        #   重排模型在请求路径上被懒加载 → torch 反序列化长时间独占 GIL
+        #   → watchdog 的 120s 预算"到期"了, 但主线程拿不到 GIL,
+        #     连那行"降级"日志都打不出来 → 事件循环饿死 → 审批 POST 600s 超时。
+        (
+            "模型预检守卫（重排不再预检本地目录）",
+            # 后果: 本地目录不存在时, HF 会把路径**当成仓库 ID 去联网下载**,
+            # 离线环境下不是快速失败, 而是长时间静默重试。
+            BACKEND_ROOT / "app" / "utils" / "embedding_client.py",
+            r"^([ \t]+)path = _assert_local_model_ready\(settings\.RERANK_MODEL_NAME, \"重排模型\"\)",
+            r"\1path = local_model_dir(settings.RERANK_MODEL_NAME)  # 变异: 不预检目录",
+            ["tests/test_model_local_load_guard.py"],
+        ),
+        (
+            "模型预检守卫（嵌入不再预检本地目录）",
+            BACKEND_ROOT / "app" / "utils" / "embedding_client.py",
+            r"^([ \t]+)path = _assert_local_model_ready\(settings\.EMBEDDING_MODEL_NAME, \"嵌入模型\"\)",
+            r"\1path = local_model_dir(settings.EMBEDDING_MODEL_NAME)  # 变异: 不预检目录",
+            ["tests/test_model_local_load_guard.py"],
+        ),
+        (
+            "模型禁网守卫（CrossEncoder 不再 local_files_only）",
+            # 后果: 预检被绕过时, 目录一出问题就回退到联网下载。
+            BACKEND_ROOT / "app" / "utils" / "embedding_client.py",
+            r"(CrossEncoder\(\n[ \t]+str\(path\), device=settings\.EMBEDDING_DEVICE, )local_files_only=True",
+            r"\1local_files_only=False  # 变异: 允许联网回退",
+            ["tests/test_model_local_load_guard.py"],
+        ),
+        (
+            "模型禁网守卫（SentenceTransformer 不再 local_files_only）",
+            BACKEND_ROOT / "app" / "utils" / "embedding_client.py",
+            r"(SentenceTransformer\(\n[ \t]+str\(path\), device=settings\.EMBEDDING_DEVICE, )local_files_only=True",
+            r"\1local_files_only=False  # 变异: 允许联网回退",
+            ["tests/test_model_local_load_guard.py"],
+        ),
+        (
+            "重排开关守卫（不再理会 RERANK_ENABLED）",
+            # 后果: E2E 隔离环境又在请求路径上加载 ~2.2GB cross-encoder
+            # ⇒ GIL 争抢 ⇒ 事件循环饿死(实测 42 分钟)。
+            BACKEND_ROOT / "app" / "utils" / "embedding_client.py",
+            # ⚠️ 用**前瞻**消歧: warmup_models 里也有一个 `if not settings.RERANK_ENABLED:`,
+            #   但它的块首行是 `status["rerank_ok"] = False`, 不是 logger.info(...)。
+            #   前瞻不消耗字符 ⇒ 块体原样保留, 只换条件 ⇒ 缩进不会被顶格。
+            # ⚠️ 替换串是**字面量**(只回填 \1, 不经正则处理) ⇒ 里面出现双引号
+            #   必须用单引号包整个 raw 串, 写成 \" 会原样落盘变成语法错误。
+            r'^([ \t]+)if not settings\.RERANK_ENABLED:(?=\n[ \t]+logger\.info\(\n[ \t]+"\[embedding_client\] 重排已通过)',
+            r"\1if False:  # 变异: 不再理会重排开关",
+            ["tests/test_model_local_load_guard.py"],
+        ),
+        (
+            "E2E 隔离守卫（重新加载重排模型）",
+            # 后果: E2E 那条"在环档不验精排"的约定只是注释里的口头承诺,
+            # 代码并不执行 ⇒ 重排模型照样在请求路径上被加载 ⇒ 42 分钟冻结。
+            BACKEND_ROOT / "tests_e2e" / "conftest.py",
+            r'^([ \t]+)"RERANK_ENABLED": "false",',
+            r'\1"RERANK_ENABLED": "true",  # 变异: E2E 又开始加载重排模型',
+            ["tests/test_model_local_load_guard.py"],
+        ),
+        (
+            "E2E 数据根守卫（不再显式设隔离数据根）",
+            # 后果: backend/.env 里的 VRSTAFF_DATA_DIR 变成显式的 ⇒
+            # config 的"根是整棵树的权威"规则把 conftest 注入的隔离路径
+            # **逐条重算掉** ⇒ E2E 写的是生产库 + 生产 BM25 索引。
+            #   (2026-10-22 实测: 注入 tmp 路径后读 settings, 得到的仍是
+            #    C:/vrstaff-data/sqlite/conversations.db)
+            BACKEND_ROOT / "tests_e2e" / "conftest.py",
+            # ⚠️ 替换串是**字面量**(只回填 \1) ⇒ 含双引号时用单引号包 raw 串。
+            r'^([ \t]+)"VRSTAFF_DATA_DIR": str\(tmp_dir\),',
+            r"\1# 变异: 删掉 VRSTAFF_DATA_DIR(隔离路径会被 .env 的根覆盖)",
+            ["tests/test_e2e_path_isolation_guard.py"],
+        ),
+        (
+            "E2E 派生路径守卫（config 的派生规则与 conftest 布局不一致）",
+            # 后果: 被测进程把文件写到 <root>/bm25_index.pkl, 而 conftest
+            # 造的是 <root>/sqlite/bm25_index.pkl ⇒ 测试与被测进程指向
+            # 不同的文件(要么 FileNotFoundError, 要么假绿)。
+            BACKEND_ROOT / "app" / "config.py",
+            r'^([ \t]+)"BM25_INDEX_PATH": f"\{root\}/sqlite/bm25_index\.pkl",',
+            r'\1"BM25_INDEX_PATH": f"{root}/bm25_index.pkl",  # 变异: 派生路径与 conftest 布局不一致',
+            ["tests/test_e2e_path_isolation_guard.py"],
+        ),
     ]
 
     # ── 冗余断言分析(参考): 剥掉单条断言后整条是否仍绿 ────────────

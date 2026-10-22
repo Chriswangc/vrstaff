@@ -308,8 +308,8 @@ class _StubServer:
     """一个只回固定 (status, body) 的极简 HTTP 服务。"""
 
     def __init__(self, status: int, body: str) -> None:
-        from http.server import BaseHTTPRequestHandler, HTTPServer
         import threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
 
         payload = body.encode("utf-8")
 
