@@ -32,6 +32,21 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
+def _allow_load_on_request(monkeypatch):
+    """本文件测的是**加载机制本身**(预算/冷却/单例) ⇒ 必须放行加载。
+
+    ⭐ 批次 7-I 之后加载的唯一合法入口是"启动期预加载", 请求路径默认
+      不许加载 ⇒ 不放行的话这些用例会停在**闸门**上(RuntimeError),
+      "加载超时有没有在预算内失败"根本不会被测到 —— 而报错看着像
+      "加载失败", 正是最隐蔽的假绿。
+      ⇒ 显式打开逃生舱; 闸门自身由 tests/test_model_preload_gate_guard.py 钉住。
+    """
+    from app.utils import embedding_client as ec
+
+    monkeypatch.setattr(ec.settings, "MODEL_LOAD_ON_REQUEST", True)
+
+
+@pytest.fixture(autouse=True)
 def _reset_embedding_state():
     """每个用例从干净状态出发 (模块级缓存 + 失败记录)。"""
     from app.utils import embedding_client as ec
@@ -68,16 +83,27 @@ def test_embedder_timeout_fails_within_budget(monkeypatch):
     assert elapsed < 2.0, f"加载超时没有在预算内失败, 耗时 {elapsed:.1f}s"
 
 
-def test_embedder_timeout_does_not_hang_health_check(monkeypatch):
-    """health_check 也不能被挂死的加载拖住 —— 它存在的意义是回答"我还能用吗"。"""
+def test_health_check_never_triggers_a_load(monkeypatch):
+    """health_check **不触发加载** —— 它的意义是回答"我还能用吗"。
+
+    ⭐ 2026-10-23(批次 7-I) 之前, 这条断言的是"加载挂死时健康检查仍能返回"
+      (靠 health_check 自己加载 → 超时降级)。但那正是问题本身: 健康检查
+      会把 ~2GB 模型加载起来(冷加载 ~25s, 坏介质上还会**永不返回**)。
+      现在 health_check 只读预加载状态 ⇒ 天然不会被拖住, 也不会误加载。
+    """
     from app.utils import embedding_client as ec
 
-    monkeypatch.setattr(ec, "_load_embedder", lambda: _hang(5.0))
-    monkeypatch.setattr(ec.settings, "MODEL_LOAD_BUDGET_SECONDS", 0.2)
+    calls: list[int] = []
+    # ⚠️ 探针挂在**真加载器**(_load_embedder)上, 不是 _get_embedder ——
+    #   后者被本文件的 autouse fixture 在 teardown 里 cache_clear(), 换掉它
+    #   会让 fixture 自己的收尾炸掉(报错与被测性质无关, 极难定位)。
+    monkeypatch.setattr(ec, "_load_embedder", lambda: calls.append(1))
+    ec._set_preload_state("embedder", ec.PRELOAD_NOT_STARTED)
 
     t0 = time.monotonic()
     assert ec.health_check() is False
     assert time.monotonic() - t0 < 2.0
+    assert calls == [], f"健康检查触发了模型加载 {len(calls)} 次"
 
 
 def test_failed_load_is_not_retried_during_cooldown(monkeypatch):

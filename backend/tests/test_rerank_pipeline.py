@@ -31,6 +31,20 @@ import pytest
 from app.retrieval import graph_rag
 
 
+@pytest.fixture(autouse=True)
+def _allow_load_on_request(monkeypatch):
+    """本文件测的是**重排链路**(契约/后端兼容/降级可观测) ⇒ 必须放行加载。
+
+    ⭐ 批次 7-I 之后"请求路径默认不许加载模型" ⇒ 不放行的话这些用例会
+      停在**闸门**上, 薄壳抛出的错误与"后端缺席"那条长得几乎一样 ——
+      用例红了, 但测的不是它声称的东西。
+      ⇒ 显式打开逃生舱; 闸门自身由 tests/test_model_preload_gate_guard.py 钉住。
+    """
+    from app.utils import embedding_client
+
+    monkeypatch.setattr(embedding_client.settings, "MODEL_LOAD_ON_REQUEST", True)
+
+
 class TestRerankerShimContract:
     """薄壳必须固定下游契约: graph_rag 读的是 relevance_score"""
 

@@ -377,6 +377,15 @@ def e2e_server(tmp_path_factory, fake_llm):
         #     请求路径彻底不碰大模型, 也就没有 GIL 争抢。
         #   守卫: tests/test_model_local_load_guard.py::test_e2e_env_does_not_load_reranker
         "RERANK_ENABLED": "false",
+        # ⭐ 允许"请求路径按需加载" (2026-10-23 批次 7-I):
+        #   加载的唯一合法入口已收敛成"启动期预加载", 而 E2E **显式关掉了预热**
+        #   (VRSTAFF_DISABLE_MODEL_WARMUP=1, 见上) ⇒ 若不放行按需加载,
+        #   E2E 的向量路会**永远**不可用 —— 那不是 E2E 要验的东西, 只是
+        #   把被测环境改成了另一种配置。
+        #   ⇒ 这里显式开逃生舱, 让 E2E 的模型可用性与 7-H 之前**逐字一致**
+        #     (重排仍然不加载 —— 那是 7-H 单独钉的口径)。
+        #   守卫: tests/test_model_preload_gate_guard.py::test_e2e_env_allows_load_on_request
+        "MODEL_LOAD_ON_REQUEST": "true",
         # 可复现凭据 (会话期生成, 见文件头)
         "JWT_SECRET_KEY": E2E_JWT_SECRET,
         "ADMIN_SEED_PASSWORD": E2E_ADMIN_PASSWORD,
