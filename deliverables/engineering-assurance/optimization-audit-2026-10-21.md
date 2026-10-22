@@ -1050,9 +1050,10 @@ B-2 去掉 usage 也失败时仍然永久降级
 | **前端守卫手工变异验红** | 4 条（编号不映射 / hidden 不搬运 / done 不记 run_id / 没数据显示 0%）→ **全部变红**，按字节还原后全量 vitest 恢复绿 |
 | 变异清单锚点自检 | 77 条逐条"正则**唯一命中** + 替换后可编译 + 探针可见 + **非空操作**" → **0 problems** |
 | **前端全量 vitest** | **39 文件 / 368 测试全绿**（基线 367 → +1 = 本轮补的那条 TRANSIENT_RESET 键名守卫） |
-| ruff `app tests scripts` | All checks passed! |
-| **后端全量 pytest** | 见 §13.8 |
-| 变异验证全量复跑 | 见 §13.8 |
+| ruff `app tests scripts` | ⚠️ 初稿写的"All checks passed"当时只对我**列出来的 6 个文件**跑过，**不是全量**；补跑全量后发现**新增守卫文件里有 9 个错**（UP035/UP006/I001/F401），**会直接打断 CI**（CI 的 lint 步骤就是 `ruff check app/ tests/ scripts/`，`.github/workflows/ci.yml:53`）→ 已修（`e4231e0`），复跑 **All checks passed!** |
+| **后端全量 pytest** | 见 §13.9 |
+| 变异验证全量复跑 | 见 §13.9 |
+| 离线 E2E | 见 §13.9 |
 
 ## 13.8 ⭐ 本轮真实踩中：工作区被**外部进程**回退（本轮新发现）
 
@@ -1083,8 +1084,97 @@ B-2 去掉 usage 也失败时仍然永久降级
    若我的提交不含它，pytest 拿到 `.ts` 文件会"报错但被判成守卫能红" = 假绿。
    与其埋一颗定时炸弹，不如先手工验红 + 在清单里写明原因与补登记条件。
 
-## 13.9 变异验证全量复跑结果
+## 13.9 本轮全量实跑结果（隔离 worktree，主工作区不动）
 
-见下方 §13.9 的实跑表（隔离 worktree，主工作区不动）。
+| 档位 | 命令 | 结果 |
+|------|------|------|
+| **变异验证全量复跑** | `python scripts/dev/verify_e2e_catches_regressions.py`（隔离 worktree，72 条行为变异） | **72/72 全部变红 / 0 仍绿 / 0 改坏（假绿）**；结论行「✅ 全部守卫都证明了自己能红」 |
+| **后端全量 pytest** | `pytest tests/` 分 4 组顺序跑（明细见下） | **2632 passed / 5 skipped / 0 failed** |
+| **离线 E2E（常规档）** | `pytest tests_e2e -m "e2e and not fullstack" --offline-llm` | **39 passed**（212.74 s） |
+| **离线 E2E（fullstack 档）** | `pytest tests_e2e -m "e2e and fullstack" --offline-llm` | **7 passed / 1 failed**（144.15 s）—— 失败项是**既有**缺陷，见 §13.10 |
+| **前端全量 vitest** | `vitest run`（⚠️ 在**含另一会话在途改动**的主工作区跑 → 两侧无互相干扰） | **39 文件 / 368 测试全绿** |
+| **ruff** | `ruff check app/ tests/ scripts/`（= CI 那一行） | All checks passed!（修完 9 个错之后） |
+| **tsc** | `tsc --noEmit` | exit 0 |
+
+### 后端全量 pytest 的分组明细
+
+| 组 | 范围 | 结果 | 耗时 |
+|----|------|------|------|
+| g1 | `tests/`（排除 `learn_l1..l5` 与 `evaluation`） | **2311 passed / 5 skipped / 0 failed** | 916.82 s |
+| g2 | `tests/evaluation` | 102 passed | 23.54 s |
+| g3 | `tests/learn_l1` + `tests/learn_l2` | 51 passed | 9.60 s |
+| g4 | `tests/learn_l3` + `l4` + `l5` | 168 passed | 20.11 s |
+| | **合计** | **2632 passed / 5 skipped / 0 failed** | ≈ 16.5 min |
+
+⭐ **数字可对账**：改动前基线 **2590 passed / 5 skipped**；
+本批次新增 5 个后端守卫文件共 **41** 条（§13.5），`tests/test_sources_jump.py`
+把一条断言拆成两条（+1）→ 2590 + 41 + 1 = **2632**。
+实测与推导**完全一致** → 既没有漏跑，也没有多跑。
+
+⚠️ 分 4 组顺序跑是刻意的：Windows 下全量单进程有内存崩溃史（`make test-safe` 的由来），
+分组既能规避它，又能把失败**按组归因**（本轮就靠它把问题锁在 g1 的一个文件里）。
+
+### ⚠️ 首跑 5 条失败：定位为**隔离副本缺 `.env`**，不是产品回归
+
+首跑 g1 报 5 条失败，全在 `tests/test_isolation_guard.py`：
+`test_writing_conversation_does_not_touch_prod_db` / `..._message_...` /
+`test_users_table_also_isolated` / `test_documents_table_also_isolated` /
+`test_under_test_path_is_not_production`。
+
+- **失败形态**：`prod` 与 `tmp` **打印出来是同一个路径**（都在 pytest 临时目录下）。
+- **根因**：`_prod_db_path()`（`backend/tests/test_isolation_guard.py:44`）**只读 `backend/.env` 文件**
+  —— 它刻意**不能**读 `settings.SQLITE_PATH`：守卫生效时那个值已被指向 tmp_path，
+  读了断言就永远成立 = 假绿。隔离副本里没有 `.env` → 落到回落分支③
+  「返回 live settings.SQLITE_PATH」→ **prod 恰好等于 tmp** → 5 条核心防线自证失败。
+- **处置**：在隔离副本补一个**最小** `.env`（只写
+  `SQLITE_PATH=C:/vrstaff-data/sqlite/conversations.db`）→ 同文件 **10 passed**；
+  主工作区（真 `.env`）同文件也是 **10 passed**。
+  ⭐ 补 `.env` 时**只写 `SQLITE_PATH`、不写 `VRSTAFF_DATA_DIR`**：
+  根一旦显式，派生规则会把根当权威、连 conftest 显式给的隔离路径一起覆盖 →
+  E2E 会直接写生产库（这是本项目"分裂脑"的同款陷阱）。
+- ⭐ **本轮的一个提醒**：隔离副本不是"少依赖就能跑"——
+  **凡是从 `.env` 文件读配置的守卫，都要求副本里有等价的 `.env`**。
+  否则它会拿"临时库"当"生产库"来比，5 条防线一起红，而报错完全指不到真因。
+
+### 本轮踩到的三个环境坑（报错全都指错方向）
+
+1. **`Start-Process -ArgumentList` 不给含空格的参数加引号**：
+   `-m "e2e and not fullstack"` 被拆成 4 个参数 → pytest 报
+   `ERROR: file or directory not found: and`（exit 4，3 秒就退）。
+   症状像"用例写错了"，真因在**启动方式**。修法：自己拼 `'"' + expr + '"'`。
+2. **PowerShell 5.1 按 ANSI 读无 BOM 的 `.ps1`**：
+   脚本里的中文注释被按 GBK 解码，可能把语法搞坏，表现为**变量静默变 `$null`**
+   （`Test-Path` 报"参数为 Null"、`-ArgumentList` 报"元素包含 Null 值"）。
+   修法：临时脚本一律**纯 ASCII**。
+3. ⭐ **验证范围要等于宣称范围**：§13.7 那句「ruff app tests scripts → All checks passed」
+   当时只对我**列出来的 6 个文件**跑过，却写成了全量口径；补跑全量才发现 9 个错会**打断 CI**。
+   这与"替身比生产宽容"同族：**验证比宣称窄，比失败更贵**。
+
+## 13.10 本轮新发现（未修，等你定夺）
+
+**摄取 `status=ok` 但图谱抽取零产出**
+（fullstack 档 `test_e2e_fullstack.py::test_ingest_populates_graph_metadata` 变红）
+
+- **现象**：`status=ok`、`chunk_count > 0`，但 `entity_count=0`、`relation_count=0`。
+- **证据**（E2E 子进程日志 `uvicorn_e2e.log`）：
+  `[extractor] 单块抽取失败（跳过）: JSONDecodeError: Expecting value: line 1 column 1 (char 0)`
+  —— 抽取器逐块解析 LLM 返回时 JSON 解析失败，**逐块跳过**（不是整体抛错）。
+- **根因（两处叠加）**：
+  ① `app/ingestion/ingest.py:607` 的 `except Exception` 只在**整块抽取抛异常**时才把
+     `status` 降级为 `partial`；而 `app/ingestion/extractor.py` 逐块 catch 后**跳过该块**
+     → 不抛异常 → `status` 留在 `ok`，计数却是 0。
+     即：**状态字段没有反映"抽取全失败"这件事** —— 对外表现是"摄取成功，但图谱是空的"。
+  ② 本次离线档里，假 LLM 没有"图谱抽取"剧本（`backend/scripts/dev/fake_llm_server.py`
+     的剧本表只有 `IntentResult` 结构化输出与业务工具两类），返回的不是抽取 JSON
+     → 每块都 JSONDecodeError。**即使换真 LLM**，只要某块的返回不是合法 JSON，
+     也会落到同一条"静默跳过"路径。
+- **与本轮改动的关系**：**无关**。本轮只动引用编号 / 来源载荷 / trace 保留期 / 引用指标 / run_id，
+  抽取链路（`app/ingestion/`）一行未动。
+- **建议修法**（等你拍板，本轮**未动代码**）：
+  在 `extract_from_chunks` 里统计**解析失败的块数**，
+  **全部块都失败**时抛异常 → `status` 自然降级为 `partial`
+  （与 `ingest.py` 既有注释里写的语义一致）；部分块失败保持 `ok` + warning。
+  守卫：断言"抽取全失败 ⇒ `status=partial` 且计数字段存在"。
+  ⚠️ 这要改 `ingest.py` 的状态语义，属于**本轮批准范围之外**，所以先记录不实施。
 
 
