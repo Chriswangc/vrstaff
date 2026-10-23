@@ -35,6 +35,7 @@
 ============================================================
 """
 
+import ast
 import os
 import subprocess
 import sys
@@ -153,3 +154,31 @@ def test_healthy_entry_reports_nothing(tmp_path):
     """健康条目 ⇒ **不许**报问题（反向敏感性: 证明判据不是"永远报"）。"""
     problems = vm._registry_problems(_healthy_entry(tmp_path))
     assert problems == [], f"健康条目不该有问题, 却报了: {problems}"
+
+
+def test_registry_is_still_a_literal_list():
+    """清单必须仍是**字面量列表** —— CI 的「报告条数」那一步靠 AST 数它。
+
+    ⭐ 场景（2026-10-23 批次 7-O 实测踩到）：`--only` 子集过滤原先把
+    `BEHAVIOR_MUTATIONS` **重新赋值**成一个 ListComp ⇒ CI 里
+    `print(len(node.value.elts))` 就是 **AttributeError**
+    ⇒ job 红在「报告条数」这一步 ⇒ 真正的变异验证**根本没开始**
+    ⇒ 而且症状（CI 红）完全看不出是"名单被改成 ListComp"造成的。
+    ⇒ 修法: 名单保持字面量列表, 过滤结果另起名字。
+    ⇒ 本条把那个依赖**钉住**: 以后谁再动名单的形态, 这里立刻红。
+    """
+    path = Path(vm.__file__)
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    found: dict[str, int] = {}
+    for node in ast.walk(tree):
+        for tgt in getattr(node, "targets", []):
+            if isinstance(tgt, ast.Name) and tgt.id in {
+                "BEHAVIOR_MUTATIONS",
+                "TEST_MUTATIONS",
+            }:
+                assert isinstance(node.value, ast.List), (
+                    f"{tgt.id} 必须是**字面量列表**, 现在是 {type(node.value).__name__}"
+                    " —— CI 的「报告条数」那一步按 AST 取 .elts"
+                )
+                found[tgt.id] = len(node.value.elts)
+    assert found.get("BEHAVIOR_MUTATIONS", 0) > 0, "没找到行为变异名单"

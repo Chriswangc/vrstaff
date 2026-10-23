@@ -2558,6 +2558,19 @@ def main() -> int:
             r"\1unknown: '',  // 变异: unknown 态没有文案",
             ["tests/virtualOffice.test.tsx"],
         ),
+        # ── 注册表自检器本身(2026-10-23, 批次 7-O) ────────────────────
+        (
+            "注册表自检守卫（清单有问题时不再报 ⇒ 锚点写错又退回静默跳过）",
+            # ⭐ 这条守的是**校验器自己**: 它的判据是"锚点命中 0 次 ⇒ 报出来"。
+            #   把那个 append 去掉, 校验器就会对**任何**坏条目说"没问题"
+            #   ⇒ 本批修的那个坑(锚点写错 ⇒ 静默跳过)原地复活, 而且**没人看得出来**。
+            BACKEND_ROOT / "scripts" / "dev" / "verify_e2e_catches_regressions.py",
+            # ⚠️ 锚点用 `.*` 吃掉整行: 这一行含 f-string 的花括号与 `!r`,
+            #   逐字转义既难读又易错; 而"整行被替换掉"才是我们要的语义。
+            r"^(\s+)problems\.append\(f\"锚点命中 0 次.*\)$",
+            r"\1pass  # 变异: 不再报「锚点命中 0 次」",
+            ["tests/test_mutation_registry_guard.py"],
+        ),
     ]
 
     # ── 只校验清单本身(不跑任何测试): --check-anchors ──────────────
@@ -2587,14 +2600,32 @@ def main() -> int:
     #   没跑的那些守卫本轮**没有被验证**, 说"全部"等于替它们背书。
     _subset_label = ""
     _only_args = [a for a in sys.argv if a.startswith("--only=")]
+    # ⚠️⚠️ 这里**必须用新变量名**, 不许重新赋值 BEHAVIOR_MUTATIONS ——
+    #   CI 的「Report mutation registry size」那一步是**按 AST 数条数**的:
+    #     for t in node.targets: if t.id in {"BEHAVIOR_MUTATIONS", ...}:
+    #         print(len(node.value.elts))
+    #   一旦这个名单被重新赋成 ListComp(子集过滤), `node.value.elts` 就是
+    #   **AttributeError** ⇒ **CI 那一步直接崩** ⇒ 整个 job 红在"报告条数"上,
+    #   真正的变异验证根本没开始(2026-10-23 实测: 同一个坑, TEMP 校验器先崩了一次)。
+    #   ⇒ 名单**保持字面量列表**, 过滤结果放进**另起的名字**。
+    #   ⚠️ 新名字里**必须含 "BEHAVIOR_MUTATIONS"**: 结论段的守卫
+    #     (test_mutation_conclusion_guard.py) 按 for 循环的 iterator 字符串
+    #     **子串**判定作用域("BEHAVIOR_MUTATIONS" in iterator)。
+    _BEHAVIOR_MUTATIONS_SELECTED = BEHAVIOR_MUTATIONS
+    _TEST_MUTATIONS_SELECTED = TEST_MUTATIONS
     if _only_args:
         _needle = _only_args[0].split("=", 1)[1]
-        BEHAVIOR_MUTATIONS = [e for e in BEHAVIOR_MUTATIONS if _needle in e[0]]
-        TEST_MUTATIONS = [e for e in TEST_MUTATIONS if _needle in e[0]]
+        _BEHAVIOR_MUTATIONS_SELECTED = [
+            e for e in _BEHAVIOR_MUTATIONS_SELECTED if _needle in e[0]
+        ]
+        _TEST_MUTATIONS_SELECTED = [
+            e for e in _TEST_MUTATIONS_SELECTED if _needle in e[0]
+        ]
         _subset_label = _needle
         print(
             f"[verify] ⚠️ **子集运行**: 只跑名字含 {_needle!r} 的变异 —— "
-            f"行为变异 {len(BEHAVIOR_MUTATIONS)} 条 / 冗余分析 {len(TEST_MUTATIONS)} 条; "
+            f"行为变异 {len(_BEHAVIOR_MUTATIONS_SELECTED)} 条 / "
+            f"冗余分析 {len(_TEST_MUTATIONS_SELECTED)} 条; "
             "本轮结论**不代表全量**",
             flush=True,
         )
@@ -2764,7 +2795,7 @@ def main() -> int:
     #   没有这层保险时, 一次崩溃就把被变异的源码留在工作区里
     #   (实测踩过: fake_llm_server.py 停留在变异态, 直到人工发现才改回来)。
     try:
-        for name, target, pattern, replacement, tests in BEHAVIOR_MUTATIONS:
+        for name, target, pattern, replacement, tests in _BEHAVIOR_MUTATIONS_SELECTED:
             if not target.exists():
                 # ⚠️ 必须**计入分母**: 目标文件不在 ⇒ 这条行为变异本轮无从施加
                 #   ⇒ 这条性质本轮**没有被验证** ⇒ 结论里不能说"全部"。
@@ -2845,7 +2876,7 @@ def main() -> int:
         #   "已验证 N 条"被**没参与该断言**的条目污染 ⇒ 少报。
         test_anchor_skipped: list[str] = []
         test_tests_skipped: list[str] = []
-        for name, target, pattern, replacement, tests in TEST_MUTATIONS:
+        for name, target, pattern, replacement, tests in _TEST_MUTATIONS_SELECTED:
             # ⚠️⚠️ 措辞里**刻意不含"跳过"二字** —— CI 那道闸门是
             #   `grep -E '^\[verify\] ℹ️ .*跳过'` ⇒ 命中就把 job 弄红。
             #   闸门的语义是「**行为变异**整条没跑 ⇒ 那条性质本轮完全没被验证 ⇒ 该红」。
@@ -2893,7 +2924,7 @@ def main() -> int:
     #   口径注释在 `_render_conclusion` 的 docstring 里（唯一真相源，不两处各写一份）。
     for _line in _render_conclusion(
         ok=ok,
-        total_behavior=len(BEHAVIOR_MUTATIONS),
+        total_behavior=len(_BEHAVIOR_MUTATIONS_SELECTED),
         anchor_skipped=anchor_skipped,
         tests_skipped=tests_skipped,
         target_missing_skipped=target_missing_skipped,
