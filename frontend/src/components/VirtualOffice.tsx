@@ -26,11 +26,34 @@
  */
 
 import { useEffect, useMemo } from 'react'
-import { Empty } from 'antd'
+import { Empty, Button, Tooltip } from 'antd'
+import {
+  CompressOutlined,
+  ExpandOutlined,
+  FullscreenExitOutlined,
+  FullscreenOutlined,
+} from '@ant-design/icons'
 import OfficeScene, { OFFICE_ROW_MODIFIERS } from './OfficeScene'
 import OfficeEmployeeDrawer from './OfficeEmployeeDrawer'
 import { useOfficeStore } from '../stores/office'
+import { useOfficeFullscreen } from '../hooks/useOfficeFullscreen'
 import type { OfficeEmployee } from '../api/office'
+
+/**
+ * ⭐ ISO 时间串 → 本地时钟的 HH:MM:SS。
+ *
+ * 为什么用**绝对时刻**而不是"3 秒前":
+ *   "x 秒前"要每秒重算 ⇒ 得再挂一个计时器 ⇒ 为一行字多一次全树重渲染。
+ *   而绝对时刻是**一次算完就成立**的事实(它不会随时间变),
+ *   下一次轮询带来新的 lastUpdatedAt 时自然更新。
+ */
+function formatClock(iso: string | null): string | null {
+  if (!iso) return null
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return null
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+}
 
 export default function VirtualOffice() {
   const employees = useOfficeStore((s) => s.employees)
@@ -41,16 +64,43 @@ export default function VirtualOffice() {
   const detail = useOfficeStore((s) => s.detail)
   const loadingDetail = useOfficeStore((s) => s.loadingDetail)
   const detailError = useOfficeStore((s) => s.detailError)
+  const lastUpdatedAt = useOfficeStore((s) => s.lastUpdatedAt)
   const loadOverview = useOfficeStore((s) => s.loadOverview)
   const selectEmployee = useOfficeStore((s) => s.selectEmployee)
   const startPolling = useOfficeStore((s) => s.startPolling)
   const stopPolling = useOfficeStore((s) => s.stopPolling)
 
+  // ⭐⭐ 两层全屏(沉浸层 / 系统全屏层)。见 hooks/useOfficeFullscreen.ts 的文件头。
+  //   escapeBlocked: 抽屉开着时**让给抽屉** ESC ——
+  //   否则按一次 ESC 既关抽屉又退出沉浸, 而用户只想关抽屉。
+  const {
+    immersive,
+    nativeFullscreen,
+    nativeSupported,
+    nativeError,
+    containerRef,
+    toggleImmersive,
+    toggleNativeFullscreen,
+  } = useOfficeFullscreen({ escapeBlocked: selectedEmployeeId !== null })
+
   // ⭐ 轮询生命周期: 挂载开始, 卸载停止。
   //   startPolling 内部幂等, 所以 StrictMode 的双挂载不会堆出两个定时器。
   useEffect(() => {
+    // ⚠️ 看不见就别轮询 —— 10s 一次的请求在后台标签页里没人看, 却照发不误。
+    if (document.hidden) return
     startPolling()
     return () => stopPolling()
+  }, [startPolling, stopPolling])
+
+  // ⭐ 页面可见性变化: 隐藏时停轮询, 回来时重新开始(并立刻拉一次 ——
+  //   用户切回来的那一刻看到的必须是**现在**的状态, 不是 9 秒前的)。
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.hidden) stopPolling()
+      else startPolling()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => document.removeEventListener('visibilitychange', onVisibility)
   }, [startPolling, stopPolling])
 
   // employee_id -> 展示名, 供抽屉把转交目标 id 解析成名字。
@@ -70,6 +120,10 @@ export default function VirtualOffice() {
     }),
     [employees],
   )
+
+  // ⭐ 公告板上的"最近更新"时刻。拿不到就是 null ⇒ **不显示这一项**
+  //   (显示成"最近更新 --:--:--"等于凭空造了一个时刻)。
+  const updatedAt = useMemo(() => formatClock(lastUpdatedAt), [lastUpdatedAt])
 
   // ⭐ 概览失败 → 显式错误态。**不渲染"全员空闲"**。
   if (error && employees.length === 0) {
@@ -144,19 +198,74 @@ export default function VirtualOffice() {
   }
 
   return (
-    <div className="office-page">
+    <div
+      className={immersive ? 'office-page office-page-immersive' : 'office-page'}
+      ref={containerRef}
+      data-testid="office-page"
+    >
       <div className="office-header">
-        <div>
+        {/* ⭐ 标题块**单独一层**: 沉浸态下只隐它 ——
+            降级横幅与全屏按钮必须留着:
+            横幅是"未知≠空闲"这个语义的载体(隐掉它 = 把一次判据不可信
+            说成"一切正常"), 按钮是"怎么出去"的唯一入口。 */}
+        <div className="office-header-titles">
           <h1 className="office-title">虚拟办公室</h1>
-          <div className="office-subtitle">实时态势 · 每 10 秒刷新一次</div>
+          <div className="office-subtitle">实时态势 · 每 10 秒自动刷新</div>
         </div>
-        {/* ⭐ degraded 显式摆出来 —— 判据不可信时不能装作一切正常 */}
-        {degraded && (
-          <span className="office-degraded-banner" data-testid="office-degraded">
-            状态数据不完整 —— 当前显示的是"状态未知"，不是"空闲"
-          </span>
-        )}
+        <div className="office-header-right">
+          {/* ⭐ degraded 显式摆出来 —— 判据不可信时不能装作一切正常 */}
+          {degraded && (
+            <span className="office-degraded-banner" data-testid="office-degraded">
+              状态数据不完整 —— 当前显示的是"状态未知"，不是"空闲"
+            </span>
+          )}
+          <div className="office-view-controls">
+            <Tooltip
+              title={immersive ? '退出沉浸（Esc）' : '沉浸模式：藏起侧栏与顶栏（F）'}
+            >
+              <Button
+                size="small"
+                data-testid="office-immersive-toggle"
+                icon={immersive ? <CompressOutlined /> : <ExpandOutlined />}
+                onClick={toggleImmersive}
+              >
+                {immersive ? '退出沉浸' : '沉浸'}
+              </Button>
+            </Tooltip>
+            {/* ⭐ 环境不支持原生全屏就**不显示**这个按钮 ——
+                显示一个点了必然失败的按钮, 比没有这个按钮更差。 */}
+            {nativeSupported && (
+              <Tooltip
+                title={
+                  nativeFullscreen
+                    ? '退出系统全屏（Esc）'
+                    : '系统全屏：连浏览器边框一起铺满'
+                }
+              >
+                <Button
+                  size="small"
+                  data-testid="office-native-fullscreen"
+                  icon={
+                    nativeFullscreen ? <FullscreenExitOutlined /> : <FullscreenOutlined />
+                  }
+                  onClick={() => {
+                    void toggleNativeFullscreen()
+                  }}
+                >
+                  {nativeFullscreen ? '退出全屏' : '系统全屏'}
+                </Button>
+              </Tooltip>
+            )}
+          </div>
+        </div>
       </div>
+
+      {/* ⭐ 原生全屏被拒(常见于 iframe)时**说清楚**, 不静默失败 */}
+      {nativeError && (
+        <div className="office-fullscreen-error" role="status">
+          {nativeError}
+        </div>
+      )}
 
       {/* ⭐ 公告板: 全局汇总。真实 HTML 文本(可选中/可读屏), 不用 antd Tag。 */}
       <div className="office-hud" data-testid="office-hud">
@@ -181,6 +290,29 @@ export default function VirtualOffice() {
         <span className="office-hud-item office-hud-item-queued">
           <span className="office-hud-value">{counts.queued}</span> 人排队
         </span>
+        {/* ⭐ "最近更新"是**真实时刻**: 它让"实时"这个词有据可查 ——
+            之前副标题只说"每 10 秒刷新一次", 那是**节奏**不是**事实**;
+            用户看不到的 10 秒里数据陈旧了, 界面却一声不响。 */}
+        {updatedAt && (
+          <>
+            <span className="office-hud-sep" aria-hidden="true">
+              ·
+            </span>
+            <span className="office-hud-item office-hud-item-updated">
+              最近更新 {updatedAt}
+            </span>
+          </>
+        )}
+        {/* ⭐ 沉浸态的操作提示。**必须显眼**: 沉浸态把侧栏与顶栏都藏了,
+            用户的第一反应是"我怎么出去"。 */}
+        {immersive && (
+          <>
+            <span className="office-hud-sep" aria-hidden="true">
+              ·
+            </span>
+            <span className="office-hud-item office-hud-hint">Esc 退出沉浸 · F 切换</span>
+          </>
+        )}
       </div>
 
       {/* ⭐ 卡序 = employee_id 字典序(与名册一致)。工位是固定座位,

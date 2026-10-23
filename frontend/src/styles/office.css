@@ -58,6 +58,35 @@
   color: var(--text-tertiary);
 }
 
+/* ---------- 头部右侧: 降级横幅 + 全屏控件 ---------- */
+/* ⭐ 标题与右侧各占一层, 是为了"沉浸态只隐标题"这件事**只改一个选择器** ——
+   降级横幅与控件都必须留在屏上(横幅是语义载体, 控件是出口)。 */
+.office-header-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.office-view-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+}
+
+/* 原生全屏被拒(常见于 iframe 未给 allow="fullscreen")时的提示:
+   **说清楚**, 不静默失败 —— 静默失败会让人以为按钮坏了。 */
+.office-fullscreen-error {
+  margin-bottom: var(--space-3);
+  padding: 4px 10px;
+  font-size: var(--text-xs);
+  color: var(--warning);
+  border: 1px solid var(--warning);
+  border-radius: var(--radius-sm);
+}
+
 /* ⭐ 判据不可信时的显式横幅。
    为什么不做成错误态(红): 它不是"某个人出了问题", 是"我们拿不到全局数据" ——
    用中性色 + 一句说明, 语气才准确。 */
@@ -112,6 +141,14 @@
 
 .office-hud-item-queued .office-hud-value {
   color: var(--text-secondary);
+}
+
+/* "最近更新"与操作提示: 比三个计数**弱一档** ——
+   它们是**元信息**(这屏数据什么时候的 / 怎么退出), 不是态势本身。 */
+.office-hud-item-updated,
+.office-hud-hint {
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
 }
 
 /* ---------- 场景外壳 ---------- */
@@ -545,6 +582,78 @@
   gap: var(--space-1);
   font-size: var(--text-sm);
   color: var(--text-secondary);
+}
+
+/* ============================================================
+   沉浸层与系统全屏层
+   ------------------------------------------------------------
+   ⭐⭐ 两层全屏共用**同一套布局规则**(:fullscreen 与 .office-page-immersive
+      并列写在一起): 系统全屏只是把**同一个元素**交给浏览器的 top layer,
+      布局本身不该有两份 —— 两份必然漂移(改一处忘另一处, 两边就不一样了)。
+
+   ⭐⭐⭐ 为什么**不**用 `position: fixed` 浮层做沉浸:
+      App.tsx 的 Content 带 `.view-enter`, 它的入场动画写的是
+      `animation: view-enter ... both` —— **`both` 意味着动画结束后仍保留**
+      `transform: translateY(0)`。非 none 的 transform 会给 position:fixed
+      的后代**造出包含块** ⇒ 浮层只会相对内容区铺, 铺不满视口(2026-10-23 实测)。
+      ⇒ 改走"**把外壳藏起来**"的路子: 让内容区自己变大,
+      不跟那个 transform 较劲(硬刚的话得改 App.tsx 的入场动画, 代价更大)。
+   ============================================================ */
+
+/* 藏外壳: 侧栏与顶栏都退场, 内容区因此占满整个窗口 */
+body.office-immersive .shell-sider,
+body.office-immersive .shell-topbar {
+  display: none;
+}
+
+/* 沉浸层 = 铺满 + 竖向流(标题隐掉, 场景吃满剩余高度) */
+.office-page-immersive,
+.office-page:fullscreen {
+  max-width: none;
+  width: 100%;
+  height: 100%;
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg-app);
+}
+
+/* ⭐ 只隐**标题**: 降级横幅与全屏控件必须留着 ——
+   横幅是"未知≠空闲"的语义载体, 控件是"怎么出去"的唯一入口。 */
+.office-page-immersive .office-header-titles,
+.office-page:fullscreen .office-header-titles {
+  display: none;
+}
+
+/* 场景吃掉剩余高度; 内容超高时**由场景自己滚**, 不给页面留滚动条 */
+.office-page-immersive .office-scene,
+.office-page:fullscreen .office-scene {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+
+.office-page-immersive .office-room,
+.office-page:fullscreen .office-room {
+  /* ⭐ `flex: 1 0 auto`: 空间有富余时房间**长高**(地板随之长高,
+     工位仍坐在地板下沿); 空间不够时**不压缩** ——
+     写成 `flex: 1` 会让短屏上工位被房间的 overflow:hidden **裁掉**,
+     那样等于"看不见几个人"还不报错。 */
+  flex: 1 0 auto;
+  width: 100%;
+  max-width: var(--content-max-width);
+  margin: 0 auto;
+}
+
+/* 全屏时的工位区比常规版式**宽一档**。
+   ⚠️ 不再往大调: 3 排 × 9 个工位吃的是**竖向**预算,
+   桌子放大 = 画面变高 = 1080p 上开始出现滚动条(那就不是"铺满"而是"撑破")。 */
+.office-page-immersive .office-desks,
+.office-page:fullscreen .office-desks {
+  width: min(100%, 880px);
 }
 
 /* ============================================================
