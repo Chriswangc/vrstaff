@@ -102,7 +102,10 @@ def _run(pytest_args: list[str]) -> tuple[bool, str, bool]:
     )
     if not ran:
         return False, f"[未真正执行测试] {out[-400:]}", False
-    return proc.returncode != 0, out[-800:], True
+    # ⭐⭐ 2026-10-23 实测: "变异把文件改坏了"必须在**完整**输出上判定,
+    #   判定结论再**前缀**到返回窗口上(见 _window_with_broken_flag 的说明)。
+    #   只看尾部窗口 ⇒ 标记词落在窗口外时会被读成"✅ 变异后变红" = **假红**。
+    return proc.returncode != 0, _window_with_broken_flag(out), True
 
 
 def _run_vitest(test_file: str) -> tuple[bool, str, bool]:
@@ -115,6 +118,16 @@ def _run_vitest(test_file: str) -> tuple[bool, str, bool]:
 
     ⚠️ 判据与 _run 同款: 返回码非 0 可能只是"没跑到测试"(路径写错 /
        收集期失败)。那种情况**不算**"守卫抓到了变异" —— 否则就是假绿。
+
+    ⚠️⚠️⚠️ 2026-10-23 实测到的一个**假红**(本函数是它的现场):
+       前端那条变异(办公室徽标)的替换串用了 **Python 风格的 `#` 注释** ⇒
+       在 TypeScript 里是语法错误 ⇒ esbuild 转译失败 ⇒ vitest 收集到
+       **0 个用例** ⇒ 返回码非 0 ⇒ 若只看返回码, 会被记成
+       "✅ 变异后变红" —— 而守卫**一句断言都没执行**。
+       ⭐ 根因有二, 都已修:
+         ① 替换串必须**是该语言的合法语法**(TS 用 `//`, 不是 `#`);
+         ② "变异把文件改坏了"必须在**完整**输出上判定(见 _BROKEN_SENTINEL),
+            否则标记词("Transform failed")落在尾部窗口外时判定失明。
     """
     frontend = BACKEND_ROOT.parent / "frontend"
     env = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST")}
@@ -136,7 +149,8 @@ def _run_vitest(test_file: str) -> tuple[bool, str, bool]:
     )
     if not ran:
         return False, f"[未真正执行测试] {out[-400:]}", False
-    return proc.returncode != 0, out[-800:], True
+    # ⭐⭐ 与 _run 同款: 在**完整**输出上判"变异把文件改坏了", 结论前缀到窗口上。
+    return proc.returncode != 0, _window_with_broken_flag(out), True
 
 
 def _run_tests(tests: list[str]) -> tuple[bool, str, bool]:
@@ -189,6 +203,11 @@ def _run_tests(tests: list[str]) -> tuple[bool, str, bool]:
 #:   但会让人以为自己的新守卫证明不了自己)。
 #:   真 traceback 里异常类名后面一定跟着 ":"(如 "ModuleNotFoundError: No
 #:   module named 'x'"), 断言文案里则是句子里提到它 —— 用这个差别区分。
+#: ⭐ 哨兵（2026-10-23 加）: 跑器手里有**完整**输出 ⇒ 它在完整输出上判出
+#:   "变异把文件改坏了", 再把这个结论**前缀**到返回窗口上 ⇒ 调用方在窗口上
+#:   也能判出来（否则标记词落在尾部窗口外时 ⇒ 假红, 见 _run_vitest 的说明）。
+_BROKEN_SENTINEL = "[变异把文件改坏了]"
+
 _BROKEN_MUTATION_MARKERS = (
     "error during collection",
     "INTERNALERROR",
@@ -196,6 +215,14 @@ _BROKEN_MUTATION_MARKERS = (
     #   "Transform failed", 而守卫**根本没跑** —— 与 (b) 同类的假绿。
     "Failed to load",
     "Transform failed",
+    # ⭐⭐ 跑器判定出来的**哨兵**（2026-10-23 加）: 跑器手里有**完整**输出,
+    #   它在完整输出上判出"变异把文件改坏了", 再把这个结论**前缀**到返回窗口上
+    #   ⇒ 调用方在窗口上也能判出来。
+    #   ⚠️ 为什么需要它: 原来只在**尾部 800 字符**上判定, 而标记词
+    #     ("Transform failed") 常常落在窗口**之外** ⇒ 判定为 False ⇒
+    #     一条"文件被改坏、守卫一句断言都没执行"的变异被记成
+    #     "✅ 变异后变红" = **假红**(实测踩到, 见 _run_vitest 的说明)。
+    _BROKEN_SENTINEL,
 )
 
 #: 异常类名标记 —— 必须**紧跟冒号**才算"变异把文件改坏了"
@@ -213,6 +240,28 @@ def _is_broken_mutation(out: str) -> bool:
     if any(marker in out for marker in _BROKEN_MUTATION_MARKERS):
         return True
     return any(f"{marker}:" in out for marker in _EXCEPTION_MARKERS)
+
+
+def _window_with_broken_flag(out: str, width: int = 1200) -> str:
+    """给调用方看的输出窗口; 若**完整**输出里出现"变异把文件改坏了"的标记,
+    就在窗口前**加上哨兵前缀**。
+
+    ⭐⭐ 为什么要这么绕(2026-10-23 实测踩到的**假红**):
+      跑器返回给调用方的只有**尾部窗口**(原来 800 字符), 而调用方正是用
+      这个窗口判"变异把文件改坏了"。⇒ 标记词("Transform failed")落在
+      窗口**之外**时判定为 False ⇒ 一条"文件被改坏、守卫一句断言都没执行"
+      的变异被记成 "✅ 变异后变红" ⇒ **假红**(守卫其实什么也没证明)。
+
+      ⇒ 修法: 判定放在**跑器**里做(那时完整输出还在手上), 再把结论
+        **前缀**到窗口上 ⇒ 调用方在窗口上也能判出来。
+
+    ⚠️ 这条是**纯函数** ⇒ 可以被守卫直接断言(见
+      backend/tests/test_mutation_broken_detection_guard.py)。
+    """
+    window = out[-width:]
+    if _is_broken_mutation(out):
+        window = _BROKEN_SENTINEL + " " + window
+    return window
 
 
 #: ⭐ 本次运行**实际变异过**的文件 → 当时写下的**变异态字节**。
@@ -1428,7 +1477,11 @@ def main() -> int:
             #   是一条独立于"状态怎么算"的判断, 它自己得有人守。
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeDeskCard.tsx",
             r"^(\s+)const showPendingBadge = employee\.waiting_approval_count > 0 && !isPending$",
-            r"\1const showPendingBadge = false  # 变异: 等审批徽标被吞掉",
+            # ⚠️⚠️ 注释必须是 **TypeScript 的 `//`**, 不能用 Python 的 `#` ——
+            #   `#` 在 TS 里是私有字段标记 ⇒ 整行变语法错误 ⇒ esbuild 转译失败
+            #   ⇒ vitest 收集到 0 个用例 ⇒ **守卫一句断言都没执行**,
+            #     而返回码非 0 会被读成"守卫抓到了变异" = **假红**(2026-10-23 实踩)。
+            r"\1const showPendingBadge = false  // 变异: 等审批徽标被吞掉",
             ["tests/virtualOffice.test.tsx"],
         ),
         (
@@ -2084,6 +2137,18 @@ def main() -> int:
             r"def _run_turn(self, emp_id: str, question: str, context_text: str, "
             r"action_ctx) -> str:",
             ["tests/agents/test_tool_loop_degradation_visibility_guard.py"],
+        ),
+        (
+            "变异「改坏了」判定守卫（窗口不再带哨兵 ⇒ 假红复活）",
+            # 后果: 标记词("Transform failed")落在尾部窗口**之外**时判定失明 ⇒
+            #   一条"文件被改坏、守卫**一句断言都没执行**"的变异被记成
+            #   "✅ 变异后变红" = **假红** ⇒ 那条守卫其实什么也没证明,
+            #   而整轮结论却写着"全部守卫都证明了自己能红"(实测踩到:
+            #   前端那条替换串用了 Python 风格的 `#` 注释 ⇒ TS 语法错误)。
+            BACKEND_ROOT / "scripts" / "dev" / "verify_e2e_catches_regressions.py",
+            r"^([ \t]+)if _is_broken_mutation\(out\):$",
+            r"\1if False:  # 变异: 窗口不再带哨兵",
+            ["tests/test_mutation_broken_detection_guard.py"],
         ),
         # ── 脚本编码（.ps1 的 UTF-8 BOM）: 2026-10-23 ─────────────────
         (
