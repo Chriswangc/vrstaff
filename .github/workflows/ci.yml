@@ -282,15 +282,33 @@ jobs:
       #     · 部分覆盖(该变异确实变红, 但它列的另一些守卫没跑)
       #   ⇒ 脚本侧已把这两类文案改成**不含"跳过"二字**(措辞: "本项未做" / "其中 N 条只跑了部分用例"),
       #     于是本 grep 只会命中**行为作用域**的跳过行 ⇒ 语义与机械效果一致。
-      #   ⇒ 复核方式: AST 渲染脚本里全部 print 首参, 逐条套本模式, 按作用域分类
-      #     (变量路径 + 循环归属两条路径交叉印证)。当前 HEAD: 命中 8 行, **全部**是行为作用域。
-      #   ⚠️ 若将来给**冗余/部分覆盖**文案加回"跳过"二字 ⇒ 本闸门会误红(届时这行注释也要改)。
+      #   ⇒ 复核方式已**常驻化**(2026-10-23, 办公室会话 ⑥ 落地):
+      #     `backend/tests/test_mutation_conclusion_guard.py::test_gate_hit_count_is_derived_not_hardcoded`
+      #     用 AST 渲染脚本里**全部**输出行(print / lines.append / lines.extend 三种形态),
+      #     逐条套本模式, 按**引用的变量名 + 循环归属**分类, 并断言:
+      #       · 闸门命中的每一行**都**是行为作用域（不许误红）
+      #       · 行为作用域的每一行跳过**都**被命中（不许漏抓）
+      #     ⇒ 命中行数**由代码算出**(守卫会打印 "[guard] CI 闸门命中行数 = N"),
+      #       本注释**不再写死那个数字** —— 写死的数字会自我强化:
+      #       没人验过它, 却成了下一个人拿它当依据的东西。
+      #     运行时: 下面这一步会打印 "闸门命中行数 = N"(0 = 无跳过)。
+      #   ⚠️ 若将来给**冗余/部分覆盖**文案加回"跳过"二字 ⇒ 本闸门会误红;
+      #     守卫也会**先红**(test_redundancy_lines_never_say_skip) ⇒ 不会悄悄误红。
       - name: Fail if any mutation was skipped
         working-directory: backend
         run: |
-          if grep -qE '^\[verify\] ℹ️ .*跳过' verify_mutation.log; then
+          # ⭐ 模式**只定义一次**, 下面两处引用同一份 ⇒ 两处不会各自漂移
+          #   (守卫会断言 ci.yml 里只存在**一种**写法)。
+          PATTERN='^\[verify\] ℹ️ .*跳过'
+          # ⚠️ `|| true`: `grep -c` 无匹配时**打印 0 并以 1 退出** ⇒ 在 `bash -e` 下会中断这一步。
+          # ⚠️ `-a`(按文本处理): 日志里有中文 ⇒ 在 C locale 下 grep 会判定"二进制"
+          #   ⇒ 只打印 "Binary file matches" 而**不列出命中行**(这一步的原意就是逐条列出)。
+          hits=$(grep -acE "${PATTERN}" verify_mutation.log 2>/dev/null || true)
+          hits=${hits:-0}
+          echo "闸门命中行数 = ${hits}（0 = 注册表条目全部真实执行, 无跳过）"
+          if [ "${hits}" -gt 0 ]; then
             echo "::error::变异清单有条目被跳过 ⇒ 对应性质本轮未被验证(覆盖率不是 100%)"
-            grep -E '^\[verify\] ℹ️ .*跳过' verify_mutation.log
+            grep -aE "${PATTERN}" verify_mutation.log
             exit 1
           fi
           echo "OK: 注册表条目全部真实执行(无跳过)"
