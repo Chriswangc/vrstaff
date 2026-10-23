@@ -9,6 +9,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 批次 7-J：虚拟办公室 —— 全局态势页（2026-10-23）
+
+一屏展示全部 6 位虚拟员工：工位卡阵 + **卡片级**状态动效，点卡片从右侧抽屉看该员工的详细工作状态。
+与员工名册**互补**（名册回答"有谁"，办公室回答"此刻"）。视图注册只改 `frontend/src/views.ts`（唯一真相源）。
+
+- 后端 `app/tasks/office.py`：纯函数推导层（不碰 DB、不调 LLM，与 `handoff.py`/`escalation.py` 同款分层），
+  四态 `running` / `awaiting_approval` / `queued` / `idle`，外加 **`unknown`**。
+  - ⭐ **`unknown` 必须存在**：让"算出来是空闲"与"算不出来"**可区分**。降级（DB 查不到）时
+    全员 `unknown` + 顶层 `degraded=true`，**绝不**显示成"全员空闲"（守卫 `tests/test_office_endpoint.py`）。
+  - ⭐ **`waiting_approval_count` 独立于主状态**：一个员工可能同时"在执行"且"有活卡在审批闸上"，
+    合成一个必然丢一件信息 —— 主状态回答"在不在动"，独立计数回答"有没有卡住"。
+  - 四态分组是状态机之外的**第二份状态名单** → 锚点一致性守卫（分组与终态的并集 == 全部 TaskStatus）；
+    状态机新增状态而忘了归类，守卫当场变红，而不是等到界面上有人显示成"空闲"。
+- 端点 `GET /api/office` 与 `GET /api/office/{employee_id}`（权限 `task:read`）：**零 schema 变更**，
+  全靠 repo 视图函数 JOIN / 聚合派生（不建表不加列不加索引）。
+- 前端：`api/office.ts` + `stores/office.ts`（10s 轮询：单一计时器 + 丢弃过期响应 +
+  概览/详情**各自独立序号**，共用序号会让轮询把在飞的详情请求判成过期）
+  + `VirtualOffice` / `OfficeDeskCard` / `OfficeEmployeeDrawer` + `styles/office.css`。
+- ⚠️ **工位顺序 = `employee_id` 字典序，前端故意不重排**：工位是固定座位，人不该因为忙就换位置
+  （位置跳变会让"盯着某个人看"失效）。
+- ⚠️ 办公室**不请求** `/api/employees`（避免同一端点被两处轮询），也**不假装实时**：
+  in-flight 的工具调用根本不落库（`actions/bus.py` 只在执行完成后 `_record()`），
+  能给的只有"已持久化的事实"。
+- 守卫：后端 52 条 + 前端 23 条；变异清单登记 5 条办公室变异，实跑确认全部能红。
+
 ### 批次 7-G：state 键通用守卫 + 健康语义说真话（2026-10-22）
 
 审计来源：`deliverables/engineering-assurance/optimization-audit-2026-10-21.md`（§18 有完整实施记录与实跑数据）。

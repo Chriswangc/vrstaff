@@ -205,6 +205,27 @@ cd backend && python scripts/download_models.py
   - **根一旦显式设置就是整棵树的权威**（6 个路径全部重算）——否则"只改一半"就是**分裂脑**：
     容器写新盘、后端读旧盘，数据看似导入了、检索却恒空，且**没有任何报错**；
   - 根用默认值时，各字段保持"谁被显式设置谁赢"（`.env` 钉的路径照旧生效，**默认行为零变化**）。
+  - ⭐ **测试/E2E 进程里别乱设根**：`VRSTAFF_DATA_DIR` 一旦显式，派生规则会**连显式给的
+    `SQLITE_PATH` / `UPLOAD_DIR` / `CHECKPOINT_DB_PATH` / `BM25_INDEX_PATH` 一起覆盖** ——
+    E2E 的数据隔离四件套（`tests_e2e/conftest.py` 显式注入的临时路径）会被废掉 → **直写生产库**。
+    代价是 `MODELS_DIR` / `WORKSPACE_DIR` 会落到默认根 `D:/vrstaff-data`（D 盘不可访问），
+    所以这两个要**单独显式**钉到可用的盘。
+    ⚠️ **口径已被 2026-10-23 批次 7-I 改写**（见 §25）：E2E 现在**必须**显式设根 ——
+    `tests_e2e/conftest.py` 把**根与 4 条子路径一起**指向同一个临时目录，派生重算后仍落在临时目录；
+    只注入子路径反而会被根逐条覆盖。上面那句"E2E 四件套会被废掉"描述的是 7-I 之前那套
+    "只注入子路径"的隔离；**单测至今仍是那套**（`tests/conftest.py` 只注入 `SQLITE_PATH` /
+    `UPLOAD_DIR`、**不设根**，兜底靠 `_apply_isolation()` 直接改属性）。
+  - ⚠️ **隔离副本（worktree）必须有等价的 `backend/.env`**：`tests/test_isolation_guard.py`
+    的 `_prod_db_path()` **只读 `.env` 文件**（刻意**不**读 `settings.SQLITE_PATH` ——
+    守卫生效时那个值已被指向 tmp_path，读了断言就永远成立 = 假绿）。
+    副本没有 `.env` → 落到回落分支「返回 live settings.SQLITE_PATH」→ **prod 恰好等于 tmp**
+    → 5 条核心防线一起红，而报错完全指不到真因（2026-10-22 实测）。
+    补 `.env` 时**只写 `SQLITE_PATH`**（别写根，理由同上一条）。
+    ⚠️ 2026-10-23 修正：`_prod_db_path()` 现在**先看根再看 `SQLITE_PATH`**
+    （`tests/test_isolation_guard.py:71-79`）⇒ 补 `.env` 时**写根**（`VRSTAFF_DATA_DIR`）
+    最省事（一条覆盖 6 条派生路径）；只写 `SQLITE_PATH` 也行 —— 但那样其余 5 条会落回
+    默认根 `D:/vrstaff-data`（本机 D: 不可访问），必须再单独钉 `MODELS_DIR` / `WORKSPACE_DIR`。
+    且**只写必要字段**（别把密钥复制进副本）。
 - ⚠️ **`docker compose down -v` 之后必须修 etcd 卷属主**：named volume 新建时是 `root:root 755`，
   而 Milvus 以 uid=999 运行 → `InitEtcdServer` 失败 → `GetEtcdClient()` 解引用 nil →
   `panic: SIGSEGV` → **同样 `ExitCode=0` → 同样无限重启循环**（"换了存储层但忘了 chown"会伪装成
@@ -1474,6 +1495,92 @@ WeKnora 8s、Neo4j 大盘 10s、模型加载 120s、扩展源 30s **早就有预
   工单号（`state["entities"]` 是**原始**实体），派单记录带上它们 ⇒ 同一问题不必被
   分类两次（至少证据还在）。
 
+### 27. ⭐ 状态字段不许撒谎 + 验证工具不许摧毁并发编辑（2026-10-22 实测并修复）
+
+> ⚠️ 编号说明：这两条原为 §25/§26（批次 7-C），因 §25/§26 已被批次 7-I 占用
+> （模型预加载 / 派单上下文），顺延为 §27/§28 —— **正文是 2026-10-22 的原文，未改**。
+
+**① 降级必须体现在状态字段里**
+
+`status=ok` 必须意味着"该做的都做成了"。抽取全失败却仍写 `status=ok` +
+`entity_count=0` → 对外表现是"摄取成功，但图谱是空的"，且**没有任何地方**说这是降级。
+
+- 根因形态：`extractor.extract_from_chunk` 单块失败"跳过"是**对的设计**，
+  但**每一块都失败**时，"全部跳过"与"文档确实没有实体"结果完全一样（都 0/0），
+  而 `ingest.py` 只在**整块抽取抛异常**时才降级为 `partial` → 那个分支永远不触发。
+- 修法：`extract_from_chunks` 在**全部块都失败**时抛 `ExtractionFailed`
+  → 下游**已有的**降级路径接管（`status=partial` + 降级日志，向量仍写入 = 合法降级）。
+  部分块失败**不抛**（其余块的产出仍然有效），只记汇总 warning。
+  ⚠️ `extract_from_chunk` 的公共契约（失败返回空结构、不抛）**不许动**（有既有测试依赖）——
+  需要"成功与否"信号时走内部的 `_extract_one`。
+- 守卫：`tests/test_extraction_failure_status_guard.py`（11 条）。
+
+**② 验证工具的兜底还原只认"自己的残留"**
+
+`scripts/dev/verify_e2e_catches_regressions.py` 的兜底还原曾把
+**别人在我运行期间写的改动**按启动快照覆盖掉 —— 而启动快照恰好 == HEAD，
+于是 `git status` 干净、`git diff` 为空 → **零信号**（实测：另一会话 5 个在途文件被抹）。
+
+- 现在的判据（`_restore_leftover_mutations`）：
+  当前字节 == 我写下的变异态 ⇒ 是我的残留 ⇒ 还原；
+  当前字节 == pristine ⇒ 本来就没脏；
+  **两边都不等 ⇒ 有人改过 ⇒ 只报告，绝不写回**。
+  为此 `_mutate` 会登记 `MUTATED_SNAPSHOTS`（变异态字节）——
+  没有这张表就分不清"我的残留"与"别人的改动"。
+- ⭐ 那行 `⚠️ 以下文件未还原, 正在恢复` 曾经是**事故报告**而不是警告 ——
+  它点名的文件恰恰是"别人的在途改动"。现在它只列**我的**残留；
+  别人的改动走新的 `ℹ️ 以下文件在运行期间被改过（不是我改的, 不动它们）`。
+- 守卫：`tests/test_mutation_script_restore_scope_guard.py`（5 条）。
+- ⭐ 推论：**会临时改写文件的工具一律在隔离 worktree 里跑**
+  （`git worktree add --detach`），主工作区一行都不碰 ——
+  这不只是"别互相污染"，是**别互相摧毁**。
+
+**③ 假 LLM 的剧本要覆盖 E2E 依赖的每条链路，且特征串取自产品常量**
+
+假 LLM 原来只按**工具名**匹配剧本，而图谱抽取是**无 tools 的普通 invoke**
+→ 永远命中不上 → 回纯文本 → 每块都 JSON 解析失败 → 抽取零产出。
+症状极像"产品抽取坏了"，真相在测试基础设施里（与"工具名拼错 → 风险闸失效"同族）。
+
+- 现在按 **system 提示词**匹配（`ScriptedTextReply`），阻塞与流式两条路径都接上。
+- ⭐ 特征串**必须取自产品常量**（`EXTRACT_SYSTEM_PROMPT` 首行），手抄会静默失配：
+  产品提示词一改 → 假 LLM 匹配不上 → 症状又变成"产品坏了"。
+  守卫断言的是"**等于**产品首行"而不是"是子串" —— 只验子串的话，
+  手抄一个前缀照样通过（实测变异验红时就是这么漏的）。
+- ⭐ 只修产品不修假 LLM 会让 fullstack 档"变绿"却**变成橡皮章**：
+  那条用例的断言是 `if status == "ok": 要求计数 > 0`，
+  status 变 partial 就跳过断言 → 图谱写入路径反而没人验了。
+
+### 28. ⭐ 跨进程读写文件，路径必须由**被测那一侧**产出（2026-10-22 实测并修复）
+
+**E2E 是两个进程，两套环境。**
+
+- 被测进程（uvicorn 子进程）：env 由 `backend/tests_e2e/conftest.py` 注入，
+  数据路径全部指向 pytest 临时目录。
+- 测试进程（pytest 本体）：env 来自 `backend/.env` 与调用方环境变量，
+  **同样的字段解析出的是另一个位置**（很可能是**生产**）。
+
+⇒ **凡是"读写被测进程写出的文件"，路径必须由被测侧显式产出**，
+不许在测试进程里用自己进程的 `settings.*` 推断。
+
+- **踩过的两个实例（同一个文件里两次）**：
+  ① SQLite：用例用 `settings.SQLITE_PATH` 改库 → 改的是**生产库**
+     （`tests_e2e/test_e2e_fullstack.py:421-429` 留了当时的注释）；
+  ② BM25：用例用 `settings.BM25_INDEX_PATH` 读索引 → 读到**生产索引**
+     （断言照样过 = **假绿**，还碰了生产数据），两条路径不一致时直接
+     `FileNotFoundError`。
+  ⭐ 两次长得不一样、看着不像同一类问题 —— 所以**修完一个实例要问
+  "还有哪些实例"**，而不是"这个改好了"。
+- **修法**：`tests_e2e/conftest.py` 的隔离路径**只算一次**（单一真相源），
+  子进程 env 与 fixture 暴露的权威路径引用**同一个变量**；
+  `e2e_server` 命名空间暴露 `bm25_index_path` / `sqlite_path` /
+  `checkpoint_db_path` / `upload_dir`，用例一律从这里取。
+- **守卫**：`backend/tests/test_e2e_path_isolation_guard.py`（5 条）。
+  ⭐ 用 **AST** 扫描而不是字符串扫描 —— 用例里有一段注释**正是拿
+  `settings.SQLITE_PATH` 当反面教材**讲坑的，字符串扫描会误报。
+- ⭐ 由此引出一条通用纪律：**"测试通过"要能回答"验的是哪一份数据"**。
+  一条断言如果可能在**另一份文件**上照样成立，它就同时是**假绿**和**越界读**。
+
+## 环境配置
 
 - `backend/.env`（从 `.env.example` 复制）：必须配置 `DEEPSEEK_API_KEY`
 - Neo4j: Docker 容器 `vrstaff-neo4j`，bolt://localhost:27687（HTTP 27474），neo4j/password
