@@ -209,6 +209,88 @@ BAAI/bge-reranker-v2-m3` —— 它根本不是目录），现一律报**真实�
 - **`D:/vrstaff-data` 的旧副本（约 18GB，含两个模型目录）仍在**，
   清理需用户手动做（删除动作被桌面硬策略拦截）。
 
+### 批次 7-I：模型加载收敛到启动期预加载 + 派单上下文带 intent/entities（2026-10-23）
+
+审计来源：`deliverables/engineering-assurance/optimization-audit-2026-10-21.md`（§20 有完整实施记录与实跑数据）。
+
+本批的用户拍板：**只做「启动期预加载 + 请求路径不再加载模型」**（不做独立进程/独立服务）；
+**D-4 只把 intent/entities 补进派单上下文，不动 prompt 模板、不动黄金集基线**；
+**D-6 第二半暂不做**。节奏照旧：守卫 + 变异 + 全量实跑 + 报告。
+
+#### I-1：加载收敛到启动期预加载 —— 请求路径不再加载模型
+
+- 病灶：懒加载把 ~2GB 权重的加载放在**用户请求**里，而模型目录在一条会复位的
+  USB 盘上时，读权重的故障形态是**永不返回**而不是抛异常 ⇒ 降级分支成死代码、
+  watchdog 的 120s 预算形同虚设（2026-10-22 E2E 实测：预算早就到期，但主线程拿不到
+  GIL，连降级日志都打不出来 ⇒ 整个事件循环冻了 42 分钟）；每次重试加载还会再起一个
+  **回收不掉**的线程（每个约 1GB）。
+- 改法：**预加载状态机**（`not_started/pending/ready/failed/skipped`，带失败根因）
+  + **请求路径闸门** `request_embedder()` / `request_reranker()`；加载只允许发生在
+  `warmup_models()`（启动期预加载）。
+- 三条关键语义：① **预加载失败要粘住**（请求路径不再重试加载，直接快速降级）；
+  ② 预加载进行中**嵌入等、重排不等**（重排是增强，保序降级即可）；
+  ③ ⭐ **闸门必须在外层**（塞进 `lru_cache` 里的话，"预加载进行中"的请求会穿过缓存
+  未命中 → 再加载一次 ⇒ 两个 ~2GB 模型同时在内存里）。
+- 配置面：`MODEL_PRELOAD_ENABLED`（默认 True）/ `MODEL_LOAD_ON_REQUEST`（默认 False，
+  逃生舱：测试/E2E/诊断脚本显式放行）。
+- ⭐ **构造期硬闸**：两个开关都关 ⇒ 没有任何路径能加载模型 ⇒ 向量检索永久不可用且
+  **不报错** ⇒ 启动期直接 fail-fast（与 JWT SECRET_KEY 同款处置）。
+- 故障可见：`/api/health` 新增 `models` 字段（`embedder:ready, reranker:skipped`）；
+  预热被 env/config 显式跳过且未放行按需加载 ⇒ 启动日志告警（约定 #14）。
+  ⚠️ `overall` **不**因模型降级而变 degraded —— 模型是增强，判死服务是错的。
+
+#### I-2：派单上下文带上 intent/entities（D-4 的可观测那一半）
+
+- 为什么不动 prompt：黄金集跑的是**整图**（含 supervisor）⇒ 改 prompt 就挪动基线，
+  而门禁余量只有 2 条 ⇒ 用户拍板只做可观测侧。
+- 改法：每条派单记录自动带 **intent + entities**（上游结构化证据不再被丢弃）与
+  **intent_node**（该 intent 映射到哪个节点）⇒ "**决策与 intent 不一致**"从猜测变成
+  可读事实（此前 `dispatch_log` 只记 `decision`，不一致时**无人观测**）。
+- 员工派单**留痕**（此前一条派单记录都没有 ⇒ 看不出"任务为什么落到这个岗位"），
+  类型用 `employee_dispatch` 而非 `dispatch` —— 后者会被 `used_agents()` 计入，
+  污染 supervisor 第二跳"已派过谁"的过滤口径。
+- ⭐ **自查出的窟窿：「可计算」≠「看得见」**：sidecar 只存在于图状态里，没有任何
+  API 暴露它 ⇒ 只是"能算出不一致"，人看不到 ⇒ 补 `tracer.py::_dispatch_meta()`：
+  派单摘要（decision / intent / intent_node / **mismatch** / 实体数）落进
+  **span meta** ⇒ `/api/traces` 的 span 明细能读到，前端 trace 视图也能显示。
+  合并时保持"没有就是没有"（`None`）而不是全 0。
+- ⭐ 把"不动 prompt"**变成能变红的守卫**：supervisor 发给 LLM 的消息必须**逐字**等于
+  用户原话、系统提示词必须逐字等于 `SUPERVISOR_SYSTEM_PROMPT` ⇒ 以后谁想塞 intent
+  进 prompt，必须先显式改这条守卫，而不是悄悄挪动黄金集基线。
+
+#### 守卫与变异
+
+- 新增守卫 33 条：`tests/test_model_preload_gate_guard.py`（17，含一条 AST 守卫：
+  `app/` 里除 `embedding_client` 外不得直调裸加载器）+ `tests/test_dispatch_context_guard.py`（10）
+  + `tests/test_trace_dispatch_visibility_guard.py`（6）。
+- 变异登记 +14 条（注册表 114 → 128）。⚠️ 两条**旧**变异因本批重构而锚点失效
+  （7-H 的「不再理会重排开关」+ 7-B 的「引用计数落盘」）⇒ 已改指新的唯一真相源；
+  **锚点失效若不查会以"守卫没抓到"的面目悄悄消失**（本批自己踩了一次）。
+- 顺带补一个 7-I 的**真实缺口**：浏览器级 E2E 也显式关掉了预热 ⇒ 必须同样放行
+  按需加载，否则它的向量召回路会永远不可用（后端 E2E 已放行，两级现在同口径）。
+
+#### 遗留
+
+- **D-4 的 prompt 那一半仍挂着**（要动必须做 3 轮多数票 A/B，并接受基线可能挪动）；
+- **模型的进程边界仍未解决**（本批消掉了"加载在请求路径上"，没补"可中断"的能力）；
+- ⭐ **员工分支的实体没经过链接**：员工分支不进 `entity_extraction` ⇒ 拿到的是
+  intent 节点产出的**原始**实体 ⇒ 员工侧图谱邻居扩展弱于业务路径（未动，属产品决策）；
+- ✅ `AGENTS.md` 已更新（提交 `9463749`）：新增 §25「模型加载只在预加载期」与 §26「派单上下文带证据 + prompt 不动」。
+- ✅ **订正**：同伴那条变异登记指向 `tests/virtualOffice.test.tsx`（真身在 `frontend/tests/`）——
+  我此前判断"路径不对"是**错的**：前端跑器的 `cwd` 就是 `frontend/`，实跑里它正常跑了并变红；
+  有问题的是**我方校验脚本的判据**（把路径当相对仓库根）。
+
+#### 实跑（隔离副本 `.wt7i/`, detached 在最终提交 `e543e71`, 同一个提交态）
+
+- 回归四组: 2528 + 102 + 51 + 168 = **2849 passed / 5 skipped / 0 failed**
+- E2E 离线档: **40 passed / 8 skipped**（8 个 skip 缺 Docker 的 Neo4j/Milvus，环境性）
+- 变异验证: 注册表 **128** 条 ⇒ **128 条全部变红 / 0 仍绿** ⇒「全部守卫都证明了自己能红」
+- `ruff check app/ tests/ scripts/`: All checks passed；`npx tsc --noEmit`: 通过
+- ⚠️ 变异验证**首轮整轮作废**：隔离副本是干净 checkout ⇒ 没有 `frontend/node_modules`
+  ⇒ 前端跑器 `MODULE_NOT_FOUND` ⇒ 脚本判成「基线没真正跑起来」⇒ 整轮结论作废。
+  修法: `mklink /J` 把主仓的 `frontend/node_modules` junction 进副本（免管理员）。
+  ⇒ **环境等价不只是 `.env`，依赖目录也是**；且验证工具必须能区分「没红」与「没跑到」。
+
 ### 批次 7-F：答案契约与检索装配各自单源（2026-10-22）
 
 审计来源：`deliverables/engineering-assurance/optimization-audit-2026-10-21.md`（§17 有完整实施记录与实跑数据）。

@@ -1452,7 +1452,7 @@ WeKnora 8s、Neo4j 大盘 10s、模型加载 120s、扩展源 30s **早就有预
 ⭐ **通则**：
 
 - **"降级"要能看见**：模型状态经 `/api/health` 的 `models` 字段暴露
-  （`embedder:ready, reranker:disabled`）；但 `overall` **不**因模型降级而变 degraded
+  （`embedder:ready, reranker:skipped`；`skipped` = 被显式跳过/禁用，不是 `disabled` 这个值）；但 `overall` **不**因模型降级而变 degraded
   —— 模型是增强，判死服务是错的。
 - **闸门会被绕过**：`app/` 里除 `embedding_client` 外**不得**直调裸加载器
   `_get_embedder()` / `_get_reranker()`（守卫用 **AST** 扫，字符串扫描抓不住别名调用）。
