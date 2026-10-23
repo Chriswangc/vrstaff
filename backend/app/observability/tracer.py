@@ -742,29 +742,47 @@ def _degradation_meta(outputs: Any) -> dict | None:
 
     ⚠️ 返回 None = "这个节点没有降级记录" —— 与"降级数为 0"是两回事,
       聚合时不能把前者当成"一切正常"。
+
+    ⭐ 形状 (2026-10-23, 批次 7-M):
+      - ``degradation_entries``: 配对记录 [{stage, reason}] —— **前端唯一可用的**,
+        因为"哪个阶段因为什么原因降级"只有配对形态才说得清;
+      - ``degradation_stages`` / ``degradation_reasons``: 由配对记录派生的扁平数组
+        (聚合/统计用), **不许**下游按下标配对。
     """
     if not isinstance(outputs, dict):
         return None
     entries = outputs.get("degradations")
     if not isinstance(entries, list):
         return None
-    stages: list[str] = []
-    reasons: list[str] = []
+    # ⭐ 先建**配对**的记录, 再由它派生两个扁平数组 (2026-10-23, 批次 7-M):
+    #   此前 stages 与 reasons 是**各自独立** append 的 ⇒ 一条只有 reason
+    #   没有 stage 的记录会让两个数组**长度不同** ⇒ 下游把 reasons[i] 配到
+    #   stages[i] 上就是**张冠李戴**的报错信息(说"派单降级"其实是"检索降级")。
+    #   ⇒ 配对信息只从 `degradation_entries` 读。
+    #   ⚠️ 注意: 派生之后两个扁平数组**仍然可能长度不等**(有记录只有 reason)
+    #   ⇒ 它们只适合聚合统计, **依然不许**拿来配对。
+    paired: list[dict] = []
     for e in entries:
         if not isinstance(e, dict):
             continue
         stage = str(e.get("stage") or "")
         reason = str(e.get("reason") or "")
-        if stage:
-            stages.append(stage)
-        if reason:
-            reasons.append(reason)
-    if not stages and not reasons:
+        if not stage and not reason:
+            continue
+        paired.append({"stage": stage, "reason": reason})
+    if not paired:
         return None
+    stages = [p["stage"] for p in paired if p["stage"]]
+    reasons = [p["reason"] for p in paired if p["reason"]]
     return {
         "degradation_stages": stages,
         "degradation_reasons": reasons,
-        "degradation_count": len(stages),
+        # ⚠️ count 数的是**记录条数**, 不是 stage 的条数 ——
+        #   "有几件事没走正常路径"才是这个数字要回答的问题。
+        "degradation_count": len(paired),
+        # ⭐ 配对记录: 下游要显示"哪个阶段因为什么原因降级"时**只能**用它,
+        #   绝不能自己把两个扁平数组按下标配对 (旧库里没有这一项 ⇒ 前端要能退化)。
+        "degradation_entries": paired,
     }
 
 

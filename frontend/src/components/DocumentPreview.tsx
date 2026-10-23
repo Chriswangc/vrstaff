@@ -189,7 +189,10 @@ const styles: Record<string, React.CSSProperties> = {
   errorBox: {
     padding: 24,
     textAlign: 'center',
-    background: 'var(--bg-subtle)',
+    // ⭐ 凹陷面用 --bg-hover, **不是** --bg-subtle ——
+    //   浅色主题下 --bg-subtle 就是白(#FFFFFF), 而这里浮在白面板上
+    //   ⇒ 白卡涂白 = 隐形 (tokens.css 纪律 2)。
+    background: 'var(--bg-hover)',
     border: '1px solid var(--border-default)',
     borderRadius: 'var(--radius-lg)',
   },
@@ -210,7 +213,9 @@ const styles: Record<string, React.CSSProperties> = {
     overflowY: 'auto',
     margin: 0,
     padding: 16,
-    background: 'var(--bg-subtle)',
+    // ⭐ 代码块是**凹陷面** ⇒ 用 --bg-hover(tokens.css 纪律 2 明写"代码块");
+    //   此前用 --bg-subtle = 白 ⇒ 落在白面板上等于没画底。
+    background: 'var(--bg-hover)',
     border: '1px solid var(--border-default)',
     borderRadius: 'var(--radius-lg)',
     fontFamily: 'var(--font-mono, monospace)',

@@ -206,40 +206,107 @@ def _run_tests(tests: list[str]) -> tuple[bool, str, bool]:
 #: ⭐ 哨兵（2026-10-23 加）: 跑器手里有**完整**输出 ⇒ 它在完整输出上判出
 #:   "变异把文件改坏了", 再把这个结论**前缀**到返回窗口上 ⇒ 调用方在窗口上
 #:   也能判出来（否则标记词落在尾部窗口外时 ⇒ 假红, 见 _run_vitest 的说明）。
+#:
+#: ⭐⭐⭐ 2026-10-23 批次 7-M 再修: 哨兵**不参与**"是否坏了"的判定 ——
+#:   它只是**跑器自己加的前缀**, 调用方用 startswith 判即可。
+#:   此前它被放进了 _BROKEN_MUTATION_MARKERS（全文扫描）⇒
+#:   **守哨兵的那个守卫**, pytest 会把常量的 repr 一并打进失败输出
+#:   （`where '[变异把文件改坏了]' = vm._BROKEN_SENTINEL`）
+#:   ⇒ 它把自己判成"变异把文件改坏了" ⇒ 明明红了 2 条断言却被记成
+#:   "守卫根本没跑" ⇒ 整轮 rc=1（实测踩到, 见报告 §22）。
 _BROKEN_SENTINEL = "[变异把文件改坏了]"
 
+#: ⭐ "文件被改坏"的标记词 —— 只在**没有失败计数**时才 consulted（见 _is_broken_mutation）。
+#: ⚠️ 这里面的词**不许**是守卫的断言文案可能出现的字符串
+#:   （否则守卫自己的失败输出会把这条变异判成"自己坏了"）。
 _BROKEN_MUTATION_MARKERS = (
     "error during collection",
-    "INTERNALERROR",
+    # ⭐ pytest 收集期报错的**原样**措辞是 "ERROR collecting tests/xxx.py"
+    #   (大写 ERROR + collecting), 与上面那个小写形态是同一件事的两种写法。
+    "ERROR collecting",
+    "INTERNALERROR>",
     # ⭐ vitest 侧的对位物: 前端用例收集失败时它说 "Failed to load" /
     #   "Transform failed", 而守卫**根本没跑** —— 与 (b) 同类的假绿。
     "Failed to load",
-    "Transform failed",
-    # ⭐⭐ 跑器判定出来的**哨兵**（2026-10-23 加）: 跑器手里有**完整**输出,
-    #   它在完整输出上判出"变异把文件改坏了", 再把这个结论**前缀**到返回窗口上
-    #   ⇒ 调用方在窗口上也能判出来。
-    #   ⚠️ 为什么需要它: 原来只在**尾部 800 字符**上判定, 而标记词
-    #     ("Transform failed") 常常落在窗口**之外** ⇒ 判定为 False ⇒
-    #     一条"文件被改坏、守卫一句断言都没执行"的变异被记成
-    #     "✅ 变异后变红" = **假红**(实测踩到, 见 _run_vitest 的说明)。
-    _BROKEN_SENTINEL,
+    "Transform failed with",
+    "No test files found",
 )
 
 #: 异常类名标记 —— 必须**紧跟冒号**才算"变异把文件改坏了"
 #: （真 traceback 一定是 "ModuleNotFoundError: No module named 'x'" 这种形状;
 #:   断言文案里提到类名时后面跟的是别的字符, 比如 "try/except ImportError(可降级)"）
 _EXCEPTION_MARKERS = (
-    "SyntaxError",
-    "ImportError",
-    "ModuleNotFoundError",
+    "SyntaxError:",
+    "ImportError:",
+    "ModuleNotFoundError:",
+)
+
+#: ⭐ ANSI 转义序列 —— vitest 的输出带颜色, 不剥掉的话行首就不是 "FAIL" / "Tests"。
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+#: ⭐⭐ "守卫**真的**跑了并失败"的证据 = **跑器自己的失败计数摘要**:
+#:   pytest(-q): "2 failed, 300 passed in 5.2s"
+#:   vitest:     "Tests  1 failed | 22 passed (23)"
+#: ⚠️ 为什么不用 "FAILED <路径>" 行: vitest 在**用例文件加载失败**时也会打
+#:   " FAIL  tests/xxx.test.tsx" ⇒ 用它判会把"文件坏了"读成"守卫红了"。
+_FAILED_COUNT_RES = (
+    re.compile(r"(?m)^\d+ failed\b"),
+    re.compile(r"Tests\s+\d+ failed"),
 )
 
 
-def _is_broken_mutation(out: str) -> bool:
-    """输出是否说明"变异把文件改坏了"(而不是"守卫断言失败")。"""
-    if any(marker in out for marker in _BROKEN_MUTATION_MARKERS):
+def _strip_ansi(text: str) -> str:
+    return _ANSI_RE.sub("", text)
+
+
+def _has_failed_count(out: str) -> bool:
+    """输出里有没有"确实跑了并且有失败的用例"的计数摘要。"""
+    text = _strip_ansi(out)
+    return any(rx.search(text) for rx in _FAILED_COUNT_RES)
+
+
+def _has_broken_marker(out: str) -> bool:
+    """输出里有没有"文件被改坏(守卫根本没跑)"的标记。"""
+    text = _strip_ansi(out)
+    if any(marker in text for marker in _BROKEN_MUTATION_MARKERS):
         return True
-    return any(f"{marker}:" in out for marker in _EXCEPTION_MARKERS)
+    return any(marker in text for marker in _EXCEPTION_MARKERS)
+
+
+def _is_broken_mutation(out: str) -> bool:
+    """输出是否说明"变异把文件改坏了"(而不是"守卫断言失败")。
+
+    ⭐⭐ **判据顺序是这次修复的核心**(2026-10-23 批次 7-M 实测):
+      先看"**确实有失败的用例**"(跑器的失败计数摘要) ⇒ 有 ⇒ 这就是
+      **守卫红了**, 哪怕断言文案里恰好出现了 "Transform failed" 之类的字样;
+      只有在**没有**失败计数的前提下, 才去查"文件坏了"的标记。
+      ⇒ 否则"守卫的断言文案里提到了某个标记词"就会把自己判成"文件坏了"
+        (实测踩到: 守哨兵的那个守卫把哨兵常量的 repr 打进了输出)。
+
+    ⚠️ 哨兵**不在**标记集合里 —— 它是**跑器加的前缀**, 由调用方用
+      startswith 判（见 _classify_mutation）。
+    """
+    if _has_failed_count(out):
+        return False
+    return _has_broken_marker(out)
+
+
+def _classify_mutation(failed: bool, out: str) -> str:
+    """把一次变异跑的结果分成三类 —— **纯函数**, 可被守卫直接断言。
+
+    · ``"broken"``: 文件被改坏, 守卫**根本没跑** ⇒ 这条变异**不算数**
+    · ``"red"``:    守卫真的跑了并失败 ⇒ 这才叫「守卫能红」
+    · ``"green"``:  没红 ⇒ 守卫根本没在守这个性质
+
+    ⭐ 判据只看**窗口的前缀**: 跑器判定"文件坏了"时会把哨兵**前缀**到窗口上
+    ⇒ 调用方据此判"broken"; **不做全文扫描** ——
+    全文扫描会被守卫自己的断言文案带偏(见 _is_broken_mutation 的说明)。
+    """
+    if failed and out.startswith(_BROKEN_SENTINEL):
+        return "broken"
+    if failed:
+        return "red"
+    return "green"
 
 
 def _window_with_broken_flag(out: str, width: int = 1200) -> str:
@@ -2174,6 +2241,81 @@ def main() -> int:
             "",
             ["tests/test_script_encoding_guard.py"],
         ),
+        # ── 降级看得见 (2026-10-23, 批次 7-M) ───────────────────────────
+        (
+            "降级配对守卫（配对记录退回扁平数组 zip ⇒ 张冠李戴）",
+            # 后果: degradation_entries 由 zip(stages, reasons) 拼出 ⇒ 一条
+            #   "只有 reason 没有 stage" 的记录会被挂到**下一条**的 stage 上
+            #   ⇒ 前端报"工具循环降级", 实际发生的是"一条没标阶段的降级"
+            #   ⇒ 排查者被**带偏** —— 这正是"降级看得见"的反面:
+            #     看见了, 但看见的是错的。
+            BACKEND_ROOT / "app" / "observability" / "tracer.py",
+            r"^(\s+)\"degradation_entries\": paired,$",
+            r'\1"degradation_entries": [{"stage": s, "reason": r} for s, r in zip(stages, reasons)],  # 变异: 配对改成 zip',
+            ["tests/observability/test_degradation_pairing_guard.py"],
+        ),
+        (
+            "降级可见性守卫（前端不再渲染降级这一栏）",
+            # 后果: 抽屉里那一栏永远不出现 ⇒ 降级又回到"只到 API 层"
+            #   ⇒ "可计算"不是"看得见"(批次 7-I 的同款教训)。
+            #   典型症状: 工具循环降级后答案"看起来完全正常",
+            #   而这一轮一个工具都没调 —— 没有这一栏就没有任何证据支持它。
+            # ⚠️ 替换串必须是 **TypeScript 的 `//`**, 不能用 Python 的 `#`
+            #   (2026-10-23 实踩: `#` 在 TS 里是语法错误 ⇒ esbuild 转译失败
+            #    ⇒ vitest 收集 0 个用例 ⇒ **假红**)。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "TraceRunDrawer.tsx",
+            r"^(\s+)\{degradationRows\.length > 0 \? \($",
+            r"\1{degradationRows.length > 99 ? (  // 变异: 降级这一栏不再出现",
+            ["tests/traceDegradation.test.tsx"],
+        ),
+        (
+            "降级前端配对守卫（旧行也硬配扁平数组 ⇒ 张冠李戴）",
+            # 后果: 前端拿到"旧行"(只有两个扁平数组)时, 不再检查长度是否相等
+            #   ⇒ 直接按下标配对 ⇒ 一条没 stage 的记录被挂到别的 stage 上。
+            #   ⭐ 前端这侧必须自己守住: 库里**已存**的旧行没有
+            #     degradation_entries, 后端再严谨也救不了那一批。
+            BACKEND_ROOT.parent / "frontend" / "src" / "degradations.ts",
+            r"^(\s+)const canPair = stages\.length > 0 && stages\.length === reasons\.length$",
+            r"\1const canPair = stages.length > 0  // 变异: 硬配扁平数组",
+            ["tests/traceDegradation.test.tsx"],
+        ),
+        # ── 「变异把文件改坏了」判定的自撞一族 (2026-10-23, 批次 7-M) ────
+        # ⚠️ 这三条守的是**同一个性质的三条失效路径**:
+        #   "文件坏了(守卫根本没跑)" 与 "守卫真的红了" 必须能分开 ——
+        #   分错了, 前者会被记成「✅ 守卫能红」(假红), 后者会被记成
+        #   "守卫根本没跑"(那条变异不算数 ⇒ 整轮 rc=1)。
+        #   ⇒ 2026-10-23 实测: 守哨兵的守卫把哨兵常量的 repr 打进失败输出
+        #   ⇒ 老实现全文扫描哨兵 ⇒ 自己判成"文件坏了" ⇒ 整轮 rc=1。
+        (
+            "变异分类守卫（不再按前缀判'文件坏了' ⇒ 假红复活）",
+            # 后果: 跑器把哨兵前缀到窗口上了, 但调用方**不认前缀** ⇒
+            #   "文件坏了"被分类成 "red" ⇒ 一条"守卫一句断言都没执行"的
+            #   变异又被记成「✅ 变异后变红」= **假红**(7-L 修的那个坑复活)。
+            BACKEND_ROOT / "scripts" / "dev" / "verify_e2e_catches_regressions.py",
+            r"^(\s+)if failed and out\.startswith\(_BROKEN_SENTINEL\):$",
+            r"\1if False:  # 变异: 不再按前缀判'文件坏了'",
+            ["tests/test_mutation_broken_detection_guard.py"],
+        ),
+        (
+            "变异分类守卫（不再先看失败计数 ⇒ 断言文案里的标记词又会被当真）",
+            # 后果: 判据退回"只看标记词" ⇒ 守卫的**断言文案里**只要出现
+            #   "Transform failed with" 之类字样, 就把自己判成"文件坏了"
+            #   ⇒ 明明红了却被记成"守卫根本没跑"(2026-10-23 实踩那一类)。
+            BACKEND_ROOT / "scripts" / "dev" / "verify_e2e_catches_regressions.py",
+            r"^(\s+)if _has_failed_count\(out\):$",
+            r"\1if False:  # 变异: 不再先看失败计数",
+            ["tests/test_mutation_broken_detection_guard.py"],
+        ),
+        (
+            "变异分类守卫（哨兵又被放回'坏了'的标记词集合）",
+            # 后果: 哨兵重新变成**全文扫描**的证据 ⇒ 守哨兵的守卫,
+            #   pytest 会把常量的 repr 打进失败输出 ⇒ 它把自己判成"文件坏了"
+            #   ⇒ 整轮 rc=1(2026-10-23 实测踩到的那一次)。
+            BACKEND_ROOT / "scripts" / "dev" / "verify_e2e_catches_regressions.py",
+            r"^(\s+)\"No test files found\",$",
+            r'\1"No test files found", _BROKEN_SENTINEL,  # 变异: 哨兵又算证据',
+            ["tests/test_mutation_broken_detection_guard.py"],
+        ),
     ]
 
     # ── 冗余断言分析(参考): 剥掉单条断言后整条是否仍绿 ────────────
@@ -2404,12 +2546,21 @@ def main() -> int:
                 #   ① 收集期就炸(语法/导入错) → 守卫**根本没跑** → 假绿, 不算数;
                 #   ② 断言失败 → 这才是"守卫能红"的证据;
                 #   ③ 全绿 → 守卫根本没在守这个性质。
-                if failed and _is_broken_mutation(out):
+                # ⚠️⚠️ 三态判定, 不能只看"返回码非 0":
+                #   ① 收集期就炸(语法/导入错) → 守卫**根本没跑** → 假绿, 不算数;
+                #   ② 断言失败 → 这才是"守卫能红"的证据;
+                #   ③ 全绿 → 守卫根本没在守这个性质。
+                # ⭐ 判定抽成**纯函数** _classify_mutation(失败标记, 输出窗口):
+                #   它只看窗口**前缀**上的哨兵, **不扫全文** ——
+                #   全文扫描会被守卫自己的断言文案带偏(实测: 守哨兵的那个守卫
+                #   把哨兵常量的 repr 打进了输出 ⇒ 自己把自己判成"文件坏了")。
+                verdict = _classify_mutation(failed, out)
+                if verdict == "broken":
                     ok = False
                     print(f"[verify] ❌ 变异**自身**把文件改坏了(收集期报错), "
                           f"守卫根本没跑 —— 不算'守卫能红': {name}")
                     print(out[-500:])
-                elif failed:
+                elif verdict == "red":
                     print(f"[verify] ✅ 变异后变红: {name}")
                 else:
                     ok = False

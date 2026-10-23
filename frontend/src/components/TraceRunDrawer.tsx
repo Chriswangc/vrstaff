@@ -21,6 +21,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Drawer, Table, Tag, Empty, Spin } from 'antd'
 import { getTraceRun, type TraceSpan } from '../api/traces'
+import { degradationSummary, degradationText } from '../degradations'
 
 interface TraceRunDrawerProps {
   /** 本轮 run_id; 空串 = 本轮没有 trace, 不该打开 */
@@ -70,6 +71,21 @@ export default function TraceRunDrawer({ runId, open, onClose }: TraceRunDrawerP
     (s) => s.kind === 'node' && typeof s.meta?.citation_cited === 'number'
   )
 
+  // ⭐ 降级摘要 (2026-10-23, 批次 7-M · 补 P7 的最后一环):
+  //   后端把降级写进 span meta(tracer._degradation_meta), 但此前**没有任何
+  //   前端消费者** ⇒ 降级只到 API 层 ⇒ "可计算"不是"看得见"。
+  //   典型症状: 工具循环降级后, 用户的答案"看起来完全正常", 而这一轮一个
+  //   工具都没调 —— 没有这一栏就**没有任何证据**支持"它没调"。
+  //
+  //   ⚠️ 不做前端聚合: 每条降级**各自**一行, 条数用后端给的 count ——
+  //     前端再求一次和就是第二个真相源。
+  const degradationRows = spans
+    .map((s) => ({ span: s, summary: degradationSummary(s.meta) }))
+    .filter(
+      (x): x is { span: TraceSpan; summary: NonNullable<typeof x.summary> } =>
+        x.summary !== null,
+    )
+
   return (
     <Drawer
       title={
@@ -104,13 +120,41 @@ export default function TraceRunDrawer({ runId, open, onClose }: TraceRunDrawerP
         <Empty description="本轮没有可显示的 span" />
       ) : (
         <>
+          {degradationRows.length > 0 ? (
+            <div
+              data-testid="trace-degradation"
+              style={{
+                marginBottom: 12,
+                padding: '8px 12px',
+                borderRadius: 6,
+                // ⚠️ 凹陷面用 --bg-hover, **不是** --bg-subtle ——
+                //   浅色主题下 --bg-subtle 就是白(#FFFFFF), 而抽屉底也是白
+                //   ⇒ 白卡涂白 = 隐形 (tokens.css 纪律 2)。
+                background: 'var(--bg-hover)',
+                border: '1px solid var(--border-default)',
+                fontSize: 'var(--text-xs)',
+                color: 'var(--text-secondary)',
+              }}
+            >
+              {degradationRows.map(({ span, summary }) => (
+                <div key={`${span.kind}-${span.name}-deg`} style={{ marginBottom: 2 }}>
+                  <span style={{ color: 'var(--warning)', marginRight: 6 }}>⚠</span>
+                  <span style={{ fontFamily: 'var(--font-mono)' }}>{span.name}</span>
+                  <span style={{ marginLeft: 6 }}>
+                    降级 {summary.count} 项 · {degradationText(summary)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : null}
           {citationRow ? (
             <div
               style={{
                 marginBottom: 12,
                 padding: '8px 12px',
                 borderRadius: 6,
-                background: 'var(--bg-subtle)',
+                // ⭐ 同上: --bg-subtle 在浅色下是白 ⇒ 涂在白抽屉底上等于没涂。
+                background: 'var(--bg-hover)',
                 border: '1px solid var(--border-default)',
                 fontSize: 'var(--text-xs)',
                 color: 'var(--text-secondary)',
