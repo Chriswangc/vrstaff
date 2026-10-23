@@ -1872,7 +1872,14 @@ def main() -> int:
             BACKEND_ROOT.parent / "frontend" / "src" / "styles" / "office.css",
             r"^\.office-state-caption \{$",
             ".office-state-caption--legacy {",
-            ["tests/officeScene.test.tsx"],
+            # ⭐ 2026-10-24 批次 7-S 补登: 同一个产品文件(office.css)、同一类缺陷
+            #   (类名双横线会被 gen-tokens.mjs 解析成**假 token**) 在
+            #   `officeFullscreen.test.tsx` 里**也有一份守卫**(它整体扫 office.css)。
+            #   ⇒ 挂上它 = 多覆盖一条守卫, 代价是**多一次 vitest 启动**(≈60 秒),
+            #     比另开一条条目便宜(另开一条要 +60 秒且多一条注册表条目)。
+            #   ⚠️ 语义是"OR": `_run_tests` 里 `failed = failed or f`
+            #     ⇒ 任一用例文件变红即算红 ⇒ 不会因为多挂一个文件而变成"仍绿"。
+            ["tests/officeScene.test.tsx", "tests/officeFullscreen.test.tsx"],
         ),
         (
             "办公室当前任务守卫（终态判定退回原始字符串比较）",
@@ -2868,6 +2875,134 @@ def main() -> int:
             "        return {\"entries\": 0, \"baseline_seconds\": 0.0, "
             "\"per_entry_seconds\": 0.0, \"safety_factor\": 8.0}",
             ["tests/test_ci_timeout_budget_guard.py"],
+        ),
+
+        # ── 办公室两层全屏的专属变异 (2026-10-23, 批次 7-S 补登) ──────────
+        # ⭐ 这 16 条守的是 `frontend/tests/officeFullscreen.test.tsx` 里那 19 条
+        #   **全屏守卫** —— 它们此前一条专属变异都没有, 属于「守卫存在,
+        #   但从没人证明它真的会红」。
+        # ⚠ 全是**前端 vitest 条目** ⇒ 单条成本比后端 pytest 高一个量级
+        #   (按 7-R 校准 ≈ 60 秒/条) ⇒ **必须**重算 @budget 与分片基线。
+        # ⚠ 锚点纪律(同伴实测踩过): 多行锚点写 `\r?\n`; 替换串**中间**不能带
+        #   `\1`(读回探针会把它删掉再找 ⇒ 失配 ⇒ 注册表直接 AssertionError);
+        #   替换串**不能以 `#` 开头**(探针退化成空 ⇒ "替换确实写进去了"被跳过)。
+        (
+            "办公室全屏守卫（Esc 不再退出沉浸）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "hooks" / "useOfficeFullscreen.ts",
+            r"if \(!immersiveRef\.current\) return\r?\n        setImmersive\(false\)",
+            "if (!immersiveRef.current) return",
+            ["tests/officeFullscreen.test.tsx"],
+        ),
+        (
+            "办公室全屏守卫（抽屉开着时也退沉浸）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "hooks" / "useOfficeFullscreen.ts",
+            r"^        if \(escapeBlockedRef\.current\) return\r?\n",
+            "",
+            ["tests/officeFullscreen.test.tsx"],
+        ),
+        (
+            "办公室全屏守卫（卸载时不摘 body 沉浸类）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "hooks" / "useOfficeFullscreen.ts",
+            r"^    return \(\) => \{\r?\n      document\.body\.classList\.remove\(OFFICE_IMMERSIVE_BODY_CLASS\)\r?\n    \}",
+            "    return undefined",
+            ["tests/officeFullscreen.test.tsx"],
+        ),
+        (
+            "办公室全屏守卫（进系统全屏但不进沉浸层）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "hooks" / "useOfficeFullscreen.ts",
+            r"^      setImmersive\(true\)$",
+            "      void 0",
+            ["tests/officeFullscreen.test.tsx"],
+        ),
+        (
+            "办公室全屏守卫（原生全屏失败改成静默）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "hooks" / "useOfficeFullscreen.ts",
+            r"^      setNativeError\(e\?\.message.*系统全屏被拒绝.*\)$",
+            "      void 0 // 变异: 静默失败",
+            ["tests/officeFullscreen.test.tsx"],
+        ),
+        (
+            "办公室全屏守卫（从系统全屏退出掉回普通层）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "hooks" / "useOfficeFullscreen.ts",
+            r"^    const onChange = \(\) => setNativeFullscreen\(!!document\.fullscreenElement\)$",
+            "    const onChange = () => { setNativeFullscreen(!!document.fullscreenElement); if (!document.fullscreenElement) setImmersive(false) }",
+            ["tests/officeFullscreen.test.tsx"],
+        ),
+        (
+            "办公室全屏守卫（F 键在输入框里也切）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "hooks" / "useOfficeFullscreen.ts",
+            r"^        if \(isTypingTarget\(e\.target\)\) return\r?\n",
+            "",
+            ["tests/officeFullscreen.test.tsx"],
+        ),
+        (
+            "办公室全屏守卫（F 键整体失效）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "hooks" / "useOfficeFullscreen.ts",
+            r"if \(e\.key === 'f' \|\| e\.key === 'F'\) \{[\s\S]*?setImmersive\(\(v\) => !v\)\r?\n      \}",
+            "if (e.key === 'f' || e.key === 'F') { return\n      }",
+            ["tests/officeFullscreen.test.tsx"],
+        ),
+        (
+            "办公室全屏守卫（不再跟着浏览器同步全屏状态）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "hooks" / "useOfficeFullscreen.ts",
+            r"^    document\.addEventListener\('fullscreenchange', onChange\)$",
+            "    void 0 // 变异: 不再监听浏览器退出全屏",
+            ["tests/officeFullscreen.test.tsx"],
+        ),
+        (
+            "办公室全屏守卫（沉浸态把降级横幅隐掉）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "VirtualOffice.tsx",
+            r"^          \{degraded && \($",
+            "          {degraded && !immersive && (",
+            ["tests/officeFullscreen.test.tsx"],
+        ),
+        (
+            "办公室全屏守卫（环境不支持也显示原生全屏按钮）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "VirtualOffice.tsx",
+            r"\{nativeSupported && \(",
+            "{true && (",
+            ["tests/officeFullscreen.test.tsx"],
+        ),
+        (
+            "办公室全屏守卫（根元素不挂沉浸类）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "VirtualOffice.tsx",
+            r"className=\{immersive \? 'office-page office-page-immersive' : 'office-page'\}",
+            'className="office-page"',
+            ["tests/officeFullscreen.test.tsx"],
+        ),
+        (
+            "办公室全屏守卫（沉浸态下公告板被换掉）",
+            # ⚠ 语义上**不完全等价**, 如实标注: 它模拟的是"沉浸态下公告板换掉了/挪走了"
+            #   (改 data-testid ⇒ 沉浸态下 getByTestId('office-hud') 取不到),
+            #   而不是字面上的"被条件渲染掉" —— 后者需要多锚点或替换串中间带 \1,
+            #   读回探针必然失配 ⇒ 注册表写不了。
+            #   ⇒ 守的性质(沉浸态下 HUD 仍可被识别)被**真的**破坏 ⇒ 登记成立。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "VirtualOffice.tsx",
+            r'^      <div className="office-hud" data-testid="office-hud">$',
+            '      <div className="office-hud" '
+            "data-testid={immersive ? 'office-hud-immersive' : 'office-hud'}>",
+            ["tests/officeFullscreen.test.tsx"],
+        ),
+        (
+            "办公室全屏守卫（沉浸态不再隐标题）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "styles" / "office.css",
+            r"^\.office-page-immersive \.office-header-titles,\r?\n\.office-page:fullscreen \.office-header-titles \{\r?\n  display: none;\r?\n\}",
+            ".office-page-immersive .office-header-titles { }",
+            ["tests/officeFullscreen.test.tsx"],
+        ),
+        (
+            "办公室全屏守卫（沉浸与系统全屏分成两套布局规则）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "styles" / "office.css",
+            r"^\.office-page-immersive,\r?\n\.office-page:fullscreen \{$",
+            ".office-page-immersive {",
+            ["tests/officeFullscreen.test.tsx"],
+        ),
+        (
+            "办公室全屏守卫（沉浸态的类名从样式层消失）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "styles" / "office.css",
+            r"^\.office-view-controls \{$",
+            ".office-view-ctrls {",
+            ["tests/officeFullscreen.test.tsx"],
         ),
     ]
 
