@@ -24,17 +24,28 @@
   # ③ 只测某几个文件（用于抽验）
   python -m scripts.dev.probe_mutation_cost_model --measure --files tests/officeFullscreen.test.tsx
 
+  # ④ 自检：证明"没跑成的文件会被点名 + 退出码非 0"这条**真的成立**
+  python -m scripts.dev.probe_mutation_cost_model --self-check
+
 ⚠️ **测量期间会真的跑测试** ⇒ 别和"变异整轮"同时跑：
   两者抢 CPU ⇒ 整轮的实测秒数会被污染 ⇒ 而那个数正是预算的权威口径。
 
 ══════════════════════════════════════════════════════════════════════════
-口径（与 ci.yml / ci_timeout_budget.py 保持一致，但**不手填常数**）
+口径（与变异脚本**完全同源**，不手填常数）
 ══════════════════════════════════════════════════════════════════════════
+  ⭐ 计时**直接复用变异脚本自己的跑器**（`_run_tests`）：
+    它按扩展名分发到 pytest / vitest，并且**自带"真的跑起来了没有"**的判据
+    （`executed`）—— 而整轮里每条变异跑的就是它 ⇒ 同样的参数、同样的清过的
+    环境变量、同样的 cwd ⇒ 测出来的秒数**就是**变异阶段的真实成本。
+    ⚠️ **不许在这里另写一套跑法**：另写一套 ⇒ 口径漂移 ⇒ 成本模型失真。
+
   每条变异的成本 ≈ Σ(它挂的每个用例文件的**单独实测**秒数)
-    · 前端 .ts/.tsx → `node node_modules/vitest/vitest.mjs run <file>`（含 vitest 启动）
-    · 后端 .py     → `pytest <file>`（含 pytest 启动）
   ⚠️ 后端多个文件在注册表里是**一次 pytest 调用**跑的 ⇒ 这里按"各文件单独跑"求和
     ⇒ **偏保守的上界**（把共享的 pytest 启动算了两遍）⇒ 方向安全，不会低估。
+
+  ⭐ **没跑成的文件不进求和**（fail-closed）：路径写错 / 收集期失败 ⇒ 秒数只有零点几
+    ⇒ 混进表里就是一行"0.3s"，**和其它数字长得一模一样** ⇒ 没人会怀疑它
+    ⇒ 成本模型被**静默低估** ⇒ ⇒ 这类文件必须**点名 + 退出码非 0**。
 
   分片口径沿用注册表自己的轮转切分（`entries[i::n]`）⇒ 不另写一套。
 """
@@ -42,7 +53,6 @@
 from __future__ import annotations
 
 import argparse
-import subprocess
 import sys
 import time
 from collections import defaultdict
@@ -62,9 +72,6 @@ from scripts.dev.ci_timeout_budget import (  # noqa: E402
     _script_module,
     registry_entry_list,
 )
-
-NODE = r"C:\Program Files\nodejs\node.exe"
-
 
 # ════════════════════════════════════════════════════════════════════════
 # 结构（不执行测试）
@@ -126,48 +133,68 @@ def plan(entries: list, shards: int) -> None:
 # ════════════════════════════════════════════════════════════════════════
 
 
-def _run(cmd: list[str], cwd: Path) -> tuple[int, float]:
-    t0 = time.time()
-    proc = subprocess.run(
-        cmd, cwd=str(cwd), capture_output=True, text=True, encoding="utf-8", errors="replace"
-    )
-    return proc.returncode, time.time() - t0
+def time_file(rel: str) -> tuple[float, bool, str]:
+    """实测一个用例文件**单独跑**要几秒。
 
+    ⭐ 计时**直接用变异脚本的跑器**（`_run_tests`）：
+      · 跑法与整轮里每条变异**完全一致**（参数 / 环境变量 / cwd 都一样）
+        ⇒ 测出来的秒数**就是**变异阶段的真实成本；
+      · 它自带"真的跑起来了没有"的判据（`executed`）⇒
+        **不用**在这里另写一套 "no tests ran / No test files found" 的检查。
 
-def time_file(rel: str) -> tuple[float, bool]:
-    """实测一个用例文件**单独跑**要几秒。返回 (秒, 是否跑成了)。"""
+    返回 (秒, 是否跑成了, 没跑成时的说明)。
+    """
     path = _abs_file(rel)
     if not path.exists():
-        return 0.0, False
-    if rel.endswith((".ts", ".tsx")):
-        node = NODE if Path(NODE).exists() else "node"
-        rc, secs = _run(
-            [node, "node_modules/vitest/vitest.mjs", "run", rel], FRONTEND_ROOT
-        )
-    else:
-        # ⚠️ 用 `sys.executable -m pytest` 而不是裸 `pytest`：
-        #   Windows 上 pytest.exe 常常不在 PATH 里 ⇒ 裸命令会"文件不存在"，
-        #   而那种失败**不会抛异常** ⇒ 计时会变成 0 ⇒ 成本模型被悄悄低估。
-        rc, secs = _run([sys.executable, "-m", "pytest", "-q", rel], BACKEND_ROOT)
-    # ⚠️ 返回码非 0 也可能只是"收集期失败" ⇒ 计时照样记（我们要的是**耗时**），
-    #    但要如实标记：本工具量的是**耗时**，不是"这个守卫红不红"。
-    return secs, True
+        return 0.0, False, "文件不存在"
+    mod = _script_module()
+    t0 = time.time()
+    try:
+        failed, out, executed = mod._run_tests([rel])
+    except Exception as exc:  # noqa: BLE001 —— 跑器炸了也是"没跑成"，不能当已测
+        return time.time() - t0, False, f"跑器抛异常: {exc}"
+    secs = time.time() - t0
+    if not executed:
+        # ⚠️ 这就是**静默低估**的来源：秒数只有零点几，却长得跟真数据一模一样。
+        #    ⇒ 必须点名 + 退出码非 0（见 measure 的收尾），绝不能静默进表。
+        return secs, False, f"跑器报「未真正执行测试」(failed={failed})"
+    # ⭐⭐ 光有 `executed` **不够**（2026-10-24 自检实测抓到）：
+    #   `executed` 只回答"跑没跑测试"，**不回答"文件是不是在收集期就炸了"** ——
+    #   一个语法错误的文件会打印 "ERROR collecting ... 1 error in 0.05s"
+    #   ⇒ 那个 "1 error" 会被 `executed` 的判据当成"跑了测试" ⇒ **判成已测**。
+    # ⇒ "文件坏了"由变异脚本自己的 `_classify_mutation` 判（哨兵前缀 ⇒ "broken"）⇒
+    #   两个判据都用上，才与整轮里"这条条目到底跑没跑起来"的口径**一致**。
+    verdict = mod._classify_mutation(failed, out)
+    if verdict == "broken":
+        return secs, False, "文件被改坏(收集期/转译炸) ⇒ 守卫根本没跑"
+    return secs, True, ""
 
 
-def measure(entries: list, shards: int, only: list[str] | None) -> None:
+def measure(entries: list, shards: int, only: list[str] | None) -> int:
     refs, entry_files = collect(entries)
-    targets = sorted(refs) if not only else [f for f in sorted(refs) if f in only]
+    if only:
+        # ⚠️ **不与注册表求交集**：用户写错的路径必须**进表并被点名** ——
+        #   静默过滤掉 = "看起来跑过了" = 假绿 ⇒ 与"没跑成的文件不进求和"
+        #   是同一条纪律的两面。
+        targets = list(only)
+    else:
+        targets = sorted(refs)
     if not targets:
         print("❌ 没有可测的文件")
-        return
+        return 2
 
     print("=== 变异成本模型 · 实测（每个用例文件单独跑一次）===")
     print(f"  待测文件数 = {len(targets)}（这一步会真的跑测试，别与整轮并行）\n")
     per_file: dict[str, float] = {}
+    unmeasured: list[tuple[str, str]] = []
     for i, f in enumerate(targets, 1):
-        secs, ok = time_file(f)
-        per_file[f] = secs
-        print(f"  [{i:3d}/{len(targets)}] {secs:7.1f}s  {f}", flush=True)
+        secs, ok, why = time_file(f)
+        if ok:
+            per_file[f] = secs
+            print(f"  [{i:3d}/{len(targets)}] {secs:7.1f}s  {f}", flush=True)
+        else:
+            unmeasured.append((f, why))
+            print(f"  [{i:3d}/{len(targets)}] ⚠️ 未跑成  {f}   ({why})", flush=True)
 
     total = sum(per_file.values())
     print("\n  ---- 汇总 ----")
@@ -180,8 +207,12 @@ def measure(entries: list, shards: int, only: list[str] | None) -> None:
 
     print("\n  ---- 成本模型（从数据算出来，不是手填的）----")
     by_file: dict[str, tuple[int, float]] = {}
-    for f, n in refs.items():
-        by_file[f] = (n, per_file.get(f, 0.0))
+    for f in refs:
+        by_file[f] = (refs[f], per_file.get(f, 0.0))
+    # ⭐ `--files` 里指定的、但**不在注册表里**的文件也要能进这张表（引用数记 0）
+    #   ⇒ 否则它既不在表里、也不在"未跑成"名单里 ⇒ 又是一次静默丢失。
+    for f in per_file:
+        by_file.setdefault(f, (0, per_file[f]))
     for f, (n, s) in sorted(by_file.items(), key=lambda kv: -kv[1][1]):
         if s <= 0:
             continue
@@ -195,6 +226,39 @@ def measure(entries: list, shards: int, only: list[str] | None) -> None:
         )
         print(f"    matrix {i}/{shards}: 条目={len(picked):3d}  变异阶段≈{cost:8.1f}s")
 
+    if unmeasured:
+        # ⚠️ fail-closed：**没跑成的文件不进求和**（上面已经排除了），
+        #    但更要紧的是**必须让人看见** —— 一张混进 0.3 秒假行的成本表
+        #    比"表里少一行"危险得多：后者一眼看得出，前者看起来完全正常。
+        print("\n  ❌ 以下文件**没跑成**，已排除在求和外：")
+        for f, why in unmeasured:
+            print(f"       - {f}   ({why})")
+        print("     ⇒ 成本表**不完整** ⇒ 别拿它回填预算（否则会静默低估）。")
+        return 1
+    print("\n  ✅ 全部文件都跑成了 ⇒ 成本表完整")
+    return 0
+
+
+def self_check() -> int:
+    """证明"没跑成的文件会被**认出**（而不是混进表里当'很快'）"这条真的成立。
+
+    ⚠️ 不能只测"文件不存在"（那走的是一条捷径）⇒ 这里造一个**真的存在、
+    但收集期就炸**的临时文件 ⇒ 走的是真实路径（跑器报「未真正执行测试」）。
+    """
+    import tempfile
+
+    print("=== 自检：故意造一个'存在但收集期就炸'的文件 ===")
+    with tempfile.TemporaryDirectory() as td:
+        bad = Path(td) / "test_cost_model_selfcheck_broken.py"
+        bad.write_text("def broken(:\n    pass\n", encoding="utf-8")
+        secs, ok, why = time_file(str(bad))
+        print(f"  {bad.name}  ⇒  跑成了? {ok}  ({why})  用时 {secs:.2f}s")
+    if ok:
+        print("  ❌ 洞还在：没跑成的文件被当成了'已测' ⇒ 成本表会被静默低估")
+        return 1
+    print("  ✅ 洞已堵：没跑成的文件会被认出 ⇒ 不会进求和 ⇒ 不会被当成'很快'")
+    return 0
+
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="变异成本模型探针（只读）")
@@ -202,7 +266,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--measure", action="store_true", help="实测每个用例文件的耗时")
     parser.add_argument("--shards", type=int, default=3, help="分片数（与 ci.yml 的 matrix 对齐）")
     parser.add_argument("--files", nargs="*", default=None, help="只测这些文件（配合 --measure）")
+    parser.add_argument(
+        "--self-check", action="store_true", help="自检：没跑成的文件会被认出（不静默进表）"
+    )
     args = parser.parse_args(argv)
+
+    if args.self_check:
+        return self_check()
 
     try:
         entries = registry_entry_list(REGISTRY_SCRIPT)
@@ -214,9 +284,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     if args.measure:
-        measure(entries, args.shards, args.files)
-    else:
-        plan(entries, args.shards)
+        return measure(entries, args.shards, args.files)
+    plan(entries, args.shards)
     return 0
 
 
