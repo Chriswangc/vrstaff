@@ -1,10 +1,22 @@
 name: CI
 
 on:
+  # ⭐⭐ 2026-10-23 修正: 原来是 `branches: [main, develop]`
+  #   ⇒ 而本仓**实际存在的分支是 `dev` 与 `master`**（origin 的默认分支是 master）
+  #   ⇒ `main` / `develop` **两个名字都不存在** ⇒ 这份工作流**从来没有被触发过**
+  #      ⇒ 所有 CI 闸门（跳过闸门 / 报告条数 / 超时预算）**全是摆设**。
+  #   ⇒ 教训: **触发条件里的分支名也是配置**，它同样会"写错但没人报错"
+  #      —— 与变异锚点写错是同一族问题（症状: 一切正常，真相: 什么都没跑）。
+  #   ⚠️ 改这里前先确认远端到底有哪些分支（`git ls-remote --heads origin`）——
+  #   本机**最后一次 fetch 是 2026-10-05**（离线作业无法再核）⇒ `main`/`develop`
+  #   保留在列表里（万一远端后来加了呢），但**实际存在并被触发的是 `master`/`dev`**。
   push:
-    branches: [main, develop]
+    branches: [master, dev, main, develop]
   pull_request:
-    branches: [main, develop]
+    branches: [master, dev, main, develop]
+  # ⭐ 手动触发: 让**重活整轮**（见 test-guard-effectiveness）能被**按需**跑起来
+  #   —— 之前**连手动触发的入口都没有** ⇒ 那个 job 在任何情况下都跑不了。
+  workflow_dispatch:
 
 # 取消旧 workflow(节省 CI 资源)
 concurrency:
@@ -154,6 +166,19 @@ jobs:
   test-guard-effectiveness:
     name: Guard Effectiveness (mutation verification)
     runs-on: ubuntu-latest
+    # ⭐⭐ 2026-10-23 加条件: 这个 job 是**全仓最重**的（本地整轮 43 分钟,
+    #   CI 更慢 ⇒ 实际约 60~110 分钟）⇒ **每次 push 都跑**会把月度构建配额吃光
+    #   (Gitee 个人仓库: 单仓 200 分钟免费 / 每月 500 分钟到账 / 加时包 400 分钟 100 元
+    #    —— 同伴 2026-10-23 联网复核 Gitee Go 官方定价页; ⚠️ Gitee Actions 自己
+    #    的额度条款未找到官方页面, 需管理员确认哪条线适用)。
+    #   ⇒ 判据 = **「合并前」与「手动」**, 不是「每次 push」:
+    #     · workflow_dispatch        ⇒ 手动按需跑（重算预算 / 大改注册表后自证）
+    #     · pull_request → master    ⇒ **合并前**的那一次 ⇒ 它此时才是"门禁"
+    #   ⚠️ 直接 push 到 master（不开 PR）⇒ 这个 job 不会跑 ⇒ 那是"没走门禁就合了"。
+    #   ⚠️ 如果想改成"每次 push 都跑" ⇒ 先确认月度配额够（见上面那行数字）。
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && github.base_ref == 'master')
     # ⚠️⚠️ 上限要随条数重算, 但**必须用实测数, 不能用外推数**(2026-10-23 修订)。
     #
     #   ⭐ 旧口径(已作废, 留档): "1.42 分钟/条" 是**从上限反推**的(75 分钟 ÷ 53 条),
