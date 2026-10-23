@@ -22,10 +22,13 @@
 ================================================================
 """
 
+import argparse
+import math
 import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 # ⚠️⚠️ stdout/stderr 必须钉成 UTF-8(2026-10-22 实测踩到):
@@ -755,6 +758,116 @@ def _render_conclusion(
         )
         lines.extend(f"[verify]    · {name}" for name in test_anchor_skipped + test_tests_skipped)
     return lines
+
+
+# ================================================================
+# 参数处理与分片（2026-10-23，批次 7-R）
+# ================================================================
+# ⭐⭐ 为什么把这三样抽成**模块级纯函数**：
+#   ① 清单 `BEHAVIOR_MUTATIONS` 定义在 `main()` **函数体内部** ⇒ 模块级取不到
+#      ⇒ 凡是"要单独测它"的逻辑，都必须抽到模块级才可测；
+#   ② 「传任何参数都被静默忽略并整轮开跑」是这个脚本最贵的失效方式
+#      （AGENTS.md §31④）⇒ 参数解析必须**响亮地失败**；
+#   ③ 分片必须能被**单独断言**（并集 == 全集 / 两两不相交），
+#      否则「分片覆盖全部」只是**看起来**对。
+#
+# ⚠️ 纯函数 = 无副作用、无 IO ⇒ 守卫可以直接 import 并断言它的性质，
+#   **不必跑整轮**（整轮 40 分钟，用来测一个切片函数太贵）。
+
+
+def _parse_shard(spec: str) -> tuple[int, int]:
+    """把 `"i/n"` 解析成 `(i, n)`（**i 从 0 开始**，n = 总片数）。
+
+    ⭐ **fail-closed**：格式不对 / 序号越界 ⇒ **抛 ValueError**。
+    ⇒ 调用方必须把它变成一条**响亮的报错**，
+    而不是"悄悄按全量跑"（那会让分片报告谎报自己覆盖了全部）。
+    """
+    m = re.fullmatch(r"\s*(\d+)\s*/\s*(\d+)\s*", spec or "")
+    if not m:
+        raise ValueError(f"分片格式必须是 'i/n'（i 从 0 开始），收到: {spec!r}")
+    index, total = int(m.group(1)), int(m.group(2))
+    if total < 1:
+        raise ValueError(f"分片总数必须 >= 1，收到: {spec!r}")
+    if not 0 <= index < total:
+        raise ValueError(f"分片序号必须落在 0..{total - 1}，收到: {spec!r}")
+    return index, total
+
+
+def _select_entries(
+    behavior: list,
+    tests: list,
+    *,
+    only: str | None = None,
+    shard: str | None = None,
+) -> tuple[list, list, str]:
+    """按 `--only` / `--shard` 选出本轮要跑的条目。**纯函数**。
+
+    返回 `(行为条目, 冗余分析条目, 子集标签)`。
+
+    ⚠️ 子集标签**不能为空**：结论段靠它决定"能不能说『全部』"
+    （见 `_render_conclusion`）⇒ 分片/子集运行**必须**带标签，
+    否则结论会为没跑过的守卫背书。
+
+    ⭐ 分片用**轮转**（`entries[i::n]`）而不是连续切片：
+      连续切片会把"昂贵的条目"（前端 vitest 那批，注册表末尾）整块堆进同一片
+      ⇒ 某一片的耗时会明显高于其它片 ⇒ 上限按最慢那片算 ⇒ 白白多留余量。
+      轮转把昂贵条目摊到各片 ⇒ 耗时更均衡。
+    """
+    b = list(behavior)
+    t = list(tests)
+    label = ""
+    if only:
+        b = [e for e in b if only in e[0]]
+        t = [e for e in t if only in e[0]]
+        label = only
+    if shard:
+        index, total = _parse_shard(shard)
+        b = b[index::total]
+        t = t[index::total]
+        label = f"{label} + " if label else ""
+        label += f"分片 {index + 1}/{total}"
+    return b, t, label
+
+
+def _build_arg_parser() -> argparse.ArgumentParser:
+    """构造参数解析器。
+
+    ⭐⭐ **未知参数必须报错退出**（argparse 的默认行为）——
+      旧实现是手写 `if "--xxx" in sys.argv` ⇒ **传错参数会被静默忽略**
+      然后**整轮开跑**（40 分钟）⇒ 传错参数的代价是"白跑一轮 + 以为跑了"。
+      ⇒ 这里用 argparse：未知参数 ⇒ 退出码 2 + 用法提示 ⇒ **秒级失败**。
+    """
+    parser = argparse.ArgumentParser(
+        prog="verify_e2e_catches_regressions.py",
+        description="变异验证：证明每条守卫在被破坏产品行为时确实会红。",
+        epilog=(
+            "⚠️ 未知参数会**直接报错退出**（不再静默忽略并整轮开跑）——"
+            "传错参数时「跑一整轮」是最贵的错法。"
+        ),
+    )
+    parser.add_argument(
+        "--check-anchors",
+        action="store_true",
+        help="只校验清单本身（锚点/目标文件/用例文件/可编译），不跑任何测试",
+    )
+    parser.add_argument(
+        "--only",
+        default=None,
+        metavar="子串",
+        help="只跑名字含该子串的条目（子集运行；结论会声明这是子集）",
+    )
+    parser.add_argument(
+        "--shard",
+        default=None,
+        metavar="i/n",
+        help="把条目轮转分成 n 片，只跑第 i 片（i 从 0 开始；结论会声明这是子集）",
+    )
+    parser.add_argument(
+        "--list-selection",
+        action="store_true",
+        help="只打印本轮会跑哪些条目（不跑任何测试、不变异任何文件）",
+    )
+    return parser
 
 
 def main() -> int:
@@ -2641,13 +2754,43 @@ def main() -> int:
             r"\1tabIndex={-1}",
             ["tests/virtualOffice.test.tsx"],
         ),
+        (
+            "参数处理守卫（未知参数不再报错退出）",
+            # ⭐ 这一条变异的是**本脚本自己**。
+            #   旧实现是手写 argv 判断 ⇒ 传错参数被**静默忽略**然后整轮开跑
+            #   (本机 ≈ 43 分钟) ⇒ 症状("跑完了")与真相("跑的不是你以为的那一片")
+            #   **无法区分**。改成 parse_known_args ⇒ 未知参数被忽略 ⇒
+            #   守卫「未知参数必须报错」那条红。
+            # ⚠️ 守卫必须**走子进程**才看得到本文件的变异结果 ——
+            #   进程内 import 拿到的是**变异前**的模块 ⇒ 断言进程内 = 永远绿。
+            BACKEND_ROOT / "scripts" / "dev" / "verify_e2e_catches_regressions.py",
+            r"^    _cli_args = _build_arg_parser\(\)\.parse_args\(\)",
+            "    _cli_args = _build_arg_parser().parse_known_args()",
+            ["tests/test_mutation_shard_guard.py"],
+        ),
+        (
+            "分片守卫（分片不再轮转 ⇒ 各片重叠且漏条目）",
+            # ⭐ 分片是"把一轮拆成几片"的机制 ⇒ 一旦某片漏了条目或两片重叠,
+            #   "这一轮验证过全部"就是**谎报**。
+            #   把轮转 b[index::total] 改成 b[0::total] ⇒ 每片都拿到同一批
+            #   ⇒ 并集 != 全集 ⇒ 守卫「分片不重不漏」那条红。
+            BACKEND_ROOT / "scripts" / "dev" / "verify_e2e_catches_regressions.py",
+            r"^        b = b\[index::total\]",
+            "        b = b[0::total]",
+            ["tests/test_mutation_shard_guard.py"],
+        ),
     ]
 
     # ── 只校验清单本身(不跑任何测试): --check-anchors ──────────────
     # ⭐ 见 _check_registry_integrity 的说明: "锚点写错"是一个**静默**失效 ——
     #   症状("一切正常")与"变异写错了"完全一样, 没有任何报错。
     #   只有把它变成一条**会红的检查**(并由常驻 pytest 调用), 这类错才不会再溜过去。
-    if "--check-anchors" in sys.argv:
+    # ── 参数解析: 未知参数**必须报错退出**(见 _build_arg_parser 的说明) ──
+    # ⚠️ 解析放在**清单定义之后**: --check-anchors 需要清单本身。
+    #    ⭐ argparse 会读 sys.argv[1:] ⇒ **未知参数退出码 2**（不再是"静默忽略
+    #    然后整轮开跑"）。这一条由 backend/tests/test_mutation_shard_guard.py 盯着。
+    _cli_args = _build_arg_parser().parse_args()
+    if _cli_args.check_anchors:
         return _check_registry_integrity(BEHAVIOR_MUTATIONS)
 
     # ── 冗余断言分析(参考): 剥掉单条断言后整条是否仍绿 ────────────
@@ -2662,14 +2805,21 @@ def main() -> int:
         ),
     ]
 
-    # ── 只跑清单的一个子集: --only=<子串> ──────────────────────────
-    # ⭐ 给"证明某条变异能红"用的: 全量 157 条要跑很久, 而改完一条
+    # ── 只跑清单的一个子集: --only=<子串> / --shard=<i>/<n> ───────────
+    # ⭐ 给"证明某条变异能红"用的: 全量 166 条要跑很久, 而改完一条
     #   只想确认它能红时, 全量既慢又会把日志淹掉。
     # ⚠️ 子集运行**不许**说"全部守卫都证明了..." ⇒ 结论段靠 subset_label
     #   自己声明这是子集(见 _render_conclusion)。否则就是 claim > evidence:
     #   没跑的那些守卫本轮**没有被验证**, 说"全部"等于替它们背书。
-    _subset_label = ""
-    _only_args = [a for a in sys.argv if a.startswith("--only=")]
+    _shard_index = _shard_total = 0
+    if _cli_args.shard:
+        # ⚠️ 非法分片必须**响亮地失败**（fail-closed）—— 悄悄按全量跑会让
+        #   这一片的报告谎报自己覆盖了全部。
+        try:
+            _shard_index, _shard_total = _parse_shard(_cli_args.shard)
+        except ValueError as exc:
+            print(f"[verify] ❌ 分片参数非法: {exc}")
+            return 2
     # ⚠️⚠️ 这里**必须用新变量名**, 不许重新赋值 BEHAVIOR_MUTATIONS ——
     #   CI 的「Report mutation registry size」那一步是**按 AST 数条数**的:
     #     for t in node.targets: if t.id in {"BEHAVIOR_MUTATIONS", ...}:
@@ -2681,24 +2831,36 @@ def main() -> int:
     #   ⚠️ 新名字里**必须含 "BEHAVIOR_MUTATIONS"**: 结论段的守卫
     #     (test_mutation_conclusion_guard.py) 按 for 循环的 iterator 字符串
     #     **子串**判定作用域("BEHAVIOR_MUTATIONS" in iterator)。
-    _BEHAVIOR_MUTATIONS_SELECTED = BEHAVIOR_MUTATIONS
-    _TEST_MUTATIONS_SELECTED = TEST_MUTATIONS
-    if _only_args:
-        _needle = _only_args[0].split("=", 1)[1]
-        _BEHAVIOR_MUTATIONS_SELECTED = [
-            e for e in _BEHAVIOR_MUTATIONS_SELECTED if _needle in e[0]
-        ]
-        _TEST_MUTATIONS_SELECTED = [
-            e for e in _TEST_MUTATIONS_SELECTED if _needle in e[0]
-        ]
-        _subset_label = _needle
+    _BEHAVIOR_MUTATIONS_SELECTED, _TEST_MUTATIONS_SELECTED, _subset_label = _select_entries(
+        BEHAVIOR_MUTATIONS,
+        TEST_MUTATIONS,
+        only=_cli_args.only,
+        shard=_cli_args.shard,
+    )
+    if _subset_label:
+        _what = []
+        if _cli_args.only:
+            _what.append(f"名字含 {_cli_args.only!r} 的变异")
+        if _cli_args.shard:
+            _what.append(f"第 {_shard_index + 1}/{_shard_total} 片")
         print(
-            f"[verify] ⚠️ **子集运行**: 只跑名字含 {_needle!r} 的变异 —— "
+            f"[verify] ⚠️ **子集运行**: 只跑{'且'.join(_what)} —— "
             f"行为变异 {len(_BEHAVIOR_MUTATIONS_SELECTED)} 条 / "
             f"冗余分析 {len(_TEST_MUTATIONS_SELECTED)} 条; "
             "本轮结论**不代表全量**",
             flush=True,
         )
+
+    # ── 只列出本轮会跑哪些条目: --list-selection ──────────────────
+    # ⭐ 用途: ① 人**先看**某一片要跑什么再决定要不要跑;
+    #   ② ⭐ 让"分片不重不漏"这条性质**能被一条常驻守卫断言**——
+    #   守卫必须能**观察到**脚本文件被改成什么样, 而**进程内 import 拿到的是
+    #   变异前的旧模块** ⇒ 断言必须走**子进程**才看得到变异后的行为。
+    if _cli_args.list_selection:
+        for _name, *_rest in _BEHAVIOR_MUTATIONS_SELECTED:
+            print(f"[verify] · {_name}")
+        print(f"[verify] 共 {len(_BEHAVIOR_MUTATIONS_SELECTED)} 条")
+        return 0
 
     # ⚠️ 比**字节**而不是比文本: 文本比较会把 CRLF/LF 的差异规范化掉,
     #   于是"行尾被改了"这种污染**查不出来** —— 而它恰恰是本工具最容易被
@@ -2790,8 +2952,15 @@ def main() -> int:
         return [t for t in tests if _exists(t)]
 
     all_tests = sorted({
-        t for _, _, _, _, tests in BEHAVIOR_MUTATIONS for t in _existing_tests(tests)
+        t for _, _, _, _, tests in _BEHAVIOR_MUTATIONS_SELECTED for t in _existing_tests(tests)
     })
+    # ⭐⭐ 基线**跟着本轮实际要跑的那些条目走**（2026-10-23, 批次 7-R）:
+    #   分片/子集运行时, 基线只跑**本片会碰到的用例文件** ——
+    #   ① 更快（每片只跑自己那几份）; ② 每片的基线**独立成立**
+    #   ⇒ "这一片的基线真的绿了"是可以**在本片内**判定的
+    #   （CI 上分片时, 每片各自独立判定"基线真的跑起来了"—— 三态契约在分片下
+    #     更容易被绕过: 例如"第 2 批"因跑器缺依赖而静默空跑, 而整轮仍报"全红"）。
+    #   ⚠️ 全量运行（不带 --only/--shard）时它**等于**原来的全集 ⇒ 行为零变化。
 
     # ⭐ 基线**分块**跑(2026-10-22 加): 61 个守卫文件一次性跑, 峰值内存会顶到
     #   GB 级 —— Windows 上实测被**静默杀掉**(进程直接消失, 连 traceback 都
@@ -2818,7 +2987,9 @@ def main() -> int:
             last_out = o
         return failed, last_out, executed
 
+    _t_base0 = time.time()
     failed, out, executed = _chunked_baseline(all_tests)
+    baseline_sec = time.time() - _t_base0
     # ⭐ 基线"没真正跑起来"比"基线红"更严重: 它意味着**什么都没验**,
     #   却会因为 failed=False 而被读成"基线绿" ⇒ 后面所有变异结论都建立在
     #   一个没跑过的基线上。必须单独判。
@@ -2865,6 +3036,7 @@ def main() -> int:
     #   没有这层保险时, 一次崩溃就把被变异的源码留在工作区里
     #   (实测踩过: fake_llm_server.py 停留在变异态, 直到人工发现才改回来)。
     try:
+        _t_mut0 = time.time()
         for name, target, pattern, replacement, tests in _BEHAVIOR_MUTATIONS_SELECTED:
             if not target.exists():
                 # ⚠️ 必须**计入分母**: 目标文件不在 ⇒ 这条行为变异本轮无从施加
@@ -2986,6 +3158,25 @@ def main() -> int:
     finally:
         # 最后一道保险: 无论上面怎么崩, 工作区必须回到 pristine
         _assert_all_restored()
+        mutation_sec = time.time() - _t_mut0
+
+    # ⭐⭐ 本轮**实测**摘要(2026-10-23, 批次 7-R): 把"跑一次要多久"变成**打印出来的数**
+    #   ⇒ CI 的「超时预算」(ci_timeout_budget.py)与 ci.yml 里的 `timeout-minutes`
+    #     **不再只能靠注释里的散文** ⇒ 每一轮实跑都自带一份证据。
+    #   ⚠️ 分片/子集运行时, 这是**本片**的口径 ⇒ 不能直接当"全量"的数用。
+    #   ⚠️ 这行**刻意不含"跳过"二字**, 也不以 "[verify] ℹ️ " 开头
+    #     ⇒ 不会被 CI 那道"跳过闸门"命中(那行判的是"性质完全没被验证")。
+    _n_entries = len(_BEHAVIOR_MUTATIONS_SELECTED)
+    _per_entry = (mutation_sec / _n_entries) if _n_entries else 0.0
+    _total_min = (baseline_sec + mutation_sec) / 60.0
+    print(
+        f"[verify] 📊 本轮实测: 条目={_n_entries} 基线={baseline_sec:.1f}秒 "
+        f"变异={mutation_sec:.1f}秒 每条={_per_entry:.2f}秒 "
+        f"整轮={_total_min:.1f}分钟 ⇒ 按保守系数 8 需要 "
+        f"{math.ceil(_total_min * 8)} 分钟上限"
+        + ("（分片/子集口径，不是全量）" if _subset_label else ""),
+        flush=True,
+    )
 
     print("\n[verify] ==== 结论 ====")
     # ⭐⭐⭐ 结论段的**全部文案**住在纯函数 `_render_conclusion()` 里
