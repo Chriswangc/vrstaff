@@ -541,6 +541,95 @@ def _check_registry_freshness(covered: set[str]) -> list[str]:
     return uncovered
 
 
+def _registry_problems(mutations: list[tuple]) -> list[str]:
+    """校验变异清单**本身**(不跑任何测试) ⇒ 返回**问题清单**。
+
+    ⭐ 这条校验针对的是一个**静默**失效: 锚点写错 ⇒ 该条变异被判成
+    "本 checkout 不适用"而**跳过** ⇒ "那条性质本轮没有被验证" ——
+    而症状("一切正常")与"变异写错了"**完全一样**, 没有任何报错。
+    实测踩到(2026-10-23): 办公室那条锚点引号后多一个空格
+    (`' office-badge-breathe'` vs 代码里的 `'office-badge-breathe'`)
+    ⇒ 命中 0 次 ⇒ 静默跳过 ⇒ CI 的"0 跳过"闸门红。
+
+    校验四件事:
+      ① 目标文件存在        —— 不存在 ⇒ 静默跳过
+      ② 锚点**恰好命中 1 次** —— 0 次 = 写错了; ≥2 次 = 变异落到哪一处
+                                   全靠"谁先出现"(不可复现)
+      ③ 用例文件存在        —— 不存在 ⇒ 静默跳过
+      ④ 替换后仍能编译(.py) —— 语法错 ⇒ 守卫根本没跑 = **假绿**
+
+    ⭐ 拆成"纯函数"是为了让常驻守卫能**直接调用**它做反向自检
+      (造一条坏条目 ⇒ 必须报出问题) —— 否则守卫自己就成了
+      "永远绿"的许愿。
+
+    返回空列表 = 清单健康; 否则逐条点名。
+    """
+    problems: list[str] = []
+    frontend_root = BACKEND_ROOT.parent / "frontend"
+    for entry in mutations:
+        name, target, pattern, replacement = entry[0], entry[1], entry[2], entry[3]
+        tests = entry[4] if len(entry) > 4 else []
+        target_path = Path(target)
+        if not target_path.exists():
+            problems.append(f"目标文件不存在: {name} :: {target_path}")
+            continue
+        try:
+            # ⚠️ 必须显式 open(newline=""): Path.read_text(newline=...) 是
+            #   Python 3.13 才有的参数(本项目跑 3.11) ⇒ 直接用会 TypeError;
+            #   而默认的通用换行模式会把 "\r\n" 规范化成 "\n",
+            #   锚点里的 ^/$ 就与文件真实字节对不上了。
+            with target_path.open("r", encoding="utf-8", newline="") as fh:
+                text = fh.read()
+        except OSError as exc:  # pragma: no cover - 读不动是环境问题
+            problems.append(f"目标文件读不了: {name} :: {exc}")
+            continue
+        # ⚠️ 用 finditer 不用 findall: findall 命中含捕获组的正则时
+        #   返回的是**组内容**而不是整段匹配, 计数会失真。
+        hits = sum(1 for _ in re.finditer(pattern, text, re.M))
+        if hits == 0:
+            problems.append(f"锚点命中 0 次(要求恰好 1): {name} :: {pattern[:90]!r}")
+        elif hits > 1:
+            problems.append(f"锚点命中 {hits} 次(要求恰好 1): {name} :: {pattern[:90]!r}")
+        for rel in tests:
+            rel_str = str(rel)
+            test_path = (
+                frontend_root / rel_str
+                if rel_str.endswith((".ts", ".tsx"))
+                else BACKEND_ROOT / rel_str
+            )
+            if not test_path.exists():
+                problems.append(f"用例文件不存在: {name} :: {test_path}")
+        # ④ 只对 .py 做编译预检: TS 的语法要交给 esbuild/vitest,
+        #   在这里做只会给出第二套真相(而且会与实际转译器不一致)。
+        if target_path.suffix == ".py":
+            m = re.search(pattern, text, re.M)
+            if m is not None:
+                indent = m.group(1) if m.lastindex else ""
+                mutated = (
+                    text[: m.start()] + replacement.replace(r"\1", indent) + text[m.end():]
+                )
+                try:
+                    compile(mutated, str(target_path), "exec")
+                except SyntaxError as exc:
+                    problems.append(f"替换后语法错误: {name} :: {exc}")
+    return problems
+
+
+def _check_registry_integrity(mutations: list[tuple]) -> int:
+    """打印清单自检的结论, 返回进程退出码(0 = 健康)。"""
+    problems = _registry_problems(mutations)
+    if problems:
+        print(f"[check-anchors] ❌ 变异清单有 {len(problems)} 处问题:", flush=True)
+        for line in problems:
+            print(f"[check-anchors]   !! {line}", flush=True)
+        return 1
+    print(
+        f"[check-anchors] ✅ 变异清单健康: {len(mutations)} 条, 锚点全部恰好命中 1 次",
+        flush=True,
+    )
+    return 0
+
+
 def _render_conclusion(
     *,
     ok: bool,
@@ -551,6 +640,7 @@ def _render_conclusion(
     partial_coverage: list[tuple[str, list[str]]],
     test_anchor_skipped: list[str],
     test_tests_skipped: list[str],
+    subset_label: str = "",
 ) -> list[str]:
     """渲染结论段的**全部输出行**（纯函数：不打印、不读全局、不改状态）。
 
@@ -580,11 +670,19 @@ def _render_conclusion(
     _partial_total = len(partial_coverage)
     _partial_files = sorted({f for _, files in partial_coverage for f in files})
     if ok and _skipped_total == 0 and _partial_total == 0:
-        # ⭐ 原句**逐字不变**: 没有任何一条守卫本轮未被验证, 这句话是真话。
-        lines.append(
-            "[verify] ✅ 全部守卫都**证明了自己能红** —— "
-            "把被它们守的行为破坏掉, 它们确实会红, 不是永远绿的摆设"
-        )
+        if subset_label:
+            # ⚠️ 子集运行(--only): **不许**说"全部" —— 那是 claim > evidence。
+            #   子集里没跑的那些守卫本轮**没有被验证**, 说"全部"就是在替它们背书。
+            lines.append(
+                f"[verify] ✅ 本轮**子集**（{subset_label}）里的 {total_behavior} 条守卫都"
+                "**证明了自己能红** —— ⚠️ 这是**子集**结论, 不代表全量"
+            )
+        else:
+            # ⭐ 原句**逐字不变**: 没有任何一条守卫本轮未被验证, 这句话是真话。
+            lines.append(
+                "[verify] ✅ 全部守卫都**证明了自己能红** —— "
+                "把被它们守的行为破坏掉, 它们确实会红, 不是永远绿的摆设"
+            )
     elif ok:
         _verified = total_behavior - _skipped_total
         lines.append(
@@ -1577,8 +1675,16 @@ def main() -> int:
             # ⭐ 排队 = "有活但没动"。给它动起来就画错了 —— 而且"排队"是
             #   四个状态里唯一**一个循环动画都不该有**的。
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeDesk.tsx",
-            r"^([ \t]+)badgeSuffix === 'pending' \? ' office-badge-breathe' : '',$",
-            r"\1badgeSuffix !== 'running' ? ' office-badge-breathe' : '',",
+            # ⚠️ 2026-10-23 修正: 引号后那个空格是**多余的** ——
+            #   代码里是 `'office-badge-breathe'`(类名里不能有前导空格),
+            #   锚点写成 `' office-badge-breathe'` ⇒ 命中 **0 次** ⇒ 这条变异
+            #   被判成"本 checkout 不适用"而**静默跳过** ⇒ "0 跳过"闸门红,
+            #   而症状与"变异写错了"**完全一样**(2026-10-23 实测)。
+            #   ⭐ 替换串里那个空格也得一起去掉: 类名带前导空格时
+            #   `classList.contains('office-badge-breathe')` 仍为 false,
+            #   守卫会**看不见**这次变异 ⇒ 变成"改了但仍绿"。
+            r"^([ \t]+)badgeSuffix === 'pending' \? 'office-badge-breathe' : '',$",
+            r"\1badgeSuffix !== 'running' ? 'office-badge-breathe' : '',",
             ["tests/officeScene.test.tsx"],
         ),
         (
@@ -2367,7 +2473,99 @@ def main() -> int:
             r'\1"No test files found", _BROKEN_SENTINEL,  # 变异: 哨兵又算证据',
             ["tests/test_mutation_broken_detection_guard.py"],
         ),
+        # ── 办公室「数据通路」的并发与轮询不变量(2026-10-23) ─────────
+        # ⭐ 为什么这一组值得单列: 办公室场景化之后, 前端守卫分成了两份
+        #   (officeScene = 画面语义 / virtualOffice = 数据与并发),
+        #   而**数据与并发**那一份当时**一条变异都没有** ——
+        #   于是"过期响应丢弃""抽屉竞态""轮询幂等"这几条最贵的守卫,
+        #   把实现删掉**一条都不会红**(2026-10-23 实测: 注册表里
+        #   没有任何条目指向 frontend/src/stores/office.ts)。
+        (
+            "办公室数据通路守卫（概览的过期响应不再丢弃）",
+            # ⭐ 10s 轮询下慢响应可能后到 —— 不比对序号的话, 8 秒前发出的
+            #   请求会把 2 秒前拿到的**新**状态覆盖成**旧**状态,
+            #   界面上表现为"员工的状态倒着跳回去"(比不轮询还糟)。
+            BACKEND_ROOT.parent / "frontend" / "src" / "stores" / "office.ts",
+            # ⚠️ 锚点必须带**前瞻**: loadOverview 里 `if (seq !== overviewSeq) return`
+            #   有**两处**(try 里一处 / catch 里一处), 缩进一模一样 ⇒ 裸锚点
+            #   命中 2 次, 变异落到哪一处全靠"谁先出现"(不可复现)。
+            #   用"下一行是 set({" 锁定 try 里那处。
+            r"^([ \t]+)if \(seq !== overviewSeq\) return(?=\n[ \t]+set\(\{)",
+            r"\1if (seq === overviewSeq) return  // 变异: 过期响应不再丢弃",
+            ["tests/virtualOffice.test.tsx"],
+        ),
+        (
+            "办公室数据通路守卫（详情的竞态守卫反转）",
+            # ⚠️ 同样两处(seq 检查在 try 与 catch 各一处) ⇒ 用前瞻锁定
+            #   try 里那处。⭐ 前瞻必须允许**跨过注释行**:
+            #   try 那条与下一条 employee_id 校验之间夹着一段注释,
+            #   而 catch 那条后面跟的是 set(...) ⇒ 两者因此可区分。
+            BACKEND_ROOT.parent / "frontend" / "src" / "stores" / "office.ts",
+            r"^([ \t]+)if \(seq !== detailSeq\) return(?=(?:\n[ \t]+//[^\n]*)*\n[ \t]+if \(detail\.employee_id !== employeeId\) \{$)",
+            r"\1if (seq === detailSeq) return  // 变异: 详情竞态守卫反转",
+            ["tests/virtualOffice.test.tsx"],
+        ),
+        (
+            "办公室数据通路守卫（详情不校验 employee_id ⇒ A 的数据顶着 B 的标题）",
+            # ⭐ 这条防线原先**没人守**: 竞态守卫(seq)在它前面就把旧响应拦掉了,
+            #   于是"返回的员工不是我要的那个"这条分支**从未被测过**。
+            #   守卫已补(2026-10-23), 这条变异是它的证明。
+            BACKEND_ROOT.parent / "frontend" / "src" / "stores" / "office.ts",
+            # ⚠️ 锚点跟着产品代码的形态走: 这条分支 2026-10-23 从一行
+            #   `if (...) return` 改成了**带 set 的多行块**(收掉 loadingDetail),
+            #   所以锚点从 `... return$` 改成 `... \{$`。
+            #   ⭐ 替换只替换**匹配到的那一行**, 后面的 set/return/} 原样留着
+            #   ⇒ 变异后的代码仍合法, 且语义 = "不再校验 employee_id"。
+            r"^([ \t]+)if \(detail\.employee_id !== employeeId\) \{$",
+            r"\1if (detail.employee_id === employeeId) {  // 变异: 不再校验 employee_id",
+            ["tests/virtualOffice.test.tsx"],
+        ),
+        (
+            "办公室数据通路守卫（轮询不再幂等 ⇒ 视图反复挂载会堆出 N 个定时器）",
+            # ⭐ startPolling 幂等是"单一计时器"纪律的根: 不幂等 ⇒
+            #   每挂载一次多一个 interval ⇒ 请求量翻 N 倍(10s 一次 → 雪崩)。
+            BACKEND_ROOT.parent / "frontend" / "src" / "stores" / "office.ts",
+            r"^([ \t]+)if \(pollTimer !== null\) return$",
+            r"\1if (pollTimer === null) return  // 变异: 轮询不再幂等",
+            ["tests/virtualOffice.test.tsx"],
+        ),
+        (
+            "办公室数据通路守卫（stopPolling 不清计时器 id ⇒ 之后再 start 建不出来）",
+            # ⭐ stopPolling 只 clearInterval 而**不清 id** ⇒ 下一次 startPolling
+            #   看到 pollTimer 仍非 null ⇒ 直接 return ⇒ 轮询**再也不回来**。
+            #   症状是"停了之后轮询永久停止", 没有任何报错。
+            BACKEND_ROOT.parent / "frontend" / "src" / "stores" / "office.ts",
+            r"^([ \t]+)pollTimer = null$",
+            r"\1// 变异: stopPolling 不清计时器 id",
+            ["tests/virtualOffice.test.tsx"],
+        ),
+        (
+            "办公室数据通路守卫（详情失败不再记 error）",
+            # ⚠️ 详情失败**必须**留下可见的错误 —— 静默失败会被读成
+            #   "这个人没有任务", 那是一次取不到被演成了日常。
+            BACKEND_ROOT.parent / "frontend" / "src" / "stores" / "office.ts",
+            r"^([ \t]+)set\(\{ detailError: e\?\.message \?\? String\(e\), loadingDetail: false, detail: null \}\)$",
+            r"\1set({ detailError: null, loadingDetail: false, detail: null })  // 变异: 详情失败不记 error",
+            ["tests/virtualOffice.test.tsx"],
+        ),
+        (
+            "办公室数据通路守卫（unknown 态没有文案 ⇒ 界面上是一块空白）",
+            # ⭐ 五个 work_state 取值里, "unknown" 最容易被漏掉(它不在
+            #   "跑/等批/排/闲"这组直觉里)。文案表缺一项 ⇒ 界面上
+            #   直接空白, 而"空白"既不像状态也不像报错。
+            BACKEND_ROOT.parent / "frontend" / "src" / "stores" / "workforce.ts",
+            r"^([ \t]+)unknown: '状态未知',$",
+            r"\1unknown: '',  // 变异: unknown 态没有文案",
+            ["tests/virtualOffice.test.tsx"],
+        ),
     ]
+
+    # ── 只校验清单本身(不跑任何测试): --check-anchors ──────────────
+    # ⭐ 见 _check_registry_integrity 的说明: "锚点写错"是一个**静默**失效 ——
+    #   症状("一切正常")与"变异写错了"完全一样, 没有任何报错。
+    #   只有把它变成一条**会红的检查**(并由常驻 pytest 调用), 这类错才不会再溜过去。
+    if "--check-anchors" in sys.argv:
+        return _check_registry_integrity(BEHAVIOR_MUTATIONS)
 
     # ── 冗余断言分析(参考): 剥掉单条断言后整条是否仍绿 ────────────
     #: (名称, 测试文件, 正则, 替换, 该条用例)
@@ -2380,6 +2578,26 @@ def main() -> int:
             ["tests/test_milvus_flush_guard.py"],
         ),
     ]
+
+    # ── 只跑清单的一个子集: --only=<子串> ──────────────────────────
+    # ⭐ 给"证明某条变异能红"用的: 全量 157 条要跑很久, 而改完一条
+    #   只想确认它能红时, 全量既慢又会把日志淹掉。
+    # ⚠️ 子集运行**不许**说"全部守卫都证明了..." ⇒ 结论段靠 subset_label
+    #   自己声明这是子集(见 _render_conclusion)。否则就是 claim > evidence:
+    #   没跑的那些守卫本轮**没有被验证**, 说"全部"等于替它们背书。
+    _subset_label = ""
+    _only_args = [a for a in sys.argv if a.startswith("--only=")]
+    if _only_args:
+        _needle = _only_args[0].split("=", 1)[1]
+        BEHAVIOR_MUTATIONS = [e for e in BEHAVIOR_MUTATIONS if _needle in e[0]]
+        TEST_MUTATIONS = [e for e in TEST_MUTATIONS if _needle in e[0]]
+        _subset_label = _needle
+        print(
+            f"[verify] ⚠️ **子集运行**: 只跑名字含 {_needle!r} 的变异 —— "
+            f"行为变异 {len(BEHAVIOR_MUTATIONS)} 条 / 冗余分析 {len(TEST_MUTATIONS)} 条; "
+            "本轮结论**不代表全量**",
+            flush=True,
+        )
 
     # ⚠️ 比**字节**而不是比文本: 文本比较会把 CRLF/LF 的差异规范化掉,
     #   于是"行尾被改了"这种污染**查不出来** —— 而它恰恰是本工具最容易被
@@ -2682,6 +2900,7 @@ def main() -> int:
         partial_coverage=partial_coverage,
         test_anchor_skipped=test_anchor_skipped,
         test_tests_skipped=test_tests_skipped,
+        subset_label=_subset_label,
     ):
         print(_line)
     return 0 if ok else 1

@@ -113,7 +113,16 @@ export const useOfficeStore = create<OfficeState>((set, get) => ({
       // ⭐ 抽屉竞态: 快速切换员工时, 先发的请求可能后到。
       //   不校验 employee_id 的话, A 的数据会顶着 B 的标题显示出来。
       if (seq !== detailSeq) return
-      if (detail.employee_id !== employeeId) return
+      // ⭐ 返回的不是我要的那个人 ⇒ 丢弃, 但**必须把 loading 收掉**:
+      //   只 return 的话 loadingDetail 永远停在 true ⇒ 抽屉转个不停,
+      //   而"转个不停"既不像"没这个人"也不像"出错"(2026-10-23 修)。
+      //   ⚠️ 这条分支是**防御性**的(后端保证返回的就是请求的那个人),
+      //   但正因为罕见, 它的后果才最容易被忽略 —— 少一行 set 就是
+      //   "界面永远在转", 而用户看不到任何提示。
+      if (detail.employee_id !== employeeId) {
+        set({ loadingDetail: false })
+        return
+      }
       set({ detail, loadingDetail: false })
     } catch (e: any) {
       if (seq !== detailSeq) return

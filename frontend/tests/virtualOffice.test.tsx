@@ -330,6 +330,30 @@ describe('⭐ 轮询语义', () => {
     spy.mockRestore()
   })
 
+  it('⭐ 详情 employee_id 对不上 ⇒ 绝不落到抽屉里(A 的数据不能顶着 B 的标题)', async () => {
+    const api = await import('../src/api/office')
+    const spy = vi.spyOn(api, 'getOfficeEmployee')
+    // 返回的员工**不是**请求的那个 ⇒ 这份详情必须被丢弃
+    spy.mockResolvedValue({
+      ...emp({ employee_id: 'someone_else' }),
+      duties: [],
+      active_tasks: [],
+      recent_tasks: [],
+      actions: [],
+      degraded: false,
+    } as never)
+
+    await useOfficeStore.getState().selectEmployee('finance')
+
+    // ⭐ 抽屉里**不许**出现任何详情(否则就是"顶着 finance 的标题显示别人")
+    expect(useOfficeStore.getState().detail).toBeNull()
+    // ⚠️ 丢弃时必须**把 loading 收掉** —— 只 return 的话 loadingDetail
+    //   永远停在 true ⇒ 抽屉转个不停, 而"转个不停"既不像"没这个人"
+    //   也不像"出错"(2026-10-23 补: 这条分支原先只 return)。
+    expect(useOfficeStore.getState().loadingDetail).toBe(false)
+    spy.mockRestore()
+  })
+
   it('详情失败 → 记 error, **不**把 detail 渲染成空列表', async () => {
     const api = await import('../src/api/office')
     const spy = vi.spyOn(api, 'getOfficeEmployee')
