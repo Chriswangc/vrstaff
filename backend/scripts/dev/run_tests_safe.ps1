@@ -1,4 +1,4 @@
-# 分 4 进程顺序跑全量后端测试 (规避 Windows 全量内存崩溃)
+﻿# 分 4 进程顺序跑全量后端测试 (规避 Windows 全量内存崩溃)
 # 用法: powershell -File scripts/dev/run_tests_safe.ps1
 $ErrorActionPreference = 'Continue'
 $env:PYTHONIOENCODING = 'utf-8'

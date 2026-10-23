@@ -64,6 +64,8 @@ VRstaff/
 ├── docker/           # docker-compose.yml
 ├── start.sh          # 一键启动脚本（真实逻辑在此，需 Git Bash）
 ├── start.bat         # Windows 入口（包装 start.sh；必须保持纯 ASCII，勿加中文注释）
+│                    #   ⚠️ 这条规则有守卫兜着：tests/test_script_encoding_guard.py
+│                    #   （.bat/.cmd 纯 ASCII 且无 BOM；.ps1 含非 ASCII 必须带 UTF-8 BOM）
 ├── Makefile          # 常用命令封装（make help 查看全部）
 └── pyproject.toml    # ruff（line-length 100, py311）+ pytest 共享配置
 ```
@@ -799,6 +801,24 @@ E9 把"上游空答案 → 整层跳过"改成"产兜底答案 + 继续走 4 条
   ⇒ 修法：日志名带**时间戳(毫秒) + PID** ⇒ 每次运行唯一，并在输出里打印 `LOG: <路径>`。
   ⇒ **通则**：任何"跑完看日志"的脚本，**日志路径要么唯一、要么写进结果** ——
   否则你读到的那份日志**可能不是这一次跑的**。
+- ⭐⚠️ **Windows PowerShell 5.1 读**无 BOM** 的 .ps1 ⇒ 按 ANSI 代码页解码**
+  ⇒ **中文注释会把换行吃掉** ⇒ **紧跟其后的那一行不执行，而且完全不报错**
+  （rc=0、stderr 空）—— 2026-10-23 实测踩到：
+  `backend/scripts/dev/run_tests_safe.ps1` 里 `$stamp = (Get-Date).ToString('yyyyMMdd-HHmmss-fff')`
+  整行没执行 ⇒ 日志路径的时间戳是**空的**（`vrstaff_testsafe--<PID>.txt`），
+  连带"日志路径唯一"那一条改动**等于没生效**（路径仍然只是 PID 唯一）。
+  ⇒ **真实字节上的对照**（守卫里有同样的探针）：
+  有 BOM ⇒ `STAMP=[20261023-134148-314]`；无 BOM ⇒ `STAMP=[]`。
+  ⇒ **约定**：`.bat`/`.cmd` **纯 ASCII 且无 BOM**（cmd.exe 按 OEM 代码页读，
+  且 BOM 会被当成第一条命令的一部分）；`.ps1` **纯 ASCII 无 BOM** 或
+  **UTF-8 BOM** 二选一 —— 含非 ASCII 的 .ps1 **必须**带 BOM。
+  ⇒ 这条约定此前只是本文件第 66 行的一句**注释** ⇒ 现已变成**会红的守卫**：
+  `backend/tests/test_script_encoding_guard.py`（静态层 + **扫描范围自证** +
+  行为层「真实脚本 stamp 行确实执行了」，并带**反向敏感性自检**：
+  去掉 BOM 后 stamp 必须为空，否则说明探针失去分辨力）。
+  ⇒ **通则**：**Windows 上的脚本文件，编码不是"风格"而是"能不能跑"** ——
+  「无 BOM 的 UTF-8」在 Linux/macOS 上没问题，在 PS 5.1 上是**静默失效**。
+  ⚠️ `start.bat` 必须保持纯 ASCII 这条规定**有守卫兜着**（新增中文注释即变红）。
 
 ## ⭐ 可观测三件套接线（2026-10-22，批次 7-B 阶段一：B-1 / B-2 / B-3）
 

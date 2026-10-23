@@ -9,6 +9,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 脚本编码地雷：`.ps1` 加 UTF-8 BOM（PS 5.1 会**静默**吞掉中文注释后的那一行）（2026-10-23）
+
+**这一条是从"上一条改动"里挖出来的**：上一条刚把 `run_tests_safe.ps1` 的日志路径改成
+"时间戳 + PID ⇒ 每次运行唯一"，但**实测发现时间戳一直是空的** ⇒ 路径实际上**只有 PID 唯一**，
+两个会话并发跑仍可能撞名 ⇒ **上一条改动等于没生效**。
+
+- ⭐ **根因（实测复现，非推测）**：**Windows PowerShell 5.1 读无 BOM 的 `.ps1` 时
+  按 ANSI 代码页解码**（不是 UTF-8）⇒ 注释里的中文字节把**换行吃掉**
+  ⇒ 紧跟其后的那条语句被并进注释 ⇒ **该行不执行**，而且**完全不报错**
+  （`rc=0`、`stderr` 空、没有任何警告）。
+- ⭐ **真实脚本字节上的对照**（不是最小复现，是生产那一行）：
+  | 变体 | `STAMP=[...]` |
+  |---|---|
+  | 原文件（有 UTF-8 BOM） | `[20261023-134148-314]` ✅ |
+  | 同一份字节去掉 BOM | `[]` ❌（stamp 行整行没执行） |
+  ⇒ 受影响的那一行正是 `$stamp = (Get-Date).ToString('yyyyMMdd-HHmmss-fff')`。
+- **改动**：
+  - `backend/scripts/dev/run_tests_safe.ps1` —— **加 UTF-8 BOM**（除 BOM 外内容未变，
+    `git diff` 只显示第 1 行变化）；
+  - ⭐ **新增守卫** `backend/tests/test_script_encoding_guard.py`（3 passed），三层：
+    ① **扫描范围自证**：`git ls-files` 必须真的覆盖到 `start.bat` 与
+    `run_tests_safe.ps1`（范围机制坏了 ⇒ 守卫会永远绿）；
+    ② **静态层**：`.bat`/`.cmd` 必须**纯 ASCII 且无 BOM**；`.ps1` 必须是
+    「纯 ASCII 无 BOM」或「UTF-8 BOM」二选一，含非 ASCII 的 `.ps1` **必须**带 BOM；
+    ③ **行为层**（Windows）：把**真实脚本字节**逐字节切到 stamp 行、跑 PS 5.1，
+    断言 stamp **非空** —— 并带**反向敏感性自检**（去掉 BOM 后必须为空，
+    否则说明这台机器的 PS 不再按 ANSI 读 ⇒ 探针**失去分辨力**，会永远绿）。
+  - `AGENTS.md` —— 「跑变异脚本前后的工作区纪律」新增该条；目录树里 `start.bat`
+    那行补上"这条规则有守卫兜着"。
+- ⭐ **守卫能红证明**（两条变异，逐字节还原 + SHA-256 校验一致）：
+  | 变异 | 变红的断言 |
+  |---|---|
+  | M1 去掉 `run_tests_safe.ps1` 的 BOM | 静态层 + 行为层**都红**（2 failed） |
+  | M2 给 `start.bat` 加一行中文注释 | 静态层红（"`.bat` 必须是纯 ASCII"） |
+- ⭐ **为什么值得单独立一条守卫**：AGENTS.md 里「`start.bat` 必须保持纯 ASCII」
+  此前只是一句**注释** ⇒ 按本项目自己的纪律（「注释里的规则要么可执行、要么别写」）
+  现在它**会红**。
+- ⚠️ **通则**：**Windows 上的脚本文件，编码不是"风格"而是"能不能跑"** ——
+  「无 BOM 的 UTF-8」在 Linux/macOS 上没问题，在 PS 5.1 上是**静默失效**。
+- ⚠️ 本机未入库的 `backend/_run_chunked.ps1` 有同样的隐患 ⇒ 已**本地**加 BOM（不入库）。
+
 ### AGENTS.md 补写 7-G 段落（2026-10-23）—— 并把「200 vs 503」的分界写成明文
 
 审计报告 §18.8 记着一条**一直没兑现的待办**：「AGENTS.md 本批未更新（`/api/health` 降级回 503、
