@@ -1808,7 +1808,10 @@ def main() -> int:
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeScene.tsx",
             r"^([ \t]+)const employee = employees\[i\]$",
             r"\1const employee = [...employees].sort((a, b) => a.display_name.localeCompare(b.display_name))[i]",
-            ["tests/officeScene.test.tsx"],
+            # ⭐ 批次 7-V: 工位顺序在两份守卫里都被断言 ⇒ 跨文件挂载。
+            #   ⚠️ 与「按活跃度重排」那条**共用同一行锚点**(但替换方向不同) ——
+            #   两条各自命中一次, 互不干扰（每条变异都在**原始**文件上单独应用）。
+            ["tests/officeScene.test.tsx", "tests/virtualOffice.test.tsx"],
         ),
         (
             "办公室场景守卫（把动效的 reduced-motion 降级条目改掉）",
@@ -2758,7 +2761,11 @@ def main() -> int:
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "VirtualOffice.tsx",
             r"^([ \t]+)if \(error && employees\.length === 0\) \{$",
             r"\1if (error && employees.length > 0) {  // 变异: 失败不再走显式错误态",
-            ["tests/virtualOffice.test.tsx"],
+            # ⭐ 批次 7-V: 这条**同一行为**在两份守卫里都被断言 ——
+            #   `virtualOffice.test.tsx` 的「概览失败」与 `officeScene.test.tsx`
+            #   的「概览失败」⇒ 一条变异挂两个文件（`_run_tests` 是 OR 语义），
+            #   在**两个文件里各认领一次**（同文件内仍然一对一）。
+            ["tests/virtualOffice.test.tsx", "tests/officeScene.test.tsx"],
         ),
         (
             "办公室页面守卫（降级横幅的显示条件被反转）",
@@ -2769,7 +2776,10 @@ def main() -> int:
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "VirtualOffice.tsx",
             r"^([ \t]+)\{degraded && \($",
             r"\1{!degraded && (  // 变异: 横幅的显示条件被反转",
-            ["tests/virtualOffice.test.tsx"],
+            # ⭐ 批次 7-V: 横幅的**存在条件**在两份守卫里都被断言 ⇒ 跨文件挂载。
+            #   ⚠️ 这条会同时打红"降级时要有横幅"与"健康时不能有横幅"**两条**用例
+            #   ⇒ 严格口径下它只能认领其中一条(另一条另配专属变异)。
+            ["tests/virtualOffice.test.tsx", "tests/officeScene.test.tsx"],
         ),
         (
             "办公室页面守卫（降级横幅的文案不再说「状态未知」）",
@@ -2802,7 +2812,8 @@ def main() -> int:
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "VirtualOffice.tsx",
             r"onOpen=\{selectEmployee\}",
             r"onOpen={() => undefined}",
-            ["tests/virtualOffice.test.tsx"],
+            # ⭐ 批次 7-V: 点击 → 抽屉这条交互在两份守卫里都被断言 ⇒ 跨文件挂载。
+            ["tests/virtualOffice.test.tsx", "tests/officeScene.test.tsx"],
         ),
         (
             "办公室页面守卫（工位不再可键盘聚焦）",
@@ -2812,7 +2823,8 @@ def main() -> int:
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeDesk.tsx",
             r"^([ \t]+)tabIndex=\{0\}$",
             r"\1tabIndex={-1}",
-            ["tests/virtualOffice.test.tsx"],
+            # ⭐ 批次 7-V: 键盘可达在两份守卫里都被断言 ⇒ 跨文件挂载。
+            ["tests/virtualOffice.test.tsx", "tests/officeScene.test.tsx"],
         ),
         (
             "参数处理守卫（未知参数不再报错退出）",
@@ -3128,6 +3140,190 @@ def main() -> int:
             BACKEND_ROOT / "scripts" / "dev" / "verify_e2e_catches_regressions.py",
             r'^(\s+)"降级未知码守卫（前端编了一个不存在的阶段名）",$',
             r'\1"降级未知码守卫（名字被人改了）",',
+            ["tests/test_frontend_case_mutation_coverage_guard.py"],
+        ),
+        # ── 批次 7-V: 「办公室场景」与「数据通路」两份守卫的**用例级**专属变异 ──
+        # ⭐ 背景（2026-10-24 实测）: 7-U 只把覆盖矩阵做进了
+        #   `frontend/tests/traceDegradation.test.tsx` 一个文件。实测发现
+        #   `officeScene.test.tsx` 的 **27** 条用例里只有 **9** 条有专属变异
+        #   ⇒ 另 **18** 条**彻底没人证明**（一个变异都碰不到它们）;
+        #   而 `virtualOffice.test.tsx` 的 **15** 条里, 有 **2** 条
+        #   （工位顺序两条）只是被别的变异**顺带**弄红 ⇒ 性质同样没人证明。
+        # ⇒ 下面这一组把这两份文件的每条用例都配上**冲着它来**的变异。
+        # ⭐⭐ 纪律: 一条用例 ↔ 一条**冲着它来**的变异, 一一对应 ——
+        #   「一条变异把好几条用例打红」不叫「冲着它来」, 那叫**级联**。
+        #   ⇒ 所以下面每条的锚点都选在**只有那一条用例会在意**的地方。
+        (
+            "办公室场景守卫（场景容器退回卡片栅格）",
+            # ⭐ 用户明确说过"不要现在的卡片样式" ⇒ 场景化是**产品要求**,
+            #   不是实现细节: `.office-scene`(整间办公室) ↔ `.office-grid`(旧卡片阵)。
+            #   退回栅格 ⇒ 一屏扫过去看不出"谁在干什么" ⇒ 名册与办公室的分工就没了。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeScene.tsx",
+            r'^([ \t]+)<div className="office-scene">$',
+            r'\1<div className="office-grid">',
+            ["tests/officeScene.test.tsx"],
+        ),
+        (
+            "办公室场景守卫（房间里的绿植被搬走了）",
+            # ⭐ 房间的零件是**构图**的一部分: 墙/窗/门/白板/时钟/绿植/饮水机/地毯。
+            #   少一个 ⇒ 画面立刻不像一间办公室 ⇒ 而"像不像办公室"正是这一页的存在理由。
+            # ⚠️ 替换串落在 **JSX 子节点**里 ⇒ 注释必须用 `{/* */}`(JSX 注释容器),
+            #   裸 `//` 在这里是**文本**而不是注释(会被渲染进 DOM)。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeRoom.tsx",
+            r"^([ \t]+)<RoomPlant />$",
+            r"\1{/* 变异: 绿植被搬走了 */}",
+            ["tests/officeScene.test.tsx"],
+        ),
+        (
+            "办公室场景守卫（名牌不写岗位了）",
+            # ⭐ 名牌是**两行**: 名字 + 岗位。岗位那行没了 ⇒ 看画面的人只知道
+            #   "有个叫财务专员的人"(名字里带岗位是巧合), 不知道他管什么。
+            # ⚠️ 锚点必须带上 `office-nameplate-title` —— `employee.title` 在
+            #   同一文件里出现两次(aria-label 与名牌), 不限定就会命中错的那处。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeDesk.tsx",
+            r'^([ \t]+)<span className="office-nameplate-title">\{employee\.title \|\| \'未声明岗位\'\}</span>$',
+            r'\1<span className="office-nameplate-title">未声明岗位</span>',
+            ["tests/officeScene.test.tsx"],
+        ),
+        (
+            "办公室场景守卫（执行中的徽标类名被改了）",
+            # ⭐ 四态各有各的**色/形**信号, 类名就是那个信号的载体
+            #   (`.office-badge-running` / `-pending` / `-queued` / `-unknown`)。
+            #   改掉"执行中"那一档 ⇒ 画布上少了一枚品牌色徽标 ⇒ 状态与颜色对不上。
+            # ⭐ 为什么瞄**类名**而不是整块徽标逻辑: 类名错只伤"执行中"这一态,
+            #   其它三态的载体**原封不动** ⇒ 不会级联到别的用例。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeDesk.tsx",
+            r"^([ \t]+)running: 'running',$",
+            r"\1running: 'executing',  // 变异: 执行中的徽标类名被改了",
+            ["tests/officeScene.test.tsx"],
+        ),
+        (
+            "办公室场景守卫（等审批的徽标类名被改了）",
+            # ⭐ `awaiting_approval → pending` 是**故意**的同源映射(与全站
+            #   --glow-pending / --warning 同一语义)。改成别的 ⇒ 工位头顶那枚
+            #   琥珀徽标消失 ⇒ "卡着等人批"这件事在画布上**看不出来**。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeDesk.tsx",
+            r"^([ \t]+)awaiting_approval: 'pending',$",
+            r"\1awaiting_approval: 'approval',  // 变异: 等审批的徽标类名被改了",
+            ["tests/officeScene.test.tsx"],
+        ),
+        (
+            "办公室场景守卫（空闲态也挂了徽标）",
+            # ⭐ 徽标回答的是"有没有需要你留意的事" ⇒ **空闲恰恰是"没有事"**。
+            #   给空闲也挂一枚 ⇒ 徽标就不再是信号, 只是装饰 ⇒ 六张桌子全是徽标
+            #   ⇒ 真正需要你留意的那一个反而被淹没了。
+            # ⚠️ 用**单行**替换(逗号后追加一项): 多行替换串会让探针算不出来
+            #   (探针按 `\1` 去掉缩进后要**逐字**出现在结果里)。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeDesk.tsx",
+            r"^([ \t]+)queued: 'queued',$",
+            r"\1queued: 'queued', idle: 'idle',  // 变异: 空闲态也挂了徽标",
+            ["tests/officeScene.test.tsx"],
+        ),
+        (
+            "办公室场景守卫（work_state 缺失就猜成空闲）",
+            # ⭐⭐ 这是**最要命**的一条: work_state 缺失/认不出时, 猜成"空闲"
+            #   等于把一次数据库故障说成"大家都没在干活" ——
+            #   与后端 `app/api/tasks.py::_office_stats` 的纪律同源。
+            #   正确做法是按 unknown 处理(桌面留空 + 灰问号)。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeDesk.tsx",
+            r"^([ \t]+)const state: WorkState = employee\.work_state \?\? 'unknown'$",
+            r"\1const state: WorkState = employee.work_state ?? 'idle'  // 变异: 认不出就猜成空闲",
+            ["tests/officeScene.test.tsx"],
+        ),
+        (
+            "办公室场景守卫（主状态就是等审批时也重复挂便签）",
+            # ⭐ 「等审批」计数是**独立于主状态**的一件事; 但当主状态**本身就是**
+            #   等审批时, 头顶那枚琥珀徽标已经说清楚了 ⇒ 再挂一枚便签是重复啰嗦。
+            #   改动后 ⇒ 同一个"等审批"在工位上出现两次 ⇒ 信号被稀释。
+            # ⚠️ 锚点选在 **JSX 显示条件**上而不是变量定义上:
+            #   变量那行已经被另一条变异占用(藏掉徽标), 同文件同锚点会让两条变异互相干扰。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeDesk.tsx",
+            r"^([ \t]+)\{showPendingBadge && \($",
+            r"\1{(showPendingBadge || state === 'awaiting_approval') && (",
+            ["tests/officeScene.test.tsx"],
+        ),
+        (
+            "办公室场景守卫（零个待批也挂了便签）",
+            # ⭐ 没有待批任务 ⇒ 工位上不该出现"等审批 0"这种徽标 ——
+            #   它会让人以为"有件事卡住了, 数字是 0"(读起来像坏了)。
+            #   `> 0` 写成 `>= 0` ⇒ 计数为 0 时也挂 ⇒ 徽标在骗人。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeDesk.tsx",
+            r"^([ \t]+)const showPendingBadge = employee\.waiting_approval_count > 0 && state !== 'awaiting_approval'$",
+            r"\1const showPendingBadge = employee.waiting_approval_count >= 0 && state !== 'awaiting_approval'  // 变异: 零个待批也挂了便签",
+            ["tests/officeScene.test.tsx"],
+        ),
+        (
+            "办公室场景守卫（降级横幅永远显示）",
+            # ⭐ degraded = "后端判据不可信" ⇒ 健康时**不该**有横幅。
+            #   横幅永远显示 ⇒ 一旦判据不可信过一次, 之后每次都挂 ⇒
+            #   "状态未知"变成一句永远挂在那儿的噪音, 于是没人再看它。
+            # ⭐ 与「显示条件被反转」共用同一行锚点, 但**方向相反** ——
+            #   一条拆掉"降级时要有", 一条拆掉"健康时不能有" ⇒ 两边都被证明过。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "VirtualOffice.tsx",
+            r"^([ \t]+)\{degraded && \($",
+            r"\1{true && (",
+            ["tests/officeScene.test.tsx"],
+        ),
+        (
+            "办公室场景守卫（房间少了一个工位）",
+            # ⭐ 房间是 3×3 = **9 个位置**（6 占用 + 3 空）—— 空位本身也是信息
+            #   ("编制没满")。少一个 ⇒ 画面上只剩 2 个空位 ⇒ 那条信息说错了。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeScene.tsx",
+            r"^export const OFFICE_SLOTS = COLS \* ROWS$",
+            r"export const OFFICE_SLOTS = COLS * ROWS - 1  // 变异: 房间少了一个工位",
+            ["tests/officeScene.test.tsx"],
+        ),
+        (
+            "办公室场景守卫（空工位变得可点击了）",
+            # ⭐ 空工位**不是**"一个待激活的按钮": 给了 role/tabindex ⇒
+            #   键盘用户能 Tab 到一个空桌子并按下去 ⇒ 那是**骗人的交互位**。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeDesk.tsx",
+            r'office-desk-cell office-desk-empty"',
+            r'office-desk-cell office-desk-empty" role="button" tabIndex={0}',
+            ["tests/officeScene.test.tsx"],
+        ),
+        (
+            "办公室场景守卫（公告板把执行中的计数算成排队）",
+            # ⭐ 公告板与工位必须给出**同一个答案**（"1 人在执行" vs 工位上的徽标）。
+            #   统计口径一错 ⇒ 抬头看汇总与低头看工位会得到两件事 ⇒ 用户不信任何一个。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "VirtualOffice.tsx",
+            r"^([ \t]+)running: employees\.filter\(\(e\) => e\.work_state === 'running'\)\.length,$",
+            r"\1running: employees.filter((e) => e.work_state === 'queued').length,  // 变异: 执行中的计数算成了排队",
+            ["tests/officeScene.test.tsx"],
+        ),
+        (
+            "办公室场景守卫（悬停卡不显示当前任务标题）",
+            # ⭐ 悬停卡回答的是"此刻在办什么" ⇒ 标题是它唯一的内容。
+            #   改成显示 goal(常为空) ⇒ 卡片变成空白 ⇒ 用户悬停得不到任何信息。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeDesk.tsx",
+            r"employee\.current_task\.title",
+            r"employee.current_task.goal",
+            ["tests/officeScene.test.tsx"],
+        ),
+        (
+            "办公室场景守卫（前端把工位按活跃度重排）",
+            # ⭐⭐ 工位是**固定座位**: 人不该因为忙就换位置, 位置跳变会让
+            #   "盯着某个人看"这件事失效（决策 D1）。
+            #   按活跃度重排 ⇒ 忙的人被提到最前面 ⇒ 一刷新位置就变 ⇒ 座位不再是座位。
+            # ⚠️ 排序必须**稳定**(同态之间保持原顺序) ⇒ 用 0/1 权重而不是 -1/1
+            #   —— 后者会把"全是 running"的那一组也打乱 ⇒ 级联到"工位顺序"那条用例。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeScene.tsx",
+            r"^([ \t]+)const employee = employees\[i\]$",
+            r"\1const employee = [...employees].sort((a, b) => (a.work_state === 'running' ? 0 : 1) - (b.work_state === 'running' ? 0 : 1))[i]",
+            ["tests/virtualOffice.test.tsx"],
+        ),
+        # ── 7-V 新放宽的那条判据, 也得有反例证明它**能变红** ─────────────────
+        (
+            "用例级覆盖矩阵守卫（跨文件共享又被当成冲突 ⇒ 判据退回全局一对一）",
+            # ⭐ 这条守的是 7-V **新放宽**的那条判据: 跨文件**共享**是合法的。
+            #   如果有人把判据改回「全局一对一」, 清单里那 5 条跨文件共享的变异
+            #   会被判成「一条变异认领了两条用例」⇒ 矩阵**整片红** ——
+            #   而症状是「清单突然坏了」, 真相是「判据被改窄了」⇒ 两件事长得一样。
+            # ⇒ 这条变异把「同文件内」重新变成「跨文件也算」⇒ 守卫必须红。
+            # ⚠️ 只改**判据那一行** ⇒ 文件仍能编译 ⇒ 是「守卫红了」而不是「文件坏了」。
+            BACKEND_ROOT / "tests" / "test_frontend_case_mutation_coverage_guard.py",
+            r"^([ \t]+)if len\(who\) > 1:$",
+            r"\1if len(who) > 1 or label in {l for (r, l) in owners if r != rel}:",
             ["tests/test_frontend_case_mutation_coverage_guard.py"],
         ),
     ]

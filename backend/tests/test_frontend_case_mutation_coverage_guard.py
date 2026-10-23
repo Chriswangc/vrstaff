@@ -15,15 +15,23 @@
   ⇒ 本守卫把覆盖矩阵落到**用例级**: 一条用例 ↔ 一条专属变异, **一一对应**。
   ⇒ 任何一条**新增**用例没登记 ⇒ 本守卫立刻红。
 
+  ⭐⭐ 批次 7-V（2026-10-24）把覆盖面从 1 个文件扩到 **3 个**（53 条用例）:
+    traceDegradation 11 + officeScene 27 + virtualOffice 15。
+    实测推翻了这张表里的旧结论: officeScene 的 27 条里**不是**"19 条级联",
+    而是 **18 条彻底没人证明**（9 条各打红 1 条, 剩下 18 条一个变异都碰不到）;
+    virtualOffice 的 15 条里**全部**被某个变异碰得到, 但有 **2 条**
+    （工位顺序两条）只是被**别的**变异顺带弄红 ⇒ 性质同样没人证明。
+
 本守卫做两件事:
   R1  真矩阵健康
       · 清单里的用例集合 == 测试文件里 it() 的集合（不多不少, 双向）
       · 每条用例登记的变异**真实存在**于注册表
       · 那条变异**挂着**这个测试文件（否则「冲着它来」不成立）
-      · 一条变异不能被两条用例认领（「冲着它来」= 一对一）
-      · 挂在受管测试文件上的变异**必须**被某条用例认领
+      · ⭐ **同一个文件内**, 一条变异不能被两条用例认领（一对一）
+        ⇒ **跨文件共享允许**（同一条变异在两个文件里各认领一次）
+      · 挂在受管测试文件上的变异**必须**被该文件的某条用例认领
   R2  ⭐ 反向自检: 判据本身必须**能报出问题** ——
-      造坏清单(漏用例 / 变异名不存在 / 变异挂错文件 / 一条变异被两条用例认领 /
+      造坏清单(漏用例 / 变异名不存在 / 变异挂错文件 / 同文件内一条变异被两条用例认领 /
       变异没人认领) ⇒ 必须报出问题; 造好清单 ⇒ 必须**不**报。
       ⚠️ 没有 R2, 这条守卫就只是「永远绿」的许愿。
 
@@ -116,15 +124,24 @@ def _coverage_problems(manifest: dict, frontend_root: Path, entries: list) -> li
                     " ⇒ 它不是「冲着这条用例来」的"
                 )
 
-    # ④ 一条变异不能被两条用例认领（「冲着它来」= 一对一）
-    owners: dict[str, list[str]] = {}
+    # ④ 同一个文件内, 一条变异不能被两条用例认领（「冲着它来」= 一对一）
+    #    ⭐⭐ **跨文件共享是允许的**（2026-10-24, 批次 7-V 实测后才放开的）:
+    #      同一个行为被**两份守卫文件**各自断言时（例如「概览失败 → 显式错误态」
+    #      在 officeScene 与 virtualOffice 里各有一条用例）, 一条变异挂两个文件
+    #      才是**诚实的** —— 它在每个文件里各自证明了一件事。
+    #      ⇒ 判据必须按**文件**分组: 跨文件不算"一条变异认领两条用例",
+    #        同文件内才算（那才是"一条变异冒充两件事"）。
+    #    ⚠️ 旧口径（全局一对一）与规则⑤**互斥**: 一条变异挂两个受管文件时,
+    #      规则⑤要求它在**两个文件里都被认领** ⇒ 全局一对一必然报冲突。
+    owners: dict[tuple[str, str], list[str]] = {}
     for rel, cases in manifest.items():
         for case, label in cases.items():
-            owners.setdefault(label, []).append(f"{rel}::{case}")
-    for label, who in sorted(owners.items()):
+            owners.setdefault((rel, label), []).append(f"{rel}::{case}")
+    for (rel, label), who in sorted(owners.items()):
         if len(who) > 1:
             problems.append(
-                f"变异「{label}」被 {len(who)} 条用例认领 ⇒「冲着它来」必须一对一"
+                f"{rel}: 变异「{label}」被 {len(who)} 条用例认领"
+                " ⇒「冲着它来」必须一对一(同一个文件内)"
             )
 
     # ⑤ 挂在受管测试文件上的变异必须被某条用例认领
@@ -224,7 +241,7 @@ def test_detects_mutation_attached_to_another_file():
 
 
 def test_detects_one_mutation_claimed_by_two_cases():
-    """一条变异被两条用例认领 ⇒ 必须报出来（「冲着它来」必须一对一）。"""
+    """**同一个文件内**一条变异被两条用例认领 ⇒ 必须报出来（「冲着它来」必须一对一）。"""
     manifest = _real_manifest()
     rel = "tests/traceDegradation.test.tsx"
     cases = sorted(manifest[rel])
@@ -232,6 +249,35 @@ def test_detects_one_mutation_claimed_by_two_cases():
     problems = _coverage_problems(manifest, FRONTEND_ROOT, _real_entries())
     assert problems, "一条变异被两条用例认领必须被报出来"
     assert any("一对一" in p for p in problems), problems
+
+
+def test_allows_cross_file_sharing():
+    """⭐ 跨文件共享**不许**被误报（2026-10-24, 批次 7-V）。
+
+    ⭐ 为什么必须显式钉住这条: 同一个行为被两份守卫文件各自断言时
+    （例如「概览失败 → 显式错误态」在 officeScene 与 virtualOffice 里各有一条）,
+    **一条**变异挂两个文件才是诚实的 —— 它在每个文件里各自证明了一件事。
+    ⇒ 判据按**文件**分组（见 `_coverage_problems` ④）;
+    ⇒ 而「跨文件共享必须被允许」这件事本身, 一旦判据被改回全局一对一
+    就会**静默**把共享判成冲突 ⇒ 那时候清单会红, 但红的原因没人看得懂。
+    ⇒ 本条把"共享是合法的"钉成**可执行**的性质。
+    """
+    manifest = _real_manifest()
+    a, b = "tests/officeScene.test.tsx", "tests/virtualOffice.test.tsx"
+    # 找一条**本来就**跨文件共享的变异（清单里同一 label 出现在两个文件里）
+    shared = next(
+        (
+            label
+            for label in set(manifest[a].values()) & set(manifest[b].values())
+        ),
+        None,
+    )
+    assert shared, "清单里应当存在跨文件共享的变异（7-V 起有 5 条）"
+    # ⭐ 判据要**允许**这种共享 ⇒ 真清单（它本来就有 5 条共享）必须**不**报冲突。
+    problems = _coverage_problems(manifest, FRONTEND_ROOT, _real_entries())
+    assert not any("一对一" in p for p in problems), (
+        f"跨文件共享被误判成冲突: {problems}"
+    )
 
 
 def test_detects_unclaimed_mutation():
