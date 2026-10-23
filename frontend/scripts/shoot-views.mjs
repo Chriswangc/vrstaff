@@ -101,6 +101,7 @@ console.log('EMPLOYEE:', empId)
 // 文案会改, testid 是约定。
 const SHOTS = [
   ['employees', 'nav-employees'],
+  ['office', 'nav-office'],
   ['workspace', empId ? `nav-employee-${empId}` : null],
   ['tasks', 'nav-tasks'],
   ['approvals', 'nav-approvals'],
@@ -128,7 +129,33 @@ for (const [name, testid] of SHOTS) {
   }
 }
 
-// ── 4) 控制台错误汇总 ───────────────────────────────────────────────────
+// ── 4) 虚拟办公室的抽屉态: 点工位卡开右侧抽屉 ────────────────────────────
+// ⚠️ 这一步单独拍: 抽屉**只有点开才看得见**, 而上面的逐视图清单里
+//   办公室那张是"卡阵全貌" —— 两张合起来才覆盖这个视图的两个状态。
+//   点的是"当前有活"的那张卡(否则抽屉里全是"无进行中任务", 看不出信息量)。
+try {
+  // ⚠️ 必须先切回办公室视图: 上面的循环最后停在 admin 视图, 而办公室的
+  //   卡阵是**按需挂载**的 —— 视图没切过去时 DOM 里根本没有那些卡片,
+  //   定位器会一直等到超时(实测踩过)。
+  await page.getByTestId('nav-office').click({ timeout: 8000 })
+  await page.waitForTimeout(2200)
+  const running = await page
+    .locator('[data-work-state="running"]')
+    .first()
+    .getAttribute('data-testid')
+  if (running) {
+    await page.getByTestId(running).click({ timeout: 8000 })
+    await page.waitForTimeout(1600)
+    await page.screenshot({ path: resolve(OUT, 'office-drawer.png'), fullPage: false })
+    console.log(`OK   office-drawer  (卡片 ${running})`)
+  } else {
+    console.log('SKIP office-drawer (没有 running 状态的工位卡)')
+  }
+} catch (e) {
+  console.log(`FAIL office-drawer: ${String(e).split('\n')[0]}`)
+}
+
+// ── 5) 控制台错误汇总 ───────────────────────────────────────────────────
 console.log('\n=== console errors (' + consoleErrors.length + ') ===')
 for (const e of [...new Set(consoleErrors)].slice(0, 25)) console.log(e)
 
