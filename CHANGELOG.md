@@ -81,6 +81,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - ⚠️ 第一轮实跑**整轮作废**：它跑在 `6cc31a7`（`deep_employee` 修复与新增守卫尚未提交）
   ⇒ 与最终代码对不上号 ⇒ **跨提交态的实跑数字没有意义** ⇒ 停掉重跑。
 
+#### ⭐ 自审时抓到的**假红**：变异脚本的「变异改坏了」判定曾**失明**
+
+- 核「139/139 全部变红」时顺手**单条**复核了注册表里唯一一条**前端**用例的变异
+  ⇒ 发现它是**假红**：守卫一句断言都没执行，却被记成「✅ 变异后变红」。
+- 根因二：① 那条替换串用了 **Python 风格的 `#` 注释** ⇒ TypeScript 语法错误
+  ⇒ esbuild 转译失败 ⇒ vitest 收集到 **0 个用例**；
+  ② 框架判「变异改坏了」的标记词落在跑器返回的**尾部窗口之外**
+  ⇒ `_is_broken_mutation(窗口)` = False（而完整输出判 True）⇒ 恰好失明。
+- 修法：替换串改 `//`（TS 合法语法）；判定移到**跑器**里做（完整输出还在手上时）
+  并用**哨兵前缀**到窗口上，判定抽成纯函数 `_window_with_broken_flag()`。
+- 改完实跑是**真断言红**：`tests/virtualOffice.test.tsx (23 tests | 1 failed)` /
+  `× ⭐ 多任务时两件事不互相吞 (R3.1) > …琥珀徽标同时在` /
+  `Unable to find an element by: [data-testid="office-pending-it_support"]`。
+- 守卫 `backend/tests/test_mutation_broken_detection_guard.py`（5 条，已实跑证明能红），
+  变异登记 +1（注册表 139 → **140**）。
+- ⭐ **通则**：`rc != 0` 有三种含义（守卫抓到了 / 守卫没跑 / 变异自己坏了），
+  **只有第一种**叫「能红」⇒ 这条已写进 AGENTS.md §29⑤。
+  （我自己的探针第一次也栽在这：rc=4 是「文件不存在」，我却判成「守卫变红」。）
+
 #### 遗留
 
 - **P6 / P8 / P9 仍挂着**（见 §21.1）；**降级摘要只到 API 层**（前端 trace 抽屉还没渲染）；
