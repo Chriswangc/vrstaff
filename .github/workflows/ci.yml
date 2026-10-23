@@ -275,10 +275,11 @@ jobs:
     # ── @ci-timeout-budget (机器可读; 由 backend/scripts/dev/ci_timeout_budget.py check 校验) ──
     # @budget entries: 172
     # @budget baseline_seconds: 328.1
-    # @budget per_entry_seconds: 15
+    # @budget per_entry_seconds: 14.07
     # @budget safety_factor: 8
     # @budget shards: 3
-    timeout-minutes: 150
+    # @budget shard_seconds: 1155.4, 782.0, 924.2
+    timeout-minutes: 160
     steps:
       - uses: actions/checkout@v4
 

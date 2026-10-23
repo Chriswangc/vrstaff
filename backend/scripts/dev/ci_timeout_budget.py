@@ -278,14 +278,15 @@ def shard_requirements(
         picked = mod._select_entries(entries, [], shard=f"{i}/{shards}")[0]
         files = {t for e in picked for t in e[4] if _exists(t)}
         base_i = baseline_seconds * len(files) / total_files
-        model_need = math.ceil(
-            (base_i + len(picked) * per_entry_seconds) / 60.0 * safety_factor
+        # ⚠️ 两条口径都走**同一个公式出处** `_need_minutes`（见它的说明）
+        model_need = _need_minutes(
+            base_i + len(picked) * per_entry_seconds, safety_factor
         )
         measured: float | None = None
         measured_need: int | None = None
         if shard_seconds and i < len(shard_seconds):
             measured = shard_seconds[i]
-            measured_need = math.ceil(measured / 60.0 * safety_factor)
+            measured_need = _need_minutes(measured, safety_factor)
         need = max(v for v in (model_need, measured_need) if v is not None)
         out.append(
             {
@@ -303,12 +304,29 @@ def shard_requirements(
     return out
 
 
+def _need_minutes(total_seconds: float, safety_factor: float) -> int:
+    """把「秒数」换算成**需要的上限分钟数**（向上取整）—— ⭐**唯一的公式出处**。
+
+    ⭐⭐ 为什么必须收敛到**一个**函数（2026-10-23 批次 7-T 实测踩到）：
+      原本这条式子散在**三处**（`required_minutes` / 分片的模型口径 /
+      分片的实测口径）⇒ 于是「把需要的上限算成 0」这个变异**只打中了一处**，
+      而**真实 ci.yml 走的是分片分支**（`check()` 在分片模式下会用分片口径
+      **重算** `need`）⇒ 被变异的那个函数**根本不会被调用**
+      ⇒ 变异成了**静默 no-op** ⇒ 守卫当然还是绿的
+      ⇒ 守卫文件"没抓住变异"看起来像"守卫坏了"，真相是**变异打错了地方**。
+
+      ⇒ 收敛成一处之后：**任何一处算错，三条路径一起错**
+      ⇒ 一条变异就能同时打中单 job 与分片两种口径 ⇒ 守卫与变异都变得可信。
+    """
+    return math.ceil(total_seconds / 60.0 * safety_factor)
+
+
 def required_minutes(
     *, baseline_seconds: float, per_entry_seconds: float, entries: int, safety_factor: float
 ) -> int:
     """按式子算出**需要的上限**（分钟，向上取整）。"""
     total_seconds = baseline_seconds + entries * per_entry_seconds
-    return math.ceil(total_seconds / 60.0 * safety_factor)
+    return _need_minutes(total_seconds, safety_factor)
 
 
 def check(ci_path: Path) -> int:

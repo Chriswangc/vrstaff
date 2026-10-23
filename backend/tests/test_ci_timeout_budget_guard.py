@@ -134,15 +134,33 @@ def _with_shard_mode(src: str, shards: int) -> str:
 
 
 def _set_shard_seconds(src: str, values: list[float]) -> str:
-    """在预算块里写入 `@budget shard_seconds`（**每片**的实测秒数）。"""
+    """在预算块里写入 `@budget shard_seconds`（**每片**的实测秒数）。
+
+    ⚠️ 纪律: **替换**而不是**追加** —— 同一个键出现两行时, 读取端只认**最后一行**
+      ⇒ 追加会造成"旧行仍然生效" ⇒ 反例静默失效(看着像"守卫坏了")。
+    """
+    if re.search(r"^[ \t]*#[ \t]*@budget shard_seconds:", src, flags=re.M):
+        return re.sub(
+            r"^([ \t]*#[ \t]*@budget shard_seconds:).*$",
+            lambda m: m.group(1) + " " + ", ".join(str(v) for v in values),
+            src,
+            flags=re.M,
+        )
     out: list[str] = []
     for ln in src.splitlines(keepends=True):
         out.append(ln)
         if re.match(r"^[ \t]*#[ \t]*@budget shards:", ln):
-            out.append("    # @budget shard_seconds: " + ", ".join(str(v) for v in values) + "\n")
+            out.append(
+                "    # @budget shard_seconds: " + ", ".join(str(v) for v in values) + "\n"
+            )
     text = "".join(out)
     assert "@budget shard_seconds:" in text, "预算块里找不到 shards 行 ⇒ 格式变了，本条要跟着改"
     return text
+
+
+def _real_shard_seconds() -> list[float]:
+    """从**真** ci.yml 读出每片的实测秒数（不写死）。"""
+    return budget.read_budget_series(CI_YML.read_text(encoding="utf-8"), "shard_seconds")
 
 
 # ── ① 真 ci.yml 必须绿 ────────────────────────────────────────────────
@@ -211,6 +229,10 @@ def test_shard_mode_requires_the_slowest_shard(tmp_path: Path):
             baseline_seconds=b["baseline_seconds"],
             per_entry_seconds=b["per_entry_seconds"],
             safety_factor=b["safety_factor"],
+            # ⚠️ **带上真 ci.yml 里的实测秒数** —— 变体是从真 ci.yml 派生的
+            #   ⇒ 变体里本来就带着这些值 ⇒ 期望值必须按**同一套**输入算,
+            #   否则"变体继承了实测值、期望值只按模型算" ⇒ 期望与现实脱节。
+            shard_seconds=_real_shard_seconds(),
         )
     )
     variant_ok = _set_job_timeout(_with_shard_mode(src, shards), need)
@@ -231,6 +253,10 @@ def test_shard_mode_green_when_enough(tmp_path: Path):
             baseline_seconds=b["baseline_seconds"],
             per_entry_seconds=b["per_entry_seconds"],
             safety_factor=b["safety_factor"],
+            # ⚠️ **带上真 ci.yml 里的实测秒数** —— 变体是从真 ci.yml 派生的
+            #   ⇒ 变体里本来就带着这些值 ⇒ 期望值必须按**同一套**输入算,
+            #   否则"变体继承了实测值、期望值只按模型算" ⇒ 期望与现实脱节。
+            shard_seconds=_real_shard_seconds(),
         )
     )
     variant = _set_job_timeout(variant, need)
@@ -257,6 +283,10 @@ def test_measured_shard_seconds_are_used(tmp_path: Path):
             baseline_seconds=b["baseline_seconds"],
             per_entry_seconds=b["per_entry_seconds"],
             safety_factor=b["safety_factor"],
+            # ⚠️ **带上真 ci.yml 里的实测秒数** —— 变体是从真 ci.yml 派生的
+            #   ⇒ 变体里本来就带着这些值 ⇒ 期望值必须按**同一套**输入算,
+            #   否则"变体继承了实测值、期望值只按模型算" ⇒ 期望与现实脱节。
+            shard_seconds=_real_shard_seconds(),
         )
     )
     variant = _set_shard_seconds(_with_shard_mode(src, shards), [999999.0] * shards)
