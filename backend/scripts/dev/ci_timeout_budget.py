@@ -1,0 +1,248 @@
+"""CI「守卫有效性」job 的**超时预算**校验器（2026-10-23，批次 7-P）。
+
+============================================================
+为什么要有这个脚本（它守的是哪个洞）
+============================================================
+`.github/workflows/ci.yml` 里 `test-guard-effectiveness` 的 `timeout-minutes`
+是这个 job **唯一**的失败上限。而它的代价是**不对称**的：
+
+  · 卡太紧 ⇒ job 被 kill ⇒ **一条失败断言都没有**，只有超时日志
+    ⇒ 看的人会误判成"某条变异没抓住"，而真相是"门禁根本没跑完"；
+  · 给得宽 ⇒ 只是 CI 多跑几分钟。
+
+而"上限该给多少"的**唯一依据**，曾经是一段**注释里的散文**：
+既没人验过，又成了下一个人拿它当依据的东西（**自我强化**）。
+实测已经翻车过一次：注册表从 129 条长到 164 条，散文里的
+"0.15 分钟/条"早就偏了 1.5 倍，而上限还停在 200 分钟
+⇒ 按那条式子算出来的下限（344 分钟）**已经超过现值**。
+
+⇒ 本脚本把这件事变成**可执行的**：
+
+  · **条数**从注册表**按 AST 数出来**（不是从注释里读 —— 注释读条数
+    等于自己证明自己）；注册表一旦加条目而预算没跟着改 ⇒ **秒红**；
+  · **上限**按式子**算出来**再与 `timeout-minutes` 比；
+  · 校验放在 CI 里**跑变异之前** ⇒ 预算过时是**秒红**，
+    而不是烧掉 40 分钟变异时间之后才发现。
+
+============================================================
+口径（与 ci.yml 注释里那条式子一致）
+============================================================
+    需要(分钟) = ceil( (基线秒 + 条数 × 每条秒) / 60 × 保守系数 )
+    实际 timeout-minutes 必须 >= 需要
+
+  · 基线秒   = 跑一遍全部用例文件的时间（**实测**，一次性）
+  · 每条秒   = 变异阶段的每条平均耗时（**实测**，随条目构成变化）
+  · 保守系数 = "CI 比本机慢多少"的**猜测**（本机实测 ≠ CI 实测），
+               代价不对称 ⇒ 取大（8）
+  · 条数     = **注册表 AST 实数**（唯一真相源）
+
+============================================================
+用法
+============================================================
+    python scripts/dev/ci_timeout_budget.py                     # 校验（默认）
+    python scripts/dev/ci_timeout_budget.py check [ci_yml 路径]
+    python scripts/dev/ci_timeout_budget.py calc <基线秒> <变异秒> <条数>
+
+退出码：0 = 绿；1 = 红（预算过时 / 上限不够）；2 = 红（配置本身坏了）。
+"""
+
+from __future__ import annotations
+
+import ast
+import math
+import re
+import sys
+from pathlib import Path
+
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+BACKEND_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = BACKEND_ROOT.parent
+CI_YML = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+REGISTRY_SCRIPT = BACKEND_ROOT / "scripts" / "dev" / "verify_e2e_catches_regressions.py"
+
+JOB_NAME = "test-guard-effectiveness"
+
+#: ci.yml 里那块**机器可读**的预算块（散文不进预算，散文只解释来历）
+BUDGET_KEYS = ("entries", "baseline_seconds", "per_entry_seconds", "safety_factor")
+_BUDGET_LINE = re.compile(r"^\s*#\s*@budget\s+([a-z_]+)\s*:\s*([0-9]+(?:\.[0-9]+)?)\s*$")
+
+
+def read_budget(ci_src: str) -> dict[str, float]:
+    """从 ci.yml 注释里读出 `@budget` 块（**键值对**，不是散文）。
+
+    ⚠️ 纪律：预算**不许**写在散文里 —— 散文会被下一个人改口径、
+    改单位、悄悄换掉数字，而没有任何东西会红。
+    ⇒ 散文只解释"这些数字怎么来的"，数字本身在 `@budget` 块里。
+    """
+    out: dict[str, float] = {}
+    for line in ci_src.splitlines():
+        m = _BUDGET_LINE.match(line)
+        if m:
+            key, val = m.group(1), m.group(2)
+            out[key] = float(val)
+    return out
+
+
+def read_timeout(ci_src: str) -> int | None:
+    """取 `test-guard-effectiveness` 这个 job 的 `timeout-minutes`。
+
+    ⚠️ 只在**那个 job 的作用域内**找 ⇒ 别的 job 的 timeout 不会被误读。
+    ⚠️ job 头按**缩进**锚（2 个空格）⇒ 注释里提到的同名 job 名不会被误当成 job 头
+      （ci.yml 注释里就有一处 "见 test-guard-effectiveness"）。
+    """
+    m = re.search(
+        rf"^[ \t]{{2}}{JOB_NAME}:.*?^[ \t]*timeout-minutes:[ \t]*(\d+)",
+        ci_src,
+        re.S | re.M,
+    )
+    return int(m.group(1)) if m else None
+
+
+def registry_entries(script_path: Path = REGISTRY_SCRIPT) -> int:
+    """按 AST 数出 `BEHAVIOR_MUTATIONS` 的**条目数**（唯一真相源）。
+
+    ⭐ 为什么不用"import 一下读 len()"：
+      该清单定义在 `main()` **函数体内部** ⇒ 模块级取不到 ⇒ 必须走 AST。
+      （这与 CI 里「Report mutation registry size」那一步用的是同一套办法。）
+
+    ⚠️ fail-closed：数不出来（名字变了 / 被改成 ListComp / 文件不在）
+      ⇒ **抛异常**，绝不返回 0 —— 返回 0 会让"预算对不上"变成"预算正好"。
+    """
+    src = script_path.read_text(encoding="utf-8")
+    tree = ast.parse(src, filename=str(script_path))
+    hits: list[tuple[int, ast.List]] = []
+    for node in ast.walk(tree):
+        for tgt in getattr(node, "targets", []):
+            if isinstance(tgt, ast.Name) and tgt.id == "BEHAVIOR_MUTATIONS":
+                if not isinstance(node.value, ast.List):
+                    raise ValueError(
+                        f"BEHAVIOR_MUTATIONS 现在是 {type(node.value).__name__}，"
+                        f"不是**字面量列表** ⇒ AST 数不出条数（清单形态变了，"
+                        f"先修脚本再谈预算）"
+                    )
+                hits.append((getattr(node, "lineno", 0), node.value))
+    if not hits:
+        raise ValueError("没在脚本里找到 BEHAVIOR_MUTATIONS 的赋值 ⇒ 清单被改名/挪走了")
+    # ⚠️ 同一变量被赋值多次时按行号排序看全部；这里取**最长**的那份，
+    #    因为过滤用的子集名单若与真名单同名会少算（宁可多算也别少算）。
+    hits.sort(key=lambda p: p[0])
+    return max(len(node.elts) for _lineno, node in hits)
+
+
+def required_minutes(
+    *, baseline_seconds: float, per_entry_seconds: float, entries: int, safety_factor: float
+) -> int:
+    """按式子算出**需要的上限**（分钟，向上取整）。"""
+    total_seconds = baseline_seconds + entries * per_entry_seconds
+    return math.ceil(total_seconds / 60.0 * safety_factor)
+
+
+def check(ci_path: Path) -> int:
+    """校验预算块 / 上限 / 条数三者的自洽。返回退出码。"""
+    if not ci_path.exists():
+        print(f"❌ 找不到 ci.yml: {ci_path}")
+        return 2
+    src = ci_path.read_text(encoding="utf-8")
+
+    problems: list[str] = []
+
+    budget = read_budget(src)
+    missing = [k for k in BUDGET_KEYS if k not in budget]
+    if missing:
+        print(f"❌ ci.yml 里没有 @budget 块（或缺键 {missing}）⇒ 预算无从校验")
+        print("   ⇒ 在 test-guard-effectiveness 的注释里加：")
+        for k in BUDGET_KEYS:
+            print(f"      # @budget {k}: <值>")
+        return 2
+
+    timeout = read_timeout(src)
+    if timeout is None:
+        print(f"❌ ci.yml 里找不到 {JOB_NAME} 这个 job 的 timeout-minutes")
+        return 2
+
+    try:
+        entries = registry_entries()
+    except Exception as exc:  # noqa: BLE001 —— 数不出来一律 fail-closed
+        print(f"❌ 注册表条数数不出来 ⇒ {exc}")
+        return 2
+
+    declared = int(budget["entries"])
+    baseline = float(budget["baseline_seconds"])
+    per_entry = float(budget["per_entry_seconds"])
+    safety = float(budget["safety_factor"])
+
+    need = required_minutes(
+        baseline_seconds=baseline, per_entry_seconds=per_entry, entries=declared, safety_factor=safety
+    )
+
+    print("=== CI 超时预算核对 ===")
+    print(f"  注册表条数(AST 实数)      = {entries}")
+    print(f"  预算块写的条数            = {declared}")
+    print(f"  基线秒(实测)              = {baseline}")
+    print(f"  每条秒(实测)              = {per_entry}")
+    print(f"  保守系数                  = {safety}")
+    print(f"  需要的上限(分钟)          = {need}")
+    print(f"  ci.yml 实际 timeout       = {timeout}")
+
+    if entries != declared:
+        problems.append(
+            f"注册表条数({entries}) 与预算块写的条数({declared}) 不一致 ⇒ "
+            f"预算已过时：新增了变异条目却没重算上限"
+            f"（新上限 = ceil(( {baseline} + {entries} × {per_entry} ) / 60 × {safety}) = "
+            f"{required_minutes(baseline_seconds=baseline, per_entry_seconds=per_entry, entries=entries, safety_factor=safety)} 分钟）"
+        )
+
+    if timeout < need:
+        problems.append(
+            f"timeout-minutes({timeout}) < 按式子算出来的下限({need}) ⇒ "
+            f"job 会被 kill，而 kill **不产生失败断言** ⇒ "
+            f"看的人会误判成\"某条变异没抓住\""
+        )
+
+    if problems:
+        print()
+        for p in problems:
+            print(f"❌ {p}")
+        print()
+        print("⇒ 改法：重算上限并把 ci.yml 的 timeout-minutes 与 @budget 块一起改掉。")
+        print("  （别只改 timeout —— 条数也必须跟着注册表走，否则下一条变异又让它过时。）")
+        return 1
+
+    print("✅ 预算与上限自洽")
+    return 0
+
+
+def calc(baseline_seconds: float, mutation_seconds: float, entries: int, safety: float = 8.0) -> int:
+    """按实测的（基线, 变异总时长, 条数）算出需要的上限（分钟）。"""
+    per_entry = mutation_seconds / entries if entries else 0.0
+    need = required_minutes(
+        baseline_seconds=baseline_seconds,
+        per_entry_seconds=per_entry,
+        entries=entries,
+        safety_factor=safety,
+    )
+    print(f"每条秒      = {per_entry:.2f}")
+    print(f"整轮秒      = {baseline_seconds + mutation_seconds:.1f}")
+    print(f"需要(分钟)  = {need}")
+    print(f"建议上限    = {int(math.ceil(need / 10.0) * 10)}")
+    return need
+
+
+def main(argv: list[str]) -> int:
+    mode = argv[1] if len(argv) > 1 else "check"
+    if mode == "calc":
+        if len(argv) < 5:
+            print("用法: ci_timeout_budget.py calc <基线秒> <变异秒> <条数>")
+            return 2
+        calc(float(argv[2]), float(argv[3]), int(argv[4]))
+        return 0
+    if mode == "check":
+        path = Path(argv[2]) if len(argv) > 2 else CI_YML
+        return check(path)
+    print(f"未知模式: {mode}（只有 check / calc）")
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
