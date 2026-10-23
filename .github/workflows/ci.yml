@@ -183,6 +183,10 @@ jobs:
     #     ⭐ 真正的解法是给脚本加"只跑第 N 批"的分片参数(该脚本**目前没有
     #       argparse** —— 传任何参数都会被忽略并直接整轮开跑), 那是下一步,
     #       成本远高于改上限。
+    #     ⚠️ 真要分片时还有一条(办公室会话提醒, 2026-10-23): **每个分片都要能
+    #       独立判定"基线真的跑起来了"** —— 三态契约在分片下更容易被绕过
+    #       (例如"第 2 批"因跑器缺依赖而静默空跑, 而整轮仍报"全红")。
+    #       参数解析要按"显式 argparse + 未知参数报错"写, 别再靠约定。
     timeout-minutes: 200
     steps:
       - uses: actions/checkout@v4
@@ -246,7 +250,39 @@ jobs:
           JWT_SECRET_KEY: ${{ secrets.JWT_SECRET_KEY || 'ci-test-secret-key-must-be-32bytes' }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY || 'sk-test-dummy' }}
         run: |
-          python scripts/dev/verify_e2e_catches_regressions.py
+          # ⚠️ set -o pipefail: GitHub 默认 shell 是 `bash -e {0}`, **不带** pipefail ⇒
+          #    管道会吞掉 python 的退出码, 脚本红了这一步照样绿。
+          set -o pipefail
+          python scripts/dev/verify_e2e_catches_regressions.py 2>&1 | tee verify_mutation.log
+
+      # ⭐⭐ "跳过"必须**响亮地失败** —— 这是脚本刻意不做的最后一刀。
+      #
+      #   脚本对跳过只**点名不失败**(exit 0), 理由是"局部事实不该毁掉全局结果"
+      #   (锚点不适用 → 跳过并点名, 别让一条不适用的变异把后面几十条全白跑)。
+      #   那个判断在**脚本层**是对的; 但在 **CI 层**它留下了这个洞:
+      #   "没跑到" ≠ "没红" —— 跳过意味着这条性质**本轮根本没被验证**,
+      #   而结论段那句"全部守卫都证明了自己能红"在有跳过时是**不成立的**,
+      #   且 CI 照样是绿的 ⇒ 门禁可以长期绿着一个盲区(实测: 办公室前端徽标守卫
+      #   因缺 node_modules 被静默跳过, CI 验证了 128 条后端性质, 前端那一条
+      #   从未被验证, 而 job 全程绿)。
+      #   ⇒ CI 层补这一刀: 有跳过 ⇒ job 红, 并把跳过的条目逐条列出来。
+      #
+      #   ⚠️ 静态核对过 HEAD(2026-10-23): 129 条里 **0 条**会走跳过分支 ——
+      #      目标文件全在、用例文件全在(.ts/.tsx 按 frontend/ 解析)、
+      #      129 个锚点正则全部命中 ⇒ 这道检查在 HEAD 上是绿的, 不会误红。
+      #   ⚠️ 故意**不**误伤这两行(它们不是跳过):
+      #      "以下文件在运行期间被改过(不是我改的, 不动它们)" / "以下守卫尚未进变异清单"。
+      #      ⇒ 判据 = "以 [verify] ℹ️ 开头的行里含'跳过'" —— 六种跳过形态全覆盖
+      #      (跳过(...) / 已跳过: / 因...被跳过), 且未来新增的跳过原因自动覆盖。
+      - name: Fail if any mutation was skipped
+        working-directory: backend
+        run: |
+          if grep -qE '^\[verify\] ℹ️ .*跳过' verify_mutation.log; then
+            echo "::error::变异清单有条目被跳过 ⇒ 对应性质本轮未被验证(覆盖率不是 100%)"
+            grep -E '^\[verify\] ℹ️ .*跳过' verify_mutation.log
+            exit 1
+          fi
+          echo "OK: 注册表条目全部真实执行(无跳过)"
 
   # ============================================================
   # 前端构建
