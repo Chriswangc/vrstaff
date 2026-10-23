@@ -63,6 +63,7 @@ from app.agents.answer_prompt import context_block, context_section
 from app.agents.base import BaseAgent
 from app.agents.retrieval_args import retrieve_for_answer
 from app.domain.employees import load_employees
+from app.graph.state import append_degradation
 from app.retrieval.graph_rag import grounded_retrieve
 from app.tasks import repo
 from app.tasks.handoff import plan_handoff
@@ -76,6 +77,36 @@ HandoffDecider = Callable[[dict], str]
 
 def _no_handoff(_state: dict) -> str:
     return ""
+
+
+# ============================================================
+# 工具循环的降级记录（2026-10-23, 批次 7-J · 审计 P7）
+# ============================================================
+
+
+def tool_loop_degradation(exc: Exception) -> dict:
+    """工具循环降级记录 —— **纯函数**, 便于逐字断言(守卫直接引用它)。
+
+    ⭐ 为什么必须有一条**结构化**记录, 而不是只打一行 warning:
+      工具循环降级(bind_tools 失败 → 退化为单趟作答)的症状是
+      "**用户的答案看起来完全正常**" —— 员工照常检索、照常作答, 只是这一轮
+      **一个工具都没调**。而员工 prompt 里恰好写着"必须调用工具, 不要只口头
+      描述已经做了" ⇒ 用户拿到的答案可能是在描述一件**从未发生**的事。
+      ⇒ 只留日志 ⇒ 没人观测得到; 只留 state ⇒ "可计算"但"看不见"(7-I 的教训)。
+
+    ⭐ 为什么不另开一个 ``tool_loop_degraded`` 布尔字段:
+      降级侧车 ``degradations`` 已经是本项目**唯一**的降级通道(safety/fusion/
+      supervisor 都在用它), 再开一个布尔字段就是同一件事的**第二个真相源**
+      —— 两者迟早不同步, 而"状态字段不许撒谎"(AGENTS.md §27)说的正是这个。
+
+    :param exc: 触发降级的异常(只记类型, 不记消息 —— 消息可能带内部细节)
+    """
+    return {
+        "stage": "tool_loop",
+        "reason": "bind_tools_failed",
+        "fallback": "single_pass",
+        "error": type(exc).__name__,
+    }
 
 
 # ============================================================
@@ -444,10 +475,10 @@ class BaseEmployeeAgent(BaseAgent):
             task_status=state.get("status") or "EXECUTING",
         )
         with action_scope(action_ctx):
-            answer = self._run_turn(emp_id, question, context_text, action_ctx)
+            answer, degradations = self._run_turn(emp_id, question, context_text, action_ctx)
         self.log(f"[{emp_id}] 已作答(检索{'命中' if context_text else '未命中'})")
 
-        return self.with_producer(state, {
+        result = {
             "agent_outputs": {self.output_key: answer},
             # ⭐ 回传检索结果 (2026-10-21 修复): 员工路径此前**丢弃**了
             #   grounded_retrieve 的结果 → state 的 retrieval_results 恒空 →
@@ -468,27 +499,45 @@ class BaseEmployeeAgent(BaseAgent):
             # 转交决策在**最后**跑: 它可能因为工单没做完而把活交给更合适的岗位,
             # 而答案仍然要写(用户此刻就该看到进展)。
             "requested_employee": self._decide_handoff(state, retrieval) or "",
-        })
+        }
+        # ⭐ 降级留痕 (2026-10-23, 批次 7-J · P7): 工具循环降级写进
+        #   degradations 侧车 —— 这是本项目**唯一**的降级通道。
+        #   ⚠️ 只在**真的有降级**时才写这个键: state 更新是按键覆盖的,
+        #     无脑写一个空列表会把上游(supervisor/上一轮)写的降级记录清空。
+        if degradations:
+            result["degradations"] = append_degradation(state, degradations)
+        return self.with_producer(state, result)
 
     # ------------------------------------------------------------------
-    def _run_turn(self, emp_id: str, question: str, context_text: str, action_ctx) -> str:
+    def _run_turn(self, emp_id: str, question: str, context_text: str, action_ctx) -> tuple[str, list[dict]]:
         """一轮员工工作: 有绑定工具且带任务上下文就走工具循环, 否则单趟作答。
 
         ⚠️ 工具循环要求 task_id 非空: 循环里发的每个动作都要有任务归属,
           无归属的副作用会被 require_action_context / 总线拒绝 —— 那是有意的,
           所以纯对话路径(无任务)干脆不进循环, 而不是进去后每个工具都失败。
+
+        ⭐ 2026-10-23(批次 7-J · P7): 返回值从 ``str`` 变成 ``(答案, 降级记录)``。
+          工具循环降级此前只有一行 warning ⇒ 用户的答案"看起来完全正常",
+          而这一轮**一个工具都没调** ⇒ 无人观测得到(审计 P7)。
+          ⇒ 降级必须沿**返回值**流回节点, 由节点写进 state 的 degradations 侧车。
+          ⚠️ 为什么不挂在实例属性上: 员工 agent 实例是**长生命**的(节点对象随图
+            编译一次就长期复用) ⇒ 实例级状态会**跨请求泄漏**(上一单员工的
+            降级会出现在下一单员工的节点返回值里)。state 是唯一安全的载体。
         """
         tools = _mcp_tools_for_employee(emp_id)
         if not tools or not action_ctx.task_id:
-            return self._answer(question, context_text)
+            return self._answer(question, context_text), []
         return self._run_tool_loop(emp_id, question, context_text, tools, action_ctx)
 
     def _run_tool_loop(
         self, emp_id: str, question: str, context_text: str, tools: list, action_ctx
-    ) -> str:
+    ) -> tuple[str, list[dict]]:
         """ReAct 工具循环。每步的动作上下文带独立 step_index(进幂等键);
         高风险动作会停在 PENDING_APPROVAL 并把等待语义回给模型;
-        超出 MAX_TOOL_STEPS 抛错 —— 由上层把任务判 FAILED。"""
+        超出 MAX_TOOL_STEPS 抛错 —— 由上层把任务判 FAILED。
+
+        ⭐ 返回 (答案, 降级记录): 降级路径见 `_run_turn` 的说明。
+        """
         from app.actions.bus import action_scope
         from app.agents.employee_prompt import bound_systems_for, build_system_prompt
         from app.utils.llm import chat_invoke, get_llm
@@ -516,7 +565,9 @@ class BaseEmployeeAgent(BaseAgent):
             llm_with_tools = get_llm().bind_tools(tools)
         except Exception as exc:  # noqa: BLE001 - bind_tools 失败退化为单趟作答
             logger.warning("[%s] bind_tools 失败, 退化为单趟作答: %s", emp_id, exc)
-            return self._answer(question, context_text)
+            # ⭐ 降级必须**留痕**(P7): 这一轮一个工具都没调, 而用户的答案
+            #   看起来完全正常 ⇒ 只打日志等于"降级没人知道"。
+            return self._answer(question, context_text), [tool_loop_degradation(exc)]
 
         for step in range(self.MAX_TOOL_STEPS):
             # ⚠️ 经 chat_invoke (唯一出口): 熔断 + 限流 + llm span。
@@ -525,7 +576,7 @@ class BaseEmployeeAgent(BaseAgent):
             resp = chat_invoke(llm_with_tools, messages, node=self.name)
             calls = list(getattr(resp, "tool_calls", None) or [])
             if not calls:
-                return str(getattr(resp, "content", "") or "").strip()
+                return str(getattr(resp, "content", "") or "").strip(), []
             messages.append(resp)
             for tc in calls:
                 tool = next((t for t in tools if t.name == tc.get("name")), None)

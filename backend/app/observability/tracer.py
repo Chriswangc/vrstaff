@@ -731,16 +731,56 @@ def _dispatch_meta(outputs: Any) -> dict | None:
     return None
 
 
-def _span_meta(outputs: Any) -> dict | None:
-    """节点 span 的 meta: 引用计数 + 派单摘要(有哪个算哪个)。
+def _degradation_meta(outputs: Any) -> dict | None:
+    """从节点输出里提取**降级摘要**(这一轮有哪些降级发生)。
 
-    ⚠️ 两类信息都是"**没有就是没有**", 不是"全 0" ⇒ 没有就整体返回 None
+    ⭐ 为什么要落进 span (2026-10-23, 批次 7-J · 审计 P7):
+      降级侧车 `degradations` 此前**没有任何 API 暴露** ⇒ 降级只存在于图状态里
+      ⇒ 那是"**可计算**"而不是"**看得见**"(7-I 的同款教训: 算过了但谁都不知道)。
+      典型症状: 工具循环降级后, 用户的答案"看起来完全正常", 而这一轮一个
+      工具都没调 —— 没有 trace 就**没有任何证据**支持"它没调"。
+
+    ⚠️ 返回 None = "这个节点没有降级记录" —— 与"降级数为 0"是两回事,
+      聚合时不能把前者当成"一切正常"。
+    """
+    if not isinstance(outputs, dict):
+        return None
+    entries = outputs.get("degradations")
+    if not isinstance(entries, list):
+        return None
+    stages: list[str] = []
+    reasons: list[str] = []
+    for e in entries:
+        if not isinstance(e, dict):
+            continue
+        stage = str(e.get("stage") or "")
+        reason = str(e.get("reason") or "")
+        if stage:
+            stages.append(stage)
+        if reason:
+            reasons.append(reason)
+    if not stages and not reasons:
+        return None
+    return {
+        "degradation_stages": stages,
+        "degradation_reasons": reasons,
+        "degradation_count": len(stages),
+    }
+
+
+def _span_meta(outputs: Any) -> dict | None:
+    """节点 span 的 meta: 引用计数 + 派单摘要 + 降级摘要(有哪个算哪个)。
+
+    ⚠️ 三类信息都是"**没有就是没有**", 不是"全 0" ⇒ 没有就整体返回 None
       (与 `_citation_meta` 的语义一致: 聚合时不能把 None 当 0 计入分母)。
     """
     meta = dict(_citation_meta(outputs) or {})
     dispatch = _dispatch_meta(outputs)
     if dispatch:
         meta.update(dispatch)
+    degradation = _degradation_meta(outputs)
+    if degradation:
+        meta.update(degradation)
     return meta or None
 
 

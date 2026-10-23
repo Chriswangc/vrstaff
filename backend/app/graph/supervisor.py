@@ -65,7 +65,7 @@ from app.domain.loader import GRAPH_NODES, get_profile
 from app.graph.dispatch_log import append_dispatch as _append_dispatch
 from app.graph.dispatch_log import current_hop, used_agents
 from app.graph.dispatch_log import entries as dispatch_entries
-from app.graph.state import AgentState
+from app.graph.state import AgentState, append_degradation
 from app.utils.llm import chat_invoke, get_llm
 
 # ============================================================
@@ -303,7 +303,7 @@ class SupervisorAgent(BaseAgent):
                         "output_key": output_key_of_node(decision),
                         "source": "static_exhausted",
                     }),
-                    "degradations": _append_degradation(state, {
+                    "degradations": append_degradation(state, {
                         "stage": "supervisor",
                         "reason": "agents_exhausted",
                         "fallback": "static_map",
@@ -375,7 +375,7 @@ class SupervisorAgent(BaseAgent):
                     "source": "static_fallback",
                     "error": f"{type(e).__name__}",
                 }),
-                "degradations": _append_degradation(state, {
+                "degradations": append_degradation(state, {
                     "stage": "supervisor",
                     "reason": "llm_failed",
                     "fallback": "static_map",
@@ -438,7 +438,7 @@ class SupervisorAgent(BaseAgent):
                 "output_key": output_key_of_node(decision),
                 "source": "static_malformed",
             }),
-            "degradations": _append_degradation(state, {
+            "degradations": append_degradation(state, {
                 "stage": "supervisor",
                 "reason": "malformed_response",
                 "fallback": "static_map",
@@ -474,17 +474,10 @@ def route_after_supervisor(state: AgentState) -> str:
 # ⚠️ 读侧的实现放在 app/graph/dispatch_log.py, 不放在这里 ——
 #   safety 层也要读同样的两个量(判预算/摘工具), 而 safety 被本模块 import,
 #   反向 import 就是循环导入。抽到中立模块后两侧都能安全依赖。
-
-
-def _append_degradation(state: AgentState, entry: dict) -> list[dict]:
-    """把一条降级记录并进侧车 degradations。
-
-    ⚠️ 返回**完整列表**: LangGraph 的 state 更新是覆盖式的, 只回传
-      增量会把安全层在上一轮写的降级记录清空 —— 表现为"第二轮的检索
-      故障不见了", 而这恰恰是排查降级时最需要看的那条。
-    """
-    prev = state.get("degradations") or []
-    return [*list(prev), entry]
+#
+# ⭐ 写侧同理: 降级记录的并入逻辑现在住在 app/graph/state.py::append_degradation
+#   (supervisor 与 employees 共用同一份) —— 因为 app.agents.employees **不能**
+#   反向 import 本模块(supervisor 依赖 employees ⇒ 成环)。
 
 
 def route_after_safety(state: AgentState) -> str:

@@ -41,6 +41,29 @@ from langchain_core.messages import BaseMessage
 from langgraph.graph.message import add_messages
 
 
+def append_degradation(state: "AgentState | dict", entries: "dict | list[dict]") -> list[dict]:
+    """把降级记录并进侧车 ``degradations``, 返回**完整列表**。
+
+    ⭐ 为什么必须返回**完整列表**而不是增量:
+      LangGraph 的 state 更新是**按键覆盖**的 ⇒ 只回传增量会把上游(或上一轮)
+      写的降级记录清空 —— 症状是"上一轮的降级不见了", 而那恰恰是排查降级时
+      最需要看的那条。
+
+    ⭐ 为什么放在**这里**而不是各写各的:
+      supervisor(派单降级)与 employees(工具循环降级)都要用它, 而
+      ``app.agents.employees`` **不能**反向 import ``app.graph.supervisor``
+      (supervisor 依赖 employees ⇒ 成环) ⇒ 公共助手必须落在一个两边都能
+      import 的底层模块。state 就是那个位置: 它定义侧车的形状。
+
+    :param state: 当前 state(读 ``degradations`` 旧值)
+    :param entries: 一条或多条降级记录
+    """
+    prev = state.get("degradations") or []
+    if isinstance(entries, dict):
+        entries = [entries]
+    return [*list(prev), *entries]
+
+
 class AgentState(TypedDict):
     """
     LangGraph 共享状态
