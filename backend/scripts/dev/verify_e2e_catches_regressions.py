@@ -1821,6 +1821,59 @@ def main() -> int:
             r"\1.office-badge-breathe-x {",
             ["tests/officeScene.test.tsx"],
         ),
+        # ── 办公室**样式层**的静态形态守卫 (2026-10-23, 批次 7-T) ────────────
+        # ⭐ 这四条守的是 `frontend/tests/officeScene.test.tsx` 里那 4 条
+        #   **静态形态**断言(样式层与动效纪律) —— 它们此前**一条专属变异都没有**,
+        #   属于「守卫存在, 但从没人证明它真的会红」。
+        #   ⇒ 下面每条都实测过: 基线 0 红, 变异后**恰好 1 条**红, 且正是目标那条。
+        # ⚠️ 这四条**全是前端 vitest 条目** ⇒ 单条成本比后端 pytest 高一个量级
+        #   ⇒ 加它们会把 CI 整轮预算顶上去(见 ci.yml 的 @budget 块与
+        #   scripts/dev/ci_timeout_budget.py)。
+        (
+            "办公室样式守卫（keyframes 不再住在 tokens.css）",
+            # ⭐ keyframes 的**唯一住处**是 tokens.css(样式层与动效纪律的落点)。
+            #   keyframes 搬走 ⇒ 动效定义与 token 分离 ⇒ 换主题时动效不会跟着变。
+            BACKEND_ROOT.parent / "frontend" / "src" / "styles" / "tokens.css",
+            r"^@keyframes office-caret-blink \{$",
+            "@keyframes office-caret-blink-off {",
+            ["tests/officeScene.test.tsx"],
+        ),
+        (
+            "办公室样式守卫（旧的卡片动效又留下来了）",
+            # ⭐ 卡片阵那批旧动效必须**整体清掉**(不留悬空选择器与死 keyframes):
+            #   死 keyframes 不会被 CSS 引擎报错, 只会静静烂在文件里。
+            BACKEND_ROOT.parent / "frontend" / "src" / "styles" / "tokens.css",
+            r"^@keyframes office-badge-breathe \{$",
+            "@keyframes office-scan {  /* 变异: 旧的卡片动效的 keyframes 又回来了 */\n"
+            "  0%   { opacity: 0.4; }\n"
+            "  100% { opacity: 1; }\n"
+            "}\n"
+            "@keyframes office-badge-breathe {",
+            ["tests/officeScene.test.tsx"],
+        ),
+        (
+            "办公室样式守卫（office.css 出现裸 hex）",
+            # ⭐ 色值唯一出处是 tokens.css: office.css 里写死 hex ⇒
+            #   换主题时那一处悄悄不跟着变(且两处同色要改两遍)。
+            # ⚠️ 替换串**不能以 `#` 开头** —— 读回探针是
+            #   `replacement.replace(r"\1","").strip().split("#")[0].strip()`,
+            #   以 `#` 开头 ⇒ 探针退化成空 ⇒ 那道"替换确实写进去了"的校验被**跳过**。
+            #   ⇒ 这里让**注释在前、hex 在后**: 探针非空且能命中。
+            BACKEND_ROOT.parent / "frontend" / "src" / "styles" / "office.css",
+            r"^  background: var\(--office-board-bg\);$",
+            "  /* 变异: 色值写死(唯一出处应是 tokens.css) */\n  background: #EEF1F5;",
+            ["tests/officeScene.test.tsx"],
+        ),
+        (
+            "办公室样式守卫（类名出现双横线）",
+            # ⭐ 类名里的 `--` 会被 gen-tokens.mjs 解析成**假 token**
+            #   (`--word:` 形式) ⇒ 看起来能跑, 产出来的东西是错的。
+            # ⚠️ 锚点**故意不带捕获组** ⇒ `indent=""` ⇒ 替换串自己带该有的缩进。
+            BACKEND_ROOT.parent / "frontend" / "src" / "styles" / "office.css",
+            r"^\.office-state-caption \{$",
+            ".office-state-caption--legacy {",
+            ["tests/officeScene.test.tsx"],
+        ),
         (
             "办公室当前任务守卫（终态判定退回原始字符串比较）",
             # ⭐ 守的是"同一份数据, 同一个模块里的两个函数不许各说各话":
@@ -2779,6 +2832,43 @@ def main() -> int:
             "        b = b[0::total]",
             ["tests/test_mutation_shard_guard.py"],
         ),
+        # ── CI「超时预算」校验器自己的守卫 (2026-10-23, 批次 7-T) ─────────────
+        # ⭐ `scripts/dev/ci_timeout_budget.py` 是 CI 里**跑变异之前**的一步:
+        #   它把「条数」按 AST 从**上面那个注册表**数出来, 把「上限」按式子算出来再比。
+        #   ⚠️ 如果它**坏了**, 最坏情况是**默默放行** ⇒ 预算过期了也没人知道
+        #   ⇒ 门禁又退回到「job 被 kill ⇒ 一条失败断言都没有」的老症状。
+        # ⇒ 下面两条各打**一个不同的性质**:
+        #   ① 上限算不出来(永远 0)  ⇒ 「上限不够」那条该红;
+        #   ② 预算块读不到时不报缺 ⇒ 「预算块被删」那条该红(它要求退出码 2)。
+        (
+            "CI 预算守卫（需要的上限永远算成 0）",
+            # ⭐ `required_minutes` 是「上限对不对」这件事的**唯一**算式。
+            #   它永远返回 0 ⇒ `timeout < need` 永远不成立 ⇒
+            #   「上限改小 ⇒ 必须红」那条守卫变成永远绿 ⇒ 门禁形同虚设。
+            # ⚠️ 分片路径走的是 `shard_requirements` 里的 `math.ceil`(不经这里),
+            #   所以这条变异**不会**误伤分片那条 ⇒ 两条性质彼此独立。
+            BACKEND_ROOT / "scripts" / "dev" / "ci_timeout_budget.py",
+            r"^    return math\.ceil\(total_seconds / 60\.0 \* safety_factor\)$",
+            "    return 0  # 变异: 需要的上限永远算成 0 => 上限检查形同虚设",
+            ["tests/test_ci_timeout_budget_guard.py"],
+        ),
+        (
+            "CI 预算守卫（预算块读不到时不报缺失）",
+            # ⭐ fail-closed 被去掉: 预算块整段被删 ⇒ `read_budget` 返回空 ⇒
+            #   正常路径会返回退出码 2(配置坏了); 改成"补一份默认值" ⇒
+            #   退出码变成 1(预算对不上) ⇒ 「预算块被删 ⇒ 必须红(退出码 2)」那条红。
+            #   ⇒ 退化方向是"从红变成别的红"而不是"从红变成绿"? —— **正是**:
+            #   守卫断言的是**退出码 2**, 退化成 1 ⇒ 那条断言红 ⇒ 被抓到。
+            # ⚠️ 只在**真的一个键都没读到**时补默认值 ⇒ 真 ci.yml 有预算块时
+            #   行为零变化(否则 `test_real_ci_yml_is_green` 会误红)。
+            BACKEND_ROOT / "scripts" / "dev" / "ci_timeout_budget.py",
+            r"^            out\[key\] = float\(val\)$",
+            "            out[key] = float(val)\n"
+            "    if not out:\n"
+            "        return {\"entries\": 0, \"baseline_seconds\": 0.0, "
+            "\"per_entry_seconds\": 0.0, \"safety_factor\": 8.0}",
+            ["tests/test_ci_timeout_budget_guard.py"],
+        ),
     ]
 
     # ── 只校验清单本身(不跑任何测试): --check-anchors ──────────────
@@ -2806,7 +2896,7 @@ def main() -> int:
     ]
 
     # ── 只跑清单的一个子集: --only=<子串> / --shard=<i>/<n> ───────────
-    # ⭐ 给"证明某条变异能红"用的: 全量 166 条要跑很久, 而改完一条
+    # ⭐ 给"证明某条变异能红"用的: 全量 172 条要跑很久, 而改完一条
     #   只想确认它能红时, 全量既慢又会把日志淹掉。
     # ⚠️ 子集运行**不许**说"全部守卫都证明了..." ⇒ 结论段靠 subset_label
     #   自己声明这是子集(见 _render_conclusion)。否则就是 claim > evidence:

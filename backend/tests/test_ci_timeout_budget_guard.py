@@ -106,6 +106,45 @@ def _set_matrix_shards(src: str, items: list[str]) -> str:
     return src[:head_end] + new_block + src[end:]
 
 
+def _real_budget() -> dict[str, float]:
+    """从**真** ci.yml 里读出预算块（**不写死任何数字**）。
+
+    ⭐ 纪律（实测踩到）：反例里写死的数会在注册表/预算变化后**悄悄失效**
+      ⇒ 反例变成 no-op ⇒ 看起来像"守卫坏了"，其实是**反例过期了**。
+      ⇒ 一律现读现用。
+    """
+    return budget.read_budget(CI_YML.read_text(encoding="utf-8"))
+
+
+def _with_shard_mode(src: str, shards: int) -> str:
+    """给 ci.yml 变体加上分片模式（`@budget shards` + `strategy.matrix.shard`）。
+
+    ⚠️ 保守系数**现读现用**（不写死）—— 写死会在预算块改动后悄悄失效。
+    """
+    b = _real_budget()
+    # 先去掉可能已存在的 shards 行（避免同一块里出现两个同键 ⇒ 读出来只认最后一个）
+    cleaned = re.sub(r"^[ \t]*#[ \t]*@budget shards:.*\n", "", src, flags=re.M)
+    variant = re.sub(
+        r"# @budget safety_factor:\s*[\d.]+",
+        f"# @budget safety_factor: {b['safety_factor']}\n    # @budget shards: {shards}",
+        cleaned,
+    )
+    assert f"# @budget shards: {shards}" in variant, "预算块里插不进 shards ⇒ 格式变了，本条要跟着改"
+    return _set_matrix_shards(variant, [f"{i}/{shards}" for i in range(shards)])
+
+
+def _set_shard_seconds(src: str, values: list[float]) -> str:
+    """在预算块里写入 `@budget shard_seconds`（**每片**的实测秒数）。"""
+    out: list[str] = []
+    for ln in src.splitlines(keepends=True):
+        out.append(ln)
+        if re.match(r"^[ \t]*#[ \t]*@budget shards:", ln):
+            out.append("    # @budget shard_seconds: " + ", ".join(str(v) for v in values) + "\n")
+    text = "".join(out)
+    assert "@budget shard_seconds:" in text, "预算块里找不到 shards 行 ⇒ 格式变了，本条要跟着改"
+    return text
+
+
 # ── ① 真 ci.yml 必须绿 ────────────────────────────────────────────────
 def test_real_ci_yml_is_green():
     """已提交的 ci.yml 必须自洽（预算块 / 条数 / 上限三者对齐）。"""
@@ -153,41 +192,86 @@ def test_shard_mode_requires_the_slowest_shard(tmp_path: Path):
 
     ⚠️ 如果有人把算法改成"整轮 ÷ 片数"（乐观），这条会红
     ⇒ 它守的正是"摊得不均匀"那件事。
+    ⚠️ **矩阵必须一起写上**（2026-10-23 补）: 不写矩阵的话, 预算守卫会因为
+      "有 shards 但没有 matrix.shard 列表"而红 ⇒ 那条红**不是**本条要守的性质
+      ⇒ 反例会"因为别的原因红" ⇒ 这条守卫就白挂了。
     """
     src = CI_YML.read_text(encoding="utf-8")
-    variant = re.sub(
-        r"# @budget safety_factor:\s*[\d.]+",
-        "# @budget safety_factor: 8\n    # @budget shards: 3",
-        src,
-    )
-    assert "# @budget shards: 3" in variant, "预算块里插不进 shards ⇒ 格式变了，本条要跟着改"
-    variant = _set_matrix_shards(variant, ["0/3", "1/3", "2/3"])
+    b = _real_budget()
+    shards = 3
+    variant = _with_shard_mode(src, shards)
     variant = _set_job_timeout(variant, 60)
     rc, out = _run_check(_write_variant(tmp_path, "shard_small.yml", variant))
     assert rc == 1, f"分片上限不足竟然放行了（rc={rc}）:\n{out}"
+    # 守卫不能是"永远红": 用**按最慢那一片算出来的**上限 ⇒ 必须绿。
+    need = max(
+        row["required_minutes"]
+        for row in budget.shard_requirements(
+            shards=shards,
+            baseline_seconds=b["baseline_seconds"],
+            per_entry_seconds=b["per_entry_seconds"],
+            safety_factor=b["safety_factor"],
+        )
+    )
+    variant_ok = _set_job_timeout(_with_shard_mode(src, shards), need)
+    rc_ok, out_ok = _run_check(_write_variant(tmp_path, "shard_ok.yml", variant_ok))
+    assert rc_ok == 0, f"分片上限足够却红了（rc={rc_ok}）:\n{out_ok}"
 
 
 def test_shard_mode_green_when_enough(tmp_path: Path):
     """分片模式 + 足够的上限 ⇒ 绿（证明上一条不是"永远红"）。"""
     src = CI_YML.read_text(encoding="utf-8")
-    variant = re.sub(
-        r"# @budget safety_factor:\s*[\d.]+",
-        "# @budget safety_factor: 8\n    # @budget shards: 3",
-        src,
-    )
+    b = _real_budget()
+    shards = 3
+    variant = _with_shard_mode(src, shards)
     need = max(
         row["required_minutes"]
         for row in budget.shard_requirements(
-            shards=3,
-            baseline_seconds=328.1,
-            per_entry_seconds=13.71,
-            safety_factor=8,
+            shards=shards,
+            baseline_seconds=b["baseline_seconds"],
+            per_entry_seconds=b["per_entry_seconds"],
+            safety_factor=b["safety_factor"],
         )
     )
-    variant = _set_matrix_shards(variant, ["0/3", "1/3", "2/3"])
     variant = _set_job_timeout(variant, need)
     rc, out = _run_check(_write_variant(tmp_path, "shard_ok.yml", variant))
     assert rc == 0, f"分片上限足够却红了（rc={rc}）:\n{out}"
+
+
+# ── ⑤' 分片基线必须用**实测**（模型会低估 43%）────────────────────────
+def test_measured_shard_seconds_are_used(tmp_path: Path):
+    """给了 `@budget shard_seconds` ⇒ 上限需求**必须**按它抬上去。
+
+    ⭐ 为什么需要这条: 等比分摊模型把基线**低估了 43%**
+      (模型 187.5 秒 vs 实测 268.9 秒) ⇒ 模型只能当兜底, 实测才作数。
+    ⚠️ 反例用**巨大**的实测秒数: 若"实测值被忽略"这个性质坏了,
+      需求会退回模型值 ⇒ 上限就够 ⇒ **红不起来** ⇒ 这条会失败(而不是假绿)。
+    """
+    src = CI_YML.read_text(encoding="utf-8")
+    b = _real_budget()
+    shards = 3
+    model_need = max(
+        row["required_minutes"]
+        for row in budget.shard_requirements(
+            shards=shards,
+            baseline_seconds=b["baseline_seconds"],
+            per_entry_seconds=b["per_entry_seconds"],
+            safety_factor=b["safety_factor"],
+        )
+    )
+    variant = _set_shard_seconds(_with_shard_mode(src, shards), [999999.0] * shards)
+    variant = _set_job_timeout(variant, model_need)  # 只够"模型"那个需求
+    rc, out = _run_check(_write_variant(tmp_path, "shard_measured.yml", variant))
+    assert rc == 1, f"实测分片秒数没被采纳（上限按模型算就够了）⇒ rc={rc}:\n{out}"
+
+
+def test_measured_shard_seconds_count_must_match_shards(tmp_path: Path):
+    """实测基线的**条数**与片数不符 ⇒ 必须红（不能静默回落模型）。"""
+    src = CI_YML.read_text(encoding="utf-8")
+    shards = 3
+    variant = _set_shard_seconds(_with_shard_mode(src, shards), [100.0, 200.0])  # 少一个
+    rc, out = _run_check(_write_variant(tmp_path, "shard_count.yml", variant))
+    assert rc == 1, f"实测分片基线条数与片数不符竟然放行了（rc={rc}）:\n{out}"
 
 
 # ── ⑥ 判据本身：条数必须来自 AST，而不是注释 ──────────────────────────

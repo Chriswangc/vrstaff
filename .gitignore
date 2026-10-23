@@ -138,6 +138,14 @@ tmp/
 .workbuddy/
 .review/
 
+# ----- 隔离副本（git worktree）与实跑产物 -----
+# ⭐ 这些目录里可能有 **frontend/node_modules 的 junction** ⇒ 一旦被 `git add -A`
+#   误提交, 轻则仓库膨胀几个 GB, 重则把 junction 当成真目录提交。
+#   ⇒ 一律忽略; 提交时也**只用** `git commit --only -- <路径>`。
+.wt*/
+.wts/
+.runlogs*/
+
 # ----- 操作系统 -----
 .DS_Store
 Thumbs.db

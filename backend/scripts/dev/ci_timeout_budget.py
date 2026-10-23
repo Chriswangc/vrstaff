@@ -66,6 +66,10 @@ JOB_NAME = "test-guard-effectiveness"
 #: ci.yml 里那块**机器可读**的预算块（散文不进预算，散文只解释来历）
 BUDGET_KEYS = ("entries", "baseline_seconds", "per_entry_seconds", "safety_factor")
 _BUDGET_LINE = re.compile(r"^\s*#\s*@budget\s+([a-z_]+)\s*:\s*([0-9]+(?:\.[0-9]+)?)\s*$")
+#: ⭐ 同一块里的**序列**值（逗号分隔）—— 用于"每一片的实测秒数"。
+#: ⚠️ `_BUDGET_LINE` 末尾是 `\s*$` ⇒ 它**匹配不上**带逗号的值 ⇒
+#:   两个正则不会互相抢同一行（否则 read_budget 会把序列的第一个数当成标量）。
+_BUDGET_SERIES_LINE = re.compile(r"^\s*#\s*@budget\s+([a-z_]+)\s*:\s*([0-9.,\s]+?)\s*$")
 
 
 def read_budget(ci_src: str) -> dict[str, float]:
@@ -159,6 +163,27 @@ def registry_entry_list(script_path: Path = REGISTRY_SCRIPT) -> list:
     )
 
 
+def read_budget_series(ci_src: str, key: str) -> list[float]:
+    """读出某个 `@budget` 键的**序列**值（逗号分隔），例如每片的实测秒数。
+
+    ⭐ 为什么要有序列：分片模式下，"每片要多少分钟"的**真实**依据是
+      **每片各自的实测（基线+变异）秒数**，而不是"整轮 ÷ 片数"。
+      实测教训（2026-10-23）：把基线按用例文件数**等比**分摊，
+      在 3 片实测里低估了 **43%**（模型 187.5 秒 vs 实测 268.9 秒）
+      ⇒ 模型只能当**兜底**，实测才作数。
+
+    ⚠️ 没有这一项 ⇒ 预算**回落**到模型（并在输出里明说是回落），
+      但**不报错** —— 因为"还没测过"是合法状态；**条数与片数对不上**才是错。
+    """
+    out: list[float] = []
+    for line in ci_src.splitlines():
+        m = _BUDGET_SERIES_LINE.match(line)
+        if m and m.group(1) == key:
+            parts = [x.strip() for x in m.group(2).split(",") if x.strip()]
+            out = [float(x) for x in parts]
+    return out
+
+
 def read_matrix_shards(ci_src: str) -> list[str] | None:
     """读出该 job 的 `strategy.matrix.shard` 列表（没有 ⇒ None）。
 
@@ -217,6 +242,7 @@ def shard_requirements(
     per_entry_seconds: float,
     safety_factor: float,
     script_path: Path = REGISTRY_SCRIPT,
+    shard_seconds: list[float] | None = None,
 ) -> list[dict]:
     """分片模式下，算**每一片**各自需要的上限（分钟）。
 
@@ -225,8 +251,11 @@ def shard_requirements(
       但**摊得不一定均匀**（一个用例文件可能被多片引用）⇒ 整轮 ÷ 片数会**偏小**。
 
     ⚠️ 本函数里的基线分配是**模型**（按用例文件数**等比**分摊），不是实测 ——
-      真正的实测是"把每一片各跑一遍"（脚本现在每轮都打印自己的实测摘要）。
-      ⇒ 模型只用来**兜底**，实测值优先。
+      实测教训（2026-10-23, 3 片实测）: 模型把基线**低估了 43%**
+      （模型 187.5 秒 vs 实测 268.9 秒）⇒ **模型只能当兜底**。
+      ⇒ 给了 `shard_seconds`（每片**实测**的"基线+变异"秒数）时,
+        需求取 **max(模型, 实测)** ⇒ 两个轴上都偏保守。
+      真正的实测是"把每一片各跑一遍"（脚本每轮都打印自己的实测摘要）。
 
     ⇒ 取**最慢那一片**作为整个 job 的上限 ⇒ 保守方向正确（宁可多留余量）。
     """
@@ -249,14 +278,26 @@ def shard_requirements(
         picked = mod._select_entries(entries, [], shard=f"{i}/{shards}")[0]
         files = {t for e in picked for t in e[4] if _exists(t)}
         base_i = baseline_seconds * len(files) / total_files
-        need = math.ceil((base_i + len(picked) * per_entry_seconds) / 60.0 * safety_factor)
+        model_need = math.ceil(
+            (base_i + len(picked) * per_entry_seconds) / 60.0 * safety_factor
+        )
+        measured: float | None = None
+        measured_need: int | None = None
+        if shard_seconds and i < len(shard_seconds):
+            measured = shard_seconds[i]
+            measured_need = math.ceil(measured / 60.0 * safety_factor)
+        need = max(v for v in (model_need, measured_need) if v is not None)
         out.append(
             {
                 "shard": f"{i + 1}/{shards}",
                 "entries": len(picked),
                 "files": len(files),
                 "baseline_seconds": round(base_i, 1),
+                "model_minutes": model_need,
+                "measured_seconds": measured,
+                "measured_minutes": measured_need,
                 "required_minutes": need,
+                "source": "实测+模型" if measured is not None else "模型(未实测)",
             }
         )
     return out
@@ -316,7 +357,14 @@ def check(ci_path: Path) -> int:
     print(f"  每条秒(实测)              = {per_entry}")
     print(f"  保守系数                  = {safety}")
     print(f"  分片数                    = {shards}")
-    print(f"  需要的上限(分钟)          = {need}")
+    if shards > 1:
+        # ⭐ 分片模式下这个数**只是参考**: 它是"整轮塞进一个 job"的需要,
+        #   而每个 matrix job 只跑一片 ⇒ 真正的上限按最慢那一片算(下面)。
+        #   ⚠️ 这个数**超过平台单 job 上限(360 分钟)**恰恰是分片的理由,
+        #   所以它必须**留在输出里** —— 免得下一个人以为"抬一抬就够"。
+        print(f"  整轮塞进一个 job 的需要    = {need} 分钟（仅参考；分片模式下不适用）")
+    else:
+        print(f"  需要的上限(分钟)          = {need}")
 
     if shards > 1:
         # ⭐⭐ 交叉核对: ci.yml 的 `matrix.shard` 列表与预算块的 `shards` 必须一致
@@ -352,12 +400,21 @@ def check(ci_path: Path) -> int:
                         f"现在拿到 {sorted(s[0] for s in specs)}"
                     )
         # ⭐ 分片模式: 上限按**最慢那一片**算（不是整轮 ÷ 片数 —— 摊得不均匀）。
+        # ⭐⭐ 分片基线用**实测**（每片的"基线+变异"秒数）⇒ 模型只当兜底:
+        #   实测教训(2026-10-23): 等比分摊模型把基线低估了 43%。
+        shard_seconds = read_budget_series(src, "shard_seconds")
+        if shard_seconds and len(shard_seconds) != shards:
+            problems.append(
+                f"@budget shard_seconds 写了 {len(shard_seconds)} 个值，但 shards={shards} ⇒ "
+                f"实测基线与片数对不上（要么漏了一片，要么多了一片）"
+            )
         try:
             per_shard = shard_requirements(
                 shards=shards,
                 baseline_seconds=baseline,
                 per_entry_seconds=per_entry,
                 safety_factor=safety,
+                shard_seconds=shard_seconds or None,
             )
         except Exception as exc:  # noqa: BLE001 —— 算不出来一律 fail-closed
             print(f"❌ 分片预算算不出来 ⇒ {exc}")
@@ -366,7 +423,9 @@ def check(ci_path: Path) -> int:
         for row in per_shard:
             print(
                 f"    {row['shard']}: 条目={row['entries']} 用例文件={row['files']} "
-                f"基线≈{row['baseline_seconds']}秒 ⇒ 需要 {row['required_minutes']} 分钟"
+                f"模型基线≈{row['baseline_seconds']}秒 模型需 {row['model_minutes']} 分钟 "
+                f"实测={row['measured_seconds'] if row['measured_seconds'] is not None else '（无）'}秒 "
+                f"⇒ 需要 {row['required_minutes']} 分钟 [{row['source']}]"
             )
         need = max(row["required_minutes"] for row in per_shard)
         print(f"  ⭐ 按最慢那片算的需要的上限 = {need} 分钟")
