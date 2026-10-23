@@ -49,9 +49,16 @@ NOT_FIXED_MARKERS = ("未做", "有意不做")
 # 看板解析
 # ============================================================
 
-def _board_statuses() -> dict[str, str]:
-    """从看板表格里解析出 {项: 状态单元格}。"""
-    rows: dict[str, str] = {}
+def _board_item_rows() -> list[tuple[str, str]]:
+    """从看板表格里解析出 [(项, 状态单元格), ...] —— **按出现顺序, 保留重复**。
+
+    ⚠️ 为什么不能只返回 dict: 看板表格里**同一个项出现两行**时, dict 会让
+    后面那行**静默覆盖**前面那行 ⇒ 重复没人会发现 ⇒ 而两行写着**不同**的
+    结论时, 对账只会验到其中一行 ⇒ 另一行可以随便吹牛。
+    (2026-10-23 实踩: P7 那行被重复插入了两次, 两条内容一模一样,
+     所以"内容对账"全绿 —— 但这正是它危险的地方: 重复行本身就是病灶。)
+    """
+    rows: list[tuple[str, str]] = []
     for raw in BOARD.read_text(encoding="utf-8").splitlines():
         line = raw.strip()
         if not line.startswith("|"):
@@ -62,8 +69,13 @@ def _board_statuses() -> dict[str, str]:
         item = cells[0].strip().strip("*").strip()
         if not re.fullmatch(r"P[1-9]", item):
             continue
-        rows[item] = cells[2]
+        rows.append((item, cells[2]))
     return rows
+
+
+def _board_statuses() -> dict[str, str]:
+    """从看板表格里解析出 {项: 状态单元格}。"""
+    return dict(_board_item_rows())
 
 
 # ============================================================
@@ -247,6 +259,26 @@ BOARD_CHECKS = {
 # ============================================================
 
 class TestBoardMatchesCode:
+    def test_no_duplicate_item_rows(self):
+        """⭐ 看板表格里**同一个项不许出现两行**。
+
+        ⚠️ 为什么这条值得单独守: `_board_statuses()` 返回 dict ⇒ 重复行会被
+        **静默覆盖** ⇒ "看板与代码对账"照跑照绿 ⇒ 重复**没人会发现**。
+        (2026-10-23 实踩: P7 那行被重复插入了两次 —— 两条内容一模一样,
+         所以内容对账全绿; 但重复行本身就是病灶: 改一行漏一行,
+         而读者只会看到其中一行。)
+        ⇒ 这里用**保留重复**的解析器点名。
+        """
+        rows = _board_item_rows()
+        seen: dict[str, int] = {}
+        for item, _status in rows:
+            seen[item] = seen.get(item, 0) + 1
+        duplicated = sorted(item for item, n in seen.items() if n > 1)
+        assert not duplicated, (
+            f"看板表格里这些项出现了多行: {duplicated} —— "
+            "重复行会被 dict 解析**静默覆盖** ⇒ 对账只验得到其中一行"
+        )
+
     def test_every_board_item_is_registered(self):
         """⭐ 反向点名: 看板里出现了没登记的条目 → 报出来。
 
