@@ -332,17 +332,26 @@ def _render_all(node: ast.AST) -> list[str]:
     return [_render_expr(node)]
 
 
-def _script_output_lines() -> list[_OutputLine]:
+def _scan_output() -> tuple[list[_OutputLine], int]:
     """抽出变异脚本里**所有会打印给用户看的行**，并标出它属于哪个作用域。
+
+    返回 (行列表, **输出调用总数**)。
 
     ⚠️ 必须**同时**扫 `print` / `append` / `extend` 三种形态 ——
     只扫 print 会漏报（实测漏 3 行，而工具自己还报「✅ 无漏抓」）。
+
+    ⭐ 第二个返回值是**口径自证**：光说"命中 N 行"会让人问"你一共看了多少个东西" ——
+    而"调用数"与"[verify] 行数"是**两个不同的数**（实参不是字符串字面量的调用
+    如 `print(out[-300:])` / `lines.append(name)` **算调用、不算行**）
+    ⇒ 以前者为准、后者为准，必须**当场算出来**，不能靠猜。
     """
     path = Path(vm.__file__)
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     out: list[_OutputLine] = []
+    total_calls = 0
 
     def walk(node: ast.AST, scope: str) -> None:
+        nonlocal total_calls
         for child in ast.iter_child_nodes(node):
             new_scope = scope
             if isinstance(child, ast.For):
@@ -356,6 +365,7 @@ def _script_output_lines() -> list[_OutputLine]:
                 is_extend = isinstance(child.func, ast.Attribute) and child.func.attr == "extend"
                 if is_print or is_append or is_extend:
                     kind = "print" if is_print else ("append" if is_append else "extend")
+                    total_calls += 1
                     # ⭐ 结构证据: 这一行**引用到了哪些名字**（整个调用节点里的 Name）
                     names = frozenset(
                         n.id for n in ast.walk(child) if isinstance(n, ast.Name)
@@ -373,7 +383,12 @@ def _script_output_lines() -> list[_OutputLine]:
             walk(child, new_scope)
 
     walk(tree, "MODULE")
-    return out
+    return out, total_calls
+
+
+def _script_output_lines() -> list[_OutputLine]:
+    """只要行列表的便捷包装（口径自证用 `_scan_output()`）。"""
+    return _scan_output()[0]
 
 
 #: 行里**引用了哪个集合变量** ⇒ 它在报哪一类的事（结构证据，不是措辞）。
@@ -483,7 +498,7 @@ def test_gate_hit_count_is_derived_not_hardcoded():
     ⇒ ci.yml 注释里那个"N 行"**由代码算出来**（不是靠下一个人相信注释）。
     """
     rx = _gate_pattern()
-    lines = _script_output_lines()
+    lines, total_calls = _scan_output()
     gated = sorted(line.text for line in lines if rx.search(line.text))
     behavior_skips = sorted(
         line.text
@@ -496,8 +511,17 @@ def test_gate_hit_count_is_derived_not_hardcoded():
         f"  闸门命中: {gated}\n  行为跳过: {behavior_skips}"
     )
     assert gated, "闸门一条都命中不到 ⇒ 断言空转 = 假绿"
-    # 让数字在 CI 日志里可见（而不是只活在注释里）
-    print(f"[guard] CI 闸门命中行数 = {len(gated)}（全部为行为作用域）")
+    # ⭐ 口径自证: **三个数都打出来**（办公室会话 ④ 的建议）——
+    #   「调用数」与「[verify] 行数」是**两个不同的口径**（实参不是字符串字面量的调用
+    #   如 print(out[-300:]) / lines.append(name) **算调用、不算行**）
+    #   ⇒ 以后有人问"到底是 37 还是 60"，答案是**当场算出来的**，不是靠猜。
+    assert len(lines) <= total_calls, (
+        f"[verify] 行 {len(lines)} 行 > 输出调用 {total_calls} 个 ⇒ 扫描器口径坏了"
+    )
+    print(
+        f"[guard] 输出调用 {total_calls} 个 / 其中 [verify] 开头的行 {len(lines)} 行 "
+        f"/ 闸门命中 {len(gated)} 行（全部为行为作用域）"
+    )
 
 
 def test_gated_lines_never_mention_redundancy_or_partial_coverage():
