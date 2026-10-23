@@ -137,7 +137,7 @@ cd backend && python scripts/download_models.py
 - **可观测/溯源** (`observability/tracer.py` + `api/traces.py`): TraceCallbackHandler 自动采节点/LLM/工具 span（耗时/token）入 SQLite；SSE `sources` 事件下发检索来源（引用溯源）
 - **无路由多视图前端**，**视图注册表 `frontend/src/views.ts` 是唯一真相源**（加视图只改这一个文件）:
   - **员工名册（首屏）**`employees` → `EmployeesRoster.tsx`：卡片阵（手绘 SVG 头像 / 状态灯 / 能力标签 / 任务统计）
-  - **虚拟办公室**`office` → `VirtualOffice.tsx`：全员工位卡阵 + 右侧抽屉（2026-10-22 新增，见下）
+  - **虚拟办公室**`office` → `VirtualOffice.tsx`：**卡通拟真场景**（房间 + 人物坐在工位上）+ 右侧抽屉（2026-10-22 新增 · 2026-10-23 场景化，SPEC `specs/office-scene-spec.md`）
   - **员工工作台**`workspace` + `activeEmployeeId` → `EmployeeWorkspace.tsx`：对话 / 任务 / 动作账本三 tab
   - 任务台 `tasks` / 审批中心 `approvals` → `WorkforceView.tsx`（`initialTab` 区分）
   - 对话 `chat`（XStream+XMarkdown 流式、**员工动态条 `EmployeeActivityBar`**、引用来源面板、停止/截断重发/编辑、可控钉底）/ 概览大盘 `dashboard` / 知识库 `docs` / 图谱 `graph` / 拓展 `extensions` / 管理 `admin`
@@ -147,8 +147,10 @@ cd backend && python scripts/download_models.py
   - ⭐ **`unknown` 必须存在**: 让"算出来是空闲"与"算不出来"**可区分**。降级（DB 查不到）时全员 `unknown` + 顶层 `degraded=true`, **绝不**显示成"全员空闲"（守卫: `test_office_endpoint.py`）
   - ⭐ **`waiting_approval_count` 独立于主状态**: 一个员工可能同时"在执行"且"有活卡在审批闸上", 合成一个必然丢一件信息。主状态回答"在不在动", 独立计数回答"有没有卡住"
   - 端点 `GET /api/office` / `GET /api/office/{employee_id}`（权限 `task:read`; **零 schema 变更** —— 全靠 repo 视图函数 JOIN / 聚合派生, 不建表不加列不加索引）
-  - 前端 `api/office.ts` + `stores/office.ts`（10s 轮询: 单一计时器 + 丢弃过期响应 + 概览/详情**各自独立序号**）+ `OfficeDeskCard.tsx` / `OfficeEmployeeDrawer.tsx` / `styles/office.css`
-  - ⚠️ **工位顺序 = `employee_id` 字典序, 前端故意不重排**: 工位是固定座位, 人不该因为忙就换位置（位置跳变会让"盯着某个人看"失效）
+  - 前端 `api/office.ts` + `stores/office.ts`（10s 轮询: 单一计时器 + 丢弃过期响应 + 概览/详情**各自独立序号**）+ `styles/office.css`
+  - ⭐ **场景化**（2026-10-23，SPEC `specs/office-scene-spec.md`）：`OfficeScene.tsx`（房间 + 9 个工位）/ `OfficeRoom.tsx` / `OfficeDesk.tsx` / `OfficeDeskArt.tsx` / `OfficePerson.tsx` + `assets/office/{people,furniture,room}.tsx`（六名员工的坐姿像与房间家具，全部内联 SVG，零位图零依赖）/ `OfficeEmployeeDrawer.tsx`（宽度 `min(480px, 100vw)`）
+  - ⭐ **四态 → 场景载体**（画面的语义契约，守卫 `frontend/tests/officeScene.test.tsx`）：执行中 = 屏幕里的代码条在滚 / 等审批 = 桌上待批文件 + 琥珀徽标 / 排队 = 号码牌 `×N`（**静止**）/ 空闲 = 杯口热气（**无徽标**）/ **未知 = 桌面留空** + 灰问号徽标。⚠️ 把"算不出来"画成"一杯热茶"就是在把一次数据库故障演成日常；⚠️ 排队是唯一**零循环动画**的状态（有活但没动）
+  - ⚠️ **工位 = 固定座位**: 工位顺序 = `employee_id` 字典序, **前端故意不重排** —— 工位是固定座位, 人不该因为忙就换位置（位置跳变会让"盯着某个人看"失效）。座位从**靠墙的一排**开始按 API 顺序落座（far→mid→near，逐排 scale .88/.94/1 表达纵深）⇒ **DOM 顺序 = 视觉顺序 = 名单顺序**；共 9 个位置（6 占 3 空），空位落在最靠近观众的一排。⚠️ 空工位的 testid 用 `office-empty-desk-N`（避开 `office-desk-` 前缀）且 class 不带 `office-desk` ⇒ 不污染"有几个有人的工位"的断言
   - ⚠️ 办公室**不请求** `/api/employees`: 避免同一端点被两处轮询
   - ⚠️ 办公室**不假装实时**: in-flight 的工具调用根本不落库（`actions/bus.py` 只在执行完成后 `_record()`）—— 能给的只有"已持久化的事实"
 - **⭐ 前端样式体系（2026-10-06 重构，2026-10-21 迁到浅色主题，SPEC `specs/antd-x-restyle-spec.md`）**:
@@ -301,7 +303,9 @@ cd backend && python scripts/download_models.py
 - RBAC 新权限位（`app/rbac.py`——注意在 app 根不在 auth/ 下）：`task:read` / `task:create` / `action:approve`（仅 admin）/ `action:execute`（admin+editor，驱动运行器与巡检）。**审批权与执行权分离**：editor 能发起能执行，不能批
 - 前端员工体系（员工是一等对象）：
   `EmployeesRoster.tsx`（名册卡阵·首屏）、`EmployeeWorkspace.tsx`（工作台三 tab）、
-  `VirtualOffice.tsx`（虚拟办公室·工位卡阵）+ `OfficeDeskCard.tsx` / `OfficeEmployeeDrawer.tsx`、
+  `VirtualOffice.tsx`（虚拟办公室·卡通场景）+ `OfficeScene.tsx` / `OfficeRoom.tsx` /
+  `OfficeDesk.tsx` / `OfficeDeskArt.tsx` / `OfficePerson.tsx` + `OfficeEmployeeDrawer.tsx`、
+  `assets/office/{people,furniture,room}.tsx`（六名员工的坐姿像与房间家具·内联 SVG）、
   `EmployeeAvatar.tsx`（手绘 SVG + `employee_id` 确定性 identicon 兜底）、
   `EmployeeActivityBar.tsx`（对话流里的受理人 / 动作流水 / 等审批横幅）、
   `views.ts`（视图注册表 + 侧栏宽度真相源）、

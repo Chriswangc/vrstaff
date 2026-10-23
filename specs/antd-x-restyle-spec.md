@@ -142,6 +142,7 @@ AI 会话界面的构成单元**一律优先使用 `@ant-design/x` 导出的组�
 |------|------|
 | TraceRail 拓扑轨道 | X 无拓扑轨道组件；签名元素（AGENTS.md 明言） |
 | EmployeeAvatar / EmployeeStatusChip | 领域拟人资产（手绘 SVG + 状态灯），X 无对应 |
+| OfficeScene / OfficeRoom / OfficeDesk / OfficeDeskArt / OfficePerson | 领域场景资产（内联 SVG 绘制的房间与人物），X 无对应；且**不是 AI 会话界面构成单元**，D0 不适用（2026-10-23 虚拟办公室场景化，SPEC `office-scene-spec.md`） |
 | SemanticTag | 基于 **antd Tag** 的受控封装（见 D3），承载设计系统语义色；X 无 Tag 类组件 |
 | DispatchStrip / rail-pulse 等动画 | tokens.css 类，非组件 |
 | Dashboard 图表（@ant-design/charts） | X 无图表组件 |

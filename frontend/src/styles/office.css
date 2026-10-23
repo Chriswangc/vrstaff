@@ -564,10 +564,16 @@
   .office-desks {
     width: 100%;
     display: grid;
-    grid-template-columns: repeat(2, 1fr);
+    /* ⭐ 列宽**有上限**: 不封顶的话两列各占半屏(实测 429px),
+       人物被放得比房间还大, 比例失真。封顶 340px 并居中。 */
+    grid-template-columns: repeat(2, minmax(0, 340px));
+    justify-content: center;
     gap: var(--space-3);
   }
 
+  /* ⭐ `display: contents` 把三排**摊平**成上面那张网格:
+       ① 排这个盒子不再生成 ⇒ 逐排的 scale 一并失效(纵深只属于宽屏版式);
+       ② DOM 顺序(far→mid→near)原样成为视觉顺序 ⇒ 名单顺序仍然成立。 */
   .office-desk-row {
     display: contents;
   }
@@ -575,13 +581,7 @@
 
 @media (max-width: 760px) {
   .office-desks {
-    grid-template-columns: 1fr;
-  }
-
-  .office-desk-row-near,
-  .office-desk-row-mid,
-  .office-desk-row-far {
-    transform: none;
+    grid-template-columns: minmax(0, 340px);
   }
 
   .office-room-wall {
