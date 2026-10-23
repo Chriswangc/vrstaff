@@ -3441,6 +3441,31 @@ def main() -> int:
             r"\1if len(who) > 1 or label in {l for (r, l) in owners if r != rel}:",
             ["tests/test_frontend_case_mutation_coverage_guard.py"],
         ),
+        # ── 批次 7-W: 成本制品守卫自身的反例 (2026-10-24) ────────────────
+        # ⭐ 这两条守的不是产品行为, 是「成本账目本身可不可信」:
+        #   成本模型要**从数据算出来** ⇒ 那份数据必须**先**是可信的。
+        (
+            "成本制品守卫（没跑成的样本也被算进总额 ⇒ 成本表被静默低估）",
+            # ⭐ fail-closed: 「没跑成的样本」若以极短耗时混进成本表, 就是一行
+            #   **看不出问题**的假数据 ⇒ 比「表里少一行」危险得多（后者一眼看得出）。
+            # ⇒ 这条变异让没跑成的样本**也进**求和 ⇒ 守卫必须红。
+            # ⚠️ 只改**求和那一行** ⇒ 文件仍能编译 ⇒ 是「守卫红了」而不是
+            #   「文件坏了」（后者会被判成 broken ⇒ 那条变异**不算数**）。
+            BACKEND_ROOT / "scripts" / "dev" / "verify_e2e_catches_regressions.py",
+            r'^([ \t]+)measured = \[t for t in timings if t\.get\("ran"\)\]$',
+            r"\1measured = list(timings)  # 变异: 不排除没跑成的",
+            ["tests/test_mutation_timing_artifact_guard.py"],
+        ),
+        (
+            "成本制品守卫（把没测过的文件也塞进归因表 ⇒ 成本被超发）",
+            # ⭐ 归因表是「成本按**被测文件**算」的输入 ⇒ 表里混进没测过的文件,
+            #   就等于**凭空**给某个文件记了一笔成本 ⇒ 按它算出来的预算偏大,
+            #   而症状（预算很宽、看不出哪儿不对）与真相**完全一样**。
+            BACKEND_ROOT / "scripts" / "dev" / "verify_e2e_catches_regressions.py",
+            r"^([ \t]+)by_file: dict\[str, dict\] = \{\}$",
+            r'\1by_file: dict[str, dict] = {"tests/__never_run__.py": {"entries": 99, "seconds": 999.0}}',
+            ["tests/test_mutation_timing_artifact_guard.py"],
+        ),
     ]
 
     # ── 只校验清单本身(不跑任何测试): --check-anchors ──────────────
