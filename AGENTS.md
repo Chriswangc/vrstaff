@@ -194,8 +194,12 @@ cd backend && python scripts/download_models.py
   的 `VRSTAFF_DATA_DIR`）。**D: 是 3.7TB USB 3.0 外接盘，每 16 秒复位一次，
   后续会换成健康盘或改成内置分区** —— 在那之前它不再承载任何运行时读写。
   仓库里保留 `D:/vrstaff-data` 作为**默认值**（换机器可移植），本机用 `.env` 覆盖。
-  ⚠️ `D:/vrstaff-data` 里还留着迁移前的旧副本（约 18GB），等新盘就位、确认 C: 上的数据
-  没问题后再删。
+  ⚠️ `D:/vrstaff-data` 里还留着迁移前的旧副本（**2026-10-23 实测 6.58GB** —— 其中 `models` 6.41GB、
+  `milvus` 0.14GB，其余为零头；⚠️ **D: 上的枚举会挂住**：实测读 `D:\elasticsearch` 25s 无响应），
+  等新盘就位、确认 C: 上的数据没问题后再删。
+  ⭐ 另有**第三份模型副本**在**仓库工作区** `C:\codePlace\VRstaff\models`（6.41GB；`.gitignore` 的
+  `models/` 已忽略它）—— 实测 `MODELS_DIR` 解析为 `C:/vrstaff-data/models`，**它不被配置使用**
+  ⇒ 也是可删候选。两处合计约 **13GB**；删除属**人工操作**（D: 读会挂），别交给自动化。
 - ⚠️ **运行时数据根必须是稳定的本地盘**，不能是会复位的 USB 外接盘。换盘只改一个变量：
   `VRSTAFF_DATA_DIR=C:/vrstaff-data`（compose 的 bind mount 与后端 6 个路径由它派生，两边同源）。
 - ⚠️ **数据根是单一真相源**：`docker-compose.yml` 用 `${VRSTAFF_DATA_DIR:-D:/vrstaff-data}/...`，
