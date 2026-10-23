@@ -99,9 +99,12 @@ console.log('EMPLOYEE:', empId)
 // ── 3) 逐视图截图 ──────────────────────────────────────────────────────
 // 导航钩子用 views.ts 里的 data-testid 约定(nav-<view>), 不靠文案 ——
 // 文案会改, testid 是约定。
+//
+// ⭐ 第三列 = fullPage。办公室是**整间场景**(一屏放不下的高度),
+//   viewport 截图会切掉半个房间 —— 那样核验的就不是"场景"了。
 const SHOTS = [
   ['employees', 'nav-employees'],
-  ['office', 'nav-office'],
+  ['office', 'nav-office', true],
   ['workspace', empId ? `nav-employee-${empId}` : null],
   ['tasks', 'nav-tasks'],
   ['approvals', 'nav-approvals'],
@@ -113,7 +116,7 @@ const SHOTS = [
   ['admin', 'nav-admin'],
 ]
 
-for (const [name, testid] of SHOTS) {
+for (const [name, testid, fullPage] of SHOTS) {
   if (!testid) {
     console.log(`SKIP ${name} (没有目标)`)
     continue
@@ -122,7 +125,7 @@ for (const [name, testid] of SHOTS) {
   try {
     await page.getByTestId(testid).click({ timeout: 8000 })
     await page.waitForTimeout(2600) // 等懒加载视图 / 图表动画 / G6 布局
-    await page.screenshot({ path: resolve(OUT, `${name}.png`), fullPage: false })
+    await page.screenshot({ path: resolve(OUT, `${name}.png`), fullPage: !!fullPage })
     console.log(`OK   ${name}  (新增 console error: ${consoleErrors.length - before})`)
   } catch (e) {
     console.log(`FAIL ${name}: ${String(e).split('\n')[0]}`)

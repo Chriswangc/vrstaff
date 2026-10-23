@@ -1542,14 +1542,65 @@ def main() -> int:
             # ⚠️ 前端守卫也能用这个工具验 —— 用例文件是 .tsx, 走 vitest 跑器。
             #   变异点选在**显示条件**上而不是组件实现上: 徽标要不要出现
             #   是一条独立于"状态怎么算"的判断, 它自己得有人守。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeDeskCard.tsx",
-            r"^(\s+)const showPendingBadge = employee\.waiting_approval_count > 0 && !isPending$",
+            # ⚠️⚠️ 2026-10-23 办公室场景化之后锚点跟着搬家:
+            #   旧锚点指向 `frontend/src/components/OfficeDeskCard.tsx` ——
+            #   那个组件已被 `OfficeDesk.tsx` 取代并**删除**。
+            #   锚点指向不存在的文件 ⇒ 这条变异会被判成"目标缺失"而**跳过**,
+            #   而"0 跳过"正是 CI 闸门要的 ⇒ 留着旧锚点等于把闸门弄红。
+            #   (症状与"变异写错了"完全一样, 所以必须随手跟着改名。)
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeDesk.tsx",
+            r"^([ \t]+)const showPendingBadge = employee\.waiting_approval_count > 0 && state !== 'awaiting_approval'$",
             # ⚠️⚠️ 注释必须是 **TypeScript 的 `//`**, 不能用 Python 的 `#` ——
             #   `#` 在 TS 里是私有字段标记 ⇒ 整行变语法错误 ⇒ esbuild 转译失败
             #   ⇒ vitest 收集到 0 个用例 ⇒ **守卫一句断言都没执行**,
             #     而返回码非 0 会被读成"守卫抓到了变异" = **假红**(2026-10-23 实踩)。
             r"\1const showPendingBadge = false  // 变异: 等审批徽标被吞掉",
-            ["tests/virtualOffice.test.tsx"],
+            ["tests/officeScene.test.tsx"],
+        ),
+        # ── 办公室「场景化」新增的三条 (2026-10-23, 虚拟办公室场景化) ────────
+        # 这一组守的是「**画面把"算不出来"画成"没在干活"**」这一族:
+        #   · 未知态画成空闲(桌上冒热气) ⇒ 一次数据库故障被演成"大家都在休息"
+        #   · 排队态挂上循环动画       ⇒ "有活但没动"被画成"正在动"
+        #   · 前端把工位重排           ⇒ 工位不再是固定座位, "盯着某个人看"失效
+        (
+            "办公室场景守卫（把'状态未知'画成'空闲'——桌上出现热茶）",
+            # ⭐ 这是本批最要紧的一条: 场景化之后, "未知"有了**桌面物件**这个
+            #   新载体 —— 只要条件写成 `idle || unknown`, 一次判据失效就会被
+            #   画成"一杯热茶", 与卡片阵时代的"空徽标"完全不是一回事。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeDeskArt.tsx",
+            r"^([ \t]+)\{state === 'idle' \? \($",
+            r"\1{state === 'idle' || state === 'unknown' ? (",
+            ["tests/officeScene.test.tsx"],
+        ),
+        (
+            "办公室场景守卫（给排队态挂上循环动画）",
+            # ⭐ 排队 = "有活但没动"。给它动起来就画错了 —— 而且"排队"是
+            #   四个状态里唯一**一个循环动画都不该有**的。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeDesk.tsx",
+            r"^([ \t]+)badgeSuffix === 'pending' \? ' office-badge-breathe' : '',$",
+            r"\1badgeSuffix !== 'running' ? ' office-badge-breathe' : '',",
+            ["tests/officeScene.test.tsx"],
+        ),
+        (
+            "办公室场景守卫（前端把工位按姓名重排）",
+            # ⭐ 工位是**固定座位**: 人不该因为忙就换位置。
+            #   一旦前端自己再排一次(哪怕按名字而不是按活跃度),
+            #   "盯着某个人看"这件事就失效了。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeScene.tsx",
+            r"^([ \t]+)const employee = employees\[i\]$",
+            r"\1const employee = [...employees].sort((a, b) => a.display_name.localeCompare(b.display_name))[i]",
+            ["tests/officeScene.test.tsx"],
+        ),
+        (
+            "办公室场景守卫（把动效的 reduced-motion 降级条目改掉）",
+            # ⭐ 循环动画必须有 reduced-motion 降级: 停下来时**载体还得在**
+            #   (代码条/徽标), 否则"静止"就变成了"没在动", 等于把状态信息一起丢掉。
+            #   ⚠️ 守卫用的是**正则**而不是子串 —— 子串形式会把文件主段的
+            #   `.office-code-scroll {` 也算命中, 守卫会永远绿。
+            BACKEND_ROOT.parent / "frontend" / "src" / "styles" / "tokens.css",
+            r"^([ \t]+)\.office-badge-breathe \{$",
+            r"\1.office-badge-breathe-x {",
+            ["tests/officeScene.test.tsx"],
         ),
         (
             "办公室当前任务守卫（终态判定退回原始字符串比较）",

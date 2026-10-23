@@ -18,11 +18,16 @@
  *
  * ⚠️ 这里**不请求 /api/employees**: 办公室需要的一切都由 /api/office
  *   一次返回。侧栏的 30s 名册轮询拉的是另一个端点, 两者不重叠。
+ *
+ * ⭐ 为什么上方是"公告板"而不是一排标签:
+ *   公告板是**真实 HTML 文本** —— 可以选中、可以读屏、可以复制。
+ *   它回答的是"此刻全局是什么情况", 与每个工位头顶的状态是两件事。
+ * ============================================================
  */
 
 import { useEffect, useMemo } from 'react'
 import { Empty } from 'antd'
-import OfficeDeskCard from './OfficeDeskCard'
+import OfficeScene, { OFFICE_ROW_MODIFIERS } from './OfficeScene'
 import OfficeEmployeeDrawer from './OfficeEmployeeDrawer'
 import { useOfficeStore } from '../stores/office'
 import type { OfficeEmployee } from '../api/office'
@@ -54,6 +59,18 @@ export default function VirtualOffice() {
     return (id: string) => map.get(id) ?? id
   }, [employees])
 
+  // ⭐ 公告板上的四个计数。⭐ 统计口径与后端一致:
+  //   "等审批"数的是**主状态为 awaiting_approval 的人**, 与每个工位
+  //   头顶的徽标同源 —— 公告板与工位不许给出两个不同的答案。
+  const counts = useMemo(
+    () => ({
+      running: employees.filter((e) => e.work_state === 'running').length,
+      pending: employees.filter((e) => e.work_state === 'awaiting_approval').length,
+      queued: employees.filter((e) => e.work_state === 'queued').length,
+    }),
+    [employees],
+  )
+
   // ⭐ 概览失败 → 显式错误态。**不渲染"全员空闲"**。
   if (error && employees.length === 0) {
     return (
@@ -79,33 +96,30 @@ export default function VirtualOffice() {
   }
 
   if (loading && employees.length === 0) {
-    // 骨架形状对齐真实工位卡(活动条 + 头像 + 两行字)
+    // 骨架的形状对齐真实场景: 一面墙 + 三排工位。
+    // ⭐ 骨架工位**不带** data-testid / .office-desk ——
+    //   否则"有几个工位"的断言会被骨架占位。
     return (
       <div className="office-page">
-        <div className="office-grid">
-          {[0, 1, 2, 3, 4, 5].map((i) => (
-            <div
-              key={i}
-              className="office-desk"
-              style={{
-                ['--stagger' as string]: i,
-                padding: 'var(--space-4)',
-                background: 'var(--bg-subtle)',
-                border: '1px solid var(--border-default)',
-                borderRadius: 'var(--radius-lg)',
-              }}
-            >
-              <div className="skeleton" style={{ height: 3, marginBottom: 12 }} />
-              <div style={{ display: 'flex', gap: 12, marginBottom: 'var(--space-3)' }}>
-                <div className="skeleton" style={{ width: 48, height: 48, flexShrink: 0 }} />
-                <div style={{ flex: 1, paddingTop: 2 }}>
-                  <div className="skeleton" style={{ width: '58%', height: 16, marginBottom: 8 }} />
-                  <div className="skeleton" style={{ width: '42%', height: 12 }} />
-                </div>
+        <div className="office-scene">
+          <div className="office-room">
+            <div className="office-room-wall office-room-wall-skeleton" />
+            <div className="office-room-floor">
+              <div className="office-desks">
+                {OFFICE_ROW_MODIFIERS.map((modifier) => (
+                  <div key={modifier} className={`office-desk-row office-desk-row-${modifier}`}>
+                    {[0, 1, 2].map((col) => (
+                      <div key={col} className="office-desk-cell office-desk-skeleton">
+                        <div className="office-desk-stage">
+                          <div className="skeleton" style={{ width: '100%', height: '100%' }} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ))}
               </div>
-              <div className="skeleton" style={{ width: '72%', height: 12 }} />
             </div>
-          ))}
+          </div>
         </div>
       </div>
     )
@@ -134,12 +148,7 @@ export default function VirtualOffice() {
       <div className="office-header">
         <div>
           <h1 className="office-title">虚拟办公室</h1>
-          <div className="office-subtitle">
-            {employees.length} 位员工在册 ·
-            {employees.filter((e) => e.work_state === 'running').length} 人在执行 ·
-            {employees.filter((e) => e.work_state === 'awaiting_approval').length} 人等审批 ·
-            {employees.filter((e) => e.work_state === 'queued').length} 人排队
-          </div>
+          <div className="office-subtitle">实时态势 · 每 10 秒刷新一次</div>
         </div>
         {/* ⭐ degraded 显式摆出来 —— 判据不可信时不能装作一切正常 */}
         {degraded && (
@@ -149,13 +158,34 @@ export default function VirtualOffice() {
         )}
       </div>
 
+      {/* ⭐ 公告板: 全局汇总。真实 HTML 文本(可选中/可读屏), 不用 antd Tag。 */}
+      <div className="office-hud" data-testid="office-hud">
+        <span className="office-hud-item">
+          <span className="office-hud-value">{employees.length}</span> 位员工在册
+        </span>
+        <span className="office-hud-sep" aria-hidden="true">
+          ·
+        </span>
+        <span className="office-hud-item office-hud-item-running">
+          <span className="office-hud-value">{counts.running}</span> 人在执行
+        </span>
+        <span className="office-hud-sep" aria-hidden="true">
+          ·
+        </span>
+        <span className="office-hud-item office-hud-item-pending">
+          <span className="office-hud-value">{counts.pending}</span> 人等审批
+        </span>
+        <span className="office-hud-sep" aria-hidden="true">
+          ·
+        </span>
+        <span className="office-hud-item office-hud-item-queued">
+          <span className="office-hud-value">{counts.queued}</span> 人排队
+        </span>
+      </div>
+
       {/* ⭐ 卡序 = employee_id 字典序(与名册一致)。工位是固定座位,
           人不该因为忙就换位置 —— 位置跳变会让"盯着某个人看"失效。 */}
-      <div className="office-grid">
-        {employees.map((e: OfficeEmployee) => (
-          <OfficeDeskCard key={e.employee_id} employee={e} onOpen={selectEmployee} />
-        ))}
-      </div>
+      <OfficeScene employees={employees as OfficeEmployee[]} onOpen={selectEmployee} />
 
       <OfficeEmployeeDrawer
         detail={detail}

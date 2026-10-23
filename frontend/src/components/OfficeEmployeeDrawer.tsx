@@ -57,7 +57,9 @@ export default function OfficeEmployeeDrawer({
     <Drawer
       open={!!detail || !!error || loading}
       onClose={onClose}
-      width={480}
+      /* ⭐ 响应式宽度: 窄屏上 480px 固定宽会把抽屉推出视口。
+         min() 是 CSS 函数, antd Drawer 的 width 接受字符串并原样写进样式。 */
+      width="min(480px, 100vw)"
       destroyOnHidden
       title={
         detail ? (

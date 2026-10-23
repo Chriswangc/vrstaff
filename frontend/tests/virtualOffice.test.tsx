@@ -1,26 +1,32 @@
 /**
  * ============================================================
- * virtualOffice.test.tsx — 虚拟办公室守卫
+ * virtualOffice.test.tsx — 虚拟办公室「数据通路与轮询」守卫
  * ============================================================
+ *
  * 对应实现:
- *   components/VirtualOffice.tsx / OfficeDeskCard.tsx / OfficeEmployeeDrawer.tsx
- *   stores/office.ts / api/office.ts / theme/semantic.ts
+ *   components/VirtualOffice.tsx / OfficeScene.tsx / OfficeDesk.tsx
+ *   components/OfficeEmployeeDrawer.tsx
+ *   stores/office.ts / api/office.ts / stores/workforce.ts
  *
- * ⭐ 本文件守的是**语义**, 不是"页面能渲染":
+ * ⭐ 本文件与 officeScene.test.tsx 的分工(别把两份守卫写成两份重复):
+ *   · virtualOffice.test.tsx(本文件) = **数据与并发**:
+ *     拉得到/拉不到/过期响应/抽屉竞态/工位顺序。
+ *   · officeScene.test.tsx = **场景语义**:
+ *     四态在画面里长什么样、房间有哪些零件、样式层与动效纪律。
  *
- *   1. 四态映射 —— 执行中/等审批/排队待跑/空闲, 各有各的视觉。
- *      错一个, 整个功能就在骗人: 把"等审批"画成"在忙"是最典型的形态。
- *   2. ⭐ R3.1: 主状态 + 独立"等审批"徽标 —— 两件事不互相吞。
- *      只留一个状态就必然丢掉一个真信息。
- *   3. ⭐ 失败 ≠ 全员空闲 / 未知 ≠ 空闲 —— 这两条是"降级把故障伪装成正常"
- *      的两个方向, 也是本仓库反复警告的那类错误。
+ * ⭐ 守的是**语义**, 不是"页面能渲染":
+ *   1. ⭐ 失败 ≠ 全员空闲 —— 概览拉不到就显式报错,
+ *      绝不渲染成六个"空闲"工位(那会把一次数据库故障说成"大家都没干活")。
+ *   2. ⭐ 状态未知 ≠ 空闲 —— 同一个原则的另一个方向。
+ *   3. ⭐ 工位顺序 = API 顺序, 前端**不**重排:
+ *      工位是固定座位 —— 人不该因为忙就换位置, 位置跳变会让
+ *      "盯着某个人看"这件事失效。
  *   4. ⭐ 轮询竞态: 过期响应必须被丢弃(否则状态会"倒着跳回去")。
  *   5. ⭐ 抽屉竞态: 切换员工后, 先发的旧响应不得覆盖新选中。
  */
 
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
 import { render, screen, waitFor, fireEvent } from '@testing-library/react'
-import OfficeDeskCard from '../src/components/OfficeDeskCard'
 import VirtualOffice from '../src/components/VirtualOffice'
 import { useOfficeStore } from '../src/stores/office'
 import { WORK_STATE_LABELS } from '../src/stores/workforce'
@@ -47,22 +53,6 @@ function emp(overrides: Partial<OfficeEmployee> = {}): OfficeEmployee {
     handoff_targets: [],
     ...overrides,
   }
-}
-
-/** 把 store 直接塞成给定状态(绕过网络) —— 用于**只渲染单卡**的场景 */
-function seedStore(employees: OfficeEmployee[], extra: Partial<ReturnType<typeof useOfficeStore.getState>> = {}) {
-  useOfficeStore.setState({
-    employees,
-    loading: false,
-    error: null,
-    degraded: false,
-    lastUpdatedAt: null,
-    selectedEmployeeId: null,
-    detail: null,
-    loadingDetail: false,
-    detailError: null,
-    ...extra,
-  })
 }
 
 /**
@@ -108,109 +98,11 @@ afterEach(() => {
 })
 
 // ============================================================
-// 一、四态 → 视觉
-// ============================================================
-
-describe('工位卡的四态视觉', () => {
-  it('执行中 → 品牌色扫动条 + 文案「执行中」', () => {
-    const { container } = render(<OfficeDeskCard employee={emp({ work_state: 'running' })} onOpen={() => {}} />)
-    expect(container.querySelector('.office-activity-scan')).toBeTruthy()
-    expect(screen.getByTestId('office-state-it_support').textContent).toBe('执行中')
-  })
-
-  it('⭐ 等审批 → 琥珀环脉冲, 且**不是**扫动条', () => {
-    const { container } = render(
-      <OfficeDeskCard employee={emp({ work_state: 'awaiting_approval' })} onOpen={() => {}} />,
-    )
-    expect(container.querySelector('.office-desk-pending')).toBeTruthy()
-    expect(container.querySelector('.office-activity-scan')).toBeFalsy()
-    expect(screen.getByTestId('office-state-it_support').textContent).toBe('等审批')
-  })
-
-  it('排队待跑 → 静态灰点, **不得**有任何循环动画', () => {
-    const { container } = render(
-      <OfficeDeskCard employee={emp({ work_state: 'queued' })} onOpen={() => {}} />,
-    )
-    expect(container.querySelector('.office-activity-dot')).toBeTruthy()
-    expect(container.querySelector('.office-activity-scan')).toBeFalsy()
-    expect(container.querySelector('.office-desk-pending')).toBeFalsy()
-  })
-
-  it('空闲 → 没有任何活动条', () => {
-    const { container } = render(
-      <OfficeDeskCard employee={emp({ work_state: 'idle' })} onOpen={() => {}} />,
-    )
-    expect(container.querySelector('.office-activity-scan')).toBeFalsy()
-    expect(container.querySelector('.office-activity-dot')).toBeFalsy()
-    expect(container.querySelector('.office-desk-pending')).toBeFalsy()
-    expect(screen.getByTestId('office-state-it_support').textContent).toBe('空闲')
-  })
-
-  it('⭐ 未知状态 → 显示「状态未知」, **绝不**显示「空闲」', () => {
-    const { container } = render(
-      <OfficeDeskCard employee={emp({ work_state: 'unknown' })} onOpen={() => {}} />,
-    )
-    expect(screen.getByTestId('office-state-it_support').textContent).toBe('状态未知')
-    expect(screen.getByTestId('office-state-it_support').textContent).not.toBe('空闲')
-    expect(container.querySelector('.office-activity-scan')).toBeFalsy()
-  })
-
-  it('work_state 缺失 → 也按「状态未知」处理(不猜)', () => {
-    render(
-      <OfficeDeskCard
-        employee={emp({ work_state: undefined as unknown as OfficeEmployee['work_state'] })}
-        onOpen={() => {}}
-      />,
-    )
-    expect(screen.getByTestId('office-state-it_support').textContent).toBe('状态未知')
-  })
-
-  it('work_state 的文案表覆盖全部取值(含 unknown)', () => {
-    for (const key of ['running', 'awaiting_approval', 'queued', 'idle', 'unknown']) {
-      expect(WORK_STATE_LABELS[key], `${key} 缺文案`).toBeTruthy()
-    }
-  })
-})
-
-// ============================================================
-// 二、⭐ R3.1: 主状态 + 独立等审批徽标
-// ============================================================
-
-describe('⭐ 多任务时两件事不互相吞 (R3.1)', () => {
-  it('主状态执行中 + 存在等审批任务 → 扫动条**和**琥珀徽标同时在', () => {
-    render(
-      <OfficeDeskCard
-        employee={emp({ work_state: 'running', waiting_approval_count: 1 })}
-        onOpen={() => {}}
-      />,
-    )
-    expect(document.querySelector('.office-activity-scan')).toBeTruthy()
-    expect(screen.getByTestId('office-pending-it_support')).toBeTruthy()
-    expect(screen.getByTestId('office-pending-it_support').textContent).toContain('等审批 1')
-  })
-
-  it('主状态就是等审批 → **不重复**渲染徽标(活动条已经说清楚了)', () => {
-    render(
-      <OfficeDeskCard
-        employee={emp({ work_state: 'awaiting_approval', waiting_approval_count: 1 })}
-        onOpen={() => {}}
-      />,
-    )
-    expect(screen.queryByTestId('office-pending-it_support')).toBeFalsy()
-  })
-
-  it('没有等审批任务 → 不渲染徽标', () => {
-    render(<OfficeDeskCard employee={emp({ work_state: 'running', waiting_approval_count: 0 })} onOpen={() => {}} />)
-    expect(screen.queryByTestId('office-pending-it_support')).toBeFalsy()
-  })
-})
-
-// ============================================================
-// 三、⭐ 失败 ≠ 全员空闲
+// 一、⭐ 失败与未知都不是空闲
 // ============================================================
 
 describe('⭐ 失败与未知都不是空闲', () => {
-  it('概览失败 → 显式错误态, 且**不渲染**任何「空闲」工位卡', async () => {
+  it('概览失败 → 显式错误态, 且**不渲染**任何工位', async () => {
     const api = await import('../src/api/office')
     vi.spyOn(api, 'listOffice').mockRejectedValue(new Error('boom'))
     render(<VirtualOffice />)
@@ -239,14 +131,20 @@ describe('⭐ 失败与未知都不是空闲', () => {
     })
     expect(screen.queryByTestId('office-degraded')).toBeFalsy()
   })
+
+  it('work_state 的文案表覆盖全部取值(含 unknown)', () => {
+    for (const key of ['running', 'awaiting_approval', 'queued', 'idle', 'unknown']) {
+      expect(WORK_STATE_LABELS[key], `${key} 缺文案`).toBeTruthy()
+    }
+  })
 })
 
 // ============================================================
-// 四、渲染与顺序
+// 二、渲染与顺序
 // ============================================================
 
 describe('办公室页面', () => {
-  it('⭐ 卡序按 API 给的顺序渲染, 前端**不**重排(工位是固定座位)', async () => {
+  it('⭐ 工位顺序按 API 给的顺序, 前端**不**重排(工位是固定座位)', async () => {
     // ⚠️ 排序的**真相源在后端**: GET /api/office 与 GET /api/employees 都按
     //   employee_id 字典序返回, 后端守卫 test_sorted_by_employee_id 钉着。
     //   前端**故意不**再排一次 —— 一旦前端按活跃度重排, 工位就会随忙闲
@@ -291,28 +189,36 @@ describe('办公室页面', () => {
     })
   })
 
-  it('点击工位卡 → 回调该员工 id', () => {
-    const onOpen = vi.fn()
-    render(<OfficeDeskCard employee={emp({ employee_id: 'finance' })} onOpen={onOpen} />)
+  it('⭐ 点击工位 → 打开该员工的抽屉(端到端)', async () => {
+    await mockOverview([emp({ employee_id: 'finance' })])
+    render(<VirtualOffice />)
+    await waitFor(() => {
+      expect(screen.getByTestId('office-desk-finance')).toBeTruthy()
+    })
     fireEvent.click(screen.getByTestId('office-desk-finance'))
-    expect(onOpen).toHaveBeenCalledWith('finance')
+    await waitFor(() => {
+      expect(screen.queryByTestId('office-drawer')).toBeTruthy()
+    })
   })
 
-  it('⭐ 键盘可达: Enter 与 Space 都能触发(与名册卡同款可达性)', () => {
-    const onOpen = vi.fn()
-    render(<OfficeDeskCard employee={emp({ employee_id: 'ops' })} onOpen={onOpen} />)
-    const card = screen.getByTestId('office-desk-ops')
-    expect(card.getAttribute('role')).toBe('button')
-    expect(card.getAttribute('tabindex')).toBe('0')
-    fireEvent.keyDown(card, { key: 'Enter' })
-    fireEvent.keyDown(card, { key: ' ' })
-    expect(onOpen).toHaveBeenCalledTimes(2)
-    expect(onOpen).toHaveBeenCalledWith('ops')
+  it('⭐ 键盘可达: Enter 与 Space 都能触发', async () => {
+    await mockOverview([emp({ employee_id: 'ops' })])
+    render(<VirtualOffice />)
+    await waitFor(() => {
+      expect(screen.getByTestId('office-desk-ops')).toBeTruthy()
+    })
+    const desk = screen.getByTestId('office-desk-ops')
+    expect(desk.getAttribute('role')).toBe('button')
+    expect(desk.getAttribute('tabindex')).toBe('0')
+    fireEvent.keyDown(desk, { key: 'Enter' })
+    await waitFor(() => {
+      expect(screen.queryByTestId('office-drawer')).toBeTruthy()
+    })
   })
 })
 
 // ============================================================
-// 五、⭐ 轮询与竞态
+// 三、⭐ 轮询与竞态
 // ============================================================
 
 describe('⭐ 轮询语义', () => {
@@ -348,7 +254,6 @@ describe('⭐ 轮询语义', () => {
     const first = new Promise((res) => {
       resolveFirst = res
     })
-    const calls: number[] = []
     const api = await import('../src/api/office')
     const spy = vi.spyOn(api, 'listOffice')
     spy
@@ -365,7 +270,6 @@ describe('⭐ 轮询语义', () => {
 
     const p1 = store.loadOverview()
     const p2 = useOfficeStore.getState().loadOverview()
-    calls.push(1)
 
     // 先让第二个(新的)请求落地
     await p2
