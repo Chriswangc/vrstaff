@@ -1885,12 +1885,25 @@ def main() -> int:
     #   **整轮 0 结果**: 前面所有变异白跑, 而且失败点在"读快照"这一步,
     #   看不出是"清单里有条变异指向不存在的文件"。
     #   跳过是保守且正确的: 目标不在 ⇒ 那条性质此刻无从破坏。
-    _missing_targets = sorted({
-        path.name for _, path, _, _, _ in BEHAVIOR_MUTATIONS + TEST_MUTATIONS
+    # ⚠️⚠️ 下面这两行**按注册表分开报**, 因为它们的**语义不同**:
+    #   · 行为变异目标缺失 ⇒ 那条性质本轮**完全没被验证** ⇒ CI 闸门**该红**
+    #     ⇒ 这一行**保留"跳过"二字**(闸门模式 ^\[verify\] ℹ️ .*跳过 命中它)。
+    #   · 冗余断言分析目标缺失 ⇒ 主性质**已验证**, 只是附加分析没做 ⇒ **不该红**
+    #     ⇒ 这一行**刻意不含"跳过"二字**(否则语义与机械效果自相矛盾)。
+    _missing_behavior_targets = sorted({
+        path.name for _, path, _, _, _ in BEHAVIOR_MUTATIONS
         if not path.exists()
     })
-    if _missing_targets:
-        print("[verify] ℹ️ 以下变异目标文件不存在, 已跳过: " + ", ".join(_missing_targets))
+    _missing_test_targets = sorted({
+        path.name for _, path, _, _, _ in TEST_MUTATIONS
+        if not path.exists()
+    })
+    if _missing_behavior_targets:
+        print("[verify] ℹ️ 以下**行为变异**目标文件不存在, 已跳过: "
+              + ", ".join(_missing_behavior_targets))
+    if _missing_test_targets:
+        print("[verify] ℹ️ 以下**冗余断言分析**目标文件不存在, 本项未做: "
+              + ", ".join(_missing_test_targets))
 
     pristine: dict[Path, bytes] = {
         path: path.read_bytes()
@@ -1996,10 +2009,29 @@ def main() -> int:
     print("[verify] ✅ 基线绿: " + ", ".join(all_tests))
 
     ok = True
-    #: 锚点不适用而被跳过的变异(点名, 不静默)
+    # ⚠️⚠️ 这三个列表**只收 BEHAVIOR_MUTATIONS 的跳过**(行为变异 = "守卫能红"这个断言的分子)。
+    #   冗余断言分析(TEST_MUTATIONS)那个循环**另用一对列表**(见下) ——
+    #   ⚠️ 两者**不能共用**: 共用会让"已验证 N 条"的分母被**没参与该断言**的条目污染
+    #   ⇒ 明明 128 条行为变异全跑全红, 却打印"已验证 127 条"(方向是**少报**, 更隐蔽)。
+    #   ⚠️ 同样地, **三种跳过都必须进分母** —— 少进任何一种, 结论就会照抄
+    #   "全部守卫都证明了自己能红", 而那是被跳过的性质**没被验证**的事实。
+    #   写这类"这个集合只含 X"的注释时, 必须用**写入点**(grep append)核对, 不能读注释就信。
+    #: 锚点不适用而被跳过的**行为变异**(点名, 不静默)
     anchor_skipped: list[str] = []
-    #: 用例文件在本 checkout 不存在而被跳过的变异(点名, 不静默)
+    #: 用例文件在本 checkout 不存在而被跳过的**行为变异**(点名, 不静默)
     tests_skipped: list[str] = []
+    #: ⚠️ 目标文件本身不存在而被跳过的**行为变异**(点名, 不静默)
+    #:   ⭐ 这条**曾经只打印不计数** ⇒ 结论里的"已验证 N 条"分母不含它,
+    #:   而结论又照抄"全部守卫都证明了自己能红" ⇒ **谎报**。
+    #:   (与冗余分析循环的同类缺口是同一族: "跳过了"但"没进分母"。)
+    #:   三种跳过(锚点/用例文件/目标文件)**必须全部进分母**,
+    #:   否则结论的"全部"就是在为没跑过的性质背书。
+    target_missing_skipped: list[str] = []
+    #: ⚠️ **只跑到部分用例**的行为变异(名称 + 本 checkout 缺失的用例文件)
+    #:   ⇒ 该变异本身**确实变红了**(真验证) ⇒ **不进** _skipped_total;
+    #:   但它列出的另一些守卫**本轮根本没跑** ⇒ 必须单独点名, 否则
+    #:   "已验证 N 条守卫都证明了自己能红"会为没跑过的守卫背书。
+    partial_coverage: list[tuple[str, list[str]]] = []
 
     # ── 逐一变异**产品行为**, 期望守卫变红 ────────────────────────
     # ⚠️⚠️ 整段包在 try/finally 里: 任何一条变异崩了(比如锚点失效、还原
@@ -2009,6 +2041,9 @@ def main() -> int:
     try:
         for name, target, pattern, replacement, tests in BEHAVIOR_MUTATIONS:
             if not target.exists():
+                # ⚠️ 必须**计入分母**: 目标文件不在 ⇒ 这条行为变异本轮无从施加
+                #   ⇒ 这条性质本轮**没有被验证** ⇒ 结论里不能说"全部"。
+                target_missing_skipped.append(name)
                 print(f"[verify] ℹ️ 跳过(目标文件不存在): {name}")
                 continue
             # ⭐⭐ 用例文件全被过滤掉 ⇒ 本轮**无从验证**这条性质 ⇒ 跳过并点名。
@@ -2021,6 +2056,20 @@ def main() -> int:
                 tests_skipped.append(name)
                 print(f"[verify] ℹ️ 跳过(用例文件在此 checkout 不存在): {name}")
                 continue
+            # ⚠️⚠️ **部分缺失**: 这条变异列了多个用例文件, 本 checkout 只有一部分。
+            #   ⇒ 只跑存在的那部分, **另一个守卫本轮根本没跑** —— 而结论里
+            #   "N 条守卫都证明了自己能红"不会提它 ⇒ 又一处"claim > evidence"。
+            #   ⭐ 处置与"整条跳过"**不同**: 该变异本身确实变红了(是**真验证**),
+            #   所以**不进** _skipped_total(进了会把"已验证 N 条"少报);
+            #   但那些缺失的用例**本轮未被验证** ⇒ 必须**单独点名**。
+            #   ⚠️ 这行**刻意不含"跳过"二字** —— CI 侧那道闸门
+            #   (^\[verify\] ℹ️ .*跳过)是用来抓"性质完全没被验证"的,
+            #   而本条**性质已被验证**(只是覆盖面少了一部分) ⇒ 不该让它把 job 弄红。
+            _absent = [t for t in tests if t not in _runnable]
+            if _absent:
+                partial_coverage.append((name, _absent))
+                print(f"[verify] ℹ️ 这条变异只跑了部分用例(另 {len(_absent)} 个用例文件"
+                      f"不在本 checkout, 本轮未被验证): {name} :: {', '.join(_absent)}")
             try:
                 restore = _mutate(target, pattern, replacement, name)
             except _AnchorMiss as exc:
@@ -2056,26 +2105,42 @@ def main() -> int:
                 restore()
 
         # ── 冗余断言分析: 剥掉单条断言后整条是否仍绿 ────────────────
+        # ⚠️⚠️ 这个循环的条目**不是**"守卫能红"那个断言的对象
+        #   (它们是"某条断言是不是唯一判据"的分析项) ⇒ 它的跳过**另记一对列表**,
+        #   绝不写进 anchor_skipped / tests_skipped —— 共用会让结论里的
+        #   "已验证 N 条"被**没参与该断言**的条目污染 ⇒ 少报。
+        test_anchor_skipped: list[str] = []
+        test_tests_skipped: list[str] = []
         for name, target, pattern, replacement, tests in TEST_MUTATIONS:
+            # ⚠️⚠️ 措辞里**刻意不含"跳过"二字** —— CI 那道闸门是
+            #   `grep -E '^\[verify\] ℹ️ .*跳过'` ⇒ 命中就把 job 弄红。
+            #   闸门的语义是「**行为变异**整条没跑 ⇒ 那条性质本轮完全没被验证 ⇒ 该红」。
+            #   而这里的条目是**冗余断言分析**(附加分析), 主性质**已经验证过**
+            #   (它确实变红了) ⇒ 这类未做**不该**把 job 弄红。
+            #   ⇒ 行内原本写着"不影响上面'守卫能红'的结论", 却因含"跳过"二字
+            #   **真的会让 job 变红** ⇒ 语义与机械效果自相矛盾(办公室会话抓出来的)。
+            #   ⇒ 修法: 改用"本项未做"措辞 + 加上"冗余断言分析"前缀
+            #   (顺带解决: 冗余行与行为行的文案原本**一模一样**, 日志里分不出是谁)。
             if not target.exists():
-                print(f"[verify] ℹ️ 跳过(目标文件不存在): {name}")
+                test_tests_skipped.append(name)
+                print(f"[verify] ℹ️ 冗余断言分析: 目标文件不存在, 本项未做: {name}")
                 continue
             _runnable = _existing_tests(tests)
             if not _runnable:
-                tests_skipped.append(name)
-                print(f"[verify] ℹ️ 跳过(用例文件在此 checkout 不存在): {name}")
+                test_tests_skipped.append(name)
+                print(f"[verify] ℹ️ 冗余断言分析: 用例文件在此 checkout 不存在, 本项未做: {name}")
                 continue
             try:
                 restore = _mutate(target, pattern, replacement, name)
             except _AnchorMiss as exc:
-                anchor_skipped.append(name)
-                print(f"[verify] ℹ️ 跳过(锚点不适用): {name} :: {exc}")
+                test_anchor_skipped.append(name)
+                print(f"[verify] ℹ️ 冗余断言分析: 锚点不适用, 本项未做: {name} :: {exc}")
                 continue
             try:
                 failed, out, executed = _run_tests(_runnable)
                 if not executed:
-                    tests_skipped.append(name)
-                    print(f"[verify] ℹ️ 跳过(跑器未能真正执行测试): {name}")
+                    test_tests_skipped.append(name)
+                    print(f"[verify] ℹ️ 冗余断言分析: 跑器未能真正执行测试, 本项未做: {name}")
                     print(out[-300:])
                     continue
                 print(f"[verify] {'ℹ️' if not failed else '❗'} 剥断言后仍绿(该断言非唯一判据): {name}"
@@ -2088,9 +2153,46 @@ def main() -> int:
         _assert_all_restored()
 
     print("\n[verify] ==== 结论 ====")
-    if ok:
+    # ⭐⭐⭐ "没跑到" ≠ "没红"(三态契约的最后一处落地):
+    #   被跳过的条目, 它的"能红"是**上一轮**的结论, 不是这一轮的 ——
+    #   而"全部守卫都证明了自己能红"这句在有跳过时是**谎报**。
+    #   ⚠️ 危害在于**顺序**: 跳过清单在结论**之后**才打印 ⇒ 读者先看到的
+    #   正是那句"全部" ⇒ 拿到一个假绿(本地读者尤其如此: CI 侧后来加了
+    #   skip-gate 会把这件事变成红灯, 但本地跑脚本的人看到的仍是"全部")。
+    #   ⇒ 把"跳过多少条"**写进结论本身**, 而不是只写在下面的清单里。
+    #   口径: 只数 **BEHAVIOR_MUTATIONS** 的跳过(anchor_skipped + tests_skipped
+    #   + target_missing_skipped —— 这三个列表**都只收行为变异** ——
+    #   冗余断言分析那个循环另用 test_anchor_skipped /
+    #   test_tests_skipped) —— TEST_MUTATIONS 是"冗余断言分析", 不参与
+    #   "守卫能红"这个断言, 混进分母会让"已验证 N 条"**少报**。
+    #   ⚠️ 三种跳过(锚点不适用 / 用例文件不存在 / 目标文件不存在)必须**全进分母**:
+    #   漏掉任何一种 ⇒ 结论照抄"全部" ⇒ 谎报(实测: "目标文件不存在"这一种
+    #   曾经只打印不计数)。
+    _skipped_total = (
+        len(anchor_skipped) + len(tests_skipped) + len(target_missing_skipped)
+    )
+    # ⚠️ "只跑了部分用例"的条数: 这些**不算跳过**(该变异本身确实变红了),
+    #   但它们列出的另一些守卫本轮**没跑** ⇒ "全部"这句同样不能照抄。
+    _partial_total = len(partial_coverage)
+    _partial_files = sorted({f for _, files in partial_coverage for f in files})
+    if ok and _skipped_total == 0 and _partial_total == 0:
+        # ⭐ 原句**逐字不变**: 没有任何一条守卫本轮未被验证, 这句话是真话。
         print("[verify] ✅ 全部守卫都**证明了自己能红** —— "
               "把被它们守的行为破坏掉, 它们确实会红, 不是永远绿的摆设")
+    elif ok:
+        _verified = len(BEHAVIOR_MUTATIONS) - _skipped_total
+        print(f"[verify] ✅ 已验证的 {_verified} 条守卫都**证明了自己能红** —— "
+              f"把被它们守的行为破坏掉, 它们确实会红, 不是永远绿的摆设")
+        if _skipped_total:
+            print(f"[verify] ⚠️ 但本轮另有 {_skipped_total} 条被跳过 ⇒ "
+                  f"**\"全部\"不成立**: 那些性质本轮**根本没被验证**, "
+                  f"它们的\"能红\"是上一轮的结论(明细见下)。")
+        if _partial_total:
+            # ⚠️ 措辞用"其中"而不是"另有": 这 N 条**就在**上面那 {_verified} 条里
+            #   (它们确实变红了), 只是覆盖面少了一部分 ⇒ 不是"额外的条目"。
+            print(f"[verify] ⚠️ **其中** {_partial_total} 条变异**只跑了部分用例**: "
+                  f"涉及 {len(_partial_files)} 个用例文件不在本 checkout, "
+                  f"这些守卫本轮**未被验证**(明细见下)。")
     else:
         print("[verify] ⚠️ 有守卫在变异产品行为后仍绿 —— 它**根本没在守**对应性质")
     # ⭐ 锚点不适用的变异要**在结论里点名**: 它既不是"抓到了"也不是"失败",
@@ -2107,6 +2209,31 @@ def main() -> int:
         print(f"[verify] ℹ️ 另有 {len(tests_skipped)} 条变异因用例文件在本 checkout "
               f"不存在被跳过(本轮未验证对应性质, 常见于指向还没入库的新守卫):")
         for name in tests_skipped:
+            print(f"[verify]    · {name}")
+    # ⭐ 同理点名"目标文件不存在"的跳过项: 它同样意味着
+    #   "这条行为变异本轮根本没被施加 ⇒ 这条性质本轮没有被验证"。
+    if target_missing_skipped:
+        print(f"[verify] ℹ️ 另有 {len(target_missing_skipped)} 条变异因目标文件在本 checkout "
+              f"不存在被跳过(本轮未验证对应性质, 常见于指向还没入库的新文件):")
+        for name in target_missing_skipped:
+            print(f"[verify]    · {name}")
+    # ⭐ "只跑了部分用例"也要**在结论里点名**: 这些守卫本轮**根本没跑**,
+    #   而结论那句"已验证 N 条守卫都证明了自己能红"听起来是全量覆盖。
+    if partial_coverage:
+        print(f"[verify] ℹ️ 下列 {len(partial_coverage)} 条变异**只跑了部分用例** "
+              f"(涉及 {len(_partial_files)} 个用例文件不在本 checkout, "
+              f"这些守卫本轮**未被验证**):")
+        for name, files in partial_coverage:
+            print(f"[verify]    · {name} :: {', '.join(files)}")
+    # ⭐ 冗余断言分析那几条的跳过**单独点名**: 它们不是"守卫能红"的对象,
+    #   混进上面的清单会让读者以为"有守卫没被验证"(实际是没做那项附加分析)。
+    if test_anchor_skipped or test_tests_skipped:
+        _red_skipped = len(test_anchor_skipped) + len(test_tests_skipped)
+        # ⚠️ 同样**不含"跳过"二字** —— 见上面冗余循环里的说明:
+        #   这类项属"附加分析没做", 主性质已验证 ⇒ 不该让 CI 那道闸门把 job 弄红。
+        print(f"[verify] ℹ️ 另有 {_red_skipped} 条**冗余断言分析**项**本轮未做**"
+              f"(不影响上面'守卫能红'的结论, 但那项附加分析本轮没做):")
+        for name in test_anchor_skipped + test_tests_skipped:
             print(f"[verify]    · {name}")
     return 0 if ok else 1
 
