@@ -3004,6 +3004,116 @@ def main() -> int:
             ".office-view-ctrls {",
             ["tests/officeFullscreen.test.tsx"],
         ),
+        # ── 降级摘要的「用例级覆盖」(2026-10-24, 批次 7-U) ──────────────
+        # ⭐ 前面那两条只覆盖了 traceDegradation.test.tsx 的 11 条里的 **2** 条
+        #   (「不许硬配扁平数组」与「降级栏不再渲染」) ⇒ 剩下 **9 条**用例
+        #   **没有任何一条变异冲着它来** ⇒ 它们断言的性质其实**没人证明**。
+        #   (文件级"已覆盖"掩盖了这件事 —— 与批次 7-I「可计算 ≠ 看得见」同款:
+        #    "这条用例红过" 与 "这条用例断言的性质被证明过" 是两件事。)
+        # ⇒ 下面 9 条**一条对一个用例**: 每条只打红它对准的那一条, 其余保持绿。
+        #   ⭐ 锚点纪律: 多行锚点写 `\r?\n` + 用 `[ \t]+` 而不是 `\s+`
+        #   (后者会跨行吞掉换行) + 替换串的 `\1` 只出现在**开头**
+        #   (脚本只支持 `\1` = 第一个捕获组, 放中间会把缩进插到错的地方)。
+        (
+            "降级配对守卫（新形态的配对记录不再被信任）",
+            # 后果: degradation_entries 是**唯一可信的配对来源**, 却被标成
+            #   "不可信"(paired: false) ⇒ 前端改走"分两栏列"的退化路径
+            #   ⇒ 明明有成对的阶段与原因, 却报成"阶段: 工具循环；原因: 工具绑定失败"
+            #   ⇒ 排查者每次都要手工把两栏对齐, 而对齐这一步本可以不做。
+            #   (老行没有配对记录时**必须**退化 —— 新形态也退化就是浪费真信息。)
+            BACKEND_ROOT.parent / "frontend" / "src" / "degradations.ts",
+            r"^(\s+)return \{ count: count \?\? entries\.length, entries, stages, reasons, paired: true \}$",
+            r"\1return { count: count ?? entries.length, entries, stages, reasons, paired: false }",
+            ["tests/traceDegradation.test.tsx"],
+        ),
+        (
+            "降级条数守卫（前端自己数条数 ⇒ 第二个真相源）",
+            # 后果: 条数改用 entries.length ⇒ 前端**自己数**了一遍
+            #   ⇒ 后端说 7 条、前端显示 1 条 ⇒ 两者对不上时**谁对没人知道**
+            #   ⇒ 更坏的情形: 后端只给了 count 没给明细时, 前端会显示"0 项"
+            #   ⇒ 用户看到"没有降级" ⇒ 降级又回到**看不见**。
+            BACKEND_ROOT.parent / "frontend" / "src" / "degradations.ts",
+            r"count: count \?\? entries\.length",
+            r"count: entries.length",
+            ["tests/traceDegradation.test.tsx"],
+        ),
+        (
+            "降级旧行守卫（阶段与原因对调 ⇒ 张冠李戴）",
+            # 后果: 旧行(只有两个扁平数组、长度相等)配对时把 stage 与 reason 写反
+            #   ⇒ "工具绑定失败"被报成阶段、"工具循环"被报成原因
+            #   ⇒ 排查者顺着"工具循环"去查, 而实际坏的是**工具绑定**
+            #   ⇒ 看见了, 但看见的是**反的**。
+            BACKEND_ROOT.parent / "frontend" / "src" / "degradations.ts",
+            r"^(\s+)entries: canPair \? stages\.map\(\(s, i\) => \(\{ stage: s, reason: reasons\[i\] \}\)\) : null,$",
+            r"\1entries: canPair ? stages.map((s, i) => ({ stage: reasons[i], reason: s })) : null,",
+            ["tests/traceDegradation.test.tsx"],
+        ),
+        (
+            "降级未知码守卫（前端编了一个不存在的阶段名）",
+            # 后果: 遇到没见过的阶段码时, 前端不再原样显示, 而是**编一个**
+            #   "未知阶段" ⇒ 用户看到的是**前端编的**词
+            #   ⇒ 排查者去找"未知阶段"这个原因, 找不到 —— 它压根不存在。
+            #   ⇒ 纪律: 漏 ⇒ 显示原始码(难看但可查), 不可编。
+            BACKEND_ROOT.parent / "frontend" / "src" / "degradations.ts",
+            r"^(\s+)return DEGRADATION_STAGE_LABELS\[code\] \|\| code$",
+            r"\1return DEGRADATION_STAGE_LABELS[code] || '未知阶段'",
+            ["tests/traceDegradation.test.tsx"],
+        ),
+        (
+            "降级空态守卫（0 次降级被当成「有降级」）",
+            # 后果: "查过了, 0 次降级"被渲染成"降级 0 项" ⇒ 与"这一轮压根没查"
+            #   在数据上完全一样 ⇒ 前端**替后端编了一个结论**
+            #   ("没有发生过" 与 "发生过 0 次" 是两回事)。
+            #   ⚠️ 锚点用多行 + 缩进区分**旧形态**那一处(新形态那一处同样有
+            #   "count > 0", 但前置行不同) ⇒ 命中恰好 1 次。
+            BACKEND_ROOT.parent / "frontend" / "src" / "degradations.ts",
+            r"^(  if \(stages\.length === 0 && reasons\.length === 0\) \{\r?\n    return count !== null && count )> 0",
+            r"\1>= 0  // 变异: 0 次降级也被当成有降级",
+            ["tests/traceDegradation.test.tsx"],
+        ),
+        (
+            "降级明细缺失守卫（把「明细缺失」显示成「0 项」）",
+            # 后果: 后端给了 count=3 但一条明细都读不出来(数据有问题)时,
+            #   前端显示"0 项" ⇒ 用户以为**没有降级** ⇒ 数据有问题被静默吞掉
+            #   ⇒ 正确口径是"明细缺失"(如实说读不出来), 而不是"0 项"。
+            BACKEND_ROOT.parent / "frontend" / "src" / "degradations.ts",
+            r"^(\s+)if \(!parts\.length\) return '明细缺失'$",
+            r"\1if (!parts.length) return '0 项'",
+            ["tests/traceDegradation.test.tsx"],
+        ),
+        (
+            "降级空态渲染守卫（没有降级也把这一栏画出来）",
+            # 后果: 空态也渲染降级栏 ⇒ 抽屉里永远有一栏"降级 0 项"
+            #   ⇒ "这一轮没有任何降级"与"这一栏一直都在"混在一起
+            #   ⇒ 真降级发生时反而**看不出区别** ⇒ 降级可见性被噪声稀释。
+            #   (与上面那条「降级栏不再出现」是**反向**的一对: 那条杀"总是没有",
+            #    这条杀"总是有" —— 中间才是对的。)
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "TraceRunDrawer.tsx",
+            r"^(\s+)\{degradationRows\.length > 0 \? \($",
+            r"\1{degradationRows.length >= 0 ? (  // 变异: 没有降级也渲染这一栏",
+            ["tests/traceDegradation.test.tsx"],
+        ),
+        (
+            "凹陷面纪律守卫（抽屉的降级栏改回 --bg-subtle）",
+            # 后果: 浅色主题下 --bg-subtle 就是**白**(#FFFFFF), 而抽屉底也是白
+            #   ⇒ 白卡涂白 = **隐形** ⇒ 降级这一栏"存在但看不见"
+            #   ⇒ 比不渲染更坏: 用户以为系统没降级。
+            #   ⭐ 锚点带注释块 ⇒ 只命中**降级栏**那处(--bg-hover 在本文件出现两次:
+            #   降级栏与引用校验栏) —— 换任何一处都能证明这条守卫能红。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "TraceRunDrawer.tsx",
+            r"^([ \t]+// ⚠️ 凹陷面用 --bg-hover, \*\*不是\*\* --bg-subtle ——\r?\n(?:[ \t]+//[^\r\n]*\r?\n){2}[ \t]+)background: 'var\(--bg-hover\)',",
+            r"\1background: 'var(--bg-subtle)',",
+            ["tests/traceDegradation.test.tsx"],
+        ),
+        (
+            "凹陷面纪律守卫（文档预览的凹陷面改回 --bg-subtle）",
+            # 后果: 同款 —— 错误框/代码块浮在白面板上, 涂白底 = 没画底
+            #   ⇒ 引用来源、错误提示这些"要看见的东西"看不见了。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "DocumentPreview.tsx",
+            r"^([ \t]+// ⭐ 凹陷面用 --bg-hover, \*\*不是\*\* --bg-subtle ——\r?\n(?:[ \t]+//[^\r\n]*\r?\n){2}[ \t]+)background: 'var\(--bg-hover\)',",
+            r"\1background: 'var(--bg-subtle)',",
+            ["tests/traceDegradation.test.tsx"],
+        ),
     ]
 
     # ── 只校验清单本身(不跑任何测试): --check-anchors ──────────────
