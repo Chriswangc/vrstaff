@@ -67,6 +67,11 @@
   justify-content: flex-end;
   flex-wrap: wrap;
   gap: var(--space-3);
+  /* ⭐ `margin-left: auto` 而不只是靠 flex 的 space-between:
+     沉浸态下标题块被 `display:none` ⇒ 只剩这一个子元素 ⇒ space-between
+     会把它甩到**左边**去(按钮位置随标题消失而漂移 = 肌肉记忆失效)。
+     显式推右边 ⇒ 按钮永远在同一处。 */
+  margin-left: auto;
 }
 
 .office-view-controls {
@@ -648,13 +653,11 @@ body.office-immersive .shell-topbar {
   margin: 0 auto;
 }
 
-/* 全屏时的工位区比常规版式**宽一档**。
-   ⚠️ 不再往大调: 3 排 × 9 个工位吃的是**竖向**预算,
-   桌子放大 = 画面变高 = 1080p 上开始出现滚动条(那就不是"铺满"而是"撑破")。 */
-.office-page-immersive .office-desks,
-.office-page:fullscreen .office-desks {
-  width: min(100%, 880px);
-}
+/* ⭐ 工位区**不放宽**(仍是 760px): 3 排 × 9 个工位吃的是**竖向**预算,
+   桌子放大 = 画面变高 = 开始出现滚动条(那就不是"铺满"而是"撑破")。
+   沉浸态的收益来自**房间**变宽变大(墙与地板吃满窗口), 不是人变大。
+   ⭐ 实测依据(2026-10-23, 1600×900 真实 Chromium): 工位区 880px 时
+     房间高 1029px > 视口 900px ⇒ 底部那排空工位落到折叠线以下。 */
 
 /* ============================================================
    响应式
