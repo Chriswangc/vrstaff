@@ -2571,6 +2571,76 @@ def main() -> int:
             r"\1pass  # 变异: 不再报「锚点命中 0 次」",
             ["tests/test_mutation_registry_guard.py"],
         ),
+        # ── 办公室「页面层」的 5 条守卫(2026-10-23, 批次 7-P) ───────────
+        # ⭐ 为什么补这一组: 7-O 把「数据通路」(stores/office.ts) 那份补进了
+        #   变异基线, 但 `tests/virtualOffice.test.tsx` 里**页面层**的守卫
+        #   仍然一条都没有对应条目 —— 而这份文件是同伴 7-N 场景化之后
+        #   与场景守卫**分工**出来的第二份。
+        (
+            "办公室页面守卫（概览失败不再走显式错误态）",
+            # ⭐ 「失败 ≠ 全员空闲」这条纪律的**实现点**就在这个 if 上:
+            #   条件写成 `employees.length === 0` 才会在"没取到数据"时走进错误态;
+            #   一旦改成 `> 0`, 失败就落进"名册里还没有员工"的空态 ——
+            #   界面不再说"取不到", 而是说"没人", 那也是**谎报**。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "VirtualOffice.tsx",
+            r"^([ \t]+)if \(error && employees\.length === 0\) \{$",
+            r"\1if (error && employees.length > 0) {  // 变异: 失败不再走显式错误态",
+            ["tests/virtualOffice.test.tsx"],
+        ),
+        (
+            "办公室页面守卫（降级横幅的显示条件被反转）",
+            # ⭐ degraded = "后端判据不可信" ⇒ 必须**显式摆出来**。
+            #   条件反转后: 降级时反而不显示, 健康时反而显示 ——
+            #   两条守卫("降级有横幅" / "健康没横幅")同时红。
+            #   ⚠️ 替换串在 **JS 表达式**里(`{...}` 内的 `&&` 之后) ⇒ `//` 注释合法。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "VirtualOffice.tsx",
+            r"^([ \t]+)\{degraded && \($",
+            r"\1{!degraded && (  // 变异: 横幅的显示条件被反转",
+            ["tests/virtualOffice.test.tsx"],
+        ),
+        (
+            "办公室页面守卫（降级横幅的文案不再说「状态未知」）",
+            # ⭐ 横幅不只是"有"就够了 —— 它必须**说清是状态未知而不是空闲**。
+            #   文案改成"一切正常"时, 横幅还在, 但它开始**撒谎**。
+            # ⚠️⚠️ 替换串落在 **JSX 文本节点**里 ⇒ `//` 注释**会被当字面量渲染出来**
+            #   (JSX 文本不是 JS) ⇒ 这里只能给纯文本, 不能照搬表达式里的写法。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "VirtualOffice.tsx",
+            # ⚠️ 锚点用 `.` 吃掉中文引号: 逐字转义那对全角引号既难读又易错;
+            #   而"整段被替换"正是我们要的语义。
+            r"当前显示的是.状态未知.，不是.空闲.",
+            r"当前显示的是一切正常，不是空闲",
+            ["tests/virtualOffice.test.tsx"],
+        ),
+        (
+            "办公室页面守卫（空名册的文案不再是「名册里还没有员工」）",
+            # ⭐ 空名册必须说清"是没人"而不是"出错了" —— 这条空态文案是
+            #   唯一区分两者的东西。（同样是 JSX 文本 ⇒ 不能带注释。）
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "VirtualOffice.tsx",
+            r"名册里还没有员工",
+            r"暂无数据",
+            ["tests/virtualOffice.test.tsx"],
+        ),
+        (
+            "办公室页面守卫（点击工位不再打开抽屉）",
+            # ⭐ 点击 → 抽屉是这页的主交互。onOpen 换成空函数 ⇒ 点什么都没反应,
+            #   而页面**看起来一切正常**(工位照常渲染) ⇒ 只有端到端点击能抓到。
+            # ⚠️ 替换串落在 **JSX 属性表**里 ⇒ 不能带 `//`(那会让 esbuild 转译失败
+            #   ⇒ 守卫压根没跑 = **假绿**)。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "VirtualOffice.tsx",
+            r"onOpen=\{selectEmployee\}",
+            r"onOpen={() => undefined}",
+            ["tests/virtualOffice.test.tsx"],
+        ),
+        (
+            "办公室页面守卫（工位不再可键盘聚焦）",
+            # ⭐ 键盘可达是 a11y 的底线: tabIndex={0} 让工位能进 Tab 序列。
+            #   改成 -1 ⇒ 键盘用户**根本走不到这个工位** —— 而鼠标点击照常可用,
+            #   所以这类退化在鼠标测试里完全看不见。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeDesk.tsx",
+            r"^([ \t]+)tabIndex=\{0\}$",
+            r"\1tabIndex={-1}",
+            ["tests/virtualOffice.test.tsx"],
+        ),
     ]
 
     # ── 只校验清单本身(不跑任何测试): --check-anchors ──────────────
