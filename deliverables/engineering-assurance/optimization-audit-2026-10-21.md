@@ -3682,3 +3682,148 @@ RAGAS 真 LLM 集成未配置，与本批无关）。
 - 仍未决（老账，同 §20.6）：百炼 key 吊销/轮换、git history 是否 rewrite、
   `%TEMP%\vrstaff_*` 与 `.wt7e_run/` 手动删除、`D:\vrstaff-data` 旧副本清理。
 
+### 22. 批次 7-M：把降级摘要接到**人眼前**，并修掉一个会**报错信息**的隐患
+
+7-L 把降级写进了 span meta，但**前端一个消费者都没有** ⇒ 降级只到 API 层 ⇒
+「可计算」不是「看得见」（7-I 的同款教训）。
+
+本批把最后一环接上；接的过程中挖出两个隐患 —— 一个会**报错信息**，
+另一个让**判据自己踩自己埋的雷**。
+
+#### 22.1 ⭐ 挖出来的隐患：两个平行数组被当成了配对信息
+
+7-L 给 span meta 的降级摘要是两个**扁平数组**：
+
+```
+degradation_stages:  ["tool_loop", ...]
+degradation_reasons: ["bind_tools_failed", ...]
+```
+
+且两者是**各自独立**产出的（`stages.append(stage)` 与 `reasons.append(reason)` 各写各的）。
+
+⇒ 一条**只有 reason 没有 stage** 的记录，会让 `reasons` 比 `stages` 长 1
+⇒ 下游 `zip(stages, reasons)` 就是**张冠李戴**：
+
+| 原始记录 | 扁平数组 | zip 之后 | 真相 |
+|---|---|---|---|
+| `{stage: "", reason: "orphan_reason"}` | stages=1 条 | `{"stage": "tool_loop", "reason": "orphan_reason"}` | 这条**没有阶段** |
+| `{stage: "tool_loop", reason: "bind_tools_failed"}` | reasons=2 条 | （被截断丢弃） | 这条才是工具循环 |
+
+⇒ 前端会报「工具循环降级」，实际发生的是「一条没标阶段的降级」
+⇒ **排查者被带偏** —— 这正是「降级看得见」的**反面**：看见了，但看见的是错的。
+
+**修法（两头都改）**
+
+- **后端**（`observability/tracer.py::_degradation_meta`）：**逐条**产出配对记录
+  `degradation_entries: [{stage, reason}]`；两个扁平数组改为**由它派生**
+  （只用于聚合统计，**不许**拿来配对）；
+  `degradation_count` 改为数**记录条数**（原先数 stage 条数 ⇒ 少报）。
+- **前端**（`frontend/src/degradations.ts`）：**只**从配对记录读；
+  库里**已存**的旧行没有这一项 ⇒ 退化成「两栏分列」，**绝不硬配**。
+
+⇒ ⭐ **通用化写进 AGENTS.md §30①**：凡是要「两两对应」的信息，
+就必须以**配对形态**落库/落盘 —— 两个平行数组只在「只做集合统计」时才安全。
+
+#### 22.2 前端：降级这一栏真的渲染出来了
+
+- `frontend/src/degradations.ts`（新，纯模块）：码表 + `degradationSummary()` + `degradationText()`；
+- `frontend/src/components/TraceRunDrawer.tsx`：新增降级栏
+  （每条降级**各自**一行；条数用**后端给的** count —— 前端不自己数）；
+- ⭐ 未知码**原样显示**（前端不许猜一个不存在的降级原因）。
+
+⇒ 「工具循环降级后答案看起来完全正常、而这一轮一个工具都没调」这个症状，
+从此在抽屉里有据可查。
+
+#### 22.3 顺带修掉的两处「白卡涂白＝隐形」
+
+`TraceRunDrawer` 的引用横幅、`DocumentPreview` 的错误框与代码块，
+此前都用 `var(--bg-subtle)` 当凹陷面 —— 浅色主题下它是白（`#FFFFFF`），
+而抽屉/面板底**也是白** ⇒ **底色等于没画**（只剩一根发丝边）。
+改用 `var(--bg-hover)`（`styles/tokens.css` 纪律 2 早就写明「代码块/次级面板用它」）。
+
+#### 22.4 ⭐⭐ 7-L 的**重跑**又抓出一个新坑：判据不许扫全文
+
+7-L 在提交态 `9aca00f` 上的重跑**没通过**（`rc=1`）：140 条变异里 **139 条变红**，
+剩下 1 条被记成「❌ 变异**自身**把文件改坏了（守卫根本没跑）」。
+
+⇒ 拆开看：**那条守卫真的红了 2 条断言**（真实 AssertionError），
+分类却把它说成「守卫根本没跑」⇒ **是分类错了**，不是守卫没抓住。
+
+⇒ **根因（自撞）**：7-L 的修法给窗口加了个哨兵 `[变异把文件改坏了]`，
+并把它放进「**全文扫描**的标记词集合」—— 而**守哨兵的那个守卫**，
+pytest 会把**常量的 repr** 一并打进失败输出：
+
+```
+E    +  where '[变异把文件改坏了]' = vm._BROKEN_SENTINEL
+```
+
+⇒ 它把自己判成「文件坏了」⇒ **自己踩了自己埋的雷**。
+
+⇒ **修法（三条同时做，缺一不可）**
+
+1. 哨兵**只靠前缀**判定（`out.startswith(...)`），**不做全文扫描**
+   —— 哨兵是**跑器自己加的前缀**，不是证据；
+2. 判据**先看跑器自己的失败计数摘要**
+   （pytest `2 failed, 300 passed` / vitest `Tests  1 failed | 22 passed`）
+   ⇒ 有失败计数 ⇒ 就是**守卫红了**，哪怕断言文案里出现了标记词；
+3. 分判抽成**纯函数** `_classify_mutation(failed, out) -> "broken"|"red"|"green"`。
+
+⇒ ⭐ **通则写进 AGENTS.md §30④**：凡是「靠输出里的某个词」下判据的工具，
+都必须问一句「这个词会不会出现在**我自己的断言/日志**里」—— 会的话，它就是一颗雷。
+（**我的探针也犯了同款**：第一版判「这条能红」时扫输出找标记词，
+把一条**真断言红**判成「变异自己坏了」⇒ 复用产品里的那个纯函数才是正解。）
+
+#### 22.5 守卫与变异
+
+| 守卫 | 条数 | 守的是 |
+|---|---|---|
+| `backend/tests/observability/test_degradation_pairing_guard.py` | 7 | 配对记录逐条来自原始记录（不许 zip 扁平数组）；count 数记录不数 stage；没有降级时不出现降级字段 |
+| `frontend/tests/traceDegradation.test.tsx` | 11 | 条数用后端给的；旧行长度不等**不许配对**；未知码原样显示；没有降级**不渲染**这一栏；白面容器里不许出现 `var(--bg-subtle)` |
+| `backend/tests/test_mutation_broken_detection_guard.py`（重写） | 8 | 哨兵只靠前缀判定；断言文案里的标记词不得误判；端到端「文件坏了」必须被分类成 `broken` |
+
+变异登记 **+6**（注册表 140 → **146**）：
+
+```
+[verify] ✅ 变异后变红: 降级配对守卫（配对记录退回扁平数组 zip ⇒ 张冠李戴）
+[verify] ✅ 变异后变红: 降级可见性守卫（前端不再渲染降级这一栏）
+[verify] ✅ 变异后变红: 降级前端配对守卫（旧行也硬配扁平数组 ⇒ 张冠李戴）
+[verify] ✅ 变异后变红: 变异分类守卫（不再按前缀判'文件坏了' ⇒ 假红复活）
+[verify] ✅ 变异后变红: 变异分类守卫（不再先看失败计数 ⇒ 断言文案里的标记词又会被当真）
+[verify] ✅ 变异后变红: 变异分类守卫（哨兵又被放回'坏了'的标记词集合）
+```
+
+⭐ 六条都**实跑证明能红**（用脚本自己的 `_mutate` + `_run_tests` 逐条跑，
+并逐字节校验还原）；其中「配对退回 zip」抓到的是
+`{'stage': 'tool_loop', 'reason': 'orphan_reason'}` —— **张冠李戴本身**。
+
+#### 22.6 实跑结果
+
+全部在**隔离副本**（`git worktree` 于 `.wtfm/`，detached 在提交态 `2721e7f`）里跑，
+理由同 §20.1：副本的运行时路径全部指向副本内的临时目录，
+`MODELS_DIR` 指向本机真实的 `C:/vrstaff-data/models`（**不碰 `D:`**），
+`frontend/node_modules` 用 **junction** 指向真身（否则 vitest 直接 MODULE_NOT_FOUND）。
+
+| 项 | 命令 / 位置 | 结果 |
+|---|---|---|
+| 回归组 1（主套件） | `pytest tests/`（排除 learn/evaluation） | **2588 passed, 5 skipped, 66 warnings in 909.53s (0:15:09)** |
+| 回归组 2（评估层） | `pytest tests/evaluation` | **102 passed in 21.22s** |
+| 回归组 3（教学 L1-L2） | `pytest tests/learn_l1 tests/learn_l2` | **51 passed, 28 warnings in 7.05s** |
+| 回归组 4（教学 L3-L5） | `pytest tests/learn_l3 tests/learn_l4 tests/learn_l5` | **168 passed in 22.86s** |
+| E2E 离线档 | `pytest tests_e2e -m e2e --offline-llm` | **40 passed, 8 skipped in 69.75s (0:01:09)**（skip 是缺 Docker 的 Neo4j/Milvus，环境性） |
+| 静态检查 | `ruff check app/ tests/ scripts/` | **All checks passed** |
+| 前端类型检查 | `npx tsc --noEmit` | **0 errors** |
+| 前端测试 | `npx vitest run` | **Test Files  40 passed (40) / Tests  379 passed (379)**（含 7-M 新增的 `traceDegradation.test.tsx` 11 条） |
+| 变异注册表自检 | 锚点命中数=1 + 替换后可编译 + 用例文件存在 | entries=**146**, problems=**0** |
+| 变异验证（全量） | `python scripts/dev/verify_e2e_catches_regressions.py` | **rc=0**；**146 条变红 / 0 条仍绿 / 0 条「自身改坏」/ 0 条跳过** |
+| 本批守卫复跑（最终内容） | P5 13 + P7 12 + deep_employee 10 + 看板守卫 13 + 哨兵守卫 8 + 配对守卫 7 | **63 passed, 1 warning in 19.03s** |
+
+四组回归合计 **2909 passed / 5 skipped / 0 failed**。
+
+⚠️ **对账纪律**：上表每一个数字都来自**同一个提交态**（`2721e7f`）；
+此后**只**改了报告（§22.6）⇒ **产品代码逐字未变** ⇒ 上述结论对最终提交同样成立。
+
+⭐ **这一轮特别值得记的**：变异段 **rc=0**、**146 条全红 / 0 条仍绿 / 0 条自身改坏** ——
+而上一轮（`9aca00f`）正是**卡在这最后一条**上（被误判成"自身改坏"⇒ rc=1）。
+⇒ 分类判据修好之后，那条「哨兵」守卫也终于被**正确记成"守卫能红"**。
+
+
