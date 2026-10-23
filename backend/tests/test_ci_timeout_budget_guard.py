@@ -82,6 +82,30 @@ def _set_job_timeout(src: str, value: int) -> str:
     return src[:head_end] + new_block + src[end:]
 
 
+def _set_matrix_shards(src: str, items: list[str]) -> str:
+    """在该 job 里写入 `strategy.matrix.shard` 列表（分片模式的配套件）。
+
+    ⚠️ 格式统一成 `"i/N"` ⇒ "N" 只出现在**列表内容**里，
+    预算守卫会拿它与 `@budget shards` 交叉核对。
+    """
+    m = re.search(r"^([ \t]{2})test-guard-effectiveness:.*?$", src, re.S | re.M)
+    assert m, "ci.yml 里找不到 test-guard-effectiveness 这个 job"
+    head_end = m.end()
+    nxt = re.search(r"^([ \t]{2})[a-z][a-z-]*:\s*$", src[head_end:], re.M)
+    end = head_end + (nxt.start() if nxt else len(src) - head_end)
+    block = src[head_end:end]
+    listing = ", ".join(f'"{i}"' for i in items)
+    injected = (
+        "    strategy:\n"
+        "      fail-fast: false\n"
+        "      matrix:\n"
+        f"        shard: [{listing}]\n"
+    )
+    assert "    steps:" in block, "该 job 里没找到 steps ⇒ 格式变了，本条要跟着改"
+    new_block = block.replace("    steps:", injected + "    steps:", 1)
+    return src[:head_end] + new_block + src[end:]
+
+
 # ── ① 真 ci.yml 必须绿 ────────────────────────────────────────────────
 def test_real_ci_yml_is_green():
     """已提交的 ci.yml 必须自洽（预算块 / 条数 / 上限三者对齐）。"""
@@ -137,6 +161,7 @@ def test_shard_mode_requires_the_slowest_shard(tmp_path: Path):
         src,
     )
     assert "# @budget shards: 3" in variant, "预算块里插不进 shards ⇒ 格式变了，本条要跟着改"
+    variant = _set_matrix_shards(variant, ["0/3", "1/3", "2/3"])
     variant = _set_job_timeout(variant, 60)
     rc, out = _run_check(_write_variant(tmp_path, "shard_small.yml", variant))
     assert rc == 1, f"分片上限不足竟然放行了（rc={rc}）:\n{out}"
@@ -159,6 +184,7 @@ def test_shard_mode_green_when_enough(tmp_path: Path):
             safety_factor=8,
         )
     )
+    variant = _set_matrix_shards(variant, ["0/3", "1/3", "2/3"])
     variant = _set_job_timeout(variant, need)
     rc, out = _run_check(_write_variant(tmp_path, "shard_ok.yml", variant))
     assert rc == 0, f"分片上限足够却红了（rc={rc}）:\n{out}"

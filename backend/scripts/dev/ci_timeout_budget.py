@@ -159,16 +159,55 @@ def registry_entry_list(script_path: Path = REGISTRY_SCRIPT) -> list:
     )
 
 
+def read_matrix_shards(ci_src: str) -> list[str] | None:
+    """读出该 job 的 `strategy.matrix.shard` 列表（没有 ⇒ None）。
+
+    ⭐ 为什么要有这个：分片模式下，「有几片」这件事会出现在**两个地方** ——
+      ① ci.yml 的 `matrix.shard` 列表（决定 CI 实际跑几片）
+      ② 预算块的 `@budget shards`（决定预算按几片算）
+    ⇒ 两处不一致 ⇒ **要么多跑（白烧配额）要么少跑（漏条目）**。
+    ⇒ 这里读出来，交给 check() 交叉核对 ⇒ **不一致就是红**。
+
+    ⭐ 列表项的格式统一成 `"i/N"`（而不是 `i` + 另一处的 N）
+    ⇒ 于是"N"只出现在**列表内容里**，与 `shards` 键一起被核对。
+    """
+    m = re.search(
+        rf"^[ \t]{{2}}{JOB_NAME}:.*?$", ci_src, re.S | re.M
+    )
+    if not m:
+        return None
+    head_end = m.end()
+    nxt = re.search(r"^[ \t]{2}[a-z][a-z-]*:\s*$", ci_src[head_end:], re.M)
+    end = head_end + (nxt.start() if nxt else len(ci_src) - head_end)
+    block = ci_src[head_end:end]
+    mm = re.search(r"^[ \t]*shard:\s*\[([^\]]*)\]", block, re.M)
+    if not mm:
+        return None
+    return re.findall(r"[\"']([^\"']+)[\"']", mm.group(1))
+
+
+_SCRIPT_MODULE_CACHE: dict[str, object] = {}
+
+
 def _script_module(script_path: Path = REGISTRY_SCRIPT):
     """import 变异脚本模块（只为复用它的**分片选择**逻辑，避免两处各写一套）。"""
     import importlib.util
 
+    key = str(script_path)
+    if key in _SCRIPT_MODULE_CACHE:
+        return _SCRIPT_MODULE_CACHE[key]
     spec = importlib.util.spec_from_file_location("_vmut_for_budget", script_path)
     if spec is None or spec.loader is None:
         raise ValueError(f"import 不了变异脚本: {script_path}")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
+    _SCRIPT_MODULE_CACHE[key] = mod
     return mod
+
+
+def _parse_shard_spec(spec: str) -> tuple[int, int]:
+    """解析 `"i/N"` —— **复用变异脚本的同一套解析**（不两处各写一套格式）。"""
+    return _script_module()._parse_shard(spec)
 
 
 def shard_requirements(
@@ -280,6 +319,38 @@ def check(ci_path: Path) -> int:
     print(f"  需要的上限(分钟)          = {need}")
 
     if shards > 1:
+        # ⭐⭐ 交叉核对: ci.yml 的 `matrix.shard` 列表与预算块的 `shards` 必须一致
+        #   ⇒ 两处不一致 ⇒ 要么多跑（白烧配额）要么少跑（**漏条目**）。
+        matrix = read_matrix_shards(src)
+        if matrix is None:
+            problems.append(
+                f"预算块写了 shards={shards}，但 ci.yml 里**没有** `strategy.matrix.shard` 列表 ⇒ "
+                f"预算按 {shards} 片算，而 CI 实际会跑 {shards} 个**独立 job** "
+                f"（每个 job 各自有一个上限）⇒ 矩阵列表必须写出来，两者要对得上"
+            )
+        else:
+            specs = []
+            for item in matrix:
+                try:
+                    specs.append(_parse_shard_spec(item))
+                except ValueError as exc:
+                    problems.append(f"matrix.shard 里的 {item!r} 不是合法的 'i/N' ⇒ {exc}")
+            if specs:
+                total = specs[0][1]
+                if len(matrix) != shards:
+                    problems.append(
+                        f"matrix.shard 有 {len(matrix)} 项，但预算块写 shards={shards} ⇒ "
+                        f"两者必须一致（少一片 = 漏条目，多一片 = 白烧配额）"
+                    )
+                if any(s[1] != total for s in specs):
+                    problems.append(
+                        f"matrix.shard 各项的分母不一致（{[s[1] for s in specs]}）⇒ 格式坏了"
+                    )
+                if sorted(s[0] for s in specs) != list(range(total)):
+                    problems.append(
+                        f"matrix.shard 的序号必须**不重不漏**地覆盖 0..{total - 1}，"
+                        f"现在拿到 {sorted(s[0] for s in specs)}"
+                    )
         # ⭐ 分片模式: 上限按**最慢那一片**算（不是整轮 ÷ 片数 —— 摊得不均匀）。
         try:
             per_shard = shard_requirements(
