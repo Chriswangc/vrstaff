@@ -277,7 +277,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   侧栏折叠是全站行为，不在本批范围。
 - 场景高度约 880px ⇒ 办公室页内部滚动，首屏能看见墙与**两排 6 个人**。
 - 后端**零变更**：`/api/office` 的响应结构与状态取值原样。
-- ⭐ **变异覆盖还有一处缺口（下一批候选）**：`frontend/src/components/VirtualOffice.tsx` **一条变异条目都没有** ⇒ `virtualOffice.test.tsx` 里那 5 条以**页面自身行为**为对象的守卫（概览失败错误态 / degraded 横幅 / 空名册空态 / 点击工位→抽屉 / 键盘可达）**没有专属变异条目**。⚠️ 文件级的「新鲜度自检」**看不出来**（它只数文件，不数条目）⇒ 补这 5 条是下一批的候选（锚点唯一、前端 vitest 单文件很快）。
+- ⭐ **变异覆盖的这处缺口已由同伴批次 7-P（提交 `e4c0a8e`）接手**：本条原写于 7-N 收尾时 ——
+  当时 `frontend/src/components/VirtualOffice.tsx` **一条变异条目都没有** ⇒ `virtualOffice.test.tsx` 里
+  那 5 条以**页面自身行为**为对象的守卫（概览失败错误态 / degraded 横幅 / 空名册空态 /
+  点击工位→抽屉 / 键盘可达）**没有专属变异条目**。
+  ⇒ 7-P 补了 **6 条**（注册表 158 → **164**，AST 实测）：**5 条**指向 `VirtualOffice.tsx`，
+  第 6 条（工位不再可键盘聚焦）指向 `OfficeDesk.tsx`（`tabIndex` 在工位组件里，**不在**页面组件里
+  ⇒ 锚点必须指向真正被改的那一处）。
+  ⚠️ **口径（截至本条写时）**：这 6 条**只是"已登记"** —— 同伴的 7-P **整轮实跑结论尚未出**
+  （正在 `.wtp/` 隔离副本里跑）⇒ **不能写成"已验证会红"**，只能说"缺口已有人接手并补上了条目"。
+  ⇒ 另记 7-P 自己发现的一个**更细的洞**：「键盘可达」那条守卫只
+  `fireEvent.keyDown(desk, { key: 'Enter' })` ⇒ **Space 分支从未被测过**
+  ⇒ 本批**故意不**登记「只破坏 Space」的变异（那样它会"改了但仍绿"）
+  ⇒ 要真守住 Space，得先让守卫**真的按一次 Space**（先关抽屉再按）。
+- ⚠️ **通则（比"文件级 ≠ 条目级"更强的一条）**：`_check_registry_freshness()` 只扫
+  `backend/tests/test_*.py` ⇒ **前端守卫整个在它的视野之外** ——
+  实测 `frontend/tests/` 下 **41 个**守卫文件，注册表只引用了 **3 个**
+  （`officeScene.test.tsx` / `virtualOffice.test.tsx` / `traceDegradation.test.tsx`）
+  ⇒ 前端侧的新鲜度**没有任何自动闸门**，只能**按条目粒度人工盘点**
+  ⇒ 别把"自检报已覆盖"读成"前端也覆盖了"。
 
 ### 批次 7-L：P5 员工 prompt 单一真相源 + P7 工具循环降级看得见（2026-10-23）
 
