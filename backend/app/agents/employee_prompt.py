@@ -59,6 +59,22 @@ from app.domain.employees import EmployeeSpec
 #: 更不误导。
 _NO_DUTIES = "解答本岗位相关的制度与流程问题"
 
+#: ⭐ 工具调用契约的**唯一出处**（2026-10-23, 批次 7-J · 审计 P5）。
+#:
+#: ⚠️ 此前同一约束写了两遍, 而且**措辞还不一样**:
+#:   · `_system_block`: "需要我**实际执行**时, 必须调用工具, 不许只口头说已经办好了。"
+#:   · `build_system_prompt`: "需要执行操作时**必须调用工具**, 不要只口头描述已经做了。"
+#: ⇒ 同一份规则两份副本: 改一处漏一处, 就是某个路径悄悄不守;
+#:   而且员工同时有业务系统与工具时, 拼出来的 prompt 会把同一条规则说两遍。
+#:
+#: ⇒ 现在规则只有这一个常量, 两处都引用它, 且**拼出来的 prompt 里只出现一次**。
+#:   守卫: tests/agents/test_employee_prompt_single_source_guard.py
+#:
+#: ⭐ 为什么它**只在有工具时**出现:
+#:   没有工具时说"必须调用工具"= 给模型一条**无法执行**的指令
+#:   (与 7-F 修掉的"契约指向不存在的段落"同族错误) ⇒ 没工具就不该出现。
+TOOL_CALL_CONTRACT = "需要执行操作时**必须调用工具**, 不要只口头描述已经做了。"
+
 
 def _identity_line(spec: EmployeeSpec) -> str:
     """第一句自述。姓名与岗位都来自注册表, 不由模型生成。"""
@@ -82,9 +98,20 @@ def _capability_block(spec: EmployeeSpec) -> str:
 
 
 def _system_block(bound_systems: tuple[str, ...] | list[str]) -> str:
+    """这个员工**接入了哪些可写入的业务系统**(没接入就如实说没接入)。
+
+    ⭐ 2026-10-23(批次 7-J · P5): 此前这里**还带了一句**"需要我**实际执行**时,
+    必须调用工具, 不许只口头说已经办好了" —— 它与 `build_system_prompt` 的
+    tool_names 段是**同一条规则的两份副本**(措辞还不同) ⇒ 改一处漏一处,
+    就是某个路径悄悄不守; 员工同时有业务系统与工具时, prompt 里还会把
+    同一条规则说两遍。
+    ⇒ 现在这里只说"接入了什么", 规则本身由 `TOOL_CALL_CONTRACT` **唯一承载**,
+    且只在**真的有工具时**才出现(没工具时说"必须调用工具"是给模型一条
+    无法执行的指令)。
+    """
     if bound_systems:
         names = "、".join(bound_systems)
-        return f"我已接入业务系统: {names}。需要我**实际执行**时, 必须调用工具, 不许只口头说已经办好了。"
+        return f"我已接入业务系统: {names}。"
     return (
         "我目前只使用企业共享知识库, **没有接入可写入的业务系统**; "
         "涉及实际办理的动作, 我只能给出流程指引, 不能声称已经执行。"
@@ -150,7 +177,7 @@ def build_system_prompt(
     if tool_names:
         parts.append(
             f"你可以调用的工具: {', '.join(tool_names)}。\n"
-            "需要执行操作时**必须调用工具**, 不要只口头描述已经做了。"
+            f"{TOOL_CALL_CONTRACT}"
             "全部动作完成后, 用一段话向用户总结执行结果。"
         )
     parts.append(
