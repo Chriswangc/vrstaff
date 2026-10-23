@@ -2036,6 +2036,30 @@ def main() -> int:
             r"\1pass  # 变异: 不并入降级摘要",
             ["tests/agents/test_tool_loop_degradation_visibility_guard.py"],
         ),
+        # ── 脚本编码（.ps1 的 UTF-8 BOM）: 2026-10-23 ─────────────────
+        (
+            "脚本编码守卫（去掉 .ps1 的 UTF-8 BOM）",
+            # ⭐ 这条守的不是某一行代码, 而是**文件编码**本身 ——
+            #   Windows PowerShell 5.1 读**无 BOM** 的 .ps1 时按 ANSI 代码页解码
+            #   ⇒ 注释里的中文字节把**换行吃掉** ⇒ 紧跟其后那行**不执行且不报错**。
+            #   受影响的正是 run_tests_safe.ps1 里的
+            #   `$stamp = (Get-Date).ToString('yyyyMMdd-HHmmss-fff')`
+            #   ⇒ 日志路径里的时间戳是空的 ⇒ "日志路径每次运行唯一"那条改动
+            #   **等于没生效**(路径仍然只是 PID 唯一)。
+            #
+            # ⚠️ 变异点选在**字节**上(BOM)而不是某一行代码上 ——
+            #   因为这个守卫守的**就是**编码; 而"编码被无声改坏"恰恰是
+            #   最不容易被人想到的一类回归(改的人不会觉得自己动了字节头)。
+            #   锚点 r"^\ufeff" 全文**只命中一次**(文件开头)⇒ 不会误伤别处;
+            #   替换串为空 ⇒ 正好去掉 3 字节 BOM。
+            #   还原时 BOM 会被**原样写回**(读进来是 "\ufeff", 写出去仍是 EF BB BF)
+            #   ⇒ 逐字节一致(已用真实模块的 _mutate 在副本上预演:
+            #     锚点命中 1 次 / 变异后少 3 字节 / 还原后 sha256 相同)。
+            BACKEND_ROOT / "scripts" / "dev" / "run_tests_safe.ps1",
+            r"^\ufeff",
+            "",
+            ["tests/test_script_encoding_guard.py"],
+        ),
     ]
 
     # ── 冗余断言分析(参考): 剥掉单条断言后整条是否仍绿 ────────────
