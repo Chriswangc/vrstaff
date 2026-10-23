@@ -9,6 +9,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### AGENTS.md 补写 7-G 段落（2026-10-23）—— 并把「200 vs 503」的分界写成明文
+
+审计报告 §18.8 记着一条**一直没兑现的待办**：「AGENTS.md 本批未更新（`/api/health` 降级回 503、
+新增 `/api/health/live`、state 键通用守卫口径）—— 该文件正由另一会话在途编辑 ⇒ 等对方提交后由我方补写」。
+那一笔直到今天才补上（AGENTS.md 新增「健康语义与 state 键守卫（批次 7-G）」整节）。
+
+- ⭐ **附带解决一个"会被当缺陷改掉"的隐患**：办公室批次要求把
+  「`GET /api/office` 降级回 **200 + `degraded=true` + 全员 `work_state="unknown"` 是有意为之**」
+  写进明文，**别被当成"状态码与 body 不一致"的缺陷**。AGENTS.md 现在写死了这条分界线：
+  - **二元就绪端点**（答案就是"能用/不能用"，如 `/api/health`）⇒ 降级必须 **503**，
+    状态码与 body 必须一致（`200 ⟺ healthy` / `503 ⟺ degraded`）；
+  - **部分失败的数据端点**（答案是"这一份数据算出来是什么"，如 `/api/office`）⇒
+    必须保持 **200**，把真话放 body。理由：`unknown` 存在的全部意义就是让
+    "算出来是空闲"与"算不出来"**可区分**；改成 503 ⇒ 整页变错误页 ⇒
+    用户**看不到"未知"这件事本身**。
+  - 判据只有一条：**"这个端点的答案是不是二元的"**。
+  - 佐证：健康守卫只守 `/api/health` 自身的状态码/body 一致性，**不涉及其它端点**
+    ⇒ 与办公室那条**无冲突**（三个相关守卫实跑 49 passed）。
+- 本段内容全部经实跑核对：`/api/health` → 503、`/api/health/live` → 200 `{"status":"alive"}`
+  （本机 18000 实连）；compose 实为 4 个服务（etcd 是 `ETCD_USE_EMBED=true` **内嵌**在 milvus 容器里
+  ⇒ 共享 `mem_limit: 4g`，**不另起 etcd 服务**）；backend 存活探针打 `/api/health/live`。
+- 守卫：`tests/graph/test_state_declared_keys_guard.py`（state 键通用守卫，规则 A/B 两个正交口径）
+  + `tests/test_health_semantics_guard.py`（含 start.sh 的**退出码**语义：降级 ⇒ `rc=2` 警告但继续启动）
+  + `tests/test_office_endpoint.py`。
+
 ### CI：守卫有效性门禁的 timeout 按**实测**重算（2026-10-23）
 
 来源：7-F 同步通知的一条发现 —— `.github/workflows/ci.yml` 的 `test-guard-effectiveness`
