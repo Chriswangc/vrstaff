@@ -152,7 +152,7 @@ class DeepAgentEmployee(BaseEmployeeAgent):
     # _run_turn 重试, 不会触发。
     MAX_TOOL_STEPS = 8
 
-    def _run_turn(self, emp_id: str, question: str, context_text: str, action_ctx) -> str:
+    def _run_turn(self, emp_id: str, question: str, context_text: str, action_ctx) -> tuple[str, list[dict]]:
         """与 BaseEmployeeAgent 同形, 仅把工具循环路径换成 deepagents。
 
         旁路条件保持不变:
@@ -167,12 +167,21 @@ class DeepAgentEmployee(BaseEmployeeAgent):
           形成循环引用(employees 的 _EMPLOYEE_INSTANCES 反向 import 本模块),
           模块顶层拉 BaseEmployeeAgent/_mcp_tools 会立刻撞到半初始化的包对象,
           触发 ImportError。同样的处理见 employees.py:450 的 lazy import。
+
+        ⭐ 2026-10-23(批次 7-L · P7): 返回值是 **(答案, 降级记录)** ——
+          与 BaseEmployeeAgent._run_turn **同一个契约**。
+          ⚠️ 这是**重写**父类方法, 契约必须一起改: 父类节点里是
+            `answer, degradations = self._run_turn(...)` ⇒ 重写者还返回 str
+            的话, 研究员员工一进节点就 TypeError(解包 str)。
+          ⇒ 所以"重写者必须与父类同契约"本身也要有守卫(见
+            tests/agents/test_tool_loop_degradation_visibility_guard.py
+            的 AST 签名契约守卫)。
         """
         from app.agents.employees import _mcp_tools_for_employee
 
         tools = _mcp_tools_for_employee(emp_id)
         if not tools or not action_ctx.task_id:
-            return self._answer(question, context_text)
+            return self._answer(question, context_text), []
         return self._run_deep_agent(emp_id, question, context_text, tools, action_ctx)
 
     def _run_deep_agent(
@@ -182,14 +191,23 @@ class DeepAgentEmployee(BaseEmployeeAgent):
         context_text: str,
         tools: list,
         action_ctx,
-    ) -> str:
+    ) -> tuple[str, list[dict]]:
         """用 deepagents 编排一轮员工工作。
 
         action_scope(action_ctx) 已由 __call__ 注入(employees.py:446), 我们
         在其内部 invoke → ContextVar 自动传播到 MCP 工具调用栈; 不必再
         包一层 action_scope, 否则会产生空 step_index 的副作用行。
+
+        ⭐ 2026-10-23(批次 7-L · P7): 返回 (答案, 降级记录) —— 三条
+          "退化为单趟作答"的路径此前**只有一行 warning** ⇒ 这一轮**一个工具
+          都没调**, 而用户的答案看起来完全正常 ⇒ 无人观测得到。
+          ⇒ 三条路径各记一条 reason(不同的现象必须能区分)。
         """
         from app.agents.employee_prompt import bound_systems_for, build_system_prompt
+
+        # ⚠️ 惰性 import: deep_employee 与 employees 互相依赖(见 _run_turn 的说明)
+        #   ⇒ 模块顶层 import 会撞上半初始化的包对象。
+        from app.agents.employees import tool_loop_degradation
         from app.utils.llm import get_llm, metered_model
 
         # 与 BaseEmployeeAgent._run_tool_loop 用**同一个**生成器, 只是
@@ -209,7 +227,9 @@ class DeepAgentEmployee(BaseEmployeeAgent):
                 emp_id,
                 exc,
             )
-            return self._answer(question, context_text)
+            return self._answer(question, context_text), [
+                tool_loop_degradation(exc, "llm_unavailable")
+            ]
 
         try:
             deep_agent = build_deep_agent(
@@ -228,7 +248,9 @@ class DeepAgentEmployee(BaseEmployeeAgent):
                 emp_id,
                 exc,
             )
-            return self._answer(question, context_text)
+            return self._answer(question, context_text), [
+                tool_loop_degradation(exc, "deep_agent_factory_failed")
+            ]
 
         # ⭐ 把检索材料一并塞给模型(与 BaseEmployeeAgent._run_tool_loop 同款):
         #   HumanMessage 的 content 把上下文拼到问题后, 让模型有依据作答。
@@ -246,19 +268,21 @@ class DeepAgentEmployee(BaseEmployeeAgent):
                 emp_id,
                 exc,
             )
-            return self._answer(question, context_text)
+            return self._answer(question, context_text), [
+                tool_loop_degradation(exc, "deep_agent_invoke_failed")
+            ]
 
         # 提取最后一条 AI 文本(与 L4.08 demo 同款)
         msgs = result.get("messages") or []
         if not msgs:
             logger.warning("[%s] deepagents 没返回 messages", emp_id)
-            return ""
+            return "", []
         last = msgs[-1]
         text = str(getattr(last, "content", "") or "").strip()
         if not text:
             logger.warning("[%s] deepagents 最后一条消息 content 为空", emp_id)
-            return ""
-        return text
+            return "", []
+        return text, []
 
 
 # ============================================================

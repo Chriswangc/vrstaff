@@ -227,13 +227,14 @@ class TestRunTurnRouting:
             "app.agents.employees._mcp_tools_for_employee",
             return_value=[MagicMock(name="fake-tool")],  # 非空
         ):
-            result = emp._run_turn(
+            answer, degradations = emp._run_turn(
                 emp_id="researcher",
                 question="test",
                 context_text="",
                 action_ctx=MagicMock(task_id=""),  # 空 task_id
             )
-        assert result  # _answer 返回非空字符串(可能是降级文案)
+        assert answer  # _answer 返回非空字符串(可能是降级文案)
+        assert degradations == [], "旁路到 _answer 不是降级"
 
     def test_routes_to_answer_when_no_mcp_tools(self):
         """无 MCP 工具 → 走 _answer, 不构造 deepagents。"""
@@ -244,13 +245,14 @@ class TestRunTurnRouting:
             "app.agents.employees._mcp_tools_for_employee",
             return_value=[],  # 空工具
         ):
-            result = emp._run_turn(
+            answer, degradations = emp._run_turn(
                 emp_id="researcher",
                 question="test",
                 context_text="",
                 action_ctx=MagicMock(task_id="task-123"),  # 有 task_id
             )
-        assert result
+        assert answer
+        assert degradations == [], "旁路到 _answer 不是降级"
 
     def test_routes_to_deep_agent_when_both_present(self, fake_llm):
         """有 task_id + 有 MCP 工具 → 走 deepagents 路径。"""
@@ -280,7 +282,7 @@ class TestRunTurnRouting:
                 return_value=[_fake_mcp_tool],
             ),
         ):
-            result = emp._run_turn(
+            answer, degradations = emp._run_turn(
                 emp_id="researcher",
                 question="test question",
                 context_text="context here",
@@ -291,7 +293,8 @@ class TestRunTurnRouting:
         assert captured["mcp_tools"]  # MCP 工具被传到
         assert captured["system_prompt"]  # system_prompt 被生成
         assert "researcher" in captured["name"]
-        assert result == "deepagent-final-answer"
+        assert answer == "deepagent-final-answer"
+        assert degradations == [], "正常路径不该有降级记录"
 
     def test_run_deep_agent_returns_empty_when_messages_missing(self, fake_llm):
         """deepagents.invoke 返回 messages=[] 时, _run_deep_agent 应返回空串。"""
@@ -301,14 +304,17 @@ class TestRunTurnRouting:
         fake_agent = MagicMock()
         fake_agent.invoke.return_value = {"messages": []}
         with patch("app.agents.deep_employee.build_deep_agent", return_value=fake_agent):
-            result = emp._run_deep_agent(
+            answer, degradations = emp._run_deep_agent(
                 emp_id="researcher",
                 question="q",
                 context_text="ctx",
                 tools=[_fake_mcp_tool],
                 action_ctx=MagicMock(task_id="task-789"),
             )
-        assert result == "", f"messages=[] 应返回 '', 实际 {result!r}"
+        assert answer == "", f"messages=[] 应返回 '', 实际 {answer!r}"
+        # ⚠️ 空答案是**答案**层面的问题(安全层另有降级记录), 不是"工具循环
+        #   退化" ⇒ 这里不该记 tool_loop 降级(否则同一件事两个来源)。
+        assert degradations == []
 
 
 def _msg(content: str):

@@ -84,7 +84,7 @@ def _no_handoff(_state: dict) -> str:
 # ============================================================
 
 
-def tool_loop_degradation(exc: Exception) -> dict:
+def tool_loop_degradation(exc: Exception, reason: str = "bind_tools_failed") -> dict:
     """工具循环降级记录 —— **纯函数**, 便于逐字断言(守卫直接引用它)。
 
     ⭐ 为什么必须有一条**结构化**记录, 而不是只打一行 warning:
@@ -99,11 +99,16 @@ def tool_loop_degradation(exc: Exception) -> dict:
       supervisor 都在用它), 再开一个布尔字段就是同一件事的**第二个真相源**
       —— 两者迟早不同步, 而"状态字段不许撒谎"(AGENTS.md §27)说的正是这个。
 
+    ⭐ 为什么要留 ``reason`` 参数: 研究员员工(deep_employee)的工具循环有
+      **三条**不同的退化路径(bind_tools 失败 / LLM 取不到 / deepagents 工厂失败
+      / invoke 失败), 它们是**不同的现象** ⇒ 必须能区分, 否则排查者只能靠猜。
+
     :param exc: 触发降级的异常(只记类型, 不记消息 —— 消息可能带内部细节)
+    :param reason: 降级原因(默认 bind_tools 失败)
     """
     return {
         "stage": "tool_loop",
-        "reason": "bind_tools_failed",
+        "reason": reason,
         "fallback": "single_pass",
         "error": type(exc).__name__,
     }

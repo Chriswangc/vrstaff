@@ -2036,6 +2036,55 @@ def main() -> int:
             r"\1pass  # 变异: 不并入降级摘要",
             ["tests/agents/test_tool_loop_degradation_visibility_guard.py"],
         ),
+        # ── 研究员路径(deepagents): 三条降级 + 重写契约 ──────────────
+        #   2026-10-23(批次 7-L · P7)。研究员员工**重写**了 _run_turn,
+        #   它的工具循环有**三条**不同的退化路径 ⇒ 每条都要留痕、且能区分。
+        #   ⭐ 锚点**一律不带行尾 $**: .gitattributes 规定 *.py 为 LF, 但工作区
+        #     随时可能是 CRLF ⇒ 多行模式下 $ 只在 \n 前匹配, 中间的 \r 会让
+        #     锚点 0 命中 ⇒ 变异变成**空操作** ⇒ 以"守卫没抓到"的面目静默消失。
+        #     ⇒ 用 \s* 跨行(它同时吃 \r\n), 不依赖 $。
+        (
+            "研究员降级留痕守卫（LLM 取不到时退化为单趟却不留痕）",
+            # 后果: 这一轮**一个工具都没调**, 而用户的答案"看起来完全正常"
+            # ⇒ 无人观测得到(与 P7 同款症状, 但发生在研究员路径上)。
+            BACKEND_ROOT / "app" / "agents" / "deep_employee.py",
+            r'return self\._answer\(question, context_text\), \[\s*'
+            r'tool_loop_degradation\(exc, "llm_unavailable"\)\s*\]',
+            r"return self._answer(question, context_text), []",
+            ["tests/agents/test_tool_loop_degradation_visibility_guard.py"],
+        ),
+        (
+            "研究员降级留痕守卫（deepagents 工厂失败时不留痕）",
+            BACKEND_ROOT / "app" / "agents" / "deep_employee.py",
+            r'return self\._answer\(question, context_text\), \[\s*'
+            r'tool_loop_degradation\(exc, "deep_agent_factory_failed"\)\s*\]',
+            r"return self._answer(question, context_text), []",
+            ["tests/agents/test_tool_loop_degradation_visibility_guard.py"],
+        ),
+        (
+            "研究员降级留痕守卫（deepagents invoke 失败时不留痕）",
+            BACKEND_ROOT / "app" / "agents" / "deep_employee.py",
+            r'return self\._answer\(question, context_text\), \[\s*'
+            r'tool_loop_degradation\(exc, "deep_agent_invoke_failed"\)\s*\]',
+            r"return self._answer(question, context_text), []",
+            ["tests/agents/test_tool_loop_degradation_visibility_guard.py"],
+        ),
+        (
+            "重写契约守卫（研究员的 _run_turn 返回注解不再是元组）",
+            # 后果: deep_employee 重写了父类的 _run_turn, 而父类节点里是
+            # `answer, degradations = self._run_turn(...)` ⇒ 返回 str 时一解包
+            # 就 TypeError ⇒ 研究员员工一进节点就崩。
+            # ⚠️ deep_employee 有 `from __future__ import annotations`
+            #   ⇒ 注解**不被求值** ⇒ 改注解**不影响运行时**
+            #   ⇒ 这条变异是纯静态的: 恰好证明"契约守卫"这条性质本身有效,
+            #     不会靠运行时巧合变红。
+            BACKEND_ROOT / "app" / "agents" / "deep_employee.py",
+            r"def _run_turn\(self, emp_id: str, question: str, context_text: str, "
+            r"action_ctx\) -> tuple\[str, list\[dict\]\]:",
+            r"def _run_turn(self, emp_id: str, question: str, context_text: str, "
+            r"action_ctx) -> str:",
+            ["tests/agents/test_tool_loop_degradation_visibility_guard.py"],
+        ),
         # ── 脚本编码（.ps1 的 UTF-8 BOM）: 2026-10-23 ─────────────────
         (
             "脚本编码守卫（去掉 .ps1 的 UTF-8 BOM）",
