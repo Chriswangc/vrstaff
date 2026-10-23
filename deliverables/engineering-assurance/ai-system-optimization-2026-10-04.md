@@ -25,9 +25,10 @@
 | **P2** | BM25 路引用溯源断裂 | ✅ **已修（结论已修正，见下）** | 新增 `retrieval/source_names.py` 单一真相源；BM25 索引升 format 3 携带 names；守卫 `tests/test_source_names_citation.py` |
 | P3 | 外部源不受文档权限约束 | ⏸ **有意不做** | 豁免已声明且可观测（`RECALL_SCOPE_POLICY`），单租户可接受。**多租户生产前的硬前置**，见 §3.4 中期项 |
 | P4 | 四份答案 prompt 近似副本 | ✅ **已做**（2026-10-22 复核更正） | `app/agents/answer_prompt.py` 是单一真相源：`build_answer_prompt` + `no_result_text` + `CITATION_RULE`（[n] 引用编号契约）；knowledge/business/troubleshoot/claim 四处共用它。⚠️ 10-17 那次回填把它误标成「未做」并写了「该文件至今不存在」—— 事实相反 |
-| P5 | 员工 prompt 同一约束写两遍 | ❌ **未做** | `employee_prompt.py:86` 与 `:133-136` 两处仍在。方案见 §3.1(c) |
+| P5 | 员工 prompt 同一约束写两遍 | ✅ **已做**（2026-10-23 批次 7-J） | 契约收成**唯一常量** `employee_prompt.TOOL_CALL_CONTRACT`；`_system_block` 里的重复句已删；拼出来的 prompt 里契约**恰好一次**（业务系统+工具同时存在时原先说两遍），且**只在真的有工具时**出现（没工具时说"必须调用工具"= 给模型一条无法执行的指令）。守卫 `tests/agents/test_employee_prompt_single_source_guard.py`（13 条） |
+| P7 | 工具循环降级不可观测 | ✅ **已做**（2026-10-23 批次 7-J） | 工具循环降级（`bind_tools` 失败 → 退化为单趟作答）此前**只有一行 warning** ⇒ 用户的答案"看起来完全正常"而这一轮一个工具都没调 ⇒ 无人观测得到。现在：① 降级落进 `degradations` 侧车（**唯一**降级通道，不另开布尔字段——那是第二个真相源）；② 降级摘要进 **span meta** ⇒ `/api/traces` 读得到（"可计算"→"看得见"）。守卫 `tests/agents/test_tool_loop_degradation_visibility_guard.py`（8 条） |
 | P6 | supervisor 派单 prompt 无注入防护 | ❌ **未做** | `_build_supervisor_prompt`（`supervisor.py:217-237`）无「安全约束」段。方案见 §3.1(b) |
-| P7 | 工具循环降级不可观测 | ❌ **未做** | `tool_loop_degraded` 全仓无匹配，`AgentState` 未声明该字段；降级只留 `employees.py:494` 一行 warning |
+| P7 | 工具循环降级不可观测 | ✅ **已做**（2026-10-23 批次 7-J） | 工具循环降级（`bind_tools` 失败 → 退化为单趟作答）此前**只有一行 warning** ⇒ 用户的答案"看起来完全正常"而这一轮一个工具都没调 ⇒ 无人观测得到。现在：① 降级落进 `degradations` 侧车（**唯一**降级通道，不另开布尔字段——那是第二个真相源）；② 降级摘要进 **span meta** ⇒ `/api/traces` 读得到（"可计算"→"看得见"）。守卫 `tests/agents/test_tool_loop_degradation_visibility_guard.py`（8 条） |
 | P8 | 每轮固定 4 次串行 LLM 调用 | ❌ **未做** | 拓扑未变（intent → entity → supervisor → answer 仍全串行）。属性能优化，非缺陷 |
 | P9 | RRF 去重键用内容前 100 字符 | ❌ **未做** | `graph_rag.py::rrf_fuse` 仍用 `content[:100]` 做去重 key |
 | §6 | 仓库清理（pytest_tmp 等） | ⚠️ **半完成** | git 侧已完成；**根目录 `models/`（6.4GB）与 `data/*.db` 残留未清**，仓库也**没有 `.dockerignore`**（构建上下文会把它们带进去）。本机状态，不自动对账 |

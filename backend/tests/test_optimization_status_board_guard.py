@@ -118,11 +118,23 @@ def _p4_fixed() -> bool:
 
 
 def _p5_fixed() -> bool:
-    """P5 员工 prompt 同一约束写两遍: 两处都还在就算未解决。"""
-    src = (BACKEND_ROOT / "app" / "agents" / "employee_prompt.py").read_text(encoding="utf-8")
-    first = "必须调用工具, 不许只口头说已经办好了" in src
-    second = "需要执行操作时**必须调用工具**" in src
-    return not (first and second)
+    """P5 员工 prompt 同一约束写两遍: **拼出来的 prompt 里只能有一份**。
+
+    ⭐ 判据是**行为**, 不是"某个字符串在不在源码里":
+      审计 §3.1(c) 给的修法是"删掉 _system_block 里那份", 但真正的不变量是
+      **模型看到的 prompt 里这条规则只出现一次** —— 源码里有没有第二份副本,
+      取决于那一份是否**会被拼进 prompt**(注释里引用不算副本)。
+    """
+    from app.agents.employee_prompt import TOOL_CALL_CONTRACT, build_system_prompt
+    from app.domain.employees import load_employees
+
+    spec = load_employees()["finance"]
+    prompt = build_system_prompt(
+        spec,
+        tool_names=["probe_tool"],
+        bound_systems=["hr_server"],
+    )
+    return prompt.count(TOOL_CALL_CONTRACT) == 1
 
 
 def _p6_fixed() -> bool:
@@ -139,10 +151,57 @@ def _p6_fixed() -> bool:
 
 
 def _p7_fixed() -> bool:
-    """P7 工具循环降级不可观测: state 里有没有那个字段。"""
-    from app.graph.state import AgentState
+    """P7 工具循环降级不可观测: 降级必须**落进 degradations 侧车**。
 
-    return "tool_loop_degraded" in getattr(AgentState, "__annotations__", {})
+    ⭐ 判据从"`AgentState` 里有没有 `tool_loop_degraded` 字段"改成**行为**:
+      `degradations` 是本项目**唯一**的降级通道(safety/fusion/supervisor 都在用)
+      ⇒ 另开一个布尔字段就是同一件事的**第二个真相源** ⇒ 迟早不同步,
+      而"状态字段不许撒谎"(AGENTS.md §27)说的正是这个。
+      ⇒ 判据改成"降级发生时, 节点真的把它写进侧车了吗"。
+
+    ⚠️ 这里真的**跑一遍**员工节点(bind_tools 必炸), 而不是查源码:
+      降级路径在 `_run_tool_loop` 的 except 分支里, 源码里"有那个字符串"
+      完全可能是一句注释。
+    """
+    from unittest.mock import patch
+
+    from app.agents import employees as emp
+    from langchain_core.messages import HumanMessage
+
+    class _BrokenBindToolsLLM:
+        def bind_tools(self, _tools):
+            raise RuntimeError("bind_tools 炸了")
+
+    class _FakeTool:
+        name = "probe_tool"
+
+    agent = emp.ItSupportEmployee()
+    agent._answer = lambda q, c: "单趟答案"  # type: ignore[method-assign]
+    state = {
+        "messages": [HumanMessage(content="帮我建个工单")],
+        "task_id": "task_p7",
+        "current_employee": "it_support",
+        "user_id": "u1",
+        "status": "EXECUTING",
+        "entities": [],
+        "permitted_doc_ids": [],
+    }
+    retrieval = {
+        "merged": [], "context_text": "条文", "has_results": True,
+        "is_high_risk": False, "vector_results": [], "bm25_results": [],
+        "graph_results": [], "weknora_results": [], "reranked": False,
+    }
+    with (
+        patch.object(emp, "grounded_retrieve", lambda *a, **k: retrieval),
+        patch.object(emp, "_mcp_tools_for_employee", lambda eid: [_FakeTool()]),
+        patch("app.utils.llm.get_llm", lambda: _BrokenBindToolsLLM()),
+    ):
+        out = agent(state)
+
+    degradations = out.get("degradations") or []
+    return any(
+        isinstance(d, dict) and d.get("stage") == "tool_loop" for d in degradations
+    )
 
 
 def _p8_fixed() -> bool:

@@ -1990,6 +1990,52 @@ def main() -> int:
             r"\1if ok:  # 变异: 有跳过时也照抄'全部'",
             ["tests/test_mutation_conclusion_guard.py"],
         ),
+        # ── 批次 7-J: P5 员工 prompt 单一真相源 + P7 工具循环降级可观测 ──
+        (
+            "员工 prompt 单一真相源守卫（契约副本回到 _system_block）",
+            # 后果: 同一份规则又有了两份副本(且措辞不同) ⇒ 改一处漏一处,
+            # 员工同时有业务系统与工具时, prompt 把同一条规则说两遍。
+            BACKEND_ROOT / "app" / "agents" / "employee_prompt.py",
+            r'^([ \t]+)return f"我已接入业务系统: \{names\}。"',
+            r'\1return f"我已接入业务系统: {names}。需要我**实际执行**时, 必须调用工具, 不许只口头说已经办好了。"',
+            ["tests/agents/test_employee_prompt_single_source_guard.py"],
+        ),
+        (
+            "员工 prompt 单一真相源守卫（工具段的契约被删）",
+            # 后果: 规则从 prompt 里**消失** ⇒ 有工具的员工可以在"只口头描述
+            # 已经做了"的情况下交差 —— 正是这条规则要防的那件事。
+            BACKEND_ROOT / "app" / "agents" / "employee_prompt.py",
+            r'^([ \t]+)f"\{TOOL_CALL_CONTRACT\}"',
+            r"\1# 变异: 工具段的契约被删掉",
+            ["tests/agents/test_employee_prompt_single_source_guard.py"],
+        ),
+        (
+            "工具循环降级可见性守卫（降级不写进 state）",
+            # 后果: bind_tools 失败后只有一行 warning ⇒ 这一轮一个工具都没调,
+            # 而用户的答案"看起来完全正常" ⇒ 无人观测得到(审计 P7)。
+            BACKEND_ROOT / "app" / "agents" / "employees.py",
+            r"^([ \t]+)if degradations:",
+            r"\1if False:  # 变异: 降级不落库",
+            ["tests/agents/test_tool_loop_degradation_visibility_guard.py"],
+        ),
+        (
+            "工具循环降级可见性守卫（降级覆盖而不是并入）",
+            # 后果: LangGraph 的 state 更新是按键覆盖的 ⇒ 上游/上一轮写的
+            # 降级记录被清空 —— 症状是"上一轮的降级不见了"。
+            BACKEND_ROOT / "app" / "agents" / "employees.py",
+            r'^([ \t]+)result\["degradations"\] = append_degradation\(state, degradations\)',
+            r'\1result["degradations"] = list(degradations)  # 变异: 覆盖而不是并入',
+            ["tests/agents/test_tool_loop_degradation_visibility_guard.py"],
+        ),
+        (
+            "工具循环降级可见性守卫（降级不并进 span meta）",
+            # 后果: 降级只留在图状态里 ⇒ 没有任何 API 暴露它 ⇒ 只是"可计算",
+            # 不是"看得见"(7-I 的同款教训: 算过了但谁都不知道)。
+            BACKEND_ROOT / "app" / "observability" / "tracer.py",
+            r"^([ \t]+)meta\.update\(degradation\)",
+            r"\1pass  # 变异: 不并入降级摘要",
+            ["tests/agents/test_tool_loop_degradation_visibility_guard.py"],
+        ),
     ]
 
     # ── 冗余断言分析(参考): 剥掉单条断言后整条是否仍绿 ────────────
