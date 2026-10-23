@@ -130,6 +130,99 @@ def registry_entries(script_path: Path = REGISTRY_SCRIPT) -> int:
     return max(len(node.elts) for _lineno, node in hits)
 
 
+def registry_entry_list(script_path: Path = REGISTRY_SCRIPT) -> list:
+    """取出 `BEHAVIOR_MUTATIONS` 的**真实条目**（分片预算要用到它们的用例文件）。
+
+    ⭐ 仍然走 AST：清单在 `main()` 内部 ⇒ 模块级取不到 ⇒ 取**源码片段**再 eval。
+    ⚠️ 命名空间只给 `BACKEND_ROOT` / `Path`（清单里只会用到这两个）。
+    ⚠️ fail-closed：取不到 ⇒ 抛异常。
+    """
+    src = script_path.read_text(encoding="utf-8")
+    tree = ast.parse(src, filename=str(script_path))
+    best: tuple[int, ast.List] | None = None
+    for node in ast.walk(tree):
+        for tgt in getattr(node, "targets", []):
+            if isinstance(tgt, ast.Name) and tgt.id == "BEHAVIOR_MUTATIONS":
+                if not isinstance(node.value, ast.List):
+                    raise ValueError("BEHAVIOR_MUTATIONS 不是字面量列表 ⇒ 取不到条目")
+                cand = (getattr(node, "lineno", 0), node.value)
+                if best is None or len(cand[1].elts) > len(best[1].elts):
+                    best = cand
+    if best is None:
+        raise ValueError("没找到 BEHAVIOR_MUTATIONS 的赋值")
+    segment = ast.get_source_segment(src, best[1])
+    if not segment:
+        raise ValueError("取不到 BEHAVIOR_MUTATIONS 的源码片段")
+    return eval(  # noqa: S307 - 评测的是**本仓库自己的源码**，命名空间受限
+        segment,
+        {"BACKEND_ROOT": script_path.parents[2], "Path": Path},
+    )
+
+
+def _script_module(script_path: Path = REGISTRY_SCRIPT):
+    """import 变异脚本模块（只为复用它的**分片选择**逻辑，避免两处各写一套）。"""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("_vmut_for_budget", script_path)
+    if spec is None or spec.loader is None:
+        raise ValueError(f"import 不了变异脚本: {script_path}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def shard_requirements(
+    *,
+    shards: int,
+    baseline_seconds: float,
+    per_entry_seconds: float,
+    safety_factor: float,
+    script_path: Path = REGISTRY_SCRIPT,
+) -> list[dict]:
+    """分片模式下，算**每一片**各自需要的上限（分钟）。
+
+    ⭐ 为什么要**按片算**而不是"整轮 ÷ 片数"：
+      每片的**基线**只跑它自己会碰到的用例文件 ⇒ 基线被摊开了；
+      但**摊得不一定均匀**（一个用例文件可能被多片引用）⇒ 整轮 ÷ 片数会**偏小**。
+
+    ⚠️ 本函数里的基线分配是**模型**（按用例文件数**等比**分摊），不是实测 ——
+      真正的实测是"把每一片各跑一遍"（脚本现在每轮都打印自己的实测摘要）。
+      ⇒ 模型只用来**兜底**，实测值优先。
+
+    ⇒ 取**最慢那一片**作为整个 job 的上限 ⇒ 保守方向正确（宁可多留余量）。
+    """
+    mod = _script_module(script_path)
+    entries = registry_entry_list(script_path)
+    backend_root = script_path.parents[2]
+    repo_root = backend_root.parent
+
+    def _exists(rel: str) -> bool:
+        if rel.endswith((".ts", ".tsx")):
+            return (repo_root / "frontend" / rel).exists()
+        return (backend_root / rel).exists()
+
+    all_files = {
+        t for e in entries for t in e[4] if _exists(t)
+    }
+    total_files = len(all_files) or 1
+    out: list[dict] = []
+    for i in range(shards):
+        picked = mod._select_entries(entries, [], shard=f"{i}/{shards}")[0]
+        files = {t for e in picked for t in e[4] if _exists(t)}
+        base_i = baseline_seconds * len(files) / total_files
+        need = math.ceil((base_i + len(picked) * per_entry_seconds) / 60.0 * safety_factor)
+        out.append(
+            {
+                "shard": f"{i + 1}/{shards}",
+                "entries": len(picked),
+                "files": len(files),
+                "baseline_seconds": round(base_i, 1),
+                "required_minutes": need,
+            }
+        )
+    return out
+
+
 def required_minutes(
     *, baseline_seconds: float, per_entry_seconds: float, entries: int, safety_factor: float
 ) -> int:
@@ -171,6 +264,7 @@ def check(ci_path: Path) -> int:
     baseline = float(budget["baseline_seconds"])
     per_entry = float(budget["per_entry_seconds"])
     safety = float(budget["safety_factor"])
+    shards = int(budget.get("shards", 1))
 
     need = required_minutes(
         baseline_seconds=baseline, per_entry_seconds=per_entry, entries=declared, safety_factor=safety
@@ -182,7 +276,30 @@ def check(ci_path: Path) -> int:
     print(f"  基线秒(实测)              = {baseline}")
     print(f"  每条秒(实测)              = {per_entry}")
     print(f"  保守系数                  = {safety}")
+    print(f"  分片数                    = {shards}")
     print(f"  需要的上限(分钟)          = {need}")
+
+    if shards > 1:
+        # ⭐ 分片模式: 上限按**最慢那一片**算（不是整轮 ÷ 片数 —— 摊得不均匀）。
+        try:
+            per_shard = shard_requirements(
+                shards=shards,
+                baseline_seconds=baseline,
+                per_entry_seconds=per_entry,
+                safety_factor=safety,
+            )
+        except Exception as exc:  # noqa: BLE001 —— 算不出来一律 fail-closed
+            print(f"❌ 分片预算算不出来 ⇒ {exc}")
+            return 2
+        print("  ---- 分片各自的需求（取最慢那片）----")
+        for row in per_shard:
+            print(
+                f"    {row['shard']}: 条目={row['entries']} 用例文件={row['files']} "
+                f"基线≈{row['baseline_seconds']}秒 ⇒ 需要 {row['required_minutes']} 分钟"
+            )
+        need = max(row["required_minutes"] for row in per_shard)
+        print(f"  ⭐ 按最慢那片算的需要的上限 = {need} 分钟")
+
     print(f"  ci.yml 实际 timeout       = {timeout}")
 
     if entries != declared:
