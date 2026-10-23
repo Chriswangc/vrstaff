@@ -458,8 +458,14 @@ jobs:
           # ⚠️ set -o pipefail: GitHub 默认 shell 是 `bash -e {0}`, **不带** pipefail ⇒
           #    管道会吞掉 python 的退出码, 脚本红了这一步照样绿。
           set -o pipefail
+          # ⭐ 批次 7-W: `--timings-out` 让本片产出**逐条耗时**的成本制品
+          #   ⇒ 成本模型从**数据**算, 不再靠 ci.yml 里的人肉常数
+          #   (`per_entry_seconds`) ⇒ 「每加一条前端用例值不值」才可计算。
+          #   ⚠️ 路径在 `.run/` 下 ⇒ gitignored; 三个 matrix job 各写各的
+          #   (各自独立 checkout) ⇒ 不会互相覆盖。
           python scripts/dev/verify_e2e_catches_regressions.py \
-            --shard="${{ matrix.shard }}" 2>&1 | tee verify_mutation.log
+            --shard="${{ matrix.shard }}" \
+            --timings-out=".run/mutation_timings.json" 2>&1 | tee verify_mutation.log
 
       # ⭐⭐ "跳过"必须**响亮地失败** —— 这是脚本刻意不做的最后一刀。
       #

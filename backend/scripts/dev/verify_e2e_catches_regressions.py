@@ -23,6 +23,7 @@
 """
 
 import argparse
+import json
 import math
 import os
 import re
@@ -310,6 +311,111 @@ def _classify_mutation(failed: bool, out: str) -> str:
     if failed:
         return "red"
     return "green"
+
+
+def _render_timing_line(artifact: dict, out_path: str) -> str:
+    """渲染成本制品那一行（**纯函数** ⇒ 守卫能拿**真实渲染出来的行**去撞闸门）。
+
+    ⚠️⚠️ 这行**刻意不含"跳过"二字**, 也不以 ``"[verify] ℹ️ "`` 开头
+      ⇒ 不会被 CI 那道"跳过闸门"命中（那行判的是"性质完全没被验证"，
+      而成本制品只是观测）。
+      ⚠️ 这条性质**必须被测出来**，不能只靠注释 ⇒ 见
+      backend/tests/test_mutation_timing_artifact_guard.py。
+    """
+    t = artifact["totals"]
+    return (
+        f"[verify] ⏱ 成本制品: 已测 {t['measured_entries']} 条 / "
+        f"合计 {t['measured_seconds']:.1f} 秒 / "
+        f"每条 {t['measured_seconds_per_entry']:.2f} 秒 → {out_path}"
+    )
+
+
+#: 成本制品的 schema 版本 —— 字段变了就 +1, 让消费方能分辨
+TIMING_ARTIFACT_SCHEMA = 1
+
+
+def _build_timing_artifact(
+    timings: list[dict],
+    *,
+    shard_label: str | None = None,
+    entries_total: int = 0,
+    baseline_seconds: float = 0.0,
+    mutation_seconds: float = 0.0,
+) -> dict:
+    """把逐条计时汇总成**成本制品**（纯函数 ⇒ 守卫能直接断言它）。
+
+    ⚠️⚠️ **fail-closed**: `ran=False` 的条目**不进**求和。
+      "没跑成的样本"若以极短耗时混进成本表, 就是一行**看不出问题**的假数据
+      ⇒ 比"表里少一行"危险得多(后者一眼看得出)。
+      ⇒ 所以它们单独进 `not_ran`, 且 `totals.measured_seconds` **不含**它们。
+
+    ⭐ 为什么要有这个制品: `per_entry_seconds` 之前是 ci.yml 里的**人肉常数**
+      ⇒ 7-V 实测证明「加贵条目 ≠ 加 N × 均价」⇒ 想回答"每加一条值不值",
+      成本必须能**从数据算出来** ⇒ 不能再靠人肉常数。
+    """
+    measured = [t for t in timings if t.get("ran")]
+    not_ran = [t for t in timings if not t.get("ran")]
+    total = sum(float(t.get("seconds", 0.0)) for t in measured)
+    # ⭐ 按**被测文件**归因: 205/214 条只挂 1 个文件 ⇒ 归因是**精确**的;
+    #   挂 2 个文件的 9 条 ⇒ 它的耗时记在这两个文件上(标注 files>1)。
+    by_file: dict[str, dict] = {}
+    for t in measured:
+        files = list(t.get("tests") or [])
+        if not files:
+            continue
+        for f in files:
+            slot = by_file.setdefault(f, {"entries": 0, "seconds": 0.0})
+            slot["entries"] += 1
+            slot["seconds"] += float(t.get("seconds", 0.0))
+    slowest = sorted(measured, key=lambda t: -float(t.get("seconds", 0.0)))[:10]
+    return {
+        "schema": TIMING_ARTIFACT_SCHEMA,
+        "shard": shard_label,
+        "entries_total": entries_total,
+        "totals": {
+            "measured_entries": len(measured),
+            "not_ran_entries": len(not_ran),
+            "measured_seconds": round(total, 3),
+            "measured_seconds_per_entry": (
+                round(total / len(measured), 3) if measured else 0.0
+            ),
+            "baseline_seconds": round(float(baseline_seconds), 3),
+            "mutation_seconds": round(float(mutation_seconds), 3),
+        },
+        "by_file": {
+            f: {"entries": v["entries"], "seconds": round(v["seconds"], 3)}
+            for f, v in sorted(by_file.items(), key=lambda kv: -kv[1]["seconds"])
+        },
+        "slowest": [
+            {
+                "name": t.get("name"),
+                "tests": list(t.get("tests") or []),
+                "seconds": round(float(t.get("seconds", 0.0)), 3),
+                "verdict": t.get("verdict"),
+            }
+            for t in slowest
+        ],
+        "measured": [
+            {
+                "name": t.get("name"),
+                "tests": list(t.get("tests") or []),
+                "seconds": round(float(t.get("seconds", 0.0)), 3),
+                "ran": bool(t.get("ran")),
+                "verdict": t.get("verdict"),
+            }
+            for t in measured
+        ],
+        "not_ran": [
+            {
+                "name": t.get("name"),
+                "tests": list(t.get("tests") or []),
+                "seconds": round(float(t.get("seconds", 0.0)), 3),
+                "ran": bool(t.get("ran")),
+                "verdict": t.get("verdict"),
+            }
+            for t in not_ran
+        ],
+    }
 
 
 def _window_with_broken_flag(out: str, width: int = 1200) -> str:
@@ -866,6 +972,15 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         "--list-selection",
         action="store_true",
         help="只打印本轮会跑哪些条目（不跑任何测试、不变异任何文件）",
+    )
+    parser.add_argument(
+        "--timings-out",
+        default=None,
+        metavar="路径",
+        help=(
+            "把本轮**逐条耗时**写成 JSON 成本制品（成本模型的数据源）——"
+            "没跑成的条目单独进 not_ran, 不进求和"
+        ),
     )
     return parser
 
@@ -3577,6 +3692,15 @@ def main() -> int:
     #:   "已验证 N 条守卫都证明了自己能红"会为没跑过的守卫背书。
     partial_coverage: list[tuple[str, list[str]]] = []
 
+    # ⭐⭐ 批次 7-W: **逐条计时**（成本制品的来源）
+    #   为什么要它: `per_entry_seconds` 之前是 ci.yml 里的**人肉常数**
+    #   ("实测"二字只活在散文里) ⇒ 而 7-V 实测证明「加贵条目 ≠ 加 N × 均价」
+    #   ⇒ 想回答"每加一条前端用例值不值", 必须有**逐条**的数。
+    #   ⚠️ 这里只**观测**: 不改任何判定口径、不改结论行、不改产品行为。
+    #   ⚠️ fail-closed: `ran=False` 的条目**不进**求和（"没跑成的样本"
+    #     以极短耗时混进成本表 = 一行"看不出问题"的假数据, 比"表里少一行"危险得多）。
+    _timings: list[dict] = []
+
     # ── 逐一变异**产品行为**, 期望守卫变红 ────────────────────────
     # ⚠️⚠️ 整段包在 try/finally 里: 任何一条变异崩了(比如锚点失效、还原
     #   时文件被占用), finally 都会把**所有**被改过的文件按 pristine 还原。
@@ -3623,7 +3747,12 @@ def main() -> int:
                 print(f"[verify] ℹ️ 跳过(锚点不适用): {name} :: {exc}")
                 continue
             try:
+                # ⭐ 7-W: 逐条计时 —— 只包住**跑测试**这一段(变异写入与还原不算成本)
+                _t_entry = time.time()
                 failed, out, executed = _run_tests(_runnable)
+                _entry_seconds = time.time() - _t_entry
+                _entry_ran = bool(executed)
+                _entry_verdict = "not-executed"
                 # ⭐ 跑器**没能真正跑到测试** ⇒ 本轮无从判定红/绿 ⇒ 跳过并点名。
                 #   绝不能当成"没红"(那是**假阴性**: 守卫是好的, 结论说它没在守)。
                 if not executed:
@@ -3644,6 +3773,7 @@ def main() -> int:
                 #   全文扫描会被守卫自己的断言文案带偏(实测: 守哨兵的那个守卫
                 #   把哨兵常量的 repr 打进了输出 ⇒ 自己把自己判成"文件坏了")。
                 verdict = _classify_mutation(failed, out)
+                _entry_verdict = verdict
                 if verdict == "broken":
                     ok = False
                     print(f"[verify] ❌ 变异**自身**把文件改坏了(收集期报错), "
@@ -3657,6 +3787,16 @@ def main() -> int:
                     print(out[-500:])
             finally:
                 restore()
+                # ⭐ 7-W: 落一条**逐条**计时(放在 finally ⇒ 红/绿/坏/没跑成都会记到)
+                _timings.append(
+                    {
+                        "name": name,
+                        "tests": list(_runnable),
+                        "seconds": round(_entry_seconds, 3),
+                        "ran": _entry_ran,
+                        "verdict": _entry_verdict,
+                    }
+                )
 
         # ── 冗余断言分析: 剥掉单条断言后整条是否仍绿 ────────────────
         # ⚠️⚠️ 这个循环的条目**不是**"守卫能红"那个断言的对象
@@ -3724,6 +3864,29 @@ def main() -> int:
         + ("（分片/子集口径，不是全量）" if _subset_label else ""),
         flush=True,
     )
+
+    # ⭐⭐ 批次 7-W: 落**成本制品**（逐条耗时）—— 成本模型从**数据**算, 不再用人肉常数
+    #   ⚠️ 这一步**只观测**: 不改判定口径、不改结论行、不改产品行为。
+    if _cli_args.timings_out:
+        _artifact = _build_timing_artifact(
+            _timings,
+            shard_label=_subset_label,
+            entries_total=_n_entries,
+            baseline_seconds=baseline_sec,
+            mutation_seconds=mutation_sec,
+        )
+        _out_path = Path(_cli_args.timings_out)
+        _out_path.parent.mkdir(parents=True, exist_ok=True)
+        _out_path.write_text(
+            json.dumps(_artifact, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+            newline="\n",
+        )
+        # ⚠️ 这行**刻意不含"跳过"二字**, 也不以 "[verify] ℹ️ " 开头
+        #   ⇒ 不会被 CI 那道"跳过闸门"命中（那行判的是"性质完全没被验证"）。
+        #   ⭐ 渲染在纯函数 `_render_timing_line` 里 ⇒ 守卫能拿**真实渲染出来的行**
+        #   去撞 CI 的**真实闸门正则**（不手抄文案、不手抄正则）。
+        print(_render_timing_line(_artifact, str(_out_path)), flush=True)
 
     print("\n[verify] ==== 结论 ====")
     # ⭐⭐⭐ 结论段的**全部文案**住在纯函数 `_render_conclusion()` 里
