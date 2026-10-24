@@ -3330,10 +3330,11 @@ def main() -> int:
             ["tests/test_ci_timeout_budget_backfill_guard.py"],
         ),
 
-        # ── 办公室两层全屏的专属变异 (2026-10-23, 批次 7-S 补登) ──────────
-        # ⭐ 这 16 条守的是 `frontend/tests/officeFullscreen.test.tsx` 里那 19 条
+        # ── 办公室两层全屏的专属变异 (2026-10-23, 批次 7-S 补登 / 7-AF 补最后两条) ──
+        # ⭐ 这 19 条守的是 `frontend/tests/officeFullscreen.test.tsx` 里那 19 条
         #   **全屏守卫** —— 它们此前一条专属变异都没有, 属于「守卫存在,
         #   但从没人证明它真的会红」。
+        #   (7-S 补登 16 条 + 7-AF 补最后 2 条 ⇒ **一条对一个用例**, 19↔19。)
         # ⚠ 全是**前端 vitest 条目** ⇒ 单条成本比后端 pytest 高一个量级
         #   (按 7-R 校准 ≈ 60 秒/条) ⇒ **必须**重算 @budget 与分片基线。
         # ⚠ 锚点纪律(同伴实测踩过): 多行锚点写 `\r?\n`; 替换串**中间**不能带
@@ -3455,6 +3456,37 @@ def main() -> int:
             BACKEND_ROOT.parent / "frontend" / "src" / "styles" / "office.css",
             r"^\.office-view-controls \{$",
             ".office-view-ctrls {",
+            ["tests/officeFullscreen.test.tsx"],
+        ),
+        # ── 办公室全屏：用例级覆盖的**最后两条** (2026-10-24, 批次 7-AF) ──────
+        # ⭐ 背景: 把 officeFullscreen.test.tsx 纳入「用例级覆盖矩阵」时,
+        #   **实测**(7-AE 整轮快照)发现 19 条用例里:
+        #   · 18 条**被某条变异打红过**;
+        #   · 但有 **1 条完全没人碰**(「默认不在沉浸态, 且有一个明确的入口按钮」);
+        #   · 另有 1 条(「再点一次 → 退出沉浸, 两个类都摘掉」)只被
+        #     「卸载时不摘 body 沉浸类」**顺带**打红 ⇒ 它自己的性质没人证明。
+        # ⇒ 下面两条各补一个缺口, 且**一条对一个用例**。
+        (
+            "办公室全屏守卫（默认就进沉浸态）",
+            # ⭐ 「默认**不**在沉浸态」这条用例此前**没有任何一条变异冲着它来**
+            #   ⇒ 它断言的性质(默认态 = 普通层 + 有入口按钮)其实没人证明。
+            # ⚠️ 这条变异**必然连带**打红别的用例 —— 入口用例是所有
+            #   「点按钮进沉浸」用例的前提 ⇒ **宽是诚实的**:
+            #   它打红的是「默认态」这个**前提**本身。
+            BACKEND_ROOT.parent / "frontend" / "src" / "hooks" / "useOfficeFullscreen.ts",
+            r"^  const \[immersive, setImmersive\] = useState\(false\)$",
+            "  const [immersive, setImmersive] = useState(true)",
+            ["tests/officeFullscreen.test.tsx"],
+        ),
+        (
+            "办公室全屏守卫（沉浸只能进不能退）",
+            # ⭐ 「再点一次 → 退出沉浸, 两个类都摘掉」此前只被别的变异**顺带**打红
+            #   ⇒ 它自己的性质(退出路径存在)没人证明。
+            # ⇒ 而这条变异是**外科级**的: 只打红那一条用例, 其余保持绿 ——
+            #   改的只是「第二次点击不再退出」, 点一次进沉浸的用例都不受影响。
+            BACKEND_ROOT.parent / "frontend" / "src" / "hooks" / "useOfficeFullscreen.ts",
+            r"^  const toggleImmersive = useCallback\(\(\) => setImmersive\(\(v\) => !v\), \[\]\)$",
+            "  const toggleImmersive = useCallback(() => setImmersive(true), [])",
             ["tests/officeFullscreen.test.tsx"],
         ),
         # ── 降级摘要的「用例级覆盖」(2026-10-24, 批次 7-U) ──────────────
