@@ -3875,6 +3875,35 @@ def main() -> int:
             r'CASE_PROBE_MODULE = "vrstaff_case_probe_disabled"',
             ["tests/test_mutation_failed_cases_guard.py"],
         ),
+        (
+            "加载闸门守卫（预热不再加载重排模型）",
+            # 后果: 重排模型永远不在启动期就绪 ⇒ 首个带精排的查询要现加载
+            # ~1.2GB 权重(实测本机 ~7s; 坏介质上是"永不返回") ⇒ 首请求 TTFT
+            # 崩掉 —— 而这正是 7-I 把加载收敛成"只有启动期预加载"要躲的那一刀。
+            BACKEND_ROOT / "app" / "utils" / "embedding_client.py",
+            r'^([ \t]+)rerank\("预热查询", \["预热文档"\], top_n=1\)  # 触发 reranker 加载 \+ 一次打分$',
+            r"\1pass  # 变异: 预热不再加载重排模型",
+            ["tests/test_model_preload_gate_guard.py"],
+        ),
+        (
+            "权重替身守卫（加载闸门守卫不再替身重排加载器）",
+            # 后果: 守卫文件退回到"真读 ~1.2GB 权重"的老形态 ——
+            # ① 成本: 整文件从 12.2s 回到 65.5s(2026-10-24 实测),
+            #    而 228 轮变异验证里这一个文件就吃掉 19.6% 机时;
+            # ② 更阴: 成本变得**依赖本机有没有装权重** ⇒ 同一份代码在开发机
+            #    与 CI(不下模型)上差 5 倍 ⇒ 预算模型对不上任何一台。
+            # ⚠️ 变异的是**测试文件**: 这条守的是"测试期不得真读权重"这条
+            #   **成本属性**, 产品侧没有对应的判定分支可破坏 —— 它的"变异"
+            #   就是把替身删掉, 而那正是它守护的场景本身
+            #   (同款: 文档守卫的变异就是把文档改错)。
+            BACKEND_ROOT / "tests" / "test_model_preload_gate_guard.py",
+            r'^([ \t]+)monkeypatch\.setattr\(ec, "_load_reranker", _fake_load\)$',
+            r"\1pass  # 变异: 删掉重排替身(真读 ~1.2GB 权重)",
+            [
+                "tests/test_model_preload_gate_guard.py",
+                "tests/test_no_real_model_weights_in_tests_guard.py",
+            ],
+        ),
     ]
 
     # ── 只校验清单本身(不跑任何测试): --check-anchors ──────────────

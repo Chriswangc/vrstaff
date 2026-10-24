@@ -28,6 +28,8 @@
   7. ⭐ **AST 守卫**: app/ 里除 embedding_client 外不得直接调裸加载器
      —— 否则闸门形同虚设(有人绕过它, 没人会知道)
   8. 健康检查暴露模型状态(故障可见), 且**不触发加载**
+  9. ⭐ 预热**确实尝试**了加载重排模型(加载路径没被跳过), 但**不读真权重**
+     —— 测试期用替身接住(见 _stub_reranker_weights)
 
 ⚠️ 这些用例必须能**变红**才算有效守卫:
   · 去掉 request_embedder 里的闸门 → test_request_path_refuses_to_load_by_default 变红
@@ -35,6 +37,7 @@
   · 让预加载后再加载一次 → test_ready_preload_is_reused_without_second_load 变红
   · 去掉 main._assert_model_load_policy 的抛错 → test_contradictory_policy_fails_fast 变红
   · 在 app/ 里直接调 _get_reranker → test_no_request_path_bypasses_the_gate 变红
+  · 删掉预热里的重排加载 → test_warmup_attempts_reranker_load_without_reading_weights 变红
 """
 
 import ast
@@ -79,6 +82,56 @@ def gate_off(monkeypatch):
     monkeypatch.setattr(ec.settings, "MODEL_LOAD_ON_REQUEST", False)
     monkeypatch.setattr(ec.settings, "RERANK_ENABLED", True)
     return ec
+
+
+# ---------------------------------------------------------------- 重排权重替身
+
+
+class _FakeReranker:
+    """重排模型替身 —— 只实现 rerank() 用到的 compute_score 接口。
+
+    ⚠️ 替身**故意不实现** predict(): rerank() 优先用 compute_score, 有它就不会
+    走另一条分支 ⇒ 替身与真实 FlagReranker 的调用面一致(约定 #14: 替身必须与
+    生产运行时契约一致)。
+    """
+
+    def compute_score(self, pairs):
+        return [0.5 for _ in pairs]
+
+
+@pytest.fixture(autouse=True)
+def _stub_reranker_weights(monkeypatch):
+    """⭐ 批次 7-AA: 预热**不读真权重** —— 用替身接住重排加载器。
+
+    为什么必须替身 (2026-10-24 实测):
+      warmup_models() 里有一次 rerank("预热查询", ["预热文档"], top_n=1),
+      它会走 request_reranker() -> _get_reranker() -> _load_reranker()
+      —— **真去读 ~1.2GB 权重**。本文件有 4 条用例调 warmup_models(),
+      实测整文件跑 65.5s, 其中 53s(81%) 花在这 4 次真加载上
+      (首次 27s, 之后走 OS 页缓存 11s / 7.5s / 7.2s)。
+
+    ⚠️ 为什么这**不损失验证强度**:
+      替身只替换「读权重」这一步, **加载路径本身照走** ——
+      request_reranker() -> 闸门 -> _get_reranker() -> _load_reranker()
+      一节不少 ⇒ 本文件钉的四条不变量(默认不加载 / 失败粘住 / 成功后复用 /
+      进行中不重复加载)一条不少地被验证。
+      而本文件**一条断言都不依赖重排权重** ⇒ 原本是纯浪费。
+
+    ⚠️ 替身**记调用次数**: 有了它才能断言「加载路径确实被走过」
+      (见 test_warmup_attempts_reranker_load_without_reading_weights) ——
+      只钉「替身存在」不够(有人可以绕过它去真加载),
+      只钉「路径被走过」也不够(有人可以把它删了)。
+    """
+    from app.utils import embedding_client as ec
+
+    calls: list[int] = []
+
+    def _fake_load():
+        calls.append(1)
+        return _FakeReranker()
+
+    monkeypatch.setattr(ec, "_load_reranker", _fake_load)
+    return calls
 
 
 # ---------------------------------------------------------------- 1. 请求路径不加载
@@ -200,6 +253,36 @@ def test_ready_preload_is_reused_without_second_load(gate_off, monkeypatch):
     ec.embed_texts(["请求"])
 
     assert len(loads) == 1, f"预加载之后又加载了一次, 共 {len(loads)} 次"
+
+
+def test_warmup_attempts_reranker_load_without_reading_weights(
+    gate_off, monkeypatch, _stub_reranker_weights
+):
+    """⭐ 预热**确实尝试**了加载重排模型(被替身接住) —— 证明加载路径没被跳过。
+
+    ⚠️ 这一条是**守恒律**: 断言同时依赖两处 ——
+      · 守卫判的那一处: 替身被调用 ⇒ 权重**没有**被真读(没到 1.2GB 的 I/O)
+      · 变异改的那一处: warmup_models() 里的重排分支被删 ⇒ 替身**一次都没被调**
+    ⇒ 只钉「替身存在」不够(有人可以绕过它去真加载),
+      只钉「路径被走过」也不够(有人可以把它删了);
+      两条合起来才把「真读了权重」这件事排除掉。
+    """
+    ec = gate_off
+
+    class _FakeModel:
+        def encode(self, texts):
+            import numpy as np
+
+            return np.array([[0.1, 0.2, 0.3]] * len(texts))
+
+    monkeypatch.setattr(ec, "_load_embedder", lambda: _FakeModel())
+
+    ec.warmup_models()
+
+    assert _stub_reranker_weights, (
+        "预热没有尝试加载重排模型 —— 加载路径被跳过了"
+        "(后果: 重排层永远不在启动期就绪, 首个查询要现加载 ~7s 权重)"
+    )
 
 
 # ---------------------------------------------------------------- 4. 进行中 ⇒ 等, 不重复加载
