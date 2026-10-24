@@ -9,6 +9,77 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 批次 7-AB（修复）：测试期**真拉 MCP 子进程 / 真连 Milvus·Neo4j / 可能真打付费 LLM** ⇒ 该文件 61.65s → 7.60s（2026-10-24）
+
+**为什么**
+
+- 7-AA 之后 `tests/test_permissions_semantics.py`（16 条用例）成了整轮**最贵条目**（单条 62.2s）。
+- ⭐ 第一个假设（「conftest 每个用例清 `app.*` ⇒ 重导入要付 16 次固定成本」）**被直接测掉**：
+  清 `app.*` 后重导入**每轮 0.11s**（三轮稳定：0.110 / 0.103 / 0.113）⇒ 16 条共不到 2s
+  ⇒ 假设作废（**先证伪，再往下挖**）。
+- 换尺子 `pytest --durations=30`：**4 条用例吃掉 58.9s / 61.65s**，其余 10 条各 ≤ 0.2s
+  ⇒ **≈10 秒一个**的整齐节奏 —— 本地计算慢会**参差**，**超时是固定的** ⇒ 这是外部调用超时的签名。
+
+**真因（三条，缺一不可）**
+
+1. ⭐ **假检索的语义与注释相反**：`is_high_risk=True` 对 `knowledge`/`business`/`claim`
+   是「无结果、不调 LLM」，对 **`troubleshoot` 却是「进诊断模式」**（全仓唯一）
+   ⇒ 那两条用例**真跑了一整条诊断链**：真检索（真 Milvus / 真 Neo4j / 真 MCP 子进程）
+   + 真 LLM（主仓有 key 时是真调用 ⇒ 真花钱）。
+2. ⭐ **第五路（扩展源）没被替身**：`extensions` 表被 `_ensure_extensions_table()` 播种了
+   **4 个 `enabled=1` 的内置 demo MCP server** ⇒ 每次检索把它们逐个真跑 ⇒ 每个拉起一个
+   **stdio 子进程**（实测每个 ~1.7s）；而产品侧的缓存（`list_mcp_tools_cached`）被
+   conftest 每个用例清 `app.*` ⇒ **放大 16 倍**（该文件实测 32 次）。
+3. ⭐ **外部访问没有闸门**：任何一条新分支只要碰到检索层，就会静默地去真连外部依赖，
+   而症状只是「**这个文件变慢了**」—— 不报错、不告警、测试照样全绿。
+
+**改动**
+
+- 新增 `backend/tests/_hermetic.py`：**记账式探针**（**先记账再抛异常** ⇒ 上层的
+  `except Exception: return None` 吞掉也不掉）+ 接缝登记表 + `no_extensions()`
+  （第五路清单替身，一处定义 ⇒ 后续收口别的文件是一行 import + 一行 with）。
+- `tests/test_permissions_semantics.py`：假检索改为**抓到参数就抛哨兵** ⇒ agent
+  **停在检索接缝处**（断言更准 —— 不再依赖与被测性质无关的返回值选择；成本归零；
+  外部依赖一个都不碰）+ 清单替身 + 探针 + 用例内断言「零外部访问」。
+- 新守卫 `backend/tests/test_no_external_calls_in_tests_guard.py`（3 条用例）：
+  两道**结构性**闸（探针装上了 / 清单替身了 / 哨兵用上了）+ 一条**探针自检**
+  （探针自己真的会记账 —— 只钉「探针存在」不够，有人可以让它装上但不响）。
+- 变异注册表 **230 → 233**（3 条专属，**全部实测变红**）。
+
+**实测**
+
+- 该文件整跑 **61.65s → 7.60s（−87.7%）**，且 Milvus / Neo4j 的连接告警**一并消失**
+  （此前每次跑都在连开发者**正在跑的**容器）。
+- 决定性实验（把 `list_enabled()` 短路成空）：hybrid **−11.0s/条**、
+  troubleshoot **−10.6 ~ −11.2s/条**、employees −4.0s ⇒ 那 10 秒的账**一锤定音**。
+- `--check-anchors`：**233 条，锚点全部恰好命中 1 次**。
+
+**影响面审计（全量 `backend/tests` 实测）**
+
+- 全套件共拉起 **125 次** MCP 子进程，其中 **102 次是「意外」**：
+
+| 文件 | 次数 | 性质 |
+|---|---|---|
+| `test_permissions_semantics.py` | 32 | 意外 —— **本批已收口** |
+| `test_chat_retrieval_filter.py` | 24 | 意外 |
+| `test_graph_rag.py` / `test_graph_rag_extra.py` | 12 + 12 | 意外 |
+| `graph/test_employee_nodes.py` / `agents/test_employee_retrieval_results_guard.py` | 8 + 8 | 意外 |
+| `test_state_get_default_trap.py` | 6 | 意外 |
+| `actions/test_real_mcp_path.py` 等 6 个 | 23 | **合法**（就是测 MCP 的） |
+
+- 收口方式已就位：`from tests._hermetic import no_extensions` + 一行 `with`；
+  其中只有 `agents/test_employee_retrieval_results_guard.py` 在变异注册表里
+  ⇒ 其余 5 个影响的是**常规 CI 的 pytest job**，不影响变异门禁。
+
+**整轮实跑**（隔离副本 `.wts/`，提交态 `ab86c30`）
+
+- 三片 **233 条**（78 / 78 / 77）：**233 变红 / 0 仍绿 / 0 改坏 / 0 跳过**
+- 抽取器覆盖度 **231 / 233 = 99.1%**；映射 **449** 个用例实例 / **382** 个不同用例 / **84** 个用例文件
+- ⭐ **同条目 Δ**（本批触及的 2 条）：7-AA **125.5s** → 7-AB **21.0s**（**-83.2%**）
+- ⚠️ 同一天**没触及**的 228 条 **-1.1%** ⇒ **跨轮次的整轮总数不可直接比较**；能比的是**同一个被测文件的 Δ**。
+- ⭐⭐ 以「没触及的条目」当机器速度标尺折算回 7-AA 口径：
+  **本批让整轮省下约 104 秒 ≈ 整轮的 4.5%** —— **零验证强度损失、不需要用户拍板**
+
 ### 批次 7-AC：LangGraph 编排图 —— 节点与边**全部由运行期的真图**派生（2026-10-24）
 
 **交付物**
