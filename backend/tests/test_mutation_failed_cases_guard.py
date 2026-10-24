@@ -55,6 +55,15 @@ VITEST_FAILED_MEASURED = (
     "探针套件\x1b[2m > \x1b[22m探针用例甲"
 )
 
+#: ⭐ pytest **参数化**用例的失败行（实测原文）——
+#: 非 ASCII 参数会被 pytest 转义成 ``\uXXXX`` 形态。
+#: ⚠️ 这里的反斜杠**必须原样保留** —— 一旦被"归一化"成 "/",
+#:    nodeid 就**损坏**了 ⇒ 拿它当过滤器必然匹配 0 条。
+PYTEST_PARAM_ESCAPED_MEASURED = (
+    r"FAILED tests\test_query_normalize_gating.py::TestNoPollutionOnUnrelatedNumbers"
+    r"::test_unrelated_number_is_not_expanded[\u62a5\u9500\u91d1\u989d - AssertionError: ..."
+)
+
 #: pytest 失败摘要行长这样（**行首**才是标记词）
 PYTEST_FAILED = "FAILED tests/test_x.py::test_alpha - AssertionError: 期望 1，实际 2"
 
@@ -146,6 +155,28 @@ class TestMeasuredFormats:
         assert vm._failed_test_names(out) == [
             "tests/test__probe_fail_format.test.tsx > 探针套件 > 探针用例甲"
         ]
+
+    def test_parametrized_escaped_param_is_not_corrupted(self):
+        """⭐⭐ pytest **参数化** nodeid 里的转义 ``\\uXXXX`` 必须**原样保留**。
+
+        ⚠️ 这是一条**实测**踩出来的 bug（2026-10-24）：
+        归一化路径时用了 ``replace("\\\\", "/")`` ⇒ 把**转义里的反斜杠**
+        也换成了正斜杠 ⇒ nodeid 从 ``[\\u62a5]`` 变成 ``[/u62a5]``
+        ⇒ **被损坏** ⇒ 拿它当过滤器必然匹配 0 条 ⇒ 门禁静默失效。
+
+        ⇒ 纪律：归一化**只动 ``::`` 之前**的路径那一段。
+        """
+        assert vm._failed_test_names(PYTEST_PARAM_ESCAPED_MEASURED) == [
+            r"tests/test_query_normalize_gating.py::TestNoPollutionOnUnrelatedNumbers"
+            r"::test_unrelated_number_is_not_expanded[\u62a5\u9500\u91d1\u989d"
+        ]
+
+    def test_parametrized_node_keeps_its_brackets(self):
+        """⚠️ 参数化 nodeid 的 ``[...]`` 必须完整保留（少一个括号就匹配不上）。"""
+        out = (
+            "FAILED tests\\test_x.py::test_a[2024] - AssertionError: boom"
+        )
+        assert vm._failed_test_names(out) == ["tests/test_x.py::test_a[2024]"]
 
 
 class TestCasesForVerdictWiring:

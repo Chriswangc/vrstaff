@@ -301,8 +301,16 @@ def _failed_test_names(out: str) -> list[str]:
             continue
         m = re.match(r"^FAILED\s+(\S+)", line)
         if m:
-            # ⚠️ Windows 上 pytest 的 nodeid 用 **反斜杠** ⇒ 归一化成 ``/``
-            names.append(m.group(1).replace("\\", "/"))
+            # ⚠️⚠️ **只归一化「路径那一段」** —— 不是整条 nodeid。
+            #   实测踩到（2026-10-24）: pytest 的**参数化** nodeid 里,
+            #   非 ASCII 参数会被转义成 ``\u62a5`` 这种形态 ⇒ 而
+            #   ``replace("\\", "/")`` 会把那些**转义里的反斜杠**也换成正斜杠
+            #   ⇒ nodeid 被**损坏**（``[\u62a5]`` → ``[/u62a5]``）
+            #   ⇒ 拿它当过滤器必然匹配 0 条 ⇒ **门禁静默失效**。
+            # ⇒ 只对 ``::`` **之前**的路径部分做替换, 参数部分**原样保留**。
+            node = m.group(1)
+            path, sep, rest = node.partition("::")
+            names.append(path.replace("\\", "/") + sep + rest)
             continue
         m = re.match(r"^FAIL\s+(\S+\.(?:ts|tsx))\s*>\s*(.+)$", line)
         if m:
@@ -3620,8 +3628,8 @@ def main() -> int:
             #   同一个用例在「映射表」与「命令行 nodeid」里长得不一样
             #   ⇒ 过滤匹配 0 条 ⇒ 门禁静默失效。
             BACKEND_ROOT / "scripts" / "dev" / "verify_e2e_catches_regressions.py",
-            r'^([ \t]+)names\.append\(m\.group\(1\)\.replace\("\\\\", "/"\)\)$',
-            r"\1names.append(m.group(1))",
+            r'^([ \t]+)names\.append\(path\.replace\("\\\\", "/"\) \+ sep \+ rest\)$',
+            r"\1names.append(path + sep + rest)",
             ["tests/test_mutation_failed_cases_guard.py"],
         ),
         (
