@@ -48,7 +48,32 @@ SCRIPT = BACKEND_ROOT / "scripts" / "dev" / "ci_timeout_budget.py"
 CI_YML = BACKEND_ROOT.parent / ".github" / "workflows" / "ci.yml"
 ARTIFACT = budget.MEASUREMENTS
 
-SHARDS = 3
+
+def _shards() -> int:
+    """分片数 —— **现读现用**（不写死）。
+
+    ⭐ 纪律（2026-10-25 批次 7-AI 实测揪出，与本文件头 7-AB 那条**同款**）:
+      写死 3 ⇒ 夹具造 3 片的成本制品 ⇒ 与真 ci.yml 现在的片数**混搭**
+      ⇒ 「`shard_seconds` 写了 3 个值，但 `shards=6`」⇒ 红。
+      ⇒ 那不是「守卫坏了」, 是**反例过期了**（夹具写死了会变的数）
+      ⇒ 而症状极具误导性: 报错看着像「回填工具算错了」, 其实是夹具的锅。
+    """
+    return int(budget.read_budget(CI_YML.read_text(encoding="utf-8"))["shards"])
+
+
+def _fixture_baselines() -> list[float]:
+    """每片的夹具基线秒（按**当前片数**生成 ⇒ 3 片时与历史值完全一致）。"""
+    return [100.0 * (i + 1) for i in range(_shards())]
+
+
+def _fixture_mutations() -> list[float]:
+    """每片的夹具变异秒（按**当前片数**生成 ⇒ 3 片时与历史值完全一致）。"""
+    return [400.0 + 100.0 * i for i in range(_shards())]
+
+
+def _fixture_mutation_total() -> float:
+    """夹具的变异合计（`per_entry_seconds` 的分子 ⇒ **不能写死**）。"""
+    return sum(_fixture_mutations())
 
 
 # ── 工具函数 ────────────────────────────────────────────────────────
@@ -107,9 +132,9 @@ def _run_backfill(
 
 
 def _shard_entry_split() -> list[int]:
-    """问工具要「注册表按 3 片怎么分」——**不写死**（注册表会长大）。"""
+    """问工具要「注册表按当前片数怎么分」——**不写死**（注册表会长大）。"""
     rows = budget.shard_requirements(
-        shards=SHARDS, baseline_seconds=1.0, per_entry_seconds=1.0, safety_factor=8.0
+        shards=_shards(), baseline_seconds=1.0, per_entry_seconds=1.0, safety_factor=8.0
     )
     return [int(r["entries"]) for r in rows]
 
@@ -133,10 +158,10 @@ def _write_timings(path: Path, entries: int, baseline: float, mutation: float) -
 
 
 def _fixture_round(tmp_path: Path) -> tuple[list[Path], float, float, list[float]]:
-    """造一整轮 3 片的夹具。返回 (成本制品列表, 条数, 基线合计, 每片秒数)。"""
+    """造一整轮（当前片数）的夹具。返回 (成本制品列表, 条数, 基线合计, 每片秒数)。"""
     split = _shard_entry_split()
-    baselines = [100.0, 200.0, 300.0]
-    mutations = [400.0, 500.0, 600.0]
+    baselines = _fixture_baselines()
+    mutations = _fixture_mutations()
     paths: list[Path] = []
     for i, (ent, base, mut) in enumerate(
         zip(split, baselines, mutations, strict=True), start=1
@@ -152,7 +177,7 @@ def _fixture_round(tmp_path: Path) -> tuple[list[Path], float, float, list[float
 
 # ── ① 回填会把**基线**写回来 ─────────────────────────────────────────
 def test_backfill_writes_measured_baseline(tmp_path: Path):
-    """`backfill` 必须把「三片实测基线之和」写进预算块。
+    """`backfill` 必须把「各片实测基线之和」写进预算块。
 
     ⭐ 这条守的是那个**真缺陷**: 以前回填不写基线 ⇒ 它永远停在旧值
       ⇒ 退化成「偏低的下界」⇒ 模型偏乐观 ⇒ 过渡态下上限会偏紧。
@@ -193,8 +218,10 @@ def test_backfill_writes_every_number(tmp_path: Path):
 
     assert int(block["entries"]) == entries, f"条数没被写对：{block['entries']} ≠ {entries}"
     assert abs(float(block["baseline_seconds"]) - baseline) < 0.05, "基线没被写对"
-    assert abs(float(block["per_entry_seconds"]) - 1500.0 / entries) < 0.02, "每条秒没被写对"
-    assert len(series) == SHARDS, f"每片实测的条数不对：{len(series)} ≠ {SHARDS}"
+    assert abs(float(block["per_entry_seconds"]) - _fixture_mutation_total() / entries) < 0.02, (
+        "每条秒没被写对"
+    )
+    assert len(series) == _shards(), f"每片实测的条数不对：{len(series)} ≠ {_shards()}"
     for got, want in zip(series, shard_secs, strict=True):
         assert abs(got - want) < 0.05, f"每片实测秒数没被写对：{got} ≠ {want}"
 
@@ -219,7 +246,7 @@ def test_backfill_sets_timeout_to_tool_computed_need(tmp_path: Path):
     need = max(
         row["required_minutes"]
         for row in budget.shard_requirements(
-            shards=SHARDS,
+            shards=_shards(),
             baseline_seconds=float(block["baseline_seconds"]),
             per_entry_seconds=float(block["per_entry_seconds"]),
             safety_factor=float(block["safety_factor"]),

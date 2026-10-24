@@ -1,0 +1,4 @@
+{
+  "_说明": "后端守卫的**用例级**覆盖矩阵（批次 7-AI）。键 = pytest 用例（`Class::func` 或 `func`）, 值 = **冲着它来**的变异标签。本矩阵由**实测**数据生成（`7X-mutation-case-map.snapshot.json`）⇒ 声明与实测同源; 守卫 `test_backend_case_mutation_coverage_guard.py` 会核对它。`_exempt` = 明确承认「没人证明过」且**说明为什么造不出来**的用例。",
+  "_exempt": []
+}

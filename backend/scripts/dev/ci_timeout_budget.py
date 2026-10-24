@@ -702,7 +702,7 @@ def backfill(
 
     print("✅ 预算块已按实测回填")
     print(f"   entries            = {entries}")
-    print(f"   baseline_seconds   = {baseline:.1f}   （三片实测基线之和）")
+    print(f"   baseline_seconds   = {baseline:.1f}   （各片实测基线之和）")
     print(f"   per_entry_seconds  = {per_entry:.2f}  (混合均值 = {measured_total:.1f} / {entries})")
     print(f"   shard_seconds      = {', '.join(f'{s:.1f}' for s in shard_secs)}")
     print(f"   timeout-minutes    = {timeout}   (need={need} + 1)")

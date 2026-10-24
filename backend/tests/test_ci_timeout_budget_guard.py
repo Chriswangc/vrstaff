@@ -87,6 +87,17 @@ def _set_matrix_shards(src: str, items: list[str]) -> str:
 
     ⚠️ 格式统一成 `"i/N"` ⇒ "N" 只出现在**列表内容**里，
     预算守卫会拿它与 `@budget shards` 交叉核对。
+
+    ⭐⭐ **必须替换**已有的 `shard:` 行，不能**再注入一个** `strategy:` 块
+      （2026-10-25 批次 7-AI 实测揪出）:
+      · 注入 ⇒ 变体里出现**两个** `shard:` 行 ⇒ 预算工具做**文本扫描**时
+        读到的是**第一个** ⇒ 报「matrix.shard 有 6 项，但预算块写 shards=3」。
+      · 症状极具误导性: 在 **3 片**时代这条守卫一直是**绿的** ——
+        因为真 ci.yml 恰好也是 3 项 ⇒ 两边**恰好**同值 ⇒ 混搭看不出来。
+      · 改 6 片后暴露 ⇒ 那不是「守卫坏了」，是**夹具的隐性耦合**:
+        夹具的 matrix 来自**真 ci.yml**，而预算块是**自建**的 ⇒ 两个来源。
+      ⇒ 修法: 变体的 matrix 必须**自足** —— 与自建预算块同源，
+        **不依赖**真 ci.yml 现在的分片数。
     """
     m = re.search(r"^([ \t]{2})test-guard-effectiveness:.*?$", src, re.S | re.M)
     assert m, "ci.yml 里找不到 test-guard-effectiveness 这个 job"
@@ -95,14 +106,19 @@ def _set_matrix_shards(src: str, items: list[str]) -> str:
     end = head_end + (nxt.start() if nxt else len(src) - head_end)
     block = src[head_end:end]
     listing = ", ".join(f'"{i}"' for i in items)
-    injected = (
-        "    strategy:\n"
-        "      fail-fast: false\n"
-        "      matrix:\n"
-        f"        shard: [{listing}]\n"
-    )
-    assert "    steps:" in block, "该 job 里没找到 steps ⇒ 格式变了，本条要跟着改"
-    new_block = block.replace("    steps:", injected + "    steps:", 1)
+    # ⭐ 先试**替换**已有的 shard 行（变体里必须**只有一个** shard 行）
+    shard_pat = re.compile(r"^([ \t]*)shard:\s*\[.*\][ \t]*$", re.M)
+    if shard_pat.search(block):
+        new_block = shard_pat.sub(lambda mm: f"{mm.group(1)}shard: [{listing}]", block)
+    else:
+        injected = (
+            "    strategy:\n"
+            "      fail-fast: false\n"
+            "      matrix:\n"
+            f"        shard: [{listing}]\n"
+        )
+        assert "    steps:" in block, "该 job 里没找到 steps ⇒ 格式变了，本条要跟着改"
+        new_block = block.replace("    steps:", injected + "    steps:", 1)
     return src[:head_end] + new_block + src[end:]
 
 
