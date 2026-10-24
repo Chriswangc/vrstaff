@@ -9,6 +9,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 批次 7-AF/7-AG（测试）：前端「用例级覆盖矩阵」补齐 —— 11 个文件 / 98 条用例 ↔ 98 条专属变异（2026-10-24）
+
+**为什么**
+
+- 7-AF 收尾时量到：前端 **16 个测试文件 / 179 条用例**，进「用例级覆盖矩阵」的只有
+  **4 个文件 / 72 条** ⇒ **12 个文件、107 条用例一条专属变异都没有**
+  ⇒ 它们断言的性质**没人证明**
+  （文件级覆盖报告显示「已覆盖」，把用例级的空缺**掩盖**了 —— 与 7-I 同款）。
+
+**改动**
+
+- 变异注册表 **244 → 342**（**98 条新增**，**一条用例 ↔ 一条变异**）：
+  traceRail 22 / traceRunEntry 11 / employeeActivityBar 14 / employeeAvatar 13 /
+  documentPreview 9 / llmCostPanel 9 / thinkingHandoff 5 / employeeStatusChip 5 /
+  taskRunAction 4 / codeBlock 3 / sidebarConversations 3。
+- 覆盖矩阵 `backend/tests/data/frontend_case_coverage.json`：
+  **4 文件/72 条 ⇒ 15 文件/170 条**（用例名从源码**机械读出**，不手抄）。
+- ci.yml 落**过渡态**（注册表 244 → 342 ⇒ 按仓库规矩先**移除** `shard_seconds`
+  ⇒ 上限回落**模型** 192 ⇒ timeout **193**，偏保守方向安全）
+  ⇒ 实跑回来后由仓库内的 `ci_timeout_budget.py backfill` 回填。
+- `AGENTS.md` 新增 **§47**（锚点失配 = 跳过 ≠ 变红 / 复核读法 / 干跑 ≠ 落地）。
+
+**⭐ 核实后的排除：`tests/XMarkdown.test.tsx`（9 条）不进矩阵**
+
+- 它只 import `vitest` / `@testing-library/react` / `@ant-design/x-markdown`
+  ⇒ 依赖图里**没有任何仓库自有产品代码**
+  （仓库也没有自己的 XMarkdown 包装组件：`ChatWindow.tsx` / `DocumentPreview.tsx`
+  都是**直接 import 第三方**）
+  ⇒ 它是**第三方冒烟测试**，不是仓库守卫
+  ⇒ 改仓库产品代码**不可能**让它变红 ⇒ 「冲着它来」的变异**造不出来**。
+- ⇒ 本批范围是 **11 个文件 / 98 条用例**（不是 12 文件 / 107 条）
+  ⇒ 这条结论已写进矩阵 JSON 的说明里（是**核实过的**排除，不是漏做）。
+
+**⭐⭐ 本批撞到的一个「不产生红灯」的失效（已修，写进 §47）**
+
+- 落盘脚本用 `Path.write_text()` ⇒ 在 Windows 上**静默**把整个注册表从 LF 转成 CRLF
+  ⇒ **23 条「自指型」变异**（变异目标就是注册表脚本自己）的锚点用 `^...$`
+  ⇒ 行尾多出的 `\r` 让 `$` 失配 ⇒ **锚点命中 0 次**
+  ⇒ 而**锚点失配是「跳过」不是「变红」** ⇒ 这 23 条变异**静默不执行**
+  ⇒ 门禁看起来正常，**实际上 23 条断言根本没跑**。
+- 修法三件套：写入用 `newline="\n"`（强制 LF，与 `.gitattributes` 的 `eol=lf` 一致）
+  + 写后断言「纯 LF」+ 目标文件锚点写 `\r?$`
+  （⚠️ 本仓另有 **38 个文件的工作副本是 CRLF**）。
+- ⭐ 父单点的复核也栽在同一处：它用 `Path.read_text()`（**默认归一 `\r\n` ⇒ `\n`**）
+  ⇒ 「锚点命中 1 次」是**假绿** ⇒ ⇒ **复核工具的读法必须和被复核对象一致**。
+
+**验证**
+
+- `--check-anchors` ✅ **342 条各命中 1 次**；
+- 覆盖矩阵守卫 ✅ 9 passed；预算/分片守卫 ✅ 26 passed；`ruff check` ✅；
+- 整轮实跑：整轮 **342/342 全红**（3 片），0 仍绿 / 0 改坏 / 0 跳过；点名覆盖度 **340/342 = 99.4%**；预算按实测回填（entries 342 / baseline 800.7s / per_entry 7.69s / timeout **187**）
+
 ### 批次 7-AE（修复）：CI 预算块的**基线**停在 390（7-S 时代）而实测已到 477.2 ⇒ 回填搬进仓库 + 给「过期」装上会红的闸门（2026-10-24）
 
 **为什么（7-AD 顺手记下的那个缺陷）**

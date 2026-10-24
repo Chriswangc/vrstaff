@@ -370,10 +370,11 @@ jobs:
     #         `python -m scripts.dev.probe_mutation_cost_model --measure`
     #       (已在库; 它走**与整轮同一个跑者** ⇒ 测出来的秒数就是变异阶段的真实成本)
     # @budget entries: 342
-    # @budget baseline_seconds: 535.9
-    # @budget per_entry_seconds: 9.58
+    # @budget baseline_seconds: 800.7
+    # @budget per_entry_seconds: 7.69
     # @budget safety_factor: 8
     # @budget shards: 3
+    # @budget shard_seconds: 1174.6, 1151.8, 1113.9
     # ⚠️⚠️ `shard_seconds` **被移除**（2026-10-24 批次 7-AF/7-AG 过渡态 · **100 条**新变异入库）
     #   注册表 244 → **342** ⇒ 上一轮**每片的实测**不再描述当前注册表
     #   ⇒ 按仓库规矩（拿旧测量冒充现状 = 谎报）**先移除该字段**
@@ -445,7 +446,7 @@ jobs:
     #   ⭐ **7-AE 起这一步由仓库内的工具做**（`ci_timeout_budget.py backfill`）⇒ 不再靠手抄。
     #   ⚠️ 7-AB 那轮**没有**动 `baseline_seconds`（仍是 188 条那轮的 390）——
     #     它**偏大** ⇒ 方向保守 ⇒ 不影响安全性; 7-AE 把它改成了实测（并加了新鲜度判据）。
-    timeout-minutes: 193
+    timeout-minutes: 187
     steps:
       - uses: actions/checkout@v4
 
