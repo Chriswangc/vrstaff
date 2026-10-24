@@ -388,4 +388,91 @@ def tmp_db_path() -> str:
     return config.settings.SQLITE_PATH
 
 
+# ============================================================
+# ⭐⭐ 测试期「MCP stdio 子进程记账闸门」（2026-10-24，批次 7-AD）
+# ============================================================
+#
+# 事故形态（7-AB 全量审计实测）:
+#   第五路(扩展源召回) 与 agent 工具注册中心 都靠
+#   `app.api.extensions.list_enabled()` 决定"要不要真跑扩展源"。
+#   而 extensions 表被 `_ensure_extensions_table()` **播种了 4 个 enabled=1 的
+#   内置 demo MCP server** ⇒ 每次检索 / 每次员工节点建工具 ⇒ 逐个真跑
+#   ⇒ 每个拉起一个 **stdio 子进程**。
+#
+#   全量实测: 整个 `backend/tests` 共拉起 **108 次**子进程 ——
+#   其中 **70 次是「意外」**（6 个文件 / 17 条测试）,
+#   38 次是合法的（6 个"就是测 MCP"的文件）。
+#   症状只有"测试变慢" —— 不报错、不告警、测试照样全绿。
+#
+# 处置分两层（**为什么不是"全局 autouse 闸门"** —— 实测打脸过）:
+#
+#   ① **预防（局部）**: 6 个"意外"文件各加一个**模块级** autouse 闸门,
+#      把扩展源清单替身成空（`tests/_hermetic.py::no_extensions`）。
+#      放在**文件里**而不是 conftest 里, 是因为:
+#      - conftest 级 autouse 的补丁活不过 `_reset_app_modules`
+#        （实测: [GATE] 补丁装上了 → [RESET] 清 sys.modules → 补丁随
+#          **旧模块对象**一起被丢弃 ⇒ 闸门形同虚设);
+#      - 文件级 fixture 晚于 conftest 的 `_reset_app_modules` ⇒ 补丁打在
+#        **活着的**模块对象上（实测: `list_enabled()` 返回空）。
+#
+#   ② **检测（全局，fail-closed）**: 会话级在**第三方包**
+#      `mcp.client.stdio.stdio_client` 上装「记账 + 放行」探针,
+#      逐用例裁决: 起了子进程且没豁免 ⇒ **该用例失败**。
+#      打在第三方包上 ⇒ 不在 `_reset_app_modules` 的清理范围 ⇒ 装一次活全程。
+#
+# ⭐ 豁免是**显式动作**（`@pytest.mark.real_mcp`）:
+#   漏写 marker 的测试会**当场红**（fail-closed），而不是"安静地变慢"。
+#   白名单由 tests/test_extension_gate_guard.py 与实际用法对账。
+#
+# ⚠️ 探针的**逻辑**住在 `tests/_mcp_guard.py`（独立模块）——
+#   变异注册表里会有直接改测试文件的变异 ⇒ 探针与被测对象同生共死,
+#   变异一旦顺手删掉它, 变异就变成 no-op（7-X 实测踩过的坑）。
+#   这里只做**接线**。
+try:
+    from tests import _mcp_guard
+except ImportError:  # pragma: no cover —— 极早期 import 失败时不让整个套件挂掉
+    _mcp_guard = None
+
+
+def pytest_configure(config):  # noqa: ARG001
+    """会话开始时装探针。
+
+    ⚠️ 必须在**任何 app 模块被 import 之前**装:
+      `app/retrieval/mcp_client.py` 的三处 `from mcp.client.stdio import
+      stdio_client` 都在**函数体内** ⇒ 调用时才解析 ⇒ 只要装得够早就拦得住。
+    """
+    if _mcp_guard is not None:
+        _mcp_guard.install()
+
+
+def pytest_runtest_setup(item):
+    """开一个新用例的账。
+
+    ⚠️ conftest 的钩子**先于** runner 建 fixture ⇒ 基线早于一切 ⇒
+      setup 阶段就起的子进程也算在这个用例头上。
+    """
+    if _mcp_guard is not None:
+        _mcp_guard.begin(item.nodeid)
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_call(item):
+    """用例跑完后裁决: 起了子进程且没豁免 ⇒ 让这条用例**失败**。
+
+    ⭐ 为什么在**用例阶段**抛（而不是全局统计）:
+      全局统计只能告诉你"这个套件起过 N 次", 不能告诉你**是谁**。
+      抛在用例阶段 ⇒ 报错点直接指到元凶那条用例。
+    """
+    outcome = yield
+    if _mcp_guard is None:
+        return
+    # 测试体本来就失败 ⇒ 不掩盖它的报错
+    if outcome.excinfo is not None:
+        return
+    exempt = item.get_closest_marker(_mcp_guard.EXEMPT_MARKER) is not None
+    msg = _mcp_guard.check(item.nodeid, exempt)
+    if msg:
+        raise AssertionError(msg)
+
+
 _install()

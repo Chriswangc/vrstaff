@@ -9,6 +9,12 @@ import sys
 
 import pytest
 
+# ⭐ 本文件**就是要真起 MCP stdio 子进程** ⇒ 豁免测试期的「MCP 子进程记账闸门」。
+#   判据: 这个文件测的就是 MCP server 本体 / 真实通路 / 工具发现。
+#   ⚠️ 豁免名单由 tests/test_mcp_spawn_guard.py 与实际用法对账 ——
+#   贴个标签就能绕过后门, 所以名单必须是唯一真相源。
+pytestmark = pytest.mark.real_mcp
+
 sys_path = os.path.join(os.path.dirname(__file__), "..", "..")
 if sys_path not in sys.path:
     sys.path.insert(0, sys_path)

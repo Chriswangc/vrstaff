@@ -98,6 +98,7 @@ markers = [
     "e2e: 端到端真实进程测试 (backend/tests_e2e/, 独立 uvicorn 子进程 + 真实 HTTP)",
     "llm: 依赖 LLM 的端到端用例 (真实 key, 或 --offline-llm 走假 LLM)",
     "fullstack: 需要 Docker 里 Milvus/Neo4j 在环的用例 (缺失自动 skip, 只跑本机)",
+    "real_mcp: 本用例/本文件**就是要真起 MCP stdio 子进程**（测 MCP server 本体、真实通路、工具发现）—— 不加这个 marker 就会撞上测试期的「MCP 子进程记账闸门」并当场失败",
 ]
 
 # ============================================================

@@ -3958,6 +3958,73 @@ def main() -> int:
             r"\1pass  # 变异: 探针不再记账",
             ["tests/test_no_external_calls_in_tests_guard.py"],
         ),
+        # ── 批次 7-AD: 测试期「MCP stdio 子进程」闸门 ─────────────────────
+        (
+            "MCP 子进程闸门（局部闸门被摘掉 ⇒ 该文件重新真起子进程）",
+            # 后果: 6 个「意外」文件之一的模块级 autouse 闸门被掏空
+            #   ⇒ 它重新去真跑内置 demo MCP server ⇒ 每个拉起一个 stdio 子进程
+            #   ⇒ 2026-10-24 全量实测: 整个 backend/tests 共 108 次子进程,
+            #     其中 **70 次是「意外」**（就来自这 6 个文件）。
+            #   ⇒ 症状只有「这个文件变慢了」—— 不报错、不告警、测试照样全绿。
+            #   ⭐ 这条变异打红**两处**: ① 该文件自己的用例被全局检测判违规;
+            #     ② 静态断言（守卫文件）发现"局部闸门不见了"。
+            BACKEND_ROOT / "tests" / "test_graph_rag.py",
+            r"^([ \t]+)with no_extensions\(\):\r?\n([ \t]+)yield$",
+            r"\1yield  # 变异: 局部闸门被摘掉",
+            ["tests/test_graph_rag.py", "tests/test_extension_gate_guard.py"],
+        ),
+        (
+            "MCP 子进程闸门（全局探针不再记账）",
+            # 后果: 探针还在接缝上, 但**不记账** ⇒ 违规的用例永远不会被判红
+            #   ⇒ 闸门退化成"装了但不生效"—— 而症状与"没装"完全一样。
+            #   ⭐ 只打红守恒律那一条（裁决那条把计数打了桩 ⇒ 不连坐）。
+            BACKEND_ROOT / "tests" / "_mcp_guard.py",
+            r"^([ \t]+)_CALLS\.append\(\{\"params\": repr\(params\)\[:200\], \"where\": where\}\)$",
+            r"\1return  # 变异: 探针不再记账",
+            ["tests/test_mcp_spawn_guard.py"],
+        ),
+        (
+            "MCP 子进程闸门（裁决把豁免判反）",
+            # 后果: `if exempt:` 变成 `if not exempt:` ⇒ 豁免的用例被判违规
+            #   (6 个「就是测 MCP」的文件全红), 不豁免的反而放行
+            #   ⇒ 闸门正好反着来。
+            BACKEND_ROOT / "tests" / "_mcp_guard.py",
+            r"^([ \t]+)if exempt:$",
+            r"\1if not exempt:",
+            ["tests/test_mcp_spawn_guard.py"],
+        ),
+        (
+            "MCP 子进程闸门（豁免 marker 的登记被改名）",
+            # 后果: pyproject 的 markers 里登记的名字不再是 real_mcp
+            #   ⇒ 本仓库开了 --strict-markers ⇒ 任何带这个 marker 的文件
+            #     **直接报错**(unknown mark) ⇒ 报错点离根因(登记漏了/改名了)很远。
+            #   ⇒ 豁免口等于不存在 ⇒ 要真 MCP 的测试只能把闸门整个拆掉。
+            # ⚠️⚠️ 仓库根的文件必须写 `BACKEND_ROOT.parent / ...` ——
+            #   **不能**新造一个 `REPO_ROOT` 常量: 清单会被**两个**求值器消费,
+            #   而 `ci_timeout_budget.registry_entry_list()` 的命名空间**只有**
+            #   `BACKEND_ROOT` 与 `Path` ⇒ 新常量在那边是 NameError
+            #   ⇒ 症状: 前端覆盖矩阵守卫整片红, 而 `--check-anchors` **照样全绿**
+            #   (它走的是本脚本自己的命名空间) ⇒ 锚点检查通过 ≠ 清单可被消费。
+            BACKEND_ROOT.parent / "pyproject.toml",
+            r"^([ \t]+)\"real_mcp:",
+            # ⚠️⚠️ 替换串里要含双引号 ⇒ 必须用**单引号**包裹的 raw 字符串。
+            #   用 r"\1\"real_mcp_OFF:" 的话, raw 串里的 \" 会留下一个**反斜杠**
+            #   ⇒ 落盘成 `    \"real_mcp_OFF: ...` ⇒ **非法 TOML** ⇒ pytest 根本没启动
+            #   ⇒ 那条变异被判成"未真正执行测试"而**跳过**（不是变红）
+            #   ⇒ 看着像"验过了", 其实什么都没验（假阴性）。
+            r'\1"real_mcp_OFF:',
+            ["tests/test_mcp_spawn_guard.py"],
+        ),
+        (
+            "MCP 子进程闸门（豁免白名单被悄悄扩大）",
+            # 后果: 白名单多了一个文件 ⇒ 那个文件可以贴 marker 绕过闸门
+            #   ⇒ 它会重新去拉 MCP stdio 子进程, 而症状仍然只是"它变慢了"。
+            #   ⇒ 闸门成了"给新文件贴个标签就能绕过去"的后门。
+            BACKEND_ROOT / "tests" / "test_extension_gate_guard.py",
+            r"^([ \t]+)\"test_extension_status_truth\.py\",$",
+            '\\1"test_extension_status_truth.py",\n    "test_graph_rag.py",',
+            ["tests/test_extension_gate_guard.py"],
+        ),
     ]
 
     # ── 只校验清单本身(不跑任何测试): --check-anchors ──────────────
