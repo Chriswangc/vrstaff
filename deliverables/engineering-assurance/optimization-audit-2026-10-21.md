@@ -5272,3 +5272,185 @@ $ git branch -a
   那部分条数很少，暂不影响成本账。
 - ⚠️ 本地 `dev` 比 `origin/dev` **领先 200+ 个提交** ⇒ 一次推送会触发整轮 CI
   ⇒ 推送与否是**用户决定**（本方不擅自推）。
+
+### 31. 批次 7-X（阶段一）：「这条变异打红了哪几条用例」—— **测出来**，而不是人写映射表（2026-10-24）
+
+> ⚠️ **本阶段只做观测**：不改跑法、不改判定口径、不改产品行为。
+> 真正的「只跑目标用例」（省机时的大头）在**阶段二**，需要**用户拍板**（见 §31.6）。
+
+#### 31.1 为什么先做这一步（而不是直接改跑法）
+
+- 7-W 实测证明：「只跑目标用例」是唯一的大杠杆（后端实测省 **95%**，见 §30.4）。
+- 但它需要一张 `mutation → 用例` 的映射表。而**人写的映射表会静默过期**：
+
+  | 人写的那张会怎么坏 | 症状 |
+  |---|---|
+  | 用例被改名 ⇒ 映射指空 | 过滤匹配到 **0** 条 |
+  | 「没跑到测试」与「跑完了没红」返回码**长得一样** | ⇒ **门禁静默失效** |
+
+- ⇒ 映射表必须**从完整输出里抽**（实测），不是人写。
+- ⇒ 本阶段就只做这一件事：**让制品自己记下「每条变异打红了哪几条用例」**。
+
+#### 31.2 ⭐⭐ 实测踩出来的四个坑 —— **手写夹具全错**
+
+⚠️ 本批先按「想当然」写了解析器与守卫，**守卫全绿**，然后**真跑一遍**抓原始字节 ⇒ 四个地方全错：
+
+| 跑者 | 手写夹具（想当然） | **实测原文** | 不改会怎样 |
+|---|---|---|---|
+| vitest | `FAIL  tests/x.test.tsx > suite > case` | `\x1b[31m\x1b[1m\x1b[7m FAIL \x1b[27m…`（**带 ANSI 颜色码**） | 行首是 ESC 而不是 `FAIL` ⇒ 正则**永远**匹配不上 ⇒ 抽取器**静默失明** |
+| pytest | `FAILED tests/x.py::test_a - …` | `FAILED tests\x.py::test_a - …`（**Windows 反斜杠**） | 映射表里的用例名与命令行 nodeid **长得不一样** ⇒ 过滤匹配 0 条 |
+| vitest | （完全没想到） | 输出里还有一堆**含 "fail" 字样但**不是**失败用例**的行 | 映射表里多出一堆**根本不存在的用例名** |
+| pytest 参数化 | （完全没想到） | 非 ASCII 参数被转义成 `\uXXXX` 形态 | 归一化路径时把**转义里的反斜杠**也换成 `/` ⇒ nodeid **损坏** ⇒ 过滤匹配 0 条 |
+
+- ⇒ **纪律**：守卫的夹具必须是**真跑一遍抓回来的原始行**（带 ANSI、带反斜杠、带噪声、带转义），
+  **不是**手写的理想形态。
+- ⇒ 否则症状（一切正常）与真相（抽取器失明）**完全一样** ——
+  正则写对了、守卫全绿、真实输出一行都抽不到。
+- ⇒ **纪律**：**归一化只能动该动的那一段** ——
+  路径归一化**只准改 `::` 之前**的路径部分；参数部分**原样保留**
+  （否则改的不是路径，是**数据**）。
+
+⚠️ 第四个坑是**第一轮整轮跑完后**才暴露的：我去**检查映射表里用例名的可用性**，
+看见 `test_unrelated_number_is_not_expanded[/u62a5/u9500…]` ⇒ **`\uXXXX` 的反斜杠变成了正斜杠**
+⇒ nodeid 被**损坏** ⇒ 拿它当过滤器必然匹配 0 条。
+⇒ ⭐ **教训**：「归一化」这类操作最容易**连坐** ⇒ 必须问「我要改的到底是**哪一段**」。
+
+⚠️ 另有一处**隐患**（不是 bug，是设计味道）：本批新造的 `_ANSI_RE` 与文件里**早已存在**的
+同名常量**后定义覆盖先定义** ⇒ 行为取决于它们在文件里的**先后顺序**
+⇒ 已收敛成复用既有的 `_strip_ansi`（**同一件事只能有一个出处**）。
+
+#### 31.3 做法：抽取器 + 接线 + 制品 + 日志行
+
+| 件 | 是什么 | 为什么要**抽成纯函数** |
+|---|---|---|
+| `_failed_test_names(out)` | 从**完整**输出里抽失败用例名 | 守卫能**直接断言**它，不用跑整轮变异 |
+| `_cases_for_verdict(verdict, out)` | 「**什么时候**该点名」：只有「红」才点 | 绿/坏/没跑成**都不该**点名 —— 点名了等于替没红的守卫背书 |
+| `_render_coverage(t)` | 渲染「变红 N 条(其中点名用例 M 条)」 | 失明时 M<N ⇒ 差异**当场**出现在 CI 日志里 |
+
+- 成本制品（`--timings-out`）：每条记录多一个 `cases` 字段；
+  `totals` 多 `red_entries` / `red_entries_with_cases`；**schema 1 → 2**。
+- ⭐ **fail-closed 的形态不是「禁止出现」，而是「出现时必须被看见」**：
+  「red 却没点名用例」**不禁止**，但必须**暴露在 `totals.red_entries_with_cases` 里**
+  ⇒ 否则抽取器失明了也没人知道。
+
+#### 31.4 守卫与变异
+
+- 新守卫 `backend/tests/test_mutation_failed_cases_guard.py`（**29** 条）：
+  ① 解析（9 条：两种跑者的格式 / **只认行首标记词** / 空输出返回空 / **实测夹具**）
+  ② 接线（5 条：红才点名、绿/坏/没跑成不点名）
+  ③ 记录形状（4 条：记录带 `cases` / **记录 → 制品的形状契约** / 记录**拷贝**入参）
+  ④ 制品（5 条：`cases` 字段在 / 覆盖度可推导 / **失明必须暴露** / 绿不该有点名）
+  ⑤ 日志行（4 条：两个数都印 / 失明看得见 / **绝不含「跳过」二字**）
+- 注册表 **216 → 222**（新增 **6** 条**专属变异**，
+  全部变异抽取器自身 ⇒ 与已有 12 条同类先例一致（变异脚本自身被变异共 18 条））：
+  ① 不剥 ANSI ② 不归一化路径 ③ 绿/坏也点名 ④ 制品不落 `cases`
+  ⑤ 覆盖度不看 `cases` ⑥ 日志不印覆盖度
+- ⚠️ 新增变异**全部**只改**判据那一行** ⇒ 文件仍能编译
+  ⇒ 是「守卫红了」而不是「文件坏了」（后者会被判成 `broken` ⇒ 那条变异**不算数**）。
+
+#### 31.4.1 ⭐⭐ 实测抓到一条**打偏的变异**（它「仍绿」，而真因不是守卫坏了）
+
+- 首轮实跑（片 1）报出：**6 条新变异里 1 条仍绿** ⇒ 它**打偏了**。
+- ⭐ 真因：那条变异改的是**循环里**的记录字典（`"cases"` → `"cases_dropped"`），
+  而守卫只测了制品构建器（拿**合成**记录喂它）
+  ⇒ 守卫**一条断言都没碰到** ⇒ 那条变异**等于什么都没改** ⇒ **什么都没证明**。
+- ⇒ 症状（「守卫坏了」）与真相（「变异打偏了」）**长得一样**。
+- ⇒ **修法**：把被守护的构造**本身**也抽成纯函数（`_entry_record`）
+  ⇒ 守卫能直接断言「记录带 `cases`」+「记录 → 制品的**形状契约**」
+  ⇒ 那条变异终于有东西可打。
+- ⇒ 顺带暴露并堵上了一个**真实缺口**：循环里造的那条记录**此前没人守**。
+- ⇒ **纪律**（已写进 AGENTS §40 ⑤）：写专属变异时先问
+  「**我改的东西，有守卫在断言吗**」。
+- ⭐ 修完复跑：这 6 条**全部变红** ✅
+
+#### 31.5 实跑结果（2026-10-24，隔离副本 · 提交态 `279debc`）
+
+**三片变异验证**（`--shard=i/3`，轮转划分）
+
+| 片 | 条目 | 基线(秒) | 变异(秒) | 合计(秒) | 每条(秒) | 实测需要(分钟) | 变红 | 仍绿 | 改坏 | 跳过 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1/3 | 74 | 331.9 | 896.9 | 1228.8 | 12.12 | 164 | 74 | 0 | 0 | 0 |
+| 2/3 | 74 | 248.2 | 781.8 | 1030.0 | 10.56 | 138 | 74 | 0 | 0 | 0 |
+| 3/3 | 74 | 306.5 | 892.4 | 1198.9 | 12.06 | 160 | 74 | 0 | 0 | 0 |
+
+- **合计 222 条**：**222 条变红 / 0 条仍绿 / 0 条改坏 / 0 条跳过**
+- ⭐⭐ **抽取器覆盖度 = 222 / 222 = 100.0%** ⇒ **零失明**
+  ⇒ 「每条变异打红了哪几条用例」这件事**第一次被实测出来**。
+
+**mutation → 用例 映射（实测）**
+
+- 被点名的用例实例 **424** 次 / **不同用例 363** 个 / 涉及 **82** 个文件
+- 每条变异平均点名 **1.91** 条
+- 示例（摘自制品）：
+
+- **Milvus flush 守卫（删掉产品里的 flush 调用）**
+  - `tests/test_milvus_flush_guard.py::TestAddDocumentsFlush::test_insert_is_followed_by_flush`
+  - `tests/test_milvus_flush_guard.py::TestAddDocumentsFlush::test_flush_failure_propagates`
+  - `tests/test_milvus_flush_guard.py::TestAddDocumentsFlush::test_flush_also_called_without_metadata`
+- **假 LLM 守卫（改成一个不存在的工具名）**
+  - `tests/test_fake_llm_scripts.py::TestFakeLLMScripts::test_every_script_tool_name_exists`
+  - `tests/test_fake_llm_scripts.py::TestFakeLLMScripts::test_action_scripts_use_namespaced_names`
+  - `tests/test_fake_llm_scripts.py::TestFakeLLMScripts::test_repeated_call_is_answered_with_text_to_terminate_loop`
+  - `tests/test_fake_llm_scripts.py::TestFakeLLMScripts::test_approval_loop_action_is_scripted`
+- **query 补全门控（去掉上下文判断 = 回到数字污染的 bug）**
+  - `tests/test_query_normalize_gating.py::TestNoPollutionOnUnrelatedNumbers::test_unrelated_number_is_not_expanded[\u62a5\u9500\u91d1\u989d`
+  - `tests/test_query_normalize_gating.py::TestNoPollutionOnUnrelatedNumbers::test_unrelated_number_is_not_expanded[2024`
+  - `tests/test_query_normalize_gating.py::TestNoPollutionOnUnrelatedNumbers::test_unrelated_number_is_not_expanded[\u9650\u989d\u662f`
+  - `tests/test_query_normalize_gating.py::TestNoPollutionOnUnrelatedNumbers::test_unrelated_number_is_not_expanded[\u7248\u672c`
+  - `tests/test_query_normalize_gating.py::TestNoPollutionOnUnrelatedNumbers::test_regression_amount_case_exactly`
+  - `tests/test_query_normalize_gating.py::TestGatingIsActuallyWired::test_guard_would_fail_without_gating`
+- **user_roles DDL 单一真相源（把 NOT NULL 去掉 = 回到弱约束副本）**
+  - `tests/test_ddl_single_source_guard.py::TestSchemaIsSingleSource::test_schema_is_declared_not_null`
+  - `tests/test_ddl_single_source_guard.py::TestActualSchemaOnDisk::test_ensure_creates_not_null_columns`
+  - `tests/test_ddl_single_source_guard.py::TestActualSchemaOnDisk::test_idempotent_second_call`
+  - `tests/test_ddl_single_source_guard.py::TestActualSchemaOnDisk::test_reuses_caller_connection`
+  - `tests/test_ddl_single_source_guard.py::TestActualSchemaOnDisk::test_null_role_id_rejected`
+  - `tests/test_ddl_single_source_guard.py::TestGuardCanGoRed::test_missing_not_null_really_allows_null`
+- **chat_invoke 不落 span（计量出口自废 = 覆盖率归零）**
+  - `tests/observability/test_llm_span_coverage_guard.py::test_graph_node_llm_call_writes_exactly_one_llm_span`
+  - `tests/observability/test_llm_span_coverage_guard.py::test_chat_invoke_and_callback_do_not_double_count`
+  - `tests/observability/test_llm_span_coverage_guard.py::test_three_calls_write_three_spans`
+
+**逐条耗时（成本制品合并）**
+
+- 已测 **222** 条 / 合计 **2565.5** 秒 / 每条 **11.56** 秒
+- ⭐ 与 7-W 那轮（216 条 / 2172.7 秒 / 每条 10.06 秒）对比 ⇒ 见 §31.6 的抖动说明
+
+**预算回填**
+
+| 预算项 | 过渡态 | **回填后** |
+|---|---|---|
+| `entries` | 222 | **222** |
+| `per_entry_seconds` | 10.06（旧口径） | **11.56** |
+| `shard_seconds` | *（已移除）* | **1228.8, 1030.0, 1198.9** |
+| `timeout-minutes` | 170 | **165** |
+
+⇒ 每片 need = max(模型, 实测)（预算工具的口径）⇒ 最慢那片 **164** 分钟
+⇒ timeout **165**（**上限是 deadline，不是目标**）
+
+#### 31.6 遗留与下一批（7-X 阶段二：**需要用户拍板**）
+
+- ⚠️⚠️ **阶段二才是真正省钱的那一步**（默认改成「只跑目标用例」），
+  而它有一笔**实质性的代价**（§30.4 已列）：CI 轮**不再验证「同文件里其余用例保持绿」**
+  ⇒ 7-V 的**严口径降级成宽口径**。
+- ⇒ 阶段二的**前置**（缺一不可）：
+  1. **映射表必须入库**（本批已把它**测出来**，但它现在是**证据**，不是**配置**），
+     且**必须有新鲜度守卫** ⇒ 否则它会退化成 §31.1 说的「人写的映射表」，
+     重新踩回静默过期那条路；
+  2. **0 条匹配必须 fail-closed**（点名跳过，绝不静默当绿）；
+  3. **保留一条「全量」通道**（抽样 / 定期复核）⇒ 否则「其余用例保持绿」这条性质
+     **再也没人验证**。
+- ⭐ **两种过滤形态不一样**（阶段二必须分开处理，**别拿同一条正则**）：
+  - pytest：`tests/x.py::TestC::test_a[param]` ⇒ 过滤形态 = **整条 nodeid**
+    （pytest 接受 `::` 与 `[...]`；⚠️ 参数里的**转义 unicode 必须原样带上**）。
+  - vitest：`tests/x.test.tsx > suite > case` ⇒ `-t` 匹配的是
+    **`suite > case`**（**不含文件路径**）⇒ 过滤形态 = **去掉第一段**。
+    ⇒ ⭐ 这就是为什么「路径归一化只动路径那一段」很重要 ——
+    统一成 `/` 之后，两边都能按「文件」分组，但**过滤形态仍然不同**。
+- ⚠️ **实测抖动**：本批（222 条）与 7-W 那轮（216 条）的**每条秒数**与**片级秒数**
+  都有**几个百分点**的差异 ⇒ 单次实跑当实测值，误差不可忽略
+  ⇒ 「提交态复跑 + 条数完全一致」是最低要求，数字本身仍有抖动
+  （§30.5 已记 2.6% / 16% 两次实测的抖动差）。
+- ⚠️ `safety_factor: 8` **仍是猜测** ⇒ 第一次真跑 CI 后，
+  从 CI 日志里那行「⏱ 成本制品: … 变红 N 条(其中点名用例 M 条) … 每条 Y 秒」读出真实比值
+  ⇒ 把猜测换成实测。
