@@ -132,6 +132,29 @@ def _real_budget() -> dict[str, float]:
     return budget.read_budget(CI_YML.read_text(encoding="utf-8"))
 
 
+def _aligned_shard_seconds(src: str, shards: int) -> list[float]:
+    """把 `shard_seconds` 序列**对齐到**给定的片数（每片一个值）。
+
+    ⭐⭐ 为什么必须有这一步（2026-10-25 批次 7-AI 实测，本批 §39.9 的**同款病**）:
+      `@budget shard_seconds` 是**每片一个值**的序列 ⇒ 它的**个数**必须等于 `shards`
+      ⇒ 否则 `check()` 会先报「shard_seconds 写了 N 个值，但 shards=M」
+      ⇒ 变体**因别的原因红** ⇒
+        · 守「上限不足 ⇒ 必须红」的那条会**假绿**（红的原因不是它要守的性质）；
+        · 守「上限足够 ⇒ 必须绿」的那条会**直接红** ⇒ 整轮 g1 挂掉。
+      ⇒ 规模参数一变（3 片 → 6 片）这病就发作 ⇒ 与「夹具写死了会变的数」同源，
+        但形状更隐蔽：**不是写死了片数，而是继承了与片数不匹配的序列长度**。
+
+    ⚠️ 取值策略：多出来的截断，不够的**用最后一个补齐** ⇒ 长度恒等于 `shards`。
+    """
+    series = budget.read_budget_series(src, "shard_seconds")
+    if not series:
+        return []
+    vals = list(series[:shards])
+    while len(vals) < shards:
+        vals.append(series[-1])
+    return vals
+
+
 def _with_shard_mode(src: str, shards: int) -> str:
     """给 ci.yml 变体加上分片模式（`@budget shards` + `strategy.matrix.shard`）。
 
@@ -146,6 +169,10 @@ def _with_shard_mode(src: str, shards: int) -> str:
         cleaned,
     )
     assert f"# @budget shards: {shards}" in variant, "预算块里插不进 shards ⇒ 格式变了，本条要跟着改"
+    # ⭐⭐ shard_seconds 的**个数**必须跟着片数走（否则变体「因别的原因红」）
+    vals = _aligned_shard_seconds(variant, shards)
+    if vals:
+        variant = _set_shard_seconds(variant, vals)
     return _set_matrix_shards(variant, [f"{i}/{shards}" for i in range(shards)])
 
 
@@ -172,11 +199,6 @@ def _set_shard_seconds(src: str, values: list[float]) -> str:
     text = "".join(out)
     assert "@budget shard_seconds:" in text, "预算块里找不到 shards 行 ⇒ 格式变了，本条要跟着改"
     return text
-
-
-def _real_shard_seconds() -> list[float]:
-    """从**真** ci.yml 读出每片的实测秒数（不写死）。"""
-    return budget.read_budget_series(CI_YML.read_text(encoding="utf-8"), "shard_seconds")
 
 
 # ── ① 真 ci.yml 必须绿 ────────────────────────────────────────────────
@@ -245,10 +267,9 @@ def test_shard_mode_requires_the_slowest_shard(tmp_path: Path):
             baseline_seconds=b["baseline_seconds"],
             per_entry_seconds=b["per_entry_seconds"],
             safety_factor=b["safety_factor"],
-            # ⚠️ **带上真 ci.yml 里的实测秒数** —— 变体是从真 ci.yml 派生的
-            #   ⇒ 变体里本来就带着这些值 ⇒ 期望值必须按**同一套**输入算,
-            #   否则"变体继承了实测值、期望值只按模型算" ⇒ 期望与现实脱节。
-            shard_seconds=_real_shard_seconds(),
+            # ⚠️ 期望必须用**变体里那份**对齐后的实测秒数（同一套输入）
+            #   ⇒ 变体与期望同源 ⇒ 变体「因别的原因红」时这里不会误判成「上限不足」
+            shard_seconds=_aligned_shard_seconds(src, shards) or None,
         )
     )
     variant_ok = _set_job_timeout(_with_shard_mode(src, shards), need)
@@ -269,10 +290,8 @@ def test_shard_mode_green_when_enough(tmp_path: Path):
             baseline_seconds=b["baseline_seconds"],
             per_entry_seconds=b["per_entry_seconds"],
             safety_factor=b["safety_factor"],
-            # ⚠️ **带上真 ci.yml 里的实测秒数** —— 变体是从真 ci.yml 派生的
-            #   ⇒ 变体里本来就带着这些值 ⇒ 期望值必须按**同一套**输入算,
-            #   否则"变体继承了实测值、期望值只按模型算" ⇒ 期望与现实脱节。
-            shard_seconds=_real_shard_seconds(),
+            # ⚠️ 同上：与变体**同源**（变体里是「对齐到片数」的那份）
+            shard_seconds=_aligned_shard_seconds(src, shards) or None,
         )
     )
     variant = _set_job_timeout(variant, need)
@@ -299,10 +318,11 @@ def test_measured_shard_seconds_are_used(tmp_path: Path):
             baseline_seconds=b["baseline_seconds"],
             per_entry_seconds=b["per_entry_seconds"],
             safety_factor=b["safety_factor"],
-            # ⚠️ **带上真 ci.yml 里的实测秒数** —— 变体是从真 ci.yml 派生的
-            #   ⇒ 变体里本来就带着这些值 ⇒ 期望值必须按**同一套**输入算,
-            #   否则"变体继承了实测值、期望值只按模型算" ⇒ 期望与现实脱节。
-            shard_seconds=_real_shard_seconds(),
+            # ⚠️ 这里要的是**纯模型**需求（不含任何实测秒数）：
+            #   变体里的 shard_seconds 被**覆盖**成 999999 ⇒ 变体需求被抬到天上
+            #   ⇒ 只给「够模型」的 timeout ⇒ 必须红
+            #   ⇒ 若这里误带上真实测值 ⇒ 期望被抬高 ⇒ 变体反而够用 ⇒ 测试假失败。
+            shard_seconds=None,
         )
     )
     variant = _set_shard_seconds(_with_shard_mode(src, shards), [999999.0] * shards)
@@ -312,12 +332,24 @@ def test_measured_shard_seconds_are_used(tmp_path: Path):
 
 
 def test_measured_shard_seconds_count_must_match_shards(tmp_path: Path):
-    """实测基线的**条数**与片数不符 ⇒ 必须红（不能静默回落模型）。"""
+    """实测基线的**条数**与片数不符 ⇒ 必须红（不能静默回落模型）。
+
+    ⭐⭐⭐ 必须断言**红的原因**，不能只判 `rc == 1`（2026-10-25 批次 7-AI 实测抓到）：
+      变体的 `timeout` 取的是**真 ci.yml** 的值，而变体的 need 是按 **3 片**算的
+      ⇒ 变体**本来就会**因「上限不够」而红
+      ⇒ 只判 `rc == 1` ⇒ 就算「条数与片数不符不再报错」那个判据被撤走了，它**照样红**
+      ⇒ 断言照样通过 ⇒ 那个性质**根本没被守住**，而**没有任何东西会红**
+      ⇒ （实跑症状：那条专属变异 verdict=green —— 整轮 699 条里唯一一条「无效变异」）
+      ⇒ 所以这里必须断言 check 的输出里**确实有**「条数与片数不符」那条问题。
+    """
     src = CI_YML.read_text(encoding="utf-8")
     shards = 3
     variant = _set_shard_seconds(_with_shard_mode(src, shards), [100.0, 200.0])  # 少一个
     rc, out = _run_check(_write_variant(tmp_path, "shard_count.yml", variant))
     assert rc == 1, f"实测分片基线条数与片数不符竟然放行了（rc={rc}）:\n{out}"
+    assert "shard_seconds 写了 2 个值，但 shards=3" in out, (
+        "红的原因不是「条数与片数不符」⇒ 本条**没在守**它该守的性质:\n" + out
+    )
 
 
 # ── ⑥ 判据本身：条数必须来自 AST，而不是注释 ──────────────────────────
