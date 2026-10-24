@@ -3489,7 +3489,840 @@ def main() -> int:
             "  const toggleImmersive = useCallback(() => setImmersive(true), [])",
             ["tests/officeFullscreen.test.tsx"],
         ),
-        # ── 降级摘要的「用例级覆盖」(2026-10-24, 批次 7-U) ──────────────
+                # ── 批次 7-AG: 追踪轨道/追踪条目 的用例级覆盖(worker w1) ──────────────
+        (
+            "追踪轨道守卫（节点之间的连线数不对：把 i > 0 改成 i > 1 ⇒ 3 个节点只剩 1 条连线）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "TraceRail.tsx",
+            r"^([ \t]+)\{i > 0 && \(",
+            r"\1{i > 1 && (",
+            ["tests/traceRail.test.tsx"],
+        ),
+        (
+            "追踪轨道守卫（已完成节点不再实心：把 rail-dot-done 改成 rail-dot ⇒ 做完的节点看起来像没走到）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "TraceRail.tsx",
+            r"^([ \t]+): status === 'done' \? 'var\(--rail-dot-done\)'",
+            r"\1: status === 'done' ? 'var(--rail-dot)'",
+            ["tests/traceRail.test.tsx"],
+        ),
+        (
+            "追踪轨道守卫（轨道上不写角色名了：把 role.name 换成 role.badge ⇒ 只剩一个「知」字）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "TraceRail.tsx",
+            r"^([ \t]+)\{role\.name\}",
+            r"\1{role.badge}",
+            ["tests/traceRail.test.tsx"],
+        ),
+        (
+            "追踪轨道守卫（general 意图也显示意图标签：把「有文案才渲染」改成「总是渲染」）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "TraceRail.tsx",
+            r"^([ \t]+)\{intentLabelText && \(",
+            r"\1{true && (",
+            ["tests/traceRail.test.tsx"],
+        ),
+        (
+            "追踪轨道守卫（完成态一挂载就展开：把展开态初值从 isStreaming 改成 true）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "TraceRail.tsx",
+            r"^([ \t]+)const \[expanded, setExpanded\] = useState\(isStreaming\)",
+            r"\1const [expanded, setExpanded] = useState(true)",
+            ["tests/traceRail.test.tsx"],
+        ),
+        (
+            "追踪轨道守卫（流式态挂载不展开了：把展开态初值从 isStreaming 改成 false）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "TraceRail.tsx",
+            r"^([ \t]+)const \[expanded, setExpanded\] = useState\(isStreaming\)",
+            r"\1const [expanded, setExpanded] = useState(false)",
+            ["tests/traceRail.test.tsx"],
+        ),
+        (
+            "追踪轨道守卫（点轨道不展开了：把 onClick 换成空函数 ⇒ 轨道变成假按钮）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "TraceRail.tsx",
+            r"^([ \t]+)onClick=\{toggle\}",
+            r"\1onClick={() => undefined}",
+            ["tests/traceRail.test.tsx"],
+        ),
+        (
+            "追踪轨道守卫（收起后点不开也收不回：把展开态的取反改成恒为 true）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "TraceRail.tsx",
+            r"^([ \t]+)setExpanded\(\(v\) => !v\)",
+            r"\1setExpanded(true)",
+            ["tests/traceRail.test.tsx"],
+        ),
+        (
+            "追踪轨道守卫（完成时反而被自动展开：把跃迁分支的 isStreaming 判断反了）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "TraceRail.tsx",
+            r"^([ \t]+)if \(isStreaming\) \{$",
+            r"\1if (!isStreaming) {",
+            ["tests/traceRail.test.tsx"],
+        ),
+        (
+            "追踪轨道守卫（下一轮流式不再自动展开：把 setExpanded(true) 改成 setExpanded(当前值)）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "TraceRail.tsx",
+            r"^([ \t]+)setExpanded\(true\)",
+            r"\1setExpanded(expanded)",
+            ["tests/traceRail.test.tsx"],
+        ),
+        (
+            "追踪轨道守卫（手动展开后立刻被收回：把展开态的取反改成恒为 false）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "TraceRail.tsx",
+            r"^([ \t]+)setExpanded\(\(v\) => !v\)",
+            r"\1setExpanded(false)",
+            ["tests/traceRail.test.tsx"],
+        ),
+        (
+            "追踪轨道守卫（有来源也不画分隔细线：把「来源数 > 0」改成恒假 ⇒ 步骤与来源粘在一起）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "TraceRail.tsx",
+            r"^([ \t]+)\{sources\.length > 0 && \(",
+            r"\1{false && (",
+            ["tests/traceRail.test.tsx"],
+        ),
+        (
+            "追踪轨道守卫（没来源也画分隔细线：把细线挪到展开区之外且无条件渲染 ⇒ 为不存在的东西留位置）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "TraceRail.tsx",
+            '\\{sources\\.length > 0 && \\(\\r?\\n        <div className="rail-divider" role="separator" data-testid="rail-divider" />\\r?\\n      \\)\\}\\r?\\n        </div>\\r?\\n      \\)\\}',
+            '        </div>\n      )}\n      {true && (\n        <div className="rail-divider" role="separator" data-testid="rail-divider" />\n      )}',
+            ["tests/traceRail.test.tsx"],
+        ),
+        (
+            "追踪轨道守卫（当前节点不再高亮：把 isCurrent 判断改成恒假）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "TraceRail.tsx",
+            r"^([ \t]+)isCurrent: s\.step === currentStepKey,",
+            r"\1isCurrent: false,",
+            ["tests/traceRail.test.tsx"],
+        ),
+        (
+            "追踪轨道守卫（占位节点不再标记为 current：把 isCurrent 改成 false）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "TraceRail.tsx",
+            r"^([ \t]+): \[\{ key: '__pending__', status: 'running', isCurrent: true \}\]",
+            r"\1: [{ key: '__pending__', status: 'running', isCurrent: false }]",
+            ["tests/traceRail.test.tsx"],
+        ),
+        (
+            "追踪轨道守卫（流式期间也显示耗时：把「非流式才显示」的条件去掉）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "TraceRail.tsx",
+            r"^([ \t]+)\{elapsedMs !== null && !isStreaming && \(",
+            r"\1{elapsedMs !== null && (",
+            ["tests/traceRail.test.tsx"],
+        ),
+        (
+            "追踪轨道守卫（耗时不再带 ~ 前缀：把估算值显示成精确测量）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "TraceRail.tsx",
+            r"^([ \t]+)if \(ms < 1000\) return `~\$\{Math\.max\(1, Math\.round\(ms\)\)\}ms`",
+            r"\1if (ms < 1000) return `${Math.max(1, Math.round(ms))}ms`",
+            ["tests/traceRail.test.tsx"],
+        ),
+        (
+            "追踪轨道守卫（空轨道也渲染一个空壳：把「不渲染」改成渲染一个空 div）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "TraceRail.tsx",
+            r"^([ \t]+)if \(steps\.length === 0 && !isStreaming\) return null",
+            '\\1if (steps.length === 0 && !isStreaming) return <div data-testid="rail-empty" />',
+            ["tests/traceRail.test.tsx"],
+        ),
+        (
+            "追踪轨道守卫（空步骤时直接抛：占位分支去读 steps[0].key ⇒ 来回切换就炸）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "TraceRail.tsx",
+            r"^([ \t]+): \[\{ key: '__pending__', status: 'running', isCurrent: true \}\]",
+            r"\1: [{ key: steps[0].key, status: 'running', isCurrent: true }]",
+            ["tests/traceRail.test.tsx"],
+        ),
+        (
+            "追踪轨道守卫（失败节点不再显示失败态：把 rail-fail 改成 rail-dot-done）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "TraceRail.tsx",
+            r"^([ \t]+)status === 'failed' \? 'var\(--rail-fail\)'",
+            r"\1status === 'failed' ? 'var(--rail-dot-done)'",
+            ["tests/traceRail.test.tsx"],
+        ),
+        (
+            "追踪轨道守卫（Space 键不再切换展开：把键盘处理只留 Enter）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "TraceRail.tsx",
+            r"^([ \t]+)if \(e\.key === 'Enter' \|\| e\.key === ' '\) \{$",
+            r"\1if (e.key === 'Enter') {",
+            ["tests/traceRail.test.tsx"],
+        ),
+        (
+            "追踪轨道守卫（轨道不再可键盘聚焦：把 tabIndex 从 0 改成 -1）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "TraceRail.tsx",
+            r"^([ \t]+)tabIndex=\{0\}",
+            r"\1tabIndex={-1}",
+            ["tests/traceRail.test.tsx"],
+        ),
+        (
+            "追踪条目守卫（done 事件搬不进 run_id：把后端字段名写成 data.runId ⇒ 存进 store 的是 undefined）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "stores" / "chatSseReducer.ts",
+            r"^([ \t]+)return data\.run_id \? \{ runId: data\.run_id \} : null",
+            r"\1return data.run_id ? { runId: data.runId } : null",
+            ["tests/traceRunEntry.test.tsx"],
+        ),
+        (
+            "追踪条目守卫（没有 run_id 也编一个：把「没有就不改」改成「没有就存空串」）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "stores" / "chatSseReducer.ts",
+            r"^([ \t]+)return data\.run_id \? \{ runId: data\.run_id \} : null",
+            r"\1return { runId: data.run_id ?? '' }",
+            ["tests/traceRunEntry.test.tsx"],
+        ),
+        (
+            "追踪条目守卫（下一轮不清上一轮的 run_id：把 TRANSIENT_RESET 里的 runId 归零改成空串）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "stores" / "chatSseReducer.ts",
+            r"^([ \t]+)runId: null,$",
+            r"\1runId: '',",
+            ["tests/traceRunEntry.test.tsx"],
+        ),
+        (
+            "追踪条目守卫（抽屉组件不在树上了：把 <TraceRunDrawer 改成 <TraceRunPanel）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "ChatWindow.tsx",
+            r"^([ \t]+)<TraceRunDrawer$",
+            r"\1<TraceRunPanel",
+            ["tests/traceRunEntry.test.tsx"],
+        ),
+        (
+            "追踪条目守卫（文件里不再有「查看 trace」这四个字：把注释与按钮文案里的它一起改掉 ⇒ 入口按钮没了）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "ChatWindow.tsx",
+            "(?s)查看 trace.*?查看 trace",
+            '查看链路」入口的数据源\n  const runId = useChatStore((s) => s.runId)\n\n  const handleCopy = async () => {\n    try {\n      await navigator.clipboard.writeText(msg.content)\n      setCopied(true)\n      message.success(\'已复制到剪贴板\')\n      setTimeout(() => setCopied(false), 1500)\n    } catch {\n      message.error(\'复制失败\')\n    }\n  }\n\n  const handleFeedback = async (rating: \'up\' | \'down\') => {\n    const next = feedback === rating ? null : rating\n    setFeedback(next)\n    if (next) {\n      try {\n        await submitFeedback(msg.id, rating)\n      } catch {\n        // 反馈失败不阻塞 UI (后端当前仅记日志)\n      }\n    }\n  }\n\n  const btnStyle = { color: \'var(--text-tertiary)\', fontSize: 12 } as React.CSSProperties\n\n  return (\n    <div\n      style={{\n        display: \'flex\',\n        alignItems: \'center\',\n        gap: 4,\n        marginTop: 12,\n        paddingTop: 10,\n        borderTop: \'1px solid var(--border-subtle)\',\n      }}\n    >\n      <Tooltip title="复制">\n        <Button\n          type="text"\n          size="small"\n          icon={copied ? <CheckOutlined style={{ color: \'var(--success)\' }} /> : <CopyOutlined />}\n          onClick={handleCopy}\n          style={btnStyle}\n        >\n          复制\n        </Button>\n      </Tooltip>\n\n      {isLast && (\n        <Tooltip title="重新生成">\n          <Button\n            type="text"\n            size="small"\n            icon={<RedoOutlined />}\n            onClick={onRegenerate}\n            style={btnStyle}\n          >\n            重新生成\n          </Button>\n        </Tooltip>\n      )}\n\n      <Tooltip title="有帮助">\n        <Button\n          type="text"\n          size="small"\n          icon={feedback === \'up\' ? <LikeFilled style={{ color: \'var(--brand)\' }} /> : <LikeOutlined />}\n          onClick={() => handleFeedback(\'up\')}\n          style={{\n            ...btnStyle,\n            color: feedback === \'up\' ? \'var(--brand)\' : \'var(--text-tertiary)\',\n          }}\n        >\n          有用\n        </Button>\n      </Tooltip>\n\n      <Tooltip title="需改进">\n        <Button\n          type="text"\n          size="small"\n          icon={feedback === \'down\' ? <DislikeFilled style={{ color: \'var(--danger)\' }} /> : <DislikeOutlined />}\n          onClick={() => handleFeedback(\'down\')}\n          style={{\n            ...btnStyle,\n            color: feedback === \'down\' ? \'var(--danger)\' : \'var(--text-tertiary)\',\n          }}\n        >\n          无用\n        </Button>\n      </Tooltip>\n\n      {/* ⭐ 「查看本次 trace」入口 (2026-10-22, B-6)。\n          只在**最后一条**且本轮有 run_id 时出现 ——\n          run_id 来自后端 done 事件, 没有它就查不到 span, 与其给个点不动的\n          按钮, 不如不给。排障时能看到"这一轮到底跑了哪些节点、各花多久"。*/}\n      {isLast && runId ? (\n        <Tooltip title="查看本次运行 trace（节点 / LLM / 工具耗时）">\n          <Button\n            type="text"\n            size="small"\n            icon={<ProfileOutlined />}\n            onClick={onOpenTrace}\n            style={btnStyle}\n          >\n            查看链路',
+            ["tests/traceRunEntry.test.tsx"],
+        ),
+        (
+            "追踪条目守卫（抽屉不再拿 store 的 runId：把 runId={runId || ''} 改成 ?? 写法）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "ChatWindow.tsx",
+            r"^([ \t]+)runId=\{runId \|\| ''\}$",
+            r"\1runId={runId ?? ''}",
+            ["tests/traceRunEntry.test.tsx"],
+        ),
+        (
+            "追踪条目守卫（api 层没有 getTraceRun 了：把函数名改成 fetchTraceRun）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "api" / "traces.ts",
+            r"^export async function getTraceRun\(runId: string\): Promise<TraceRunDetail> \{$",
+            "export async function fetchTraceRun(runId: string): Promise<TraceRunDetail> {",
+            ["tests/traceRunEntry.test.tsx"],
+        ),
+        (
+            "追踪条目守卫（没数据显示 0% 而不是 —：把 null 的兜底删掉）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "CitationQualityPanel.tsx",
+            r"^([ \t]+)if \(rate === null \|\| rate === undefined\) return '—'",
+            r"\1if (rate === undefined) return '—'",
+            ["tests/traceRunEntry.test.tsx"],
+        ),
+        (
+            "追踪条目守卫（比率的小数位被抹掉：toFixed(1) 改成 toFixed(0)）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "CitationQualityPanel.tsx",
+            r"^([ \t]+)return `\$\{\(v \* 100\)\.toFixed\(1\)\}%`",
+            r"\1return `${(v * 100).toFixed(0)}%`",
+            ["tests/traceRunEntry.test.tsx"],
+        ),
+        (
+            "追踪条目守卫（NaN 被显示成 NaN%：把非有限值的兜底删掉）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "CitationQualityPanel.tsx",
+            r"^([ \t]+)if \(!Number\.isFinite\(v\)\) return '—'",
+            r"\1if (!Number.isFinite(v)) return 'NaN%'",
+            ["tests/traceRunEntry.test.tsx"],
+        ),
+        (
+            "追踪条目守卫（没数据也涂成「正常」：把 null 的兜底色从次级文字改成成功色）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "CitationQualityPanel.tsx",
+            r"^([ \t]+)if \(rate === null \|\| rate === undefined\) return 'var\(--text-tertiary\)'",
+            r"\1if (rate === null || rate === undefined) return 'var(--success)'",
+            ["tests/traceRunEntry.test.tsx"],
+        ),
+
+        # ── 批次 7-AG: 员工动态条/员工头像 的用例级覆盖(worker w2) ──────────────
+        # ── 批次 7-AG: 「员工动态条」与「员工头像」两份守卫的**用例级**专属变异 ──
+        # ⭐ 背景: 7-U 起覆盖矩阵只做到**用例级**, 但这两份文件此前**一条都没登记**
+        #   ⇒ employeeActivityBar 的 14 条 + employeeAvatar 的 13 条 = 27 条用例
+        #   断言的性质**全部没人证明**（文件级"已覆盖"完全掩盖了这件事）。
+        # ⇒ 下面 27 条**一条对一个用例**, 逐条实测打红它对准的那一条。
+        # ⚠️ 纪律: 锚点**恰好命中 1 次**（--check-anchors 会拦）; 替换串里
+        #   **不许有 `#`**（探针按 `#` 切注释, 切错就判成"没真正执行"）;
+        #   `\1` 只放**开头**（它是缩进占位符, 不是正则反向引用）。
+        (
+            "员工动态条守卫（空态也占一条空条）",
+            # ⭐ "什么都没有时不渲染任何东西" —— 空态**不留占位**是这条的性质。
+            # 变异: 空态改成渲染一个占位 div ⇒ 空条永远占着一行垂直空间。
+            # ⚠️ **必然连带**打红「resetTransient 之后回到空态」—— 那条用例断言的
+            #   是**同一个**空态渲染(清空之后仍应不占位), 它是本条的前提 ⇒ **宽是诚实的**。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeActivityBar.tsx",
+            r"^([ \t]+)if \(!employee && actions\.length === 0 && !currentTool && !approval\) return null$",
+            r'\1if (!employee && actions.length === 0 && !currentTool && !approval) return <div data-testid="employee-activity-empty" />',
+            ["tests/employeeActivityBar.test.tsx"],
+        ),
+        (
+            "员工动态条守卫（resetTransient 不再清掉受理人）",
+            # ⭐ 切会话/重发时必须把上一轮的**受理人**一起清掉, 否则第二轮顶着
+            #   上一轮的员工头像与"等审批"横幅 —— 而那一轮早就结束了。
+            # 变异: resetTransient 保留 activeEmployee ⇒ 清完仍有受理人 ⇒ 不再是空态。
+            # ⚠️ 锚点带前瞻: 文件里 `set({ ...TRANSIENT_RESET })` 有**两处**
+            #   (resetTransient / sendMessage), 前瞻把范围锁死在 resetTransient 这一处。
+            BACKEND_ROOT.parent / "frontend" / "src" / "stores" / "chat.ts",
+            r"^([ \t]+)set\(\{ \.\.\.TRANSIENT_RESET \}\)(?=\r?\n  \},$)",
+            r"\1set({ ...TRANSIENT_RESET, activeEmployee: get().activeEmployee })",
+            ["tests/employeeActivityBar.test.tsx"],
+        ),
+        (
+            "员工动态条守卫（岗位不显示了）",
+            # ⭐ 受理人那一行有**两处**文字: 姓名 + 岗位。少了岗位, 看的人只知道
+            #   "有个叫财务专员的人"(名字里带岗位是巧合), 不知道他管什么。
+            # ⚠️ 这条用例断言了**姓名与岗位两处**; 岗位那一处是**它独有**的
+            #   (完整链路那条只断言姓名) ⇒ 打在这里不会连带打红完整链路那条。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeActivityBar.tsx",
+            r"^([ \t]+)\{employee\.title && \($",
+            r"\1{false && (",
+            ["tests/employeeActivityBar.test.tsx"],
+        ),
+        (
+            "员工动态条守卫（受理人的忙闲状态不往下传）",
+            # ⭐ 后端 employee 事件带 status, 组件不接就等于白传 ⇒ 头像上的
+            #   忙碌状态点永远不亮 ⇒ "他在干活"这个最该先知道的事看不见。
+            # 变异: status 不再往下传给头像 ⇒ status-dot-live 消失。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeActivityBar.tsx",
+            r"^([ \t]+)status=\{employee\.status\}$",
+            r"\1status={undefined}",
+            ["tests/employeeActivityBar.test.tsx"],
+        ),
+        (
+            "员工动态条守卫（aria-live 不再是 polite）",
+            # ⭐ "正在调用"是**瞬时**信息 ⇒ 必须 polite(不打断屏读器当前朗读)。
+            #   改成 assertive ⇒ 每次工具调用都在打断用户 ⇒ 可访问性倒退。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeActivityBar.tsx",
+            r'^([ \t]+)aria-live="polite"$',
+            r'\1aria-live="assertive"',
+            ["tests/employeeActivityBar.test.tsx"],
+        ),
+        (
+            "员工动态条守卫（action 不再清掉「正在调用」）",
+            # ⭐ action 事件把 currentTool 清掉 ⇒ "正在调用"与动作流水**不同时显示**
+            #   (两个指示器说的是同一件事, 同时出现会让人以为卡住了)。
+            # 变异: action 不再清 currentTool ⇒ 旧工具名一直挂着。
+            # ⚠️ 实测**只**打红这一条(2026-10-24 实跑): 完整链路那条在 action
+            #   之后又喂了一个 approval_required 事件, 而**审批事件也会清掉**
+            #   currentTool ⇒ 那条用例的 `queryByText('query_reimbursement_policy')`
+            #   仍然成立 ⇒ 不构成连带。
+            # ⚠️ 锚点带前瞻: `currentTool: null,` 在本文件有**两处**(action /
+            #   approval_required), 前瞻把它锁死在 action 那一处。
+            BACKEND_ROOT.parent / "frontend" / "src" / "stores" / "chatSseReducer.ts",
+            r"^([ \t]+)currentTool: null,(?=\r?\n[ \t]+actions: \[\.\.\.\(state\.actions)",
+            r"\1currentTool: state.currentTool,",
+            ["tests/employeeActivityBar.test.tsx"],
+        ),
+        (
+            "员工动态条守卫（风险档退回裸英文枚举）",
+            # ⭐ 风险档是给**用户**看的语义, 必须说"只读/外部副作用",
+            #   不是把后端的 READ/EXTERNAL 枚举直接甩到界面上。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeActivityBar.tsx",
+            r"^([ \t]+)\{RISK_LABELS\[a\.riskLevel\]\?\.text \?\? a\.riskLevel\}$",
+            r"\1{a.riskLevel}",
+            ["tests/employeeActivityBar.test.tsx"],
+        ),
+        (
+            "员工动态条守卫（args_preview 不再渲染）",
+            # ⭐ "他到底动了什么"必须看得见 ⇒ args_preview 是流水里唯一的证据。
+            # 变异: 第三段改渲染工具名 ⇒ 用户看不到动作参数了。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeActivityBar.tsx",
+            r"^([ \t]+)\{a\.argsPreview\}$",
+            r"\1{a.toolName}",
+            ["tests/employeeActivityBar.test.tsx"],
+        ),
+        (
+            "员工动态条守卫（动作流水被截断到前 2 条）",
+            # ⭐ 动作流水要**按发生顺序都列出来** —— 漏掉第 3 条, 用户就以为
+            #   员工只干了那两件事。
+            # ⚠️ 为什么截到 **2** 而不是 1: 只剩 1 条会把"两条动作的那条用例"
+            #   (按风险档显示中文标签) 一起打红 —— 那是**另一个**性质 ⇒ 截到 2
+            #   只伤"都列出来"这一条。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeActivityBar.tsx",
+            r"^([ \t]+)\{actions\.map\(\(a, i\) => \($",
+            r"\1{actions.slice(0, 2).map((a, i) => (",
+            ["tests/employeeActivityBar.test.tsx"],
+        ),
+        (
+            "员工动态条守卫（横幅不再写「等审批」）",
+            # ⭐ 横幅上必须**明说**在等审批 —— 只画一个琥珀圈, 用户不知道在等什么。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeActivityBar.tsx",
+            r"^([ \t]+)<span style=\{\{ color: 'var\(--warning\)', flexShrink: 0 \}\}>等审批</span>$",
+            r"\1<span style={{ color: 'var(--warning)', flexShrink: 0 }}>待审批</span>",
+            ["tests/employeeActivityBar.test.tsx"],
+        ),
+        (
+            "员工动态条守卫（审批横幅不再用 role=alert）",
+            # ⭐ 这是全站唯一会"卡住不动"的时刻 ⇒ 必须 role="alert"(立即播报),
+            #   否则屏读器用户根本不知道流程停了。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeActivityBar.tsx",
+            r'^([ \t]+)role="alert"$',
+            r'\1role="status"',
+            ["tests/employeeActivityBar.test.tsx"],
+        ),
+        (
+            "员工动态条守卫（审批横幅的辉光类名被改了）",
+            # ⭐ 全站仅 4 个位置允许辉光, 这是其中之一(status-ring-pending) ⇒
+            #   类名错 ⇒ 这枚琥珀辉光消失 ⇒ "卡着等人批"在画面上看不出来。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeActivityBar.tsx",
+            r'^([ \t]+)className="status-ring-pending"$',
+            r'\1className="status-ring-idle"',
+            ["tests/employeeActivityBar.test.tsx"],
+        ),
+        (
+            "员工动态条守卫（横幅不再说「批完会自动继续」）",
+            # ⭐ 规格要求用户能据此**行动**: 知道要去批, 以及批完会自动继续。
+            # 变异: 文案只说"在等", 不说下一步 ⇒ 用户不知道该不该等。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeActivityBar.tsx",
+            r"^([ \t]+)任务已挂起, 需管理员批准后自动继续$",
+            r"\1任务已挂起, 等待管理员处理",
+            ["tests/employeeActivityBar.test.tsx"],
+        ),
+        (
+            "员工动态条守卫（等审批时受理人不见了）",
+            # ⭐ 完整链路那条断言的是"员工受理 → 查口径 → 动作 → 等审批"
+            #   **依次可见**; 而它的每一处断言都与别的用例共享 ⇒ 唯一能让它
+            #   **单独**变红的, 是"受理人那一行在等审批时仍然在"。
+            # 变异: 等审批时把受理人整行藏掉 ⇒ 链路的第一环消失。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeActivityBar.tsx",
+            r"^([ \t]+)\{employee && \($",
+            r"\1{employee && !approval && (",
+            ["tests/employeeActivityBar.test.tsx"],
+        ),
+        # ── 员工头像 ────────────────────────────────────────────────────────
+        (
+            "员工头像守卫（注册表查不到人 ⇒ 手绘头像全失踪）",
+            # ⭐ 5 个已注册员工必须有手绘头像 ⇒ 否则名册卡阵里 5 个人全是兜底格子。
+            # 变异: 查表时把 id 转成大写 ⇒ 注册表键全是小写 ⇒ **一个都查不到**。
+            # ⚠️ 实测只打红这一条: 其余用例里的 id(it_support/hr_assistant/…)
+            #   同样查不到 ⇒ 全部改走 identicon ⇒ 而它们的断言(几何/无障碍/状态灯)
+            #   与"走哪条路"无关 ⇒ 保持绿。
+            BACKEND_ROOT.parent / "frontend" / "src" / "assets" / "employees" / "index.tsx",
+            r"^([ \t]+)return Object\.prototype\.hasOwnProperty\.call\(EMPLOYEE_AVATARS, employeeId\)$",
+            r"\1return Object.prototype.hasOwnProperty.call(EMPLOYEE_AVATARS, employeeId.toUpperCase())",
+            ["tests/employeeAvatar.test.tsx"],
+        ),
+        (
+            "员工头像守卫（多段 id 被当成已注册 ⇒ 兜底失效）",
+            # ⭐ 员工注册表是**运行时发现**的 ⇒ 新 employee_id 不可能预先画好头像
+            #   ⇒ 兜底是唯一出路。变异: 把"分段数多"的 id 一律当成已注册
+            #   ⇒ not_a_real_employee 这类多段 id 不再走兜底 ⇒ 兜底形同虚设。
+            # ⚠️ 实测只打红这一条: 文件里其余用到的 id 分段数都 ≤ 3
+            #   (it_support=2 / unknown_person=2 / brand_new_hire=3 / alice=1)
+            #   ⇒ 判定不变 ⇒ 那些用例保持绿。
+            BACKEND_ROOT.parent / "frontend" / "src" / "assets" / "employees" / "index.tsx",
+            r"^([ \t]+)return Object\.prototype\.hasOwnProperty\.call\(EMPLOYEE_AVATARS, employeeId\)\r?\n\}$",
+            "\\1return Object.prototype.hasOwnProperty.call(EMPLOYEE_AVATARS, employeeId) || employeeId.split('_').length > 3\n}",
+            ["tests/employeeAvatar.test.tsx"],
+        ),
+        (
+            "员工头像守卫（注册表里多画了一个员工）",
+            # ⭐ 多画一个员工 = 多一份要维护的资产, 而且名册里会多出一个**没人认识**的人。
+            # 变异: 注册表里多一个键 ⇒ "注册表里没有多余的键"这条性质被破坏。
+            BACKEND_ROOT.parent / "frontend" / "src" / "assets" / "employees" / "index.tsx",
+            r"^([ \t]+)ops: \($",
+            r"\1legacy_ops: (<>{TILE}</>), ops: (",
+            ["tests/employeeAvatar.test.tsx"],
+        ),
+        (
+            "员工头像守卫（手绘头像的无障碍名丢了）",
+            # ⭐ 头像必须有可读的名字(屏读器报"IT 服务台", 不是"it_support")。
+            # 变异: 回落成裸 employee_id ⇒ 无障碍名变成一串 id。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
+            r"^([ \t]{10})aria-label=\{title \?\? employeeId\}$",
+            r"\1aria-label={employeeId}",
+            ["tests/employeeAvatar.test.tsx"],
+        ),
+        (
+            "员工头像守卫（手绘头像的尺寸不跟着 size 走）",
+            # ⭐ 尺寸是**唯一**的布局输入(名册 48 / 侧栏 22 / 工作台 64)。
+            # 变异: 宽度 +2 ⇒ 每档都大两像素, 而"尺寸生效"这条性质失效。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
+            r"^([ \t]{10})width=\{size\}$",
+            r"\1width={size + 2}",
+            ["tests/employeeAvatar.test.tsx"],
+        ),
+        (
+            "员工头像守卫（忙碌状态灯的类名被改了）",
+            # ⭐ 辉光是**状态编码**: 忙碌有 status-ring-live, 空闲不得有。
+            # 变异: 类名被改 ⇒ 忙碌时那枚辉光点消失 ⇒ "他在忙"看不出来。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
+            r"^([ \t]{10})className=\{status === 'busy' \? 'status-ring-live status-dot-live' : undefined\}$",
+            r"\1className={status === 'busy' ? 'status-ring-busy' : undefined}",
+            ["tests/employeeAvatar.test.tsx"],
+        ),
+        (
+            "员工头像守卫（缺省状态也渲染状态灯）",
+            # ⭐ 不传 status 时**不许猜**(不渲染任何状态灯) —— 猜出来的灯是在骗人。
+            # 变异: 渲染条件从"有 status"改成"不是 idle" ⇒ 缺省状态也画出一个
+            #   没有类名的状态灯 ⇒ "完全不渲染"这条性质被破坏。
+            # ⚠️ 顺带把 idle 的灰点也去掉了 —— 那条用例只断言"idle 没有辉光"
+            #   (它本来就没有) ⇒ 它**不会**变红。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
+            r"^([ \t]+)\{status && \($",
+            r"\1{status !== 'idle' && (",
+            ["tests/employeeAvatar.test.tsx"],
+        ),
+        (
+            "员工头像守卫（identicon 改回 Math.random ⇒ 同一个人两张脸）",
+            # ⭐⭐ 这是**真实发生过的**缺陷: 早期 identicon 用 Math.random(), 于是
+            #   同一个员工在侧栏和名册卡里长成两个人 ⇒ 用户以为是两个员工。
+            # 变异: 把确定性哈希换回随机数 ⇒ "同一个 id 两次渲染完全一致"失效。
+            # ⚠️ 随机源 ⇒ 这条变异有 ~2^-15 的概率"两次恰好相同"(≈0.003%) ⇒
+            #   极端罕见, 实测已复现为红。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
+            r"^([ \t]+)let h = 0x811c9dc5$",
+            r"\1let h = Math.floor(Math.random() * 0xffffffff) >>> 0",
+            ["tests/employeeAvatar.test.tsx"],
+        ),
+        (
+            "员工头像守卫（哈希只看 id 长度 ⇒ 同长度的人长得一样）",
+            # ⭐ 不同 id 必须产出不同图形, 否则所有新员工长得一样(用户认不出谁是谁)。
+            # 变异: 哈希只看**长度** ⇒ 同长度的 id(alice/carol)产出同一张图。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
+            r"^([ \t]+)h \^= input\.charCodeAt\(i\)$",
+            r"\1h ^= input.length",
+            ["tests/employeeAvatar.test.tsx"],
+        ),
+        (
+            "员工头像守卫（兜底头像的无障碍名丢了）",
+            # ⭐ 无障碍**不因走兜底而降级**: 兜底头像同样要有可读的名字。
+            # 变异: 回落成裸 employeeId ⇒ 屏读器只念一串 id。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
+            r"^([ \t]{6})aria-label=\{title \?\? employeeId\}$",
+            r"\1aria-label={employeeId}",
+            ["tests/employeeAvatar.test.tsx"],
+        ),
+        (
+            "员工头像守卫（兜底格子数超上限）",
+            # ⭐ 兜底必须是 5×5 网格(≤25 格 + 1 底板), 而不是"外框 + 一堆记号"。
+            # 变异: 每行的格子被追加了一份 ⇒ 落到 50 格 ⇒ "5×5 网格"这条性质失效。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
+            r"^([ \t]+)cells\.push\(\.\.\.full\.slice\(0, GRID\)\)$",
+            r"\1cells.push(...full, ...full)",
+            ["tests/employeeAvatar.test.tsx"],
+        ),
+        (
+            "员工头像守卫（兜底底板的圆角与手绘不一致）",
+            # ⭐ 兜底头像与手绘头像必须**像一家人**: 同 viewBox / 同圆角 / 同填充 /
+            #   同描边 —— 否则新员工在名册卡阵里是个"大号马赛克方块"。
+            # 变异: 兜底底板圆角 11 → 4 ⇒ 与手绘底板**逐项不一致**。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
+            r"^  const TILE = \{ x: 1\.5, y: 1\.5, w: 45, h: 45, rx: 11 \}$",
+            "  const TILE = { x: 1.5, y: 1.5, w: 45, h: 45, rx: 4 }",
+            ["tests/employeeAvatar.test.tsx"],
+        ),
+        (
+            "员工头像守卫（兜底图案铺满整块底板）",
+            # ⭐ 图案要**居中留白** —— 铺满底板 = 看起来像图片加载坏了, 而不是像个人。
+            # 变异: 图案区放大到 48(整块) ⇒ 左右都溢出底板 ⇒ "留白"这条性质失效。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
+            r"^  const AREA = 26$",
+            "  const AREA = 48",
+            ["tests/employeeAvatar.test.tsx"],
+        ),
+
+        # ── 批次 7-AG: 文档预览/成本面板 的用例级覆盖(worker w3) ──────────────
+        (
+            "文档预览守卫（错误消息被截断，看不到补救办法）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "DocumentPreview.tsx",
+            r"^([ \t]+)<Text type=\"danger\">\{state\.message\}</Text>$",
+            r'\1<Text type="danger">{state.message.slice(0, 20)}</Text>',
+            ["tests/documentPreview.test.tsx"],
+        ),
+        (
+            "文档预览守卫（错误提示被加了笼统前缀，后端原因不再原样呈现）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "DocumentPreview.tsx",
+            r"^([ \t]+)setState\(\{ kind: 'error', message: e\?\.message \|\| '预览加载失败' \}\)$",
+            r"\1setState({ kind: 'error', message: '加载失败: ' + (e?.message || '') })",
+            ["tests/documentPreview.test.tsx"],
+        ),
+        (
+            "文档预览守卫（markdown 不再渲染成标题元素）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "DocumentPreview.tsx",
+            r"^([ \t]+)<XMarkdown>\{state\.text\}</XMarkdown>$",
+            r"\1<div>{state.text}</div>",
+            ["tests/documentPreview.test.tsx"],
+        ),
+        (
+            "文档预览守卫（text 类型不再用 <pre> 展示原文）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "DocumentPreview.tsx",
+            r"^([ \t]+)<pre style=\{styles\.pre\}>\{state\.text\}</pre>$",
+            r"\1<div style={styles.pre}>{state.text}</div>",
+            ["tests/documentPreview.test.tsx"],
+        ),
+        (
+            "文档预览守卫（PDF 直接指向接口 URL，不再走 blob）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "DocumentPreview.tsx",
+            r"^([ \t]+)<iframe title=\{doc\.name\} src=\{state\.blobUrl\} style=\{styles\.frame\} />$",
+            r"\1<iframe title={doc.name} src={`/api/documents/${doc.id}/file`} style={styles.frame} />",
+            ["tests/documentPreview.test.tsx"],
+        ),
+        (
+            "文档预览守卫（关闭时不释放 blob URL）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "DocumentPreview.tsx",
+            r"^([ \t]+)if \(objectUrl\) URL\.revokeObjectURL\(objectUrl\)$",
+            r"\1if (objectUrl) void objectUrl  // 变异: 关闭时不释放 blob URL",
+            ["tests/documentPreview.test.tsx"],
+        ),
+        (
+            "文档预览守卫（换文档时不再重新加载，旧 blob 也不释放）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "DocumentPreview.tsx",
+            r"^([ \t]+)\}, \[doc\?\.id, doc\?\.type\]\)$",
+            r"\1}, [doc?.type])",
+            ["tests/documentPreview.test.tsx"],
+        ),
+        (
+            "文档预览守卫（docx iframe 去掉 sandbox 兜底）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "DocumentPreview.tsx",
+            r"^([ \t]+)<iframe title=\{doc\.name\} src=\{state\.blobUrl\} sandbox=\"\" style=\{styles\.frame\} />$",
+            r"\1<iframe title={doc.name} src={state.blobUrl} style={styles.frame} />",
+            ["tests/documentPreview.test.tsx"],
+        ),
+        (
+            "文档预览守卫（doc 为 null 时弹窗仍然打开）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "DocumentPreview.tsx",
+            r"^([ \t]+)if \(!doc\) return null$",
+            r"\1if (!doc) return (<Modal open title='文档预览' />)",
+            ["tests/documentPreview.test.tsx"],
+        ),
+        (
+            "成本面板守卫（没配单价时非零金额照常显示成金额）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "LlmCostPanel.tsx",
+            r"^([ \t]+)if \(!priced\) return '未配置单价'$",
+            r"\1if (!priced) return value === 0 ? '未配置单价' : '¥' + value.toFixed(2)",
+            ["tests/llmCostPanel.test.tsx"],
+        ),
+        (
+            "成本面板守卫（小额成本的精度被砍成两位小数）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "LlmCostPanel.tsx",
+            r"^([ \t]+)if \(v < 1\) return `\$\{symbol\}\$\{v\.toFixed\(4\)\}`$",
+            r"\1if (v < 1) return `${symbol}${v.toFixed(2)}`",
+            ["tests/llmCostPanel.test.tsx"],
+        ),
+        (
+            "成本面板守卫（token 缩写的千位精度被砍掉）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "LlmCostPanel.tsx",
+            r"^([ \t]+)if \(v >= 1_000\) return `\$\{\(v / 1_000\)\.toFixed\(1\)\}k`$",
+            r"\1if (v >= 1_000) return `${(v / 1_000).toFixed(0)}k`",
+            ["tests/llmCostPanel.test.tsx"],
+        ),
+        (
+            "成本面板守卫（耗时的秒级切换阈值被抬高）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "LlmCostPanel.tsx",
+            r"^([ \t]+)if \(v >= 1000\) return `\$\{\(v / 1000\)\.toFixed\(1\)\}s`$",
+            r"\1if (v >= 10000) return `${(v / 1000).toFixed(1)}s`",
+            ["tests/llmCostPanel.test.tsx"],
+        ),
+        (
+            "成本面板守卫（账目表只渲染第一行，其余节点被吞掉）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "LlmCostPanel.tsx",
+            r"^([ \t]+)dataSource=\{breakdown\.rows\}$",
+            r"\1dataSource={breakdown.rows.slice(0, 1)}",
+            ["tests/llmCostPanel.test.tsx"],
+        ),
+        (
+            "成本面板守卫（全部精确时也挂「含估算」角标）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "LlmCostPanel.tsx",
+            r"^([ \t]+)const hasEstimate = summary\.llm_calls_estimated > 0$",
+            r"\1const hasEstimate = true",
+            ["tests/llmCostPanel.test.tsx"],
+        ),
+        (
+            "成本面板守卫（「未配置模型单价」的提示文案被改写）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "LlmCostPanel.tsx",
+            r"^([ \t]+)未配置模型单价 \(LLM_INPUT_PRICE_PER_MILLION",
+            r"\1未设置模型单价 (LLM_INPUT_PRICE_PER_MILLION",
+            ["tests/llmCostPanel.test.tsx"],
+        ),
+        (
+            "成本面板守卫（接口失败时不显示「不可用」空态）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "LlmCostPanel.tsx",
+            r"^([ \t]+)if \(failed && !summary\) \{$",
+            r"\1if (failed && summary) {",
+            ["tests/llmCostPanel.test.tsx"],
+        ),
+        (
+            "成本面板守卫（空态判据引入了第二个真相源，没记录时不显示空态）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "LlmCostPanel.tsx",
+            r"^([ \t]+)\{breakdown\.rows\.length === 0 \? \($",
+            r"\1{breakdown.rows.length === 0 && summary.llm_calls > 0 ? (",
+            ["tests/llmCostPanel.test.tsx"],
+        ),
+
+        # ── 批次 7-AG: 思考交接 的用例级覆盖(worker w4) ──────────────
+        (
+            "思考交接守卫（派单条的起点不再是「意图识别」）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "ThinkingProcess.tsx",
+            r"^(\s+)from=\{<span style=\{\{ color: 'var\(--text-secondary\)' \}\}>意图识别</span>\}\r?$",
+            r"\1from={<span style={{ color: 'var(--text-secondary)' }}>派单</span>}  // 变异: 派单条的起点不再写「意图识别」",
+            ["tests/thinkingHandoff.test.tsx"],
+        ),
+        (
+            "思考交接守卫（忙碌态不再显示「正在处理 · 工作中」）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "ThinkingProcess.tsx",
+            r"^(\s+)\{d\.status === 'busy' \? '正在处理 · 工作中' : '受理处理中'\}\r?$",
+            r"\1{d.status === 'busy' ? '处理中' : '受理处理中'}  // 变异: 忙碌态的文案不再说「正在处理 · 工作中」",
+            ["tests/thinkingHandoff.test.tsx"],
+        ),
+        (
+            "思考交接守卫（转交时把 A ─▶ B 误判成 A ─▶ A）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "ThinkingProcess.tsx",
+            r"^(\s+)if \(rejected \|\| !prev \|\| prev\.employee_id === d\.employee_id\) \{\r?$",
+            r"\1if (rejected || !prev || prev.employee_id !== d.employee_id) {  // 变异: A ─▶ B 被误判成 A ─▶ A",
+            ["tests/thinkingHandoff.test.tsx"],
+        ),
+        (
+            "思考交接守卫（被拒转交的原因被吞掉）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "ThinkingProcess.tsx",
+            r"^(\s+)const rejected = d\.handoff_rejected_reason \? String\(d\.handoff_rejected_reason\) : ''\r?$",
+            r"\1const rejected = ''  // 变异: 被拒转交的原因被吞掉（不再显示为何没转成）",
+            ["tests/thinkingHandoff.test.tsx"],
+        ),
+        (
+            "思考交接守卫（a2a 角色徽标兜底查不到节点名 ⇒ 徽标消失）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "ThinkingProcess.tsx",
+            r"^(\s+)business_agent: '业',\r?$",
+            r"\1biz_agent: '业',  // 变异: a2a 角色徽标的兜底键被改名 ⇒ 徽标查不到就消失",
+            ["tests/thinkingHandoff.test.tsx"],
+        ),
+
+        # ── 批次 7-AG: 员工状态标签/任务执行动作 的用例级覆盖(worker w5) ──────────────
+        (
+            "员工状态标签守卫（status 缺失也渲染占位徽标: 不猜的纪律没了）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeStatusChip.tsx",
+            r"^([ \t]+)if \(!status\) return null$",
+            r'\1if (!status) return <span data-testid="employee-status-chip" />  // 变异: status 缺失也渲染占位徽标(不猜的纪律没了)',
+            ["tests/employeeStatusChip.test.tsx"],
+        ),
+        (
+            "员工状态标签守卫（busy 的呼吸点被摘掉: 辉光不再是状态编码）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeStatusChip.tsx",
+            r"^([ \t]+)className=\{isBusy \? 'status-dot-live' : undefined\}$",
+            r'\1className={isBusy ? "status-dot" : undefined}  // 变异: busy 的呼吸点被摘掉(辉光不再是状态编码)',
+            ["tests/employeeStatusChip.test.tsx"],
+        ),
+        (
+            "员工状态标签守卫（空闲快照被当成在忙: 徽标显示「工作中」）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeStatusChip.tsx",
+            r"^([ \t]+)const isBusy = working \?\? status === 'busy'$",
+            r'\1const isBusy = working ?? (status === "busy" || status === "idle")  // 变异: 空闲快照被当成在忙',
+            ["tests/employeeStatusChip.test.tsx"],
+        ),
+        (
+            "员工状态标签守卫（working=false 不再覆盖 busy 快照: 覆盖优先级反了）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeStatusChip.tsx",
+            r"^([ \t]+)const isBusy = working \?\? status === 'busy'$",
+            r'\1const isBusy = working || status === "busy"  // 变异: working=false 不再覆盖 busy 快照(覆盖优先级反了)',
+            ["tests/employeeStatusChip.test.tsx"],
+        ),
+        (
+            "员工状态标签守卫（working=true 被当成不在忙: 反向覆盖失效）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeStatusChip.tsx",
+            r"^([ \t]+)const isBusy = working \?\? status === 'busy'$",
+            r'\1const isBusy = working !== true && (working ?? status === "busy")  // 变异: working=true 被当成不在忙(反向覆盖失效)',
+            ["tests/employeeStatusChip.test.tsx"],
+        ),
+        (
+            "任务执行动作守卫（editor 的执行权被摘掉: PENDING 任务上没了「运行」入口）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "WorkforceView.tsx",
+            r"^const TASK_MANAGE_ROLES = \['admin', 'editor'\]$",
+            r'const TASK_MANAGE_ROLES = ["admin"]  // 变异: editor 的执行权被摘掉',
+            ["tests/taskRunAction.test.tsx"],
+        ),
+        (
+            "任务执行动作守卫（「运行」按钮只画不跑: 不再驱动后端执行）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "WorkforceView.tsx",
+            r"^([ \t]+)void handleRun\(t\)$",
+            r'\1void Promise.resolve()  // 变异: 按钮只画不跑(不驱动后端执行)',
+            ["tests/taskRunAction.test.tsx"],
+        ),
+        (
+            "任务执行动作守卫（终态被算成可运行: DONE 任务上冒出「运行」按钮）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "stores" / "workforce.ts",
+            r"^export const RUNNABLE_STATUSES: TaskStatus\[\] = \['PENDING', 'EXECUTING'\]$",
+            r'export const RUNNABLE_STATUSES: TaskStatus[] = ["PENDING", "EXECUTING", "DONE"]  // 变异: 终态被算成可运行',
+            ["tests/taskRunAction.test.tsx"],
+        ),
+        (
+            "任务执行动作守卫（权限判定失效: viewer 也看得到「运行」与「新建任务」）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "WorkforceView.tsx",
+            r"^([ \t]+)const canManageTasks = TASK_MANAGE_ROLES\.some\(\(r\) => \(userRoles \?\? \[\]\)\.includes\(r\)\)$",
+            r'\1const canManageTasks = true  // 变异: 权限判定失效(viewer 也看得到入口)',
+            ["tests/taskRunAction.test.tsx"],
+        ),
+
+        # ── 批次 7-AG: 代码块/会话侧栏 的用例级覆盖(worker w6) ──────────────
+        (
+            # ⭐ 容器类名是这条用例的**唯一**判据: `.md-code-block` 查不到 ⇒
+            #   「代码块被 CodeBlock 容器接管」这件事没发生 ⇒ 用户看到的是一段
+            #   没有容器、没有复制按钮的裸代码, 而"复制"这件事**无声消失**。
+            "代码块守卫（代码块容器的类名被改了 ⇒ 容器不再被识别）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "CodeBlock.tsx",
+            r"^(\s+)<div ref=\{boxRef\} className=\"md-code-block\">$",
+            r'\1<div ref={boxRef} className="md-code-block-renamed">',
+            ["tests/codeBlock.test.tsx"],
+        ),
+        (
+            # ⭐⭐ 为什么这条变异是**命令式**的(而不是改一个判定条件):
+            #   `pre` 槽位**只有 markdown 里存在 <pre> 节点时**才会被 XMarkdown 调用
+            #   (实测: 渲染 'just a paragraph' 时 CodeBlock 一次都没被调用)
+            #   ⇒ 产品侧**没有**「这是不是代码块」的判定分支可破坏
+            #   ⇒ 要证明「普通段落不受影响」这条守卫**真的能红**, 只能让容器/按钮
+            #     **溢出到代码块之外** —— 正是这条用例想守住的反面。
+            #   (MutationObserver 是**微任务** ⇒ 注入发生在用例的 await 之前 ⇒ 断言看得见)
+            # ⚠️ 只挂 `.md-code-copy`(不挂 `.md-code-block`) ⇒ 代码块那条用例的
+            #   `block.querySelector('.md-code-copy')` 仍拿到**它自己那个**按钮 ⇒ 不连坐。
+            "代码块守卫（复制按钮改成全局挂载 ⇒ 普通段落也被挂上了按钮）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "CodeBlock.tsx",
+            r"^([ \t]*)export const CodeBlock = memo\(function CodeBlock\(\{ children \}: \{ children\?: ReactNode \}\) \{$",
+            '\\1// 变异: 复制按钮改成"全局挂载"(不再只属于代码块) ⇒ 普通段落也会被挂上按钮\n'
+            "if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined') {\n"
+            "  new MutationObserver(() => {\n"
+            "    document.querySelectorAll('.x-markdown').forEach((el) => {\n"
+            "      if (!el.querySelector('.md-code-copy')) {\n"
+            "        const btn = document.createElement('button')\n"
+            "        btn.className = 'md-code-copy'\n"
+            "        el.appendChild(btn)\n"
+            "      }\n"
+            "    })\n"
+            "  }).observe(document.body, { childList: true, subtree: true })\n"
+            "}\n"
+            "export const CodeBlock = memo(function CodeBlock({ children }: { children?: ReactNode }) {",
+            ["tests/codeBlock.test.tsx"],
+        ),
+        (
+            # ⭐ 复制动作必须把**代码文本**写进剪贴板; 写成空串 ⇒
+            #   用户点了复制、剪贴板里什么都没有, 而界面照样显示"已复制"
+            #   ⇒ **静默骗人**: 用户以为复制成功, 粘贴出来是空的。
+            "代码块守卫（复制按钮不再写入代码文本）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "CodeBlock.tsx",
+            r"^(\s+)await navigator\.clipboard\.writeText\(text\)$",
+            r"\1await navigator.clipboard.writeText('')  // 变异: 复制按钮不再写入代码文本",
+            ["tests/codeBlock.test.tsx"],
+        ),
+        (
+            # ⭐ 空列表时也把选中态推给上层 ⇒ 上层拿到的是**空串** id
+            #   (activeId 是 null ⇒ `activeId ?? ''` ⇒ '')
+            #   ⇒ 下游会把"空串"当成一个**合法**会话 id ⇒ 选中态指向不存在的会话。
+            # ⚠️ 只在**列表为空**时触发 ⇒ 「正常会话行」那条用例不受影响(不连坐)。
+            "会话侧栏守卫（空态也把选中态推给上层 ⇒ null/空串照样触发 onSelect）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "Sidebar.tsx",
+            r"^(\s+)\{conversations\.length === 0 \? \(\r?$",
+            r"\1{conversations.length === 0 ? (onSelect(activeId ?? ''), true) && (",
+            ["tests/sidebarConversations.test.tsx"],
+        ),
+        (
+            # ⭐ 搜索框没输入时应当**原样放行**会话列表; 改成返回空 ⇒
+            #   会话列表整个消失(只剩空态) ⇒ 用户看不到自己的历史会话。
+            # ⚠️ 只影响**渲染**(标题不出现) ⇒ 「空列表不调 onSelect」那条不受影响(不连坐)。
+            "会话侧栏守卫（会话列表被过滤空了 ⇒ 正常会话行渲染不出来）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "Sidebar.tsx",
+            r"^(\s+)if \(!searchQuery\) return conversations\r?$",
+            r"\1if (!searchQuery) return []  // 变异: 会话列表被过滤空了 ⇒ 正常会话行渲染不出来",
+            ["tests/sidebarConversations.test.tsx"],
+        ),
+        (
+            # ⭐⭐ 这就是**历史 bug** 本身: `String(conv.key)` 在 key 为 null 时给出
+            #   字符串 "null" ⇒ `if (!convId)` 拦不住 ⇒ `onDelete("null")`
+            #   ⇒ 发出 `DELETE /api/conversations/null`。
+            #   (源码层那条用例正是为此存在: 渲染测试可能因 X 组件 DOM 变化而失效,
+            #    这条静态断言始终拦得住"删守卫 / 改回 raw key"。)
+            "会话侧栏守卫（key 不再做空值归一 ⇒ null key 被当成合法 id）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "Sidebar.tsx",
+            r"^(\s+)const convId = String\(conv\.key \?\? ''\)\r?$",
+            r"\1const convId = String(conv.key)  // 变异: key 不再做空值归一 ⇒ null key 被当成合法 id",
+            ["tests/sidebarConversations.test.tsx"],
+        ),
+
+# ── 降级摘要的「用例级覆盖」(2026-10-24, 批次 7-U) ──────────────
         # ⭐ 前面那两条只覆盖了 traceDegradation.test.tsx 的 11 条里的 **2** 条
         #   (「不许硬配扁平数组」与「降级栏不再渲染」) ⇒ 剩下 **9 条**用例
         #   **没有任何一条变异冲着它来** ⇒ 它们断言的性质其实**没人证明**。
