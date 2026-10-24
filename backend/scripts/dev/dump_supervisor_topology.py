@@ -526,6 +526,10 @@ def render_svg(
         f'aria-label="{_escape(title)}" font-family="Outfit, \'PingFang SC\', '
         f'\'Microsoft YaHei\', sans-serif">'
     )
+    # 白底: 单独导出成 .svg 时, 透明底在深色背景上会糊掉
+    out.append(
+        f'<rect x="0" y="0" width="{canvas_w:.0f}" height="{canvas_h:.0f}" fill="#FFFFFF"/>'
+    )
     out.append(
         '<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" '
         'markerWidth="7" markerHeight="7" orient="auto-start-reverse">'
@@ -1119,7 +1123,7 @@ def build_html(
   <div class="foot">
     <p><b>证据与复现</b></p>
     <p>拓扑：<code>build_supervisor_graph()</code> → <code>get_graph()</code> dump 节点与边（{len(nodes)} / {len(edges)}）· 对账：<code>tests/test_optimization_status_board_guard.py</code> 的 P1–P9 行为判据 · 图：<code>scripts/dev/dump_supervisor_topology.py</code> 自绘静态 SVG。</p>
-    <p>核于 commit <code>{commit}</code> · 工作区干净 · 拓扑是<b>运行期建出来的真图</b>，不是手绘示意图。</p>
+    <p>生成并核于 commit <code>{commit}</code>（拓扑与 P1–P9 对账都取自该 commit 的工作区字节）· 拓扑是<b>运行期建出来的真图</b>，不是手绘示意图；边上的<b>分支键</b>是路由函数返回值，与条件边的映射表逐字对应。</p>
   </div>
 
 </div>
@@ -1205,9 +1209,16 @@ def main() -> int:
         json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
     )
     MMD_PATH.write_text(mermaid_src, encoding="utf-8")
+    # 单独导出两张 SVG: 可直接贴进文档/幻灯片, 不用开浏览器
+    main_svg_path = OUT_DIR / "langgraph-supervisor-topology-2026-10-24-main.svg"
+    emp_svg_path = OUT_DIR / "langgraph-supervisor-topology-2026-10-24-employee.svg"
+    main_svg_path.write_text(svg_main, encoding="utf-8")
+    emp_svg_path.write_text(svg_emp, encoding="utf-8")
     print("已写:", HTML_PATH)
     print("已写:", JSON_PATH)
     print("已写:", MMD_PATH)
+    print("已写:", main_svg_path)
+    print("已写:", emp_svg_path)
     return 0
 
 

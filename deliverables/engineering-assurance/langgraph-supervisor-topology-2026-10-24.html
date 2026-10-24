@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>VRstaff · LangGraph Supervisor 编排图（核于 ab86c30）</title>
+<title>VRstaff · LangGraph Supervisor 编排图（核于 26e04e6）</title>
 <style>
   :root{
     --canvas:#F5F7FA; --card:#FFFFFF; --line:#E2E6EC; --line-soft:#EDEFF3;
@@ -110,7 +110,7 @@
     图上的每个数字与每条边都来自 dump，不存在手抄。
   </p>
   <p class="meta">
-    核于 commit <b>ab86c30</b> · 拓扑来源 <b>backend/app/graph/supervisor.py</b> ·
+    核于 commit <b>26e04e6</b> · 拓扑来源 <b>backend/app/graph/supervisor.py</b> ·
     对账判据 <b>backend/tests/test_optimization_status_board_guard.py</b> ·
     生成器 <b>backend/scripts/dev/dump_supervisor_topology.py</b>
   </p>
@@ -133,6 +133,7 @@
     <div class="legend"><span><i style="background:#E8F0FC;border-color:#2F62B8"></i>识别/抽取</span><span><i style="background:#EEE9FB;border-color:#6B4FBB"></i>调度</span><span><i style="background:#E7F3EF;border-color:#0F766E"></i>业务 agent</span><span><i style="background:#FDF3E3;border-color:#B45309"></i>HITL 门</span><span><i style="background:#FCE9EF;border-color:#BE123C"></i>红线</span><span><i style="background:#E9F6EF;border-color:#047857"></i>融合</span><span><i style="background:#EFF1F5;border-color:#55627A"></i>数字员工</span></div>
     <div class="card diagram">
       <svg viewBox="0 0 934 1112" width="934" height="1112" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="主链" font-family="Outfit, 'PingFang SC', 'Microsoft YaHei', sans-serif">
+<rect x="0" y="0" width="934" height="1112" fill="#FFFFFF"/>
 <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8C97AC"/></marker><marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#BE123C"/></marker></defs>
 <path d="M466.9,90.0 L466.9,164.0" fill="none" stroke="#8C97AC" stroke-width="1.7" marker-end="url(#ar)"/>
 <path d="M120.3,586.0 C-2.2,669.2 344.4,700.8 466.9,784.0" fill="none" stroke="#8C97AC" stroke-width="1.7" marker-end="url(#ar)"/>
@@ -223,6 +224,7 @@
     </p>
     <div class="card diagram">
       <svg viewBox="0 0 386 946" width="386" height="946" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="数字员工分支" font-family="Outfit, 'PingFang SC', 'Microsoft YaHei', sans-serif">
+<rect x="0" y="0" width="386" height="946" fill="#FFFFFF"/>
 <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8C97AC"/></marker><marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#BE123C"/></marker></defs>
 <path d="M193.0,90.0 L193.0,164.0" fill="none" stroke="#8C97AC" stroke-width="1.7" stroke-dasharray="6 5" marker-end="url(#ar)"/>
 <path d="M193.0,90.0 C130.5,153.0 130.5,177.0 193.0,240.0" fill="none" stroke="#8C97AC" stroke-width="1.7" stroke-dasharray="6 5" marker-end="url(#ar)"/>
@@ -546,7 +548,7 @@ graph TD;
   <div class="foot">
     <p><b>证据与复现</b></p>
     <p>拓扑：<code>build_supervisor_graph()</code> → <code>get_graph()</code> dump 节点与边（21 / 51）· 对账：<code>tests/test_optimization_status_board_guard.py</code> 的 P1–P9 行为判据 · 图：<code>scripts/dev/dump_supervisor_topology.py</code> 自绘静态 SVG。</p>
-    <p>核于 commit <code>ab86c30</code> · 工作区干净 · 拓扑是<b>运行期建出来的真图</b>，不是手绘示意图。</p>
+    <p>生成并核于 commit <code>26e04e6</code>（拓扑与 P1–P9 对账都取自该 commit 的工作区字节）· 拓扑是<b>运行期建出来的真图</b>，不是手绘示意图；边上的<b>分支键</b>是路由函数返回值，与条件边的映射表逐字对应。</p>
   </div>
 
 </div>
