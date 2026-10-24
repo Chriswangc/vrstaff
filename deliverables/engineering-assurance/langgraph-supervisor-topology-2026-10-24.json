@@ -1,0 +1,497 @@
+{
+  "commit": "ab86c30",
+  "nodes": [
+    "__start__",
+    "intent_recognition",
+    "entity_extraction",
+    "supervisor",
+    "knowledge_agent",
+    "business_agent",
+    "troubleshooting",
+    "diagnostic_gate",
+    "claim_agent",
+    "general_conversation",
+    "safety_compliance",
+    "answer_fusion",
+    "employee_dispatch",
+    "handoff",
+    "it_support_employee",
+    "finance_employee",
+    "hr_assistant_employee",
+    "ops_employee",
+    "researcher_employee",
+    "sales_employee",
+    "__end__"
+  ],
+  "edges": [
+    {
+      "i": 0,
+      "source": "__start__",
+      "target": "intent_recognition",
+      "conditional": false,
+      "branch": "intent_recognition"
+    },
+    {
+      "i": 1,
+      "source": "business_agent",
+      "target": "safety_compliance",
+      "conditional": false,
+      "branch": "safety_compliance"
+    },
+    {
+      "i": 2,
+      "source": "claim_agent",
+      "target": "safety_compliance",
+      "conditional": false,
+      "branch": "safety_compliance"
+    },
+    {
+      "i": 3,
+      "source": "diagnostic_gate",
+      "target": "safety_compliance",
+      "conditional": false,
+      "branch": "safety_compliance"
+    },
+    {
+      "i": 4,
+      "source": "employee_dispatch",
+      "target": "finance_employee",
+      "conditional": true,
+      "branch": "finance"
+    },
+    {
+      "i": 5,
+      "source": "employee_dispatch",
+      "target": "hr_assistant_employee",
+      "conditional": true,
+      "branch": "hr_assistant"
+    },
+    {
+      "i": 6,
+      "source": "employee_dispatch",
+      "target": "it_support_employee",
+      "conditional": true,
+      "branch": "it_support"
+    },
+    {
+      "i": 7,
+      "source": "employee_dispatch",
+      "target": "ops_employee",
+      "conditional": true,
+      "branch": "ops"
+    },
+    {
+      "i": 8,
+      "source": "employee_dispatch",
+      "target": "researcher_employee",
+      "conditional": true,
+      "branch": "researcher"
+    },
+    {
+      "i": 9,
+      "source": "employee_dispatch",
+      "target": "safety_compliance",
+      "conditional": true,
+      "branch": "safety_compliance"
+    },
+    {
+      "i": 10,
+      "source": "employee_dispatch",
+      "target": "sales_employee",
+      "conditional": true,
+      "branch": "sales"
+    },
+    {
+      "i": 11,
+      "source": "entity_extraction",
+      "target": "business_agent",
+      "conditional": true,
+      "branch": "business_agent"
+    },
+    {
+      "i": 12,
+      "source": "entity_extraction",
+      "target": "claim_agent",
+      "conditional": true,
+      "branch": "claim_agent"
+    },
+    {
+      "i": 13,
+      "source": "entity_extraction",
+      "target": "knowledge_agent",
+      "conditional": true,
+      "branch": "knowledge_agent"
+    },
+    {
+      "i": 14,
+      "source": "entity_extraction",
+      "target": "supervisor",
+      "conditional": true,
+      "branch": "supervisor"
+    },
+    {
+      "i": 15,
+      "source": "entity_extraction",
+      "target": "troubleshooting",
+      "conditional": true,
+      "branch": "troubleshooting"
+    },
+    {
+      "i": 16,
+      "source": "finance_employee",
+      "target": "handoff",
+      "conditional": true,
+      "branch": "handoff"
+    },
+    {
+      "i": 17,
+      "source": "finance_employee",
+      "target": "safety_compliance",
+      "conditional": true,
+      "branch": "safety_compliance"
+    },
+    {
+      "i": 18,
+      "source": "general_conversation",
+      "target": "safety_compliance",
+      "conditional": false,
+      "branch": "safety_compliance"
+    },
+    {
+      "i": 19,
+      "source": "handoff",
+      "target": "finance_employee",
+      "conditional": true,
+      "branch": "finance"
+    },
+    {
+      "i": 20,
+      "source": "handoff",
+      "target": "hr_assistant_employee",
+      "conditional": true,
+      "branch": "hr_assistant"
+    },
+    {
+      "i": 21,
+      "source": "handoff",
+      "target": "it_support_employee",
+      "conditional": true,
+      "branch": "it_support"
+    },
+    {
+      "i": 22,
+      "source": "handoff",
+      "target": "ops_employee",
+      "conditional": true,
+      "branch": "ops"
+    },
+    {
+      "i": 23,
+      "source": "handoff",
+      "target": "researcher_employee",
+      "conditional": true,
+      "branch": "researcher"
+    },
+    {
+      "i": 24,
+      "source": "handoff",
+      "target": "safety_compliance",
+      "conditional": true,
+      "branch": "safety_compliance"
+    },
+    {
+      "i": 25,
+      "source": "handoff",
+      "target": "sales_employee",
+      "conditional": true,
+      "branch": "sales"
+    },
+    {
+      "i": 26,
+      "source": "hr_assistant_employee",
+      "target": "handoff",
+      "conditional": true,
+      "branch": "handoff"
+    },
+    {
+      "i": 27,
+      "source": "hr_assistant_employee",
+      "target": "safety_compliance",
+      "conditional": true,
+      "branch": "safety_compliance"
+    },
+    {
+      "i": 28,
+      "source": "intent_recognition",
+      "target": "answer_fusion",
+      "conditional": true,
+      "branch": "answer_fusion"
+    },
+    {
+      "i": 29,
+      "source": "intent_recognition",
+      "target": "employee_dispatch",
+      "conditional": true,
+      "branch": "employee_dispatch"
+    },
+    {
+      "i": 30,
+      "source": "intent_recognition",
+      "target": "entity_extraction",
+      "conditional": true,
+      "branch": "entity_extraction"
+    },
+    {
+      "i": 31,
+      "source": "intent_recognition",
+      "target": "general_conversation",
+      "conditional": true,
+      "branch": "general_conversation"
+    },
+    {
+      "i": 32,
+      "source": "it_support_employee",
+      "target": "handoff",
+      "conditional": true,
+      "branch": "handoff"
+    },
+    {
+      "i": 33,
+      "source": "it_support_employee",
+      "target": "safety_compliance",
+      "conditional": true,
+      "branch": "safety_compliance"
+    },
+    {
+      "i": 34,
+      "source": "knowledge_agent",
+      "target": "safety_compliance",
+      "conditional": false,
+      "branch": "safety_compliance"
+    },
+    {
+      "i": 35,
+      "source": "ops_employee",
+      "target": "handoff",
+      "conditional": true,
+      "branch": "handoff"
+    },
+    {
+      "i": 36,
+      "source": "ops_employee",
+      "target": "safety_compliance",
+      "conditional": true,
+      "branch": "safety_compliance"
+    },
+    {
+      "i": 37,
+      "source": "researcher_employee",
+      "target": "handoff",
+      "conditional": true,
+      "branch": "handoff"
+    },
+    {
+      "i": 38,
+      "source": "researcher_employee",
+      "target": "safety_compliance",
+      "conditional": true,
+      "branch": "safety_compliance"
+    },
+    {
+      "i": 39,
+      "source": "safety_compliance",
+      "target": "answer_fusion",
+      "conditional": true,
+      "branch": "answer_fusion"
+    },
+    {
+      "i": 40,
+      "source": "safety_compliance",
+      "target": "supervisor",
+      "conditional": true,
+      "branch": "supervisor"
+    },
+    {
+      "i": 41,
+      "source": "sales_employee",
+      "target": "handoff",
+      "conditional": true,
+      "branch": "handoff"
+    },
+    {
+      "i": 42,
+      "source": "sales_employee",
+      "target": "safety_compliance",
+      "conditional": true,
+      "branch": "safety_compliance"
+    },
+    {
+      "i": 43,
+      "source": "supervisor",
+      "target": "business_agent",
+      "conditional": true,
+      "branch": "business_agent"
+    },
+    {
+      "i": 44,
+      "source": "supervisor",
+      "target": "claim_agent",
+      "conditional": true,
+      "branch": "claim_agent"
+    },
+    {
+      "i": 45,
+      "source": "supervisor",
+      "target": "general_conversation",
+      "conditional": true,
+      "branch": "general_conversation"
+    },
+    {
+      "i": 46,
+      "source": "supervisor",
+      "target": "knowledge_agent",
+      "conditional": true,
+      "branch": "knowledge_agent"
+    },
+    {
+      "i": 47,
+      "source": "supervisor",
+      "target": "safety_compliance",
+      "conditional": true,
+      "branch": "safety_compliance"
+    },
+    {
+      "i": 48,
+      "source": "supervisor",
+      "target": "troubleshooting",
+      "conditional": true,
+      "branch": "troubleshooting"
+    },
+    {
+      "i": 49,
+      "source": "troubleshooting",
+      "target": "diagnostic_gate",
+      "conditional": false,
+      "branch": "diagnostic_gate"
+    },
+    {
+      "i": 50,
+      "source": "answer_fusion",
+      "target": "__end__",
+      "conditional": false,
+      "branch": "__end__"
+    }
+  ],
+  "registry": {
+    "business_agents": [
+      "business_agent",
+      "claim_agent",
+      "general_conversation",
+      "knowledge_agent",
+      "troubleshooting"
+    ],
+    "diagnostic_gate_nodes": [
+      "troubleshooting"
+    ],
+    "direct_route_nodes": [
+      "business_agent",
+      "claim_agent",
+      "knowledge_agent",
+      "troubleshooting"
+    ],
+    "employees": {
+      "it_support": "it_support_employee",
+      "finance": "finance_employee",
+      "hr_assistant": "hr_assistant_employee",
+      "ops": "ops_employee",
+      "researcher": "researcher_employee",
+      "sales": "sales_employee"
+    },
+    "intent_to_node": {
+      "knowledge": "knowledge_agent",
+      "business": "business_agent",
+      "troubleshoot": "troubleshooting",
+      "claim": "claim_agent"
+    }
+  },
+  "board": {
+    "items": [
+      {
+        "item": "P1",
+        "fixed_in_code": true,
+        "board_status": "✅ **已修**",
+        "board_status_text": "✅ 已修",
+        "verdict": "已解决",
+        "title": "数字尾号污染 query"
+      },
+      {
+        "item": "P2",
+        "fixed_in_code": true,
+        "board_status": "✅ **已修（结论已修正，见下）**",
+        "board_status_text": "✅ 已修（结论已修正，见下）",
+        "verdict": "已解决",
+        "title": "BM25 路引用溯源断裂"
+      },
+      {
+        "item": "P3",
+        "fixed_in_code": false,
+        "board_status": "⏸ **有意不做**",
+        "board_status_text": "⏸ 有意不做",
+        "verdict": "未解决",
+        "title": "外部源不受文档权限约束"
+      },
+      {
+        "item": "P4",
+        "fixed_in_code": true,
+        "board_status": "✅ **已做**（2026-10-22 复核更正）",
+        "board_status_text": "✅ 已做（2026-10-22 复核更正）",
+        "verdict": "已解决",
+        "title": "四份答案 prompt 近似副本"
+      },
+      {
+        "item": "P5",
+        "fixed_in_code": true,
+        "board_status": "✅ **已做**（2026-10-23 批次 7-L）",
+        "board_status_text": "✅ 已做（2026-10-23 批次 7-L）",
+        "verdict": "已解决",
+        "title": "员工 prompt 同一约束写两遍"
+      },
+      {
+        "item": "P6",
+        "fixed_in_code": false,
+        "board_status": "❌ **未做**",
+        "board_status_text": "❌ 未做",
+        "verdict": "未解决",
+        "title": "supervisor 派单 prompt 无注入防护"
+      },
+      {
+        "item": "P7",
+        "fixed_in_code": true,
+        "board_status": "✅ **已做**（2026-10-23 批次 7-L）",
+        "board_status_text": "✅ 已做（2026-10-23 批次 7-L）",
+        "verdict": "已解决",
+        "title": "工具循环降级不可观测"
+      },
+      {
+        "item": "P8",
+        "fixed_in_code": false,
+        "board_status": "❌ **未做**",
+        "board_status_text": "❌ 未做",
+        "verdict": "未解决",
+        "title": "每轮固定 4 次串行 LLM 调用"
+      },
+      {
+        "item": "P9",
+        "fixed_in_code": false,
+        "board_status": "❌ **未做**",
+        "board_status_text": "❌ 未做",
+        "verdict": "未解决",
+        "title": "RRF 去重键用内容前 100 字符"
+      }
+    ],
+    "solved": 5,
+    "total": 9,
+    "duplicate_rows": []
+  },
+  "mermaid": "---\nconfig:\n  flowchart:\n    curve: linear\n---\ngraph TD;\n\t__start__([<p>__start__</p>]):::first\n\tintent_recognition(intent_recognition)\n\tentity_extraction(entity_extraction)\n\tsupervisor(supervisor)\n\tknowledge_agent(knowledge_agent)\n\tbusiness_agent(business_agent)\n\ttroubleshooting(troubleshooting)\n\tdiagnostic_gate(diagnostic_gate)\n\tclaim_agent(claim_agent)\n\tgeneral_conversation(general_conversation)\n\tsafety_compliance(safety_compliance)\n\tanswer_fusion(answer_fusion)\n\temployee_dispatch(employee_dispatch)\n\thandoff(handoff)\n\tit_support_employee(it_support_employee)\n\tfinance_employee(finance_employee)\n\thr_assistant_employee(hr_assistant_employee)\n\tops_employee(ops_employee)\n\tresearcher_employee(researcher_employee)\n\tsales_employee(sales_employee)\n\t__end__([<p>__end__</p>]):::last\n\t__start__ --> intent_recognition;\n\tbusiness_agent --> safety_compliance;\n\tclaim_agent --> safety_compliance;\n\tdiagnostic_gate --> safety_compliance;\n\temployee_dispatch -. &nbsp;finance&nbsp; .-> finance_employee;\n\temployee_dispatch -. &nbsp;hr_assistant&nbsp; .-> hr_assistant_employee;\n\temployee_dispatch -. &nbsp;it_support&nbsp; .-> it_support_employee;\n\temployee_dispatch -. &nbsp;ops&nbsp; .-> ops_employee;\n\temployee_dispatch -. &nbsp;researcher&nbsp; .-> researcher_employee;\n\temployee_dispatch -.-> safety_compliance;\n\temployee_dispatch -. &nbsp;sales&nbsp; .-> sales_employee;\n\tentity_extraction -.-> business_agent;\n\tentity_extraction -.-> claim_agent;\n\tentity_extraction -.-> knowledge_agent;\n\tentity_extraction -.-> supervisor;\n\tentity_extraction -.-> troubleshooting;\n\tfinance_employee -.-> handoff;\n\tfinance_employee -.-> safety_compliance;\n\tgeneral_conversation --> safety_compliance;\n\thandoff -. &nbsp;finance&nbsp; .-> finance_employee;\n\thandoff -. &nbsp;hr_assistant&nbsp; .-> hr_assistant_employee;\n\thandoff -. &nbsp;it_support&nbsp; .-> it_support_employee;\n\thandoff -. &nbsp;ops&nbsp; .-> ops_employee;\n\thandoff -. &nbsp;researcher&nbsp; .-> researcher_employee;\n\thandoff -.-> safety_compliance;\n\thandoff -. &nbsp;sales&nbsp; .-> sales_employee;\n\thr_assistant_employee -.-> handoff;\n\thr_assistant_employee -.-> safety_compliance;\n\tintent_recognition -.-> answer_fusion;\n\tintent_recognition -.-> employee_dispatch;\n\tintent_recognition -.-> entity_extraction;\n\tintent_recognition -.-> general_conversation;\n\tit_support_employee -.-> handoff;\n\tit_support_employee -.-> safety_compliance;\n\tknowledge_agent --> safety_compliance;\n\tops_employee -.-> handoff;\n\tops_employee -.-> safety_compliance;\n\tresearcher_employee -.-> handoff;\n\tresearcher_employee -.-> safety_compliance;\n\tsafety_compliance -.-> answer_fusion;\n\tsafety_compliance -.-> supervisor;\n\tsales_employee -.-> handoff;\n\tsales_employee -.-> safety_compliance;\n\tsupervisor -.-> business_agent;\n\tsupervisor -.-> claim_agent;\n\tsupervisor -.-> general_conversation;\n\tsupervisor -.-> knowledge_agent;\n\tsupervisor -.-> safety_compliance;\n\tsupervisor -.-> troubleshooting;\n\ttroubleshooting --> diagnostic_gate;\n\tanswer_fusion --> __end__;\n\tclassDef default fill:#f2f0ff,line-height:1.2\n\tclassDef first fill-opacity:0\n\tclassDef last fill:#bfb6fc\n"
+}
