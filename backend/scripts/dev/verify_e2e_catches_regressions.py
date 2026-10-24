@@ -3904,6 +3904,60 @@ def main() -> int:
                 "tests/test_no_real_model_weights_in_tests_guard.py",
             ],
         ),
+        # ── 批次 7-AB: 测试期不得真连外部依赖 (2026-10-24) ────────────────
+        (
+            "权限语义守卫（agent 不再停在检索接缝处）",
+            # 后果: 假检索改成返回一个结果字典 ⇒ agent **继续往下走**:
+            #   · troubleshoot 的 `is_high_risk=True` 分支 = 「KB 未命中」=
+            #     **诊断模式** ⇒ 真跑 DiagnosticAgent → 真检索(真 Milvus/Neo4j/
+            #     真 MCP stdio 子进程) + 真 LLM(主仓有 key 时真花钱);
+            #   · knowledge/business/claim 走 LLM 生成分支。
+            # ⇒ 症状: 该文件从 7.6s 退回 ~62s, 且会去连开发者正在跑的容器。
+            # ⚠️ 变异的是**测试文件**: 这条守的是"测试期不得真连外部依赖"这条
+            #   **成本 + 隔离属性**, 产品侧没有对应的判定分支可破坏。
+            BACKEND_ROOT / "tests" / "test_permissions_semantics.py",
+            (
+                r"^        def _spy\(\*\*kwargs\):\r?\n"
+                r"            captured\.update\(kwargs\)\r?\n"
+                r"            raise _RetrievalObserved$"
+            ),
+            (
+                "        def _spy(**kwargs):\n"
+                "            captured.update(kwargs)\n"
+                '            return {"is_high_risk": True, "context_text": "",\n'
+                '                    "merged": [], "doc_results": []}'
+            ),
+            [
+                "tests/test_permissions_semantics.py",
+                "tests/test_no_external_calls_in_tests_guard.py",
+            ],
+        ),
+        (
+            "权限语义守卫（第五路扩展源清单不再替身）",
+            # 后果: 第五路(扩展源)读 extensions 表 ⇒ 拿到 4 个 enabled=1 的内置
+            #   demo MCP server ⇒ 每次检索逐个真跑 ⇒ 每个拉起一个 **stdio
+            #   子进程**(实测每个 ~1.7s)。2026-10-24 全量实测: 整个
+            #   backend/tests 套件共拉起 **125 次**, 其中 102 次是"意外"。
+            # ⇒ 症状: 该文件从 7.6s 退回 ~62s, 而测试**照样全绿**。
+            BACKEND_ROOT / "tests" / "test_permissions_semantics.py",
+            r"^([ \t]+)no_extensions\(\),$",
+            r"\1# 变异: 不再替身扩展源清单",
+            [
+                "tests/test_permissions_semantics.py",
+                "tests/test_no_external_calls_in_tests_guard.py",
+            ],
+        ),
+        (
+            "外部接缝探针（记账失效 ⇒ 探针变摆设）",
+            # 后果: 探针不再记账 ⇒ 「测试期不得真连外部依赖」这条守卫**根本没
+            #   生效**: 权限语义守卫会悄悄去拉 MCP 子进程 / 连 Milvus / 连真 LLM,
+            #   而症状只是「这个文件变慢了」—— 不报错、不告警、测试照样全绿。
+            # ⚠️ 这是 7-X 的老坑: 只钉"探针存在"不够, 必须钉"探针真的会响"。
+            BACKEND_ROOT / "tests" / "_hermetic.py",
+            r"^([ \t]+)report\.record\(seam\)$",
+            r"\1pass  # 变异: 探针不再记账",
+            ["tests/test_no_external_calls_in_tests_guard.py"],
+        ),
     ]
 
     # ── 只校验清单本身(不跑任何测试): --check-anchors ──────────────

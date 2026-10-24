@@ -19,12 +19,65 @@ test_permissions_semantics.py — S2: permitted_doc_ids 的三态语义
 
 ⚠️ 不存在 admin 旁路: 管理员走的是"拿到包含全部 doc_id 的列表"这条 [..] 路径,
    根本不会传 None。所以 `None` 态只有一个来源 —— 无权限上下文的内部调用。
+
+----------------------------------------------------------------
+⭐⭐ 本文件必须**密闭**: 不得在测试期真连外部依赖 (2026-10-24, 批次 7-AB)
+----------------------------------------------------------------
+实测(修复前): 本文件整跑 **61.65s**, 其中 ~55s 花在**拉起 4 个 MCP stdio
+子进程**上 —— 每次检索都走第五路(扩展源), 而第五路会把「已启用的扩展源」
+逐个真跑一遍(内置 4 个 demo MCP server 都被 enabled=1 播种进 extensions 表)
+⇒ 每个 server 一次子进程(实测每个 ~2.5s)。同一个文件还顺手连了开发者
+**正在跑的** Milvus / Neo4j 容器。
+
+症状只有「这个文件变慢了」—— 不报错、不告警、测试照样全绿 ⇒ 缺的是闸门。
+
+本文件的三道闸:
+  1. ⭐ 假检索**抓到参数就抛异常**(`_RetrievalObserved`) ⇒ agent **停在检索
+     接缝处**, 绝不继续往下走(往下走就会碰到外部依赖)。
+  2. ⭐ 第五路(扩展源)清单被替身成"没有启用的扩展源" ⇒ 不拉 MCP 子进程。
+  3. ⭐ `hermetic(...)` 探针: 在外部接缝上装记账式探针, 用例结束断言
+     「一次外部访问都没发生」⇒ 回归时**立刻**变红(毫秒级), 而不是
+     悄悄慢 11 秒。
+
+⚠️ 探针为什么住在 `tests/_hermetic.py` 而不是本文件:
+   变异注册表里有直接改本文件的变异 ⇒ 探针与被测对象同生共死,
+   变异顺手删掉探针 ⇒ 变异变成 no-op(打偏)。探针的"本身有效"由
+   `tests/test_no_external_calls_in_tests_guard.py` 的自检用例负责。
 ================================================================
 """
 
 from unittest.mock import MagicMock, patch
 
 import pytest
+
+from tests._hermetic import (
+    SEAM_DIAGNOSTIC_LLM,
+    SEAM_DIAGNOSTIC_RETRIEVAL,
+    SEAM_EXTENSION_LIST,
+    SEAM_HTTP_SEND,
+    SEAM_MCP_STDIO,
+    hermetic,
+    no_extensions,
+)
+
+
+class _RetrievalObserved(Exception):
+    """假检索抓到参数后抛出 —— 让 agent **停在检索接缝处**。
+
+    ⭐ 为什么用异常, 而不是让假检索返回一份结果字典:
+      返回字典 ⇒ agent 会**继续往下走**(取分支 → 调 LLM / 进诊断模式),
+      而"往下走"会碰到外部依赖:
+        · troubleshoot 的 `is_high_risk=True` 分支 = 「KB 未命中」= **诊断模式**
+          ⇒ 会真跑 DiagnosticAgent → 真检索(真 Milvus/Neo4j/MCP) + 真 LLM;
+        · 员工节点会进工具循环 → 真检索。
+      ⭐ 此前这个文件里的假检索返回 `is_high_risk=True`, 注释写着
+      「短路：不调 LLM」—— 那句话对 knowledge/business/claim 成立,
+      对 troubleshoot **恰好相反**(它是全仓唯一"无结果 = 进诊断模式"的 agent)。
+      ⇒ 注释与行为不一致 ⇒ 测试悄悄跑了整条诊断链。
+
+      本文件断言的是「**转发参数**」, 检索之后发生什么与它无关
+      ⇒ 停在接缝处最诚实, 也最省。
+    """
 
 # 4 个转发 permitted_doc_ids 的业务 Agent（参数化覆盖，防止漏网）
 AGENT_MODULES = [
@@ -51,34 +104,39 @@ def _run_agent(module_path, symbol, permitted_doc_ids):
 
     ⚠️ 必须 patch **模块属性**：4 个 Agent 都在模块级 import grounded_retrieve，
     函数体内按全局名查找。patch 参数不生效（会打到真实检索链路）。
+
+    ⭐ 假检索**抓到参数就抛异常** ⇒ agent 停在检索接缝处(理由见
+      `_RetrievalObserved`)。探针覆盖诊断分支的两个外部读
+      (诊断用检索 / 诊断用 LLM) ⇒ 万一有人把哨兵删了, 用例会**立刻**变红。
     """
-    import importlib
+    with hermetic(
+        f"agent:{module_path}",
+        seams=(SEAM_DIAGNOSTIC_RETRIEVAL, SEAM_DIAGNOSTIC_LLM, SEAM_HTTP_SEND),
+    ) as report:
+        import importlib
 
-    mod = importlib.import_module(module_path)
-    # knowledge 的核心逻辑在模块级函数里，其余是类的 __call__
-    if symbol.startswith("_"):
-        fn = getattr(mod, symbol)
-    else:
-        agent = getattr(mod, symbol)()
-        fn = agent.__call__
+        mod = importlib.import_module(module_path)
+        # knowledge 的核心逻辑在模块级函数里，其余是类的 __call__
+        if symbol.startswith("_"):
+            fn = getattr(mod, symbol)
+        else:
+            agent = getattr(mod, symbol)()
+            fn = agent.__call__
 
-    captured = {}
+        captured = {}
 
-    def _spy(**kwargs):
-        captured.update(kwargs)
-        return {
-            "is_high_risk": True,   # 短路：不调 LLM，本文件只测参数转发
-            "context_text": "",
-            "merged": [],
-            "doc_results": [],
-        }
+        def _spy(**kwargs):
+            captured.update(kwargs)
+            raise _RetrievalObserved
 
-    with (
-        patch.object(mod, "grounded_retrieve", _spy),
-        patch.object(mod, "get_llm", MagicMock()),
-    ):
-        fn(_state(permitted_doc_ids))
+        with (
+            patch.object(mod, "grounded_retrieve", _spy),
+            patch.object(mod, "get_llm", MagicMock()),
+        ):
+            with pytest.raises(_RetrievalObserved):
+                fn(_state(permitted_doc_ids))
 
+    assert not report.attempts, report.summary()
     assert "permitted_doc_ids" in captured, (
         f"{module_path} 没有调用 grounded_retrieve —— 测试打在错误的符号上"
     )
@@ -297,8 +355,12 @@ def test_employees_forwards_scope_without_coercion():
 
 
 class _FakeNoToolLLM:
-    """永不请求工具的假 LLM —— 员工节点带 task_id 会进工具循环直接打真供应商,
-    而本用例只关心"参数有没有被 `or None` 改写", 不该依赖付费配额。"""
+    """永不请求工具的假 LLM —— 员工节点带 task_id 会进工具循环直接打真供应商。
+
+    ⭐ 哨兵生效时本类**用不上**(agent 停在检索接缝处)。留着是**兜底**:
+    万一有人把哨兵删了, 这一行仍保证不会去真打付费供应商
+    —— 否则「删哨兵」这个改动会顺手变成"真花钱"的改动。
+    """
 
     class _Resp:
         content = "（替身）"
@@ -316,33 +378,45 @@ def test_employees_behaviorally_forwards_empty_scope():
 
     与上面那条源码形态检查互补: 那条抓"就这么写", 这条抓"实际传了什么"。
     少任何一条都会留盲区 —— 前者对写法变形敏感, 后者对重构敏感。
+
+    ⭐ 与 7-AB 之前相比, 这里不再让员工节点**跑完整条链**:
+      员工节点带 task_id 会进工具循环, 工具循环里的 KB 工具会去真检索
+      ⇒ 真 Milvus / 真 Neo4j / 真 MCP 子进程(实测该用例 6.6s, 其中 4.0s
+      是拉起 MCP 子进程)。本用例断言的是"转发了什么", 于是让节点
+      **停在检索接缝处** —— 断言更准, 成本归零, 且外部依赖一个都不碰。
     """
     import importlib
     import uuid as _uuid
     from unittest.mock import patch
 
-    mod = importlib.import_module("app.agents.employees")
-    captured: dict = {}
+    with hermetic(
+        "employee:it_support",
+        seams=(SEAM_EXTENSION_LIST, SEAM_DIAGNOSTIC_RETRIEVAL, SEAM_HTTP_SEND),
+    ) as report:
+        mod = importlib.import_module("app.agents.employees")
+        captured: dict = {}
 
-    def _spy(*args, **kwargs):
-        captured.update(kwargs)
-        return {"is_high_risk": True, "context_text": "", "merged": [], "doc_results": []}
+        def _spy(*args, **kwargs):
+            captured.update(kwargs)
+            raise _RetrievalObserved
 
-    with (
-        patch.object(mod, "grounded_retrieve", _spy),
-        patch("app.utils.llm.get_llm", lambda *a, **k: _FakeNoToolLLM()),
-    ):
-        agent = mod.ItSupportEmployee()
-        agent._answer = lambda q, c: "答复"  # type: ignore[method-assign]
-        agent({
-            "messages": [],
-            "task_id": f"task_{_uuid.uuid4().hex[:8]}",
-            "current_employee": "it_support",
-            "permitted_doc_ids": [],
-            "user_id": "u_zero",
-            "user_roles": ["viewer"],
-        })
+        with (
+            patch.object(mod, "grounded_retrieve", _spy),
+            patch("app.utils.llm.get_llm", lambda *a, **k: _FakeNoToolLLM()),
+        ):
+            agent = mod.ItSupportEmployee()
+            agent._answer = lambda q, c: "答复"  # type: ignore[method-assign]
+            with pytest.raises(_RetrievalObserved):
+                agent({
+                    "messages": [],
+                    "task_id": f"task_{_uuid.uuid4().hex[:8]}",
+                    "current_employee": "it_support",
+                    "permitted_doc_ids": [],
+                    "user_id": "u_zero",
+                    "user_roles": ["viewer"],
+                })
 
+    assert not report.attempts, report.summary()
     assert "permitted_doc_ids" in captured, "员工节点没调用检索层 —— 测试没打在真实路径上"
     assert captured["permitted_doc_ids"] == [], (
         f"employees 把零权限空列表改写成了 {captured['permitted_doc_ids']!r} —— "
@@ -367,20 +441,32 @@ def _hybrid_with_capture(permitted_doc_ids):
     bm25.ids = ["faq-1"]          # 非空，避免触发"索引为空"的错误分支
     bm25.search.return_value = []
 
-    with (
-        patch.object(graph_rag, "get_chroma_store", return_value=store),
-        patch.object(graph_rag, "get_bm25", return_value=bm25),
-        patch.object(graph_rag, "get_entity_neighbors_batch", return_value={}),
-        patch.object(graph_rag, "search_weknora", return_value=[]),
-        patch.object(graph_rag, "get_neo4j_driver", MagicMock()),
-        patch.object(graph_rag.reranker, "rerank", side_effect=RuntimeError("no rerank")),
-    ):
-        graph_rag.hybrid_retrieve(
-            question="ERP-5001",
-            linked_entities=[],
-            top_k=5,
-            permitted_doc_ids=permitted_doc_ids,
-        )
+    with hermetic(
+        f"hybrid:permitted={permitted_doc_ids!r}",
+        seams=(SEAM_EXTENSION_LIST, SEAM_MCP_STDIO, SEAM_HTTP_SEND),
+    ) as report:
+        with (
+            patch.object(graph_rag, "get_chroma_store", return_value=store),
+            patch.object(graph_rag, "get_bm25", return_value=bm25),
+            patch.object(graph_rag, "get_entity_neighbors_batch", return_value={}),
+            patch.object(graph_rag, "search_weknora", return_value=[]),
+            patch.object(graph_rag, "get_neo4j_driver", MagicMock()),
+            patch.object(graph_rag.reranker, "rerank", side_effect=RuntimeError("no rerank")),
+            # ⭐⭐ 第五路(扩展源)必须**一个启用的扩展源都没有**:
+            #   list_enabled() 读到的是 extensions 表, 而该表被播种了 4 个
+            #   enabled=1 的内置 demo MCP server ⇒ 每次检索都会逐个真跑一遍
+            #   ⇒ 每个拉起一个 **stdio 子进程**(实测每个 ~1.7s, 一次检索 ~7s)。
+            #   本用例不测第五路 ⇒ 清单为空, 语义上就是"没配扩展源"。
+            no_extensions(),
+        ):
+            graph_rag.hybrid_retrieve(
+                question="ERP-5001",
+                linked_entities=[],
+                top_k=5,
+                permitted_doc_ids=permitted_doc_ids,
+            )
+
+    assert not report.attempts, report.summary()
 
     calls = {
         c.kwargs["collection_name"]: c.kwargs.get("where")
