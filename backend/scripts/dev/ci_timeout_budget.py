@@ -62,6 +62,7 @@ import json
 import math
 import re
 import sys
+from datetime import date
 from pathlib import Path
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -557,6 +558,26 @@ def _set_budget(src: str, key: str, value: str) -> str:
     return _sub_once(pat, r"\g<1>" + value, src, key)
 
 
+def _source_label(paths: list[Path]) -> str:
+    """把「这批数来自**哪些**成本制品」写成**出处**。
+
+    ⭐⭐ 为什么必须有它（2026-10-24 批次 7-AE 收尾时实测踩到）:
+      `backfill` 原来只刷**数字**，不刷**出处** ⇒ 实测记录里的 `source`
+      一直指着**上一轮**的文件 ⇒ 一份叫「实测记录」的文件指着错的轮次
+      ⇒ 比没有出处更糟：它看起来是可信的。
+      ⇒ 出处由**工具**写 ⇒ 指着错轮次这件事结构上不可能发生。
+
+    ⚠️ 相对路径以**仓库根**为基准（绝对路径落在仓库外时原样保留）。
+    """
+    out: list[str] = []
+    for p in paths:
+        try:
+            out.append(p.resolve().relative_to(REPO_ROOT).as_posix())
+        except ValueError:
+            out.append(p.as_posix())
+    return ", ".join(out)
+
+
 def backfill(
     timings_paths: list[Path],
     ci_path: Path = CI_YML,
@@ -666,6 +687,10 @@ def backfill(
             "measured_per_entry_seconds": round(per_entry, 2),
             "measured_entries": entries,
             "measured_shard_seconds": [round(s, 1) for s in shard_secs],
+            # ⭐ 出处 / 日期**也由工具写** ⇒ 记录永远指着它自己这一轮
+            #   （只刷数字不刷出处 ⇒ 记录会一直指着上一轮 ⇒ 实测踩到过）
+            "measured_at": date.today().isoformat(),
+            "source": _source_label(timings_paths),
         }
     )
     if commit:

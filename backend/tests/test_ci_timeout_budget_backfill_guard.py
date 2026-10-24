@@ -20,6 +20,7 @@
   · 把 backfill 里写 `baseline_seconds` 的那行摘掉 ⇒ ① 红
   · 把 `check` 里「基线低于实测 ⇒ 报错」那条摘掉 ⇒ ② 红
   · 把 backfill 写上限改成**写死**的数 ⇒ ③ 红
+  · 把 backfill 写**出处**（`source`）那行摘掉 ⇒ ⑧ 红（记录会指着上一轮）
 
 ⚠️ 纪律（7-AB 实测踩到）:
   **反例里不许写死会变的数**（例如把 `@budget entries: 238` 写死）——
@@ -283,3 +284,44 @@ def test_real_budget_baseline_is_not_below_latest_measurement():
         f"ci.yml 里的 baseline_seconds({got}) 低于最近一次实测({floor}) ⇒ "
         f"它已经退化成「偏低的下界」⇒ 跑 `ci_timeout_budget.py backfill` 回填"
     )
+
+
+# ── ⑧ 出处必须由**工具**写（不许手写 ⇒ 不会指着别的一轮）──────────────
+def test_backfill_records_provenance(tmp_path: Path):
+    """回填必须把「这批数来自哪**些**成本制品 / 哪天测的」写进记录。
+
+    ⭐⭐ 这条守的是**本批自己的产物里**发现的真缺陷（2026-10-24 7-AE 收尾时实测）:
+      `backfill` 刷了**数字**，却没刷**出处** ⇒ 记录里的 `source` 一直指着
+      **上一轮**的文件 ⇒ 一份叫「实测记录」的文件指着错的轮次
+      ⇒ 比没有出处更糟：它看起来是可信的。
+      ⇒ 修法: 出处 / 日期由**工具**写 ⇒ 指着错轮次这件事**结构上不可能**发生。
+
+    ⚠️ 夹具先放一份**指着别的一轮**的旧记录 ⇒ 直接复现那个症状。
+    """
+    ci_copy = tmp_path / "ci.yml"
+    shutil.copy2(CI_YML, ci_copy)
+    art = tmp_path / "measurements.json"
+    art.write_text(
+        json.dumps(
+            {"source": "上一轮的成本制品", "measured_at": "1999-01-01"}, ensure_ascii=False
+        ),
+        encoding="utf-8",
+        newline="",
+    )
+    timings, _entries, _baseline, _shard_secs = _fixture_round(tmp_path)
+
+    rc, out = _run_backfill(timings, ci_copy, art)
+    assert rc == 0, f"backfill 失败了（rc={rc}）:\n{out}"
+
+    meas = json.loads(art.read_text(encoding="utf-8"))
+    source = str(meas.get("source", ""))
+    assert source, "回填没写出处 ⇒ 实测记录看不出它是哪一轮的 ⇒ 会一直指着上一轮"
+    assert "上一轮的成本制品" not in source, (
+        f"回填把**旧的出处**留下了（source={source!r}）⇒ 它指着别的一轮 ⇒ "
+        f"这份「实测记录」在撒谎"
+    )
+    for p in timings:
+        assert p.name in source, (
+            f"出处里没有 {p.name} ⇒ 它记的不是这批成本制品 ⇒ 指着别的一轮"
+        )
+    assert meas.get("measured_at"), "回填没写日期 ⇒ 记录看不出是什么时候测的"

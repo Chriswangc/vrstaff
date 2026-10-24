@@ -3318,6 +3318,17 @@ def main() -> int:
             r"\1timeout = 60  # 变异: 上限写死，不再按需算",
             ["tests/test_ci_timeout_budget_backfill_guard.py"],
         ),
+        (
+            "CI 预算回填（出处不再记录）",
+            # ⭐ 实测记录里的 `source`（这批数来自**哪些**成本制品）必须由**工具**写。
+            #   写死 ⇒ 记录会一直指着**上一轮**的文件 ⇒ 一份叫「实测记录」的文件指着错的轮次
+            #   ⇒ 比没有出处更糟：它看起来是可信的。
+            #   ⚠️ 这是 7-AE **自己的产物**里实测到的（收尾时自己的记录就指错了轮次）。
+            BACKEND_ROOT / "scripts" / "dev" / "ci_timeout_budget.py",
+            r'^([ \t]*)"source": _source_label\(timings_paths\),$',
+            r'\1"source": "（变异：出处不再记录）",',
+            ["tests/test_ci_timeout_budget_backfill_guard.py"],
+        ),
 
         # ── 办公室两层全屏的专属变异 (2026-10-23, 批次 7-S 补登) ──────────
         # ⭐ 这 16 条守的是 `frontend/tests/officeFullscreen.test.tsx` 里那 19 条
