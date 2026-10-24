@@ -358,12 +358,11 @@ jobs:
     #       ⇒ 分类标签会骗人 ⇒ 模型要**按文件**算:
     #         `python -m scripts.dev.probe_mutation_cost_model --measure`
     #       (已在库; 它走**与整轮同一个跑器** ⇒ 测出来的秒数就是变异阶段的真实成本)
-    # @budget entries: 233
+    # @budget entries: 238
     # @budget baseline_seconds: 390
     # @budget per_entry_seconds: 9.53
     # @budget safety_factor: 8
     # @budget shards: 3
-    # @budget shard_seconds: 975.8, 1020.5, 825.2
     # ⚠️⚠️ `shard_seconds` = **每片自己的实测秒数**（「基线+变异」）
     #   ⚠️ **只能放实测值**: 注册表一变, 旧实测立刻退化成「偏低的下界」
     #     ⇒ 拿旧测量冒充现状 = 谎报 ⇒ 过渡态宁可**移除该字段**
