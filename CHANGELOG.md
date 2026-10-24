@@ -61,6 +61,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 覆盖矩阵守卫 ✅ 9 passed；预算/分片守卫 ✅ 26 passed；`ruff check` ✅；
 - 整轮实跑：整轮 **342/342 全红**（3 片），0 仍绿 / 0 改坏 / 0 跳过；点名覆盖度 **340/342 = 99.4%**；预算按实测回填（entries 342 / baseline 800.7s / per_entry 7.69s / timeout **187**）
 
+### 批次 7-AH（修复）：预算回填守卫的**夹具**与仓库真实实测记录**耦合** ⇒ g1 实测暴露（2026-10-25）
+
+**症状（最终提交态 g1 实测暴露，不是推测）**
+
+```
+1 failed, 2715 passed, 5 skipped, 52 warnings in 650.37s
+FAILED tests/test_ci_timeout_budget_backfill_guard.py::test_backfill_result_passes_check
+  ❌ 预算块里的 baseline_seconds(600.0) 低于最近一次实测(800.7)
+```
+
+**根因（三层）**
+
+- 守卫 ④ 的夹具用**合成** timings（基线合计 **600.0**）回填到**临时** ci.yml，再跑 `check` 验自洽；
+- 而 `ci_timeout_budget.py check` 的 CLI **只接一个位置参数**
+  ⇒ `check()` 里那个 `artifact_path`（注释写着「**只为夹具测试留的口子**」）**没被暴露**
+  ⇒ 夹具的 `check` 只能读**仓库里那份真实**记录
+  ⇒ 拿「**合成的 600**」比「**真实的 800.7**」⇒ **必红**；
+- ⭐⭐ 而那个红**与夹具本身对不对毫无关系** ——
+  7-AE 时真实基线 535.9 < 600 ⇒ **恰好通过**；本批真实基线涨到 800.7 ⇒ **露馅**。
+
+⭐⭐⭐ **「某个测试一直是绿的」不构成「它测的东西没问题」的证据** ——
+它可能只是在等一个**会涨的数**把它顶红。
+
+**改动**
+
+- `backend/scripts/dev/ci_timeout_budget.py`：`check` 模式改用 argparse，新增 **`--artifact`**
+  （**默认仍是仓库里那份** ⇒ CI 的真实约束**不变**）。
+- `backend/tests/test_ci_timeout_budget_backfill_guard.py`：
+  - `_run_check()` 新增可选 `artifact`；④ 号用例改用**夹具自己那份**记录
+    ⇒ **夹具自带它所依赖的文件**；
+  - ⭐ 新增 **⑨ 号用例**（守卫 8 → **9 条**）：同时钉住「显式 `--artifact` **真的生效**」
+    与「**不给**它时**仍然**用仓库里那份」⇒ 防止「为修夹具而开的口子」架空 ⑤ 号那条防线。
+
+**⭐ 这条新守卫能红**（实测，不是推理）：撤掉工具的 `--artifact` 支持后复跑 ⇒
+**2 failed / 7 passed** ⇒ 修复确实被这两条守着。
+
 ### 批次 7-AE（修复）：CI 预算块的**基线**停在 390（7-S 时代）而实测已到 477.2 ⇒ 回填搬进仓库 + 给「过期」装上会红的闸门（2026-10-24）
 
 **为什么（7-AD 顺手记下的那个缺陷）**
