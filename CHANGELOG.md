@@ -59,6 +59,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 每条 **8.90** 秒（7-W 10.06 → 7-X 11.56 → **7-Y 8.90** ⇒ 它根本不是常数）
 - CI 预算回填：`entries 228` / `per_entry_seconds 8.90` / `shard_seconds 1039.6, 806.6, 933.8`
   ⇒ need = max(模型 122, 实测 139) = **139** ⇒ `timeout-minutes 140`
+- **最终提交态 g1**（`27489b4`）：**2697 passed / 5 skipped**（807.37s）
+  ⇒ 7-X 那轮 2668 ⇒ **正好 +29** = 新守卫的条数（29 → 58）；
+  且实跑态 `6b5dde1` → 最终态 `27489b4` 之间**脚本 / 守卫 / 插件 0 处改动**。
 
 ### 批次 7-X（阶段一）：「这条变异打红了哪几条用例」——**测出来**，而不是人写映射表（2026-10-24）
 
