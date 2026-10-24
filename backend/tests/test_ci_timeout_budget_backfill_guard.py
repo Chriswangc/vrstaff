@@ -52,9 +52,22 @@ SHARDS = 3
 
 
 # ── 工具函数 ────────────────────────────────────────────────────────
-def _run_check(ci_path: Path, timeout: int = 180) -> tuple[int, str]:
+def _run_check(
+    ci_path: Path, timeout: int = 180, artifact: Path | None = None
+) -> tuple[int, str]:
+    """跑 `check`。
+
+    ⭐ `artifact` 给**夹具**用：夹具用**合成** timings 回填了**自己的**实测记录
+      ⇒ 验它自洽时必须拿**它自己那份**记录去比
+      ⇒ 否则就会拿「合成的基线」去比「仓库里真实的实测基线」⇒ 必红，
+         而那个红**与夹具对不对无关**（2026-10-24 批次 7-AH 实测暴露）。
+      ⚠️ **不给** `artifact` 时走**默认**（仓库里那份）⇒ CI 的真实约束不变。
+    """
+    cmd = [sys.executable, str(SCRIPT), "check", str(ci_path)]
+    if artifact is not None:
+        cmd += ["--artifact", str(artifact)]
     proc = subprocess.run(
-        [sys.executable, str(SCRIPT), "check", str(ci_path)],
+        cmd,
         cwd=str(BACKEND_ROOT),
         capture_output=True,
         text=True,
@@ -222,7 +235,17 @@ def test_backfill_sets_timeout_to_tool_computed_need(tmp_path: Path):
 
 # ── ④ 回填出来的块必须**自洽**（工具自己也要收尾自检）────────────────
 def test_backfill_result_passes_check(tmp_path: Path):
-    """回填后的文件必须过 `check`（⇒ 写进去就自洽，不是"回去再修"）。"""
+    """回填后的文件必须过 `check`（⇒ 写进去就自洽，不是"回去再修"）。
+
+    ⭐⭐ 2026-10-24 批次 7-AH 实测暴露（**这条自己红了**）:
+      夹具用**合成** timings 回填 ⇒ 写进临时 ci.yml 的基线是**合成的**（600.0）
+      ⇒ 而 `check` 若拿**仓库里那份真实**实测记录（当时 800.7）来比
+      ⇒ 「600 < 800.7」⇒ 红 ⇒ 而那个红**与夹具本身对不对毫无关系**
+      ⇒ ⇒ 夹具的绿灯只是「**恰好**没踩到那个跨文件耦合」。
+    ⇒ 修法: 夹具验自洽时**必须用自己那份**实测记录（`--artifact`）
+      ⇒ 夹具**自带**它所依赖的那份文件 ⇒ 不再受仓库现值影响。
+    ⚠️ **默认路径不变**（仍读仓库里那份）⇒ 守卫 ⑤ 那条「谎报」防线不受影响。
+    """
     ci_copy = tmp_path / "ci.yml"
     shutil.copy2(CI_YML, ci_copy)
     art = tmp_path / "measurements.json"
@@ -231,7 +254,7 @@ def test_backfill_result_passes_check(tmp_path: Path):
     rc, out = _run_backfill(timings, ci_copy, art)
     assert rc == 0, f"backfill 失败了（rc={rc}）:\n{out}"
 
-    rc2, out2 = _run_check(ci_copy)
+    rc2, out2 = _run_check(ci_copy, artifact=art)
     assert rc2 == 0, f"回填后的预算块不自洽（rc={rc2}）:\n{out2}"
 
 
@@ -325,3 +348,45 @@ def test_backfill_records_provenance(tmp_path: Path):
             f"出处里没有 {p.name} ⇒ 它记的不是这批成本制品 ⇒ 指着别的一轮"
         )
     assert meas.get("measured_at"), "回填没写日期 ⇒ 记录看不出是什么时候测的"
+
+
+# ── ⑨ `check --artifact` 这个口子必须**真的生效**（且默认路径不受影响）──
+def test_check_honors_explicit_artifact_but_default_still_uses_repo_record(tmp_path: Path):
+    """给了 `--artifact` 就用它；**不给**就必须仍然用仓库里那份。
+
+    ⭐⭐ 这条守的是「口子」本身（2026-10-24 批次 7-AH）：
+      ④ 之所以会红，是因为 `check` 拿**仓库真实**的实测记录去比**夹具的合成**基线。
+      ⇒ 修法是给 `check` 加 `--artifact`（`check()` 函数早有这个参数，只是 CLI 没暴露）。
+      ⇒ ⚠️ **风险**：口子开大了 ⇒ 「谎报」那条防线（⑤）被架空。
+      ⇒ 所以本条同时钉住两件事:
+        · 显式 `--artifact` **真的生效**（用一份**下界很高**的记录 ⇒ 必须红）
+        · **不给** `--artifact` 时**仍然**用仓库里那份（改小基线 ⇒ 仍然红）
+    """
+    ci_copy = tmp_path / "ci.yml"
+    shutil.copy2(CI_YML, ci_copy)
+
+    # ---- ① 显式 artifact: 下界很高 ⇒ 一定「过期」⇒ 必须红 ----
+    high_floor = tmp_path / "high_floor.json"
+    high_floor.write_text(
+        json.dumps({"measured_baseline_seconds": 999999.0}, ensure_ascii=False),
+        encoding="utf-8",
+        newline="\n",
+    )
+    rc, out = _run_check(ci_copy, artifact=high_floor)
+    assert rc == 1, f"给了 `--artifact` 也没被采纳（rc={rc}）⇒ 那个口子是假的:\n{out}"
+    assert "低于最近一次实测" in out, f"报错没指向「基线过期」:\n{out}"
+
+    # ---- ② 默认路径: 仍然用仓库里那份 ⇒ 把基线改小 ⇒ 仍然红 ----
+    src = CI_YML.read_text(encoding="utf-8")
+    variant = re.sub(
+        r"^([ \t]*#[ \t]*@budget baseline_seconds:).*$",
+        r"\g<1> 1",
+        src,
+        flags=re.M,
+    )
+    assert variant != src, "预算块里没有 `@budget baseline_seconds:` ⇒ 格式变了，本条要跟着改"
+    p = tmp_path / "stale_default.yml"
+    p.write_text(variant, encoding="utf-8", newline="\n")
+    rc2, out2 = _run_check(p)  # ⚠️ **不给** artifact ⇒ 默认 = 仓库里那份
+    assert rc2 == 1, f"默认路径不再核对仓库里的实测记录了（rc={rc2}）⇒ 「谎报」没人抓:\n{out2}"
+    assert "低于最近一次实测" in out2, f"报错没指向「基线过期」:\n{out2}"

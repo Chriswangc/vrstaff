@@ -748,8 +748,18 @@ def main(argv: list[str]) -> int:
         calc(float(argv[2]), float(argv[3]), int(argv[4]))
         return 0
     if mode == "check":
-        path = Path(argv[2]) if len(argv) > 2 else CI_YML
-        return check(path)
+        # ⭐⭐ `--artifact` 是**给夹具留的口子**（2026-10-24 批次 7-AH 实测暴露）:
+        #   守卫的夹具用**合成** timings 回填到临时 ci.yml, 再跑 `check` 验它自洽
+        #   ⇒ 而 `check` 若**只**读仓库里那份真实实测记录, 就会拿
+        #     「合成的基线(600)」去比「真实的实测基线(800.7)」⇒ 必红
+        #   ⇒ 而那个红**与夹具本身对不对无关** ⇒ 守卫的绿灯只是「恰好」没踩到耦合。
+        # ⚠️ **默认值不变**(= 仓库里那份) ⇒ CI 的真实约束**仍然是**「对仓库里的实测记录」
+        #   （守卫 ⑤ `test_stale_baseline_is_rejected` 走的就是默认路径 ⇒ 那条防线不受影响）。
+        ap = argparse.ArgumentParser(prog="ci_timeout_budget.py check")
+        ap.add_argument("ci", nargs="?", default=str(CI_YML), help="要校验的 ci.yml（默认仓库里的）")
+        ap.add_argument("--artifact", default=str(MEASUREMENTS), help="实测记录文件（默认仓库里的）")
+        args = ap.parse_args(argv[2:])
+        return check(Path(args.ci), artifact_path=Path(args.artifact))
     if mode == "backfill":
         ap = argparse.ArgumentParser(prog="ci_timeout_budget.py backfill")
         ap.add_argument("--timings", nargs="+", required=True, help="本轮的成本制品 timings_shard*.json")
