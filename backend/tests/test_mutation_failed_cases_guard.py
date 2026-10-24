@@ -35,6 +35,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -55,13 +56,29 @@ VITEST_FAILED_MEASURED = (
     "探针套件\x1b[2m > \x1b[22m探针用例甲"
 )
 
-#: ⭐ pytest **参数化**用例的失败行（实测原文）——
-#: 非 ASCII 参数会被 pytest 转义成 ``\uXXXX`` 形态。
-#: ⚠️ 这里的反斜杠**必须原样保留** —— 一旦被"归一化"成 "/",
-#:    nodeid 就**损坏**了 ⇒ 拿它当过滤器必然匹配 0 条。
+#: ⭐⭐ pytest **参数化**用例的失败行 —— **2026-10-24 真跑抓回来的原文**
+#:   （用临时插件把目标用例逼失败, 仓库文件**一行未改**）
+#:
+#: ⚠️⚠️ 这行**同时**暴露了三个实测事实:
+#:   ① nodeid 里**有空格**（参数化 id 原文）⇒ 按 ``\S+`` 切会**截断**
+#:      ⇒ 抽出来的是残缺 nodeid ⇒ 拿它当命令行选择器**匹配 0 条**;
+#:   ② nodeid 后面**没有** `` - AssertionError`` 后缀 ——
+#:      pytest 9.1.1 ``_get_line_with_reprcrash_message`` 在**宽度不够**时
+#:      把消息**整段丢弃**（``_format_trimmed`` 返回 ``None``）
+#:      ⇒ 消息**时有时无** ⇒ 不能靠"切掉 ' - '"来还原 nodeid;
+#:   ③ 非 ASCII 参数被转义成 ``\uXXXX`` —— 但那**本来就是** nodeid 的真实形态
+#:      （pytest 用 ``ascii_escaped`` 生成参数 id）⇒ **不是**要修的"损坏"。
+#:
+#: ⇒ 结论: pytest 侧的权威来源必须是 **report.nodeid**（结构化）,
+#:   文本抽取只能当**兜底** —— 见 ``_merge_cases``。
+#:
+#: ⭐ 旧版本这里放的是**手写**的"实测原文"（参数被截断、还多了个
+#:   `` - AssertionError`` 后缀）⇒ 守卫把「截断」这个**缺陷**当成期望钉住了
+#:   ⇒ 真实输出上其实是失明的。夹具必须**真跑**出来, 不能手写。
 PYTEST_PARAM_ESCAPED_MEASURED = (
     r"FAILED tests\test_query_normalize_gating.py::TestNoPollutionOnUnrelatedNumbers"
-    r"::test_unrelated_number_is_not_expanded[\u62a5\u9500\u91d1\u989d - AssertionError: ..."
+    r"::test_unrelated_number_is_not_expanded[\u62a5\u9500\u91d1\u989d 5001 "
+    r"\u5143\u7684\u5ba1\u6279\u6d41\u7a0b\u662f\u4ec0\u4e48\uff1f]"
 )
 
 #: pytest 失败摘要行长这样（**行首**才是标记词）
@@ -365,3 +382,261 @@ class TestArtifactCarriesCases:
         art = vm._build_timing_artifact(self._timings(with_cases=True))
         green = [m for m in art["measured"] if m["verdict"] == "green"]
         assert all(not m["cases"] for m in green), "green 的条目不该点名用例"
+
+
+# ══════════════════════════════════════════════════════════════════════
+# 批次 7-Y: 文本抽取**反解不出** nodeid ⇒ pytest 侧改用**结构化**来源
+# ══════════════════════════════════════════════════════════════════════
+
+
+class _FakeReport:
+    """pytest report 的**最小替身**（只带插件用到的两个字段）。"""
+
+    def __init__(self, nodeid: str, failed: bool):
+        self.nodeid = nodeid
+        self.failed = failed
+
+
+class TestCaseProbePlugin:
+    """⑥ ⭐ 插件：pytest 侧**权威**的用例名来源（``report.nodeid``）。
+
+    ⚠️ 为什么必须有它（2026-10-24 实测, 三个独立的坑）:
+      ① nodeid 里**有空格**（参数化 id）⇒ 按 ``\\S+`` 切会**截断**;
+      ② nodeid 里**可能含 " - "** ⇒ 按 " - " 切有**歧义**;
+      ③ 消息后缀**时有时无**（宽度不够时 pytest 整段丢弃）
+      ⇒ 文本**不可靠** ⇒ 唯一可靠来源是 report 对象。
+    """
+
+    def _probe(self):
+        from scripts.dev._plugins import vrstaff_case_probe as probe
+
+        return probe
+
+    def test_plugin_module_is_importable(self):
+        """⚠️ 插件挂不上 = pytest **启动失败** = 整轮跑不完 ⇒ 必须能 import。"""
+        probe = self._probe()
+        assert hasattr(probe, "pytest_runtest_logreport")
+        assert hasattr(probe, "pytest_sessionfinish")
+
+    def test_failed_report_is_recorded_with_its_exact_nodeid(self):
+        probe = self._probe()
+        probe.reset()
+        nodeid = r"tests/test_x.py::test_a[\u62a5\u9500\u91d1\u989d 5001 \u5143]"
+        probe.pytest_runtest_logreport(_FakeReport(nodeid=nodeid, failed=True))
+        assert probe.failed_cases() == [nodeid], "插件没记下精确 nodeid"
+        probe.reset()
+
+    def test_passed_report_is_not_recorded(self):
+        probe = self._probe()
+        probe.reset()
+        probe.pytest_runtest_logreport(_FakeReport(nodeid="tests/test_x.py::test_a", failed=False))
+        assert probe.failed_cases() == [], "通过的用例被记成失败了"
+        probe.reset()
+
+    def test_same_nodeid_is_recorded_once(self):
+        """⚠️ 同一个用例可能在 call / teardown **各失败一次** ⇒ 必须去重。"""
+        probe = self._probe()
+        probe.reset()
+        nodeid = "tests/test_x.py::test_a"
+        probe.pytest_runtest_logreport(_FakeReport(nodeid=nodeid, failed=True))
+        probe.pytest_runtest_logreport(_FakeReport(nodeid=nodeid, failed=True))
+        assert probe.failed_cases() == [nodeid], "同一个 nodeid 被记了两次"
+        probe.reset()
+
+    def test_sessionfinish_writes_the_json_list(self, tmp_path, monkeypatch):
+        probe = self._probe()
+        probe.reset()
+        probe.pytest_runtest_logreport(_FakeReport(nodeid="tests/test_x.py::test_a", failed=True))
+        out = tmp_path / "cases.json"
+        monkeypatch.setenv("VRSTAFF_CASE_PROBE_OUT", str(out))
+        probe.pytest_sessionfinish(session=None, exitstatus=1)
+        assert json.loads(out.read_text(encoding="utf-8")) == ["tests/test_x.py::test_a"]
+        probe.reset()
+
+    def test_sessionfinish_without_env_writes_nothing(self, tmp_path, monkeypatch):
+        """⚠️ 不设环境变量时必须**完全惰性** ⇒ 插件可以被安全地 ``-p`` 挂上。"""
+        probe = self._probe()
+        probe.reset()
+        monkeypatch.delenv("VRSTAFF_CASE_PROBE_OUT", raising=False)
+        before = sorted(p.name for p in tmp_path.iterdir())
+        probe.pytest_sessionfinish(session=None, exitstatus=1)
+        after = sorted(p.name for p in tmp_path.iterdir())
+        assert after == before, "没给路径却写了文件"
+        probe.reset()
+
+    def test_read_probe_cases_tolerates_a_missing_file(self, tmp_path):
+        """⚠️ 读不到 ⇒ 空列表（**不是**抛错）⇒ 由覆盖度计数暴露失明。"""
+        assert vm._read_probe_cases(tmp_path / "nope.json") == []
+
+    def test_read_probe_cases_rejects_a_broken_payload(self, tmp_path):
+        bad = tmp_path / "bad.json"
+        bad.write_text("{not json", encoding="utf-8")
+        assert vm._read_probe_cases(bad) == []
+
+
+class TestMergeCases:
+    """⑦ ⭐ pytest 侧只认**结构化**来源; vitest 侧只认文本抽取。"""
+
+    def test_truncated_text_name_is_dropped(self):
+        """⭐⭐ 文本抽取在参数化 id 含空格时**截断** ⇒ 残缺名不能进映射表。
+
+        症状（如果判据没做对）：映射表里躺着一堆**根本选不中**的用例名
+        ⇒ 阶段二「只跑目标用例」匹配 0 条 ⇒ **门禁静默失效**。
+        """
+        merged = vm._merge_cases([], [r"tests/test_x.py::test_a[\u62a5\u9500\u91d1\u989d"])
+        assert merged == [], "截断的 pytest 用例名混进了映射表"
+
+    def test_probe_names_are_kept_verbatim(self):
+        nodeid = r"tests/test_x.py::test_a[\u62a5\u9500\u91d1\u989d 5001 \u5143]"
+        assert vm._merge_cases([nodeid], []) == [nodeid]
+
+    def test_vitest_names_come_from_the_text(self):
+        case = "tests/x.test.tsx > suite > case"
+        assert vm._merge_cases([], [case]) == [case]
+
+    def test_both_sources_merge(self):
+        nodeid = "tests/test_x.py::test_a"
+        case = "tests/x.test.tsx > suite > case"
+        assert vm._merge_cases([nodeid], [case]) == [nodeid, case]
+
+    def test_duplicates_are_collapsed(self):
+        nodeid = "tests/test_x.py::test_a"
+        assert vm._merge_cases([nodeid], [nodeid]) == [nodeid]
+
+    def test_probe_wins_over_the_text_for_the_same_case(self):
+        """⭐ 同一条用例两个来源都在 ⇒ 只留**精确**的那个, 且**只留一次**。"""
+        exact = r"tests/test_x.py::test_a[\u62a5 5001]"
+        truncated = r"tests/test_x.py::test_a[\u62a5"
+        merged = vm._merge_cases([exact], [truncated])
+        assert merged == [exact], "截断名混进来了 / 或同名留了两条"
+
+
+class TestNormalizePytestNodeid:
+    """⑧ ⭐ 归一化**只准动** ``::`` 之前的路径那一段。"""
+
+    def test_windows_path_is_normalized(self):
+        assert vm._normalize_pytest_nodeid("tests\\test_x.py::test_a") == (
+            "tests/test_x.py::test_a"
+        )
+
+    def test_param_backslashes_survive(self):
+        """⚠️ 参数里的 ``\\uXXXX`` 转义**必须原样保留**（动了就损坏 nodeid）。"""
+        nodeid = r"tests\test_x.py::test_a[\u62a5\u9500\u91d1\u989d 5001]"
+        assert vm._normalize_pytest_nodeid(nodeid) == (
+            r"tests/test_x.py::test_a[\u62a5\u9500\u91d1\u989d 5001]"
+        )
+
+    def test_nodeid_without_path_part_is_untouched(self):
+        assert vm._normalize_pytest_nodeid("test_a") == "test_a"
+
+
+class TestSelectorDerivation:
+    """⑨ ⭐ 「只跑目标用例」的**选择器**推导（两种跑器形态不同, 别混用）。
+
+    ⚠️ 这里的每条断言都对应一个**实测**结论（2026-10-24）:
+      · pytest: 精确 nodeid 能**精确选中 1 条**;
+      · vitest: ``-t`` 是**正则 + 子串匹配**, 匹配对象是
+        ``getTaskFullName``（suite 路径 + 用例名, **空格**连接, 不含文件）
+        ⇒ 不转义 + 不锚定 ⇒ 实测 5/5 选不中。
+    """
+
+    def test_pytest_selector_is_the_whole_nodeid(self):
+        case = r"tests/test_x.py::C::test_a[\u62a5 5001 \u5143]"
+        assert vm._selector_for_case(case) == [case]
+
+    def test_vitest_selector_carries_file_and_pattern(self):
+        case = "tests/officeScene.test.tsx > 房间占位与空工位 > ⭐ 工位顺序(不重排)"
+        sel = vm._selector_for_case(case)
+        assert sel[0] == "tests/officeScene.test.tsx", "vitest 需要先定位文件"
+        assert sel[1] == "-t", "vitest 的选择器必须带 -t"
+
+    def test_vitest_pattern_is_anchored(self):
+        """⭐ 必须 ``^...$`` ⇒ 否则子串匹配会**多选**（"A B" 命中 "A B C"）。"""
+        pat = vm._selector_for_case("tests/x.test.tsx > suite > case")[2]
+        assert pat.startswith("^"), "pattern 没锚定"
+        assert pat.endswith("$"), "pattern 没锚定"
+
+    def test_vitest_pattern_joins_suite_with_space(self):
+        """⚠️ vitest 的 ``-t`` 匹配 ``getTaskFullName`` —— 空格连接, **不含文件**。"""
+        pat = vm._selector_for_case("tests/x.test.tsx > suite1 > suite2 > case")[2]
+        assert pat == "^suite1 suite2 case$"
+
+    def test_vitest_pattern_escapes_regex_metacharacters(self):
+        """⭐ 用例名里的 ``(`` ``)`` ``*`` 必须转义 ⇒ 否则正则失配（实测 0 条）。"""
+        pat = vm._selector_for_case("tests/x.test.tsx > suite > case (a) **b**")[2]
+        assert "\\(" in pat and "\\)" in pat, "括号没转义"
+        assert "\\*" in pat, "星号没转义"
+
+    def test_spaces_are_not_escaped(self):
+        """⚠️ 不用 Python 的 ``re.escape`` ⇒ 它会把空格转成 ``\\ ``（identity escape）。"""
+        pat = vm._selector_for_case("tests/x.test.tsx > suite > case name")[2]
+        assert "\\ " not in pat, "空格被转义了 ⇒ 依赖 JS 的 identity escape"
+
+    def test_unknown_shape_falls_back_to_the_name(self):
+        assert vm._selector_for_case("tests/test_x.py") == ["tests/test_x.py"]
+
+
+class TestMeasuredParametrizedFailedLine:
+    """⑩ ⭐ 那行**实测**原文 —— 三个坑都在它身上。"""
+
+    def test_real_line_contains_spaces_in_the_param_id(self):
+        """⭐ 真实 nodeid 里**有空格** ⇒ 这就是文本抽取会截断的根因。"""
+        assert " 5001 " in PYTEST_PARAM_ESCAPED_MEASURED
+
+    def test_real_line_has_no_message_suffix(self):
+        """⭐ pytest 在**宽度不够**时把消息**整段丢弃** ⇒ 后缀时有时无。
+
+        ⇒ 不能靠"切掉 ' - '"来还原 nodeid（有时根本没有 ' - '）。
+        """
+        assert " - " not in PYTEST_PARAM_ESCAPED_MEASURED
+
+    def test_text_extraction_truncates_at_the_space(self):
+        """⚠️ 文本抽取会**截断** ⇒ 这是**已知有损**的路径, 只能当兜底。"""
+        assert vm._failed_test_names(PYTEST_PARAM_ESCAPED_MEASURED) == [
+            r"tests/test_query_normalize_gating.py::TestNoPollutionOnUnrelatedNumbers"
+            r"::test_unrelated_number_is_not_expanded[\u62a5\u9500\u91d1\u989d"
+        ]
+
+    def test_structured_source_keeps_the_whole_nodeid(self):
+        """⭐ 结论: pytest 侧必须走**结构化**来源 ⇒ 名单是完整的。"""
+        exact = (
+            r"tests\test_query_normalize_gating.py::TestNoPollutionOnUnrelatedNumbers"
+            r"::test_unrelated_number_is_not_expanded[\u62a5\u9500\u91d1\u989d 5001 "
+            r"\u5143\u7684\u5ba1\u6279\u6d41\u7a0b\u662f\u4ec0\u4e48\uff1f]"
+        )
+        merged = vm._cases_for_verdict("red", [PYTEST_PARAM_ESCAPED_MEASURED], [exact])
+        assert merged == [
+            r"tests/test_query_normalize_gating.py::TestNoPollutionOnUnrelatedNumbers"
+            r"::test_unrelated_number_is_not_expanded[\u62a5\u9500\u91d1\u989d 5001 "
+            r"\u5143\u7684\u5ba1\u6279\u6d41\u7a0b\u662f\u4ec0\u4e48\uff1f]"
+        ]
+
+
+class TestRunWiresTheProbe:
+    """⑪ ⭐ **接线**：`_run` 真的把插件挂上了 ⇒ 名单才是结构化的。
+
+    ⚠️ 这一条是**集成**测试（真的起一次 pytest 子进程, ~3 秒）——
+      因为前面那些全是**纯函数**断言, 它们证明不了
+      「插件真的被挂上、真的把名单回传了」。
+      ⇒ 症状（一切正常）与真相（插件压根没挂）**完全一样**：
+      纯函数全绿, 而整轮的用例名**全是空的**。
+    """
+
+    def test_run_returns_the_exact_nodeid(self, tmp_path):
+        f = tmp_path / "test__probe_case_probe.py"
+        f.write_text(
+            "import pytest\n"
+            "@pytest.mark.parametrize('q', ['\u62a5\u9500\u91d1\u989d 5001 \u5143'])\n"
+            "def test_x(q):\n"
+            "    assert False, 'boom'\n",
+            encoding="utf-8",
+        )
+        full_out: list[str] = []
+        probe: list[str] = []
+        failed, _out, executed = vm._run([str(f)], full_out, probe)
+
+        assert executed, "跑器没真正执行测试（插件挂不上 ⇒ pytest 启动就失败）"
+        assert failed, "这个用例本该失败"
+        assert len(probe) == 1, f"插件没回传精确 nodeid: {probe!r}"
+        assert " 5001 " in probe[0], f"nodeid 被截断了: {probe[0]!r}"
+        assert "::test_x[" in probe[0], f"这不是 nodeid: {probe[0]!r}"

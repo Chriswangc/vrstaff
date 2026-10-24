@@ -59,13 +59,32 @@ BACKEND_ROOT = Path(__file__).resolve().parents[2]
 CHROMA = BACKEND_ROOT / "app" / "retrieval" / "chroma_store.py"
 SHELL = BACKEND_ROOT / "mcp_servers" / "shell_server.py"
 
+#: ⭐ 批次 7-Y: 落「精确 nodeid」的 pytest **插件**所在目录
+#:   （单独放一个目录 ⇒ 加进 PYTHONPATH 的模块面最小, 不会遮蔽别的包）
+CASE_PROBE_DIR = BACKEND_ROOT / "scripts" / "dev" / "_plugins"
+#: 插件模块名（用 ``-p`` 显式挂上 ⇒ 不依赖插件自动加载）
+CASE_PROBE_MODULE = "vrstaff_case_probe"
 
-def _run(pytest_args: list[str], full_out: list[str] | None = None) -> tuple[bool, str, bool]:
+
+def _run(
+    pytest_args: list[str],
+    full_out: list[str] | None = None,
+    probe_cases: list[str] | None = None,
+) -> tuple[bool, str, bool]:
     """跑指定 pytest, 返回 (是否有失败, 输出尾部, 是否**真的**执行了测试)。
 
     ⚠️ 必须显式清掉 `PYTEST_CURRENT_TEST` 与 pytest 自身的 env: 子进程若继承
        父 pytest 的环境变量, 会走到 conftest 里"跳过预热"之类的分支, 让
        **基线也变红** —— 实测第一次跑就是"基线全红"的假象, 白查一轮。
+
+    ⭐ 批次 7-Y: 额外挂一个**只读**的 pytest 插件, 把失败用例的**精确
+       nodeid** 落成 JSON（`probe_cases` 里回传）——
+       因为 pytest 的 ``FAILED <nodeid>`` 那行**反解不出** nodeid
+       （参数化 id 带空格 ⇒ 截断; 带 " - " ⇒ 有歧义; 消息后缀时有时无），
+       详见 ``scripts/dev/_plugins/vrstaff_case_probe.py`` 里的三个实测坑。
+       ⚠️ 插件**加载失败**会让 pytest 直接启动失败 ⇒ 那一轮判为
+          「未真正执行测试」⇒ 上游**点名跳过**（fail-closed）
+          ⇒ 不会静默降级成「抽不到用例名」。
     """
     env = {
         k: v
@@ -86,8 +105,25 @@ def _run(pytest_args: list[str], full_out: list[str] | None = None) -> tuple[boo
     #   变异", 其实什么都没跑)。实测踩过: 4 条变异全是假阳性。
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONUTF8"] = "1"
+    # ⭐ 批次 7-Y: 让 pytest 能 import 到「落精确 nodeid」的插件, 并告诉它
+    #   把名单写到哪。⚠️ PYTHONPATH 只**追加**（不覆盖）⇒ 外部环境不受影响。
+    probe_path = Path(os.environ.get("TEMP") or ".") / f"vrstaff_case_probe_{os.getpid()}.json"
+    env["VRSTAFF_CASE_PROBE_OUT"] = str(probe_path)
+    env["PYTHONPATH"] = os.pathsep.join(
+        [str(CASE_PROBE_DIR), env.get("PYTHONPATH", "")]
+    ).rstrip(os.pathsep)
     proc = subprocess.run(
-        [sys.executable, "-m", "pytest", *pytest_args, "-q", "-p", "no:cacheprovider"],
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            *pytest_args,
+            "-q",
+            "-p",
+            "no:cacheprovider",
+            "-p",
+            CASE_PROBE_MODULE,
+        ],
         cwd=str(BACKEND_ROOT),
         capture_output=True,
         text=True,
@@ -101,6 +137,10 @@ def _run(pytest_args: list[str], full_out: list[str] | None = None) -> tuple[boo
     #   ⇒ 调用方在**完整**输出上抽失败用例名（尾部窗口装不下多条失败）
     if full_out is not None:
         full_out.append(out)
+    # ⭐ 批次 7-Y: 读回插件落的**精确** nodeid（读不到 ⇒ 空列表 ⇒ 由覆盖度
+    #   计数暴露"抽取器失明", 而不是静默当成"没有失败用例"）
+    if probe_cases is not None:
+        probe_cases.extend(_read_probe_cases(probe_path))
     # ⭐⭐ 判据不能只看 returncode: "no tests ran"(路径写错/收集失败) 也让
     #   返回码非 0, 会被误判成"守卫抓到了变异" —— 那是**假阳性**, 会让人
     #   以为验证通过而其实什么都没验。实测踩过。
@@ -164,7 +204,11 @@ def _run_vitest(test_file: str, full_out: list[str] | None = None) -> tuple[bool
     return proc.returncode != 0, _window_with_broken_flag(out), True
 
 
-def _run_tests(tests: list[str], full_out: list[str] | None = None) -> tuple[bool, str, bool]:
+def _run_tests(
+    tests: list[str],
+    full_out: list[str] | None = None,
+    probe_cases: list[str] | None = None,
+) -> tuple[bool, str, bool]:
     """按用例文件的后缀选跑器: .py → pytest, .ts/.tsx → vitest。
 
     返回 (是否有失败, 输出拼接, 是否**真的**执行了测试)。
@@ -185,7 +229,7 @@ def _run_tests(tests: list[str], full_out: list[str] | None = None) -> tuple[boo
     executed = True
     chunks: list[str] = []
     if backend_tests:
-        f, out, e = _run(backend_tests, full_out)
+        f, out, e = _run(backend_tests, full_out, probe_cases)
         failed = failed or f
         executed = executed and e
         chunks.append(out)
@@ -318,7 +362,96 @@ def _failed_test_names(out: str) -> list[str]:
     return names
 
 
-def _cases_for_verdict(verdict: str, full_out: list[str]) -> list[str]:
+def _read_probe_cases(path: Path) -> list[str]:
+    """读回 pytest 插件落的**精确** nodeid 名单（读不到 ⇒ 空列表）。
+
+    ⭐ 为什么要「读不到就当空」而不是「抛错」:
+      名单为空时, 上游的覆盖度计数（`red_entries_with_cases` <
+      `red_entries`）会**当场暴露**抽取器失明 ⇒ 不需要在这里炸;
+      而在这里炸会把「这一条变异没点名到用例」升级成「整轮跑不完」。
+    """
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except OSError:
+        return []
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        return []
+    if not isinstance(data, list):
+        return []
+    return [str(x) for x in data if isinstance(x, str) and x]
+
+
+def _normalize_pytest_nodeid(nodeid: str) -> str:
+    """把 pytest 的 nodeid 归一化成「**可选用例形态**」（纯函数）。
+
+    ⭐ 只归一化 ``::`` **之前**的路径那一段（Windows 反斜杠 → "/"）,
+      参数部分**原样保留** —— 参数化 id 里的 ``\\uXXXX`` 转义与**空格**
+      都不能动（动了 nodeid 就**损坏** ⇒ 命令行选不中）。
+    """
+    path, sep, rest = nodeid.partition("::")
+    return path.replace("\\", "/") + sep + rest
+
+
+def _merge_cases(probe_cases: list[str], text_cases: list[str]) -> list[str]:
+    """「pytest 精确名单」与「文本抽取名单」的**合并**（纯函数）。
+
+    ⭐ 为什么不无脑合并: pytest 的**文本**抽取在「参数化 id 含空格」时
+      会**截断**（实测: ``test_x[\\u62a5\\u9500\\u91d1\\u989d 5001 ...]``
+      被切成 ``test_x[\\u62a5\\u9500\\u91d1\\u989d``）⇒ 混进来就是一堆
+      **残缺**的用例名 ⇒ 映射表指向根本选不中的东西
+      ⇒ 阶段二「只跑目标用例」会匹配 0 条 ⇒ **门禁静默失效**。
+    ⇒ 所以: pytest 形态（"::"）**只认**结构化来源（report.nodeid）;
+      vitest 形态（" > "）只认文本抽取（vitest 的 FAIL 行不会被截断）。
+    """
+    out: list[str] = []
+    for case in list(probe_cases) + [c for c in text_cases if " > " in c]:
+        if case and case not in out:
+            out.append(case)
+    return out
+
+
+def _js_regex_escape(text: str) -> str:
+    """把一段文字转成 **JS 正则**里的字面量（纯函数）。
+
+    ⚠️ 不用 Python 的 ``re.escape``: 它会把**空格**也转义成 ``\\ ``
+      ⇒ 依赖 JS 正则的 "identity escape" 这个边角行为。
+    ⇒ 只转义真正的正则元字符。
+    """
+    return re.sub(r"([.*+?^${}()|[\]\\])", r"\\\1", text)
+
+
+def _selector_for_case(case: str) -> list[str]:
+    """把一条用例名翻译成**可直接喂给跑器的命令行选择器**（纯函数）。
+
+    ⭐ 两种跑器的**选择形态不一样**（2026-10-24 实测）—— 别拿同一条规则:
+      · **pytest**: 过滤形态 = **整条 nodeid**
+        （``tests/x.py::C::test[param]``）⇒ 选择器 = ``[case]``
+        （nodeid 里的空格/``\\uXXXX`` 转义/方括号都**原样**带上）。
+        实测: 用精确 nodeid 能在命令行上**精确选中 1 条**。
+      · **vitest**: ``-t`` 匹配的是 ``getTaskFullName`` ——
+        **suite 路径 + 用例名、用空格连接、不含文件**
+        （@vitest/runner ``chunk-tasks.js``）⇒ 且它是**正则 + 子串匹配**
+        ⇒ 必须**转义 + 锚定**; 否则用例名里的 ``(`` ``)`` ``*``
+        会让正则失配（实测 5/5 选不中 ⇒ 全量被 skip）。
+        ⇒ 还要把文件路径作为**位置参数**一起给（vitest 需要先定位文件）。
+    """
+    if "::" in case:
+        return [case]
+    if " > " in case:
+        parts = case.split(" > ")
+        file_name = parts[0]
+        full_name = " ".join(parts[1:])
+        return [file_name, "-t", "^" + _js_regex_escape(full_name) + "$"]
+    return [case]
+
+
+def _cases_for_verdict(
+    verdict: str,
+    full_out: list[str],
+    probe_cases: list[str] | None = None,
+) -> list[str]:
     """「红 ⇒ 点名打红了哪几条用例」这条**接线**（纯函数 ⇒ 守卫能直接断言它）。
 
     ⭐ 为什么要单独抽出来: `_failed_test_names` 只管「怎么抽」,
@@ -329,10 +462,16 @@ def _cases_for_verdict(verdict: str, full_out: list[str]) -> list[str]:
       不必跑整轮变异。
 
     ⚠️ `full_out` 是**完整**输出的分段列表（尾部窗口装不下多条失败）。
+    ⭐ 批次 7-Y: `probe_cases` 是 pytest **插件**落的精确 nodeid ——
+      pytest 侧以它为准（文本抽取在参数化 id 带空格时会截断），
+      vitest 侧仍用文本抽取。
     """
     if verdict != "red":
         return []
-    return _failed_test_names("\n".join(full_out))
+    return _merge_cases(
+        [_normalize_pytest_nodeid(c) for c in (probe_cases or [])],
+        _failed_test_names("\n".join(full_out)),
+    )
 
 
 def _entry_record(
@@ -3675,6 +3814,67 @@ def main() -> int:
             r'\1named = t["red_entries"]',
             ["tests/test_mutation_failed_cases_guard.py"],
         ),
+        # ── 批次 7-Y: pytest 侧改用**结构化**来源（report.nodeid） ──────
+        (
+            "用例抽取守卫（插件永远写空名单 ⇒ pytest 侧一条用例都点不出名）",
+            # ⭐ 7-Y 实测: pytest 的 "FAILED <nodeid>" 行**反解不出** nodeid
+            #   (参数化 id 带空格 ⇒ 截断; 带 " - " ⇒ 有歧义; 消息后缀时有时无)
+            #   ⇒ 唯一可靠来源是 report 对象 ⇒ 插件是 pytest 侧的**权威**。
+            #   ⇒ 这条变异让插件永远写空名单 ⇒ pytest 侧**全盲**
+            #   ⇒ 而症状(一切正常)与真相(全盲)**完全一样** ⇒ 只能靠守卫抓住。
+            BACKEND_ROOT / "scripts" / "dev" / "_plugins" / "vrstaff_case_probe.py",
+            r'^([ \t]+)json\.dump\(_FAILED, fh, ensure_ascii=False\)$',
+            r'\1json.dump([], fh, ensure_ascii=False)',
+            ["tests/test_mutation_failed_cases_guard.py"],
+        ),
+        (
+            "用例抽取守卫（插件不记 nodeid ⇒ 名单永远是空的）",
+            # ⚠️ 与上一条**不同的**性质: 上一条是"写了但内容是空",
+            #   这一条是"压根不记" ⇒ 两条变异各自打红各自的断言。
+            BACKEND_ROOT / "scripts" / "dev" / "_plugins" / "vrstaff_case_probe.py",
+            r'^([ \t]+)if nodeid and nodeid not in _FAILED:$',
+            r'\1if False and nodeid and nodeid not in _FAILED:',
+            ["tests/test_mutation_failed_cases_guard.py"],
+        ),
+        (
+            "用例抽取守卫（合并时把**截断**的文本名也放进来 ⇒ 映射表指向选不中的用例）",
+            # ⭐⭐ 症状: 映射表里躺着一堆**根本选不中**的用例名
+            #   ⇒ 阶段二「只跑目标用例」匹配 0 条 ⇒ **门禁静默失效**。
+            #   ⇒ 这条变异专门打破「pytest 形态只认结构化来源」这条纪律。
+            BACKEND_ROOT / "scripts" / "dev" / "verify_e2e_catches_regressions.py",
+            r'^([ \t]+)for case in list\(probe_cases\) \+ \[c for c in text_cases if " > " in c\]:$',
+            r'\1for case in list(probe_cases) + list(text_cases):',
+            ["tests/test_mutation_failed_cases_guard.py"],
+        ),
+        (
+            "用例抽取守卫（选择器不锚定 ⇒ vitest 子串匹配会多选）",
+            # ⭐ 7-Y 实测: vitest 的 -t 是**正则 + 子串匹配**
+            #   ⇒ 不加 ^...$ ⇒ "A B" 会连 "A B C" 一起选中。
+            BACKEND_ROOT / "scripts" / "dev" / "verify_e2e_catches_regressions.py",
+            r'^([ \t]+)return \[file_name, "-t", "\^" \+ _js_regex_escape\(full_name\) \+ "\$"\]$',
+            r'\1return [file_name, "-t", _js_regex_escape(full_name)]',
+            ["tests/test_mutation_failed_cases_guard.py"],
+        ),
+        (
+            "用例抽取守卫（归一化连坐 ⇒ 参数里的 \\uXXXX 被换成 / ⇒ nodeid 损坏）",
+            # ⭐ 同款连坐: 「路径归一化」一旦越过 ``::`` 去动参数部分
+            #   ⇒ ``[\\u62a5]`` 变成 ``[/u62a5]`` ⇒ nodeid **损坏**
+            #   ⇒ 命令行选不中 ⇒ 门禁静默失效。
+            BACKEND_ROOT / "scripts" / "dev" / "verify_e2e_catches_regressions.py",
+            r'^([ \t]+)path, sep, rest = nodeid\.partition\("::"\)$',
+            r'\1path, sep, rest = nodeid, "", ""',
+            ["tests/test_mutation_failed_cases_guard.py"],
+        ),
+        (
+            "用例抽取守卫（插件没挂上 ⇒ pytest 启动就失败 ⇒ 整轮全被跳过）",
+            # ⚠️ 这一条打的是**接线**: 插件名写错 ⇒ pytest 直接启动失败
+            #   ⇒ 每一轮都判"未真正执行测试" ⇒ 整轮被跳过（fail-closed）
+            #   ⇒ 症状是"什么都没验", 而真相是"验不了" ⇒ 必须能红。
+            BACKEND_ROOT / "scripts" / "dev" / "verify_e2e_catches_regressions.py",
+            r'^CASE_PROBE_MODULE = "vrstaff_case_probe"$',
+            r'CASE_PROBE_MODULE = "vrstaff_case_probe_disabled"',
+            ["tests/test_mutation_failed_cases_guard.py"],
+        ),
     ]
 
     # ── 只校验清单本身(不跑任何测试): --check-anchors ──────────────
@@ -3986,13 +4186,16 @@ def main() -> int:
                 # ⭐ 批次 7-X: 收**完整**输出 ⇒ 从里面抽「打红了哪几条用例」
                 #   （尾部窗口装不下多条失败 ⇒ 必须拿完整输出）
                 _full_out: list[str] = []
+                # ⭐ 批次 7-Y: 收 pytest **插件**落的**精确** nodeid
+                #   （文本抽取在「参数化 id 含空格」时会截断 ⇒ 抽出来的是残缺名）
+                _probe_cases: list[str] = []
                 # ⚠️ 先给默认值: 跑器若**抛异常**(超时/编码炸), finally 里
                 #   读 _entry_seconds 会 NameError ⇒ 掩盖真实异常 ⇒ 查不到真因。
                 _entry_seconds = 0.0
                 _entry_ran = False
                 _entry_verdict = "not-executed"
                 _entry_cases: list[str] = []
-                failed, out, executed = _run_tests(_runnable, _full_out)
+                failed, out, executed = _run_tests(_runnable, _full_out, _probe_cases)
                 _entry_seconds = time.time() - _t_entry
                 _entry_ran = bool(executed)
                 _entry_verdict = "not-executed"
@@ -4015,7 +4218,7 @@ def main() -> int:
                 _entry_verdict = verdict
                 # ⭐ 批次 7-X: 点名**打红了哪几条用例**（实测，不是人写映射）
                 #   ⇒ 只有「红」才点名；绿/坏/没跑成一律空（见 _cases_for_verdict）
-                _entry_cases = _cases_for_verdict(verdict, _full_out)
+                _entry_cases = _cases_for_verdict(verdict, _full_out, _probe_cases)
                 if verdict == "broken":
                     ok = False
                     print(f"[verify] ❌ 变异**自身**把文件改坏了(收集期报错), "
