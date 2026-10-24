@@ -327,6 +327,39 @@ def _cases_for_verdict(verdict: str, full_out: list[str]) -> list[str]:
     return _failed_test_names("\n".join(full_out))
 
 
+def _entry_record(
+    *,
+    name: str,
+    tests: list[str],
+    seconds: float,
+    ran: bool,
+    verdict: str,
+    cases: list[str],
+) -> dict:
+    """一条变异的**逐条记录**（纯函数 ⇒ 守卫能直接断言它带 `cases`）。
+
+    ⭐⭐ 为什么连「记录长什么样」都要抽出来（2026-10-24 批次 7-X 实测踩到）:
+      这条记录是**循环里**造的，而守卫原先只测了制品构建器
+      （拿**合成**的记录喂给它）⇒ 于是有一条专属变异
+      「把记录里的 `cases` 字段改名」**打偏了** ——
+      它改的是循环里的字典，守卫**一条断言都没碰到** ⇒ 变异**仍绿**
+      ⇒ 那条变异**什么都没证明**（而且症状是"守卫坏了"，真相是"变异打偏了"）。
+
+    ⇒ 抽成纯函数后:
+      ① 守卫能**直接断言**记录带 `cases` ⇒ 那条变异有东西可打;
+      ② 记录与制品之间的**形状契约**也被守卫盯住（见守卫里的断言）。
+    """
+    return {
+        "name": name,
+        "tests": list(tests),
+        "seconds": round(float(seconds), 3),
+        "ran": bool(ran),
+        "verdict": verdict,
+        # ⭐ 批次 7-X: 这条变异**打红了哪几条用例**（实测）
+        "cases": list(cases),
+    }
+
+
 def _has_failed_count(out: str) -> bool:
     """输出里有没有"确实跑了并且有失败的用例"的计数摘要。"""
     text = _strip_ansi(out)
@@ -3606,9 +3639,13 @@ def main() -> int:
             # ⭐ fail-closed 的形态: 「red 却没点名用例」必须**暴露在 totals 里**。
             #   这条变异让记录里**没有** cases 字段 ⇒ 覆盖度恒为 0
             #   ⇒ 症状（一切正常）与真相（抽取器失明）完全一样。
+            # ⚠️⚠️ **这条变异原先打偏了**(2026-10-24 实测): 它改的是**循环里**
+            #   的记录字典, 而守卫只测了制品构建器(拿合成记录喂它)
+            #   ⇒ 守卫**一条断言都没碰到** ⇒ 变异**仍绿** ⇒ 什么都没证明。
+            #   ⇒ 修法: 把记录构建抽成纯函数 `_entry_record` ⇒ 守卫直接断言它。
             BACKEND_ROOT / "scripts" / "dev" / "verify_e2e_catches_regressions.py",
-            r'^([ \t]+)"cases": list\(_entry_cases\),$',
-            r'\1"cases_dropped": list(_entry_cases),',
+            r'^([ \t]+)"cases": list\(cases\),$',
+            r'\1"cases_dropped": list(cases),',
             ["tests/test_mutation_failed_cases_guard.py"],
         ),
         (
@@ -3985,16 +4022,17 @@ def main() -> int:
             finally:
                 restore()
                 # ⭐ 7-W: 落一条**逐条**计时(放在 finally ⇒ 红/绿/坏/没跑成都会记到)
+                # ⭐ 7-X: 记录由**纯函数** `_entry_record` 造 ⇒ 守卫能直接断言它
+                #   （原先这个字典长在循环里 ⇒ 守卫碰不到 ⇒ 有条变异打偏了）
                 _timings.append(
-                    {
-                        "name": name,
-                        "tests": list(_runnable),
-                        "seconds": round(_entry_seconds, 3),
-                        "ran": _entry_ran,
-                        "verdict": _entry_verdict,
-                        # ⭐ 批次 7-X: 这条变异**打红了哪几条用例**（实测）
-                        "cases": list(_entry_cases),
-                    }
+                    _entry_record(
+                        name=name,
+                        tests=list(_runnable),
+                        seconds=_entry_seconds,
+                        ran=_entry_ran,
+                        verdict=_entry_verdict,
+                        cases=list(_entry_cases),
+                    )
                 )
 
         # ── 冗余断言分析: 剥掉单条断言后整条是否仍绿 ────────────────

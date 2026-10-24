@@ -224,9 +224,63 @@ class TestTimingLineShowsCoverage:
         )
 
 
+class TestEntryRecordShape:
+    """③⭐ 记录（循环里造的那条）**本身**也要被守 —— 它是制品的**唯一**输入。
+
+    ⚠️ 这条类存在的理由是**实测踩到的一个打偏的变异**：
+    那条变异把记录里的 `cases` 字段改名 ⇒ 而守卫只测了制品构建器
+    （拿**合成**记录喂它）⇒ 守卫**一条断言都没碰到** ⇒ 变异**仍绿**
+    ⇒ 那条变异**什么都没证明**。
+    ⇒ 把记录构建抽成纯函数 `_entry_record` 之后，缺口才被堵上。
+    """
+
+    def _record(self, **over):
+        base = {
+            "name": "A",
+            "tests": ["tests/test_x.py"],
+            "seconds": 1.0,
+            "ran": True,
+            "verdict": "red",
+            "cases": ["tests/test_x.py::test_alpha"],
+        }
+        base.update(over)
+        return vm._entry_record(**base)
+
+    def test_record_carries_cases(self):
+        rec = self._record()
+        assert rec["cases"] == ["tests/test_x.py::test_alpha"], "记录里没有 cases"
+
+    def test_record_carries_the_other_fields(self):
+        rec = self._record()
+        assert rec["name"] == "A"
+        assert rec["tests"] == ["tests/test_x.py"]
+        assert rec["ran"] is True
+        assert rec["verdict"] == "red"
+
+    def test_record_is_the_shape_the_artifact_consumes(self):
+        """⭐ 记录 → 制品的**形状契约**：制品必须原样带出 `cases`。"""
+        rec = self._record()
+        art = vm._build_timing_artifact([rec])
+        assert art["measured"][0]["cases"] == rec["cases"], "制品没原样带出 cases"
+        assert art["totals"]["red_entries_with_cases"] == 1, "覆盖度没算上这条"
+
+    def test_record_copies_its_inputs(self):
+        """⚠️ 记录必须**拷贝**入参 ⇒ 否则调用方后续改列表会**回溯改掉**已落盘的记录。"""
+        cases = ["tests/test_x.py::test_alpha"]
+        rec = vm._entry_record(
+            name="A",
+            tests=["tests/test_x.py"],
+            seconds=1.0,
+            ran=True,
+            verdict="red",
+            cases=cases,
+        )
+        cases.append("tests/test_x.py::test_beta")
+        assert rec["cases"] == ["tests/test_x.py::test_alpha"], "记录没拷贝 cases"
+
+
 class TestArtifactCarriesCases:
     """③ 制品里必须**看得见**「red 但没点名用例」这件事。"""
-
     def _timings(self, *, with_cases: bool):
         return [
             {
