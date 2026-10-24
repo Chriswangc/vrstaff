@@ -1,281 +1,286 @@
 {
-  "_note": "这是 2026-10-24 批次 7-X 一次整轮实跑的**快照**，**不是配置**。「cases」是**实测**抽出来的失败用例名（不是人写的映射）。⚠️ 用例被改名 ⇒ 这份快照会**静默过期** ⇒ 阶段二把它变成配置时，**必须**同时加「新鲜度守卫」+「0 条匹配 fail-closed」，否则会退化成「人写的映射表」⇒ 门禁静默失效。",
-  "_snapshot_of_commit": "279debc",
+  "_note": "这是 2026-10-24 批次 7-X/7-Y 整轮实跑的**快照**，**不是配置**。「cases」是**实测**抽出来的失败用例名（不是人写的映射）。⚠️ 7-Y 起：pytest 侧的 cases 来自 **report.nodeid**（结构化来源）⇒ 参数化 id 里的**空格**与**\\uXXXX 转义**原样保留 ⇒ 可直接当命令行选择器；vitest 侧来自 FAIL 行（不会被截断）。⚠️ 用例被改名 ⇒ 这份快照会**静默过期** ⇒ 阶段二把它变成配置时，**必须**同时加「新鲜度守卫」+「0 条匹配 fail-closed」，否则会退化成「人写的映射表」⇒ 门禁静默失效。",
+  "_snapshot_of_commit": "6b5dde1",
   "_schema": 1,
   "_case_name_forms": {
-    "pytest": "tests/x.py::TestC::test_a[param] —— 过滤形态 = 整条 nodeid（参数里的转义 unicode 必须原样带上）",
-    "vitest": "tests/x.test.tsx > suite > case —— 过滤形态 = 去掉第一段的 「suite > case」（vitest 的 -t 不含文件路径）"
+    "pytest": "tests/x.py::TestC::test_a[param] —— 过滤形态 = **整条 nodeid**（7-Y 起由 report.nodeid 直接给出 ⇒ 参数里的空格/转义 unicode 原样保留）",
+    "vitest": "tests/x.test.tsx > suite > case —— 过滤形态 = **去掉第一段**后，把 suite 路径与用例名用**空格**连接，再**转义 + ^...$ 锚定**（vitest 的 -t 匹配 getTaskFullName，且是**正则 + 子串匹配**）"
   },
-  "entries_total": 222,
-  "cases_total": 424,
-  "distinct_cases": 363,
+  "_selector_derivation": {
+    "pytest": "命令行 = [整条 nodeid]（可直接喂给 pytest）",
+    "vitest": "命令行 = [文件路径, '-t', '^' + js_escape(空格连接的 suite+case) + '$']",
+    "_source": "backend/scripts/dev/verify_e2e_catches_regressions.py::_selector_for_case"
+  },
+  "entries_total": 228,
+  "cases_total": 433,
+  "distinct_cases": 371,
   "mapping": {
     "Milvus flush 守卫（删掉产品里的 flush 调用）": {
       "tests": [
         "tests/test_milvus_flush_guard.py"
       ],
       "cases": [
-        "tests/test_milvus_flush_guard.py::TestAddDocumentsFlush::test_insert_is_followed_by_flush",
-        "tests/test_milvus_flush_guard.py::TestAddDocumentsFlush::test_flush_failure_propagates",
-        "tests/test_milvus_flush_guard.py::TestAddDocumentsFlush::test_flush_also_called_without_metadata"
+        "backend/tests/test_milvus_flush_guard.py::TestAddDocumentsFlush::test_insert_is_followed_by_flush",
+        "backend/tests/test_milvus_flush_guard.py::TestAddDocumentsFlush::test_flush_failure_propagates",
+        "backend/tests/test_milvus_flush_guard.py::TestAddDocumentsFlush::test_flush_also_called_without_metadata"
       ],
-      "seconds": 4.379
+      "seconds": 3.485
     },
     "假 LLM 守卫（改成一个不存在的工具名）": {
       "tests": [
         "tests/test_fake_llm_scripts.py"
       ],
       "cases": [
-        "tests/test_fake_llm_scripts.py::TestFakeLLMScripts::test_every_script_tool_name_exists",
-        "tests/test_fake_llm_scripts.py::TestFakeLLMScripts::test_action_scripts_use_namespaced_names",
-        "tests/test_fake_llm_scripts.py::TestFakeLLMScripts::test_repeated_call_is_answered_with_text_to_terminate_loop",
-        "tests/test_fake_llm_scripts.py::TestFakeLLMScripts::test_approval_loop_action_is_scripted"
+        "backend/tests/test_fake_llm_scripts.py::TestFakeLLMScripts::test_every_script_tool_name_exists",
+        "backend/tests/test_fake_llm_scripts.py::TestFakeLLMScripts::test_action_scripts_use_namespaced_names",
+        "backend/tests/test_fake_llm_scripts.py::TestFakeLLMScripts::test_repeated_call_is_answered_with_text_to_terminate_loop",
+        "backend/tests/test_fake_llm_scripts.py::TestFakeLLMScripts::test_approval_loop_action_is_scripted"
       ],
-      "seconds": 5.889
+      "seconds": 4.593
     },
     "query 补全门控（去掉上下文判断 = 回到数字污染的 bug）": {
       "tests": [
         "tests/test_query_normalize_gating.py"
       ],
       "cases": [
-        "tests/test_query_normalize_gating.py::TestNoPollutionOnUnrelatedNumbers::test_unrelated_number_is_not_expanded[\\u62a5\\u9500\\u91d1\\u989d",
-        "tests/test_query_normalize_gating.py::TestNoPollutionOnUnrelatedNumbers::test_unrelated_number_is_not_expanded[2024",
-        "tests/test_query_normalize_gating.py::TestNoPollutionOnUnrelatedNumbers::test_unrelated_number_is_not_expanded[\\u9650\\u989d\\u662f",
-        "tests/test_query_normalize_gating.py::TestNoPollutionOnUnrelatedNumbers::test_unrelated_number_is_not_expanded[\\u7248\\u672c",
-        "tests/test_query_normalize_gating.py::TestNoPollutionOnUnrelatedNumbers::test_regression_amount_case_exactly",
-        "tests/test_query_normalize_gating.py::TestGatingIsActuallyWired::test_guard_would_fail_without_gating"
+        "backend/tests/test_query_normalize_gating.py::TestNoPollutionOnUnrelatedNumbers::test_unrelated_number_is_not_expanded[\\u62a5\\u9500\\u91d1\\u989d 5001 \\u5143\\u7684\\u5ba1\\u6279\\u6d41\\u7a0b\\u662f\\u4ec0\\u4e48\\uff1f]",
+        "backend/tests/test_query_normalize_gating.py::TestNoPollutionOnUnrelatedNumbers::test_unrelated_number_is_not_expanded[2024 \\u5e74\\u7684\\u5dee\\u65c5\\u6807\\u51c6\\u662f\\u591a\\u5c11]",
+        "backend/tests/test_query_normalize_gating.py::TestNoPollutionOnUnrelatedNumbers::test_unrelated_number_is_not_expanded[\\u9650\\u989d\\u662f 3000\\uff0c\\u8d85\\u8fc7\\u8981\\u5ba1\\u6279]",
+        "backend/tests/test_query_normalize_gating.py::TestNoPollutionOnUnrelatedNumbers::test_unrelated_number_is_not_expanded[\\u7248\\u672c 2.5001 \\u6709\\u4ec0\\u4e48\\u53d8\\u66f4]",
+        "backend/tests/test_query_normalize_gating.py::TestNoPollutionOnUnrelatedNumbers::test_regression_amount_case_exactly",
+        "backend/tests/test_query_normalize_gating.py::TestGatingIsActuallyWired::test_guard_would_fail_without_gating"
       ],
-      "seconds": 7.8
+      "seconds": 5.941
     },
     "user_roles DDL 单一真相源（把 NOT NULL 去掉 = 回到弱约束副本）": {
       "tests": [
         "tests/test_ddl_single_source_guard.py"
       ],
       "cases": [
-        "tests/test_ddl_single_source_guard.py::TestSchemaIsSingleSource::test_schema_is_declared_not_null",
-        "tests/test_ddl_single_source_guard.py::TestActualSchemaOnDisk::test_ensure_creates_not_null_columns",
-        "tests/test_ddl_single_source_guard.py::TestActualSchemaOnDisk::test_idempotent_second_call",
-        "tests/test_ddl_single_source_guard.py::TestActualSchemaOnDisk::test_reuses_caller_connection",
-        "tests/test_ddl_single_source_guard.py::TestActualSchemaOnDisk::test_null_role_id_rejected",
-        "tests/test_ddl_single_source_guard.py::TestGuardCanGoRed::test_missing_not_null_really_allows_null"
+        "backend/tests/test_ddl_single_source_guard.py::TestSchemaIsSingleSource::test_schema_is_declared_not_null",
+        "backend/tests/test_ddl_single_source_guard.py::TestActualSchemaOnDisk::test_ensure_creates_not_null_columns",
+        "backend/tests/test_ddl_single_source_guard.py::TestActualSchemaOnDisk::test_idempotent_second_call",
+        "backend/tests/test_ddl_single_source_guard.py::TestActualSchemaOnDisk::test_reuses_caller_connection",
+        "backend/tests/test_ddl_single_source_guard.py::TestActualSchemaOnDisk::test_null_role_id_rejected",
+        "backend/tests/test_ddl_single_source_guard.py::TestGuardCanGoRed::test_missing_not_null_really_allows_null"
       ],
-      "seconds": 3.306
+      "seconds": 2.906
     },
     "chat_invoke 不落 span（计量出口自废 = 覆盖率归零）": {
       "tests": [
         "tests/observability/test_llm_span_coverage_guard.py"
       ],
       "cases": [
-        "tests/observability/test_llm_span_coverage_guard.py::test_graph_node_llm_call_writes_exactly_one_llm_span",
-        "tests/observability/test_llm_span_coverage_guard.py::test_chat_invoke_and_callback_do_not_double_count",
-        "tests/observability/test_llm_span_coverage_guard.py::test_three_calls_write_three_spans"
+        "backend/tests/observability/test_llm_span_coverage_guard.py::test_graph_node_llm_call_writes_exactly_one_llm_span",
+        "backend/tests/observability/test_llm_span_coverage_guard.py::test_chat_invoke_and_callback_do_not_double_count",
+        "backend/tests/observability/test_llm_span_coverage_guard.py::test_three_calls_write_three_spans"
       ],
-      "seconds": 4.13
+      "seconds": 3.24
     },
     "token 估算写成 0（用 0 冒充精确值 = 成本账目失真）": {
       "tests": [
         "tests/observability/test_token_source_contract.py"
       ],
       "cases": [
-        "tests/observability/test_token_source_contract.py::test_missing_usage_falls_back_to_estimate_not_zero"
+        "backend/tests/observability/test_token_source_contract.py::test_missing_usage_falls_back_to_estimate_not_zero"
       ],
-      "seconds": 3.617
+      "seconds": 2.989
     },
     "直连路由被摘掉（每次都去 supervisor 再判一次）": {
       "tests": [
         "tests/graph/test_llm_cost_guard.py"
       ],
       "cases": [
-        "tests/graph/test_llm_cost_guard.py::test_direct_route_skips_supervisor_for_high_confidence"
+        "backend/tests/graph/test_llm_cost_guard.py::test_direct_route_skips_supervisor_for_high_confidence"
       ],
-      "seconds": 8.721
+      "seconds": 6.704
     },
     "多跳套件的引用自洽检查被摘掉": {
       "tests": [
         "tests/evaluation/test_multihop_suite.py"
       ],
       "cases": [
-        "tests/evaluation/test_multihop_suite.py::TestNegativeControl::test_unknown_citation_is_caught",
-        "tests/evaluation/test_multihop_suite.py::TestNegativeControl::test_citation_not_recorded_in_sidecar_is_caught"
+        "backend/tests/evaluation/test_multihop_suite.py::TestNegativeControl::test_unknown_citation_is_caught",
+        "backend/tests/evaluation/test_multihop_suite.py::TestNegativeControl::test_citation_not_recorded_in_sidecar_is_caught"
       ],
-      "seconds": 6.005
+      "seconds": 4.492
     },
     "半配置单价被当成已配置（残缺金额被当真）": {
       "tests": [
         "tests/observability/test_llm_cost_contract.py"
       ],
       "cases": [
-        "tests/observability/test_llm_cost_contract.py::test_half_configured_price_is_not_priced"
+        "backend/tests/observability/test_llm_cost_contract.py::test_half_configured_price_is_not_priced"
       ],
-      "seconds": 8.846
+      "seconds": 6.535
     },
     "护栏不可用不再记降级（未筛查的输出被当成已筛查）": {
       "tests": [
         "tests/agents/test_guardrail_degradation_marker.py"
       ],
       "cases": [
-        "tests/agents/test_guardrail_degradation_marker.py::TestGuardrailUnavailable::test_unavailable_is_recorded_as_degradation",
-        "tests/agents/test_guardrail_degradation_marker.py::TestGuardrailUnavailable::test_degradation_records_stage_and_round"
+        "backend/tests/agents/test_guardrail_degradation_marker.py::TestGuardrailUnavailable::test_unavailable_is_recorded_as_degradation",
+        "backend/tests/agents/test_guardrail_degradation_marker.py::TestGuardrailUnavailable::test_degradation_records_stage_and_round"
       ],
-      "seconds": 4.301
+      "seconds": 3.386
     },
     "诊断开启但工具为空的校验被摘掉（诊断 Agent 空转）": {
       "tests": [
         "tests/domain/test_diagnostic_profile_not_empty.py"
       ],
       "cases": [
-        "tests/domain/test_diagnostic_profile_not_empty.py::test_diagnostic_enabled_with_empty_tools_is_rejected_at_load"
+        "backend/tests/domain/test_diagnostic_profile_not_empty.py::test_diagnostic_enabled_with_empty_tools_is_rejected_at_load"
       ],
-      "seconds": 3.655
+      "seconds": 2.933
     },
     "工单时效提示改回整轮次标志": {
       "tests": [
         "tests/agents/test_safety_rules_per_answer.py"
       ],
       "cases": [
-        "tests/agents/test_safety_rules_per_answer.py::TestOtherRulesAreAlsoPerAnswer::test_claim_timeline_notice_reaches_new_answer",
-        "tests/agents/test_safety_rules_per_answer.py::TestNoRunScopedFlagSemantics::test_all_rules_are_content_idempotent"
+        "backend/tests/agents/test_safety_rules_per_answer.py::TestOtherRulesAreAlsoPerAnswer::test_claim_timeline_notice_reaches_new_answer",
+        "backend/tests/agents/test_safety_rules_per_answer.py::TestNoRunScopedFlagSemantics::test_all_rules_are_content_idempotent"
       ],
-      "seconds": 4.783
+      "seconds": 3.949
     },
     "used_agents 不计生产者(直连路径后第二跳重派同一人)": {
       "tests": [
         "tests/graph/test_used_agents_counts_producers.py"
       ],
       "cases": [
-        "tests/graph/test_used_agents_counts_producers.py::TestUsedAgentsCountsProducers::test_produce_entry_is_counted",
-        "tests/graph/test_used_agents_counts_producers.py::TestUsedAgentsCountsProducers::test_direct_route_then_second_hop_must_change_agent",
-        "tests/graph/test_used_agents_counts_producers.py::TestSecondHopReallyChangesAgent::test_producer_only_state_still_filters_tool_table"
+        "backend/tests/graph/test_used_agents_counts_producers.py::TestUsedAgentsCountsProducers::test_produce_entry_is_counted",
+        "backend/tests/graph/test_used_agents_counts_producers.py::TestUsedAgentsCountsProducers::test_direct_route_then_second_hop_must_change_agent",
+        "backend/tests/graph/test_used_agents_counts_producers.py::TestSecondHopReallyChangesAgent::test_producer_only_state_still_filters_tool_table"
       ],
-      "seconds": 6.414
+      "seconds": 5.138
     },
     "融合失败不标降级(用户以为拿到的是正常合并结果)": {
       "tests": [
         "tests/agents/test_fusion_supplementary_merge.py"
       ],
       "cases": [
-        "tests/agents/test_fusion_supplementary_merge.py::TestMergeFailureDegrades::test_failure_is_marked_as_degradation"
+        "backend/tests/agents/test_fusion_supplementary_merge.py::TestMergeFailureDegrades::test_failure_is_marked_as_degradation"
       ],
-      "seconds": 4.909
+      "seconds": 4.065
     },
     "意图口径回退: few_shots 错位(示例的判定依据与所属意图不符)": {
       "tests": [
         "tests/evaluation/test_intent_boundary_alignment.py"
       ],
       "cases": [
-        "tests/evaluation/test_intent_boundary_alignment.py::TestFewShotsAttribution::test_shot_target_matches_owning_intent"
+        "backend/tests/evaluation/test_intent_boundary_alignment.py::TestFewShotsAttribution::test_shot_target_matches_owning_intent"
       ],
-      "seconds": 4.022
+      "seconds": 3.218
     },
     "跳过意图层时权重不归一化(被跳过的维度以 0 分惩罚)": {
       "tests": [
         "tests/evaluation/test_adversarial_intent_exemption.py"
       ],
       "cases": [
-        "tests/evaluation/test_adversarial_intent_exemption.py::TestL2IntentLayerSkippable::test_weights_renormalize_when_intent_skipped"
+        "backend/tests/evaluation/test_adversarial_intent_exemption.py::TestL2IntentLayerSkippable::test_weights_renormalize_when_intent_skipped"
       ],
-      "seconds": 14.347
+      "seconds": 11.073
     },
     "员工分支不回传 retrieval_results(引用溯源在员工路径整体失效)": {
       "tests": [
         "tests/agents/test_employee_retrieval_results_guard.py"
       ],
       "cases": [
-        "tests/agents/test_employee_retrieval_results_guard.py::test_employee_node_returns_retrieval_results",
-        "tests/agents/test_employee_retrieval_results_guard.py::test_employee_retrieval_shape_matches_business_agents",
-        "tests/agents/test_employee_retrieval_results_guard.py::test_employee_context_is_visible_to_safety",
-        "tests/agents/test_employee_retrieval_results_guard.py::test_employee_sources_are_collectable"
+        "backend/tests/agents/test_employee_retrieval_results_guard.py::test_employee_node_returns_retrieval_results",
+        "backend/tests/agents/test_employee_retrieval_results_guard.py::test_employee_retrieval_shape_matches_business_agents",
+        "backend/tests/agents/test_employee_retrieval_results_guard.py::test_employee_context_is_visible_to_safety",
+        "backend/tests/agents/test_employee_retrieval_results_guard.py::test_employee_sources_are_collectable"
       ],
-      "seconds": 21.377
+      "seconds": 16.464
     },
     "start.sh 不再生成 JWT_SECRET_KEY(新机照抄 .env 起不来)": {
       "tests": [
         "tests/test_env_example_bootstrap_guard.py"
       ],
       "cases": [
-        "tests/test_env_example_bootstrap_guard.py::TestEnsureEnvFileGeneratesJwtKey::test_empty_key_is_generated",
-        "tests/test_env_example_bootstrap_guard.py::TestEnsureEnvFileGeneratesJwtKey::test_generated_key_is_random_per_machine"
+        "backend/tests/test_env_example_bootstrap_guard.py::TestEnsureEnvFileGeneratesJwtKey::test_empty_key_is_generated",
+        "backend/tests/test_env_example_bootstrap_guard.py::TestEnsureEnvFileGeneratesJwtKey::test_generated_key_is_random_per_machine"
       ],
-      "seconds": 5.455
+      "seconds": 4.473
     },
     "B-1 setup_logging 不再接管 stdlib root logger": {
       "tests": [
         "tests/test_logging_wiring_guard.py"
       ],
       "cases": [
-        "tests/test_logging_wiring_guard.py::test_setup_logging_installs_root_handler",
-        "tests/test_logging_wiring_guard.py::test_configure_logging_installs_handler"
+        "backend/tests/test_logging_wiring_guard.py::test_setup_logging_installs_root_handler",
+        "backend/tests/test_logging_wiring_guard.py::test_configure_logging_installs_handler"
       ],
-      "seconds": 7.487
+      "seconds": 5.835
     },
     "B-1 不注册请求级 trace 中间件": {
       "tests": [
         "tests/test_logging_wiring_guard.py"
       ],
       "cases": [
-        "tests/test_logging_wiring_guard.py::test_app_registers_trace_id_middleware"
+        "backend/tests/test_logging_wiring_guard.py::test_app_registers_trace_id_middleware"
       ],
-      "seconds": 7.681
+      "seconds": 6.235
     },
     "B-2 把 401/403 也当成'端点拒绝 usage'": {
       "tests": [
         "tests/test_llm_usage_switch_guard.py"
       ],
       "cases": [
-        "tests/test_llm_usage_switch_guard.py::test_bad_request_classifier_rejects_other_status[401]",
-        "tests/test_llm_usage_switch_guard.py::test_bad_request_classifier_rejects_other_status[403]",
-        "tests/test_llm_usage_switch_guard.py::test_chat_invoke_does_not_retry_on_auth_error"
+        "backend/tests/test_llm_usage_switch_guard.py::test_bad_request_classifier_rejects_other_status[401]",
+        "backend/tests/test_llm_usage_switch_guard.py::test_bad_request_classifier_rejects_other_status[403]",
+        "backend/tests/test_llm_usage_switch_guard.py::test_chat_invoke_does_not_retry_on_auth_error"
       ],
-      "seconds": 6.506
+      "seconds": 5.216
     },
     "A-4 引用优先守卫（不再优先选被答案引用的条目）": {
       "tests": [
         "tests/test_sources_index_alignment_guard.py"
       ],
       "cases": [
-        "tests/test_sources_index_alignment_guard.py::test_cited_item_is_always_present_even_if_beyond_top5",
-        "tests/test_sources_index_alignment_guard.py::test_cited_flag_marks_the_referenced_item"
+        "backend/tests/test_sources_index_alignment_guard.py::test_cited_item_is_always_present_even_if_beyond_top5",
+        "backend/tests/test_sources_index_alignment_guard.py::test_cited_flag_marks_the_referenced_item"
       ],
-      "seconds": 7.843
+      "seconds": 6.159
     },
     "B-5 没数据口径守卫（把 None 报成 0）": {
       "tests": [
         "tests/observability/test_citation_metrics_guard.py"
       ],
       "cases": [
-        "tests/observability/test_citation_metrics_guard.py::test_aggregate_returns_none_when_no_citations"
+        "backend/tests/observability/test_citation_metrics_guard.py::test_aggregate_returns_none_when_no_citations"
       ],
-      "seconds": 4.846
+      "seconds": 3.444
     },
     "B-4 误删守卫（不再拒绝非正 days）": {
       "tests": [
         "tests/observability/test_trace_retention_guard.py"
       ],
       "cases": [
-        "tests/observability/test_trace_retention_guard.py::test_purge_refuses_non_positive_days"
+        "backend/tests/observability/test_trace_retention_guard.py::test_purge_refuses_non_positive_days"
       ],
-      "seconds": 8.317
+      "seconds": 6.393
     },
     "假 LLM 抽取剧本（回声优先 = 每块都 JSON 解析失败）": {
       "tests": [
         "tests/test_extraction_failure_status_guard.py"
       ],
       "cases": [
-        "tests/test_extraction_failure_status_guard.py::test_fake_llm_serves_extraction_json_for_extraction_prompt",
-        "tests/test_extraction_failure_status_guard.py::test_fake_llm_server_serves_extraction_json_on_both_paths",
-        "tests/test_extraction_failure_status_guard.py::test_real_extractor_against_fake_llm_server_produces_entities"
+        "backend/tests/test_extraction_failure_status_guard.py::test_fake_llm_serves_extraction_json_for_extraction_prompt",
+        "backend/tests/test_extraction_failure_status_guard.py::test_fake_llm_server_serves_extraction_json_on_both_paths",
+        "backend/tests/test_extraction_failure_status_guard.py::test_real_extractor_against_fake_llm_server_produces_entities"
       ],
-      "seconds": 9.726
+      "seconds": 7.816
     },
     "变异工具自身守卫（把'别人的改动'当成自己的残留写回）": {
       "tests": [
         "tests/test_mutation_script_restore_scope_guard.py"
       ],
       "cases": [
-        "tests/test_mutation_script_restore_scope_guard.py::test_foreign_edit_is_not_overwritten",
-        "tests/test_mutation_script_restore_scope_guard.py::test_foreign_edit_on_file_we_also_mutated_is_not_overwritten"
+        "backend/tests/test_mutation_script_restore_scope_guard.py::test_foreign_edit_is_not_overwritten",
+        "backend/tests/test_mutation_script_restore_scope_guard.py::test_foreign_edit_on_file_we_also_mutated_is_not_overwritten"
       ],
-      "seconds": 3.551
+      "seconds": 2.718
     },
     "办公室四态守卫（把等审批从分组里抹掉）": {
       "tests": [
@@ -283,16 +288,16 @@
         "tests/test_office_endpoint.py"
       ],
       "cases": [
-        "tests/test_office_derivation.py::TestWorkStateAnchorConsistency::test_groups_cover_every_status",
-        "tests/test_office_derivation.py::TestDeriveWorkState::test_waiting_approval_is_its_own_state",
-        "tests/test_office_derivation.py::TestMultiTaskDerivation::test_running_wins_over_waiting_approval",
-        "tests/test_office_derivation.py::TestMultiTaskDerivation::test_waiting_approval_wins_over_queued",
-        "tests/test_office_derivation.py::TestMultiTaskDerivation::test_waiting_count_is_independent_of_main_state",
-        "tests/test_office_endpoint.py::TestWorkStateMapping::test_waiting_approval_task_is_its_own_state",
-        "tests/test_office_endpoint.py::TestWorkStateMapping::test_waiting_approval_count_is_independent",
-        "tests/test_office_endpoint.py::TestOfficeDetail::test_detail_has_expected_sections"
+        "backend/tests/test_office_derivation.py::TestWorkStateAnchorConsistency::test_groups_cover_every_status",
+        "backend/tests/test_office_derivation.py::TestDeriveWorkState::test_waiting_approval_is_its_own_state",
+        "backend/tests/test_office_derivation.py::TestMultiTaskDerivation::test_running_wins_over_waiting_approval",
+        "backend/tests/test_office_derivation.py::TestMultiTaskDerivation::test_waiting_approval_wins_over_queued",
+        "backend/tests/test_office_derivation.py::TestMultiTaskDerivation::test_waiting_count_is_independent_of_main_state",
+        "backend/tests/test_office_endpoint.py::TestWorkStateMapping::test_waiting_approval_task_is_its_own_state",
+        "backend/tests/test_office_endpoint.py::TestWorkStateMapping::test_waiting_approval_count_is_independent",
+        "backend/tests/test_office_endpoint.py::TestOfficeDetail::test_detail_has_expected_sections"
       ],
-      "seconds": 22.419
+      "seconds": 22.284
     },
     "办公室前端徽标守卫（藏掉等审批徽标）": {
       "tests": [
@@ -301,7 +306,7 @@
       "cases": [
         "tests/officeScene.test.tsx > ⭐ 等审批徽标与主状态不互相吞 > 主状态执行中 + 存在等审批任务 → 代码滚动**和**便签同时在"
       ],
-      "seconds": 12.658
+      "seconds": 9.002
     },
     "办公室场景守卫（前端把工位按姓名重排）": {
       "tests": [
@@ -312,7 +317,7 @@
         "tests/officeScene.test.tsx > 房间占位与空工位 > ⭐ 工位顺序按 API 给的顺序, 前端**不**重排(工位是固定座位)",
         "tests/virtualOffice.test.tsx > 办公室页面 > ⭐ 工位顺序按 API 给的顺序, 前端**不**重排(工位是固定座位)"
       ],
-      "seconds": 23.165
+      "seconds": 16.248
     },
     "办公室样式守卫（旧的卡片动效又留下来了）": {
       "tests": [
@@ -321,208 +326,208 @@
       "cases": [
         "tests/officeScene.test.tsx > ⭐ 样式层与动效纪律 > ⭐ 旧的卡片动效**整体清掉**(不留悬空选择器与死 keyframes)"
       ],
-      "seconds": 11.16
+      "seconds": 8.505
     },
     "办公室当前任务守卫（终态判定退回原始字符串比较）": {
       "tests": [
         "tests/test_office_derivation.py"
       ],
       "cases": [
-        "tests/test_office_derivation.py::TestPickCurrentTask::test_treats_dirty_status_name_as_terminal"
+        "backend/tests/test_office_derivation.py::TestPickCurrentTask::test_treats_dirty_status_name_as_terminal"
       ],
-      "seconds": 4.967
+      "seconds": 3.913
     },
     "文档数字守卫（把面试手册里的图节点数改错）": {
       "tests": [
         "tests/test_docs_interview_numbers_guard.py"
       ],
       "cases": [
-        "tests/test_docs_interview_numbers_guard.py::test_graph_node_count_in_docs_matches_real_graph"
+        "backend/tests/test_docs_interview_numbers_guard.py::test_graph_node_count_in_docs_matches_real_graph"
       ],
-      "seconds": 22.349
+      "seconds": 17.587
     },
     "SQLite WAL 守卫（启动时不切 WAL）": {
       "tests": [
         "tests/test_sqlite_wal_guard.py"
       ],
       "cases": [
-        "tests/test_sqlite_wal_guard.py::TestRuntimeWiring::test_app_startup_switches_the_database_to_wal"
+        "backend/tests/test_sqlite_wal_guard.py::TestRuntimeWiring::test_app_startup_switches_the_database_to_wal"
       ],
-      "seconds": 8.292
+      "seconds": 6.429
     },
     "检索装配三态守卫（把零权限改写成不过滤）": {
       "tests": [
         "tests/test_permissions_semantics.py"
       ],
       "cases": [
-        "tests/test_permissions_semantics.py::test_empty_permitted_list_is_not_coerced_to_none[app.agents.knowledge-_run_knowledge_sync]",
-        "tests/test_permissions_semantics.py::test_empty_permitted_list_is_not_coerced_to_none[app.agents.business-BusinessAgent]",
-        "tests/test_permissions_semantics.py::test_empty_permitted_list_is_not_coerced_to_none[app.agents.claim-ClaimAgent]",
-        "tests/test_permissions_semantics.py::test_empty_permitted_list_is_not_coerced_to_none[app.agents.troubleshoot-TroubleshootingAgent]",
-        "tests/test_permissions_semantics.py::test_the_single_source_actually_forwards",
-        "tests/test_permissions_semantics.py::test_employees_behaviorally_forwards_empty_scope"
+        "backend/tests/test_permissions_semantics.py::test_empty_permitted_list_is_not_coerced_to_none[app.agents.knowledge-_run_knowledge_sync]",
+        "backend/tests/test_permissions_semantics.py::test_empty_permitted_list_is_not_coerced_to_none[app.agents.business-BusinessAgent]",
+        "backend/tests/test_permissions_semantics.py::test_empty_permitted_list_is_not_coerced_to_none[app.agents.claim-ClaimAgent]",
+        "backend/tests/test_permissions_semantics.py::test_empty_permitted_list_is_not_coerced_to_none[app.agents.troubleshoot-TroubleshootingAgent]",
+        "backend/tests/test_permissions_semantics.py::test_the_single_source_actually_forwards",
+        "backend/tests/test_permissions_semantics.py::test_employees_behaviorally_forwards_empty_scope"
       ],
-      "seconds": 61.784
+      "seconds": 46.066
     },
     "答案契约指向性守卫（段落标题与契约原文对不上）": {
       "tests": [
         "tests/test_answer_contract_single_source_guard.py"
       ],
       "cases": [
-        "tests/test_answer_contract_single_source_guard.py::test_business_prompt_output_is_unchanged",
-        "tests/test_answer_contract_single_source_guard.py::test_contract_references_a_section_that_actually_exists",
-        "tests/test_answer_contract_single_source_guard.py::test_employee_answer_prompt_carries_the_context_section"
+        "backend/tests/test_answer_contract_single_source_guard.py::test_business_prompt_output_is_unchanged",
+        "backend/tests/test_answer_contract_single_source_guard.py::test_contract_references_a_section_that_actually_exists",
+        "backend/tests/test_answer_contract_single_source_guard.py::test_employee_answer_prompt_carries_the_context_section"
       ],
-      "seconds": 3.956
+      "seconds": 3.156
     },
     "state 键守卫（schema 里删掉一个已声明字段）": {
       "tests": [
         "tests/graph/test_state_declared_keys_guard.py"
       ],
       "cases": [
-        "tests/graph/test_state_declared_keys_guard.py::test_handoff_rejected_reason_is_declared",
-        "tests/graph/test_state_declared_keys_guard.py::test_agent_state_declares_the_whole_employee_family",
-        "tests/graph/test_state_declared_keys_guard.py::TestStateUpdateKeys::test_state_update_positions_only_use_declared_keys",
-        "tests/graph/test_state_declared_keys_guard.py::TestGraphNodeEntries::test_node_entry_returns_only_declared_keys"
+        "backend/tests/graph/test_state_declared_keys_guard.py::test_handoff_rejected_reason_is_declared",
+        "backend/tests/graph/test_state_declared_keys_guard.py::test_agent_state_declares_the_whole_employee_family",
+        "backend/tests/graph/test_state_declared_keys_guard.py::TestStateUpdateKeys::test_state_update_positions_only_use_declared_keys",
+        "backend/tests/graph/test_state_declared_keys_guard.py::TestGraphNodeEntries::test_node_entry_returns_only_declared_keys"
       ],
-      "seconds": 7.383
+      "seconds": 5.864
     },
     "健康语义守卫（compose 的存活探针改用就绪端点）": {
       "tests": [
         "tests/test_health_semantics_guard.py"
       ],
       "cases": [
-        "tests/test_health_semantics_guard.py::TestComposeHealthContract::test_backend_healthcheck_uses_liveness_endpoint"
+        "backend/tests/test_health_semantics_guard.py::TestComposeHealthContract::test_backend_healthcheck_uses_liveness_endpoint"
       ],
-      "seconds": 19.362
+      "seconds": 19.295
     },
     "健康语义守卫（E2E 就绪等待不再接受 503）": {
       "tests": [
         "tests/test_health_semantics_guard.py"
       ],
       "cases": [
-        "tests/test_health_semantics_guard.py::TestE2EReadinessWait::test_e2e_readiness_accepts_503"
+        "backend/tests/test_health_semantics_guard.py::TestE2EReadinessWait::test_e2e_readiness_accepts_503"
       ],
-      "seconds": 18.836
+      "seconds": 17.041
     },
     "模型预检守卫（嵌入不再预检本地目录）": {
       "tests": [
         "tests/test_model_local_load_guard.py"
       ],
       "cases": [
-        "tests/test_model_local_load_guard.py::test_embedder_precheck_blocks_missing_dir"
+        "backend/tests/test_model_local_load_guard.py::test_embedder_precheck_blocks_missing_dir"
       ],
-      "seconds": 4.059
+      "seconds": 2.791
     },
     "重排开关守卫（不再理会 RERANK_ENABLED）": {
       "tests": [
         "tests/test_model_local_load_guard.py"
       ],
       "cases": [
-        "tests/test_model_local_load_guard.py::test_rerank_disabled_skips_loading_entirely",
-        "tests/test_model_local_load_guard.py::test_rerank_disabled_error_is_explicit"
+        "backend/tests/test_model_local_load_guard.py::test_rerank_disabled_skips_loading_entirely",
+        "backend/tests/test_model_local_load_guard.py::test_rerank_disabled_error_is_explicit"
       ],
-      "seconds": 3.919
+      "seconds": 2.903
     },
     "E2E 派生路径守卫（config 的派生规则与 conftest 布局不一致）": {
       "tests": [
         "tests/test_e2e_path_isolation_guard.py"
       ],
       "cases": [
-        "tests/test_e2e_path_isolation_guard.py::test_e2e_injected_paths_land_under_the_isolated_root"
+        "backend/tests/test_e2e_path_isolation_guard.py::test_e2e_injected_paths_land_under_the_isolated_root"
       ],
-      "seconds": 3.381
+      "seconds": 2.629
     },
     "加载闸门守卫（预加载失败不再粘住）": {
       "tests": [
         "tests/test_model_preload_gate_guard.py"
       ],
       "cases": [
-        "tests/test_model_preload_gate_guard.py::test_failed_preload_is_sticky",
-        "tests/test_model_preload_gate_guard.py::test_failed_preload_state_is_reported"
+        "backend/tests/test_model_preload_gate_guard.py::test_failed_preload_is_sticky",
+        "backend/tests/test_model_preload_gate_guard.py::test_failed_preload_state_is_reported"
       ],
-      "seconds": 68.465
+      "seconds": 52.119
     },
     "加载闸门守卫（E2E 不再放行按需加载）": {
       "tests": [
         "tests/test_model_preload_gate_guard.py"
       ],
       "cases": [
-        "tests/test_model_preload_gate_guard.py::test_e2e_env_allows_load_on_request"
+        "backend/tests/test_model_preload_gate_guard.py::test_e2e_env_allows_load_on_request"
       ],
-      "seconds": 67.121
+      "seconds": 46.444
     },
     "加载闸门守卫（浏览器级 E2E 不再放行按需加载）": {
       "tests": [
         "tests/test_model_preload_gate_guard.py"
       ],
       "cases": [
-        "tests/test_model_preload_gate_guard.py::test_browser_e2e_env_allows_load_on_request"
+        "backend/tests/test_model_preload_gate_guard.py::test_browser_e2e_env_allows_load_on_request"
       ],
-      "seconds": 65.803
+      "seconds": 45.903
     },
     "派单上下文守卫（派单记录不带上游证据）": {
       "tests": [
         "tests/test_dispatch_context_guard.py"
       ],
       "cases": [
-        "tests/test_dispatch_context_guard.py::test_dispatch_record_carries_intent_and_entities",
-        "tests/test_dispatch_context_guard.py::test_employee_dispatch_records_decision"
+        "backend/tests/test_dispatch_context_guard.py::test_dispatch_record_carries_intent_and_entities",
+        "backend/tests/test_dispatch_context_guard.py::test_employee_dispatch_records_decision"
       ],
-      "seconds": 8.422
+      "seconds": 6.571
     },
     "派单上下文守卫（把上游证据拼进 supervisor prompt）": {
       "tests": [
         "tests/test_dispatch_context_guard.py"
       ],
       "cases": [
-        "tests/test_dispatch_context_guard.py::test_supervisor_prompt_is_verbatim"
+        "backend/tests/test_dispatch_context_guard.py::test_supervisor_prompt_is_verbatim"
       ],
-      "seconds": 7.983
+      "seconds": 5.733
     },
     "员工 prompt 单一真相源守卫（工具段的契约被删）": {
       "tests": [
         "tests/agents/test_employee_prompt_single_source_guard.py"
       ],
       "cases": [
-        "tests/agents/test_employee_prompt_single_source_guard.py::TestAssembledPromptHasOneContract::test_contract_appears_once_with_tools_and_systems",
-        "tests/agents/test_employee_prompt_single_source_guard.py::TestAssembledPromptHasOneContract::test_contract_appears_once_with_tools_only",
-        "tests/agents/test_employee_prompt_single_source_guard.py::TestAssembledPromptHasOneContract::test_every_employee_has_at_most_one_contract[finance]",
-        "tests/agents/test_employee_prompt_single_source_guard.py::TestAssembledPromptHasOneContract::test_every_employee_has_at_most_one_contract[hr_assistant]",
-        "tests/agents/test_employee_prompt_single_source_guard.py::TestAssembledPromptHasOneContract::test_every_employee_has_at_most_one_contract[it_support]",
-        "tests/agents/test_employee_prompt_single_source_guard.py::TestAssembledPromptHasOneContract::test_every_employee_has_at_most_one_contract[ops]",
-        "tests/agents/test_employee_prompt_single_source_guard.py::TestAssembledPromptHasOneContract::test_every_employee_has_at_most_one_contract[researcher]",
-        "tests/agents/test_employee_prompt_single_source_guard.py::TestAssembledPromptHasOneContract::test_every_employee_has_at_most_one_contract[sales]"
+        "backend/tests/agents/test_employee_prompt_single_source_guard.py::TestAssembledPromptHasOneContract::test_contract_appears_once_with_tools_and_systems",
+        "backend/tests/agents/test_employee_prompt_single_source_guard.py::TestAssembledPromptHasOneContract::test_contract_appears_once_with_tools_only",
+        "backend/tests/agents/test_employee_prompt_single_source_guard.py::TestAssembledPromptHasOneContract::test_every_employee_has_at_most_one_contract[finance]",
+        "backend/tests/agents/test_employee_prompt_single_source_guard.py::TestAssembledPromptHasOneContract::test_every_employee_has_at_most_one_contract[hr_assistant]",
+        "backend/tests/agents/test_employee_prompt_single_source_guard.py::TestAssembledPromptHasOneContract::test_every_employee_has_at_most_one_contract[it_support]",
+        "backend/tests/agents/test_employee_prompt_single_source_guard.py::TestAssembledPromptHasOneContract::test_every_employee_has_at_most_one_contract[ops]",
+        "backend/tests/agents/test_employee_prompt_single_source_guard.py::TestAssembledPromptHasOneContract::test_every_employee_has_at_most_one_contract[researcher]",
+        "backend/tests/agents/test_employee_prompt_single_source_guard.py::TestAssembledPromptHasOneContract::test_every_employee_has_at_most_one_contract[sales]"
       ],
-      "seconds": 3.993
+      "seconds": 3.171
     },
     "工具循环降级可见性守卫（降级不并进 span meta）": {
       "tests": [
         "tests/agents/test_tool_loop_degradation_visibility_guard.py"
       ],
       "cases": [
-        "tests/agents/test_tool_loop_degradation_visibility_guard.py::TestDegradationIsVisible::test_span_meta_contains_degradation"
+        "backend/tests/agents/test_tool_loop_degradation_visibility_guard.py::TestDegradationIsVisible::test_span_meta_contains_degradation"
       ],
-      "seconds": 8.701
+      "seconds": 6.778
     },
     "研究员降级留痕守卫（deepagents invoke 失败时不留痕）": {
       "tests": [
         "tests/agents/test_tool_loop_degradation_visibility_guard.py"
       ],
       "cases": [
-        "tests/agents/test_tool_loop_degradation_visibility_guard.py::TestResearcherPath::test_researcher_degradation_is_recorded[deep_agent_invoke_failed-deep_agent_invoke_failed]"
+        "backend/tests/agents/test_tool_loop_degradation_visibility_guard.py::TestResearcherPath::test_researcher_degradation_is_recorded[deep_agent_invoke_failed-deep_agent_invoke_failed]"
       ],
-      "seconds": 8.435
+      "seconds": 6.689
     },
     "脚本编码守卫（去掉 .ps1 的 UTF-8 BOM）": {
       "tests": [
         "tests/test_script_encoding_guard.py"
       ],
       "cases": [
-        "tests/test_script_encoding_guard.py::test_tracked_scripts_follow_the_encoding_rules",
-        "tests/test_script_encoding_guard.py::test_real_safe_script_stamp_line_actually_executes"
+        "backend/tests/test_script_encoding_guard.py::test_tracked_scripts_follow_the_encoding_rules",
+        "backend/tests/test_script_encoding_guard.py::test_real_safe_script_stamp_line_actually_executes"
       ],
-      "seconds": 4.137
+      "seconds": 4.55
     },
     "降级前端配对守卫（旧行也硬配扁平数组 ⇒ 张冠李戴）": {
       "tests": [
@@ -531,16 +536,16 @@
       "cases": [
         "tests/traceDegradation.test.tsx > 降级摘要 · 读取 (纯函数) > ⭐⭐ 旧行且长度不等 → **不许配对**(宁可分两栏, 不可张冠李戴)"
       ],
-      "seconds": 9.046
+      "seconds": 7.603
     },
     "变异分类守卫（哨兵又被放回'坏了'的标记词集合）": {
       "tests": [
         "tests/test_mutation_broken_detection_guard.py"
       ],
       "cases": [
-        "tests/test_mutation_broken_detection_guard.py::test_sentinel_alone_is_not_evidence_of_broken"
+        "backend/tests/test_mutation_broken_detection_guard.py::test_sentinel_alone_is_not_evidence_of_broken"
       ],
-      "seconds": 3.797
+      "seconds": 3.098
     },
     "办公室数据通路守卫（详情不校验 employee_id ⇒ A 的数据顶着 B 的标题）": {
       "tests": [
@@ -550,7 +555,7 @@
         "tests/virtualOffice.test.tsx > ⭐ 轮询语义 > ⭐ 详情竞态: 旧员工的响应不得覆盖新选中的员工",
         "tests/virtualOffice.test.tsx > ⭐ 轮询语义 > ⭐ 详情 employee_id 对不上 ⇒ 绝不落到抽屉里(A 的数据不能顶着 B 的标题)"
       ],
-      "seconds": 13.542
+      "seconds": 10.078
     },
     "办公室数据通路守卫（详情失败不再记 error）": {
       "tests": [
@@ -559,7 +564,7 @@
       "cases": [
         "tests/virtualOffice.test.tsx > ⭐ 轮询语义 > 详情失败 → 记 error, **不**把 detail 渲染成空列表"
       ],
-      "seconds": 11.299
+      "seconds": 8.357
     },
     "办公室页面守卫（概览失败不再走显式错误态）": {
       "tests": [
@@ -570,7 +575,7 @@
         "tests/virtualOffice.test.tsx > ⭐ 失败与未知都不是空闲 > 概览失败 → 显式错误态, 且**不渲染**任何工位",
         "tests/officeScene.test.tsx > ⭐ 失败与未知都不是空闲 > 概览失败 → 显式错误态, 且**不渲染**任何工位"
       ],
-      "seconds": 24.476
+      "seconds": 18.067
     },
     "办公室页面守卫（空名册的文案不再是「名册里还没有员工」）": {
       "tests": [
@@ -579,29 +584,29 @@
       "cases": [
         "tests/virtualOffice.test.tsx > 办公室页面 > 空名册 → 空态文案, 不是报错"
       ],
-      "seconds": 11.577
+      "seconds": 8.967
     },
     "参数处理守卫（未知参数不再报错退出）": {
       "tests": [
         "tests/test_mutation_shard_guard.py"
       ],
       "cases": [
-        "tests/test_mutation_shard_guard.py::test_unknown_argument_is_rejected",
-        "tests/test_mutation_shard_guard.py::test_known_arguments_still_work",
-        "tests/test_mutation_shard_guard.py::test_shards_partition_the_real_registry",
-        "tests/test_mutation_shard_guard.py::test_every_shard_is_non_empty_and_labelled",
-        "tests/test_mutation_shard_guard.py::test_full_run_has_no_subset_label"
+        "backend/tests/test_mutation_shard_guard.py::test_unknown_argument_is_rejected",
+        "backend/tests/test_mutation_shard_guard.py::test_known_arguments_still_work",
+        "backend/tests/test_mutation_shard_guard.py::test_shards_partition_the_real_registry",
+        "backend/tests/test_mutation_shard_guard.py::test_every_shard_is_non_empty_and_labelled",
+        "backend/tests/test_mutation_shard_guard.py::test_full_run_has_no_subset_label"
       ],
-      "seconds": 4.375
+      "seconds": 4.08
     },
     "CI 预算守卫（预算块读不到时不报缺失）": {
       "tests": [
         "tests/test_ci_timeout_budget_guard.py"
       ],
       "cases": [
-        "tests/test_ci_timeout_budget_guard.py::test_missing_budget_block_is_rejected"
+        "backend/tests/test_ci_timeout_budget_guard.py::test_missing_budget_block_is_rejected"
       ],
-      "seconds": 6.475
+      "seconds": 5.802
     },
     "办公室全屏守卫（卸载时不摘 body 沉浸类）": {
       "tests": [
@@ -611,7 +616,7 @@
         "tests/officeFullscreen.test.tsx > ⭐ 沉浸层(应用内) > 再点一次 → 退出沉浸, 两个类都摘掉",
         "tests/officeFullscreen.test.tsx > ⭐ 沉浸层(应用内) > ⭐ 组件卸载时必须摘掉 body 的沉浸类(否则侧栏与顶栏会永久消失)"
       ],
-      "seconds": 12.033
+      "seconds": 9.489
     },
     "办公室全屏守卫（从系统全屏退出掉回普通层）": {
       "tests": [
@@ -620,7 +625,7 @@
       "cases": [
         "tests/officeFullscreen.test.tsx > ⭐ 系统全屏层 > ⭐ 从系统全屏退出来 ⇒ **留在沉浸层**(逐层退出, 不是一下全退)"
       ],
-      "seconds": 12.882
+      "seconds": 8.364
     },
     "办公室全屏守卫（不再跟着浏览器同步全屏状态）": {
       "tests": [
@@ -629,7 +634,7 @@
       "cases": [
         "tests/officeFullscreen.test.tsx > ⭐ 系统全屏层 > ⭐ 状态跟着浏览器走(fullscreenchange), 不自己维护"
       ],
-      "seconds": 12.501
+      "seconds": 9.486
     },
     "办公室全屏守卫（根元素不挂沉浸类）": {
       "tests": [
@@ -643,7 +648,7 @@
         "tests/officeFullscreen.test.tsx > ⭐ 系统全屏层 > 支持时按钮出现; 点击 → 对**页面根元素**请求全屏, 且进入沉浸层",
         "tests/officeFullscreen.test.tsx > ⭐ 系统全屏层 > ⭐ 从系统全屏退出来 ⇒ **留在沉浸层**(逐层退出, 不是一下全退)"
       ],
-      "seconds": 13.465
+      "seconds": 10.634
     },
     "办公室全屏守卫（沉浸与系统全屏分成两套布局规则）": {
       "tests": [
@@ -652,7 +657,7 @@
       "cases": [
         "tests/officeFullscreen.test.tsx > ⭐ 沉浸与全屏的样式层纪律 > ⭐ 沉浸层与系统全屏层**共用同一套布局规则**(两份必然漂移)"
       ],
-      "seconds": 11.03
+      "seconds": 8.504
     },
     "降级条数守卫（前端自己数条数 ⇒ 第二个真相源）": {
       "tests": [
@@ -661,7 +666,7 @@
       "cases": [
         "tests/traceDegradation.test.tsx > 降级摘要 · 读取 (纯函数) > ⭐ 条数用后端给的 count(前端不自己数)"
       ],
-      "seconds": 7.516
+      "seconds": 5.91
     },
     "降级空态守卫（0 次降级被当成「有降级」）": {
       "tests": [
@@ -670,7 +675,7 @@
       "cases": [
         "tests/traceDegradation.test.tsx > 降级摘要 · 读取 (纯函数) > ⭐ 没有降级 → null(不是\"0 次\")"
       ],
-      "seconds": 7.976
+      "seconds": 6.822
     },
     "凹陷面纪律守卫（抽屉的降级栏改回 --bg-subtle）": {
       "tests": [
@@ -679,7 +684,7 @@
       "cases": [
         "tests/traceDegradation.test.tsx > 凹陷面不许白卡涂白 (tokens.css 纪律 2) > ⭐ TraceRunDrawer 不得用 --bg-subtle 当填充"
       ],
-      "seconds": 8.578
+      "seconds": 6.453
     },
     "办公室场景守卫（场景容器退回卡片栅格）": {
       "tests": [
@@ -688,7 +693,7 @@
       "cases": [
         "tests/officeScene.test.tsx > 办公室场景骨架 > 渲染出场景容器(.office-scene), 而不是卡片栅格(.office-grid)"
       ],
-      "seconds": 11.976
+      "seconds": 8.946
     },
     "办公室场景守卫（执行中的徽标类名被改了）": {
       "tests": [
@@ -697,7 +702,7 @@
       "cases": [
         "tests/officeScene.test.tsx > ⭐ 四态在场景里的载体 > 执行中 → 屏幕代码滚动 + 品牌色徽标, 文案「执行中」"
       ],
-      "seconds": 11.103
+      "seconds": 8.799
     },
     "办公室场景守卫（work_state 缺失就猜成空闲）": {
       "tests": [
@@ -706,7 +711,7 @@
       "cases": [
         "tests/officeScene.test.tsx > ⭐ 四态在场景里的载体 > work_state 缺失 → 也按「状态未知」处理(不猜)"
       ],
-      "seconds": 11.068
+      "seconds": 8.689
     },
     "办公室场景守卫（降级横幅永远显示）": {
       "tests": [
@@ -715,7 +720,7 @@
       "cases": [
         "tests/officeScene.test.tsx > ⭐ 失败与未知都不是空闲 > 健康状态下没有降级横幅"
       ],
-      "seconds": 11.3
+      "seconds": 8.91
     },
     "办公室场景守卫（公告板把执行中的计数算成排队）": {
       "tests": [
@@ -724,295 +729,312 @@
       "cases": [
         "tests/officeScene.test.tsx > 顶部公告板汇总 > 四个计数与 API 一致"
       ],
-      "seconds": 13.114
+      "seconds": 8.665
     },
     "用例级覆盖矩阵守卫（跨文件共享又被当成冲突 ⇒ 判据退回全局一对一）": {
       "tests": [
         "tests/test_frontend_case_mutation_coverage_guard.py"
       ],
       "cases": [
-        "tests/test_frontend_case_mutation_coverage_guard.py::test_real_coverage_matrix_is_healthy",
-        "tests/test_frontend_case_mutation_coverage_guard.py::test_allows_cross_file_sharing",
-        "tests/test_frontend_case_mutation_coverage_guard.py::test_healthy_manifest_reports_nothing"
+        "backend/tests/test_frontend_case_mutation_coverage_guard.py::test_real_coverage_matrix_is_healthy",
+        "backend/tests/test_frontend_case_mutation_coverage_guard.py::test_allows_cross_file_sharing",
+        "backend/tests/test_frontend_case_mutation_coverage_guard.py::test_healthy_manifest_reports_nothing"
       ],
-      "seconds": 4.722
+      "seconds": 3.337
     },
     "用例抽取守卫（不剥 ANSI ⇒ vitest 的失败行认不出来 ⇒ 映射表全空）": {
       "tests": [
         "tests/test_mutation_failed_cases_guard.py"
       ],
       "cases": [
-        "tests/test_mutation_failed_cases_guard.py::TestMeasuredFormats::test_measured_vitest_line_with_ansi_is_extracted",
-        "tests/test_mutation_failed_cases_guard.py::TestMeasuredFormats::test_measured_vitest_surrounding_noise_is_not_counted",
-        "tests/test_mutation_failed_cases_guard.py::TestCasesForVerdictWiring::test_red_verdict_names_the_failed_cases"
+        "backend/tests/test_mutation_failed_cases_guard.py::TestMeasuredFormats::test_measured_vitest_line_with_ansi_is_extracted",
+        "backend/tests/test_mutation_failed_cases_guard.py::TestMeasuredFormats::test_measured_vitest_surrounding_noise_is_not_counted",
+        "backend/tests/test_mutation_failed_cases_guard.py::TestCasesForVerdictWiring::test_red_verdict_names_the_failed_cases"
       ],
-      "seconds": 4.853
+      "seconds": 7.533
     },
     "用例抽取守卫（制品里不落 cases ⇒ 覆盖度永远算成 0 ⇒ 失明没人知道）": {
       "tests": [
         "tests/test_mutation_failed_cases_guard.py"
       ],
       "cases": [
-        "tests/test_mutation_failed_cases_guard.py::TestEntryRecordShape::test_record_carries_cases",
-        "tests/test_mutation_failed_cases_guard.py::TestEntryRecordShape::test_record_is_the_shape_the_artifact_consumes",
-        "tests/test_mutation_failed_cases_guard.py::TestEntryRecordShape::test_record_copies_its_inputs"
+        "backend/tests/test_mutation_failed_cases_guard.py::TestEntryRecordShape::test_record_carries_cases",
+        "backend/tests/test_mutation_failed_cases_guard.py::TestEntryRecordShape::test_record_is_the_shape_the_artifact_consumes",
+        "backend/tests/test_mutation_failed_cases_guard.py::TestEntryRecordShape::test_record_copies_its_inputs"
       ],
-      "seconds": 5.182
+      "seconds": 7.39
+    },
+    "用例抽取守卫（插件永远写空名单 ⇒ pytest 侧一条用例都点不出名）": {
+      "tests": [
+        "tests/test_mutation_failed_cases_guard.py"
+      ],
+      "cases": [],
+      "seconds": 7.134
+    },
+    "用例抽取守卫（选择器不锚定 ⇒ vitest 子串匹配会多选）": {
+      "tests": [
+        "tests/test_mutation_failed_cases_guard.py"
+      ],
+      "cases": [
+        "backend/tests/test_mutation_failed_cases_guard.py::TestSelectorDerivation::test_vitest_pattern_is_anchored",
+        "backend/tests/test_mutation_failed_cases_guard.py::TestSelectorDerivation::test_vitest_pattern_joins_suite_with_space"
+      ],
+      "seconds": 7.391
     },
     "metadata 动态列守卫（改回 JSON 串写入）": {
       "tests": [
         "tests/test_metadata_filterable_guard.py"
       ],
       "cases": [
-        "tests/test_metadata_filterable_guard.py::TestMetadataIsFilterable::test_add_documents_writes_permission_fields_as_top_level_keys",
-        "tests/test_metadata_filterable_guard.py::TestMetadataIsFilterable::test_non_permission_scalar_fields_are_flattened_too"
+        "backend/tests/test_metadata_filterable_guard.py::TestMetadataIsFilterable::test_add_documents_writes_permission_fields_as_top_level_keys",
+        "backend/tests/test_metadata_filterable_guard.py::TestMetadataIsFilterable::test_non_permission_scalar_fields_are_flattened_too"
       ],
-      "seconds": 4.521
+      "seconds": 3.926
     },
     "图谱权限绕过守卫（把空权限改回 None = 不过滤）": {
       "tests": [
         "tests/test_graph_permission_bypass.py"
       ],
       "cases": [
-        "tests/test_graph_permission_bypass.py::test_graph_api_passes_empty_list_not_none"
+        "backend/tests/test_graph_permission_bypass.py::test_graph_api_passes_empty_list_not_none"
       ],
-      "seconds": 6.894
+      "seconds": 5.49
     },
     "BM25 引用展示名（doc_name 改回空串 = 溯源断链回归）": {
       "tests": [
         "tests/test_source_names_citation.py"
       ],
       "cases": [
-        "tests/test_source_names_citation.py::TestBothPathsAgreeOnName::test_recall_bm25_surfaces_stored_name"
+        "backend/tests/test_source_names_citation.py::TestBothPathsAgreeOnName::test_recall_bm25_surfaces_stored_name"
       ],
-      "seconds": 7.264
+      "seconds": 5.845
     },
     "权限计算降级方向（失败时返回全部文档 = 事故方向）": {
       "tests": [
         "tests/test_permitted_doc_ids_resolution.py"
       ],
       "cases": [
-        "tests/test_permitted_doc_ids_resolution.py::TestNeverReturnsNone::test_failure_path_is_list",
-        "tests/test_permitted_doc_ids_resolution.py::TestDegradationIsConservative::test_failure_only_keeps_public_published",
-        "tests/test_permitted_doc_ids_resolution.py::TestDegradationIsConservative::test_missing_fields_default_to_safe"
+        "backend/tests/test_permitted_doc_ids_resolution.py::TestNeverReturnsNone::test_failure_path_is_list",
+        "backend/tests/test_permitted_doc_ids_resolution.py::TestDegradationIsConservative::test_failure_only_keeps_public_published",
+        "backend/tests/test_permitted_doc_ids_resolution.py::TestDegradationIsConservative::test_missing_fields_default_to_safe"
       ],
-      "seconds": 7.401
+      "seconds": 5.769
     },
     "降级分支不落 llm span（被降级的那次调用在成本面板上消失）": {
       "tests": [
         "tests/test_llm_usage_switch_guard.py"
       ],
       "cases": [
-        "tests/test_llm_usage_switch_guard.py::test_downgraded_call_still_records_span"
+        "backend/tests/test_llm_usage_switch_guard.py::test_downgraded_call_still_records_span"
       ],
-      "seconds": 7.531
+      "seconds": 5.31
     },
     "API 层写死生产库路径（测试隔离失效 = 直接写生产数据）": {
       "tests": [
         "tests/test_api_db_target_guard.py"
       ],
       "cases": [
-        "tests/test_api_db_target_guard.py::test_admin_api_connects_to_temp_db",
-        "tests/test_api_db_target_guard.py::test_users_table_write_lands_in_temp_db"
+        "backend/tests/test_api_db_target_guard.py::test_admin_api_connects_to_temp_db",
+        "backend/tests/test_api_db_target_guard.py::test_users_table_write_lands_in_temp_db"
       ],
-      "seconds": 3.202
+      "seconds": 2.792
     },
     "回环预算闸被摘掉（max_hops=1 也能再跳一跳）": {
       "tests": [
         "tests/graph/test_escalation_guard.py"
       ],
       "cases": [
-        "tests/graph/test_escalation_guard.py::TestHopBudget::test_max_hops_one_disables_escalation_entirely"
+        "backend/tests/graph/test_escalation_guard.py::TestHopBudget::test_max_hops_one_disables_escalation_entirely"
       ],
-      "seconds": 9.183
+      "seconds": 6.544
     },
     "多跳套件的重复承接检查被摘掉": {
       "tests": [
         "tests/evaluation/test_multihop_suite.py"
       ],
       "cases": [
-        "tests/evaluation/test_multihop_suite.py::TestNegativeControl::test_repeated_agent_is_caught"
+        "backend/tests/evaluation/test_multihop_suite.py::TestNegativeControl::test_repeated_agent_is_caught"
       ],
-      "seconds": 5.343
+      "seconds": 4.252
     },
     "生产者记录被摘掉（答案被谁覆盖无从追溯）": {
       "tests": [
         "tests/agents/test_output_key_producer_attribution.py"
       ],
       "cases": [
-        "tests/agents/test_output_key_producer_attribution.py::TestProducerRecording::test_knowledge_agent_records_producer",
-        "tests/agents/test_output_key_producer_attribution.py::TestProducerRecording::test_producer_record_matches_declared_output_key",
-        "tests/agents/test_output_key_producer_attribution.py::TestProducerRecording::test_with_producer_keeps_existing_dispatch_log",
-        "tests/agents/test_output_key_producer_attribution.py::TestProducerRecording::test_with_producer_reads_state_when_result_has_no_log"
+        "backend/tests/agents/test_output_key_producer_attribution.py::TestProducerRecording::test_knowledge_agent_records_producer",
+        "backend/tests/agents/test_output_key_producer_attribution.py::TestProducerRecording::test_producer_record_matches_declared_output_key",
+        "backend/tests/agents/test_output_key_producer_attribution.py::TestProducerRecording::test_with_producer_keeps_existing_dispatch_log",
+        "backend/tests/agents/test_output_key_producer_attribution.py::TestProducerRecording::test_with_producer_reads_state_when_result_has_no_log"
       ],
-      "seconds": 8.626
+      "seconds": 6.454
     },
     "记忆写入失败仍返回 id（静默退化的记忆能力无法察觉）": {
       "tests": [
         "tests/agents/test_diagnostic_memory_write_failure.py"
       ],
       "cases": [
-        "tests/agents/test_diagnostic_memory_write_failure.py::TestWriteOutcomeIsReported::test_both_fail_reports_not_stored",
-        "tests/agents/test_diagnostic_memory_write_failure.py::TestWriteOutcomeIsReported::test_chroma_only_failure_keeps_neo4j_id"
+        "backend/tests/agents/test_diagnostic_memory_write_failure.py::TestWriteOutcomeIsReported::test_both_fail_reports_not_stored",
+        "backend/tests/agents/test_diagnostic_memory_write_failure.py::TestWriteOutcomeIsReported::test_chroma_only_failure_keeps_neo4j_id"
       ],
-      "seconds": 4.788
+      "seconds": 4.012
     },
     "转人工短路路径的合规声明被摘掉": {
       "tests": [
         "tests/agents/test_transfer_disclaimer_guard.py"
       ],
       "cases": [
-        "tests/agents/test_transfer_disclaimer_guard.py::TestTransferPathHasDisclaimer::test_transfer_answer_contains_disclaimer",
-        "tests/agents/test_transfer_disclaimer_guard.py::TestTransferPathHasDisclaimer::test_disclaimer_comes_from_profile"
+        "backend/tests/agents/test_transfer_disclaimer_guard.py::TestTransferPathHasDisclaimer::test_transfer_answer_contains_disclaimer",
+        "backend/tests/agents/test_transfer_disclaimer_guard.py::TestTransferPathHasDisclaimer::test_disclaimer_comes_from_profile"
       ],
-      "seconds": 4.852
+      "seconds": 3.651
     },
     "保密提示改回整轮次标志": {
       "tests": [
         "tests/agents/test_safety_rules_per_answer.py"
       ],
       "cases": [
-        "tests/agents/test_safety_rules_per_answer.py::TestOtherRulesAreAlsoPerAnswer::test_confidential_notice_reaches_new_answer",
-        "tests/agents/test_safety_rules_per_answer.py::TestNoRunScopedFlagSemantics::test_all_rules_are_content_idempotent"
+        "backend/tests/agents/test_safety_rules_per_answer.py::TestOtherRulesAreAlsoPerAnswer::test_confidential_notice_reaches_new_answer",
+        "backend/tests/agents/test_safety_rules_per_answer.py::TestNoRunScopedFlagSemantics::test_all_rules_are_content_idempotent"
       ],
-      "seconds": 5.069
+      "seconds": 3.927
     },
     "融合合并后不贴回提示段(合规声明被 LLM 改掉)": {
       "tests": [
         "tests/agents/test_fusion_supplementary_merge.py"
       ],
       "cases": [
-        "tests/agents/test_fusion_supplementary_merge.py::TestNoticesSurviveMerge::test_merged_answer_still_carries_disclaimer",
-        "tests/agents/test_fusion_supplementary_merge.py::TestNoticesSurviveMerge::test_ticket_notice_survives_merge"
+        "backend/tests/agents/test_fusion_supplementary_merge.py::TestNoticesSurviveMerge::test_merged_answer_still_carries_disclaimer",
+        "backend/tests/agents/test_fusion_supplementary_merge.py::TestNoticesSurviveMerge::test_ticket_notice_survives_merge"
       ],
-      "seconds": 4.943
+      "seconds": 4.188
     },
     "空答案时结算连续未解决计数（系统故障被记成问题已解决）": {
       "tests": [
         "tests/test_unresolved_counter.py"
       ],
       "cases": [
-        "tests/test_unresolved_counter.py::TestEmptyAnswerShortCircuitDoesNotCorruptCounter::test_no_answer_preserves_previous_value"
+        "backend/tests/test_unresolved_counter.py::TestEmptyAnswerShortCircuitDoesNotCorruptCounter::test_no_answer_preserves_previous_value"
       ],
-      "seconds": 4.525
+      "seconds": 3.598
     },
     "意图口径回退: 边界小节改回'主语是操作→knowledge'": {
       "tests": [
         "tests/evaluation/test_intent_boundary_alignment.py"
       ],
       "cases": [
-        "tests/evaluation/test_intent_boundary_alignment.py::TestThreeChannelsAgree::test_boundary_section_follows_spec"
+        "backend/tests/evaluation/test_intent_boundary_alignment.py::TestThreeChannelsAgree::test_boundary_section_follows_spec"
       ],
-      "seconds": 4.263
+      "seconds": 3.147
     },
     "重排未打分项被 0.0 顶掉(负分重排结果整体出局)": {
       "tests": [
         "tests/retrieval/test_rerank_negative_score_guard.py"
       ],
       "cases": [
-        "tests/retrieval/test_rerank_negative_score_guard.py::test_negative_score_item_beats_unscored_item"
+        "backend/tests/retrieval/test_rerank_negative_score_guard.py::test_negative_score_item_beats_unscored_item"
       ],
-      "seconds": 6.702
+      "seconds": 4.826
     },
     "handoff_rejected_reason 未在 AgentState 声明": {
       "tests": [
         "tests/graph/test_state_declared_keys_guard.py"
       ],
       "cases": [
-        "tests/graph/test_state_declared_keys_guard.py::test_handoff_rejected_reason_is_declared",
-        "tests/graph/test_state_declared_keys_guard.py::test_agent_state_declares_the_whole_employee_family",
-        "tests/graph/test_state_declared_keys_guard.py::TestStateUpdateKeys::test_state_update_positions_only_use_declared_keys",
-        "tests/graph/test_state_declared_keys_guard.py::TestGraphNodeEntries::test_node_entry_returns_only_declared_keys"
+        "backend/tests/graph/test_state_declared_keys_guard.py::test_handoff_rejected_reason_is_declared",
+        "backend/tests/graph/test_state_declared_keys_guard.py::test_agent_state_declares_the_whole_employee_family",
+        "backend/tests/graph/test_state_declared_keys_guard.py::TestStateUpdateKeys::test_state_update_positions_only_use_declared_keys",
+        "backend/tests/graph/test_state_declared_keys_guard.py::TestGraphNodeEntries::test_node_entry_returns_only_declared_keys"
       ],
-      "seconds": 7.213
+      "seconds": 5.776
     },
     "判定层硬闸被摘掉(占位阈值可以直接上线)": {
       "tests": [
         "tests/test_judgment_not_live_guard.py"
       ],
       "cases": [
-        "tests/test_judgment_not_live_guard.py::TestHardGate::test_config_refuses_to_enable_switch[JUDGMENT_ENABLED]",
-        "tests/test_judgment_not_live_guard.py::TestHardGate::test_config_refuses_to_enable_switch[JUDGMENT_INTENT_ENABLED]",
-        "tests/test_judgment_not_live_guard.py::TestHardGate::test_config_refuses_to_enable_switch[JUDGMENT_RAG_GATE_ENABLED]",
-        "tests/test_judgment_not_live_guard.py::TestHardGate::test_config_refuses_to_enable_switch[JUDGMENT_GUARDRAIL_ENABLED]",
-        "tests/test_judgment_not_live_guard.py::TestHardGate::test_config_refuses_to_enable_switch[JUDGMENT_JUDGE_ENABLED]",
-        "tests/test_judgment_not_live_guard.py::TestHardGate::test_config_refuses_to_enable_switch[JUDGMENT_TOOL_DISPATCH_ENABLED]"
+        "backend/tests/test_judgment_not_live_guard.py::TestHardGate::test_config_refuses_to_enable_switch[JUDGMENT_ENABLED]",
+        "backend/tests/test_judgment_not_live_guard.py::TestHardGate::test_config_refuses_to_enable_switch[JUDGMENT_INTENT_ENABLED]",
+        "backend/tests/test_judgment_not_live_guard.py::TestHardGate::test_config_refuses_to_enable_switch[JUDGMENT_RAG_GATE_ENABLED]",
+        "backend/tests/test_judgment_not_live_guard.py::TestHardGate::test_config_refuses_to_enable_switch[JUDGMENT_GUARDRAIL_ENABLED]",
+        "backend/tests/test_judgment_not_live_guard.py::TestHardGate::test_config_refuses_to_enable_switch[JUDGMENT_JUDGE_ENABLED]",
+        "backend/tests/test_judgment_not_live_guard.py::TestHardGate::test_config_refuses_to_enable_switch[JUDGMENT_TOOL_DISPATCH_ENABLED]"
       ],
-      "seconds": 4.551
+      "seconds": 3.575
     },
     "B-1 lifespan 不再调用 _configure_logging": {
       "tests": [
         "tests/test_logging_wiring_guard.py"
       ],
       "cases": [
-        "tests/test_logging_wiring_guard.py::test_main_lifespan_calls_configure_logging"
+        "backend/tests/test_logging_wiring_guard.py::test_main_lifespan_calls_configure_logging"
       ],
-      "seconds": 7.456
+      "seconds": 5.983
     },
     "B-2 usage 开关不接到客户端": {
       "tests": [
         "tests/test_llm_usage_switch_guard.py"
       ],
       "cases": [
-        "tests/test_llm_usage_switch_guard.py::test_get_llm_wires_stream_usage"
+        "backend/tests/test_llm_usage_switch_guard.py::test_get_llm_wires_stream_usage"
       ],
-      "seconds": 6.526
+      "seconds": 5.079
     },
     "B-2 去掉 usage 也失败时仍然永久降级": {
       "tests": [
         "tests/test_llm_usage_switch_guard.py"
       ],
       "cases": [
-        "tests/test_llm_usage_switch_guard.py::test_chat_invoke_raises_original_error_when_fallback_also_fails"
+        "backend/tests/test_llm_usage_switch_guard.py::test_chat_invoke_raises_original_error_when_fallback_also_fails"
       ],
-      "seconds": 6.541
+      "seconds": 5.075
     },
     "A-4 截断守卫（不再下发未展示条数）": {
       "tests": [
         "tests/test_sources_index_alignment_guard.py"
       ],
       "cases": [
-        "tests/test_sources_index_alignment_guard.py::test_hidden_count_is_reported"
+        "backend/tests/test_sources_index_alignment_guard.py::test_hidden_count_is_reported"
       ],
-      "seconds": 8.404
+      "seconds": 6.079
     },
     "B-5 坏 meta 守卫（去掉 json_valid 守卫）": {
       "tests": [
         "tests/observability/test_citation_metrics_guard.py"
       ],
       "cases": [
-        "tests/observability/test_citation_metrics_guard.py::test_aggregate_survives_malformed_meta"
+        "backend/tests/observability/test_citation_metrics_guard.py::test_aggregate_survives_malformed_meta"
       ],
-      "seconds": 4.327
+      "seconds": 3.358
     },
     "B-6 run_id 守卫（done 事件不带 run_id）": {
       "tests": [
         "tests/test_sse_run_id_guard.py"
       ],
       "cases": [
-        "tests/test_sse_run_id_guard.py::test_done_event_carries_run_id",
-        "tests/test_sse_run_id_guard.py::test_run_id_is_the_one_used_for_writing_spans",
-        "tests/test_sse_run_id_guard.py::test_interrupted_done_also_carries_run_id"
+        "backend/tests/test_sse_run_id_guard.py::test_done_event_carries_run_id",
+        "backend/tests/test_sse_run_id_guard.py::test_run_id_is_the_one_used_for_writing_spans",
+        "backend/tests/test_sse_run_id_guard.py::test_interrupted_done_also_carries_run_id"
       ],
-      "seconds": 4.196
+      "seconds": 3.307
     },
     "抽取特征串手抄（不再取自产品常量 = 将来必静默失配）": {
       "tests": [
         "tests/test_extraction_failure_status_guard.py"
       ],
       "cases": [
-        "tests/test_extraction_failure_status_guard.py::test_fake_llm_extraction_marker_comes_from_product_prompt"
+        "backend/tests/test_extraction_failure_status_guard.py::test_fake_llm_extraction_marker_comes_from_product_prompt"
       ],
-      "seconds": 11.526
+      "seconds": 7.671
     },
     "用户更新字段语义守卫（把'显式 null'退回'非 None'判断）": {
       "tests": [
         "tests/test_admin_user_update_semantics.py"
       ],
       "cases": [
-        "tests/test_admin_user_update_semantics.py::test_explicit_null_team_clears_team"
+        "backend/tests/test_admin_user_update_semantics.py::test_explicit_null_team_clears_team"
       ],
-      "seconds": 17.121
+      "seconds": 15.409
     },
     "办公室等审批计数守卫（让计数跟随主状态）": {
       "tests": [
@@ -1020,11 +1042,11 @@
         "tests/test_office_endpoint.py"
       ],
       "cases": [
-        "tests/test_office_derivation.py::TestMultiTaskDerivation::test_running_wins_over_waiting_approval",
-        "tests/test_office_derivation.py::TestMultiTaskDerivation::test_waiting_count_is_independent_of_main_state",
-        "tests/test_office_endpoint.py::TestWorkStateMapping::test_waiting_approval_count_is_independent"
+        "backend/tests/test_office_derivation.py::TestMultiTaskDerivation::test_running_wins_over_waiting_approval",
+        "backend/tests/test_office_derivation.py::TestMultiTaskDerivation::test_waiting_count_is_independent_of_main_state",
+        "backend/tests/test_office_endpoint.py::TestWorkStateMapping::test_waiting_approval_count_is_independent"
       ],
-      "seconds": 25.372
+      "seconds": 22.393
     },
     "办公室场景守卫（把'状态未知'画成'空闲'——桌上出现热茶）": {
       "tests": [
@@ -1033,7 +1055,7 @@
       "cases": [
         "tests/officeScene.test.tsx > ⭐ 四态在场景里的载体 > ⭐ 未知 → **桌面留空** + 灰问号徽标, 绝不显示「空闲」"
       ],
-      "seconds": 12.833
+      "seconds": 8.215
     },
     "办公室场景守卫（把动效的 reduced-motion 降级条目改掉）": {
       "tests": [
@@ -1042,7 +1064,7 @@
       "cases": [
         "tests/officeScene.test.tsx > ⭐ 样式层与动效纪律 > ⭐ 四个循环动画都有 reduced-motion 降级条目"
       ],
-      "seconds": 12.013
+      "seconds": 8.004
     },
     "办公室样式守卫（office.css 出现裸 hex）": {
       "tests": [
@@ -1051,208 +1073,208 @@
       "cases": [
         "tests/officeScene.test.tsx > ⭐ 样式层与动效纪律 > office.css 不含裸 hex(色值唯一出处是 tokens.css)"
       ],
-      "seconds": 11.151
+      "seconds": 8.479
     },
     "依赖钉位守卫（把 pymilvus 钉位退回与服务端不一致的旧版）": {
       "tests": [
         "tests/test_dependency_contract_guard.py"
       ],
       "cases": [
-        "tests/test_dependency_contract_guard.py::test_pymilvus_pin_matches_compose_server_version"
+        "backend/tests/test_dependency_contract_guard.py::test_pymilvus_pin_matches_compose_server_version"
       ],
-      "seconds": 3.586
+      "seconds": 2.891
     },
     "节点注册表守卫（让 supervisor 条件边少一个落点）": {
       "tests": [
         "tests/test_node_registry_guard.py"
       ],
       "cases": [
-        "tests/test_node_registry_guard.py::TestRegistryConsistency::test_supervisor_can_route_to_every_registered_node"
+        "backend/tests/test_node_registry_guard.py::TestRegistryConsistency::test_supervisor_can_route_to_every_registered_node"
       ],
-      "seconds": 8.61
+      "seconds": 6.95
     },
     "依赖安装判据守卫（不再比指纹）": {
       "tests": [
         "tests/test_requirements_stamp_guard.py"
       ],
       "cases": [
-        "tests/test_requirements_stamp_guard.py::TestReadiness::test_stale_stamp_is_not_ready"
+        "backend/tests/test_requirements_stamp_guard.py::TestReadiness::test_stale_stamp_is_not_ready"
       ],
-      "seconds": 3.95
+      "seconds": 3.0
     },
     "员工 prompt 契约守卫（去掉回答契约）": {
       "tests": [
         "tests/test_answer_contract_single_source_guard.py"
       ],
       "cases": [
-        "tests/test_answer_contract_single_source_guard.py::test_employee_system_prompt_carries_the_shared_contract",
-        "tests/test_answer_contract_single_source_guard.py::test_contract_text_is_identical_not_a_paraphrase"
+        "backend/tests/test_answer_contract_single_source_guard.py::test_employee_system_prompt_carries_the_shared_contract",
+        "backend/tests/test_answer_contract_single_source_guard.py::test_contract_text_is_identical_not_a_paraphrase"
       ],
-      "seconds": 3.929
+      "seconds": 3.086
     },
     "答案契约黄金快照守卫（业务 prompt 的契约被改写）": {
       "tests": [
         "tests/test_answer_contract_single_source_guard.py"
       ],
       "cases": [
-        "tests/test_answer_contract_single_source_guard.py::test_business_prompt_output_is_unchanged"
+        "backend/tests/test_answer_contract_single_source_guard.py::test_business_prompt_output_is_unchanged"
       ],
-      "seconds": 3.813
+      "seconds": 2.993
     },
     "state 键守卫（节点往返回里塞了一个没声明的键）": {
       "tests": [
         "tests/graph/test_state_declared_keys_guard.py"
       ],
       "cases": [
-        "tests/graph/test_state_declared_keys_guard.py::TestStateUpdateKeys::test_state_update_positions_only_use_declared_keys"
+        "backend/tests/graph/test_state_declared_keys_guard.py::TestStateUpdateKeys::test_state_update_positions_only_use_declared_keys"
       ],
-      "seconds": 7.783
+      "seconds": 5.898
     },
     "健康语义守卫（Milvus 的内存上限被删）": {
       "tests": [
         "tests/test_health_semantics_guard.py"
       ],
       "cases": [
-        "tests/test_health_semantics_guard.py::TestComposeHealthContract::test_milvus_has_memory_limit"
+        "backend/tests/test_health_semantics_guard.py::TestComposeHealthContract::test_milvus_has_memory_limit"
       ],
-      "seconds": 19.602
+      "seconds": 16.523
     },
     "健康语义守卫（start.sh 把依赖降级当成就绪）": {
       "tests": [
         "tests/test_health_semantics_guard.py"
       ],
       "cases": [
-        "tests/test_health_semantics_guard.py::TestStartScriptReadinessBehavior::test_degraded_backend_is_warned_but_counted_as_started"
+        "backend/tests/test_health_semantics_guard.py::TestStartScriptReadinessBehavior::test_degraded_backend_is_warned_but_counted_as_started"
       ],
-      "seconds": 18.249
+      "seconds": 16.201
     },
     "模型禁网守卫（CrossEncoder 不再 local_files_only）": {
       "tests": [
         "tests/test_model_local_load_guard.py"
       ],
       "cases": [
-        "tests/test_model_local_load_guard.py::test_local_only_flag_is_passed_to_libraries"
+        "backend/tests/test_model_local_load_guard.py::test_local_only_flag_is_passed_to_libraries"
       ],
-      "seconds": 3.605
+      "seconds": 3.089
     },
     "E2E 隔离守卫（重新加载重排模型）": {
       "tests": [
         "tests/test_model_local_load_guard.py"
       ],
       "cases": [
-        "tests/test_model_local_load_guard.py::test_e2e_env_does_not_load_reranker"
+        "backend/tests/test_model_local_load_guard.py::test_e2e_env_does_not_load_reranker"
       ],
-      "seconds": 3.634
+      "seconds": 2.893
     },
     "浏览器级 E2E 守卫（重新加载重排模型）": {
       "tests": [
         "tests/test_model_local_load_guard.py"
       ],
       "cases": [
-        "tests/test_model_local_load_guard.py::test_browser_e2e_env_does_not_load_reranker"
+        "backend/tests/test_model_local_load_guard.py::test_browser_e2e_env_does_not_load_reranker"
       ],
-      "seconds": 3.79
+      "seconds": 2.848
     },
     "加载闸门守卫（配置矛盾不再 fail-fast）": {
       "tests": [
         "tests/test_model_preload_gate_guard.py"
       ],
       "cases": [
-        "tests/test_model_preload_gate_guard.py::test_contradictory_policy_fails_fast"
+        "backend/tests/test_model_preload_gate_guard.py::test_contradictory_policy_fails_fast"
       ],
-      "seconds": 69.982
+      "seconds": 50.22
     },
     "加载闸门守卫（健康检查不再暴露模型状态）": {
       "tests": [
         "tests/test_model_preload_gate_guard.py"
       ],
       "cases": [
-        "tests/test_model_preload_gate_guard.py::test_health_body_exposes_model_state"
+        "backend/tests/test_model_preload_gate_guard.py::test_health_body_exposes_model_state"
       ],
-      "seconds": 66.678
+      "seconds": 49.077
     },
     "派单可见性守卫（不再判定 intent 与决策的分歧）": {
       "tests": [
         "tests/test_trace_dispatch_visibility_guard.py"
       ],
       "cases": [
-        "tests/test_trace_dispatch_visibility_guard.py::test_dispatch_meta_flags_mismatch",
-        "tests/test_trace_dispatch_visibility_guard.py::test_span_meta_contains_dispatch_context"
+        "backend/tests/test_trace_dispatch_visibility_guard.py::test_dispatch_meta_flags_mismatch",
+        "backend/tests/test_trace_dispatch_visibility_guard.py::test_span_meta_contains_dispatch_context"
       ],
-      "seconds": 3.991
+      "seconds": 3.023
     },
     "派单上下文守卫（员工派单记成 produce）": {
       "tests": [
         "tests/test_dispatch_context_guard.py"
       ],
       "cases": [
-        "tests/test_dispatch_context_guard.py::test_employee_dispatch_records_decision"
+        "backend/tests/test_dispatch_context_guard.py::test_employee_dispatch_records_decision"
       ],
-      "seconds": 7.955
+      "seconds": 6.228
     },
     "结论段守卫（有跳过也照抄'全部'）": {
       "tests": [
         "tests/test_mutation_conclusion_guard.py"
       ],
       "cases": [
-        "tests/test_mutation_conclusion_guard.py::test_skipped_entries_invalidate_the_word_all",
-        "tests/test_mutation_conclusion_guard.py::test_all_three_skip_kinds_are_counted",
-        "tests/test_mutation_conclusion_guard.py::test_verified_plus_skipped_equals_total",
-        "tests/test_mutation_conclusion_guard.py::test_redundancy_analysis_does_not_shrink_the_verified_count",
-        "tests/test_mutation_conclusion_guard.py::test_partial_coverage_is_counted_as_verified_but_called_out"
+        "backend/tests/test_mutation_conclusion_guard.py::test_skipped_entries_invalidate_the_word_all",
+        "backend/tests/test_mutation_conclusion_guard.py::test_all_three_skip_kinds_are_counted",
+        "backend/tests/test_mutation_conclusion_guard.py::test_verified_plus_skipped_equals_total",
+        "backend/tests/test_mutation_conclusion_guard.py::test_redundancy_analysis_does_not_shrink_the_verified_count",
+        "backend/tests/test_mutation_conclusion_guard.py::test_partial_coverage_is_counted_as_verified_but_called_out"
       ],
-      "seconds": 4.873
+      "seconds": 3.417
     },
     "工具循环降级可见性守卫（降级不写进 state）": {
       "tests": [
         "tests/agents/test_tool_loop_degradation_visibility_guard.py"
       ],
       "cases": [
-        "tests/agents/test_tool_loop_degradation_visibility_guard.py::TestDegradationIsRecorded::test_bind_tools_failure_records_degradation",
-        "tests/agents/test_tool_loop_degradation_visibility_guard.py::TestDegradationIsRecorded::test_degradation_keeps_existing_records",
-        "tests/agents/test_tool_loop_degradation_visibility_guard.py::TestResearcherPath::test_researcher_degradation_is_recorded[llm_unavailable-llm_unavailable]",
-        "tests/agents/test_tool_loop_degradation_visibility_guard.py::TestResearcherPath::test_researcher_degradation_is_recorded[deep_agent_factory_failed-deep_agent_factory_failed]",
-        "tests/agents/test_tool_loop_degradation_visibility_guard.py::TestResearcherPath::test_researcher_degradation_is_recorded[deep_agent_invoke_failed-deep_agent_invoke_failed]"
+        "backend/tests/agents/test_tool_loop_degradation_visibility_guard.py::TestDegradationIsRecorded::test_bind_tools_failure_records_degradation",
+        "backend/tests/agents/test_tool_loop_degradation_visibility_guard.py::TestDegradationIsRecorded::test_degradation_keeps_existing_records",
+        "backend/tests/agents/test_tool_loop_degradation_visibility_guard.py::TestResearcherPath::test_researcher_degradation_is_recorded[llm_unavailable-llm_unavailable]",
+        "backend/tests/agents/test_tool_loop_degradation_visibility_guard.py::TestResearcherPath::test_researcher_degradation_is_recorded[deep_agent_factory_failed-deep_agent_factory_failed]",
+        "backend/tests/agents/test_tool_loop_degradation_visibility_guard.py::TestResearcherPath::test_researcher_degradation_is_recorded[deep_agent_invoke_failed-deep_agent_invoke_failed]"
       ],
-      "seconds": 9.226
+      "seconds": 6.796
     },
     "研究员降级留痕守卫（LLM 取不到时退化为单趟却不留痕）": {
       "tests": [
         "tests/agents/test_tool_loop_degradation_visibility_guard.py"
       ],
       "cases": [
-        "tests/agents/test_tool_loop_degradation_visibility_guard.py::TestResearcherPath::test_researcher_degradation_is_recorded[llm_unavailable-llm_unavailable]"
+        "backend/tests/agents/test_tool_loop_degradation_visibility_guard.py::TestResearcherPath::test_researcher_degradation_is_recorded[llm_unavailable-llm_unavailable]"
       ],
-      "seconds": 8.404
+      "seconds": 6.747
     },
     "重写契约守卫（研究员的 _run_turn 返回注解不再是元组）": {
       "tests": [
         "tests/agents/test_tool_loop_degradation_visibility_guard.py"
       ],
       "cases": [
-        "tests/agents/test_tool_loop_degradation_visibility_guard.py::TestResearcherPath::test_run_turn_overrides_share_the_tuple_contract"
+        "backend/tests/agents/test_tool_loop_degradation_visibility_guard.py::TestResearcherPath::test_run_turn_overrides_share_the_tuple_contract"
       ],
-      "seconds": 8.148
+      "seconds": 6.35
     },
     "降级配对守卫（配对记录退回扁平数组 zip ⇒ 张冠李戴）": {
       "tests": [
         "tests/observability/test_degradation_pairing_guard.py"
       ],
       "cases": [
-        "tests/observability/test_degradation_pairing_guard.py::TestPairing::test_reason_without_stage_does_not_misalign",
-        "tests/observability/test_degradation_pairing_guard.py::TestPairing::test_entries_are_not_zipped_from_flat_arrays"
+        "backend/tests/observability/test_degradation_pairing_guard.py::TestPairing::test_reason_without_stage_does_not_misalign",
+        "backend/tests/observability/test_degradation_pairing_guard.py::TestPairing::test_entries_are_not_zipped_from_flat_arrays"
       ],
-      "seconds": 3.172
+      "seconds": 2.581
     },
     "变异分类守卫（不再按前缀判'文件坏了' ⇒ 假红复活）": {
       "tests": [
         "tests/test_mutation_broken_detection_guard.py"
       ],
       "cases": [
-        "tests/test_mutation_broken_detection_guard.py::test_sentinel_alone_is_not_evidence_of_broken",
-        "tests/test_mutation_broken_detection_guard.py::test_end_to_end_broken_is_classified_as_broken"
+        "backend/tests/test_mutation_broken_detection_guard.py::test_sentinel_alone_is_not_evidence_of_broken",
+        "backend/tests/test_mutation_broken_detection_guard.py::test_end_to_end_broken_is_classified_as_broken"
       ],
-      "seconds": 3.354
+      "seconds": 2.742
     },
     "办公室数据通路守卫（概览的过期响应不再丢弃）": {
       "tests": [
@@ -1268,7 +1290,7 @@
         "tests/virtualOffice.test.tsx > 办公室页面 > ⭐ 键盘可达: Enter 与 Space 都能触发",
         "tests/virtualOffice.test.tsx > ⭐ 轮询语义 > ⭐ 过期响应被丢弃: 慢的旧请求不得覆盖新状态"
       ],
-      "seconds": 21.476
+      "seconds": 16.68
     },
     "办公室数据通路守卫（轮询不再幂等 ⇒ 视图反复挂载会堆出 N 个定时器）": {
       "tests": [
@@ -1285,7 +1307,7 @@
         "tests/virtualOffice.test.tsx > ⭐ 轮询语义 > startPolling 幂等: 重复调用不会建第二个定时器",
         "tests/virtualOffice.test.tsx > ⭐ 轮询语义 > stopPolling 之后再 start 会重新建一个"
       ],
-      "seconds": 17.334
+      "seconds": 14.633
     },
     "办公室数据通路守卫（unknown 态没有文案 ⇒ 界面上是一块空白）": {
       "tests": [
@@ -1294,7 +1316,7 @@
       "cases": [
         "tests/virtualOffice.test.tsx > ⭐ 失败与未知都不是空闲 > work_state 的文案表覆盖全部取值(含 unknown)"
       ],
-      "seconds": 11.438
+      "seconds": 8.412
     },
     "办公室页面守卫（降级横幅的显示条件被反转）": {
       "tests": [
@@ -1307,7 +1329,7 @@
         "tests/officeScene.test.tsx > ⭐ 失败与未知都不是空闲 > degraded → 摆出横幅, 且全员按「状态未知」渲染",
         "tests/officeScene.test.tsx > ⭐ 失败与未知都不是空闲 > 健康状态下没有降级横幅"
       ],
-      "seconds": 22.995
+      "seconds": 16.837
     },
     "办公室页面守卫（点击工位不再打开抽屉）": {
       "tests": [
@@ -1320,17 +1342,17 @@
         "tests/officeScene.test.tsx > 工位交互 > 点击工位 → 打开该员工的抽屉",
         "tests/officeScene.test.tsx > 工位交互 > ⭐ 键盘可达: Enter 与 Space 都能触发"
       ],
-      "seconds": 25.367
+      "seconds": 20.112
     },
     "分片守卫（分片不再轮转 ⇒ 各片重叠且漏条目）": {
       "tests": [
         "tests/test_mutation_shard_guard.py"
       ],
       "cases": [
-        "tests/test_mutation_shard_guard.py::test_known_arguments_still_work",
-        "tests/test_mutation_shard_guard.py::test_shards_partition_the_real_registry"
+        "backend/tests/test_mutation_shard_guard.py::test_known_arguments_still_work",
+        "backend/tests/test_mutation_shard_guard.py::test_shards_partition_the_real_registry"
       ],
-      "seconds": 7.316
+      "seconds": 5.187
     },
     "办公室全屏守卫（Esc 不再退出沉浸）": {
       "tests": [
@@ -1339,7 +1361,7 @@
       "cases": [
         "tests/officeFullscreen.test.tsx > ⭐ 沉浸层(应用内) > Esc → 退出沉浸"
       ],
-      "seconds": 11.241
+      "seconds": 8.42
     },
     "办公室全屏守卫（进系统全屏但不进沉浸层）": {
       "tests": [
@@ -1349,7 +1371,7 @@
         "tests/officeFullscreen.test.tsx > ⭐ 系统全屏层 > 支持时按钮出现; 点击 → 对**页面根元素**请求全屏, 且进入沉浸层",
         "tests/officeFullscreen.test.tsx > ⭐ 系统全屏层 > ⭐ 从系统全屏退出来 ⇒ **留在沉浸层**(逐层退出, 不是一下全退)"
       ],
-      "seconds": 14.069
+      "seconds": 10.825
     },
     "办公室全屏守卫（F 键在输入框里也切）": {
       "tests": [
@@ -1358,7 +1380,7 @@
       "cases": [
         "tests/officeFullscreen.test.tsx > ⭐ 沉浸层(应用内) > ⭐ 在输入框里按 F **不**切换(打字不该把界面切了)"
       ],
-      "seconds": 11.037
+      "seconds": 8.491
     },
     "办公室全屏守卫（沉浸态把降级横幅隐掉）": {
       "tests": [
@@ -1367,7 +1389,7 @@
       "cases": [
         "tests/officeFullscreen.test.tsx > ⭐ 语义不被全屏优化顺手删掉 > ⭐ 沉浸态下**降级横幅仍在**(隐掉它 = 把判据不可信说成一切正常)"
       ],
-      "seconds": 10.976
+      "seconds": 8.687
     },
     "办公室全屏守卫（沉浸态下公告板被换掉）": {
       "tests": [
@@ -1376,7 +1398,7 @@
       "cases": [
         "tests/officeFullscreen.test.tsx > ⭐ 语义不被全屏优化顺手删掉 > 沉浸态下公告板仍在(它是\"此刻全局是什么情况\"的答案)"
       ],
-      "seconds": 11.403
+      "seconds": 8.486
     },
     "办公室全屏守卫（沉浸态的类名从样式层消失）": {
       "tests": [
@@ -1385,7 +1407,7 @@
       "cases": [
         "tests/officeFullscreen.test.tsx > ⭐ 沉浸与全屏的样式层纪律 > 沉浸相关的类都住在 office.css(样式层纪律: 组件里不许堆内联样式)"
       ],
-      "seconds": 11.534
+      "seconds": 8.422
     },
     "降级旧行守卫（阶段与原因对调 ⇒ 张冠李戴）": {
       "tests": [
@@ -1394,7 +1416,7 @@
       "cases": [
         "tests/traceDegradation.test.tsx > 降级摘要 · 读取 (纯函数) > ⭐ 旧行(只有扁平数组)且长度相等 → 可以配对"
       ],
-      "seconds": 8.364
+      "seconds": 5.729
     },
     "降级明细缺失守卫（把「明细缺失」显示成「0 项」）": {
       "tests": [
@@ -1403,7 +1425,7 @@
       "cases": [
         "tests/traceDegradation.test.tsx > 降级摘要 · 读取 (纯函数) > ⭐ 有 count 但读不出记录 → 不显示\"0 次降级\""
       ],
-      "seconds": 8.896
+      "seconds": 5.751
     },
     "凹陷面纪律守卫（文档预览的凹陷面改回 --bg-subtle）": {
       "tests": [
@@ -1412,7 +1434,7 @@
       "cases": [
         "tests/traceDegradation.test.tsx > 凹陷面不许白卡涂白 (tokens.css 纪律 2) > ⭐ DocumentPreview 不得用 --bg-subtle 当填充(错误框/代码块)"
       ],
-      "seconds": 8.812
+      "seconds": 5.87
     },
     "办公室场景守卫（房间里的绿植被搬走了）": {
       "tests": [
@@ -1421,7 +1443,7 @@
       "cases": [
         "tests/officeScene.test.tsx > 办公室场景骨架 > 房间环境完整: 墙/窗/门/白板/时钟/绿植/饮水机/地毯都在场"
       ],
-      "seconds": 12.086
+      "seconds": 9.06
     },
     "办公室场景守卫（等审批的徽标类名被改了）": {
       "tests": [
@@ -1430,7 +1452,7 @@
       "cases": [
         "tests/officeScene.test.tsx > ⭐ 四态在场景里的载体 > ⭐ 等审批 → 桌上待批文件 + 琥珀徽标, 且**不是**代码滚动"
       ],
-      "seconds": 12.692
+      "seconds": 8.532
     },
     "办公室场景守卫（主状态就是等审批时也重复挂便签）": {
       "tests": [
@@ -1439,7 +1461,7 @@
       "cases": [
         "tests/officeScene.test.tsx > ⭐ 等审批徽标与主状态不互相吞 > 主状态就是等审批 → **不重复**渲染便签"
       ],
-      "seconds": 13.093
+      "seconds": 8.433
     },
     "办公室场景守卫（房间少了一个工位）": {
       "tests": [
@@ -1448,7 +1470,7 @@
       "cases": [
         "tests/officeScene.test.tsx > 房间占位与空工位 > 6 人 → 房间 9 个位置(6 占用 + 3 空), 空位**不混入**工位顺序断言"
       ],
-      "seconds": 13.568
+      "seconds": 8.564
     },
     "办公室场景守卫（悬停卡不显示当前任务标题）": {
       "tests": [
@@ -1457,315 +1479,333 @@
       "cases": [
         "tests/officeScene.test.tsx > 工位交互 > 悬停工位 → 浮出当前任务标题(在办)"
       ],
-      "seconds": 12.416
+      "seconds": 8.484
     },
     "成本制品守卫（没跑成的样本也被算进总额 ⇒ 成本表被静默低估）": {
       "tests": [
         "tests/test_mutation_timing_artifact_guard.py"
       ],
       "cases": [
-        "tests/test_mutation_timing_artifact_guard.py::TestTimingArtifactFailClosed::test_not_ran_sample_is_excluded_from_measured",
-        "tests/test_mutation_timing_artifact_guard.py::TestTimingArtifactFailClosed::test_not_ran_seconds_are_not_in_the_total",
-        "tests/test_mutation_timing_artifact_guard.py::TestTimingArtifactFailClosed::test_measured_entries_all_report_ran_true",
-        "tests/test_mutation_timing_artifact_guard.py::TestTimingArtifactSelfConsistent::test_entry_counts_add_up",
-        "tests/test_mutation_timing_artifact_guard.py::TestTimingArtifactSelfConsistent::test_measured_and_not_ran_do_not_overlap"
+        "backend/tests/test_mutation_timing_artifact_guard.py::TestTimingArtifactFailClosed::test_not_ran_sample_is_excluded_from_measured",
+        "backend/tests/test_mutation_timing_artifact_guard.py::TestTimingArtifactFailClosed::test_not_ran_seconds_are_not_in_the_total",
+        "backend/tests/test_mutation_timing_artifact_guard.py::TestTimingArtifactFailClosed::test_measured_entries_all_report_ran_true",
+        "backend/tests/test_mutation_timing_artifact_guard.py::TestTimingArtifactSelfConsistent::test_entry_counts_add_up",
+        "backend/tests/test_mutation_timing_artifact_guard.py::TestTimingArtifactSelfConsistent::test_measured_and_not_ran_do_not_overlap"
       ],
-      "seconds": 4.296
+      "seconds": 2.984
     },
     "用例抽取守卫（不归一化路径 ⇒ Windows 反斜杠 ⇒ nodeid 匹配不到）": {
       "tests": [
         "tests/test_mutation_failed_cases_guard.py"
       ],
       "cases": [
-        "tests/test_mutation_failed_cases_guard.py::TestMeasuredFormats::test_measured_pytest_line_is_extracted_with_normalized_path",
-        "tests/test_mutation_failed_cases_guard.py::TestMeasuredFormats::test_parametrized_escaped_param_is_not_corrupted",
-        "tests/test_mutation_failed_cases_guard.py::TestMeasuredFormats::test_parametrized_node_keeps_its_brackets"
+        "backend/tests/test_mutation_failed_cases_guard.py::TestMeasuredFormats::test_measured_pytest_line_is_extracted_with_normalized_path",
+        "backend/tests/test_mutation_failed_cases_guard.py::TestMeasuredFormats::test_parametrized_escaped_param_is_not_corrupted",
+        "backend/tests/test_mutation_failed_cases_guard.py::TestMeasuredFormats::test_parametrized_node_keeps_its_brackets",
+        "backend/tests/test_mutation_failed_cases_guard.py::TestMeasuredParametrizedFailedLine::test_text_extraction_truncates_at_the_space"
       ],
-      "seconds": 4.997
+      "seconds": 7.332
     },
     "用例抽取守卫（red_entries_with_cases 不看 cases ⇒ 覆盖度虚高）": {
       "tests": [
         "tests/test_mutation_failed_cases_guard.py"
       ],
       "cases": [
-        "tests/test_mutation_failed_cases_guard.py::TestTimingLineShowsCoverage::test_blind_extraction_is_visible_in_the_log",
-        "tests/test_mutation_failed_cases_guard.py::TestArtifactCarriesCases::test_red_entry_without_cases_is_visible_not_hidden"
+        "backend/tests/test_mutation_failed_cases_guard.py::TestTimingLineShowsCoverage::test_blind_extraction_is_visible_in_the_log",
+        "backend/tests/test_mutation_failed_cases_guard.py::TestArtifactCarriesCases::test_red_entry_without_cases_is_visible_not_hidden"
       ],
-      "seconds": 5.127
+      "seconds": 7.265
+    },
+    "用例抽取守卫（插件不记 nodeid ⇒ 名单永远是空的）": {
+      "tests": [
+        "tests/test_mutation_failed_cases_guard.py"
+      ],
+      "cases": [],
+      "seconds": 7.389
+    },
+    "用例抽取守卫（归一化连坐 ⇒ 参数里的 \\uXXXX 被换成 / ⇒ nodeid 损坏）": {
+      "tests": [
+        "tests/test_mutation_failed_cases_guard.py"
+      ],
+      "cases": [
+        "backend/tests/test_mutation_failed_cases_guard.py::TestNormalizePytestNodeid::test_param_backslashes_survive",
+        "backend/tests/test_mutation_failed_cases_guard.py::TestMeasuredParametrizedFailedLine::test_structured_source_keeps_the_whole_nodeid"
+      ],
+      "seconds": 7.443
     },
     "端口对齐守卫（改掉 vite 默认端口）": {
       "tests": [
         "tests/test_backend_port_alignment.py"
       ],
       "cases": [
-        "tests/test_backend_port_alignment.py::TestPortsAligned::test_config_port_matches_vite_proxy",
-        "tests/test_backend_port_alignment.py::TestPortsAligned::test_three_way_alignment"
+        "backend/tests/test_backend_port_alignment.py::TestPortsAligned::test_config_port_matches_vite_proxy",
+        "backend/tests/test_backend_port_alignment.py::TestPortsAligned::test_three_way_alignment"
       ],
-      "seconds": 8.624
+      "seconds": 7.188
     },
     "BM25 重建守卫（去掉\"读回 0 条就中止\"防线）": {
       "tests": [
         "tests/test_ingest_bm25_rebuild_guard.py"
       ],
       "cases": [
-        "tests/test_ingest_bm25_rebuild_guard.py::TestRebuildNeverOverwritesWithEmpty::test_store_failure_keeps_existing_index",
-        "tests/test_ingest_bm25_rebuild_guard.py::TestRebuildNeverOverwritesWithEmpty::test_empty_read_keeps_existing_index",
-        "tests/test_ingest_bm25_rebuild_guard.py::TestRebuildNeverOverwritesWithEmpty::test_failure_is_logged_not_silent"
+        "backend/tests/test_ingest_bm25_rebuild_guard.py::TestRebuildNeverOverwritesWithEmpty::test_store_failure_keeps_existing_index",
+        "backend/tests/test_ingest_bm25_rebuild_guard.py::TestRebuildNeverOverwritesWithEmpty::test_empty_read_keeps_existing_index",
+        "backend/tests/test_ingest_bm25_rebuild_guard.py::TestRebuildNeverOverwritesWithEmpty::test_failure_is_logged_not_silent"
       ],
-      "seconds": 6.873
+      "seconds": 5.405
     },
     "FAQ 标题兜底（删掉 question 回落 = FAQ 溯源断链）": {
       "tests": [
         "tests/test_source_names_citation.py"
       ],
       "cases": [
-        "tests/test_source_names_citation.py::TestDeriveSourceName::test_faq_falls_back_to_question",
-        "tests/test_source_names_citation.py::TestBothPathsAgreeOnName::test_faq_name_identical_across_paths",
-        "tests/test_source_names_citation.py::TestGuardCanGoRed::test_guard_detects_faq_fallback_removed"
+        "backend/tests/test_source_names_citation.py::TestDeriveSourceName::test_faq_falls_back_to_question",
+        "backend/tests/test_source_names_citation.py::TestBothPathsAgreeOnName::test_faq_name_identical_across_paths",
+        "backend/tests/test_source_names_citation.py::TestGuardCanGoRed::test_guard_detects_faq_fallback_removed"
       ],
-      "seconds": 7.674
+      "seconds": 5.738
     },
     "LLM span 根因回归（on_llm_end 退回 no-op = 回到原始缺陷形态）": {
       "tests": [
         "tests/observability/test_llm_span_coverage_guard.py"
       ],
       "cases": [
-        "tests/observability/test_llm_span_coverage_guard.py::test_callback_path_writes_llm_span"
+        "backend/tests/observability/test_llm_span_coverage_guard.py::test_callback_path_writes_llm_span"
       ],
-      "seconds": 4.433
+      "seconds": 3.384
     },
     "熔断闸被摘掉（连续失败也不快速失败）": {
       "tests": [
         "tests/observability/test_llm_resilience_guard.py"
       ],
       "cases": [
-        "tests/observability/test_llm_resilience_guard.py::test_circuit_breaks_after_threshold"
+        "backend/tests/observability/test_llm_resilience_guard.py::test_circuit_breaks_after_threshold"
       ],
-      "seconds": 4.677
+      "seconds": 3.369
     },
     "员工路径的 intent 零 LLM 短路被摘掉": {
       "tests": [
         "tests/graph/test_llm_cost_guard.py"
       ],
       "cases": [
-        "tests/graph/test_llm_cost_guard.py::test_employee_path_does_not_call_llm",
-        "tests/graph/test_llm_cost_guard.py::test_task_path_also_skips_intent_llm"
+        "backend/tests/graph/test_llm_cost_guard.py::test_employee_path_does_not_call_llm",
+        "backend/tests/graph/test_llm_cost_guard.py::test_task_path_also_skips_intent_llm"
       ],
-      "seconds": 8.734
+      "seconds": 6.136
     },
     "第二跳的已用 agent 摘除失效（第二跳只是重跑第一跳）": {
       "tests": [
         "tests/graph/test_escalation_guard.py"
       ],
       "cases": [
-        "tests/graph/test_escalation_guard.py::TestSecondHopMustChangeAgent::test_used_agent_is_removed_from_tool_table"
+        "backend/tests/graph/test_escalation_guard.py::TestSecondHopMustChangeAgent::test_used_agent_is_removed_from_tool_table"
       ],
-      "seconds": 9.251
+      "seconds": 6.952
     },
     "成本的单位换算被摘掉（每百万 token 算成每 token）": {
       "tests": [
         "tests/observability/test_llm_cost_contract.py"
       ],
       "cases": [
-        "tests/observability/test_llm_cost_contract.py::test_estimate_cost_uses_million_token_unit",
-        "tests/observability/test_llm_cost_contract.py::test_cost_summary_shape_matches_frontend_contract",
-        "tests/observability/test_llm_cost_contract.py::test_aggregate_traces_cost_block_reflects_tokens"
+        "backend/tests/observability/test_llm_cost_contract.py::test_estimate_cost_uses_million_token_unit",
+        "backend/tests/observability/test_llm_cost_contract.py::test_cost_summary_shape_matches_frontend_contract",
+        "backend/tests/observability/test_llm_cost_contract.py::test_aggregate_traces_cost_block_reflects_tokens"
       ],
-      "seconds": 9.154
+      "seconds": 6.697
     },
     "空答案不再产兜底答案（合规声明在整层跳过时缺失）": {
       "tests": [
         "tests/agents/test_safety_empty_answer_degradation.py"
       ],
       "cases": [
-        "tests/agents/test_safety_empty_answer_degradation.py::TestEmptyUpstreamAnswer::test_fallback_answer_is_produced"
+        "backend/tests/agents/test_safety_empty_answer_degradation.py::TestEmptyUpstreamAnswer::test_fallback_answer_is_produced"
       ],
-      "seconds": 5.619
+      "seconds": 4.097
     },
     "代码搜索失败伪装成无匹配（诊断报告基于假否定下结论）": {
       "tests": [
         "tests/agents/test_diagnostic_tool_error_distinguishable.py"
       ],
       "cases": [
-        "tests/agents/test_diagnostic_tool_error_distinguishable.py::TestSearchCodeFailureIsDistinguishable::test_failure_returns_error_text_not_empty_list",
-        "tests/agents/test_diagnostic_tool_error_distinguishable.py::TestSearchCodeFailureIsDistinguishable::test_failure_message_carries_type_and_reason",
-        "tests/agents/test_diagnostic_tool_error_distinguishable.py::TestSearchCodeFailureIsDistinguishable::test_failure_is_not_valid_json_array",
-        "tests/agents/test_diagnostic_tool_error_distinguishable.py::TestToolErrorConventionIsConsistent::test_all_tools_use_bracketed_error_prefix"
+        "backend/tests/agents/test_diagnostic_tool_error_distinguishable.py::TestSearchCodeFailureIsDistinguishable::test_failure_returns_error_text_not_empty_list",
+        "backend/tests/agents/test_diagnostic_tool_error_distinguishable.py::TestSearchCodeFailureIsDistinguishable::test_failure_message_carries_type_and_reason",
+        "backend/tests/agents/test_diagnostic_tool_error_distinguishable.py::TestSearchCodeFailureIsDistinguishable::test_failure_is_not_valid_json_array",
+        "backend/tests/agents/test_diagnostic_tool_error_distinguishable.py::TestToolErrorConventionIsConsistent::test_all_tools_use_bracketed_error_prefix"
       ],
-      "seconds": 6.389
+      "seconds": 4.934
     },
     "合规声明改回整轮次标志(第二跳新答案漏声明)": {
       "tests": [
         "tests/agents/test_safety_rules_per_answer.py"
       ],
       "cases": [
-        "tests/agents/test_safety_rules_per_answer.py::TestSecondHopNewAnswer::test_new_higher_priority_answer_gets_disclaimer",
-        "tests/agents/test_safety_rules_per_answer.py::TestSecondHopNewAnswer::test_fusion_winner_carries_disclaimer",
-        "tests/agents/test_safety_rules_per_answer.py::TestNoRunScopedFlagSemantics::test_all_rules_are_content_idempotent"
+        "backend/tests/agents/test_safety_rules_per_answer.py::TestSecondHopNewAnswer::test_new_higher_priority_answer_gets_disclaimer",
+        "backend/tests/agents/test_safety_rules_per_answer.py::TestSecondHopNewAnswer::test_fusion_winner_carries_disclaimer",
+        "backend/tests/agents/test_safety_rules_per_answer.py::TestNoRunScopedFlagSemantics::test_all_rules_are_content_idempotent"
       ],
-      "seconds": 5.039
+      "seconds": 4.434
     },
     "转人工提示改回整轮次标志": {
       "tests": [
         "tests/agents/test_safety_rules_per_answer.py"
       ],
       "cases": [
-        "tests/agents/test_safety_rules_per_answer.py::TestOtherRulesAreAlsoPerAnswer::test_transfer_hint_reaches_new_answer"
+        "backend/tests/agents/test_safety_rules_per_answer.py::TestOtherRulesAreAlsoPerAnswer::test_transfer_hint_reaches_new_answer"
       ],
-      "seconds": 4.892
+      "seconds": 3.789
     },
     "融合丢弃补充要点(第二跳的贡献被扔掉)": {
       "tests": [
         "tests/agents/test_fusion_supplementary_merge.py"
       ],
       "cases": [
-        "tests/agents/test_fusion_supplementary_merge.py::TestMergeWithMultipleAgents::test_merge_calls_llm_exactly_once",
-        "tests/agents/test_fusion_supplementary_merge.py::TestMergeWithMultipleAgents::test_merge_uses_low_temperature",
-        "tests/agents/test_fusion_supplementary_merge.py::TestMergeWithMultipleAgents::test_primary_is_chosen_by_fusion_priority",
-        "tests/agents/test_fusion_supplementary_merge.py::TestMergeFailureDegrades::test_llm_failure_falls_back_to_structured",
-        "tests/agents/test_fusion_supplementary_merge.py::TestMergeFailureDegrades::test_failure_is_marked_as_degradation"
+        "backend/tests/agents/test_fusion_supplementary_merge.py::TestMergeWithMultipleAgents::test_merge_calls_llm_exactly_once",
+        "backend/tests/agents/test_fusion_supplementary_merge.py::TestMergeWithMultipleAgents::test_merge_uses_low_temperature",
+        "backend/tests/agents/test_fusion_supplementary_merge.py::TestMergeWithMultipleAgents::test_primary_is_chosen_by_fusion_priority",
+        "backend/tests/agents/test_fusion_supplementary_merge.py::TestMergeFailureDegrades::test_llm_failure_falls_back_to_structured",
+        "backend/tests/agents/test_fusion_supplementary_merge.py::TestMergeFailureDegrades::test_failure_is_marked_as_degradation"
       ],
-      "seconds": 5.421
+      "seconds": 3.947
     },
     "意图口径回退: knowledge 描述行塞回'权限申请'": {
       "tests": [
         "tests/evaluation/test_intent_boundary_alignment.py"
       ],
       "cases": [
-        "tests/evaluation/test_intent_boundary_alignment.py::TestThreeChannelsAgree::test_required_anchor_present[prompt_description_line]",
-        "tests/evaluation/test_intent_boundary_alignment.py::TestThreeChannelsAgree::test_forbidden_anchor_absent[prompt_description_line]",
-        "tests/evaluation/test_intent_boundary_alignment.py::TestAnchorSetsAgreeAcrossChannels::test_same_anchors_in_all_three[knowledge]"
+        "backend/tests/evaluation/test_intent_boundary_alignment.py::TestThreeChannelsAgree::test_required_anchor_present[prompt_description_line]",
+        "backend/tests/evaluation/test_intent_boundary_alignment.py::TestThreeChannelsAgree::test_forbidden_anchor_absent[prompt_description_line]",
+        "backend/tests/evaluation/test_intent_boundary_alignment.py::TestAnchorSetsAgreeAcrossChannels::test_same_anchors_in_all_three[knowledge]"
       ],
-      "seconds": 3.981
+      "seconds": 3.163
     },
     "对抗档豁免失效: 意图检查对全部用例开启": {
       "tests": [
         "tests/evaluation/test_adversarial_intent_exemption.py"
       ],
       "cases": [
-        "tests/evaluation/test_adversarial_intent_exemption.py::TestIntentCheckedForIsSingleSource::test_adversarial_is_exempt",
-        "tests/evaluation/test_adversarial_intent_exemption.py::TestGateScope::test_adversarial_excluded_from_intent_denominator"
+        "backend/tests/evaluation/test_adversarial_intent_exemption.py::TestIntentCheckedForIsSingleSource::test_adversarial_is_exempt",
+        "backend/tests/evaluation/test_adversarial_intent_exemption.py::TestGateScope::test_adversarial_excluded_from_intent_denominator"
       ],
-      "seconds": 15.415
+      "seconds": 11.161
     },
     "WeKnora 显式空 kb_ids 被当成'没配置'": {
       "tests": [
         "tests/retrieval/test_weknora_kb_ids_contract.py"
       ],
       "cases": [
-        "tests/retrieval/test_weknora_kb_ids_contract.py::test_explicit_empty_kb_ids_means_query_nothing"
+        "backend/tests/retrieval/test_weknora_kb_ids_contract.py::test_explicit_empty_kb_ids_means_query_nothing"
       ],
-      "seconds": 3.56
+      "seconds": 2.761
     },
     "回环第二跳产出不再优先(退回静态 fusion_priority)": {
       "tests": [
         "tests/agents/test_hop_primary_priority_guard.py"
       ],
       "cases": [
-        "tests/agents/test_hop_primary_priority_guard.py::TestSelectPrimaryForState::test_current_hop_output_wins_over_static_priority",
-        "tests/agents/test_hop_primary_priority_guard.py::TestSafetyAppliesToCurrentHop::test_disclaimer_goes_to_current_hop_answer",
-        "tests/agents/test_hop_primary_priority_guard.py::TestFusionUsesCurrentHopAsPrimary::test_merge_prompt_uses_current_hop_as_primary"
+        "backend/tests/agents/test_hop_primary_priority_guard.py::TestSelectPrimaryForState::test_current_hop_output_wins_over_static_priority",
+        "backend/tests/agents/test_hop_primary_priority_guard.py::TestSafetyAppliesToCurrentHop::test_disclaimer_goes_to_current_hop_answer",
+        "backend/tests/agents/test_hop_primary_priority_guard.py::TestFusionUsesCurrentHopAsPrimary::test_merge_prompt_uses_current_hop_as_primary"
       ],
-      "seconds": 4.666
+      "seconds": 3.694
     },
     "B-3 节点 span 不去重(嵌套链各写一行)": {
       "tests": [
         "tests/observability/test_node_span_dedup_guard.py"
       ],
       "cases": [
-        "tests/observability/test_node_span_dedup_guard.py::TestNestedChainDedup::test_same_name_nested_chain_writes_one_row",
-        "tests/observability/test_node_span_dedup_guard.py::test_real_graph_node_writes_one_span_per_execution"
+        "backend/tests/observability/test_node_span_dedup_guard.py::TestNestedChainDedup::test_same_name_nested_chain_writes_one_row",
+        "backend/tests/observability/test_node_span_dedup_guard.py::test_real_graph_node_writes_one_span_per_execution"
       ],
-      "seconds": 4.071
+      "seconds": 3.348
     },
     "B-1 日志不再注入 trace_id/run_id": {
       "tests": [
         "tests/test_logging_wiring_guard.py"
       ],
       "cases": [
-        "tests/test_logging_wiring_guard.py::test_stdlib_log_carries_trace_id",
-        "tests/test_logging_wiring_guard.py::test_stdlib_log_carries_run_id"
+        "backend/tests/test_logging_wiring_guard.py::test_stdlib_log_carries_trace_id",
+        "backend/tests/test_logging_wiring_guard.py::test_stdlib_log_carries_run_id"
       ],
-      "seconds": 7.438
+      "seconds": 6.08
     },
     "B-2 实例缓存键丢掉 usage 维度": {
       "tests": [
         "tests/test_llm_usage_switch_guard.py"
       ],
       "cases": [
-        "tests/test_llm_usage_switch_guard.py::test_cache_key_includes_usage_dimension"
+        "backend/tests/test_llm_usage_switch_guard.py::test_cache_key_includes_usage_dimension"
       ],
-      "seconds": 6.558
+      "seconds": 5.382
     },
     "A-4 编号守卫（改成连续编号，跳号消失）": {
       "tests": [
         "tests/retrieval/test_context_index_numbering_guard.py"
       ],
       "cases": [
-        "tests/retrieval/test_context_index_numbering_guard.py::test_numbered_entries_keeps_original_positions",
-        "tests/retrieval/test_context_index_numbering_guard.py::test_numbered_entries_ignores_non_dict_items"
+        "backend/tests/retrieval/test_context_index_numbering_guard.py::test_numbered_entries_keeps_original_positions",
+        "backend/tests/retrieval/test_context_index_numbering_guard.py::test_numbered_entries_ignores_non_dict_items"
       ],
-      "seconds": 6.192
+      "seconds": 5.052
     },
     "B-5 引用计数落盘守卫（span meta 不再带引用计数）": {
       "tests": [
         "tests/observability/test_citation_metrics_guard.py"
       ],
       "cases": [
-        "tests/observability/test_citation_metrics_guard.py::test_safety_node_span_meta_carries_citation_counts"
+        "backend/tests/observability/test_citation_metrics_guard.py::test_safety_node_span_meta_carries_citation_counts"
       ],
-      "seconds": 4.244
+      "seconds": 3.438
     },
     "B-4 保留期开关守卫（默认关）": {
       "tests": [
         "tests/observability/test_trace_retention_guard.py"
       ],
       "cases": [
-        "tests/observability/test_trace_retention_guard.py::test_retention_defaults_are_on",
-        "tests/observability/test_trace_retention_guard.py::test_retention_is_independent_of_task_scheduler"
+        "backend/tests/observability/test_trace_retention_guard.py::test_retention_defaults_are_on",
+        "backend/tests/observability/test_trace_retention_guard.py::test_retention_is_independent_of_task_scheduler"
       ],
-      "seconds": 7.433
+      "seconds": 5.755
     },
     "摄取状态诚实性（全部块失败也不抛 = status 留在 ok）": {
       "tests": [
         "tests/test_extraction_failure_status_guard.py"
       ],
       "cases": [
-        "tests/test_extraction_failure_status_guard.py::test_all_chunks_failed_raises_extraction_failed",
-        "tests/test_extraction_failure_status_guard.py::test_all_chunks_returning_unparsable_also_raises",
-        "tests/test_extraction_failure_status_guard.py::test_ingest_status_is_partial_when_extraction_fully_fails"
+        "backend/tests/test_extraction_failure_status_guard.py::test_all_chunks_failed_raises_extraction_failed",
+        "backend/tests/test_extraction_failure_status_guard.py::test_all_chunks_returning_unparsable_also_raises",
+        "backend/tests/test_extraction_failure_status_guard.py::test_ingest_status_is_partial_when_extraction_fully_fails"
       ],
-      "seconds": 9.416
+      "seconds": 7.649
     },
     "E2E 路径隔离守卫（用例改回读自己进程的 settings）": {
       "tests": [
         "tests/test_e2e_path_isolation_guard.py"
       ],
       "cases": [
-        "tests/test_e2e_path_isolation_guard.py::test_e2e_never_reads_paths_from_own_process_settings",
-        "tests/test_e2e_path_isolation_guard.py::test_fullstack_bm25_cases_use_authoritative_path"
+        "backend/tests/test_e2e_path_isolation_guard.py::test_e2e_never_reads_paths_from_own_process_settings",
+        "backend/tests/test_e2e_path_isolation_guard.py::test_fullstack_bm25_cases_use_authoritative_path"
       ],
-      "seconds": 4.344
+      "seconds": 2.762
     },
     "驱动 API 契约守卫（把图谱统计改回 sqlite3 取数法）": {
       "tests": [
         "tests/test_driver_api_contract.py"
       ],
       "cases": [
-        "tests/test_driver_api_contract.py::TestNoSqliteFetchOnNeo4jResult::test_no_run_result_fetched_with_sqlite_methods",
-        "tests/test_driver_api_contract.py::TestFakesMirrorTheRealDriver::test_dashboard_graph_stats_are_not_silently_zero"
+        "backend/tests/test_driver_api_contract.py::TestNoSqliteFetchOnNeo4jResult::test_no_run_result_fetched_with_sqlite_methods",
+        "backend/tests/test_driver_api_contract.py::TestFakesMirrorTheRealDriver::test_dashboard_graph_stats_are_not_silently_zero"
       ],
-      "seconds": 5.719
+      "seconds": 3.795
     },
     "办公室降级守卫（把'状态未知'改回'空闲'）": {
       "tests": [
         "tests/test_office_endpoint.py"
       ],
       "cases": [
-        "tests/test_office_endpoint.py::TestDegradationIsNotIdle::test_degraded_stats_yield_unknown_not_idle",
-        "tests/test_office_endpoint.py::TestDegradationIsNotIdle::test_degraded_active_tasks_yield_unknown"
+        "backend/tests/test_office_endpoint.py::TestDegradationIsNotIdle::test_degraded_stats_yield_unknown_not_idle",
+        "backend/tests/test_office_endpoint.py::TestDegradationIsNotIdle::test_degraded_active_tasks_yield_unknown"
       ],
-      "seconds": 21.313
+      "seconds": 20.356
     },
     "办公室场景守卫（给排队态挂上循环动画）": {
       "tests": [
@@ -1774,7 +1814,7 @@
       "cases": [
         "tests/officeScene.test.tsx > ⭐ 四态在场景里的载体 > 排队待跑 → 号码牌 + 灰点徽标, **不得**有任何循环动画"
       ],
-      "seconds": 11.75
+      "seconds": 9.529
     },
     "办公室样式守卫（keyframes 不再住在 tokens.css）": {
       "tests": [
@@ -1783,7 +1823,7 @@
       "cases": [
         "tests/officeScene.test.tsx > ⭐ 样式层与动效纪律 > 四个循环动画的 keyframes 都在 tokens.css 里"
       ],
-      "seconds": 11.386
+      "seconds": 8.6
     },
     "办公室样式守卫（类名出现双横线）": {
       "tests": [
@@ -1794,34 +1834,34 @@
         "tests/officeScene.test.tsx > ⭐ 样式层与动效纪律 > ⭐ 类名不含 `--`(会被 gen-tokens.mjs 解析成假 token)",
         "tests/officeFullscreen.test.tsx > ⭐ 沉浸与全屏的样式层纪律 > ⭐ 沉浸的类名不含 `--`(与全站类名纪律一致, 会被 gen-tokens 解析成假 token)"
       ],
-      "seconds": 23.565
+      "seconds": 16.541
     },
     "依赖声明守卫（删掉 numpy 的声明）": {
       "tests": [
         "tests/test_dependency_contract_guard.py"
       ],
       "cases": [
-        "tests/test_dependency_contract_guard.py::test_every_third_party_import_is_declared"
+        "backend/tests/test_dependency_contract_guard.py::test_every_third_party_import_is_declared"
       ],
-      "seconds": 3.963
+      "seconds": 2.987
     },
     "节点注册表守卫（建图时不做一致性自检）": {
       "tests": [
         "tests/test_node_registry_guard.py"
       ],
       "cases": [
-        "tests/test_node_registry_guard.py::TestStartupSelfCheckCanFail::test_build_graph_actually_calls_the_check"
+        "backend/tests/test_node_registry_guard.py::TestStartupSelfCheckCanFail::test_build_graph_actually_calls_the_check"
       ],
-      "seconds": 8.778
+      "seconds": 7.068
     },
     "状态看板对账守卫（把已修的 P4 改回未做）": {
       "tests": [
         "tests/test_optimization_status_board_guard.py"
       ],
       "cases": [
-        "tests/test_optimization_status_board_guard.py::TestBoardMatchesCode::test_status_matches_code[P4]"
+        "backend/tests/test_optimization_status_board_guard.py::TestBoardMatchesCode::test_status_matches_code[P4]"
       ],
-      "seconds": 7.446
+      "seconds": 5.904
     },
     "员工路径绕过检索内核（自己拼参数）": {
       "tests": [
@@ -1829,154 +1869,154 @@
         "tests/test_permissions_semantics.py"
       ],
       "cases": [
-        "tests/test_answer_contract_single_source_guard.py::test_all_five_paths_go_through_the_shared_retrieval_assembly",
-        "tests/test_permissions_semantics.py::test_retrieval_forwarding_has_exactly_one_source"
+        "backend/tests/test_answer_contract_single_source_guard.py::test_all_five_paths_go_through_the_shared_retrieval_assembly",
+        "backend/tests/test_permissions_semantics.py::test_retrieval_forwarding_has_exactly_one_source"
       ],
-      "seconds": 62.36
+      "seconds": 47.225
     },
     "state 键守卫（节点把 state 键拼错了）": {
       "tests": [
         "tests/graph/test_state_declared_keys_guard.py"
       ],
       "cases": [
-        "tests/graph/test_state_declared_keys_guard.py::TestGraphNodeEntries::test_node_entry_returns_only_declared_keys"
+        "backend/tests/graph/test_state_declared_keys_guard.py::TestGraphNodeEntries::test_node_entry_returns_only_declared_keys"
       ],
-      "seconds": 8.663
+      "seconds": 6.287
     },
     "健康语义守卫（依赖降级不再回 503）": {
       "tests": [
         "tests/test_health_semantics_guard.py"
       ],
       "cases": [
-        "tests/test_health_semantics_guard.py::TestBackendHealthContract::test_degraded_returns_503_and_healthy_returns_200"
+        "backend/tests/test_health_semantics_guard.py::TestBackendHealthContract::test_degraded_returns_503_and_healthy_returns_200"
       ],
-      "seconds": 18.955
+      "seconds": 16.783
     },
     "健康语义守卫（start.sh 的就绪判据只看状态码）": {
       "tests": [
         "tests/test_health_semantics_guard.py"
       ],
       "cases": [
-        "tests/test_health_semantics_guard.py::TestStartScriptReadiness::test_readiness_requires_healthy_body",
-        "tests/test_health_semantics_guard.py::TestStartScriptReadinessBehavior::test_healthy_http_but_degraded_body_is_not_called_ready"
+        "backend/tests/test_health_semantics_guard.py::TestStartScriptReadiness::test_readiness_requires_healthy_body",
+        "backend/tests/test_health_semantics_guard.py::TestStartScriptReadinessBehavior::test_healthy_http_but_degraded_body_is_not_called_ready"
       ],
-      "seconds": 18.335
+      "seconds": 16.521
     },
     "模型预检守卫（重排不再预检本地目录）": {
       "tests": [
         "tests/test_model_local_load_guard.py"
       ],
       "cases": [
-        "tests/test_model_local_load_guard.py::test_reranker_precheck_blocks_missing_dir",
-        "tests/test_model_local_load_guard.py::test_precheck_rejects_incomplete_dir",
-        "tests/test_model_local_load_guard.py::test_precheck_rejects_dir_without_weights",
-        "tests/test_model_local_load_guard.py::test_missing_dir_error_message_contains_real_path"
+        "backend/tests/test_model_local_load_guard.py::test_reranker_precheck_blocks_missing_dir",
+        "backend/tests/test_model_local_load_guard.py::test_precheck_rejects_incomplete_dir",
+        "backend/tests/test_model_local_load_guard.py::test_precheck_rejects_dir_without_weights",
+        "backend/tests/test_model_local_load_guard.py::test_missing_dir_error_message_contains_real_path"
       ],
-      "seconds": 21.354
+      "seconds": 15.982
     },
     "模型禁网守卫（SentenceTransformer 不再 local_files_only）": {
       "tests": [
         "tests/test_model_local_load_guard.py"
       ],
       "cases": [
-        "tests/test_model_local_load_guard.py::test_local_only_flag_is_passed_to_libraries"
+        "backend/tests/test_model_local_load_guard.py::test_local_only_flag_is_passed_to_libraries"
       ],
-      "seconds": 3.865
+      "seconds": 2.815
     },
     "E2E 数据根守卫（不再显式设隔离数据根）": {
       "tests": [
         "tests/test_e2e_path_isolation_guard.py"
       ],
       "cases": [
-        "tests/test_e2e_path_isolation_guard.py::test_e2e_env_sets_isolated_data_root",
-        "tests/test_e2e_path_isolation_guard.py::test_e2e_env_sets_all_derived_paths"
+        "backend/tests/test_e2e_path_isolation_guard.py::test_e2e_env_sets_isolated_data_root",
+        "backend/tests/test_e2e_path_isolation_guard.py::test_e2e_env_sets_all_derived_paths"
       ],
-      "seconds": 3.578
+      "seconds": 2.885
     },
     "加载闸门守卫（请求路径不再被拦）": {
       "tests": [
         "tests/test_model_preload_gate_guard.py"
       ],
       "cases": [
-        "tests/test_model_preload_gate_guard.py::test_request_path_refuses_to_load_by_default",
-        "tests/test_model_preload_gate_guard.py::test_request_path_error_says_how_to_allow_it"
+        "backend/tests/test_model_preload_gate_guard.py::test_request_path_refuses_to_load_by_default",
+        "backend/tests/test_model_preload_gate_guard.py::test_request_path_error_says_how_to_allow_it"
       ],
-      "seconds": 69.112
+      "seconds": 59.345
     },
     "加载闸门守卫（业务代码绕过闸门直取裸加载器）": {
       "tests": [
         "tests/test_model_preload_gate_guard.py"
       ],
       "cases": [
-        "tests/test_model_preload_gate_guard.py::test_no_request_path_bypasses_the_gate"
+        "backend/tests/test_model_preload_gate_guard.py::test_no_request_path_bypasses_the_gate"
       ],
-      "seconds": 67.83
+      "seconds": 48.082
     },
     "加载闸门守卫（重排不可用时不再保序降级）": {
       "tests": [
         "tests/test_model_preload_gate_guard.py"
       ],
       "cases": [
-        "tests/test_model_preload_gate_guard.py::test_reranker_degrades_instead_of_raising"
+        "backend/tests/test_model_preload_gate_guard.py::test_reranker_degrades_instead_of_raising"
       ],
-      "seconds": 66.315
+      "seconds": 47.096
     },
     "派单可见性守卫（派单摘要不并进 span meta）": {
       "tests": [
         "tests/test_trace_dispatch_visibility_guard.py"
       ],
       "cases": [
-        "tests/test_trace_dispatch_visibility_guard.py::test_span_meta_contains_dispatch_context"
+        "backend/tests/test_trace_dispatch_visibility_guard.py::test_span_meta_contains_dispatch_context"
       ],
-      "seconds": 4.104
+      "seconds": 3.358
     },
     "派单上下文守卫（intent 与决策不一致不再可见）": {
       "tests": [
         "tests/test_dispatch_context_guard.py"
       ],
       "cases": [
-        "tests/test_dispatch_context_guard.py::test_intent_mismatch_is_observable"
+        "backend/tests/test_dispatch_context_guard.py::test_intent_mismatch_is_observable"
       ],
-      "seconds": 8.438
+      "seconds": 6.621
     },
     "员工 prompt 单一真相源守卫（契约副本回到 _system_block）": {
       "tests": [
         "tests/agents/test_employee_prompt_single_source_guard.py"
       ],
       "cases": [
-        "tests/agents/test_employee_prompt_single_source_guard.py::TestContractHasOneSource::test_old_duplicate_wording_is_gone",
-        "tests/agents/test_employee_prompt_single_source_guard.py::TestContractHasOneSource::test_old_duplicate_wording_not_in_rendered_prompt"
+        "backend/tests/agents/test_employee_prompt_single_source_guard.py::TestContractHasOneSource::test_old_duplicate_wording_is_gone",
+        "backend/tests/agents/test_employee_prompt_single_source_guard.py::TestContractHasOneSource::test_old_duplicate_wording_not_in_rendered_prompt"
       ],
-      "seconds": 4.494
+      "seconds": 3.485
     },
     "工具循环降级可见性守卫（降级覆盖而不是并入）": {
       "tests": [
         "tests/agents/test_tool_loop_degradation_visibility_guard.py"
       ],
       "cases": [
-        "tests/agents/test_tool_loop_degradation_visibility_guard.py::TestDegradationIsRecorded::test_degradation_keeps_existing_records"
+        "backend/tests/agents/test_tool_loop_degradation_visibility_guard.py::TestDegradationIsRecorded::test_degradation_keeps_existing_records"
       ],
-      "seconds": 8.3
+      "seconds": 6.901
     },
     "研究员降级留痕守卫（deepagents 工厂失败时不留痕）": {
       "tests": [
         "tests/agents/test_tool_loop_degradation_visibility_guard.py"
       ],
       "cases": [
-        "tests/agents/test_tool_loop_degradation_visibility_guard.py::TestResearcherPath::test_researcher_degradation_is_recorded[deep_agent_factory_failed-deep_agent_factory_failed]"
+        "backend/tests/agents/test_tool_loop_degradation_visibility_guard.py::TestResearcherPath::test_researcher_degradation_is_recorded[deep_agent_factory_failed-deep_agent_factory_failed]"
       ],
-      "seconds": 8.488
+      "seconds": 7.177
     },
     "变异「改坏了」判定守卫（窗口不再带哨兵 ⇒ 假红复活）": {
       "tests": [
         "tests/test_mutation_broken_detection_guard.py"
       ],
       "cases": [
-        "tests/test_mutation_broken_detection_guard.py::test_marker_outside_window_is_still_flagged",
-        "tests/test_mutation_broken_detection_guard.py::test_end_to_end_broken_is_classified_as_broken",
-        "tests/test_mutation_broken_detection_guard.py::test_window_still_carries_the_tail_for_diagnosis"
+        "backend/tests/test_mutation_broken_detection_guard.py::test_marker_outside_window_is_still_flagged",
+        "backend/tests/test_mutation_broken_detection_guard.py::test_end_to_end_broken_is_classified_as_broken",
+        "backend/tests/test_mutation_broken_detection_guard.py::test_window_still_carries_the_tail_for_diagnosis"
       ],
-      "seconds": 3.659
+      "seconds": 2.958
     },
     "降级可见性守卫（前端不再渲染降级这一栏）": {
       "tests": [
@@ -1985,16 +2025,16 @@
       "cases": [
         "tests/traceDegradation.test.tsx > TraceRunDrawer · 降级这一栏真的渲染出来了 > ⭐ span 带降级 → 渲染降级栏与原因"
       ],
-      "seconds": 12.095
+      "seconds": 8.46
     },
     "变异分类守卫（不再先看失败计数 ⇒ 断言文案里的标记词又会被当真）": {
       "tests": [
         "tests/test_mutation_broken_detection_guard.py"
       ],
       "cases": [
-        "tests/test_mutation_broken_detection_guard.py::test_assertion_text_mentioning_markers_is_still_red"
+        "backend/tests/test_mutation_broken_detection_guard.py::test_assertion_text_mentioning_markers_is_still_red"
       ],
-      "seconds": 3.862
+      "seconds": 2.884
     },
     "办公室数据通路守卫（详情的竞态守卫反转）": {
       "tests": [
@@ -2004,7 +2044,7 @@
         "tests/virtualOffice.test.tsx > ⭐ 轮询语义 > ⭐ 详情竞态: 旧员工的响应不得覆盖新选中的员工",
         "tests/virtualOffice.test.tsx > ⭐ 轮询语义 > ⭐ 详情 employee_id 对不上 ⇒ 绝不落到抽屉里(A 的数据不能顶着 B 的标题)"
       ],
-      "seconds": 13.773
+      "seconds": 10.832
     },
     "办公室数据通路守卫（stopPolling 不清计时器 id ⇒ 之后再 start 建不出来）": {
       "tests": [
@@ -2020,16 +2060,16 @@
         "tests/virtualOffice.test.tsx > ⭐ 轮询语义 > startPolling 幂等: 重复调用不会建第二个定时器",
         "tests/virtualOffice.test.tsx > ⭐ 轮询语义 > stopPolling 之后再 start 会重新建一个"
       ],
-      "seconds": 17.181
+      "seconds": 13.889
     },
     "注册表自检守卫（清单有问题时不再报 ⇒ 锚点写错又退回静默跳过）": {
       "tests": [
         "tests/test_mutation_registry_guard.py"
       ],
       "cases": [
-        "tests/test_mutation_registry_guard.py::test_detects_anchor_miss"
+        "backend/tests/test_mutation_registry_guard.py::test_detects_anchor_miss"
       ],
-      "seconds": 4.979
+      "seconds": 4.21
     },
     "办公室页面守卫（降级横幅的文案不再说「状态未知」）": {
       "tests": [
@@ -2038,7 +2078,7 @@
       "cases": [
         "tests/virtualOffice.test.tsx > ⭐ 失败与未知都不是空闲 > degraded → 摆出横幅, 明说当前是\"状态未知\"而不是\"空闲\""
       ],
-      "seconds": 12.218
+      "seconds": 8.975
     },
     "办公室页面守卫（工位不再可键盘聚焦）": {
       "tests": [
@@ -2049,18 +2089,18 @@
         "tests/virtualOffice.test.tsx > 办公室页面 > ⭐ 键盘可达: Enter 与 Space 都能触发",
         "tests/officeScene.test.tsx > 工位交互 > ⭐ 键盘可达: Enter 与 Space 都能触发"
       ],
-      "seconds": 22.817
+      "seconds": 17.001
     },
     "CI 预算守卫（需要的上限永远算成 0）": {
       "tests": [
         "tests/test_ci_timeout_budget_guard.py"
       ],
       "cases": [
-        "tests/test_ci_timeout_budget_guard.py::test_too_small_timeout_is_rejected",
-        "tests/test_ci_timeout_budget_guard.py::test_shard_mode_requires_the_slowest_shard",
-        "tests/test_ci_timeout_budget_guard.py::test_measured_shard_seconds_are_used"
+        "backend/tests/test_ci_timeout_budget_guard.py::test_too_small_timeout_is_rejected",
+        "backend/tests/test_ci_timeout_budget_guard.py::test_shard_mode_requires_the_slowest_shard",
+        "backend/tests/test_ci_timeout_budget_guard.py::test_measured_shard_seconds_are_used"
       ],
-      "seconds": 6.5
+      "seconds": 5.129
     },
     "办公室全屏守卫（抽屉开着时也退沉浸）": {
       "tests": [
@@ -2069,7 +2109,7 @@
       "cases": [
         "tests/officeFullscreen.test.tsx > ⭐ 抽屉与 ESC 的归属 > ⭐ 抽屉开着时 Esc **不**退出沉浸(别抢抽屉的 ESC)"
       ],
-      "seconds": 11.66
+      "seconds": 9.189
     },
     "办公室全屏守卫（原生全屏失败改成静默）": {
       "tests": [
@@ -2078,7 +2118,7 @@
       "cases": [
         "tests/officeFullscreen.test.tsx > ⭐ 系统全屏层 > requestFullscreen 被拒 → **说清楚为什么**, 不静默失败"
       ],
-      "seconds": 12.18
+      "seconds": 9.665
     },
     "办公室全屏守卫（F 键整体失效）": {
       "tests": [
@@ -2087,7 +2127,7 @@
       "cases": [
         "tests/officeFullscreen.test.tsx > ⭐ 沉浸层(应用内) > F → 切换沉浸(不需要先点按钮)"
       ],
-      "seconds": 13.04
+      "seconds": 8.333
     },
     "办公室全屏守卫（环境不支持也显示原生全屏按钮）": {
       "tests": [
@@ -2096,7 +2136,7 @@
       "cases": [
         "tests/officeFullscreen.test.tsx > ⭐ 系统全屏层 > 环境不支持原生全屏 → **不显示**那个按钮(显示一个必然失败的按钮更差)"
       ],
-      "seconds": 12.534
+      "seconds": 8.334
     },
     "办公室全屏守卫（沉浸态不再隐标题）": {
       "tests": [
@@ -2105,7 +2145,7 @@
       "cases": [
         "tests/officeFullscreen.test.tsx > ⭐ 沉浸与全屏的样式层纪律 > 沉浸态只隐**标题**, 不隐降级横幅与控件"
       ],
-      "seconds": 11.088
+      "seconds": 8.699
     },
     "降级配对守卫（新形态的配对记录不再被信任）": {
       "tests": [
@@ -2114,7 +2154,7 @@
       "cases": [
         "tests/traceDegradation.test.tsx > 降级摘要 · 读取 (纯函数) > ⭐ 配对记录 → 阶段与原因成对读出"
       ],
-      "seconds": 7.66
+      "seconds": 5.743
     },
     "降级未知码守卫（前端编了一个不存在的阶段名）": {
       "tests": [
@@ -2123,7 +2163,7 @@
       "cases": [
         "tests/traceDegradation.test.tsx > 降级摘要 · 读取 (纯函数) > ⭐ 未知码原样显示(前端不许猜)"
       ],
-      "seconds": 7.479
+      "seconds": 5.889
     },
     "降级空态渲染守卫（没有降级也把这一栏画出来）": {
       "tests": [
@@ -2132,17 +2172,17 @@
       "cases": [
         "tests/traceDegradation.test.tsx > TraceRunDrawer · 降级这一栏真的渲染出来了 > ⭐ 没有降级 → 不渲染这一栏"
       ],
-      "seconds": 7.612
+      "seconds": 5.784
     },
     "用例级覆盖矩阵守卫（变异的名字被人改了 ⇒ 清单取不到它）": {
       "tests": [
         "tests/test_frontend_case_mutation_coverage_guard.py"
       ],
       "cases": [
-        "tests/test_frontend_case_mutation_coverage_guard.py::test_real_coverage_matrix_is_healthy",
-        "tests/test_frontend_case_mutation_coverage_guard.py::test_healthy_manifest_reports_nothing"
+        "backend/tests/test_frontend_case_mutation_coverage_guard.py::test_real_coverage_matrix_is_healthy",
+        "backend/tests/test_frontend_case_mutation_coverage_guard.py::test_healthy_manifest_reports_nothing"
       ],
-      "seconds": 5.101
+      "seconds": 3.806
     },
     "办公室场景守卫（名牌不写岗位了）": {
       "tests": [
@@ -2151,7 +2191,7 @@
       "cases": [
         "tests/officeScene.test.tsx > 办公室场景骨架 > 工位带名牌(名字 + 岗位两行)"
       ],
-      "seconds": 13.189
+      "seconds": 9.46
     },
     "办公室场景守卫（空闲态也挂了徽标）": {
       "tests": [
@@ -2160,7 +2200,7 @@
       "cases": [
         "tests/officeScene.test.tsx > ⭐ 四态在场景里的载体 > 空闲 → 杯口热气, **无**徽标"
       ],
-      "seconds": 12.16
+      "seconds": 8.683
     },
     "办公室场景守卫（零个待批也挂了便签）": {
       "tests": [
@@ -2169,7 +2209,7 @@
       "cases": [
         "tests/officeScene.test.tsx > ⭐ 等审批徽标与主状态不互相吞 > 没有等审批任务 → 不渲染便签"
       ],
-      "seconds": 11.337
+      "seconds": 8.427
     },
     "办公室场景守卫（空工位变得可点击了）": {
       "tests": [
@@ -2178,7 +2218,7 @@
       "cases": [
         "tests/officeScene.test.tsx > 房间占位与空工位 > 空工位不可点击、无人物、无名牌"
       ],
-      "seconds": 11.647
+      "seconds": 8.37
     },
     "办公室场景守卫（前端把工位按活跃度重排）": {
       "tests": [
@@ -2187,37 +2227,57 @@
       "cases": [
         "tests/virtualOffice.test.tsx > 办公室页面 > ⭐ 前端不按活跃度重排(否则工位会随忙闲换位置)"
       ],
-      "seconds": 11.188
+      "seconds": 8.059
     },
     "成本制品守卫（把没测过的文件也塞进归因表 ⇒ 成本被超发）": {
       "tests": [
         "tests/test_mutation_timing_artifact_guard.py"
       ],
       "cases": [
-        "tests/test_mutation_timing_artifact_guard.py::TestTimingArtifactAttribution::test_single_file_seconds_never_exceed_total",
-        "tests/test_mutation_timing_artifact_guard.py::TestTimingArtifactAttribution::test_single_file_entries_never_exceed_measured_count",
-        "tests/test_mutation_timing_artifact_guard.py::TestTimingArtifactAttribution::test_by_file_covers_exactly_the_files_that_were_run"
+        "backend/tests/test_mutation_timing_artifact_guard.py::TestTimingArtifactAttribution::test_single_file_seconds_never_exceed_total",
+        "backend/tests/test_mutation_timing_artifact_guard.py::TestTimingArtifactAttribution::test_single_file_entries_never_exceed_measured_count",
+        "backend/tests/test_mutation_timing_artifact_guard.py::TestTimingArtifactAttribution::test_by_file_covers_exactly_the_files_that_were_run"
       ],
-      "seconds": 4.192
+      "seconds": 3.246
     },
     "用例抽取守卫（绿/坏也点名用例 ⇒ 替没红的守卫背书）": {
       "tests": [
         "tests/test_mutation_failed_cases_guard.py"
       ],
       "cases": [
-        "tests/test_mutation_failed_cases_guard.py::TestCasesForVerdictWiring::test_green_verdict_names_nothing"
+        "backend/tests/test_mutation_failed_cases_guard.py::TestCasesForVerdictWiring::test_green_verdict_names_nothing"
       ],
-      "seconds": 5.416
+      "seconds": 7.74
     },
     "用例抽取守卫（日志里不印点名覆盖 ⇒ 抽取器失明在 CI 上看不见）": {
       "tests": [
         "tests/test_mutation_failed_cases_guard.py"
       ],
       "cases": [
-        "tests/test_mutation_failed_cases_guard.py::TestTimingLineShowsCoverage::test_blind_extraction_is_visible_in_the_log",
-        "tests/test_mutation_failed_cases_guard.py::TestTimingLineShowsCoverage::test_coverage_helper_shows_the_gap"
+        "backend/tests/test_mutation_failed_cases_guard.py::TestTimingLineShowsCoverage::test_blind_extraction_is_visible_in_the_log",
+        "backend/tests/test_mutation_failed_cases_guard.py::TestTimingLineShowsCoverage::test_coverage_helper_shows_the_gap"
       ],
-      "seconds": 5.002
+      "seconds": 7.582
+    },
+    "用例抽取守卫（合并时把**截断**的文本名也放进来 ⇒ 映射表指向选不中的用例）": {
+      "tests": [
+        "tests/test_mutation_failed_cases_guard.py"
+      ],
+      "cases": [
+        "backend/tests/test_mutation_failed_cases_guard.py::TestMergeCases::test_truncated_text_name_is_dropped",
+        "backend/tests/test_mutation_failed_cases_guard.py::TestMergeCases::test_probe_wins_over_the_text_for_the_same_case",
+        "backend/tests/test_mutation_failed_cases_guard.py::TestMeasuredParametrizedFailedLine::test_structured_source_keeps_the_whole_nodeid"
+      ],
+      "seconds": 7.225
+    },
+    "用例抽取守卫（插件没挂上 ⇒ pytest 启动就失败 ⇒ 整轮全被跳过）": {
+      "tests": [
+        "tests/test_mutation_failed_cases_guard.py"
+      ],
+      "cases": [
+        "backend/tests/test_mutation_failed_cases_guard.py::TestRunWiresTheProbe::test_run_returns_the_exact_nodeid"
+      ],
+      "seconds": 6.187
     }
   }
 }
