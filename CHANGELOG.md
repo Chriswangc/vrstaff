@@ -79,6 +79,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - ⚠️ 同一天**没触及**的 228 条 **-1.1%** ⇒ **跨轮次的整轮总数不可直接比较**；能比的是**同一个被测文件的 Δ**。
 - ⭐⭐ 以「没触及的条目」当机器速度标尺折算回 7-AA 口径：
   **本批让整轮省下约 104 秒 ≈ 整轮的 4.5%** —— **零验证强度损失、不需要用户拍板**
+- CI 预算回填：`entries 233` / `per_entry_seconds 9.53` / `shard_seconds 975.8, 1020.5, 825.2`
+  ⇒ need = max(模型 131, 实测 137) = **137** ⇒ `timeout-minutes 138`
+- **最终提交态 g1**（`da40fdb`）：**2703 passed / 5 skipped**（753.90s）
+  ⇒ 7-AA 那轮 2700 ⇒ **正好 +3** = 新增守卫文件（`test_no_external_calls_in_tests_guard.py`）的 3 条用例；
+  且实跑态 `ab86c30` → 最终态 `da40fdb` 之间**产品代码 / 测试 / 守卫 / 变异注册表 0 处改动**。
+
 
 ### 批次 7-AC：LangGraph 编排图 —— 节点与边**全部由运行期的真图**派生（2026-10-24）
 
