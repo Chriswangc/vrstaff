@@ -358,12 +358,17 @@ jobs:
     #       ⇒ 分类标签会骗人 ⇒ 模型要**按文件**算:
     #         `python -m scripts.dev.probe_mutation_cost_model --measure`
     #       (已在库; 它走**与整轮同一个跑器** ⇒ 测出来的秒数就是变异阶段的真实成本)
-    # @budget entries: 238
-    # @budget baseline_seconds: 390
+    # @budget entries: 241
+    # @budget baseline_seconds: 477.2
     # @budget per_entry_seconds: 8.20
     # @budget safety_factor: 8
     # @budget shards: 3
-    # @budget shard_seconds: 856.2, 799.9, 778.8
+    # ⚠️⚠️ `shard_seconds` **被移除**（2026-10-24 批次 7-AE 过渡态）
+    #   注册表 238 → **241**（7-AE 加了 3 条）⇒ 上一轮的实测**不再描述**当前注册表
+    #   ⇒ 按仓库规矩（注册表一变，旧实测立刻退化成「偏低的下界」）
+    #     ⇒ 先**移除**该字段 ⇒ 上限回落**模型**（偏保守方向安全）
+    #   ⇒ 新一轮实跑回来后由 `python scripts/dev/ci_timeout_budget.py backfill` 回填
+    #     （该能力 7-AE 起**住在仓库里** ⇒ 不再依赖临时脚本 ⇒ 不会再漏）
     # ⚠️⚠️ `shard_seconds` = **每片自己的实测秒数**（「基线+变异」）
     #   ⚠️ **只能放实测值**: 注册表一变, 旧实测立刻退化成「偏低的下界」
     #     ⇒ 拿旧测量冒充现状 = 谎报 ⇒ 过渡态宁可**移除该字段**
@@ -424,7 +429,7 @@ jobs:
     #     （⚠️ 三片基线之**和**不是整轮基线 —— 共享文件被重复计 ⇒ 和是**上界**）。
     #   ⭐ 7-AB 的机器标尺**几乎没漂移**（没被动过的 228 条只快 1.1%）
     #     ⇒ 本批的收益 ≈ 4.5% 可以**直接**跟 7-AA 的 14.6% 放在同一张表里看。
-    timeout-minutes: 120
+    timeout-minutes: 128
     steps:
       - uses: actions/checkout@v4
 

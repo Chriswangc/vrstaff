@@ -1,0 +1,28 @@
+{
+  "_说明": [
+    "CI「守卫有效性」job 的**超时预算**的**实测值**（唯一真相源）。",
+    "⚠️ 为什么要有这个文件（2026-10-24 批次 7-AE 实测教训）:",
+    "  `ci.yml` 里的 `@budget baseline_seconds` 曾长期停在 **390**（7-S 时代、注册表 188 条的实测）",
+    "  ⇒ 注册表长到 238 条、实测基线合计 **477.2s（+22%）** 之后, 它**没有跟着更新**",
+    "  ⇒ 按仓库自己的规矩（「注册表一变, 旧实测立刻退化成『偏低的下界』⇒ 拿旧测量冒充现状 = 谎报」）,",
+    "    它已经不配叫「实测」了 —— 而且**没有任何东西会红**。",
+    "⭐ 本文件把那件事**变成可核对的**:",
+    "  · `measured_baseline_seconds` = 预算块里 `baseline_seconds` **必须 ≥** 的下界",
+    "    （比它低 ⇒ 模型偏乐观 ⇒ 过渡态下上限会偏紧 ⇒ `ci_timeout_budget.py check` 会红）;",
+    "  · 其余字段是**本轮实测的记录**（供人看、供工具读）, 不参与判定。",
+    "⚠️ 它是**测量产物**, 不是配置: 每轮实跑后由 `ci_timeout_budget.py backfill` 一起刷新。",
+    "   刷新后的值 = 该轮实测 ⇒ 所以「比上轮低」是合法的（机器变快）⇒ 不会造成永久红。",
+    "⚠️ 守卫: backend/tests/test_ci_timeout_budget_backfill_guard.py"
+  ],
+  "measured_baseline_seconds": 477.2,
+  "measured_per_entry_seconds": 8.2,
+  "measured_entries": 238,
+  "measured_shard_seconds": [
+    856.3,
+    799.9,
+    778.8
+  ],
+  "measured_at_commit": "104c418",
+  "measured_at": "2026-10-24",
+  "source": ".run/7AD-round/timings_shard{1,2,3}.json（批次 7-AD 整轮，3 片）"
+}

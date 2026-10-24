@@ -42,13 +42,23 @@
     python scripts/dev/ci_timeout_budget.py                     # 校验（默认）
     python scripts/dev/ci_timeout_budget.py check [ci_yml 路径]
     python scripts/dev/ci_timeout_budget.py calc <基线秒> <变异秒> <条数>
+    python scripts/dev/ci_timeout_budget.py backfill --timings <t1.json> [t2.json ...]
+                                                    [--ci 路径] [--artifact 路径] [--commit sha]
+
+⭐ `backfill`（2026-10-24 批次 7-AE 新增）为什么进到**这个**脚本里:
+  预算块的四个数字（条数 / 基线 / 每条 / 每片实测）以前靠一个**临时脚本**回填
+  ⇒ 仓库里**没有**可复现的入口 ⇒ 下一批只能手抄 ⇒ 手抄就会漏
+  ⇒ 实测后果: `baseline_seconds` 长期停在 390（7-S 时代）而实测已到 477.2
+  ⇒ 且**没有任何东西会红**。⇒ 回填能力必须**住在仓库里**、且**有守卫证明它会写**。
 
 退出码：0 = 绿；1 = 红（预算过时 / 上限不够）；2 = 红（配置本身坏了）。
 """
 
 from __future__ import annotations
 
+import argparse
 import ast
+import json
 import math
 import re
 import sys
@@ -60,6 +70,12 @@ BACKEND_ROOT = Path(__file__).resolve().parents[2]
 REPO_ROOT = BACKEND_ROOT.parent
 CI_YML = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 REGISTRY_SCRIPT = BACKEND_ROOT / "scripts" / "dev" / "verify_e2e_catches_regressions.py"
+
+#: ⭐ 已提交的**实测记录**（批次 7-AE）：预算块里 `baseline_seconds` 的下界来源。
+#: 为什么要有它: `baseline_seconds` 曾长期停在 390（7-S 时代）而实测已到 477.2
+#:   ⇒ 按仓库自己的规矩，旧实测已退化成「偏低的下界」⇒ 拿旧测量冒充现状 = 谎报
+#:   ⇒ 而**没有任何东西会红** ⇒ 本文件把「谎报」变成**可核对**的。
+MEASUREMENTS = BACKEND_ROOT / "tests" / "data" / "ci_budget_measurements.json"
 
 JOB_NAME = "test-guard-effectiveness"
 
@@ -86,6 +102,22 @@ def read_budget(ci_src: str) -> dict[str, float]:
             key, val = m.group(1), m.group(2)
             out[key] = float(val)
     return out
+
+
+def read_measurements(path: Path = MEASUREMENTS) -> dict | None:
+    """读出**已提交的实测记录**（读不到 ⇒ None ⇒ 由调用方 fail-closed）。
+
+    ⭐ 它是**测量产物**，不是配置：每轮实跑后由 `backfill` 一起刷新。
+    ⚠️ 刷新后的值 = 那一轮的实测 ⇒ 所以「比上轮低」是合法的（机器变快）
+      ⇒ 这条检查**不会**造成永久红；它只抓「**没刷新**」与「**手改小了**」。
+    """
+    if not path.exists():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
 
 
 def read_timeout(ci_src: str) -> int | None:
@@ -329,8 +361,12 @@ def required_minutes(
     return _need_minutes(total_seconds, safety_factor)
 
 
-def check(ci_path: Path) -> int:
-    """校验预算块 / 上限 / 条数三者的自洽。返回退出码。"""
+def check(ci_path: Path, artifact_path: Path = MEASUREMENTS) -> int:
+    """校验预算块 / 上限 / 条数三者的自洽。返回退出码。
+
+    ⭐ `artifact_path` 只为**夹具测试**留的口子（让测试能指向自己的实测记录）；
+      CI 里用默认值（仓库里那份）⇒ 真实约束永远是「对仓库里的实测记录」。
+    """
     if not ci_path.exists():
         print(f"❌ 找不到 ci.yml: {ci_path}")
         return 2
@@ -363,6 +399,28 @@ def check(ci_path: Path) -> int:
     per_entry = float(budget["per_entry_seconds"])
     safety = float(budget["safety_factor"])
     shards = int(budget.get("shards", 1))
+
+    # ⭐⭐ 交叉核对: 预算块里的基线**不得低于**最近一次实测（批次 7-AE 新增）
+    #   ⇒ 旧实测一旦"过期"，预算块里的模型输入就退化成「偏低的下界」
+    #   ⇒ 而过渡态（shard_seconds 尚未回填）**完全靠这个模型** ⇒ 上限会偏紧
+    #   ⇒ job 被 kill ⇒ 一条失败断言都没有 ⇒ 门禁静默失效
+    meas = read_measurements(artifact_path)
+    baseline_floor = (
+        float(meas["measured_baseline_seconds"])
+        if meas and "measured_baseline_seconds" in meas
+        else None
+    )
+    if baseline_floor is None:
+        problems.append(
+            f"找不到实测记录（{artifact_path}）⇒ 预算块里的 baseline_seconds 无从核对 ⇒ "
+            f"跑一次 `ci_timeout_budget.py backfill` 重建它（否则「谎报」没人抓）"
+        )
+    elif baseline + 0.05 < baseline_floor:
+        problems.append(
+            f"预算块里的 baseline_seconds({baseline}) 低于最近一次实测({baseline_floor}) ⇒ "
+            f"它已经退化成「偏低的下界」⇒ 模型偏乐观 ⇒ 过渡态下上限会偏紧 ⇒ "
+            f"跑 `ci_timeout_budget.py backfill` 按实测回填"
+        )
 
     need = required_minutes(
         baseline_seconds=baseline, per_entry_seconds=per_entry, entries=declared, safety_factor=safety
@@ -478,6 +536,168 @@ def check(ci_path: Path) -> int:
     return 0
 
 
+def _sub_once(pattern: str, repl: str, text: str, label: str) -> str:
+    """替换**恰好一次**。
+
+    ⚠️ 0 次 ⇒ 键不在（格式变了）；2 次 ⇒ 预算块有**重复键**（读端只认最后一行
+    ⇒ 旧行仍在生效 ⇒ 看着像回填了，其实没回填）⇒ 两种都要炸。
+    """
+    new, n = re.subn(pattern, repl, text, flags=re.M)
+    if n != 1:
+        raise ValueError(f"[FAIL] {label} 替换命中 {n} 次（要求恰好 1）: {pattern}")
+    return new
+
+
+def _set_budget(src: str, key: str, value: str) -> str:
+    """把 `@budget <key>` 写成 value（**替换**，不是追加）。
+
+    ⚠️ 追加会造成"旧行仍然生效"（读取端只认最后一行）⇒ 反例静默失效。
+    """
+    pat = rf"^(\s*#\s*@budget\s+{key}:\s*)[\d.,]+[ \t]*$"
+    return _sub_once(pat, r"\g<1>" + value, src, key)
+
+
+def backfill(
+    timings_paths: list[Path],
+    ci_path: Path = CI_YML,
+    artifact_path: Path = MEASUREMENTS,
+    commit: str = "",
+) -> int:
+    """按**实测**把整个 `@budget` 块 + 上限回填进 ci.yml（并刷新实测记录）。
+
+    ⭐ 为什么它必须**住在仓库里**（批次 7-AE 实测教训）:
+      回填以前靠一个**临时脚本**（在 `%TEMP%` 里）⇒ 仓库里**没有**可复现的入口
+      ⇒ 下一批只能手抄 ⇒ 手抄就会漏
+      ⇒ 实测后果: `baseline_seconds` 长期停在 390（7-S 时代）而实测已到 477.2，
+        而且**没有任何东西会红**。
+
+    ⭐ 数字**全部**来自成本制品（`totals`），一个都不手抄。
+    ⭐ 上限由**本工具自己**算（`shard_requirements` = max(模型, 实测)）⇒ 写进去就自洽。
+    ⭐ 收尾**自检**: 写完立刻对写出来的文件跑 `check()` ⇒ 不绿就报出来。
+    """
+    rows: list[dict] = []
+    for p in timings_paths:
+        try:
+            art = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            print(f"❌ 读不了成本制品 {p}: {exc}")
+            return 2
+        t = art.get("totals") or {}
+        try:
+            rows.append(
+                {
+                    "entries": int(t["measured_entries"]),
+                    "baseline": float(t["baseline_seconds"]),
+                    "mutation": float(t["mutation_seconds"]),
+                    "measured": float(t["measured_seconds"]),
+                }
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            print(f"❌ 成本制品 {p} 的 totals 缺字段（{exc}）⇒ 回填不了（fail-closed）")
+            return 2
+    if not rows:
+        print("❌ 没给任何成本制品 ⇒ 回填不了")
+        return 2
+
+    entries = sum(r["entries"] for r in rows)
+    measured_total = sum(r["measured"] for r in rows)
+    per_entry = measured_total / max(entries, 1)
+    baseline = sum(r["baseline"] for r in rows)
+    shard_secs = [r["baseline"] + r["mutation"] for r in rows]
+
+    src = ci_path.read_text(encoding="utf-8")
+    try:
+        src = _set_budget(src, "entries", str(entries))
+        src = _set_budget(src, "baseline_seconds", f"{baseline:.1f}")
+        src = _set_budget(src, "per_entry_seconds", f"{per_entry:.2f}")
+        # shard_seconds: 有就替换、没有就插在 `shards` 行之后
+        pat_series = r"^(\s*#\s*@budget\s+shard_seconds:\s*)[\d.,\s]+$"
+        if re.search(pat_series, src, flags=re.M):
+            src = _sub_once(
+                pat_series,
+                r"\g<1>" + ", ".join(f"{s:.1f}" for s in shard_secs),
+                src,
+                "shard_seconds",
+            )
+        else:
+            m = re.search(r"^(\s*#\s*@budget\s+shards:\s*\d+\s*)$", src, flags=re.M)
+            if not m:
+                raise ValueError("[FAIL] 找不到 @budget shards 行 ⇒ 不知道该把 shard_seconds 放哪")
+            indent = m.group(1).split("#")[0]
+            src = (
+                src[: m.end(1)]
+                + f"\n{indent}# @budget shard_seconds: "
+                + ", ".join(f"{s:.1f}" for s in shard_secs)
+                + src[m.end(1) :]
+            )
+    except ValueError as exc:
+        print(str(exc))
+        return 2
+
+    # ---- 上限由**本工具自己**算 ⇒ 写进去就自洽 ----
+    budget = read_budget(src)
+    shards = int(budget.get("shards", 1))
+    need_rows = shard_requirements(
+        shards=shards,
+        baseline_seconds=float(budget["baseline_seconds"]),
+        per_entry_seconds=float(budget["per_entry_seconds"]),
+        safety_factor=float(budget["safety_factor"]),
+        shard_seconds=shard_secs,
+    )
+    need = max(r["required_minutes"] for r in need_rows)
+    timeout = need + 1
+    m = re.search(
+        r"^([ \t]{2}test-guard-effectiveness:.*?)^([ \t]*timeout-minutes:[ \t]*)(\d+)",
+        src,
+        re.S | re.M,
+    )
+    if not m:
+        print("[FAIL] 找不到 test-guard-effectiveness 的 timeout-minutes")
+        return 2
+    src = src[: m.start(3)] + str(timeout) + src[m.end(3) :]
+
+    ci_path.write_text(src, encoding="utf-8", newline="")
+
+    # ---- 刷新**实测记录**（它就是下一次 check 的下界）----
+    artifact = read_measurements(artifact_path) or {}
+    artifact.update(
+        {
+            "measured_baseline_seconds": round(baseline, 1),
+            "measured_per_entry_seconds": round(per_entry, 2),
+            "measured_entries": entries,
+            "measured_shard_seconds": [round(s, 1) for s in shard_secs],
+        }
+    )
+    if commit:
+        artifact["measured_at_commit"] = commit
+    artifact_path.parent.mkdir(parents=True, exist_ok=True)
+    artifact_path.write_text(
+        json.dumps(artifact, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline=""
+    )
+
+    print("✅ 预算块已按实测回填")
+    print(f"   entries            = {entries}")
+    print(f"   baseline_seconds   = {baseline:.1f}   （三片实测基线之和）")
+    print(f"   per_entry_seconds  = {per_entry:.2f}  (混合均值 = {measured_total:.1f} / {entries})")
+    print(f"   shard_seconds      = {', '.join(f'{s:.1f}' for s in shard_secs)}")
+    print(f"   timeout-minutes    = {timeout}   (need={need} + 1)")
+    print("   —— 每片需求（工具算的）:")
+    for r in need_rows:
+        measured = f"{r['measured_seconds']:.1f}s" if r["measured_seconds"] is not None else "-"
+        print(
+            f"      {r['shard']} 条目={r['entries']} 基线={r['baseline_seconds']:.1f}s "
+            f"模型={r['model_minutes']}分 实测={measured}({r['measured_minutes']}分) "
+            f"需要={r['required_minutes']}分 来源={r['source']}"
+        )
+
+    # ---- 收尾**自检**: 对写出来的文件跑一遍 check ----
+    rc = check(ci_path, artifact_path=artifact_path)
+    if rc != 0:
+        print(f"❌ 回填后自检没过（rc={rc}）⇒ 预算块不自洽")
+        return 1
+    return 0
+
+
 def calc(baseline_seconds: float, mutation_seconds: float, entries: int, safety: float = 8.0) -> int:
     """按实测的（基线, 变异总时长, 条数）算出需要的上限（分钟）。"""
     per_entry = mutation_seconds / entries if entries else 0.0
@@ -505,7 +725,20 @@ def main(argv: list[str]) -> int:
     if mode == "check":
         path = Path(argv[2]) if len(argv) > 2 else CI_YML
         return check(path)
-    print(f"未知模式: {mode}（只有 check / calc）")
+    if mode == "backfill":
+        ap = argparse.ArgumentParser(prog="ci_timeout_budget.py backfill")
+        ap.add_argument("--timings", nargs="+", required=True, help="本轮的成本制品 timings_shard*.json")
+        ap.add_argument("--ci", default=str(CI_YML), help="要回填的 ci.yml（默认仓库里的）")
+        ap.add_argument("--artifact", default=str(MEASUREMENTS), help="实测记录文件（默认仓库里的）")
+        ap.add_argument("--commit", default="", help="本轮实测所跑的提交号（写进实测记录）")
+        args = ap.parse_args(argv[2:])
+        return backfill(
+            [Path(p) for p in args.timings],
+            Path(args.ci),
+            Path(args.artifact),
+            args.commit,
+        )
+    print(f"未知模式: {mode}（只有 check / calc / backfill）")
     return 2
 
 

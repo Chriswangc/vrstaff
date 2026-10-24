@@ -3279,6 +3279,46 @@ def main() -> int:
             ["tests/test_ci_timeout_budget_guard.py"],
         ),
 
+        # ── CI 预算块的**回填**与**过期检查** (2026-10-24, 批次 7-AE) ───────
+        # ⭐ 背景（实测踩到的真缺陷）: 预算块的四个数字（条数/基线/每条/每片实测）
+        #   以前靠一个**临时脚本**回填 ⇒ 仓库里没有可复现的入口 ⇒ 下一批只能手抄
+        #   ⇒ 手抄就会漏 ⇒ 实测后果: `baseline_seconds` 长期停在 390（7-S 时代）
+        #   而实测已到 477.2 ⇒ 退化成「偏低的下界」⇒ **没有任何东西会红**。
+        # ⇒ 7-AE: 回填能力搬进仓库 (`ci_timeout_budget.py backfill`) + 加一条
+        #   「基线不得低于最近一次实测」的判据 + 一份**已提交的实测记录**。
+        # ⚠️ 下面三条各打**一个不同的性质**:
+        #   ① 回填不再取实测基线 ⇒ 预算块的基线永远停在旧值;
+        #   ② 过期检查被摘掉 ⇒ 「谎报」没人抓;
+        #   ③ 上限写死 ⇒ 注册表一长大上限就不够 ⇒ job 被 kill ⇒ 一条失败断言都没有。
+        (
+            "CI 预算回填（基线不再取实测）",
+            # ⭐ 回填把基线写成**实测**（三片实测基线之和）—— 这是 7-AE 修的那个缺陷。
+            #   改成写死 1.0 ⇒ 写进去的基线与实测无关 ⇒ 预算块又会退化成「偏低的下界」。
+            BACKEND_ROOT / "scripts" / "dev" / "ci_timeout_budget.py",
+            r'^([ \t]*)src = _set_budget\(src, "baseline_seconds", .*\)$',
+            r'\1src = _set_budget(src, "baseline_seconds", "1.0")  # 变异: 基线不再取实测',
+            ["tests/test_ci_timeout_budget_backfill_guard.py"],
+        ),
+        (
+            "CI 预算守卫（基线过期检查被摘掉）",
+            # ⭐ `check` 里「基线低于最近一次实测 ⇒ 报错」那条判据。
+            #   摘掉它 ⇒ 手改小 / 没回填的基线就**没人抓** ⇒ 回到 7-AE 之前的状态。
+            BACKEND_ROOT / "scripts" / "dev" / "ci_timeout_budget.py",
+            r"^([ \t]*)elif baseline \+ 0\.05 < baseline_floor:$",
+            r"\1elif False:  # 变异: 基线过期检查被摘掉",
+            ["tests/test_ci_timeout_budget_backfill_guard.py"],
+        ),
+        (
+            "CI 预算回填（上限写死不再按需算）",
+            # ⭐ 上限必须由**工具自己**算（need = max(模型, 实测)）再 +1。
+            #   写死 ⇒ 注册表一长大它就不够 ⇒ job 被 kill ⇒ **一条失败断言都没有**
+            #   ⇒ 看的人会误判成「某条变异没抓住」⇒ 门禁静默失效。
+            BACKEND_ROOT / "scripts" / "dev" / "ci_timeout_budget.py",
+            r"^([ \t]*)timeout = need \+ 1$",
+            r"\1timeout = 60  # 变异: 上限写死，不再按需算",
+            ["tests/test_ci_timeout_budget_backfill_guard.py"],
+        ),
+
         # ── 办公室两层全屏的专属变异 (2026-10-23, 批次 7-S 补登) ──────────
         # ⭐ 这 16 条守的是 `frontend/tests/officeFullscreen.test.tsx` 里那 19 条
         #   **全屏守卫** —— 它们此前一条专属变异都没有, 属于「守卫存在,
