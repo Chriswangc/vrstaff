@@ -60,7 +60,7 @@ CHROMA = BACKEND_ROOT / "app" / "retrieval" / "chroma_store.py"
 SHELL = BACKEND_ROOT / "mcp_servers" / "shell_server.py"
 
 
-def _run(pytest_args: list[str]) -> tuple[bool, str, bool]:
+def _run(pytest_args: list[str], full_out: list[str] | None = None) -> tuple[bool, str, bool]:
     """跑指定 pytest, 返回 (是否有失败, 输出尾部, 是否**真的**执行了测试)。
 
     ⚠️ 必须显式清掉 `PYTEST_CURRENT_TEST` 与 pytest 自身的 env: 子进程若继承
@@ -97,6 +97,10 @@ def _run(pytest_args: list[str]) -> tuple[bool, str, bool]:
         env=env,
     )
     out = (proc.stdout or "") + (proc.stderr or "")
+    # ⭐ 批次 7-X: 完整输出**可选**地交出去（默认 None ⇒ 老调用点零影响）
+    #   ⇒ 调用方在**完整**输出上抽失败用例名（尾部窗口装不下多条失败）
+    if full_out is not None:
+        full_out.append(out)
     # ⭐⭐ 判据不能只看 returncode: "no tests ran"(路径写错/收集失败) 也让
     #   返回码非 0, 会被误判成"守卫抓到了变异" —— 那是**假阳性**, 会让人
     #   以为验证通过而其实什么都没验。实测踩过。
@@ -112,7 +116,7 @@ def _run(pytest_args: list[str]) -> tuple[bool, str, bool]:
     return proc.returncode != 0, _window_with_broken_flag(out), True
 
 
-def _run_vitest(test_file: str) -> tuple[bool, str, bool]:
+def _run_vitest(test_file: str, full_out: list[str] | None = None) -> tuple[bool, str, bool]:
     """跑前端 vitest 用例, 返回 (是否有失败, 输出尾部, 是否**真的**执行了测试)。
 
     ⭐ 为什么**直接调 node 而不是 npx**:
@@ -148,6 +152,9 @@ def _run_vitest(test_file: str) -> tuple[bool, str, bool]:
         env=env,
     )
     out = (proc.stdout or "") + (proc.stderr or "")
+    # ⭐ 批次 7-X: 完整输出**可选**地交出去（见 _run 的同名参数）
+    if full_out is not None:
+        full_out.append(out)
     ran = ("No test files found" not in out) and bool(
         re.search(r"\d+ (passed|failed)", out)
     )
@@ -157,7 +164,7 @@ def _run_vitest(test_file: str) -> tuple[bool, str, bool]:
     return proc.returncode != 0, _window_with_broken_flag(out), True
 
 
-def _run_tests(tests: list[str]) -> tuple[bool, str, bool]:
+def _run_tests(tests: list[str], full_out: list[str] | None = None) -> tuple[bool, str, bool]:
     """按用例文件的后缀选跑器: .py → pytest, .ts/.tsx → vitest。
 
     返回 (是否有失败, 输出拼接, 是否**真的**执行了测试)。
@@ -178,12 +185,12 @@ def _run_tests(tests: list[str]) -> tuple[bool, str, bool]:
     executed = True
     chunks: list[str] = []
     if backend_tests:
-        f, out, e = _run(backend_tests)
+        f, out, e = _run(backend_tests, full_out)
         failed = failed or f
         executed = executed and e
         chunks.append(out)
     for t in frontend_tests:
-        f, out, e = _run_vitest(t)
+        f, out, e = _run_vitest(t, full_out)
         failed = failed or f
         executed = executed and e
         chunks.append(out)
@@ -263,6 +270,63 @@ def _strip_ansi(text: str) -> str:
     return _ANSI_RE.sub("", text)
 
 
+def _failed_test_names(out: str) -> list[str]:
+    """从**完整**输出里抽出「失败的用例名」（**纯函数** ⇒ 守卫能直接断言它）。
+
+    ⭐ 为什么要有它: 7-W 之后要回答「**每条变异究竟打红了哪几条用例**」，
+    而那个答案**应该被测出来**，不该靠人写映射表。
+    ⇒ 做法: 变异跑完后从输出里抽失败用例名 ⇒ 落进成本制品 ⇒
+    「只跑目标用例」（下一批 7-X）就有**实测的**映射可用。
+
+    ⚠️ 同时兼容两种跑者的输出格式（**行形来自 2026-10-24 实测**，不是猜的）:
+      · pytest: ``FAILED tests\\test_x.py::test_name - AssertionError: ...``
+        ⇒ 取 ``tests/test_x.py::test_name``
+        ⚠️⚠️ **pytest 在 Windows 上用反斜杠**（实测）⇒ 必须归一化成 ``/``,
+          否则同一个用例在「映射表」与「命令行 nodeid」里长得不一样 ⇒ 过滤匹配 0 条。
+      · vitest: ``FAIL  tests/x.test.tsx > suite > case name``
+        ⇒ 取 ``tests/x.test.tsx > suite > case name``
+        ⚠️⚠️ **vitest 的这行带 ANSI 颜色码**（实测）⇒ 必须先剥 ANSI。
+
+    ⚠️ **只认行首的标记词**（``FAILED`` / ``FAIL``）⇒ 不会把断言**文案**里
+      出现的 "FAIL" 当成一条失败用例（守卫的失败输出里常带这些词）。
+
+    ⭐ 剥 ANSI 复用**已有的** `_strip_ansi`（本文件里唯一的 ANSI 出口）——
+      不另造一个正则: 两个同名 `_ANSI_RE` 会**后定义覆盖先定义**
+      ⇒ 抽出来的行为取决于它们在文件里的**先后顺序** ⇒ 隐患。
+    """
+    names: list[str] = []
+    for raw in out.splitlines():
+        line = _strip_ansi(raw).strip()
+        if not line:
+            continue
+        m = re.match(r"^FAILED\s+(\S+)", line)
+        if m:
+            # ⚠️ Windows 上 pytest 的 nodeid 用 **反斜杠** ⇒ 归一化成 ``/``
+            names.append(m.group(1).replace("\\", "/"))
+            continue
+        m = re.match(r"^FAIL\s+(\S+\.(?:ts|tsx))\s*>\s*(.+)$", line)
+        if m:
+            names.append(f"{m.group(1)} > {m.group(2).strip()}")
+    return names
+
+
+def _cases_for_verdict(verdict: str, full_out: list[str]) -> list[str]:
+    """「红 ⇒ 点名打红了哪几条用例」这条**接线**（纯函数 ⇒ 守卫能直接断言它）。
+
+    ⭐ 为什么要单独抽出来: `_failed_test_names` 只管「怎么抽」,
+      而「**什么时候**该抽」是另一条独立性质 ——
+      绿/坏/没跑成**都不该**点名用例（点名了就等于替它们背书:
+      "这条守卫打红了 X 用例" 会被读成真话, 而它压根没红）。
+    ⇒ 抽成纯函数后, 守卫可以**直接断言三种判定各自的产出**,
+      不必跑整轮变异。
+
+    ⚠️ `full_out` 是**完整**输出的分段列表（尾部窗口装不下多条失败）。
+    """
+    if verdict != "red":
+        return []
+    return _failed_test_names("\n".join(full_out))
+
+
 def _has_failed_count(out: str) -> bool:
     """输出里有没有"确实跑了并且有失败的用例"的计数摘要。"""
     text = _strip_ansi(out)
@@ -313,6 +377,19 @@ def _classify_mutation(failed: bool, out: str) -> str:
     return "green"
 
 
+def _render_coverage(t: dict) -> str:
+    """渲染「变红 N 条(其中点名用例 M 条)」这一段（**纯函数** ⇒ 守卫直接断言）。
+
+    ⭐ 为什么单独抽出来: 这一段是「**抽取器有没有失明**」的**唯一可见处** ——
+      判红却抽不到用例名时，M 会小于 N ⇒ 差异**当场**出现在 CI 日志里。
+    ⇒ 抽成纯函数后，守卫能**直接断言**「失明时 M=0」，
+      而不必去跑整轮变异。
+    """
+    red = t["red_entries"]
+    named = t["red_entries_with_cases"]
+    return f"变红 {red} 条(其中点名用例 {named} 条)"
+
+
 def _render_timing_line(artifact: dict, out_path: str) -> str:
     """渲染成本制品那一行（**纯函数** ⇒ 守卫能拿**真实渲染出来的行**去撞闸门）。
 
@@ -321,17 +398,26 @@ def _render_timing_line(artifact: dict, out_path: str) -> str:
       而成本制品只是观测）。
       ⚠️ 这条性质**必须被测出来**，不能只靠注释 ⇒ 见
       backend/tests/test_mutation_timing_artifact_guard.py。
+
+    ⭐ 批次 7-X: 顺带把「**变红条数 / 其中点名了用例的条数**」也印出来
+      ⇒ 抽取器一旦在 CI 上**静默失明**（判红却抽不到用例名），
+      日志里**当场**看得见「变红 72 条(其中点名用例 0 条)」
+      ⇒ 不用去翻 JSON 才知道出了事。
+      ⚠️ 两个数必须**都**印 ⇒ 只印一个就看不出是"没红"还是"抽不到"。
     """
     t = artifact["totals"]
     return (
         f"[verify] ⏱ 成本制品: 已测 {t['measured_entries']} 条 / "
         f"合计 {t['measured_seconds']:.1f} 秒 / "
-        f"每条 {t['measured_seconds_per_entry']:.2f} 秒 → {out_path}"
+        f"每条 {t['measured_seconds_per_entry']:.2f} 秒 / "
+        f"{_render_coverage(t)} → {out_path}"
     )
 
 
 #: 成本制品的 schema 版本 —— 字段变了就 +1, 让消费方能分辨
-TIMING_ARTIFACT_SCHEMA = 1
+#: ⭐ 2026-10-24 批次 7-X: **1 → 2** —— 每条记录多了 `cases`（打红了哪几条用例），
+#:   `totals` 多了 `red_entries` / `red_entries_with_cases`。
+TIMING_ARTIFACT_SCHEMA = 2
 
 
 def _build_timing_artifact(
@@ -381,6 +467,12 @@ def _build_timing_artifact(
             ),
             "baseline_seconds": round(float(baseline_seconds), 3),
             "mutation_seconds": round(float(mutation_seconds), 3),
+            # ⭐ 批次 7-X: 「打红了哪几条用例」的覆盖度 ——
+            #   red 的条目**必须**点名 ≥1 条用例 ⇒ 0 条说明抽取失明 ⇒ 门禁该知道
+            "red_entries": sum(1 for t in measured if t.get("verdict") == "red"),
+            "red_entries_with_cases": sum(
+                1 for t in measured if t.get("verdict") == "red" and t.get("cases")
+            ),
         },
         "by_file": {
             f: {"entries": v["entries"], "seconds": round(v["seconds"], 3)}
@@ -402,6 +494,8 @@ def _build_timing_artifact(
                 "seconds": round(float(t.get("seconds", 0.0)), 3),
                 "ran": bool(t.get("ran")),
                 "verdict": t.get("verdict"),
+                # ⭐ 批次 7-X: 这条变异**打红了哪几条用例**（实测）
+                "cases": list(t.get("cases") or []),
             }
             for t in measured
         ],
@@ -412,6 +506,7 @@ def _build_timing_artifact(
                 "seconds": round(float(t.get("seconds", 0.0)), 3),
                 "ran": bool(t.get("ran")),
                 "verdict": t.get("verdict"),
+                "cases": list(t.get("cases") or []),
             }
             for t in not_ran
         ],
@@ -3466,6 +3561,75 @@ def main() -> int:
             r'\1by_file: dict[str, dict] = {"tests/__never_run__.py": {"entries": 99, "seconds": 999.0}}',
             ["tests/test_mutation_timing_artifact_guard.py"],
         ),
+        # ── 批次 7-X: 「打红了哪几条用例」抽取器的反例 (2026-10-24) ─────────
+        # ⭐ 这五条守的不是产品行为, 是「**映射表本身**可不可信」:
+        #   7-X 要用「只跑目标用例」把 CI 机时砍掉 ⇒ 那需要一张
+        #   mutation → 用例 的映射表 ⇒ 而这张表若**静默失明**
+        #   (抽不到 / 抽错 / 该抽的不抽), 过滤会匹配到 0 条 ⇒
+        #   「没跑到测试」与「跑完了没红」返回码**长得一样** ⇒ 门禁静默失效。
+        # ⇒ 这五条各自打破抽取器的一条性质 ⇒ 新守卫必须当场变红。
+        (
+            "用例抽取守卫（不剥 ANSI ⇒ vitest 的失败行认不出来 ⇒ 映射表全空）",
+            # ⭐ **实测**（2026-10-24）：vitest 的失败行是
+            #   ``\x1b[31m\x1b[1m\x1b[7m FAIL \x1b[27m...`` ⇒ 行首是 ESC。
+            #   不剥 ANSI ⇒ 正则永远匹配不上 ⇒ 抽取器**静默失明**。
+            # ⚠️ 只改**调用点**那一行 ⇒ 共享的 `_strip_ansi` 不受影响
+            #   （它还被红/坏判定用着）⇒ 是「守卫红了」而不是「判定口径坏了」。
+            BACKEND_ROOT / "scripts" / "dev" / "verify_e2e_catches_regressions.py",
+            r"^([ \t]+)line = _strip_ansi\(raw\)\.strip\(\)$",
+            r"\1line = raw.strip()",
+            ["tests/test_mutation_failed_cases_guard.py"],
+        ),
+        (
+            "用例抽取守卫（不归一化路径 ⇒ Windows 反斜杠 ⇒ nodeid 匹配不到）",
+            # ⭐ **实测**（2026-10-24）：pytest 在 Windows 上打的是
+            #   ``FAILED tests\\x.py::test_a`` ⇒ 不归一化成 "/" ⇒
+            #   同一个用例在「映射表」与「命令行 nodeid」里长得不一样
+            #   ⇒ 过滤匹配 0 条 ⇒ 门禁静默失效。
+            BACKEND_ROOT / "scripts" / "dev" / "verify_e2e_catches_regressions.py",
+            r'^([ \t]+)names\.append\(m\.group\(1\)\.replace\("\\\\", "/"\)\)$',
+            r"\1names.append(m.group(1))",
+            ["tests/test_mutation_failed_cases_guard.py"],
+        ),
+        (
+            "用例抽取守卫（绿/坏也点名用例 ⇒ 替没红的守卫背书）",
+            # ⭐ 「什么时候该点名」是**独立**于「怎么抽」的一条性质:
+            #   绿/坏/没跑成**都不该**点名 ⇒ 点名了等于替它们背书。
+            # ⚠️ 变异写成「白名单少一项」的真实形态 ⇒ 恰好打红"绿却点名了用例"那一条。
+            BACKEND_ROOT / "scripts" / "dev" / "verify_e2e_catches_regressions.py",
+            r'^([ \t]+)if verdict != "red":$',
+            r'\1if verdict != "red" and verdict != "green":',
+            ["tests/test_mutation_failed_cases_guard.py"],
+        ),
+        (
+            "用例抽取守卫（制品里不落 cases ⇒ 覆盖度永远算成 0 ⇒ 失明没人知道）",
+            # ⭐ fail-closed 的形态: 「red 却没点名用例」必须**暴露在 totals 里**。
+            #   这条变异让记录里**没有** cases 字段 ⇒ 覆盖度恒为 0
+            #   ⇒ 症状（一切正常）与真相（抽取器失明）完全一样。
+            BACKEND_ROOT / "scripts" / "dev" / "verify_e2e_catches_regressions.py",
+            r'^([ \t]+)"cases": list\(_entry_cases\),$',
+            r'\1"cases_dropped": list(_entry_cases),',
+            ["tests/test_mutation_failed_cases_guard.py"],
+        ),
+        (
+            "用例抽取守卫（red_entries_with_cases 不看 cases ⇒ 覆盖度虚高）",
+            # ⭐ 覆盖度必须**真的**看 cases 有没有 ⇒ 否则它恒等于 red 条目数
+            #   ⇒ 数字好看, 而抽取器失明没人知道（比"看不到"更危险）。
+            BACKEND_ROOT / "scripts" / "dev" / "verify_e2e_catches_regressions.py",
+            r'^([ \t]+)1 for t in measured if t\.get\("verdict"\) == "red" and t\.get\("cases"\)$',
+            r'\1 1 for t in measured if t.get("verdict") == "red"',
+            ["tests/test_mutation_failed_cases_guard.py"],
+        ),
+        (
+            "用例抽取守卫（日志里不印点名覆盖 ⇒ 抽取器失明在 CI 上看不见）",
+            # ⭐ 「看得见」是 fail-closed 的最后一环: 判红却抽不到用例名时,
+            #   两个数必须**不一样** ⇒ 差异当场出现在 CI 日志里。
+            #   ⇒ 这条变异让两个数永远相等 ⇒ 失明**看不出来**。
+            BACKEND_ROOT / "scripts" / "dev" / "verify_e2e_catches_regressions.py",
+            r'^([ \t]+)named = t\["red_entries_with_cases"\]$',
+            r'\1named = t["red_entries"]',
+            ["tests/test_mutation_failed_cases_guard.py"],
+        ),
     ]
 
     # ── 只校验清单本身(不跑任何测试): --check-anchors ──────────────
@@ -3774,7 +3938,16 @@ def main() -> int:
             try:
                 # ⭐ 7-W: 逐条计时 —— 只包住**跑测试**这一段(变异写入与还原不算成本)
                 _t_entry = time.time()
-                failed, out, executed = _run_tests(_runnable)
+                # ⭐ 批次 7-X: 收**完整**输出 ⇒ 从里面抽「打红了哪几条用例」
+                #   （尾部窗口装不下多条失败 ⇒ 必须拿完整输出）
+                _full_out: list[str] = []
+                # ⚠️ 先给默认值: 跑器若**抛异常**(超时/编码炸), finally 里
+                #   读 _entry_seconds 会 NameError ⇒ 掩盖真实异常 ⇒ 查不到真因。
+                _entry_seconds = 0.0
+                _entry_ran = False
+                _entry_verdict = "not-executed"
+                _entry_cases: list[str] = []
+                failed, out, executed = _run_tests(_runnable, _full_out)
                 _entry_seconds = time.time() - _t_entry
                 _entry_ran = bool(executed)
                 _entry_verdict = "not-executed"
@@ -3789,16 +3962,15 @@ def main() -> int:
                 #   ① 收集期就炸(语法/导入错) → 守卫**根本没跑** → 假绿, 不算数;
                 #   ② 断言失败 → 这才是"守卫能红"的证据;
                 #   ③ 全绿 → 守卫根本没在守这个性质。
-                # ⚠️⚠️ 三态判定, 不能只看"返回码非 0":
-                #   ① 收集期就炸(语法/导入错) → 守卫**根本没跑** → 假绿, 不算数;
-                #   ② 断言失败 → 这才是"守卫能红"的证据;
-                #   ③ 全绿 → 守卫根本没在守这个性质。
                 # ⭐ 判定抽成**纯函数** _classify_mutation(失败标记, 输出窗口):
                 #   它只看窗口**前缀**上的哨兵, **不扫全文** ——
                 #   全文扫描会被守卫自己的断言文案带偏(实测: 守哨兵的那个守卫
                 #   把哨兵常量的 repr 打进了输出 ⇒ 自己把自己判成"文件坏了")。
                 verdict = _classify_mutation(failed, out)
                 _entry_verdict = verdict
+                # ⭐ 批次 7-X: 点名**打红了哪几条用例**（实测，不是人写映射）
+                #   ⇒ 只有「红」才点名；绿/坏/没跑成一律空（见 _cases_for_verdict）
+                _entry_cases = _cases_for_verdict(verdict, _full_out)
                 if verdict == "broken":
                     ok = False
                     print(f"[verify] ❌ 变异**自身**把文件改坏了(收集期报错), "
@@ -3820,6 +3992,8 @@ def main() -> int:
                         "seconds": round(_entry_seconds, 3),
                         "ran": _entry_ran,
                         "verdict": _entry_verdict,
+                        # ⭐ 批次 7-X: 这条变异**打红了哪几条用例**（实测）
+                        "cases": list(_entry_cases),
                     }
                 )
 
