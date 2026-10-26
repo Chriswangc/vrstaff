@@ -6917,3 +6917,455 @@ AssertionError: 回填后的预算块不自洽（rc=1）:
 - ⭐ **「宽是诚实的，隐瞒才有害」**：本批 98 条里有 **10 条**是「前提型」
   （打坏默认态/初值 ⇒ 连带打红别的用例）⇒ 已在注册表注释里**逐条写明原因**。
 - ⚠️ **阶段二仍然建议先不做**（§33.3 的 5 条前提一条没少）—— 本批没动它。
+
+### 39. 批次 7-AI：后端守卫的「用例级覆盖」补齐（386 条用例 → 357 条专属变异）+ CI 分片 3→6（2026-10-25）
+
+> 📌 **本节数字全部来自仓库内工具的实测输出**，不手抄；未跑到的条目一律点名。
+
+#### 39.1 起点：后端 2891 条用例里只有 297 条（10.3%）被任何变异点名过
+
+- 7-AF/7-AG 收尾时量到（脚本 `.run/vrstaff_measure_backend_gap.py`，只读分析）：
+  - 后端测试文件 **261** 个、pytest 用例（函数级）**2891** 条
+  - 「被某条变异点名过」的只有 **297** 条（**10.3%**）
+  - 文件级**一条变异都没有**的：**177** 个文件
+  - 可覆盖面（能不能造出「冲着它来」的变异，判据 = 源码里有没有 import 仓库自有模块
+    `app.*` / `scripts.dev`）：**252 文件 / 2851 用例**可造 ⇒ 缺 **2564** 条；
+    **9 文件 / 40 用例**造不出来（只依赖第三方 ⇒ 改仓库代码不可能让它变红）
+- ⇒ 用户拍板：**只补守卫类**（`*_guard*.py`）⇒ 注册表 342 → **699**，CI 分片 3 → **6**。
+
+#### 39.2 ⭐⭐ 复核：7-AF 报出来的「379 条」是**高估**的 —— 我的量测脚本自己有个归属 bug
+
+- 复核脚本：`.run/vrstaff_recheck_gap.py`（证据：`.run/7AI-round/gap_recheck.txt`）
+- **根因一（归属）**：旧的用例抽取器只在遇到「顶格的**非** def/class 语句」时才清空 `cls`
+  ⇒ **模块级的 `def test_x`**（紧跟在一个**辅助类**之后，例如
+  `tests/graph/test_llm_cost_guard.py` 里的 `_ExplodingLLM`）
+  **不会**清空 `cls`
+  ⇒ 那条用例被记成 `_ExplodingLLM::test_xxx`（**错的键**）
+  ⇒ 与实测快照里的 nodeid（`tests/x.py::test_xxx`）**匹配不上**
+  ⇒ 「已被证明过」的用例被当成缺口 ⇒ **缺口被高估 4 条**（strict 口径 389 → 385）。
+- **修正**：模块级 `def` / 任何顶格语句都清空 `cls`；只有**缩进**的方法才继承它。
+  ⇒ 修正后的抽取器已同步进量测脚本与本批的**新守卫**（两处必须同一套口径）。
+- ⭐⚠️ **根因二（口径）—— 比归属更容易漏**：判定「已被证明过」时，
+  用**前缀**匹配（loose）还是**精确**匹配 nodeid（strict）？
+  loose 会让 `test_foo` 撞上 `test_foo_bar` ⇒ 同一批仓库
+  **loose 口径 = 379 / 375**，**strict 口径 = 385**，**差 10 条**。
+  ⇒ 本批**实际用的**是 strict 口径（`guard_case_gap.json` 的 `gap_strict_total: 385`）
+  ⇒ ⭐ **报数必须带口径**：不写清的话，读者拿 375 去核对证据里的 385
+  会当成「报告写错了」，而真相是「两个口径」。
+- ⭐ 这条本身也是一条**可复用的教训**：「缺口 N 条」这个数**必须先复核抽取器**，
+  否则你会在一个错的基数上排一整批工。
+
+#### 39.3 ⭐ 范围最终是 **386 条**，不是 379 —— 因为**本批自己新建的守卫**也是守卫类文件
+
+- 本批新建了 `backend/tests/test_backend_case_mutation_coverage_guard.py`
+  （后端用例级覆盖矩阵守卫，**11 条**用例）
+- 它自己也是「守卫类」文件 ⇒ 按**仓库先例**（前端那份
+  `test_frontend_case_mutation_coverage_guard.py` 的 6 条用例**同样**在覆盖范围内）
+  ⇒ 它的用例也必须有专属变异
+  ⇒ 否则「这条守卫自己能不能红」就没人证明。
+- ⇒ 守卫类文件 **63 → 64**、用例 **601**、缺口 **386**
+  （**strict 口径**：7-AF 的量测 `guard_case_gap.json` 是 600 用例 / 385 缺口，
+  **已经含**本守卫文件当时那 10 条 ⇒ +1 是第 11 条 R7 ⇒ 601 用例 / 386 缺口；
+  loose 口径则是 590 + 11 = 601 / 375 + 11 = 386 ⇒ **殊途同归但构成不同**）。
+- ⇒ 386 = 交付 **357** + 豁免 **29** + **未交代 0**（由 `.run/vrstaff_check_exemptions.py` 双向核对）。
+- ⭐ **第 11 条（R7）不是凑数，是本批实测出来的真 bug**：
+  写矩阵生成脚本时发现，它的 nodeid 归一化用的是**旧口径**
+  （先切 `::` 再砍参数段）⇒ 参数化 id 本身含 `::` 时算出**错键**
+  ⇒ 会把「明明打红了」判成「登记与实测不符」。
+  ⇒ 该脚本已对齐到守卫的 `_norm_pair`；同时用 **R7**
+  （直接断言归一化函数对 6 种 nodeid 形态的行为）把这条口径**钉死**。
+  ⇒ R7 本身也配了一条专属变异（打在守卫自己的判据上）⇒ 实测 **RED**。
+
+#### 39.4 方法：11 个 worker 并行造变异 + 父单点自有 1 条，**注册表由父单点合并**（沿用 7-AG 的单写纪律）
+
+- **11 个 worker**，每个一个 **git worktree**（`backend/.env` 指向副本内路径 ⇒ 隔离）
+  + 一份**逐用例缺口名单**（`assignment.json`，机械读出，不是人抄）
+- 另有 **1 条「父单点自有」条目（w0）**：本批父单点自己新建的守卫文件，它的第 11 条用例（R7）
+  也必须有专属变异 ⇒ 这条由父单点自己造、自己验（`RED`）
+- ⚠️ 本批 worker 只跑**后端 pytest** ⇒ **不需要** `node_modules` junction
+  （7-AG 那批需要，因为跑 vitest）⇒ 少一个「递归删会顺着 junction 删掉主仓 node_modules」的坑
+- 父单点给每个 worker **同一个验证工具**（`.run/vrstaff_probe_mutations.py`）
+  ⇒ 11 个人不各写一套判定口径 ⇒ 「目标用例是不是真的在打红集合里」是**机械核对**，不是人眼判断
+- ⭐ **工具先校准再派活**：正例 → `RED` / 反例 → `STILL_GREEN` / 锚点失配 → `ANCHOR_MISS`
+  （用注册表里**已有**的一条变异做正例，避免「拿新写的工具验新写的变异」）
+- ⭐ 父单点合并时在**真仓库**（不是 worker 副本）复验每个锚点**恰好命中 1 次**
+  —— worker 副本是 LF，真仓有 **62 个** CRLF 文件（git 跟踪口径，7-AF 时是 54 个）
+  ⇒ 副本验过 ≠ 真环境成立
+- ⭐ **本批 357 条新条目的目标文件里，含 CRLF 的 = 0 条** ⇒ 行尾风险为零
+  （但这个结论是**实测**出来的，不是假设的 —— 复验脚本逐条在真仓库上打过）
+
+#### 39.5 12 个 worker（含父单点自有）的交付：一条用例一条专属变异，**豁免 29 条**
+
+| worker | 领域 | 目标用例 | 交付 | 豁免 |
+|---|---|---|---|---|
+| w1 | 变异工具链 · 用例抽取 | 46 | 42 | 4 |
+| w2 | 变异工具链 · 注册表/分片/结论 | 36 | 34 | 2 |
+| w3 | 评估层 · 动作守卫 | 39 | 39 | 0 |
+| w4 | 图编排 · 升级/状态/调度 | 37 | 35 | 2 |
+| w5 | 动作总线 · 旁路/出口 | 24 | 16 | 8 |
+| w6 | 检索 · 编号/引用/重排/元数据 | 24 | 24 | 0 |
+| w7 | 可观测 · 成本/引用/降级/span | 33 | 33 | 0 |
+| w8 | 测试隔离纪律 | 22 | 14 | 8 |
+| w9 | CI 预算/需求戳/模型加载 | 39 | 39 | 0 |
+| w10 | 节点注册/健康/日志/导入/状态 | 55 | 51 | 4 |
+| w11 | 契约单一真相源/agent 层 + 本批新建守卫 | 30 | 29 | 1 |
+| **w0** | **父单点自有**（本批新建守卫的第 11 条用例 R7） | 1 | 1 | 0 |
+| **合计** | | **386** | **357** | **29** |
+
+- 全部 worker 的工具判定：**`RED`**，`STILL_GREEN` = 0，`ANCHOR_MISS` = 0，`BROKE_FILE` = 0
+- ⚠️ 每个 worker 都**如实披露**了过程中的返工（`STILL_GREEN` → 定位 → 改锚点 → 重跑红），
+  这正是「工具判定口径」可机械核对的价值：worker 自己就能发现打偏了。
+- ⭐ **口径自洽**：386 = 357 + 29 + **未交代 0**
+  （由 `.run/vrstaff_check_exemptions.py` 双向核对：豁免的键必须在缺口名单里 ⇒
+  防「凭空豁免」与「键打错」；反过来「既没交付也没豁免」的用例会被点名）
+
+#### 39.6 ⭐⭐ 推翻 `ALREADY_JUSTIFIED` 的**文件级**豁免 —— 逐案复核后，63 条里只有 13 条真造不出来
+
+`ALREADY_JUSTIFIED`（注册表内，2026-10-11 逐个看过）共 **8 个文件**，其中 **6 个**落在本批范围内
+（`test_chunk_contract.py` / `test_docs_match_code.py` 不是守卫类文件）：
+
+| 文件 | 目标用例 | 逐案复核结论 |
+|---|---|---|
+| `tests/evaluation/test_action_guards.py` | 27 | **27 条全部有可破坏的产品分支**（`app/evaluation/action_guards.py` 的 G1~G6 六类闸门判据 + `app/actions/risk.py` 的档位表）⇒ **零豁免** |
+| `tests/actions/test_bypass_guard.py` | 10 | 5 条造得出（风险分级 / 审批人判定）⇒ **5 条**真造不出（canary 验真 2 + 空表恒绿 3） |
+| `tests/actions/test_exit_point_guard.py` | 10 | 7 条造得出 ⇒ **3 条**真造不出 |
+| `tests/test_isolation_guard.py` | 10 | 5 条造得出（`app/config.py` 的路径解析 + `app/api/conversation.py` 的 `_ConnMgr` 路径记忆 / 建表标志 / 落盘提交）⇒ **5 条**真造不出 |
+| `tests/test_chat_stream_logging_guard.py` | 3 | **3 条全部有杠杆**（原判「纯静态」被推翻）⇒ **零豁免** |
+| `tests/test_reexport_guard.py` | 3 | **3 条全部有杠杆**（原判「纯静态」被推翻）⇒ **零豁免** |
+| **合计** | **63** | **50 条造得出 / 13 条真造不出** |
+
+⭐ **教训**：`ALREADY_JUSTIFIED` 是**文件级**判断，而「有没有可破坏的产品分支」是
+**用例级**判断 ⇒ 文件级豁免会**连带豁免掉本来能造的那些**（本批 63 条里带走了 50 条）。
+⇒ 本批的做法：文件级豁免只当**线索**，逐案复核后才落成**用例级**豁免（`_exempt` 清单）。
+
+#### 39.7 ⭐ 29 条**用例级**豁免（逐条理由，机器可核对）
+
+清单：`.run/7AI-round/exemptions.json` ⇒ 由 `.run/vrstaff_check_exemptions.py` 核对
+（每个 `(文件, 用例键)` 必须**真在**本批缺口名单里 ⇒ 防止「凭空豁免」与「键打错」）；
+成因归类由 `.run/vrstaff_classify_exemptions.py` 给出（关键词命中 + 原文摘录）。
+
+<!-- EXEMPT_CATEGORIES:BEGIN -->
+1. **判红通道即被断对象**（2 条）
+   用例断言的正是探针插件的两个钩子，或正是 `conftest._apply_isolation()` 直接写进
+   `settings` 的那个值 ⇒ 任何破坏它们的变异都会让工具**看不见这次红** / 改不动
+   ⇒ 产品侧无分支可破坏。
+2. **断言对象在守卫文件自己里**（11 条）
+   断言的是夹具常量 / 自身 AST / 自身常量表 / 测试脚手架里的探针函数
+   ⇒ 改它 = 变异测试脚手架（本批明令禁止）。
+3. **断言对象不是产品代码算出来的（无可破坏分支）**（5 条）
+   断言的是**目录本身** / 源码里的**注释短语**（6 处，全是注释）/ `git ls-files` 的**索引集合**
+   / **数学上恒等**的差集 / 守卫自己的**扫描根** ⇒ 没有任何产品分支能改变结论。
+4. **canary 验真 / 空表恒绿**（5 条）
+   守卫自己造违规文件证明检测器能红 ⇒ 检测谓词、扫描集、canary 路径**全在测试侧**
+   ⇒ 产品分支管不到。
+5. **单条变异打不红「至少有一处 / 全都要」**（3 条）
+   例如「app/ 内**至少有一处** `with action_scope(`」要打红必须抹掉**跨 2 个文件的 3 处**绑定；
+   「两个标志都要为 False」而两个标志各有**两处**来源 ⇒ 要同时改 4 处（相隔 270 行）
+   ⇒ 注册表单条目只允许一处 (文件, 锚点, 替换) ⇒ 诚实地记为无杠杆。
+6. **唯一判红通道会污染真实生产库**（3 条）
+   用例断言的是「生产库行数不变」⇒ 要它变红只能让写操作真的连到生产库
+   ⇒ 在**主仓**复验就会往 `C:/vrstaff-data/sqlite/conversations.db` 插 1 个会话
+   + 2 条消息（或写 `users` / `documents` 表）⇒ 副本里安全，但交付的条目会被
+   父单点在主仓复验 ⇒ 不硬凑。
+   ⭐ 这是本批**最该被记住的一条**：变异测试的「造不出」有时候不是技术问题，
+   而是**造出来会伤到用户的数据**。
+<!-- EXEMPT_CATEGORIES:END -->
+
+
+
+<!-- EXEMPT_TABLE:BEGIN -->
+**29 条逐条点名**（由 `.run/7AI-round/exemptions.json` **机械生成** ⇒ 报告 ↔ 清单永远对得上）
+
+| # | 测试文件 | 用例 | 成因 | 理由摘要 |
+|---|---|---|---|---|
+| 1 | `tests/test_mutation_failed_cases_guard.py` | `TestCaseProbePlugin::test_plugin_module_is_importable` | 判红通道即被断对象 | 该用例断言的正是探针插件的两个钩子（pytest_runtest_logreport / pytest_sessionfinish）—— 而这两个钩子**恰好就是变异验证工具自身的判红通道** ⇒ 任何删掉/改名它们的变异都会让工具**看不见这次红**（cases=[] ⇒ 判成 STILL_GRE… |
+| 2 | `tests/test_isolation_guard.py` | `test_isolation_guard_redirects_sqlite_to_tmp` | 判红通道即被断对象 | 判红通道即被断对象: 断言的 app.config.settings.SQLITE_PATH 是**测试脚手架**直接写进去的值 —— tests/conftest.py::_apply_isolation() 在 `from app import config` 之后执行 `_config.set… |
+| 3 | `tests/test_mutation_failed_cases_guard.py` | `TestMeasuredParametrizedFailedLine::test_real_line_contains_spaces_in_the_param_id` | 断言对象在守卫文件自己里 | 断言对象是守卫文件**自己**第 78-82 行的字面量常量，断言过程不经过任何产品代码 ⇒ 唯一能改变结论的做法是改夹具本身 = 变异测试脚手架（本批明令禁止）。 |
+| 4 | `tests/test_mutation_failed_cases_guard.py` | `TestMeasuredParametrizedFailedLine::test_real_line_has_no_message_suffix` | 断言对象在守卫文件自己里 | 同上：断言对象是守卫文件内的字面量常量 ⇒ 只能改测试文件 ⇒ 不做。 |
+| 5 | `tests/test_frontend_case_mutation_coverage_guard.py` | `test_detects_one_mutation_claimed_by_two_cases` | 断言对象在守卫文件自己里 | 被断的性质（矩阵规则④：同文件内一条变异被两条用例认领）的**实现整体在守卫文件内**；而用例自己把两条用例的变异名改成同一条 ⇒ 只要清单里该文件有 ≥2 条用例，规则④必然触发 ⇒ 产品侧唯一能改变结果的改法是把该文件用例降到 <2 条（那会让用例在准备场景时抛 IndexError = 崩溃红… |
+| 6 | `tests/test_mutation_shard_guard.py` | `test_unknown_argument_does_not_start_a_full_run` | 断言对象在守卫文件自己里 | 判据是**子串代理**（assert "基线" not in out）。要命中需两处独立改动（未知参数不再报错退出 + 摘掉 --check-anchors 早退），而注册表单条目只有一个锚点；即便两处都改，脚本会真跑整轮基线（≈60 个守卫文件）⇒ 守卫自身 180 秒超时 ⇒ 判成 ERROR … |
+| 7 | `tests/test_mutation_conclusion_guard.py` | `test_no_duplicate_top_level_definitions` | 断言对象在守卫文件自己里 | 该用例解析的是**它自己那个测试文件**（Path(__file__)），断言「同一文件内无同名顶层定义」⇒ 唯一能打破它的变异是在测试文件里加一个同名顶层定义 = 变异测试脚手架本身 ⇒ 产品侧无任何判定分支参与该断言。 |
+| 8 | `tests/graph/test_state_declared_keys_guard.py` | `TestStateUpdateKeys::test_scan_covers_both_agent_and_graph_packages` | 断言对象在守卫文件自己里 | 断言 covered == {"agents","graph"}，扫描集合完全由**测试文件自身**的常量 _SCAN_GLOBS 与「两个包目录里存在 .py 文件」决定 ⇒ 产品侧唯一能改变结果的做法是删空 app/agents 或 app/graph 整个包（那不是行为变异，且会让全仓 imp… |
+| 9 | `tests/actions/test_bypass_guard.py` | `TestGuardCanGoRed::test_canary_is_gone_after_the_test` | 断言对象在守卫文件自己里 | 断言测试自己的 canary 文件事后不存在；该文件由测试创建并在 finally 里删除，测试运行期不执行任何产品代码 ⇒ 产品侧既造不出这个文件、也拦不住删除（要造只能改测试文件 = 变异测试脚手架）。 |
+| 10 | `tests/test_api_db_target_guard.py` | `test_probe_itself_does_not_touch_production` | 断言对象在守卫文件自己里 | 被测对象是 tests/test_isolation_guard.py::_prod_db_path()（测试脚手架里的探针，禁变异）；它唯一的产品侧输入是 backend/.env，而该文件是 **.gitignore 的本机配置** ⇒ 拿它当变异目标会在主仓改掉用户活配置，且主仓 .env 没… |
+| 11 | `tests/test_script_encoding_guard.py` | `test_scan_scope_reaches_the_known_scripts` | 断言对象在守卫文件自己里 | 断言的是 `git ls-files` 的输出集合（**索引**）包含 start.bat / run_tests_safe.ps1；`git ls-files` 读索引，**与任何文件内容无关** ⇒ 单文件内容变异改不动它（要改就得动索引/.git，属变异测试脚手架）。KNOWN_SCRIPTS… |
+| 12 | `tests/test_ddl_single_source_guard.py` | `TestGuardCanGoRed::test_weak_schema_would_be_caught` | 断言对象在守卫文件自己里 | 该用例自带 canary：在测试内**就地**构造弱 schema 字符串并断言其不含 NOT NULL，**全程不触碰任何产品代码** ⇒ 造不出冲着它来的产品变异（改它只能改测试自身的局部字面量 = 变异测试脚手架，纪律禁止）。 |
+| 13 | `tests/test_sqlite_wal_guard.py` | `TestWalRemovesReadWriteBlocking::test_without_wal_a_reader_blocks_the_writer` | 断言对象在守卫文件自己里 | 整条链路不经过任何产品代码: _make_db(tmp_path, wal=False) 用裸 sqlite3.connect 建库, 只有 wal=True 时才 import enable_wal ⇒ 本用例连 enable_wal 都没加载。断言的两件事都是 SQLite 原生语义: 新建库默… |
+| 14 | `tests/graph/test_state_declared_keys_guard.py` | `test_state_module_docstring_mentions_the_silent_drop_rule` | 断言对象不是产品代码算出来的（无可破坏分支） | 断言 "静默丢弃" in inspect.getsource(app.graph.state)，而该短语在 state.py 里共 6 处、**全是注释** ⇒ 注册表机制是「单锚点单次替换、锚点恰好命中 1 次」⇒ 一次只能抹掉 1 处 ⇒ 断言仍成立（要同时删 6 处 = 改 6 行，其中 4 … |
+| 15 | `tests/actions/test_exit_point_guard.py` | `TestGuardIsNotVacuous::test_the_whole_app_tree_was_actually_scanned` | 断言对象不是产品代码算出来的（无可破坏分支） | 断言的是**守卫自己的扫描根**（app/ 下 >20 个 .py、现扫到 144；且 actions/bus.py、retrieval/mcp_client.py、agents/employees.py 在名单里）⇒ 要打红只能删/改名产品文件或改测试里的 APP_DIR ⇒ 非「改产品行为」可办… |
+| 16 | `tests/test_optimization_status_board_guard.py` | `TestBoardMatchesCode::test_every_board_item_is_registered` | 断言对象不是产品代码算出来的（无可破坏分支） | 断言 set(看板解析出的项) − set(BOARD_CHECKS) 为空；而解析器只接受 P[1-9]、BOARD_CHECKS 恰好登记了 P1~P9 ⇒ **差集数学上恒为空**。要打红只能改 BOARD_CHECKS 或改解析器正则，两者都在测试文件本身 ⇒ 无产品侧杠杆。 |
+| 17 | `tests/test_isolation_guard.py` | `test_under_test_path_is_not_production` | 断言对象不是产品代码算出来的（无可破坏分支） | 断言的两边都不是产品代码算出来的: tmp 侧 = conftest 隔离补丁写进 app.config.settings.SQLITE_PATH 的 pytest 临时目录(tmp_path/test.db); prod 侧 = 用例自己读 backend/.env 推导的路径(根优先, 其次 .… |
+| 18 | `tests/test_e2e_path_isolation_guard.py` | `test_e2e_dir_exists` | 断言对象不是产品代码算出来的（无可破坏分支） | 纯仓库布局前置断言: E2E_DIR = Path(__file__).resolve().parents[1] / 'tests_e2e', 断言它是个目录且下面有 .py 文件。断言对象是**目录本身**, 不经过任何产品代码分支 ⇒ 没有可破坏的产品行为; 唯一能让它红的手段是移动/删除 ba… |
+| 19 | `tests/actions/test_bypass_guard.py` | `TestBareSdkImport::test_detector_can_go_red` | canary 验真 / 空表恒绿 | canary 验真：测试自己造 app/actions/_guard_sdk_canary_zz.py 并要求真检测函数抓到它。检测谓词（ast.Import/ImportFrom + module=="mcp"）、扫描集、canary 的路径与内容**全部在测试侧** ⇒ 没有任何产品分支能让 c… |
+| 20 | `tests/actions/test_bypass_guard.py` | `TestBypassRegistryHygiene::test_no_stale_declarations` | canary 验真 / 空表恒绿 | 遍历**测试文件内**的 DECLARED_BYPASSES，而该表当前为空 ⇒ stale 恒为空、该用例恒绿；只有往测试文件里加登记项才能变红。 |
+| 21 | `tests/actions/test_bypass_guard.py` | `TestBypassRegistryHygiene::test_every_exemption_states_a_reason_and_an_expiry` | canary 验真 / 空表恒绿 | 同上：空表 ⇒ 循环体一次都不执行 ⇒ 恒绿 ⇒ 只能改测试文件。 |
+| 22 | `tests/actions/test_bypass_guard.py` | `TestBypassRegistryHygiene::test_no_exemptions_remain` | canary 验真 / 空表恒绿 | 断言 DECLARED_BYPASSES == {}，而该表在测试文件里且已为空 ⇒ 恒绿 ⇒ 只能改测试文件。 |
+| 23 | `tests/actions/test_exit_point_guard.py` | `TestGuardIsNotVacuous::test_scripts_guard_can_go_red` | canary 验真 / 空表恒绿 | canary 验真：脚本自造 backend/scripts/dev/_guard_scripts_canary_zz.py 并要求守卫抓到。检测谓词 TRANSPORT_FNS、豁免标记 `# guardrail: demo-script-bypass`、canary 路径与内容**全在测试侧**… |
+| 24 | `tests/actions/test_exit_point_guard.py` | `TestSingleExitPoint::test_action_context_is_bound_somewhere_in_the_runtime_path` | 单条变异打不红「至少有一处 / 全都要」 | 断言「app/ 内**至少有一处** `with action_scope(`」⇒ 要打红必须抹掉**全部 3 处**绑定（employees.py:482、employees.py:598、memory/org_facts.py:143，分属 2 个文件）⇒ 注册表单条目只允许一处 (文件, 锚点… |
+| 25 | `tests/test_health_semantics_guard.py` | `TestStartScriptReadiness::test_degraded_is_warned_not_silent` | 单条变异打不红「至少有一处 / 全都要」 | 断言是「start.sh 里**至少有一处** `503`」+「**至少有一处** `依赖降级`」⇒ 实测这两个子串在 start.sh 里分别出现 **7 次 / 9 次** ⇒ 单锚点变异最多删掉其中一处 ⇒ 子串仍在 ⇒ 断言恒真。要打红只能整体删掉 start.sh 约 600 行 ⇒ 那是… |
+| 26 | `tests/test_no_external_calls_in_tests_guard.py` | `test_permissions_test_must_stop_at_the_retrieval_seam` | 单条变异打不红「至少有一处 / 全都要」 | 单条变异打不红『至少有一处』: 该用例的静态判据是 feats['uses_sentinel'] 与 feats['raises_sentinel'] **两个标志都要为 False** 才红, 而这两个标志在 tests/test_permissions_semantics.py 里各有**两处*… |
+| 27 | `tests/test_isolation_guard.py` | `test_writing_message_does_not_touch_prod_db` | 唯一判红通道会污染真实生产库 | 唯一判红通道 = 让写操作真的落到生产库: 该用例两条断言都是『生产库 messages/conversations 行数不变』, 而健康运行时写操作被 conftest 的隔离补丁完全挡在临时库之外 ⇒ 生产库计数前后必然相等(两边都是 -1 或同一个数)。⇒ 要它变红只能让 ensure_con… |
+| 28 | `tests/test_isolation_guard.py` | `test_users_table_also_isolated` | 唯一判红通道会污染真实生产库 | 唯一判红通道 = 往生产库写 users 行: 用例断言 `_count_rows(prod, 'users') == before`, 而 admin._conn() 连的是 config.settings.SQLITE_PATH(隔离期 = 临时库) ⇒ 生产库计数必然不变。⇒ 要它变红只能让 … |
+| 29 | `tests/test_isolation_guard.py` | `test_documents_table_also_isolated` | 唯一判红通道会污染真实生产库 | 唯一判红通道 = 往生产库写 documents 行(2026-09-28 那次整表清空生产库的事故同族): ingest._ensure_documents_table() → _get_db() → conversation.get_db() ⇒ 连的是隔离后的临时库, 生产库计数必然不变。⇒ … |
+
+（完整理由见 `.run/7AI-round/exemptions.json`；合计 **29** 条）
+<!-- EXEMPT_TABLE:END -->
+
+（完整理由见 `.run/7AI-round/exemptions.json`；合计 **29** 条）
+
+⚠️ 豁免**不等于**「这条性质没人证明」⇒ 它等于「**在单条变异的粒度下**造不出来」
+⇒ 报告里必须**点名**，不能只报一个总数。
+
+#### 39.8 CI「守卫有效性」job：分片 3 → 6，上限由**仓库内工具**算
+
+- **为什么必须分片**：平台单 job 的 `timeout-minutes` **上限 360 分钟**（GitHub Actions 语义）
+  ⇒ 注册表 699 条后整轮按模型口径**装不下** ⇒ 分片不是「优化」，是唯一的出路。
+
+<!-- SEC39_8:BEGIN -->
+- **为什么是 6 片**：分片数**跟着注册表规模走**，不拍脑袋
+  ⇒ 699 条 / 6 片 ⇒ 每片 **116~117** 条、**66~74** 个用例文件
+  ⇒ 实测每片 **116~117** 条
+  ⇒ 整轮按模型口径需要 **1295 分钟** ⇒ 装不下平台的 **360 分钟** ⇒ 分片不是「优化」，是唯一的出路
+  ⇒ 最慢那片（模型口径）需要 **380 分钟**
+  ⇒ ⚠️⚠️ **380 > 平台单 job 的硬上限 360** ⇒ 直接把 381 写进 ci.yml 会被**平台拒绝整个 workflow**
+    （这不是「跑超时」，是「**根本跑不起来**」⇒ 门禁连启动的机会都没有）
+    ⇒ ⇒ 上限必须取 **min(need + 1, 360) = 360**
+  ⇒ ⭐ 「截断」**不等于**「够用」：真正够不够由**实测口径**回答 ——
+    **实测口径**最慢那片只要 **231 分钟** ⇒ 装得下
+    ⇒ 即「只有**模型**口径撞线、而**实测**装得下」⇒ 截断 + **如实记录**（不装作没事）
+<!-- SEC39_8:END -->
+
+- ⚠️⚠️ **本提交的范围（2026-10-26 交接时确定）：只含「报告类产物」**
+  ⇒ 入库的只有：本节所在的**交付报告**、**CHANGELOG 的 7-AI 条目**、**AGENTS §49**
+  ⇒ **未入库**（仍留在工作区，待下一轮补齐）：**`ci.yml` 的预算回填**、
+    **`backend/tests/data/backend_case_coverage.json` 矩阵**、
+    **`backend/tests/data/ci_budget_measurements.json` 实测记录**、
+    **`7X-mutation-case-map.snapshot.json` 实测快照**
+  ⇒ ⇒ 读者在**仓库里**看到的：矩阵仍是**占位版**（`_exempt: []`）、
+    ci.yml 仍是**过渡态**（模型口径、`timeout-minutes: 196`）、快照仍是 **342 条 @ af1c67c**
+  ⇒ ⇒ 本节（及 §39.10 / §39.11 / §39.12）描述的是**这一轮的实测**；
+    让「声明 ↔ 实测同源」真正成立的矩阵与快照**随下一轮一起入库**
+  ⇒ ⭐ 记这条是因为它本身就是 §46 那条纪律的一个实例：
+    **「文档声称的状态」与「仓库里的状态」不一致时，必须写明哪一个是真的** ——
+    否则读者按文档去核对仓库，会以为仓库坏了。
+
+- ⭐ **上限不是手抄的**：`ci_timeout_budget.py shard_requirements` 算出来
+  ⇒ 文档与配置**同源** ⇒ 不会漂
+- ⭐ **两处片数交叉核对**：`@budget shards` 与 `strategy.matrix.shard` 列表
+  ⇒ `ci_timeout_budget.py check` 会核对 ⇒ **少一片 = 漏条目，多一片 = 白烧配额**
+- **过渡态**：**移除** `@budget shard_seconds`（上一轮每片的实测秒数不再描述当前注册表
+  ⇒ 拿旧测量冒充现状 = 谎报 ⇒ 按仓库自己的规矩宁可让上限**回落模型**）
+  ⇒ 实跑回来后由 `ci_timeout_budget.py backfill` 按 `max(模型, 实测)` 回填。
+- ⚠️ **分片不省总机时**：6 片 = 6 份机器时间 ⇒ 月度配额那笔账**不变**
+  ⇒ 真正的杠杆是**降跑频次**或买分钟，不是分片。
+
+#### 39.9 ⭐⭐ 四个「一直是绿的」守卫：三个是**夹具耦合**，第四个是**断言不判红因**（整轮实跑才抓到）
+
+- 改片数不是改一行 YAML 就完事 —— 它**立刻**抓出两个**长期为绿**的守卫：
+
+| 守卫 | 病灶 | 为什么 3 片时代看不出来 |
+|---|---|---|
+| `test_ci_timeout_budget_guard.py` | `_set_matrix_shards` 原本是**注入**第二个 `strategy:` 块而不删原来的 ⇒ 变体里出现**两个** `shard:` 行 ⇒ 预算工具做**文本扫描**时读到的是**第一个** ⇒ 报「matrix.shard 有 6 项，但预算块写 shards=3」 | 真 ci.yml 恰好也是 **3** 项 ⇒ 两个来源**恰好**同值 ⇒ 混搭看不出来 |
+| `test_ci_timeout_budget_backfill_guard.py` | `SHARDS = 3` **写死** ⇒ 夹具造 3 片的成本制品 ⇒ 与真 ci.yml 的 6 片**混搭** ⇒ 报「shard_seconds 写了 3 个值，但 shards=6」 | 同上 |
+
+- ⭐⭐ **第三个是同一形状的「第三个实例」** —— 本批**提交前**主动扫描「夹具里还有没有别的
+  写死 / 错配的规模参数」时抓到的（也在 `test_ci_timeout_budget_guard.py` 里）：
+  - 病灶：`_with_shard_mode` 造 3 片变体时**只改** `shards` 与 `matrix`，
+    **不碰** `@budget shard_seconds`（那是**每片一个值**的序列）
+    ⇒ 3 片变体**继承**真 ci.yml 的 6 个实测值
+    ⇒ `check()` 会**先**报「shard_seconds 写了 6 个值，但 shards=3」
+    ⇒ 变体**因别的原因红** ⇒ 守「上限不足 ⇒ 必须红」的那条**假绿**
+      （红的原因不是它要守的性质），守「上限足够 ⇒ 必须绿」的那条**直接红** ⇒ 整轮 g1 挂掉。
+  - 为什么 3 片时代看不出来：`backfill` 在 3 片时代写回 **3** 个值 ⇒ 3 片变体继承 3 个
+    ⇒ **恰好**匹配 ⇒ 同款病。
+  - ⭐ 修法：变体的 `shard_seconds` **个数必须与片数对齐**（多则截断、少则补齐），
+    且**期望侧与变体侧取同一份**（否则「变体继承了实测、期望只按模型算」⇒ 期望与现实脱节）。
+  - ⭐⭐ **验证方式（两级）**：不是「现在全绿」，而是**反向自检** —— 模拟修复前的夹具行为
+    ⇒ 必须复现「shard_seconds 写了 6 个值，但 shards=3」⇒ 复现不出来就说明修复没修对。
+    （⚠️ 反向自检的源**必须自带**那个字段：用真 ci.yml（当时没有 `shard_seconds`）⇒ 病当然复现不了。）
+  - ⭐⭐⭐ **再加一级 pytest 级的「撤回即红」**（`vrstaff_verify_fixture_fix_3_7ai.py`）：
+    第三处修复**只在 ci.yml 里有 `shard_seconds` 时才起作用** ⇒ 此刻它是 **no-op**
+    ⇒ 验证必须**自带夹具**：临时给 ci.yml 插一行 6 个值 ⇒ 撤回修复 ⇒ 跑 pytest
+    ⇒ 必须红的**正是**那两条守「变体不能因别的原因红」的用例
+    （`test_shard_mode_requires_the_slowest_shard` / `test_shard_mode_green_when_enough`）
+    ⇒ 验完 ci.yml 与守卫文件**逐字还原**（写后字节比对断言）。
+    ⇒ ⭐ 「**红的正好是那两条**」才算证据 —— 随便红一下不算。
+
+- ⭐⭐ **教训（比这三条 bug 本身更值钱）**：
+  **「一直是绿的测试」不构成「它测的东西没问题」的证据** ——
+  它的绿灯可能只是「**恰好**没踩到那个跨文件耦合」。
+  ⇒ 这与 7-AH 的夹具耦合教训同源，但**触发条件不同**：
+  7-AH 是「夹具读**真清单**」；本批是「夹具的**两个来源**（自建预算块 / 真 ci.yml 的 matrix）**恰好同值**」。
+  ⇒ **纪律**：守卫夹具里凡是「会随仓库状态变的数」（分片数 / 条数 / 文件数）一律**现读现用**；
+    且夹具的多个来源必须**同源**，不许一个自建一个读真文件。
+  ⇒ **配套 ①**：改仓库的**规模参数**时，**必须全量跑一遍测试** —— 规模参数一变，夹具的「恰好同值」就没了。
+  ⇒ **配套 ② ⭐（第三条就是这么抓到的）**：改完规模参数后，**别只跑测试** ——
+    **主动扫一遍「同类形状」**：别的夹具里有没有**写死**、或**继承了一个会变长的序列**
+    的规模参数？「同款病」不会自己浮出来，只会**被主动找到**。
+  ⇒ **配套 ③**：验证修复要**反向自检**（复现原症状），不是「现在全绿」。
+- 修法：预算守卫改成**替换**已有的 `shard:` 行（而不是再注入一个块）；
+  backfill 守卫改成片数、每片基线/变异秒**都按当前片数生成**（3 片时与历史值完全一致 ⇒ 不改变原有断言的语义）；
+  第三处改成变体的 `shard_seconds` **按片数对齐** + 期望侧与变体侧**同源**。
+
+- ⭐⭐⭐ **第四个是另一个维度 —— 而且只有「整轮真跑」才抓得到**：
+  病根**不是**夹具耦合，而是**断言只判「红没红」、不判「红的原因」**：
+
+  - 守卫：`test_ci_timeout_budget_guard.py::test_measured_shard_seconds_count_must_match_shards`
+    （守的是「实测分片基线的**条数**与片数不符 ⇒ 必须报错」）
+  - 它的断言是 `assert rc == 1` ⇒ 而**变体本来就会**因**别的原因**红：
+    变体的 `timeout` 取**真 ci.yml** 的值，而变体的 need 是按 **3 片**算的
+    ⇒ 实测 need = **329 分钟** > timeout = **196 分钟** ⇒ 「上限不够」而红
+  - ⇒ 就算把「条数不符不再报错」那个判据**整个撤掉**，它**照样红**
+    ⇒ 断言照样通过 ⇒ **那个性质根本没被守住**，而**没有任何东西会红**
+    ⇒ ⭐ 整轮 699 条实跑里**唯一一条** `verdict=green`（= **无效变异**）就是它
+  - ⭐ **修法**：断言**红的原因** —— check 的输出里**必须**出现
+    「shard_seconds 写了 2 个值，但 shards=3」那条问题
+    ⇒ 判据被撤 ⇒ 输出里没有那串 ⇒ 断言失败 ⇒ 守卫**红** ⇒ 变异被检出
+  - ⭐⭐ **通用形状：「红」≠「坏掉了它该坏的那条性质」** ⇒ **判红通道必须唯一**。
+    ⭐ 而**机械判据**是：每条变异必须打红它**声明的那条**目标用例
+    （不是「打红某些用例」）⇒ 由矩阵生成的「声明 ↔ 实测交叉核对」执行
+    ⇒ 本批 357 条里 **356 条立刻成立、1 条不成立** ⇒ 名单精确到一条。
+  - ⭐ 连带一条**工具级**教训：本批那个「撤回修复 ⇒ 必须变红」的证明脚本，
+    它的**撤回串**因被测文件后来被改过而**语法不合法**
+    ⇒ 撤回后 pytest **收集阶段**就 IndentationError ⇒ 那是**环境红**、不是**判据红**
+    ⇒ 脚本正确判「不成立」⇒ 但**什么也没证明**。
+    ⇒ 纪律：撤回后必须**语法合法**；且红的必须是**断言**（不是收集错误）。
+    ⇒ 修法：让被撤的分支**恒不成立**（`if False and cond:`），而不是按行块替换。
+<!-- FIXTURE_PROOF:BEGIN -->
+**修复有效性的实测证据**：
+
+第一、二处（`vrstaff_verify_fixture_fixes_7ai.py`）：
+
+```
+① 撤回「替换 shard 行」的修复 ⇒ 预算守卫 rc=1 ⇒ 红 ✅（修复有效·断言失败（真症状））
+② 撤回「片数现读现用」的修复 ⇒ backfill 守卫 rc=1 ⇒ 红 ✅（修复有效·断言失败（真症状））
+③ 复原后：预算守卫 rc=0（应 0）/ backfill 守卫 rc=0（应 0）
+```
+
+第三处（`vrstaff_verify_fixture_fix_3_7ai.py`）——
+⭐ 它**自带夹具**：第三处修复只在 ci.yml 里有 `shard_seconds` 时才起作用
+⇒ 验证时临时给 ci.yml 插一行 6 个值，验完**逐字还原**；
+⇒ 撤回后红的**正是**那两条守「变体不能因别的原因红」的用例：
+
+```
+③ 撤回「shard_seconds 对齐到片数」的修复 ⇒ rc=1 | 红的就是那两条: test_shard_mode_requires_the_slowest_shard, test_shard_mode_green_when_enough | FAILURES段=True | 收集错误=False
+④ 复原后：预算守卫 rc=0（应 0）
+```
+
+⇒ ⭐ 修夹具最危险的一种失败是「**改绿了但没修好**」（你把夹具改到不报错了，可它原来报的那个错其实还在）⇒ 唯一能区分的办法是**把修复撤回 ⇒ 必须看到它重新红**
+⇒ 证据: `.run/7AI-round/fixture_fix_proof.txt` / `fixture_fix_proof_3.txt`
+<!-- FIXTURE_PROOF:END -->
+
+#### 39.10 ⭐⭐ 整轮实跑：699 条全部「冲着它来」且**实测打红**（6 片串行）
+
+- 跑法：**隔离副本**（`.wts`，git worktree + 副本内 `.env` + `node_modules` junction）
+  ⇒ 与用户正在跑的后端（18000 端口）完全隔离；副本 5 条路径全部落在副本内
+  ⇒ 生产库 `C:/vrstaff-data/sqlite/conversations.db` **不参与**任何写入。
+- 分片：**6 片**串行（分片会改写**同一批**产品文件 ⇒ 必须串行，不能并行）
+- 每片一个独立后台任务（单任务 1 小时上限 ⇒ 一片一任务）
+- ⚠️ **逐条点名**：每条变异都记录它**实测打红了哪几条用例**（`cases`）
+  ⇒ 「0 条仍绿 / 0 条改坏 / 0 条跳过」与「**哪条打红了什么**」是两回事，前者可由闸门判，后者要人看
+
+<!-- SEC39_10:BEGIN -->
+**实测结果（6 片串行，全部在 `.wts` 隔离副本上跑）**
+
+| 片 | 条目 | 实测条目 | 实测秒 | 基线秒 | 打红用例次数 | red |
+|---|---|---|---|---|---|---|
+| 片 1/6 | 117 | 117 | 1291.1 | 388.2 | 232 | 117 |
+| 片 2/6 | 117 | 117 | 1183.6 | 376.2 | 236 | 117 |
+| 片 3/6 | 117 | 117 | 1297.6 | 427.1 | 195 | 117 |
+| 片 4/6 | 116 | 116 | 1176.1 | 407.4 | 217 | 116 |
+| 片 5/6 | 116 | 116 | 1304.6 | 347.1 | 261 | 116 |
+| 片 6/6 | 116 | 116 | 1149.0 | 357.7 | 206 | 116 |
+| **合计** | **699** | | **7402.0** | **2303.7** | **1347** | **699** |
+
+- ⭐ **判定汇总（逐条点名，不是「整轮大概全红」）**：
+  - `verdict=red`：**699** 条
+  - `verdict=green`（仍绿）：**0** 条
+  - 其它判定（改坏 / 报错）：**0** 条
+  - **没跑起来**（not_ran）：**0** 条
+  - red 但**没点到任何用例**：**2** 条（⇒ 抽取失明 ⇒ 门禁必须知道）
+    - ⚠️ 点名：片 1/6 · 用例抽取守卫（插件不记 nodeid ⇒ 名单永远是空的）；片 6/6 · 用例抽取守卫（插件永远写空名单 ⇒ pytest 侧一条用例都点不出名） ⇒ 这类条目**自指**（它断的正是抽取器/点名机制本身 ⇒ 必然点不到用例） ⇒ 它证明的是**元性质**（「抽取器坏了会被抓到」），不是某条具体用例
+- ⭐ 打红用例**去重后**共 **867** 条（实测累计点名 1347 次）⇒ 这就是「哪些用例的性质被证明过」的**事实**。
+- ⭐ 整轮实测 **基线 2303.7s + 变异 7418.2s = 9721.9s**。
+<!-- SEC39_10:END -->
+
+#### 39.11 新守卫「后端用例级覆盖矩阵」：**声明与实测同源**
+
+- `backend/tests/data/backend_case_coverage.json` **不是人写的声明**，而是由**实测**生成：
+  输入 = ① 整轮实跑的快照（哪条变异打红了哪几条用例）② worker 交的 manifest（意图）
+  ③ 用例级豁免清单；输出 = 矩阵 + `_exempt`。
+- ⇒ **谎报/过期一律红**（守卫 R6 与快照交叉核对）
+- ⇒ 守卫 R5 的完整性判据是**三选一**：
+  ① 矩阵里有专属变异 ② 在 `_exempt` 里带理由 ③ 被**实测**证明过
+  ⇒ 既能抓「新增没人证明的用例」，又不要求给已被证明的旧用例补专属变异。
+- ⭐ **本批自己的新守卫也在受管范围内**（`--extra`）：7-AF 的缺口名单是**那时**的快照
+  ⇒ 本批新建的文件不在里面 ⇒ 必须显式并进来，否则它的 11 条用例**不受完整性约束**。
+  ⇒ 这正是「登记表一变，所有派生数字同时过期」的又一个实例。
+- ⚠️ **本节的矩阵文件不在本提交内**（仍留工作区未入库）⇒ 见 §39.8 的「本提交的范围」说明。
+
+#### 39.12 快照重生：实测制品必须**跟着注册表**走
+
+- `deliverables/engineering-assurance/7X-mutation-case-map.snapshot.json`
+  上一轮是 **342 条 @ af1c67c** ⇒ 注册表长到 699 条后它**静默过期**
+  ⇒ 新守卫的 R6（实测背书）会拿旧快照核对新声明 ⇒ 全红。
+- 本轮由**整轮的成本制品**（6 份 `timings_shard*.json` 的 `measured[].cases`）派生
+  ⇒ **声明与实测同源**，且**出处**写着跑轮的那个 commit（`2493cd0`）。
+- ⚠️ 快照生成脚本此前是**一次性**的（不在仓库里）⇒ 与 7-AE 修的「基线靠临时脚本回填」同病
+  ⇒ 本轮至少保证了「可由已入库的成本制品复现」。
+- ⚠️ **本节的快照文件不在本提交内**（仍留工作区未入库）⇒ 见 §39.8 的「本提交的范围」说明。
+
+#### 39.13 ⭐ 最终**提交态**的全量后端测试（g1）：「全量通过」这句话的证据
+
+- ⭐ 纪律（7-AF 实测踩到并确立）：「全量通过」这句话**必须有同一提交态的证据**
+  ⇒ g1 必须在**最后一个提交之后**跑；第一次 g1 可能**红** ⇒ 修完**必须复跑** ⇒ 复跑才是证据。
+- ⚠️ 跑 g1 会**抢 CPU** ⇒ 必须与「变异整轮」**错开**（否则实测秒数被污染）
+  ⇒ 本批的 g1 排在**整轮 6 片跑完之后**、commit C 之后。
+- ⚠️ 口径与 7-AF 一致：`tests/` 全量，忽略 `learn_l1..l5` 与 `evaluation`。
+- ⚠️ **墙钟不可跨轮直接比**（机器会变快）⇒ 只报**同条目 Δ**。
+
+<!-- G1_RESULT:BEGIN -->
+<!-- G1_RESULT:END -->
+
+#### 39.14 结论、局限与**明确没做**的事
+
+**结论**
+
+1. ⭐ **「守卫红过」≠「这条用例断言的性质被证明过」** ——
+   后端 2891 条用例里只有 **297** 条（10.3%）被任何变异点名过；
+   本批把**守卫类**的 **386** 条缺口补到 **357 条有专属变异 + 29 条逐条写明为什么造不出来**，
+   **未交代 0**。注册表 342 → **699**。
+2. ⭐ **文件级豁免是「线索」不是「结论」**：逐案复核推翻了 `ALREADY_JUSTIFIED` 里 **5 个**文件
+   （63 条里 50 条其实造得出来）⇒ 豁免必须落到**用例级**、**逐条写理由**、
+   并由脚本**双向核对**（键必须在缺口名单里）。
+3. ⭐ **规模参数一改，长期为绿的守卫会当场露馅** —— 本批改分片数就抓到两个
+   （详见 §39.9）⇒ **「一直是绿的测试」不构成「它测的东西没问题」的证据**。
+4. ⭐ **变异测试的「造不出」，有时是「造出来会伤到用户的数据」** ——
+   3 条用例的唯一判红通道会往**真实生产库**写数据 ⇒ 诚实地豁免比硬凑好。
+
+**局限（点名，不藏）**
+
+- ⚠️ **2 条变异的「红」是**上游 fail-fast 的连带红**（worker 自报，父单点**按实测证据复核**）：
+  - w7：`test_employee_intent_is_declared_for_every_employee` ——
+    变异「员工注册表少一条岗位意图」会让该模块**在收集/导入期就炸**
+    ⇒ **同文件 11 条用例一起红**（实测红集合 = 11 条）⇒ 目标用例确实红了，
+    但它的红是**连带**的，不是它自己的断言被破坏；
+  - w7：`test_direct_route_targets_are_registered_nodes` —— 同款（白名单少一个节点 ⇒ 上游先炸），
+    实测红集合 = **10 条**。
+  ⇒ 这 2 条**仍然是有效杠杆**（变异确实打红了目标用例），但「证明的是哪条性质」
+    比另外 355 条**弱一档** ⇒ 报告点名，不当头条。
+- ⭐ **父单点复核修正了 worker 的一处自评（过严）**：
+  w10 报的 `test_business_node_names_are_not_repeated_in_literals`
+  「红的理由与用例名不完全对齐」—— 按**实测红集合**看，它**只红了目标用例本身（1 条）**
+  ⇒ 是**精准命中**，不是 fail-fast 连带 ⇒ **不弱一档**。
+  ⇒ 这正是「worker 如实披露 + 父单点按证据复核」这一对配合的价值：
+  **披露不能直接照抄，也不能直接否掉** ⇒ 要看实测红集合。
+- ⚠️ **w8 报告了 3 条结构性连带打红**（`test_switches_journal_mode` 与
+  `test_with_wal_the_same_write_succeeds` 的断言互含 ⇒ 任何打红其一的 WAL 变异必然同时打红另一条）
+  ⇒ 这类「连带」是**诚实的**（不是造假），已在注册表注释里逐条写明。
+- ⚠️ **本批只补了守卫类**：其余 **2564** 条缺口（非守卫类用例）**没动**
+  ⇒ 「后端用例级覆盖」这件事**只完成了一半**，且是**风险更低的一半**
+  （守卫类用例的断言对象往往是产品分支 ⇒ 杠杆清晰）。
+- ⚠️ **快照生成脚本仍未进仓库**（本轮由已入库的成本制品派生 ⇒ 可复现，但入口不在仓库）
+  ⇒ 与 7-AE 修的「基线靠临时脚本回填」同病 ⇒ **下一批应把它写进 `backend/scripts/dev/`**。
+- ⚠️ **阶段二（把快照变成配置）仍建议先不做** —— §33.3 的 5 条前提一条没少，本批没动它。
