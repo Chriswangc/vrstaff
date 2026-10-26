@@ -16,11 +16,17 @@
      而 ActionBus 的幂等键只覆盖"同一 task_id 内的同一动作", **救不了跨
      任务的重复**。两层防重是必须的。
 
-  2. 为什么 dedup_key 在任务**完成后释放**?
-     → 否则"每周一入职同步"这类**周期性**意图在第二轮就被永久去重掉 ——
+  2. ⭐ dedup_key 在任务完成后**刻意不清除** (2026-10-25 文档对齐: 此前这里
+     写的是"完成后释放", 与实现不符 —— release() 只改 queue_status,
+     从不清 dedup_key):
+     → 至少一次语义下, webhook 的重试可能在任务**完成之后**才到达。
+       若那时清了 key, 迟到的重试会建出**第二个任务**并把动作再执行一遍
+       —— 而 ActionBus 的幂等键不跨任务, 救不了它。永久保留 key,
+       迟到重试只会命中 dedup 返回同一个任务, 无副作用。
+     → 代价由调用方承担: **周期性**意图必须自带**周期标识**
+       (如 schedule:weekly:2026W01, 巡检自带的 due:{task_id}:{due_at}
+       同理) 进 key —— key 永不清除, 静态 key 的第二轮会被去重掉,
        表现是第一个周期正常、之后再也不产生任何任务, 且没有任何报错。
-       周期性任务必须自己带**周期标识**(如 schedule:weekly:2026W01)进 key,
-       而不是指望框架记得"上一轮结束了"。
 
   3. 为什么 worker **串行**消费(一次一个)?
      → 计划 §4 明确"用一次一个任务串行消费, 宁可慢不要竞态"。SQLite 是单写者,
@@ -74,7 +80,7 @@ QUEUE_INDEXES = (
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_queue_dedup ON task_queue(dedup_key)",
 )
 
-# 任务被终态后释放的 dedup_key 前缀(见设计思路 2)
+# 任务终态后 dedup_key 刻意**保留**(at-least-once 迟到重试防重, 见设计思路 2)
 QUEUE_COLS = "task_id, dedup_key, payload_hash, queue_status, outcome, claimed_at, enqueued_at"
 
 
@@ -192,6 +198,46 @@ def enqueue(
             (task_id, dedup_key, phash, _now()),
         )
         conn.commit()
+    except sqlite3.IntegrityError:
+        # ⭐ SELECT-then-INSERT 的并发窗口 (2026-10-25 补): 两个并发投递
+        #   同时通过了上面的 SELECT, 后 INSERT 者撞 dedup_key 唯一索引。
+        #   此前这里把裸 IntegrityError 抛给调用方 = HTTP 500, 而"至少一次"
+        #   语义的 webhook 重试恰恰就会并发到达 —— 竞态是常态不是异常。
+        #   处置与 scan_due 同款: 竞态失败 = dedup 信号, 不是错误。
+        #   ⚠️ 输家已经 create_task 了一行孤儿任务 —— 它代表的事件已被
+        #     赢家的任务承接, 留着就是一个永远 PENDING 的幽灵;
+        #     PENDING→CANCELLED 是合法迁移 (state_machine), 取消它并在
+        #     事件里写明原因, 审计可查。
+        conn.rollback()
+        winner_row = conn.execute(
+            f"SELECT {QUEUE_COLS} FROM task_queue WHERE dedup_key = ?", (dedup_key,)  # noqa: S608
+        ).fetchone()
+        winner = _row_to_dict(winner_row) if winner_row is not None else None
+        if winner is not None and winner["payload_hash"] != phash:
+            repo.compare_and_set_status(
+                task_id,
+                from_status=TaskStatus.PENDING.value,
+                to_status=TaskStatus.CANCELLED.value,
+                actor="queue",
+                reason=f"并发同 dedup_key={dedup_key!r} 投递且载荷不同, 本任务取消",
+            )
+            raise QueueConflict(
+                f"dedup_key={dedup_key!r} 已存在但载荷不同 (并发窗口)。"
+                "同 key 不同载荷说明上游把 event_id 复用了, 或配置写错"
+            ) from None
+        repo.compare_and_set_status(
+            task_id,
+            from_status=TaskStatus.PENDING.value,
+            to_status=TaskStatus.CANCELLED.value,
+            actor="queue",
+            reason=f"并发同 dedup_key={dedup_key!r} 投递, 事件已由 "
+                   f"{(winner or {}).get('task_id', '?')} 承接, 本任务取消",
+        )
+        return EnqueueResult(
+            task_id=(winner or {}).get("task_id", task_id),
+            dedup_key=dedup_key,
+            deduped=True,
+        )
     finally:
         conn.close()
     return EnqueueResult(task_id=task_id, dedup_key=dedup_key or "", deduped=False)
@@ -255,10 +301,15 @@ def claim_next() -> dict | None:
 
 
 def release(task_id: str, *, outcome: str = "done") -> None:
-    """结束一个任务在队列里的生命周期。
+    """结束一个任务在队列里的生命周期 (queue_status → DONE)。
 
-    ⚠️ 任务进终态时**必须**调它(正常完成走 done, 崩溃走 crashed), 否则
-    dedup_key 永远不释放, 同一 event_id 的后续投递会被永久去重。
+    ⚠️ 任务进终态时**必须**调它: 不调的话队列条目永远停在 CLAIMED/QUEUED,
+    `list_queued` 与认领视图会一直看到它。
+    ⚠️⭐ dedup_key 在这里**刻意不清除** (2026-10-25 文档对齐: 此前 docstring
+      声称"释放 dedup_key", 实现从未清过)。持久保留是**正确**语义 ——
+      至少一次投递的迟到重试在任务完成后到达时, 只会 dedup 命中同一个
+      任务, 不会建出第二个任务把副作用再执行一遍 (ActionBus 幂等不跨任务)。
+      代价: 周期性意图的 key 必须自带周期标识, 见模块头设计思路 2。
     崩溃的处理刻意**不**放回 QUEUED: 重新处理一个可能已经发过动作的任务
     正是 Q4 要防的重复执行, 要重来必须由人显式决策。
     """

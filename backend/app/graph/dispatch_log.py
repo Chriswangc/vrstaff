@@ -59,6 +59,36 @@ def current_hop(state: AgentState) -> int:
     return pass_count(state) + 1
 
 
+def latest_produce_hop(state: AgentState) -> int:
+    """**最近一批产出**属于第几轮 (没有产出记录时返回 0)。
+
+    ⭐⭐ 为什么"本跳产出优先"不能用 current_hop 判 (2026-10-25 实测 off-by-one):
+
+      pass_count 数的是 escalation 记录, 而 safety 节点在返回时
+      **无条件**追加一条本跳的 escalation 记录 (escalate=False 也记)。
+      于是"刚跑完的那一轮"在两个调用点上的 current_hop 不一样:
+
+        · safety 调 select_primary_for_state 时: escalation 还没追加
+          → current_hop == 产出记录的 hop (匹配 ✓)
+        · fusion (answer_fusion 在 safety 之后) 调它时: escalation
+          **已经追加** → current_hop == 产出 hop + 1 (永远匹配不上 ✗)
+
+      后果: fusion 里"本跳产出优先"恒失效, 悄悄退回静态 fusion_priority ——
+      回环第二跳的新答案被降成"补充要点", 与"第二跳产出优先"的人工决策
+      (2026-10-21, D5/E2) 相反。单测夹具若不复现"safety 先追加"的真实
+      时序, 这类缺陷全绿通过。
+
+      ⇒ "本跳产出"的正确判据是**产出记录自身的最大 hop** ——
+        它与调用点在 safety 之前还是之后无关, 两个调用点语义一致。
+    """
+    hops = [
+        e.get("hop")
+        for e in entries(state)
+        if e.get("type") == ENTRY_PRODUCE and isinstance(e.get("hop"), int)
+    ]
+    return max(hops) if hops else 0
+
+
 def used_agents(state: AgentState) -> list[str]:
     """已经**承接过问题**的节点 (节点名)。
 

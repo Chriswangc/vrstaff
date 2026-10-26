@@ -36,7 +36,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from app.agents.base import BaseAgent
 from app.domain.loader import get_profile
-from app.graph.dispatch_log import current_hop
+from app.graph.dispatch_log import current_hop, latest_produce_hop
 from app.graph.dispatch_log import entries as dispatch_entries
 from app.graph.state import AgentState
 
@@ -165,7 +165,12 @@ def select_primary_for_state(state: AgentState) -> tuple[str, str]:
       静态优先级仍然管"多个 agent 在同一轮里都产出了"的那种情形。
     """
     outputs = state.get("agent_outputs") or {}
-    hop = current_hop(state)
+    # ⭐⭐ 判据必须是"最近一批产出的 hop"(latest_produce_hop), 不能用 current_hop:
+    #   fusion 在 safety 之后执行, 而 safety 返回前已把本跳的 escalation 记录
+    #   追加进 dispatch_log → 此刻 current_hop 已 +1, 与产出记录的 hop 永远
+    #   错开一位 → "本跳产出优先"恒失效, 悄悄退回静态优先级。
+    #   详见 dispatch_log.latest_produce_hop 的 docstring。
+    hop = latest_produce_hop(state)
     # 本跳的产出记录(可能多个, 取**最后一个** —— 后写赢)
     hop_keys = [
         e.get("output_key")

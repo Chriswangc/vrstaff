@@ -746,6 +746,37 @@ async def _resolve_permitted_doc_ids(user: UserContext) -> list[str]:
         return await asyncio.to_thread(_public_only_docs)
 
 
+def _fail_task_record(task_id: str, err: str, actor: str) -> None:
+    """任务身份的对话失败 → 与 runner 同款落账 (CAS EXECUTING→FAILED)。
+
+    ⭐ 为什么要存在 (2026-10-25): _stream_response 带 task_id 进图时
+      state.status="EXECUTING", 但图内异常(如工具循环超限 RuntimeError)
+      此前只发一条 error SSE —— runner 路径会 CAS FAILED
+      (runner._run_one 的图执行失败分支), 这里却什么都不做,
+      任务在 DB 里**永远停在 EXECUTING**, 界面上是一个不会再动的"执行中"。
+
+    ⚠️ CAS(EXECUTING→FAILED) 对非执行中的任务是 no-op (返回 False):
+      对着一个排队中/已完成的任务闲聊失败, 不会误伤它的状态。
+    ⚠️ 落账自身的异常只记日志 —— 它绝不能顶掉真正引发失败的原始异常。
+    """
+    try:
+        from app.tasks import queue as _task_queue
+        from app.tasks import repo as task_repo
+
+        if task_repo.compare_and_set_status(
+            task_id,
+            from_status="EXECUTING",
+            to_status="FAILED",
+            actor=actor,
+            reason=f"图执行失败(对话路径): {err}",
+        ):
+            task_repo.set_result(task_id, {"error": err}, finished=True)
+            _task_queue.release(task_id, outcome="crashed")
+    except Exception:  # noqa: BLE001 - 落账失败不掩盖原始异常
+        logging.getLogger(__name__).warning(
+            "[chat] 任务 %s 失败落账异常", task_id, exc_info=True)
+
+
 async def _stream_response(
     message: str,
     conversation_id: str,
@@ -1253,6 +1284,16 @@ async def _stream_response(
         #   (曾实踩, 有结构哨兵 tests/test_chat_stream_logging_guard.py)
         logging.getLogger(__name__).error(
             "[chat] 会话流式失败: %s: %s", type(e).__name__, e, exc_info=True)
+        # ⭐ 任务身份的对话失败必须与 runner 同款落账 (见 _fail_task_record):
+        #   否则工具循环超限等图内异常只发 error SSE, 任务永远停在 EXECUTING。
+        #   同步 SQLite 写挪出事件循环, 理由同上方持久化段。
+        if task_id:
+            await asyncio.to_thread(
+                _fail_task_record,
+                task_id,
+                f"{type(e).__name__}: {e}",
+                (getattr(user, "id", "") or ""),
+            )
         yield _sse({
             "type": "error",
             "message": "服务暂时不可用，请稍后重试",

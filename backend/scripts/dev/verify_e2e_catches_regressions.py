@@ -1813,7 +1813,7 @@ def main() -> int:
             BACKEND_ROOT / "app" / "agents" / "fusion.py",
             r"^(\s+)if e\.get\(\"type\"\) == \"produce\" and e\.get\(\"hop\"\) == hop and e\.get\(\"output_key\"\)$",
             r"\1if False  # 变异: 不取本跳产出 → 退回静态优先级",
-            ["tests/agents/test_hop_primary_priority_guard.py"],
+            ["tests/agents/test_hop_primary_priority_guard.py", "tests/graph/test_fusion_hop_alignment_guard.py"],
         ),
         (
             "start.sh 不再生成 JWT_SECRET_KEY(新机照抄 .env 起不来)",
@@ -2816,6 +2816,10 @@ def main() -> int:
             # 后果: 这是 D-4 最直觉的修法, 但黄金集跑的是**整图**(含
             # supervisor), 门禁余量只有 2 条 ⇒ 动 prompt 会改黄金集基线。
             # 本批的用户决策是"不动 prompt 模板、不动基线" ⇒ 必须钉住。
+            # ⚠️ 2026-10-26: supervisor 的消息文本改由本轮形态拼装
+            #   (consult 上下文/答复注入只发生在员工对话轮), HumanMessage
+            #   的实参从 user_message 变成 user_text —— 锚点跟着走。
+            #   逐字守卫本身不变: 普通 Q&A 路径 user_text == user_message。
             BACKEND_ROOT / "app" / "graph" / "supervisor.py",
             r"^([ \t]+)HumanMessage\(content=user_message\),",
             r'\1HumanMessage(content=user_message + "\n[上游证据] intent=" + str(intent) + " entities=" + str(state.get("entities"))),',
@@ -3313,9 +3317,11 @@ def main() -> int:
             # ⭐ 上限必须由**工具自己**算（need = max(模型, 实测)）再 +1。
             #   写死 ⇒ 注册表一长大它就不够 ⇒ job 被 kill ⇒ **一条失败断言都没有**
             #   ⇒ 看的人会误判成「某条变异没抓住」⇒ 门禁静默失效。
+            # ⚠️ 2026-10-26: 计算已重构进 platform_timeout(need) ——
+            #   `timeout = need + 1` 不复存在, 锚点迁到收敛函数的返回行。
             BACKEND_ROOT / "scripts" / "dev" / "ci_timeout_budget.py",
-            r"^([ \t]*)timeout = need \+ 1$",
-            r"\1timeout = 60  # 变异: 上限写死，不再按需算",
+            r"^([ \t]*)return min\(need \+ 1, PLATFORM_JOB_LIMIT_MINUTES\)$",
+            r"\1return 60  # 变异: 上限写死，不再按需算",
             ["tests/test_ci_timeout_budget_backfill_guard.py"],
         ),
         (
@@ -5312,7 +5318,7 @@ def main() -> int:
             BACKEND_ROOT / "app" / "agents" / "fusion.py",
             '^(\\s+)return select_primary\\(outputs\\)\\r?$',
             '\\1return "", ""',
-            ['tests/agents/test_hop_primary_priority_guard.py'],
+            ['tests/agents/test_hop_primary_priority_guard.py', "tests/graph/test_fusion_hop_alignment_guard.py"],
         ),
         (
             '[w4] 融合：本跳产出的正文被丢掉',
@@ -5324,8 +5330,12 @@ def main() -> int:
         (
             '[w4] 融合：主答案读的是错的 state 键（拿不到本跳产出）',
             BACKEND_ROOT / "app" / "agents" / "fusion.py",
-            '^(\\s+)outputs = state\\.get\\("agent_outputs"\\) or \\{\\}\\r?\\n    hop = current_hop\\(state\\)\\r?$',
-            '\\1outputs = state.get("agent_outputs_final") or {}\n    hop = current_hop(state)',
+            # ⚠️ 2026-10-26: 原锚点带着下一行的 `hop = current_hop(state)`,
+            #   但那行后新增了 latest_produce_hop 的注释块 ⇒ 锚点命中 0。
+            #   `outputs = state.get(...)`(单数) 在 fusion.py 只此一处
+            #   (另一处是复数 agent_outputs), 单行锚点即可。
+            '^([ \\t]+)outputs = state\\.get\\("agent_outputs"\\) or \\{\\}$',
+            '\\1outputs = state.get("agent_outputs_final") or {}',
             ['tests/agents/test_hop_primary_priority_guard.py'],
         ),
         (
@@ -7522,6 +7532,74 @@ def main() -> int:
             r"^([ \t]+)\"test_extension_status_truth\.py\",$",
             '\\1"test_extension_status_truth.py",\n    "test_graph_rag.py",',
             ["tests/test_extension_gate_guard.py"],
+        ),
+        # ── 批次 7-AJ（2026-10-26）：3 个新守卫的用例 ↔ 专属变异 ──────────
+        # ⭐ 这批补的是「**新写的守卫没人证明自己能红**」这个洞:
+        #   7-AJ 新建了三个守卫文件(fusion 的 hop 对齐 / enqueue 竞态窗口 /
+        #   对话路径失败落账), 共 11 条用例 —— 但它们**没进覆盖矩阵**
+        #   ⇒ 覆盖矩阵守卫的 R5 根本看不见它们 ⇒ 它们断言的性质**无人证明**。
+        #   ⇒ 本批: 8 条**新造**变异 + 2 条**复用**既有变异(把新守卫文件加进
+        #     它们的用例列表 —— 同一个机制同时打红两处, 那是**诚实的连带**,
+        #     不是重复造变异) + 1 条**连带**打红(见下)。
+        #   ⇒ 最后那条(test_done_task_is_untouched)**没有**专属变异可造:
+        #     它的性质(PENDING / DONE 不被误伤)被**同一处 CAS 条件**保护,
+        #     单条变异打不红它(而"旁路 CAS 状态条件"那条会把它一起打红)
+        #     ⇒ 这是**双层防线**, 不是"没人证明"。
+        (
+            r"[7-AJ] 融合：用 current_hop 判本跳（safety 调用点错开）",
+            BACKEND_ROOT / "app" / "agents" / "fusion.py",
+            r"^([ \t]+)hop = latest_produce_hop\(state\)$",
+            r"\1hop = current_hop(state)  # 变异: 用错判据(current_hop)",
+            ["tests/graph/test_fusion_hop_alignment_guard.py"],
+        ),
+        (
+            r"[7-AJ] 产出跳数取最早一批（min）而不是最新（max）",
+            BACKEND_ROOT / "app" / "graph" / "dispatch_log.py",
+            r"^([ \t]+)return max\(hops\) if hops else 0$",
+            r"\1return min(hops) if hops else 0  # 变异: 取最早一批产出",
+            ["tests/graph/test_fusion_hop_alignment_guard.py"],
+        ),
+        (
+            r"[7-AJ] 产出跳数：空状态不再返回 0",
+            BACKEND_ROOT / "app" / "graph" / "dispatch_log.py",
+            r"return max\(hops\) if hops else 0",
+            r"return max(hops) if hops else 1  # 变异: 空状态返回 1",
+            ["tests/graph/test_fusion_hop_alignment_guard.py"],
+        ),
+        (
+            r"[7-AJ] 队列竞态：同载荷输家不再报 dedup",
+            BACKEND_ROOT / "app" / "tasks" / "queue.py",
+            r"^([ \t]+)deduped=True,$",
+            r"\1deduped=False,  # 变异: 竞态输家不再标记 dedup",
+            ["tests/tasks/test_queue_race_guard.py"],
+        ),
+        (
+            r"[7-AJ] 队列竞态：输家任务不再被取消",
+            BACKEND_ROOT / "app" / "tasks" / "queue.py",
+            r'to_status=TaskStatus\.CANCELLED\.value,(\r?\n\s+actor="queue",\r?\n\s+reason=f"并发同 dedup_key=\{dedup_key!r\} 投递, 事件已由)',
+            r"to_status=TaskStatus.PENDING.value,  # 变异: 输家任务不再取消\1",
+            ["tests/tasks/test_queue_race_guard.py"],
+        ),
+        (
+            r"[7-AJ] 队列竞态：不同载荷不再报冲突",
+            BACKEND_ROOT / "app" / "tasks" / "queue.py",
+            r'^([ \t]+)if winner is not None and winner\["payload_hash"\] != phash:$',
+            r"\1if False:  # 变异: 不同载荷不再判冲突",
+            ["tests/tasks/test_queue_race_guard.py"],
+        ),
+        (
+            r"[7-AJ] 对话失败落账：终态写成 WAITING_APPROVAL",
+            BACKEND_ROOT / "app" / "api" / "chat.py",
+            r'^([ \t]+)to_status="FAILED",$',
+            r'\1to_status="WAITING_APPROVAL",  # 变异: 落成错误终态',
+            ["tests/test_chat_task_failure_guard.py"],
+        ),
+        (
+            r"[7-AJ] 乐观并发：状态条件被旁路（非执行中的任务也会被改）",
+            BACKEND_ROOT / "app" / "tasks" / "repo.py",
+            r"WHERE task_id = \? AND status = \?",
+            r"WHERE task_id = ? AND (status = ? OR 1=1)",
+            ["tests/test_chat_task_failure_guard.py"],
         ),
     ]
 

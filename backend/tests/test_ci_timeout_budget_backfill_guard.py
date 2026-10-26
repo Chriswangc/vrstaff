@@ -311,12 +311,21 @@ def test_missing_measurement_artifact_fails_closed(tmp_path: Path):
     """实测记录读不到 ⇒ 必须红（⇒ 不许默默放行）。
 
     ⭐ 没有这条下界 ⇒ 「谎报」就又变成没人抓的状态了。
+
+    ⭐⭐ 2026-10-26 批次 7-AJ 修正：这条**只判 rc** ⇒ 会被**别的问题**顶替。
+      实测症状: 把「找不到实测记录 ⇒ 报错」那条判据撤掉（变异）后，本条**仍然绿**
+      —— 因为 `check()` 当时还报了**另一个**问题（注册表条数与预算块不一致）
+      ⇒ rc 照样是 1 ⇒ 变异被**掩盖** ⇒ 那条变异其实什么都没证明。
+      ⇒ 修法: 改用 CLI（能拿到输出）并**断言红因**（输出里必须出现
+        「找不到实测记录」）⇒ 变异撤掉那条判据后，红因消失 ⇒ 本条**变红**。
     """
     ci_copy = tmp_path / "ci.yml"
     shutil.copy2(CI_YML, ci_copy)
     missing = tmp_path / "no-such-measurements.json"
-    rc = budget.check(ci_copy, artifact_path=missing)
-    assert rc == 1, f"实测记录缺失竟然放行了（rc={rc}）"
+    rc, out = _run_check(ci_copy, artifact=missing)
+    assert rc == 1, f"实测记录缺失竟然放行了（rc={rc}）:\n{out}"
+    # ⭐ 判**红因**：只判 rc 会让「别的问题」顶替 ⇒ 变异撤掉这条判据时它照样红
+    assert "找不到实测记录" in out, f"报错没指向「实测记录缺失」这件事:\n{out}"
 
 
 # ── ⑦ 仓库里那两份必须**对得上**（直接钉住那个真缺陷）──────────────

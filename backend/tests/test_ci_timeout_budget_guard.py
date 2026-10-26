@@ -37,6 +37,19 @@ BACKEND_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = BACKEND_ROOT / "scripts" / "dev" / "ci_timeout_budget.py"
 CI_YML = BACKEND_ROOT.parent / ".github" / "workflows" / "ci.yml"
 
+#: ⭐⭐ **夹具专用的保守系数**（2026-10-26 批次 7-AJ 实测踩到 ⇒ 才定成 1）
+#:
+#: 为什么变体里**不能**沿用真 ci.yml 的 8:
+#:   平台单 job 上限 = 360 ⇒ 判定用的下限是 `platform_floor(need) = min(need, 360)`
+#:   ⇒ 只要 need ≥ 360, 「最慢那一片」(max) 与「全部之和」(sum) **都被压成 360**
+#:   ⇒ 两者**不可区分** ⇒ 守「上限按最慢那一片算」的那条守卫**对性质不敏感**
+#:   ⇒ 实测症状: 那条专属变异（`max` → `sum`）verdict=**green**
+#:   ⇒ 性质**没被守住**，却**没有任何东西会红**。
+#:
+#: ⇒ 变体里把保守系数取 1 ⇒ need 落到平台上限**之下** ⇒ max/sum 可区分。
+#: ⭐ 这**只影响夹具**（变体），真 ci.yml 的 8 一个字都没动。
+FIXTURE_SAFETY_FACTOR = 1.0
+
 
 def _run_check(ci_path: Path, timeout: int = 180):
     proc = subprocess.run(
@@ -155,17 +168,19 @@ def _aligned_shard_seconds(src: str, shards: int) -> list[float]:
     return vals
 
 
-def _with_shard_mode(src: str, shards: int) -> str:
+def _with_shard_mode(src: str, shards: int, safety_factor: float = FIXTURE_SAFETY_FACTOR) -> str:
     """给 ci.yml 变体加上分片模式（`@budget shards` + `strategy.matrix.shard`）。
 
     ⚠️ 保守系数**现读现用**（不写死）—— 写死会在预算块改动后悄悄失效。
+    ⭐⭐ 例外：变体里的保守系数取 `FIXTURE_SAFETY_FACTOR`（=1），
+      理由见它的定义（平台上限会把 max/sum 两种口径压平 ⇒ 守卫对性质不敏感）。
     """
     b = _real_budget()
     # 先去掉可能已存在的 shards 行（避免同一块里出现两个同键 ⇒ 读出来只认最后一个）
     cleaned = re.sub(r"^[ \t]*#[ \t]*@budget shards:.*\n", "", src, flags=re.M)
     variant = re.sub(
         r"# @budget safety_factor:\s*[\d.]+",
-        f"# @budget safety_factor: {b['safety_factor']}\n    # @budget shards: {shards}",
+        f"# @budget safety_factor: {safety_factor}\n    # @budget shards: {shards}",
         cleaned,
     )
     assert f"# @budget shards: {shards}" in variant, "预算块里插不进 shards ⇒ 格式变了，本条要跟着改"
@@ -174,6 +189,24 @@ def _with_shard_mode(src: str, shards: int) -> str:
     if vals:
         variant = _set_shard_seconds(variant, vals)
     return _set_matrix_shards(variant, [f"{i}/{shards}" for i in range(shards)])
+
+
+def _shard_rows(variant: str, shards: int) -> list[dict]:
+    """按**变体自己**的预算块算每片需求（与 `check()` 同一套输入 ⇒ 同源）。
+
+    ⭐ 为什么不能用「真 ci.yml 的预算」算期望:
+      变体把保守系数改成 1（见 `FIXTURE_SAFETY_FACTOR`）⇒ 期望必须跟着变
+      ⇒ 否则期望与变体**不同源** ⇒ 变体会「因别的原因红」。
+    """
+    b = budget.read_budget(variant)
+    secs = budget.read_budget_series(variant, "shard_seconds")
+    return budget.shard_requirements(
+        shards=shards,
+        baseline_seconds=float(b["baseline_seconds"]),
+        per_entry_seconds=float(b["per_entry_seconds"]),
+        safety_factor=float(b["safety_factor"]),
+        shard_seconds=secs or None,
+    )
 
 
 def _set_shard_seconds(src: str, values: list[float]) -> str:
@@ -246,57 +279,68 @@ def test_missing_budget_block_is_rejected(tmp_path: Path):
 def test_shard_mode_requires_the_slowest_shard(tmp_path: Path):
     """分片模式下，上限低于**最慢那一片**的需求 ⇒ 必须红。
 
-    ⚠️ 如果有人把算法改成"整轮 ÷ 片数"（乐观），这条会红
+    ⚠️ 如果有人把算法改成"整轮 ÷ 片数"（乐观）或"全部之和"，这条会红
     ⇒ 它守的正是"摊得不均匀"那件事。
     ⚠️ **矩阵必须一起写上**（2026-10-23 补）: 不写矩阵的话, 预算守卫会因为
       "有 shards 但没有 matrix.shard 列表"而红 ⇒ 那条红**不是**本条要守的性质
       ⇒ 反例会"因为别的原因红" ⇒ 这条守卫就白挂了。
+    ⭐⭐ **期望一律从变体自己算**（`_shard_rows`）⇒ 变体与期望**同源**
+      ⇒ 变体不会「因别的原因红」。
     """
     src = CI_YML.read_text(encoding="utf-8")
-    b = _real_budget()
     shards = 3
     variant = _with_shard_mode(src, shards)
-    variant = _set_job_timeout(variant, 60)
-    rc, out = _run_check(_write_variant(tmp_path, "shard_small.yml", variant))
+    need = max(row["required_minutes"] for row in _shard_rows(variant, shards))
+    # ⭐ 上限**不足** ⇒ 必须红（取 need − 1 ⇒ 不写死任何会变的数）
+    small = _set_job_timeout(variant, max(1, need - 1))
+    rc, out = _run_check(_write_variant(tmp_path, "shard_small.yml", small))
     assert rc == 1, f"分片上限不足竟然放行了（rc={rc}）:\n{out}"
-    # 守卫不能是"永远红": 用**按最慢那一片算出来的**上限 ⇒ 必须绿。
-    need = max(
-        row["required_minutes"]
-        for row in budget.shard_requirements(
-            shards=shards,
-            baseline_seconds=b["baseline_seconds"],
-            per_entry_seconds=b["per_entry_seconds"],
-            safety_factor=b["safety_factor"],
-            # ⚠️ 期望必须用**变体里那份**对齐后的实测秒数（同一套输入）
-            #   ⇒ 变体与期望同源 ⇒ 变体「因别的原因红」时这里不会误判成「上限不足」
-            shard_seconds=_aligned_shard_seconds(src, shards) or None,
-        )
+    assert "下限" in out, (
+        "红的原因不是「上限低于下限」⇒ 本条**没在守**它该守的性质:\n" + out
     )
-    variant_ok = _set_job_timeout(_with_shard_mode(src, shards), need)
-    rc_ok, out_ok = _run_check(_write_variant(tmp_path, "shard_ok.yml", variant_ok))
+    # 守卫不能是"永远红": 用**按最慢那一片算出来的**上限 ⇒ 必须绿。
+    # ⚠️ 这一段才是「上限按最慢那一片算」这个性质的**判红通道**:
+    #   变体被改成"全部之和" ⇒ 下限被抬高 ⇒ 这里会红 ⇒ 性质被守住。
+    ok = _set_job_timeout(variant, need)
+    rc_ok, out_ok = _run_check(_write_variant(tmp_path, "shard_ok.yml", ok))
     assert rc_ok == 0, f"分片上限足够却红了（rc={rc_ok}）:\n{out_ok}"
 
 
 def test_shard_mode_green_when_enough(tmp_path: Path):
     """分片模式 + 足够的上限 ⇒ 绿（证明上一条不是"永远红"）。"""
     src = CI_YML.read_text(encoding="utf-8")
-    b = _real_budget()
     shards = 3
     variant = _with_shard_mode(src, shards)
-    need = max(
-        row["required_minutes"]
-        for row in budget.shard_requirements(
-            shards=shards,
-            baseline_seconds=b["baseline_seconds"],
-            per_entry_seconds=b["per_entry_seconds"],
-            safety_factor=b["safety_factor"],
-            # ⚠️ 同上：与变体**同源**（变体里是「对齐到片数」的那份）
-            shard_seconds=_aligned_shard_seconds(src, shards) or None,
-        )
-    )
-    variant = _set_job_timeout(variant, need)
-    rc, out = _run_check(_write_variant(tmp_path, "shard_ok.yml", variant))
+    need = max(row["required_minutes"] for row in _shard_rows(variant, shards))
+    ok = _set_job_timeout(variant, need)
+    rc, out = _run_check(_write_variant(tmp_path, "shard_ok.yml", ok))
     assert rc == 0, f"分片上限足够却红了（rc={rc}）:\n{out}"
+
+
+# ── ⑤'' 夹具必须**对性质敏感**（否则上面两条是废的）──────────────────
+def test_shard_fixture_is_sensitive_to_max_vs_sum():
+    """夹具必须能区分「最慢那一片」(max) 与「全部之和」(sum)。
+
+    ⭐⭐ 为什么必须单独一条（2026-10-26 批次 7-AJ 实测抓到）:
+      判定用的下限是 `platform_floor(need) = min(need, 360)`
+      ⇒ 只要 need ≥ 360, max 与 sum **都被压成 360** ⇒ 两者**不可区分**
+      ⇒ 守「上限按最慢那一片算」那条守卫**对性质不敏感**
+      ⇒ 实测症状: 那条专属变异 verdict=**green**
+      ⇒ 性质**没被守住**，却**没有任何东西会红**。
+      ⇒ 本条把「夹具还敏感吗」变成**会红的**判据（而不是靠人记得）。
+    """
+    src = CI_YML.read_text(encoding="utf-8")
+    shards = 3
+    variant = _with_shard_mode(src, shards)
+    rows = _shard_rows(variant, shards)
+    need_max = max(row["required_minutes"] for row in rows)
+    need_sum = sum(row["required_minutes"] for row in rows)
+    assert need_max < budget.PLATFORM_JOB_LIMIT_MINUTES, (
+        f"夹具被平台上限({budget.PLATFORM_JOB_LIMIT_MINUTES})压平了（need_max={need_max}）"
+        f"⇒ max 与 sum 不可区分 ⇒「上限按最慢那一片算」这条守卫**已经失效**"
+        f"⇒ 把 FIXTURE_SAFETY_FACTOR 调小，让 need 落到平台上限之下"
+    )
+    assert need_sum > need_max, "夹具里 max 与 sum 相同 ⇒ 本条守卫不可能敏感"
 
 
 # ── ⑤' 分片基线必须用**实测**（模型会低估 43%）────────────────────────
@@ -309,26 +353,31 @@ def test_measured_shard_seconds_are_used(tmp_path: Path):
       需求会退回模型值 ⇒ 上限就够 ⇒ **红不起来** ⇒ 这条会失败(而不是假绿)。
     """
     src = CI_YML.read_text(encoding="utf-8")
-    b = _real_budget()
     shards = 3
+    base_variant = _with_shard_mode(src, shards)
+    b = budget.read_budget(base_variant)
+    # ⚠️ 这里要的是**纯模型**需求（不含任何实测秒数）:
+    #   变体里的 shard_seconds 被**覆盖**成 999999 ⇒ 变体需求被抬到天上
+    #   ⇒ 只给「够模型」的 timeout ⇒ 必须红
+    #   ⇒ 若这里误带上真实测值 ⇒ 期望被抬高 ⇒ 变体反而够用 ⇒ 测试假失败。
+    #   ⭐ 期望的输入同样取自**变体自己**（保守系数是夹具改过的 ⇒ 必须同源）。
     model_need = max(
         row["required_minutes"]
         for row in budget.shard_requirements(
             shards=shards,
-            baseline_seconds=b["baseline_seconds"],
-            per_entry_seconds=b["per_entry_seconds"],
-            safety_factor=b["safety_factor"],
-            # ⚠️ 这里要的是**纯模型**需求（不含任何实测秒数）：
-            #   变体里的 shard_seconds 被**覆盖**成 999999 ⇒ 变体需求被抬到天上
-            #   ⇒ 只给「够模型」的 timeout ⇒ 必须红
-            #   ⇒ 若这里误带上真实测值 ⇒ 期望被抬高 ⇒ 变体反而够用 ⇒ 测试假失败。
+            baseline_seconds=float(b["baseline_seconds"]),
+            per_entry_seconds=float(b["per_entry_seconds"]),
+            safety_factor=float(b["safety_factor"]),
             shard_seconds=None,
         )
     )
-    variant = _set_shard_seconds(_with_shard_mode(src, shards), [999999.0] * shards)
+    variant = _set_shard_seconds(base_variant, [999999.0] * shards)
     variant = _set_job_timeout(variant, model_need)  # 只够"模型"那个需求
     rc, out = _run_check(_write_variant(tmp_path, "shard_measured.yml", variant))
     assert rc == 1, f"实测分片秒数没被采纳（上限按模型算就够了）⇒ rc={rc}:\n{out}"
+    assert "下限" in out, (
+        "红的原因不是「上限低于下限」⇒ 本条**没在守**它该守的性质:\n" + out
+    )
 
 
 def test_measured_shard_seconds_count_must_match_shards(tmp_path: Path):

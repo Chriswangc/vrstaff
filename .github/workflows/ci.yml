@@ -373,11 +373,12 @@ jobs:
     #       ⇒ 分类标签会骗人 ⇒ 模型要**按文件**算:
     #         `python -m scripts.dev.probe_mutation_cost_model --measure`
     #       (已在库; 它走**与整轮同一个跑者** ⇒ 测出来的秒数就是变异阶段的真实成本)
-    # @budget entries: 699
-    # @budget baseline_seconds: 800.7
-    # @budget per_entry_seconds: 7.69
+    # @budget entries: 707
+    # @budget baseline_seconds: 2303.7
+    # @budget per_entry_seconds: 13.75
     # @budget safety_factor: 8
     # @budget shards: 6
+    # @budget shard_seconds: 1679.2, 1580.4, 1703.8, 1557.6, 1685.3, 1516.1
     # ⚠️⚠️ `shard_seconds` **被移除**（2026-10-25 批次 7-AI 过渡态 · **357 条**新变异入库）
     #   注册表 342 → **699** ⇒ 上一轮**每片的实测**不再描述当前注册表
     #   （7-AF/7-AG 那次移除的原因同上: 拿旧测量冒充现状 = 谎报 ⇒ 宁可回落模型）
@@ -450,7 +451,7 @@ jobs:
     #   ⭐ **7-AE 起这一步由仓库内的工具做**（`ci_timeout_budget.py backfill`）⇒ 不再靠手抄。
     #   ⚠️ 7-AB 那轮**没有**动 `baseline_seconds`（仍是 188 条那轮的 390）——
     #     它**偏大** ⇒ 方向保守 ⇒ 不影响安全性; 7-AE 把它改成了实测（并加了新鲜度判据）。
-    timeout-minutes: 196
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
 

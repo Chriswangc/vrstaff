@@ -37,6 +37,29 @@
   · 条数     = **注册表 AST 实数**（唯一真相源）
 
 ============================================================
+⭐ 平台硬上限（2026-10-25 批次 7-AI 实测踩到 ⇒ 才补上）
+============================================================
+
+  平台（Gitee Actions）对**单个 job** 的 `timeout-minutes` 有**硬上限 360**。
+  ⭐ 这条线与「跑超时」**不是一回事**:
+    · 跑超时 ⇒ job 被 kill ⇒ 至少还留着日志;
+    · 越线   ⇒ **整个 workflow 被平台直接拒绝** ⇒ 门禁**根本跑不起来**。
+
+  ⇒ 而本仓库的保守系数是 8 ⇒ 模型口径（6 片最慢片 **380 分钟**）**必然**撞这条线
+    ⇒ 不是意外，是**算出来的必然结果**。
+
+  ⇒ 处置（**两条都要有**）:
+    · `platform_timeout(need)` = 写进 ci.yml 的那个数 = min(need + 1, 360)
+      ⇒ 绝不写出平台给不了的数;
+    · `check()` 额外核对**平台约束本身**:
+      - timeout > 360 ⇒ 红（平台会拒绝 workflow）;
+      - timeout < min(need, 360) ⇒ 红（不够用 ⇒ job 会被 kill）;
+      - **实测**口径也 > 360 ⇒ 红（截断救不了 ⇒ 只能**加片**）;
+      - 只有**模型**口径撞线、而**实测**装得下 ⇒ 截断 + **如实记录**（不装作没事）。
+
+  ⚠️ 「截断」不等于「够用」—— 真正够不够由**实测口径**回答。
+
+============================================================
 用法
 ============================================================
     python scripts/dev/ci_timeout_budget.py                     # 校验（默认）
@@ -79,6 +102,19 @@ REGISTRY_SCRIPT = BACKEND_ROOT / "scripts" / "dev" / "verify_e2e_catches_regress
 MEASUREMENTS = BACKEND_ROOT / "tests" / "data" / "ci_budget_measurements.json"
 
 JOB_NAME = "test-guard-effectiveness"
+
+#: ⭐⭐ **平台单 job 的硬上限**（分钟）—— Gitee Actions 对**单个 job** 的 `timeout-minutes` 上限。
+#:
+#: ⚠️ 这条线与「跑超时」**不是一回事**:
+#:   · 跑超时 ⇒ job 被 kill ⇒ 至少还留着日志;
+#:   · 越这条线 ⇒ **整个 workflow 被平台直接拒绝** ⇒ 门禁**根本跑不起来**。
+#: ⇒ 预算脚本必须**知道**它:
+#:   不知道 ⇒ 它会按模型算出 380 并写进 ci.yml ⇒ 提交即让 CI 失效,
+#:   而**本地 check 照样全绿**（381 ≥ 380 ⇒ 「自洽」）⇒ 没有任何东西会红。
+#:
+#: ⚠️ 这不是假设: 本仓库刻意把保守系数取 8（见文件头「代价不对称」那段）
+#:   ⇒ 模型口径必然高于实测口径 ⇒ **撞这条线是必然结果**，不是意外。
+PLATFORM_JOB_LIMIT_MINUTES = 360
 
 #: ci.yml 里那块**机器可读**的预算块（散文不进预算，散文只解释来历）
 BUDGET_KEYS = ("entries", "baseline_seconds", "per_entry_seconds", "safety_factor")
@@ -362,6 +398,36 @@ def required_minutes(
     return _need_minutes(total_seconds, safety_factor)
 
 
+def platform_floor(need: int) -> int:
+    """「够用」的下限 = 需要量 ∩ 平台上限 —— ⭐**唯一的公式出处**。
+
+    ⭐ 为什么要有它（2026-10-25 批次 7-AI 实测踩到）:
+      保守系数 8 ⇒ 6 片里最慢那一片 need = 380 分钟; 平台单 job 上限 = **360**
+      ⇒ 两个都是**硬事实** ⇒ 只能取交集。
+      ⇒ 没有它 ⇒ 判定会拿 380 去要求一个**平台给不了**的上限
+      ⇒ 唯一的出路（截断到 360）会被判成「不够」⇒ 死路。
+
+    ⚠️ 与 `platform_timeout` 的区别（别混）:
+      · `platform_floor` = **判定用的下限**（need，再截断）;
+      · `platform_timeout` = **写进 ci.yml 的那个数**（need + 1，再截断）⇒ 差 1 分钟。
+    """
+    return min(need, PLATFORM_JOB_LIMIT_MINUTES)
+
+
+def platform_timeout(need: int) -> int:
+    """把「需要的上限」收敛到**平台真能给的**上限 —— ⭐**唯一的收敛出处**。
+
+    ⭐ 为什么必须有它（2026-10-25 批次 7-AI 实测踩到）:
+      之前 `backfill` 直接写 `need + 1` ⇒ 6 片写下 **381**
+      ⇒ **提交后平台直接拒绝整个 workflow** ⇒ 门禁跑不起来
+      ⇒ 而本地 check 当时只判「381 ≥ 380 ⇒ 自洽」⇒ 没有任何东西会红。
+
+    ⚠️ 截断**不等于**「够用」: 它只是「平台能给的极限」。
+      真够不够要看**实测口径** —— `check()` 会核对那一项（装不下 ⇒ 报「必须加片」）。
+    """
+    return min(need + 1, PLATFORM_JOB_LIMIT_MINUTES)
+
+
 def check(ci_path: Path, artifact_path: Path = MEASUREMENTS) -> int:
     """校验预算块 / 上限 / 条数三者的自洽。返回退出码。
 
@@ -374,6 +440,10 @@ def check(ci_path: Path, artifact_path: Path = MEASUREMENTS) -> int:
     src = ci_path.read_text(encoding="utf-8")
 
     problems: list[str] = []
+
+    #: ⭐ 分片模式下「**实测**口径最慢那一片」需要多少分钟
+    #:   （平台上限的判定要用它 —— 模型口径撞线时，只有实测能回答「到底装不装得下」）
+    measured_need_max: int | None = None
 
     budget = read_budget(src)
     missing = [k for k in BUDGET_KEYS if k not in budget]
@@ -505,9 +575,16 @@ def check(ci_path: Path, artifact_path: Path = MEASUREMENTS) -> int:
                 f"⇒ 需要 {row['required_minutes']} 分钟 [{row['source']}]"
             )
         need = max(row["required_minutes"] for row in per_shard)
+        measured_vals = [
+            row["measured_minutes"] for row in per_shard if row["measured_minutes"] is not None
+        ]
+        measured_need_max = max(measured_vals) if measured_vals else None
         print(f"  ⭐ 按最慢那片算的需要的上限 = {need} 分钟")
+        if measured_need_max is not None:
+            print(f"  ⭐ 其中**实测**口径最慢那片  = {measured_need_max} 分钟")
 
     print(f"  ci.yml 实际 timeout       = {timeout}")
+    print(f"  平台单 job 上限            = {PLATFORM_JOB_LIMIT_MINUTES}")
 
     if entries != declared:
         problems.append(
@@ -517,12 +594,46 @@ def check(ci_path: Path, artifact_path: Path = MEASUREMENTS) -> int:
             f"{required_minutes(baseline_seconds=baseline, per_entry_seconds=per_entry, entries=entries, safety_factor=safety)} 分钟）"
         )
 
-    if timeout < need:
+    # ⭐⭐ 平台硬上限（2026-10-25 批次 7-AI 新增）
+    #   这条线与「跑超时」不是一回事: 越线 ⇒ **整个 workflow 被平台拒绝**
+    #   ⇒ 门禁根本跑不起来 ⇒ 而本地 check 若不认识它就会全绿。
+    if timeout > PLATFORM_JOB_LIMIT_MINUTES:
         problems.append(
-            f"timeout-minutes({timeout}) < 按式子算出来的下限({need}) ⇒ "
+            f"timeout-minutes({timeout}) 超过平台单 job 上限({PLATFORM_JOB_LIMIT_MINUTES}) ⇒ "
+            f"workflow 会被平台**直接拒绝**（连跑都跑不起来）⇒ "
+            f"把上限截到 {PLATFORM_JOB_LIMIT_MINUTES}"
+            f"（`platform_timeout()` 就是干这个的），或加片"
+        )
+
+    # ⭐ 下限 = 需要量 ∩ 平台上限（`platform_floor` 是唯一公式出处）
+    floor = platform_floor(need)
+    if timeout < floor:
+        problems.append(
+            f"timeout-minutes({timeout}) < 下限({floor}) ⇒ "
             f"job 会被 kill，而 kill **不产生失败断言** ⇒ "
             f"看的人会误判成\"某条变异没抓住\""
         )
+
+    # ⭐⭐ 实测口径也装不下 ⇒ 截断**救不了** ⇒ 唯一的办法是**加片**
+    if measured_need_max is not None and measured_need_max > PLATFORM_JOB_LIMIT_MINUTES:
+        problems.append(
+            f"实测口径最慢那一片需要 {measured_need_max} 分钟，超过平台单 job 上限"
+            f"({PLATFORM_JOB_LIMIT_MINUTES}) ⇒ 即便按实测也装不下 ⇒ "
+            f"必须**加片**（分片数不足）"
+        )
+    elif need > PLATFORM_JOB_LIMIT_MINUTES:
+        # 模型口径撞线、实测口径装得下 ⇒ 截断并**如实记录**（不是问题，但必须让人看见）
+        if measured_need_max is None:
+            problems.append(
+                f"需要 {need} 分钟，超过平台单 job 上限({PLATFORM_JOB_LIMIT_MINUTES})，"
+                f"而**没有实测口径** ⇒ 无法确认能否在平台限制内跑完 ⇒ 必须加片"
+            )
+        else:
+            print(
+                f"  📌 模型口径最慢片需要 {need} 分钟 > 平台上限 "
+                f"{PLATFORM_JOB_LIMIT_MINUTES} ⇒ 上限按平台上限截断（timeout={timeout}）；"
+                f"实测口径最慢片需要 {measured_need_max} 分钟 ⇒ 装得下"
+            )
 
     if problems:
         print()
@@ -666,7 +777,9 @@ def backfill(
         shard_seconds=shard_secs,
     )
     need = max(r["required_minutes"] for r in need_rows)
-    timeout = need + 1
+    # ⭐⭐ 平台硬上限: 模型口径（保守系数 8）可能超过平台单 job 上限
+    #   ⇒ 必须**截断**（`platform_timeout` 是唯一出处）⇒ 否则提交即让平台拒绝 workflow
+    timeout = platform_timeout(need)
     m = re.search(
         r"^([ \t]{2}test-guard-effectiveness:.*?)^([ \t]*timeout-minutes:[ \t]*)(\d+)",
         src,
@@ -705,7 +818,14 @@ def backfill(
     print(f"   baseline_seconds   = {baseline:.1f}   （各片实测基线之和）")
     print(f"   per_entry_seconds  = {per_entry:.2f}  (混合均值 = {measured_total:.1f} / {entries})")
     print(f"   shard_seconds      = {', '.join(f'{s:.1f}' for s in shard_secs)}")
-    print(f"   timeout-minutes    = {timeout}   (need={need} + 1)")
+    if need + 1 > PLATFORM_JOB_LIMIT_MINUTES:
+        print(
+            f"   timeout-minutes    = {timeout}   "
+            f"(need={need} + 1 = {need + 1} 超过平台单 job 上限 "
+            f"{PLATFORM_JOB_LIMIT_MINUTES} ⇒ 已截断)"
+        )
+    else:
+        print(f"   timeout-minutes    = {timeout}   (need={need} + 1)")
     print("   —— 每片需求（工具算的）:")
     for r in need_rows:
         measured = f"{r['measured_seconds']:.1f}s" if r["measured_seconds"] is not None else "-"
@@ -735,6 +855,7 @@ def calc(baseline_seconds: float, mutation_seconds: float, entries: int, safety:
     print(f"每条秒      = {per_entry:.2f}")
     print(f"整轮秒      = {baseline_seconds + mutation_seconds:.1f}")
     print(f"需要(分钟)  = {need}")
+    print(f"平台能给的   = {platform_timeout(need)}（单 job 上限 {PLATFORM_JOB_LIMIT_MINUTES}）")
     print(f"建议上限    = {int(math.ceil(need / 10.0) * 10)}")
     return need
 
