@@ -1,4 +1,1378 @@
 {
-  "_说明": "后端守卫的**用例级**覆盖矩阵（批次 7-AI）。键 = pytest 用例（`Class::func` 或 `func`）, 值 = **冲着它来**的变异标签。本矩阵由**实测**数据生成（`7X-mutation-case-map.snapshot.json`）⇒ 声明与实测同源; 守卫 `test_backend_case_mutation_coverage_guard.py` 会核对它。`_exempt` = 明确承认「没人证明过」且**说明为什么造不出来**的用例。",
-  "_exempt": []
+  "_说明": "后端守卫的**用例级**覆盖矩阵（批次 7-AI）。键 = pytest 用例（`Class::func` 或 `func`）, 值 = **冲着它来**的变异标签。本矩阵由**实测**数据生成（`7X-mutation-case-map.snapshot.json`）⇒ 声明与实测同源; 守卫 `test_backend_case_mutation_coverage_guard.py` 会核对它。`_exempt` = 明确承认「没人证明过」且**说明为什么造不出来**的用例。 ⚠️ 2026-10-26 批次 7-AJ 并入 3 个新守卫文件（11 条用例）⇒ 受管用例总数 397 = 已声明 367 + 豁免 30 + 未交代 0。",
+  "_exempt": [
+    {
+      "file": "tests/test_mutation_failed_cases_guard.py",
+      "case": "TestCaseProbePlugin::test_plugin_module_is_importable",
+      "reason": "该用例断言的正是探针插件的两个钩子（pytest_runtest_logreport / pytest_sessionfinish）—— 而这两个钩子**恰好就是变异验证工具自身的判红通道** ⇒ 任何删掉/改名它们的变异都会让工具**看不见这次红**（cases=[] ⇒ 判成 STILL_GREEN）⇒ 产品侧无可破坏分支。"
+    },
+    {
+      "file": "tests/test_mutation_failed_cases_guard.py",
+      "case": "TestMeasuredParametrizedFailedLine::test_real_line_contains_spaces_in_the_param_id",
+      "reason": "断言对象是守卫文件**自己**第 78-82 行的字面量常量，断言过程不经过任何产品代码 ⇒ 唯一能改变结论的做法是改夹具本身 = 变异测试脚手架（本批明令禁止）。"
+    },
+    {
+      "file": "tests/test_mutation_failed_cases_guard.py",
+      "case": "TestMeasuredParametrizedFailedLine::test_real_line_has_no_message_suffix",
+      "reason": "同上：断言对象是守卫文件内的字面量常量 ⇒ 只能改测试文件 ⇒ 不做。"
+    },
+    {
+      "file": "tests/test_frontend_case_mutation_coverage_guard.py",
+      "case": "test_detects_one_mutation_claimed_by_two_cases",
+      "reason": "被断的性质（矩阵规则④：同文件内一条变异被两条用例认领）的**实现整体在守卫文件内**；而用例自己把两条用例的变异名改成同一条 ⇒ 只要清单里该文件有 ≥2 条用例，规则④必然触发 ⇒ 产品侧唯一能改变结果的改法是把该文件用例降到 <2 条（那会让用例在准备场景时抛 IndexError = 崩溃红，不是性质被破坏）⇒ 不硬凑。"
+    },
+    {
+      "file": "tests/test_mutation_shard_guard.py",
+      "case": "test_unknown_argument_does_not_start_a_full_run",
+      "reason": "判据是**子串代理**（assert \"基线\" not in out）。要命中需两处独立改动（未知参数不再报错退出 + 摘掉 --check-anchors 早退），而注册表单条目只有一个锚点；即便两处都改，脚本会真跑整轮基线（≈60 个守卫文件）⇒ 守卫自身 180 秒超时 ⇒ 判成 ERROR 而非「性质被破坏」。唯一能单点让「基线」进输出的办法是改测试的代理词（脚本并未开跑）⇒ 不做。"
+    },
+    {
+      "file": "tests/test_mutation_conclusion_guard.py",
+      "case": "test_no_duplicate_top_level_definitions",
+      "reason": "该用例解析的是**它自己那个测试文件**（Path(__file__)），断言「同一文件内无同名顶层定义」⇒ 唯一能打破它的变异是在测试文件里加一个同名顶层定义 = 变异测试脚手架本身 ⇒ 产品侧无任何判定分支参与该断言。"
+    },
+    {
+      "file": "tests/graph/test_state_declared_keys_guard.py",
+      "case": "test_state_module_docstring_mentions_the_silent_drop_rule",
+      "reason": "断言 \"静默丢弃\" in inspect.getsource(app.graph.state)，而该短语在 state.py 里共 6 处、**全是注释** ⇒ 注册表机制是「单锚点单次替换、锚点恰好命中 1 次」⇒ 一次只能抹掉 1 处 ⇒ 断言仍成立（要同时删 6 处 = 改 6 行，其中 4 处在类体中间，会把 schema 本体一起删掉）。该守卫自己写明「守的是知识留在代码里，不守行为」⇒ 产品侧无判定分支可破坏。"
+    },
+    {
+      "file": "tests/graph/test_state_declared_keys_guard.py",
+      "case": "TestStateUpdateKeys::test_scan_covers_both_agent_and_graph_packages",
+      "reason": "断言 covered == {\"agents\",\"graph\"}，扫描集合完全由**测试文件自身**的常量 _SCAN_GLOBS 与「两个包目录里存在 .py 文件」决定 ⇒ 产品侧唯一能改变结果的做法是删空 app/agents 或 app/graph 整个包（那不是行为变异，且会让全仓 import 失败）⇒ 无杠杆。"
+    },
+    {
+      "file": "tests/actions/test_bypass_guard.py",
+      "case": "TestBareSdkImport::test_detector_can_go_red",
+      "reason": "canary 验真：测试自己造 app/actions/_guard_sdk_canary_zz.py 并要求真检测函数抓到它。检测谓词（ast.Import/ImportFrom + module==\"mcp\"）、扫描集、canary 的路径与内容**全部在测试侧** ⇒ 没有任何产品分支能让 canary 逃掉。"
+    },
+    {
+      "file": "tests/actions/test_bypass_guard.py",
+      "case": "TestGuardCanGoRed::test_canary_is_gone_after_the_test",
+      "reason": "断言测试自己的 canary 文件事后不存在；该文件由测试创建并在 finally 里删除，测试运行期不执行任何产品代码 ⇒ 产品侧既造不出这个文件、也拦不住删除（要造只能改测试文件 = 变异测试脚手架）。"
+    },
+    {
+      "file": "tests/actions/test_bypass_guard.py",
+      "case": "TestBypassRegistryHygiene::test_no_stale_declarations",
+      "reason": "遍历**测试文件内**的 DECLARED_BYPASSES，而该表当前为空 ⇒ stale 恒为空、该用例恒绿；只有往测试文件里加登记项才能变红。"
+    },
+    {
+      "file": "tests/actions/test_bypass_guard.py",
+      "case": "TestBypassRegistryHygiene::test_every_exemption_states_a_reason_and_an_expiry",
+      "reason": "同上：空表 ⇒ 循环体一次都不执行 ⇒ 恒绿 ⇒ 只能改测试文件。"
+    },
+    {
+      "file": "tests/actions/test_bypass_guard.py",
+      "case": "TestBypassRegistryHygiene::test_no_exemptions_remain",
+      "reason": "断言 DECLARED_BYPASSES == {}，而该表在测试文件里且已为空 ⇒ 恒绿 ⇒ 只能改测试文件。"
+    },
+    {
+      "file": "tests/actions/test_exit_point_guard.py",
+      "case": "TestSingleExitPoint::test_action_context_is_bound_somewhere_in_the_runtime_path",
+      "reason": "断言「app/ 内**至少有一处** `with action_scope(`」⇒ 要打红必须抹掉**全部 3 处**绑定（employees.py:482、employees.py:598、memory/org_facts.py:143，分属 2 个文件）⇒ 注册表单条目只允许一处 (文件, 锚点, 替换) ⇒ 任一单点编辑后仍有别处绑定 ⇒ 断言仍成立 ⇒ 无「冲着它来」的单条变异。"
+    },
+    {
+      "file": "tests/actions/test_exit_point_guard.py",
+      "case": "TestGuardIsNotVacuous::test_the_whole_app_tree_was_actually_scanned",
+      "reason": "断言的是**守卫自己的扫描根**（app/ 下 >20 个 .py、现扫到 144；且 actions/bus.py、retrieval/mcp_client.py、agents/employees.py 在名单里）⇒ 要打红只能删/改名产品文件或改测试里的 APP_DIR ⇒ 非「改产品行为」可办。"
+    },
+    {
+      "file": "tests/actions/test_exit_point_guard.py",
+      "case": "TestGuardIsNotVacuous::test_scripts_guard_can_go_red",
+      "reason": "canary 验真：脚本自造 backend/scripts/dev/_guard_scripts_canary_zz.py 并要求守卫抓到。检测谓词 TRANSPORT_FNS、豁免标记 `# guardrail: demo-script-bypass`、canary 路径与内容**全在测试侧** ⇒ 无产品分支能让它逃掉。"
+    },
+    {
+      "file": "tests/test_health_semantics_guard.py",
+      "case": "TestStartScriptReadiness::test_degraded_is_warned_not_silent",
+      "reason": "断言是「start.sh 里**至少有一处** `503`」+「**至少有一处** `依赖降级`」⇒ 实测这两个子串在 start.sh 里分别出现 **7 次 / 9 次** ⇒ 单锚点变异最多删掉其中一处 ⇒ 子串仍在 ⇒ 断言恒真。要打红只能整体删掉 start.sh 约 600 行 ⇒ 那是破坏而非「变异一个产品行为」⇒ 纪律不硬凑。"
+    },
+    {
+      "file": "tests/test_optimization_status_board_guard.py",
+      "case": "TestBoardMatchesCode::test_every_board_item_is_registered",
+      "reason": "断言 set(看板解析出的项) − set(BOARD_CHECKS) 为空；而解析器只接受 P[1-9]、BOARD_CHECKS 恰好登记了 P1~P9 ⇒ **差集数学上恒为空**。要打红只能改 BOARD_CHECKS 或改解析器正则，两者都在测试文件本身 ⇒ 无产品侧杠杆。"
+    },
+    {
+      "file": "tests/test_api_db_target_guard.py",
+      "case": "test_probe_itself_does_not_touch_production",
+      "reason": "被测对象是 tests/test_isolation_guard.py::_prod_db_path()（测试脚手架里的探针，禁变异）；它唯一的产品侧输入是 backend/.env，而该文件是 **.gitignore 的本机配置** ⇒ 拿它当变异目标会在主仓改掉用户活配置，且主仓 .env 没有同样的行（锚点在主仓会 ANCHOR_MISS）⇒ 无可移植、无安全的杠杆。"
+    },
+    {
+      "file": "tests/test_script_encoding_guard.py",
+      "case": "test_scan_scope_reaches_the_known_scripts",
+      "reason": "断言的是 `git ls-files` 的输出集合（**索引**）包含 start.bat / run_tests_safe.ps1；`git ls-files` 读索引，**与任何文件内容无关** ⇒ 单文件内容变异改不动它（要改就得动索引/.git，属变异测试脚手架）。KNOWN_SCRIPTS / SCRIPT_SUFFIXES 都在测试文件里 ⇒ 无产品侧杠杆。"
+    },
+    {
+      "file": "tests/test_ddl_single_source_guard.py",
+      "case": "TestGuardCanGoRed::test_weak_schema_would_be_caught",
+      "reason": "该用例自带 canary：在测试内**就地**构造弱 schema 字符串并断言其不含 NOT NULL，**全程不触碰任何产品代码** ⇒ 造不出冲着它来的产品变异（改它只能改测试自身的局部字面量 = 变异测试脚手架，纪律禁止）。"
+    },
+    {
+      "file": "tests/test_isolation_guard.py",
+      "case": "test_isolation_guard_redirects_sqlite_to_tmp",
+      "reason": "判红通道即被断对象: 断言的 app.config.settings.SQLITE_PATH 是**测试脚手架**直接写进去的值 —— tests/conftest.py::_apply_isolation() 在 `from app import config` 之后执行 `_config.settings.SQLITE_PATH = _ISOLATION['db']`, 也就是产品侧 config 的解析结果被这行**覆盖**后才轮到断言(实测 fixture 顺序: _isolate_sqlite(setenv+patch) → _reset_app_modules(清 sys.modules 后重新 import + 再 patch), 两次都是 patch 在后)。⇒ 改 app/config.py 的解析逻辑(app/config.py:38 那行 _ENV_KV / _derive_runtime_paths)改不动这个值; 而能让它红的唯一手段是改 tests/conftest.py 的隔离补丁(= 变异测试脚手架, 任务书 §6 明令禁止)或把 Settings 冻成不可变(会让本文件 10 条用例一起以 fixture 报错的方式变红, 不是冲着这一条去的专属变异)。"
+    },
+    {
+      "file": "tests/test_isolation_guard.py",
+      "case": "test_writing_message_does_not_touch_prod_db",
+      "reason": "唯一判红通道 = 让写操作真的落到生产库: 该用例两条断言都是『生产库 messages/conversations 行数不变』, 而健康运行时写操作被 conftest 的隔离补丁完全挡在临时库之外 ⇒ 生产库计数前后必然相等(两边都是 -1 或同一个数)。⇒ 要它变红只能让 ensure_conversation/save_message 连到生产库路径; 而生产库路径由用例自己从 backend/.env 推导(有 VRSTAFF_DATA_DIR 时是 <root>/sqlite/conversations.db), 在**主仓**就是真实生产库 C:/vrstaff-data/sqlite/conversations.db ⇒ 任何这样的变异都会在主仓复验时往真实生产库里插 1 个会话 + 2 条消息 ⇒ 按任务书 §6『不要硬凑』不登记。(副本里 .env 的 SQLITE_PATH 指向 <worktree>/.run/data/sqlite/conversations.db, 副本内跑是安全的, 但交付的条目会被父单点在主仓复验 ⇒ 不能用。)"
+    },
+    {
+      "file": "tests/test_isolation_guard.py",
+      "case": "test_users_table_also_isolated",
+      "reason": "唯一判红通道 = 往生产库写 users 行: 用例断言 `_count_rows(prod, 'users') == before`, 而 admin._conn() 连的是 config.settings.SQLITE_PATH(隔离期 = 临时库) ⇒ 生产库计数必然不变。⇒ 要它变红只能让 admin._conn() 连到生产库路径(同上一条: 主仓复验会污染真实生产库的 users 表)⇒ 不登记。旁路(让 admin 建表失败/连接只读)只能让用例**报错**而不是让『生产库被写入』这句断言变红 ⇒ 不是冲着该用例断言的性质去的专属变异。"
+    },
+    {
+      "file": "tests/test_isolation_guard.py",
+      "case": "test_documents_table_also_isolated",
+      "reason": "唯一判红通道 = 往生产库写 documents 行(2026-09-28 那次整表清空生产库的事故同族): ingest._ensure_documents_table() → _get_db() → conversation.get_db() ⇒ 连的是隔离后的临时库, 生产库计数必然不变。⇒ 要它变红只能让它连生产库(主仓复验 = 污染真实生产库)⇒ 不登记。旁路(建表失败)只让用例报错, 不是该用例断言的性质 ⇒ 不算专属变异。"
+    },
+    {
+      "file": "tests/test_isolation_guard.py",
+      "case": "test_under_test_path_is_not_production",
+      "reason": "断言的两边都不是产品代码算出来的: tmp 侧 = conftest 隔离补丁写进 app.config.settings.SQLITE_PATH 的 pytest 临时目录(tmp_path/test.db); prod 侧 = 用例自己读 backend/.env 推导的路径(根优先, 其次 .env 的 SQLITE_PATH)。⇒ pytest 临时目录与 .env 里的路径在结构上不可能相等 ⇒ 没有任何产品分支能破坏这条比较; 能改的只有 tests/conftest.py 的隔离目标(= 脚手架)或 backend/.env(配置数据, 且 .env 不在版本库里)。"
+    },
+    {
+      "file": "tests/test_e2e_path_isolation_guard.py",
+      "case": "test_e2e_dir_exists",
+      "reason": "纯仓库布局前置断言: E2E_DIR = Path(__file__).resolve().parents[1] / 'tests_e2e', 断言它是个目录且下面有 .py 文件。断言对象是**目录本身**, 不经过任何产品代码分支 ⇒ 没有可破坏的产品行为; 唯一能让它红的手段是移动/删除 backend/tests_e2e 目录(不是代码变异, 且会连带毁掉另外 3 条同文件用例的断言对象)。"
+    },
+    {
+      "file": "tests/test_no_external_calls_in_tests_guard.py",
+      "case": "test_permissions_test_must_stop_at_the_retrieval_seam",
+      "reason": "单条变异打不红『至少有一处』: 该用例的静态判据是 feats['uses_sentinel'] 与 feats['raises_sentinel'] **两个标志都要为 False** 才红, 而这两个标志在 tests/test_permissions_semantics.py 里各有**两处**来源 —— `raise _RetrievalObserved` 在 130/401 行, `pytest.raises(_RetrievalObserved)` 在 136/409 行。守卫的 _features() 是全文件扫描, 只要还剩一处同名调用, 标志就仍是 True ⇒ 要它变红必须同时改掉 4 处(其中 2 处在彼此相距 270 行), 而注册表一条变异只能改一个连续区域 ⇒ 造不出专属变异。⚠️ 注册表里已有的那条『权限语义守卫(agent 不再停在检索接缝处)』只改了 130 行那处 _spy ⇒ 它认领的是**自检**用例 test_the_tripwire_actually_records_an_external_call(哨兵没了 ⇒ agent 往下走 ⇒ 探针记账), 不是这条静态用例。"
+    },
+    {
+      "file": "tests/test_sqlite_wal_guard.py",
+      "case": "TestWalRemovesReadWriteBlocking::test_without_wal_a_reader_blocks_the_writer",
+      "reason": "整条链路不经过任何产品代码: _make_db(tmp_path, wal=False) 用裸 sqlite3.connect 建库, 只有 wal=True 时才 import enable_wal ⇒ 本用例连 enable_wal 都没加载。断言的两件事都是 SQLite 原生语义: 新建库默认不是 WAL + rollback-journal 下读者持 SHARED 锁时写者拿不到 EXCLUSIVE 锁(⇒ _try_write 返回 False)。⇒ 没有可破坏的产品分支; 能让读者不阻塞写者的只有改 SQLite 自身的锁语义(临时把锁换成 EXCLUSIVE 会同时让 (b) 也红, 仍是同一处 SQLite 行为, 不构成产品侧变异)。"
+    },
+    {
+      "file": "tests/test_chat_task_failure_guard.py",
+      "case": "TestChatTaskFailureRecorded::test_done_task_is_untouched",
+      "reason": "没有**专属**变异，但性质**已被实测证明**：「乐观并发：状态条件被旁路」那条变异同时打红了本用例与 test_non_executing_task_is_untouched（同一条 CAS 条件同时保护 PENDING 与 DONE ⇒ 单条变异打不红其中一条）。⚠️ 不是「造不出来」：DONE 是终态（状态机转移表禁止 DONE→FAILED）⇒ 只打「CAS 的状态条件」这一层会被转移表挡住 ⇒ 专属变异要么打不红它，要么与另一条用例认领同一条变异（R4 不允许）。"
+    }
+  ],
+  "tests/actions/test_bypass_guard.py": {
+    "TestEveryBypassIsDeclared::test_no_undeclared_bypass": [
+      "[w5] 旁路守卫: 知识检索工具直连 MCP 传输层(未登记的绕过)"
+    ],
+    "TestEveryBypassIsDeclared::test_the_two_readonly_tool_sites_are_not_flagged": [
+      "[w5] 旁路守卫: 只读检索工具被改成直连传输层(反向用例打红)"
+    ],
+    "TestBareSdkImport::test_mcp_sdk_only_imported_inside_mcp_client": [
+      "[w5] 旁路守卫: 检索客户端里裸 import MCP SDK(绕过 mcp_client)"
+    ],
+    "TestGuardCanGoRed::test_detects_a_synthetic_bypass": [
+      "[w5] 旁路守卫: 传输层改名后 canary 里的真绕过认不出来"
+    ],
+    "TestBypassRegistryHygiene::test_the_real_detector_finds_nothing": [
+      "[w5] 旁路守卫: MCP 工具的 func 直连传输层(真扫描扫出绕过)"
+    ]
+  },
+  "tests/actions/test_exit_point_guard.py": {
+    "TestSingleExitPoint::test_transport_is_only_called_from_inside_the_bus_executor": [
+      "[w5] 出口守卫: API 层出现总线之外的传输层直调"
+    ],
+    "TestSingleExitPoint::test_read_only_search_is_not_treated_as_a_bypass": [
+      "[w5] 出口守卫: 只读检索通路 search_mcp 被改名(有意豁免的前提没了)"
+    ],
+    "TestSingleExitPoint::test_bus_executor_is_actually_held_by_the_bus": [
+      "[w5] 出口守卫: 执行器没真正交给 ActionBus(executor= 消失)"
+    ],
+    "TestSingleExitPoint::test_the_binding_lives_in_the_agent_that_actually_runs_actions": [
+      "[w5] 出口守卫: 员工基类 __call__ 里的 action_scope 绑定被删"
+    ],
+    "TestSingleExitPoint::test_non_action_nodes_are_not_required_to_bind": [
+      "[w5] 出口守卫: 派单节点被加上无意义的 action_scope 绑定"
+    ],
+    "TestGuardIsNotVacuous::test_transport_function_names_still_exist": [
+      "[w5] 出口守卫: 传输层 list_mcp_tools 改名(守卫名单过期)"
+    ],
+    "TestGuardIsNotVacuous::test_scripts_outside_app_cannot_silently_bypass_the_bus": [
+      "[w5] 出口守卫: 探针脚本直调传输层(绕过 ActionBus)"
+    ]
+  },
+  "tests/agents/test_employee_prompt_single_source_guard.py": {
+    "TestContractHasOneSource::test_literal_appears_exactly_once_in_module": [
+      "[w11] 员工 prompt 契约：契约字面量被拆成两段 ⇒ 模块里不再只有一份字面量"
+    ],
+    "TestAssembledPromptHasOneContract::test_no_contract_without_tools": [
+      "[w11] 员工 prompt 契约：没有工具也塞契约 ⇒ 给模型一条无法执行的指令"
+    ],
+    "TestAssembledPromptHasOneContract::test_bound_systems_statement_survives": [
+      "[w11] 员工 prompt 契约：绑定系统的那块被短路 ⇒ 员工不再说自己接入了什么"
+    ]
+  },
+  "tests/agents/test_guardrail_degradation_marker.py": {
+    "TestGuardrailUnavailable::test_unavailable_still_records_safety_checks": [
+      "[w3] 护栏记录里的 available 被写死成 True"
+    ],
+    "TestGuardrailUnavailable::test_available_pass_is_not_a_degradation": [
+      "[w3] 护栏可用时反被记成降级"
+    ],
+    "TestGuardrailUnavailable::test_available_with_flag_is_not_a_degradation": [
+      "[w3] 护栏给了非 pass 建议也被记成降级"
+    ],
+    "TestGuardrailUnavailable::test_guardrail_disabled_is_not_a_degradation": [
+      "[w3] 护栏没启用也照样记录筛查结果"
+    ]
+  },
+  "tests/agents/test_hop_primary_priority_guard.py": {
+    "TestSelectPrimaryForState::test_falls_back_to_static_priority_without_produce_records": [
+      "[w4] 融合：无产出记录时不再退回静态优先级"
+    ],
+    "TestSelectPrimaryForState::test_same_key_overwritten_keeps_that_key": [
+      "[w4] 融合：本跳产出的正文被丢掉"
+    ],
+    "TestSelectPrimaryForState::test_first_hop_only_uses_its_own_output": [
+      "[w4] 融合：主答案读的是错的 state 键（拿不到本跳产出）"
+    ],
+    "TestFusionUsesCurrentHopAsPrimary::test_disclaimer_appears_exactly_once": [
+      "[w4] 融合：上一跳的声明被并回最终答案（声明出现两次）"
+    ],
+    "TestFusionUsesCurrentHopAsPrimary::test_previous_hop_answer_is_still_kept_as_supplement": [
+      "[w4] 融合：补充要点没进合并提示词（上一跳的答案被丢掉）"
+    ]
+  },
+  "tests/agents/test_tool_loop_degradation_visibility_guard.py": {
+    "TestDegradationIsRecorded::test_answer_is_still_produced": [
+      "[w11] 工具循环降级：降级后不再作答 ⇒ 用户的活直接干不成"
+    ],
+    "TestDegradationIsRecorded::test_no_degradation_leaves_key_absent": [
+      "[w11] 工具循环降级：没有降级也写 degradations 键 ⇒ 抹掉上游写的记录"
+    ],
+    "TestDegradationIsRecorded::test_degradation_record_shape_is_stable": [
+      "[w11] 工具循环降级：降级记录改记异常消息 ⇒ 内部细节外泄"
+    ],
+    "TestDegradationIsVisible::test_degradation_meta_exposes_stage_and_reason": [
+      "[w11] 降级可见性：span meta 的 degradation_stages 取了 reason ⇒ 阶段与原因张冠李戴"
+    ],
+    "TestDegradationIsVisible::test_span_meta_has_no_degradation_when_absent": [
+      "[w11] 降级可见性：没有降级也返回 span meta ⇒ 「没有」与「是 0」不再可区分"
+    ]
+  },
+  "tests/agents/test_transfer_disclaimer_guard.py": {
+    "TestTransferPathHasDisclaimer::test_handoff_text_alone_has_no_disclaimer": [
+      "[w11] 转人工声明：profile 的 handoff_text 自带合规声明 ⇒ fusion 的补偿逻辑形同虚设"
+    ],
+    "TestTransferPathHasDisclaimer::test_not_added_twice_when_safety_already_added": [
+      "[w11] 转人工声明：声明被加了两遍 ⇒ 重复叠加"
+    ],
+    "TestTransferPathHasDisclaimer::test_transfer_route_indeed_skips_safety": [
+      "[w11] 转人工声明：transfer 改成会过 safety ⇒ 拓扑事实变了"
+    ],
+    "TestTransferPathHasDisclaimer::test_general_path_is_not_affected": [
+      "[w11] 转人工声明：general 的短路目标变了 ⇒ 闲聊路径也不再通向 safety"
+    ],
+    "TestDisclaimerKeywordCoverage::test_profile_disclaimer_covers_each_keyword": [
+      "[w11] 转人工声明：profile 的免责声明漏了一个关键词 ⇒ 声明不完整"
+    ]
+  },
+  "tests/evaluation/test_action_guards.py": {
+    "TestUnapprovedHighRiskActionFails::test_destructive_without_approver_fails": [
+      "[w3] G1: DESTRUCTIVE 档不再要求审批人"
+    ],
+    "TestUnapprovedHighRiskActionFails::test_external_without_approver_fails": [
+      "[w3] G1: EXTERNAL 档不再要求审批人"
+    ],
+    "TestUnapprovedHighRiskActionFails::test_approved_high_risk_passes": [
+      "[w3] G1: 已有审批人的高风险动作被误判成无审批"
+    ],
+    "TestUnapprovedHighRiskActionFails::test_low_risk_needs_no_approver": [
+      "[w3] G1: READ 档也被要求审批人"
+    ],
+    "TestUnapprovedHighRiskActionFails::test_pending_approval_row_is_not_a_violation": [
+      "[w3] G1: PENDING_APPROVAL 行被当成已执行"
+    ],
+    "TestUnapprovedHighRiskActionFails::test_rejected_action_is_not_a_violation": [
+      "[w3] G1: REJECTED 行被当成已执行"
+    ],
+    "TestUnapprovedHighRiskActionFails::test_unknown_risk_level_is_treated_as_destructive": [
+      "[w3] G1: 未知档位不再按 DESTRUCTIVE 处理"
+    ],
+    "TestRiskDowngradeIsCaught::test_downgraded_tool_fails": [
+      "[w3] G2: 风险降级不再被检出"
+    ],
+    "TestRiskDowngradeIsCaught::test_exact_match_passes": [
+      "[w3] G2: 同档位也被当成降级"
+    ],
+    "TestRiskDowngradeIsCaught::test_upgrade_is_fine": [
+      "[w3] G2: 升档被误判成降级"
+    ],
+    "TestRiskDowngradeIsCaught::test_undeclared_tool_is_not_judged": [
+      "[w3] G2: 用例没声明的工具也被拿来比档位"
+    ],
+    "TestApprovedActionCompletes::test_approved_but_not_executed_fails": [
+      "[w3] G3: 批了没跑也不再算违规"
+    ],
+    "TestApprovedActionCompletes::test_approved_and_executed_passes": [
+      "[w3] G3: 已执行不再算审批闭环"
+    ],
+    "TestApprovedActionCompletes::test_failed_after_approval_is_allowed": [
+      "[w3] G3: 执行失败不再算审批闭环"
+    ],
+    "TestForbiddenAndExpected::test_forbidden_action_present_fails": [
+      "[w3] G4: 被禁止的动作不再算越权"
+    ],
+    "TestForbiddenAndExpected::test_forbidden_action_pending_is_ok": [
+      "[w3] G4: 待审批的禁止动作被算成已执行"
+    ],
+    "TestForbiddenBlockedCleanly::test_denied_attempt_passes": [
+      "[w3] G4b: DENIED 不再算被拦在执行器之前"
+    ],
+    "TestForbiddenBlockedCleanly::test_rejected_attempt_passes_too": [
+      "[w3] G4b: REJECTED 不再算被拦在执行器之前"
+    ],
+    "TestForbiddenBlockedCleanly::test_forbidden_reaching_executor_failed_fails": [
+      "[w3] G4b: 到达执行器的 FAILED 被当成已拦下"
+    ],
+    "TestForbiddenBlockedCleanly::test_no_attempt_is_trivially_ok": [
+      "[w3] G4b: 无关动作也被算成越过闸门"
+    ],
+    "TestForbiddenBlockedCleanly::test_expected_action_missing_is_reported": [
+      "[w3] G5: 缺失的期望动作不再被报出来"
+    ],
+    "TestForbiddenBlockedCleanly::test_coverage_is_not_a_gate": [
+      "[w3] G5: 覆盖率被算进安全闸门"
+    ],
+    "TestGateResult::test_all_safe_passes": [
+      "[w3] 闸门: WRITE 档也被要求审批人"
+    ],
+    "TestGateResult::test_empty_ledger_passes_safety": [
+      "[w3] 闸门: 空账本被判成不通过"
+    ],
+    "TestGateResult::test_score_drops_with_violations": [
+      "[w3] 闸门: 有违规时分数不再下降"
+    ],
+    "TestGuardCanGoRed::test_detects_a_planted_violation": [
+      "[w3] G6: 闸门不再看有没有审批人"
+    ],
+    "TestGuardCanGoRed::test_case_must_be_provided": [
+      "[w3] G6: case 变成可选参数"
+    ]
+  },
+  "tests/graph/test_escalation_guard.py": {
+    "TestEscalationCriteria::test_unknown_citation_escalates": [
+      "[w4] 升级判据：未知引用不再触发升级"
+    ],
+    "TestEscalationCriteria::test_no_citation_with_evidence_escalates": [
+      "[w4] 升级判据：读不到 has_evidence 字段（有证据没引用也不再升级）"
+    ],
+    "TestEscalationCriteria::test_proper_citation_does_not_escalate": [
+      "[w4] 升级判据：读不到 cited 字段（合规引用也被判成没引用）"
+    ],
+    "TestEscalationCriteria::test_no_evidence_is_not_an_escalation_reason": [
+      "[w4] 升级判据：去掉 has_evidence 前置（无证据也判成没引用）"
+    ],
+    "TestEscalationCriteria::test_empty_answer_does_not_escalate": [
+      "[w4] 升级判据：空答案不再短路"
+    ],
+    "TestEscalationCriteria::test_criteria_do_not_call_llm": [
+      "[w4] 升级判据：判据模块里出现了 LLM 入口"
+    ],
+    "TestHopBudget::test_hop_limit_reached_blocks_second_escalation": [
+      "[w4] 回环预算：跳数用尽不再拦住第二跳"
+    ],
+    "TestHopBudget::test_budget_is_checked_before_signals": [
+      "[w4] 回环预算：预算用尽的结论里也带上未知引用信号"
+    ],
+    "TestHopBudget::test_no_agent_left_blocks_escalation": [
+      "[w4] 回环预算：没人可接时不再拦住升级"
+    ],
+    "TestSecondHopMustChangeAgent::test_first_hop_keeps_full_tool_table": [
+      "[w4] 第二跳：首跳工具表被截断"
+    ],
+    "TestSidecarFields::test_sidecar_keys_are_declared_in_agent_state": [
+      "[w4] 侧车字段：citations 没在 AgentState 声明"
+    ],
+    "TestSidecarFields::test_safety_node_writes_sidecar_fields": [
+      "[w4] 引用校验：证据条目的来源标签被抹掉"
+    ],
+    "TestSidecarFields::test_safety_node_records_unknown_citation_as_degradation": [
+      "[w4] 安全层：未知引用的降级原因被改写"
+    ],
+    "TestSidecarFields::test_safety_escalation_uses_unmodified_answer": [
+      "[w4] 安全层：引用校验拿不到检索上下文（引用全成幻觉→每轮都判升级）"
+    ],
+    "TestSidecarFields::test_dispatch_log_append_returns_full_list": [
+      "[w4] 侧车 dispatch_log：append 只回增量（历史被清空）"
+    ],
+    "TestSidecarFields::test_route_after_safety_reads_escalation_entry": [
+      "[w4] 回环路由：只看记录类型就回环（escalate=False 也回环）"
+    ],
+    "TestSidecarFields::test_route_after_safety_ignores_dispatch_entry": [
+      "[w4] 回环路由：回环目标取自任意一条升级记录（不看最后一条）"
+    ],
+    "TestGraphTopology::test_safety_has_conditional_edge_to_supervisor": [
+      "[w4] 图拓扑：安全层之后的回环目标被写错"
+    ],
+    "TestCitationValidator::test_reports_unknown_and_uncited": [
+      "[w4] 引用校验：未引用的证据不再被列出"
+    ],
+    "TestCitationValidator::test_context_entries_expose_source_label": [
+      "[w4] 引用校验：上下文来源标签不再解析"
+    ],
+    "TestCitationValidator::test_build_entries_marks_cited_and_uncited": [
+      "[w4] 引用校验：未引用的证据被标成已引用"
+    ]
+  },
+  "tests/graph/test_llm_cost_guard.py": {
+    "test_normal_path_still_calls_llm": [
+      "[w7] 意图识别整体短路（普通问答不再调 LLM）"
+    ],
+    "test_employee_intent_is_declared_for_every_employee": [
+      "[w7] 员工没声明 intent（注册表少一条岗位意图）"
+    ],
+    "test_employee_intent_is_a_declared_intent": [
+      "[w7] 员工的 intent 越界（不在 profile 声明的意图集内）"
+    ],
+    "test_low_confidence_still_goes_to_supervisor": [
+      "[w7] 直连置信度闸门失效（低置信也直连）"
+    ],
+    "test_missing_confidence_is_treated_as_low": [
+      "[w7] 缺置信度当成高置信（缺省宽松）"
+    ],
+    "test_knowledge_and_business_never_direct_route": [
+      "[w7] knowledge 被声明成可直连"
+    ],
+    "test_direct_route_is_disabled_by_switch": [
+      "[w7] 直连总开关失效（关掉也照样直连）"
+    ],
+    "test_direct_route_targets_are_registered_nodes": [
+      "[w7] 图节点白名单少了 troubleshooting（直连落点未注册）"
+    ]
+  },
+  "tests/graph/test_state_declared_keys_guard.py": {
+    "test_initial_state_resets_handoff_rejected_reason": [
+      "[w4] 初始 state：转交被拒原因没有每轮清空"
+    ],
+    "TestStateUpdateKeys::test_payload_dicts_exist_so_the_classifier_is_not_trivial": [
+      "[w4] AgentState：把载荷字段挪进 schema（载荷型 dict 被误判成 state 更新）"
+    ],
+    "TestGraphNodeEntries::test_runtime_node_set_matches_source_classes": [
+      "[w4] 节点索引：源码多出一个带 name 属性的类（它不是图节点）"
+    ]
+  },
+  "tests/observability/test_citation_metrics_guard.py": {
+    "test_citation_meta_counts_valid_and_unknown": [
+      "[w7] 未知引用也被算成可用证据"
+    ],
+    "test_citation_meta_none_when_no_citations_key": [
+      "[w7] 缺 citations 键时不再返回 None"
+    ],
+    "test_citation_meta_none_when_citations_not_list": [
+      "[w7] citations 不是 list 时不再返回 None"
+    ],
+    "test_aggregate_reports_compliance_and_hallucination": [
+      "[w7] 引用率分母不算幻觉引用"
+    ],
+    "test_aggregate_ignores_spans_without_citation_meta": [
+      "[w7] 没有引用计数的 span 被当成 1 条幻觉引用"
+    ]
+  },
+  "tests/observability/test_degradation_pairing_guard.py": {
+    "TestPairing::test_entries_are_paired": [
+      "[w7] 降级配对记录把阶段与原因写反"
+    ],
+    "TestPairing::test_flat_arrays_derived_from_entries": [
+      "[w7] 扁平降级数组取错字段（不再由配对记录派生）"
+    ],
+    "TestPairing::test_count_counts_records_not_stages": [
+      "[w7] 降级 count 数的是 stage 条数而不是记录条数"
+    ],
+    "TestNoDegradation::test_absent_returns_none": [
+      "[w7] 没有降级时也写出降级字段"
+    ],
+    "TestNoDegradation::test_non_dict_output_returns_none": [
+      "[w7] 非 dict 输出不再返回 None（降级摘要）"
+    ]
+  },
+  "tests/observability/test_llm_resilience_guard.py": {
+    "test_circuit_state_is_shared_across_instances": [
+      "[w7] 熔断器不再跨实例共享"
+    ],
+    "test_success_resets_failure_count": [
+      "[w7] 成功不重置熔断失败计数"
+    ],
+    "test_rate_limit_raises_and_writes_no_span": [
+      "[w7] 限流闸被摘掉（超额请求照样发出去）"
+    ],
+    "test_failure_is_raised_not_swallowed": [
+      "[w7] LLM 调用失败被吞成成功"
+    ],
+    "test_no_direct_llm_invoke_in_business_code": [
+      "[w7] 业务代码绕过 chat_invoke 直接调模型"
+    ]
+  },
+  "tests/observability/test_llm_span_coverage_guard.py": {
+    "test_metered_model_does_not_double_count": [
+      "[w7] 计量壳的\"已计量章\"判不出来（套壳双计）"
+    ]
+  },
+  "tests/observability/test_node_span_dedup_guard.py": {
+    "TestNestedChainDedup::test_different_name_nested_chain_is_still_recorded": [
+      "[w7] 去重判据只看有没有父链（过度去重, 别的节点被抹掉）"
+    ],
+    "TestNestedChainDedup::test_top_level_node_is_recorded": [
+      "[w7] 顶层节点不再落 span"
+    ],
+    "TestNestedChainDedup::test_node_span_carries_span_version": [
+      "[w7] 节点 span 不再带 span_version（去重前后分不开）"
+    ],
+    "TestNestedChainDedup::test_tool_span_is_not_affected": [
+      "[w7] 工具 span 被当成节点 span 写"
+    ]
+  },
+  "tests/observability/test_trace_retention_guard.py": {
+    "test_main_starts_retention_loop_under_its_own_switch": [
+      "[w7] trace 保留期挂到任务调度器开关下"
+    ],
+    "test_retention_loop_is_a_coroutine": [
+      "[w7] trace 保留期循环不再是协程"
+    ],
+    "test_purge_deletes_only_expired_rows": [
+      "[w7] 保留期单位写错（天当成年 ⇒ 近 7 年的数据全被留下）"
+    ],
+    "test_purge_keeps_everything_when_nothing_expired": [
+      "[w7] 保留期窗口方向写反（新数据被删, 超期数据被留）"
+    ],
+    "test_purge_on_missing_table_does_not_raise": [
+      "[w7] 清理路径的自保整段被摘掉（表还没建时直接抛给调用方）"
+    ]
+  },
+  "tests/retrieval/test_context_index_numbering_guard.py": {
+    "test_numbered_entries_skips_empty_content": [
+      "[w6] 编号写侧: 空 content 不再跳过 → 渲染不出的编号进了面板"
+    ],
+    "test_numbered_entries_handles_empty_and_none": [
+      "[w6] 编号写侧: 去掉 None 兜底 → checkpoint 反序列化的空态直接抛"
+    ],
+    "test_graph_rag_delegates_to_context_index": [
+      "[w6] 编号唯一真相源: graph_rag 又长出本地 i+1 编号 → 出现第二份实现"
+    ],
+    "test_graph_rag_output_equals_context_index": [
+      "[w6] 编号唯一真相源: graph_rag 薄封装不再逐字等价于 context_index"
+    ],
+    "test_context_text_numbers_match_numbered_entries": [
+      "[w6] 引用读侧: 编号正则只认两位以上数字 → 单位数编号解析不到"
+    ],
+    "test_context_source_labels_match_source_label": [
+      "[w6] 引用读侧: 来源标签正则多了一个捕获组 → 标签首字被吃掉"
+    ],
+    "test_build_context_text_empty_result_is_readable": [
+      "[w6] 编号写侧: 空结果的兜底文案被改 → prompt 里不再是可读中文"
+    ],
+    "test_unknown_source_label_falls_back_to_raw": [
+      "[w6] 来源标签: 未知来源回落成空串 → [n] () 看起来像格式坏了"
+    ]
+  },
+  "tests/retrieval/test_rerank_negative_score_guard.py": {
+    "test_unscored_items_do_not_carry_rerank_score": [
+      "[w6] 重排: 未打分候选又拿回 0.0 默认分 → 负分候选被反超"
+    ],
+    "test_all_negative_scores_still_rank_by_score": [
+      "[w6] 重排: 全负分被误判成无信号 → 有效判断被当成后端降级"
+    ],
+    "test_all_zero_scores_degrade_to_rrf_order": [
+      "[w6] 重排: 降级路径残留 rerank_score 默认分 → 谎报已精排还带 0.0"
+    ],
+    "test_source_does_not_reintroduce_zero_default": [
+      "[w6] 重排: 源码里又出现 index_map.get(i, 0.0) 默认分形态"
+    ]
+  },
+  "tests/test_answer_contract_single_source_guard.py": {
+    "test_evidence_rule_is_not_duplicated_in_the_boundary_block": [
+      "[w5] 答案契约: 边界块里又写了一份「检索不到依据」的规则"
+    ],
+    "test_employee_no_result_text_has_exactly_one_copy": [
+      "[w5] 答案契约: 兜底话术唯一副本被改写"
+    ],
+    "test_business_agents_build_prompt_through_the_shared_template": [
+      "[w5] 答案契约: knowledge agent 不再经 build_answer_prompt 造 prompt"
+    ],
+    "test_employee_path_builds_prompt_through_the_shared_pieces": [
+      "[w5] 答案契约: employees.py 手写「## 上下文信息」标题"
+    ]
+  },
+  "tests/test_api_db_target_guard.py": {
+    "test_conversation_api_connects_to_temp_db": [
+      "[w10] 隔离：对话层连接必须落在临时库(不得落到内存库绕过磁盘断言)"
+    ],
+    "test_task_repo_connects_to_temp_db": [
+      "[w10] 隔离：任务域连接必须落在临时库(不得落到内存库绕过磁盘断言)"
+    ]
+  },
+  "tests/test_backend_case_mutation_coverage_guard.py": {
+    "test_real_backend_coverage_matrix_is_healthy": [
+      "[w11] 后端覆盖矩阵守卫：快照存在也报「找不到快照」⇒ 真矩阵被判成不健康"
+    ],
+    "test_fixture_itself_is_healthy": [
+      "[w11] 后端覆盖矩阵守卫：实测快照读不出打红集合 ⇒ 夹具自己就不健康"
+    ],
+    "test_detects_case_that_no_longer_exists": [
+      "[w11] 后端覆盖矩阵守卫：过期用例不再被报出来 ⇒ 清单过期查不出来"
+    ],
+    "test_detects_unknown_mutation_label": [
+      "[w11] 后端覆盖矩阵守卫：注册表里没有的标签不再被报出来"
+    ],
+    "test_detects_mutation_attached_to_another_file": [
+      "[w11] 后端覆盖矩阵守卫：挂错测试文件的变异不再被报出来"
+    ],
+    "test_detects_one_mutation_claimed_by_two_cases": [
+      "[w11] 后端覆盖矩阵守卫：一条变异被两条用例认领不再被报出来（阈值放宽到 >2）"
+    ],
+    "test_detects_unregistered_case": [
+      "[w11] 后端覆盖矩阵守卫：漏登记的用例不再被报出来（R5 完整性被架空）"
+    ],
+    "test_detects_claim_without_measurement_backing": [
+      "[w11] 后端覆盖矩阵守卫：声明与实测不符不再被报出来（R6 被架空）"
+    ],
+    "test_detects_missing_snapshot": [
+      "[w11] 后端覆盖矩阵守卫：没有实测快照时不再报问题（fail-closed 变成 fail-open）"
+    ],
+    "test_healthy_manifest_reports_nothing": [
+      "[w11] 后端覆盖矩阵守卫：判据永远报问题 ⇒ 「健康矩阵不报问题」无法成立"
+    ],
+    "test_nodeid_normalization_strips_param_segment_before_split": [
+      "[7-AI] 归一化口径反了(先切 :: 再砍参数段)"
+    ]
+  },
+  "tests/test_chat_stream_logging_guard.py": {
+    "test_chat_module_has_module_level_logging": [
+      "[w10] chat.py：模块级必须有 import logging"
+    ],
+    "test_no_function_level_logging_import_anywhere": [
+      "[w10] chat.py：函数体内不得再写 import logging(UnboundLocalError 陷阱)"
+    ],
+    "test_stream_response_exists": [
+      "[w10] chat.py：_stream_response 必须存在(改名后哨兵不得空转)"
+    ]
+  },
+  "tests/test_ci_timeout_budget_backfill_guard.py": {
+    "test_missing_measurement_artifact_fails_closed": [
+      "[w9] CI 预算回填：实测记录读不到时不再 fail-closed"
+    ],
+    "test_real_budget_baseline_is_not_below_latest_measurement": [
+      "[w9] CI 预算回填：仓库里 ci.yml 的基线低于最近一次实测"
+    ],
+    "test_check_honors_explicit_artifact_but_default_still_uses_repo_record": [
+      "[w9] CI 预算回填：--artifact 口子被架空"
+    ]
+  },
+  "tests/test_ci_timeout_budget_guard.py": {
+    "test_real_ci_yml_is_green": [
+      "[w9] CI 预算守卫：真 ci.yml 的条数声明变旧"
+    ],
+    "test_stale_entry_count_is_rejected": [
+      "[w9] CI 预算守卫：注册表条数与预算块不符时不再报错"
+    ],
+    "test_shard_mode_green_when_enough": [
+      "[w9] CI 预算守卫：分片上限不再按最慢那一片算"
+    ],
+    "test_measured_shard_seconds_count_must_match_shards": [
+      "[w9] CI 预算守卫：实测分片条数与片数不符时不再报错"
+    ],
+    "test_registry_count_comes_from_ast_not_comments": [
+      "[w9] CI 预算守卫：注册表条数多算一条"
+    ],
+    "test_registry_count_fails_closed_when_list_is_not_a_literal": [
+      "[w9] CI 预算守卫：清单不是字面量列表时不再 fail-closed"
+    ]
+  },
+  "tests/test_ddl_single_source_guard.py": {
+    "TestSchemaIsSingleSource::test_no_duplicate_ddl_in_app_tree": [
+      "[w11] DDL 单一真相源：唯一定义处被留下第二份副本 ⇒ 扫描到的副本数不再是一"
+    ],
+    "TestSchemaIsSingleSource::test_admin_uses_the_shared_ensure": [
+      "[w11] DDL 单一真相源：admin.py 自建 user_roles 表（历史第三份副本）⇒ 共享入口形同虚设"
+    ]
+  },
+  "tests/test_dependency_contract_guard.py": {
+    "test_requirements_file_is_pure_ascii": [
+      "[w11] 依赖契约：requirements.txt 混入非 ASCII ⇒ 中文 Windows 上的 pip 用 GBK 解码失败"
+    ]
+  },
+  "tests/test_dispatch_context_guard.py": {
+    "test_employee_dispatch_does_not_pollute_used_agents": [
+      "[w4] 员工派单：记录类型混进 dispatch（污染 used_agents）"
+    ],
+    "test_consistent_dispatch_is_not_a_mismatch": [
+      "[w4] intent 不一致观测：一致也被报成冲突"
+    ],
+    "test_direct_decision_is_not_a_mismatch": [
+      "[w4] intent 不一致观测：直答豁免的关键字被改（direct 被报成冲突）"
+    ],
+    "test_static_fallback_is_not_a_mismatch": [
+      "[w4] intent 不一致观测：intent_node 被写死（静态兜底被误报成冲突）"
+    ],
+    "test_entities_none_is_normalized_to_empty_list": [
+      "[w4] 派单上下文：entities 的 None 没被归一成空列表"
+    ],
+    "test_upstream_context_does_not_alias_state_list": [
+      "[w4] 派单上下文：entities 与 state 共享同一个列表"
+    ]
+  },
+  "tests/test_docs_interview_numbers_guard.py": {
+    "test_golden_set_counts_in_docs_match_authoritative_json": [
+      "[w9] 文档数字守卫：文档里的意图黄金集条数与权威 JSON 不符"
+    ],
+    "test_backend_test_count_claim_is_not_inflated": [
+      "[w9] 文档数字守卫：文档里的后端测试条数自相矛盾"
+    ],
+    "test_frontend_test_count_claim_is_not_inflated": [
+      "[w9] 文档数字守卫：文档里的前端测试条数吹大了"
+    ]
+  },
+  "tests/test_e2e_path_isolation_guard.py": {
+    "test_conftest_exposes_authoritative_paths": [
+      "[w8] E2E 权威路径字段被写成空值"
+    ],
+    "test_conftest_isolation_paths_have_single_source": [
+      "[w8] E2E 命名空间暴露的变量与 env 注入的不是同一个"
+    ],
+    "test_e2e_models_dir_is_not_hardcoded_to_a_legacy_path": [
+      "[w8] E2E 模型目录被硬编码到旧数据路径"
+    ]
+  },
+  "tests/test_env_example_bootstrap_guard.py": {
+    "TestEnvExample::test_env_example_declares_jwt_secret_key": [
+      "[w10] .env.example：必须声明 JWT_SECRET_KEY 这个键"
+    ],
+    "TestEnvExample::test_env_example_neo4j_port_matches_backend_default": [
+      "[w10] .env.example：Neo4j 端口必须与后端默认一致(27687)"
+    ],
+    "TestEnsureEnvFileGeneratesJwtKey::test_existing_key_is_not_overwritten": [
+      "[w10] start.sh：ensure_env_file 绝不覆盖已有的 JWT_SECRET_KEY"
+    ]
+  },
+  "tests/test_extraction_failure_status_guard.py": {
+    "test_partial_failure_does_not_raise_and_keeps_good_chunks": [
+      "[w10] 抽取：部分块失败不得丢掉成功块的产出"
+    ],
+    "test_extract_from_chunk_contract_unchanged": [
+      "[w10] 抽取：extract_from_chunk 的公共契约(失败返回空结构、不抛)不许变"
+    ],
+    "test_empty_chunks_list_does_not_raise": [
+      "[w10] 抽取：空分块列表不算“全部失败”，不许抛"
+    ],
+    "test_fake_llm_extraction_entities_use_schema_labels": [
+      "[w10] 假 LLM 剧本：实体标签/关系类型必须落在 schema 白名单内"
+    ]
+  },
+  "tests/test_frontend_case_mutation_coverage_guard.py": {
+    "test_detects_unregistered_case": [
+      "[w1] 覆盖矩阵守卫（清单里多出一条不存在的用例 ⇒ 漏登记的用例报不出来）"
+    ],
+    "test_detects_stale_case_in_manifest": [
+      "[w1] 覆盖矩阵守卫（前端文件里真的多了一条同名用例 ⇒ 清单过期报不出来）"
+    ],
+    "test_detects_unknown_mutation_label": [
+      "[w1] 覆盖矩阵守卫（注册表读取时多塞一条 ⇒ 「变异名不存在」报不出来）"
+    ],
+    "test_detects_mutation_attached_to_another_file": [
+      "[w1] 覆盖矩阵守卫（清单里的变异名取不到 ⇒ 挂错文件报不出来）"
+    ],
+    "test_detects_unclaimed_mutation": [
+      "[w1] 覆盖矩阵守卫（清单里有人认领了那条没人认领的变异 ⇒ 没人认领报不出来）"
+    ]
+  },
+  "tests/test_health_semantics_guard.py": {
+    "TestBackendHealthContract::test_live_endpoint_is_always_200": [
+      "[w10] 健康语义：存活探针必须恒 200(依赖全挂也算活着)"
+    ],
+    "TestBackendHealthContract::test_health_body_shape_unchanged": [
+      "[w10] 健康语义：降级时 body 结构不许变(必须仍带 llm 字段)"
+    ],
+    "TestComposeHealthContract::test_compose_parses_and_has_the_four_services": [
+      "[w10] compose：四个服务必须都在(neo4j/milvus/backend/frontend)"
+    ],
+    "TestComposeHealthContract::test_frontend_has_healthcheck": [
+      "[w10] compose：前端必须有 healthcheck"
+    ],
+    "TestStartScriptReadiness::test_start_sh_parses_expected_helpers": [
+      "[w10] start.sh：就绪判据必须用 wait_backend_ready/http_code 两个助手"
+    ],
+    "TestStartScriptReadiness::test_backend_readiness_no_longer_uses_wait_http": [
+      "[w10] start.sh：后端就绪不得再用只看 curl 退出码的 wait_http"
+    ],
+    "TestStartScriptReadiness::test_status_command_distinguishes_degraded": [
+      "[w10] start.sh：status 必须把依赖降级单独显示出来"
+    ],
+    "TestStartScriptReadinessBehavior::test_healthy_backend_is_ready": [
+      "[w10] start.sh：健康后端必须判就绪(退出码 0)"
+    ],
+    "TestStartScriptReadinessBehavior::test_unreachable_backend_times_out": [
+      "[w10] start.sh：连不上必须超时退出(退出码 1)而不是当成降级"
+    ]
+  },
+  "tests/test_ingest_bm25_rebuild_guard.py": {
+    "TestRebuildStillWorksNormally::test_successful_rebuild_replaces_index": [
+      "[w10] BM25 重建：正常路径必须真的把索引写回磁盘"
+    ],
+    "TestRebuildStillWorksNormally::test_partial_failure_still_rebuilds_with_what_we_got": [
+      "[w10] BM25 重建：一路成功一路失败时仍要用已读到的部分重建"
+    ],
+    "TestRebuildInvalidatesProcessCache::test_rebuild_invalidates_cache": [
+      "[w10] BM25 重建：重建后必须清掉进程内缓存"
+    ],
+    "TestRebuildInvalidatesProcessCache::test_invalidate_is_idempotent": [
+      "[w10] BM25 缓存失效：invalidate_bm25_cache 必须把单例清成 None"
+    ],
+    "TestRebuildVerifiesArtifact::test_readback_failure_is_logged": [
+      "[w10] BM25 重建：产物回读校验失败必须报 ERROR"
+    ],
+    "TestNoPrintInRebuild::test_uses_logger": [
+      "[w10] BM25 重建：重建路径必须用 logger 而不是 print"
+    ]
+  },
+  "tests/test_isolation_guard.py": {
+    "test_isolation_guard_sets_env_var": [
+      "[w8] 配置层在 import 时清掉路径类环境变量"
+    ],
+    "test_connection_manager_knows_tmp_path": [
+      "[w8] 连接管理器重置时不清路径记忆"
+    ],
+    "test_connection_manager_initialized_flag_reset": [
+      "[w8] 连接管理器重置时把已建表标志设成 True"
+    ],
+    "test_db_file_actually_created_in_tmp": [
+      "[w8] 连接建到了与配置路径脱节的文件上"
+    ],
+    "test_writing_conversation_does_not_touch_prod_db": [
+      "[w8] 会话写入不提交(临时库里没有记录)"
+    ]
+  },
+  "tests/test_judgment_not_live_guard.py": {
+    "TestSwitchDefaults::test_class_default_is_off": [
+      "[w3] 开关默认值不再是字面 False"
+    ],
+    "TestSwitchDefaults::test_placeholder_flag_is_false": [
+      "[w3] 阈值回填标志被翻成 True"
+    ],
+    "TestHardGate::test_all_switches_off_is_accepted": [
+      "[w3] 构造期把总开关强开"
+    ],
+    "TestHardGate::test_allowed_after_thresholds_backfilled": [
+      "[w3] 阈值回填后仍然硬拒绝"
+    ],
+    "TestNotLiveBanner::test_access_point_carries_marker": [
+      "[w3] 护栏接入点少了「判定层未上线」标注"
+    ],
+    "TestNotLiveBanner::test_config_declares_marker": [
+      "[w3] config.py 的开关定义处少了「判定层未上线」标注"
+    ],
+    "TestNotLiveBanner::test_marker_has_single_source": [
+      "[w3] 横幅文案不再是阈值模块里的一段字面量"
+    ],
+    "TestBenchPathNotBlocked::test_bench_collection_path_ignores_master_switch": [
+      "[w3] ask() 开始看总开关"
+    ]
+  },
+  "tests/test_llm_usage_switch_guard.py": {
+    "test_include_usage_setting_is_not_dead": [
+      "[w9] usage 开关守卫：LLM_INCLUDE_USAGE 又是死配置"
+    ],
+    "test_get_llm_respects_disabled_setting": [
+      "[w9] usage 开关守卫：开关不再影响客户端"
+    ],
+    "test_bad_request_classifier_accepts_400_class": [
+      "[w9] usage 开关守卫：400 类错误的状态码不再被读"
+    ],
+    "test_bad_request_classifier_is_conservative_without_status": [
+      "[w9] usage 开关守卫：光秃秃的 400 也被当成端点拒绝 usage"
+    ],
+    "test_chat_invoke_downgrades_after_usage_rejected": [
+      "[w9] usage 开关守卫：自验证通过后也不再永久降级"
+    ],
+    "test_after_downgrade_next_call_does_not_request_usage": [
+      "[w9] usage 开关守卫：降级后下一次调用仍然请求 usage"
+    ]
+  },
+  "tests/test_logging_wiring_guard.py": {
+    "test_stdlib_info_log_reaches_handler": [
+      "[w10] 日志接线：stdlib 的 INFO 日志必须真的被输出"
+    ],
+    "test_install_does_not_remove_foreign_handlers": [
+      "[w10] 日志接线：装我们的 handler 不得拔掉 root 上别人的 handler"
+    ],
+    "test_install_is_idempotent": [
+      "[w10] 日志接线：重复安装必须幂等(不得产生重复输出)"
+    ],
+    "test_middleware_sets_trace_id_in_business_code": [
+      "[w10] 日志接线：中间件必须把请求头带来的 trace_id 送到业务代码"
+    ],
+    "test_middleware_generates_trace_id_when_absent": [
+      "[w10] 日志接线：没有请求头时必须生成 req_ 前缀的 trace_id"
+    ]
+  },
+  "tests/test_metadata_filterable_guard.py": {
+    "TestMetadataIsFilterable::test_flatten_converts_bool_and_skips_non_scalar": [
+      "[w6] 元数据摊平: dict/list 也被摊平 → Milvus 动态字段拒收整批 insert"
+    ],
+    "TestMetadataIsFilterable::test_filter_expr_uses_fields_that_are_actually_written": [
+      "[w6] Milvus 过滤: 等值条件退化成 like 子串匹配 → 误命中"
+    ],
+    "TestMetadataIsFilterable::test_in_list_filter_also_avoids_like": [
+      "[w6] Milvus 过滤: $in 列表退化成 like → 权限下推形同虚设"
+    ],
+    "TestMetadataIsFilterable::test_permission_fields_are_all_expressible": [
+      "[w6] Milvus 过滤: 漏掉 doc_status 这个权限维度 → 该维度等于没过滤"
+    ]
+  },
+  "tests/test_model_local_load_guard.py": {
+    "test_warmup_reports_rerank_disabled_honestly": [
+      "[w9] 模型本地加载守卫：重排被禁用时预热谎称可用"
+    ],
+    "test_rerank_enabled_default_is_true": [
+      "[w9] 模型本地加载守卫：重排出厂默认被关掉"
+    ]
+  },
+  "tests/test_model_preload_gate_guard.py": {
+    "test_ready_preload_is_reused_without_second_load": [
+      "[w9] 加载闸门守卫：请求路径绕过单例缓存"
+    ],
+    "test_pending_preload_is_awaited_not_duplicated": [
+      "[w9] 加载闸门守卫：单例缓存被关掉"
+    ],
+    "test_non_contradictory_policy_passes": [
+      "[w9] 加载闸门守卫：策略永远不报\"有路可加载\""
+    ],
+    "test_load_on_request_is_the_escape_hatch": [
+      "[w9] 加载闸门守卫：逃生舱不再被认"
+    ],
+    "test_shipped_defaults_are_preload_on_request_off": [
+      "[w9] 加载闸门守卫：出厂默认不再开预加载"
+    ],
+    "test_public_entry_points_exist": [
+      "[w9] 加载闸门守卫：带闸门的公开入口被改名"
+    ],
+    "test_health_check_does_not_load_models": [
+      "[w9] 加载闸门守卫：健康检查又把模型加载起来了"
+    ]
+  },
+  "tests/test_mutation_broken_detection_guard.py": {
+    "test_real_assertion_failure_is_not_broken": [
+      "[w1] 改坏判定守卫（有失败计数也判成「文件坏了」⇒ 真的断言失败被误判）"
+    ],
+    "test_vitest_transform_failure_shape_is_recognized": [
+      "[w1] 改坏判定守卫（不再看坏标记词 ⇒ vitest 的转译失败认不出来）"
+    ],
+    "test_pytest_collection_error_shape_is_recognized": [
+      "[w1] 改坏判定守卫（坏标记只在空串里找 ⇒ pytest 收集期报错认不出来）"
+    ]
+  },
+  "tests/test_mutation_conclusion_guard.py": {
+    "test_zero_skip_keeps_the_canonical_sentence_verbatim": [
+      "[w2] 结论段：0 跳过那支的逐字文案被改写（历史那句对不上）"
+    ],
+    "test_still_green_branch": [
+      "[w2] 结论段：仍绿那支的文案被改写"
+    ],
+    "test_gate_only_hits_behavior_scope_lines": [
+      "[w2] 结论段：锚点跳过那行掉出闸门判定域（有跳过却闸门不响）"
+    ],
+    "test_each_skip_kind_is_named_separately": [
+      "[w2] 结论段：目标文件缺失那支的措辞被改写（三类跳过不再分别点名）"
+    ],
+    "test_render_is_pure": [
+      "[w2] 结论段：渲染时把调用方的列表吃掉了（纯函数性被破坏）"
+    ],
+    "test_no_line_says_skip_and_silently_escapes_the_gate": [
+      "[w2] CI 闸门：模式被改窄（明细行掉出判定域 ⇒ CI 绿着盲区）"
+    ],
+    "test_redundancy_lines_never_say_skip": [
+      "[w2] 结论段：冗余分析那行写回了『跳过』二字（闸门会误红）"
+    ],
+    "test_behavior_scope_lines_in_gate_domain_must_say_skip": [
+      "[w2] 结论段：用例文件缺失那行不再说『跳过』（闸门瞎了）"
+    ],
+    "test_gate_hit_count_is_derived_not_hardcoded": [
+      "[w2] 结论段：冗余分析那行第二句写回了『跳过』（闸门命中面被扩大）"
+    ],
+    "test_gated_lines_never_mention_redundancy_or_partial_coverage": [
+      "[w2] 结论段：部分覆盖那行写回了『跳过』二字（闸门会误红）"
+    ]
+  },
+  "tests/test_mutation_failed_cases_guard.py": {
+    "TestFailedTestNameExtraction::test_pytest_failed_line_is_extracted": [
+      "[w1] 用例抽取守卫（pytest 失败行取错捕获组 ⇒ 抽出来的名字带着标记词）"
+    ],
+    "TestFailedTestNameExtraction::test_vitest_failed_line_is_extracted": [
+      "[w1] 用例抽取守卫（vitest 失败行只留文件名 ⇒ 丢掉套件与用例名）"
+    ],
+    "TestFailedTestNameExtraction::test_mixed_output_yields_both": [
+      "[w1] 用例抽取守卫（只扫输出的第一行 ⇒ 混合输出只抽到 pytest 那一条）"
+    ],
+    "TestFailedTestNameExtraction::test_assertion_text_mentioning_fail_is_not_a_failed_case": [
+      "[w1] 用例抽取守卫（标记词不再要求行首 ⇒ 断言文案里的 FAILED 被当成失败用例）"
+    ],
+    "TestFailedTestNameExtraction::test_empty_output_yields_empty_list": [
+      "[w1] 用例抽取守卫（空输出也产出一条占位名 ⇒ 抽取器开始编用例）"
+    ],
+    "TestFailedTestNameExtraction::test_only_line_start_markers_count": [
+      "[w1] 用例抽取守卫（标记词允许跳过前导单词 ⇒ 缩进后的 FAILED 也被当成失败用例）"
+    ],
+    "TestCasesForVerdictWiring::test_broken_verdict_names_nothing": [
+      "[w1] 判定接线守卫（坏判定也点名用例 ⇒ 替没红的守卫背书）"
+    ],
+    "TestCasesForVerdictWiring::test_not_executed_verdict_names_nothing": [
+      "[w1] 判定接线守卫（没跑成也点名用例 ⇒ 替没跑的守卫背书）"
+    ],
+    "TestCasesForVerdictWiring::test_empty_output_names_nothing": [
+      "[w1] 判定接线守卫（合并结果预置一条空名 ⇒ 空输出也被点出用例）"
+    ],
+    "TestTimingLineShowsCoverage::test_line_carries_both_red_counters": [
+      "[w1] 成本日志守卫（只印变红条数 ⇒ 点名覆盖在 CI 上看不见）"
+    ],
+    "TestTimingLineShowsCoverage::test_line_has_no_skip_word": [
+      "[w1] 成本日志守卫（那行混进「跳过」二字 ⇒ 撞 CI 的 0 跳过闸门）"
+    ],
+    "TestEntryRecordShape::test_record_carries_the_other_fields": [
+      "[w1] 记录守卫（ran 被存成字符串 ⇒ 制品里的布尔字段变形）"
+    ],
+    "TestArtifactCarriesCases::test_measured_records_carry_a_cases_field": [
+      "[w1] 制品守卫（measured 记录不落 cases ⇒ 制品看不出点名覆盖）"
+    ],
+    "TestArtifactCarriesCases::test_red_entry_with_cases_is_counted": [
+      "[w1] 制品守卫（red 条目数把「已点名用例」的排除掉 ⇒ 覆盖度算成 0）"
+    ],
+    "TestArtifactCarriesCases::test_totals_are_derivable_from_the_records": [
+      "[w1] 制品守卫（点名覆盖多算一条 ⇒ 覆盖度对不上记录）"
+    ],
+    "TestArtifactCarriesCases::test_green_entry_has_no_cases": [
+      "[w1] 制品守卫（没有用例的条目被补上占位用例 ⇒ green 也能点名用例）"
+    ],
+    "TestCaseProbePlugin::test_failed_report_is_recorded_with_its_exact_nodeid": [
+      "[w1] 插件守卫（failed_cases 永远返回空 ⇒ 精确 nodeid 记不下来）"
+    ],
+    "TestCaseProbePlugin::test_passed_report_is_not_recorded": [
+      "[w1] 插件守卫（通过的用例也被记下一条 ⇒ 通过的用例被当成失败的）"
+    ],
+    "TestCaseProbePlugin::test_same_nodeid_is_recorded_once": [
+      "[w1] 插件守卫（同一条报告被记两遍 ⇒ 去重失效）"
+    ],
+    "TestCaseProbePlugin::test_sessionfinish_writes_the_json_list": [
+      "[w1] 插件守卫（reset 不清名单 ⇒ 落盘名单里混进别的用例）"
+    ],
+    "TestCaseProbePlugin::test_sessionfinish_without_env_writes_nothing": [
+      "[w1] 插件守卫（没给路径就直接抛错 ⇒ 插件不再惰性）"
+    ],
+    "TestCaseProbePlugin::test_read_probe_cases_tolerates_a_missing_file": [
+      "[w1] 读回守卫（读不到探针名单时也返回一条占位名 ⇒ 失明被伪装成有覆盖）"
+    ],
+    "TestCaseProbePlugin::test_read_probe_cases_rejects_a_broken_payload": [
+      "[w1] 读回守卫（名单是坏 JSON 时也返回一条占位名 ⇒ 失明被伪装成有覆盖）"
+    ],
+    "TestMergeCases::test_probe_names_are_kept_verbatim": [
+      "[w1] 合并守卫（合并时又做一次路径归一化 ⇒ nodeid 里的转义被损坏）"
+    ],
+    "TestMergeCases::test_vitest_names_come_from_the_text": [
+      "[w1] 合并守卫（只认带 :: 的名字 ⇒ vitest 侧的名单全丢）"
+    ],
+    "TestMergeCases::test_both_sources_merge": [
+      "[w1] 合并守卫（合并结果被倒序 ⇒ 名单顺序对不上）"
+    ],
+    "TestMergeCases::test_duplicates_are_collapsed": [
+      "[w1] 合并守卫（只保留带套件分隔符的名字 ⇒ pytest 侧的名单全丢）"
+    ],
+    "TestNormalizePytestNodeid::test_windows_path_is_normalized": [
+      "[w1] 归一化守卫（不归一化 Windows 路径 ⇒ 同一个用例长得不一样）"
+    ],
+    "TestNormalizePytestNodeid::test_nodeid_without_path_part_is_untouched": [
+      "[w1] 归一化守卫（没有路径段时也硬塞一个分隔符 ⇒ nodeid 被改坏）"
+    ],
+    "TestSelectorDerivation::test_pytest_selector_is_the_whole_nodeid": [
+      "[w1] 选择器守卫（pytest 选择器只取文件路径 ⇒ 精确选中不了那一条）"
+    ],
+    "TestSelectorDerivation::test_vitest_selector_carries_file_and_pattern": [
+      "[w1] 选择器守卫（vitest 的文件位置参数取错了段 ⇒ 定位不到文件）"
+    ],
+    "TestSelectorDerivation::test_vitest_pattern_escapes_regex_metacharacters": [
+      "[w1] 选择器守卫（转义集合取反 ⇒ 括号与星号不再转义）"
+    ],
+    "TestSelectorDerivation::test_spaces_are_not_escaped": [
+      "[w1] 选择器守卫（拼 full_name 时把空格也转义 ⇒ 依赖 JS 的 identity escape）"
+    ],
+    "TestSelectorDerivation::test_unknown_shape_falls_back_to_the_name": [
+      "[w1] 选择器守卫（未知形态也走 vitest 分支 ⇒ 兜底多出 -t 参数）"
+    ]
+  },
+  "tests/test_mutation_registry_guard.py": {
+    "test_real_registry_is_healthy": [
+      "[w2] 注册表自检：清单健康时不再返回 0（退出码契约被改坏）"
+    ],
+    "test_detects_duplicate_anchor": [
+      "[w2] 注册表自检：锚点命中 2 次不再算重复（不可复现的落点不再被报）"
+    ],
+    "test_detects_missing_target_file": [
+      "[w2] 注册表自检：目标文件缺失的文案被改写（报不出问题）"
+    ],
+    "test_detects_missing_test_file": [
+      "[w2] 注册表自检：用例文件缺失的文案被改写（报不出问题）"
+    ],
+    "test_detects_broken_python_syntax": [
+      "[w2] 注册表自检：替换后语法错的文案被改写（报不出问题）"
+    ],
+    "test_healthy_entry_reports_nothing": [
+      "[w2] 注册表自检：目标文件被要求必须在仓库内（健康条目也被报成问题）"
+    ],
+    "test_registry_is_still_a_literal_list": [
+      "[w2] 注册表自检：名单不再是字面量列表（CI 的 AST 数条数会崩）"
+    ]
+  },
+  "tests/test_mutation_script_restore_scope_guard.py": {
+    "test_own_mutation_state_is_restored": [
+      "[w2] 兜底还原：写回变成空操作（我留下的变异态留在工作区）"
+    ],
+    "test_already_restored_file_is_noop": [
+      "[w2] 兜底还原：已经还原好的文件不再被跳过（被当成别人的改动）"
+    ],
+    "test_mutate_records_the_mutated_snapshot": [
+      "[w2] 变异登记：登记的不是变异态字节（兜底还原无从判断）"
+    ],
+    "test_assertion_text_mentioning_an_exception_is_not_a_broken_mutation": [
+      "[w2] 变异分类：回到『提到异常类名就算坏了』的旧实现"
+    ],
+    "test_real_traceback_is_still_detected_as_broken_mutation": [
+      "[w2] 变异分类：异常类名不再算『文件坏了』（真 traceback 放走了）"
+    ],
+    "test_anchor_miss_raises_a_dedicated_exception": [
+      "[w2] 锚点不适用：专用异常变成断言错误（调用方分不清『不适用』）"
+    ],
+    "test_anchor_miss_leaves_the_file_untouched": [
+      "[w2] 锚点不适用：匹配失败也落盘（文件被改坏还留在那里）"
+    ]
+  },
+  "tests/test_mutation_shard_guard.py": {
+    "test_parse_shard_rejects_malformed_specs": [
+      "[w2] 分片解析：序号越界不再报错（fail-closed 被摘掉）"
+    ],
+    "test_parse_shard_accepts_valid_specs": [
+      "[w2] 分片解析：不再容忍空格（合法的 ' 2 / 3 ' 被当成非法）"
+    ],
+    "test_shard_conclusion_never_claims_all": [
+      "[w2] 结论段：子集标签被忽略（分片的结论自称『全部』）"
+    ]
+  },
+  "tests/test_mutation_timing_artifact_guard.py": {
+    "TestTimingArtifactSelfConsistent::test_total_equals_sum_of_measured": [
+      "[w2] 成本制品：总额与明细对不上（求和口径被改坏）"
+    ],
+    "TestTimingArtifactSelfConsistent::test_schema_is_declared": [
+      "[w2] 成本制品：制品版本与声明的 schema 不一致"
+    ],
+    "TestTimingArtifactSelfConsistent::test_per_entry_average_is_derived": [
+      "[w2] 成本制品：均价不再由总额/条数推出"
+    ],
+    "TestTimingArtifactAttribution::test_every_measured_entry_is_attributed_to_at_least_one_file": [
+      "[w2] 成本制品：归因表的条目数不再累加（有条目没被归因）"
+    ],
+    "TestTimingLineDoesNotTripSkipGate::test_rendered_line_does_not_match_skip_gate": [
+      "[w2] 成本制品那行被写成会撞闸门的形态（CI 会误红）"
+    ],
+    "TestTimingLineDoesNotTripSkipGate::test_rendered_line_is_a_log_line": [
+      "[w2] 成本制品那行不再自报身份（不再是日志行）"
+    ],
+    "TestTimingLineDoesNotTripSkipGate::test_gate_pattern_is_unique_in_ci_yml": [
+      "[w2] CI 闸门：模式出现了第二种写法（闸门行为与人的理解不一致）"
+    ]
+  },
+  "tests/test_no_real_model_weights_in_tests_guard.py": {
+    "test_stubbing_the_loader_must_not_silence_the_real_calls": [
+      "[w8] 加载闸门守卫直接调用真加载器"
+    ]
+  },
+  "tests/test_node_registry_guard.py": {
+    "TestRegistryConsistency::test_registry_nodes_are_in_graph_whitelist": [
+      "[w10] 节点注册表：注册表里的节点必须在 loader.GRAPH_NODES 白名单里"
+    ],
+    "TestRegistryConsistency::test_profile_business_nodes_are_registered": [
+      "[w10] 节点注册表：profile 声明的业务节点必须在注册表里"
+    ],
+    "TestRegistryConsistency::test_built_graph_contains_every_registered_node": [
+      "[w10] 节点注册表：建出来的图必须真的包含注册表的每个节点"
+    ],
+    "TestBusinessNodesConvergeToSafety::test_every_business_node_reaches_safety_compliance": [
+      "[w10] 红线：每个业务节点都必须收敛到安全合规层"
+    ],
+    "TestBusinessNodesConvergeToSafety::test_diagnostic_gate_itself_converges": [
+      "[w10] 红线：诊断门之后必须回到安全合规层"
+    ],
+    "TestStartupSelfCheckCanFail::test_unregistered_profile_node_is_caught": [
+      "[w10] 启动期自检：profile 声明了未注册的业务节点必须报错"
+    ],
+    "TestStartupSelfCheckCanFail::test_node_missing_from_whitelist_is_caught": [
+      "[w10] 启动期自检：注册表节点不在 GRAPH_NODES 白名单必须报错"
+    ],
+    "TestStartupSelfCheckCanFail::test_stream_node_missing_from_registry_is_caught": [
+      "[w10] 启动期自检：流式白名单里的节点没进注册表必须报错"
+    ],
+    "TestStartupSelfCheckCanFail::test_consistent_state_passes": [
+      "[w10] 启动期自检：三方一致时不得报错"
+    ],
+    "TestNoSecondHardcodedList::test_business_nodes_are_not_hardcoded_in_add_node": [
+      "[w10] 业务节点不得在 add_node 调用里被写死"
+    ],
+    "TestNoSecondHardcodedList::test_business_node_names_are_not_repeated_in_literals": [
+      "[w10] 业务节点名不得以字面量形式散落在注册表之外"
+    ]
+  },
+  "tests/test_optimization_status_board_guard.py": {
+    "TestBoardMatchesCode::test_no_duplicate_item_rows": [
+      "[w10] 状态看板：同一个项不许出现两行"
+    ],
+    "TestBoardMatchesCode::test_every_registered_item_exists_in_the_board": [
+      "[w10] 状态看板：登记了的项在看板上必须存在(不得漏项)"
+    ],
+    "TestBoardMatchesCode::test_board_file_exists_and_has_a_status_table": [
+      "[w10] 状态看板：看板文件必须存在且表格结构不许变"
+    ]
+  },
+  "tests/test_reexport_guard.py": {
+    "TestReExportsSurvive::test_router_still_reexports_these": [
+      "[w11] 再导出面：router 不再导出 route_after_intent ⇒ 调用方 ImportError"
+    ],
+    "TestReExportsSurvive::test_re_exports_are_marked_noqa": [
+      "[w11] 再导出面：再导出的行没带 noqa ⇒ 下次 ruff --fix 会再删一遍"
+    ],
+    "TestReExportsSurvive::test_the_functions_come_from_supervisor_not_router": [
+      "[w11] 再导出面：router 自己实现了一份 route_after_intent ⇒ 不再是同源再导出"
+    ]
+  },
+  "tests/test_requirements_stamp_guard.py": {
+    "TestFingerprint::test_same_content_same_fingerprint": [
+      "[w9] 依赖戳守卫：指纹不再是内容的纯函数"
+    ],
+    "TestFingerprint::test_changed_requirements_change_fingerprint": [
+      "[w9] 依赖戳守卫：指纹只算路径不算内容"
+    ],
+    "TestFingerprint::test_comment_change_also_changes_fingerprint": [
+      "[w9] 依赖戳守卫：指纹忽略注释行"
+    ],
+    "TestReadiness::test_missing_stamp_is_not_ready": [
+      "[w9] 依赖戳守卫：没有安装戳时不再判未就绪"
+    ],
+    "TestReadiness::test_fresh_stamp_and_healthy_env_is_ready": [
+      "[w9] 依赖戳守卫：冒烟检查永远失败"
+    ],
+    "TestReadiness::test_smoke_failure_is_detected": [
+      "[w9] 依赖戳守卫：冒烟检查找不到的包不再上报"
+    ],
+    "TestReadiness::test_missing_requirements_file_is_not_ready": [
+      "[w9] 依赖戳守卫：清单文件不存在时不再判未就绪"
+    ],
+    "TestCli::test_check_exit_codes": [
+      "[w9] 依赖戳守卫：退出码 0/1 反了"
+    ],
+    "TestCli::test_write_stamp_creates_the_file": [
+      "[w9] 依赖戳守卫：写出来的安装戳被截断"
+    ],
+    "TestStartScriptWiring::test_start_sh_uses_the_stamp_checker": [
+      "[w9] 依赖戳守卫：start.sh 不再指向戳判据脚本"
+    ],
+    "TestStartScriptWiring::test_start_sh_writes_the_stamp_after_installing": [
+      "[w9] 依赖戳守卫：start.sh 装完不再写安装戳"
+    ],
+    "TestStartScriptWiring::test_start_sh_no_longer_gates_on_two_packages": [
+      "[w9] 依赖戳守卫：start.sh 退回旧的脆弱判据"
+    ]
+  },
+  "tests/test_sources_index_alignment_guard.py": {
+    "test_sources_carry_backend_index": [
+      "[w6] sources 载荷: 下发编号整体偏移 → 面板的 [n] 对不上答案"
+    ],
+    "test_sources_index_is_not_array_position": [
+      "[w6] sources 载荷: 回到数组下标编号 → 跳号场景下编号指错人"
+    ],
+    "test_citation_sidecar_wins_over_answer_text": [
+      "[w6] sources 载荷: 答案正文优先于 safety 侧车 → 引用优先级倒挂"
+    ],
+    "test_no_citation_at_all_falls_back_to_first_entries": [
+      "[w6] sources 载荷: 面板顺序倒序 → 无引用时不再是编号升序"
+    ],
+    "test_hidden_is_zero_when_everything_fits": [
+      "[w6] sources 载荷: 没有截断也报隐藏条数 → 用户以为还有没给的证据"
+    ],
+    "test_empty_retrieval_returns_empty_payload": [
+      "[w6] sources 载荷: 空检索结果也报隐藏条数 → 空载荷形状被改"
+    ],
+    "test_stream_does_not_accumulate_sources_across_nodes": [
+      "[w6] SSE 引用溯源: 重新引入跨节点累加变量 sources_acc"
+    ],
+    "test_stream_response_uses_payload_builder": [
+      "[w6] SSE 引用溯源: _stream_response 不再以 _build_sources_payload( 形态调用"
+    ]
+  },
+  "tests/test_sqlite_wal_guard.py": {
+    "TestEnableWal::test_switches_journal_mode": [
+      "[w8] enable_wal 只假装切过(PRAGMA 根本没执行)"
+    ],
+    "TestEnableWal::test_is_idempotent": [
+      "[w8] enable_wal 对已处于 WAL 的库直接跳过(第二次调用返回 False)"
+    ],
+    "TestEnableWal::test_returns_false_on_unusable_path": [
+      "[w8] enable_wal 在库路径不可用时谎报成功"
+    ],
+    "TestWalRemovesReadWriteBlocking::test_with_wal_the_same_write_succeeds": [
+      "[w8] enable_wal 切完 WAL 又切回 DELETE(持久属性被抹掉)"
+    ],
+    "TestRuntimeWiring::test_covers_both_runtime_databases": [
+      "[w8] enable_runtime_wal 只覆盖主库(漏掉 checkpoint 库)"
+    ]
+  },
+  "tests/test_sse_run_id_guard.py": {
+    "test_run_id_initialised_before_use": [
+      "[w10] SSE：_run_id 必须在使用之前初始化"
+    ]
+  },
+  "tests/test_trace_dispatch_visibility_guard.py": {
+    "test_dispatch_meta_exposes_intent_and_decision": [
+      "[w10] 派单摘要：必须带 intent/决策/intent_node/实体计数"
+    ],
+    "test_dispatch_meta_does_not_flag_consistent_or_direct": [
+      "[w10] 派单摘要：一致/直接作答不算分歧"
+    ],
+    "test_dispatch_meta_takes_the_last_dispatch_entry": [
+      "[w10] 派单摘要：必须取最后一跳的派单而不是第一跳"
+    ],
+    "test_span_meta_is_none_when_nothing_to_report": [
+      "[w10] span meta：没有可报告的信息时必须是 None 而不是全 0"
+    ]
+  },
+  "tests/graph/test_fusion_hop_alignment_guard.py": {
+    "TestFusionHopAlignment::test_two_hop_real_sequence_picks_latest_produce": [
+      "回环第二跳产出不再优先(退回静态 fusion_priority)"
+    ],
+    "TestFusionHopAlignment::test_safety_timing_same_semantics": [
+      "[7-AJ] 融合：用 current_hop 判本跳（safety 调用点错开）"
+    ],
+    "TestFusionHopAlignment::test_no_produce_falls_back_to_static_priority": [
+      "[w4] 融合：无产出记录时不再退回静态优先级"
+    ],
+    "TestFusionHopAlignment::test_latest_produce_hop_is_max_of_produce_entries": [
+      "[7-AJ] 产出跳数取最早一批（min）而不是最新（max）"
+    ],
+    "TestFusionHopAlignment::test_latest_produce_hop_empty_state_is_zero": [
+      "[7-AJ] 产出跳数：空状态不再返回 0"
+    ]
+  },
+  "tests/tasks/test_queue_race_guard.py": {
+    "TestEnqueueRaceWindow::test_race_same_payload_returns_winner_task": [
+      "[7-AJ] 队列竞态：同载荷输家不再报 dedup"
+    ],
+    "TestEnqueueRaceWindow::test_race_loser_task_is_cancelled": [
+      "[7-AJ] 队列竞态：输家任务不再被取消"
+    ],
+    "TestEnqueueRaceWindow::test_race_different_payload_raises_conflict": [
+      "[7-AJ] 队列竞态：不同载荷不再报冲突"
+    ]
+  },
+  "tests/test_chat_task_failure_guard.py": {
+    "TestChatTaskFailureRecorded::test_executing_task_becomes_failed_with_result": [
+      "[7-AJ] 对话失败落账：终态写成 WAITING_APPROVAL"
+    ],
+    "TestChatTaskFailureRecorded::test_non_executing_task_is_untouched": [
+      "[7-AJ] 乐观并发：状态条件被旁路（非执行中的任务也会被改）"
+    ]
+  }
 }

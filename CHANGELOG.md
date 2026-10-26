@@ -9,6 +9,80 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 批次 7-AJ（修复）：编排正确性三连修 —— fusion 跳数 off-by-one / 对话路径失败不落账 / 队列并发竞态（2026-10-25）
+
+**为什么**
+
+- 全仓编排审计（3 路并行代码审查 + 逐条源码复核）发现三个**正确性**缺陷：
+  行为与文档/人工决策相反、或任务状态对用户撒谎、或至少一次语义下的常态竞态返回 500。
+
+**① fusion「本跳产出优先」恒失效（off-by-one）**
+
+- `dispatch_log.pass_count` 数 escalation 记录，而 `safety.py` 返回前**无条件**追加
+  本跳 escalation（`escalate=False` 也记）→ fusion 在 safety 之后执行时
+  `current_hop` 已 +1，与 produce 记录的 hop 永远错开一位
+  ⇒ `fusion.select_primary_for_state` 的 hop 过滤**恒空**，悄悄退回静态
+  `fusion_priority` ⇒ 回环第二跳的新答案被降成"补充要点"（合并提示词
+  "冲突时以主答案为准"⇒ 新信息被丢弃），与 2026-10-21 D5/E2 人工决策**相反**。
+  单测夹具不复现"safety 先追加"的真实时序就发现不了 —— 守卫第一条用例就是真实时序。
+- 修法：`dispatch_log.latest_produce_hop()`（产出记录最大 hop，与调用点时序无关）；
+  fusion 改用它。safety 调用点语义不变（该判据在两个调用点一致）。
+- 守卫：`tests/graph/test_fusion_hop_alignment_guard.py`（5 条，已验红→验绿）。
+
+**② 对话路径的图执行失败不落账，任务永远停在 EXECUTING**
+
+- `POST /api/chat` 带 `task_id` 时 state.status="EXECUTING" 进图；图内异常
+  （典型：员工工具循环超 `MAX_TOOL_STEPS=8` 抛 RuntimeError）此前只发一条
+  error SSE —— runner 路径会 CAS FAILED（`runner._run_one`），对话路径什么都不做
+  ⇒ 任务在 DB 里永远"执行中"，与失败无法区分。
+- 修法：`chat._fail_task_record`（同步 SQLite 走 `asyncio.to_thread`）——
+  CAS(EXECUTING→FAILED) + `set_result` + `release`，与 runner 同款；
+  对非 EXECUTING 任务是 no-op（排队中/已完成的任务不被误伤）。
+- 守卫：`tests/test_chat_task_failure_guard.py`（3 条，已验红：短路 CAS 后仅 EXECUTING 用例红）。
+
+**③ 队列 enqueue 的 SELECT-then-INSERT 并发窗口 = HTTP 500 + 孤儿任务**
+
+- 两个并发投递（至少一次语义的 webhook 重试恰恰会并发到达）同时通过 SELECT，
+  后 INSERT 者撞 dedup_key 唯一索引 ⇒ 裸 `IntegrityError` 抛成 500，
+  且输家已 `create_task` 一行**永远 PENDING 的幽灵任务**。
+- 修法：捕获 IntegrityError = dedup 信号（与 `scan_due` 同款）——
+  载荷一致 → 返回赢家任务（deduped）；载荷不同 → `QueueConflict`；
+  两种情况输家孤儿任务都 CAS PENDING→CANCELLED（审计可查）。
+- 同批文档对齐：`release()` 的 docstring 与模块头"设计思路 2"声称"完成后释放
+  dedup_key"，实现从未清过。**修文档不修行为** —— dedup_key 持久保留是正确语义
+  （迟到重试只会 dedup 命中，不会建第二个任务重复执行副作用；周期 key 自带周期标识）。
+- 守卫：`tests/tasks/test_queue_race_guard.py`（3 条）—— 用 monkeypatch 在
+  "输家 SELECT 之后、INSERT 之前"精确植入赢家行，确定性复现竞态窗口。
+  ⚠️ 开发中踩了"夹具自己失明"（§40 同款）：plant 助手把 dedup_key 硬编码成
+  第一条用例的值 ⇒ 后两条用例的赢家行根本不构成冲突 ⇒ 假绿。已修为传参。
+
+<!-- SEC7AJ_VERIFY:BEGIN -->
+**验证**
+
+- 三个新守卫的用例全部有**实测背书**（不是"全绿就算数"）：
+  - `tests/graph/test_fusion_hop_alignment_guard.py`（5 条）
+  - `tests/tasks/test_queue_race_guard.py`（3 条）
+  - `tests/test_chat_task_failure_guard.py`（3 条）
+- ⭐ 变异注册表 **699 → 707 条**：**新造 8 条 + 复用 2 条既有变异**
+  （把新守卫文件加进既有变异的用例列表 ⇒ 同一机制打红两处 = **诚实的连带**）。
+- ⭐ 覆盖矩阵同步：受管用例总数 **386 → 397** = 已声明 **367** +
+  豁免 **30** + 未交代 **0**（其中 1 条豁免是"没有专属变异，
+  但性质已被连带证明" ⇒ 豁免 ≠ 没人证明）。
+- ⭐ 实测快照 **707 条**（注册表 AST 实数一致）⇒ **声明 ↔ 实测同源**。
+- 本轮实跑 **57 条**（改动文件上的历史变异 + 新造 + 复用）：
+  **57/57 条 verdict=red**，0 仍绿 / 0 改坏 / 0 没跑成，
+  用时 672.0 秒（隔离副本，提交态 `b60d4e1`）。
+- ⭐⭐ 实跑中**先后两条变异判绿** ⇒ 两次都揪出**真漏洞**（不是产品坏了）：
+  ① 预算回填守卫只判 `rc == 1`、**不判红因** ⇒ 被别的红顶替 ⇒ 性质其实没被守住；
+  ② 分片夹具被**平台上限**压平（`min(need, 360)`）⇒ max 与 sum 变成同一个数
+  ⇒ 守卫对「上限按最慢那一片算」**根本不敏感**。
+  ⇒ 两处都已修（断言指向性质 + 夹具带敏感度自检），并在**基线变绿之后**重测
+  ⇒ 14/14 全红，「分片上限不再按最慢那一片算」那条**打红了它的两条目标用例**。
+- CI「守卫有效性」job 的预算按**实测**回填（`entries` 与 `timeout-minutes`
+  由**仓库内工具**算，平台上限 360 由工具钳制）。
+- ⚠️ 「全量通过」这句话的证据 = 最终**提交态**的全量后端测试（g1）⇒ 见报告 §40.10。
+<!-- SEC7AJ_VERIFY:END -->
+
 ### 批次 7-AI（测试）：后端「用例级覆盖矩阵」补齐 —— 64 个守卫文件 / 386 条缺口 → 357 条专属变异 + CI 分片 3→6（2026-10-25）
 
 **为什么**

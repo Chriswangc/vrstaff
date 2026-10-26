@@ -14,15 +14,18 @@
     "   刷新后的值 = 该轮实测 ⇒ 所以「比上轮低」是合法的（机器变快）⇒ 不会造成永久红。",
     "⚠️ 守卫: backend/tests/test_ci_timeout_budget_backfill_guard.py"
   ],
-  "measured_baseline_seconds": 800.7,
-  "measured_per_entry_seconds": 7.69,
-  "measured_entries": 342,
+  "measured_baseline_seconds": 2303.7,
+  "measured_per_entry_seconds": 13.75,
+  "measured_entries": 707,
   "measured_shard_seconds": [
-    1174.6,
-    1151.8,
-    1113.9
+    1679.2,
+    1580.4,
+    1703.8,
+    1557.6,
+    1685.3,
+    1516.1
   ],
-  "measured_at_commit": "af1c67c",
-  "measured_at": "2026-10-25",
-  "source": ".run/7AF-round/timings_shard1.json, .run/7AF-round/timings_shard2.json, .run/7AF-round/timings_shard3.json"
+  "measured_at_commit": "b60d4e1",
+  "measured_at": "2026-10-26",
+  "source": "C:/codePlace/VRstaff/.run/7AJ-round/merged_timings/timings_shard1.json, C:/codePlace/VRstaff/.run/7AJ-round/merged_timings/timings_shard2.json, C:/codePlace/VRstaff/.run/7AJ-round/merged_timings/timings_shard3.json, C:/codePlace/VRstaff/.run/7AJ-round/merged_timings/timings_shard4.json, C:/codePlace/VRstaff/.run/7AJ-round/merged_timings/timings_shard5.json, C:/codePlace/VRstaff/.run/7AJ-round/merged_timings/timings_shard6.json"
 }
