@@ -7387,19 +7387,21 @@ AssertionError: 回填后的预算块不自洽（rc=1）:
 
 「复用」的具体做法：把新守卫文件**加进既有变异的用例列表** —— 同一个机制同时打红两处，那是**诚实的连带**（后端矩阵允许跨分支共享；R4 只禁止**同一个文件内**一条变异被两条用例认领）。
 
-| 本批的 11 条新用例 | 证明它的那条变异 | 打法 |
-| --- | --- | --- |
-| `test_fusion_hop_alignment_guard.py::test_two_hop_real_sequence_picks_latest_produce` | 回环第二跳产出不再优先(退回静态 fusion_priority) | 复用既有 |
-| `test_fusion_hop_alignment_guard.py::test_safety_timing_same_semantics` | 回环第二跳产出不再优先(退回静态 fusion_priority) | 复用既有 |
-| `test_fusion_hop_alignment_guard.py::test_no_produce_falls_back_to_static_priority` | [w4] 融合：无产出记录时不再退回静态优先级 | 复用既有 |
-| `test_fusion_hop_alignment_guard.py::test_latest_produce_hop_is_max_of_produce_entries` | [7-AJ] 产出跳数取最早一批（min）而不是最新（max） | 新造 |
-| `test_fusion_hop_alignment_guard.py::test_latest_produce_hop_empty_state_is_zero` | [7-AJ] 产出跳数：空状态不再返回 0 | 新造 |
-| `test_queue_race_guard.py::test_race_same_payload_returns_winner_task` | [7-AJ] 队列竞态：同载荷输家不再报 dedup | 新造 |
-| `test_queue_race_guard.py::test_race_loser_task_is_cancelled` | [7-AJ] 队列竞态：输家任务不再被取消 | 新造 |
-| `test_queue_race_guard.py::test_race_different_payload_raises_conflict` | [7-AJ] 队列竞态：不同载荷不再报冲突 | 新造 |
-| `test_chat_task_failure_guard.py::test_executing_task_becomes_failed_with_result` | [7-AJ] 对话失败落账：终态写成 WAITING_APPROVAL | 新造 |
-| `test_chat_task_failure_guard.py::test_non_executing_task_is_untouched` | [7-AJ] 乐观并发：状态条件被旁路（非执行中的任务也会被改） | 新造 |
-| `test_chat_task_failure_guard.py::test_done_task_is_untouched` | [7-AJ] 乐观并发：状态条件被旁路（非执行中的任务也会被改） | 新造 |
+| 本批的 11 条新用例 | 矩阵**声明**的变异 | 打法 | 实测背书 |
+| --- | --- | --- | --- |
+| `test_fusion_hop_alignment_guard.py::test_two_hop_real_sequence_picks_latest_produce` | 回环第二跳产出不再优先(退回静态 fusion_priority) | 复用既有 | ✅ 被实测打红 |
+| `test_fusion_hop_alignment_guard.py::test_safety_timing_same_semantics` | [7-AJ] 融合：用 current_hop 判本跳（safety 调用点错开） | 新造 | ✅ 被实测打红 |
+| `test_fusion_hop_alignment_guard.py::test_no_produce_falls_back_to_static_priority` | [w4] 融合：无产出记录时不再退回静态优先级 | 复用既有 | ✅ 被实测打红 |
+| `test_fusion_hop_alignment_guard.py::test_latest_produce_hop_is_max_of_produce_entries` | [7-AJ] 产出跳数取最早一批（min）而不是最新（max） | 新造 | ✅ 被实测打红 |
+| `test_fusion_hop_alignment_guard.py::test_latest_produce_hop_empty_state_is_zero` | [7-AJ] 产出跳数：空状态不再返回 0 | 新造 | ✅ 被实测打红 |
+| `test_queue_race_guard.py::test_race_same_payload_returns_winner_task` | [7-AJ] 队列竞态：同载荷输家不再报 dedup | 新造 | ✅ 被实测打红 |
+| `test_queue_race_guard.py::test_race_loser_task_is_cancelled` | [7-AJ] 队列竞态：输家任务不再被取消 | 新造 | ✅ 被实测打红 |
+| `test_queue_race_guard.py::test_race_different_payload_raises_conflict` | [7-AJ] 队列竞态：不同载荷不再报冲突 | 新造 | ✅ 被实测打红 |
+| `test_chat_task_failure_guard.py::test_executing_task_becomes_failed_with_result` | [7-AJ] 对话失败落账：终态写成 WAITING_APPROVAL | 新造 | ✅ 被实测打红 |
+| `test_chat_task_failure_guard.py::test_non_executing_task_is_untouched` | [7-AJ] 乐观并发：状态条件被旁路（非执行中的任务也会被改） | 新造 | ✅ 被实测打红 |
+| `test_chat_task_failure_guard.py::test_done_task_is_untouched` | —— | **豁免**（无专属变异，性质由连带证明） | ✅ 被实测打红 |
+
+⚠️ 表格里**声明**与**实测**分列：声明来自覆盖矩阵，实测背书来自实测快照（R6 保证每条声明都有实测背书）⇒ 两者对不上就会红。
 
 #### 40.3 ⭐ 那第 11 条用例为什么**没有**专属变异（双层防线，不是偷懒）
 
@@ -7465,9 +7467,9 @@ AssertionError: 回填后的预算块不自洽（rc=1）:
 夹具被某个上限/常量压平），**再怀疑产品** —— 否则会去改一个没坏的守卫，
 把唯一能抓这条变异的判据改成「更宽松」⇒ 性质就此失守。
 
-#### 40.7 实跑：改动了 5 个产品文件 ⇒ 落在它们上的历史实测全部过期 ⇒ 本轮重跑 57 条
+#### 40.7 实跑：改动了产品文件 ⇒ 落在它们上的历史实测全部过期 ⇒ 本轮重跑 57 条
 
-本批改了 5 个产品文件 ⇒ 落在这些文件上的历史变异的实测结论**全部过期** ⇒ 本轮实跑 **57 条**（改动文件上的历史变异 + 本批新造 + 复用的两条）。
+本批改动的**目标文件**共 **6** 个（`app/agents/fusion.py`、`app/api/chat.py`、`app/graph/dispatch_log.py`、`app/tasks/queue.py`、`app/tasks/repo.py`、`scripts/dev/ci_timeout_budget.py`）⇒ 落在这些文件上的历史变异的实测结论**全部过期** ⇒ 本轮实跑 **57 条**（改动文件上的历史变异 + 本批新造 + 复用的两条）。
 
 - 实跑结果：**57/57 条 verdict=red**，其中 57 条带**实测打红的用例名**；0 条仍绿 / 0 条改坏 / 0 条没跑成；
 - 实跑耗时 672.0 秒（隔离副本，提交态 `b60d4e1`）；
@@ -7490,8 +7492,28 @@ AssertionError: 回填后的预算块不自洽（rc=1）:
 
 #### 40.10 ⭐ 最终**提交态**的全量后端测试（g1）
 
+⚠️ **本轮 g1 的第一跑报了 8 条红，根因不是产品回归，而是驱动脚本自己**：
+g1 的驱动脚本把子进程的环境变量**替换**成了一个「最小 PATH」
+⇒ **git / rg 凭空消失** ⇒ 凡是调它们的守卫（密钥扫描 ×4 / 脚本编码 ×2 /
+文档数字 ×1 / code_search ×1）**同时红**，红因是 `FileNotFoundError: [WinError 2]`。
+
+⭐ 判据（可复用）：**「一起红 + 单独跑全绿」⇒ 先怀疑环境，再怀疑产品**
+——把那 3 个守卫文件单独跑 = 17 passed ⇒ 环境问题，不是产品问题。
+⇒ 修法：驱动脚本改用 `env = dict(os.environ)` + **增量**覆盖（不再手写最小 env）。
+⇒ 与 §40.6 同族：**「红」必须先归因到「它该坏的那条性质」**，
+否则就会把一次**驱动脚本的 bug** 记成产品的账。
+
 <!-- G1_RESULT:BEGIN -->
-（待补：最终提交态 g1 复跑 —— 由 commit D 的填表脚本回填）
+**g1 结果**：✅ 全绿 —— **3061 passed / 0 failed**，耗时 850.4 秒。
+
+| 段 | 命令 | 通过 | 失败 | 用时 |
+| --- | --- | --- | --- | --- |
+| `core` | `pytest tests/ --ignore=tests/learn_l1 --ignore=tests/learn_l2 --ignore=tests/learn_l3 --ignore=tests/learn_l4 --ignore=tests/learn_l5 --ignore=tests/evaluation -q` | 2740 | 0 | 783.9s |
+| `evaluation` | `pytest tests/evaluation -q` | 102 | 0 | 27.2s |
+| `learn_l1_l2` | `pytest tests/learn_l1 tests/learn_l2 -q` | 51 | 0 | 11.7s |
+| `learn_l3_l4_l5` | `pytest tests/learn_l3 tests/learn_l4 tests/learn_l5 -q` | 168 | 0 | 27.6s |
+
+⭐ 口径：跑在**提交态副本**（`C:\codePlace\VRstaff\.wt7aj\backend`）里，分 4 段（与 `make test-safe` 同款分段，规避 Windows 全量内存崩溃）⇒ 主工作区全程不动；**4 段全绿才算绿**。
 <!-- G1_RESULT:END -->
 
 #### 40.11 结论、局限与**明确没做**的事
@@ -7501,10 +7523,11 @@ AssertionError: 回填后的预算块不自洽（rc=1）:
 1. 「新守卫写了、测试全绿」**不等于**「它的性质有人证明」—— 缺口有两层（① 登记漏了 ② 连表都没收录），R5 只挡得住第一层；
 2. 复用既有变异（把新文件挂进它的用例列表）是**诚实的连带**，比造一条同义变异更可信，也更省；
 3. 并行会话改同一分支时，**提交版 ≠ 工作区** ⇒ 必须机械构造提交版并逐项校验。
+4. ⭐⭐ **「红」必须先归因到「它该坏的那条性质」** —— 本轮三次「红」都不是产品问题：① 守卫只判 `rc` 不判红因 ⇒ 性质其实没被守住；② 夹具被平台上限压平 ⇒ max/sum 不可区分 ⇒ 守卫对性质不敏感；③ g1 的驱动脚本替换了环境变量 ⇒ git/rg 消失 ⇒ 8 条守卫以 FileNotFoundError 变红。⇒ 三次都是**判据自身**的问题 ⇒ 不先归因，就会把它们记成产品的账。
 
 **局限**：
 
-1. 本轮只重跑了**受影响**的变异（其余沿用上一轮实测）—— 这依赖「目标文件没变 ⇒ 结论不变」，前提是那 641 条变异**不碰**本批改动的 5 个文件（已用注册表 AST 逐条核对）；
+1. 本轮只重跑了**受影响**的变异（其余沿用上一轮实测）—— 这依赖「目标文件没变 ⇒ 结论不变」，前提是那 650 条变异**不碰**本批改动的 6 个目标文件（已用注册表 AST 逐条核对）；
 2. `test_done_task_is_untouched` 仍然**没有专属变异**（双层防线的结构性结果）。
 
 **明确没做**：
