@@ -34,22 +34,11 @@ function EmployeeActivityBarImpl() {
   return (
     <div
       data-testid="employee-activity"
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 'var(--space-2)',
-        padding: 'var(--space-3)',
-        marginBottom: 'var(--space-3)',
-        // ⚠️ 浅色下"凹陷面"是 bg-hover (白卡上的一层浅灰); bg-subtle 是白,
-        //   白卡涂白等于这块条子不存在。
-        background: 'var(--bg-hover)',
-        border: '1px solid var(--border-subtle)',
-        borderRadius: 'var(--radius-md)',
-      }}
+      className="eab-block eab-block--d-flex-fd-col-g-space-2-p-space-3-mb-space-3-bg--bi0088"
     >
       {/* ---------- 受理人 ---------- */}
       {employee && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', minWidth: 0 }}>
+        <div className="eab-block-ai eab-block-ai--d-flex-ai-center-g-space-2-mw-0">
           <EmployeeAvatar
             employeeId={employee.avatar || employee.employeeId}
             size={22}
@@ -59,20 +48,12 @@ function EmployeeActivityBarImpl() {
             title={employee.displayName}
           />
           <span
-            style={{
-              fontSize: 'var(--text-sm)',
-              fontWeight: 500,
-              color: 'var(--text-primary)',
-              minWidth: 0,
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-            }}
+            className="eab-block-fs eab-block-fs--fs-sm-fw-500-c-primary-mw-0-ov-hidden-tov-ellips-f0jyex"
           >
             {employee.displayName}
           </span>
           {employee.title && (
-            <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-tertiary)' }}>
+            <span className="eab-text eab-text--fs-xs-c-muted">
               {employee.title}
             </span>
           )}
@@ -84,92 +65,44 @@ function EmployeeActivityBarImpl() {
         <div
           role="status"
           aria-live="polite"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 'var(--space-2)',
-            fontSize: 'var(--text-xs)',
-            color: 'var(--text-secondary)',
-          }}
+          className="eab-row eab-row--d-flex-ai-center-g-space-2-fs-xs-c-secondary"
         >
           <span
             className="status-dot-live"
             aria-hidden="true"
-            style={{
-              width: 6,
-              height: 6,
-              borderRadius: '50%',
-              background: 'var(--brand-text)',
-              flexShrink: 0,
-            }}
           />
           <span
-            style={{
-              fontFamily: 'var(--font-mono)',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-            }}
+            className="eab-row-ff eab-row-ff--ff-font-mono-ov-hidden-tov-ellipsis-ws-nowrap"
           >
             {currentTool}
           </span>
-          {isStreaming && <span style={{ color: 'var(--text-tertiary)' }}>调用中…</span>}
+          {isStreaming && <span className="eab-text-v eab-text-v--c-muted">调用中…</span>}
         </div>
       )}
 
       {/* ---------- 动作流水 ---------- */}
       {actions.length > 0 && (
         <ul
-          style={{
-            listStyle: 'none',
-            margin: 0,
-            padding: 0,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 4,
-          }}
+          className="eab-block-lst eab-block-lst--lst-none-m-0-p-0-d-flex-fd-col-g-4"
         >
           {actions.map((a, i) => (
             <li
               key={`${a.actionId ?? 'a'}-${i}`}
-              style={{
-                display: 'flex',
-                alignItems: 'baseline',
-                gap: 'var(--space-2)',
-                fontSize: 'var(--text-xs)',
-                minWidth: 0,
-              }}
+              className="eab-block-ai-2 eab-block-ai-2--d-flex-ai-baseline-g-space-2-fs-xs-mw-0"
             >
               <span
-                style={{
-                  fontFamily: 'var(--font-mono)',
-                  color: RISK_TONE_BY_RISK[a.riskLevel] ?? 'var(--text-tertiary)',
-                  flexShrink: 0,
-                  minWidth: 56,
-                }}
+                className="eab-box eab-box--ff-font-mono-fs2-0-mw-56" style={{ color: RISK_TONE_BY_RISK[a.riskLevel] ?? 'var(--text-tertiary)' }}
               >
                 {RISK_LABELS[a.riskLevel]?.text ?? a.riskLevel}
               </span>
               <span
-                style={{
-                  fontFamily: 'var(--font-mono)',
-                  color: 'var(--text-secondary)',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }}
+                className="eab-row-ff-2 eab-row-ff-2--ff-font-mono-c-secondary-ov-hidden-tov-ellipsis--guf1rf"
               >
                 {a.toolName}
               </span>
               {a.argsPreview && (
                 <span
-                  style={{
-                    color: 'var(--text-tertiary)',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                    minWidth: 0,
-                  }}
+                  className="eab-block-c eab-block-c--c-muted-ov-hidden-tov-ellipsis-ws-nowrap-mw-0"
                 >
                   {a.argsPreview}
                 </span>
@@ -187,24 +120,12 @@ function EmployeeActivityBarImpl() {
           role="alert"
           data-testid="approval-prompt"
           className="status-ring-pending"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 'var(--space-2)',
-            padding: 'var(--space-2)',
-            marginTop: 2,
-            background: 'var(--bg-hover)',
-            border: '1px solid var(--warning)',
-            borderRadius: 'var(--radius-sm)',
-            fontSize: 'var(--text-xs)',
-            color: 'var(--text-primary)',
-          }}
         >
-          <span style={{ color: 'var(--warning)', flexShrink: 0 }}>等审批</span>
-          <span style={{ fontFamily: 'var(--font-mono)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          <span className="eab-text-c eab-text-c--c-warning-fs2-0">等审批</span>
+          <span className="eab-block-ff eab-block-ff--ff-font-mono-mw-0-ov-hidden-tov-ellipsis-ws-nowrap">
             {approval.toolName}
           </span>
-          <span style={{ color: 'var(--text-tertiary)', flexShrink: 0 }}>
+          <span className="eab-text-fs2 eab-text-fs2--c-muted-fs2-0">
             任务已挂起, 需管理员批准后自动继续
           </span>
         </div>

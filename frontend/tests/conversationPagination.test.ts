@@ -53,7 +53,10 @@ describe('conversation store · 分页加载', () => {
     mocked.mockResolvedValue(page(50, 'a', 120))
     await useConversationStore.getState().loadFromServer()
 
-    expect(mocked).toHaveBeenCalledWith(50, 0)
+    // ⚠️ 8-K: 列表接口多了**第三个参数** `q`(搜索词, 空 = 不搜索)
+    //   ⇒ 这里必须**逐字**带上 `''` —— `toHaveBeenCalledWith` 是**精确**匹配:
+    //   少写一个参数就不是"同一个调用"了。
+    expect(mocked).toHaveBeenCalledWith(50, 0, '')
     const s = useConversationStore.getState()
     expect(s.conversations).toHaveLength(50)
     expect(s.total).toBe(120)
@@ -68,7 +71,8 @@ describe('conversation store · 分页加载', () => {
     mocked.mockResolvedValueOnce(page(50, 'b', 120))
     await useConversationStore.getState().loadMore()
 
-    expect(mocked).toHaveBeenLastCalledWith(50, 50)
+    // ⚠️ 8-K: 第三个参数是**搜索词**(空 = 不搜索) ⇒ 必须逐字带上 `''`。
+    expect(mocked).toHaveBeenLastCalledWith(50, 50, '')
     const s = useConversationStore.getState()
     expect(s.conversations).toHaveLength(100)
     expect(s.hasMore).toBe(true)

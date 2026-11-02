@@ -126,10 +126,11 @@ class TestOfficeEndpointShape:
         assert client.get("/api/office").status_code == 401
 
     def test_lists_all_six_employees_on_empty_db(self, client, admin_headers):
-        """空库时也要返回 6 个人 —— 不是空数组, 不是 404, 不是 500。
+        """空库时也要返回 7 个人 —— 不是空数组, 不是 404, 不是 500。
 
         ⭐ "名册是静态注册表" 与 "任务账本是动态数据" 的分离在这里同样成立:
            还没建过任务也必须看得到有哪些员工。
+           (2026-10-26: front_desk 上岗, 6 → 7。)
         """
         resp = client.get("/api/office", headers=admin_headers)
         assert resp.status_code == 200, resp.text
@@ -141,6 +142,7 @@ class TestOfficeEndpointShape:
             "sales",
             "ops",
             "researcher",
+            "front_desk",
         }
 
     def test_employee_fields_present(self, client, admin_headers):
@@ -239,10 +241,22 @@ class TestWorkStateMapping:
         assert emp["active_task_count"] == 2
 
     def test_stats_present_for_employee_without_tasks(self, client, admin_headers):
-        """没有任务 ≠ 没有数据 —— 这里是**真的** 0, 可以显示。"""
+        """没有任务 ≠ 没有数据 —— 这里是**真的** 0, 可以显示。
+
+        ⭐ 8-P: 统计里必须带 `window_days` —— 窗口是后端的真相源
+        (repo.EMPLOYEE_STATS_WINDOW_DAYS), 前端两个渲染点据此显示
+        "N 日完成/失败"。少了这个字段, 前端要么写死窗口(界面许诺了
+        做不到的事), 要么干脆不显示(算得出来却不显示)。
+        """
+        repo = _repo()
         resp = client.get("/api/office", headers=admin_headers)
         emp = next(e for e in resp.json()["employees"] if e["employee_id"] == "hr_assistant")
-        assert emp["stats"] == {"active": 0, "done_7d": 0, "failed_7d": 0}
+        assert emp["stats"] == {
+            "active": 0,
+            "done_7d": 0,
+            "failed_7d": 0,
+            "window_days": repo.EMPLOYEE_STATS_WINDOW_DAYS,
+        }
 
 
 # ============================================================

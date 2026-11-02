@@ -151,7 +151,17 @@ class TestNeo4jStatsWatchdog:
             "看门狗被删掉了: 查询永不返回时 _neo4j_stats 也永不返回, "
             "概览页会一直停在骨架屏。这条用例专门防这个回归。"
         )
-        assert stats == {"node_count": 0, "relation_count": 0, "graph_labels": []}
+        assert stats == {
+            "node_count": 0,
+            "relation_count": 0,
+            "graph_labels": [],
+            # ⭐⭐ 批次 8-T: 降级必须**自报** —— 否则「0 个节点」与「图谱算不出来」
+            #   在界面上完全一样 ⇒ 一次 Neo4j 故障被读成"图谱是空的"。
+            #   ⚠️ 这条断言以前是**整字典相等**(钉死了旧形状) ⇒ 8-T 加字段时当场红 ——
+            #   那正是"契约变了"的正确表现: 契约由本批**有意**改的, 守卫跟着改,
+            #   并且**把新契约钉住**(降级必须带 degraded=True)。
+            "degraded": True,
+        }
         assert elapsed < 5.0, (
             f"挂死的查询拖了 {elapsed:.1f}s 才开始降级 —— 看门狗没生效"
         )
@@ -161,7 +171,11 @@ class TestNeo4jStatsWatchdog:
         monkeypatch.setattr("app.kg.queries.get_neo4j_driver", lambda: _ExplodingDriver())
 
         assert dashboard._neo4j_stats() == {
-            "node_count": 0, "relation_count": 0, "graph_labels": [],
+            "node_count": 0,
+            "relation_count": 0,
+            "graph_labels": [],
+            # ⭐ 批次 8-T: 快速失败与超时降级**走同一条契约** —— 都必须自报 degraded。
+            "degraded": True,
         }
 
     def test_normal_result_passes_through_untouched(self, monkeypatch, short_budget):
@@ -173,6 +187,10 @@ class TestNeo4jStatsWatchdog:
         assert stats["node_count"] == 42
         assert stats["relation_count"] == 7
         assert stats["graph_labels"] == [{"label": "Policy", "count": 3}]
+        # ⭐⭐ 批次 8-T: 成功路径必须**显式**说 degraded=False ——
+        #   否则前端无法区分"0 是真的 0"与"读不出来" ⇒ 少这一句,
+        #   成功路径会被降级分支的沉默顶掉(而降级分支才带 degraded=True)。
+        assert stats["degraded"] is False
 
     def test_timeout_is_observable(self, monkeypatch, short_budget, caplog):
         """降级必须**可观测**: 静默降级会让排障方向被带偏(AGENTS.md 约定 #14)。"""

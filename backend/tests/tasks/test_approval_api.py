@@ -251,7 +251,11 @@ class TestAuditAndInvariants:
         _pending_action(client, admin_headers)
         r = client.get("/api/approvals", headers=admin_headers)
         assert r.status_code == 200
-        assert len(r.json()) == 1
+        # ⭐ 8-L: 响应体是对象 {approvals, total} —— 裸 list 时前端只能拿
+        #   len() 当"待批总数", 数据超过 limit(50) 时那个数永久封顶。
+        body = r.json()
+        assert len(body["approvals"]) == 1
+        assert body["total"] == 1
 
     def test_status_cannot_be_forced_from_the_request_body(self, client, admin_headers):
         """H6: 外部指定 status 等于允许跳过"先规划再执行"。"""
@@ -293,12 +297,15 @@ class TestEmployeeRosterEndpoint:
     def test_roster_needs_token(self, client):
         assert client.get("/api/employees").status_code == 401
 
-    def test_roster_lists_all_six_employees(self, client, admin_headers):
+    def test_roster_lists_all_seven_employees(self, client, admin_headers):
+        # ⚠️ 2026-10-26: 原名 six —— front_desk(虚拟前台)上岗后是 7 位。
+        #   名字与断言必须一致(test_employee_roster.py 的改名教训)。
         r = client.get("/api/employees", headers=admin_headers)
         assert r.status_code == 200, r.text
         emps = r.json()["employees"]
         assert {e["employee_id"] for e in emps} == {
-            "it_support", "hr_assistant", "finance", "sales", "ops", "researcher"
+            "it_support", "hr_assistant", "finance", "sales", "ops", "researcher",
+            "front_desk",
         }
 
     def test_roster_exposes_what_the_ui_needs(self, client, admin_headers):

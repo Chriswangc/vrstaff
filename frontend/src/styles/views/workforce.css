@@ -1,0 +1,537 @@
+/* ============================================================
+ * styles/views/workforce.css —— 任务编排与观测
+ *
+ * 由 scripts/dev/codemod_inline_styles.mjs 从内联样式迁移而来（2026-10-29 · T18）。
+ * 纪律：只放类与结构，色值/间距一律 var(--token)；算不出来的动态值留内联。
+ * 相同声明已合并成一条规则（选择器列表）⇒ 改一处生效。
+ * ============================================================ */
+
+/* DashboardView.tsx */
+.dash-box--fs-text-md-c-muted-ml-6
+{
+  font-size: var(--text-md);
+  color: var(--text-tertiary);
+  margin-left: 6px;
+}
+
+/* DashboardView.tsx */
+.dash-block--d-flex-ai-center-w-full-g-12
+{
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 12px;
+}
+
+/* DashboardView.tsx */
+.dash-row--fx-1-c-primary-fs-base-ov-hidden-tov-ellipsis-ws-nowrap
+{
+  flex: 1;
+  color: var(--text-primary);
+  font-size: var(--text-base);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* DashboardView.tsx */
+.dash-text--c-primary
+{
+  color: var(--text-primary);
+}
+
+/* DashboardView.tsx · ObservabilityPage.tsx */
+.dash-text-c--c-muted-fs-xs,
+.obs-text-c--c-muted-fs-xs
+{
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+}
+
+/* DagCanvas.tsx */
+.dag-block--d-flex-fd-col-h-full-mh-0-p-space-4-bg-bg-canvas-thoctv
+{
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  padding: var(--space-4);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
+/* DagCanvas.tsx */
+.dag-block-ai--d-flex-ai-center-g-14-fw2-wrap-pb-10-fs2-0
+{
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding-bottom: 10px;
+  flex-shrink: 0;
+}
+
+/* DagCanvas.tsx */
+.dag-row--d-inline-flex-ai-center-g-6-fs-xs-c-secondary
+{
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+/* DagCanvas.tsx */
+.dag-box--w-10-h-10-br-3-bg-node-fill-fs2-0
+{
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--node-fill);
+  flex-shrink: 0;
+}
+
+/* DagCanvas.tsx */
+.dag-box-fs--fs-xs-c-muted-ml-auto
+{
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  margin-left: auto;
+}
+
+/* DagCanvas.tsx */
+.dag-block-fx--fx-1-mh-0-ov-auto
+{
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+/* DagCanvas.tsx */
+.dag-block-w--w-full-mw-1000-h-full-d-block
+{
+  width: 100%;
+  min-width: 1000px;
+  height: 100%;
+  display: block;
+}
+
+/* DagCanvas.tsx */
+.dag-block-us--us-none
+{
+  user-select: none;
+}
+
+/* ObservabilityPage.tsx · OrchestrationPage.tsx */
+.obs-block--d-flex-fd-col-h-full-mh-0-p-var-space-4-var-space-5,
+.orch-block--d-flex-fd-col-h-full-mh-0-p-var-space-4-var-space-5
+{
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  padding: var(--space-4) var(--space-5);
+}
+
+/* ObservabilityPage.tsx · OrchestrationPage.tsx */
+.obs-block-ai--d-flex-ai-center-g-space-3-pb-space-3-fs2-0,
+.orch-block-ai--d-flex-ai-center-g-space-3-pb-space-3-fs2-0
+{
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding-bottom: var(--space-3);
+  flex-shrink: 0;
+}
+
+/* ObservabilityPage.tsx · OrchestrationPage.tsx */
+.obs-block-fx--fx-1-mh-0,
+.orch-block-fx--fx-1-mh-0
+{
+  flex: 1;
+  min-height: 0;
+}
+
+/* ObservabilityPage.tsx */
+.skeleton--h-240
+{
+  height: 240px;
+}
+
+/* ObservabilityPage.tsx */
+.obs-box--p-var-space-2-0
+{
+  padding: var(--space-2) 0;
+}
+
+/* ObservabilityPage.tsx */
+.obs-col--d-flex-fd-col-g-space-4
+{
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* ObservabilityPage.tsx */
+.obs-row--d-grid-gtc-repeat-auto-fill-minmax-170px-1fr-g-space-3
+{
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: var(--space-3);
+}
+
+/* ObservabilityPage.tsx */
+.skeleton--h-64-gc-1-1
+{
+  height: 64px;
+  grid-column: 1 / -1;
+}
+
+/* ObservabilityPage.tsx */
+.obs-block-gc--gc-1-1
+{
+  grid-column: 1 / -1;
+}
+
+/* ObservabilityPage.tsx */
+.obs-box-p--p-10px-14px-bg-bg-canvas-bd-1px-solid-var-border-ckd1a3
+{
+  padding: 10px 14px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+}
+
+/* ObservabilityPage.tsx */
+.obs-box-fs--fs-xs-c-muted-mb-4
+{
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  margin-bottom: 4px;
+}
+
+/* ObservabilityPage.tsx */
+.stat-number--fs-text-stat-fw-600-c-primary
+{
+  font-size: var(--text-stat);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+/* ObservabilityPage.tsx */
+.obs-box-fs-2--fs-xs-c-muted-mt-2
+{
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  margin-top: 2px;
+}
+
+/* ObservabilityPage.tsx */
+.obs-block-ai-2--d-flex-ai-center-g-10-mb-8
+{
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+/* ObservabilityPage.tsx */
+.obs-row-gtc--d-grid-gtc-repeat-auto-fill-minmax-180px-1fr-g-space-3
+{
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: var(--space-3);
+}
+
+/* ObservabilityPage.tsx */
+.stat-number--fs-20-fw-600
+{
+  font-size: 20px;
+  font-weight: 600;
+}
+
+/* ObservabilityPage.tsx · OrchestrationPage.tsx */
+.obs-text--ff-font-mono-fs-12,
+.orch-text-ff--ff-font-mono-fs-12
+{
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+/* ObservabilityPage.tsx */
+.obs-col-g--d-flex-fd-col-g-space-3
+{
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* ObservabilityPage.tsx */
+.obs-row-d--d-flex-g-space-2-ai-center
+{
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+/* ObservabilityPage.tsx · OrchestrationPage.tsx */
+.obs-text-fs--fs-xs-c-muted,
+.orch-text--fs-xs-c-muted
+{
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+/* OrchestrationPage.tsx */
+.orch-block-ai-2--d-flex-ai-center-jc-center-h-full
+{
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+}
+
+/* OrchestrationPage.tsx */
+.stat-number--fs-12
+{
+  font-size: 12px;
+}
+
+/* OrchestrationPage.tsx */
+.orch-text-ff-2--ff-font-mono-fs-11-c-muted
+{
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+
+/* OrchestrationPage.tsx */
+.orch-block-g--d-flex-g-space-4-h-full-mh-0
+{
+  display: flex;
+  gap: var(--space-4);
+  height: 100%;
+  min-height: 0;
+}
+
+/* OrchestrationPage.tsx */
+.orch-block-fx-2--fx-1-mw-0-d-flex-fd-col-bg-bg-canvas-bd-1px-soli-17cm1n
+{
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
+/* OrchestrationPage.tsx */
+.orch-block-ai-3--d-flex-ai-center-g-10-p-8px-12px-bdb-1px-solid-v-t8wixc
+{
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+
+/* OrchestrationPage.tsx · TraceRunDrawer.tsx */
+.orch-text-fs--fs-sm-fw-600,
+.trd-text--fs-sm-fw-600
+{
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+/* OrchestrationPage.tsx */
+.orch-box--ml-auto
+{
+  margin-left: auto;
+}
+
+/* OrchestrationPage.tsx */
+.orch-block-fx-3--fx-1-mh-0-ov-auto-p-0-4px
+{
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 4px;
+}
+
+/* OrchestrationPage.tsx */
+.orch-block-w--w-340-fs2-0-d-flex-fd-col-g-space-2
+{
+  width: 340px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* TeamManager.tsx */
+.team-box--p-space-6
+{
+  padding: var(--space-6);
+}
+
+/* TeamManager.tsx */
+.team-block--mb-16-d-flex-jc-between-ai-center
+{
+  margin-bottom: 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+/* TeamManager.tsx */
+.team-box-m--m-0
+{
+  margin: 0;
+}
+
+/* TeamManager.tsx */
+.team-col--d-flex-fd-col-g-16
+{
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* TeamManager.tsx */
+.team-box-mb--mb-6-c-secondary-fs-base
+{
+  margin-bottom: 6px;
+  color: var(--text-secondary);
+  font-size: var(--text-base);
+}
+
+/* TraceRunDrawer.tsx */
+.trd-box--ml-8-ff-font-mono-fs-xs-c-muted
+{
+  margin-left: 8px;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+/* TraceRunDrawer.tsx */
+.trd-box-ta--ta-center-p-32
+{
+  text-align: center;
+  padding: 32px;
+}
+
+/* TraceRunDrawer.tsx */
+.trd-box-mb--mb-12-p-8px-12px-br-6-bg-bg-hover-bd-1px-solid-v-1qzoz0
+{
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--bg-hover);
+  border: 1px solid var(--border-default);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+/* TraceRunDrawer.tsx */
+.trd-box-mb-2--mb-2
+{
+  margin-bottom: 2px;
+}
+
+/* TraceRunDrawer.tsx */
+.trd-box-c--c-warning-mr-6
+{
+  color: var(--warning);
+  margin-right: 6px;
+}
+
+/* TraceRunDrawer.tsx */
+.trd-text-ff--ff-font-mono
+{
+  font-family: var(--font-mono);
+}
+
+/* TraceRunDrawer.tsx */
+.trd-box-ml--ml-6
+{
+  margin-left: 6px;
+}
+
+/* TraceRunDrawer.tsx */
+.trd-text-ff-2--ff-font-mono-fs-xs
+{
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+/* TraceRunDrawer.tsx */
+.trd-box-mt--mt-12-fs-xs-c-muted
+{
+  margin-top: 12px;
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+/* WorkforceView.tsx */
+.wf-block--cur-pointer
+{
+  cursor: pointer;
+}
+
+/* WorkforceView.tsx */
+.wf-block-p--p-space-4-h-full-ov-auto
+{
+  padding: var(--space-4);
+  height: 100%;
+  overflow: auto;
+}
+
+/* WorkforceView.tsx */
+.wf-block-op--op-0d5
+{
+  opacity: 0.5;
+}
+
+/* WorkforceView.tsx */
+.wf-text--c-danger
+{
+  color: var(--danger);
+}
+
+/* WorkforceView.tsx */
+.wf-block-op-2--op-0d4
+{
+  opacity: 0.4;
+}
+
+/* WorkforceView.tsx */
+.wf-text-fw--fw-600
+{
+  font-weight: 600;
+}
+
+/* WorkforceView.tsx */
+.wf-box--ml-8-op-0d65
+{
+  margin-left: 8px;
+  opacity: 0.65;
+}
+
+/* WorkforceView.tsx */
+.wf-block-op-3--op-0d8
+{
+  opacity: 0.8;
+}
+
+/* WorkforceView.tsx */
+.wf-text-op--op-0d45-fs-12
+{
+  opacity: 0.45;
+  font-size: 12px;
+}

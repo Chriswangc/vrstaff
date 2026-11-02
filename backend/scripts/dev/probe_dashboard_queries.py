@@ -77,7 +77,9 @@ def main() -> int:
 
     from app.api import dashboard as dash
 
-    timed("dashboard._faq_categories", lambda: len(dash._faq_categories()))
+    # ⚠️ 2026-10-31 批次 8-T: _faq_categories 现在返回 (列表, 是否取到) ——
+    #   失败时返回 [] 与"真的没有 FAQ"在界面上一样, 必须能分开。
+    timed("dashboard._faq_categories", lambda: len(dash._faq_categories()[0]))
 
     print("\n判读: 哪一条到几十秒量级, 概览页就会一直停在骨架屏。", flush=True)
     return 0

@@ -30,15 +30,30 @@ import {
   Modal,
   Tooltip,
   Tag,
+  message,
 } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
 import { EmployeeAvatar } from './EmployeeAvatar'
 import EmployeeStatusChip from './EmployeeStatusChip'
 import ChatWindow from './ChatWindow'
-import { useWorkforceStore, STATUS_LABELS, RISK_LABELS, TERMINAL_STATUSES } from '../stores/workforce'
+import {
+  useWorkforceStore,
+  STATUS_LABELS,
+  RISK_LABELS,
+  ACTION_LABELS,
+  TERMINAL_STATUSES,
+} from '../stores/workforce'
 import { getTaskActions, type TaskStatus, type EmployeeItem, type TaskActionItem } from '../api/tasks'
+// 403 与其它错误必须能分开: "你没权限" 与 "服务端挂了" 是两句话 (8-O 的规矩)。
+import { isForbiddenError } from '../api/client'
+// 权限码 (后端 app/rbac.py 同一套)。判据按**权限码**而不是角色名 ——
+// 自定义角色的形态是 role id, 按角色名判一个能力都判不出来 (批次 8-O 的规矩)。
+import { useAuthStore } from '../stores/auth'
 // 语义色唯一出处 (employeesTokens 只保留 canvas 场景的 cssToken/CHART_ACCENT)
 import { RISK_TONES, statusTone } from '../theme/semantic'
+// ⭐ 批次 8-T: 「取不到」与「没有」是两件事 —— 判定收在共享层 (规则只写一处)。
+import { fetchPhase, FETCH_NOTICE, countLabel, type FetchPhase } from './fetchState'
+import FetchNotice from './FetchNotice'
 
 export default function EmployeeWorkspace({ employee }: { employee: EmployeeItem }) {
   const store = useWorkforceStore()
@@ -56,6 +71,36 @@ export default function EmployeeWorkspace({ employee }: { employee: EmployeeItem
     [store.tasks, employee.employee_id]
   )
 
+  // ⭐⭐ 计数必须**同源**: store.tasks 是共享槽位, 任务台(全量)与
+  //   工作台(按员工)写同一个槽位 ⇒ total 可能属于**另一个集合**。
+  //   ⇒ 只有 scope 正好是"这个员工"时才用那个数, 否则显示"—"
+  //   (意思是"还没取到", 而不是显示一个不属于这个集合的数)。
+  const scope = useWorkforceStore((s) => s.tasksScope)
+  const scopeMatches = scope?.employee_id === employee.employee_id
+  const myTaskTotal = scopeMatches ? store.tasksTotal : null
+  const myActiveTotal = scopeMatches ? store.tasksActiveTotal : null
+  // ⭐⭐ 批次 8-T: 失败态必须**分域 + 认作用域** ——
+  //   tasksError 落在共享槽位上, 只有当失败的那个 scope 正是"这个员工"
+  //   时才归我 (loadTasks 失败时也会记 scope, 见 store)。
+  //   ⇒ 以前这里只看 myTasks.length, 请求挂了也显示「还没有交办过任务。」
+  //   还附一句「点右上角交办任务派第一个活给他」⇒ 用户以为员工是闲的,
+  //   于是**再派一单** —— 而真相是列表根本没加载出来。
+  const myTaskError = scopeMatches ? store.tasksError : null
+  const taskPhase = fetchPhase({
+    loading: store.loadingTasks,
+    error: myTaskError,
+    count: myTasks.length,
+  })
+
+  /**
+   * ⭐ 建任务 = task:create (后端 POST /api/tasks 的硬门, app/api/tasks.py)。
+   *   没有这个码的用户点了必然 403 ⇒ 别给他一个注定失败的按钮 ——
+   *   任务台的「新建任务」早就这么做了 (WorkforceView.tsx), 这里是对齐它。
+   *   判据按**权限码**而不是角色名, 与后端 app/api/deps.py 同一口径。
+   */
+  const userPermissions = useAuthStore((s) => s.user?.permissions)
+  const canCreateTask = !!userPermissions?.includes('task:create')
+
   const caps = employee.capabilities ?? []
 
   // 工作态判定: 名册快照(status)或本人任务列表里还有非终态任务都算"工作中"。
@@ -65,17 +110,10 @@ export default function EmployeeWorkspace({ employee }: { employee: EmployeeItem
     myTasks.some((t) => !TERMINAL_STATUSES.includes(t.status))
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
+    <div className="ws-block ws-block--d-flex-fd-col-h-full-mh-0">
       {/* ---------- 员工头部 ---------- */}
       <header
-        style={{
-          padding: 'var(--space-5) var(--space-6)',
-          borderBottom: '1px solid var(--border-subtle)',
-          display: 'flex',
-          alignItems: 'center',
-          gap: 16,
-          flexShrink: 0,
-        }}
+        className="ws-block-p ws-block-p--p-var-space-5-var-space-6-bdb-1px-solid-var-bord-tgrdcm"
       >
         <EmployeeAvatar
           employeeId={employee.avatar || employee.employee_id}
@@ -83,35 +121,20 @@ export default function EmployeeWorkspace({ employee }: { employee: EmployeeItem
           status={employee.status}
           title={employee.display_name}
         />
-        <div style={{ minWidth: 0, flex: 1 }}>
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: 'var(--space-2)', minWidth: 0 }}>
+        <div className="ws-block-mw ws-block-mw--mw-0-fx-1">
+          <div className="ws-block-ai ws-block-ai--d-flex-ai-baseline-g-space-2-mw-0">
             <h1
-              style={{
-                margin: 0,
-                fontFamily: 'var(--font-display)',
-                fontSize: 'var(--text-xl)',
-                fontWeight: 600,
-                letterSpacing: '-0.02em',
-                color: 'var(--text-primary)',
-                whiteSpace: 'nowrap',
-              }}
+              className="ws-box ws-box--m-0-ff-font-display-fs-xl-fw-600-ls-0d02em-c-pri-14pfy3"
             >
               {employee.display_name}
             </h1>
-            <span style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>
+            <span className="ws-text ws-text--fs-sm-c-secondary">
               {employee.title}
             </span>
             <EmployeeStatusChip status={employee.status} working={workingNow} />
           </div>
           <div
-            style={{
-              fontSize: 'var(--text-sm)',
-              color: 'var(--text-tertiary)',
-              marginTop: 'var(--space-1)',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-            }}
+            className="ws-block-fs ws-block-fs--fs-sm-c-muted-mt-space-1-ov-hidden-tov-ellipsis--47enkp"
           >
             {employee.description || '职责尚未在名册中声明。'}
           </div>
@@ -149,7 +172,7 @@ export default function EmployeeWorkspace({ employee }: { employee: EmployeeItem
       </header>
 
       {/* ---------- 三个 tab ---------- */}
-      <div style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
+      <div className="ws-block-fx ws-block-fx--fx-1-mh-0-ov-hidden">
         <Tabs
           activeKey={tab}
           onChange={setTab}
@@ -167,14 +190,9 @@ export default function EmployeeWorkspace({ employee }: { employee: EmployeeItem
                 // ⚠️ 不写 calc(100vh - NNNpx): 那个 N 是头部 + Tabs 高度的手工缝合,
                 //   任何一处改尺寸就会慢慢漂移。让 flex 自己分配。
                 <div
-                  style={{
-                    height: '100%',
-                    minHeight: 0,
-                    overflow: 'hidden',
-                    display: 'flex',
-                  }}
+                  className="ws-block-ov ws-block-ov--h-full-mh-0-ov-hidden-d-flex"
                 >
-                  <div style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
+                  <div className="ws-block-fx-2 ws-block-fx-2--fx-1-mw-0-mh-0">
                     {/* ⭐ employeeId 是这个对话框存在的理由。不传的话后端
                         不知道在跟谁说话, 会退回通用知识助手 —— 用户点开
                         「财务专员」问"你能干什么", 收到的却是
@@ -186,31 +204,61 @@ export default function EmployeeWorkspace({ employee }: { employee: EmployeeItem
             },
             {
               key: 'tasks',
-              label: `任务 (${myTasks.length})`,
+              // ⭐ 徽标数用**后端给的总数** (2026-10-30 批次 8-L),
+              //   不用 myTasks.length —— 那是"这一页有几条", 超过 limit 时封顶。
+              // ⭐⭐⭐ 批次 8-AB: 计数有**三态**, 不能只判"有没有数":
+              //   store 失败时把 total **清零**却仍记着 scope ⇒ myTaskTotal = 0
+              //   ⇒ 旧写法 `myTaskTotal ?? '—'` 显示「任务 (0)」,
+              //   而**同一块面板**的正文正在说「取不到这份数据」
+              //   ⇒ 同一屏两句话互相打架 ⇒ 用户读成"这个员工没有任务"
+              //   ⇒ 于是**再派一单**(正是 8-T 要消灭的后果 —— 8-T 修了正文, 漏了页签)。
+              //   ⇒ 现在统一走共享判定 countLabel(): 取不到 ⇒ '?'; 还没取到 ⇒ '—'; 真值 ⇒ N。
+              label: `任务 (${countLabel({ count: myTaskTotal, phase: taskPhase })})`,
               children: (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span style={{ fontSize: 'var(--text-sm)', color: 'var(--text-tertiary)' }}>
-                      {myTasks.length === 0
+                <div className="ws-col ws-col--d-flex-fd-col-g-16">
+                  <div className="ws-row ws-row--d-flex-jc-between">
+                    <span className="ws-text-c ws-text-c--fs-sm-c-muted">
+                      {taskPhase === 'error'
+                        ? FETCH_NOTICE.error.title
+                        : myTaskTotal === null
+                        ? '正在取这个员工的任务…'
+                        : myTaskTotal === 0
                         ? '还没有交办过任务。'
-                        : `共 ${myTasks.length} 个任务，其中 ${myTasks.filter((t) => !TERMINAL_STATUSES.includes(t.status)).length} 个进行中。`}
+                        : // ⭐ N 与 M 同源 (都来自后端同一响应) ⇒ 互相验算对得上
+                        `共 ${myTaskTotal} 个任务，其中 ${myActiveTotal ?? 0} 个进行中。`}
                     </span>
-                    <Button
-                      size="small"
-                      icon={<PlusOutlined />}
-                      onClick={() => setNewOpen(true)}
-                    >
-                      交办任务
-                    </Button>
+                    {/* ⚠️ 只有 task:create 权限的用户才看得到这个入口 ——
+                        没有权限的用户点它只会拿到一个 403 (后端 POST /api/tasks
+                        的硬门)。权限仍由后端把关, 这里只是别给注定失败的按钮
+                        —— 与任务台的「新建任务」同一款判据 (WorkforceView.tsx)。 */}
+                    {canCreateTask && (
+                      <Button
+                        size="small"
+                        icon={<PlusOutlined />}
+                        onClick={() => setNewOpen(true)}
+                      >
+                        交办任务
+                      </Button>
+                    )}
                   </div>
-                  <TaskBoard tasks={myTasks} />
+                  {/* ⭐ 失败态**不渲染**任务表 —— 否则表里是空的, 而空表会被
+                      读成"这个员工没有任务"。失败时该显示的是「取不到」。 */}
+                  {taskPhase === 'error' ? (
+                    <FetchNotice
+                      phase={taskPhase}
+                      error={myTaskError}
+                      onRetry={() => void store.loadTasks({ employee_id: employee.employee_id })}
+                    />
+                  ) : (
+                    <TaskBoard tasks={myTasks} canCreateTask={canCreateTask} phase={taskPhase} />
+                  )}
                 </div>
               ),
             },
             {
               key: 'ledger',
               label: '动作账本',
-              children: <ActionLedger tasks={myTasks} />,
+              children: <ActionLedger tasks={myTasks} phase={taskPhase} />,
             },
           ]}
         />
@@ -223,15 +271,33 @@ export default function EmployeeWorkspace({ employee }: { employee: EmployeeItem
         okText="创建"
         cancelText="取消"
         onOk={async () => {
-          const v = await form.validateFields()
-          await store.createTask({
-            title: v.title,
-            employee_id: employee.employee_id,
-            goal: v.goal ?? '',
-            acceptance_criteria: v.acceptance_criteria ?? '',
-          })
-          setNewOpen(false)
-          form.resetFields()
+          // ⚠️ 表单校验失败**也会 reject** —— 但它带 errorFields, 不是接口错误。
+          //   那种情况 antd 已经在字段上标红了, 再弹一个 toast 就是双重报错,
+          //   而且会把"你没填完"说成"系统出错了"。
+          try {
+            const v = await form.validateFields()
+            // ⭐ 重载**按这个员工**的集合 —— 无 filter 的刷新会把工作台的
+            //   「按员工」口径冲掉: 徽标退化成「—」, 提示文案谎称"正在取"。
+            await store.createTask(
+              {
+                title: v.title,
+                employee_id: employee.employee_id,
+                goal: v.goal ?? '',
+                acceptance_criteria: v.acceptance_criteria ?? '',
+              },
+              { employee_id: employee.employee_id },
+            )
+            setNewOpen(false)
+            form.resetFields()
+            message.success(`已交办给 ${employee.display_name}`)
+          } catch (e: any) {
+            if (e?.errorFields) return // 表单没填对: 字段上已经标红了
+            message.error(
+              isForbiddenError(e)
+                ? '你没有创建任务的权限'
+                : `交办失败: ${e?.message ?? e}`,
+            )
+          }
         }}
       >
         <Form form={form} layout="vertical" style={{ marginTop: 16 }}>
@@ -251,19 +317,47 @@ export default function EmployeeWorkspace({ employee }: { employee: EmployeeItem
 }
 
 /** 任务列表 + 选中任务的动作账本与状态流转 */
-function TaskBoard({ tasks }: { tasks: ReturnType<typeof useWorkforceStore.getState>['tasks'] }) {
+function TaskBoard({
+  tasks,
+  canCreateTask,
+  phase,
+}: {
+  tasks: ReturnType<typeof useWorkforceStore.getState>['tasks']
+  canCreateTask: boolean
+  /** ⭐ 共享判定给出的相位 (批次 8-T): 只有 'empty' 才是"真的没有"。 */
+  phase: FetchPhase
+}) {
   const store = useWorkforceStore()
   const selected = tasks.find((t) => t.task_id === store.selectedTaskId)
 
-  if (tasks.length === 0) {
+  // ⭐ 批次 8-T: 动作明细取不到 ⇒ 「这个任务还没有执行任何动作」是假的
+  //   (selectTask 失败时 selectedActions 为空, 而那是"没取到"不是"没有")。
+  // ⭐⭐⭐ 8-X: 明细失败读 **detailError**(与"执行失败"分家 —— 共用一个槽位时,
+  //   上一个任务的失败会顶着**这个**任务的面板显示); 且**还在取**时是 loading
+  //   而不是 empty ⇒ 界面不会在还没取到的时候断言「没有执行任何动作」。
+  const actionError = store.detailError
+  const actionPhase = fetchPhase({
+    loading: store.loadingTaskDetail,
+    error: actionError,
+    count: store.selectedActions.length,
+  })
+
+  if (phase === 'empty') {
     return (
       <Empty
         style={{ padding: '48px 24px' }}
         description={
-          <span style={{ color: 'var(--text-secondary)' }}>
+          <span className="ws-text-v ws-text-v--c-secondary">
             还没有交办过任务。
-            <br />
-            点右上角「交办任务」派第一个活给他 —— 派单是员工系统里最高频的动作。
+            {/* ⚠️ 没有 task:create 时**不许**提到那个按钮 ——
+                空态文案指向一个用户根本点不到的东西, 就是在许诺做不到的事
+                (批次 8-P 立的那条规矩)。 */}
+            {canCreateTask && (
+              <>
+                <br />
+                点右上角「交办任务」派第一个活给他 —— 派单是员工系统里最高频的动作。
+              </>
+            )}
           </span>
         }
       />
@@ -271,14 +365,25 @@ function TaskBoard({ tasks }: { tasks: ReturnType<typeof useWorkforceStore.getSt
   }
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(320px, 1fr) minmax(0, 1.2fr)', gap: 16 }}>
-      <div style={{ minWidth: 0 }}>
+    <div className="ws-row-d ws-row-d--d-grid-gtc-minmax-320px-1fr-minmax-0-1d2fr-g-16">
+      <div className="ws-box-mw ws-box-mw--mw-0">
         <Table
           rowKey="task_id"
           dataSource={tasks}
           size="small"
           pagination={false}
           loading={store.loadingTasks}
+          // ⭐ 批次 8-T: 加载中且还没有数据时这张表会渲染成空表 ——
+          //   不接管它的空态就会落回 antd 默认的「暂无数据」(一句关于现实的断言)。
+          locale={{
+            emptyText: (
+              <FetchNotice
+                phase={phase}
+                error={store.tasksError}
+                emptyText="还没有交办过任务。"
+              />
+            ),
+          }}
           onRow={(record) => ({
             onClick: () => void store.selectTask(record.task_id),
             style: {
@@ -293,7 +398,7 @@ function TaskBoard({ tasks }: { tasks: ReturnType<typeof useWorkforceStore.getSt
               title: '任务',
               dataIndex: 'title',
               render: (t: string) => (
-                <span style={{ display: 'block', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                <span className="ws-block-d ws-block-d--d-block-mw-0-ov-hidden-tov-ellipsis">
                   {t}
                 </span>
               ),
@@ -303,7 +408,7 @@ function TaskBoard({ tasks }: { tasks: ReturnType<typeof useWorkforceStore.getSt
               dataIndex: 'status',
               width: 88,
               render: (s: TaskStatus) => (
-                <span style={{ color: statusTone(s), fontSize: 'var(--text-xs)' }}>
+                <span className="ws-text-fs ws-text-fs--fs-xs" style={{ color: statusTone(s) }}>
                   {STATUS_LABELS[s] ?? s}
                 </span>
               ),
@@ -312,11 +417,11 @@ function TaskBoard({ tasks }: { tasks: ReturnType<typeof useWorkforceStore.getSt
         />
       </div>
 
-      <div style={{ minWidth: 0 }}>
+      <div className="ws-box-mw ws-box-mw--mw-0">
         {!selected ? (
           <Empty
             style={{ padding: '48px 24px' }}
-            description={<span style={{ color: 'var(--text-tertiary)' }}>左侧选一个任务，看它的动作账本与状态流转</span>}
+            description={<span className="ws-text-c-2 ws-text-c-2--c-muted">左侧选一个任务，看它的动作账本与状态流转</span>}
           />
         ) : (
           <Space direction="vertical" size={16} style={{ width: '100%' }}>
@@ -343,14 +448,24 @@ function TaskBoard({ tasks }: { tasks: ReturnType<typeof useWorkforceStore.getSt
                 dataSource={store.selectedActions}
                 size="small"
                 pagination={false}
-                locale={{ emptyText: '这个任务还没有执行任何动作。' }}
+                locale={{
+                  // ⭐ 批次 8-T: 「这个任务还没有执行任何动作」是一句**关于现实的断言** ——
+                  //   动作明细取不到时它是假的 ⇒ 空态必须能区分。
+                  emptyText: (
+                    <FetchNotice
+                      phase={actionPhase}
+                      error={actionError}
+                      emptyText="这个任务还没有执行任何动作。"
+                    />
+                  ),
+                }}
                 columns={[
                   { title: '#', dataIndex: 'step_index', width: 40 },
                   {
                     title: '工具',
                     dataIndex: 'tool_name',
                     render: (t: string) => (
-                      <code style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--text-xs)' }}>{t}</code>
+                      <code className="ws-text-ff ws-text-ff--ff-font-mono-fs-xs">{t}</code>
                     ),
                   },
                   {
@@ -358,7 +473,7 @@ function TaskBoard({ tasks }: { tasks: ReturnType<typeof useWorkforceStore.getSt
                     dataIndex: 'risk_level',
                     width: 76,
                     render: (r: string) => (
-                      <span style={{ color: RISK_TONES[r] ?? 'var(--text-tertiary)', fontSize: 'var(--text-xs)' }}>
+                      <span className="ws-text-fs ws-text-fs--fs-xs" style={{ color: RISK_TONES[r] ?? 'var(--text-tertiary)' }}>
                         {RISK_LABELS[r]?.text ?? r}
                       </span>
                     ),
@@ -367,8 +482,12 @@ function TaskBoard({ tasks }: { tasks: ReturnType<typeof useWorkforceStore.getSt
                     title: '结果',
                     dataIndex: 'status',
                     width: 96,
+                    // ⭐ 原始英文枚举 → 中文(2026-10-30 批次 8-N)。
+                    //   同表"风险"列已经是中文, 结果列摆英文 ⇒ 同表两个口径。
                     render: (s: string) => (
-                      <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }}>{s}</span>
+                      <span className="ws-text-fs-2 ws-text-fs-2--fs-xs-c-secondary">
+                        {ACTION_LABELS[s] ?? s}
+                      </span>
                     ),
                   },
                 ]}
@@ -380,10 +499,17 @@ function TaskBoard({ tasks }: { tasks: ReturnType<typeof useWorkforceStore.getSt
                 items={store.selectedEvents.map((ev) => ({
                   color: statusTone(ev.to_status as TaskStatus),
                   children: (
-                    <span style={{ fontSize: 'var(--text-sm)' }}>
+                    <span className="ws-text-v-2 ws-text-v-2--fs-sm">
                       {STATUS_LABELS[ev.to_status as TaskStatus] ?? ev.to_status}
                       {ev.actor && (
-                        <span style={{ color: 'var(--text-tertiary)' }}> · {ev.actor}</span>
+                        // ⭐ 操作者显示**人名**(2026-10-30 批次 8-N):
+                        //   actor 的形态有 user:<id> / employee:<id> / system /
+                        //   queue 四种, 直接摆出来等于把内部标识摊给读者。
+                        //   解析不出来时回落到原始值(那至少是真的)。
+                        <span className="ws-text-c-2 ws-text-c-2--c-muted">
+                          {' · '}
+                          {ev.actor_name ?? ev.actor}
+                        </span>
                       )}
                     </span>
                   ),
@@ -406,31 +532,56 @@ function TaskBoard({ tasks }: { tasks: ReturnType<typeof useWorkforceStore.getSt
  *   最后一行的数据会盖掉前面所有任务, 而界面上看起来每行都"有数据"。
  *   所以这里自己维护 taskId -> actions 的映射。
  */
-function ActionLedger({ tasks }: { tasks: ReturnType<typeof useWorkforceStore.getState>['tasks'] }) {
+function ActionLedger({
+  tasks,
+  phase,
+}: {
+  tasks: ReturnType<typeof useWorkforceStore.getState>['tasks']
+  /** ⭐ 共享判定给出的相位 (批次 8-T): 只有 'empty' 才是"真的没有任务"。 */
+  phase: FetchPhase
+}) {
   const [actionsByTask, setActionsByTask] = useState<Record<string, TaskActionItem[]>>({})
   const [loading, setLoading] = useState(false)
   const [openTaskId, setOpenTaskId] = useState<string | null>(null)
+  // ⭐⭐ 批次 8-T: 单个任务的动作明细取不到时, **不许**把它当成"没有动作"。
+  //   以前 catch 里直接 `collected[t.task_id] = []` ⇒ 那个任务显示成"零动作",
+  //   而真相是"没取到"。⇒ 记下来, 让界面说「取不到」。
+  const [actionError, setActionError] = useState<string | null>(null)
+  // ⭐⭐⭐ 批次 8-T 收尾: **按任务**记住哪些任务取不到 ——
+  //   只记一个聚合的 actionError 不够: 账本是**逐个任务**展开的,
+  //   聚合错误会让"一个任务失败"看起来像"全部失败"。
+  const [failedTaskIds, setFailedTaskIds] = useState<string[]>([])
 
   useEffect(() => {
     let cancelled = false
     if (tasks.length === 0) {
       setActionsByTask({})
+      setFailedTaskIds([])
       return
     }
     setLoading(true)
     void (async () => {
       // 任务数在 demo 场景是个位数, 串行拉避免打爆并发
       const collected: Record<string, TaskActionItem[]> = {}
+      const failedIds: string[] = []
+      let failed = 0
       for (const t of tasks) {
         try {
           collected[t.task_id] = await getTaskActions(t.task_id)
         } catch {
-          // 单个任务失败不该让整个账本空掉
+          // 单个任务失败不该让整个账本空掉 —— 但**必须记下来**:
+          // 记不下来, 那个任务就会显示成"零动作"(批次 8-T)。
+          failed += 1
+          failedIds.push(t.task_id)
           collected[t.task_id] = []
         }
         if (cancelled) return
       }
-      if (!cancelled) setActionsByTask(collected)
+      if (!cancelled) {
+        setActionsByTask(collected)
+        setFailedTaskIds(failedIds)
+        setActionError(failed > 0 ? `${failed} 个任务的动作明细取不到` : null)
+      }
     })().finally(() => {
       if (!cancelled) setLoading(false)
     })
@@ -439,12 +590,16 @@ function ActionLedger({ tasks }: { tasks: ReturnType<typeof useWorkforceStore.ge
     }
   }, [tasks])
 
-  if (tasks.length === 0) {
+  // ⭐ 批次 8-T: 动作明细整体取不到 ⇒ 不能显示成"没有动作"。
+  const actionCount = Object.values(actionsByTask).reduce((n, a) => n + a.length, 0)
+  const actionPhase = fetchPhase({ loading, error: actionError, count: actionCount })
+
+  if (phase === 'empty') {
     return (
       <Empty
         style={{ padding: '48px 24px' }}
         description={
-          <span style={{ color: 'var(--text-secondary)' }}>
+          <span className="ws-text-v ws-text-v--c-secondary">
             还没有任何任务，因此没有动作可查。
             <br />
             交办任务后，他每一步工具调用都会记在这里。
@@ -455,9 +610,9 @@ function ActionLedger({ tasks }: { tasks: ReturnType<typeof useWorkforceStore.ge
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+    <div className="ws-col-g ws-col-g--d-flex-fd-col-g-8">
       {loading && actionsByTask[tasks[0]?.task_id] === undefined ? (
-        <div style={{ display: 'flex', justifyContent: 'center', padding: 'var(--space-8)' }}>
+        <div className="ws-block-jc ws-block-jc--d-flex-jc-center-p-space-8">
           <Spin size="small" />
         </div>
       ) : null}
@@ -468,72 +623,76 @@ function ActionLedger({ tasks }: { tasks: ReturnType<typeof useWorkforceStore.ge
         return (
           <div
             key={t.task_id}
-            style={{
-              border: '1px solid var(--border-subtle)',
-              background: 'var(--bg-hover)',
-              borderRadius: 'var(--radius-md)',
-            }}
+            className="ws-block-bd ws-block-bd--bd-1px-solid-var-border-subtle-bg-bg-hover-br-radius-md"
           >
             <button
               type="button"
               onClick={() => setOpenTaskId(expanded ? null : t.task_id)}
-              style={{
-                width: '100%',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 12,
-                padding: 12,
-                background: 'transparent',
-                border: 'none',
-                color: 'inherit',
-                font: 'inherit',
-                cursor: 'pointer',
-                textAlign: 'left',
-              }}
+              className="ws-block-w ws-block-w--w-full-d-flex-ai-center-jc-between-g-12-p-12-bg--1g9ap9"
             >
               <span
-                style={{
-                  fontSize: 'var(--text-sm)',
-                  minWidth: 0,
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }}
+                className="ws-block-fs-2 ws-block-fs-2--fs-sm-mw-0-ov-hidden-tov-ellipsis-ws-nowrap"
               >
                 {t.title}
               </span>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flexShrink: 0 }}>
+              <span className="ws-row-ai ws-row-ai--d-flex-ai-center-g-space-2-fs2-0">
                 {actions && actions.length > 0 && (
-                  <span className="stat-number" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-tertiary)' }}>
+                  <span className="stat-number stat-number--fs-xs-c-muted" >
                     {actions.length} 步
                   </span>
                 )}
-                <span style={{ color: statusTone(t.status), fontSize: 'var(--text-xs)' }}>
+                <span className="ws-text-fs ws-text-fs--fs-xs" style={{ color: statusTone(t.status) }}>
                   {STATUS_LABELS[t.status] ?? t.status}
                 </span>
               </span>
             </button>
 
             {expanded && (
-              <div style={{ padding: '0 12px 12px' }}>
+              <div className="ws-box-p ws-box-p--p-0-12px-12px">
                 {!actions || actions.length === 0 ? (
-                  <span style={{ fontSize: 'var(--text-sm)', color: 'var(--text-tertiary)' }}>
-                    这个任务还没有执行任何动作。
-                  </span>
+                  /* ⭐⭐⭐ 批次 8-T 收尾: 这个分支**先于**表格的空态接管了空数组
+                     ⇒ 表格 locale 里的 FetchNotice **不可达** ⇒ 动作明细取不到时
+                     界面仍然显示「这个任务还没有执行任何动作。」(一句假话)。
+                     ⇒ 这里必须**自己判**: 该任务取不到 ⇒ 说「取不到」;
+                     真的一个动作都没有 ⇒ 才说「还没有执行任何动作」。 */
+                  failedTaskIds.includes(t.task_id) ? (
+                    <FetchNotice
+                      phase="error"
+                      error={
+                        failedTaskIds.length > 1
+                          ? `这个任务的动作明细取不到（共 ${failedTaskIds.length} 个任务取不到）`
+                          : '这个任务的动作明细取不到'
+                      }
+                      compact
+                    />
+                  ) : (
+                    <span className="ws-text-c ws-text-c--fs-sm-c-muted">
+                      这个任务还没有执行任何动作。
+                    </span>
+                  )
                 ) : (
                   <Table
                     rowKey="id"
                     dataSource={actions}
                     size="small"
                     pagination={false}
+                    // ⭐ 批次 8-T: 动作明细取不到时不能显示成"没有动作"。
+                    locale={{
+                      emptyText: (
+                        <FetchNotice
+                          phase={actionPhase}
+                          error={actionError}
+                          emptyText="还没有任何动作。"
+                        />
+                      ),
+                    }}
                     columns={[
                       { title: '#', dataIndex: 'step_index', width: 40 },
                       {
                         title: '工具',
                         dataIndex: 'tool_name',
                         render: (tool: string) => (
-                          <code style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--text-xs)' }}>{tool}</code>
+                          <code className="ws-text-ff ws-text-ff--ff-font-mono-fs-xs">{tool}</code>
                         ),
                       },
                       {
@@ -541,7 +700,7 @@ function ActionLedger({ tasks }: { tasks: ReturnType<typeof useWorkforceStore.ge
                         dataIndex: 'risk_level',
                         width: 80,
                         render: (r: string) => (
-                          <span style={{ color: RISK_TONES[r] ?? 'var(--text-tertiary)', fontSize: 'var(--text-xs)' }}>
+                          <span className="ws-text-fs ws-text-fs--fs-xs" style={{ color: RISK_TONES[r] ?? 'var(--text-tertiary)' }}>
                             {RISK_LABELS[r]?.text ?? r}
                           </span>
                         ),
@@ -550,8 +709,12 @@ function ActionLedger({ tasks }: { tasks: ReturnType<typeof useWorkforceStore.ge
                         title: '结果',
                         dataIndex: 'status',
                         width: 110,
+                        // ⭐ 原始英文枚举 → 中文(2026-10-30 批次 8-N)。
+                        //   同表「风险」列已经是中文, 结果列摆英文 ⇒ 同表两个口径。
                         render: (s: string) => (
-                          <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }}>{s}</span>
+                          <span className="ws-text-fs-2 ws-text-fs-2--fs-xs-c-secondary">
+                            {ACTION_LABELS[s] ?? s}
+                          </span>
                         ),
                       },
                     ]}

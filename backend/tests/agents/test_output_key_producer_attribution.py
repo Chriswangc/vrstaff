@@ -59,6 +59,9 @@ EXPECTED_EMPLOYEE_KEYS: dict[str, str] = {
     "researcher_employee": "knowledge",
     "hr_assistant_employee": "business",
     "sales_employee": "business",
+    # 2026-10-26: 虚拟前台复用 "general"(fusion_priority 最低档) ——
+    # 引导话术与通用闲聊同属"非业务答案", 不压业务产出。
+    "front_desk_employee": "general",
 }
 
 #: ⭐ 已知碰撞清单 —— output_key → 共享它的节点们。
@@ -76,6 +79,13 @@ EXPECTED_COLLISIONS: dict[str, set[str]] = {
         "business_agent",
         "hr_assistant_employee",
         "sales_employee",
+    },
+    # 2026-10-26: front_desk 复用 general —— 与 general_conversation 碰撞。
+    # 前台只在被主管咨询/指定受理时产出, 与通用闲聊节点不在同一条路径上,
+    # 覆盖不会发生; 登记在册是为了让"谁写了 general"永远可回答。
+    "general": {
+        "general_conversation",
+        "front_desk_employee",
     },
 }
 

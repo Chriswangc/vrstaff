@@ -45,6 +45,8 @@ KNOWN_EMPLOYEE_IDS = (
     "sales",
     "ops",
     "researcher",
+    # 2026-10-26: 虚拟前台(入口分流型第 7 岗位), 主管编排升级
+    "front_desk",
 )
 
 
@@ -182,7 +184,18 @@ class TestRosterResponse:
             for key in ("avatar", "description", "capabilities", "status", "stats"):
                 assert key in e, f"{e.get('employee_id')} 缺少字段 {key}"
             assert e["status"] in ("busy", "idle")
-            assert set(e["stats"]) == {"active", "done_7d", "failed_7d"}
+            # ⭐ 2026-10-30 批次 8-P: stats 的键集合多了 `window_days` ——
+            #   「完成/失败」的统计窗口由后端随统计一起下发(前端不再自己写死「7 日」)。
+            #   ⇒ 窗口值取自**真相源常量**, 不写死数字。
+            from app.tasks.repo import EMPLOYEE_STATS_WINDOW_DAYS
+
+            assert set(e["stats"]) == {
+                "active",
+                "done_7d",
+                "failed_7d",
+                "window_days",
+            }
+            assert e["stats"]["window_days"] == EMPLOYEE_STATS_WINDOW_DAYS
 
     def test_avatar_never_empty_in_response(self, client_and_auth):
         """API 侧 avatar 为空时回落到 employee_id —— 前端据此保证一定有图。"""
@@ -332,7 +345,13 @@ class TestRosterResponse:
         assert r.status_code == 200
         for e in r.json()["employees"]:
             assert e["status"] == "idle", f"{e['employee_id']} 统计挂了却不是 idle"
-            assert e["stats"] == {"active": 0, "done_7d": 0, "failed_7d": 0}
+            # ⭐ 8-P: 降级兜底的形状也必须带 window_days(与 repo 下发的形状逐字一致)。
+            assert e["stats"] == {
+                "active": 0,
+                "done_7d": 0,
+                "failed_7d": 0,
+                "window_days": repo_mod.EMPLOYEE_STATS_WINDOW_DAYS,
+            }
         assert any("任务统计" in r.message for r in caplog.records), (
             "统计降级没有 warning —— 全员显示空闲而无人察觉"
         )
@@ -417,7 +436,15 @@ class TestFreshDatabaseRoster:
         )
         for e in r.json()["employees"]:
             assert e["status"] == "idle"
-            assert e["stats"] == {"active": 0, "done_7d": 0, "failed_7d": 0}
+            # ⭐ 8-P: 兜底形状带 window_days(与 repo 下发的形状逐字一致)。
+            from app.tasks.repo import EMPLOYEE_STATS_WINDOW_DAYS
+
+            assert e["stats"] == {
+                "active": 0,
+                "done_7d": 0,
+                "failed_7d": 0,
+                "window_days": EMPLOYEE_STATS_WINDOW_DAYS,
+            }
 
     def test_employee_task_stats_creates_its_own_schema(self, tmp_db_path):
         """repo 层直接调用也必须自建表 —— 调用方不该被要求先建表。

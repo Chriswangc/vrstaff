@@ -44,33 +44,45 @@ def _repo(tmp_db_path):
     return repo
 
 
+def _pending_approval(tmp_db_path, *, requested_by="u1", created_by="u1"):
+    """造一个"高风险动作已停在审批闸"的场景, 返回 (repo, task_id, action_id)。
+
+    requested_by / created_by 可自定义 —— 自审批双口径测试要用同一个人的
+    username 与 user_id 两种口径分别落库复现 (2026-10-27 走查实测缺陷)。
+    """
+    from app.actions.bus import ActionBus, ActionRequest
+
+    repo = _repo(tmp_db_path)
+    tid = repo.create_task(
+        title="报销差旅",
+        employee_id="hr_assistant",
+        source="manual",
+        created_by=created_by,
+    )
+    bus = ActionBus(executor=lambda t, a: "TKT-1")
+    out = bus.invoke(
+        ActionRequest(
+            task_id=tid,
+            tool_name="create_ticket",
+            args={"amount": 100},
+            server_id="ext_hr",
+            declared_risk="DESTRUCTIVE",
+            requested_by=requested_by,
+            task_status="EXECUTING",
+        )
+    )
+    assert out.needs_approval is True
+    return repo, tid, out.action_id
+
+
 # ============================================================
 # A1 / A2 —— 自审批拦截
 # ============================================================
 
 
 class TestSelfApprovalIsBlocked:
-    def _pending(self, tmp_db_path):
-        from app.actions.bus import ActionBus, ActionRequest
-
-        repo = _repo(tmp_db_path)
-        tid = repo.create_task(
-            title="报销差旅", employee_id="hr_assistant", source="manual", created_by="u1"
-        )
-        bus = ActionBus(executor=lambda t, a: "TKT-1")
-        out = bus.invoke(
-            ActionRequest(
-                task_id=tid,
-                tool_name="create_ticket",
-                args={"amount": 100},
-                server_id="ext_hr",
-                declared_risk="DESTRUCTIVE",
-                requested_by="u1",
-                task_status="EXECUTING",
-            )
-        )
-        assert out.needs_approval is True
-        return repo, tid, out.action_id
+    def _pending(self, tmp_db_path, *, requested_by="u1", created_by="u1"):
+        return _pending_approval(tmp_db_path, requested_by=requested_by, created_by=created_by)
 
     def test_self_approval_raises(self, tmp_db_path):
         from app.tasks.approval import SelfApprovalError
@@ -113,6 +125,76 @@ class TestSelfApprovalIsBlocked:
         with pytest.raises(SelfApprovalError):
             repo.decide_approval(approval_id, decided_by="u1", approve=False)
         assert repo.get_approval(approval_id)["status"] == "pending"
+
+
+class TestSelfApprovalDualIdentity:
+    """A7: 自审批判定必须覆盖**同一身份的两种口径** (username / user_id)。
+
+    2026-10-27 浏览器走查实测缺陷: API 层只传 user.id ('user_admin_seed'),
+    而库里存量 requested_by 落的是 username ('admin') —— 字符串不等,
+    同一个人自己批自己一路绿灯 (成功 toast + 审批单被消费)。
+    修法: API 层把 (user.id, user.username) 一起传进来;
+    用户名全局唯一, 命中任一口径都指向同一个人。
+    """
+
+    def test_username_requester_vs_userid_decider_is_blocked(self, tmp_db_path):
+        """走查事故原形: requested_by='admin', 决策人 user.id='user_admin_seed'。"""
+        from app.tasks.approval import SelfApprovalError
+
+        repo, _tid, aid = _pending_approval(tmp_db_path, requested_by="admin", created_by="admin")
+        approval_id = repo.find_pending_approval_by_action(aid)["id"]
+        with pytest.raises(SelfApprovalError):
+            repo.decide_approval(
+                approval_id,
+                decided_by="user_admin_seed",
+                approve=True,
+                decider_aliases=("admin",),
+            )
+        assert repo.get_approval(approval_id)["status"] == "pending"
+
+    def test_userid_requester_vs_username_decider_is_blocked(self, tmp_db_path):
+        """反向口径: requested_by 落了 user_id, 决策人只报 username 也该拦。"""
+        from app.tasks.approval import SelfApprovalError
+
+        repo, _tid, aid = _pending_approval(
+            tmp_db_path, requested_by="user_admin_seed", created_by="user_admin_seed"
+        )
+        approval_id = repo.find_pending_approval_by_action(aid)["id"]
+        with pytest.raises(SelfApprovalError):
+            repo.decide_approval(
+                approval_id,
+                decided_by="admin",
+                approve=True,
+                decider_aliases=("admin", "user_admin_seed"),
+            )
+        assert repo.get_approval(approval_id)["status"] == "pending"
+
+    def test_synthetic_actor_requester_is_not_blocked_by_aliases(self, tmp_db_path):
+        """合成角色 (demo_seed) 不是任何真人的口径 —— 别人批它必须照常放行。"""
+        repo, _tid, aid = _pending_approval(tmp_db_path, requested_by="demo_seed", created_by="demo_seed")
+        approval_id = repo.find_pending_approval_by_action(aid)["id"]
+        row = repo.decide_approval(
+            approval_id,
+            decided_by="user_admin_seed",
+            approve=True,
+            decider_aliases=("admin",),
+        )
+        assert row["status"] == "approved"
+
+    def test_pure_function_alias_semantics(self):
+        """纯函数层: aliases 命中即违规; 空 aliases 保持旧语义 (向后兼容)。"""
+        from app.tasks.approval import self_approval_denied
+
+        # alias 命中
+        assert self_approval_denied("admin", "user_admin_seed", decider_aliases=("admin",))
+        # 主标识命中 (旧语义)
+        assert self_approval_denied("u1", "u1")
+        # 空 aliases 时不同串放行 (既有调用方零变化)
+        assert self_approval_denied("admin", "user_admin_seed") is None
+        # 合成角色 vs 真人口径 → 放行
+        assert self_approval_denied("demo_seed", "user_admin_seed", decider_aliases=("admin",)) is None
+        # 空串 alias 不参与比对
+        assert self_approval_denied("demo_seed", "u1", decider_aliases=("",)) is None
 
 
 # ============================================================

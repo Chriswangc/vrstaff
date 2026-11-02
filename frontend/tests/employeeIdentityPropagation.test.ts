@@ -99,7 +99,10 @@ describe('组件链路: employeeId 一路传到底', () => {
   })
 
   it('ChatWindow 声明了 employeeId prop', () => {
-    expect(chatWindowSrc).toMatch(/function ChatWindow\(\{\s*employeeId\s*\}:\s*\{\s*employeeId\?:\s*string\s*\}\)/)
+    // 2026-10-26: props 多了 autoSendPending(主管首页的带问跳转在此落地),
+    // employeeId 的语义一字未变; 正则跟着新形态走。
+    expect(chatWindowSrc).toMatch(/function ChatWindow\(\{\s*employeeId,\s*\n?\s*autoSendPending = false/)
+    expect(chatWindowSrc).toMatch(/employeeId\?:\s*string/)
   })
 
   it('⭐ ChatWindow 的**每一个** sendMessage 调用都带 employeeId', () => {
@@ -123,11 +126,14 @@ describe('组件链路: employeeId 一路传到底', () => {
   })
 
   it('通用对话入口不传 employeeId(保持老路径不变)', () => {
-    // App.tsx 里的 <ChatWindow /> 不带 prop —— 这是"通用问答"与
+    // ChatRetrievalPage 里的 <ChatWindow /> 不带 employeeId —— 这是"通用问答(主管)"与
     // "员工工作台"的唯一分叉点。
-    const appSrc = readFileSync(resolve(__dirname, '../src/App.tsx'), 'utf-8')
-    expect(appSrc).toMatch(/<ChatWindow\s*\/>/)
-    expect(appSrc).not.toMatch(/<ChatWindow\s+employeeId/)
+    // 2026-10-26: chat 视图的组装从 App.tsx 移入 ChatRetrievalPage (三栏新架构),
+    // 仍带 autoSendPending(主管首页带问跳转的落地点), 但**仍然不传
+    // employeeId** —— 主管对话的身份分叉语义一字未变。
+    const pageSrc = readFileSync(resolve(__dirname, '../src/components/pages/ChatRetrievalPage.tsx'), 'utf-8')
+    expect(pageSrc).toMatch(/<ChatWindow\s+autoSendPending\s*\/>/)
+    expect(pageSrc).not.toMatch(/<ChatWindow\s+employeeId/)
   })
 
   it('store 的请求体用条件展开, 不发 employee_id: undefined', () => {

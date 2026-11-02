@@ -1,0 +1,1067 @@
+{
+  "_note": "这是 2026-11-02 批次 8-AF 的**后端侧实测快照**。与 7X 同形：cases 是**实测**抽出来的失败用例 nodeid（pytest 插件 report.nodeid，结构化来源）⇒ 参数化 id 的空格与 \\uXXXX 转义原样保留。⚠️ 7X 那份快照**原封不动** —— 本守卫读的是「合并视图」(7X ∪ 8Y)，合并口径见 scripts/dev/backend_case_evidence.py。⚠️ 同一标签取**最后一轮**的集合（不是并集）⇒ 旧名与新名不会混在一起。",
+  "_snapshot_of_commit": "working-tree@8-AF",
+  "_measured_at": "2026-11-02T19:37+08:00 / 2026-11-03T00:41+08:00",
+  "_scope": "批次 8-AF: 8 期挂了后端 .py 用例的 111 条 + 本批新增的 6 条 [8-AF] 变异",
+  "_schema": 1,
+  "_case_name_forms": {
+    "pytest": "backend/tests/x.py::TestC::test_a[param] —— 过滤形态 = **整条 nodeid**",
+    "vitest": "tests/x.test.tsx > suite > case —— 过滤形态 = **去掉第一段**后, 把 suite 路径与用例名用**空格**连接, 再**转义 + ^...$ 锚定**"
+  },
+  "entries_total": 117,
+  "cases_total": 210,
+  "distinct_cases": 181,
+  "_measured_entries": 117,
+  "_red_entries": 117,
+  "_not_ran": [],
+  "mapping": {
+    "[8-E] D-8: 列表接口永远说「没挂起」(前端无从避开它)": {
+      "tests": [
+        "tests/test_conversation_pending_interrupt.py"
+      ],
+      "cases": [
+        "backend/tests/test_conversation_pending_interrupt.py::test_list_exposes_pending_interrupt_as_bool",
+        "backend/tests/test_conversation_pending_interrupt.py::test_list_exposes_pending_flag_per_conversation"
+      ]
+    },
+    "[8-E] D-8: 挂起时不再标记(列表里永远没有挂起会话)": {
+      "tests": [
+        "tests/test_conversation_pending_interrupt.py"
+      ],
+      "cases": [
+        "backend/tests/test_conversation_pending_interrupt.py::test_chat_wires_pending_flag_both_directions"
+      ]
+    },
+    "[8-E] D-8: 这一轮跑完不再清零(答完了还挂着「等你补充」)": {
+      "tests": [
+        "tests/test_conversation_pending_interrupt.py"
+      ],
+      "cases": [
+        "backend/tests/test_conversation_pending_interrupt.py::test_chat_wires_pending_flag_both_directions"
+      ]
+    },
+    "[8-E] D-9: AGENTS.md 的 DAG 口径漂回旧值(手抄的数字没人钉)": {
+      "tests": [
+        "tests/docs/test_docs_match_code.py"
+      ],
+      "cases": [
+        "backend/tests/docs/test_docs_match_code.py::TestAgentsMdGraphFacts::test_dag_canvas_figures_match_the_projection"
+      ]
+    },
+    "[8-F] 自审批不再被拦(发起人与审批人同一人也放行)": {
+      "tests": [
+        "tests/tasks/test_approval.py",
+        "tests/tasks/test_approval_api.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_approval.py::TestSelfApprovalIsBlocked::test_self_approval_raises",
+        "backend/tests/tasks/test_approval.py::TestSelfApprovalIsBlocked::test_self_approval_does_not_consume_the_approval",
+        "backend/tests/tasks/test_approval.py::TestSelfApprovalIsBlocked::test_self_rejection_also_blocked",
+        "backend/tests/tasks/test_approval.py::TestSelfApprovalDualIdentity::test_username_requester_vs_userid_decider_is_blocked",
+        "backend/tests/tasks/test_approval.py::TestSelfApprovalDualIdentity::test_userid_requester_vs_username_decider_is_blocked",
+        "backend/tests/tasks/test_approval.py::TestSelfApprovalDualIdentity::test_pure_function_alias_semantics",
+        "backend/tests/tasks/test_approval_api.py::TestSelfApprovalOverHttp::test_approving_your_own_action_is_403"
+      ]
+    },
+    "[8-F] 拒绝后动作不落 REJECTED(账本停在待审批 ⇒ 看起来还在等批)": {
+      "tests": [
+        "tests/actions/test_resume.py"
+      ],
+      "cases": [
+        "backend/tests/actions/test_resume.py::TestRejectedAction::test_rejected_action_settles_and_task_cancels"
+      ]
+    },
+    "[8-F] D-10: 待审批的动作也带执行时间(审计说谎)": {
+      "tests": [
+        "tests/tasks/test_action_executed_at_truth.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_action_executed_at_truth.py::test_pending_approval_action_has_no_executed_at",
+        "backend/tests/tasks/test_action_executed_at_truth.py::test_denied_action_has_no_executed_at",
+        "backend/tests/tasks/test_action_executed_at_truth.py::test_rejected_action_has_no_executed_at",
+        "backend/tests/tasks/test_action_executed_at_truth.py::test_no_action_row_claims_execution_without_reaching_the_executor"
+      ]
+    },
+    "[8-F] D-10: 被拒的动作也被盖上执行时间(拒绝路径在账本上说谎)": {
+      "tests": [
+        "tests/tasks/test_action_executed_at_truth.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_action_executed_at_truth.py::test_rejected_action_has_no_executed_at_after_the_approval_is_rejected"
+      ]
+    },
+    "[8-G] 画布投影少一个节点(加了岗位忘了重导 ⇒ 画布撒谎)": {
+      "tests": [
+        "tests/graph/test_dag_canvas_matches_live_graph.py"
+      ],
+      "cases": [
+        "backend/tests/graph/test_dag_canvas_matches_live_graph.py::TestDagCanvasMatchesLiveGraph::test_node_set_matches_live_graph"
+      ]
+    },
+    "[8-G] 主链边被改成条件边(主链路的分类漂了)": {
+      "tests": [
+        "tests/graph/test_dag_canvas_matches_live_graph.py"
+      ],
+      "cases": [
+        "backend/tests/graph/test_dag_canvas_matches_live_graph.py::TestDagCanvasMatchesLiveGraph::test_edge_set_matches_live_graph",
+        "backend/tests/graph/test_dag_canvas_matches_live_graph.py::TestDagCanvasMatchesLiveGraph::test_main_vs_conditional_classification_matches"
+      ]
+    },
+    "[8-H] 后端的他人数直接用总数(不等于总数减掉我的)": {
+      "tests": [
+        "tests/test_conversation_owner_counts.py"
+      ],
+      "cases": [
+        "backend/tests/test_conversation_owner_counts.py::test_admin_counts_split_by_owner",
+        "backend/tests/test_conversation_owner_counts.py::test_normal_user_counts_only_own",
+        "backend/tests/test_conversation_owner_counts.py::test_normal_user_others_count_never_negative",
+        "backend/tests/test_conversation_owner_counts.py::test_admin_with_no_others_has_zero_others_count"
+      ]
+    },
+    "[8-H] 后端不再「缺省即自己」(无归属的会话不算我的)": {
+      "tests": [
+        "tests/test_conversation_owner_counts.py"
+      ],
+      "cases": [
+        "backend/tests/test_conversation_owner_counts.py::test_admin_counts_split_by_owner"
+      ]
+    },
+    "[8-I] 后端不再「缺省即自己」(无归属的挂起会话不算我的)": {
+      "tests": [
+        "tests/test_conversation_pending_counts.py"
+      ],
+      "cases": [
+        "backend/tests/test_conversation_pending_counts.py::test_admin_counts_unowned_pending_as_own"
+      ]
+    },
+    "[8-I] 后端不再按挂起态过滤(挂起总数恒为 0)": {
+      "tests": [
+        "tests/test_conversation_pending_counts.py"
+      ],
+      "cases": [
+        "backend/tests/test_conversation_pending_counts.py::test_pending_beyond_first_page_is_still_reported",
+        "backend/tests/test_conversation_pending_counts.py::test_pending_count_ignores_pagination",
+        "backend/tests/test_conversation_pending_counts.py::test_other_users_pending_is_not_counted_for_admin",
+        "backend/tests/test_conversation_pending_counts.py::test_normal_user_pending_count_only_own",
+        "backend/tests/test_conversation_pending_counts.py::test_unowned_pending_not_counted_for_normal_user",
+        "backend/tests/test_conversation_pending_counts.py::test_admin_counts_unowned_pending_as_own",
+        "backend/tests/test_conversation_pending_counts.py::test_no_pending_gives_zero_and_empty_list",
+        "backend/tests/test_conversation_pending_counts.py::test_pending_summary_is_ordered_by_updated_at_desc",
+        "backend/tests/test_conversation_pending_counts.py::test_pending_summary_is_capped_but_count_is_not",
+        "backend/tests/test_conversation_pending_counts.py::test_pending_summary_rows_carry_what_the_frontend_needs"
+      ]
+    },
+    "[8-I] 挂起摘要列表的顺序反了(跳过去的是最旧那条)": {
+      "tests": [
+        "tests/test_conversation_pending_counts.py"
+      ],
+      "cases": [
+        "backend/tests/test_conversation_pending_counts.py::test_pending_summary_is_ordered_by_updated_at_desc"
+      ]
+    },
+    "[8-I] 挂起摘要列表的上限被改小(上限那条性质没人守了)": {
+      "tests": [
+        "tests/test_conversation_pending_counts.py"
+      ],
+      "cases": [
+        "backend/tests/test_conversation_pending_counts.py::test_pending_summary_is_capped_but_count_is_not"
+      ]
+    },
+    "[8-K] 后端列表不再按 q 过滤(第一页之外的那条搜不到)": {
+      "tests": [
+        "tests/test_conversation_search.py"
+      ],
+      "cases": [
+        "backend/tests/test_conversation_search.py::test_search_finds_conversation_beyond_first_page",
+        "backend/tests/test_conversation_search.py::test_wildcards_in_query_are_escaped",
+        "backend/tests/test_conversation_search.py::test_underscore_in_query_is_escaped"
+      ]
+    },
+    "[8-K] 后端 total 不再按 q 过滤(命中数说谎)": {
+      "tests": [
+        "tests/test_conversation_search.py"
+      ],
+      "cases": [
+        "backend/tests/test_conversation_search.py::test_counts_follow_the_search_filter"
+      ]
+    },
+    "[8-K] 后端 mine_count 不再按 q 过滤(分组括号里的数说谎)": {
+      "tests": [
+        "tests/test_conversation_search.py"
+      ],
+      "cases": [
+        "backend/tests/test_conversation_search.py::test_counts_follow_the_search_filter"
+      ]
+    },
+    "[8-K] 通配符不再转义(搜 100% 会命中 1000)": {
+      "tests": [
+        "tests/test_conversation_search.py"
+      ],
+      "cases": [
+        "backend/tests/test_conversation_search.py::test_wildcards_in_query_are_escaped",
+        "backend/tests/test_conversation_search.py::test_underscore_in_query_is_escaped"
+      ]
+    },
+    "[8-K] 挂起数跟着搜索口径走(横幅说的是全局信号)": {
+      "tests": [
+        "tests/test_conversation_search.py"
+      ],
+      "cases": [
+        "backend/tests/test_conversation_search.py::test_pending_count_is_not_affected_by_query"
+      ]
+    },
+    "[8-K] 空搜索也被过滤(空 q 必须完全不过滤)": {
+      "tests": [
+        "tests/test_conversation_search.py"
+      ],
+      "cases": [
+        "backend/tests/test_conversation_search.py::test_empty_query_keeps_original_behavior"
+      ]
+    },
+    "[8-K] 可见范围被打破(普通用户能搜到别人的会话)": {
+      "tests": [
+        "tests/test_conversation_search.py"
+      ],
+      "cases": [
+        "backend/tests/test_conversation_search.py::test_search_respects_visibility_scope"
+      ]
+    },
+    "[8-K] 列表顺序反了(搜索后不再按 updated_at DESC)": {
+      "tests": [
+        "tests/test_conversation_search.py"
+      ],
+      "cases": [
+        "backend/tests/test_conversation_search.py::test_search_does_not_break_pagination_ordering"
+      ]
+    },
+    "[8-K] LIKE 变成大小写敏感(英文标题搜不到)": {
+      "tests": [
+        "tests/test_conversation_search.py"
+      ],
+      "cases": [
+        "backend/tests/test_conversation_search.py::test_search_is_case_insensitive_for_ascii"
+      ]
+    },
+    "[8-L] /api/tasks 的 total 退回这一页的条数(徽标又封顶在 50)": {
+      "tests": [
+        "tests/test_count_semantics.py"
+      ],
+      "cases": [
+        "backend/tests/test_count_semantics.py::TestTaskListTotal::test_api_returns_total_in_response_body"
+      ]
+    },
+    "[8-L] /api/tasks 的 active_total 恒为 0(进行中数被吞掉)": {
+      "tests": [
+        "tests/test_count_semantics.py"
+      ],
+      "cases": [
+        "backend/tests/test_count_semantics.py::TestTaskListTotal::test_api_returns_active_total"
+      ]
+    },
+    "[8-L] /api/approvals 的 total 退回这一页的条数": {
+      "tests": [
+        "tests/test_count_semantics.py"
+      ],
+      "cases": [
+        "backend/tests/test_count_semantics.py::TestApprovalListTotal::test_api_returns_total_for_approvals"
+      ]
+    },
+    "[8-L] trace 窗口不再按保留期收敛(又声称近 30 天)": {
+      "tests": [
+        "tests/test_count_semantics.py"
+      ],
+      "cases": [
+        "backend/tests/test_count_semantics.py::TestTraceWindowHonesty::test_window_is_capped_by_retention",
+        "backend/tests/test_count_semantics.py::TestTraceWindowHonesty::test_data_older_than_retention_is_not_counted"
+      ]
+    },
+    "[8-L] aggregate_traces 下发的 window_days 不是实际窗口": {
+      "tests": [
+        "tests/test_count_semantics.py"
+      ],
+      "cases": [
+        "backend/tests/test_count_semantics.py::TestTraceWindowHonesty::test_summary_reports_the_window_it_used",
+        "backend/tests/test_count_semantics.py::TestTraceWindowHonesty::test_cost_breakdown_uses_the_same_window"
+      ]
+    },
+    "[8-L] 大盘文档数关掉权限过滤(与文档管理页不是同一个集合)": {
+      "tests": [
+        "tests/test_count_semantics.py"
+      ],
+      "cases": [
+        "backend/tests/test_count_semantics.py::TestDashboardDocCount::test_doc_count_matches_documents_page"
+      ]
+    },
+    "[8-L] 大盘趋势图用了另一个窗口(同屏两个提问量两个范围)": {
+      "tests": [
+        "tests/test_count_semantics.py"
+      ],
+      "cases": [
+        "backend/tests/test_count_semantics.py::TestDashboardQuestionWindow::test_question_count_and_trend_share_the_same_window"
+      ]
+    },
+    "[8-L] 大盘 KPI 提问数不带窗口(回到全量计数)": {
+      "tests": [
+        "tests/test_count_semantics.py"
+      ],
+      "cases": [
+        "backend/tests/test_count_semantics.py::TestDashboardQuestionWindow::test_question_count_and_trend_share_the_same_window"
+      ]
+    },
+    "[8-L] 热点采样被截断时不告知": {
+      "tests": [
+        "tests/test_count_semantics.py"
+      ],
+      "cases": [
+        "backend/tests/test_count_semantics.py::TestDashboardQuestionWindow::test_hot_sample_is_reported_and_truncation_is_flagged"
+      ]
+    },
+    "[8-M] 自定义角色不查 role_permissions 表(权限集恒为空)": {
+      "tests": [
+        "tests/test_role_permission_effectiveness.py"
+      ],
+      "cases": [
+        "backend/tests/test_role_permission_effectiveness.py::test_custom_role_grants_task_read_effectively",
+        "backend/tests/test_role_permission_effectiveness.py::test_changing_matrix_takes_effect_without_relogin",
+        "backend/tests/test_role_permission_effectiveness.py::test_removing_permission_takes_effect_without_relogin",
+        "backend/tests/test_role_permission_effectiveness.py::test_custom_role_can_be_granted_task_creation",
+        "backend/tests/test_role_permission_effectiveness.py::test_custom_role_reads_public_documents"
+      ]
+    },
+    "[8-M] 系统角色的矩阵不再拒改(前端只读, 后端却能改)": {
+      "tests": [
+        "tests/test_role_permission_effectiveness.py"
+      ],
+      "cases": [
+        "backend/tests/test_role_permission_effectiveness.py::test_backend_rejects_editing_system_role_matrix"
+      ]
+    },
+    "[8-M] 权限目录少一个码(矩阵里根本勾不到)": {
+      "tests": [
+        "tests/test_role_permission_effectiveness.py"
+      ],
+      "cases": [
+        "backend/tests/test_role_permission_effectiveness.py::test_custom_role_grants_task_read_effectively",
+        "backend/tests/test_role_permission_effectiveness.py::test_changing_matrix_takes_effect_without_relogin",
+        "backend/tests/test_role_permission_effectiveness.py::test_removing_permission_takes_effect_without_relogin",
+        "backend/tests/test_role_permission_effectiveness.py::test_permission_catalog_covers_every_code_defined_in_rbac",
+        "backend/tests/test_role_permission_effectiveness.py::test_custom_role_permissions_are_reported_from_the_matrix"
+      ]
+    },
+    "[8-M] 系统角色列表不返回生效权限(界面显示与真实能力对不上)": {
+      "tests": [
+        "tests/test_role_permission_effectiveness.py"
+      ],
+      "cases": [
+        "backend/tests/test_role_permission_effectiveness.py::test_list_roles_reports_system_role_permissions_as_effective"
+      ]
+    },
+    "[8-M] 悬空 permission_id 不校验(配了也不生效)": {
+      "tests": [
+        "tests/test_role_permission_effectiveness.py"
+      ],
+      "cases": [
+        "backend/tests/test_role_permission_effectiveness.py::test_unknown_permission_id_is_rejected"
+      ]
+    },
+    "[8-M] 最后一个 admin 保护失效(降级后无人能改回来)": {
+      "tests": [
+        "tests/test_role_permission_effectiveness.py"
+      ],
+      "cases": [
+        "backend/tests/test_role_permission_effectiveness.py::test_last_admin_cannot_be_demoted"
+      ]
+    },
+    "[8-M] 悬空 role_id 不校验(配了角色也没权限)": {
+      "tests": [
+        "tests/test_role_permission_effectiveness.py"
+      ],
+      "cases": [
+        "backend/tests/test_role_permission_effectiveness.py::test_unknown_role_id_is_rejected"
+      ]
+    },
+    "[8-M] 矩阵改了但不落库(权限不更新)": {
+      "tests": [
+        "tests/test_role_permission_effectiveness.py"
+      ],
+      "cases": [
+        "backend/tests/test_role_permission_effectiveness.py::test_changing_matrix_takes_effect_without_relogin"
+      ]
+    },
+    "[8-M] 空权限集被当成显式零权限(零权限用户看不到任何文档)": {
+      "tests": [
+        "tests/test_role_permission_effectiveness.py"
+      ],
+      "cases": [
+        "backend/tests/test_role_permission_effectiveness.py::test_user_dict_omits_empty_permissions"
+      ]
+    },
+    "[8-N] 用户名解析只认 user_id 一套口径(存量 username 解析不出)": {
+      "tests": [
+        "tests/tasks/test_display_names.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_display_names.py::TestUserDisplayNameResolution::test_n1_resolves_by_username",
+        "backend/tests/tasks/test_display_names.py::TestUserDisplayNameResolution::test_n1_both_calibers_resolve_to_the_same_name",
+        "backend/tests/tasks/test_display_names.py::TestActorNameResolution::test_n3_user_prefixed_actor_with_username"
+      ]
+    },
+    "[8-N] 解析不出来的引用也给占位名(界面显示编出来的名字)": {
+      "tests": [
+        "tests/tasks/test_display_names.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_display_names.py::TestUserDisplayNameResolution::test_n2_unknown_ref_is_absent_from_the_map"
+      ]
+    },
+    "[8-N] user: 前缀不剥(带前缀的 actor 解析不出来)": {
+      "tests": [
+        "tests/tasks/test_display_names.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_display_names.py::TestActorNameResolution::test_n3_user_prefixed_actor",
+        "backend/tests/tasks/test_display_names.py::TestActorNameResolution::test_n3_user_prefixed_actor_with_username",
+        "backend/tests/tasks/test_display_names.py::TestApiCarriesDisplayNames::test_n5_events_carry_actor_name"
+      ]
+    },
+    "[8-N] 保留标识不直译(system 原样漏到界面)": {
+      "tests": [
+        "tests/tasks/test_display_names.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_display_names.py::TestActorNameResolution::test_n3_reserved_actors_are_translated_not_looked_up",
+        "backend/tests/tasks/test_display_names.py::TestApiCarriesDisplayNames::test_n5_system_actor_is_translated"
+      ]
+    },
+    "[8-N] employee actor 不解析成员工显示名(界面摆 employee:hr)": {
+      "tests": [
+        "tests/tasks/test_display_names.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_display_names.py::TestActorNameResolution::test_n3_employee_actor_resolves_to_display_name"
+      ]
+    },
+    "[8-N] 审批列表不 JOIN tasks(task_title 恒空)": {
+      "tests": [
+        "tests/tasks/test_display_names.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_display_names.py::TestApprovalListCarriesTaskTitle::test_n4_list_approvals_has_task_title",
+        "backend/tests/tasks/test_display_names.py::TestApiCarriesDisplayNames::test_n5_approvals_carry_requested_by_name_and_task_title"
+      ]
+    },
+    "[8-N] 审批列表改用 INNER JOIN(任务行缺失时整条待办消失)": {
+      "tests": [
+        "tests/tasks/test_display_names.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_display_names.py::TestApprovalListCarriesTaskTitle::test_n4_task_title_is_none_when_task_row_missing"
+      ]
+    },
+    "[8-N] API 层不补显示名(界面只能显示裸 id)": {
+      "tests": [
+        "tests/tasks/test_display_names.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_display_names.py::TestApiCarriesDisplayNames::test_n5_approvals_carry_requested_by_name_and_task_title",
+        "backend/tests/tasks/test_display_names.py::TestApiCarriesDisplayNames::test_n5_actions_carry_approved_by_name",
+        "backend/tests/tasks/test_display_names.py::TestApiCarriesDisplayNames::test_n5_events_carry_actor_name",
+        "backend/tests/tasks/test_display_names.py::TestApiCarriesDisplayNames::test_n5_system_actor_is_translated"
+      ]
+    },
+    "[8-N] 图谱总数用加载数冒充(截断被藏起来)": {
+      "tests": [
+        "tests/tasks/test_display_names.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_display_names.py::TestGraphTotalNodeCount::test_n6_stats_carry_total_node_count"
+      ]
+    },
+    "[8-N] 图谱总数算不出来时写 0(把故障伪装成空图)": {
+      "tests": [
+        "tests/tasks/test_display_names.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_display_names.py::TestGraphTotalNodeCount::test_n6_total_is_none_when_count_fails"
+      ]
+    },
+    "[8-N] 前端动作状态文案表少一个键(该状态以英文原样漏到界面)": {
+      "tests": [
+        "tests/tasks/test_display_names.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_display_names.py::TestFrontendLabelTablesCoverBackendVocabulary::test_n7_action_status_labels_cover_every_backend_status"
+      ]
+    },
+    "[8-N] 前端任务来源文案表少一个键(demo 以英文原样漏到界面)": {
+      "tests": [
+        "tests/tasks/test_display_names.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_display_names.py::TestFrontendLabelTablesCoverBackendVocabulary::test_n7_source_labels_cover_every_backend_source"
+      ]
+    },
+    "[8-O] 登录响应不下发权限码(前端只能按角色名猜)": {
+      "tests": [
+        "tests/test_permission_capability_visibility.py"
+      ],
+      "cases": [
+        "backend/tests/test_permission_capability_visibility.py::TestLoginPayloadCarriesCapabilities::test_t1_login_response_carries_permissions"
+      ]
+    },
+    "[8-O] /me 不下发权限码(刷新页面拿不到最新权限)": {
+      "tests": [
+        "tests/test_permission_capability_visibility.py"
+      ],
+      "cases": [
+        "backend/tests/test_permission_capability_visibility.py::TestMeEndpointIsLive::test_t2_me_returns_current_user_capabilities",
+        "backend/tests/test_permission_capability_visibility.py::TestMeEndpointIsLive::test_t2_me_reflects_role_change_without_relogin",
+        "backend/tests/test_permission_capability_visibility.py::TestCapabilitiesMatchBackendEffect::test_t3_custom_role_with_task_create_can_really_create_task"
+      ]
+    },
+    "[8-O] 角色显示名不解析(界面退化成裸 role id)": {
+      "tests": [
+        "tests/test_permission_capability_visibility.py"
+      ],
+      "cases": [
+        "backend/tests/test_permission_capability_visibility.py::TestLoginPayloadCarriesCapabilities::test_t1_login_response_carries_role_labels",
+        "backend/tests/test_permission_capability_visibility.py::TestMeEndpointIsLive::test_t2_me_returns_current_user_capabilities"
+      ]
+    },
+    "[8-O] 前端审批状态中文表少一个键(英文原样漏到界面)": {
+      "tests": [
+        "tests/test_permission_capability_visibility.py"
+      ],
+      "cases": [
+        "backend/tests/test_permission_capability_visibility.py::TestFrontendApprovalLabelsCoverBackendVocabulary::test_t5_approval_labels_cover_every_backend_approval_status"
+      ]
+    },
+    "[8-O] 前端权限码打错字(那个能力永远静默不出现)": {
+      "tests": [
+        "tests/permissionVisibility.test.tsx",
+        "tests/test_permission_capability_visibility.py"
+      ],
+      "cases": [
+        "backend/tests/test_permission_capability_visibility.py::TestFrontendPermissionCodesAreReal::test_t4_every_frontend_permission_code_exists_in_backend_catalog",
+        "tests/permissionVisibility.test.tsx > 能力判断按权限码 (不按角色名) > ⭐⭐⭐ 自定义角色(只有 role id)也能拿到任务台的能力入口"
+      ]
+    },
+    "[8-P] 名册统计不下发窗口天数(前端只能写死窗口)": {
+      "tests": [
+        "tests/test_promise_honesty.py"
+      ],
+      "cases": [
+        "backend/tests/test_promise_honesty.py::TestEmployeeStatsCarryWindow::test_t1_stats_from_real_tasks_carry_window_days"
+      ]
+    },
+    "[8-P] 兜底 stats 形状不含窗口(两个端点字段集不一致)": {
+      "tests": [
+        "tests/test_promise_honesty.py"
+      ],
+      "cases": [
+        "backend/tests/test_promise_honesty.py::TestEmployeeStatsCarryWindow::test_t1_employees_endpoint_stats_carry_window_days",
+        "backend/tests/test_promise_honesty.py::TestEmployeeStatsCarryWindow::test_t1_office_endpoint_stats_carry_window_days",
+        "backend/tests/test_promise_honesty.py::TestEmployeeStatsCarryWindow::test_t1_empty_stats_shape_matches_repo_shape"
+      ]
+    },
+    "[8-P] 窗口常量改了而字段名没改(字段名在说谎)": {
+      "tests": [
+        "tests/test_promise_honesty.py"
+      ],
+      "cases": [
+        "backend/tests/test_promise_honesty.py::TestEmployeeStatsCarryWindow::test_t1_window_constant_matches_field_names"
+      ]
+    },
+    "[8-P] 转人工事件不下发时限(前端只能自己写死)": {
+      "tests": [
+        "tests/test_promise_honesty.py"
+      ],
+      "cases": [
+        "backend/tests/test_promise_honesty.py::TestTransferPromise::test_t2_transfer_payload_carries_sla_text"
+      ]
+    },
+    "[8-P] profile 不承诺时限(界面本该不显示任何时限)": {
+      "tests": [
+        "tests/test_promise_honesty.py"
+      ],
+      "cases": [
+        "backend/tests/test_promise_honesty.py::TestTransferPromise::test_t2_profile_declares_non_empty_sla_text"
+      ]
+    },
+    "[8-P] profile 承诺了不存在的入口(【拓展】页新建工单)": {
+      "tests": [
+        "tests/test_promise_honesty.py"
+      ],
+      "cases": [
+        "backend/tests/test_promise_honesty.py::TestTransferPromise::test_t2_next_steps_promise_nothing_false"
+      ]
+    },
+    "[8-P] 前端名册写死窗口(第二份真相源 · 渲染点一)": {
+      "tests": [
+        "tests/promiseHonesty.test.tsx",
+        "tests/test_promise_honesty.py"
+      ],
+      "cases": [
+        "tests/promiseHonesty.test.tsx > 统计窗口来自后端 > ⭐⭐⭐ 名册卡显示后端给的窗口天数"
+      ]
+    },
+    "[8-P] 前端办公室抽屉写死窗口(第二份真相源 · 渲染点二)": {
+      "tests": [
+        "tests/promiseHonesty.test.tsx",
+        "tests/test_promise_honesty.py"
+      ],
+      "cases": [
+        "tests/promiseHonesty.test.tsx > 统计窗口来自后端 > ⭐⭐⭐ 办公室抽屉显示后端给的窗口天数"
+      ]
+    },
+    "[8-P] 前端转人工卡片写死时限(显示后端没承诺的话)": {
+      "tests": [
+        "tests/promiseHonesty.test.tsx",
+        "tests/test_promise_honesty.py"
+      ],
+      "cases": [
+        "tests/promiseHonesty.test.tsx > 转人工卡片 > ⭐⭐⭐ 时限显示的是后端下发的那句",
+        "tests/promiseHonesty.test.tsx > 转人工卡片 > ⭐⭐ 后端没给时限 ⇒ **不显示**任何时限(不回落成写死的一句)"
+      ]
+    },
+    "[8-P] 转人工卡片摆回新建工单(承诺不存在的入口)": {
+      "tests": [
+        "tests/promiseHonesty.test.tsx",
+        "tests/test_promise_honesty.py"
+      ],
+      "cases": [
+        "tests/promiseHonesty.test.tsx > 转人工卡片 > ⭐⭐⭐ 卡片里不许有死按钮(既无 onClick 也无 href)"
+      ]
+    },
+    "[8-P] 转人工卡片的按钮没有可执行动作(死按钮)": {
+      "tests": [
+        "tests/promiseHonesty.test.tsx",
+        "tests/test_promise_honesty.py"
+      ],
+      "cases": [
+        "tests/promiseHonesty.test.tsx > 转人工卡片 > ⭐⭐⭐ 卡片里不许有死按钮(既无 onClick 也无 href)"
+      ]
+    },
+    "[8-P] 文档管理器摆回写死的份数(那些数字是编的)": {
+      "tests": [
+        "tests/promiseHonesty.test.tsx",
+        "tests/test_promise_honesty.py"
+      ],
+      "cases": [
+        "backend/tests/test_promise_honesty.py::TestFrontendHasNoSecondSourceOfTruth::test_t3_document_manager_states_the_truth",
+        "tests/promiseHonesty.test.tsx > 文档管理器的分组筛选 > ⭐⭐⭐ 分组那一段不许有下拉, 且不得出现写死的份数",
+        "tests/promiseHonesty.test.tsx > 文档管理器的分组筛选 > ⭐⭐ 那一段必须**如实说明**它做不到什么(不是沉默)"
+      ]
+    },
+    "[8-P] 观测快照放回某一轮的实测成绩(拿过期成绩当现状)": {
+      "tests": [
+        "tests/promiseHonesty.test.tsx",
+        "tests/test_promise_honesty.py"
+      ],
+      "cases": [
+        "tests/promiseHonesty.test.tsx > 观测面板的快照 > ⭐⭐⭐ 快照里不许出现实测成绩(passed / 准确率 / 裸百分比)"
+      ]
+    },
+    "[8-Q] 编排页事件流水摊裸状态枚举(G-44)": {
+      "tests": [
+        "tests/test_render_point_consistency.py",
+        "tests/displayNames.test.tsx"
+      ],
+      "cases": [
+        "backend/tests/test_render_point_consistency.py::TestRenderPointProperties::test_t3_every_render_point_satisfies_family_property[selected_events-from_status \\u5fc5\\u987b\\u7ecf STATUS_LABELS \\u5185\\u8054\\u67e5\\u8868]",
+        "tests/displayNames.test.tsx > 状态流转: 状态枚举必须是中文 (8-Q G-44) > ⭐⭐⭐ 编排页的事件流水: 裸英文状态不得出现在界面上 (8-Q 的活缺陷)"
+      ]
+    },
+    "[8-Q] 渲染点扫描漏掉 shell/(清单与推导对不上)": {
+      "tests": [
+        "tests/test_render_point_consistency.py"
+      ],
+      "cases": [
+        "backend/tests/test_render_point_consistency.py::TestRenderPointInventory::test_t1_declared_list_equals_derived[documents]",
+        "backend/tests/test_render_point_consistency.py::TestRenderPointInventory::test_t1_declared_list_equals_derived[employees]"
+      ]
+    },
+    "[8-Q] 审计表风险档不查标签表(查表判据不是空判据)": {
+      "tests": [
+        "tests/test_render_point_consistency.py"
+      ],
+      "cases": [
+        "backend/tests/test_render_point_consistency.py::TestRenderPointProperties::test_t3_every_render_point_satisfies_family_property[selected_actions-\\u5fc5\\u987b\\u7528 RISK_LABELS \\u67e5\\u8868]"
+      ]
+    },
+    "[8-Q] 渲染点路径硬编码在测试文件里(清单只许住一处)": {
+      "tests": [
+        "tests/test_render_point_consistency.py"
+      ],
+      "cases": [
+        "backend/tests/test_render_point_consistency.py::TestNoScatteredRenderPointLists::test_t4_no_hardcoded_render_point_paths_outside_shared_module"
+      ]
+    },
+    "[8-R] 交办任务按钮撤掉权限门控(没权限的人点它必然 403)": {
+      "tests": [
+        "tests/entryOutcome.test.tsx",
+        "tests/test_entry_outcome_guard.py"
+      ],
+      "cases": [
+        "backend/tests/test_entry_outcome_guard.py::test_workspace_assign_entry_is_permission_gated",
+        "backend/tests/test_entry_outcome_guard.py::test_detects_unGated_assign_button",
+        "tests/entryOutcome.test.tsx > 交办任务入口 · 权限门控 > ⭐⭐ 没有 task:create 的用户看不到「交办任务」按钮"
+      ]
+    },
+    "[8-R] 空态派单引导撤掉权限门控(界面在指一条死路)": {
+      "tests": [
+        "tests/entryOutcome.test.tsx",
+        "tests/test_entry_outcome_guard.py"
+      ],
+      "cases": [
+        "backend/tests/test_entry_outcome_guard.py::test_workspace_assign_entry_is_permission_gated",
+        "backend/tests/test_entry_outcome_guard.py::test_detects_unGated_assign_button",
+        "tests/entryOutcome.test.tsx > 交办任务入口 · 权限门控 > ⭐⭐ 没有 task:create 时, 空态文案不许提到那个按钮"
+      ]
+    },
+    "[8-R] 权限门控换成别的权限码(界面与后端脱节)": {
+      "tests": [
+        "tests/entryOutcome.test.tsx",
+        "tests/test_entry_outcome_guard.py"
+      ],
+      "cases": [
+        "backend/tests/test_entry_outcome_guard.py::test_workspace_assign_entry_is_permission_gated",
+        "backend/tests/test_entry_outcome_guard.py::test_detects_role_name_judgement",
+        "tests/entryOutcome.test.tsx > 交办任务入口 · 权限门控 > ⭐ 有 task:create 的用户看得见「交办任务」按钮",
+        "tests/entryOutcome.test.tsx > 交办任务入口 · 权限门控 > ⭐⭐ 有 task:create 时, 空态**必须**提到那个按钮(两个口径不互相顶替)",
+        "tests/entryOutcome.test.tsx > 交办任务 · 后果必须看得见 > ⭐⭐ 交办成功后必须有成功提示(不是静默关掉弹窗)",
+        "tests/entryOutcome.test.tsx > 交办任务 · 后果必须看得见 > ⭐⭐⭐ 交办后的重载必须带着 employee_id(不许冲掉工作台的口径)",
+        "tests/entryOutcome.test.tsx > 交办任务 · 后果必须看得见 > ⭐⭐ 交办失败必须报错(不许静默卡住)",
+        "tests/entryOutcome.test.tsx > 交办任务 · 后果必须看得见 > ⭐ 表单没填完不许弹错误提示(别把\"没填\"说成\"系统错了\")"
+      ]
+    },
+    "[8-R] 交办失败不报错(点了没反应)": {
+      "tests": [
+        "tests/entryOutcome.test.tsx",
+        "tests/test_entry_outcome_guard.py"
+      ],
+      "cases": [
+        "backend/tests/test_entry_outcome_guard.py::test_workspace_assign_dialog_reports_failures",
+        "tests/entryOutcome.test.tsx > 交办任务 · 后果必须看得见 > ⭐⭐ 交办失败必须报错(不许静默卡住)"
+      ]
+    },
+    "[8-R] 新建任务失败不报错(两份实现漂了)": {
+      "tests": [
+        "tests/test_entry_outcome_guard.py"
+      ],
+      "cases": [
+        "backend/tests/test_entry_outcome_guard.py::test_task_board_create_dialog_reports_failures"
+      ]
+    },
+    "[8-R] 建完任务的重载不带 filter(工作台口径被冲掉)": {
+      "tests": [
+        "tests/entryOutcome.test.tsx",
+        "tests/test_entry_outcome_guard.py"
+      ],
+      "cases": [
+        "backend/tests/test_entry_outcome_guard.py::test_create_task_reload_keeps_the_callers_scope",
+        "backend/tests/test_entry_outcome_guard.py::test_detects_unfiltered_reload",
+        "tests/entryOutcome.test.tsx > 交办任务 · 后果必须看得见 > ⭐⭐⭐ 交办后的重载必须带着 employee_id(不许冲掉工作台的口径)"
+      ]
+    },
+    "[8-R] 详情抽屉显示文档 id 而不是文件名(认不出是哪份文档)": {
+      "tests": [
+        "tests/documentDetailStatus.test.tsx",
+        "tests/test_entry_outcome_guard.py"
+      ],
+      "cases": [
+        "backend/tests/test_entry_outcome_guard.py::test_document_detail_panel_shows_the_document_name",
+        "backend/tests/test_entry_outcome_guard.py::test_detects_document_name_replaced_by_id",
+        "tests/documentDetailStatus.test.tsx > 单文档详情 · 身份标识 > ⭐⭐ 必须显示文档名(认不出是哪份文档, 溯源就断在最后一步)",
+        "tests/documentDetailStatus.test.tsx > 单文档详情 · 身份标识 > ⭐ 文档名不许被元信息吞掉(它得是**看得见**的一行)"
+      ]
+    },
+    "[8-R] 门控点覆盖度扫描漏掉前端守卫目录(清单齐了覆盖是空的)": {
+      "tests": [
+        "tests/test_permission_capability_visibility.py"
+      ],
+      "cases": [
+        "backend/tests/test_permission_capability_visibility.py::TestFrontendPermissionCodesAreReal::test_t4_every_permission_gate_file_has_a_covering_guard"
+      ]
+    },
+    "[8-S] 守卫报表点名一个不存在的守卫文件(面板展示了一个不存在的守卫)": {
+      "tests": [
+        "tests/test_observability_snapshot_truth.py",
+        "tests/observabilitySnapshot.test.tsx"
+      ],
+      "cases": [
+        "backend/tests/test_observability_snapshot_truth.py::test_t2_every_named_guard_file_really_exists",
+        "backend/tests/test_observability_snapshot_truth.py::test_t4_snapshot_claims_have_no_violation_at_all",
+        "backend/tests/test_observability_snapshot_truth.py::test_t7_reverse_missing_guard_file_is_caught",
+        "tests/observabilitySnapshot.test.tsx > 观测页 · 演示档快照必须是真的 > ⭐⭐ 守卫报表里渲染出来的每个守卫文件都真实存在"
+      ]
+    },
+    "[8-S] 守卫报表转述一个已经腐化的性质(它说的不是那个守卫现在守的东西)": {
+      "tests": [
+        "tests/test_observability_snapshot_truth.py"
+      ],
+      "cases": [
+        "backend/tests/test_observability_snapshot_truth.py::test_t3_guard_desc_matches_a_real_test_title",
+        "backend/tests/test_observability_snapshot_truth.py::test_t4_snapshot_claims_have_no_violation_at_all",
+        "backend/tests/test_observability_snapshot_truth.py::test_t8_reverse_rotten_guard_desc_is_caught"
+      ]
+    },
+    "[8-S] 快照里的用例总数与金标集真值脱节(面板在拿过期数字当现状)": {
+      "tests": [
+        "tests/test_observability_snapshot_truth.py",
+        "tests/observabilitySnapshot.test.tsx"
+      ],
+      "cases": [
+        "backend/tests/test_observability_snapshot_truth.py::test_t1_golden_total_matches_golden_set_json",
+        "backend/tests/test_observability_snapshot_truth.py::test_t4_snapshot_claims_have_no_violation_at_all",
+        "backend/tests/test_observability_snapshot_truth.py::test_t6_reverse_broken_golden_total_is_caught",
+        "tests/observabilitySnapshot.test.tsx > 观测页 · 演示档快照必须是真的 > ⭐⭐ 黄金评测集面板上的「用例总数」== 金标集真值(现读, 不写死)"
+      ]
+    },
+    "[8-S] 对账器的锚点漂移(常量改名后守卫不再报 ⇒ 静默失效)": {
+      "tests": [
+        "tests/test_observability_snapshot_truth.py"
+      ],
+      "cases": [
+        "backend/tests/test_observability_snapshot_truth.py::test_t4_snapshot_claims_have_no_violation_at_all",
+        "backend/tests/test_observability_snapshot_truth.py::test_t6_reverse_broken_golden_total_is_caught"
+      ]
+    },
+    "[8-S] 面板上多了一条解析不了的 PASS 行(覆盖度悄悄少了一条)": {
+      "tests": [
+        "tests/test_observability_snapshot_truth.py",
+        "tests/observabilitySnapshot.test.tsx"
+      ],
+      "cases": [
+        "backend/tests/test_observability_snapshot_truth.py::test_t5_every_pass_row_on_the_panel_is_parsed",
+        "tests/observabilitySnapshot.test.tsx > 观测页 · 演示档快照必须是真的 > ⭐⭐ 守卫报表里渲染出来的每个守卫文件都真实存在"
+      ]
+    },
+    "[8-U] 名册判据不可信时落回空闲(算不出来被说成没干活)": {
+      "tests": [
+        "tests/test_number_truth_source.py"
+      ],
+      "cases": [
+        "backend/tests/test_number_truth_source.py::test_roster_work_state_is_unknown_when_the_judgement_is_unavailable"
+      ]
+    },
+    "[8-U] 名册自己写了一份忙闲口径(与办公室分裂)": {
+      "tests": [
+        "tests/test_number_truth_source.py"
+      ],
+      "cases": [
+        "backend/tests/test_number_truth_source.py::test_roster_and_office_agree_on_work_state_for_every_kind_of_load",
+        "backend/tests/test_number_truth_source.py::test_roster_work_state_is_not_running_when_only_waiting_approval",
+        "backend/tests/test_number_truth_source.py::test_roster_keeps_legacy_status_field_for_backward_compat"
+      ]
+    },
+    "[8-U] 后端 active_task_count 拿页长当总数(被 limit 封顶)": {
+      "tests": [
+        "tests/test_number_truth_source.py"
+      ],
+      "cases": [
+        "backend/tests/test_number_truth_source.py::test_office_detail_active_task_count_is_aggregate_not_page_length",
+        "backend/tests/test_number_truth_source.py::test_office_overview_active_task_count_matches_detail"
+      ]
+    },
+    "[8-U] 后端 task_total 拿页长当总数(抽屉标题说假话)": {
+      "tests": [
+        "tests/test_number_truth_source.py"
+      ],
+      "cases": [
+        "backend/tests/test_number_truth_source.py::test_office_detail_task_total_is_the_true_total_not_the_page_length"
+      ]
+    },
+    "[8-U] 后端图谱邻居可见性不走同一谓词(抽屉能看到被拉黑的文档)": {
+      "tests": [
+        "tests/test_number_truth_source.py"
+      ],
+      "cases": [
+        "backend/tests/test_number_truth_source.py::test_graph_neighbor_and_count_queries_share_the_same_visibility_predicate"
+      ]
+    },
+    "[8-U] 后端图谱邻居总数取成页长(LIMIT 50 的截顶被当成总数)": {
+      "tests": [
+        "tests/test_number_truth_source.py"
+      ],
+      "cases": [
+        "backend/tests/test_number_truth_source.py::test_graph_node_detail_neighbors_total_is_true_count_not_list_length",
+        "backend/tests/test_number_truth_source.py::test_graph_node_detail_without_permission_filter_reports_unfiltered_total"
+      ]
+    },
+    "[8-U] 聚合计数把终态也算进去(已完成的人被算成在忙)": {
+      "tests": [
+        "tests/test_number_truth_source.py"
+      ],
+      "cases": [
+        "backend/tests/test_number_truth_source.py::test_employee_status_counts_excludes_terminal_and_is_not_capped"
+      ]
+    },
+    "[8-V] 删除会话不清 checkpoint(挂起态残留, 新问题被吞)": {
+      "tests": [
+        "tests/test_conversation_delete_semantics.py"
+      ],
+      "cases": [
+        "backend/tests/test_conversation_delete_semantics.py::test_delete_conversation_clears_checkpoint"
+      ]
+    },
+    "[8-V] 收尾落库改回直接建行(复活路径的另一条入口)": {
+      "tests": [
+        "tests/test_conversation_delete_semantics.py"
+      ],
+      "cases": [
+        "backend/tests/test_conversation_delete_semantics.py::test_chat_stream_never_recreates_a_deleted_conversation"
+      ]
+    },
+    "[8-V] 落库前的存在性判据查错了对象(正常会话也不再落库)": {
+      "tests": [
+        "tests/test_conversation_delete_semantics.py"
+      ],
+      "cases": [
+        "backend/tests/test_conversation_delete_semantics.py::test_persist_turn_writes_when_conversation_exists"
+      ]
+    },
+    "[8-W] 引用来源跳转不带文档 id(点了引用不知道开哪一份)": {
+      "tests": [
+        "tests/test_entry_outcome_guard.py"
+      ],
+      "cases": [
+        "backend/tests/test_entry_outcome_guard.py::test_citation_jump_always_asks_for_preview"
+      ]
+    },
+    "[8-X] 不存在的任务不再返 404(200+[] 被当成没有动作)": {
+      "tests": [
+        "tests/tasks/test_action_family_guard.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_action_family_guard.py::TestUnknownTaskIs404::test_动作端点对不存在的任务返404"
+      ]
+    },
+    "[8-X] 元组断言检测器失明(空断言守卫永远绿)": {
+      "tests": [
+        "tests/test_assert_not_vacuous_guard.py"
+      ],
+      "cases": [
+        "backend/tests/test_assert_not_vacuous_guard.py::TestDetectorItself::test_能抓出元组式断言",
+        "backend/tests/test_assert_not_vacuous_guard.py::TestDetectorItself::test_能区分元组与括号分组"
+      ]
+    },
+    "[8-X] 审批定案的 CAS 被摘掉(已定案的行可被改写)": {
+      "tests": [
+        "tests/tasks/test_action_family_guard.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_action_family_guard.py::TestDecideIsAtomic::test_已定案的审批单不得被后到的决定改写",
+        "backend/tests/tasks/test_action_family_guard.py::TestDecideIsAtomic::test_并发批准只有一次能落库",
+        "backend/tests/tasks/test_action_family_guard.py::TestSweepIsHonest::test_被人抢先批了的行不得报成过期"
+      ]
+    },
+    "[8-X] 并发运行护栏被摘掉(同一个任务两次进图)": {
+      "tests": [
+        "tests/tasks/test_action_family_guard.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_action_family_guard.py::TestConcurrentRunIsSkipped::test_并发跑同一个任务只进一次图"
+      ]
+    },
+    "[8-X] 待批集合不再排除已过期的单": {
+      "tests": [
+        "tests/tasks/test_action_family_guard.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_action_family_guard.py::TestPendingSetExcludesExpired::test_待批集合不含已过期的单"
+      ]
+    },
+    "[8-X] 终态集又硬编码了一份(第二份真相源)": {
+      "tests": [
+        "tests/tasks/test_action_family_guard.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_action_family_guard.py::TestTerminalStatesSingleSource::test_count_active_tasks_不得硬编码终态名单"
+      ]
+    },
+    "[8-AE] 判定层把未背书的声明也当成已背书(盲区重新被藏起来)": {
+      "tests": [
+        "tests/test_frontend_measurement_backing_guard.py"
+      ],
+      "cases": [
+        "backend/tests/test_frontend_measurement_backing_guard.py::test_measurement_fixture_itself_is_healthy",
+        "backend/tests/test_frontend_measurement_backing_guard.py::test_detects_unmeasured_case_without_registration",
+        "backend/tests/test_frontend_measurement_backing_guard.py::test_detects_pending_label_mismatch"
+      ]
+    },
+    "[8-AE] 判定层把过期证据当成谎报(改名即报红)": {
+      "tests": [
+        "tests/test_frontend_measurement_backing_guard.py"
+      ],
+      "cases": [
+        "backend/tests/test_frontend_measurement_backing_guard.py::test_renamed_case_is_stale_not_contradiction"
+      ]
+    },
+    "[8-AE] 占位符理由被当成真理由": {
+      "tests": [
+        "tests/test_frontend_measurement_backing_guard.py"
+      ],
+      "cases": [
+        "backend/tests/test_frontend_measurement_backing_guard.py::test_detects_placeholder_reason"
+      ]
+    },
+    "[8-AE] 实测制品里一条打红记录被改成别的用例(谎报这一档没人守)": {
+      "tests": [
+        "tests/test_frontend_measurement_backing_guard.py"
+      ],
+      "cases": [
+        "backend/tests/test_frontend_measurement_backing_guard.py::test_real_measurement_backing_is_healthy"
+      ]
+    },
+    "[8-AF] 矩阵里少收一个受管文件(覆盖缺口被静默)": {
+      "tests": [
+        "tests/test_backend_matrix_scope_guard.py"
+      ],
+      "cases": [
+        "backend/tests/test_backend_matrix_scope_guard.py::test_real_backend_matrix_scope_is_healthy"
+      ]
+    },
+    "[8-AF] 「挂了哪些后端文件」的口径被架空(缺口永远看不见)": {
+      "tests": [
+        "tests/test_backend_matrix_scope_guard.py"
+      ],
+      "cases": [
+        "backend/tests/test_backend_matrix_scope_guard.py::test_mounted_backend_scope_matches_raw_registry",
+        "backend/tests/test_backend_matrix_scope_guard.py::test_detects_managed_file_missing_from_matrix"
+      ]
+    },
+    "[8-AF] 占位符判定被架空(「待补」又被当成真理由)": {
+      "tests": [
+        "tests/test_backend_matrix_scope_guard.py"
+      ],
+      "cases": [
+        "backend/tests/test_backend_matrix_scope_guard.py::test_detects_placeholder_reason"
+      ]
+    },
+    "[8-AF] 豁免与待补测清单对不上(两份账目各说各话)": {
+      "tests": [
+        "tests/test_backend_matrix_scope_guard.py"
+      ],
+      "cases": [
+        "backend/tests/test_backend_matrix_scope_guard.py::test_detects_exempt_pending_mismatch"
+      ]
+    },
+    "[8-AF] 缺一份实测快照不再 fail-closed(证据读不到也照放行)": {
+      "tests": [
+        "tests/test_backend_matrix_scope_guard.py"
+      ],
+      "cases": [
+        "backend/tests/test_backend_matrix_scope_guard.py::test_missing_snapshot_fails_closed"
+      ]
+    },
+    "[8-AF] 合并视图取并集而不是最后一轮(旧名与新名混在一起)": {
+      "tests": [
+        "tests/test_backend_matrix_scope_guard.py"
+      ],
+      "cases": [
+        "backend/tests/test_backend_matrix_scope_guard.py::test_merged_view_takes_latest_round_not_union"
+      ]
+    }
+  }
+}

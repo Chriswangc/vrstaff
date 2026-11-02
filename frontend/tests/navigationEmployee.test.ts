@@ -57,13 +57,12 @@ describe('跳转到员工工作台', () => {
 })
 
 describe('跳转通道互不干扰', () => {
-  it('员工跳转不影响文档高亮通道', () => {
+  it('员工跳转不影响文档定位通道', () => {
     const nav = useNavigationStore.getState()
-    nav.jumpToDocument('doc-42', 'docs', true)
+    nav.jumpToDocument('doc-42', 'docs')
     nav.jumpToEmployee('it_support')
     // jumpToEmployee 只写自己那两个字段, 不该踩掉文档定位
     expect(useNavigationStore.getState().pendingDocId).toBe('doc-42')
-    expect(useNavigationStore.getState().openPreviewAfterJump).toBe(true)
   })
 
   it('文档跳转不影响员工通道', () => {

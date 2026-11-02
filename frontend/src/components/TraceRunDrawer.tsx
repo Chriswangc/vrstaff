@@ -22,6 +22,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Drawer, Table, Tag, Empty, Spin } from 'antd'
 import { getTraceRun, type TraceSpan } from '../api/traces'
 import { degradationSummary, degradationText } from '../degradations'
+import { useDrawerEscape } from '../hooks/useDrawerEscape'
 
 interface TraceRunDrawerProps {
   /** 本轮 run_id; 空串 = 本轮没有 trace, 不该打开 */
@@ -66,6 +67,10 @@ export default function TraceRunDrawer({ runId, open, onClose }: TraceRunDrawerP
     }
   }, [open, load])
 
+  // ⭐⭐⭐ 8-W: ESC 兜底 —— 因为 `autoFocus={false}`, 焦点不在面板里,
+  //   rc-drawer 自己的 ESC 处理器收不到按键 ⇒ 必须由本 hook 在 document 上兜。
+  useDrawerEscape(open, onClose)
+
   // 引用质量 (B-5): 引用校验发生在 safety 节点, 计数落在那一行的 span meta 里
   const citationRow = spans.find(
     (s) => s.kind === 'node' && typeof s.meta?.citation_cited === 'number'
@@ -89,29 +94,50 @@ export default function TraceRunDrawer({ runId, open, onClose }: TraceRunDrawerP
   return (
     <Drawer
       title={
-        <span style={{ fontSize: 'var(--text-sm)', fontWeight: 600 }}>
+        <span className="trd-text trd-text--fs-sm-fw-600">
           本次运行 trace
           {runId ? (
             <span
-              style={{
-                marginLeft: 8,
-                fontFamily: 'var(--font-mono)',
-                fontSize: 'var(--text-xs)',
-                color: 'var(--text-tertiary)',
-              }}
+              className="trd-box trd-box--ml-8-ff-font-mono-fs-xs-c-muted"
             >
               {runId}
             </span>
           ) : null}
         </span>
       }
-      width={720}
+      width="min(720px, 100vw)"
       open={open}
       onClose={onClose}
       destroyOnClose
+      /**
+       * ⭐⭐⭐ 8-W: **非模态** —— 与全局抽屉 AppDrawer 同一条规则。
+       *
+       * 理由与 AppDrawer.tsx 的注释完全一致: antd Drawer 默认带一层全屏遮罩
+       * (rc-drawer/lib/Drawer.js: `mask = props.mask === undefined ? true : ...`),
+       * 它会**拦掉左栏点击** ⇒ "打开 trace → 想切模块"这条路被堵死。
+       * 而本轮 IA 的全部意义就是让切换变便宜 —— 一个遮罩就能把它堵回去。
+       *
+       * ⚠️ 顺带: 遮罩开着时 rc-drawer 还会 `autoLock` 锁住 body 滚动
+       *   (Drawer.js: `autoLock: mask && open`) ⇒ 底层页面连滚都滚不了。
+       *
+       * ⭐ 规则只写一处 ⇒ 由 frontend/tests/drawerFamily.test.tsx 统一守,
+       *   新增抽屉外壳时那条守卫会红。
+       */
+      mask={false}
+      /**
+       * ⭐⭐ 8-W: **不抢焦点** —— 与 AppDrawer 同一条规则。
+       *   非模态面板不该把用户的位置拽走 (而且 rc-drawer 的 Tab 哨兵陷阱
+       *   会让"被抢进去"的焦点再也出不来)。规则由 drawerFamily 守卫统一守。
+       *
+       * ⚠️⚠️ 代价 (必须自己兜): rc-drawer 的 ESC 处理挂在**面板**的 onKeyDown 上,
+       *   而只有 autoFocus 才会把焦点移进面板 ⇒ 焦点不在抽屉里就收不到 ESC
+       *   ⇒ **ESC 会关不掉抽屉** ⇒ 8-W 实测引入的回归
+       *   ⇒ 用 `useDrawerEscape` 兜住 (见下面那行 hook 调用)。
+       */
+      autoFocus={false}
     >
       {loading ? (
-        <div style={{ textAlign: 'center', padding: 32 }}>
+        <div className="trd-box-ta trd-box-ta--ta-center-p-32">
           <Spin />
         </div>
       ) : error ? (
@@ -123,24 +149,13 @@ export default function TraceRunDrawer({ runId, open, onClose }: TraceRunDrawerP
           {degradationRows.length > 0 ? (
             <div
               data-testid="trace-degradation"
-              style={{
-                marginBottom: 12,
-                padding: '8px 12px',
-                borderRadius: 6,
-                // ⚠️ 凹陷面用 --bg-hover, **不是** --bg-subtle ——
-                //   浅色主题下 --bg-subtle 就是白(#FFFFFF), 而抽屉底也是白
-                //   ⇒ 白卡涂白 = 隐形 (tokens.css 纪律 2)。
-                background: 'var(--bg-hover)',
-                border: '1px solid var(--border-default)',
-                fontSize: 'var(--text-xs)',
-                color: 'var(--text-secondary)',
-              }}
+              className="trd-box-mb trd-box-mb--mb-12-p-8px-12px-br-6-bg-bg-hover-bd-1px-solid-v-1qzoz0"
             >
               {degradationRows.map(({ span, summary }) => (
-                <div key={`${span.kind}-${span.name}-deg`} style={{ marginBottom: 2 }}>
-                  <span style={{ color: 'var(--warning)', marginRight: 6 }}>⚠</span>
-                  <span style={{ fontFamily: 'var(--font-mono)' }}>{span.name}</span>
-                  <span style={{ marginLeft: 6 }}>
+                <div key={`${span.kind}-${span.name}-deg`} className="trd-box-mb-2 trd-box-mb-2--mb-2">
+                  <span className="trd-box-c trd-box-c--c-warning-mr-6">⚠</span>
+                  <span className="trd-text-ff trd-text-ff--ff-font-mono">{span.name}</span>
+                  <span className="trd-box-ml trd-box-ml--ml-6">
                     降级 {summary.count} 项 · {degradationText(summary)}
                   </span>
                 </div>
@@ -149,16 +164,7 @@ export default function TraceRunDrawer({ runId, open, onClose }: TraceRunDrawerP
           ) : null}
           {citationRow ? (
             <div
-              style={{
-                marginBottom: 12,
-                padding: '8px 12px',
-                borderRadius: 6,
-                // ⭐ 同上: --bg-subtle 在浅色下是白 ⇒ 涂在白抽屉底上等于没涂。
-                background: 'var(--bg-hover)',
-                border: '1px solid var(--border-default)',
-                fontSize: 'var(--text-xs)',
-                color: 'var(--text-secondary)',
-              }}
+              className="trd-box-mb trd-box-mb--mb-12-p-8px-12px-br-6-bg-bg-hover-bd-1px-solid-v-1qzoz0"
             >
               引用校验: 合规 {citationRow.meta?.citation_cited ?? 0} 条 · 幻觉{' '}
               {citationRow.meta?.citation_unknown ?? 0} 条 · 可用证据{' '}
@@ -182,7 +188,7 @@ export default function TraceRunDrawer({ runId, open, onClose }: TraceRunDrawerP
                 dataIndex: 'name',
                 ellipsis: true,
                 render: (n: string) => (
-                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--text-xs)' }}>
+                  <span className="trd-text-ff-2 trd-text-ff-2--ff-font-mono-fs-xs">
                     {n}
                   </span>
                 ),
@@ -213,11 +219,7 @@ export default function TraceRunDrawer({ runId, open, onClose }: TraceRunDrawerP
         </>
       )}
       <div
-        style={{
-          marginTop: 12,
-          fontSize: 'var(--text-xs)',
-          color: 'var(--text-tertiary)',
-        }}
+        className="trd-box-mt trd-box-mt--mt-12-fs-xs-c-muted"
       >
         ⭐ token 数不在这里显示: 精确值与估算值混在一起会误导
         (LLM span 的 token 口径由后端 token_source 字段区分, 见 AGENTS.md 可观测边界)。

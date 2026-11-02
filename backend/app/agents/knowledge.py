@@ -27,7 +27,7 @@ LangChain/LangGraph 抽象映射:
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from app.agents.answer_prompt import build_answer_prompt, no_result_text
+from app.agents.answer_prompt import build_answer_prompt, no_result_answer
 from app.agents.base import BaseAgent
 from app.agents.retrieval_args import retrieve_for_answer
 from app.graph.state import AgentState
@@ -96,7 +96,12 @@ def _run_knowledge_sync(state: AgentState) -> dict:
                 # ⭐ 话术来自 profile (RoleSpec.no_result_text) —— 此前这里
                 #   硬编码了一份, 而 profile 上那份是**僵尸字段**(没人读它)。
                 #   两份一旦漂移, 改 profile 就不生效, 而没人发现。
-                "knowledge": no_result_text("knowledge"),
+                # ⭐⭐ no_result_answer 会**带上降级说明** (2026-10-29 修):
+                #   检索全灭时用户看到的必须是"暂时查不了",
+                #   而不是"知识库里没有"(把"算不出来"说成"没有")。
+                "knowledge": no_result_answer(
+                    "knowledge", retrieval.get("failed_paths")
+                ),
             },
             "retrieval_results": retrieval,
         }

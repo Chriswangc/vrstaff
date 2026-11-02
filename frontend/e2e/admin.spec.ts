@@ -15,6 +15,8 @@
 
 import { test, expect, type Page } from '@playwright/test'
 import { AUTH_STATE_PATH } from './authState'
+import { gotoView } from './nav'
+import { createRole as createRoleViaApi, fetchRolePermissions } from './roles'
 
 test.use({ storageState: AUTH_STATE_PATH })
 
@@ -23,7 +25,7 @@ const NEW_USER = 'e2e_probe_user'
 
 async function openAdmin(page: Page, tab = '用户管理'): Promise<void> {
   await page.goto('/')
-  await page.getByTestId('nav-admin').click()
+  await gotoView(page, 'admin')
   await page.getByRole('tab', { name: tab }).click()
   await expect(page.getByRole('tab', { name: tab })).toBeVisible({ timeout: 20_000 })
 }
@@ -301,43 +303,8 @@ test.describe('管理 · 团队编辑（浏览器级）', () => {
 // RBAC 本体: 权限矩阵与凭证
 // ============================================================
 
-/** 用 API 建一个角色, 返回 { roleId, name }。 */
-async function createRoleViaApi(
-  page: Page,
-  name: string,
-  permissionIds: string[],
-): Promise<string> {
-  await page.goto('/')
-  const out = await page.evaluate(
-    async ({ n, pids }) => {
-      const token = localStorage.getItem('vrstaff_access_token')
-      const res = await fetch('/api/admin/roles', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ name: n, description: 'e2e', permission_ids: pids }),
-      })
-      return { status: res.status, body: await res.text() }
-    },
-    { n: name, pids: permissionIds },
-  )
-  expect(out.status, `建角色失败: ${out.body}`).toBe(201)
-  return JSON.parse(out.body).role_id as string
-}
-
-/** 读回某个角色的权限 code 列表。 */
-async function fetchRolePermissions(page: Page, name: string): Promise<string[]> {
-  return page.evaluate(async (n) => {
-    const token = localStorage.getItem('vrstaff_access_token')
-    const res = await fetch('/api/admin/roles', {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-    if (!res.ok) throw new Error(`查角色列表失败: ${res.status}`)
-    const body = await res.json()
-    const r = (body.roles || []).find((x: { name: string }) => x.name === n)
-    if (!r) throw new Error(`角色 ${n} 不在列表里`)
-    return r.permissions as string[]
-  }, name)
-}
+// ⭐ 建角色 / 读回权限矩阵的实现在 **roles.ts** (单一真相源) ——
+//   rolePermissions.spec.ts 也用它们; 以前这里自己抄了一份, 两处各改各的。
 
 test.describe('管理 · 角色权限矩阵（浏览器级）', () => {
   test('取消勾选一个权限 → 权限数变少, 且后端真的少了一个', async ({ page }) => {
@@ -408,7 +375,7 @@ test.describe('管理 · 重置密码（浏览器级）', () => {
 
     const done = page.getByRole('dialog').filter({ hasText: '密码已重置' })
     await expect(done).toBeVisible({ timeout: 20_000 })
-    const newPassword = (await done.innerText()).match(/新临时密码[:：]\s*([A-Za-z0-9]+)/)?.[1]
+    const newPassword = (await done.innerText()).match(/新临时密码[:：]\s*([A-Za-z0-9]+)/)?.[1] // e2e-allow: 提取弹窗里的新密码(不是拿它判"在不在")
     expect(newPassword, '弹窗里没拿到新密码 —— 凭证没发出来, 等于没重置').toBeTruthy()
     expect(newPassword, '新密码和旧密码一样, 重置没生效').not.toBe(oldPassword)
 
@@ -443,7 +410,9 @@ test.describe('管理 · 重置密码（浏览器级）', () => {
       timeout: 20_000,
     })
     await okPage.getByRole('button', { name: '修改密码并登录' }).click({ timeout: 20_000 })
-    await expect(okPage.getByTestId('employee-card-finance')).toBeVisible({ timeout: 30_000 })
+    // ⭐ 2026-10-29 双模块 IA: 登录后首屏是**知识库对话**(默认模块),
+    //   名册在「虚拟员工 → 全部员工」的画布上 ⇒ 这里守"应用外壳挂上了"。
+    await expect(okPage.getByTestId('module-rail')).toBeVisible({ timeout: 30_000 })
     await okCtx.close()
 
     // ⭐ 旧密码不能登录

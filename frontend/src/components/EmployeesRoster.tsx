@@ -24,6 +24,8 @@ import EmployeeStatusChip from './EmployeeStatusChip'
 import { useWorkforceStore, RISK_LABELS } from '../stores/workforce'
 import { useNavigationStore } from '../stores/navigation'
 import { RISK_TONE_BY_RISK } from './employeesTokens'
+import { fetchPhase } from './fetchState'
+import FetchNotice from './FetchNotice'
 import type { EmployeeItem } from '../api/tasks'
 
 function EmployeeCard({ employee, nameOf }: { employee: EmployeeItem; nameOf: (id: string) => string }) {
@@ -32,6 +34,14 @@ function EmployeeCard({ employee, nameOf }: { employee: EmployeeItem; nameOf: (i
   const caps = employee.capabilities ?? []
   const stats = employee.stats
   const handoff = employee.handoff_targets ?? []
+  // ⭐⭐ 2026-10-30 批次 8-P: 「完成 / 失败」的**窗口天数由后端下发**
+  //   (EmployeeStats.window_days)。此前这里写死「7 日」⇒ 第二份真相源:
+  //   改后端窗口只改得到一半, 界面上会继续挂着 7 日而数是另一个窗口的。
+  // ⚠️ 窗口**拿不到**时这两项**不显示** —— 窗口未知就报未知,
+  //   不许回落成写死的 7(与「unknown 必须存在」同一族)。
+  const win = stats?.window_days ?? null
+  const showDone = win != null && (stats?.done_7d ?? 0) > 0
+  const showFailed = win != null && (stats?.failed_7d ?? 0) > 0
 
   return (
     // ⭐ 用 div+role=button 而不是 <button>: <button> 的内容模型只允许
@@ -47,48 +57,24 @@ function EmployeeCard({ employee, nameOf }: { employee: EmployeeItem; nameOf: (i
           jumpToEmployee(employee.employee_id)
         }
       }}
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'stretch',
-        textAlign: 'left',
-        gap: 'var(--space-3)',
-        padding: 'var(--space-4)',
-        background: 'var(--bg-subtle)',
-        border: '1px solid var(--border-default)',
-        borderRadius: 'var(--radius-lg)',
-        cursor: 'pointer',
-        font: 'inherit',
-        color: 'inherit',
-        minWidth: 0,
-        WebkitUserSelect: 'none',
-        userSelect: 'none',
-      }}
-      className="panel-hover"
+      className="panel-hover panel-hover--d-flex-fd-col-ai-stretch-ta-left-g-space-3-p-spa-1u7g4m"
       data-testid={`employee-card-${employee.employee_id}`}
     >
       {/* 头部: 头像 + 姓名 + 状态徽标 */}
-      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, minWidth: 0 }}>
+      <div className="roster-block roster-block--d-flex-ai-start-g-12-mw-0">
         <EmployeeAvatar
           employeeId={employee.avatar || employee.employee_id}
           size={48}
           status={employee.status}
           title={employee.display_name}
         />
-        <div style={{ minWidth: 0, flex: 1 }}>
+        <div className="roster-block-fx roster-block-fx--mw-0-fx-1">
           <div
-            style={{
-              fontFamily: 'var(--font-display)',
-              fontSize: 'var(--text-lg)',
-              fontWeight: 600,
-              letterSpacing: '-0.01em',
-              color: 'var(--text-primary)',
-              lineHeight: 1.3,
-            }}
+            className="roster-text roster-text--ff-font-display-fs-lg-fw-600-ls-0d01em-c-primary-lh-1d3"
           >
             {employee.display_name}
           </div>
-          <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', marginTop: 'var(--space-1)' }}>
+          <div className="roster-box roster-box--fs-sm-c-secondary-mt-space-1">
             {employee.title || '未声明岗位'}
           </div>
         </div>
@@ -98,39 +84,27 @@ function EmployeeCard({ employee, nameOf }: { employee: EmployeeItem; nameOf: (i
 
       {/* 职责: description 缺失时用 title 兜底, 绝不留白 */}
       <div
-        style={{
-          fontSize: 'var(--text-sm)',
-          color: 'var(--text-secondary)',
-          lineHeight: 1.6,
-          minHeight: 40,
-        }}
+        className="roster-box-lh roster-box-lh--fs-sm-c-secondary-lh-1d6-mh-40"
       >
         {employee.description || `${employee.title || '该员工'}的职责尚未在名册中声明。`}
       </div>
 
-      <div style={{ height: 1, background: 'var(--border-subtle)' }} />
+      <div className="roster-box-h roster-box-h--h-1-bg-border-subtle" />
 
       {/* 能力 / 转交 / 任务 */}
-      <dl style={{ margin: 0, display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 }}>
+      <dl className="roster-block-m roster-block-m--m-0-d-flex-fd-col-g-8-mw-0">
         <Row label="能力">
           {caps.length === 0 ? (
             /* ⚠️ 真实状态, 不是缺失: it_support 确实没有绑定任何 server,
                语义是"只用共享知识库"。写成错误态会误导成"出问题了"。 */
-            <span style={{ color: 'var(--text-tertiary)' }}>未挂载外部系统，仅使用共享知识库</span>
+            <span className="roster-text-c roster-text-c--c-muted">未挂载外部系统，仅使用共享知识库</span>
           ) : (
-            <span style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', minWidth: 0 }}>
+            <span className="roster-block-fw2 roster-block-fw2--d-flex-fw2-wrap-g-space-2-mw-0">
               {caps.map((c) => (
                 <span
                   key={c.server_id}
                   title={`风险档：${RISK_LABELS[c.risk]?.text ?? c.risk}（server 级）`}
-                  style={{
-                    fontSize: 'var(--text-xs)',
-                    color: RISK_TONE_BY_RISK[c.risk] ?? 'var(--text-tertiary)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: 'var(--radius-sm)',
-                    padding: '1px 6px',
-                    whiteSpace: 'nowrap',
-                  }}
+                  className="roster-box-fs roster-box-fs--fs-xs-bd-1px-solid-var-border-subtle-br-radius-s-1ezc79" style={{ color: RISK_TONE_BY_RISK[c.risk] ?? 'var(--text-tertiary)' }}
                 >
                   {c.name}
                 </span>
@@ -141,23 +115,25 @@ function EmployeeCard({ employee, nameOf }: { employee: EmployeeItem; nameOf: (i
 
         {handoff.length > 0 && (
           <Row label="转交">
-            <span style={{ color: 'var(--text-secondary)' }}>
+            <span className="roster-text-c-2 roster-text-c-2--c-secondary">
               {handoff.map((t) => nameOf(t)).join(' · ')}
             </span>
           </Row>
         )}
 
         {/* stats 缺失时整行不渲染 —— 显示 0 与"没有数据"是两回事 */}
-        {stats && (stats.active > 0 || stats.done_7d > 0 || stats.failed_7d > 0) && (
+        {stats && (stats.active > 0 || showDone || showFailed) && (
           <Row label="任务">
-            <span className="stat-number" style={{ color: 'var(--text-secondary)' }}>
+            <span className="stat-number stat-number--c-secondary" >
               {stats.active > 0 && <>进行中 {stats.active}</>}
-              {stats.active > 0 && (stats.done_7d > 0 || stats.failed_7d > 0) && ' · '}
-              {stats.done_7d > 0 && <>7 日完成 {stats.done_7d}</>}
-              {stats.failed_7d > 0 && (
+              {stats.active > 0 && (showDone || showFailed) && ' · '}
+              {showDone && <>{win} 日完成 {stats.done_7d}</>}
+              {showFailed && (
                 <>
-                  {stats.done_7d > 0 && ' · '}
-                  <span style={{ color: 'var(--danger)' }}>失败 {stats.failed_7d}</span>
+                  {showDone && ' · '}
+                  <span className="roster-text-c-3 roster-text-c-3--c-danger">
+                    {win} 日失败 {stats.failed_7d}
+                  </span>
                 </>
               )}
             </span>
@@ -170,19 +146,72 @@ function EmployeeCard({ employee, nameOf }: { employee: EmployeeItem; nameOf: (i
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div style={{ display: 'flex', gap: 'var(--space-2)', alignItems: 'baseline', minWidth: 0 }}>
+    <div className="roster-block-g roster-block-g--d-flex-g-space-2-ai-baseline-mw-0">
       <dt
-        style={{
-          flexShrink: 0,
-          width: 32,
-          fontSize: 'var(--text-xs)',
-          color: 'var(--text-tertiary)',
-          letterSpacing: '0.04em',
-        }}
+        className="roster-box-fs2 roster-box-fs2--fs2-0-w-32-fs-xs-c-muted-ls-0d04em"
       >
         {label}
       </dt>
-      <dd style={{ margin: 0, minWidth: 0, fontSize: 'var(--text-sm)' }}>{children}</dd>
+      <dd className="roster-box-m roster-box-m--m-0-mw-0-fs-sm">{children}</dd>
+    </div>
+  )
+}
+
+/**
+ * ⭐ 主管卡 (2026-10-26): 主管**不是** EmployeeSpec(他是编排者, 不是岗位 ——
+ *   进员工注册表会生成 consult_chief 这类错误工具), 所以他不出现在
+ *   /api/employees 里, 而是名册上一张**固定的**置顶卡。
+ *   卡片点击 = 进入主管对话(chat 视图) —— 不带 employee_id 的对话正是
+ *   走 supervisor 主管链路, 与后端语义一一对应。
+ */
+function ChiefCard() {
+  const jumpToView = useNavigationStore((s) => s.jumpToView)
+
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={() => jumpToView('chief')}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          jumpToView('chief')
+        }
+      }}
+      className="panel-hover panel-hover--d-flex-fd-col-ai-stretch-ta-left-g-space-3-p-spa-1h5b4x"
+      data-testid="chief-card"
+    >
+      <div className="roster-block roster-block--d-flex-ai-start-g-12-mw-0">
+        <EmployeeAvatar employeeId="chief" size={48} title="主管" />
+        <div className="roster-block-fx roster-block-fx--mw-0-fx-1">
+          <div
+            className="roster-text roster-text--ff-font-display-fs-lg-fw-600-ls-0d01em-c-primary-lh-1d3"
+          >
+            主管
+          </div>
+          <div className="roster-box roster-box--fs-sm-c-secondary-mt-space-1">
+            总调度
+          </div>
+        </div>
+        <EmployeeStatusChip status="busy" />
+      </div>
+
+      <div
+        className="roster-box-lh roster-box-lh--fs-sm-c-secondary-lh-1d6-mh-40"
+      >
+        团队的主管：把您的问题派给最合适的专业 Agent 或虚拟员工，必要时向员工发起咨询并综合作答。有任何问题直接找他。
+      </div>
+
+      <div className="roster-box-h roster-box-h--h-1-bg-border-subtle" />
+
+      <dl className="roster-block-m roster-block-m--m-0-d-flex-fd-col-g-8-mw-0">
+        <Row label="团队">
+          <span className="roster-text-c-2 roster-text-c-2--c-secondary">名册全体岗位（可咨询任意员工）</span>
+        </Row>
+        <Row label="对话">
+          <span className="roster-text-c-4 roster-text-c-4--c-brand-text">点这里 → 主管首页</span>
+        </Row>
+      </dl>
     </div>
   )
 }
@@ -190,7 +219,14 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 export default function EmployeesRoster() {
   const employees = useWorkforceStore((s) => s.employees)
   const loading = useWorkforceStore((s) => s.loadingRoster)
+  const rosterError = useWorkforceStore((s) => s.rosterError)
   const loadRoster = useWorkforceStore((s) => s.loadRoster)
+
+  // ⭐⭐ 「名册是空的」与「名册取不到」是两件事 (批次 8-T):
+  //   以前这里只判 employees.length === 0 ⇒ 请求挂了也显示「名册还没有员工」,
+  //   还附了一份**错误的修复指引**(让用户去改后端 profile 重启) ——
+  //   而真相是网络/500。⇒ 走共享判定, 失败态单独说。
+  const phase = fetchPhase({ loading, error: rosterError, count: employees.length })
 
   useEffect(() => {
     if (employees.length === 0) void loadRoster()
@@ -210,52 +246,33 @@ export default function EmployeesRoster() {
     // 5 张 = 名册满编数量, 交错入场沿用 .stagger-in 的节奏。
     return (
       <div
-        style={{
-          padding: 'var(--space-6)',
-          maxWidth: 'var(--content-max-width)',
-          margin: '0 auto',
-          width: '100%',
-        }}
+        className="roster-box-p roster-box-p--p-space-6-maw-content-max-width-m-0-auto-w-full"
       >
-        <div style={{ marginBottom: 'var(--space-5)' }}>
-          <div className="skeleton" style={{ width: 128, height: 24 }} />
+        <div className="roster-box-mb roster-box-mb--mb-space-5">
+          <div className="skeleton skeleton--w-128-h-24" />
         </div>
         <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))',
-            gap: 'var(--space-4)',
-          }}
+          className="roster-row roster-row--d-grid-gtc-repeat-auto-fill-minmax-300px-1fr-g-space-4"
         >
           {[0, 1, 2, 3, 4].map((i) => (
             <div
               key={i}
-              className="stagger-in"
-              style={{
-                ...({ '--stagger': i } as React.CSSProperties),
-                padding: 'var(--space-4)',
-                background: 'var(--bg-subtle)',
-                border: '1px solid var(--border-default)',
-                borderRadius: 'var(--radius-lg)',
-              }}
+              className="stagger-in stagger-in--p-space-4-bg-bg-subtle-bd-1px-solid-var-border-d-159rlg"
+              style={{ ...({ '--stagger': i } as React.CSSProperties) }}
             >
-              <div style={{ display: 'flex', gap: 12, marginBottom: 'var(--space-3)' }}>
-                <div className="skeleton" style={{ width: 48, height: 48, flexShrink: 0 }} />
-                <div style={{ flex: 1, paddingTop: 2 }}>
-                  <div className="skeleton" style={{ width: '58%', height: 16, marginBottom: 8 }} />
-                  <div className="skeleton" style={{ width: '42%', height: 12 }} />
+              <div className="roster-block-mb roster-block-mb--d-flex-g-12-mb-space-3">
+                <div className="skeleton skeleton--w-48-h-48-fs2-0" />
+                <div className="roster-block-fx-2 roster-block-fx-2--fx-1-pt-2">
+                  <div className="skeleton skeleton--w-58pct-h-16-mb-8" />
+                  <div className="skeleton skeleton--w-42pct-h-12" />
                 </div>
               </div>
-              <div className="skeleton" style={{ height: 12, marginBottom: 8 }} />
-              <div className="skeleton" style={{ width: '86%', height: 12 }} />
+              <div className="skeleton skeleton--h-12-mb-8" />
+              <div className="skeleton skeleton--w-86pct-h-12" />
               <div
-                style={{
-                  height: 1,
-                  background: 'var(--border-subtle)',
-                  margin: 'var(--space-3) 0',
-                }}
+                className="roster-box-h-2 roster-box-h-2--h-1-bg-border-subtle-m-var-space-3-0"
               />
-              <div className="skeleton" style={{ width: '64%', height: 11 }} />
+              <div className="skeleton skeleton--w-64pct-h-11" />
             </div>
           ))}
         </div>
@@ -263,15 +280,25 @@ export default function EmployeesRoster() {
     )
   }
 
-  if (employees.length === 0) {
+  if (phase === 'error') {
+    return (
+      <FetchNotice
+        phase={phase}
+        error={rosterError}
+        onRetry={() => void loadRoster()}
+      />
+    )
+  }
+
+  if (phase === 'empty') {
     return (
       <Empty
         style={{ padding: '80px 24px' }}
         description={
-          <span style={{ color: 'var(--text-secondary)' }}>
+          <span className="roster-text-c-2 roster-text-c-2--c-secondary">
             名册还没有员工。
             <br />
-            员工由后端 <code style={{ color: 'var(--brand-text)' }}>app/domain/employees_profiles/</code>{' '}
+            员工由后端 <code className="roster-text-c-4 roster-text-c-4--c-brand-text">app/domain/employees_profiles/</code>{' '}
             的 profile 声明注册 —— 放一个带 <code>EMPLOYEE</code> 的模块进去重启即可出现在这里。
           </span>
         }
@@ -281,45 +308,25 @@ export default function EmployeesRoster() {
 
   return (
     <div
-      style={{
-        padding: 'var(--space-6)',
-        maxWidth: 'var(--content-max-width)',
-        margin: '0 auto',
-        width: '100%',
-      }}
+      className="roster-box-p roster-box-p--p-space-6-maw-content-max-width-m-0-auto-w-full"
     >
       <div
-        style={{
-          display: 'flex',
-          alignItems: 'baseline',
-          justifyContent: 'space-between',
-          marginBottom: 'var(--space-5)',
-        }}
+        className="roster-block-ai roster-block-ai--d-flex-ai-baseline-jc-between-mb-space-5"
       >
         <h1
-          style={{
-            margin: 0,
-            fontFamily: 'var(--font-display)',
-            fontSize: 'var(--text-2xl)',
-            fontWeight: 600,
-            letterSpacing: '-0.02em',
-            color: 'var(--text-primary)',
-          }}
+          className="roster-box-m-2 roster-box-m-2--m-0-ff-font-display-fs-text-2xl-fw-600-ls-0d02em-1bwyws"
         >
           虚拟员工
         </h1>
-        <span style={{ fontSize: 'var(--text-sm)', color: 'var(--text-tertiary)' }}>
+        <span className="roster-text-fs roster-text-fs--fs-sm-c-muted">
           点任意员工进入他的工作台
         </span>
       </div>
 
       <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))',
-          gap: 'var(--space-4)',
-        }}
+        className="roster-row roster-row--d-grid-gtc-repeat-auto-fill-minmax-300px-1fr-g-space-4"
       >
+        <ChiefCard />
         {employees.map((e) => (
           <EmployeeCard key={e.employee_id} employee={e} nameOf={nameOf} />
         ))}

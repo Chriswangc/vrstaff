@@ -37,7 +37,8 @@ ROLE_MAP = {
 STEP_INFO = {
     "intent_recognition":   {"label": "意图识别", "desc": "分析您的问题类型"},
     "entity_extraction":    {"label": "信息提取", "desc": "提取关键实体"},
-    "supervisor":           {"label": "智能调度", "desc": "选择最合适的专业 Agent"},
+    # 2026-10-26: supervisor 升级「主管」persona, 面板亮明身份
+    "supervisor":           {"label": "主管调度", "desc": "主管为您选择最合适的 Agent 或员工，必要时发起咨询"},
     "knowledge_agent":      {"label": "知识检索", "desc": "检索系统文档与配置"},
     "business_agent":       {"label": "业务分析", "desc": "检索业务流程文档"},
     "troubleshooting":      {"label": "故障匹配", "desc": "匹配故障排查方案"},
@@ -56,7 +57,7 @@ AGENT_LABELS = {
     "business_agent": "业务专家",
     "troubleshooting": "IT 工程师",
     "claim_agent": "工单专员",
-    "direct": "调度器直答",
+    "direct": "主管直答",  # 2026-10-26: supervisor 是「主管」
     "safety_compliance": "安全合规",
     "answer_fusion": "组织回复",
 }

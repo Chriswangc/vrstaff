@@ -29,12 +29,20 @@
 
 import OfficeRoom from './OfficeRoom'
 import OfficeDesk, { OfficeEmptyDesk } from './OfficeDesk'
+import { EmployeeAvatar } from './EmployeeAvatar'
 import type { ReactElement } from 'react'
 import type { OfficeEmployee } from '../api/office'
 
 interface OfficeSceneProps {
   employees: OfficeEmployee[]
   onOpen: (employeeId: string) => void
+  /**
+   * ⭐ 主管位的点击回调 (2026-10-26): 主管**不是** EmployeeSpec ——
+   *   他是编排者, 不在 /api/office 的员工列表里, 所以他是一块
+   *   **独立于工位阵的固定实体**(`.office-chief`, 不带 `.office-desk`
+   *   ⇒ 不污染"有几个工位"的断言)。缺省不渲染。
+   */
+  onOpenChief?: () => void
 }
 
 /** 每排几个工位 */
@@ -51,7 +59,7 @@ export const OFFICE_SLOTS = COLS * ROWS
  */
 export const OFFICE_ROW_MODIFIERS = ['far', 'mid', 'near'] as const
 
-export default function OfficeScene({ employees, onOpen }: OfficeSceneProps) {
+export default function OfficeScene({ employees, onOpen, onOpenChief }: OfficeSceneProps) {
   const cells: ReactElement[] = []
   for (let i = 0; i < OFFICE_SLOTS; i += 1) {
     const employee = employees[i]
@@ -74,6 +82,29 @@ export default function OfficeScene({ employees, onOpen }: OfficeSceneProps) {
             </div>
           ))}
         </div>
+        {/* ⭐ 主管位: 房间里的固定实体, 不占 9 工位编制 ——
+            主管是编排者, 他的"在岗"是结构性的(图永远编着他), 没有四态。 */}
+        {onOpenChief && (
+          <div
+            className="office-chief"
+            role="button"
+            tabIndex={0}
+            data-testid="office-chief"
+            onClick={onOpenChief}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                onOpenChief()
+              }
+            }}
+          >
+            <EmployeeAvatar employeeId="chief" size={36} title="主管" />
+            <div className="office-chief-meta">
+              <div className="office-chief-name">主管</div>
+              <div className="office-chief-caption">总调度 · 常驻 · 点击进主管首页</div>
+            </div>
+          </div>
+        )}
       </OfficeRoom>
     </div>
   )

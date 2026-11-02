@@ -192,6 +192,16 @@ class AgentState(TypedDict):
     #   ⚠️ 声明了就必须**回传**: state 更新是按键覆盖的, 不回传 = 保留上一轮的值
     #   (与 unresolved_count 的处理同款, 见 safety.py)。
     handoff_rejected_reason: str      # 空 = 没有转交被拒事件
+    # ⭐ 主管咨询的追问文本 (2026-10-26, 主管↔员工咨询回环):
+    #   supervisor 用 consult_<employee_id> 工具向员工发起咨询时写入 ——
+    #   员工节点**优先读它**作为本轮要回答的问题, 为空才回落 messages 的
+    #   最后一条(第一跳咨询不写它, 让用户的原话直接到员工手里)。
+    #   ⚠️ 必须在这里声明: 未声明的 key 会被 LangGraph **静默丢弃**(约定 #11,
+    #     supervisor_decision / handoff_rejected_reason 同一个坑)。
+    #   ⚠️ 员工节点消费后**必须回传空串**: state 更新是按键覆盖的, 不回传 =
+    #     上一轮的追问残留到下一轮 —— 症状是"用户问了新问题, 员工还在回答
+    #     上一轮的追问", 与 handoff_rejected_reason 每轮清空同款纪律。
+    consult_question: str             # 空 = 本轮没有主管追问, 员工读用户消息
     # 任务状态机状态的镜像(TaskStatus 取值)。员工节点把它传给 ActionContext,
     # 动作总线据此判"这个状态能不能执行这个风险档的动作"。
     # ⚠️ 必须在这里声明: 未声明的 key 会被 LangGraph 静默丢弃(约定 #11),
@@ -283,5 +293,8 @@ def create_initial_state(
         # ⭐ 每轮清空: state 更新是按键覆盖的, 不回传 = 保留上一轮的值 ——
         #   上一轮"转交被拒"的原因会漏到这一轮, 让界面显示一个不存在的拒绝。
         handoff_rejected_reason="",
+        # ⭐ 同上款纪律: 主管追问是一次性事件(员工消费即清), 每轮入口清空,
+        #   不让上一轮的追问漏进这一轮。
+        consult_question="",
         status=status,
     )

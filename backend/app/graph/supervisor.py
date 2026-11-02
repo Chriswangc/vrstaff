@@ -199,6 +199,106 @@ def _build_agent_tools() -> tuple[list, dict[str, str]]:
 
 SUPERVISOR_AGENT_TOOLS, TOOL_TO_NODE = _build_agent_tools()
 
+
+# ============================================================
+# 咨询工具 (2026-10-26, 主管↔员工咨询回环)
+# ============================================================
+
+def _build_consult_tools() -> tuple[list, dict[str, str]]:
+    """按员工注册表生成 consult_<employee_id> 咨询工具 + 工具名→员工节点映射。
+
+    ⭐ 与业务派单工具同构: 函数体返回 ""(路由信号, 不是执行器), 真正干活的
+      是被路由到的员工节点。docstring = 主管的**选人依据**。
+
+    ⚠️ 措辞刻意**保守**("仅当…明确属于该岗位职责…用对应的业务 agent 工具"):
+      工具表一扩, supervisor 对既有问题的路由就可能被分流到员工 ——
+      黄金集 48 条走的仍是业务 agent, 咨询工具只接"岗位事务"。
+      若黄金集意图/路由水位掉档, 第一个回退动作就是把本工具表从
+      __call__ 的 tools 组装里摘掉(CHIEF_CONSULT_ENABLED=False)。
+
+    ⚠️ 从注册表**派生**, 不手写: 加员工忘更新这里时, 新岗位永远 consult 不到。
+      sorted() 保证工具顺序确定(测试断言与 LLM prompt 稳定性都依赖它)。
+    """
+    tools: list = []
+    tool_to_node: dict[str, str] = {}
+    for eid, spec in sorted(load_employees().items()):
+        duties_head = "；".join(spec.duties[:2]) if spec.duties else (spec.description or spec.title)
+        desc = (
+            f"咨询虚拟员工【{spec.display_name}({spec.title or eid})】。"
+            f"仅当问题明确属于该岗位职责({duties_head})且需要岗位专门处理时使用; "
+            "一般知识/流程/工单问题请用对应的业务 agent 工具。"
+        )
+
+        def _make(tool_name: str, d: str):
+            def _consult(question: str) -> str:
+                """（docstring 由员工注册表注入）"""
+                return ""
+
+            # 同业务工具: docstring 必须在 @tool 之前设好(装饰时读取)
+            _consult.__name__ = tool_name
+            _consult.__doc__ = d
+            return tool(_consult)
+
+        t = _make(f"consult_{eid}", desc)
+        tools.append(t)
+        tool_to_node[t.name] = spec.node
+    return tools, tool_to_node
+
+
+CHIEF_CONSULT_TOOLS, CONSULT_TOOL_TO_NODE = _build_consult_tools()
+
+
+def _consult_rounds_used(state: AgentState) -> int:
+    """已经"等过答复"的咨询次数 (dispatch 记录里 await_reply=True 的条数)。"""
+    return sum(
+        1 for e in dispatch_entries(state)
+        if e.get("type") == "dispatch" and e.get("await_reply")
+    )
+
+
+def _employee_node_set() -> frozenset[str]:
+    """员工图节点集合 (从注册表派生, 与 _EMPLOYEE_BY_ID 同源)。"""
+    return frozenset(_EMPLOYEE_BY_ID.values())
+
+
+#: 注入主管 prompt 的单条员工答复截断长度: 综合作答需要答复内容,
+#: 但整段全文会把上下文撑爆 —— 600 字足够主管判断"够不够/要不要追问"。
+_REPLY_SNIPPET_MAX_CHARS = 600
+
+
+def _employee_replies(state: AgentState) -> list[tuple[str, str]]:
+    """从 produce 记录提取**员工节点**的答复, 供主管综合作答。
+
+    ⭐ 为什么从 produce 记录而不是 agent_outputs 直接取:
+      agent_outputs 的键是 output_key(knowledge/business/general), 员工
+      **复用**这些键 —— 直接读根本不知道"哪条是谁写的"。produce 记录带
+      node, 是唯一能回答"这条答复出自哪个岗位"的地方(见 dispatch_log.producers)。
+      同一节点多次产出取**最后一次**(后写赢, 与 agent_outputs 的覆盖语义一致)。
+    """
+    outs = state.get("agent_outputs") or {}
+    by_node: dict[str, str] = {}
+    node_to_eid = {node: eid for eid, node in _EMPLOYEE_BY_ID.items()}
+    for e in dispatch_entries(state):
+        if e.get("type") != "produce":
+            continue
+        node = e.get("node") or ""
+        key = e.get("output_key") or ""
+        eid = node_to_eid.get(node)
+        text = str(outs.get(key) or "").strip()
+        if eid and key and text:
+            by_node[eid] = text
+    reg = load_employees()
+    replies: list[tuple[str, str]] = []
+    for eid, text in by_node.items():
+        spec = reg.get(eid)
+        title = f"{spec.display_name}({eid})" if spec else eid
+        snippet = (
+            text if len(text) <= _REPLY_SNIPPET_MAX_CHARS
+            else text[:_REPLY_SNIPPET_MAX_CHARS] + "…"
+        )
+        replies.append((title, snippet))
+    return replies
+
 # 静态降级映射 (与旧 route_after_entity 保持一致)
 # ⚠️ 派单失败 / LLM 异常时靠它兜底, 所以它必须覆盖**每一个有节点的意图**
 INTENT_TO_NODE = {
@@ -215,9 +315,15 @@ _DIRECT_ROUTE_NODES: frozenset[str] = frozenset(INTENT_TO_NODE.values())
 
 
 def _build_supervisor_prompt() -> str:
-    """由 profile 拼装 supervisor 派单 prompt（脚手架中立 + 派单规则来自 profile）"""
+    """由 profile + 员工注册表拼装主管派单 prompt。
+
+    ⭐ 2026-10-26 从「无脸总调度」升级为「主管」persona: 有名册、能咨询
+      员工、能综合作答。⚠️ 派单规则行(routing_desc → tool_name)**逐字保留**
+      —— 那是黄金集路由水位的承重墙, 动它之前先跑 3 轮多数票。
+    """
     lines = [
-        "你是企业内部知识库智能客服的【总调度】。你的职责是把用户的问题派给最合适的专业 agent 处理。",
+        "你是企业数字员工团队的【主管】。你的职责是把用户的问题派给最合适的专业 agent 处理，"
+        "必要时向虚拟员工发起咨询并综合作答。",
         "",
         "## 派单规则",
     ]
@@ -228,11 +334,21 @@ def _build_supervisor_prompt() -> str:
         lines.append(f"- {spec.routing_desc} → {spec.tool_name}")
     lines += [
         "",
+        "## 虚拟员工名册 (用 consult_<id> 工具咨询, 只接岗位事务)",
+    ]
+    for eid, spec in sorted(load_employees().items()):
+        head = spec.duties[0] if spec.duties else (spec.description or spec.title)
+        lines.append(f"- {spec.display_name} → consult_{eid}: {head}")
+    lines += [
+        "",
         "## 判断技巧",
         "- 拿不准时, 依据问题主语判断: 主语是操作/系统 → 查文档配置; "
         "主语是业务对象 → 查业务流程",
+        "- 一般知识/流程/工单问题优先派业务 agent; 咨询工具只接岗位事务, "
+        "不要用它分流普通问题",
         "",
-        "只调用一个工具。不要直接回答专业问题。",
+        "只调用一个工具。不要直接回答专业问题。"
+        "只有在综合员工答复时才允许直接作答(不调用工具)。",
     ]
     return "\n".join(lines)
 
@@ -275,6 +391,18 @@ class SupervisorAgent(BaseAgent):
         if already:
             self.log(f"第 {hop} 跳 (已派过: {already}), 需换一个承接方")
 
+        # ⭐ 咨询回环预算 (2026-10-26): 已经"等过答复"的咨询次数。
+        #   预算未用尽才把 consult 工具放进表; 用尽后主管只能换业务 agent
+        #   或综合作答 —— route_after_safety 是第二道闸(超预算不再回环)。
+        consult_rounds_used = _consult_rounds_used(state)
+        consult_available = bool(
+            settings.CHIEF_CONSULT_ENABLED
+            and settings.CHIEF_CONSULT_MAX_ROUNDS > 0
+            and consult_rounds_used < settings.CHIEF_CONSULT_MAX_ROUNDS
+        )
+        if consult_rounds_used:
+            self.log(f"咨询预算: 已用 {consult_rounds_used}/{settings.CHIEF_CONSULT_MAX_ROUNDS}")
+
         # 第二跳起, 把**已经用过的** agent 从工具表里摘掉 ——
         # 否则 LLM 很可能再挑同一个, 于是"第二跳"只是把第一跳重跑一遍
         # (成本翻倍, 答案一模一样)。摘掉之后它**只能**挑没派过的。
@@ -290,6 +418,8 @@ class SupervisorAgent(BaseAgent):
                 # 没人可派了 → 不再调 LLM, 走静态兜底。
                 # ⚠️ 硬上限 SUPERVISOR_MAX_HOPS 会兜住"重复派同一个"的循环,
                 #   但那会白烧一次 LLM; 这里直接短路更省。
+                # ⚠️ 只对**业务工具**判用尽: consult 工具在下面才进表,
+                #   且不受摘除影响(追问同一个员工是咨询回环的合法动作)。
                 self.log("可用 agent 已用尽, 静态兜底")
                 decision = INTENT_TO_NODE.get(intent, "knowledge_agent")
                 return {
@@ -310,6 +440,12 @@ class SupervisorAgent(BaseAgent):
                         "round": hop,
                     }),
                 }
+
+        # ⭐ 咨询工具在"已用摘除"**之后**进表: 摘除口径是"业务 agent 换人",
+        #   咨询不受它管 —— 追问同一个员工必须始终可行, 次数由预算硬顶。
+        if consult_available:
+            tools = tools + list(CHIEF_CONSULT_TOOLS)
+            tool_to_node = {**tool_to_node, **CONSULT_TOOL_TO_NODE}
 
         # ============================================================
         # 判定式工具调度 (System One) — 只建议, 不执行
@@ -346,17 +482,48 @@ class SupervisorAgent(BaseAgent):
                 )
 
         # ---- LLM 工具选择 (失败降级到静态映射) ----
+        # ⭐ 2026-10-26: system/human 文本按**本轮形态**拼装 ——
+        #   · 员工对话(task_id/current_employee 非空)注入"这是谁的对话"上下文,
+        #     指引优先咨询员工而不是派业务 agent (员工分支回环维度混淆的修复);
+        #   · 已有员工答复时注入答复摘要, 主管据此追问/换人/综合作答。
+        system_text = SUPERVISOR_SYSTEM_PROMPT
+        user_text = user_message
+
+        employee_ctx = (state.get("current_employee") or "").strip()
+        if state.get("task_id") or employee_ctx:
+            reg = load_employees()
+            spec = reg.get(employee_ctx)
+            who = f"{spec.display_name}({employee_ctx})" if spec else (employee_ctx or "任务受理员工")
+            system_text += (
+                "\n\n## 当前对话上下文\n"
+                f"用户正与虚拟员工【{who}】对话(本轮是编排回环轮)。"
+                "若需要补充信息, 优先用 consult 工具咨询该员工或其相关岗位, "
+                "不要把岗位对话改派给通用业务 agent。"
+            )
+
+        replies = _employee_replies(state)
+        if replies:
+            reply_lines = ["", "## 已收到的员工答复"]
+            reply_lines += [f"【{title}】{text}" for title, text in replies]
+            reply_lines += [
+                "",
+                "请决定下一步: (a) 信息不足 → 用 consult 工具追问(可问同一个员工或换人); "
+                "(b) 信息已足够 → 直接综合作答, 不调用工具。",
+            ]
+            user_text = user_message + "\n" + "\n".join(reply_lines)
+
         try:
             llm = get_llm(temperature=0.0)
             # ⚠️ 经 chat_invoke (唯一出口): 熔断 + 限流 + llm span。
             #    熔断打开时抛 LLMCircuitOpen → 落到下面的 except → 静态降级,
             #    这正是"上游挂了也要给用户一个答案"的既有纪律。
-            # ⚠️ bind 的是**过滤后**的 tools: 第二跳起不能再派同一个 agent。
+            # ⚠️ bind 的是**过滤后**的 tools: 第二跳起不能再派同一个 agent
+            #   (业务线); consult 工具不受摘除影响, 次数由预算硬顶。
             response = chat_invoke(
                 llm.bind_tools(tools),
                 [
-                    SystemMessage(content=SUPERVISOR_SYSTEM_PROMPT),
-                    HumanMessage(content=user_message),
+                    SystemMessage(content=system_text),
+                    HumanMessage(content=user_text),
                 ],
                 node="supervisor",
             )
@@ -386,9 +553,40 @@ class SupervisorAgent(BaseAgent):
 
         tool_calls = getattr(response, "tool_calls", None) or []
         if tool_calls:
-            chosen = tool_to_node.get(tool_calls[0].get("name", ""), "")
+            call = tool_calls[0]
+            call_name = call.get("name", "")
+            chosen = tool_to_node.get(call_name, "")
+            if chosen in _employee_node_set():
+                # ⭐ 咨询/派员工 (2026-10-26): 主管经 consult 工具落到员工节点。
+                #   · current_employee 必须带: 员工节点按它认"我是谁", 转交
+                #     判定(plan_handoff)也读它 —— 不带的话 handoff 链会断。
+                #   · consult_question = 工具实参 question: 主管转述的咨询
+                #     问题(首跳是对用户原话的转述, 追问轮是澄清问题)。
+                #   · await_reply=True: route_after_safety 据此判"答完回主管",
+                #     预算在 supervisor(工具表)与路由(硬闸)两处各自把守。
+                node_to_eid = {node: eid for eid, node in _EMPLOYEE_BY_ID.items()}
+                eid = node_to_eid.get(chosen, "")
+                question = str((call.get("args") or {}).get("question") or "").strip()
+                self.log(f"咨询决策: {chosen} (via {call_name})")
+                return {
+                    "supervisor_decision": chosen,
+                    "current_employee": eid,
+                    "consult_question": question,
+                    "judgment_tool_suggestion": tool_suggestion,
+                    "dispatch_log": _append_dispatch(state, {
+                        "hop": hop,
+                        "type": "dispatch",
+                        "decision": chosen,
+                        "intent_node": intent_node,
+                        "output_key": output_key_of_node(chosen),
+                        "source": "llm",
+                        "tool": call_name,
+                        "employee": eid,
+                        "await_reply": True,
+                    }),
+                }
             if chosen:
-                self.log(f"调度决策: {chosen} (via {tool_calls[0]['name']})")
+                self.log(f"调度决策: {chosen} (via {call_name})")
                 return {
                     "supervisor_decision": chosen,
                     "judgment_tool_suggestion": tool_suggestion,
@@ -399,7 +597,7 @@ class SupervisorAgent(BaseAgent):
                         "intent_node": intent_node,
                         "output_key": output_key_of_node(chosen),
                         "source": "llm",
-                        "tool": tool_calls[0].get("name", ""),
+                        "tool": call_name,
                     }),
                 }
         else:
@@ -448,11 +646,15 @@ class SupervisorAgent(BaseAgent):
 
 
 def route_after_supervisor(state: AgentState) -> str:
-    """supervisor 的条件边: 决策 → subagent 节点 / 直接进入安全层"""
+    """supervisor 的条件边: 决策 → subagent 节点 / 员工节点 / 直接进入安全层"""
     decision = state.get("supervisor_decision", "")
     if decision == "direct":
         return "safety_compliance"
     if decision in INTENT_TO_NODE.values():
+        return decision
+    # ⭐ 咨询/派员工 (2026-10-26): 主管经 consult 工具的落点是**员工节点**。
+    #   ⚠️ 必须校验在注册表派生的集合里 —— 条件边返回未注册节点是运行期才炸。
+    if decision in _EMPLOYEE_BY_ID.values():
         return decision
     # 决策缺失 → 按意图兜底
     return INTENT_TO_NODE.get(state.get("intent", ""), "knowledge_agent")
@@ -481,18 +683,36 @@ def route_after_supervisor(state: AgentState) -> str:
 
 
 def route_after_safety(state: AgentState) -> str:
-    """安全层之后的条件边: 再来一跳 / 进融合。
+    """安全层之后的条件边: 咨询回环 / escalation 再来一跳 / 进融合。
 
-    ⭐ 判据来自 safety 节点写进 dispatch_log 的升级判定 ——
+    ⭐ escalation 判据来自 safety 节点写进 dispatch_log 的升级判定 ——
        本函数**不做任何判断**, 只读结论。
        为什么: 判断必须在**能看见原文与引用**的地方做(安全层),
        而路由只负责"按结论走哪条边"。判断与路由分开, 两者都能单独测。
+
+    ⭐ 咨询回环 (2026-10-26): 最近一次派单是"等答复"的咨询且预算未用尽
+       → 回 supervisor 让它追问/换人/综合作答。
+       ⚠️ 判据是"最近一条 **dispatch** 记录"(escalation 记录永远是最后一
+         条, 必须跳过它往前找), 不是 entries[-1]。
+       ⚠️ 预算判据用 `<=` 而不是 `<`: 第 MAX_ROUNDS 次咨询答完后仍要回
+         主管**一次**让它综合作答; 再往后由 supervisor 侧摘除 consult
+         工具 + 本闸的 `<` 失效兜住(第 MAX+1 次咨询派不出去也回不来)。
+       ⚠️ 咨询预算与 SUPERVISOR_MAX_HOPS(escalation 路径)是**两个独立**
+         预算, 互不挤压 —— consult 轮次受 CHIEF_CONSULT_MAX_ROUNDS 硬顶,
+         每轮恰好消耗一次员工节点执行, 有界。
     """
     entries = dispatch_entries(state)
     if entries:
         last = entries[-1]
         if last.get("type") == "escalation" and last.get("escalate"):
             return "supervisor"
+    if settings.CHIEF_CONSULT_ENABLED and settings.CHIEF_CONSULT_MAX_ROUNDS > 0:
+        last_dispatch = next(
+            (e for e in reversed(entries) if e.get("type") == "dispatch"), None
+        )
+        if last_dispatch and last_dispatch.get("await_reply"):
+            if _consult_rounds_used(state) <= settings.CHIEF_CONSULT_MAX_ROUNDS:
+                return "supervisor"
     return "answer_fusion"
 
 
@@ -838,6 +1058,9 @@ def build_supervisor_graph(checkpointer: BaseCheckpointSaver | None = None):
             #   INTENT_TO_NODE.values() 里的**任意**节点, 映射表少一个就是
             #   **运行期** KeyError (项目已知坑)。以前这里只写死了 4 个节点。
             **{node: node for node in _AGENT_CLASS_BY_NODE},
+            # ⭐ 咨询/派员工落点 (2026-10-26): 主管经 consult 工具可路由到
+            #   任意员工节点 —— 同样必须逐字进映射表, 否则运行期 KeyError。
+            **{node: node for node in _EMPLOYEE_BY_ID.values()},
         },
     )
 

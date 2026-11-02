@@ -267,7 +267,12 @@ class TestSecondHopMustChangeAgent:
         assert out["supervisor_decision"] == "business_agent"
 
     def test_first_hop_keeps_full_tool_table(self, monkeypatch):
-        """对照组: 第一跳**不能**摘工具 —— 否则永远只有一个候选。"""
+        """对照组: 第一跳**不能**摘工具 —— 否则永远只有一个候选。
+
+        2026-10-26: 工具表 = 业务派单工具 + 咨询工具(预算未用尽时)。
+        断言改为"恰好等于两者之和" —— 少了说明第一跳在摘工具(本守卫的
+        原意), 多了说明工具表混进了不该有的东西。
+        """
         from app.graph import supervisor as sup
 
         fake = _FakeLLM()
@@ -280,7 +285,8 @@ class TestSecondHopMustChangeAgent:
         )
 
         out = sup.SupervisorAgent()(_state(intent="knowledge"))
-        assert len(fake.bound_tool_names) == len(sup.SUPERVISOR_AGENT_TOOLS)
+        expected = len(sup.SUPERVISOR_AGENT_TOOLS) + len(sup.CHIEF_CONSULT_TOOLS)
+        assert len(fake.bound_tool_names) == expected
         assert out["supervisor_decision"] == "business_agent"
 
 

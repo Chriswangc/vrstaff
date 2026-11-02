@@ -31,17 +31,7 @@ export default function EmployeeStatusChip({ status, working }: EmployeeStatusCh
   return (
     <span
       data-testid="employee-status-chip"
-      style={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: 6,
-        height: 20,
-        padding: '0 8px',
-        borderRadius: 'var(--radius-full)',
-        fontSize: 'var(--text-xs)',
-        lineHeight: '20px',
-        whiteSpace: 'nowrap',
-        ...(isBusy
+      className="chip-block chip-block--d-inline-flex-ai-center-g-6-h-20-p-0-8px-br-radi-b5y03w" style={{ ...(isBusy
           ? {
               background: 'var(--success-soft)',
               color: 'var(--success)',
@@ -51,8 +41,7 @@ export default function EmployeeStatusChip({ status, working }: EmployeeStatusCh
               background: 'transparent',
               color: 'var(--text-tertiary)',
               border: '1px solid var(--border-default)',
-            }),
-      }}
+            }) }}
     >
       <span
         aria-hidden="true"

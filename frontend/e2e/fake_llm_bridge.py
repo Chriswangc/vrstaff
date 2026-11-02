@@ -44,15 +44,25 @@ def main() -> int:
     ap.add_argument("--port", type=int, default=0, help="0 = 随机空闲端口")
     args = ap.parse_args()
 
-    from scripts.dev.fake_llm_server import FakeLLMServer
+    from scripts.dev.fake_llm_server import DIAG_TRIGGER_TOKEN, FakeLLMServer
 
     server = FakeLLMServer(port=args.port).start()
 
     # 把 base_url 写给 Node —— 这是两个进程之间唯一的契约
+    # ⭐⭐ 同时把**排障触发口令**一起交出去: 它是假 LLM 侧的条件剧本键,
+    #   而用例侧(TS)要往提问里塞同一个口令 —— 两边各写一份就是**第二真相源**,
+    #   改了一边就会静默失配(症状: 追问永远不出现, 看起来像产品缺陷)。
+    #   ⇒ 单一真相源 = Python 常量 → 端口文件 → globalSetup → 环境变量 → 用例。
     port_file = os.environ.get("FAKE_LLM_PORT_FILE")
     if port_file:
         Path(port_file).write_text(
-            json.dumps({"base_url": server.base_url, "port": server.port}),
+            json.dumps(
+                {
+                    "base_url": server.base_url,
+                    "port": server.port,
+                    "diag_trigger": DIAG_TRIGGER_TOKEN,
+                }
+            ),
             encoding="utf-8",
         )
 

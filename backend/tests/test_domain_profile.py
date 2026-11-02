@@ -79,7 +79,7 @@ def test_agent_labels_match_baseline(profile):
         if spec.node and spec.role.agent_label
     }
     actual.update({
-        "direct": "调度器直答",
+        "direct": "主管直答",  # 2026-10-26: supervisor 是「主管」
         "safety_compliance": "安全合规",
         "answer_fusion": "组织回复",
     })

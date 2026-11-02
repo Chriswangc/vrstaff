@@ -9,6 +9,8 @@
  */
 
 import { request } from './client'
+// ⭐ 工作态类型**只有一份**(在 office.ts 里) —— 名册与办公室讲的是同一件事。
+import type { WorkState } from './office'
 
 /** 任务状态。与后端 app/tasks/state_machine.py 的 TaskStatus 逐字一致。 */
 export type TaskStatus =
@@ -55,6 +57,14 @@ export interface TaskActionItem {
   result_json: string
   error: string | null
   approved_by: string | null
+  /**
+   * ⭐ 审批人的**可读名**(2026-10-30 批次 8-N)。
+   *
+   * ⚠ 为 null 表示"后端没解析出来" —— 那时界面**回落到原始 id**,
+   *   不显示编出来的名字(原始 id 至少是真的)。
+   * ⚠ 原始 approved_by 仍在响应里: 名字给人看, id 给审计/排障用。
+   */
+  approved_by_name?: string | null
   approved_at: string | null
   created_at: string
   executed_at: string | null
@@ -65,7 +75,16 @@ export interface TaskEventItem {
   task_id: string
   from_status: string
   to_status: string
+  /**
+   * 原始操作者标识。形态有四种: `user:<id|username>` / `employee:<id>` /
+   * `system` / `queue` —— 还有一个历史形态是裸 id。
+   */
   actor: string
+  /**
+   * ⭐ 操作者的**可读名**(2026-10-30 批次 8-N): 用户名 / 员工显示名 /
+   *   "系统" / "队列"。解析不出来时为 null(界面回落到原始值)。
+   */
+  actor_name?: string | null
   reason: string
   created_at: string
 }
@@ -75,13 +94,80 @@ export interface ApprovalItem {
   task_id: string
   action_id: number
   requested_by: string
+  /**
+   * ⭐⭐⭐ 8-X: 定案后**恢复执行**的结果 (后端 resume_after_decision 的摘要)。
+   *
+   * 为什么前端必须读它 (2026-11-01 批次 8-X):
+   *   后端定案成功但**恢复执行失败**时, 不会回滚定案(定案是事实),
+   *   而是把失败写进 `resume.error` 一并返回 (app/api/tasks.py)。
+   *   ⇒ 前端以前只弹「已批准, 任务将自动继续执行」—— 那是**界面许诺做不到的事**:
+   *     任务其实停在原地, 而界面上没有任何迹象。
+   *   ⇒ 现在读它: 有 error ⇒ 如实说"批准了, 但没跑起来 + 原因"。
+   */
+  resume?: {
+    resumed?: unknown[]
+    settled?: unknown[]
+    final?: unknown
+    error?: string
+  }
+  /**
+   * ⭐ 发起人的**可读名**(2026-10-30 批次 8-N)。
+   *
+   * ⚠ 库里 requested_by 存量有**两套口径**(username / user_id),
+   *   后端两种都试(见 app/auth/user_repo.py::resolve_user_display_names),
+   *   所以这里拿到的名字一定指向"真的那一个人"。
+   */
+  requested_by_name?: string | null
   /** pending | approved | rejected | expired */
   status: string
   decided_by: string | null
+  /** ⭐ 审批人的可读名(同上)。 */
+  decided_by_name?: string | null
   decision_note: string | null
   decided_at: string | null
   expires_at: string | null
   created_at: string
+  /**
+   * ⭐ 任务标题(2026-10-30 批次 8-N, 后端 JOIN tasks 补的)。
+   *
+   * ⚠ 为 null = 后端没 JOIN 到任务行(LEFT JOIN 的退化情形)。
+   *   那时界面回落到 task_id, 而不是把空串当标题。
+   */
+  task_title?: string | null
+}
+
+/**
+ * ⭐ 任务列表的响应体: **一页** + **总数** (2026-10-30 批次 8-L)。
+ *
+ * 为什么不是裸数组:
+ *   列表接口有 limit(默认 50), 裸数组时前端只能拿 `.length` 当"任务总数" ——
+ *   数据量超过 limit 时那个数**永久封顶**(探针实测: 真实 60 条 → 徽标写 50)。
+ *   ⇒ 总数必须由**后端按同一过滤条件**算, 前端不许猜。
+ *
+ * ⚠️ `total` 与 `tasks` 是**同一个集合**的两个数字:
+ *   total = 符合当前过滤条件的全部条数; tasks = 其中前 limit 条。
+ */
+export interface TaskListResponse {
+  tasks: TaskItem[]
+  total: number
+  /**
+   * ⭐ **非终态**任务条数 (2026-10-30 批次 8-L)。
+   *
+   * 员工工作台那句「共 N 个任务，其中 M 个进行中」把两个数并排 ——
+   * N 与 M 必须**同源同条件**, 否则读者拿 N 和 M 互相验算时会对不上。
+   */
+  active_total: number
+}
+
+/**
+ * ⭐ 审批列表的响应体: 同上 (2026-10-30 批次 8-L)。
+ *
+ * ⚠️ total 按**与列表相同的 status 过滤**算 —— 审批中心徽标要的是
+ *   "待我批的**全部**有多少", 不是"这一页有多少"。
+ */
+export interface ApprovalListResponse {
+  approvals: ApprovalItem[]
+  total: number
 }
 
 /**
@@ -116,6 +202,16 @@ export interface EmployeeStats {
   active: number
   done_7d: number
   failed_7d: number
+  /**
+   * ⭐ 统计的**窗口天数** (2026-10-30 批次 8-P)。
+   *
+   * ⭐⭐ 此前界面自己写死「7 日完成」⇒ 第二份真相源: 改后端窗口只改得到一半,
+   *   界面上会继续写着 7 日、而那个数其实是另一个窗口的。
+   *   ⇒ 窗口由后端随统计**一起**下发。
+   * ⚠️ 拿不到(旧后端 / 降级)时界面**不显示**这一项 —— 窗口未知就报未知,
+   *   不许回落成写死的 7(与「unknown 必须存在」同一族)。
+   */
+  window_days?: number
 }
 
 export interface EmployeeItem {
@@ -131,6 +227,21 @@ export interface EmployeeItem {
   /** 推导式在线态: busy = 存在非终态任务。不是存储字段。
    *  后端还没补这个字段时为 undefined —— UI 据此不显示状态灯, 不猜 */
   status?: 'busy' | 'idle'
+  /**
+   * ⭐⭐ **精确工作态**(2026-10-31 批次 8-U)。
+   *
+   * ⚠️ `status` 只有 busy/idle, 而 busy = "有**非终态**任务" ⇒
+   *   WAITING_APPROVAL 也算 busy ⇒ 「N 名员工正在执行任务」把
+   *   **等审批的人**算成"在执行" —— 而办公室页明明写着「等审批」(不是"在忙")。
+   *   ⇒ 同一个人的两处口径分裂 ⇒ 两处都在说谎。
+   *
+   * ⇒ `work_state` 是后端与办公室**同一个**判据算出来的五态
+   *   (running / awaiting_approval / queued / idle / unknown),
+   *   凡是宣称"**正在执行/正在推进**"的地方都必须读它。
+   *
+   * ⚠️ `unknown` = 判据不可信(上游查询失败) ⇒ **不等于** idle。
+   */
+  work_state?: WorkState
   /** 外部能力 (server 名称 + 风险档), 从 extensions 派生而非 EmployeeSpec */
   capabilities?: EmployeeCapability[]
   /**
@@ -171,7 +282,7 @@ export async function listTasks(params?: {
   if (params?.employee_id) q.set('employee_id', params.employee_id)
   if (params?.limit) q.set('limit', String(params.limit))
   const qs = q.toString()
-  return request<TaskItem[]>(`/tasks${qs ? `?${qs}` : ''}`)
+  return request<TaskListResponse>(`/tasks${qs ? `?${qs}` : ''}`)
 }
 
 export async function getTask(taskId: string) {
@@ -222,7 +333,7 @@ export async function getTaskEvents(taskId: string) {
 // ------------------------------------------------------------
 
 export async function listApprovals(status = 'pending') {
-  return request<ApprovalItem[]>(`/approvals?status_filter=${status}`)
+  return request<ApprovalListResponse>(`/approvals?status_filter=${status}`)
 }
 
 export async function decideApproval(

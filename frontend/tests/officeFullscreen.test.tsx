@@ -33,8 +33,9 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import VirtualOffice from '../src/components/VirtualOffice'
 import { useOfficeStore } from '../src/stores/office'
+import { useDrawerStore } from '../src/stores/drawer'
 import { OFFICE_IMMERSIVE_BODY_CLASS } from '../src/hooks/useOfficeFullscreen'
-import type { OfficeEmployee } from '../src/api/office'
+import type { OfficeEmployee, OfficeEmployeeDetail } from '../src/api/office'
 
 const SRC = join(__dirname, '..', 'src')
 const OFFICE_CSS = readFileSync(join(SRC, 'styles', 'office.css'), 'utf8')
@@ -79,13 +80,20 @@ async function mockOverview(
 /** 抽屉详情接口(点工位时会打) */
 async function mockDetail() {
   const api = await import('../src/api/office')
-  return vi.spyOn(api, 'getOfficeEmployee').mockImplementation(async (id: string) => ({
-    employee: emp({ employee_id: id }),
-    tasks: [],
-    actions: [],
-    duties: [],
-    handoff_targets: [],
-  }))
+  // ⚠️ 8-J 类型检查: 原先这个 mock **只返了 5 个字段**, 缺 `degraded` /
+  //   `active_tasks` / `recent_tasks` / `employee_id` 等 —— 抽屉组件读到的
+  //   `degraded` 会是 undefined(假值) ⇒ **降级那条分支在这个测试里从没跑过**。
+  //   ⇒ 现在按 `OfficeEmployeeDetail` 的完整契约返回(编译器会盯着字段名)。
+  return vi
+    .spyOn(api, 'getOfficeEmployee')
+    .mockImplementation(async (id: string): Promise<OfficeEmployeeDetail> => ({
+      ...emp({ employee_id: id }),
+      duties: [],
+      active_tasks: [],
+      recent_tasks: [],
+      actions: [],
+      degraded: false,
+    }))
 }
 
 /** 渲染并等到工位出现(= 数据到位) */
@@ -218,10 +226,13 @@ describe('⭐ 沉浸层(应用内)', () => {
 describe('⭐ 抽屉与 ESC 的归属', () => {
   it('⭐ 抽屉开着时 Esc **不**退出沉浸(别抢抽屉的 ESC)', async () => {
     await renderOffice()
-    // 打开抽屉(走真实通路: 点工位 → 拉详情 → selectedEmployeeId 落地)
+    // 打开抽屉(走真实通路: 点工位 → 请求打开该员工的抽屉)
+    // ⭐ 2026-10-29: 抽屉归全局 drawer store 管, 所以"开着"的判据是
+    //   drawer store 的 kind —— 这也是 useOfficeFullscreen 的 escapeBlocked
+    //   读的那个信号 (两边必须同源, 否则 ESC 归属会错)。
     fireEvent.click(screen.getByTestId('office-desk-it_support'))
     await waitFor(() => {
-      expect(useOfficeStore.getState().selectedEmployeeId).toBe('it_support')
+      expect(useDrawerStore.getState().kind).toBe('employee')
     })
     fireEvent.click(screen.getByTestId('office-immersive-toggle'))
     expect(isImmersive()).toBe(true)

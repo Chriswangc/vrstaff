@@ -30,7 +30,11 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from app.agents.citation import extract_citations
-from app.api.conversation import ensure_conversation, save_message
+from app.api.conversation import (
+    ensure_conversation,
+    persist_turn,
+    set_pending_interrupt,
+)
 from app.api.deps import UserContext, get_current_user
 from app.domain.loader import get_profile
 from app.graph.state import create_initial_state
@@ -144,7 +148,9 @@ _AGENT_LABELS = {
     if spec.node and spec.role.agent_label
 }
 _AGENT_LABELS.update({
-    "direct": "调度器直答",
+    # ⭐ 2026-10-26: supervisor 是「主管」, 直答就是主管综合作答 ——
+    #   此前叫"调度器直答", 用户不知道那是谁在说话。
+    "direct": "主管直答",
     "safety_compliance": "安全合规",
     "answer_fusion": "组织回复",
 })
@@ -463,10 +469,12 @@ def _build_step_payload(node_name: str, node_output: dict) -> dict:
 
     elif node_name == "supervisor":
         # ⭐ a2a: 这次调度是"谁 → 谁、依据是什么"
+        #   ⭐ 2026-10-26: from 亮明「主管」身份 —— 此前叫"智能调度",
+        #     用户不知道这个步骤背后是谁在派单/咨询。
         decision = out.get("supervisor_decision", "")
         step_data = {
             "decision": decision,
-            "from_agent": "智能调度",
+            "from_agent": "主管",
             "to_agent": _AGENT_LABELS.get(decision, decision or "未决定"),
             "kind": "a2a",
             # 判定式工具调度的建议 (JUDGMENT_TOOL_DISPATCH_ENABLED 开启时才有)
@@ -556,6 +564,11 @@ def _transfer_payload(
         #   共 4 份, 且已经漂移。改热线只改 profile 一个地方。
         "hotline": _DOMAIN.transfer.hotline,
         "hours": _DOMAIN.transfer.hours,
+        # ⭐ 响应时限也来自 profile (2026-10-30 批次 8-P):
+        #   前端转人工卡片此前**另写了一份**("紧急故障 15 分钟内响应")
+        #   ⇒ 同一句承诺两个副本, 改 profile 只会改到一半。
+        #   ⇒ 现在由后端单点下发, 前端只读 —— 界面不许许诺 profile 没承诺的东西。
+        "sla_text": _DOMAIN.transfer.sla_text,
     }
 
 
@@ -703,6 +716,7 @@ async def _resolve_permitted_doc_ids(user: UserContext) -> list[str]:
         from app.ingestion.ingest import list_documents as _list_docs
         from app.permissions.retrieval_filter import compute_permitted_doc_ids
         from app.permissions.row_adapter import to_checkable_doc
+        from app.permissions.user_dict import user_dict_for_permissions
 
         def _compute_permitted() -> list[str]:
             # ⭐ 同步 SQLite 全表扫描必须挪出事件循环 (asyncio.to_thread):
@@ -715,11 +729,7 @@ async def _resolve_permitted_doc_ids(user: UserContext) -> list[str]:
                 to_checkable_doc(d, context="api/chat.py:permitted_doc_ids")
                 for d in all_docs
             ]
-            user_dict = {
-                "id": user.id,
-                "roles": list(user.roles),
-                "team_id": user.team_id,
-            }
+            user_dict = user_dict_for_permissions(user)
             return compute_permitted_doc_ids(docs_for_perm, user_dict)
 
         return await asyncio.to_thread(_compute_permitted)
@@ -1185,10 +1195,19 @@ async def _stream_response(
                     })
                     # 追问持久化为 assistant 消息 (刷新后历史完整)
                     # ⭐ 同步 SQLite 写挪出事件循环 (不阻塞并发用户的流)
-                    await asyncio.to_thread(ensure_conversation, conversation_id, title=message[:20])
+                    # ⚠️ 不传 title: 命名规则归前端 (见下方第 5 步的同款说明)
+                    # ⭐⭐ 8-V: 这里**不再 ensure_conversation**(那会把用户刚删掉的
+                    #   会话复活成一行 user_id=NULL 的孤儿, 且属主再也删不掉它)
+                    #   ⇒ 改走 persist_turn: 会话已被删除 ⇒ 这一轮整轮跳过。
                     msg_id = f"msg_{conversation_id}_{int(asyncio.get_event_loop().time() * 1000)}"
-                    await asyncio.to_thread(save_message, conversation_id, f"{msg_id}_user", "user", message)
-                    await asyncio.to_thread(save_message, conversation_id, msg_id, "assistant", interrupt_question)
+                    await asyncio.to_thread(
+                        persist_turn, conversation_id, msg_id, message, interrupt_question
+                    )
+                    # ⭐⭐ D-8: 标记这条会话"正挂在追问上, 等用户补充"。
+                    #   前端靠它**不自动选中**这条会话 ——
+                    #   否则用户在别处(员工工作台/换个话题)问的任何问题,
+                    #   都会被下一条消息的 Command(resume) 吞成旧追问的回复。
+                    await asyncio.to_thread(set_pending_interrupt, conversation_id, True)
                     yield _sse({
                         "type": "done",
                                                 "task_id": task_id or None,
@@ -1203,6 +1222,33 @@ async def _stream_response(
                 else:
                     yield _sse({"type": "error", "message": "生成回答失败", "task_id": task_id or None})
                 return
+
+            # ⭐⭐ D-8: 图**跑完了**(没有挂起) ⇒ 清掉"等你补充"标记。
+            #   不清的话: 用户答完追问后侧栏还挂着徽标 ⇒ 徽标在骗人,
+            #   而且前端会一直避开这条会话 ⇒ 用户想回去看那段历史都点不进去。
+            #
+            # ⚠️ 这里**只有一处**清零点(没有 checkpointer 的分支不另写一份):
+            #   没有 checkpointer ⇒ 图不可能挂起 ⇒ 本进程从不会把标记置起来
+            #   ⇒ 没有"陈旧标记"需要清。
+            #   ⭐ 而"只有一处"是**守卫能变红的前提**: 判据若写成
+            #     "代码里存在一个 False 调用", 两处清零点会让判据失明
+            #     (变异删掉其中一处, 另一处照样被找到 ⇒ 守卫全绿)。
+            await asyncio.to_thread(set_pending_interrupt, conversation_id, False)
+
+            # ⭐ Super-agent 批次 4: 投机执行。图跑完、意图已知(零额外 LLM),
+            #   普通对话路径(task_id 空)才参与 —— 员工任务分支不该再套投机。
+            #   fire-and-forget: 建不建都不影响本轮对话(失败只记日志)。
+            if not task_id and _is_real_graph:
+                _spec_intent = str((getattr(snapshot, "values", None) or {}).get("intent") or "")
+                if _spec_intent:
+                    from app.agents.speculative import maybe_create_speculative_task_async
+
+                    maybe_create_speculative_task_async(
+                        intent=_spec_intent,
+                        message=message,
+                        conversation_id=conversation_id,
+                        created_by=user.id if user else "",
+                    )
 
         # 3. 思考结束
         yield _sse({"type": "thinking_end", "task_id": task_id or None})
@@ -1256,10 +1302,28 @@ async def _stream_response(
             })
 
         # 5. 持久化 (⭐ 同步 SQLite 写挪出事件循环, 理由同上)
-        await asyncio.to_thread(ensure_conversation, conversation_id, title=message[:20])
+        # ⭐⭐ 这里**不传 title** (2026-10-29 浏览器级回归抓到的真实缺陷):
+        #   会话标题的命名规则由**前端**统一拥有(首条用户消息的前 20 字),
+        #   前端在拿到响应头之后会 PATCH 落库(见前端 stores/conversation.ts 的
+        #   flushPendingTitle)。这里再传一个 title 是**空转** ——
+        #   ensure_conversation 用 INSERT OR IGNORE, 而请求入口处
+        #   (ensure_conversation(conversation_id, user_id=user.id))已经用默认
+        #   标题"新对话"建好了这一行, 于是"命名"这一步永远不生效。
+        #   ⇒ 症状: 用户给会话起的名字刷新后打回"新对话"。
+        #   ⚠️ 不要"顺手修"成 UPDATE title: 那会与前端抢同一个字段,
+        #     两份截断规则(20 字 / 20 字+省略号)迟早漂 ⇒ 命名只留一处。
+        #
+        # ⭐⭐⭐ 8-V: 改走 persist_turn —— **会话已被删除 ⇒ 这一轮整轮跳过**。
+        #   旧写法是 `ensure_conversation(conversation_id)` + 两条 save_message:
+        #   那次 ensure **不传 user_id** ⇒ 若用户在这一轮跑完之前把会话删了,
+        #   它就把行**建回来**了 ⇒ 复活出一行 user_id=NULL 的孤儿:
+        #     · 原属主看不见(admin 看得见)
+        #     · ⭐ 原属主**再也删不掉它**(删除端点的归属判据不匹配 ⇒ 404)
+        #   ⇒ 建行只保留在请求入口(带 user_id 的那一处), 收尾处只判存在性。
         msg_id = f"msg_{conversation_id}_{int(asyncio.get_event_loop().time() * 1000)}"
-        await asyncio.to_thread(save_message, conversation_id, f"{msg_id}_user", "user", message)
-        await asyncio.to_thread(save_message, conversation_id, msg_id, "assistant", final_answer)
+        await asyncio.to_thread(
+            persist_turn, conversation_id, msg_id, message, final_answer
+        )
 
         # 6. 完成事件
         yield _sse({

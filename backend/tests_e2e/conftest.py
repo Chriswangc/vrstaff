@@ -716,7 +716,9 @@ def wait_for_approval(client: E2eClient, task_id: str, timeout: float = 30.0) ->
 
     审批单由总线在动作落 PENDING_APPROVAL 时自动创建 —— 这是被断言的
     行为本身 (曾断在"approve 只改审批表, 什么都不会发生"的接缝上)。
-    GET /api/approvals 直接返回数组 (list_approvals -> list[dict])。
+    ⭐ 8-L: GET /api/approvals 的响应体是 **对象** {approvals, total}
+    (裸 list 时前端只能拿 len() 当待批总数, 超过 limit 会永久封顶)。
+    旧写法(裸数组)一并兼容。
     """
     deadline = time.monotonic() + timeout
     last: list = []

@@ -1,0 +1,922 @@
+/* ============================================================
+ * styles/views/employees.css —— 虚拟员工模块
+ *
+ * 由 scripts/dev/codemod_inline_styles.mjs 从内联样式迁移而来（2026-10-29 · T18）。
+ * 纪律：只放类与结构，色值/间距一律 var(--token)；算不出来的动态值留内联。
+ * 相同声明已合并成一条规则（选择器列表）⇒ 改一处生效。
+ * ============================================================ */
+
+/* ChiefHome.tsx */
+.chief-box--m-0-0-var-space-3-ff-font-display-fs-base-fw-600-1v590c
+{
+  margin: 0 0 var(--space-3);
+  font-family: var(--font-display);
+  font-size: var(--text-base);
+  font-weight: 600;
+  color: var(--text-primary);
+  letter-spacing: 0.01em;
+}
+
+/* ChiefHome.tsx */
+.chief-block--p-space-6-maw-content-max-width-m-0-auto-w-full--1myzs2
+{
+  padding: var(--space-6);
+  max-width: var(--content-max-width);
+  margin: 0 auto;
+  width: 100%;
+  overflow-y: auto;
+  height: 100%;
+}
+
+/* ChiefHome.tsx */
+.chief-block-d--d-flex-ai-center-g-space-4-p-space-5-bg-bg-subtl-1kq63g
+{
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-5);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  flex-wrap: wrap;
+}
+
+/* ChiefHome.tsx */
+.chief-block-fx--fx-1-mw-240
+{
+  flex: 1;
+  min-width: 240px;
+}
+
+/* ChiefHome.tsx · EmployeesRoster.tsx */
+.chief-box-m--m-0-ff-font-display-fs-text-2xl-fw-600-ls-0d02em-1bwyws,
+.roster-box-m-2--m-0-ff-font-display-fs-text-2xl-fw-600-ls-0d02em-1bwyws
+{
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-2xl);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+/* ChiefHome.tsx */
+.chief-box-m-2--m-var-space-2-0-0-fs-sm-c-secondary-lh-1d6
+{
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
+
+/* ChiefHome.tsx */
+.chief-block-d-2--d-grid-gtc-repeat-auto-fit-minmax-220px-1fr-g-sp-8siquq
+{
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--space-3);
+  margin-top: var(--space-5);
+}
+
+/* ChiefHome.tsx · EmployeesRoster.tsx */
+.chief-box-p--p-space-4-bg-bg-subtle-bd-1px-solid-var-border-d-159rlg,
+.stagger-in--p-space-4-bg-bg-subtle-bd-1px-solid-var-border-d-159rlg
+{
+  padding: var(--space-4);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+}
+
+/* ChiefHome.tsx */
+.chief-text--fw-600-c-primary-fs-sm
+{
+  font-weight: 600;
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+}
+
+/* ChiefHome.tsx */
+.chief-box-mt--mt-space-1-fs-sm-c-secondary-lh-1d6
+{
+  margin-top: var(--space-1);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
+
+/* ChiefHome.tsx */
+.chief-box-mt-2--mt-space-6
+{
+  margin-top: var(--space-6);
+}
+
+/* ChiefHome.tsx */
+.chief-row--d-grid-gtc-repeat-auto-fill-minmax-280px-1fr-g-space-3
+{
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: var(--space-3);
+}
+
+/* ChiefHome.tsx */
+.panel-hover--d-flex-ai-center-jc-between-g-space-2-p-var-spac-bzo9rj
+{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  font-size: var(--text-sm);
+  color: var(--text-primary);
+  user-select: none;
+  -webkit--user-select: none;
+}
+
+/* ChiefHome.tsx · EmployeeWorkspace.tsx · OfficeEmployeeDrawer.tsx */
+.chief-box-mw--mw-0,
+.ws-box-mw--mw-0,
+.oed-box--mw-0
+{
+  min-width: 0;
+}
+
+/* ChiefHome.tsx */
+.chief-row-gtc--d-grid-gtc-repeat-auto-fill-minmax-200px-1fr-g-space-3
+{
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: var(--space-3);
+}
+
+/* ChiefHome.tsx */
+.panel-hover--d-flex-ai-center-g-space-3-p-var-space-3-var-spa-xuoh65
+{
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  min-width: 0;
+  user-select: none;
+  -webkit--user-select: none;
+}
+
+/* ChiefHome.tsx */
+.chief-row-fs--fs-sm-fw-600-c-primary-ws-nowrap-ov-hidden-tov-ellipsis
+{
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ChiefHome.tsx */
+.chief-row-fs-2--fs-xs-c-muted-ws-nowrap-ov-hidden-tov-ellipsis
+{
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ChiefHome.tsx */
+.chief-box-mt-3--mt-space-6-mb-space-4
+{
+  margin-top: var(--space-6);
+  margin-bottom: var(--space-4);
+}
+
+/* ChiefHome.tsx */
+.chief-row-gtc-2--d-grid-gtc-repeat-auto-fit-minmax-220px-1fr-g-space-3
+{
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--space-3);
+}
+
+/* ChiefHome.tsx */
+.panel-hover--d-flex-ai-baseline-jc-between-g-space-2-p-var-sp-1py7d9
+{
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  user-select: none;
+  -webkit--user-select: none;
+}
+
+/* ChiefHome.tsx */
+.chief-text-v--fs-sm-fw-600-c-primary
+{
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+/* ChiefHome.tsx */
+.chief-box-ml--ml-space-2-fs-xs-c-muted
+{
+  margin-left: var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+/* EmployeeAvatar.tsx */
+.avatar-row--d-block
+{
+  display: block;
+}
+
+/* EmployeeAvatar.tsx */
+.avatar-pulse
+{
+  position: absolute;
+  inset: -3px;
+  border-radius: 28%;
+  border: 1.5px solid var(--success);
+}
+
+/* EmployeesRoster.tsx */
+.panel-hover--d-flex-fd-col-ai-stretch-ta-left-g-space-3-p-spa-1u7g4m
+{
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  text-align: left;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  min-width: 0;
+  -webkit--user-select: none;
+  user-select: none;
+}
+
+/* EmployeesRoster.tsx */
+.roster-block--d-flex-ai-start-g-12-mw-0
+{
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* EmployeesRoster.tsx · EmployeeWorkspace.tsx */
+.roster-block-fx--mw-0-fx-1,
+.ws-block-mw--mw-0-fx-1
+{
+  min-width: 0;
+  flex: 1;
+}
+
+/* EmployeesRoster.tsx */
+.roster-text--ff-font-display-fs-lg-fw-600-ls-0d01em-c-primary-lh-1d3
+{
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+  line-height: 1.3;
+}
+
+/* EmployeesRoster.tsx */
+.roster-box--fs-sm-c-secondary-mt-space-1
+{
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  margin-top: var(--space-1);
+}
+
+/* EmployeesRoster.tsx */
+.roster-box-lh--fs-sm-c-secondary-lh-1d6-mh-40
+{
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  line-height: 1.6;
+  min-height: 40px;
+}
+
+/* EmployeesRoster.tsx */
+.roster-box-h--h-1-bg-border-subtle
+{
+  height: 1px;
+  background: var(--border-subtle);
+}
+
+/* EmployeesRoster.tsx */
+.roster-block-m--m-0-d-flex-fd-col-g-8-mw-0
+{
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* EmployeesRoster.tsx · EmployeeWorkspace.tsx */
+.roster-text-c--c-muted,
+.ws-text-c-2--c-muted
+{
+  color: var(--text-tertiary);
+}
+
+/* EmployeesRoster.tsx */
+.roster-block-fw2--d-flex-fw2-wrap-g-space-2-mw-0
+{
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* EmployeesRoster.tsx */
+.roster-box-fs--fs-xs-bd-1px-solid-var-border-subtle-br-radius-s-1ezc79
+{
+  font-size: var(--text-xs);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 1px 6px;
+  white-space: nowrap;
+}
+
+/* EmployeesRoster.tsx · EmployeeWorkspace.tsx · OfficeEmployeeDrawer.tsx · VirtualOffice.tsx */
+.roster-text-c-2--c-secondary,
+.stat-number--c-secondary,
+.ws-text-v--c-secondary,
+.oed-text-c--c-secondary,
+.office-text--c-secondary
+{
+  color: var(--text-secondary);
+}
+
+/* EmployeesRoster.tsx */
+.roster-text-c-3--c-danger
+{
+  color: var(--danger);
+}
+
+/* EmployeesRoster.tsx */
+.roster-block-g--d-flex-g-space-2-ai-baseline-mw-0
+{
+  display: flex;
+  gap: var(--space-2);
+  align-items: baseline;
+  min-width: 0;
+}
+
+/* EmployeesRoster.tsx */
+.roster-box-fs2--fs2-0-w-32-fs-xs-c-muted-ls-0d04em
+{
+  flex-shrink: 0;
+  width: 32px;
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  letter-spacing: 0.04em;
+}
+
+/* EmployeesRoster.tsx */
+.roster-box-m--m-0-mw-0-fs-sm
+{
+  margin: 0;
+  min-width: 0;
+  font-size: var(--text-sm);
+}
+
+/* EmployeesRoster.tsx */
+.panel-hover--d-flex-fd-col-ai-stretch-ta-left-g-space-3-p-spa-1h5b4x
+{
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  text-align: left;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--bg-subtle);
+  border: 1px solid var(--brand-text);
+  border-radius: var(--radius-lg);
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  min-width: 0;
+  -webkit--user-select: none;
+  user-select: none;
+}
+
+/* EmployeesRoster.tsx · VirtualOffice.tsx */
+.roster-text-c-4--c-brand-text,
+.office-text-c-2--c-brand-text
+{
+  color: var(--brand-text);
+}
+
+/* EmployeesRoster.tsx */
+.roster-box-p--p-space-6-maw-content-max-width-m-0-auto-w-full
+{
+  padding: var(--space-6);
+  max-width: var(--content-max-width);
+  margin: 0 auto;
+  width: 100%;
+}
+
+/* EmployeesRoster.tsx */
+.roster-box-mb--mb-space-5
+{
+  margin-bottom: var(--space-5);
+}
+
+/* EmployeesRoster.tsx */
+.skeleton--w-128-h-24
+{
+  width: 128px;
+  height: 24px;
+}
+
+/* EmployeesRoster.tsx */
+.roster-row--d-grid-gtc-repeat-auto-fill-minmax-300px-1fr-g-space-4
+{
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: var(--space-4);
+}
+
+/* EmployeesRoster.tsx */
+.roster-block-mb--d-flex-g-12-mb-space-3
+{
+  display: flex;
+  gap: 12px;
+  margin-bottom: var(--space-3);
+}
+
+/* EmployeesRoster.tsx */
+.skeleton--w-48-h-48-fs2-0
+{
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+}
+
+/* EmployeesRoster.tsx */
+.roster-block-fx-2--fx-1-pt-2
+{
+  flex: 1;
+  padding-top: 2px;
+}
+
+/* EmployeesRoster.tsx */
+.skeleton--w-58pct-h-16-mb-8
+{
+  width: 58%;
+  height: 16px;
+  margin-bottom: 8px;
+}
+
+/* EmployeesRoster.tsx */
+.skeleton--w-42pct-h-12
+{
+  width: 42%;
+  height: 12px;
+}
+
+/* EmployeesRoster.tsx */
+.skeleton--h-12-mb-8
+{
+  height: 12px;
+  margin-bottom: 8px;
+}
+
+/* EmployeesRoster.tsx */
+.skeleton--w-86pct-h-12
+{
+  width: 86%;
+  height: 12px;
+}
+
+/* EmployeesRoster.tsx */
+.roster-box-h-2--h-1-bg-border-subtle-m-var-space-3-0
+{
+  height: 1px;
+  background: var(--border-subtle);
+  margin: var(--space-3) 0;
+}
+
+/* EmployeesRoster.tsx */
+.skeleton--w-64pct-h-11
+{
+  width: 64%;
+  height: 11px;
+}
+
+/* EmployeesRoster.tsx */
+.roster-block-ai--d-flex-ai-baseline-jc-between-mb-space-5
+{
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: var(--space-5);
+}
+
+/* EmployeesRoster.tsx · EmployeeWorkspace.tsx · OfficeEmployeeDrawer.tsx */
+.roster-text-fs--fs-sm-c-muted,
+.ws-text-c--fs-sm-c-muted,
+.oed-text-fs-5--fs-sm-c-muted
+{
+  font-size: var(--text-sm);
+  color: var(--text-tertiary);
+}
+
+/* EmployeeStatusChip.tsx */
+.chip-block--d-inline-flex-ai-center-g-6-h-20-p-0-8px-br-radi-b5y03w
+{
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: var(--radius-full);
+  font-size: var(--text-xs);
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+/* EmployeeWorkspace.tsx */
+.ws-block--d-flex-fd-col-h-full-mh-0
+{
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+/* EmployeeWorkspace.tsx */
+.ws-block-p--p-var-space-5-var-space-6-bdb-1px-solid-var-bord-tgrdcm
+{
+  padding: var(--space-5) var(--space-6);
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-shrink: 0;
+}
+
+/* EmployeeWorkspace.tsx */
+.ws-block-ai--d-flex-ai-baseline-g-space-2-mw-0
+{
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* EmployeeWorkspace.tsx */
+.ws-box--m-0-ff-font-display-fs-xl-fw-600-ls-0d02em-c-pri-14pfy3
+{
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+/* EmployeeWorkspace.tsx · OfficeEmployeeDrawer.tsx */
+.ws-text--fs-sm-c-secondary,
+.oed-text-fs-3--fs-sm-c-secondary
+{
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+/* EmployeeWorkspace.tsx */
+.ws-block-fs--fs-sm-c-muted-mt-space-1-ov-hidden-tov-ellipsis--47enkp
+{
+  font-size: var(--text-sm);
+  color: var(--text-tertiary);
+  margin-top: var(--space-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* EmployeeWorkspace.tsx */
+.ws-block-fx--fx-1-mh-0-ov-hidden
+{
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* EmployeeWorkspace.tsx */
+.ws-block-ov--h-full-mh-0-ov-hidden-d-flex
+{
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+}
+
+/* EmployeeWorkspace.tsx */
+.ws-block-fx-2--fx-1-mw-0-mh-0
+{
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* EmployeeWorkspace.tsx */
+.ws-col--d-flex-fd-col-g-16
+{
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* EmployeeWorkspace.tsx */
+.ws-row--d-flex-jc-between
+{
+  display: flex;
+  justify-content: space-between;
+}
+
+/* EmployeeWorkspace.tsx */
+.ws-row-d--d-grid-gtc-minmax-320px-1fr-minmax-0-1d2fr-g-16
+{
+  display: grid;
+  grid-template-columns: minmax(320px, 1fr) minmax(0, 1.2fr);
+  gap: 16px;
+}
+
+/* EmployeeWorkspace.tsx */
+.ws-block-d--d-block-mw-0-ov-hidden-tov-ellipsis
+{
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* EmployeeWorkspace.tsx · OfficeEmployeeDrawer.tsx */
+.ws-text-fs--fs-xs,
+.oed-text-fs-4--fs-xs
+{
+  font-size: var(--text-xs);
+}
+
+/* EmployeeWorkspace.tsx */
+.ws-text-ff--ff-font-mono-fs-xs
+{
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+/* EmployeeWorkspace.tsx */
+.ws-text-fs-2--fs-xs-c-secondary
+{
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+/* EmployeeWorkspace.tsx · OfficeEmployeeDrawer.tsx */
+.ws-text-v-2--fs-sm,
+.oed-text-fs-2--fs-sm
+{
+  font-size: var(--text-sm);
+}
+
+/* EmployeeWorkspace.tsx */
+.ws-col-g--d-flex-fd-col-g-8
+{
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* EmployeeWorkspace.tsx */
+.ws-block-jc--d-flex-jc-center-p-space-8
+{
+  display: flex;
+  justify-content: center;
+  padding: var(--space-8);
+}
+
+/* EmployeeWorkspace.tsx */
+.ws-block-bd--bd-1px-solid-var-border-subtle-bg-bg-hover-br-radius-md
+{
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-hover);
+  border-radius: var(--radius-md);
+}
+
+/* EmployeeWorkspace.tsx */
+.ws-block-w--w-full-d-flex-ai-center-jc-between-g-12-p-12-bg--1g9ap9
+{
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  background: transparent;
+  border: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+/* EmployeeWorkspace.tsx */
+.ws-block-fs-2--fs-sm-mw-0-ov-hidden-tov-ellipsis-ws-nowrap
+{
+  font-size: var(--text-sm);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* EmployeeWorkspace.tsx */
+.ws-row-ai--d-flex-ai-center-g-space-2-fs2-0
+{
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+/* EmployeeWorkspace.tsx · OfficeEmployeeDrawer.tsx */
+.stat-number--fs-xs-c-muted,
+.oed-text-fs--fs-xs-c-muted
+{
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+/* EmployeeWorkspace.tsx */
+.ws-box-p--p-0-12px-12px
+{
+  padding: 0 12px 12px;
+}
+
+/* OfficeEmployeeDrawer.tsx */
+.oed-block--d-flex-ai-center-g-12-pb-space-3-mb-space-3-bdb--f3si80
+{
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: var(--space-3);
+  margin-bottom: var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+/* OfficeEmployeeDrawer.tsx */
+.oed-text--fw-600-fs-base
+{
+  font-weight: 600;
+  font-size: var(--text-base);
+}
+
+/* OfficeEmployeeDrawer.tsx */
+.oed-block-jc--d-flex-jc-center-p-48px-0
+{
+  display: flex;
+  justify-content: center;
+  padding: 48px 0;
+}
+
+/* OfficeEmployeeDrawer.tsx */
+.oed-text-c-2--c-muted-fs-xs
+{
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+}
+
+/* OfficeEmployeeDrawer.tsx */
+.oed-row--d-flex-ai-center-g-8-fw2-wrap
+{
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* OfficeEmployeeDrawer.tsx */
+.oed-row-g--d-flex-fw2-wrap-g-space-2
+{
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* OfficeEmployeeDrawer.tsx */
+.oed-box-mt--mt-space-3-fs-sm-c-secondary
+{
+  margin-top: var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+/* OfficeEmployeeDrawer.tsx */
+.oed-row-g-2--d-flex-g-space-5
+{
+  display: flex;
+  gap: var(--space-5);
+}
+
+/* OfficeEmployeeDrawer.tsx */
+.oed-box-pt--pt-space-2
+{
+  padding-top: var(--space-2);
+}
+
+/* OfficeEmployeeDrawer.tsx */
+.oed-col--d-flex-fd-col-g-space-2
+{
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* OfficeEmployeeDrawer.tsx */
+.oed-text-fs-6--fs-xs-c-muted-ls-0d02em
+{
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  letter-spacing: 0.02em;
+}
+
+/* OfficeEmployeeDrawer.tsx */
+.oed-col-g--d-flex-fd-col-g-2
+{
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* OfficeEmployeeDrawer.tsx */
+.stat-number--fs-lg
+{
+  font-size: var(--text-lg);
+}
+
+/* EmployeesPage.tsx */
+.emppage-block--pos-rel-h-full-ov-auto
+{
+  position: relative;
+  height: 100%;
+  overflow: auto;
+}
+
+/* EmployeesPage.tsx */
+.emppage-block-p--pos-rel-p-space-5-maw-content-max-width-m-0-auto
+{
+  position: relative;
+  padding: var(--space-5);
+  max-width: var(--content-max-width);
+  margin: 0 auto;
+}
+
+/* EmployeesPage.tsx */
+.emppage-block-pos--pos-abs-inset-0-w-full-h-full-pe-none-op-0d5
+{
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0.5;
+}
+
+/* VirtualOffice.tsx */
+.office-text-c--c-muted-fs-sm
+{
+  color: var(--text-tertiary);
+  font-size: var(--text-sm);
+}
+
+/* VirtualOffice.tsx */
+.skeleton--w-full-h-full
+{
+  width: 100%;
+  height: 100%;
+}

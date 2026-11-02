@@ -20,6 +20,7 @@ from app.api.deps import UserContext, get_current_user
 from app.kg.queries import get_graph_for_visualization, get_node_detail
 from app.permissions.retrieval_filter import compute_permitted_doc_ids
 from app.permissions.row_adapter import to_checkable_doc
+from app.permissions.user_dict import user_dict_for_permissions
 
 router = APIRouter(prefix="/api/graph", tags=["graph"])
 
@@ -33,11 +34,7 @@ def _get_user_permitted_doc_ids(user: UserContext) -> set[str]:
         to_checkable_doc(d, context="api/graph.py:docs_for_perm")
         for d in all_docs
     ]
-    user_dict = {
-        "id": user.id,
-        "roles": list(user.roles),
-        "team_id": user.team_id,
-    }
+    user_dict = user_dict_for_permissions(user)
     return set(compute_permitted_doc_ids(docs_for_perm, user_dict))
 
 
@@ -61,7 +58,10 @@ def get_graph(user: UserContext = Depends(get_current_user)):
     返回:
         {"nodes": [{"id", "name", "label"}],
          "edges": [{"source", "target", "type"}],
-         "stats": {"node_count", "edge_count"}}
+         "stats": {"node_count", "edge_count", "total_node_count", "truncated"}}
+
+    ⚠ node_count 是**实际加载**的节点数, total_node_count 才是可见节点的
+      真实总数 —— 界面不能用前者标"全量"(G-19)。
     """
     try:
         permitted = _get_user_permitted_doc_ids(user)

@@ -1,0 +1,46 @@
+/* ============================================================
+ * styles/views/app.css —— 应用外壳
+ *
+ * 由 scripts/dev/codemod_inline_styles.mjs 从内联样式迁移而来（2026-10-29 · T18）。
+ * 纪律：只放类与结构，色值/间距一律 var(--token)；算不出来的动态值留内联。
+ * 相同声明已合并成一条规则（选择器列表）⇒ 改一处生效。
+ * ============================================================ */
+
+/* App.tsx */
+.app-block--d-flex-jc-center-pt-120
+{
+  display: flex;
+  justify-content: center;
+  padding-top: 120px;
+}
+
+/* App.tsx */
+.skeleton--w-160-h-16-br-4
+{
+  width: 160px;
+  height: 16px;
+  border-radius: 4px;
+}
+
+/* App.tsx */
+.app-block-ai--d-flex-ai-center-jc-center-h-full
+{
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+}
+
+/* App.tsx */
+.app-text--c-secondary
+{
+  color: var(--text-secondary);
+}
+
+/* App.tsx */
+.app-box--c-brand-text-ml-4-cur-pointer
+{
+  color: var(--brand-text);
+  margin-left: 4px;
+  cursor: pointer;
+}

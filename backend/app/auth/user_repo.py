@@ -208,6 +208,54 @@ def get_user_roles(user_id: str) -> list[str]:
     return [r[0] for r in rows]
 
 
+def get_role_labels(role_refs: list[str]) -> dict[str, str]:
+    """角色引用 → 显示名 (2026-10-30 批次 8-O)。
+
+    ⭐ **为什么需要它**: 一个用户的角色在 ``roles`` 数组里是**两种形态混在一起**的 ——
+      系统角色被翻译成短名 (``admin`` / ``editor`` / ``viewer``),
+      自定义角色原样保留 role id (形如 ``role_<hex12>``)。
+      前端若直接把数组渲染成徽标, 自定义角色就会显示成一串**内部标识**
+      —— 与 8-N 修掉的「审批发起人显示裸 id」同族缺陷。
+
+    ⚠️ **键与前端拿到的 roles 数组逐字一致**: 系统角色用短名, 自定义角色用 id。
+      前端可以拿同一个字符串去 roles 与 role_labels 里各查一次。
+
+    ⚠️ ``roles`` 表的 DDL 与种子在 ``app/api/admin.py::_ensure_tables()`` 里
+      (历史上分家了), 所以这里的查询必须扛得住"表还不存在" ——
+      查不到就**回落到引用本身**(难看但为真), 绝不给一个编出来的名字。
+    """
+    refs = [r for r in (role_refs or []) if r]
+    if not refs:
+        return {}
+    # 兜底: 认不出来就不改写(同 8-N「解析不出来不进映射」的规矩)
+    out: dict[str, str] = {r: r for r in refs}
+    try:
+        conn = sqlite3.connect(config.settings.SQLITE_PATH)
+    except sqlite3.Error:
+        return out
+    try:
+        # ⭐ id 与 name 都查: 系统角色的引用是**短名**(在 name 列),
+        #   自定义角色的引用是**id**(在 id 列) —— 只查一列会漏掉一半。
+        placeholders = ",".join("?" * len(refs))
+        rows = conn.execute(
+            f"SELECT id, name FROM roles WHERE id IN ({placeholders}) "
+            f"OR name IN ({placeholders})",
+            refs + refs,
+        ).fetchall()
+    except sqlite3.Error:
+        return out
+    finally:
+        conn.close()
+    by_key: dict[str, str] = {}
+    for rid, name in rows:
+        by_key[rid] = name
+        by_key[name] = name
+    for ref in refs:
+        if ref in by_key:
+            out[ref] = by_key[ref]
+    return out
+
+
 def update_password_hash(user_id: str, new_hash: str) -> None:
     """更新用户密码哈希 + must_change_password=0."""
     _ensure_users_table()
@@ -221,3 +269,52 @@ def update_password_hash(user_id: str, new_hash: str) -> None:
         conn.commit()
     finally:
         conn.close()
+
+
+def resolve_user_display_names(refs: list[str]) -> dict[str, str]:
+    """一批用户引用 → {引用: 用户名}。
+
+    ⚠⭐ 引用有**两套口径**, 解析必须两种都试:
+      存量数据存 username(如 'admin'), 新数据存 user_id(如 'user_admin_seed')
+      —— 这不是猜测, app/tasks/approval.py::self_approval_denied 的注释
+      记录了这个历史(2026-10-27 浏览器走查实测: 库里两种都落过)。
+      只认其中一种 ⇒ 另一半永远显示成裸 id, 而那正是本模块要消灭的东西。
+
+    ⚠ 认不出来的引用**不进映射**(不是占位符、不是空串):
+      调用方据此回落到原始值, 而不是显示一个编出来的名字。
+      "猜一个名字"比"显示原始值"更糟 —— 后者至少是真的。
+
+    ⚠ 参数上限: SQLite 单条 SQL 的占位符上限是 999 ⇒ 按批查
+      (每批 400 个引用 = 800 个占位符, 留出余量)。
+    """
+    wanted = list(dict.fromkeys(r for r in refs if r))
+    if not wanted:
+        return {}
+    _ensure_users_table()
+    conn = sqlite3.connect(config.settings.SQLITE_PATH)
+    try:
+        by_id: dict[str, str] = {}
+        by_name: dict[str, str] = {}
+        for start in range(0, len(wanted), 400):
+            batch = wanted[start : start + 400]
+            ph = ",".join("?" * len(batch))
+            rows = conn.execute(
+                f"SELECT id, username FROM users "  # noqa: S608 - 占位符数量由代码生成
+                f"WHERE id IN ({ph}) OR username IN ({ph})",
+                (*batch, *batch),
+            ).fetchall()
+            for uid, uname in rows:
+                by_id[uid] = uname
+                by_name[uname] = uname
+    finally:
+        conn.close()
+
+    out: dict[str, str] = {}
+    for ref in wanted:
+        # id 口径优先: id 是系统生成的(user_<...>), 与人写的 username
+        # 撞车的概率可忽略; 真撞上了以 id 为准 —— 它是"这条引用明确指向
+        # 的这个人", 而 username 只是别名。
+        name = by_id.get(ref) or by_name.get(ref)
+        if name:
+            out[ref] = name
+    return out

@@ -1,0 +1,41 @@
+{
+  // ⭐⭐⭐ 8-J: 用例目录的**类型检查**（2026-10-30 批次 8-J）
+  //
+  // 背景: 根 `tsconfig.json` 的 include 只有 ["src"]
+  //   ⇒ `e2e/`（30 个 .ts）与 `tests/`（67 个 .ts/.tsx）**从无类型检查**
+  //   ⇒ 用例里把 `page.getByRole` 写成不存在的重载、把 `expect(x).toBe(true)`
+  //   写成不存在的 matcher、把后端返回的字段名拼错 —— **没有任何东西会报错**
+  //   ⇒ 用例"看起来写对了"但**钉不住任何东西**（或直接被静默跳过）。
+  //
+  //   ⭐ 这与"运行时才发现"的区别: vitest / playwright 跑起来时**语法错误会红**，
+  //   但**类型错误不会**（esbuild 只做转译，不做类型检查）
+  //   ⇒ 一条断言如果传错了参数类型，它可能**静默通过**或**静默不生效**。
+  //
+  // 本文件负责把这两个目录（+ 三个构建/测试配置）纳入类型检查。
+  // ⚠️ 根 tsconfig 的 include **不能**直接改成 ["src", "e2e", "tests"] ——
+  //   `npm run build` 走的是 `tsc && vite build`（用根 tsconfig）
+  //   ⇒ 那样会让**构建**依赖测试代码的类型正确 ⇒ 构建不该被用例拖住。
+  //   ⇒ 拆成两个 tsconfig: 根 = 产品代码; 本文件 = 用例与测试基建。
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    // ⚠️ 必须显式列 `types`: 一旦不列, TS 会自动引入 node_modules/@types 下
+    //   **所有**包 ⇒ 慢且容易撞到无关包的全局声明。
+    //   · "node"     ⇒ e2e/globalSetup.ts 用 node:child_process / node:fs / node:path
+    //   · "vitest/globals" ⇒ vitest.config.ts 里 `globals: true`
+    //     ⇒ 测试文件里 describe/it/expect 是**全局**的（不少文件不 import 它们）
+    "types": ["node", "vitest/globals"],
+    // ⭐ `allowJs`: tests/tokensGenSync.test.ts 直接 import 了
+    //   `scripts/gen-tokens.mjs` 的解析函数 —— 没有它, TS 报
+    //   TS7016「找不到该模块的声明文件」。
+    //   ⚠️ `checkJs` 保持 false: .mjs 只作为**依赖**被推断类型, 不做它自己的检查
+    //   （它是构建脚本, 由 node 直接跑, 不在类型检查的责任范围内）。
+    "allowJs": true
+  },
+  "include": [
+    "e2e",
+    "tests",
+    "playwright.config.ts",
+    "vitest.config.ts",
+    "vite.config.ts"
+  ]
+}

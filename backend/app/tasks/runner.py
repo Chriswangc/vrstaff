@@ -70,10 +70,10 @@ def _short_roles(user_id: str) -> list[str]:
     if not user_id:
         return []
     try:
-        from app.api.deps import _ROLE_ID_TO_SHORT
         from app.auth.user_repo import get_user_roles
+        from app.rbac import SYSTEM_ROLE_ID_TO_NAME
 
-        return [_ROLE_ID_TO_SHORT.get(r, r) for r in get_user_roles(user_id)]
+        return [SYSTEM_ROLE_ID_TO_NAME.get(r, r) for r in get_user_roles(user_id)]
     except Exception as exc:  # noqa: BLE001 - 角色查询失败按"无角色"降级
         logger.warning("[runner] 查询用户角色失败 user_id=%s: %s", user_id, exc)
         return []
@@ -97,7 +97,20 @@ def _permitted_for_user(user_id: str, roles: list[str], team_id: str) -> list[st
             to_checkable_doc(d, context="tasks/runner.py:permitted_doc_ids")
             for d in list_documents()
         ]
-        return compute_permitted_doc_ids(docs, {"id": user_id, "roles": roles, "team_id": team_id})
+        # ⭐ 权限在这里解析**一次**再传下去 —— compute_permitted_doc_ids 内部
+        #   是逐文档循环, 若让它每次自己解析就是 N 次 DB 查询。
+        #   自定义角色的权限来自 role_permissions 表, 无人值守场景同样认。
+        from app.rbac import resolve_user_permissions
+
+        return compute_permitted_doc_ids(
+            docs,
+            {
+                "id": user_id,
+                "roles": roles,
+                "team_id": team_id,
+                "permissions": resolve_user_permissions(roles),
+            },
+        )
     except Exception as exc:  # noqa: BLE001
         logger.error(
             "[runner] 计算 permitted_doc_ids 失败, 降级为仅公开文档: %s: %s",
@@ -128,7 +141,7 @@ def _pending_actions(task_id: str) -> list[dict]:
         if (a.get("status") or "") != "PENDING_APPROVAL":
             continue
         ap = repo.find_pending_approval_by_action(a["id"])
-        if ap is not None and (ap.get("status") or "") == "pending":
+        if ap is not None and (ap.get("status") or "") == repo.APPROVAL_PENDING:
             out.append(a)
     return out
 
@@ -191,12 +204,43 @@ def finalize_task(task_id: str, *, answer: str = "", actor: str = "system") -> d
     return {"task_id": task_id, "status": to_status, "verdict": reason}
 
 
+#: ⭐⭐⭐ 8-X: 正在执行中的任务 id (**进程内**)。
+#:
+#:   `execute_task` 的 EXECUTING 重入是给「进程重启后恢复」留的口子 ——
+#:   但**并发**的第二次运行也会命中同一条路径 ⇒ 两次 graph.ainvoke 写同一个
+#:   thread_id 的 checkpoint、两次 LLM 调用、两次 set_result 覆盖同一份答案。
+#:   动作级副作用不会重复(幂等键兜住了), 但图执行与 checkpoint 是真并发。
+#:
+#:   ⇒ 这里加一道护栏: 同一 task_id 已在跑 ⇒ 直接返回 skipped="任务正在运行中",
+#:     **不进图**。检查与登记之间没有 await ⇒ 在事件循环里是原子的。
+#:   ⚠️ **进程内** ⇒ 多进程部署还需要 DB 级租约(本批不做, 如实登记)。
+_INFLIGHT_TASKS: set[str] = set()
+
+
 async def execute_task(task_id: str, *, actor: str = "system") -> dict:
     """驱动一个任务沿状态机走到终态或 WAITING_APPROVAL。
 
     状态入口: PENDING(完整推进) / EXECUTING(重入, 如进程重启后恢复)。
     其余状态一律跳过 —— 尤其终态与 WAITING_APPROVAL(后者要等审批)。
+
+    ⭐⭐⭐ 8-X: 同一任务**并发**跑第二次 ⇒ skipped="任务正在运行中"(不进图)。
     """
+    if task_id in _INFLIGHT_TASKS:
+        task = repo.get_task(task_id)
+        return {
+            "task_id": task_id,
+            "status": (task or {}).get("status") or "",
+            "skipped": "任务正在运行中",
+        }
+    _INFLIGHT_TASKS.add(task_id)
+    try:
+        return await _execute_task_inner(task_id, actor=actor)
+    finally:
+        _INFLIGHT_TASKS.discard(task_id)
+
+
+async def _execute_task_inner(task_id: str, *, actor: str = "system") -> dict:
+    """execute_task 的本体。并发护栏在 execute_task 里(它得包住整个执行)。"""
     task = repo.get_task(task_id)
     if task is None:
         raise LookupError(f"任务不存在: {task_id}")
@@ -340,8 +384,22 @@ async def run_due_tasks(*, limit: int = MAX_DRAIN_PER_ROUND) -> dict:
     事件/定时触发面的"无人值守完成"就落在这一条上: webhook 入队, 巡检
     (调度器或手动端点)取走并跑完; 审批等待的任务在审批通过后由
     actions/resume.py 收尾。
+
+    ⭐ Super-agent 批次 2: 看门狗扫描在 scan_due **之前**跑 —— 先把卡死
+      的 EXECUTING 清理成 FAILED(并按需建重试子任务标记到期), scan_due
+      才能把新到期任务(含刚建的重试子任务)收进队列。
+    ⭐ Super-agent 批次 3: Trigger 收件箱的 LLM 二筛也在这轮做 —— 采纳的
+      收件经 queue.enqueue(dedup_key=hook:{source}:{event_id}) 入队,
+      同一轮 drain 就能被认领执行。
     """
+    from app.tasks import trigger_inbox
+    from app.tasks import watchdog as task_watchdog
+
     expired = sweep_expired_approvals()
+    # 看门狗: 开关关闭时零行为(内部自己判), 与未上线逐字一致
+    watchdog_result = task_watchdog.sweep_stalled_tasks()
+    # Trigger 第二级过滤(LLM 二筛): 开关关闭时零行为
+    trigger_screen = trigger_inbox.screen_pending_with_llm()
     enqueued = task_queue.scan_due()
     executed: list[dict] = []
     for _ in range(max(1, limit)):
@@ -355,7 +413,13 @@ async def run_due_tasks(*, limit: int = MAX_DRAIN_PER_ROUND) -> dict:
             logger.exception("[runner] 巡检执行任务 %s 崩溃", tid)
             task_queue.release(tid, outcome="crashed")
             executed.append({"task_id": tid, "error": str(exc)})
-    return {"enqueued": enqueued, "executed": executed, "expired_approvals": len(expired)}
+    return {
+        "enqueued": enqueued,
+        "executed": executed,
+        "expired_approvals": len(expired),
+        "watchdog": watchdog_result,
+        "trigger_screen": trigger_screen,
+    }
 
 
 if __name__ == "__main__":  # pragma: no cover - 手工自检

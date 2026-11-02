@@ -21,6 +21,7 @@
 
 import { test, expect, type Page } from '@playwright/test'
 import { AUTH_STATE_PATH } from './authState'
+import { gotoView } from './nav'
 
 test.use({ storageState: AUTH_STATE_PATH })
 
@@ -60,16 +61,28 @@ async function fetchStats(page: Page): Promise<DashboardStats> {
 /** 进概览视图。 */
 async function openDashboard(page: Page): Promise<void> {
   await page.goto('/')
-  await page.getByTestId('nav-dashboard').click()
+  await gotoView(page, 'dashboard')
 }
 
 /** 取一张 KPI 卡的数字（取卡片文本里的第一个数字）。 */
 async function kpiNumber(page: Page, title: string): Promise<number> {
   const card = page.locator('.ant-statistic').filter({ hasText: title })
-  const text = await card.innerText()
-  const m = text.match(/\d+/)
-  if (!m) throw new Error(`KPI「${title}」里没有数字, 卡片文本: ${JSON.stringify(text)}`)
-  return Number(m[0])
+  await expect(card, `KPI「${title}」没渲染出来`).toBeVisible({ timeout: 30_000 })
+  // ⭐⭐ 8-W: KPI 上的数是**异步到位**的 (大盘接口回来之后才写进去) ——
+  //   读一次就判会拿到占位值 ⇒ 假红。⇒ 用会重试的 poll。
+  let value = -1
+  await expect
+    .poll(
+      async () => {
+        const text = await card.innerText()
+        const m = text.match(/\d+/)
+        value = m ? Number(m[0]) : -1
+        return value
+      },
+      { timeout: 30_000, message: `KPI「${title}」里一直没有数字` },
+    )
+    .toBeGreaterThanOrEqual(0)
+  return value
 }
 
 test.describe('概览大盘（浏览器级）', () => {

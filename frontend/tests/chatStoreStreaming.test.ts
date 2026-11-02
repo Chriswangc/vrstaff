@@ -70,9 +70,10 @@ describe('chat store · replace 必须先丢缓冲', () => {
       chatSrc.indexOf("case 'replace'"),
       chatSrc.indexOf("case 'sources'"),
     )
-    // 顺序: reset 必须在 replaceLastMessage 之前
+    // 顺序: reset 必须在 replaceMessageOf 之前
+    // ⚠️ 8-V: 锚点同步更新 (落点从"当前选中会话"改成"这一轮所属的会话"), 意图不变。
     const resetAt = replaceBlock.indexOf('activeBuffer.reset()')
-    const replaceAt = replaceBlock.indexOf('replaceLastMessage')
+    const replaceAt = replaceBlock.indexOf('replaceMessageOf')
     expect(resetAt).toBeGreaterThanOrEqual(0)
     expect(replaceAt).toBeGreaterThanOrEqual(0)
     expect(resetAt).toBeLessThan(replaceAt)
@@ -81,12 +82,21 @@ describe('chat store · replace 必须先丢缓冲', () => {
   it('⭐ error 之前也调用 reset (报错行前面不该冒出半截回答)', () => {
     const block = chatSrc.slice(chatSrc.indexOf("case 'error':"))
     const resetAt = block.indexOf('activeBuffer.reset()')
-    // ⚠️ 锚点必须是**真正写气泡的那一行**(appendToLastMessage),
+    // ⚠️ 锚点必须是**真正写气泡的那一行**(appendToMessageOf),
     //   不能用 '[错误]' —— 注释里也出现过这个字, 会匹配到注释行而误判顺序
-    const appendAt = block.indexOf('appendToLastMessage(`\\n\\n[错误]')
+    // ⭐⭐⭐ 8-V: 锚点从 appendToLastMessage 更新为 appendToMessageOf ——
+    //   8-V 把"写气泡"的落点从"当前选中会话"改成了"**这一轮所属的会话**"
+    //   (D1: 切会话不终止流 ⇒ A 的回答写进 B)。
+    //   ⇒ 这里同步更新锚点, 但**守卫的意图一字未改**(仍是"reset 必须先于写气泡")。
+    //   ⚠️ 顺带补一条肯定式断言: 写气泡**必须**用按会话 id 的那个写法 ——
+    //     只钉"顺序"的守卫会在有人把落点改回 appendToLastMessage 时**仍然绿**
+    //     (顺序对, 落点错) ⇒ 那就是一条守不住 D1 的守卫。
+    const appendAt = block.indexOf('appendToMessageOf(')
     expect(resetAt).toBeGreaterThanOrEqual(0)
     expect(appendAt).toBeGreaterThanOrEqual(0)
     expect(resetAt).toBeLessThan(appendAt)
+    // ⭐ 8-V: 写气泡**不许**再用"当前选中会话"那个写法 (D1 的病根)。
+    expect(block).not.toContain('appendToLastMessage(')
   })
 
   it('interrupt 先冲刷缓冲再上屏追问 (否则追问会插在半截回答中间)', () => {
@@ -95,7 +105,8 @@ describe('chat store · replace 必须先丢缓冲', () => {
       chatSrc.indexOf("case 'done'"),
     )
     const abortAt = block.indexOf('activeBuffer.abort')
-    const questionAt = block.indexOf('appendToLastMessage(data.question')
+    // ⚠️ 8-V: 锚点同步更新为 appendToMessageOf (落点按会话 id), 意图不变。
+    const questionAt = block.indexOf('appendToMessageOf(writeTarget(), data.questio')
     expect(abortAt).toBeGreaterThanOrEqual(0)
     expect(abortAt).toBeLessThan(questionAt)
   })
@@ -132,7 +143,8 @@ describe('chat store · 收尾与停止', () => {
     )
     const bufAt = catchBlock.indexOf('const buf = activeBuffer')
     // 同样不能用 '[错误]' 作锚点 —— 注释里也有, 会匹配到注释行
-    const appendErrAt = catchBlock.indexOf('appendToLastMessage(`\\n\\n[错误]')
+    // ⚠️ 8-V: 锚点同步更新为 appendToMessageOf (落点按会话 id), 意图不变。
+    const appendErrAt = catchBlock.indexOf('appendToMessageOf(convId,')
     expect(bufAt).toBeGreaterThanOrEqual(0)
     expect(appendErrAt).toBeGreaterThanOrEqual(0)
     expect(bufAt).toBeLessThan(appendErrAt)

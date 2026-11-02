@@ -200,14 +200,19 @@ function linkModels(): string | null {
  *   万一摘不掉, **宁可留下临时目录**, 也不能冒删除真实模型的风险。
  */
 function removeModelsLink(): boolean {
-  if (!modelsLink) return true
+  // ⚠️ 8-J 类型检查: 必须先**收进局部常量**再用 ——
+  //   `modelsLink` 是模块级 let, TS 在 try/catch 之间不保留它的收窄
+  //   ⇒ 直接传给 rmdirSync 会拿到 `string | null`。
+  //   语义完全不变(同一个链接, 先摘 unlink 再摘 rmdir)。
+  const link = modelsLink
+  if (!link) return true
   try {
-    unlinkSync(modelsLink)
+    unlinkSync(link)
     modelsLink = null
     return true
   } catch {
     try {
-      rmdirSync(modelsLink)
+      rmdirSync(link)
       modelsLink = null
       return true
     } catch {
@@ -465,12 +470,20 @@ export default async function globalSetup(): Promise<void> {
   fakeProc.stderr?.on('data', (d) => (fakeLog += String(d)))
 
   let fakeUrl = ''
+  let diagTrigger = ''
   for (let i = 0; i < 60 && !fakeUrl; i++) {
     await sleep(500)
     if (existsSync(fakePortFile)) {
       try {
-        fakeUrl = (JSON.parse(readFileSync(fakePortFile, 'utf-8')) as { base_url: string })
-          .base_url
+        const info = JSON.parse(readFileSync(fakePortFile, 'utf-8')) as {
+          base_url: string
+          diag_trigger?: string
+        }
+        fakeUrl = info.base_url
+        // ⭐ 排障触发口令**从假 LLM 侧取**, 不在用例里复制一份 ——
+        //   它是假 LLM 条件剧本的匹配键, 两边各写一份 = 第二真相源,
+        //   改一边就静默失配(症状: 追问永远不出现, 极像产品缺陷)。
+        diagTrigger = info.diag_trigger ?? ''
       } catch {
         // 文件还在写, 下一轮再读
       }
@@ -482,6 +495,15 @@ export default async function globalSetup(): Promise<void> {
   if (!fakeUrl) {
     throw new Error(`假 LLM 桥接 30s 内未报告端口\n${fakeLog}`)
   }
+  if (!diagTrigger) {
+    throw new Error(
+      '假 LLM 桥接没有交出排障触发口令(diag_trigger) —— ' +
+        'HITL 诊断门那条用例会永远进不去排查分支。\n' +
+        '检查 backend/scripts/dev/fake_llm_server.py::DIAG_TRIGGER_TOKEN 与 ' +
+        'frontend/e2e/fake_llm_bridge.py 的端口文件契约。',
+    )
+  }
+  process.env.E2E_DIAG_TRIGGER = diagTrigger
 
   // ── 2) 真实后端 ────────────────────────────────────────────────────
   // ⚠️ 先确认端口可用: 上一轮跑崩留下的僵尸后端可能还占着它, 而它是杀不掉的
@@ -636,6 +658,31 @@ export default async function globalSetup(): Promise<void> {
           '        典型成因: 安全软件拦截 / 磁盘 I/O 异常 / 模型文件损坏。',
           '        验证方法: 见 backend/scripts/dev/probe_model_load_stages.py。',
         ].join('\n'),
+  )
+
+  // ⭐⭐ 导入流水线**能否到达终态** —— 与"检索能不能用"是两件事 (2026-10-29 加)。
+  //
+  //   为什么不能拿 E2E_RETRIEVAL_AVAILABLE 当同一个开关:
+  //     文档用例要的其实不是"向量召回能用", 而是"导入能走到终态
+  //     (ok / partial / error), 而不是永远卡在 processing"。
+  //     而这两种环境下的**真实行为不同**:
+  //       · 模型已挂载 + 权重可读  → 导入成功 (ok)         [终态 ✓]
+  //       · 模型**没**挂载(内存门槛拦下) → 嵌入模型目录不存在 →
+  //         流水线**快速失败** → status=error(带明确 error_msg) [终态 ✓]
+  //       · 模型已挂载 + 权重读不动 → 加载卡住 → 永远 processing  [终态 ✗]
+  //     ⇒ 只有第三种才需要 skip。
+  //
+  //   ⭐ 修掉的真实代价 (浏览器级回归实测):
+  //     旧写法让"上传 / 状态 / **收尾**"三条用例整组 skip ——
+  //     其中**收尾**那条是唯一负责删掉探针文档的用例, 它一 skip,
+  //     探针文档就永远留在**共享的** Milvus/Neo4j 里(不是隔离目录, 删不掉)。
+  const importReachesTerminal = retrievalOk || !modelsLink
+  process.env.E2E_IMPORT_REACHES_TERMINAL = importReachesTerminal ? '1' : '0'
+  console.log(
+    importReachesTerminal
+      ? `[pw-e2e] 导入流水线可达终态 (检索可用=${retrievalOk} / 模型未挂载=${!modelsLink})` +
+        ' —— 文档上传与收尾用例会跑'
+      : '[pw-e2e] ⚠️ 模型已挂载但权重读不动 → 导入会卡在"导入中", 文档用例将 skip',
   )
 
   // ⭐ 不等 vite: **webServer 早于 globalSetup 启动**(2026-10-19 实测:

@@ -21,6 +21,9 @@ import { useCallback, useEffect, useState } from 'react'
 import { Card, Col, Empty, Row, Skeleton, Table, Tooltip } from 'antd'
 import { InfoCircleOutlined } from '@ant-design/icons'
 import SemanticTag from './SemanticTag'
+// ⭐ 批次 8-T: 「取不到」与「零」是两件事 —— 判定收在共享层 (规则只写一处)。
+import { fetchPhase } from './fetchState'
+import FetchNotice from './FetchNotice'
 import {
   getLlmCostBreakdown,
   getTracesSummary,
@@ -125,6 +128,14 @@ export default function LlmCostPanel() {
   const hasEstimate = summary.llm_calls_estimated > 0
   const priced = summary.cost?.priced ?? false
   const totalTokens = (summary.tokens_in || 0) + (summary.tokens_out || 0)
+  // ⭐⭐ 批次 8-T: 账本读不出来时后端返回全 0 ——
+  //   「0 次调用 / ¥0.00」与「读不出来」在数据上完全一样, 而这个面板的
+  //   **全部用途**就是控成本 ⇒ 故障期的"我们没花钱"假象是最贵的那个。
+  //   ⇒ 降级时所有数字显示 "—", 并把"暂无 LLM 调用记录"换成降级说明。
+  const costPhase = fetchPhase({
+    degraded: summary.degraded === true || breakdown.degraded === true,
+  })
+  const costDegraded = costPhase === 'degraded'
 
   const columns = [
     {
@@ -132,7 +143,7 @@ export default function LlmCostPanel() {
       dataIndex: 'name',
       key: 'name',
       render: (name: string) => (
-        <span style={{ color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>
+        <span className="cost-text cost-text--c-primary-ff-font-mono">
           {name}
         </span>
       ),
@@ -143,7 +154,7 @@ export default function LlmCostPanel() {
       key: 'calls',
       align: 'right' as const,
       render: (calls: number, row: LlmCostRow) => (
-        <span style={{ color: 'var(--text-primary)' }}>
+        <span className="cost-text-v cost-text-v--c-primary">
           {calls}
           {row.calls_estimated > 0 ? (
             <Tooltip title="其中含本地估算的 token 用量">
@@ -160,7 +171,7 @@ export default function LlmCostPanel() {
       key: 'tokens',
       align: 'right' as const,
       render: (_: unknown, row: LlmCostRow) => (
-        <span style={{ color: 'var(--text-secondary)', fontVariantNumeric: 'tabular-nums' }}>
+        <span className="cost-text-c cost-text-c--c-secondary-font-variant-numeric-tabular-nums">
           {formatTokens(row.tokens_in)} / {formatTokens(row.tokens_out)}
         </span>
       ),
@@ -171,7 +182,7 @@ export default function LlmCostPanel() {
       key: 'duration_ms',
       align: 'right' as const,
       render: (ms: number) => (
-        <span style={{ color: 'var(--text-secondary)', fontVariantNumeric: 'tabular-nums' }}>
+        <span className="cost-text-c cost-text-c--c-secondary-font-variant-numeric-tabular-nums">
           {formatDuration(ms)}
         </span>
       ),
@@ -182,7 +193,7 @@ export default function LlmCostPanel() {
       key: 'estimated_cost',
       align: 'right' as const,
       render: (cost: number) => (
-        <span style={{ color: 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>
+        <span className="cost-text-font-variant-numeric cost-text-font-variant-numeric--c-primary-font-variant-numeric-tabular-nums">
           {formatCost(cost, summary.cost?.currency ?? 'CNY', priced)}
         </span>
       ),
@@ -203,7 +214,10 @@ export default function LlmCostPanel() {
       }
       extra={
         <span style={styles.cardExtra}>
-          近 30 天 · {summary.runs} 次运行 · {breakdown.days} 天窗口
+          {/* ⭐ 窗口读后端 (2026-10-30 批次 8-L): trace 保留期默认 7 天,
+              写死「近 30 天」是不实的。summary 与 breakdown 用**同一个**
+              window_days ⇒ 同屏两个 N 不会打架。 */}
+          近 {summary.window_days} 天 · {costDegraded ? '—' : summary.runs} 次运行
         </span>
       }
     >
@@ -211,7 +225,7 @@ export default function LlmCostPanel() {
         <Col xs={12} sm={6}>
           <div style={styles.metricLabel}>LLM 调用</div>
           <div style={styles.metricValue}>
-            {summary.llm_calls}
+            {costDegraded ? '—' : summary.llm_calls}
             {hasEstimate ? (
               <SemanticTag tone="var(--warning)" style={{ marginLeft: 8 }}>
                 含估算
@@ -221,25 +235,31 @@ export default function LlmCostPanel() {
         </Col>
         <Col xs={12} sm={6}>
           <div style={styles.metricLabel}>token 用量</div>
-          <div style={styles.metricValue}>{formatTokens(totalTokens)}</div>
+          <div style={styles.metricValue}>{costDegraded ? '—' : formatTokens(totalTokens)}</div>
         </Col>
         <Col xs={12} sm={6}>
           <div style={styles.metricLabel}>平均 LLM 耗时</div>
-          <div style={styles.metricValue}>{formatDuration(summary.avg_llm_ms)}</div>
+          <div style={styles.metricValue}>
+            {costDegraded ? '—' : formatDuration(summary.avg_llm_ms)}
+          </div>
         </Col>
         <Col xs={12} sm={6}>
           <div style={styles.metricLabel}>估算成本</div>
           <div style={styles.metricValue}>
-            {formatCost(
-              summary.cost?.estimated_total ?? 0,
-              summary.cost?.currency ?? 'CNY',
-              priced,
-            )}
+            {costDegraded
+              ? '—'
+              : formatCost(
+                summary.cost?.estimated_total ?? 0,
+                summary.cost?.currency ?? 'CNY',
+                priced,
+              )}
           </div>
         </Col>
       </Row>
 
-      {breakdown.rows.length === 0 ? (
+      {costDegraded ? (
+        <FetchNotice phase="degraded" compact />
+      ) : breakdown.rows.length === 0 ? (
         <Empty description="暂无 LLM 调用记录" image={Empty.PRESENTED_IMAGE_SIMPLE} />
       ) : (
         <Table
@@ -247,6 +267,8 @@ export default function LlmCostPanel() {
           pagination={false}
           rowKey="name"
           dataSource={breakdown.rows}
+          // ⭐ 批次 8-T: 必须显式接管空态 (外层已判空/判降级, 这里兜底防漏)。
+          locale={{ emptyText: '暂无 LLM 调用记录' }}
           columns={columns}
         />
       )}

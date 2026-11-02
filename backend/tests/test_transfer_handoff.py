@@ -27,11 +27,30 @@ class TestTransferHintIsActionable:
         """
         ⭐ 转交后"不知道该做什么"是本次最核心的体验问题:
         提示必须给出**可执行动作**, 而不是"请联系 IT 服务台"就结束。
+
+        ⚠️⭐ 2026-10-30 批次 8-P 改写了这条断言, 因为旧断言**钉的是旧契约**:
+          旧版断言 `assert "工单" in hint` —— 它要求提示必须提到「工单」入口,
+          而那个入口在界面上**压根不存在**(【拓展】页只有「添加扩展源」)
+          ⇒ 旧断言守的其实是"提示承诺了做不到的事" ⇒ 与 8-P 的主题相反。
+
+        ⇒ 改法(不把产品改回去): 判据从"提到**某个**入口"换成
+          "每一步都**真的可执行**" —— ① 热线(能打) ② 响应时限(后端承诺过)
+          ③ **不得**出现界面上不存在的入口。
+        ⇒ 并且**引用新的真相源**(profile 的 hotline / sla_text), 不写死新字符串。
         """
+        from app.domain.profiles.it_support import TRANSFER_SPEC
+
         hint = build_transfer_hint("knowledge")
-        assert "6000" in hint, "应给出热线"
-        assert "工单" in hint, "应给出工单入口"
-        assert "响应" in hint or "联系" in hint, "应说明响应时限"
+        assert TRANSFER_SPEC.hotline in hint, "应给出热线(可直接拨打 ⇒ 可执行)"
+        assert TRANSFER_SPEC.sla_text in hint, "应说明响应时限(后端承诺过 ⇒ 为真)"
+        # ⭐ 8-P 新增: 不得承诺界面上不存在的入口
+        assert "新建工单" not in hint, (
+            "转交提示承诺了「新建工单」, 而界面上没有那个入口 ⇒ "
+            "用户照着做会扑空(承诺链是断的)"
+        )
+        assert "拓展" not in hint, (
+            "转交提示提到了【拓展】页, 而那一页没有新建工单入口 ⇒ 承诺链是断的"
+        )
 
     def test_routes_to_target_group_by_intent(self):
         """

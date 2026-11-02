@@ -119,7 +119,7 @@ def resume_after_decision(task_id: str, *, actor: str = "approver") -> dict:
             settled.append({"action_id": row["id"], "status": "REJECTED"})
             continue
         st = approval.get("status")
-        if st == "approved":
+        if st == repo.APPROVAL_APPROVED:
             new_status = _replay(
                 bus_cache,
                 row,
@@ -127,7 +127,7 @@ def resume_after_decision(task_id: str, *, actor: str = "approver") -> dict:
                 approved_by=approval.get("decided_by"),
             )
             resumed.append({"action_id": row["id"], "status": new_status})
-        elif st == "rejected":
+        elif st == repo.APPROVAL_REJECTED:
             repo.finish_action(
                 row["id"],
                 "REJECTED",
@@ -226,7 +226,7 @@ if __name__ == "__main__":  # pragma: no cover - 手工自检
 
             approval_id = repo.find_pending_approval_by_action(out.action_id)["id"]
             decision = repo.decide_approval(approval_id, decided_by="boss", approve=True)
-            if decision["status"] != "approved":
+            if decision["status"] != repo.APPROVAL_APPROVED:
                 problems.append(f"审批没有落 approved: {decision['status']}")
 
             result = resume_after_decision(tid)

@@ -21,10 +21,10 @@
  *   G2 走 canvas, 解析不了 CSS var(), 所以色值经 cssToken() 运行时读一次。
  */
 
-import { CHART_ACCENT, CHART_PALETTE } from './employeesTokens'
+import { useChartTheme } from './employeesTokens'
 import { docStatusTone } from '../theme/semantic'
 import SemanticTag from './SemanticTag'
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useMemo } from 'react'
 import {
   Row,
   Col,
@@ -51,23 +51,21 @@ import { getDashboardStats, type DashboardStats } from '../api/dashboard'
 import LlmCostPanel from './LlmCostPanel'
 import CitationQualityPanel from './CitationQualityPanel'
 import { LABEL_NAMES } from './graphLabels'
+// ⭐ 批次 8-T: 「取不到」与「零」是两件事 —— 判定收在共享层 (规则只写一处)。
+import { fetchPhase } from './fetchState'
+import FetchNotice from './FetchNotice'
 
 /**
- * G2 图表主题 —— 浅色版, 且**分类色板受自家 token 管**。
+ * G2 图表主题 —— 分类色板受自家 token 管。
  *
  * ⚠️ G2 v5 的 theme 接受主题配置对象: type 决定明暗基底, colors 决定
  *   分类色阶。两者都由我们给, 不再吃 G2 内置调色板。
  * ⚠️ background 必须显式给 'transparent' —— G2 默认会铺一层白底,
- *   而图表是坐在**卡片**(也是白)上的, 白叠白看不出边界, 靠卡片描边
- *   与投影交代边界。
- * ⚠️ 放在**模块级**而不是组件体内: 主题对象每次渲染都换新引用,
- *   G2 会当成"配置变了"重画整张图(实测表现为图表闪一下)。
+ *   而图表是坐在卡片上的, 底色叠底色看不出边界, 靠卡片描边交代。
+ * ⭐ 2026-10-26 双主题: 主题对象在组件内按当前 mode memo —— 同一 mode
+ *   内引用稳定 (G2 不会当成"配置变了"重画), mode 变化时产出新引用
+ *   (canvas 读不到 CSS var, 必须整份换新才能跟随主题)。
  */
-const CHART_THEME = {
-  type: 'light' as const,
-  colors: CHART_PALETTE,
-  background: 'transparent',
-}
 
 /**
  * 环形图内圈数字的标注函数 —— 只给**占比够大**的扇区标数字。
@@ -90,6 +88,18 @@ export default function DashboardView() {
   // 浅色单主题: 不再有 isDark 分支, 图表配色走 CHART_THEME + token 色板
   const { message } = AntApp.useApp()
 
+  // ⭐ 双主题 canvas 色板: 订阅 theme store, mode 变化时产出新引用
+  //   (同一 mode 内引用稳定, G2 不重画)。见文件头注释。
+  const { mode: chartMode, palette: chartPalette, accent: chartAccent } = useChartTheme()
+  const CHART_THEME = useMemo(
+    () => ({
+      type: (chartMode === 'dark' ? 'dark' : 'light') as 'dark' | 'light',
+      colors: chartPalette,
+      background: 'transparent',
+    }),
+    [chartMode, chartPalette]
+  )
+
   const fetchData = useCallback(async () => {
     setLoading(true)
     setError(null)
@@ -108,12 +118,10 @@ export default function DashboardView() {
     fetchData()
   }, [fetchData])
 
-  // 听 TopBar 刷新按钮的自定义事件 (App.tsx actions 分发)
-  useEffect(() => {
-    const handler = () => fetchData()
-    window.addEventListener('dashboard:refresh', handler)
-    return () => window.removeEventListener('dashboard:refresh', handler)
-  }, [fetchData])
+  // ⚠️ 这里原来还有一个 `window.addEventListener('dashboard:refresh', ...)` ——
+  //   2026-10-29 双模块 IA 重塑删掉 TopBar 后**没有任何派发方**了,
+  //   监听方却还留着 ⇒ 一个只进不出的通道, 读代码的人会以为"刷新能从外部触发"。
+  //   刷新按钮在本组件内 (onClick={fetchData}) ⇒ 删掉监听即完整。
 
   /**
    * G2 图表主题 —— 见文件上方模块级 CHART_THEME。
@@ -134,6 +142,14 @@ export default function DashboardView() {
     })) ?? []
 
   const faqData = data?.faq_categories ?? []
+
+  // ⭐⭐ 批次 8-T: Neo4j / ChromaDB 取不到时后端返回空与 0 ——
+  //   「图谱是空的」与「图谱取不到」在界面上完全一样。
+  //   ⇒ 走共享判定, 降级时显示「取不到」而不是「暂无图谱数据」。
+  const graphPhase = fetchPhase({ degraded: data?.graph_degraded === true })
+  const faqPhase = fetchPhase({ degraded: data?.faq_degraded === true })
+  const graphDegraded = graphPhase === 'degraded'
+  const faqDegraded = faqPhase === 'degraded'
 
   // 环形图内圈数字的显示门槛 (见 CHART_THEME 上方注释):
   // 占比太小的扇区标数字会互相叠字, 叠字比没数字更糟 —— 干脆不标,
@@ -189,7 +205,9 @@ export default function DashboardView() {
         <div>
           <h2 style={styles.title}>知识库总览</h2>
           <span style={styles.subtitle}>
-            资产数据 + 全员提问热点 · 每 30 天滚动窗口
+            {/* ⭐ 窗口天数读后端 (2026-10-30 批次 8-L) —— 写死"30 天"是第二份
+                真相源, 后端窗口一改界面就在撒谎。 */}
+            资产数据 + 全员提问热点 · 近 {data.window_days} 天滚动窗口
           </span>
         </div>
         <Button
@@ -241,10 +259,10 @@ export default function DashboardView() {
                   图谱节点 · 关系
                 </span>
               }
-              value={data.kpi.node_count}
+              value={graphDegraded ? '—' : data.kpi.node_count}
               suffix={
-                <span style={{ fontSize: 'var(--text-md)', color: 'var(--text-tertiary)', marginLeft: 6 }}>
-                  · {data.kpi.relation_count}
+                <span className="dash-box dash-box--fs-text-md-c-muted-ml-6">
+                  · {graphDegraded ? '—' : data.kpi.relation_count}
                 </span>
               }
               valueStyle={{ fontSize: 'var(--text-stat)', fontWeight: 600, color: 'var(--text-primary)', fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}
@@ -262,8 +280,10 @@ export default function DashboardView() {
               }
               value={data.kpi.conversation_count}
               suffix={
-                <span style={{ fontSize: 'var(--text-md)', color: 'var(--text-tertiary)', marginLeft: 6 }}>
-                  · {data.kpi.question_count}
+                <span className="dash-box dash-box--fs-text-md-c-muted-ml-6">
+                  {/* ⭐ 提问数是**近 window_days 天**的, 会话数是累计的 ——
+                      两者范围不同, 所以必须标出来 (2026-10-30 批次 8-L)。 */}
+                  · {data.kpi.question_count} (近 {data.window_days} 天)
                 </span>
               }
               valueStyle={{ fontSize: 'var(--text-stat)', fontWeight: 600, color: 'var(--text-primary)', fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}
@@ -276,7 +296,7 @@ export default function DashboardView() {
       <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
         <Col xs={24} md={16}>
           <Card
-            title="近 30 天提问趋势"
+            title={`近 ${data.window_days} 天提问趋势`}
             extra={<span style={styles.cardExtra}>每日用户提问量</span>}
           >
             {trendData.length === 0 || trendData.every((d) => d.count === 0) ? (
@@ -292,7 +312,7 @@ export default function DashboardView() {
                 point={{
                   size: 3,
                   shape: 'circle',
-                  style: { fill: CHART_ACCENT.accent, stroke: CHART_ACCENT.accent },
+                  style: { fill: chartAccent.accent, stroke: chartAccent.accent },
                 }}
                 // ⭐ 不用 colorField="count" (2026-10-21 浅色迁移时修):
                 //   把**数值字段**当颜色字段, G2 会为每个不同的 count 建一条
@@ -300,7 +320,7 @@ export default function DashboardView() {
                 //   折线本身还被拆成一段段。实测截图: 折线图左上角压着一条
                 //   灰条 + 一个游离的蓝点 —— 浅色纸面上它不像渐变, 像渲染故障。
                 //   趋势图本来就不需要"按值上色", 单色实线才读得清。
-                style={{ stroke: CHART_ACCENT.accent, lineWidth: 2 }}
+                style={{ stroke: chartAccent.accent, lineWidth: 2 }}
                 axis={{
                   x: { labelFontSize: 11 },
                   y: { labelFontSize: 11 },
@@ -312,8 +332,17 @@ export default function DashboardView() {
         </Col>
         <Col xs={24} md={8}>
           <Card
-            title="提问热点 · Top 10"
-            extra={<span style={styles.cardExtra}>jieba 关键词聚合</span>}
+            title={`近 ${data.window_days} 天提问热点 · Top 10`}
+            extra={
+              <span style={styles.cardExtra}>
+                {/* ⭐ 采样上限 5000 条 (防全表扫描)。被截断时**必须说清楚** ——
+                    否则读者以为"近 N 天所有提问"都被统计了。 */}
+                jieba 关键词聚合
+                {data.hot_truncated
+                  ? ` · 已按最近 ${data.hot_sampled} 条采样（共 ${data.window_question_count} 条）`
+                  : ''}
+              </span>
+            }
           >
             {keywordData.length === 0 ? (
               <Empty description="暂无热点数据" image={Empty.PRESENTED_IMAGE_SIMPLE} />
@@ -352,10 +381,14 @@ export default function DashboardView() {
       <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
         <Col xs={24} md={12}>
           <Card
-            title="高频问题 · Top 5"
+            title={`近 ${data.window_days} 天高频问题 · Top 5`}
             extra={
               <span style={styles.cardExtra}>
-                归一化去重 · {data.hot_questions.reduce((s, x) => s + x.count, 0)} 次提问
+                {/* ⭐ 这里原来写「归一化去重 · N 次提问」, 而那个 N 是
+                    **Top 5 各自次数之和** —— 读起来像"提问总数", 其实只是
+                    前 5 名占用的次数。同屏 KPI 的 question_count 才是总数
+                    (2026-10-30 批次 8-L)。⇒ 改成如实说明"前 5 名占用"。 */}
+                前 5 名占用 {data.hot_questions.reduce((s, x) => s + x.count, 0)} 次提问
               </span>
             }
           >
@@ -367,7 +400,7 @@ export default function DashboardView() {
                 dataSource={data.hot_questions}
                 renderItem={(item, idx) => (
                   <List.Item style={{ padding: '10px 0', borderBottom: '1px solid var(--border-subtle)' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', width: '100%', gap: 12 }}>
+                    <div className="dash-block dash-block--d-flex-ai-center-w-full-g-12">
                       {/* 排名徽标: 前三名加权, 色值统一走语义 token */}
                       <SemanticTag
                         tone={idx === 0 ? 'var(--brand-text)' : idx < 3 ? 'var(--accent-cyan)' : 'var(--text-tertiary)'}
@@ -376,14 +409,7 @@ export default function DashboardView() {
                         {idx + 1}
                       </SemanticTag>
                       <span
-                        style={{
-                          flex: 1,
-                          color: 'var(--text-primary)',
-                          fontSize: 'var(--text-base)',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                        }}
+                        className="dash-row dash-row--fx-1-c-primary-fs-base-ov-hidden-tov-ellipsis-ws-nowrap"
                         title={item.question}
                       >
                         {item.question}
@@ -401,7 +427,11 @@ export default function DashboardView() {
             title="图谱节点分布"
             extra={<span style={styles.cardExtra}>按 label 聚合 · 排除 Document 节点</span>}
           >
-            {graphLabelData.length === 0 ? (
+            {graphDegraded ? (
+              // ⭐⭐ 批次 8-T: Neo4j 不可用时后端返回 0 节点 0 关系 ——
+              //   「图谱是空的」与「图谱取不到」在界面上完全一样。
+              <FetchNotice phase="degraded" compact />
+            ) : graphLabelData.length === 0 ? (
               <Empty description="暂无图谱数据" image={Empty.PRESENTED_IMAGE_SIMPLE} />
             ) : (
               <Pie
@@ -422,7 +452,7 @@ export default function DashboardView() {
                 //   G2 内置 category10(亮橙/亮粉那套) —— 与全站冷色系不是一家;
                 //   而 theme.colors 也不一定落到 color scale 上, 实测照样是
                 //   内置色板。唯一稳的做法: 直接把 range 给它。
-                scale={{ color: { range: CHART_PALETTE } }}
+                scale={{ color: { range: chartPalette } }}
               />
             )}
           </Card>
@@ -434,7 +464,16 @@ export default function DashboardView() {
         <Col xs={24} md={16}>
           <Card
             title="文档概览"
-            extra={<span style={styles.cardExtra}>{data.kpi.doc_count} 个文档</span>}
+            extra={
+              <span style={styles.cardExtra}>
+                {/* ⭐ 数的是**当前用户可见**的全部文档 (与文档管理页同一集合,
+                    2026-10-30 批次 8-L) —— 含导入失败/导入中的那些:
+                    它们确实在知识库里(文档页列着它们, 带状态徽标),
+                    把它们从"总数"里抠掉会让大盘与文档页留下两个同名不同义的
+                    「文档总数」, 而且失败会在「按状态」分布里彻底隐身。 */}
+                {data.kpi.doc_count} 份文档
+              </span>
+            }
           >
             <Row gutter={[16, 16]}>
               <Col xs={24} sm={8}>
@@ -467,13 +506,15 @@ export default function DashboardView() {
                     size="small"
                     pagination={false}
                     dataSource={data.recent_docs.map((d) => ({ key: d.id, ...d }))}
+                    // ⭐ 批次 8-T: 必须显式接管空态 (外层已判空, 这里兜底防漏)。
+                    locale={{ emptyText: '—' }}
                     columns={[
                       {
                         title: '名称',
                         dataIndex: 'name',
                         ellipsis: true,
                         render: (n: string) => (
-                          <span style={{ color: 'var(--text-primary)' }}>{n}</span>
+                          <span className="dash-text dash-text--c-primary">{n}</span>
                         ),
                       },
                       {
@@ -501,7 +542,7 @@ export default function DashboardView() {
                         dataIndex: 'created_at',
                         width: 140,
                         render: (t: string) => (
-                          <span style={{ color: 'var(--text-tertiary)', fontSize: 'var(--text-xs)' }}>
+                          <span className="dash-text-c dash-text-c--c-muted-fs-xs">
                             {t ? new Date(t).toLocaleString('zh-CN', { hour12: false }).slice(0, 16) : '—'}
                           </span>
                         ),
@@ -518,7 +559,10 @@ export default function DashboardView() {
             title="FAQ 分类分布"
             extra={<span style={styles.cardExtra}>ChromaDB metadata 聚合</span>}
           >
-            {faqData.length === 0 ? (
+            {faqDegraded ? (
+              // ⭐ 批次 8-T: 同款 —— ChromaDB 取不到时返回 []。
+              <FetchNotice phase="degraded" compact />
+            ) : faqData.length === 0 ? (
               <Empty description="暂无 FAQ 数据" image={Empty.PRESENTED_IMAGE_SIMPLE} />
             ) : (
               <Pie
@@ -537,7 +581,7 @@ export default function DashboardView() {
                   text: faqCountLabel,
                   style: { fontSize: 11 },
                 }}
-                scale={{ color: { range: CHART_PALETTE } }}
+                scale={{ color: { range: chartPalette } }}
               />
             )}
           </Card>

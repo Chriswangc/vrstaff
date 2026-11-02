@@ -3,11 +3,13 @@
  * UserMenu.tsx — 右上角当前用户菜单 (2026-10 样式重构)
  * ============================================================
  *
- * 为什么从侧栏底部搬到 TopBar 右上角:
- *   侧栏的分区语义是「虚拟员工 / 知识资产 / 管理」, 登录人不是这三个
+ * 为什么从侧栏底部搬到顶栏右上角:
+ *   侧栏的分区语义是「会话 / 文档 / 工位 / 编排 / 审批 / 观测」, 登录人不是这些
  *   分区里的任何一类对象 —— 挂在底部只是"没地方放"。操作系统级惯例
  *   (GitHub / Linear / Vercel)都是身份在右上角: 与视图操作按钮同属
  *   "会话层", 和内容导航分离。
+ *   ⚠️ 2026-10-29 双模块 IA 重塑: 顶栏已瘦身为**品牌条** (只有品牌位 + 用户菜单),
+ *     所以它现在挂在 TopNav 的右上角 —— 位置语义没变, 只是宿主组件换了。
  *
  * 触发器用 <button> 而不是 <Space>: AntD Dropdown 的 trigger 需要一个
  * 可聚焦元素, button 自带键盘可达(Enter/Space 展开), Space 做不到。
@@ -15,7 +17,7 @@
 
 import { Avatar, Dropdown, Tag } from 'antd'
 import { LogoutOutlined } from '@ant-design/icons'
-import { useAuthStore } from '../stores/auth'
+import { useAuthStore, roleLabel } from '../stores/auth'
 
 /** 展示用缩写: 拉丁名取前两位大写, 中文名取首字 */
 function initialsOf(username: string): string {
@@ -24,12 +26,15 @@ function initialsOf(username: string): string {
     : username.slice(0, 1)
 }
 
-const ROLE_TAGS: Array<{ role: string; show: (roles: string[]) => boolean }> = [
-  { role: 'admin', show: (r) => r.includes('admin') },
-  { role: 'editor', show: (r) => r.includes('editor') && !r.includes('admin') },
-  { role: 'viewer', show: (r) => r.includes('viewer') && !r.includes('editor') && !r.includes('admin') },
-]
-
+/**
+ * ⭐⭐ 8-O: 角色徽标改显示**所有**角色, 且用后端下发的显示名。
+ *
+ * 原来是一张写死的 ROLE_TAGS(admin / editor / viewer):
+ *   · 自定义角色的用户**一个徽标都看不到** ⇒ 看起来像"没有角色";
+ *   · 而且"显示哪个徽标"靠的是角色名的**优先级**(admin 盖掉 editor) ——
+ *     多角色用户只能看到一个, 第二个角色就此消失。
+ * ⇒ 现在按 user.roles 逐个渲染, 文案取 role_labels(后端 roles.name)。
+ */
 export default function UserMenu() {
   const user = useAuthStore((s) => s.user)
   const logout = useAuthStore((s) => s.logout)
@@ -42,20 +47,16 @@ export default function UserMenu() {
           {
             key: 'who',
             label: (
-              <div style={{ padding: '4px 0' }}>
+              <div className="umenu-box umenu-box--p-4px-0">
                 <div
-                  style={{
-                    color: 'var(--text-primary)',
-                    fontWeight: 600,
-                    fontSize: 'var(--text-md)',
-                  }}
+                  className="umenu-text umenu-text--c-primary-fw-600-fs-text-md"
                 >
                   {user.username}
                 </div>
-                <div style={{ marginTop: 4, display: 'flex', gap: 4 }}>
-                  {ROLE_TAGS.filter((t) => t.show(user.roles)).map((t) => (
+                <div className="umenu-block umenu-block--mt-4-d-flex-g-4">
+                  {(user.roles ?? []).map((r) => (
                     <Tag
-                      key={t.role}
+                      key={r}
                       style={{
                         fontSize: 'var(--text-xs)',
                         lineHeight: '14px',
@@ -66,9 +67,12 @@ export default function UserMenu() {
                         color: 'var(--text-tertiary)',
                       }}
                     >
-                      {t.role}
+                      {roleLabel(user, r)}
                     </Tag>
                   ))}
+                  {(user.roles ?? []).length === 0 && (
+                    <span className="umenu-text umenu-text--fs-xs-c-muted">未声明角色</span>
+                  )}
                 </div>
               </div>
             ),
@@ -103,12 +107,7 @@ export default function UserMenu() {
           {initialsOf(user.username)}
         </Avatar>
         <span
-          style={{
-            maxWidth: 120,
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-          }}
+          className="umenu-block-maw umenu-block-maw--maw-120-ov-hidden-tov-ellipsis-ws-nowrap"
         >
           {user.username}
         </span>

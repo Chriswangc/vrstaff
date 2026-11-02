@@ -29,6 +29,7 @@ import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
 import { render, screen, waitFor, fireEvent } from '@testing-library/react'
 import VirtualOffice from '../src/components/VirtualOffice'
 import { useOfficeStore } from '../src/stores/office'
+import { useDrawerStore } from '../src/stores/drawer'
 import { WORK_STATE_LABELS } from '../src/stores/workforce'
 import type { OfficeEmployee } from '../src/api/office'
 
@@ -189,7 +190,7 @@ describe('办公室页面', () => {
     })
   })
 
-  it('⭐ 点击工位 → 打开该员工的抽屉(端到端)', async () => {
+  it('⭐ 点击工位 → 请求打开该员工的抽屉(端到端)', async () => {
     await mockOverview([emp({ employee_id: 'finance' })])
     render(<VirtualOffice />)
     await waitFor(() => {
@@ -197,7 +198,11 @@ describe('办公室页面', () => {
     })
     fireEvent.click(screen.getByTestId('office-desk-finance'))
     await waitFor(() => {
-      expect(screen.queryByTestId('office-drawer')).toBeTruthy()
+      // ⭐ 2026-10-29: 抽屉归全局 drawer store 管 (AppDrawer 渲染它),
+      //   所以"抽屉开着"这件事的真相源是 store, 而不是 DOM 里有没有 drawer。
+      const d = useDrawerStore.getState()
+      expect(d.kind).toBe('employee')
+      expect(d.payload.employeeId).toBe('finance')
     })
   })
 
@@ -212,7 +217,9 @@ describe('办公室页面', () => {
     expect(desk.getAttribute('tabindex')).toBe('0')
     fireEvent.keyDown(desk, { key: 'Enter' })
     await waitFor(() => {
-      expect(screen.queryByTestId('office-drawer')).toBeTruthy()
+      const d = useDrawerStore.getState()
+      expect(d.kind).toBe('employee')
+      expect(d.payload.employeeId).toBe('ops')
     })
   })
 })

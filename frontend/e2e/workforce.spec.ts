@@ -17,6 +17,8 @@
 
 import { test, expect, type Page, type Locator } from '@playwright/test'
 import { AUTH_STATE_PATH } from './authState'
+import { gotoView } from './nav'
+import { apiGet } from './api'
 
 test.use({ storageState: AUTH_STATE_PATH })
 
@@ -26,7 +28,7 @@ const TASK_TITLE = 'E2E 探针任务：请核对本月差旅报销口径'
 
 async function openTasks(page: Page): Promise<void> {
   await page.goto('/')
-  await page.getByTestId('nav-tasks').click()
+  await gotoView(page, 'tasks')
   await expect(page.getByRole('tab', { name: /^任务台/ })).toBeVisible({ timeout: 20_000 })
 }
 
@@ -59,8 +61,10 @@ async function pickSelect(page: Page, dialog: Locator, expectLabel?: RegExp): Pr
   await expect(selector).toBeVisible({ timeout: 15_000 })
   await selector.click()
 
-  // 下拉打开后焦点在搜索框; 键盘选中第一项
-  await page.keyboard.press('ArrowDown')
+  // ⭐ 直接 Enter: 下拉打开时 rc-select 已把高亮放在**第一项**(财务专员)。
+  //   多按 ArrowDown 会选中第二项 —— 名册只有 6 岗时第二项是 HR 助理
+  //   (旧断言正则碰巧包容它), 2026-10-26 加了虚拟前台后第二项变成
+  //   「虚拟前台」, 正则不含它 → 用例红。别让断言依赖名册顺序。
   await page.keyboard.press('Enter')
 
   // 选中的标志是选择器里出现了标签文本, 而不是"下拉关闭了"
@@ -132,9 +136,23 @@ test.describe('任务台（浏览器级）', () => {
 })
 
 test.describe('审批中心（浏览器级）', () => {
-  test('没有待审批时给出明确空态', async ({ page }) => {
+  test('没有待审批时给出明确空态', async ({ page, request }) => {
+    // ⭐⭐ 先确认**前置条件**真的成立: 当前没有任何待审批的动作。
+    //   空态断言是**全局**的 —— 一旦别的文件(比如 approvals.spec.ts)中途
+    //   失败留下一条待办, 这里就会红, 而症状是"审批中心的空态坏了",
+    //   真因却在另一个文件里 —— 一个失败伪装成两个失败。
+    //   ⇒ 前置条件不成立就**明说**并跳过, 不猜、不硬红。
+    const pending = await apiGet<{ approvals: unknown[]; total: number }>(
+      request,
+      '/api/approvals?status_filter=pending',
+    )
+    test.skip(
+      pending.total > 0,
+      `当前有 ${pending.total} 条待审批动作, 空态不适用(是别的用例留下的)`,
+    )
+
     await page.goto('/')
-    await page.getByTestId('nav-approvals').click()
+    await gotoView(page, 'approvals')
     await expect(page.getByRole('tab', { name: /审批中心/ })).toBeVisible({ timeout: 20_000 })
     // 组件里写死的是这句空态文案(WorkforceView.tsx)
     await expect(page.getByText('当前没有待审批的动作')).toBeVisible({ timeout: 20_000 })

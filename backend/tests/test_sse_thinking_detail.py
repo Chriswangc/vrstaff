@@ -42,7 +42,8 @@ class TestA2AStepPayload:
     def test_from_to_and_kind(self):
         d = _build_step_payload("supervisor", {"supervisor_decision": "troubleshooting"})
         assert d["kind"] == "a2a"
-        assert d["from_agent"] == "智能调度"
+        # ⭐ 2026-10-26: supervisor 是「主管」, a2a 的 from 亮明身份
+        assert d["from_agent"] == "主管"
         assert d["to_agent"] == "IT 工程师"
 
     def test_every_node_has_a_label(self):

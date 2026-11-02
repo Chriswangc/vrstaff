@@ -12,8 +12,10 @@
  *   而 name 是用户真正读到的标识; 用 id 断言等于测了一个用户看不见的属性。
  */
 
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Page, type APIRequestContext } from '@playwright/test'
 import { AUTH_STATE_PATH } from './authState'
+import { gotoView } from './nav'
+import { apiGet, apiPut } from './api'
 
 test.use({ storageState: AUTH_STATE_PATH })
 
@@ -29,8 +31,36 @@ const BUILTIN_NAMES = [
 
 async function openExtensions(page: Page): Promise<void> {
   await page.goto('/')
-  await page.getByTestId('nav-extensions').click()
+  await gotoView(page, 'extensions')
   await expect(page.locator('.ant-table').first()).toBeVisible({ timeout: 20_000 })
+}
+
+/**
+ * ⭐⭐⭐ 把某个源的**探活结论**复位成「未检测」—— 用来建立「从没检测过」这个前置。
+ *
+ * ⚠️⚠️ 为什么必须**自己建立**前置 (2026-11-02 批次 8-AB 实测踩到):
+ *   这条用例原先**继承**前置 —— 它假设"本轮没人探过这个源"。
+ *   但 `drawerContract.spec.ts` 的「检测」抽屉夹具会**真的探活**财务 server
+ *   ⇒ 把 status 落库成 'active'。
+ *   ⇒ 两条用例**同片**时(Playwright 的分片组成会随文件数变化而变 ——
+ *     8-AB 新增了一个 e2e 文件就把它们挤进了同一片), 后跑的那条就红,
+ *     而**产品没问题** —— 是用例之间的**隐式依赖**。
+ *   ⇒ 处置: 前置**自己建立**, 不继承(§175 的同款纪律: 复跑/重排不许改变结论)。
+ *
+ * ✅ 复位走**受支持的接口语义**: PUT 带 config ⇒「上次探活结论作废」
+ *    ⇒ 退回 status='unknown' (app/api/extensions.py::update_extension)。
+ *    ⭐ **不新增行** ⇒ 不污染共享集合 —— 比"造一个临时源再删掉"安全:
+ *      那种做法一旦中途崩, 就给后面的用例留一行垃圾
+ *      (与「造得出、撤不掉的夹具不是夹具」同款)。
+ */
+async function resetProbeConclusion(request: APIRequestContext, name: string): Promise<void> {
+  const list = await apiGet<{ extensions: { id: string; name: string; config?: unknown }[] }>(
+    request,
+    '/api/extensions',
+  )
+  const target = (list.extensions ?? []).find((e) => e.name === name)
+  if (!target) throw new Error(`扩展源「${name}」不在列表里 ⇒ 前置条件不成立`)
+  await apiPut(request, `/api/extensions/${target.id}`, { config: target.config ?? {} })
 }
 
 test.describe('拓展（浏览器级）', () => {
@@ -104,7 +134,10 @@ test.describe('拓展（浏览器级）', () => {
     // 名册: 运营专员 现在挂着这个系统, HR 助理 不再挂着
     // ⚠️ 必须**刷新页面**: 名册只在 employees 为空时才重新拉,
     //   而 store 里还留着改动前的快照 —— 不刷新就会看到"改了没生效"的假象。
+    //   ⭐ 2026-10-29 双模块 IA: 名册是「虚拟员工 → 全部员工」的画布, 不是首屏,
+    //   所以刷新后要显式切过去, 否则 employee-card-* 根本不在 DOM 里。
     await page.reload()
+    await gotoView(page, 'employees')
     await expect(page.getByTestId('employee-card-ops')).toBeVisible({ timeout: 30_000 })
     await expect(
       page.getByTestId('employee-card-ops'),
@@ -125,6 +158,7 @@ test.describe('拓展（浏览器级）', () => {
     await expect(dialog2).toBeHidden({ timeout: 15_000 })
 
     await page.reload()
+    await gotoView(page, 'employees')
     await expect(page.getByTestId('employee-card-hr_assistant')).toContainText(
       'HR 事务系统 (demo)',
       { timeout: 20_000 },
@@ -143,8 +177,9 @@ test.describe('拓展（浏览器级）', () => {
 
     // 刷新后状态必须保持 —— 否则"改了没生效", 员工能力表与界面就对不上了
     await page.reload()
-    await expect(page.getByTestId('nav-extensions')).toBeVisible({ timeout: 20_000 })
-    await page.getByTestId('nav-extensions').click()
+    // ⭐ 2026-10-29 双模块 IA: 设置区在**左栏底部**, 不再是顶栏次级下拉。
+    await expect(page.getByTestId('rail-settings-extensions')).toBeVisible({ timeout: 20_000 })
+    await gotoView(page, 'extensions')
     const row2 = page.getByRole('row').filter({ hasText: '运营数据系统 (demo)' }).first()
     await expect(row2).toBeVisible({ timeout: 20_000 })
     const after = (await row2.locator('.ant-switch').first().getAttribute('class')) ?? ''
@@ -170,9 +205,13 @@ test.describe('拓展（浏览器级）', () => {
   // 根因: 后端把 extensions.status 在启动期写死成 'active', 前端又是
   //   `status === 'active' ? 运行中 : 错误`。
   //
-  // ⚠️ E2E 每次跑都用**全新的隔离库**(globalSetup 的 mkdtempSync),
-  //   所以"从没检测过"是确定状态, 不是上一轮跑剩的残留。
-  test('⭐ 从没检测过的源显示「未检测」, 绝不是「运行中」', async ({ page }) => {
+  // ⚠️⚠️ 这条注释曾经写的是「E2E 每次跑都用**全新的隔离库**, 所以『从没检测过』是确定状态」——
+  //   **那是错的**(2026-11-02 批次 8-AB 实测纠正):
+  //   隔离库只在**一次 Playwright 运行内**是新的, 而**同一次运行里的所有用例共享它**
+  //   ⇒ 别的用例点一次「检测」就把结论落库了
+  //   ⇒ 「从没检测过」必须由本用例**自己建立**(见 resetProbeConclusion), 不能继承。
+  test('⭐ 从没检测过的源显示「未检测」, 绝不是「运行中」', async ({ page, request }) => {
+    await resetProbeConclusion(request, '财务系统 (demo)')
     await openExtensions(page)
     const row = page.getByRole('row').filter({ hasText: '财务系统 (demo)' }).first()
     await expect(row).toBeVisible({ timeout: 20_000 })
@@ -193,7 +232,9 @@ test.describe('拓展（浏览器级）', () => {
     await expect(row).not.toContainText('运行中')
   })
 
-  test('⭐ 点「检测」→ 状态列变「运行中」, 抽屉列出可用工具', async ({ page }) => {
+  test('⭐ 点「检测」→ 状态列变「运行中」, 抽屉列出可用工具', async ({ page, request }) => {
+    // ⭐ 前置自己建立: 这条要验「未检测 → 点检测 → 运行中」, 起点必须是「未检测」。
+    await resetProbeConclusion(request, '财务系统 (demo)')
     await openExtensions(page)
     const row = page.getByRole('row').filter({ hasText: '财务系统 (demo)' }).first()
     await expect(row).toBeVisible({ timeout: 20_000 })

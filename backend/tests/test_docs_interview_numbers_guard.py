@@ -148,6 +148,12 @@ def _frontend_static_test_count() -> int:
 
     只数 **git 跟踪** 的文件：未提交的文件随时会消失，
     把它们算进来等于让守卫依赖别人工作区里的临时状态。
+
+    ⭐ 2026-10-29 批次 8-E: "git 跟踪" 但**工作区已删**同样是正常状态
+    （删了还没提交）⇒ 它对用例数的贡献是 **0**，不是"读文件失败"。
+    之前直接 `read_text` ⇒ `FileNotFoundError` ⇒ 整条守卫因为
+    「别人删了个文件」而红，而错因完全指不到真因。
+    ⇒ 纪律：**统计类守卫遇到"条目不存在"要当 0 处理，不是当错误处理**。
     """
     total = 0
     for rel in git_tracked_files(REPO_ROOT):
@@ -155,7 +161,10 @@ def _frontend_static_test_count() -> int:
             continue
         if not rel.endswith((".ts", ".tsx")):
             continue
-        text = (REPO_ROOT / rel).read_text(encoding="utf-8", errors="replace")
+        path = REPO_ROOT / rel
+        if not path.exists():
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
         total += len(_FRONTEND_CASE_RE.findall(text))
     return total
 

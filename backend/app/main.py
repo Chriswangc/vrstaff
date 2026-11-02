@@ -615,10 +615,12 @@ async def health_live():
 # 对话 API（延迟导入，避免循环依赖）
 from app.api import admin as admin_api
 from app.api import auth as auth_api
+from app.api import autonomy as autonomy_api
 from app.api import chat, conversation, documents, feedback, graph, weknora
 from app.api import dashboard as dashboard_api
 from app.api import extensions as extensions_api
 from app.api import profile as profile_api
+from app.api import settings as settings_api
 from app.api import tasks as tasks_api
 from app.api import traces as traces_api
 
@@ -638,6 +640,10 @@ app.include_router(tasks_api.router)
 # 空态展示文案（欢迎语 + 快捷推荐词）—— 领域文案由 DomainProfile 下发,
 # 前端不再持有 IT 专用措辞。放在最后注册, 与业务 router 无耦合。
 app.include_router(profile_api.router)
+# Super-agent 运行时开关 (specs/super-agent-alignment-spec.md §2)
+app.include_router(settings_api.router)
+# 自主运行观测 (specs/super-agent-alignment-spec.md §7)
+app.include_router(autonomy_api.router)
 
 
 # ============================================================

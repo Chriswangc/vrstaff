@@ -323,15 +323,20 @@ def test_get_node_detail_with_record():
         "n": {"name": "iPhone", "price": 999},
         "doc_id": None, "source_doc_ids": None, "read_deny_user": None,
     }
-    # 1st call: main query, returns single=record; 2nd call: neighbors iter
+    # 1st call: main query, returns single=record; 2nd call: neighbors iter;
+    # 3rd call: 邻居**真总数**(8-U 新增 —— 列表有 LIMIT 50, 总数不限)
     main_run = MagicMock()
     main_run.single.return_value = record
     nb_iter = iter([])
-    sess.run.side_effect = [main_run, nb_iter]
+    total_run = MagicMock()
+    total_run.single.return_value = {"total": 0}
+    sess.run.side_effect = [main_run, nb_iter, total_run]
     with patch.object(queries, "get_neo4j_driver", return_value=mock_driver):
         out = queries.get_node_detail("abc")
     assert out is not None
     assert out["node"]["name"] == "iPhone"
+    # ⭐ 8-U: 总数是后端**单独**算出来的真值(不是这一页的条数)
+    assert out["neighbors_total"] == 0
 
 
 def test_get_node_detail_no_record_returns_none():

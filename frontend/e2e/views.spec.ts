@@ -24,6 +24,7 @@
 
 import { test, expect, type Page, type ConsoleMessage } from '@playwright/test'
 import { AUTH_STATE_PATH } from './authState'
+import { gotoView, gotoModule } from './nav'
 
 /** 已登录上下文 (globalSetup 已备好 storageState)。 */
 test.use({ storageState: AUTH_STATE_PATH })
@@ -76,17 +77,24 @@ function faultReport(faults: PageFaults): string {
  */
 const VIEWS: { nav: string; landmark: () => ReturnType<Page['locator']> }[] = [
   { nav: 'employees', landmark: () => page0.getByTestId('employee-card-finance') },
-  { nav: 'tasks', landmark: () => page0.getByRole('tab', { name: /^任务台/ }) },
+  // 编排页: DAG 画布是它的标志性元素 (任务台是页内页签, 不是独立视图)
+  { nav: 'orchestration', landmark: () => page0.getByTestId('dag-node-__start__') },
   { nav: 'approvals', landmark: () => page0.getByRole('tab', { name: /审批中心/ }) },
   { nav: 'chat', landmark: () => page0.getByPlaceholder('输入您的问题...') },
   // Dragger 是结构类名而非文案 —— antd 各版本的中文文案会变, 类名不会
+  // (文档现在是**右抽屉**里的总表, 不再是一个独立页面)
   { nav: 'docs', landmark: () => page0.locator('.ant-upload-drag') },
-  // ⚠️ 概览的骨架屏(.ant-skeleton)是它的**加载态**, 不是异常。
-  //   2026-10-19 实测这个接口在本机要 >20s 才回, 早先的断言只认
-  //   statistic/empty, 于是"还在加载"被判成"页面没渲染出来"。
-  //   加载态与渲染完成都算数 —— 真正要防的是**两者都没有**(那才是白屏)。
+  { nav: 'observability', landmark: () => page0.getByTestId('trace-summary') },
+  // ⚠️ 概览大盘是观测页的页签, 骨架屏是**加载态**不是异常: statistic/empty/
+  //   skeleton 都算"渲染出来了", 真正要防的是三者皆无 (白屏)。
   { nav: 'dashboard', landmark: () => page0.locator('.ant-statistic, .ant-skeleton, .ant-empty').first() },
+  // 任务台是编排页的第三个页签
+  { nav: 'tasks', landmark: () => page0.getByRole('tab', { name: /^任务台/ }) },
+  // 图谱是**70vw 右抽屉**(左栏文档组末项进入), 不再是独立页面
   { nav: 'graph', landmark: () => page0.locator('canvas, .ant-empty, .ant-skeleton').first() },
+  // 办公室场景是虚拟员工模块的默认画布
+  { nav: 'office', landmark: () => page0.getByRole('button', { name: /财务专员 · / }) },
+  // 设置区在左栏底部 (两模块共享)
   { nav: 'extensions', landmark: () => page0.locator('.ant-table, .ant-empty').first() },
   { nav: 'admin', landmark: () => page0.getByRole('tab', { name: '用户管理' }) },
 ]
@@ -103,14 +111,16 @@ test.beforeEach(async ({ page }) => {
 })
 
 test.describe('跨视图烟测', () => {
-  test('每个侧栏视图都能打开, 且不产生页面错误/控制台错误/失败请求', async ({ page }) => {
+  test('每个视图都能从真实入口打开, 且不产生页面错误/控制台错误/失败请求', async ({ page }) => {
     const faults = watchFaults(page)
     await page.goto('/')
-    await expect(page.getByTestId('employee-card-finance')).toBeVisible({ timeout: 20_000 })
+    // ⭐ 2026-10-29 双模块 IA: 首屏是**知识库对话**(默认模块), 不是名册。
+    await expect(page.getByPlaceholder('输入您的问题...')).toBeVisible({ timeout: 20_000 })
 
     for (const v of VIEWS) {
-      const row = page.getByTestId(`nav-${v.nav}`)
-      await row.click()
+      // ⭐ 导航入口统一收在 nav.ts (左栏模块切换 + 分组条目 + 页内页签),
+      //   改版时只改这一个文件。
+      await gotoView(page, v.nav)
       // 视图切换有 320ms 入场动效, 给 landmark 一个宽松但有界的等待
       await expect(v.landmark()).toBeVisible({ timeout: 20_000 })
     }
@@ -120,23 +130,38 @@ test.describe('跨视图烟测', () => {
 
   test('管理视图对 admin 可见, 且用户/团队/角色权限三个页签都在', async ({ page }) => {
     await page.goto('/')
-    await page.getByTestId('nav-admin').click()
+    await gotoView(page, 'admin')
 
     // ⚠️ 第三个页签的真实文案是「角色权限」不是「角色管理」——
-    //   断言必须照抄 App.tsx 里的 label, 凭直觉写会在用例里埋一个
+    //   断言必须照抄页面里的 label, 凭直觉写会在用例里埋一个
     //   "永远找不到元素"的假红。
     for (const tab of ['用户管理', '团队管理', '角色权限']) {
       await expect(page.getByRole('tab', { name: tab })).toBeVisible({ timeout: 15_000 })
     }
   })
 
-  test('侧栏三个分区标题齐全 (虚拟员工 / 知识资产 / 管理)', async ({ page }) => {
+  test('⭐ 双模块导航面齐全: 左栏两个模块入口 + 各自分组 + 底部设置区', async ({ page }) => {
     await page.goto('/')
-    // ⚠️ 用 nav-group-* 而不是 getByText('管理'): 「管理」既是分组标题又是
-    //   nav-admin 的行标题, 两处都合理时 strict mode 会直接判失败。
-    //   分组标题的 testid 由 LeftNav 提供, 与 nav-${view} 同一套约定。
-    for (const group of ['employees', 'assets', 'admin']) {
-      await expect(page.getByTestId(`nav-group-${group}`)).toBeVisible({ timeout: 15_000 })
-    }
+    // 知识库模块
+    await expect(page.getByTestId('module-switch-knowledge')).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByTestId('module-switch-workforce')).toBeVisible()
+    await expect(page.getByTestId('rail-group-会话')).toBeVisible()
+    await expect(page.getByTestId('rail-group-文档')).toBeVisible()
+
+    // 虚拟员工模块
+    await gotoModule(page, 'workforce')
+    await expect(page.getByTestId('rail-group-工位')).toBeVisible()
+    await expect(page.getByTestId('rail-group-编排')).toBeVisible()
+    await expect(page.getByTestId('rail-group-审批')).toBeVisible()
+    await expect(page.getByTestId('rail-group-观测')).toBeVisible()
+
+    // 工位组内: 主管位 + 名册员工位(数据驱动, 不在注册表)
+    await expect(page.getByTestId('rail-chief')).toBeVisible()
+    await expect(page.getByTestId('rail-employee-it_support')).toBeVisible()
+
+    // 底部设置区 (两模块共享)
+    await expect(page.getByTestId('rail-settings-config')).toBeVisible()
+    await expect(page.getByTestId('rail-settings-extensions')).toBeVisible()
+    await expect(page.getByTestId('rail-settings-admin')).toBeVisible()
   })
 })

@@ -103,6 +103,42 @@ _STATUS_TO_GROUP: dict[str, str] = {
 _TERMINAL_VALUES = frozenset(s.value for s in TERMINAL_STATES)
 
 
+def _classify_status(raw: object) -> tuple[str | None, bool]:
+    """单个任务状态 → (工作态分组, 是否"认不出")。
+
+    ⭐⭐ 这是**判据本身** —— 只有这一处知道"哪些状态算在跑、哪些算等审批、
+      哪些算排队、哪些算终态"。两个入口(按任务行推导 / 按聚合条数推导)
+      都走它 ⇒ 规则只写一处(设计思路 2/4/5 的落点)。
+
+    Returns:
+        (group, unclassified)
+        group ∈ {running, awaiting_approval, queued} 或 None(终态)
+        unclassified=True ⇒ 状态认不出(或是**非终态却没归类**)
+    """
+    status = normalize_status(raw)
+    if status is None:
+        # ⚠️ 认不出的状态值 —— 不猜, 不忽略 (见设计思路 5)
+        return None, True
+    if status.value in _TERMINAL_VALUES:
+        # 终态不参与忙闲判定
+        return None, False
+    group = _STATUS_TO_GROUP.get(status.value)
+    if group is None:
+        # 非终态却没归类 —— 说明状态机新增了状态而这里没跟上
+        return None, True
+    return group, False
+
+
+def _state_from_groups(hit_groups: set[str], waiting: int, unclassified: bool) -> tuple[str, int]:
+    """分组命中集 → (work_state, waiting_approval_count)。**主状态优先级在这里**。"""
+    if unclassified:
+        return WORK_STATE_UNKNOWN, waiting
+    for state in WORK_STATE_PRIORITY:
+        if state in hit_groups:
+            return state, waiting
+    return WORK_STATE_IDLE, waiting
+
+
 def derive_work_state(tasks: list[dict]) -> tuple[str, int]:
     """→ (work_state, waiting_approval_count)
 
@@ -123,31 +159,50 @@ def derive_work_state(tasks: list[dict]) -> tuple[str, int]:
     unclassified = False
 
     for task in tasks:
-        raw = task.get("status")
-        status = normalize_status(raw)
-        if status is None:
-            # ⚠️ 认不出的状态值 —— 不猜, 不忽略 (见设计思路 5)
+        group, bad = _classify_status(task.get("status"))
+        if bad:
             unclassified = True
             continue
-        if status.value in _TERMINAL_VALUES:
-            # 终态不参与忙闲判定
-            continue
-        group = _STATUS_TO_GROUP.get(status.value)
         if group is None:
-            # 非终态却没归类 —— 说明状态机新增了状态而这里没跟上
-            unclassified = True
-            continue
+            continue  # 终态
         hit_groups.add(group)
-        if status is TaskStatus.WAITING_APPROVAL:
+        if normalize_status(task.get("status")) is TaskStatus.WAITING_APPROVAL:
             waiting += 1
 
-    if unclassified:
-        return WORK_STATE_UNKNOWN, waiting
+    return _state_from_groups(hit_groups, waiting, unclassified)
 
-    for state in WORK_STATE_PRIORITY:
-        if state in hit_groups:
-            return state, waiting
-    return WORK_STATE_IDLE, waiting
+
+def derive_work_state_from_counts(counts: dict[str, int]) -> tuple[str, int]:
+    """→ (work_state, waiting_approval_count)，输入是**原始状态 → 条数**。
+
+    ⭐⭐⭐ 2026-10-31 批次 8-U 新增: 与 derive_work_state **共用同一套判据**。
+
+    为什么要有第二个入口:
+      名册(``/api/employees``)拿不到任务**行**, 只拿得到**聚合计数**
+      (repo.employee_status_counts) —— 名册要的是"这个人现在在干什么",
+      而那个答案与办公室页的 work_state 是**同一件事**。
+      ⇒ 两边各写一套推导 = 两份规则 = 迟早漂(8-U 实测: 名册把"等审批"
+        的人算成"在忙", 办公室页却写着"等审批" ⇒ 界面自相矛盾)。
+
+    ⚠️ 计数里的状态名必须是**原始状态值** —— "状态 → 分组"的映射只在
+      _classify_status 里有一份(见 WORK_STATE_GROUPS 的注释)。
+    """
+    hit_groups: set[str] = set()
+    waiting = 0
+    unclassified = False
+
+    for raw, n in counts.items():
+        group, bad = _classify_status(raw)
+        if bad:
+            unclassified = True
+            continue
+        if group is None:
+            continue  # 终态
+        hit_groups.add(group)
+        if normalize_status(raw) is TaskStatus.WAITING_APPROVAL:
+            waiting += n
+
+    return _state_from_groups(hit_groups, waiting, unclassified)
 
 
 def _is_terminal(raw: object) -> bool:

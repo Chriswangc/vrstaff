@@ -34,8 +34,9 @@ import {
   FullscreenOutlined,
 } from '@ant-design/icons'
 import OfficeScene, { OFFICE_ROW_MODIFIERS } from './OfficeScene'
-import OfficeEmployeeDrawer from './OfficeEmployeeDrawer'
 import { useOfficeStore } from '../stores/office'
+import { useNavigationStore } from '../stores/navigation'
+import { useDrawerStore } from '../stores/drawer'
 import { useOfficeFullscreen } from '../hooks/useOfficeFullscreen'
 import type { OfficeEmployee } from '../api/office'
 
@@ -60,15 +61,15 @@ export default function VirtualOffice() {
   const loading = useOfficeStore((s) => s.loading)
   const error = useOfficeStore((s) => s.error)
   const degraded = useOfficeStore((s) => s.degraded)
-  const selectedEmployeeId = useOfficeStore((s) => s.selectedEmployeeId)
-  const detail = useOfficeStore((s) => s.detail)
-  const loadingDetail = useOfficeStore((s) => s.loadingDetail)
-  const detailError = useOfficeStore((s) => s.detailError)
   const lastUpdatedAt = useOfficeStore((s) => s.lastUpdatedAt)
   const loadOverview = useOfficeStore((s) => s.loadOverview)
-  const selectEmployee = useOfficeStore((s) => s.selectEmployee)
   const startPolling = useOfficeStore((s) => s.startPolling)
   const stopPolling = useOfficeStore((s) => s.stopPolling)
+  const jumpToView = useNavigationStore((s) => s.jumpToView)
+  // ⭐ 抽屉的"开着没有"归全局 drawer store 管 (2026-10-29 双模块 IA 重塑),
+  //   本页只负责**发起**: 点工位 → openDrawer('employee')。
+  const openDrawer = useDrawerStore((s) => s.open)
+  const drawerKind = useDrawerStore((s) => s.kind)
 
   // ⭐⭐ 两层全屏(沉浸层 / 系统全屏层)。见 hooks/useOfficeFullscreen.ts 的文件头。
   //   escapeBlocked: 抽屉开着时**让给抽屉** ESC ——
@@ -81,7 +82,7 @@ export default function VirtualOffice() {
     containerRef,
     toggleImmersive,
     toggleNativeFullscreen,
-  } = useOfficeFullscreen({ escapeBlocked: selectedEmployeeId !== null })
+  } = useOfficeFullscreen({ escapeBlocked: drawerKind !== null })
 
   // ⭐ 轮询生命周期: 挂载开始, 卸载停止。
   //   startPolling 内部幂等, 所以 StrictMode 的双挂载不会堆出两个定时器。
@@ -102,12 +103,6 @@ export default function VirtualOffice() {
     document.addEventListener('visibilitychange', onVisibility)
     return () => document.removeEventListener('visibilitychange', onVisibility)
   }, [startPolling, stopPolling])
-
-  // employee_id -> 展示名, 供抽屉把转交目标 id 解析成名字。
-  const nameOf = useMemo(() => {
-    const map = new Map(employees.map((e) => [e.employee_id, e.display_name]))
-    return (id: string) => map.get(id) ?? id
-  }, [employees])
 
   // ⭐ 公告板上的四个计数。⭐ 统计口径与后端一致:
   //   "等审批"数的是**主状态为 awaiting_approval 的人**, 与每个工位
@@ -132,14 +127,14 @@ export default function VirtualOffice() {
         <Empty
           style={{ padding: '80px 24px' }}
           description={
-            <span style={{ color: 'var(--text-secondary)' }}>
+            <span className="office-text office-text--c-secondary">
               取不到办公室的实时状态
               <br />
-              <span style={{ color: 'var(--text-tertiary)', fontSize: 'var(--text-sm)' }}>
+              <span className="office-text-c office-text-c--c-muted-fs-sm">
                 {error}
               </span>
               <br />
-              <span style={{ color: 'var(--text-tertiary)', fontSize: 'var(--text-sm)' }}>
+              <span className="office-text-c office-text-c--c-muted-fs-sm">
                 这不是"大家都没在干活" —— 是没取到数据。
               </span>
             </span>
@@ -165,7 +160,7 @@ export default function VirtualOffice() {
                     {[0, 1, 2].map((col) => (
                       <div key={col} className="office-desk-cell office-desk-skeleton">
                         <div className="office-desk-stage">
-                          <div className="skeleton" style={{ width: '100%', height: '100%' }} />
+                          <div className="skeleton skeleton--w-full-h-full" />
                         </div>
                       </div>
                     ))}
@@ -185,10 +180,10 @@ export default function VirtualOffice() {
         <Empty
           style={{ padding: '80px 24px' }}
           description={
-            <span style={{ color: 'var(--text-secondary)' }}>
+            <span className="office-text office-text--c-secondary">
               名册里还没有员工。
               <br />
-              员工由后端 <code style={{ color: 'var(--brand-text)' }}>app/domain/employees_profiles/</code>{' '}
+              员工由后端 <code className="office-text-c-2 office-text-c-2--c-brand-text">app/domain/employees_profiles/</code>{' '}
               的 profile 声明注册。
             </span>
           }
@@ -317,17 +312,14 @@ export default function VirtualOffice() {
 
       {/* ⭐ 卡序 = employee_id 字典序(与名册一致)。工位是固定座位,
           人不该因为忙就换位置 —— 位置跳变会让"盯着某个人看"失效。 */}
-      <OfficeScene employees={employees as OfficeEmployee[]} onOpen={selectEmployee} />
-
-      <OfficeEmployeeDrawer
-        detail={detail}
-        loading={loadingDetail}
-        error={detailError}
-        nameOf={nameOf}
-        onClose={() => selectEmployee(null)}
-        onRetry={() => {
-          if (selectedEmployeeId) void selectEmployee(selectedEmployeeId)
-        }}
+      <OfficeScene
+        employees={employees as OfficeEmployee[]}
+        // ⭐ 点工位 → 右侧抽屉 (全局详情载体), 不换画布:
+        //   "一个人被细看"与"其他人还在动"必须能同时成立。
+        onOpen={(id) => openDrawer('employee', { employeeId: id })}
+        // ⭐ 主管位: 点击 = 进主管首页(chief 视图) —— 门面页上有常见问题与
+        //   团队速览, 再一键进对话。
+        onOpenChief={() => jumpToView('chief')}
       />
     </div>
   )

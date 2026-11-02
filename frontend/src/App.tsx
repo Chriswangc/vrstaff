@@ -1,79 +1,95 @@
 /**
- * App.tsx — 应用壳
+ * ============================================================
+ * App.tsx — 应用壳 (2026-10-29 双模块 IA 重塑)
+ * ============================================================
  *
- * 重构后布局 (员工为一级对象):
- *   ┌────┬─────────────────────────────────┐
- *   │    │  TopBar (面包屑 + 操作)         │
- *   │ L  ├─────────────────────────────────┤
- *   │ e  │  Content (按 view 渲染)         │
- *   │ f  │   - employees: 员工名册卡阵      │  ← 首屏
- *   │ t  │   - workspace: 员工工作台       │  ← 需 activeEmployeeId
- *   │ N  │   - chat: Sidebar + ChatWindow  │
- *   │ a  │   - 其余单栏                     │
- *   │ v  │                                 │
- *   └────┴─────────────────────────────────┘
+ * ┌ TopNav 品牌条 (品牌位 + 用户菜单, **无页面导航**) ──────────────────┐
+ * ├ ModuleRail (260px: 模块切换 + 分组 + 底部设置区) ┬ Content 主画布 ┐
+ * │   知识库: 会话 / 文档                              │  (无页头)     │
+ * │   虚拟员工: 工位 / 编排 / 审批 / 观测               │  [MessageDock] │
+ * │                                                   │  [AppDrawer]  │
+ * └───────────────────────────────────────────────────┴───────────────┘
  *
- * ⭐ view 的类型来自 views.ts (单一真相源)。此前 View 联合在
- *   LeftNav / navigation / TopBar 各声明一份, 加视图要改三处。
+ * ⭐⭐ 与上一轮的三栏架构相比, 结构性变化:
+ *   1. **模块是一等公民**: `module` 是 state, 两个模块各记各的最后画布,
+ *      来回切不丢位置 (SPEC US-1)。
+ *   2. **顶栏不再承担导航**: 六大一级页按钮全部撤下, 导航面只剩左栏一条。
+ *   3. **没有页头标题条**: `TopBar` 组件退场 —— 标题由左栏分组与画布自己承担。
+ *   4. **详情走右抽屉**: `AppDrawer` 是唯一的详情载体 (SPEC US-2/US-3/US-4)。
+ *
+ * ⭐ 视图 id 与画布的映射:
+ *   `docs` / `graph` 是**抽屉型**视图 —— 它们永远不成为画布, 只开抽屉。
+ *   `tasks` / `dashboard` 是**深链**视图 —— 画布渲染成编排页/观测页并激活对应页签。
  */
 
-import { lazy, Suspense, useEffect, useState } from 'react'
-import { Layout, Tabs, Empty, Spin } from 'antd'
-import LeftNav from './components/LeftNav'
-import TopBar, { type ViewAction } from './components/TopBar'
-import ChatWindow from './components/ChatWindow'
-import Sidebar from './components/Sidebar'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { Layout, Tabs, Empty } from 'antd'
+import TopNav from './components/TopNav'
+import ModuleRail from './shell/ModuleRail'
+import MessageDock from './components/MessageDock'
+import AppDrawer from './components/AppDrawer'
 import UserManager from './components/UserManager'
 import TeamManager from './components/TeamManager'
 import RoleManager from './components/RoleManager'
-import DocumentManager from './components/DocumentManager'
+import AutonomySwitches from './components/AutonomySwitches'
 import ExtensionManager from './components/ExtensionManager'
 import LoginPage from './components/LoginPage'
-// ⭐ 懒加载两个重型视图: @ant-design/charts (图表引擎) 与 @antv/g6 (图谱引擎)
-//   各约 1-2MB, 但分别只有 dashboard / graph 视图用到。静态导入会让首屏
-//   背上这两笔体积; 改为进入对应视图时才拉取 (graphLabels 的拆分使这成为
-//   可能, 见 components/graphLabels.ts 头部注释)。
-const DashboardView = lazy(() => import('./components/DashboardView'))
-const GraphView = lazy(() => import('./components/GraphView'))
-import EmployeesRoster from './components/EmployeesRoster'
 import VirtualOffice from './components/VirtualOffice'
+import ChiefHome from './components/ChiefHome'
 import EmployeeWorkspace from './components/EmployeeWorkspace'
 import WorkforceView from './components/WorkforceView'
+import EmployeesPage from './components/pages/EmployeesPage'
+import ChatRetrievalPage from './components/pages/ChatRetrievalPage'
+import OrchestrationPage from './components/pages/OrchestrationPage'
+import ObservabilityPage from './components/pages/ObservabilityPage'
+// ⭐ 懒加载两个重型视图: @ant-design/charts (图表引擎) 与 @antv/g6 (图谱引擎)
+//   各约 1-2MB, 但分别只有 dashboard / graph / orchestration(DAG) 视图用到。
+const DashboardView = lazy(() => import('./components/DashboardView'))
 import { useAuthStore } from './stores/auth'
 import { useConversationStore } from './stores/conversation'
 import { useChatStore } from './stores/chat'
 import { useDocumentsStore } from './stores/documents'
 import { useNavigationStore } from './stores/navigation'
+import { useDrawerStore } from './stores/drawer'
 import { useProfileStore } from './stores/profile'
 import { useWorkforceStore } from './stores/workforce'
 import { setUnauthorizedHandler, clearTokens } from './api/client'
-import type { View } from './views'
+import { type Module, type View, CANVAS_TAB_VIEWS } from './views'
+import { resolveNavigation } from './shell/navigation'
 
-const { Content } = Layout
+const { Content, Header } = Layout
 
-/** 懒加载视图的分块加载占位 (dashboard / graph) */
+/** 懒加载视图的分块加载占位 (dashboard) */
 function ViewLoading() {
   return (
-    <div style={{ display: 'flex', justifyContent: 'center', paddingTop: 120 }}>
-      <Spin />
+    <div className="app-block app-block--d-flex-jc-center-pt-120">
+      <span className="skeleton skeleton--w-160-h-16-br-4" />
     </div>
   )
 }
 
 export default function App() {
-  // ⭐ 首屏是员工名册 —— 员工是这套系统的一等对象
-  const [view, setView] = useState<View>('employees')
+  // ⭐⭐ 模块与画布 (2026-10-29):
+  //   module        = 当前在哪个模块
+  //   canvasByModule= 每个模块各自的画布 (来回切不丢位置)
+  const [module, setModule] = useState<Module>('knowledge')
+  const [canvasByModule, setCanvasByModule] = useState<Record<Module, View>>({
+    knowledge: 'chat',
+    workforce: 'office',
+  })
   const [activeEmployeeId, setActiveEmployeeId] = useState<string | null>(null)
   const [navCollapsed, setNavCollapsed] = useState(false)
 
-  // ⭐⭐ 打字机性能关键 (与 ChatWindow 的 selector 同理):
-  //   原来写 `useConversationStore()` / `useChatStore()` —— 无 selector,
-  //   等于订阅**全部** state。流式期间每个 token 都 set 一次, 于是 App 整棵
-  //   子树跟着重渲染: Sidebar 重建会话列表、ChatWindow 重建消息树,
-  //   XMarkdown 对整篇回答重新解析 —— 打字机必然卡顿。
-  //
-  //   这里只订阅 App 自己真正用到的字段; 动作 (create/setActive/...) 是
-  //   稳定引用, 用 getState() 按需取, 不必订阅。
+  // moduleRef: navigate() 需要读"当前模块", 但它被 useCallback 包着,
+  // 直接依赖 module 会让回调随每次切换重建 (传给左栏 ⇒ 子树重渲染)。
+  // ref 让回调保持稳定, 又永远读到最新值。
+  const moduleRef = useRef<Module>('knowledge')
+  const view = canvasByModule[module]
+
+  // ⭐ 打字机性能关键 (与 ChatWindow 的 selector 同理):
+  //   无 selector 的 store 订阅等于订阅**全部** state。流式期间每个 token
+  //   都 set 一次, App 整棵子树会跟着重渲染。这里只订阅真正用到的字段;
+  //   动作 (create/setActive/...) 是稳定引用, 用 getState() 按需取。
   const user = useAuthStore((s) => s.user)
   const mustChangePassword = useAuthStore((s) => s.mustChangePassword)
   const conversations = useConversationStore((s) => s.conversations)
@@ -81,10 +97,17 @@ export default function App() {
   const employees = useWorkforceStore((s) => s.employees)
 
   // 路由守卫: 启动时从 localStorage 恢复登录态
-  // 只在用户已登录时才设置 unauthorized handler,
-  //    避免登录前的残留 401 请求把刚存入的新 token 清掉
   useEffect(() => {
     useAuthStore.getState().initFromStorage()
+  }, [])
+
+  // ⭐⭐ 8-O: 恢复登录态之后**现查一次**当前用户。
+  // 背景: localStorage 里的 user 是**登录那一刻**的快照, 而后端每个请求都
+  // 现查 user_roles ⇒ 管理员改了角色后, 后端立刻生效、界面却要重新登录
+  // 才看得到(提权时「运行」按钮不出现, 降权时按钮还在但点了就 403)。
+  // ⇒ 这个调用让「刷新页面」就足以拿到最新角色与权限。
+  useEffect(() => {
+    void useAuthStore.getState().refreshUser()
   }, [])
 
   useEffect(() => {
@@ -104,210 +127,194 @@ export default function App() {
     }
   }, [user, mustChangePassword])
 
-  // 视图切换时拉文档
-  useEffect(() => {
-    if (user && !mustChangePassword && view === 'docs') {
-      useDocumentsStore.getState().fetchDocuments()
-    }
-  }, [view, user, mustChangePassword])
-
   // 拉领域展示文案 (空态欢迎语 + 快捷推荐词)
-  //
-  // ⭐ 随登录拉一次即可, 不随会话/视图重拉: 单域单部署下这些内容在进程
-  //   生命周期内恒定, 重复拉只是白白多几个请求。
-  //   取不到时 ChatWindow 会退化成"空态只显示输入框", 不影响手打提问。
+  // ⭐ 随登录拉一次即可, 不随会话/视图重拉。
   useEffect(() => {
     if (user && !mustChangePassword) {
       useProfileStore.getState().fetchProfile()
     }
   }, [user, mustChangePassword])
 
-  // ⭐ 跨视图跳转 (引用来源 → 知识库对应文档; 名册卡 → 员工工作台)
-  //   view / activeEmployeeId 是本组件的 useState, 而发起方在组件树另一侧,
-  //   拿不到 setState —— 所以走 navigation store 中转。
-  //   订阅的是 pendingView / pendingEmployeeId 这**两个字段**, 跳转完成后
+  // ⭐⭐ 跨视图跳转 (引用来源 → 文档抽屉; 工位栏 → 员工工作台)
+  //   订阅 pendingView / pendingEmployeeId 这**两个字段**, 跳转完成后
   //   立刻 consume 清空, 否则每次 App 重渲染都会重复 setView。
   const pendingView = useNavigationStore((s) => s.pendingView)
   const pendingEmployeeId = useNavigationStore((s) => s.pendingEmployeeId)
+
+  const openDrawer = useDrawerStore((s) => s.open)
+
+  /**
+   * ⭐ 统一的"去某处"入口。
+   *
+   * ⭐⭐ 规则本身在 shell/navigation.ts 的**纯函数**里 (resolveNavigation):
+   *   模块归属 / 抽屉 vs 画布 / 深链折叠 三条规则都在那儿, 可被单测逐 view 断言。
+   *   这里只负责把解析结果落到 state 上 —— 规则改了不用动这个文件。
+   */
+  const navigate = useCallback(
+    (v: View, employeeId?: string | null) => {
+      // ⭐ 8-W: **总是**取走 pendingDocId, 不看目标视图是不是 docs。
+      //   此前只在 v === 'docs' 时才取 ⇒ 一次"跳到非 docs 视图"的定位请求
+      //   (jumpToDocument(docId, 'chat')) 会把 docId 留在 store 里,
+      //   下次打开文档抽屉时它被当成"引用来源点进来的那一份"
+      //   ⇒ 用户点"文档管理"却直接看到了某一份文档。
+      //   resolveNavigation 内部只对 docs 用这个 id, 所以多取走是安全的。
+      const docId = useNavigationStore.getState().consumePendingDoc()
+      const r = resolveNavigation(v, moduleRef.current, docId)
+
+      moduleRef.current = r.module
+      setModule(r.module)
+
+      // 抽屉型视图 (docs / graph): 开右抽屉, **画布不动**
+      if (r.drawer) {
+        openDrawer(r.drawer, r.drawerPayload)
+        return
+      }
+
+      if (r.canvas) {
+        setCanvasByModule((prev) => ({ ...prev, [r.module]: r.canvas as View }))
+      }
+      if (employeeId !== undefined) setActiveEmployeeId(employeeId)
+    },
+    [openDrawer],
+  )
+
+  const switchModule = useCallback((m: Module) => {
+    moduleRef.current = m
+    setModule(m)
+  }, [])
+
+  const openEmployee = useCallback(
+    (employeeId: string) => {
+      setActiveEmployeeId(employeeId)
+      moduleRef.current = 'workforce'
+      setModule('workforce')
+      setCanvasByModule((prev) => ({ ...prev, workforce: 'workspace' }))
+    },
+    [],
+  )
+
   useEffect(() => {
     if (!pendingView) return
     if (pendingEmployeeId) setActiveEmployeeId(pendingEmployeeId)
-    setView(pendingView)
+    navigate(pendingView)
     const nav = useNavigationStore.getState()
     nav.consumeEmployee()
     nav.consumeView()
-  }, [pendingView, pendingEmployeeId])
+  }, [pendingView, pendingEmployeeId, navigate])
 
-  // ⚠️ 所有 hook 必须在任何早返回**之前**注册。
-  //   这段注释对应 tests/appHooksOrder.test.ts 的守卫: 一旦有 hook 落到
-  //   `if (!user) return <LoginPage/>` 之后, 未登录时少注册、登录后多注册,
-  //   React 直接抛 "Rendered more hooks than during the previous render" 整页白屏。
+  // ⚠️ 所有 hook 必须在任何早返回**之前**注册 (tests/appHooksOrder.test.ts)。
+  //   一旦有 hook 落到早返回之后, React 直接抛
+  //   "Rendered more hooks than during the previous render" 整页白屏。
 
   // 未登录 → 渲染登录页 (所有 hooks 都已注册后再早返回)
   if (!user || mustChangePassword) {
     return <LoginPage />
   }
 
-  // 动作按需取: 稳定引用, 无需订阅
-  const convActions = useConversationStore.getState()
-
   const activeEmployee = activeEmployeeId
     ? (employees.find((e) => e.employee_id === activeEmployeeId) ?? null)
     : null
 
-  // 每个视图的操作按钮 (顶部右侧)
-  const actions: ViewAction[] = (() => {
-    switch (view) {
-      case 'chat':
-        return [
-          {
-            key: 'new-chat',
-            label: '新建会话',
-            onClick: () => convActions.create(),
-            primary: true,
-          },
-        ]
-      case 'docs':
-        return [
-          {
-            key: 'refresh-docs',
-            label: '刷新列表',
-            onClick: () => useDocumentsStore.getState().fetchDocuments(),
-          },
-        ]
-      case 'graph':
-        return []
-      case 'extensions':
-        return []
-      case 'dashboard':
-        return [
-          {
-            key: 'refresh-dashboard',
-            label: '刷新大盘',
-            onClick: () => window.dispatchEvent(new CustomEvent('dashboard:refresh')),
-          },
-        ]
-      default:
-        return []
-    }
-  })()
-
   return (
     <Layout style={{ height: '100dvh' }}>
       {/* dvh 而非 vh: 移动端浏览器地址栏收展时 100vh 会高出一截, 布局跳动 */}
-      <LeftNav
-        view={view}
-        onViewChange={setView}
-        activeEmployeeId={activeEmployeeId}
-        onEmployeeSelect={setActiveEmployeeId}
-        collapsed={navCollapsed}
-        onCollapsedChange={setNavCollapsed}
-      />
+      <Header className="topnav-shell" style={{ padding: 0, height: 'var(--topnav-height)', lineHeight: 'normal' }}>
+        <TopNav />
+      </Header>
       <Layout style={{ overflow: 'hidden', background: 'var(--bg-app)' }}>
-        <TopBar
+        {/* 左栏自带 Sider (width/collapsedWidth 是 props, 读不到 CSS var,
+            宽度真相源 = views.ts 的 SIDER_WIDTH / SIDER_COLLAPSED) */}
+        <ModuleRail
+          module={module}
           view={view}
-          actions={actions}
-          titleOverride={view === 'workspace' ? (activeEmployee?.display_name ?? null) : null}
+          activeEmployeeId={activeEmployeeId}
+          collapsed={navCollapsed}
+          onCollapsedChange={setNavCollapsed}
+          onModuleChange={switchModule}
+          onNavigate={(v) => navigate(v)}
+          onOpenEmployee={openEmployee}
         />
-        <Content
-          // ⭐ key={view}: 切视图重挂内容区, 触发 .view-enter 入场动效。
-          //   只动 transform/opacity, 320ms 一次; 各视图组件本来就是按 view
-          //   条件渲染的, 重挂载成本与现状相同。
-          key={view}
-          className="view-enter"
-          style={{
-            overflow: 'hidden',
-            background: 'var(--bg-app)',
-            // ⚠️ minHeight:0 是"输入框钉底"的前提, 不是可选项。
-            //   antd 的 Content 是 flex:auto(高度由内容决定), 不置 0 的话
-            //   子元素的 height:100% 就成了循环依赖(百分比高度依赖父级,
-            //   父级高度又由内容算), 浏览器只能按内容高度解析 —— 表现就是
-            //   输入框贴在消息下方"浮"着, 而不是钉在窗口底部。
-            minHeight: 0,
-          }}
-        >
-          {view === 'employees' && <EmployeesRoster />}
+        <Layout style={{ overflow: 'hidden', background: 'var(--bg-app)' }}>
+          <Content
+            // ⭐ key={view}: 切页面重挂内容区, 触发 .view-enter 入场动效 (300ms)。
+            key={view}
+            className="view-enter"
+            style={{
+              overflow: 'hidden',
+              background: 'var(--bg-app)',
+              // ⚠️ minHeight:0 是"输入框钉底"的前提, 不是可选项:
+              //   antd 的 Content 是 flex:auto, 不置 0 的话子元素的
+              //   height:100% 就成了循环依赖, 输入框会"浮"在消息下方。
+              minHeight: 0,
+              position: 'relative',
+            }}
+          >
+            {/* ---------- 知识库模块 ---------- */}
+            {view === 'chat' && <ChatRetrievalPage />}
 
-          {view === 'office' && <VirtualOffice />}
+            {/* ---------- 虚拟员工模块 ---------- */}
+            {view === 'office' && <VirtualOffice />}
 
-          {view === 'workspace' &&
-            (activeEmployee ? (
-              <EmployeeWorkspace employee={activeEmployee} />
-            ) : (
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%' }}>
-                <Empty
-                  description={
-                    <span style={{ color: 'var(--text-secondary)' }}>
-                      先从左侧选一个员工，或回
-                      <a
-                        onClick={() => setView('employees')}
-                        style={{ color: 'var(--brand-text)', marginLeft: 4, cursor: 'pointer' }}
-                      >
-                        名册
-                      </a>
-                      挑一位。
-                    </span>
-                  }
-                />
-              </div>
-            ))}
+            {view === 'chief' && <ChiefHome />}
 
-          {view === 'chat' && (
-            // flex:1 + minHeight:0 让这一行在 Content 里占满剩余高度,
-            // 高度才变成**确定值**, ChatWindow 内部的 height:100% 才有意义。
-            <div style={{ display: 'flex', flex: 1, minHeight: 0, height: '100%' }}>
-              <Sidebar
-                conversations={conversations}
-                activeId={activeConversationId}
-                onSelect={(id) => {
-                  convActions.setActive(id)
-                  convActions.fetchMessages(id)
-                  // ⚠️ 转交卡片/思考指示是"刚刚这一轮"的瞬时态, 不属于会话数据。
-                  //   不清的话, 在 A 会话触发过转人工后切到 B, B 的第一条消息上
-                  //   会挂着 A 的转接动画 —— 用户看到一个从未发生的转接。
-                  useChatStore.getState().resetTransient()
-                }}
-                onCreate={() => {
-                  convActions.create()
-                  useChatStore.getState().resetTransient()
-                }}
-                onDelete={(id) => {
-                  convActions.remove(id)
-                  useChatStore.getState().resetTransient()
-                }}
-                onRename={(id, title) => convActions.rename(id, title)}
+            {view === 'workspace' &&
+              (activeEmployee ? (
+                <EmployeeWorkspace employee={activeEmployee} />
+              ) : (
+                <div className="app-block-ai app-block-ai--d-flex-ai-center-jc-center-h-full">
+                  <Empty
+                    description={
+                      <span className="app-text app-text--c-secondary">
+                        先从左侧「工位」组选一个员工，或回
+                        <a
+                          onClick={() => navigate('employees')}
+                          className="app-box app-box--c-brand-text-ml-4-cur-pointer"
+                        >
+                          全部员工
+                        </a>
+                        挑一位。
+                      </span>
+                    }
+                  />
+                </div>
+              ))}
+
+            {view === 'employees' && <EmployeesPage />}
+
+            {view === 'orchestration' && <OrchestrationPage />}
+
+            {/* ⭐ tasks / dashboard 是**深链**: 画布仍是编排页/观测页, 只是激活对应页签
+                (页签值与 view id 同源 ⇒ views.ts::CANVAS_TAB_VIEWS) */}
+            {view === 'tasks' && <OrchestrationPage initialTab={CANVAS_TAB_VIEWS.orchestration} />}
+
+            {view === 'approvals' && <WorkforceView initialTab="approvals" />}
+
+            {view === 'observability' && <ObservabilityPage />}
+
+            {view === 'dashboard' && <ObservabilityPage initialTab={CANVAS_TAB_VIEWS.observability} />}
+
+            {/* ---------- 设置区 (两模块共享) ---------- */}
+            {view === 'extensions' && <ExtensionManager />}
+
+            {view === 'admin' && (
+              <Tabs
+                style={{ padding: '0 24px', background: 'var(--bg-canvas)', height: '100%' }}
+                items={[
+                  { key: 'users', label: '用户管理', children: <UserManager /> },
+                  { key: 'teams', label: '团队管理', children: <TeamManager /> },
+                  { key: 'roles', label: '角色权限', children: <RoleManager /> },
+                  { key: 'autonomy', label: '自主运行', children: <AutonomySwitches /> },
+                ]}
               />
-              <div style={{ flex: 1, minWidth: 0, overflow: 'hidden' }}>
-                <ChatWindow />
-              </div>
-            </div>
-          )}
+            )}
 
-          {view === 'tasks' && <WorkforceView initialTab="tasks" />}
-          {view === 'approvals' && <WorkforceView initialTab="approvals" />}
-          {view === 'docs' && <DocumentManager />}
-          {view === 'graph' && (
-            <Suspense fallback={<ViewLoading />}>
-              <GraphView />
-            </Suspense>
-          )}
-          {view === 'extensions' && <ExtensionManager />}
-          {view === 'dashboard' && (
-            <Suspense fallback={<ViewLoading />}>
-              <DashboardView />
-            </Suspense>
-          )}
-          {view === 'admin' && (
-            <Tabs
-              style={{ padding: '0 24px', background: 'var(--bg-canvas)', height: '100%' }}
-              items={[
-                { key: 'users', label: '用户管理', children: <UserManager /> },
-                { key: 'teams', label: '团队管理', children: <TeamManager /> },
-                { key: 'roles', label: '角色权限', children: <RoleManager /> },
-              ]}
-            />
-          )}
-        </Content>
+            {/* 右下角通知 FAB (纯通知, 不跳页) */}
+            <MessageDock />
+
+            {/* ⭐ 全局右侧抽屉 —— 唯一的详情载体 */}
+            <AppDrawer />
+          </Content>
+        </Layout>
       </Layout>
     </Layout>
   )

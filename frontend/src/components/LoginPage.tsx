@@ -60,27 +60,12 @@ export default function LoginPage() {
 
   return (
     <div
-      style={{
-        // dvh 而非 vh: 移动端地址栏收展时 100vh 会高出一截导致跳动
-        minHeight: '100dvh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        background: 'var(--bg-app)',
-      }}
+      className="login-block login-block--mh-100dvh-d-flex-ai-center-jc-center-bg-bg-app"
     >
       <div
-        style={{
-          width: 380,
-          padding: '40px 32px',
-          background: 'var(--bg-canvas)',
-          border: '1px solid var(--border-default)',
-          borderRadius: 'var(--radius-lg)',
-          /* 卡片零投影 (与全站"层级靠明度"纪律一致) —— 登录卡不是浮层,
-             发丝边 + 明度差足够把它从画布上托起来 */
-        }}
+        className="login-box login-box--w-380-p-40px-32px-bg-bg-canvas-bd-1px-solid-var--1pye1k"
       >
-        <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 20 }}>
+        <div className="login-block-mb login-block-mb--d-flex-jc-center-mb-20">
           {/* V 字品牌标记 (放大版) — 唯一出处 BrandMark.tsx。暗色吸光黑体系
              下保持纯描边, 与 LeftNav 品牌标同源。 */}
           <BrandGlyph size={52} />

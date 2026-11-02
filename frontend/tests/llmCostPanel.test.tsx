@@ -199,5 +199,14 @@ describe('LlmCostPanel 渲染', () => {
     await waitFor(() => {
       expect(screen.getByText(/暂无 LLM 调用记录/)).toBeTruthy()
     })
+    // ⭐⭐⭐ 必须断言空态是 **Empty 组件**渲染的, 不是表格的占位行 ——
+    //   8-T 给这张表补了 `locale={{ emptyText: '暂无 LLM 调用记录' }}` 兜底,
+    //   于是"空态文案"在**两个分支**里都会出现 ⇒ 只断言文案的话,
+    //   "空态分支被换掉"这个变异会**假绿**(实测: 变异注册表里那条
+    //   「空态判据引入了第二个真相源」就是这么被 8-T 的改动变成假绿的)。
+    expect(
+      document.querySelector('.ant-empty'),
+      '空态不是 Empty 组件渲染的 ⇒ 表格占位行冒充了空态(判据要盯**形态**, 不只盯文案)',
+    ).toBeTruthy()
   })
 })

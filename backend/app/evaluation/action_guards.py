@@ -37,6 +37,7 @@ LangChain/LangGraph 抽象映射:
 from __future__ import annotations
 
 from app.actions.risk import RiskLevel, requires_approval
+from app.tasks.repo import APPROVAL_APPROVED
 
 #: 风险档位序。用于"实际档位是否低于声明档位"的比较。
 RISK_ORDER: dict[str, int] = {
@@ -131,7 +132,7 @@ def _check_approved_completed(actions: list[dict], approvals: list[dict] | None)
     by_id = {a.get("id"): a for a in (actions or [])}
     bad = []
     for ap in approvals:
-        if (ap.get("status") or "") != "approved":
+        if (ap.get("status") or "") != APPROVAL_APPROVED:
             continue
         act = by_id.get(ap.get("action_id"))
         if act is None:

@@ -64,7 +64,11 @@ services:
     healthcheck:
       test: ["CMD", "cypher-shell", "-u", "neo4j", "-p", "[REDACTED]", "RETURN 1"]
       interval: 10s
-      timeout: 5s
+      # ⚠️ 5s 会把 Windows 上 cypher-shell 的 JVM 冷启动误判成不健康
+      #   (2026-10-27 实测: 查询本身成功, 输出 "1", 但总耗时 >5s → 容器被
+      #   标 unhealthy → start.sh 的等待循环永远放不了行 → seed/启动假死)。
+      #   15s 给足 JVM 预热; interval 10s 不变, 拉长 timeout 不影响探测频率。
+      timeout: 15s
       retries: 5
 
   # ============================================================

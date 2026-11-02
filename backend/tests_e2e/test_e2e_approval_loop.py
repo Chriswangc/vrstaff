@@ -52,7 +52,12 @@ def _actions(admin_client, task_id: str) -> list[dict]:
 
 
 def _pending_approvals_for(client, task_id: str) -> list[dict]:
-    """该任务当前所有 pending 审批单 (GET /api/approvals 直接返回数组)。"""
+    """该任务当前所有 pending 审批单。
+
+    ⭐ 8-L: GET /api/approvals 的响应体是 **对象** {approvals, total}
+    (裸 list 时前端只能拿 len() 当待批总数, 超过 limit 会永久封顶)。
+    旧写法(裸数组)一并兼容, 免得这份 E2E 辅助函数成为"契约已改"的隐形受害者。
+    """
     resp = client.get("/api/approvals", params={"status_filter": "pending"})
     resp.raise_for_status()
     body = resp.json()

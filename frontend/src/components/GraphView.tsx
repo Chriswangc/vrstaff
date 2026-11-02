@@ -1,7 +1,9 @@
 /**
  * GraphView.tsx — 知识图谱可视化（Linear 风格 · 骨架 loading）
  *
- * - 顶部 toolbar 由 App 的 TopBar 提供，这里只做"适配画布/刷新"两个轻操作
+ * - ⚠️ 2026-10-29 双模块 IA 重塑: 知识图谱不再是"页面级 toolbar + 整块画布",
+ *   而是**右抽屉**承载 (70vw 宽) ⇒ 这里的 toolbar 属于抽屉内容, 由 GraphDrawer 渲染。
+ *   本组件只做"适配画布/刷新"两个轻操作。
  * - Loading 用骨架占位代替 Spin 旋转
  * - 节点配色：**白底 + 彩色描边 + 彩色文字**（浅色主题方案）
  *   分类信息由描边色与标签色编码，节点底色不再承载分类 ——
@@ -18,12 +20,16 @@ import { cssToken } from './employeesTokens'
 // fallback 值的唯一出处 = tokens.gen (tokens.css 的投影), 不再手写第三份 hex
 import { tokens } from '../theme/tokens.gen'
 import { LABEL_NAMES } from './graphLabels'
+import { buildGraphStatsTitle } from './graphStatsTitle'
+// ⭐ 批次 8-U: 关联节点的标题文案是纯函数, 单独成模块(不拖 G6 进单测)。
+import { buildNeighborTotalText } from './graphNeighborTitle'
 import SemanticTag from './SemanticTag'
+import { useDrawerEscape } from '../hooks/useDrawerEscape'
 
 /**
- * 节点类型 → 强调色 (描边 + 文字共用一套色)。
+ * 节点类型 → 强调色 token (描边 + 文字共用一套色)。
  *
- * 值来自 tokens.css 的 --node-*-accent token(浅色档), 经 cssToken 读取。
+ * 值来自 tokens.css 的 --node-*-accent token(两档), 经 cssToken 读取。
  * 标签 → token 的对应关系:
  *   Product/PricePlan → product · Feature → feature · ErrorCode → error-code
  *   Policy → policy · Department → department · Restriction/FAQ → faq
@@ -41,20 +47,37 @@ const NODE_ACCENT_TOKEN: Record<string, string> = {
   Document: '--node-document-accent',
 }
 
-/** 节点强调色: 描边与文字同色 (同一语义不搞两套色) */
-export const LABEL_ACCENT_COLORS: Record<string, string> = Object.fromEntries(
-  Object.entries(NODE_ACCENT_TOKEN).map(([label, token]) => [
-    label,
-    cssToken(token, token === '--node-document-accent' ? tokens.nodeDocumentAccent : tokens.nodeProductAccent),
-  ])
-)
+/**
+ * ⭐ canvas 读不到 CSS var —— 所以色值在组件内**现读** computed style,
+ *   而不是抄成模块级常量 (抄了就是第二份真相源, tokens.css 一改就静默漂移)。
+ *   单主题 (2026-10-29) ⇒ 色板不会变 ⇒ useMemo 依赖恒为 []。
+ */
+export interface GraphColors {
+  /** 节点强调色: 描边与文字同色 (同一语义不搞两套色) */
+  labels: Record<string, string>
+  /** 节点底色: 面板底色档。未知标签(如 Tool)用次级面兜底。 */
+  nodeFill: string
+  nodeFillFallback: string
+  /** 强调色缺失时的兜底 (中性描边, 不猜彩色) */
+  accentFallback: string
+}
 
-/** 节点底色: 全部白。未知标签(如 Tool)用次级面兜底, 至少是个可见的圆点。 */
-const NODE_FILL = cssToken('--node-fill', tokens.nodeFill)
-const NODE_FILL_FALLBACK = cssToken('--node-fill-fallback', tokens.nodeFillFallback)
-
-/** 强调色缺失时的兜底 (中性描边, 不猜彩色) */
-const ACCENT_FALLBACK = cssToken('--border-strong', tokens.borderStrong)
+export function resolveGraphColors(): GraphColors {
+  return {
+    labels: Object.fromEntries(
+      Object.entries(NODE_ACCENT_TOKEN).map(([label, token]) => [
+        label,
+        cssToken(
+          token,
+          token === '--node-document-accent' ? tokens.nodeDocumentAccent : tokens.nodeProductAccent
+        ),
+      ])
+    ),
+    nodeFill: cssToken('--node-fill', tokens.nodeFill),
+    nodeFillFallback: cssToken('--node-fill-fallback', tokens.nodeFillFallback),
+    accentFallback: cssToken('--border-strong', tokens.borderStrong),
+  }
+}
 
 // LABEL_NAMES 已拆到 ./graphLabels (见该文件头部注释: 拆它是为了让本组件能被懒加载)
 
@@ -104,6 +127,19 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
   const [detailLoading, setDetailLoading] = useState(false)
   const { message } = AntApp.useApp()
 
+  // ⭐⭐⭐ 8-W: ESC 兜底 —— 节点详情抽屉用了 `autoFocus={false}`,
+  //   焦点不在面板里 ⇒ rc-drawer 自己的 ESC 处理器收不到按键
+  //   ⇒ 必须由本 hook 在 document 上兜, 否则 ESC 关不掉这个抽屉。
+  const closeDetailDrawer = useCallback(() => {
+    setDetail(null)
+    setDetailLoading(false)
+  }, [])
+  useDrawerEscape(!!detail || detailLoading, closeDetailDrawer)
+
+  // ⭐ canvas 读不到 CSS var, 所以色值在组件内现读 computed style。
+  //   单主题 (2026-10-29) ⇒ 色板不会变 ⇒ memo 依赖恒为 []。
+  const colors = useMemo(() => resolveGraphColors(), [])
+
   /** 图里实际出现的标签集合(数据驱动, 不写死)。 */
   const dataLabels = useMemo(() => {
     const labels = new Set<string>()
@@ -130,6 +166,30 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
   }, [rawData, filter])
 
   /**
+   * ⭐⭐ 关联节点的**标题文案** (2026-10-31 批次 8-U)。
+   *
+   *   · `neighbors_total` = 权限过滤后的**真实条数**(后端下发, 不限 50);
+   *   · `neighbors`       = 只取**前 50 条**的列表。
+   *   ⇒ 两者不等时必须**说清楚**「只显示前 N 条」——
+   *     否则「关联节点（50）」会被读成"一共就 50 个"(8-U 实测的假话)。
+   *   ⇒ 后端没下发总数时**退回显示条数**(不假装知道总数)。
+   */
+  const neighborTotalText = useMemo(
+    () =>
+      buildNeighborTotalText({
+        shown: detail?.neighbors.length ?? 0,
+        total: detail?.neighbors_total,
+      }),
+    [detail],
+  )
+
+  /**
+   * 工具条 tooltip 里的**总数**文案 (2026-10-30 批次 8-N, G-19)。
+   * 实现与理由见 graphStatsTitle.ts —— 单独成模块是为了让单测不必拖进 G6。
+   */
+  const statsTitle = useMemo(() => buildGraphStatsTitle(rawData?.stats), [rawData])
+
+  /**
    * 每种标签各有几个节点（图例上标数量）。
    * 没有它, "点了某类图例但数字没变"对用户是谜 —— 真相是那一类本来就没有节点。
    */
@@ -141,7 +201,7 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
     return counts
   }, [rawData])
 
-  /** 渲染图（filter 或数据变化时调用） */
+  /** 渲染图（filter / 数据 / 主题变化时调用） */
   const renderGraph = useCallback((data: GraphData, currentFilter: Set<string>) => {
     if (!containerRef.current) return
 
@@ -173,15 +233,15 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
         style: {
           size: (d: any) => (d?.data?.label === 'Document' ? [46, 26] : 22),
           radius: (d: any) => (d?.data?.label === 'Document' ? 6 : 11),
-          // ⭐ 浅色方案: 白底 + 彩色描边。分类由描边色编码, 底色不再承载分类 ——
-          //   七个标签类同时用彩色底, 在白画布上就是一片马赛克。
+          // ⭐ 面板底色 + 彩色描边。分类由描边色编码, 底色不再承载分类 ——
+          //   七个标签类同时用彩色底, 在画布上就是一片马赛克。
           fill: (d: any) => {
             const label = d?.data?.label
-            return LABEL_ACCENT_COLORS[label] ? NODE_FILL : NODE_FILL_FALLBACK
+            return colors.labels[label] ? colors.nodeFill : colors.nodeFillFallback
           },
           stroke: (d: any) => {
             const label = d?.data?.label
-            return LABEL_ACCENT_COLORS[label] || ACCENT_FALLBACK
+            return colors.labels[label] || colors.accentFallback
           },
           lineWidth: 1.5,
           labelText: (d: any) => {
@@ -193,7 +253,7 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
           // 标签文字也用分类色 —— 与描边同色, 同一语义不搞两套色
           labelFill: (d: any) => {
             const label = d?.data?.label
-            return LABEL_ACCENT_COLORS[label] || cssToken('--text-primary', tokens.textPrimary)
+            return colors.labels[label] || cssToken('--text-primary', tokens.textPrimary)
           },
           labelFontWeight: 500,
         },
@@ -234,7 +294,7 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
 
     graph.render()
     graphRef.current = graph
-  }, [])
+  }, [colors])
 
   /** 加载数据 */
   const loadGraph = useCallback(async () => {
@@ -292,7 +352,7 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
         <span
           style={styles.stats}
           data-testid="graph-stats"
-          title={`全量 ${rawData?.stats?.node_count ?? 0} 节点 · ${rawData?.stats?.edge_count ?? 0} 关系`}
+          title={statsTitle}
         >
           {/* ⭐ 显示的是**当前画出来的**数量, 不是 API 的全量 ——
               图例一能筛选, 全量数字就成了"没有反馈的假数据": 点了图例之后
@@ -300,7 +360,7 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
               全量放在 title 里, 需要时能查。 */}
           {visibleNodeCount} 节点 · {visibleEdgeCount} 关系
         </span>
-        <div style={{ flex: 1 }} />
+        <div className="graph-row graph-row--fx-1" />
         <Button icon={<AimOutlined />} size="small" onClick={() => graphRef.current?.fitView()}>
           适配
         </Button>
@@ -314,9 +374,9 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
         {/* 加载骨架（替代 Spinner 旋转） */}
         {loading && (
           <div style={styles.loadingOverlay}>
-            <div className="skeleton" style={{ width: 140, height: 12, borderRadius: 4, marginBottom: 12 }} />
-            <div className="skeleton" style={{ width: 220, height: 12, borderRadius: 4, marginBottom: 12 }} />
-            <div className="skeleton" style={{ width: 180, height: 12, borderRadius: 4 }} />
+            <div className="skeleton skeleton--w-140-h-12-br-4-mb-12" />
+            <div className="skeleton skeleton--w-220-h-12-br-4-mb-12" />
+            <div className="skeleton skeleton--w-180-h-12-br-4" />
           </div>
         )}
 
@@ -379,23 +439,11 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
                 onClick={() => toggleLabel(label)}
               >
                 <span
-                  style={{
-                    width: 10,
-                    height: 10,
-                    borderRadius: '50%',
-                    // 图例色点与画布上的节点**同一套表达**: 白底 + 彩色描边。
-                    // 未知标签(不在 LABEL_ACCENT_COLORS 里, 例如写进图谱的 Tool 节点)
-                    // 用次级面 + 中性描边兜底 —— 至少是个可见的圆点, 不是透明点。
-                    // ⚠️ 想要专属颜色得先加 tokens.css 的 --node-*-accent 再 gen:tokens,
-                    //   那是另一件事, 这里不擅自扩色板。
-                    background: LABEL_ACCENT_COLORS[label] ? NODE_FILL : NODE_FILL_FALLBACK,
-                    border: `1px solid ${LABEL_ACCENT_COLORS[label] || ACCENT_FALLBACK}`,
-                    flexShrink: 0,
-                  }}
+                  className="graph-box graph-box--w-10-h-10-br-50pct-fs2-0" style={{ background: colors.labels[label] ? colors.nodeFill : colors.nodeFillFallback, border: `1px solid ${colors.labels[label] || colors.accentFallback}` }}
                 />
                 <span>{name}</span>
                 {/* 数量: 让图例本身带信息, 也让"点了没反应"(该类型本就 0 节点)可解释 */}
-                <span style={{ marginLeft: 'auto', opacity: 0.65 }}>{count}</span>
+                <span className="graph-box-ml graph-box-ml--ml-auto-op-0d65">{count}</span>
               </button>
             )
           })}
@@ -411,27 +459,51 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
             : '节点详情'
         }
         open={!!detail || detailLoading}
-        onClose={() => {
-          setDetail(null)
-          setDetailLoading(false)
-        }}
-        width={400}
+        onClose={closeDetailDrawer}
+        // ⭐⭐⭐ 8-W: 响应式宽度 —— 窄屏上 400px 固定宽会把抽屉推出视口。
+        //   与 stores/drawer.ts 的 DRAWER_WIDTHS 同一套写法 (min + 100vw)。
+        width="min(400px, 100vw)"
+        /**
+         * ⭐⭐⭐ 8-W: **非模态** —— 与全局抽屉 AppDrawer 同一条规则。
+         *
+         * 这一层是**嵌套**抽屉(它渲染在 AppDrawer 的 graph 档内容里),
+         * 而 antd Drawer 默认带全屏遮罩 ⇒ 点开节点的瞬间, 一层遮罩
+         * **同时锁死左栏与图谱画布**, 连画布本身都点不动。
+         * ⇒ mask={false}: 遮罩不挡路, 图谱画布仍可点。
+         *
+         * ⚠️ 已知边界(本批**不做**, 如实登记):
+         *   这里仍是**第二个抽屉外壳**(嵌套)。仓库约定是"外壳归 AppDrawer",
+         *   但节点详情是**图谱抽屉的二级面板** —— 把它收进全局 store 会
+         *   **顶掉图谱抽屉本身**(全局抽屉只有一个 kind)。
+         *   要彻底消掉它得把它改成图谱抽屉内的内联面板(UI 改造, 且该路径
+         *   当前**零 e2e 覆盖**)⇒ 本批只修"看得见的症状"(遮罩 + 宽度),
+         *   结构那一层留到有浏览器级覆盖时再做。
+         */
+        mask={false}
+        /**
+         * ⭐⭐ 8-W: **不抢焦点** —— 与 AppDrawer 同一条规则。
+         *   非模态面板不该把用户的位置拽走。规则由 drawerFamily 守卫统一守。
+         *
+         * ⚠️⚠️ 代价: 因为不抢焦点, rc-drawer 的 ESC 处理器(挂在面板上)收不到按键
+         *   ⇒ 必须由 `useDrawerEscape` 在 document 层兜住 (见下面那行 hook 调用)。
+         */
+        autoFocus={false}
       >
         {detailLoading && (
           <div>
-            <div className="skeleton" style={{ width: '60%', height: 12, borderRadius: 4, marginBottom: 10 }} />
-            <div className="skeleton" style={{ width: '90%', height: 12, borderRadius: 4, marginBottom: 10 }} />
-            <div className="skeleton" style={{ width: '70%', height: 12, borderRadius: 4 }} />
+            <div className="skeleton skeleton--w-60pct-h-12-br-4-mb-10" />
+            <div className="skeleton skeleton--w-90pct-h-12-br-4-mb-10" />
+            <div className="skeleton skeleton--w-70pct-h-12-br-4" />
           </div>
         )}
         {detail && (
           <>
             {/* ⚠️ 分类标签走 SemanticTag: 把 hex 塞给 antd Tag 的 color prop 会走
                "自定义色"反色逻辑 —— 浅底上就是深底白字, 可读性直接崩掉。 */}
-            <SemanticTag tone={LABEL_ACCENT_COLORS[detail.label] || cssToken('--text-tertiary', tokens.textTertiary)}>
+            <SemanticTag tone={colors.labels[detail.label] || cssToken('--text-tertiary', tokens.textTertiary)}>
               {LABEL_NAMES[detail.label] || detail.label}
             </SemanticTag>
-            <div style={{ marginTop: 16 }}>
+            <div className="graph-box-mt graph-box-mt--mt-16">
               {Object.entries(detail.node).map(([k, v]) => (
                 <div key={k} style={styles.attrRow}>
                   <span style={styles.attrKey}>{k}</span>
@@ -446,19 +518,18 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
             </div>
             {detail.neighbors.length > 0 && (
               <>
-                <h4 style={{ margin: '16px 0 8px', fontSize: 'var(--text-md)', fontWeight: 600 }}>
-                  关联节点（{detail.neighbors.length}）
+                <h4 className="graph-box-m graph-box-m--m-16px-0-8px-fs-text-md-fw-600">
+                  {/* ⭐⭐ 2026-10-31 批次 8-U: 括号里的数是**权限过滤后的真实总数**
+                      (后端 neighbors_total), 不是"当前显示了几条"。
+                      列表只取前 50 条 ⇒ 被截断时必须说清楚"只显示前 N 条" ——
+                      否则「关联节点（50）」会被读成"一共就 50 个"。 */}
+                  关联节点（{neighborTotalText}）
                 </h4>
                 {detail.neighbors.map((nb, i) => (
                   <div key={i} style={styles.neighborRow}>
-                    <span style={{
-                      width: 10, height: 10, borderRadius: '50%',
-                      background: LABEL_ACCENT_COLORS[nb.label] ? NODE_FILL : NODE_FILL_FALLBACK,
-                      border: `1px solid ${LABEL_ACCENT_COLORS[nb.label] || ACCENT_FALLBACK}`,
-                      flexShrink: 0,
-                    }} />
-                    <span style={{ fontWeight: 500 }}>{nb.name}</span>
-                    <span style={{ color: 'var(--text-tertiary)', fontSize: 'var(--text-xs)', marginLeft: 'auto' }}>
+                    <span className="graph-box graph-box--w-10-h-10-br-50pct-fs2-0" style={{ background: colors.labels[nb.label] ? colors.nodeFill : colors.nodeFillFallback, border: `1px solid ${colors.labels[nb.label] || colors.accentFallback}` }} />
+                    <span className="graph-text graph-text--fw-500">{nb.name}</span>
+                    <span className="graph-box-c graph-box-c--c-muted-fs-xs-ml-auto">
                       {nb.direction === 'out' ? '→' : '←'} {nb.relation}
                     </span>
                   </div>

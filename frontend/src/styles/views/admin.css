@@ -1,0 +1,420 @@
+/* ============================================================
+ * styles/views/admin.css —— 管理、配置与登录
+ *
+ * 由 scripts/dev/codemod_inline_styles.mjs 从内联样式迁移而来（2026-10-29 · T18）。
+ * 纪律：只放类与结构，色值/间距一律 var(--token)；算不出来的动态值留内联。
+ * 相同声明已合并成一条规则（选择器列表）⇒ 改一处生效。
+ * ============================================================ */
+
+/* BrandMark.tsx */
+.brand-block--d-inline-flex-ai-center-jc-center-w-64-h-64-br-r-1u4e1e
+{
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--brand) 12%, transparent);
+  border: 1px solid var(--border-default);
+}
+
+/* CodePane.tsx */
+.code-block--d-flex-fd-col-mh-0-bg-code-bg-bd-1px-solid-var-c-1djqe5
+{
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--code-bg);
+  border: 1px solid var(--code-border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+/* CodePane.tsx */
+.code-block-ai--d-flex-ai-center-g-space-2-p-6px-12px-bdb-1px-so-z1x52e
+{
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--code-border);
+  font-size: var(--text-xs);
+  color: var(--code-color);
+  opacity: 0.85;
+  flex-shrink: 0;
+}
+
+/* CodePane.tsx */
+.code-text--ff-font-mono-fw-500
+{
+  font-family: var(--font-mono);
+  font-weight: 500;
+}
+
+/* CodePane.tsx */
+.code-block-ml--ml-auto-d-inline-flex-g-8-ai-center
+{
+  margin-left: auto;
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+}
+
+/* CodePane.tsx */
+.code-block-m--m-0-p-10px-12px-ov-auto-ff-font-mono-fs-12-lh-1d-ihjg7p
+{
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--code-color);
+  white-space: pre;
+  flex: 1;
+  min-height: 0;
+}
+
+/* CodePane.tsx */
+.code-row--d-flex-g-10
+{
+  display: flex;
+  gap: 10px;
+}
+
+/* CodePane.tsx */
+.code-box--op-0d4-us-none-mw-28-ta-right
+{
+  opacity: 0.4;
+  user-select: none;
+  min-width: 28px;
+  text-align: right;
+}
+
+/* CodePane.tsx */
+.code-box-ws--ws-pre-wrap-mw-0
+{
+  white-space: pre-wrap;
+  min-width: 0;
+}
+
+/* DemoBadge.tsx */
+.demo-badge
+{
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  font-size: var(--text-xs);
+  line-height: 1;
+  color: var(--text-tertiary);
+  background: var(--bg-hover);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  white-space: nowrap;
+  cursor: help;
+  flex-shrink: 0;
+}
+
+/* ErrorBoundary.tsx */
+.err-box--m-space-6-p-space-6-bg-bg-canvas-bd-1px-solid-va-lf5kq4
+{
+  margin: var(--space-6);
+  padding: var(--space-6);
+  background: var(--bg-canvas);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-md);
+  font-family: var(--font-body);
+}
+
+/* ErrorBoundary.tsx */
+.err-box-fs--fs-text-md-fw-600-c-danger-mb-space-2
+{
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--danger);
+  margin-bottom: var(--space-2);
+}
+
+/* ErrorBoundary.tsx */
+.err-box-fs-2--fs-sm-c-secondary-mb-space-3
+{
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  margin-bottom: var(--space-3);
+}
+
+/* ErrorBoundary.tsx */
+.err-box-p--p-6px-12px-bd-1px-solid-var-border-default-bg-bg-1x7rys
+{
+  padding: 6px 12px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  font-size: var(--text-sm);
+}
+
+/* ExtensionManager.tsx */
+.ext-block--p-24-h-full-ov-auto-bg-bg-app
+{
+  padding: 24px;
+  height: 100%;
+  overflow: auto;
+  background: var(--bg-app);
+}
+
+/* ExtensionManager.tsx · RoleManager.tsx · UserManager.tsx */
+.ext-block-mb--mb-16-d-flex-jc-between-ai-center,
+.role-block--mb-16-d-flex-jc-between-ai-center,
+.usrm-block--mb-16-d-flex-jc-between-ai-center
+{
+  margin-bottom: 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+/* ExtensionManager.tsx */
+.ext-box--m-0-c-primary
+{
+  margin: 0;
+  color: var(--text-primary);
+}
+
+/* ExtensionManager.tsx */
+.ext-box-c--c-muted-fs-sm-mt-4
+{
+  color: var(--text-tertiary);
+  font-size: var(--text-sm);
+  margin-top: 4px;
+}
+
+/* ExtensionManager.tsx */
+.ext-box-mb--mb-12-c-success
+{
+  margin-bottom: 12px;
+  color: var(--success);
+}
+
+/* ExtensionManager.tsx */
+.ext-box-mb-2--mb-12
+{
+  margin-bottom: 12px;
+}
+
+/* ExtensionManager.tsx */
+.ext-box-fw--fw-600-mb-6
+{
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+/* ExtensionManager.tsx */
+.ext-box-mb-3--mb-12-c-secondary
+{
+  margin-bottom: 12px;
+  color: var(--text-secondary);
+}
+
+/* ExtensionManager.tsx */
+.ext-box-mb-4--mb-12-p-12-bg-bg-hover-br-radius-md
+{
+  margin-bottom: 12px;
+  padding: 12px;
+  background: var(--bg-hover);
+  border-radius: var(--radius-md);
+}
+
+/* ExtensionManager.tsx */
+.ext-box-fw-2--fw-600-mb-4
+{
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+/* ExtensionManager.tsx */
+.ext-text--fs-base-c-secondary-ws-pre-wrap
+{
+  font-size: var(--text-base);
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+}
+
+/* ExtensionManager.tsx */
+.ext-box-p--p-16-bg-danger-soft-c-danger-br-radius-md
+{
+  padding: 16px;
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-radius: var(--radius-md);
+}
+
+/* LlmCostPanel.tsx */
+.cost-text--c-primary-ff-font-mono
+{
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+}
+
+/* LlmCostPanel.tsx */
+.cost-text-v--c-primary
+{
+  color: var(--text-primary);
+}
+
+/* LlmCostPanel.tsx */
+.cost-text-c--c-secondary-font-variant-numeric-tabular-nums
+{
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* LlmCostPanel.tsx */
+.cost-text-font-variant-numeric--c-primary-font-variant-numeric-tabular-nums
+{
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* LoginPage.tsx */
+.login-block--mh-100dvh-d-flex-ai-center-jc-center-bg-bg-app
+{
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-app);
+}
+
+/* LoginPage.tsx */
+.login-box--w-380-p-40px-32px-bg-bg-canvas-bd-1px-solid-var--1pye1k
+{
+  width: 380px;
+  padding: 40px 32px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+}
+
+/* LoginPage.tsx */
+.login-block-mb--d-flex-jc-center-mb-20
+{
+  display: flex;
+  justify-content: center;
+  margin-bottom: 20px;
+}
+
+/* RoleManager.tsx */
+.role-box--mb-16
+{
+  margin-bottom: 16px;
+}
+
+/* RoleManager.tsx */
+.role-box-mb--mb-8-fw-600-fs-base-c-secondary
+{
+  margin-bottom: 8px;
+  font-weight: 600;
+  font-size: var(--text-base);
+  color: var(--text-secondary);
+}
+
+/* RoleManager.tsx */
+.role-text--fs-base
+{
+  font-size: var(--text-base);
+}
+
+/* RoleManager.tsx */
+.role-box-c--c-muted-fs-xs-ml-8
+{
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  margin-left: 8px;
+}
+
+/* RoleManager.tsx · UserManager.tsx */
+.role-box-p--p-space-6,
+.usrm-box--p-space-6
+{
+  padding: var(--space-6);
+}
+
+/* RoleManager.tsx · UserManager.tsx */
+.role-box-m--m-0,
+.usrm-box-m--m-0
+{
+  margin: 0;
+}
+
+/* RoleManager.tsx · UserManager.tsx */
+.role-col--d-flex-fd-col-g-16,
+.usrm-col--d-flex-fd-col-g-16
+{
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* RoleManager.tsx · UserManager.tsx */
+.role-box-mb-2--mb-6-c-secondary-fs-base,
+.usrm-box-mb--mb-6-c-secondary-fs-base
+{
+  margin-bottom: 6px;
+  color: var(--text-secondary);
+  font-size: var(--text-base);
+}
+
+/* RoleManager.tsx */
+.role-text-c--c-muted-fs-xs
+{
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+}
+
+/* UserManager.tsx */
+.usrm-text--ff-monospace
+{
+  font-family: monospace;
+}
+
+/* UserManager.tsx */
+.usrm-text-c--c-muted-fs-12
+{
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
+
+/* UserMenu.tsx */
+.umenu-box--p-4px-0
+{
+  padding: 4px 0;
+}
+
+/* UserMenu.tsx */
+.umenu-text--c-primary-fw-600-fs-text-md
+{
+  color: var(--text-primary);
+  font-weight: 600;
+  font-size: var(--text-md);
+}
+
+/* UserMenu.tsx */
+.umenu-block--mt-4-d-flex-g-4
+{
+  margin-top: 4px;
+  display: flex;
+  gap: 4px;
+}
+
+/* UserMenu.tsx */
+.umenu-block-maw--maw-120-ov-hidden-tov-ellipsis-ws-nowrap
+{
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

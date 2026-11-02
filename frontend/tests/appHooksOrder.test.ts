@@ -54,18 +54,24 @@ describe('App.tsx hooks 顺序', () => {
     ).toEqual([])
   })
 
-  it('useChatStore 在 LoginPage 守卫之前注册', () => {
+  it('每个被调用的 store hook 都在 LoginPage 守卫之前注册', () => {
+    // 2026-10-26 三栏新架构: App 不再直接订阅 chat store (对话相关的订阅
+    // 移入 ChatRetrievalPage)。App 自己的 store hooks (auth/conversation/
+    // workforce/navigation) 仍然全部必须注册在早返回之前 —— 同一条白屏不变量。
     const guard = firstEarlyReturn()!
-    const i = lines.findIndex((l) => /useChatStore\(\)/.test(l))
-    expect(i, 'useChatStore 应在 App.tsx 中被调用').toBeGreaterThan(-1)
-    expect(
-      i + 1,
-      'useChatStore 必须注册在 `return <LoginPage />` 之前, 否则登录瞬间崩溃',
-    ).toBeLessThan(guard)
+    const hookNames = ['useAuthStore(', 'useConversationStore(', 'useWorkforceStore(', 'useNavigationStore(']
+    for (const name of hookNames) {
+      const i = lines.findIndex((l) => l.includes(name))
+      expect(i, `${name} 应在 App.tsx 中被调用`).toBeGreaterThan(-1)
+      expect(
+        i + 1,
+        `${name} 必须注册在 \`return <LoginPage />\` 之前, 否则登录瞬间崩溃`,
+      ).toBeLessThan(guard)
+    }
   })
 
-  it('useChatStore 确实被 App.tsx 引用(防止守卫形同虚设)', () => {
-    // 若有人把 chatStore 改成局部 import, 上面的行号断言会指向错误的行
-    expect(lines.join('\n')).toMatch(/import\s*\{[^}]*useChatStore[^}]*\}\s*from/)
+  it('useNavigationStore 确实被 App.tsx 引用(防止守卫形同虚设)', () => {
+    // 若有人把 navStore 改成局部 import, 上面的行号断言会指向错误的行
+    expect(lines.join('\n')).toMatch(/import\s*\{\s*useNavigationStore\s*\}\s*from/)
   })
 })

@@ -1,12 +1,15 @@
 /**
  * ============================================================
- * shoot-views.mjs — 逐视图截图 (浅色主题的视觉核验工具)
+ * shoot-views.mjs — 逐视图截图 (浅/深双主题的视觉核验工具)
  * ============================================================
  *
- * ⭐ 为什么需要它: 浅色/暗色主题的**渲染缺陷**单测与类型检查都看不见 ——
+ * ⭐ 为什么需要它: 主题的**渲染缺陷**单测与类型检查都看不见 ——
  *   "轴与条对不上"、"标签压在条上"、"兜底头像像坏图"、"色板用回内置配色",
  *   这些只有把每个视图**渲染出来看一眼**才会暴露。
  *   2026-10-21 那轮浅色迁移就是靠它揪出四个渲染缺陷的(见 CHANGELOG)。
+ *   2026-10-26 品牌双主题: 每个视图拍**浅色 + 深色**两张 (dark 轮在进入
+ *   页面前把 localStorage['vrstaff_theme'] 写成 'dark', 与 index.html
+ *   首帧脚本同 key —— 模拟"刷新后仍在深色"的真实路径)。
  *
  * 用法:
  *   # 凭据从环境变量来 —— **不硬编码**(硬编码凭据是安全扫描红线)
@@ -18,10 +21,16 @@
  * 参数:
  *   node scripts/shoot-views.mjs [baseUrl] [outDir]
  *   默认 baseUrl = http://localhost:13200, outDir = .theme-shots
+ *   SHOT_ONLY=dashboard —— 只拍指定视图(重拍用, 免整轮几分钟)
  *
  * 产物:
- *   <outDir>/<view>.png          每个视图一张
+ *   <outDir>/light-<view>.png / dark-<view>.png   每视图 × 两主题
  *   控制台输出每个视图新增的 console error 数(应为 0)
+ *
+ * ⚠️ 2026-10-29 双模块 IA 后的导航钩子:
+ *   导航面只剩左栏一条 —— 顶部两个模块入口 (module-switch-*) + 模块内分组
+ *   (rail-*) + 底部设置区 (rail-settings-*)。深链视图 (tasks/dashboard) 由
+ *   编排页/观测页的页签承载。
  */
 
 import { chromium } from '@playwright/test'
@@ -83,9 +92,6 @@ if (!login.ok) {
   process.exit(1)
 }
 
-await page.reload({ waitUntil: 'networkidle' })
-await page.waitForTimeout(1200)
-
 // ── 2) 拿一个员工 id (员工工作台视图要) ─────────────────────────────────
 const empId = await page.evaluate(async () => {
   const token = localStorage.getItem('vrstaff_access_token')
@@ -96,51 +102,142 @@ const empId = await page.evaluate(async () => {
 })
 console.log('EMPLOYEE:', empId)
 
-// ── 3) 逐视图截图 ──────────────────────────────────────────────────────
-// 导航钩子用 views.ts 里的 data-testid 约定(nav-<view>), 不靠文案 ——
-// 文案会改, testid 是约定。
-//
-// ⭐ 第三列 = fullPage。办公室是**整间场景**(一屏放不下的高度),
-//   viewport 截图会切掉半个房间 —— 那样核验的就不是"场景"了。
-const SHOTS = [
-  ['employees', 'nav-employees'],
-  ['office', 'nav-office', true],
-  ['workspace', empId ? `nav-employee-${empId}` : null],
-  ['tasks', 'nav-tasks'],
-  ['approvals', 'nav-approvals'],
-  ['chat', 'nav-chat'],
-  ['dashboard', 'nav-dashboard'],
-  ['docs', 'nav-docs'],
-  ['graph', 'nav-graph'],
-  ['extensions', 'nav-extensions'],
-  ['admin', 'nav-admin'],
+/**
+ * ⭐ 2026-10-29 双模块 IA 后的导航钩子:
+ *   导航面只剩**左栏一条** —— 顶部两个模块入口 + 模块内分组 + 底部设置区。
+ *   知识库: 会话(对话) / 文档; 虚拟员工: 工位(办公室/主管/员工位/全部员工)
+ *   / 编排 / 审批 / 观测; 设置区(拓展/管理)在左栏底部。
+ */
+const MODULE_SWITCH = {
+  knowledge: 'module-switch-knowledge',
+  workforce: 'module-switch-workforce',
+}
+
+async function gotoModule(m) {
+  await page.getByTestId(MODULE_SWITCH[m]).click({ timeout: 8000 })
+  await page.waitForTimeout(400)
+}
+
+/**
+ * 每个视图的进入路径 —— 与页面入口**同一个按钮**, 不绕过 UI 直接改状态。
+ * key = 截图名, value = 进入函数。
+ */
+const SHOTS = {
+  // ---------- 知识库 ----------
+  chat: async () => {
+    await gotoModule('knowledge')
+  },
+  docs: async () => {
+    await gotoModule('knowledge')
+    await page.getByTestId('rail-document-manager').click({ timeout: 8000 })
+  },
+  graph: async () => {
+    await gotoModule('knowledge')
+    await page.getByTestId('rail-graph').click({ timeout: 8000 })
+  },
+  // ---------- 虚拟员工 ----------
+  office: async () => {
+    await gotoModule('workforce')
+    await page.getByTestId('rail-office').click({ timeout: 8000 })
+  },
+  chief: async () => {
+    await gotoModule('workforce')
+    await page.getByTestId('rail-chief').click({ timeout: 8000 })
+  },
+  employees: async () => {
+    await gotoModule('workforce')
+    await page.getByTestId('rail-employees').click({ timeout: 8000 })
+  },
+  orchestration: async () => {
+    await gotoModule('workforce')
+    await page.getByTestId('rail-view-orchestration').click({ timeout: 8000 })
+  },
+  approvals: async () => {
+    await gotoModule('workforce')
+    await page.getByTestId('rail-view-approvals').click({ timeout: 8000 })
+  },
+  observability: async () => {
+    await gotoModule('workforce')
+    await page.getByTestId('rail-view-observability').click({ timeout: 8000 })
+  },
+  // ---------- 深链 (画布不变, 只切页签) ----------
+  tasks: async () => {
+    await gotoModule('workforce')
+    await page.getByTestId('rail-view-orchestration').click({ timeout: 8000 })
+    await page.getByText('任务台', { exact: true }).click({ timeout: 8000 })
+  },
+  dashboard: async () => {
+    await gotoModule('workforce')
+    await page.getByTestId('rail-view-observability').click({ timeout: 8000 })
+    await page.getByText('运行大盘', { exact: true }).click({ timeout: 8000 })
+  },
+  // ---------- 设置区 ----------
+  extensions: async () => {
+    await page.getByTestId('rail-settings-extensions').click({ timeout: 8000 })
+  },
+  workspace: async () => {
+    await gotoModule('workforce')
+    await page.getByTestId(`rail-employee-${empId}`).click({ timeout: 8000 })
+  },
+}
+
+/** 截图清单: [文件名, 是否整页] */
+const ALL_SHOTS = [
+  ['chat', false],
+  ['docs', false],
+  ['graph', false],
+  ['employees', false],
+  ['orchestration', false],
+  ['approvals', false],
+  ['observability', false],
+  ['extensions', false],
+  ['chief', false],
+  ['workspace', false],
+  ['office', true],
+  ['tasks', false],
+  ['dashboard', false],
 ]
 
-for (const [name, testid, fullPage] of SHOTS) {
-  if (!testid) {
-    console.log(`SKIP ${name} (没有目标)`)
-    continue
-  }
-  const before = consoleErrors.length
-  try {
-    await page.getByTestId(testid).click({ timeout: 8000 })
-    await page.waitForTimeout(2600) // 等懒加载视图 / 图表动画 / G6 布局
-    await page.screenshot({ path: resolve(OUT, `${name}.png`), fullPage: !!fullPage })
-    console.log(`OK   ${name}  (新增 console error: ${consoleErrors.length - before})`)
-  } catch (e) {
-    console.log(`FAIL ${name}: ${String(e).split('\n')[0]}`)
+// ── 3) 逐视图截图 (单主题, 2026-10-29) ─────────────────────────────────
+// ⭐ 上一轮是"浅/深双主题两轮": dark 轮靠 localStorage['vrstaff_theme'] 激活。
+//   单主题化后**没有第二档** ⇒ 这一圈整个退场 —— 不是"少拍一轮",
+//   是"再也没有另一个档需要核对"。
+{
+  const theme = 'light'
+  await page.reload({ waitUntil: 'networkidle' })
+  await page.waitForTimeout(1200)
+
+  for (const [name, fullPage] of ALL_SHOTS) {
+    if (name === 'workspace' && !empId) {
+      console.log('SKIP workspace (没有目标)')
+      continue
+    }
+    if (process.env.SHOT_ONLY && process.env.SHOT_ONLY !== name) continue
+    const before = consoleErrors.length
+    try {
+      await SHOTS[name]()
+      await page.waitForTimeout(2600) // 懒加载视图 / 图表动画 / G6 布局
+      // ⭐ 骨架屏消失才截图: /api/dashboard/stats 聚合接口实测 ~4.4s,
+      //   固定 2600ms 等不完 —— 拍到的全是 skeleton (2026-10-26 实测踩过)。
+      //   无骨架屏的视图此等待零开销(元素不存在立即成功); 骨架屏 15s
+      //   还不消失 = 真缺陷, 超时后照拍留证据。
+      await page
+        .waitForSelector('.ant-skeleton', { state: 'detached', timeout: 15000 })
+        .catch(() => {})
+      await page.screenshot({ path: resolve(OUT, `${theme}-${name}.png`), fullPage: !!fullPage })
+      console.log(`OK   ${theme}-${name}  (新增 console error: ${consoleErrors.length - before})`)
+    } catch (e) {
+      console.log(`FAIL ${theme}-${name}: ${String(e).split('\n')[0]}`)
+    }
   }
 }
 
-// ── 4) 虚拟办公室的抽屉态: 点工位卡开右侧抽屉 ────────────────────────────
-// ⚠️ 这一步单独拍: 抽屉**只有点开才看得见**, 而上面的逐视图清单里
-//   办公室那张是"卡阵全貌" —— 两张合起来才覆盖这个视图的两个状态。
-//   点的是"当前有活"的那张卡(否则抽屉里全是"无进行中任务", 看不出信息量)。
+// ── 4) 虚拟办公室的抽屉态 (单主题轮已覆盖全貌; 抽屉单独拍一张) ──────────
 try {
-  // ⚠️ 必须先切回办公室视图: 上面的循环最后停在 admin 视图, 而办公室的
-  //   卡阵是**按需挂载**的 —— 视图没切过去时 DOM 里根本没有那些卡片,
-  //   定位器会一直等到超时(实测踩过)。
-  await page.getByTestId('nav-office').click({ timeout: 8000 })
+  await page.reload({ waitUntil: 'networkidle' })
+  await page.waitForTimeout(1200)
+  await gotoModule('workforce')
+  await page.getByTestId('rail-office').click({ timeout: 8000 })
   await page.waitForTimeout(2200)
   const running = await page
     .locator('[data-work-state="running"]')
@@ -149,8 +246,8 @@ try {
   if (running) {
     await page.getByTestId(running).click({ timeout: 8000 })
     await page.waitForTimeout(1600)
-    await page.screenshot({ path: resolve(OUT, 'office-drawer.png'), fullPage: false })
-    console.log(`OK   office-drawer  (卡片 ${running})`)
+    await page.screenshot({ path: resolve(OUT, 'light-office-drawer.png'), fullPage: false })
+    console.log(`OK   light-office-drawer  (卡片 ${running})`)
   } else {
     console.log('SKIP office-drawer (没有 running 状态的工位卡)')
   }

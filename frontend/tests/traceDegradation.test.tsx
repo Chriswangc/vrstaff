@@ -45,6 +45,12 @@ const PREVIEW_SRC = readFileSync(
   join(__dirname, '..', 'src', 'components', 'DocumentPreview.tsx'),
   'utf-8',
 )
+// ⭐ 2026-10-29 批次 8-E: T18 把 DOM 内联样式搬进 CSS 原子类 ⇒
+//   填充现在**住在 CSS 里**, 组件源码里不再有 `background: 'var(--bg-hover)'`。
+const WORKFORCE_CSS = readFileSync(
+  join(__dirname, '..', 'src', 'styles', 'views', 'workforce.css'),
+  'utf-8',
+)
 
 /** 造一个 span */
 function span(meta: Record<string, any>, name = 'it_support'): any {
@@ -177,7 +183,19 @@ describe('TraceRunDrawer · 降级这一栏真的渲染出来了', () => {
 
 describe('凹陷面不许白卡涂白 (tokens.css 纪律 2)', () => {
   it('⭐ TraceRunDrawer 不得用 --bg-subtle 当填充', () => {
-    expect(DRAWER_SRC).not.toMatch(/background:\s*'var\(--bg-subtle\)'/)
+    // ⭐⭐ 2026-10-29 批次 8-E: 这条断言以前是
+    //   `expect(DRAWER_SRC).not.toMatch(/background:\s*'var\(--bg-subtle\)'/)`
+    //   —— 但 T18 把 DOM 内联样式搬进 CSS 原子类之后, 组件源码里**再也没有**
+    //   `background: '...'` 这种写法 ⇒ 那个模式在文件里**根本不存在**
+    //   ⇒ 断言恒真 ⇒ 这条守卫变成了**空守卫**(全绿却什么都没守)。
+    //   ⇒ 改成**跨两源**核对: 组件用了哪个盒类 ⇒ 那条 CSS 规则不许涂 --bg-subtle。
+    const cls = [...DRAWER_SRC.matchAll(/className="([^"]*)"/g)]
+      .map((m) => m[1].split(/\s+/).find((c) => c.startsWith('trd-box-mb--')))
+      .filter((c): c is string => !!c)[0]
+    expect(cls, 'TraceRunDrawer 里找不到降级栏用的盒类').toBeTruthy()
+    const rule = WORKFORCE_CSS.match(new RegExp(`\\.${cls}\\s*\\{[^}]*\\}`))
+    expect(rule, `workforce.css 里没有 .${cls} 的规则`).toBeTruthy()
+    expect(rule![0]).not.toMatch(/background:\s*var\(--bg-subtle\)/)
   })
 
   it('⭐ DocumentPreview 不得用 --bg-subtle 当填充(错误框/代码块)', () => {

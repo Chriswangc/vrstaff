@@ -24,9 +24,10 @@ import type { TaskStatus } from '../api/tasks'
 // ============================================================
 // 意图 → { color: 文字/图标色, tint: 弱色底 }
 // ============================================================
-// 与后端 ROLE_MAP 的 6 意图对齐。色相语义:
-//   knowledge 蓝 = 品牌色相 (知识是本产品的主体业务)
-//   business  紫 = 判定/业务专属 (与状态色错开, 不暗示成败)
+// 与后端 ROLE_MAP 的 6 意图对齐。色相语义 (2026-10-26 品牌重塑):
+//   knowledge 浅青 = 知识检索辅助色 #379392 的**文字档** (brief 辅助色 1;
+//                   #379392 本体 ≈2.9:1 不能作小字, 走 --accent-cyan)
+//   business  淡靛紫 = Agent/判定专属 #635B99 (brief 辅助色 2)
 //   troubleshoot 琥珀 = 注意/排查中 (与 warning 同相, 但语境是"排障")
 //   claim     绿 = 工单闭环 (办理完成导向)
 //   transfer  红 = 升级/人工介入 (与 danger 同相)
@@ -52,13 +53,13 @@ function tintOf(colorVar: string, pct = 12): string {
 }
 
 export const INTENT_TONES: Record<IntentKey, IntentTone> = {
-  knowledge: { color: 'var(--brand-text)', tint: tintOf('var(--brand-text)') },
-  business: { color: 'var(--accent-violet)', tint: tintOf('var(--accent-violet)') },
+  knowledge: { color: 'var(--accent-cyan)', tint: 'var(--brand-secondary-soft)' },
+  business: { color: 'var(--agent-accent)', tint: 'var(--agent-accent-soft)' },
   troubleshoot: { color: 'var(--warning)', tint: tintOf('var(--warning)', 14) },
   claim: { color: 'var(--success)', tint: tintOf('var(--success)') },
   transfer: { color: 'var(--danger)', tint: tintOf('var(--danger)', 14) },
-  // ⚠️ general 的弱色底用 bg-hover 而不是 bg-subtle: 浅色主题下
-  //   bg-subtle 是白, 拿来做"底"等于没有底 (中性也要看得见它是个底)。
+  // ⚠️ general 的弱色底用 bg-hover: 浅色档 bg-subtle 是白, 拿来做"底"
+  //   等于没有底 (中性也要看得见它是个底)。
   general: { color: 'var(--text-tertiary)', tint: 'var(--bg-hover)' },
 }
 
@@ -95,18 +96,31 @@ export function statusTone(status: TaskStatus | string): string {
 }
 
 // ============================================================
-// 风险档 → token
+// 风险档 → token (2026-10-26 品牌重塑: brief 四级风险色)
 // ============================================================
-// 缺省走 tertiary: "未知风险"不该看起来很确定。
+// ⭐ brief 的四个色值 (#48A878/#D49048/#D1604A/#757575) 是**图形档**
+//   (状态点/描边/徽标底); 它们在白底只有 2.4~2.9:1, 作 11px 文字会欠清,
+//   所以 SemanticTag 这类文字用途一律走 --risk-*-text (AA 档)。
+//   档位映射: READ=安全绿 · WRITE=品牌青蓝(可逆写+审计, 自动执行但留痕)
+//   EXTERNAL=待审批琥珀(外部副作用) · DESTRUCTIVE=警告红橙(不可逆)。
+//   未知风险与禁用/拒始终态走 --risk-off (中性, "不确定"不该看起来很确定)。
 export const RISK_TONES: Record<string, string> = {
-  READ: 'var(--text-tertiary)',
+  READ: 'var(--risk-safe-text)',
   WRITE: 'var(--brand-text)',
-  EXTERNAL: 'var(--warning)',
-  DESTRUCTIVE: 'var(--danger)',
+  EXTERNAL: 'var(--risk-review-text)',
+  DESTRUCTIVE: 'var(--risk-warn-text)',
+}
+
+/** 图形档 (状态点/描边): 与 RISK_TONES 同键, 但取 canvas/图形可用的亮色 */
+export const RISK_GRAPHIC_TONES: Record<string, string> = {
+  READ: 'var(--risk-safe)',
+  WRITE: 'var(--brand)',
+  EXTERNAL: 'var(--risk-review)',
+  DESTRUCTIVE: 'var(--risk-warn)',
 }
 
 export function riskTone(risk: string | undefined | null): string {
-  return (risk && RISK_TONES[risk]) || 'var(--text-tertiary)'
+  return (risk && RISK_TONES[risk]) || 'var(--risk-off)'
 }
 
 // ============================================================
@@ -128,11 +142,12 @@ export function actionTone(status: string | undefined | null): string {
 // 检索来源 → token (SourcesPanel 的来源标签)
 // ============================================================
 export const SOURCE_TONES: Record<string, string> = {
-  vector: 'var(--brand-text)',
-  doc: 'var(--brand-text)',
+  vector: 'var(--accent-cyan)',
+  doc: 'var(--accent-cyan)',
   bm25: 'var(--warning)',
   graph: 'var(--success)',
-  weknora: 'var(--accent-violet)',
+  weknora: 'var(--agent-accent)',
+  mcp: 'var(--agent-accent)',
 }
 
 /**

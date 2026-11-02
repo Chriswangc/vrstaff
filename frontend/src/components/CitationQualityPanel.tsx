@@ -116,7 +116,9 @@ export default function CitationQualityPanel() {
       }
       extra={
         <span style={styles.cardExtra}>
-          近 30 天 · {summary.runs} 次运行
+          {/* ⭐ 窗口读后端 (2026-10-30 批次 8-L): trace 保留期默认 7 天,
+              写死「近 30 天」是不实的(后 23 天恒为空)。 */}
+          近 {summary.window_days} 天 · {summary.runs} 次运行
         </span>
       }
     >
@@ -151,7 +153,7 @@ export default function CitationQualityPanel() {
 
       {total === 0 ? (
         <div style={styles.note}>
-          近 30 天没有记录到引用 —— 显示 "—" 而不是 0%: 没测过与"测过且没有幻觉"
+          近 {summary.window_days} 天没有记录到引用 —— 显示 "—" 而不是 0%: 没测过与"测过且没有幻觉"
           是两回事, 前端不替后端下结论。
         </div>
       ) : null}

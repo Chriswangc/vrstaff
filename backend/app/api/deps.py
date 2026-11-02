@@ -18,7 +18,7 @@ from pydantic import BaseModel
 
 from app.auth.jwt_handler import decode_token
 from app.auth.user_repo import _ensure_users_table, get_user_by_username, get_user_roles
-from app.rbac import get_user_permissions
+from app.rbac import SYSTEM_ROLE_ID_TO_NAME, resolve_user_permissions
 
 
 # 简单 Bearer header 提取, 不依赖 OAuth2PasswordBearer (后者走 form-encoded,
@@ -35,12 +35,9 @@ def _extract_bearer(request: Request) -> str | None:
     return None
 
 
-# DB role_id → RBAC 短名映射 (与 LocalAuthProvider._ROLE_ID_TO_SHORT 同步)
-_ROLE_ID_TO_SHORT = {
-    "role_admin": "admin",
-    "role_editor": "editor",
-    "role_viewer": "viewer",
-}
+# ⭐ DB role_id → RBAC 短名映射**不在这里**: 全仓唯一一份在 app/rbac.py
+# (SYSTEM_ROLE_ID_TO_NAME)。deps.py / providers.py / tasks/runner.py 都从那里取 ——
+# 之前这三处各抄一份, 角色种子改名时会静默分叉。
 
 
 class UserContext(BaseModel):
@@ -87,13 +84,15 @@ def get_current_user(request: Request) -> UserContext:
     if user["status"] != "active":
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User disabled")
     role_ids = get_user_roles(user["id"])
-    short_roles = [_ROLE_ID_TO_SHORT.get(r, r) for r in role_ids]
+    short_roles = [SYSTEM_ROLE_ID_TO_NAME.get(r, r) for r in role_ids]
     return UserContext(
         id=user["id"],
         username=user["username"],
         team_id=user["team_id"],
         roles=short_roles,
-        permissions=get_user_permissions(short_roles),
+        # ⭐ 权限**现算**, 不取快照: 自定义角色的权限来自 role_permissions 表,
+        #   管理员改完矩阵, 被改用户的下一个请求就是新权限 (无需重登、无需清缓存)。
+        permissions=resolve_user_permissions(role_ids),
     )
 
 

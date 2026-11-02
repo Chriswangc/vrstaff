@@ -159,6 +159,11 @@ class TransferSpec:
     hours: str = ""
     next_steps: str = ""          # 规则 3 的可执行下一步全文
     handoff_text: str = ""        # fusion 的转人工正文
+    # ⭐⭐ 响应时限 (2026-10-30 批次 8-P): 此前这句只出现在 next_steps 的正文里,
+    #   前端转人工卡片**另写了一份**("紧急故障 15 分钟内响应") ⇒ 同一句承诺有两个副本,
+    #   改 profile 只会改到一半 ⇒ 界面可能显示一个**已经不承诺**的时限。
+    # ⇒ 现在它是本 spec 的一个字段, 由 profile 单点声明, 后端下发, 前端只读。
+    sla_text: str = ""
 
 
 @dataclass(frozen=True)

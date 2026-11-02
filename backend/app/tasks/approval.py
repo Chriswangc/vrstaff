@@ -46,15 +46,33 @@ class SelfApprovalError(ApprovalError):
     """
 
 
-def self_approval_denied(requester: str | None, decider: str | None) -> SelfApprovalError | None:
+def self_approval_denied(
+    requester: str | None,
+    decider: str | None,
+    decider_aliases: tuple[str, ...] = (),
+) -> SelfApprovalError | None:
     """判定是否自审批。**纯函数**, 便于在任意入口复用。
+
+    Args:
+        requester: 审批单上的发起人标识 (历史上可能落的是 username 或
+            user_id —— 两种口径在库中都真实存在)。
+        decider: 本次决策人的主标识 (user.id)。
+        decider_aliases: 决策人的**同一身份的其它口径** (如 username)。
+            ⚠️ 2026-10-27 浏览器走查实测缺陷: API 层只传 user.id, 而库里
+            存量的 requested_by 落的是 username (如 'admin' vs
+            'user_admin_seed') —— 字符串不等, 同一个人自己批自己一路
+            畅通。所以决策方必须把**自己的全部身份口径**都摆出来比对;
+            用户名全局唯一, 撞上任何一个口径都指向同一个人。
+            发起人是合成角色 (demo_seed / scheduler) 时两口径都不会命中,
+            合法放行。
 
     Returns:
         违规时返回异常实例(交给调用方 raise), 合规时返回 None。
         不直接 raise 是为了让调用方能决定错误落到哪一层(API 403 /
         worker 记日志), 而规则本身只有一份。
     """
-    if requester and decider and requester == decider:
+    decider_ids = {decider, *decider_aliases} - {None, ""}
+    if requester and requester in decider_ids:
         return SelfApprovalError(
             f"自审批被拒: 发起人与审批人同为 {requester}, 没有第二个人真正批准过"
         )

@@ -195,6 +195,7 @@ def _neo4j_stats() -> dict:
                 "ORDER BY c DESC"
             ).data()
             return {
+                "degraded": False,
                 "node_count": int(total or 0),
                 "relation_count": int(rels or 0),
                 "graph_labels": [
@@ -206,13 +207,21 @@ def _neo4j_stats() -> dict:
     result = call_with_budget(
         _collect, settings.NEO4J_QUERY_BUDGET, "Neo4j 图谱统计", default=None
     )
+    # ⭐ 降级标志 (2026-10-31 批次 8-T):
+    #   Neo4j 不可用时返回 0 节点 0 关系 —— **"图谱是空的"与"图谱取不到"
+    #   在界面上完全一样**。⇒ 显式带上 degraded, 由前端显示「取不到」。
     return result if isinstance(result, dict) else {
-        "node_count": 0, "relation_count": 0, "graph_labels": [],
+        "degraded": True, "node_count": 0, "relation_count": 0, "graph_labels": [],
     }
 
 
-def _faq_categories() -> list[dict]:
-    """从 faqs ChromaDB collection 拉 metadata 统计 category. 失败返回 []."""
+def _faq_categories() -> tuple[list[dict], bool]:
+    """从 faqs ChromaDB collection 拉 metadata 统计 category.
+
+    ⭐ 返回 (分类列表, 是否取到) —— 2026-10-31 批次 8-T:
+      失败时返回 [] 与"真的没有 FAQ"**在界面上完全一样** ⇒ 前端显示
+      「暂无 FAQ 数据」, 而真相是"取不到"。⇒ 把 ok 一起带出来。
+    """
     try:
         from app.retrieval.chroma_store import get_chroma_store
         store = get_chroma_store()
@@ -226,9 +235,61 @@ def _faq_categories() -> list[dict]:
         return [
             {"category": c, "count": n}
             for c, n in counter.most_common()
-        ]
+        ], True
     except Exception:
+        return [], False
+
+
+def _group_by(rows: list[dict], key: str, out_key: str) -> list[dict]:
+    """按某个字段分组计数, 按条数降序。
+
+    ⭐ 为什么不用 SQL 的 GROUP BY (2026-10-30 批次 8-L):
+      大盘的文档类数字必须与 doc_count **同源** —— 同一个可见集合、
+      同一套"只算可用文档"的过滤。SQL 直接查 documents 表就绕过了权限
+      与可用性过滤, 于是"文档总数"与"按格式分布"对不上。
+      在这里按**已经过滤好的列表**分组, 两个数天然同源。
+
+    ⚠️ out_key 是**输出字段名**(type / status) —— 前端按这个字段读,
+      别输出成通用的 "key"。
+    """
+    counter: Counter = Counter()
+    for r in rows:
+        v = r.get(key)
+        if v:
+            counter[v] += 1
+    return [{out_key: k, "count": n} for k, n in counter.most_common()]
+
+
+def _permitted_documents(user) -> list[dict]:
+    """当前用户**可见**的文档行 (与 GET /api/documents 同一套权限判定)。
+
+    ⭐ 为什么大盘也要过权限 (2026-10-30 批次 8-L):
+      大盘的 doc_count 原本是 `SELECT COUNT(*) FROM documents` —— 无任何
+      权限条件。而文档管理页的列表**有**权限过滤 ⇒ 同一个产品两个
+      「文档总数」: 大盘 4 / 文档页 3 (探针实测)。
+      ⇒ 用户在大盘看到 4, 去文档页只找到 3 —— 差的这一份去哪了?
+      ⇒ 口径必须与文档页一致, 否则两个数不是同一个集合。
+
+    ⚠️ 投影与判定走 permissions 模块的**唯一实现**
+      (row_adapter.to_checkable_doc + retrieval_filter.compute_permitted_doc_ids),
+      不在这里手写一遍 —— 那是 ADR-0003 立过的规矩(曾经手写 5 遍, 漏一处
+      就"草稿静默变可见")。
+    """
+    from app.ingestion.ingest import list_documents
+    from app.permissions.retrieval_filter import compute_permitted_doc_ids
+    from app.permissions.row_adapter import to_checkable_doc
+    from app.permissions.user_dict import user_dict_for_permissions
+
+    all_docs = list_documents()
+    if not all_docs:
         return []
+    user_dict = user_dict_for_permissions(user)
+    doc_dicts = [
+        to_checkable_doc(d, context="api/dashboard.py:_permitted_documents")
+        for d in all_docs
+    ]
+    permitted = set(compute_permitted_doc_ids(doc_dicts, user_dict))
+    return [d for d in all_docs if d["id"] in permitted]
 
 
 # ============================================================
@@ -240,24 +301,43 @@ def get_dashboard_stats(_user: UserContext = Depends(get_current_user)):
     """首页大盘聚合数据 — 一次性返回 7 大模块数据.
 
     全员可访问, 不做权限过滤 (热点文本在展示前已脱敏).
+
+    ⭐ 例外: **文档类** KPI 走权限过滤 (2026-10-30 批次 8-L)。
+      热点文本全员可看 (已脱敏), 但"有多少份文档"在有文档权限边界的
+      系统里必须与文档管理页一致 —— 否则同一产品两个「文档总数」。
     """
     # 1. SQLite: KPI / 趋势 / 文档概览 / 高频问题
     conn = get_db()
     try:
-        doc_count_row = conn.execute(
-            "SELECT COUNT(*) AS c, COALESCE(SUM(chunk_count),0) AS chunks FROM documents"
-        ).fetchone()
-        doc_count = int(doc_count_row["c"] or 0)
-        total_chunks = int(doc_count_row["chunks"] or 0)
+        # ⭐ 文档类 KPI 用**可见**文档 (与文档管理页同口径), 不是全库行数。
+        visible_docs = _permitted_documents(_user)
+        # ⚠️⚠️ 这里**不按 status 过滤** —— 曾经的实现只算 ok/partial, 理由是
+        #   "失败文档没有可用分片"。但那个过滤让**两件事同时隐身**:
+        #     ① 大盘写「文档总数 3」, 而文档管理页列着 4 份
+        #        ⇒ 同一产品两个同名不同义的「文档总数」(8-L 要消灭的正是这个);
+        #     ② doc_status 分布里**永远不可能出现"失败"**
+        #        ⇒ 一次导入失败在大盘上变成了"这份文档不存在",
+        #           用户既看不到它, 也不知道该去修。
+        #   ⇒ 失败文档照样计入"文档总数"(它确实在知识库里, 带"失败"徽标),
+        #     而它对"知识分片"的贡献**天然是 0** (失败路径不写 chunk_count,
+        #     探针实测) —— 所以"文档数"与"分片数"本来就是两个集合, 这是事实。
+        doc_count = len(visible_docs)
+        total_chunks = sum(int(d.get("chunk_count") or 0) for d in visible_docs)
 
         conv_count = int(conn.execute(
             "SELECT COUNT(*) AS c FROM conversations"
         ).fetchone()["c"] or 0)
-        question_count = int(conn.execute(
-            "SELECT COUNT(*) AS c FROM messages WHERE role='user'"
-        ).fetchone()["c"] or 0)
 
         cutoff = (datetime.now() - timedelta(days=29)).strftime("%Y-%m-%d")
+        # ⭐ KPI 的「提问」与趋势图/热点**同窗口** (近 30 天,
+        #   2026-10-30 批次 8-L): 原来是全量 COUNT(*), 而顶栏副标题声称
+        #   「每 30 天滚动窗口」, 同屏的趋势图也是 30 天 ——
+        #   一个全量一个 30 天, 读者无从判断该信哪个。
+        question_count = int(conn.execute(
+            "SELECT COUNT(*) AS c FROM messages "
+            "WHERE role='user' AND substr(created_at, 1, 10) >= ?",
+            (cutoff,),
+        ).fetchone()["c"] or 0)
         trend_rows = conn.execute(
             "SELECT substr(created_at, 1, 10) AS d, COUNT(*) AS c "
             "FROM messages "
@@ -268,31 +348,57 @@ def get_dashboard_stats(_user: UserContext = Depends(get_current_user)):
         date_counts = {r["d"]: int(r["c"]) for r in trend_rows}
         trend = fill_trend_gaps(date_counts, days=30)
 
-        # 取近 5000 条用户提问做热点聚合 (LIMIT 防全表扫描过慢)
+        # ⭐⭐ 热点统计与**趋势图同窗口** (近 30 天, 2026-10-30 批次 8-L):
+        #   原来的写法是 "最近 5000 条提问" (按 created_at DESC 取 LIMIT 5000) ——
+        #   那是**采样**, 既不是 30 天也不是全量, 而界面写的是「近 30 天提问热点」。
+        #   ⇒ 同一屏三个"提问量"三个范围 (KPI 全量 / 趋势 30 天 / 热点采样),
+        #     而顶栏副标题声称「每 30 天滚动窗口」—— 声称与真实不符。
+        #   ⇒ 现在热点与趋势**同窗口**(近 30 天), LIMIT 5000 只作性能护栏,
+        #     且**超出采样上限时如实告知**(见 hot_sampled / hot_truncated)。
         hot_q_rows = conn.execute(
-            "SELECT content FROM messages WHERE role='user' "
-            "ORDER BY created_at DESC LIMIT 5000"
+            "SELECT content FROM messages "
+            "WHERE role='user' AND substr(created_at, 1, 10) >= ? "
+            "ORDER BY created_at DESC LIMIT 5000",
+            (cutoff,),
         ).fetchall()
         user_contents = [r["content"] for r in hot_q_rows]
+
+        # 窗口内提问总数 (与 KPI 的 question_count 同窗口 ⇒ 同屏两个数可对照)
+        window_question_count = int(conn.execute(
+            "SELECT COUNT(*) AS c FROM messages "
+            "WHERE role='user' AND substr(created_at, 1, 10) >= ?",
+            (cutoff,),
+        ).fetchone()["c"] or 0)
+        # ⭐ 采样是否被 LIMIT 截断 —— 截断了就必须说清楚, 不能让读者以为
+        #   "近 30 天所有提问"都被统计了。
+        hot_truncated = window_question_count > len(user_contents)
 
         hot_questions = aggregate_hot_questions(user_contents, top_n=5)
         # 展示前二次脱敏 (双保险)
         for item in hot_questions:
             masked, _ = mask_sensitive(item["question"])
             item["question"] = masked
-
-        type_rows = conn.execute(
-            "SELECT type, COUNT(*) AS c FROM documents GROUP BY type ORDER BY c DESC"
-        ).fetchall()
-        status_rows = conn.execute(
-            "SELECT status, COUNT(*) AS c FROM documents GROUP BY status ORDER BY c DESC"
-        ).fetchall()
-        recent_rows = conn.execute(
-            "SELECT id, name, type, chunk_count, status, created_at "
-            "FROM documents ORDER BY created_at DESC LIMIT 5"
-        ).fetchall()
     finally:
         conn.close()
+
+    # ⭐ 文档概览的三个分组也必须与 doc_count **同源** (同一可见集合,
+    #   2026-10-30 批次 8-L): 否则同一屏里"文档总数 N"与"按格式分布"
+    #   加起来对不上 —— 用户会以为有文档凭空消失。
+    #   ⭐ 分组用**全部可见文档**(含失败/导入中) ⇒ 「按状态」那张图里
+    #     能看到"失败 N 份" —— 那才是用户去修的抓手。
+    doc_types = _group_by(visible_docs, "type", "type")
+    doc_status = _group_by(visible_docs, "status", "status")
+    recent_docs = [
+        {
+            "id": d["id"],
+            "name": d["name"],
+            "type": d["type"],
+            "chunk_count": int(d.get("chunk_count") or 0),
+            "status": d["status"],
+            "created_at": d["created_at"],
+        }
+        for d in sorted(visible_docs, key=lambda x: x.get("created_at") or "", reverse=True)[:5]
+    ]
 
     # 2. jieba 热点关键词 (jieba 在函数体内延迟 import, 避免模块加载副作用)
     hot_keywords = aggregate_hot_keywords(user_contents, top_n=10)
@@ -301,7 +407,7 @@ def get_dashboard_stats(_user: UserContext = Depends(get_current_user)):
     neo = _neo4j_stats()
 
     # 4. ChromaDB FAQ 分类 (失败降级)
-    faq_categories = _faq_categories()
+    faq_categories, faq_ok = _faq_categories()
 
     return {
         "kpi": {
@@ -312,22 +418,23 @@ def get_dashboard_stats(_user: UserContext = Depends(get_current_user)):
             "conversation_count": conv_count,
             "question_count": question_count,
         },
+        # ⭐ 降级标志 (2026-10-31 批次 8-T):
+        #   「0 节点 / 0 关系」与「Neo4j 取不到」在界面上完全一样 ——
+        #   ⇒ 前端据此显示「取不到」, 而不是「知识图谱是空的」。
+        "graph_degraded": bool(neo.get("degraded")),
+        "faq_degraded": not faq_ok,
+        # ⭐ 口径元信息 (2026-10-30 批次 8-L): 前端据此**说真话**,
+        #   不许自己写死"30 天"或"N 条" —— 那都是第二份真相源。
+        "window_days": 30,
+        "window_question_count": window_question_count,
+        "hot_sampled": len(user_contents),
+        "hot_truncated": hot_truncated,
         "trend": trend,
         "hot_keywords": hot_keywords,
         "hot_questions": hot_questions,
         "graph_labels": neo["graph_labels"],
-        "doc_types": [{"type": r["type"], "count": int(r["c"])} for r in type_rows],
-        "doc_status": [{"status": r["status"], "count": int(r["c"])} for r in status_rows],
-        "recent_docs": [
-            {
-                "id": r["id"],
-                "name": r["name"],
-                "type": r["type"],
-                "chunk_count": int(r["chunk_count"] or 0),
-                "status": r["status"],
-                "created_at": r["created_at"],
-            }
-            for r in recent_rows
-        ],
+        "doc_types": doc_types,
+        "doc_status": doc_status,
+        "recent_docs": recent_docs,
         "faq_categories": faq_categories,
     }

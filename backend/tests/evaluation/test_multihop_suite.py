@@ -124,11 +124,21 @@ class TestNegativeControl:
         assert "no_repeated_agent" in result["failed_checks"]
 
     def test_hop_budget_overrun_is_caught(self):
-        """轮数超上限 → 抓 (硬上限失效是最贵的 bug)。"""
+        """轮数超上限 → 抓 (硬上限失效是最贵的 bug)。
+
+        ⭐ 2026-10-26: 上限 = SUPERVISOR_MAX_HOPS + CHIEF_CONSULT_MAX_ROUNDS
+          （咨询回环每轮也是一次 safety pass, 预算独立 —— 见 multihop.py 判据注释）。
+          负控必须超**新**上限, 否则它测不出守卫还有没有牙。
+        """
         from app.config import settings
 
         state = _good_state(_answer())
-        n = settings.SUPERVISOR_MAX_HOPS + 1
+        consult_budget = (
+            settings.CHIEF_CONSULT_MAX_ROUNDS
+            if settings.CHIEF_CONSULT_ENABLED and settings.CHIEF_CONSULT_MAX_ROUNDS > 0
+            else 0
+        )
+        n = settings.SUPERVISOR_MAX_HOPS + consult_budget + 1
         log = []
         for i in range(1, n + 1):
             log.append({"hop": i, "type": "dispatch", "decision": f"agent_{i}"})

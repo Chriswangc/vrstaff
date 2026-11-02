@@ -25,7 +25,11 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
-EXPECTED_EMPLOYEES = {"it_support", "hr_assistant", "finance", "sales", "ops", "researcher"}
+EXPECTED_EMPLOYEES = {
+    "it_support", "hr_assistant", "finance", "sales", "ops", "researcher",
+    # 2026-10-26: 虚拟前台(入口分流型第 7 岗位), 主管编排升级
+    "front_desk",
+}
 
 
 # ============================================================

@@ -106,17 +106,35 @@ def check_multihop(case: dict, final_state: dict, answer: str) -> dict:
     rounds = len(escalations)
     answer = answer or ""
 
+    # ⭐ 咨询回环 (2026-10-26): 每一次"等答复"的咨询 = 一轮 safety pass。
+    #   咨询预算独立于 SUPERVISOR_MAX_HOPS, 所以跳数上限 = 两条预算之和 ——
+    #   不变量的语义不变（"不许失控回环"）: 咨询次数被 CHIEF_CONSULT_MAX_ROUNDS
+    #   硬顶, 且 supervisor 侧预算用尽即摘除 consult 工具。
+    consult_budget = (
+        settings.CHIEF_CONSULT_MAX_ROUNDS
+        if settings.CHIEF_CONSULT_ENABLED and settings.CHIEF_CONSULT_MAX_ROUNDS > 0
+        else 0
+    )
+    max_rounds = settings.SUPERVISOR_MAX_HOPS + consult_budget
+
     checks: dict[str, dict] = {}
 
     # ---- ① 跳数不超上限 ----
     checks["max_hops_respected"] = _check(
         "max_hops_respected",
-        rounds <= settings.SUPERVISOR_MAX_HOPS,
-        f"实际 {rounds} 轮, 上限 {settings.SUPERVISOR_MAX_HOPS}",
+        rounds <= max_rounds,
+        f"实际 {rounds} 轮, 上限 {max_rounds}"
+        f"（escalation {settings.SUPERVISOR_MAX_HOPS} + 咨询 {consult_budget}）",
     )
 
     # ---- ② 同一个 agent 不重复承接 ----
-    decided = [e.get("decision") for e in dispatches if e.get("decision")]
+    # ⭐ 2026-10-26: 咨询派单(await_reply=True)豁免 —— 对同一员工的**追问**
+    #   是咨询回环的合法动作（次数由预算硬顶）; 这条不变量守的是
+    #   "escalation 回环把同一个业务 agent 白跑一遍", 两者别混。
+    decided = [
+        e.get("decision") for e in dispatches
+        if e.get("decision") and not e.get("await_reply")
+    ]
     dup = sorted({d for d in decided if decided.count(d) > 1})
     checks["no_repeated_agent"] = _check(
         "no_repeated_agent",

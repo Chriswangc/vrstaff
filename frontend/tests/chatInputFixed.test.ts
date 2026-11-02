@@ -21,6 +21,56 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 const src = readFileSync(resolve(__dirname, '../src/components/ChatWindow.tsx'), 'utf-8')
+/**
+ * ⭐ 2026-10-29 (T18 内联样式 → 样式层): 这些布局不变量**没变**, 只是**换了住处** ——
+ *   从组件里的 style={{}} 搬到了 styles/views/chat.css 的类规则里。
+ *   ⇒ 守卫必须**跟着属性走到新住处**: 断言"这个元素的类, 在 CSS 里声明了什么",
+ *   而不是断言"源码里有没有 minHeight: 0 这个字面量"。
+ *   否则属性一旦丢了, 守卫反而变绿（它守的是搬走前的写法, 不是布局本身）。
+ */
+const css = readFileSync(resolve(__dirname, '../src/styles/views/chat.css'), 'utf-8')
+
+/** 把 CSS 解析成「选择器 → 声明文本」表（先剥注释, 注释会被当成选择器的一部分）。 */
+function cssRules(cssText: string): Map<string, string> {
+  const map = new Map<string, string>()
+  const stripped = cssText.replace(/\/\*[\s\S]*?\*\//g, '')
+  for (const m of stripped.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    for (const sel of m[1].split(',')) {
+      const s = sel.trim()
+      if (s.startsWith('.')) map.set(s, m[2])
+    }
+  }
+  return map
+}
+
+const RULES = cssRules(css)
+
+/** 把一个 className 字符串解析成它真正声明的 CSS 声明（多类则合并）。 */
+function declsOf(className: string): string {
+  const out: string[] = []
+  for (const c of className.split(/\s+/).filter(Boolean)) {
+    const d = RULES.get('.' + c)
+    if (d) out.push(d)
+  }
+  return out.join('\n')
+}
+
+/** 取出所有带 ref={scrollRef} 的滚动区的 className */
+function scrollContainerClasses(): string[] {
+  return src
+    .split('ref={scrollRef}')
+    .slice(1)
+    .map((s) => {
+      const m = /className="([^"]+)"/.exec(s.slice(0, 500))
+      return m ? m[1] : ''
+    })
+}
+
+/** 取出某段源码里第一个元素的 className（用来定位分支的外层容器） */
+function firstClassNameIn(region: string): string {
+  const m = /className="([^"]+)"/.exec(region)
+  return m ? m[1] : ''
+}
 
 describe('ChatWindow 输入框固定', () => {
   it('不再用 position:sticky 钉输入框', () => {
@@ -36,20 +86,14 @@ describe('ChatWindow 输入框固定', () => {
     // ⚠️ flex 子项默认 min-height:auto, 不显式置 0 的话内容一多就把容器撑破,
     //   外层跟着长高 —— 表现同样是"输入框被顶走"。
     //
-    //   注意 minHeight 写在 overflow **之前**(都在同一个 style 对象里),
-    //   所以要连带 ref={scrollRef} 往前取一段, 不能只从 overflow 往后找。
-    const blocks = src
-      .split('ref={scrollRef}')
-      .slice(1)
-      .map((s) => s.slice(0, 500))
-    expect(blocks.length, '应至少有一处 ref={scrollRef} 的滚动区').toBeGreaterThan(0)
-    for (const b of blocks) {
-      expect(b, '带 ref={scrollRef} 的滚动区必须 minHeight:0 + flex:1').toMatch(
-        /minHeight:\s*0/,
-      )
-      expect(b, '带 ref={scrollRef} 的滚动区必须 flex:1 才会占满剩余空间').toMatch(
-        /flex:\s*1/,
-      )
+    //   ⭐ 断言落点: 滚动区的**类**在 CSS 里声明了什么（见文件头注释）。
+    //     min-height:0 与 flex:1 都必须真的落在那个类的规则里。
+    const classes = scrollContainerClasses()
+    expect(classes.length, '应至少有一处 ref={scrollRef} 的滚动区').toBeGreaterThan(0)
+    for (const cls of classes) {
+      const decls = declsOf(cls)
+      expect(decls, `滚动区 ${cls} 必须声明 min-height:0`).toMatch(/min-height:\s*0/)
+      expect(decls, `滚动区 ${cls} 必须声明 flex:1 才会占满剩余空间`).toMatch(/flex:\s*1/)
     }
   })
 
@@ -61,25 +105,32 @@ describe('ChatWindow 输入框固定', () => {
   it('两个分支(空状态/有消息)都遵守同一套结构', () => {
     // 只修一个分支的话, 用户一进新会话就又看到弹跳 —— 很难在 review 里发现
     const emptyBranch = src.slice(src.indexOf('if (messages.length === 0)'))
+    const emptyDecls = declsOf(firstClassNameIn(emptyBranch.slice(0, 2500)))
     expect(
-      emptyBranch.slice(0, 2500),
-      '空状态分支也必须用 flex column + 兄弟节点结构',
-    ).toMatch(/flexDirection:\s*'column'/)
+      emptyDecls,
+      '空状态分支的外层容器也必须是 flex column + 兄弟节点结构',
+    ).toMatch(/flex-direction:\s*column/)
     // ⚠️ Bubble.List 迁移后锚点注释从"宽文档列表"改为 X 组件外壳,
     //   结构不变量本身没变: 滚动区与输入框仍是兄弟节点
+    const msgBranch = src.slice(src.indexOf('// 有消息 — Bubble.List'))
+    const msgDecls = declsOf(firstClassNameIn(msgBranch.slice(0, 2500)))
     expect(
-      src.slice(src.indexOf('// 有消息 — Bubble.List')),
-      '有消息分支必须用 flex column + 兄弟节点结构',
-    ).toMatch(/flexDirection:\s*'column'/)
+      msgDecls,
+      '有消息分支的外层容器也必须是 flex column + 兄弟节点结构',
+    ).toMatch(/flex-direction:\s*column/)
   })
 
   it('滚动区关闭浏览器自动滚动锚定(与手动钉底冲突)', () => {
     // 我们用 effect 手动 scrollTop = scrollHeight 钉底;
     // 浏览器的 scroll anchoring 会**同时**调整滚动位置, 两者打架就会跳。
+    const classes = scrollContainerClasses()
+    const anyDisabled = classes.some((cls) =>
+      /overflow-anchor:\s*none/.test(declsOf(cls)),
+    )
     expect(
-      src,
+      anyDisabled,
       '手动钉底时应关闭 overflowAnchor, 否则浏览器自动锚定会与之冲突',
-    ).toMatch(/overflowAnchor:\s*'none'/)
+    ).toBe(true)
   })
 
   // ---------------------------------------------------------------

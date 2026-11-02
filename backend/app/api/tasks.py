@@ -32,7 +32,8 @@ LangChain/LangGraph 抽象映射:
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from app.api.deps import UserContext, get_current_user, require_permission
@@ -67,6 +68,35 @@ class DecideApprovalRequest(BaseModel):
 # ============================================================
 
 
+def _attach_display_names(rows: list[dict], *keys: str) -> list[dict]:
+    """给一批账本行补上 <key>_name 字段(原始值**保留**)。
+
+    ⚠ 为什么原始值必须保留:
+      名字是**给人看的**, id 是**给机器用的**。两者都要在 ——
+      名字让读者知道"是谁", id 让审计/排障能定位到那个具体账号。
+      界面把 id 放进 tooltip, 响应里两个字段都在。
+
+    ⚠ 解析不出来的行, <key>_name 就是 None —— 前端据此回落到原始值,
+      **不显示编出来的名字**(见 app/tasks/display.py 的模块注释)。
+    """
+    if not rows:
+        return rows
+    from app.tasks.display import resolve_actor_names
+
+    refs: list[str] = []
+    for r in rows:
+        for k in keys:
+            v = r.get(k)
+            if v:
+                refs.append(str(v))
+    resolved = resolve_actor_names(refs)
+    for r in rows:
+        for k in keys:
+            raw = r.get(k)
+            r[f"{k}_name"] = resolved.get(str(raw)) if raw else None
+    return rows
+
+
 @router.post("/tasks", status_code=status.HTTP_201_CREATED)
 def create_task(
     body: CreateTaskRequest,
@@ -97,9 +127,26 @@ def list_tasks(
     employee_id: str | None = None,
     limit: int = 50,
     user: UserContext = Depends(require_permission("task:read")),
-) -> list[dict]:
+) -> dict:
+    """
+    任务列表 (最多 limit 条) + **符合同一条件的总条数**。
+
+    ⭐ 为什么返回对象而不是裸 list (2026-10-30 批次 8-L):
+      列表是**一页**, 而前端徽标写的是「任务台 (N)」—— 读者把那 N 读作
+      "任务总数"。只有一页的 list 时, 前端只能拿 .length 猜 ⇒ 数据量
+      超过 limit 时那个数**永久封顶** (探针实测: 真实 60 条 → 返回 50 条,
+      徽标写 50, 而库里其实有 60)。
+
+    ⚠️ total 必须按**与列表完全相同的过滤条件**算 (status / employee_id),
+      否则两个数不是同一个集合 —— 那就是"两个口径互相顶替"。
+    """
     repo.ensure_schema()
-    return repo.list_tasks(status=status_filter, employee_id=employee_id, limit=limit)
+    rows = repo.list_tasks(status=status_filter, employee_id=employee_id, limit=limit)
+    total = repo.count_tasks(status=status_filter, employee_id=employee_id)
+    # ⭐ 非终态数也由后端算 (2026-10-30 批次 8-L): 员工工作台那句
+    #   「共 N 个任务，其中 M 个进行中」把两个数并排, N 与 M 必须同源。
+    active_total = repo.count_active_tasks(status=status_filter, employee_id=employee_id)
+    return {"tasks": rows, "total": total, "active_total": active_total}
 
 
 @router.get("/tasks/queue")
@@ -136,9 +183,23 @@ def get_task_events(
     task_id: str,
     user: UserContext = Depends(require_permission("task:read")),
 ) -> list[dict]:
-    """状态迁移审计(append-only)。"""
+    """状态迁移审计(append-only)。
+
+    ⭐ 每行带 actor_name (2026-10-30 批次 8-N): actor 字段是**原始标识**
+      ("user:user_xxx" / "system" / "employee:hr"), 直接摆到时间线上
+      等于让读者自己认 id。
+    """
     repo.ensure_schema()
-    return repo.list_events(task_id)
+    events = repo.list_events(task_id)
+    # ⭐⭐⭐ 8-X: 任务不存在 ⇒ **404**, 不是 200 + []。
+    #   "这个任务不存在" 与 "这个任务还没有任何流转记录" 是**两件事**,
+    #   而 200 + [] 会让前端把前者演成后者 —— 界面于是断言了一件假的事
+    #   (「暂无流转记录」)。同款病在 8-T 已于「取不到 vs 没有」处修过一次,
+    #   这里补的是**端点侧**: 让「不存在」有它自己的状态码。
+    #   ⚠️ 只在**空结果**时才多查一次 ⇒ 有数据的正常路径不多付这次查询。
+    if not events and repo.get_task(task_id) is None:
+        raise HTTPException(status_code=404, detail=f"Task not found: {task_id}")
+    return _attach_display_names(events, "actor")
 
 
 @router.get("/tasks/{task_id}/actions")
@@ -150,9 +211,17 @@ def get_task_actions(
 
     暴露它不是为了调试方便, 是为了让"所有副作用都有归属"这条不变量
     在**运行时**可查 —— 不可见的审计等于不存在。
+
+    ⭐ 每行带 approved_by_name (2026-10-30 批次 8-N): 审批人是**谁**,
+      不是一串 user_id。
     """
     repo.ensure_schema()
-    return repo.list_actions(task_id)
+    actions = repo.list_actions(task_id)
+    # ⭐⭐⭐ 8-X: 同上 —— 任务不存在 ⇒ 404, 不是 200 + []。
+    #   否则前端会把"任务不存在"渲染成"这个任务还没有执行任何动作"。
+    if not actions and repo.get_task(task_id) is None:
+        raise HTTPException(status_code=404, detail=f"Task not found: {task_id}")
+    return _attach_display_names(actions, "approved_by")
 
 
 # ============================================================
@@ -162,13 +231,26 @@ def get_task_actions(
 
 @router.get("/approvals")
 def list_approvals(
-    status_filter: str = "pending",
+    status_filter: str = repo.APPROVAL_PENDING,
     limit: int = 50,
     user: UserContext = Depends(require_permission("action:approve")),
-) -> list[dict]:
-    """待我批的东西。审批中心的主入口。"""
+) -> dict:
+    """待我批的东西。审批中心的主入口。
+
+    ⭐ 返回 total (2026-10-30 批次 8-L): 审批中心的页签徽标与通知抽屉的
+      「待我审批 N」都曾直接用 len(那一页) ⇒ 超过 limit 时封顶在 50,
+      而真实待办更多 —— 用户以为只剩 50 个, 剩下的永远不被处理。
+      total 按**与列表相同的 status 过滤**算。
+
+    ⭐ 每行带 task_title / requested_by_name / decided_by_name
+      (2026-10-30 批次 8-N): 审批人看到的是"谁、为了哪个任务",
+      不是三串 id。原始字段仍在响应里(审计与排障要用)。
+    """
     repo.ensure_schema()
-    return repo.list_approvals(status=status_filter, limit=limit)
+    rows = repo.list_approvals(status=status_filter, limit=limit)
+    total = repo.count_approvals(status=status_filter)
+    _attach_display_names(rows, "requested_by", "decided_by")
+    return {"approvals": rows, "total": total}
 
 
 @router.post("/approvals/{approval_id}")
@@ -191,7 +273,15 @@ def decide_approval(
     repo.ensure_schema()
     try:
         row = repo.decide_approval(
-            approval_id, decided_by=user.id, approve=body.approve, note=body.note
+            approval_id,
+            decided_by=user.id,
+            approve=body.approve,
+            note=body.note,
+            # ⭐ 双口径: 库里的 requested_by 存量两种身份都落过 (username /
+            #   user_id), 只传 user.id 时 "同一个人" 字符串不等 → 自审批
+            #   被击穿 (2026-10-27 浏览器走查实测: admin 批了自己 10-07 发起
+            #   的单子一路绿灯)。用户名全局唯一, 命中任一口径即同一人。
+            decider_aliases=(user.username,),
         )
     except SelfApprovalError as exc:
         raise HTTPException(
@@ -202,7 +292,7 @@ def decide_approval(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     resume_summary: dict = {"resumed": [], "settled": [], "final": None}
-    if row.get("status") in ("approved", "rejected"):
+    if row.get("status") in (repo.APPROVAL_APPROVED, repo.APPROVAL_REJECTED):
         try:
             from app.actions.resume import resume_after_decision
 
@@ -279,10 +369,12 @@ async def trigger_scan(
 
 
 @router.post("/tasks/hooks/{source}")
-def trigger_hook(
+async def trigger_hook(
     source: str,
+    request: Request,
     body: TriggerHookRequest,
     user: UserContext = Depends(require_permission("task:create")),
+    x_signature: str | None = Header(default=None, alias="X-Signature"),
 ) -> dict:
     """事件触发(webhook)。P2。
 
@@ -292,17 +384,90 @@ def trigger_hook(
 
     没给 event_id 时照常入队(人工/可信上游), 但响应里明确标出"未去重",
     让调用方知道重试会被放大。
-    """
-    from app.domain.employees import load_employees
-    from app.tasks import queue as q
 
-    if body.employee_id not in load_employees():
+    ⭐ Super-agent 批次 3（super_agent.trigger 开启时）: 本端点升级为
+    Trigger 管线的入口 —— HMAC 验签(缺 secret 如实声明 unverified, 不假装
+    验过) + 程序规则预筛(纯函数) → 落收件箱 → **立即 202**; LLM 二筛由
+    巡检心跳轮异步做。开关关闭时以下行为与升级前**逐字一致**。
+    """
+    from app import settings_store
+    from app.domain.employees import load_employees
+
+    known_employees = load_employees()
+
+    if settings_store.is_switch_enabled("super_agent.trigger"):
+        # ---- Trigger 管线路径 ----
+        from app.tasks import trigger_inbox
+        from app.tasks.trigger_filter import (
+            INVALID,
+            prefilter_trigger,
+            trigger_secret,
+            verify_signature,
+        )
+
+        raw = await request.body()
+        sig_status = verify_signature(
+            secret=trigger_secret(source), body=raw, signature=x_signature
+        )
+        if sig_status == INVALID:
+            raise HTTPException(status_code=401, detail="签名校验失败")
+
+        payload = {
+            "employee_id": body.employee_id,
+            "title": body.title,
+            "goal": body.goal,
+            "acceptance_criteria": body.acceptance_criteria,
+            "created_by": user.id,
+        }
+        event_id = body.event_id or ""
+        duplicate = bool(
+            event_id and trigger_inbox.has_event(source, event_id)
+        )
+        pre = prefilter_trigger(
+            employee_id=body.employee_id,
+            title=body.title,
+            goal=body.goal,
+            known_employees=known_employees,
+            duplicate=duplicate,
+        )
+        status_map = (
+            trigger_inbox.STATUS_PENDING_LLM
+            if pre.verdict == "passed"
+            else trigger_inbox.STATUS_SKIPPED
+        )
+        trigger_inbox.record(
+            source=source,
+            event_id=event_id,
+            payload=payload,
+            prefilter_result=f"预筛{pre.verdict}: {pre.reason}"
+            if pre.verdict == "rejected"
+            else "预筛通过",
+            status=status_map,
+        )
+        # 202 Accepted: 收下了, 但任务还没建(二筛在心跳轮) —— 语义要对,
+        # 200 会让上游误以为任务已经存在。
+        return JSONResponse(
+            status_code=202,
+            content={
+                "prefilter": pre.verdict,
+                "reason": pre.reason,
+                "signature": sig_status,
+                "task_id": None,
+                "screening": "async" if pre.verdict == "passed" else "not_needed",
+                "duplicate": duplicate,
+            },
+        )
+
+    # ---- 既有路径(开关关闭): 与升级前逐字一致 ----
+    if body.employee_id not in known_employees:
         raise HTTPException(
             status_code=400,
             detail=f"未注册的员工: {body.employee_id}",
         )
 
     dedup_key = f"hook:{source}:{body.event_id}" if body.event_id else None
+    from app.tasks import queue as q
+
     try:
         res = q.enqueue(
             title=body.title,
@@ -355,10 +520,14 @@ def list_employees(
        区别 —— 但任务一创建即 PENDING 立刻可跑, 这个区分没有实际价值。
     """
     from app.domain.employees import load_employees
+    from app.tasks import office as office_mod
 
     specs = load_employees()
     capabilities = _employee_capabilities()
     stats = _employee_task_stats()
+    # ⭐ 工作态(精确口径, 8-U): 与办公室**同一个**判据 ⇒ 两处对同一个人
+    #   给出同一个答案(此前名册只说 busy/idle, 把"等审批"算成"在忙")。
+    work_states, work_states_available = _employee_work_states()
 
     # ⚠️ 排序: load_employees() 的顺序来自 pkgutil 的模块发现序, 跨环境
     #   不保证稳定。前端侧栏与名册卡都按这个顺序渲染, 不排序的话用户
@@ -393,7 +562,15 @@ def list_employees(
                 #   通用人设盖住了岗位身份。
                 "duties": list(s.duties),
                 "status": "busy" if stats.get(s.employee_id, {}).get("active", 0) else "idle",
-                "stats": stats.get(s.employee_id, {"active": 0, "done_7d": 0, "failed_7d": 0}),
+                # ⭐⭐ 精确工作态(8-U): running / awaiting_approval / queued /
+                #   idle / unknown —— 与办公室页**同一个**判据(office.py)。
+                #   ⚠️ 判据不可信时是 unknown(不是 idle): "算不出来"≠"算出来是空闲"。
+                "work_state": (
+                    work_states.get(s.employee_id, office_mod.WORK_STATE_IDLE)
+                    if work_states_available
+                    else office_mod.WORK_STATE_UNKNOWN
+                ),
+                "stats": stats.get(s.employee_id, _empty_employee_stats()),
             }
             for s in ordered
         ]
@@ -435,6 +612,25 @@ def _employee_capabilities() -> dict[str, list[dict]]:
             type(exc).__name__, exc,
         )
         return {}
+
+
+def _empty_employee_stats() -> dict[str, int]:
+    """名册里「这位员工没有任何任务统计」时的**完整**形状。
+
+    ⭐⭐ 必须带 `window_days`(2026-10-30 批次 8-P): 前端按它渲染"N 日完成"。
+       少了这个键, 前端要么不显示(那是对的 —— 窗口未知),
+       要么回落成写死的 7(那是**第二份真相源**, 8-L 的同族病)。
+    ⚠️ 兜底形状与 repo 下发的形状必须**逐字一致** ——
+       否则同一个数在两个端点(名册 / 办公室)读到的字段集不同。
+    """
+    from app.tasks.repo import EMPLOYEE_STATS_WINDOW_DAYS
+
+    return {
+        "active": 0,
+        "done_7d": 0,
+        "failed_7d": 0,
+        "window_days": EMPLOYEE_STATS_WINDOW_DAYS,
+    }
 
 
 def _employee_task_stats() -> dict[str, dict[str, int]]:
@@ -500,10 +696,49 @@ def _office_stats() -> tuple[dict[str, dict[str, int]], bool]:
         return {}, False
 
 
+def _employee_work_states() -> tuple[dict[str, str], bool]:
+    """employee_id → work_state, 以及"这份判据可不可信"。
+
+    ⭐⭐⭐ 2026-10-31 批次 8-U: 名册与办公室必须对"这个人现在在干什么"
+       给出**同一个答案**。
+
+       8-U 实测的口径分裂:
+         · 名册的 `status`(busy/idle) = "有没有**非终态**任务"
+           ⇒ WAITING_APPROVAL 也满足 ⇒ 等审批的人被算成"在忙";
+         · 办公室的 `work_state` 把等审批**单列**成一态(不是"在忙")。
+       ⇒ 通知抽屉写「N 名员工正在执行任务」、办公室页写「等审批」——
+         同一个人, 两处互相打架。
+
+       ⇒ 这里复用办公室**同一个**纯函数(office.py::derive_work_state_from_counts),
+         喂**同一个**聚合计数(repo.employee_status_counts) ⇒ 规则只写一处。
+
+    ⚠️ 取不到时一律 **unknown**(不是 idle): "算不出来"与"算出来是空闲"
+       必须可区分(与办公室同款纪律)。
+    """
+    import logging
+
+    from app.tasks import office as office_mod
+
+    try:
+        counts = repo.employee_status_counts()
+    except Exception as exc:  # noqa: BLE001 - 判据不可信时显式说"未知"
+        logging.getLogger(__name__).warning(
+            "[employees] 读取非终态任务计数失败, 名册工作态降级为 unknown: %s: %s",
+            type(exc).__name__,
+            exc,
+        )
+        return {}, False
+    return (
+        {emp: office_mod.derive_work_state_from_counts(c)[0] for emp, c in counts.items()},
+        True,
+    )
+
+
 def _office_employee_payload(
     spec,
     *,
     active_tasks: list[dict],
+    status_counts: dict[str, int],
     last_action: dict | None,
     stats: dict | None,
     capabilities: list[dict],
@@ -512,13 +747,22 @@ def _office_employee_payload(
     """把一名员工的办公室视图拼成一个 dict。
 
     ⚠️ stats_available=False 时 **work_state 一律是 "unknown"**,
-       不是按 active_tasks 算出来的 —— 因为"算出来的空闲"与"算不出来"
+       不是按 status_counts 算出来的 —— 因为"算出来的空闲"与"算不出来"
        必须可区分(见 _office_stats 的说明)。
+
+    ⭐⭐ 2026-10-31 批次 8-U: 工作态改由 **status_counts**(聚合计数) 推导,
+       不再由 active_tasks(任务行) 推导:
+       · 理由一(同源): 名册与办公室讲的是**同一件事**, 必须共用同一个判据
+         —— 名册原先用 `active>0`(含等审批), 办公室用 work_state(等审批单列)
+         ⇒ 口径分裂 ⇒ 名册说"在忙"、办公室说"等审批"。
+       · 理由二(不被封顶): active_tasks 受 limit 限制(概览 200 / 详情 50),
+         超过就有人被截掉 ⇒ 他被判成"空闲"; 聚合计数**不受 limit 影响**。
+       ⇒ active_tasks 现在只用于 `current_task`(挑"最近在动的那件事")。
     """
     from app.tasks import office as office_mod
 
     if stats_available:
-        work_state, waiting = office_mod.derive_work_state(active_tasks)
+        work_state, waiting = office_mod.derive_work_state_from_counts(status_counts)
     else:
         work_state, waiting = office_mod.WORK_STATE_UNKNOWN, 0
 
@@ -531,7 +775,10 @@ def _office_employee_payload(
         "avatar": spec.avatar or spec.employee_id,
         "work_state": work_state,
         "waiting_approval_count": waiting,
-        "active_task_count": len(active_tasks),
+        # ⭐ 真值 = 非终态任务**总条数**(聚合计数, 不受 limit 影响)。
+        #   此前是 len(active_tasks) —— 被 limit 封顶, 于是抽屉里的
+        #   「排队中 · 50 项任务待跑」在数据量超过上限后**永久停在 50**。
+        "active_task_count": sum(status_counts.values()),
         "stats": stats,
         "current_task": current,
         "last_action": last_action,
@@ -565,8 +812,12 @@ def list_office(
 
     degraded = not stats_available
     active_by_emp: dict[str, list[dict]] = {}
+    counts_by_emp: dict[str, dict[str, int]] = {}
     if stats_available:
         try:
+            # ⭐ 工作态与计数走**聚合计数**(不受 limit 影响);
+            #   任务行只用来挑 current_task。
+            counts_by_emp = repo.employee_status_counts()
             for t in repo.list_active_tasks(limit=200):
                 active_by_emp.setdefault(t["employee_id"], []).append(t)
         except Exception as exc:  # noqa: BLE001 - 取不到就显式降级, 不假装空闲
@@ -596,9 +847,10 @@ def list_office(
             _office_employee_payload(
                 s,
                 active_tasks=active_by_emp.get(s.employee_id, []),
+                status_counts=counts_by_emp.get(s.employee_id, {}),
                 last_action=last_by_emp.get(s.employee_id),
                 stats=stats_by_emp.get(
-                    s.employee_id, {"active": 0, "done_7d": 0, "failed_7d": 0}
+                    s.employee_id, _empty_employee_stats()
                 )
                 if stats_available
                 else None,
@@ -642,11 +894,19 @@ def office_employee_detail(
     active_tasks: list[dict] = []
     recent_tasks: list[dict] = []
     actions: list[dict] = []
+    status_counts: dict[str, int] = {}
+    task_total = 0
     if stats_available:
         try:
             active_tasks = repo.list_active_tasks(employee_id=employee_id, limit=50)
             recent_tasks = repo.list_tasks_by_employee(employee_id, limit=20)
             actions = repo.list_actions_by_employee(employee_id, limit=30)
+            # ⭐ 工作态与计数走**聚合计数**(不受 limit 影响; 8-U)
+            status_counts = repo.employee_status_counts().get(employee_id, {})
+            # ⭐⭐ 任务**总数**(不受 limit 影响) —— 抽屉里那个「任务 (N)」的 N
+            #   此前取的是 recent_tasks.length, 而 recent_tasks 只有 20 条 ⇒
+            #   标题写「任务 (20)」, 实际这位员工有 137 条 ⇒ 一句关于现实的假话。
+            task_total = repo.count_tasks(employee_id=employee_id)
         except Exception as exc:  # noqa: BLE001
             logging.getLogger(__name__).warning(
                 "[office] 读取员工 %s 的任务明细失败, 降级为'状态未知': %s: %s",
@@ -659,8 +919,9 @@ def office_employee_detail(
     payload = _office_employee_payload(
         spec,
         active_tasks=active_tasks,
+        status_counts=status_counts,
         last_action=actions[0] if actions else None,
-        stats=stats_by_emp.get(employee_id, {"active": 0, "done_7d": 0, "failed_7d": 0})
+        stats=stats_by_emp.get(employee_id, _empty_employee_stats())
         if stats_available
         else None,
         capabilities=capabilities.get(employee_id, []),
@@ -673,6 +934,8 @@ def office_employee_detail(
             "recent_tasks": recent_tasks,
             "actions": actions,
             "degraded": degraded,
+            # ⭐ 任务总数(权威值, 不受 recent_tasks 的 limit=20 影响)
+            "task_total": task_total,
         }
     )
     return payload

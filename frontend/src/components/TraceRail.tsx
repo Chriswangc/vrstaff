@@ -203,13 +203,7 @@ const RailLink = memo(function RailLink({ spent }: { spent: boolean }) {
     <span
       data-testid="rail-link"
       aria-hidden="true"
-      style={{
-        width: 14,
-        height: 1,
-        background: spent ? 'var(--rail-spent)' : 'var(--rail-track)',
-        flexShrink: 0,
-        display: 'inline-block',
-      }}
+      className="rail-block rail-block--w-14-h-1-fs2-0-d-inline-block" style={{ background: spent ? 'var(--rail-spent)' : 'var(--rail-track)' }}
     />
   )
 })
@@ -305,7 +299,7 @@ export default function TraceRail({
   const currentIndex = nodes.findIndex((x) => x.isCurrent)
 
   return (
-    <div style={{ marginBottom: 12 }}>
+    <div className="rail-box rail-box--mb-12">
       {/* ---------- 轨道行 ---------- */}
       <div
         role="button"
@@ -314,17 +308,9 @@ export default function TraceRail({
         aria-label={`${role.name} 的处理链路${steps.length} 个环节`}
         onClick={toggle}
         onKeyDown={onKeyDown}
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 8,
-          minHeight: 24,
-          cursor: 'pointer',
-          userSelect: 'none',
-          borderRadius: 'var(--radius-sm)',
-        }}
+        className="rail-block-d rail-block-d--d-flex-ai-center-g-8-mh-24-cur-pointer-us-none-b-125hxl"
       >
-        <span style={{ color: 'var(--text-tertiary)', fontSize: 'var(--text-xs)', display: 'flex' }}>
+        <span className="rail-row rail-row--c-muted-fs-xs-d-flex">
           {expanded ? <DownOutlined /> : <RightOutlined />}
         </span>
 
@@ -333,16 +319,7 @@ export default function TraceRail({
             文字仍走 text token, 保证暗色下的对比度不受浅色色值拖累。 */}
         <span
           data-testid="rail-role"
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 5,
-            paddingLeft: 6,
-            borderLeft: `2px solid ${role.color || 'var(--brand)'}`,
-            fontSize: 'var(--text-sm)',
-            fontWeight: 500,
-            color: 'var(--text-primary)',
-          }}
+          className="rail-block-d-2 rail-block-d-2--d-inline-flex-ai-center-g-5-pl-6-fs-sm-fw-500-c-primary" style={{ borderLeft: `2px solid ${role.color || 'var(--brand)'}` }}
         >
           {role.name}
         </span>
@@ -350,14 +327,7 @@ export default function TraceRail({
         {intentLabelText && (
           <span
             data-testid="rail-intent"
-            style={{
-              fontSize: 'var(--text-xs)',
-              padding: '1px 6px',
-              borderRadius: 'var(--radius-xs)',
-              color: 'var(--text-secondary)',
-              background: (intent && intentTone(intent).tint) || 'var(--bg-hover)',
-              whiteSpace: 'nowrap',
-            }}
+            className="rail-box-fs rail-box-fs--fs-xs-p-1px-6px-br-radius-xs-c-secondary-ws-nowrap" style={{ background: (intent && intentTone(intent).tint) || 'var(--bg-hover)' }}
           >
             {intentLabelText}
           </span>
@@ -365,10 +335,10 @@ export default function TraceRail({
 
         {/* 节点链 */}
         <span
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 0, flex: 1, minWidth: 0 }}
+          className="rail-block-d-3 rail-block-d-3--d-inline-flex-ai-center-g-0-fx-1-mw-0"
         >
           {nodes.map((n, i) => (
-            <span key={`${n.key}-${i}`} style={{ display: 'inline-flex', alignItems: 'center' }}>
+            <span key={`${n.key}-${i}`} className="rail-row-d rail-row-d--d-inline-flex-ai-center">
               {/* 第 i 个节点前面的连线, 在 i === 0 时不存在 */}
               {i > 0 && (
                 <RailLink spent={currentIndex === -1 ? i <= nodes.length - 1 : i <= currentIndex} />
@@ -390,12 +360,7 @@ export default function TraceRail({
         {elapsedMs !== null && !isStreaming && (
           <span
             data-testid="rail-elapsed"
-            className="stat-number"
-            style={{
-              fontSize: 'var(--text-xs)',
-              color: 'var(--text-tertiary)',
-              whiteSpace: 'nowrap',
-            }}
+            className="stat-number stat-number--fs-xs-c-muted-ws-nowrap"
           >
             {formatElapsed(elapsedMs)}
           </span>
@@ -404,7 +369,7 @@ export default function TraceRail({
 
       {/* ---------- 展开态 ---------- */}
       {expanded && (
-        <div className="rail-expanded" style={{ paddingLeft: 16, marginTop: 8 }}>
+        <div className="rail-expanded" >
           {children}
 
           {/* 细线: 把步骤详情与引用来源串成同一段回答的组成部分 */}

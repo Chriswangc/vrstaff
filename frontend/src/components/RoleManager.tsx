@@ -3,8 +3,11 @@
  */
 
 import { useState, useEffect, useMemo } from 'react'
-import { Table, Button, Modal, Input, Checkbox, App as AntApp, Tooltip, Space, Divider } from 'antd'
+import { Table, Button, Modal, Input, Checkbox, App as AntApp, Tooltip, Space, Divider, Alert } from 'antd'
 import { PlusOutlined, EditOutlined, DeleteOutlined } from '@ant-design/icons'
+// ⭐ 批次 8-T: 「取不到」与「没有」是两件事 —— 判定收在共享层 (规则只写一处)。
+import { fetchPhase } from './fetchState'
+import FetchNotice from './FetchNotice'
 import SemanticTag from './SemanticTag'
 import { listRoles, createRole, updateRole, deleteRole, listPermissions, type AdminRole, type AdminPermission } from '../api/admin'
 
@@ -15,6 +18,16 @@ export default function RoleManager() {
   const [roles, setRoles] = useState<AdminRole[]>([])
   const [permissions, setPermissions] = useState<AdminPermission[]>([])
   const [loading, setLoading] = useState(false)
+  // ⭐ 批次 8-T: 列表取不到的原因必须**留在界面上** ——
+  //   以前只有一个自动消失的 toast, 表里永远是 antd 的「暂无数据」,
+  //   管理员会以为系统里一个角色都没有 (后端永远有 admin/editor/viewer)。
+  const [loadError, setLoadError] = useState<string | null>(null)
+  // ⭐⭐⭐ 批次 8-Z: 权限清单是**独立的数据源** —— 它的失败**不许**拖垮角色列表。
+  //   以前这里是 `Promise.all([listRoles(), listPermissions()])` ⇒ 权限清单一挂,
+  //   **角色清单虽然取到了却被整个丢弃** ⇒ 表里显示「取不到」+ 错误详情写着
+  //   「权限清单端点 500」⇒ ① 管理员以为系统里一个角色都没有(后端永远有
+  //   admin/editor/viewer) ⇒ ② 排查被引到 /admin/roles(其实它 200 了)。
+  const [permissionsError, setPermissionsError] = useState<string | null>(null)
 
   const [createOpen, setCreateOpen] = useState(false)
   const [createForm, setCreateForm] = useState({ name: '', description: '', permissionIds: [] as string[] })
@@ -36,13 +49,31 @@ export default function RoleManager() {
 
   const load = async () => {
     setLoading(true)
-    try {
-      const [r, p] = await Promise.all([listRoles(), listPermissions()])
-      setRoles(r.roles); setPermissions(p.permissions)
-    } catch (e: any) { message.error(e.message) }
-    finally { setLoading(false) }
+    setLoadError(null)
+    setPermissionsError(null)
+    // ⭐⭐⭐ 8-Z: 两个端点**各自独立**结算 (allSettled), 不再绑成一个失败单元。
+    //   allSettled 不 reject ⇒ 一个挂了, 另一个的结果照样拿得到。
+    const [rolesRes, permsRes] = await Promise.allSettled([listRoles(), listPermissions()])
+    if (rolesRes.status === 'fulfilled') {
+      setRoles(rolesRes.value.roles)
+    } else {
+      // ⭐ 批次 8-T: toast 会自己消失 ⇒ 表里必须**留下**失败原因。
+      setLoadError(rolesRes.reason?.message ?? '角色列表加载失败')
+      message.error(rolesRes.reason?.message ?? '角色列表加载失败')
+    }
+    if (permsRes.status === 'fulfilled') {
+      setPermissions(permsRes.value.permissions)
+    } else {
+      // ⚠️ 失败原因**指向它自己**(权限清单), 不指向角色列表。
+      setPermissionsError(permsRes.reason?.message ?? '权限清单加载失败')
+      message.error(permsRes.reason?.message ?? '权限清单加载失败')
+    }
+    setLoading(false)
   }
   useEffect(() => { load() }, [])
+
+  // ⭐ 批次 8-T: 「没有角色」与「角色取不到」是两件事 —— 判定收在共享层。
+  const rolePhase = fetchPhase({ loading, error: loadError, count: roles.length })
 
   const handleCreate = async () => {
     if (!createForm.name.trim()) { message.warning('请输入角色名'); return }
@@ -65,6 +96,10 @@ export default function RoleManager() {
     try {
       const data: any = { permission_ids: editForm.permissionIds }
       if (!editRole.is_system) { data.name = editForm.name; data.description = editForm.description }
+      // ⭐ 8-M: 系统角色的权限由代码定义 (后端 app/rbac.py), 不可编辑。
+      //   这里**不发** permission_ids —— 界面只读还不够, 后端也会拒 (409),
+      //   两层都在, 才不会出现"前端藏了按钮、直调接口照样能改"的假只读。
+      else { delete data.permission_ids }
       await updateRole(editRole.id, data); message.success('已更新'); setEditRole(null); load()
     } catch (e: any) { message.error(e.message) }
     finally { setSaving(false) }
@@ -95,39 +130,73 @@ export default function RoleManager() {
   ]
 
   // 权限分配矩阵渲染 (按 category 分组)
-  const renderPermissionMatrix = (selected: string[], onChange: (ids: string[]) => void) => (
-    <div>
-      {Object.entries(permissionGroups).map(([cat, perms]) => (
-        <div key={cat} style={{ marginBottom: 16 }}>
-          <div style={{ marginBottom: 8, fontWeight: 600, fontSize: 'var(--text-base)', color: 'var(--text-secondary)' }}>{cat}</div>
-          <CheckboxGroup value={selected} onChange={onChange}>
+  // ⚠️ disabled=true 时**不可勾选** —— 系统角色的权限由代码定义,
+  //   界面上必须如实表现为只读, 不能让人以为"勾了就能改"。
+  const renderPermissionMatrix = (
+    selected: string[],
+    onChange: (ids: string[]) => void,
+    disabled = false,
+  ) => (
+    <div data-testid="role-perm-matrix" data-readonly={disabled || permissionsError !== null ? 'true' : 'false'}>
+      {/* ⭐⭐⭐ 8-Z: 权限清单取不到 ⇒ 这里必须**说出来**,
+          而且**不许**渲染成一个空的勾选组 (那会让人以为"这个类别没有权限")
+          ⇒ 明说 + 整个矩阵禁用 (界面不许许诺做不到的事)。 */}
+      {permissionsError ? (
+        <div data-testid="role-perm-matrix-error">
+          <Alert type="error" showIcon message="权限清单取不到" description={permissionsError} />
+        </div>
+      ) : (
+        Object.entries(permissionGroups).map(([cat, perms]) => (
+        <div key={cat} className="role-box role-box--mb-16">
+          <div className="role-box-mb role-box-mb--mb-8-fw-600-fs-base-c-secondary">{cat}</div>
+          <CheckboxGroup value={selected} onChange={onChange} disabled={disabled || permissionsError !== null}>
             <Space direction="vertical" size={4}>
               {perms.map(p => (
                 <Checkbox key={p.id} value={p.id}>
-                  <span style={{ fontSize: 'var(--text-base)' }}>{p.code}</span>
-                  <span style={{ color: 'var(--text-tertiary)', fontSize: 'var(--text-xs)', marginLeft: 8 }}>{p.description}</span>
+                  <span className="role-text role-text--fs-base">{p.code}</span>
+                  <span className="role-box-c role-box-c--c-muted-fs-xs-ml-8">{p.description}</span>
                 </Checkbox>
               ))}
             </Space>
           </CheckboxGroup>
         </div>
-      ))}
+      ))
+      )}
     </div>
   )
 
   return (
-    <div style={{ padding: 'var(--space-6)' }}>
-      <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <h3 style={{ margin: 0 }}>角色权限管理</h3>
+    <div className="role-box-p role-box-p--p-space-6">
+      <div className="role-block role-block--mb-16-d-flex-jc-between-ai-center">
+        <h3 className="role-box-m role-box-m--m-0">角色权限管理</h3>
         <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>创建角色</Button>
       </div>
-      <Table dataSource={roles} columns={columns} rowKey="id" loading={loading} size="small" pagination={{ pageSize: 20 }} />
+      <Table
+        dataSource={roles}
+        columns={columns}
+        rowKey="id"
+        loading={loading}
+        size="small"
+        pagination={{ pageSize: 20 }}
+        // ⭐⭐ 批次 8-T: **必须显式声明 emptyText** ——
+        //   不声明就落回 antd 默认的「暂无数据」, 于是"取不到"与"真的没有角色"同形。
+        locale={{
+          emptyText: (
+            <FetchNotice
+              phase={rolePhase}
+              error={loadError}
+              emptyText="还没有角色。"
+              onRetry={() => void load()}
+            />
+          ),
+        }}
+      />
 
       {/* 创建角色 Modal */}
       <Modal title="创建角色" open={createOpen} onCancel={() => setCreateOpen(false)} onOk={handleCreate} confirmLoading={creating} okText="创建" width={600}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div><div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>角色名</div><Input value={createForm.name} onChange={e => setCreateForm({ ...createForm, name: e.target.value })} autoFocus /></div>
-          <div><div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>描述</div><Input value={createForm.description} onChange={e => setCreateForm({ ...createForm, description: e.target.value })} /></div>
+        <div className="role-col role-col--d-flex-fd-col-g-16">
+          <div><div className="role-box-mb-2 role-box-mb-2--mb-6-c-secondary-fs-base">角色名</div><Input value={createForm.name} onChange={e => setCreateForm({ ...createForm, name: e.target.value })} autoFocus /></div>
+          <div><div className="role-box-mb-2 role-box-mb-2--mb-6-c-secondary-fs-base">描述</div><Input value={createForm.description} onChange={e => setCreateForm({ ...createForm, description: e.target.value })} /></div>
           <Divider style={{ margin: '4px 0' }} />
           {renderPermissionMatrix(createForm.permissionIds, ids => setCreateForm({ ...createForm, permissionIds: ids }))}
         </div>
@@ -135,15 +204,25 @@ export default function RoleManager() {
 
       {/* 编辑角色 Modal */}
       <Modal title={editRole ? `编辑角色 — ${editRole.name}` : ''} open={!!editRole} onCancel={() => setEditRole(null)} onOk={handleSaveEdit} confirmLoading={saving} okText="保存" width={600}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div className="role-col role-col--d-flex-fd-col-g-16">
           <div>
-            <div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>角色名</div>
+            <div className="role-box-mb-2 role-box-mb-2--mb-6-c-secondary-fs-base">角色名</div>
             <Input value={editForm.name} onChange={e => setEditForm({ ...editForm, name: e.target.value })} disabled={editRole?.is_system} />
-            {editRole?.is_system && <span style={{ color: 'var(--text-tertiary)', fontSize: 'var(--text-xs)' }}>系统角色不可改名</span>}
+            {editRole?.is_system && <span className="role-text-c role-text-c--c-muted-fs-xs">系统角色不可改名</span>}
           </div>
-          <div><div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>描述</div><Input value={editForm.description} onChange={e => setEditForm({ ...editForm, description: e.target.value })} disabled={editRole?.is_system} /></div>
+          <div><div className="role-box-mb-2 role-box-mb-2--mb-6-c-secondary-fs-base">描述</div><Input value={editForm.description} onChange={e => setEditForm({ ...editForm, description: e.target.value })} disabled={editRole?.is_system} /></div>
           <Divider style={{ margin: '4px 0' }} />
-          {renderPermissionMatrix(editForm.permissionIds, ids => setEditForm({ ...editForm, permissionIds: ids }))}
+          {renderPermissionMatrix(
+            editForm.permissionIds,
+            ids => setEditForm({ ...editForm, permissionIds: ids }),
+            // ⭐ 系统角色只读
+            editRole?.is_system === true,
+          )}
+          {editRole?.is_system && (
+            <div className="role-text-c role-text-c--c-muted-fs-xs" data-testid="role-perm-readonly-note">
+              系统角色的权限由代码定义 (不可修改)
+            </div>
+          )}
         </div>
       </Modal>
     </div>

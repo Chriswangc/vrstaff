@@ -5,7 +5,10 @@
  *   1. **角色错位**: safety 触发的转人工 intent 仍是 knowledge, 界面显示
  *      "知识管家"却在说"已转交" —— 改为显示转交态, 不再冒充专业客服。
  *   2. **转交即断**: 只说"已为您转交…"就停, 用户不知道该做什么, 观感像崩了。
- *      → 卡片里给出热线、工单入口、响应时限三个可执行动作。
+ *      → 卡片里给出热线与响应时限两个**真能执行**的动作。
+ *      ⚠️ 2026-10-30 批次 8-P: 原本还有第三个"新建工单"按钮, 但它**没有 onClick
+ *        也没有 href** ⇒ 死按钮; 且后端 profile 承诺的【拓展】页压根没有新建工单
+ *        ⇒ 整条承诺链是断的 ⇒ 已删掉(界面不许许诺做不到的事)。
  *   3. **无反馈**: 转交是一个状态变化, 必须有明确的视觉信号, 否则用户
  *      不知道系统是否还在处理。
  *
@@ -17,7 +20,6 @@ import { useEffect, useState } from 'react'
 import { Button, Space, Typography } from 'antd'
 import {
   PhoneOutlined,
-  FileTextOutlined,
   CheckCircleFilled,
   SwapOutlined,
 } from '@ant-design/icons'
@@ -53,17 +55,10 @@ export function TransferHandoff({ transfer }: { transfer: TransferInfo }) {
       //   这块却接近纯白, 亮出一个数量级, 是全站最刺眼的破口。
       //   现在用 --success-soft / --success, 暗色下自动变成深绿底 (#064E3B),
       //   与背景同处一个亮度层。
-      style={{
-        margin: '12px 0 4px',
-        padding: '14px 16px',
-        borderRadius: 'var(--radius-xl)',
-        border: `1px solid ${connected ? 'var(--success)' : 'var(--warning)'}`,
-        background: connected ? 'var(--success-soft)' : 'var(--warning-soft)',
-        transition: 'background .4s ease, border-color .4s ease',
-      }}
+      className="handoff-box handoff-box--m-12px-0-4px-p-14px-16px-br-radius-xl-tr-backgro-9x5l8s" style={{ border: `1px solid ${connected ? 'var(--success)' : 'var(--warning)'}`, background: connected ? 'var(--success-soft)' : 'var(--warning-soft)' }}
     >
       {/* 头部: 转移动画 + 状态文案 */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginBottom: 'var(--space-2)' }}>
+      <div className="handoff-block handoff-block--d-flex-ai-center-g-space-2-mb-space-2">
         <SwapOutlined style={{ color: connected ? 'var(--success)' : 'var(--warning)', fontSize: 16 }} />
         <Text strong style={{ fontSize: 14 }}>
           {connected ? '已转接至人工坐席' : '正在为您转接人工坐席'}
@@ -77,15 +72,7 @@ export function TransferHandoff({ transfer }: { transfer: TransferInfo }) {
             {[0, 1, 2].map((i) => (
               <span
                 key={i}
-                style={{
-                  display: 'inline-block',
-                  width: 5,
-                  height: 5,
-                  marginRight: 3,
-                  borderRadius: '50%',
-                  background: 'var(--warning)',
-                  animation: `handoffPulse 1.2s ${i * 0.2}s infinite ease-in-out`,
-                }}
+                className="handoff-block-d handoff-block-d--d-inline-block-w-5-h-5-mr-3-br-50pct-bg-warning" style={{ animation: `handoffPulse 1.2s ${i * 0.2}s infinite ease-in-out` }}
               />
             ))}
           </span>
@@ -93,10 +80,10 @@ export function TransferHandoff({ transfer }: { transfer: TransferInfo }) {
       </div>
 
       {/* 转交详情 */}
-      <div style={{ fontSize: 'var(--text-base)', lineHeight: 1.9, color: 'var(--text-secondary)' }}>
+      <div className="handoff-text handoff-text--fs-base-lh-1d9-c-secondary">
         {transfer.fromRole && transfer.fromRole !== transfer.toAgent && (
           <div>
-            {transfer.fromRole} <span style={{ color: 'var(--text-tertiary)' }}>→</span>{' '}
+            {transfer.fromRole} <span className="handoff-text-c handoff-text-c--c-muted">→</span>{' '}
             <Text strong>{transfer.toAgent}</Text>
           </div>
         )}
@@ -106,16 +93,21 @@ export function TransferHandoff({ transfer }: { transfer: TransferInfo }) {
           </div>
         )}
         {transfer.reason && (
-          <div style={{ color: 'var(--text-tertiary)' }}>转接原因: {transfer.reason}</div>
+          <div className="handoff-text-c handoff-text-c--c-muted">转接原因: {transfer.reason}</div>
         )}
         {connected && elapsed > 0 && (
-          <div style={{ color: 'var(--text-tertiary)' }}>
+          <div className="handoff-text-c handoff-text-c--c-muted">
             已等待 {elapsed} 秒，坐席将尽快接入
           </div>
         )}
       </div>
 
-      {/* 可执行的下一步 —— 解决"转交后不知道该做什么" */}
+      {/* 可执行的下一步 —— 解决"转交后不知道该做什么"
+        ⭐ 2026-10-30 批次 8-P: 原来的「新建工单」按钮**没有 onClick 也没有 href**
+          ⇒ 是个**死按钮**(点了什么都不会发生), 而后端 profile 的 next_steps
+          还承诺"或在【拓展】页新建工单" —— 而那一页**只有「添加扩展源」**,
+          压根没有新建工单 ⇒ 承诺链两处都断。
+          ⇒ 按钮删掉(界面不许许诺做不到的事); profile 文案改成**无条件为真**的下一步。 */}
       <Space size={8} wrap style={{ marginTop: 12 }}>
         <Button
           size="small"
@@ -126,13 +118,14 @@ export function TransferHandoff({ transfer }: { transfer: TransferInfo }) {
         >
           拨打 {transfer.hotline}
         </Button>
-        <Button size="small" ghost={!connected} icon={<FileTextOutlined />}>
-          新建工单
-        </Button>
       </Space>
 
-      <div style={{ marginTop: 8, fontSize: 'var(--text-sm)', color: 'var(--text-tertiary)' }}>
-        服务时间 {transfer.hours} · 紧急故障 15 分钟内响应
+      {/* ⭐ 响应时限来自后端(sla_text), 前端**不写死**(2026-10-30 批次 8-P):
+          此前这里是第三份副本("紧急故障 15 分钟内响应"), 改 profile 只会改到一半。
+          拿不到就不显示这一句 —— 显示一句后端没承诺的话, 比不显示更糟。 */}
+      <div className="handoff-box-mt handoff-box-mt--mt-8-fs-sm-c-muted">
+        服务时间 {transfer.hours}
+        {transfer.slaText ? ` · ${transfer.slaText}` : ''}
       </div>
 
       <style>{`

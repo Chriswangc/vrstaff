@@ -14,7 +14,7 @@
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from app.agents.answer_prompt import build_answer_prompt, no_result_text
+from app.agents.answer_prompt import build_answer_prompt, no_result_answer
 from app.agents.base import BaseAgent
 from app.agents.retrieval_args import retrieve_for_answer
 from app.graph.state import AgentState
@@ -59,7 +59,11 @@ class BusinessAgent(BaseAgent):
             return self.with_producer(state, {
                 "agent_outputs": {
                     # ⭐ 话术来自 profile (RoleSpec.no_result_text), 不硬编码
-                    "business": no_result_text("business"),
+                    # ⭐⭐ 带上降级说明 (2026-10-29 修): 检索全灭时要说
+                    #   "暂时查不了", 而不是"业务流程文档里没有"。
+                    "business": no_result_answer(
+                        "business", retrieval.get("failed_paths")
+                    ),
                 }
             })
 

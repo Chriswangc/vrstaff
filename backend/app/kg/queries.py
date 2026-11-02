@@ -16,9 +16,15 @@
 ================================================================
 """
 
+from __future__ import annotations
+
+import logging
+
 from neo4j import Driver, GraphDatabase
 
 from app.config import settings
+
+logger = logging.getLogger(__name__)
 
 # ============================================================
 # 驱动单例
@@ -365,8 +371,18 @@ def get_graph_for_visualization(
         {
             "nodes": [{"id": elementId, "name", "label"}],
             "edges": [{"source": elementId, "target": elementId, "type"}],
-            "stats": {"node_count", "edge_count"}
+            "stats": {"node_count", "edge_count", "total_node_count", "truncated"}
         }
+
+    ⭐⭐ stats 的四个数各是什么(2026-10-30 批次 8-N, G-19):
+      · node_count        —— **实际加载出来**的节点数(含经边补录的 dst)
+      · edge_count        —— 实际加载出来的边数
+      · total_node_count  —— 可见节点的**真实总数**(与 node_count 同一个谓词);
+                             算不出来时是 None(不是 0)
+      · truncated         —— total_node_count > node_count, 即"有节点没加载";
+                             算不出来时是 None
+      ⚠ node_count **不是** total_node_count: 节点数超过 limit(300)时,
+        前者是截断后的数。界面把它标成"全量"就是在撒谎(G-19)。
 
     设计说明:
       - 节点 id 用 Neo4j elementId()（name 可能跨标签重复，elementId 唯一）
@@ -463,12 +479,48 @@ def get_graph_for_visualization(
                     "type": record["rel_type"],
                 })
 
+        # ⭐⭐ G-19: 全图的**真实节点总数**(与上面同一个可见性谓词)。
+        #
+        # ⚠ 为什么单独一条查询而不是在主查询里一起数:
+        #   主查询是 `WITH n LIMIT $limit` —— 它的行数**就是**被截断后的数。
+        #   要拿到"全图有多少"就必须另跑一次不带 LIMIT 的 COUNT。
+        #
+        # ⚠ 为什么失败时是 None 而不是 0:
+        #   0 会被界面读成"图谱是空的" —— 那正是"降级把故障伪装成正常"。
+        #   None 的含义是"没算出来", 界面据此说"总数未知"。
+        total_node_count: int | None = None
+        try:
+            count_params = {k: v for k, v in params.items() if k != "limit"}
+            count_record = session.run(
+                f"MATCH (n) WHERE {where_sql} RETURN count(n) AS total",  # noqa: S608
+                **count_params,
+            ).single()
+            total_node_count = int(count_record["total"]) if count_record else 0
+        except Exception as exc:  # noqa: BLE001 - 总数算不出来不该让整张图挂掉
+            logger.warning(
+                "[kg] 统计全图节点总数失败(降级为未知): %s: %s", type(exc).__name__, exc
+            )
+
         return {
             "nodes": list(nodes.values()),
             "edges": edges,
             "stats": {
+                # node_count = **实际加载出来的**节点数(含经边补录的 dst 节点)
                 "node_count": len(nodes),
                 "edge_count": len(edges),
+                # ⭐⭐ G-19 (2026-10-30 批次 8-N): 全图的**真实节点总数**。
+                #   界面曾把 node_count 标成"全量 N" —— 而 node_count 是
+                #   **截断后**的数(limit=300): 节点超过 300 时那个数字是假的,
+                #   而且假得毫无提示(读者无从判断自己看到的是不是全图)。
+                #   ⚠ 算总数必须用**与上面同一个可见性谓词**: 换一套谓词
+                #     就成了"两个口径互相顶替"(一个按权限过滤, 另一个不过滤)。
+                #   ⚠ 总数算不出来时是 **None 而不是 0** —— 0 会被读成
+                #     "图谱是空的", 而真相是"没算出来"。降级不能把故障伪装成正常。
+                "total_node_count": total_node_count,
+                # truncated = 有多少节点**没被加载**。None = 不知道(见上)。
+                "truncated": (
+                    total_node_count > len(nodes) if total_node_count is not None else None
+                ),
             },
         }
 
@@ -544,34 +596,31 @@ def get_node_detail(
 
         node = dict(record["n"])
 
-        # 邻居（双向：出边 + 入边），也做权限过滤
-        neighbors = []
+        # 邻居（双向：出边 + 入边）
+        # ⭐⭐ 2026-10-31 批次 8-U:
+        #   ① 可见性改走 _visibility_clause("m") —— 与 get_graph_for_visualization
+        #      **同一个谓词**。此前这里是 Python 里另写的一套(而且没管
+        #      read_deny_user) ⇒ 抽屉能看到主图谱里已被拉黑的文档。
+        #      仓库自己的守卫写着"三处口径必须一致"(tests/test_graph_path_permissions.py)。
+        #   ② 额外下发 neighbors_total —— 列表有 LIMIT 50, 而界面此前把
+        #      len(neighbors) 当"关联节点总数" ⇒ 超过 50 条时那是一句假话。
+        #      计数**同样**按可见性谓词过滤 ⇒ 与列表一个口径。
+        neighbors: list[dict] = []
+        where_clause = ""
+        params: dict = {"eid": element_id}
+        if permitted_doc_ids is not None:
+            where_clause = " AND " + _visibility_clause("m").strip()
+            params["permitted_doc_ids"] = permitted_doc_ids
+            params["user_id"] = user_id
         result = session.run(
-            "MATCH (n)-[r]-(m) WHERE elementId(n) = $eid "
-            "RETURN m.name AS name, labels(m) AS labels, type(r) AS rel, "
-            "       CASE WHEN startNode(r) = n THEN 'out' ELSE 'in' END AS direction, "
-            "       m.doc_id AS m_doc_id, m.source_doc_ids AS m_source_doc_ids "
+            "MATCH (n)-[r]-(m) WHERE elementId(n) = $eid"
+            + where_clause
+            + " RETURN m.name AS name, labels(m) AS labels, type(r) AS rel, "
+            "       CASE WHEN startNode(r) = n THEN 'out' ELSE 'in' END AS direction "
             "LIMIT 50",
-            eid=element_id,
+            **params,
         )
         for rec in result:
-            # 邻居也按权限过滤 (防止通过 Drawer 旁路)
-            if permitted_doc_ids is not None:
-                n_labels = rec["labels"] or []
-                if "Document" in n_labels:
-                    if not permitted_doc_ids or rec["m_doc_id"] not in permitted_doc_ids:
-                        continue
-                elif rec["m_source_doc_ids"]:
-                    src = rec["m_source_doc_ids"]
-                    if isinstance(src, str):
-                        import json as _json
-                        try:
-                            src = _json.loads(src)
-                        except (ValueError, TypeError):
-                            src = []
-                    if not (src and any(d in permitted_doc_ids for d in src)):
-                        if src:  # 有 source 但都不在 permitted
-                            continue
             n_labels = rec["labels"] or []
             neighbors.append({
                 "name": rec["name"] or "(未命名)",
@@ -580,8 +629,19 @@ def get_node_detail(
                 "direction": rec["direction"],
             })
 
+        total_rec = session.run(
+            "MATCH (n)-[r]-(m) WHERE elementId(n) = $eid"
+            + where_clause
+            + " RETURN count(m) AS total",
+            **params,
+        ).single()
+        neighbors_total = int(total_rec["total"] or 0) if total_rec else 0
+
         return {
             "node": node,
             "label": labels[0] if labels else "Unknown",
             "neighbors": neighbors,
+            # ⭐ 权限过滤后的**真实条数**(不限 50)。界面据此说
+            #   「共 N 条」而不是把显示条数当总数。
+            "neighbors_total": neighbors_total,
         }

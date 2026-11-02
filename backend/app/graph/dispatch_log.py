@@ -249,11 +249,24 @@ def intent_mismatches(state: AgentState) -> list[dict]:
 
     判据: 决策节点 ≠ 该 intent 映射到的节点(intent_node)。
       · "direct"(supervisor 直接作答)是**合法分支**, 不算不一致。
-      · 员工派单(decision = employee_id)不参与 —— 它的"落点"是岗位,
-        不是 intent→节点那张映射表里的东西。
+      · 员工节点派单不算不一致 (2026-10-26): 主管的落点是**岗位**而不是
+        intent→节点映射表里的业务节点 —— 岗位与意图是两个正交维度,
+        "intent=business 却派给了 finance_employee"恰恰是岗位维度在正确
+        工作。此处曾**没有**豁免: 旧注释写着"员工派单不参与"而代码里没有
+        任何豁免逻辑, 主管经 consult 工具派员工时每一条都会被记成
+        "上游分类与下游派单打架"的假告警。
+
+    ⚠️ 员工节点集合从注册表**派生**, 不手写第二份清单 —— 加员工忘更新
+      豁免集合时, 假告警会静默回来。
 
     返回: [{"hop", "intent", "intent_node", "decision", "source"}, ...]
     """
+    # 惰性 import: 本模块刻意不 import 任何 app.* 业务模块(见模块 docstring
+    # 第 1 点 —— supervisor 与 safety 两侧都要能安全依赖它), 注册表在
+    # **调用时**才解析。domain.employees 不反向依赖 graph.*, 无成环风险。
+    from app.domain.employees import load_employees
+
+    employee_nodes = {spec.node for spec in load_employees().values() if spec.node}
     out: list[dict] = []
     for e in entries(state):
         if e.get("type") != "dispatch":
@@ -263,6 +276,8 @@ def intent_mismatches(state: AgentState) -> list[dict]:
         if not decision or not intent_node:
             continue
         if decision == intent_node or decision == "direct":
+            continue
+        if decision in employee_nodes:
             continue
         out.append(
             {

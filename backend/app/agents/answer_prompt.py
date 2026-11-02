@@ -178,6 +178,53 @@ def no_result_text(intent_id: str) -> str:
     return text
 
 
+# ============================================================
+# 检索降级说明: 区分「没找到」与「算不出来」
+# ============================================================
+#
+# ⭐⭐ 2026-10-29(批次 8-E)浏览器级走查抓到的真缺陷:
+#   降级档下五路召回全灭 ⇒ `failed_paths` 非空 ⇒ 检索返回 0 条
+#   ⇒ agent 走 no_result_text ⇒ 用户看到的是
+#     「抱歉, 我目前的知识库中没有找到相关系统文档。」
+#   —— 而真相是"**检索能力当前不可用**"。
+#
+#   ⇒ 把"算不出来"说成"没有", 正是本项目反复禁止的那一类:
+#     · 办公室: "降级" ≠ "全员空闲"(unknown 状态必须存在)
+#     · 大盘:   "节点数" 不是被静默降级掉的 0
+#     · 观测页: "查不到" ≠ "没有"
+#   ⇒ 降级必须**说出口**: 让用户知道"这不是没有, 是暂时查不了"。
+#
+#   ⭐ 而信号**早就有了**: `hybrid_retrieve` 返回 `failed_paths`
+#     (graph_rag.py 里甚至写着"降级必须可观测, 否则用户拿到降级答案却
+#     以为那是正常答案") —— 只是**对话层没人消费**它。
+
+def retrieval_degraded_notice(failed_paths: list[str] | None) -> str:
+    """检索**降级**时给用户的说明 (没有降级 ⇒ 空串)。
+
+    ⚠️ 没有降级时必须返回**空串** —— 调用方据此不追加任何东西。
+    绝不能给正常路径也加一句"可能不完整": 那是在所有答案上撒怀疑,
+    等于把真降级也淹没了。
+    """
+    if not failed_paths:
+        return ""
+    return (
+        "（提示：本次检索能力部分降级，知识库未被完整检索，"
+        "因此“未找到”并不代表知识库里没有相关内容；"
+        "如需准确结果，请稍后重试或联系运维确认服务状态。）"
+    )
+
+
+def no_result_answer(intent_id: str, failed_paths: list[str] | None = None) -> str:
+    """检索无结果时给用户的正文 = profile 话术 + (可选)降级说明。
+
+    ⭐ 唯一出口: 三个检索型 agent(知识/业务/工单)都走这里,
+    免得谁漏了降级说明 ⇒ 又变成"算不出来"被说成"没有"。
+    """
+    text = no_result_text(intent_id)
+    notice = retrieval_degraded_notice(failed_paths)
+    return f"{text}\n\n{notice}" if notice else text
+
+
 if __name__ == "__main__":  # pragma: no cover - 手工自检
     print("=" * 68)
     print("答案 prompt 模板自检")

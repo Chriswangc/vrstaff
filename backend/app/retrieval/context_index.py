@@ -73,19 +73,81 @@ def numbered_entries(results: list[dict] | None) -> list[tuple[int, dict]]:
     return out
 
 
-def build_context_text(results: list[dict] | None) -> str:
+def _full_line(idx: int, r: dict) -> str:
+    return f"[{idx}] ({source_label(r.get('source', ''))}) {r.get('content', '')}"
+
+
+def _title_line(idx: int, r: dict, width: int = 40) -> str:
+    """Spill 档的单行折叠: [n] 编号不变 + 首行前缀当标题。
+    ⭐ 编号必须保持 —— citation.py 的读侧按行首 [n] 校验, 折叠不得改号。"""
+    first_line = (r.get("content") or "").strip().splitlines()[0] if (r.get("content") or "").strip() else ""
+    title = first_line[:width] + ("…" if len(first_line) > width else "")
+    return f"[{idx}] ({source_label(r.get('source', ''))}) {title}"
+
+
+def build_context_text(results: list[dict] | None, *, budget: int | None = None) -> str:
     """把检索结果拼接为 LLM 可用的上下文字符串 (每个结果带 [n] 编号)。
 
     ⚠️ 空结果返回的是**可读的中文兜底**而不是空串: 这段文本会直接进 prompt,
        空串会让模型以为"没有上下文", 于是自由发挥。
+
+    ⭐ Super-agent 批次 5: Inline & Spill 上下文长度预算
+       (specs/super-agent-alignment-spec.md §6)。
+       - budget=None: 读运行时开关 super_agent.context_budget —— 开启则取
+         config.CONTEXT_CHAR_BUDGET, 关闭则**无预算**(与升级前逐字一致)。
+       - 显式传 budget: 供测试与调用方覆盖, 语义独立于开关。
+       - Inline: 按检索排序依次整条放入, 直到放不下; 放不下的**那条**起
+         全部进 Spill(确定性截断, 按**检索排序**优先 —— 不是 LLM 挑选)。
+       - Spill: 降为一行 `[n] (标签) 标题`, 末尾注明可展开。
+       - ⭐ 编号稳定性纪律: 截断**不得改变**任何条目的 [n] 编号
+         (citation.py 读侧按行首 [n] 校验, 编号 ↔ merged 下标的契约不能断)。
+       - ⭐ 至少一条 Inline: 第一条整条超预算也放进 Inline —— 空上下文比
+         超预算更糟(模型会自由发挥)。
     """
     if not results:
         return "未找到相关上下文信息。"
 
-    parts: list[str] = []
-    for idx, r in numbered_entries(results):
-        parts.append(f"[{idx}] ({source_label(r.get('source', ''))}) {r.get('content', '')}")
-    return "\n\n".join(parts)
+    if budget is None:
+        from app import settings_store
+
+        if settings_store.is_switch_enabled("super_agent.context_budget"):
+            from app.config import settings
+
+            budget = settings.CONTEXT_CHAR_BUDGET
+
+    entries = numbered_entries(results)
+
+    if not budget or budget <= 0:
+        return "\n\n".join(_full_line(idx, r) for idx, r in entries)
+
+    inline_lines: list[str] = []
+    spill_entries: list[tuple[int, dict]] = []
+    total = 0
+    for pos, (idx, r) in enumerate(entries):
+        line = _full_line(idx, r)
+        if inline_lines and total + len(line) > budget:
+            spill_entries = list(entries[pos:])
+            break
+        # 第一条即使超预算也 Inline(空上下文比超预算更糟)
+        inline_lines.append(line)
+        total += len(line)
+
+    if not spill_entries:
+        return "\n\n".join(inline_lines)
+
+    spill_lines = [_title_line(idx, r) for idx, r in spill_entries]
+    spill_ids = ", ".join(str(idx) for idx, _ in spill_entries)
+    footer = (
+        f"（其余 {len(spill_entries)} 条已折叠为标题清单（编号 [{spill_ids}]，"
+        "编号不变），需要完整内容可要求展开。）"
+    )
+    return (
+        "\n\n".join(inline_lines)
+        + "\n\n"
+        + "\n".join(spill_lines)
+        + "\n\n"
+        + footer
+    )
 
 
 if __name__ == "__main__":  # pragma: no cover - 手工自检

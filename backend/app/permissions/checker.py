@@ -13,14 +13,18 @@
 
 from typing import Any
 
-from app.rbac import get_user_permissions
+from app.rbac import resolve_user_permissions
 
 # documents 表 doc_status 列的合法取值。**白名单**: 认不出的状态一律无权。
 # 见 check_document_permission 第 3 级 —— 未知状态曾被当成 published 放行。
 _KNOWN_STATUSES = frozenset({"draft", "published", "archived"})
 
 
-def check_document_permission(doc: dict[str, Any], user: dict[str, Any]) -> tuple[bool, str]:
+def check_document_permission(
+    doc: dict[str, Any],
+    user: dict[str, Any],
+    permissions: set[str] | None = None,
+) -> tuple[bool, str]:
     """4 级权限校验链. 返回 (allowed, reason).
 
     优先级:
@@ -28,11 +32,26 @@ def check_document_permission(doc: dict[str, Any], user: dict[str, Any]) -> tupl
       2. 密级 (用户角色缺 doc:read:<level>)     → REJECT
       3. 状态 (draft 仅作者+admin; archived 仅 admin) → REJECT 或 PASS
       4. 可见性 (is_public / team / author / admin) → PASS / REJECT
+
+    ⚠️ `permissions` 是**已解析好的权限码集合** (由 rbac.resolve_user_permissions
+      在请求入口算一次传进来)。省略时按 user["permissions"] 取; 两者都缺才
+      自己解析一次 —— 兜底路径存在是为了让"调用方忘了传"表现为**多查一次库**,
+      而不是静默降级成"没有任何权限"(那会让自定义角色用户悄悄看不到任何文档)。
+
+    ⭐ 判据是**键在不在**, 不是"空不空":
+      键在 (哪怕是空集) ⇒ 那是调用方的最终答案 (确实没有权限);
+      键不在 ⇒ 按 roles 现解析。
+      两种都当"空"处理的话, 直接 new 出来的 UserContext (permissions 默认空集)
+      会被当成"零权限用户" ⇒ 连 public 文档都看不到。
     """
     user_id = user.get("id")
     user_roles = user.get("roles", [])
     user_team = user.get("team_id")
-    perms = get_user_permissions(user_roles)
+    if permissions is None:
+        permissions = user.get("permissions")
+    if permissions is None:
+        permissions = resolve_user_permissions(user_roles)
+    perms = set(permissions)
     is_admin = "doc:delete:any" in perms  # admin 标志
 
     # --- 1. 黑名单 (最高优先级, 即使 admin 也拒绝) ---

@@ -37,6 +37,10 @@
        前端那份只能查「声明是否自洽」, 查不了「声明是否**为真**」;
        后端这边有**实测制品**（`7X-mutation-case-map.snapshot.json`）⇒
        声明可以被**核对**, 不只是被检查格式。
+     ⭐⭐ 批次 8-AF: 证据变成**两份**（7X = 7-AI 期, 8Y = 8 期）⇒
+       本守卫读**合并视图**（`load_evidence()`）, 合并口径写在
+       `scripts/dev/backend_case_evidence.py` —— **规则只写一处**,
+       7X 那份快照**原封不动**（历史证据不被改写）。
 
   R2' 反向自检: 判据本身必须**能报出问题** ——
        造坏清单(用例不存在 / 标签不存在 / 挂错文件 / 一条变异被两条用例认领 /
@@ -64,6 +68,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from scripts.dev import ci_timeout_budget  # noqa: E402
+from scripts.dev.backend_case_evidence import (
+    SNAPSHOT_PATHS as EVIDENCE_SNAPSHOT_PATHS,  # noqa: E402
+)
+from scripts.dev.backend_case_evidence import load_evidence  # noqa: E402
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 REPO_ROOT = BACKEND_ROOT.parent
@@ -71,6 +79,15 @@ MANIFEST_PATH = Path(__file__).resolve().parent / "data" / "backend_case_coverag
 SNAPSHOT_PATH = (
     REPO_ROOT / "deliverables" / "engineering-assurance" / "7X-mutation-case-map.snapshot.json"
 )
+
+#: ⭐⭐ 批次 8-AF: 证据是**分期**产生的 ⇒ 本守卫读**合并视图**（7X + 8Y），
+#:    合并口径写在 `scripts/dev/backend_case_evidence.py`（**规则只写一处**）。
+#:
+#: ⚠️⚠️ **7X 那份文件原封不动** —— 历史证据不被改写;
+#:    新证据进新文件, 合并发生在**装载层**（`load_evidence`）。
+#:    ⇒ `SNAPSHOT_PATH` 仍然保留（它被 R6 的 fail-closed 文案引用着），
+#:      但**不再单独**作为证据来源。
+SNAPSHOT_PATHS = EVIDENCE_SNAPSHOT_PATHS
 
 _DEF_RE = re.compile(r"^\s*(?:async\s+)?def\s+(test_\w+)")
 _CLASS_RE = re.compile(r"^class\s+(\w+)")
@@ -292,7 +309,8 @@ def test_real_backend_coverage_matrix_is_healthy():
     """
     manifest = _load_manifest()
     entries = ci_timeout_budget.registry_entry_list()
-    snapshot = json.loads(SNAPSHOT_PATH.read_text(encoding="utf-8"))
+    # ⭐ 批次 8-AF: 读**合并视图**（7X + 8Y）⇒ 新证据不必改写历史快照。
+    snapshot = load_evidence()
     problems = _coverage_problems(manifest, entries, snapshot, _load_exempt())
     assert problems == [], "后端用例级覆盖矩阵有问题:\n  - " + "\n  - ".join(problems)
 
@@ -426,7 +444,7 @@ def test_healthy_manifest_reports_nothing():
     problems = _coverage_problems(
         _load_manifest(),
         ci_timeout_budget.registry_entry_list(),
-        json.loads(SNAPSHOT_PATH.read_text(encoding="utf-8")),
+        load_evidence(),
         _load_exempt(),
     )
     assert problems == [], f"健康矩阵不该有问题, 却报了: {problems}"

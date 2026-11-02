@@ -32,6 +32,13 @@
 
 import { test, expect, type Page } from '@playwright/test'
 import { AUTH_STATE_PATH } from './authState'
+import { gotoView } from './nav'
+import { loginAs, createUser, freshContext } from './roles'
+// ⭐ 动作结局的**文案真相源**在前端（stores/workforce.ts::ACTION_LABELS）。
+//   这里直接引用它，而不是写死「已执行」——
+//   写死字符串的话，措辞一改这条用例就假红；引用真相源则永远与界面同源。
+//   （e2e 里 import 前端模块是既成做法：dagCanvas.spec.ts 就 import 了 dagTopology。）
+import { ACTION_LABELS } from '../src/stores/workforce'
 
 test.use({ storageState: AUTH_STATE_PATH })
 
@@ -55,60 +62,11 @@ const GOAL =
   '请为市场部张三提交一笔报销: 金额 899 元, 类别 餐饮费。' +
   '要求实际提交进财务系统, 不要只查询政策。'
 
-/** 登录。antd 双汉字按钮的可访问名带空格 → 用容忍空白的正则。 */
-async function loginAs(page: Page, username: string, password: string): Promise<void> {
-  console.log('[taskflow]   login: goto ...')
-  await page.goto('/')
-  console.log('[taskflow]   login: goto 完成')
-  const userInput = page.getByPlaceholder('用户名')
-  // ⚠️ 先确认"确实在登录页": 否则下面的 fill 会**无限等** —— Playwright 的
-  //   action 默认没有超时(只有 navigation 与 expect 有), 于是"登录表单没出现"
-  //   会表现成整条用例空转到超时, 而不是一句"没找到登录表单"。
-  await expect(
-    userInput,
-    '这个浏览器里没有登录表单 —— 登录态很可能被继承了(storageState)',
-  ).toBeVisible({ timeout: 10_000 })
-  await userInput.fill(username, { timeout: 20_000 })
-  console.log('[taskflow]   login: 用户名已填')
-  await page.getByPlaceholder('密码').fill(password, { timeout: 20_000 })
-  console.log('[taskflow]   login: 密码已填')
-  await page.getByRole('button', { name: /登\s*录/ }).click({ timeout: 20_000 })
-  console.log('[taskflow]   login: 已点登录')
-  try {
-    await expect(page.getByTestId('employee-card-finance')).toBeVisible({ timeout: 30_000 })
-  } catch (e) {
-    // ⚠️ 报错要带**页面上真正看到的东西**: 只说"元素没出现"的话,
-    //   排查方向会跑偏到"名册没渲染", 而真实原因可能是"还在登录页"。
-    const body = (await page.locator('body').innerText().catch(() => '')).slice(0, 300)
-    throw new Error(`editor 登录后没进名册。页面可见文本: ${body}\n原始错误: ${e}`)
-  }
-}
-
 /**
- * 用 admin 身份建一个 editor 用户, 返回它的初始密码。
- *
- * ⚠️ 走**页内 fetch** 而不是 page.request: 应用 token 在 localStorage,
- *   由 client.ts 手工拼 Authorization 头; page.request 不带这个头,
- *   会被 401 —— 而 401 在这里很容易被误读成"这个功能不存在"。
+ * ⭐ 登录 / 造 editor 的实现**住在 roles.ts** —— 批次 8-F 起, 审批中心的
+ *   用例也要用"两个角色", 两边各抄一份就是**第二真相源**(改了一边, 另一边
+ *   静默失配, 症状是"权限分离整个是假的")。
  */
-async function createEditor(page: Page, username: string): Promise<string> {
-  const out = await page.evaluate(async (name) => {
-    const token = localStorage.getItem('vrstaff_access_token')
-    const res = await fetch('/api/admin/users', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({
-        username: name,
-        role_ids: ['role_editor'],
-        must_change_password: false,
-      }),
-    })
-    return { status: res.status, body: await res.text() }
-  }, username)
-
-  expect(out.status, `建 editor 用户失败: ${out.body}`).toBe(201)
-  return JSON.parse(out.body).initial_password as string
-}
 
 /**
  * 在任务台建一条派给财务专员的任务。
@@ -129,7 +87,7 @@ async function createTask(page: Page, title: string, goal: string): Promise<void
     (r) => r.url().includes('/api/employees') && r.status() === 200,
     { timeout: 30_000 },
   )
-  await page.getByTestId('nav-tasks').click()
+  await gotoView(page, 'tasks')
   await roster
   console.log('[taskflow] 名册已到, 任务台已开')
   await expect(page.getByRole('tab', { name: /^任务台/ })).toBeVisible({ timeout: 20_000 })
@@ -170,9 +128,10 @@ test.describe('数字员工闭环（浏览器级）', () => {
 
     // ── 0) admin 造一个 editor ──────────────────────────────────────
     await page.goto('/')
-    await expect(page.getByTestId('employee-card-finance')).toBeVisible({ timeout: 30_000 })
+    // ⭐ 应用外壳挂上了 ⇒ 登录态有效 (首屏是知识库对话, 名册在另一个模块的画布上)
+    await expect(page.getByTestId('module-rail')).toBeVisible({ timeout: 30_000 })
     const editorName = `e2e_editor_${Date.now()}`
-    const editorPassword = await createEditor(page, editorName)
+    const editorPassword = await createUser(page, editorName, 'role_editor')
     console.log('[taskflow] editor 已建:', editorName)
 
     // ── 1) editor 登录并建任务 ─────────────────────────────────────
@@ -186,13 +145,9 @@ test.describe('数字员工闭环（浏览器级）', () => {
     //   反过来也解释了"为什么任务一条都没建出来" —— 建任务的其实是 admin,
     //   **角色分离整个是假的**。
     // 修法: 显式把 baseURL 写出来(别指望它继承), 并且**清空** storageState。
+    //   (实现已抽到 roles.ts::freshContext —— 审批中心的用例也要开"干净"的浏览器。)
     const baseURL = test.info().project.use.baseURL
-    expect(baseURL, 'playwright 配置里没有 baseURL —— 用例没法自己开页面').toBeTruthy()
-    const editorCtx = await browser.newContext({
-      baseURL,
-      storageState: { cookies: [], origins: [] },
-    })
-    const editor = await editorCtx.newPage()
+    const { ctx: editorCtx, page: editor } = await freshContext(browser, baseURL)
     try {
       console.log('[taskflow] editor context 已建, baseURL =', baseURL)
       await loginAs(editor, editorName, editorPassword)
@@ -234,7 +189,7 @@ test.describe('数字员工闭环（浏览器级）', () => {
     }
 
     // ── 3) admin 在审批中心看到待办 ─────────────────────────────────
-    await page.getByTestId('nav-approvals').click()
+    await gotoView(page, 'approvals')
     await expect(page.getByRole('tab', { name: /审批中心/ })).toBeVisible({ timeout: 20_000 })
 
     const approvalRow = page.getByRole('row').filter({ hasText: TASK_TITLE })
@@ -247,13 +202,31 @@ test.describe('数字员工闭环（浏览器级）', () => {
     // ── 4) 批准 → 动作重放 → 任务收敛 DONE ──────────────────────────
     await approvalRow.getByRole('button', { name: '批准' }).click()
 
+    // ⚠️⚠️⚠️ 8-X 复盘实测: 判据必须是「**这一条**待办消失了」,
+    //   **不是**「整张表空了」。
+    //   原因: 审批中心列的是**所有**待批单 —— 别的用例(editor 发起、admin 批)
+    //   留下的**合法**待批单也在表里 ⇒ 「整表空」这条判据在共享数据下
+    //   **永远不成立**, 而症状是「批准之后待办还在」⇒ 与真正的病因
+    //   (判据取错了集合)隔了三层, 极难定位。
+    //   ⇒ 仓库既有约定(e2e/approvals.spec.ts):「按**自己那条**判定消失(不按全局空态)」。
+    //   ⇒ 差分实测(8-X, 2026-11-01): 本文件**单跑**通过(43.5s);
+    //     与 taskActionScope 同跑**必红** —— 后者跑完任务会留下一条待批单,
+    //     而那条单子由 admin 发起 ⇒ 自审批连拒绝都拦 ⇒ 它**永远挂着**
+    //     ⇒ 审批中心永远不空 ⇒ 「整表空」永远不成立。
+    //
+    // ⚠️⚠️ 窗口**必须**与被测时间尺度同量级:
+    //   批准请求是**同步**的 —— 后端在同一个请求里驱动恢复(`resume_after_decision`),
+    //   恢复要跑一次员工节点(向量检索; 本机 bge-m3 权重读不出 ⇒ 降级到 BM25,
+    //   实测几十秒) ⇒ **整个 POST 的时长就是恢复的时长**。
+    //   ⇒ 前端只有等 POST 返回后才会刷新待办列表 ⇒ 窗口小于恢复时长就必然假红。
+    //   ⇒ 窗口 180s: 覆盖"降级检索 + 机器有负载"的真实上界。
     await expect(
-      page.getByText('当前没有待审批的动作'),
-      '批准之后待办还在 —— 审批中心没刷新, 用户会以为没批成功而重复批',
-    ).toBeVisible({ timeout: 60_000 })
+      page.getByRole('row').filter({ hasText: TASK_TITLE }),
+      '批准之后**这条**待办还在 —— 审批中心没刷新, 用户会以为没批成功而重复批',
+    ).toHaveCount(0, { timeout: 180_000 })
 
     // ── 5) 任务真的完成了, 而且动作账本里有那条已执行的动作 ─────────
-    await page.getByTestId('nav-tasks').click()
+    await gotoView(page, 'tasks')
     await expect(page.getByRole('tab', { name: /^任务台/ })).toBeVisible({ timeout: 20_000 })
     const adminRow = page.getByRole('row').filter({ hasText: TASK_TITLE })
     await expect(
@@ -261,14 +234,23 @@ test.describe('数字员工闭环（浏览器级）', () => {
       '批准之后任务没有走到"已完成" —— 审批定案后没有驱动恢复执行',
     ).toContainText('已完成', { timeout: 60_000 })
 
-    // 点开看动作账本: 外部副作用那行必须是 EXECUTED(不是还挂着 PENDING_APPROVAL)
+    // 点开看动作账本: 外部副作用那行必须是「已执行」(不是还挂着「待审批」)
+    //
+    // ⭐ 8-N(G-24) 之后界面不再显示原始英文枚举 ⇒ 这条断言原来钉的
+    //   `getByText('EXECUTED')` 守的是**搬走前的写法**，必须跟着改成
+    //   「引用文案真相源 + 同时钉住新行为」，而不是把产品改回英文。
     await adminRow.click()
     const ledger = page.locator('.ant-card', { hasText: '动作账本' })
     await expect(ledger).toBeVisible({ timeout: 20_000 })
     await expect(
-      ledger.getByText('EXECUTED'),
-      '动作账本里没有 EXECUTED —— 批准之后动作没被重放',
+      ledger.getByText(ACTION_LABELS.EXECUTED),
+      '动作账本里没有「已执行」 —— 批准之后动作没被重放',
     ).toBeVisible({ timeout: 20_000 })
+    // ⭐ 顺带钉住 G-24: 原始英文枚举不得出现在界面上(同表「风险」列已是中文)。
+    await expect(
+      ledger.getByText('EXECUTED'),
+      '动作账本里出现了原始英文枚举 EXECUTED —— 界面在把内部标识当人话显示',
+    ).toHaveCount(0)
     await expect(ledger.getByText('外部副作用')).toBeVisible({ timeout: 10_000 })
   })
 })

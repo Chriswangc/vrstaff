@@ -86,17 +86,27 @@ def test_get_graph_dst_query_uses_the_same_visibility_predicate():
     main_run.__iter__.side_effect = lambda: iter([rec])
     dst_run = MagicMock()
     dst_run.single.return_value = None
-    sess.run.side_effect = [main_run, dst_run]
+    # ⭐ 2026-10-30 批次 8-N (G-19): 多一次"全图真实总数"的 COUNT 查询。
+    count_run = MagicMock()
+    count_run.single.return_value = {"total": 5}
+    sess.run.side_effect = [main_run, dst_run, count_run]
 
     with patch.object(queries, "get_neo4j_driver", return_value=mock_driver):
         queries.get_graph_for_visualization(permitted_doc_ids=[], user_id="u1")
 
-    assert sess.run.call_count == 2, "应当有主查询 + dst 查询两次"
+    # ⚠ 次数从 2 变 3 —— 多出来的那次是"全图总数", 与权限谓词无关,
+    #   但**必须用同一份谓词**(否则就是两个口径互相顶替)。
+    assert sess.run.call_count == 3, "应当有主查询 + dst 查询 + 全图总数查询三次"
     dst_cypher = sess.run.call_args_list[1].args[0]
     assert "doc_id IN $permitted_doc_ids" in dst_cypher, (
         f"dst 查询也必须带权限谓词, 实际: {dst_cypher!r}"
     )
     assert "labels(m)" in dst_cypher, "dst 谓词必须作用在 m 上"
+
+    count_cypher = sess.run.call_args_list[2].args[0]
+    assert "doc_id IN $permitted_doc_ids" in count_cypher, (
+        f"全图总数查询必须用**与主查询同一份**可见性谓词, 实际: {count_cypher!r}"
+    )
 
 
 def test_get_node_detail_empty_permitted_returns_none():

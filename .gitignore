@@ -74,6 +74,10 @@ frontend/e2e/.retrieval-probe.json
 #   才能看到**后端自己**的说法 —— 只有健康检查失败时才会打印的旧做法, 会在
 #   真正的失败用例里什么都留不下。它是本机运行产物, 不进仓库。
 frontend/e2e/.backend.log
+# ⚠️ Playwright 的 **json reporter** 产物(`PLAYWRIGHT_JSON_OUTPUT_NAME` 指定,
+#   文件名每次跑都可能不同 ⇒ 用通配)。它是**本轮运行产物**, 不是源码 ——
+#   进仓库等于给仓库塞一堆每次都变的快照。
+frontend/e2e/.*-report.json
 
 # 提交信息临时文件(git commit -F 用; 多行 message 在 PowerShell 里会被拆成
 # 参数, 必须走文件)。用完即弃, 但删不掉的环境下别让它一直挂在 status 里。

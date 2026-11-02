@@ -3,7 +3,7 @@
  * 替换原只读 WeknoraManager
  */
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import {
   Table,
   Button,
@@ -32,6 +32,10 @@ import { useExtensionsStore } from '../stores/extensions'
 import type { ExtensionItem, ExtensionTestResult } from '../api/extensions'
 import { presentExtensionStatus } from './extensionStatus'
 import SemanticTag from './SemanticTag'
+// ⭐ 批次 8-T: 「取不到」与「没有」是两件事 —— 判定收在共享层 (规则只写一处)。
+import { fetchPhase } from './fetchState'
+import FetchNotice from './FetchNotice'
+import { useDrawerEscape } from '../hooks/useDrawerEscape'
 
 const EXTENSION_TYPES = [
   { value: 'mcp', label: 'MCP (Model Context Protocol)', desc: 'stdio 子进程或 SSE 远程连接' },
@@ -61,6 +65,21 @@ export default function ExtensionManager() {
   useEffect(() => {
     store.load()
   }, [])
+
+  // ⭐⭐⭐ 8-W: ESC 兜底 —— 因为检测结果抽屉用了 `autoFocus={false}`,
+  //   焦点不在面板里 ⇒ rc-drawer 自己的 ESC 处理器收不到按键
+  //   ⇒ 必须由本 hook 在 document 上兜, 否则**ESC 关不掉这个抽屉**。
+  //   ⚠️ 这条不是假设: 8-W 第一轮浏览器级回归就在 extensions.spec.ts 上红了一次
+  //   (点「检测」→ 抽屉列出工具 → 按 ESC → 抽屉还在)。
+  const closeTestDrawer = useCallback(() => setTestResult(null), [])
+  useDrawerEscape(!!testResult, closeTestDrawer)
+
+  // ⭐ 批次 8-T: 扩展源列表取不到 ⇒ 显示「取不到」, 不显示空表。
+  const extensionPhase = fetchPhase({
+    loading: store.loading,
+    error: store.error,
+    count: store.extensions.length,
+  })
 
   const openCreate = () => {
     setEditingExt(null)
@@ -281,11 +300,11 @@ export default function ExtensionManager() {
   ]
 
   return (
-    <div style={{ padding: 24, height: '100%', overflow: 'auto', background: 'var(--bg-app)' }}>
-      <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+    <div className="ext-block ext-block--p-24-h-full-ov-auto-bg-bg-app">
+      <div className="ext-block-mb ext-block-mb--mb-16-d-flex-jc-between-ai-center">
         <div>
-          <h3 style={{ margin: 0, color: 'var(--text-primary)' }}>扩展源</h3>
-          <div style={{ color: 'var(--text-tertiary)', fontSize: 'var(--text-sm)', marginTop: 4 }}>
+          <h3 className="ext-box ext-box--m-0-c-primary">扩展源</h3>
+          <div className="ext-box-c ext-box-c--c-muted-fs-sm-mt-4">
             MCP 服务器 / 自定义 API · 已启用扩展源参与 RAG 检索
             <br />
             「状态」列显示的是**检测结果** —— 点行内「检测」按钮可更新(只读探测, 不发副作用)
@@ -303,6 +322,20 @@ export default function ExtensionManager() {
         loading={store.loading}
         size="middle"
         pagination={false}
+        // ⭐⭐ 批次 8-T: **必须显式声明 emptyText** ——
+        //   不声明就落回 antd 默认的「暂无数据」, 于是"取不到"与"真的没配"同形。
+        //   而表头还写着「MCP 服务器 / 自定义 API · 已启用扩展源参与 RAG 检索」,
+        //   用户会以为一个扩展源都没配 (内置 WeKnora + demo MCP server 都在)。
+        locale={{
+          emptyText: (
+            <FetchNotice
+              phase={extensionPhase}
+              error={store.error}
+              emptyText="还没有配置扩展源。"
+              onRetry={() => void store.load()}
+            />
+          ),
+        }}
       />
 
       {/* 添加/编辑 Modal */}
@@ -367,8 +400,23 @@ export default function ExtensionManager() {
       <Drawer
         title={testResult ? `检测结果 — ${testResult.ext.name}` : ''}
         open={!!testResult}
-        onClose={() => setTestResult(null)}
-        width={560}
+        onClose={closeTestDrawer}
+        // ⭐⭐⭐ 8-W: 响应式宽度 —— 窄屏上 560px 固定宽会把抽屉推出视口。
+        //   与 stores/drawer.ts 的 DRAWER_WIDTHS 同一套写法 (min + 100vw)。
+        width="min(560px, 100vw)"
+        /**
+         * ⭐⭐⭐ 8-W: **非模态** —— 与全局抽屉 AppDrawer 同一条规则。
+         *   antd Drawer 默认带全屏遮罩 (rc-drawer: `mask` 默认 true), 它会
+         *   **拦掉左栏点击** ⇒ "在设置区看检测结果 → 想切模块"这条路被堵死;
+         *   遮罩还会 `autoLock` 锁住 body 滚动。
+         *   ⇒ mask={false}; 规则由 frontend/tests/drawerFamily.test.tsx 统一守。
+         */
+        mask={false}
+        /**
+         * ⭐⭐ 8-W: **不抢焦点** —— 与 AppDrawer 同一条规则。
+         *   非模态面板不该把用户的位置拽走。规则由 drawerFamily 守卫统一守。
+         */
+        autoFocus={false}
       >
         {testResult && (
           <div>
@@ -377,12 +425,12 @@ export default function ExtensionManager() {
                 {/* ⚠️ 结论先行: 说清"到底测出了什么" —— 连通性、可用工具、
                     检索条数。这三件事对不同类型的源不一样, 混成一句
                     "返回 N 条结果"就是把工具型 server 说成检索型 server。 */}
-                <div style={{ marginBottom: 12, color: 'var(--success)' }}>
+                <div className="ext-box-mb ext-box-mb--mb-12-c-success">
                   ✓ {testResult.data.detail || '检测通过'}
                 </div>
                 {!!testResult.data.tools?.length && (
-                  <div style={{ marginBottom: 12 }}>
-                    <div style={{ fontWeight: 600, marginBottom: 6 }}>可用工具</div>
+                  <div className="ext-box-mb-2 ext-box-mb-2--mb-12">
+                    <div className="ext-box-fw ext-box-fw--fw-600-mb-6">可用工具</div>
                     <Space size={4} wrap>
                       {testResult.data.tools.map((t) => (
                         <SemanticTag key={t} tone="var(--accent-violet)">
@@ -393,14 +441,14 @@ export default function ExtensionManager() {
                   </div>
                 )}
                 {testResult.data.result_count != null && (
-                  <div style={{ marginBottom: 12, color: 'var(--text-secondary)' }}>
+                  <div className="ext-box-mb-3 ext-box-mb-3--mb-12-c-secondary">
                     检索返回 {testResult.data.result_count} 条结果
                   </div>
                 )}
                 {(testResult.data.results || []).map((r: any, i: number) => (
-                  <div key={i} style={{ marginBottom: 12, padding: 12, background: 'var(--bg-hover)', borderRadius: 'var(--radius-md)' }}>
-                    {r.title && <div style={{ fontWeight: 600, marginBottom: 4 }}>{r.title}</div>}
-                    <div style={{ fontSize: 'var(--text-base)', color: 'var(--text-secondary)', whiteSpace: 'pre-wrap' }}>
+                  <div key={i} className="ext-box-mb-4 ext-box-mb-4--mb-12-p-12-bg-bg-hover-br-radius-md">
+                    {r.title && <div className="ext-box-fw-2 ext-box-fw-2--fw-600-mb-4">{r.title}</div>}
+                    <div className="ext-text ext-text--fs-base-c-secondary-ws-pre-wrap">
                       {String(r.content || '').slice(0, 500)}
                     </div>
                   </div>
@@ -411,7 +459,7 @@ export default function ExtensionManager() {
                   )}
               </div>
             ) : (
-              <div style={{ padding: 16, background: 'var(--danger-soft)', color: 'var(--danger)', borderRadius: 'var(--radius-md)' }}>
+              <div className="ext-box-p ext-box-p--p-16-bg-danger-soft-c-danger-br-radius-md">
                 ✗ {testResult.data.error || testResult.data.detail || '未知错误'}
               </div>
             )}

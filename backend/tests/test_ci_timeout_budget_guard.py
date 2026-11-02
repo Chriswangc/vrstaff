@@ -175,7 +175,10 @@ def _with_shard_mode(src: str, shards: int, safety_factor: float = FIXTURE_SAFET
     ⭐⭐ 例外：变体里的保守系数取 `FIXTURE_SAFETY_FACTOR`（=1），
       理由见它的定义（平台上限会把 max/sum 两种口径压平 ⇒ 守卫对性质不敏感）。
     """
-    b = _real_budget()
+    # ⭐ 这里曾有一行 `b = _real_budget()` —— 赋值后**从未被使用** ⇒ ruff F841。
+    #   ⭐ 它是**仓库级的既有欠账**（2026-10-29 批次 8-E 收官时 `ruff check app/ tests/ scripts/`
+    #   才暴露 ⇒ CI 的 lint job 在 HEAD 上就已经红着）。
+    #   ⇒ 已删: `_real_budget()` 是**纯读**(无副作用) ⇒ 删掉不改变任何行为。
     # 先去掉可能已存在的 shards 行（避免同一块里出现两个同键 ⇒ 读出来只认最后一个）
     cleaned = re.sub(r"^[ \t]*#[ \t]*@budget shards:.*\n", "", src, flags=re.M)
     variant = re.sub(

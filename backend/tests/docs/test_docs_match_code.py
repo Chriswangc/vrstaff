@@ -140,6 +140,37 @@ LEARN_NODE_PATTERNS: tuple[str, ...] = (
     r"(\d+) 节点 LangGraph",
 )
 
+#: 描述 DAG 编排画布的那一行的**锚点** —— 只看含它的行。
+#:
+#: ⭐ 为什么不用"扫全文所有「N 节点/M 边」":
+#:   AGENTS.md 里也有**历史描述**的数字(讲事故当时的状态),
+#:   拿它们跟现在的投影比 ⇒ 天天假报 ⇒ 守卫被忽略 ⇒ 比没有守卫更糟。
+#:   ⇒ 只锚定**当前事实**的那一处描述。
+DAG_CANVAS_DOC_ANCHOR = "components/pages/dagTopology.ts"
+
+
+def _dag_canvas_counts() -> tuple[int, int]:
+    """从**前端投影**里数出 (节点数, 边数)（D-9 守卫的真相源）。
+
+    ⭐ 为什么用 `dagTopology.ts` 而不是 `.mmd`:
+      `.mmd` 的文件名带日期(每次重导就换名) ⇒ 路径会漂 ⇒ 守卫会突然失明;
+      而 `.ts` 是稳定路径, 且 `frontend/tests/dagTopologySync.test.ts`
+      已经把它与 `.mmd` **逐条比对** ⇒ 两者等价, 用 `.ts` 更稳。
+    ⭐ 数法与 `.ts` 的字面量一一对应:
+      节点 = `{ id: '...' }` 行; 边 = `{ from: '...' }` 行。
+    """
+    import re as _re
+    from pathlib import Path
+
+    from app.evaluation.paths import repo_root
+
+    src = (Path(repo_root()) / "frontend" / "src" / "components" / "pages" / "dagTopology.ts").read_text(
+        encoding="utf-8"
+    )
+    nodes = len(_re.findall(r"(?m)^\s*\{ id: '", src))
+    edges = len(_re.findall(r"(?m)^\s*\{ from: '", src))
+    return nodes, edges
+
 
 # ============================================================
 # AGENTS.md
@@ -162,6 +193,51 @@ class TestAgentsMdGraphFacts:
         wrong = sorted({n for n in nums if n != actual})
         assert not wrong, (
             f"AGENTS.md 里这些地方说节点数是 {wrong}, 而图里实际有 {actual} 个节点"
+        )
+
+    def test_dag_canvas_figures_match_the_projection(self):
+        """⭐ DAG 编排画布那行的「N 节点/M 边」必须等于**投影里的真值**（D-9）
+
+        背景（2026-10-29 批次 8-E 实测）：
+          AGENTS.md 写「真实 **21 节点/49 边**拓扑」，而真值是 **22 节点/62 边**
+          （`dagTopology.ts` 文件头 + `.mmd` dump + AGENTS.md 另一处 + CHANGELOG 一处
+          —— **四处一致，只有那一行是旧的**）。
+
+        ⭐⭐ 为什么上面那条 `test_node_count_everywhere_is_correct` **没抓到**:
+          它的 `AGENTS_NODE_PATTERNS` 只认「N 个节点图 / N 节点图 / 完整图共 **N 个节点**」
+          这几种表述 ⇒ **「N 节点/M 边」这种写法不在它的视野里**
+          ⇒ 匹配不到 ⇒ 不是判红，是**静默跳过**。
+          ⇒ 这正是本文件开头写的那条纪律的又一次复现：
+          **匹配不到文档表述时判红，而不是跳过** —— 所以下面这条自己判"找到没有"。
+
+        ⭐⭐ 为什么**不能**把这条并进 `test_node_count_everywhere_is_correct`:
+          两处口径**根本不同** ——
+            · `_graph_node_count()` = 20（**业务节点**，排除 __start__/__end__）
+            · 画布上的节点数     = 22（**含** __start__/__end__）
+          混进同一个断言 ⇒ 天天假报 ⇒ 守卫会被习惯性忽略（那比没有守卫更糟）。
+        """
+        doc = _agents_md()
+        # ⭐ 只看**描述画布的那一行**(锚点 = 文件路径) ⇒ 避开历史叙述里的数字
+        #   (例如 §23 里"曾经写着 21 节点/49 边"那种**回顾性**引用)。
+        lines = [ln for ln in doc.splitlines() if DAG_CANVAS_DOC_ANCHOR in ln]
+        assert lines, (
+            f"锚点失效: AGENTS.md 里找不到含 {DAG_CANVAS_DOC_ANCHOR!r} 的描述行 "
+            f"⇒ 本守卫失明(它什么都没检查)"
+        )
+        actual_nodes, actual_edges = _dag_canvas_counts()
+        found = 0
+        for ln in lines:
+            for n, m in re.findall(r"(\d+)\s*节点\s*/\s*(\d+)\s*边", ln):
+                found += 1
+                assert int(n) == actual_nodes, (
+                    f"AGENTS.md 说画布是 {n} 节点, 而投影里是 {actual_nodes} 个节点"
+                )
+                assert int(m) == actual_edges, (
+                    f"AGENTS.md 说画布是 {m} 边, 而投影里是 {actual_edges} 条边"
+                )
+        assert found, (
+            f"含 {DAG_CANVAS_DOC_ANCHOR!r} 的那行里找不到「N 节点/M 边」的表述 "
+            f"⇒ 文档写法变了 ⇒ 本守卫失明(它什么都没检查)"
         )
 
     def test_intent_count(self):

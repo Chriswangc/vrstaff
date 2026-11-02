@@ -40,13 +40,25 @@ import json
 from typing import Any
 
 from app.permissions.checker import check_document_permission
+from app.rbac import resolve_user_permissions
 
 
 def compute_permitted_doc_ids(docs: list[dict[str, Any]], user: dict[str, Any]) -> list[str]:
-    """对一批文档计算当前用户有权限访问的 doc_id 列表."""
+    """对一批文档计算当前用户有权限访问的 doc_id 列表.
+
+    ⭐ 权限在这里解析**一次**, 再逐文档传给 checker —— 否则文档一多就是
+    N 次解析 (自定义角色 ⇒ N 次 DB 查询)。调用方若已经在 user dict 里带了
+    permissions (请求入口算好的), 就直接用那份。
+
+    ⚠️ 传给 checker 的是**解析结果本身**(哪怕是空集): 空集在这里是
+    "确实没有权限"的最终答案, checker 不该再回头解析一遍。
+    """
+    perms = user.get("permissions")
+    if perms is None:
+        perms = resolve_user_permissions(user.get("roles", []))
     permitted: list[str] = []
     for doc in docs:
-        allowed, _ = check_document_permission(doc, user)
+        allowed, _ = check_document_permission(doc, user, permissions=perms)
         if allowed:
             doc_id = doc.get("id") or doc.get("doc_id")
             if doc_id is not None:

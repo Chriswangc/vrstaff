@@ -49,6 +49,7 @@ LangChain/LangGraph 抽象映射:
 """
 
 import json
+import logging
 import sqlite3
 import time
 import uuid
@@ -458,6 +459,31 @@ def query_recent_traces(limit: int = 50, db_path: str | None = None) -> list[dic
         return []
 
 
+def effective_trace_window_days(requested_days: int) -> int:
+    """trace 数据**实际能覆盖**的窗口天数 (2026-10-30 批次 8-L)。
+
+    ⭐ 为什么需要这个纯函数:
+      保留期 (TRACE_RETENTION_DAYS, 默认 7 天) 会把更早的 trace 行删掉。
+      于是"查近 30 天"这个请求, 真实能拿到的**最多只有 7 天**的数据 ——
+      界面上写「近 30 天」是不实的 (探针实测: 20 天前那行在 30 天窗口里
+      能查到, 但保留期清理后就没了 ⇒ 23 天的窗口恒为空)。
+
+    ⚠️ 保留期**关掉**时 (TRACE_RETENTION_ENABLED=False) 数据不会过期
+      ⇒ 窗口就是请求的那个数。别在保留期关闭时还硬砍到 7 天。
+
+    ⭐ 这个值必须**下发到前端**, 让界面自己说真话 ——
+      前端写死"7 天"就是第二份真相源 (配置一改就漂)。
+    """
+    try:
+        requested = int(requested_days)
+    except (TypeError, ValueError):
+        requested = 30
+    requested = max(1, requested)
+    if not settings.TRACE_RETENTION_ENABLED:
+        return requested
+    return max(1, min(requested, int(settings.TRACE_RETENTION_DAYS)))
+
+
 def aggregate_traces(days: int = 30, db_path: str | None = None) -> dict:
     """大盘聚合: 近 N 天的运行量 / 平均耗时 / token 用量 / 错误率
 
@@ -466,6 +492,9 @@ def aggregate_traces(days: int = 30, db_path: str | None = None) -> dict:
     有多少是估出来的。**只有一个估算值时前端必须显示"估算"角标** ——
     把估算值当成精确值展示, 比不展示更糟。
     """
+    # ⭐ 窗口按**保留期**收敛 (2026-10-30 批次 8-L): 查 30 天但只剩 7 天数据时,
+    #   报出来的"近 30 天"是不实的 ⇒ 窗口取实际可覆盖的那个, 并下发下去。
+    days = effective_trace_window_days(days)
     try:
         _ensure_table(db_path)
         conn = sqlite3.connect(db_path or settings.SQLITE_PATH)
@@ -523,7 +552,16 @@ def aggregate_traces(days: int = 30, db_path: str | None = None) -> dict:
             citation_unknown = row[10] or 0
             citation_total = citation_cited + citation_unknown
             return {
+                # ⭐ 降级标志 (2026-10-31 批次 8-T): 下面那个 except 分支会返回
+                #   一堆 0 —— **0 与"账本读不出来"在界面上完全一样**。
+                #   成功路径必须显式说 false, 前端才知道"0 是真的 0"。
+                "degraded": False,
                 "runs": row[0] or 0,
+                # ⭐ 实际覆盖的窗口天数 (2026-10-30 批次 8-L):
+                #   界面写「近 N 天」时, 这个 N 必须是**真的**那个 ——
+                #   保留期 7 天时写「近 30 天」是撒谎(23 天的窗口恒为空)。
+                #   前端据此渲染, 不许自己写死天数(那是第二份真相源)。
+                "window_days": days,
                 "avg_node_ms": round(row[1] or 0, 1),
                 "avg_llm_ms": round(row[2] or 0, 1),
                 "tokens_in": row[3] or 0,
@@ -548,8 +586,19 @@ def aggregate_traces(days: int = 30, db_path: str | None = None) -> dict:
             }
         finally:
             conn.close()
-    except Exception:
-        return {"runs": 0, "avg_node_ms": 0, "avg_llm_ms": 0,
+    except Exception as exc:
+        # ⭐⭐ 降级标志 (2026-10-31 批次 8-T):
+        #   下面这堆 0 以前是**静默**的 —— 账本读不出来时, 前端照样显示
+        #   「运行数 0」「LLM 调用 0」, 配了单价还会显示「¥0.00」。
+        #   ⇒ 一次 SQLite 故障被读成「我们没花钱」—— 而这个面板的**全部用途**
+        #   就是控成本, 它给的假象恰恰是最贵的那个。
+        #   ⇒ 现在显式带 degraded=True, 由前端显示「取不到」。
+        #   ⚠️ 仍然返回 HTTP 200: 部分指标可能还是对的, 整页失败反而丢信息。
+        logging.getLogger(__name__).warning(
+            "[trace] 聚合 trace 账本失败, 降级为全 0: %s: %s", type(exc).__name__, exc
+        )
+        return {"degraded": True,
+                "runs": 0, "window_days": days, "avg_node_ms": 0, "avg_llm_ms": 0,
                 "tokens_in": 0, "tokens_out": 0, "errors": 0,
                 "llm_calls": 0, "llm_calls_exact": 0, "llm_calls_estimated": 0,
                 "cost": cost_summary(0, 0),
@@ -586,6 +635,10 @@ def aggregate_llm_cost(days: int = 30, db_path: str | None = None) -> dict:
             "estimated_cost": 0.0,
         },
     }
+    # ⭐ 窗口按保留期收敛 (与 aggregate_traces 同一口径, 2026-10-30 批次 8-L):
+    #   两个面板都写"近 N 天", N 必须是同一个, 否则同屏两个 N 对不上。
+    days = effective_trace_window_days(days)
+    empty["days"] = days
     try:
         _ensure_table(db_path)
         conn = sqlite3.connect(db_path or settings.SQLITE_PATH)
@@ -609,8 +662,13 @@ def aggregate_llm_cost(days: int = 30, db_path: str | None = None) -> dict:
             ).fetchall()
         finally:
             conn.close()
-    except Exception:
-        return empty
+    except Exception as exc:
+        # ⭐ 降级标志 (2026-10-31 批次 8-T): 同 aggregate_traces ——
+        #   账本读不出来时返回全 0, 前端会显示「¥0.00」(= "我们没花钱")。
+        logging.getLogger(__name__).warning(
+            "[trace] 聚合 LLM 账本失败, 降级为全 0: %s: %s", type(exc).__name__, exc
+        )
+        return {**empty, "degraded": True}
 
     prices = price_config()
     out_rows: list[dict] = []
@@ -638,6 +696,7 @@ def aggregate_llm_cost(days: int = 30, db_path: str | None = None) -> dict:
 
     return {
         "days": days,
+        "degraded": False,
         "rows": out_rows,
         "totals": {
             "calls": t_calls,

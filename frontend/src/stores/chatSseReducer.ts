@@ -154,6 +154,9 @@ export function reduceSseState(state: SseSlice, data: any): Partial<SseSlice> | 
       // ⚠️ 下面这些 `|| ''` 是**兜底**, 不是真相源。此前热线 6000 / 工时在前端
       //   是第 3 份硬编码副本(后端 safety.py / fusion.py / chat.py 另有两份),
       //   改热线要改四处且已漂移过一次。真值由后端从 DomainProfile 下发。
+      // ⭐ 2026-10-30 批次 8-P: 响应时限也走这条路(sla_text)。
+      //   此前转人工卡片**自己写死**了"紧急故障 15 分钟内响应" ⇒ 同一句承诺两个副本。
+      //   ⇒ 拿不到就留空串(界面据此不显示时限), **不许**回落成一句写死的话。
       return {
         transfer: {
           toAgent: data.to_agent || '',
@@ -161,6 +164,7 @@ export function reduceSseState(state: SseSlice, data: any): Partial<SseSlice> | 
           reason: data.reason || '',
           hotline: data.hotline || '',
           hours: data.hours || '',
+          slaText: data.sla_text || '',
           at: Date.now(),
         },
       }

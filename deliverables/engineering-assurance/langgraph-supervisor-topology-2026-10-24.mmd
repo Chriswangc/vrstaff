@@ -20,6 +20,7 @@ graph TD;
 	handoff(handoff)
 	it_support_employee(it_support_employee)
 	finance_employee(finance_employee)
+	front_desk_employee(front_desk_employee)
 	hr_assistant_employee(hr_assistant_employee)
 	ops_employee(ops_employee)
 	researcher_employee(researcher_employee)
@@ -30,6 +31,7 @@ graph TD;
 	claim_agent --> safety_compliance;
 	diagnostic_gate --> safety_compliance;
 	employee_dispatch -. &nbsp;finance&nbsp; .-> finance_employee;
+	employee_dispatch -. &nbsp;front_desk&nbsp; .-> front_desk_employee;
 	employee_dispatch -. &nbsp;hr_assistant&nbsp; .-> hr_assistant_employee;
 	employee_dispatch -. &nbsp;it_support&nbsp; .-> it_support_employee;
 	employee_dispatch -. &nbsp;ops&nbsp; .-> ops_employee;
@@ -43,8 +45,11 @@ graph TD;
 	entity_extraction -.-> troubleshooting;
 	finance_employee -.-> handoff;
 	finance_employee -.-> safety_compliance;
+	front_desk_employee -.-> handoff;
+	front_desk_employee -.-> safety_compliance;
 	general_conversation --> safety_compliance;
 	handoff -. &nbsp;finance&nbsp; .-> finance_employee;
+	handoff -. &nbsp;front_desk&nbsp; .-> front_desk_employee;
 	handoff -. &nbsp;hr_assistant&nbsp; .-> hr_assistant_employee;
 	handoff -. &nbsp;it_support&nbsp; .-> it_support_employee;
 	handoff -. &nbsp;ops&nbsp; .-> ops_employee;
@@ -70,9 +75,16 @@ graph TD;
 	sales_employee -.-> safety_compliance;
 	supervisor -.-> business_agent;
 	supervisor -.-> claim_agent;
+	supervisor -.-> finance_employee;
+	supervisor -.-> front_desk_employee;
 	supervisor -.-> general_conversation;
+	supervisor -.-> hr_assistant_employee;
+	supervisor -.-> it_support_employee;
 	supervisor -.-> knowledge_agent;
+	supervisor -.-> ops_employee;
+	supervisor -.-> researcher_employee;
 	supervisor -.-> safety_compliance;
+	supervisor -.-> sales_employee;
 	supervisor -.-> troubleshooting;
 	troubleshooting --> diagnostic_gate;
 	answer_fusion --> __end__;

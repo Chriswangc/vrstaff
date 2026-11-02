@@ -227,14 +227,7 @@ function MessageActions({
 
   return (
     <div
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: 4,
-        marginTop: 12,
-        paddingTop: 10,
-        borderTop: '1px solid var(--border-subtle)',
-      }}
+      className="chat-block chat-block--d-flex-ai-center-g-4-mt-12-pt-10-bdt-1px-solid-v-1wqz9p"
     >
       <Tooltip title="复制">
         <Button
@@ -311,11 +304,7 @@ function MessageActions({
       ) : null}
 
       <span
-        style={{
-          marginLeft: 'auto',
-          fontSize: 'var(--text-xs)',
-          color: 'var(--text-tertiary)',
-        }}
+        className="chat-box chat-box--ml-auto-fs-xs-c-muted"
       >
         以上信息仅供参考，以最新技术文档为准。
       </span>
@@ -336,13 +325,7 @@ function SourcesPanel({ sources, hidden }: { sources: SourceItem[]; hidden?: num
   return (
     <div className="sources-panel">
       <div
-        style={{
-          fontSize: 'var(--text-xs)',
-          fontWeight: 600,
-          color: 'var(--text-tertiary)',
-          letterSpacing: 0.4,
-          marginBottom: 6,
-        }}
+        className="chat-box-fw chat-box-fw--fs-xs-fw-600-c-muted-ls-0d4-mb-6"
       >
         <LinkOutlined /> 引用来源 ({sources.length})
       </div>
@@ -355,7 +338,7 @@ function SourcesPanel({ sources, hidden }: { sources: SourceItem[]; hidden?: num
             role={clickable ? 'button' : undefined}
             tabIndex={clickable ? 0 : undefined}
             title={clickable ? `查看文档：${s.title}` : undefined}
-            onClick={clickable ? () => jumpToDocument(s.docId!, 'docs', true) : undefined}
+            onClick={clickable ? () => jumpToDocument(s.docId!, 'docs') : undefined}
             onKeyDown={
               clickable
                 ? (e) => {
@@ -363,32 +346,19 @@ function SourcesPanel({ sources, hidden }: { sources: SourceItem[]; hidden?: num
                     //   Tab 能选中但 Enter 没反应。
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault()
-                      // ⭐ 第三个参数: 从"引用来源"点进来时直接开预览 ——
-                      //   用户的意图是看这份文档的内容, 不是先落到列表页
-                      //   再自己找那一行再点一次。
-                      jumpToDocument(s.docId!, 'docs', true)
+                      // ⭐ 8-W: 第三个参数 (openPreview) 已删 ——
+                      //   那是一条**只写不读**的通道 (没人读它 ⇒ 永久停在 true)。
+                      //   "点引用来源 = 立刻看内容" 现在由**唯一**这条路径兑现:
+                      //   App 取走 docId → 抽屉直接开那一份文档 (内联预览)。
+                      jumpToDocument(s.docId!, 'docs')
                     }
                   }
                 : undefined
             }
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              padding: '4px 0',
-              fontSize: 'var(--text-sm)',
-              color: 'var(--text-secondary)',
-              cursor: clickable ? 'pointer' : 'default',
-              borderRadius: 4,
-            }}
+            style={{ cursor: clickable ? 'pointer' : 'default' }}
           >
             <span
-              style={{
-                color: 'var(--brand)',
-                fontWeight: 600,
-                flexShrink: 0,
-                fontSize: 'var(--text-xs)',
-              }}
+              className="chat-text chat-text--c-brand-fw-600-fs2-0-fs-xs"
             >
               {/* ⭐ 2026-10-22 (缺陷 A-4): 渲染**后端给的编号**,
                   不用数组下标 i+1。
@@ -396,7 +366,7 @@ function SourcesPanel({ sources, hidden }: { sources: SourceItem[]; hidden?: num
                   用户点不到依据。后端缺 index 时**不渲染编号**而不是编一个。*/}
               {typeof s.index === 'number' ? `[${s.index}]` : ''}
             </span>
-            <span style={{ fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <span className="chat-row chat-row--fw-500-ov-hidden-tov-ellipsis-ws-nowrap">
               {s.title}
             </span>
             {clickable && (
@@ -405,7 +375,7 @@ function SourcesPanel({ sources, hidden }: { sources: SourceItem[]; hidden?: num
               />
             )}
             {s.source && (
-              <span style={{ color: 'var(--text-tertiary)', fontSize: 'var(--text-xs)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              <span className="chat-row-c chat-row-c--c-muted-fs-xs-ov-hidden-tov-ellipsis-ws-nowrap">
                 {SOURCE_LABEL[s.source] ?? s.source}
               </span>
             )}
@@ -422,11 +392,7 @@ function SourcesPanel({ sources, hidden }: { sources: SourceItem[]; hidden?: num
           用户会以为那就是全部证据 —— 而"白召回"本身是一个质量信号。*/}
       {hidden && hidden > 0 ? (
         <div
-          style={{
-            fontSize: 'var(--text-xs)',
-            color: 'var(--text-tertiary)',
-            paddingTop: 4,
-          }}
+          className="chat-box-pt chat-box-pt--fs-xs-c-muted-pt-4"
         >
           还有 {hidden} 条未展示
         </div>
@@ -446,7 +412,7 @@ const EMPTY_MESSAGES: Message[] = []
 //   MemoMarkdown element, React.memo 靠 content 不变跳过 XMarkdown 重解析。
 const MemoMarkdown = memo(function MemoMarkdown({ content }: { content: string }) {
   return (
-    <div className="markdown-body" style={{ color: 'var(--text-primary)' }}>
+    <div className="markdown-body" >
       {/* 自定义 pre: 代码块复制按钮 (规范「反馈｜结果展示」), 见 CodeBlock.tsx */}
       <XMarkdown components={{ pre: CodeBlock }}>{String(content ?? '')}</XMarkdown>
     </div>
@@ -456,7 +422,21 @@ const MemoMarkdown = memo(function MemoMarkdown({ content }: { content: string }
 // ============================================================
 // 主组件 — Bubble.List 外壳 + 自建滚动/钉底/缓冲 (D4 边界)
 // ============================================================
-export default function ChatWindow({ employeeId }: { employeeId?: string }) {
+export default function ChatWindow({
+  employeeId,
+  autoSendPending = false,
+}: {
+  employeeId?: string
+  /**
+   * ⭐ 消费导航 store 里的 pendingQuestion (2026-10-26, 主管首页):
+   *   挂载时若有一次"带问题跳转"的余留, 直接发送 —— 主管首页的
+   *   「常见问题」点击 = 切到本视图 + 自动问出去, 用户不需要再按一次发送。
+   *   ⚠️ 默认 false: ChatWindow 同时被员工工作台复用, 只有**主管 chat
+   *     视图**(App 的 chat 分支)传 true —— 否则员工工作台挂载也会吞掉
+   *     主管的问题。
+   */
+  autoSendPending?: boolean
+}) {
   const scrollRef = useRef<HTMLDivElement>(null)
   // 可控钉底 (Phase 5): 用户上滚阅读历史时解除自动跟随, 滚回底部恢复
   const stickToBottomRef = useRef(true)
@@ -551,6 +531,16 @@ export default function ChatWindow({ employeeId }: { employeeId?: string }) {
     await useChatStore.getState().sendMessage(value.trim(), { employeeId })
   }
 
+  // ⭐ 主管首页的"带问题跳转"落地 (2026-10-26): 挂载时取走 pendingQuestion
+  //   并发送。取走即清空(consumeQuestion 的纪律) ⇒ 重挂载不会重发;
+  //   仅 autoSendPending(主管 chat 视图)生效, 员工工作台复用不受影响。
+  useEffect(() => {
+    if (!autoSendPending) return
+    const q = useNavigationStore.getState().consumeQuestion()
+    if (q) void handleSend(q)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在挂载时消费一次
+  }, [])
+
   // 重新生成 (Phase 5 截断式): 删除"目标用户消息及其后"的全部本地消息,
   // 再重发该用户消息 — 修复旧实现"追加式重发"重复污染上下文的缺陷
   const handleRegenerate = (aiMsg: Message) => {
@@ -619,7 +609,7 @@ export default function ChatWindow({ employeeId }: { employeeId?: string }) {
           // (⚠️ useListData 是浅合并: item.styles 会整体替换 role.styles,
           //  所以这里必须带全量 content 样式, 不能只写差异)
           content: editing ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 260 }}>
+            <div className="chat-block-fd chat-block-fd--d-flex-fd-col-g-8-mw-260">
               <Input.TextArea
                 value={editingText}
                 onChange={(e) => setEditingText(e.target.value)}
@@ -738,22 +728,11 @@ export default function ChatWindow({ employeeId }: { employeeId?: string }) {
   if (messages.length === 0) {
     return (
       <div
-        style={{
-          height: '100%',
-          display: 'flex',
-          flexDirection: 'column',
-          minHeight: 0,
-        }}
+        className="chat-block-h chat-block-h--h-full-d-flex-fd-col-mh-0"
       >
         <div
           ref={scrollRef}
-          style={{
-            flex: 1,
-            minHeight: 0,
-            overflow: 'auto',
-            display: 'flex',
-            flexDirection: 'column',
-          }}
+          className="chat-block-fx chat-block-fx--fx-1-mh-0-ov-auto-d-flex-fd-col"
         >
           {/* ⭐ 空态展示区整段条件渲染
               文案取不到（未加载 / 后端不可达）时这里什么都不渲染, 只留下
@@ -767,13 +746,7 @@ export default function ChatWindow({ employeeId }: { employeeId?: string }) {
               //   与 API E2E 都看不见这一段 —— §D 身份漂移事故正是从这里漏过去的。
               //   命名与既有的 employee-card-* / employee-activity 保持同一族。
               data-testid="chat-empty-welcome"
-              style={{
-                flex: 1,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                padding: '24px',
-              }}
+              className="chat-block-fx-2 chat-block-fx-2--fx-1-d-flex-ai-center-jc-center-p-24px"
             >
               <Welcome
                 icon={<WelcomeGlyph />}
@@ -787,7 +760,7 @@ export default function ChatWindow({ employeeId }: { employeeId?: string }) {
             <div
               // 同上: 浏览器级回归要能断言"推荐词来自 duties、不是别家领域"。
               data-testid="chat-empty-suggestions"
-              style={{ padding: '0 24px 16px', maxWidth: LAYOUT.chatMaxWidth, margin: '0 auto', width: '100%' }}>
+              className="chat-box-p chat-box-p--p-0-24px-16px-maw-chat-max-width-m-0-auto-w-full">
               <Prompts
                 items={suggestions}
                 onItemClick={(info) => handleSend(info.data.label as string)}
@@ -805,31 +778,12 @@ export default function ChatWindow({ employeeId }: { employeeId?: string }) {
           )}
         </div>
         <div
-          style={{
-            flexShrink: 0,
-            padding: '12px 24px 20px',
-            maxWidth: LAYOUT.chatMaxWidth,
-            width: '100%',
-            margin: '0 auto',
-            // ⭐ 与"有消息"分支保持同一套处理(不透明画布色 + 上方渐隐),
-            //   否则用户一进新会话, 输入框就从"融入"跳回"贴了个组件上去"。
-            background: 'var(--bg-app)',
-            position: 'relative',
-          }}
+          className="chat-block-fs2 chat-block-fs2--fs2-0-p-12px-24px-20px-maw-chat-max-width-w-full-1u4djz"
         >
           {/* 渐隐遮罩 (同下方的有消息分支: color-mix 防裸 transparent 灰边) */}
           <div
             aria-hidden="true"
-            style={{
-              position: 'absolute',
-              left: 0,
-              right: 0,
-              bottom: '100%',
-              height: 24,
-              pointerEvents: 'none',
-              background:
-                'linear-gradient(to bottom, color-mix(in srgb, var(--bg-app) 0%, transparent) 0%, var(--bg-app) 100%)',
-            }}
+            className="chat-block-pos chat-block-pos--pos-abs-l-0-r-0-b-full-h-24-pe-none-bg-linear-gr-1wqqhb"
           />
           <Sender
             placeholder="输入您的问题..."
@@ -848,29 +802,15 @@ export default function ChatWindow({ employeeId }: { employeeId?: string }) {
   //   旧版注释)。滚动与钉底逻辑一行不动 —— Bubble.List 只是渲染层。
   return (
     <div
-      style={{
-        height: '100%',
-        display: 'flex',
-        flexDirection: 'column',
-        minHeight: 0,
-      }}
+      className="chat-block-h chat-block-h--h-full-d-flex-fd-col-mh-0"
     >
       <div
         ref={scrollRef}
         onScroll={handleScroll}
-        style={{
-          flex: 1,
-          minHeight: 0,
-          overflow: 'auto',
-          overflowAnchor: 'none',
-        }}
+        className="chat-block-fx-3 chat-block-fx-3--fx-1-mh-0-ov-auto-overflow-anchor-none"
       >
         <div
-          style={{
-            maxWidth: LAYOUT.chatMaxWidth,
-            margin: '0 auto',
-            padding: '24px 24px 12px',
-          }}
+          className="chat-box-maw chat-box-maw--maw-chat-max-width-m-0-auto-p-24px-24px-12px"
         >
           {/* ⚠️ autoScroll=false: 钉底由自建的 stickToBottom (<60px 判定) 负责,
               Bubble.List 内置 autoScroll 操作的是它自己的滚动容器, 双方叠加
@@ -892,29 +832,16 @@ export default function ChatWindow({ employeeId }: { employeeId?: string }) {
         <div
           role="alert"
           data-testid="chat-status-banner"
-          style={{
-            flexShrink: 0,
-            maxWidth: LAYOUT.chatMaxWidth,
-            width: '100%',
-            margin: '0 auto',
-            padding: '8px 24px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            background: chatError
+          className="chat-block-fs2-2 chat-block-fs2-2--fs2-0-maw-chat-max-width-w-full-m-0-auto-p-8px-2-cotjoy" style={{ background: chatError
               ? 'color-mix(in srgb, var(--danger) 10%, transparent)'
-              : 'var(--bg-hover)',
-            borderTop: '1px solid var(--border-subtle)',
-            fontSize: 'var(--text-sm)',
-            color: 'var(--text-secondary)',
-          }}
+              : 'var(--bg-hover)' }}
         >
           {chatError ? (
             <ExclamationCircleOutlined style={{ color: 'var(--danger)', flexShrink: 0 }} />
           ) : (
             <InfoCircleOutlined style={{ color: 'var(--brand-text)', flexShrink: 0 }} />
           )}
-          <span style={{ flex: 1, minWidth: 0 }}>
+          <span className="chat-block-fx-4 chat-block-fx-4--fx-1-mw-0">
             {chatError ? `生成失败：${chatError}` : '已停止生成，已生成的内容已保留。'}
           </span>
           <Button size="small" icon={<RedoOutlined />} onClick={handleRetryFromBanner}>
@@ -935,16 +862,7 @@ export default function ChatWindow({ employeeId }: { employeeId?: string }) {
             渐隐遮罩让滚动内容溶进去, 而不是被一刀切断。
             同时保留 iOS 安全区内边距。 */}
       <div
-        style={{
-          flexShrink: 0,
-          maxWidth: LAYOUT.chatMaxWidth,
-          width: '100%',
-          margin: '0 auto',
-          padding: '12px 24px 20px',
-          // 与 --bg-app 同色 = 视觉上无缝; 不用半透明是为了在暗底上不产生色阶
-          background: 'var(--bg-app)',
-          position: 'relative',
-        }}
+        className="chat-block-fs2-3 chat-block-fs2-3--fs2-0-maw-chat-max-width-w-full-m-0-auto-p-12px--xkks60"
       >
           {/* 渐隐遮罩: 让上方滚动内容溶进输入区, 取代硬边框。
               ⚠️ 首段用 color-mix(var(--bg-app) 0%, transparent) 而不是裸
@@ -953,19 +871,10 @@ export default function ChatWindow({ employeeId }: { employeeId?: string }) {
               画布色相上。色值唯一出处仍是 var(--bg-app)。 */}
           <div
             aria-hidden="true"
-            style={{
-              position: 'absolute',
-              left: 0,
-              right: 0,
-              bottom: '100%',
-              height: 24,
-              pointerEvents: 'none',
-              background:
-                'linear-gradient(to bottom, color-mix(in srgb, var(--bg-app) 0%, transparent) 0%, var(--bg-app) 100%)',
-            }}
+            className="chat-block-pos chat-block-pos--pos-abs-l-0-r-0-b-full-h-24-pe-none-bg-linear-gr-1wqqhb"
           />
         {!isStreaming && FOLLOW_UP_PROMPTS.length > 0 && (
-          <div style={{ marginBottom: 10 }}>
+          <div className="chat-box-mb chat-box-mb--mb-10">
             <Prompts
               items={FOLLOW_UP_PROMPTS}
               onItemClick={(info) => handleSend(info.data.label as string)}

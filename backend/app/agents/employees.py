@@ -421,12 +421,20 @@ class BaseEmployeeAgent(BaseAgent):
 
     def __call__(self, state) -> dict:
         emp_id = state.get("current_employee") or self.employee_id
-        question = ""
-        for msg in reversed(state.get("messages") or []):
-            content = getattr(msg, "content", None)
-            if content:
-                question = str(content)
-                break
+        # ⭐ 主管咨询优先 (2026-10-26, 咨询回环): supervisor 经 consult 工具
+        #   发起的追问写在 consult_question 里, 员工**优先读它** ——
+        #   第一跳咨询不写它(主管转述的问题走工具实参, 不占这个键), 员工
+        #   自然回落到 messages 的最后一条用户消息。
+        #   ⚠️ 消费后必须**回传空串**(见下面 result): state 更新是按键覆盖的,
+        #     不回传 = 上一轮的追问残留到下一轮 —— 症状是"用户问了新问题,
+        #     员工还在回答上一轮的追问"(handoff_rejected_reason 同款纪律)。
+        question = (state.get("consult_question") or "").strip()
+        if not question:
+            for msg in reversed(state.get("messages") or []):
+                content = getattr(msg, "content", None)
+                if content:
+                    question = str(content)
+                    break
 
         # ⭐ 岗位自述: 答案就是 EmployeeSpec 本身。
         #   放在**检索之前**是有意的 —— "你能干什么"没有任何东西可检索,
@@ -449,6 +457,8 @@ class BaseEmployeeAgent(BaseAgent):
                 "requested_employee": "",
                 # 同上: 岗位自述也要带权威 intent, 否则转人工会按暂定值分流。
                 "intent": self.spec.intent or (state.get("intent") or "general"),
+                # 咨询追问即使命中自述也要清空(消费即清, 防跨轮残留)
+                "consult_question": "",
             })
 
         # 必须把动作上下文**绑在作用域里**, 否则经 ActionBus 走的 MCP 工具
@@ -504,6 +514,10 @@ class BaseEmployeeAgent(BaseAgent):
             # 转交决策在**最后**跑: 它可能因为工单没做完而把活交给更合适的岗位,
             # 而答案仍然要写(用户此刻就该看到进展)。
             "requested_employee": self._decide_handoff(state, retrieval) or "",
+            # ⭐ 咨询追问**消费即清** (2026-10-26): 本轮已经用它作答, 不回传
+            #   空串的话它会残留到下一轮 —— "用户问了新问题, 员工还在回答
+            #   上一轮的追问"。state 更新是按键覆盖的, 每个出口都要回传。
+            "consult_question": "",
         }
         # ⭐ 降级留痕 (2026-10-23, 批次 7-J · P7): 工具循环降级写进
         #   degradations 侧车 —— 这是本项目**唯一**的降级通道。
@@ -715,6 +729,22 @@ class OpsEmployee(BaseEmployeeAgent):
     description = "运营专员: 数据看板与例行运营报表"
 
 
+class FrontDeskEmployee(BaseEmployeeAgent):
+    """虚拟前台 —— 入口分流型岗位 (2026-10-26, 主管编排升级)。
+
+    承接"怎么提问/找谁办事/入口在哪"这类零检索深度的引导问题,
+    复杂问题转交对应岗位。不绑 MCP server → 单趟"检索+作答"路径。
+    岗位声明见 domain/employees_profiles/front_desk.py。
+    """
+
+    employee_id = "front_desk"
+    # 复用 general: fusion_priority 里已有该键, 且前台的引导话术本来就
+    # 与通用闲聊同属"非业务答案"档 —— 优先级最低, 不会压过业务产出。
+    output_key = "general"
+    name = "front_desk_employee"
+    description = "虚拟前台: 迎宾指引 / 事务分流 / 入口指引"
+
+
 #: employee_id → 实例。supervisor 用它建图节点; 测试可整体替换。
 #:
 #: ⚠️ 这里**不能**用 dict 推导自动收集类 —— 那样"新增一个员工类"与
@@ -751,6 +781,10 @@ def _populate_employee_instances() -> dict[str, BaseEmployeeAgent]:
         FinanceEmployee.employee_id: FinanceEmployee(),
         SalesEmployee.employee_id: SalesEmployee(),
         OpsEmployee.employee_id: OpsEmployee(),
+        # ⭐ 第 7 个员工 —— 入口分流型岗位(2026-10-26 主管编排升级)。
+        #   注册前请确认 domain/employees_profiles/front_desk.py 已就绪且
+        #   load_employees() 能找到该 spec(否则派单节点会爆)。
+        FrontDeskEmployee.employee_id: FrontDeskEmployee(),
         # ⭐ 第六个员工 —— 由 deepagents.create_deep_agent 提供长程编排能力。
         #   见 app/agents/deep_employee.py; D-1/D-2/D-3/D-4 不变量由该模块
         #   白盒测试守住。注册前请确认 domain/employees_profiles/researcher.py

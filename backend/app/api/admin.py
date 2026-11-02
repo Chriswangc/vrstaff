@@ -22,6 +22,10 @@ from pydantic import BaseModel
 
 from app import config
 from app.api.deps import UserContext, require_permission
+from app.rbac import system_role_permissions
+from app.utils.logging_config import get_logger
+
+logger = get_logger(__name__)
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -65,6 +69,41 @@ def _team_exists(c: sqlite3.Connection, team_id: str) -> bool:
     return row is not None
 
 
+def _role_exists(c: sqlite3.Connection, role_id: str) -> bool:
+    """角色是否存在.
+
+    ⭐ 与 `_team_exists` 同一个道理: user_roles.role_id 没有外键约束,
+      写进一个不存在的 role_id 就是**悬空引用** —— 用户界面上"有角色",
+      鉴权时那个角色却解析不出任何权限 (= 没配)。所以凡是**写** role_id
+      的地方都要先确认目标存在。
+    """
+    row = c.execute("SELECT 1 FROM roles WHERE id = ?", (role_id,)).fetchone()
+    return row is not None
+
+
+def _validate_role_ids(c: sqlite3.Connection, role_ids: list[str]) -> None:
+    """校验 role_ids 全部存在于 roles 表 (否则 400)."""
+    for rid in role_ids or []:
+        if not _role_exists(c, rid):
+            raise HTTPException(status_code=400, detail=f"Unknown role id: {rid}")
+
+
+def _user_has_role(c: sqlite3.Connection, user_id: str, role_id: str) -> bool:
+    row = c.execute(
+        "SELECT 1 FROM user_roles WHERE user_id = ? AND role_id = ?", (user_id, role_id)
+    ).fetchone()
+    return row is not None
+
+
+def _admin_count_excluding(c: sqlite3.Connection, user_id: str) -> int:
+    """除该用户外, 还有几个用户持有 role_admin."""
+    row = c.execute(
+        "SELECT COUNT(*) FROM user_roles WHERE role_id = 'role_admin' AND user_id != ?",
+        (user_id,),
+    ).fetchone()
+    return int(row[0]) if row else 0
+
+
 def _ensure_tables():
     """幂等建表 + seed 系统角色/权限/团队 (幂等 INSERT OR IGNORE)."""
     from app.auth.user_repo import _ensure_user_roles_table, _ensure_users_table
@@ -102,7 +141,12 @@ def _ensure_tables():
             "INSERT OR IGNORE INTO teams (id, name, description, created_at) VALUES (?, ?, ?, ?)",
             ("team_default", "默认团队", "默认全员团队", _now()),
         )
-        # Seed 默认权限码 (SPEC 1.3)
+        # Seed 默认权限码 (SPEC 1.3 + Slice 6 数字员工权限位)
+        #
+        # ⭐ 8-M: 补齐 task:read / task:create / action:approve / action:execute ——
+        #   这 4 个码 Slice 6 只加进了 rbac.py 的硬编码字典, **没进 permissions 表**,
+        #   于是权限矩阵 UI 的勾选列表里根本没有它们(列表来自这张表),
+        #   自定义角色即使配了也拿不到任务/审批权 —— 目录缺码 = 分配了也没用。
         perms = [
             ("perm_doc_read_public", "doc:read:public", "读取公开密级", "document"),
             ("perm_doc_read_internal", "doc:read:internal", "读取内部密级", "document"),
@@ -117,8 +161,14 @@ def _ensure_tables():
             ("perm_role_manage", "role:manage", "角色管理", "role"),
             ("perm_team_manage", "team:manage", "团队管理", "team"),
             ("perm_audit_read", "audit:read", "审计日志", "audit"),
+            ("perm_task_read", "task:read", "查看任务与审批", "task"),
+            ("perm_task_create", "task:create", "创建任务", "task"),
+            ("perm_action_approve", "action:approve", "审批动作", "action"),
+            ("perm_action_execute", "action:execute", "执行动作", "action"),
         ]
+        perm_id_by_code: dict[str, str] = {}
         for pid, code, desc, cat in perms:
+            perm_id_by_code[code] = pid
             c.execute(
                 "INSERT OR IGNORE INTO permissions (id, code, description, category) VALUES (?, ?, ?, ?)",
                 (pid, code, desc, cat),
@@ -136,25 +186,31 @@ def _ensure_tables():
                 (rid, name, desc, is_sys, _now()),
             )
         # Seed 角色-权限关联
-        admin_perms = [p[0] for p in perms]
-        editor_perms = ["perm_doc_read_public", "perm_doc_read_internal",
-                        "perm_doc_write", "perm_doc_delete_own", "perm_doc_publish"]
-        viewer_perms = ["perm_doc_read_public"]
-        for pid in admin_perms:
-            c.execute(
-                "INSERT OR IGNORE INTO role_permissions (role_id, permission_id) VALUES (?, ?)",
-                ("role_admin", pid),
-            )
-        for pid in editor_perms:
-            c.execute(
-                "INSERT OR IGNORE INTO role_permissions (role_id, permission_id) VALUES (?, ?)",
-                ("role_editor", pid),
-            )
-        for pid in viewer_perms:
-            c.execute(
-                "INSERT OR IGNORE INTO role_permissions (role_id, permission_id) VALUES (?, ?)",
-                ("role_viewer", pid),
-            )
+        # ⭐ 8-M: 系统角色的关联行**从 rbac 常量派生** —— 之前这里手抄了三份
+        #   名单(admin 13 / editor 5 / viewer 1), 漏掉了 Slice 6 的 4 个码,
+        #   于是"表里存的"与"实际生效的"(17/8/2)长期对不上。
+        #   只增不删(INSERT OR IGNORE): 不会抹掉管理员在旧界面上做过的调整,
+        #   而生效权限本来就以常量为准, 这里的行只服务于展示与将来可能的迁移。
+        for role_name, role_id in (
+            ("admin", "role_admin"),
+            ("editor", "role_editor"),
+            ("viewer", "role_viewer"),
+        ):
+            for code in sorted(system_role_permissions(role_name)):
+                pid = perm_id_by_code.get(code)
+                if pid is None:
+                    # ⚠️ 常量里有码、目录表里没有 ⇒ 权限目录与代码常量漂了。
+                    #   绝不能静默跳过(少一个权限却什么都不说) —— 吭声。
+                    logger.error(
+                        "[admin] 权限目录缺少权限码 %s (角色 %s), 该码未授予任何角色",
+                        code,
+                        role_name,
+                    )
+                    continue
+                c.execute(
+                    "INSERT OR IGNORE INTO role_permissions (role_id, permission_id) VALUES (?, ?)",
+                    (role_id, pid),
+                )
         c.commit()
     finally:
         c.close()
@@ -331,6 +387,7 @@ def create_user(
             )
         except sqlite3.IntegrityError:
             raise HTTPException(status_code=409, detail="Username already exists") from None
+        _validate_role_ids(c, req.role_ids)
         for rid in req.role_ids:
             c.execute(
                 "INSERT OR IGNORE INTO user_roles (user_id, role_id) VALUES (?, ?)",
@@ -388,6 +445,22 @@ def update_user(
                 (req.team_id, _now(), user_id),
             )
         if "role_ids" in sent and req.role_ids is not None:
+            _validate_role_ids(c, req.role_ids)
+            # ⭐ 8-M: 最后一个 admin 保护。
+            #   系统角色的权限已改成"代码定义、不可编辑" ⇒ 矩阵层面不可能自锁;
+            #   但**把人降级**仍可能自锁: 把唯一的 admin 降成 viewer 之后,
+            #   没有任何人还持有 user:manage / role:manage ⇒ 永远没人能改回来
+            #   (要改回来得先有管理权限, 而管理权限已经没人有了)。
+            #   ⇒ 拒绝这次改动, 并把原因说清楚。
+            if (
+                "role_admin" not in req.role_ids
+                and _user_has_role(c, user_id, "role_admin")
+                and _admin_count_excluding(c, user_id) == 0
+            ):
+                raise HTTPException(
+                    status_code=409,
+                    detail="不能移除最后一个管理员: 改完后将无人能管理用户与角色",
+                )
             c.execute("DELETE FROM user_roles WHERE user_id = ?", (user_id,))
             for rid in req.role_ids:
                 c.execute(
@@ -452,6 +525,20 @@ def reset_password(
 # Role / Permission management (需要 role:manage)
 # ============================================================
 
+def _validate_permission_ids(c: sqlite3.Connection, permission_ids: list[str]) -> None:
+    """校验 permission_id 都真实存在于 permissions 表.
+
+    ⭐ 为什么必须校验: role_permissions 存的是 permission_id, 权限码在
+      permissions 表。写进一个不存在的 id ⇒ 鉴权时 JOIN 查不到那个码 ⇒
+      界面显示"配了"、实际"没有" —— 正是本批要修的那类"写了不生效"的
+      另一种形态 (悬空引用)。
+    """
+    for pid in permission_ids or []:
+        row = c.execute("SELECT 1 FROM permissions WHERE id = ?", (pid,)).fetchone()
+        if row is None:
+            raise HTTPException(status_code=400, detail=f"Unknown permission id: {pid}")
+
+
 @router.get("/roles", response_model=dict)
 def list_roles(_: UserContext = Depends(require_permission("role:manage"))):
     _ensure_tables()
@@ -462,16 +549,23 @@ def list_roles(_: UserContext = Depends(require_permission("role:manage"))):
         ).fetchall()
         result = []
         for r in rows:
-            perms = c.execute(
-                "SELECT p.code FROM role_permissions rp "
-                "JOIN permissions p ON p.id = rp.permission_id "
-                "WHERE rp.role_id = ?",
-                (r[0],),
-            ).fetchall()
+            if r[3]:
+                # ⭐ 8-M: 系统角色的生效权限就是 rbac 里的代码常量 ——
+                #   界面显示的必须等于实际生效的那份, 否则又是一次"界面说一套"。
+                #   (自定义角色才读 role_permissions 表 —— 那张表才是它的真相源。)
+                codes = sorted(system_role_permissions(r[1]))
+            else:
+                perms = c.execute(
+                    "SELECT p.code FROM role_permissions rp "
+                    "JOIN permissions p ON p.id = rp.permission_id "
+                    "WHERE rp.role_id = ?",
+                    (r[0],),
+                ).fetchall()
+                codes = [p[0] for p in perms]
             result.append({
                 "id": r[0], "name": r[1], "description": r[2],
                 "is_system": bool(r[3]),
-                "permissions": [p[0] for p in perms],
+                "permissions": codes,
             })
         return {"roles": result}
     finally:
@@ -496,6 +590,7 @@ def create_role(
             )
         except sqlite3.IntegrityError:
             raise HTTPException(status_code=409, detail="Role name already exists") from None
+        _validate_permission_ids(c, req.permission_ids)
         for pid in req.permission_ids:
             c.execute(
                 "INSERT OR IGNORE INTO role_permissions (role_id, permission_id) VALUES (?, ?)",
@@ -532,6 +627,17 @@ def update_role(
                 (req.description, role_id),
             )
         if req.permission_ids is not None:
+            # ⭐ 8-M: 系统角色的权限**由代码定义**(app/rbac.py), 界面上不可改。
+            #   为什么要在后端拦: 前端把勾选框禁用只是"藏按钮" ——
+            #   直调这个端点照样能改, 而改了又不会生效 (生效走常量),
+            #   结果是"存了、显示变了、鉴权不认"。这正是本批要消灭的那类谎报。
+            #   也顺带保证 admin 不可能把自己锁在门外 (系统矩阵不可编辑)。
+            if is_system:
+                raise HTTPException(
+                    status_code=409,
+                    detail="系统角色的权限由代码定义 (app/rbac.py), 不可修改",
+                )
+            _validate_permission_ids(c, req.permission_ids)
             c.execute("DELETE FROM role_permissions WHERE role_id = ?", (role_id,))
             for pid in req.permission_ids:
                 c.execute(

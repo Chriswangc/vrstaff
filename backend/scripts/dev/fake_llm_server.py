@@ -44,6 +44,21 @@ from typing import Any
 #: 这里保持字段形状与真实端点一致即可, 不需要真模型。
 MODEL_NAME = "fake-llm-e2e"
 
+#: ⭐⭐ 排障链路的**触发口令** (2026-10-29 加, 批次 8-E)。
+#:
+#:   为什么需要它: HITL 诊断门要靠**意图分流**才进得去 ——
+#:   同一个节点, 问"报销流程"与问"服务报错怎么排查"必须去不同的下游。
+#:   假 LLM 若对所有提问都回同一个 tool_call ⇒ 诊断路径**结构性不可达**。
+#:
+#:   ⭐ 为什么是**一个不可能自然出现的口令**而不是"排查"这种词:
+#:   条件剧本一旦命中就会改变**意图分类** —— 若用常见词,
+#:   将来任何一条恰好含这个词的用例都会被悄悄改道(症状极难定位)。
+#:   口令式触发把影响面**锁死在这一条用例**上。
+#:
+#:   ⭐ 单一真相源: 这个常量由 `fake_llm_bridge.py` 写进端口文件,
+#:   再由 globalSetup 放进 `E2E_DIAG_TRIGGER` 环境变量 ⇒ 用例侧**不复制**它。
+DIAG_TRIGGER_TOKEN = "ERR-E2E-DIAG"
+
 
 @dataclass
 class ScriptedToolCall:
@@ -56,6 +71,18 @@ class ScriptedToolCall:
     args: dict[str, Any] = field(default_factory=dict)
     #: 只在该名称出现于 tools 时才生效; None = 匹配任意带 tools 的请求
     when_no_tool_name: str | None = None
+    #: ⭐⭐ 只在**用户最后一条消息**含这个片段时才生效 (2026-10-29 加)。
+    #:
+    #:   为什么要它: 有些链路的入口是**按提问内容分流**的 ——
+    #:   同一个节点, 问"报销流程"与问"报错怎么排查"要去**不同的下游**。
+    #:   没有条件剧本时, 假 LLM 只能对所有提问回同一个 tool_call ⇒
+    #:   其中一条链路**在浏览器层结构性不可达**(2026-10-29 实测:
+    #:   HITL 诊断门零覆盖, 根因就是意图剧本无条件判成 knowledge)。
+    #:
+    #:   ⚠️ 匹配按**列表顺序**, 条件剧本必须排在无条件剧本**前面**;
+    #:   条件不命中时要能**落回**后面的无条件剧本 —— 这就是
+    #:   "加条件剧本但不改默认行为"的具体含义。
+    when_user_text_contains: str | None = None
 
 
 @dataclass
@@ -89,6 +116,37 @@ def _extraction_marker() -> str:
     return EXTRACT_SYSTEM_PROMPT.splitlines()[0].strip()
 
 
+def _diagnostic_marker() -> str:
+    """诊断 Agent 提示词的特征串（与 `_extraction_marker` 同款纪律：从产品常量取）。"""
+    from app.agents.diagnostic_prompt import DIAGNOSTIC_SYSTEM_PROMPT
+
+    return DIAGNOSTIC_SYSTEM_PROMPT.splitlines()[0].strip()
+
+
+#: 假 LLM 在**诊断**链路里回的内容。
+#:
+#: ⭐⭐ 关键点: 必须带上 `[WAITING_FOR_USER_INPUT]` 标记 ——
+#:   它是 DiagnosticAgent 判定"要等用户补充信息"的**唯一依据**
+#:   (app/agents/diagnostic.py::WAITING_MARKER)。
+#:   没有它 ⇒ waiting_for_user 恒 False ⇒ 图**永远不会**挂起 ⇒
+#:   interrupt() 这条路在浏览器层**结构性不可达**。
+#:
+#: ⭐ 还要带 "## 需要补充信息": DiagnosticAgent 只在正文含
+#:   「## 故障定位报告 / ## 故障定位方向 / ## 需要补充信息」之一时
+#:   才把正文当作**报告**收下(否则 report 为空 ⇒ 追问是空的)。
+#:
+#: ⭐ 标记从**产品常量**取(见 diagnostic.py), 不手抄 —— 手抄的产品常量
+#:   一改, 假 LLM 就静默失配, 症状是"追问是空的", 看起来像产品缺陷。
+_FAKE_DIAGNOSTIC_WAITING = (
+    "## 需要补充信息\n\n"
+    "当前证据不足以定位根因, 需要人工补充信息:\n"
+    "- 故障发生时间段的**服务日志**片段\n"
+    "- 最近一次**配置或发布变更**记录\n\n"
+    "请把上面的信息贴回来, 我继续定位。\n\n"
+    "[WAITING_FOR_USER_INPUT]"
+)
+
+
 #: 假 LLM 回的抽取结果。标签/关系必须取自 app.kg.schema 的白名单
 #: （`extractor._validate` 会把不认识的标签丢掉、关系降级为 RELATES_TO）。
 _FAKE_EXTRACTION_JSON = json.dumps(
@@ -115,6 +173,12 @@ def default_text_replies() -> list[ScriptedTextReply]:
     """默认的提示词剧本（每次构造 server 时现取特征串）。"""
     return [
         ScriptedTextReply(marker=_extraction_marker(), text=_FAKE_EXTRACTION_JSON),
+        # ⭐ 诊断剧本 (2026-10-29): 让 HITL 诊断门在浏览器层**可达**。
+        #   ⚠️ 它只命中"系统提示词是诊断 prompt"的请求 ——
+        #   在此之前那条请求回的是**回声**(纯文本, 没有 WAITING 标记),
+        #   于是 waiting_for_user 恒 False ⇒ 图永远不挂起。
+        #   ⇒ 只影响诊断链路, 不碰其它任何链路(默认行为不变)。
+        ScriptedTextReply(marker=_diagnostic_marker(), text=_FAKE_DIAGNOSTIC_WAITING),
     ]
 
 
@@ -130,6 +194,41 @@ def default_text_replies() -> list[ScriptedTextReply]:
 #:    守卫见 backend/tests/test_fake_llm_scripts.py —— 它按**同一套前缀规则**
 #:    展开真实工具名, 拼错与漏前缀都会红。
 DEFAULT_SCRIPTS: list[ScriptedToolCall] = [
+    # ⭐⭐⭐ 排障意图 (2026-10-29 加, 批次 8-E) —— **必须排在下面那条知识剧本前面**。
+    #
+    #   背景: HITL 诊断门(troubleshoot → diagnostic_gate → interrupt)在浏览器层
+    #   **零覆盖**, 而且不是"没人写测试", 是**结构性不可达** ——
+    #   本文件里的 intent 剧本**无条件**判成 knowledge ⇒ 诊断路径永远进不去。
+    #   (这个缺口在 2026-10-29 用 Playwright 逐模块走查时被抓出来。)
+    #
+    #   ⚠️ 为什么是**条件**剧本而不是直接把默认改成 troubleshoot:
+    #   默认剧本服务的是**其它所有**用例(检索/派单/落库),
+    #   把它改掉会连带改变那些用例的行为 ⇒ 违反"只加条件剧本, 不改默认行为"。
+    #   ⇒ 条件不命中时, 匹配会**落回**下面那条无条件剧本。
+    #
+    #   ⚠️ 为什么口令要长这样: 条件剧本命中后会改变**意图分类**,
+    #   用常见词(如"排查")会让将来**恰好含这个词**的用例被悄悄改道,
+    #   症状极难定位。口令把影响面锁死在这一条用例上。
+    ScriptedToolCall(
+        tool_name="IntentResult",
+        args={
+            "intent": "troubleshoot",
+            "confidence": 0.95,
+            "reason": "假 LLM: 提问带排障口令 ⇒ 判为故障排查(让链路进 diagnostic_gate)",
+            "entities": [],
+        },
+        when_no_tool_name="IntentResult",
+        when_user_text_contains=DIAG_TRIGGER_TOKEN,
+    ),
+    # ⭐⭐ supervisor 派单到排障 agent (同上, 必须排在 ask_knowledge 前面)。
+    #   ⚠️ 工具名取自 **profile 声明**的 tool_name(it_support.py::TROUBLESHOOT),
+    #   不是手抄 —— 手抄的名字改了, 假 LLM 会静默回落纯文本,
+    #   症状是"派单没发生", 与产品缺陷难以区分。
+    ScriptedToolCall(
+        tool_name="ask_troubleshoot",
+        args={},
+        when_user_text_contains=DIAG_TRIGGER_TOKEN,
+    ),
     # ⭐ intent 分类节点 (2026-10-10 加): tools 里出现 IntentResult 时,
     #   必须回**带 intent 的 tool_call**, 否则回落纯文本 →
     #   intent 节点拿不到分类结果 → 一律落 general_conversation 短路 →
@@ -172,25 +271,56 @@ DEFAULT_SCRIPTS: list[ScriptedToolCall] = [
 ]
 
 
+def _last_user_text(body: dict) -> str:
+    """用户最后一条消息的纯文本。
+
+    ⭐ 为什么取"最后一条": 多轮对话里第一条 user 消息可能是很早以前的提问,
+    而剧本要匹配的是**当前这一轮**问的是什么。
+    """
+    for msg in reversed(body.get("messages") or []):
+        if not isinstance(msg, dict) or msg.get("role") != "user":
+            continue
+        content = msg.get("content")
+        if isinstance(content, str):
+            return content
+        break
+    return ""
+
+
+def _condition_holds(script: ScriptedToolCall, body: dict) -> bool:
+    """这条剧本的**用户文本条件**是否成立。"""
+    if not script.when_user_text_contains:
+        return True
+    return script.when_user_text_contains in _last_user_text(body)
+
+
 def _match_script(
-    scripts: list[ScriptedToolCall], tools: list[dict] | None
+    scripts: list[ScriptedToolCall], tools: list[dict] | None, body: dict | None = None
 ) -> ScriptedToolCall | None:
     """按 tool 名字匹配脚本。
 
     优先级: 显式 when_no_tool_name 的规则 > 第一个在 tools 里出现的规则。
     匹配不到返回 None (调用方回纯文本) —— **不要在这里抛错**, 那会把
     "脚本没覆盖" 变成一次 500, 排查成本远高于让它回落纯文本。
+
+    ⚠️ **条件剧本优先**: 带 `when_user_text_contains` 的剧本只在条件成立时
+    参与匹配; 条件不成立就**跳过**, 让后面无条件的老剧本接管。
     """
     if not tools:
         return None
+    body = body or {}
     names = [
         (t.get("function") or {}).get("name", "") for t in tools if isinstance(t, dict)
     ]
     named = {n for n in names if n}
     for script in scripts:
+        if not _condition_holds(script, body):
+            continue
         if script.when_no_tool_name and script.when_no_tool_name in named:
             return script
     for script in scripts:
+        if not _condition_holds(script, body):
+            continue
         if script.tool_name in named:
             return script
     return None
@@ -239,7 +369,7 @@ def _already_called(body: dict, tool_name: str) -> bool:
 
 def _script_or_none(body: dict, scripts: list[ScriptedToolCall]) -> ScriptedToolCall | None:
     """选本步该回什么: 该工具已经在历史里被调过 → 收尾(纯文本)。"""
-    script = _match_script(scripts, body.get("tools"))
+    script = _match_script(scripts, body.get("tools"), body)
     if script is None:
         return None
     if _already_called(body, script.tool_name):

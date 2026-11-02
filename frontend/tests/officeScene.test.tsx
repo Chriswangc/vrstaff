@@ -35,6 +35,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import VirtualOffice from '../src/components/VirtualOffice'
 import { useOfficeStore } from '../src/stores/office'
+import { useDrawerStore } from '../src/stores/drawer'
 import type { OfficeEmployee } from '../src/api/office'
 
 const SRC = join(__dirname, '..', 'src')
@@ -361,11 +362,14 @@ describe('顶部公告板汇总', () => {
 // ============================================================
 
 describe('工位交互', () => {
-  it('点击工位 → 打开该员工的抽屉', async () => {
+  it('点击工位 → 请求打开该员工的抽屉', async () => {
     const { container } = await renderOffice([emp({ employee_id: 'finance' })])
     fireEvent.click(deskOf(container, 'finance'))
     await waitFor(() => {
-      expect(screen.queryByTestId('office-drawer')).toBeTruthy()
+      // ⭐ 2026-10-29: 抽屉归全局 drawer store 管 (AppDrawer 渲染它)
+      const d = useDrawerStore.getState()
+      expect(d.kind).toBe('employee')
+      expect(d.payload.employeeId).toBe('finance')
     })
   })
 
@@ -377,7 +381,9 @@ describe('工位交互', () => {
     fireEvent.keyDown(desk, { key: 'Enter' })
     fireEvent.keyDown(desk, { key: ' ' })
     await waitFor(() => {
-      expect(screen.queryByTestId('office-drawer')).toBeTruthy()
+      const d = useDrawerStore.getState()
+      expect(d.kind).toBe('employee')
+      expect(d.payload.employeeId).toBe('ops')
     })
   })
 

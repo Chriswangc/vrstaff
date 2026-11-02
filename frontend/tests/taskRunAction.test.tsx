@@ -69,9 +69,17 @@ function task(status: TaskItem['status'], id = 'task_probe'): TaskItem {
 /** antd 会给双汉字按钮插入空格: 「运行」的可访问名实际是 "运 行"。 */
 const RUN_BUTTON = { name: /运\s*行/ }
 
-function setup(roles: string[], status: TaskItem['status'] = 'PENDING') {
+/**
+ * ⭐⭐ 8-O: 夹具从「角色名数组」改成「**权限码数组**」。
+ *
+ * 前端的能力判断现在按权限码(与后端 app/rbac.py 同一口径)——
+ * 角色的形态有两种(系统角色是短名, 自定义角色是 role id),
+ * 按角色名判 ⇒ 自定义角色一个能力都判不出来。
+ * ⇒ 这里也必须给权限码, 否则夹具与产品契约脱节。
+ */
+function setup(permissions: string[], status: TaskItem['status'] = 'PENDING') {
   useAuthStore.setState({
-    user: { id: 'u1', username: 'probe', team_id: null, roles },
+    user: { id: 'u1', username: 'probe', team_id: null, roles: ['probe'], permissions },
   })
   useWorkforceStore.setState({
     tasks: [task(status)],
@@ -86,7 +94,8 @@ function setup(roles: string[], status: TaskItem['status'] = 'PENDING') {
   //   它的返回值直接覆盖 store.tasks —— 回空数组会把刚种下的任务抹掉,
   //   行随之从 DOM 卸载, 于是 fireEvent 点的是一个已脱离文档的节点,
   //   React 的事件委托收不到, 断言就成了"点了没反应"。
-  mockApi.listTasks.mockResolvedValue([task(status)])
+  // ⭐ 8-L: 响应体形状已改为 {tasks, total, active_total} (后端补真值)。
+  mockApi.listTasks.mockResolvedValue({ tasks: [task(status)], total: 1, active_total: 1 })
   return render(
     <AntApp>
       <WorkforceView />
@@ -98,23 +107,23 @@ beforeEach(() => {
   cleanup()
   vi.clearAllMocks()
   mockApi.listEmployees.mockResolvedValue({ employees: [] })
-  mockApi.listTasks.mockResolvedValue([])
-  mockApi.listApprovals.mockResolvedValue([])
+  mockApi.listTasks.mockResolvedValue({ tasks: [], total: 0, active_total: 0 })
+  mockApi.listApprovals.mockResolvedValue({ approvals: [], total: 0 })
   mockApi.getTaskActions.mockResolvedValue([])
   mockApi.getTaskEvents.mockResolvedValue([])
   mockApi.runTask.mockResolvedValue({ task_id: 'task_probe', status: 'DONE' })
 })
 
 describe('任务台的运行入口', () => {
-  it('⭐ 有执行权的用户能在 PENDING 任务上看到「运行」按钮', async () => {
-    setup(['editor'])
+  it('⭐ 有 action:execute 权限的用户能在 PENDING 任务上看到「运行」按钮', async () => {
+    setup(['task:read', 'action:execute'])
     await waitFor(() =>
       expect(screen.getByRole('button', RUN_BUTTON)).toBeTruthy(),
     )
   })
 
   it('⭐ 点击「运行」真的会驱动后端执行(而不是只画个按钮)', async () => {
-    setup(['admin'])
+    setup(['task:read', 'task:create', 'action:execute'])
     const btn = await screen.findByRole('button', RUN_BUTTON)
     fireEvent.click(btn)
     await waitFor(() => {
@@ -123,13 +132,13 @@ describe('任务台的运行入口', () => {
   })
 
   it('终态任务不再显示「运行」(点了也只会返回 skipped)', async () => {
-    setup(['admin'], 'DONE')
+    setup(['task:read', 'action:execute'], 'DONE')
     await waitFor(() => expect(screen.getByText('探针任务 DONE')).toBeTruthy())
     expect(screen.queryByRole('button', RUN_BUTTON)).toBeNull()
   })
 
-  it('⭐ viewer 没有执行权: 既看不到「运行」, 也看不到「新建任务」', async () => {
-    setup(['viewer'])
+  it('⭐ 没有 action:execute 权限的用户: 既看不到「运行」, 也看不到「新建任务」', async () => {
+    setup(['task:read'])
     await waitFor(() => expect(screen.getByText('探针任务 PENDING')).toBeTruthy())
     expect(screen.queryByRole('button', RUN_BUTTON)).toBeNull()
     expect(screen.queryByRole('button', { name: /新\s*建\s*任\s*务/ })).toBeNull()

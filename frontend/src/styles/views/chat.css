@@ -1,0 +1,926 @@
+/* ============================================================
+ * styles/views/chat.css —— 对话模块（知识库主表面）
+ *
+ * 由 scripts/dev/codemod_inline_styles.mjs 从内联样式迁移而来（2026-10-29 · T18）。
+ * 纪律：只放类与结构，色值/间距一律 var(--token)；算不出来的动态值留内联。
+ * 相同声明已合并成一条规则（选择器列表）⇒ 改一处生效。
+ * ============================================================ */
+
+/* ChatWindow.tsx */
+.chat-block--d-flex-ai-center-g-4-mt-12-pt-10-bdt-1px-solid-v-1wqz9p
+{
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* ChatWindow.tsx */
+.chat-box--ml-auto-fs-xs-c-muted
+{
+  margin-left: auto;
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+/* ChatWindow.tsx */
+.chat-box-fw--fs-xs-fw-600-c-muted-ls-0d4-mb-6
+{
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--text-tertiary);
+  letter-spacing: 0.4px;
+  margin-bottom: 6px;
+}
+
+/* ChatWindow.tsx */
+.citation-chip
+{
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  border-radius: 4px;
+}
+
+/* ChatWindow.tsx */
+.chat-text--c-brand-fw-600-fs2-0-fs-xs
+{
+  color: var(--brand);
+  font-weight: 600;
+  flex-shrink: 0;
+  font-size: var(--text-xs);
+}
+
+/* ChatWindow.tsx */
+.chat-row--fw-500-ov-hidden-tov-ellipsis-ws-nowrap
+{
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ChatWindow.tsx */
+.chat-row-c--c-muted-fs-xs-ov-hidden-tov-ellipsis-ws-nowrap
+{
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ChatWindow.tsx */
+.chat-box-pt--fs-xs-c-muted-pt-4
+{
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  padding-top: 4px;
+}
+
+/* ChatWindow.tsx */
+.markdown-body
+{
+  color: var(--text-primary);
+}
+
+/* ChatWindow.tsx */
+.chat-block-fd--d-flex-fd-col-g-8-mw-260
+{
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 260px;
+}
+
+/* ChatWindow.tsx */
+.chat-block-h--h-full-d-flex-fd-col-mh-0
+{
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* ChatWindow.tsx */
+.chat-block-fx--fx-1-mh-0-ov-auto-d-flex-fd-col
+{
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ChatWindow.tsx */
+.chat-block-fx-2--fx-1-d-flex-ai-center-jc-center-p-24px
+{
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+/* ChatWindow.tsx */
+.chat-box-p--p-0-24px-16px-maw-chat-max-width-m-0-auto-w-full
+{
+  padding: 0 24px 16px;
+  max-width: var(--chat-max-width);
+  margin: 0 auto;
+  width: 100%;
+}
+
+/* ChatWindow.tsx */
+.chat-block-fs2--fs2-0-p-12px-24px-20px-maw-chat-max-width-w-full-1u4djz
+{
+  flex-shrink: 0;
+  padding: 12px 24px 20px;
+  max-width: var(--chat-max-width);
+  width: 100%;
+  margin: 0 auto;
+  background: var(--bg-app);
+  position: relative;
+}
+
+/* ChatWindow.tsx */
+.chat-block-pos--pos-abs-l-0-r-0-b-full-h-24-pe-none-bg-linear-gr-1wqqhb
+{
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: 24px;
+  pointer-events: none;
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--bg-app) 0%, transparent) 0%, var(--bg-app) 100%);
+}
+
+/* ChatWindow.tsx */
+.chat-block-fx-3--fx-1-mh-0-ov-auto-overflow-anchor-none
+{
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overflow-anchor: none;
+}
+
+/* ChatWindow.tsx */
+.chat-box-maw--maw-chat-max-width-m-0-auto-p-24px-24px-12px
+{
+  max-width: var(--chat-max-width);
+  margin: 0 auto;
+  padding: 24px 24px 12px;
+}
+
+/* ChatWindow.tsx */
+.chat-block-fs2-2--fs2-0-maw-chat-max-width-w-full-m-0-auto-p-8px-2-cotjoy
+{
+  flex-shrink: 0;
+  max-width: var(--chat-max-width);
+  width: 100%;
+  margin: 0 auto;
+  padding: 8px 24px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+/* ChatWindow.tsx */
+.chat-block-fx-4--fx-1-mw-0
+{
+  flex: 1;
+  min-width: 0;
+}
+
+/* ChatWindow.tsx */
+.chat-block-fs2-3--fs2-0-maw-chat-max-width-w-full-m-0-auto-p-12px--xkks60
+{
+  flex-shrink: 0;
+  max-width: var(--chat-max-width);
+  width: 100%;
+  margin: 0 auto;
+  padding: 12px 24px 20px;
+  background: var(--bg-app);
+  position: relative;
+}
+
+/* ChatWindow.tsx */
+.chat-box-mb--mb-10
+{
+  margin-bottom: 10px;
+}
+
+/* EmployeeActivityBar.tsx */
+.eab-block--d-flex-fd-col-g-space-2-p-space-3-mb-space-3-bg--bi0088
+{
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  margin-bottom: var(--space-3);
+  background: var(--bg-hover);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+/* EmployeeActivityBar.tsx */
+.eab-block-ai--d-flex-ai-center-g-space-2-mw-0
+{
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* EmployeeActivityBar.tsx */
+.eab-block-fs--fs-sm-fw-500-c-primary-mw-0-ov-hidden-tov-ellips-f0jyex
+{
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-primary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* EmployeeActivityBar.tsx · Sidebar.tsx */
+.eab-text--fs-xs-c-muted,
+.side-text--fs-xs-c-muted
+{
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+/* EmployeeActivityBar.tsx */
+.eab-row--d-flex-ai-center-g-space-2-fs-xs-c-secondary
+{
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+/* EmployeeActivityBar.tsx */
+.status-dot-live
+{
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--brand-text);
+  flex-shrink: 0;
+}
+
+/* EmployeeActivityBar.tsx */
+.eab-row-ff--ff-font-mono-ov-hidden-tov-ellipsis-ws-nowrap
+{
+  font-family: var(--font-mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* EmployeeActivityBar.tsx · TransferHandoff.tsx */
+.eab-text-v--c-muted,
+.handoff-text-c--c-muted
+{
+  color: var(--text-tertiary);
+}
+
+/* EmployeeActivityBar.tsx · NotificationDrawer.tsx */
+.eab-block-lst--lst-none-m-0-p-0-d-flex-fd-col-g-4,
+.notif-block-g--lst-none-m-0-p-0-d-flex-fd-col-g-4
+{
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* EmployeeActivityBar.tsx */
+.eab-block-ai-2--d-flex-ai-baseline-g-space-2-fs-xs-mw-0
+{
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+  min-width: 0;
+}
+
+/* EmployeeActivityBar.tsx */
+.eab-box--ff-font-mono-fs2-0-mw-56
+{
+  font-family: var(--font-mono);
+  flex-shrink: 0;
+  min-width: 56px;
+}
+
+/* EmployeeActivityBar.tsx */
+.eab-row-ff-2--ff-font-mono-c-secondary-ov-hidden-tov-ellipsis--guf1rf
+{
+  font-family: var(--font-mono);
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* EmployeeActivityBar.tsx */
+.eab-block-c--c-muted-ov-hidden-tov-ellipsis-ws-nowrap-mw-0
+{
+  color: var(--text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+/* EmployeeActivityBar.tsx */
+.status-ring-pending
+{
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  margin-top: 2px;
+  background: var(--bg-hover);
+  border: 1px solid var(--warning);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
+  color: var(--text-primary);
+}
+
+/* EmployeeActivityBar.tsx */
+.eab-text-c--c-warning-fs2-0
+{
+  color: var(--warning);
+  flex-shrink: 0;
+}
+
+/* EmployeeActivityBar.tsx */
+.eab-block-ff--ff-font-mono-mw-0-ov-hidden-tov-ellipsis-ws-nowrap
+{
+  font-family: var(--font-mono);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* EmployeeActivityBar.tsx */
+.eab-text-fs2--c-muted-fs2-0
+{
+  color: var(--text-tertiary);
+  flex-shrink: 0;
+}
+
+/* NotificationDrawer.tsx */
+.notif-col--d-flex-fd-col-g-space-4
+{
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* NotificationDrawer.tsx */
+.notif-text--fs-sm-c-secondary
+{
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+/* NotificationDrawer.tsx */
+.notif-text-c--fs-sm-c-muted
+{
+  font-size: var(--text-sm);
+  color: var(--text-tertiary);
+}
+
+/* NotificationDrawer.tsx */
+.notif-block--lst-none-m-0-p-0-d-flex-fd-col-g-6
+{
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* NotificationDrawer.tsx */
+.notif-block-ai--d-flex-ai-center-g-6-fs-xs-c-secondary-fw-600-mb-6
+{
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+/* ChatRetrievalPage.tsx */
+.chatpage-block--d-flex-fd-col-fx-1-mh-0-h-full
+{
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+}
+
+/* ChatRetrievalPage.tsx */
+.chatpage-block-ov--fx-1-mh-0-ov-hidden
+{
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Sidebar.tsx */
+.side-block--d-flex-fd-col-mw-0
+{
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* Sidebar.tsx */
+.side-row--fs-base-c-primary-ov-hidden-tov-ellipsis-ws-nowrap
+{
+  font-size: var(--text-base);
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Sidebar.tsx */
+.side-box--c-brand-mr-6
+{
+  color: var(--brand);
+  margin-right: 6px;
+}
+
+/* Sidebar.tsx */
+.side-block-p--p-12px-12px-8px-bdb-1px-solid-var-border-subtle--1yhvku
+{
+  padding: 12px 12px 8px;
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Sidebar.tsx */
+.side-row-fx--fx-1-ov-auto
+{
+  flex: 1;
+  overflow: auto;
+}
+
+/* Sidebar.tsx */
+.side-box-p--p-10px-12px-fs-sm-c-muted-ta-center
+{
+  padding: 10px 12px;
+  font-size: var(--text-sm);
+  color: var(--text-tertiary);
+  text-align: center;
+}
+
+/* Sidebar.tsx */
+.side-box-p-2--p-10px-12px-fs-xs-c-muted-ta-center
+{
+  padding: 10px 12px;
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  text-align: center;
+}
+
+/* Sidebar.tsx · D-8 挂起追问徽标 (2026-10-29) */
+.conv-pending-tag
+{
+  margin-right: 6px;
+  font-size: var(--text-xs);
+  line-height: 1.4;
+}
+
+/* Sidebar.tsx · D-8 挂起追问提示条 (2026-10-29)
+   ⚠️ 用 button 而不是 div: 它是**可点**的(跳到那条会话去补充),
+   可点的东西就该是真 button —— 否则键盘用户 tab 不到它。 */
+.conv-pending-banner
+{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  margin: 0 12px 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-default);
+  border-radius: 6px;
+  /* 软底用 color-mix 走语义色 —— 与 SemanticTag 同一套做法 */
+  background: color-mix(in srgb, var(--warning) 10%, transparent);
+  color: var(--warning);
+  font-size: var(--text-xs);
+  text-align: left;
+  cursor: pointer;
+}
+
+.conv-pending-banner:hover
+{
+  background: color-mix(in srgb, var(--warning) 16%, transparent);
+}
+
+.conv-pending-banner-text
+{
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conv-pending-banner-action
+{
+  flex-shrink: 0;
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+/* ThinkingProcess.tsx */
+.tp-box--mw-76-c-secondary
+{
+  min-width: 76px;
+  color: var(--text-secondary);
+}
+
+/* ThinkingProcess.tsx */
+.tp-box-h--h-full-br-3-tr-width-d2s-ease
+{
+  height: 100%;
+  border-radius: 3px;
+  transition: width .2s ease;
+}
+
+/* ThinkingProcess.tsx */
+.tp-text--fw-600
+{
+  font-weight: 600;
+}
+
+/* ThinkingProcess.tsx */
+.tp-text-c--c-secondary
+{
+  color: var(--text-secondary);
+}
+
+/* ThinkingProcess.tsx */
+.tp-block--d-flex-ai-center-g-8-mw-0
+{
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* ThinkingProcess.tsx */
+.tp-box-mw--mw-0
+{
+  min-width: 0;
+}
+
+/* ThinkingProcess.tsx */
+.tp-text-fs--fs-sm-fw-600-c-primary
+{
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+/* ThinkingProcess.tsx */
+.tp-box-fw--fw-400-ml-6
+{
+  font-weight: 400;
+  margin-left: 6px;
+}
+
+/* ThinkingProcess.tsx */
+.tp-box-fs--fs-xs-mt-2
+{
+  font-size: var(--text-xs);
+  margin-top: 2px;
+}
+
+/* ThinkingProcess.tsx */
+.tp-text-fs-2--fs-xs
+{
+  font-size: var(--text-xs);
+}
+
+/* ThinkingProcess.tsx */
+.tp-box-mt--mt-4
+{
+  margin-top: 4px;
+}
+
+/* ThinkingProcess.tsx */
+.tp-block-w--w-16-h-16-br-50pct-bg-brand-soft-c-brand-text-fs-108av8
+{
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--brand-soft);
+  color: var(--brand-text);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+/* ThinkingProcess.tsx */
+.tp-box-ml--ml-6-c-muted-fs-11
+{
+  margin-left: 6px;
+  color: var(--text-tertiary);
+  font-size: 11px;
+}
+
+/* ThinkingProcess.tsx */
+.tp-row--d-inline-flex-ai-center-g-6
+{
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ThinkingProcess.tsx */
+.tp-row-fw2--d-inline-flex-ai-center-g-6-fw2-wrap
+{
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* ThinkingProcess.tsx */
+.tp-text-c-2--fw-600-c-primary
+{
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+/* ThinkingProcess.tsx */
+.tp-box-ml-2--ml-12-p-6px-10px
+{
+  margin-left: 12px;
+  padding: 6px 10px;
+}
+
+/* ThinkingProcess.tsx */
+.tp-row-d--d-flex-ai-center-g-6
+{
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ThinkingProcess.tsx */
+.tp-box-mt-2--mt-4-fs-xs-c-muted
+{
+  margin-top: 4px;
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+/* ThinkingProcess.tsx */
+.tp-block-g--d-flex-g-12-mt-8
+{
+  display: flex;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+/* ThinkingProcess.tsx */
+.tp-block-fx--fx-0-0-40pct-pr-12
+{
+  flex: 0 0 40%;
+  padding-right: 12px;
+}
+
+/* ThinkingProcess.tsx */
+.tp-block-p--p-4px-0-d-flex-g-6-ai-center
+{
+  padding: 4px 0;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+/* ThinkingProcess.tsx */
+.tp-row-fx--fx-1
+{
+  flex: 1;
+}
+
+/* ThinkingProcess.tsx */
+.tp-box-p--p-4px-0-fs-12
+{
+  padding: 4px 0;
+  font-size: 12px;
+}
+
+/* ThinkingProcess.tsx */
+.tp-box-ml-3--ml-6
+{
+  margin-left: 6px;
+}
+
+/* ThinkingProcess.tsx */
+.tp-box-p-2--p-6px-10px
+{
+  padding: 6px 10px;
+}
+
+/* ThinkingProcess.tsx */
+.tp-block-g-2--d-flex-g-4-ai-center-fw2-wrap-mt-8
+{
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+/* ThinkingProcess.tsx */
+.tp-box-mt-3--mt-8
+{
+  margin-top: 8px;
+}
+
+/* ThinkingProcess.tsx */
+.tp-box-p-3--p-4px-0-ml-12
+{
+  padding: 4px 0;
+  margin-left: 12px;
+}
+
+/* ThinkingProcess.tsx */
+.tp-box-ml-4--ml-6-fw-600
+{
+  margin-left: 6px;
+  font-weight: 600;
+}
+
+/* ThinkingProcess.tsx */
+.tp-box-ml-5--ml-24-mt-4
+{
+  margin-left: 24px;
+  margin-top: 4px;
+}
+
+/* TraceRail.tsx */
+.rail-block--w-14-h-1-fs2-0-d-inline-block
+{
+  width: 14px;
+  height: 1px;
+  flex-shrink: 0;
+  display: inline-block;
+}
+
+/* TraceRail.tsx */
+.rail-box--mb-12
+{
+  margin-bottom: 12px;
+}
+
+/* TraceRail.tsx */
+.rail-block-d--d-flex-ai-center-g-8-mh-24-cur-pointer-us-none-b-125hxl
+{
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  cursor: pointer;
+  user-select: none;
+  border-radius: var(--radius-sm);
+}
+
+/* TraceRail.tsx */
+.rail-row--c-muted-fs-xs-d-flex
+{
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  display: flex;
+}
+
+/* TraceRail.tsx */
+.rail-block-d-2--d-inline-flex-ai-center-g-5-pl-6-fs-sm-fw-500-c-primary
+{
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-left: 6px;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+/* TraceRail.tsx */
+.rail-box-fs--fs-xs-p-1px-6px-br-radius-xs-c-secondary-ws-nowrap
+{
+  font-size: var(--text-xs);
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+/* TraceRail.tsx */
+.rail-block-d-3--d-inline-flex-ai-center-g-0-fx-1-mw-0
+{
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  flex: 1;
+  min-width: 0;
+}
+
+/* TraceRail.tsx */
+.rail-row-d--d-inline-flex-ai-center
+{
+  display: inline-flex;
+  align-items: center;
+}
+
+/* TraceRail.tsx */
+.stat-number--fs-xs-c-muted-ws-nowrap
+{
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+
+/* TraceRail.tsx */
+.rail-expanded
+{
+  padding-left: 16px;
+  margin-top: 8px;
+}
+
+/* TransferHandoff.tsx */
+.handoff-box--m-12px-0-4px-p-14px-16px-br-radius-xl-tr-backgro-9x5l8s
+{
+  margin: 12px 0 4px;
+  padding: 14px 16px;
+  border-radius: var(--radius-xl);
+  transition: background .4s ease, border-color .4s ease;
+}
+
+/* TransferHandoff.tsx */
+.handoff-block--d-flex-ai-center-g-space-2-mb-space-2
+{
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+/* TransferHandoff.tsx */
+.handoff-block-d--d-inline-block-w-5-h-5-mr-3-br-50pct-bg-warning
+{
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-right: 3px;
+  border-radius: 50%;
+  background: var(--warning);
+}
+
+/* TransferHandoff.tsx */
+.handoff-text--fs-base-lh-1d9-c-secondary
+{
+  font-size: var(--text-base);
+  line-height: 1.9;
+  color: var(--text-secondary);
+}
+
+/* TransferHandoff.tsx */
+.handoff-box-mt--mt-8-fs-sm-c-muted
+{
+  margin-top: 8px;
+  font-size: var(--text-sm);
+  color: var(--text-tertiary);
+}

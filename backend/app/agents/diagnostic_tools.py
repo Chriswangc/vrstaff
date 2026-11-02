@@ -25,7 +25,6 @@
 ================================================================
 """
 
-import functools
 import json
 import re
 
@@ -146,12 +145,42 @@ class _SearchKbInput(BaseModel):
 
 
 def build_search_kb_tool(permitted_doc_ids: list | None) -> StructuredTool:
-    """构造带检索范围的 search_kb_tool。scope 在构造期闭包注入。"""
+    """构造带检索范围的 search_kb_tool。scope 在构造期闭包注入。
+
+    ⭐⭐⭐ 为什么是**闭包函数**而不是 `functools.partial` (2026-10-29 修):
+      之前这里写的是
+          func=functools.partial(_kb_search, permitted_doc_ids=permitted_doc_ids)
+      而 LangGraph 的 `ToolNode.__init__` 会为**每个**工具做
+          _get_all_injected_args(tool) → get_type_hints(tool.func)
+      (`typing.get_type_hints` 要求 func 是**真函数**, 它要读 func.__globals__ 才能
+      解析标注; `functools.partial` 两样都没有)
+      ⇒ 抛 `TypeError: functools.partial(...) is not a module, class, method, or function`
+      ⇒ **诊断 Agent 的 ReAct 图永远建不起来**。
+
+      ⭐ 而这个异常被 `_diagnose_with_agent` 的 `except Exception` 吞成一段
+        "诊断模式启动失败" 的文案 ⇒ `waiting_for_user` 恒 False ⇒
+        **图永远不会挂起** ⇒ HITL 诊断追问这条链路从来没真正工作过,
+        而且**不会让任何既有测试变红**(症状是"用户看到一段错误文案",
+        看起来像"模型答不上来")。
+
+      ⇒ 闭包函数是**真函数**, `get_type_hints` 正常, 注入参数探测也正常。
+      ⚠️ 别改回 partial —— 那条路只在"不进 ToolNode"的调用点(比如 bind_tools)上侥幸没事。
+    """
+    # ⭐ scope 取**快照**: 检索范围是**权限边界**, 必须是构造那一刻的值。
+    #   之前 partial 抓的是**引用** —— 调用方事后改列表, 工具看到的范围会跟着变。
+    #   ⚠️ `[]` 与 `None` 语义不同: `[]` = "对所有文档都无权",
+    #   `None` = "不过滤"。所以**不能**用 `or None` 那种写法糊弄过去。
+    scope = list(permitted_doc_ids) if permitted_doc_ids is not None else None
+
+    def _search_kb(query: str) -> str:
+        """搜索知识库(检索范围已在构造期绑定, 模型看不见也改不了)。"""
+        return _kb_search(query, permitted_doc_ids=scope)
+
     return StructuredTool(
         name="search_kb_tool",
         description="搜索知识库（历史故障记录 + FAQ），返回相关条目。",
         args_schema=_SearchKbInput,
-        func=functools.partial(_kb_search, permitted_doc_ids=permitted_doc_ids),
+        func=_search_kb,
     )
 
 

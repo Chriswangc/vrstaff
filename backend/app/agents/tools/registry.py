@@ -28,7 +28,6 @@ LangChain/LangGraph 抽象映射:
 ================================================================
 """
 
-import functools
 
 from langchain_core.tools import StructuredTool, tool
 from pydantic import BaseModel, Field
@@ -97,7 +96,25 @@ def _search_knowledge_impl(query: str, permitted_doc_ids: list[str] | None) -> s
 
 
 def build_search_knowledge_tool(permitted_doc_ids: list[str] | None) -> StructuredTool:
-    """构造带检索范围的知识检索工具。scope 在构造期闭包注入。"""
+    """构造带检索范围的知识检索工具。scope 在构造期闭包注入。
+
+    ⭐⭐ 与 `diagnostic_tools.build_search_kb_tool` 同款修法 (2026-10-29):
+      之前是 `functools.partial(...)`。
+      那份工具进的是 `bind_tools`(只读 args_schema) ⇒ **侥幸没事**;
+      但同一份写法在诊断工具那边进 `ToolNode` ⇒
+      `get_type_hints(tool.func)` 抛 TypeError ⇒ 整个诊断链路建不起图。
+
+      ⇒ 两处一起改成**闭包函数**: 真函数, `get_type_hints` 正常,
+      而且**这颗哑弹**从此不存在 —— 哪天这个工具被送进 ToolNode/ReAct 也不会再炸。
+    """
+    # ⭐ scope 取**快照**: 检索范围是**权限边界**, 必须是构造那一刻的值。
+    #   ⚠️ `[]` 与 `None` 语义不同: `[]` = "对所有文档都无权", `None` = "不过滤"。
+    scope = list(permitted_doc_ids) if permitted_doc_ids is not None else None
+
+    def _search_knowledge(query: str) -> str:
+        """检索企业知识库(检索范围已在构造期绑定, 模型看不见也改不了)。"""
+        return _search_knowledge_impl(query, permitted_doc_ids=scope)
+
     return StructuredTool(
         name="search_knowledge_tool",
         description=(
@@ -106,7 +123,7 @@ def build_search_knowledge_tool(permitted_doc_ids: list[str] | None) -> Structur
             '"查资料/找文档/找配置/找流程"类问题。返回按相关度排序的 top-5 片段。'
         ),
         args_schema=_SearchKnowledgeInput,
-        func=functools.partial(_search_knowledge_impl, permitted_doc_ids=permitted_doc_ids),
+        func=_search_knowledge,
     )
 
 

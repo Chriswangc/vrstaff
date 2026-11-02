@@ -130,6 +130,12 @@ export interface TransferInfo {
   reason: string
   hotline: string
   hours: string
+  /**
+   * ⭐ 响应时限 (2026-10-30 批次 8-P) —— 由后端从 DomainProfile 下发。
+   * 空串 = 后端没承诺时限 ⇒ 界面**不显示**这一项
+   * (不许回落成一句前端自己写死的话: 那是第二份真相源, 改 profile 只改得到一半)。
+   */
+  slaText?: string
   /** 动画开始时间戳, 用于计算已等待时长 */
   at: number
 }
@@ -170,6 +176,10 @@ interface ChatState {
 
   sendMessage: (content: string, opts?: { employeeId?: string }) => Promise<void>
   stopGeneration: () => void
+  /**
+   * ⭐⭐⭐ 8-V: 切走会话时中止正在跑的流 (D1) —— 见实现处的说明。
+   */
+  abortOnSwitch: () => void
   handleSSEEvent: (data: any) => void
   /** 切换会话时清掉上一会话遗留的瞬时态 (转交卡片/思考指示) */
   resetTransient: () => void
@@ -196,11 +206,68 @@ let activeAbort: AbortController | null = null
  */
 let activeBuffer: StreamBuffer | null = null
 
-/** 把缓冲内容写入当前 assistant 气泡 */
-function emitToBubble(text: string) {
-  if (text) {
-    useConversationStore.getState().appendToLastMessage(text)
+/**
+ * ⭐⭐⭐ 8-V: **当前这一轮流式请求归属的会话 id** (模块级单例)。
+ *
+ * 为什么必须有它 (这是 D1「切会话不终止流 ⇒ A 的回答写进 B」的根因):
+ *   缓冲的 emit 回调原先调用 `appendToLastMessage`, 而那个动作的落点是
+ *   **写入时刻的当前选中会话** ⇒ 用户在生成途中切到 B, 这一轮剩下的
+ *   token 就追加到了 **B** 的最后一条消息上:
+ *     · A 的回答被截断在切换那一刻 (A 丢答案)
+ *     · B 的气泡里混进 A 的字 (内容污染)
+ *
+ * ⭐ 落点因此必须由"**发起这一轮时**的会话 id"决定 —— 它在这一轮里是常量。
+ *   而 SSE 事件**本身携带 conversation_id** (后端每个 token 事件都带)
+ *   ⇒ 但那要求每个消费点都记得传, 漏一个就退回旧行为
+ *   ⇒ 这里用模块级常量兜住: 建缓冲时把它**闭包捕获**进去
+ *     (见 sendMessage 里的 createStreamBuffer 调用) ⇒ 漏传也不影响。
+ *
+ * ⚠️ 为什么不清零: "流结束但缓冲还在排空"的那段时间里 emit 仍会触发 ——
+ *   此刻若已被清零, 尾部文字就会落回"当前选中会话" ⇒ 又写串了。
+ *   ⇒ 它在**下一轮开始**时被覆盖即可。
+ */
+let activeConvId: string | null = null
+
+/**
+ * ⭐⭐⭐ 8-V: 本次中止的**原因** —— 'stop'(用户按停止) | 'switch'(切走会话)。
+ *
+ * 为什么必须区分: 两条路径都会让 fetch 抛 AbortError, 而 AbortError 的
+ * catch 分支会做两件**带界面语义**的事:
+ *   ① 往气泡里追加 '[已停止生成]' 标记
+ *   ② 置 stopNotice (驱动 ChatWindow 的「已停止 + 重新生成」横幅)
+ * 而 stopNotice 是**全局瞬时态**, 不是按会话的 ⇒
+ *   · 用户按停止: 当前就在这一轮所在的会话 ⇒ 横幅显示正确。
+ *   · ⭐ 用户切走: 当前已经在**别的**会话 ⇒ 在那边弹「已停止生成 + 重新生成」
+ *     是在说一件**根本没发生在那条会话上**的事 (说谎)。
+ * ⇒ 切走时只把标记写进**这一轮自己的那条会话**, 不置横幅。
+ */
+type AbortKind = 'stop' | 'switch'
+let abortKind: AbortKind | null = null
+
+/** 把缓冲内容写入**指定会话**的 assistant 气泡 */
+function emitToBubbleTo(convId: string, text: string) {
+  if (text && convId) {
+    useConversationStore.getState().appendToMessageOf(convId, text)
   }
+}
+
+/**
+ * ⭐⭐⭐ 8-V: 本轮写入的**目标会话 id**。
+ *
+ * 口径只有一条: **这一轮归属的会话** (activeConvId) —— 它在整轮里是常量。
+ * ⚠️ 唯一的兜底: activeConvId 为空 ⇒ 回落到"当前选中会话"。
+ *   什么时候会为空? 只有**从未发起过任何一轮**的时候
+ *   (activeConvId 一旦被设置就不再清零 —— 因为"流结束但缓冲还在排空"
+ *   那段时间 emit 仍会触发, 清零会让尾部文字落回当前会话 ⇒ 又写串了)。
+ *   ⇒ 这个兜底保证"token 不丢字"(既有守卫钉的就是这条)。
+ */
+function writeTarget(): string {
+  return activeConvId || useConversationStore.getState().activeConversationId || ''
+}
+
+/** 把缓冲内容写入**当前这一轮所属会话**的 assistant 气泡 */
+function emitToBubble(text: string) {
+  emitToBubbleTo(writeTarget(), text)
 }
 
 export const useChatStore = create<ChatState>((set, get) => ({
@@ -237,7 +304,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
         if (activeBuffer) {
           activeBuffer.push(data.content)
         } else {
-          useConversationStore.getState().appendToLastMessage(data.content)
+          // ⭐⭐⭐ 8-V: 落点用**这一轮所属的会话 id**, 不是当前选中会话
+          //   (无缓冲 = 缓冲已被中止/清空 ⇒ 直接写)。
+          useConversationStore.getState().appendToMessageOf(writeTarget(), data.content)
         }
         break
 
@@ -247,7 +316,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
         if (activeBuffer) {
           activeBuffer.reset()
         }
-        useConversationStore.getState().replaceLastMessage(data.content)
+        // ⭐⭐ 8-V: replace 也必须落在这一轮所属的会话上
+        //   (safety 层改写的是**这一轮**的回答, 不是当前选中会话的回答)。
+        useConversationStore.getState().replaceMessageOf(writeTarget(), data.content)
         break
 
       case 'interrupt':
@@ -260,10 +331,29 @@ export const useChatStore = create<ChatState>((set, get) => ({
         if (activeBuffer) {
           activeBuffer.abort(() => {})
         }
-        useConversationStore.getState().appendToLastMessage(data.question || '')
+        // ⭐⭐ 8-V: 追问落在**这一轮所属的会话**上 (同 token 的理由)。
+        useConversationStore.getState().appendToMessageOf(writeTarget(), data.question || '')
         useConversationStore
           .getState()
-          .appendToLastMessage('\n\n> 请直接回复上述信息，我将继续诊断。')
+          .appendToMessageOf(writeTarget(), '\n\n> 请直接回复上述信息，我将继续诊断。')
+        // ⭐⭐ D-8: 图真的挂起了 ⇒ 把这条会话标成"等你补充"。
+        //   后端列表接口也会带这个标记, 但那是**加载时**的快照 ——
+        //   不在本地立刻置位, 侧栏徽标要等下次刷新才出现 = 徽标在骗人。
+        //   ⚠️ 用事件里的 conversation_id 而不是 activeConversationId:
+        //   工作台里问的问题可能落在**别的**会话上, 用当前选中会标错行。
+        useConversationStore
+          .getState()
+          .setPending(String(data.conversation_id || ''), true)
+        break
+
+      case 'done':
+        // ⭐⭐ D-8 的另一半: 这一轮**没有**挂起 ⇒ 清掉"等你补充"标记。
+        //   `interrupted` 为真时走的是 interrupt 分支(那里置位), 这里不重复处理。
+        if (!data.interrupted) {
+          useConversationStore
+            .getState()
+            .setPending(String(data.conversation_id || ''), false)
+        }
         break
 
       case 'error':
@@ -272,8 +362,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
           activeBuffer.reset()
         }
         set({ error: data.message })
-        useConversationStore.getState().appendToLastMessage(
-          `\n\n[错误] ${data.message || '生成回答失败'}`
+        // ⭐⭐ 8-V: 错误行也落在这一轮所属的会话上 (同 token 的理由)。
+        useConversationStore.getState().appendToMessageOf(
+          writeTarget(),
+          `\n\n[错误] ${data.message || '生成回答失败'}`,
         )
         break
 
@@ -290,6 +382,41 @@ export const useChatStore = create<ChatState>((set, get) => ({
   //   留着旧 task_id 会让任务台高亮一个不相干的任务。
   resetTransient: () => {
     set({ ...TRANSIENT_RESET })
+  },
+
+  /**
+   * ⭐⭐⭐ 8-V: **切走一个会话时中止正在跑的流** (D1 的另一半)。
+   *
+   * 为什么必须中止 (而不只是"把 token 写到正确的会话"):
+   *   即便落点改对了 (token 回写 A), 用户切到 B 之后 **A 的那一轮还在跑**:
+   *     · 后端仍在为 A 生成 (白烧算力, 且 A 的回答可能晚到几秒才出现)
+   *     · 界面上 B 会显示"正在生成"状态 (isStreaming 是全局的) ⇒ **说谎**
+   *     · 用户在 B 里发消息 ⇒ 新一轮与 A 的旧轮并发 ⇒ 缓冲/中止控制器互相踩
+   *   ⇒ 切走 = 明确放弃这一轮 ⇒ 中止它是唯一诚实的语义。
+   *
+   * ⚠️ 为什么中止后**不清** activeConvId:
+   *   abort 会把缓冲里残余的字冲回**这一轮所属的会话**(A) ——
+   *   那是用户已经看见过的那半个回答, 不该丢。
+   *   ⇒ activeConvId 必须**保持**指向 A, 直到下一轮开始。
+   */
+  abortOnSwitch: () => {
+    // ⭐⭐⭐ 8-V: 标记中止原因 = 'switch' ⇒ catch 分支**不置** stopNotice
+    //   (横幅是全局瞬时态, 在别的会话上弹「已停止生成」是说谎)。
+    abortKind = 'switch'
+    // ⭐ 中止网络 (fetch): 客户端断连后服务端的 SSE 生成器随之结束。
+    activeAbort?.abort()
+    activeAbort = null
+    // ⭐ 冲掉缓冲: 只 abort 网络不够 —— 缓冲里还压着已收到但未显示的 token,
+    //   rAF 会继续把它们放进气泡 ⇒ 切走后 A 的回答会**继续增长**。
+    //   abort() 把残留一次性交回 ⇒ 落在 A 上(见 emitToBubble)。
+    if (activeBuffer) {
+      const buf = activeBuffer
+      activeBuffer = null
+      buf.abort((rest) => emitToBubble(rest))
+    }
+    // ⚠️ 不置 stopNotice: 那是"用户主动点了停止"的提示 (带"重新生成"入口),
+    //   切走不是主动停止 ⇒ 不该在 B 的界面上弹"已停止生成 + 重新生成"。
+    set({ isStreaming: false })
   },
 
   sendMessage: async (content, opts) => {
@@ -309,6 +436,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
     // Zustand 闭包陷阱: create() 后必须重新读状态
     const convId = useConversationStore.getState().activeConversationId || ''
+
+    // ⭐⭐⭐ 8-V: 记下**这一轮归属的会话 id** —— 这一轮内所有写入都以它为准。
+    //   (用户中途切会话, token 仍回写到这一条, 不写进新选中的那条。)
+    activeConvId = convId
 
     // 用户消息立即上屏
     const userMsg: Message = {
@@ -343,7 +474,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
       .map((m) => ({ role: m.role, content: m.content }))
 
     // ⭐ 建打字机缓冲: token 进队列, 由 rAF 匀速放出 (见 streamBuffer.ts)
-    activeBuffer = createStreamBuffer(emitToBubble)
+    // ⭐⭐⭐ 8-V: 把**这一轮的 convId 闭包捕获**进 emit 回调 ——
+    //   不读模块级 activeConvId。理由: 模块级变量会被**下一轮**覆盖,
+    //   而这一轮的缓冲可能还在排空 ⇒ 读模块级会把上一轮的尾巴写到下一轮的会话里
+    //   (那正是本条要修的病, 换个写法复现)。
+    //   ⇒ 闭包捕获 = 这一轮的落点在它的整个生命周期里是**常量**。
+    activeBuffer = createStreamBuffer((text) => emitToBubbleTo(convId, text))
 
     try {
       // SSE 流式: 用 fetchStream (api/client.ts), token 走 query 参数,
@@ -371,6 +507,15 @@ export const useChatStore = create<ChatState>((set, get) => ({
         const errData = await response.json().catch(() => ({}))
         throw new Error(errData.error?.message || `请求失败 (${response.status})`)
       }
+
+      // ⭐⭐ 首次自动命名落库 (2026-10-29 浏览器级回归抓到的真实缺陷)。
+      //   时机很关键: 后端在**响应头发出之前**就 ensure 出了这一行
+      //   (chat.py 的 ensure_conversation 在 StreamingResponse 之前),
+      //   所以此刻 PATCH 标题不会 404; 而在 addMessage 里立刻 PATCH 就一定 404
+      //   (那时后端还没建这条会话)。
+      //   ⇒ 效果: 用户给会话起的名字(首条消息前 20 字)刷新后**还在**,
+      //     而不是打回占位名"新对话"。
+      await useConversationStore.getState().flushPendingTitle(convId)
 
       // Phase 2: 用 XStream 替代手写 getReader + TextDecoder + buffer.split
       //
@@ -411,11 +556,23 @@ export const useChatStore = create<ChatState>((set, get) => ({
         // 用户主动停止: 不是错误。气泡补一个内容级标记 (留在消息里, 随历史
         // 持久), 同时置 stopNotice 驱动 ChatWindow 的"已停止 + 重新生成"横幅
         // (规范「确认｜生成过程」: 终止后保留已生成内容, 清晰提示当前状态)
-        useConversationStore.getState().appendToLastMessage('\n\n_[已停止生成]_')
-        set({ stopNotice: true })
+        // ⭐⭐⭐ 8-V: 标记写在**这一轮所属的会话**上 (不是当前选中会话) ——
+        //   切走中止时, 当前选中会话可能已经是 B ⇒ 标记会落到 B 里 (说谎)。
+        //   ⚠️ 用**本轮的局部 convId** (闭包捕获) 而不是模块级 activeConvId:
+        //   若用户已经切到 B 并发了新一轮, 模块级那个已被覆盖成 B 的 id
+        //   ⇒ 标记会写进 B。局部变量不受影响。
+        // ⭐⭐⭐ 8-V: 'switch' (切走) **不置** stopNotice ——
+        //   横幅是全局瞬时态, 在别的会话上弹「已停止生成」是说谎。
+        useConversationStore
+          .getState()
+          .appendToMessageOf(convId, '\n\n_[已停止生成]_')
+        if (abortKind !== 'switch') {
+          set({ stopNotice: true })
+        }
+        abortKind = null
       } else {
         set({ error: e.message || '发送失败，请重试' })
-        convStore.appendToLastMessage(`\n\n[错误] ${e.message}`)
+        convStore.appendToMessageOf(convId, `\n\n[错误] ${e.message}`)
       }
       set({ isStreaming: false })
       return
@@ -438,6 +595,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   stopGeneration: () => {
     // Phase 1: 停止生成 — abort fetch, 服务端感知断连后 SSE 生成器被 GC
+    // ⭐⭐⭐ 8-V: 标记中止原因 = 'stop' ⇒ catch 分支会置 stopNotice 横幅
+    //   (用户主动停止, 当前就在这一轮所在的会话 ⇒ 横幅显示正确)。
+    abortKind = 'stop'
     activeAbort?.abort()
     activeAbort = null
 
@@ -445,6 +605,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     //   但尚未显示的 token, rAF 会继续把它们放进气泡 —— 用户明明点了
     //   停止, 字还在往下冒, 且这些字服务端已经认为发送完毕。
     //   abort() 会把残留一次性交回, 保证气泡内容与"已停止"一致。
+    //   ⭐ 8-V: 交回到**这一轮所属的会话** (emitToBubble 用 activeConvId)。
     if (activeBuffer) {
       const buf = activeBuffer
       activeBuffer = null

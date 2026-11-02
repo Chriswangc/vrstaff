@@ -9,8 +9,10 @@
  *
  * ⭐⭐ 第二部分守的是用户报的 bug:「对话界面上方的 0 条消息和实际消息数不匹配」。
  *   根因: loadFromServer 故意把每个会话的 messages 清空(列表接口不返回正文),
- *   而 TopBar 去数 messages.length → 启动后恒显示 0 条。
+ *   而界面去数 messages.length → 启动后恒显示 0 条。
  *   修复: 计数改读后端给的 message_count, 并让本地写操作同步维护它。
+ *   ⚠️ 2026-10-29: 那个"上方计数"的消费者 (TopBar) 已随双模块 IA 重塑删除,
+ *     但**口径不变、契约仍在** (message_count 是后端字段) ⇒ 守卫照留。
  */
 
 import { describe, it, expect, beforeEach } from 'vitest'

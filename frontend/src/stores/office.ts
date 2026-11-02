@@ -107,7 +107,20 @@ export const useOfficeStore = create<OfficeState>((set, get) => ({
       return
     }
     const seq = ++detailSeq
-    set({ selectedEmployeeId: employeeId, loadingDetail: true, detailError: null })
+    // ⭐⭐⭐ 8-W: 切到**另一个人**时, 必须先把上一个人的详情清掉。
+    //   抽屉是**非模态**的(办公室画布仍可点) ⇒ 用户点另一个工位时,
+    //   若不清, 抽屉里继续显示**上一个人的**姓名/岗位/状态/动作流水,
+    //   而且**连 loading 都没有**(detail 非空 ⇒ 不转圈)
+    //   ⇒ 用户看到的是"张冠李戴" —— 一个关于**别人**的答案。
+    //   ⇒ 清掉 ⇒ 抽屉转圈 ⇒ "正在取"与"取到的"不再混为一谈。
+    //   ⚠️ 只在**真的换了人**时清 —— 点同一个人不该闪一下骨架。
+    const switched = get().selectedEmployeeId !== employeeId
+    set({
+      selectedEmployeeId: employeeId,
+      loadingDetail: true,
+      detailError: null,
+      ...(switched ? { detail: null } : {}),
+    })
     try {
       const detail = await getOfficeEmployee(employeeId)
       // ⭐ 抽屉竞态: 快速切换员工时, 先发的请求可能后到。

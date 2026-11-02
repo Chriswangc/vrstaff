@@ -30,7 +30,7 @@
                          ▼
 ┌──────────────────────────────────────────────────────┐
 │                   Agent Layer                         │
-│  LangGraph StateGraph（19 个节点图）                   │
+│  LangGraph StateGraph（20 个节点图）                   │
 │                                                       │
 │  ┌─────────────────────────────────────────────────┐ │
 │  │              Intent Recognition                  │ │
@@ -88,11 +88,13 @@
 - TypeScript：类型安全，减少运行时错误
 - Vite：极速 HMR，开发体验好
 
-**主题与样式体系**（2026-10-06 样式重构，2026-10-21 迁到浅色主题，详见 `specs/antd-x-restyle-spec.md`）：
-- **token 管线**：`styles/tokens.css`（唯一真相源，浅色单主题）→ `scripts/gen-tokens.mjs` → `theme/tokens.gen.ts`（生成物）→ `main.tsx`（AntD ConfigProvider / XProvider 派生方）
-- **语义色**：`theme/semantic.ts` 是意图/任务状态/风险档/动作结局等语义色的唯一映射点；状态徽标走 `SemanticTag.tsx`（基于 antd Tag 的受控封装，修复 var() 被反色的问题）
-- **样式层**：`styles/shell.css` 收全局外壳（侧栏 + 顶栏）的排版规则；内联样式正按视图逐个收进样式层
-- **守卫测试**：`themeTokens.test.ts`（禁值扫描 + RGB 三元组 + 浅色迁移三纪律）、`tokenContrast.test.ts`（WCAG AA）、`tokensGenSync.test.ts`（生成物同步）、`x-first.test.ts`（X-First 防回退）
+**主题与样式体系**（2026-10-06 样式重构 → 2026-10-21 浅色迁移 → 2026-10-26 品牌双主题，详见 `specs/brand-restyle-spec.md`）：
+- **浅/深双主题**：品牌主色深青蓝 `#163A4A`（浅档）/`#2E5E78`（深档）；`styles/tokens.css` 双块（`:root` + `[data-theme="dark"]`，唯一真相源）→ `scripts/gen-tokens.mjs`（块级双解析）→ `theme/tokens.gen.ts`（`tokens`/`darkTokens` 双表）→ `main.tsx` 的 `buildThemeConfig(mode)` 工厂（defaultAlgorithm ⇄ darkAlgorithm）；`stores/theme.ts` 持久化 `vrstaff_theme` + `index.html` 首帧防闪烁。办公室卡通场景锁浅色（`--office-*` 无深色档）；代码/审计块双模式恒暗
+- **canvas 主题跟随**：G6/G2 读不到 CSS var() —— 色板经 `useChartTheme()`/getter 订阅 theme store（模块级一次读取 = 切主题不跟随且不报错）
+- **语义色**：`theme/semantic.ts` 是意图/任务状态/风险档（READ/WRITE/EXTERNAL/DESTRUCTIVE 四档专属色相 + 文字档）/动作结局等语义色的唯一映射点；状态徽标走 `SemanticTag.tsx`（基于 antd Tag 的受控封装，修复 var() 被反色的问题）
+- **信息架构**（2026-10-26 三栏新架构）：TopNav 顶部全局导航（六页：总览/对话检索/任务编排/知识库/观测验收/审批中心 + 次级下拉 + 主题切换）+ StationRail 左侧工位栏（主管位 + 7 员工）+ 主画布 + MessageDock 右下浮动消息面板；`views.ts` 四槽位 `NavSlot = primary | secondary | station | programmatic`；六大页面实现在 `components/pages/`；演示数据一律带 `DemoBadge` 角标
+- **样式层**：`styles/shell.css` 收全局外壳（TopNav/StationRail/MessageDock）的排版规则；内联样式正按视图逐个收进样式层
+- **守卫测试**：`themeTokens.test.ts`（双主题形态 + 深色全覆盖 + 五纪律）、`tokenContrast.test.ts`（浅/深双档 WCAG AA）、`tokensGenSync.test.ts`（双表同步）、`themeToggle.test.tsx`（切换真翻转）、`viewsRegistry.test.ts`（NavSlot 模型）、`dagCanvas.test.tsx`（拓扑契约）、`demoBadgeGuard.test.tsx`、`x-first.test.ts`（X-First 防回退）
 
 **核心组件**（`frontend/src/components/*.tsx`）：
 
@@ -149,7 +151,7 @@ data: {"type": "safety", "disclaimer": true, "ticket_timeline": false, "sensitiv
 
 ### Agent Layer
 
-**职责**：智能问答核心，19 个节点图 通过 LangGraph 编排
+**职责**：智能问答核心，20 个节点图 通过 LangGraph 编排
 
 **技术选型理由**：
 - LangGraph：LangChain 生态的 Agent 编排框架，StateGraph 可以定义复杂的状态流转

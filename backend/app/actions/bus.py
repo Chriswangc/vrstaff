@@ -285,6 +285,17 @@ class ActionBus:
             raise TypeError("executor 必须是可调用对象 —— 总线自己不碰任何传输层")
         self._executor = executor
 
+    @staticmethod
+    def _task_source_of(task_id: str) -> str | None:
+        """投机 READ 闸用: 查任务 source。读不到按 None(不拦 —— 查不到
+        任务的动作走既有状态闸/风险闸, 投机闸不越权扩大拒绝范围)。"""
+        try:
+            from app.tasks import repo
+
+            return (repo.get_task(task_id) or {}).get("source")
+        except Exception:  # noqa: BLE001 - 查询失败不拦(与上面注释一致)
+            return None
+
     # ------------------------------------------------------------------
     def invoke(self, req: ActionRequest) -> ActionOutcome:
         """执行一次动作。永不抛异常: 失败以 outcome.status 表达。"""
@@ -315,6 +326,22 @@ class ActionBus:
                     req, level, key, args_blob, STATUS_PENDING_APPROVAL, verdict.reason
                 )
             return self._record(req, level, key, args_blob, STATUS_DENIED, verdict.reason)
+
+        # --- 2.5 投机任务 READ 闸(Super-agent 批次 4) ---
+        #   投机任务 = 只读预跑, 非 READ 动作零容忍。READ 动作零开销(不查库);
+        #   仅当动作要动真格时才查一次任务行。放唯一收口点 = 工具循环怎么
+        #   被 LLM 说服都逃不掉(prompt 约束只是愿望)。
+        if level != "READ" and req.task_id:
+            # 局部导入: agents 包初始化较重, 且避免任何潜在导入环
+            from app.agents.speculative import speculative_read_only_guard
+
+            _spec_reason = speculative_read_only_guard(
+                task_source=self._task_source_of(req.task_id), risk_level=level
+            )
+            if _spec_reason:
+                return self._record(
+                    req, level, key, args_blob, STATUS_DENIED, _spec_reason
+                )
 
         # --- 3. 风险闸(自审批等) ---
         gate = evaluate(
@@ -510,7 +537,7 @@ class ActionBus:
             )
 
         st = approval.get("status")
-        if st in ("pending", "expired"):
+        if st in (repo.APPROVAL_PENDING, repo.APPROVAL_EXPIRED):
             return ActionOutcome(
                 status=STATUS_PENDING_APPROVAL,
                 executed=False,
@@ -522,7 +549,7 @@ class ActionBus:
                 idempotency_key=key,
                 action_id=action_id,
             )
-        if st == "rejected":
+        if st == repo.APPROVAL_REJECTED:
             repo.finish_action(
                 action_id, STATUS_REJECTED, error=approval.get("decision_note") or "审批被拒"
             )

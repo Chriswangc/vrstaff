@@ -387,6 +387,86 @@ def list_tasks(
     return [_row_to_dict(_TASK_COLS, r) for r in rows]
 
 
+def count_tasks(
+    *,
+    status: str | None = None,
+    employee_id: str | None = None,
+    source: str | None = None,
+) -> int:
+    """
+    符合条件的任务**总条数** (不受 limit 影响)。
+
+    ⭐ 为什么必须单独提供 (2026-10-30 批次 8-L):
+      list_tasks 有 LIMIT, 返回的是**一页**。前端徽标若拿 len(那一页) 当
+      "任务总数", 数据量超过 limit 时那个数会**永久封顶** ——
+      界面写「任务台 (50)」, 而库里其实有 137 条。
+      ⇒ 总数必须由**后端按同一过滤条件**单独算, 前端不许拿 .length 猜。
+
+    ⚠️ 过滤条件必须与 list_tasks **逐条一致** —— 否则两个数不是同一个集合,
+      那就是"两个口径互相顶替"(8-H/8-I/8-K 反复吃过的坑)。
+    """
+    where, params = [], []
+    if status is not None:
+        where.append("status = ?")
+        params.append(status)
+    if employee_id is not None:
+        where.append("employee_id = ?")
+        params.append(employee_id)
+    if source is not None:
+        where.append("source = ?")
+        params.append(source)
+    clause = f" WHERE {' AND '.join(where)}" if where else ""
+    conn = _conn()
+    try:
+        row = conn.execute(f"SELECT COUNT(*) FROM tasks{clause}", params).fetchone()  # noqa: S608
+    finally:
+        conn.close()
+    return int(row[0]) if row else 0
+
+
+def count_active_tasks(
+    *,
+    status: str | None = None,
+    employee_id: str | None = None,
+    source: str | None = None,
+) -> int:
+    """符合条件的**非终态**任务条数 (不受 limit 影响)。
+
+    ⭐ 为什么单独提供 (2026-10-30 批次 8-L):
+      员工工作台写「共 N 个任务，其中 M 个进行中」。若 M 是从"这一页"
+      里数出来的, 超过 limit 时两个数都不是真值 —— 而它们摆在**同一句**
+      面上, 读者会拿 N 和 M 互相验算。
+      ⇒ N 与 M 必须由后端按同一过滤条件**各自**算, 前端不许拿一页去猜。
+    """
+    where, params = [], []
+    if status is not None:
+        where.append("status = ?")
+        params.append(status)
+    if employee_id is not None:
+        where.append("employee_id = ?")
+        params.append(employee_id)
+    if source is not None:
+        where.append("source = ?")
+        params.append(source)
+    # ⭐⭐⭐ 8-X: 终态集**不在这里另写一份** —— 从 state_machine.TERMINAL_STATES 取。
+    #   原来这里硬编码 ("DONE", "FAILED", "CANCELLED"), 而**同一个文件**的
+    #   employee_task_stats() 早就写着"终态集不在这里另写一份"。
+    #   ⇒ 状态机一旦新增一个终态(如 TIMEOUT), 这个计数会把它当成"进行中",
+    #     而名册/办公室(走真源)会判成 idle ⇒ 同一件事两个口径, 且没人会发现。
+    from app.tasks import state_machine as _sm
+
+    terminals = tuple(sorted(s.value for s in _sm.TERMINAL_STATES))
+    where.append(f"status NOT IN ({','.join('?' * len(terminals))})")
+    params.extend(terminals)
+    clause = f" WHERE {' AND '.join(where)}"
+    conn = _conn()
+    try:
+        row = conn.execute(f"SELECT COUNT(*) FROM tasks{clause}", params).fetchone()  # noqa: S608
+    finally:
+        conn.close()
+    return int(row[0]) if row else 0
+
+
 def delete_tasks_by_source(source: str) -> int:
     """删掉某个 source 的全部任务**及其级联数据**(动作/事件/审批单)。
 
@@ -545,6 +625,21 @@ def _default_action_status(risk_level: str) -> str:
     return "PENDING_APPROVAL" if requires_approval(risk_level) else "EXECUTED"
 
 
+#: ⭐⭐ 动作**真的跑过执行器**的状态 (2026-10-29 批次 8-F, D-10)。
+#:
+#: 这是"executed_at 能不能写"的**唯一真相源** —— 入库(insert_action)与
+#: 收尾(finish_action)两处都用它, 不各写一份:
+#:   · EXECUTED —— 执行器跑过并返回了结果
+#:   · FAILED   —— 执行器跑过但抛了异常(它**确实**动过手, 只是没成)
+#: ⭐ REJECTED / DENIED / PENDING_APPROVAL / EXECUTING 都**没跑过**执行器
+#:   ⇒ 它们的 executed_at 必须为空。
+#:
+#: 为什么这条不变量值得一个常量: 审计账本最要紧的那一格就是
+#: "这件事到底发生没发生" —— 而审批闸存在的全部理由就是证明它**还没**发生。
+#: 两处各写一份状态名单, 迟早有一处漏 ⇒ 账本就在那一格上开始说谎。
+_EXECUTED_STATES: frozenset[str] = frozenset({"EXECUTED", "FAILED"})
+
+
 def insert_action(
     *,
     task_id: str,
@@ -570,8 +665,22 @@ def insert_action(
 
     result_json / error 必须在**入库时**写, 不能只留在调用方的内存里:
     动作失败后进程可能立刻退出, 而"为什么失败"是事后唯一能查的东西。
+
+    ⭐⭐ executed_at 只在动作**真的到了执行器**时才写 (2026-10-29 批次 8-F, D-10)。
+      以前这里**无条件**写 _now() ⇒ 一条 PENDING_APPROVAL 的动作在账本里
+      也带着"执行时间" ⇒ **审计在说谎**: "这件事到底发生没发生"正是审批闸
+      要证明的那件事, 而账本恰恰在这一格上给了个假的执行时间。
+      ⚠️ 这条不变量本文件的 list_actions_by_employee 注释里早就写着
+        ("未执行的(PENDING_APPROVAL 那些)executed_at 为空, 排到最后"),
+        而且那段排序用的是 COALESCE(executed_at, created_at) —— 那段 COALESCE
+        **就是**为"未执行的排最后"写的; executed_at 永远非空 ⇒ 它成了死代码。
+      ⭐ 低风险动作是**入库即 EXECUTED**(不走 finish_action) ⇒ EXECUTED /
+        FAILED 这两种状态必须在入库时就把执行时间写上, 否则它们的执行时间
+        永远是空的。
     """
     level = normalize_risk(risk_level)
+    effective_status = status or _default_action_status(level)
+    executed_at = _now() if effective_status in _EXECUTED_STATES else None
     conn = _conn()
     try:
         cur = conn.execute(
@@ -589,12 +698,12 @@ def insert_action(
                 tool_name,
                 args_json,
                 level.value,
-                status or _default_action_status(level),
+                effective_status,
                 idempotency_key,
                 result_json if result_json is not None else "{}",
                 error,
                 _now(),
-                _now(),
+                executed_at,
             ),
         )
         conn.commit()
@@ -625,6 +734,22 @@ def find_action_by_key(idempotency_key: str) -> dict | None:
     finally:
         conn.close()
     return _row_to_dict(_ACTION_COLS, row)
+
+
+#: 名册「完成 / 失败」统计的**窗口天数** (2026-10-30 批次 8-P)。
+#:
+#: ⭐⭐ 这个数字之前写在**三个地方**: SQL 的 cutoff 里(`timedelta(days=7)`)、
+#:   字段名里(`done_7d` / `failed_7d`)、前端文案里("7 日完成")。
+#:   ⇒ 改窗口要改三处 ⇒ 必然漂 ⇒ 漂了以后界面显示的是**另一个窗口**的数,
+#:   而那个窗口的数还挂着一个写着"7 日"的标签(8-L 的同族病)。
+#:
+#: ⇒ 现在它是**唯一**真相源: SQL 用它、统计结果带 `window_days`、前端按它渲染。
+#:
+#: ⚠️ 字段名 `done_7d` / `failed_7d` 里**仍然嵌着这个数字** ——
+#:   那是已发布的 API 契约, 改名会波及一批既有守卫。
+#:   ⇒ 用一条机械守卫兜住: 常量改了而字段名没改 ⇒ 守卫红
+#:   (tests/test_employee_stats_window.py::test_window_matches_field_names)。
+EMPLOYEE_STATS_WINDOW_DAYS = 7
 
 
 def employee_task_stats() -> dict[str, dict[str, int]]:
@@ -659,7 +784,7 @@ def employee_task_stats() -> dict[str, dict[str, int]]:
     ensure_schema()
 
     terminals = tuple(sorted(s.value for s in _sm.TERMINAL_STATES))
-    cutoff = (datetime.now(UTC) - timedelta(days=7)).isoformat()
+    cutoff = (datetime.now(UTC) - timedelta(days=EMPLOYEE_STATS_WINDOW_DAYS)).isoformat()
     placeholders = ",".join("?" * len(terminals))
     sql = f"""
         SELECT employee_id,
@@ -680,9 +805,67 @@ def employee_task_stats() -> dict[str, dict[str, int]]:
             "active": int(r["active"] or 0),
             "done_7d": int(r["done_7d"] or 0),
             "failed_7d": int(r["failed_7d"] or 0),
+            # ⭐ 窗口天数随统计**一起**下发(2026-10-30 批次 8-P):
+            #   前端此前自己写死"7 日完成" ⇒ 第二份真相源。
+            #   改窗口只改上面那个常量, 界面自动跟着走。
+            "window_days": EMPLOYEE_STATS_WINDOW_DAYS,
         }
         for r in rows
     }
+
+
+def employee_status_counts() -> dict[str, dict[str, int]]:
+    """employee_id → {**原始**任务状态值: 该状态的非终态任务条数}。
+
+    ⭐⭐⭐ 为什么需要它 (2026-10-31 批次 8-U):
+      名册的 busy/idle 与办公室的 work_state 讲的是**同一件事**
+      ("这个人现在在干什么"), 却各有一套推导:
+        · 名册  → employee_task_stats() 的 `active`(有没有非终态任务) ——
+          而"非终态"**包含 WAITING_APPROVAL** ⇒ 等审批的人被算成"在忙";
+        · 办公室 → office.py::derive_work_state(按任务行推导) —— 把
+          等审批单列成独立的一态。
+      ⇒ 同一个人: 办公室页写「等审批」(不是"在忙"), 通知抽屉却写
+        「N 名员工正在执行任务」⇒ **口径分裂**, 两处都在说谎。
+      ⇒ 修法不是"两边各改一句文案", 是让两边**喂同一个判据**:
+        这里下发**原始状态的条数**, 两边都交给
+        office.py::derive_work_state_from_counts() ⇒ **规则只写一处**。
+
+    ⭐ 为什么下发**原始状态**而不是"分组后的计数":
+      "状态 → 工作态分组"的映射表在 office.py::WORK_STATE_GROUPS ——
+      那是状态机之外的**第二份状态名单**, 已有锚点一致性守卫盯着。
+      ⇒ 这里若自己分好组再下发, 就成了**第三份** ⇒ 状态机新增一个状态时
+        守卫发现不了, 名册会**静默**按旧分组算 ⇒ 回到"两份规则"。
+
+    ⚠️ 只含**非终态**任务: 终态不参与忙闲判定(office.py 设计思路 4)。
+    ⚠️ **不受 limit 影响**: 办公室此前从 list_active_tasks(limit=200) 里推导,
+      非终态任务超过 200 条时, 被截掉的员工会被判成"空闲" ——
+      一次数据量增长就变成一句关于现实的假话(8-U 一并修掉)。
+    """
+    from app.tasks import state_machine as _sm
+
+    ensure_schema()
+
+    terminals = tuple(sorted(s.value for s in _sm.TERMINAL_STATES))
+    placeholders = ",".join("?" * len(terminals))
+    sql = f"""
+        SELECT employee_id, status, COUNT(*) AS n
+        FROM tasks
+        WHERE status NOT IN ({placeholders})
+        GROUP BY employee_id, status
+    """
+    conn = _conn()
+    try:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(sql, terminals).fetchall()  # noqa: S608
+    finally:
+        conn.close()
+
+    out: dict[str, dict[str, int]] = {}
+    for r in rows:
+        emp = r["employee_id"]
+        bucket = out.setdefault(emp, {})
+        bucket[str(r["status"])] = int(r["n"] or 0)
+    return out
 
 
 def employee_active_count(employee_id: str) -> int:
@@ -943,6 +1126,57 @@ _APPROVAL_COLS = (
     "decided_at, expires_at, created_at"
 )
 
+#: ⭐ 审批单状态取值全集 (2026-10-30 批次 8-O)。
+#:
+#: 为什么要把它提成常量: 这几个值原先是**散落的字面量**
+#: (插入时 'pending'、定案时 "approved"/"rejected"、过期时 "expired"),
+#: 而前端要显示它们的中文 —— 只要后端多加一个取值, 前端就会漏一个,
+#: 界面上就会出现一个**英文原文**的枚举(8-N 同族缺陷)。
+#:
+#: ⇒ 前端的审批状态中文表必须覆盖它, 由**跨源守卫**读这里来核对
+#:   (同 8-N 的 ACTION_LABELS ↔ bus.py::STATUS_* 的做法)。
+APPROVAL_PENDING = "pending"
+APPROVAL_APPROVED = "approved"
+APPROVAL_REJECTED = "rejected"
+APPROVAL_EXPIRED = "expired"
+APPROVAL_STATUSES: tuple[str, ...] = (
+    APPROVAL_PENDING,
+    APPROVAL_APPROVED,
+    APPROVAL_REJECTED,
+    APPROVAL_EXPIRED,
+)
+
+#: ⭐ 审批列表专用列 —— 比 _APPROVAL_COLS 多一列 task_title。
+#:
+#: 为什么要多这一列(2026-10-30 批次 8-N):
+#:   审批中心那一列写的是"任务", 而它的值本来只有 task_id。审批人手里
+#:   往往没有这个任务的上下文(他甚至不该去翻任务台), 给他一串
+#:   task_1a2b3c4d5e6f7 毫无意义 —— 人名/标题这类"人话"必须在服务端拼好,
+#:   前端不该自己拿 id 去别处反查(它反查不到: 任务可能不在已加载那一页)。
+#:
+#: ⚠ LEFT JOIN 而不是 JOIN: 审批单是"动作停在风险闸上"的副产品, 任务行
+#:   理论上一定在, 但 LEFT JOIN 让"任务行意外缺失"退化成 title 为空,
+#:   而不是**整条审批单消失** —— 少一条待办比显示半条更危险。
+#:
+#: ⚠ 列名与 SQL 一一对应(同 _OFFICE_ACTION_COLS 的写法): 这里列的是
+#:   **键名**, 别名由 _APPROVAL_LIST_SQL 给出。列数对不上时
+#:   _row_to_dict 的 strict=True 会当场炸, 不会静默错位。
+_APPROVAL_LIST_COLS = (
+    "id, task_id, action_id, requested_by, status, decided_by, decision_note, "
+    "decided_at, expires_at, created_at, task_title"
+)
+#: ⭐ SELECT 列表(每列都带别名)。**不含 FROM/JOIN/WHERE** ——
+#:   WHERE 必须落在 JOIN **之后**(SQL 语序: FROM … JOIN … WHERE …),
+#:   所以过滤条件由调用方接在 LEFT JOIN 之后(见 list_approvals)。
+#:   ⚠ 语序写反的报错长这样: `near "LEFT": syntax error` —— 看着像
+#:     "SQLite 不支持 LEFT JOIN", 其实是 WHERE 插到了 JOIN 前面。
+_APPROVAL_LIST_SELECT = (
+    "a.id AS id, a.task_id AS task_id, a.action_id AS action_id, "
+    "a.requested_by AS requested_by, a.status AS status, a.decided_by AS decided_by, "
+    "a.decision_note AS decision_note, a.decided_at AS decided_at, "
+    "a.expires_at AS expires_at, a.created_at AS created_at, t.title AS task_title "
+)
+
 #: 默认审批有效期 72h。过期后请求不该突然生效。
 DEFAULT_APPROVAL_TTL_HOURS = 72
 
@@ -966,9 +1200,16 @@ def create_approval(
             INSERT INTO task_approvals
                 (task_id, action_id, requested_by, status, decided_by, decision_note,
                  decided_at, expires_at, created_at)
-            VALUES (?, ?, ?, 'pending', NULL, NULL, NULL, ?, ?)
+            VALUES (?, ?, ?, ?, NULL, NULL, NULL, ?, ?)
             """,
-            (task_id, int(action_id), requested_by or "unknown", expires, now),
+            (
+                task_id,
+                int(action_id),
+                requested_by or "unknown",
+                APPROVAL_PENDING,
+                expires,
+                now,
+            ),
         )
         conn.commit()
         return cur.lastrowid
@@ -1002,18 +1243,61 @@ def find_pending_approval_by_action(action_id: int) -> dict | None:
 
 
 def list_approvals(*, status: str | None = None, limit: int = 50) -> list[dict]:
-    clause = " WHERE status = ?" if status is not None else ""
+    """审批单列表。**带 task_title**(JOIN tasks) —— 见 _APPROVAL_LIST_COLS。
+
+    ⭐⭐⭐ 8-X: 「待批」这个集合**必须排除已过期的单**。
+      过期单在库里还是 pending —— 过期清扫只由巡检触发, 而调度器默认关
+      (config.TASK_SCHEDULER_ENABLED=False) ⇒ 没人扫就永远是 pending。
+      ⇒ 于是「待我审批 N」把**谁都批不了**的单算进去, 用户点它只会拿到
+        「该审批单已过期」⇒ 待办数与可批数长期不等, 而数字是后端算的,
+        前端无从察觉。
+      ⚠️ 只对 **pending** 口径生效: 已批准/已拒绝的行哪怕 expires_at 早就过了,
+        它也**已经定案**, 必须照常出现在历史里(否则审计记录会凭空消失)。
+    """
+    where = " WHERE a.status = ?" if status is not None else ""
     params: tuple = (status,) if status is not None else ()
+    if status == APPROVAL_PENDING:
+        where += " AND (a.expires_at IS NULL OR a.expires_at >= ?)"
+        params = (*params, _now())
     conn = _conn()
     try:
         rows = conn.execute(
-            f"SELECT {_APPROVAL_COLS} FROM task_approvals{clause} "  # noqa: S608
-            "ORDER BY id DESC LIMIT ?",
+            f"SELECT {_APPROVAL_LIST_SELECT} FROM task_approvals a "  # noqa: S608
+            "LEFT JOIN tasks t ON t.task_id = a.task_id"
+            f"{where} "
+            "ORDER BY a.id DESC LIMIT ?",
             (*params, int(limit)),
         ).fetchall()
     finally:
         conn.close()
-    return [_row_to_dict(_APPROVAL_COLS, r) for r in rows]
+    return [_row_to_dict(_APPROVAL_LIST_COLS, r) for r in rows]
+
+
+def count_approvals(*, status: str | None = None) -> int:
+    """
+    符合条件的审批单**总条数** (不受 limit 影响)。
+
+    ⭐ 同 count_tasks 的理由 (2026-10-30 批次 8-L):
+      审批中心的页签徽标与通知抽屉的「待我审批 N」都曾直接用
+      len(那一页) ⇒ 超过 limit 时封顶。总数必须后端算。
+
+    ⭐⭐⭐ 8-X: 与 list_approvals **同一口径** —— pending 集合排除已过期的单。
+      两处口径必须一致, 否则徽标写 N、列表里却只有 N' 条 ⇒ 读者以为漏了。
+    """
+    clause = " WHERE status = ?" if status is not None else ""
+    params: tuple = (status,) if status is not None else ()
+    if status == APPROVAL_PENDING:
+        clause += " AND (expires_at IS NULL OR expires_at >= ?)"
+        params = (*params, _now())
+    conn = _conn()
+    try:
+        row = conn.execute(
+            f"SELECT COUNT(*) FROM task_approvals{clause}",  # noqa: S608
+            params,
+        ).fetchone()
+    finally:
+        conn.close()
+    return int(row[0]) if row else 0
 
 
 def set_approval_expiry(approval_id: int, expires_at: str) -> None:
@@ -1040,14 +1324,22 @@ def sweep_expired_approvals(*, now: str | None = None) -> list[dict]:
     try:
         rows = conn.execute(
             "SELECT id, task_id, action_id FROM task_approvals "
-            "WHERE status = 'pending' AND expires_at IS NOT NULL AND expires_at < ?",
-            (now_iso,),
+            "WHERE status = ? AND expires_at IS NOT NULL AND expires_at < ?",
+            (APPROVAL_PENDING, now_iso),
         ).fetchall()
     finally:
         conn.close()
-    expired = [{"id": r[0], "task_id": r[1], "action_id": r[2]} for r in rows]
-    for r in expired:
-        _set_approval_status(r["id"], "expired")
+    expired: list[dict] = []
+    for r in rows:
+        # ⭐⭐⭐ 8-X: 只有**真的**置成 expired 的行才报出去。
+        #   CAS 失败 = 有人抢先把它批了 ⇒ 那条审批单不是过期的,
+        #   上游(runner)会照着这份清单去取消任务 ⇒ 报错行 = 取消一个正在跑的任务。
+        if _cas_approval_status(
+            r[0],
+            from_status=APPROVAL_PENDING,
+            to_status=APPROVAL_EXPIRED,
+        ):
+            expired.append({"id": r[0], "task_id": r[1], "action_id": r[2]})
     return expired
 
 
@@ -1057,6 +1349,7 @@ def decide_approval(
     decided_by: str,
     approve: bool,
     note: str = "",
+    decider_aliases: tuple[str, ...] = (),
 ) -> dict:
     """定审批。**自审批抛 SelfApprovalError, 且不改动任何状态。**
 
@@ -1064,9 +1357,14 @@ def decide_approval(
       API 层拦不住定时任务 / worker / 未来新增的内部调用路径。放在领域层,
       任何入口都绕不掉。判定是纯函数式的, 便于单测穷举。
 
+    decider_aliases: 决策人同一身份的其它口径 (username 等)。库里的
+      requested_by 存量两种口径都有, 只比 decided_by 一个串会被
+      "username ≠ user_id" 击穿 (2026-10-27 实测)。API 层必须把
+      (user.id, user.username) 一起传进来。
+
     为什么拒绝**不消耗**审批额度(状态仍 pending):
-      若自审批把状态改成 rejected, 攻击者就能把一个本该被真人批准的动作
-      永久卡死 —— 那是拒绝服务, 不只是"没拦住"。
+      若自审批把状态改成 rejected, 攻击者就能把一个本该被真人
+      批准的动作永久卡死 —— 那是拒绝服务, 不只是"没拦住"。
 
     不可改判: 已 approved 的再决定, 一律返回原结果不翻转。"先批 → 执行 →
     再翻成已拒绝"能配合幂等键给二次执行做掩护。
@@ -1081,34 +1379,75 @@ def decide_approval(
     #   曾经写成 `row["decided_by"] == row["requested_by"]` —— 待审批时
     #   decided_by 是 NULL, 于是这个分支**永远不触发**, 自审批一路畅通。
     #   三条测试同时变红才把它揪出来。
-    violation = self_approval_denied(row["requested_by"], decided_by)
+    violation = self_approval_denied(
+        row["requested_by"], decided_by, decider_aliases=decider_aliases
+    )
     if violation is not None:
         raise violation
 
-    if row["status"] in ("approved", "rejected", "expired"):
+    if row["status"] in (APPROVAL_APPROVED, APPROVAL_REJECTED, APPROVAL_EXPIRED):
         return row  # A4: 已定过就不再改判
 
     if row["expires_at"] and row["expires_at"] < _now():
-        _set_approval_status(approval_id, "expired")
+        _cas_approval_status(
+            approval_id,
+            from_status=APPROVAL_PENDING,
+            to_status=APPROVAL_EXPIRED,
+        )
         return get_approval(approval_id)
 
-    _set_approval_status(
-        approval_id, "approved" if approve else "rejected", decided_by=decided_by, note=note
-    )
+    # ⭐⭐⭐ 8-X: 定案由**数据库**仲裁, 不是由注释承诺。
+    #   原来是「读 → 判断 → 写」三步, 每步各开一条连接:
+    #     读看到 status='pending' → 放行
+    #     写 UPDATE ... WHERE id = ?   ← **没有 status 条件**
+    #   ⇒ 两个并发决定(批准 vs 拒绝, 或"批完再补一次拒")都能通过判断,
+    #     后写者直接覆盖先写者。
+    #   ⇒ 后果不是"多弹一次提示", 而是**审批闸的审计语义整个反了**:
+    #     审批行写着「已拒绝」, 而动作账本里那一行已经被执行成 EXECUTED
+    #     (批准侧已经驱动过 resume, 且动作不会回滚)。
+    #   ⇒ CAS 失败 ⇒ 有人抢先了 ⇒ A4: 原样返回当前行, **不改判**。
+    if not _cas_approval_status(
+        approval_id,
+        from_status=APPROVAL_PENDING,
+        to_status=APPROVAL_APPROVED if approve else APPROVAL_REJECTED,
+        decided_by=decided_by,
+        note=note,
+    ):
+        return get_approval(approval_id)
     return get_approval(approval_id)
 
 
-def _set_approval_status(
-    approval_id: int, status: str, *, decided_by: str | None = None, note: str = ""
-) -> None:
+def _cas_approval_status(
+    approval_id: int,
+    *,
+    from_status: str,
+    to_status: str,
+    decided_by: str | None = None,
+    note: str = "",
+) -> bool:
+    """审批单状态迁移的**乐观并发**仲裁 (与 compare_and_set_status 同一款纪律)。
+
+    ⭐⭐⭐ 为什么必须有它 (2026-11-01 批次 8-X):
+      "不可改判"这条承诺原来只写在 docstring 里, 数据库那一侧是
+      `UPDATE ... WHERE id = ?` ⇒ 谁后写谁赢 ⇒ 并发决定能改写已定案的行。
+      ⇒ 承诺必须由**写操作本身**兜住, 否则它只是一句愿望。
+
+    Returns:
+        True 仅当本次调用真的把 status 从 from_status 改成了 to_status;
+        状态不匹配(有人抢先) ⇒ False, 调用方据此**不再改判**。
+    """
     conn = _conn()
     try:
-        conn.execute(
+        cur = conn.execute(
             "UPDATE task_approvals SET status = ?, decided_by = ?, decision_note = ?, "
-            "decided_at = ? WHERE id = ?",
-            (status, decided_by, note, _now(), approval_id),
+            "decided_at = ? WHERE id = ? AND status = ?",
+            (to_status, decided_by, note, _now(), approval_id, from_status),
         )
+        if cur.rowcount != 1:
+            conn.rollback()
+            return False
         conn.commit()
+        return True
     finally:
         conn.close()
 
@@ -1141,13 +1480,22 @@ def claim_pending_action(action_id: int) -> bool:
 def finish_action(
     action_id: int, status: str, *, result_json: str = "{}", error: str | None = None
 ) -> None:
-    """把已认领的动作行落成终态, 补上结果与执行时间。"""
+    """把已认领的动作行落成终态, 补上结果与执行时间。
+
+    ⭐⭐ executed_at 只在**真的跑过执行器**的终态才写 (2026-10-29 批次 8-F, D-10)。
+      REJECTED 意味着"这条路被封了, 它压根没跑" ⇒ **不写**执行时间;
+      以前这里无条件写 _now(), 于是被拒的动作在账本里看起来"执行过" ——
+      而"它没执行"恰恰是拒绝这条路径要证明的事。
+      ⚠️ 判据用模块级常量 `_EXECUTED_STATES`, 与 insert_action 共用一份 ——
+        两处各写一份状态名单, 迟早有一处漏。
+    """
+    executed_at = _now() if status in _EXECUTED_STATES else None
     conn = _conn()
     try:
         conn.execute(
             "UPDATE task_actions SET status = ?, result_json = ?, error = ?, "
             "executed_at = ? WHERE id = ?",
-            (status, result_json, error, _now(), action_id),
+            (status, result_json, error, executed_at, action_id),
         )
         conn.commit()
     finally:

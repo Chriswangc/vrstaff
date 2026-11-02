@@ -47,7 +47,13 @@ export interface OfficeEmployee {
    * 任务统计。**降级时为 null**(取不到), 而不是 {0,0,0} ——
    * 0 与"没数据"是两回事(见 EmployeesRoster 的降级纪律)。
    */
-  stats: { active: number; done_7d: number; failed_7d: number } | null
+  stats: {
+    active: number
+    done_7d: number
+    failed_7d: number
+    /** ⭐ 统计窗口天数 (2026-10-30 批次 8-P): 界面按它渲染「N 日完成」。 */
+    window_days?: number
+  } | null
   /** 当前任务(最近更新的非终态任务); 没有则 null */
   current_task: OfficeTask | null
   /** 最近一次动作; 从未动过手则 null */
@@ -89,6 +95,17 @@ export interface OfficeEmployeeDetail extends OfficeEmployee {
   recent_tasks: OfficeTask[]
   actions: OfficeAction[]
   degraded: boolean
+  /**
+   * ⭐⭐ 任务**总数**(2026-10-31 批次 8-U)。
+   *
+   * ⚠️ 为什么必须单独下发: `recent_tasks` 只有**最近 20 条**(后端 limit),
+   *   而抽屉标题此前写「任务 (recent_tasks.length)」⇒ 这位员工有 137 条任务时,
+   *   界面显示「任务 (20)」⇒ **一句关于现实的假话**。
+   *   ⇒ 标题用这个**权威总数**, 并把"显示了几条"分开说。
+   *
+   * ⚠️ 取不到时为 0 且 `degraded=true` ⇒ 界面必须显示「—」而不是「共 0 条」。
+   */
+  task_total?: number
 }
 
 /** 概览响应 */

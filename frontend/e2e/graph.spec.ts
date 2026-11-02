@@ -38,6 +38,7 @@
 
 import { test, expect, type Page } from '@playwright/test'
 import { AUTH_STATE_PATH } from './authState'
+import { gotoView } from './nav'
 
 test.use({ storageState: AUTH_STATE_PATH })
 
@@ -69,17 +70,30 @@ async function fetchGraph(page: Page): Promise<GraphData> {
 /** 进图谱视图并等到画布真的画出来。 */
 async function openGraph(page: Page): Promise<void> {
   await page.goto('/')
-  await page.getByTestId('nav-graph').click()
+  await gotoView(page, 'graph')
   await expect(page.locator('canvas').first()).toBeVisible({ timeout: 60_000 })
   await expect(page.getByTestId('graph-stats')).toBeVisible({ timeout: 60_000 })
 }
 
 /** 读工具条上的「N 节点 · M 关系」。 */
 async function readStats(page: Page): Promise<{ nodes: number; edges: number }> {
-  const text = await page.getByTestId('graph-stats').innerText()
-  const m = text.match(/(\d+)\s*节点\s*·\s*(\d+)\s*关系/)
-  if (!m) throw new Error(`工具条统计格式不认识: ${JSON.stringify(text)}`)
-  return { nodes: Number(m[1]), edges: Number(m[2]) }
+  // ⭐⭐ 8-W: 工具条上的数是**异步到位**的 (图数据回来之后才写进去) ——
+  //   读一次就判会拿到空壳 ⇒ 假红。⇒ 用会重试的 poll。
+  let nodes = -1
+  let edges = -1
+  await expect
+    .poll(
+      async () => {
+        const text = await page.getByTestId('graph-stats').innerText()
+        const m = text.match(/(\d+)\s*节点\s*·\s*(\d+)\s*关系/)
+        nodes = m ? Number(m[1]) : -1
+        edges = m ? Number(m[2]) : -1
+        return nodes >= 0 && edges >= 0
+      },
+      { timeout: 30_000, message: '图谱工具条统计一直没出现「N 节点 · M 关系」' },
+    )
+    .toBe(true)
+  return { nodes, edges }
 }
 
 /** 从图例收集当前图里的标签类型（图例 = UI 自己的分类学）。 */

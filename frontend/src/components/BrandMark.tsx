@@ -43,16 +43,7 @@ export function BrandGlyph({ size = 26 }: { size?: number }) {
 export function WelcomeGlyph() {
   return (
     <span
-      style={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        width: 64,
-        height: 64,
-        borderRadius: 'var(--radius-full)',
-        background: 'color-mix(in srgb, var(--brand) 12%, transparent)',
-        border: '1px solid var(--border-default)',
-      }}
+      className="brand-block brand-block--d-inline-flex-ai-center-jc-center-w-64-h-64-br-r-1u4e1e"
     >
       <BrandGlyph size={36} />
     </span>

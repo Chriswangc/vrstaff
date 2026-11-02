@@ -4,9 +4,12 @@
  */
 
 import { useState, useEffect } from 'react'
-import { Table, Button, Modal, Input, Select, Space, App as AntApp, Tooltip } from 'antd'
+import { Table, Button, Modal, Input, Select, Space, App as AntApp, Tooltip, Alert } from 'antd'
 import { PlusOutlined, ReloadOutlined, StopOutlined, EditOutlined } from '@ant-design/icons'
 import SemanticTag from './SemanticTag'
+// ⭐ 批次 8-T: 「取不到」与「没有」是两件事 —— 判定收在共享层 (规则只写一处)。
+import { fetchPhase } from './fetchState'
+import FetchNotice from './FetchNotice'
 import {
   listUsers, createUser, updateUser, disableUser, resetPassword,
   listRoles, listTeams, type AdminUser, type AdminRole, type AdminTeam,
@@ -18,6 +21,14 @@ export default function UserManager() {
   const [roles, setRoles] = useState<AdminRole[]>([])
   const [teams, setTeams] = useState<AdminTeam[]>([])
   const [loading, setLoading] = useState(false)
+  // ⭐ 批次 8-T: 列表取不到的原因必须**留在界面上** (toast 会自己消失)。
+  const [loadError, setLoadError] = useState<string | null>(null)
+  // ⭐⭐⭐ 批次 8-Z: 角色清单 / 团队清单是**独立的数据源** ——
+  //   它们的失败**不许**拖垮用户列表 (以前是 Promise.all([users, roles, teams]))
+  //   ⇒ 角色清单一挂, 用户清单虽然取到了却被整个丢弃 ⇒ 管理员以为系统里
+  //   一个用户都没有(后端永远有 admin) ⇒ 还会去重建用户/重置密码。
+  const [rolesError, setRolesError] = useState<string | null>(null)
+  const [teamsError, setTeamsError] = useState<string | null>(null)
 
   // 创建用户 Modal
   const [createOpen, setCreateOpen] = useState(false)
@@ -31,16 +42,42 @@ export default function UserManager() {
 
   const loadAll = async () => {
     setLoading(true)
-    try {
-      const [u, r, t] = await Promise.all([listUsers(), listRoles(), listTeams()])
-      setUsers(u.users)
-      setRoles(r.roles)
-      setTeams(t.teams)
-    } catch (e: any) { message.error(e.message) }
-    finally { setLoading(false) }
+    setLoadError(null)
+    setRolesError(null)
+    setTeamsError(null)
+    // ⭐⭐⭐ 8-Z: 三个端点**各自独立**结算 (allSettled), 不再绑成一个失败单元。
+    const [usersRes, rolesRes, teamsRes] = await Promise.allSettled([
+      listUsers(),
+      listRoles(),
+      listTeams(),
+    ])
+    if (usersRes.status === 'fulfilled') {
+      setUsers(usersRes.value.users)
+    } else {
+      // ⭐ 批次 8-T: toast 会自己消失 ⇒ 表里必须**留下**失败原因。
+      setLoadError(usersRes.reason?.message ?? '用户列表加载失败')
+      message.error(usersRes.reason?.message ?? '用户列表加载失败')
+    }
+    if (rolesRes.status === 'fulfilled') {
+      setRoles(rolesRes.value.roles)
+    } else {
+      // ⚠️ 失败原因**指向它自己**(角色清单), 不指向用户列表。
+      setRolesError(rolesRes.reason?.message ?? '角色清单加载失败')
+      message.error(rolesRes.reason?.message ?? '角色清单加载失败')
+    }
+    if (teamsRes.status === 'fulfilled') {
+      setTeams(teamsRes.value.teams)
+    } else {
+      setTeamsError(teamsRes.reason?.message ?? '团队清单加载失败')
+      message.error(teamsRes.reason?.message ?? '团队清单加载失败')
+    }
+    setLoading(false)
   }
 
   useEffect(() => { loadAll() }, [])
+
+  // ⭐ 批次 8-T: 「没有用户」与「用户取不到」是两件事。
+  const userPhase = fetchPhase({ loading, error: loadError, count: users.length })
 
   const handleCreate = async () => {
     if (!createForm.username.trim()) { message.warning('请输入用户名'); return }
@@ -52,8 +89,8 @@ export default function UserManager() {
         content: (
           <div>
             <p>用户名: {createForm.username}</p>
-            <p>初始密码: <strong style={{ fontFamily: 'monospace' }}>{res.initial_password}</strong></p>
-            <p style={{ color: 'var(--text-tertiary)', fontSize: 12 }}>请将密码告知用户，此密码仅显示一次</p>
+            <p>初始密码: <strong className="usrm-text usrm-text--ff-monospace">{res.initial_password}</strong></p>
+            <p className="usrm-text-c usrm-text-c--c-muted-fs-12">请将密码告知用户，此密码仅显示一次</p>
           </div>
         ),
       })
@@ -111,7 +148,7 @@ export default function UserManager() {
           const res = await resetPassword(user.id)
           modal.info({
             title: '密码已重置',
-            content: <p>新临时密码: <strong style={{ fontFamily: 'monospace' }}>{res.initial_password}</strong></p>,
+            content: <p>新临时密码: <strong className="usrm-text usrm-text--ff-monospace">{res.initial_password}</strong></p>,
           })
         } catch (e: any) { message.error(e.message) }
       },
@@ -154,28 +191,64 @@ export default function UserManager() {
   ]
 
   return (
-    <div style={{ padding: 'var(--space-6)' }}>
-      <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <h3 style={{ margin: 0 }}>用户管理</h3>
+    <div className="usrm-box usrm-box--p-space-6">
+      <div className="usrm-block usrm-block--mb-16-d-flex-jc-between-ai-center">
+        <h3 className="usrm-box-m usrm-box-m--m-0">用户管理</h3>
         <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>创建用户</Button>
       </div>
-      <Table dataSource={users} columns={columns} rowKey="id" loading={loading} size="small" pagination={{ pageSize: 20 }} />
+      {/* ⭐⭐⭐ 8-Z: 角色/团队清单取不到 ⇒ **局部**说明 + 用户表照常显示。
+          以前是「整张表取不到」⇒ 管理员以为系统里一个用户都没有。 */}
+      {rolesError || teamsError ? (
+        <div data-testid="user-admin-partial-error">
+          <Alert
+            type="warning"
+            showIcon
+            message="部分清单取不到"
+            description={[
+              rolesError ? `角色清单取不到: ${rolesError}` : null,
+              teamsError ? `团队清单取不到: ${teamsError}` : null,
+            ]
+              .filter(Boolean)
+              .join('；')}
+          />
+        </div>
+      ) : null}
+      <Table
+        dataSource={users}
+        columns={columns}
+        rowKey="id"
+        loading={loading}
+        size="small"
+        pagination={{ pageSize: 20 }}
+        // ⭐⭐ 批次 8-T: **必须显式声明 emptyText** ——
+        //   不声明就落回 antd 默认的「暂无数据」, 于是"取不到"与"真的没有用户"同形。
+        locale={{
+          emptyText: (
+            <FetchNotice
+              phase={userPhase}
+              error={loadError}
+              emptyText="还没有用户。"
+              onRetry={() => void loadAll()}
+            />
+          ),
+        }}
+      />
 
       {/* 创建用户 Modal */}
       <Modal title="创建用户" open={createOpen} onCancel={() => setCreateOpen(false)} onOk={handleCreate} confirmLoading={creating} okText="创建">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div className="usrm-col usrm-col--d-flex-fd-col-g-16">
           <div>
-            <div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>用户名</div>
+            <div className="usrm-box-mb usrm-box-mb--mb-6-c-secondary-fs-base">用户名</div>
             <Input value={createForm.username} onChange={e => setCreateForm({ ...createForm, username: e.target.value })} placeholder="输入用户名" autoFocus />
           </div>
           <div>
-            <div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>角色</div>
+            <div className="usrm-box-mb usrm-box-mb--mb-6-c-secondary-fs-base">角色</div>
             <Select mode="multiple" style={{ width: '100%' }} value={createForm.roleIds} onChange={v => setCreateForm({ ...createForm, roleIds: v })}
               data-testid="user-create-role"
               options={roles.map(r => ({ value: r.id, label: `${r.name}${r.is_system ? ' (系统)' : ''}` }))} placeholder="选择角色" />
           </div>
           <div>
-            <div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>团队</div>
+            <div className="usrm-box-mb usrm-box-mb--mb-6-c-secondary-fs-base">团队</div>
             <Select style={{ width: '100%' }} value={createForm.teamId || undefined} onChange={v => setCreateForm({ ...createForm, teamId: v || '' })}
               data-testid="user-create-team"
               options={teams.map(t => ({ value: t.id, label: t.name }))} placeholder="选择团队" allowClear />
@@ -185,21 +258,21 @@ export default function UserManager() {
 
       {/* 编辑用户 Modal */}
       <Modal title={editUser ? `编辑用户 — ${editUser.username}` : ''} open={!!editUser} onCancel={() => setEditUser(null)} onOk={handleSaveEdit} confirmLoading={saving} okText="保存">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div className="usrm-col usrm-col--d-flex-fd-col-g-16">
           <div>
-            <div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>角色</div>
+            <div className="usrm-box-mb usrm-box-mb--mb-6-c-secondary-fs-base">角色</div>
             <Select mode="multiple" style={{ width: '100%' }} value={editForm.roleIds} onChange={v => setEditForm({ ...editForm, roleIds: v })}
               data-testid="user-edit-role"
               options={roles.map(r => ({ value: r.id, label: `${r.name}${r.is_system ? ' (系统)' : ''}` }))} />
           </div>
           <div>
-            <div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>团队</div>
+            <div className="usrm-box-mb usrm-box-mb--mb-6-c-secondary-fs-base">团队</div>
             <Select style={{ width: '100%' }} value={editForm.teamId || undefined} onChange={v => setEditForm({ ...editForm, teamId: v || '' })}
               data-testid="user-edit-team"
               options={teams.map(t => ({ value: t.id, label: t.name }))} allowClear />
           </div>
           <div>
-            <div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>状态</div>
+            <div className="usrm-box-mb usrm-box-mb--mb-6-c-secondary-fs-base">状态</div>
             <Select style={{ width: '100%' }} value={editForm.status} onChange={v => setEditForm({ ...editForm, status: v })}
               data-testid="user-edit-status"
               options={[{ value: 'active', label: '正常' }, { value: 'disabled', label: '已禁用' }]} />

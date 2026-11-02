@@ -1,0 +1,407 @@
+/* ============================================================
+ * styles/views/knowledge.css —— 知识库文档与图谱
+ *
+ * 由 scripts/dev/codemod_inline_styles.mjs 从内联样式迁移而来（2026-10-29 · T18）。
+ * 纪律：只放类与结构，色值/间距一律 var(--token)；算不出来的动态值留内联。
+ * 相同声明已合并成一条规则（选择器列表）⇒ 改一处生效。
+ * ============================================================ */
+
+/* DocumentDetailPanel.tsx */
+.docdetail-col--d-flex-fd-col-g-space-4
+{
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* DocumentDetailPanel.tsx · 文档名 (2026-10-31 批次 8-R)
+   ⭐ 此前详情面板只有类型/大小/块数, 用户认不出是哪份文档 ⇒
+     从引用来源跳过来的落点没有身份标识。名字必须摆出来。 */
+.docdetail-name--fs-md-c-primary
+{
+  font-size: var(--text-md);
+  color: var(--text-primary);
+  font-weight: 500;
+  line-height: 1.4;
+  word-break: break-all;
+}
+
+/* DocumentDetailPanel.tsx */
+.docdetail-col-g--d-flex-fd-col-g-8
+{
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* DocumentDetailPanel.tsx · DocumentManager.tsx */
+.docdetail-text--fs-sm-c-secondary,
+.doc-text-c--fs-sm-c-secondary
+{
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+/* DocumentManager.tsx */
+.doc-box--mw-160
+{
+  min-width: 160px;
+}
+
+/* DocumentManager.tsx */
+.skeleton--h-6-w-full-br-3-bg-brand
+{
+  height: 6px;
+  width: 100%;
+  border-radius: 3px;
+  background: var(--brand);
+}
+
+/* DocumentManager.tsx */
+.doc-box-fs--fs-xs-c-muted-mt-2
+{
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  margin-top: 2px;
+}
+
+/* DocumentManager.tsx · DocumentPermissionModal.tsx */
+.doc-text--fs-sm-c-danger,
+.docperm-text-fs--fs-sm-c-danger
+{
+  font-size: var(--text-sm);
+  color: var(--danger);
+}
+
+/* DocumentManager.tsx · GraphView.tsx */
+.doc-text-fw--fw-500,
+.graph-text--fw-500
+{
+  font-weight: 500;
+}
+
+/* DocumentManager.tsx · 8-W: 内联预览区 (不套 Modal) 的容器与标题行 */
+.doc-block--mb-16
+{
+  margin-bottom: 16px;
+}
+
+.doc-row--d-flex-ai-center-jc-space-between-mb-8
+{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  gap: var(--space-3);
+}
+
+/* DocumentManager.tsx */
+.doc-block--d-flex-ai-center-g-space-4-fw2-wrap-p-10px-12px--bokee4
+{
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  margin-bottom: var(--space-4);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  background: var(--bg-canvas);
+}
+
+/* DocumentManager.tsx */
+.doc-row--d-inline-flex-ai-center-g-8
+{
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* DocumentManager.tsx */
+.doc-text-fs--fs-xs-c-secondary-fw-600
+{
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+/* DocumentManager.tsx · RetrievalConfigDrawer.tsx */
+.doc-text-fs-2--fs-xs-c-muted,
+.rcfg-text--fs-xs-c-muted
+{
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+/* DocumentManager.tsx */
+.skeleton--w-60-h-16-br-4
+{
+  width: 60px;
+  height: 16px;
+  border-radius: 4px;
+}
+
+/* DocumentPermissionModal.tsx */
+.docperm-col--d-flex-fd-col-g-14
+{
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* DocumentPermissionModal.tsx */
+.docperm-box--mb-6-c-secondary-fs-base-fw-500
+{
+  margin-bottom: 6px;
+  color: var(--text-secondary);
+  font-size: var(--text-base);
+  font-weight: 500;
+}
+
+/* DocumentPermissionModal.tsx */
+.docperm-text--c-muted-fs-12
+{
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
+
+/* DocumentPermissionModal.tsx */
+.docperm-box-c--c-muted-fs-xs-mt-4
+{
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  margin-top: 4px;
+}
+
+/* DocumentPermissionModal.tsx · 8-W: 团队列表取不到时的显式提示 */
+.docperm-box-c--c-danger-fs-xs-mt-4
+{
+  color: var(--danger);
+  font-size: var(--text-xs);
+  margin-top: 4px;
+}
+
+/* DocumentPermissionModal.tsx */
+.docperm-box-p--p-12-bg-bg-hover-br-radius-lg-bd-1px-solid-var-b-1kheq5
+{
+  padding: 12px;
+  background: var(--bg-hover);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-default);
+  margin-top: 4px;
+}
+
+/* DocumentPermissionModal.tsx */
+.docperm-box-fs--fs-sm-fw-600-c-secondary-mb-6
+{
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-bottom: 6px;
+}
+
+/* DocumentPermissionModal.tsx */
+.docperm-box-fs-2--fs-sm-c-success-mb-4
+{
+  font-size: var(--text-sm);
+  color: var(--success);
+  margin-bottom: 4px;
+}
+
+/* GraphDrawer.tsx */
+.gdrawer-block--d-flex-jc-center-pt-80
+{
+  display: flex;
+  justify-content: center;
+  padding-top: 80px;
+}
+
+/* GraphView.tsx */
+.graph-row--fx-1
+{
+  flex: 1;
+}
+
+/* GraphView.tsx */
+.skeleton--w-140-h-12-br-4-mb-12
+{
+  width: 140px;
+  height: 12px;
+  border-radius: 4px;
+  margin-bottom: 12px;
+}
+
+/* GraphView.tsx */
+.skeleton--w-220-h-12-br-4-mb-12
+{
+  width: 220px;
+  height: 12px;
+  border-radius: 4px;
+  margin-bottom: 12px;
+}
+
+/* GraphView.tsx */
+.skeleton--w-180-h-12-br-4
+{
+  width: 180px;
+  height: 12px;
+  border-radius: 4px;
+}
+
+/* GraphView.tsx */
+.graph-box--w-10-h-10-br-50pct-fs2-0
+{
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+/* GraphView.tsx */
+.graph-box-ml--ml-auto-op-0d65
+{
+  margin-left: auto;
+  opacity: 0.65;
+}
+
+/* GraphView.tsx */
+.skeleton--w-60pct-h-12-br-4-mb-10
+{
+  width: 60%;
+  height: 12px;
+  border-radius: 4px;
+  margin-bottom: 10px;
+}
+
+/* GraphView.tsx */
+.skeleton--w-90pct-h-12-br-4-mb-10
+{
+  width: 90%;
+  height: 12px;
+  border-radius: 4px;
+  margin-bottom: 10px;
+}
+
+/* GraphView.tsx */
+.skeleton--w-70pct-h-12-br-4
+{
+  width: 70%;
+  height: 12px;
+  border-radius: 4px;
+}
+
+/* GraphView.tsx */
+.graph-box-mt--mt-16
+{
+  margin-top: 16px;
+}
+
+/* GraphView.tsx */
+.graph-box-m--m-16px-0-8px-fs-text-md-fw-600
+{
+  margin: 16px 0 8px;
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+
+/* GraphView.tsx */
+.graph-box-c--c-muted-fs-xs-ml-auto
+{
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  margin-left: auto;
+}
+
+/* RetrievalConfigDrawer.tsx */
+.rcfg-col--d-flex-fd-col-g-space-5
+{
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+/* RetrievalConfigDrawer.tsx */
+.rcfg-box--mb-4
+{
+  margin-bottom: 4px;
+}
+
+/* RetrievalConfigDrawer.tsx */
+.rcfg-row--d-flex-jc-between-fs-xs-c-secondary
+{
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+/* RetrievalConfigDrawer.tsx */
+.rcfg-row-d--d-inline-flex-ai-center-g-6
+{
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* RetrievalConfigDrawer.tsx */
+.rcfg-box-w--w-8-h-8-br-2-fs2-0
+{
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+/* RetrievalConfigDrawer.tsx */
+.stat-number--fs-xs
+{
+  font-size: var(--text-xs);
+}
+
+/* RetrievalConfigDrawer.tsx */
+.rcfg-box-bdt--bdt-1px-solid-var-border-subtle-pt-10
+{
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 10px;
+}
+
+/* RetrievalConfigDrawer.tsx */
+.rcfg-block--d-flex-ai-center-g-4-fw2-wrap-mb-8
+{
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+/* RetrievalConfigDrawer.tsx */
+.rcfg-text-lh--fs-xs-c-muted-lh-1d6
+{
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  line-height: 1.6;
+}
+
+/* RetrievalConfigDrawer.tsx */
+.rcfg-block-d--d-inline-flex-ai-center-g-6-fs-xs-c-secondary-fw-5vc9ut
+{
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+/* RetrievalConfigDrawer.tsx */
+.rcfg-block-d-2--d-inline-flex-ai-center-g-6-fs-sm-c-secondary-mr-12
+{
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  margin-right: 12px;
+}

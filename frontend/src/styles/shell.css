@@ -1,8 +1,8 @@
 /* ============================================================
-   shell.css — 全局外壳 (侧栏 + 顶栏) 的样式层
+   shell.css — 全局外壳 (左栏 + 顶栏) 的样式层
    ============================================================
    ⭐ 为什么要有这一层:
-     本项目此前的视觉实现全在 TSX 的内联 `style={{}}` 里 (全 src 431 处)。
+     本项目此前的视觉实现全在 TSX 的内联 `style={{}}` 里。
      内联样式的代价不是"不好看", 而是**节奏无法一处定一处改** ——
      同一语义在不同组件各写各的值, 改一个要翻十个文件。
      把外壳先抽进样式层, 下一轮其余视图沿用同一模式。
@@ -14,194 +14,499 @@
         会把它当默认值改回去。
      3. 改宽度只改 views.ts (SIDER_WIDTH / SIDER_COLLAPSED); 本文件
         不重复声明宽度, 只管内部排布。
+
+   ⚠️ 2026-10-29 双模块 IA 重塑: 本文件整体重写。
+      · 删 .shell-topbar-*  (页头标题条退场 —— TopBar 组件已删)
+      · 删 .topnav-pages/.topnav-page* (顶栏不再承担页面导航)
+      · 删 .station-*       (工位栏组件已删, 并入左栏「工位」组)
+      · 删 .msgdock-panel/.msgdock-item* (通知面板改走右抽屉)
+      · 新增 .module-rail-* / .rail-* / .module-switch-* / .canvas-toolbar
+        / .notification-*
    ============================================================ */
 
 /* ============================================================
-   侧栏 (LeftNav)
+   全局导航栏 (TopNav · 品牌条)
+   ------------------------------------------------------------
+   ⭐ 纪律同上: 只放类, 色值一律 var()。
+   ⭐ 2026-10-29: 顶栏瘦身为品牌条 —— 只剩品牌位 + 用户菜单。
+     页面导航全部下放到左栏的模块切换器与分组。
    ============================================================ */
 
-.shell-sider {
+.topnav {
+  height: var(--topnav-height);
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: 0 var(--space-5);
+  background: var(--bg-canvas);
+  border-bottom: 1px solid var(--border-default);
+  flex-shrink: 0;
+}
+
+/* 品牌位: 左上角。品牌位就是"回家" (回全部员工) */
+.topnav-brand {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+  min-width: 0;
+}
+
+.topnav-brand-name {
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  font-size: var(--text-lg);
+  letter-spacing: var(--tracking-display);
+  color: var(--text-primary);
+}
+
+.topnav-brand-sub {
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  /* 窄屏时副标题先退场 (媒体查询见文件尾) */
+  white-space: nowrap;
+}
+
+.topnav-right {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.topnav-sep {
+  width: 1px;
+  height: 20px;
+  background: var(--border-default);
+}
+
+/* ============================================================
+   应用左栏 (ModuleRail)
+   ------------------------------------------------------------
+   ⭐ 2026-10-29: 左栏成为**唯一**的导航面。
+     顶部 = 模块切换器, 中部 = 分组, 底部 = 设置区。
+   ============================================================ */
+
+.module-rail {
   background: var(--bg-canvas);
   border-right: 1px solid var(--border-default);
   overflow: hidden;
-  height: 100dvh;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
 }
 
-/* 品牌行: 高度与顶栏对齐, 读 --topbar-height 保持一条基线 */
-.shell-sider-head {
-  height: var(--topbar-height);
+/* 头部: 模块切换器 + 折叠钮 */
+.module-rail-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 0 12px 0 16px;
+  gap: var(--space-2);
+  padding: 10px 10px 8px;
   border-bottom: 1px solid var(--border-subtle);
   flex-shrink: 0;
 }
 
-.shell-sider-head--collapsed {
+/* ⭐ 2026-10-29: 这里原本还有一条 `.module-rail-title`(当前模块名)。
+   模块切换改成**水平排布**后, 激活分段上的文字本身就是"当前在哪个模块",
+   那个标题变成了纯重复 ⇒ 连组件带样式一起删 (死规则是误判温床)。 */
+
+.module-rail-collapse {
+  display: inline-flex;
+  align-items: center;
   justify-content: center;
+  width: 26px;
+  height: 26px;
+  margin-left: auto;
+  flex-shrink: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-tertiary);
+  font: inherit;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) ease, color var(--motion-fast) ease;
+}
+
+.module-rail-collapse:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+/* 中部: 分组滚动区 */
+.module-rail-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 4px 0 12px;
+}
+
+/* 底部: 设置区 */
+.module-rail-foot {
+  border-top: 1px solid var(--border-subtle);
+  padding: 8px 0;
+  flex-shrink: 0;
+}
+
+/* ============================================================
+   模块切换器 (ModuleSwitch)
+   ------------------------------------------------------------
+   ⭐ 2026-10-29 用户要求: 知识库 / 虚拟员工 由**竖排**改成**水平按钮排布**。
+     竖排的代价有两个: ① 左栏头部被撑成两行高, 与下面的分组标题抢注意力;
+     ② 还要额外挂一个"当前模块名"标题才说清自己在哪 —— 而激活分段上的
+        文字本身就写着模块名, 那个标题纯属重复。
+     ⇒ 横排之后: 头部一行高, 两个入口一眼扫完, 标题随之删除。
+   ⭐ 视觉语言: 一条**轨道**(--bg-hover 浅灰) + 两个**分段**,
+     激活段白底浮起(--bg-canvas + --shadow-xs) —— 与左栏其它
+     "弱底 + 发丝边 + 极淡投影"的控件同款。
+   ============================================================ */
+
+.module-switch {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 2px;
+  border-radius: var(--radius-md);
+  background: var(--bg-hover);
+}
+
+.module-switch-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  /* ⭐ 等宽: 两个模块字数不同(知识库 3 字 / 虚拟员工 4 字),
+     不等宽会让轨道歪掉, 且切换时视觉重心在跳。 */
+  flex: 1 1 0;
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background-color var(--motion-fast) ease, color var(--motion-fast) ease;
+}
+
+.module-switch-item:hover {
+  background: var(--bg-active);
+  color: var(--text-primary);
+}
+
+/* 激活态: 白底浮起 (分段控件的通用语言) */
+.module-switch-item-active {
+  background: var(--bg-canvas);
+  color: var(--brand-text);
+  font-weight: 500;
+  box-shadow: var(--shadow-xs);
+}
+
+/* 折叠态 (64px 图标条): 头部一行塞不下"两个分段 + 折叠钮"
+   ⇒ 头部转竖排: 分段行在上, 折叠钮在下; 分段本身保持**横排**
+   (用户要的是水平排布, 折叠态也遵守)。 */
+.module-rail.ant-layout-sider-collapsed .module-rail-head {
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 4px;
+}
+
+/* ⚠️ 展开态的折叠钮靠 `margin-left:auto` 顶到右端;
+   折叠态头部转**竖排**后, auto margin 会把它顶到右边而不是居中 ⇒ 归零。 */
+.module-rail.ant-layout-sider-collapsed .module-rail-collapse {
+  margin-left: 0;
+}
+
+.module-rail.ant-layout-sider-collapsed .module-switch {
+  width: 100%;
+  gap: 2px;
+  /* ⚠️ 轨道底**保留**: 左栏本身是白的(--bg-canvas), 去掉轨道的话
+     激活段 = 白底 + 极淡投影, 当前在哪个模块几乎看不出来。
+     灰色轨道 + 白色激活段才读得出"选中的是哪一个"。 */
+  padding: 2px;
+}
+
+.module-rail.ant-layout-sider-collapsed .module-switch-item {
+  padding: 0;
+  height: 24px;
+}
+
+/* ============================================================
+   左栏分组与条目
+   ------------------------------------------------------------
+   ⭐ 分组标题的排版纪律 (沿用 2026-10-21 浅色迁移):
+     中文不吃 uppercase, 给汉字拉开 letter-spacing 只会让字显松散
+     (那是拉丁字母的排版习惯套到中文上)。所以分组标题是
+     11px / 0.02em / 次级文字色 + 左侧 2px 竖线做锚, **不加 tracking**。
+   ============================================================ */
+
+.rail-group {
   padding: 0;
 }
 
-.shell-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  font-family: var(--font-display);
-  font-weight: var(--weight-display);
-  font-size: var(--text-md);
-  color: var(--text-primary);
-  letter-spacing: -0.01em;
-}
-
-.shell-sider-body {
-  flex: 1;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding: 8px 0 12px;
-}
-
-/* ---------- 分组分隔线 ---------- */
-.shell-group-divider {
-  height: 1px;
-  background: var(--border-subtle);
-  margin: 8px 0;
-}
-
-/* ---------- 分组标题 ----------
-   ⭐ 这里原来是最重的"模板感"来源: fontSize 10 + letterSpacing 0.08em
-     + uppercase。但**中文不吃 uppercase**, 而给汉字拉开 0.08em 的字距
-     只会让字显松散 (汉字本来就没有字形间隙的概念) —— 那是拉丁字母的
-     排版习惯直接套到中文上。
-     现在: 11px + 0.02em 字距 + 次级文字色 (提一档, 从 tertiary 到 secondary)
-     + 左侧 2px 竖线做锚。竖线是**重复的结构装置**, 不是装饰:
-     它标出"下面这一段是另一个分区"。 */
-.shell-group-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 16px 4px;
+.rail-group-title {
+  margin: 0;
+  padding: 10px 16px 4px;
   font-size: var(--text-xs);
   font-weight: 600;
   letter-spacing: 0.02em;
   color: var(--text-secondary);
+  border-left: 2px solid var(--border-default);
+  margin-left: 10px;
   user-select: none;
 }
 
-.shell-group-title::before {
-  content: '';
-  width: 2px;
-  height: 11px;
-  border-radius: var(--radius-full);
-  background: color-mix(in srgb, var(--brand) 55%, transparent);
-  flex-shrink: 0;
+.rail-group-body {
+  display: flex;
+  flex-direction: column;
 }
 
-/* ---------- 导航行 ----------
-   选中态 = 浅蓝底 + 左侧 2px 品牌竖条。**不用**彩色底/彩色字:
-   侧栏里还有员工状态灯与风险徽标, 彩色导航会和它们抢"这行是什么状态"。 */
-.shell-nav-row {
+.rail-item {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  height: 30px;
-  padding: 0 16px;
+  min-height: 32px;
+  padding: 4px 16px;
   cursor: pointer;
   background: transparent;
+  border: none;
   border-left: 2px solid transparent;
   color: var(--text-secondary);
+  font: inherit;
   font-size: var(--text-sm);
-  /* min-width 0 + ellipsis: 长员工名不能撑破侧栏 */
+  text-align: left;
   min-width: 0;
   transition: background-color var(--motion-fast) ease,
               border-color var(--motion-fast) ease,
               color var(--motion-fast) ease;
 }
 
-.shell-nav-row--collapsed {
-  padding: 0;
-  justify-content: center;
-}
-
-.shell-nav-row:hover {
+.rail-item:hover {
   background: var(--bg-hover);
   color: var(--text-primary);
 }
 
-.shell-nav-row--active {
+.rail-item-active {
   background: var(--brand-soft);
   border-left-color: var(--brand);
   color: var(--text-primary);
 }
 
-.shell-nav-row-label {
+.rail-item-collapsed {
+  justify-content: center;
+  padding: 4px 0;
+}
+
+.rail-item-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.rail-item-label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.rail-item-tail {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.rail-item-status {
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+}
+
+.rail-item-status[data-status='processing'] {
+  color: var(--warning);
+}
+
+.rail-item-status[data-status='error'] {
+  color: var(--danger);
+}
+
+.rail-divider {
+  height: 1px;
+  background: var(--border-subtle);
+  margin: 6px 16px;
 }
 
 /* ============================================================
-   顶栏 (TopBar)
-   ============================================================
-   ⭐ 原来这里是 Breadcrumb("VRstaff" ▸ 视图名)。单页工作台有持久侧栏,
-     "我在哪"已经由侧栏回答; 而面包屑第一项还是 href="#" 的死链,
-     第二项与标题完全重复。去掉之后标题才有机会成为顶栏的视觉主体。 */
-.shell-topbar {
-  height: var(--topbar-height);
-  padding: 0 var(--space-6);
-  background: var(--bg-canvas);
-  border-bottom: 1px solid var(--border-default);
+   画布内工具条 (不是页头 —— 页头标题条已撤除)
+   ============================================================ */
+
+.canvas-toolbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: 8px var(--space-5);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
   flex-shrink: 0;
 }
 
-.shell-topbar-title {
+/* ============================================================
+   右下角通知入口 (MessageDock)
+   ------------------------------------------------------------
+   ⭐ 2026-10-29: 通知**面板**改走右抽屉, 这里只留 FAB。
+   ============================================================ */
+
+.msgdock {
+  position: fixed;
+  right: var(--space-5);
+  bottom: var(--space-5);
+  z-index: 900;
   display: flex;
-  align-items: baseline;
-  gap: var(--space-3);
-  min-width: 0;
-}
-
-.shell-topbar-title-text {
-  font-family: var(--font-display);
-  font-size: var(--text-lg);
-  font-weight: var(--weight-display);
-  letter-spacing: var(--tracking-display);
-  color: var(--text-primary);
-  /* 长标题宁可省略也不要换行 —— 顶栏是单行基线, 换行会把整个壳撑高 */
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* 上下文状态 (N 条消息 / N 文档 · N 分块): 标题的次级说明 */
-.shell-topbar-meta {
-  display: inline-flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-end;
   gap: var(--space-2);
-  font-size: var(--text-sm);
-  color: var(--text-tertiary);
-  white-space: nowrap;
 }
 
-.shell-topbar-meta-item {
+.msgdock-fab {
   display: inline-flex;
   align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 14px 0 12px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-full);
+  background: var(--bg-glass);
+  backdrop-filter: blur(8px);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+  box-shadow: var(--shadow-diffusion);
+  transition: transform var(--motion-fast) var(--ease-out-expo),
+              border-color var(--motion-fast) ease;
+}
+
+.msgdock-fab:hover {
+  border-color: var(--border-strong);
+}
+
+.msgdock-fab:active {
+  transform: translateY(1px) scale(0.98);
+}
+
+.msgdock-fab-label {
+  line-height: 1;
+}
+
+/* 读屏专用 (视觉隐藏): 把"有几个人在忙"变成可读文本 */
+.msgdock-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* 生成中的呼吸点 (与 StatusDot running 同语义, 尺寸更小) */
+.msgdock-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--brand-text);
+  flex-shrink: 0;
+}
+
+/* ============================================================
+   通知抽屉 (NotificationDrawer)
+   ============================================================ */
+
+.notification-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) ease;
+}
+
+.notification-item:hover {
+  background: var(--bg-hover);
+}
+
+.notification-item-static {
+  cursor: default;
+}
+
+.notification-item-title {
+  font-size: var(--text-sm);
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.notification-item-desc {
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+.notification-detail {
+  margin-top: 4px;
+  padding: 8px 10px;
+  border-left: 2px solid var(--brand);
+  background: var(--bg-hover);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  display: flex;
+  flex-direction: column;
   gap: 4px;
 }
 
-.shell-topbar-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  flex-shrink: 0;
+.notification-detail-key {
+  display: inline-block;
+  min-width: 56px;
+  color: var(--text-tertiary);
 }
 
-.shell-topbar-sep {
-  width: 1px;
-  height: 20px;
-  background: var(--border-default);
-  margin: 0 var(--space-1);
+/* 窄屏: 品牌副标题退场 */
+@media (max-width: 1100px) {
+  .topnav-brand-sub {
+    display: none;
+  }
+}
+
+/* ============================================================
+   ActionBus 审计 · 高风险行动画 (EXTERNAL / DESTRUCTIVE)
+   ------------------------------------------------------------
+   风险色左边条 + 风险弱底: 高风险必须"看得见"(brief 核心诉求),
+   但不做整行实色 —— 实色会压过"结局"列的状态语义。
+   ============================================================ */
+.audit-row-highrisk > td {
+  background: color-mix(in srgb, var(--risk-review) 7%, transparent) !important;
+}
+
+.audit-row-highrisk > td:first-child {
+  box-shadow: inset 3px 0 0 var(--risk-review);
 }

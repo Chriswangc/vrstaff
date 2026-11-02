@@ -50,12 +50,15 @@ router = APIRouter(prefix="/api/documents", tags=["documents"])
 
 
 def _user_to_dict(user: UserContext) -> dict:
-    """构造 permissions 模块需要的 user dict."""
-    return {
-        "id": user.id,
-        "roles": list(user.roles),
-        "team_id": user.team_id,
-    }
+    """构造 permissions 模块需要的 user dict.
+
+    ⭐ 用 permissions.user_dict 的**唯一实现**:
+      "permissions" 键只在真的有权限集时才带上 —— 空集与"没给"是两义,
+      混起来会让直接 new 出来的 UserContext 变成"零权限"(连 public 都看不到)。
+    """
+    from app.permissions.user_dict import user_dict_for_permissions
+
+    return user_dict_for_permissions(user)
 
 
 @router.post("/upload")

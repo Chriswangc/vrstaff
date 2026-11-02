@@ -127,6 +127,19 @@ class Settings(BaseSettings):
     #   想临时关掉直连就得改 5 个 profile 声明, 改完还得记得改回来。
     SUPERVISOR_DIRECT_ROUTE_ENABLED: bool = True
 
+    # ========== 主管↔员工咨询回环 (2026-10-26) ==========
+    # ⭐ supervisor 升级为「主管」persona 后, 可用 consult_<employee_id> 工具
+    #   向虚拟员工发起咨询(委派 → 答复 → 追问/换人/综合作答)。
+    #   每一次"等答复"的咨询 = 一整套员工节点执行(检索+LLM+可能的工具调用),
+    #   所以回环必须有自己的硬预算 —— 与 SUPERVISOR_MAX_HOPS(约束 escalation
+    #   升级路径)是两个**独立**的预算, 互不挤压:
+    #     · SUPERVISOR_MAX_HOPS 管"业务 agent 最多承接几跳"
+    #     · CHIEF_CONSULT_MAX_ROUNDS 管"主管最多向员工发起几次咨询"
+    #   CHIEF_CONSULT_MAX_ROUNDS=0 = 关闭咨询回环(咨询一次后直接进融合,
+    #   员工答复按"本跳产出优先"被选中) —— 这是本功能的回滚开关。
+    CHIEF_CONSULT_ENABLED: bool = True
+    CHIEF_CONSULT_MAX_ROUNDS: int = 2
+
     # ========== DeepSeek API（保留: provider 预设 + 旧配置回落）==========
     # 兼容 OpenAI API，所以用 OpenAI 兼容的配置方式
     DEEPSEEK_API_KEY: str = ""
@@ -297,6 +310,36 @@ class Settings(BaseSettings):
     # llm = 员工作答后用一次 LLM 判定"本任务是否属于本岗位", 不属于则从
     # handoff_targets 里挑一个。判定失败/不确定一律不转交(安全侧)。
     EMPLOYEE_HANDOFF_STRATEGY: str = "off"  # off | llm
+
+    # ========== Super-agent 架构对齐（specs/super-agent-alignment-spec.md）==========
+    # 运行时开关: 存 app_settings KV 表（settings_store.py）, 页面可改, 不必重启。
+    # ⭐ 键名白名单 = SUPER_AGENT_SWITCH_KEYS —— 不在表里的键 PUT 一律拒绝,
+    #   否则"可写任意配置"就是一个隐藏的注入面。
+    # ⭐ 逃生舱纪律: 任一开关关闭时对应机制行为与未上线**逐字一致**。
+    SUPER_AGENT_SWITCH_KEYS: tuple[str, ...] = (
+        "super_agent.watchdog",
+        "super_agent.trigger",
+        "super_agent.speculative",
+        "super_agent.context_budget",
+    )
+    # 默认全关: 新机制默认不改变任何既有行为（与 TASK_SCHEDULER_ENABLED 同款理由）
+    SUPER_AGENT_SWITCH_DEFAULTS: dict[str, bool] = {
+        "super_agent.watchdog": False,
+        "super_agent.trigger": False,
+        "super_agent.speculative": False,
+        "super_agent.context_budget": False,
+    }
+    # 开关读取的 TTL 内存缓存窗口(秒): 改开关不必重启, 最多延迟本窗口生效
+    SETTINGS_CACHE_TTL_SECONDS: float = 5.0
+    # Watchdog 阈值: EXECUTING 停滞判定(最新 task_events 距今秒数)与连续失败上限
+    WATCHDOG_STALL_SECONDS: int = 900
+    WATCHDOG_MAX_FAILURES: int = 3
+    # Trigger LLM 二筛: 每轮心跳最多筛几条(防一次 webhook 洪峰把一轮巡检拖死)
+    TRIGGER_LLM_MAX_PER_ROUND: int = 5
+    # 投机任务超时(小时): 超时由 watchdog 扫描 CANCELLED, 防投机无限堆积
+    SPECULATIVE_TTL_HOURS: int = 24
+    # 上下文长度预算(字符): Inline&Spill 的 Inline 档上限; 开关关闭时无预算
+    CONTEXT_CHAR_BUDGET: int = 6000
 
     # ========== 文本分块（可插拔策略，见 app/chunking/）==========
     # 默认值与重构前 chunker.py 的模块常量逐字一致, 保证换策略是纯重构

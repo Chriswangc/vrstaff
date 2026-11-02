@@ -1,5 +1,5 @@
 {
-  "commit": "26e04e6",
+  "commit": "6379d48",
   "nodes": [
     "__start__",
     "intent_recognition",
@@ -17,6 +17,7 @@
     "handoff",
     "it_support_employee",
     "finance_employee",
+    "front_desk_employee",
     "hr_assistant_employee",
     "ops_employee",
     "researcher_employee",
@@ -62,320 +63,397 @@
     {
       "i": 5,
       "source": "employee_dispatch",
+      "target": "front_desk_employee",
+      "conditional": true,
+      "branch": "front_desk"
+    },
+    {
+      "i": 6,
+      "source": "employee_dispatch",
       "target": "hr_assistant_employee",
       "conditional": true,
       "branch": "hr_assistant"
     },
     {
-      "i": 6,
+      "i": 7,
       "source": "employee_dispatch",
       "target": "it_support_employee",
       "conditional": true,
       "branch": "it_support"
     },
     {
-      "i": 7,
+      "i": 8,
       "source": "employee_dispatch",
       "target": "ops_employee",
       "conditional": true,
       "branch": "ops"
     },
     {
-      "i": 8,
+      "i": 9,
       "source": "employee_dispatch",
       "target": "researcher_employee",
       "conditional": true,
       "branch": "researcher"
     },
     {
-      "i": 9,
+      "i": 10,
       "source": "employee_dispatch",
       "target": "safety_compliance",
       "conditional": true,
       "branch": "safety_compliance"
     },
     {
-      "i": 10,
+      "i": 11,
       "source": "employee_dispatch",
       "target": "sales_employee",
       "conditional": true,
       "branch": "sales"
     },
     {
-      "i": 11,
+      "i": 12,
       "source": "entity_extraction",
       "target": "business_agent",
       "conditional": true,
       "branch": "business_agent"
     },
     {
-      "i": 12,
+      "i": 13,
       "source": "entity_extraction",
       "target": "claim_agent",
       "conditional": true,
       "branch": "claim_agent"
     },
     {
-      "i": 13,
+      "i": 14,
       "source": "entity_extraction",
       "target": "knowledge_agent",
       "conditional": true,
       "branch": "knowledge_agent"
     },
     {
-      "i": 14,
+      "i": 15,
       "source": "entity_extraction",
       "target": "supervisor",
       "conditional": true,
       "branch": "supervisor"
     },
     {
-      "i": 15,
+      "i": 16,
       "source": "entity_extraction",
       "target": "troubleshooting",
       "conditional": true,
       "branch": "troubleshooting"
     },
     {
-      "i": 16,
+      "i": 17,
       "source": "finance_employee",
       "target": "handoff",
       "conditional": true,
       "branch": "handoff"
     },
     {
-      "i": 17,
+      "i": 18,
       "source": "finance_employee",
       "target": "safety_compliance",
       "conditional": true,
       "branch": "safety_compliance"
     },
     {
-      "i": 18,
+      "i": 19,
+      "source": "front_desk_employee",
+      "target": "handoff",
+      "conditional": true,
+      "branch": "handoff"
+    },
+    {
+      "i": 20,
+      "source": "front_desk_employee",
+      "target": "safety_compliance",
+      "conditional": true,
+      "branch": "safety_compliance"
+    },
+    {
+      "i": 21,
       "source": "general_conversation",
       "target": "safety_compliance",
       "conditional": false,
       "branch": "safety_compliance"
     },
     {
-      "i": 19,
+      "i": 22,
       "source": "handoff",
       "target": "finance_employee",
       "conditional": true,
       "branch": "finance"
     },
     {
-      "i": 20,
+      "i": 23,
+      "source": "handoff",
+      "target": "front_desk_employee",
+      "conditional": true,
+      "branch": "front_desk"
+    },
+    {
+      "i": 24,
       "source": "handoff",
       "target": "hr_assistant_employee",
       "conditional": true,
       "branch": "hr_assistant"
     },
     {
-      "i": 21,
+      "i": 25,
       "source": "handoff",
       "target": "it_support_employee",
       "conditional": true,
       "branch": "it_support"
     },
     {
-      "i": 22,
+      "i": 26,
       "source": "handoff",
       "target": "ops_employee",
       "conditional": true,
       "branch": "ops"
     },
     {
-      "i": 23,
+      "i": 27,
       "source": "handoff",
       "target": "researcher_employee",
       "conditional": true,
       "branch": "researcher"
     },
     {
-      "i": 24,
+      "i": 28,
       "source": "handoff",
       "target": "safety_compliance",
       "conditional": true,
       "branch": "safety_compliance"
     },
     {
-      "i": 25,
+      "i": 29,
       "source": "handoff",
       "target": "sales_employee",
       "conditional": true,
       "branch": "sales"
     },
     {
-      "i": 26,
+      "i": 30,
       "source": "hr_assistant_employee",
       "target": "handoff",
       "conditional": true,
       "branch": "handoff"
     },
     {
-      "i": 27,
+      "i": 31,
       "source": "hr_assistant_employee",
       "target": "safety_compliance",
       "conditional": true,
       "branch": "safety_compliance"
     },
     {
-      "i": 28,
+      "i": 32,
       "source": "intent_recognition",
       "target": "answer_fusion",
       "conditional": true,
       "branch": "answer_fusion"
     },
     {
-      "i": 29,
+      "i": 33,
       "source": "intent_recognition",
       "target": "employee_dispatch",
       "conditional": true,
       "branch": "employee_dispatch"
     },
     {
-      "i": 30,
+      "i": 34,
       "source": "intent_recognition",
       "target": "entity_extraction",
       "conditional": true,
       "branch": "entity_extraction"
     },
     {
-      "i": 31,
+      "i": 35,
       "source": "intent_recognition",
       "target": "general_conversation",
       "conditional": true,
       "branch": "general_conversation"
     },
     {
-      "i": 32,
+      "i": 36,
       "source": "it_support_employee",
       "target": "handoff",
       "conditional": true,
       "branch": "handoff"
     },
     {
-      "i": 33,
+      "i": 37,
       "source": "it_support_employee",
       "target": "safety_compliance",
       "conditional": true,
       "branch": "safety_compliance"
     },
     {
-      "i": 34,
+      "i": 38,
       "source": "knowledge_agent",
       "target": "safety_compliance",
       "conditional": false,
       "branch": "safety_compliance"
     },
     {
-      "i": 35,
-      "source": "ops_employee",
-      "target": "handoff",
-      "conditional": true,
-      "branch": "handoff"
-    },
-    {
-      "i": 36,
-      "source": "ops_employee",
-      "target": "safety_compliance",
-      "conditional": true,
-      "branch": "safety_compliance"
-    },
-    {
-      "i": 37,
-      "source": "researcher_employee",
-      "target": "handoff",
-      "conditional": true,
-      "branch": "handoff"
-    },
-    {
-      "i": 38,
-      "source": "researcher_employee",
-      "target": "safety_compliance",
-      "conditional": true,
-      "branch": "safety_compliance"
-    },
-    {
       "i": 39,
-      "source": "safety_compliance",
-      "target": "answer_fusion",
+      "source": "ops_employee",
+      "target": "handoff",
       "conditional": true,
-      "branch": "answer_fusion"
+      "branch": "handoff"
     },
     {
       "i": 40,
-      "source": "safety_compliance",
-      "target": "supervisor",
+      "source": "ops_employee",
+      "target": "safety_compliance",
       "conditional": true,
-      "branch": "supervisor"
+      "branch": "safety_compliance"
     },
     {
       "i": 41,
-      "source": "sales_employee",
+      "source": "researcher_employee",
       "target": "handoff",
       "conditional": true,
       "branch": "handoff"
     },
     {
       "i": 42,
-      "source": "sales_employee",
+      "source": "researcher_employee",
       "target": "safety_compliance",
       "conditional": true,
       "branch": "safety_compliance"
     },
     {
       "i": 43,
+      "source": "safety_compliance",
+      "target": "answer_fusion",
+      "conditional": true,
+      "branch": "answer_fusion"
+    },
+    {
+      "i": 44,
+      "source": "safety_compliance",
+      "target": "supervisor",
+      "conditional": true,
+      "branch": "supervisor"
+    },
+    {
+      "i": 45,
+      "source": "sales_employee",
+      "target": "handoff",
+      "conditional": true,
+      "branch": "handoff"
+    },
+    {
+      "i": 46,
+      "source": "sales_employee",
+      "target": "safety_compliance",
+      "conditional": true,
+      "branch": "safety_compliance"
+    },
+    {
+      "i": 47,
       "source": "supervisor",
       "target": "business_agent",
       "conditional": true,
       "branch": "business_agent"
     },
     {
-      "i": 44,
+      "i": 48,
       "source": "supervisor",
       "target": "claim_agent",
       "conditional": true,
       "branch": "claim_agent"
     },
     {
-      "i": 45,
+      "i": 49,
+      "source": "supervisor",
+      "target": "finance_employee",
+      "conditional": true,
+      "branch": "finance_employee"
+    },
+    {
+      "i": 50,
+      "source": "supervisor",
+      "target": "front_desk_employee",
+      "conditional": true,
+      "branch": "front_desk_employee"
+    },
+    {
+      "i": 51,
       "source": "supervisor",
       "target": "general_conversation",
       "conditional": true,
       "branch": "general_conversation"
     },
     {
-      "i": 46,
+      "i": 52,
+      "source": "supervisor",
+      "target": "hr_assistant_employee",
+      "conditional": true,
+      "branch": "hr_assistant_employee"
+    },
+    {
+      "i": 53,
+      "source": "supervisor",
+      "target": "it_support_employee",
+      "conditional": true,
+      "branch": "it_support_employee"
+    },
+    {
+      "i": 54,
       "source": "supervisor",
       "target": "knowledge_agent",
       "conditional": true,
       "branch": "knowledge_agent"
     },
     {
-      "i": 47,
+      "i": 55,
+      "source": "supervisor",
+      "target": "ops_employee",
+      "conditional": true,
+      "branch": "ops_employee"
+    },
+    {
+      "i": 56,
+      "source": "supervisor",
+      "target": "researcher_employee",
+      "conditional": true,
+      "branch": "researcher_employee"
+    },
+    {
+      "i": 57,
       "source": "supervisor",
       "target": "safety_compliance",
       "conditional": true,
       "branch": "safety_compliance"
     },
     {
-      "i": 48,
+      "i": 58,
+      "source": "supervisor",
+      "target": "sales_employee",
+      "conditional": true,
+      "branch": "sales_employee"
+    },
+    {
+      "i": 59,
       "source": "supervisor",
       "target": "troubleshooting",
       "conditional": true,
       "branch": "troubleshooting"
     },
     {
-      "i": 49,
+      "i": 60,
       "source": "troubleshooting",
       "target": "diagnostic_gate",
       "conditional": false,
       "branch": "diagnostic_gate"
     },
     {
-      "i": 50,
+      "i": 61,
       "source": "answer_fusion",
       "target": "__end__",
       "conditional": false,
@@ -402,6 +480,7 @@
     "employees": {
       "it_support": "it_support_employee",
       "finance": "finance_employee",
+      "front_desk": "front_desk_employee",
       "hr_assistant": "hr_assistant_employee",
       "ops": "ops_employee",
       "researcher": "researcher_employee",
@@ -493,5 +572,5 @@
     "total": 9,
     "duplicate_rows": []
   },
-  "mermaid": "---\nconfig:\n  flowchart:\n    curve: linear\n---\ngraph TD;\n\t__start__([<p>__start__</p>]):::first\n\tintent_recognition(intent_recognition)\n\tentity_extraction(entity_extraction)\n\tsupervisor(supervisor)\n\tknowledge_agent(knowledge_agent)\n\tbusiness_agent(business_agent)\n\ttroubleshooting(troubleshooting)\n\tdiagnostic_gate(diagnostic_gate)\n\tclaim_agent(claim_agent)\n\tgeneral_conversation(general_conversation)\n\tsafety_compliance(safety_compliance)\n\tanswer_fusion(answer_fusion)\n\temployee_dispatch(employee_dispatch)\n\thandoff(handoff)\n\tit_support_employee(it_support_employee)\n\tfinance_employee(finance_employee)\n\thr_assistant_employee(hr_assistant_employee)\n\tops_employee(ops_employee)\n\tresearcher_employee(researcher_employee)\n\tsales_employee(sales_employee)\n\t__end__([<p>__end__</p>]):::last\n\t__start__ --> intent_recognition;\n\tbusiness_agent --> safety_compliance;\n\tclaim_agent --> safety_compliance;\n\tdiagnostic_gate --> safety_compliance;\n\temployee_dispatch -. &nbsp;finance&nbsp; .-> finance_employee;\n\temployee_dispatch -. &nbsp;hr_assistant&nbsp; .-> hr_assistant_employee;\n\temployee_dispatch -. &nbsp;it_support&nbsp; .-> it_support_employee;\n\temployee_dispatch -. &nbsp;ops&nbsp; .-> ops_employee;\n\temployee_dispatch -. &nbsp;researcher&nbsp; .-> researcher_employee;\n\temployee_dispatch -.-> safety_compliance;\n\temployee_dispatch -. &nbsp;sales&nbsp; .-> sales_employee;\n\tentity_extraction -.-> business_agent;\n\tentity_extraction -.-> claim_agent;\n\tentity_extraction -.-> knowledge_agent;\n\tentity_extraction -.-> supervisor;\n\tentity_extraction -.-> troubleshooting;\n\tfinance_employee -.-> handoff;\n\tfinance_employee -.-> safety_compliance;\n\tgeneral_conversation --> safety_compliance;\n\thandoff -. &nbsp;finance&nbsp; .-> finance_employee;\n\thandoff -. &nbsp;hr_assistant&nbsp; .-> hr_assistant_employee;\n\thandoff -. &nbsp;it_support&nbsp; .-> it_support_employee;\n\thandoff -. &nbsp;ops&nbsp; .-> ops_employee;\n\thandoff -. &nbsp;researcher&nbsp; .-> researcher_employee;\n\thandoff -.-> safety_compliance;\n\thandoff -. &nbsp;sales&nbsp; .-> sales_employee;\n\thr_assistant_employee -.-> handoff;\n\thr_assistant_employee -.-> safety_compliance;\n\tintent_recognition -.-> answer_fusion;\n\tintent_recognition -.-> employee_dispatch;\n\tintent_recognition -.-> entity_extraction;\n\tintent_recognition -.-> general_conversation;\n\tit_support_employee -.-> handoff;\n\tit_support_employee -.-> safety_compliance;\n\tknowledge_agent --> safety_compliance;\n\tops_employee -.-> handoff;\n\tops_employee -.-> safety_compliance;\n\tresearcher_employee -.-> handoff;\n\tresearcher_employee -.-> safety_compliance;\n\tsafety_compliance -.-> answer_fusion;\n\tsafety_compliance -.-> supervisor;\n\tsales_employee -.-> handoff;\n\tsales_employee -.-> safety_compliance;\n\tsupervisor -.-> business_agent;\n\tsupervisor -.-> claim_agent;\n\tsupervisor -.-> general_conversation;\n\tsupervisor -.-> knowledge_agent;\n\tsupervisor -.-> safety_compliance;\n\tsupervisor -.-> troubleshooting;\n\ttroubleshooting --> diagnostic_gate;\n\tanswer_fusion --> __end__;\n\tclassDef default fill:#f2f0ff,line-height:1.2\n\tclassDef first fill-opacity:0\n\tclassDef last fill:#bfb6fc\n"
+  "mermaid": "---\nconfig:\n  flowchart:\n    curve: linear\n---\ngraph TD;\n\t__start__([<p>__start__</p>]):::first\n\tintent_recognition(intent_recognition)\n\tentity_extraction(entity_extraction)\n\tsupervisor(supervisor)\n\tknowledge_agent(knowledge_agent)\n\tbusiness_agent(business_agent)\n\ttroubleshooting(troubleshooting)\n\tdiagnostic_gate(diagnostic_gate)\n\tclaim_agent(claim_agent)\n\tgeneral_conversation(general_conversation)\n\tsafety_compliance(safety_compliance)\n\tanswer_fusion(answer_fusion)\n\temployee_dispatch(employee_dispatch)\n\thandoff(handoff)\n\tit_support_employee(it_support_employee)\n\tfinance_employee(finance_employee)\n\tfront_desk_employee(front_desk_employee)\n\thr_assistant_employee(hr_assistant_employee)\n\tops_employee(ops_employee)\n\tresearcher_employee(researcher_employee)\n\tsales_employee(sales_employee)\n\t__end__([<p>__end__</p>]):::last\n\t__start__ --> intent_recognition;\n\tbusiness_agent --> safety_compliance;\n\tclaim_agent --> safety_compliance;\n\tdiagnostic_gate --> safety_compliance;\n\temployee_dispatch -. &nbsp;finance&nbsp; .-> finance_employee;\n\temployee_dispatch -. &nbsp;front_desk&nbsp; .-> front_desk_employee;\n\temployee_dispatch -. &nbsp;hr_assistant&nbsp; .-> hr_assistant_employee;\n\temployee_dispatch -. &nbsp;it_support&nbsp; .-> it_support_employee;\n\temployee_dispatch -. &nbsp;ops&nbsp; .-> ops_employee;\n\temployee_dispatch -. &nbsp;researcher&nbsp; .-> researcher_employee;\n\temployee_dispatch -.-> safety_compliance;\n\temployee_dispatch -. &nbsp;sales&nbsp; .-> sales_employee;\n\tentity_extraction -.-> business_agent;\n\tentity_extraction -.-> claim_agent;\n\tentity_extraction -.-> knowledge_agent;\n\tentity_extraction -.-> supervisor;\n\tentity_extraction -.-> troubleshooting;\n\tfinance_employee -.-> handoff;\n\tfinance_employee -.-> safety_compliance;\n\tfront_desk_employee -.-> handoff;\n\tfront_desk_employee -.-> safety_compliance;\n\tgeneral_conversation --> safety_compliance;\n\thandoff -. &nbsp;finance&nbsp; .-> finance_employee;\n\thandoff -. &nbsp;front_desk&nbsp; .-> front_desk_employee;\n\thandoff -. &nbsp;hr_assistant&nbsp; .-> hr_assistant_employee;\n\thandoff -. &nbsp;it_support&nbsp; .-> it_support_employee;\n\thandoff -. &nbsp;ops&nbsp; .-> ops_employee;\n\thandoff -. &nbsp;researcher&nbsp; .-> researcher_employee;\n\thandoff -.-> safety_compliance;\n\thandoff -. &nbsp;sales&nbsp; .-> sales_employee;\n\thr_assistant_employee -.-> handoff;\n\thr_assistant_employee -.-> safety_compliance;\n\tintent_recognition -.-> answer_fusion;\n\tintent_recognition -.-> employee_dispatch;\n\tintent_recognition -.-> entity_extraction;\n\tintent_recognition -.-> general_conversation;\n\tit_support_employee -.-> handoff;\n\tit_support_employee -.-> safety_compliance;\n\tknowledge_agent --> safety_compliance;\n\tops_employee -.-> handoff;\n\tops_employee -.-> safety_compliance;\n\tresearcher_employee -.-> handoff;\n\tresearcher_employee -.-> safety_compliance;\n\tsafety_compliance -.-> answer_fusion;\n\tsafety_compliance -.-> supervisor;\n\tsales_employee -.-> handoff;\n\tsales_employee -.-> safety_compliance;\n\tsupervisor -.-> business_agent;\n\tsupervisor -.-> claim_agent;\n\tsupervisor -.-> finance_employee;\n\tsupervisor -.-> front_desk_employee;\n\tsupervisor -.-> general_conversation;\n\tsupervisor -.-> hr_assistant_employee;\n\tsupervisor -.-> it_support_employee;\n\tsupervisor -.-> knowledge_agent;\n\tsupervisor -.-> ops_employee;\n\tsupervisor -.-> researcher_employee;\n\tsupervisor -.-> safety_compliance;\n\tsupervisor -.-> sales_employee;\n\tsupervisor -.-> troubleshooting;\n\ttroubleshooting --> diagnostic_gate;\n\tanswer_fusion --> __end__;\n\tclassDef default fill:#f2f0ff,line-height:1.2\n\tclassDef first fill-opacity:0\n\tclassDef last fill:#bfb6fc\n"
 }

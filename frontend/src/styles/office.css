@@ -605,9 +605,27 @@
       不跟那个 transform 较劲(硬刚的话得改 App.tsx 的入场动画, 代价更大)。
    ============================================================ */
 
-/* 藏外壳: 侧栏与顶栏都退场, 内容区因此占满整个窗口 */
-body.office-immersive .shell-sider,
-body.office-immersive .shell-topbar {
+/* 藏外壳: 左栏与顶栏都退场, 内容区因此占满整个窗口
+   ⭐⭐ 2026-10-29 修 (浏览器级回归实测):
+     这条规则原来写的是 `.shell-sider` + `.shell-topbar` ——
+     **两个选择器在品牌重塑后都指错了东西**:
+       · `.shell-sider`  : 旧 LeftNav 的类, LeftNav 已删 (2026-10-29 双模块重塑后为 .module-rail)
+       · `.shell-topbar` : 现在是**页级** TopBar (页面标题条), 不是全局顶栏
+     ⇒ 沉浸态下: 全局 TopNav 仍在、应用左栏仍在, 只有页级标题条被藏 ——
+       "藏起外壳"这件事**根本没发生**, 而用户看到的画面是"占满的页面 + 两根没退场的栏"。
+     ⇒ 选择器必须跟着组件的**当前**类名走:
+       全局顶栏 = .topnav-shell (TopNav 的外层 Header)
+       应用左栏 = .module-rail  (ModuleRail 的 Sider)
+   ⚠️ 2026-10-29 双模块 IA 重塑: StationRail 与页级 TopBar 都已退场,
+     工位组并进了左栏的「工位」分组 ⇒ 左栏类名变成 .module-rail。
+     `.shell-topbar` 一并撤掉 (那个组件不存在了, 留着就是又一条死规则)。
+   ⚠️ 为什么"类名对不上"的错误能活这么久:
+     它**不报错** —— CSS 匹配不到就是匹配不到, 页面照常渲染,
+     只是少藏了两根栏。没有浏览器级断言守着, 没人会发现。
+     ⇒ 沉浸态的守卫必须是"浏览器里真的没了", 不是"body 上有那个类"。
+*/
+body.office-immersive .module-rail,
+body.office-immersive .topnav-shell {
   display: none;
 }
 
@@ -699,4 +717,55 @@ body.office-immersive .shell-topbar {
   .office-room-wall {
     aspect-ratio: 40 / 12;
   }
+}
+
+/* ============================================================
+   主管位 (2026-10-26, 主管编排升级)
+   ============================================================
+   ⭐ 主管不是 EmployeeSpec(他是编排者, 不是岗位), 不在 /api/office
+   的员工列表里 —— 他是房间里的**一块固定实体**:
+     · class 用 `.office-chief`, **不带** `.office-desk` ——
+       "有几个工位"的断言数的是 .office-desk, 主管位不参与那个编制
+       (9 工位 = 员工座位, 主管位是编排者的位置, 两者别混);
+     · 主管的"在岗"是结构性的(图永远编着他), 所以**没有四态**,
+       也没有任何循环动画 —— 静态铭牌就是他的全部态势。
+   ============================================================ */
+.office-chief {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: fit-content;
+  margin: var(--space-3) auto 0;
+  padding: var(--space-2) var(--space-4);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.office-chief:hover {
+  border-color: var(--brand-text);
+}
+
+.office-chief-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.office-chief-name {
+  font-family: var(--font-display);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.3;
+}
+
+.office-chief-caption {
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  line-height: 1.4;
 }

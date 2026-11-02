@@ -23,6 +23,7 @@
 
 import { test, expect, type Page } from '@playwright/test'
 import { AUTH_STATE_PATH } from './authState'
+import { gotoView } from './nav'
 
 /** 财务岗位必须说财务的话。 */
 const FINANCE_KEYWORDS = ['报销', '发票', '结算', '预算', '财务']
@@ -34,21 +35,34 @@ test.use({ storageState: AUTH_STATE_PATH })
 
 /** 取某个员工工作台空态的可见文本。 */
 async function workspaceText(page: Page, employeeId: string): Promise<string> {
+  // ⭐ 2026-10-29 双模块 IA: 名册卡阵在「虚拟员工」模块的「全部员工」画布上,
+  //   **不是首屏**(首屏是知识库对话)。所以要先切过去, 否则点不到员工卡。
+  await gotoView(page, 'employees')
   await page.getByTestId(`employee-card-${employeeId}`).click()
   // 空态欢迎语: 等它出现(不要用固定 sleep —— 那既慢又脆)
   await expect(page.getByTestId('chat-empty-welcome')).toBeVisible({ timeout: 20_000 })
-  return (await page.locator('body').innerText()) || ''
+  // ⭐⭐ 8-W: 这里是**提取**整页文本(用于关键词比对), 不是拿它判"某句话在不在" ——
+  //   判"在不在"的地方必须用会重试的 toContainText (见本文件其余断言)。
+  return (await page.locator('body').innerText()) || '' // e2e-allow: 提取整页文本做关键词比对
 }
 
 test.describe('员工身份（浏览器级）', () => {
-  test('名册首屏渲染出全部员工卡片', async ({ page }) => {
+  test('名册画布渲染出全部员工卡片', async ({ page }) => {
     await page.goto('/')
-    // ⭐ 首屏必须是**名册**: 曾有版本首屏是对话, 于是"员工是一等对象"
-    //   在界面上根本看不到(见 App.tsx 的 useState<View>('employees'))
+    // ⭐ 名册现在是「虚拟员工 → 工位组 → 全部员工」的**画布**, 不是首屏。
+    //   (曾有版本首屏是对话, 于是"员工是一等对象"在界面上根本看不到。)
+    await gotoView(page, 'employees')
     await expect(page.getByTestId('employee-card-finance')).toBeVisible()
     for (const id of ['it_support', 'hr_assistant', 'sales', 'ops']) {
       await expect(page.getByTestId(`employee-card-${id}`)).toBeVisible()
     }
+  })
+
+  test('⭐ 首屏是**知识库对话**, 不是名册 (两个模块的默认画布各归各位)', async ({ page }) => {
+    await page.goto('/')
+    await expect(page.getByPlaceholder('输入您的问题...')).toBeVisible({ timeout: 20_000 })
+    // 名册不在首屏 —— 它在另一个模块的画布上
+    await expect(page.getByTestId('employee-card-finance')).toHaveCount(0)
   })
 
   test('⭐ 财务专员工作台的空态说财务的话（2026-10-03 事故回归）', async ({ page }) => {
@@ -72,24 +86,34 @@ test.describe('员工身份（浏览器级）', () => {
     // 3) 推荐词必须来自 duties, 而不是领域推荐词。
     //    duties 为空时**留空数组**（§D: 在员工对话框里摆别家领域的推荐词,
     //    比什么都不摆更糟）。所以这里只断言"没有 IT 域推荐词"。
-    const suggestions = page.getByTestId('chat-empty-suggestions')
-    if (await suggestions.count()) {
-      const sText = (await suggestions.innerText()) || ''
-      for (const marker of IT_DOMAIN_MARKERS) {
-        expect(sText, `推荐词混入 IT 域文案 "${marker}"（§D 事故同形）`).not.toContain(marker)
-      }
-    }
-
+    //
+    // ⭐⭐⭐ 8-V 修正: 原写法是 `if (await suggestions.count()) { …否定断言… }`
+    //   —— 那是**空跑**: count 是**读一次**的, 推荐词**还没渲染**时它是 0
+    //   ⇒ 整块被跳过 ⇒ 那条否定断言**从未执行**。
+    //   ⇒ 修法: ① 先等**空态本身**渲染出来(下面 welcome 那句)——
+    //        此刻推荐词要么在、要么确实没有, DOM 已定;
+    //      ② 否定断言**不再放在条件里** —— 用 allInnerTexts() 一次性取全部
+    //        (元素不存在时返回 [] ⇒ 校验空串 ⇒ 恒真, 而那正是
+    //         "确实没有推荐词"的正确结果) ⇒ 断言永远**执行**, 不再被跳过。
     const welcome = page.getByTestId('chat-empty-welcome')
     await expect(welcome).toContainText('财务')
+
+    const suggestionText = (await page.getByTestId('chat-empty-suggestions').allInnerTexts()).join(
+      ' ',
+    )
+    for (const marker of IT_DOMAIN_MARKERS) {
+      expect(
+        suggestionText,
+        `推荐词混入 IT 域文案 "${marker}"（§D 事故同形）`,
+      ).not.toContain(marker)
+    }
   })
 
   test('⭐ 不同员工的工作台空态互不相同', async ({ page }) => {
     await page.goto('/')
     const finance = await workspaceText(page, 'finance')
 
-    // 回到名册, 换一个员工
-    await page.getByTestId('nav-employees').click()
+    // 换一个员工 (workspaceText 自己会切回名册画布)
     const hr = await workspaceText(page, 'hr_assistant')
 
     // 两个岗位的空态若一字不差, 说明身份压根没跟着员工切换
@@ -99,6 +123,7 @@ test.describe('员工身份（浏览器级）', () => {
 
   test('工作台受理条在对话后显示该员工而不是通用人设', async ({ page }) => {
     await page.goto('/')
+    await gotoView(page, 'employees')
     await page.getByTestId('employee-card-finance').click()
 
     // ⚠️ 受理条是**条件渲染**的 (EmployeeActivityBar.tsx:32): 没有员工、
@@ -138,8 +163,10 @@ test.describe('登录（浏览器级）', () => {
     await page.getByPlaceholder('密码').fill(password!)
     await page.getByRole('button', LOGIN_BUTTON).click()
 
-    // 登录后首屏 = 名册
-    await expect(page.getByTestId('employee-card-finance')).toBeVisible({ timeout: 20_000 })
+    // 登录后首屏 = 知识库对话 (2026-10-29 双模块 IA: 知识库是默认模块)
+    await expect(page.getByPlaceholder('输入您的问题...')).toBeVisible({ timeout: 20_000 })
+    // 应用外壳真的挂上了 (不是还停在登录页)
+    await expect(page.getByTestId('module-rail')).toBeVisible()
   })
 
   test('错误凭据停在登录页并给出提示', async ({ page }) => {
@@ -148,8 +175,11 @@ test.describe('登录（浏览器级）', () => {
     await page.getByPlaceholder('密码').fill('definitely-wrong-password')
     await page.getByRole('button', LOGIN_BUTTON).click()
 
-    // 登录失败不该"看起来成功" —— 名册不该出现
-    await expect(page.getByTestId('employee-card-finance')).toHaveCount(0)
+    // ⭐ 登录失败不该"看起来成功" —— **应用外壳**不该出现。
+    //   ⚠️ 这里不能断言"名册卡片不存在": 新 IA 的首屏是知识库对话,
+    //   名册在另一个模块的画布上, 它本来就该是 0 —— 那条断言会**恒真**,
+    //   变成一条什么都不守的假绿。真正能区分成败的是"外壳有没有挂上"。
+    await expect(page.getByTestId('module-rail')).toHaveCount(0)
     await expect(page.getByPlaceholder('密码')).toBeVisible()
   })
 })

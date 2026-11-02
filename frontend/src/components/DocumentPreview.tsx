@@ -35,10 +35,17 @@ type LoadState =
 export default function DocumentPreview({
   doc,
   onClose,
+  inline,
 }: {
   /** null 表示不展示 */
   doc: ImportedDocument | null
-  onClose: () => void
+  onClose?: () => void
+  /**
+   * ⭐ 内联模式 (2026-10-29 双模块 IA 重塑): 不套 Modal, 直接把内容铺出来。
+   *   文档预览现在住在**右侧抽屉**里 —— 再套一层 Modal 会变成"抽屉里弹窗",
+   *   视觉上多一层框, 而且 ESC/遮罩会互相抢。
+   */
+  inline?: boolean
 }) {
   const [state, setState] = useState<LoadState>({ kind: 'loading' })
 
@@ -92,6 +99,65 @@ export default function DocumentPreview({
 
   if (!doc) return null
 
+  // ⭐ 内联模式与弹窗模式**共用同一份内容体**（2026-10-29 批次 8-E 去重）。
+  //   此前两处各写一份 ⇒ 同一份渲染逻辑有**两个真相源**（改一处漏一处），
+  //   而且"截断错误消息 / markdown 不再渲染成标题 / text 不再用 <pre>"这类变异
+  //   只能命中其中一份 ⇒ **另一半实际上没被守住**（变异清单还因此判"锚点命中
+  //   2 次"而整条跳过 ⇒ 那 5 条守卫一度既没生效、也没报警）。
+  //   去重后：一条变异命中唯一一份 ⇒ 内联与弹窗**两种模式同时被守**。
+  const body = (
+    <>
+      {state.kind === 'loading' && (
+        <div style={styles.center}>
+          <Spin />
+          <div style={styles.loadingText}>正在加载预览...</div>
+        </div>
+      )}
+
+      {state.kind === 'error' && (
+        <div style={styles.errorBox}>
+          <Text type="danger">{state.message}</Text>
+        </div>
+      )}
+
+      {state.kind === 'ready' && doc.type === 'pdf' && state.blobUrl && (
+        <iframe title={doc.name} src={state.blobUrl} style={styles.frame} />
+      )}
+
+      {state.kind === 'ready' && doc.type === 'docx' && state.blobUrl && (
+        // ⚠️ sandbox 不给 allow-scripts: 转换器已做 HTML 转义,
+        //   这层是对"万一转义有漏"的兜底, 不是替代
+        <iframe title={doc.name} src={state.blobUrl} sandbox="" style={styles.frame} />
+      )}
+
+      {state.kind === 'ready' && doc.type === 'markdown' && state.text && (
+        <div style={styles.scrollArea}>
+          <XMarkdown>{state.text}</XMarkdown>
+        </div>
+      )}
+
+      {state.kind === 'ready' && doc.type === 'text' && state.text != null && (
+        <pre style={styles.pre}>{state.text}</pre>
+      )}
+
+      {state.kind === 'ready' &&
+        !['pdf', 'docx', 'markdown', 'text'].includes(doc.type) && (
+          <div style={styles.errorBox}>
+            <Text type="secondary">该文件类型暂不支持预览，请下载后查看。</Text>
+          </div>
+        )}
+    </>
+  )
+
+  // ⭐ 内联模式: 只铺内容, 不套 Modal。
+  if (inline) {
+    return (
+      <div style={styles.body} data-testid="document-preview-inline">
+        {body}
+      </div>
+    )
+  }
+
   return (
     <Modal
       open={!!doc}
@@ -109,47 +175,7 @@ export default function DocumentPreview({
       }
       styles={{ body: { paddingTop: 12 } }}
     >
-      <div style={styles.body}>
-        {state.kind === 'loading' && (
-          <div style={styles.center}>
-            <Spin />
-            <div style={styles.loadingText}>正在加载预览...</div>
-          </div>
-        )}
-
-        {state.kind === 'error' && (
-          <div style={styles.errorBox}>
-            <Text type="danger">{state.message}</Text>
-          </div>
-        )}
-
-        {state.kind === 'ready' && doc.type === 'pdf' && state.blobUrl && (
-          <iframe title={doc.name} src={state.blobUrl} style={styles.frame} />
-        )}
-
-        {state.kind === 'ready' && doc.type === 'docx' && state.blobUrl && (
-          // ⚠️ sandbox 不给 allow-scripts: 转换器已做 HTML 转义,
-          //   这层是对"万一转义有漏"的兜底, 不是替代
-          <iframe title={doc.name} src={state.blobUrl} sandbox="" style={styles.frame} />
-        )}
-
-        {state.kind === 'ready' && doc.type === 'markdown' && state.text && (
-          <div style={styles.scrollArea}>
-            <XMarkdown>{state.text}</XMarkdown>
-          </div>
-        )}
-
-        {state.kind === 'ready' && doc.type === 'text' && state.text != null && (
-          <pre style={styles.pre}>{state.text}</pre>
-        )}
-
-        {state.kind === 'ready' &&
-          !['pdf', 'docx', 'markdown', 'text'].includes(doc.type) && (
-            <div style={styles.errorBox}>
-              <Text type="secondary">该文件类型暂不支持预览，请下载后查看。</Text>
-            </div>
-          )}
-      </div>
+      <div style={styles.body}>{body}</div>
     </Modal>
   )
 }

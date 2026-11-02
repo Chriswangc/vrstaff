@@ -140,6 +140,13 @@ test-e2e-full-slow: ## 全真链路档·慢子集(真实摄取, 每条约 10 分
 test-browser-e2e: ## 浏览器级回归(Playwright: 真实浏览器 + 隔离后端 + 假 LLM)
 	@cd $(FRONTEND_DIR) && npx playwright test
 
+.PHONY: test-browser-e2e-safe
+test-browser-e2e-safe: ## 浏览器级回归**分 3 片**跑(Windows 内存吃紧时用; 每片独立前后端端口)
+	@cd $(FRONTEND_DIR) && \
+	 E2E_BACKEND_PORT=19001 E2E_FRONTEND_PORT=13101 npx playwright test --shard=1/3 && \
+	 E2E_BACKEND_PORT=19002 E2E_FRONTEND_PORT=13102 npx playwright test --shard=2/3 && \
+	 E2E_BACKEND_PORT=19003 E2E_FRONTEND_PORT=13103 npx playwright test --shard=3/3
+
 .PHONY: test-browser-e2e-headed
 test-browser-e2e-headed: ## 同上但可见浏览器(排障用)
 	@cd $(FRONTEND_DIR) && npx playwright test --headed

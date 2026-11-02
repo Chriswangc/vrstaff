@@ -22,6 +22,8 @@
 
 import { test, expect, type Page } from '@playwright/test'
 import { AUTH_STATE_PATH } from './authState'
+import { gotoView } from './nav'
+import { apiDocuments } from './api'
 
 test.use({ storageState: AUTH_STATE_PATH })
 
@@ -40,14 +42,23 @@ const NAME_STATUS = `${PROBE_PREFIX}b.md`
 
 /**
  * ⭐ 导入要用嵌入模型, 因此与对话用例共用同一个开关。
- * 读不动权重时文档会永远停在"导入中"——那正是本项目踩过的下游停摆故障,
- * 在这里复现它没有意义(真要复现有 backend/tests_e2e 的专门用例),
- * 所以显式 skip, 把环境问题与产品缺陷分开。
+ * ⚠️⚠️ 但**不是**同一个开关 (2026-10-29 浏览器级回归修正):
+ *   旧写法用 `E2E_RETRIEVAL_AVAILABLE`(向量召回能不能用) 来决定文档用例跑不跑,
+ *   理由是"读不动权重时文档会永远停在导入中"。
+ *   ⭐ 浏览器级实测: 那只**部分**成立 ——
+ *     · 模型没挂载时(本机常态: 内存门槛拦下挂载), 嵌入模型目录不存在 →
+ *       流水线**快速失败** → status=error, 一样到得了终态;
+ *     · 只有"模型已挂载但权重读不动"才会真的卡在导入中。
+ *   ⇒ 于是旧写法白扔了三���覆盖, 尤其包括**收尾**那条 ——
+ *     它是唯一负责删掉探针文档的用例, 一 skip, 探针文档就永远留在
+ *     **共享的** Milvus/Neo4j 里(隔离目录删不到)。
+ *   ⇒ 改用 globalSetup 的 `E2E_IMPORT_REACHES_TERMINAL`(精确判据:
+ *     导入能不能到终态), 见 globalSetup.ts 里的推导。
  */
-const RETRIEVAL_OK = process.env.E2E_RETRIEVAL_AVAILABLE === '1'
+const IMPORT_REACHES_TERMINAL = process.env.E2E_IMPORT_REACHES_TERMINAL === '1'
 const SKIP_REASON =
-  '导入流水线需要嵌入模型, 本机读不出 bge-m3 权重文件时会永远停在"导入中"。' +
-  ' 属环境问题, 非产品缺陷。'
+  '模型已挂载但权重读不动 → 导入会永远停在"导入中", 达不到终态。' +
+  ' 属环境问题, 非产品缺陷(只有这一种环境才需要 skip)。'
 /** 一段足够被切块的正文, 避免"空文档导入成功但检索不到"的歧义。 */
 const PROBE_BODY = [
   '# E2E 上传探针',
@@ -65,7 +76,7 @@ const PROBE_BODY = [
 /** 进知识库视图。 */
 async function openDocs(page: Page): Promise<void> {
   await page.goto('/')
-  await page.getByTestId('nav-docs').click()
+  await gotoView(page, 'docs')
   await expect(page.locator('.ant-upload-drag')).toBeVisible({ timeout: 20_000 })
 }
 
@@ -88,29 +99,58 @@ test.describe('知识库（浏览器级）', () => {
   })
 
   test('上传一个 markdown 后它出现在列表里', async ({ page }) => {
-    test.skip(!RETRIEVAL_OK, SKIP_REASON)
+    test.skip(!IMPORT_REACHES_TERMINAL, SKIP_REASON)
     await openDocs(page)
     await uploadProbe(page, NAME_UPLOAD, PROBE_BODY)
     await expect(page.getByText(NAME_UPLOAD).first()).toBeVisible({ timeout: 60_000 })
   })
 
-  test('上传的文档最终落到"完成"(而不是永远导入中)', async ({ page }) => {
-    test.skip(!RETRIEVAL_OK, SKIP_REASON)
+  test('⭐ 上传的文档最终落到终态, 且界面与后端说的**是同一件事**', async ({ page, request }) => {
+    test.skip(!IMPORT_REACHES_TERMINAL, SKIP_REASON)
     await openDocs(page)
     await uploadProbe(page, NAME_STATUS, PROBE_BODY)
 
     // 行先到, 再等状态推进 —— 反过来会等不到(行还没建)
     const row = page.getByRole('row').filter({ hasText: NAME_STATUS }).first()
     await expect(row).toBeVisible({ timeout: 60_000 })
-    // ⚠️ 终态文案照抄 DocumentManager.renderStatus 的 map: ok→"完成"(不是"已完成")。
-    //   凭直觉写"已完成"会等满超时, 而那**不是**产品坏了 —— 实测导入 2 秒就完成了,
-    //   断言只是在对一个不存在的字符串死等。
-    await expect(row).toContainText(/完成|部分成功|失败/, { timeout: 120_000 })
+
+    // ⭐⭐ 终态判据不写死某句文案, 而是**与后端对齐**:
+    //   总表的「状态」列按 renderStatus 的映射显示 ——
+    //     ok → "完成" / partial → "部分成功" / error → **error_msg 原文**
+    //   ⚠️ error 这一档显示的是**错误信息**而不是"失败"两个字,
+    //     所以断言 /完成|部分成功|失败/ 是在赌错误信息里恰好有"失败"二字
+    //     (实测那句 RuntimeError 里确实有 —— 但那是运气, 不是契约)。
+    //   ⇒ 改成: 取后端真值, 按状态推出期望文案, 再与界面比。
+    //
+    // ⚠️⚠️ 必须**轮询等终态**, 不能读到第一次就断言:
+    //   行一出现就是 status=processing (导入在后台跑), 那一刻读 API 拿到的
+    //   当然是 "processing" ⇒ 断言"不是 processing"必然红。
+    //   ⚠️ 这也是为什么这条断言必须对着**后端**读 —— 页面上那会儿还写着"导入中"。
+    let server = (await apiDocuments(request)).find((d) => d.name === NAME_STATUS)
+    expect(server, '后端列表里没有这份文档').toBeTruthy()
+    for (let i = 0; i < 30 && server!.status === 'processing'; i++) {
+      await new Promise((r) => setTimeout(r, 2000))
+      server = (await apiDocuments(request)).find((d) => d.name === NAME_STATUS)
+    }
+    expect(
+      server!.status,
+      '导入卡在 processing —— 永远导不完(下游停摆)',
+    ).not.toBe('processing')
+
+    if (server!.status === 'ok') {
+      await expect(row).toContainText('完成', { timeout: 120_000 })
+    } else if (server!.status === 'partial') {
+      await expect(row).toContainText('部分成功', { timeout: 120_000 })
+    } else {
+      const reason = (server!.error_msg ?? '').trim()
+      expect(reason, '后端说失败了却没给原因').not.toBe('')
+      await expect(row).toContainText(reason.slice(0, 24), { timeout: 120_000 })
+    }
     await expect(row).not.toContainText(/导入中|排队中/, { timeout: 30_000 })
   })
 
   test('收尾: 删掉全部探针文档, 并确认列表里不再有 e2e-probe-', async ({ page }) => {
-    test.skip(!RETRIEVAL_OK, SKIP_REASON)
+    test.skip(!IMPORT_REACHES_TERMINAL, SKIP_REASON)
     await openDocs(page)
 
     // ⚠️⚠️ 不要用 `rows.first()` 去等"这一行消失": `.first()` 是**活定位器**,

@@ -42,7 +42,8 @@ def main() -> int:
     from app.api import dashboard as d
 
     stats = timed("Neo4j 图谱统计", lambda: d._neo4j_stats().get("node_count"))
-    cats = timed("Milvus FAQ 分类统计", lambda: len(d._faq_categories()))
+    # ⚠️ 2026-10-31 批次 8-T: _faq_categories 现在返回 (列表, 是否取到)。
+    cats = timed("Milvus FAQ 分类统计", lambda: len(d._faq_categories()[0]))
     timed("关键词聚合(jieba)", lambda: len(d.aggregate_hot_keywords(["报销流程怎么走"] * 20)))
     timed("高频问题聚合", lambda: len(d.aggregate_hot_questions(["报销流程怎么走"] * 20)))
     timed("趋势补洞", lambda: len(d.fill_trend_gaps({"2026-10-01": 3})))

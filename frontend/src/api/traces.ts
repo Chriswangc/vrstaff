@@ -15,7 +15,25 @@ import { request } from './client'
 
 /** 近 30 天聚合 + 成本估算 */
 export interface TracesSummary {
+  /**
+   * ⭐⭐ 降级标志 (2026-10-31 批次 8-T)。
+   *
+   * 后端聚合 trace 账本失败时会返回**全 0** —— 而「0 次运行 / 0 次 LLM 调用」
+   * 与「账本读不出来」在数据上完全一样 ⇒ 配了单价还会显示「¥0.00」。
+   * ⇒ 一次 SQLite 故障被读成「我们没花钱」—— 而这个面板的**全部用途**就是控成本。
+   * ⇒ true = 这批数字**算不出来**, 界面必须显示「取不到」。
+   */
+  degraded?: boolean
   runs: number
+  /**
+   * ⭐ 实际覆盖的窗口天数 (2026-10-30 批次 8-L)。
+   *
+   * ⭐ 为什么必须有: trace 保留期默认 7 天, 而请求的是"近 30 天" ——
+   *   30 天窗口里后 23 天**恒为空**。界面写「近 30 天」是不实的。
+   *   ⇒ 后端按保留期收敛窗口并把这个值下发, 界面据此渲染,
+   *     **不许写死"7 天"或"30 天"** —— 那都是第二份真相源。
+   */
+  window_days: number
   avg_node_ms: number
   avg_llm_ms: number
   tokens_in: number
@@ -72,6 +90,16 @@ export interface LlmCostRow {
 }
 
 export interface LlmCostBreakdown {
+  /**
+   * ⭐⭐ 降级标志 (2026-10-31 批次 8-T): 账本读不出来时 rows/totals 全是 0,
+   *   而「0 次调用」与「读不出来」同形 ⇒ 界面必须显示「取不到」。
+   */
+  degraded?: boolean
+  /**
+   * ⭐ 实际覆盖的窗口天数 (2026-10-30 批次 8-L)。
+   *
+   * 同 TracesSummary.window_days: 按 trace 保留期收敛, 不许写死。
+   */
   days: number
   rows: LlmCostRow[]
   totals: {

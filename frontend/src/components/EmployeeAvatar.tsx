@@ -99,7 +99,7 @@ function EmployeeAvatarImpl({
           strokeLinejoin="round"
           role="img"
           aria-label={title ?? employeeId}
-          style={{ display: 'block' }}
+          className="avatar-row avatar-row--d-block"
         >
           {EMPLOYEE_AVATARS[employeeId]}
         </svg>
@@ -114,12 +114,6 @@ function EmployeeAvatarImpl({
         <span
           aria-hidden="true"
           className="avatar-pulse"
-          style={{
-            position: 'absolute',
-            inset: -3,
-            borderRadius: '28%',
-            border: `1.5px solid var(--success)`,
-          }}
         />
       )}
 
@@ -180,7 +174,7 @@ function Identicon({ employeeId, size, title }: { employeeId: string; size: numb
       viewBox={`0 0 ${VB} ${VB}`}
       role="img"
       aria-label={title ?? employeeId}
-      style={{ display: 'block' }}
+      className="avatar-row avatar-row--d-block"
     >
       {/* 底板: 与 assets/employees/index.tsx 的 TILE 逐项一致 */}
       <rect
