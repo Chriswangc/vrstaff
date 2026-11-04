@@ -524,8 +524,7 @@ class TestEndToEnd:
             改 sup 就重建图, 不依赖任何一层"记得失效"。
             """
             importlib.reload(sup)
-            router._graph = None
-            router._checkpointer = None
+            router.reset_graph_cache()  # ⚠️ 公共 API, 不戳内部变量 (S1 起缓存已拆双份)
             sup.IntentRecognitionAgent = _NoopIntent
             return sup.build_supervisor_graph()
 

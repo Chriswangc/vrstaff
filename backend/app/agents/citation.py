@@ -41,6 +41,12 @@ _CITATION_RE = re.compile(r"\[(\d+)\]")
 #: 上下文里编号段落的行首形态: `[3] (kb://docs/x) 内容`
 _CONTEXT_CITATION_RE = re.compile(r"^\s*\[(\d+)\]", re.MULTILINE)
 
+#: 引用率"偏低"的观测口径 (SPEC orchestration-review-fix-spec S4 · B6):
+#: 可用证据只被引用了一半以下时, 提示里标注"引用率偏低"。它是**观测口径**
+#: 不是产品开关(校验器只观测不阻断), 所以留在模块常量, 不进 config ——
+#: 全塞 config 会把可调面撑成第二真相源(见 config.py UNRESOLVED_TRANSFER_THRESHOLD)。
+_LOW_CITATION_RATIO = 0.5
+
 #: 同上, 但连**来源标签**一起抓: `[3] (向量检索) 内容`
 #:
 #: ⚠️ 来源标签的格式由 app/retrieval/graph_rag.py::_build_context_text 决定
@@ -162,7 +168,7 @@ def summarize(report: dict) -> str:
             f"引用校验: 引用了不存在的编号 {report['unknown']} "
             f"(可用 {report['available']})"
         )
-    if report.get("cited_ratio", 0) < 0.5:
+    if report.get("cited_ratio", 0) < _LOW_CITATION_RATIO:
         return (
             f"引用校验: 引用率偏低 {report['cited_ratio']:.0%} "
             f"(可用 {len(report['available'])} 条, 引用 {len(report['cited'])} 条)"

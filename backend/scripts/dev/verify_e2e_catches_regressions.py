@@ -1688,6 +1688,108 @@ def main() -> int:
             ["tests/graph/test_escalation_guard.py"],
         ),
         (
+            "router 图缓存分叉回潮（同步/异步重新共享一个缓存）",
+            # ⭐ S1 修复的 P0 (SPEC orchestration-review-fix-spec §2.1 A1):
+            #   同步路径先调用 → 异步路径拿到未挂 checkpointer 的裸图 →
+            #   多轮记忆静默失效。变异把异步图缓存整体改回同步那份。
+            BACKEND_ROOT / "app" / "graph" / "router.py",
+            r"(    global )_graph_async\r?\n    if _graph_async is None:\r?\n"
+            r"        cp = await get_checkpointer\(\)\r?\n"
+            r"        _graph_async = build_supervisor_graph\(checkpointer=cp\)\r?\n"
+            r"    return _graph_async",
+            # ⚠️ 替换串必须用**非 raw** 字符串: raw 里的 \n 是字面反斜杠+n,
+            #   写进文件就是语法错误(_mutate 不做正则替换, 是字面拼接)。
+            "\\1_graph_sync\n    if _graph_sync is None:\n"
+            "        cp = await get_checkpointer()\n"
+            "        _graph_sync = build_supervisor_graph(checkpointer=cp)\n"
+            "    return _graph_sync",
+            ["tests/graph/test_router_cache_separation.py"],
+        ),
+        (
+            "ActionBus 审批建单异常穿透 invoke（永不抛契约被打破）",
+            # ⭐ S2 修复的 C1 (SPEC orchestration-review-fix-spec §2.3):
+            #   create_approval 曾在 try 外, 失败异常从 _record 穿透 invoke。
+            #   变异让 except 分支改为 raise, 契约守卫必须变红。
+            BACKEND_ROOT / "app" / "actions" / "bus.py",
+            r"^(\s+)except Exception as exc:  # noqa: BLE001 - 契约优先: 失败以 outcome 表达$",
+            # ⚠️ 替换串必须用**非 raw** 字符串: raw 的 \n 若落在行尾注释里,
+            #   后续插入的 raise 会被注释吞掉 → 变异成空操作 → 假绿。
+            "\\1except Exception as exc:  # 变异: 异常穿透 invoke 契约\n\\1    raise",
+            ["tests/actions/test_executing_recovery.py"],
+        ),
+        (
+            "EXECUTING 停滞动作行清扫被摘掉（崩溃遗留永久悬挂）",
+            # ⭐ S2 修复的 C2: claim 后进程崩溃 → 动作行永久卡 EXECUTING,
+            #   sweep_stuck_executing_actions 是唯一恢复路径。变异让它变空转。
+            BACKEND_ROOT / "app" / "tasks" / "runner.py",
+            r"^(\s+)stuck_actions = sweep_stuck_executing_actions\(\)$",
+            r"\1stuck_actions = []  # 变异: 摘掉 EXECUTING 停滞动作行清扫",
+            ["tests/actions/test_executing_recovery.py"],
+        ),
+        (
+            "business 高风险早退不回传检索结果（citations 侧车恒空）",
+            # ⭐ S3 修复的 B1: safety 的 context_text / citations 侧车都从
+            #   retrieval_results 取, 漏回传 = 该路径溯源与回环判据全盲。
+            BACKEND_ROOT / "app" / "agents" / "business.py",
+            # ⚠️ 无分组: 上一版写了 `^(...\})$`, 想转义的字面 `)` 被当成分组
+            #   闭括号, pattern 实际匹配"行尾是 }"而文件是 }) ⇒ 恒 0 命中。
+            r"^                \"retrieval_results\": retrieval,\n            \}\)\r?$",
+            r"            })  # 变异: 摘掉高风险回传",
+            ["tests/agents/test_highrisk_retrieval_return.py"],
+        ),
+        (
+            "诊断恢复轮 resume_node 白名单被摘掉（无兜底 KeyError 回潮）",
+            # ⭐ S3 修复的 A2: pending 里的 resume_node 是挂起时刻的 checkpoint
+            #   数据, 未注册节点名直接下标注册表 = 恢复轮崩溃且无兜底。
+            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
+            r"^        if target_node not in _AGENT_BY_NODE:$",
+            r"        if False and target_node not in _AGENT_BY_NODE:  # 变异: 摘掉白名单",
+            ["tests/graph/test_resume_node_whitelist.py"],
+        ),
+        (
+            "safety 未解决阈值回到硬编码字面量（config 可调面旁路）",
+            # ⭐ S4 修复的 B6: "连续 N 轮未解决"必须读 config 唯一可调面,
+            #   裸字面量回潮 = 调阈值不生效的幽灵 bug。
+            BACKEND_ROOT / "app" / "agents" / "safety.py",
+            r"^        if unresolved_count >= settings\.UNRESOLVED_TRANSFER_THRESHOLD:$",
+            r"        if unresolved_count >= 3:  # 变异: 还原裸字面量",
+            ["tests/test_judgment_thresholds.py"],
+        ),
+        (
+            "deps 的 ?token= query fallback 回潮（token 泄进访问日志）",
+            # ⭐ 2026-11-04 H4: query token 通道已关闭, header 是唯一鉴权通道。
+            #   变异把 fallback 两行加回 _extract_bearer。
+            BACKEND_ROOT / "app" / "api" / "deps.py",
+            r"^    if auth\.lower\(\)\.startswith\(\"bearer \"\):\n"
+            r"        return auth\[7:\]\.strip\(\) or None\n    return None$",
+            # ⚠️ 替换串必须用**非 raw** 字符串(raw 的 \n 落在行尾注释里会被
+            #   吞掉 → 变异成空操作); 且插回的双引号写法与守卫的正则一致。
+            '    if auth.lower().startswith("bearer "):\n'
+            "        return auth[7:].strip() or None\n"
+            '    q_token = request.query_params.get("token")  # 变异: query fallback 回潮\n'
+            "    if q_token:\n"
+            "        return q_token.strip() or None\n"
+            "    return None",
+            ["tests/test_chat_sse_auth.py"],
+        ),
+        (
+            "compose 的 Neo4j 字面密码回潮（凭据重新进 git）",
+            # ⭐ 2026-11-04 M4: 三处凭据一律 ${NEO4J_PASSWORD} 插值。
+            #   变异把 AUTH 行还原成字面密码(假值), 凭据守卫必须变红。
+            BACKEND_ROOT / ".." / "docker" / "docker-compose.yml",
+            r"^(\s+)NEO4J_AUTH: neo4j/\$\{NEO4J_PASSWORD\}.*$",
+            r"\1NEO4J_AUTH: neo4j/mutated-literal-pw  # 变异: 字面密码回潮",
+            ["tests/test_compose_no_literal_secrets.py"],
+        ),
+        (
+            "dispatch_query 的 to_thread 被摘（同步 httpx 冻结事件循环）",
+            # ⭐ 2026-11-04 M3: 同步 httpx 在 async 端点里裸调 = 并发 SSE 全冻结。
+            BACKEND_ROOT / "app" / "api" / "extensions.py",
+            r"^        return await asyncio\.to_thread\(search_weknora, query\)$",
+            r"        return search_weknora(query)  # 变异: 摘掉 to_thread",
+            ["tests/test_extension_offloop_guard.py"],
+        ),
+        (
             "第二跳的已用 agent 摘除失效（第二跳只是重跑第一跳）",
             # 症状: trace 里看着像"确实跑了两跳", 答案却一模一样,
             # 成本翻倍 —— 而回环的价值是零。
@@ -6979,9 +7081,11 @@ def main() -> int:
         ),
         (
             "[w11] 再导出面：router 自己实现了一份 route_after_intent ⇒ 不再是同源再导出",
+            # ⚠️ 2026-11-04 S1: 共享缓存 _graph 拆成 _graph_sync/_graph_async,
+            #   锚点从 `^_graph = None` 挪到 `^_graph_async = None`(仍在原位置带)。
             BACKEND_ROOT / "app" / "graph" / "router.py",
-            r'^_graph = None\r?$',
-            "_graph = None; route_after_intent = (lambda f: lambda *a, **k: f(*a, **k))(route_after_intent)  # 变异: router 自己实现了一份, 不再是同源再导出",
+            r'^_graph_async = None\r?$',
+            "_graph_async = None; route_after_intent = (lambda f: lambda *a, **k: f(*a, **k))(route_after_intent)  # 变异: router 自己实现了一份, 不再是同源再导出",
             ['tests/test_reexport_guard.py'],
         ),
         (
@@ -7839,9 +7943,13 @@ def main() -> int:
         ),
         (
             r"[7-AJ] 乐观并发：状态条件被旁路（非执行中的任务也会被改）",
+            # ⚠️ 2026-11-04 S2: repo 新增 create_approval_and_suspend_task, 其
+            #   CAS 子句同款 WHERE ⇒ 锚点从裸 WHERE 收紧到 compare_and_set_status
+            #   独有的 "SET status = ?, updated_at = ?" 前缀(新函数第一个 SET 值
+            #   是字面量 'WAITING_APPROVAL', 不会再撞)。
             BACKEND_ROOT / "app" / "tasks" / "repo.py",
-            r"WHERE task_id = \? AND status = \?",
-            r"WHERE task_id = ? AND (status = ? OR 1=1)",
+            r"UPDATE tasks SET status = \?, updated_at = \? WHERE task_id = \? AND status = \?",
+            r"UPDATE tasks SET status = ?, updated_at = ? WHERE task_id = ? AND (status = ? OR 1=1)",
             ["tests/test_chat_task_failure_guard.py"],
         ),
         # ── 批次 8-E · D-8: 挂起追问的会话**不得被自动选中** ─────────────────────

@@ -240,3 +240,51 @@ make lint
 （实施期新发现记在此处，含处置结论；本节初始为空。）
 
 - 登记不排期项（来自 §3.1）：A4-A9、B2/B3/B7-B11、C3/C5-C12 —— 实施期若发现其中某条与批次改动强耦合（改 A 必须顺手改 B 才安全），先在本节登记决策再动，不允许无痕扩散。
+
+### 2026-11-04 实施（S1-S5 落地批次）的发现与偏差
+
+1. **S2 · C2 与 Super-agent 看门狗的分工**：SPEC 落盘（10-30）之后，11-02 的 Super-agent
+   批次 2 新增了 `tasks/watchdog.py`（任务级卡死清扫，feature-flag 默认关，已在
+   `run_due_tasks` 无条件挂载）。它看 **tasks 表**；C2 的缺口是 **task_actions 表**
+   的 EXECUTING 停滞行（claim 后进程崩溃遗留），两者正交。本批按 SPEC 原计划在
+   runner.py 新增 `sweep_stuck_executing_actions`，与看门狗同轮挂载。
+2. **S2 · C2 收敛语义从"尝试重放"改为"收敛 FAILED"**：认领后执行器可能已产生部分
+   副作用（如 shell 命令已跑），自动重跑把"不确定是否执行过"变成"确定执行两次"，
+   违背总线"重放=读存储结果不重跑"的幂等哲学。收敛 FAILED + 错误文案留审计，
+   与 `sweep_expired_approvals`"重做由人新建子任务"同一先例。
+3. **S2 · C1 实现落点**：合并事务做成 repo 新函数 `create_approval_and_suspend_task`
+   （返回 `(approval_id, task_suspended)`），`create_approval` 保留（多个测试直接用），
+   总线切到新函数。CAS 落空（任务不在 EXECUTING）返回 `suspended=False` 不算错误，
+   与旧 best-effort 语义逐字一致。
+4. **S4 快照漂移**：`supervisor.py:266` 的 600 在 SPEC 快照后已是具名常量
+   `_REPLY_SNIPPET_MAX_CHARS`，只剩 `duties[:2]` 收敛为 `_ROSTER_DUTIES_MAX`。
+   ⚠️ 该常量必须定义在 `_build_consult_tools()` 的 import 期调用点**之前**
+   （实测：放后面 = NameError，pytest 收集期炸成一片）。
+5. **S3 · A2 侧车回传**：error 条目只追加到局部 state 会被覆盖式 state 更新静默丢弃
+   （AGENTS.md 侧车三字段同款坑），两条返回路径都必须带上 `**resume_extra`。
+
+### 2026-11-05 code-review 双轴审查的补记（提交前修复）
+
+6. **S3 · A2 再修**：`**resume_extra` 放在返回值展开**最后**会把恢复 agent 自带的
+   dispatch_log（输入 error 条目 + 它自己 with_producer 的 produce 条目的**超集**）
+   反转成覆盖 ⇒ 恢复轮的生产者归属静默丢失。改为优先取 agent 返回的 dispatch_log，
+   守卫补 `test_agent_returned_dispatch_log_survives_resume_extra`。
+7. **S2 · C1 补充提炼**：状态翻转从本函数内联 SQL 改走 `_cas_status_in_conn`
+   共享原语（与 compare_and_set_status 共用）—— "UPDATE tasks SET status 只此一处"
+   的纪律由代码兑现而不是注释自觉。⚠️ CAS 落空（任务不在 from_status）**不回滚**：
+   审批单照常提交（旧 bus 语义 = 建单无条件 + 挂起 best-effort，
+   `test_suspend_miss_is_not_an_error` 钉这条）。
+8. **S5 "4 subagent → 5" 未按字面执行**：SPEC 快照（10-30）之后员工已到 7 个，
+   写"5"是新的失真 —— 按当前拓扑如实改写（"4 业务 agent / 员工节点(含 consult)"）。
+   偏差在此登记。
+9. **S2 · C2 "记审计"的落点**：收敛 FAILED 的审计落在**动作行**（status=FAILED +
+   error 文案）与巡检返回值，**不写 task_events** —— 那张表是任务**迁移**账，
+   动作行收敛不构成任务迁移，写进去=谎报迁移。
+10. **范围补记**：① `tests_e2e/test_e2e_task_lifecycle.py::test_task_visible_in_list_and_detail`
+    在 HEAD 上恒 TypeError（8-L 改了返回形状、E2E 没跟）——E2E offline 门禁要绿
+    必须修它，属于验证前提而非范围蔓延；② 两份历史报告（optimization-audit E-8 /
+    intent-boundary on_chain_start）加更正横幅 —— 是 AGENTS.md "7 处矛盾回填"
+    项的落点（那 7 处本就分布在 AGENTS 与历史报告里）。
+11. **C8 反模式不复制**：`find_stuck_executing_actions` 的过期比较用
+    `julianday()` 而非 ISO 字典序（混格式会错判），并把"无审批单的 EXECUTING
+    不会被扫"的边界写进 docstring（若未来出现不经审批的 EXECUTING 路径需加列）。

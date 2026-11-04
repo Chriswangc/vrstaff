@@ -29,6 +29,9 @@
      连接懒初始化 (首次异步调用时建), 进程内复用
   4. get_graph() (同步) 编译不带 checkpointer 的图 — 仅供同步测试场景;
      生产入口 (chat.py / evaluation.runner) 一律 await get_graph_async()
+  5. ⭐ 同步图与异步图的缓存**必须隔离** (SPEC orchestration-review-fix-spec
+     S1 · A1/P0) —— 完整事故链见下方 _graph_sync/_graph_async 的模块级注释;
+     守卫: tests/graph/test_router_cache_separation.py (双方向断言)
 
 LangChain/LangGraph 抽象映射:
   - workflow.compile(checkpointer=...): 图编译时注入持久化
@@ -48,7 +51,16 @@ from app.graph.supervisor import (
     route_after_supervisor,  # noqa: F401  (再导出, 见上)
 )
 
-_graph = None
+# ⭐ 两份缓存, 语义不同, 绝不共享 (SPEC orchestration-review-fix-spec S1 · A1/P0):
+#   _graph_async  生产入口 get_graph_async() 编译的图, 编译时挂 AsyncSqliteSaver,
+#                 多轮记忆由它承载;
+#   _graph_sync   同步 get_graph() 编译的裸图, 无 checkpointer, 仅同步测试场景。
+#   曾经两者共享同一个 _graph: 同步路径先调用 → 异步路径拿到未挂 checkpointer
+#   的图 → 多轮记忆静默失效, 无报错 (症状与 "恢复轮读不到历史" 同形, 极难定位)。
+#   两个方向都必须隔离 —— 反过来 "先异步后同步" 时同步测试会意外写 checkpoint 库。
+#   守卫: tests/graph/test_router_cache_separation.py
+_graph_async = None
+_graph_sync = None
 _checkpointer = None
 
 
@@ -76,12 +88,15 @@ async def get_checkpointer():
 
 
 async def get_graph_async():
-    """生产入口: 编译带 checkpointer 的图 (chat.py / evaluation.runner)"""
-    global _graph
-    if _graph is None:
+    """生产入口: 编译带 checkpointer 的图 (chat.py / evaluation.runner)
+
+    ⭐ 缓存独立于同步路径 (_graph_async), 见模块级注释 A1。
+    """
+    global _graph_async
+    if _graph_async is None:
         cp = await get_checkpointer()
-        _graph = build_supervisor_graph(checkpointer=cp)
-    return _graph
+        _graph_async = build_supervisor_graph(checkpointer=cp)
+    return _graph_async
 
 
 def build_graph():
@@ -90,11 +105,14 @@ def build_graph():
 
 
 def get_graph():
-    """同步获取编译图 (无 checkpointer; 生产代码请用 get_graph_async)"""
-    global _graph
-    if _graph is None:
-        _graph = build_graph()
-    return _graph
+    """同步获取编译图 (无 checkpointer; 生产代码请用 get_graph_async)
+
+    ⭐ 缓存独立于异步路径 (_graph_sync), 见模块级注释 A1。
+    """
+    global _graph_sync
+    if _graph_sync is None:
+        _graph_sync = build_graph()
+    return _graph_sync
 
 
 def reset_graph_cache() -> None:
@@ -103,9 +121,14 @@ def reset_graph_cache() -> None:
     为什么需要: 节点实例在 **build 时**就被固化进图里了, 所以测试里替换
     app.agents.employees._EMPLOYEE_INSTANCES 之后必须重建图, 否则替身永远
     不生效 —— 而症状是"断言说没被调用, 其实真图里调的还是旧实例", 极难定位。
+
+    ⚠️ 测试请一律走本函数, 不要直接戳 _graph_sync/_graph_async 模块变量 ——
+    变量名会随重构漂移 (S1 把共享 _graph 拆成双缓存时, 戳旧名的测试静默失效),
+    公共 API 才是稳定面。
     """
-    global _graph, _checkpointer
-    _graph = None
+    global _graph_async, _graph_sync, _checkpointer
+    _graph_async = None
+    _graph_sync = None
     _checkpointer = None
 
 

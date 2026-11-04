@@ -23,15 +23,14 @@ from app.rbac import SYSTEM_ROLE_ID_TO_NAME, resolve_user_permissions
 
 # 简单 Bearer header 提取, 不依赖 OAuth2PasswordBearer (后者走 form-encoded,
 # 与 TestClient 兼容性差). 直接从 Authorization header 拿 token 更稳.
-# 也接受 ?token=<jwt> query 参数 (SSE EventSource 无法设置 header 时用).
+# ⚠️ 2026-11-04 (波次二 · H4): 移除 "?token=" query fallback —— 前端 SSE 走的
+#   是 fetch()(client.ts fetchStream), 不是 EventSource, header 一直都能带;
+#   query 里的 token 会落进 uvicorn 访问日志与中间代理日志。
+#   守卫: tests/test_chat_sse_auth.py::test_deps_no_query_token_fallback
 def _extract_bearer(request: Request) -> str | None:
     auth = request.headers.get("Authorization", "")
     if auth.lower().startswith("bearer "):
         return auth[7:].strip() or None
-    # SSE fallback: query string ?token=
-    q_token = request.query_params.get("token")
-    if q_token:
-        return q_token.strip() or None
     return None
 
 

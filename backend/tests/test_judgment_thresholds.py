@@ -192,3 +192,43 @@ def test_precedence_is_strictly_ordered():
 
     assert list(GUARDRAIL_PRECEDENCE) == ["block", "review", "pass"]
     assert len(set(GUARDRAIL_PRECEDENCE)) == len(GUARDRAIL_PRECEDENCE)
+
+
+# ============================================================
+# S4 (SPEC orchestration-review-fix-spec · B6): 魔法数字收敛守卫
+# ============================================================
+
+
+def test_safety_unresolved_threshold_reads_config_not_hardcoded():
+    """
+    safety 的"连续 N 轮未解决 → 转人工"必须读 config 唯一可调面
+    (settings.UNRESOLVED_TRANSFER_THRESHOLD), 不得出现裸 `>= 3`。
+
+    用 AST 扫描而不是字符串匹配: 字符串会误伤注释/docstring 里的
+    举例数字。能红证明: 把 safety.py 的比较还原成字面量 3 → 本测试红
+    (登记于 scripts/dev/verify_e2e_catches_regressions.py)。
+    """
+    import ast
+    from pathlib import Path
+
+    from app.config import settings
+
+    safety_src = (
+        Path(__file__).parent.parent / "app" / "agents" / "safety.py"
+    ).read_text(encoding="utf-8")
+    tree = ast.parse(safety_src)
+
+    offenders: list[str] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Compare):
+            continue
+        names = [n.id for n in ast.walk(node) if isinstance(n, ast.Name)]
+        consts = [n.value for n in ast.walk(node) if isinstance(n, ast.Constant)]
+        if "unresolved_count" in names and 3 in consts:
+            offenders.append(f"line {node.lineno}: 裸阈值 3 比较")
+
+    assert offenders == [], (
+        f"safety.py 出现硬编码的未解决阈值 {offenders} —— "
+        f"请改用 settings.UNRESOLVED_TRANSFER_THRESHOLD (config 唯一可调面)"
+    )
+    assert settings.UNRESOLVED_TRANSFER_THRESHOLD == 3, "config 缺省值漂移(应与历史行为一致)"

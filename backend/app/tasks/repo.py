@@ -557,6 +557,44 @@ def list_events(task_id: str) -> list[dict]:
     return [_row_to_dict(_EVENT_COLS, r) for r in rows]
 
 
+def _cas_status_in_conn(
+    conn: sqlite3.Connection,
+    *,
+    task_id: str,
+    from_status: str,
+    to_status: str,
+    actor: str,
+    reason: str,
+) -> bool:
+    """在**既有连接/事务**内做一次状态 CAS + 审计事件。
+
+    ⭐ 2026-11-05 提炼 (8-AG 审查): "UPDATE tasks SET status 只此一处"的纪律
+      由本函数兑现 —— compare_and_set_status(独立事务版)与
+      create_approval_and_suspend_task(建单同事务版)两个公共入口都走它,
+      谁也不许自己拼 UPDATE。rowcount != 1 时返回 False, **回滚由调用方负责**
+      (独立事务版回滚整个事务; 建单版回滚 = 连审批单一起不落, 正是原子性所在)。
+    """
+    from app.tasks.state_machine import can_transition
+
+    if not can_transition(from_status, to_status):
+        raise ValueError(f"非法状态迁移: {from_status} → {to_status} (不在转移表里)")
+    cur = conn.execute(
+        "UPDATE tasks SET status = ?, updated_at = ? WHERE task_id = ? AND status = ?",
+        (to_status, _now(), task_id, from_status),
+    )
+    if cur.rowcount != 1:
+        return False
+    conn.execute(
+        """
+        INSERT INTO task_events
+            (task_id, from_status, to_status, actor, reason, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        (task_id, from_status, to_status, actor or "unknown", reason or "", _now()),
+    )
+    return True
+
+
 def compare_and_set_status(
     task_id: str,
     *,
@@ -579,27 +617,19 @@ def compare_and_set_status(
           并发竞争的正常信号。曾经不校验转移表, 任何调用方都能 CAS 出
           EXECUTING→DONE 这种非法迁移, 穷尽的转移表形同虚设。
     """
-    from app.tasks.state_machine import can_transition
-
-    if not can_transition(from_status, to_status):
-        raise ValueError(f"非法状态迁移: {from_status} → {to_status} (不在转移表里)")
     conn = _conn()
     try:
-        cur = conn.execute(
-            "UPDATE tasks SET status = ?, updated_at = ? WHERE task_id = ? AND status = ?",
-            (to_status, _now(), task_id, from_status),
+        ok = _cas_status_in_conn(
+            conn,
+            task_id=task_id,
+            from_status=from_status,
+            to_status=to_status,
+            actor=actor,
+            reason=reason,
         )
-        if cur.rowcount != 1:
+        if not ok:
             conn.rollback()
             return False
-        conn.execute(
-            """
-            INSERT INTO task_events
-                (task_id, from_status, to_status, actor, reason, created_at)
-            VALUES (?, ?, ?, ?, ?, ?)
-            """,
-            (task_id, from_status, to_status, actor or "unknown", reason or "", _now()),
-        )
         conn.commit()
         return True
     finally:
@@ -1217,6 +1247,77 @@ def create_approval(
         conn.close()
 
 
+def create_approval_and_suspend_task(
+    task_id: str,
+    action_id: int,
+    *,
+    requested_by: str,
+    from_status: str = "EXECUTING",
+    reason: str = "",
+    actor: str = "system",
+    ttl_hours: int = DEFAULT_APPROVAL_TTL_HOURS,
+) -> tuple[int, bool]:
+    """建审批单 + 任务挂起, **同一连接同一事务** (SPEC orchestration-review-fix-spec S2 · C1)。
+
+    曾经 bus._record 先 create_approval 再 compare_and_set_status, 两件事两个
+    事务: ① create_approval 在 try 外, 失败异常穿透 invoke 的「永不抛异常」
+    契约; ② 建单成功、挂起前崩溃 ⇒ "动作等人批、任务状态机毫不知情"的半态。
+    合并后审批单 / 任务状态翻转 / 审计事件一起提交或一起回滚。
+
+    ⭐ 状态翻转走 `_cas_status_in_conn` 共享原语 (2026-11-05 提炼): "UPDATE
+      tasks SET status 只此一处"由代码兑现, 不靠注释自觉。
+
+    返回 (approval_id, task_suspended)。suspended=False 不是错误 —— 任务不在
+    from_status(如纯数据态演练没有 EXECUTING)时 CAS 落空, 与旧 best-effort
+    语义逐字一致(compare_and_set_status 的 rowcount!=1 → False)。
+    """
+    from app.tasks.state_machine import TaskStatus
+
+    target = TaskStatus.WAITING_APPROVAL.value
+    now = _now()
+    expires = (datetime.now(UTC) + timedelta(hours=ttl_hours)).isoformat()
+    conn = _conn()
+    try:
+        cur = conn.execute(
+            """
+            INSERT INTO task_approvals
+                (task_id, action_id, requested_by, status, decided_by, decision_note,
+                 decided_at, expires_at, created_at)
+            VALUES (?, ?, ?, ?, NULL, NULL, NULL, ?, ?)
+            """,
+            (
+                task_id,
+                int(action_id),
+                requested_by or "unknown",
+                APPROVAL_PENDING,
+                expires,
+                now,
+            ),
+        )
+        approval_id = cur.lastrowid
+        suspended = False
+        if task_id:
+            # ⚠️ CAS 落空(任务不在 from_status)**不是错误也不回滚**: 审批单
+            #   照常提交 —— 旧 bus 语义是"建单无条件, 挂起 best-effort",
+            #   test_suspend_miss_is_not_an_error 钉的就是这条。
+            #   同事务的意义在**失败一起回滚**(建单抛异常时), 不在落空时回滚。
+            suspended = _cas_status_in_conn(
+                conn,
+                task_id=task_id,
+                from_status=from_status,
+                to_status=target,
+                actor=actor,
+                reason=reason,
+            )
+        conn.commit()
+        return approval_id, suspended
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
 def get_approval(approval_id: int) -> dict | None:
     conn = _conn()
     try:
@@ -1520,6 +1621,54 @@ def mark_action_approved(action_id: int, *, approved_by: str, approved_at: str) 
         conn.commit()
     finally:
         conn.close()
+
+
+def find_stuck_executing_actions(
+    *, threshold_seconds: int, now: str | None = None
+) -> list[dict]:
+    """找 EXECUTING 停滞的动作行 (SPEC orchestration-review-fix-spec S2 · C2)。
+
+    背景: claim_pending_action 把行置 EXECUTING 后, 进程若在 finish_action
+    之前崩溃, 这行**永久卡 EXECUTING** —— 幂等键让重试只回显不重跑, 而此前
+    没有任何巡检扫 task_actions 的 EXECUTING 行(watchdog 只看 tasks 表)。
+
+    判据(零 schema 变更): 行停在 EXECUTING 且它的审批单 decided_at 距今超过
+    threshold_seconds。EXECUTING 只能从 PENDING_APPROVAL 认领而来, 认领紧跟
+    审批定案(毫秒级), 所以 decided_at 是可用的"认领时刻"代理 —— 加列才是
+    第二真相源。⚠️ 若未来出现**不经审批**的 EXECUTING 路径, 这里会漏扫
+    (届时才需要加认领时间列)。
+
+    ⚠️ 比较用 `julianday()` 而不是 ISO 字符串字典序 (2026-11-05 审查):
+      字典序对 "YYYY-MM-DD HH:MM:SS"(无 T/无时区) 与 ISO 格式混存时会错判,
+      那是 C8 登记在案的反模式 —— 新代码不再复制。julianday 对两种格式
+      都能正确解析。返回按 id 升序, 供巡检逐行收敛。
+    """
+    boundary = (now or _now_seconds_ago(threshold_seconds))
+    conn = _conn()
+    try:
+        rows = conn.execute(
+            """
+            SELECT a.id, a.task_id, a.tool_name, a.step_index,
+                   ap.decided_at AS claimed_at_proxy
+            FROM task_actions a
+            JOIN task_approvals ap ON ap.action_id = a.id
+            WHERE a.status = 'EXECUTING'
+              AND COALESCE(julianday(ap.decided_at), 0) < julianday(?)
+            GROUP BY a.id
+            ORDER BY a.id ASC
+            """,  # noqa: S608 - 常量 SQL, 无外部输入拼接
+            (boundary,),
+        ).fetchall()
+    finally:
+        conn.close()
+    return [
+        _row_to_dict("id,task_id,tool_name,step_index,claimed_at_proxy", r) for r in rows
+    ]
+
+
+def _now_seconds_ago(seconds: int) -> str:
+    """now - seconds 的 ISO 串。独立小函数便于测试注入 now。"""
+    return (datetime.now(UTC) - timedelta(seconds=int(seconds))).isoformat()
 
 
 # ============================================================

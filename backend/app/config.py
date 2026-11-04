@@ -140,6 +140,13 @@ class Settings(BaseSettings):
     CHIEF_CONSULT_ENABLED: bool = True
     CHIEF_CONSULT_MAX_ROUNDS: int = 2
 
+    # ⭐ 连续未解决转人工阈值(轮) (SPEC orchestration-review-fix-spec S4 · B6):
+    #   safety 的"连续 N 轮未解决 → 追加转人工提示"原来是裸字面量 `>= 3`。
+    #   它是产品可调的体验阈值(调低更早移交人工, 调高更晚), 所以进 config
+    #   唯一可调面; 观测口径类的数字(引用率 0.5 等)则留在模块常量 ——
+    #   全塞 config 会把可调面撑成第二真相源。
+    UNRESOLVED_TRANSFER_THRESHOLD: int = 3
+
     # ========== DeepSeek API（保留: provider 预设 + 旧配置回落）==========
     # 兼容 OpenAI API，所以用 OpenAI 兼容的配置方式
     DEEPSEEK_API_KEY: str = ""
@@ -306,6 +313,13 @@ class Settings(BaseSettings):
     #   关闭时等价能力 = 外部 cron 定期打 POST /api/tasks/hooks/scan。
     TASK_SCHEDULER_ENABLED: bool = False
     TASK_SCHEDULER_INTERVAL_SECONDS: int = 60
+    # ⭐ EXECUTING 停滞动作行判定阈值(秒) (SPEC orchestration-review-fix-spec S2 · C2):
+    #   claim_pending_action 置 EXECUTING 后进程崩溃 → 动作行永久卡 EXECUTING
+    #   (幂等键让重试只回显, watchdog 只看 tasks 表不看 task_actions)。
+    #   run_due_tasks 巡检把停留超过本阈值的 EXECUTING 行收敛为 FAILED。
+    #   正常"认领→执行→落终态"窗口是毫秒级, 30 分钟足够宽容;
+    #   **调到极大值即等效关闭**(回滚语义), 与 TASK_SCHEDULER 同款逃生舱。
+    EXECUTING_STUCK_THRESHOLD_SECONDS: int = 1800
     # 转交时机策略(计划 §2.4 的"策略"半边): off = 不转交(机制默认);
     # llm = 员工作答后用一次 LLM 判定"本任务是否属于本岗位", 不属于则从
     # handoff_targets 里挑一个。判定失败/不确定一律不转交(安全侧)。
@@ -529,14 +543,13 @@ class Settings(BaseSettings):
     #   写成 8000 会导致"后端起来了但前端连不上", 而直连 :8000 自测却完全正常,
     #   极易误判成"已修好"。本项目踩过: 修复打在一个前端根本不连的进程上。
     PORT: int = 18000
-    DEBUG: bool = True
     # ========== 热重载 ==========
-    # ⚠️ 必须与 DEBUG 分开, 不能用 `reload=settings.DEBUG`:
+    # ⚠️ 必须是独立开关, 不与任何"调试模式"联动 (`reload=<调试开关>`这种写法
+    #   曾让两者语义搅在一起):
     #   本项目把 bge-m3 嵌入 + bge-reranker 两个 ~2GB 模型**进程内**加载,
     #   reload 每次改代码都要重载它们 → 内存峰值翻倍、启动要几十秒,
     #   内存紧张时还会把 Docker 里的 Neo4j 一起拖死 (实测容器被杀、
     #   FreeRAM 只剩 224MB, 检索全线报 "依赖不可达")。
-    #   DEBUG 只该控制"额外调试信息", 是否热重载是独立决策。
     #   本机/生产默认关: 改完代码手动重启更稳; 纯前端改动用不上它。
     RELOAD: bool = False
 

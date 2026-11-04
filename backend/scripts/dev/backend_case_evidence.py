@@ -79,6 +79,7 @@ _ASSURANCE = REPO_ROOT / "deliverables" / "engineering-assurance"
 SNAPSHOT_PATHS: tuple[Path, ...] = (
     _ASSURANCE / "7X-mutation-case-map.snapshot.json",
     _ASSURANCE / "8Y-mutation-case-map.snapshot.json",
+    _ASSURANCE / "8AG-mutation-case-map.snapshot.json",
 )
 
 #: 快照制品的 schema 版本（结构变了才 +1）

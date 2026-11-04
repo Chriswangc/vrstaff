@@ -152,8 +152,8 @@ class AgentState(TypedDict):
     # 用户回复经 Command(resume=...) 恢复执行。空 dict = 直通。
     diagnostic_pending: dict
 
-    # ---- ⭐ 侧车三字段 (2026-10-21, 方案 D6) ----
-    # ⚠️ 为什么只有这三个: 编排深化的**全部**可观测需求, 靠这三个薄字段就够,
+    # ---- ⭐ 侧车字段 (2026-10-21, 方案 D6; 不写死数量, 新增须在此声明) ----
+    # ⚠️ 为什么只要这几个薄字段: 编排深化的**全部**可观测需求, 靠这几个薄字段就够,
     #   不必把"第几跳/派了谁/降级了什么"揉进 agent_outputs —— 那样会把
     #   "答案内容"和"编排元数据"混在一个字典里, 融合节点按优先级取值时
     #   会把它们当同一类东西。
@@ -276,7 +276,7 @@ def create_initial_state(
         team_id=team_id,
         permitted_doc_ids=list(permitted_doc_ids) if permitted_doc_ids is not None else [],
         diagnostic_pending={},
-        # ⭐ 侧车三字段的初值: 必须是**列表**而不是 None ——
+        # ⭐ 侧车字段的初值: 必须是**列表**而不是 None ——
         #   节点里 `state.get("dispatch_log") or []` 依赖这一点,
         #   而"键存在但值是 None"是 AGENTS.md §11.2 记的那个坑。
         dispatch_log=[],

@@ -203,8 +203,13 @@ class DiagnosticAgent:
         try:
             output = self._diagnose_loop("继续诊断")
             self.last_assistant_message = output
-        except Exception:
-            pass
+        except Exception as exc:  # noqa: BLE001 - 降级不崩, 但必须吭声 (约定 #14)
+            # ⚠️ 2026-11-04 (波次三): 裸 `except Exception: pass` 让诊断主循环
+            #   "无声无息地停了" —— 用户看到的是追问戛然而止, 排障者什么都查不到。
+            logging.getLogger(__name__).warning(
+                "[diagnostic] 恢复轮诊断失败(保持上一条消息): %s: %s",
+                type(exc).__name__, exc,
+            )
 
     def _invoke_llm(self, messages):
         """测试用 mock 接口"""

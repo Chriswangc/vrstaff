@@ -378,6 +378,45 @@ def sweep_expired_approvals(*, actor: str = "system") -> list[dict]:
     return settled
 
 
+def sweep_stuck_executing_actions(*, actor: str = "system") -> list[dict]:
+    """EXECUTING 停滞动作行清扫 (SPEC orchestration-review-fix-spec S2 · C2)。
+
+    为什么需要: claim_pending_action 置 EXECUTING 后进程若崩溃, 动作行永久卡
+    EXECUTING —— 幂等键让重试只回显不重跑, watchdog 只看 tasks 表不看
+    task_actions, 此前这条恢复路径**不存在**。为什么收敛为 FAILED 而不是
+    重放执行: 认领后执行器可能已产生部分副作用(如 shell 命令已跑), 自动重跑
+    会把"不确定是否执行过"变成"确定执行两次"; 收敛为 FAILED + 错误文案留审计,
+    要重做由人/上层重新发起(与过期审批清扫"重做由人新建子任务"同一先例)。
+    """
+    from app.config import settings
+
+    threshold = settings.EXECUTING_STUCK_THRESHOLD_SECONDS
+    stuck = repo.find_stuck_executing_actions(threshold_seconds=threshold)
+    settled: list[dict] = []
+    for row in stuck:
+        err = (
+            f"EXECUTING 停留超过 {threshold}s(认领于 {row.get('claimed_at_proxy')}), "
+            f"判定为进程崩溃遗留, 巡检收敛为 FAILED; 要重做请重新发起动作"
+        )
+        # 动作状态常量唯一出处 = bus.STATUS_* (与 finish_action 其它调用方一致)
+        from app.actions.bus import STATUS_FAILED
+
+        repo.finish_action(row["id"], STATUS_FAILED, error=err)
+        logger.warning(
+            "[runner] 动作行 %s(task=%s, tool=%s) 卡 EXECUTING 超阈值, 已收敛 FAILED",
+            row["id"], row.get("task_id"), row.get("tool_name"),
+        )
+        settled.append(
+            {
+                "action_id": row["id"],
+                "task_id": row.get("task_id"),
+                "tool_name": row.get("tool_name"),
+                "actor": actor,
+            }
+        )
+    return settled
+
+
 async def run_due_tasks(*, limit: int = MAX_DRAIN_PER_ROUND) -> dict:
     """定时巡检的完整一轮: 到期任务入队 → 串行认领执行。
 
@@ -388,6 +427,9 @@ async def run_due_tasks(*, limit: int = MAX_DRAIN_PER_ROUND) -> dict:
     ⭐ Super-agent 批次 2: 看门狗扫描在 scan_due **之前**跑 —— 先把卡死
       的 EXECUTING 清理成 FAILED(并按需建重试子任务标记到期), scan_due
       才能把新到期任务(含刚建的重试子任务)收进队列。
+    ⭐ S2 (SPEC orchestration-review-fix-spec): EXECUTING 停滞**动作行**清扫
+      与看门狗同轮 —— 看门狗看 tasks 表, 它看 task_actions 表, 两张表两条
+      崩溃遗留恢复路径, 正交不重复。
     ⭐ Super-agent 批次 3: Trigger 收件箱的 LLM 二筛也在这轮做 —— 采纳的
       收件经 queue.enqueue(dedup_key=hook:{source}:{event_id}) 入队,
       同一轮 drain 就能被认领执行。
@@ -396,6 +438,8 @@ async def run_due_tasks(*, limit: int = MAX_DRAIN_PER_ROUND) -> dict:
     from app.tasks import watchdog as task_watchdog
 
     expired = sweep_expired_approvals()
+    # EXECUTING 停滞动作行清扫 (S2 · C2): 认领后进程崩溃遗留的行收敛 FAILED
+    stuck_actions = sweep_stuck_executing_actions()
     # 看门狗: 开关关闭时零行为(内部自己判), 与未上线逐字一致
     watchdog_result = task_watchdog.sweep_stalled_tasks()
     # Trigger 第二级过滤(LLM 二筛): 开关关闭时零行为
@@ -417,6 +461,7 @@ async def run_due_tasks(*, limit: int = MAX_DRAIN_PER_ROUND) -> dict:
         "enqueued": enqueued,
         "executed": executed,
         "expired_approvals": len(expired),
+        "stuck_executing_actions": len(stuck_actions),
         "watchdog": watchdog_result,
         "trigger_screen": trigger_screen,
     }

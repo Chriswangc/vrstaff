@@ -557,16 +557,14 @@ class E2eClient:
         """POST 一个 SSE 端点, 阻塞收完全部事件, 返回事件 dict 列表。
 
         事件格式 (api/chat.py::_sse): 每条为 `data: {json}\\n\\n`。
-        认证走 `?token=` query (SSE 客户端无法设 header 的后端兜底路径)。
+        认证走 Authorization header (client 级 headers 已带, stream 调用继承)
+        —— 2026-11-04 起 `?token=` query 通道已关闭(H4: token 进 URL 泄日志),
+        这里曾拼的 query 参数一并移除。
         """
-        token = ""
-        auth = self._client.headers.get("Authorization", "")
-        if auth.startswith("Bearer "):
-            token = auth[len("Bearer "):]
         events: list[dict] = []
         with self._client.stream(
             "POST",
-            f"{path}?token={token}" if token else path,
+            path,
             json=payload,
             headers={"Accept": "text/event-stream"},
             timeout=httpx.Timeout(connect=10.0, read=600.0, write=60.0, pool=60.0),

@@ -79,7 +79,7 @@ class TroubleshootingAgent(BaseAgent):
             retrieve=grounded_retrieve,
         )
 
-        # KB 命中 → 直接返回检索结果（22.9% 场景，省最多）
+        # KB 命中 → 直接返回检索结果（省一次 LLM 调用）
         if not retrieval["is_high_risk"]:
             llm = get_llm(temperature=0.1)
             prompt = build_answer_prompt(

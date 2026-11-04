@@ -175,7 +175,7 @@ def enqueue(
             if existing["payload_hash"] != phash:
                 raise QueueConflict(
                     f"dedup_key={dedup_key!r} 已存在但载荷不同 "
-                    f"(已有 title={existing and ''}{_peek_title(existing['task_id'])!r})。"
+                    f"(已有 title={_peek_title(existing['task_id'])!r})。"
                     "同 key 不同载荷说明上游把 event_id 复用了, 或配置写错"
                 )
             return EnqueueResult(

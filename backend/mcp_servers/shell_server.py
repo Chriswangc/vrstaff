@@ -56,7 +56,11 @@ _DEFAULT_ALLOWED = {
     # POSIX
     "ls", "cat", "echo", "find", "grep", "wc", "head", "tail",
     "pwd", "date", "whoami", "uname", "stat", "file",
-    "true", "false", "env", "printf", "test", "[", "]",
+    # ⚠️ 2026-11-04 (波次三): "env" 移出白名单 —— Git Bash 环境里有真
+    #   env.exe, `env` 会转储子进程的**全部环境变量**(含经 extensions.config
+    #   注入的密钥)。白名单是安全边界, "能打印 API key 的命令"不属于
+    #   "安全可读子集"。
+    "true", "false", "printf", "test", "[", "]",
     # Windows (仅真 exe; cmd 内建 dir/type/cd 已移除, 见上方说明)
     "findstr", "where",
 }
@@ -67,7 +71,7 @@ ALLOWED_COMMANDS = _DEFAULT_ALLOWED | {
 
 
 @srv.tool()
-def bash(command_name: str, args: list[str] = []) -> str:
+def bash(command_name: str, args: list[str] = [], timeout_sec: int = 60) -> str:
     """白名单命令 + 参数数组执行 ——
     cwd 钉死 WORKSPACE_DIR, 默认 60s 超时, 上限 120s。
     截断 stdout / stderr 8KB。
@@ -81,6 +85,9 @@ def bash(command_name: str, args: list[str] = []) -> str:
     Args:
       command_name: 命令的可执行名 (如 'ls', 'cat', 'find')
       args: 参数数组; 元素**不展开** shell 元字符 / glob / 变量
+      timeout_sec: 超时秒数, 默认 60, 上限 120 (越界收拢到上限;
+        2026-11-04 波次三: 此前 docstring 承诺"上限 120"但实现硬编码
+        60 且无参数 —— 文档-实现分叉)
     """
     if not isinstance(command_name, str) or not command_name.strip():
         return "错误: 命令名为空"
@@ -98,7 +105,10 @@ def bash(command_name: str, args: list[str] = []) -> str:
             return "错误: args 元素必须是字符串"
         # ⭐⭐⭐ 不要 shlex.split (会展开 glob/var); 直接原样传
         safe_args.append(a)
-    timeout_sec = 60
+    # 超时: 兑现 docstring 承诺 (默认 60, 上限 120)。负数/非整数收拢到默认。
+    if not isinstance(timeout_sec, int) or timeout_sec <= 0:
+        timeout_sec = 60
+    timeout_sec = min(timeout_sec, 120)
     try:
         completed = subprocess.run(
             [command_name, *safe_args],

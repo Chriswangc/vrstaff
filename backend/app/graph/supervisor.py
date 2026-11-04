@@ -199,6 +199,14 @@ def _build_agent_tools() -> tuple[list, dict[str, str]]:
 
 SUPERVISOR_AGENT_TOOLS, TOOL_TO_NODE = _build_agent_tools()
 
+#: 主管名册注入每位员工的职责条数 (SPEC orchestration-review-fix-spec S4 · B6):
+#: 纯展示截断 —— 名册只要"一眼看清这个岗位是干嘛的", 职责全文在
+#: EmployeeSpec.duties 里, 不进 config(观测/展示口径不进可调面)。
+#: ⚠️ 必须定义在 `_build_consult_tools()` 的**调用点之前**: 那个调用发生在
+#:   import 期(下面 CHIEF_CONSULT_TOOLS = _build_consult_tools()),
+#:   常量若放在它后面就是 NameError, 而 pytest 收集期就会炸成一片。
+_ROSTER_DUTIES_MAX = 2
+
 
 # ============================================================
 # 咨询工具 (2026-10-26, 主管↔员工咨询回环)
@@ -222,7 +230,7 @@ def _build_consult_tools() -> tuple[list, dict[str, str]]:
     tools: list = []
     tool_to_node: dict[str, str] = {}
     for eid, spec in sorted(load_employees().items()):
-        duties_head = "；".join(spec.duties[:2]) if spec.duties else (spec.description or spec.title)
+        duties_head = "；".join(spec.duties[:_ROSTER_DUTIES_MAX]) if spec.duties else (spec.description or spec.title)
         desc = (
             f"咨询虚拟员工【{spec.display_name}({spec.title or eid})】。"
             f"仅当问题明确属于该岗位职责({duties_head})且需要岗位专门处理时使用; "
@@ -800,8 +808,30 @@ class DiagnosticGateAgent(BaseAgent):
         #    直接写 TroubleshootingAgent() 会把 Q7 的"按节点取"变成"按意图写死",
         #    换领域后诊断能力挂到别的节点时重跑的是错的 agent。
         target_node = pending.get("resume_node") or "troubleshooting"
+        # ⭐ S3 · A2 (SPEC orchestration-review-fix-spec): 恢复轮节点白名单。
+        #   pending 里的 resume_node 是**挂起时刻写进 checkpoint 的数据** ——
+        #   未经校验直接下标 _AGENT_BY_NODE 是全图唯一一条无兜底 KeyError
+        #   路径: 旧数据/异常状态里存了未注册节点名, 恢复轮当场炸且无兜底。
+        #   非法值走与 LLM 失败同款兜底(默认诊断节点)并记 dispatch_log error。
+        #   守卫: tests/graph/test_resume_node_whitelist.py
+        #   ⚠️ error 条目必须随两条返回路径**回传**(state 更新是覆盖式的,
+        #     只在局部变量里追加 = 静默丢弃, AGENTS.md 侧车三字段同款坑)。
+        resume_extra: dict = {}
+        if target_node not in _AGENT_BY_NODE:
+            from app.graph import dispatch_log as dispatch_sidecar
+
+            resume_extra["dispatch_log"] = dispatch_sidecar.append(state, {
+                "type": "error",
+                "node": "diagnostic_gate",
+                "reason": (
+                    f"resume_node 非法({target_node!r} 不在注册表), "
+                    f"兜底回 troubleshooting"
+                ),
+            })
+            target_node = "troubleshooting"
         retried = _AGENT_BY_NODE[target_node]({
             **state,
+            **resume_extra,
             "diagnostic_resume_reply": str(reply) if reply else "",
             "diagnostic_resume_used": True,
             "diagnostic_pending": {},
@@ -818,13 +848,25 @@ class DiagnosticGateAgent(BaseAgent):
             #   用户在"回复后仍缺信息"这条路径上只会拿到兜底文案, 而不是追问。
             #   该分支是活代码(HITL 恢复轮), 不是潜伏 bug。
             output_key = _AGENT_CLASS_BY_NODE[target_node].output_key
-            return {
+            result = {
                 "agent_outputs": {
                     output_key: retried["diagnostic_pending"].get("question", ""),
                 },
                 "diagnostic_pending": {},
             }
-        return {**retried, "diagnostic_pending": {}}
+        else:
+            result = {**retried, "diagnostic_pending": {}}
+        if resume_extra:
+            # ⭐ dispatch_log **不能**被 resume_extra 原样覆盖 (2026-11-05 审查抓出):
+            #   恢复 agent 的返回值里已经带着"输入里的 error 条目 + 它自己
+            #   with_producer 追加的 produce 条目"(with_producer 是**合并**不是
+            #   覆盖), 是 resume_extra 那份的超集 —— 优先用它的; agent 没回传
+            #   (替身/异常路径)才退回 resume_extra。`**resume_extra` 放在
+            #   展开**最后**恰好把它反转成覆盖 ⇒ 恢复轮的生产者归属被静默冲掉。
+            result["dispatch_log"] = (
+                retried.get("dispatch_log") or resume_extra.get("dispatch_log")
+            )
+        return result
 
 
 def route_after_intent(state: AgentState) -> str:
@@ -957,8 +999,8 @@ def build_supervisor_graph(checkpointer: BaseCheckpointSaver | None = None):
 
     拓扑:
       intent_recognition →(条件)→ general_conversation / answer_fusion / entity_extraction
-      entity_extraction → supervisor →(条件)→ 4 subagent / safety_compliance
-      4 subagent + general_conversation → safety_compliance → answer_fusion → END
+      entity_extraction → supervisor →(条件)→ 4 业务 agent / 员工节点(含 consult 咨询) / safety_compliance
+      业务 agent + 员工节点 + general_conversation → safety_compliance → answer_fusion → END
 
     checkpointer: 传入 SqliteSaver 等以启用跨请求状态持久化
     (thread_id = conversation_id, 多轮记忆由 checkpoint 承载)

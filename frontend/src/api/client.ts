@@ -81,7 +81,7 @@ export function isForbiddenError(e: unknown): boolean {
 async function fetchWithAuthRefresh(url: string, options: RequestInit): Promise<Response> {
   // login 请求不需要 auth, 也不应触发 unauthorized handler
   const isAuthFree = url.includes('/auth/login') || url.includes('/auth/refresh')
-  const doFetch = () => fetch(`${BASE_URL}${url}`, withAuth(options))
+  const doFetch = () => fetch(`${BASE_URL}${url}`, withAuth(options, isAuthFree))
   let res = await doFetch()
   if (res.status === 401 && getRefreshToken() && !isAuthFree) {
     // 尝试 refresh
@@ -120,9 +120,12 @@ export async function requestRaw(url: string, options: RequestInit = {}): Promis
   return fetchWithAuthRefresh(url, options)
 }
 
-function withAuth(options: RequestInit): RequestInit {
+function withAuth(options: RequestInit, isAuthFree = false): RequestInit {
   const token = getAccessToken()
-  if (!token) {
+  // ⚠️ 2026-11-04 (波次三): auth-free 请求(login/refresh)在未登录态调用是
+  //   **正常流程**, token 恒为空 —— 对它们告警等于每次登录都在控制台喊
+  //   "token 丢了", 纯误导。告警只留给"本该有 token 却没有"的请求。
+  if (!token && !isAuthFree) {
     console.warn('[VRstaff] withAuth: token 为空! localStorage keys:',
       Object.keys(localStorage).filter(k => k.startsWith('vrstaff')))
   }
@@ -211,14 +214,19 @@ export async function logout() {
   clearTokens()
 }
 
-/** SSE 流式响应 (token via query string, 因为 EventSource 不支持自定义 header)
+/** SSE 流式响应 (token 走 Authorization header)
+ *  ⚠️ 2026-11-04: 删除 "?token=" query 传递 —— 本函数用的是 fetch() 而非
+ *  EventSource, fetch 完全可以带自定义 header(旧注释的技术依据不成立);
+ *  query 里的 token 会落进 uvicorn 访问日志与中间代理日志(波次二 · H4)。
  *  signal: AbortController 信号 — 停止生成用 (Phase 1) */
 export function fetchStream(url: string, body: unknown, signal?: AbortSignal): Promise<Response> {
   const token = getAccessToken()
-  const sep = url.includes('?') ? '&' : '?'
-  return fetch(`${BASE_URL}${url}${sep}token=${encodeURIComponent(token || '')}`, {
+  return fetch(`${BASE_URL}${url}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
     body: JSON.stringify(body),
     signal,
   })

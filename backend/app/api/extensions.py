@@ -930,8 +930,16 @@ async def dispatch_query(ext, query: str) -> list[dict]:
     et = ext.get("type") if isinstance(ext, dict) else ext.type
     econfig = ext.get("config") if isinstance(ext, dict) else ext.config
     if et == "weknora":
+        # ⭐ 2026-11-04 (波次二 · M3): search_weknora 是同步 httpx.Client
+        #   (单次最长 WEKNORA_TIMEOUT=8s), 直接 return 会把**整个事件循环**
+        #   卡住 —— POST /api/extensions/{id}/test 期间其他用户的 SSE 流
+        #   全部冻结。to_thread 卸到 worker 线程; graph_rag 那条路本来就
+        #   跑在独立线程的 loop 里, to_thread 对它同样无害。
+        import asyncio
+
         from app.retrieval.weknora_client import search_weknora
-        return search_weknora(query)
+
+        return await asyncio.to_thread(search_weknora, query)
 
     if et == "mcp":
         from app.retrieval.mcp_client import search_mcp
@@ -964,8 +972,14 @@ async def dispatch_query(ext, query: str) -> list[dict]:
         ]
 
     if et == "api":
+        # ⭐ 同 weknora 分支: 同步 httpx 不许在事件循环里裸调 (波次二 · M3)。
+        #   econfig 类型是 Any | None, client 内部全走 config.get ⇒ 空 dict 等价
+        #   None; dict(...) 把 mypy 的 arg-type 收干净 (2026-11-05 审查)。
+        import asyncio
+
         from app.retrieval.custom_api_client import search_custom_api
-        raw = search_custom_api(query, econfig)
+
+        raw = await asyncio.to_thread(search_custom_api, query, dict(econfig or {}))
         return [
             {"source": "api", "id": r.get("id", ""),
              "content": r.get("content", ""),

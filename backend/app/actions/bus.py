@@ -413,21 +413,42 @@ class ActionBus:
             #   而 SSE 的 approval_required 事件要把它们下发给前端(用户据此
             #   知道"这道审批有 72 小时窗口")。丢掉返回值 = 事件少两个字段,
             #   且不报错 —— 前端只会静默少显示一个过期时间。
-            approval_id = repo.create_approval(
-                req.task_id, action_id, requested_by=req.requested_by
-            )
-            # 任务同步挂起: EXECUTING → WAITING_APPROVAL。这一步若靠"调用方
-            # 记得推状态机", 挂起语义就散落在每个发动作的地方; 放在总线,
-            # 高风险动作停进 PENDING_APPROVAL 与任务进 WAITING_APPROVAL
-            # 恒为同一时刻。best-effort: 任务不在 EXECUTING(如纯数据态演练)
-            # 时 CAS 落空即可, 不影响动作本身的等待语义。
-            if req.task_id:
-                repo.compare_and_set_status(
+            #
+            # ⭐ S2 · C1 (SPEC orchestration-review-fix-spec): 建单 + 任务挂起
+            #   合并为**同一事务**(create_approval_and_suspend_task), 且纳入
+            #   try —— 此前 create_approval 在 try 外, 失败异常从 _record 穿透
+            #   invoke 的「永不抛异常」契约; 与 CAS 又是两个独立事务, 建单后
+            #   崩溃会留下"动作等人批、任务却没挂起"的半态。失败路径把动作行
+            #   收敛为 FAILED 并吞异常(契约: 失败以 outcome 表达)。
+            #   任务不在 EXECUTING(如纯数据态演练)时 CAS 落空(suspended=False)
+            #   不是错误, 与旧 best-effort 语义逐字一致。
+            try:
+                approval_id, _suspended = repo.create_approval_and_suspend_task(
                     req.task_id,
-                    from_status="EXECUTING",
-                    to_status="WAITING_APPROVAL",
-                    actor="system",
+                    action_id,
+                    requested_by=req.requested_by,
                     reason=f"{req.tool_name}({level.value}) 等待审批: {reason}",
+                )
+            except Exception as exc:  # noqa: BLE001 - 契约优先: 失败以 outcome 表达
+                err = f"审批单创建失败: {type(exc).__name__}: {exc}"
+                logging.getLogger(__name__).warning(
+                    "[bus] 动作 %s 建审批单失败, 收敛为 FAILED: %s", action_id, err
+                )
+                try:
+                    repo.finish_action(action_id, STATUS_FAILED, error=err)
+                except Exception:  # noqa: BLE001 - 收尾失败也不能打断契约
+                    pass
+                return ActionOutcome(
+                    status=STATUS_FAILED,
+                    executed=False,
+                    replayed=False,
+                    needs_approval=False,
+                    result="",
+                    reason=err,
+                    level=level,
+                    idempotency_key=key,
+                    action_id=action_id,
+                    error=err,
                 )
 
         # ── 通知外部观察者(SSE / 审计 UI)─────────────────────────────

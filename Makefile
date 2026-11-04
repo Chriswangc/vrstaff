@@ -162,6 +162,10 @@ test-safe: ## 分 4 个进程顺序跑全量测试(规避 Windows 全量内存�
 lint: ## 用 ruff 检查代码
 	@cd $(BACKEND_DIR) && ruff check app/ tests/
 
+.PHONY: mypy
+mypy: ## 后端类型检查 (non-strict 起步, 见 pyproject [tool.mypy]; 必须在 backend/ 跑)
+	@cd $(BACKEND_DIR) && python -m mypy
+
 .PHONY: format
 format: ## 用 ruff 自动格式化代码
 	@cd $(BACKEND_DIR) && ruff format app/ tests/

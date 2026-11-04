@@ -103,7 +103,11 @@ class TestTaskLifecycle:
             "/api/tasks", params={"employee_id": "it_support"}
         )
         assert listing.status_code == 200
-        ids = {t["task_id"] for t in listing.json()}
+        # ⚠️ 2026-11-04: 8-L 起返回 {"tasks": [...], "total": N}, 不再是裸 list
+        #    —— 本用例此前按裸 list 迭代, 在 HEAD 上恒 TypeError (E2E offline
+        #    实测抓出), 一直没被跑红是因为列表端点形状变更批没跟跑这条。
+        body = listing.json()
+        ids = {t["task_id"] for t in body.get("tasks", [])}
         assert task["task_id"] in ids
 
         detail = admin_client.get(f"/api/tasks/{task['task_id']}")

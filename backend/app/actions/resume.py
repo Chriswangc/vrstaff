@@ -41,6 +41,7 @@ import logging
 
 from app.actions.bus import ActionBus, ActionRequest
 from app.tasks import repo
+from app.tasks.state_machine import TERMINAL_STATES
 
 logger = logging.getLogger(__name__)
 
@@ -95,7 +96,9 @@ def resume_after_decision(task_id: str, *, actor: str = "approver") -> dict:
     task = repo.get_task(task_id)
     if task is None:
         return {"resumed": [], "settled": [], "final": {"task_id": task_id, "skipped": "no_task"}}
-    if (task.get("status") or "") in ("DONE", "FAILED", "CANCELLED"):
+    # ⭐ S4 · C4 (SPEC): 终态清单以 state_machine.TERMINAL_STATES 为唯一真相源 ——
+    #   此前这里硬编码元组, 状态机加终态时这边必然漏(两份真相迟早漂)。
+    if (task.get("status") or "") in TERMINAL_STATES:
         return {
             "resumed": [],
             "settled": [],

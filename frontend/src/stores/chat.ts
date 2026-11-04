@@ -1,9 +1,9 @@
 /**
  * stores/chat.ts — 多轮记忆支持（v2 upgrade）+ auth SSE 调用
  *
- * sendMessage 改用 fetchStream (api/client.ts) — SSE 流式响应走 ?token=
- * query 参数, 因 EventSource/fetch 流式读 body 时无法自定义 Authorization header.
- * 后端 deps.py 已支持 query token fallback.
+ * sendMessage 用 fetchStream (api/client.ts) — SSE 流式响应的 token 走
+ * Authorization header (2026-11-04 起; 旧 "?token=" query 传递已删除,
+ * 它会把 token 泄进访问日志 —— 见 client.ts fetchStream 的注释).
  */
 
 import { create } from 'zustand'
@@ -482,9 +482,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
     activeBuffer = createStreamBuffer((text) => emitToBubbleTo(convId, text))
 
     try {
-      // SSE 流式: 用 fetchStream (api/client.ts), token 走 query 参数,
-      // 因 EventSource / 流式读 body 时无法设置 Authorization header.
-      // 后端 deps._extract_bearer 已支持 ?token= fallback.
+      // SSE 流式: 用 fetchStream (api/client.ts), token 走 Authorization header
+      // (2026-11-04 起, 见 client.ts fetchStream 的注释).
       activeAbort = new AbortController()
       const response = await fetchStream(
         '/chat',

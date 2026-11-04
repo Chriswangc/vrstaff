@@ -16,11 +16,6 @@ build/
 .eggs/
 .pytest_cache/
 .pytest-tmp*/
-# 测试污染: app/main.py 的 lifespan 会 mkdir(settings.MODELS_DIR / ...),
-# 而 tests/test_backend_port_alignment.py 用 MagicMock 顶替 settings, 于是
-# Path(MagicMock) 被字符串化成字面量 "MagicMock", 在 backend/ 下长出一棵
-# 空目录树。根因是那条测试没给真实临时路径。
-/backend/MagicMock/
 # 外部工具(mimosa)的运行时会话/钩子状态, 不是项目资产。
 # 历史上被误提交过 —— 用 `git rm -r --cached backend/.mimosa` 取消跟踪。
 /backend/.mimosa/

@@ -102,13 +102,23 @@ markers = [
 ]
 
 # ============================================================
-# Mypy(可选,目前不强制开启;后端项目可单独启用)
+# Mypy (2026-11-04 波次三 · M6): 后端类型检查起步
 # ============================================================
-
+# ⭐ 定位: **non-strict 起步**, 先让"类型错误是隐形的"这件事结束,
+#   再谈严格度 —— 一步到位 strict 会爆出海量存量, 那是没人看的墙。
+# 运行: cd backend && python -m mypy  (⚠️ files 相对 CWD 解析, 必须在 backend/ 跑)
+# 基线与消化计划见 deliverables/engineering-assurance/ 交付报告(本批次)。
+# ⚠️ CI 未接线: ci.yml 有超时预算守卫(test_ci_timeout_budget_guard),
+#   加 job 必须连带更新预算推导 —— 刻意留给后续批次单独做。
 [tool.mypy]
 python_version = "3.11"
-ignore_missing_imports = true
+files = ["app"]
+exclude = ["app/learn/"]  # L1-L5 教学模块, 拆仓批次另行处置(specs/task-action-spec §198)
+ignore_missing_imports = true     # 第三方库无 stub 的先放行(嵌入/milvus/neo4j 驱动等)
+check_untyped_defs = true         # 有函数体的都查, 哪怕没标类型
 warn_unused_ignores = true
+warn_redundant_casts = true
+no_implicit_optional = true
 
 # ============================================================
 # Coverage 配置

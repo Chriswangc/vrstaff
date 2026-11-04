@@ -84,9 +84,16 @@ pytest>=8.3
 pytest-asyncio>=0.24
 
 # --- Auth (needed by the app code but missing from requirements; restored) ---
-python-jose[cryptography]>=3.3.0
+# floor 3.4.0: 3.3.0 ships CVE-2024-33663/33664 (fixed in 3.4.0).
+# our decode pins algorithms=["HS256"] which dodges the main attack surface,
+# but the floor must not sit on a vulnerable version. (keep this file ASCII-only)
+python-jose[cryptography]>=3.4.0
 bcrypt>=4.0
 python-multipart>=0.0.9
+
+# --- Dev toolchain (type checking; `make mypy`) ---
+# 2026-11-05 review: without pinning it here, `make mypy` breaks on a fresh env.
+mypy>=2.4
 
 # Note (dev branch): bge-m3 + bge-reranker-v2-m3 are loaded locally via
 # sentence-transformers + FlagEmbedding (see backend/app/utils/embedding_client.py).

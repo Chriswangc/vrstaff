@@ -60,7 +60,13 @@ class ClaimAgent(BaseAgent):
                     # ⭐⭐ 带上降级说明 (2026-10-29 修): 检索全灭时要说
                     #   "暂时查不了", 而不是"工单流程里没有"。
                     "claim": no_result_answer("claim", retrieval.get("failed_paths")),
-                }
+                },
+                # ⭐ S3 · B1 (SPEC orchestration-review-fix-spec): 高风险早退
+                #   分支同样要回传检索结果 —— safety 的 context_text 与
+                #   citations 侧车都从它取; 漏回传 = 该路径引用侧车恒空。
+                #   三处口径以 knowledge 为准, 守卫:
+                #   tests/agents/test_highrisk_retrieval_return.py
+                "retrieval_results": retrieval,
             })
 
         llm = get_llm(temperature=0.1)

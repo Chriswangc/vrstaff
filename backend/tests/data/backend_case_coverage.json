@@ -16,6 +16,7 @@
       "[w5] 旁路守卫: MCP 工具的 func 直连传输层(真扫描扫出绕过)"
     ]
   },
+  "tests/actions/test_executing_recovery.py": {},
   "tests/actions/test_exit_point_guard.py": {
     "TestSingleExitPoint::test_transport_is_only_called_from_inside_the_bus_executor": [
       "[w5] 出口守卫: API 层出现总线之外的传输层直调"
@@ -92,6 +93,7 @@
       "[w3] 护栏没启用也照样记录筛查结果"
     ]
   },
+  "tests/agents/test_highrisk_retrieval_return.py": {},
   "tests/agents/test_hop_primary_priority_guard.py": {
     "TestSelectPrimaryForState::test_falls_back_to_static_priority_without_produce_records": [
       "[w4] 融合：无产出记录时不再退回静态优先级"
@@ -404,6 +406,8 @@
       "[w7] 图节点白名单少了 troubleshooting（直连落点未注册）"
     ]
   },
+  "tests/graph/test_resume_node_whitelist.py": {},
+  "tests/graph/test_router_cache_separation.py": {},
   "tests/graph/test_state_declared_keys_guard.py": {
     "test_initial_state_resets_handoff_rejected_reason": [
       "[w4] 初始 state：转交被拒原因没有每轮清空"
@@ -722,6 +726,7 @@
       "端口对齐守卫（改掉 vite 默认端口）"
     ]
   },
+  "tests/test_chat_sse_auth.py": {},
   "tests/test_chat_stream_logging_guard.py": {
     "test_chat_module_has_module_level_logging": [
       "[w10] chat.py：模块级必须有 import logging"
@@ -772,6 +777,7 @@
       "[w9] CI 预算守卫：清单不是字面量列表时不再 fail-closed"
     ]
   },
+  "tests/test_compose_no_literal_secrets.py": {},
   "tests/test_conversation_delete_semantics.py": {
     "test_chat_stream_never_recreates_a_deleted_conversation": [
       "[8-V] 收尾落库改回直接建行(复活路径的另一条入口)"
@@ -970,6 +976,7 @@
       "MCP 子进程闸门（局部闸门被摘掉 ⇒ 该文件重新真起子进程）"
     ]
   },
+  "tests/test_extension_offloop_guard.py": {},
   "tests/test_extraction_failure_status_guard.py": {
     "test_partial_failure_does_not_raise_and_keeps_good_chunks": [
       "[w10] 抽取：部分块失败不得丢掉成功块的产出"
@@ -1122,6 +1129,7 @@
       "[w3] ask() 开始看总开关"
     ]
   },
+  "tests/test_judgment_thresholds.py": {},
   "tests/test_llm_usage_switch_guard.py": {
     "test_include_usage_setting_is_not_dead": [
       "[w9] usage 开关守卫：LLM_INCLUDE_USAGE 又是死配置"
@@ -1834,6 +1842,30 @@
       "kind": "impossible"
     },
     {
+      "file": "tests/actions/test_executing_recovery.py",
+      "case": "TestApprovalAtomicity::test_approval_and_suspend_are_atomic",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 6 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/actions/test_executing_recovery.py",
+      "case": "TestApprovalAtomicity::test_suspend_miss_is_not_an_error",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 6 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/actions/test_executing_recovery.py",
+      "case": "TestStuckExecutingRecovery::test_fresh_executing_action_is_not_swept",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 6 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/actions/test_executing_recovery.py",
+      "case": "TestStuckExecutingRecovery::test_stuck_executing_converges_to_failed",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 6 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
       "file": "tests/actions/test_exit_point_guard.py",
       "case": "TestGuardIsNotVacuous::test_the_whole_app_tree_was_actually_scanned",
       "reason": "断言的是**守卫自己的扫描根**（app/ 下 >20 个 .py、现扫到 144；且 actions/bus.py、retrieval/mcp_client.py、agents/employees.py 在名单里）⇒ 要打红只能删/改名产品文件或改测试里的 APP_DIR ⇒ 非「改产品行为」可办。",
@@ -1988,6 +2020,12 @@
       "case": "TestSingleAgentIsVerbatim::test_single_output_with_notice_keeps_notice",
       "kind": "pending",
       "reason": "8-AF 登记待补测：本文件 15 条用例里，7 条已被实测证明（7X∪8Y 合并证据集），2 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/agents/test_highrisk_retrieval_return.py",
+      "case": "test_knowledge_still_returns_retrieval_highrisk",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 2 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/agents/test_output_key_producer_attribution.py",
@@ -2644,6 +2682,18 @@
       "reason": "8-AF 登记待补测：本文件 4 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），2 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
+      "file": "tests/graph/test_resume_node_whitelist.py",
+      "case": "test_valid_resume_node_runs_without_error_entry",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 3 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/graph/test_router_cache_separation.py",
+      "case": "test_reset_clears_both_caches",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 4 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
       "file": "tests/graph/test_state_declared_keys_guard.py",
       "case": "TestStateUpdateKeys::test_scan_covers_both_agent_and_graph_packages",
       "reason": "断言 covered == {\"agents\",\"graph\"}，扫描集合完全由**测试文件自身**的常量 _SCAN_GLOBS 与「两个包目录里存在 .py 文件」决定 ⇒ 产品侧唯一能改变结果的做法是删空 app/agents 或 app/graph 整个包（那不是行为变异，且会让全仓 import 失败）⇒ 无杠杆。",
@@ -3244,6 +3294,36 @@
       "reason": "8-AF 登记待补测：本文件 9 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
+      "file": "tests/test_chat_sse_auth.py",
+      "case": "test_chat_header_path_unaffected_by_query_token",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 6 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_chat_sse_auth.py",
+      "case": "test_chat_with_bearer_header",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 6 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_chat_sse_auth.py",
+      "case": "test_chat_with_invalid_query_token_returns_401",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 6 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_chat_sse_auth.py",
+      "case": "test_chat_without_auth_returns_401",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 6 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_compose_no_literal_secrets.py",
+      "case": "test_compose_env_example_exists",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 2 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
       "file": "tests/test_conversation_delete_semantics.py",
       "case": "test_conversation_exists_reflects_reality",
       "kind": "pending",
@@ -3454,6 +3534,12 @@
       "reason": "8-AF 登记待补测：本文件 16 条用例里，10 条已被实测证明（7X∪8Y 合并证据集），8 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
+      "file": "tests/test_extension_offloop_guard.py",
+      "case": "test_custom_api_call_runs_off_the_event_loop_thread",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 2 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
       "file": "tests/test_fake_llm_scripts.py",
       "case": "TestFakeLLMScripts::test_intent_script_matches_pydantic_schema",
       "kind": "pending",
@@ -3584,6 +3670,60 @@
       "case": "test_users_table_also_isolated",
       "reason": "唯一判红通道 = 往生产库写 users 行: 用例断言 `_count_rows(prod, 'users') == before`, 而 admin._conn() 连的是 config.settings.SQLITE_PATH(隔离期 = 临时库) ⇒ 生产库计数必然不变。⇒ 要它变红只能让 admin._conn() 连到生产库路径(同上一条: 主仓复验会污染真实生产库的 users 表)⇒ 不登记。旁路(让 admin 建表失败/连接只读)只能让用例**报错**而不是让『生产库被写入』这句断言变红 ⇒ 不是冲着该用例断言的性质去的专属变异。",
       "kind": "impossible"
+    },
+    {
+      "file": "tests/test_judgment_thresholds.py",
+      "case": "test_all_thresholds_covers_every_surface",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_judgment_thresholds.py",
+      "case": "test_guardrail_actions_cover_every_hazard",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_judgment_thresholds.py",
+      "case": "test_ordering_invariants_hold",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_judgment_thresholds.py",
+      "case": "test_precedence_is_strictly_ordered",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_judgment_thresholds.py",
+      "case": "test_rag_gate_thresholds_are_ordered_safely",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_judgment_thresholds.py",
+      "case": "test_routing_reads_central_thresholds_not_hardcoded",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_judgment_thresholds.py",
+      "case": "test_severity_upgrades_existing_review_only",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_judgment_thresholds.py",
+      "case": "test_thresholds_are_unit_interval_or_scale",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_judgment_thresholds.py",
+      "case": "test_unregistered_hazard_is_logged_not_silently_defaulted",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/test_mutation_conclusion_guard.py",
@@ -4248,6 +4388,26 @@
   ],
   "_pending_measurement": [
     {
+      "file": "tests/actions/test_executing_recovery.py",
+      "case": "TestApprovalAtomicity::test_approval_and_suspend_are_atomic",
+      "reason": "8-AF 登记待补测：本文件 6 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/actions/test_executing_recovery.py",
+      "case": "TestApprovalAtomicity::test_suspend_miss_is_not_an_error",
+      "reason": "8-AF 登记待补测：本文件 6 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/actions/test_executing_recovery.py",
+      "case": "TestStuckExecutingRecovery::test_fresh_executing_action_is_not_swept",
+      "reason": "8-AF 登记待补测：本文件 6 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/actions/test_executing_recovery.py",
+      "case": "TestStuckExecutingRecovery::test_stuck_executing_converges_to_failed",
+      "reason": "8-AF 登记待补测：本文件 6 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
       "file": "tests/actions/test_resume.py",
       "case": "TestApprovedActionResumes::test_action_guards_pass_on_a_real_resume_ledger",
       "reason": "8-AF 登记待补测：本文件 6 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
@@ -4366,6 +4526,11 @@
       "file": "tests/agents/test_fusion_supplementary_merge.py",
       "case": "TestSingleAgentIsVerbatim::test_single_output_with_notice_keeps_notice",
       "reason": "8-AF 登记待补测：本文件 15 条用例里，7 条已被实测证明（7X∪8Y 合并证据集），2 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/agents/test_highrisk_retrieval_return.py",
+      "case": "test_knowledge_still_returns_retrieval_highrisk",
+      "reason": "8-AF 登记待补测：本文件 2 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/agents/test_output_key_producer_attribution.py",
@@ -4913,6 +5078,16 @@
       "reason": "8-AF 登记待补测：本文件 4 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），2 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
+      "file": "tests/graph/test_resume_node_whitelist.py",
+      "case": "test_valid_resume_node_runs_without_error_entry",
+      "reason": "8-AF 登记待补测：本文件 3 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/graph/test_router_cache_separation.py",
+      "case": "test_reset_clears_both_caches",
+      "reason": "8-AF 登记待补测：本文件 4 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
       "file": "tests/graph/test_used_agents_counts_producers.py",
       "case": "TestUsedAgentsCountsProducers::test_dispatch_entry_is_counted",
       "reason": "8-AF 登记待补测：本文件 6 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
@@ -5398,6 +5573,31 @@
       "reason": "8-AF 登记待补测：本文件 9 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
+      "file": "tests/test_chat_sse_auth.py",
+      "case": "test_chat_header_path_unaffected_by_query_token",
+      "reason": "8-AF 登记待补测：本文件 6 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_chat_sse_auth.py",
+      "case": "test_chat_with_bearer_header",
+      "reason": "8-AF 登记待补测：本文件 6 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_chat_sse_auth.py",
+      "case": "test_chat_with_invalid_query_token_returns_401",
+      "reason": "8-AF 登记待补测：本文件 6 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_chat_sse_auth.py",
+      "case": "test_chat_without_auth_returns_401",
+      "reason": "8-AF 登记待补测：本文件 6 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_compose_no_literal_secrets.py",
+      "case": "test_compose_env_example_exists",
+      "reason": "8-AF 登记待补测：本文件 2 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
       "file": "tests/test_conversation_delete_semantics.py",
       "case": "test_conversation_exists_reflects_reality",
       "reason": "8-AF 登记待补测：本文件 8 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
@@ -5563,6 +5763,11 @@
       "reason": "8-AF 登记待补测：本文件 16 条用例里，10 条已被实测证明（7X∪8Y 合并证据集），8 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
+      "file": "tests/test_extension_offloop_guard.py",
+      "case": "test_custom_api_call_runs_off_the_event_loop_thread",
+      "reason": "8-AF 登记待补测：本文件 2 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
       "file": "tests/test_fake_llm_scripts.py",
       "case": "TestFakeLLMScripts::test_intent_script_matches_pydantic_schema",
       "reason": "8-AF 登记待补测：本文件 6 条用例里，4 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
@@ -5641,6 +5846,51 @@
       "file": "tests/test_graph_rag.py",
       "case": "test_build_context_text_labels_weknora",
       "reason": "8-AF 登记待补测：本文件 3 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_judgment_thresholds.py",
+      "case": "test_all_thresholds_covers_every_surface",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_judgment_thresholds.py",
+      "case": "test_guardrail_actions_cover_every_hazard",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_judgment_thresholds.py",
+      "case": "test_ordering_invariants_hold",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_judgment_thresholds.py",
+      "case": "test_precedence_is_strictly_ordered",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_judgment_thresholds.py",
+      "case": "test_rag_gate_thresholds_are_ordered_safely",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_judgment_thresholds.py",
+      "case": "test_routing_reads_central_thresholds_not_hardcoded",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_judgment_thresholds.py",
+      "case": "test_severity_upgrades_existing_review_only",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_judgment_thresholds.py",
+      "case": "test_thresholds_are_unit_interval_or_scale",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_judgment_thresholds.py",
+      "case": "test_unregistered_hazard_is_logged_not_silently_defaulted",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/test_number_truth_source.py",

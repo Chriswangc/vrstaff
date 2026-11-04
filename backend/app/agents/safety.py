@@ -3,11 +3,14 @@
 模块名: safety.py
 作用: 安全合规 Agent — 纯规则引擎，不依赖 LLM
 
-4 条规则（企业内部知识库场景）:
+5 条规则（企业内部知识库场景）:
   1. 信息声明: 所有业务回答追加"以最新技术文档为准"
   2. 工单时效提示: claim 意图回答追加 SLA 时效
   3. 敏感信息脱敏: 手机号/身份证/银行卡自动打码
   4. 保密提示: 内部系统涉密关键词触发"内部资料不得外传"
+  5. 未解决转人工: 上游回答出现转人工关键词(含连续多轮未解决)时,
+     追加转人工提示并置 should_transfer (S5 · B5: 此前 docstring 只
+     声明 4 条, 代码注释却写"规则 5", 编号自相矛盾)
 
 ⭐ 文案全部来自 DomainProfile(app/domain/), 本模块只保留**规则逻辑**:
   领域中立的是"确定性规则引擎", 领域相关的是"用哪几句话、哪几个关键词、
@@ -239,11 +242,6 @@ def _evaluate_escalation(state: AgentState, answer: str, citation_report: dict |
     )
 
 
-def _empty_verdict(state: AgentState):
-    """没有答案时的升级判定 (必然不升级, 但要留下痕迹)。"""
-    return _evaluate_escalation(state, "", None)
-
-
 class SafetyComplianceAgent(BaseAgent):
     """
     安全合规 Agent — 强制收敛点
@@ -435,11 +433,13 @@ class SafetyComplianceAgent(BaseAgent):
         #   "这一轮加过没有"是整轮次语义 —— 回环第二跳换了答案,
         #   新答案就拿不到可执行的下一步, 用户看到一条没有下文的死胡同。
         _hint = build_transfer_hint(_intent)
-        if unresolved_count >= 3:
+        if unresolved_count >= settings.UNRESOLVED_TRANSFER_THRESHOLD:
             if _hint not in answer:
                 answer += _hint
                 modified = True
-                self.log("连续 3 轮未解决，建议转人工")
+                self.log(
+                    f"连续 {settings.UNRESOLVED_TRANSFER_THRESHOLD} 轮未解决，建议转人工"
+                )
             safety_checks["should_transfer"] = True
             safety_checks["transfer_target"] = _target
             # ⚠️ 必须记下"是哪条规则触发的": chat.py 要靠它组装前端转交卡片的
@@ -452,15 +452,15 @@ class SafetyComplianceAgent(BaseAgent):
 
         # ⚠️ 只在上游原始回答里匹配, 不能匹配改写后的 answer ——
         #   否则本层自己追加的免责声明("如有疑问请联系运维")会触发转人工。
-        #
-        #   ⚠️ 提示文本按**答案内容**去重 (与规则 1~4 同一个作用域缺陷):
-        #   "这一轮加过没有"是整轮次语义 —— 回环第二跳换了答案,
-        #   新答案就拿不到可执行的下一步, 用户看到一条没有下文的死胡同。
+        #   (提示文本按答案内容去重的纪律见上方 _hint 处的注释, 不再重复)
         if _turn_unresolved:
             if _hint not in answer:
                 answer += _hint
                 modified = True
-                self.log("高风险拒答，建议转人工")
+                # ⚠️ 日志要与**触发条件**一致: 本分支由转人工关键词命中
+                #   (上游明确说"没答上来"), 不是高风险拒答 —— 高风险拒答
+                #   有自己的路径, 两者混用日志会让排障者认错现场 (S5 · B4)。
+                self.log("上游未解决，建议转人工")
             if not safety_checks.get("should_transfer"):
                 safety_checks["should_transfer"] = True
                 safety_checks["transfer_target"] = _target

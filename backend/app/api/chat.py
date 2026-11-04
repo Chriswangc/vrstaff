@@ -1384,8 +1384,8 @@ async def chat(
 ):
     """流式对话接口（SSE）- 需登录, 自动归属 user_id.
 
-    SSE 流式响应 (EventSource / fetchStream) 客户端无法自定义 Authorization header,
-    接受 ?token=<access_token> query 参数作为 fallback (与 header 等价).
+    客户端用 fetch()(fetchStream) 携带 Authorization header (2026-11-04 起:
+    "?token=" query fallback 已移除, token 进 URL 会泄进访问日志).
     """
     message = body.message.strip()
     if not message:

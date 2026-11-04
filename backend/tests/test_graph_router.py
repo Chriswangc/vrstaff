@@ -256,7 +256,7 @@ def test_diagnostic_gate_passthrough_when_no_pending(monkeypatch, tmp_path):
 def test_get_graph_singleton():
     """get_graph() returns same instance on subsequent calls."""
     from app.graph import router
-    router._graph = None
+    router.reset_graph_cache()  # ⚠️ 走公共 API, 不戳 _graph_sync 内部变量 (S1 起缓存已拆双份)
     fake_graph = MagicMock()
     with patch.object(router, "build_graph", return_value=fake_graph):
         a = router.get_graph()
@@ -268,7 +268,7 @@ def test_get_graph_singleton():
 def test_get_graph_builds_once():
     """build_graph called only once across multiple get_graph calls."""
     from app.graph import router
-    router._graph = None
+    router.reset_graph_cache()
     with patch.object(router, "build_graph") as mock_build:
         mock_build.return_value = MagicMock()
         router.get_graph()

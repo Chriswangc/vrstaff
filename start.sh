@@ -165,11 +165,15 @@ kill_pid() {
     rm -f "$pidfile"
 }
 
-# 静默检查 URL 是否返回 2xx。
-# 注意: mingw curl + Git Bash 下 `curl -o /dev/null` 会失败（exit 23 write error），
-# 必须用 -o NUL（Windows NUL 设备）才稳。
+# 静默检查 URL 是否可达(只看 curl 退出码, 不看状态码)。
+# ⚠️ 2026-11-05 审查: 平台分支的规则只写一处 —— curl_quiet **委托** http_code,
+#   不再自己持有第二份 `-o NUL | -o /dev/null` 分支。
+#   (Git Bash 下 curl 的 `-o /dev/null` 会 exit 23, Windows 才用 `-o NUL`;
+#    而 Linux 上 `-o NUL` 会真的落一个名为 NUL 的垃圾文件 —— 当初踩的坑
+#    是 curl 的 -o **参数**, 不是 shell 重定向: `> /dev/null` 两边都成立。)
+#   副作用: 超时从 2s 放宽到 http_code 的 5s —— 等待轮询场景无感知。
 curl_quiet() {
-    curl -s -o NUL -m 2 "$1"
+    http_code "$1" > /dev/null
 }
 
 # 等待某个 URL 返回 2xx/3xx
@@ -191,10 +195,14 @@ wait_http() {
 #   当成"服务没起来", 于是"活着但降级"和"死了"长得一模一样 ——
 #   而这两者的处置完全不同(前者继续跑并提示, 后者该退出报错)。
 http_code() {
-    # ⚠️ 输出目标要**分平台**: Git Bash 下 `curl -o /dev/null` 会 exit 23
-    #   (write error, 实测), 所以 Windows 用 NUL 设备; 而在 Linux/macOS 上
-    #   `-o NUL` 会真的**落一个名为 NUL 的文件**在工作目录里。
-    #   $MSYSTEM 由 Git Bash/MinGW 设置, 用来区分这两边。
+    # ⚠️ 不能用 curl -f: -f 遇 4xx/5xx 会返回非零 ⇒ "依赖降级(503)"会被
+    #   当成"服务没起来", 于是"活着但降级"和"死了"长得一模一样 ——
+    #   而这两者的处置完全不同(前者继续跑并提示, 后者该退出报错)。
+    #   ⚠️ 输出目标要**分平台**, 且本函数必须**自包含**(行为级守卫
+    #     TestStartReadinessBehavior 只抽取本函数到探针脚本里执行 ——
+    #     引用别的 helper 会让探针里它变成未定义函数, 平台分支必须留在这):
+    #     Git Bash 下 curl 的 `-o /dev/null` 会 exit 23 (write error), 用 NUL;
+    #     Linux/macOS 上 `-o NUL` 会真的落一个名为 NUL 的文件。$MSYSTEM 区分。
     #   (CI 的 ubuntu-latest 也会跑这组行为级守卫 —— 见
     #    tests/test_health_semantics_guard.py::TestStartScriptReadinessBehavior)
     if [ -n "${MSYSTEM:-}" ]; then
@@ -353,7 +361,7 @@ start_neo4j() {
         local status
         status=$(docker inspect --format='{{.State.Health.Status}}' "$NEO4J_CONTAINER" 2>/dev/null || echo "starting")
         if [ "$status" = "healthy" ]; then
-            ok "Neo4j 就绪 → http://localhost:27474 (neo4j/password)"
+            ok "Neo4j 就绪 → http://localhost:27474 (凭据见 docker/.env, 不再内嵌字面密码)"
             return 0
         fi
         if [ $((i % 10)) -eq 0 ] && [ $i -gt 0 ]; then
@@ -737,7 +745,7 @@ cmd_start() {
     echo "=============================================="
     echo "  前端对话界面:  http://localhost:$FRONTEND_PORT"
     echo "  后端 API:      http://localhost:$BACKEND_PORT/api/health"
-    echo "  Neo4j 浏览器:  http://localhost:27474  (neo4j/password)"
+    echo "  Neo4j 浏览器:  http://localhost:27474  (凭据见 docker/.env)"
     echo "  Milvus gRPC:   localhost:19530 (嵌入向量由本地 bge-m3/bge-reranker 计算后写入)"
     echo "  数据持久化:    $VRSTAFF_DATA_DIR\\{neo4j,milvus,models,sqlite,uploads}"
     echo ""

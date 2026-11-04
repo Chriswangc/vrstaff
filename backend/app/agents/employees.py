@@ -12,7 +12,7 @@
      → 现有 knowledge/business/troubleshooting/claim 是**意图**维度切分的
        (问什么类型的问题), 而员工是**岗位**维度切分的 (谁来干活)。两个维度
        正交, 强行合并会让"员工"变成"意图的别名", 也就回不到 Q9 要求的
-       "5 个独立 Agent 节点、差异在代码里可见"。
+       "独立 Agent 节点、差异在代码里可见"——现为 7 个岗位(初版 5)。
        新增分支也保证既有 48 条 Q&A 黄金集走的路径**一字不变**。
 
   2. 为什么 handoff 是一个**独立节点**而不是员工内的循环?
@@ -100,7 +100,7 @@ def tool_loop_degradation(exc: Exception, reason: str = "bind_tools_failed") -> 
       —— 两者迟早不同步, 而"状态字段不许撒谎"(AGENTS.md §27)说的正是这个。
 
     ⭐ 为什么要留 ``reason`` 参数: 研究员员工(deep_employee)的工具循环有
-      **三条**不同的退化路径(bind_tools 失败 / LLM 取不到 / deepagents 工厂失败
+      **四条**不同的退化路径(bind_tools 失败 / LLM 取不到 / deepagents 工厂失败
       / invoke 失败), 它们是**不同的现象** ⇒ 必须能区分, 否则排查者只能靠猜。
 
     :param exc: 触发降级的异常(只记类型, 不记消息 —— 消息可能带内部细节)

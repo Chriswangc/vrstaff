@@ -1,0 +1,91 @@
+{
+  "_note": "这是 2026-11-05 批次 8-AG 的**后端侧实测快照**。与 7X/8Y 同形: cases 是**实测**抽出来的失败用例 nodeid(pytest 插件 report.nodeid, 结构化来源)。⚠️ 7X/8Y 两份快照**原封不动** —— 本守卫读的是「合并视图」(7X ∪ 8Y ∪ 8AG),合并口径见 scripts/dev/backend_case_evidence.py。⚠️ 与整轮实跑不同, 本批9 条全部经官方跑器 --only **子集**逐条实跑(每条独立 变异→pytest→还原),子集结论的边界写在各条 --only 输出与交付报告里。",
+  "_snapshot_of_commit": "working-tree@8-AG",
+  "_measured_at": "2026-11-05T01:27+0800",
+  "_scope": "批次 8-AG: 本批新增的 9 条 [8-AG] 变异(S1-S5 编排修复 + 波次二安全修复), --only 逐条实跑",
+  "_schema": 1,
+  "_case_name_forms": {
+    "pytest": "backend/tests/x.py::TestC::test_a[param] —— 过滤形态 = **整条 nodeid**"
+  },
+  "entries_total": 9,
+  "cases_total": 14,
+  "mapping": {
+    "router 图缓存分叉回潮（同步/异步重新共享一个缓存）": {
+      "tests": [
+        "tests/graph/test_router_cache_separation.py"
+      ],
+      "cases": [
+        "backend/tests/graph/test_router_cache_separation.py::test_async_first_sync_stays_bare",
+        "backend/tests/graph/test_router_cache_separation.py::test_both_caches_memoize_independently",
+        "backend/tests/graph/test_router_cache_separation.py::test_sync_first_async_still_gets_checkpointer"
+      ]
+    },
+    "ActionBus 审批建单异常穿透 invoke（永不抛契约被打破）": {
+      "tests": [
+        "tests/actions/test_executing_recovery.py"
+      ],
+      "cases": [
+        "backend/tests/actions/test_executing_recovery.py::TestApprovalAtomicity::test_create_approval_failure_yields_failed_outcome_not_raise"
+      ]
+    },
+    "EXECUTING 停滞动作行清扫被摘掉（崩溃遗留永久悬挂）": {
+      "tests": [
+        "tests/actions/test_executing_recovery.py"
+      ],
+      "cases": [
+        "backend/tests/actions/test_executing_recovery.py::TestStuckExecutingRecovery::test_run_due_tasks_sweeps_stuck_actions"
+      ]
+    },
+    "business 高风险早退不回传检索结果（citations 侧车恒空）": {
+      "tests": [
+        "tests/agents/test_highrisk_retrieval_return.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_highrisk_retrieval_return.py::test_highrisk_early_exit_returns_retrieval[business]"
+      ]
+    },
+    "诊断恢复轮 resume_node 白名单被摘掉（无兜底 KeyError 回潮）": {
+      "tests": [
+        "tests/graph/test_resume_node_whitelist.py"
+      ],
+      "cases": [
+        "backend/tests/graph/test_resume_node_whitelist.py::test_agent_returned_dispatch_log_survives_resume_extra",
+        "backend/tests/graph/test_resume_node_whitelist.py::test_error_entry_reaches_the_resume_agent",
+        "backend/tests/graph/test_resume_node_whitelist.py::test_invalid_resume_node_falls_back_and_records_error"
+      ]
+    },
+    "safety 未解决阈值回到硬编码字面量（config 可调面旁路）": {
+      "tests": [
+        "tests/test_judgment_thresholds.py"
+      ],
+      "cases": [
+        "backend/tests/test_judgment_thresholds.py::test_safety_unresolved_threshold_reads_config_not_hardcoded"
+      ]
+    },
+    "deps 的 ?token= query fallback 回潮（token 泄进访问日志）": {
+      "tests": [
+        "tests/test_chat_sse_auth.py"
+      ],
+      "cases": [
+        "backend/tests/test_chat_sse_auth.py::test_chat_with_query_token_is_rejected",
+        "backend/tests/test_chat_sse_auth.py::test_deps_no_query_token_fallback"
+      ]
+    },
+    "compose 的 Neo4j 字面密码回潮（凭据重新进 git）": {
+      "tests": [
+        "tests/test_compose_no_literal_secrets.py"
+      ],
+      "cases": [
+        "backend/tests/test_compose_no_literal_secrets.py::test_neo4j_credentials_use_env_interpolation"
+      ]
+    },
+    "dispatch_query 的 to_thread 被摘（同步 httpx 冻结事件循环）": {
+      "tests": [
+        "tests/test_extension_offloop_guard.py"
+      ],
+      "cases": [
+        "backend/tests/test_extension_offloop_guard.py::test_weknora_call_runs_off_the_event_loop_thread"
+      ]
+    }
+  }
+}
