@@ -413,6 +413,10 @@ CI 门禁首次通过）。真正的欠账**不在"能力"，而在三类**：
 
 ### E-8 SQLite 未开 WAL、19 处裸 connect
 
+> ✅ **已修（2026-10-22 批次 7-E，本报告 §16）**：WAL + 连接纪律已落地，
+> 守卫 `tests/test_sqlite_wal_guard.py` 存在且 WAL 变异已进注册表（§39.9）。
+> 直接引用本节原文会把已修项报成未修（2026-11-04 回填横幅）。
+
 - **证据** ⚠️ 全仓无 `PRAGMA journal_mode=WAL`；19 处 `sqlite3.connect` 无 `timeout`/
   `isolation_level`（`tasks/queue.py:98`、`tasks/repo.py`、`auth/user_repo.py`(7)、
   `observability/tracer.py:298,362`、`api/{admin,conversation,extensions,traces}.py`）。

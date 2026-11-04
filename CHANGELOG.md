@@ -9,6 +9,63 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 编排评审修复实施 + 缺陷修复迭代（修复/安全/工具）（2026-11-04）
+
+**为什么**
+
+- `specs/orchestration-review-fix-spec.md`（2026-10-30 落盘）的 S1-S5 一直未实施，
+  其中 S1 是 P0：router 同步/异步图共享 `_graph` 缓存，同步路径先调用会让生产
+  异步图丢失 checkpointer → 多轮记忆静默失效。
+- 项目全面体检（三路侦察 45+ 条候选）确认的高/中优缺陷一并修复。
+- 交付报告：`deliverables/engineering-assurance/orchestration-review-implementation-2026-11-04-8ag.md`。
+
+**修复（编排，S1-S5 全量实施）**
+
+- S1（P0）：`graph/router.py` 图缓存拆双（`_graph_sync`/`_graph_async`），
+  `reset_graph_cache()` 成为唯一公共复位面。守卫：`tests/graph/test_router_cache_separation.py`。
+- S2（P1）：`repo.create_approval_and_suspend_task` 把「建审批单 + 任务挂起 + 审计事件」
+  合并同一事务，`ActionBus.invoke` 恢复「永不抛异常」契约；`runner.sweep_stuck_executing_actions`
+  收敛 EXECUTING 停滞动作行（与任务级 watchdog 正交；阈值 `EXECUTING_STUCK_THRESHOLD_SECONDS=1800`）。
+  守卫：`tests/actions/test_executing_recovery.py`。
+- S3（P1）：business/claim 高风险早退补回传 `retrieval_results`（citations 侧车不再恒空）；
+  诊断恢复轮 `resume_node` 白名单 + 兜底。守卫 ×2。
+- S4/S5：魔法数字收敛到唯一可调面（config/模块常量分层）；docstring 漂移批处理 +
+  死代码/死表达式清理。守卫并入 `tests/test_judgment_thresholds.py`。
+
+**修复（安全/部署）**
+
+- backend 新增 `.dockerignore`：`.env`（真实密钥）等不再被 `COPY . .` 打进镜像层。
+- SSE 鉴权弃 `?token=` query（token 泄进访问日志；前端 fetchStream 改 Authorization
+  header，后端移除 query fallback）。守卫：`test_chat_sse_auth.py` 重写 + 源码扫描。
+- Neo4j 字面密码（compose 三处）→ `${NEO4J_PASSWORD}` 插值，真实值进 gitignored env；
+  `docker/.env.example` 模板；start.sh 过时提示修正。守卫：`test_compose_no_literal_secrets.py`。
+- `extensions.dispatch_query` 同步 httpx 包 `asyncio.to_thread`（原最长 8s 冻结整个
+  事件循环）。守卫：`test_extension_offloop_guard.py`。
+
+**修复（低成本清扫）**
+
+- `POST /api/feedback` 挂鉴权 + 非法 rating 回 422（原全站唯一无鉴权端点）；
+  `shell_server` 白名单移除 `env`、timeout 兑现"上限 120"docstring 承诺；
+  `diagnostic.py` 静默吞错改 `logger.warning`；`MagicMock/` 垃圾树**根因修复**
+  （`test_main.py` 钉真实 tmp 目录，gitignore 条目撤除）；`python-jose>=3.4.0`
+  （CVE 下限）；删 `DEBUG` 僵尸配置；`withAuth` 登录请求不再误告警；
+  `start.sh curl_quiet` 补平台分支（Linux 上不再落 NUL 垃圾文件）；
+  修复 HEAD 既有红：`test_e2e_task_lifecycle` 未跟上 8-L 返回形状。
+
+**基建**
+
+- mypy 起步（non-strict，`make mypy`；基线 143 errors/48 files 记账不清；CI 未接线）。
+- 变异注册表 +9 条（全部实跑 RED），矩阵 manifest 重建（127 文件/522 登记）；
+  实测证据入快照 `8AG-mutation-case-map.snapshot.json`（与 7X/8Y 同一合并视图）。
+- 验证：黄金集冒烟门禁通过；multihop 6/6；E2E offline 48/48；前端 853/853 + tsc 0 错误。
+
+**提交前 code-review 双轴审查（2026-11-05）修复 7 项**
+
+- dispatch_log 覆盖真 bug（恢复轮 `**resume_extra` 冲掉 agent 的 produce 归属）；
+  CAS 纪律由代码兑现（`_cas_status_in_conn` 共享原语）；8-AG 实测证据入册；
+  find_stuck 弃 ISO 字典序改 `julianday`；curl_quiet 委托 http_code（平台分支单份）；
+  mypy 入 requirements；SPEC §九补记 #6-#11。详见交付报告 §9。
+
 ### Super-agent 架构对齐（新增）：Watchdog / Trigger 两级过滤 / 投机执行·受限版 / 上下文预算（2026-11-02）
 
 **为什么**
