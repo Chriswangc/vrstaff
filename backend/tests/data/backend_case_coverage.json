@@ -2450,19 +2450,7 @@
     },
     {
       "file": "tests/evaluation/test_multihop_suite.py",
-      "case": "TestNegativeControl::test_hop_budget_overrun_is_caught",
-      "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 17 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），2 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/evaluation/test_multihop_suite.py",
       "case": "TestNegativeControl::test_missing_answer_element_is_caught",
-      "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 17 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），2 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/evaluation/test_multihop_suite.py",
-      "case": "TestNegativeControl::test_missing_disclaimer_is_caught",
       "kind": "pending",
       "reason": "8-AF 登记待补测：本文件 17 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），2 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
@@ -2498,12 +2486,6 @@
     },
     {
       "file": "tests/graph/test_chief_consult_loop_guard.py",
-      "case": "TestConsultDispatchCompleteness::test_consult_dispatch_carries_employee_question_await",
-      "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/graph/test_chief_consult_loop_guard.py",
       "case": "TestConsultDispatchCompleteness::test_employee_node_is_routable_after_consult",
       "kind": "pending",
       "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
@@ -2517,12 +2499,6 @@
     {
       "file": "tests/graph/test_chief_consult_loop_guard.py",
       "case": "TestConsultLoopBudget::test_await_reply_within_budget_returns_to_supervisor",
-      "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/graph/test_chief_consult_loop_guard.py",
-      "case": "TestConsultLoopBudget::test_budget_exhausted_goes_to_fusion",
       "kind": "pending",
       "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
@@ -2570,18 +2546,6 @@
     },
     {
       "file": "tests/graph/test_chief_consult_loop_guard.py",
-      "case": "TestConsultQuestionConsumed::test_self_intro_path_also_clears",
-      "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/graph/test_chief_consult_loop_guard.py",
-      "case": "TestConsultToolTableSync::test_budget_exhausted_strips_consult_tools",
-      "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/graph/test_chief_consult_loop_guard.py",
       "case": "TestConsultToolTableSync::test_tool_names_cover_every_employee",
       "kind": "pending",
       "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
@@ -2607,12 +2571,6 @@
     {
       "file": "tests/graph/test_chief_consult_loop_guard.py",
       "case": "TestFrontDeskRegistration::test_duties_non_empty",
-      "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/graph/test_chief_consult_loop_guard.py",
-      "case": "TestFrontDeskRegistration::test_handoff_back_to_front_desk_is_rejected",
       "kind": "pending",
       "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
@@ -2655,12 +2613,6 @@
     {
       "file": "tests/graph/test_chief_consult_loop_guard.py",
       "case": "TestReplyInjectionAndSynthesis::test_no_replies_no_injection",
-      "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/graph/test_chief_consult_loop_guard.py",
-      "case": "TestReplyInjectionAndSynthesis::test_replies_are_injected_into_prompt",
       "kind": "pending",
       "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
@@ -4874,17 +4826,7 @@
     },
     {
       "file": "tests/evaluation/test_multihop_suite.py",
-      "case": "TestNegativeControl::test_hop_budget_overrun_is_caught",
-      "reason": "8-AF 登记待补测：本文件 17 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），2 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/evaluation/test_multihop_suite.py",
       "case": "TestNegativeControl::test_missing_answer_element_is_caught",
-      "reason": "8-AF 登记待补测：本文件 17 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），2 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/evaluation/test_multihop_suite.py",
-      "case": "TestNegativeControl::test_missing_disclaimer_is_caught",
       "reason": "8-AF 登记待补测：本文件 17 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），2 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
@@ -4914,11 +4856,6 @@
     },
     {
       "file": "tests/graph/test_chief_consult_loop_guard.py",
-      "case": "TestConsultDispatchCompleteness::test_consult_dispatch_carries_employee_question_await",
-      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/graph/test_chief_consult_loop_guard.py",
       "case": "TestConsultDispatchCompleteness::test_employee_node_is_routable_after_consult",
       "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
@@ -4930,11 +4867,6 @@
     {
       "file": "tests/graph/test_chief_consult_loop_guard.py",
       "case": "TestConsultLoopBudget::test_await_reply_within_budget_returns_to_supervisor",
-      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/graph/test_chief_consult_loop_guard.py",
-      "case": "TestConsultLoopBudget::test_budget_exhausted_goes_to_fusion",
       "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
@@ -4974,16 +4906,6 @@
     },
     {
       "file": "tests/graph/test_chief_consult_loop_guard.py",
-      "case": "TestConsultQuestionConsumed::test_self_intro_path_also_clears",
-      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/graph/test_chief_consult_loop_guard.py",
-      "case": "TestConsultToolTableSync::test_budget_exhausted_strips_consult_tools",
-      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/graph/test_chief_consult_loop_guard.py",
       "case": "TestConsultToolTableSync::test_tool_names_cover_every_employee",
       "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
@@ -5005,11 +4927,6 @@
     {
       "file": "tests/graph/test_chief_consult_loop_guard.py",
       "case": "TestFrontDeskRegistration::test_duties_non_empty",
-      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/graph/test_chief_consult_loop_guard.py",
-      "case": "TestFrontDeskRegistration::test_handoff_back_to_front_desk_is_rejected",
       "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
@@ -5045,11 +4962,6 @@
     {
       "file": "tests/graph/test_chief_consult_loop_guard.py",
       "case": "TestReplyInjectionAndSynthesis::test_no_replies_no_injection",
-      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/graph/test_chief_consult_loop_guard.py",
-      "case": "TestReplyInjectionAndSynthesis::test_replies_are_injected_into_prompt",
       "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {

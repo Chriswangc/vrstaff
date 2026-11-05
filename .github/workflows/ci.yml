@@ -25,6 +25,35 @@ concurrency:
 
 jobs:
   # ============================================================
+  # mypy 类型检查 (2026-11-06 批次 8-AM: mypy 全清零后接线防回潮)
+  # ============================================================
+  mypy-typecheck:
+    name: mypy (backend type check)
+    runs-on: ubuntu-latest
+    # ⭐ 8-AM: mypy 全清零(143 → 0, 154 文件)后接线 —— 防"类型面回潮"。
+    #   · 独立轻量 job: 只装 mypy(不装运行时依赖 —— [tool.mypy] 的
+    #     ignore_missing_imports 放行第三方 stub 缺失), 全量实测 ≈ 7-9 分钟
+    #     ⇒ timeout 15 给足余量。
+    #   · 不触碰 @budget 块: 预算守卫(test_ci_timeout_budget_guard)只管
+    #     **变异矩阵 job** 的条数/上限, 独立类型 job 无连带(已验证)。
+    #   · 每次 push 都跑: 轻量(不占配额大头), 类型回归即时可见。
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install mypy
+        run: pip install "mypy>=2.4"
+
+      - name: Run mypy
+        working-directory: backend
+        run: python -m mypy
+
+  # ============================================================
   # 后端测试(包含 L0 回归 + L1-L4 学习测试)
   # ============================================================
   test-backend:
@@ -373,12 +402,18 @@ jobs:
     #       ⇒ 分类标签会骗人 ⇒ 模型要**按文件**算:
     #         `python -m scripts.dev.probe_mutation_cost_model --measure`
     #       (已在库; 它走**与整轮同一个跑者** ⇒ 测出来的秒数就是变异阶段的真实成本)
-    # @budget entries: 1078
+    # @budget entries: 1086
     # @budget baseline_seconds: 2303.7
     # @budget per_entry_seconds: 10.59
     # @budget safety_factor: 8
     # @budget shards: 6
     # @budget shard_seconds: 1687.3, 1561.1, 1726.4, 1585.3, 1653.5, 1508.2
+    # ⚠️⚠️ **2026-11-06 批次 8-AM 的诚实账目**(mypy CI 接线 + 待补测第三批):
+    #   · 注册表 **1078** → **1086**: +8 条一对一变异(chief_consult 回环 5 /
+    #     front_desk 1 / multihop 检查器 2), **8/8 --only 实跑 RED**;
+    #   · 待补测 **403** → **395**(wiring 9 / office 11 / 8AM 8 累计清算);
+    #   · 新增 job `mypy-typecheck`(timeout 15min, 独立轻量, 不占变异预算);
+    #   · 证据快照 `8AM-mutation-case-map.snapshot.json` 入合并视图。
     # ⚠️⚠️ **2026-11-06 批次 8-AK 的诚实账目**(office 推导层变异):
     #   · 注册表 **1075** → **1078**: +3 条(waiting 独立计数摘除 / unknown
     #     态永不返回 / 主状态优先级空表), **3/3 --only 实跑 RED**; 证据快照

@@ -1924,6 +1924,74 @@ def main() -> int:
             r"    for state in []:  # 变异: 优先级空表, 永远落 idle",
             ["tests/test_office_endpoint.py"],
         ),
+        # ── 8-AM 待补测第三批: chief_consult 回环 4 条 + handoff 前台 1 条 ──
+        (
+            "consult 派单不带转述问题（员工不知道主管在问什么）",
+            # 冲着 test_consult_dispatch_carries_employee_question_await。
+            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
+            r"^                    \"consult_question\": question,$",
+            r'                    "consult_question": "",  # 变异: 不带转述问题',
+            ["tests/graph/test_chief_consult_loop_guard.py"],
+        ),
+        (
+            "咨询预算永不耗尽（回环无硬顶）",
+            # 冲着 test_budget_exhausted_goes_to_fusion。
+            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
+            r"^            if _consult_rounds_used\(state\) <= settings\.CHIEF_CONSULT_MAX_ROUNDS:$",
+            r"            if True:  # 变异: 预算永不耗尽",
+            ["tests/graph/test_chief_consult_loop_guard.py"],
+        ),
+        (
+            "预算耗尽也不摘 consult 工具（双闸的 supervisor 侧失效）",
+            # 冲着 test_budget_exhausted_strips_consult_tools。
+            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
+            r"^            and consult_rounds_used < settings\.CHIEF_CONSULT_MAX_ROUNDS$",
+            r"            and True  # 变异: 耗尽也不摘工具",
+            ["tests/graph/test_chief_consult_loop_guard.py"],
+        ),
+        (
+            "员工答复后不清 consult_question（跨轮残留, AGENTS §8 纪律）",
+            # 冲着 test_employee_clears_consult_question_after_answering。
+            BACKEND_ROOT / "app" / "agents" / "employees.py",
+            r"^                \"consult_question\": \"\",$",
+            r'                "consult_question": question,  # 变异: 消费不清空',
+            ["tests/graph/test_chief_consult_loop_guard.py"],
+        ),
+        (
+            "员工答复不注入主管综合作答 prompt（回环断线）",
+            # 冲着 test_replies_are_injected_into_prompt。
+            # ⭐ 锚 reply_lines 来源行(避开 "\n" 字面转义泥潭, 8-AJ §206 同族)。
+            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
+            r"^( +)reply_lines = \[\"\", \"## 已收到的员工答复\"\]$",
+            r"\1reply_lines = []  # 变异: 员工答复不注入 prompt",
+            ["tests/graph/test_chief_consult_loop_guard.py"],
+        ),
+        (
+            "handoff 转回前台不被拒（转交链多一次无效弹跳）",
+            # 冲着 test_handoff_back_to_front_desk_is_rejected。
+            # dst 检查摘掉后, front_desk 在 registry 里 ⇒ 转回前台变 True。
+            BACKEND_ROOT / "app" / "domain" / "employees.py",
+            r"^    if spec is None or dst not in spec\.handoff_targets:$",
+            r"    if spec is None:  # 变异: 前台拒绝被摘(dst 不再校验)",
+            ["tests/graph/test_chief_consult_loop_guard.py"],
+        ),
+        # ── 8-AM 待补测第三批: multihop 套件 2 条 ──
+        (
+            "multihop 跳数上限检查被摘（超轮不被抓）",
+            # 冲着 test_hop_budget_overrun_is_caught。
+            BACKEND_ROOT / "app" / "evaluation" / "multihop.py",
+            r"^        rounds <= max_rounds,$",
+            r"        True,  # 变异: 跳数检查恒过",
+            ["tests/evaluation/test_multihop_suite.py"],
+        ),
+        (
+            "multihop 合规声明检查被摘（缺声明不被抓）",
+            # 冲着 test_missing_disclaimer_is_caught。
+            BACKEND_ROOT / "app" / "evaluation" / "multihop.py",
+            r"^( +)ok_disc = bool\(DISCLAIMER\) and DISCLAIMER in answer$",
+            "\\1ok_disc = True  # 变异: 声明检查恒过",
+            ["tests/evaluation/test_multihop_suite.py"],
+        ),
         (
             "RRF 去重键回潮成 content[:100]（不同事实被合并、排名灌水）",
             # ⭐ 8-AH 修复的 P9: 三级键(id → 全文摘要 → 跳过)。
