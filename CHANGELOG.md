@@ -9,6 +9,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### chat 清零 + office 推导层变异（工具链）（2026-11-06）
+
+**为什么**
+
+- 8-AJ 队列：chat.py 10 条（mypy 最大单文件）+ 待补测下一簇（office 推导层
+  36 条里先清算 3 条设计不变量）。
+- 交付报告：`deliverables/engineering-assurance/office-mutations-mypy3-2026-11-06-8ak.md`。
+
+**mypy 三批（86 → 62，累计 143 → 62）**
+
+- chat.py 10 条清零（_resolve 标注诚实化 / astream_events config 兜底 /
+  graph_input 双型 / history_msgs 基类 / cited index 防御）；
+- mcp_client 6 条（stdio command fail-loud / contents 兜底 / fields Any）；
+- supervisor 6 条（_AGENT_BY_NODE 标注 / content 联合 / **`_routing_map()`
+  提炼**——条件边映射两处重复合一）；
+- 族 A（`base.message_text` content 收窄 helper，6 文件）与
+  族 B（`chat_invoke` 放宽 `| Runnable`，bind_tools 返回值 4 条）；
+- 族 C（`= None` 默认标注）10 条。
+
+**office 推导层 3 条变异（3/3 RED，证据快照 8AK）**
+
+- waiting 独立计数摘除 / unknown 态永不返回 / 主状态优先级空表——三条
+  设计不变量（AGENTS office 节）各配一变异。
+- **排障教训**：waiting/unknown 首跑绿——变异锚在行版 `derive_work_state`，
+  而 `/api/office` 走计数版 `derive_work_state_from_counts`（8-U 双入口）+
+  degraded 分支直接返回常量。targets 补 `tests/test_office_derivation.py`
+  （纯函数直测）后全红 ⇒ **变异 targets 必须覆盖被测行为的真实入口，
+  双入口函数两边都验**。
+
+**账目**：注册表 1075 → 1078；待补测 416 → 403；mypy CI 接线仍待超时预算批次。
+
 ### wiring 待补测清算 + mypy 二批消化（工具链）（2026-11-06）
 
 **为什么**
