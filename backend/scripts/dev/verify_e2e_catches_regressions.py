@@ -1756,6 +1756,32 @@ def main() -> int:
             ["tests/test_judgment_thresholds.py"],
         ),
         (
+            "seed 向量路回读校验被还原成 WARN-continue-True（Milvus:✓ 撒谎回潮）",
+            # ⭐ 8-AH 修复 (AGENTS §210 尾巴): faqs 回读不等/写入异常必须让
+            #   seed_retrieval 返回 False —— 变异还原成无条件 True。
+            BACKEND_ROOT / "data" / "seed_data.py",
+            r"^        return not vector_failed$",
+            r"        return True  # 变异: 还原 WARN-continue-True",
+            ["tests/test_seed_vector_count_guard.py"],
+        ),
+        (
+            "RRF 去重键回潮成 content[:100]（不同事实被合并、排名灌水）",
+            # ⭐ 8-AH 修复的 P9: 三级键(id → 全文摘要 → 跳过)。
+            #   变异还原成 content[:100], 同前缀不同事实会重新被合并
+            #   (状态看板 P9 判据 _p9_fixed 的原文场景)。
+            BACKEND_ROOT / "app" / "retrieval" / "graph_rag.py",
+            r"^            item_id = item\.get\(\"id\"\)\n"
+            r"            content = item\.get\(\"content\"\) or \"\"\n"
+            r"            if item_id is not None:\n"
+            r"                key = str\(item_id\)\n"
+            r"            elif content:\n"
+            r"                key = \"c:\" \+ hashlib\.sha256\(content\.encode\(\"utf-8\"\)\)\.hexdigest\(\)\n"
+            r"            else:\n"
+            r"                key = \"\"$",
+            "            key = (item.get('content') or '')[:100]  # 变异: 还原 content 去重键",
+            ["tests/retrieval/test_rrf_dedup_key_guard.py"],
+        ),
+        (
             "deps 的 ?token= query fallback 回潮（token 泄进访问日志）",
             # ⭐ 2026-11-04 H4: query token 通道已关闭, header 是唯一鉴权通道。
             #   变异把 fallback 两行加回 _extract_bearer。

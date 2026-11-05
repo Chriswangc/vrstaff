@@ -564,6 +564,7 @@
       "[w6] 重排: 源码里又出现 index_map.get(i, 0.0) 默认分形态"
     ]
   },
+  "tests/retrieval/test_rrf_dedup_key_guard.py": {},
   "tests/retrieval/test_weknora_kb_ids_contract.py": {
     "test_explicit_empty_kb_ids_means_query_nothing": [
       "WeKnora 显式空 kb_ids 被当成'没配置'"
@@ -1734,6 +1735,7 @@
       "脚本编码守卫（去掉 .ps1 的 UTF-8 BOM）"
     ]
   },
+  "tests/test_seed_vector_count_guard.py": {},
   "tests/test_source_names_citation.py": {
     "TestBothPathsAgreeOnName::test_faq_name_identical_across_paths": [
       "FAQ 标题兜底（删掉 question 回落 = FAQ 溯源断链）"
@@ -2842,6 +2844,24 @@
       "case": "test_usage_source_keeps_exact_numbers",
       "kind": "pending",
       "reason": "8-AF 登记待补测：本文件 6 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/retrieval/test_rrf_dedup_key_guard.py",
+      "case": "test_id_none_falls_back_to_content_key",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 4 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/retrieval/test_rrf_dedup_key_guard.py",
+      "case": "test_id_none_same_content_merges",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 6 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/retrieval/test_rrf_dedup_key_guard.py",
+      "case": "test_no_id_same_content_merges",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 6 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/retrieval/test_weknora_kb_ids_contract.py",
@@ -4242,6 +4262,12 @@
       "kind": "impossible"
     },
     {
+      "file": "tests/test_seed_vector_count_guard.py",
+      "case": "test_matching_replay_still_returns_true",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 3 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
       "file": "tests/test_source_names_citation.py",
       "case": "TestBothPathsAgreeOnName::test_faq_doc_id_stays_empty",
       "kind": "pending",
@@ -5201,6 +5227,21 @@
       "file": "tests/observability/test_token_source_contract.py",
       "case": "test_usage_source_keeps_exact_numbers",
       "reason": "8-AF 登记待补测：本文件 6 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/retrieval/test_rrf_dedup_key_guard.py",
+      "case": "test_id_none_falls_back_to_content_key",
+      "reason": "8-AF 登记待补测：本文件 4 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/retrieval/test_rrf_dedup_key_guard.py",
+      "case": "test_id_none_same_content_merges",
+      "reason": "8-AF 登记待补测：本文件 6 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/retrieval/test_rrf_dedup_key_guard.py",
+      "case": "test_no_id_same_content_merges",
+      "reason": "8-AF 登记待补测：本文件 6 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/retrieval/test_weknora_kb_ids_contract.py",
@@ -6296,6 +6337,11 @@
       "file": "tests/test_role_permission_effectiveness.py",
       "case": "test_viewer_can_read_tasks_but_not_create",
       "reason": "8-AF 登记待补测：本文件 18 条用例里，13 条已被实测证明（7X∪8Y 合并证据集），8 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_seed_vector_count_guard.py",
+      "case": "test_matching_replay_still_returns_true",
+      "reason": "8-AF 登记待补测：本文件 3 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/test_source_names_citation.py",

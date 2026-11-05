@@ -47,18 +47,27 @@ if str(BACKEND_ROOT) not in sys.path:
 
 
 class _RecordingStore:
-    """向量库替身: 只实现 seed 真正用到的两个方法, 并记录调用顺序。
+    """向量库替身: 只实现 seed 真正用到的方法, 并记录调用顺序。
 
-    ⚠️ 只实现 seed 真正调用的方法, 不实现 get_all / search 等多余方法。
+    ⚠️ 只实现 seed 真正调用的方法, 不实现 search 等多余方法。
        替身比生产更宽容 = 把生产的 AttributeError 藏起来 = 假绿
        (本项目已连栽 3 次)。
+       ⚠️ 2026-11-06 (8-AH): seed 新增了**回读行数校验**(get_all) ⇒
+       替身必须跟着实现 —— 本替身实现为"返回 add 进来的条数",
+       与生产语义(写多少读多少)一致。
     """
 
     def __init__(self) -> None:
         self.calls: list[dict] = []
+        self.stored: list[str] = []
 
     def clear_collection(self, name: str) -> None:
         self.calls.append({"op": "clear", "collection_name": name})
+        self.stored = []
+
+    def get_all(self, collection_name: str) -> list[dict]:
+        self.calls.append({"op": "get_all", "collection_name": collection_name})
+        return [{"content": f"row-{n}"} for n in range(len(self.stored))]
 
     def add_documents(
         self,
@@ -76,6 +85,7 @@ class _RecordingStore:
                 "metadatas": list(metadatas or []),
             }
         )
+        self.stored.extend(ids)
 
 
 def _patch_retrieval(monkeypatch, tmp_path):
@@ -114,8 +124,11 @@ def test_seed_retrieval_builds_both_paths(tmp_path, monkeypatch):
 
     # ---- 向量路 ----
     ops = [c.get("op") for c in store.calls]
-    assert ops == ["clear", "add"], (
-        f"向量路的调用顺序/集合不对: {ops} —— 期望先 clear_collection('faqs') 再 add_documents"
+    # ⚠️ 2026-11-06 (8-AH): 末尾多一步 get_all —— 新增的**回读行数校验**
+    #   (写入后必须验"读回来的=写出去的"), 顺序钉死为先清后灌再回读
+    assert ops == ["clear", "add", "get_all"], (
+        f"向量路的调用顺序/集合不对: {ops} —— "
+        f"期望 clear_collection('faqs') → add_documents → get_all(回读校验)"
     )
 
     # ⭐⭐ 必须**先清空再灌**:

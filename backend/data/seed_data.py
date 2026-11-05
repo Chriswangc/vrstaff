@@ -33,7 +33,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from app.kg.builder import get_kg_builder
 
-
 # ============================================================
 # Mock 数据加载(优先 JSON,否则用内置 fallback)
 # ============================================================
@@ -50,7 +49,7 @@ def _load_json(filename: str, fallback_key: str | None = None) -> list[dict]:
     path = MOCK_DIR / filename
     if path.exists():
         try:
-            with open(path, "r", encoding="utf-8") as f:
+            with open(path, encoding="utf-8") as f:
                 return json.load(f)
         except Exception as e:
             print(f"[seed][WARN] {filename} 加载失败,使用 fallback: {e}")
@@ -135,7 +134,8 @@ def _build_relations_from_data(faqs: list[dict], error_codes: list[dict], depart
         ec_code = ec.get("code", "")
         ec_name = ec.get("name", "")  # 中文描述
         for faq in faqs:
-            faq_tags = faq.get("tags", [])
+            # (faq_tags 曾在此赋值但从未使用 —— 8-AH 清理; tags 匹配若日后
+            #  需要启用, 从 faq.get("tags", []) 重新取)
             faq_text = faq.get("question", "") + faq.get("answer", "")
             # 错误码出现在 FAQ 文本中 → RESOLVES 关系
             if ec_code and ec_code in faq_text:
@@ -204,7 +204,7 @@ def seed_neo4j() -> bool:
             # 关系: fallback 基础关系 + 自动构建的关系
             all_relations = _FALLBACK_RELATIONS + auto_relations
             builder.create_relations(all_relations)
-            print(f"[seed] Neo4j 图谱导入完成:")
+            print("[seed] Neo4j 图谱导入完成:")
             print(f"  - products: {len(products)}")
             print(f"  - features: {len(features)}")
             print(f"  - faqs: {len(faqs)}")
@@ -226,9 +226,10 @@ def seed_neo4j() -> bool:
 def seed_retrieval() -> bool:
     """把 FAQ 文本写入 Milvus(本地 bge-m3 嵌入) + BM25 内存索引。失败不致命。"""
     try:
-        from app.retrieval.chroma_store import get_chroma_store  # 类名保留兼容旧调用
-        from app.retrieval.bm25 import BM25Index
         from app.config import settings
+        from app.retrieval.bm25 import BM25Index
+        from app.retrieval.chroma_store import get_chroma_store  # 类名保留兼容旧调用
+
         # ⚠️ derive_source_name **必须在使用它之前**导入(它在下面的 FAQ 循环里
         #   就要用)。导入语句若留在循环之后, Python 会把整个函数作用域的同名
         #   名字判成**局部变量** -> 循环里第一次调用就抛
@@ -287,6 +288,7 @@ def seed_retrieval() -> bool:
         #   却被 Milvus 的成败绑架 —— 容器一停, 关键词路跟着一起不建,
         #   检索从"降级"直接掉成"全灭", 而外层只打印一句
         #   "retrieval 导入失败", 看不出是哪一路废的(成功日志掩盖失败的老毛病)。
+        vector_failed = False
         try:
             store = get_chroma_store()
             store.clear_collection("faqs")
@@ -306,8 +308,21 @@ def seed_retrieval() -> bool:
                 metadatas=metadatas,
             )
             print(f"[seed] Milvus 'faqs' 已写入 {len(docs)} 条 FAQ(本地 bge-m3 嵌入)")
+            # ⭐ 写完立刻回读行数校验 (2026-11-06 批次 8-AH, AGENTS §210 留的尾巴):
+            #   BM25 路在下方有同款"写完立刻回读校验", 向量路此前没有 ——
+            #   嵌入模型未预加载时 add_documents 抛异常被 except 吞成 WARN,
+            #   汇总照样打 "Milvus:✓" 而 faqs 集合实际为 0 (2026-11-04 实测一晚,
+            #   多跳套件 5/6 失败才暴露)。get_all 走封装查询路径, flush 后可见
+            #   (add_documents 内部已 flush)。
+            written = store.get_all("faqs")
+            if len(written) != len(docs):
+                print(f"[seed][ERROR] faqs 回读 {len(written)} 条 != 写入 {len(docs)} 条 "
+                      "—— 向量路不完整, 向量检索将降级/失效 (原因见上方 WARN/日志)",
+                      file=sys.stderr)
+                vector_failed = True
         except Exception as e:
             print(f"[seed][WARN] 向量路失败, BM25 关键词路继续构建: {e}")
+            vector_failed = True
 
         # BM25(纯内存,无需任何外部服务)
         #
@@ -334,7 +349,11 @@ def seed_retrieval() -> bool:
             print(f"[seed][ERROR] BM25 索引回读为空: {bm25_path}", file=sys.stderr)
             return False
         print(f"[seed] BM25 索引已保存并回读校验通过: {bm25_path} ({len(reloaded.ids)} 条)")
-        return True
+        # ⭐ 向量路的结果参与返回值 (8-AH): 之前向量路失败只 WARN 然后 return True,
+        #   汇总打 "Milvus:✓" 而 faqs 集合为 0 —— 成功日志掩盖失败的同族事故。
+        #   返回 False ⇒ main 汇总打 Milvus:✗ 且退出码 1 ⇒ start.sh 显式 warn
+        #   (运行时的 BM25 降级哲学不变 —— 那是"运行", 这里管的是"导入如实汇报")。
+        return not vector_failed
     except Exception as e:
         print(f"[seed][WARN] retrieval 导入失败(不影响主链路): {e}")
         return False
@@ -477,6 +496,14 @@ def main() -> int:
     ok_scenarios = import_scenarios()
     if ok_kg:
         print(f"\n[seed] 完成（Neo4j ✓ Milvus:{'✓' if ok_rv else '✗'} Tools:{'✓' if ok_tools else '✗'} Scenarios:{'✓' if ok_scenarios else '✗'}）")
+        if not ok_rv:
+            # ⭐ 8-AH: 向量路未建成 ⇒ 退出码 1 (start.sh 会显式 warn 但继续启动)
+            #   此前这里返回 0, "Milvus:✗" 只活在 stdout 里 —— 与
+            #   "失败发生在报告成功的路上"同族 (main docstring 的 GBK 事故)。
+            print("[seed][ERROR] 向量路未建成 (faqs 集合不完整) —— 向量检索不可用;"
+                  " 排查后强制重导: MODEL_LOAD_ON_REQUEST=true ./start.sh seed",
+                  file=sys.stderr)
+            return 1
         return 0
     print("\n[seed] 失败：Neo4j 导入未成功,请检查 Neo4j 连接", file=sys.stderr)
     return 1

@@ -35,6 +35,7 @@
 """
 
 import asyncio
+import hashlib
 import logging
 import re
 from concurrent.futures import ThreadPoolExecutor
@@ -220,7 +221,23 @@ def rrf_fuse(
             # 紧接着 [:100] 就抛 TypeError。
             # 任何一路的 content 为 None 都会让整条检索崩掉 —— 而这正是
             # "数据终于灌进来"之后才暴露的一类 bug (之前全是空结果, 走不到这行)。
-            key = (item.get("content") or "")[:100]  # 用前 100 字符做去重 key
+            #
+            # ⭐ 去重键 id 优先 (P9, ai-system-optimization-2026-10-04 §遗留;
+            #   2026-11-06 批次 8-AH 实施, 多跳套件当闸):
+            #   曾经 key = content[:100] —— 不同事实只要**前 100 字符相同**
+            #   就被当成同一条合并, RRF 分数灌进同一个桶, 排名被挤压。
+            #   三级键: ① 有 id ⇒ id 是身份; ② 无 id ⇒ **全文摘要**做键
+            #   (前缀 100 会把"同前缀不同事实"错误合并; 全文相同才算同一条,
+            #   跨路真重复仍被合并); ③ 空 content ⇒ 跳过 (历史行为)。
+            #   守卫: tests/retrieval/test_rrf_dedup_key_guard.py
+            item_id = item.get("id")
+            content = item.get("content") or ""
+            if item_id is not None:
+                key = str(item_id)
+            elif content:
+                key = "c:" + hashlib.sha256(content.encode("utf-8")).hexdigest()
+            else:
+                key = ""
             if not key:
                 continue
             scores[key] = scores.get(key, 0.0) + 1.0 / (k + rank)
