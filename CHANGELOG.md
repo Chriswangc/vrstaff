@@ -9,6 +9,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### wiring 待补测清算 + mypy 二批消化（工具链）（2026-11-06）
+
+**为什么**
+
+- 8-AI 留下两条队列：wiring 浮出的 9 条待补测（同文件同 fixture）+ mypy 109。
+- 交付报告：`deliverables/engineering-assurance/wiring-mypy-batch2-2026-11-06-8aj.md`。
+
+**待补测清算（416 → 407）**
+
+- 9 条**一对一变异**（渲染先行吞失败 / scope 不复原 / 无上下文放行 / 审批通过
+  也拒 / EXTERNAL 绕闸 / 自审批不拦 / 未声明降 READ / 审计归属错位 / 幂等查表
+  摘除），9/9 --only 实跑 RED，证据快照 `8AJ` 入合并视图。
+- 其中两条（渲染先行吞失败、缺省宽松=静默越权）是**历史真缺陷的形态复刻**——
+  变异证明当年修的防线至今在岗。
+
+**mypy 二批（109 → 86，累计 143 → 86）**
+
+- bus/escalation 自检与 `**dict` 展开面显式标注（15 条清零）；
+- `api/chat.py` 语义澄清：流式辅助函数的 `user=None` 是设计内匿名态（体内早有
+  防御），标注改 `UserContext | None` + 唯一裸用点补防御；
+- mcp_client/resume/runner/code_search/entity_linker 等同族真修。
+
+**守卫加强**
+
+- [w5] 出口守卫变异曾假绿（子串存在性检查）→ 8-AI 已加强；本轮 9 条变异的
+  锚点错位（缩进/raw `\n`）均被 check-anchors 当场抓回。
+
 ### mypy 存量分组消化 + 待补测第一批（工具链/真 bug 修复）（2026-11-06）
 
 **为什么**
