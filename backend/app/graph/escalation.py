@@ -33,6 +33,7 @@
 """
 
 from dataclasses import dataclass, field
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -97,7 +98,7 @@ def evaluate_escalation(
         return EscalationVerdict(False, "hop_limit_reached", {"hop": hop, "max_hops": max_hops})
 
     # ---- ② 没人可接 ----
-    remaining = _unused_agents(available_agents, used_agents)
+    remaining = _unused_agents(available_agents, list(used_agents))
     if available_agents and not remaining:
         return EscalationVerdict(
             False, "no_agent_left", {"used": list(used_agents), "hop": hop}
@@ -138,7 +139,9 @@ if __name__ == "__main__":  # pragma: no cover - 手工自检
     print("回环升级判据自检")
     print("=" * 68)
 
-    cases = [
+    # ⭐ 显式 Any 值类型: kwargs 展开进 evaluate_escalation 的多型参数,
+    #   裸字面量推断 dict[str, object] 会让 ** 展开报 4 条 arg-type (8-AI)
+    cases: list[tuple[str, dict[str, Any]]] = [
         (
             "预算用完",
             {

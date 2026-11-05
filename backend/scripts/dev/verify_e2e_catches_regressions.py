@@ -1809,6 +1809,91 @@ def main() -> int:
             suspended = True  # 变异: 落空也谎报挂起成功""",
             ["tests/actions/test_executing_recovery.py"],
         ),
+        # ── 8-AJ 待补测第二批: test_mcp_wiring.py 浮出的 9 条, 一对一变异 ──
+        (
+            "工具层失败被渲染成成功文本（渲染先于判定）",
+            # 冲着 TestMcpFailureIsRecordedAsFailed: 判定必须在渲染之前。
+            BACKEND_ROOT / "app" / "retrieval" / "mcp_client.py",
+            r'^            if outcome\.status == "FAILED":\n'
+            r'                raise RuntimeError\(outcome\.error or outcome\.reason\)$',
+            "            return render_outcome(outcome)  # 变异: 渲染先行, 失败被吞成文本",
+            ["tests/actions/test_mcp_wiring.py"],
+        ),
+        (
+            "action_scope 退出不复原上下文（污染调用方后续判断）",
+            # 冲着 TestNoContextMeansNoAction::test_context_is_restored_after_scope。
+            BACKEND_ROOT / "app" / "actions" / "bus.py",
+            r"^        _CURRENT\.reset\(token\)$",
+            r"        pass  # 变异: scope 退出不复原上下文",
+            ["tests/actions/test_mcp_wiring.py"],
+        ),
+        (
+            "无上下文放行（动作失去归属, 审计无从查起）",
+            # 冲着 TestNoContextMeansNoAction::test_missing_context_raises。
+            BACKEND_ROOT / "app" / "actions" / "bus.py",
+            r"^    if ctx is None:$",
+            r"    if False:  # 变异: 无上下文也放行",
+            ["tests/actions/test_mcp_wiring.py"],
+        ),
+        (
+            "审批通过的高风险动作也被拒（审批闸误伤合法执行）",
+            # 冲着 TestRiskComesFromServerConfig::test_approved_high_risk_reaches_mcp。
+            BACKEND_ROOT / "app" / "actions" / "risk.py",
+            r"^    return GateDecision\(\n"
+            r"        allowed=True,\n"
+            r'        reason=f"\{effective\.value\} 档已由 \{approved_by\} 审批通过",\n'
+            r"        level=effective,\n"
+            r"    \)$",
+            r"""    return GateDecision(
+        allowed=False,  # 变异: 审批通过也拒
+        reason=f"{effective.value} 档已由 {approved_by} 审批通过",
+        level=effective,
+    )""",
+            ["tests/actions/test_mcp_wiring.py"],
+        ),
+        (
+            "EXTERNAL 档不等审批直接执行（外部副作用绕闸）",
+            # 冲着 TestRiskComesFromServerConfig::test_external_declared_risk_waits。
+            BACKEND_ROOT / "app" / "actions" / "risk.py",
+            r"^    return normalize_risk\(level\) in APPROVAL_REQUIRED$",
+            r"    return False  # 变异: 任何档位都不等审批",
+            ["tests/actions/test_mcp_wiring.py"],
+        ),
+        (
+            "自审批拦截被摘掉（发起人自己批准自己）",
+            # 冲着 TestRiskComesFromServerConfig::test_self_approval_is_blocked_at_the_tool_layer。
+            BACKEND_ROOT / "app" / "actions" / "risk.py",
+            r"^    if approved_by == requested_by:$",
+            r"    if False:  # 变异: 自审批不拦",
+            ["tests/actions/test_mcp_wiring.py"],
+        ),
+        (
+            "未声明风险降为最宽档 READ（缺省宽松 = 静默越权）",
+            # 冲着 TestRiskComesFromServerConfig::test_undeclared_risk_waits_and_never_calls_mcp。
+            # 这是 8-AG 之前记录过的历史真缺陷形态 —— 变异证明守卫在岗。
+            BACKEND_ROOT / "app" / "actions" / "risk.py",
+            r"^    if not isinstance\(declared, str\):\n"
+            r"        return RiskLevel\.DESTRUCTIVE$",
+            "    if not isinstance(declared, str):\n"
+            "        return RiskLevel.READ  # 变异: 未声明降最宽档",
+            ["tests/actions/test_mcp_wiring.py"],
+        ),
+        (
+            "工具层审计行归属错位（server_id 丢成空串）",
+            # 冲着 TestToolGoesThroughBus::test_action_row_is_written。
+            BACKEND_ROOT / "app" / "actions" / "bus.py",
+            r"^                server_id=req\.server_id,$",
+            r'                server_id="",  # 变异: 审计归属错位',
+            ["tests/actions/test_mcp_wiring.py"],
+        ),
+        (
+            "幂等查表被摘（同键动作重复执行, 重放语义失效）",
+            # 冲着 TestToolGoesThroughBus::test_second_identical_call_replays。
+            BACKEND_ROOT / "app" / "actions" / "bus.py",
+            r"^        existing = repo\.find_action_by_key\(key\)$",
+            r"        existing = None  # 变异: 幂等查表被摘",
+            ["tests/actions/test_mcp_wiring.py"],
+        ),
         (
             "RRF 去重键回潮成 content[:100]（不同事实被合并、排名灌水）",
             # ⭐ 8-AH 修复的 P9: 三级键(id → 全文摘要 → 跳过)。

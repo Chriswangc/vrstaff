@@ -228,7 +228,7 @@ async def _stream_with_actions(
     conversation_id: str,
     history: list[dict] | None = None,
     *,
-    user: UserContext = None,
+    user: UserContext | None = None,  # 体内各用点已带 if user 防御 (None = 匿名态)
     task_id: str = "",
     employee_id: str = "",
 ):
@@ -790,8 +790,8 @@ def _fail_task_record(task_id: str, err: str, actor: str) -> None:
 async def _stream_response(
     message: str,
     conversation_id: str,
-    history: list[dict] = None,
-    user: UserContext = None,
+    history: list[dict] | None = None,  # 函数体已有 None 兜底
+    user: UserContext | None = None,  # 体内已防御; 裸用点 user.id 见下方 if user
     task_id: str = "",
     # ⭐ 用户正对着哪位员工说话(员工工作台入口带过来)。与 task_id 正交:
     #   有它不代表这是任务, 只代表这一轮该由该岗位身份作答。
@@ -1404,7 +1404,9 @@ async def chat(
 
     # 归属当前用户 (会话隔离, SPEC 1.6)
     # ⭐ 同步 SQLite 写挪出事件循环 (返回 StreamingResponse 前的最后一次阻塞点)
-    await asyncio.to_thread(ensure_conversation, conversation_id, user_id=user.id)
+    await asyncio.to_thread(
+        ensure_conversation, conversation_id, user_id=user.id if user else ""
+    )
 
     # 敏感信息脱敏（入口处）
     message, was_masked = mask_sensitive(message)

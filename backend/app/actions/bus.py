@@ -47,6 +47,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from typing import Any
 
 from app.actions.risk import RiskLevel, evaluate, normalize_risk, requires_approval
 from app.tasks import repo, state_machine
@@ -522,6 +523,8 @@ class ActionBus:
         场, 必须靠行状态迁移来仲裁。
         """
         action_id = row.get("id")
+        # ⚠️ 动作行必有主键 (AUTOINCREMENT), assert 收拢 Any | None 的类型面
+        assert action_id is not None, "动作行必有主键 id"
         # ⚠️ 重放路径此前不查任务状态: 任务已进终态(CANCELLED/FAILED)后,
         #   已批准的 PENDING_APPROVAL 行重放仍会 claim 并执行 —— 终态闸
         #   (invoke 第 2 步)只护非重放路径, 这里必须补上同一道闸。
@@ -679,7 +682,9 @@ def _self_check() -> None:  # pragma: no cover - 手工自检
             tid = repo.create_task(
                 title="t", employee_id="hr_assistant", source="manual", created_by="u1"
             )
-            base = {
+            # ⭐ 显式标注参数类型: 裸 dict 字面量推断 dict[str, object],
+            #   **base 展开进 ActionRequest 时 mypy 报 arg-type (8-AI)
+            base: dict[str, Any] = {
                 "task_id": tid,
                 "step_index": 0,
                 "server_id": "ext_hr",

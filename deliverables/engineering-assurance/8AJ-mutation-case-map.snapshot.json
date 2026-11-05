@@ -1,0 +1,87 @@
+{
+  "_note": "2026-11-06 批次 8-AJ 的**后端侧实测快照**。与 7X/8Y/8AG/8AH/8AI 同形: cases 是实测抽出的失败用例 nodeid。既有快照原封不动; 合并口径见 scripts/dev/backend_case_evidence.py。本批 9 条一对一变异把 test_mcp_wiring.py 浮出的 9 条待补测全部清算。",
+  "_snapshot_of_commit": "working-tree@8-AJ",
+  "_measured_at": "2026-11-06T03:14+0800",
+  "_scope": "批次 8-AJ: wiring 9 条一对一变异(渲染顺序/上下文恢复/缺失放行/审批通过被拒/EXTERNAL 不等/自审批/未声明降档/审计归属/幂等查表)",
+  "_schema": 1,
+  "_case_name_forms": {
+    "pytest": "backend/tests/x.py::TestC::test_a[param]"
+  },
+  "entries_total": 9,
+  "cases_total": 10,
+  "mapping": {
+    "工具层失败被渲染成成功文本（渲染先于判定）": {
+      "tests": [
+        "tests/actions/test_mcp_wiring.py"
+      ],
+      "cases": [
+        "backend/tests/actions/test_mcp_wiring.py::TestMcpFailureIsRecordedAsFailed::test_mcp_exception_marks_the_action_failed"
+      ]
+    },
+    "action_scope 退出不复原上下文（污染调用方后续判断）": {
+      "tests": [
+        "tests/actions/test_mcp_wiring.py"
+      ],
+      "cases": [
+        "backend/tests/actions/test_mcp_wiring.py::TestNoContextMeansNoAction::test_context_is_restored_after_scope"
+      ]
+    },
+    "无上下文放行（动作失去归属, 审计无从查起）": {
+      "tests": [
+        "tests/actions/test_mcp_wiring.py"
+      ],
+      "cases": [
+        "backend/tests/actions/test_mcp_wiring.py::TestNoContextMeansNoAction::test_missing_context_raises"
+      ]
+    },
+    "审批通过的高风险动作也被拒（审批闸误伤合法执行）": {
+      "tests": [
+        "tests/actions/test_mcp_wiring.py"
+      ],
+      "cases": [
+        "backend/tests/actions/test_mcp_wiring.py::TestRiskComesFromServerConfig::test_approved_high_risk_reaches_mcp"
+      ]
+    },
+    "EXTERNAL 档不等审批直接执行（外部副作用绕闸）": {
+      "tests": [
+        "tests/actions/test_mcp_wiring.py"
+      ],
+      "cases": [
+        "backend/tests/actions/test_mcp_wiring.py::TestRiskComesFromServerConfig::test_external_declared_risk_waits",
+        "backend/tests/actions/test_mcp_wiring.py::TestRiskComesFromServerConfig::test_undeclared_risk_waits_and_never_calls_mcp"
+      ]
+    },
+    "自审批拦截被摘掉（发起人自己批准自己）": {
+      "tests": [
+        "tests/actions/test_mcp_wiring.py"
+      ],
+      "cases": [
+        "backend/tests/actions/test_mcp_wiring.py::TestRiskComesFromServerConfig::test_self_approval_is_blocked_at_the_tool_layer"
+      ]
+    },
+    "未声明风险降为最宽档 READ（缺省宽松 = 静默越权）": {
+      "tests": [
+        "tests/actions/test_mcp_wiring.py"
+      ],
+      "cases": [
+        "backend/tests/actions/test_mcp_wiring.py::TestRiskComesFromServerConfig::test_undeclared_risk_waits_and_never_calls_mcp"
+      ]
+    },
+    "工具层审计行归属错位（server_id 丢成空串）": {
+      "tests": [
+        "tests/actions/test_mcp_wiring.py"
+      ],
+      "cases": [
+        "backend/tests/actions/test_mcp_wiring.py::TestToolGoesThroughBus::test_action_row_is_written"
+      ]
+    },
+    "幂等查表被摘（同键动作重复执行, 重放语义失效）": {
+      "tests": [
+        "tests/actions/test_mcp_wiring.py"
+      ],
+      "cases": [
+        "backend/tests/actions/test_mcp_wiring.py::TestToolGoesThroughBus::test_second_identical_call_replays"
+      ]
+    }
+  }
+}

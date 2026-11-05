@@ -233,10 +233,14 @@ if __name__ == "__main__":  # pragma: no cover - 手工自检
             )
             if not out.needs_approval:
                 problems.append("EXTERNAL 动作没有进入待审批")
-            if (repo.get_task(tid)["status"]) != "WAITING_APPROVAL":
+            _t = repo.get_task(tid)
+            assert _t is not None, "自检任务必然存在"
+            if _t["status"] != "WAITING_APPROVAL":
                 problems.append("任务没有被总线挂起为 WAITING_APPROVAL")
 
-            approval_id = repo.find_pending_approval_by_action(out.action_id)["id"]
+            _pa = repo.find_pending_approval_by_action(out.action_id)
+            assert _pa is not None, "EXTERNAL 动作必有待审批单"
+            approval_id = _pa["id"]
             decision = repo.decide_approval(approval_id, decided_by="boss", approve=True)
             if decision["status"] != repo.APPROVAL_APPROVED:
                 problems.append(f"审批没有落 approved: {decision['status']}")
@@ -247,11 +251,14 @@ if __name__ == "__main__":  # pragma: no cover - 手工自检
             if not seen:
                 problems.append("批准后动作没有真正执行")
             action_row = repo.get_action(out.action_id)
+            assert action_row is not None, "已执行动作必有行"
             if action_row["status"] != "EXECUTED" or action_row["approved_by"] != "boss":
                 problems.append(
                     f"动作行状态/审批人不对: {action_row['status']}/{action_row['approved_by']}"
                 )
-            if sm.TaskStatus.DONE.value != repo.get_task(tid)["status"]:
+            _t2 = repo.get_task(tid)
+            assert _t2 is not None, "自检任务必然存在"
+            if sm.TaskStatus.DONE.value != _t2["status"]:
                 problems.append("任务状态与预期不符")
     if problems:
         for p in problems:

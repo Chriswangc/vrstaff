@@ -1873,60 +1873,6 @@
       "kind": "impossible"
     },
     {
-      "file": "tests/actions/test_mcp_wiring.py",
-      "case": "TestMcpFailureIsRecordedAsFailed::test_mcp_exception_marks_the_action_failed",
-      "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 10 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/actions/test_mcp_wiring.py",
-      "case": "TestNoContextMeansNoAction::test_context_is_restored_after_scope",
-      "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 10 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/actions/test_mcp_wiring.py",
-      "case": "TestNoContextMeansNoAction::test_missing_context_raises",
-      "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 10 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/actions/test_mcp_wiring.py",
-      "case": "TestRiskComesFromServerConfig::test_approved_high_risk_reaches_mcp",
-      "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 10 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/actions/test_mcp_wiring.py",
-      "case": "TestRiskComesFromServerConfig::test_external_declared_risk_waits",
-      "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 10 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/actions/test_mcp_wiring.py",
-      "case": "TestRiskComesFromServerConfig::test_self_approval_is_blocked_at_the_tool_layer",
-      "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 10 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/actions/test_mcp_wiring.py",
-      "case": "TestRiskComesFromServerConfig::test_undeclared_risk_waits_and_never_calls_mcp",
-      "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 10 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/actions/test_mcp_wiring.py",
-      "case": "TestToolGoesThroughBus::test_action_row_is_written",
-      "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 10 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/actions/test_mcp_wiring.py",
-      "case": "TestToolGoesThroughBus::test_second_identical_call_replays",
-      "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 10 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
       "file": "tests/actions/test_resume.py",
       "case": "TestApprovedActionResumes::test_action_guards_pass_on_a_real_resume_ledger",
       "kind": "pending",
@@ -4469,51 +4415,6 @@
       "file": "tests/actions/test_executing_recovery.py",
       "case": "TestStuckExecutingRecovery::test_stuck_executing_converges_to_failed",
       "reason": "8-AF 登记待补测：本文件 6 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/actions/test_mcp_wiring.py",
-      "case": "TestMcpFailureIsRecordedAsFailed::test_mcp_exception_marks_the_action_failed",
-      "reason": "8-AF 登记待补测：本文件 10 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/actions/test_mcp_wiring.py",
-      "case": "TestNoContextMeansNoAction::test_context_is_restored_after_scope",
-      "reason": "8-AF 登记待补测：本文件 10 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/actions/test_mcp_wiring.py",
-      "case": "TestNoContextMeansNoAction::test_missing_context_raises",
-      "reason": "8-AF 登记待补测：本文件 10 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/actions/test_mcp_wiring.py",
-      "case": "TestRiskComesFromServerConfig::test_approved_high_risk_reaches_mcp",
-      "reason": "8-AF 登记待补测：本文件 10 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/actions/test_mcp_wiring.py",
-      "case": "TestRiskComesFromServerConfig::test_external_declared_risk_waits",
-      "reason": "8-AF 登记待补测：本文件 10 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/actions/test_mcp_wiring.py",
-      "case": "TestRiskComesFromServerConfig::test_self_approval_is_blocked_at_the_tool_layer",
-      "reason": "8-AF 登记待补测：本文件 10 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/actions/test_mcp_wiring.py",
-      "case": "TestRiskComesFromServerConfig::test_undeclared_risk_waits_and_never_calls_mcp",
-      "reason": "8-AF 登记待补测：本文件 10 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/actions/test_mcp_wiring.py",
-      "case": "TestToolGoesThroughBus::test_action_row_is_written",
-      "reason": "8-AF 登记待补测：本文件 10 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/actions/test_mcp_wiring.py",
-      "case": "TestToolGoesThroughBus::test_second_identical_call_replays",
-      "reason": "8-AF 登记待补测：本文件 10 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/actions/test_resume.py",
