@@ -9,6 +9,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### mypy 存量分组消化 + 待补测第一批（工具链/真 bug 修复）（2026-11-06）
+
+**为什么**
+
+- 8-AG 起步的 mypy（143 条）不消化就是没人看的墙；待补测清单 409 条同理。
+- 交付报告：`deliverables/engineering-assurance/mypy-digest-pending-batch1-2026-11-06-8ai.md`。
+
+**真 bug（mypy 揪出）**
+
+- **mcp 异步工具路径协程未跑完**：`_acall`（StructuredTool.coroutine 分支，
+  LangGraph ainvoke 下的工具调用）把未 await 的协程当 executor 返回值交给同步
+  总线 ⇒ 结果被字符串化成 `"<coroutine ...>"` 而账本记 EXECUTED。修法：协程投递
+  到独立线程的新循环跑完（宿主在 LangGraph 运行循环上，直接 asyncio.run 会炸），
+  总线闸门/幂等/审计与唯一收口点不变。既有测试全是同步路径——此洞从未被跑到；
+  新增 `TestAsyncToolPath` 补上。
+
+**类型组消化（143 → 109，-34；return-value/attr-defined 两组清零）**
+
+- `tasks/repo.py`：`_row_to_dict` 诚实标注 + `_rows_to_dicts` 批量收口（10 处）+
+  lastrowid/decide_approval/自检块 None 防御（11 条清零）；
+- `main.py` 死表达式 `verify_connectivity() or True` 恒真 → 具名握手函数；
+- `api/tasks.py` trigger_hook 标注 `dict | JSONResponse` + `response_model=None`
+  （FastAPI 拒用联合建校验字段，曾炸掉整个 app import——健康守卫当场抓回）；
+- `supervisor.py` 注册表标注 `type[BaseAgent]` + 名册循环变量与 IntentSpec 循环
+  同名重绑定（可读性）；`dispatch_log`/`embedding_client`/`watchdog`/
+  `recursive`/`parser`/`resume` 各 1-2 条真修（无 Any 糊墙）。
+
+**待补测第一批 + 守卫加强**
+
+- 3 条新变异 --only RED（mcp async / 建单不挂起 / CAS 落空谎报），证据快照
+  `8AI` 入合并视图；`test_mcp_wiring.py` 首次进受管集合 ⇒ 待补测 409 → 416
+  （+7 = 浮出的存量，账目如实）。
+- [w5] 出口守卫从「存在一处 executor=」加强为「每一处构造都必须带」——变异
+  实测单行变异假绿，变异测试反推出守卫太弱。
+- 注册表 1063 → 1066，check-anchors 全绿。
+
 ### P9 RRF 去重键 + seed 向量路如实汇报（修复）（2026-11-06）
 
 **为什么**
