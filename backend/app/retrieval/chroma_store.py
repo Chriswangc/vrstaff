@@ -329,7 +329,7 @@ class ChromaStore:
         collection_name: str,
         ids: list[str],
         documents: list[str],
-        metadatas: list[dict] = None,
+        metadatas: list[dict] | None = None,
     ):
         """
         向 Collection 添加文档.
@@ -414,7 +414,7 @@ class ChromaStore:
         collection_name: str,
         query: str,
         n_results: int = 5,
-        where: dict = None,
+        where: dict | None = None,
     ) -> dict:
         """
         语义检索 (向量 + Milvus expr 过滤).

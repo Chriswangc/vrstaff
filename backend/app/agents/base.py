@@ -137,3 +137,18 @@ class BaseAgent(ABC):
         out = dict(result)
         out["dispatch_log"] = [*base, record]
         return out
+
+
+def message_text(content: object) -> str:
+    """msg.content 的 str 收窄 (8-AI 类型组共享)。
+
+    langchain 的 content 联合是 `str | list[str | dict]`(多模态形态);
+    本项目全部按纯文本使用 —— list 形态取各段 text 拼接, 其余 str()。
+    """
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "".join(
+            p.get("text", "") for p in content if isinstance(p, dict)
+        )
+    return str(content)

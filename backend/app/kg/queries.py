@@ -124,7 +124,7 @@ def get_entity_neighbors(
     driver: Driver,
     label: str,
     name: str,
-    rel_types: list[str] = None,
+    rel_types: list[str] | None = None,
     direction: str = "outgoing",
     limit: int = 10,
 ) -> list[dict]:

@@ -147,7 +147,7 @@ def validate_cypher(cypher: str) -> tuple[bool, str]:
     return True, ""
 
 
-def execute_readonly_cypher(driver, cypher: str, params: dict = None) -> list[dict]:
+def execute_readonly_cypher(driver, cypher: str, params: dict | None = None) -> list[dict]:
     """
     执行只读 Cypher 查询
 

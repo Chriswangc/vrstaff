@@ -28,7 +28,7 @@ LangChain/LangGraph 抽象映射:
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from app.agents.answer_prompt import build_answer_prompt, no_result_answer
-from app.agents.base import BaseAgent
+from app.agents.base import BaseAgent, message_text
 from app.agents.retrieval_args import retrieve_for_answer
 from app.graph.state import AgentState
 from app.retrieval.graph_rag import grounded_retrieve
@@ -77,7 +77,7 @@ class KnowledgeAgent(BaseAgent):
 
 def _run_knowledge_sync(state: AgentState) -> dict:
     """知识 Agent 同步核心逻辑"""
-    user_message = state["messages"][-1].content
+    user_message = message_text(state["messages"][-1].content)
 
     # ⭐ 检索装配只有一处 (app/agents/retrieval_args.py): 参数与**三态权限语义**
     #   都是单源, 改一处即改全仓 (见该模块的 docstring)。

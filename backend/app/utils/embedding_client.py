@@ -526,7 +526,8 @@ def rerank(
 
     reranker = request_reranker()
     if reranker is None:
-        items = [{"index": i, "score": 0.0, "text": d} for i, d in enumerate(documents)]
+        # ⭐ 与下方主路径同名 —— 早退分支同样标注 Any (545 行的 no-redef 由此来)
+        items: list[dict[str, Any]] = [{"index": i, "score": 0.0, "text": d} for i, d in enumerate(documents)]
         return items[:top_n] if top_n else items
 
     pairs = [[query, d] for d in documents]

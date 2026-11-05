@@ -644,7 +644,8 @@ async def _iter_graph_events(graph, state, config: dict | None = None):
         #   否则 on_chain_start 先把节点标记掉, 随后的 on_chain_end 就发不出
         #   step 事件了 (思考面板会永远停在"正在思考")
         started_nodes: set[str] = set()
-        async for event in graph.astream_events(state, version="v2", config=config):
+        # ⭐ config 兜底 {}: langgraph 的 overload 不收 None (None 与 {} 运行时等价)
+        async for event in graph.astream_events(state, version="v2", config=config or {}):
             etype = event.get("event", "")
             meta = event.get("metadata") or {}
             node = meta.get("langgraph_node", "")
@@ -690,7 +691,7 @@ async def _iter_graph_events(graph, state, config: dict | None = None):
                 yield ("step", node_name, node_output or {})
 
 
-async def _resolve_permitted_doc_ids(user: UserContext) -> list[str]:
+async def _resolve_permitted_doc_ids(user: UserContext | None) -> list[str]:
     """
     计算本轮请求的 permitted_doc_ids（⭐ SPEC 2.3 — 检索阶段鉴权）。
 
@@ -927,8 +928,13 @@ async def _stream_response(
 
         if _has_checkpointer and resume_mode:
             # 恢复路径: interrupt() 在 gate 节点重执行时返回用户回复
+            from typing import Any
+
             from langgraph.types import Command
-            graph_input = Command(resume=message)
+            # ⭐ 双型标注: 恢复路径发 Command, 常规路径发 state dict (8-AK)
+            #   (mypy: 该函数体内两分支分别赋 Command / dict —— 联合标注消
+            #   assignment 报警; Any 不导入也能过 mypy)
+            graph_input: dict | Command[Any] = Command(resume=message)
         else:
             state = create_initial_state(
                 user_message=message,
@@ -944,8 +950,8 @@ async def _stream_response(
                 employee_id=employee_id,
             )
             if history and not _has_checkpointer:
-                from langchain_core.messages import AIMessage, HumanMessage
-                history_msgs = []
+                from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
+                history_msgs: list[BaseMessage] = []
                 for h in history:
                     role = h.get("role", "user")
                     content = h.get("content", "")
@@ -1549,8 +1555,11 @@ def _build_sources_payload(
     for c in citations or []:
         if not isinstance(c, dict) or not c.get("cited") or c.get("unknown"):
             continue
+        idx = c.get("index")
+        if idx is None:
+            continue
         try:
-            cited.add(int(c.get("index")))
+            cited.add(int(idx))
         except (TypeError, ValueError):
             continue
     if not cited and answer:

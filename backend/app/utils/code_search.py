@@ -31,9 +31,9 @@ def is_ripgrep_available() -> bool:
 
 def search_code(
     query: str,
-    repo_path: str = None,
+    repo_path: str | None = None,
     repo_scope: str = "all",
-    file_types: list[str] = None,
+    file_types: list[str] | None = None,
     max_results: int = 10,
 ) -> list[dict[str, Any]]:
     """
@@ -246,7 +246,7 @@ def read_file_lines(
     file_path: str,
     start_line: int,
     end_line: int,
-    repo_path: str = None,
+    repo_path: str | None = None,
 ) -> str:
     """
     读取代码文件的指定行范围

@@ -24,7 +24,7 @@ LangChain/LangGraph 抽象映射:
 from langchain_core.messages import HumanMessage
 
 from app.agents.answer_prompt import build_answer_prompt
-from app.agents.base import BaseAgent
+from app.agents.base import BaseAgent, message_text
 from app.agents.retrieval_args import retrieve_for_answer
 from app.graph.state import AgentState
 from app.retrieval.graph_rag import grounded_retrieve
@@ -57,7 +57,7 @@ class TroubleshootingAgent(BaseAgent):
     description = "系统故障排查：错误码/服务异常/性能问题"
 
     def __call__(self, state: AgentState) -> dict:
-        user_message = state["messages"][-1].content
+        user_message = message_text(state["messages"][-1].content)
         # ⚠️ AGENTS.md §11.2: (state.get(k) or default) —— 不是 state.get(k, default)
         #   本文件更敏感: 下面有 `for e in entities` 会立刻炸
         #   守卫: tests/test_state_get_default_trap.py
@@ -137,7 +137,7 @@ class TroubleshootingAgent(BaseAgent):
         """
         from app.agents.diagnostic import DiagnosticAgent
 
-        user_message = state["messages"][-1].content
+        user_message = message_text(state["messages"][-1].content)
         if not isinstance(user_message, str):
             user_message = str(user_message)
 

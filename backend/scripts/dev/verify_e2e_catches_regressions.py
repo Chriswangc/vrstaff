@@ -1895,6 +1895,36 @@ def main() -> int:
             ["tests/actions/test_mcp_wiring.py"],
         ),
         (
+            "waiting_approval_count 并入主状态（在不在动/有没有卡住 两事实合一）",
+            # 冲着 TestOfficeEndpoint::test_waiting_approval_count_is_independent。
+            # 设计思路 3: 一个状态值表达不了两个事实, 独立计数是刻意的。
+            BACKEND_ROOT / "app" / "tasks" / "office.py",
+            r"^        if normalize_status\(task\.get\(\"status\"\)\) is TaskStatus\.WAITING_APPROVAL:\n            waiting \+= 1$",
+            "        if normalize_status(task.get(\"status\")) is TaskStatus.WAITING_APPROVAL:\n"
+            "            pass  # 变异: 等审批计数不累计",
+            ["tests/test_office_endpoint.py", "tests/test_office_derivation.py"],
+        ),
+        (
+            "unknown 态永不返回（算不出来 ⇒ 谎报 idle）",
+            # 冲着 office 的 degraded/unknown 语义: "算不出来"与"算出来是空闲"
+            # 必须可区分 (AGENTS office 节 §2)。锚 _state_from_groups 的
+            # unknown 返回行(两处 unclassified 赋值字节相同, 不作锚)。
+            BACKEND_ROOT / "app" / "tasks" / "office.py",
+            r"^    if unclassified:\n        return WORK_STATE_UNKNOWN, waiting$",
+            "    if False:  # 变异: unknown 态永不返回(脏状态被吞成 idle)\n"
+            "        return WORK_STATE_UNKNOWN, waiting",
+            ["tests/test_office_endpoint.py", "tests/test_office_derivation.py"],
+        ),
+        (
+            "主状态优先级被摘（running 判定失效 ⇒ 执行中被算成别态）",
+            # 冲着 TestOfficeEndpoint::test_executing_task_is_running。
+            # WORK_STATE_PRIORITY 的顺序就是主状态优先级。
+            BACKEND_ROOT / "app" / "tasks" / "office.py",
+            r"^    for state in WORK_STATE_PRIORITY:$",
+            r"    for state in []:  # 变异: 优先级空表, 永远落 idle",
+            ["tests/test_office_endpoint.py"],
+        ),
+        (
             "RRF 去重键回潮成 content[:100]（不同事实被合并、排名灌水）",
             # ⭐ 8-AH 修复的 P9: 三级键(id → 全文摘要 → 跳过)。
             #   变异还原成 content[:100], 同前缀不同事实会重新被合并

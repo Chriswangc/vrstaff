@@ -15,7 +15,7 @@
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from app.agents.answer_prompt import build_answer_prompt, no_result_answer
-from app.agents.base import BaseAgent
+from app.agents.base import BaseAgent, message_text
 from app.agents.retrieval_args import retrieve_for_answer
 from app.graph.state import AgentState
 from app.retrieval.graph_rag import grounded_retrieve
@@ -41,7 +41,7 @@ class BusinessAgent(BaseAgent):
     description = "业务流程/规则咨询"
 
     def __call__(self, state: AgentState) -> dict:
-        user_message = state["messages"][-1].content
+        user_message = message_text(state["messages"][-1].content)
 
         self.log(f"业务咨询: {user_message[:50]}...")
 

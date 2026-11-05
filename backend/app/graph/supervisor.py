@@ -38,6 +38,8 @@ LangChain/LangGraph 抽象映射:
 ================================================================
 """
 
+from typing import Any
+
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.tools import tool
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -116,7 +118,7 @@ def _agent_class(node: str) -> type:
 #   换上去的**零参工厂**(test_graph_router 就是这么换的), 两种都得先造出
 #   实例, 再把 state 交给实例。少写一层 () 会变成"把 state 传给工厂" ——
 #   症状是 "factory() takes 0 positional arguments but 1 was given"。
-_AGENT_BY_NODE: dict[str, callable] = {
+_AGENT_BY_NODE: dict[str, Any] = {  # ⭐ Any 而非 callable: callable 不是合法类型标注
     node: (lambda s, _n=node: _agent_class(_n)()(s))
     for node in _BUSINESS_AGENT_CLASSES
 }
@@ -383,7 +385,7 @@ class SupervisorAgent(BaseAgent):
     description = "把用户问题动态调度给最合适的专业 subagent"
 
     def __call__(self, state: AgentState) -> dict:
-        user_message = ""
+        user_message: str | list[str | dict[str, Any]] = ""
         for msg in reversed(state["messages"]):
             if isinstance(msg, HumanMessage):
                 user_message = msg.content
@@ -871,7 +873,9 @@ class DiagnosticGateAgent(BaseAgent):
             #   (替身/异常路径)才退回 resume_extra。`**resume_extra` 放在
             #   展开**最后**恰好把它反转成覆盖 ⇒ 恢复轮的生产者归属被静默冲掉。
             result["dispatch_log"] = (
-                retried.get("dispatch_log") or resume_extra.get("dispatch_log")
+                retried.get("dispatch_log")
+                or resume_extra.get("dispatch_log")
+                or []
             )
         return result
 
@@ -952,6 +956,17 @@ EMPLOYEE_NODES: tuple[str, ...] = (
 _EMPLOYEE_BY_ID: dict[str, str] = {
     eid: spec.node for eid, spec in load_employees().items()
 }
+
+
+def _routing_map() -> dict[str, str]:
+    """员工条件边的路由映射: {employee_id: 节点名} + safety 兜底。
+
+    ⭐ 独立函数而非 {**_EMPLOYEE_BY_ID, ...} 内联展开: mypy 对字面量
+    join 的键类型推断过严会报 dict-item (8-AK), 显式构造消掉它。
+    """
+    m = dict(_EMPLOYEE_BY_ID)
+    m["safety_compliance"] = "safety_compliance"
+    return m
 
 
 def _assert_registry_consistent() -> None:
@@ -1071,7 +1086,7 @@ def build_supervisor_graph(checkpointer: BaseCheckpointSaver | None = None):
     workflow.add_conditional_edges(
         "employee_dispatch",
         lambda s: s.get("current_employee") or "safety_compliance",
-        {**_EMPLOYEE_BY_ID, "safety_compliance": "safety_compliance"},
+        _routing_map(),
     )
     for _node in _EMPLOYEE_BY_ID.values():
         workflow.add_conditional_edges(
@@ -1083,7 +1098,7 @@ def build_supervisor_graph(checkpointer: BaseCheckpointSaver | None = None):
     workflow.add_conditional_edges(
         "handoff",
         lambda s: s.get("current_employee") or "safety_compliance",
-        {**_EMPLOYEE_BY_ID, "safety_compliance": "safety_compliance"},
+        _routing_map(),
     )
 
     # ⚠️ 2026-10-21: 这条边从"固定边"改成**条件边** —— 直连路由

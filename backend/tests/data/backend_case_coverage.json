@@ -3824,12 +3824,6 @@
     },
     {
       "file": "tests/test_office_derivation.py",
-      "case": "TestDeriveWorkState::test_missing_status_yields_unknown",
-      "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 24 条用例里，6 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/test_office_derivation.py",
       "case": "TestDeriveWorkState::test_no_tasks_is_idle",
       "kind": "pending",
       "reason": "8-AF 登记待补测：本文件 24 条用例里，6 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
@@ -3843,12 +3837,6 @@
     {
       "file": "tests/test_office_derivation.py",
       "case": "TestDeriveWorkState::test_terminal_tasks_do_not_make_busy",
-      "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 24 条用例里，6 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/test_office_derivation.py",
-      "case": "TestDeriveWorkState::test_unknown_status_yields_unknown_not_idle",
       "kind": "pending",
       "reason": "8-AF 登记待补测：本文件 24 条用例里，6 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
@@ -3987,18 +3975,6 @@
     {
       "file": "tests/test_office_endpoint.py",
       "case": "TestWorkStateMapping::test_empty_db_all_idle",
-      "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 23 条用例里，5 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/test_office_endpoint.py",
-      "case": "TestWorkStateMapping::test_executing_task_is_running",
-      "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 23 条用例里，5 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/test_office_endpoint.py",
-      "case": "TestWorkStateMapping::test_queued_task_is_queued",
       "kind": "pending",
       "reason": "8-AF 登记待补测：本文件 23 条用例里，5 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
@@ -5973,11 +5949,6 @@
     },
     {
       "file": "tests/test_office_derivation.py",
-      "case": "TestDeriveWorkState::test_missing_status_yields_unknown",
-      "reason": "8-AF 登记待补测：本文件 24 条用例里，6 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/test_office_derivation.py",
       "case": "TestDeriveWorkState::test_no_tasks_is_idle",
       "reason": "8-AF 登记待补测：本文件 24 条用例里，6 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
@@ -5989,11 +5960,6 @@
     {
       "file": "tests/test_office_derivation.py",
       "case": "TestDeriveWorkState::test_terminal_tasks_do_not_make_busy",
-      "reason": "8-AF 登记待补测：本文件 24 条用例里，6 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/test_office_derivation.py",
-      "case": "TestDeriveWorkState::test_unknown_status_yields_unknown_not_idle",
       "reason": "8-AF 登记待补测：本文件 24 条用例里，6 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
@@ -6109,16 +6075,6 @@
     {
       "file": "tests/test_office_endpoint.py",
       "case": "TestWorkStateMapping::test_empty_db_all_idle",
-      "reason": "8-AF 登记待补测：本文件 23 条用例里，5 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/test_office_endpoint.py",
-      "case": "TestWorkStateMapping::test_executing_task_is_running",
-      "reason": "8-AF 登记待补测：本文件 23 条用例里，5 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/test_office_endpoint.py",
-      "case": "TestWorkStateMapping::test_queued_task_is_queued",
       "reason": "8-AF 登记待补测：本文件 23 条用例里，5 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {

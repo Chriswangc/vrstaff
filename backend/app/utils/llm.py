@@ -763,7 +763,9 @@ def _record_llm_span(
 
 
 def chat_invoke(
-    llm: BaseChatModel,
+    # ⭐ Runnable 而非 BaseChatModel: 调用方常传 `llm.bind_tools(tools)` 的返回值
+    #   (langchain 把它标成 Runnable —— 运行时就是绑定了工具的 chat model, 8-AI)
+    llm: BaseChatModel | Runnable,
     messages: Any,
     *,
     node: str = "",

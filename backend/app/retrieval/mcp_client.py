@@ -55,6 +55,7 @@ async def _search_stdio(query: str, config: dict) -> list[dict]:
     cmd = config.get('command')
     if not cmd:
         raise ValueError("stdio 模式需要 config.command 字段")
+    assert isinstance(cmd, str), "command 必须是字符串 (config 脏数据)"
 
     params = StdioServerParameters(
         command=cmd,
@@ -134,7 +135,11 @@ async def _search_sse(query: str, config: dict) -> list[dict]:
 
 def _parse_mcp_result(result: Any) -> list[dict]:
     """MCP call_tool 返回 CallToolResult, 提取 content 列表."""
-    contents = getattr(result, 'content', None) or (result.get('content') if isinstance(result, dict) else [])
+    contents = (
+        getattr(result, 'content', None)
+        or (result.get('content') if isinstance(result, dict) else [])
+        or []
+    )
     out: list[dict] = []
     for i, c in enumerate(contents):
         if isinstance(c, dict):
@@ -511,6 +516,7 @@ async def list_mcp_tools(config: dict) -> list[dict]:
     cmd = config.get('command')
     if not cmd:
         raise ValueError("stdio 模式需要 config.command 字段")
+    assert isinstance(cmd, str), "command 必须是字符串 (config 脏数据)"
 
     params = StdioServerParameters(
         command=cmd, args=config.get('args', []), env=config.get('env'),
@@ -723,7 +729,8 @@ def _schema_to_args_model(tool_name: str, schema: dict) -> type[BaseModel]:
     """
     props = schema.get("properties", {}) or {}
     required = set(schema.get("required", []) or [])
-    fields: dict[str, tuple] = {}
+    # ⭐ 值类型 Any: create_model 的 **fields 是动态 kwargs 签名
+    fields: dict[str, Any] = {}
     for name, spec in props.items():
         py_type = _JSON_TYPE_MAP.get((spec or {}).get("type"), str)
         desc = (spec or {}).get("description", None)

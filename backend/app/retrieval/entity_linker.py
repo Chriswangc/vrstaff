@@ -60,7 +60,7 @@ _now = time.perf_counter
 
 def link_entity(
     entity_text: str,
-    candidate_labels: list[str] = None,
+    candidate_labels: list[str] | None = None,
 ) -> dict | None:
     """
     将口语化实体文本链接到知识图谱中的规范实体
@@ -86,7 +86,7 @@ def link_entity(
 
 def _fallback_search(
     entity_text: str,
-    candidate_labels: list[str] = None,
+    candidate_labels: list[str] | None = None,
     reason: str = "",
 ) -> dict | None:
     """

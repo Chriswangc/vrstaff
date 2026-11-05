@@ -39,7 +39,7 @@ import re
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
 
-from app.agents.base import BaseAgent
+from app.agents.base import BaseAgent, message_text
 from app.domain.loader import get_profile
 from app.graph.state import AgentState
 from app.retrieval.entity_linker import link_entities_batch
@@ -167,7 +167,7 @@ class EntityExtractionAgent(BaseAgent):
         user_message = ""
         for msg in reversed(state["messages"]):
             if isinstance(msg, HumanMessage):
-                user_message = msg.content
+                user_message = message_text(msg.content)
                 break
 
         if not user_message:

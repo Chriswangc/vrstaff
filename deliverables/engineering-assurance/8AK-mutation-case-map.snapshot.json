@@ -1,0 +1,49 @@
+{
+  "_note": "2026-11-06 批次 8-AK 的**后端侧实测快照**。与 7X/8Y/8AG/8AH/8AI/8AJ 同形。本批 3 条变异冲着 office 推导层的三个设计不变量(waiting 独立计数 / unknown 可区分 / 主状态优先级)。",
+  "_snapshot_of_commit": "working-tree@8-AK",
+  "_measured_at": "2026-11-06T04:22+0800",
+  "_scope": "批次 8-AK: office 推导层 3 条变异(waiting 独立计数 / unknown 态 / 主状态优先级)",
+  "_schema": 1,
+  "_case_name_forms": {
+    "pytest": "backend/tests/x.py::TestC::test_a[param]"
+  },
+  "entries_total": 3,
+  "cases_total": 11,
+  "mapping": {
+    "waiting_approval_count 并入主状态（在不在动/有没有卡住 两事实合一）": {
+      "tests": [
+        "tests/test_office_endpoint.py",
+        "tests/test_office_derivation.py"
+      ],
+      "cases": [
+        "backend/tests/test_office_derivation.py::TestDeriveWorkState::test_waiting_approval_is_its_own_state",
+        "backend/tests/test_office_derivation.py::TestMultiTaskDerivation::test_running_wins_over_waiting_approval",
+        "backend/tests/test_office_derivation.py::TestMultiTaskDerivation::test_waiting_approval_wins_over_queued",
+        "backend/tests/test_office_derivation.py::TestMultiTaskDerivation::test_waiting_count_is_independent_of_main_state"
+      ]
+    },
+    "    if False:  # 变异: unknown 态永不返回(脏状态被吞成 idle)\\n": {
+      "tests": [
+        "tests/test_office_endpoint.py",
+        "tests/test_office_derivation.py"
+      ],
+      "cases": [
+        "backend/tests/test_office_derivation.py::TestDeriveWorkState::test_missing_status_yields_unknown",
+        "backend/tests/test_office_derivation.py::TestDeriveWorkState::test_unknown_status_yields_unknown_not_idle"
+      ]
+    },
+    "主状态优先级被摘（running 判定失效 ⇒ 执行中被算成别态）": {
+      "tests": [
+        "tests/test_office_endpoint.py",
+        "tests/test_office_derivation.py"
+      ],
+      "cases": [
+        "backend/tests/test_office_endpoint.py::TestOfficeDetail::test_detail_has_expected_sections",
+        "backend/tests/test_office_endpoint.py::TestWorkStateMapping::test_executing_task_is_running",
+        "backend/tests/test_office_endpoint.py::TestWorkStateMapping::test_queued_task_is_queued",
+        "backend/tests/test_office_endpoint.py::TestWorkStateMapping::test_waiting_approval_count_is_independent",
+        "backend/tests/test_office_endpoint.py::TestWorkStateMapping::test_waiting_approval_task_is_its_own_state"
+      ]
+    }
+  }
+}
