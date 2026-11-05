@@ -29,7 +29,7 @@
 | P6 | supervisor 派单 prompt 无注入防护 | ❌ **未做** | `_build_supervisor_prompt`（`supervisor.py:217-237`）无「安全约束」段。方案见 §3.1(b) |
 | P7 | 工具循环降级不可观测 | ✅ **已做**（2026-10-23 批次 7-L） | 工具循环降级（`bind_tools` 失败 → 退化为单趟作答）此前**只有一行 warning** ⇒ 用户的答案"看起来完全正常"而这一轮一个工具都没调 ⇒ 无人观测得到。现在：① 降级落进 `degradations` 侧车（**唯一**降级通道，不另开布尔字段——那是第二个真相源）；② 降级摘要进 **span meta** ⇒ `/api/traces` 读得到（"可计算"→"看得见"）。⭐ 研究员员工（deepagents 路径）的**三条**退化路径同样留痕。守卫 `tests/agents/test_tool_loop_degradation_visibility_guard.py`（12 条） |
 | P8 | 每轮固定 4 次串行 LLM 调用 | ❌ **未做** | 拓扑未变（intent → entity → supervisor → answer 仍全串行）。属性能优化，非缺陷 |
-| P9 | RRF 去重键用内容前 100 字符 | ❌ **未做** | `graph_rag.py::rrf_fuse` 仍用 `content[:100]` 做去重 key |
+| P9 | RRF 去重键用内容前 100 字符 | ✅ **已修**（2026-11-06 批次 8-AH） | `graph_rag.py::rrf_fuse` 改**三级键**：有 id ⇒ id；无 id ⇒ 全文 sha256 摘要（同前缀不同全文不再被错误合并——比本文 §225 建议的"回落 content[:100]"更彻底，那种兜底过不了看板判据 `_p9_fixed`）；空内容跳过。守卫 `tests/retrieval/test_rrf_dedup_key_guard.py`（5 条）+ 变异注册表 + 多跳套件/黄金集当闸 |
 | §6 | 仓库清理（pytest_tmp 等） | ⚠️ **半完成** | git 侧已完成；**根目录 `models/`（6.4GB）与 `data/*.db` 残留未清**，仓库也**没有 `.dockerignore`**（构建上下文会把它们带进去）。本机状态，不自动对账 |
 
 ### ⚠️ P2 的原始结论**不准确**，已修正

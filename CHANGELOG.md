@@ -9,6 +9,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### P9 RRF 去重键 + seed 向量路如实汇报（修复）（2026-11-06）
+
+**为什么**
+
+- P9 是 2026-10-04 优化报告遗留的最后一条真缺陷（状态看板 ❌），交付报告 8-AG §5
+  明确「另起一批，用多跳套件当闸」——本批实施并闭环。
+- AGENTS §210 留的尾巴：seed 向量路失败曾静默降级、汇总照样打 `Milvus:✓`。
+- 交付报告：`deliverables/engineering-assurance/rrf-dedup-seed-guard-2026-11-06-8ah.md`。
+
+**修复**
+
+- **P9**：`rrf_fuse` 去重键改三级（id → 全文 sha256 摘要 → 跳过）——同前缀不同
+  事实不再被错误合并（比原报告建议的 `content[:100]` 兜底更彻底，那种兜底过不了
+  看板判据 `_p9_fixed`）。守卫 5 条 + 变异注册表；状态看板 P9 ❌→✅（行为对账绿）。
+- **seed**：向量路写后回读行数校验，不等/异常 ⇒ stderr ERROR + 退出码 1 +
+  start.sh 显式 warn（运行时 BM25 降级哲学不变）。守卫 3 条 + 既有守卫跟随
+  （调用序列 `clear→add→get_all`、替身补 `get_all`）。
+- Mimosa 深扫 2 条生产 HIGH 定级：sqlite_util "SQL 注入"为误报（常量拼接）；
+  extensions SSRF 已有 `_validate_url` 统一防线（DNS rebinding 为已知取舍，
+  出方案不实施）。
+
+**验证**：multihop 6/6 + 黄金集冒烟门禁（最终字节）· 2/2 变异 --only RED ·
+check-anchors 1063 ✓ · 矩阵重建（129 文件，证据快照 8AH 入合并视图）· ruff ✓
+
 ### 编排评审修复实施 + 缺陷修复迭代（修复/安全/工具）（2026-11-04）
 
 **为什么**

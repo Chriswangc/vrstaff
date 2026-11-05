@@ -7054,5 +7054,7 @@ Neo4j 凭据 env 化、dispatch_query 卸线程、feedback 鉴权、mypy non-str
   `num_entities=0`（seed 报告 Milvus:✓ 但只进 BM25，向量路在嵌入模型 not_started
   时静默跳过，提示埋在 WARN 里）。`MODEL_LOAD_ON_REQUEST=true ./start.sh seed`
   重建后 6/6。
-- ⭐ 处置：本轮只记录不修（加"行数=0 ⇒ seed 显式报错"留给后续批次）；
-  **检索质量类评估失败先查集合行数**，别急着怀疑编排改动。
+- ✅ **已修（2026-11-06 批次 8-AH）**：向量路写后**回读行数校验**（与 BM25 同款
+  先例），不等/异常 ⇒ stderr ERROR + `seed_retrieval` False + 退出码 1 ⇒ start.sh
+  显式 warn。守卫 `tests/test_seed_vector_count_guard.py`。
+  **检索质量类评估失败先查集合行数**——这条排查纪律仍然成立。
