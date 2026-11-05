@@ -45,7 +45,7 @@ from langchain_core.tools import tool
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, StateGraph
 
-from app.agents.base import BaseAgent
+from app.agents.base import BaseAgent, message_text
 from app.agents.business import BusinessAgent
 from app.agents.claim import ClaimAgent
 from app.agents.employees import (
@@ -485,7 +485,7 @@ class SupervisorAgent(BaseAgent):
         # ============================================================
         tool_suggestion: dict = {}
         if judgment_dispatch.is_enabled():
-            call = judgment_dispatch.suggest(user_message)
+            call = judgment_dispatch.suggest(message_text(user_message))
             if call is not None:
                 tool_suggestion = {
                     "tool": call.tool,
@@ -527,7 +527,7 @@ class SupervisorAgent(BaseAgent):
                 "请决定下一步: (a) 信息不足 → 用 consult 工具追问(可问同一个员工或换人); "
                 "(b) 信息已足够 → 直接综合作答, 不调用工具。",
             ]
-            user_text = user_message + "\n" + "\n".join(reply_lines)
+            user_text = message_text(user_message) + "\n" + "\n".join(reply_lines)
 
         try:
             llm = get_llm(temperature=0.0)
@@ -857,14 +857,14 @@ class DiagnosticGateAgent(BaseAgent):
             #   用户在"回复后仍缺信息"这条路径上只会拿到兜底文案, 而不是追问。
             #   该分支是活代码(HITL 恢复轮), 不是潜伏 bug。
             output_key = _AGENT_CLASS_BY_NODE[target_node].output_key
-            result = {
+            result: dict[str, Any] = {
                 "agent_outputs": {
                     output_key: retried["diagnostic_pending"].get("question", ""),
                 },
                 "diagnostic_pending": {},
             }
         else:
-            result = {**retried, "diagnostic_pending": {}}
+            result = {**retried, "diagnostic_pending": {}}  # 类型沿用首分支标注
         if resume_extra:
             # ⭐ dispatch_log **不能**被 resume_extra 原样覆盖 (2026-11-05 审查抓出):
             #   恢复 agent 的返回值里已经带着"输入里的 error 条目 + 它自己
@@ -872,7 +872,7 @@ class DiagnosticGateAgent(BaseAgent):
             #   覆盖), 是 resume_extra 那份的超集 —— 优先用它的; agent 没回传
             #   (替身/异常路径)才退回 resume_extra。`**resume_extra` 放在
             #   展开**最后**恰好把它反转成覆盖 ⇒ 恢复轮的生产者归属被静默冲掉。
-            result["dispatch_log"] = (
+            result["dispatch_log"] = list(
                 retried.get("dispatch_log")
                 or resume_extra.get("dispatch_log")
                 or []
@@ -1086,7 +1086,7 @@ def build_supervisor_graph(checkpointer: BaseCheckpointSaver | None = None):
     workflow.add_conditional_edges(
         "employee_dispatch",
         lambda s: s.get("current_employee") or "safety_compliance",
-        _routing_map(),
+        _routing_map(),  # type: ignore[arg-type]  # langgraph StateGraph 泛型推断过严
     )
     for _node in _EMPLOYEE_BY_ID.values():
         workflow.add_conditional_edges(
@@ -1098,7 +1098,7 @@ def build_supervisor_graph(checkpointer: BaseCheckpointSaver | None = None):
     workflow.add_conditional_edges(
         "handoff",
         lambda s: s.get("current_employee") or "safety_compliance",
-        _routing_map(),
+        _routing_map(),  # type: ignore[arg-type]  # langgraph StateGraph 泛型推断过严
     )
 
     # ⚠️ 2026-10-21: 这条边从"固定边"改成**条件边** —— 直连路由

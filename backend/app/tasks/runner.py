@@ -490,11 +490,13 @@ if __name__ == "__main__":  # pragma: no cover - 手工自检
 
             import app.tasks.runner as runner_mod
 
-            runner_mod._run_graph = _fake_graph  # type: ignore[assignment]
+            runner_mod._run_graph = _fake_graph
             res = asyncio.run(runner_mod.execute_task(tid))
             if res.get("status") != "DONE":
                 problems.append(f"正常任务应 DONE, 实际 {res}")
-            if repo.get_task(tid)["result_json"] == "{}":
+            _done = repo.get_task(tid)
+            assert _done is not None, "自检任务必然存在"
+            if _done["result_json"] == "{}":
                 problems.append("终态任务没有落 result_json")
             again = asyncio.run(runner_mod.execute_task(tid))
             if again.get("skipped") != "already_terminal":

@@ -68,6 +68,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
+from typing import Any, cast
 
 from langchain_core.messages import HumanMessage
 
@@ -83,7 +84,11 @@ _DEEPAGENT_FS_TOOLS: tuple[str, ...] = ("read_file",)
 
 
 def _safe_fs_tools() -> list[str]:
-    """返回 deepagents FilesystemMiddleware 的工具白名单(list 形态)。"""
+    """返回 deepagents FilesystemMiddleware 的工具白名单(list 形态)。
+
+    ⭐ 返回 list[str] 而非库的 Literal 全集标注: D-1 设计就是**只传子集**
+      (read_file) —— 类型面不匹配是 deepagents 标注过窄, 调用点 cast (8-AI)。
+    """
     return list(_DEEPAGENT_FS_TOOLS)
 
 
@@ -120,7 +125,8 @@ def build_deep_agent(
     # ⭐ D-1 守卫: 显式覆盖默认 middleware, 仅放行 in-memory read_file。
     #   不能传 tools=[] —— FilesystemMiddleware.__init__ 校验 read_file
     #   必须出现在白名单里, 否则 ValueError("read_file must be included...")。
-    fs_middleware = FilesystemMiddleware(tools=_safe_fs_tools())
+    # ⭐ cast: 见 _safe_fs_tools docstring —— Literal 全集标注 vs 运行时子集是设计
+    fs_middleware = FilesystemMiddleware(tools=cast("list[Any]", _safe_fs_tools()))
 
     # ⭐ D-4 守卫: 不传 interrupt_on(默认 None), 不注册 HumanInTheLoopMiddleware。
     # ⭐ D-2 守卫: 不传任何 SandboxBackendProtocol 后端(默认 StateBackend 不实现),
@@ -317,7 +323,6 @@ if __name__ == "__main__":  # pragma: no cover - 手工自检
     # 不跑 _run_turn 因为它要真 LLM; build_deep_agent 单独可以跑
     from langchain_core.language_models.fake_chat_models import FakeListChatModel
 
-    @staticmethod
     def _echo() -> str:
         return "echo"
 

@@ -16,7 +16,7 @@ import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 import httpx
 from pydantic import BaseModel, Field, create_model
@@ -557,7 +557,7 @@ def _describe_error(exc: BaseException) -> str:
     return "; ".join(uniq)
 
 
-def _reraise_flattened(exc: BaseException) -> None:
+def _reraise_flattened(exc: BaseException) -> NoReturn:  # 恒抛: mypy 才知道 except 分支不返回
     """把 TaskGroup 包装的异常按"人话"重新抛出。
 
     - 只有一个叶子 → **原样抛那个叶子**: 它已经带着
@@ -685,8 +685,10 @@ async def call_mcp_tool(config: dict, tool_name: str, tool_args: dict) -> list[d
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 
+    _cmd = config.get('command')
+    assert isinstance(_cmd, str), "stdio 模式需要字符串 command 字段 (config 脏数据)"
     params = StdioServerParameters(
-        command=config.get('command'),
+        command=_cmd,
         args=config.get('args', []),
         env=config.get('env'),
     )
@@ -732,7 +734,7 @@ def _schema_to_args_model(tool_name: str, schema: dict) -> type[BaseModel]:
     # ⭐ 值类型 Any: create_model 的 **fields 是动态 kwargs 签名
     fields: dict[str, Any] = {}
     for name, spec in props.items():
-        py_type = _JSON_TYPE_MAP.get((spec or {}).get("type"), str)
+        py_type = _JSON_TYPE_MAP.get((spec or {}).get("type") or "", str)
         desc = (spec or {}).get("description", None)
         if name in required:
             fields[name] = (py_type, Field(..., description=desc))

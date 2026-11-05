@@ -253,6 +253,7 @@ def create_initial_state(
     return AgentState(
         messages=[HumanMessage(content=user_message)],
         intent="",
+        supervisor_decision="",
         # 判定模型观测字段的默认值 — 见 schema 处的说明
         intent_confidence=0.0,
         intent_source="deepseek",

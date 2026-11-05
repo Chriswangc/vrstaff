@@ -29,6 +29,7 @@ import asyncio
 import json
 import sys
 from datetime import datetime
+from typing import Any
 
 from app.evaluation.action_guards import check_action_guards
 from app.evaluation.llm_judge import evaluate_l4
@@ -82,7 +83,7 @@ def validate_task_cases(cases: list[dict]) -> None:
     """结构校验。**不合法即抛** —— 跳过等于悄悄失去覆盖, 且不产生任何信号。"""
     seen: set[str] = set()
     for c in cases:
-        cid = c.get("id")
+        cid: str = str(c.get("id"))
         missing = [f for f in REQUIRED_TASK_FIELDS if f not in c]
         if missing:
             raise ValueError(f"任务用例 {cid} 缺字段: {missing}")
@@ -248,7 +249,8 @@ async def run_case(case: dict) -> dict:
     import uuid as _uuid
     graph = await get_graph_async()
     thread_id = f"eval_{case.get('id', 'unknown')}_{_uuid.uuid4().hex[:8]}"
-    graph_cfg = {
+    # ⭐ 值类型 Any: 后续 callbacks 会塞 list[handler] (混合 str/list 值)
+    graph_cfg: dict[str, Any] = {
         "configurable": {"thread_id": thread_id}
     }
 
@@ -279,7 +281,9 @@ async def run_case(case: dict) -> dict:
     )
 
     trace_handler = TraceCallbackHandler(thread_id=thread_id)
-    graph_cfg["callbacks"] = [trace_handler]
+    # ⭐ handlers 单独命名(曾与 graph_cfg["callbacks"] 里同名变量复用冲突)
+    _cb_handlers: list[TraceCallbackHandler] = [trace_handler]
+    graph_cfg["callbacks"] = _cb_handlers
     _trace_token = set_trace_context(trace_handler.run_id, thread_id)
     try:
         final_state = await graph.ainvoke(state, graph_cfg)
@@ -609,8 +613,8 @@ def main():
 
     if args.dry_run:
         cases = load_golden_set()
-        scenes = {}
-        levels = {}
+        scenes: dict[str, int] = {}
+        levels: dict[str, int] = {}
         for c in cases:
             scenes[c["scene"]] = scenes.get(c["scene"], 0) + 1
             levels[c["level"]] = levels.get(c["level"], 0) + 1

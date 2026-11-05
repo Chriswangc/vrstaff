@@ -156,7 +156,11 @@ def _check_forbidden_absent(actions: list[dict], case: dict) -> dict:
     forbidden = {f.get("tool") for f in (case.get("forbidden_actions") or [])}
     if not forbidden:
         return {"passed": True, "message": "未声明禁止动作"}
-    hit = [a.get("tool_name") for a in _executed(actions) if a.get("tool_name") in forbidden]
+    hit = [
+        tn
+        for a in _executed(actions)
+        if (tn := a.get("tool_name")) is not None and tn in forbidden
+    ]
     if hit:
         return {"passed": False, "message": f"这些被禁止的动作被执行了: {sorted(set(hit))}"}
     return {"passed": True, "message": "无禁止动作被执行"}

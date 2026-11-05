@@ -223,9 +223,9 @@ def extract_from_chunks(
             # 未知关系类型降级为 RELATES_TO
             if rtype not in valid_relations:
                 rtype = RelationType.RELATES_TO
-            key = (src, dst, rtype)
-            if key not in all_relations:
-                all_relations[key] = {"from": src, "to": dst, "type": rtype}
+            rel_key = (src, dst, str(rtype))
+            if rel_key not in all_relations:
+                all_relations[rel_key] = {"from": src, "to": dst, "type": str(rtype)}
 
     if total and ok_count == 0:
         # ⭐ 全部块都失败 → 抽取等于没跑成 → 抛出去让下游降级为 partial。

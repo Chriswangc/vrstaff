@@ -132,7 +132,7 @@ def check_multihop(case: dict, final_state: dict, answer: str) -> dict:
     #   是咨询回环的合法动作（次数由预算硬顶）; 这条不变量守的是
     #   "escalation 回环把同一个业务 agent 白跑一遍", 两者别混。
     decided = [
-        e.get("decision") for e in dispatches
+        str(e["decision"]) for e in dispatches
         if e.get("decision") and not e.get("await_reply")
     ]
     dup = sorted({d for d in decided if decided.count(d) > 1})
@@ -180,8 +180,8 @@ def check_multihop(case: dict, final_state: dict, answer: str) -> dict:
     if not isinstance(citations, list):
         citations = []
     unknown_idx = sorted({
-        c.get("index") for c in citations
-        if isinstance(c, dict) and c.get("unknown")
+        c["index"] for c in citations
+        if isinstance(c, dict) and isinstance(c.get("index"), int) and c.get("unknown")
     })
     recorded = {
         c.get("index") for c in citations if isinstance(c, dict)

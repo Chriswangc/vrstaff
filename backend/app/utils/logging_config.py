@@ -316,8 +316,10 @@ def setup_logging(
     else:
         processors.append(structlog.dev.ConsoleRenderer(colors=True))
 
+    # ⭐ processors 是 structlog 混合处理器列表(JSON/Console/时间戳等),
+    #   字面量推断 list[object] 过不了 configure 的 Callable 签名
     structlog.configure(
-        processors=processors,
+        processors=processors,  # type: ignore[arg-type]
         wrapper_class=structlog.make_filtering_bound_logger(
             getattr(logging, level.upper(), logging.INFO)
         ),

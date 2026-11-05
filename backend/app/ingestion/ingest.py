@@ -213,7 +213,7 @@ def create_document_record(
     filename: str,
     file_type: str,
     size: int,
-    author_id: str = None,
+    author_id: str | None = None,
     team_id: str = "team_default",
     is_public: bool = True,
     security_level: str = "public",

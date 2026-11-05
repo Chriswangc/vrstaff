@@ -28,6 +28,7 @@
 """
 
 import logging
+from typing import Any
 
 from langchain_core.messages import HumanMessage, ToolMessage
 from langgraph.errors import GraphRecursionError
@@ -82,7 +83,10 @@ class DiagnosticAgent:
         self._chat_history: list = []  # 多轮对话历史
 
         # 延迟创建 LangGraph ReAct Agent（首次 _diagnose_loop 时初始化）
-        self._agent = None
+        # ⭐ Any 标注: 懒建(create_react_agent 产物)或 None ——
+        #   create_react_agent 的返回类型是局部导入, __init__ 里拿不到;
+        #   精确联合标注留给 create_react_agent 调用点的局部变量
+        self._agent: Any = None
 
         # 带检索范围的诊断工具集, **构造一次**。
         #

@@ -432,7 +432,7 @@ async def trigger_hook(
             employee_id=body.employee_id,
             title=body.title,
             goal=body.goal,
-            known_employees=known_employees,
+            known_employees=set(known_employees),
             duplicate=duplicate,
         )
         status_map = (

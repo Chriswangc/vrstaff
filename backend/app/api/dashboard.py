@@ -173,8 +173,11 @@ def _neo4j_stats() -> dict:
 
         driver = get_neo4j_driver()
         with driver.session() as session:
-            total = session.run("MATCH (n) RETURN count(n) AS c").single()["c"]
-            rels = session.run("MATCH ()-[r]->() RETURN count(r) AS c").single()["c"]
+            _t = session.run("MATCH (n) RETURN count(n) AS c").single()
+            _r = session.run("MATCH ()-[r]->() RETURN count(r) AS c").single()
+            assert _t is not None and _r is not None, "count 查询必有 single 行"
+            total = _t["c"]
+            rels = _r["c"]
             # ⚠️⚠️ 必须用 **`.data()`**, 不能用 `.fetchall()`。
             #   `.fetchall()` 是 **sqlite3** 的 API —— neo4j 驱动的 `Result`
             #   根本没有这个方法(实测 neo4j 5.28.6: public methods = closed/

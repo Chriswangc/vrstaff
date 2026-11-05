@@ -363,6 +363,8 @@ class ChromaStore:
             and len(metadatas) == len(ids)
         )
         if use_meta:
+            # use_meta 已含 metadatas 非 None 判定 —— assert 收拢 mypy 的联合面
+            assert metadatas is not None, "use_meta 成立时 metadatas 必非 None"
             meta_strs = [json.dumps(m, ensure_ascii=False) for m in metadatas]
             # ⭐ 改用**行式** insert (ORM API), 而不是列式。
             #   实测: 列式 `collection.insert([ids, docs, embs, strs, {col: [...]})`

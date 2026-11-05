@@ -62,12 +62,12 @@ def search_code(
     # ripgrep 可用 → JSON 输出高效搜索
     if is_ripgrep_available():
         return _search_with_ripgrep(
-            query, repo_root, repo_scope, file_types, max_results
+            query, repo_root, repo_scope, file_types or [], max_results
         )
 
     # ripgrep 不可用 → 退化为 Python 字符串扫描
     return _search_with_python_fallback(
-        query, repo_root, repo_scope, file_types, max_results
+        query, repo_root, repo_scope, file_types or [], max_results
     )
 
 

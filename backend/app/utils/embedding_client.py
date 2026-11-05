@@ -542,8 +542,8 @@ def rerank(
     if isinstance(scores, (int, float)):
         scores = [scores]
 
-    # ⭐ 显式 Any: 字面量推断 dict[str, object] 会让 score 排序 key 报 comparator 错
-    items: list[dict[str, Any]] = [
+    # (类型沿用早退分支的 items: list[dict[str, Any]] —— 不重复标注, no-redef)
+    items = [
         {"index": i, "score": float(s), "text": d}
         # strict=True: scores 与 documents 数量必须一致。CrossEncoder.predict
         # 若因 batch 截断少返回几个, 少了 strict 会静默少几条而不是报错。

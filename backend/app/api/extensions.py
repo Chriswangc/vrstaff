@@ -13,6 +13,7 @@ import sys
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -688,7 +689,8 @@ def update_extension(
     if not existing:
         raise HTTPException(404, "扩展源不存在")
 
-    updates = {}
+    # ⭐ 值类型 Any: 键值混合(status: str / probed_at: None / enabled: int)
+    updates: dict[str, Any] = {}
     if req.name is not None:
         updates["name"] = req.name
     if req.description is not None:

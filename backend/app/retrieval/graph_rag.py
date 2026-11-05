@@ -39,6 +39,7 @@ import hashlib
 import logging
 import re
 from concurrent.futures import ThreadPoolExecutor
+from typing import Any
 
 # 判定层 (System One 段落门控) — 模块级导入, 不用函数内延迟导入
 # (约定 #12: 延迟导入会绕过测试的 monkeypatch, 也让替换实现变难)
@@ -591,7 +592,8 @@ def _recall_extensions(enhanced_question: str) -> dict:
         if ext_list:
             # 串行执行 (避免并发 + 限流); 单源超时 10s
             async def _run_all():
-                results_inner = []
+                # ⭐ 混装 _EXTENSION_FAILED_SENTINEL 哨兵 → list[Any] (消费方按身份判)
+                results_inner: list[Any] = []
                 inner_failed = False
                 for ext in ext_list:
                     # ⚠️ list_enabled() 返回的是 Extension (pydantic 模型), 不是 dict。
@@ -614,6 +616,8 @@ def _recall_extensions(enhanced_question: str) -> dict:
                 if inner_failed:
                     # 用哨兵把"至少一个源失败"带回调用方 —— 比闭包 nonlocal
                     # 更直白: worker 的返回值本身就是跨线程边界。
+                    # (哨兵对象与 dict 混装 —— results_inner 的消费方按身份判哨兵;
+                    #  mypy: results_inner 标注见函数头)
                     results_inner.append(_EXTENSION_FAILED_SENTINEL)
                 return results_inner
 
@@ -930,7 +934,7 @@ def hybrid_retrieve(
             }
             fused = sorted(
                 gated,
-                key=lambda item: order.get(item.get("judgment_route"), 2),
+                key=lambda item: order.get(item.get("judgment_route") or "", 2),
             )
             gate_stats = judgment_gate.gate_stats(fused)
             # 判定门控是**正常状态**输出 (不是降级), 用 info 而非 warning

@@ -36,8 +36,9 @@ _ENV_PATH = Path(__file__).resolve().parents[1] / ".env"
 # ⚠️ 不能全量 load_dotenv: 会把 .env 的 SQLITE_PATH 等写进 os.environ,
 #    破坏测试通过 monkeypatch/settings 属性做的路径隔离 (真实踩坑)
 _ENV_KV = dotenv_values(_ENV_PATH) if _ENV_PATH.exists() else {}
-if _ENV_KV.get("JWT_SECRET_KEY") and not os.getenv("JWT_SECRET_KEY"):
-    os.environ["JWT_SECRET_KEY"] = _ENV_KV["JWT_SECRET_KEY"]
+_jwt_from_env = _ENV_KV.get("JWT_SECRET_KEY")
+if _jwt_from_env and not os.getenv("JWT_SECRET_KEY"):
+    os.environ["JWT_SECRET_KEY"] = _jwt_from_env
 
 
 class Settings(BaseSettings):

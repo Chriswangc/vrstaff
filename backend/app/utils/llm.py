@@ -325,13 +325,17 @@ def _is_bad_request_error(exc: BaseException) -> bool:
     )
 
 
-def _without_usage(llm: BaseChatModel) -> BaseChatModel:
+# ⭐ 放宽到 Runnable: chat_invoke 的 llm 已放宽(bind_tools 返回 Runnable),
+#   usage 副本构造沿同一类型面 (8-AI)
+def _without_usage(llm: BaseChatModel | Runnable) -> BaseChatModel | Runnable:
     """返回同一个模型但**不带 usage 请求**的副本。
 
     ⚠️ 必须保留其余全部配置(model/base_url/key/连接池) —— 只改一个开关。
     """
     try:
-        return llm.model_copy(update={"stream_usage": False})
+        if isinstance(llm, BaseChatModel):
+            return llm.model_copy(update={"stream_usage": False})
+        return llm
     except Exception:
         return llm
 
@@ -453,7 +457,7 @@ def _build_openai(cfg: ResolvedLLM, include_usage: bool = False) -> BaseChatMode
     """OpenAI 兼容协议 — 覆盖 MiniMax / DeepSeek / OpenAI, 零额外依赖"""
     from langchain_openai import ChatOpenAI
 
-    return ChatOpenAI(
+    return ChatOpenAI(  # type: ignore[call-arg]
         model=cfg.model,
         api_key=cfg.api_key,
         base_url=cfg.base_url,

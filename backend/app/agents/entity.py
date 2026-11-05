@@ -230,7 +230,9 @@ class EntityExtractionAgent(BaseAgent):
             response = chat_invoke(
                 get_llm(temperature=0.0), messages, node="entity_extraction"
             )
-            raw_entities = parse_entity_json(response.content)
+            # (raw_entities 与外层同名变量类型不同: 这里是 list[dict] | None)
+            parsed_entities = parse_entity_json(response.content)
+            raw_entities = parsed_entities or []
             if raw_entities is None:
                 self.log(f"JSON 解析失败, 降级为空实体: {response.content[:100]}")
                 raw_entities = []

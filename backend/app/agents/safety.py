@@ -21,6 +21,8 @@
 ================================================================
 """
 
+from typing import Any
+
 from app.agents.answer_prompt import no_result_text
 from app.agents.base import BaseAgent
 
@@ -514,7 +516,9 @@ class SafetyComplianceAgent(BaseAgent):
                 }])
                 self.log("判定护栏不可用 — 本轮输出未经护栏筛查")
 
-        result = {
+        # ⭐ 显式 Any: 混合值类型(outputs dict / checks dict / 侧车 list /
+        #   unresolved_count int) —— 字面量推断会让 int 赋值报 Collection
+        result: dict[str, Any] = {
             "agent_outputs": agent_outputs,
             "safety_checks": safety_checks,
             # ---- 侧车三字段 (方案 D6) ----

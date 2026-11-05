@@ -645,7 +645,8 @@ async def _iter_graph_events(graph, state, config: dict | None = None):
         #   step 事件了 (思考面板会永远停在"正在思考")
         started_nodes: set[str] = set()
         # ⭐ config 兜底 {}: langgraph 的 overload 不收 None (None 与 {} 运行时等价)
-        async for event in graph.astream_events(state, version="v2", config=config or {}):
+        # version Literal: langgraph 类型演进, str "v2" 运行时正确
+        async for event in graph.astream_events(state, version="v2", config=config or {}):  # type: ignore[call-overload]
             etype = event.get("event", "")
             meta = event.get("metadata") or {}
             node = meta.get("langgraph_node", "")
@@ -961,8 +962,8 @@ async def _stream_response(
                         history_msgs.append(AIMessage(content=content))
                     else:
                         history_msgs.append(HumanMessage(content=content))
-                state["messages"] = history_msgs + state["messages"]
-            graph_input = state
+                state["messages"] = history_msgs + list(state["messages"])
+            graph_input = dict(state)  # AgentState TypedDict → dict (与 Command 联合标注兼容)
 
         final_answer = ""
         role_info = ROLE_MAP["general"]

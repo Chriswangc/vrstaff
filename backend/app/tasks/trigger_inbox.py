@@ -126,6 +126,8 @@ def record(
         conn.commit()
         if cur.rowcount != 1:
             return None
+        # AUTOINCREMENT: insert 成功后 lastrowid 必为 int
+        assert cur.lastrowid is not None, "insert 成功后 lastrowid 不应为 None"
         return int(cur.lastrowid)
     finally:
         conn.close()
@@ -382,6 +384,7 @@ if __name__ == "__main__":  # pragma: no cover - 手工自检
         counts = funnel_counts()
         if counts["received"] != 2 or counts["prefilter_passed"] != 1:
             problems.append(f"漏斗口径不对: {counts}")
+        assert i1 is not None, "insert 成功后 id 不应为 None"
         set_screened(i1, status=STATUS_ACCEPTED, llm_result="ok", task_id="task_x")
         counts = funnel_counts()
         if counts["task_created"] != 1:

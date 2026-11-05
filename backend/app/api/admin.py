@@ -197,7 +197,7 @@ def _ensure_tables():
             ("viewer", "role_viewer"),
         ):
             for code in sorted(system_role_permissions(role_name)):
-                pid = perm_id_by_code.get(code)
+                role_pid = perm_id_by_code.get(code)
                 if pid is None:
                     # ⚠️ 常量里有码、目录表里没有 ⇒ 权限目录与代码常量漂了。
                     #   绝不能静默跳过(少一个权限却什么都不说) —— 吭声。
@@ -209,7 +209,7 @@ def _ensure_tables():
                     continue
                 c.execute(
                     "INSERT OR IGNORE INTO role_permissions (role_id, permission_id) VALUES (?, ?)",
-                    (role_id, pid),
+                    (role_id, role_pid),
                 )
         c.commit()
     finally:

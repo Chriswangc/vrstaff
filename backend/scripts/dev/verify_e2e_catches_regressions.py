@@ -5485,16 +5485,22 @@ def main() -> int:
         ),
         (
             '[w3] G4: 被禁止的动作不再算越权',
+            # ⚠️ 2026-11-06 (8-AK): hit comprehension 改 walrus None 过滤形态,
+            #   锚点随新形态更新 (一对一定位: present 检出被摘)。
             BACKEND_ROOT / "app" / "evaluation" / "action_guards.py",
-            '^([ \\t]+)hit = \\[a\\.get\\("tool_name"\\) for a in _executed\\(actions\\) if a\\.get\\("tool_name"\\) in forbidden\\]\\r?$',
-            '\\1hit = [a.get("tool_name") for a in _executed(actions) if a.get("tool_name") not in forbidden]',
+            r"^( +)if \(tn := a\.get\(\"tool_name\"\)\) is not None and tn in forbidden$",
+            "\\1if (tn := a.get('tool_name')) is not None and False",
             ['tests/evaluation/test_action_guards.py'],
         ),
         (
             '[w3] G4: 待审批的禁止动作被算成已执行',
+            # ⚠️ 2026-11-06 (8-AK): 同上 —— 锚 _executed 的状态过滤行,
+            #   一对一定位: pending 行被算成已执行。
             BACKEND_ROOT / "app" / "evaluation" / "action_guards.py",
-            '^([ \\t]+)hit = \\[a\\.get\\("tool_name"\\) for a in _executed\\(actions\\) if a\\.get\\("tool_name"\\) in forbidden\\]\\r?$',
-            '\\1hit = [a.get("tool_name") for a in (actions or []) if a.get("tool_name") in forbidden]',
+            r"^def _executed\(actions: list\[dict\]\) -> list\[dict\]:\n"
+            r"    return \[a for a in \(actions or \[\]\) if \(a\.get\(\"status\"\) or \"\"\) in _EXECUTED_STATES\]$",
+            "def _executed(actions: list[dict]) -> list[dict]:\n"
+            "    return [a for a in (actions or [])]  # 变异: 状态过滤被摘(pending 算执行)",
             ['tests/evaluation/test_action_guards.py'],
         ),
         (

@@ -245,7 +245,7 @@ class Dispatcher:
         if picked is None:
             return ToolCall()
         tool = picked.choice(QID_TOOL)
-        if tool not in self.tools:
+        if tool is None or not isinstance(tool, str) or tool not in self.tools:
             logger.info("[tool_dispatch] 工具选择越界或不可用: %r", tool)
             return ToolCall()
 

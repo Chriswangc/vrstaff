@@ -950,7 +950,9 @@ class TraceCallbackHandler(BaseCallbackHandler):
                             parent_run_id=None, metadata=None, name=None, **kwargs):
         self._open_llm(run_id, name)
 
-    def on_llm_start(self, serialized, messages, *, run_id,
+    # ⭐ langchain 1.6 演进: 基类 on_llm_start 签名(参数名/顺序)与本实现
+    #   漂移 —— 运行时以 kwargs 兜底, override 差异属外部库签名漂移
+    def on_llm_start(self, serialized, messages, *, run_id,  # type: ignore[override]
                      parent_run_id=None, metadata=None, name=None, **kwargs):
         self._open_llm(run_id, name)
 

@@ -233,6 +233,7 @@ def enqueue(
             reason=f"并发同 dedup_key={dedup_key!r} 投递, 事件已由 "
                    f"{(winner or {}).get('task_id', '?')} 承接, 本任务取消",
         )
+        assert dedup_key is not None, "唯一约束命中的路径 dedup_key 必有值"
         return EnqueueResult(
             task_id=(winner or {}).get("task_id", task_id),
             dedup_key=dedup_key,

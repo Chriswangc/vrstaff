@@ -14,6 +14,8 @@
 ================================================================
 """
 
+from typing import Any
+
 
 def evaluate_intent_accuracy(predicted: str, expected: str) -> tuple[bool, float]:
     """
@@ -126,7 +128,8 @@ def evaluate_l2(
             + weights["entity"] * entity_f1
             + weights["keyword"] * keyword_cov
         )
-        intent_check = {"passed": intent_match, "score": intent_score, "skipped": False}
+        # ⭐ 双分支赋值: 类型标注只放**首处** (第二处再标 = mypy no-redef)
+        intent_check: dict[str, Any] = {"passed": intent_match, "score": intent_score, "skipped": False}
     else:
         weights = {"entity": 0.3, "keyword": 0.3}
         score = (
