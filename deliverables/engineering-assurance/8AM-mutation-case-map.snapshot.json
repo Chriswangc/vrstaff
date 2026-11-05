@@ -1,0 +1,78 @@
+{
+  "_note": "2026-11-06 批次 8-AM 的**后端侧实测快照**。与 7X/8Y/8AG/8AH/8AI/8AJ/8AK 同形。本批 8 条一对一变异把 chief_consult 29 条里核心回环的 5 条 + multihop 14 条里检查器的 2 条 + front_desk 1 条清算。",
+  "_snapshot_of_commit": "working-tree@8-AM",
+  "_measured_at": "2026-11-06T06:26+0800",
+  "_scope": "批次 8-AM: chief_consult 回环 5 条(转述/预算/摘工具/清空/注入) + handoff 前台 1 条 + multihop 检查器 2 条",
+  "_schema": 1,
+  "_case_name_forms": {
+    "pytest": "backend/tests/x.py::TestC::test_a[param]"
+  },
+  "entries_total": 8,
+  "cases_total": 8,
+  "mapping": {
+    "consult 派单不带转述问题（员工不知道主管在问什么）": {
+      "tests": [
+        "tests/graph/test_chief_consult_loop_guard.py"
+      ],
+      "cases": [
+        "backend/tests/graph/test_chief_consult_loop_guard.py::TestConsultDispatchCompleteness::test_consult_dispatch_carries_employee_question_await"
+      ]
+    },
+    "咨询预算永不耗尽（回环无硬顶）": {
+      "tests": [
+        "tests/graph/test_chief_consult_loop_guard.py"
+      ],
+      "cases": [
+        "backend/tests/graph/test_chief_consult_loop_guard.py::TestConsultLoopBudget::test_budget_exhausted_goes_to_fusion"
+      ]
+    },
+    "预算耗尽也不摘 consult 工具（双闸的 supervisor 侧失效）": {
+      "tests": [
+        "tests/graph/test_chief_consult_loop_guard.py"
+      ],
+      "cases": [
+        "backend/tests/graph/test_chief_consult_loop_guard.py::TestConsultToolTableSync::test_budget_exhausted_strips_consult_tools"
+      ]
+    },
+    "员工答复后不清 consult_question（跨轮残留, AGENTS §8 纪律）": {
+      "tests": [
+        "tests/graph/test_chief_consult_loop_guard.py"
+      ],
+      "cases": [
+        "backend/tests/graph/test_chief_consult_loop_guard.py::TestConsultQuestionConsumed::test_self_intro_path_also_clears"
+      ]
+    },
+    "员工答复不注入主管综合作答 prompt（回环断线）": {
+      "tests": [
+        "tests/graph/test_chief_consult_loop_guard.py"
+      ],
+      "cases": [
+        "backend/tests/graph/test_chief_consult_loop_guard.py::TestReplyInjectionAndSynthesis::test_replies_are_injected_into_prompt"
+      ]
+    },
+    "handoff 转回前台不被拒（转交链多一次无效弹跳）": {
+      "tests": [
+        "tests/graph/test_chief_consult_loop_guard.py"
+      ],
+      "cases": [
+        "backend/tests/graph/test_chief_consult_loop_guard.py::TestFrontDeskRegistration::test_handoff_back_to_front_desk_is_rejected"
+      ]
+    },
+    "multihop 跳数上限检查被摘（超轮不被抓）": {
+      "tests": [
+        "tests/evaluation/test_multihop_suite.py"
+      ],
+      "cases": [
+        "backend/tests/evaluation/test_multihop_suite.py::TestNegativeControl::test_hop_budget_overrun_is_caught"
+      ]
+    },
+    "multihop 合规声明检查被摘（缺声明不被抓）": {
+      "tests": [
+        "tests/evaluation/test_multihop_suite.py"
+      ],
+      "cases": [
+        "backend/tests/evaluation/test_multihop_suite.py::TestNegativeControl::test_missing_disclaimer_is_caught"
+      ]
+    }
+  }
+}

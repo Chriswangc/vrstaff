@@ -9,6 +9,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### mypy CI 接线 + 待补测第三批（工具链）（2026-11-06）
+
+**为什么**
+
+- mypy 全清零（8-AL）后接线防回潮；待补测 403 继续分批。
+- 交付报告：`deliverables/engineering-assurance/mypy-ci-wiring-pending3-2026-11-06-8am.md`。
+
+**mypy CI 接线**
+
+- ci.yml 新增独立 job `mypy-typecheck`（jobs 首位，timeout 15min，每次 push
+  都跑）：只装 mypy（`ignore_missing_imports` 放行第三方），不装运行时依赖；
+  **不触碰 @budget 块**（预算守卫只管变异矩阵 job）。
+- 无连带验证：预算/shard/conclusion 守卫 36 passed + yaml.safe_load ✓。
+
+**待补测第三批（403 → 395）**
+
+- 8 条一对一变异（chief_consult 回环 5：转述问题缺失/预算永不耗尽/耗尽不摘
+  工具/消费不清空/答复不注入；front_desk 1：handoff 转回前台不拒；
+  multihop 检查器 2：跳数上限恒过/合规声明恒过），9 条（含 8-AI 的 async）
+  --only 实跑 RED，证据快照 `8AM` 入合并视图。
+- 两条是**历史真缺陷的形态复刻**（缺省宽松=静默越权 / 双闸 supervisor 侧
+  失效）——变异证明防线至今在岗。
+
+**转义泥潭固化（§206 同族第 5-7 次）**
+
+- verify 脚本条目的 pattern/replacement **一律只用 Edit 工具**写
+  （读真实字节照抄）——heredoc/内嵌脚本不再用于写注册表
+  （本轮 4 次转义事故全部被 check-anchors 当场抓回，无一漏网）。
+
+**shard 抽样复核（本机中止，全量归 CI）**
+
+- --shard 0/6 在本机因前端 vitest 基线崩溃（react-dom 开发版 console error）
+  按 fail-closed 跳过——如实记录不放行；全量复核由 CI workflow_dispatch
+  承担（该 job 的设计用途），本批 12 条新增/更新变异的能红证明已由
+  --only 逐条完成。
+
 ### mypy 全清零（143 → 0）（工具链）（2026-11-06）
 
 **为什么**
