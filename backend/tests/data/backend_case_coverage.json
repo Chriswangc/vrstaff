@@ -40,6 +40,11 @@
       "[w5] 出口守卫: 探针脚本直调传输层(绕过 ActionBus)"
     ]
   },
+  "tests/actions/test_mcp_wiring.py": {
+    "TestAsyncToolPath::test_coroutine_path_runs_the_real_result": [
+      "mcp 异步工具路径的协程没跑完就交总线（审计 EXECUTED、结果垃圾）"
+    ]
+  },
   "tests/actions/test_resume.py": {
     "TestRejectedAction::test_rejected_action_settles_and_task_cancels": [
       "[8-F] 拒绝后动作不落 REJECTED(账本停在待审批 ⇒ 看起来还在等批)"
@@ -1845,18 +1850,6 @@
     },
     {
       "file": "tests/actions/test_executing_recovery.py",
-      "case": "TestApprovalAtomicity::test_approval_and_suspend_are_atomic",
-      "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 6 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/actions/test_executing_recovery.py",
-      "case": "TestApprovalAtomicity::test_suspend_miss_is_not_an_error",
-      "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 6 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/actions/test_executing_recovery.py",
       "case": "TestStuckExecutingRecovery::test_fresh_executing_action_is_not_swept",
       "kind": "pending",
       "reason": "8-AF 登记待补测：本文件 6 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
@@ -1878,6 +1871,60 @@
       "case": "TestSingleExitPoint::test_action_context_is_bound_somewhere_in_the_runtime_path",
       "reason": "断言「app/ 内**至少有一处** `with action_scope(`」⇒ 要打红必须抹掉**全部 3 处**绑定（employees.py:482、employees.py:598、memory/org_facts.py:143，分属 2 个文件）⇒ 注册表单条目只允许一处 (文件, 锚点, 替换) ⇒ 任一单点编辑后仍有别处绑定 ⇒ 断言仍成立 ⇒ 无「冲着它来」的单条变异。",
       "kind": "impossible"
+    },
+    {
+      "file": "tests/actions/test_mcp_wiring.py",
+      "case": "TestMcpFailureIsRecordedAsFailed::test_mcp_exception_marks_the_action_failed",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/actions/test_mcp_wiring.py",
+      "case": "TestNoContextMeansNoAction::test_context_is_restored_after_scope",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/actions/test_mcp_wiring.py",
+      "case": "TestNoContextMeansNoAction::test_missing_context_raises",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/actions/test_mcp_wiring.py",
+      "case": "TestRiskComesFromServerConfig::test_approved_high_risk_reaches_mcp",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/actions/test_mcp_wiring.py",
+      "case": "TestRiskComesFromServerConfig::test_external_declared_risk_waits",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/actions/test_mcp_wiring.py",
+      "case": "TestRiskComesFromServerConfig::test_self_approval_is_blocked_at_the_tool_layer",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/actions/test_mcp_wiring.py",
+      "case": "TestRiskComesFromServerConfig::test_undeclared_risk_waits_and_never_calls_mcp",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/actions/test_mcp_wiring.py",
+      "case": "TestToolGoesThroughBus::test_action_row_is_written",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/actions/test_mcp_wiring.py",
+      "case": "TestToolGoesThroughBus::test_second_identical_call_replays",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/actions/test_resume.py",
@@ -4415,16 +4462,6 @@
   "_pending_measurement": [
     {
       "file": "tests/actions/test_executing_recovery.py",
-      "case": "TestApprovalAtomicity::test_approval_and_suspend_are_atomic",
-      "reason": "8-AF 登记待补测：本文件 6 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/actions/test_executing_recovery.py",
-      "case": "TestApprovalAtomicity::test_suspend_miss_is_not_an_error",
-      "reason": "8-AF 登记待补测：本文件 6 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/actions/test_executing_recovery.py",
       "case": "TestStuckExecutingRecovery::test_fresh_executing_action_is_not_swept",
       "reason": "8-AF 登记待补测：本文件 6 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
@@ -4432,6 +4469,51 @@
       "file": "tests/actions/test_executing_recovery.py",
       "case": "TestStuckExecutingRecovery::test_stuck_executing_converges_to_failed",
       "reason": "8-AF 登记待补测：本文件 6 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/actions/test_mcp_wiring.py",
+      "case": "TestMcpFailureIsRecordedAsFailed::test_mcp_exception_marks_the_action_failed",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/actions/test_mcp_wiring.py",
+      "case": "TestNoContextMeansNoAction::test_context_is_restored_after_scope",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/actions/test_mcp_wiring.py",
+      "case": "TestNoContextMeansNoAction::test_missing_context_raises",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/actions/test_mcp_wiring.py",
+      "case": "TestRiskComesFromServerConfig::test_approved_high_risk_reaches_mcp",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/actions/test_mcp_wiring.py",
+      "case": "TestRiskComesFromServerConfig::test_external_declared_risk_waits",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/actions/test_mcp_wiring.py",
+      "case": "TestRiskComesFromServerConfig::test_self_approval_is_blocked_at_the_tool_layer",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/actions/test_mcp_wiring.py",
+      "case": "TestRiskComesFromServerConfig::test_undeclared_risk_waits_and_never_calls_mcp",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/actions/test_mcp_wiring.py",
+      "case": "TestToolGoesThroughBus::test_action_row_is_written",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/actions/test_mcp_wiring.py",
+      "case": "TestToolGoesThroughBus::test_second_identical_call_replays",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/actions/test_resume.py",

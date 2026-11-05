@@ -524,8 +524,14 @@ async def health_check(response: Response):
         from app.kg.queries import get_neo4j_driver
         from app.utils.watchdog import call_with_budget
 
+        def _neo4j_handshake() -> bool:
+            # verify_connectivity 成功返回 None、失败抛异常 —— 曾经写
+            # `... or True` 是恒真的死表达式 (mypy func-returns-value 抓出)
+            get_neo4j_driver().verify_connectivity()
+            return True
+
         ok = call_with_budget(
-            lambda: get_neo4j_driver().verify_connectivity() or True,
+            _neo4j_handshake,
             HEALTH_PROBE_BUDGET_SECONDS,
             "健康检查·Neo4j 握手",
             default=None,

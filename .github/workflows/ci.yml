@@ -373,12 +373,20 @@ jobs:
     #       ⇒ 分类标签会骗人 ⇒ 模型要**按文件**算:
     #         `python -m scripts.dev.probe_mutation_cost_model --measure`
     #       (已在库; 它走**与整轮同一个跑者** ⇒ 测出来的秒数就是变异阶段的真实成本)
-    # @budget entries: 1063
+    # @budget entries: 1066
     # @budget baseline_seconds: 2303.7
     # @budget per_entry_seconds: 10.59
     # @budget safety_factor: 8
     # @budget shards: 6
     # @budget shard_seconds: 1687.3, 1561.1, 1726.4, 1585.3, 1653.5, 1508.2
+    # ⚠️⚠️ **2026-11-06 批次 8-AI 的诚实账目**(mypy 消化 + 待补测第一批):
+    #   · 注册表 **1063** → **1066**: +3 条(mcp async 真 bug / 建单不挂起 /
+    #     CAS 落空谎报), **3/3 --only 实跑 RED**; 证据快照
+    #     `8AI-mutation-case-map.snapshot.json` 入合并视图;
+    #   · `test_mcp_wiring.py` 首次进受管集合(async 变异首条打它) ⇒
+    #     待补测 409 → 416(+7 = 浮出的存量, 账目如实展开, 非回归);
+    #   · [w5] 出口守卫变异锚点收紧到 _call 单行(async 修复插入打断连续块);
+    #     守卫本身从"存在一处 executor="加强为"每一处构造都必须带"(变异反推)。
     # ⚠️⚠️ **2026-11-06 批次 8-AH 的诚实账目**(检索融合 + seed 如实汇报):
     #   · 注册表 **1061** → **1063**: +2 条(P9 RRF 去重键回潮 / seed 向量路回读
     #     校验被还原), **2/2 --only 实跑 RED**; 实测证据快照

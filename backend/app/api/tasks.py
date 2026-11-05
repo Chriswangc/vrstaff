@@ -118,7 +118,9 @@ def create_task(
         parent_task_id=body.parent_task_id,
         conversation_id=body.conversation_id,
     )
-    return repo.get_task(task_id)
+    created = repo.get_task(task_id)
+    assert created is not None, "刚建的任务不可能查不到 (除非被并发删除)"
+    return created
 
 
 @router.get("/tasks")
@@ -368,14 +370,17 @@ async def trigger_scan(
     return await run_due_tasks()
 
 
-@router.post("/tasks/hooks/{source}")
+# ⭐ response_model=None: 返回类型是 dict | JSONResponse 的联合 ——
+#   FastAPI 无法把联合当 response model 建校验字段(直接拒启动);
+#   端点自己保证 dict 分支可 JSON 化、202 分支已是合法 Response。
+@router.post("/tasks/hooks/{source}", response_model=None)
 async def trigger_hook(
     source: str,
     request: Request,
     body: TriggerHookRequest,
     user: UserContext = Depends(require_permission("task:create")),
     x_signature: str | None = Header(default=None, alias="X-Signature"),
-) -> dict:
+) -> dict | JSONResponse:  # 202 分支返回 JSONResponse, 其余返回 dict
     """事件触发(webhook)。P2。
 
     ⭐ 去重是这个端点存在的**全部理由**的一半: 上游 webhook 按"至少一次"

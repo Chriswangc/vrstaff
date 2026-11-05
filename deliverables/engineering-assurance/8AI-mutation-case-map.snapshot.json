@@ -1,0 +1,38 @@
+{
+  "_note": "2026-11-06 批次 8-AI 的**后端侧实测快照**。与 7X/8Y/8AG/8AH 同形: cases 是实测抽出的失败用例 nodeid。既有快照原封不动; 合并口径见 scripts/dev/backend_case_evidence.py。本批 3 条经官方跑器 --only 子集逐条实跑。",
+  "_snapshot_of_commit": "working-tree@8-AI",
+  "_measured_at": "2026-11-06T02:22+0800",
+  "_scope": "批次 8-AI: 本批新增 3 条变异(mcp async 真 bug / 同事务挂起 atomic / CAS 落空谎报)+ 待补测第一批清理",
+  "_schema": 1,
+  "_case_name_forms": {
+    "pytest": "backend/tests/x.py::TestC::test_a[param] —— 过滤形态 = 整条 nodeid"
+  },
+  "entries_total": 3,
+  "cases_total": 3,
+  "mapping": {
+    "mcp 异步工具路径的协程没跑完就交总线（审计 EXECUTED、结果垃圾）": {
+      "tests": [
+        "tests/actions/test_mcp_wiring.py"
+      ],
+      "cases": [
+        "backend/tests/actions/test_mcp_wiring.py::TestAsyncToolPath::test_coroutine_path_runs_the_real_result"
+      ]
+    },
+    "建审批单却把挂起结果丢掉（同事务语义塌成只建单）": {
+      "tests": [
+        "tests/actions/test_executing_recovery.py"
+      ],
+      "cases": [
+        "backend/tests/actions/test_executing_recovery.py::TestApprovalAtomicity::test_approval_and_suspend_are_atomic"
+      ]
+    },
+    "CAS 落空被谎报成挂起成功（best-effort 语义被破坏）": {
+      "tests": [
+        "tests/actions/test_executing_recovery.py"
+      ],
+      "cases": [
+        "backend/tests/actions/test_executing_recovery.py::TestApprovalAtomicity::test_suspend_miss_is_not_an_error"
+      ]
+    }
+  }
+}

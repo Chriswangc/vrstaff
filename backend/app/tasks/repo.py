@@ -283,11 +283,28 @@ def set_result(task_id: str, result: dict, *, finished: bool = False) -> None:
         conn.close()
 
 
-def _row_to_dict(cols: str, row: Any) -> dict:
-    """tuple 行 → dict。列名由本模块的列常量给出, 不依赖外部 row_factory。"""
+def _row_to_dict(cols: str, row: Any) -> dict | None:
+    """tuple 行 → dict。列名由本模块的列常量给出, 不依赖外部 row_factory。
+
+    row 为 None ⇒ 返回 None (调用方以 None 判"查无此行")。
+    """
     if row is None:
         return None
     return dict(zip((c.strip() for c in cols.split(",")), row, strict=True))
+
+
+def _rows_to_dicts(cols: str, rows: Any) -> list[dict]:
+    """fetchall() 的行批量转 dict。
+
+    fetchall() 不会产生 None 行 (None 只出现在 fetchone) —— assert 兜底,
+    类型上收拢 `list[dict | None]` → `list[dict]` (2026-11-06 8-AI)。
+    """
+    out: list[dict] = []
+    for r in rows:
+        d = _row_to_dict(cols, r)
+        assert d is not None, "fetchall() 的行不应为 None"
+        out.append(d)
+    return out
 
 
 # ============================================================
@@ -384,7 +401,7 @@ def list_tasks(
         ).fetchall()
     finally:
         conn.close()
-    return [_row_to_dict(_TASK_COLS, r) for r in rows]
+    return _rows_to_dicts(_TASK_COLS, rows)
 
 
 def count_tasks(
@@ -540,6 +557,8 @@ def record_event(
             (task_id, from_status, to_status, actor or "unknown", reason or "", _now()),
         )
         conn.commit()
+        # AUTOINCREMENT: insert 成功后 lastrowid 必为 int (mypy 不知道)
+        assert cur.lastrowid is not None, "insert 成功后 lastrowid 不应为 None"
         return cur.lastrowid
     finally:
         conn.close()
@@ -554,7 +573,7 @@ def list_events(task_id: str) -> list[dict]:
         ).fetchall()
     finally:
         conn.close()
-    return [_row_to_dict(_EVENT_COLS, r) for r in rows]
+    return _rows_to_dicts(_EVENT_COLS, rows)
 
 
 def _cas_status_in_conn(
@@ -737,6 +756,8 @@ def insert_action(
             ),
         )
         conn.commit()
+        # AUTOINCREMENT: insert 成功后 lastrowid 必为 int (mypy 不知道)
+        assert cur.lastrowid is not None, "insert 成功后 lastrowid 不应为 None"
         return cur.lastrowid
     finally:
         conn.close()
@@ -967,7 +988,7 @@ def list_active_tasks(employee_id: str | None = None, *, limit: int = 100) -> li
         ).fetchall()
     finally:
         conn.close()
-    return [_row_to_dict(_TASK_COLS, r) for r in rows]
+    return _rows_to_dicts(_TASK_COLS, rows)
 
 
 #: list_actions_by_employee 返回的列(比 _ACTION_COLS 少, 且多了任务标题)。
@@ -1011,7 +1032,7 @@ def list_actions_by_employee(employee_id: str, *, limit: int = 30) -> list[dict]
         ).fetchall()
     finally:
         conn.close()
-    return [_row_to_dict(_OFFICE_ACTION_COLS, r) for r in rows]
+    return _rows_to_dicts(_OFFICE_ACTION_COLS, rows)
 
 
 def list_tasks_by_employee(employee_id: str, *, limit: int = 20) -> list[dict]:
@@ -1031,7 +1052,7 @@ def list_tasks_by_employee(employee_id: str, *, limit: int = 20) -> list[dict]:
         ).fetchall()
     finally:
         conn.close()
-    return [_row_to_dict(_TASK_COLS, r) for r in rows]
+    return _rows_to_dicts(_TASK_COLS, rows)
 
 
 def list_last_actions_for_employees() -> list[dict]:
@@ -1070,7 +1091,7 @@ def list_last_actions_for_employees() -> list[dict]:
         ).fetchall()
     finally:
         conn.close()
-    return [_row_to_dict(_OFFICE_ACTION_COLS, r) for r in rows]
+    return _rows_to_dicts(_OFFICE_ACTION_COLS, rows)
 
 
 def list_actions(task_id: str) -> list[dict]:
@@ -1082,7 +1103,7 @@ def list_actions(task_id: str) -> list[dict]:
         ).fetchall()
     finally:
         conn.close()
-    return [_row_to_dict(_ACTION_COLS, r) for r in rows]
+    return _rows_to_dicts(_ACTION_COLS, rows)
 
 
 def _self_check() -> None:
@@ -1105,7 +1126,8 @@ def _self_check() -> None:
                 source="manual",
                 created_by="u1",
             )
-            assert get_task(tid)["status"] == "PENDING", "新任务应落在 PENDING"
+            _t0 = get_task(tid)
+            assert _t0 is not None and _t0["status"] == "PENDING", "新任务应落在 PENDING"
 
             # 乐观并发: 第二次同 from 的迁移必须失败
             assert compare_and_set_status(tid, from_status="PENDING", to_status="PLANNING")
@@ -1121,13 +1143,15 @@ def _self_check() -> None:
                 idempotency_key="k-1",
                 risk_level="DESTRUCTIVE",
             )
-            assert get_action(aid)["status"] == "PENDING_APPROVAL", "不可逆动作不得默认已执行"
+            _a0 = get_action(aid)
+            assert _a0 is not None and _a0["status"] == "PENDING_APPROVAL", "不可逆动作不得默认已执行"
 
             # 脏档位降级为最严, 且不抛
             aid2 = insert_action(
                 task_id=tid, tool_name="t", idempotency_key="k-2", risk_level="SUPER_SAFE"
             )
-            assert get_action(aid2)["risk_level"] == "DESTRUCTIVE", "脏档位必须降级为 DESTRUCTIVE"
+            _a1 = get_action(aid2)
+            assert _a1 is not None and _a1["risk_level"] == "DESTRUCTIVE", "脏档位必须降级为 DESTRUCTIVE"
 
             # 幂等键唯一
             try:
@@ -1141,7 +1165,8 @@ def _self_check() -> None:
                 pass
             else:
                 raise AssertionError("重复幂等键竟然没被 UNIQUE 索引挡住")
-            assert find_action_by_key("k-1")["id"] == aid
+            _k1 = find_action_by_key("k-1")
+            assert _k1 is not None and _k1["id"] == aid
             assert len(list_actions(tid)) == 2
 
     print("OK: 四表就绪 / 乐观并发 / 事件审计 / 风险归一 / 幂等唯一 全部通过")
@@ -1242,6 +1267,8 @@ def create_approval(
             ),
         )
         conn.commit()
+        # AUTOINCREMENT: insert 成功后 lastrowid 必为 int (mypy 不知道)
+        assert cur.lastrowid is not None, "insert 成功后 lastrowid 不应为 None"
         return cur.lastrowid
     finally:
         conn.close()
@@ -1294,6 +1321,8 @@ def create_approval_and_suspend_task(
                 now,
             ),
         )
+        # AUTOINCREMENT: insert 成功后 lastrowid 必为 int
+        assert cur.lastrowid is not None, "审批单 insert 成功后 lastrowid 不应为 None"
         approval_id = cur.lastrowid
         suspended = False
         if task_id:
@@ -1371,7 +1400,7 @@ def list_approvals(*, status: str | None = None, limit: int = 50) -> list[dict]:
         ).fetchall()
     finally:
         conn.close()
-    return [_row_to_dict(_APPROVAL_LIST_COLS, r) for r in rows]
+    return _rows_to_dicts(_APPROVAL_LIST_COLS, rows)
 
 
 def count_approvals(*, status: str | None = None) -> int:
@@ -1495,7 +1524,9 @@ def decide_approval(
             from_status=APPROVAL_PENDING,
             to_status=APPROVAL_EXPIRED,
         )
-        return get_approval(approval_id)
+        expired_row = get_approval(approval_id)
+        assert expired_row is not None, "审批单刚被 CAS 过, 不可能不存在"
+        return expired_row
 
     # ⭐⭐⭐ 8-X: 定案由**数据库**仲裁, 不是由注释承诺。
     #   原来是「读 → 判断 → 写」三步, 每步各开一条连接:
@@ -1514,8 +1545,11 @@ def decide_approval(
         decided_by=decided_by,
         note=note,
     ):
-        return get_approval(approval_id)
-    return get_approval(approval_id)
+        pass
+    # CAS 后重读定案行 (approved/rejected 均在此汇合)
+    final = get_approval(approval_id)
+    assert final is not None, "审批单刚被 CAS 过, 不可能不存在"
+    return final
 
 
 def _cas_approval_status(
@@ -1661,9 +1695,7 @@ def find_stuck_executing_actions(
         ).fetchall()
     finally:
         conn.close()
-    return [
-        _row_to_dict("id,task_id,tool_name,step_index,claimed_at_proxy", r) for r in rows
-    ]
+    return _rows_to_dicts("id,task_id,tool_name,step_index,claimed_at_proxy", rows)
 
 
 def _now_seconds_ago(seconds: int) -> str:
@@ -1719,7 +1751,7 @@ def list_org_facts(*, source_task_id: str | None = None) -> list[dict]:
         ).fetchall()
     finally:
         conn.close()
-    return [_row_to_dict(_ORG_FACT_COLS, r) for r in rows]
+    return _rows_to_dicts(_ORG_FACT_COLS, rows)
 
 
 def delete_org_facts_by_source(source_task_id: str) -> int:

@@ -193,12 +193,16 @@ if __name__ == "__main__":  # pragma: no cover - 手工自检
             import app.retrieval.mcp_client as mcp_mod
             from app.tasks import state_machine as sm
 
+            def _stub_mcp_executor(t: str, a: dict) -> str:
+                # (曾写成 `seen.append(...) or "TKT-1"` 的单行 lambda ——
+                #  append 返回 None, mypy [func-returns-value] 报正当)
+                seen.append(f"resume:{t}")
+                return "TKT-1"
+
             ext_mod.get_by_id = lambda ext_id: type(
                 "Ext", (), {"id": ext_id, "enabled": True, "config": {}}
             )()
-            mcp_mod.make_server_executor = lambda config: (
-                lambda t, a: seen.append(f"resume:{t}") or "TKT-1"
-            )
+            mcp_mod.make_server_executor = lambda config: _stub_mcp_executor
 
             tid = repo.create_task(
                 title="t", employee_id="hr", source="manual", created_by="u1"
@@ -210,7 +214,12 @@ if __name__ == "__main__":  # pragma: no cover - 手工自检
             from app.actions.bus import ActionBus, ActionRequest
 
             seen: list[str] = []
-            bus = ActionBus(executor=lambda t, a: seen.append(t) or "ok-1")
+
+            def _stub_bus_executor(t: str, a: dict) -> str:
+                seen.append(t)
+                return "ok-1"
+
+            bus = ActionBus(executor=_stub_bus_executor)
             out = bus.invoke(
                 ActionRequest(
                     task_id=tid,

@@ -19,7 +19,7 @@
 import io
 
 from docx import Document as DocxDocument
-from docx.oxml import ns as docx_oxml
+from docx.oxml.ns import qn  # ⭐ 显式导入: docx.oxml.ns 的模块属性访问 mypy 看不见
 from docx.table import Table
 from docx.text.paragraph import Paragraph
 from pypdf import PdfReader
@@ -96,7 +96,7 @@ def parse_docx(content: bytes) -> str:
         return "\n\n".join(parts)
 
     # 兜底: 老版 python-docx, 按 body 子元素顺序手工分派
-    p_tag, t_tag = docx_oxml.ns.qn("w:p"), docx_oxml.ns.qn("w:tbl")
+    p_tag, t_tag = qn("w:p"), qn("w:tbl")
     for child in doc.element.body:
         if child.tag == p_tag:
             _para_text(Paragraph(child, doc))

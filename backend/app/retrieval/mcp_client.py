@@ -850,8 +850,34 @@ def mcp_tools_to_langchain(config: dict, server_label: str = "mcp") -> list:
             bus = ActionBus(executor=lambda t, a: _executor(t, a))
             return _render_or_raise(bus.invoke(_request(kwargs)))
 
+        def _await_coro_in_new_loop(coro):
+            """把协程**跑完**并返回结果 —— 给同步总线当执行器用。
+
+            ⭐⭐ 真 bug 修复 (2026-11-06, mypy [return-value] 揪出):
+              `_acall` 曾把 `_aexecutor(t, a)` 这个**未 await 的协程对象**直接
+              当 executor 返回值交给同步总线 ⇒ outcome.result 是 coroutine,
+              渲染层把它字符串化 ⇒ 异步工具路径(StructuredTool.coroutine,
+              即 LangGraph ainvoke 下的工具调用)拿到的是"<coroutine ...>"
+              一类的垃圾, 而总线账本记 EXECUTED —— 审计与实际再次分叉。
+              既有测试全是同步路径(func=_call), 这个洞从未被跑到。
+
+              为什么不直接 asyncio.run: 工具调用发生在 LangGraph 的**运行中
+              事件循环**上, asyncio.run 会炸 "loop already running" ⇒
+              协程投递到**独立线程的新循环**里执行 (与 graph_rag 第五路
+              跑在 worker 线程独立 loop 是同一族手法)。总线全部闸门/幂等/
+              审计照走同步路径, 唯一收口点不变。
+            """
+            import concurrent.futures
+
+            try:
+                asyncio.get_running_loop()
+            except RuntimeError:
+                return asyncio.run(coro)  # 宿主无循环: 直接跑
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+                return pool.submit(asyncio.run, coro).result()
+
         async def _acall(**kwargs):
-            bus = ActionBus(executor=lambda t, a: _aexecutor(t, a))
+            bus = ActionBus(executor=lambda t, a: _await_coro_in_new_loop(_aexecutor(t, a)))
             return _render_or_raise(bus.invoke(_request(kwargs)))
 
         return StructuredTool.from_function(

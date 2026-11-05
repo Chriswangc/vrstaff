@@ -42,13 +42,20 @@ def test_rrf_fuse_basic():
     assert keys[0] == "doc B"
 
 
-def test_rrf_fuse_dedup_by_content_prefix():
-    """rrf_fuse uses content[:100] as dedup key."""
+def test_rrf_fuse_dedup_by_id_merges_cross_path_duplicates():
+    """rrf_fuse 去重键语义（8-AH P9 改三级键: id → 全文摘要 → 跳过）。
+
+    ⚠️ 旧断言「同 content[:100] 前缀 ⇒ 合并」钉的是被 P9 判定为**缺陷**的
+       行为（同前缀不同事实被错误合并）——本测试随 8-AH 语义更新, 保留其
+       本意（跨路真重复 ⇒ 合并且分数叠加）。同前缀不同全文 ⇒ 不合并的
+       主场景守卫见 tests/retrieval/test_rrf_dedup_key_guard.py。
+    """
     from app.retrieval.graph_rag import rrf_fuse
-    a = [{"content": "long text " * 10 + "TAIL"}]
-    b = [{"content": "long text " * 10 + "DIFFERENT"}]
+    head = "long text " * 10
+    a = [{"id": "doc-1", "content": head + "TAIL"}]
+    b = [{"id": "doc-1", "content": head + "TAIL"}]
     out = rrf_fuse([a, b], k=60)
-    # Same first-100-char prefix → dedup to one entry with merged score
+    # 跨路同 id 同内容 ⇒ 合并成一条, 两路的 RRF 分数叠加
     assert len(out) == 1
     assert out[0]["rrf_score"] > 0
 

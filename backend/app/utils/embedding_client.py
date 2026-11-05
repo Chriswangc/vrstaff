@@ -28,6 +28,7 @@ import threading
 import time
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 from app.config import settings
 from app.utils.watchdog import call_with_budget
@@ -540,7 +541,8 @@ def rerank(
     if isinstance(scores, (int, float)):
         scores = [scores]
 
-    items = [
+    # ⭐ 显式 Any: 字面量推断 dict[str, object] 会让 score 排序 key 报 comparator 错
+    items: list[dict[str, Any]] = [
         {"index": i, "score": float(s), "text": d}
         # strict=True: scores 与 documents 数量必须一致。CrossEncoder.predict
         # 若因 batch 截断少返回几个, 少了 strict 会静默少几条而不是报错。

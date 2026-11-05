@@ -32,7 +32,7 @@ watchdog.py — 给"会走外部依赖"的调用加一个时间预算
 import logging
 import threading
 from collections.abc import Callable
-from typing import TypeVar
+from typing import Any, TypeVar
 
 T = TypeVar("T")
 
@@ -58,7 +58,8 @@ def call_with_budget(
     返回:
         fn 的返回值, 或 `default`。
     """
-    box: dict[str, object] = {}
+    # ⭐ 值类型 Any 而非 object: value 要原样返还给泛型 T (object 不可赋给 T)
+    box: dict[str, Any] = {}
 
     def _runner() -> None:
         try:

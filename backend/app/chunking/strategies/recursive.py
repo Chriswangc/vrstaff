@@ -63,7 +63,9 @@ class RecursiveChunkStrategy:
             return []
 
         chunk_size, overlap = self.chunk_size, self.overlap
-        chunks: list[Chunk] = []
+        # ⚠️ list[str] 而非 list[Chunk]: 全程装的是 str(段落/累计块),
+        #   返回前才包 Chunk —— 标注成 Chunk 会让 c.strip() 报 attr-defined
+        chunks: list[str] = []
 
         for para in _PARAGRAPH_SPLIT.split(text):
             para = para.strip()

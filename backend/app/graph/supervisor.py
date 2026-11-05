@@ -125,7 +125,9 @@ _AGENT_BY_NODE: dict[str, callable] = {
 # 恢复轮需要读"这个节点对应的 agent 往 agent_outputs 写哪个键"。
 # 从 _AGENT_BY_NODE 拿不到 —— 它存的是 lambda, 只给实例不给类。
 # 守卫: tests/test_agent_output_keys.py 断言两表键集合一致。
-_AGENT_CLASS_BY_NODE: dict[str, type] = {
+# ⭐ 值类型 type[BaseAgent]: output_key 是 BaseAgent 的类属性 ——
+#   裸 `type` 让 mypy 报 "type has no attribute output_key" (2 处消费点)
+_AGENT_CLASS_BY_NODE: dict[str, type[BaseAgent]] = {
     node: _agent_class(node) for node in _BUSINESS_AGENT_CLASSES
 }
 
@@ -344,9 +346,14 @@ def _build_supervisor_prompt() -> str:
         "",
         "## 虚拟员工名册 (用 consult_<id> 工具咨询, 只接岗位事务)",
     ]
-    for eid, spec in sorted(load_employees().items()):
-        head = spec.duties[0] if spec.duties else (spec.description or spec.title)
-        lines.append(f"- {spec.display_name} → consult_{eid}: {head}")
+    for eid, emp_spec in sorted(load_employees().items()):
+        # ⚠️ 变量名 emp_spec 而非 spec: 上面派单规则循环已用 spec 装过
+        #   IntentSpec —— 同名重绑定让 mypy 按**首次**类型查后续属性
+        #   (duties/display_name 是 EmployeeSpec 的, 报 4 条 attr-defined)
+        head = emp_spec.duties[0] if emp_spec.duties else (
+            emp_spec.description or emp_spec.title
+        )
+        lines.append(f"- {emp_spec.display_name} → consult_{eid}: {head}")
     lines += [
         "",
         "## 判断技巧",

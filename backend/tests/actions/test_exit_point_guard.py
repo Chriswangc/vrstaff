@@ -131,8 +131,20 @@ class TestSingleExitPoint:
 
         没有这一半, 上面那条会因为"执行器没人用"而 vacuously 通过 ——
         而那意味着所有动作都跑不了, 一样是坏的。
+
+        ⭐ 2026-11-06 (8-AI): 从"存在一处 executor="加强为"**每一处**
+          ActionBus 构造都必须带 executor=" —— 单点存在检查挡不住
+          "另一处丢 executor="的变异 (变异注册表 [w5] 实测单行变异假绿,
+          变异测试反推出守卫太弱)。
         """
+        import re
+
         src = (APP_DIR / "retrieval" / "mcp_client.py").read_text(encoding="utf-8")
+        broken = re.findall(r"ActionBus\((?!executor=)[^)]*\)", src)
+        assert not broken, (
+            f"mcp_client 里有 ActionBus 构造没把执行器交给 executor=: {broken[:2]} —— "
+            "要么动作都跑不了(执行器是死的), 要么存在另一条不经总线的通路"
+        )
         assert "ActionBus(executor=" in src, (
             "mcp_client 里没有把执行器交给 ActionBus —— "
             "要么动作都跑不了(执行器是死的), 要么存在另一条不经总线的通路"

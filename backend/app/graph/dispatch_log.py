@@ -81,11 +81,13 @@ def latest_produce_hop(state: AgentState) -> int:
       ⇒ "本跳产出"的正确判据是**产出记录自身的最大 hop** ——
         它与调用点在 safety 之前还是之后无关, 两个调用点语义一致。
     """
-    hops = [
-        e.get("hop")
-        for e in entries(state)
-        if e.get("type") == ENTRY_PRODUCE and isinstance(e.get("hop"), int)
-    ]
+    # 显式循环而非 comprehension: isinstance 收窄发生在条件里,
+    #   输出表达式 e.get("hop") 仍是 int | None (mypy [return-value])
+    hops: list[int] = []
+    for e in entries(state):
+        hop = e.get("hop")
+        if e.get("type") == ENTRY_PRODUCE and isinstance(hop, int):
+            hops.append(hop)
     return max(hops) if hops else 0
 
 

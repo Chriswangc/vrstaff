@@ -1765,6 +1765,51 @@ def main() -> int:
             ["tests/test_seed_vector_count_guard.py"],
         ),
         (
+            "mcp 异步工具路径的协程没跑完就交总线（审计 EXECUTED、结果垃圾）",
+            # ⭐ 8-AI 真 bug 修复 (mypy [return-value] 揪出): _acall 曾把未
+            #   await 的 _aexecutor 协程当 executor 返回值 ⇒ outcome.result 是
+            #   coroutine, 渲染成 "<coroutine ...>" 而账本记 EXECUTED。
+            #   既有用例全是同步路径, 此洞从未被跑到 (TestAsyncToolPath 补上)。
+            BACKEND_ROOT / "app" / "retrieval" / "mcp_client.py",
+            r"^            bus = ActionBus\(executor=lambda t, a: _await_coro_in_new_loop\(_aexecutor\(t, a\)\)\)$",
+            r"            bus = ActionBus(executor=lambda t, a: _aexecutor(t, a))  # 变异: 协程未跑完",
+            ["tests/actions/test_mcp_wiring.py"],
+        ),
+        (
+            "建审批单却把挂起结果丢掉（同事务语义塌成只建单）",
+            # ⭐ 8-AI 待补测第一批: 冲着 test_approval_and_suspend_are_atomic
+            #   (它断言任务必须真的进 WAITING_APPROVAL 且留审计事件)。
+            BACKEND_ROOT / "app" / "tasks" / "repo.py",
+            r"^            suspended = _cas_status_in_conn\(\n"
+            r"                conn,\n"
+            r"                task_id=task_id,\n"
+            r"                from_status=from_status,\n"
+            r"                to_status=target,\n"
+            r"                actor=actor,\n"
+            r"                reason=reason,\n"
+            r"            \)$",
+            "            suspended = False  # 变异: 只建单不挂起",
+            ["tests/actions/test_executing_recovery.py"],
+        ),
+        (
+            "CAS 落空被谎报成挂起成功（best-effort 语义被破坏）",
+            # ⭐ 8-AI 待补测第一批: 冲着 test_suspend_miss_is_not_an_error
+            #   (任务不在 from_status 时必须 suspended=False 且状态不被误改)。
+            BACKEND_ROOT / "app" / "tasks" / "repo.py",
+            r"^            suspended = _cas_status_in_conn\(\n"
+            r"                conn,\n"
+            r"                task_id=task_id,\n"
+            r"                from_status=from_status,\n"
+            r"                to_status=target,\n"
+            r"                actor=actor,\n"
+            r"                reason=reason,\n"
+            r"            \)$",
+            r"""            _cas_status_in_conn(conn, task_id=task_id, from_status=from_status,
+                                to_status=target, actor=actor, reason=reason)
+            suspended = True  # 变异: 落空也谎报挂起成功""",
+            ["tests/actions/test_executing_recovery.py"],
+        ),
+        (
             "RRF 去重键回潮成 content[:100]（不同事实被合并、排名灌水）",
             # ⭐ 8-AH 修复的 P9: 三级键(id → 全文摘要 → 跳过)。
             #   变异还原成 content[:100], 同前缀不同事实会重新被合并
@@ -5792,9 +5837,13 @@ def main() -> int:
         ),
         (
             '[w5] 出口守卫: 执行器没真正交给 ActionBus(executor= 消失)',
+            # ⚠️ 2026-11-06 (8-AI): 锚点从「_call+_acall 连续块」收紧到 _call
+            #   单行 —— 8-AI 修 async 真 bug 时在两函数之间插入了
+            #   _await_coro_in_new_loop, 连续块被打断 ⇒ 0 命中。破坏一处
+            #   executor= 就足以让 AST 出口守卫红, 单行锚点语义不变。
             BACKEND_ROOT / "app" / "retrieval" / "mcp_client.py",
-            '^([ \\t]*)bus\\ =\\ ActionBus\\(executor=lambda\\ t,\\ a:\\ _executor\\(t,\\ a\\)\\)\\r?\\n\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ return\\ _render_or_raise\\(bus\\.invoke\\(_request\\(kwargs\\)\\)\\)\\r?\\n\\r?\\n\\ \\ \\ \\ \\ \\ \\ \\ async\\ def\\ _acall\\(\\*\\*kwargs\\):\\r?\\n\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ bus\\ =\\ ActionBus\\(executor=lambda\\ t,\\ a:\\ _aexecutor\\(t,\\ a\\)\\)\\r?$',
-            '\\1bus = ActionBus(_executor=lambda t, a: _executor(t, a))\n            return _render_or_raise(bus.invoke(_request(kwargs)))\n\n        async def _acall(**kwargs):\n            bus = ActionBus(_executor=lambda t, a: _aexecutor(t, a))',
+            r'^([ \t]*)bus\ =\ ActionBus\(executor=lambda\ t,\ a:\ _executor\(t,\ a\)\)\r?$',
+            r'\1bus = ActionBus(_executor=lambda t, a: _executor(t, a))',
             ['tests/actions/test_exit_point_guard.py'],
         ),
         (
