@@ -9,6 +9,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### mypy 全清零（143 → 0）（工具链）（2026-11-06）
+
+**为什么**
+
+- mypy 起步（8-AG）→ 分组消化三批（8-AI/AJ/AK 至 62）——本批长尾一次清完，
+  **154 个源文件全绿**，类型面从"隐形"到"零欠账"。
+- 交付报告：`deliverables/engineering-assurance/mypy-zero-2026-11-06-8al.md`。
+
+**消化（62 → 0）**
+
+- 长尾大头：api/chat.py（user=None 匿名态标注族 / astream_events config+
+  version / graph_input 双型）、utils/llm.py（chat_invoke 与 _without_usage
+  放宽 `| Runnable`、model_copy 收窄、max_tokens 透传 ignore）、
+  mcp_client（stdio command fail-loud ×2 / _reraise_flattened NoReturn /
+  fields Any）、graph/supervisor（_AGENT_BY_NODE Any / content 联合
+  message_text 收窄 ×3 / **_routing_map() 提炼** / result 显式标注）、
+  evaluation/runner 与 api/dashboard 的 None 防御等。
+- 全部真修（标注诚实化/联合收窄/None 防御）；仅存 4 处 ignore 均带 why
+  （langgraph/langchain 外部库签名演进 ×3、llm max_tokens 透传 ×1）。
+
+**纪律教训（3 条，交付报告 §3）**
+
+- 同一文件多脚本 read-modify-write 会互相吞修改 ⇒ 合并单脚本或即时验证；
+- typing 补进模块 docstring 内部 = 无效（运行时 NameError 炸弹）；
+- if/else 双分支对同一变量各带标注 = mypy no-redef。
+
+**mypy CI 接线评估（方案齐备待批）**：独立 job `mypy-typecheck`
+（timeout 15min，不触碰 @budget——预算守卫只管变异矩阵 job）；
+实测全量 mypy ≈ 7-9 分钟。ci.yml 侵入按纪律单独一批实施。
+
 ### chat 清零 + office 推导层变异（工具链）（2026-11-06）
 
 **为什么**
@@ -62,10 +92,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   防御），标注改 `UserContext | None` + 唯一裸用点补防御；
 - mcp_client/resume/runner/code_search/entity_linker 等同族真修。
 
-**守卫加强**
+**锚点随动（[w3] ×2）**
 
-- [w5] 出口守卫变异曾假绿（子串存在性检查）→ 8-AI 已加强；本轮 9 条变异的
-  锚点错位（缩进/raw `\n`）均被 check-anchors 当场抓回。
+- 主套件首跑 2 失败 = `[w3] G4` 两条既有变异锚在 action_guards 旧 comprehension
+  行（8-AK walrus 改写打断）——check-anchors/shard 守卫当场抓回；锚点随新形态
+  更新 + 实跑 RED（修正中又积累：comprehension 过滤子句不能带冒号；
+  `_mutate` 缩进回填依赖字面 `\1`）。
 
 ### mypy 存量分组消化 + 待补测第一批（工具链/真 bug 修复）（2026-11-06）
 
