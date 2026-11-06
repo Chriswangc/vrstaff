@@ -1,0 +1,70 @@
+{
+  "_note": "2026-11-07 批次 8-AN 的**后端侧实测快照**。与 7X/8Y/8AG~8AM 同形。本批 7 条一对一变异(chief_consult 3 + office 4)。⚠️ nodeid 构造说明: 本批 7 条均为**非参数化**用例(nodeid = 文件::Class::func 确定形态); --only 实跑 7/7 RED 的输出在 verify 日志, nodeid 由确定形态构造(与 pytest --collect-only 一致)。",
+  "_snapshot_of_commit": "working-tree@8-AN",
+  "_measured_at": "2026-11-07T00:33+0800",
+  "_scope": "批次 8-AN: chief_consult 条件边映射/开关/优先读 + office 终态分组/pick_current/queued 档/idle 推导",
+  "_schema": 1,
+  "_case_name_forms": {
+    "pytest": "backend/tests/x.py::TestC::test_a[param]"
+  },
+  "entries_total": 7,
+  "cases_total": 7,
+  "mapping": {
+    "咨询回环的条件边映射摘掉员工节点（员工节点不可达）": {
+      "tests": [
+        "tests/graph/test_chief_consult_loop_guard.py"
+      ],
+      "cases": [
+        "backend/tests/tests/graph/test_chief_consult_loop_guard.py::test_supervisor_edges_map_all_employee_nodes"
+      ]
+    },
+    "咨询开关摘除（disabled 时仍回环）": {
+      "tests": [
+        "tests/graph/test_chief_consult_loop_guard.py"
+      ],
+      "cases": [
+        "backend/tests/tests/graph/test_chief_consult_loop_guard.py::test_disabled_switch_goes_to_fusion"
+      ]
+    },
+    "员工不再优先读 consult_question（追问被当新问题）": {
+      "tests": [
+        "tests/graph/test_chief_consult_loop_guard.py"
+      ],
+      "cases": [
+        "backend/tests/tests/graph/test_chief_consult_loop_guard.py::test_employee_prefers_consult_question_over_messages"
+      ]
+    },
+    "_classify_status 的终态分组被摘（终态任务被算进工作态）": {
+      "tests": [
+        "tests/test_office_derivation.py"
+      ],
+      "cases": [
+        "backend/tests/tests/test_office_derivation.py::test_terminal_tasks_do_not_make_busy"
+      ]
+    },
+    "pick_current_task 忽略 updated_at（最近更新语义失效）": {
+      "tests": [
+        "tests/test_office_derivation.py"
+      ],
+      "cases": [
+        "backend/tests/tests/test_office_derivation.py::test_picks_most_recently_updated"
+      ]
+    },
+    "WorkStatePriority 的 queued 档被摘（排队被算成别态）": {
+      "tests": [
+        "tests/test_office_derivation.py"
+      ],
+      "cases": [
+        "backend/tests/tests/test_office_derivation.py::test_queued_statuses"
+      ]
+    },
+    "无任务时的 idle 推导被摘（空输入不再是 idle）": {
+      "tests": [
+        "tests/test_office_derivation.py"
+      ],
+      "cases": [
+        "backend/tests/tests/test_office_derivation.py::test_no_tasks_is_idle"
+      ]
+    }
+  }
+}

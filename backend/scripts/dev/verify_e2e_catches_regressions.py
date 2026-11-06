@@ -1992,6 +1992,63 @@ def main() -> int:
             "\\1ok_disc = True  # 变异: 声明检查恒过",
             ["tests/evaluation/test_multihop_suite.py"],
         ),
+        # ── 8-AO 待补测第五批: office 推导层 5 条 ──
+        (
+            "_classify_status 的终态分组被摘（终态任务被算进工作态）",
+            # 冲着 TestDeriveWorkState::test_terminal_tasks_do_not_make_busy。
+            # ⚠️ `if group is None:` 两函数各一处 —— 跨行锚限定**行版**
+            #    derive_work_state (从 for task 循环头起)。
+            BACKEND_ROOT / "app" / "tasks" / "office.py",
+            r"^    for task in tasks:\n"
+            r"        group, bad = _classify_status\(task\.get\(\"status\"\)\)$",
+            "    for task in tasks:\n"
+            "        group, bad = _classify_status(task.get(\"status\"))\n"
+            '        if group is None:\n'
+            '            hit_groups.add("running")  # 变异: 终态算 running',
+            ["tests/test_office_derivation.py", "tests/test_office_endpoint.py"],
+        ),
+        (
+            "pick_current_task 忽略 updated_at（最近更新语义失效）",
+            # 冲着 TestPickCurrentTask::test_picks_most_recently_updated。
+            # ⚠️ 8-AO 排障: 首版锚 `if latest is None or _ts(...)` 是凭空想象
+            #    的形态 —— 实现用 max(candidates, key=sort_key)。
+            BACKEND_ROOT / "app" / "tasks" / "office.py",
+            r"^    return max\(candidates, key=sort_key\)$",
+            "    return candidates[0]  # 变异: 不按 updated_at 排序(取首个)",
+            ["tests/test_office_derivation.py", "tests/test_office_endpoint.py"],
+        ),
+        (
+            "WorkStatePriority 的 queued 档被摘（排队被算成别态）",
+            # 冲着 TestDeriveWorkState::test_queued_statuses。
+            BACKEND_ROOT / "app" / "tasks" / "office.py",
+            r"^        if state in hit_groups:$",
+            '        if state in hit_groups and state != "queued":  # 变异: queued 档摘除',
+            ["tests/test_office_derivation.py"],
+        ),
+        (
+            "count_by_status 的缺状态跳过被摘（空键混进计数）",
+            # 冲着 TestCountByStatus::test_missing_status_skipped。
+            # ⚠️ 8-AO 排障: 首版锚错搭 _classify_status 的 bad 分支 —— 该
+            #    pending 用例测的是 count_by_status (另一个纯函数)。
+            BACKEND_ROOT / "app" / "tasks" / "office.py",
+            r"^        if not raw:\n            continue$",
+            '        out[raw] = out.get(raw, 0) + 1  # 变异: 空 status 也计数',
+            ["tests/test_office_derivation.py"],
+        ),
+        (
+            "无任务时的 idle 推导被摘（空输入不再是 idle）",
+            # 冲着 TestDeriveWorkState::test_no_tasks_is_idle。
+            # ⚠️ 两函数的 return 行字节相同 —— 跨行锚限定行版函数体
+            #   (从 for task 循环到 return)。
+            BACKEND_ROOT / "app" / "tasks" / "office.py",
+            r"^    for task in tasks:\n"
+            r"        group, bad = _classify_status\(task\.get\(\"status\"\)\)\n"
+            r"[\s\S]*?    return _state_from_groups\(hit_groups, waiting, unclassified\)$",
+            "    for task in tasks:\n"
+            '        hit_groups.add("running")  # 变异: 空输入也算 running\n'
+            "    return _state_from_groups(hit_groups, waiting, unclassified)",
+            ["tests/test_office_derivation.py"],
+        ),
         # ── 8-AN 待补测第四批: chief_consult 4 条 + multihop 2 条 ──
         (
             "咨询回环的条件边映射摘掉员工节点（员工节点不可达）",
