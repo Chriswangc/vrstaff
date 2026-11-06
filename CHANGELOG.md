@@ -9,6 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 待补测第八批 + exempt 提示行加固（工具链）（2026-11-07）
+
+**为什么**
+
+- 8-AR 的 Edit 恢复登记漏登 3 条换强变异 + 8-AO 的 exempt 命中提示行需要
+  机制层测试覆盖。
+- 交付报告：`deliverables/engineering-assurance/pending-batch8-2026-11-07-8as.md`。
+
+**变异登记（+3，3/3 --only 实跑 RED，注册表 1105 → 1108）**
+
+- office 的 last_action 恒返回字典 / active_task_count 恒 0 / degraded 判定
+  摘除——8-AR Edit 恢复登记漏登的 3 条换强变异。
+- 证据快照 `8AS`（9 变异/48 用例）入合并视图；矩阵 130 文件/526 登记/370 待补测；
+  @budget 1105 → 1108 回填 + 8-AS 诚实账目。
+
+**exempt 命中提示行加固（build_expansion 机制层）**
+
+- 命中 kind=pending 的 exempt 条目时打 ℹ️ 提示行——区分人工登记与机器误标。
+- 实测输出 393 条提示行全部正确（每条标识来源文件与用例）。
+
 ### 待补测第七批（Edit 登记恢复）（工具链）（2026-11-07）
 
 **为什么**
