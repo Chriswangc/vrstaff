@@ -408,7 +408,7 @@ jobs:
     #       ⇒ 分类标签会骗人 ⇒ 模型要**按文件**算:
     #         `python -m scripts.dev.probe_mutation_cost_model --measure`
     #       (已在库; 它走**与整轮同一个跑者** ⇒ 测出来的秒数就是变异阶段的真实成本)
-    # @budget entries: 1108
+    # @budget entries: 1112
     # @budget baseline_seconds: 2303.7
     # @budget per_entry_seconds: 10.59
     # @budget safety_factor: 8
@@ -419,6 +419,14 @@ jobs:
     #     await_reply 变异中, 4/6 --only 实跑 RED; 2 条绿变异
     #     (last_action 恒字典 / active_task_count 恒 0) 换强变异后 RED;
     #   · 证据快照 `8AP` 入合并视图(19 用例); 待补测 **393** → 388;
+    # ⚠️⚠️ **2026-11-07 批次 8-AT 的诚实账目**(提示行行为测试 + 4 条一对一变异):
+    #   · 新增 tests/test_expand_pending_info_line.py(3 条, build_expansion
+    #     公共 API 层: pending 命中出 ℹ️ / impossible 不出 / 行内可追溯);
+    #   · 注册表 **1108** → **1112**: +4 条(trace 窗口 min→max / 保留期开关
+    #     分支摘除 / 用户名解析只认 username / 空输入给占位符),
+    #     **4/4 --only 实跑 RED**(连带既有 [8-L]/[8-N] 各 1 条同步复证);
+    #   · 证据快照 `8AT` 入合并视图(6 变异/13 去重用例); 待补测 **370** → **366**,
+    #     豁免 **396** → **392**(4 条 pending-kind 退休);
     # ⚠️⚠️ **2026-11-07 批次 8-AS 的诚实账目**(office_endpoint 4 变异 + 8-AR 6 条 Edit 恢复):
     #   · 注册表 **1105** → **1108**: +3 条(last_action 恒字典 / active_task_count
     #     恒 0 / degraded 判定摘除), **3/3 --only 实跑 RED**; 证据快照 `8AS`

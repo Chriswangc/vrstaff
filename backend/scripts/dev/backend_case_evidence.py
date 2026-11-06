@@ -88,6 +88,7 @@ SNAPSHOT_PATHS: tuple[Path, ...] = (
     _ASSURANCE / "8AN-mutation-case-map.snapshot.json",
     _ASSURANCE / "8AR-mutation-case-map.snapshot.json",
     _ASSURANCE / "8AS-mutation-case-map.snapshot.json",
+    _ASSURANCE / "8AT-mutation-case-map.snapshot.json",
 )
 
 #: 快照制品的 schema 版本（结构变了才 +1）

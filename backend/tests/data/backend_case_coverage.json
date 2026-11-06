@@ -3058,18 +3058,6 @@
       "reason": "8-AF 登记待补测：本文件 24 条用例里，17 条已被实测证明（7X∪8Y 合并证据集），12 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
-      "file": "tests/tasks/test_display_names.py",
-      "case": "TestUserDisplayNameResolution::test_n1_resolves_by_user_id",
-      "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 24 条用例里，17 条已被实测证明（7X∪8Y 合并证据集），12 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/tasks/test_display_names.py",
-      "case": "TestUserDisplayNameResolution::test_n2_empty_input_returns_empty_map",
-      "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 24 条用例里，17 条已被实测证明（7X∪8Y 合并证据集），12 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
       "file": "tests/test_admin_user_update_semantics.py",
       "case": "test_absent_role_ids_keeps_roles",
       "kind": "pending",
@@ -3414,18 +3402,6 @@
     {
       "file": "tests/test_count_semantics.py",
       "case": "TestTaskListTotal::test_total_respects_the_same_filter_as_the_list",
-      "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 19 条用例里，10 条已被实测证明（7X∪8Y 合并证据集），8 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/test_count_semantics.py",
-      "case": "TestTraceWindowHonesty::test_window_equals_request_when_retention_disabled",
-      "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 19 条用例里，10 条已被实测证明（7X∪8Y 合并证据集），8 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/test_count_semantics.py",
-      "case": "TestTraceWindowHonesty::test_window_never_exceeds_request",
       "kind": "pending",
       "reason": "8-AF 登记待补测：本文件 19 条用例里，10 条已被实测证明（7X∪8Y 合并证据集），8 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
@@ -5176,16 +5152,6 @@
       "reason": "8-AF 登记待补测：本文件 24 条用例里，17 条已被实测证明（7X∪8Y 合并证据集），12 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
-      "file": "tests/tasks/test_display_names.py",
-      "case": "TestUserDisplayNameResolution::test_n1_resolves_by_user_id",
-      "reason": "8-AF 登记待补测：本文件 24 条用例里，17 条已被实测证明（7X∪8Y 合并证据集），12 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/tasks/test_display_names.py",
-      "case": "TestUserDisplayNameResolution::test_n2_empty_input_returns_empty_map",
-      "reason": "8-AF 登记待补测：本文件 24 条用例里，17 条已被实测证明（7X∪8Y 合并证据集），12 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
       "file": "tests/test_admin_user_update_semantics.py",
       "case": "test_absent_role_ids_keeps_roles",
       "reason": "8-AF 登记待补测：本文件 16 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
@@ -5468,16 +5434,6 @@
     {
       "file": "tests/test_count_semantics.py",
       "case": "TestTaskListTotal::test_total_respects_the_same_filter_as_the_list",
-      "reason": "8-AF 登记待补测：本文件 19 条用例里，10 条已被实测证明（7X∪8Y 合并证据集），8 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/test_count_semantics.py",
-      "case": "TestTraceWindowHonesty::test_window_equals_request_when_retention_disabled",
-      "reason": "8-AF 登记待补测：本文件 19 条用例里，10 条已被实测证明（7X∪8Y 合并证据集），8 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/test_count_semantics.py",
-      "case": "TestTraceWindowHonesty::test_window_never_exceeds_request",
       "reason": "8-AF 登记待补测：本文件 19 条用例里，10 条已被实测证明（7X∪8Y 合并证据集），8 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {

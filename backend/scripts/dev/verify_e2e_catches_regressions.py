@@ -11950,6 +11950,47 @@ def main() -> int:
             r'\1"cases": sorted(set(out.get(label, {}).get("cases", [])) | set(v.get("cases") or [])),  # 变异: 改成并集',
             ["tests/test_backend_matrix_scope_guard.py"],
         ),
+        # ── 8-AT 待补测第九批: trace 窗口 / 用户名解析 4 条一对一变异 ──
+        (
+            "trace 窗口 clamp 的 min 被改成 max（请求天数被放大成保留期）",
+            # 冲着 TestTraceWindowHonesty::test_window_never_exceeds_request
+            #   (effective_trace_window_days(3) <= 3)。
+            BACKEND_ROOT / "app" / "observability" / "tracer.py",
+            r"^    return max\(1, min\(requested, int\(settings\.TRACE_RETENTION_DAYS\)\)\)$",
+            r"    return max(1, max(requested, int(settings.TRACE_RETENTION_DAYS)))  # 变异: min 改 max",
+            ["tests/test_count_semantics.py"],
+        ),
+        (
+            "trace 窗口的保留期开关分支摘除（关闭保留期仍硬砍窗口）",
+            # 冲着 TestTraceWindowHonesty::test_window_equals_request_when_retention_disabled
+            #   (TRACE_RETENTION_ENABLED=False ⇒ 窗口 == 请求值)。
+            BACKEND_ROOT / "app" / "observability" / "tracer.py",
+            r"^    if not settings\.TRACE_RETENTION_ENABLED:$",
+            r"    if False and not settings.TRACE_RETENTION_ENABLED:  # 变异: 开关分支摘除",
+            ["tests/test_count_semantics.py"],
+        ),
+        (
+            "用户名解析只认 username 口径（user_id 引用解析不出来）",
+            # 冲着 TestUserDisplayNameResolution::test_n1_resolves_by_user_id。
+            # ⚠️ 替换后占位符组数不变(仍是 ph OR ph) ⇒ (*batch, *batch) 参数
+            #    个数不变 ⇒ 纯语义变异, 不带绑定崩溃。
+            BACKEND_ROOT / "app" / "auth" / "user_repo.py",
+            r'^                f"WHERE id IN \(\{ph\}\) OR username IN \(\{ph\}\)",$',
+            r'                f"WHERE username IN ({ph}) OR username IN ({ph})",  # 变异: id 口径摘除',
+            ["tests/tasks/test_display_names.py"],
+        ),
+        (
+            "用户名解析的空输入给占位符（认不出的引用也进映射）",
+            # 冲着 TestUserDisplayNameResolution::test_n2_empty_input_returns_empty_map
+            #   ([] 与 ["",""] 都必须回 {})。docstring 明令"不是占位符" ⇒
+            #   变异 = 有人好心地填占位符(该文件警告过的真实回归类)。
+            # ⚠️ §206: 替换串含换行 ⇒ 必须用**非 raw** 字符串(raw 的 \n 是
+            #   字面反斜杠+n, 会把替换写成一行注释吞掉下一行)。
+            BACKEND_ROOT / "app" / "auth" / "user_repo.py",
+            r"^    if not wanted:\n        return \{\}$",
+            "    if not wanted:\n        return {'': '未知用户'}  # 变异: 空输入也给占位符",
+            ["tests/tasks/test_display_names.py"],
+        ),
     ]
 
     # ── 只校验清单本身(不跑任何测试): --check-anchors ──────────────
