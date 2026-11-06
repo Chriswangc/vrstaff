@@ -9,6 +9,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 待补测第四批 + exempt 账目机制发现（工具链）（2026-11-06）
+
+**为什么**
+
+- 待补测 395 继续分批（chief_consult 22 / multihop 剩余）。
+- 交付报告：`deliverables/engineering-assurance/pending-batch4-2026-11-06-8an.md`。
+
+**变异登记（+7 登记 / -2 删除，注册表 1086 → 1091）**
+
+- 已证 RED ×5：咨询开关摘除 / 员工不优先读追问 / 条件边映射摘员工节点
+  （换锚）/ multihop 判定存在性 / multihop 合规声明（8-AM 遗留验证）。
+- **删除 ×2**（绿变异不出证据）：`MAX_ROUNDS=0 仍回环` 与 `判据取首条派单`
+  —— 实证为"双闸兜底/场景不可区分"，留清单只虚耗全量验证。
+- **_exempt 登记 ×2**（kind=impossible，理由见报告 §3）。
+
+**账目机制发现（下一批首修）**
+
+- 2 条 exempt 经 `backend_matrix_expand write` 重算后**归回 pending**——
+  exempt 消费逻辑与 case 匹配键（`Class::func`）需核对；守卫全绿 =
+  账面自洽，但"豁免"归属没有生效。
+
+**过程账**
+
+- heredoc 转义第 8 次（pattern 双反斜杠层）——验证脚本条目**只用 Edit 写**
+  的固化纪律再次生效；`json.dumps` 重写 coverage json 会破坏字节格式
+  （变异锚锚 json 内容）⇒ exempt 登记改**文本级追加**。
+
 ### mypy CI 接线 + 待补测第三批（工具链）（2026-11-06）
 
 **为什么**
