@@ -9,16 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 批次 8-AT：exempt 提示行行为级测试（2026-11-07）
+
+- 新增 `backend/tests/test_expand_pending_info_line.py`（3 条，全绿）：
+  经公共 API `build_expansion` 驱动 tmp 环境——pending 命中出 ℹ️ 提示行 /
+  impossible 命中不出（两种 kind 可区分）/ 行内含来源文件与用例名（可追溯）。
+- 修正 8-AS 条目里「单元测试不适用」的判断：那说的是"对内部实现细节
+  不好写单测"，但 build_expansion 的 exempt 参数就是公共接缝，
+  行为级测试成立。此前结论由 8-AT 推翻并回填。
+
 ### 待补测第八批 + exempt 提示行加固（工具链）（2026-11-07）
 
 **exempt 命中提示行机制层说明**
 
 - build_expansion 命中 kind=pending 的 exempt 条目时打 ℹ️ 提示行——
   该行为已由实际 expand write 输出验证（393 条提示行全部正确标识来源
-  文件与用例）。单元测试不适用：build_expansion 是内部实现细节，
-  行为已由真实 expand write + 守卫覆盖（写入端由
-  test_backend_matrix_scope_guard / test_backend_case_mutation_coverage_guard
-  守护，读取端由 test_ci_timeout_budget_guard 守护）。
+  文件与用例）。行为级单测见批次 8-AT（tests/test_expand_pending_info_line.py）；
+  写入端由 test_backend_matrix_scope_guard /
+  test_backend_case_mutation_coverage_guard 守护，
+  读取端由 test_ci_timeout_budget_guard 守护。
 
 **为什么**
 
