@@ -9,14 +9,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### 批次 8-AT：exempt 提示行行为级测试（2026-11-07）
+### 批次 8-AT：exempt 提示行行为测试 + 4 条一对一变异（2026-11-07）
 
-- 新增 `backend/tests/test_expand_pending_info_line.py`（3 条，全绿）：
-  经公共 API `build_expansion` 驱动 tmp 环境——pending 命中出 ℹ️ 提示行 /
+**① 行为级测试（3 条，全绿）**
+
+- 新增 `backend/tests/test_expand_pending_info_line.py`：经公共 API
+  `build_expansion` 驱动 tmp 环境——pending 命中出 ℹ️ 提示行 /
   impossible 命中不出（两种 kind 可区分）/ 行内含来源文件与用例名（可追溯）。
-- 修正 8-AS 条目里「单元测试不适用」的判断：那说的是"对内部实现细节
-  不好写单测"，但 build_expansion 的 exempt 参数就是公共接缝，
-  行为级测试成立。此前结论由 8-AT 推翻并回填。
+- 修正 8-AS 条目里「单元测试不适用」的判断：build_expansion 的 exempt
+  参数本就是为测试注入设计的公共接缝，行为级测试成立。
+
+**② 变异登记（+4，4/4 --only 实跑 RED，注册表 1108 → 1112）**
+
+- trace 窗口 clamp 的 min→max（请求天数被放大成保留期）/ 保留期开关
+  分支摘除（关闭保留期仍硬砍窗口）——冲着 TestTraceWindowHonesty 两条；
+- 用户名解析只认 username 口径 / 空输入给占位符——冲着
+  TestUserDisplayNameResolution 两条（docstring 明令"不是占位符"）；
+- 连带复证既有 [8-L]/[8-N] 各 1 条；证据快照 `8AT`（6 变异/13 去重用例）
+  入合并视图；待补测 **370** → **366**，豁免 **396** → **392**。
+
+**③ 机制层确认：矩阵登记区「首次挂载定格」语义**
+
+- `build_expansion` ① 只对尚未进 manifest 的文件算登记；已挂载文件的
+  新证据走「proven ⇒ 退休」（目标用例进 proven-but-unregistered 稳态，
+  连带打红的 pending-kind 豁免同批退休）。**不是 bug**：登记区是首次
+  挂载的映射，活账目在证据快照合并视图，待补测清单是唯一工作队列。
+- 交付报告：`deliverables/engineering-assurance/pending-batch8-2026-11-07-8at.md`。
 
 ### 待补测第八批 + exempt 提示行加固（工具链）（2026-11-07）
 
