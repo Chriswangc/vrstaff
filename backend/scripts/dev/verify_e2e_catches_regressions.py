@@ -2026,6 +2026,33 @@ def main() -> int:
             r'                        "await_reply": False,  # 变异: 回环标记摘除',
             ["tests/graph/test_chief_consult_loop_guard.py"],
         ),
+        # ── 8-AS 待补测第八批: office 3 条换强变异(8-AR Edit 漏登) ──
+        (
+            "office 的 last_action 恒返回字典（从未行动也谎报行动过）",
+            # 冲着 TestHonestyAboutLiveness::test_last_action_is_null_when_never_acted。
+            BACKEND_ROOT / "app" / "api" / "tasks.py",
+            r'^(\s+)"last_action": last_action,$',
+            r'\1"last_action": {"fake": True},  # 变异: 从未行动也谎报行动过',
+            ["tests/test_office_endpoint.py"],
+        ),
+        (
+            "office 的 active_task_count 恒 0（聚合计数被吞）",
+            # 冲着 TestWorkStateMapping::test_active_task_count。
+            BACKEND_ROOT / "app" / "api" / "tasks.py",
+            r'^        "active_task_count": sum\(status_counts\.values\(\)\),$',
+            r'        "active_task_count": 0,  # 变异: 聚合计数被吞',
+            ["tests/test_office_endpoint.py"],
+        ),
+        (
+            "office 的 degraded 判定摘除（healthy 谎报 degraded）",
+            # 冲着 TestDegradationIsNotIdle::test_healthy_response_is_not_degraded。
+            # ⚠️ 8-AP/AQ 三次登记失败(多行 pattern 的 raw \n 被 heredoc 展开/
+            #   跨行锚把 verify 脚本写坏) —— 8-AS 改单行锚(只用 Edit 写)。
+            BACKEND_ROOT / "app" / "api" / "tasks.py",
+            r"^    degraded = not stats_available\n    active_by_emp",
+            r"    degraded = True  # 变异: healthy 也谎报 degraded\n    active_by_emp",
+            ["tests/test_office_endpoint.py"],
+        ),
         # ── 8-AO 待补测第五批: office 推导层 5 条 ──
         (
             "_classify_status 的终态分组被摘（终态任务被算进工作态）",
