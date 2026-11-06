@@ -408,12 +408,17 @@ jobs:
     #       ⇒ 分类标签会骗人 ⇒ 模型要**按文件**算:
     #         `python -m scripts.dev.probe_mutation_cost_model --measure`
     #       (已在库; 它走**与整轮同一个跑者** ⇒ 测出来的秒数就是变异阶段的真实成本)
-    # @budget entries: 1101
+    # @budget entries: 1105
     # @budget baseline_seconds: 2303.7
     # @budget per_entry_seconds: 10.59
     # @budget safety_factor: 8
     # @budget shards: 6
     # @budget shard_seconds: 1687.3, 1561.1, 1726.4, 1585.3, 1653.5, 1508.2
+    # ⚠️⚠️ **2026-11-07 批次 8-AR 的诚实账目**(8-AQ 设计的 6 条 Edit 登记):
+    #   · 注册表 **1101** → **1105**: 8-AQ 设计的 6 条 office_endpoint/
+    #     await_reply 变异中, 4/6 --only 实跑 RED; 2 条绿变异
+    #     (last_action 恒字典 / active_task_count 恒 0) 换强变异后 RED;
+    #   · 证据快照 `8AP` 入合并视图(19 用例); 待补测 **393** → 388;
     # ⚠️⚠️ **2026-11-07 批次 8-AP 的诚实账目**(office 4 变异 + 工具表 1):
     #   · 注册表 **1096** → **1101**: +5 条(EXECUTING 分类摘除 / pick_current
     #     空输入 / 排序键摘除 / queued 分组摘除 / consult 工具表摘员工),

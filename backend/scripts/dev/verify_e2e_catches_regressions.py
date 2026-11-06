@@ -1989,8 +1989,42 @@ def main() -> int:
             # 冲着 test_missing_disclaimer_is_caught。
             BACKEND_ROOT / "app" / "evaluation" / "multihop.py",
             r"^( +)ok_disc = bool\(DISCLAIMER\) and DISCLAIMER in answer$",
+            # (8-AQ 设计的 6 条 office_endpoint/await_reply 变异在 8-AR 用 Edit 登记于下方)
             "\\1ok_disc = True  # 变异: 声明检查恒过",
             ["tests/evaluation/test_multihop_suite.py"],
+        ),
+        # ── 8-AR 待补测第七批: office_endpoint 5 条 + chief_consult 1 条 ──
+        (
+            "office 概览的 employee_id 排序被摘（卡片顺序漂移）",
+            # 冲着 TestOfficeEndpointShape::test_sorted_by_employee_id。
+            BACKEND_ROOT / "app" / "api" / "tasks.py",
+            r"^        last_action_available = False\n\n    ordered = sorted\(specs\.values\(\), key=lambda s: s\.employee_id\)$",
+            "        last_action_available = False\n\n    ordered = list(specs.values())  # 变异: 不排序(注册表顺序)",
+            ["tests/test_office_endpoint.py"],
+        ),
+        (
+            "office 的 unknown 态被吞（算不出来 ⇒ 谎报 idle, 端点层）",
+            # 冲着 TestWorkStateMapping::test_terminal_task_is_idle。
+            BACKEND_ROOT / "app" / "api" / "tasks.py",
+            r"^        work_state, waiting = office_mod\.WORK_STATE_UNKNOWN, 0$",
+            r"        work_state, waiting = office_mod.WORK_STATE_IDLE, 0  # 变异: unknown 吞成 idle",
+            ["tests/test_office_endpoint.py"],
+        ),
+        (
+            "office 详情的 404 被摘（未知员工返回 200 空体）",
+            # 冲着 TestOfficeDetail::test_unknown_employee_is_404。
+            BACKEND_ROOT / "app" / "api" / "tasks.py",
+            r'^        raise HTTPException\(status_code=404, detail=f"Employee not found: \{employee_id\}"\)$',
+            "        pass  # 变异: 404 摘除",
+            ["tests/test_office_endpoint.py"],
+        ),
+        (
+            "consult 派单的 await_reply 标记被摘（回环判据失明）",
+            # 冲着 TestConsultLoopBudget::test_await_reply_within_budget_returns_to_supervisor。
+            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
+            r'^                        "await_reply": True,$',
+            r'                        "await_reply": False,  # 变异: 回环标记摘除',
+            ["tests/graph/test_chief_consult_loop_guard.py"],
         ),
         # ── 8-AO 待补测第五批: office 推导层 5 条 ──
         (
