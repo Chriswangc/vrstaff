@@ -1992,6 +1992,51 @@ def main() -> int:
             "\\1ok_disc = True  # 变异: 声明检查恒过",
             ["tests/evaluation/test_multihop_suite.py"],
         ),
+        # ── 8-AN 待补测第四批: chief_consult 4 条 + multihop 2 条 ──
+        (
+            "咨询回环的条件边映射摘掉员工节点（员工节点不可达）",
+            # 冲着 test_supervisor_edges_map_all_employee_nodes。
+            # ⚠️ 8-AN 换锚: 首版锚 _routing_map() 打不中 —— 该函数服务
+            #   employee_dispatch/handoff 边, supervisor 条件边的映射在
+            #   build_supervisor_graph 的内联展开处 (逐字进映射表纪律)。
+            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
+            r"^            \*\*\{node: node for node in _EMPLOYEE_BY_ID\.values\(\)\},$",
+            "            # 变异: 员工节点从条件边映射表摘除",
+            ["tests/graph/test_chief_consult_loop_guard.py"],
+        ),
+        (
+            "咨询开关摘除（disabled 时仍回环）",
+            # 冲着 test_disabled_switch_goes_to_fusion。
+            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
+            r"^    if settings\.CHIEF_CONSULT_ENABLED and settings\.CHIEF_CONSULT_MAX_ROUNDS > 0:$",
+            "    if True:  # 变异: 开关失效(始终回环)",
+            ["tests/graph/test_chief_consult_loop_guard.py"],
+        ),
+        (
+            "员工不再优先读 consult_question（追问被当新问题）",
+            # 冲着 test_employee_prefers_consult_question_over_messages。
+            BACKEND_ROOT / "app" / "agents" / "employees.py",
+            r"^        question = \(state\.get\(\"consult_question\"\) or \"\"\)\.strip\(\)$",
+            '        question = ""  # 变异: 不优先读追问(走 messages 回退)',
+            ["tests/graph/test_chief_consult_loop_guard.py"],
+        ),
+        # ── 8-AN: multihop 2 条 ──
+        (
+            "multihop 跳号连续性检查被摘（跳号断档不被抓）",
+            # 冲着 test_nonconsecutive_hop_is_caught。
+            BACKEND_ROOT / "app" / "evaluation" / "multihop.py",
+            r"^    if esc_hops != list\(range\(1, len\(esc_hops\) \+ 1\)\):$",
+            "    if False:  # 变异: 跳号连续性检查恒过",
+            ["tests/evaluation/test_multihop_suite.py"],
+        ),
+        (
+            "multihop 升级判定存在性检查被摘（无判定不被抓）",
+            # 冲着 test_missing_escalation_entry_is_caught。
+            BACKEND_ROOT / "app" / "evaluation" / "multihop.py",
+            r"^    ok_shape = bool\(escalations\)$",
+            "    ok_shape = True  # 变异: 判定存在性检查恒过",
+            ["tests/evaluation/test_multihop_suite.py"],
+        ),
         (
             "RRF 去重键回潮成 content[:100]（不同事实被合并、排名灌水）",
             # ⭐ 8-AH 修复的 P9: 三级键(id → 全文摘要 → 跳过)。
