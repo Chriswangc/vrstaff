@@ -221,6 +221,15 @@ def build_expansion(
                 exempt_out.append(item)
                 seen_exempt.add(key)
                 if item.get("kind") == KIND_PENDING:
+                    # ⭐ 8-AP 加固: kind=pending 命中时打提示行 —— 这类条目
+                    #   的 kind 是**人工登记的**("可以造, 还没写")，与 8-AN
+                    #   那种"机器误标 pending"(setdefault 永不纠正) 不同源；
+                    #   提示行让两种 pending 在 expand 输出里可区分，
+                    #   防止人工登记被误当成坏数据又改一遍 (8-AO 教训)。
+                    print(
+                        f"[expand] ℹ️ exempt 命中 kind=pending (人工登记的待补测, 非坏数据): "
+                        f"{rel}::{case}"
+                    )
                     pending.append(
                         {
                             "file": rel,

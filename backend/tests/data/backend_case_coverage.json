@@ -2546,18 +2546,6 @@
     },
     {
       "file": "tests/graph/test_chief_consult_loop_guard.py",
-      "case": "TestConsultToolTableSync::test_tool_names_cover_every_employee",
-      "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/graph/test_chief_consult_loop_guard.py",
-      "case": "TestConsultToolTableSync::test_tool_targets_are_registered_employee_nodes",
-      "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/graph/test_chief_consult_loop_guard.py",
       "case": "TestEmployeeConversationDimension::test_no_employee_context_on_plain_qa",
       "kind": "pending",
       "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
@@ -3770,19 +3758,7 @@
     },
     {
       "file": "tests/test_office_derivation.py",
-      "case": "TestDeriveWorkState::test_active_statuses_are_running",
-      "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 24 条用例里，6 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/test_office_derivation.py",
       "case": "TestDeriveWorkState::test_no_tasks_is_idle",
-      "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 24 条用例里，6 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/test_office_derivation.py",
-      "case": "TestDeriveWorkState::test_queued_statuses",
       "kind": "pending",
       "reason": "8-AF 登记待补测：本文件 24 条用例里，6 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
@@ -3795,36 +3771,6 @@
     {
       "file": "tests/test_office_derivation.py",
       "case": "TestMultiTaskDerivation::test_many_queued_still_queued",
-      "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 24 条用例里，6 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/test_office_derivation.py",
-      "case": "TestPickCurrentTask::test_falls_back_to_created_at",
-      "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 24 条用例里，6 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/test_office_derivation.py",
-      "case": "TestPickCurrentTask::test_ignores_terminal_even_if_newer",
-      "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 24 条用例里，6 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/test_office_derivation.py",
-      "case": "TestPickCurrentTask::test_none_when_all_terminal",
-      "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 24 条用例里，6 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/test_office_derivation.py",
-      "case": "TestPickCurrentTask::test_none_when_empty",
-      "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 24 条用例里，6 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/test_office_derivation.py",
-      "case": "TestPickCurrentTask::test_picks_most_recently_updated",
       "kind": "pending",
       "reason": "8-AF 登记待补测：本文件 24 条用例里，6 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
@@ -3915,12 +3861,6 @@
     {
       "file": "tests/test_office_endpoint.py",
       "case": "TestWorkStateMapping::test_active_task_count",
-      "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 23 条用例里，5 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/test_office_endpoint.py",
-      "case": "TestWorkStateMapping::test_current_task_is_the_most_recently_updated",
       "kind": "pending",
       "reason": "8-AF 登记待补测：本文件 23 条用例里，5 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
@@ -4896,16 +4836,6 @@
     },
     {
       "file": "tests/graph/test_chief_consult_loop_guard.py",
-      "case": "TestConsultToolTableSync::test_tool_names_cover_every_employee",
-      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/graph/test_chief_consult_loop_guard.py",
-      "case": "TestConsultToolTableSync::test_tool_targets_are_registered_employee_nodes",
-      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/graph/test_chief_consult_loop_guard.py",
       "case": "TestEmployeeConversationDimension::test_no_employee_context_on_plain_qa",
       "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
@@ -5846,17 +5776,7 @@
     },
     {
       "file": "tests/test_office_derivation.py",
-      "case": "TestDeriveWorkState::test_active_statuses_are_running",
-      "reason": "8-AF 登记待补测：本文件 24 条用例里，6 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/test_office_derivation.py",
       "case": "TestDeriveWorkState::test_no_tasks_is_idle",
-      "reason": "8-AF 登记待补测：本文件 24 条用例里，6 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/test_office_derivation.py",
-      "case": "TestDeriveWorkState::test_queued_statuses",
       "reason": "8-AF 登记待补测：本文件 24 条用例里，6 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
@@ -5867,31 +5787,6 @@
     {
       "file": "tests/test_office_derivation.py",
       "case": "TestMultiTaskDerivation::test_many_queued_still_queued",
-      "reason": "8-AF 登记待补测：本文件 24 条用例里，6 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/test_office_derivation.py",
-      "case": "TestPickCurrentTask::test_falls_back_to_created_at",
-      "reason": "8-AF 登记待补测：本文件 24 条用例里，6 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/test_office_derivation.py",
-      "case": "TestPickCurrentTask::test_ignores_terminal_even_if_newer",
-      "reason": "8-AF 登记待补测：本文件 24 条用例里，6 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/test_office_derivation.py",
-      "case": "TestPickCurrentTask::test_none_when_all_terminal",
-      "reason": "8-AF 登记待补测：本文件 24 条用例里，6 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/test_office_derivation.py",
-      "case": "TestPickCurrentTask::test_none_when_empty",
-      "reason": "8-AF 登记待补测：本文件 24 条用例里，6 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/test_office_derivation.py",
-      "case": "TestPickCurrentTask::test_picks_most_recently_updated",
       "reason": "8-AF 登记待补测：本文件 24 条用例里，6 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
@@ -5967,11 +5862,6 @@
     {
       "file": "tests/test_office_endpoint.py",
       "case": "TestWorkStateMapping::test_active_task_count",
-      "reason": "8-AF 登记待补测：本文件 23 条用例里，5 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/test_office_endpoint.py",
-      "case": "TestWorkStateMapping::test_current_task_is_the_most_recently_updated",
       "reason": "8-AF 登记待补测：本文件 23 条用例里，5 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {

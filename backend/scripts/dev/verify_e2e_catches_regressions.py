@@ -2035,6 +2035,53 @@ def main() -> int:
             '        out[raw] = out.get(raw, 0) + 1  # 变异: 空 status 也计数',
             ["tests/test_office_derivation.py"],
         ),
+        # ── 8-AP 待补测第六批: office 4 条 + chief_consult 2 条 ──
+        (
+            "EXECUTING→running 的分类被摘（执行中被算成别态）",
+            # 冲着 TestDeriveWorkState::test_active_statuses_are_running。
+            BACKEND_ROOT / "app" / "tasks" / "office.py",
+            r"^    WORK_STATE_RUNNING: frozenset\(\n"
+            r"        \{\n"
+            r"            TaskStatus\.EXECUTING\.value,$",
+            "    WORK_STATE_RUNNING: frozenset({\n"
+            "            # TaskStatus.EXECUTING.value,  # 变异: EXECUTING 摘除",
+            ["tests/test_office_derivation.py", "tests/test_office_endpoint.py"],
+        ),
+        (
+            "pick_current_task 空输入不返回 None（返回垃圾行）",
+            # 冲着 TestPickCurrentTask::test_none_when_empty。
+            BACKEND_ROOT / "app" / "tasks" / "office.py",
+            r"^    if not candidates:\n        return None$",
+            '    return {"id": "垃圾"}  # 变异: 空输入返回垃圾(整段替换, 缩进对齐函数体)',
+            ["tests/test_office_derivation.py", "tests/test_office_endpoint.py"],
+        ),
+        (
+            "pick_current_task 的排序键被摘（最近更新语义失效）",
+            # 冲着 TestPickCurrentTask::test_falls_back_to_created_at +
+            #   test_picks_most_recently_updated (一对一定位前者:
+            #   两任务均无 updated_at, 期待 created_at 决胜选 b)。
+            BACKEND_ROOT / "app" / "tasks" / "office.py",
+            r"^    return max\(candidates, key=sort_key\)$",
+            "    return candidates[0]  # 变异: 排序键摘除(取列表首个)",
+            ["tests/test_office_derivation.py", "tests/test_office_endpoint.py"],
+        ),
+        (
+            "WORK_STATE_GROUPS 的 queued 分组被摘（PLANNED 摘除）",
+            # 冲着 TestWorkStateAnchorConsistency::test_no_terminal_status_in_groups
+            #   + test_groups_are_disjoint (一对一定位后者)。
+            BACKEND_ROOT / "app" / "tasks" / "office.py",
+            r"^    WORK_STATE_QUEUED: frozenset\(\{TaskStatus\.PENDING\.value, TaskStatus\.PLANNED\.value\}\),$",
+            r"    WORK_STATE_QUEUED: frozenset({TaskStatus.PENDING.value}),  # 变异: PLANNED 摘除",
+            ["tests/test_office_derivation.py"],
+        ),
+        (
+            "consult 工具构造摘掉一个员工（工具表与名册漂移）",
+            # 冲着 TestConsultToolTableSync::test_tool_names_cover_every_employee。
+            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
+            r"^    for eid, spec in sorted\(load_employees\(\)\.items\(\)\):$",
+            r"    for eid, spec in sorted(load_employees().items())[:-1]:  # 变异: 摘最后一个员工",
+            ["tests/graph/test_chief_consult_loop_guard.py"],
+        ),
         (
             "无任务时的 idle 推导被摘（空输入不再是 idle）",
             # 冲着 TestDeriveWorkState::test_no_tasks_is_idle。
