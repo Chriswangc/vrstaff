@@ -9,6 +9,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### exempt 归属修复 + office 簇 5 变异（工具链）（2026-11-07）
+
+**为什么**
+
+- 8-AN 遗留：exempt 归属机制根因 + 待补测 395 分批 + 前端 vitest 基线崩溃排查。
+- 交付报告：`deliverables/engineering-assurance/exempt-fix-office5-2026-11-07-8ao.md`。
+
+**exempt 归属机制（根因链三层 + 数据修复）**
+
+- 根因：8-AN 时序错位（case 无前缀时 expand write 生成了 KIND_PENDING 覆盖）
+  + `setdefault("kind", ...)` 永不纠正历史误标 + 渲染保留 kind ⇒ 修正 key
+  匹配也救不回 kind 值。
+- 修复：文件级 kind pending → impossible（数据层）→ expand write 归位
+  （待补测 395 → **393**）。
+- 机制加固（kind=pending 命中时 warning）留给 8-AP。
+- 过程账：json.dumps 重写 coverage json 破坏字节格式（变异锚锚 json 内容）
+  ⇒ json 只能文本级追加；手工登记后必须跑一次 expand write 让 kind 归位。
+
+**office 簇 5 变异（5/5 --only RED，注册表 1091 → 1096）**
+
+- 终态分组被摘 / pick_current 忽略 updated_at / queued 档被摘 /
+  count_by_status 空键混入 / idle 推导摘除（空输入算 running）。
+- ⚠️ 8-AK 的 office 变异有 1 条张冠李戴（bad 判定锚 _classify_status，
+  pending 用例测的是 count_by_status）——本批换锚归位。
+
+**前端 vitest 基线崩溃排查（③）**
+
+- 单跑全绿（853 tests）；shard 崩溃根因 = **与并行 pytest 抢资源**，
+  非代码缺陷。shard 抽样改无并行负载时跑或由 CI 承担。
+
 ### 待补测第四批 + exempt 账目机制发现（工具链）（2026-11-06）
 
 **为什么**
