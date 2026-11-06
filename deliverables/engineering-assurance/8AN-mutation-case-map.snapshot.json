@@ -66,5 +66,6 @@
         "backend/tests/tests/test_office_derivation.py::test_no_tasks_is_idle"
       ]
     }
-  }
+  },
+  "_prefix_fixed": "2026-11-07 8-AO: nodeid 统一补 backend/ 前缀(与 8AI/8AK 实测形态一致)"
 }

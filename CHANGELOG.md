@@ -9,6 +9,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 待补测第七批（Edit 登记恢复）（工具链）（2026-11-07）
+
+**为什么**
+
+- 8-AQ 的 6 条变异设计因 heredoc 转义第 10 次吞坏 verify 脚本而 git 回滚
+  ——本批用 **Edit 工具逐条**重新登记（固化纪律的第一次实战）。
+- 交付报告：`deliverables/engineering-assurance/pending-batch7-edit-recovery-2026-11-07-8ar.md`。
+
+**变异登记（+6，6/6 --only 实跑 RED，注册表 1101 → 1107）**
+
+- office_endpoint 5：employee_id 排序被摘 / unknown 态被吞（端点层）/
+  404 被摘 / **active_task_count 恒 0**（聚合计数被吞——首版
+  `len(active_tasks)` 变异在单任务用例下不可观测，换强变异）/
+  **last_action 恒返回字典**（从未行动也谎报——首版伪造 inflight 键
+  在用例断言外，换强变异）。
+- chief_consult 1：consult 派单的 await_reply 标记被摘。
+- 证据快照 `8AP`（19 用例）入合并视图；矩阵 130 文件/523 登记/409 豁免/
+  **383 待补测**；@budget 1101 → 1107 回填 + 8-AR 诚实账目。
+
+**换强变异处置模板 ×2**
+
+- `active_task_count 回退 len(active_tasks)` —— 用例只造 1 条任务 ⇒
+  len == sum 恒成立 ⇒ 改恒 0。
+- `伪造 inflight 键` —— 用例断言 last_action 语义 ⇒ 换 last_action
+  恒返回字典。
+- 处置原则：**换强变异或 _exempt**（本轮 2 条均可换强，未用 _exempt）。
+
 ### exempt 归属修复 + office 簇 5 变异（工具链）（2026-11-07）
 
 **为什么**

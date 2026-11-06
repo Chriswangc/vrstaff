@@ -1558,6 +1558,15 @@
     ],
     "TestPickCurrentTask::test_treats_dirty_status_name_as_terminal": [
       "办公室当前任务守卫（终态判定退回原始字符串比较）"
+    ],
+    "TestDeriveWorkState::test_active_statuses_are_running": [
+      "EXECUTING→running 的分类被摘（执行中被算成别态）"
+    ],
+    "TestPickCurrentTask::test_picks_most_recently_updated": [
+      "pick_current_task 的排序键被摘（最近更新语义失效）"
+    ],
+    "TestPickCurrentTask::test_falls_back_to_created_at": [
+      "pick_current_task 空输入不返回 None（返回垃圾行）"
     ]
   },
   "tests/test_office_endpoint.py": {

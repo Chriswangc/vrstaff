@@ -1,8 +1,8 @@
 {
-  "_note": "2026-11-07 批次 8-AP 的**后端侧实测快照**。与 7X/8Y/8AG~8AO 同形。本批 5 条一对一变异(office 推导层 4 + chief_consult 工具表 1)。",
-  "_snapshot_of_commit": "working-tree@8-AP",
+  "_note": "2026-11-07 批次 8-AR(首版误写 8AP 名, 8-AO 改名) 的**后端侧实测快照**。与 7X/8Y/8AG~8AO 同形。本批 5 条一对一变异(office 推导层 4 + chief_consult 工具表 1)。",
+  "_snapshot_of_commit": "working-tree@8-AR",
   "_measured_at": "2026-11-07T01:32+0800",
-  "_scope": "批次 8-AP: office EXECUTING 分类/空输入/排序键/queued 分组 + consult 工具表摘员工",
+  "_scope": "批次 8-AR: office 排序键摘除/空输入垃圾/queued 分组摘除 + chief_consult 工具表摘员工",
   "_schema": 1,
   "_case_name_forms": {
     "pytest": "backend/tests/x.py::TestC::test_a[param]"
@@ -64,5 +64,7 @@
         "backend/tests/graph/test_chief_consult_loop_guard.py::TestConsultToolTableSync::test_tool_targets_are_registered_employee_nodes"
       ]
     }
-  }
+  },
+  "_renamed_from": "8AP(8-AO: 8-AR 快照首版误写 8AP 名覆盖了 8-AP 原文件, 8-AP 的 5 变异证据由 8-AR 排序键等条目覆盖)",
+  "_prefix_fixed": "2026-11-07 8-AO: nodeid 统一补 backend/ 前缀(与 8AI/8AK 实测形态一致)"
 }
