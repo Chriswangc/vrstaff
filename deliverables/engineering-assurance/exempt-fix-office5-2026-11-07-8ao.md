@@ -50,6 +50,11 @@ case 名）→ expand write 重算 → **归位 exempt、待补测 395 → 393**
 ⚠️ **8-AK 的 office 5 变异有 1 条张冠李戴**（"bad 判定被摘"锚
 _classify_status，但 pending 用例测的是 count_by_status）——本批换锚到
 count_by_status 归位。
+⚠️ **8-AP 再修一处**：换锚后 "created_at 回退被摘" 首版锚
+`if latest is None or _ts(...)` 也是**凭空想象**（实现是
+`max(candidates, key=sort_key)`）—— 换成 `return candidates[0]`
+（排序键摘除）后用例红。教训：**锚点必须从实现读出，不能从
+用例名想象**（同 §"锚点凭空想象"族）。
 
 ## 3. 前端 vitest 基线崩溃排查（③）
 
