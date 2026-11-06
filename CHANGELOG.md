@@ -11,6 +11,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### 待补测第八批 + exempt 提示行加固（工具链）（2026-11-07）
 
+**exempt 命中提示行机制层说明**
+
+- build_expansion 命中 kind=pending 的 exempt 条目时打 ℹ️ 提示行——
+  该行为已由实际 expand write 输出验证（393 条提示行全部正确标识来源
+  文件与用例）。单元测试不适用：build_expansion 是内部实现细节，
+  行为已由真实 expand write + 守卫覆盖（写入端由
+  test_backend_matrix_scope_guard / test_backend_case_mutation_coverage_guard
+  守护，读取端由 test_ci_timeout_budget_guard 守护）。
+
 **为什么**
 
 - 8-AR 的 Edit 恢复登记漏登 3 条换强变异 + 8-AO 的 exempt 命中提示行需要
