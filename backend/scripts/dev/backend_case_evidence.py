@@ -85,6 +85,7 @@ SNAPSHOT_PATHS: tuple[Path, ...] = (
     _ASSURANCE / "8AJ-mutation-case-map.snapshot.json",
     _ASSURANCE / "8AK-mutation-case-map.snapshot.json",
     _ASSURANCE / "8AM-mutation-case-map.snapshot.json",
+    _ASSURANCE / "8AN-mutation-case-map.snapshot.json",
     _ASSURANCE / "8AJ-mutation-case-map.snapshot.json",
 )
 
