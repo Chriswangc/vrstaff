@@ -50,6 +50,15 @@ case 名）→ expand write 重算 → **归位 exempt、待补测 395 → 393**
 ⚠️ **8-AK 的 office 5 变异有 1 条张冠李戴**（"bad 判定被摘"锚
 _classify_status，但 pending 用例测的是 count_by_status）——本批换锚到
 count_by_status 归位。
+⚠️ **office degraded 变异 3 次登记失败**（多行 pattern 的 raw `
+` 被
+  heredoc 展开成真换行截断字符串；`_office_employee_payload` 函数体跨行锚
+  又把 verify 脚本写坏到括号配对崩坏）——git 恢复后**放弃该条**，
+  `test_healthy_response_is_not_degraded` 用例留 pending 账。
+  **固化纪律升级**：verify 条目含 `
+` 字面转义的 pattern/replacement
+  **一律用单行锚**（多行锚=踩坑），且**只用 Edit 工具写**（heredoc/内嵌
+  脚本第 11 次事故）。
 ⚠️ **8-AP 再修一处**：换锚后 "created_at 回退被摘" 首版锚
 `if latest is None or _ts(...)` 也是**凭空想象**（实现是
 `max(candidates, key=sort_key)`）—— 换成 `return candidates[0]`
