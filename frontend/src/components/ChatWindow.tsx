@@ -746,7 +746,7 @@ export default function ChatWindow({
               //   与 API E2E 都看不见这一段 —— §D 身份漂移事故正是从这里漏过去的。
               //   命名与既有的 employee-card-* / employee-activity 保持同一族。
               data-testid="chat-empty-welcome"
-              className="chat-block-fx-2 chat-block-fx-2--fx-1-d-flex-ai-center-jc-center-p-24px"
+              className="chat-block-fx-2 chat-block-fx-2--fx-1-d-flex-ai-center-jc-fs-p-24px-maw-chat-max-width-m-0-auto-w-full"
             >
               <Welcome
                 icon={<WelcomeGlyph />}

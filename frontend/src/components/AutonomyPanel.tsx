@@ -112,7 +112,9 @@ export default function AutonomyPanel() {
           {triggerPhase === 'degraded' && <FetchNotice phase="degraded" compact />}
         </div>
         <div
-          className="obs-row obs-row--d-grid-gtc-repeat-auto-fill-minmax-130px-1fr-g-space-3"
+          /* F1: 此前的 130px 类没有 CSS 规则(codemod 丢失) ⇒ 漏斗退化成堆叠块;
+             并入 180px 指标卡网格(与 trace/golden 同一条规则) */
+          className="obs-row obs-row--d-grid-gtc-repeat-auto-fill-minmax-180px-1fr-g-space-3"
           data-testid="autonomy-funnel"
         >
           {FUNNEL_STEPS.map((s) => (

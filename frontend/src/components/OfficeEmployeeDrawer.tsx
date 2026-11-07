@@ -24,9 +24,10 @@
  *     (空列表会被读成"这个人没动作")
  */
 
-import { Button, Empty, Spin, Descriptions, Space, Tooltip } from 'antd'
+import { Button, Spin, Descriptions, Space, Tooltip } from 'antd'
 import { RightOutlined } from '@ant-design/icons'
 import { EmployeeAvatar } from './EmployeeAvatar'
+import PageEmpty from './PageEmpty'
 import { SemanticTag } from './SemanticTag'
 import { WORK_STATE_LABELS, STATUS_LABELS, RISK_LABELS } from '../stores/workforce'
 import { workStateTone, statusTone, riskTone } from '../theme/semantic'
@@ -161,8 +162,8 @@ export function OfficeEmployeeDetailBody({
       {/* ⭐ 详情取不到 → 显式错误 + 重试。绝不渲染成空列表。 */}
       {error && !loading && (
         <Space direction="vertical" size={12} style={{ width: '100%' }}>
-          <Empty
-            style={{ padding: '32px 0' }}
+          <PageEmpty
+            size="panel"
             description={
               <span className="oed-text-c oed-text-c--c-secondary">
                 取不到这位员工的详情

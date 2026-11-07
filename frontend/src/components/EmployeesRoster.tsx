@@ -18,9 +18,9 @@
  */
 
 import { useEffect, useMemo } from 'react'
-import { Empty } from 'antd'
 import { EmployeeAvatar } from './EmployeeAvatar'
 import EmployeeStatusChip from './EmployeeStatusChip'
+import PageEmpty from './PageEmpty'
 import { useWorkforceStore, RISK_LABELS } from '../stores/workforce'
 import { useNavigationStore } from '../stores/navigation'
 import { RISK_TONE_BY_RISK } from './employeesTokens'
@@ -245,9 +245,7 @@ export default function EmployeesRoster() {
     // 通用 spinner 不传达"即将出现什么", 骨架传达 (Rule: loader 即布局预览)。
     // 5 张 = 名册满编数量, 交错入场沿用 .stagger-in 的节奏。
     return (
-      <div
-        className="roster-box-p roster-box-p--p-space-6-maw-content-max-width-m-0-auto-w-full"
-      >
+      <div className="roster-box-p">
         <div className="roster-box-mb roster-box-mb--mb-space-5">
           <div className="skeleton skeleton--w-128-h-24" />
         </div>
@@ -292,13 +290,12 @@ export default function EmployeesRoster() {
 
   if (phase === 'empty') {
     return (
-      <Empty
-        style={{ padding: '80px 24px' }}
+      <PageEmpty
         description={
-          <span className="roster-text-c-2 roster-text-c-2--c-secondary">
+          <span>
             名册还没有员工。
             <br />
-            员工由后端 <code className="roster-text-c-4 roster-text-c-4--c-brand-text">app/domain/employees_profiles/</code>{' '}
+            员工由后端 <code>app/domain/employees_profiles/</code>{' '}
             的 profile 声明注册 —— 放一个带 <code>EMPLOYEE</code> 的模块进去重启即可出现在这里。
           </span>
         }
@@ -307,9 +304,7 @@ export default function EmployeesRoster() {
   }
 
   return (
-    <div
-      className="roster-box-p roster-box-p--p-space-6-maw-content-max-width-m-0-auto-w-full"
-    >
+    <div className="roster-box-p">
       <div
         className="roster-block-ai roster-block-ai--d-flex-ai-baseline-jc-between-mb-space-5"
       >

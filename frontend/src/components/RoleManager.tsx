@@ -166,7 +166,7 @@ export default function RoleManager() {
   )
 
   return (
-    <div className="role-box-p role-box-p--p-space-6">
+    <div className="role-box-p">
       <div className="role-block role-block--mb-16-d-flex-jc-between-ai-center">
         <h3 className="role-box-m role-box-m--m-0">角色权限管理</h3>
         <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>创建角色</Button>

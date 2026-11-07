@@ -202,11 +202,10 @@
   --shadow-xl: 0 20px 40px -8px rgba(16, 24, 40, 0.14), 0 8px 12px -6px rgba(16, 24, 40, 0.05);
 
   /* ---------- 布局尺寸 ----------
-     ⚠️ 单一真相源在 views.ts 的 SIDER_WIDTH / SIDER_COLLAPSED,
-        改宽度只改那一个文件。 */
-  --sider-width: 240px;
-  --sider-collapsed: 64px;
-  --topbar-height: 52px;
+     ⚠️ 左栏宽度(260/折叠64)的单一真相源在 views.ts 的 SIDER_WIDTH /
+        SIDER_COLLAPSED, 改宽度只改那一个文件 —— 这里不再放一份
+        (2026-11-07 清理: 删掉零消费且与 views.ts 打架的 --sider-width 240
+        / --sider-collapsed / 指向已删 TopBar 的 --topbar-height)。 */
   --topnav-height: 48px;
   --content-max-width: 1600px;
   --chat-max-width: 1080px;
@@ -925,27 +924,29 @@ html {
   animation: dag-dash-march 1.6s linear infinite;
 }
 
-/* ---------- 引用溯源面板 ---------- */
-.sources-panel {
-  animation: rise-in var(--motion-base) var(--ease-out-expo) both;
-}
-
-.sources-panel .citation-chip {
-  border-bottom: 1px solid var(--border-subtle);
-  transition: background var(--motion-fast) ease;
-}
-
-.sources-panel .citation-chip:last-child {
-  border-bottom: none;
-}
-
-.sources-panel .citation-chip:hover {
-  background: var(--bg-hover);
-}
+/* ---------- 引用溯源面板 ----------
+   （2026-11-07 F1 迁回 views/chat.css —— 视图组件的样式归视图层,
+   tokens.css 只留全局基础样式; 见 chat.css 的同名区块） */
 
 /* ---------- 空态欢迎页 ---------- */
 .ant-x-welcome {
   animation: rise-in var(--motion-base) var(--ease-out-expo) both;
+}
+
+/* ---------- 两级真空态（PageEmpty 组件, 2026-11-07 F1） ----------
+   此前各视图 Empty padding 至少 5 种规格各写各的 —— 收敛两档:
+   page = 画布级(64px 上下 + 默认大图) / panel = 面板级(32px + SIMPLE 小图) */
+.page-empty.page-empty--page {
+  padding: var(--space-12) var(--page-padding);
+}
+
+.page-empty.page-empty--panel {
+  padding: var(--space-6) var(--page-padding);
+}
+
+.page-empty-text {
+  color: var(--text-tertiary);
+  font-size: var(--text-sm);
 }
 
 /* ---------- KPI 行交错入场 ---------- */

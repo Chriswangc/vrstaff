@@ -14,12 +14,13 @@
  */
 
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
-import { Button, Empty, Input, Segmented, Table, Tag } from 'antd'
+import { Button, Input, Segmented, Table, Tag } from 'antd'
 import { ReloadOutlined, SearchOutlined } from '@ant-design/icons'
 import LlmCostPanel from '../LlmCostPanel'
 import CodePane from '../CodePane'
 import DemoBadge from '../DemoBadge'
 import SemanticTag from '../SemanticTag'
+import PageEmpty from '../PageEmpty'
 import AutonomyPanel from '../AutonomyPanel'
 import { getTracesSummary, getTraceRun, type TracesSummary, type TraceSpan } from '../../api/traces'
 import { CANVAS_TAB_VIEWS } from '../../views'
@@ -55,7 +56,7 @@ export default function ObservabilityPage({ initialTab = 'trace' }: Props) {
   const [tab, setTab] = useState<ObsTab>(initialTab)
 
   return (
-    <div className="obs-block obs-block--d-flex-fd-col-h-full-mh-0-p-var-space-4-var-space-5">
+    <div className="obs-block">
       <div className="obs-block-ai obs-block-ai--d-flex-ai-center-g-space-3-pb-space-3-fs2-0">
         <Segmented
           value={tab}
@@ -189,11 +190,11 @@ function TracePanel() {
           用户会以为"这些指标一直是 0"。 */}
       {summaryDegraded && <FetchNotice phase="degraded" compact />}
       {/* 汇总卡片行 (真实) */}
-      <div className="obs-row obs-row--d-grid-gtc-repeat-auto-fill-minmax-170px-1fr-g-space-3" data-testid="trace-summary">
+      <div className="obs-row obs-row--d-grid-gtc-repeat-auto-fill-minmax-180px-1fr-g-space-3" data-testid="trace-summary">
         {loading && <div className="skeleton skeleton--h-64-gc-1-1" />}
         {!loading && !summary && (
           <div className="obs-block-gc obs-block-gc--gc-1-1">
-            <Empty description="trace 数据不可用 (后端未启动或尚无记录)" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+            <PageEmpty size="panel" description="trace 数据不可用 (后端未启动或尚无记录)" />
           </div>
         )}
         {cards.map((c) => (

@@ -256,6 +256,9 @@
 }
 
 .rail-group-title {
+  /* ⭐ 左缘锚轨只有一条: 组标题的 2px 竖线锚与 .rail-item 的激活色条
+     共线(x=0), 文字起点 2+16=18px 与 item 一致 —— 之前 margin-left:10px
+     让锚线悬在半空、文字缩进到 28px, 左列出现两套垂直锚。 */
   margin: 0;
   padding: 10px 16px 4px;
   font-size: var(--text-xs);
@@ -263,7 +266,6 @@
   letter-spacing: 0.02em;
   color: var(--text-secondary);
   border-left: 2px solid var(--border-default);
-  margin-left: 10px;
   user-select: none;
 }
 

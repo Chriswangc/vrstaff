@@ -298,7 +298,11 @@ export default function App() {
 
             {view === 'admin' && (
               <Tabs
-                style={{ padding: '0 24px', background: 'var(--bg-canvas)', height: '100%' }}
+                /* 2026-11-07 F1: 底色统一走 --bg-app(层级靠描边与投影, 不靠
+                   画布底色深浅差); 容器 padding 32 = workforce/obs/orch 同一口径 ——
+                   ⚠️ 根 padding 会同时作用于页签条与面板, 所以子页容器只补
+                   垂直间距、不再带水平 padding（否则 64px 双层留白）。 */
+                style={{ padding: 'var(--page-padding)', background: 'var(--bg-app)', height: '100%' }}
                 items={[
                   { key: 'users', label: '用户管理', children: <UserManager /> },
                   { key: 'teams', label: '团队管理', children: <TeamManager /> },

@@ -191,7 +191,7 @@ export default function UserManager() {
   ]
 
   return (
-    <div className="usrm-box usrm-box--p-space-6">
+    <div className="usrm-box">
       <div className="usrm-block usrm-block--mb-16-d-flex-jc-between-ai-center">
         <h3 className="usrm-box-m usrm-box-m--m-0">用户管理</h3>
         <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>创建用户</Button>

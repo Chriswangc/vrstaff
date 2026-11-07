@@ -47,6 +47,25 @@
   border-radius: 4px;
 }
 
+/* ---------- 引用溯源面板（2026-11-07 F1 从 tokens.css 迁入 —— 视图组件
+   的样式归视图层; ChatWindow.tsx 的 .sources-panel 容器） ---------- */
+.sources-panel {
+  animation: rise-in var(--motion-base) var(--ease-out-expo) both;
+}
+
+.sources-panel .citation-chip {
+  border-bottom: 1px solid var(--border-subtle);
+  transition: background var(--motion-fast) ease;
+}
+
+.sources-panel .citation-chip:last-child {
+  border-bottom: none;
+}
+
+.sources-panel .citation-chip:hover {
+  background: var(--bg-hover);
+}
+
 /* ChatWindow.tsx */
 .chat-text--c-brand-fw-600-fs2-0-fs-xs
 {
@@ -117,14 +136,19 @@
   flex-direction: column;
 }
 
-/* ChatWindow.tsx */
-.chat-block-fx-2--fx-1-d-flex-ai-center-jc-center-p-24px
+/* ChatWindow.tsx —— 空态欢迎语容器（F1: 限宽到 --chat-max-width 且内容
+   左对齐 —— 此前整幅画布居中, 欢迎语的文字左缘与下方推荐词/输入区
+   (1080 框内左对齐)不在同一条轴上; 现在三者共用一条 1080 左缘轴） */
+.chat-block-fx-2--fx-1-d-flex-ai-center-jc-fs-p-24px-maw-chat-max-width-m-0-auto-w-full
 {
   flex: 1;
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   padding: 24px;
+  max-width: var(--chat-max-width);
+  margin: 0 auto;
+  width: 100%;
 }
 
 /* ChatWindow.tsx */

@@ -157,10 +157,11 @@
   font-size: var(--text-sm);
 }
 
-/* ExtensionManager.tsx */
-.ext-block--p-24-h-full-ov-auto-bg-bg-app
+/* ExtensionManager.tsx —— 页面容器（F1: 24px 字面量 → --page-padding,
+   与 workforce/obs/orch/admin 同一口径） */
+.ext-block
 {
-  padding: 24px;
+  padding: var(--page-padding);
   height: 100%;
   overflow: auto;
   background: var(--bg-app);
@@ -289,10 +290,12 @@
   background: var(--bg-app);
 }
 
-/* LoginPage.tsx */
+/* LoginPage.tsx —— 登录卡（F1: 补 max-width 防溢出 —— 固定 380px 在
+   <412px 视口(手机竖屏/分屏)会横向顶出画布） */
 .login-box--w-380-p-40px-32px-bg-bg-canvas-bd-1px-solid-var--1pye1k
 {
   width: 380px;
+  max-width: calc(100vw - 32px);
   padding: 40px 32px;
   background: var(--bg-canvas);
   border: 1px solid var(--border-default);
@@ -336,11 +339,15 @@
   margin-left: 8px;
 }
 
-/* RoleManager.tsx · UserManager.tsx */
-.role-box-p--p-space-6,
-.usrm-box--p-space-6
+/* RoleManager.tsx · UserManager.tsx · TeamManager.tsx —— admin Tabs 的
+   面板容器。F1: 水平留白由 admin Tabs 根的 --page-padding 承担（根 padding
+   同时作用于页签条与面板），这里只补面板与页签条之间的垂直间距 ——
+   此前三页三种写法（p-space-6 有规则 / 无规则 / 24px 字面量）。 */
+.role-box-p,
+.usrm-box,
+.team-box
 {
-  padding: var(--space-6);
+  padding: var(--space-4) 0 0;
 }
 
 /* RoleManager.tsx · UserManager.tsx */

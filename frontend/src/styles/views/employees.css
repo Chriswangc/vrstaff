@@ -18,9 +18,11 @@
 }
 
 /* ChiefHome.tsx */
-.chief-block--p-space-6-maw-content-max-width-m-0-auto-w-full--1myzs2
+/* ChiefHome.tsx —— 页面容器（F1 统一口径: padding 走 --page-padding,
+   居中限宽 --content-max-width; 与 office-page / roster-box-p 同一形态） */
+.chief-block
 {
-  padding: var(--space-6);
+  padding: var(--page-padding);
   max-width: var(--content-max-width);
   margin: 0 auto;
   width: 100%;
@@ -70,10 +72,10 @@
 }
 
 /* ChiefHome.tsx */
-.chief-block-d-2--d-grid-gtc-repeat-auto-fit-minmax-220px-1fr-g-sp-8siquq
+.chief-block-d-2--d-grid-gtc-repeat-auto-fit-minmax-240px-1fr-g-sp-8siquq
 {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: var(--space-3);
   margin-top: var(--space-5);
 }
@@ -112,11 +114,23 @@
 }
 
 /* ChiefHome.tsx */
-.chief-row--d-grid-gtc-repeat-auto-fill-minmax-280px-1fr-g-space-3
+.chief-row--d-grid-gtc-repeat-auto-fill-minmax-240px-1fr-g-space-3
 {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
   gap: var(--space-3);
+}
+
+/* ⭐ panel-hover 卡面底座（F1: 5 个变体共有的 chrome 收到基类;
+   同时删掉 codemod 错转的死属性 -webkit--user-select —— React 的
+   WebkitUserSelect 被错转成双横线, 5 处全是死代码）。 */
+.panel-hover
+{
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  user-select: none;
 }
 
 /* ChiefHome.tsx */
@@ -127,14 +141,8 @@
   justify-content: space-between;
   gap: var(--space-2);
   padding: var(--space-3) var(--space-4);
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-md);
-  cursor: pointer;
   font-size: var(--text-sm);
   color: var(--text-primary);
-  user-select: none;
-  -webkit--user-select: none;
 }
 
 /* ChiefHome.tsx · EmployeeWorkspace.tsx · OfficeEmployeeDrawer.tsx */
@@ -146,10 +154,10 @@
 }
 
 /* ChiefHome.tsx */
-.chief-row-gtc--d-grid-gtc-repeat-auto-fill-minmax-200px-1fr-g-space-3
+.chief-row-gtc--d-grid-gtc-repeat-auto-fill-minmax-240px-1fr-g-space-3
 {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
   gap: var(--space-3);
 }
 
@@ -160,13 +168,7 @@
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-md);
-  cursor: pointer;
   min-width: 0;
-  user-select: none;
-  -webkit--user-select: none;
 }
 
 /* ChiefHome.tsx */
@@ -198,10 +200,10 @@
 }
 
 /* ChiefHome.tsx */
-.chief-row-gtc-2--d-grid-gtc-repeat-auto-fit-minmax-220px-1fr-g-space-3
+.chief-row-gtc-2--d-grid-gtc-repeat-auto-fit-minmax-240px-1fr-g-space-3
 {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: var(--space-3);
 }
 
@@ -213,12 +215,6 @@
   justify-content: space-between;
   gap: var(--space-2);
   padding: var(--space-3) var(--space-4);
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  user-select: none;
-  -webkit--user-select: none;
 }
 
 /* ChiefHome.tsx */
@@ -229,10 +225,12 @@
   color: var(--text-primary);
 }
 
-/* ChiefHome.tsx */
-.chief-box-ml--ml-space-2-fs-xs-c-muted
+/* ChiefHome.tsx —— 快捷入口卡的说明文字（F1: 独占一行 —— 此前
+   margin-left 拼在标题后, 窄卡上标题与说明挤在一行） */
+.chief-box-ml--db-mt-space-1-fs-xs-c-muted
 {
-  margin-left: var(--space-2);
+  display: block;
+  margin-top: var(--space-1);
   font-size: var(--text-xs);
   color: var(--text-tertiary);
 }
@@ -252,8 +250,10 @@
   border: 1.5px solid var(--success);
 }
 
-/* EmployeesRoster.tsx */
-.panel-hover--d-flex-fd-col-ai-stretch-ta-left-g-space-3-p-spa-1u7g4m
+/* EmployeesRoster.tsx —— 名册卡 + 主管卡共用卡面（F1: 两条只差描边色
+   的规则并入选择器列表; 主管卡的 brand-text 强调描边单列一条覆盖） */
+.panel-hover--d-flex-fd-col-ai-stretch-ta-left-g-space-3-p-spa-1u7g4m,
+.panel-hover--d-flex-fd-col-ai-stretch-ta-left-g-space-3-p-spa-1h5b4x
 {
   display: flex;
   flex-direction: column;
@@ -261,15 +261,16 @@
   text-align: left;
   gap: var(--space-3);
   padding: var(--space-4);
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-default);
   border-radius: var(--radius-lg);
-  cursor: pointer;
   font: inherit;
   color: inherit;
   min-width: 0;
-  -webkit--user-select: none;
-  user-select: none;
+}
+
+.panel-hover--d-flex-fd-col-ai-stretch-ta-left-g-space-3-p-spa-1h5b4x
+{
+  /* 主管卡: 品牌色描边强调（覆盖底座的 --border-default） */
+  border-color: var(--brand-text);
 }
 
 /* EmployeesRoster.tsx */
@@ -403,25 +404,7 @@
   font-size: var(--text-sm);
 }
 
-/* EmployeesRoster.tsx */
-.panel-hover--d-flex-fd-col-ai-stretch-ta-left-g-space-3-p-spa-1h5b4x
-{
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  text-align: left;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  background: var(--bg-subtle);
-  border: 1px solid var(--brand-text);
-  border-radius: var(--radius-lg);
-  cursor: pointer;
-  font: inherit;
-  color: inherit;
-  min-width: 0;
-  -webkit--user-select: none;
-  user-select: none;
-}
+/* （主管卡的规则已并入上方名册卡选择器列表 —— F1 卡面统一） */
 
 /* EmployeesRoster.tsx · VirtualOffice.tsx */
 .roster-text-c-4--c-brand-text,
@@ -430,10 +413,12 @@
   color: var(--brand-text);
 }
 
-/* EmployeesRoster.tsx */
-.roster-box-p--p-space-6-maw-content-max-width-m-0-auto-w-full
+/* EmployeesRoster.tsx —— 名册页面容器（F1: padding 32 统一；此前
+   EmployeesPage 外层还包了一层 20px padding ⇒ 名册实际水平留白 44px,
+   与 chief/office 的 24px 对不上 —— 双层已拆, 这里单独承担） */
+.roster-box-p
 {
-  padding: var(--space-6);
+  padding: var(--page-padding);
   max-width: var(--content-max-width);
   margin: 0 auto;
   width: 100%;
@@ -568,13 +553,15 @@
   min-height: 0;
 }
 
-/* EmployeeWorkspace.tsx */
+/* EmployeeWorkspace.tsx —— 工作台头部（F1: 允许换行 —— 此前头部不 wrap,
+   长名字 + 右侧能力 Tag 列表(flexShrink:0)在窄窗必溢出, 被画布裁切） */
 .ws-block-p--p-var-space-5-var-space-6-bdb-1px-solid-var-bord-tgrdcm
 {
   padding: var(--space-5) var(--space-6);
   border-bottom: 1px solid var(--border-subtle);
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 16px;
   flex-shrink: 0;
 }
@@ -588,7 +575,8 @@
   min-width: 0;
 }
 
-/* EmployeeWorkspace.tsx */
+/* EmployeeWorkspace.tsx —— 工作台 h1（F1: nowrap → ellipsis —— 长名字
+   不再把头部横向顶爆; 截断比溢出裁切可预期） */
 .ws-box--m-0-ff-font-display-fs-xl-fw-600-ls-0d02em-c-pri-14pfy3
 {
   margin: 0;
@@ -597,6 +585,8 @@
   font-weight: 600;
   letter-spacing: -0.02em;
   color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -888,12 +878,11 @@
 }
 
 /* EmployeesPage.tsx */
-.emppage-block-p--pos-rel-p-space-5-maw-content-max-width-m-0-auto
+/* F1: 这层只给 GraphBackdrop 当定位容器 —— 留白与限宽由
+   .roster-box-p 单独承担（此前两层各带 padding/max-width ⇒ 44px 双层留白） */
+.emppage-block-p
 {
   position: relative;
-  padding: var(--space-5);
-  max-width: var(--content-max-width);
-  margin: 0 auto;
 }
 
 /* EmployeesPage.tsx */
@@ -919,4 +908,14 @@
 {
   width: 100%;
   height: 100%;
+}
+
+/* ---------- 窄屏退化（2026-11-07 F1）----------
+   ⭐ office.css 是全站唯一认真做过窄屏取舍的视图层 —— F1 把同样的
+   照顾带给员工工作台: 任务 tab 双列 grid 的左列 minmax(320px,1fr)
+   在容器 <720px 时把右列压扁(内容层 overflow-x hidden 会直接裁切)。 */
+@media (max-width: 720px) {
+  .ws-row-d--d-grid-gtc-minmax-320px-1fr-minmax-0-1d2fr-g-16 {
+    grid-template-columns: 1fr;
+  }
 }

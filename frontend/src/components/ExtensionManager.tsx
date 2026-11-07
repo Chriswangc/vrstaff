@@ -300,7 +300,7 @@ export default function ExtensionManager() {
   ]
 
   return (
-    <div className="ext-block ext-block--p-24-h-full-ov-auto-bg-bg-app">
+    <div className="ext-block">
       <div className="ext-block-mb ext-block-mb--mb-16-d-flex-jc-between-ai-center">
         <div>
           <h3 className="ext-box ext-box--m-0-c-primary">扩展源</h3>

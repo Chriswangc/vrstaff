@@ -14,12 +14,13 @@
  */
 
 import { useEffect, useMemo, useState } from 'react'
-import { Button, Empty, Segmented, Table, Tooltip } from 'antd'
+import { Button, Segmented, Table, Tooltip } from 'antd'
 import { ReloadOutlined, AuditOutlined } from '@ant-design/icons'
 import DagCanvas from './DagCanvas'
 import { DAG_NODES } from './dagTopology'
 import WorkforceView from '../WorkforceView'
 import SemanticTag from '../SemanticTag'
+import PageEmpty from '../PageEmpty'
 import CodePane from '../CodePane'
 import { riskTone, actionTone } from '../../theme/semantic'
 import { RISK_LABELS, ACTION_LABELS, STATUS_LABELS, TERMINAL_STATUSES, useWorkforceStore, isAllTasksScope } from '../../stores/workforce'
@@ -57,7 +58,7 @@ export default function OrchestrationPage({ initialTab = 'canvas' }: Props) {
   const taskStatusCount = Object.keys(STATUS_LABELS).length
 
   return (
-    <div className="orch-block orch-block--d-flex-fd-col-h-full-mh-0-p-var-space-4-var-space-5">
+    <div className="orch-block">
       <div className="orch-block-ai orch-block-ai--d-flex-ai-center-g-space-3-pb-space-3-fs2-0">
         <Segmented
           value={tab}
@@ -160,7 +161,7 @@ function ActionBusAuditPanel() {
   if (phase === 'empty') {
     return (
       <div className="orch-block-ai-2 orch-block-ai-2--d-flex-ai-center-jc-center-h-full">
-        <Empty description="还没有任务 —— 在任务台建一个任务, 动作流水会落在这里" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+        <PageEmpty size="panel" description="还没有任务 —— 在任务台建一个任务, 动作流水会落在这里" />
       </div>
     )
   }

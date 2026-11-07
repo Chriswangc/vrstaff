@@ -17,9 +17,9 @@ export default function EmployeesPage() {
     <div className="emppage-block emppage-block--pos-rel-h-full-ov-auto">
       {/* 极淡知识图谱暗纹 (装饰, 不交互) */}
       <GraphBackdrop />
-      <div
-        className="emppage-block-p emppage-block-p--pos-rel-p-space-5-maw-content-max-width-m-0-auto"
-      >
+      {/* F1: 这层只当 GraphBackdrop 的定位容器 —— 留白/限宽归 .roster-box-p
+          (此前两层各带 padding ⇒ 名册水平留白 44px) */}
+      <div className="emppage-block-p">
         <EmployeesRoster />
       </div>
     </div>

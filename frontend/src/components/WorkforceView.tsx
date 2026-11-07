@@ -181,7 +181,13 @@ export default function WorkforceView({
   }
 
   const taskColumns = [
-    { title: '任务', dataIndex: 'title' },
+    {
+      title: '任务',
+      dataIndex: 'title',
+      // F1: 标题列补 ellipsis —— 员工工作台里同一份数据有截断, 这里没有;
+      //   长标题会把行高顶爆。antd 原生 ellipsis, 不手写 render。
+      ellipsis: true as const,
+    },
     {
       title: '受理员工',
       dataIndex: 'employee_id',
@@ -386,7 +392,7 @@ export default function WorkforceView({
   //   同一份数据用表格 + 卡片各渲染一次, 用户会以为是两套。
 
   return (
-    <div className="wf-block-p wf-block-p--p-space-4-h-full-ov-auto">
+    <div className="wf-block-p">
       <Tabs
         activeKey={tab}
         onChange={setTab}
@@ -632,7 +638,9 @@ export default function WorkforceView({
                     dataSource={store.approvals}
                     columns={approvalColumns}
                     loading={store.loadingApprovals}
-                    size="middle"
+                    /* F1: middle → small —— 本文件 427 行注释自己写着
+                       「全站表格统一 size=small」, 同一文件的审批表破了它 */
+                    size="small"
                     locale={{ emptyText: <Empty description="当前没有待审批的动作" /> }}
                   />
                 )}

@@ -82,7 +82,7 @@ export default function TeamManager() {
   ]
 
   return (
-    <div className="team-box team-box--p-space-6">
+    <div className="team-box">
       <div className="team-block team-block--mb-16-d-flex-jc-between-ai-center">
         <h3 className="team-box-m team-box-m--m-0">团队管理</h3>
         <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>创建团队</Button>

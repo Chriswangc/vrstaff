@@ -19,7 +19,6 @@ import {
   Card,
   Descriptions,
   Timeline,
-  Empty,
   Spin,
   Tabs,
   Button,
@@ -36,6 +35,7 @@ import { PlusOutlined } from '@ant-design/icons'
 import { EmployeeAvatar } from './EmployeeAvatar'
 import EmployeeStatusChip from './EmployeeStatusChip'
 import ChatWindow from './ChatWindow'
+import PageEmpty from './PageEmpty'
 import {
   useWorkforceStore,
   STATUS_LABELS,
@@ -181,7 +181,9 @@ export default function EmployeeWorkspace({ employee }: { employee: EmployeeItem
           //   ChatWindow 的 height:100% 找不到确定的父高度, 输入框又会
           //   退回"贴在消息下方浮着"。滚动交给内容区, 三个 tab 共用。
           className="workspace-tabs"
-          style={{ padding: '0 var(--space-6)' }}
+          /* F1: 水平留白走 --page-padding(32), 与 workforce/obs/orch/admin 的
+             页签起点同一条线; 顶部留白由上方头部块承担。 */
+          style={{ padding: '0 var(--page-padding)' }}
           items={[
             {
               key: 'chat',
@@ -344,8 +346,7 @@ function TaskBoard({
 
   if (phase === 'empty') {
     return (
-      <Empty
-        style={{ padding: '48px 24px' }}
+      <PageEmpty
         description={
           <span className="ws-text-v ws-text-v--c-secondary">
             还没有交办过任务。
@@ -419,8 +420,8 @@ function TaskBoard({
 
       <div className="ws-box-mw ws-box-mw--mw-0">
         {!selected ? (
-          <Empty
-            style={{ padding: '48px 24px' }}
+          <PageEmpty
+            size="panel"
             description={<span className="ws-text-c-2 ws-text-c-2--c-muted">左侧选一个任务，看它的动作账本与状态流转</span>}
           />
         ) : (
@@ -596,8 +597,7 @@ function ActionLedger({
 
   if (phase === 'empty') {
     return (
-      <Empty
-        style={{ padding: '48px 24px' }}
+      <PageEmpty
         description={
           <span className="ws-text-v ws-text-v--c-secondary">
             还没有任何任务，因此没有动作可查。

@@ -616,7 +616,8 @@ void BarChartOutlined
 // ============================================================
 const styles: Record<string, React.CSSProperties> = {
   page: {
-    padding: '20px 24px',
+    /* F1: obs 容器(obs-block)已给 --page-padding, 这里再去水平 padding
+       就是双层留白 —— 只保留滚动与底色（本页在 obs「运行大盘」页签内） */
     overflow: 'auto',
     height: '100%',
     background: 'var(--bg-app)',

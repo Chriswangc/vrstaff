@@ -104,7 +104,11 @@ export default function MessageDock() {
     return () => window.removeEventListener('keydown', onKey)
   }, [open, closeDrawer])
 
-  if (open) return null
+  // ⭐ 2026-11-07: **任一抽屉**开着都退场, 不止通知 —— FAB(z-index 900)
+  //   在文档/图谱/员工/检索配置抽屉(antd Drawer 1000)下面会被整片盖住,
+  //   关抽屉又突然弹回; "半隐藏"比"明确退场"更糟 (见 e2e 退场契约同款纪律:
+  //   组件 return null, 不是 CSS 遮盖)。
+  if (drawerKind) return null
 
   return (
     <div className="msgdock" data-testid="message-dock">

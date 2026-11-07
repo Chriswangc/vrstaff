@@ -234,6 +234,10 @@ export interface FetchStateExemption {
 export const FETCH_STATE_EXEMPT_EMPTY_FILES: FetchStateExemption[] = [
   { file: 'components/fetchState.ts', reason: '本规则自己的判定与文案真相源' },
   { file: 'components/FetchNotice.tsx', reason: '本规则自己的渲染出口' },
+  // ⭐ 2026-11-07 批次 F1: PageEmpty 是「真空态」的两级渲染出口 —— 它自己
+  //   不做任何数据判定（判定在各消费点的 fetchPhase / fetchPhase === 'empty'）,
+  //   与 FetchNotice 同款豁免理由: 渲染出口, 不是断言点。
+  { file: 'components/PageEmpty.tsx', reason: '真空态渲染出口 —— 判定在各消费点, 不在此处' },
   { file: 'App.tsx', reason: '失败态本身就是这个 Empty (应用级错误页)' },
   { file: 'components/CitationQualityPanel.tsx', reason: '空态写的是「引用数据不可用」—— 已经是失败态' },
   { file: 'components/LlmCostPanel.tsx', reason: '已登记为消费点' },

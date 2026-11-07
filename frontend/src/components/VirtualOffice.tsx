@@ -26,7 +26,7 @@
  */
 
 import { useEffect, useMemo } from 'react'
-import { Empty, Button, Tooltip } from 'antd'
+import { Button, Tooltip } from 'antd'
 import {
   CompressOutlined,
   ExpandOutlined,
@@ -34,6 +34,7 @@ import {
   FullscreenOutlined,
 } from '@ant-design/icons'
 import OfficeScene, { OFFICE_ROW_MODIFIERS } from './OfficeScene'
+import PageEmpty from './PageEmpty'
 import { useOfficeStore } from '../stores/office'
 import { useNavigationStore } from '../stores/navigation'
 import { useDrawerStore } from '../stores/drawer'
@@ -124,8 +125,7 @@ export default function VirtualOffice() {
   if (error && employees.length === 0) {
     return (
       <div className="office-page">
-        <Empty
-          style={{ padding: '80px 24px' }}
+        <PageEmpty
           description={
             <span className="office-text office-text--c-secondary">
               取不到办公室的实时状态
@@ -177,8 +177,7 @@ export default function VirtualOffice() {
   if (employees.length === 0) {
     return (
       <div className="office-page">
-        <Empty
-          style={{ padding: '80px 24px' }}
+        <PageEmpty
           description={
             <span className="office-text office-text--c-secondary">
               名册里还没有员工。

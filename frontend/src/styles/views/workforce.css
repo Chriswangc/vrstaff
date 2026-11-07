@@ -124,15 +124,20 @@
   user-select: none;
 }
 
-/* ObservabilityPage.tsx · OrchestrationPage.tsx */
-.obs-block--d-flex-fd-col-h-full-mh-0-p-var-space-4-var-space-5,
-.orch-block--d-flex-fd-col-h-full-mh-0-p-var-space-4-var-space-5
+/* ObservabilityPage.tsx · OrchestrationPage.tsx —— 页面容器
+   （F1 统一口径: padding 32 / 居中限宽 1600, 与 chief·office·roster 同一形态;
+    此前 16/20 且无限宽 —— 超宽屏上指标卡一行拉到 2000px+） */
+.obs-block,
+.orch-block
 {
   display: flex;
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  padding: var(--space-4) var(--space-5);
+  padding: var(--page-padding);
+  max-width: var(--content-max-width);
+  margin: 0 auto;
+  width: 100%;
 }
 
 /* ObservabilityPage.tsx · OrchestrationPage.tsx */
@@ -174,11 +179,15 @@
   gap: var(--space-4);
 }
 
-/* ObservabilityPage.tsx */
-.obs-row--d-grid-gtc-repeat-auto-fill-minmax-170px-1fr-g-space-3
+/* ObservabilityPage.tsx · AutonomyPanel.tsx —— 指标卡网格（F1 两档统一:
+   指标卡 180px；此前 trace 170 / golden 180 / 自主运行 130 三种 ——
+   且 AutonomyPanel 的 130px 类**没有 CSS 规则**（codemod 搬迁丢失）,
+   漏斗一直退化成堆叠块, 并到本规则顺带修掉） */
+.obs-row--d-grid-gtc-repeat-auto-fill-minmax-180px-1fr-g-space-3,
+.obs-row-gtc--d-grid-gtc-repeat-auto-fill-minmax-180px-1fr-g-space-3
 {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
   gap: var(--space-3);
 }
 
@@ -237,13 +246,7 @@
   margin-bottom: 8px;
 }
 
-/* ObservabilityPage.tsx */
-.obs-row-gtc--d-grid-gtc-repeat-auto-fill-minmax-180px-1fr-g-space-3
-{
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-  gap: var(--space-3);
-}
+/* （180px 指标卡网格已并入上方与 obs-row 的选择器列表 —— F1 两档统一） */
 
 /* ObservabilityPage.tsx */
 .stat-number--fs-20-fw-600
@@ -373,11 +376,8 @@
   gap: var(--space-2);
 }
 
-/* TeamManager.tsx */
-.team-box--p-space-6
-{
-  padding: var(--space-6);
-}
+/* TeamManager.tsx 的面板容器规则已并入 admin.css 的
+   .role-box-p/.usrm-box/.team-box 选择器列表（F1 统一） */
 
 /* TeamManager.tsx */
 .team-block--mb-16-d-flex-jc-between-ai-center
@@ -484,10 +484,14 @@
   cursor: pointer;
 }
 
-/* WorkforceView.tsx */
-.wf-block-p--p-space-4-h-full-ov-auto
+/* WorkforceView.tsx —— 页面容器（F1 统一口径: padding 32 / 居中限宽 1600;
+   此前 16px 且无限宽 —— 超宽屏上表格一行拉满） */
+.wf-block-p
 {
-  padding: var(--space-4);
+  padding: var(--page-padding);
+  max-width: var(--content-max-width);
+  margin: 0 auto;
+  width: 100%;
   height: 100%;
   overflow: auto;
 }

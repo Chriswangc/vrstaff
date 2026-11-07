@@ -634,7 +634,9 @@ const styles: Record<string, React.CSSProperties> = {
     border: '1px solid var(--border-default)',
     borderRadius: 'var(--radius-md)',
     boxShadow: 'var(--shadow-md)',
-    zIndex: 1000,
+    // 2026-11-07: 1000 与 antd Drawer 同值, 靠 DOM 顺序裁决 —— 收敛到 20:
+    // 容器内仍压住 G6 画布与 loading 层(10), 又绝不与任何抽屉平级。
+    zIndex: 20,
     display: 'flex',
     flexDirection: 'column',
     gap: 4,

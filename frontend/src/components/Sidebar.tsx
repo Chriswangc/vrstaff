@@ -16,7 +16,7 @@
  */
 
 import { useMemo, useState, useCallback } from 'react'
-import { Button, Input, Empty, Modal, App as AntApp } from 'antd'
+import { Button, Input, Modal, App as AntApp } from 'antd'
 import { PlusOutlined, SearchOutlined, DeleteOutlined, EditOutlined } from '@ant-design/icons'
 import { Conversations } from '@ant-design/x'
 import type { Conversation as XConversation } from '@ant-design/x'
@@ -24,6 +24,7 @@ import type { Conversation } from '../stores/conversation'
 import { useConversationStore } from '../stores/conversation'
 import { useAuthStore } from '../stores/auth'
 import SemanticTag from './SemanticTag'
+import PageEmpty from './PageEmpty'
 
 interface Props {
   conversations: Conversation[]
@@ -360,23 +361,11 @@ export default function Sidebar({
             ⇒ 用户读作"我的会话全没了" ⇒ **比搜不到更吓人**。
             ⇒ 搜索中一律先判「无匹配结果」。 */}
         {searching && filtered.length === 0 ? (
-          <Empty
-            description="无匹配结果"
-            image={Empty.PRESENTED_IMAGE_SIMPLE}
-            style={{ marginTop: 40, color: 'var(--text-tertiary)' }}
-          />
+          <PageEmpty size="panel" description="无匹配结果" />
         ) : conversations.length === 0 ? (
-          <Empty
-            description="暂无历史会话"
-            image={Empty.PRESENTED_IMAGE_SIMPLE}
-            style={{ marginTop: 40, color: 'var(--text-tertiary)' }}
-          />
+          <PageEmpty size="panel" description="暂无历史会话" />
         ) : filtered.length === 0 ? (
-          <Empty
-            description="无匹配结果"
-            image={Empty.PRESENTED_IMAGE_SIMPLE}
-            style={{ marginTop: 40, color: 'var(--text-tertiary)' }}
-          />
+          <PageEmpty size="panel" description="无匹配结果" />
         ) : (
           <>
             <Conversations

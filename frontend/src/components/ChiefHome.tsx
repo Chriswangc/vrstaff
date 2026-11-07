@@ -97,7 +97,7 @@ export default function ChiefHome() {
 
   return (
     <div
-      className="chief-block chief-block--p-space-6-maw-content-max-width-m-0-auto-w-full--1myzs2"
+      className="chief-block"
       data-testid="chief-home"
     >
       {/* ---------- Hero: 主管身份卡 ---------- */}
@@ -145,7 +145,7 @@ export default function ChiefHome() {
 
       {/* ---------- 能力条 ---------- */}
       <div
-        className="chief-block-d-2 chief-block-d-2--d-grid-gtc-repeat-auto-fit-minmax-220px-1fr-g-sp-8siquq"
+        className="chief-block-d-2 chief-block-d-2--d-grid-gtc-repeat-auto-fit-minmax-240px-1fr-g-sp-8siquq"
         data-testid="chief-abilities"
       >
         {CHIEF_ABILITIES.map((a) => (
@@ -170,7 +170,7 @@ export default function ChiefHome() {
         <div className="chief-box-mt-2 chief-box-mt-2--mt-space-6" data-testid="chief-suggestions-section">
           <SectionTitle>常见问题 · 点一下直接问</SectionTitle>
           <div
-            className="chief-row chief-row--d-grid-gtc-repeat-auto-fill-minmax-280px-1fr-g-space-3"
+            className="chief-row chief-row--d-grid-gtc-repeat-auto-fill-minmax-240px-1fr-g-space-3"
           >
             {suggestions.map((s) => (
               <div
@@ -213,7 +213,7 @@ export default function ChiefHome() {
             />
           ) : (
             <div
-              className="chief-row-gtc chief-row-gtc--d-grid-gtc-repeat-auto-fill-minmax-200px-1fr-g-space-3"
+              className="chief-row-gtc chief-row-gtc--d-grid-gtc-repeat-auto-fill-minmax-240px-1fr-g-space-3"
             >
               {employees.map((e) => (
                 <div
@@ -258,7 +258,7 @@ export default function ChiefHome() {
       <div className="chief-box-mt-3 chief-box-mt-3--mt-space-6-mb-space-4">
         <SectionTitle>快捷入口</SectionTitle>
         <div
-          className="chief-row-gtc-2 chief-row-gtc-2--d-grid-gtc-repeat-auto-fit-minmax-220px-1fr-g-space-3"
+          className="chief-row-gtc-2 chief-row-gtc-2--d-grid-gtc-repeat-auto-fit-minmax-240px-1fr-g-space-3"
         >
           {QUICK_LINKS.map((l) => (
             <div
@@ -279,7 +279,7 @@ export default function ChiefHome() {
                 <span className="chief-text-v chief-text-v--fs-sm-fw-600-c-primary">
                   {l.label}
                 </span>
-                <span className="chief-box-ml chief-box-ml--ml-space-2-fs-xs-c-muted">
+                <span className="chief-box-ml chief-box-ml--db-mt-space-1-fs-xs-c-muted">
                   {l.desc}
                 </span>
               </div>
