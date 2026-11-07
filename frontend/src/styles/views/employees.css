@@ -113,8 +113,10 @@
   margin-top: var(--space-6);
 }
 
-/* ChiefHome.tsx */
-.chief-row--d-grid-gtc-repeat-auto-fill-minmax-240px-1fr-g-space-3
+/* ChiefHome.tsx —— 240px 内容卡网格（审查修正: 与 chief-row-gtc 规则体
+   逐字相同, 并成选择器列表 —— 统一到 240 后只剩这一份声明） */
+.chief-row--d-grid-gtc-repeat-auto-fill-minmax-240px-1fr-g-space-3,
+.chief-row-gtc--d-grid-gtc-repeat-auto-fill-minmax-240px-1fr-g-space-3
 {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
@@ -151,14 +153,6 @@
 .oed-box--mw-0
 {
   min-width: 0;
-}
-
-/* ChiefHome.tsx */
-.chief-row-gtc--d-grid-gtc-repeat-auto-fill-minmax-240px-1fr-g-space-3
-{
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: var(--space-3);
 }
 
 /* ChiefHome.tsx */

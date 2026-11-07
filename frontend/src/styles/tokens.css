@@ -933,15 +933,19 @@ html {
   animation: rise-in var(--motion-base) var(--ease-out-expo) both;
 }
 
-/* ---------- 两级真空态（PageEmpty 组件, 2026-11-07 F1） ----------
+/* ---------- 两级真空态（PageEmpty 组件, 2026-11-07 F1 / 审查修正） ----------
    此前各视图 Empty padding 至少 5 种规格各写各的 —— 收敛两档:
-   page = 画布级(64px 上下 + 默认大图) / panel = 面板级(32px + SIMPLE 小图) */
+   page = 画布级(48px 上下 + 默认大图) / panel = 面板级(32px 上下 + SIMPLE 小图)。
+   ⭐ 只给**上下**留白 —— 水平留白归宿主容器：本组件的宿主几乎都自带水平
+   padding（office-page / workspace 页签 / 抽屉 body / obs·orch 容器），
+   再嵌一层 --page-padding 就是 56-64px 双层（审查发现的原缺陷）；
+   唯一裸宿主（名册空态）由调用方包进 .roster-box-p 页面容器。 */
 .page-empty.page-empty--page {
-  padding: var(--space-12) var(--page-padding);
+  padding: var(--space-12) 0;
 }
 
 .page-empty.page-empty--panel {
-  padding: var(--space-6) var(--page-padding);
+  padding: var(--space-8) 0;
 }
 
 .page-empty-text {

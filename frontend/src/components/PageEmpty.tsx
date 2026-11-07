@@ -18,6 +18,11 @@
  *   page  = 画布级空态（默认大图 + 48px 上下留白）
  *   panel = 抽屉/面板内空态（SIMPLE 小图 + 32px 上下留白）
  *
+ * ⭐ 只给**上下**留白, 水平留白归宿主容器（office-page / workspace 页签 /
+ *   抽屉 body / obs·orch 容器都自带水平 padding; 唯一裸宿主——名册空态——
+ *   由调用方包进 .roster-box-p 页面容器）。再嵌一层水平 padding 就是
+ *   56-64px 双层留白, 且空态与填充态左缘不同轴（审查发现的原缺陷）。
+ *
  * 样式住 tokens.css（全局基础样式层 —— 与 .skeleton/.stagger-in 同层,
  * 本组件被 employees/office/workforce 多个视图共用, 不属于任何单一视图）。
  */

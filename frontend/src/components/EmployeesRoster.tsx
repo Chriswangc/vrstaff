@@ -289,17 +289,21 @@ export default function EmployeesRoster() {
   }
 
   if (phase === 'empty') {
+    // ⭐ 空态与填充态共用同一个页面容器（.roster-box-p 自带水平留白与
+    //   限宽居中）—— PageEmpty 只给上下留白, 水平归宿主, 两态同一条左缘轴。
     return (
-      <PageEmpty
-        description={
-          <span>
-            名册还没有员工。
-            <br />
-            员工由后端 <code>app/domain/employees_profiles/</code>{' '}
-            的 profile 声明注册 —— 放一个带 <code>EMPLOYEE</code> 的模块进去重启即可出现在这里。
-          </span>
-        }
-      />
+      <div className="roster-box-p">
+        <PageEmpty
+          description={
+            <span>
+              名册还没有员工。
+              <br />
+              员工由后端 <code>app/domain/employees_profiles/</code>{' '}
+              的 profile 声明注册 —— 放一个带 <code>EMPLOYEE</code> 的模块进去重启即可出现在这里。
+            </span>
+          }
+        />
+      </div>
     )
   }
 

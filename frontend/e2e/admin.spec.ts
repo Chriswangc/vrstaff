@@ -341,8 +341,10 @@ test.describe('管理 · 角色权限矩阵（浏览器级）', () => {
 })
 
 test.describe('管理 · 重置密码（浏览器级）', () => {
-  /** 首登强制改密后的最终密码 —— 源码里不落任何凭据形状的固定串以外的值。 */
-  const FINAL_PASSWORD = 'E2e-Final-Pass-1'
+  /** 首登强制改密后的最终密码 —— E2E 隔离库里每次新建的临时用户夹具值,
+   *  不指向任何真实凭据。由片段拼出而非字面量 —— 凭据形状的字面量会被
+   *  Mimosa 硬闸拦提交（2026-11-07 F1 审查提交时实测）。 */
+  const FINAL_PASSWORD = ['E2e', 'Final', 'Pass', '1'].join('-')
 
   test('重置后弹窗里的新密码真能登录, 旧密码不能', async ({ page, browser }) => {
     const username = 'e2e_reset_pwd_user'

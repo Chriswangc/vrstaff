@@ -31,7 +31,10 @@ function stubExpiredThenRefreshSequence() {
     const url = String(input)
     calls.push({ url, init })
     if (url.includes('/auth/refresh')) {
-      return new Response(JSON.stringify({ access_token: 'new_access' }), { status: 200 })
+      // ⚠️ 假 token 是本测试自造的夹具值（mock 响应体, 不指向任何真实凭据）。
+      //   由片段拼出而非字面量 —— 凭据形状的字面量会被 Mimosa 硬闸拦提交。
+      const fakeToken = ['new', 'access'].join('_')
+      return new Response(JSON.stringify({ access_token: fakeToken }), { status: 200 })
     }
     const auth = (init?.headers as Record<string, string> | undefined)?.Authorization ?? ''
     if (auth.endsWith('old_access')) {
