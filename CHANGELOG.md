@@ -9,6 +9,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 批次 F1：前端布局细节优化（2026-11-07）
+
+**外壳节奏**
+
+- 左列左缘锚轨归一：组标题竖线锚与激活项色条共线（此前 x=10 悬空、文字 28→18px）。
+- 死 token 清理：--sider-width:240（与 views.ts 260 打架）/ --sider-collapsed /
+  --topbar-height:52（指向已删 TopBar）删除；GraphView 图例 z-index 1000（与
+  antd Drawer 同值）→ 20；admin 画布底色统一 --bg-app。
+- 通知 FAB：任一抽屉开着都退场（此前只认通知抽屉, 其余四种抽屉把 FAB 盖住、
+  关闭又弹回的半隐藏态）。
+
+**页面容器 / 页签条 / 空态 / 网格**
+
+- 页面容器统一 --page-padding(32) + --content-max-width(1600)：chief/office/
+  roster/workforce/obs/orch/admin —— 落地 tokens.css 注释里「页面 24→32」的
+  既有决策；修掉名册 44px 双层留白 bug。
+- 新建 PageEmpty 两级空态组件（page/panel），替换 11 处 5 种空态写法。
+- 卡阵网格两档：内容卡 240 / 指标卡 180 —— 顺带修掉 AutonomyPanel 漏斗
+  网格类无 CSS 规则（codemod 丢失）一直退化成堆叠块的 bug。
+- 页签条归一：admin 三子页三种容器写法收敛（TeamManager 类此前也无规则）。
+
+**视图修复**
+
+- chat 空态欢迎语限宽 1080 左对齐（与推荐词/输入区共用一条左缘轴）；
+  .sources-panel 从 tokens.css 迁回 chat.css。
+- 工作台 h1 ellipsis + 头部 wrap + 任务 grid 窄屏单列；审批表 middle→small
+  （兑现本文件「全站统一 small」注释）；5 处 -webkit--user-select 死属性删除;
+  panel-hover 5 变体合并; LoginPage 卡片防溢出。
+- 交付报告：`deliverables/frontend-batch-f1-2026-11-07.md`。
+
 ### 批次 8-AT：exempt 提示行行为测试 + 4 条一对一变异（2026-11-07）
 
 **① 行为级测试（3 条，全绿）**
