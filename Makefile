@@ -126,7 +126,8 @@ test-e2e-fast: ## 跑端到端测试(跳过依赖真实 LLM 的用例)
 	@cd $(BACKEND_DIR) && pytest tests_e2e -m "e2e and not llm" -v
 
 .PHONY: test-e2e-full
-test-e2e-full: ## 全真链路档·快子集(需 docker; 单条 <10s, 适合日常)
+test-e2e-full: ## 全真链路档·快子集(需 docker + 本地嵌入模型; BM25 那条自带一次摄取, 整档约 1~3 分钟)
+	@echo "ℹ️ 需 Milvus+Neo4j 在环(docker compose -f docker/docker-compose.yml up -d milvus neo4j) + 本地 bge-m3(缺失则 BM25 那条会红)"
 	@cd $(BACKEND_DIR) && pytest tests_e2e -m "e2e and fullstack" --offline-llm \
 		-k "health or unsupported or bm25_keyword" -v
 

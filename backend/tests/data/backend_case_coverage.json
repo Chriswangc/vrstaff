@@ -659,6 +659,54 @@
       "[7-AJ] 队列竞态：不同载荷不再报冲突"
     ]
   },
+  "tests/tasks/test_speculative_delivery_observability_guard.py": {
+    "test_speculative_created_count_comes_from_task_table": [
+      "[B0-3] super_agent 投机观测: 建了多少恒 0"
+    ],
+    "test_speculative_delivery_placeholder_says_unknown_not_zero": [
+      "[B0-3] super_agent 投机观测: 交付占位把未知说成 0"
+    ],
+    "test_speculative_hit_rate_is_unknown_before_any_judgement": [
+      "[B0-3] super_agent 投机观测: 未知命中率说成 0%"
+    ],
+    "test_speculative_judge_hit_and_miss_are_counted": [
+      "[B0-3] super_agent 投机观测: 判据未命中不计数"
+    ],
+    "test_speculative_switch_off_means_zero_judgement_and_zero_task": [
+      "[B0-3] super_agent 投机观测: 开关关闭也往下走(判据被调用)"
+    ]
+  },
+  "tests/tasks/test_superagent_patrol_observability_guard.py": {
+    "test_all_switches_off_means_no_patrol_heartbeat_written": [
+      "[B0-1] super_agent 巡检心跳: 开关全关也落心跳(零写入纪律失效)"
+    ],
+    "test_patrol_round_reports_produced_truthfully": [
+      "[B0-1] super_agent 巡检产出: 一律报没产出"
+    ],
+    "test_patrol_round_with_switch_on_records_last_patrol_at": [
+      "[B0-1] super_agent 巡检快照: 上次巡检时间恒为 None"
+    ],
+    "test_patrol_running_requires_both_scheduler_and_loop_alive": [
+      "[B0-1] super_agent 巡检是否在跑: 只看协程不看调度器开关"
+    ],
+    "test_patrol_snapshot_reports_blocker_when_switch_on_but_not_running": [
+      "[B0-1] super_agent 巡检前置: 前置未满足也不报阻塞原因"
+    ]
+  },
+  "tests/tasks/test_watchdog_retry_idempotency_guard.py": {
+    "test_read_actions_are_not_deduplicated_across_lineage": [
+      "[B0-2] super_agent 跨任务幂等: READ 也跨血缘去重"
+    ],
+    "test_watchdog_retry_child_does_not_reexecute_parent_write_action": [
+      "[B0-2] super_agent 跨任务幂等: 不认血缘(重试子任务重复执行)"
+    ],
+    "test_watchdog_switch_off_keeps_cross_task_execution_unchanged": [
+      "[B0-2] super_agent 跨任务幂等: 开关关闭也换幂等命名空间"
+    ],
+    "test_whole_retry_chain_shares_one_idempotency_namespace": [
+      "[B0-2] super_agent 跨任务幂等: 无血缘任务的命名空间被改掉"
+    ]
+  },
   "tests/test_admin_user_update_semantics.py": {
     "test_explicit_null_team_clears_team": [
       "用户更新字段语义守卫（把'显式 null'退回'非 None'判断）"

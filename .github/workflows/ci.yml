@@ -188,6 +188,116 @@ jobs:
       #    看的人会以为"某条变异没抓住", 而真相是它根本没跑到一半。
 
   # ============================================================
+  # 全真链路档（Milvus + Neo4j 在环）—— **有 Docker 才跑**
+  # ============================================================
+  # ⭐ 为什么要把它接进 CI（评审裁定: 修复后新增 CI 门禁）:
+  #   `make test-e2e-full` 的快子集此前**在干净环境里必红**（实测 2 passed /
+  #   1 failed）⇒ 而它**不在任何 CI 门禁里** ⇒ 这类红永远没人看见。
+  #   ⇒ 本 job 让「快子集在干净环境里必绿」成为**合并前的硬门禁**。
+  #
+  # ⚠️ 成本: 要起 Milvus + Neo4j + 下 bge-m3(2.3GB) ⇒ 单跑 ≈ 20 分钟。
+  #   ⇒ 判据与「守卫有效性门禁」同款: **手动 / 合并前**才跑, 不占每次 push 的配额。
+  #
+  # ⚠️ 为什么用 compose 而不是 services::
+  #   compose 文件是本仓**唯一**的依赖定义（镜像/端口/数据根都在那儿）⇒
+  #   另写一套 services 块 = 第二真相源, 迟早漂。
+  test-e2e-fullstack:
+    name: E2E Fullstack (Docker deps, real ingest)
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && github.base_ref == 'master')
+    timeout-minutes: 45
+    env:
+      # 数据根: compose 的 bind mount 目标(Linux 上不能用默认的 D:/…)
+      VRSTAFF_DATA_DIR: ${{ github.workspace }}/.ci-data
+      # compose 的 Neo4j 凭据(默认走 docker/.env; CI 里没有那个文件 ⇒ 必须显式给)
+      NEO4J_PASSWORD: ${{ secrets.NEO4J_PASSWORD || 'ci-neo4j-password' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Cache pip
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('backend/requirements.txt') }}
+          restore-keys: ${{ runner.os }}-pip-
+
+      - name: Install dependencies
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest pytest-asyncio httpx pymilvus modelscope
+
+      # ⚠️ "有 Docker 才跑" 的实现: runner 没有 docker ⇒ 这一步**大声失败**,
+      #   而不是"静默跳过" —— 静默跳过 = 这条门禁从没跑过, 却显示绿灯。
+      - name: Start Milvus + Neo4j (docker compose)
+        run: |
+          set -euo pipefail
+          docker version
+          mkdir -p "$VRSTAFF_DATA_DIR"/neo4j "$VRSTAFF_DATA_DIR"/milvus
+          docker compose -f docker/docker-compose.yml up -d milvus neo4j
+          docker compose -f docker/docker-compose.yml ps
+
+      # ⚠️ 权限: 容器里的 Milvus 跑在 uid 999、Neo4j 跑在 uid 7474,
+      #   而 bind mount / named volume 是 root 创建的 ⇒ 不改权限就是
+      #   "permission denied" ⇒ 容器退出 ⇒ restart 无限循环(症状: 一直 unhealthy)。
+      #   ⚠️ 内嵌 etcd 的 named volume **必须** chmod 700（etcd 自己的要求）。
+      - name: Fix container data permissions
+        run: |
+          set -euo pipefail
+          sudo chown -R 999:999 "$VRSTAFF_DATA_DIR/milvus"
+          sudo chown -R 7474:7474 "$VRSTAFF_DATA_DIR/neo4j"
+          docker run --rm -u root -v vrstaff-milvus-etcd:/etcd             --entrypoint sh docker.m.daocloud.io/milvusdb/milvus:v3.0.2             -c "chown -R 999:999 /etcd && chmod 700 /etcd"
+
+      - name: Wait for Milvus + Neo4j to be reachable
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import socket, sys, time
+
+          def wait(host, port, name, timeout=300):
+              deadline = time.time() + timeout
+              while time.time() < deadline:
+                  try:
+                      with socket.create_connection((host, port), timeout=3):
+                          print(f"[ok] {name} :{port}")
+                          return
+                  except OSError:
+                      time.sleep(3)
+              print(f"[fail] {name} :{port} 在 {timeout}s 内没起来", file=sys.stderr)
+              sys.exit(1)
+
+          wait("localhost", 19530, "Milvus")
+          wait("localhost", 27687, "Neo4j")
+          PY
+
+      # ⚠️ 只下**嵌入模型**: 重排模型被 e2e conftest 显式关掉
+      #   (RERANK_ENABLED=false ⇒ 冷加载 2.2GB cross-encoder 独占 GIL,
+      #   实测把事件循环冻了 42 分钟) ⇒ 下它就是纯浪费(2.2GB)。
+      - name: Download embedding model (bge-m3)
+        working-directory: backend
+        run: python scripts/download_models.py --only embedder --dir "${{ github.workspace }}/.ci-models"
+
+      - name: Fullstack fast subset (real ingest, offline LLM)
+        working-directory: backend
+        env:
+          # e2e conftest 的模型目录解析顺序: E2E_MODELS_DIR > MODELS_DIR > 数据根/models
+          E2E_MODELS_DIR: ${{ github.workspace }}/.ci-models
+          NEO4J_URI: bolt://localhost:27687
+          NEO4J_USER: neo4j
+          NEO4J_PASSWORD: ${{ secrets.NEO4J_PASSWORD || 'ci-neo4j-password' }}
+        run: |
+          pytest tests_e2e -m "e2e and fullstack" --offline-llm \
+            -k "health or unsupported or bm25_keyword" -v
+
+  # ============================================================
   # ⭐ 守卫有效性门禁(独立 job)
   # ============================================================
   # 为什么必须独立成 job(2026-10-21):
@@ -408,7 +518,16 @@ jobs:
     #       ⇒ 分类标签会骗人 ⇒ 模型要**按文件**算:
     #         `python -m scripts.dev.probe_mutation_cost_model --measure`
     #       (已在库; 它走**与整轮同一个跑者** ⇒ 测出来的秒数就是变异阶段的真实成本)
-    # @budget entries: 1112
+    # ⚠️⚠️ **2026-11-19 批次 B0 的诚实账目**(巡检可观测 / 跨任务幂等 / 投机交付占位):
+    #   · 注册表 **1112 → 1127**: 本批加 **15 条**专属变异(每条都**逐条实跑 RED**,
+    #     子集口径 `--only=super_agent`, 15/15 变红);
+    #   · 实测(子集): 基线 **8.6s** / 变异 **97.4s** / 每条 **6.49s** / 整轮 **1.8 分钟**;
+    #   · `shard_seconds` / `baseline_seconds` **仍是上一轮全量的实测值** ——
+    #     本批**没有跑全量变异轮** ⇒ 新增 15 条的分片归属**未实测**
+    #     ⇒ 不许手抄冒充实测(下一轮全量实跑后由 `ci_timeout_budget.py backfill` 回填);
+    #   · 模型口径的最慢片本来就 > 平台上限 360 ⇒ 上限按平台上限截断,
+    #     靠的是**实测口径**(231 分钟)兜底 —— 本批 +15 条不改变这个结构。
+    # @budget entries: 1127
     # @budget baseline_seconds: 2303.7
     # @budget per_entry_seconds: 10.59
     # @budget safety_factor: 8

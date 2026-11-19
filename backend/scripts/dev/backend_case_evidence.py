@@ -89,6 +89,9 @@ SNAPSHOT_PATHS: tuple[Path, ...] = (
     _ASSURANCE / "8AR-mutation-case-map.snapshot.json",
     _ASSURANCE / "8AS-mutation-case-map.snapshot.json",
     _ASSURANCE / "8AT-mutation-case-map.snapshot.json",
+    # ⭐ 批次 B0（2026-11-19）: 巡检可观测 / 跨任务幂等 / 投机交付占位
+    #   三组新守卫的专属变异实测打红集合（15 条变异, 子集口径 --only=super_agent）。
+    _ASSURANCE / "B0-mutation-case-map.snapshot.json",
 )
 
 #: 快照制品的 schema 版本（结构变了才 +1）

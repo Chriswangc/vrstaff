@@ -374,6 +374,42 @@ def get_task(task_id: str) -> dict | None:
     return _row_to_dict(_TASK_COLS, row)
 
 
+def lineage_root_task_id(task_id: str) -> str | None:
+    """沿 parent_task_id 链向上找**血缘根任务 id**；没有血缘时返回 None。
+
+    ⭐ 为什么需要它（AI 应用工程师 表②-9 / 增量规约 V2-5）:
+      幂等键原本含 task_id ⇒ 看门狗判杀后新建的**重试子任务**是新 task_id
+      ⇒ 父任务已经执行过的 WRITE/EXTERNAL 动作会被**再执行一次**
+      ⇒ "判杀+重试"造出重复工单。
+      ⇒ 让重试血缘共享同一个幂等命名空间, 子任务就不再重复动手脚。
+
+    ⚠️ 返回 None 的三种情形都表示"**没有可用的血缘**", 一律**不换命名空间**
+      （保守方向: 宁可重复也不要漏掉该做的动作）:
+        ① 任务自己没有父任务（普通任务）
+        ② 链上某一环的任务行不存在（谱系断了, 认不出根）
+        ③ 谱系成环（不该有, 但环会让循环永不终止 ⇒ seen 集合兜底）
+
+    ⚠️ 这里**只读不写** —— 谱系是既有事实（父任务建子任务时写下的）, 本函数
+      只是把它读出来; 不新增列、不改 schema。
+    """
+    if not task_id:
+        return None
+    seen: set[str] = set()
+    current = task_id
+    has_parent = False
+    while current and current not in seen:
+        seen.add(current)
+        task = get_task(current)
+        if task is None:
+            return None  # 谱系断了 ⇒ 认不出根
+        parent = task.get("parent_task_id")
+        if not parent:
+            return current if has_parent else None
+        has_parent = True
+        current = parent
+    return None  # 谱系成环 ⇒ 不认血缘
+
+
 def list_tasks(
     *,
     status: str | None = None,

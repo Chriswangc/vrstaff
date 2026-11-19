@@ -1,0 +1,142 @@
+{
+  "_note": "批次 B0（巡检可观测 / 跨任务幂等 / 投机交付占位）新增的 15 条专属变异的实测打红集合",
+  "_snapshot_of_commit": "be/b0-superagent-v2 (worktree .wtb0, 基线 8cea716)",
+  "_measured_at": "2026-11-19",
+  "_scope": "--only=super_agent（子集口径：只跑本批 15 条，不含全量 1127 条）",
+  "_schema": 1,
+  "_case_name_forms": {
+    "pytest": "backend/tests/x.py::TestC::test_a[param] —— 过滤形态 = **整条 nodeid**",
+    "vitest": "tests/x.test.tsx > suite > case —— 过滤形态 = **去掉第一段**后, 把 suite 路径与用例名用**空格**连接, 再**转义 + ^...$ 锚定**"
+  },
+  "entries_total": 15,
+  "cases_total": 18,
+  "distinct_cases": 15,
+  "_measured_entries": 15,
+  "_red_entries": 15,
+  "_not_ran": [],
+  "mapping": {
+    "[B0-1] super_agent 巡检心跳: 开关全关也落心跳(零写入纪律失效)": {
+      "tests": [
+        "tests/tasks/test_superagent_patrol_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_superagent_patrol_observability_guard.py::test_all_switches_off_means_no_patrol_heartbeat_written"
+      ]
+    },
+    "[B0-1] super_agent 巡检快照: 上次巡检时间恒为 None": {
+      "tests": [
+        "tests/tasks/test_superagent_patrol_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_superagent_patrol_observability_guard.py::test_patrol_round_with_switch_on_records_last_patrol_at"
+      ]
+    },
+    "[B0-1] super_agent 巡检产出: 一律报没产出": {
+      "tests": [
+        "tests/tasks/test_superagent_patrol_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_superagent_patrol_observability_guard.py::test_patrol_round_reports_produced_truthfully"
+      ]
+    },
+    "[B0-1] super_agent 巡检是否在跑: 只看协程不看调度器开关": {
+      "tests": [
+        "tests/tasks/test_superagent_patrol_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_superagent_patrol_observability_guard.py::test_patrol_running_requires_both_scheduler_and_loop_alive"
+      ]
+    },
+    "[B0-1] super_agent 巡检前置: 前置未满足也不报阻塞原因": {
+      "tests": [
+        "tests/tasks/test_superagent_patrol_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_superagent_patrol_observability_guard.py::test_patrol_snapshot_reports_blocker_when_switch_on_but_not_running"
+      ]
+    },
+    "[B0-2] super_agent 跨任务幂等: 开关关闭也换幂等命名空间": {
+      "tests": [
+        "tests/tasks/test_watchdog_retry_idempotency_guard.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_watchdog_retry_idempotency_guard.py::test_watchdog_switch_off_keeps_cross_task_execution_unchanged"
+      ]
+    },
+    "[B0-2] super_agent 跨任务幂等: 不认血缘(重试子任务重复执行)": {
+      "tests": [
+        "tests/tasks/test_watchdog_retry_idempotency_guard.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_watchdog_retry_idempotency_guard.py::test_watchdog_retry_child_does_not_reexecute_parent_write_action",
+        "backend/tests/tasks/test_watchdog_retry_idempotency_guard.py::test_whole_retry_chain_shares_one_idempotency_namespace"
+      ]
+    },
+    "[B0-2] super_agent 跨任务幂等: READ 也跨血缘去重": {
+      "tests": [
+        "tests/tasks/test_watchdog_retry_idempotency_guard.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_watchdog_retry_idempotency_guard.py::test_read_actions_are_not_deduplicated_across_lineage"
+      ]
+    },
+    "[B0-2] super_agent 跨任务幂等: 血缘只认直接父任务": {
+      "tests": [
+        "tests/tasks/test_watchdog_retry_idempotency_guard.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_watchdog_retry_idempotency_guard.py::test_whole_retry_chain_shares_one_idempotency_namespace"
+      ]
+    },
+    "[B0-2] super_agent 跨任务幂等: 无血缘任务的命名空间被改掉": {
+      "tests": [
+        "tests/tasks/test_watchdog_retry_idempotency_guard.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_watchdog_retry_idempotency_guard.py::test_watchdog_retry_child_does_not_reexecute_parent_write_action",
+        "backend/tests/tasks/test_watchdog_retry_idempotency_guard.py::test_whole_retry_chain_shares_one_idempotency_namespace",
+        "backend/tests/tasks/test_watchdog_retry_idempotency_guard.py::test_same_task_idempotency_is_unchanged_when_lineage_scope_is_on"
+      ]
+    },
+    "[B0-3] super_agent 投机观测: 未知命中率说成 0%": {
+      "tests": [
+        "tests/tasks/test_speculative_delivery_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_speculative_delivery_observability_guard.py::test_speculative_hit_rate_is_unknown_before_any_judgement"
+      ]
+    },
+    "[B0-3] super_agent 投机观测: 判据未命中不计数": {
+      "tests": [
+        "tests/tasks/test_speculative_delivery_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_speculative_delivery_observability_guard.py::test_speculative_judge_hit_and_miss_are_counted"
+      ]
+    },
+    "[B0-3] super_agent 投机观测: 建了多少恒 0": {
+      "tests": [
+        "tests/tasks/test_speculative_delivery_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_speculative_delivery_observability_guard.py::test_speculative_created_count_comes_from_task_table"
+      ]
+    },
+    "[B0-3] super_agent 投机观测: 交付占位把未知说成 0": {
+      "tests": [
+        "tests/tasks/test_speculative_delivery_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_speculative_delivery_observability_guard.py::test_speculative_delivery_placeholder_says_unknown_not_zero"
+      ]
+    },
+    "[B0-3] super_agent 投机观测: 开关关闭也往下走(判据被调用)": {
+      "tests": [
+        "tests/tasks/test_speculative_delivery_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_speculative_delivery_observability_guard.py::test_speculative_switch_off_means_zero_judgement_and_zero_task"
+      ]
+    }
+  }
+}

@@ -394,19 +394,26 @@ async def lifespan(app: FastAPI):
 async def _task_scheduler_loop() -> None:
     """常驻巡检循环。单轮失败只记日志不退出 —— 调度器死了比一轮巡检
     失败严重得多, 而 asyncio 任务静默退出正是那种"看起来一切正常"的故障。"""
+    from app.tasks import patrol
     from app.tasks.runner import run_due_tasks
 
+    # ⭐ B0-1: 标记"巡检协程活着" —— 观测端点的「巡检是否在跑」读它。
+    #   协程退出/被取消时必须**清掉**, 否则面板会一直说"在跑"（谎报）。
+    patrol.mark_loop_alive()
     interval = max(5, settings.TASK_SCHEDULER_INTERVAL_SECONDS)
-    while True:
-        try:
-            await asyncio.sleep(interval)
-            result = await run_due_tasks()
-            if result["executed"] or result["enqueued"] or result["expired_approvals"]:
-                print(f"[VRstaff][调度器] {result}")
-        except asyncio.CancelledError:
-            raise
-        except Exception as e:  # noqa: BLE001 - 单轮崩溃不退循环
-            print(f"[VRstaff][调度器] 巡检一轮失败 (下轮重试): {type(e).__name__}: {e}")
+    try:
+        while True:
+            try:
+                await asyncio.sleep(interval)
+                result = await run_due_tasks()
+                if result["executed"] or result["enqueued"] or result["expired_approvals"]:
+                    print(f"[VRstaff][调度器] {result}")
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:  # noqa: BLE001 - 单轮崩溃不退循环
+                print(f"[VRstaff][调度器] 巡检一轮失败 (下轮重试): {type(e).__name__}: {e}")
+    finally:
+        patrol.mark_loop_stopped()
 
 
 async def _trace_retention_loop() -> None:

@@ -457,7 +457,7 @@ async def run_due_tasks(*, limit: int = MAX_DRAIN_PER_ROUND) -> dict:
             logger.exception("[runner] 巡检执行任务 %s 崩溃", tid)
             task_queue.release(tid, outcome="crashed")
             executed.append({"task_id": tid, "error": str(exc)})
-    return {
+    result = {
         "enqueued": enqueued,
         "executed": executed,
         "expired_approvals": len(expired),
@@ -465,6 +465,53 @@ async def run_due_tasks(*, limit: int = MAX_DRAIN_PER_ROUND) -> dict:
         "watchdog": watchdog_result,
         "trigger_screen": trigger_screen,
     }
+    # ⭐ B0-1: 巡检心跳（观测端点的「上次巡检时间 / 有无产出」）。
+    #   心跳只记**这一轮有没有产出**, 不改巡检轮的任何行为;
+    #   开关全关时 patrol.record_round 自己不落盘（与现状逐字一致）。
+    _record_patrol_round(result)
+    return result
+
+
+def _record_patrol_round(result: dict) -> None:
+    """把这一轮的产出情况落成心跳（失败不炸巡检轮）。"""
+    from app.tasks import patrol
+
+    watchdog = result.get("watchdog") or {}
+    trigger = result.get("trigger_screen") or {}
+    produced = _produced_count(result) > 0
+    try:
+        patrol.record_round(
+            produced=produced,
+            detail={
+                "executed": len(result.get("executed") or []),
+                "enqueued": int(result.get("enqueued") or 0),
+                "expired_approvals": int(result.get("expired_approvals") or 0),
+                "watchdog_checked": int(watchdog.get("checked") or 0),
+                "trigger_accepted": int(trigger.get("accepted") or 0),
+            },
+        )
+    except Exception as exc:  # noqa: BLE001 - 观测失败不许把巡检轮带崩
+        logger.warning("[runner] 巡检心跳落盘失败(不影响本轮): %s: %s", type(exc).__name__, exc)
+
+
+def _produced_count(result: dict) -> int:
+    """这一轮的**产出计数**（入队 + 执行 + 清扫 + 判罚 + 采纳）。
+
+    ⭐ 为什么是计数而不是布尔: 计数能被面板直接显示（"这一轮干了几件事"）,
+      也让"有没有产出"只有一个推导口径（`> 0`）—— 两处各判一次迟早漂。
+    """
+    watchdog = result.get("watchdog") or {}
+    trigger = result.get("trigger_screen") or {}
+    return (
+        len(result.get("executed") or [])
+        + int(result.get("enqueued") or 0)
+        + int(result.get("expired_approvals") or 0)
+        + int(result.get("stuck_executing_actions") or 0)
+        + len(watchdog.get("retried") or [])
+        + len(watchdog.get("dead_lettered") or [])
+        + len(watchdog.get("expired_speculative") or [])
+        + int(trigger.get("accepted") or 0)
+    )
 
 
 if __name__ == "__main__":  # pragma: no cover - 手工自检

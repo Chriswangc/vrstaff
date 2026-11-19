@@ -90,6 +90,41 @@ def idempotency_key_for(*, task_id: str, step_index: int, tool_name: str, args: 
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
+def _idempotency_scope_task_id(task_id: str, level: RiskLevel) -> str:
+    """这次动作用**哪个任务 id**参与幂等键的计算。
+
+    ⭐⭐ B0-2（AI 应用工程师 表②-9 / 增量规约 V2-5「幂等键必须跨重试血缘稳定」）:
+      看门狗判杀一个卡死任务后会**新建重试子任务**（新 task_id, parent_task_id
+      指回父任务）⇒ 父任务**已经执行过**的 WRITE/EXTERNAL 动作会被子任务
+      **再执行一次** ⇒ 判杀+重试 = 重复工单/重复提交。
+      ⇒ 修法: 让**整条重试血缘共享同一个幂等命名空间**（取血缘根任务 id）
+        ⇒ 子任务的同名同参动作命中父任务那一行 ⇒ 重放 ⇒ 不重复动手脚。
+
+    ⚠️ **三条保守边界**（每条都指向"宁可重复也不漏做"）:
+      ① READ 动作**不换命名空间**: 读没有副作用, 重读无害;
+        换命名空间会让子任务连"读一次"都省掉 ⇒ 反而可能拿不到新数据。
+      ② 开关 `super_agent.watchdog` 关闭 ⇒ **不换**（本批纪律:
+        开关关闭时行为与未上线逐字一致）。
+      ③ 任务没有血缘 / 谱系断了 / 成环 ⇒ **不换**（见
+        `repo.lineage_root_task_id` 的三种 None 情形）。
+
+    ⚠️ 为什么只换**命名空间**而不另开一套"跨任务查重":
+      键变了 ⇒ 子任务的命中走的是**既有那条**重放路径（读存储结果、
+        不重跑、留一行审计）⇒ 不引入新状态、不改 schema、不加第二套查重口径。
+    """
+    if level == "READ" or not task_id:
+        return task_id
+    from app import settings_store
+
+    try:
+        if not settings_store.is_switch_enabled("super_agent.watchdog"):
+            return task_id
+    except Exception:  # noqa: BLE001 - 读不到开关 ⇒ 按"关闭"处理(不换命名空间)
+        return task_id
+    root = repo.lineage_root_task_id(task_id)
+    return root or task_id
+
+
 @dataclass(frozen=True)
 class ActionRequest:
     """一次动作调用的输入。"""
@@ -301,8 +336,9 @@ class ActionBus:
     def invoke(self, req: ActionRequest) -> ActionOutcome:
         """执行一次动作。永不抛异常: 失败以 outcome.status 表达。"""
         level = normalize_risk(req.declared_risk)
+        scope_task_id = _idempotency_scope_task_id(req.task_id, level)
         key = idempotency_key_for(
-            task_id=req.task_id,
+            task_id=scope_task_id,
             step_index=req.step_index,
             tool_name=req.tool_name,
             args=req.args,

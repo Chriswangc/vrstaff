@@ -27,6 +27,10 @@
        TTL 窗口内的短暂不一致在单进程 SQLite 上可接受（spec §9 已知限制）。
 
 运行方式: 无独立入口; 由 app/api/settings.py 与各机制挂钩点调用。
+
+⭐⭐ 内部键(internal.*): 机制自用的运行时状态(巡检心跳 / 投机判据计数)
+  也住这张表 —— 见下方 INTERNAL_KEY_PREFIX 的说明。内部键**不是开关**:
+  用户 PUT /api/settings/{key} 只认白名单 ⇒ 碰不到它们。
 ================================================================
 """
 
@@ -141,6 +145,52 @@ def get_all_switches() -> dict[str, bool]:
         if key in result:
             result[key] = _parse_bool(raw)
     return result
+
+
+#: 内部键前缀 —— 机制自用的运行时状态(巡检心跳 / 投机判据计数)走这张表,
+#: 但**绝不**与用户可写的开关混为一谈。
+INTERNAL_KEY_PREFIX = "internal."
+
+
+def _is_internal_key(key: str) -> bool:
+    """内部键必须带前缀 —— 否则它可能与某个开关键同名, 两套语义抢一行。"""
+    return bool(key) and key.startswith(INTERNAL_KEY_PREFIX)
+
+
+def set_internal_value(key: str, value: str) -> bool:
+    """写内部键。键没有 internal. 前缀 ⇒ False（调用方据此判定「写错了」）。
+
+    ⚠️ **故意不走开关白名单**: 白名单管的是「用户能写什么」, 内部键由代码
+    自己写。少了这道前缀校验, 一个手滑的键名就会覆盖某个开关的值。
+    """
+    if not _is_internal_key(key):
+        return False
+    ensure_schema()
+    conn = _conn()
+    try:
+        conn.execute(
+            "INSERT INTO app_settings(key, value, updated_at) VALUES(?, ?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value, "
+            "updated_at = excluded.updated_at",
+            (key, value, _now()),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return True
+
+
+def get_internal_value(key: str) -> str:
+    """读内部键。取不到 ⇒ 空串（不是 None —— 调用方只判「有没有」）。"""
+    if not _is_internal_key(key):
+        return ""
+    ensure_schema()
+    conn = _conn()
+    try:
+        row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (key,)).fetchone()
+    finally:
+        conn.close()
+    return str(row[0]) if row else ""
 
 
 def reset_for_tests() -> None:
