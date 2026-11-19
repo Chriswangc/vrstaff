@@ -26,15 +26,54 @@ export interface WatchdogEvent {
   source: string | null
 }
 
-/** Trigger 过滤漏斗（口径由后端 trigger_inbox.funnel_counts 决定, 前端不许自己算） */
+/**
+ * ⭐⭐ Trigger 过滤漏斗（口径由后端 trigger_inbox.funnel_counts 决定, 前端不许自己算）。
+ *
+ * ⚠️⚠️ 2026-11-19 批次 B3: **两个既有桶的取值口径被修正**（键名与类型不变, 值变了）:
+ *
+ *   ① `llm_accepted` = **二筛采纳**的行数 = 建成任务 + 建任务失败
+ *      （改前 = status=ACCEPTED 的行数 ⇒ 值只增不减）
+ *   ② `task_created` = **真建出任务**的行数（ACCEPTED 且带 task_id）
+ *      （改前与 `llm_accepted` 是同一个 COUNT）
+ *      ⇒ 两者**不再是同一个数** ⇒ 「二筛采纳 → 建成任务」现在是一段**真漏斗**,
+ *        差值 = `task_create_failed`。
+ *   ③ `prefilter_rejected` = 只算**从没进过二筛**的行
+ *      （改前用 `prefilter_result LIKE '%预筛%'` 判定, 而"预筛通过"也以"预筛"
+ *        开头 ⇒ 二筛拒绝的行被重复计进预筛拒绝 ⇒ 预筛通过率是假的）
+ *      ⇒ 现在可以放心显示「预筛通过率」。
+ *
+ * ⚠️ AI 应用工程师《数据形态规约》§1.3 对这两个桶的措辞写于**旧口径**下, 已过时;
+ *   以本注释为准（后端 B3 批次口径, 2026-11-19）。
+ */
 export interface TriggerFunnel {
+  /** 全部收件行（分母: 拒收的也必须落箱, 否则这个数是假的） */
   received: number
+  /** 预筛放行 */
   prefilter_passed: number
+  /** 预筛阶段拒收的行（**从没进过二筛** ⇒ 不是二筛拒绝的行） */
   prefilter_rejected: number
+  /** 二筛采纳的行数 = `task_created` + `task_create_failed` */
   llm_accepted: number
+  /** 待二筛 */
   llm_pending: number
+  /** 二筛判不采纳 */
   llm_rejected: number
+  /** 真建出任务的行数（ACCEPTED 且带 task_id） */
   task_created: number
+  /**
+   * ⭐ B3 新增桶: 二筛采纳但建任务失败（status=FAILED_CREATE）。0 = 没发生过。
+   *
+   * ⚠️ 标成**可选**: B3 未合并的后端不返回这个键 ⇒ 缺失即**未知**,
+   *   前端必须显示「取不到」而不是 0（"没发生过"是另一件事）。
+   */
+  task_create_failed?: number
+  /**
+   * ⭐ B3 新增桶: 预筛放行后被跳过、但不是二筛拒绝的行（当前成因: dedup 冲突）。
+   *
+   * ⚠️ 同上: 缺失即**未知**, 不写 0。
+   */
+  skipped_other?: number
+  /** status=SKIPPED 合计（预筛拒 + 二筛拒 + 其它跳过） */
   skipped: number
 }
 
@@ -108,6 +147,39 @@ export interface PatrolStatus {
   degraded: boolean
 }
 
+/**
+ * ⭐⭐ 投机只读预跑的**可用性事实**（2026-11-19 批次 B3 新增, 整段可选消费）。
+ *
+ * ⚠️ 为什么必须有它: 投机闸门只放行 risk=READ 的动作, 而 risk 是 **server 级**
+ *   的 ⇒ 员工名下没有一个 READ 档 server 时, 投机任务拿到的**每个**工具都会被
+ *   DENY ⇒ "投机在跑"其实是个空壳。
+ *   ⇒ 面板必须能说清「它在跑, 但跑不出东西」, 不能显示成「投机一切正常」。
+ *
+ * ⚠️ 三态纪律（这一段全是「不知道就别装知道」的地雷）:
+ *   · `usable = false` = 确定**不可用**（该员工名下没有 READ 档 server）
+ *   · `usable = null`  = **未知**（读不到扩展源表）, **不是** false
+ *   · `allowed_tools = []` = 确定没有可用只读工具; `null` = 未知（未做工具发现）
+ */
+export interface SpeculativeReadPolicy {
+  /** 投机判据可能落到哪些员工（判据覆盖的意图 → 受理员工的并集） */
+  employee_ids: string[]
+  /** 这些员工**全部**有 READ 档工具才为 true；`null` = 未知（读不到），不是 false */
+  usable: boolean | null
+  /** 可用只读工具名；`[]` = 确定没有；`null` = 未知 */
+  allowed_tools: string[] | null
+  /** 不可用时的人话原因（后端原文, 前端直接展示, 不另写一句） */
+  blocked_reason: string | null
+  /** 每个员工名下 server 的风险档分布（事实表） */
+  risk_counts: Record<
+    string,
+    { READ: number; WRITE: number; EXTERNAL: number; DESTRUCTIVE: number }
+  >
+  /** 每个员工名下 server 的 id + 风险档 */
+  servers: { employee_id: string; id: string; risk: string }[]
+  /** 该源读不出来 */
+  degraded: boolean
+}
+
 export interface AutonomySnapshot {
   watchdog: { events: WatchdogEvent[]; degraded: boolean }
   trigger: { funnel: TriggerFunnel; degraded: boolean }
@@ -115,6 +187,13 @@ export interface AutonomySnapshot {
     tasks: SpeculativeTask[]
     counters: SpeculativeCounters
     delivery: SpeculativeDelivery
+    /**
+     * ⭐ B3 新增（整段可选）: 投机只读预跑可用性。
+     *
+     * ⚠️ 标成**可选**: B3 未合并的后端不返回这一段 ⇒ 缺失即**未知**
+     *   （面板显示「取不到」, 不是「不可用」, 更不是「正常」）。
+     */
+    read_policy?: SpeculativeReadPolicy
     degraded: boolean
   }
   switches: { values?: Record<string, boolean>; degraded: boolean }

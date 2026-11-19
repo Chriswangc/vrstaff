@@ -252,7 +252,9 @@
 {
   position: absolute;
   inset: -3px;
-  border-radius: 28%;
+  /* ⭐ 2026-11-19 批次 UX-v4 (PRD F-07-c): 此前是字面量 `28%` ⇒ 改主题刻度时
+     它不会跟着变。28% ≈ 40px 头像的 12px ⇒ 正是 --radius-lg 的值。 */
+  border-radius: var(--radius-lg);
   border: 1.5px solid var(--success);
 }
 
