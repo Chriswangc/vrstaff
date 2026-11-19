@@ -600,7 +600,7 @@ OK: speculative 纯函数判据 全部通过
 | 7 | **端到端"投机任务跑到 DONE"未验证** | 中 | 需要真 LLM key + `TASK_SCHEDULER_ENABLED=true` 起真后端 + 一条真对话。本批只验到「任务被巡检取走」（用执行器替身）+「工具必然全 DENY」（静态判定 + tools/list 实测）。**没有**跑过真实 LLM 执行 |
 | 8 | **`python -m app.tasks.patrol` 读的是 `settings.SQLITE_PATH`** | 低 | 与后端进程同一个库；若运维在别的目录/容器里跑，要保证 `.env` 的数据根一致（`VRSTAFF_DATA_DIR`） |
 | 9 | **未压测** | 低 | 见 §6.4（未压测 + 预估依据）。真要压，量的是 `funnel_counts()` 在 10⁴ 行 `trigger_inbox` 下的耗时；本机该表尚未建，**没有真实行数样本** |
-| 10 | **前端契约同步那一轮被额度上限打断** | 中 | 消息已送达前端工程师，但对方那轮在 37 次工具调用后被 provider rate-limit 终止 ⇒ **前端是否已落地未验证**（前端模块由前端续做，本批不动前端文件） |
+| 10 | **前端契约同步已落地**（但未做真实联调） | 低 | 前端已按新口径实现（分支 `feature/fe-ux-v4-b3-2026-11-20` @ `7c4b9cc`）：新桶定为**可选键**（B3 未合并时缺失=未知，显示「—」不是 0）、`llm_accepted → task_created` 画真漏斗、补「预筛通过率」（前端派生并标注来源）、新增「只读预跑可用性」块、夹具改成 `llm_accepted:3 / task_created:2 / task_create_failed:1`，并加了前后端漏斗桶**同源守卫**（`frontend/tests/autonomyContractParity.test.ts`）。⚠️ **前端没起真后端**，预览是 fetch 打桩 ⇒ 合并后需按 §5 用真接口再核一次口径 |
 | 11 | **段 1（后端全量 pytest）未拿到结果** | 中 | 上一轮后台任务被额度上限打断 ⇒ **未验证**；命令见 §6.1，**待技术总监统一跑**。其余三段（evaluation / learn_l1+l2 / learn_l3+l4+l5）上一轮实跑通过 |
 
 ---
@@ -617,3 +617,15 @@ OK: speculative 纯函数判据 全部通过
 | `backend/tests/tasks/test_speculative_read_policy_guard.py` | 只读预跑事实表守卫 6 条 |
 | `backend/tests/tasks/test_patrol_speculative_chain_guard.py` | 巡检链条守卫 4 条 |
 | `deliverables/be-vrstaff-b3-funnel-2026-11-19.md` | 本文件 |
+
+---
+
+## 11. 后续状态与待裁定（2026-11-20 00:40 补）
+
+| 事项 | 状态 | 谁来定 |
+|---|---|---|
+| **前端契约同步** | ✅ 已落地：`feature/fe-ux-v4-b3-2026-11-20` @ `7c4b9cc`（后端零改动，已核 `git show --stat 7c4b9cc -- backend` 为空）。后端这边复核了它的**同源守卫**：在**本分支**的 `trigger_inbox.py` 上按它的解析口径（花括号配对 + 正则）抽到的正是 10 个桶（`received / prefilter_passed / prefilter_rejected / llm_accepted / llm_pending / llm_rejected / task_created / task_create_failed / skipped_other / skipped`），与前端声明**完全一致** ⇒ 合并后仍绿，且**后端将来加桶而前端没跟上会红** | 已定 |
+| **AI 规约 §1.3 已过时** | 已请 **AI 应用工程师**按新口径更新他们那份文档（§1.3 字段表、两条口径警告、§3.2 示例 JSON、§3.3 文案表、§4.3 ④、§5.1、§2 差距表）⇒ **本批不越界改别人的文件** | AI 应用工程师（已发） |
+| **合并顺序** | 建议：**UX-v4 主批 → B3 后端 → FE 契约支**。⚠️ 注意 FE 契约支是从 WIP 存档 `8d39c9e` 起的，其 worktree 里的 `backend/` **还没有 B3** ⇒ 那条同源守卫现在读到的是旧后端文件（绿，但**没真正校验到新桶**）⇒ 合并 B3 后要让 FE 支 rebase/merge 一次，把 frontend worktree 的 `backend/` 带上来，否则该守卫等于空转 | 技术总监 |
+| **`frontend/preview/` 是否留在仓里** | 前端自己的模块，后端不越界。若不打算长期维护，删整个目录即可（不进应用构建，不影响生产路径） | 前端工程师 / 技术总监 |
+| **段 1 后端全量 pytest** | **未验证**（命令见 §6.1） | 待技术总监统一跑 |
