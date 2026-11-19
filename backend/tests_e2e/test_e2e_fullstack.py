@@ -480,6 +480,44 @@ def test_confidential_doc_not_retrievable_by_viewer(admin_client, make_user, e2e
 # T6 —— BM25 关键词路（本轮修过的路径）
 # ============================================================
 
+def _pick_index_term(idx) -> str:
+    """从索引**自身内容**里挑一个"确实存在"的检索词（语料无关）。
+
+    ⭐ 为什么要这个函数（评审裁定: 断言必须**语料无关**）:
+      原来这条用例硬编码关键词「报销」⇒ 红在**用例的假设**上, 不在产品上:
+        · e2e **不 seed FAQ 语料**（真实种子语料是 `data/mock/faqs.json` 116 条）
+        · 索引里只有各用例上传的**探针文档** ⇒ 「报销」df=0 ⇒ 命中必为空
+      ⇒ 改成"从索引自己的内容里取词"⇒ 索引里是 FAQ 还是探针文档, 都成立。
+
+    ⚠️ 必须用**产品自己的分词器**（唯一真相源）: 另写一套 ⇒ 取出来的词可能
+      压根不在索引词表里 ⇒ 检索必然空 ⇒ **假红**。
+
+    ⚠️ 优先挑「**自切词**」的候选（纯字母/数字串）:
+      中文词被**单独**送进 jieba 时可能被重新切分（"处置记录" → "处置"+"记录"）
+      ⇒ 查询词的切片与语料里的词**不再一致** ⇒ 切片的 df 可能接近 N
+      ⇒ IDF ≤ 0 ⇒ **明明在语料里也检不出**（BM25 的性质, 不是缺陷）。
+      纯字母/数字串在 jieba 里不会被拆开 ⇒ 查询词与语料词逐字一致 ⇒ df 不漂。
+
+    ⚠️ 其次挑 **df 最小**的词: 罕见词 ⇒ IDF 最大 ⇒ 分数最正。
+    """
+    from app.retrieval.bm25 import _tokenize
+
+    df: dict[str, int] = {}
+    for text in getattr(idx, "texts", []) or []:
+        for tok in set(_tokenize(text or "")):
+            df[tok] = df.get(tok, 0) + 1
+    if not df:
+        return ""
+    latin = [
+        (tok, count)
+        for tok, count in df.items()
+        if tok.isascii() and tok.isalnum() and len(tok) >= 4
+    ]
+    pool = latin or list(df.items())
+    # 罕见优先（df 最小）; 同 df 时按词序取一个 ⇒ 结果确定（可复现）
+    return sorted(pool, key=lambda kv: (kv[1], kv[0]))[0][0]
+
+
 def test_bm25_keyword_path_is_reachable_after_ingest(admin_client, e2e_server):
     """⭐ BM25 关键词路必须能命中, 且**索引非空**。
 
@@ -493,7 +531,23 @@ def test_bm25_keyword_path_is_reachable_after_ingest(admin_client, e2e_server):
         不报错(由 test_ingest_bm25_rebuild_guard 守住)
 
     所以这里守"正常路径下它是通的" —— 前两条守"异常路径下它不该被破坏"。
+
+    ⭐⭐ B0-4（评审裁定: 断言必须**语料无关**, 且**不许**把它从 `-k` 里去掉）:
+      这条用例原来有两个**互相矛盾**的毛病:
+        ① 硬编码关键词「报销」—— e2e 不 seed FAQ 语料, 索引里只有探针文档
+           ⇒ 「报销」df=0 ⇒ 命中必为空 ⇒ 红的是**用例的假设**;
+        ② 它**依赖别的用例先跑过**（摄取在 T2 里）⇒ 单独跑（快子集）时
+           索引文件压根不存在 ⇒ `FileNotFoundError: .../bm25_index.pkl`。
+      ⇒ 修法三件套:
+        ① 本用例**自带**一次摄取 ⇒ 自包含, 单独跑也成立;
+        ② 检索词**从索引自身内容里取**（语料无关）;
+        ③ 额外断言**自己那份探针**的罕见串能被召回 ⇒ 证明
+           "摄取 → 重建索引 → 能检索"这条路真的走了。
+      ⚠️ 探针文档必须**够长**（≥3 块）: BM25 在**单文档语料**里任何词都
+        检不出（IDF≈0 ⇒ 分数被过滤）⇒ 那是 BM25 的性质, 不是产品缺陷。
     """
+    import uuid as _uuid
+
     from app.retrieval.bm25 import BM25Index
 
     # ⭐⭐ 读**被测进程写的那份**索引, 不是测试进程自己 settings 里的路径。
@@ -506,26 +560,58 @@ def test_bm25_keyword_path_is_reachable_after_ingest(admin_client, e2e_server):
     #   权威路径由 e2e_server fixture 产出, 与子进程 env **同源**, 所以不会错位。
     index_path = e2e_server.bm25_index_path
 
-    # 索引必须存在且非空: 空索引表现为"正常未命中", 极易被误读成"没数据"
+    # ---------- ① 自带一次摄取（自包含 ⇒ 快子集也能单独跑） ----------
+    run_id = _uuid.uuid4().hex[:8]
+    # ⚠️ 文档要**够长**（CHUNK_SIZE=500 字 ⇒ 这段能切出 ≥4 块）:
+    #   BM25 在**单文档语料**里任何词都检不出（IDF≈0 ⇒ 分数被过滤）⇒
+    #   那是 BM25 的性质, 不是产品缺陷 ⇒ 语料必须有多块。
+    filler = "\n".join(
+        f"第 {i} 条处置记录: 值班人轮换, 现场核对, 逐项签字确认。" for i in range(1, 61)
+    )
+    content = (
+        f"# 关键词探针 {run_id}\n\n"
+        f"故障代号 ZQ{run_id}-4417, 值班电话分机 {run_id}。\n\n"
+        f"{filler}\n"
+    )
+    resp = admin_client.post(
+        "/api/documents/upload",
+        files={"file": (f"bm25-{run_id}.md", content.encode("utf-8"), "text/markdown")},
+    )
+    assert resp.status_code == 200, resp.text
+    doc_id = resp.json()["doc_id"]
+
+    item = _wait_for_ingest(admin_client, doc_id)
+    assert item.get("status") != "error", f"摄取失败: {item.get('error_msg') or item}"
+
+    # ---------- ② 索引必须存在且非空（保留原断言） ----------
+    # 空索引表现为"正常未命中", 极易被误读成"没数据"
     idx = BM25Index.load(index_path)
     assert idx.ids, (
         f"BM25 索引为空({index_path}) —— 关键词路已完全失效, "
         f"错误码/工单号这类查询将永远无结果。请运行 ./start.sh seed 重建。"
     )
 
+    # ---------- ③ 语料无关的检索词（从索引自身内容里取） ----------
     # ⚠️ 必须用**磁盘上的真实索引**验证, 不能自己 build 一个单文档索引。
     #   实测踩过: `BM25Index().build([{一条}])` 后搜同一个罕见词恒 0 命中 ——
     #   单文档时 IDF 让所有词权重相同、无法区分, 这是 rank_bm25 的固有行为,
     #   **不是缺陷**。我据此一度判"关键词路坏了", 差点去改正常工作的代码。
-    #   换回真实索引(116 条)立刻命中。
-    #
-    # 这里因此只断言"索引非空 + 真实关键词能命中":
-    hits = idx.search("报销", top_k=5)
+    needle = _pick_index_term(idx)
+    assert needle, f"索引({len(idx.ids)} 条)里挑不出任何词 —— 索引内容异常"
+    hits = idx.search(needle, top_k=5)
     assert hits, (
-        f"真实索引({len(idx.ids)} 条)用常见关键词'报销'检索不到 —— "
+        f"真实索引({len(idx.ids)} 条)用索引自身内容里的词 {needle!r} 检索不到 —— "
         f"关键词路坏了(不是索引空, 是检索本身失效)"
     )
     assert all("text" in h for h in hits), "BM25 结果形状变了"
+
+    # ---------- ④ 自己那份探针的罕见串必须能被召回 ----------
+    # 这一条证明"摄取 → 重建索引"这条路真的走了（③④只证明检索本身是通的）。
+    probe = f"ZQ{run_id}-4417"
+    assert idx.search(probe, top_k=5), (
+        f"刚摄取的探针关键词 {probe} 在重建后的索引里检索不到 —— "
+        f"重建可能没跑, 或写了但读回的不是同一份"
+    )
 
 
 # ============================================================

@@ -127,8 +127,14 @@ services:
     volumes:
       - ${VRSTAFF_DATA_DIR:-D:/vrstaff-data}/milvus:/var/lib/milvus       # Milvus 数据(rdb_data/data)—— 批量写,对 fsync 延迟不敏感
       - milvus-etcd:/var/lib/milvus-etcd            # 内嵌 etcd 元数据 + WAL —— 必须 VM 原生存储
-      - ${VRSTAFF_DATA_DIR:-D:/vrstaff-data}/milvus/embedEtcd.yaml:/milvus/configs/embedEtcd.yaml:ro
-      - ${VRSTAFF_DATA_DIR:-D:/vrstaff-data}/milvus/user.yaml:/milvus/configs/user.yaml:ro
+      # ⚠️ 这两个是**文件**挂载 ⇒ 源路径必须**已经存在**。
+      #   源路径不存在时 Docker 会建一个同名**目录**顶替 ⇒ 容器里那两项变成目录
+      #   ⇒ Milvus 读不了配置 ⇒ 容器退出 ⇒ restart:unless-stopped 拉起 ⇒
+      #   **无限重启循环**（症状: 一直 "unhealthy", 日志里是配置读不了）。
+      #   ⇒ 2026-11-19 批次 B0-4 把它们**收进仓库**(docker/milvus/) ⇒
+      #     干净机器（含 CI 的干净 runner）也能一次起起来。
+      - ./milvus/embedEtcd.yaml:/milvus/configs/embedEtcd.yaml:ro
+      - ./milvus/user.yaml:/milvus/configs/user.yaml:ro
     ports:
       - "19530:19530"     # Milvus gRPC API
       - "9091:9091"       # Milvus HTTP API / healthz

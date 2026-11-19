@@ -1,0 +1,15 @@
+# Milvus 内嵌 etcd 的客户端配置（standalone + ETCD_USE_EMBED=true）
+#
+# ⭐ 为什么这两个文件**住在仓库里**而不是数据根:
+#   compose 把它们挂成**文件**（不是目录）⇒ 源路径不存在时 Docker 会
+#   **建一个同名目录**顶替 ⇒ 容器里的 /milvus/configs/embedEtcd.yaml 变成
+#   目录 ⇒ Milvus 读配置失败 ⇒ 容器退出 ⇒ restart:unless-stopped 拉起 ⇒
+#   **无限重启循环**（症状: "Up N minutes (unhealthy)"，日志里是配置读不了）。
+#   ⇒ 把它们放进仓库 ⇒ 任何机器（含 CI 的干净 runner）都能一次起起来。
+#
+# 内容与 Milvus 官方 standalone_embed.sh 的 embedEtcd.yaml 一致。
+listen-client-urls: http://0.0.0.0:2379
+advertise-client-urls: http://0.0.0.0:2379
+quota-backend-bytes: 4294967296
+auto-compaction-mode: revision
+auto-compaction-retention: '1000'

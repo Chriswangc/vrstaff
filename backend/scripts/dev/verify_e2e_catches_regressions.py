@@ -2810,7 +2810,10 @@ def main() -> int:
             # ⚠️ 锚点必须唯一: T6/T7 两处 `index_path = e2e_server.bm25_index_path`
             #   缩进一模一样, 靠"先出现的那处"取胜就是**空操作**的温床 ——
             #   用前瞻把 T6 那处单独锁住(下一行是 T6 独有的注释)。
-            r"^    index_path = e2e_server\.bm25_index_path$(?=\n\n    # 索引必须存在且非空)",
+            # ⚠️ 2026-11-19 批次 B0-4: T6 改成「自带一次摄取 + 语料无关检索词」
+            #   ⇒ 紧跟在路径后面那行注释变了 ⇒ 锚点跟着换落点(**意图不变**:
+            #   仍然只锁 T6 这一处, 不许落到 T7 那处同形行上)。
+            r"^    index_path = e2e_server\.bm25_index_path$(?=\n\n    # ---------- ① 自带一次摄取)",
             "    index_path = settings.BM25_INDEX_PATH  # 变异: 读测试进程自己的路径",
             ["tests/test_e2e_path_isolation_guard.py"],
         ),
@@ -11996,6 +11999,122 @@ def main() -> int:
             r"^    if not wanted:\n        return \{\}$",
             "    if not wanted:\n        return {'': '未知用户'}  # 变异: 空输入也给占位符",
             ["tests/tasks/test_display_names.py"],
+        ),
+        # ============================================================
+        # 2026-11-19 批次 B0 (后端批: 巡检可观测 / 跨任务幂等 / 投机交付占位)
+        #   ⚠️ 名字里都带 "super_agent" ⇒ `python -m scripts.dev.
+        #   verify_e2e_catches_regressions --only=super_agent` 能单独选中本组。
+        # ============================================================
+        (
+            "[B0-1] super_agent 巡检心跳: 开关全关也落心跳(零写入纪律失效)",
+            BACKEND_ROOT / "app" / "tasks" / "patrol.py",
+            r"^(\s+)if not any_switch_enabled\(\):",
+            r"\1if False and not any_switch_enabled():  # 变异: 开关全关也落心跳",
+            ["tests/tasks/test_superagent_patrol_observability_guard.py"],
+        ),
+        (
+            "[B0-1] super_agent 巡检快照: 上次巡检时间恒为 None",
+            BACKEND_ROOT / "app" / "tasks" / "patrol.py",
+            r'^(\s+)"last_patrol_at": heartbeat\.get\("at"\) or None,$',
+            r'\1"last_patrol_at": None,  # 变异: 读不到上次巡检时间',
+            ["tests/tasks/test_superagent_patrol_observability_guard.py"],
+        ),
+        (
+            "[B0-1] super_agent 巡检产出: 一律报没产出",
+            BACKEND_ROOT / "app" / "tasks" / "runner.py",
+            r"^(\s+)produced = _produced_count\(result\) > 0$",
+            r"\1produced = False  # 变异: 一律报没产出",
+            ["tests/tasks/test_superagent_patrol_observability_guard.py"],
+        ),
+        (
+            "[B0-1] super_agent 巡检是否在跑: 只看协程不看调度器开关",
+            BACKEND_ROOT / "app" / "tasks" / "patrol.py",
+            r"^(\s+)running = scheduler_enabled and alive$",
+            r"\1running = alive  # 变异: 只看协程, 不看调度器开关",
+            ["tests/tasks/test_superagent_patrol_observability_guard.py"],
+        ),
+        (
+            "[B0-1] super_agent 巡检前置: 前置未满足也不报阻塞原因",
+            BACKEND_ROOT / "app" / "tasks" / "patrol.py",
+            r"^(\s+)if switches_on and not running:$",
+            r"\1if False and switches_on and not running:  # 变异: 前置未满足也不报",
+            ["tests/tasks/test_superagent_patrol_observability_guard.py"],
+        ),
+        (
+            "[B0-2] super_agent 跨任务幂等: 开关关闭也换幂等命名空间",
+            BACKEND_ROOT / "app" / "actions" / "bus.py",
+            r'^(\s+)if not settings_store\.is_switch_enabled\("super_agent\.watchdog"\):$',
+            r"\1if False and not settings_store.is_switch_enabled("
+            r'"super_agent.watchdog"):  # 变异: 开关关闭也换命名空间',
+            ["tests/tasks/test_watchdog_retry_idempotency_guard.py"],
+        ),
+        (
+            "[B0-2] super_agent 跨任务幂等: 不认血缘(重试子任务重复执行)",
+            BACKEND_ROOT / "app" / "actions" / "bus.py",
+            r"^(\s+)root = repo\.lineage_root_task_id\(task_id\)$",
+            r"\1root = None  # 变异: 不认血缘, 子任务重复执行",
+            ["tests/tasks/test_watchdog_retry_idempotency_guard.py"],
+        ),
+        (
+            "[B0-2] super_agent 跨任务幂等: READ 也跨血缘去重",
+            BACKEND_ROOT / "app" / "actions" / "bus.py",
+            r'^(\s+)if level == "READ" or not task_id:$',
+            r"\1if not task_id:  # 变异: READ 也跨血缘去重",
+            ["tests/tasks/test_watchdog_retry_idempotency_guard.py"],
+        ),
+        (
+            "[B0-2] super_agent 跨任务幂等: 血缘只认直接父任务",
+            BACKEND_ROOT / "app" / "tasks" / "repo.py",
+            r"^(\s+)current = parent$",
+            r"\1return parent  # 变异: 只认直接父任务, 不沿链上溯",
+            ["tests/tasks/test_watchdog_retry_idempotency_guard.py"],
+        ),
+        (
+            "[B0-2] super_agent 跨任务幂等: 无血缘任务的命名空间被改掉",
+            BACKEND_ROOT / "app" / "actions" / "bus.py",
+            r"^(\s+)return root or task_id$",
+            r'\1return root or ""  # 变异: 无血缘任务也换命名空间',
+            ["tests/tasks/test_watchdog_retry_idempotency_guard.py"],
+        ),
+        (
+            "[B0-3] super_agent 投机观测: 未知命中率说成 0%",
+            BACKEND_ROOT / "app" / "api" / "autonomy.py",
+            r'^(\s+)"judge_hit_rate": \(hit / judged\) if judged else None,$',
+            r'\1"judge_hit_rate": (hit / judged) if judged else 0.0,  # 变异: 未知说成 0%',
+            ["tests/tasks/test_speculative_delivery_observability_guard.py"],
+        ),
+        (
+            "[B0-3] super_agent 投机观测: 判据未命中不计数",
+            BACKEND_ROOT / "app" / "agents" / "speculative.py",
+            r'^(\s+)_bump_counter\("judge_miss"\)$',
+            r"\1pass  # 变异: 不记未命中",
+            ["tests/tasks/test_speculative_delivery_observability_guard.py"],
+        ),
+        (
+            "[B0-3] super_agent 投机观测: 建了多少恒 0",
+            BACKEND_ROOT / "app" / "api" / "autonomy.py",
+            r'^(\s+)"created_total": repo\.count_tasks\(source="speculative"\),$',
+            r'\1"created_total": 0,  # 变异: 建了多少恒 0',
+            ["tests/tasks/test_speculative_delivery_observability_guard.py"],
+        ),
+        (
+            "[B0-3] super_agent 投机观测: 交付占位把未知说成 0",
+            BACKEND_ROOT / "app" / "api" / "autonomy.py",
+            r'^(\s+)"referenced_count": None,$',
+            r'\1"referenced_count": 0,  # 变异: 未知说成 0',
+            ["tests/tasks/test_speculative_delivery_observability_guard.py"],
+        ),
+        (
+            "[B0-3] super_agent 投机观测: 开关关闭也往下走(判据被调用)",
+            BACKEND_ROOT / "app" / "agents" / "speculative.py",
+            '    if not settings_store\\.is_switch_enabled\\("super_agent\\.speculative"\\):\n'
+            "        return None\n"
+            r"    employee_id = employee_for_intent\(intent\)",
+            '    if not settings_store.is_switch_enabled("super_agent.speculative") and False:'
+            "  # 变异: 开关关着也往下走\n"
+            "        return None\n"
+            "    employee_id = employee_for_intent(intent)",
+            ["tests/tasks/test_speculative_delivery_observability_guard.py"],
         ),
     ]
 

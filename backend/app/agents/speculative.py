@@ -37,7 +37,9 @@ LangChain/LangGraph 抽象映射:
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import threading
 from dataclasses import dataclass
 
 from app.tasks.state_machine import TaskStatus
@@ -74,6 +76,61 @@ _EMPLOYEE_BY_INTENT = {"troubleshoot": "it_support", "claim": "it_support"}
 
 #: 消息最短长度: 太短的一句话(如"报错了")信息量不足以独立跟进
 _MIN_MESSAGE_LEN = 8
+
+#: ⭐⭐ B0-3: 判据计数键（内部键 ⇒ 存 app_settings 表, 用户接口看不见）。
+#:
+#: 为什么要有这两个数（AI 应用工程师 §4.2 的前置）:
+#:   "投机任务创建数 / 判据命中率 / 结果是否被用户引用"三个数不进面板,
+#:   投机机制就只是个**没有反馈的开关** —— 建得更多也白建。
+#:   ⇒ 本批先落前两个数（第三个需要交付链, 见下）。
+COUNTERS_KEY = "internal.speculative.counters"
+
+#: 计数是「读-改-写」⇒ 并发下会丢计数 ⇒ 加一把进程内锁。
+#: ⚠️ 单进程语义（spec §9 已知限制: 不上多 worker）⇒ 进程内锁够用。
+_COUNTER_LOCK = threading.Lock()
+
+
+def _read_counters() -> dict[str, int]:
+    """读判据计数。取不到/坏了 ⇒ 全 0（不是崩: 计数是观测, 不是业务）。"""
+    from app import settings_store
+
+    try:
+        raw = settings_store.get_internal_value(COUNTERS_KEY)
+    except Exception as exc:  # noqa: BLE001 - 读不到就是读不到
+        logger.warning("[speculative] 读判据计数失败: %s: %s", type(exc).__name__, exc)
+        return {"judge_hit": 0, "judge_miss": 0}
+    if not raw:
+        return {"judge_hit": 0, "judge_miss": 0}
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError):
+        return {"judge_hit": 0, "judge_miss": 0}
+    if not isinstance(data, dict):
+        return {"judge_hit": 0, "judge_miss": 0}
+    return {
+        "judge_hit": int(data.get("judge_hit") or 0),
+        "judge_miss": int(data.get("judge_miss") or 0),
+    }
+
+
+def _bump_counter(name: str) -> None:
+    """给判据计数 +1。失败只记日志（计数丢了不该把对话主链路带崩）。"""
+    from app import settings_store
+
+    with _COUNTER_LOCK:
+        counters = _read_counters()
+        counters[name] = counters.get(name, 0) + 1
+        try:
+            settings_store.set_internal_value(
+                COUNTERS_KEY, json.dumps(counters, ensure_ascii=False)
+            )
+        except Exception as exc:  # noqa: BLE001 - 计数失败不炸主链路
+            logger.warning("[speculative] 写判据计数失败: %s: %s", type(exc).__name__, exc)
+
+
+def judge_counters() -> dict[str, int]:
+    """判据计数（面板读侧）。"""
+    return _read_counters()
 
 
 @dataclass(frozen=True)
@@ -176,8 +233,12 @@ def maybe_create_speculative_task(
         has_active_speculative=has_active_speculative(conversation_id),
     )
     if decision.action != "create":
+        _bump_counter("judge_miss")
         logger.info("[speculative] 跳过投机: %s", decision.reason)
         return None
+    # ⭐ B0-3: 判据命中计数（**在建任务之前**记: 记的是「判据怎么说」,
+    #   不是「建没建成功」—— 建失败由任务表里的条数如实反映）。
+    _bump_counter("judge_hit")
     task_id = repo.create_task(
         title=f"[投机] {(message or '').strip()[:40]}",
         goal=(message or "").strip(),
