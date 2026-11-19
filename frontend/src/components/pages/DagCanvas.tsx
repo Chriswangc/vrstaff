@@ -21,7 +21,8 @@
  *      且"节点缺失"会画成一条可见的异常线, **绝不静默丢边**。
  */
 
-import { useMemo } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Button } from 'antd'
 import { cssToken } from '../employeesTokens'
 import { tokens } from '../../theme/tokens.gen'
 import {
@@ -60,6 +61,51 @@ const FALLBACK: Record<DagNodeType, string> = {
   fusion: tokens.success,
 }
 
+/**
+ * ⭐⭐ 2026-11-19 批次 UX-v4 (设计 P1-6): 画布**首次渲染就 fitView**,
+ *   并给一枚「适应画布」按钮。
+ *
+ * 此前的问题 (设计实测): 画布固定用 `viewBox="0 0 1400 620"`, 而 SVG 元素
+ * 铺满容器 ⇒ 容器宽高比与拓扑宽高比不一致时, `preserveAspectRatio=meet`
+ * 会留出**上下两条空白带** ⇒ 节点群只占画布 ~66% 面积, 而画布其余部分是空的。
+ *
+ * ⇒ 现在: 量出**节点群的外接矩形**, 按容器尺寸算缩放, 让 SVG 元素**正好**
+ *   等于节点群 (含 24px 余量) ⇒ 节点群占画布 ≈ 100% (口径: 节点群外接矩形
+ *   / SVG 元素外接矩形, 验收 ≥ 75%)。
+ *   · 容器尺寸变化 (窗口缩放 / 侧栏折叠) ⇒ 自动重算 (ResizeObserver);
+ *   · 「适应画布」按钮 ⇒ 手动重算 (拓扑或容器变了都能一键回位)。
+ *
+ * ⚠️ 只动**渲染层**: DOM 结构、边的几何、图例都不变 (R-15 同款纪律)。
+ */
+interface FitState {
+  /** SVG 的 viewBox (拓扑坐标系) */
+  vb: string
+  /** SVG 元素的像素宽高 (0 = 还没量到, 用 CSS 兜底) */
+  w: number
+  h: number
+}
+
+/** 节点群的外接矩形 (拓扑坐标系)。 */
+const NODE_BOX = (() => {
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (const n of DAG_NODES) {
+    minX = Math.min(minX, n.x)
+    minY = Math.min(minY, n.y)
+    maxX = Math.max(maxX, n.x + DAG_NODE_W)
+    maxY = Math.max(maxY, n.y + DAG_NODE_H)
+  }
+  return { x: minX, y: minY, w: maxX - minX, h: maxY - minY }
+})()
+
+/** 节点群四周留的余量 (拓扑单位) */
+const FIT_PADDING = 24
+
+/** 画布的最小宽度 (px) —— 窄屏下宁可横向滚动, 也不把 22 个节点压成一团 */
+const MIN_CANVAS_W = 1000
+
 export default function DagCanvas() {
   const colors = useMemo(() => {
     const byType = Object.fromEntries(
@@ -82,6 +128,54 @@ export default function DagCanvas() {
   }, [])
 
   const geometry = useMemo(() => computeEdgeGeometry(DAG_NODES, DAG_EDGES), [])
+
+  // ============================================================
+  // ⭐⭐ P1-6: fitView —— 首次渲染 + 容器尺寸变化 + 手动按钮
+  // ============================================================
+  const wrapRef = useRef<HTMLDivElement>(null)
+  const [fit, setFit] = useState<FitState>({
+    vb: `0 0 ${DAG_VIEWBOX.width} ${DAG_VIEWBOX.height}`,
+    w: 0,
+    h: 0,
+  })
+
+  const computeFit = useCallback(() => {
+    const el = wrapRef.current
+    if (!el) return
+    const rect = el.getBoundingClientRect()
+    // ⚠️ 量不到 (容器还没布局 / 宽度为 0) ⇒ 保持现状, 不写 0 进去
+    if (rect.width < 80 || rect.height < 80) return
+    const boxW = NODE_BOX.w + FIT_PADDING * 2
+    const boxH = NODE_BOX.h + FIT_PADDING * 2
+    // ⚠️ 宽度下限 1000px: 窄屏下容器只有 ~343px, 若按容器宽算, 22 个节点
+    //   会被压成一团看不清 ⇒ 宁可让画布**横向滚动** (容器 overflow:auto),
+    //   也要保住节点的可读性 (与旧样式的 min-width: 1000px 同款取舍)。
+    // ⚠️ 只缩不放: 放大到 1 以上会把节点放大到失真 (SVG 文字跟着放大)
+    const scale = Math.min(
+      1,
+      Math.max(rect.width, MIN_CANVAS_W) / boxW,
+      rect.height / boxH,
+    )
+    setFit({
+      vb: `${NODE_BOX.x - FIT_PADDING} ${NODE_BOX.y - FIT_PADDING} ${boxW} ${boxH}`,
+      w: Math.round(boxW * scale),
+      h: Math.round(boxH * scale),
+    })
+  }, [])
+
+  // ⭐ 首次渲染就 fit (useLayoutEffect: 量得到尺寸, 不闪一帧旧布局)
+  useLayoutEffect(() => {
+    computeFit()
+  }, [computeFit])
+
+  // ⭐ 容器尺寸变了 (窗口缩放 / 左栏折叠) ⇒ 自动重算
+  useEffect(() => {
+    const el = wrapRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => computeFit())
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [computeFit])
 
   return (
     <div
@@ -154,13 +248,32 @@ export default function DagCanvas() {
           <span data-testid="dag-legend-label-conditional">条件边</span>
           · 工具调用经 ActionBus 收口 → 见「审计流水」页签
         </span>
+        {/* ⭐⭐ P1-6: 「适应画布」按钮 —— 拓扑/容器变了都能一键回位。
+            ⭐ 它是**控件**, 不是页头 (F-08-b 红线: 不得新增横贯页头条) ——
+            它住在图例这一行里, 与图例同属"画布自己的工具"。 */}
+        <Button
+          size="small"
+          onClick={computeFit}
+          data-testid="dag-fit-view"
+          className="dag-box-fs dag-box-fs--fs-xs-c-muted"
+        >
+          适应画布
+        </Button>
       </div>
 
-      <div className="dag-block-fx dag-block-fx--fx-1-mh-0-ov-auto">
+      <div ref={wrapRef} className="dag-block-fx dag-block-fx--fx-1-mh-0-ov-auto dag-block-fit">
         <svg
           data-testid="dag-topology-svg"
-          viewBox={`0 0 ${DAG_VIEWBOX.width} ${DAG_VIEWBOX.height}`}
-          className="dag-block-w dag-block-w--w-full-mw-1000-h-full-d-block"
+          viewBox={fit.vb}
+          /* ⭐ 尺寸走 CSS 变量: 量出来的值是**运行时**的, 写不进样式层
+             (knowledge.css 的纪律: "算不出来的动态值留内联") ⇒ 用变量传。
+             ⚠️ 还没量到时**不下发变量** ⇒ CSS 兜底值生效 (不会闪一个 0×0)。 */
+          style={
+            fit.w > 0
+              ? ({ '--dag-fit-w': `${fit.w}px`, '--dag-fit-h': `${fit.h}px` } as React.CSSProperties)
+              : undefined
+          }
+          className="dag-block-w dag-block-w--fit"
           role="img"
           aria-label="Supervisor 编排拓扑图"
         >

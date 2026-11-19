@@ -25,14 +25,38 @@ const SRC = join(__dirname, '..', 'src')
 const STYLES = join(SRC, 'styles')
 
 const CHAT_CSS = readFileSync(join(STYLES, 'views', 'chat.css'), 'utf-8')
+const WORKFORCE_CSS = readFileSync(join(STYLES, 'views', 'workforce.css'), 'utf-8')
 const EMPLOYEES_PAGE = readFileSync(join(SRC, 'components', 'pages', 'EmployeesPage.tsx'), 'utf-8')
 const ORCH_PAGE = readFileSync(join(SRC, 'components', 'pages', 'OrchestrationPage.tsx'), 'utf-8')
 const OBS_PAGE = readFileSync(join(SRC, 'components', 'pages', 'ObservabilityPage.tsx'), 'utf-8')
+const DAG_CANVAS = readFileSync(join(SRC, 'components', 'pages', 'DagCanvas.tsx'), 'utf-8')
 const SIDEBAR = readFileSync(join(SRC, 'components', 'Sidebar.tsx'), 'utf-8')
 
 /** 剥掉 TS 注释 —— 本仓库的纪律是"凡是判断都写进注释", 不剥会假红。 */
 function stripComments(src: string): string {
   return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+}
+
+/**
+ * 收集某个选择器的**全部**规则体 (不是只有最后一条)。
+ *
+ * ⭐ 为什么不能只取最后一条: 一个选择器常被写成「基线规则 + 后来的覆盖规则」
+ *   两条 ⇒ 只取最后一条会量到半个规则 ⇒ 假红或假绿。
+ */
+function allRuleBodies(css: string, selector: string): string {
+  const esc = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const out: string[] = []
+  const re = new RegExp(`${esc}\\s*[,{]`, 'g')
+  let m: RegExpExecArray | null
+  while ((m = re.exec(css)) !== null) {
+    const at = m.index + m[0].length - 1
+    const open = css[at] === '{' ? at : css.indexOf('{', at)
+    if (open < 0) continue
+    const close = css.indexOf('}', open)
+    if (close < 0) continue
+    out.push(css.slice(open + 1, close))
+  }
+  return out.join('\n')
 }
 
 describe('设计 P1-10 · GraphBackdrop 改造 (卡片缝隙里不再出现半截连线)', () => {
@@ -122,8 +146,7 @@ describe('设计 P1-13 · 会话列表定高滚动 + 「文档」「会话」两
   })
 })
 
-describe('设计 P1-14 · 会话标题字号 12px + 回落文案带序号', () => {
-  it('⭐⭐ 会话标题走 --text-sm (12px), 与左栏条目同档', () => {
+describe('设计 P1-14 · 会话标题字号 12px + 回落文案带序号', () => {  it('⭐⭐ 会话标题走 --text-sm (12px), 与左栏条目同档', () => {
     const body = ruleBody(CHAT_CSS, '.side-row--fs-sm-c-primary-ov-hidden-tov-ellipsis-ws-nowrap')
     expect(body, 'chat.css 里没有会话标题的 12px 规则').not.toBe('')
     expect(body, '会话标题字号必须走 --text-sm').toMatch(/font-size:\s*var\(--text-sm\);/)
@@ -153,5 +176,45 @@ describe('设计 P1-14 · 会话标题字号 12px + 回落文案带序号', () =
       '会话回落文案没有序号 ⇒ 一屏三条「新会话」分不出哪条是哪条',
     ).toMatch(/新会话 \$\{/)
     expect(code, '没有给无标题会话编序号').toMatch(/untitledOrdinal/)
+  })
+})
+
+describe('设计 P1-6 · DAG 首次 fitView + 「适应画布」按钮', () => {
+  it('⭐⭐⭐ 画布不再用固定的 viewBox(那会留出上下空白带)', () => {
+    const code = stripComments(DAG_CANVAS)
+    expect(code, 'DagCanvas 里还有写死的 viewBox').not.toMatch(
+      /viewBox=\{`0 0 \$\{DAG_VIEWBOX\.width\}/,
+    )
+    expect(code, 'DagCanvas 里没有 fit 状态').toMatch(/fit\.vb/)
+  })
+
+  it('⭐⭐⭐ 有「适应画布」按钮(可手动回位)', () => {
+    const code = stripComments(DAG_CANVAS)
+    expect(code, 'DagCanvas 里没有「适应画布」按钮').toMatch(/适应画布/)
+    expect(code, '「适应画布」按钮没有 testid ⇒ 浏览器级用例点不到它').toMatch(
+      /data-testid="dag-fit-view"/,
+    )
+  })
+
+  it('⭐⭐⭐ 首次渲染就 fit (useLayoutEffect, 不闪一帧旧布局)', () => {
+    const code = stripComments(DAG_CANVAS)
+    expect(code, 'DagCanvas 里没有首次 fit 的副作用').toMatch(/useLayoutEffect/)
+    expect(code, '容器尺寸变化时没有重算 ⇒ 侧栏折叠/窗口缩放后画布不回位').toMatch(
+      /ResizeObserver/,
+    )
+  })
+
+  it('⭐⭐ 样式层: SVG 的尺寸走变量(运行时量出来的值写不进静态规则)', () => {
+    const body = allRuleBodies(WORKFORCE_CSS, '.dag-block-w--fit')
+    expect(body, 'workforce.css 里没有 .dag-block-w--fit 规则').not.toBe('')
+    expect(body, 'SVG 宽度必须走 --dag-fit-w 变量').toMatch(/var\(--dag-fit-w/)
+    expect(body, 'SVG 高度必须走 --dag-fit-h 变量').toMatch(/var\(--dag-fit-h/)
+  })
+
+  it('⭐⭐ 反向自检: 旧的固定宽度档已删(死规则)', () => {
+    expect(
+      WORKFORCE_CSS,
+      'workforce.css 里还有旧的 .dag-block-w--w-full-mw-1000-h-full-d-block ⇒ 死规则',
+    ).not.toMatch(/\.dag-block-w--w-full-mw-1000-h-full-d-block\s*\{/)
   })
 })
