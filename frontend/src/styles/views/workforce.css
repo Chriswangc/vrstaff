@@ -269,6 +269,40 @@
   margin-top: 2px;
 }
 
+/* ---------- AutonomyPanel.tsx · 「巡检没在跑」提示条 ----------
+   ⭐ 2026-11-19 批次 UX-v4 (PRD B-01-b · AI 规约 §5.2):
+     四个 super-agent 开关的共同前置是「巡检在跑」⇒ 开关开了而巡检没跑,
+     已开启的机制**不会生效**。这条提示必须出现在面板上, 否则用户会把
+     「开关 = 开」读成「机制 = 在跑」。
+   ⚠️ 文字色走 --text-primary / --text-secondary (在 --warning-soft 底上
+     ≥ 5.4:1); --warning 只作**图形** (左侧条, 3:1 够) —— --warning 本身
+     在 --warning-soft 上只有 4.47:1, 拿它当小字色会差 AA 一线。 */
+.obs-autonomy-blocker
+{
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-bottom: var(--space-3);
+  padding: var(--space-3);
+  background: var(--warning-soft);
+  border: 1px solid var(--border-default);
+  border-left: 3px solid var(--warning);
+  border-radius: var(--radius-md);
+}
+
+.obs-autonomy-blocker-title
+{
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.obs-autonomy-blocker-text
+{
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
 /* ObservabilityPage.tsx */
 .obs-block-ai-2--d-flex-ai-center-g-10-mb-8
 {

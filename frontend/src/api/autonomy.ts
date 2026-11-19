@@ -49,11 +49,76 @@ export interface SpeculativeTask {
   is_active: boolean
 }
 
+/**
+ * ⭐⭐ 投机判据计数 (2026-11-19 批次 UX-v4 · PRD B-01 / AI 规约 §3.1)。
+ *
+ * ⚠️ `judge_hit_rate` 的 `null` 是后端给的「**判据一次都没被调用过**」
+ *   ⇒ 语义是**未知**, 不是 0%。渲染成 0% 就是谎报。
+ */
+export interface SpeculativeCounters {
+  /** 任务表里 source='speculative' 的总条数 (不受列表 20 条上限影响)。0 = 真的一条都没建出来 */
+  created_total: number
+  /** 判据命中次数 (记在建任务之前)。0 = 从没命中过 */
+  judge_hit: number
+  /** 判据未命中次数。0 = 从没未命中过 */
+  judge_miss: number
+  /** 命中率 0..1；`null` = 判据一次都没被调用过 ⇒ **未知, 不是 0%** */
+  judge_hit_rate: number | null
+}
+
+/**
+ * ⭐⭐ 投机结果的交付链状态 (当前恒未实现)。
+ *
+ * ⚠️ `referenced_count` 恒为 `null` ⇒ 语义是「**未知**」(交付链未实现),
+ *   **不是 0 次**。面板显示 0 就是谎报 (AI 规约 §5.2)。
+ */
+export interface SpeculativeDelivery {
+  /** false = 交付链未实现 */
+  implemented: boolean
+  /** `null` = **未知**(交付链未实现), 不是 0 */
+  referenced_count: number | null
+  /** 后端写死的说明文案 —— 直接展示, 前端不要另写 */
+  note: string
+}
+
+/**
+ * ⭐⭐ 巡检状态 —— 四个 super-agent 开关的**共同前置**。
+ *
+ * ⚠️ 降级口径: `degraded=true` 时上面的布尔字段一律是 `null`(未知),
+ *   **不写 false** —— 否则面板会把「读不出来」显示成「巡检没在跑」。
+ */
+export interface PatrolStatus {
+  /** 配置层: 该跑吗 (TASK_SCHEDULER_ENABLED)。`null` = 取不到 */
+  scheduler_enabled: boolean | null
+  /** 进程层: 本进程巡检协程活着吗。`null` = 取不到 */
+  loop_alive: boolean | null
+  /** 两者皆真才为 true。`null` = 取不到 */
+  running: boolean | null
+  /** 上次落过心跳的时刻 (ISO8601 UTC)；`null` = 从没落过心跳(开关全关期间不落盘) */
+  last_patrol_at: string | null
+  /** 上次巡检有没有产出；`null` = 从没落过心跳(未知)；`false` = 落过但空转 */
+  last_patrol_produced: boolean | null
+  /** 那一轮的计数明细 (空对象 = 没有心跳或心跳里没细节) */
+  last_patrol_detail: Record<string, unknown>
+  /** 当前开着的 super_agent.* 开关键名；`[]` = 四个全关 */
+  switches_on: string[]
+  /** 机制为什么不会生效 (空数组 = 前置满足) */
+  blockers: string[]
+  /** 该源读不出来 */
+  degraded: boolean
+}
+
 export interface AutonomySnapshot {
   watchdog: { events: WatchdogEvent[]; degraded: boolean }
   trigger: { funnel: TriggerFunnel; degraded: boolean }
-  speculative: { tasks: SpeculativeTask[]; degraded: boolean }
+  speculative: {
+    tasks: SpeculativeTask[]
+    counters: SpeculativeCounters
+    delivery: SpeculativeDelivery
+    degraded: boolean
+  }
   switches: { values?: Record<string, boolean>; degraded: boolean }
+  patrol: PatrolStatus
 }
 
 export function getAutonomySnapshot(): Promise<AutonomySnapshot> {
