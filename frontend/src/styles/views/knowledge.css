@@ -6,6 +6,51 @@
  * 相同声明已合并成一条规则（选择器列表）⇒ 改一处生效。
  * ============================================================ */
 
+/* ---------- DocumentManager.tsx · 文档表格的「文件名」列 ----------
+   ⭐⭐ 2026-11-19 批次 UX-v4 (PRD F-06): 这张表只出现在 **560px 抽屉**里,
+     此前 7 列的固定列宽合计 740px ⇒ 「文件名」表头被压成「文/件/名」三行单字。
+   ⇒ 现在收成 3 列 (文件名 / 状态 / 操作), 其余信息进**第二行**与 title。
+   ⇒ 这一列要满足三条:
+     ① 文件名**省略**而不是折行 (nowrap + ellipsis);
+     ② 第二行是次要信息 (类型 · 大小 / 失败原因), 同样省略;
+     ③ 父容器允许收缩 (min-width: 0) —— 否则 flex 子项不肯缩, 省略号不生效。 */
+.doc-name-cell
+{
+  min-width: 0;
+}
+
+.doc-name-cell-head
+{
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.doc-name-cell-icon
+{
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.doc-name-cell-text
+{
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.doc-name-cell-meta
+{
+  margin-top: 2px;
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* DocumentDetailPanel.tsx */
 .docdetail-col--d-flex-fd-col-g-space-4
 {
@@ -34,36 +79,21 @@
   gap: 8px;
 }
 
-/* DocumentDetailPanel.tsx · DocumentManager.tsx */
-.docdetail-text--fs-sm-c-secondary,
-.doc-text-c--fs-sm-c-secondary
+/* DocumentDetailPanel.tsx */
+.docdetail-text--fs-sm-c-secondary
 {
   font-size: var(--text-sm);
   color: var(--text-secondary);
 }
 
-/* DocumentManager.tsx */
-.doc-box--mw-160
-{
-  min-width: 160px;
-}
-
-/* DocumentManager.tsx */
-.skeleton--h-6-w-full-br-3-bg-brand
-{
-  height: 6px;
-  width: 100%;
-  border-radius: var(--radius-xs);
-  background: var(--brand);
-}
-
-/* DocumentManager.tsx */
-.doc-box-fs--fs-xs-c-muted-mt-2
-{
-  font-size: var(--text-xs);
-  color: var(--text-tertiary);
-  margin-top: 2px;
-}
+/* ⭐ 2026-11-19 批次 UX-v4 (PRD F-06) 删除的死规则:
+   · .doc-text-c--fs-sm-c-secondary —— 随「导入进度 / 结果」那一列一起收进
+     「文件名」列的第二行(.doc-name-cell-meta) ⇒ 原类名没人用了;
+   · .doc-box--mw-160 / .skeleton--h-6-w-full-br-3-bg-brand /
+     .doc-box-fs--fs-xs-c-muted-mt-2 —— 进度条那一列被收进「状态」列,
+     进度改成状态标签里的百分比 ⇒ 这三条规则没人用了。
+   ⇒ 死规则留着就是**误判温床** (谁看到 .doc-box--mw-160 都会以为
+     文档列表里还有那一列) ⇒ 一并删掉。 */
 
 /* DocumentManager.tsx · DocumentPermissionModal.tsx */
 .doc-text--fs-sm-c-danger,

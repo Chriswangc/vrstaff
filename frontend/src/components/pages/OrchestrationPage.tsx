@@ -72,20 +72,25 @@ export default function OrchestrationPage({ initialTab = 'canvas' }: Props) {
             { value: CANVAS_TAB_VIEWS.orchestration, label: '任务台' },
           ]}
         />
-        <span className="orch-text orch-text--fs-xs-c-muted">
-          {/* ⭐⭐ 2026-10-31 批次 8-U: 这行字里的三个数此前是**写死**的
-              (「真实 22 节点快照 … 7 岗位」/「任务 9 态状态机」) ——
-              拓扑或状态机一改, 界面就在说一件**已经不成立**的事。
-              ⇒ 三个数都改成**实时算**: 真节点数 = 拓扑里 type!=='entry' 的节点数,
-                入口标记数 = 拓扑里剩下的那些(UX-v4: 说清 22 里有 2 个不是真节点),
-                岗位数 = 拓扑里 type==='employee' 的节点数,
-                态数 = 状态标签表的条目数(与后端状态机同一份取值)。 */}
-          {tab === 'canvas' &&
-            `Supervisor 多智能体编排拓扑 · 真实 ${dagRealNodeCount} 节点快照（画布另含 ${dagEntryMarkerCount} 个入口标记） · ${dagEmployeeCount} 岗位`}
-          {tab === 'audit' && '所有副作用的唯一收口点: 幂等键 sha256(task|step|tool|args) · 四档风险 · 双闸'}
-          {tab === CANVAS_TAB_VIEWS.orchestration &&
-            `任务 ${taskStatusCount} 态状态机 · 审批是独立资源`}
-        </span>
+        {/* ⭐⭐ 2026-11-19 批次 UX-v4 (设计 P1-11): **工具条只剩控件**。
+            说明文案此前与页签并排放在工具条里 ⇒ 工具条变成"标题条",
+            而这些字讲的是**下面那块内容**是什么 ⇒ 归位到内容区顶部。 */}
+      </div>
+
+      {/* 说明文案移进内容区: 它讲的是**下面这块**是什么, 不该占着工具条 */}
+      <div className="orch-text orch-text--fs-xs-c-muted orch-block-ai-2--pb-space-2" data-testid="orch-description">
+        {/* ⭐⭐ 2026-10-31 批次 8-U: 这行字里的三个数此前是**写死**的
+            (「真实 22 节点快照 … 7 岗位」/「任务 9 态状态机」) ——
+            拓扑或状态机一改, 界面就在说一件**已经不成立**的事。
+            ⇒ 三个数都改成**实时算**: 真节点数 = 拓扑里 type!=='entry' 的节点数,
+              入口标记数 = 拓扑里剩下的那些(UX-v4: 说清 22 里有 2 个不是真节点),
+              岗位数 = 拓扑里 type==='employee' 的节点数,
+              态数 = 状态标签表的条目数(与后端状态机同一份取值)。 */}
+        {tab === 'canvas' &&
+          `Supervisor 多智能体编排拓扑 · 真实 ${dagRealNodeCount} 节点快照（画布另含 ${dagEntryMarkerCount} 个入口标记） · ${dagEmployeeCount} 岗位`}
+        {tab === 'audit' && '所有副作用的唯一收口点: 幂等键 sha256(task|step|tool|args) · 四档风险 · 双闸'}
+        {tab === CANVAS_TAB_VIEWS.orchestration &&
+          `任务 ${taskStatusCount} 态状态机 · 审批是独立资源`}
       </div>
 
       <div className="orch-block-fx orch-block-fx--fx-1-mh-0">

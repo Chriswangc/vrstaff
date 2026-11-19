@@ -258,7 +258,6 @@ export const ANTD_COMPONENT_TOKEN_MAP = {
     handleActiveColor: t.brandHover,
     handleActiveOutlineColor: t.brandRing,
   },
-  Checkbox: {},
   Grid: {},
   Space: {},
   Spin: {

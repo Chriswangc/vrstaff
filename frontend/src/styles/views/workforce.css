@@ -312,6 +312,20 @@
   margin-bottom: 8px;
 }
 
+/* ---------- 2026-11-19 批次 UX-v4 · 设计 P1-11 ----------
+   「工具条只剩控件」: 说明文案 / 角标从工具条**移进内容区**顶部。
+   ⇒ 需要一个"内容区顶部的一行说明"的排版档 (与工具条那一行同族, 但不带
+     工具条的 flex/gap —— 它不是一排控件)。 */
+.obs-block-ai-2--pb-space-2
+{
+  padding-bottom: var(--space-2);
+}
+
+.orch-block-ai-2--pb-space-2
+{
+  padding-bottom: var(--space-2);
+}
+
 /* （180px 指标卡网格已并入上方与 obs-row 的选择器列表 —— F1 两档统一） */
 
 /* ObservabilityPage.tsx */

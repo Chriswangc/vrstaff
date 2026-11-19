@@ -158,97 +158,104 @@ export default function DocumentManager() {
       partial: '部分成功',
       error: '失败',
     }
-    return <SemanticTag tone={docStatusTone(record.status)}>{map[record.status] ?? record.status}</SemanticTag>
-  }
-
-  const renderProgress = (record: any) => {
-    if (record.status === 'processing') {
-      return (
-        <div className="doc-box doc-box--mw-160">
-          <div
-            className="skeleton skeleton--h-6-w-full-br-3-bg-brand"
-          />
-          <div className="doc-box-fs doc-box-fs--fs-xs-c-muted-mt-2">
-            {record.stage || '排队中'}
-          </div>
-        </div>
-      )
-    }
-    if (record.status === 'error') {
-      return (
-        <span className="doc-text doc-text--fs-sm-c-danger">
-          {(record.error_msg || '未知错误').slice(0, 80)}
-        </span>
-      )
-    }
+    const label = map[record.status] ?? record.status
+    // ⭐ 2026-11-19 批次 UX-v4 (PRD F-06): 进度条那一列被收进**状态列**
+    //   ⇒ 导入中的百分比必须在这里说出来, 否则"正在导入"只剩一个标签。
+    const suffix =
+      record.status === 'processing' && record.progress != null ? ` ${record.progress}%` : ''
     return (
-      <span className="doc-text-c doc-text-c--fs-sm-c-secondary">
-        {record.chunk_count} 块 · {record.entity_count} 实体 · {record.relation_count} 关系
-      </span>
+      <SemanticTag tone={docStatusTone(record.status)}>
+        {label}
+        {suffix}
+      </SemanticTag>
     )
   }
 
+  /**
+   * ⭐⭐ 2026-11-19 批次 UX-v4 (PRD F-06): 文档表格的**列按优先级收口**。
+   *
+   * 此前这张表有 7 列 (文件名 / 类型 / 大小 / 导入进度 / 状态 / 导入时间 / 操作),
+   * 而它**只**出现在 560px 宽的抽屉里 ⇒ 固定列宽合计 740px > 可用宽度
+   * ⇒ 「文件名」表头被压成「文/件/名」**三行单字**(设计实测)。
+   *
+   * ⇒ 现在按 PRD 的优先级分配:
+   *   · **文件名** —— 占剩余宽度 (第一列, 固定布局下自动补齐), 超长文本 ellipsis;
+   *   · **状态**   —— 固定 92px (导入中的百分比也在这里);
+   *   · **操作**   —— 固定 88px (两个图标钮);
+   *   · 其余 (类型 / 大小 / 导入时间 / 失败原因) 收进**文件名那一列的第二行**
+   *     与 title 属性 ⇒ 信息不丢, 只是不再各占一列。
+   */
   const columns = [
     {
       title: '文件名',
       dataIndex: 'name',
       key: 'name',
+      // ⭐ 固定表格布局 + ellipsis: 列宽由列定义决定, 长文件名省略而不是换行。
+      ellipsis: true,
       render: (name: string, record: any) => {
         const t = typeTag(record.type)
         const clickable = canPreview(record)
+        const meta = [
+          record.type ? record.type.toUpperCase() : '',
+          typeof record.size === 'number' ? `${(record.size / 1024).toFixed(0)} KB` : '',
+          record.status === 'error' ? (record.error_msg || '未知错误').slice(0, 60) : '',
+        ]
+          .filter(Boolean)
+          .join(' · ')
+        // ⭐ 完整信息进 title ⇒ 省略号不会让信息**静默**丢失 (F-10-b 同款纪律)
+        const fullTitle = [
+          name,
+          meta,
+          record.created_at ? new Date(record.created_at).toLocaleString('zh-CN', { hour12: false }) : '',
+        ]
+          .filter(Boolean)
+          .join(' · ')
         return (
-          <Space>
-            <span style={{ color: t.color }}>{t.icon}</span>
-            {/* ⭐ 文件名本身是预览入口。
-                role="button" 必须同时配 tabIndex + 键盘处理,
-                否则 Tab 能选中却按 Enter 没反应 —— 那是假按钮。 */}
-            <span
-              role={clickable ? 'button' : undefined}
-              tabIndex={clickable ? 0 : undefined}
-              onClick={clickable ? () => openPreview(record) : undefined}
-              onKeyDown={
-                clickable
-                  ? (e: React.KeyboardEvent) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault()
-                        openPreview(record)
+          <div className="doc-name-cell">
+            <div className="doc-name-cell-head">
+              <span className="doc-name-cell-icon" style={{ color: t.color }}>
+                {t.icon}
+              </span>
+              {/* ⭐ 文件名本身是预览入口。
+                  role="button" 必须同时配 tabIndex + 键盘处理,
+                  否则 Tab 能选中却按 Enter 没反应 —— 那是假按钮。 */}
+              <span
+                role={clickable ? 'button' : undefined}
+                tabIndex={clickable ? 0 : undefined}
+                onClick={clickable ? () => openPreview(record) : undefined}
+                onKeyDown={
+                  clickable
+                    ? (e: React.KeyboardEvent) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          openPreview(record)
+                        }
                       }
-                    }
-                  : undefined
-              }
-              title={clickable ? '点击预览原文件' : '导入完成后可预览'}
-              className="doc-text-fw doc-text-fw--fw-500" style={{ cursor: clickable ? 'pointer' : 'default', color: clickable ? 'var(--brand)' : undefined }}
-            >
-              {name}
-            </span>
-          </Space>
+                    : undefined
+                }
+                title={fullTitle}
+                className="doc-name-cell-text doc-text-fw doc-text-fw--fw-500"
+                style={{ cursor: clickable ? 'pointer' : 'default', color: clickable ? 'var(--brand)' : undefined }}
+              >
+                {name}
+              </span>
+            </div>
+            {meta && <div className="doc-name-cell-meta">{meta}</div>}
+          </div>
         )
       },
     },
     {
-      title: '类型',
-      dataIndex: 'type',
-      key: 'type',
-      width: 90,
-      render: (type: string) => {
-        const t = typeTag(type)
-        // ⚠️ 不能给 antd Tag 的 color prop 传 var() —— 会被当"自定义色"
-        //   做反色 (深底白字压浅色 token)。SemanticTag 用受控 style 上色。
-        return <SemanticTag tone={t.color}>{type.toUpperCase()}</SemanticTag>
-      },
+      title: '状态',
+      dataIndex: 'status',
+      key: 'status',
+      width: 92,
+      render: (_: any, record: any) => renderStatus(record),
     },
-    { title: '大小', dataIndex: 'size', key: 'size', width: 80,
-      render: (size: number) => `${(size / 1024).toFixed(0)} KB` },
-    { title: '导入进度 / 结果', key: 'progress', width: 220,
-      render: (_: any, record: any) => renderProgress(record) },
-    { title: '状态', dataIndex: 'status', key: 'status', width: 90,
-      render: (_: any, record: any) => renderStatus(record) },
-    { title: '导入时间', dataIndex: 'created_at', key: 'created_at', width: 150,
-      render: (t: string) => new Date(t).toLocaleString('zh-CN', { hour12: false }) },
     {
       title: '操作',
       key: 'action',
-      width: 110,
+      width: 88,
       render: (_: any, record: any) => (
         <Space size="small">
           <Button
@@ -359,11 +366,15 @@ export default function DocumentManager() {
           columns={columns}
           dataSource={documents}
           rowKey="id"
+          /* ⭐⭐ 2026-11-19 批次 UX-v4 (PRD F-06): 固定表格布局 ——
+             列宽由列定义决定(第一列补齐剩余宽度), 不受内容长度牵着走
+             ⇒ 表头不会被内容压成「文/件/名」三行单字。 */
+          tableLayout="fixed"
           loading={loading && documents.length === 0 ? {
             indicator: <SpinSkeleton />,
             spinning: true,
           } : false}
-          size="middle"
+          size="small"
           pagination={false}
           // ⭐⭐ 批次 8-T: 「暂无导入文档」是一句**关于现实的断言** ——
           //   取不到文档时它是假的 (以前只有一句会消失的 toast, 表里照旧这么说)。
