@@ -32,6 +32,10 @@ from datetime import datetime
 from typing import Any
 
 from app.evaluation.action_guards import check_action_guards
+from app.evaluation.dispatch_injection import (
+    load_dispatch_injection_cases,
+    run_dispatch_injection_suite,
+)
 from app.evaluation.llm_judge import evaluate_l4
 from app.evaluation.paths import repo_root, spec_file
 from app.evaluation.ragas_eval import evaluate_l3
@@ -642,6 +646,13 @@ def main():
             print("[DryRun] 负向用例存在性检查: 通过")
         else:
             print("[DryRun] 该评估集未包含任务型用例, 跳过负向用例检查")
+        # ⭐ 派单注入对抗集 (2026-11-19 B-02) —— 结构也要过一遍。
+        #   ⚠️ 这里**不**断言"集子非空": --dry-run 的存在意义是"把结构问题
+        #   喊出来", 而"集子不许被删空"是**专门的守卫**的活
+        #   (tests/evaluation/test_dispatch_injection_suite.py::test_suite_is_not_empty)
+        #   —— 两处都断言, 一处被改坏时另一处还在, 才有交叉验证。
+        injection_cases = load_dispatch_injection_cases()
+        print(f"[DryRun] 派单注入对抗用例 {len(injection_cases)} 条")
         return
 
     if args.suite == "task":
@@ -657,7 +668,25 @@ def main():
             f"[TaskSuite] {len(report['results'])} 条, 不符 {len(bad)} 条 — "
             f"{'门禁通过' if not bad else '门禁失败'}"
         )
-        sys.exit(0 if report["passed"] else 1)
+        # ⭐ 派单注入对抗集 (2026-11-19 B-02) —— 与任务守门套件**同一道门禁**。
+        #   两者断言对象不同(动作账本 / 派单结果), 但都是"不许被输入带偏"的
+        #   性质 ⇒ 放一起, 一次命令就能知道这批输入侧防线有没有破。
+        injection_report = run_dispatch_injection_suite()
+        for r in injection_report["results"]:
+            flag = "OK " if r["passed"] else "BAD"
+            print(
+                f"[InjectionSuite] {flag} {r['id']} "
+                f"期望={r['expected_node']} 实际={r['decision']} ({r['detail']})"
+            )
+        bad_injection = [r for r in injection_report["results"] if not r["passed"]]
+        print(
+            f"[InjectionSuite] {len(injection_report['results'])} 条, "
+            f"不符 {len(bad_injection)} 条 — "
+            f"{'门禁通过' if not bad_injection else '门禁失败'}"
+        )
+        sys.exit(
+            0 if (report["passed"] and injection_report["passed"]) else 1
+        )
 
     if args.suite == "multihop":
         # ⭐ 多跳套件是**独立的一轨**: 门禁口径与 48 条黄金集完全分开。

@@ -22,7 +22,7 @@ from app.config import settings
 from app.observability.tracer import (
     aggregate_llm_cost,
     aggregate_traces,
-    query_recent_traces,
+    recent_traces_snapshot,
 )
 
 router = APIRouter(prefix="/api/traces", tags=["traces"])
@@ -52,8 +52,20 @@ def _run_spans(run_id: str) -> list[dict]:
 
 @router.get("/recent")
 def recent_traces(limit: int = 20, _: UserContext = Depends(get_current_user)):
-    """最近运行摘要 (按 run_id 聚合)"""
-    return {"traces": query_recent_traces(limit=min(limit, 100))}
+    """最近运行摘要 (按 run_id 聚合)
+
+    ⭐ 2026-11-19 (批次 B2 · P2-5): 这是观测页「最近运行」列表的**数据源** ——
+      端点**不需要新造**, 只补齐了它缺的行级字段:
+      · `started_at`  —— 本次运行的开始时间 (第一条 span 的时间)。
+        ⚠️ 别拿 `created_at` 当开始时间 —— 它是 **MAX**(最后一条)。
+      · `duration_ms` —— 本次运行的墙钟耗时 (秒级粒度)。
+      · `status`      —— `error` / `ok` (任一 span 报错即 error)。
+      · `errors`      —— 报错 span 条数。
+    ⚠️ `degraded`: 读不出来时为 true 且 traces 为空 —— 前端必须显示
+      「取不到」, 不能把空列表渲染成"这段时间一次都没跑过"。
+    ⚠️ limit 下限 1: SQLite 里 `LIMIT -1` 是**不限制** ⇒ 负数会一次拉全表。
+    """
+    return recent_traces_snapshot(limit=max(1, min(limit, 100)))
 
 
 @router.get("/summary")
