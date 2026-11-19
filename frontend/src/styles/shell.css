@@ -98,6 +98,23 @@
   flex-direction: column;
 }
 
+/* ⭐⭐⭐ antd 的 `<Sider>` 会把 children 包进一层 `.ant-layout-sider-children` ——
+   而那层**不是** flex 容器 ⇒ `.module-rail` 的 flex 列布局**落不到**
+   head / body / foot 上 ⇒ `.module-rail-body { flex: 1 }` 完全无效 ⇒
+   它的**自然高度**(会话列表有多长就有多高, 实测 847px)把底部设置区
+   顶出视口(实测设置区在 y=944..1057 ⇒ 800/900/812 三个视口高度下
+   **全都**在视口外, 而且 `.module-rail { overflow: hidden }` 把它裁掉
+   ⇒ 页面整体不滚动 ⇒ 设置区既看不见也滚不到)。
+
+   ⇒ 补上这层 flex 链: body 真正收缩 + 独立滚动, **设置区永远在**。
+   ⚠️ 窄屏覆盖层形态下这条更关键: 375×812 的覆盖层只有 764px 高,
+      顶掉设置区就等于"窄屏下可达性四路并集少了一路"(PRD F-03-c)。 */
+.module-rail .ant-layout-sider-children {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
 /* 头部: 模块切换器 + 折叠钮 */
 .module-rail-head {
   display: flex;
@@ -279,7 +296,13 @@
   align-items: center;
   gap: var(--space-2);
   min-height: 32px;
-  padding: 4px 16px;
+  /* ⭐ 2026-11-19 批次 UX-v2: 左内边距 16 → 12px。
+     理由是**对齐轴**: 条目文字左缘 = 边框(2) + 内边距(12) + 图标槽(16)
+     + 间距(8) = **38px**。此前是 2+16+12+8=38 (无图标的条目只有 18px,
+     头像条目 46px) ⇒ 左栏有**三条**文字左缘; 现在图标槽统一 16×16
+     (头像 20 → 16px) ⇒ 全部条目落在同一条 38px 轴上。
+     ⚠️ 右边距仍是 16px —— 只有左边距参与对齐轴计算。 */
+  padding: 4px 16px 4px 12px;
   cursor: pointer;
   background: transparent;
   border: none;
@@ -314,6 +337,12 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  /* ⭐ 图标槽统一 16×16 ⇒ 所有条目的文字左缘落在同一条轴上 (38px)。
+     antd 的图标按 em 缩放 (.anticon svg { width: 1em }) ⇒ 这里给槽
+     16px 字号, 图标才真正填满槽, 而不是 12px 的图标浮在 16px 的空槽里。 */
+  width: 16px;
+  height: 16px;
+  font-size: var(--text-md);
   flex-shrink: 0;
 }
 
@@ -369,17 +398,28 @@
    右下角通知入口 (MessageDock)
    ------------------------------------------------------------
    ⭐ 2026-10-29: 通知**面板**改走右抽屉, 这里只留 FAB。
+
+   ⭐⭐ 2026-11-19 批次 UX-v2: FAB 必须**避开对话输入框的发送键**
+   (实测 1280×800 下压住 896px² ⇒ 发送键点不到)。做法是把它抬到
+   composer 上方: 底边距走 --msgdock-bottom —— 有底部输入框的画布
+   (对话 / 员工工作台) 由 .content--composer 把它抬到 108px
+   (composer 88px + 20px 间距), 其余画布仍贴右下角。
    ============================================================ */
 
 .msgdock {
   position: fixed;
   right: var(--space-5);
-  bottom: var(--space-5);
+  bottom: var(--msgdock-bottom, var(--space-5));
   z-index: 900;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: var(--space-2);
+}
+
+/* 有底部输入框的画布: FAB 抬到 composer 上方 (不压发送键) */
+.content--composer {
+  --msgdock-bottom: 108px;
 }
 
 .msgdock-fab {
@@ -497,6 +537,86 @@
   .topnav-brand-sub {
     display: none;
   }
+}
+
+/* ============================================================
+   窄屏覆盖层左栏 (2026-11-19 批次 UX-v2 · PRD F-03)
+   ------------------------------------------------------------
+   ⭐ 为什么要改: 375px 下左栏仍**常驻** 260px ⇒ 主画布只剩 115px
+   (输入框只剩 67px, 实测)。窄屏时左栏改成**覆盖层**:
+   固定定位 ⇒ 脱离文档流 ⇒ 画布占满 100vw ⇒ 375px 下画布宽 375px
+   (验收线 ≥ 视口宽 − 32px = 343px)。
+   ⭐ 覆盖层**不挤压**画布 (fixed) ⇒ 唤出时画布不位移。
+   ⭐ 断点 768px (PRD F-03-a 的验收口径); 判定在 JS 里 (Sider 宽度是
+     props, 读不到 CSS var —— 见 views.ts 的注释), 这里只负责**形态**。
+   ============================================================ */
+
+/* 顶栏的汉堡入口 (窄屏唯一的左栏入口) */
+.topnav-menu-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  padding: 0;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  /* 图标按 em 缩放 ⇒ 16px 槽 = 16px 图标 */
+  font-size: var(--text-md);
+  cursor: pointer;
+  transition: background-color var(--motion-fast) ease, color var(--motion-fast) ease;
+}
+
+.topnav-menu-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+/* 遮罩: 点它收起左栏 (窄屏下画布在左栏底下, 不给遮罩就点不到画布) */
+.module-rail-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 999;
+  background: var(--bg-overlay);
+}
+
+/* 覆盖层形态的左栏: 固定在顶栏之下, 默认滑出视口左侧。
+   ⚠️⚠️ 选择器必须是 **.module-rail.module-rail-overlay** (两个类):
+   antd 的 `<Sider>` 用 CSS-in-JS 注入 `.ant-layout-sider { position: relative;
+   transition: all … }` —— 那是**运行时注入**的, 排在静态 CSS 之后 ⇒
+   同权重时**它赢** ⇒ 只写 `.module-rail-overlay` 的话 position/transition
+   会被 antd 盖回去(左栏就不 fixed 了)。加一个类把权重提上去。 */
+.module-rail.module-rail-overlay {
+  position: fixed;
+  top: var(--topnav-height);
+  bottom: 0;
+  /* ⚠️ height 必须显式置 auto: .module-rail 的 height:100% 在 fixed
+     定位下是"视口高" ⇒ 与 top/bottom 同时给会多出一屏 ⇒ 底部设置区
+     会被顶出视口。 */
+  height: auto;
+  z-index: 1000;
+  border-right: 1px solid var(--border-default);
+  box-shadow: var(--shadow-diffusion);
+  visibility: hidden;
+  transform: translateX(-100%);
+  transition: transform var(--motion-base) var(--ease-out-expo),
+              visibility 0s linear var(--motion-base);
+}
+
+.module-rail.module-rail-overlay-open {
+  visibility: visible;
+  transform: translateX(0);
+  transition: transform var(--motion-base) var(--ease-out-expo),
+              visibility 0s linear 0s;
+}
+
+/* 覆盖层里"折叠侧栏"没有意义 (它本来就是全宽展开的) */
+.module-rail.module-rail-overlay .module-rail-collapse {
+  display: none;
 }
 
 /* ============================================================

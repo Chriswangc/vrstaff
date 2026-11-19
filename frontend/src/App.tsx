@@ -53,6 +53,7 @@ import { useNavigationStore } from './stores/navigation'
 import { useDrawerStore } from './stores/drawer'
 import { useProfileStore } from './stores/profile'
 import { useWorkforceStore } from './stores/workforce'
+import { useNarrowViewport } from './hooks/useNarrowViewport'
 import { setUnauthorizedHandler, clearTokens } from './api/client'
 import { type Module, type View, CANVAS_TAB_VIEWS } from './views'
 import { resolveNavigation } from './shell/navigation'
@@ -79,6 +80,10 @@ export default function App() {
   })
   const [activeEmployeeId, setActiveEmployeeId] = useState<string | null>(null)
   const [navCollapsed, setNavCollapsed] = useState(false)
+  /* ⭐ 2026-11-19 批次 UX-v2 (PRD F-03): 窄屏 (<768px) 时左栏是**覆盖层**,
+     顶栏的汉堡钮控制它是否展开。宽屏下这两个状态都不起作用。 */
+  const narrow = useNarrowViewport()
+  const [railOpen, setRailOpen] = useState(false)
 
   // moduleRef: navigate() 需要读"当前模块", 但它被 useCallback 包着,
   // 直接依赖 module 会让回调随每次切换重建 (传给左栏 ⇒ 子树重渲染)。
@@ -142,6 +147,7 @@ export default function App() {
   const pendingEmployeeId = useNavigationStore((s) => s.pendingEmployeeId)
 
   const openDrawer = useDrawerStore((s) => s.open)
+  const closeDrawer = useDrawerStore((s) => s.close)
 
   /**
    * ⭐ 统一的"去某处"入口。
@@ -164,23 +170,38 @@ export default function App() {
       moduleRef.current = r.module
       setModule(r.module)
 
+      /* ⭐ 窄屏覆盖层: **任何**一次导航都收起左栏 (选了画布入口, 也要选
+         抽屉型入口 —— 否则左栏的遮罩把画布盖着, 用户以为点不动)。 */
+      setRailOpen(false)
+
       // 抽屉型视图 (docs / graph): 开右抽屉, **画布不动**
       if (r.drawer) {
         openDrawer(r.drawer, r.drawerPayload)
         return
       }
 
+      /* ⭐⭐⭐ F-02 (2026-11-19 批次 UX-v2): 切画布 ⇒ 收起覆盖层抽屉。
+       *   此前 70vw 的知识图谱抽屉开着之后**一直**开着 (实测 8 个视图的
+       *   截图里它都盖着画布) ⇒ 用户点了左栏"像没反应"。
+       *   ⚠ 这里判的是**解析结果** `r.drawer` (null ⇒ 这次是换画布),
+       *     **不是**重新判断 nav 槽位 —— 后者会把"抽屉 vs 画布"的判断
+       *     变成第二个主人 (moduleDeepLink.test.ts 守的正是这一条:
+       *     `nav === 'drawer'` 的分支只允许出现在 shell/navigation.ts)。 */
+      closeDrawer()
+
       if (r.canvas) {
         setCanvasByModule((prev) => ({ ...prev, [r.module]: r.canvas as View }))
       }
       if (employeeId !== undefined) setActiveEmployeeId(employeeId)
     },
-    [openDrawer],
+    [openDrawer, closeDrawer],
   )
 
   const switchModule = useCallback((m: Module) => {
     moduleRef.current = m
     setModule(m)
+    // 窄屏覆盖层: 切模块后左栏收起 (否则左栏盖住新模块的画布)
+    setRailOpen(false)
   }, [])
 
   const openEmployee = useCallback(
@@ -189,8 +210,11 @@ export default function App() {
       moduleRef.current = 'workforce'
       setModule('workforce')
       setCanvasByModule((prev) => ({ ...prev, workforce: 'workspace' }))
+      setRailOpen(false)
+      // ⭐ 换画布 ⇒ 抽屉让位 (与 navigate 同一条纪律)
+      closeDrawer()
     },
-    [],
+    [closeDrawer],
   )
 
   useEffect(() => {
@@ -201,6 +225,22 @@ export default function App() {
     nav.consumeEmployee()
     nav.consumeView()
   }, [pendingView, pendingEmployeeId, navigate])
+
+  /* ⭐ 窄屏覆盖层左栏: ESC 也能收起 (键盘可达 —— TEAM.md §3-7)。 */
+  useEffect(() => {
+    if (!railOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' || e.key === 'Esc') setRailOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [railOpen])
+
+  /* ⭐ 视口变宽 ⇒ 左栏回到常驻形态 ⇒ 覆盖层的"展开"状态必须复位,
+     否则下一次变窄时它会**莫名其妙地自己弹出来**。 */
+  useEffect(() => {
+    if (!narrow) setRailOpen(false)
+  }, [narrow])
 
   // ⚠️ 所有 hook 必须在任何早返回**之前**注册 (tests/appHooksOrder.test.ts)。
   //   一旦有 hook 落到早返回之后, React 直接抛
@@ -215,11 +255,22 @@ export default function App() {
     ? (employees.find((e) => e.employee_id === activeEmployeeId) ?? null)
     : null
 
+  /* ⭐ 这些画布底部钉着**输入框** (composer) ⇒ 右下角的通知 FAB 必须
+     抬到它上方 (实测 1280×800 下 FAB 压住发送键 896px² ⇒ 发送键点不到)。
+     ⇒ 由 .content--composer 把 --msgdock-bottom 抬到 108px (composer
+     88px + 20px 间距); 其余画布仍贴右下角。 */
+  const hasBottomComposer = view === 'chat' || view === 'workspace'
+
   return (
     <Layout style={{ height: '100dvh' }}>
       {/* dvh 而非 vh: 移动端浏览器地址栏收展时 100vh 会高出一截, 布局跳动 */}
       <Header className="topnav-shell" style={{ padding: 0, height: 'var(--topnav-height)', lineHeight: 'normal' }}>
-        <TopNav />
+        {/* ⭐ 窄屏: 顶栏出汉堡入口 (左栏覆盖层的唯一入口) */}
+        <TopNav
+          narrow={narrow}
+          railOpen={railOpen}
+          onToggleRail={() => setRailOpen((v) => !v)}
+        />
       </Header>
       <Layout style={{ overflow: 'hidden', background: 'var(--bg-app)' }}>
         {/* 左栏自带 Sider (width/collapsedWidth 是 props, 读不到 CSS var,
@@ -233,12 +284,16 @@ export default function App() {
           onModuleChange={switchModule}
           onNavigate={(v) => navigate(v)}
           onOpenEmployee={openEmployee}
+          /* ⭐ 窄屏: 左栏变覆盖层 (fixed ⇒ 画布占满 100vw) */
+          overlay={narrow}
+          overlayOpen={narrow && railOpen}
+          onOverlayClose={() => setRailOpen(false)}
         />
         <Layout style={{ overflow: 'hidden', background: 'var(--bg-app)' }}>
           <Content
-            // ⭐ key={view}: 切页面重挂内容区, 触发 .view-enter 入场动效 (300ms)。
+            // ⭐ key={view}: 切页面重挂内容区, 触发 .view-enter 入场动效 (250ms)。
             key={view}
-            className="view-enter"
+            className={`view-enter${hasBottomComposer ? ' content--composer' : ''}`}
             style={{
               overflow: 'hidden',
               background: 'var(--bg-app)',

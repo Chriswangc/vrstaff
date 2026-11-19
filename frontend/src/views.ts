@@ -254,6 +254,13 @@ export interface RailGroupDef {
 
 export const RAIL_GROUPS: RailGroupDef[] = [
   // ---------- 知识库 ----------
+  // ⭐⭐ 2026-11-19 批次 UX-v2 (设计 IA-4): 「对话检索」是知识库模块的
+  //   **主画布**, 此前只有"会话列表里的某一条"能指向它 ⇒ 会话列表为空时,
+  //   左栏里**没有任何东西**指向当前画布 (用户不知道自己在对话页)。
+  //   ⇒ 给它一个**常驻静态入口**; 「会话」组退成它下面的历史列表。
+  //   ⚠️ 可达性契约不破: `chat` 同时出现在静态项与 LIST_VIEWS.conversations
+  //      里 ⇒ 可达集合(去重后)仍然**恰好 14 个 view id**。
+  { id: 'knowledge-home', module: 'knowledge', title: '知识库', canvas: ['chat'] },
   { id: 'conversations', module: 'knowledge', title: '会话', list: 'conversations' },
   { id: 'documents', module: 'knowledge', title: '文档', list: 'documents' },
   // ---------- 虚拟员工 ----------

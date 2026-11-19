@@ -68,7 +68,7 @@
   padding: 10px 12px;
   overflow: auto;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 1.7;
   color: var(--code-color);
   white-space: pre;
@@ -396,7 +396,7 @@
 .usrm-text-c--c-muted-fs-12
 {
   color: var(--text-tertiary);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 /* UserMenu.tsx */

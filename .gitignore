@@ -1,4 +1,4 @@
-# ============================================================
+﻿# ============================================================
 # VRstaff — 企业智能客服 Agent 系统
 # 社区标准 .gitignore(参考 GitHub / gitignore.io 模板)
 # ============================================================
@@ -55,6 +55,14 @@ build/
 #    spec / 桥接脚本, 它们必须入库。整目录 ignore 会静默吞掉源码 ——
 #    本仓已经吃过一次"整目录 ignore 吞掉 seed_data.py"的亏(见下方
 #    数据/模型 段的警告)。
+
+# --- 临时采证脚本(不进版本库) ---
+# ⚠️ frontend/e2e/_*.spec.ts 是"用完即删"的采证脚本, 但 Playwright 的默认
+#    testMatch 会收 **/*.spec.ts ⇒ 不 ignore 的话它会被 CI **当成用例跑**。
+frontend/e2e/_*.spec.ts
+# ⚠️ 采证截图的落点: 本批的视觉证据由部门目录归档(dev-team/evidence/), 仓库里
+#    不留二进制图 ⇒ 免得有人 git add -A 把 PNG 一起带进来。
+evidence/
 frontend/test-results/
 frontend/playwright-report/
 frontend/blob-report/

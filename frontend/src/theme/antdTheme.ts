@@ -141,7 +141,8 @@ export function buildThemeConfig(): ThemeConfig {
       },
       Statistic: {
         titleFontSize: px(t.textSm),
-        contentFontSize: 28,
+        // ⭐ 2026-11-19 批次 UX-v2: 字面量 28 归 token (KPI 数字并入 32px 档)
+        contentFontSize: px(t.textStat),
         colorText: t.textPrimary,
         colorTextDescription: t.textSecondary,
       },

@@ -194,14 +194,34 @@ describe('左栏分组表 (可达性契约)', () => {
     }
   })
 
-  it('知识库 = 会话 + 文档; 虚拟员工 = 工位 + 编排 + 审批 + 观测', () => {
-    expect(railGroupsOf('knowledge').map((g) => g.id)).toEqual(['conversations', 'documents'])
+  it('知识库 = 对话检索 + 会话 + 文档; 虚拟员工 = 工位 + 编排 + 审批 + 观测', () => {
+    // ⭐ 2026-11-19 批次 UX-v2 (设计 IA-4, 评审 §2.1 已批准):
+    //   知识库模块新增**常驻静态入口组** `knowledge-home` (canvas: ['chat'])
+    //   ⇒ 「对话检索」不再只能从会话列表里点进去 (会话列表为空时左栏就没
+    //   任何东西指向当前画布)。
+    //   ⚠️ 这条断言是**评审明确授权**同步改的 (review-vrstaff-v2 §2.1
+    //      「需同步改 viewsRegistry.test.ts:197-205 一处断言」);
+    //      可达性契约本身不破 (chat 被静态项与动态列表各算一次)。
+    expect(railGroupsOf('knowledge').map((g) => g.id)).toEqual([
+      'knowledge-home',
+      'conversations',
+      'documents',
+    ])
     expect(railGroupsOf('workforce').map((g) => g.id)).toEqual([
       'stations',
       'orchestration',
       'approvals',
       'observability',
     ])
+  })
+
+  it('⭐⭐ 知识库有**常驻静态入口**指向主画布「对话检索」(IA-4)', () => {
+    // ⚠️ 这条守的是"会话列表为空时, 左栏仍然有一个东西指向当前画布"。
+    const home = railGroupsOf('knowledge').find((g) => g.id === 'knowledge-home')
+    expect(home, '知识库模块缺少常驻静态入口组 knowledge-home').toBeTruthy()
+    expect(home!.canvas).toEqual(['chat'])
+    // 它必须是**静态**入口 (不是又一份动态列表)
+    expect(home!.list, 'knowledge-home 是静态入口组, 不该带动态列表').toBeUndefined()
   })
 
   it('⭐ docs / graph 是**抽屉型**视图 —— 它们永远不成为画布', () => {
