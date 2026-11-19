@@ -139,50 +139,54 @@ export default function EmployeeWorkspace({ employee }: { employee: EmployeeItem
           >
             {employee.description || '职责尚未在名册中声明。'}
           </div>
-        </div>
 
-        <Space size={6} style={{ flexShrink: 0 }}>
-          {caps.length === 0 ? (
-            <Tooltip title="该员工没有绑定任何 MCP server，只使用共享知识库检索。">
-              <Tag
-                style={{
-                  background: 'transparent',
-                  borderColor: 'var(--border-default)',
-                  color: 'var(--text-tertiary)',
-                }}
-              >
-                仅共享知识库
-              </Tag>
-            </Tooltip>
-          ) : (
-            caps.map((c) => {
-              /* ⭐⭐ 2026-11-19 批次 UX-v3 (设计 P0-11): 与名册页**同一条**纪律 ——
-                 演示档标记走 DemoBadge, chip 文字色**统一中性**。
-                 (此前这里是 "(demo)" 内联文本 + 按 risk 档染色 ⇒ 与名册页
-                 一模一样的缺陷, 两处却长得不一样。) */
-              const { label, isDemo } = splitDemoSuffix(c.name)
-              return (
-                <Tooltip key={c.server_id} title={`风险档：${RISK_LABELS[c.risk]?.text ?? c.risk}（server 级）`}>
-                  <Tag
-                    style={{
-                      background: 'transparent',
-                      borderColor: 'var(--border-default)',
-                      color: 'var(--text-secondary)',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 4,
-                    }}
-                  >
-                    {label}
-                    {isDemo && (
-                      <DemoBadge title="演示档：该能力为演示数据，未接真实业务系统" />
-                    )}
-                  </Tag>
-                </Tooltip>
-              )
-            })
-          )}
-        </Space>
+          {/* ⭐⭐ 2026-11-19 批次 UX-v4 (设计 P1-7): 能力 chip 移到**姓名下方第二行**。
+              此前 chip 在头部块的**最右端** ⇒ chip 与姓名的水平距离实测 ~1100px
+              ⇒ 用户读"这位同事叫什么"要横跨整个屏幕才能找到他的能力。
+              ⇒ 现在 chip 紧跟在姓名/职责下方 ⇒ 视线不用横跳。 */}
+          <div className="ws-caps-row" data-testid="ws-capability-row">
+            {caps.length === 0 ? (
+              <Tooltip title="该员工没有绑定任何 MCP server，只使用共享知识库检索。">
+                <Tag
+                  style={{
+                    background: 'transparent',
+                    borderColor: 'var(--border-default)',
+                    color: 'var(--text-tertiary)',
+                  }}
+                >
+                  仅共享知识库
+                </Tag>
+              </Tooltip>
+            ) : (
+              caps.map((c) => {
+                /* ⭐⭐ 2026-11-19 批次 UX-v3 (设计 P0-11): 与名册页**同一条**纪律 ——
+                   演示档标记走 DemoBadge, chip 文字色**统一中性**。
+                   (此前这里是 "(demo)" 内联文本 + 按 risk 档染色 ⇒ 与名册页
+                   一模一样的缺陷, 两处却长得不一样。) */
+                const { label, isDemo } = splitDemoSuffix(c.name)
+                return (
+                  <Tooltip key={c.server_id} title={`风险档：${RISK_LABELS[c.risk]?.text ?? c.risk}（server 级）`}>
+                    <Tag
+                      style={{
+                        background: 'transparent',
+                        borderColor: 'var(--border-default)',
+                        color: 'var(--text-secondary)',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 4,
+                      }}
+                    >
+                      {label}
+                      {isDemo && (
+                        <DemoBadge title="演示档：该能力为演示数据，未接真实业务系统" />
+                      )}
+                    </Tag>
+                  </Tooltip>
+                )
+              })
+            )}
+          </div>
+        </div>
       </header>
 
       {/* ---------- 三个 tab ---------- */}

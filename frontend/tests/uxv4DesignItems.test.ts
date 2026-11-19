@@ -26,10 +26,12 @@ const STYLES = join(SRC, 'styles')
 
 const CHAT_CSS = readFileSync(join(STYLES, 'views', 'chat.css'), 'utf-8')
 const WORKFORCE_CSS = readFileSync(join(STYLES, 'views', 'workforce.css'), 'utf-8')
+const EMPLOYEES_CSS = readFileSync(join(STYLES, 'views', 'employees.css'), 'utf-8')
 const EMPLOYEES_PAGE = readFileSync(join(SRC, 'components', 'pages', 'EmployeesPage.tsx'), 'utf-8')
 const ORCH_PAGE = readFileSync(join(SRC, 'components', 'pages', 'OrchestrationPage.tsx'), 'utf-8')
 const OBS_PAGE = readFileSync(join(SRC, 'components', 'pages', 'ObservabilityPage.tsx'), 'utf-8')
 const DAG_CANVAS = readFileSync(join(SRC, 'components', 'pages', 'DagCanvas.tsx'), 'utf-8')
+const WORKSPACE = readFileSync(join(SRC, 'components', 'EmployeeWorkspace.tsx'), 'utf-8')
 const SIDEBAR = readFileSync(join(SRC, 'components', 'Sidebar.tsx'), 'utf-8')
 
 /** 剥掉 TS 注释 —— 本仓库的纪律是"凡是判断都写进注释", 不剥会假红。 */
@@ -143,6 +145,37 @@ describe('设计 P1-13 · 会话列表定高滚动 + 「文档」「会话」两
   it('⭐⭐ 反向自检: 判据本身能看见规则(扫描器失明 = 守卫假绿)', () => {
     expect(ruleBody(CHAT_CSS, '.side-panel--embedded')).not.toBe('')
     expect(ruleBody(CHAT_CSS, '.side-panel--nonexistent')).toBe('')
+  })
+})
+
+describe('设计 P1-7 · 员工工作台能力 chip 移到姓名下方第二行', () => {
+  it('⭐⭐⭐ 能力 chip 在姓名块**内部**(不在头部块的另一端)', () => {
+    const code = stripComments(WORKSPACE)
+    const nameIdx = code.indexOf('ws-block-mw ws-block-mw--mw-0-fx-1')
+    const capsIdx = code.indexOf('data-testid="ws-capability-row"')
+    expect(nameIdx, '找不到员工姓名块').toBeGreaterThanOrEqual(0)
+    expect(capsIdx, '找不到能力 chip 行').toBeGreaterThanOrEqual(0)
+    // chip 行必须**在**姓名块里 (姓名块之后、它自己的 </div> 之前)
+    const after = code.slice(nameIdx, capsIdx)
+    expect(
+      after,
+      '能力 chip 不在姓名块内部 ⇒ chip 仍在头部块另一端(与姓名相隔一整屏)',
+    ).toMatch(/ws-caps-row|data-testid="ws-capability-row"/)
+  })
+
+  it('⭐⭐⭐ 头部块里不再有独立的 chip 容器(那是"另一端"的旧位置)', () => {
+    const code = stripComments(WORKSPACE)
+    // 旧结构: <Space size={6} style={{ flexShrink: 0 }}> 包裹 chip
+    expect(code, '能力 chip 还在头部块的 Space 容器里').not.toMatch(
+      /<Space size=\{6\} style=\{\{ flexShrink: 0 \}\}>\s*\{caps\.length/,
+    )
+  })
+
+  it('⭐⭐ 样式层: chip 行允许换行(能力多时不撑破头部)', () => {
+    const body = allRuleBodies(EMPLOYEES_CSS, '.ws-caps-row')
+    expect(body, 'employees.css 里没有 .ws-caps-row 规则').not.toBe('')
+    expect(body, 'chip 行必须换行').toMatch(/flex-wrap:\s*wrap;/)
+    expect(body, 'chip 行必须能收缩').toMatch(/min-width:\s*0;/)
   })
 })
 

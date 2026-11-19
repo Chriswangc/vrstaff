@@ -676,6 +676,22 @@
   white-space: nowrap;
 }
 
+/* ---------- EmployeeWorkspace.tsx · 能力 chip 行 (2026-11-19 UX-v4 · 设计 P1-7) ----------
+   ⭐ 能力 chip 从头部块的**最右端**移到**姓名下方第二行** ——
+     此前 chip 与姓名的水平距离实测 ~1100px ⇒ 用户读"这位同事叫什么"要横跨
+     整个屏幕才能找到他的能力 (chip 归属谁, 一眼看不出来)。
+   ⇒ 现在 chip 紧跟在姓名/职责下方 ⇒ 视线不用横跳。
+   ⇒ 允许换行 (capabilities 多时不撑破头部)。 */
+.ws-caps-row
+{
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  min-width: 0;
+}
+
 /* EmployeeWorkspace.tsx */
 .ws-block-fx--fx-1-mh-0-ov-hidden
 {
