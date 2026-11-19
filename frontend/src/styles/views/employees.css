@@ -1002,8 +1002,21 @@
   }
 }
 
-@media (max-width: 640px) {
+/* ⭐ 2026-11-19 批次 UX-v4 (PRD F-13-e): 断点刻度全站统一为 **1200 / 768 / 480**。
+   768 与产品侧 `useNarrowViewport::NARROW_BREAKPOINT` 同值 ⇒ CSS 形态与 JS 形态
+   同一档 (此前这里是 640px ⇒ 641~768px 之间: JS 已按窄屏把左栏收成覆盖层,
+   而 CSS 还按宽屏排版 ⇒ **两套形态半屏重叠**)。 */
+@media (max-width: 768px) {
   .chief-block {
     --card-cols: 1;
+  }
+}
+
+/* 超窄档 (375px 手机): 页面留白收到 16px, 否则画布两侧各 32px 白边
+   ⇒ 真正的可用宽度只剩 311px。 */
+@media (max-width: 480px) {
+  .chief-block,
+  .roster-box-p {
+    padding: var(--space-4);
   }
 }

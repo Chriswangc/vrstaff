@@ -706,7 +706,7 @@ body.office-immersive .topnav-shell {
    · ≤1200px: 3 列 → 2 列。display:contents 让三排**摊平**成一张
      两列的网格 —— 否则"一排 3 个"在两列下会折行, 折出来的第二行
      与它的"远近"对不上, 透视就散了。
-   · ≤760px: 2 列 → 1 列。房间退化成"一列工位", 逐排缩小也一并取消
+   · ≤768px: 2 列 → 1 列。房间退化成"一列工位", 逐排缩小也一并取消
      (一列时"远近"已经没有意义, 保留缩放只会让人误以为有层次)。
    ============================================================ */
 @media (max-width: 1200px) {
@@ -728,13 +728,28 @@ body.office-immersive .topnav-shell {
   }
 }
 
-@media (max-width: 760px) {
+/* ⭐ 2026-11-19 批次 UX-v4 (PRD F-13-e): 断点刻度全站统一为 **1200 / 768 / 480**。
+   此前这里是 760px ⇒ 761~768px 之间 JS 已按窄屏收左栏、CSS 还按宽屏排工位。 */
+@media (max-width: 768px) {
   .office-desks {
     grid-template-columns: minmax(0, 340px);
   }
 
   .office-room-wall {
     aspect-ratio: 40 / 12;
+  }
+}
+
+/* 超窄档 (375px 手机): 页面留白收到 16px + 工位列再收一档。
+   ⭐ 房间画板本身是**固定比例**的场景 (--office-* 自包含画板),
+     不跟着页面留白缩 —— 这里只收**页面的**留白。 */
+@media (max-width: 480px) {
+  .office-page {
+    padding: var(--space-4);
+  }
+
+  .office-desks {
+    grid-template-columns: minmax(0, 280px);
   }
 }
 

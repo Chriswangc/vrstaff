@@ -1113,3 +1113,27 @@
   font-size: var(--text-sm);
   color: var(--text-tertiary);
 }
+
+/* ============================================================
+   窄屏档 (2026-11-19 批次 UX-v4 · PRD F-13-e)
+   ------------------------------------------------------------
+   ⭐ 断点刻度全站统一: **1200 / 768 / 480**。
+   ⭐ 关键约束: 三块(欢迎卡 / 推荐词组 / 输入区)的**左内边距必须一起变** ——
+     只改一块 ⇒ 三块左缘不在同一条轴上 (PRD F-05-b) ⇒ 这里三条规则同档同值。
+   ============================================================ */
+@media (max-width: 768px) {
+  .chat-block-fx-2--fx-1-d-flex-ai-center-jc-fs-p-24px-maw-chat-max-width-m-0-auto-w-full,
+  .chat-box-p--p-0-24px-16px-maw-chat-max-width-m-0-auto-w-full,
+  .chat-block-fs2--fs2-0-p-12px-24px-20px-maw-chat-max-width-w-full-1u4djz {
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 480px) {
+  .chat-block-fx-2--fx-1-d-flex-ai-center-jc-fs-p-24px-maw-chat-max-width-m-0-auto-w-full,
+  .chat-box-p--p-0-24px-16px-maw-chat-max-width-m-0-auto-w-full,
+  .chat-block-fs2--fs2-0-p-12px-24px-20px-maw-chat-max-width-w-full-1u4djz {
+    padding-left: var(--space-3);
+    padding-right: var(--space-3);
+  }
+}

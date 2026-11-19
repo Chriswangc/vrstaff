@@ -650,8 +650,19 @@
   }
 }
 
-@media (max-width: 640px) {
+/* ⭐ 2026-11-19 批次 UX-v4 (PRD F-13-e): 断点刻度全站统一为 **1200 / 768 / 480**。
+   768 与产品侧 `useNarrowViewport::NARROW_BREAKPOINT` 同值 (此前这里是 640px
+   ⇒ 641~768px 之间 CSS 与 JS 的窄屏判定不一致)。 */
+@media (max-width: 768px) {
   .obs-block {
     --card-cols: 1;
+  }
+}
+
+/* 超窄档 (375px 手机): 页面留白收到 16px */
+@media (max-width: 480px) {
+  .orch-block,
+  .wf-block-p {
+    padding: var(--space-4);
   }
 }
