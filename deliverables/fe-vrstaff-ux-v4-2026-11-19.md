@@ -315,13 +315,46 @@ $ # 自写扫描: 样式层每个类名是否真的被组件用上（= deadCssCl
 
 ---
 
-## 8. 回执
+## 8. 与并行批次（后端 B3 / `feature/fe-ux-v4-b3-2026-11-20`）的合并提示
+
+> ⚠️ **这一节是给技术总监的合并指引**：本批与并行批次有**同一处语义冲突**与**一处文本冲突**。
+
+### 8.1 语义冲突：Trigger 漏斗的「两级 vs 同数」
+
+| 项 | 内容 |
+|---|---|
+| 事实 | 后端 B3（`be/b3-funnel-2026-11-19`，commit `de4c89a`）把漏斗口径**改了**：`llm_accepted` = 二筛采纳，`task_created` = **真建出了任务**（= `llm_accepted − task_create_failed`）⇒ 两者**不再是同一个 COUNT** ⇒ **真正的两级漏斗变成正确的画法** |
+| 本分支的做法 | 按派单给的硬约束（"AI 工程师实测：`task_created ≡ llm_accepted` ⇒ 不许画两级"）⇒ 把两者**合并成一格**并标注「同数」⇒ **对 B3 之前的后端是正确的，对 B3 之后是错的** |
+| 并行批次已改对 | `feature/fe-ux-v4-b3-2026-11-20`（工作树 `.wtfe5`，从本批的 `8d39c9e` 分出）已把面板改成**真正的两级漏斗**（新增 `AutonomyFunnel.tsx`，差额 = 建任务失败），并删掉了「同数」那句 |
+| ⇒ 合并建议 | **先合 `.wtfe5`，再合本分支**（或把本分支 rebase 到 `.wtfe5` 之上）。本分支的 `AutonomyPanel.tsx` / `api/autonomy.ts` / `autonomyPanel.test.tsx` 会被 B3 的版本覆盖 ⇒ **本报告 §1.1 里关于漏斗「合并成一格」的描述，以 B3 批次为准**（本分支其余部分 —— patrol 巡检区 / counters / delivery 区 —— B3 没有动，仍然有效） |
+
+### 8.2 文本冲突：只有 1 个文件
+
+`git merge-tree feature/fe-ux-v4-2026-11-19 feature/fe-ux-v4-b3-2026-11-20` 的结果：
+
+```
+CONFLICT (content): Merge conflict in frontend/src/components/fetchState.ts
+（其余文件全部自动合并：workforce.css / antdTheme.ts 均可自动合并）
+```
+
+**冲突原因**：两个分支**各自**往 `FETCH_STATE_LENGTH_GATED_FILES` 里登记了**同一条**（`components/AutonomyPanel.tsx` / `occurrences: 1`），措辞不同 ⇒ git 判成冲突。
+
+**解法**：**只保留一条**（两条语义完全等价：都是"巡检阻塞条按 blockers 条数门控，空 = 前置满足，不是取不到"）。⚠️ **不要保留两条**（同一文件登记两次会让这张表失真）。
+
+### 8.3 重复劳动说明
+
+`frontend/src/theme/antdTheme.ts` 在两个分支上**内容完全一致**（`git diff` 为空）⇒ 两边各自实现了同一份 F-07 映射（合并时无冲突，但有一份重复劳动）。`frontend/src/theme/antdTheme.ts` / `brandLanding.test.tsx` / `numberTruth.test.tsx` 等在两个分支上都出现，是因为它们**同源于公共祖先 `8d39c9e`**（本批的 wip 存档），不是新冲突。
+
+---
+
+## 9. 回执
 
 | 项 | 值 |
 |---|---|
 | 分支 | `feature/fe-ux-v4-2026-11-19`（工作树 `C:\codePlace\VRstaff\.wtfe4`，基线 `release/vrstaff-v2-2026-11-19` = `fc46ed1`） |
 | 提交 | `e9eedbc` `e7b1661` `8d39c9e` `42b9be6` `3413e2a` `b61d2ad` `c2d07dd` `3e26b44` |
 | 合并状态 | **未合入任何别的分支**（dev / release / 别人的 worktree 都没动） |
+| 与并行批次的关系 | 与 `feature/fe-ux-v4-b3-2026-11-20`（后端 B3 前端同步）**有 1 处语义冲突 + 1 处文本冲突**，解法见 **§8**；建议**先合 B3 批次再合本分支** |
 | 本机跑过的命令 | `npx tsc --noEmit`（rc=0）/ `npx tsc -p tsconfig.tests.json --noEmit`（rc=0）/ `pytest 两条新守卫 -q`（12 passed）/ `verify_e2e_catches_regressions --check-anchors`（1127 条全命中 1 次）/ `readme_test_counts --write` + `--check`（一致）/ 死类名自写扫描（0 条新增） |
 | 未跑（待统一跑） | `npx vitest run` / `npx playwright test` / `npm run build` / `npm run gen:tokens` / 既有两条后端守卫复跑 / 逐屏截图 |
 | 需要技术总监裁定或补的 | ① 回归后把 §2.3 的实测数字表填上；② C 组 P2-1 与 F-13-a/b/c/d 是否放下一批（需要能跑测试的窗口）；③ P1-2（办公室缩放）与 P1-15 的范围确认 |
