@@ -3010,7 +3010,13 @@ def main() -> int:
             #   以 `#` 开头 ⇒ 探针退化成空 ⇒ 那道"替换确实写进去了"的校验被**跳过**。
             #   ⇒ 这里让**注释在前、hex 在后**: 探针非空且能命中。
             BACKEND_ROOT.parent / "frontend" / "src" / "styles" / "office.css",
-            r"^  background: var\(--office-board-bg\);$",
+            # ⚠ 2026-11-19 批次 UX-v2: 公告板(office-hud)改中性面后, 锚点跟着搬 ——
+            #   旧锚点 `background: var(--office-board-bg)` 那行已经不存在了 ⇒
+            #   命中 0 次 ⇒ 这条变异被**静默跳过**(不是变红!) ⇒
+            #   "office.css 里没有裸 hex"这个性质本轮没人验证。
+            #   ⇒ 锚点改指新的一行; 它在 office.css 里**恰好命中 1 次**
+            #      (check-anchors 闸门会核这一条)。
+            r"^  background: var\(--bg-canvas\);$",
             "  /* 变异: 色值写死(唯一出处应是 tokens.css) */\n  background: #EEF1F5;",
             ["tests/officeScene.test.tsx"],
         ),

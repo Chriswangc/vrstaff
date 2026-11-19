@@ -148,19 +148,33 @@
   --weight-body: 450;
   --tracking-display: -0.02em;
   --tracking-body: 0;
-  --leading-display: 1.25;
-  --leading-body: 1.55;
+  /* ⭐ 2026-11-19 批次 UX-v2: 行高按 TEAM.md §3 前端美观第 2 条收敛
+     (1.55 / 1.25 → 1.5 / 1.3)。正文 1.5 是中文长行的舒适值, 标题 1.3
+     让区块标题与正文拉开密度差。 */
+  --leading-display: 1.3;
+  --leading-body: 1.5;
 
-  /* ---------- 字号 (13px 基准: 高密度工作台, 不改) ---------- */
-  --text-xs: 11px;
+  /* ---------- 字号阶梯 (TEAM.md §3 前端美观第 2 条: 12/14/16/20/24/32) ----------
+     ⭐⭐ 2026-11-19 批次 UX-v2: 此前是 11/12/13/14/16/20/24/28/32 ——
+        11px 与 13px 两档**退出**阶梯 (11px 中文笔画粘连, 13px 让"标题比正文
+        只大 2px" ⇒ 层级塌陷), 28px 的 KPI 数字并入 32px。
+        唯一去向: 12(徽标/表格) / 14(正文) / 16(小标题) / 20(区块标题) /
+        24(页标题) / 32(主标题·KPI)。
+     ⭐ --text-xs 与 --text-sm **同为 12px 是有意的**:
+        xs 给**有底色的徽标**(彩色底上的深/白字), sm 给**无底面的正文** ——
+        两者视觉密度不同, 字号相同。
+     ⭐ --text-table 是**表格专用档** (12px): 正文 14px 之后, 密集表格若
+        跟着 +1px 会整页变松 ⇒ 表格与正文的密度差是**故意的**, 不是不一致。 */
+  --text-xs: 12px;
   --text-sm: 12px;
-  --text-base: 13px;
-  --text-md: 14px;
-  --text-lg: 16px;
-  --text-xl: 20px;
-  --text-2xl: 24px;
+  --text-base: 14px;
+  --text-md: 16px;
+  --text-lg: 20px;
+  --text-xl: 24px;
+  --text-2xl: 32px;
   --text-3xl: 32px;
-  --text-stat: 28px;
+  --text-stat: 32px;
+  --text-table: 12px;
 
   /* ---------- 间距 (4px 基础, 不改) ----------
      ⚠️ 间距刻度**不动** —— 它是全站的密度基准, 改了会牵动每一处布局。
@@ -324,12 +338,14 @@
   --office-person-fallback-cloth: #8A93A3;
   --office-person-fallback-deep: #6E7787;
 
-  /* ---------- 动效引擎 (动效只服务功能, 无线性缓动) ---------- */
+  /* ---------- 动效引擎 (动效只服务功能, 无线性缓动) ----------
+     ⭐ 2026-11-19 批次 UX-v2: 刻度按 TEAM.md §3 前端美观第 6 条收敛到
+        150/200/250ms —— 此前 120ms (偏飘) 与 320ms (偏拖) 都在区间外。 */
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
-  --motion-fast: 120ms;
+  --motion-fast: 150ms;
   --motion-base: 200ms;
-  --motion-slow: 320ms;
+  --motion-slow: 250ms;
 
   /* ---------- 辉光: 仅状态编码, 紧环非霓虹晕 (全站只有 4 个位置) ---------- */
   --glow-live: 0 0 0 3px rgba(4, 120, 87, 0.18);
@@ -474,7 +490,7 @@ html {
   border-radius: var(--radius-sm);
   background: rgba(255, 255, 255, 0.08);
   color: var(--code-color);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 1;
   cursor: pointer;
   opacity: 0;
@@ -494,8 +510,9 @@ html {
   padding: 0;
   background: transparent;
   color: var(--code-color);
-  font-size: 13px;
-  line-height: 1.55;
+  /* ⭐ 2026-11-19 批次 UX-v2: 字面量 13px 归 token (阶梯里 13 已退出) */
+  font-size: var(--text-base);
+  line-height: var(--leading-body);
 }
 .markdown-body ul, .markdown-body ol {
   margin: 8px 0 12px;
@@ -514,7 +531,9 @@ html {
   width: 100%;
   border-collapse: collapse;
   margin: 12px 0;
-  font-size: 13px;
+  /* ⭐ 表格走**自己的密度档** (12px) —— 正文 14px 之后, 表格若跟着 +1px
+     会整页变松; 表格与正文的密度差是故意的 (见 --text-table 的注释)。 */
+  font-size: var(--text-table);
 }
 .markdown-body th, .markdown-body td {
   padding: 6px 10px;
@@ -600,14 +619,14 @@ html {
   animation-delay: calc(var(--stagger, 0) * 40ms);
 }
 
-/* ---------- 视图切换入场 (300ms 淡入, brief 动效原则) ---------- */
+/* ---------- 视图切换入场 (250ms 淡入, brief 动效原则) ---------- */
 @keyframes view-enter {
   from { opacity: 0; transform: translateY(6px); }
   to   { opacity: 1; transform: translateY(0); }
 }
 
 .view-enter {
-  animation: view-enter 300ms var(--ease-out-expo) both;
+  animation: view-enter var(--motion-slow) var(--ease-out-expo) both;
 }
 
 /* ---------- 永续微动效: 在线状态呼吸点 ---------- */
@@ -848,7 +867,21 @@ html {
   border: none;
 }
 
-/* ---------- 数字排版: 等宽 + 表格数字 (KPI/统计) ---------- */
+/* ============================================================
+   表格密度档 (--text-table)
+   ------------------------------------------------------------
+   ⭐ 2026-11-19 批次 UX-v2: 正文基线 13 → 14px 之后, antd 表格
+   (size="small" 的密集表格) 跟着 +1px 会让整页变松、行高变高。
+   ⇒ 表格**单独一档** 12px: 表格与正文的密度差是**故意的**,
+   不是"不一致" (TEAM.md §3-2 的字号阶梯 + 设计规范 §3.2 角色表)。
+   ============================================================ */
+.ant-table {
+  font-size: var(--text-table);
+}
+
+/* ============================================================
+   数字排版: 等宽 + 表格数字 (KPI/统计)
+   ============================================================ */
 .stat-number {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;

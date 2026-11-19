@@ -15,21 +15,34 @@
 import type { ReactNode } from 'react'
 
 interface RailGroupProps {
+  /**
+   * 分组标题。
+   *
+   * ⚠️ 它同时是分组的 **testid 依据** (`rail-group-<title>`) ⇒
+   *   即便标题**不渲染**, 这个字符串也必须留着 ——
+   *   "分组存在" 与 "分组标题可见" 是两件事 (见下面的注释)。
+   */
   title: string
   collapsed: boolean
   children: ReactNode
-  /** 分组是否可折叠 (当前一律平铺, 留口) */
-  collapsible?: boolean
+  /**
+   * ⭐ 2026-11-19 批次 UX-v2 (设计 IA-1 / P0-2): **单条目组不渲染组标题**。
+   *   此前组标题「编排」下面压着一个也叫「编排」的条目 —— 纯粹是噪音。
+   *   ⇒ 静态单条目组只出条目 (图标 + 注册表文案), 不出组标题。
+   */
+  hideTitle?: boolean
 }
 
 /** 一个左栏分组。折叠态只出内容, 不出标题 (省掉 2px 竖线与文字)。 */
-export function RailGroup({ title, collapsed, children }: RailGroupProps) {
+export function RailGroup({ title, collapsed, children, hideTitle }: RailGroupProps) {
   return (
     <section className={`rail-group${collapsed ? ' rail-group-collapsed' : ''}`} data-testid={`rail-group-${title}`}>
       {/* ⭐ 标题单独一个 testid: 分组"存在"(rail-group-工位) 与 分组"标题可见"
           (rail-group-title-工位) 是两件事 —— 折叠态下前者还在、后者退场。
-          混用一个 testid 断言, 守卫就分不清自己在守哪一条性质。 */}
-      {!collapsed && (
+          混用一个 testid 断言, 守卫就分不清自己在守哪一条性质。
+          ⭐ 2026-11-19: 单条目组额外退场标题 (hideTitle) —— 但**分组本身**
+          仍在 (rail-group-编排 仍可被定位), 只是不出标题。 */}
+      {!collapsed && !hideTitle && (
         <h3 className="rail-group-title" data-testid={`rail-group-title-${title}`}>
           {title}
         </h3>

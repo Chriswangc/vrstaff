@@ -64,7 +64,7 @@ export default function StationRailGroup({
             key={e.employee_id}
             collapsed
             label={e.display_name}
-            icon={<EmployeeAvatar employeeId={e.avatar || e.employee_id} size={20} title={e.display_name} />}
+            icon={<EmployeeAvatar employeeId={e.avatar || e.employee_id} size={16} title={e.display_name} />}
             active={view === 'workspace' && activeEmployeeId === e.employee_id}
             onClick={() => onOpenEmployee(e.employee_id)}
             testId={`rail-employee-${e.employee_id}`}
@@ -97,7 +97,7 @@ export default function StationRailGroup({
         <RailItem
           key={e.employee_id}
           label={e.display_name}
-          icon={<EmployeeAvatar employeeId={e.avatar || e.employee_id} size={20} title={e.display_name} />}
+          icon={<EmployeeAvatar employeeId={e.avatar || e.employee_id} size={16} title={e.display_name} />}
           active={view === 'workspace' && activeEmployeeId === e.employee_id}
           tail={
             // ⭐⭐ 2026-10-31 批次 8-U: 状态点表示的是 **running**(真在推进)。

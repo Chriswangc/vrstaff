@@ -44,7 +44,7 @@
   padding: 4px 0;
   font-size: var(--text-sm);
   color: var(--text-secondary);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
 }
 
 /* ---------- 引用溯源面板（2026-11-07 F1 从 tokens.css 迁入 —— 视图组件
@@ -553,7 +553,7 @@
   margin: 0 12px 8px;
   padding: 8px 10px;
   border: 1px solid var(--border-default);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   /* 软底用 color-mix 走语义色 —— 与 SemanticTag 同一套做法 */
   background: color-mix(in srgb, var(--warning) 10%, transparent);
   color: var(--warning);
@@ -593,8 +593,8 @@
 .tp-box-h--h-full-br-3-tr-width-d2s-ease
 {
   height: 100%;
-  border-radius: 3px;
-  transition: width .2s ease;
+  border-radius: var(--radius-xs);
+  transition: width var(--motion-base) var(--ease-out-expo);
 }
 
 /* ThinkingProcess.tsx */
@@ -679,7 +679,7 @@
 {
   margin-left: 6px;
   color: var(--text-tertiary);
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 
 /* ThinkingProcess.tsx */
@@ -763,7 +763,7 @@
 .tp-box-p--p-4px-0-fs-12
 {
   padding: 4px 0;
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
 /* ThinkingProcess.tsx */
@@ -910,7 +910,8 @@
   margin: 12px 0 4px;
   padding: 14px 16px;
   border-radius: var(--radius-xl);
-  transition: background .4s ease, border-color .4s ease;
+  transition: background var(--motion-base) var(--ease-out-expo),
+              border-color var(--motion-base) var(--ease-out-expo);
 }
 
 /* TransferHandoff.tsx */

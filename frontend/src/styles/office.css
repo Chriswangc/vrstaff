@@ -107,7 +107,17 @@
 /* ---------- 公告板(全局汇总) ----------
    ⭐ 是**真实 HTML 文本**而不是 antd Tag:
      它回答"此刻全局是什么情况", 允许选中/读屏/复制;
-     而且每个工位头顶已经有状态了, 这里再放一堆标签会变成噪音。 */
+     而且每个工位头顶已经有状态了, 这里再放一堆标签会变成噪音。
+
+   ⭐⭐ 2026-11-19 批次 UX-v2 (PRD F-09「零状态不得读作告警」):
+     此前这块底色是 --office-board-bg(米色) + 木框色 --office-board-frame ——
+     那是**场景里的木牌**的质感, 而公告板**不是场景的一部分**(它是数据
+     汇总条) ⇒ 整条带子读起来像"琥珀色告警条", 里面的 "0 人在执行 /
+     0 人等审批 / 0 人排队" 三个**零值**也跟着像在报警。
+   ⇒ 底色与框色都改**中性面**, 与观测页指标卡同一套语汇;
+     木牌质感留给真正在场景里的物件(工位名牌 / 白板)。
+   ⚠️ 注释里**不许**写裸 hex —— tests/officeScene.test.tsx 扫的是**整份
+     CSS 原文**(含注释), 写进去就等于把裸 hex 写进样式层。 */
 .office-hud {
   display: flex;
   align-items: center;
@@ -115,8 +125,8 @@
   gap: var(--space-2);
   margin-bottom: var(--space-4);
   padding: var(--space-2) var(--space-4);
-  background: var(--office-board-bg);
-  border: 1px solid var(--office-board-frame);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-default);
   border-radius: var(--radius-lg);
   font-size: var(--text-sm);
   color: var(--text-secondary);
@@ -133,15 +143,23 @@
 }
 
 .office-hud-sep {
-  color: var(--office-board-frame);
+  color: var(--border-strong);
 }
 
-/* 公告板上的三个计数与工位徽标同源 —— 同一语义一套色 */
-.office-hud-item-running .office-hud-value {
+/* 公告板上的三个计数与工位徽标同源 —— 同一语义一套色。
+   ⭐⭐ F-09-b: **零值不带语义色** —— 「0 人等审批」不许读作告警。
+   ⇒ 语义色只在**有值**时挂上 (office-hud-item-active),
+   零值走中性色 (--text-primary)。 */
+.office-hud-item-running .office-hud-value,
+.office-hud-item-pending .office-hud-value {
+  color: var(--text-primary);
+}
+
+.office-hud-item-running.office-hud-item-active .office-hud-value {
   color: var(--brand-text);
 }
 
-.office-hud-item-pending .office-hud-value {
+.office-hud-item-pending.office-hud-item-active .office-hud-value {
   color: var(--warning);
 }
 

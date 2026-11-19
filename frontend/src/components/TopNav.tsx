@@ -23,12 +23,40 @@
 import { BrandGlyph } from './BrandMark'
 import UserMenu from './UserMenu'
 import { useNavigationStore } from '../stores/navigation'
+import { MenuOutlined } from '@ant-design/icons'
 
-export default function TopNav() {
+interface Props {
+  /**
+   * ⭐ 2026-11-19 批次 UX-v2 (PRD F-03): 窄屏 (<768px) 时左栏是**覆盖层**,
+   *   顶栏因此需要一个**唯一入口** —— 汉堡钮。
+   *   ⚠️ 顶栏是品牌条, **不是页头**: 这里加的是"打开左栏"的控件,
+   *      不是给画布加一条横贯页头条 (R1/R4「无页头」不动摇)。
+   */
+  narrow?: boolean
+  /** 左栏覆盖层当前是否展开 (决定按钮的无障碍名) */
+  railOpen?: boolean
+  onToggleRail?: () => void
+}
+
+export default function TopNav({ narrow = false, railOpen = false, onToggleRail }: Props) {
   const jumpToView = useNavigationStore((s) => s.jumpToView)
 
   return (
     <header className="topnav" data-testid="topnav">
+      {/* ⭐ 汉堡入口 (仅窄屏): 左栏在窄屏下是覆盖层, 不常驻 ⇒ 必须有入口 */}
+      {narrow && (
+        <button
+          type="button"
+          className="topnav-menu-btn"
+          aria-label={railOpen ? '关闭导航菜单' : '打开导航菜单'}
+          aria-expanded={railOpen}
+          onClick={onToggleRail}
+          data-testid="topnav-menu"
+        >
+          <MenuOutlined />
+        </button>
+      )}
+
       {/* 品牌位: 左上角 VRstaff LOGO */}
       <div
         className="topnav-brand"

@@ -269,13 +269,24 @@ export default function VirtualOffice() {
         <span className="office-hud-sep" aria-hidden="true">
           ·
         </span>
-        <span className="office-hud-item office-hud-item-running">
+        {/* ⭐⭐ 2026-11-19 批次 UX-v2 (PRD F-09): **零值不带语义色** ——
+            「0 人等审批」在琥珀色下读起来像在报警 ⇒ 语义色只在**有值**时
+            挂上 (office-hud-item-active), 零值走中性色。 */}
+        <span
+          className={`office-hud-item office-hud-item-running${
+            counts.running > 0 ? ' office-hud-item-active' : ''
+          }`}
+        >
           <span className="office-hud-value">{counts.running}</span> 人在执行
         </span>
         <span className="office-hud-sep" aria-hidden="true">
           ·
         </span>
-        <span className="office-hud-item office-hud-item-pending">
+        <span
+          className={`office-hud-item office-hud-item-pending${
+            counts.pending > 0 ? ' office-hud-item-active' : ''
+          }`}
+        >
           <span className="office-hud-value">{counts.pending}</span> 人等审批
         </span>
         <span className="office-hud-sep" aria-hidden="true">

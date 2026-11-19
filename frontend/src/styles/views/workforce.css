@@ -88,7 +88,7 @@
 {
   width: 10px;
   height: 10px;
-  border-radius: 3px;
+  border-radius: var(--radius-xs);
   background: var(--node-fill);
   flex-shrink: 0;
 }
@@ -251,7 +251,7 @@
 /* ObservabilityPage.tsx */
 .stat-number--fs-20-fw-600
 {
-  font-size: 20px;
+  font-size: var(--text-lg);
   font-weight: 600;
 }
 
@@ -260,7 +260,7 @@
 .orch-text-ff--ff-font-mono-fs-12
 {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 /* ObservabilityPage.tsx */
@@ -299,14 +299,14 @@
 /* OrchestrationPage.tsx */
 .stat-number--fs-12
 {
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 /* OrchestrationPage.tsx */
 .orch-text-ff-2--ff-font-mono-fs-11-c-muted
 {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--text-tertiary);
 }
 
@@ -431,7 +431,7 @@
 {
   margin-bottom: 12px;
   padding: 8px 12px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--bg-hover);
   border: 1px solid var(--border-default);
   font-size: var(--text-xs);
@@ -537,5 +537,5 @@
 .wf-text-op--op-0d45-fs-12
 {
   opacity: 0.45;
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
