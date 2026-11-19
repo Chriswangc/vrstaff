@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>自主运行面板 · 视口尺寸自证</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: #6b7280;
+      }
+      iframe {
+        display: block;
+        margin: 0 auto;
+        border: 0;
+        background: #fff;
+      }
+    </style>
+  </head>
+  <body>
+    <!--
+      ⭐ 为什么用 iframe 而不是"改浏览器窗口大小":
+        媒体查询与 vw 认的是**内层视口** ⇒ 把页面放进一个 375px 宽的 iframe,
+        里面的布局就真的按 375px 算（这正是窄屏自检要的条件）。
+        ?w=375&h=812 之类由 URL 参数给。
+    -->
+    <iframe id="frame" src="./index.html" title="自主运行面板预览"></iframe>
+    <script>
+      const q = new URLSearchParams(location.search)
+      const f = document.getElementById('frame')
+      f.style.width = `${q.get('w') || '375'}px`
+      f.style.height = `${q.get('h') || '812'}px`
+    </script>
+  </body>
+</html>

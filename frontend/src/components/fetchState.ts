@@ -234,6 +234,13 @@ export interface FetchStateExemption {
 export const FETCH_STATE_EXEMPT_EMPTY_FILES: FetchStateExemption[] = [
   { file: 'components/fetchState.ts', reason: '本规则自己的判定与文案真相源' },
   { file: 'components/FetchNotice.tsx', reason: '本规则自己的渲染出口' },
+  // ⭐ 2026-11-19 批次 UX-v4 F-07: antdTheme 里出现 `emptyTextPadding` ——
+  //   那是 antd 的**组件 token 键名**(Empty 组件的内边距), 不是本规则的空态声明。
+  //   ⇒ 登记为豁免, 免得守卫把"token 键名"当成"向用户断言数据状态"。
+  {
+    file: 'theme/antdTheme.ts',
+    reason: '本文件是 antd token 映射表; `emptyTextPadding` 是 antd 的 token 键名, 不是空态声明',
+  },
   // ⭐ 2026-11-07 批次 F1: PageEmpty 是「真空态」的两级渲染出口 —— 它自己
   //   不做任何数据判定（判定在各消费点的 fetchPhase / fetchPhase === 'empty'）,
   //   与 FetchNotice 同款豁免理由: 渲染出口, 不是断言点。
@@ -327,5 +334,13 @@ export const FETCH_STATE_LENGTH_GATED_FILES: FetchStateLengthGate[] = [
     file: 'components/TraceRail.tsx',
     occurrences: 1,
     reason: '引用来源子集 —— ⚠️ 它把"后端没下发 sources"说成了"没有引用来源" ⇒ 登记为**欠账**(8-Y 不在 chat 族范围内, 只登记不修)',
+  },
+  {
+    // ⭐ 2026-11-19 批次 UX-v4 D组: 巡检「阻塞条」按 blockers 条数门控。
+    //   ⇒ 空 = **前置满足**(不是取不到); 巡检源降级时本段已走 FetchNotice +
+    //   布尔字段显示「取不到」⇒ 不是沉默的失败。
+    file: 'components/AutonomyPanel.tsx',
+    occurrences: 1,
+    reason: '巡检阻塞条: blockers 为空 = 前置满足(不是"取不到"); 巡检源降级时该段走 FetchNotice + 布尔字段显示「取不到」⇒ 不沉默',
   },
 ]
