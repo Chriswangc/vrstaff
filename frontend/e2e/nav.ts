@@ -39,6 +39,44 @@ const MODULE_SWITCH: Record<string, string> = {
 }
 
 /**
+ * 窄屏断点 (px) —— 与产品侧 `src/hooks/useNarrowViewport.ts` 同值。
+ *
+ * ⭐ 2026-11-19 (批次 UX-v2 · F-1) 引入: 窄屏下左栏不再是常驻 260px,
+ *   而是**覆盖层** (`position: fixed` + 默认 `visibility: hidden`),
+ *   要先点顶栏的汉堡钮唤出。
+ *   ⇒ 左栏里的入口 (rail-*) 在窄屏下**默认不可见** ⇒ 浏览器级用例直接点会超时。
+ *   ⚠️ 这个断点与产品侧是**两处真相**(产品侧那个在 React hook 里):
+ *   改产品断点时**必须**同时改这里, 否则窄屏用例会集体变红。
+ */
+const NARROW_BREAKPOINT = 768
+
+/**
+ * ⭐ 窄屏下把左栏覆盖层唤出；宽屏、或覆盖层本来就是开的 ⇒ 什么都不做。
+ *
+ * 返回 true = "窄屏且已确保左栏可见"；false = "不是窄屏 / 没有汉堡钮"(调用方按原样报错)。
+ *
+ * 为什么必须这样做 (2026-11-19 实测):
+ *   UX-v2 之后窄屏(≤768px)的左栏是 `position: fixed` + `visibility: hidden`
+ *   的覆盖层 ⇒ `rail-settings-extensions` 这类条目**在 DOM 里但不可见**
+ *   ⇒ Playwright 的 `waitFor({state:'visible'})` 一路等到超时,
+ *   症状是"这条用例很慢", 真因是"入口被覆盖层收起来了"。
+ */
+async function ensureRailOpen(page: Page): Promise<boolean> {
+  const vp = page.viewportSize()
+  if (!vp || vp.width > NARROW_BREAKPOINT) return false
+
+  const btn = page.getByTestId('topnav-menu')
+  if (!(await btn.isVisible().catch(() => false))) return false
+
+  const rail = page.getByTestId('module-rail')
+  if (await rail.isVisible().catch(() => false)) return true
+
+  await btn.click()
+  await rail.waitFor({ state: 'visible', timeout: 10_000 })
+  return true
+}
+
+/**
  * ⭐⭐ 等元素出现再点 (2026-10-29 浏览器级回归修正)。
  *
  *   为什么必须有这一步: **Playwright 的 action 默认没有超时** —— 只有 expect 有。
@@ -49,10 +87,23 @@ const MODULE_SWITCH: Record<string, string> = {
  *
  *   统一收口在这里: 先 waitFor(visible, **有超时**) → 再点。
  *   于是失败信息直指"哪个入口没出现", 而不是一句没头没脑的 click 超时。
+ *
+ *   ⭐ 2026-11-19 (批次 UX-v2 · F-1) 追加: 窄屏下左栏是覆盖层 ⇒ 左栏入口默认不可见。
+ *   ⇒ 元素**不可见**且处于窄屏时, 先唤出覆盖层再等一次。
+ *   ⚠️ 宽屏路径与"元素真的不存在"的报错**逐字不变** —— 只在窄屏才走这条支路。
  */
 async function clickWhenReady(page: Page, testId: string, timeout = 30_000): Promise<void> {
   const loc = page.getByTestId(testId)
-  await loc.waitFor({ state: 'visible', timeout })
+  // ⭐ 窄屏下左栏是覆盖层 ⇒ 入口默认不可见 ⇒ 先用**短探针**试一次,
+  //   不中就唤出覆盖层再等满 timeout (否则每次窄屏点击都要白等 30s)。
+  const vp = page.viewportSize()
+  const narrow = !!vp && vp.width <= NARROW_BREAKPOINT
+  try {
+    await loc.waitFor({ state: 'visible', timeout: narrow ? 2_000 : timeout })
+  } catch (err) {
+    if (!(await ensureRailOpen(page))) throw err
+    await loc.waitFor({ state: 'visible', timeout })
+  }
   await loc.click()
 }
 
