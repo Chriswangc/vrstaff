@@ -625,7 +625,7 @@ OK: speculative 纯函数判据 全部通过
 | 事项 | 状态 | 谁来定 |
 |---|---|---|
 | **前端契约同步** | ✅ 已落地：`feature/fe-ux-v4-b3-2026-11-20` @ `7c4b9cc`（后端零改动，已核 `git show --stat 7c4b9cc -- backend` 为空）。后端这边复核了它的**同源守卫**：在**本分支**的 `trigger_inbox.py` 上按它的解析口径（花括号配对 + 正则）抽到的正是 10 个桶（`received / prefilter_passed / prefilter_rejected / llm_accepted / llm_pending / llm_rejected / task_created / task_create_failed / skipped_other / skipped`），与前端声明**完全一致** ⇒ 合并后仍绿，且**后端将来加桶而前端没跟上会红** | 已定 |
-| **AI 规约 §1.3 已过时** | 已请 **AI 应用工程师**按新口径更新他们那份文档（§1.3 字段表、两条口径警告、§3.2 示例 JSON、§3.3 文案表、§4.3 ④、§5.1、§2 差距表）⇒ **本批不越界改别人的文件** | AI 应用工程师（已发） |
+| **AI 规约 §1.3 已过时** | ✅ **AI 应用工程师已更新到 v3.1**（只动他们那一份 `dev-team/ai-vrstaff-superagent-v3-2026-11-19.md`，加了「口径修订记录」）。后端这边复核过：① §1.3 字段表 11 行与本报告 §2.2 **逐条一致**；② 他们标的 file:line（`prefilter_rejected`=`:238-241`、`llm_accepted`=`:272`、`task_created`=`:255-259`、`task_create_failed`=`:260-262`、`skipped_other`=`:247-251`）与本分支实现**对得上**；③ §3.2 的非平凡示例 `10/4/6/1/2/0/3/2/1/6` 我逐条验过恒等式：① `10=4+6` ② `6=1+3+2+0` ③ `3=2+1` `skipped=4+2+0` —— 自洽，且与前端夹具（`3/2/1`）一致 ⇒ **过期契约已消除** | 已定 |
 | **合并顺序** | 建议：**UX-v4 主批 → B3 后端 → FE 契约支**。⚠️ 注意 FE 契约支是从 WIP 存档 `8d39c9e` 起的，其 worktree 里的 `backend/` **还没有 B3** ⇒ 那条同源守卫现在读到的是旧后端文件（绿，但**没真正校验到新桶**）⇒ 合并 B3 后要让 FE 支 rebase/merge 一次，把 frontend worktree 的 `backend/` 带上来，否则该守卫等于空转 | 技术总监 |
 | **`frontend/preview/` 是否留在仓里** | 前端自己的模块，后端不越界。若不打算长期维护，删整个目录即可（不进应用构建，不影响生产路径） | 前端工程师 / 技术总监 |
 | **段 1 后端全量 pytest** | **未验证**（命令见 §6.1） | 待技术总监统一跑 |
