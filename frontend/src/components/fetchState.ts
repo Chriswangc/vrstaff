@@ -328,4 +328,12 @@ export const FETCH_STATE_LENGTH_GATED_FILES: FetchStateLengthGate[] = [
     occurrences: 1,
     reason: '引用来源子集 —— ⚠️ 它把"后端没下发 sources"说成了"没有引用来源" ⇒ 登记为**欠账**(8-Y 不在 chat 族范围内, 只登记不修)',
   },
+  {
+    // ⭐ 2026-11-19 批次 UX-v4 (设计 P1-6 / PRD B-01): 巡检前置不满足时的提示条。
+    //   `blockers.length > 0` 才显示 ⇒ 这是"**有阻塞才说话**"(没有阻塞 = 前置满足
+    //   = 没有坏消息), 不是"取不到 vs 没有"的空态 ⇒ 显式登记 + 写清理由。
+    file: 'components/AutonomyPanel.tsx',
+    occurrences: 1,
+    reason: '巡检前置不满足的提示条: blockers 非空才显示 —— 没有阻塞时**什么都不用说**(前置满足), 不是隐式空态',
+  },
 ]

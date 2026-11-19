@@ -123,7 +123,6 @@
 员工工作台的能力 chip 此前在头部块的**最右端** ⇒ chip 与姓名的水平距离实测 ~1100px ⇒ 用户读「这位同事叫什么」要横跨整屏才能找到他的能力。⇒ chip 移到**姓名/职责下方的第二行**（`.ws-caps-row`，允许换行），加 `data-testid="ws-capability-row"`。
 
 ### 1.14 守卫与文档（6 项）
-
 | 文件 | 条数 | 守的性质 |
 |---|---|---|
 | `frontend/tests/autonomyPanel.test.tsx`（改） | 10 | 面板三条硬约束 + 降级口径 |
@@ -135,6 +134,17 @@
 | `backend/tests/test_frontend_dag_topology_parity_guard.py`（新） | 5 | F-04-b 前后端节点同源 |
 | `backend/tests/test_readme_frontend_truth_guard.py`（新） | 7 | F-04-a/d README 口径 |
 | `frontend/e2e/uxv4Layout.spec.ts`（新） | 4 | F-05-b / F-06-a / F-10-a / P1-13 浏览器级 |
+
+### 1.15 共享层的一处登记（`fetchState.ts`）
+
+`components/fetchState.ts::FETCH_STATE_LENGTH_GATED_FILES`（**产品侧的共享登记表**）增一条：
+
+```
+{ file: 'components/AutonomyPanel.tsx', occurrences: 1,
+  reason: '巡检前置不满足的提示条: blockers 非空才显示 —— 没有阻塞时什么都不用说(前置满足), 不是隐式空态' }
+```
+
+**为什么必须登记**：该表的守卫机械扫 `{ X.length > 0 && … }` 这种「用长度做门控」的写法；面板新增的 blockers 提示条命中这个形状 ⇒ **不登记 ⇒ `tests/fetchState.test.tsx` 会红**。仓库纪律是「要么改用 `fetchPhase` 并说明取数来源，要么进登记表并写清理由」⇒ 本批选了登记（这里确实是"有阻塞才说话"，不是"取不到 vs 没有"）。
 
 ---
 
