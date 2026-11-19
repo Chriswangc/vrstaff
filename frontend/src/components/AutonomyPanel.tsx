@@ -13,10 +13,13 @@
  *      ⚠️ 显示 0 就是谎报 (真值是"没算出来", 不是"一次都没被引用")。
  *      同理 `counters.judge_hit_rate === null` ⇒ 「未知」(不是 0%)。
  *
- *   ② **不许画成两级漏斗** —— 后端 `task_created` 与 `llm_accepted` 是
- *      **同一个 COUNT** (同一批状态行), 不是漏斗的上下游两级。
- *      ⇒ 面板把两者**合并成一格**, 并标注「同数」。
- *      ⚠️ 画成两级 ⇒ 暗示"二筛采纳了却没建出任务" ⇒ 事实上不存在这个落差。
+ *   ② **漏斗只画真漏斗** —— ⚠️⚠️ **本条在 2026-11-19 后端批次 B3 后已变更**:
+ *      B3 之前 `task_created` 与 `llm_accepted` 是**同一个 COUNT** ⇒ 画成两级
+ *      会暗示"二筛采纳了却没建出任务" ⇒ 那时**不许**画两级（合并成一格 + 标「同数」）。
+ *      B3 之后（commit de4c89a）: `llm_accepted` = 二筛采纳, `task_created` = 真建出任务,
+ *      差值 = 新增桶 `task_create_failed` ⇒ **可以**画真漏斗了, 差值必须闭合。
+ *      ⇒ 现在画的是: 二筛采纳 → 建成任务, 差额 = 建任务失败。
+ *      ⚠️ 「同数」那条说明**已删除** —— 它在 B3 之后是**错的**。
  *
  *   ③ **前置不满足要讲清楚** —— `TASK_SCHEDULER_ENABLED` 默认关 ⇒ 巡检不跑
  *      ⇒ 投机任务永远停在 PENDING ⇒ 「开关开了」≠「在跑」。
@@ -36,6 +39,8 @@ import { ReloadOutlined } from '@ant-design/icons'
 import CodePane from './CodePane'
 import SemanticTag from './SemanticTag'
 import FetchNotice from './FetchNotice'
+import AutonomyFunnel from './AutonomyFunnel'
+import AutonomyReadPolicy from './AutonomyReadPolicy'
 import { fetchPhase } from './fetchState'
 import {
   getAutonomySnapshot,
@@ -49,28 +54,6 @@ const SWITCH_LABELS: Record<string, string> = {
   'super_agent.trigger': 'Trigger 过滤',
   'super_agent.speculative': '投机执行',
   'super_agent.context_budget': '上下文预算',
-}
-
-/**
- * ⭐⭐ 漏斗展示顺序与稳定语义键（断言打键, 不打中文文案）。
- *
- * ⚠️ **刻意不含 `task_created`** —— 它与 `llm_accepted` 是同一个 COUNT,
- *   单列一格会被读成漏斗的下一级 (硬约束 ②)。
- *   ⇒ 它被合并进 `llm_accepted` 那格, 并标注「同数」。
- */
-const FUNNEL_STEPS: { key: keyof TriggerFunnel; label: string }[] = [
-  { key: 'received', label: '收到事件' },
-  { key: 'prefilter_passed', label: '预筛通过' },
-  { key: 'prefilter_rejected', label: '预筛拒绝' },
-  { key: 'llm_accepted', label: '二筛采纳' },
-  { key: 'llm_rejected', label: '二筛拒绝' },
-  { key: 'llm_pending', label: '待二筛' },
-]
-
-function funnelNum(funnel: TriggerFunnel | undefined, key: keyof TriggerFunnel): string {
-  if (!funnel) return '—'
-  const v = funnel[key]
-  return typeof v === 'number' ? String(v) : '—'
 }
 
 /**
@@ -157,13 +140,11 @@ export default function AutonomyPanel() {
   const blockers = patrolDegraded ? [] : (patrol?.blockers ?? [])
   const switchesOn = patrolDegraded ? [] : (patrol?.switches_on ?? [])
 
-  // ⭐ 「事件已收到但二筛没跑」—— 指向巡检/LLM, 不是指向 Trigger 开关。
+  // ---------- Trigger 漏斗 (B3 口径; 真漏斗渲染在 AutonomyFunnel 里) ----------
   const funnel = snapshot?.trigger?.funnel
-  const llmNotRun =
-    !triggerDegraded &&
-    !!funnel &&
-    funnel.llm_pending > 0 &&
-    funnel.llm_accepted + funnel.llm_rejected === 0
+
+  // ---------- 投机只读预跑可用性 (B3 新增段; 三态渲染在 AutonomyReadPolicy 里) ----------
+  const readPolicy = snapshot?.speculative?.read_policy
 
   return (
     <div className="obs-col obs-col--d-flex-fd-col-g-space-4" data-testid="autonomy-panel">
@@ -335,6 +316,14 @@ export default function AutonomyPanel() {
             {delivery.note}
           </div>
         )}
+
+        {/* ============================================================
+            只读预跑可用性 —— 「投机在跑」到底跑不跑得出东西 (B3 新增段)
+            ⚠️ 这一块的作用是**防**面板显示成「投机一切正常」:
+              投机闸门只放行 READ 档动作, 而 risk 是 server 级的 ⇒
+              员工名下没有 READ 档 server 时, 每个工具都会被 DENY。
+            ============================================================ */}
+        <AutonomyReadPolicy policy={readPolicy} degraded={specDegraded} />
         {!specDegraded && counters && counters.created_total === 0 && counters.judge_hit_rate !== null && (
           <div className="obs-box-fs-2 obs-box-fs-2--fs-xs-c-muted-mt-2" data-testid="autonomy-spec-created-empty">
             判据命中过，但一条投机任务都没建出来
@@ -344,51 +333,14 @@ export default function AutonomyPanel() {
       </div>
 
       {/* ============================================================
-          Trigger 过滤 —— **平铺计数**, 不是两级漏斗 (硬约束 ②)
+          Trigger 过滤 —— 真漏斗 (硬约束 ② · B3 口径)
           ============================================================ */}
       <div>
         <div className="obs-block-ai-2 obs-block-ai-2--d-flex-ai-center-g-10-mb-8">
           Trigger 过滤计数
           {triggerPhase === 'degraded' && <FetchNotice phase="degraded" compact />}
         </div>
-        <div
-          /* F1: 此前的 130px 类没有 CSS 规则(codemod 丢失) ⇒ 漏斗退化成堆叠块;
-             并入 180px 指标卡网格(与 trace/golden 同一条规则) */
-          className="obs-row obs-row--d-grid-gtc-repeat-auto-fill-minmax-180px-1fr-g-space-3"
-          data-testid="autonomy-funnel"
-          role="list"
-          aria-label="Trigger 过滤计数"
-        >
-          {FUNNEL_STEPS.map((s) => (
-            <div
-              key={s.key}
-              data-testid={`autonomy-funnel-${s.key}`}
-              data-funnel-cell={s.key}
-              role="listitem"
-              className="obs-box-p obs-box-p--p-10px-14px-bg-bg-canvas-bd-1px-solid-var-border-ckd1a3"
-            >
-              <div className="obs-box-fs obs-box-fs--fs-xs-c-muted-mb-4">{s.label}</div>
-              <div className="stat-number stat-number--fs-text-stat-fw-600-c-primary" data-testid={`autonomy-funnel-value-${s.key}`}>
-                {funnelNum(snapshot?.trigger?.funnel, s.key)}
-              </div>
-              {/* ⚠️ 硬约束 ②: 「建成任务」与「二筛采纳」是**同一个 COUNT**
-                  ⇒ 合并成一格并标注同数, 不单列一格 (单列 ⇒ 会被读成漏斗下一级)。 */}
-              {s.key === 'llm_accepted' && (
-                <div
-                  className="obs-box-fs-2 obs-box-fs-2--fs-xs-c-muted-mt-2"
-                  data-testid="autonomy-funnel-same-count-note"
-                >
-                  同数：建成任务 {funnelNum(snapshot?.trigger?.funnel, 'task_created')}（同一批行，非两级）
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-        {llmNotRun && (
-          <div className="obs-box-fs-2 obs-box-fs-2--fs-xs-c-muted-mt-2" data-testid="autonomy-funnel-llm-not-run">
-            事件已收到但二筛没跑 —— 指向巡检或 LLM，不是指向 Trigger 开关
-          </div>
-        )}
+        <AutonomyFunnel funnel={funnel as TriggerFunnel | undefined} degraded={triggerDegraded} />
       </div>
 
       {/* Watchdog 事件流（代码风格日志, 与 Trace 面板同款形态） */}

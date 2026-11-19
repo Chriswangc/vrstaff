@@ -320,6 +320,150 @@
   color: var(--text-secondary);
 }
 
+/* ---------- AutonomyFunnel.tsx · 「二筛采纳 → 建成任务」真漏斗 ----------
+   ⭐ 2026-11-19 后端批次 B3: `llm_accepted`(二筛采纳) 与 `task_created`(真建出任务)
+     **不再是同一个数** ⇒ 差值 = 新增桶 `task_create_failed` ⇒ 这才画得出真漏斗。
+   ⚠️ 窄屏（375px）必须能折行 ⇒ flex-wrap + 差额行独占一行。 */
+.obs-autonomy-flow
+{
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+  padding: var(--space-3);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+}
+
+.obs-autonomy-flow-stage
+{
+  display: flex;
+  flex-direction: column;
+  min-width: 96px;
+}
+
+.obs-autonomy-flow-arrow
+{
+  color: var(--text-tertiary);
+  font-size: var(--text-md);
+  line-height: 1.3;
+}
+
+.obs-autonomy-flow-note
+{
+  flex: 1 1 100%;
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+/* ⚠️ 数据异常（差额 ≠ 后端「建任务失败」桶）—— 用危险色, 但只作**文字**:
+   --danger(#BE123C) 在 --bg-canvas 上 ≥ 4.5:1, 可直接当小字色。 */
+.obs-autonomy-flow-anomaly
+{
+  flex: 1 1 100%;
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  color: var(--danger);
+}
+
+/* ---------- AutonomyReadPolicy.tsx · 投机只读预跑可用性 ----------
+   ⚠️ 文字一律 --text-primary/--text-secondary（≥ 4.5:1）;
+     --danger / --success / --warning 只作**图形**（左侧条, 3:1 够）。 */
+.obs-autonomy-readpolicy
+{
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+  padding: var(--space-3);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-default);
+  border-left: 3px solid var(--border-strong);
+  border-radius: var(--radius-md);
+}
+
+.obs-autonomy-readpolicy--blocked
+{
+  background: var(--danger-soft);
+  border-left-color: var(--danger);
+}
+
+.obs-autonomy-readpolicy--ok
+{
+  background: var(--success-soft);
+  border-left-color: var(--success);
+}
+
+.obs-autonomy-readpolicy--unknown
+{
+  background: var(--warning-soft);
+  border-left-color: var(--warning);
+}
+
+.obs-autonomy-readpolicy-title
+{
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+
+.obs-autonomy-readpolicy-text
+{
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.obs-autonomy-readpolicy-row
+{
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: var(--space-3);
+}
+
+/* ---------- 事实表: 员工名下 server 的风险档分布 ----------
+   ⚠️ 窄屏（375px）放不下 5 列 ⇒ 容器横向滚动, 而不是把表头裁掉
+   （裁掉 = 用户看不到 DESTRUCTIVE 这一档 ⇒ 事实表就不完整了）。 */
+.obs-autonomy-facts-wrap
+{
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.obs-autonomy-facts
+{
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.obs-autonomy-facts-caption
+{
+  padding-bottom: var(--space-1);
+  text-align: left;
+  color: var(--text-tertiary);
+}
+
+.obs-autonomy-facts th,
+.obs-autonomy-facts td
+{
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: left;
+  color: var(--text-secondary);
+}
+
+.obs-autonomy-facts thead th
+{
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
 /* ObservabilityPage.tsx */
 .obs-block-ai-2--d-flex-ai-center-g-10-mb-8
 {
