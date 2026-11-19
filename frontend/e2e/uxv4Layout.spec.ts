@@ -37,15 +37,12 @@ test.describe('2026-11-19 UX-v4 · 布局断言', () => {
     await openKnowledge(page)
 
     // ⚠️ 空态要**没有会话**才会渲染欢迎卡; 若已有会话则断言不了三块。
-    //    ⇒ 这里用「欢迎卡在不在」来决定: 不在就**说明原因**而不是静默通过。
+    //    ⇒ 这里用「欢迎卡在不在」来决定: 不在就**真的 skip** 并写明原因,
+    //      而不是"悄悄通过"(悄悄通过 = 这条守卫永远绿 = 判据失明)。
     const welcome = page.getByTestId('chat-empty-welcome')
-    if (!(await welcome.isVisible().catch(() => false))) {
-      test.info().annotations.push({
-        type: 'skip',
-        description: '当前账号已有会话 ⇒ 空态三块不存在, 本条不适用 (不是通过)',
-      })
-      return
-    }
+    const hasEmpty = await welcome.isVisible().catch(() => false)
+    test.skip(!hasEmpty, '当前账号已有会话 ⇒ 空态三块不存在, 本条不适用')
+    if (!hasEmpty) return
 
     let xs: number[] | null = null
     await expect
