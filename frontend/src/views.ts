@@ -286,6 +286,32 @@ export const LIST_VIEWS: Record<RailList, View[]> = {
 export const SETTINGS_VIEWS: View[] = ['extensions', 'admin']
 
 /**
+ * ⭐⭐ 抽屉目的地的**唯一名字出处** (2026-11-19 批次 UX-v3 · PRD F-11)。
+ *
+ * 为什么名字要住在这里:
+ *   「检索配置」这个目的地此前有**三个名字** ——
+ *     · 左栏底部: 「全局配置」  (shell/ModuleRail.tsx)
+ *     · 对话工具条: 「检索配置」 (components/pages/ChatRetrievalPage.tsx)
+ *     · 抽屉标题: 「全局配置」  (components/AppDrawer.tsx)
+ *   ⇒ 同一个东西三个名字 ⇒ 用户以为是三样东西 (PRD F-11 证据)。
+ *
+ * ⭐ 纪律与 VIEWS 一样: **文案只在这里写一份**, 别的文件**只读不存**
+ *   (views.ts 是导航唯一真相源; 这里补的是「抽屉目的地」的真相源)。
+ *   ⇒ 谁改了名字, 三处一起改; 谁抄了一份, 守卫立刻红。
+ *
+ * ⚠️ F-11-b (5 种抽屉 kind 全部登记成 nav:'drawer' 的 view) **本批不做**:
+ *   那会给注册表加 5 个 view id ⇒ 破「14 个 view id 一个都可达」的红线
+ *   ⇒ 需要技术总监单独裁定 (本批在交付报告里记为待裁定)。
+ */
+export const DRAWER_LABELS: Record<string, string> = {
+  document: '文档',
+  graph: '知识图谱',
+  'retrieval-config': '检索配置',
+  notification: '通知',
+  employee: '员工详情',
+}
+
+/**
  * ⭐⭐ 画布内页签承载的**深链视图**: 承载它的画布视图 → 深链 view id。
  *
  * ⭐ 为什么这张表是单一真相源 (而不是把 'tasks'/'dashboard' 当普通左栏条目):

@@ -22,3 +22,23 @@ export default function DemoBadge({ title = '演示档：该数据为前端演�
     </span>
   )
 }
+
+/**
+ * ⭐⭐ 演示档标记的**识别与剥离** (2026-11-19 批次 UX-v3 · 设计 P0-11)。
+ *
+ * 背景: 后端把演示标记混在**能力名**里下发 (实测: "财务系统 (demo)")。
+ * ⇒ 「(demo)」只是普通文本, 用户读到的是"这个能力叫财务系统 (demo)",
+ *   而不是"这是演示数据" —— 而演示数据必须挂 DemoBadge (R-8)。
+ *
+ * ⚠️ 这是**兜底**: 后端该补一个独立的 `is_demo: boolean` 字段
+ *   (后端负责人跟进项)。字段到位前, 前端先剥后缀再挂角标。
+ *
+ * ⭐ 为什么住在 DemoBadge.tsx: 「怎么认出演示数据」与「演示数据长什么样」
+ *   是同一件事的两面 ⇒ 规则只写一处 (名册页与员工工作台都消费它)。
+ */
+export const DEMO_SUFFIX = /\s*\(demo\)\s*$/i
+
+export function splitDemoSuffix(name: string): { label: string; isDemo: boolean } {
+  const isDemo = DEMO_SUFFIX.test(name)
+  return { label: isDemo ? name.replace(DEMO_SUFFIX, '').trim() : name, isDemo }
+}

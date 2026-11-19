@@ -141,45 +141,68 @@ function TracePanel() {
 
   // ⭐ 稳定的语义键 (批次 8-T): 断言要打**语义**上的一格, 不能打"值是 48"这种
   //   会撞子串的位置 ("48" ⊂ "148")。⇒ 每格带一个 key。
-  const cards: { key: string; label: string; value: string; hint?: string }[] = summary
+  type MetricCard = { key: string; label: string; value: string; hint?: string }
+
+  /**
+   * ⭐⭐ 2026-11-19 批次 UX-v3 (设计 P1-5): 八张指标卡按**语义**分 **2 组 × 4 张**。
+   *
+   * 此前八张卡塞进一个 `auto-fill minmax(180px, 1fr)` 的网格 ⇒ 1600px 视口下
+   * 排成 5 + 3 ⇒ **第二排留 848px 的空** ⇒ 画面看着像"渲染坏了"。
+   *
+   * ⇒ 现在: 「运行与调用」4 张 + 「质量与用量」4 张, 每组一排 4 列
+   *   (列数走 --card-cols token ⇒ 与主管页四个区块**同口径**)。
+   */
+  const cardGroups: { key: string; title: string; cards: MetricCard[] }[] = summary
     ? [
-        // ⭐ 窗口读后端 (2026-10-30 批次 8-L): 写死「(30d)」是不实的 ——
-        //   trace 保留期默认 7 天, 30 天窗口里后 23 天恒为空。
-        { key: 'runs', label: `运行数 (${summary.window_days}d)`, value: num(summary.runs) },
         {
-          key: 'llm_calls',
-          label: 'LLM 调用',
-          value: num(summary.llm_calls),
-          hint: summaryDegraded
-            ? undefined
-            : `精确 ${summary.llm_calls_exact} · 估算 ${summary.llm_calls_estimated}`,
+          key: 'run',
+          title: '运行与调用',
+          cards: [
+            // ⭐ 窗口读后端 (2026-10-30 批次 8-L): 写死「(30d)」是不实的 ——
+            //   trace 保留期默认 7 天, 30 天窗口里后 23 天恒为空。
+            { key: 'runs', label: `运行数 (${summary.window_days}d)`, value: num(summary.runs) },
+            {
+              key: 'llm_calls',
+              label: 'LLM 调用',
+              value: num(summary.llm_calls),
+              hint: summaryDegraded
+                ? undefined
+                : `精确 ${summary.llm_calls_exact} · 估算 ${summary.llm_calls_estimated}`,
+            },
+            {
+              key: 'avg_node_ms',
+              label: 'avg 节点耗时',
+              value: summaryDegraded ? '—' : `${Math.round(summary.avg_node_ms)} ms`,
+            },
+            {
+              key: 'avg_llm_ms',
+              label: 'avg LLM 耗时',
+              value: summaryDegraded ? '—' : `${Math.round(summary.avg_llm_ms)} ms`,
+            },
+          ],
         },
         {
-          key: 'avg_node_ms',
-          label: 'avg 节点耗时',
-          value: summaryDegraded ? '—' : `${Math.round(summary.avg_node_ms)} ms`,
-        },
-        {
-          key: 'avg_llm_ms',
-          label: 'avg LLM 耗时',
-          value: summaryDegraded ? '—' : `${Math.round(summary.avg_llm_ms)} ms`,
-        },
-        {
-          key: 'tokens',
-          label: 'tokens 入/出',
-          value: summaryDegraded ? '—' : `${summary.tokens_in} / ${summary.tokens_out}`,
-        },
-        { key: 'errors', label: '错误 span', value: num(summary.errors) },
-        {
-          key: 'citation_compliance',
-          label: '引用合规率',
-          value: summary.citation_compliance_rate == null ? '—' : `${(summary.citation_compliance_rate * 100).toFixed(1)}%`,
-          hint: 'null = 还没有引用被记录, 不是 0%',
-        },
-        {
-          key: 'hallucination_citation',
-          label: '幻觉引用率',
-          value: summary.hallucination_citation_rate == null ? '—' : `${(summary.hallucination_citation_rate * 100).toFixed(1)}%`,
+          key: 'quality',
+          title: '质量与用量',
+          cards: [
+            {
+              key: 'tokens',
+              label: 'tokens 入/出',
+              value: summaryDegraded ? '—' : `${summary.tokens_in} / ${summary.tokens_out}`,
+            },
+            { key: 'errors', label: '错误 span', value: num(summary.errors) },
+            {
+              key: 'citation_compliance',
+              label: '引用合规率',
+              value: summary.citation_compliance_rate == null ? '—' : `${(summary.citation_compliance_rate * 100).toFixed(1)}%`,
+              hint: 'null = 还没有引用被记录, 不是 0%',
+            },
+            {
+              key: 'hallucination_citation',
+              label: '幻觉引用率',
+              value: summary.hallucination_citation_rate == null ? '—' : `${(summary.hallucination_citation_rate * 100).toFixed(1)}%`,
+            },
+          ],
         },
       ]
     : []
@@ -189,29 +212,40 @@ function TracePanel() {
       {/* ⭐⭐ 批次 8-T: 降级时必须**说出来** —— 数字全变 "—" 而没有说明,
           用户会以为"这些指标一直是 0"。 */}
       {summaryDegraded && <FetchNotice phase="degraded" compact />}
-      {/* 汇总卡片行 (真实) */}
-      <div className="obs-row obs-row--d-grid-gtc-repeat-auto-fill-minmax-180px-1fr-g-space-3" data-testid="trace-summary">
+      {/* 汇总卡片 (真实) —— 按语义分 2 组 × 4 张 */}
+      <div className="obs-metric-groups" data-testid="trace-summary">
         {loading && <div className="skeleton skeleton--h-64-gc-1-1" />}
         {!loading && !summary && (
           <div className="obs-block-gc obs-block-gc--gc-1-1">
             <PageEmpty size="panel" description="trace 数据不可用 (后端未启动或尚无记录)" />
           </div>
         )}
-        {cards.map((c) => (
-          <div
-            key={c.key}
-            data-testid={`trace-metric-${c.key}`}
-            className="obs-box-p obs-box-p--p-10px-14px-bg-bg-canvas-bd-1px-solid-var-border-ckd1a3"
+        {cardGroups.map((g) => (
+          <section
+            key={g.key}
+            className="obs-metric-group"
+            data-testid={`trace-metric-group-${g.key}`}
           >
-            <div className="obs-box-fs obs-box-fs--fs-xs-c-muted-mb-4">{c.label}</div>
-            <div
-              data-testid={`trace-metric-value-${c.key}`}
-              className="stat-number stat-number--fs-text-stat-fw-600-c-primary"
-            >
-              {c.value}
+            <div className="obs-metric-group-title">{g.title}</div>
+            <div className="obs-metric-grid">
+              {g.cards.map((c) => (
+                <div
+                  key={c.key}
+                  data-testid={`trace-metric-${c.key}`}
+                  className="obs-box-p obs-box-p--p-10px-14px-bg-bg-canvas-bd-1px-solid-var-border-ckd1a3"
+                >
+                  <div className="obs-box-fs obs-box-fs--fs-xs-c-muted-mb-4">{c.label}</div>
+                  <div
+                    data-testid={`trace-metric-value-${c.key}`}
+                    className="stat-number stat-number--fs-text-stat-fw-600-c-primary"
+                  >
+                    {c.value}
+                  </div>
+                  {c.hint && <div className="obs-box-fs-2 obs-box-fs-2--fs-xs-c-muted-mt-2">{c.hint}</div>}
+                </div>
+              ))}
             </div>
-            {c.hint && <div className="obs-box-fs-2 obs-box-fs-2--fs-xs-c-muted-mt-2">{c.hint}</div>}
-          </div>
+          </section>
         ))}
       </div>
 

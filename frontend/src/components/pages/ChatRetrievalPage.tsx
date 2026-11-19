@@ -23,6 +23,7 @@ import ChatWindow from '../ChatWindow'
 import { Button, Tooltip } from 'antd'
 import { SlidersOutlined } from '@ant-design/icons'
 import { useDrawerStore } from '../../stores/drawer'
+import { DRAWER_LABELS } from '../../views'
 
 export default function ChatRetrievalPage() {
   const openDrawer = useDrawerStore((s) => s.open)
@@ -36,9 +37,15 @@ export default function ChatRetrievalPage() {
             size="small"
             icon={<SlidersOutlined />}
             data-testid="chat-retrieval-config"
+            /* ⭐ 2026-11-19 批次 UX-v3 (PRD F-11): 名字取自注册表
+                (views.ts::DRAWER_LABELS) —— 与左栏入口、抽屉标题同一个出处。
+                ⚠️ aria-label 也要给: 按钮的文字子节点是**表达式**(不是字面量),
+                   静态扫描型守卫 (tests/iconButtonNames.test.ts) 读不到它 ⇒
+                   没有 aria-label 的话它会被判成"无名图标按钮"。 */
+            aria-label={DRAWER_LABELS['retrieval-config']}
             onClick={() => openDrawer('retrieval-config')}
           >
-            检索配置
+            {DRAWER_LABELS['retrieval-config']}
           </Button>
         </Tooltip>
       </div>

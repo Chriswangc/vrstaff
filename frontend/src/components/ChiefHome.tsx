@@ -32,18 +32,35 @@ import { useNavigationStore } from '../stores/navigation'
 import { useProfileStore } from '../stores/profile'
 import { useWorkforceStore } from '../stores/workforce'
 
-/** 主管的能力条 —— 固定三件事, 与后端 supervisor 的职责一一对应 */
+/**
+ * 主管的能力条 —— 固定**四**件事, 与后端 supervisor 的职责一一对应。
+ *
+ * ⭐⭐ 2026-11-19 批次 UX-v3 (设计 P0-9): 三条 → **四条**。
+ *   能力条与下面的「常见问题」「团队」「快捷入口」四个区块共用**同一个**
+ *   列数 token (--card-cols = 4) ⇒ 四行卡宽一致、右缘对齐。
+ *   三条时第四格空着 ⇒ 这一行比别行短一截, 右缘对不齐。
+ * ⭐ 第四条「过程留痕」是可兑现的: 主管派出去的每一次动作都进
+ *   ActionBus 审计流水 (编排页「动作账本」可查) —— 不是许诺。
+ */
 const CHIEF_ABILITIES = [
   { key: 'dispatch', title: '智能派单', desc: '把问题派给最合适的专业 Agent' },
   { key: 'consult', title: '咨询员工', desc: '向虚拟员工发起咨询, 追问直到答全' },
   { key: 'synthesize', title: '综合作答', desc: '汇总多方答复, 给出完整答案' },
+  { key: 'audit', title: '过程留痕', desc: '每一步动作都进审计流水, 事后可追溯' },
 ] as const
 
-/** 快捷入口 —— 既有视图, 不发明新去处 */
+/**
+ * 快捷入口 —— 既有视图, 不发明新去处
+ *
+ * ⭐⭐ 2026-11-19 批次 UX-v3 (设计 P0-9): 三条 → **四条** (补「观测面板」)。
+ *   观测是主管的日常动作之一 (派单完要看链路耗时与引用合规),
+ *   而且它是**既有视图** ⇒ 不新增 view id, 可达性契约不动。
+ */
 const QUICK_LINKS = [
   { key: 'tasks', view: 'tasks', label: '任务台', desc: '看任务执行与状态' },
   { key: 'approvals', view: 'approvals', label: '审批中心', desc: '处理待审批动作' },
   { key: 'office', view: 'office', label: '虚拟办公室', desc: '谁在忙、谁在等' },
+  { key: 'observability', view: 'observability', label: '观测面板', desc: '看链路耗时与引用合规' },
 ] as const
 
 function SectionTitle({ children }: { children: React.ReactNode }) {
@@ -145,7 +162,7 @@ export default function ChiefHome() {
 
       {/* ---------- 能力条 ---------- */}
       <div
-        className="chief-block-d-2 chief-block-d-2--d-grid-gtc-repeat-auto-fit-minmax-240px-1fr-g-sp-8siquq"
+        className="chief-block-d-2 chief-block-d-2--d-grid-gtc-repeat-card-cols-minmax-0-1fr-g-sp-8siquq"
         data-testid="chief-abilities"
       >
         {CHIEF_ABILITIES.map((a) => (
@@ -170,7 +187,7 @@ export default function ChiefHome() {
         <div className="chief-box-mt-2 chief-box-mt-2--mt-space-6" data-testid="chief-suggestions-section">
           <SectionTitle>常见问题 · 点一下直接问</SectionTitle>
           <div
-            className="chief-row chief-row--d-grid-gtc-repeat-auto-fill-minmax-240px-1fr-g-space-3"
+            className="chief-row chief-row--d-grid-gtc-repeat-card-cols-minmax-0-1fr-g-space-3"
           >
             {suggestions.map((s) => (
               <div
@@ -213,7 +230,7 @@ export default function ChiefHome() {
             />
           ) : (
             <div
-              className="chief-row-gtc chief-row-gtc--d-grid-gtc-repeat-auto-fill-minmax-240px-1fr-g-space-3"
+              className="chief-row-gtc chief-row-gtc--d-grid-gtc-repeat-card-cols-minmax-0-1fr-g-space-3"
             >
               {employees.map((e) => (
                 <div
@@ -258,7 +275,7 @@ export default function ChiefHome() {
       <div className="chief-box-mt-3 chief-box-mt-3--mt-space-6-mb-space-4">
         <SectionTitle>快捷入口</SectionTitle>
         <div
-          className="chief-row-gtc-2 chief-row-gtc-2--d-grid-gtc-repeat-auto-fit-minmax-240px-1fr-g-space-3"
+          className="chief-row-gtc-2 chief-row-gtc-2--d-grid-gtc-repeat-card-cols-minmax-0-1fr-g-space-3"
         >
           {QUICK_LINKS.map((l) => (
             <div

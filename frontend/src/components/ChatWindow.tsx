@@ -44,6 +44,7 @@ import {
   ExclamationCircleOutlined,
   InfoCircleOutlined,
   ProfileOutlined,
+  ArrowRightOutlined,
 } from '@ant-design/icons'
 import { useConversationStore, type Message } from '../stores/conversation'
 import { useChatStore, type ThinkingStep, type SourceItem } from '../stores/chat'
@@ -761,18 +762,23 @@ export default function ChatWindow({
               // 同上: 浏览器级回归要能断言"推荐词来自 duties、不是别家领域"。
               data-testid="chat-empty-suggestions"
               className="chat-box-p chat-box-p--p-0-24px-16px-maw-chat-max-width-m-0-auto-w-full">
+              {/* ⭐⭐ 2026-11-19 批次 UX-v3 (设计 P0-10 / C-1): 推荐词改
+                  **chip 形态** —— 此前每条是**半宽**的整条带框长条
+                  (实测 510px / 858px 不等), 与下方真正的输入框在边框/圆角/高度上
+                  几乎同款 ⇒ 用户分不清"候选"与"输入"。
+                  ⇒ 现在: 宽度内容自适应 + 左对齐 + 圆角 chip + hover 反馈,
+                  形态写在**样式层** (.chat-prompts, chat.css) —— 内联样式
+                  会被 F-13 的"内联 ≤ 60 条"继续压。 */}
               <Prompts
-                items={suggestions}
+                className="chat-prompts"
+                wrap
+                items={suggestions.map((s) => ({
+                  ...s,
+                  // ⭐ 芯片右端那枚 12px 的箭头 = "点了就发" 的通用语言
+                  // (不能只靠 hover 才说明这是可点的)。
+                  icon: <ArrowRightOutlined className="chat-prompts-arrow" />,
+                }))}
                 onItemClick={(info) => handleSend(info.data.label as string)}
-                styles={{
-                  item: {
-                    width: 'calc(50% - 6px)',
-                    borderRadius: 'var(--radius-md)',
-                    background: 'var(--bg-canvas)',
-                    border: '1px solid var(--border-default)',
-                  },
-                  itemContent: { fontSize: 13 },
-                }}
               />
             </div>
           )}
@@ -875,18 +881,16 @@ export default function ChatWindow({
           />
         {!isStreaming && FOLLOW_UP_PROMPTS.length > 0 && (
           <div className="chat-box-mb chat-box-mb--mb-10">
+            {/* ⭐ 2026-11-19 批次 UX-v3 (设计 P0-10): 追问推荐词与空态
+                推荐词**同一套** chip 形态 (此前是另一套内联样式)。 */}
             <Prompts
-              items={FOLLOW_UP_PROMPTS}
+              className="chat-prompts"
+              wrap
+              items={FOLLOW_UP_PROMPTS.map((p) => ({
+                ...p,
+                icon: <ArrowRightOutlined className="chat-prompts-arrow" />,
+              }))}
               onItemClick={(info) => handleSend(info.data.label as string)}
-              styles={{
-                item: {
-                  width: 'auto',
-                  borderRadius: 'var(--radius-md)',
-                  background: 'var(--bg-canvas)',
-                  border: '1px solid var(--border-default)',
-                },
-                itemContent: { fontSize: 12 },
-              }}
             />
           </div>
         )}

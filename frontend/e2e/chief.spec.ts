@@ -36,15 +36,20 @@ async function gotoChief(page: Page): Promise<void> {
 // ============================================================
 
 test.describe('主管首页渲染（浏览器级）', () => {
-  test('身份卡 / 能力条恰好三条 / 常见问题区 / 团队速览成员卡 ≥1', async ({ page }) => {
+  test('身份卡 / 能力条恰好四条 / 常见问题区 / 团队速览成员卡 ≥1', async ({ page }) => {
     await gotoChief(page)
 
     await expect(page.getByTestId('chief-hero')).toBeVisible()
     const abilities = page.getByTestId('chief-abilities')
     await expect(abilities).toBeVisible()
-    // 能力条 = 派单 / 咨询 / 综合作答, 固定三条 —— 少一条就是能力被删了
+    // 能力条 = 派单 / 咨询 / 综合作答 / 过程留痕, 固定四条 —— 少一条就是能力被删了
     // （同 shell.spec 的 '> div' 直接子元素断言: 卡片是一层 div）
-    await expect(abilities.locator('> div')).toHaveCount(3)
+    // ⭐ 2026-11-19 批次 UX-v3 (设计 P0-9): 三条 → **四条** ——
+    //   主管页四个区块共用同一个列数 token (--card-cols = 4), 三条时第四格空着
+    //   ⇒ 这一行比别行短一截、右缘对不齐。
+    //   ⇒ 断言同步改到 4 (改的是**规格**, 不是"迁就实现": 设计规范 §5 P0-9
+    //   明确要求「能力条/快捷入口各补到 4 条」)。
+    await expect(abilities.locator('> div')).toHaveCount(4)
 
     // 常见问题区是**数据驱动**（profile 的建议词）: 接口到了就必须渲染。
     // shell 只在点击用例里顺带等过它, 这里把它钉成独立契约。

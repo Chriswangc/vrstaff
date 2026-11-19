@@ -156,7 +156,28 @@ export default function OfficeDesk({ employee, onOpen }: OfficeDeskProps) {
           activeTaskCount={employee.active_task_count}
         />
 
-        {/* 头顶: 徽标(色/形) + 状态文字(读得出) */}
+        {/* ⭐ 独立的等审批徽标(与主状态不互相吞) */}
+        {showPendingBadge && (
+          <span
+            className="office-pending-badge"
+            data-testid={`office-pending-${employee.employee_id}`}
+          >
+            等审批 {employee.waiting_approval_count}
+          </span>
+        )}
+
+        {/* 悬停卡: 悬停/聚焦时浮出"此刻在办什么" */}
+        <div className="office-hover-card">{hoverHint(employee, state)}</div>
+      </div>
+
+      {/* ⭐⭐ 2026-11-19 批次 UX-v3 (设计 P1-4 / O-3): 状态牌与名牌**合并成一体**。
+          此前状态牌浮在**人像正上方** (实测 y=427), 名牌在**人像正下方**
+          (y=601) ⇒ 中间隔着 174px 的人像与桌子 ⇒ 看一个人要来回跳两趟。
+          ⇒ 现在状态牌就在名牌上方 (同一块牌里), 垂直距离 ≤ 24px。
+          ⭐ 徽标(色/形) + 文字两处表达仍然都在: 颜色不能是唯一通道
+            (色觉障碍 / 打印 / 截图), 文字也不能只有颜色。 */}
+      <div className="office-nameplate">
+        {/* 状态 (色/形) + 文字 (读得出) */}
         <div className="office-state-line">
           {badgeSuffix && (
             <span className={badgeClasses} aria-hidden="true">
@@ -172,23 +193,12 @@ export default function OfficeDesk({ employee, onOpen }: OfficeDeskProps) {
           </span>
         </div>
 
-        {/* ⭐ 独立的等审批徽标(与主状态不互相吞) */}
-        {showPendingBadge && (
-          <span
-            className="office-pending-badge"
-            data-testid={`office-pending-${employee.employee_id}`}
-          >
-            等审批 {employee.waiting_approval_count}
-          </span>
-        )}
-
-        {/* 悬停卡: 悬停/聚焦时浮出"此刻在办什么" */}
-        <div className="office-hover-card">{hoverHint(employee, state)}</div>
-      </div>
-
-      <div className="office-nameplate">
         <span className="office-nameplate-name">{employee.display_name}</span>
-        <span className="office-nameplate-title">{employee.title || '未声明岗位'}</span>
+        {/* ⭐ 姓名与岗位**同名时不渲染第二行** —— 多数员工的姓名就是岗位
+            ("财务专员 / 财务专员"), 第二行是废话, 白占 14px 高度。 */}
+        {employee.display_name !== employee.title && (
+          <span className="office-nameplate-title">{employee.title || '未声明岗位'}</span>
+        )}
       </div>
     </div>
   )

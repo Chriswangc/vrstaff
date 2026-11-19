@@ -34,6 +34,7 @@ import {
 import { PlusOutlined } from '@ant-design/icons'
 import { EmployeeAvatar } from './EmployeeAvatar'
 import EmployeeStatusChip from './EmployeeStatusChip'
+import DemoBadge, { splitDemoSuffix } from './DemoBadge'
 import ChatWindow from './ChatWindow'
 import PageEmpty from './PageEmpty'
 import {
@@ -154,19 +155,32 @@ export default function EmployeeWorkspace({ employee }: { employee: EmployeeItem
               </Tag>
             </Tooltip>
           ) : (
-            caps.map((c) => (
-              <Tooltip key={c.server_id} title={`风险档：${RISK_LABELS[c.risk]?.text ?? c.risk}（server 级）`}>
-                <Tag
-                  style={{
-                    background: 'transparent',
-                    borderColor: 'var(--border-default)',
-                    color: RISK_TONES[c.risk] ?? 'var(--text-tertiary)',
-                  }}
-                >
-                  {c.name}
-                </Tag>
-              </Tooltip>
-            ))
+            caps.map((c) => {
+              /* ⭐⭐ 2026-11-19 批次 UX-v3 (设计 P0-11): 与名册页**同一条**纪律 ——
+                 演示档标记走 DemoBadge, chip 文字色**统一中性**。
+                 (此前这里是 "(demo)" 内联文本 + 按 risk 档染色 ⇒ 与名册页
+                 一模一样的缺陷, 两处却长得不一样。) */
+              const { label, isDemo } = splitDemoSuffix(c.name)
+              return (
+                <Tooltip key={c.server_id} title={`风险档：${RISK_LABELS[c.risk]?.text ?? c.risk}（server 级）`}>
+                  <Tag
+                    style={{
+                      background: 'transparent',
+                      borderColor: 'var(--border-default)',
+                      color: 'var(--text-secondary)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 4,
+                    }}
+                  >
+                    {label}
+                    {isDemo && (
+                      <DemoBadge title="演示档：该能力为演示数据，未接真实业务系统" />
+                    )}
+                  </Tag>
+                </Tooltip>
+              )
+            })
           )}
         </Space>
       </header>
@@ -366,7 +380,7 @@ function TaskBoard({
   }
 
   return (
-    <div className="ws-row-d ws-row-d--d-grid-gtc-minmax-320px-1fr-minmax-0-1d2fr-g-16">
+    <div className="ws-row-d ws-row-d--d-grid-gtc-repeat-auto-fit-minmax-360px-1fr-g-16">
       <div className="ws-box-mw ws-box-mw--mw-0">
         <Table
           rowKey="task_id"
