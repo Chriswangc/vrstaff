@@ -784,6 +784,10 @@ export default function ChatWindow({
           )}
         </div>
         <div
+          /* ⭐ 2026-11-19 批次 UX-v4 (PRD F-05-b): 稳定的锚点 ——
+             浏览器级用例要量「欢迎卡 / 推荐词组 / 输入区」三块的左缘
+             (boundingBox.x 差值 ≤ 1px) ⇒ 必须有一个**不靠 class 名**的锚点。 */
+          data-testid="chat-empty-input"
           className="chat-block-fs2 chat-block-fs2--fs2-0-p-12px-24px-20px-maw-chat-max-width-w-full-1u4djz"
         >
           {/* 渐隐遮罩 (同下方的有消息分支: color-mix 防裸 transparent 灰边) */}

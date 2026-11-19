@@ -125,12 +125,29 @@
    逐字相同, 并成选择器列表 —— 统一到 240 后只剩这一份声明）
    ⭐⭐ 2026-11-19 批次 UX-v3 (设计 P0-9): 列数改走 **--card-cols**
    (定死) ⇒ 「常见问题」与「团队」两行的卡宽一致、右缘对齐。 */
-.chief-row--d-grid-gtc-repeat-card-cols-minmax-0-1fr-g-space-3,
-.chief-row-gtc--d-grid-gtc-repeat-card-cols-minmax-0-1fr-g-space-3
+/* ChiefHome.tsx · 「常见问题」「团队」两块网格
+   ⭐⭐ 2026-11-19 批次 UX-v4 (PRD F-10-a): 这两块改成 **flex 换行**,
+     不再用「定死 --card-cols 列」的网格。
+   ⭐ 为什么: 这两块的条目数是**数据决定**的 (建议词 N 条 / 名册 N 人)
+     ⇒ 定死列数时末行只占 k 格 ⇒ **半行空缺** ⇒ 末行卡片的右缘离容器右缘
+     差一大截 (PRD F-10-a 的验收口径: 末行右缘间距 ≤ 一个 --space-4)。
+   ⭐ 为什么仍然只有**一个**列数口径: 每张卡的**基准宽**按 --card-cols 算 ——
+     · 4 张时基准宽 = 1/4 ⇒ 与「定死 4 列」**逐像素同款** (310px @1600);
+     · 3 张 / 5 张 / 7 张时末行**自动撑满** ⇒ 不留半行空缺。
+   ⇒ 列数口径没有散开, 只是从 grid-template-columns 挪进了 flex-basis 的计算式。 */
+.chief-row--d-flex-fw-wrap-g-space-3,
+.chief-row-gtc--d-flex-fw-wrap-g-space-3
 {
-  display: grid;
-  grid-template-columns: repeat(var(--card-cols), minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--space-3);
+}
+
+/* 每张卡的基准宽 = (容器宽 − (列数−1)×间距) ÷ 列数 —— 与定死列数同款 */
+.chief-row-item--fb-1-1-card-cols
+{
+  flex: 1 1 calc((100% - (var(--card-cols) - 1) * var(--space-3)) / var(--card-cols));
+  min-width: 0;
 }
 
 /* ⭐ panel-hover 卡面底座（F1: 5 个变体共有的 chrome 收到基类;
