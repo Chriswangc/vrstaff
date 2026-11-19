@@ -216,3 +216,58 @@ def test_bucket_names_are_additive_only():
     for key in ("task_create_failed", "skipped_other"):
         assert key in counts, f"新增桶 {key} 不在返回里"
         assert isinstance(counts[key], int), f"{key} 的类型错了"
+
+
+# ---------------------------------------------------------------- F6
+def test_dedup_conflict_row_lands_in_skipped_other_not_prefilter_rejected(monkeypatch):
+    """F6: dedup 冲突 ⇒ 进 skipped_other, **不得**进 prefilter_rejected。
+
+    ⭐ 这条同时把 `prefilter_rejected` 的判定前提**钉成可执行的**:
+      判据是「status=SKIPPED 且 llm_result 为空」⇒ 预筛放行后的每一次跳过
+      都**必须**写非空 llm_result。dedup 冲突这条路(llm_result="dedup_conflict: …")
+      正是最容易漏的那条 ⇒ 走真实 screen_pending_with_llm 路径验一遍。
+    """
+    from app import settings_store
+    from app.tasks import queue as task_queue
+    from app.tasks import trigger_inbox
+
+    settings_store.set_switch("super_agent.trigger", True)
+    # 先造一条同 dedup_key 的任务(载荷不同 ⇒ 后面 enqueue 会撞 QueueConflict)
+    task_queue.enqueue(
+        title="已有任务",
+        goal="g",
+        employee_id="it_support",
+        source="event",
+        created_by="u1",
+        dedup_key="hook:web:dedup-1",
+    )
+    trigger_inbox.record(
+        source="web",
+        event_id="dedup-1",
+        payload={"employee_id": "it_support", "title": "另一个标题", "goal": "g"},
+        prefilter_result="预筛通过",
+        status=trigger_inbox.STATUS_PENDING_LLM,
+    )
+    monkeypatch.setattr(
+        trigger_inbox,
+        "_judge_with_llm",
+        lambda t, g: {"accept": True, "reason": "明确请求"},
+    )
+    result = trigger_inbox.screen_pending_with_llm(limit=5)
+    counts = trigger_inbox.funnel_counts()
+
+    assert result["skipped"] == 1, f"dedup 冲突应被记成跳过: {result}"
+    assert counts["prefilter_rejected"] == 0, (
+        f"dedup 冲突(预筛放行后被跳过)被算成预筛拒绝了: {counts} —— "
+        "prefilter_rejected 的判定前提被破坏"
+    )
+    assert counts["skipped_other"] == 1, f"dedup 冲突应进 skipped_other: {counts}"
+    assert counts["llm_accepted"] == 0, f"dedup 冲突没建出任务, 不算采纳: {counts}"
+    assert counts["task_created"] == 0, counts
+    # 恒等式②在有 skipped_other 时仍成立
+    assert counts["prefilter_passed"] == (
+        counts["llm_pending"]
+        + counts["llm_accepted"]
+        + counts["llm_rejected"]
+        + counts["skipped_other"]
+    ), f"恒等式②不成立: {counts}"

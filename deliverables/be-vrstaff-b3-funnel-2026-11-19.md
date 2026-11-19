@@ -24,8 +24,21 @@
 
 - **没改 profile 的意图-工具声明**（改哪个意图拿哪些工具是产品裁定，本批只报告现状 + 给最小修法建议）。
 - **没开任何开关**：`super_agent.*` 四个默认值仍 `False`；`TASK_SCHEDULER_ENABLED` 默认值仍 `False`（那是部署配置，不是代码默认值）。
-- **没改前端**：`frontend/src/api/autonomy.ts` 的 `TriggerFunnel` 类型**缺本批新增的两个键**（`task_create_failed` / `skipped_other`），前端要自己加；`AutonomyPanel.tsx` 的 7 个漏斗磁贴**没动**（前端模块，已同步，见 §5）。
-- **没做压测**：本批没新增 IO 路径，只把漏斗的 SQL 从 3 条变 8 条（`trigger_inbox` 表实测行数见 §6.4，量级 ≤ 10²，单次 < 1ms）⇒ **未压测 + 预估依据**（按 §6.4 的口径写，不编数字）。
+- **没改前端**：`frontend/src/api/autonomy.ts` 的 `TriggerFunnel` 类型**缺本批新增的两个键**（`task_create_failed` / `skipped_other`），前端要自己加；`AutonomyPanel.tsx` 的 7 个漏斗磁贴**没动**（前端模块）。契约同步**已发给前端工程师**，但**那一轮被同样的账号额度上限打断**（见 §5.2 末）⇒ 前端是否落地**未验证**。
+- **没做压测**：本批没新增 IO 路径，只把漏斗的 SQL 从 3 条变 8 条（`trigger_inbox` 表量级 ≤ 10²）⇒ **未压测 + 预估依据**（§6.4 按口径写，不编数字）。
+
+> 📌 **章节对照**（派单条目 ↔ 本报告章节）：
+> 派单 §2「投机 READ 工具可用性」⇒ 本报告 **§3**（事实表 §3.2 / 最小修法建议 §3.3）；
+> 派单 §3「`TASK_SCHEDULER_ENABLED` 与巡检」⇒ 本报告 **§4**（链条 §4.1 / 运维检查方法 §4.2）。
+
+**2026-11-20 续做这一轮做了什么**（上一轮被账号额度上限打断，代码已存档为 `ce55a12`）：
+
+| 评审意见 | 本轮处置 | 落点 |
+|---|---|---|
+| ① 口径变更**不是**纯加法 ⇒ 要列消费点影响面 | 新增 **§5.3 消费点影响清单**（全仓 grep 出的 9 个消费点逐个判定受影响与否） | §5.3 |
+| ② `prefilter_rejected` 的判定前提要写明 + 给证据 | 新增 **§2.1.1**：列出 P1/P2/P3 三条前提 + 逐条代码证据；并新增 **守卫 F6**（走真实二筛路径造 dedup 冲突，验证它落 `skipped_other` 而非 `prefilter_rejected`）⇒ 前提从"文档承诺"变成"可执行断言" | §2.1.1 / §2.4 / 守卫 F6 |
+| ③ 实测数字表留占位、不要编数字 | §6.1 重写：**实跑过的照抄输出**；段 1（后端全量）**未拿到结果 ⇒ 明确写"未验证 + 待技术总监统一跑"**，不写"通过" | §6.1 / §9 风险 11 |
+| ④ 资源纪律（不跑 pytest 全量 / playwright / npm build） | 本轮只跑**指定文件**的轻量 pytest（新增守卫 16 条 + 相关既有测试 45 条）+ ruff + mypy + 锚点自检 + 变异验证 | §6.1 |
 
 ---
 
@@ -56,6 +69,34 @@
 
 > ③ 是本批**新查出来的**（AI 规约 §1.3 只写了 ①②）。它比 ① 更隐蔽：① 只让面板画出自相矛盾的图形，
 > ③ 直接让**面板上的数字是假的**（预筛通过率虚低、且拒收原因混在一起）。
+
+### 2.1.1 `prefilter_rejected` 判定的前提与证据（评审意见 4）
+
+**新判据**：`prefilter_rejected = COUNT(status='SKIPPED' AND llm_result = '')`
+（原来是 `status='SKIPPED' AND prefilter_result LIKE '%预筛%'`）。
+
+**它在断言什么**：「`llm_result` 为空」⇒「这一行**从没进过二筛**」⇒「它是在**预筛阶段**被拒的」。
+
+**这个等价关系依赖两个前提**，逐条给证据：
+
+| # | 前提 | 证据（代码 / 可执行断言） | 状态 |
+|---|---|---|---|
+| **P1** | 预筛拒的行**落箱时**就是 `SKIPPED`，且 `llm_result` 取列默认值 `''` | `app/api/tasks.py:470-483`：`pre.verdict == 'rejected'` ⇒ `status=STATUS_SKIPPED`，`record()` 不传 `llm_result` ⇒ 列默认 `''`（`trigger_inbox.py:61-64` 的 `llm_result TEXT NOT NULL DEFAULT ''`） | ✅ 代码可查 |
+| **P2** | 预筛**放行后**被改成 `SKIPPED` 的每一条，**都写了非空 `llm_result`** | `app/tasks/trigger_inbox.py` 里 `set_screened()` 只有 **3 个**调用点，全部写非空：<br>① 二筛判不采纳 → `llm_result="LLM 拒绝: …"`<br>② dedup 冲突 → `llm_result="dedup_conflict: …"`<br>③ 建任务失败 → `status=FAILED_CREATE`（**不是** SKIPPED）<br>⇒ 预筛放行后的 SKIPPED 行 **只会**是 ①② 两种，`llm_result` 必非空 | ✅ 代码可查 + 守卫 F6 |
+| **P3** | 没有任何路径把 `llm_result` 写成空串 | `set_screened()` 的 `llm_result` 是**必填**位置参数，3 个调用点都传了非空串；`record()` 不接受 `llm_result` 参数 | ✅ 代码可查 |
+
+⇒ P1 ∧ P2 ∧ P3 ⇒ 「`SKIPPED` 且 `llm_result=''`」⟺「预筛阶段拒收」。
+
+**守卫把前提钉成可执行的**（不靠文档承诺）：
+`tests/tasks/test_trigger_funnel_closure_guard.py::test_dedup_conflict_row_lands_in_skipped_other_not_prefilter_rejected`
+走**真实** `screen_pending_with_llm()` 路径，构造 dedup 冲突（先造一条同 `dedup_key`、载荷不同的任务），
+断言该行落在 `skipped_other`、**不**落 `prefilter_rejected`，且恒等式②仍成立。
+⇒ 将来谁加一条「跳过但不写 `llm_result`」的路径，这条守卫立刻红。
+
+⚠️ **这条前提是「实现约定」而不是「数据库约束」**：如果将来有人新增一种跳过路径并忘了写 `llm_result`，
+`prefilter_rejected` 会**多算**（预筛拒的行被算成"没进过二筛"）。
+⇒ 处置约定：**新增任何 `set_screened(..., status=STATUS_SKIPPED, ...)` 调用点时，`llm_result` 必须非空**
+（守卫 F6 只覆盖 dedup 这一条；其余路径靠代码评审把这条约定守住）。
 
 ### 2.2 改了什么
 
@@ -101,8 +142,9 @@
 | F3 | `llm_accepted ≠ task_created`（两个桶是两个真口径，不是同一个数） |
 | F4 | 三条恒等式在混合数据（预筛拒/二筛拒/建成/建失败/待筛）下同时成立 |
 | F5 | 既有桶名与类型全部保留（只增不改） |
+| **F6** ⭐ | **dedup 冲突行落 `skipped_other`、不落 `prefilter_rejected`**（走真实二筛路径）⇒ 把 §2.1.1 的判定前提**钉成可执行的** |
 
-变异证据（§6.3）：把产品行为改坏 → F1 红、M2 红。
+变异证据（§6.3）：把产品行为改坏 → F1 红（M1）、F2/F3 红（M2）、F6 红（M6）。
 
 ---
 
@@ -174,6 +216,19 @@
 放进观测端点会让每次打开面板都等几秒。
 ⇒ 没有 READ server 时「可用工具 = 0」是**确定**的；有 READ server 时工具名是**未知**（`null`）——
 **未知就说未知**，不猜（与「降级用 `null` 表示未知」同款纪律）。
+
+**守卫**（`backend/tests/tasks/test_speculative_read_policy_guard.py`，6 条）：
+
+| 守卫 | 钉住的性质 |
+|---|---|
+| R1 | 投机判据覆盖的意图 → 受理员工映射（`troubleshoot`/`claim` ⇒ `it_support`） |
+| R2 | **事实表**：it_support 名下 READ 档 server 数 = 0 ⇒ `usable=false`、`allowed_tools=[]` |
+| R3 | **正向对照**：绑一个 READ 档 server 后 ⇒ `usable=true`（证明这条诊断不是恒假的） |
+| R4 | 缺 `risk` 声明的 server 按**最严档**算（不得静默当 READ） |
+| R5 | 不可用 ⇒ 名下每个 server 的档位**都会被投机 READ 闸 DENY**（事实表与闸门行为对得上） |
+| R6 | 观测端点的 `speculative.read_policy` 说真话（字段在、值与诊断函数一致） |
+
+变异证据（§6.3）：M3（诊断恒说可用）、M4（投机闸被拆掉）两条各自能红。
 
 ---
 
@@ -267,6 +322,17 @@ POST /api/tasks/hooks/scan
 
 ⚠️ 注意：这个端点**排空队列**（会真的执行任务、真的发动作），不是只扫。
 
+**守卫**（`backend/tests/tasks/test_patrol_speculative_chain_guard.py`，4 条）：
+
+| 守卫 | 钉住的性质 |
+|---|---|
+| C1 | 投机任务建出来 = `PENDING` **且已到期**（`due_at` 有值 ⇒ 下一轮巡检就能取走） |
+| C2 | 巡检跑一轮 ⇒ 投机任务**被取走**（队列行变 `CLAIMED`）+ 巡检心跳落盘 |
+| C3 | 巡检没跑 ⇒ 任务停在 `PENDING`、队列里没有它、快照明确报「巡检没在跑」（`blockers` 非空） |
+| C4 | 四个 `super_agent.*` 开关默认**全关**、`TASK_SCHEDULER_ENABLED` 默认值未改（本批一个都没打开） |
+
+变异证据（§6.3）：M5（巡检快照恒说"在跑"）能红。
+
 ---
 
 ## 5. 对外契约变更（只增不改）
@@ -328,15 +394,66 @@ POST /api/tasks/hooks/scan
 > ⚠️ 投机源整体降级时，`speculative.read_policy` 走占位：`usable=null`、`allowed_tools=null`、
 > `degraded=true` —— **不许**用 `false`/`[]` 冒充"读不出来"。
 
+### 5.3 消费点影响清单 —— 口径变更**不是**纯加法（评审意见 3）
+
+⚠️ **本批的字段名与类型是纯加法，但三个既有桶的**取值口径**变了** ⇒
+凡是"按这些数算比率 / 画漏斗 / 做断言"的地方都要重看一眼。下面是**全仓 grep 出来的完整消费点**：
+
+| # | 消费点 | file:line | 怎么消费这三个数 | 受影响？ | 处置 |
+|---|---|---|---|---|---|
+| 1 | 前端类型层 | `frontend/src/api/autonomy.ts:29-38` | `TriggerFunnel` 接口声明 7 个桶；注释只写「口径由后端 `funnel_counts` 决定, 前端不许自己算」 | **是** | 缺 `task_create_failed` / `skipped_other` 两个键 ⇒ TS 层看不见（运行时无碍）；另建议把 §5.1 的口径写进字段注释 |
+| 2 | 前端面板 | `frontend/src/components/AutonomyPanel.tsx:36-44`、`:120-131` | 7 个磁贴按 key 取值渲染**原始计数**（**不计算比率**，逐行核过） | **是（语义）** | 代码不用改就能渲染；但「二筛采纳」与「建成任务」现在**是两个数**（可画真漏斗），「预筛拒绝」值变小（真实了）。文案与磁贴增删由前端决定 |
+| 3 | 前端测试夹具 | `frontend/tests/autonomyPanel.test.tsx:38-46`、`:79-82` | **手写假数据**（`received 10` / `prefilter_passed 6` / `prefilter_rejected 4` / `llm_accepted 3` / `task_created 3`） | **是（夹具在教旧口径）** | 夹具里 `llm_accepted` 与 `task_created` **同为 3** —— 那是**旧口径**的写照。建议改成不同值（3 与 2）并补 `task_create_failed: 1`，否则测试等于在固化"这俩同数"。⚠️ 该夹具**不连后端** ⇒ 后端口径变更**不会**让它红，**必须人工改** |
+| 4 | 后端既有测试 | `backend/tests/tasks/test_trigger_filter.py:224`（`prefilter_rejected == 1`）、`:310`（`task_created == 1`） | 直接断言桶值 | **否** | 实测仍绿（见 §6.1 段 0），无需改 |
+| 5 | 后端端点 | `backend/app/api/autonomy.py:70` | `funnel_counts()` 原样透传 | **否** | 返回包络/形状不变，只是多了两个键 |
+| 6 | 仓内脚本 / 定时任务 | —— | —— | **无** | 全仓 grep（`llm_accepted\|task_created\|prefilter_rejected\|prefilter_passed\|skipped_other\|task_create_failed`）只命中上表这些；`funnel_counts()` 的**调用点只有** `app/api/autonomy.py:70` 与测试 ⇒ **仓内没有任何脚本按这些数算比率**（比率若要出现，是前端现算的，规则由前端定） |
+| 7 | 规约文档 | `specs/super-agent-alignment-spec.md:114` | 「trigger 漏斗（received → prefilter_passed → llm_accepted → task_created / skipped 计数）」 | **否** | 改后**仍然成立**，而且现在真的是两级 ⇒ 不用改；若要加一句「口径见 `deliverables/be-vrstaff-b3-funnel-2026-11-19.md` §2」更好 |
+| 8 | 仓外 AI 规约 | `dev-team/ai-vrstaff-superagent-v3-2026-11-19.md` §1.3 | 口径表 + §3.3 展示文案表 | **是** | `llm_accepted` / `prefilter_rejected` 的措辞**已过时**（写于旧口径）。那是 AI 应用工程师的文档，**本批不改** ⇒ 已列进 §9 风险 1，请技术总监裁定由谁更新 |
+| 9 | 观测/运维脚本 | —— | —— | **无** | 仓内无按这些数做断言的运维脚本；本批新增的 `python -m app.tasks.patrol` 只读 `tasks` / `task_queue` / `app_settings`，**不碰漏斗** |
+
+**一句话结论**：**只有前端（类型层 / 面板 / 测试夹具）与那份仓外 AI 规约会受影响**；
+后端自身、仓内脚本、规约文档都不受影响。前端测试夹具因为是手写假数据，**必须人工改**（不会自动变红）。
+
+> 📌 **前端契约同步的状态**：同步消息已发给前端工程师（含两个新键、三个改口径的桶、`read_policy` 的形状与空值口径），
+> 但**那一轮被账号级 Token Plan 额度上限打断**（provider rate-limit 2056，37 次工具调用后终止）⇒
+> **前端是否已落地未验证**。本批**没有**改任何前端文件。
+
 ---
 
 ## 6. 怎么验证（命令 + 输出）
 
 ### 6.1 四段全量 + ruff + mypy + 锚点自检
 
-> 全部在 `C:\codePlace\VRstaff\.wtb3\backend` 下执行，解释器复用主仓 venv。
+> 全部在 `C:\codePlace\VRstaff\.wtb3\backend` 下执行，解释器复用主仓 venv
+> （`C:\codePlace\VRstaff\backend\.venv\Scripts\python.exe`）。
 
-<!--VERIFY-->
+**本轮（2026-11-20 续做）实跑 —— 轻量项**（技术总监要求：不要跑 pytest 全量 / playwright / npm build）：
+
+| 项 | 命令 | 输出 |
+|---|---|---|
+| 本批新增守卫（3 个文件） | `python -m pytest tests/tasks/test_trigger_funnel_closure_guard.py tests/tasks/test_speculative_read_policy_guard.py tests/tasks/test_patrol_speculative_chain_guard.py -q` | `16 passed in 4.02s` |
+| 受影响的既有测试（5 个文件） | `python -m pytest tests/tasks/test_trigger_filter.py tests/tasks/test_autonomy_endpoint.py tests/tasks/test_autonomy_patrol_contract.py tests/tasks/test_speculative_delivery_observability_guard.py tests/agents/test_speculative.py -q` | `45 passed in 16.49s` |
+| ruff | `python -m ruff check app/ tests/ scripts/` | `All checks passed!` |
+| mypy | `python -m mypy --no-warn-unused-ignores` | `Success: no issues found in 158 source files` |
+| 锚点自检 | `python scripts/dev/verify_e2e_catches_regressions.py --check-anchors` | `[check-anchors] ✅ 变异清单健康: 1127 条, 锚点全部恰好命中 1 次` |
+| 变异验证（6 条） | `python C:\Users\王海彬\AppData\Local\Temp\opencode\b3_mutation_check.py` | `结果: 全部能红`（6/6） |
+
+**上一轮（2026-11-19，存档提交 `ce55a12` 之前）实跑 —— 重的三段**：
+
+| 段 | 命令 | 输出 |
+|---|---|---|
+| 段 2 | `python -m pytest tests/evaluation --tb=short -q` | `111 passed, 1 warning in 17.72s` |
+| 段 3 | `python -m pytest tests/learn_l1 tests/learn_l2 --tb=short -q` | `51 passed, 28 warnings in 7.71s` |
+| 段 4 | `python -m pytest tests/learn_l3 tests/learn_l4 tests/learn_l5 --tb=short -q` | `168 passed in 21.07s` |
+| 段 1（后端全量） | `python -m pytest tests/ --ignore=tests/learn_l1 … --ignore=tests/evaluation --tb=short -q` | ⛔ **未拿到结果** —— 后台跑到一半被账号额度上限打断 ⇒ **未验证** |
+
+⚠️ **两处如实标注**：
+1. **段 1（后端全量）未验证** —— 上一轮后台任务在额度上限时被终止，**没有拿到 pytest 汇总行** ⇒ 不写"通过"。
+   ⇒ **待技术总监统一跑**（命令见上表，仓内已带 `ce55a12` 与本轮提交）。
+2. 段 2/3/4 跑在"把两处字面量换成同名常量"（`_LLM_REJECTED_PREFIX` / `_CREATE_FAILED_PREFIX`，**写入值逐字不变**）
+   **之前**；该改动之后已用「相关既有测试」重跑（45 passed）确认未受影响。
+
+**未压测**：见 §6.4（未压测 + 预估依据，不编数字）。
 
 ### 6.2 本批新增守卫（能红）
 
@@ -345,7 +462,10 @@ C:\codePlace\VRstaff\backend\.venv\Scripts\python.exe -m pytest \
   tests/tasks/test_trigger_funnel_closure_guard.py \
   tests/tasks/test_speculative_read_policy_guard.py \
   tests/tasks/test_patrol_speculative_chain_guard.py -q
+# → 16 passed in 4.02s
 ```
+
+（漏斗 6 条 + 只读预跑事实表 6 条 + 巡检链条 4 条；逐条性质见 §2.4 / §3.4 / §4.2）
 
 ### 6.3 变异证据（守卫**能红**）
 
@@ -359,8 +479,10 @@ C:\codePlace\VRstaff\backend\.venv\Scripts\python.exe -m pytest \
 | M3 | `usable = True`（只读诊断恒说可用） | R2 红 | **RED** `1 failed, 1 passed` |
 | M4 | 投机 READ 闸返回 `None`（闸门被拆掉） | R5 红 | **RED** `1 failed, 4 passed` |
 | M5 | `running = True`（巡检快照恒说在跑） | C3 红 | **RED** `1 failed, 2 passed` |
+| M6 | `skipped_other` 丢掉 `llm_result` 非空前提（把预筛拒的行也算进去） | F6 红 | **RED** `1 failed, 3 passed` |
 
-脚本末尾输出：`结果: 全部能红`（5/5）。变异后产品文件已全部还原（`git status` 只剩本批改动）。
+脚本末尾输出：`结果: 全部能红`（6/6）。变异后产品文件已全部还原（`git diff -- backend/app` 为空，
+只余 CRLF/LF 的规范化提示，内容逐字一致）。
 
 ### 6.4 性能：未压测 + 预估依据
 
@@ -368,10 +490,13 @@ C:\codePlace\VRstaff\backend\.venv\Scripts\python.exe -m pytest \
 
 - 本批**没有新增 IO 路径**：漏斗计数从 3 条 SQL 变成 8 条，全部打在 `trigger_inbox` 单表上
   （`COUNT(*) WHERE status=?` / `LIKE` 前缀匹配），无 JOIN、无索引变更、无 schema 变更。
-- 该表是**收件箱**，一行 = 一个 webhook 事件，生命周期内只被巡检轮写 1~2 次 ⇒ 行数随时间线性增长，
-  但演示/单机部署下量级在 10² 以内（实测本地库：见 §6.5）。
-- 按 SQLite 单表 COUNT 的量级（10² 行 / 索引扫描）估算，单次 `funnel_counts()` 在**亚毫秒**级；
-  即使 10⁴ 行也是**毫秒级**，相对一次面板刷新可忽略。
+- 该表是**收件箱**，一行 = 一个 webhook 事件，生命周期内只被巡检轮写 1~2 次 ⇒ 行数随时间线性增长。
+- ⚠️ **本地库的实测值：表尚未创建**（`super_agent.trigger` 在这台机器上从未打开过，
+  `SELECT COUNT(*) FROM trigger_inbox` 报 `no such table: trigger_inbox`）⇒
+  **本机没有真实行数样本**，上条的量级判断来自"一行 = 一个事件"的模型，**不是实测**。
+- 按 SQLite 单表 COUNT 的量级估算：10² 行 ⇒ 单次 `funnel_counts()` 在**亚毫秒**级；
+  10⁴ 行 ⇒ **毫秒级**，相对一次面板刷新可忽略。
+  ⚠️ 这是**量级推断**，不是实测延迟 —— 真要数字得先造数据再压（§6.4 的"未压测"就是指这个）。
 - **真正的容量风险不在这里**，而在 `speculative.tasks`（固定 20 条）与 `watchdog.events`（固定 20 条），
   这两处本批**未改**。
 
@@ -437,8 +562,8 @@ OK: speculative 纯函数判据 全部通过
 | 面 | 影响 | 说明 |
 |---|---|---|
 | **对外 API** | `GET /api/observability/autonomy` **只增**：`trigger.funnel` 加 2 个桶、`speculative` 加 `read_policy` 段 | 路径/状态码/包络/权限不变；恒 200 不变 |
-| **既有字段取值** | `llm_accepted` 只增不减；`task_created` 基本不变；`prefilter_rejected` 变小 | 前端若画"预筛通过率"，改后才是真的 |
-| **前端** | `frontend/src/api/autonomy.ts` 的 `TriggerFunnel` 建议加 2 个键；`AutonomyPanel.tsx` 可选加磁贴 | **前端模块，本批未动**，已同步（§8） |
+| **既有字段取值** | `llm_accepted` 只增不减；`task_created` 基本不变；`prefilter_rejected` 变小 | 前端若画"预筛通过率"，改后才是真的。**逐个消费点的影响见 §5.3** |
+| **前端** | `frontend/src/api/autonomy.ts` 的 `TriggerFunnel` 建议加 2 个键；`AutonomyPanel.tsx` 可选加磁贴；**测试夹具必须人工改**（不连后端 ⇒ 不会自动变红） | **前端模块，本批未动**；契约同步已发（§5.3 末），前端那轮被额度上限打断 ⇒ **落地状态未验证** |
 | **数据库** | **无 schema 变更**、无迁移脚本、无新表 | `trigger_inbox` 结构一字未动 |
 | **依赖** | **无新依赖** | 只用标准库（`sqlite3` / `json`）+ 既有 `app.actions.risk` |
 | **开关** | 四个 `super_agent.*` 默认仍 `False`，**一个都没打开**；`TASK_SCHEDULER_ENABLED` 默认值未改 | 开关关闭时行为与现状**逐字一致**（本批改的全是**读侧**口径与诊断，不在写路径上） |
@@ -466,14 +591,17 @@ OK: speculative 纯函数判据 全部通过
 
 | # | 风险 / 待验 | 严重级别 | 说明 / 需要什么才能验 |
 |---|---|---|---|
-| 1 | **`llm_accepted` 取值口径变了**（只增不减） | 中 | 字段名与类型不变，但**值变大了**。若前端/其它消费方把 `llm_accepted` 当"建成任务数"用，会偏大 ⇒ 需前端改用 `task_created` 表达"建成任务"。已同步（§8）。**这与 AI 规约 §1.3 的措辞（"`status=ACCEPTED` 的行数"）有一处偏离**，按本批"二筛采纳"的字面口径修正 —— 请技术总监裁定是否接受 |
+| 1 | **`llm_accepted` 取值口径变了**（只增不减） | 中 | 字段名与类型不变，但**值变大了**。若前端/其它消费方把 `llm_accepted` 当"建成任务数"用，会偏大 ⇒ 需前端改用 `task_created` 表达"建成任务"。已同步（§5.3）。**这与 AI 规约 §1.3 的措辞（"`status=ACCEPTED` 的行数"）有一处偏离**，按本批"二筛采纳"的字面口径修正 —— 请技术总监裁定是否接受 |
 | 2 | **`prefilter_rejected` 值变小** | 低 | 改后才是真的（旧值把二筛拒的行也算进来）。历史面板数据不可直接与新值比 |
-| 3 | **存量脏行会让恒等式③不等** | 低 | 前提是 `ACCEPTED` 行必带 `task_id`（同一 UPDATE 写入）。若库里已有手工造的 `ACCEPTED` 空 `task_id` 行，③ 不成立 ⇒ 守卫会红（这正是守卫的用途）。本地库未发现此类行（实测：`ACCEPTED` 行数 = 带 `task_id` 行数） |
-| 4 | **`skipped_other` 当前恒为 0** | 低 | dedup 冲突在 Trigger 路径上几乎不可达（`event_id` 为空 ⇒ 无 dedup 键；非空 ⇒ 收件箱 UNIQUE 先挡住）。桶留着是为了让 ② 恒等式**将来**也成立 |
-| 5 | **投机只读预跑仍必然全 DENY** | **高（本批不修）** | 这是**产品裁定**：拆 server（建议 A）还是接受"投机只读预跑没有产出"。本批只报告事实 + 给建议，**未改任何绑定**。⇒ 演示时"投机在跑但没产出"仍会出现，除非走建议 A |
-| 6 | **端到端"投机任务跑到 DONE"未验证** | 中 | 需要真 LLM key + `TASK_SCHEDULER_ENABLED=true` 起真后端 + 一条真对话。本批只验到「任务被巡检取走」（用执行器替身）+「工具必然全 DENY」（静态判定 + tools/list 实测）。**没有**跑过真实 LLM 执行 |
-| 7 | **`python -m app.tasks.patrol` 读的是 `settings.SQLITE_PATH`** | 低 | 与后端进程同一个库；若运维在别的目录/容器里跑，要保证 `.env` 的数据根一致（`VRSTAFF_DATA_DIR`） |
-| 8 | **未压测** | 低 | 见 §6.4（未压测 + 预估依据）。真要压，量的是 `funnel_counts()` 在 10⁴ 行 `trigger_inbox` 下的耗时 |
+| 3 | **存量脏行会让恒等式③不等** | 低 | 前提是 `ACCEPTED` 行必带 `task_id`（同一 UPDATE 写入）。若库里已有手工造的 `ACCEPTED` 空 `task_id` 行，③ 不成立 ⇒ 守卫会红（这正是守卫的用途）。⚠️ **本机没法验**：本地库的 `trigger_inbox` 表**尚未创建**（触发开关从未打开过）⇒ 没有存量行样本；该性质由守卫 F3/F4 在测试库上覆盖 |
+| 4 | **`skipped_other` 当前恒为 0** | 低 | dedup 冲突在 Trigger 路径上几乎不可达（`event_id` 为空 ⇒ 无 dedup 键；非空 ⇒ 收件箱 UNIQUE 先挡住）。桶留着是为了让 ② 恒等式**将来**也成立。⚠️ 守卫 F6 **人为构造**了这条路径（先造同 dedup_key 任务 + 不同载荷）来验证归桶正确 |
+| 5 | ⭐ **`prefilter_rejected` 的判定依赖一条"实现约定"** | 中 | 判据是「`SKIPPED` 且 `llm_result` 为空」⇒ 依赖"预筛放行后的每一次跳过都写非空 `llm_result`"。三条前提与证据见 **§2.1.1**；其中最容易漏的 dedup 冲突路径已由守卫 F6 钉死。**但这是约定不是数据库约束** ⇒ 将来新增跳过路径若忘写 `llm_result`，`prefilter_rejected` 会多算。处置：新增 `set_screened(..., STATUS_SKIPPED, ...)` 时 `llm_result` 必须非空（代码评审把住这条） |
+| 6 | **投机只读预跑仍必然全 DENY** | **高（本批不修）** | 这是**产品裁定**：拆 server（建议 A）还是接受"投机只读预跑没有产出"。本批只报告事实 + 给建议，**未改任何绑定**。⇒ 演示时"投机在跑但没产出"仍会出现，除非走建议 A |
+| 7 | **端到端"投机任务跑到 DONE"未验证** | 中 | 需要真 LLM key + `TASK_SCHEDULER_ENABLED=true` 起真后端 + 一条真对话。本批只验到「任务被巡检取走」（用执行器替身）+「工具必然全 DENY」（静态判定 + tools/list 实测）。**没有**跑过真实 LLM 执行 |
+| 8 | **`python -m app.tasks.patrol` 读的是 `settings.SQLITE_PATH`** | 低 | 与后端进程同一个库；若运维在别的目录/容器里跑，要保证 `.env` 的数据根一致（`VRSTAFF_DATA_DIR`） |
+| 9 | **未压测** | 低 | 见 §6.4（未压测 + 预估依据）。真要压，量的是 `funnel_counts()` 在 10⁴ 行 `trigger_inbox` 下的耗时；本机该表尚未建，**没有真实行数样本** |
+| 10 | **前端契约同步那一轮被额度上限打断** | 中 | 消息已送达前端工程师，但对方那轮在 37 次工具调用后被 provider rate-limit 终止 ⇒ **前端是否已落地未验证**（前端模块由前端续做，本批不动前端文件） |
+| 11 | **段 1（后端全量 pytest）未拿到结果** | 中 | 上一轮后台任务被额度上限打断 ⇒ **未验证**；命令见 §6.1，**待技术总监统一跑**。其余三段（evaluation / learn_l1+l2 / learn_l3+l4+l5）上一轮实跑通过 |
 
 ---
 
@@ -481,11 +609,11 @@ OK: speculative 纯函数判据 全部通过
 
 | 文件 | 说明 |
 |---|---|
-| `backend/app/tasks/trigger_inbox.py` | 漏斗口径修正（新增 2 桶 + 修正 2 桶取值 + 3 条恒等式 + 自检扩充） |
+| `backend/app/tasks/trigger_inbox.py` | 漏斗口径修正（新增 2 桶 + 修正 3 桶取值 + 3 条恒等式 + 自检扩充） |
 | `backend/app/agents/speculative.py` | 只读预跑可用性诊断（`read_policy` / `speculative_read_policy` / `speculative_employee_ids`）+ 事实表自检输出 |
 | `backend/app/api/autonomy.py` | `speculative.read_policy` 字段（只增）+ 降级占位 |
 | `backend/app/tasks/patrol.py` | `python -m app.tasks.patrol` 运维前置检查命令（只读） |
-| `backend/tests/tasks/test_trigger_funnel_closure_guard.py` | 漏斗守卫 5 条 |
+| `backend/tests/tasks/test_trigger_funnel_closure_guard.py` | 漏斗守卫 **6** 条（含 F6：dedup 冲突归桶） |
 | `backend/tests/tasks/test_speculative_read_policy_guard.py` | 只读预跑事实表守卫 6 条 |
 | `backend/tests/tasks/test_patrol_speculative_chain_guard.py` | 巡检链条守卫 4 条 |
 | `deliverables/be-vrstaff-b3-funnel-2026-11-19.md` | 本文件 |
