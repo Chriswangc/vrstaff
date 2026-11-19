@@ -124,7 +124,11 @@ test.describe('观测页 · 页签（浏览器级）', () => {
 
     const summary = await apiGet<TracesSummary>(request, '/api/traces/summary')
     const card = page
-      .locator('[data-testid="trace-summary"] > div')
+      // ⭐⭐ 2026-11-19 批次 UX-v3 (设计 P1-5): 指标卡按语义分 **2 组 × 4 张** ⇒
+      //   「运行数」不再是 trace-summary 的**直接子节点**了 (中间隔了一层组)。
+      //   ⇒ 定位改用**每张卡的稳定 testid** (trace-metric-<key>), 不靠 DOM 层级 ——
+      //   层级是实现, testid 是语义 (同 drawer's 教训: 钉语义不钉写法)。
+      .locator('[data-testid="trace-metric-runs"]')
       // ⭐ 窗口天数读**后端下发的那个值**, 不写死 "30d" (见上面的说明)
       .filter({ hasText: `运行数 (${summary.window_days}d)` })
       .first()

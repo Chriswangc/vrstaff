@@ -28,7 +28,7 @@ import StationRailGroup from './StationRailGroup'
 import { useWorkforceStore } from '../stores/workforce'
 import { useDrawerStore } from '../stores/drawer'
 import { useAuthStore } from '../stores/auth'
-import { SIDER_WIDTH, SIDER_COLLAPSED, VIEWS, canSee, railGroupsOf, type Module, type View } from '../views'
+import { SIDER_WIDTH, SIDER_COLLAPSED, VIEWS, DRAWER_LABELS, canSee, railGroupsOf, type Module, type View } from '../views'
 
 const { Sider } = Layout
 
@@ -135,7 +135,17 @@ export default function ModuleRail({
             const singleItem = !g.list && g.canvas?.length === 1
             return (
               <RailGroup key={g.id} title={g.title} collapsed={railCollapsed} hideTitle={singleItem}>
-                {g.list === 'conversations' && <ConversationRailGroup />}
+                {g.list === 'conversations' && (
+                  /* ⭐ 2026-11-19 批次 UX-v3 (设计 P0-3): 折叠态**不渲染**
+                     会话列表本体 —— 64px 的栏塞不下「新建会话」块按钮与搜索框
+                     ⇒ 折叠态只留一枚图标按钮 (aria-label = 组标题),
+                     点它把左栏展开回去。 */
+                  <ConversationRailGroup
+                    collapsed={railCollapsed}
+                    groupTitle={g.title}
+                    onExpand={() => onCollapsedChange(false)}
+                  />
+                )}
                 {g.list === 'documents' && <DocumentRailGroup collapsed={railCollapsed} />}
                 {g.list === 'stations' && (
                   <StationRailGroup
@@ -174,7 +184,11 @@ export default function ModuleRail({
         {/* ---------- 底部设置区 (两模块共享) ---------- */}
         <div className="module-rail-foot">
           <RailItem
-            label="全局配置"
+            /* ⭐⭐ 2026-11-19 批次 UX-v3 (PRD F-11): 抽屉目的地的**名字**
+               只有一个出处 (views.ts::DRAWER_LABELS) —— 左栏、对话工具条、
+               抽屉标题三处都读它 ⇒ 同一个东西不会再有三个名字。
+               (此前: 左栏「全局配置」/ 工具条「检索配置」/ 抽屉「全局配置」) */
+            label={DRAWER_LABELS['retrieval-config']}
             icon={<ToolOutlined />}
             collapsed={railCollapsed}
             onClick={() => openDrawer('retrieval-config')}

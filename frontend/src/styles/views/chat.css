@@ -582,6 +582,125 @@
   text-decoration: underline;
 }
 
+/* ============================================================
+   ChatWindow.tsx —— 推荐词 chip 形态 (2026-11-19 批次 UX-v3 · 设计 P0-10 / C-1)
+   ------------------------------------------------------------
+   ⭐ 为什么要接管 .ant-prompts 的内部类名:
+     此前推荐词靠**内联 styles** 写成 `width: calc(50% - 6px)` 的整宽
+     带框长条(实测 510px / 858px 不等) ⇒ 与下方真正的输入框在边框、圆角、
+     高度上几乎同款 ⇒ 用户分不清"候选"与"输入"。
+     ⇒ 形态收进**样式层**: 内容自适应 + 左对齐 + 圆角 chip + hover 反馈。
+   ⭐ 权重比 antd-x 的运行时样式高: .chat-prompts .ant-prompts-item
+     (0,2,0) 胜过 .ant-prompts-item (0,1,0) ⇒ 不管注入顺序如何都赢。
+   ============================================================ */
+.chat-prompts .ant-prompts-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-2);
+  overflow-x: visible;
+}
+
+.chat-prompts .ant-prompts-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: auto;
+  flex: none;
+  max-width: 100%;
+  height: 28px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-full);
+  background: var(--bg-subtle);
+  transition: background-color var(--motion-fast) ease, border-color var(--motion-fast) ease;
+}
+
+.chat-prompts .ant-prompts-item:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+
+.chat-prompts .ant-prompts-content {
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.chat-prompts .ant-prompts-label {
+  font-size: var(--text-sm);
+  font-weight: 400;
+  color: var(--text-secondary);
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-prompts .ant-prompts-item:hover .ant-prompts-label {
+  color: var(--text-primary);
+}
+
+/* 芯片右端那枚箭头: "点了就发" 的通用语言 (12px) */
+.chat-prompts-arrow {
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  flex-shrink: 0;
+}
+
+/* ============================================================
+   ChatWindow.tsx —— 空态三块的垂直节奏 (设计 P0-10 / C-3 · PRD F-05-a)
+   ------------------------------------------------------------
+   ⭐ 此前: 欢迎区 `flex:1` + `align-items:center` ⇒ 欢迎卡浮在画布中线,
+     与推荐词之间隔着 ~285px、与输入框之间隔着 ~392px (实测)
+     ⇒ 三段间距相差 8 倍, 用户读作"散在屏幕上三个位置"。
+   ⭐⭐ F-05-a 的口径: 三块(欢迎卡 / 推荐词组 / 输入区)的**两个相邻间距**
+     满足 `max − min ≤ 32px` —— 也就是说三块要**像一组**。
+   ⇒ 现在: 欢迎区 `flex: 0 0 auto` + `margin-top: auto`
+     ⇒ 引导区(欢迎卡 + 推荐词)**贴着输入区**排成一组,
+       空白统一收在**上方**(内容在下、输入在下, 与正常对话形态一致);
+       两个相邻间距 = 24px(欢迎→推荐词) 与 28px(推荐词→输入) ⇒ 差 4px ✓
+   ============================================================ */
+.chat-block-fx-2--fx-1-d-flex-ai-center-jc-fs-p-24px-maw-chat-max-width-m-0-auto-w-full {
+  flex: 0 0 auto;
+  margin-top: auto;
+  align-items: flex-start;
+  padding: var(--space-6) 24px;
+}
+
+/* ============================================================
+   ChatWindow.tsx —— 发送键 (2026-11-19 批次 UX-v3 · 设计 P0-13 / C-6)
+   ------------------------------------------------------------
+   ⭐ antd X 的 Sender 默认发一个**圆形灰色按钮** (shape="circle") ⇒
+     与全站 8px 圆角的控件语言不是一路 (TEAM.md「禁止框架默认长相」)。
+     Sender 属 @ant-design/x, 不在 antd 的 token 体系里 ⇒ antdTheme
+     配不到它 ⇒ 只能在**样式层**接管这一枚按钮。
+   ⚠️ 权重: antd v5 的 CSS-in-JS 样式是**运行时注入**在 <head> 里的,
+     排在静态样式表**之后** ⇒ 同权重时它赢。
+     ⇒ 选择器必须比它**更重**: .ant-sender .ant-sender-actions-btn.ant-btn
+       (0,3,0) 胜过 .ant-btn-circle (0,2,0, 含 :not(:disabled))。
+   ============================================================ */
+.ant-sender .ant-sender-actions-btn.ant-btn {
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  padding: 0;
+  border-radius: var(--radius-md);
+  background: var(--brand);
+  color: var(--text-inverse);
+  box-shadow: none;
+  flex-shrink: 0;
+}
+
+.ant-sender .ant-sender-actions-btn.ant-btn:hover {
+  background: var(--brand-hover);
+  color: var(--text-inverse);
+}
+
+.ant-sender .ant-sender-actions-btn.ant-btn:active {
+  background: var(--brand-active);
+  color: var(--text-inverse);
+}
+
 /* ThinkingProcess.tsx */
 .tp-box--mw-76-c-secondary
 {

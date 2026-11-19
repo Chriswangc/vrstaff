@@ -243,8 +243,9 @@ test.describe('主管首页（浏览器级）', () => {
     //   ⇒ 现在名册取不到时那一节**仍在**, 但改说「取不到」+ 给重试
     //     (见 fetchState.spec.ts 的 8-Y 用例)。
     await expect(page.getByTestId('chief-team-section')).toBeVisible({ timeout: 20_000 })
-    // 能力条必须恰好三条(派单/咨询/综合作答) —— 少一条就是能力被删了
-    await expect(page.getByTestId('chief-abilities').locator('> div')).toHaveCount(3)
+    // 能力条必须恰好四条(派单/咨询/综合作答/过程留痕) —— 少一条就是能力被删了
+    // ⭐ 2026-11-19 批次 UX-v3 (设计 P0-9): 三条 → 四条 (与列数 token --card-cols 对齐)
+    await expect(page.getByTestId('chief-abilities').locator('> div')).toHaveCount(4)
   })
 
   test('⭐ 团队卡片点击 → 落到**该员工**的工作台', async ({ page }) => {

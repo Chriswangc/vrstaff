@@ -384,8 +384,10 @@
 }
 
 /* ---------- 名牌 ---------- */
-/* ⭐ 名牌 = 名字 + 岗位两行。状态不在这里 ——
-   状态挂在头顶的徽标上, 名牌只回答"这是谁"。 */
+/* ⭐ 名牌 = 名字 (+ 岗位, 两者同名时不渲染第二行)。
+   ⭐⭐ 2026-11-19 批次 UX-v3 (设计 P1-4 / O-3): 状态牌**并进名牌** ——
+   此前状态牌浮在人像正上方、名牌在人像正下方 ⇒ 中间隔 174px 的人像
+   ⇒ 视线来回跳。现在两者同属一块牌, 垂直距离 ≤ 24px。 */
 .office-nameplate {
   display: flex;
   flex-direction: column;
@@ -422,22 +424,18 @@
   max-width: 100%;
 }
 
-/* ---------- 头顶状态 ---------- */
+/* ---------- 状态牌 (并进名牌) ---------- */
 /* ⭐ 徽标(色/形) + 文字两处表达:
-   颜色不能是唯一通道(色觉障碍/打印/截图), 文字也不能只有颜色。 */
+   颜色不能是唯一通道(色觉障碍/打印/截图), 文字也不能只有颜色。
+   ⭐⭐ 2026-11-19 批次 UX-v3 (设计 P1-4 / O-3): 此前这块是**绝对定位**在
+   人像头顶的一枚气泡 ⇒ 与名牌隔着一整个人像。现在它**在名牌里**
+   (正常流) ⇒ 状态与名字是同一块牌的两行, 距离 ≤ 24px;
+   气泡底色摘掉 —— 状态弱化到与名牌同族, 不再是画面上第二重的主角。 */
 .office-state-line {
-  position: absolute;
-  top: 0;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 2;
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 4px;
-  padding: 1px 8px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-full);
   font-size: var(--text-xs);
   white-space: nowrap;
   pointer-events: none;

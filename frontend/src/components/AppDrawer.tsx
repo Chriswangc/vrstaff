@@ -17,6 +17,7 @@
 
 import { Drawer } from 'antd'
 import { useDrawerStore, DRAWER_WIDTHS } from '../stores/drawer'
+import { DRAWER_LABELS } from '../views'
 import DocumentDetailPanel from './DocumentDetailPanel'
 import DocumentManager from './DocumentManager'
 import GraphDrawer from './GraphDrawer'
@@ -28,14 +29,15 @@ import { useNavigationStore } from '../stores/navigation'
 import { useDrawerEscape } from '../hooks/useDrawerEscape'
 import { useEffect, useMemo } from 'react'
 
-/** 抽屉标题 —— 按种类给一句"这是什么的详情"。 */
-const TITLES: Record<string, string> = {
-  document: '文档',
-  graph: '知识图谱',
-  'retrieval-config': '全局配置',
-  notification: '通知',
-  employee: '员工详情',
-}
+/**
+ * 抽屉标题 —— 按种类给一句"这是什么的详情"。
+ *
+ * ⭐⭐ 2026-11-19 批次 UX-v3 (PRD F-11): 名字**只从 views.ts 读**
+ *   (DRAWER_LABELS) —— 此前这里自己抄了一份「全局配置」, 左栏抄了另一份,
+ *   对话工具条又叫「检索配置」⇒ 同一个目的地三个名字。
+ *   ⇒ 现在三处共用一个出处: 改一处, 三处一起改。
+ */
+const TITLES: Record<string, string> = DRAWER_LABELS
 
 export default function AppDrawer() {
   const kind = useDrawerStore((s) => s.kind)

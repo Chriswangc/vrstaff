@@ -69,6 +69,12 @@ interface RailItemProps {
  *
  * ⭐ 用 <button> 而不是 div: 键盘可达 + 原生焦点环, 且 role/aria 由浏览器给。
  *   折叠态只剩图标 ⇒ label 不渲染, 但 title 属性保留 (悬停可见 + 读屏可读)。
+ *
+ * ⭐⭐ 2026-11-19 批次 UX-v3 (设计 P0-3 / PRD R6·R17): **aria-label 必备**。
+ *   折叠态下按钮里**没有文字子节点** ⇒ 只靠 `title` 的话, 部分读屏与
+ *   自动化拿不到可访问名 (title 只是兜底来源, 不是规范里的首选) ⇒
+ *   折叠态的图标按钮必须是"无名按钮"的高发区。
+ *   ⇒ 这里**无条件**补 aria-label (= 条目文案) ⇒ 展开态与折叠态同名。
  */
 export function RailItem({
   label,
@@ -85,6 +91,7 @@ export function RailItem({
       type="button"
       data-testid={testId}
       aria-current={active ? 'page' : undefined}
+      aria-label={label}
       title={title ?? label}
       className={`rail-item${active ? ' rail-item-active' : ''}${collapsed ? ' rail-item-collapsed' : ''}`}
       onClick={onClick}

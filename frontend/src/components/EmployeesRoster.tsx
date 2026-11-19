@@ -20,14 +20,18 @@
 import { useEffect, useMemo } from 'react'
 import { EmployeeAvatar } from './EmployeeAvatar'
 import EmployeeStatusChip from './EmployeeStatusChip'
+import DemoBadge, { splitDemoSuffix } from './DemoBadge'
 import PageEmpty from './PageEmpty'
 import { useWorkforceStore, RISK_LABELS } from '../stores/workforce'
 import { useNavigationStore } from '../stores/navigation'
-import { RISK_TONE_BY_RISK } from './employeesTokens'
 import { fetchPhase } from './fetchState'
 import FetchNotice from './FetchNotice'
 import type { EmployeeItem } from '../api/tasks'
 
+/**
+ * ⭐ 能力名里的「(demo)」后缀 —— 识别与剥离规则住在 DemoBadge.tsx
+ *   (名册页与员工工作台共用同一份: 演示数据的认法只写一处)。
+ */
 function EmployeeCard({ employee, nameOf }: { employee: EmployeeItem; nameOf: (id: string) => string }) {
   const jumpToEmployee = useNavigationStore((s) => s.jumpToEmployee)
 
@@ -74,9 +78,17 @@ function EmployeeCard({ employee, nameOf }: { employee: EmployeeItem; nameOf: (i
           >
             {employee.display_name}
           </div>
-          <div className="roster-box roster-box--fs-sm-c-secondary-mt-space-1">
-            {employee.title || '未声明岗位'}
-          </div>
+          {/* ⭐⭐ 2026-11-19 批次 UX-v3 (PRD F-12): **同一个人的名字只写一遍**。
+              此前姓名与岗位同名时 (「财务专员 / 财务专员」, 多数员工如此)
+              卡头把同一句话写了两遍 —— 而左栏那一行的名字也写着它
+              ⇒ 同一个人的身份在界面上出现三次。
+              ⇒ 现在: 岗位与姓名**相同就不渲染第二行** (与办公室名牌
+                同一条纪律, 见 OfficeDesk.tsx)。 */}
+          {(employee.title || '未声明岗位') !== employee.display_name && (
+            <div className="roster-box roster-box--fs-sm-c-secondary-mt-space-1">
+              {employee.title || '未声明岗位'}
+            </div>
+          )}
         </div>
         {/* 工作状态徽标: busy 的点带呼吸动画(数据来自 /api/employees 实时推导) */}
         <EmployeeStatusChip status={employee.status} />
@@ -99,16 +111,26 @@ function EmployeeCard({ employee, nameOf }: { employee: EmployeeItem; nameOf: (i
                语义是"只用共享知识库"。写成错误态会误导成"出问题了"。 */
             <span className="roster-text-c roster-text-c--c-muted">未挂载外部系统，仅使用共享知识库</span>
           ) : (
-            <span className="roster-block-fw2 roster-block-fw2--d-flex-fw2-wrap-g-space-2-mw-0">
-              {caps.map((c) => (
-                <span
-                  key={c.server_id}
-                  title={`风险档：${RISK_LABELS[c.risk]?.text ?? c.risk}（server 级）`}
-                  className="roster-box-fs roster-box-fs--fs-xs-bd-1px-solid-var-border-subtle-br-radius-s-1ezc79" style={{ color: RISK_TONE_BY_RISK[c.risk] ?? 'var(--text-tertiary)' }}
-                >
-                  {c.name}
-                </span>
-              ))}
+            <span className="roster-block-fw2 roster-block-fw2--d-flex-fw2-wrap-g-space-2-mw-0 roster-cap-chips">
+              {caps.map((c) => {
+                /* ⭐⭐ 2026-11-19 批次 UX-v3 (设计 P0-11 / R-1):
+                   能力 chip 此前把 "(demo)" 当普通文本渲染, 且**按 risk 档染色**
+                   (实测: 同一排里橙红字 / 红字 / 灰字混着) ⇒ 用户读成
+                   "这几个能力出错了"。
+                   ⇒ 现在: 演示标记走 **DemoBadge**, 文字色**统一中性**
+                   (risk 档信息留在 title 里, 需要时能查)。 */
+                const { label, isDemo } = splitDemoSuffix(c.name)
+                return (
+                  <span
+                    key={c.server_id}
+                    title={`风险档：${RISK_LABELS[c.risk]?.text ?? c.risk}（server 级）`}
+                    className="roster-box-fs roster-box-fs--fs-xs-bd-1px-solid-var-border-subtle-br-radius-s-1ezc79 roster-cap-chip"
+                  >
+                    {label}
+                    {isDemo && <DemoBadge title="演示档：该能力为演示数据，未接真实业务系统" />}
+                  </span>
+                )
+              })}
             </span>
           )}
         </Row>
@@ -240,6 +262,30 @@ export default function EmployeesRoster() {
     return (id: string) => map.get(id) ?? id
   }, [employees])
 
+  /**
+   * ⭐⭐ 2026-11-19 批次 UX-v3 (设计 P1-9 / R-2): 名册页**汇总条**。
+   *
+   * 此前页头只有一句「点任意员工进入他的工作台」⇒ 首屏 345px 纯空白,
+   * 用户读不出"这一屏到底有多少人、各自什么状态"。
+   *
+   * ⭐ 口径纪律:
+   *   · 「在册」= 名册里的员工数 (employees.length) —— 主管卡不算"在册"
+   *     (主管不是 EmployeeSpec, 见 ChiefCard 的注释);
+   *   · 状态分布**只数 work_state 已知的人**: 一个都没有时**整段不显示**
+   *     —— 「取不到 ≠ 没有」(老后端/降级时 work_state 是 undefined,
+   *     这时写「0 执行中」就是把"算不出来"说成"没有")。
+   */
+  const rosterSummary = useMemo(() => {
+    const known = employees.filter((e) => e.work_state != null)
+    return {
+      total: employees.length,
+      known: known.length,
+      running: known.filter((e) => e.work_state === 'running').length,
+      pending: known.filter((e) => e.work_state === 'awaiting_approval').length,
+      idle: known.filter((e) => e.work_state === 'idle').length,
+    }
+  }, [employees])
+
   if (loading && employees.length === 0) {
     // 骨架形状对齐真实卡片布局 (头像块 + 名字行 + 职责两行) ——
     // 通用 spinner 不传达"即将出现什么", 骨架传达 (Rule: loader 即布局预览)。
@@ -317,9 +363,25 @@ export default function EmployeesRoster() {
         >
           虚拟员工
         </h1>
-        <span className="roster-text-fs roster-text-fs--fs-sm-c-muted">
-          点任意员工进入他的工作台
-        </span>
+        <div className="roster-head-meta">
+          {/* 汇总条 (P1-9): 「N 人在册 · …」 —— 数据全部来自名册本身 */}
+          <span className="roster-summary" data-testid="roster-summary">
+            {rosterSummary.total} 人在册
+            {rosterSummary.known > 0 && (
+              <>
+                {' · '}
+                {rosterSummary.running} 执行中
+                {' · '}
+                {rosterSummary.pending} 等审批
+                {' · '}
+                {rosterSummary.idle} 空闲
+              </>
+            )}
+          </span>
+          <span className="roster-text-fs roster-text-fs--fs-sm-c-muted">
+            点任意员工进入他的工作台
+          </span>
+        </div>
       </div>
 
       <div

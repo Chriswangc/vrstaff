@@ -72,10 +72,18 @@
 }
 
 /* ChiefHome.tsx */
-.chief-block-d-2--d-grid-gtc-repeat-auto-fit-minmax-240px-1fr-g-sp-8siquq
+/* ⭐⭐ 2026-11-19 批次 UX-v3 (设计 P0-9): 列数**定死**成
+   `repeat(var(--card-cols), minmax(0, 1fr))` —— 此前这条写的是
+   `auto-fit minmax(240px, 1fr)`, 与下面三块各写各的 ⇒ 同一屏里
+   **列数不一样、卡宽不一样** ⇒ 「常见问题」行右缘与「团队」行右缘错开。
+   ⇒ 现在四个区块共用**同一个** token (--card-cols, 定义在 tokens.css)
+   ⇒ 列数一致、卡宽一致、右缘对齐。
+   ⚠️ 类名也跟着改了 (原名里写着 auto-fit-minmax-240px ⇒ 改完就是**说谎的类名**);
+      类名与组件**同批改、同批回滚**。 */
+.chief-block-d-2--d-grid-gtc-repeat-card-cols-minmax-0-1fr-g-sp-8siquq
 {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(var(--card-cols), minmax(0, 1fr));
   gap: var(--space-3);
   margin-top: var(--space-5);
 }
@@ -114,12 +122,14 @@
 }
 
 /* ChiefHome.tsx —— 240px 内容卡网格（审查修正: 与 chief-row-gtc 规则体
-   逐字相同, 并成选择器列表 —— 统一到 240 后只剩这一份声明） */
-.chief-row--d-grid-gtc-repeat-auto-fill-minmax-240px-1fr-g-space-3,
-.chief-row-gtc--d-grid-gtc-repeat-auto-fill-minmax-240px-1fr-g-space-3
+   逐字相同, 并成选择器列表 —— 统一到 240 后只剩这一份声明）
+   ⭐⭐ 2026-11-19 批次 UX-v3 (设计 P0-9): 列数改走 **--card-cols**
+   (定死) ⇒ 「常见问题」与「团队」两行的卡宽一致、右缘对齐。 */
+.chief-row--d-grid-gtc-repeat-card-cols-minmax-0-1fr-g-space-3,
+.chief-row-gtc--d-grid-gtc-repeat-card-cols-minmax-0-1fr-g-space-3
 {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  grid-template-columns: repeat(var(--card-cols), minmax(0, 1fr));
   gap: var(--space-3);
 }
 
@@ -194,10 +204,12 @@
 }
 
 /* ChiefHome.tsx */
-.chief-row-gtc-2--d-grid-gtc-repeat-auto-fit-minmax-240px-1fr-g-space-3
+/* ⭐⭐ 2026-11-19 批次 UX-v3 (设计 P0-9): 快捷入口网格也走 --card-cols
+   ⇒ 与能力条 / 常见问题 / 团队四块**同列数、同卡宽**。 */
+.chief-row-gtc-2--d-grid-gtc-repeat-card-cols-minmax-0-1fr-g-space-3
 {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(var(--card-cols), minmax(0, 1fr));
   gap: var(--space-3);
 }
 
@@ -293,6 +305,48 @@
   letter-spacing: -0.01em;
   color: var(--text-primary);
   line-height: 1.3;
+}
+
+/* EmployeesRoster.tsx */
+/* ⭐⭐ 2026-11-19 批次 UX-v3 (设计 P1-9): 页头右侧的**汇总条**容器 ——
+   标题与汇总同排, 汇总在上、操作提示在下。 */
+.roster-head-meta
+{
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+/* 汇总条本体: 「N 人在册 · X 执行中 · …」 */
+.roster-summary
+{
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+/* EmployeesRoster.tsx —— 能力 chip 容器 (设计 P0-11)
+   ⭐ 固定**两行**高度: 此前「工作区 Shell (demo)」换行独占一行,
+   使 IT 服务台卡比同排其他卡高 30px (实测第 1 排 237px / 第 2 排 267px)。 */
+.roster-cap-chips
+{
+  min-height: 24px;
+  max-height: 48px;
+  overflow: hidden;
+}
+
+/* 能力 chip 本体: **中性色** —— 风险档不再用颜色表达
+   (此前同一排里橙红/红/灰混着, 用户读成"这几个能力出错了";
+   风险档信息保留在 title 里, 需要时能查)。 */
+.roster-cap-chip
+{
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--text-secondary);
 }
 
 /* EmployeesRoster.tsx */
@@ -644,10 +698,22 @@
 }
 
 /* EmployeeWorkspace.tsx */
-.ws-row-d--d-grid-gtc-minmax-320px-1fr-minmax-0-1d2fr-g-16
+/* ⭐⭐ 2026-11-19 批次 UX-v3 (设计 P1-8): 双列改 **auto-fit**。
+   此前是 `minmax(320px, 1fr) minmax(0, 1.2fr)` —— 第二列的 min 是 0,
+   容器一窄就能被压成 0 (内容层 overflow-x hidden 会直接裁切);
+   而退化断点按**视口**宽度判 (≤720px): 视口 1024px 时容器只有 700px
+   (实测) ⇒ 断点**没触发**, 两列仍硬挤。
+   ⇒ auto-fit: 容器装不下两列就**折成单列**, 不再压扁第二列。
+   ⚠️ min 取 **360px** 而不是设计稿写的 320px: 320 时 1024px 视口下
+     容器 700px 仍能排下两列 (2×320+16 = 656 ≤ 700 ⇒ 实测 2 列 × 342px),
+     达不到验收口径「1024px 视口下自动单列」; 360 时 2×360+16 = 736 > 700
+     ⇒ 折成单列 ✓ (1440px 视口下容器 1116px ⇒ 仍是两列)。
+   ⚠️ 类名同步改了 (原名里写着 minmax-320px-1fr ⇒ 改完就是说谎的类名);
+      类名与组件同批改、同批回滚。 */
+.ws-row-d--d-grid-gtc-repeat-auto-fit-minmax-360px-1fr-g-16
 {
   display: grid;
-  grid-template-columns: minmax(320px, 1fr) minmax(0, 1.2fr);
+  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
   gap: 16px;
 }
 
@@ -904,12 +970,21 @@
   height: 100%;
 }
 
-/* ---------- 窄屏退化（2026-11-07 F1）----------
-   ⭐ office.css 是全站唯一认真做过窄屏取舍的视图层 —— F1 把同样的
-   照顾带给员工工作台: 任务 tab 双列 grid 的左列 minmax(320px,1fr)
-   在容器 <720px 时把右列压扁(内容层 overflow-x hidden 会直接裁切)。 */
-@media (max-width: 720px) {
-  .ws-row-d--d-grid-gtc-minmax-320px-1fr-minmax-0-1d2fr-g-16 {
-    grid-template-columns: 1fr;
+/* ---------- 窄屏降档 (2026-11-19 批次 UX-v3) ----------
+   ⭐ 卡片列数在窄屏上**降档**, 而不是把网格改回 auto-fit:
+     列数是**设计口径**(四个区块同列数 ⇒ 右缘对齐), 窄屏时口径不变、
+     只是**列数变少** ⇒ 「同列数」这条性质在窄屏上依然成立。
+   ⭐ 降档写在**视图层**(容器自己身上), 不写进 tokens.css 的 :root ——
+     :root 里的媒体查询会被 gen-tokens.mjs 读成"token 的最后一个值"
+     ⇒ 生成物与基线值对不上 (tokensGenSync 会红)。 */
+@media (max-width: 1200px) {
+  .chief-block {
+    --card-cols: 2;
+  }
+}
+
+@media (max-width: 640px) {
+  .chief-block {
+    --card-cols: 1;
   }
 }
