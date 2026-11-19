@@ -171,3 +171,74 @@ def _now_iso() -> str:
     from datetime import UTC, datetime
 
     return datetime.now(UTC).isoformat()
+
+
+if __name__ == "__main__":  # pragma: no cover - 运维前置检查
+    """巡检前置检查: 确认「巡检真的在跑」(运维可执行的第一步)。
+
+    ⭐ 为什么要有它: 「四个 super-agent 开关全开」**不等于**「看得见在跑」。
+      投机任务建出来后停在 PENDING, 几乎只有一个原因 —— **巡检没在跑**
+      (TASK_SCHEDULER_ENABLED 未开 / 调度协程没起来)。本命令把
+      「配置层 / 进程层 / 数据层」三层事实一次打出来, 让人不用猜。
+
+    用法: python -m app.tasks.patrol
+
+    ⚠️ 不写任何业务数据(只读 tasks / task_queue / app_settings);
+      表还没建时打印"这个库还没建过任务域"而不是抛异常。
+    """
+    import sqlite3
+    import sys
+
+    from app.config import settings as cfg
+
+    # Windows 控制台默认 cp936, 打印 "⇒" 这类符号会 UnicodeEncodeError。
+    _reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if _reconfigure is not None:
+        _reconfigure(encoding="utf-8")
+
+    snap = status()
+    print("巡检前置检查")
+    print(
+        f"  1) 配置层 TASK_SCHEDULER_ENABLED = {snap['scheduler_enabled']}"
+        f"  → {'该跑' if snap['scheduler_enabled'] else '不会跑(改 .env 并重启后端)'}"
+    )
+    print(
+        f"  2) 进程层 调度协程 alive      = {snap['loop_alive']}"
+        f"  → {'活着' if snap['loop_alive'] else '本进程没有常驻巡检协程'}"
+    )
+    print(f"  3) 巡检 running               = {snap['running']}")
+    print(f"  已开启的机制: {snap['switches_on'] or '(四个全关)'}")
+    for blocker in snap["blockers"]:
+        print(f"  [阻塞] {blocker}")
+    print(
+        f"  上次巡检: {snap['last_patrol_at'] or '从未巡检(开关全关期间心跳不落盘)'}"
+        f" / 有产出={snap['last_patrol_produced']}"
+    )
+    print(f"  上次巡检明细: {snap['last_patrol_detail'] or '(无)'}")
+
+    # ---- 数据层: 投机任务卡在哪儿 / 队列里有没有待领的 ----
+    conn = sqlite3.connect(cfg.SQLITE_PATH)
+    rows: list[tuple[str, int]] | None = None
+    queued: int | None = None
+    try:
+        rows = conn.execute(
+            "SELECT status, COUNT(*) FROM tasks WHERE source = 'speculative' "
+            "GROUP BY status ORDER BY COUNT(*) DESC"
+        ).fetchall()
+        queued = conn.execute(
+            "SELECT COUNT(*) FROM task_queue WHERE queue_status = 'QUEUED'"
+        ).fetchone()[0]
+    except sqlite3.Error:
+        rows = None
+        queued = None
+    finally:
+        conn.close()
+    if rows is None:
+        print("  投机任务: 这个库还没建过任务域(查不到 tasks 表)")
+    else:
+        dist = ", ".join(f"{status}={count}" for status, count in rows) or "(一条都没有)"
+        print(f"  投机任务状态分布: {dist}")
+        print(f"  队列待领(QUEUED): {queued}")
+        if rows and all(status == "PENDING" for status, _ in rows):
+            print("  ⇒ 全部卡在 PENDING: 巡检没在跑(或刚建还没到下一轮)")
+    sys.stdout.flush()
