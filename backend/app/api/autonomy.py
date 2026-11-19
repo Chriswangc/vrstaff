@@ -28,6 +28,10 @@
      → "建了多少 / 判据命中率"是投机机制的**反馈闭环**; 而"结果有没有被
        用户引用"依赖尚未实现的交付链 ⇒ 如实标 implemented=false 且
        referenced_count=None(**未知**不是 0) —— 说成 0 就是谎报。
+  6. ⭐ B3 为什么投机段还带 read_policy?
+     → 投机闸门只放行 READ 档动作, 而 risk 是 **server 级**的 ⇒ 员工名下
+       没有 READ 档 server 时, 投机任务拿到的每个工具都会被 DENY ⇒
+       "投机在跑"是个空壳。面板必须能说清**它在跑, 但跑不出东西**。
 ============================================================
 """
 
@@ -119,6 +123,10 @@ def _speculative_tasks(limit: int = 20) -> dict:
             "referenced_count": None,
             "note": "投机结果的交付链尚未实现 ⇒ 引用数未知(不是 0)",
         },
+        # ⭐ B3: 只读预跑可用性(事实)。投机闸门只放行 READ 档动作, 而 risk 是
+        #   server 级的 ⇒ 员工名下没有 READ 档 server 时, 投机任务拿到的每个
+        #   工具都会被 DENY ⇒ 面板必须能说清"它在跑, 但跑不出东西"。
+        "read_policy": speculative.speculative_read_policy(),
         "degraded": False,
     }
 
@@ -155,6 +163,19 @@ _PATROL_DEGRADED: dict = {
 }
 
 
+#: 投机源降级时的占位。⚠️ "取不到" ≠ "没有" ⇒ 布尔/计数字段用 None(未知),
+#: 不写 False/0 —— 否则面板会把"读不出来"显示成"没有只读工具"。
+_READ_POLICY_DEGRADED: dict = {
+    "employee_ids": [],
+    "usable": None,
+    "allowed_tools": None,
+    "blocked_reason": None,
+    "risk_counts": {},
+    "servers": [],
+    "degraded": True,
+}
+
+
 @router.get("/autonomy")
 def autonomy_snapshot(
     _: UserContext = Depends(require_permission("task:read")),
@@ -166,7 +187,7 @@ def autonomy_snapshot(
     """
     watchdog: dict = {"events": [], "degraded": True}
     trigger: dict = {"funnel": {}, "degraded": True}
-    speculative: dict = {"tasks": [], "degraded": True}
+    speculative: dict = {"tasks": [], "read_policy": dict(_READ_POLICY_DEGRADED), "degraded": True}
     switches: dict = {"degraded": True}
     patrol: dict = dict(_PATROL_DEGRADED)
     for name, fn in (

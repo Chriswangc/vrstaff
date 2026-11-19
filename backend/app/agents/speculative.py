@@ -39,8 +39,10 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import sqlite3
 import threading
 from dataclasses import dataclass
+from typing import Any
 
 from app.tasks.state_machine import TaskStatus
 
@@ -180,6 +182,158 @@ def _task_row_to_source(task: dict | None) -> str | None:
 
 
 # ============================================================
+# 只读预跑可用性诊断(事实陈述, 不含建议)
+# ============================================================
+
+#: 风险档位顺序(与 app/actions/risk.py 的 RiskLevel 一致)。
+_RISK_ORDER: tuple[str, ...] = ("READ", "WRITE", "EXTERNAL", "DESTRUCTIVE")
+
+
+def speculative_employee_ids() -> tuple[str, ...]:
+    """投机判据可能落到哪些员工(判据覆盖的意图 → 受理员工的并集)。
+
+    ⚠️ 这是**判据本身**的映射(见 _EMPLOYEE_BY_INTENT), 不是注册表 ——
+      投机任务永远由这几个员工受理, 诊断必须以它为准。
+    """
+    return tuple(sorted({eid for eid in _EMPLOYEE_BY_INTENT.values() if eid}))
+
+
+def read_policy(employee_id: str) -> dict[str, Any]:
+    """投机只读预跑对这个员工**可用吗**(事实, 不含建议)。
+
+    为什么必须有它: 投机任务的闸门只放行 risk=READ 的动作
+    (app/actions/bus.py 的投机 READ 闸), 而 risk 是 **server 级**的
+    (extensions.config.risk) ⇒ 员工名下没有一个 READ 档 server, 该员工的
+    任务拿到的**每个**工具都会被 DENY ⇒ "投机在跑"其实是个空壳。
+
+    ⚠️ 只读 extensions 表, **不做 MCP 工具发现**: tools/list 要拉起子进程
+    (实测 ~1.2s/server), 放进观测端点会让每次打开面板都等几秒。
+      ⇒ 没有 READ server 时"可用工具数"是**确定的 0**;
+        有 READ server 时工具名是**未知**(None) —— 未知就说未知。
+
+    ⚠️ 这条**不改 profile 的意图-工具声明**: 哪个意图拿哪些工具是产品裁定,
+      本函数只报告现状。
+    """
+    from app.actions.risk import normalize_risk
+    from app.config import settings
+
+    conn = sqlite3.connect(settings.SQLITE_PATH)
+    try:
+        rows = conn.execute(
+            "SELECT id, config FROM extensions WHERE type = 'mcp' AND enabled = 1"
+        ).fetchall()
+    except sqlite3.Error:
+        return {
+            "employee_id": employee_id,
+            "read_servers": None,
+            "write_servers": None,
+            "external_servers": None,
+            "destructive_servers": None,
+            "servers": [],
+            "allowed_tools": None,
+            "usable": None,
+            "blocked_reason": "读不到扩展源表 ⇒ 无法判断只读预跑可用性(未知, 不是不可用)",
+            "degraded": True,
+        }
+    finally:
+        conn.close()
+
+    counts = dict.fromkeys(_RISK_ORDER, 0)
+    servers: list[dict[str, str]] = []
+    for ext_id, cfg_blob in rows:
+        try:
+            cfg = json.loads(cfg_blob or "{}")
+        except (TypeError, ValueError):
+            cfg = {}
+        if not isinstance(cfg, dict):
+            cfg = {}
+        if (cfg.get("employee_id") or "").strip() != employee_id:
+            continue
+        level = normalize_risk(cfg.get("risk"))
+        counts[level.value] = counts.get(level.value, 0) + 1
+        servers.append({"id": str(ext_id), "risk": level.value})
+    servers.sort(key=lambda s: s["id"])
+
+    read_servers = counts["READ"]
+    usable = read_servers > 0
+    blocked_reason = None
+    if not usable:
+        detail = "、".join(f"{s['id']}({s['risk']})" for s in servers) or "无"
+        blocked_reason = (
+            f"员工 {employee_id} 名下没有 READ 档 MCP server(现有: {detail})"
+            " ⇒ 投机只读预跑拿到的每个工具都会被投机 READ 闸 DENY, 跑不出结果"
+        )
+    return {
+        "employee_id": employee_id,
+        "read_servers": read_servers,
+        "write_servers": counts["WRITE"],
+        "external_servers": counts["EXTERNAL"],
+        "destructive_servers": counts["DESTRUCTIVE"],
+        "servers": servers,
+        # 无 READ server ⇒ 可用工具**确定**为空; 有 READ server 但本次没做
+        # MCP 工具发现 ⇒ 工具名是**未知**(None), 不猜。
+        "allowed_tools": [] if read_servers == 0 else None,
+        "usable": usable,
+        "blocked_reason": blocked_reason,
+        "degraded": False,
+    }
+
+
+def speculative_read_policy() -> dict[str, Any]:
+    """投机只读预跑可用性(面板读侧: 投机判据覆盖的那些员工)。
+
+    返回形状:
+      employee_ids   —— 投机受理员工
+      usable         —— 这些员工**全部**有 READ 档工具才为 True
+                       (读不到时为 None = 未知, 不是 False)
+      allowed_tools  —— 可用只读工具名(无 READ server ⇒ 确定为空数组;
+                        有 READ server 但未做工具发现 ⇒ None = 未知)
+      blocked_reason —— 不可用时的人话原因(前端可原文展示)
+      risk_counts    —— 每个员工的 server 风险档分布(事实表)
+      servers        —— 每个员工名下 server 的 id + 风险档
+      degraded       —— 读不到扩展源表时为 True
+    """
+    employee_ids = speculative_employee_ids()
+    by_employee = {eid: read_policy(eid) for eid in employee_ids}
+    degraded = any(p["degraded"] for p in by_employee.values())
+    usable_values = [p["usable"] for p in by_employee.values()]
+    if not usable_values or any(v is None for v in usable_values):
+        usable = None
+    else:
+        usable = all(usable_values)
+    allowed: list[str] | None = []
+    for policy in by_employee.values():
+        tools = policy.get("allowed_tools")
+        if tools is None:
+            allowed = None
+            break
+        if allowed is not None:
+            allowed.extend(tools)
+    reasons = [p["blocked_reason"] for p in by_employee.values() if p.get("blocked_reason")]
+    return {
+        "employee_ids": list(employee_ids),
+        "usable": usable,
+        "allowed_tools": allowed,
+        "blocked_reason": "；".join(reasons) if reasons else None,
+        "risk_counts": {
+            eid: {
+                "READ": p["read_servers"],
+                "WRITE": p["write_servers"],
+                "EXTERNAL": p["external_servers"],
+                "DESTRUCTIVE": p["destructive_servers"],
+            }
+            for eid, p in by_employee.items()
+        },
+        "servers": [
+            {"employee_id": eid, "id": s["id"], "risk": s["risk"]}
+            for eid, p in by_employee.items()
+            for s in p["servers"]
+        ],
+        "degraded": degraded,
+    }
+
+
+# ============================================================
 # 执行层(碰 DB; 判据来自 should_speculate)
 # ============================================================
 
@@ -287,6 +441,12 @@ def maybe_create_speculative_task_async(
 if __name__ == "__main__":  # pragma: no cover - 手工自检
     import sys
 
+    # Windows 控制台默认 cp936, 打印 "⇒" 这类符号会 UnicodeEncodeError。
+    # 输出是给人读的诊断文本 ⇒ 统一走 UTF-8。
+    _reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if _reconfigure is not None:
+        _reconfigure(encoding="utf-8")
+
     problems: list[str] = []
     d = should_speculate(
         intent="troubleshoot",
@@ -325,3 +485,21 @@ if __name__ == "__main__":  # pragma: no cover - 手工自检
             print(f"FAIL: {p}", file=sys.stderr)
         raise SystemExit(1)
     print("OK: speculative 纯函数判据 全部通过")
+
+    # ⭐ 事实表(读**当前库**, 不是建议): 投机判据覆盖的每个意图 → 受理员工 →
+    #   名下 server 的风险档分布 ⇒ 投机只读预跑到底能不能跑出东西。
+    #   改了扩展源绑定后重跑本命令即可刷新。
+    print("")
+    print("投机只读预跑可用性(事实表):")
+    for intent in sorted(SPECULATIVE_INTENTS):
+        emp = employee_for_intent(intent)
+        pol = read_policy(emp)
+        print(
+            f"  intent={intent:<12} employee={emp:<12} "
+            f"READ={pol['read_servers']} WRITE={pol['write_servers']} "
+            f"EXTERNAL={pol['external_servers']} DESTRUCTIVE={pol['destructive_servers']} "
+            f"usable={pol['usable']}"
+        )
+    agg = speculative_read_policy()
+    if agg.get("blocked_reason"):
+        print(f"  [DENY] {agg['blocked_reason']}")

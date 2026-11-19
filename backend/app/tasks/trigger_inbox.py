@@ -177,42 +177,105 @@ def set_screened(
         conn.close()
 
 
+#: 二筛判不采纳时写进 llm_result 的前缀(唯一出处: screen_pending_with_llm)。
+_LLM_REJECTED_PREFIX = "LLM 拒绝"
+#: 二筛采纳但建任务失败时写进 llm_result 的前缀。
+_CREATE_FAILED_PREFIX = "create_failed"
+
+
 def funnel_counts() -> dict[str, int]:
     """Trigger 过滤漏斗(观测页面板的数据源)。
 
-    口径: received = 全部收件行(分母, 拒收的也必须落箱否则这个数是假的);
-    prefilter_passed = 预筛放行; prefilter_rejected = 预筛拒绝;
-    llm_accepted = 二筛采纳; task_created = 实际建成任务(与 accepted 同一
-    状态行, 面板上分开列是为了语义清楚); llm_pending = 待二筛;
-    llm_rejected = 二筛判不采纳; skipped = 拒收合计(预筛 + LLM + 冲突)。
+    ⭐ B3 口径修正(此前**不自洽**, 面板会画出互相矛盾的漏斗):
+      1. `task_created` 与 `llm_accepted` 曾是**同一个 COUNT**(都是
+         status=ACCEPTED 的行数) —— 面板把两者并排画成两段, 于是暗示
+         "二筛采纳了却没建出任务", 而事实上它们是同一批行。
+         ⇒ 现在二者是**两个真口径**: llm_accepted = 二筛说"采纳"的次数,
+           task_created = 真建出了任务的条数。
+      2. `STATUS_FAILED_CREATE`(二筛采纳但建任务失败)曾**不进任何桶**,
+         只体现在 received 里 ⇒ 漏斗不闭合。
+         ⇒ 新增 `task_create_failed` 桶, 失败看得见。
+      3. `prefilter_rejected` 曾用 `prefilter_result LIKE '%预筛%'` 判定 ——
+         而"预筛通过"也以"预筛"开头 ⇒ **二筛拒绝的行被重复计进预筛拒绝**
+         (同一行既算预筛拒又算二筛拒) ⇒ 预筛通过率是假的。
+         ⇒ 改用"这一行从没进过二筛"(llm_result 为空)判定预筛拒绝,
+           不依赖中文文案格式。
+
+    口径(逐项):
+      received           = 全部收件行(分母: 拒收的也必须落箱, 否则这个数是假的)
+      prefilter_rejected = **预筛阶段**拒收的行(从未进过二筛 ⇒ llm_result 为空)
+      prefilter_passed   = received - prefilter_rejected
+      llm_pending        = 待二筛(status=PENDING_LLM)
+      llm_rejected       = 二筛判不采纳(llm_result 以"LLM 拒绝"开头)
+      task_create_failed = 二筛采纳但建任务失败(status=FAILED_CREATE)
+      llm_accepted       = **二筛采纳**的行数 = 已建成任务 + 建任务失败
+      task_created       = **真建出任务**的行数(status=ACCEPTED 且带 task_id)
+      skipped_other      = 预筛放行后被跳过、但不是二筛拒绝的行
+                          (当前唯一成因: 同一 hook 键已有任务 ⇒ dedup 冲突)
+      skipped            = status=SKIPPED 合计
+
+    ⭐ 三条恒等式(守卫钉死, 见 tests/tasks/test_trigger_funnel_closure_guard.py):
+      ① received = prefilter_rejected + prefilter_passed
+      ② prefilter_passed = llm_pending + llm_accepted + llm_rejected + skipped_other
+      ③ llm_accepted = task_created + task_create_failed
+         (前提: ACCEPTED 行必带 task_id —— set_screened 在同一个 UPDATE 里
+          写入 status 与 task_id, 二者不会分开; 若不等即数据异常)
+
+    ⚠️ 只增不改: 已有键名与类型全部保留; 本次新增 `task_create_failed`
+      与 `skipped_other` 两个桶, 并修正 `llm_accepted` / `task_created`
+      两个桶的**取值口径**(字段名与类型不变)。
     """
     ensure_schema()
     conn = _conn()
     try:
         received = conn.execute("SELECT COUNT(*) FROM trigger_inbox").fetchone()[0]
-        rejected = conn.execute(
-            "SELECT COUNT(*) FROM trigger_inbox WHERE status = ? AND prefilter_result LIKE ?",
-            (STATUS_SKIPPED, "%预筛%"),
+        skipped = conn.execute(
+            "SELECT COUNT(*) FROM trigger_inbox WHERE status = ?", (STATUS_SKIPPED,)
         ).fetchone()[0]
-        status_rows = conn.execute(
-            "SELECT status, COUNT(*) FROM trigger_inbox GROUP BY status"
-        ).fetchall()
+        # 预筛拒绝 = 这一行**从没进过二筛**(llm_result 为空)。
+        # ⚠️ 不要改回 `prefilter_result LIKE '%预筛%'`: "预筛通过"也以"预筛"
+        #   开头 ⇒ 二筛拒绝的行会被重复计进预筛拒绝(预筛通过率变假)。
+        prefilter_rejected = conn.execute(
+            "SELECT COUNT(*) FROM trigger_inbox WHERE status = ? AND llm_result = ''",
+            (STATUS_SKIPPED,),
+        ).fetchone()[0]
         llm_rejected = conn.execute(
             "SELECT COUNT(*) FROM trigger_inbox WHERE status = ? AND llm_result LIKE ?",
-            (STATUS_SKIPPED, "LLM 拒绝%"),
+            (STATUS_SKIPPED, f"{_LLM_REJECTED_PREFIX}%"),
+        ).fetchone()[0]
+        # 预筛放行后被跳过、但不是二筛拒绝的行(当前只有 dedup 冲突)。
+        skipped_other = conn.execute(
+            "SELECT COUNT(*) FROM trigger_inbox WHERE status = ? AND llm_result != '' "
+            "AND llm_result NOT LIKE ?",
+            (STATUS_SKIPPED, f"{_LLM_REJECTED_PREFIX}%"),
+        ).fetchone()[0]
+        accepted_rows = conn.execute(
+            "SELECT COUNT(*) FROM trigger_inbox WHERE status = ?", (STATUS_ACCEPTED,)
+        ).fetchone()[0]
+        task_created = conn.execute(
+            "SELECT COUNT(*) FROM trigger_inbox WHERE status = ? "
+            "AND task_id IS NOT NULL AND task_id != ''",
+            (STATUS_ACCEPTED,),
+        ).fetchone()[0]
+        task_create_failed = conn.execute(
+            "SELECT COUNT(*) FROM trigger_inbox WHERE status = ?", (STATUS_FAILED_CREATE,)
+        ).fetchone()[0]
+        llm_pending = conn.execute(
+            "SELECT COUNT(*) FROM trigger_inbox WHERE status = ?", (STATUS_PENDING_LLM,)
         ).fetchone()[0]
     finally:
         conn.close()
-    by_status = dict(status_rows)
     return {
         "received": received,
-        "prefilter_passed": received - rejected,
-        "prefilter_rejected": rejected,
-        "llm_accepted": by_status.get(STATUS_ACCEPTED, 0),
-        "llm_pending": by_status.get(STATUS_PENDING_LLM, 0),
+        "prefilter_passed": received - prefilter_rejected,
+        "prefilter_rejected": prefilter_rejected,
+        "llm_accepted": accepted_rows + task_create_failed,
+        "llm_pending": llm_pending,
         "llm_rejected": llm_rejected,
-        "task_created": by_status.get(STATUS_ACCEPTED, 0),
-        "skipped": by_status.get(STATUS_SKIPPED, 0),
+        "task_created": task_created,
+        "task_create_failed": task_create_failed,
+        "skipped_other": skipped_other,
+        "skipped": skipped,
     }
 
 
@@ -301,7 +364,7 @@ def screen_pending_with_llm(*, limit: int | None = None) -> dict[str, int]:
             set_screened(
                 row["id"],
                 status=STATUS_SKIPPED,
-                llm_result=f"LLM 拒绝: {judgment.get('reason', '')}",
+                llm_result=f"{_LLM_REJECTED_PREFIX}: {judgment.get('reason', '')}",
             )
             continue
         # 采纳 → 建任务入队(dedup 沿用 webhook 的键, 上游重试不会双建)
@@ -331,7 +394,7 @@ def screen_pending_with_llm(*, limit: int | None = None) -> dict[str, int]:
             set_screened(
                 row["id"],
                 status=STATUS_FAILED_CREATE,
-                llm_result=f"create_failed: {type(exc).__name__}: {exc}",
+                llm_result=f"{_CREATE_FAILED_PREFIX}: {type(exc).__name__}: {exc}",
             )
             continue
         accepted += 1
@@ -384,11 +447,43 @@ if __name__ == "__main__":  # pragma: no cover - 手工自检
         counts = funnel_counts()
         if counts["received"] != 2 or counts["prefilter_passed"] != 1:
             problems.append(f"漏斗口径不对: {counts}")
+        if counts["prefilter_rejected"] != 1:
+            problems.append(f"预筛拒绝计数不对: {counts}")
+        if counts["llm_pending"] != 1 or counts["llm_accepted"] != 0:
+            problems.append(f"二筛阶段计数不对: {counts}")
         assert i1 is not None, "insert 成功后 id 不应为 None"
         set_screened(i1, status=STATUS_ACCEPTED, llm_result="ok", task_id="task_x")
+        # 二筛采纳但建任务失败 ⇒ 单独成桶, 且 llm_accepted 仍算它(它是"采纳")
+        e3 = record(
+            source="web",
+            event_id="e3",
+            payload={"title": "t3"},
+            prefilter_result="预筛通过",
+            status=STATUS_PENDING_LLM,
+        )
+        assert e3 is not None, "insert 成功后 id 不应为 None"
+        set_screened(
+            e3, status=STATUS_FAILED_CREATE, llm_result=f"{_CREATE_FAILED_PREFIX}: boom"
+        )
         counts = funnel_counts()
         if counts["task_created"] != 1:
             problems.append(f"建任务计数不对: {counts}")
+        if counts["task_create_failed"] != 1:
+            problems.append(f"建任务失败桶不对: {counts}")
+        if counts["llm_accepted"] != 2:
+            problems.append(f"二筛采纳应含建任务失败: {counts}")
+        # 三条恒等式
+        if counts["received"] != counts["prefilter_rejected"] + counts["prefilter_passed"]:
+            problems.append(f"恒等式①不成立: {counts}")
+        if counts["prefilter_passed"] != (
+            counts["llm_pending"]
+            + counts["llm_accepted"]
+            + counts["llm_rejected"]
+            + counts["skipped_other"]
+        ):
+            problems.append(f"恒等式②不成立: {counts}")
+        if counts["llm_accepted"] != counts["task_created"] + counts["task_create_failed"]:
+            problems.append(f"恒等式③不成立: {counts}")
         j = _parse_judgment('```json\n{"accept": true, "reason": "r"}\n```')
         if j.get("accept") is not True:
             problems.append(f"围栏 JSON 解析失败: {j}")
