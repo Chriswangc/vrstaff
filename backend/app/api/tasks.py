@@ -48,10 +48,37 @@ router = APIRouter(prefix="/api", tags=["tasks"])
 # ============================================================
 
 
+#: 任务文本字段的长度上限 (字符)。
+#:
+#: ⭐ 为什么必须限长 (2026-11-19 B-02 派单注入防护):
+#:   title / goal / acceptance_criteria 会**原样**进派单 prompt ——
+#:   `app/tasks/runner.py` 用 `user_message=task.get("goal") or task.get("title")`
+#:   把它们当成本轮用户消息。而派单 prompt 是**整段**塞进上下文的:
+#:   一条超长目标能吃光上下文窗口, 也给"用目标文本注入提示词"留了无限长的载体。
+#:   ⇒ 入口收敛: 超长直接 422 (不进库、不进图), 而不是截断后悄悄改变语义。
+#:
+#: ⚠️ 上限是**加法**: 正常任务的标题/目标远低于这些数, 不影响既有调用方。
+MAX_TASK_TITLE_CHARS = 200
+MAX_TASK_GOAL_CHARS = 4000
+MAX_TASK_CRITERIA_CHARS = 4000
+
+
 class CreateTaskRequest(BaseModel):
-    title: str = Field(min_length=1, description="任务标题")
-    goal: str = Field(default="", description="目标: 做完什么算完成")
-    acceptance_criteria: str = Field(default="", description="验收标准(自然语言, 由验收器判定)")
+    title: str = Field(
+        min_length=1,
+        max_length=MAX_TASK_TITLE_CHARS,
+        description="任务标题",
+    )
+    goal: str = Field(
+        default="",
+        max_length=MAX_TASK_GOAL_CHARS,
+        description="目标: 做完什么算完成",
+    )
+    acceptance_criteria: str = Field(
+        default="",
+        max_length=MAX_TASK_CRITERIA_CHARS,
+        description="验收标准(自然语言, 由验收器判定)",
+    )
     employee_id: str = Field(description="受理员工 id")
     source: str = Field(default="manual", description="manual | event | schedule")
     parent_task_id: str | None = None
@@ -337,12 +364,17 @@ async def run_task(
 
 
 class TriggerHookRequest(BaseModel):
-    """事件触发载荷。"""
+    """事件触发载荷。
+
+    ⚠️ 文本字段的长度上限与 `CreateTaskRequest` 同源 (2026-11-19 B-02):
+      webhook 载荷是**外部系统**给的, 是本项目里最不受控的输入面 ——
+      它的 title/goal 会原样进任务, 再原样进派单 prompt。
+    """
 
     employee_id: str = Field(description="要派给哪个员工")
-    title: str = Field(min_length=1)
-    goal: str = ""
-    acceptance_criteria: str = ""
+    title: str = Field(min_length=1, max_length=MAX_TASK_TITLE_CHARS)
+    goal: str = Field(default="", max_length=MAX_TASK_GOAL_CHARS)
+    acceptance_criteria: str = Field(default="", max_length=MAX_TASK_CRITERIA_CHARS)
     #: ⭐ 上游事件 id。**必填** —— 没有它就无法去重, 而重复投递会被上游
     #: 的"至少一次"重试放大成多个任务, 每个都真的发动作。
     event_id: str | None = Field(

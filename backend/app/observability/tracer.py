@@ -424,8 +424,15 @@ def purge_traces_older_than(days: int = 7, db_path: str | None = None) -> int:
         return 0
 
 
-def query_recent_traces(limit: int = 50, db_path: str | None = None) -> list[dict]:
-    """最近的 run 摘要 (每个 run_id 聚一行)"""
+def _query_recent_traces(limit: int, db_path: str | None) -> tuple[list[dict], bool]:
+    """最近 run 摘要的内部实现 —— 返回 (行, 是否降级)。
+
+    ⚠️ 为什么要把"降级"单独拿出来: `query_recent_traces` 的老契约是
+      "取不到就返回空列表"(调用方拿到的就是一个 list) ⇒ **读不出来**与
+      **真的没有运行**在数据上完全一样 ⇒ 观测面板会把一次 SQLite 故障
+      显示成"这段时间一次都没跑过"。
+      ⇒ API 层用 `recent_traces_snapshot`(带 degraded), 老函数保持原样。
+    """
     try:
         _ensure_table(db_path)
         conn = sqlite3.connect(db_path or settings.SQLITE_PATH)
@@ -433,7 +440,9 @@ def query_recent_traces(limit: int = 50, db_path: str | None = None) -> list[dic
         try:
             rows = conn.execute(
                 """
-                SELECT run_id, thread_id, MAX(created_at) AS created_at,
+                SELECT run_id, thread_id,
+                       MIN(created_at) AS started_at,
+                       MAX(created_at) AS created_at,
                        COUNT(*) AS span_count,
                        SUM(CASE WHEN kind='node' THEN duration_ms ELSE 0 END) AS node_ms,
                        SUM(CASE WHEN kind='tool' THEN duration_ms ELSE 0 END) AS tool_ms,
@@ -444,7 +453,12 @@ def query_recent_traces(limit: int = 50, db_path: str | None = None) -> list[dic
                        SUM(CASE WHEN kind='llm' AND token_source='usage' THEN 1 ELSE 0 END)
                            AS llm_calls_exact,
                        SUM(CASE WHEN kind='llm' AND token_source='estimate' THEN 1 ELSE 0 END)
-                           AS llm_calls_estimated
+                           AS llm_calls_estimated,
+                       CAST((strftime('%s', MAX(created_at))
+                             - strftime('%s', MIN(created_at))) AS INTEGER) * 1000
+                           AS duration_ms,
+                       CASE WHEN SUM(CASE WHEN status='error' THEN 1 ELSE 0 END) > 0
+                            THEN 'error' ELSE 'ok' END AS status
                 FROM agent_traces
                 GROUP BY run_id
                 ORDER BY MAX(created_at) DESC
@@ -452,11 +466,46 @@ def query_recent_traces(limit: int = 50, db_path: str | None = None) -> list[dic
                 """,
                 (limit,),
             ).fetchall()
-            return [dict(r) for r in rows]
+            return [dict(r) for r in rows], False
         finally:
             conn.close()
     except Exception:
-        return []
+        return [], True
+
+
+def query_recent_traces(limit: int = 50, db_path: str | None = None) -> list[dict]:
+    """最近的 run 摘要 (每个 run_id 聚一行)
+
+    ⭐ 2026-11-19 (批次 B2 · P2-5 观测页「最近运行」列表) 补了三个**行级**字段:
+      · `started_at`  —— 本次运行的**第一条** span 时间。
+        原来只有 `created_at`, 而它是 `MAX(created_at)` = **最后**一条 span 的时间
+        ⇒ 把它当"开始时间"显示是**错的**(顺序反了)。
+      · `duration_ms` —— 本次运行的**墙钟耗时** (last - first)。
+        与 `node_ms/tool_ms/llm_ms` 的区别: 那三个是**各段耗时之和**
+        (可含嵌套), 这一项是这次运行**跨了多久**。
+      · `status`      —— 本次运行的状态: 任一 span 报错 ⇒ `error`, 否则 `ok`。
+
+    ⚠️ **只增不改**: `created_at` 的语义 (MAX) 一个字没动, 老调用方不受影响。
+    ⚠️ `created_at` 的时区/精度: 列默认是 `datetime('now','localtime')`
+       ⇒ **服务器本地时间**、**秒级**精度 ⇒ `duration_ms` 也是秒级粒度
+       (亚秒的运行会显示 0)。前端展示"耗时"时按秒读即可。
+    ⚠️ 降级时返回**空列表**(老契约): API 层要用降级标志请走
+       `recent_traces_snapshot`。
+    """
+    rows, _degraded = _query_recent_traces(limit, db_path)
+    return rows
+
+
+def recent_traces_snapshot(limit: int = 50, db_path: str | None = None) -> dict:
+    """最近 run 摘要 + **降级标志** (给 API 层用)。
+
+    ⚠️ 为什么需要它: "读不出来"与"真的没有运行"在数据上完全一样 ——
+       空列表会把一次 SQLite 故障显示成"这段时间一次都没跑过"。
+       ⇒ 返回 {"traces": [...], "degraded": bool}, degraded=True 时前端
+       必须显示「取不到」而不是"没有运行"。
+    """
+    rows, degraded = _query_recent_traces(limit, db_path)
+    return {"traces": rows, "degraded": degraded}
 
 
 def effective_trace_window_days(requested_days: int) -> int:

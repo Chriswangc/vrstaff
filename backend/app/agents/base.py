@@ -16,6 +16,7 @@ import logging
 from abc import ABC, abstractmethod
 
 from app.graph.state import AgentState
+from app.utils.text_guard import strip_control_chars
 
 logger = logging.getLogger(__name__)
 
@@ -89,8 +90,15 @@ class BaseAgent(ABC):
         不受日志级别控制、无法被任何采集器收到。生产部署里这些行要么淹没在
         stdout 里没人看, 要么在 DEBUG 关闭后仍然刷屏 —— 两种都让人无法
         用"关掉日志"来降噪。
+
+        ⭐ 日志里的用户原文一律**单行化** (2026-11-19 B-02):
+          多个 agent 会把用户消息摘录进日志 (如 `user_message[:50]`),
+          而用户可以在消息里塞 `\\n` —— 那样就能**伪造出一整行日志**
+          ("[Agent:supervisor] 派单成功")。日志是按行读的, 于是"发生过"
+          与"没发生过"变成同一种东西, 排障时读到的可能是用户写的。
+          ⇒ 出口统一把控制字符与 ANSI 转义序列换成空格。
         """
-        logger.info("[Agent:%s] %s", self.name, message)
+        logger.info("[Agent:%s] %s", self.name, strip_control_chars(message))
 
     # ============================================================
     # 生产者归因 (2026-10-21, 方案 E2)
