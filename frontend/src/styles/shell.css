@@ -533,7 +533,9 @@
 }
 
 /* 窄屏: 品牌副标题退场 */
-@media (max-width: 1100px) {
+/* ⭐ 2026-11-19 批次 UX-v4 (PRD F-13-e): 断点刻度全站统一为 1200 / 768 / 480。
+   此前这里是 1100px —— 刻度散着 ⇒ 断点的含义要靠人记。 */
+@media (max-width: 1200px) {
   .topnav-brand-sub {
     display: none;
   }
@@ -631,4 +633,37 @@
 
 .audit-row-highrisk > td:first-child {
   box-shadow: inset 3px 0 0 var(--risk-review);
+}
+
+/* ============================================================
+   窄屏档 (2026-11-19 批次 UX-v4 · PRD F-13-e)
+   ------------------------------------------------------------
+   ⭐ 断点刻度全站统一: **1200 / 768 / 480**。
+     · 768 与产品侧 `useNarrowViewport::NARROW_BREAKPOINT` 同值
+       ⇒ CSS 形态与 JS 形态**同一档** (此前只有 1100px 一档,
+       641~768px 之间 JS 已把左栏收成覆盖层、CSS 还按宽屏排版
+       ⇒ 两套形态半屏重叠)。
+     · 480 是超窄档 (375px 手机)。
+   ============================================================ */
+@media (max-width: 768px) {
+  .topnav {
+    padding: 0 var(--space-3);
+    gap: var(--space-2);
+  }
+
+  /* ⭐ 品牌位的副标题在 ≤1200px 档已退场 (见上方那条) —— 这里不再重复声明。 */
+
+  .module-rail-head {
+    padding: 8px 8px 6px;
+  }
+}
+
+@media (max-width: 480px) {
+  .topnav {
+    padding: 0 var(--space-2);
+  }
+
+  .topnav-brand-name {
+    font-size: var(--text-md);
+  }
 }

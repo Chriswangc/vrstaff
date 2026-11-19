@@ -104,6 +104,24 @@ export default function Sidebar({
     )
   }, [conversations, searchQuery])
 
+  // ⭐⭐⭐ 回落文案**带序号** (2026-11-19 批次 UX-v4 · 设计 P1-14)。
+  //
+  //   此前未命名会话一律显示「新会话」⇒ 一屏里有三条「新会话」时,
+  //   用户**分不出哪条是哪条** (点错了才知道), 而这三条长得一模一样。
+  //   ⇒ 现在按列表顺序编��: 「新会话 1」/「新会话 2」/「新会话 3」。
+  //   ⚠️ 序号只在**无标题**的会话之间递增 (有标题的会话不占号)
+  //      ⇒ 编号连续, 不会因为中间夹着一条有标题的会话而跳号。
+  const untitledOrdinal = useMemo(() => {
+    const m = new Map<string, number>()
+    let n = 0
+    for (const c of filtered) {
+      if (c.title?.trim()) continue
+      n += 1
+      m.set(c.id, n)
+    }
+    return m
+  }, [filtered])
+
   // ⭐ Conversations 数据源: group 字段驱动分区, label 承载两行信息
   //   (标题 + 归属人/时间)。timestamp 供组件按需排序。
   const convItems: XConversation[] = useMemo(
@@ -115,9 +133,9 @@ export default function Sidebar({
         label: (
           <div className="side-block side-block--d-flex-fd-col-mw-0">
             <div
-              className="side-row side-row--fs-base-c-primary-ov-hidden-tov-ellipsis-ws-nowrap" style={{ fontWeight: c.id === activeId ? 500 : 400 }}
+              className="side-row side-row--fs-sm-c-primary-ov-hidden-tov-ellipsis-ws-nowrap" style={{ fontWeight: c.id === activeId ? 500 : 400 }}
             >
-              {c.title || '新会话'}
+              {c.title || `新会话 ${untitledOrdinal.get(c.id) ?? ''}`}
             </div>
             <div className="side-text side-text--fs-xs-c-muted">
               {/* 他人会话额外显示归属人 —— 分区里需要一眼看出是谁的 */}
@@ -141,7 +159,7 @@ export default function Sidebar({
           </div>
         ),
       })),
-    [filtered, isOwn, activeId],
+    [filtered, isOwn, activeId, untitledOrdinal],
   )
 
   // ============================================================
@@ -291,28 +309,10 @@ export default function Sidebar({
 
   return (
     <div
-      style={
-        embedded
-          ? {
-              // ⭐ 内嵌: 撑满父级 (应用左栏的分组容器), 不自带宽度与右边框
-              width: '100%',
-              flex: 1,
-              minHeight: 0,
-              display: 'flex',
-              flexDirection: 'column',
-              overflow: 'hidden',
-            }
-          : {
-              width: 280,
-              flexShrink: 0,
-              borderRight: '1px solid var(--border-default)',
-              background: 'var(--bg-canvas)',
-              display: 'flex',
-              flexDirection: 'column',
-              height: '100%',
-              overflow: 'hidden',
-            }
-      }
+      /* ⭐⭐ 2026-11-19 批次 UX-v4 (设计 P1-13 + F-13-a): 两种形态的排版
+         从**内联样式**收进样式层 ⇒ 改一次只改一处, 且进得了"内联 ≤ 60 条"的账。
+         差别只体现在类上, 不再是两段 style 对象。 */
+      className={embedded ? 'side-panel side-panel--embedded' : 'side-panel side-panel--standalone'}
       data-testid={embedded ? 'sidebar-embedded' : 'sidebar-panel'}
     >
       {/* 顶部: 新建 + 搜索 (D0 白名单: Conversations 只管列表本体) */}

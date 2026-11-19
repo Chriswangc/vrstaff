@@ -187,7 +187,7 @@ export default function ChiefHome() {
         <div className="chief-box-mt-2 chief-box-mt-2--mt-space-6" data-testid="chief-suggestions-section">
           <SectionTitle>常见问题 · 点一下直接问</SectionTitle>
           <div
-            className="chief-row chief-row--d-grid-gtc-repeat-card-cols-minmax-0-1fr-g-space-3"
+            className="chief-row chief-row--d-flex-fw-wrap-g-space-3"
           >
             {suggestions.map((s) => (
               <div
@@ -195,7 +195,7 @@ export default function ChiefHome() {
                 role="button"
                 tabIndex={0}
                 data-testid={`chief-suggestion-${s.key}`}
-                className="panel-hover panel-hover--d-flex-ai-center-jc-between-g-space-2-p-var-spac-bzo9rj"
+                className="panel-hover panel-hover--d-flex-ai-center-jc-between-g-space-2-p-var-spac-bzo9rj chief-row-item chief-row-item--fb-1-1-card-cols"
                 onClick={() => jumpToChatWithQuestion(s.label)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
@@ -230,7 +230,7 @@ export default function ChiefHome() {
             />
           ) : (
             <div
-              className="chief-row-gtc chief-row-gtc--d-grid-gtc-repeat-card-cols-minmax-0-1fr-g-space-3"
+              className="chief-row-gtc chief-row-gtc--d-flex-fw-wrap-g-space-3"
             >
               {employees.map((e) => (
                 <div
@@ -238,7 +238,7 @@ export default function ChiefHome() {
                   role="button"
                   tabIndex={0}
                   data-testid={`chief-member-${e.employee_id}`}
-                  className="panel-hover panel-hover--d-flex-ai-center-g-space-3-p-var-space-3-var-spa-xuoh65"
+                  className="panel-hover panel-hover--d-flex-ai-center-g-space-3-p-var-space-3-var-spa-xuoh65 chief-row-item chief-row-item--fb-1-1-card-cols"
                   onClick={() => jumpToEmployee(e.employee_id)}
                   onKeyDown={(ev) => {
                     if (ev.key === 'Enter' || ev.key === ' ') {
@@ -260,6 +260,11 @@ export default function ChiefHome() {
                     </div>
                     <div
                       className="chief-row-fs-2 chief-row-fs-2--fs-xs-c-muted-ws-nowrap-ov-hidden-tov-ellipsis"
+                      /* ⭐⭐ 2026-11-19 批次 UX-v4 (PRD F-10-b): 副标题被 ellipsis
+                         截断时**必须给出全文的入口** —— 静默截断 = 末尾信息丢失。
+                         ⇒ title 给全文 (悬停可见), 同时 aria-label 让读屏也拿得到。 */
+                      title={e.description || e.title || '—'}
+                      aria-label={e.description || e.title || '—'}
                     >
                       {e.description || e.title || '—'}
                     </div>

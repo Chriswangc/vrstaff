@@ -217,6 +217,14 @@ describe('⭐⭐ 编排页标题的数字必须实时算 (批次 8-U)', () => {
     expect(text, '旧的写死节点数还在界面上').not.toContain('真实 22 节点快照')
   })
 
+  it('⭐⭐⭐ UX-v4: 节点数分说**真节点**与**入口标记**(22 里有 2 个不是真节点)', () => {
+    render(<OrchestrationPage />)
+
+    const text = document.body.textContent ?? ''
+    // ⭐ 替身拓扑 3 个节点全是真节点(没有 type==='entry') ⇒ 入口标记数 = 0
+    expect(text, '入口标记数不是从拓扑算的 ⇒ 标题在说一件不成立的事').toContain('画布另含 0 个入口标记')
+  })
+
   it('⭐⭐⭐ 任务状态机的"态数"来自状态标签表, 不是写死的 9', () => {
     render(<OrchestrationPage initialTab="tasks" />)
 
@@ -232,7 +240,7 @@ describe('⭐⭐ 编排页标题的数字必须实时算 (批次 8-U)', () => {
     expect(
       src,
       'OrchestrationPage 里没有 DAG_NODES 的表达式用法 ⇒ 标题的数字可能又变回写死了',
-    ).toMatch(/DAG_NODES\s*\.\s*length/)
+    ).toMatch(/DAG_NODES\s*\.\s*filter\(/)
     expect(src, 'OrchestrationPage 里没有 STATUS_LABELS 的用法').toMatch(/STATUS_LABELS/)
   })
 })

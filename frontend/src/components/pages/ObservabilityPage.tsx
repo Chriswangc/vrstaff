@@ -70,8 +70,16 @@ export default function ObservabilityPage({ initialTab = 'trace' }: Props) {
             { value: 'guards', label: '守卫报表' },
           ]}
         />
-        {(tab === 'golden' || tab === 'guards') && <DemoBadge title="演示档：评测报告/守卫清单暂无查询端点，此处为 2026-10 提交态快照" />}
+        {/* ⭐⭐ 2026-11-19 批次 UX-v4 (设计 P1-11): **工具条只剩控件**。
+            「演示档」角标讲的是**下面那块内容**的性质 ⇒ 归位到内容区顶部。
+            ⚠️ 它仍然必须存在 (演示档纪律: 快照必须标明是演示数据)。 */}
       </div>
+
+      {(tab === 'golden' || tab === 'guards') && (
+        <div className="obs-block-ai-2 obs-block-ai-2--pb-space-2" data-testid="obs-demo-badge-slot">
+          <DemoBadge title="演示档：评测报告/守卫清单暂无查询端点，此处为 2026-10 提交态快照" />
+        </div>
+      )}
 
       <div className="obs-block-fx obs-block-fx--fx-1-mh-0" style={{ overflow: tab === 'trace' || tab === 'finops' ? 'auto' : 'hidden' }}>
         {tab === 'trace' && <TracePanel />}

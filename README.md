@@ -6,8 +6,8 @@
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![LangGraph 1.x](https://img.shields.io/badge/langgraph-1.x-00C4B3.svg)](https://github.com/langchain-ai/langgraph)
-[![Backend Tests](https://img.shields.io/badge/backend-2080%20passed-success)](./backend/tests)
-[![Frontend Tests](https://img.shields.io/badge/frontend-281%20passed-success)](./frontend/tests)
+[![Backend Tests](https://img.shields.io/badge/backend-3583%20passed-success)](./backend/tests)
+[![Frontend Tests](https://img.shields.io/badge/frontend-962%20passed-success)](./frontend/tests)
 [![L0~L5](https://img.shields.io/badge/levels-L0~L5-blueviolet)](./LEARN.md)
 [![TDD](https://img.shields.io/badge/methodology-TDD-red)](./CONTRIBUTING.md)
 
@@ -57,9 +57,10 @@ VRstaff 是一个面向 **2026 企业级 Agent + RAG** 的学习与面试准备�
 - ✅ **5 层渐进课程**(L0 工业基线 → L5 结构化判定,TDD 严格实施,每个 demo 都有测试)
 - ✅ **可执行的完整性门禁**(`make demos` 校验 demo ↔ 测试配对、`make audit-docs` 校验注释规范,两者均为 CI 硬门禁)
 - ✅ **可执行的架构守卫**(`tests/actions/test_bypass_guard.py` AST 扫描:任何绕过动作总线直连 MCP 传输层的位置即红)
-- ✅ **可直接写简历 / 上面试**(后端 2248 条 = L0 工业基线 2029 + L1~L5 教学 219 + 前端 301 条 + E2E 四档共 51 条 + 意图黄金集 48 条 + 任务黄金集 9 条)
-  （⚠️ 口径：后端 = `pytest tests/ --collect-only` 的**收集数**，实测 2243 通过 / 5 跳过（环境相关）；
-  L0/L1~L5 按 `tests/learn_l1..l5/` 目录切分，其余算 L0）
+- ✅ **可直接写简历 / 上面试**(后端 3583 条 = L0 工业基线 3364 + L1~L5 教学 219；另有前端 962 条 + E2E 四档共 51 条 + 意图黄金集 48 条 + 任务黄金集 9 条)
+  （⚠️ 口径：后端 = `pytest tests/ --collect-only -q` 的**收集数**；通过/跳过数随环境变化，README 不缓存它 ⇒ 要看现值请跑一次 pytest；
+  L0/L1~L5 按 `tests/learn_l1..l5/` 目录切分，其余算 L0；
+  **N / A / B / M 由 `python -m scripts.dev.readme_test_counts --write` 生成**，不手写 ⇒ 两处徽章与正文永远同值）
 
 ---
 
@@ -336,14 +337,14 @@ make audit-docs     # 审计每个模块 docstring 的 级别/SPEC/设计思路/
 ```
 ┌────────────────────────────────────────────────────────────────┐
 │  Frontend      React 18 + Ant Design 5 + @ant-design/x + Zustand│
-│  暗色单主题设计系统 · 员工名册(首屏) · 员工工作台 · SSE 真流式   │
+│  浅色单主题设计系统 · 员工名册(首屏) · 员工工作台 · SSE 真流式   │
 │  员工动态条(受理人/动作流水/等审批) · 引用来源面板 · 思考链路带  │
 ├────────────────────────────────────────────────────────────────┤
 │  API Layer     FastAPI + Uvicorn  (:18000)                     │
 │  /chat(SSE) · /employees · /tasks · /approvals · /extensions  │
 │  /traces(可观测) · /documents · /graph · /stats               │
 ├────────────────────────────────────────────────────────────────┤
-│  Agent Layer   LangGraph 1.x Supervisor 图 (18 节点)           │
+│  Agent Layer   LangGraph 1.x Supervisor 图 (20 真节点 + 2 入口标记) │
 │                                                                │
 │  问答主干:                                                     │
 │  intent ──→ entity ──→ supervisor (LLM bind_tools 调度)         │
@@ -395,11 +396,15 @@ make audit-docs     # 审计每个模块 docstring 的 级别/SPEC/设计思路/
 
 ### 前端设计系统
 
-- **浅色单主题**(2026-10-21 由暗色迁来;无主题切换),`tokens.css` 是唯一真相源,`themeTokens.test.ts` 扫描禁值
-- **冷灰白纸面**:画布 `#F5F7FA` / 顶栏与侧栏白 / 卡片白浮起(描边 + 极淡冷黑投影)
-- **锐利质感只花在结构层**:圆角上限 4px、实色发丝边 `#E2E6EC`、全局无噪点
+> ⚠️ 本小节的每一个色值/刻度都与 `frontend/src/styles/tokens.css` **逐字一致**（PRD F-04-a）。
+> 改了 token 忘了改这里 ⇒ `backend/tests/test_readme_design_tokens_guard.py` 会红。
+
+- **浅色单主题**(2026-10-21 由暗色迁来;无主题切换,全站无 `data-theme`),`tokens.css` 是唯一真相源,`themeTokens.test.ts` 扫描禁值
+- **冷灰白纸面**:画布 `#F1F4F7` / 面板与侧栏 `#FFFFFF` / 凹陷面 `#EEF1F4` / 卡片白浮起(描边 + 极淡冷黑投影)
+- **锐利质感只花在结构层**:圆角档位 `2px / 6px / 8px / 12px / 16px`(控件 8 / 卡片 12 / 大面板 16)、实色发丝边 `#E4E9ED`、全局无噪点
 - **辉光只作状态编码**:仅 4 个位置(员工在线灯 / 运行中节点 / 待审批徽标 / 风险升级徽标),且守卫测试强制
-- **强调色冷蓝 `#2F62B8`**(浅底档),刻意避开 Tailwind `blue-500`;禁蓝紫渐变
+- **强调色近黑冷灰 `#31363B`**(主色),辅助色浅青 `#379392`(只作图形)与淡靛紫 `#635B99`(Agent 数字员工);禁蓝紫渐变
+- **字号阶梯 `12px / 14px / 16px / 20px / 24px / 32px`**(表格另有一档 12px),行高 1.5(正文)/ 1.3(标题),动效刻度 `150ms / 200ms / 250ms`
 - **文字 token 对比度 ≥4.5:1 有测试兜底**(历史上发生过 `--text-tertiary` 掉到 3.5:1 的真实回归)
 - **样式层**:全局外壳(侧栏 + 顶栏)在 `styles/shell.css`,内联样式正按视图逐个收进样式层
 
@@ -422,7 +427,7 @@ VRstaff/
 │   │   ├── agents/                # L0: 工业 Agent + 数字员工 Agent
 │   │   │   ├── tools/registry.py  # ⭐ 统一工具注册中心(builtin + MCP)
 │   │   │   └── employees.py       #    派单 / 干活 / 转交
-│   │   ├── graph/                 # supervisor.py(18 节点) + router.py(checkpointer)
+│   │   ├── graph/                 # supervisor.py(20 真节点) + router.py(checkpointer)
 │   │   ├── retrieval/             # 检索基础设施 + mcp_client(发现/适配/执行器工厂)
 │   │   ├── api/                   # FastAPI 端点(chat SSE / tasks / employees / traces)
 │   │   ├── observability/         # ⭐ 自建 trace: TraceCallbackHandler + span 聚合
@@ -433,7 +438,7 @@ VRstaff/
 │   │   └── learn/                 # ⭐ L1-L5 学习课程 (33 demos)
 │   ├── mcp_servers/               # ⭐ 4 个 demo MCP server (stdio) + state/
 │   ├── data/                      # mock 数据 + SQLite + BM25 索引
-│   ├── tests/                     # 2080 tests(L0 1803 + 数字员工 + learn_l1..l5 277)
+│   ├── tests/                     # 3583 tests(L0 3364 + learn_l1..l5 219)
 │   ├── demo_e2e_mcp.py            # ⭐ 端到端演示脚本(真审批往返)
 │   └── scripts/                   # 运维脚本(dev/data) + audit_learn_docs
 ├── frontend/                      # React 前端
@@ -449,7 +454,7 @@ VRstaff/
 │       │   └── ...
 │       ├── assets/employees/      # ⭐ 5 张手绘 SVG 头像
 │       ├── stores/                # Zustand(chat / conversation / workforce / ...)
-│       ├── styles/tokens.css      # ⭐ 设计系统(暗色单主题, 唯一真相源)
+│       ├── styles/tokens.css      # ⭐ 设计系统(浅色单主题, 唯一真相源)
 │       └── api/
 ├── docs/
 │   ├── README.md                  # 文档总入口

@@ -111,33 +111,43 @@ test.describe('界面上的数字必须是真的（浏览器级 · 8-U）', () =
     await gotoView(page, 'orchestration')
     await expect(page.getByTestId('dag-canvas')).toBeVisible({ timeout: 30_000 })
 
-    // ⭐ 标题文本:「… · 真实 N 节点快照 · M 岗位」
+    // ⭐ 标题文本:「… · 真实 N 节点快照（画布另含 M 个入口标记） · K 岗位」
     // ⭐⭐ 8-W: 用会**重试**的 poll 解析 —— 标题里的数是异步渲染的,
     //   "读一次就判"在负载重时会读到还没填的壳 ⇒ 假红。
+    // ⭐⭐⭐ 2026-11-19 批次 UX-v4 (PRD F-04): 标题现在分说**真节点**与
+    //   **入口标记** ⇒ 断言必须按同一口径拆开比, 否则"标题说 20、画布画 22"
+    //   会被读成"界面自相矛盾"(其实 2 个是 __start__/__end__ 入口标记)。
     let titleNodes = -1
+    let titleEntries = -1
     let titleEmployees = -1
     await expect
       .poll(
         async () => {
           const text = await canvas(page).innerText()
-          const m = text.match(/真实 (\d+) 节点快照 · (\d+) 岗位/)
+          const m = text.match(/真实 (\d+) 节点快照（画布另含 (\d+) 个入口标记） · (\d+) 岗位/)
           titleNodes = m ? Number(m[1]) : -1
-          titleEmployees = m ? Number(m[2]) : -1
+          titleEntries = m ? Number(m[2]) : -1
+          titleEmployees = m ? Number(m[3]) : -1
           return titleNodes >= 0 && titleEmployees >= 0
         },
-        { timeout: 20_000, message: '编排页标题里没有「真实 N 节点快照 · M 岗位」⇒ 断言锚点漂移了' },
+        { timeout: 20_000, message: '编排页标题里没有「真实 N 节点快照（画布另含 M 个入口标记） · K 岗位」⇒ 断言锚点漂移了' },
       )
       .toBe(true)
 
     // ⭐⭐ 独立来源: **画布上真正渲染出来的**节点数（DOM, 不是投影）。
     const renderedNodes = await page.locator('[data-testid^="dag-node-"]').count()
     const renderedEmployees = await page.locator('[data-node-type="employee"]').count()
+    const renderedEntries = await page.locator('[data-node-type="entry"]').count()
 
     expect(renderedNodes, '画布上一个节点都没渲染 ⇒ 前置条件不成立').toBeGreaterThan(0)
     expect(
-      titleNodes,
-      `标题说 ${titleNodes} 个节点, 画布上画了 ${renderedNodes} 个 ⇒ 标题在说一件不成立的事`,
+      titleNodes + titleEntries,
+      `标题说 ${titleNodes} 真节点 + ${titleEntries} 入口标记, 画布上画了 ${renderedNodes} 个 ⇒ 标题在说一件不成立的事`,
     ).toBe(renderedNodes)
+    expect(
+      titleEntries,
+      `标题说 ${titleEntries} 个入口标记, 画布上 ${renderedEntries} 个是 entry ⇒ 口径对不上`,
+    ).toBe(renderedEntries)
     expect(
       titleEmployees,
       `标题说 ${titleEmployees} 个岗位, 画布上有 ${renderedEmployees} 个员工节点 ⇒ 口径对不上`,

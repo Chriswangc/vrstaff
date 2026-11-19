@@ -429,3 +429,25 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ============================================================
+   窄屏档 (2026-11-19 批次 UX-v4 · PRD F-13-e)
+   ------------------------------------------------------------
+   ⭐ 断点刻度全站统一: **1200 / 768 / 480**。
+   ============================================================ */
+@media (max-width: 768px) {
+  .ext-block {
+    padding: var(--space-4);
+  }
+}
+
+@media (max-width: 480px) {
+  .ext-block {
+    padding: var(--space-3);
+  }
+
+  /* ⭐ 用户菜单里的名字在 375px 下没有位置 ⇒ 只留头像 */
+  .umenu-block-maw--maw-120-ov-hidden-tov-ellipsis-ws-nowrap {
+    max-width: 72px;
+  }
+}

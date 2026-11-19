@@ -480,14 +480,55 @@
   min-width: 0;
 }
 
-/* Sidebar.tsx */
-.side-row--fs-base-c-primary-ov-hidden-tov-ellipsis-ws-nowrap
+/* Sidebar.tsx · 会话标题字号 (2026-11-19 批次 UX-v4 · 设计 P1-14)
+   ⭐ 此前会话标题走 --text-base (14px) ⇒ 比左栏其它条目(.rail-item 用
+     --text-sm = 12px)大一号 ⇒ 一栏里两种字号, 会话条目显得"像正文"。
+   ⇒ 现在与会话列表的其它文字同档 (12px), 与左栏条目对齐。
+   ⚠️ 旧档 (--text-base) 的规则**已删** —— 留着就是死规则
+     (deadCssClassGuard 会红: 类名在 CSS 里有规则, 但没有任何组件用上它)。 */
+.side-row--fs-sm-c-primary-ov-hidden-tov-ellipsis-ws-nowrap
 {
-  font-size: var(--text-base);
+  font-size: var(--text-sm);
   color: var(--text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ---------- Sidebar.tsx · 面板容器 (2026-11-19 批次 UX-v4 · 设计 P1-13) ----------
+   ⭐ 此前这段是**内联样式**(内嵌/独立两种形态各一份) ⇒ 改一次要改两处,
+     而且进不了样式层 (F-13 的「内联 ≤ 60 条」纪律)。
+   ⇒ 现在: 形态差别只体现在类上, 排版全在样式层。 */
+.side-panel
+{
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-canvas);
+}
+
+/* 独立形态: 自带宽度与右边框 (旧对话页的左栏) */
+.side-panel--standalone
+{
+  width: 280px;
+  flex-shrink: 0;
+  border-right: 1px solid var(--border-default);
+}
+
+/* 内嵌形态 (应用左栏的「会话」分组): 撑满父级, 不自带宽度与右边框 */
+.side-panel--embedded
+{
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  /* ⭐⭐ 设计 P1-13: 会话列表**定高滚动**。
+     此前会话列表按内容长高 (实测自然高度 847px) ⇒ 把下面的「文档」组
+     **顶出屏** ⇒ 1280×800 下「会话」与「文档」两个组标题不同屏。
+     ⇒ 列表自己定高、内部滚动 ⇒ 「文档」组始终在下面可见。
+     ⚠️ 上限取 min(360px, 42vh): 360px 是「四列卡片区 + 文档组标题」的
+        高度预算; 42vh 保证超矮视口 (800px 以下) 不至于把列表压没。 */
+  max-height: min(360px, 42vh);
 }
 
 /* Sidebar.tsx */
@@ -511,6 +552,10 @@
 .side-row-fx--fx-1-ov-auto
 {
   flex: 1;
+  /* ⭐ min-height: 0 —— flex 子项的默认 min-height 是 auto ⇒ 内容比容器高时
+     它不肯缩 ⇒ 内部的 overflow:auto 形同虚设, 列表会把父容器**撑破**
+     (设计 P1-13 的「会话列表定高滚动」正是靠这一条才成立)。 */
+  min-height: 0;
   overflow: auto;
 }
 
@@ -1067,4 +1112,28 @@
   margin-top: 8px;
   font-size: var(--text-sm);
   color: var(--text-tertiary);
+}
+
+/* ============================================================
+   窄屏档 (2026-11-19 批次 UX-v4 · PRD F-13-e)
+   ------------------------------------------------------------
+   ⭐ 断点刻度全站统一: **1200 / 768 / 480**。
+   ⭐ 关键约束: 三块(欢迎卡 / 推荐词组 / 输入区)的**左内边距必须一起变** ——
+     只改一块 ⇒ 三块左缘不在同一条轴上 (PRD F-05-b) ⇒ 这里三条规则同档同值。
+   ============================================================ */
+@media (max-width: 768px) {
+  .chat-block-fx-2--fx-1-d-flex-ai-center-jc-fs-p-24px-maw-chat-max-width-m-0-auto-w-full,
+  .chat-box-p--p-0-24px-16px-maw-chat-max-width-m-0-auto-w-full,
+  .chat-block-fs2--fs2-0-p-12px-24px-20px-maw-chat-max-width-w-full-1u4djz {
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 480px) {
+  .chat-block-fx-2--fx-1-d-flex-ai-center-jc-fs-p-24px-maw-chat-max-width-m-0-auto-w-full,
+  .chat-box-p--p-0-24px-16px-maw-chat-max-width-m-0-auto-w-full,
+  .chat-block-fs2--fs2-0-p-12px-24px-20px-maw-chat-max-width-w-full-1u4djz {
+    padding-left: var(--space-3);
+    padding-right: var(--space-3);
+  }
 }
