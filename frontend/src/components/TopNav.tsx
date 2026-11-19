@@ -23,6 +23,7 @@
 import { BrandGlyph } from './BrandMark'
 import UserMenu from './UserMenu'
 import { useNavigationStore } from '../stores/navigation'
+import { defaultViewOf } from '../views'
 import { MenuOutlined } from '@ant-design/icons'
 
 interface Props {
@@ -40,6 +41,20 @@ interface Props {
 
 export default function TopNav({ narrow = false, railOpen = false, onToggleRail }: Props) {
   const jumpToView = useNavigationStore((s) => s.jumpToView)
+
+  /**
+   * ⭐⭐ 品牌位落点 —— **单一出处** (2026-11-19 批次 UX-v4 · PRD F-04-c)。
+   *
+   * 此前这里硬编码 `jumpToView('employees')` ⇒ 品牌位的落点与
+   * `views.ts::MODULES` 里「虚拟员工模块的默认画布」(办公室场景) **不一致**
+   * ⇒ 同一件事有两套口径: 左栏的模块切换器落办公室, 品牌位落全部员工。
+   * ⇒ 现在品牌位也取 `defaultViewOf('workforce')` —— 落点只有一个出处。
+   *
+   * ⚠️ 为什么不抽成组件内常量再引用: 那只是把字面量换了个地方存,
+   *   守卫判"落点 == MODULES[].defaultView"时会失去意义。守卫要判的是
+   *   **同一个函数**算出来的结果 (见 tests/brandLanding.test.tsx)。
+   */
+  const brandLanding = defaultViewOf('workforce')
 
   return (
     <header className="topnav" data-testid="topnav">
@@ -60,11 +75,11 @@ export default function TopNav({ narrow = false, railOpen = false, onToggleRail 
       {/* 品牌位: 左上角 VRstaff LOGO */}
       <div
         className="topnav-brand"
-        onClick={() => jumpToView('employees')}
+        onClick={() => jumpToView(brandLanding)}
         role="button"
         tabIndex={0}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') jumpToView('employees')
+          if (e.key === 'Enter' || e.key === ' ') jumpToView(brandLanding)
         }}
       >
         <BrandGlyph size={24} />

@@ -50,10 +50,13 @@ interface Props {
 export default function OrchestrationPage({ initialTab = 'canvas' }: Props) {
   const [tab, setTab] = useState<OrchestrationTab>(initialTab)
 
-  // ⭐⭐ 2026-10-31 批次 8-U: 标题栏那三个数**实时算**, 不写死。
-  //   写死的后果: 拓扑加了节点 / 状态机加了状态 ⇒ 标题仍在说旧数字,
-  //   而**没有任何守卫**会发现(事实层有守卫, UI 文案层没有)。
-  const dagNodeCount = DAG_NODES.length
+  // ⭐⭐⭐ 2026-11-19 批次 UX-v4 (PRD F-04): 节点数必须说清**真节点**与**入口标记**。
+  //   画布上画着 22 个节点, 但其中 2 个是 `__start__` / `__end__` **入口标记**
+  //   ⇒ 「真实 22 节点快照」是在说一件不成立的事 (真节点只有 20 个)。
+  //   ⇒ 现在: 真节点 = 拓扑里 type !== 'entry' 的; 入口标记 = 剩下的那些。
+  //   ⚠️ 两个数都**实时算**, 任何一个写死都会让界面与画布对不上。
+  const dagRealNodeCount = DAG_NODES.filter((n) => n.type !== 'entry').length
+  const dagEntryMarkerCount = DAG_NODES.length - dagRealNodeCount
   const dagEmployeeCount = DAG_NODES.filter((n) => n.type === 'employee').length
   const taskStatusCount = Object.keys(STATUS_LABELS).length
 
@@ -73,11 +76,12 @@ export default function OrchestrationPage({ initialTab = 'canvas' }: Props) {
           {/* ⭐⭐ 2026-10-31 批次 8-U: 这行字里的三个数此前是**写死**的
               (「真实 22 节点快照 … 7 岗位」/「任务 9 态状态机」) ——
               拓扑或状态机一改, 界面就在说一件**已经不成立**的事。
-              ⇒ 三个数都改成**实时算**: 节点数 = 画布真拓扑,
+              ⇒ 三个数都改成**实时算**: 真节点数 = 拓扑里 type!=='entry' 的节点数,
+                入口标记数 = 拓扑里剩下的那些(UX-v4: 说清 22 里有 2 个不是真节点),
                 岗位数 = 拓扑里 type==='employee' 的节点数,
                 态数 = 状态标签表的条目数(与后端状态机同一份取值)。 */}
           {tab === 'canvas' &&
-            `Supervisor 多智能体编排拓扑 · 真实 ${dagNodeCount} 节点快照 · ${dagEmployeeCount} 岗位`}
+            `Supervisor 多智能体编排拓扑 · 真实 ${dagRealNodeCount} 节点快照（画布另含 ${dagEntryMarkerCount} 个入口标记） · ${dagEmployeeCount} 岗位`}
           {tab === 'audit' && '所有副作用的唯一收口点: 幂等键 sha256(task|step|tool|args) · 四档风险 · 双闸'}
           {tab === CANVAS_TAB_VIEWS.orchestration &&
             `任务 ${taskStatusCount} 态状态机 · 审批是独立资源`}

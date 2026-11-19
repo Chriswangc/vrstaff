@@ -10403,10 +10403,14 @@ def main() -> int:
         (
             # ⭐⭐⭐ 前端: 编排页的节点数**写死**。
             #   ⇒ 拓扑加一个节点, 画布画 23 个, 标题还在说 22 ⇒ 界面自相矛盾。
+            # ⚠️ 2026-11-19 批次 UX-v4 (PRD F-04): 节点数改成「真节点」(排除
+            #   type==='entry' 的入口标记) ⇒ 锚点随代码**同批迁移**(纪律:
+            #   动了被锚定的代码, 锚点必须跟着迁, 否则这条变异会静默失配)。
+            #   变异语义不变: 把实时算改成写死 ⇒ 界面与画布对不上。
             r"[8-U] 编排页的节点数写死(拓扑改了界面还在说旧数字)",
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "pages" / "OrchestrationPage.tsx",
-            "^(\\s+)const dagNodeCount = DAG_NODES\\.length$",
-            "\\1const dagNodeCount = 22  // 变异: 节点数写死",
+            "^(\\s+)const dagRealNodeCount = DAG_NODES\\.filter\\(\\(n\\) => n\\.type !== 'entry'\\)\\.length$",
+            "\\1const dagRealNodeCount = 22  // 变异: 节点数写死",
             ["tests/numberTruth.test.tsx"],
         ),
         (
