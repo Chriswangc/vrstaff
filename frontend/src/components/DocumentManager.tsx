@@ -293,7 +293,7 @@ export default function DocumentManager() {
           data-testid="kb-meta-strip"
           className="doc-toolbar"
         >
-          <span className="doc-row doc-row--d-inline-flex-ai-center-g-8">
+          <span className="doc-row--d-inline-flex-ai-center-g-8">
             <span className="doc-text-fs doc-text-fs--fs-xs-c-secondary-fw-600">
               文件夹权限分组
             </span>
@@ -305,12 +305,12 @@ export default function DocumentManager() {
             </span>
           </span>
 
-          <span className="doc-row doc-row--d-inline-flex-ai-center-g-8">
+          <span className="doc-row--d-inline-flex-ai-center-g-8">
             <span className="doc-text-fs doc-text-fs--fs-xs-c-secondary-fw-600">文档版本</span>
             <Tag className="fe-tag-flush">v2 · 全量快照</Tag>
           </span>
 
-          <span className="doc-row doc-row--d-inline-flex-ai-center-g-8">
+          <span className="doc-row--d-inline-flex-ai-center-g-8">
             <span className="doc-text-fs doc-text-fs--fs-xs-c-secondary-fw-600">Milvus 索引</span>
             <Tag className="fe-tag-flush">faqs 集合 · 已建索引</Tag>
           </span>
@@ -359,7 +359,7 @@ export default function DocumentManager() {
             ref={previewRef}
             data-testid="document-preview-panel"
           >
-            <div className="doc-row doc-row--d-flex-ai-center-jc-space-between-mb-8">
+            <div className="knowledge-doc-row">
               <span className="doc-text-fw doc-text-fw--fw-500">{previewDoc.name}</span>
               <Button size="small" onClick={() => setPreviewDoc(null)}>
                 关闭预览
@@ -429,6 +429,6 @@ export default function DocumentManager() {
 
 /* 骨架 loading（代替 AntD Spin 旋转图标） */
 function SpinSkeleton() {
-  return <div className="skeleton skeleton--w-60-h-16-br-4" />
+  return <div className="skeleton knowledge-skeleton-bar-sm" />
 }
 

@@ -375,9 +375,9 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
         {/* 加载骨架（替代 Spinner 旋转） */}
         {loading && (
           <div className="graph-loading-overlay">
-            <div className="skeleton skeleton--w-140-h-12-br-4-mb-12" />
-            <div className="skeleton skeleton--w-220-h-12-br-4-mb-12" />
-            <div className="skeleton skeleton--w-180-h-12-br-4" />
+            <div className="skeleton knowledge-skeleton-line-140" />
+            <div className="skeleton knowledge-skeleton-line-220" />
+            <div className="skeleton knowledge-skeleton-line-180" />
           </div>
         )}
 
@@ -492,9 +492,9 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
       >
         {detailLoading && (
           <div>
-            <div className="skeleton skeleton--w-60pct-h-12-br-4-mb-10" />
-            <div className="skeleton skeleton--w-90pct-h-12-br-4-mb-10" />
-            <div className="skeleton skeleton--w-70pct-h-12-br-4" />
+            <div className="skeleton knowledge-skeleton-line-60pct" />
+            <div className="skeleton knowledge-skeleton-line-90pct" />
+            <div className="skeleton knowledge-skeleton-line-70pct" />
           </div>
         )}
         {detail && (

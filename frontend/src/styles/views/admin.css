@@ -14,7 +14,7 @@
  * ============================================================ */
 
 /* CodePane.tsx */
-.code-block--d-flex-fd-col-mh-0-bg-code-bg-bd-1px-solid-var-c-1djqe5
+.admin-code-panel
 {
   display: flex;
   flex-direction: column;
@@ -26,7 +26,7 @@
 }
 
 /* CodePane.tsx */
-.code-block-ai--d-flex-ai-center-g-space-2-p-6px-12px-bdb-1px-so-z1x52e
+.admin-code-head
 {
   display: flex;
   align-items: center;
@@ -56,7 +56,7 @@
 }
 
 /* CodePane.tsx */
-.code-block-m--m-0-p-10px-12px-ov-auto-ff-font-mono-fs-12-lh-1d-ihjg7p
+.admin-code-body
 {
   margin: 0;
   padding: 10px 12px;
@@ -112,7 +112,7 @@
 }
 
 /* ErrorBoundary.tsx */
-.err-box--m-space-6-p-space-6-bg-bg-canvas-bd-1px-solid-va-lf5kq4
+.admin-error-panel
 {
   margin: var(--space-6);
   padding: var(--space-6);
@@ -140,7 +140,7 @@
 }
 
 /* ErrorBoundary.tsx */
-.err-box-p--p-6px-12px-bd-1px-solid-var-border-default-bg-bg-1x7rys
+.admin-error-notice
 {
   padding: 6px 12px;
   border: 1px solid var(--border-default);
@@ -263,7 +263,7 @@
 
 /* LoginPage.tsx —— 登录卡（F1: 补 max-width 防溢出 —— 固定 380px 在
    <412px 视口(手机竖屏/分屏)会横向顶出画布） */
-.login-box--w-380-p-40px-32px-bg-bg-canvas-bd-1px-solid-var--1pye1k
+.admin-login-card
 {
   width: 380px;
   max-width: calc(100vw - var(--space-8));
@@ -390,7 +390,7 @@
 }
 
 /* UserManager.tsx */
-.usrm-text-c--c-muted-fs-12
+.admin-user-hint
 {
   color: var(--text-tertiary);
   font-size: var(--text-xs);

@@ -24,7 +24,7 @@
 }
 
 /* DashboardView.tsx */
-.dash-row--fx-1-c-primary-fs-base-ov-hidden-tov-ellipsis-ws-nowrap
+.workforce-dashboard-row
 {
   flex: 1;
   color: var(--text-primary);
@@ -49,7 +49,7 @@
 }
 
 /* DagCanvas.tsx */
-.dag-block--d-flex-fd-col-h-full-mh-0-p-space-4-bg-bg-canvas-thoctv
+.workforce-dag-canvas
 {
   display: flex;
   flex-direction: column;
@@ -84,7 +84,7 @@
 }
 
 /* DagCanvas.tsx */
-.dag-box--w-10-h-10-br-3-bg-node-fill-fs2-0
+.workforce-dag-node-dot
 {
   width: 10px;
   height: 10px;
@@ -510,15 +510,15 @@
 /* （180px 指标卡网格已并入上方与 obs-row 的选择器列表 —— F1 两档统一） */
 
 /* ObservabilityPage.tsx */
-.stat-number--fs-20-fw-600
+.workforce-metric-value
 {
   font-size: var(--text-lg);
   font-weight: 600;
 }
 
 /* ObservabilityPage.tsx · OrchestrationPage.tsx */
-.obs-text--ff-font-mono-fs-12,
-.orch-text-ff--ff-font-mono-fs-12
+.workforce-obs-mono-cell,
+.workforce-orch-mono-text
 {
   font-family: var(--font-mono);
   font-size: var(--text-xs);
@@ -558,13 +558,13 @@
 }
 
 /* OrchestrationPage.tsx */
-.stat-number--fs-12
+.workforce-metric-value-sm
 {
   font-size: var(--text-xs);
 }
 
 /* OrchestrationPage.tsx */
-.orch-text-ff-2--ff-font-mono-fs-11-c-muted
+.workforce-orch-mono-caption
 {
   font-family: var(--font-mono);
   font-size: var(--text-xs);
@@ -581,7 +581,7 @@
 }
 
 /* OrchestrationPage.tsx */
-.orch-block-fx-2--fx-1-mw-0-d-flex-fd-col-bg-bg-canvas-bd-1px-soli-17cm1n
+.workforce-orchestration-body
 {
   flex: 1;
   min-width: 0;
@@ -594,7 +594,7 @@
 }
 
 /* OrchestrationPage.tsx */
-.orch-block-ai-3--d-flex-ai-center-g-10-p-8px-12px-bdb-1px-solid-v-t8wixc
+.workforce-orchestration-section-head
 {
   display: flex;
   align-items: center;
@@ -659,7 +659,7 @@
 }
 
 /* TraceRunDrawer.tsx */
-.trd-box-mb--mb-12-p-8px-12px-br-6-bg-bg-hover-bd-1px-solid-v-1qzoz0
+.workforce-trace-drawer-block
 {
   margin-bottom: 12px;
   padding: 8px 12px;
@@ -766,7 +766,7 @@
 }
 
 /* WorkforceView.tsx */
-.wf-text-op--op-0d45-fs-12
+.workforce-muted-note
 {
   opacity: 0.45;
   font-size: var(--text-sm);

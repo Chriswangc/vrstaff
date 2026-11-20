@@ -319,7 +319,7 @@ function SourcesPanel({ sources, hidden }: { sources: SourceItem[]; hidden?: num
   return (
     <div className="sources-panel">
       <div
-        className="chat-box-fw chat-box-fw--fs-xs-fw-600-c-muted-ls-0d4-mb-6"
+        className="chat-bubble-footnote"
       >
         <LinkOutlined /> 引用来源 ({sources.length})
       </div>

@@ -48,16 +48,16 @@ const CHIEF_HOME = readFileSync(join(__dirname, '..', 'src', 'components', 'Chie
  */
 const CHIEF_FIXED_GRID_CLASSES = [
   '.chief-card-grid',
-  '.chief-row-gtc-2--d-grid-gtc-repeat-card-cols-minmax-0-1fr-g-space-3',
+  '.employees-card-grid',
 ]
 
 const CHIEF_WRAP_GRID_CLASSES = [
-  '.chief-row--d-flex-fw-wrap-g-space-3',
-  '.chief-row-gtc--d-flex-fw-wrap-g-space-3',
+  '.employees-chief-row',
+  '.employees-chief-grid-row',
 ]
 
 /** 两块换行网格的**每张卡**的基准宽规则 (列数口径的落点) */
-const CHIEF_WRAP_ITEM_CLASS = '.chief-row-item--fb-1-1-card-cols'
+const CHIEF_WRAP_ITEM_CLASS = '.employees-card-cell'
 
 /**
  * 取一条规则体 —— 复用 tests/helpers/cssRule.ts (注释命中 / 覆盖规则 /

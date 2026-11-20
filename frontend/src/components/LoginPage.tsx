@@ -63,7 +63,7 @@ export default function LoginPage() {
       className="login-block login-block--mh-100dvh-d-flex-ai-center-jc-center-bg-bg-app"
     >
       <div
-        className="login-box login-box--w-380-p-40px-32px-bg-bg-canvas-bd-1px-solid-var--1pye1k"
+        className="admin-login-card"
       >
         <div className="login-block-mb login-block-mb--d-flex-jc-center-mb-20">
           {/* V 字品牌标记 (放大版) — 唯一出处 BrandMark.tsx。暗色吸光黑体系

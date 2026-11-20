@@ -56,7 +56,7 @@ export function TransferHandoff({ transfer }: { transfer: TransferInfo }) {
       //   这块却接近纯白, 亮出一个数量级, 是全站最刺眼的破口。
       //   现在用 --success-soft / --success, 暗色下自动变成深绿底 (#064E3B),
       //   与背景同处一个亮度层。
-      className="handoff-box handoff-box--m-12px-0-4px-p-14px-16px-br-radius-xl-tr-backgro-9x5l8s fe-bg fe-border" style={cssVars({ '--fe-border': `1px solid ${connected ? 'var(--success)' : 'var(--warning)'}`, '--fe-bg': connected ? 'var(--success-soft)' : 'var(--warning-soft)' })}
+      className="chat-handoff-card fe-bg fe-border" style={cssVars({ '--fe-border': `1px solid ${connected ? 'var(--success)' : 'var(--warning)'}`, '--fe-bg': connected ? 'var(--success-soft)' : 'var(--warning-soft)' })}
     >
       {/* 头部: 转移动画 + 状态文案 */}
       <div className="handoff-block handoff-block--d-flex-ai-center-g-space-2-mb-space-2">
@@ -81,7 +81,7 @@ export function TransferHandoff({ transfer }: { transfer: TransferInfo }) {
       </div>
 
       {/* 转交详情 */}
-      <div className="handoff-text handoff-text--fs-base-lh-1d9-c-secondary">
+      <div className="chat-handoff-text">
         {transfer.fromRole && transfer.fromRole !== transfer.toAgent && (
           <div>
             {transfer.fromRole} <span className="handoff-text-c handoff-text-c--c-muted">→</span>{' '}

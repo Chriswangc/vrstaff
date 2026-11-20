@@ -190,7 +190,7 @@ describe('凹陷面不许白卡涂白 (tokens.css 纪律 2)', () => {
     //   ⇒ 断言恒真 ⇒ 这条守卫变成了**空守卫**(全绿却什么都没守)。
     //   ⇒ 改成**跨两源**核对: 组件用了哪个盒类 ⇒ 那条 CSS 规则不许涂 --bg-subtle。
     const cls = [...DRAWER_SRC.matchAll(/className="([^"]*)"/g)]
-      .map((m) => m[1].split(/\s+/).find((c) => c.startsWith('trd-box-mb--')))
+      .map((m) => m[1].split(/\s+/).find((c) => c.startsWith('workforce-trace-drawer-block')))
       .filter((c): c is string => !!c)[0]
     expect(cls, 'TraceRunDrawer 里找不到降级栏用的盒类').toBeTruthy()
     const rule = WORKFORCE_CSS.match(new RegExp(`\\.${cls}\\s*\\{[^}]*\\}`))

@@ -194,7 +194,7 @@ function ProbBar({ label, value, highlight }: { label: string; value: number; hi
       <span className="tp-box tp-box--mw-76-c-secondary fe-weight" style={cssVars({ '--fe-weight': highlight ? 600 : 400 })}>{label}</span>
       <div className="tp-prob-track">
         <div
-          className="tp-box-h tp-box-h--h-full-br-3-tr-width-d2s-ease fe-bg fe-width" style={cssVars({ '--fe-width': `${Math.max(0, Math.min(1, value)) * 100}%`, '--fe-bg': highlight ? COLORS.primary : COLORS.muted })}
+          className="chat-progress-track fe-bg fe-width" style={cssVars({ '--fe-width': `${Math.max(0, Math.min(1, value)) * 100}%`, '--fe-bg': highlight ? COLORS.primary : COLORS.muted })}
         />
       </div>
       <span className="tp-prob-value">{value.toFixed(2)}</span>
@@ -486,7 +486,7 @@ function StepDetail({
             v={
               <>
                 <SemanticTag tone={gateTone(gr.action)}>{GATE_LABELS[gr.action] || gr.action}</SemanticTag>
-                <span className="tp-box-ml tp-box-ml--ml-6-c-muted-fs-11">
+                <span className="chat-progress-caption">
                   危害度 {Number(gr.severity ?? 0).toFixed(1)}{gr.available ? ' · 仅记录不阻断' : ' · 判定模型不可用'}
                 </span>
               </>
@@ -753,7 +753,7 @@ function PlanSolveView({ steps }: ThinkingProcessProps) {
             <Empty description="等待执行" image={Empty.PRESENTED_IMAGE_SIMPLE} />
           ) : (
             executeSteps.map((s, i) => (
-              <div key={i} className="tp-box-p tp-box-p--p-4px-0-fs-12">
+              <div key={i} className="chat-progress-item">
                 <StatusIcon status={s.status} />
                 <span className="tp-box-ml-3 tp-box-ml-3--ml-6">{s.desc}</span>
               </div>

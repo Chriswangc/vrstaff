@@ -385,7 +385,7 @@ export default function AutonomyPanel() {
           locale={{ emptyText: specPhase === 'degraded' ? '投机数据取不到' : '暂无投机任务（开关关闭或判据未命中）' }}
           dataSource={tasks}
           columns={[
-            { title: '标题', dataIndex: 'title', render: (v: string) => <span className="obs-text obs-text--ff-font-mono-fs-12">{v}</span> },
+            { title: '标题', dataIndex: 'title', render: (v: string) => <span className="workforce-obs-mono-cell">{v}</span> },
             { title: '状态', dataIndex: 'status', width: 130, render: (v: string, row: { is_active: boolean }) => (
               <SemanticTag tone={row.is_active ? 'var(--accent-cyan)' : 'var(--text-secondary)'}>{v}</SemanticTag>
             ) },

@@ -57,7 +57,7 @@
    ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-d): 这条此前在 views/admin.css ——
    品牌位是**外壳**的东西(顶栏/登录页都用它), 归 shell.css 才找得到。
    守卫: tests/cssFileSemantics.test.ts。 */
-.brand-block--d-inline-flex-ai-center-jc-center-w-64-h-64-br-r-1u4e1e
+.brand-mark-box
 {
   display: inline-flex;
   align-items: center;

@@ -318,7 +318,7 @@ export default function Sidebar({
     >
       {/* 顶部: 新建 + 搜索 (D0 白名单: Conversations 只管列表本体) */}
       <div
-        className="side-block-p side-block-p--p-12px-12px-8px-bdb-1px-solid-var-border-subtle--1yhvku"
+        className="chat-side-section"
       >
         <Button type="primary" icon={<PlusOutlined />} block onClick={onCreate}>
           新建会话
@@ -354,7 +354,7 @@ export default function Sidebar({
       )}
 
       {/* 会话列表 — Conversations 组件外壳, 外层滚动容器承担分页 */}
-      <div className="side-row-fx side-row-fx--fx-1-ov-auto" onScroll={handleListScroll}>
+      <div className="chat-side-scroll-list" onScroll={handleListScroll}>
         {/* ⭐⭐⭐ 8-K: **搜索优先**判空。
             旧顺序是「列表为空 ⇒ 暂无历史会话 / 过滤后为空 ⇒ 无匹配结果」;
             而搜索改成服务端之后, 搜一个不存在的词会让**列表本身**变成空

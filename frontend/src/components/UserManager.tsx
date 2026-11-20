@@ -90,7 +90,7 @@ export default function UserManager() {
           <div>
             <p>用户名: {createForm.username}</p>
             <p>初始密码: <strong className="usrm-text usrm-text--ff-monospace">{res.initial_password}</strong></p>
-            <p className="usrm-text-c usrm-text-c--c-muted-fs-12">请将密码告知用户，此密码仅显示一次</p>
+            <p className="admin-user-hint">请将密码告知用户，此密码仅显示一次</p>
           </div>
         ),
       })

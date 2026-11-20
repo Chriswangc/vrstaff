@@ -52,7 +52,7 @@ export default function DocumentDetailPanel({ docId }: { docId: string }) {
           ⇒ 「引用溯源」断在最后一步: 追到了文档, 却追不出是哪一份。
           ⇒ 文件名是这份文档在界面上**唯一**的身份标识, 必须摆出来。 */}
       <div
-        className="docdetail-name docdetail-name--fs-md-c-primary"
+        className="knowledge-doc-name"
         data-testid="document-detail-name"
       >
         {doc.name}

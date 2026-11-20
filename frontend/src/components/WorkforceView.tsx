@@ -555,7 +555,7 @@ export default function WorkforceView({
                                 {ev.actor_name ?? ev.actor}
                               </span>
                               <div className="wf-block-op-3 wf-block-op-3--op-0d8">{ev.reason || '—'}</div>
-                              <div className="wf-text-op wf-text-op--op-0d45-fs-12">
+                              <div className="workforce-muted-note">
                                 {new Date(ev.created_at).toLocaleString()}
                               </div>
                             </div>

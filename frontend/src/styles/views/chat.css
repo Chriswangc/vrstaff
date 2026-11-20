@@ -26,7 +26,7 @@
 }
 
 /* ChatWindow.tsx */
-.chat-box-fw--fs-xs-fw-600-c-muted-ls-0d4-mb-6
+.chat-bubble-footnote
 {
   font-size: var(--text-xs);
   font-weight: 600;
@@ -251,7 +251,7 @@
 }
 
 /* EmployeeActivityBar.tsx */
-.eab-block--d-flex-fd-col-g-space-2-p-space-3-mb-space-3-bg--bi0088
+.chat-employee-activity-panel
 {
   display: flex;
   flex-direction: column;
@@ -359,7 +359,7 @@
 }
 
 /* EmployeeActivityBar.tsx */
-.eab-row-ff-2--ff-font-mono-c-secondary-ov-hidden-tov-ellipsis--guf1rf
+.chat-employee-activity-meta
 {
   font-family: var(--font-mono);
   color: var(--text-secondary);
@@ -547,7 +547,7 @@
 }
 
 /* Sidebar.tsx */
-.side-block-p--p-12px-12px-8px-bdb-1px-solid-var-border-subtle--1yhvku
+.chat-side-section
 {
   padding: 12px 12px 8px;
   border-bottom: 1px solid var(--border-subtle);
@@ -557,7 +557,7 @@
 }
 
 /* Sidebar.tsx */
-.side-row-fx--fx-1-ov-auto
+.chat-side-scroll-list
 {
   flex: 1;
   /* ⭐ min-height: 0 —— flex 子项的默认 min-height 是 auto ⇒ 内容比容器高时
@@ -762,7 +762,7 @@
 }
 
 /* ThinkingProcess.tsx */
-.tp-box-h--h-full-br-3-tr-width-d2s-ease
+.chat-progress-track
 {
   height: 100%;
   border-radius: var(--radius-xs);
@@ -847,7 +847,7 @@
 }
 
 /* ThinkingProcess.tsx */
-.tp-box-ml--ml-6-c-muted-fs-11
+.chat-progress-caption
 {
   margin-left: 6px;
   color: var(--text-tertiary);
@@ -932,7 +932,7 @@
 }
 
 /* ThinkingProcess.tsx */
-.tp-box-p--p-4px-0-fs-12
+.chat-progress-item
 {
   padding: 4px 0;
   font-size: var(--text-sm);
@@ -1003,7 +1003,7 @@
 }
 
 /* TraceRail.tsx */
-.rail-block-d--d-flex-ai-center-g-8-mh-24-cur-pointer-us-none-b-125hxl
+.chat-rail-item
 {
   display: flex;
   align-items: center;
@@ -1077,7 +1077,7 @@
 }
 
 /* TransferHandoff.tsx */
-.handoff-box--m-12px-0-4px-p-14px-16px-br-radius-xl-tr-backgro-9x5l8s
+.chat-handoff-card
 {
   margin: 12px 0 4px;
   padding: 14px 16px;
@@ -1107,7 +1107,7 @@
 }
 
 /* TransferHandoff.tsx */
-.handoff-text--fs-base-lh-1d9-c-secondary
+.chat-handoff-text
 {
   font-size: var(--text-base);
   line-height: var(--leading-body);

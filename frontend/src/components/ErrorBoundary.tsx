@@ -29,14 +29,14 @@ export class ErrorBoundary extends Component<Props, State> {
   render() {
     if (this.state.hasError) {
       return (
-        <div className="err-box err-box--m-space-6-p-space-6-bg-bg-canvas-bd-1px-solid-va-lf5kq4">
+        <div className="admin-error-panel">
           <div className="err-box-fs err-box-fs--fs-text-md-fw-600-c-danger-mb-space-2">页面渲染出错</div>
           <div className="err-box-fs-2 err-box-fs-2--fs-sm-c-secondary-mb-space-3">
             {this.state.error?.message || '未知错误'}
           </div>
           <button
             onClick={() => window.location.reload()}
-            className="err-box-p err-box-p--p-6px-12px-bd-1px-solid-var-border-default-bg-bg-1x7rys"
+            className="admin-error-notice"
           >重新加载</button>
         </div>
       )

@@ -181,7 +181,7 @@ export default function DagCanvas() {
   return (
     <div
       data-testid="dag-canvas"
-      className="dag-block dag-block--d-flex-fd-col-h-full-mh-0-p-space-4-bg-bg-canvas-thoctv"
+      className="workforce-dag-canvas"
     >
       {/* 图例: 类型着色契约 (守卫断言 legend 七类齐全) */}
       <div
@@ -192,7 +192,7 @@ export default function DagCanvas() {
           <span key={l.type} className="dag-row dag-row--d-inline-flex-ai-center-g-6-fs-xs-c-secondary">
             <span
               data-testid={`dag-legend-${l.type}`}
-              className="dag-box dag-box--w-10-h-10-br-3-bg-node-fill-fs2-0 fe-border"
+              className="workforce-dag-node-dot fe-border"
               style={cssVars({ '--fe-border': `2px solid ${colors.byType[l.type]}` })}
             />
             {l.label}

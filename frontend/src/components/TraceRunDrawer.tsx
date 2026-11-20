@@ -150,7 +150,7 @@ export default function TraceRunDrawer({ runId, open, onClose }: TraceRunDrawerP
           {degradationRows.length > 0 ? (
             <div
               data-testid="trace-degradation"
-              className="trd-box-mb trd-box-mb--mb-12-p-8px-12px-br-6-bg-bg-hover-bd-1px-solid-v-1qzoz0"
+              className="workforce-trace-drawer-block"
             >
               {degradationRows.map(({ span, summary }) => (
                 <div key={`${span.kind}-${span.name}-deg`} className="trd-box-mb-2 trd-box-mb-2--mb-2">
@@ -165,7 +165,7 @@ export default function TraceRunDrawer({ runId, open, onClose }: TraceRunDrawerP
           ) : null}
           {citationRow ? (
             <div
-              className="trd-box-mb trd-box-mb--mb-12-p-8px-12px-br-6-bg-bg-hover-bd-1px-solid-v-1qzoz0"
+              className="workforce-trace-drawer-block"
             >
               引用校验: 合规 {citationRow.meta?.citation_cited ?? 0} 条 · 幻觉{' '}
               {citationRow.meta?.citation_unknown ?? 0} 条 · 可用证据{' '}

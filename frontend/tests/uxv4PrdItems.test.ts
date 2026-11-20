@@ -157,11 +157,11 @@ describe('PRD F-06 · 窄抽屉(560px)里的表格不逐字折行', () => {
 
 describe('PRD F-10 · 卡片网格满宽 + 超长文本不丢信息', () => {
   it('⭐⭐⭐ 数据驱动的两块网格改成换行 + 基准宽按 --card-cols ⇒ 末行撑满', () => {
-    const body = allRuleBodies(EMPLOYEES_CSS, '.chief-row--d-flex-fw-wrap-g-space-3')
+    const body = allRuleBodies(EMPLOYEES_CSS, '.employees-chief-row')
     expect(body, 'employees.css 里没有「常见问题」网格的换行规则').not.toBe('')
     expect(body, '网格必须换行(末行才能撑满)').toMatch(/flex-wrap:\s*wrap;/)
 
-    const item = allRuleBodies(EMPLOYEES_CSS, '.chief-row-item--fb-1-1-card-cols')
+    const item = allRuleBodies(EMPLOYEES_CSS, '.employees-card-cell')
     expect(item, 'employees.css 里没有每张卡的基准宽规则').not.toBe('')
     expect(item, '基准宽没走 --card-cols ⇒ 列数口径散成两处').toMatch(
       /flex:\s*1 1 calc\(\(100% - \(var\(--card-cols\) - 1\)/,
@@ -170,9 +170,9 @@ describe('PRD F-10 · 卡片网格满宽 + 超长文本不丢信息', () => {
 
   it('⭐⭐⭐ 主管页的网格用上了新的换行类与基准宽类', () => {
     const code = stripComments(CHIEF_HOME)
-    expect(code, 'ChiefHome 里没用换行网格类').toMatch(/chief-row--d-flex-fw-wrap-g-space-3/)
-    expect(code, 'ChiefHome 里没用换行网格类').toMatch(/chief-row-gtc--d-flex-fw-wrap-g-space-3/)
-    expect(code, 'ChiefHome 里没用每张卡的基准宽类').toMatch(/chief-row-item--fb-1-1-card-cols/)
+    expect(code, 'ChiefHome 里没用换行网格类').toMatch(/employees-chief-row/)
+    expect(code, 'ChiefHome 里没用换行网格类').toMatch(/employees-chief-grid-row/)
+    expect(code, 'ChiefHome 里没用每张卡的基准宽类').toMatch(/employees-card-cell/)
     // 旧的定死列数类不许再出现 (类名与样式同批改)
     expect(code, 'ChiefHome 里还留着旧的定死列数类名').not.toMatch(
       /chief-row(-gtc)?--d-grid-gtc-repeat-card-cols/,

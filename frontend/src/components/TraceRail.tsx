@@ -305,7 +305,7 @@ export default function TraceRail({
         aria-label={`${role.name} 的处理链路${steps.length} 个环节`}
         onClick={toggle}
         onKeyDown={onKeyDown}
-        className="rail-block-d rail-block-d--d-flex-ai-center-g-8-mh-24-cur-pointer-us-none-b-125hxl"
+        className="chat-rail-item"
       >
         <span className="rail-row rail-row--c-muted-fs-xs-d-flex">
           {expanded ? <DownOutlined /> : <RightOutlined />}

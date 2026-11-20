@@ -35,7 +35,7 @@ function EmployeeActivityBarImpl() {
   return (
     <div
       data-testid="employee-activity"
-      className="eab-block eab-block--d-flex-fd-col-g-space-2-p-space-3-mb-space-3-bg--bi0088"
+      className="chat-employee-activity-panel"
     >
       {/* ---------- 受理人 ---------- */}
       {employee && (
@@ -97,7 +97,7 @@ function EmployeeActivityBarImpl() {
                 {RISK_LABELS[a.riskLevel]?.text ?? a.riskLevel}
               </span>
               <span
-                className="eab-row-ff-2 eab-row-ff-2--ff-font-mono-c-secondary-ov-hidden-tov-ellipsis--guf1rf"
+                className="chat-employee-activity-meta"
               >
                 {a.toolName}
               </span>

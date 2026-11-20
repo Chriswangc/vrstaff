@@ -15,7 +15,7 @@
 }
 
 /* App.tsx */
-.skeleton--w-160-h-16-br-4
+.app-skeleton-bar
 {
   width: 160px;
   height: 16px;

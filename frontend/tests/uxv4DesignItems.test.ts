@@ -124,8 +124,8 @@ describe('设计 P1-13 · 会话列表定高滚动 + 「文档」「会话」两
   })
 
   it('⭐⭐ 列表容器带 min-height: 0 (flex 子项默认 min-height:auto ⇒ 撑破容器)', () => {
-    const body = ruleBody(CHAT_CSS, '.side-row-fx--fx-1-ov-auto')
-    expect(body, 'chat.css 里没有 .side-row-fx--fx-1-ov-auto 规则').not.toBe('')
+    const body = ruleBody(CHAT_CSS, '.chat-side-scroll-list')
+    expect(body, 'chat.css 里没有 .chat-side-scroll-list 规则').not.toBe('')
     expect(
       body,
       '列表容器缺 min-height: 0 ⇒ 内部的 overflow:auto 形同虚设, 列表撑破面板',

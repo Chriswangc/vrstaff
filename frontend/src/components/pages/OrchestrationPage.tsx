@@ -180,13 +180,13 @@ function ActionBusAuditPanel() {
       title: '#',
       dataIndex: 'step_index',
       width: 44,
-      render: (v: number) => <span className="stat-number stat-number--fs-12" >{v}</span>,
+      render: (v: number) => <span className="stat-number workforce-metric-value-sm" >{v}</span>,
     },
     {
       title: '工具',
       dataIndex: 'tool_name',
       render: (v: string, row: TaskActionItem) => (
-        <span className="orch-text-ff orch-text-ff--ff-font-mono-fs-12">
+        <span className="workforce-orch-mono-text">
           {row.server_id ? `${row.server_id} · ` : ''}{v}
         </span>
       ),
@@ -217,7 +217,7 @@ function ActionBusAuditPanel() {
       ellipsis: true,
       render: (v: string) => (
         <Tooltip title={v}>
-          <span className="orch-text-ff-2 orch-text-ff-2--ff-font-mono-fs-11-c-muted">
+          <span className="workforce-orch-mono-caption">
             {v ? `${v.slice(0, 18)}…` : '-'}
           </span>
         </Tooltip>
@@ -228,7 +228,7 @@ function ActionBusAuditPanel() {
       dataIndex: 'created_at',
       width: 150,
       render: (v: string) => (
-        <span className="orch-text-ff-2 orch-text-ff-2--ff-font-mono-fs-11-c-muted">
+        <span className="workforce-orch-mono-caption">
           {v?.replace('T', ' ').slice(0, 19) ?? '-'}
         </span>
       ),
@@ -253,10 +253,10 @@ function ActionBusAuditPanel() {
     <div className="orch-block-g orch-block-g--d-flex-g-space-4-h-full-mh-0">
       {/* 左: 动作账本表格 */}
       <div
-        className="orch-block-fx-2 orch-block-fx-2--fx-1-mw-0-d-flex-fd-col-bg-bg-canvas-bd-1px-soli-17cm1n"
+        className="workforce-orchestration-body"
       >
         <div
-          className="orch-block-ai-3 orch-block-ai-3--d-flex-ai-center-g-10-p-8px-12px-bdb-1px-solid-v-t8wixc"
+          className="workforce-orchestration-section-head"
         >
           <span className="orch-text-fs orch-text-fs--fs-sm-fw-600">
             task_actions · {activeTaskId ? activeTaskId.slice(0, 12) : '-'}

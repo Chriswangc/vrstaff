@@ -412,7 +412,7 @@ export default function DashboardView() {
                         {idx + 1}
                       </SemanticTag>
                       <span
-                        className="dash-row dash-row--fx-1-c-primary-fs-base-ov-hidden-tov-ellipsis-ws-nowrap"
+                        className="workforce-dashboard-row"
                         title={item.question}
                       >
                         {item.question}

@@ -38,19 +38,19 @@ export default function CodePane({
   return (
     <div
       data-testid="code-pane"
-      className={`code-block code-block--d-flex-fd-col-mh-0-bg-code-bg-bd-1px-solid-var-c-1djqe5${className ? ` ${className}` : ''}`}
+      className={`admin-code-panel${className ? ` ${className}` : ''}`}
       style={merged}
     >
       {(title || extra) && (
         <div
-          className="code-block-ai code-block-ai--d-flex-ai-center-g-space-2-p-6px-12px-bdb-1px-so-z1x52e"
+          className="admin-code-head"
         >
           <span className="code-text code-text--ff-font-mono-fw-500">{title}</span>
           {extra && <span className="code-block-ml code-block-ml--ml-auto-d-inline-flex-g-8-ai-center">{extra}</span>}
         </div>
       )}
       <div
-        className="code-block-m code-block-m--m-0-p-10px-12px-ov-auto-ff-font-mono-fs-12-lh-1d-ihjg7p fe-code-max-h"
+        className="admin-code-body fe-code-max-h"
       >
         {lines
           ? lines.map((l, i) => (

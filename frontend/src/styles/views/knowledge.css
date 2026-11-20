@@ -62,7 +62,7 @@
 /* DocumentDetailPanel.tsx · 文档名 (2026-10-31 批次 8-R)
    ⭐ 此前详情面板只有类型/大小/块数, 用户认不出是哪份文档 ⇒
      从引用来源跳过来的落点没有身份标识。名字必须摆出来。 */
-.docdetail-name--fs-md-c-primary
+.knowledge-doc-name
 {
   font-size: var(--text-md);
   color: var(--text-primary);
@@ -116,7 +116,7 @@
   margin-bottom: 16px;
 }
 
-.doc-row--d-flex-ai-center-jc-space-between-mb-8
+.knowledge-doc-row
 {
   display: flex;
   align-items: center;
@@ -164,7 +164,7 @@
 }
 
 /* DocumentManager.tsx */
-.skeleton--w-60-h-16-br-4
+.knowledge-skeleton-bar-sm
 {
   width: 60px;
   height: 16px;
@@ -189,7 +189,7 @@
 }
 
 /* DocumentPermissionModal.tsx */
-.docperm-text--c-muted-fs-12
+.knowledge-doc-permission-note
 {
   color: var(--text-tertiary);
   font-size: var(--text-xs);
@@ -253,7 +253,7 @@
 }
 
 /* GraphView.tsx */
-.skeleton--w-140-h-12-br-4-mb-12
+.knowledge-skeleton-line-140
 {
   width: 140px;
   height: 12px;
@@ -262,7 +262,7 @@
 }
 
 /* GraphView.tsx */
-.skeleton--w-220-h-12-br-4-mb-12
+.knowledge-skeleton-line-220
 {
   width: 220px;
   height: 12px;
@@ -271,7 +271,7 @@
 }
 
 /* GraphView.tsx */
-.skeleton--w-180-h-12-br-4
+.knowledge-skeleton-line-180
 {
   width: 180px;
   height: 12px;
@@ -295,7 +295,7 @@
 }
 
 /* GraphView.tsx */
-.skeleton--w-60pct-h-12-br-4-mb-10
+.knowledge-skeleton-line-60pct
 {
   width: 60%;
   height: 12px;
@@ -304,7 +304,7 @@
 }
 
 /* GraphView.tsx */
-.skeleton--w-90pct-h-12-br-4-mb-10
+.knowledge-skeleton-line-90pct
 {
   width: 90%;
   height: 12px;
@@ -313,7 +313,7 @@
 }
 
 /* GraphView.tsx */
-.skeleton--w-70pct-h-12-br-4
+.knowledge-skeleton-line-70pct
 {
   width: 70%;
   height: 12px;
@@ -374,7 +374,7 @@
 }
 
 /* RetrievalConfigDrawer.tsx */
-.rcfg-box-w--w-8-h-8-br-2-fs2-0
+.knowledge-retrieval-swatch
 {
   width: 8px;
   height: 8px;
@@ -406,7 +406,7 @@
 }
 
 /* RetrievalConfigDrawer.tsx */
-.rcfg-text-lh--fs-xs-c-muted-lh-1d6
+.knowledge-retrieval-hint
 {
   font-size: var(--text-xs);
   color: var(--text-tertiary);
@@ -414,7 +414,7 @@
 }
 
 /* RetrievalConfigDrawer.tsx */
-.rcfg-block-d--d-inline-flex-ai-center-g-6-fs-xs-c-secondary-fw-5vc9ut
+.knowledge-retrieval-config-row
 {
   display: inline-flex;
   align-items: center;
