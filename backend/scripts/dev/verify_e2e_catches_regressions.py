@@ -4715,8 +4715,8 @@ def main() -> int:
             # ⭐ 辉光是**状态编码**: 忙碌有 status-ring-live, 空闲不得有。
             # 变异: 类名被改 ⇒ 忙碌时那枚辉光点消失 ⇒ "他在忙"看不出来。
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
-            r"^([ \t]{10})className=\{status === 'busy' \? 'status-ring-live status-dot-live' : undefined\}$",
-            r"\1className={status === 'busy' ? 'status-ring-busy' : undefined}",
+            r"^([ \t]{10})className=\{`fe-avatar-status fe-size fe-bg\$\{status === 'busy' \? ' status-ring-live status-dot-live' : ''\}`\}$",
+            r"\1className={`fe-avatar-status fe-size fe-bg${status === 'busy' ? ' status-ring-busy' : ''}`}",
             ["tests/employeeAvatar.test.tsx"],
         ),
         (
@@ -4979,8 +4979,8 @@ def main() -> int:
         (
             "员工状态标签守卫（busy 的呼吸点被摘掉: 辉光不再是状态编码）",
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeStatusChip.tsx",
-            r"^([ \t]+)className=\{isBusy \? 'status-dot-live' : undefined\}$",
-            r'\1className={isBusy ? "status-dot" : undefined}  // 变异: busy 的呼吸点被摘掉(辉光不再是状态编码)',
+            r"^([ \t]+)className=\{`fe-status-dot fe-size fe-bg\$\{isBusy \? ' status-dot-live' : ''\}`\}$",
+            r"\1className={`fe-status-dot fe-size fe-bg${isBusy ? ' status-dot' : ''}`}  // 变异: busy 的呼吸点被摘掉(辉光不再是状态编码)",
             ["tests/employeeStatusChip.test.tsx"],
         ),
         (
@@ -11028,8 +11028,8 @@ def main() -> int:
         (
             r"[8-T] 降级态说成「取不到」(降级与失败同形)",
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "FetchNotice.tsx",
-            r"^(\s+)<div style=\{\{ fontWeight: 600, color: 'var\(--text-primary\)' \}\}>\{FETCH_NOTICE\.degraded\.title\}</div>\r?$",
-            "\\1<div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{FETCH_NOTICE.error.title}</div>  // 变异: 降级被说成取不到",
+            r"^(\s+)<div className=\"fe-fetch-title\">\{FETCH_NOTICE\.degraded\.title\}</div>\r?$",
+            "\\1<div className=\"fe-fetch-title\">{FETCH_NOTICE.error.title}</div>  // 变异: 降级被说成取不到",
             ["tests/fetchStateConsumers.test.tsx"],
         ),
         (

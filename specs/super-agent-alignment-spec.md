@@ -128,7 +128,7 @@
 | `tests/tasks/test_trigger_filter.py` | 预筛逐规则 + 验签/如实降级 + 202 不阻塞 + 预筛拒绝不耗 LLM |
 | `tests/agents/test_speculative.py` | 判据纯函数 + READ 白名单不可逃逸（变异）+ 会话去重 + 关闭零行为 |
 | `tests/retrieval/test_context_budget.py` | 预算截断 + 编号不变 + citation 自洽 |
-| `backend/tests/api/test_autonomy_endpoint.py` | 200 + body 说真话 + degraded 标记 |
+| `backend/tests/tasks/test_autonomy_endpoint.py` | 200 + body 说真话 + degraded 标记 |
 | `frontend/tests/autonomyPanel.test.tsx` | 面板渲染 + 空态非假数据 |
 
 每条守卫按项目纪律**证明能红**（变异产品行为 → 守卫变红）。
