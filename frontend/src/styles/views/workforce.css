@@ -617,39 +617,10 @@
   gap: var(--space-2);
 }
 
-/* TeamManager.tsx 的面板容器规则已并入 admin.css 的
-   .role-box-p/.usrm-box/.team-box 选择器列表（F1 统一） */
-
-/* TeamManager.tsx */
-.team-block--mb-16-d-flex-jc-between-ai-center
-{
-  margin-bottom: 16px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-/* TeamManager.tsx */
-.team-box-m--m-0
-{
-  margin: 0;
-}
-
-/* TeamManager.tsx */
-.team-col--d-flex-fd-col-g-16
-{
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-/* TeamManager.tsx */
-.team-box-mb--mb-6-c-secondary-fs-base
-{
-  margin-bottom: 6px;
-  color: var(--text-secondary);
-  font-size: var(--text-base);
-}
+/* ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-d): TeamManager 的四条规则
+   (.team-block-- / .team-box-m--m-0 / .team-col-- / .team-box-mb--)
+   已搬回 admin.css —— 团队管理是**管理台**页签, 不是任务编排那一层。
+   同名规则分在两个文件里 = 找规则的人会扑空。 */
 
 /* TraceRunDrawer.tsx */
 .trd-box--ml-8-ff-font-mono-fs-xs-c-muted
@@ -781,6 +752,36 @@
   font-size: var(--text-sm);
 }
 
+
+/* LlmCostPanel.tsx —— FinOps 成本面板 (观测页 / 大盘)。
+   ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-d): 这四条此前在 admin.css ——
+   成本面板在**观测页/大盘**(workforce 这一层), 不是管理台 ⇒ 搬过来。
+   守卫: tests/cssFileSemantics.test.ts。 */
+.cost-text--c-primary-ff-font-mono
+{
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+}
+
+/* LlmCostPanel.tsx */
+.cost-text-v--c-primary
+{
+  color: var(--text-primary);
+}
+
+/* LlmCostPanel.tsx */
+.cost-text-c--c-secondary-font-variant-numeric-tabular-nums
+{
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* LlmCostPanel.tsx */
+.cost-text-font-variant-numeric--c-primary-font-variant-numeric-tabular-nums
+{
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
 /* ---------- 窄屏降档 (2026-11-19 批次 UX-v3) ----------
    ⭐ 指标卡的列数在窄屏上**降档**, 而不是把网格改回 auto-fit:
      列数是**设计口径**(每组 4 张一排), 窄屏时口径不变、只是**列数变少**

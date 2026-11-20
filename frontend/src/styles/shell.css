@@ -53,6 +53,22 @@
   min-width: 0;
 }
 
+/* BrandMark.tsx —— 品牌标记的圆底容器 (BrandGlyph 画在里面)。
+   ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-d): 这条此前在 views/admin.css ——
+   品牌位是**外壳**的东西(顶栏/登录页都用它), 归 shell.css 才找得到。
+   守卫: tests/cssFileSemantics.test.ts。 */
+.brand-block--d-inline-flex-ai-center-jc-center-w-64-h-64-br-r-1u4e1e
+{
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--brand) 12%, transparent);
+  border: 1px solid var(--border-default);
+}
+
 .topnav-brand-name {
   font-family: var(--font-display);
   font-weight: var(--weight-display);
