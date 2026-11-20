@@ -72,10 +72,10 @@
   SKIPPED / FAILED_CREATE`。dedup 沿用 `hook:{source}:{event_id}`。
 - **第一级（同步，纯函数）** `app/tasks/trigger_filter.py::prefilter_trigger`：
   规则 = 员工存在 / 标题与目标非空 / 黑名单词命中 / 重复 event_id。webhook 端点
-  （`api/tasks.py::hook_endpoint`）验签后同步预筛，结果落箱，**立即 202 返回**
+  （`api/tasks.py::trigger_hook`，**实现为准**）验签后同步预筛，结果落箱，**立即 202 返回**
   （body 带 `prefilter: passed|rejected`），不阻塞调用方。
-- **验签**：HMAC-SHA256，`X-Signature` 头；secret 按 source 存
-  `extensions.config["env"]["TRIGGER_SECRET_{SOURCE}"]`。
+- **验签**：HMAC-SHA256，`X-Signature` 头；secret 按 source 存**环境变量**
+  `TRIGGER_SECRET_{SOURCE}`（读 `os.environ`，**实现为准**）。
   ⭐ **缺 secret 的 source 如实降级**：跳过验签并在响应体声明
   `signature: unverified`——不假装验过（白名单必须诚实的同款纪律）。
 - **第二级（异步，LLM）**：巡检心跳轮取 `PENDING_LLM` 收件 → 结构化二筛
@@ -139,3 +139,29 @@
 - LLM 二筛质量依赖模型；结构化输出解析失败按「不采纳」处理并记录原文（可回溯）。
 - 投机任务与用户意图判据同为纯函数，宁可漏判不可误判（漏判 = 少个后台任务，
   误判 = 浪费算力且污染任务列表）。
+
+## 10. 规约 ↔ 实现对账（2026-11-20）
+
+> 本节记「规约写的」与「代码做的」不一致的地方。**原则：以实现为准** ——
+> 规约描述的是设计意图，实现才是运行行为的真相源；按规约找不到地方的规约，
+> 排障时比没有规约更糟。
+
+| # | 规约原写 | 实现实际 | 实现位置 | 处置 |
+|---|---|---|---|---|
+| 1 | secret 存 `extensions.config["env"]["TRIGGER_SECRET_{SOURCE}"]` | 读**环境变量** `os.environ["TRIGGER_SECRET_{SOURCE}"]` | `backend/app/tasks/trigger_filter.py:55`（`trigger_secret()`；其 docstring 52-53 行自己就写着「生产可改为从 extensions.config["env"] 读取」） | **已改正**（§4，理由见下） |
+| 2 | webhook 端点 `api/tasks.py::hook_endpoint` | 端点函数名 `trigger_hook`，路由 `POST /tasks/hooks/{source}` | `backend/app/api/tasks.py:409`（函数）、`:408`（路由装饰器） | **已改正**（§4，理由见下） |
+
+**为什么以实现为准**：① 实现是唯一被运行、也被守卫覆盖的东西
+（`backend/tests/tasks/test_trigger_filter.py` 钉住验签三态与预筛逐条规则）；
+② 改实现会改运行行为，而本批次明确不改后端行为，**改规约是零运行时风险的唯一选项**；
+③ 规约里写一个不存在的存储位置或端点名，排查者「按图索骥」必然扑空 ——
+这正是本次对账要消灭的风险本身。
+
+**尚未改动的第三处漂移（待裁定）**：§8 守卫清单写的
+`backend/tests/api/test_autonomy_endpoint.py` 在仓库里**不存在**，实际文件是
+`backend/tests/tasks/test_autonomy_endpoint.py`。本批次只改派单点名的两处，
+这一处**未改**（改法：§8 表格该行路径改为 `backend/tests/tasks/test_autonomy_endpoint.py`），
+需技术总监确认后处理。
+
+**对账明细**：逐条状态表（机制 → 映射 → 状态 → file:line）见
+`docs/interview/07_super_agent_alignment_status.md`。

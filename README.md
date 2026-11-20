@@ -507,6 +507,7 @@ VRstaff/
 | RAG 全链路与可观测 | [docs/interview/04_rag_pipeline_and_observability.md](./docs/interview/04_rag_pipeline_and_observability.md) | 五路检索 / RAGAS 指标 / FinOps |
 | Agent 产品前端 | [docs/interview/05_agent_product_frontend.md](./docs/interview/05_agent_product_frontend.md) | 流式渲染性能 / 透明化产品化 |
 | 数字员工执行层 | [docs/interview/06_digital_workforce.md](./docs/interview/06_digital_workforce.md) | 风险闸 / 幂等总线 / 审批往返 / 任务机 |
+| Super-agent 对齐现状 | [docs/interview/07_super_agent_alignment_status.md](./docs/interview/07_super_agent_alignment_status.md) | 六件套逐条 file:line 对账 / 有意不做清单 / 规约↔实现偏差 |
 
 所有文档带 `文件:行号` 级代码对照——面试时可以直接指着真实代码讲。
 
