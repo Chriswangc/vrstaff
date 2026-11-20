@@ -375,7 +375,7 @@
 {
   flex: 1 1 100%;
   font-size: var(--text-xs);
-  line-height: 1.5;
+  line-height: var(--leading-body);
   color: var(--text-secondary);
 }
 
@@ -385,7 +385,7 @@
 {
   flex: 1 1 100%;
   font-size: var(--text-xs);
-  line-height: 1.5;
+  line-height: var(--leading-body);
   color: var(--danger);
 }
 
@@ -434,7 +434,7 @@
 .obs-autonomy-readpolicy-text
 {
   font-size: var(--text-xs);
-  line-height: 1.5;
+  line-height: var(--leading-body);
   color: var(--text-secondary);
 }
 

@@ -478,7 +478,7 @@
 }
 
 .msgdock-fab-label {
-  line-height: 1;
+  line-height: var(--leading-body);
 }
 
 /* 读屏专用 (视觉隐藏): 把"有几个人在忙"变成可读文本 */
@@ -634,14 +634,14 @@
   visibility: hidden;
   transform: translateX(-100%);
   transition: transform var(--motion-base) var(--ease-out-expo),
-              visibility 0s linear var(--motion-base);
+              visibility var(--motion-instant) linear var(--motion-base);
 }
 
 .module-rail.module-rail-overlay-open {
   visibility: visible;
   transform: translateX(0);
   transition: transform var(--motion-base) var(--ease-out-expo),
-              visibility 0s linear 0s;
+              visibility var(--motion-instant) linear var(--motion-instant);
 }
 
 /* 覆盖层里"折叠侧栏"没有意义 (它本来就是全宽展开的) */
