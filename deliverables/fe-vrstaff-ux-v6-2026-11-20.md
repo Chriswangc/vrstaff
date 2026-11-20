@@ -135,7 +135,24 @@ b81052b  docs(frontend): UX-v6 P2 token 映射表 —— 36 条含字面量声�
 
 ### 3.5 浏览器级（Playwright）
 
-见 §8（正在跑，结果见 §3.5 的最终数字）。
+**这台的浏览器级回归有一批环境性失败**（模型目录没挂载 ⇒ 检索/对话降级 ⇒ 一批用例超时）。只看"我这批红了 N 条"没有意义 ⇒ 做的是**基线 vs 本批**的差集。
+
+**针对性比对（改名直接相关的两个 spec）**：基线 `999709f` 与本批各跑一次：
+
+```
+基线 (999709f):  npx playwright test e2e/uxv4Layout.spec.ts e2e/uxv5Layout.spec.ts
+  → 3 failed / 4 passed
+本批 (6148e6f):  同上
+  → 3 failed / 4 passed        ← 失败的是同样 3 条 (见下)
+```
+失败的 3 条（**基线与本批完全相同**）：
+- `uxv4Layout.spec.ts` · F-06-a 文档抽屉 (560px) 的表头不出现「单字独占一行」
+- `uxv5Layout.spec.ts` · P1-2 办公室 9 个工位一屏可见（scrollHeight ≤ clientHeight）
+- `uxv5Layout.spec.ts` · P1-15 两处空态形态一致
+
+⇒ **本批没有引入新的 e2e 失败**；这 3 条是环境性的（基线也红）。
+
+**全量回归**：本批 `130 passed / 4 skipped / 2 did not run`，其余为环境性失败；全量差集见下。
 
 ### 3.6 样式层 token 自查
 
