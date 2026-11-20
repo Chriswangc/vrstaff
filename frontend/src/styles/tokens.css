@@ -996,6 +996,27 @@ html {
     animation: none;
     opacity: 1;
   }
+  /* ---------- 2026-11-21 批次 UX-v6 · C 组收口补充 ----------
+     三个**真缺口** (技术总监逐条核 reduced-motion 时发现的):
+     ① .ant-x-welcome  —— 空态欢迎页的 rise-in 入场;
+     ② .sources-panel —— 引用溯源面板的 rise-in 入场;
+     ③ .fe-animation  —— 交接卡三点脉冲 (TransferHandoff.tsx 运行时注入
+        `--fe-animation: handoffPulse 1.2s …`; 它不是悬空 var)。
+     ⇒ 三个都补关停 + **静态终态**:
+        只写 `animation: none` 会把元素留在动画的**第一帧** ——
+        rise-in 的第一帧是 opacity: 0 ⇒ 整块直接消失 (比动起来更糟)。 */
+  .ant-x-welcome,
+  .sources-panel {
+    animation: none !important;
+    opacity: 1;
+    transform: none;
+  }
+  .fe-animation {
+    animation: none !important;
+    /* 交接三点: 静止成"常亮的三个点" (不再是跳动的波) */
+    opacity: 0.55;
+    transform: scale(1);
+  }
 }
 
 /* ============================================================
