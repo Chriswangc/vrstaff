@@ -66,7 +66,7 @@ const DISPOSAL = {
 
   // ── DocumentManager.tsx ──
   'components/DocumentManager.tsx:styles.inner.maxWidth': {
-    to: '1100px (保留 px)', delta: '0', note: '⚠️ **容器宽度, 不是间距刻度** ⇒ 保留 px 并写进样式层; 备注: 它在 560px 的文档抽屉里**永远不生效**(死约束), 见交付报告「已知风险」',
+    to: '**删除**', delta: '0 (1100px 从不生效)', note: '⭐ **评审 #14 改判**: 文档抽屉只有 560px 宽 (DRAWER_WIDTHS.document = min(560px, 100vw)), 而 DocumentManager 只在 AppDrawer 的 document 档渲染 ⇒ 这个上限**永远不生效** ⇒ 删掉 max-width, 只留 margin: 0 auto。证据写进 knowledge.css 的注释',
   },
   'components/DocumentManager.tsx:styles.title.fontWeight': {
     to: 'var(--weight-display)', delta: '0 (600 → 600)', note: '刻度内',
@@ -147,43 +147,43 @@ const DISPOSAL = {
   //   从来没被数进去 (阶段一的"36 条"是**少算**的)。已修 (见
   //   fe-ux-v6-inventory-styles.mjs 的 flat 分支)。
   'components/ThinkingProcess.tsx:containerStyle.marginBottom': {
-    to: '10px (保留 px)', delta: '0', note: '⚠️ 10px 不在 4px 刻度上 ⇒ 收编不改版式 (密集时间线不因搬家而变形); 样式层的间距栅格本仓**未**强制',
+    to: 'var(--space-2)', delta: '-2px (10px → 8px)', note: '评审驳回后**归位到刻度** (等距取更紧的一侧: 收紧不会把版面挤破, 放宽可能让窄容器换行)',
   },
   'components/ThinkingProcess.tsx:headerStyle.fontWeight': {
     to: 'var(--weight-display)', delta: '0 (600 → 600)', note: '刻度内',
   },
   'components/ThinkingProcess.tsx:headerStyle.marginBottom': {
-    to: '6px (保留 px)', delta: '0', note: '⚠️ 6px 不在 4px 刻度上 ⇒ 保留 px',
+    to: 'var(--space-1)', delta: '-2px (6px → 4px)', note: '归位到刻度',
   },
   'components/ThinkingProcess.tsx:headerStyle.gap': {
-    to: '6px (保留 px)', delta: '0', note: '⚠️ 6px 不在 4px 刻度上 ⇒ 保留 px',
+    to: 'var(--space-1)', delta: '-2px (6px → 4px)', note: '归位到刻度',
   },
   'components/ThinkingProcess.tsx:subHeaderStyle.fontWeight': {
     to: 'var(--weight-display)', delta: '0 (600 → 600)', note: '刻度内',
   },
   'components/ThinkingProcess.tsx:subHeaderStyle.marginBottom': {
-    to: '6px (保留 px)', delta: '0', note: '⚠️ 6px 不在 4px 刻度上 ⇒ 保留 px',
+    to: 'var(--space-1)', delta: '-2px (6px → 4px)', note: '归位到刻度',
   },
   'components/ThinkingProcess.tsx:stepRowStyle.gap': {
-    to: '6px (保留 px)', delta: '0', note: '⚠️ 6px 不在 4px 刻度上 ⇒ 保留 px',
+    to: 'var(--space-1)', delta: '-2px (6px → 4px)', note: '归位到刻度',
   },
   'components/ThinkingProcess.tsx:stepRowStyle.lineHeight': {
     to: 'var(--leading-body)', delta: '0 (1.5 → 1.5)', note: '刻度内',
   },
   'components/ThinkingProcess.tsx:stepBlockStyle.marginBottom': {
-    to: '6px (保留 px)', delta: '0', note: '⚠️ 6px 不在 4px 刻度上 ⇒ 保留 px',
+    to: 'var(--space-1)', delta: '-2px (6px → 4px)', note: '归位到刻度',
   },
   'components/ThinkingProcess.tsx:stepIndexStyle.fontWeight': {
     to: 'var(--weight-display)', delta: '0 (600 → 600)', note: '刻度内',
   },
   'components/ThinkingProcess.tsx:stepDescStyle.marginLeft': {
-    to: '2px (保留 px)', delta: '0', note: '⚠️ 2px 是**缩进**不是间距 (缩进量按内容层级定, 不按栅格) ⇒ 保留 px',
+    to: '0', delta: '-2px (2px → 0)', note: '归位到刻度 (缩进量归零)',
   },
   'components/ThinkingProcess.tsx:detailBoxStyle.marginTop': {
     to: 'var(--space-1)', delta: '0px (4px → 4px)', note: '刻度内',
   },
   'components/ThinkingProcess.tsx:detailBoxStyle.marginLeft': {
-    to: '22px (保留 px)', delta: '0', note: '⚠️ 22px 是**缩进**(与步骤序号对齐), 不在刻度上 ⇒ 保留 px',
+    to: 'var(--space-5)', delta: '-2px (22px → 20px)', note: '归位到刻度 (等距取更紧的一侧)',
   },
   'components/ThinkingProcess.tsx:detailRowStyle.gap': {
     to: 'var(--space-2)', delta: '0px (8px → 8px)', note: '刻度内',
@@ -204,16 +204,16 @@ const DISPOSAL = {
     to: '30px (保留 px)', delta: '0', note: '⚠️ 数值列宽是**容器尺寸** ⇒ 保留 px',
   },
   'components/ThinkingProcess.tsx:probHintStyle.marginTop': {
-    to: '2px (保留 px)', delta: '0', note: '⚠️ 2px 不在 4px 刻度上 ⇒ 保留 px',
+    to: '0', delta: '-2px (2px → 0)', note: '归位到刻度',
   },
   'components/ThinkingProcess.tsx:probHintStyle.lineHeight': {
     to: 'var(--leading-body)', delta: '-0.1 (1.4 → 1.5)', note: '正文行高刻度',
   },
   'components/ThinkingProcess.tsx:streamingBoxStyle.gap': {
-    to: '6px (保留 px)', delta: '0', note: '⚠️ 6px 不在 4px 刻度上 ⇒ 保留 px',
+    to: 'var(--space-1)', delta: '-2px (6px → 4px)', note: '归位到刻度',
   },
   'components/ThinkingProcess.tsx:streamingBoxStyle.marginBottom': {
-    to: '10px (保留 px)', delta: '0', note: '⚠️ 10px 不在 4px 刻度上 ⇒ 保留 px',
+    to: 'var(--space-2)', delta: '-2px (10px → 8px)', note: '归位到刻度',
   },
 }
 
