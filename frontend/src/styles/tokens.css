@@ -64,7 +64,12 @@
         **禁止作小字文字色** (tokenContrast 守卫钉死)。
         需要文字语义的场合用同色相加深的 --accent-cyan (4.6:1)。 */
   --brand-secondary: #379392;
-  --brand-secondary-soft: rgba(55, 147, 146, 0.12);
+  /* ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-b): 弱色底**从 --brand-secondary 派生**,
+     不再把 rgba(55,147,146,0.12) 手抄一遍 ——
+     ① 此前 --brand-secondary 自身**零引用**(只剩软底在用), 是死 token;
+     ② 手抄 rgba 意味着"改主色"要改两处, 改一处就会漂。
+     ⇒ color-mix 派生后, 主色与软底同源。 */
+  --brand-secondary-soft: color-mix(in srgb, var(--brand-secondary) 12%, transparent);
 
   /* ---------- 辅助色 2: Agent 数字员工 淡靛紫 #635B99 ----------
      白底 ≈6.0:1, 图形/文字两用均可。区分六类岗位员工的身份色。 */
@@ -126,6 +131,9 @@
   --border-subtle: #ECF0F4;
   --border-default: #E4E9ED;
   --border-strong: #C8D1DA;
+  /* ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-b): --border-focus 此前声明了却
+     **零引用** —— 焦点环的两处 `:focus-visible` 各写一遍 `var(--brand)`,
+     刻度被绕开 ⇒ 现在焦点环一律走本 token (值不变)。 */
   --border-focus: var(--brand);
 
   /* ---------- 状态色 (与品牌色保持可辨色相差, 浅底档) ---------- */
@@ -151,13 +159,16 @@
   --weight-display: 600;
   --weight-body: 450;
   --tracking-display: -0.02em;
-  --tracking-body: 0;
+  /* ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-b): 删掉 --tracking-body (0) ——
+     全仓零引用 (没有"正文字距"档, 正文一律不设字距)。 */
   /* ⭐ 2026-11-19 批次 UX-v2: 行高按 TEAM.md §3 前端美观第 2 条收敛
      (1.55 / 1.25 → 1.5 / 1.3)。正文 1.5 是中文长行的舒适值, 标题 1.3
-     让区块标题与正文拉开密度差。 */
+     让区块标题与正文拉开密度差。
+     ⚠️ 2026-11-20 批次 UX-v5: 此前 --leading-display 声明了却**零引用**,
+     样式层里散着 6 处 `line-height: 1.3` 字面量 ⇒ 刻度被绕开。
+     ⇒ 现在这 6 处一律改走本 token (值不变)。 */
   --leading-display: 1.3;
   --leading-body: 1.5;
-
   /* ---------- 字号阶梯 (TEAM.md §3 前端美观第 2 条: 12/14/16/20/24/32) ----------
      ⭐⭐ 2026-11-19 批次 UX-v2: 此前是 11/12/13/14/16/20/24/28/32 ——
         11px 与 13px 两档**退出**阶梯 (11px 中文笔画粘连, 13px 让"标题比正文
@@ -176,7 +187,8 @@
   --text-lg: 20px;
   --text-xl: 24px;
   --text-2xl: 32px;
-  --text-3xl: 32px;
+  /* ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-b): 删掉 --text-3xl ——
+     它与 --text-2xl 同值 (32px) 且零引用, 阶梯里没有"第三档 32px"。 */
   --text-stat: 32px;
   --text-table: 12px;
 
@@ -200,7 +212,8 @@
         **画布容器**与**卡片**这两层。
         ⇒ 语义 token: 页面 24 → 32px, 卡片 16 → 20px。 */
   --page-padding: 32px;
-  --card-padding: 20px;
+  /* ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-b): 删掉 --card-padding ——
+     全仓零引用 (卡片留白一律走 --space-* 刻度)。 */
 
   /* ---------- 圆角 (2026-10-29 放宽: 4/6/8/8 → 6/8/12/16) ----------
      ⭐ 跟 ChatGPT 桌面端一致: 控件 8px / 卡片 12px / 大面板 16px。
@@ -216,8 +229,8 @@
   --shadow-xs: 0 1px 2px rgba(16, 24, 40, 0.05);
   --shadow-sm: 0 1px 3px rgba(16, 24, 40, 0.06), 0 1px 2px rgba(16, 24, 40, 0.04);
   --shadow-md: 0 4px 12px -2px rgba(16, 24, 40, 0.08), 0 2px 4px -2px rgba(16, 24, 40, 0.04);
-  --shadow-lg: 0 12px 24px -4px rgba(16, 24, 40, 0.10), 0 4px 8px -4px rgba(16, 24, 40, 0.04);
-  --shadow-xl: 0 20px 40px -8px rgba(16, 24, 40, 0.14), 0 8px 12px -6px rgba(16, 24, 40, 0.05);
+  /* ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-b): 删掉 --shadow-lg / --shadow-xl ——
+     全仓零引用 (浮层用 --shadow-diffusion, 卡片用 --shadow-sm/--shadow-md)。 */
 
   /* ---------- 布局尺寸 ----------
      ⚠️ 左栏宽度(260/折叠64)的单一真相源在 views.ts 的 SIDER_WIDTH /
@@ -301,8 +314,8 @@
   --emp-it-support-deep: #24395A;
   /* hr_assistant: 陶土玫瑰, 温和 */
   --emp-hr-assistant-cloth: #A66A62;
-  --emp-hr-assistant-deep: #7E4E48;
-  --emp-hr-assistant-accent: #D9A099;
+  /* ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-b): 删掉 --emp-hr-assistant-deep /
+     --emp-hr-assistant-accent —— 全仓零引用 (该岗位只用到 cloth 一档)。 */
   /* finance: 石板衬衫 + 金铜领带(结算/账目) */
   --emp-finance-cloth: #3A4856;
   --emp-finance-deep: #2B3642;
@@ -323,9 +336,7 @@
   /* ---------- 虚拟办公室 · 场景色板 (锁浅色, 不出深色档) ----------
      ⚠️ 装饰色不表达状态, 刻意避开状态色相; 值一律字面量 (canvas 教训)。 */
   --office-floor: #EEF1F5;
-  --office-floor-line: #E0E5EC;
   --office-wall: #F8FAFC;
-  --office-wall-line: #E4E8EE;
   --office-baseboard: #CDD3DD;
   --office-window-frame: #C7CEDA;
   --office-window-sky: #E4EEF8;
@@ -349,8 +360,9 @@
   --office-number-card: #E8D9A8;
   --office-nameplate-bg: #FFFFFF;
   --office-nameplate-text: #1F2937;
-  --office-board-bg: #F3EEE4;
-  --office-board-frame: #B99C72;
+  /* ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-b): 删掉 --office-board-bg /
+     --office-board-frame —— 公告板早已改中性面 (设计 P1-3), 这两个"木牌色"
+     只剩 office.css 注释里的一句历史说明, 零引用。 */
   /* 场景里的"通用同事"兜底人物: 中性冷灰, 不借用任何岗位色 */
   --office-person-fallback-cloth: #8A93A3;
   --office-person-fallback-deep: #6E7787;
@@ -907,7 +919,7 @@ html {
 
 /* ---------- 焦点可见性 (键盘导航) ---------- */
 :focus-visible {
-  outline: 2px solid var(--brand);
+  outline: 2px solid var(--border-focus);
   outline-offset: 2px;
   border-radius: var(--radius-sm);
 }

@@ -110,7 +110,7 @@
      而且每个工位头顶已经有状态了, 这里再放一堆标签会变成噪音。
 
    ⭐⭐ 2026-11-19 批次 UX-v2 (PRD F-09「零状态不得读作告警」):
-     此前这块底色是 --office-board-bg(米色) + 木框色 --office-board-frame ——
+     此前这块底色是 **米色木牌** + **木框色** ——
      那是**场景里的木牌**的质感, 而公告板**不是场景的一部分**(它是数据
      汇总条) ⇒ 整条带子读起来像"琥珀色告警条", 里面的 "0 人在执行 /
      0 人等审批 / 0 人排队" 三个**零值**也跟着像在报警。
@@ -361,7 +361,7 @@
 }
 
 .office-desk:focus-visible {
-  outline: 2px solid var(--brand);
+  outline: 2px solid var(--border-focus);
   outline-offset: 2px;
   border-radius: var(--radius-lg);
 }
@@ -409,7 +409,7 @@
   font-size: var(--text-sm);
   font-weight: 600;
   color: var(--office-nameplate-text);
-  line-height: 1.3;
+  line-height: var(--leading-display);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -419,7 +419,7 @@
 .office-nameplate-title {
   font-size: var(--text-xs);
   color: var(--text-tertiary);
-  line-height: 1.3;
+  line-height: var(--leading-display);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -795,7 +795,7 @@ body.office-immersive .topnav-shell {
   font-size: var(--text-sm);
   font-weight: 600;
   color: var(--text-primary);
-  line-height: 1.3;
+  line-height: var(--leading-display);
 }
 
 .office-chief-caption {
