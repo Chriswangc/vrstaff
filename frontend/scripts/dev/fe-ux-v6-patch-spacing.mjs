@@ -7,18 +7,14 @@
  *   存起来** —— uxv6StyleLiteralGuard 只查行高/时长/字号, 不查间距 ⇒ 这些值
  *   搬进去之后没有任何东西会拦它们, 而且下次有人改刻度会漏改一半。"
  *
- * ── 归位规则 ────────────────────────────────────────────────────────────
- *   刻度 = tokens.css 的 --space-* 一族: 4/8/12/16/20/24/32/40/48 (加 0)
- *   ① 值**正好**落在刻度上 ⇒ 直接写成 `var(--space-N)` (视觉零变化, 且刻度可见);
- *   ② 值不在刻度上 ⇒ 取**最近**的一档, 等距时取**更紧**的一侧
- *      (收紧不会把版面挤破, 放宽可能让窄容器换行);
+ * ── 归位规则 (唯一出处: fe-ux-v6-spacing-map.mjs) ───────────────────────
+ *   ① 值**正好**落在刻度上 ⇒ 不动 (它本来就合规);
+ *   ② 值不在刻度上 ⇒ 取**最近**的一档, 等距时取**更宽**的一侧
+ *      (评审 22:55 的列举顺序: 2px→4px · 22px→24px · 10px→12px · 6px→8px);
  *   ③ **尺寸属性** (width/height/minWidth/minHeight/maxWidth) 一律不动 ——
- *      它们不是"元素之间的留白", 不参与间距刻度;
- *   ④ 真正不能动的**逐条登记** (见 EXCEPTED_VALUES), 不许无声无息地留:
- *      · 1px        —— 发丝线级 (描边对齐/像素级微调)
- *      · 负值       —— 居中用的回挪 (margin-top: -2.5px)
- *      · em / %     —— 相对单位, 不是刻度值
- *      · > 48px    —— 大位移 (让位/居中), 刻度表里没有对应档, 硬套会改版式
+ *      它们不是"元素之间的留白", 不参与间距刻度 (评审 (b));
+ *   ④ 真正不能动的**逐条登记** (1px 发丝线 / 负值 / 相对单位 / >48px 的大位移),
+ *      不许无声无息地留。
  *
  * ⚠️⚠️ 属性名必须用 CSS 的 **kebab-case**:
  *   写成 camelCase (marginBottom) 时 `margin-bottom: 6px` 匹配不上
@@ -28,35 +24,11 @@
  */
 import { readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
+import { SPACE_TOKENS, EXCEPTED_VALUES, SPACING_PROPS, toToken } from './fe-ux-v6-spacing-map.mjs'
 
 const FRONTEND = process.argv[2]
 const WRITE = process.argv.includes('--write')
 const STYLES = join(FRONTEND, 'src', 'styles')
-
-/** 刻度: --space-* 的值 (含 0)。 */
-const SPACE_TOKENS = [
-  ['--space-1', 4],
-  ['--space-2', 8],
-  ['--space-3', 12],
-  ['--space-4', 16],
-  ['--space-5', 20],
-  ['--space-6', 24],
-  ['--space-8', 32],
-  ['--space-10', 40],
-  ['--space-12', 48],
-]
-
-/** 例外: 这些值不动 (逐条理由写进交付报告 + 守卫的 EXCEPTIONS)。 */
-const EXCEPTED_VALUES = new Set(['1px', '-1px', '-2.5px', '1.2em'])
-
-/** 盒子间距属性 (kebab-case)。 */
-const SPACING_PROPS = new Set([
-  'margin', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
-  'margin-block', 'margin-block-start', 'margin-block-end', 'margin-inline', 'margin-inline-start', 'margin-inline-end',
-  'padding', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
-  'padding-block', 'padding-block-start', 'padding-block-end', 'padding-inline', 'padding-inline-start', 'padding-inline-end',
-  'gap', 'row-gap', 'column-gap',
-])
 
 function walk(dir, out = []) {
   for (const n of readdirSync(dir)) {
@@ -65,27 +37,6 @@ function walk(dir, out = []) {
     else out.push(p)
   }
   return out
-}
-
-/**
- * 一个 px 值归位成刻度 token。
- *
- * ⚠️ **已经落在刻度上的值一律不动** (8px / 12px / 20px …):
- *   评审的规矩是"间距属性只许落刻度值或 0" ⇒ 刻度值本身**合规**,
- *   把它们也改成 var() 只是无谓的 diff (全样式层 267 处)。
- * @returns [token, value] 或 null (已经在刻度上 / 无需改)
- */
-function toToken(px) {
-  let best = null
-  let bestDist = Infinity
-  // 0 也是刻度上的一档 (清掉留白) ⇒ 参与"最近"比较; 等距时取**更紧**的一侧。
-  const cands = [[null, 0], ...SPACE_TOKENS]
-  for (const [token, value] of cands) {
-    if (value === px) return null          // 已在刻度上 ⇒ 不动
-    const d = Math.abs(value - px)
-    if (d < bestDist) { bestDist = d; best = [token, value] }   // 等距时保留先遇到的 (= 更紧的一侧)
-  }
-  return best
 }
 
 const changes = []
@@ -110,16 +61,19 @@ function replaceOutsideComments(text, fn) {
   return out
 }
 
+const PROP_RE = new RegExp(
+  `(^|[;{\\s])(${Array.from(SPACING_PROPS).join('|')})(\\s*:\\s*)([^;{}]+)(;?)`,
+  'g',
+)
+
 for (const abs of walk(STYLES).filter((f) => f.endsWith('.css'))) {
   const rel = relative(STYLES, abs).replace(/\\/g, '/')
   const original = readFileSync(abs, 'utf8')
   let text = original
-  text = replaceOutsideComments(text, (chunk) => chunk.replace(
-    /(^|[;{\s])(margin|margin-top|margin-right|margin-bottom|margin-left|margin-block|margin-block-start|margin-block-end|margin-inline|margin-inline-start|margin-inline-end|padding|padding-top|padding-right|padding-bottom|padding-left|padding-block|padding-block-start|padding-block-end|padding-inline|padding-inline-start|padding-inline-end|gap|row-gap|column-gap)(\s*:\s*)([^;{}]+)(;?)/g,
-    (m, pre, prop, sep, value, post) => {
+  text = replaceOutsideComments(text, (chunk) =>
+    chunk.replace(PROP_RE, (m, pre, prop, sep, value, post) => {
       if (!SPACING_PROPS.has(prop)) return m
       if (/var\(/.test(value)) return m
-      const line = original.slice(0, original.indexOf(chunk)).split('\n').length
       let touched = false
       const next = value.replace(/(-?\d+(?:\.\d+)?)(px|em|rem|%)?\b/g, (tok, num, unit) => {
         if (!unit) return tok
@@ -150,8 +104,8 @@ for (const abs of walk(STYLES).filter((f) => f.endsWith('.css'))) {
       if (!touched) return m
       changes.push(`${rel}  ${prop}: ${value}  →  ${next}`)
       return `${pre}${prop}${sep}${next}${post}`
-    },
-  ))
+    }),
+  )
   if (WRITE) writeFileSync(abs, text, 'utf8')
 }
 

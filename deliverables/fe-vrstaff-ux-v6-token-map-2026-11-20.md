@@ -31,6 +31,7 @@
 | §5 第 3 行"字符串形态 px 间距原样搬进样式层" | **驳回** | ⇒ 改为**归位到刻度**（见 §5），全样式层归位 120 处 + 例外 10 处逐条登记 |
 | 补一条纪律：间距属性只许落刻度值或 0 | **照做** | 新增守卫 `tests/uxv6SpacingGuard.test.ts`（4 条）+ 变异探针（3 个变异全打红） |
 | #14 `maxWidth: 1100` 死约束 | **改判** | ⇒ **删除** `max-width`（只留 `margin: 0 auto`），证据见 §4 |
+| 22:55 补充：间距归位的**具体映射值**（`2px → 4` / `22px → 24` / `10px → 12 或 8` / `6px → 4 或 8`） | **照做** | ⇒ 统一按"等距取**更宽**的一侧"落地；映射规则收进 `fe-ux-v6-spacing-map.mjs` 单一出处 |
 
 ---
 
@@ -101,35 +102,35 @@
 | 34 | `components/LlmCostPanel.tsx:styles.metricValue.fontWeight` | `600` | `var(--weight-display)` | 0 (600 → 600) | 刻度内 |
 | 35 | `components/LlmCostPanel.tsx:styles.note.marginTop` | `12` | `var(--space-3)` | 0px (12px → 12px) | 刻度内 |
 | 36 | `components/LlmCostPanel.tsx:styles.note.lineHeight` | `1.6` | `var(--leading-body)` | -0.1 (1.6 → 1.5) | 正文行高刻度 |
-| 37 | `components/ThinkingProcess.tsx:containerStyle.marginBottom` | `10` | `var(--space-2)` | -2px (10px → 8px) | 评审驳回后**归位到刻度** (等距取更紧的一侧: 收紧不会把版面挤破, 放宽可能让窄容器换行) |
+| 37 | `components/ThinkingProcess.tsx:containerStyle.marginBottom` | `10` | `var(--space-3)` | +2px (10px → 12px) | 评审 22:55 的映射: 10px → --space-3(12px) 或 --space-2(8px) 取视觉最近 ⇒ 本批统一"等距取更宽" |
 | 38 | `components/ThinkingProcess.tsx:headerStyle.fontWeight` | `600` | `var(--weight-display)` | 0 (600 → 600) | 刻度内 |
-| 39 | `components/ThinkingProcess.tsx:headerStyle.marginBottom` | `6` | `var(--space-1)` | -2px (6px → 4px) | 归位到刻度 |
-| 40 | `components/ThinkingProcess.tsx:headerStyle.gap` | `6` | `var(--space-1)` | -2px (6px → 4px) | 归位到刻度 |
+| 39 | `components/ThinkingProcess.tsx:headerStyle.marginBottom` | `6` | `var(--space-2)` | +2px (6px → 8px) | 评审 22:55 的映射: 6px → 4 或 8 ⇒ 取 8 (等距取更宽) |
+| 40 | `components/ThinkingProcess.tsx:headerStyle.gap` | `6` | `var(--space-2)` | +2px (6px → 8px) | 同上 |
 | 41 | `components/ThinkingProcess.tsx:subHeaderStyle.fontWeight` | `600` | `var(--weight-display)` | 0 (600 → 600) | 刻度内 |
-| 42 | `components/ThinkingProcess.tsx:subHeaderStyle.marginBottom` | `6` | `var(--space-1)` | -2px (6px → 4px) | 归位到刻度 |
-| 43 | `components/ThinkingProcess.tsx:stepRowStyle.gap` | `6` | `var(--space-1)` | -2px (6px → 4px) | 归位到刻度 |
+| 42 | `components/ThinkingProcess.tsx:subHeaderStyle.marginBottom` | `6` | `var(--space-2)` | +2px (6px → 8px) | 同上 |
+| 43 | `components/ThinkingProcess.tsx:stepRowStyle.gap` | `6` | `var(--space-2)` | +2px (6px → 8px) | 同上 |
 | 44 | `components/ThinkingProcess.tsx:stepRowStyle.lineHeight` | `1.5` | `var(--leading-body)` | 0 (1.5 → 1.5) | 刻度内 |
-| 45 | `components/ThinkingProcess.tsx:stepBlockStyle.marginBottom` | `6` | `var(--space-1)` | -2px (6px → 4px) | 归位到刻度 |
+| 45 | `components/ThinkingProcess.tsx:stepBlockStyle.marginBottom` | `6` | `var(--space-2)` | +2px (6px → 8px) | 同上 |
 | 46 | `components/ThinkingProcess.tsx:stepIndexStyle.fontWeight` | `600` | `var(--weight-display)` | 0 (600 → 600) | 刻度内 |
-| 47 | `components/ThinkingProcess.tsx:stepDescStyle.marginLeft` | `2` | `0` | -2px (2px → 0) | 归位到刻度 (缩进量归零) |
+| 47 | `components/ThinkingProcess.tsx:stepDescStyle.marginLeft` | `2` | `var(--space-1)` | +2px (2px → 4px) | 评审 22:55 的映射: 2px → 4 (归 0 会切字) |
 | 48 | `components/ThinkingProcess.tsx:detailBoxStyle.marginTop` | `4` | `var(--space-1)` | 0px (4px → 4px) | 刻度内 |
-| 49 | `components/ThinkingProcess.tsx:detailBoxStyle.marginLeft` | `22` | `var(--space-5)` | -2px (22px → 20px) | 归位到刻度 (等距取更紧的一侧) |
+| 49 | `components/ThinkingProcess.tsx:detailBoxStyle.marginLeft` | `22` | `var(--space-6)` | +2px (22px → 24px) | 评审 22:55 的映射: 22px → --space-6(24px) |
 | 50 | `components/ThinkingProcess.tsx:detailRowStyle.gap` | `8` | `var(--space-2)` | 0px (8px → 8px) | 刻度内 |
 | 51 | `components/ThinkingProcess.tsx:detailKeyStyle.minWidth` | `72` | `72px (保留 px)` | 0 | ⚠️ 键名列宽是**容器尺寸** ⇒ 保留 px |
 | 52 | `components/ThinkingProcess.tsx:probRowStyle.gap` | `8` | `var(--space-2)` | 0px (8px → 8px) | 刻度内 |
 | 53 | `components/ThinkingProcess.tsx:probTrackStyle.height` | `5` | `5px (保留 px)` | 0 | ⚠️ 概率条是 5px 细条, 改刻度会变成另一根条 ⇒ 保留 px |
 | 54 | `components/ThinkingProcess.tsx:probTrackStyle.borderRadius` | `3` | `var(--radius-xs)` | -1px (3px → 2px) | ⭐ **守卫强制**: 样式层的 border-radius 不许字面量 (tests/antdComponentTokens.test.ts F7-c) ⇒ 取 --radius-xs (2px) |
 | 55 | `components/ThinkingProcess.tsx:probValueStyle.minWidth` | `30` | `30px (保留 px)` | 0 | ⚠️ 数值列宽是**容器尺寸** ⇒ 保留 px |
-| 56 | `components/ThinkingProcess.tsx:probHintStyle.marginTop` | `2` | `0` | -2px (2px → 0) | 归位到刻度 |
+| 56 | `components/ThinkingProcess.tsx:probHintStyle.marginTop` | `2` | `var(--space-1)` | +2px (2px → 4px) | 评审 22:55 的映射: 2px → 4 |
 | 57 | `components/ThinkingProcess.tsx:probHintStyle.lineHeight` | `1.4` | `var(--leading-body)` | -0.1 (1.4 → 1.5) | 正文行高刻度 |
-| 58 | `components/ThinkingProcess.tsx:streamingBoxStyle.gap` | `6` | `var(--space-1)` | -2px (6px → 4px) | 归位到刻度 |
-| 59 | `components/ThinkingProcess.tsx:streamingBoxStyle.marginBottom` | `10` | `var(--space-2)` | -2px (10px → 8px) | 归位到刻度 |
+| 58 | `components/ThinkingProcess.tsx:streamingBoxStyle.gap` | `6` | `var(--space-2)` | +2px (6px → 8px) | 评审 22:55 的映射: 6px → 4 或 8 ⇒ 取 8 |
+| 59 | `components/ThinkingProcess.tsx:streamingBoxStyle.marginBottom` | `10` | `var(--space-3)` | +2px (10px → 12px) | 评审 22:55 的映射: 10px → 12 或 8 ⇒ 取 12 |
 
 合计 59 条; 未登记 0 条。
 
 按去向统计:
-  var: 47
-  0: 6
+  var: 49
+  0: 4
   **删除**: 1
   360px: 1
   120px: 1
@@ -184,9 +185,11 @@
 
 | 类 | 规则 | 落地 |
 |---|---|---|
-| (a) **间距属性**（margin / padding / gap 三族）的非刻度值 | **归位到刻度**（0 / 4 / 8 / 12 / 16 / 20 / 24 / 32 / 40 / 48），视觉差写进交付报告 | 全样式层 **120 处**归位（等距时取**更紧**的一侧：收紧不会把版面挤破，放宽可能让窄容器换行） |
+| (a) **间距属性**（margin / padding / gap 三族）的非刻度值 | **归位到刻度**（0 / 4 / 8 / 12 / 16 / 20 / 24 / 32 / 40 / 48），视觉差写进交付报告 | 全样式层 **120 处**归位。**等距时取更宽的一侧**（评审 22:55 给的映射：`2px → 4` · `22px → --space-6(24px)` · `10px → --space-3(12px) 或 --space-2(8px)` · `6px → 4 或 8`）⇒ 落地 `2px→4` / `22px→24` / `10px→12` / `6px→8` |
 | (b) **尺寸属性**（width / height / minWidth / minHeight / maxWidth） | 保留 px，与本表那 5 条尺寸同判 | 保留，并在本表里逐条写清"这是尺寸不是间距" |
 | (c) 真正不能动的紧凑微调 | 允许保留，但**必须逐条登记**在交付报告的例外清单里，写明"为什么这个值不能动" | **10 处**登记在 `tests/uxv6SpacingGuard.test.ts` 的 `EXCEPTIONS` 里（1px 发丝线 ×4、负值居中微调 ×2、相对单位 ×1、大位移 ×2） |
+
+⚠️ 映射规则的**唯一出处**是 `frontend/scripts/dev/fe-ux-v6-spacing-map.mjs`：归位脚本与报告表生成脚本都从它 import ⇒ 不会再出现"表上写着 A、落地是 B"（2026-11-21 实测踩到过：两个脚本各写了一份"最近刻度"算法）。
 
 **新增守卫**：`tests/uxv6SpacingGuard.test.ts`（4 条）—— 间距字面量 = 0（未登记的）、例外必须写理由、例外不许悬空、扫描器自检；变异探针 `scripts/dev/fe-ux-v6-probe-spacing.mjs`（塞 `margin: 22px` / 把已归位的改回去 / 删掉一条例外登记 ⇒ 全部打红）。
 

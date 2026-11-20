@@ -45,7 +45,7 @@ const MUTATIONS = [
     expect: /没有登记|22px/,
   },
   {
-    name: '把已归位的 gap: 4px 改回 6px',
+    name: '把已归位的 gap 又写回刻度外的 6px',
     file: CSS,
     from: '.tp-process-header\n{\n  font-size: var(--text-xs);',
     to: '.tp-process-header\n{\n  gap: 6px;\n  font-size: var(--text-xs);',

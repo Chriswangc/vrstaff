@@ -170,7 +170,7 @@
   margin: 0 0 0 auto;
   font-size: var(--text-xs);
   line-height: var(--leading-body);
-  padding: 0 var(--space-1);
+  padding: 0 var(--space-2);
   flex-shrink: 0;
 }
 
@@ -223,12 +223,12 @@
 
 .anticon.fe-icon-gap
 {
-  margin-right: var(--space-1);
+  margin-right: var(--space-2);
 }
 
 .ant-list-item.fe-list-row
 {
-  padding: var(--space-2) 0;
+  padding: var(--space-3) 0;
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -387,7 +387,7 @@
 
 .ant-tag.fe-tag-meta-sm
 {
-  margin-left: var(--space-1);
+  margin-left: var(--space-2);
 }
 
 .ant-tag.fe-tag-meta
@@ -408,7 +408,7 @@
   color: var(--text-secondary);
   display: block;
   text-align: center;
-  margin-bottom: var(--space-6);
+  margin-bottom: var(--space-8);
   font-size: var(--text-xs);
 }
 
@@ -464,7 +464,7 @@
 
 .ant-slider.fe-slider-tight
 {
-  margin: 0 0;
+  margin: 0 var(--space-1);
 }
 
 .ant-divider.fe-divider-tight
@@ -499,7 +499,7 @@
 
 .ant-tag.fe-tag-mini
 {
-  margin-left: var(--space-1);
+  margin-left: var(--space-2);
   font-size: var(--text-xs);
 }
 
@@ -618,7 +618,7 @@
 /* 气泡列表 (对话消息流)。 */
 .ant-x-bubble-list.fe-bubble-list
 {
-  gap: var(--space-6);
+  gap: var(--space-8);
   overflow-y: visible;
 }
 
@@ -650,8 +650,8 @@
 {
   display: flex;
   align-items: center;
-  gap: var(--space-1);
-  padding: 0 0;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
   background: transparent;
   border: none;
   font-size: var(--text-xs);

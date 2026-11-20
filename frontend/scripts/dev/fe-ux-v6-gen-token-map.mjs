@@ -147,43 +147,43 @@ const DISPOSAL = {
   //   从来没被数进去 (阶段一的"36 条"是**少算**的)。已修 (见
   //   fe-ux-v6-inventory-styles.mjs 的 flat 分支)。
   'components/ThinkingProcess.tsx:containerStyle.marginBottom': {
-    to: 'var(--space-2)', delta: '-2px (10px → 8px)', note: '评审驳回后**归位到刻度** (等距取更紧的一侧: 收紧不会把版面挤破, 放宽可能让窄容器换行)',
+    to: 'var(--space-3)', delta: '+2px (10px → 12px)', note: '评审 22:55 的映射: 10px → --space-3(12px) 或 --space-2(8px) 取视觉最近 ⇒ 本批统一"等距取更宽"',
   },
   'components/ThinkingProcess.tsx:headerStyle.fontWeight': {
     to: 'var(--weight-display)', delta: '0 (600 → 600)', note: '刻度内',
   },
   'components/ThinkingProcess.tsx:headerStyle.marginBottom': {
-    to: 'var(--space-1)', delta: '-2px (6px → 4px)', note: '归位到刻度',
+    to: 'var(--space-2)', delta: '+2px (6px → 8px)', note: '评审 22:55 的映射: 6px → 4 或 8 ⇒ 取 8 (等距取更宽)',
   },
   'components/ThinkingProcess.tsx:headerStyle.gap': {
-    to: 'var(--space-1)', delta: '-2px (6px → 4px)', note: '归位到刻度',
+    to: 'var(--space-2)', delta: '+2px (6px → 8px)', note: '同上',
   },
   'components/ThinkingProcess.tsx:subHeaderStyle.fontWeight': {
     to: 'var(--weight-display)', delta: '0 (600 → 600)', note: '刻度内',
   },
   'components/ThinkingProcess.tsx:subHeaderStyle.marginBottom': {
-    to: 'var(--space-1)', delta: '-2px (6px → 4px)', note: '归位到刻度',
+    to: 'var(--space-2)', delta: '+2px (6px → 8px)', note: '同上',
   },
   'components/ThinkingProcess.tsx:stepRowStyle.gap': {
-    to: 'var(--space-1)', delta: '-2px (6px → 4px)', note: '归位到刻度',
+    to: 'var(--space-2)', delta: '+2px (6px → 8px)', note: '同上',
   },
   'components/ThinkingProcess.tsx:stepRowStyle.lineHeight': {
     to: 'var(--leading-body)', delta: '0 (1.5 → 1.5)', note: '刻度内',
   },
   'components/ThinkingProcess.tsx:stepBlockStyle.marginBottom': {
-    to: 'var(--space-1)', delta: '-2px (6px → 4px)', note: '归位到刻度',
+    to: 'var(--space-2)', delta: '+2px (6px → 8px)', note: '同上',
   },
   'components/ThinkingProcess.tsx:stepIndexStyle.fontWeight': {
     to: 'var(--weight-display)', delta: '0 (600 → 600)', note: '刻度内',
   },
   'components/ThinkingProcess.tsx:stepDescStyle.marginLeft': {
-    to: '0', delta: '-2px (2px → 0)', note: '归位到刻度 (缩进量归零)',
+    to: 'var(--space-1)', delta: '+2px (2px → 4px)', note: '评审 22:55 的映射: 2px → 4 (归 0 会切字)',
   },
   'components/ThinkingProcess.tsx:detailBoxStyle.marginTop': {
     to: 'var(--space-1)', delta: '0px (4px → 4px)', note: '刻度内',
   },
   'components/ThinkingProcess.tsx:detailBoxStyle.marginLeft': {
-    to: 'var(--space-5)', delta: '-2px (22px → 20px)', note: '归位到刻度 (等距取更紧的一侧)',
+    to: 'var(--space-6)', delta: '+2px (22px → 24px)', note: '评审 22:55 的映射: 22px → --space-6(24px)',
   },
   'components/ThinkingProcess.tsx:detailRowStyle.gap': {
     to: 'var(--space-2)', delta: '0px (8px → 8px)', note: '刻度内',
@@ -204,16 +204,16 @@ const DISPOSAL = {
     to: '30px (保留 px)', delta: '0', note: '⚠️ 数值列宽是**容器尺寸** ⇒ 保留 px',
   },
   'components/ThinkingProcess.tsx:probHintStyle.marginTop': {
-    to: '0', delta: '-2px (2px → 0)', note: '归位到刻度',
+    to: 'var(--space-1)', delta: '+2px (2px → 4px)', note: '评审 22:55 的映射: 2px → 4',
   },
   'components/ThinkingProcess.tsx:probHintStyle.lineHeight': {
     to: 'var(--leading-body)', delta: '-0.1 (1.4 → 1.5)', note: '正文行高刻度',
   },
   'components/ThinkingProcess.tsx:streamingBoxStyle.gap': {
-    to: 'var(--space-1)', delta: '-2px (6px → 4px)', note: '归位到刻度',
+    to: 'var(--space-2)', delta: '+2px (6px → 8px)', note: '评审 22:55 的映射: 6px → 4 或 8 ⇒ 取 8',
   },
   'components/ThinkingProcess.tsx:streamingBoxStyle.marginBottom': {
-    to: 'var(--space-2)', delta: '-2px (10px → 8px)', note: '归位到刻度',
+    to: 'var(--space-3)', delta: '+2px (10px → 12px)', note: '评审 22:55 的映射: 10px → 12 或 8 ⇒ 取 12',
   },
 }
 

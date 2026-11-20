@@ -73,13 +73,13 @@ const EXCEPTIONS: Record<string, string> = {
     '交接流动条的小圆点: -2.5px 是把它**从行盒里提上来**半像素的居中微调 (圆点是 inline, 行盒比它高) ⇒ 改成 0 会让三个点整体下沉半像素',
   'views/app.css:.app-block--d-flex-jc-center-pt-120:padding-top:120px':
     '首屏懒加载占位的**让位高度**: 120px 是"把加载指示器推到视觉中线附近"的位移, 不是元素之间的间距 ⇒ 刻度表里没有对应档, 硬套到 48px 会让占位跑到顶���',
-  'views/chat.css:.rail-box-fs--fs-xs-p-1px-6px-br-radius-xs-c-secondary-ws-nowrap:padding:1px var(--space-1)':
+  'views/chat.css:.rail-box-fs--fs-xs-p-1px-6px-br-radius-xs-c-secondary-ws-nowrap:padding:1px var(--space-2)':
     '链路带上的小标签: 1px 垂直内边距让它**刚好**是 1px 描边的高度 (12px 字号 + 1px×2 = 14px) ⇒ 改成 0 会变成 12px, 与相邻 1px 描边错开',
   'views/chat.css:.tp-detail-row:padding:1px 0':
     '思考详情的键值行: 1px 垂直内边距是**行与行之间**的最小呼吸 (每行都有值, 0 会连成一片) ⇒ 保留',
   'views/chat.css:.tp-prob-row:padding:1px 0':
     '概率分布的行: 同上 (一行一个概率条, 0 会让相邻两行的条贴在一起) ⇒ 保留',
-  'views/employees.css:.employees-roster-chip:padding:1px var(--space-1)':
+  'views/employees.css:.employees-roster-chip:padding:1px var(--space-2)':
     '花名册的能力标签: 1px 垂直内边距让它与 1px 描边对齐 (12px 字号 + 1px×2 = 14px) ⇒ 改成 0 会与描边错开',
   'views/knowledge.css:.gdrawer-block--d-flex-jc-center-pt-80:padding-top:80px':
     '知识图谱抽屉的**让位高度**: 80px 是"把内容推到抽屉上部、下面留空"的位移, 不是间距 ⇒ 刻度表里没有对应档, 硬套到 48px 会让内容上移一大截',

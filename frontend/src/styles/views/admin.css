@@ -31,7 +31,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-1) 12px;
+  padding: var(--space-2) 12px;
   border-bottom: 1px solid var(--code-border);
   font-size: var(--text-xs);
   color: var(--code-color);
@@ -59,7 +59,7 @@
 .admin-code-body
 {
   margin: 0;
-  padding: var(--space-2) 12px;
+  padding: var(--space-3) 12px;
   overflow: auto;
   font-family: var(--font-mono);
   font-size: var(--text-xs);
@@ -74,7 +74,7 @@
 .code-row--d-flex-g-10
 {
   display: flex;
-  gap: var(--space-2);
+  gap: var(--space-3);
 }
 
 /* CodePane.tsx */
@@ -99,7 +99,7 @@
   display: inline-flex;
   align-items: center;
   height: 18px;
-  padding: 0 var(--space-1);
+  padding: 0 var(--space-2);
   font-size: var(--text-xs);
   line-height: var(--leading-body);
   color: var(--text-tertiary);
@@ -142,7 +142,7 @@
 /* ErrorBoundary.tsx */
 .admin-error-notice
 {
-  padding: var(--space-1) 12px;
+  padding: var(--space-2) 12px;
   border: 1px solid var(--border-default);
   background: var(--bg-canvas);
   color: var(--text-primary);
@@ -208,7 +208,7 @@
 .ext-box-fw--fw-600-mb-6
 {
   font-weight: 600;
-  margin-bottom: var(--space-1);
+  margin-bottom: var(--space-2);
 }
 
 /* ExtensionManager.tsx */
@@ -353,7 +353,7 @@
 /* TeamManager.tsx */
 .team-box-mb--mb-6-c-secondary-fs-base
 {
-  margin-bottom: var(--space-1);
+  margin-bottom: var(--space-2);
   color: var(--text-secondary);
   font-size: var(--text-base);
 }
@@ -371,7 +371,7 @@
 .role-box-mb-2--mb-6-c-secondary-fs-base,
 .usrm-box-mb--mb-6-c-secondary-fs-base
 {
-  margin-bottom: var(--space-1);
+  margin-bottom: var(--space-2);
   color: var(--text-secondary);
   font-size: var(--text-base);
 }
