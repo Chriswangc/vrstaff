@@ -306,7 +306,11 @@ for (const abs of allSrc.filter((f) => f.endsWith('.tsx'))) {
           owner: null, key: e.key,
           kind: classifyValue(e.valueToks),
           value: e.valueText.length > 70 ? e.valueText.slice(0, 70) + '…' : e.valueText,
-          needsToken: needsToken(e.valueText),
+          // ⭐ 2026-11-20 批次 UX-v6 P2: 这里原来写的是 needsToken(e.valueText) ——
+          //   把**值**当成了属性名传进去 ⇒ 属性正则一条都匹配不上 ⇒
+          //   flat 形态 (ThinkingProcess 的 17 个对象) 的字面量**从来没被数进去**。
+          //   ⇒ 阶段一的「36 条」是**少算**的 (漏了 flat 形态)。
+          needsToken: needsToken(e.key, e.valueText),
         })
       }
     }

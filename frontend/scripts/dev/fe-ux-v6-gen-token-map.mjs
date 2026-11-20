@@ -140,6 +140,81 @@ const DISPOSAL = {
   'components/LlmCostPanel.tsx:styles.note.lineHeight': {
     to: 'var(--leading-body)', delta: '-0.1 (1.6 → 1.5)', note: '正文行高刻度',
   },
+
+  // ── ThinkingProcess.tsx (flat 形态的 23 条) ──
+  // ⭐ 这 23 条**阶段一漏数了**: 清单脚本在 flat 分支把 needsToken 的
+  //   "属性名"参数传成了"值" ⇒ 属性正则一条都匹配不上 ⇒ flat 形态的字面量
+  //   从来没被数进去 (阶段一的"36 条"是**少算**的)。已修 (见
+  //   fe-ux-v6-inventory-styles.mjs 的 flat 分支)。
+  'components/ThinkingProcess.tsx:containerStyle.marginBottom': {
+    to: '10px (保留 px)', delta: '0', note: '⚠️ 10px 不在 4px 刻度上 ⇒ 收编不改版式 (密集时间线不因搬家而变形); 样式层的间距栅格本仓**未**强制',
+  },
+  'components/ThinkingProcess.tsx:headerStyle.fontWeight': {
+    to: 'var(--weight-display)', delta: '0 (600 → 600)', note: '刻度内',
+  },
+  'components/ThinkingProcess.tsx:headerStyle.marginBottom': {
+    to: '6px (保留 px)', delta: '0', note: '⚠️ 6px 不在 4px 刻度上 ⇒ 保留 px',
+  },
+  'components/ThinkingProcess.tsx:headerStyle.gap': {
+    to: '6px (保留 px)', delta: '0', note: '⚠️ 6px 不在 4px 刻度上 ⇒ 保留 px',
+  },
+  'components/ThinkingProcess.tsx:subHeaderStyle.fontWeight': {
+    to: 'var(--weight-display)', delta: '0 (600 → 600)', note: '刻度内',
+  },
+  'components/ThinkingProcess.tsx:subHeaderStyle.marginBottom': {
+    to: '6px (保留 px)', delta: '0', note: '⚠️ 6px 不在 4px 刻度上 ⇒ 保留 px',
+  },
+  'components/ThinkingProcess.tsx:stepRowStyle.gap': {
+    to: '6px (保留 px)', delta: '0', note: '⚠️ 6px 不在 4px 刻度上 ⇒ 保留 px',
+  },
+  'components/ThinkingProcess.tsx:stepRowStyle.lineHeight': {
+    to: 'var(--leading-body)', delta: '0 (1.5 → 1.5)', note: '刻度内',
+  },
+  'components/ThinkingProcess.tsx:stepBlockStyle.marginBottom': {
+    to: '6px (保留 px)', delta: '0', note: '⚠️ 6px 不在 4px 刻度上 ⇒ 保留 px',
+  },
+  'components/ThinkingProcess.tsx:stepIndexStyle.fontWeight': {
+    to: 'var(--weight-display)', delta: '0 (600 → 600)', note: '刻度内',
+  },
+  'components/ThinkingProcess.tsx:stepDescStyle.marginLeft': {
+    to: '2px (保留 px)', delta: '0', note: '⚠️ 2px 是**缩进**不是间距 (缩进量按内容层级定, 不按栅格) ⇒ 保留 px',
+  },
+  'components/ThinkingProcess.tsx:detailBoxStyle.marginTop': {
+    to: 'var(--space-1)', delta: '0px (4px → 4px)', note: '刻度内',
+  },
+  'components/ThinkingProcess.tsx:detailBoxStyle.marginLeft': {
+    to: '22px (保留 px)', delta: '0', note: '⚠️ 22px 是**缩进**(与步骤序号对齐), 不在刻度上 ⇒ 保留 px',
+  },
+  'components/ThinkingProcess.tsx:detailRowStyle.gap': {
+    to: 'var(--space-2)', delta: '0px (8px → 8px)', note: '刻度内',
+  },
+  'components/ThinkingProcess.tsx:detailKeyStyle.minWidth': {
+    to: '72px (保留 px)', delta: '0', note: '⚠️ 键名列宽是**容器尺寸** ⇒ 保留 px',
+  },
+  'components/ThinkingProcess.tsx:probRowStyle.gap': {
+    to: 'var(--space-2)', delta: '0px (8px → 8px)', note: '刻度内',
+  },
+  'components/ThinkingProcess.tsx:probTrackStyle.height': {
+    to: '5px (保留 px)', delta: '0', note: '⚠️ 概率条是 5px 细条, 改刻度会变成另一根条 ⇒ 保留 px',
+  },
+  'components/ThinkingProcess.tsx:probTrackStyle.borderRadius': {
+    to: 'var(--radius-xs)', delta: '-1px (3px → 2px)', note: '⭐ **守卫强制**: 样式层的 border-radius 不许字面量 (tests/antdComponentTokens.test.ts F7-c) ⇒ 取 --radius-xs (2px)',
+  },
+  'components/ThinkingProcess.tsx:probValueStyle.minWidth': {
+    to: '30px (保留 px)', delta: '0', note: '⚠️ 数值列宽是**容器尺寸** ⇒ 保留 px',
+  },
+  'components/ThinkingProcess.tsx:probHintStyle.marginTop': {
+    to: '2px (保留 px)', delta: '0', note: '⚠️ 2px 不在 4px 刻度上 ⇒ 保留 px',
+  },
+  'components/ThinkingProcess.tsx:probHintStyle.lineHeight': {
+    to: 'var(--leading-body)', delta: '-0.1 (1.4 → 1.5)', note: '正文行高刻度',
+  },
+  'components/ThinkingProcess.tsx:streamingBoxStyle.gap': {
+    to: '6px (保留 px)', delta: '0', note: '⚠️ 6px 不在 4px 刻度上 ⇒ 保留 px',
+  },
+  'components/ThinkingProcess.tsx:streamingBoxStyle.marginBottom': {
+    to: '10px (保留 px)', delta: '0', note: '⚠️ 10px 不在 4px 刻度上 ⇒ 保留 px',
+  },
 }
 
 const rows = []
@@ -147,7 +222,9 @@ let missing = 0
 for (const obj of inv.styleObjects) {
   for (const leaf of obj.leaves) {
     if (!leaf.needsToken || !leaf.needsToken.length) continue
-    const key = `${obj.file.replace('src/', '')}:${obj.name}.${leaf.owner ?? ''}.${leaf.key}`
+    const key = obj.shape === 'flat'
+      ? `${obj.file.replace('src/', '')}:${obj.name}.${leaf.key}`
+      : `${obj.file.replace('src/', '')}:${obj.name}.${leaf.owner ?? ''}.${leaf.key}`
     const d = DISPOSAL[key]
     if (!d) {
       missing += 1
