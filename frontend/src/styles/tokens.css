@@ -515,14 +515,14 @@ html {
 .markdown-body code {
   font-family: var(--font-mono);
   font-size: 0.875em;
-  padding: 2px 6px;
+  padding: 0 4px;
   background: var(--bg-hover);
   border-radius: var(--radius-sm);
   color: var(--text-primary);
 }
 .markdown-body pre {
   margin: 12px 0;
-  padding: 14px 16px;
+  padding: 12px 16px;
   background: var(--code-bg);
   border: 1px solid var(--code-border);
   border-radius: var(--radius-md);
@@ -576,8 +576,8 @@ html {
 }
 .markdown-body li { margin: 4px 0; }
 .markdown-body blockquote {
-  margin: 10px 0;
-  padding: 4px 14px;
+  margin: 8px 0;
+  padding: 4px 12px;
   border-left: 2px solid var(--brand);
   color: var(--text-secondary);
   /* ⚠️ 浅色下"凹陷面"用 bg-hover (纪律 2); 深色下 bg-hover 同样是凹陷档 */
@@ -592,7 +592,7 @@ html {
   font-size: var(--text-table);
 }
 .markdown-body th, .markdown-body td {
-  padding: 6px 10px;
+  padding: 4px 8px;
   border: 1px solid var(--border-default);
   text-align: left;
 }
@@ -603,7 +603,7 @@ html {
 .markdown-body hr {
   border: none;
   border-top: 1px solid var(--border-default);
-  margin: 14px 0;
+  margin: 12px 0;
 }
 
 /* ============================================================
@@ -766,7 +766,7 @@ html {
   background: transparent;
   border: 1px solid transparent;
   border-radius: var(--radius-lg);
-  padding: 3px 10px 3px 3px;
+  padding: 4px 8px 4px 4px;
   cursor: pointer;
   color: var(--text-secondary);
   font: inherit;
@@ -808,7 +808,7 @@ html {
 .dispatch-card {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   height: 26px;
   padding: 0 8px;
   border: 1px solid var(--border-default);
@@ -889,7 +889,7 @@ html {
 .ant-x-conversations .conv-group-title {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   padding: 8px 4px 4px;
   font-size: var(--text-xs);
   font-weight: 600;
@@ -919,7 +919,7 @@ html {
 .rail-divider {
   height: 1px;
   background: var(--border-subtle);
-  margin: 10px 0;
+  margin: 8px 0;
   border: none;
 }
 

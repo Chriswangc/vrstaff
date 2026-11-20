@@ -17,6 +17,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { cssRuleBody } from './helpers/cssRule'
 
 const SRC = join(__dirname, '..', 'src')
 const STYLES = join(SRC, 'styles')
@@ -56,6 +57,24 @@ function allRuleBodies(css: string, selector: string): string {
   return out.join('\n')
 }
 
+/**
+ * 取一条规则体的**左内边距** (padding 简写的左值)。
+ *
+ * ⭐ CSS padding 简写的四值语义: 1 值 = 四边 / 2 值 = 上下·左右 /
+ *   3 值 = 上·左右·下 / 4 值 = 上·右·下·左。
+ * @returns 左内边距的原始文本 (如 '24px' / 'var(--space-6)'); 没有则 null
+ */
+function leftPaddingOf(body: string): string | null {
+  const explicit = /padding-left\s*:\s*([^;]+);/.exec(body)
+  if (explicit) return explicit[1].trim()
+  const m = /padding\s*:\s*([^;]+);/.exec(body)
+  if (!m) return null
+  const parts = m[1].trim().split(/\s+/)
+  if (parts.length === 1) return parts[0]
+  if (parts.length === 2 || parts.length === 3) return parts[1]
+  return parts[3]
+}
+
 describe('PRD F-05 · 对话空态三块的左缘对齐', () => {
   /** 三块的类名: 欢迎卡 / 推荐词组 / 输入区 */
   const BLOCKS = [
@@ -78,14 +97,20 @@ describe('PRD F-05 · 对话空态三块的左缘对齐', () => {
   it('⭐⭐⭐ 三块的左内边距都是 24px (左缘 = 限宽框左缘 + 24px)', () => {
     for (const cls of BLOCKS) {
       const body = allRuleBodies(CHAT_CSS, cls)
-      // 左侧内边距要么写死 24px, 要么走 var(--space-6) (= 24px)
-      const left24 = /padding:\s*var\(--space-6\)\s+24px/.test(body)
-      const left24b = /padding:\s*0 24px/.test(body)
-      const left24c = /padding:\s*12px 24px 20px/.test(body)
-      const left24d = /padding:\s*24px/.test(body)
+      // ⭐⭐ 2026-11-21 (批次 UX-v6 间距归位): 这条断言原来枚举的是
+      //   **整条 padding 简写的字面量** (`padding: 12px 24px 20px` …) ——
+      //   那是"把当时的值抄下来", 不是"左内边距是 24px"这条性质:
+      //   纵向那档一归位 (20px → 16px), 整条简写就变了 ⇒ 断言红了,
+      //   而被它守的性质 (三块左缘同轴) **一个字都没坏**。
+      //   ⇒ 改成**按语义取左内边距**: 解析 padding 简写的左值 (1/2/3/4 值都算),
+      //     再判它是不是 24px (写死或走 var(--space-6) 都算)。
+      //   ⚠️ 只取**顶层**规则 (cssRuleBody 不含 @media 块): 窄屏档故意把左内边距
+      //     收到 16px / 12px —— 那是窄屏布局的有意收紧, 不是"左缘错位"。
+      const left = leftPaddingOf(cssRuleBody(CHAT_CSS, cls))
       expect(
-        left24 || left24b || left24c || left24d,
-        `${cls} 的左内边距不是 24px ⇒ 三块的左缘不在同一条轴上\n规则体:\n${body}`,
+        left === '24px' || left === 'var(--space-6)',
+        `${cls} 的左内边距不是 24px (实际 ${left ?? '没有 padding 声明'}) `
+          + `⇒ 三块的左缘不在同一条轴上\n规则体:\n${body}`,
       ).toBe(true)
     }
   })

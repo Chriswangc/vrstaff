@@ -31,7 +31,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 6px 12px;
+  padding: 4px 12px;
   border-bottom: 1px solid var(--code-border);
   font-size: var(--text-xs);
   color: var(--code-color);
@@ -59,7 +59,7 @@
 .admin-code-body
 {
   margin: 0;
-  padding: 10px 12px;
+  padding: 8px 12px;
   overflow: auto;
   font-family: var(--font-mono);
   font-size: var(--text-xs);
@@ -74,7 +74,7 @@
 .code-row--d-flex-g-10
 {
   display: flex;
-  gap: 10px;
+  gap: 8px;
 }
 
 /* CodePane.tsx */
@@ -99,7 +99,7 @@
   display: inline-flex;
   align-items: center;
   height: 18px;
-  padding: 0 6px;
+  padding: 0 4px;
   font-size: var(--text-xs);
   line-height: var(--leading-body);
   color: var(--text-tertiary);
@@ -142,7 +142,7 @@
 /* ErrorBoundary.tsx */
 .admin-error-notice
 {
-  padding: 6px 12px;
+  padding: 4px 12px;
   border: 1px solid var(--border-default);
   background: var(--bg-canvas);
   color: var(--text-primary);
@@ -267,7 +267,7 @@
 {
   width: 380px;
   max-width: calc(100vw - var(--space-8));
-  padding: 40px 32px;
+  padding: 32px 32px;
   background: var(--bg-canvas);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-lg);

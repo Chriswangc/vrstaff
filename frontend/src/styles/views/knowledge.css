@@ -132,7 +132,7 @@
   align-items: center;
   gap: var(--space-4);
   flex-wrap: wrap;
-  padding: 10px 12px;
+  padding: 8px 12px;
   margin-bottom: var(--space-4);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-lg);
@@ -176,7 +176,7 @@
 {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 }
 
 /* DocumentPermissionModal.tsx */
@@ -370,7 +370,7 @@
 {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 
 /* RetrievalConfigDrawer.tsx */
@@ -418,7 +418,7 @@
 {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   font-size: var(--text-xs);
   color: var(--text-secondary);
   font-weight: 600;
@@ -430,7 +430,7 @@
 {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   font-size: var(--text-sm);
   color: var(--text-secondary);
   margin-right: 12px;
@@ -474,9 +474,19 @@
 
 .doc-page-inner
 {
-  /* ⚠️ 1100px 是**容器宽度**不是间距刻度 ⇒ 保留 px (见 P2 token 映射表 #14)。
-     备注: 文档抽屉只有 560px 宽 ⇒ 这个上限当前永远不生效 (死约束)。 */
-  max-width: 1100px;
+  /* ⭐ 2026-11-21 批次 UX-v6 (评审 #14 改判): 原来的 `max-width: 1100px`
+     **已删** —— 它是一条**死约束**, 留着只是把死约束换个地方存。
+
+     删它的证据 (三条渲染路径都核过):
+       ① DocumentManager 只有**一个**渲染点: AppDrawer.tsx:142
+          (kind==='document' 且没有 payload.docId ⇒ 总表档);
+       ② AppDrawer 是全应用**唯一**的抽屉: App.tsx:370 挂一次,
+          没有任何全屏/独立页分支;
+       ③ 该抽屉的宽度来自 DRAWER_WIDTHS.document = `min(560px, 100vw)`
+          ⇒ 任何视口下宿主容器都 **≤ 560px** (视口更窄时是 100vw)。
+
+     ⇒ 1100px 的上限**永远不生效** ⇒ 删掉, 保留 `margin: 0 auto`
+        (居中依然有效, 只是不再有一个永不触发的上限)。 */
   margin: 0 auto;
 }
 
@@ -502,7 +512,11 @@
 
 .doc-drop-icon
 {
-  /* 36px → 32px: 字号阶梯封顶 32 (见 P2 token 映射表 #17) */
+  /* ⭐ 这是**图标**尺寸, 不是字号 —— antd 的图标靠 font-size 定尺。
+     它借用 --text-2xl (32px) 只是因为**字号阶梯封顶 32**
+     (原来写死 36px, 见 P2 token 映射表 #17)。
+     ⇒ 别让下一个人以为"图标跟文字走同一套字号阶梯":
+       图标尺寸和字号阶梯是**两件事**, 这里只是借了一个刻度值。 */
   font-size: var(--text-2xl);
   color: var(--text-tertiary);
   margin-bottom: var(--space-2);
@@ -733,7 +747,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 6px 0;
+  padding: 4px 0;
   font-size: var(--text-sm);
   border-bottom: 1px solid var(--border-subtle);
 }

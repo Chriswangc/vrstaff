@@ -48,6 +48,14 @@ function walk(dir: string, exts: string[], out: string[] = []): string[] {
 /**
  * 例外登记: 内联样式**搬不进样式层**的合法理由。
  * key = `文件相对路径:行号`, value = 理由。
+ *
+ * ⭐⭐ 这里登记的是**例外**, 不是"放宽预算":
+ *   · 上限 `MAX_INLINE_SITE = 60` **一个数字都没动** (它是 PRD F-13-a 的验收线);
+ *   · 本文件 +2 行 (2026-11-20 批次 UX-v6 P2) 加的是**一条 EXCEPTIONS 登记**,
+ *     即"这一处内联样式搬不进样式层, 因为 X" ⇒ 它把这一处**移出**"必须有归属类名"
+ *     的要求, 而**不是**把预算调大。
+ *   ⇒ 判据: 改 MAX_INLINE_SITE 会被本文件自己的断言看见; 删 EXCEPTIONS 会被
+ *     "撤掉归属类名例外登记"那条用例看见 (mutation_probe 里有对应变异)。
  */
 const EXCEPTIONS: Record<string, string> = {
   'components/DashboardView.tsx:326':

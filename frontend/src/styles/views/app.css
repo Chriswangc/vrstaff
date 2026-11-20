@@ -170,7 +170,7 @@
   margin: 0 0 0 auto;
   font-size: var(--text-xs);
   line-height: var(--leading-body);
-  padding: 0 6px;
+  padding: 0 4px;
   flex-shrink: 0;
 }
 
@@ -228,7 +228,7 @@
 
 .ant-list-item.fe-list-row
 {
-  padding: 10px 0;
+  padding: 8px 0;
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -464,7 +464,7 @@
 
 .ant-slider.fe-slider-tight
 {
-  margin: 0 2px;
+  margin: 0 0;
 }
 
 .ant-divider.fe-divider-tight
@@ -618,7 +618,7 @@
 /* 气泡列表 (对话消息流)。 */
 .ant-x-bubble-list.fe-bubble-list
 {
-  gap: 28px;
+  gap: 24px;
   overflow-y: visible;
 }
 
@@ -650,8 +650,8 @@
 {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 2px 0;
+  gap: 4px;
+  padding: 0 0;
   background: transparent;
   border: none;
   font-size: var(--text-xs);

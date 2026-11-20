@@ -172,7 +172,7 @@
 .chat-composer
 {
   flex-shrink: 0;
-  padding: 12px 24px 20px;
+  padding: 12px 24px 16px;
   max-width: var(--chat-max-width);
   width: 100%;
   margin: 0 auto;
@@ -239,7 +239,7 @@
   max-width: var(--chat-max-width);
   width: 100%;
   margin: 0 auto;
-  padding: 12px 24px 20px;
+  padding: 12px 24px 16px;
   background: var(--bg-app);
   position: relative;
 }
@@ -447,7 +447,7 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 
 /* NotificationDrawer.tsx */
@@ -455,7 +455,7 @@
 {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   font-size: var(--text-xs);
   color: var(--text-secondary);
   font-weight: 600;
@@ -570,7 +570,7 @@
 /* Sidebar.tsx */
 .side-box-p--p-10px-12px-fs-sm-c-muted-ta-center
 {
-  padding: 10px 12px;
+  padding: 8px 12px;
   font-size: var(--text-sm);
   color: var(--text-tertiary);
   text-align: center;
@@ -579,7 +579,7 @@
 /* Sidebar.tsx */
 .side-box-p-2--p-10px-12px-fs-xs-c-muted-ta-center
 {
-  padding: 10px 12px;
+  padding: 8px 12px;
   font-size: var(--text-xs);
   color: var(--text-tertiary);
   text-align: center;
@@ -604,7 +604,7 @@
   gap: 8px;
   width: 100%;
   margin: 0 12px 8px;
-  padding: 8px 10px;
+  padding: 8px 8px;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
   /* 软底用 color-mix 走语义色 —— 与 SemanticTag 同一套做法 */
@@ -859,7 +859,7 @@
 {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 
 /* ThinkingProcess.tsx */
@@ -867,7 +867,7 @@
 {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   flex-wrap: wrap;
 }
 
@@ -882,7 +882,7 @@
 .tp-box-ml-2--ml-12-p-6px-10px
 {
   margin-left: 12px;
-  padding: 6px 10px;
+  padding: 4px 8px;
 }
 
 /* ThinkingProcess.tsx */
@@ -890,7 +890,7 @@
 {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 
 /* ThinkingProcess.tsx */
@@ -921,7 +921,7 @@
 {
   padding: 4px 0;
   display: flex;
-  gap: 6px;
+  gap: 4px;
   align-items: center;
 }
 
@@ -947,7 +947,7 @@
 /* ThinkingProcess.tsx */
 .tp-box-p-2--p-6px-10px
 {
-  padding: 6px 10px;
+  padding: 4px 8px;
 }
 
 /* ThinkingProcess.tsx */
@@ -1027,7 +1027,7 @@
 {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   padding-left: 6px;
   font-size: var(--text-sm);
   font-weight: 500;
@@ -1038,7 +1038,7 @@
 .rail-box-fs--fs-xs-p-1px-6px-br-radius-xs-c-secondary-ws-nowrap
 {
   font-size: var(--text-xs);
-  padding: 1px 6px;
+  padding: 1px 4px;
   border-radius: var(--radius-xs);
   color: var(--text-secondary);
   white-space: nowrap;
@@ -1080,7 +1080,7 @@
 .chat-handoff-card
 {
   margin: 12px 0 4px;
-  padding: 14px 16px;
+  padding: 12px 16px;
   border-radius: var(--radius-xl);
   transition: background var(--motion-base) var(--ease-out-expo),
               border-color var(--motion-base) var(--ease-out-expo);
@@ -1200,7 +1200,7 @@
    ============================================================ */
 .tp-process-container
 {
-  padding: 2px 0;
+  padding: 0 0;
   margin-bottom: 10px;
   font-size: var(--text-sm);
 }
@@ -1214,7 +1214,7 @@
   margin-bottom: 6px;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   /* ⚠️ 原来这里有 textTransform: uppercase —— 中文没有大写形式,
      这条 CSS 对本组件唯一的实际使用者(中文标签)是纯噪音。 */
 }
@@ -1231,10 +1231,10 @@
 {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
+  gap: 4px;
   color: var(--text-secondary);
   line-height: var(--leading-body);
-  padding: 2px 0;
+  padding: 0 0;
 }
 
 .tp-step-block
@@ -1272,7 +1272,7 @@
 {
   margin-top: var(--space-1);
   margin-left: 22px;
-  padding: 6px 8px;
+  padding: 4px 8px;
   /* ⚠️ 原来这里写的是 `2px solid ${COLORS.primary}` —— COLORS.primary
      就是 'var(--brand)' (模块常量) ⇒ 静态, 直接落成 token 引用。 */
   border-left: 2px solid var(--brand);
@@ -1351,6 +1351,6 @@
   font-size: var(--text-sm);
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   margin-bottom: 10px;
 }
