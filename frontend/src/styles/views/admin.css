@@ -410,6 +410,15 @@
   font-size: var(--text-md);
 }
 
+/* UserMenu.tsx —— "未声明角色"那一行。
+   ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-c): 这个类此前**有类名无规则**
+   ⇒ 补上: 次要信息档(12px + 次要色)。 */
+.umenu-text--fs-xs-c-muted
+{
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
 /* UserMenu.tsx */
 .umenu-block--mt-4-d-flex-g-4
 {

@@ -385,6 +385,36 @@
   height: auto;
 }
 
+/* ---------- 骨架工位(加载态) ----------
+   ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-c): 这个类此前**有类名无规则** ——
+   骨架格子与真实工位长得一模一样(只有里面那块 shimmer 不同) ⇒
+   加载中的人分不清"还没加载出来"与"这儿有个人"。
+   ⇒ 规则写明: 骨架整体压暗一档。 */
+.office-desk-skeleton {
+  opacity: 0.6;
+}
+
+/* ---------- SVG 部件钩子 (家具 / 桌面物件 / 人物) ----------
+   ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-c): 这一族类此前**有类名无规则**。
+   它们不是"漏写的样式", 而是**测试锚点**:
+   officeScene.test.tsx 用 `.office-paper` / `.office-number-card` /
+   `.office-mug` / `.office-person` 断言"桌上到底有没有那件物件" ——
+   删掉类名 = 把可观测性一起删掉。
+   ⇒ 保留类名, 并给一条**真规则**: 这些部件是**装饰**(整个 SVG 是
+   aria-hidden 的), 不该抢指针事件 —— 点击永远落在工位本身。 */
+.office-desk-surface,
+.office-chair,
+.office-monitor,
+.office-keyboard,
+.office-mug,
+.office-paper,
+.office-number-card,
+.office-person,
+.office-person-arms
+{
+  pointer-events: none;
+}
+
 /* ---------- 名牌 ---------- */
 /* ⭐ 名牌 = 名字 (+ 岗位, 两者同名时不渲染第二行)。
    ⭐⭐ 2026-11-19 批次 UX-v3 (设计 P1-4 / O-3): 状态牌**并进名牌** ——

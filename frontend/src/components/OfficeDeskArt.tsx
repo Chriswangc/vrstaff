@@ -56,7 +56,7 @@ export default function OfficeDeskArt({
     //   放了就像"有人刚走开", 而我们要说的是"这个位置还没有人"。
     return (
       <svg
-        className="office-desk-art office-desk-art-empty"
+        className="office-desk-art"
         viewBox="0 20 240 200"
         aria-hidden="true"
         focusable="false"

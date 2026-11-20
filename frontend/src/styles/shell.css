@@ -237,6 +237,18 @@
   color: var(--text-primary);
 }
 
+/* 模块名文字。
+   ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-c): 这个类此前**有类名无规则** ——
+   文字靠继承按钮的 font-size/color, 而轨道在窄屏/折叠态很窄,
+   "知识库"与"虚拟员工"字数不同 ⇒ 谁先被截断是**运气**。
+   ⇒ 规则写明: 文字可以省略号, 但**图标永远保留**(先丢字不丢图标)。 */
+.module-switch-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* 激活态: 白底浮起 (分段控件的通用语言) */
 .module-switch-item-active {
   background: var(--bg-canvas);

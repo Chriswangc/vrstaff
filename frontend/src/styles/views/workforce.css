@@ -101,6 +101,26 @@
   margin-left: auto;
 }
 
+/* DagCanvas.tsx —— 图例里的**线样本**(与画布上的边共用同一份样式常量)。
+   ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-c): 这个类此前**有类名无规则** ——
+   <svg> 是 inline 元素, 与旁边的文字**基线错位**, 图例行看着是歪的。
+   ⇒ 规则写明: 样本 inline-block + 垂直居中 + 不参与 flex 压缩。 */
+.dag-legend-sample
+{
+  display: inline-block;
+  vertical-align: middle;
+  flex: none;
+}
+
+/* DagCanvas.tsx —— 次要说明文字(不带 margin-left 的那一份)。
+   ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-c): 这个类此前**有类名无规则**
+   (CSS 里只有多了一个 `-ml-auto` 的近亲) ⇒ 补上, 两处共用同一档字号/颜色。 */
+.dag-box-fs--fs-xs-c-muted
+{
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
 /* DagCanvas.tsx */
 .dag-block-fx--fx-1-mh-0-ov-auto
 {
@@ -752,6 +772,16 @@
   font-size: var(--text-sm);
 }
 
+
+/* AutonomyPanel.tsx —— 面板里的一列。
+   ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-c): 这个类此前**有类名无规则**
+   ⇒ 补上: 列 = 竖排 + 8px 间距(与 .obs-col 同族)。 */
+.obs-col--d-flex-fd-col-g-space-3
+{
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
 
 /* LlmCostPanel.tsx —— FinOps 成本面板 (观测页 / 大盘)。
    ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-d): 这四条此前在 admin.css ——
