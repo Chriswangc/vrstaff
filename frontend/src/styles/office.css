@@ -86,7 +86,7 @@
    **说清楚**, 不静默失败 —— 静默失败会让人以为按钮坏了。 */
 .office-fullscreen-error {
   margin-bottom: var(--space-3);
-  padding: 4px 8px;
+  padding: 4px var(--space-2);
   font-size: var(--text-xs);
   color: var(--warning);
   border: 1px solid var(--warning);
@@ -101,7 +101,7 @@
   color: var(--warning);
   border: 1px solid var(--warning);
   border-radius: var(--radius-sm);
-  padding: 4px 8px;
+  padding: 4px var(--space-2);
 }
 
 /* ---------- 公告板(全局汇总) ----------
@@ -438,7 +438,7 @@
   align-items: center;
   gap: 1px;
   margin-top: var(--space-1);
-  padding: 0 8px;
+  padding: 0 var(--space-2);
   background: var(--office-nameplate-bg);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
@@ -519,7 +519,7 @@
   top: 26%;
   right: 0;
   z-index: 2;
-  padding: 0 4px;
+  padding: 0 var(--space-1);
   background: var(--bg-subtle);
   color: var(--warning);
   border: 1px solid var(--warning);
@@ -538,7 +538,7 @@
   bottom: 6%;
   z-index: 3;
   transform: translateX(-50%) translateY(4px);
-  padding: 4px 8px;
+  padding: var(--space-1) var(--space-2);
   background: var(--bg-subtle);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
@@ -637,7 +637,7 @@
   color: var(--text-tertiary);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
-  padding: 0 4px;
+  padding: 0 var(--space-1);
 }
 
 .office-drawer-duties {

@@ -424,7 +424,7 @@
   font-size: var(--text-xs);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
-  padding: 1px 4px;
+  padding: 1px var(--space-1);
   white-space: nowrap;
 }
 
@@ -532,7 +532,7 @@
 .roster-block-fx-2--fx-1-pt-2
 {
   flex: 1;
-  padding-top: 2px;
+  padding-top: 0;
 }
 
 /* EmployeesRoster.tsx */
@@ -602,7 +602,7 @@
 {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   height: 20px;
   padding: 0 8px;
   border-radius: var(--radius-full);

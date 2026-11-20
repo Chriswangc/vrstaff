@@ -136,7 +136,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 8px 8px 8px;
+  padding: var(--space-2) var(--space-2) 8px;
   border-bottom: 1px solid var(--border-subtle);
   flex-shrink: 0;
 }
@@ -212,13 +212,13 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: var(--space-1);
   /* ⭐ 等宽: 两个模块字数不同(知识库 3 字 / 虚拟员工 4 字),
      不等宽会让轨道歪掉, 且切换时视觉重心在跳。 */
   flex: 1 1 0;
   min-width: 0;
   height: 26px;
-  padding: 0 4px;
+  padding: 0 var(--space-1);
   border: none;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -305,7 +305,7 @@
      共线(x=0), 文字起点 2+16=18px 与 item 一致 —— 之前 margin-left:10px
      让锚线悬在半空、文字缩进到 28px, 左列出现两套垂直锚。 */
   margin: 0;
-  padding: 8px 16px 4px;
+  padding: var(--space-2) 16px 4px;
   font-size: var(--text-xs);
   font-weight: 600;
   letter-spacing: 0.02em;
@@ -404,7 +404,7 @@
 .rail-divider {
   height: 1px;
   background: var(--border-subtle);
-  margin: 4px 16px;
+  margin: var(--space-1) 16px;
 }
 
 /* ============================================================
@@ -455,7 +455,7 @@
   align-items: center;
   gap: 8px;
   height: 40px;
-  padding: 0 12px 0 12px;
+  padding: 0 var(--space-3) 0 12px;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-full);
   background: var(--bg-glass);
@@ -512,7 +512,7 @@
   flex-direction: column;
   gap: 0;
   width: 100%;
-  padding: 8px 8px;
+  padding: 8px var(--space-2);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   background: var(--bg-canvas);
@@ -543,7 +543,7 @@
 
 .notification-detail {
   margin-top: 4px;
-  padding: 8px 8px;
+  padding: 8px var(--space-2);
   border-left: 2px solid var(--brand);
   background: var(--bg-hover);
   border-radius: var(--radius-sm);
@@ -682,7 +682,7 @@
   /* ⭐ 品牌位的副标题在 ≤1200px 档已退场 (见上方那条) —— 这里不再重复声明。 */
 
   .module-rail-head {
-    padding: 8px 8px 4px;
+    padding: 8px 8px var(--space-1);
   }
 }
 

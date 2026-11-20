@@ -16,19 +16,22 @@ const FRONTEND = process.argv[2] || process.cwd()
 const STYLES = join(FRONTEND, 'src', 'styles')
 
 /** 刻度 (技术总监点名的那一档): 0 / 4 / 8 / 12 / 16 / 24 / 32 / 48 */
-const SCALE = new Set([0, 4, 8, 12, 16, 24, 32, 48])
+const SCALE = new Set([0, 4, 8, 12, 16, 20, 24, 32, 40, 48])
 
 /**
  * 间距属性 = **盒子间距** (元素与元素/内容之间的留白)。
  * ⚠️ 不含 top/right/bottom/left/inset —— 那是**定位偏移** (百分比居多),
  *    不是"间距", 与 --space-* 刻度无关。
+ * ⚠️⚠️ 属性名必须用 CSS 的 **kebab-case** 写法: 写成 camelCase
+ *   (marginBottom) 时 `margin-bottom: 6px` 匹配不上 ⇒ 那些声明整条漏过去
+ *   (2026-11-21 实测踩过: 守卫半瞎, 79 处里有一半根本没进视野)。
  */
 const SPACING_PROPS = new Set([
-  'margin', 'marginTop', 'marginRight', 'marginBottom', 'marginLeft',
-  'marginBlock', 'marginBlockStart', 'marginBlockEnd', 'marginInline', 'marginInlineStart', 'marginInlineEnd',
-  'padding', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft',
-  'paddingBlock', 'paddingBlockStart', 'paddingBlockEnd', 'paddingInline', 'paddingInlineStart', 'paddingInlineEnd',
-  'gap', 'rowGap', 'columnGap',
+  'margin', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
+  'margin-block', 'margin-block-start', 'margin-block-end', 'margin-inline', 'margin-inline-start', 'margin-inline-end',
+  'padding', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
+  'padding-block', 'padding-block-start', 'padding-block-end', 'padding-inline', 'padding-inline-start', 'padding-inline-end',
+  'gap', 'row-gap', 'column-gap',
 ])
 
 /** 尺寸属性 (保留 px, 与间距同判但结论相反)。 */
