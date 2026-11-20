@@ -841,3 +841,154 @@
     padding: var(--space-4);
   }
 }
+
+/* ============================================================
+   UX-v6 P2 (A 组) —— 模块级样式对象收编进样式层
+   ============================================================ */
+
+
+/* ============================================================
+   CitationQualityPanel.tsx — 引用质量面板 (UX-v6 P2: 模块级样式对象收编)
+   ------------------------------------------------------------
+   ⭐ 这些声明原来住在一个 `const styles = {...}` 里 (组件内联样式)。
+   ⇒ 现在声明住在样式层, 组件只留 className —— 改样式不用再动组件。
+   ============================================================ */
+.cqp-card-extra
+{
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+.cqp-metric-label
+{
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  margin-bottom: var(--space-1);
+}
+
+.cqp-metric-value
+{
+  font-size: var(--text-stat);
+  font-weight: var(--weight-display);
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.cqp-metric-sub
+{
+  font-size: var(--text-xs);
+  font-weight: var(--weight-body);
+  color: var(--text-tertiary);
+}
+
+.cqp-note
+{
+  margin-top: var(--space-3);
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  line-height: var(--leading-body);
+}
+
+
+/* ============================================================
+   LlmCostPanel.tsx — LLM 成本账目面板 (UX-v6 P2: 模块级样式对象收编)
+   ============================================================ */
+.cost-card-extra
+{
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+.cost-metric-label
+{
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  margin-bottom: var(--space-1);
+}
+
+.cost-metric-value
+{
+  font-size: var(--text-stat);
+  font-weight: var(--weight-display);
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  align-items: center;
+}
+
+.cost-note
+{
+  margin-top: var(--space-3);
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  line-height: var(--leading-body);
+}
+
+
+/* ============================================================
+   DashboardView.tsx — 运行大盘 (UX-v6 P2: 模块级样式对象收编)
+   ============================================================ */
+.dash-page
+{
+  overflow: auto;
+  height: 100%;
+  background: var(--bg-app);
+}
+
+.dash-header
+{
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  margin-bottom: var(--space-5);
+}
+
+.dash-title
+{
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: var(--weight-display);
+  color: var(--text-primary);
+  letter-spacing: -0.01em;
+}
+
+.dash-subtitle
+{
+  font-size: var(--text-sm);
+  color: var(--text-tertiary);
+  margin-top: var(--space-1);
+  display: block;
+}
+
+.dash-kpi-title
+{
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  font-weight: var(--weight-body);
+}
+
+.dash-card-extra
+{
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+.dash-section-title
+{
+  font-size: var(--text-sm);
+  font-weight: var(--weight-display);
+  color: var(--text-secondary);
+  margin-bottom: var(--space-2);
+  letter-spacing: 0.2px;
+}
+
+.dash-center
+{
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+}

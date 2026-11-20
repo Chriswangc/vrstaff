@@ -108,41 +108,41 @@ export default function DocumentPreview({
   const body = (
     <>
       {state.kind === 'loading' && (
-        <div style={styles.center}>
+        <div className="doc-preview-center">
           <Spin />
-          <div style={styles.loadingText}>正在加载预览...</div>
+          <div className="doc-preview-loading-text">正在加载预览...</div>
         </div>
       )}
 
       {state.kind === 'error' && (
-        <div style={styles.errorBox}>
+        <div className="doc-preview-error">
           <Text type="danger">{state.message}</Text>
         </div>
       )}
 
       {state.kind === 'ready' && doc.type === 'pdf' && state.blobUrl && (
-        <iframe title={doc.name} src={state.blobUrl} style={styles.frame} />
+        <iframe title={doc.name} src={state.blobUrl} className="doc-preview-frame" />
       )}
 
       {state.kind === 'ready' && doc.type === 'docx' && state.blobUrl && (
         // ⚠️ sandbox 不给 allow-scripts: 转换器已做 HTML 转义,
         //   这层是对"万一转义有漏"的兜底, 不是替代
-        <iframe title={doc.name} src={state.blobUrl} sandbox="" style={styles.frame} />
+        <iframe title={doc.name} src={state.blobUrl} sandbox="" className="doc-preview-frame" />
       )}
 
       {state.kind === 'ready' && doc.type === 'markdown' && state.text && (
-        <div style={styles.scrollArea}>
+        <div className="doc-preview-scroll">
           <XMarkdown>{state.text}</XMarkdown>
         </div>
       )}
 
       {state.kind === 'ready' && doc.type === 'text' && state.text != null && (
-        <pre style={styles.pre}>{state.text}</pre>
+        <pre className="doc-preview-pre">{state.text}</pre>
       )}
 
       {state.kind === 'ready' &&
         !['pdf', 'docx', 'markdown', 'text'].includes(doc.type) && (
-          <div style={styles.errorBox}>
+          <div className="doc-preview-error">
             <Text type="secondary">该文件类型暂不支持预览，请下载后查看。</Text>
           </div>
         )}
@@ -152,7 +152,7 @@ export default function DocumentPreview({
   // ⭐ 内联模式: 只铺内容, 不套 Modal。
   if (inline) {
     return (
-      <div style={styles.body} data-testid="document-preview-inline">
+      <div className="doc-preview-body" data-testid="document-preview-inline">
         {body}
       </div>
     )
@@ -175,7 +175,7 @@ export default function DocumentPreview({
       }
       styles={{ body: { paddingTop: 12 } }}
     >
-      <div style={styles.body}>{body}</div>
+      <div className="doc-preview-body">{body}</div>
     </Modal>
   )
 }
@@ -192,62 +192,3 @@ function wrapDocxHtml(body: string): string {
 </style></head><body>${body}</body></html>`
 }
 
-const styles: Record<string, React.CSSProperties> = {
-  body: {
-    minHeight: 360,
-    maxHeight: '70vh',
-    display: 'flex',
-    flexDirection: 'column',
-  },
-  center: {
-    flex: 1,
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 12,
-    padding: 48,
-  },
-  loadingText: {
-    fontSize: 'var(--text-sm)',
-    color: 'var(--text-tertiary)',
-  },
-  errorBox: {
-    padding: 24,
-    textAlign: 'center',
-    // ⭐ 凹陷面用 --bg-hover, **不是** --bg-subtle ——
-    //   浅色主题下 --bg-subtle 就是白(#FFFFFF), 而这里浮在白面板上
-    //   ⇒ 白卡涂白 = 隐形 (tokens.css 纪律 2)。
-    background: 'var(--bg-hover)',
-    border: '1px solid var(--border-default)',
-    borderRadius: 'var(--radius-lg)',
-  },
-  frame: {
-    width: '100%',
-    height: '70vh',
-    border: 'none',
-    borderRadius: 'var(--radius-lg)',
-    background: 'var(--bg-canvas)',
-  },
-  scrollArea: {
-    flex: 1,
-    overflowY: 'auto',
-    padding: '8px 4px',
-  },
-  pre: {
-    flex: 1,
-    overflowY: 'auto',
-    margin: 0,
-    padding: 16,
-    // ⭐ 代码块是**凹陷面** ⇒ 用 --bg-hover(tokens.css 纪律 2 明写"代码块");
-    //   此前用 --bg-subtle = 白 ⇒ 落在白面板上等于没画底。
-    background: 'var(--bg-hover)',
-    border: '1px solid var(--border-default)',
-    borderRadius: 'var(--radius-lg)',
-    fontFamily: 'var(--font-mono, monospace)',
-    fontSize: 'var(--text-sm)',
-    lineHeight: 1.6,
-    whiteSpace: 'pre-wrap',
-    wordBreak: 'break-word',
-  },
-}

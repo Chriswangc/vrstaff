@@ -199,6 +199,33 @@ describe('凹陷面不许白卡涂白 (tokens.css 纪律 2)', () => {
   })
 
   it('⭐ DocumentPreview 不得用 --bg-subtle 当填充(错误框/代码块)', () => {
-    expect(PREVIEW_SRC).not.toMatch(/background:\s*'var\(--bg-subtle\)'/)
+    // ⭐⭐ 2026-11-20 批次 UX-v6 P2: 错误框与代码块的声明搬进了样式层
+    //   (组件里不再有 `background: 'var(--bg-hover)'` 这种写法) ——
+    //   原来那条 `expect(PREVIEW_SRC).not.toMatch(/background:\s*'var\(--bg-subtle\)'/)`
+    //   于是变成**空守卫**(文件里根本没有这种写法 ⇒ 恒真 ⇒ 什么都没守)。
+    //   ⇒ 改成**跨两源**核对 (与上面 TraceRunDrawer 那条同款):
+    //     组件用了哪个盒类 ⇒ 那条 CSS 规则不许涂 --bg-subtle。
+    const KNOWLEDGE_CSS = readFileSync(
+      join(__dirname, '..', 'src', 'styles', 'views', 'knowledge.css'),
+      'utf-8',
+    )
+    const used = [...PREVIEW_SRC.matchAll(/className="([^"]*)"/g)]
+      .flatMap((m) => m[1].split(/\s+/))
+      .filter((c) => c.startsWith('doc-preview-'))
+    expect(used.length, 'DocumentPreview 里找不到它用的预览盒类 ⇒ 判据失明了').toBeGreaterThan(0)
+    for (const cls of [...new Set(used)]) {
+      const rule = KNOWLEDGE_CSS.match(new RegExp(`\\.${cls}\\s*\\{[^}]*\\}`))
+      expect(rule, `knowledge.css 里没有 .${cls} 的规则`).toBeTruthy()
+      expect(rule![0], `.${cls} 涂了 --bg-subtle ⇒ 白卡涂白 = 隐形`).not.toMatch(
+        /background:\s*var\(--bg-subtle\)/,
+      )
+    }
+    // ⭐ 这两个盒类必须有凹陷面 (bg-hover), 否则"凹陷面"纪律会被悄悄架空
+    for (const cls of ['doc-preview-error', 'doc-preview-pre']) {
+      const rule = KNOWLEDGE_CSS.match(new RegExp(`\\.${cls}\\s*\\{[^}]*\\}`))
+      expect(rule![0], `.${cls} 没有用 --bg-hover 当凹陷面`).toMatch(
+        /background:\s*var\(--bg-hover\)/,
+      )
+    }
   })
 })

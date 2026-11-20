@@ -190,14 +190,14 @@ function StatusIcon({ status }: { status: ThinkingStep['status'] }) {
 /** 概率条 — 展示判定模型给的分布, 0~1 映射到宽度 */
 function ProbBar({ label, value, highlight }: { label: string; value: number; highlight?: boolean }) {
   return (
-    <div style={probRowStyle}>
+    <div className="tp-prob-row">
       <span className="tp-box tp-box--mw-76-c-secondary fe-weight" style={cssVars({ '--fe-weight': highlight ? 600 : 400 })}>{label}</span>
-      <div style={probTrackStyle}>
+      <div className="tp-prob-track">
         <div
           className="tp-box-h tp-box-h--h-full-br-3-tr-width-d2s-ease fe-bg fe-width" style={cssVars({ '--fe-width': `${Math.max(0, Math.min(1, value)) * 100}%`, '--fe-bg': highlight ? COLORS.primary : COLORS.muted })}
         />
       </div>
-      <span style={probValueStyle}>{value.toFixed(2)}</span>
+      <span className="tp-prob-value">{value.toFixed(2)}</span>
     </div>
   )
 }
@@ -205,9 +205,9 @@ function ProbBar({ label, value, highlight }: { label: string; value: number; hi
 /** 键值明细行 */
 function DetailRow({ k, v }: { k: string; v: React.ReactNode }) {
   return (
-    <div style={detailRowStyle}>
-      <span style={detailKeyStyle}>{k}</span>
-      <span style={detailValStyle}>{v}</span>
+    <div className="tp-detail-row">
+      <span className="tp-detail-key">{k}</span>
+      <span className="tp-detail-val">{v}</span>
     </div>
   )
 }
@@ -299,7 +299,7 @@ function StepDetail({
   // ---- 员工派单: 意图识别 ─▶ 名册员工 (转交动画主舞台) ----
   if (d.kind === 'dispatch') {
     return (
-      <div style={detailBoxStyle}>
+      <div className="tp-detail-box">
         <DispatchStrip
           from={<span className="tp-text-c tp-text-c--c-secondary">意图识别</span>}
           to={<EmployeeChip data={d} />}
@@ -311,7 +311,7 @@ function StepDetail({
   // ---- 员工受理: 名册真身卡 (头像 + 姓名 + 工作态) ----
   if (d.kind === 'employee') {
     return (
-      <div style={detailBoxStyle}>
+      <div className="tp-detail-box">
         <div className="tp-block tp-block--d-flex-ai-center-g-8-mw-0">
           <EmployeeAvatar
             employeeId={String(d.avatar || d.employee_id || '')}
@@ -345,7 +345,7 @@ function StepDetail({
     const rejected = d.handoff_rejected_reason ? String(d.handoff_rejected_reason) : ''
     if (rejected || !prev || prev.employee_id === d.employee_id) {
       return (
-        <div style={detailBoxStyle}>
+        <div className="tp-detail-box">
           <div className="dispatch-strip">
             <span className="dispatch-card">
               <EmployeeChip data={d} />
@@ -360,7 +360,7 @@ function StepDetail({
       )
     }
     return (
-      <div style={detailBoxStyle}>
+      <div className="tp-detail-box">
         <DispatchStrip from={<EmployeeChip data={prev} />} to={<EmployeeChip data={d} />} />
       </div>
     )
@@ -371,7 +371,7 @@ function StepDetail({
     const probs: Record<string, number> = d.probabilities || {}
     const entries = Object.entries(probs).sort((a, b) => b[1] - a[1])
     return (
-      <div style={detailBoxStyle}>
+      <div className="tp-detail-box">
         <DetailRow
           k="判定来源"
           v={<SourceTag source={d.source || 'deepseek'} />}
@@ -381,11 +381,11 @@ function StepDetail({
         )}
         {entries.length > 0 && (
           <div className="tp-box-mt tp-box-mt--mt-4">
-            <div style={detailKeyStyle}>完整概率分布</div>
+            <div className="tp-detail-key">完整概率分布</div>
             {entries.map(([k, v]) => (
               <ProbBar key={k} label={k} value={v} highlight={k === d.intent} />
             ))}
-            <div style={probHintStyle}>
+            <div className="tp-prob-hint">
               分布越接近, 说明这句问话本身越有歧义(如 knowledge/business 边界), 而非模型没把握
             </div>
           </div>
@@ -402,7 +402,7 @@ function StepDetail({
     const ts = d.tool_suggestion || {}
     const badge = NODE_BADGE_FALLBACK[String(d.decision || '')] || ''
     return (
-      <div style={detailBoxStyle}>
+      <div className="tp-detail-box">
         <DispatchStrip
           from={<span className="tp-text-c tp-text-c--c-secondary">智能调度</span>}
           to={
@@ -452,10 +452,10 @@ function StepDetail({
   if (d.judgment_gate) {
     const g = d.judgment_gate
     return (
-      <div style={detailBoxStyle}>
+      <div className="tp-detail-box">
         <DetailRow k="命中段落" v={d.result_count ?? '—'} />
         <div className="tp-box-mt tp-box-mt--mt-4">
-          <div style={detailKeyStyle}>判定段落门控</div>
+          <div className="tp-detail-key">判定段落门控</div>
           {Object.entries(g).map(([k, v]) => (
             <DetailRow key={k} k={GATE_LABELS[k] || k} v={<SemanticTag tone={gateTone(k)}>{String(v)}</SemanticTag>} />
           ))}
@@ -468,7 +468,7 @@ function StepDetail({
   if (step.step === 'safety_compliance') {
     const gr = d.guardrail
     return (
-      <div style={detailBoxStyle}>
+      <div className="tp-detail-box">
         <DetailRow
           k="合规规则"
           v={
@@ -500,7 +500,7 @@ function StepDetail({
   // ---- 实体 ----
   if (step.step === 'entity_extraction' && (d.entities || []).length > 0) {
     return (
-      <div style={detailBoxStyle}>
+      <div className="tp-detail-box">
         <DetailRow
           k="抽取实体"
           v={d.entities.map((e: string) => (
@@ -565,11 +565,11 @@ function stepsToChainItems(
       ),
       description: (
         <span className="tp-row-fw2 tp-row-fw2--d-inline-flex-ai-center-g-6-fw2-wrap">
-          {s.desc && <span style={stepDescStyle}>{s.desc}</span>}
+          {s.desc && <span className="tp-step-desc">{s.desc}</span>}
           {/* 意图徽标 — 文案优先用后端下发的 intent_label, 兜底才查本地表;
               颜色统一走 semantic.ts 的 INTENT_TONES (与链路带同一出处) */}
           {s.data?.intent && (
-            <SemanticTag tone={intentTone(s.data.intent).color} style={miniTagStyle}>
+            <SemanticTag tone={intentTone(s.data.intent).color} className="tp-mini-tag">
               {s.data.intent_label || INTENT_LABEL_FALLBACK[s.data.intent] || s.data.intent}
             </SemanticTag>
           )}
@@ -577,7 +577,7 @@ function stepsToChainItems(
           {s.data?.result_count !== undefined && (
             <SemanticTag
               tone={s.data.result_count > 0 ? 'var(--success)' : 'var(--text-tertiary)'}
-              style={miniTagStyle}
+              className="tp-mini-tag"
             >
               {s.data.result_count} 条
             </SemanticTag>
@@ -593,7 +593,7 @@ function stepsToChainItems(
 function StaticTimeline({ steps, isStreaming, thinkingNow }: ThinkingProcessProps) {
   if (steps.length === 0) {
     return isStreaming ? (
-      <div style={streamingBoxStyle}>
+      <div className="tp-streaming-box">
         <ThunderboltOutlined spin />
         {thinkingNow ? (
           <span>
@@ -608,8 +608,8 @@ function StaticTimeline({ steps, isStreaming, thinkingNow }: ThinkingProcessProp
   }
   if (USE_THOUGHT_CHAIN) {
     return (
-      <div style={containerStyle}>
-        <div style={headerStyle}>
+      <div className="tp-process-container">
+        <div className="tp-process-header">
           思考过程 ({steps.length} 步)
           {isStreaming && thinkingNow && (
             <SemanticTag tone="var(--brand-text)" className="fe-tag-end">
@@ -628,8 +628,8 @@ function StaticTimeline({ steps, isStreaming, thinkingNow }: ThinkingProcessProp
   }
   // ---------- 自绘 fallback (USE_THOUGHT_CHAIN=false 时启用) ----------
   return (
-    <div style={containerStyle}>
-      <div style={headerStyle}>
+    <div className="tp-process-container">
+      <div className="tp-process-header">
         思考过程 ({steps.length} 步)
         {isStreaming && thinkingNow && (
           <SemanticTag tone="var(--brand-text)" className="fe-tag-end">
@@ -640,9 +640,9 @@ function StaticTimeline({ steps, isStreaming, thinkingNow }: ThinkingProcessProp
       {steps.map((s, i) => {
         const detail = StepDetail({ step: s, steps, index: i }) as React.ReactNode
         return (
-          <div key={i} style={stepBlockStyle}>
-            <div style={stepRowStyle}>
-              <span style={stepIndexStyle}>{i + 1}.</span>
+          <div key={i} className="tp-step-block">
+            <div className="tp-step-row">
+              <span className="tp-step-index">{i + 1}.</span>
               <StatusIcon status={s.status} />
               {/* 员工分支的名册真身: 行内小头像让"是谁在处理"在时间线
                   层面直接可见, 不必展开详情 */}
@@ -654,12 +654,12 @@ function StaticTimeline({ steps, isStreaming, thinkingNow }: ThinkingProcessProp
                 />
               )}
               <span className="tp-text-c-2 tp-text-c-2--fw-600-c-primary">{s.label}</span>
-              {s.desc && <span style={stepDescStyle}>· {s.desc}</span>}
+              {s.desc && <span className="tp-step-desc">· {s.desc}</span>}
               {/* 意图徽标 — 合并前内联在 ChatWindow 里, 单一真相源后挪到这里。
                   文案优先用后端下发的 intent_label, 兜底才查本地表;
                   颜色统一走 semantic.ts 的 INTENT_TONES (与链路带同一出处)。 */}
               {s.data?.intent && (
-                <SemanticTag tone={intentTone(s.data.intent).color} style={miniTagStyle}>
+                <SemanticTag tone={intentTone(s.data.intent).color} className="tp-mini-tag">
                   {s.data.intent_label || INTENT_LABEL_FALLBACK[s.data.intent] || s.data.intent}
                 </SemanticTag>
               )}
@@ -667,7 +667,7 @@ function StaticTimeline({ steps, isStreaming, thinkingNow }: ThinkingProcessProp
               {s.data?.result_count !== undefined && (
                 <SemanticTag
                   tone={s.data.result_count > 0 ? 'var(--success)' : 'var(--text-tertiary)'}
-                  style={miniTagStyle}
+                  className="tp-mini-tag"
                 >
                   {s.data.result_count} 条
                 </SemanticTag>
@@ -687,8 +687,8 @@ function StaticTimeline({ steps, isStreaming, thinkingNow }: ThinkingProcessProp
 
 function ReactLoop({ steps }: ThinkingProcessProps) {
   return (
-    <div style={containerStyle}>
-      <div style={headerStyle}>
+    <div className="tp-process-container">
+      <div className="tp-process-header">
         <BranchesOutlined /> ReAct 智能体循环 ({steps.length} 步)
       </div>
       {steps.map((s, i) => (
@@ -731,14 +731,14 @@ function PlanSolveView({ steps }: ThinkingProcessProps) {
   const planSteps = steps.filter((s) => s.step === 'plan')
   const executeSteps = steps.filter((s) => s.step === 'execute')
   return (
-    <div style={containerStyle}>
-      <div style={headerStyle}>
+    <div className="tp-process-container">
+      <div className="tp-process-header">
         <BulbOutlined /> Plan-and-Solve(计划 {planSteps.length} 步 / 已执行 {executeSteps.length})
       </div>
       <div className="tp-block-g tp-block-g--d-flex-g-12-mt-8">
         {/* 左侧 Plan */}
         <div className="tp-block-fx tp-block-fx--fx-0-0-40pct-pr-12 fe-border-right" style={cssVars({ '--fe-border-right': `1px solid ${COLORS.border}` })}>
-          <div style={subHeaderStyle}>计划</div>
+          <div className="tp-process-subheader">计划</div>
           {planSteps.map((s, i) => (
             <div key={i} className="tp-block-p tp-block-p--p-4px-0-d-flex-g-6-ai-center">
               <SemanticTag tone="var(--brand-text)">{i + 1}</SemanticTag>
@@ -748,7 +748,7 @@ function PlanSolveView({ steps }: ThinkingProcessProps) {
         </div>
         {/* 右侧 执行日志 */}
         <div className="tp-row-fx tp-row-fx--fx-1">
-          <div style={subHeaderStyle}>▶ 执行日志</div>
+          <div className="tp-process-subheader">▶ 执行日志</div>
           {executeSteps.length === 0 ? (
             <Empty description="等待执行" image={Empty.PRESENTED_IMAGE_SIMPLE} />
           ) : (
@@ -772,8 +772,8 @@ function PlanSolveView({ steps }: ThinkingProcessProps) {
 function SelfReflectView({ steps }: ThinkingProcessProps) {
   const drafts = steps.filter((s) => s.step === 'generate')
   return (
-    <div style={containerStyle}>
-      <div style={headerStyle}>
+    <div className="tp-process-container">
+      <div className="tp-process-header">
         <BulbOutlined /> Self-Reflect(已生成 {drafts.length} 个版本)
       </div>
       {drafts.map((s, i) => (
@@ -792,8 +792,8 @@ function SelfReflectView({ steps }: ThinkingProcessProps) {
 
 function AgenticRAGView({ steps }: ThinkingProcessProps) {
   return (
-    <div style={containerStyle}>
-      <div style={headerStyle}>
+    <div className="tp-process-container">
+      <div className="tp-process-header">
         <NodeIndexOutlined /> Agentic RAG 多跳检索 ({steps.length} 步)
       </div>
       <div className="tp-block-g-2 tp-block-g-2--d-flex-g-4-ai-center-fw2-wrap-mt-8">
@@ -825,8 +825,8 @@ function AgenticRAGView({ steps }: ThinkingProcessProps) {
 
 function MultiAgentView({ steps }: ThinkingProcessProps) {
   return (
-    <div style={containerStyle}>
-      <div style={headerStyle}>
+    <div className="tp-process-container">
+      <div className="tp-process-header">
         <ApartmentOutlined /> Multi-Agent Supervisor 调度 ({steps.length} 步)
       </div>
       <div className="tp-box-mt-3 tp-box-mt-3--mt-8">
@@ -855,147 +855,6 @@ function MultiAgentView({ steps }: ThinkingProcessProps) {
 //   原来是一个 `1px dashed` + 灰底的独立盒子, 视觉上等于"这块信息是外挂的、
 //   可折叠的、不重要"。现在思考详情是 TraceRail 展开态的**内容区**,
 //   外框由链路带提供 —— 虚线盒与链路带首尾相接, 变成两个套在一起的框。
-const containerStyle: React.CSSProperties = {
-  padding: '2px 0',
-  marginBottom: 10,
-  fontSize: 'var(--text-sm)',
-}
-
-const headerStyle: React.CSSProperties = {
-  fontSize: 'var(--text-xs)',
-  fontWeight: 600,
-  color: 'var(--text-tertiary)',
-  letterSpacing: 0.4,
-  marginBottom: 6,
-  display: 'flex',
-  alignItems: 'center',
-  gap: 6,
-  // ⚠️ 原来这里有 textTransform: 'uppercase' —— 中文没有大写形式,
-  //   这条 CSS 对本组件唯一的实际使用者(中文标签)是纯噪音。
-}
-
-const subHeaderStyle: React.CSSProperties = {
-  fontSize: 'var(--text-xs)',
-  fontWeight: 600,
-  color: 'var(--text-secondary)',
-  marginBottom: 6,
-}
-
-const stepRowStyle: React.CSSProperties = {
-  display: 'flex',
-  alignItems: 'flex-start',
-  gap: 6,
-  color: 'var(--text-secondary)',
-  lineHeight: 1.5,
-  padding: '2px 0',
-}
-
-const stepBlockStyle: React.CSSProperties = {
-  marginBottom: 6,
-}
-
-const stepIndexStyle: React.CSSProperties = {
-  color: 'var(--brand)',
-  fontWeight: 600,
-  flexShrink: 0,
-}
-
-const miniTagStyle: React.CSSProperties = {
-  margin: '0 0 0 4px',
-  fontSize: 'var(--text-xs)',
-  lineHeight: '14px',
-  padding: '0 4px',
-}
-
-const stepDescStyle: React.CSSProperties = {
-  color: 'var(--text-tertiary)',
-  fontSize: 'var(--text-xs)',
-  marginLeft: 2,
-}
-
-const detailBoxStyle: React.CSSProperties = {
-  marginTop: 4,
-  marginLeft: 22,
-  padding: '6px 8px',
-  borderLeft: `2px solid ${COLORS.primary}`,
-  // ⚠️ 浅色下凹陷面用 bg-hover —— bg-subtle 是白, 白卡上白底等于没底
-  background: 'var(--bg-hover)',
-  borderRadius: 'var(--radius-lg)',
-  fontSize: 'var(--text-xs)',
-  color: 'var(--text-secondary)',
-}
-
-const detailRowStyle: React.CSSProperties = {
-  display: 'flex',
-  alignItems: 'baseline',
-  gap: 8,
-  padding: '1px 0',
-  flexWrap: 'wrap',
-}
-
-const detailKeyStyle: React.CSSProperties = {
-  color: 'var(--text-tertiary)',
-  minWidth: 72,
-  flexShrink: 0,
-}
-
-const detailValStyle: React.CSSProperties = {
-  flex: 1,
-  color: 'var(--text-primary)',
-}
-
-const probRowStyle: React.CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  gap: 8,
-  padding: '1px 0',
-}
-
-const probLabelStyle: React.CSSProperties = {
-  minWidth: 76,
-  color: 'var(--text-secondary)',
-}
-
-const probTrackStyle: React.CSSProperties = {
-  flex: 1,
-  height: 5,
-  background: 'var(--border-default)',
-  borderRadius: 3,
-  overflow: 'hidden',
-}
-
-const probFillStyle: React.CSSProperties = {
-  height: '100%',
-  borderRadius: 3,
-  transition: 'width .2s ease',
-}
-
-const probValueStyle: React.CSSProperties = {
-  minWidth: 30,
-  textAlign: 'right',
-  fontVariantNumeric: 'tabular-nums',
-}
-
-const probHintStyle: React.CSSProperties = {
-  color: 'var(--text-tertiary)',
-  fontSize: 'var(--text-xs)',
-  marginTop: 2,
-  lineHeight: 1.4,
-}
-
-const streamingBoxStyle: React.CSSProperties = {
-  padding: '8px 12px',
-  background: COLORS.subtle,
-  border: `1px dashed ${COLORS.border}`,
-  borderRadius: 'var(--radius-lg)',
-  color: 'var(--text-tertiary)',
-  fontSize: 'var(--text-sm)',
-  display: 'inline-flex',
-  alignItems: 'center',
-  gap: 6,
-  marginBottom: 10,
-}
-
 // ============================================================
 // 组件入口(根据 mode 选择对应渲染器)
 // ============================================================

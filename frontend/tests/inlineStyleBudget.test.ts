@@ -52,6 +52,8 @@ function walk(dir: string, exts: string[], out: string[] = []): string[] {
 const EXCEPTIONS: Record<string, string> = {
   'components/DashboardView.tsx:326':
     'AntV Charts 的 <Line> —— stroke / lineWidth 是**图形属性**(画进 canvas/SVG), 不是 CSS; 收进样式层画不出来',
+  'components/DocumentManager.tsx:329':
+    'antd <Dragger> 的 style prop —— antd 的 CSS-in-JS 给 `.ant-upload-wrapper .ant-upload-drag` 写了 background / border / border-radius, 悬停与拖拽态还有更高特异性的描边色 (0,4,0); **内联样式压得住它, 单类名压不住** ⇒ 搬进类名等于把 antd 的默认灰实线描边放回来 (行为变更)。可选替代: 用 `.doc-upload-dragger .ant-upload.ant-upload-drag` (0,3,0) + 显式钉住 hover 描边, 但那等于把我们钉在 antd 的内部类名上 ⇒ 本批登记豁免, 保留内联。',
 }
 
 interface Site {

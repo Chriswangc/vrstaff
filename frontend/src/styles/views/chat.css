@@ -1184,3 +1184,173 @@
     padding-right: var(--space-3);
   }
 }
+
+/* ============================================================
+   UX-v6 P2 (A 组) —— 模块级样式对象收编进样式层
+   ============================================================ */
+
+
+/* ============================================================
+   ThinkingProcess.tsx — 思考过程 (UX-v6 P2: 模块级样式对象收编)
+   ------------------------------------------------------------
+   ⚠️ 容器刻意**没有**边框和底色了。
+     原来是一个 `1px dashed` + 灰底的独立盒子, 视觉上等于"这块信息是外挂的、
+     可折叠的、不重要"。现在思考详情是 TraceRail 展开态的**内容区**,
+     外框由链路带提供 —— 虚线盒与链路带首尾相接, 变成两个套在一起的框。
+   ============================================================ */
+.tp-process-container
+{
+  padding: 2px 0;
+  margin-bottom: 10px;
+  font-size: var(--text-sm);
+}
+
+.tp-process-header
+{
+  font-size: var(--text-xs);
+  font-weight: var(--weight-display);
+  color: var(--text-tertiary);
+  letter-spacing: 0.4px;
+  margin-bottom: 6px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  /* ⚠️ 原来这里有 textTransform: uppercase —— 中文没有大写形式,
+     这条 CSS 对本组件唯一的实际使用者(中文标签)是纯噪音。 */
+}
+
+.tp-process-subheader
+{
+  font-size: var(--text-xs);
+  font-weight: var(--weight-display);
+  color: var(--text-secondary);
+  margin-bottom: 6px;
+}
+
+.tp-step-row
+{
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--text-secondary);
+  line-height: var(--leading-body);
+  padding: 2px 0;
+}
+
+.tp-step-block
+{
+  margin-bottom: 6px;
+}
+
+.tp-step-index
+{
+  color: var(--brand);
+  font-weight: var(--weight-display);
+  flex-shrink: 0;
+}
+
+/* ⭐ 用 .ant-tag 复合选择器 (0,2,0) 压过 antd 的 .ant-tag (0,1,0):
+   antd 给 Tag 定了 line-height: 20px / padding-inline / margin-inline-end,
+   而这个"迷你意图标签"要的是更紧凑的一档 —— 组件内联样式时代是内联压 antd,
+   搬进类名后必须靠特异性保住。 */
+.ant-tag.tp-mini-tag
+{
+  margin: 0 0 0 4px;
+  font-size: var(--text-xs);
+  line-height: var(--leading-body);
+  padding: 0 4px;
+}
+
+.tp-step-desc
+{
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  margin-left: 2px;
+}
+
+.tp-detail-box
+{
+  margin-top: var(--space-1);
+  margin-left: 22px;
+  padding: 6px 8px;
+  /* ⚠️ 原来这里写的是 `2px solid ${COLORS.primary}` —— COLORS.primary
+     就是 'var(--brand)' (模块常量) ⇒ 静态, 直接落成 token 引用。 */
+  border-left: 2px solid var(--brand);
+  /* ⚠️ 浅色下凹陷面用 bg-hover —— bg-subtle 是白, 白卡上白底等于没底 */
+  background: var(--bg-hover);
+  border-radius: var(--radius-lg);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.tp-detail-row
+{
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: 1px 0;
+  flex-wrap: wrap;
+}
+
+.tp-detail-key
+{
+  color: var(--text-tertiary);
+  min-width: 72px;
+  flex-shrink: 0;
+}
+
+.tp-detail-val
+{
+  flex: 1;
+  color: var(--text-primary);
+}
+
+.tp-prob-row
+{
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 1px 0;
+}
+
+.tp-prob-track
+{
+  flex: 1;
+  height: 5px;
+  background: var(--border-default);
+  /* 3px → var(--radius-xs) (2px): 样式层的 border-radius 不许字面量
+     (tests/antdComponentTokens.test.ts 的 F7-c 守卫) */
+  border-radius: var(--radius-xs);
+  overflow: hidden;
+}
+
+.tp-prob-value
+{
+  min-width: 30px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.tp-prob-hint
+{
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  margin-top: 2px;
+  line-height: var(--leading-body);
+}
+
+.tp-streaming-box
+{
+  padding: 8px 12px;
+  /* 原来写的是 COLORS.subtle / COLORS.border —— 都是 'var(--bg-hover)' /
+     'var(--border-default)' (模块常量) ⇒ 静态, 直接落成 token 引用。 */
+  background: var(--bg-hover);
+  border: 1px dashed var(--border-default);
+  border-radius: var(--radius-lg);
+  color: var(--text-tertiary);
+  font-size: var(--text-sm);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}

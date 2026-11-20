@@ -347,11 +347,11 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
   }
 
   return (
-    <div style={styles.layout}>
+    <div className="graph-layout">
       {/* 工具条：极简、右侧对齐 */}
-      <div style={styles.toolbar}>
+      <div className="graph-toolbar">
         <span
-          style={styles.stats}
+          className="graph-stats"
           data-testid="graph-stats"
           title={statsTitle}
         >
@@ -371,10 +371,10 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
       </div>
 
       {/* 画布 */}
-      <div style={styles.canvasWrap}>
+      <div className="graph-canvas-wrap">
         {/* 加载骨架（替代 Spinner 旋转） */}
         {loading && (
-          <div style={styles.loadingOverlay}>
+          <div className="graph-loading-overlay">
             <div className="skeleton skeleton--w-140-h-12-br-4-mb-12" />
             <div className="skeleton skeleton--w-220-h-12-br-4-mb-12" />
             <div className="skeleton skeleton--w-180-h-12-br-4" />
@@ -383,13 +383,13 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
 
         {/* 错误态 */}
         {error && !loading && (
-          <div style={styles.center}>
+          <div className="graph-center">
             <Empty description={error} />
           </div>
         )}
 
         {/* G6 画布 */}
-        <div ref={containerRef} style={styles.canvas} />
+        <div ref={containerRef} className="graph-canvas" />
 
         {/* ⭐ 图例 (可点击筛选)
          *
@@ -410,8 +410,8 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
          *   那是数据驱动的 —— 数据没来时显示一个"0 节点"的图例是在骗人。
          *   同理, 图里一个节点都没有时也不显示图例(空壳没有意义)。 */}
         {rawData && dataLabels.size > 0 && (
-        <div style={styles.legend} data-testid="graph-legend">
-          <div style={styles.legendTitle}>图例 · 点击筛选</div>
+        <div className="graph-legend" data-testid="graph-legend">
+          <div className="graph-legend-title">图例 · 点击筛选</div>
           {/* ⭐ 图例条目**跟着数据走**(只列图里真有的标签):
               写死那 9 种标签会漏掉 Tool 这类"别处写进来的"标签 ——
               实测共享图谱 222 个节点里有 8 个 Tool, 它们不在那 9 种里,
@@ -506,8 +506,8 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
             </SemanticTag>
             <div className="graph-box-mt graph-box-mt--mt-16">
               {Object.entries(detail.node).map(([k, v]) => (
-                <div key={k} style={styles.attrRow}>
-                  <span style={styles.attrKey}>{k}</span>
+                <div key={k} className="graph-attr-row">
+                  <span className="graph-attr-key">{k}</span>
                   <span
                     className="fe-graph-attr-val"
                     style={cssVars({
@@ -531,7 +531,7 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
                   关联节点（{neighborTotalText}）
                 </h4>
                 {detail.neighbors.map((nb, i) => (
-                  <div key={i} style={styles.neighborRow}>
+                  <div key={i} className="graph-neighbor-row">
                     <span className="graph-box graph-box--w-10-h-10-br-50pct-fs2-0 fe-graph-dot fe-bg fe-border" style={cssVars({ '--fe-bg': colors.labels[nb.label] ? colors.nodeFill : colors.nodeFillFallback, '--fe-border': `1px solid ${colors.labels[nb.label] || colors.accentFallback}` })} />
                     <span className="graph-text graph-text--fw-500">{nb.name}</span>
                     <span className="graph-box-c graph-box-c--c-muted-fs-xs-ml-auto">
@@ -548,108 +548,3 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
   )
 }
 
-const styles: Record<string, React.CSSProperties> = {
-  layout: {
-    display: 'flex',
-    flexDirection: 'column',
-    height: '100%',
-    // ⭐ 浅色主题下, 图谱是一张**浮在浅灰画布上的白卡**(工具条 + 画布合成
-    //   一张卡: 工具条只有上/左/右边, 画布只有下/左/右边)。
-    //   暗色版是全出血的 —— 那时 bg-canvas 与 bg-app 只差一点点, 看不出接缝;
-    //   浅色下全出血的白会顶到视口边缘, 失去边界。
-    padding: 'var(--space-4)',
-    background: 'var(--bg-app)',
-    boxSizing: 'border-box',
-  },
-  toolbar: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--space-2)',
-    padding: 'var(--space-2) var(--space-4)',
-    background: 'var(--bg-canvas)',
-    border: '1px solid var(--border-default)',
-    borderBottom: 'none',
-    borderRadius: 'var(--radius-lg) var(--radius-lg) 0 0',
-    flexShrink: 0,
-  },
-  stats: {
-    fontSize: 'var(--text-xs)',
-    color: 'var(--text-tertiary)',
-  },
-  canvasWrap: {
-    flex: 1,
-    position: 'relative',
-    background: 'var(--bg-canvas)',
-    border: '1px solid var(--border-default)',
-    borderRadius: '0 0 var(--radius-lg) var(--radius-lg)',
-    overflow: 'hidden',
-  },
-  loadingOverlay: {
-    position: 'absolute',
-    inset: 0,
-    zIndex: 10,
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    // ⚠️ 原值 rgba(255,255,255,0.85) 是**硬编码白色** —— 暗色模式下加载
-    //   图谱会先闪一整块白屏, 再变成黑底, 视觉上像闪退。
-    //   --bg-glass 亮暗双主题都已正确定义 (亮 rgba(255,255,255,.72) / 暗 rgba(9,9,11,.72))。
-    background: 'var(--bg-glass)',
-  },
-  center: {
-    position: 'absolute',
-    inset: 0,
-    zIndex: 10,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  canvas: {
-    width: '100%',
-    height: '100%',
-  },
-  attrRow: {
-    marginBottom: 'var(--space-2)',
-    fontSize: 'var(--text-sm)',
-  },
-  attrKey: {
-    color: 'var(--text-tertiary)',
-    marginRight: 'var(--space-2)',
-    fontSize: 'var(--text-xs)',
-  },
-  neighborRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--space-2)',
-    padding: '6px 0',
-    fontSize: 'var(--text-sm)',
-    borderBottom: '1px solid var(--border-subtle)',
-  },
-  legend: {
-    position: 'absolute',
-    top: 16,
-    right: 16,
-    padding: 'var(--space-3)',
-    background: 'var(--bg-canvas)',
-    border: '1px solid var(--border-default)',
-    borderRadius: 'var(--radius-md)',
-    boxShadow: 'var(--shadow-md)',
-    // 2026-11-07: 1000 与 antd Drawer 同值, 靠 DOM 顺序裁决 —— 收敛到 20:
-    // 容器内仍压住 G6 画布与 loading 层(10), 又绝不与任何抽屉平级。
-    zIndex: 20,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 4,
-    minWidth: 120,
-    maxHeight: 'calc(100% - 32px)',
-    overflowY: 'auto',
-  },
-  legendTitle: {
-    fontSize: 'var(--text-xs)',
-    color: 'var(--text-tertiary)',
-    fontWeight: 600,
-    marginBottom: 2,
-    letterSpacing: 0.3,
-  },
-}
