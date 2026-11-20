@@ -92,10 +92,11 @@
 
 - **PRD 里记的行号（`:377` / `:49-55`）已漂移**：B2 / B3 批次改过这两个文件，
   上表是漂移后的真实行号。
-- **第三处漂移（本次未改，待裁定）**：规约 §8 守卫清单写的
-  `backend/tests/api/test_autonomy_endpoint.py` **不存在**，实际文件是
-  `backend/tests/tasks/test_autonomy_endpoint.py`（该守卫文件确实存在，`:5` 行注明对应规约 §7）。
-  本批只改派单点名的两处，这一处未动。
+- **第三处漂移（已由技术总监裁定并改正）**：规约 §8 守卫清单写的
+  `backend/tests/api/test_autonomy_endpoint.py` **不存在**（整个 `backend/tests/api/` 目录都没有），
+  实际文件是 `backend/tests/tasks/test_autonomy_endpoint.py`（该守卫文件确实存在，`:5` 行注明对应规约 §7）。
+  ⇒ 规约 §8 该行已改为 `backend/tests/tasks/test_autonomy_endpoint.py`（提交 `9229012`），
+  理由与前两处同源：**以实现为准**，规约里写不存在的路径比不写更糟。
 
 ---
 
@@ -103,10 +104,11 @@
 
 | 条目 | 现在能说什么 | 需要什么才能核实 |
 |---|---|---|
-| 守卫「能红」未被本批重验 | 守卫文件**存在**（见 §6 锚点清单）；**本批未跑 pytest** | 一台空闲机器 + `cd backend && pytest tests/tasks/test_watchdog.py tests/tasks/test_trigger_filter.py tests/agents/test_speculative.py tests/retrieval/test_context_budget.py tests/tasks/test_settings_store.py tests/tasks/test_autonomy_endpoint.py -q`（约 1 分钟）。**本批未跑**：机器上正在跑全量，仓库纪律禁止并发两个 pytest |
+| 守卫「能红」的复核 | **已由技术总监复核（本批之后）**：发布分支上后端全量四段 **3601 passed / 5 skipped / 0 failed**，含这 6 个守卫文件；另有 3 条相关锚点已实跑变异（`--only` 子集）确认**变异后守卫变红** | 想自己再验：`cd backend && pytest tests/tasks/test_watchdog.py tests/tasks/test_trigger_filter.py tests/agents/test_speculative.py tests/retrieval/test_context_budget.py tests/tasks/test_settings_store.py tests/tasks/test_autonomy_endpoint.py -q`（约 1 分钟） |
 | 开关打开后的端到端行为 | 代码路径完整（§1 第 3/4/6/7 行），**未实测** | 起后端 + `PUT /api/settings/super_agent.trigger=true` + 打一发签名 webhook，看是否返回 202 且收件箱落 `PENDING_LLM`；需要 `DEEPSEEK_API_KEY`（二筛要真模型） |
 | Trigger 二筛的判定质量 | 结构化契约在（`{accept, reason}`，`backend/app/tasks/trigger_inbox.py:295`），**质量未评测** | 一份带标准答案的二筛标注集 + 跑 `backend/app/evaluation/` 侧的评测集；目前**没有**这份集 ⇒ 报"未评测" |
 | 投机任务的打扰纪律（永不主动外发） | 代码里结果只落任务域（`backend/app/agents/speculative.py:362`），**未实测** | 起后端 + 触发一次投机 + 确认无外发通道被调用；需要真模型 |
+| 投机**只读预跑**的实际可用性 | **已实测（负面结论，不是"未验证"）**：投机判据覆盖的两个意图 `troubleshoot` / `claim` **全部**映射到 `it_support`（`backend/app/agents/speculative.py` 的 `_EMPLOYEE_BY_INTENT`），而它名下**没有 READ 档 MCP server** —— 只有 `shell_server`（DESTRUCTIVE）与 `workspace_server`（WRITE）⇒ 只读预跑拿到的每个工具都会被投机 READ 闸 DENY ⇒ **这条机制在当前 profile 声明下跑不出任何东西**（`usable=False`、`allowed_tools=[]`，由 `backend/app/agents/speculative.py:282` 的 `speculative_read_policy()` 给出，后端 `backend/app/api/autonomy.py` 的 `read_policy` 字段直接透出） | 要它能跑，**需要产品裁定**（不是代码缺陷）：① 给 `it_support` 挂一个 READ 档 MCP server；② 把投机意图从这两个意图摘掉；③ 接受现状，让面板照实显示"在跑但跑不出东西"。复现：`cd backend && .venv/Scripts/python.exe -c "from app.agents import speculative as s; print(s.speculative_read_policy())"` |
 | 前端「自主运行」面板 | 组件存在（`frontend/src/components/AutonomyPanel.tsx`）+ 守卫存在（`frontend/tests/autonomyPanel.test.tsx`），**本批未跑 vitest** | `cd frontend && npx vitest run tests/autonomyPanel.test.tsx` |
 | 官方原文与二手描述 | **未取得**（本批复核：官网目录与首页无该条目；`harness.deepseek.com` 404；网页搜索工具不可用） | 拿到原文 PDF / 官方链接后逐条核对本表的机制名与边界；在此之前本表**以项目内规约为准** |
 
