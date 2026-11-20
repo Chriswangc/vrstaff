@@ -158,7 +158,7 @@ export default function LlmCostPanel() {
           {calls}
           {row.calls_estimated > 0 ? (
             <Tooltip title="其中含本地估算的 token 用量">
-              <SemanticTag tone="var(--warning)" style={{ marginLeft: 6 }}>
+              <SemanticTag tone="var(--warning)" className="fe-tag-meta-sm">
                 估算 {row.calls_estimated}
               </SemanticTag>
             </Tooltip>
@@ -207,7 +207,7 @@ export default function LlmCostPanel() {
           LLM 成本账目
           <Tooltip title="成本 = token 用量 × 单价, 两者都可能是估算值, 看的是量级不是账单">
             <InfoCircleOutlined
-              style={{ marginLeft: 8, color: 'var(--text-tertiary)', fontSize: 13 }}
+              className="fe-icon-info"
             />
           </Tooltip>
         </span>
@@ -221,13 +221,13 @@ export default function LlmCostPanel() {
         </span>
       }
     >
-      <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
+      <Row gutter={[16, 16]} className="fe-row-gap">
         <Col xs={12} sm={6}>
           <div style={styles.metricLabel}>LLM 调用</div>
           <div style={styles.metricValue}>
             {costDegraded ? '—' : summary.llm_calls}
             {hasEstimate ? (
-              <SemanticTag tone="var(--warning)" style={{ marginLeft: 8 }}>
+              <SemanticTag tone="var(--warning)" className="fe-tag-meta">
                 含估算
               </SemanticTag>
             ) : null}

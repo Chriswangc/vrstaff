@@ -25,6 +25,7 @@ import { useConversationStore } from '../stores/conversation'
 import { useAuthStore } from '../stores/auth'
 import SemanticTag from './SemanticTag'
 import PageEmpty from './PageEmpty'
+import { cssVars } from '../theme/cssVars'
 
 interface Props {
   conversations: Conversation[]
@@ -133,7 +134,7 @@ export default function Sidebar({
         label: (
           <div className="side-block side-block--d-flex-fd-col-mw-0">
             <div
-              className="side-row side-row--fs-sm-c-primary-ov-hidden-tov-ellipsis-ws-nowrap" style={{ fontWeight: c.id === activeId ? 500 : 400 }}
+              className="side-row side-row--fs-sm-c-primary-ov-hidden-tov-ellipsis-ws-nowrap fe-weight" style={cssVars({ '--fe-weight': c.id === activeId ? 500 : 400 })}
             >
               {c.title || `新会话 ${untitledOrdinal.get(c.id) ?? ''}`}
             </div>
@@ -323,7 +324,7 @@ export default function Sidebar({
           新建会话
         </Button>
         <Input
-          prefix={<SearchOutlined style={{ color: 'var(--text-tertiary)' }} />}
+          prefix={<SearchOutlined className="fe-icon-tertiary" />}
           placeholder="搜索历史会话"
           allowClear
           value={searchQuery}

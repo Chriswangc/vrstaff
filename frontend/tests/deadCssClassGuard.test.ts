@@ -137,9 +137,15 @@ function classIsAlive(name: string): boolean {
   return false
 }
 
-/** antd 的类名: 运行时注入, 不该要求出现在我们的源码里。 */
+/**
+ * antd 的类名: 运行时注入, 不该要求出现在我们的源码里。
+ *
+ * ⚠️ 图标的类名是 **`anticon`**(没有中间的连字符) —— 它同样是 antd 注入的,
+ *   源码里只会写 `<InfoCircleOutlined />` 这种组件名, 不会出现 "anticon" 字面量。
+ *   ⇒ 2026-11-20 批次 UX-v5: 规则从 `ant-` 前缀放宽到 `ant` 词头。
+ */
 function isAntdClass(name: string): boolean {
-  return name.startsWith('ant-')
+  return name.startsWith('ant-') || name === 'anticon'
 }
 
 describe('样式层不许留死规则 (8-P)', () => {

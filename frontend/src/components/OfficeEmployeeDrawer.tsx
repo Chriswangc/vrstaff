@@ -36,6 +36,7 @@ import { useNavigationStore } from '../stores/navigation'
 import { fetchPhase } from './fetchState'
 import FetchNotice from './FetchNotice'
 import type { OfficeEmployeeDetail } from '../api/office'
+import { cssVars } from '../theme/cssVars'
 
 /**
  * ⭐⭐ 员工详情**正文** (不含抽屉外壳) —— 2026-10-29 双模块 IA 重塑。
@@ -161,7 +162,7 @@ export function OfficeEmployeeDetailBody({
 
       {/* ⭐ 详情取不到 → 显式错误 + 重试。绝不渲染成空列表。 */}
       {error && !loading && (
-        <Space direction="vertical" size={12} style={{ width: '100%' }}>
+        <Space direction="vertical" size={12} className="fe-control-full">
           <PageEmpty
             size="panel"
             description={
@@ -181,10 +182,10 @@ export function OfficeEmployeeDetailBody({
       )}
 
       {detail && (
-        <Space direction="vertical" size={20} style={{ width: '100%' }}>
+        <Space direction="vertical" size={20} className="fe-control-full">
           {/* ---------- 状态 ---------- */}
           <div className="oed-row oed-row--d-flex-ai-center-g-8-fw2-wrap">
-            <span className="oed-text-fs-2 oed-text-fs-2--fs-sm" style={{ color: workStateTone(state) }}>
+            <span className="oed-text-fs-2 oed-text-fs-2--fs-sm fe-color" style={cssVars({ '--fe-color': workStateTone(state) })}>
               {WORK_STATE_LABELS[state] ?? WORK_STATE_LABELS.unknown}
             </span>
             {showPendingBadge && (
@@ -228,7 +229,7 @@ export function OfficeEmployeeDetailBody({
                     key: 'status',
                     label: '状态',
                     children: (
-                      <span style={{ color: statusTone(detail.current_task.status) }}>
+                      <span className="fe-color" style={cssVars({ '--fe-color': statusTone(detail.current_task.status) })}>
                         {STATUS_LABELS[detail.current_task.status as keyof typeof STATUS_LABELS] ??
                           detail.current_task.status}
                       </span>
@@ -249,8 +250,8 @@ export function OfficeEmployeeDetailBody({
                   <li key={`${a.task_id}-${a.id}`} className="office-drawer-action">
                     <span className="office-drawer-action-tool">{a.tool_name}</span>
                     <span
-                      className="office-drawer-action-risk"
-                      style={{ color: riskTone(a.risk_level) }}
+                      className="office-drawer-action-risk fe-color"
+                      style={cssVars({ '--fe-color': riskTone(a.risk_level) })}
                     >
                       {RISK_LABELS[a.risk_level]?.text ?? a.risk_level}
                     </span>
@@ -273,7 +274,7 @@ export function OfficeEmployeeDetailBody({
                 {(detailRecentTasks ?? []).map((t) => (
                   <li key={t.task_id} className="office-drawer-task">
                     <span className="office-drawer-task-title">{t.title}</span>
-                    <span className="oed-text-fs-4 oed-text-fs-4--fs-xs" style={{ color: statusTone(t.status) }}>
+                    <span className="oed-text-fs-4 oed-text-fs-4--fs-xs fe-color" style={cssVars({ '--fe-color': statusTone(t.status) })}>
                       {STATUS_LABELS[t.status as keyof typeof STATUS_LABELS] ?? t.status}
                     </span>
                     {/* ⭐ demo 夹具必须被标出来 —— 否则用户会以为那是真派过的活 */}
@@ -392,7 +393,7 @@ function Dim({ children }: { children: React.ReactNode }) {
 function Stat({ label, value, tone }: { label: string; value: number; tone?: string }) {
   return (
     <div className="oed-col-g oed-col-g--d-flex-fd-col-g-2">
-      <span className="stat-number stat-number--fs-lg" style={{ color: tone ?? 'var(--text-primary)' }}>
+      <span className="stat-number stat-number--fs-lg fe-color" style={cssVars({ '--fe-color': tone ?? 'var(--text-primary)' })}>
         {value}
       </span>
       <span className="oed-text-fs oed-text-fs--fs-xs-c-muted">{label}</span>

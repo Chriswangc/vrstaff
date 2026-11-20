@@ -47,6 +47,7 @@ import {
 } from '@ant-design/icons'
 import type { ThinkingStep, AgentRole, SourceItem } from '../stores/chat'
 import { intentTone } from '../theme/semantic'
+import { cssVars } from '../theme/cssVars'
 
 // ============================================================
 // 意图 → 文案 / 色 (与后端 ROLE_MAP 的 6 意图对齐)
@@ -180,16 +181,12 @@ const RailNode = memo(function RailNode({
     <span
       data-testid="rail-node"
       data-state={isCurrent ? 'current' : status}
-      className={isCurrent && status !== 'failed' ? 'rail-node-active' : undefined}
-      style={{
-        width: NODE_SIZE,
-        height: NODE_SIZE,
-        borderRadius: '50%',
-        background,
-        border: `1.5px solid ${border}`,
-        flexShrink: 0,
-        display: 'inline-block',
-      }}
+      className={`fe-rail-node${isCurrent && status !== 'failed' ? ' rail-node-active' : ''}`}
+      style={cssVars({
+        '--fe-size': NODE_SIZE,
+        '--fe-bg': background,
+        '--fe-border': `1.5px solid ${border}`,
+      })}
     />
   )
 })
@@ -203,7 +200,7 @@ const RailLink = memo(function RailLink({ spent }: { spent: boolean }) {
     <span
       data-testid="rail-link"
       aria-hidden="true"
-      className="rail-block rail-block--w-14-h-1-fs2-0-d-inline-block" style={{ background: spent ? 'var(--rail-spent)' : 'var(--rail-track)' }}
+      className="rail-block rail-block--w-14-h-1-fs2-0-d-inline-block fe-bg" style={cssVars({ '--fe-bg': spent ? 'var(--rail-spent)' : 'var(--rail-track)' })}
     />
   )
 })
@@ -319,7 +316,7 @@ export default function TraceRail({
             文字仍走 text token, 保证暗色下的对比度不受浅色色值拖累。 */}
         <span
           data-testid="rail-role"
-          className="rail-block-d-2 rail-block-d-2--d-inline-flex-ai-center-g-5-pl-6-fs-sm-fw-500-c-primary" style={{ borderLeft: `2px solid ${role.color || 'var(--brand)'}` }}
+          className="rail-block-d-2 rail-block-d-2--d-inline-flex-ai-center-g-5-pl-6-fs-sm-fw-500-c-primary fe-border-left" style={cssVars({ '--fe-border-left': `2px solid ${role.color || 'var(--brand)'}` })}
         >
           {role.name}
         </span>
@@ -327,7 +324,7 @@ export default function TraceRail({
         {intentLabelText && (
           <span
             data-testid="rail-intent"
-            className="rail-box-fs rail-box-fs--fs-xs-p-1px-6px-br-radius-xs-c-secondary-ws-nowrap" style={{ background: (intent && intentTone(intent).tint) || 'var(--bg-hover)' }}
+            className="rail-box-fs rail-box-fs--fs-xs-p-1px-6px-br-radius-xs-c-secondary-ws-nowrap fe-bg" style={cssVars({ '--fe-bg': (intent && intentTone(intent).tint) || 'var(--bg-hover)' })}
           >
             {intentLabelText}
           </span>
@@ -351,7 +348,7 @@ export default function TraceRail({
         {/* 流式态: 一个轻量的"正在处理"提示 (不叠 spinner, 见文件头取舍 3) */}
         {isStreaming && (
           <ThunderboltOutlined
-            style={{ fontSize: 'var(--text-xs)', color: 'var(--rail-active)' }}
+            className="fe-icon-rail"
             aria-label="正在处理"
           />
         )}

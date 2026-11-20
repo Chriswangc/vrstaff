@@ -208,7 +208,7 @@ export default function DocumentPermissionModal({ doc, open, onClose, onSaved }:
           <Select
             value={team}
             onChange={setTeam}
-            style={{ width: '100%' }}
+            className="fe-control-full"
             placeholder={teamsError ? '团队列表取不到' : '选择团队'}
             // ⚠️ 8-W: 取不到团队列表时**禁用**下拉 —— 让一个"必然选不出结果"
             //   的控件继续可点, 用户只会反复试。
@@ -235,7 +235,7 @@ export default function DocumentPermissionModal({ doc, open, onClose, onSaved }:
           <Select
             value={security}
             onChange={setSecurity}
-            style={{ width: '100%' }}
+            className="fe-control-full"
             placeholder="选择密级"
             options={[
               { value: 'public', label: '公开 (public) — 所有用户可读' },
@@ -256,7 +256,7 @@ export default function DocumentPermissionModal({ doc, open, onClose, onSaved }:
           <Select
             value={status}
             onChange={setStatus}
-            style={{ width: '100%' }}
+            className="fe-control-full"
             placeholder="选择状态"
             options={[
               { value: 'draft', label: '草稿 (draft) — 仅作者 + admin 可见' },

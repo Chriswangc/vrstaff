@@ -57,15 +57,7 @@ export default function UserMenu() {
                   {(user.roles ?? []).map((r) => (
                     <Tag
                       key={r}
-                      style={{
-                        fontSize: 'var(--text-xs)',
-                        lineHeight: '14px',
-                        padding: '0 4px',
-                        margin: 0,
-                        background: 'transparent',
-                        borderColor: 'var(--border-default)',
-                        color: 'var(--text-tertiary)',
-                      }}
+                      className="fe-tag-user"
                     >
                       {roleLabel(user, r)}
                     </Tag>
@@ -94,15 +86,7 @@ export default function UserMenu() {
       <button type="button" className="user-menu-trigger" aria-label={`账号：${user.username}`}>
         <Avatar
           size={30}
-          style={{
-            background: 'var(--bg-active)',
-            border: '1px solid var(--border-default)',
-            color: 'var(--brand-text)',
-            fontFamily: 'var(--font-display)',
-            fontSize: 'var(--text-sm)',
-            fontWeight: 600,
-            letterSpacing: '0.02em',
-          }}
+          className="fe-avatar-user"
         >
           {initialsOf(user.username)}
         </Avatar>

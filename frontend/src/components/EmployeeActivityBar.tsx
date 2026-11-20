@@ -20,6 +20,7 @@ import { EmployeeAvatar } from './EmployeeAvatar'
 import { RISK_TONE_BY_RISK } from './employeesTokens'
 import { useChatStore } from '../stores/chat'
 import { RISK_LABELS } from '../stores/workforce'
+import { cssVars } from '../theme/cssVars'
 
 function EmployeeActivityBarImpl() {
   const employee = useChatStore((s) => s.activeEmployee)
@@ -91,7 +92,7 @@ function EmployeeActivityBarImpl() {
               className="eab-block-ai-2 eab-block-ai-2--d-flex-ai-baseline-g-space-2-fs-xs-mw-0"
             >
               <span
-                className="eab-box eab-box--ff-font-mono-fs2-0-mw-56" style={{ color: RISK_TONE_BY_RISK[a.riskLevel] ?? 'var(--text-tertiary)' }}
+                className="eab-box eab-box--ff-font-mono-fs2-0-mw-56 fe-color" style={cssVars({ '--fe-color': RISK_TONE_BY_RISK[a.riskLevel] ?? 'var(--text-tertiary)' })}
               >
                 {RISK_LABELS[a.riskLevel]?.text ?? a.riskLevel}
               </span>

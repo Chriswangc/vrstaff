@@ -45,6 +45,7 @@ import type { ThoughtChainItem } from '@ant-design/x/es/thought-chain'
 import { EmployeeAvatar } from './EmployeeAvatar'
 import SemanticTag from './SemanticTag'
 import { INTENT_TONES, intentTone } from '../theme/semantic'
+import { cssVars } from '../theme/cssVars'
 
 // ============================================================
 // 类型定义(与后端 SSE step_type 对齐)
@@ -177,9 +178,9 @@ const MODE_META: Record<ThinkingMode, { icon: React.ReactNode; label: string }> 
 // ============================================================
 
 function StatusIcon({ status }: { status: ThinkingStep['status'] }) {
-  if (status === 'running') return <ClockCircleOutlined style={{ color: COLORS.warning }} spin />
-  if (status === 'failed') return <CloseCircleOutlined style={{ color: COLORS.failed }} />
-  return <CheckCircleOutlined style={{ color: COLORS.success }} />
+  if (status === 'running') return <ClockCircleOutlined className="fe-icon-clock" style={cssVars({ '--fe-color': COLORS.warning })} spin />
+  if (status === 'failed') return <CloseCircleOutlined className="fe-icon-close" style={cssVars({ '--fe-color': COLORS.failed })} />
+  return <CheckCircleOutlined className="fe-icon-check" style={cssVars({ '--fe-color': COLORS.success })} />
 }
 
 // ============================================================
@@ -190,10 +191,10 @@ function StatusIcon({ status }: { status: ThinkingStep['status'] }) {
 function ProbBar({ label, value, highlight }: { label: string; value: number; highlight?: boolean }) {
   return (
     <div style={probRowStyle}>
-      <span className="tp-box tp-box--mw-76-c-secondary" style={{ fontWeight: highlight ? 600 : 400 }}>{label}</span>
+      <span className="tp-box tp-box--mw-76-c-secondary fe-weight" style={cssVars({ '--fe-weight': highlight ? 600 : 400 })}>{label}</span>
       <div style={probTrackStyle}>
         <div
-          className="tp-box-h tp-box-h--h-full-br-3-tr-width-d2s-ease" style={{ width: `${Math.max(0, Math.min(1, value)) * 100}%`, background: highlight ? COLORS.primary : COLORS.muted }}
+          className="tp-box-h tp-box-h--h-full-br-3-tr-width-d2s-ease fe-bg fe-width" style={cssVars({ '--fe-width': `${Math.max(0, Math.min(1, value)) * 100}%`, '--fe-bg': highlight ? COLORS.primary : COLORS.muted })}
         />
       </div>
       <span style={probValueStyle}>{value.toFixed(2)}</span>
@@ -221,7 +222,7 @@ function SourceTag({ source }: { source: string }) {
     // violet = 判定模型的专属色相 (semantic.ts 的 --accent-violet 语义)
     <SemanticTag
       tone={isDecision ? 'var(--accent-violet)' : 'var(--text-tertiary)'}
-      style={{ marginLeft: 6, fontSize: 11 }}
+      className="fe-tag-mini"
       title={tip}
     >
       {isDecision ? 'Jev 判定' : 'DeepSeek'}
@@ -262,7 +263,7 @@ function EmployeeChip({ data, size = 20 }: { data: Record<string, any>; size?: n
       <EmployeeAvatar employeeId={id} size={size} title={name} />
       <b className="tp-text tp-text--fw-600">{name}</b>
       {data.title ? (
-        <span style={{ color: COLORS.muted }}>{String(data.title)}</span>
+        <span className="fe-color" style={cssVars({ '--fe-color': COLORS.muted })}>{String(data.title)}</span>
       ) : null}
     </>
   )
@@ -321,12 +322,12 @@ function StepDetail({
             <div className="tp-text-fs tp-text-fs--fs-sm-fw-600-c-primary">
               {String(d.display_name || d.employee_id)}
               {d.title ? (
-                <span className="tp-box-fw tp-box-fw--fw-400-ml-6" style={{ color: COLORS.muted }}>
+                <span className="tp-box-fw tp-box-fw--fw-400-ml-6 fe-color" style={cssVars({ '--fe-color': COLORS.muted })}>
                   {String(d.title)}
                 </span>
               ) : null}
             </div>
-            <div className="tp-box-fs tp-box-fs--fs-xs-mt-2" style={{ color: COLORS.muted }}>
+            <div className="tp-box-fs tp-box-fs--fs-xs-mt-2 fe-color" style={cssVars({ '--fe-color': COLORS.muted })}>
               {d.status === 'busy' ? '正在处理 · 工作中' : '受理处理中'}
             </div>
           </div>
@@ -350,7 +351,7 @@ function StepDetail({
               <EmployeeChip data={d} />
             </span>
             {rejected ? (
-              <span className="tp-text-fs-2 tp-text-fs-2--fs-xs" style={{ color: COLORS.warning }}>
+              <span className="tp-text-fs-2 tp-text-fs-2--fs-xs fe-color" style={cssVars({ '--fe-color': COLORS.warning })}>
                 转交未成（{rejected}），仍由本岗位处理
               </span>
             ) : null}
@@ -434,7 +435,7 @@ function StepDetail({
                   {Number(ts.confidence ?? 0).toFixed(2)}
                   <SemanticTag
                     tone={ts.trusted ? 'var(--success)' : 'var(--warning)'}
-                    style={{ marginLeft: 6, fontSize: 11 }}
+                    className="fe-tag-mini"
                   >
                     {ts.trusted ? '可采信(仅建议)' : '低于门限'}
                   </SemanticTag>
@@ -472,9 +473,9 @@ function StepDetail({
           k="合规规则"
           v={
             <span>
-              {d.disclaimer ? <SemanticTag tone="var(--brand-text)" style={{ marginRight: 4 }}>信息声明</SemanticTag> : null}
-              {d.masked ? <SemanticTag tone="var(--warning)" style={{ marginRight: 4 }}>敏感脱敏</SemanticTag> : null}
-              {d.transfer ? <SemanticTag tone="var(--danger)" style={{ marginRight: 4 }}>建议转人工</SemanticTag> : null}
+              {d.disclaimer ? <SemanticTag tone="var(--brand-text)" className="fe-tag-tiny">信息声明</SemanticTag> : null}
+              {d.masked ? <SemanticTag tone="var(--warning)" className="fe-tag-tiny">敏感脱敏</SemanticTag> : null}
+              {d.transfer ? <SemanticTag tone="var(--danger)" className="fe-tag-tiny">建议转人工</SemanticTag> : null}
               {!d.disclaimer && !d.masked && !d.transfer ? '无命中' : null}
             </span>
           }
@@ -503,7 +504,7 @@ function StepDetail({
         <DetailRow
           k="抽取实体"
           v={d.entities.map((e: string) => (
-            <SemanticTag key={e} tone="var(--accent-cyan)" style={{ marginRight: 4 }}>{e}</SemanticTag>
+            <SemanticTag key={e} tone="var(--accent-cyan)" className="fe-tag-tiny">{e}</SemanticTag>
           ))}
         />
       </div>
@@ -611,7 +612,7 @@ function StaticTimeline({ steps, isStreaming, thinkingNow }: ThinkingProcessProp
         <div style={headerStyle}>
           思考过程 ({steps.length} 步)
           {isStreaming && thinkingNow && (
-            <SemanticTag tone="var(--brand-text)" style={{ marginLeft: 'auto', fontSize: 11 }}>
+            <SemanticTag tone="var(--brand-text)" className="fe-tag-end">
               正在 {thinkingNow.label}
             </SemanticTag>
           )}
@@ -631,7 +632,7 @@ function StaticTimeline({ steps, isStreaming, thinkingNow }: ThinkingProcessProp
       <div style={headerStyle}>
         思考过程 ({steps.length} 步)
         {isStreaming && thinkingNow && (
-          <SemanticTag tone="var(--brand-text)" style={{ marginLeft: 'auto', fontSize: 11 }}>
+          <SemanticTag tone="var(--brand-text)" className="fe-tag-end">
             正在 {thinkingNow.label}
           </SemanticTag>
         )}
@@ -691,7 +692,7 @@ function ReactLoop({ steps }: ThinkingProcessProps) {
         <BranchesOutlined /> ReAct 智能体循环 ({steps.length} 步)
       </div>
       {steps.map((s, i) => (
-        <div key={i} className="tp-box-ml-2 tp-box-ml-2--ml-12-p-6px-10px" style={{ borderLeft: `2px solid ${COLORS.primary}` }}>
+        <div key={i} className="tp-box-ml-2 tp-box-ml-2--ml-12-p-6px-10px fe-border-left" style={cssVars({ '--fe-border-left': `2px solid ${COLORS.primary}` })}>
           <div className="tp-row-d tp-row-d--d-flex-ai-center-g-6">
             {/* 演示模式: 逻辑/结构保持原样, 只有 Tag 色值随全站语义色收口迁移 */}
             <SemanticTag
@@ -736,7 +737,7 @@ function PlanSolveView({ steps }: ThinkingProcessProps) {
       </div>
       <div className="tp-block-g tp-block-g--d-flex-g-12-mt-8">
         {/* 左侧 Plan */}
-        <div className="tp-block-fx tp-block-fx--fx-0-0-40pct-pr-12" style={{ borderRight: `1px solid ${COLORS.border}` }}>
+        <div className="tp-block-fx tp-block-fx--fx-0-0-40pct-pr-12 fe-border-right" style={cssVars({ '--fe-border-right': `1px solid ${COLORS.border}` })}>
           <div style={subHeaderStyle}>计划</div>
           {planSteps.map((s, i) => (
             <div key={i} className="tp-block-p tp-block-p--p-4px-0-d-flex-g-6-ai-center">
@@ -776,7 +777,7 @@ function SelfReflectView({ steps }: ThinkingProcessProps) {
         <BulbOutlined /> Self-Reflect(已生成 {drafts.length} 个版本)
       </div>
       {drafts.map((s, i) => (
-        <div key={i} className="tp-box-p-2 tp-box-p-2--p-6px-10px" style={{ borderLeft: `3px solid ${COLORS.primary}` }}>
+        <div key={i} className="tp-box-p-2 tp-box-p-2--p-6px-10px fe-border-left" style={cssVars({ '--fe-border-left': `3px solid ${COLORS.primary}` })}>
           <SemanticTag tone="var(--accent-violet)">v{i + 1}</SemanticTag>
           <span className="tp-box-ml-3 tp-box-ml-3--ml-6">{s.label}</span>
         </div>
@@ -806,11 +807,11 @@ function AgenticRAGView({ steps }: ThinkingProcessProps) {
                     ? 'var(--warning)'
                     : 'var(--brand-text)'
               }
-              style={{ padding: '4px 8px', fontSize: 11 }}
+              className="fe-tag-pad"
             >
               {i + 1}. {s.label}
             </SemanticTag>
-            {i < steps.length - 1 && <span style={{ color: COLORS.primary }}>→</span>}
+            {i < steps.length - 1 && <span className="fe-color" style={cssVars({ '--fe-color': COLORS.primary })}>→</span>}
           </React.Fragment>
         ))}
       </div>
@@ -831,12 +832,12 @@ function MultiAgentView({ steps }: ThinkingProcessProps) {
       <div className="tp-box-mt-3 tp-box-mt-3--mt-8">
         {steps.map((s, i) => (
           <div key={i} className="tp-box-p-3 tp-box-p-3--p-4px-0-ml-12">
-            <span style={{ color: COLORS.primary }}>├─</span>
+            <span className="fe-color" style={cssVars({ '--fe-color': COLORS.primary })}>├─</span>
             <span className="tp-box-ml-4 tp-box-ml-4--ml-6-fw-600">{s.label}</span>
             {s.data?.sub_agents && (
               <div className="tp-box-ml-5 tp-box-ml-5--ml-24-mt-4">
                 {s.data.sub_agents.map((w: string, j: number) => (
-                  <SemanticTag key={j} tone="var(--accent-cyan)" style={{ marginRight: 4 }}>{w}</SemanticTag>
+                  <SemanticTag key={j} tone="var(--accent-cyan)" className="fe-tag-tiny">{w}</SemanticTag>
                 ))}
               </div>
             )}

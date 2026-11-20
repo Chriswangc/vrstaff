@@ -29,6 +29,7 @@ import { WORK_STATE_LABELS } from '../stores/workforce'
 import { workStateTone } from '../theme/semantic'
 import OfficeDeskArt from './OfficeDeskArt'
 import type { OfficeEmployee, WorkState } from '../api/office'
+import { cssVars } from '../theme/cssVars'
 
 interface OfficeDeskProps {
   employee: OfficeEmployee
@@ -185,8 +186,8 @@ export default function OfficeDesk({ employee, onOpen }: OfficeDeskProps) {
             </span>
           )}
           <span
-            className="office-state-caption"
-            style={{ color: workStateTone(state) }}
+            className="office-state-caption fe-color"
+            style={cssVars({ '--fe-color': workStateTone(state) })}
             data-testid={`office-state-${employee.employee_id}`}
           >
             {label}

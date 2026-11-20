@@ -27,6 +27,7 @@ import { CANVAS_TAB_VIEWS } from '../../views'
 // ⭐ 批次 8-T: 「取不到」与「没有/零」是两件事 —— 判定收在共享层 (规则只写一处)。
 import { fetchPhase } from '../fetchState'
 import FetchNotice from '../FetchNotice'
+import { cssVars } from '../../theme/cssVars'
 
 const DashboardView = lazy(() => import('../DashboardView'))
 
@@ -81,7 +82,7 @@ export default function ObservabilityPage({ initialTab = 'trace' }: Props) {
         </div>
       )}
 
-      <div className="obs-block-fx obs-block-fx--fx-1-mh-0" style={{ overflow: tab === 'trace' || tab === 'finops' ? 'auto' : 'hidden' }}>
+      <div className="obs-block-fx obs-block-fx--fx-1-mh-0 fe-overflow" style={cssVars({ '--fe-overflow': tab === 'trace' || tab === 'finops' ? 'auto' : 'hidden' })}>
         {tab === 'trace' && <TracePanel />}
         {tab === CANVAS_TAB_VIEWS.observability && (
           <Suspense fallback={<div className="skeleton skeleton--h-240" />}>
@@ -267,7 +268,7 @@ function TracePanel() {
             value={runId}
             onChange={(e) => setRunId(e.target.value)}
             onPressEnter={queryRun}
-            style={{ maxWidth: 420 }}
+            className="fe-input-cap"
             prefix={<SearchOutlined />}
             data-testid="trace-run-input"
           />
@@ -296,7 +297,7 @@ function TracePanel() {
         {spans && spans.length > 0 && (
           <CodePane
             title={`spans · ${runId.trim()}`}
-            style={{ maxHeight: 360 }}
+            className="fe-code-cap-360"
             lines={spans.map((s) => {
               const ts = s.created_at?.replace('T', ' ').slice(11, 19) ?? '--:--:--'
               const tokens = s.tokens_in != null ? ` tok ${s.tokens_in}/${s.tokens_out ?? '-'}` : ''
@@ -428,7 +429,7 @@ function GuardsPanel() {
           守卫纪律: 新守卫必须证明自己能红 (变异产品行为 → 守卫应变红)
         </span>
       </div>
-      <CodePane title="guard report · snapshot" style={{ maxHeight: 420 }} lines={GUARD_SNAPSHOT} />
+      <CodePane title="guard report · snapshot" className="fe-code-cap-420" lines={GUARD_SNAPSHOT} />
     </div>
   )
 }

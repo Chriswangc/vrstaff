@@ -18,6 +18,7 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { forwardRef } from 'react'
 import { Tag } from 'antd'
+import { cssVars } from '../theme/cssVars'
 
 export interface SemanticTagProps {
   /** 语义色 token 值 (theme/semantic.ts 的输出, 形如 var(--success)) */
@@ -48,20 +49,21 @@ export const SemanticTag = forwardRef<HTMLSpanElement, SemanticTagProps>(
     { tone, children, tintPercent = 10, icon, title, className, style, onClick },
     ref,
   ) {
+    // ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-a): 声明住在样式层
+    //   (.fe-semantic, 见 styles/views/app.css), 这里只送运行时才知道的值
+    //   (语义色与软底比例)。
+    const merged = {
+      ...style,
+      ...cssVars({ '--fe-tone': tone, '--fe-tint': `${tintPercent}%` }),
+    }
     return (
       <Tag
         ref={ref}
         icon={icon}
         title={title}
-        className={className}
+        className={`fe-semantic${className ? ` ${className}` : ''}`}
         onClick={onClick}
-        style={{
-          // 发丝边走中性 token: 彩边 + 彩字 + 彩底会糊成一块, 边只负责"有个边界"
-          borderColor: 'var(--border-default)',
-          background: `color-mix(in srgb, ${tone} ${tintPercent}%, transparent)`,
-          color: tone,
-          ...style,
-        }}
+        style={merged}
       >
         {children}
       </Tag>

@@ -55,6 +55,7 @@ import { RISK_TONES, statusTone } from '../theme/semantic'
 // ⭐ 批次 8-T: 「取不到」与「没有」是两件事 —— 判定收在共享层 (规则只写一处)。
 import { fetchPhase, FETCH_NOTICE, countLabel, type FetchPhase } from './fetchState'
 import FetchNotice from './FetchNotice'
+import { cssVars } from '../theme/cssVars'
 
 export default function EmployeeWorkspace({ employee }: { employee: EmployeeItem }) {
   const store = useWorkforceStore()
@@ -148,11 +149,7 @@ export default function EmployeeWorkspace({ employee }: { employee: EmployeeItem
             {caps.length === 0 ? (
               <Tooltip title="该员工没有绑定任何 MCP server，只使用共享知识库检索。">
                 <Tag
-                  style={{
-                    background: 'transparent',
-                    borderColor: 'var(--border-default)',
-                    color: 'var(--text-tertiary)',
-                  }}
+                  className="fe-tag-plain"
                 >
                   仅共享知识库
                 </Tag>
@@ -167,14 +164,7 @@ export default function EmployeeWorkspace({ employee }: { employee: EmployeeItem
                 return (
                   <Tooltip key={c.server_id} title={`风险档：${RISK_LABELS[c.risk]?.text ?? c.risk}（server 级）`}>
                     <Tag
-                      style={{
-                        background: 'transparent',
-                        borderColor: 'var(--border-default)',
-                        color: 'var(--text-secondary)',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 4,
-                      }}
+                      className="fe-tag-plain-2"
                     >
                       {label}
                       {isDemo && (
@@ -198,10 +188,9 @@ export default function EmployeeWorkspace({ employee }: { employee: EmployeeItem
           //   Tabs 自身要 flex 列 + 内容区 flex:1, 否则"对话" tab 里
           //   ChatWindow 的 height:100% 找不到确定的父高度, 输入框又会
           //   退回"贴在消息下方浮着"。滚动交给内容区, 三个 tab 共用。
-          className="workspace-tabs"
+          className="workspace-tabs fe-tabs-pad"
           /* F1: 水平留白走 --page-padding(32), 与 workforce/obs/orch/admin 的
              页签起点同一条线; 顶部留白由上方头部块承担。 */
-          style={{ padding: '0 var(--page-padding)' }}
           items={[
             {
               key: 'chat',
@@ -320,7 +309,7 @@ export default function EmployeeWorkspace({ employee }: { employee: EmployeeItem
           }
         }}
       >
-        <Form form={form} layout="vertical" style={{ marginTop: 16 }}>
+        <Form form={form} layout="vertical" className="fe-form-gap">
           <Form.Item name="title" label="任务标题" rules={[{ required: true, message: '请填写任务标题' }]}>
             <Input placeholder="例如：整理本周工单超时原因" />
           </Form.Item>
@@ -427,7 +416,7 @@ function TaskBoard({
               dataIndex: 'status',
               width: 88,
               render: (s: TaskStatus) => (
-                <span className="ws-text-fs ws-text-fs--fs-xs" style={{ color: statusTone(s) }}>
+                <span className="ws-text-fs ws-text-fs--fs-xs fe-color" style={cssVars({ '--fe-color': statusTone(s) })}>
                   {STATUS_LABELS[s] ?? s}
                 </span>
               ),
@@ -443,7 +432,7 @@ function TaskBoard({
             description={<span className="ws-text-c-2 ws-text-c-2--c-muted">左侧选一个任务，看它的动作账本与状态流转</span>}
           />
         ) : (
-          <Space direction="vertical" size={16} style={{ width: '100%' }}>
+          <Space direction="vertical" size={16} className="fe-control-full">
             <Card size="small" styles={{ body: { padding: 16 } }}>
               <Descriptions
                 size="small"
@@ -492,7 +481,7 @@ function TaskBoard({
                     dataIndex: 'risk_level',
                     width: 76,
                     render: (r: string) => (
-                      <span className="ws-text-fs ws-text-fs--fs-xs" style={{ color: RISK_TONES[r] ?? 'var(--text-tertiary)' }}>
+                      <span className="ws-text-fs ws-text-fs--fs-xs fe-color" style={cssVars({ '--fe-color': RISK_TONES[r] ?? 'var(--text-tertiary)' })}>
                         {RISK_LABELS[r]?.text ?? r}
                       </span>
                     ),
@@ -659,7 +648,7 @@ function ActionLedger({
                     {actions.length} 步
                   </span>
                 )}
-                <span className="ws-text-fs ws-text-fs--fs-xs" style={{ color: statusTone(t.status) }}>
+                <span className="ws-text-fs ws-text-fs--fs-xs fe-color" style={cssVars({ '--fe-color': statusTone(t.status) })}>
                   {STATUS_LABELS[t.status] ?? t.status}
                 </span>
               </span>
@@ -718,7 +707,7 @@ function ActionLedger({
                         dataIndex: 'risk_level',
                         width: 80,
                         render: (r: string) => (
-                          <span className="ws-text-fs ws-text-fs--fs-xs" style={{ color: RISK_TONES[r] ?? 'var(--text-tertiary)' }}>
+                          <span className="ws-text-fs ws-text-fs--fs-xs fe-color" style={cssVars({ '--fe-color': RISK_TONES[r] ?? 'var(--text-tertiary)' })}>
                             {RISK_LABELS[r]?.text ?? r}
                           </span>
                         ),

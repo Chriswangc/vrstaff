@@ -205,7 +205,7 @@ export default function ChiefHome() {
                 }}
               >
                 <span className="chief-box-mw chief-box-mw--mw-0">{s.label}</span>
-                <ArrowRightOutlined style={{ color: 'var(--text-tertiary)', flexShrink: 0 }} />
+                <ArrowRightOutlined className="fe-icon-tertiary" />
               </div>
             ))}
           </div>
@@ -305,7 +305,7 @@ export default function ChiefHome() {
                   {l.desc}
                 </span>
               </div>
-              <ArrowRightOutlined style={{ color: 'var(--text-tertiary)', flexShrink: 0 }} />
+              <ArrowRightOutlined className="fe-icon-tertiary" />
             </div>
           ))}
         </div>

@@ -35,7 +35,7 @@ export default function DocumentDetailPanel({ docId }: { docId: string }) {
       <Empty
         description={loading ? '加载中…' : '找不到这份文档 —— 可能已被删除，或你没有访问权限'}
         image={Empty.PRESENTED_IMAGE_SIMPLE}
-        style={{ padding: '32px 0' }}
+        className="fe-empty-pad-lg"
       />
     )
   }
@@ -93,7 +93,7 @@ export default function DocumentDetailPanel({ docId }: { docId: string }) {
         <Empty
           description="文档正在导入中，完成后可预览原文件"
           image={Empty.PRESENTED_IMAGE_SIMPLE}
-          style={{ padding: '24px 0' }}
+          className="fe-empty-pad"
         />
       )}
       {/*

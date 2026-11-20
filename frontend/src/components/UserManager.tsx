@@ -243,13 +243,13 @@ export default function UserManager() {
           </div>
           <div>
             <div className="usrm-box-mb usrm-box-mb--mb-6-c-secondary-fs-base">角色</div>
-            <Select mode="multiple" style={{ width: '100%' }} value={createForm.roleIds} onChange={v => setCreateForm({ ...createForm, roleIds: v })}
+            <Select mode="multiple" className="fe-control-full" value={createForm.roleIds} onChange={v => setCreateForm({ ...createForm, roleIds: v })}
               data-testid="user-create-role"
               options={roles.map(r => ({ value: r.id, label: `${r.name}${r.is_system ? ' (系统)' : ''}` }))} placeholder="选择角色" />
           </div>
           <div>
             <div className="usrm-box-mb usrm-box-mb--mb-6-c-secondary-fs-base">团队</div>
-            <Select style={{ width: '100%' }} value={createForm.teamId || undefined} onChange={v => setCreateForm({ ...createForm, teamId: v || '' })}
+            <Select className="fe-control-full" value={createForm.teamId || undefined} onChange={v => setCreateForm({ ...createForm, teamId: v || '' })}
               data-testid="user-create-team"
               options={teams.map(t => ({ value: t.id, label: t.name }))} placeholder="选择团队" allowClear />
           </div>
@@ -261,19 +261,19 @@ export default function UserManager() {
         <div className="usrm-col usrm-col--d-flex-fd-col-g-16">
           <div>
             <div className="usrm-box-mb usrm-box-mb--mb-6-c-secondary-fs-base">角色</div>
-            <Select mode="multiple" style={{ width: '100%' }} value={editForm.roleIds} onChange={v => setEditForm({ ...editForm, roleIds: v })}
+            <Select mode="multiple" className="fe-control-full" value={editForm.roleIds} onChange={v => setEditForm({ ...editForm, roleIds: v })}
               data-testid="user-edit-role"
               options={roles.map(r => ({ value: r.id, label: `${r.name}${r.is_system ? ' (系统)' : ''}` }))} />
           </div>
           <div>
             <div className="usrm-box-mb usrm-box-mb--mb-6-c-secondary-fs-base">团队</div>
-            <Select style={{ width: '100%' }} value={editForm.teamId || undefined} onChange={v => setEditForm({ ...editForm, teamId: v || '' })}
+            <Select className="fe-control-full" value={editForm.teamId || undefined} onChange={v => setEditForm({ ...editForm, teamId: v || '' })}
               data-testid="user-edit-team"
               options={teams.map(t => ({ value: t.id, label: t.name }))} allowClear />
           </div>
           <div>
             <div className="usrm-box-mb usrm-box-mb--mb-6-c-secondary-fs-base">状态</div>
-            <Select style={{ width: '100%' }} value={editForm.status} onChange={v => setEditForm({ ...editForm, status: v })}
+            <Select className="fe-control-full" value={editForm.status} onChange={v => setEditForm({ ...editForm, status: v })}
               data-testid="user-edit-status"
               options={[{ value: 'active', label: '正常' }, { value: 'disabled', label: '已禁用' }]} />
           </div>

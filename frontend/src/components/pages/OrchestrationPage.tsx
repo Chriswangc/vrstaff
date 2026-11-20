@@ -299,7 +299,7 @@ function ActionBusAuditPanel() {
         <CodePane
           title="task_events · append-only"
           maxHeight={undefined as unknown as number}
-          style={{ flex: 1, minHeight: 0 }}
+          className="fe-code-flex"
           lines={eventLines(selectedEvents)}
         />
       </div>

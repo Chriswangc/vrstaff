@@ -27,6 +27,7 @@ import { useNavigationStore } from '../stores/navigation'
 import { fetchPhase } from './fetchState'
 import FetchNotice from './FetchNotice'
 import type { EmployeeItem } from '../api/tasks'
+import { cssVars } from '../theme/cssVars'
 
 /**
  * ⭐ 能力名里的「(demo)」后缀 —— 识别与剥离规则住在 DemoBadge.tsx
@@ -302,7 +303,7 @@ export default function EmployeesRoster() {
             <div
               key={i}
               className="stagger-in stagger-in--p-space-4-bg-bg-subtle-bd-1px-solid-var-border-d-159rlg"
-              style={{ ...({ '--stagger': i } as React.CSSProperties) }}
+              style={cssVars({ '--stagger': i })}
             >
               <div className="roster-block-mb roster-block-mb--d-flex-g-12-mb-space-3">
                 <div className="skeleton skeleton--w-48-h-48-fs2-0" />

@@ -21,6 +21,7 @@
 import { Button, Spin } from 'antd'
 import type { ReactNode } from 'react'
 import { FETCH_NOTICE, type FetchPhase } from './fetchState'
+import { cssVars } from '../theme/cssVars'
 
 export interface FetchNoticeProps {
   /** 由 fetchPhase() 判定出来的相位 */
@@ -59,20 +60,20 @@ export default function FetchNotice({
       <div
         data-testid="fetch-notice"
         data-phase="error"
-        style={{ padding: pad, textAlign: 'center' }}
+        className="fe-fetch-pad" style={cssVars({ '--fe-padding': pad })}
       >
-        <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{FETCH_NOTICE.error.title}</div>
-        <div style={{ color: 'var(--text-secondary)', marginTop: 4 }}>{FETCH_NOTICE.error.hint}</div>
+        <div className="fe-fetch-title">{FETCH_NOTICE.error.title}</div>
+        <div className="fe-fetch-text">{FETCH_NOTICE.error.hint}</div>
         {error ? (
           <div
             data-testid="fetch-notice-detail"
-            style={{ color: 'var(--text-tertiary)', marginTop: 4, fontSize: 12 }}
+            className="fe-fetch-hint"
           >
             {error}
           </div>
         ) : null}
         {onRetry ? (
-          <Button size="small" style={{ marginTop: 12 }} onClick={onRetry}>
+          <Button size="small" className="fe-btn-gap" onClick={onRetry}>
             {FETCH_NOTICE.error.action}
           </Button>
         ) : null}
@@ -85,10 +86,10 @@ export default function FetchNotice({
       <div
         data-testid="fetch-notice"
         data-phase="degraded"
-        style={{ padding: pad, textAlign: 'center' }}
+        className="fe-fetch-pad" style={cssVars({ '--fe-padding': pad })}
       >
-        <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{FETCH_NOTICE.degraded.title}</div>
-        <div style={{ color: 'var(--text-secondary)', marginTop: 4 }}>{FETCH_NOTICE.degraded.hint}</div>
+        <div className="fe-fetch-title">{FETCH_NOTICE.degraded.title}</div>
+        <div className="fe-fetch-text">{FETCH_NOTICE.degraded.hint}</div>
       </div>
     )
   }
@@ -97,7 +98,7 @@ export default function FetchNotice({
   return (
     <div data-testid="fetch-notice" data-phase="empty">
       {emptyText}
-      {emptyExtra ? <div style={{ marginTop: 8 }}>{emptyExtra}</div> : null}
+      {emptyExtra ? <div className="fe-fetch-note">{emptyExtra}</div> : null}
     </div>
   )
 }

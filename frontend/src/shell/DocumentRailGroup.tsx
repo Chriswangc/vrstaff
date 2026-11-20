@@ -89,7 +89,7 @@ export default function DocumentRailGroup({ collapsed }: Props) {
         <Empty
           description={loading ? '加载中…' : '还没有导入文档'}
           image={Empty.PRESENTED_IMAGE_SIMPLE}
-          style={{ margin: '12px 0', color: 'var(--text-tertiary)' }}
+          className="fe-empty-rail"
         />
       ) : (
         documents.map((d) => (

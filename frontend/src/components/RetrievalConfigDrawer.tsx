@@ -20,6 +20,7 @@ import { Select, Slider, Switch } from 'antd'
 import DemoBadge from './DemoBadge'
 import SemanticTag from './SemanticTag'
 import { useAuthStore, roleLabel } from '../stores/auth'
+import { cssVars } from '../theme/cssVars'
 
 /** 模型服务商候选 (演示档: 后端无切换端点) */
 const MODEL_PROVIDERS = [
@@ -62,7 +63,7 @@ export default function RetrievalConfigDrawer() {
           value={provider}
           onChange={setProvider}
           options={MODEL_PROVIDERS}
-          style={{ width: '100%' }}
+          className="fe-control-full"
           data-testid="overview-provider-select"
         />
       </section>
@@ -76,7 +77,7 @@ export default function RetrievalConfigDrawer() {
               className="rcfg-row rcfg-row--d-flex-jc-between-fs-xs-c-secondary"
             >
               <span className="rcfg-row-d rcfg-row-d--d-inline-flex-ai-center-g-6">
-                <span className="rcfg-box-w rcfg-box-w--w-8-h-8-br-2-fs2-0" style={{ background: r.tone }} />
+                <span className="rcfg-box-w rcfg-box-w--w-8-h-8-br-2-fs2-0 fe-bg" style={cssVars({ '--fe-bg': r.tone })} />
                 {r.label}
               </span>
               <span className="stat-number stat-number--fs-xs" >
@@ -87,7 +88,7 @@ export default function RetrievalConfigDrawer() {
               value={weights[r.key]}
               onChange={(v) => setWeights((w) => ({ ...w, [r.key]: v }))}
               tooltip={{ open: false }}
-              style={{ margin: '0 2px' }}
+              className="fe-slider-tight"
               data-testid={`retrieval-weight-${r.key}`}
             />
           </div>

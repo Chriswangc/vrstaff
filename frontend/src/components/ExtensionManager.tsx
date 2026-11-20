@@ -213,7 +213,7 @@ export default function ExtensionManager() {
       render: (name: string, r: ExtensionItem) => (
         <Space>
           <strong>{name}</strong>
-          {r.id === 'ext_weknora_builtin' && <SemanticTag tone="var(--brand-text)" style={{ margin: 0 }}>内置</SemanticTag>}
+          {r.id === 'ext_weknora_builtin' && <SemanticTag tone="var(--brand-text)" className="fe-tag-flush">内置</SemanticTag>}
         </Space>
       ),
     },
@@ -225,7 +225,7 @@ export default function ExtensionManager() {
       render: (t: string) => (
         <SemanticTag
           tone={t === 'mcp' ? 'var(--accent-violet)' : t === 'api' ? 'var(--accent-cyan)' : 'var(--text-tertiary)'}
-          style={{ margin: 0 }}
+          className="fe-tag-flush"
         >
           {t.toUpperCase()}
         </SemanticTag>
@@ -387,7 +387,7 @@ export default function ExtensionManager() {
               rows={8}
               value={configText}
               onChange={(e) => { setConfigText(e.target.value); setConfigError(null) }}
-              style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}
+              className="fe-input-mono"
             />
           </Form.Item>
           <Form.Item name="enabled" label="启用" valuePropName="checked">

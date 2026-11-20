@@ -109,7 +109,7 @@ export default function CitationQualityPanel() {
           引用质量
           <Tooltip title="答案里的 [n] 有多少真的指向了证据；分母 = 答案总共引用了多少条">
             <InfoCircleOutlined
-              style={{ marginLeft: 8, color: 'var(--text-tertiary)', fontSize: 13 }}
+              className="fe-icon-info"
             />
           </Tooltip>
         </span>

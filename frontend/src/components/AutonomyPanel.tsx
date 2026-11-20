@@ -362,7 +362,7 @@ export default function AutonomyPanel() {
         ) : (
           <CodePane
             title="watchdog events"
-            style={{ maxHeight: 280 }}
+            className="fe-code-cap-280"
             lines={events.map((e) => {
               const ts = e.created_at?.replace('T', ' ').slice(11, 19) ?? '--:--:--'
               return `${ts}  ${e.task_id}  ${e.from_status}→${e.to_status}  ${e.reason}${e.title ? `  · ${e.title}` : ''}`

@@ -197,7 +197,7 @@ export default function RoleManager() {
         <div className="role-col role-col--d-flex-fd-col-g-16">
           <div><div className="role-box-mb-2 role-box-mb-2--mb-6-c-secondary-fs-base">角色名</div><Input value={createForm.name} onChange={e => setCreateForm({ ...createForm, name: e.target.value })} autoFocus /></div>
           <div><div className="role-box-mb-2 role-box-mb-2--mb-6-c-secondary-fs-base">描述</div><Input value={createForm.description} onChange={e => setCreateForm({ ...createForm, description: e.target.value })} /></div>
-          <Divider style={{ margin: '4px 0' }} />
+          <Divider className="fe-divider-tight" />
           {renderPermissionMatrix(createForm.permissionIds, ids => setCreateForm({ ...createForm, permissionIds: ids }))}
         </div>
       </Modal>
@@ -211,7 +211,7 @@ export default function RoleManager() {
             {editRole?.is_system && <span className="role-text-c role-text-c--c-muted-fs-xs">系统角色不可改名</span>}
           </div>
           <div><div className="role-box-mb-2 role-box-mb-2--mb-6-c-secondary-fs-base">描述</div><Input value={editForm.description} onChange={e => setEditForm({ ...editForm, description: e.target.value })} disabled={editRole?.is_system} /></div>
-          <Divider style={{ margin: '4px 0' }} />
+          <Divider className="fe-divider-tight" />
           {renderPermissionMatrix(
             editForm.permissionIds,
             ids => setEditForm({ ...editForm, permissionIds: ids }),

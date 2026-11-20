@@ -127,8 +127,12 @@ describe('⭐⭐ CSS 文件与页面语义对齐 (PRD F-13-d)', () => {
   })
 
   it('⭐⭐ 一个类名只许住在一个视图文件里 (同名规则分两处 = 两处真相源)', () => {
+    // ⚠️ 只查**我们自己的**类名: `ant-*` / `anticon` 是 antd 在运行时注入的,
+    //   同一个 antd 类被多个视图文件"提到"是正常的 (我们在不同页面微调它)。
+    //   真正要防的是"同一个**我们的**类名在两个文件里各写一条规则"。
     const dupes: string[] = []
     for (const [cls, files] of owner) {
+      if (/^ant(-|$)/.test(cls)) continue
       if (files.length > 1) dupes.push(`.${cls} ⇒ ${files.join(' + ')}`)
     }
     expect(

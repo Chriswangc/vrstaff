@@ -35,6 +35,7 @@ import {
   type DagNodeType,
 } from './dagTopology'
 import { EDGE_STYLE, computeEdgeGeometry } from './dagGeometry'
+import { cssVars } from '../../theme/cssVars'
 
 /** 节点类型 → token 名 (描边 + 文字; 底色统一 node-fill)。 */
 const TYPE_TOKEN: Record<DagNodeType, string> = {
@@ -191,8 +192,8 @@ export default function DagCanvas() {
           <span key={l.type} className="dag-row dag-row--d-inline-flex-ai-center-g-6-fs-xs-c-secondary">
             <span
               data-testid={`dag-legend-${l.type}`}
-              className="dag-box dag-box--w-10-h-10-br-3-bg-node-fill-fs2-0"
-              style={{ border: `2px solid ${colors.byType[l.type]}` }}
+              className="dag-box dag-box--w-10-h-10-br-3-bg-node-fill-fs2-0 fe-border"
+              style={cssVars({ '--fe-border': `2px solid ${colors.byType[l.type]}` })}
             />
             {l.label}
           </span>

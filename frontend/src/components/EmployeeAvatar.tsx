@@ -20,6 +20,7 @@
 
 import { memo } from 'react'
 import { EMPLOYEE_AVATARS, hasHandDrawnAvatar } from '../assets/employees'
+import { cssVars } from '../theme/cssVars'
 
 /** FNV-1a 32 位哈希 —— 确定性, 跨会话稳定 */
 function fnv1a(input: string): number {
@@ -86,8 +87,7 @@ function EmployeeAvatarImpl({
 
   return (
     <span
-      className={className}
-      style={{ position: 'relative', display: 'inline-flex', flexShrink: 0 }}
+      className={`fe-avatar-wrap${className ? ` ${className}` : ''}`}
     >
       {handDrawn ? (
         <svg
@@ -120,18 +120,11 @@ function EmployeeAvatarImpl({
       {status && (
         <span
           aria-hidden="true"
-          className={status === 'busy' ? 'status-ring-live status-dot-live' : undefined}
-          style={{
-            position: 'absolute',
-            right: -1,
-            bottom: -1,
-            width: dotSize,
-            height: dotSize,
-            borderRadius: '50%',
-            background: status === 'busy' ? 'var(--success)' : 'var(--text-disabled)',
-            border: '2px solid var(--bg-subtle)',
-            ...(status === 'busy' ? {} : { boxShadow: 'none' }),
-          }}
+          className={`fe-avatar-status fe-size fe-bg${status === 'busy' ? ' status-ring-live status-dot-live' : ''}`}
+          style={cssVars({
+            '--fe-size': dotSize,
+            '--fe-bg': status === 'busy' ? 'var(--success)' : 'var(--text-disabled)',
+          })}
         />
       )}
     </span>
