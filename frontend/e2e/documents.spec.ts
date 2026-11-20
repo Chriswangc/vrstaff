@@ -178,7 +178,10 @@ test.describe('文档链 · 权限编辑（浏览器级）', () => {
     ).toContainText(`(${security})`, { timeout: 10_000 })
 
     // 可见性开关: 切到"私密" → 访问范围预览必须多出"不可见"的说明
-    const preview = modal.locator('.docperm-box-p')
+    // ⚠️ 2026-11-20 修正: 原来用的是旧的前缀选择器(docperm-box-p 前缀) ——
+    //   批次 UX-v5 的设计 P2-1 把那条 codemod 类名改成了 docperm-panel
+    //   ⇒ 旧选择器再也匹配不到东西 ⇒ 这条用例从那批起一直是红的。
+    const preview = modal.locator('.docperm-panel')
     await expect(preview, '没有访问范围预览区').toBeVisible({ timeout: 10_000 })
     // ⭐⭐ 8-W: 切开关之后 React 要重新渲染预览区 ——
     //   "读一次再判"会在重渲染之前读到**旧文本** ⇒ 假红("预览没变化")。

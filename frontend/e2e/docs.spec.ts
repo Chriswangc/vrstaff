@@ -23,7 +23,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { AUTH_STATE_PATH } from './authState'
 import { gotoView } from './nav'
-import { apiDocuments } from './api'
+import { apiDocuments, uploadProbeDocument, deleteProbeDocument } from './api'
 
 test.use({ storageState: AUTH_STATE_PATH })
 
@@ -90,12 +90,40 @@ async function uploadProbe(page: Page, name: string, body: string): Promise<void
 }
 
 test.describe('知识库（浏览器级）', () => {
-  test('知识库视图渲染出上传区与表格骨架', async ({ page }) => {
+  test('知识库视图渲染出上传区与表格骨架 (PRD F-06: 三列, 类型收进第二行)', async ({ page }) => {
     await openDocs(page)
     // 表头是"这一屏到底有哪些列"的唯一真相源
-    for (const col of ['文件名', '类型', '状态']) {
+    // ⚠️ 2026-11-20 修正: 这条用例还在断言旧的 7 列结构(类型是独立列),
+    //   而批次 UX-v4 的 PRD F-06 已把表格收窄成 3 列
+    //   (文件名 / 状态 / 操作; 类型 · 大小 · 导入时间 · 失败原因 收进文件名列第二行)。
+    //   ⇒ 断言跟着**产品口径**走: 三列在, 类型**不在**独立列。
+    for (const col of ['文件名', '状态', '操作']) {
       await expect(page.getByRole('columnheader', { name: col })).toBeVisible({ timeout: 15_000 })
     }
+    await expect(
+      page.getByRole('columnheader', { name: '类型' }),
+      '类型又变回独立列了 (PRD F-06: 类型收进文件名列第二行)',
+    ).toHaveCount(0)
+  })
+
+  test('类型信息收进文件名列的第二行, 省略号也不让信息静默丢失 (PRD F-06 / F-10-b)', async ({
+    page,
+    request,
+  }) => {
+    const name = `${PROBE_PREFIX}c-${Date.now()}.md`
+    const doc = await uploadProbeDocument(request, name, PROBE_BODY)
+    await openDocs(page)
+    const row = page.getByRole('row').filter({ hasText: name }).first()
+    await expect(row, '上传的文档没出现在列表里').toBeVisible({ timeout: 60_000 })
+    // 第二行: 类型 · 大小 · (失败原因)
+    const meta = row.locator('.doc-name-cell-meta')
+    await expect(meta, '文件名列第二行没有 meta 行 (类型/大小 去哪了?)').toBeVisible({
+      timeout: 10_000,
+    })
+    await expect(meta, '第二行里没有类型').toContainText('MARKDOWN')
+    // 完整信息进 title ⇒ 省略号不会让信息**静默**丢失 (F-10-b 同款纪律)
+    await expect(row.locator('.doc-name-cell-text')).toHaveAttribute('title', /MARKDOWN/)
+    await deleteProbeDocument(request, doc.id)
   })
 
   test('上传一个 markdown 后它出现在列表里', async ({ page }) => {

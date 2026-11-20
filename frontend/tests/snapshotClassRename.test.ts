@@ -139,6 +139,45 @@ describe('⭐⭐ 语义类名改名 (设计 P2-1)', () => {
     }
   })
 
+  it('⭐⭐⭐ e2e 的类选择器不得指向已改名的类 (2026-11-20 真实事故)', () => {
+    // ⭐⭐ 为什么单开一条: 上面那条"0 残留"查的是**完整旧名**,
+    //   而 e2e 里写的是**前缀选择器** —— 例如 `locator('.docperm-box-p')`
+    //   指向的是旧类名 docperm-box-p--p-12-… 的**前半截** ⇒ 完整旧名查不到它,
+    //   于是"0 残留"绿灯, 浏览器级用例却从改名那批起一直红。
+    //   ⇒ 这里查 e2e 目录里出现的类选择器: 凡是**改名后已无自己规则**的
+    //     基础类, 都不许再出现在 e2e 的选择器里。
+    const deadBases = new Map<string, string>()
+    for (const oldName of Object.keys(RENAMES)) {
+      const base = oldName.slice(0, oldName.indexOf('--'))
+      // base 仍**有自己的规则** ⇒ 它是合法的公共类(如 panel-hover), 不拦
+      if (new RegExp(`\\.${base}(?![A-Za-z0-9_-])`).test(CSS_BLOB)) continue
+      deadBases.set(base, oldName)
+    }
+    expect(
+      deadBases.size,
+      '死基础类一个都没算出来 ⇒ 这条守卫的判据失效了(守卫会假绿)',
+    ).toBeGreaterThan(0)
+
+    const problems: string[] = []
+    const e2eFiles = FILES.filter((f) => f.replace(/\\/g, '/').includes('/e2e/'))
+    for (const abs of e2eFiles) {
+      const text = readFileSync(abs, 'utf8')
+      for (const [base, oldName] of deadBases) {
+        const re = new RegExp(`\\.${base}(?![A-Za-z0-9_-])`, 'g')
+        if (re.test(text)) {
+          problems.push(
+            `${relative(FRONTEND, abs).replace(/\\/g, '/')}: 用 .${base} 做选择器 `
+              + `(它是 ${oldName} 的基础类, 改名后已无规则 ⇒ 选择器永远匹配不到)`,
+          )
+        }
+      }
+    }
+    expect(
+      problems,
+      `e2e 里有 ${problems.length} 处选择器指向已改名的类 ⇒ 浏览器级用例会一直红:\n  ${problems.join('\n  ')}`,
+    ).toEqual([])
+  })
+
   it('⭐⭐⭐ 快照类名的存量不许再涨 (改名前 402, 本批语义化 19 条 ⇒ 383)', () => {
     const current = snapshotClassCount()
     expect(
