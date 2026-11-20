@@ -75,7 +75,13 @@
 {
   padding: 0;
   height: var(--topnav-height);
-  line-height: normal;
+  /* ⭐ 2026-11-20 批次 UX-v6 (C 组): 原为 line-height: normal ——
+     antd 的 Header 默认 line-height: 64px, 而本仓顶栏只有 48px,
+     必须显式压掉。normal 是**关键字**不是刻度值, 但它让"行高只有一个出处"
+     这条纪律断在这里 ⇒ 改走 --leading-body。
+     ⚠️ 视觉无变化: 顶栏内容 (.topnav) 是 flex + align-items:center,
+        外层 Header 的 line-height 只影响匿名行内内容 (这里没有)。 */
+  line-height: var(--leading-body);
 }
 
 .ant-layout.fe-layout-fill
@@ -163,7 +169,7 @@
 {
   margin: 0 0 0 auto;
   font-size: var(--text-xs);
-  line-height: 16px;
+  line-height: var(--leading-body);
   padding: 0 6px;
   flex-shrink: 0;
 }
@@ -554,7 +560,7 @@
 .ant-tag.fe-tag-user
 {
   font-size: var(--text-xs);
-  line-height: 14px;
+  line-height: var(--leading-body);
   padding: 0 4px;
   margin: 0;
   background: transparent;

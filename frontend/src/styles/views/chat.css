@@ -590,7 +590,7 @@
 {
   margin-right: 6px;
   font-size: var(--text-xs);
-  line-height: 1.4;
+  line-height: var(--leading-body);
 }
 
 /* Sidebar.tsx · D-8 挂起追问提示条 (2026-10-29)
@@ -1110,7 +1110,7 @@
 .handoff-text--fs-base-lh-1d9-c-secondary
 {
   font-size: var(--text-base);
-  line-height: 1.9;
+  line-height: var(--leading-body);
   color: var(--text-secondary);
 }
 
