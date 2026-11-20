@@ -31,7 +31,7 @@
 }
 
 /* ChiefHome.tsx */
-.chief-block-d--d-flex-ai-center-g-space-4-p-space-5-bg-bg-subtl-1kq63g
+.chief-card-head
 {
   display: flex;
   align-items: center;
@@ -63,7 +63,7 @@
 }
 
 /* ChiefHome.tsx */
-.chief-box-m-2--m-var-space-2-0-0-fs-sm-c-secondary-lh-1d6
+.chief-subtitle
 {
   margin: var(--space-2) 0 0;
   font-size: var(--text-sm);
@@ -80,7 +80,7 @@
    ⇒ 列数一致、卡宽一致、右缘对齐。
    ⚠️ 类名也跟着改了 (原名里写着 auto-fit-minmax-240px ⇒ 改完就是**说谎的类名**);
       类名与组件**同批改、同批回滚**。 */
-.chief-block-d-2--d-grid-gtc-repeat-card-cols-minmax-0-1fr-g-sp-8siquq
+.chief-card-grid
 {
   display: grid;
   grid-template-columns: repeat(var(--card-cols), minmax(0, 1fr));
@@ -107,7 +107,7 @@
 }
 
 /* ChiefHome.tsx */
-.chief-box-mt--mt-space-1-fs-sm-c-secondary-lh-1d6
+.chief-meta
 {
   margin-top: var(--space-1);
   font-size: var(--text-sm);
@@ -163,7 +163,7 @@
 }
 
 /* ChiefHome.tsx */
-.panel-hover--d-flex-ai-center-jc-between-g-space-2-p-var-spac-bzo9rj
+.panel-row
 {
   display: flex;
   align-items: center;
@@ -277,8 +277,8 @@
 
 /* EmployeesRoster.tsx —— 名册卡 + 主管卡共用卡面（F1: 两条只差描边色
    的规则并入选择器列表; 主管卡的 brand-text 强调描边单列一条覆盖） */
-.panel-hover--d-flex-fd-col-ai-stretch-ta-left-g-space-3-p-spa-1u7g4m,
-.panel-hover--d-flex-fd-col-ai-stretch-ta-left-g-space-3-p-spa-1h5b4x
+.panel-stack,
+.panel-stack-accent
 {
   display: flex;
   flex-direction: column;
@@ -292,7 +292,7 @@
   min-width: 0;
 }
 
-.panel-hover--d-flex-fd-col-ai-stretch-ta-left-g-space-3-p-spa-1h5b4x
+.panel-stack-accent
 {
   /* 主管卡: 品牌色描边强调（覆盖底座的 --border-default） */
   border-color: var(--brand-text);
@@ -323,7 +323,7 @@
   font-weight: 600;
   letter-spacing: -0.01em;
   color: var(--text-primary);
-  line-height: 1.3;
+  line-height: var(--leading-display);
 }
 
 /* EmployeesRoster.tsx */
@@ -377,7 +377,7 @@
 }
 
 /* EmployeesRoster.tsx */
-.roster-box-lh--fs-sm-c-secondary-lh-1d6-mh-40
+.roster-summary
 {
   font-size: var(--text-sm);
   color: var(--text-secondary);

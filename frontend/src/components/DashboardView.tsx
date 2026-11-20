@@ -163,7 +163,7 @@ export default function DashboardView() {
   if (loading && !data) {
     return (
       <div style={styles.page}>
-        <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
+        <Row gutter={[16, 16]} className="fe-row-gap">
           {[0, 1, 2, 3].map((i) => (
             <Col span={6} key={i}>
               <Card>
@@ -221,13 +221,13 @@ export default function DashboardView() {
       </div>
 
       {/* Row 1: 4 张 KPI 卡 (交错入场 + panel-hover) */}
-      <Row gutter={[16, 16]} className="kpi-row" style={{ marginBottom: 16 }}>
+      <Row gutter={[16, 16]} className="kpi-row fe-row-gap" >
         <Col xs={12} sm={12} md={6}>
           <Card className="stagger-in kpi-card panel-hover" styles={{ body: { padding: 20 } }}>
             <Statistic
               title={
                 <span style={styles.kpiTitle}>
-                  <FileTextOutlined style={{ marginRight: 6 }} />
+                  <FileTextOutlined className="fe-icon-gap" />
                   文档总数
                 </span>
               }
@@ -241,7 +241,7 @@ export default function DashboardView() {
             <Statistic
               title={
                 <span style={styles.kpiTitle}>
-                  <PartitionOutlined style={{ marginRight: 6 }} />
+                  <PartitionOutlined className="fe-icon-gap" />
                   知识分片
                 </span>
               }
@@ -255,7 +255,7 @@ export default function DashboardView() {
             <Statistic
               title={
                 <span style={styles.kpiTitle}>
-                  <AppstoreOutlined style={{ marginRight: 6 }} />
+                  <AppstoreOutlined className="fe-icon-gap" />
                   图谱节点 · 关系
                 </span>
               }
@@ -274,7 +274,7 @@ export default function DashboardView() {
             <Statistic
               title={
                 <span style={styles.kpiTitle}>
-                  <MessageOutlined style={{ marginRight: 6 }} />
+                  <MessageOutlined className="fe-icon-gap" />
                   会话 · 提问
                 </span>
               }
@@ -293,7 +293,7 @@ export default function DashboardView() {
       </Row>
 
       {/* Row 2: 趋势 (16) + 关键词条形 (8) */}
-      <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
+      <Row gutter={[16, 16]} className="fe-row-gap">
         <Col xs={24} md={16}>
           <Card
             title={`近 ${data.window_days} 天提问趋势`}
@@ -320,6 +320,9 @@ export default function DashboardView() {
                 //   折线本身还被拆成一段段。实测截图: 折线图左上角压着一条
                 //   灰条 + 一个游离的蓝点 —— 浅色纸面上它不像渐变, 像渲染故障。
                 //   趋势图本来就不需要"按值上色", 单色实线才读得清。
+                // ⚠️ 这两条是**图形属性**(stroke / lineWidth), 不是 CSS ——
+                //   AntV 把它画进 canvas/SVG, 收进样式层会画不出来。
+                //   ⇒ 只能留内联; 守卫 inlineStyleBudget.test.ts 登记了这条例外。
                 style={{ stroke: chartAccent.accent, lineWidth: 2 }}
                 axis={{
                   x: { labelFontSize: 11 },
@@ -378,7 +381,7 @@ export default function DashboardView() {
       </Row>
 
       {/* Row 3: 高频问题 (12) + 图谱 label 环图 (12) */}
-      <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
+      <Row gutter={[16, 16]} className="fe-row-gap">
         <Col xs={24} md={12}>
           <Card
             title={`近 ${data.window_days} 天高频问题 · Top 5`}
@@ -399,12 +402,12 @@ export default function DashboardView() {
                 size="small"
                 dataSource={data.hot_questions}
                 renderItem={(item, idx) => (
-                  <List.Item style={{ padding: '10px 0', borderBottom: '1px solid var(--border-subtle)' }}>
+                  <List.Item className="fe-list-row">
                     <div className="dash-block dash-block--d-flex-ai-center-w-full-g-12">
                       {/* 排名徽标: 前三名加权, 色值统一走语义 token */}
                       <SemanticTag
                         tone={idx === 0 ? 'var(--brand-text)' : idx < 3 ? 'var(--accent-cyan)' : 'var(--text-tertiary)'}
-                        style={{ minWidth: 24, textAlign: 'center' }}
+                        className="fe-tag-num"
                       >
                         {idx + 1}
                       </SemanticTag>
@@ -414,7 +417,7 @@ export default function DashboardView() {
                       >
                         {item.question}
                       </span>
-                      <Tag style={{ marginRight: 0 }}>{item.count} 次</Tag>
+                      <Tag className="fe-tag-narrow">{item.count} 次</Tag>
                     </div>
                   </List.Item>
                 )}
@@ -460,7 +463,7 @@ export default function DashboardView() {
       </Row>
 
       {/* Row 4: 文档概览 (16) + FAQ 分类环图 (8) */}
-      <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
+      <Row gutter={[16, 16]} className="fe-row-gap">
         <Col xs={24} md={16}>
           <Card
             title="文档概览"
@@ -596,7 +599,7 @@ export default function DashboardView() {
       </Row>
 
       {/* Row 6: 引用质量 (24) — 回答"答案里的 [n] 有多少是真的" */}
-      <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
+      <Row gutter={[16, 16]} className="fe-row-gap-top">
         <Col xs={24}>
           <CitationQualityPanel />
         </Col>

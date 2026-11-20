@@ -23,6 +23,8 @@ interface EmployeeStatusChipProps {
   working?: boolean
 }
 
+import { cssVars } from '../theme/cssVars'
+
 export default function EmployeeStatusChip({ status, working }: EmployeeStatusChipProps) {
   if (!status) return null
 
@@ -31,28 +33,12 @@ export default function EmployeeStatusChip({ status, working }: EmployeeStatusCh
   return (
     <span
       data-testid="employee-status-chip"
-      className="chip-block chip-block--d-inline-flex-ai-center-g-6-h-20-p-0-8px-br-radi-b5y03w" style={{ ...(isBusy
-          ? {
-              background: 'var(--success-soft)',
-              color: 'var(--success)',
-              border: '1px solid transparent',
-            }
-          : {
-              background: 'transparent',
-              color: 'var(--text-tertiary)',
-              border: '1px solid var(--border-default)',
-            }) }}
+      className={`chip-block chip-block--d-inline-flex-ai-center-g-6-h-20-p-0-8px-br-radi-b5y03w ${isBusy ? 'fe-chip-busy' : 'fe-chip-idle'}`}
     >
       <span
         aria-hidden="true"
-        className={isBusy ? 'status-dot-live' : undefined}
-        style={{
-          width: 6,
-          height: 6,
-          borderRadius: '50%',
-          background: isBusy ? 'var(--success)' : 'var(--text-disabled)',
-          flexShrink: 0,
-        }}
+        className={`fe-status-dot fe-size fe-bg${isBusy ? ' status-dot-live' : ''}`}
+        style={cssVars({ '--fe-size': 6, '--fe-bg': isBusy ? 'var(--success)' : 'var(--text-disabled)' })}
       />
       {isBusy ? '工作中' : '空闲'}
     </span>

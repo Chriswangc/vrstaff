@@ -288,8 +288,10 @@ describe('单主题四纪律 (tokens.css 文件头声明的)', () => {
     expect(tokenIn(ROOT_BLOCK, 'radius-xl')).toBe('16px')
   })
 
-  it('⭐ 页面/卡片留白 = 32px / 20px (SPEC §4.1 放宽)', () => {
+  it('⭐ 页面留白 = 32px; 卡片留白**不再有独立 token** (走 --space-* 刻度)', () => {
     expect(tokenIn(ROOT_BLOCK, 'page-padding')).toBe('32px')
-    expect(tokenIn(ROOT_BLOCK, 'card-padding')).toBe('20px')
+    // ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-b): --card-padding 全仓零引用 ⇒ 已删。
+    //   留白若有两个真相源(刻度 + 语义 token), 迟早只改一个 ⇒ 卡片留白一律走 --space-*。
+    expect(tokenIn(ROOT_BLOCK, 'card-padding')).toBeUndefined()
   })
 })

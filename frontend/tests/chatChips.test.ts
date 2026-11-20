@@ -57,7 +57,7 @@ describe('推荐词 chip 形态 (设计 P0-10 / C-1)', () => {
   it('⭐⭐ 空态三块的垂直节奏归到样式层 (F-05-a: 三块像一组)', () => {
     const body = ruleBody(
       CHAT_CSS,
-      '.chat-block-fx-2--fx-1-d-flex-ai-center-jc-fs-p-24px-maw-chat-max-width-m-0-auto-w-full',
+      '.chat-empty-welcome',
     )
     expect(body, 'chat.css 里没有空态欢迎区的规则').not.toBe('')
     // 欢迎区不再吃掉全部剩余高度 (flex:1) ⇒ 三块不再散在三个位置

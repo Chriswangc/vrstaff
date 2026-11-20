@@ -125,7 +125,7 @@ export default function AutonomyReadPolicy({
       )}
 
       <div className="obs-autonomy-readpolicy-row">
-        <div className="obs-box-p obs-box-p--p-10px-14px-bg-bg-canvas-bd-1px-solid-var-border-ckd1a3">
+        <div className="obs-metric-card">
           <div className="obs-box-fs obs-box-fs--fs-xs-c-muted-mb-4">只读预跑</div>
           <div
             className="stat-number stat-number--fs-text-stat-fw-600-c-primary"
@@ -134,7 +134,7 @@ export default function AutonomyReadPolicy({
             {status}
           </div>
         </div>
-        <div className="obs-box-p obs-box-p--p-10px-14px-bg-bg-canvas-bd-1px-solid-var-border-ckd1a3">
+        <div className="obs-metric-card">
           <div className="obs-box-fs obs-box-fs--fs-xs-c-muted-mb-4">可用只读工具</div>
           <div
             className="stat-number stat-number--fs-text-stat-fw-600-c-primary"

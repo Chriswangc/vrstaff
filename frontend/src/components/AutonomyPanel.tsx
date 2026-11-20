@@ -172,7 +172,7 @@ export default function AutonomyPanel() {
         )}
 
         <div className="obs-row obs-row--d-grid-gtc-repeat-auto-fill-minmax-180px-1fr-g-space-3">
-          <div className="obs-box-p obs-box-p--p-10px-14px-bg-bg-canvas-bd-1px-solid-var-border-ckd1a3">
+          <div className="obs-metric-card">
             <div className="obs-box-fs obs-box-fs--fs-xs-c-muted-mb-4">巡检</div>
             <div
               className="stat-number stat-number--fs-text-stat-fw-600-c-primary"
@@ -181,7 +181,7 @@ export default function AutonomyPanel() {
               {boolLabel(patrol?.running, patrolDegraded, '巡检在跑', '巡检没在跑')}
             </div>
           </div>
-          <div className="obs-box-p obs-box-p--p-10px-14px-bg-bg-canvas-bd-1px-solid-var-border-ckd1a3">
+          <div className="obs-metric-card">
             <div className="obs-box-fs obs-box-fs--fs-xs-c-muted-mb-4">调度器</div>
             <div
               className="stat-number stat-number--fs-text-stat-fw-600-c-primary"
@@ -190,7 +190,7 @@ export default function AutonomyPanel() {
               {boolLabel(patrol?.scheduler_enabled, patrolDegraded, '开', '关')}
             </div>
           </div>
-          <div className="obs-box-p obs-box-p--p-10px-14px-bg-bg-canvas-bd-1px-solid-var-border-ckd1a3">
+          <div className="obs-metric-card">
             <div className="obs-box-fs obs-box-fs--fs-xs-c-muted-mb-4">上次巡检</div>
             <div
               className="stat-number stat-number--fs-text-stat-fw-600-c-primary"
@@ -199,7 +199,7 @@ export default function AutonomyPanel() {
               {patrolTimeLabel(patrol)}
             </div>
           </div>
-          <div className="obs-box-p obs-box-p--p-10px-14px-bg-bg-canvas-bd-1px-solid-var-border-ckd1a3">
+          <div className="obs-metric-card">
             <div className="obs-box-fs obs-box-fs--fs-xs-c-muted-mb-4">上次巡检产出</div>
             <div
               className="stat-number stat-number--fs-text-stat-fw-600-c-primary"
@@ -243,7 +243,7 @@ export default function AutonomyPanel() {
         </div>
         <div className="obs-col obs-col--d-flex-fd-col-g-space-3">
         <div className="obs-row obs-row--d-grid-gtc-repeat-auto-fill-minmax-180px-1fr-g-space-3">
-          <div className="obs-box-p obs-box-p--p-10px-14px-bg-bg-canvas-bd-1px-solid-var-border-ckd1a3">
+          <div className="obs-metric-card">
             <div className="obs-box-fs obs-box-fs--fs-xs-c-muted-mb-4">判据命中</div>
             <div
               className="stat-number stat-number--fs-text-stat-fw-600-c-primary"
@@ -252,7 +252,7 @@ export default function AutonomyPanel() {
               {specDegraded ? '取不到' : judgeHit}
             </div>
           </div>
-          <div className="obs-box-p obs-box-p--p-10px-14px-bg-bg-canvas-bd-1px-solid-var-border-ckd1a3">
+          <div className="obs-metric-card">
             <div className="obs-box-fs obs-box-fs--fs-xs-c-muted-mb-4">判据未命中</div>
             <div
               className="stat-number stat-number--fs-text-stat-fw-600-c-primary"
@@ -261,7 +261,7 @@ export default function AutonomyPanel() {
               {specDegraded ? '取不到' : judgeMiss}
             </div>
           </div>
-          <div className="obs-box-p obs-box-p--p-10px-14px-bg-bg-canvas-bd-1px-solid-var-border-ckd1a3">
+          <div className="obs-metric-card">
             <div className="obs-box-fs obs-box-fs--fs-xs-c-muted-mb-4">判据命中率</div>
             <div
               className="stat-number stat-number--fs-text-stat-fw-600-c-primary"
@@ -275,7 +275,7 @@ export default function AutonomyPanel() {
               </div>
             )}
           </div>
-          <div className="obs-box-p obs-box-p--p-10px-14px-bg-bg-canvas-bd-1px-solid-var-border-ckd1a3">
+          <div className="obs-metric-card">
             <div className="obs-box-fs obs-box-fs--fs-xs-c-muted-mb-4">已建投机任务</div>
             <div
               className="stat-number stat-number--fs-text-stat-fw-600-c-primary"
@@ -288,7 +288,7 @@ export default function AutonomyPanel() {
 
         {/* ⚠️ 硬约束 ①: 引用数为 null ⇒ 「未知」。**显示 0 就是谎报**。 */}
         <div className="obs-row obs-row--d-grid-gtc-repeat-auto-fill-minmax-180px-1fr-g-space-3">
-          <div className="obs-box-p obs-box-p--p-10px-14px-bg-bg-canvas-bd-1px-solid-var-border-ckd1a3">
+          <div className="obs-metric-card">
             <div className="obs-box-fs obs-box-fs--fs-xs-c-muted-mb-4">投机结果被引用</div>
             <div
               className="stat-number stat-number--fs-text-stat-fw-600-c-primary"
@@ -297,7 +297,7 @@ export default function AutonomyPanel() {
               {specDegraded ? '取不到' : referencedLabel}
             </div>
           </div>
-          <div className="obs-box-p obs-box-p--p-10px-14px-bg-bg-canvas-bd-1px-solid-var-border-ckd1a3">
+          <div className="obs-metric-card">
             <div className="obs-box-fs obs-box-fs--fs-xs-c-muted-mb-4">交付状态</div>
             <div
               className="stat-number stat-number--fs-text-stat-fw-600-c-primary"
@@ -362,7 +362,7 @@ export default function AutonomyPanel() {
         ) : (
           <CodePane
             title="watchdog events"
-            style={{ maxHeight: 280 }}
+            className="fe-code-cap-280"
             lines={events.map((e) => {
               const ts = e.created_at?.replace('T', ' ').slice(11, 19) ?? '--:--:--'
               return `${ts}  ${e.task_id}  ${e.from_status}→${e.to_status}  ${e.reason}${e.title ? `  · ${e.title}` : ''}`

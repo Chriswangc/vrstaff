@@ -59,9 +59,9 @@ function allRuleBodies(css: string, selector: string): string {
 describe('PRD F-05 · 对话空态三块的左缘对齐', () => {
   /** 三块的类名: 欢迎卡 / 推荐词组 / 输入区 */
   const BLOCKS = [
-    '.chat-block-fx-2--fx-1-d-flex-ai-center-jc-fs-p-24px-maw-chat-max-width-m-0-auto-w-full',
+    '.chat-empty-welcome',
     '.chat-box-p--p-0-24px-16px-maw-chat-max-width-m-0-auto-w-full',
-    '.chat-block-fs2--fs2-0-p-12px-24px-20px-maw-chat-max-width-w-full-1u4djz',
+    '.chat-composer',
   ]
 
   it('⭐⭐⭐ 三块都限宽到 --chat-max-width 且水平居中 (同一条轴的起点)', () => {
@@ -93,7 +93,7 @@ describe('PRD F-05 · 对话空态三块的左缘对齐', () => {
   it('⭐⭐ 欢迎卡的内容**左对齐**(不居中) —— 居中就离开了那条轴', () => {
     const body = allRuleBodies(
       CHAT_CSS,
-      '.chat-block-fx-2--fx-1-d-flex-ai-center-jc-fs-p-24px-maw-chat-max-width-m-0-auto-w-full',
+      '.chat-empty-welcome',
     )
     expect(body, '欢迎卡容器没有左对齐声明').toMatch(/justify-content:\s*flex-start/)
     expect(body, '欢迎卡容器仍在水平居中 ⇒ 欢迎卡左缘离开那条轴').not.toMatch(

@@ -62,6 +62,7 @@ import { ThinkingProcess } from './ThinkingProcess'
 import TraceRail from './TraceRail'
 import { EmployeeActivityBar } from './EmployeeActivityBar'
 import { TransferHandoff } from './TransferHandoff'
+import { cssVars } from '../theme/cssVars'
 
 // ⚠️ 这里曾有一张写死的 `SUGGESTIONS` 表（4 条里 3 条是故障排查），以及
 //   欢迎语 description 里手写的意图清单。两者都是**领域文案**，现由
@@ -138,13 +139,7 @@ const BUBBLE_ROLES: RolesType = {
     avatar: (
       <Avatar
         size={LAYOUT.avatarSize}
-        style={{
-          background: 'var(--brand)',
-          /* 实心品牌面上的字色走全站唯一 off-white (与 main.tsx 的
-             colorTextLightSolid=#F5F5F5 同源), 不用纯白 #fff */
-          color: 'var(--text-primary)',
-          flexShrink: 0,
-        }}
+        className="fe-avatar-brand"
         icon={<RobotOutlined />}
       />
     ),
@@ -162,11 +157,7 @@ const BUBBLE_ROLES: RolesType = {
     avatar: (
       <Avatar
         size={LAYOUT.avatarSize}
-        style={{
-          background: 'var(--bg-active)',
-          color: 'var(--text-secondary)',
-          flexShrink: 0,
-        }}
+        className="fe-avatar-muted"
         icon={<UserOutlined />}
       />
     ),
@@ -224,19 +215,21 @@ function MessageActions({
     }
   }
 
-  const btnStyle = { color: 'var(--text-tertiary)', fontSize: 12 } as React.CSSProperties
+  // ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-a): 这条按钮样式搬进样式层
+  //   (.fe-btn-ghost, 见 styles/shell.css) ⇒ 声明只有一个出处,
+  //   而"赞/踩"两态的颜色仍由运行时值送进来 (--fe-color)。
 
   return (
     <div
-      className="chat-block chat-block--d-flex-ai-center-g-4-mt-12-pt-10-bdt-1px-solid-v-1wqz9p"
+      className="chat-actions-bar"
     >
       <Tooltip title="复制">
         <Button
           type="text"
           size="small"
-          icon={copied ? <CheckOutlined style={{ color: 'var(--success)' }} /> : <CopyOutlined />}
+          icon={copied ? <CheckOutlined className="fe-icon-success" /> : <CopyOutlined />}
           onClick={handleCopy}
-          style={btnStyle}
+          className="fe-btn-ghost"
         >
           复制
         </Button>
@@ -249,7 +242,7 @@ function MessageActions({
             size="small"
             icon={<RedoOutlined />}
             onClick={onRegenerate}
-            style={btnStyle}
+            className="fe-btn-ghost"
           >
             重新生成
           </Button>
@@ -260,12 +253,12 @@ function MessageActions({
         <Button
           type="text"
           size="small"
-          icon={feedback === 'up' ? <LikeFilled style={{ color: 'var(--brand)' }} /> : <LikeOutlined />}
+          icon={feedback === 'up' ? <LikeFilled className="fe-icon-brand" /> : <LikeOutlined />}
           onClick={() => handleFeedback('up')}
-          style={{
-            ...btnStyle,
-            color: feedback === 'up' ? 'var(--brand)' : 'var(--text-tertiary)',
-          }}
+          className="fe-btn-ghost"
+          style={cssVars({
+            '--fe-color': feedback === 'up' ? 'var(--brand)' : 'var(--text-tertiary)',
+          })}
         >
           有用
         </Button>
@@ -275,12 +268,12 @@ function MessageActions({
         <Button
           type="text"
           size="small"
-          icon={feedback === 'down' ? <DislikeFilled style={{ color: 'var(--danger)' }} /> : <DislikeOutlined />}
+          icon={feedback === 'down' ? <DislikeFilled className="fe-icon-danger" /> : <DislikeOutlined />}
           onClick={() => handleFeedback('down')}
-          style={{
-            ...btnStyle,
-            color: feedback === 'down' ? 'var(--danger)' : 'var(--text-tertiary)',
-          }}
+          className="fe-btn-ghost"
+          style={cssVars({
+            '--fe-color': feedback === 'down' ? 'var(--danger)' : 'var(--text-tertiary)',
+          })}
         >
           无用
         </Button>
@@ -297,7 +290,7 @@ function MessageActions({
             size="small"
             icon={<ProfileOutlined />}
             onClick={onOpenTrace}
-            style={btnStyle}
+            className="fe-btn-ghost"
           >
             查看 trace
           </Button>
@@ -335,7 +328,7 @@ function SourcesPanel({ sources, hidden }: { sources: SourceItem[]; hidden?: num
         return (
           <div
             key={s.index ?? i}
-            className="citation-chip"
+            className="citation-chip fe-cursor"
             role={clickable ? 'button' : undefined}
             tabIndex={clickable ? 0 : undefined}
             title={clickable ? `查看文档：${s.title}` : undefined}
@@ -356,7 +349,7 @@ function SourcesPanel({ sources, hidden }: { sources: SourceItem[]; hidden?: num
                   }
                 : undefined
             }
-            style={{ cursor: clickable ? 'pointer' : 'default' }}
+            style={cssVars({ '--fe-cursor': clickable ? 'pointer' : 'default' })}
           >
             <span
               className="chat-text chat-text--c-brand-fw-600-fs2-0-fs-xs"
@@ -372,7 +365,7 @@ function SourcesPanel({ sources, hidden }: { sources: SourceItem[]; hidden?: num
             </span>
             {clickable && (
               <ExportOutlined
-                style={{ fontSize: 'var(--text-xs)', color: 'var(--brand)', flexShrink: 0 }}
+                className="fe-icon-brand-xs"
               />
             )}
             {s.source && (
@@ -382,7 +375,7 @@ function SourcesPanel({ sources, hidden }: { sources: SourceItem[]; hidden?: num
             )}
             <SemanticTag
               tone={relevanceTone(s.score)}
-              style={{ margin: '0 0 0 auto', fontSize: 'var(--text-xs)', lineHeight: '16px', padding: '0 6px', flexShrink: 0 }}
+              className="fe-tag-cap"
             >
               {s.score > 0 ? `相关度 ${s.score.toFixed(2)}` : '来源'}
             </SemanticTag>
@@ -617,7 +610,7 @@ export default function ChatWindow({
                 autoSize={{ minRows: 1, maxRows: 6 }}
                 autoFocus
               />
-              <Space size={8} style={{ justifyContent: 'flex-end' }}>
+              <Space size={8} className="fe-space-end">
                 <Button size="small" onClick={() => setEditingId(null)}>
                   取消
                 </Button>
@@ -646,7 +639,7 @@ export default function ChatWindow({
                     type="text"
                     size="small"
                     icon={<EditOutlined />}
-                    style={{ fontSize: 'var(--text-xs)', color: 'var(--text-tertiary)', padding: '0 4px', height: 20 }}
+                    className="fe-btn-xs"
                     onClick={() => {
                       setEditingId(msg.id)
                       setEditingText(msg.content)
@@ -747,13 +740,13 @@ export default function ChatWindow({
               //   与 API E2E 都看不见这一段 —— §D 身份漂移事故正是从这里漏过去的。
               //   命名与既有的 employee-card-* / employee-activity 保持同一族。
               data-testid="chat-empty-welcome"
-              className="chat-block-fx-2 chat-block-fx-2--fx-1-d-flex-ai-center-jc-fs-p-24px-maw-chat-max-width-m-0-auto-w-full"
+              className="chat-empty-welcome"
             >
               <Welcome
                 icon={<WelcomeGlyph />}
                 title={welcome.title}
                 description={welcome.description}
-                style={{ maxWidth: 560 }}
+                className="fe-welcome-cap"
               />
             </div>
           )}
@@ -788,12 +781,12 @@ export default function ChatWindow({
              浏览器级用例要量「欢迎卡 / 推荐词组 / 输入区」三块的左缘
              (boundingBox.x 差值 ≤ 1px) ⇒ 必须有一个**不靠 class 名**的锚点。 */
           data-testid="chat-empty-input"
-          className="chat-block-fs2 chat-block-fs2--fs2-0-p-12px-24px-20px-maw-chat-max-width-w-full-1u4djz"
+          className="chat-composer"
         >
           {/* 渐隐遮罩 (同下方的有消息分支: color-mix 防裸 transparent 灰边) */}
           <div
             aria-hidden="true"
-            className="chat-block-pos chat-block-pos--pos-abs-l-0-r-0-b-full-h-24-pe-none-bg-linear-gr-1wqqhb"
+            className="chat-composer-fade"
           />
           <Sender
             placeholder="输入您的问题..."
@@ -829,7 +822,7 @@ export default function ChatWindow({
             items={bubbleItems}
             roles={BUBBLE_ROLES}
             autoScroll={false}
-            style={{ gap: LAYOUT.messageGap, overflowY: 'visible' }}
+            className="fe-bubble-list"
           />
         </div>
       </div>
@@ -842,14 +835,14 @@ export default function ChatWindow({
         <div
           role="alert"
           data-testid="chat-status-banner"
-          className="chat-block-fs2-2 chat-block-fs2-2--fs2-0-maw-chat-max-width-w-full-m-0-auto-p-8px-2-cotjoy" style={{ background: chatError
+          className="chat-error-banner fe-bg" style={cssVars({ '--fe-bg': chatError
               ? 'color-mix(in srgb, var(--danger) 10%, transparent)'
-              : 'var(--bg-hover)' }}
+              : 'var(--bg-hover)' })}
         >
           {chatError ? (
-            <ExclamationCircleOutlined style={{ color: 'var(--danger)', flexShrink: 0 }} />
+            <ExclamationCircleOutlined className="fe-icon-danger" />
           ) : (
-            <InfoCircleOutlined style={{ color: 'var(--brand-text)', flexShrink: 0 }} />
+            <InfoCircleOutlined className="fe-icon-brand-text" />
           )}
           <span className="chat-block-fx-4 chat-block-fx-4--fx-1-mw-0">
             {chatError ? `生成失败：${chatError}` : '已停止生成，已生成的内容已保留。'}
@@ -872,7 +865,7 @@ export default function ChatWindow({
             渐隐遮罩让滚动内容溶进去, 而不是被一刀切断。
             同时保留 iOS 安全区内边距。 */}
       <div
-        className="chat-block-fs2-3 chat-block-fs2-3--fs2-0-maw-chat-max-width-w-full-m-0-auto-p-12px--xkks60"
+        className="chat-stopped-banner"
       >
           {/* 渐隐遮罩: 让上方滚动内容溶进输入区, 取代硬边框。
               ⚠️ 首段用 color-mix(var(--bg-app) 0%, transparent) 而不是裸
@@ -881,7 +874,7 @@ export default function ChatWindow({
               画布色相上。色值唯一出处仍是 var(--bg-app)。 */}
           <div
             aria-hidden="true"
-            className="chat-block-pos chat-block-pos--pos-abs-l-0-r-0-b-full-h-24-pe-none-bg-linear-gr-1wqqhb"
+            className="chat-composer-fade"
           />
         {!isStreaming && FOLLOW_UP_PROMPTS.length > 0 && (
           <div className="chat-box-mb chat-box-mb--mb-10">

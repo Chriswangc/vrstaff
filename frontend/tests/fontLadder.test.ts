@@ -57,7 +57,12 @@ describe('⭐⭐ 字号阶梯 (TEAM.md §3-2: 12/14/16/20/24/32)', () => {
     expect(token('text-lg')).toBe('20px')
     expect(token('text-xl')).toBe('24px')
     expect(token('text-2xl')).toBe('32px')
-    expect(token('text-3xl')).toBe('32px')
+    // ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-b): --text-3xl 已删 ——
+    //   它与 --text-2xl 同值 (32px) 且零引用 ⇒ 阶梯里没有"第三档 32px"。
+    expect(
+      ROOT_BLOCK.includes('--text-3xl:'),
+      'tokens.css 里不该再有 --text-3xl (与 --text-2xl 同值且零引用)',
+    ).toBe(false)
   })
 
   it('⭐ KPI 数字 28 → 32 (并入 --text-2xl 那一档)', () => {
@@ -73,6 +78,26 @@ describe('⭐⭐ 字号阶梯 (TEAM.md §3-2: 12/14/16/20/24/32)', () => {
   it('⭐ 行高 = 1.5(正文) / 1.3(标题)', () => {
     expect(token('leading-body')).toBe('1.5')
     expect(token('leading-display')).toBe('1.3')
+  })
+
+  it('⭐⭐ 标题行高走 token (样式层不再有 line-height: 1.3 字面量)', () => {
+    // ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-b): --leading-display 此前声明了却
+    //   零引用, 样式层里散着 6 处 `line-height: 1.3` 字面量 ⇒ 刻度被绕开。
+    //   现在 6 处一律改走 var(--leading-display) ⇒ 刻度只有一个出处。
+    const offenders: string[] = []
+    for (const file of ALL_CSS) {
+      const text = readFileSync(file, 'utf8')
+      text.split(/\r?\n/).forEach((line, i) => {
+        if (/line-height:\s*1\.3\s*;/.test(line)) {
+          offenders.push(`${file.split(/[\\/]/).pop()}:${i + 1}: ${line.trim()}`)
+        }
+      })
+    }
+    expect(
+      offenders,
+      `样式层还有 ${offenders.length} 处 line-height: 1.3 字面量 ⇒ 行高刻度被绕开了:\n  `
+        + offenders.join('\n  '),
+    ).toEqual([])
   })
 
   it('⭐⭐ 样式层不再有 11px / 13px 的**字号字面量** (阶梯被字面量破坏)', () => {

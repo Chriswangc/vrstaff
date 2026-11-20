@@ -23,6 +23,7 @@ import { Drawer, Table, Tag, Empty, Spin } from 'antd'
 import { getTraceRun, type TraceSpan } from '../api/traces'
 import { degradationSummary, degradationText } from '../degradations'
 import { useDrawerEscape } from '../hooks/useDrawerEscape'
+import { cssVars } from '../theme/cssVars'
 
 interface TraceRunDrawerProps {
   /** 本轮 run_id; 空串 = 本轮没有 trace, 不该打开 */
@@ -206,9 +207,7 @@ export default function TraceRunDrawer({ runId, open, onClose }: TraceRunDrawerP
                 width: 72,
                 render: (s: string) => (
                   <span
-                    style={{
-                      color: s === 'error' ? 'var(--danger)' : 'var(--text-secondary)',
-                    }}
+                    className="fe-color" style={cssVars({ '--fe-color': s === 'error' ? 'var(--danger)' : 'var(--text-secondary)' })}
                   >
                     {s}
                   </span>

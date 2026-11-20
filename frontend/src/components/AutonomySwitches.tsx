@@ -59,7 +59,7 @@ export default function AutonomySwitches() {
   )
 
   return (
-    <div data-testid="autonomy-switches-panel" style={{ padding: '16px 0' }}>
+    <div data-testid="autonomy-switches-panel" className="fe-pad-block">
       {phase === 'error' && <FetchNotice phase="error" compact />}
       <Table
         size="small"
@@ -73,7 +73,7 @@ export default function AutonomySwitches() {
             title: '机制',
             dataIndex: 'key',
             width: 180,
-            render: (v: string) => <span style={{ fontFamily: 'var(--font-mono, monospace)', fontSize: 12 }}>{v}</span>,
+            render: (v: string) => <span className="fe-mono-xs">{v}</span>,
           },
           { title: '说明', dataIndex: 'description' },
           {

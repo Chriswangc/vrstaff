@@ -410,7 +410,7 @@ export default function WorkforceView({
             //   ⇒ 现在统一走共享判定 countLabel(): 取不到 ⇒ '?'; 还在取/没取过 ⇒ '—'; 真值 ⇒ N。
             label: `任务台 (${countLabel({ count: store.tasksTotal, phase: taskPhase })})`,
             children: (
-              <Space direction="vertical" size={12} style={{ width: '100%' }}>
+              <Space direction="vertical" size={12} className="fe-control-full">
                 <Space>
                   <Button icon={<ReloadOutlined />} onClick={() => store.loadTasks()}>
                     刷新
@@ -456,7 +456,7 @@ export default function WorkforceView({
                 {selected && (
                   <>
                     <Card size="small" title={`动作账本 — ${selected.title}`}>
-                      <Descriptions size="small" column={2} style={{ marginBottom: 12 }}>
+                      <Descriptions size="small" column={2} className="fe-desc-gap">
                         <Descriptions.Item label="目标">{selected.goal || '—'}</Descriptions.Item>
                         <Descriptions.Item label="验收标准">
                           {selected.acceptance_criteria || '—'}
@@ -520,7 +520,7 @@ export default function WorkforceView({
                       />
                       ) : detailPhase === 'loading' ? (
                         // ⭐ 还在取 ⇒ 说"还在取", 不说"没有动作"。
-                        <div style={{ padding: '24px', textAlign: 'center' }}>
+                        <div className="fe-center-box">
                           <Spin />
                         </div>
                       ) : (
@@ -563,7 +563,7 @@ export default function WorkforceView({
                         }))}
                       />
                       ) : eventsPhase === 'loading' ? (
-                        <div style={{ padding: '24px', textAlign: 'center' }}>
+                        <div className="fe-center-box">
                           <Spin />
                         </div>
                       ) : (
@@ -588,14 +588,14 @@ export default function WorkforceView({
                 {/* ⭐⭐⭐ 8-AA: 「取不到」**占住数字的位置** ——
                     什么都不显示 = 与「真的是 0」不可区分 ⇒ 审批被静默跳过。 */}
                 {approvalsUnavailable ? (
-                  <UnknownCountBadge size="small" title="待审批数取不到" style={{ marginLeft: 4 }} />
+                  <UnknownCountBadge size="small" title="待审批数取不到" className="fe-badge-gap" />
                 ) : pendingCount != null && pendingCount > 0 ? (
-                  <CountBadge count={pendingCount} style={{ marginLeft: 4 }} />
+                  <CountBadge count={pendingCount} className="fe-badge-gap" />
                 ) : null}
               </span>
             ),
             children: (
-              <Space direction="vertical" size={12} style={{ width: '100%' }}>
+              <Space direction="vertical" size={12} className="fe-control-full">
                 <Alert
                   type="info"
                   showIcon
@@ -671,7 +671,7 @@ export default function WorkforceView({
           }
         }}
       >
-        <Form form={form} layout="vertical" style={{ marginTop: 12 }}>
+        <Form form={form} layout="vertical" className="fe-form-gap-sm">
           <Form.Item name="title" label="标题" rules={[{ required: true }]}>
             <Input placeholder="例如: 提交 8 月差旅报销" />
           </Form.Item>

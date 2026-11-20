@@ -11,6 +11,7 @@
  *   unknown 用空心点 —— "算不出来"必须与"算出来是空闲"可区分。
  */
 import type { CSSProperties } from 'react'
+import { cssVars } from '../theme/cssVars'
 
 export type DotState = 'running' | 'awaiting' | 'queued' | 'idle' | 'unknown' | 'error'
 
@@ -40,21 +41,22 @@ export default function StatusDot({
   style?: CSSProperties
 }) {
   const live = DOT_LIVE[state] ?? ''
+  // ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-a): 声明住在样式层 (.fe-status-dot /
+  //   .fe-size / .fe-bg / .fe-border), 这里只送运行时才知道的值。
+  const merged = {
+    ...style,
+    ...cssVars({
+      '--fe-size': size,
+      '--fe-bg': DOT_COLOR[state],
+      // unknown: 空心 = 描边无底, 与"空闲(实心灰)"可区分
+      '--fe-border': state === 'unknown' ? '1.5px solid var(--text-tertiary)' : undefined,
+    }),
+  }
   return (
     <span
       data-testid={`status-dot-${state}`}
-      className={live}
-      style={{
-        width: size,
-        height: size,
-        borderRadius: '50%',
-        flexShrink: 0,
-        background: DOT_COLOR[state],
-        // unknown: 空心 = 描边无底, 与"空闲(实心灰)"可区分
-        border: state === 'unknown' ? '1.5px solid var(--text-tertiary)' : undefined,
-        boxSizing: 'border-box',
-        ...style,
-      }}
+      className={`fe-status-dot fe-size fe-bg fe-border${live ? ` ${live}` : ''}`}
+      style={merged}
     />
   )
 }

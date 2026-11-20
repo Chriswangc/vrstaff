@@ -124,11 +124,11 @@ export default function MessageDock() {
             问号是仓库已有的「算不出来」语言 (办公室页 unknown 徽标同款)。 */}
         {approvalsUnavailable ? (
           <UnknownCountBadge size="small" offset={[-2, 2]} title={unavailableTitle}>
-            <MessageOutlined style={{ fontSize: 16 }} />
+            <MessageOutlined className="fe-icon-md" />
           </UnknownCountBadge>
         ) : (
           <CountBadge count={badgeCount ?? 0} size="small" offset={[-2, 2]}>
-            <MessageOutlined style={{ fontSize: 16 }} />
+            <MessageOutlined className="fe-icon-md" />
           </CountBadge>
         )}
         <span className="msgdock-fab-label">通知</span>

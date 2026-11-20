@@ -168,7 +168,7 @@ export default function DocumentPreview({
       title={
         <span>
           {doc.name}
-          <Text type="secondary" style={{ marginLeft: 8, fontWeight: 400 }}>
+          <Text type="secondary" className="fe-typo-doc">
             {doc.type.toUpperCase()} · {(doc.size / 1024).toFixed(0)} KB
           </Text>
         </span>

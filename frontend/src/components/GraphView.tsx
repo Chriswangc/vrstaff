@@ -25,6 +25,7 @@ import { buildGraphStatsTitle } from './graphStatsTitle'
 import { buildNeighborTotalText } from './graphNeighborTitle'
 import SemanticTag from './SemanticTag'
 import { useDrawerEscape } from '../hooks/useDrawerEscape'
+import { cssVars } from '../theme/cssVars'
 
 /**
  * 节点类型 → 强调色 token (描边 + 文字共用一套色)。
@@ -429,17 +430,17 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
                 data-testid={`graph-legend-${label}`}
                 disabled={empty}
                 title={empty ? `${name}: 暂无节点` : on ? `隐藏${name}` : `显示${name}`}
-                style={{
-                  ...styles.legendItem,
-                  opacity: empty ? 0.4 : on ? 1 : 0.35,
+                className="fe-graph-legend-item"
+                style={cssVars({
+                  '--fe-opacity': empty ? 0.4 : on ? 1 : 0.35,
                   // 关闭态不能只靠透明度: 文字也要能区分 (色觉障碍)
-                  textDecoration: on ? 'none' : 'line-through',
-                  cursor: empty ? 'default' : 'pointer',
-                }}
+                  '--fe-text-decoration': on ? 'none' : 'line-through',
+                  '--fe-cursor': empty ? 'default' : 'pointer',
+                })}
                 onClick={() => toggleLabel(label)}
               >
                 <span
-                  className="graph-box graph-box--w-10-h-10-br-50pct-fs2-0" style={{ background: colors.labels[label] ? colors.nodeFill : colors.nodeFillFallback, border: `1px solid ${colors.labels[label] || colors.accentFallback}` }}
+                  className="graph-box graph-box--w-10-h-10-br-50pct-fs2-0 fe-graph-dot fe-bg fe-border" style={cssVars({ '--fe-bg': colors.labels[label] ? colors.nodeFill : colors.nodeFillFallback, '--fe-border': `1px solid ${colors.labels[label] || colors.accentFallback}` })}
                 />
                 <span>{name}</span>
                 {/* 数量: 让图例本身带信息, 也让"点了没反应"(该类型本就 0 节点)可解释 */}
@@ -507,10 +508,14 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
               {Object.entries(detail.node).map(([k, v]) => (
                 <div key={k} style={styles.attrRow}>
                   <span style={styles.attrKey}>{k}</span>
-                  <span style={{
-                    ...styles.attrVal,
-                    display: ['description', 'content', 'answer', 'name'].includes(k) ? 'block' : 'inline',
-                  }}>
+                  <span
+                    className="fe-graph-attr-val"
+                    style={cssVars({
+                      '--fe-display': ['description', 'content', 'answer', 'name'].includes(k)
+                        ? 'block'
+                        : 'inline',
+                    })}
+                  >
                     {String(v).length > 300 ? String(v).slice(0, 300) + '…' : String(v)}
                   </span>
                 </div>
@@ -527,7 +532,7 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
                 </h4>
                 {detail.neighbors.map((nb, i) => (
                   <div key={i} style={styles.neighborRow}>
-                    <span className="graph-box graph-box--w-10-h-10-br-50pct-fs2-0" style={{ background: colors.labels[nb.label] ? colors.nodeFill : colors.nodeFillFallback, border: `1px solid ${colors.labels[nb.label] || colors.accentFallback}` }} />
+                    <span className="graph-box graph-box--w-10-h-10-br-50pct-fs2-0 fe-graph-dot fe-bg fe-border" style={cssVars({ '--fe-bg': colors.labels[nb.label] ? colors.nodeFill : colors.nodeFillFallback, '--fe-border': `1px solid ${colors.labels[nb.label] || colors.accentFallback}` })} />
                     <span className="graph-text graph-text--fw-500">{nb.name}</span>
                     <span className="graph-box-c graph-box-c--c-muted-fs-xs-ml-auto">
                       {nb.direction === 'out' ? '→' : '←'} {nb.relation}
@@ -613,10 +618,6 @@ const styles: Record<string, React.CSSProperties> = {
     marginRight: 'var(--space-2)',
     fontSize: 'var(--text-xs)',
   },
-  attrVal: {
-    color: 'var(--text-primary)',
-    wordBreak: 'break-all',
-  },
   neighborRow: {
     display: 'flex',
     alignItems: 'center',
@@ -650,18 +651,5 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: 600,
     marginBottom: 2,
     letterSpacing: 0.3,
-  },
-  legendItem: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    padding: '2px 0',
-    background: 'transparent',
-    border: 'none',
-    cursor: 'pointer',
-    fontSize: 'var(--text-xs)',
-    color: 'var(--text-secondary)',
-    textAlign: 'left',
-    transition: 'opacity 0.12s ease',
   },
 }

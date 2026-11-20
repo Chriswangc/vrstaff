@@ -25,6 +25,7 @@ import {
 } from '@ant-design/icons'
 
 import type { TransferInfo } from '../stores/chat'
+import { cssVars } from '../theme/cssVars'
 
 const { Text } = Typography
 
@@ -55,24 +56,24 @@ export function TransferHandoff({ transfer }: { transfer: TransferInfo }) {
       //   这块却接近纯白, 亮出一个数量级, 是全站最刺眼的破口。
       //   现在用 --success-soft / --success, 暗色下自动变成深绿底 (#064E3B),
       //   与背景同处一个亮度层。
-      className="handoff-box handoff-box--m-12px-0-4px-p-14px-16px-br-radius-xl-tr-backgro-9x5l8s" style={{ border: `1px solid ${connected ? 'var(--success)' : 'var(--warning)'}`, background: connected ? 'var(--success-soft)' : 'var(--warning-soft)' }}
+      className="handoff-box handoff-box--m-12px-0-4px-p-14px-16px-br-radius-xl-tr-backgro-9x5l8s fe-bg fe-border" style={cssVars({ '--fe-border': `1px solid ${connected ? 'var(--success)' : 'var(--warning)'}`, '--fe-bg': connected ? 'var(--success-soft)' : 'var(--warning-soft)' })}
     >
       {/* 头部: 转移动画 + 状态文案 */}
       <div className="handoff-block handoff-block--d-flex-ai-center-g-space-2-mb-space-2">
-        <SwapOutlined style={{ color: connected ? 'var(--success)' : 'var(--warning)', fontSize: 16 }} />
-        <Text strong style={{ fontSize: 14 }}>
+        <SwapOutlined className="fe-icon-swap" style={cssVars({ '--fe-color': connected ? 'var(--success)' : 'var(--warning)' })} />
+        <Text strong className="fe-typo-base">
           {connected ? '已转接至人工坐席' : '正在为您转接人工坐席'}
         </Text>
 
         {connected ? (
-          <CheckCircleFilled style={{ color: 'var(--success)' }} />
+          <CheckCircleFilled className="fe-icon-success" />
         ) : (
           // 3 点跳动 —— 明确表达"进行中", 而不是静态文字
           <span data-testid="handoff-dots">
             {[0, 1, 2].map((i) => (
               <span
                 key={i}
-                className="handoff-block-d handoff-block-d--d-inline-block-w-5-h-5-mr-3-br-50pct-bg-warning" style={{ animation: `handoffPulse 1.2s ${i * 0.2}s infinite ease-in-out` }}
+                className="handoff-block-d handoff-block-d--d-inline-block-w-5-h-5-mr-3-br-50pct-bg-warning fe-animation" style={cssVars({ '--fe-animation': `handoffPulse 1.2s ${i * 0.2}s infinite ease-in-out` })}
               />
             ))}
           </span>
@@ -108,7 +109,7 @@ export function TransferHandoff({ transfer }: { transfer: TransferInfo }) {
           还承诺"或在【拓展】页新建工单" —— 而那一页**只有「添加扩展源」**,
           压根没有新建工单 ⇒ 承诺链两处都断。
           ⇒ 按钮删掉(界面不许许诺做不到的事); profile 文案改成**无条件为真**的下一步。 */}
-      <Space size={8} wrap style={{ marginTop: 12 }}>
+      <Space size={8} wrap className="fe-space-gap">
         <Button
           size="small"
           type="primary"

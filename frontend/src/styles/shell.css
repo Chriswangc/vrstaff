@@ -53,6 +53,22 @@
   min-width: 0;
 }
 
+/* BrandMark.tsx —— 品牌标记的圆底容器 (BrandGlyph 画在里面)。
+   ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-d): 这条此前在 views/admin.css ——
+   品牌位是**外壳**的东西(顶栏/登录页都用它), 归 shell.css 才找得到。
+   守卫: tests/cssFileSemantics.test.ts。 */
+.brand-block--d-inline-flex-ai-center-jc-center-w-64-h-64-br-r-1u4e1e
+{
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--brand) 12%, transparent);
+  border: 1px solid var(--border-default);
+}
+
 .topnav-brand-name {
   font-family: var(--font-display);
   font-weight: var(--weight-display);
@@ -219,6 +235,18 @@
 .module-switch-item:hover {
   background: var(--bg-active);
   color: var(--text-primary);
+}
+
+/* 模块名文字。
+   ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-c): 这个类此前**有类名无规则** ——
+   文字靠继承按钮的 font-size/color, 而轨道在窄屏/折叠态很窄,
+   "知识库"与"虚拟员工"字数不同 ⇒ 谁先被截断是**运气**。
+   ⇒ 规则写明: 文字可以省略号, 但**图标永远保留**(先丢字不丢图标)。 */
+.module-switch-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* 激活态: 白底浮起 (分段控件的通用语言) */

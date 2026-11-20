@@ -25,7 +25,7 @@
  * ============================================================
  */
 
-import { useEffect, useMemo } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button, Tooltip } from 'antd'
 import {
   CompressOutlined,
@@ -40,6 +40,7 @@ import { useNavigationStore } from '../stores/navigation'
 import { useDrawerStore } from '../stores/drawer'
 import { useOfficeFullscreen } from '../hooks/useOfficeFullscreen'
 import type { OfficeEmployee } from '../api/office'
+import { cssVars } from '../theme/cssVars'
 
 /**
  * ⭐ ISO 时间串 → 本地时钟的 HH:MM:SS。
@@ -70,6 +71,83 @@ export default function VirtualOffice() {
   // ⭐ 抽屉的"开着没有"归全局 drawer store 管 (2026-10-29 双模块 IA 重塑),
   //   本页只负责**发起**: 点工位 → openDrawer('employee')。
   const openDrawer = useDrawerStore((s) => s.open)
+
+  // ============================================================
+  // ⭐⭐ 2026-11-20 批次 UX-v5 (设计 P1-2): 9 个工位**一屏可见**
+  // ------------------------------------------------------------
+  // ⭐ 问题: 场景自然高度 ≈ 1019px, 而页面可用高度 ≈ 752px
+  //   (实测 scrollHeight 1219 vs clientHeight 952) ⇒ 第三排永远被切掉,
+  //   而"第三排"就是离观众最近的一排 —— 画面看着总是缺一块。
+  //
+  // ⭐ 做法 (R-15: CSS transform + CSS 变量, **不动 OfficeScene 的 DOM**):
+  //   量出"房间的自然尺寸"与"页面上还剩多少高度",
+  //   算出缩放系数 ⇒ 房间整体 transform: scale();
+  //   再把**占位高度**压到缩放后的高度 ⇒ 页面不再需要滚动。
+  //   ⚠️ transform **不改变布局高度** ⇒ 只缩不放的话 scrollHeight 不降,
+  //      一屏验收过不了 ⇒ 占位高度必须显式收 (--office-fit-h)。
+  //
+  // ⭐ 为什么保留"原始大小"这个出口:
+  //   缩放会让名牌上的 12px 字跟着变小 ⇒ 可读性下降。
+  //   与 DAG 的「适应画布」同一款做法: 默认适应, 但**随时能一键还原**。
+  const pageRef = useRef<HTMLDivElement>(null)
+  const [fitScale, setFitScale] = useState(1)
+  const [fitHeight, setFitHeight] = useState(0)
+  const [fitOn, setFitOn] = useState(true)
+
+  const computeFit = useCallback(() => {
+    const page = pageRef.current
+    if (!page) return
+    // ⚠️ R-15: **不碰 OfficeScene 的 DOM** ⇒ 直接在页面里找那两个盒子。
+    const scene = page.querySelector('.office-scene') as HTMLElement | null
+    const room = page.querySelector('.office-room') as HTMLElement | null
+    if (!scene || !room) return
+    const roomH = room.offsetHeight
+    const roomW = room.offsetWidth
+    // ⚠️ 量不到 (还没布局 / 宽度为 0) ⇒ 保持现状, 不写 0 进去
+    if (roomH < 120 || roomW < 120) return
+    const cs = getComputedStyle(page)
+    const padY = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom)
+    const padX = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight)
+    // 页面里除场景外还占了多少 (标题块 + 公告板 + 降级横幅)
+    let others = 0
+    for (const child of Array.from(page.children)) {
+      if (child === scene) continue
+      others += (child as HTMLElement).offsetHeight
+    }
+    const availH = page.clientHeight - padY - others
+    const availW = page.clientWidth - padX
+    if (availH < 120 || availW < 120) return
+    // 只缩不放: 放大到 1 以上会让场景失真
+    const scale = Math.min(1, availH / roomH, availW / roomW)
+    setFitScale(scale)
+    setFitHeight(Math.round(roomH * scale))
+  }, [])
+
+  // ⭐ 首次渲染就 fit (useLayoutEffect: 量得到尺寸, 不闪一帧旧布局)
+  useLayoutEffect(() => {
+    computeFit()
+  }, [computeFit])
+
+  // ⭐ 容器尺寸变了 (窗口缩放 / 侧栏折叠 / 沉浸态切换) ⇒ 自动重算
+  useEffect(() => {
+    const page = pageRef.current
+    if (!page || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => computeFit())
+    ro.observe(page)
+    return () => ro.disconnect()
+  }, [computeFit])
+
+  // ⭐ 切换"适应一屏 / 原始大小" ⇒ 重算 (原始大小时缩放系数回到 1)
+  const toggleFit = useCallback(() => {
+    setFitOn((v) => {
+      const next = !v
+      if (!next) {
+        setFitScale(1)
+        setFitHeight(0)
+      }
+      return next
+    })
+  }, [])
   const drawerKind = useDrawerStore((s) => s.kind)
 
   // ⭐⭐ 两层全屏(沉浸层 / 系统全屏层)。见 hooks/useOfficeFullscreen.ts 的文件头。
@@ -196,6 +274,12 @@ export default function VirtualOffice() {
       className={immersive ? 'office-page office-page-immersive' : 'office-page'}
       ref={containerRef}
       data-testid="office-page"
+      /* ⭐ 缩放与占位高度都是**运行时量出来的** ⇒ 走 CSS 变量
+         (声明在 styles/office.css 的 .office-room / .office-scene)。 */
+      style={cssVars({
+        '--office-fit-scale': fitOn ? fitScale : 1,
+        '--office-fit-h': fitOn && fitHeight > 0 ? `${fitHeight}px` : 'auto',
+      })}
     >
       <div className="office-header">
         {/* ⭐ 标题块**单独一层**: 沉浸态下只隐它 ——
@@ -214,6 +298,25 @@ export default function VirtualOffice() {
             </span>
           )}
           <div className="office-view-controls">
+            {/* ⭐⭐ 设计 P1-2 的「适应一屏」: 与沉浸/全屏**同组**的控件,
+                **不是**页头条 (F-08-b 红线: 不得新增横贯页头条) ——
+                它是场景自己的工具, 住在已有的控件组里。
+                ⭐ 默认适应 (9 个工位一屏可见), 一键可还原原始大小。 */}
+            <Tooltip
+              title={
+                fitOn
+                  ? '恢复原始大小（场景不再缩放，页面可滚动）'
+                  : '缩放到一屏：9 个工位全部可见'
+              }
+            >
+              <Button
+                size="small"
+                data-testid="office-fit-view"
+                onClick={toggleFit}
+              >
+                {fitOn ? '原始大小' : '适应一屏'}
+              </Button>
+            </Tooltip>
             <Tooltip
               title={immersive ? '退出沉浸（Esc）' : '沉浸模式：藏起侧栏与顶栏（F）'}
             >

@@ -30,6 +30,7 @@ import { docStatusTone } from '../theme/semantic'
 // ⭐ 批次 8-T: 「取不到」与「没有」是两件事 —— 判定收在共享层 (规则只写一处)。
 import { fetchPhase } from './fetchState'
 import FetchNotice from './FetchNotice'
+import { cssVars } from '../theme/cssVars'
 
 /**
  * ⭐ 摘要条 (2026-10-29 双模块 IA 重塑时从 KnowledgeBasePage 搬进来):
@@ -213,7 +214,7 @@ export default function DocumentManager() {
         return (
           <div className="doc-name-cell">
             <div className="doc-name-cell-head">
-              <span className="doc-name-cell-icon" style={{ color: t.color }}>
+              <span className="doc-name-cell-icon fe-color" style={cssVars({ '--fe-color': t.color })}>
                 {t.icon}
               </span>
               {/* ⭐ 文件名本身是预览入口。
@@ -234,8 +235,8 @@ export default function DocumentManager() {
                     : undefined
                 }
                 title={fullTitle}
-                className="doc-name-cell-text doc-text-fw doc-text-fw--fw-500"
-                style={{ cursor: clickable ? 'pointer' : 'default', color: clickable ? 'var(--brand)' : undefined }}
+                className="doc-name-cell-text doc-text-fw doc-text-fw--fw-500 fe-color fe-cursor"
+                style={cssVars({ '--fe-cursor': clickable ? 'pointer' : 'default', '--fe-color': clickable ? 'var(--brand)' : undefined })}
               >
                 {name}
               </span>
@@ -290,7 +291,7 @@ export default function DocumentManager() {
         {/* 摘要条: 权限分组 / 版本 / Milvus 索引状态 (演示档) */}
         <div
           data-testid="kb-meta-strip"
-          className="doc-block doc-block--d-flex-ai-center-g-space-4-fw2-wrap-p-10px-12px--bokee4"
+          className="doc-toolbar"
         >
           <span className="doc-row doc-row--d-inline-flex-ai-center-g-8">
             <span className="doc-text-fs doc-text-fs--fs-xs-c-secondary-fw-600">
@@ -306,12 +307,12 @@ export default function DocumentManager() {
 
           <span className="doc-row doc-row--d-inline-flex-ai-center-g-8">
             <span className="doc-text-fs doc-text-fs--fs-xs-c-secondary-fw-600">文档版本</span>
-            <Tag style={{ margin: 0 }}>v2 · 全量快照</Tag>
+            <Tag className="fe-tag-flush">v2 · 全量快照</Tag>
           </span>
 
           <span className="doc-row doc-row--d-inline-flex-ai-center-g-8">
             <span className="doc-text-fs doc-text-fs--fs-xs-c-secondary-fw-600">Milvus 索引</span>
-            <Tag style={{ margin: 0 }}>faqs 集合 · 已建索引</Tag>
+            <Tag className="fe-tag-flush">faqs 集合 · 已建索引</Tag>
           </span>
 
           <span className="doc-text-fs-2 doc-text-fs-2--fs-xs-c-muted">

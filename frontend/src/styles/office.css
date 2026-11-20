@@ -110,7 +110,7 @@
      而且每个工位头顶已经有状态了, 这里再放一堆标签会变成噪音。
 
    ⭐⭐ 2026-11-19 批次 UX-v2 (PRD F-09「零状态不得读作告警」):
-     此前这块底色是 --office-board-bg(米色) + 木框色 --office-board-frame ——
+     此前这块底色是 **米色木牌** + **木框色** ——
      那是**场景里的木牌**的质感, 而公告板**不是场景的一部分**(它是数据
      汇总条) ⇒ 整条带子读起来像"琥珀色告警条", 里面的 "0 人在执行 /
      0 人等审批 / 0 人排队" 三个**零值**也跟着像在报警。
@@ -178,6 +178,12 @@
 /* ---------- 场景外壳 ---------- */
 .office-scene {
   margin-bottom: var(--space-6);
+  /* ⭐⭐ 2026-11-20 批次 UX-v5 (设计 P1-2): 场景按缩放系数显示时,
+     **占位高度**必须同步收掉 ——
+     `transform` **不改变布局高度**(它只改画出来的大小) ⇒ 不收的话
+     页面照样要滚动 (scrollHeight 不降), "9 个工位一屏可见"就还是没做到。
+     ⚠️ --office-fit-h 还没量到时是 `auto` ⇒ 场景按自然高度排版(兜底)。 */
+  height: var(--office-fit-h, auto);
 }
 
 .office-room {
@@ -188,6 +194,12 @@
   overflow: hidden;
   background: var(--office-wall);
   box-shadow: var(--shadow-sm);
+  /* ⭐⭐ 设计 P1-2: 整间办公室按缩放系数显示(9 个工位一屏可见)。
+     ⚠️ transform-origin: **top center** ⇒ 缩放后仍水平居中,
+     不会"缩到左边去了"(房间比容器窄时尤其明显)。
+     ⚠️ 缩放系数未下发时是 1 ⇒ 未量到之前按原尺寸显示(不闪一个 0×0)。 */
+  transform: scale(var(--office-fit-scale, 1));
+  transform-origin: top center;
 }
 
 /* ---------- 墙 ---------- */
@@ -361,7 +373,7 @@
 }
 
 .office-desk:focus-visible {
-  outline: 2px solid var(--brand);
+  outline: 2px solid var(--border-focus);
   outline-offset: 2px;
   border-radius: var(--radius-lg);
 }
@@ -383,6 +395,36 @@
   display: block;
   width: 100%;
   height: auto;
+}
+
+/* ---------- 骨架工位(加载态) ----------
+   ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-c): 这个类此前**有类名无规则** ——
+   骨架格子与真实工位长得一模一样(只有里面那块 shimmer 不同) ⇒
+   加载中的人分不清"还没加载出来"与"这儿有个人"。
+   ⇒ 规则写明: 骨架整体压暗一档。 */
+.office-desk-skeleton {
+  opacity: 0.6;
+}
+
+/* ---------- SVG 部件钩子 (家具 / 桌面物件 / 人物) ----------
+   ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-c): 这一族类此前**有类名无规则**。
+   它们不是"漏写的样式", 而是**测试锚点**:
+   officeScene.test.tsx 用 `.office-paper` / `.office-number-card` /
+   `.office-mug` / `.office-person` 断言"桌上到底有没有那件物件" ——
+   删掉类名 = 把可观测性一起删掉。
+   ⇒ 保留类名, 并给一条**真规则**: 这些部件是**装饰**(整个 SVG 是
+   aria-hidden 的), 不该抢指针事件 —— 点击永远落在工位本身。 */
+.office-desk-surface,
+.office-chair,
+.office-monitor,
+.office-keyboard,
+.office-mug,
+.office-paper,
+.office-number-card,
+.office-person,
+.office-person-arms
+{
+  pointer-events: none;
 }
 
 /* ---------- 名牌 ---------- */
@@ -409,7 +451,7 @@
   font-size: var(--text-sm);
   font-weight: 600;
   color: var(--office-nameplate-text);
-  line-height: 1.3;
+  line-height: var(--leading-display);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -419,7 +461,7 @@
 .office-nameplate-title {
   font-size: var(--text-xs);
   color: var(--text-tertiary);
-  line-height: 1.3;
+  line-height: var(--leading-display);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -795,7 +837,7 @@ body.office-immersive .topnav-shell {
   font-size: var(--text-sm);
   font-weight: 600;
   color: var(--text-primary);
-  line-height: 1.3;
+  line-height: var(--leading-display);
 }
 
 .office-chief-caption {

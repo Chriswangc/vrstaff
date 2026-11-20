@@ -55,7 +55,49 @@ function maskComments(css: string): string {
   return css.replace(/\/\*[\s\S]*?\*\//g, (m) => ' '.repeat(m.length))
 }
 
-/** 找出样式表里所有 `@media` 块 (支持嵌套大括号的配对)。 */
+/**
+ * 找出样式表里所有**条件块** (@media / @container / @supports)。
+ *
+ * ⚠️ 2026-11-20 批次 UX-v5 (设计 P1-15) 新增了 `@container` 块 ——
+ *   容器查询里的规则**只在那个容器宽度下生效**, 和顶层规则不是同一条。
+ *   ⇒ 顶层取样必须把它们一并排除 (否则会量到容器查询里的那条)。
+ */
+function findConditionalBlocks(css: string): MediaBlock[] {
+  const masked = maskComments(css)
+  const blocks: MediaBlock[] = []
+  const re = /@(?:media|container|supports)[^{]*\{/g
+  let m: RegExpExecArray | null
+  while ((m = re.exec(masked)) !== null) {
+    const open = masked.indexOf('{', m.index)
+    if (open < 0) break
+    let depth = 0
+    let i = open
+    for (; i < masked.length; i += 1) {
+      const ch = masked[i]
+      if (ch === '{') depth += 1
+      else if (ch === '}') {
+        depth -= 1
+        if (depth === 0) break
+      }
+    }
+    if (i >= masked.length) break
+    blocks.push({
+      condition: css.slice(m.index, open).trim(),
+      start: m.index,
+      bodyEnd: i,
+    })
+    re.lastIndex = i + 1
+  }
+  return blocks
+}
+
+/**
+ * 找出样式表里所有 `@media` 块 (支持嵌套大括号的配对)。
+ *
+ * ⚠️ 只管 `@media` —— `cssRuleBodyInMedia()` 是**按媒体条件**取样的,
+ *   若把 `@container` 也塞进来, 一个 `@container chat (max-width: 480px)`
+ *   会被"480px 的媒体查询"误命中。
+ */
 function findMediaBlocks(css: string): MediaBlock[] {
   const masked = maskComments(css)
   const blocks: MediaBlock[] = []
@@ -113,7 +155,7 @@ function findRules(css: string, selector: string): { index: number; body: string
  * @returns 规则体; 找不到时返回空串
  */
 export function cssRuleBody(css: string, selector: string): string {
-  const blocks = findMediaBlocks(css)
+  const blocks = findConditionalBlocks(css)
   const top = findRules(css, selector).filter(
     (r) => !blocks.some((b) => r.index > b.start && r.index < b.bodyEnd),
   )

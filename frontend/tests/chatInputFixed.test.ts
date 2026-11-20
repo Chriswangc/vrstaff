@@ -19,6 +19,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { cssRuleBody } from './helpers/cssRule'
 
 const src = readFileSync(resolve(__dirname, '../src/components/ChatWindow.tsx'), 'utf-8')
 /**
@@ -30,7 +31,15 @@ const src = readFileSync(resolve(__dirname, '../src/components/ChatWindow.tsx'),
  */
 const css = readFileSync(resolve(__dirname, '../src/styles/views/chat.css'), 'utf-8')
 
-/** 把 CSS 解析成「选择器 → 声明文本」表（先剥注释, 注释会被当成选择器的一部分）。 */
+/**
+ * 把 CSS 解析成「选择器 → 声明文本」表（先剥注释, 注释会被当成选择器的一部分）。
+ *
+ * ⭐ 2026-11-20 批次 UX-v5: 改用共享 helper `cssRuleBody` ——
+ *   它只取**顶层生效**的那条规则（@media / @container 里的不算）。
+ *   本文件此前自己解析, 拿到的是"文件里最后一条同名规则" ⇒
+ *   窄屏档/容器档里那条同名规则会把顶层声明**顶掉** ⇒
+ *   守卫读到的是半条声明（"属性还在吗?" 变成"读的是哪一条?"）。
+ */
 function cssRules(cssText: string): Map<string, string> {
   const map = new Map<string, string>()
   const stripped = cssText.replace(/\/\*[\s\S]*?\*\//g, '')
@@ -43,16 +52,19 @@ function cssRules(cssText: string): Map<string, string> {
   return map
 }
 
-const RULES = cssRules(css)
-
-/** 把一个 className 字符串解析成它真正声明的 CSS 声明（多类则合并）。 */
-function declsOf(className: string): string {
+/** 取某个类的**顶层**声明（断点档/容器档里的不算 —— 它们只在那个条件下生效）。 */
+function topLevelDecls(className: string): string {
   const out: string[] = []
   for (const c of className.split(/\s+/).filter(Boolean)) {
-    const d = RULES.get('.' + c)
+    const d = cssRuleBody(css, `.${c}`)
     if (d) out.push(d)
   }
   return out.join('\n')
+}
+
+/** 把一个 className 字符串解析成它真正声明的 CSS 声明（多类则合并）。 */
+function declsOf(className: string): string {
+  return topLevelDecls(className)
 }
 
 /** 取出所有带 ref={scrollRef} 的滚动区的 className */
@@ -99,7 +111,16 @@ describe('ChatWindow 输入框固定', () => {
 
   it('输入框容器是 flexShrink:0', () => {
     // 不允许被内容挤压/撑变形, 位置由布局一次算定
-    expect(src, '输入框容器应显式 flexShrink:0').toMatch(/flexShrink:\s*0/)
+    //
+    // ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-a): 这条声明此前是**内联**样式
+    //   (源码里的 `flexShrink: 0` 字面量) ⇒ 收编进样式层后, 断言落点跟着搬:
+    //   现在它住在 .chat-composer 的规则里。
+    //   ⚠️ 断言必须落在**样式层** —— 源码里那句只剩注释了,
+    //   继续断言源码字面量 = 断言的是一句注释, 守卫会"因为注释还在而一直绿"。
+    const composer = declsOf('chat-composer')
+    expect(composer, '输入框容器 (.chat-composer) 应显式 flex-shrink:0').toMatch(
+      /flex-shrink:\s*0/,
+    )
   })
 
   it('两个分支(空状态/有消息)都遵守同一套结构', () => {

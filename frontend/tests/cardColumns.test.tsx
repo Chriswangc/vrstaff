@@ -47,7 +47,7 @@ const CHIEF_HOME = readFileSync(join(__dirname, '..', 'src', 'components', 'Chie
  * ⇒ 两类的**列数口径都还是 --card-cols 一处**, 只是落点不同。
  */
 const CHIEF_FIXED_GRID_CLASSES = [
-  '.chief-block-d-2--d-grid-gtc-repeat-card-cols-minmax-0-1fr-g-sp-8siquq',
+  '.chief-card-grid',
   '.chief-row-gtc-2--d-grid-gtc-repeat-card-cols-minmax-0-1fr-g-space-3',
 ]
 

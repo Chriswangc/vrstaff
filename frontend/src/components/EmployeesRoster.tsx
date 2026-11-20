@@ -27,6 +27,7 @@ import { useNavigationStore } from '../stores/navigation'
 import { fetchPhase } from './fetchState'
 import FetchNotice from './FetchNotice'
 import type { EmployeeItem } from '../api/tasks'
+import { cssVars } from '../theme/cssVars'
 
 /**
  * ⭐ 能力名里的「(demo)」后缀 —— 识别与剥离规则住在 DemoBadge.tsx
@@ -61,7 +62,7 @@ function EmployeeCard({ employee, nameOf }: { employee: EmployeeItem; nameOf: (i
           jumpToEmployee(employee.employee_id)
         }
       }}
-      className="panel-hover panel-hover--d-flex-fd-col-ai-stretch-ta-left-g-space-3-p-spa-1u7g4m"
+      className="panel-hover panel-stack"
       data-testid={`employee-card-${employee.employee_id}`}
     >
       {/* 头部: 头像 + 姓名 + 状态徽标 */}
@@ -96,7 +97,7 @@ function EmployeeCard({ employee, nameOf }: { employee: EmployeeItem; nameOf: (i
 
       {/* 职责: description 缺失时用 title 兜底, 绝不留白 */}
       <div
-        className="roster-box-lh roster-box-lh--fs-sm-c-secondary-lh-1d6-mh-40"
+        className="roster-summary"
       >
         {employee.description || `${employee.title || '该员工'}的职责尚未在名册中声明。`}
       </div>
@@ -200,7 +201,7 @@ function ChiefCard() {
           jumpToView('chief')
         }
       }}
-      className="panel-hover panel-hover--d-flex-fd-col-ai-stretch-ta-left-g-space-3-p-spa-1h5b4x"
+      className="panel-hover panel-stack-accent"
       data-testid="chief-card"
     >
       <div className="roster-block roster-block--d-flex-ai-start-g-12-mw-0">
@@ -219,7 +220,7 @@ function ChiefCard() {
       </div>
 
       <div
-        className="roster-box-lh roster-box-lh--fs-sm-c-secondary-lh-1d6-mh-40"
+        className="roster-summary"
       >
         团队的主管：把您的问题派给最合适的专业 Agent 或虚拟员工，必要时向员工发起咨询并综合作答。有任何问题直接找他。
       </div>
@@ -302,7 +303,7 @@ export default function EmployeesRoster() {
             <div
               key={i}
               className="stagger-in stagger-in--p-space-4-bg-bg-subtle-bd-1px-solid-var-border-d-159rlg"
-              style={{ ...({ '--stagger': i } as React.CSSProperties) }}
+              style={cssVars({ '--stagger': i })}
             >
               <div className="roster-block-mb roster-block-mb--d-flex-g-12-mb-space-3">
                 <div className="skeleton skeleton--w-48-h-48-fs2-0" />

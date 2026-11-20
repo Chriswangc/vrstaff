@@ -70,10 +70,10 @@ export default function LoginPage() {
              下保持纯描边, 与 LeftNav 品牌标同源。 */}
           <BrandGlyph size={52} />
         </div>
-        <Title level={3} style={{ color: 'var(--text-primary)', textAlign: 'center', marginBottom: 4, letterSpacing: '-0.01em' }}>
+        <Title level={3} className="fe-typo-login-title">
           VRstaff
         </Title>
-        <Text style={{ color: 'var(--text-secondary)', display: 'block', textAlign: 'center', marginBottom: 28, fontSize: 13 }}>
+        <Text className="fe-typo-login-text">
           {mustChangePassword ? '首次登录 — 请修改密码' : '知识驱动 · 智能问答 · 权限管控'}
         </Text>
 
@@ -87,14 +87,14 @@ export default function LoginPage() {
               clearError()
               setLocalError(null)
             }}
-            style={{ marginBottom: 16 }}
+            className="fe-alert-gap"
           />
         )}
 
         {!mustChangePassword ? (
           <form onSubmit={handleLogin}>
-            <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-              <Form.Item style={{ marginBottom: 0 }}>
+            <Space direction="vertical" size="middle" className="fe-control-full">
+              <Form.Item className="fe-form-item-flush">
                 <Input
                   prefix={<UserOutlined />}
                   placeholder="用户名"
@@ -105,7 +105,7 @@ export default function LoginPage() {
                   autoComplete="username"
                 />
               </Form.Item>
-              <Form.Item style={{ marginBottom: 0 }}>
+              <Form.Item className="fe-form-item-flush">
                 <Input.Password
                   prefix={<LockOutlined />}
                   placeholder="密码"
@@ -128,8 +128,8 @@ export default function LoginPage() {
           </form>
         ) : (
           <form onSubmit={handleChangePassword}>
-            <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-              <Form.Item style={{ marginBottom: 0 }}>
+            <Space direction="vertical" size="middle" className="fe-control-full">
+              <Form.Item className="fe-form-item-flush">
                 <Input.Password
                   prefix={<LockOutlined />}
                   placeholder="初始密码 (管理员给您的)"
@@ -139,7 +139,7 @@ export default function LoginPage() {
                   autoFocus
                 />
               </Form.Item>
-              <Form.Item style={{ marginBottom: 0 }}>
+              <Form.Item className="fe-form-item-flush">
                 <Input.Password
                   prefix={<LockOutlined />}
                   placeholder="新密码 (至少 6 个字符)"
@@ -161,7 +161,7 @@ export default function LoginPage() {
           </form>
         )}
 
-        <Text style={{ color: 'var(--text-tertiary)', display: 'block', textAlign: 'center', marginTop: 24, fontSize: 12 }}>
+        <Text className="fe-typo-login-note">
           默认管理员账号由系统初始化脚本创建
         </Text>
       </div>

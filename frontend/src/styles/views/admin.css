@@ -4,20 +4,14 @@
  * 由 scripts/dev/codemod_inline_styles.mjs 从内联样式迁移而来（2026-10-29 · T18）。
  * 纪律：只放类与结构，色值/间距一律 var(--token)；算不出来的动态值留内联。
  * 相同声明已合并成一条规则（选择器列表）⇒ 改一处生效。
+ *
+ * ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-d) · 文件与页面对齐：
+ *   本文件只放**管理台/登录页**的类。三处搬走：
+ *   ① `.brand-*` → shell.css（品牌位是**外壳**的东西，不是登录页的）；
+ *   ② `.cost-*` → workforce.css（成本面板在观测页/大盘，属任务编排那一层）；
+ *   ③ `.team-*` → 从 workforce.css 搬回来（团队管理是**管理台**页签）。
+ *   守卫: tests/cssFileSemantics.test.ts。
  * ============================================================ */
-
-/* BrandMark.tsx */
-.brand-block--d-inline-flex-ai-center-jc-center-w-64-h-64-br-r-1u4e1e
-{
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 64px;
-  height: 64px;
-  border-radius: var(--radius-full);
-  background: color-mix(in srgb, var(--brand) 12%, transparent);
-  border: 1px solid var(--border-default);
-}
 
 /* CodePane.tsx */
 .code-block--d-flex-fd-col-mh-0-bg-code-bg-bd-1px-solid-var-c-1djqe5
@@ -257,33 +251,6 @@
   border-radius: var(--radius-md);
 }
 
-/* LlmCostPanel.tsx */
-.cost-text--c-primary-ff-font-mono
-{
-  color: var(--text-primary);
-  font-family: var(--font-mono);
-}
-
-/* LlmCostPanel.tsx */
-.cost-text-v--c-primary
-{
-  color: var(--text-primary);
-}
-
-/* LlmCostPanel.tsx */
-.cost-text-c--c-secondary-font-variant-numeric-tabular-nums
-{
-  color: var(--text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
-/* LlmCostPanel.tsx */
-.cost-text-font-variant-numeric--c-primary-font-variant-numeric-tabular-nums
-{
-  color: var(--text-primary);
-  font-variant-numeric: tabular-nums;
-}
-
 /* LoginPage.tsx */
 .login-block--mh-100dvh-d-flex-ai-center-jc-center-bg-bg-app
 {
@@ -354,11 +321,41 @@
   padding: var(--space-4) 0 0;
 }
 
-/* RoleManager.tsx · UserManager.tsx */
+/* RoleManager.tsx · UserManager.tsx · TeamManager.tsx */
 .role-box-m--m-0,
-.usrm-box-m--m-0
+.usrm-box-m--m-0,
+.team-box-m--m-0
 {
   margin: 0;
+}
+
+/* TeamManager.tsx —— 团队管理 (管理台页签)。
+   ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-d): 这三条此前**散在 workforce.css**
+   (codemod 的 CSS_GROUP 把 TeamManager 归到了 'workforce' 组),
+   而团队管理其实是**管理台**的页签 ⇒ 同一个组件的样式分在两个文件里,
+   找规则的人会扑空 ⇒ 全部搬回 admin.css (本文件唯一的团队管理出处)。 */
+.team-block--mb-16-d-flex-jc-between-ai-center
+{
+  margin-bottom: 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+/* TeamManager.tsx */
+.team-col--d-flex-fd-col-g-16
+{
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* TeamManager.tsx */
+.team-box-mb--mb-6-c-secondary-fs-base
+{
+  margin-bottom: 6px;
+  color: var(--text-secondary);
+  font-size: var(--text-base);
 }
 
 /* RoleManager.tsx · UserManager.tsx */
@@ -411,6 +408,15 @@
   color: var(--text-primary);
   font-weight: 600;
   font-size: var(--text-md);
+}
+
+/* UserMenu.tsx —— "未声明角色"那一行。
+   ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-c): 这个类此前**有类名无规则**
+   ⇒ 补上: 次要信息档(12px + 次要色)。 */
+.umenu-text--fs-xs-c-muted
+{
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
 }
 
 /* UserMenu.tsx */

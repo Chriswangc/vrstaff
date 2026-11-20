@@ -262,9 +262,9 @@ export default function App() {
   const hasBottomComposer = view === 'chat' || view === 'workspace'
 
   return (
-    <Layout style={{ height: '100dvh' }}>
+    <Layout className="fe-layout-full">
       {/* dvh 而非 vh: 移动端浏览器地址栏收展时 100vh 会高出一截, 布局跳动 */}
-      <Header className="topnav-shell" style={{ padding: 0, height: 'var(--topnav-height)', lineHeight: 'normal' }}>
+      <Header className="topnav-shell fe-topnav-header" >
         {/* ⭐ 窄屏: 顶栏出汉堡入口 (左栏覆盖层的唯一入口) */}
         <TopNav
           narrow={narrow}
@@ -272,7 +272,7 @@ export default function App() {
           onToggleRail={() => setRailOpen((v) => !v)}
         />
       </Header>
-      <Layout style={{ overflow: 'hidden', background: 'var(--bg-app)' }}>
+      <Layout className="fe-layout-fill">
         {/* 左栏自带 Sider (width/collapsedWidth 是 props, 读不到 CSS var,
             宽度真相源 = views.ts 的 SIDER_WIDTH / SIDER_COLLAPSED) */}
         <ModuleRail
@@ -289,20 +289,15 @@ export default function App() {
           overlayOpen={narrow && railOpen}
           onOverlayClose={() => setRailOpen(false)}
         />
-        <Layout style={{ overflow: 'hidden', background: 'var(--bg-app)' }}>
+        <Layout className="fe-layout-fill">
           <Content
             // ⭐ key={view}: 切页面重挂内容区, 触发 .view-enter 入场动效 (250ms)。
             key={view}
-            className={`view-enter${hasBottomComposer ? ' content--composer' : ''}`}
-            style={{
-              overflow: 'hidden',
-              background: 'var(--bg-app)',
-              // ⚠️ minHeight:0 是"输入框钉底"的前提, 不是可选项:
-              //   antd 的 Content 是 flex:auto, 不置 0 的话子元素的
-              //   height:100% 就成了循环依赖, 输入框会"浮"在消息下方。
-              minHeight: 0,
-              position: 'relative',
-            }}
+            // ⚠️ minHeight:0 是"输入框钉底"的前提, 不是可选项:
+            //   antd 的 Content 是 flex:auto, 不置 0 的话子元素的
+            //   height:100% 就成了循环依赖, 输入框会"浮"在消息下方。
+            //   ⇒ 这几条声明住在样式层 (.fe-content-fill), 见 styles/shell.css。
+            className={`view-enter${hasBottomComposer ? ' content--composer' : ''} fe-content-fill`}
           >
             {/* ---------- 知识库模块 ---------- */}
             {view === 'chat' && <ChatRetrievalPage />}
@@ -358,14 +353,7 @@ export default function App() {
                    workforce/obs/orch 同一口径 —— ⚠️ 根 padding 会同时作用于
                    页签条与面板, 所以子页容器只补垂直间距、不再带水平 padding
                    （否则 64px 双层留白）。 */
-                style={{
-                  padding: 'var(--page-padding)',
-                  background: 'var(--bg-app)',
-                  height: '100%',
-                  maxWidth: 'var(--content-max-width)',
-                  margin: '0 auto',
-                  width: '100%',
-                }}
+                className="fe-tabs-page"
                 items={[
                   { key: 'users', label: '用户管理', children: <UserManager /> },
                   { key: 'teams', label: '团队管理', children: <TeamManager /> },
