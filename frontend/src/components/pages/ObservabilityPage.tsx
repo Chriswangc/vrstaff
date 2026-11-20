@@ -241,7 +241,7 @@ function TracePanel() {
                 <div
                   key={c.key}
                   data-testid={`trace-metric-${c.key}`}
-                  className="obs-box-p obs-box-p--p-10px-14px-bg-bg-canvas-bd-1px-solid-var-border-ckd1a3"
+                  className="obs-metric-card"
                 >
                   <div className="obs-box-fs obs-box-fs--fs-xs-c-muted-mb-4">{c.label}</div>
                   <div
@@ -357,7 +357,7 @@ function GoldenSetPanel() {
           <div
             key={m.key}
             data-testid={`golden-metric-${m.key}`}
-            className="obs-box-p obs-box-p--p-10px-14px-bg-bg-canvas-bd-1px-solid-var-border-ckd1a3"
+            className="obs-metric-card"
           >
             <div className="obs-box-fs obs-box-fs--fs-xs-c-muted-mb-4">{m.label}</div>
             <div className="stat-number stat-number--fs-20-fw-600" data-testid={`golden-metric-value-${m.key}`}>{m.value}</div>

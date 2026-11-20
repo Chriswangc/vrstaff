@@ -274,7 +274,7 @@
 }
 
 /* ObservabilityPage.tsx */
-.obs-box-p--p-10px-14px-bg-bg-canvas-bd-1px-solid-var-border-ckd1a3
+.obs-metric-card
 {
   padding: 10px 14px;
   background: var(--bg-canvas);

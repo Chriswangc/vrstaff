@@ -128,7 +128,7 @@ export default function AutonomyFunnel({
             data-testid={`autonomy-funnel-${s.key}`}
             data-funnel-cell={s.key}
             role="listitem"
-            className="obs-box-p obs-box-p--p-10px-14px-bg-bg-canvas-bd-1px-solid-var-border-ckd1a3"
+            className="obs-metric-card"
           >
             <div className="obs-box-fs obs-box-fs--fs-xs-c-muted-mb-4">{s.label}</div>
             <div

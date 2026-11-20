@@ -119,7 +119,7 @@ export default function ChiefHome() {
     >
       {/* ---------- Hero: 主管身份卡 ---------- */}
       <div
-        className="chief-block-d chief-block-d--d-flex-ai-center-g-space-4-p-space-5-bg-bg-subtl-1kq63g"
+        className="chief-card-head"
         data-testid="chief-hero"
       >
         <EmployeeAvatar employeeId="chief" size={64} title="主管" />
@@ -143,7 +143,7 @@ export default function ChiefHome() {
           </h1>
           {welcome?.description ? (
             <p
-              className="chief-box-m-2 chief-box-m-2--m-var-space-2-0-0-fs-sm-c-secondary-lh-1d6"
+              className="chief-subtitle"
             >
               {welcome.description}
             </p>
@@ -162,7 +162,7 @@ export default function ChiefHome() {
 
       {/* ---------- 能力条 ---------- */}
       <div
-        className="chief-block-d-2 chief-block-d-2--d-grid-gtc-repeat-card-cols-minmax-0-1fr-g-sp-8siquq"
+        className="chief-card-grid"
         data-testid="chief-abilities"
       >
         {CHIEF_ABILITIES.map((a) => (
@@ -174,7 +174,7 @@ export default function ChiefHome() {
               {a.title}
             </div>
             <div
-              className="chief-box-mt chief-box-mt--mt-space-1-fs-sm-c-secondary-lh-1d6"
+              className="chief-meta"
             >
               {a.desc}
             </div>
@@ -195,7 +195,7 @@ export default function ChiefHome() {
                 role="button"
                 tabIndex={0}
                 data-testid={`chief-suggestion-${s.key}`}
-                className="panel-hover panel-hover--d-flex-ai-center-jc-between-g-space-2-p-var-spac-bzo9rj chief-row-item chief-row-item--fb-1-1-card-cols"
+                className="panel-hover panel-row chief-row-item chief-row-item--fb-1-1-card-cols"
                 onClick={() => jumpToChatWithQuestion(s.label)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {

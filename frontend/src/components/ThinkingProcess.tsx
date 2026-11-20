@@ -410,7 +410,7 @@ function StepDetail({
               {badge && (
                 <span
                   aria-hidden="true"
-                  className="tp-block-w tp-block-w--w-16-h-16-br-50pct-bg-brand-soft-c-brand-text-fs-108av8"
+                  className="tp-step-dot"
                 >
                   {badge}
                 </span>

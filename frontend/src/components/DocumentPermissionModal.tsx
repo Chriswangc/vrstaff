@@ -284,7 +284,7 @@ export default function DocumentPermissionModal({ doc, open, onClose, onSaved }:
 
         {/* 5. 访问范围实时预览 */}
         <div
-          className="docperm-box-p docperm-box-p--p-12-bg-bg-hover-br-radius-lg-bd-1px-solid-var-b-1kheq5"
+          className="docperm-panel"
         >
           <div className="docperm-box-fs docperm-box-fs--fs-sm-fw-600-c-secondary-mb-6">
             访问范围预览

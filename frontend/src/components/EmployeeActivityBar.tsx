@@ -49,7 +49,7 @@ function EmployeeActivityBarImpl() {
             title={employee.displayName}
           />
           <span
-            className="eab-block-fs eab-block-fs--fs-sm-fw-500-c-primary-mw-0-ov-hidden-tov-ellips-f0jyex"
+            className="eab-item-title"
           >
             {employee.displayName}
           </span>

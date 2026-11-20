@@ -291,7 +291,7 @@ export default function DocumentManager() {
         {/* 摘要条: 权限分组 / 版本 / Milvus 索引状态 (演示档) */}
         <div
           data-testid="kb-meta-strip"
-          className="doc-block doc-block--d-flex-ai-center-g-space-4-fw2-wrap-p-10px-12px--bokee4"
+          className="doc-toolbar"
         >
           <span className="doc-row doc-row--d-inline-flex-ai-center-g-8">
             <span className="doc-text-fs doc-text-fs--fs-xs-c-secondary-fw-600">

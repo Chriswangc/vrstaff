@@ -7,7 +7,7 @@
  * ============================================================ */
 
 /* ChatWindow.tsx */
-.chat-block--d-flex-ai-center-g-4-mt-12-pt-10-bdt-1px-solid-v-1wqz9p
+.chat-actions-bar
 {
   display: flex;
   align-items: center;
@@ -124,6 +124,14 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
+  /* ⭐⭐ 2026-11-20 批次 UX-v5 (设计 P1-15): 空态的排布按**容器宽度**走 ——
+     员工工作台的「对话」页签与知识库对话页是**两个容器**(视口一样宽,
+     容器宽度不同) ⇒ 媒体查询分不开, 只有容器查询分得开。
+     ⚠️ 这两条与上面的布局声明**写在同一条规则里** ——
+        分成两条的话, "同一个选择器的后一条覆盖前一条"这种读法
+        (有的守卫按"最后一条规则"取样) 会把布局声明读丢。 */
+  container-type: inline-size;
+  container-name: chat;
 }
 
 /* ChatWindow.tsx */
@@ -139,7 +147,7 @@
 /* ChatWindow.tsx —— 空态欢迎语容器（F1: 限宽到 --chat-max-width 且内容
    左对齐 —— 此前整幅画布居中, 欢迎语的文字左缘与下方推荐词/输入区
    (1080 框内左对齐)不在同一条轴上; 现在三者共用一条 1080 左缘轴） */
-.chat-block-fx-2--fx-1-d-flex-ai-center-jc-fs-p-24px-maw-chat-max-width-m-0-auto-w-full
+.chat-empty-welcome
 {
   flex: 1;
   display: flex;
@@ -161,7 +169,7 @@
 }
 
 /* ChatWindow.tsx */
-.chat-block-fs2--fs2-0-p-12px-24px-20px-maw-chat-max-width-w-full-1u4djz
+.chat-composer
 {
   flex-shrink: 0;
   padding: 12px 24px 20px;
@@ -173,7 +181,7 @@
 }
 
 /* ChatWindow.tsx */
-.chat-block-pos--pos-abs-l-0-r-0-b-full-h-24-pe-none-bg-linear-gr-1wqqhb
+.chat-composer-fade
 {
   position: absolute;
   left: 0;
@@ -202,7 +210,7 @@
 }
 
 /* ChatWindow.tsx */
-.chat-block-fs2-2--fs2-0-maw-chat-max-width-w-full-m-0-auto-p-8px-2-cotjoy
+.chat-error-banner
 {
   flex-shrink: 0;
   max-width: var(--chat-max-width);
@@ -225,7 +233,7 @@
 }
 
 /* ChatWindow.tsx */
-.chat-block-fs2-3--fs2-0-maw-chat-max-width-w-full-m-0-auto-p-12px--xkks60
+.chat-stopped-banner
 {
   flex-shrink: 0;
   max-width: var(--chat-max-width);
@@ -265,7 +273,7 @@
 }
 
 /* EmployeeActivityBar.tsx */
-.eab-block-fs--fs-sm-fw-500-c-primary-mw-0-ov-hidden-tov-ellips-f0jyex
+.eab-item-title
 {
   font-size: var(--text-sm);
   font-weight: 500;
@@ -705,7 +713,7 @@
        空白统一收在**上方**(内容在下、输入在下, 与正常对话形态一致);
        两个相邻间距 = 24px(欢迎→推荐词) 与 28px(推荐词→输入) ⇒ 差 4px ✓
    ============================================================ */
-.chat-block-fx-2--fx-1-d-flex-ai-center-jc-fs-p-24px-maw-chat-max-width-m-0-auto-w-full {
+.chat-empty-welcome {
   flex: 0 0 auto;
   margin-top: auto;
   align-items: flex-start;
@@ -823,7 +831,7 @@
 }
 
 /* ThinkingProcess.tsx */
-.tp-block-w--w-16-h-16-br-50pct-bg-brand-soft-c-brand-text-fs-108av8
+.tp-step-dot
 {
   width: 16px;
   height: 16px;
@@ -1134,14 +1142,10 @@
      (媒体查询与容器查询同时命中时, 后者赢)。
    ============================================================ */
 
-/* ChatWindow 的根 = 空态的容器。 */
-.chat-block-h--h-full-d-flex-fd-col-mh-0 {
-  container-type: inline-size;
-  container-name: chat;
-}
+/* ChatWindow 的根 = 空态的容器 (容器声明已并入上面的 .chat-block-h--… 规则)。 */
 
 @container chat (max-width: 560px) {
-  .chat-block-fx-2--fx-1-d-flex-ai-center-jc-fs-p-24px-maw-chat-max-width-m-0-auto-w-full {
+  .chat-empty-welcome {
     padding-left: var(--space-4);
     padding-right: var(--space-4);
   }
@@ -1151,7 +1155,7 @@
     padding-right: var(--space-4);
   }
 
-  .chat-block-fs2--fs2-0-p-12px-24px-20px-maw-chat-max-width-w-full-1u4djz {
+  .chat-composer {
     padding-left: var(--space-4);
     padding-right: var(--space-4);
   }
@@ -1165,17 +1169,17 @@
      只改一块 ⇒ 三块左缘不在同一条轴上 (PRD F-05-b) ⇒ 这里三条规则同档同值。
    ============================================================ */
 @media (max-width: 768px) {
-  .chat-block-fx-2--fx-1-d-flex-ai-center-jc-fs-p-24px-maw-chat-max-width-m-0-auto-w-full,
+  .chat-empty-welcome,
   .chat-box-p--p-0-24px-16px-maw-chat-max-width-m-0-auto-w-full,
-  .chat-block-fs2--fs2-0-p-12px-24px-20px-maw-chat-max-width-w-full-1u4djz {
+  .chat-composer {
     max-width: 100%;
   }
 }
 
 @media (max-width: 480px) {
-  .chat-block-fx-2--fx-1-d-flex-ai-center-jc-fs-p-24px-maw-chat-max-width-m-0-auto-w-full,
+  .chat-empty-welcome,
   .chat-box-p--p-0-24px-16px-maw-chat-max-width-m-0-auto-w-full,
-  .chat-block-fs2--fs2-0-p-12px-24px-20px-maw-chat-max-width-w-full-1u4djz {
+  .chat-composer {
     padding-left: var(--space-3);
     padding-right: var(--space-3);
   }

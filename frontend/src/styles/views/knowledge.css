@@ -126,7 +126,7 @@
 }
 
 /* DocumentManager.tsx */
-.doc-block--d-flex-ai-center-g-space-4-fw2-wrap-p-10px-12px--bokee4
+.doc-toolbar
 {
   display: flex;
   align-items: center;
@@ -212,7 +212,7 @@
 }
 
 /* DocumentPermissionModal.tsx */
-.docperm-box-p--p-12-bg-bg-hover-br-radius-lg-bd-1px-solid-var-b-1kheq5
+.docperm-panel
 {
   padding: 12px;
   background: var(--bg-hover);
