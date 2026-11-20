@@ -17,14 +17,11 @@ function failures(file) {
   const out = new Set()
   for (const line of text.split(/\r?\n/)) {
     // list reporter 的失败行: "  1) [chromium] › e2e\xxx.spec.ts:12:3 › 标题"
-    const m = /^\s*\d+\)\s+\[chromium\]\s+›\s+(.+)$/.exec(line)
-    if (m) {
-      const body = m[1].trim()
-      // ⭐ 只取**ASCII** 部分 (spec 文件 + 行号): 两次运行的输出文件编码可能
-      //   不同 (UTF-16 / UTF-8), 中文标题在两边都会被读成乱码 ⇒ 不能拿它当键。
-      const spec = body.split('›')[0].trim()
-      out.add(spec)
-    }
+    // ⚠️ 只取 **ASCII** 的 (spec 文件 + 行号): 输出文件可能是 UTF-16 (PowerShell
+    //   重定向), 中文与 › 在两边都会被读成乱码 ⇒ 不能拿它们当键。
+    if (!/^\s*\d+\)/.test(line)) continue
+    const m = /(e2e[\\/][^\s:]+\.spec\.ts:\d+:\d+)/.exec(line)
+    if (m) out.add(m[1])
   }
   return out
 }
