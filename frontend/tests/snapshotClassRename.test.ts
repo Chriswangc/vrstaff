@@ -65,12 +65,18 @@ const FILES = walk(FRONTEND).filter((f) =>
   /\.(ts|tsx|css|html|md|mjs)$/.test(f),
 )
 /**
- * 两处**改名记录**本身不算"旧名残留":
+ * 三处**改名记录**本身不算"旧名残留":
  *   ① scripts/dev/rename_snapshot_classes.mjs —— 改名对照表;
- *   ② 本文件 —— 守卫自己的对照表。
+ *   ② scripts/dev/mutation_probe.mjs —— 变异探针(它要把旧名**放回去**
+ *      才能证明守卫会红 ⇒ 旧名出现在那里是**故意的**);
+ *   ③ 本文件 —— 守卫自己的对照表。
  * ⇒ 把它们算成残留 = 守卫永远红 = 判据失明。
  */
-const RENAME_RECORDS = [RENAME_SCRIPT, 'tests/snapshotClassRename.test.ts']
+const RENAME_RECORDS = [
+  RENAME_SCRIPT,
+  'scripts/dev/mutation_probe.mjs',
+  'tests/snapshotClassRename.test.ts',
+]
 const SRC_FILES = FILES.filter(
   (f) => !RENAME_RECORDS.some((r) => f.replace(/\\/g, '/').endsWith(r)),
 )
