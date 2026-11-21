@@ -62,7 +62,7 @@ export default function OrchestrationPage({ initialTab = 'canvas' }: Props) {
 
   return (
     <div className="orch-block">
-      <div className="orch-block-ai orch-block-ai--d-flex-ai-center-g-space-3-pb-space-3-fs2-0">
+      <div className="workforce-orch-toolbar">
         <Segmented
           value={tab}
           onChange={(v) => setTab(v as OrchestrationTab)}
@@ -78,7 +78,7 @@ export default function OrchestrationPage({ initialTab = 'canvas' }: Props) {
       </div>
 
       {/* 说明文案移进内容区: 它讲的是**下面这块**是什么, 不该占着工具条 */}
-      <div className="orch-text orch-text--fs-xs-c-muted orch-block-ai-2--pb-space-2" data-testid="orch-description">
+      <div className="workforce-orch-description workforce-orch-description-slot" data-testid="orch-description">
         {/* ⭐⭐ 2026-10-31 批次 8-U: 这行字里的三个数此前是**写死**的
             (「真实 22 节点快照 … 7 岗位」/「任务 9 态状态机」) ——
             拓扑或状态机一改, 界面就在说一件**已经不成立**的事。
@@ -93,7 +93,7 @@ export default function OrchestrationPage({ initialTab = 'canvas' }: Props) {
           `任务 ${taskStatusCount} 态状态机 · 审批是独立资源`}
       </div>
 
-      <div className="orch-block-fx orch-block-fx--fx-1-mh-0">
+      <div className="workforce-orch-body">
         {tab === 'canvas' && <DagCanvas />}
         {tab === 'audit' && <ActionBusAuditPanel />}
         {tab === CANVAS_TAB_VIEWS.orchestration && <WorkforceView initialTab="tasks" />}
@@ -161,7 +161,7 @@ function ActionBusAuditPanel() {
 
   if (phase === 'error') {
     return (
-      <div className="orch-block-ai-2 orch-block-ai-2--d-flex-ai-center-jc-center-h-full">
+      <div className="workforce-orch-empty">
         <FetchNotice phase={phase} error={tasksErrorIsMine} onRetry={() => void loadTasks()} />
       </div>
     )
@@ -169,7 +169,7 @@ function ActionBusAuditPanel() {
 
   if (phase === 'empty') {
     return (
-      <div className="orch-block-ai-2 orch-block-ai-2--d-flex-ai-center-jc-center-h-full">
+      <div className="workforce-orch-empty">
         <PageEmpty size="panel" description="还没有任务 —— 在任务台建一个任务, 动作流水会落在这里" />
       </div>
     )
@@ -250,7 +250,7 @@ function ActionBusAuditPanel() {
   const pendingCount = selectedActions.filter((a) => a.status === 'PENDING_APPROVAL').length
 
   return (
-    <div className="orch-block-g orch-block-g--d-flex-g-space-4-h-full-mh-0">
+    <div className="workforce-orch-columns">
       {/* 左: 动作账本表格 */}
       <div
         className="workforce-orchestration-body"
@@ -258,19 +258,19 @@ function ActionBusAuditPanel() {
         <div
           className="workforce-orchestration-section-head"
         >
-          <span className="orch-text-fs orch-text-fs--fs-sm-fw-600">
+          <span className="workforce-orch-table-title">
             task_actions · {activeTaskId ? activeTaskId.slice(0, 12) : '-'}
           </span>
           {pendingCount > 0 && (
             <SemanticTag tone="var(--risk-review-text)">待审批 {pendingCount}</SemanticTag>
           )}
-          <span className="orch-box orch-box--ml-auto">
+          <span className="workforce-orch-refresh">
             <Button size="small" icon={<ReloadOutlined />} onClick={() => activeTaskId && void selectTask(activeTaskId)}>
               刷新
             </Button>
           </span>
         </div>
-        <div className="orch-block-fx-3 orch-block-fx-3--fx-1-mh-0-ov-auto-p-0-4px">
+        <div className="workforce-orch-table-scroll">
           <Table
             size="small"
             rowKey="id"
@@ -295,7 +295,7 @@ function ActionBusAuditPanel() {
       </div>
 
       {/* 右: 事件时间线 (append-only 审计) — 代码风格日志视图 */}
-      <div className="orch-block-w orch-block-w--w-340-fs2-0-d-flex-fd-col-g-space-2">
+      <div className="workforce-orch-timeline">
         <CodePane
           title="task_events · append-only"
           maxHeight={undefined as unknown as number}

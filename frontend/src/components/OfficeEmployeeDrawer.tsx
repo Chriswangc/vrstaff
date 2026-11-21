@@ -138,16 +138,16 @@ export function OfficeEmployeeDetailBody({
             size={40}
             title={detail.display_name}
           />
-          <div className="oed-box oed-box--mw-0">
+          <div className="employees-office-drawer-body">
             {/* ⭐⭐ 8-W: 加一个**稳定锚点** —— 浏览器级用例要断言"抽屉里显示的是
                 **那个人**", 而整个抽屉里还**合法地**出现着别的员工的名字
                 (「可转交：IT 服务台 · HR 助理 · 财务专员 · …」那份名单)
                 ⇒ 否定断言必须**只盯这个人的名字**, 不能扫整个抽屉。
                 ⇒ 与 DocumentDetailPanel 的 `document-detail-name` 同款做法。 */}
-            <div className="oed-text oed-text--fw-600-fs-base" data-testid="employee-detail-name">
+            <div className="employees-office-detail-name" data-testid="employee-detail-name">
               {detail.display_name}
             </div>
-            <div className="oed-text-fs oed-text-fs--fs-xs-c-muted">
+            <div className="employees-office-detail-title">
               {detail.title}
             </div>
           </div>
@@ -155,7 +155,7 @@ export function OfficeEmployeeDetailBody({
       )}
 
       {loading && !detail && (
-        <div className="oed-block-jc oed-block-jc--d-flex-jc-center-p-48px-0">
+        <div className="employees-office-loading">
           <Spin size="small" />
         </div>
       )}
@@ -166,10 +166,10 @@ export function OfficeEmployeeDetailBody({
           <PageEmpty
             size="panel"
             description={
-              <span className="oed-text-c oed-text-c--c-secondary">
+              <span className="employees-office-drawer-empty">
                 取不到这位员工的详情
                 <br />
-                <span className="oed-text-c-2 oed-text-c-2--c-muted-fs-xs">
+                <span className="employees-office-error">
                   {error}
                 </span>
               </span>
@@ -184,8 +184,8 @@ export function OfficeEmployeeDetailBody({
       {detail && (
         <Space direction="vertical" size={20} className="fe-control-full">
           {/* ---------- 状态 ---------- */}
-          <div className="oed-row oed-row--d-flex-ai-center-g-8-fw2-wrap">
-            <span className="oed-text-fs-2 oed-text-fs-2--fs-sm fe-color" style={cssVars({ '--fe-color': workStateTone(state) })}>
+          <div className="employees-office-state-row">
+            <span className="employees-office-work-state fe-color" style={cssVars({ '--fe-color': workStateTone(state) })}>
               {WORK_STATE_LABELS[state] ?? WORK_STATE_LABELS.unknown}
             </span>
             {showPendingBadge && (
@@ -206,7 +206,7 @@ export function OfficeEmployeeDetailBody({
           {taskDetailDegraded && <FetchNotice phase="degraded" compact />}
 
           {detail.description && (
-            <div className="oed-text-fs-3 oed-text-fs-3--fs-sm-c-secondary">
+            <div className="employees-office-description">
               {detail.description}
             </div>
           )}
@@ -274,7 +274,7 @@ export function OfficeEmployeeDetailBody({
                 {(detailRecentTasks ?? []).map((t) => (
                   <li key={t.task_id} className="office-drawer-task">
                     <span className="office-drawer-task-title">{t.title}</span>
-                    <span className="oed-text-fs-4 oed-text-fs-4--fs-xs fe-color" style={cssVars({ '--fe-color': statusTone(t.status) })}>
+                    <span className="employees-office-task-status fe-color" style={cssVars({ '--fe-color': statusTone(t.status) })}>
                       {STATUS_LABELS[t.status as keyof typeof STATUS_LABELS] ?? t.status}
                     </span>
                     {/* ⭐ demo 夹具必须被标出来 —— 否则用户会以为那是真派过的活 */}
@@ -293,11 +293,11 @@ export function OfficeEmployeeDetailBody({
 
           {/* ---------- 能力 / 转交 ---------- */}
           <Section title="能力与转交">
-            <div className="oed-row-g oed-row-g--d-flex-fw2-wrap-g-space-2">
+            <div className="employees-office-cap-list">
               {detail.capabilities.length === 0 ? (
                 /* ⚠️ 真实状态, 不是缺失: it_support 确实没有绑定任何 server,
                    语义是"只用共享知识库"。写成错误态会误导成"出问题了"。 */
-                <span className="oed-text-fs-5 oed-text-fs-5--fs-sm-c-muted">
+                <span className="employees-office-cap-empty">
                   未挂载外部系统，仅使用共享知识库
                 </span>
               ) : (
@@ -314,7 +314,7 @@ export function OfficeEmployeeDetailBody({
             </div>
             {detail.handoff_targets.length > 0 && (
               <div
-                className="oed-box-mt oed-box-mt--mt-space-3-fs-sm-c-secondary"
+                className="employees-office-handoff"
               >
                 可转交：{detail.handoff_targets.map((t) => nameOf(t)).join(' · ')}
               </div>
@@ -325,7 +325,7 @@ export function OfficeEmployeeDetailBody({
           {/* ⭐ stats 为 null(取不到)时**整块不渲染** —— 显示 0 与"没数据"是两回事 */}
           {detail.stats && (
             <Section title="任务统计">
-              <div className="oed-row-g-2 oed-row-g-2--d-flex-g-space-5">
+              <div className="employees-office-stat-row">
                 <Stat label="进行中" value={detail.stats.active} />
                 {/* ⭐⭐ 2026-10-30 批次 8-P: 窗口天数由后端下发
                     (stats.window_days), 前端**不写死「7 日」** ——
@@ -357,7 +357,7 @@ export function OfficeEmployeeDetailBody({
           )}
 
           {/* ---------- 底部: 去工作台 ---------- */}
-          <div className="oed-box-pt oed-box-pt--pt-space-2">
+          <div className="employees-office-footer">
             <Button
               type="primary"
               block
@@ -375,9 +375,9 @@ export function OfficeEmployeeDetailBody({
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="oed-col oed-col--d-flex-fd-col-g-space-2">
+    <div className="employees-office-section">
       <div
-        className="oed-text-fs-6 oed-text-fs-6--fs-xs-c-muted-ls-0d02em"
+        className="employees-office-section-title"
       >
         {title}
       </div>
@@ -387,16 +387,16 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 function Dim({ children }: { children: React.ReactNode }) {
-  return <span className="oed-text-fs-5 oed-text-fs-5--fs-sm-c-muted">{children}</span>
+  return <span className="employees-office-cap-empty">{children}</span>
 }
 
 function Stat({ label, value, tone }: { label: string; value: number; tone?: string }) {
   return (
-    <div className="oed-col-g oed-col-g--d-flex-fd-col-g-2">
-      <span className="stat-number stat-number--fs-lg fe-color" style={cssVars({ '--fe-color': tone ?? 'var(--text-primary)' })}>
+    <div className="employees-office-stat">
+      <span className="stat-number employees-office-stat-value fe-color" style={cssVars({ '--fe-color': tone ?? 'var(--text-primary)' })}>
         {value}
       </span>
-      <span className="oed-text-fs oed-text-fs--fs-xs-c-muted">{label}</span>
+      <span className="employees-office-detail-title">{label}</span>
     </div>
   )
 }

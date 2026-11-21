@@ -29,7 +29,7 @@ export default function ChatRetrievalPage() {
   const openDrawer = useDrawerStore((s) => s.open)
 
   return (
-    <div className="chatpage-block chatpage-block--d-flex-fd-col-fx-1-mh-0-h-full">
+    <div className="chat-retrieval-page">
       {/* 画布内工具条 (不是页头 —— 页头标题条已被撤除) */}
       <div className="canvas-toolbar">
         <Tooltip title="五路检索权重 · 权限过滤 · 重排（演示档）">
@@ -51,7 +51,7 @@ export default function ChatRetrievalPage() {
       </div>
 
       {/* 对话本体 —— 滚动区与输入框是兄弟节点 (sticky composer 不变量) */}
-      <div className="chatpage-block-ov chatpage-block-ov--fx-1-mh-0-ov-hidden">
+      <div className="chat-retrieval-chat-body">
         <ChatWindow autoSendPending />
       </div>
     </div>

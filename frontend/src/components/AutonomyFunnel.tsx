@@ -117,7 +117,7 @@ export default function AutonomyFunnel({
       <div
         /* F1: 此前的 130px 类没有 CSS 规则(codemod 丢失) ⇒ 漏斗退化成堆叠块;
            并入 180px 指标卡网格(与 trace/golden 同一条规则) */
-        className="obs-row obs-row--d-grid-gtc-repeat-auto-fill-minmax-180px-1fr-g-space-3"
+        className="workforce-metric-grid"
         data-testid="autonomy-funnel"
         role="list"
         aria-label="Trigger 过滤计数"
@@ -130,9 +130,9 @@ export default function AutonomyFunnel({
             role="listitem"
             className="obs-metric-card"
           >
-            <div className="obs-box-fs obs-box-fs--fs-xs-c-muted-mb-4">{s.label}</div>
+            <div className="workforce-metric-label">{s.label}</div>
             <div
-              className="stat-number stat-number--fs-text-stat-fw-600-c-primary"
+              className="stat-number workforce-metric-value-stat"
               data-testid={`autonomy-funnel-value-${s.key}`}
             >
               {funnelNum(funnel, s.key)}
@@ -140,7 +140,7 @@ export default function AutonomyFunnel({
             {/* ⭐ 预筛通过率 —— B3 之后 `prefilter_rejected` 才可信 ⇒ 现在能画了 */}
             {s.key === 'prefilter_passed' && (
               <div
-                className="obs-box-fs-2 obs-box-fs-2--fs-xs-c-muted-mt-2"
+                className="workforce-metric-caption"
                 data-testid="autonomy-funnel-pass-rate"
               >
                 通过率 {passRate}（{passRateHint}）
@@ -161,9 +161,9 @@ export default function AutonomyFunnel({
           data-testid="autonomy-funnel-flow"
         >
           <div className="obs-autonomy-flow-stage">
-            <div className="obs-box-fs obs-box-fs--fs-xs-c-muted-mb-4">二筛采纳</div>
+            <div className="workforce-metric-label">二筛采纳</div>
             <div
-              className="stat-number stat-number--fs-text-stat-fw-600-c-primary"
+              className="stat-number workforce-metric-value-stat"
               data-testid="autonomy-funnel-flow-accepted"
             >
               {accepted}
@@ -173,9 +173,9 @@ export default function AutonomyFunnel({
             →
           </span>
           <div className="obs-autonomy-flow-stage">
-            <div className="obs-box-fs obs-box-fs--fs-xs-c-muted-mb-4">建成任务</div>
+            <div className="workforce-metric-label">建成任务</div>
             <div
-              className="stat-number stat-number--fs-text-stat-fw-600-c-primary"
+              className="stat-number workforce-metric-value-stat"
               data-testid="autonomy-funnel-flow-created"
             >
               {created}
@@ -202,7 +202,7 @@ export default function AutonomyFunnel({
 
       {llmNotRun && (
         <div
-          className="obs-box-fs-2 obs-box-fs-2--fs-xs-c-muted-mt-2"
+          className="workforce-metric-caption"
           data-testid="autonomy-funnel-llm-not-run"
         >
           事件已收到但二筛没跑 —— 指向巡检或 LLM，不是指向 Trigger 开关

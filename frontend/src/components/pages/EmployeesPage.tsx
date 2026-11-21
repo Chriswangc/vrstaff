@@ -14,7 +14,7 @@ import EmployeesRoster from '../EmployeesRoster'
 
 export default function EmployeesPage() {
   return (
-    <div className="emppage-block emppage-block--pos-rel-h-full-ov-auto">
+    <div className="employees-page">
       {/* 极淡知识图谱暗纹 (装饰, 不交互) */}
       <GraphBackdrop />
       {/* F1: 这层只当 GraphBackdrop 的定位容器 —— 留白/限宽归 .roster-box-p
@@ -49,7 +49,7 @@ function GraphBackdrop() {
     <svg
       aria-hidden="true"
       data-testid="overview-graph-backdrop"
-      className="emppage-block-pos emppage-block-pos--pos-abs-inset-0-w-full-h-full-pe-none-op-0d5"
+      className="employees-page-graph-backdrop"
       viewBox="0 0 100 60"
       preserveAspectRatio="xMidYMid slice"
     >

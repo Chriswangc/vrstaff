@@ -43,7 +43,7 @@ export default function DocumentDetailPanel({ docId }: { docId: string }) {
   const canPreview = doc.status === 'ok' || doc.status === 'partial'
 
   return (
-    <div className="docdetail-col docdetail-col--d-flex-fd-col-g-space-4" data-testid="document-detail">
+    <div className="knowledge-doc-detail" data-testid="document-detail">
       {/* ---------- 文档名 (2026-10-31 批次 8-R) ---------- */}
       {/* ⭐⭐ 此前这个面板**一个文件名都不显示** —— 只有
           "MARKDOWN · 0 KB · 0 块 · 0 实体 · 0 关系"。
@@ -58,8 +58,8 @@ export default function DocumentDetailPanel({ docId }: { docId: string }) {
         {doc.name}
       </div>
       {/* ---------- 元信息 + 动作 ---------- */}
-      <div className="docdetail-col-g docdetail-col-g--d-flex-fd-col-g-8">
-        <div className="docdetail-text docdetail-text--fs-sm-c-secondary">
+      <div className="knowledge-doc-detail-meta">
+        <div className="knowledge-doc-detail-meta-text">
           {doc.type.toUpperCase()} · {(doc.size / 1024).toFixed(0)} KB · {doc.chunk_count} 块 ·{' '}
           {doc.entity_count} 实体 · {doc.relation_count} 关系
         </div>
@@ -106,11 +106,11 @@ export default function DocumentDetailPanel({ docId }: { docId: string }) {
       */}
       {doc.status === 'error' && (
         <div
-          className="docdetail-col--d-flex-fd-col-g-space-4"
+          className="knowledge-doc-detail"
           data-testid="document-error"
         >
-          <div className="doc-text--fs-sm-c-danger">导入失败</div>
-          <div className="docdetail-text--fs-sm-c-secondary">
+          <div className="knowledge-doc-import-error">导入失败</div>
+          <div className="knowledge-doc-detail-meta-text">
             {doc.error_msg || '未知错误'}
           </div>
         </div>

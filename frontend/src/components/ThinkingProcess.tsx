@@ -191,7 +191,7 @@ function StatusIcon({ status }: { status: ThinkingStep['status'] }) {
 function ProbBar({ label, value, highlight }: { label: string; value: number; highlight?: boolean }) {
   return (
     <div className="tp-prob-row">
-      <span className="tp-box tp-box--mw-76-c-secondary fe-weight" style={cssVars({ '--fe-weight': highlight ? 600 : 400 })}>{label}</span>
+      <span className="chat-thinking-prob-label fe-weight" style={cssVars({ '--fe-weight': highlight ? 600 : 400 })}>{label}</span>
       <div className="tp-prob-track">
         <div
           className="chat-progress-track fe-bg fe-width" style={cssVars({ '--fe-width': `${Math.max(0, Math.min(1, value)) * 100}%`, '--fe-bg': highlight ? COLORS.primary : COLORS.muted })}
@@ -261,7 +261,7 @@ function EmployeeChip({ data, size = 20 }: { data: Record<string, any>; size?: n
   return (
     <>
       <EmployeeAvatar employeeId={id} size={size} title={name} />
-      <b className="tp-text tp-text--fw-600">{name}</b>
+      <b className="chat-thinking-actor-name">{name}</b>
       {data.title ? (
         <span className="fe-color" style={cssVars({ '--fe-color': COLORS.muted })}>{String(data.title)}</span>
       ) : null}
@@ -301,7 +301,7 @@ function StepDetail({
     return (
       <div className="tp-detail-box">
         <DispatchStrip
-          from={<span className="tp-text-c tp-text-c--c-secondary">意图识别</span>}
+          from={<span className="chat-thinking-step-caption">意图识别</span>}
           to={<EmployeeChip data={d} />}
         />
       </div>
@@ -312,22 +312,22 @@ function StepDetail({
   if (d.kind === 'employee') {
     return (
       <div className="tp-detail-box">
-        <div className="tp-block tp-block--d-flex-ai-center-g-8-mw-0">
+        <div className="chat-thinking-employee-row">
           <EmployeeAvatar
             employeeId={String(d.avatar || d.employee_id || '')}
             size={28}
             title={String(d.display_name || d.employee_id || '')}
           />
-          <div className="tp-box-mw tp-box-mw--mw-0">
-            <div className="tp-text-fs tp-text-fs--fs-sm-fw-600-c-primary">
+          <div className="chat-thinking-employee-body">
+            <div className="chat-thinking-employee-name">
               {String(d.display_name || d.employee_id)}
               {d.title ? (
-                <span className="tp-box-fw tp-box-fw--fw-400-ml-6 fe-color" style={cssVars({ '--fe-color': COLORS.muted })}>
+                <span className="chat-thinking-employee-title fe-color" style={cssVars({ '--fe-color': COLORS.muted })}>
                   {String(d.title)}
                 </span>
               ) : null}
             </div>
-            <div className="tp-box-fs tp-box-fs--fs-xs-mt-2 fe-color" style={cssVars({ '--fe-color': COLORS.muted })}>
+            <div className="chat-thinking-employee-status fe-color" style={cssVars({ '--fe-color': COLORS.muted })}>
               {d.status === 'busy' ? '正在处理 · 工作中' : '受理处理中'}
             </div>
           </div>
@@ -351,7 +351,7 @@ function StepDetail({
               <EmployeeChip data={d} />
             </span>
             {rejected ? (
-              <span className="tp-text-fs-2 tp-text-fs-2--fs-xs fe-color" style={cssVars({ '--fe-color': COLORS.warning })}>
+              <span className="chat-thinking-rejected-note fe-color" style={cssVars({ '--fe-color': COLORS.warning })}>
                 转交未成（{rejected}），仍由本岗位处理
               </span>
             ) : null}
@@ -380,7 +380,7 @@ function StepDetail({
           <DetailRow k="置信度" v={Number(d.confidence).toFixed(3)} />
         )}
         {entries.length > 0 && (
-          <div className="tp-box-mt tp-box-mt--mt-4">
+          <div className="chat-thinking-probability">
             <div className="tp-detail-key">完整概率分布</div>
             {entries.map(([k, v]) => (
               <ProbBar key={k} label={k} value={v} highlight={k === d.intent} />
@@ -404,7 +404,7 @@ function StepDetail({
     return (
       <div className="tp-detail-box">
         <DispatchStrip
-          from={<span className="tp-text-c tp-text-c--c-secondary">智能调度</span>}
+          from={<span className="chat-thinking-step-caption">智能调度</span>}
           to={
             <>
               {badge && (
@@ -415,7 +415,7 @@ function StepDetail({
                   {badge}
                 </span>
               )}
-              <b className="tp-text tp-text--fw-600">{String(d.to_agent)}</b>
+              <b className="chat-thinking-actor-name">{String(d.to_agent)}</b>
             </>
           }
         />
@@ -454,7 +454,7 @@ function StepDetail({
     return (
       <div className="tp-detail-box">
         <DetailRow k="命中段落" v={d.result_count ?? '—'} />
-        <div className="tp-box-mt tp-box-mt--mt-4">
+        <div className="chat-thinking-probability">
           <div className="tp-detail-key">判定段落门控</div>
           {Object.entries(g).map(([k, v]) => (
             <DetailRow key={k} k={GATE_LABELS[k] || k} v={<SemanticTag tone={gateTone(k)}>{String(v)}</SemanticTag>} />
@@ -551,7 +551,7 @@ function stepsToChainItems(
     return {
       key: `${s.step}-${i}`,
       title: (
-        <span className="tp-row tp-row--d-inline-flex-ai-center-g-6">
+        <span className="chat-thinking-step-title">
           {/* 员工分支的名册真身: 行内小头像让"是谁在处理"在链路层面直接可见 */}
           {s.data?.avatar && s.data?.display_name && (
             <EmployeeAvatar
@@ -564,7 +564,7 @@ function stepsToChainItems(
         </span>
       ),
       description: (
-        <span className="tp-row-fw2 tp-row-fw2--d-inline-flex-ai-center-g-6-fw2-wrap">
+        <span className="chat-thinking-step-desc">
           {s.desc && <span className="tp-step-desc">{s.desc}</span>}
           {/* 意图徽标 — 文案优先用后端下发的 intent_label, 兜底才查本地表;
               颜色统一走 semantic.ts 的 INTENT_TONES (与链路带同一出处) */}
@@ -653,7 +653,7 @@ function StaticTimeline({ steps, isStreaming, thinkingNow }: ThinkingProcessProp
                   title={String(s.data.display_name)}
                 />
               )}
-              <span className="tp-text-c-2 tp-text-c-2--fw-600-c-primary">{s.label}</span>
+              <span className="chat-thinking-intent-label">{s.label}</span>
               {s.desc && <span className="tp-step-desc">· {s.desc}</span>}
               {/* 意图徽标 — 合并前内联在 ChatWindow 里, 单一真相源后挪到这里。
                   文案优先用后端下发的 intent_label, 兜底才查本地表;
@@ -692,8 +692,8 @@ function ReactLoop({ steps }: ThinkingProcessProps) {
         <BranchesOutlined /> ReAct 智能体循环 ({steps.length} 步)
       </div>
       {steps.map((s, i) => (
-        <div key={i} className="tp-box-ml-2 tp-box-ml-2--ml-12-p-6px-10px fe-border-left" style={cssVars({ '--fe-border-left': `2px solid ${COLORS.primary}` })}>
-          <div className="tp-row-d tp-row-d--d-flex-ai-center-g-6">
+        <div key={i} className="chat-thinking-step-item fe-border-left" style={cssVars({ '--fe-border-left': `2px solid ${COLORS.primary}` })}>
+          <div className="chat-thinking-step-tag-row">
             {/* 演示模式: 逻辑/结构保持原样, 只有 Tag 色值随全站语义色收口迁移 */}
             <SemanticTag
               tone={
@@ -707,14 +707,14 @@ function ReactLoop({ steps }: ThinkingProcessProps) {
               Iteration {i + 1}
             </SemanticTag>
             <StatusIcon status={s.status} />
-            <span className="tp-text tp-text--fw-600">{s.label}</span>
+            <span className="chat-thinking-actor-name">{s.label}</span>
             {s.data?.tool_name && (
               <Tooltip title="工具调用">
                 <SemanticTag tone="var(--accent-violet)">{s.data.tool_name}</SemanticTag>
               </Tooltip>
             )}
           </div>
-          <div className="tp-box-mt-2 tp-box-mt-2--mt-4-fs-xs-c-muted">
+          <div className="chat-thinking-step-desc-text">
             {s.desc}
           </div>
         </div>
@@ -735,19 +735,19 @@ function PlanSolveView({ steps }: ThinkingProcessProps) {
       <div className="tp-process-header">
         <BulbOutlined /> Plan-and-Solve(计划 {planSteps.length} 步 / 已执行 {executeSteps.length})
       </div>
-      <div className="tp-block-g tp-block-g--d-flex-g-12-mt-8">
+      <div className="chat-thinking-plan-exec-row">
         {/* 左侧 Plan */}
-        <div className="tp-block-fx tp-block-fx--fx-0-0-40pct-pr-12 fe-border-right" style={cssVars({ '--fe-border-right': `1px solid ${COLORS.border}` })}>
+        <div className="chat-thinking-plan-column fe-border-right" style={cssVars({ '--fe-border-right': `1px solid ${COLORS.border}` })}>
           <div className="tp-process-subheader">计划</div>
           {planSteps.map((s, i) => (
-            <div key={i} className="tp-block-p tp-block-p--p-4px-0-d-flex-g-6-ai-center">
+            <div key={i} className="chat-thinking-plan-step-row">
               <SemanticTag tone="var(--brand-text)">{i + 1}</SemanticTag>
               <span>{s.label}</span>
             </div>
           ))}
         </div>
         {/* 右侧 执行日志 */}
-        <div className="tp-row-fx tp-row-fx--fx-1">
+        <div className="chat-thinking-exec-column">
           <div className="tp-process-subheader">▶ 执行日志</div>
           {executeSteps.length === 0 ? (
             <Empty description="等待执行" image={Empty.PRESENTED_IMAGE_SIMPLE} />
@@ -755,7 +755,7 @@ function PlanSolveView({ steps }: ThinkingProcessProps) {
             executeSteps.map((s, i) => (
               <div key={i} className="chat-progress-item">
                 <StatusIcon status={s.status} />
-                <span className="tp-box-ml-3 tp-box-ml-3--ml-6">{s.desc}</span>
+                <span className="chat-thinking-step-text">{s.desc}</span>
               </div>
             ))
           )}
@@ -777,9 +777,9 @@ function SelfReflectView({ steps }: ThinkingProcessProps) {
         <BulbOutlined /> Self-Reflect(已生成 {drafts.length} 个版本)
       </div>
       {drafts.map((s, i) => (
-        <div key={i} className="tp-box-p-2 tp-box-p-2--p-6px-10px fe-border-left" style={cssVars({ '--fe-border-left': `3px solid ${COLORS.primary}` })}>
+        <div key={i} className="chat-thinking-draft-item fe-border-left" style={cssVars({ '--fe-border-left': `3px solid ${COLORS.primary}` })}>
           <SemanticTag tone="var(--accent-violet)">v{i + 1}</SemanticTag>
-          <span className="tp-box-ml-3 tp-box-ml-3--ml-6">{s.label}</span>
+          <span className="chat-thinking-step-text">{s.label}</span>
         </div>
       ))}
     </div>
@@ -796,7 +796,7 @@ function AgenticRAGView({ steps }: ThinkingProcessProps) {
       <div className="tp-process-header">
         <NodeIndexOutlined /> Agentic RAG 多跳检索 ({steps.length} 步)
       </div>
-      <div className="tp-block-g-2 tp-block-g-2--d-flex-g-4-ai-center-fw2-wrap-mt-8">
+      <div className="chat-thinking-rag-steps">
         {steps.map((s, i) => (
           <React.Fragment key={i}>
             <SemanticTag
@@ -829,13 +829,13 @@ function MultiAgentView({ steps }: ThinkingProcessProps) {
       <div className="tp-process-header">
         <ApartmentOutlined /> Multi-Agent Supervisor 调度 ({steps.length} 步)
       </div>
-      <div className="tp-box-mt-3 tp-box-mt-3--mt-8">
+      <div className="chat-thinking-supervisor-steps">
         {steps.map((s, i) => (
-          <div key={i} className="tp-box-p-3 tp-box-p-3--p-4px-0-ml-12">
+          <div key={i} className="chat-thinking-supervisor-step-row">
             <span className="fe-color" style={cssVars({ '--fe-color': COLORS.primary })}>├─</span>
-            <span className="tp-box-ml-4 tp-box-ml-4--ml-6-fw-600">{s.label}</span>
+            <span className="chat-thinking-supervisor-step-label">{s.label}</span>
             {s.data?.sub_agents && (
-              <div className="tp-box-ml-5 tp-box-ml-5--ml-24-mt-4">
+              <div className="chat-thinking-sub-agent-list">
                 {s.data.sub_agents.map((w: string, j: number) => (
                   <SemanticTag key={j} tone="var(--accent-cyan)" className="fe-tag-tiny">{w}</SemanticTag>
                 ))}

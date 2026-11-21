@@ -63,7 +63,7 @@ const { Content, Header } = Layout
 /** 懒加载视图的分块加载占位 (dashboard) */
 function ViewLoading() {
   return (
-    <div className="app-block--d-flex-jc-center-pt-120">
+    <div className="app-view-loading">
       <span className="skeleton app-skeleton-bar" />
     </div>
   )
@@ -311,14 +311,14 @@ export default function App() {
               (activeEmployee ? (
                 <EmployeeWorkspace employee={activeEmployee} />
               ) : (
-                <div className="app-block-ai--d-flex-ai-center-jc-center-h-full">
+                <div className="app-empty-state">
                   <Empty
                     description={
-                      <span className="app-text--c-secondary">
+                      <span className="app-empty-hint">
                         先从左侧「工位」组选一个员工，或回
                         <a
                           onClick={() => navigate('employees')}
-                          className="app-box--c-brand-text-ml-4-cur-pointer"
+                          className="app-empty-link"
                         >
                           全部员工
                         </a>

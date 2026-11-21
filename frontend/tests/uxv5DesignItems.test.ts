@@ -88,7 +88,7 @@ describe('⭐⭐ 设计 P1-2: 办公室 9 个工位一屏可见', () => {
 describe('⭐⭐ 设计 P1-15: 两处空态形态一致', () => {
   it('⭐⭐⭐ 空态排布按**容器宽度**走 (容器查询), 不按视口宽度', () => {
     // ① ChatWindow 的根是容器
-    expect(CHAT_CSS).toMatch(/\.chat-block-h--h-full-d-flex-fd-col-mh-0\s*\{[^}]*container-type:\s*inline-size/)
+    expect(CHAT_CSS).toMatch(/\.chat-window\s*\{[^}]*container-type:\s*inline-size/)
     expect(CHAT_CSS).toMatch(/container-name:\s*chat/)
     // ② 有容器查询规则
     expect(CHAT_CSS).toMatch(/@container chat \(max-width: 560px\)/)

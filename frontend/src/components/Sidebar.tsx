@@ -132,16 +132,16 @@ export default function Sidebar({
         group: isOwn(c) ? GROUP_MINE : GROUP_OTHERS,
         timestamp: new Date(c.updated_at || c.created_at || 0).getTime(),
         label: (
-          <div className="side-block side-block--d-flex-fd-col-mw-0">
+          <div className="chat-sidebar-conversation-item">
             <div
-              className="side-row side-row--fs-sm-c-primary-ov-hidden-tov-ellipsis-ws-nowrap fe-weight" style={cssVars({ '--fe-weight': c.id === activeId ? 500 : 400 })}
+              className="chat-sidebar-conversation-title fe-weight" style={cssVars({ '--fe-weight': c.id === activeId ? 500 : 400 })}
             >
               {c.title || `新会话 ${untitledOrdinal.get(c.id) ?? ''}`}
             </div>
-            <div className="side-text side-text--fs-xs-c-muted">
+            <div className="chat-sidebar-owner">
               {/* 他人会话额外显示归属人 —— 分区里需要一眼看出是谁的 */}
               {!isOwn(c) && (
-                <span className="side-box side-box--c-brand-mr-6">
+                <span className="chat-sidebar-conversation-owner">
                   {c.owner_name || '其他用户'}
                 </span>
               )}
@@ -387,7 +387,7 @@ export default function Sidebar({
             {/* 分页加载状态: 让用户知道还有更多, 而不是列表凭空断掉 */}
             {loadingMore && (
               <div
-                className="side-box-p side-box-p--p-10px-12px-fs-sm-c-muted-ta-center"
+                className="chat-sidebar-loading"
               >
                 加载中…
               </div>
@@ -400,7 +400,7 @@ export default function Sidebar({
                 ⇒ hasMore 时明确写出"已加载 X / Y 条(向下滚动加载更多)"。 */}
             {hasMore && loadedCount >= PAGE_HINT && (
               <div
-                className="side-box-p-2 side-box-p-2--p-10px-12px-fs-xs-c-muted-ta-center"
+                className="chat-sidebar-pagination-hint"
                 data-testid="conversation-pagination-hint"
               >
                 已加载 {loadedCount} / {totalVisible} 条（向下滚动加载更多）
@@ -408,7 +408,7 @@ export default function Sidebar({
             )}
             {!hasMore && loadedCount > PAGE_HINT && (
               <div
-                className="side-box-p-2 side-box-p-2--p-10px-12px-fs-xs-c-muted-ta-center"
+                className="chat-sidebar-pagination-hint"
               >
                 已加载全部 {loadedCount} 条
               </div>

@@ -163,6 +163,55 @@ const PROBES = [
         .replace('@container chat (max-width: 560px) {', '@container chat (max-width: 560px) {\n  .chat-block-h--h-full-d-flex-fd-col-mh-0 {\n    flex-direction: column;\n  }'),
     tests: ['tests/chatInputFixed.test.ts'],
   },
+  // ─────────── UX-v7 · c 类类名改名 (设计 §5 P2-1 收尾批) ───────────
+  {
+    name: 'UX-v7 改名守卫 · 把一个**新名**改回旧名 (改名只改了一半)',
+    file: 'src/components/CodePane.tsx',
+    mutate: (t) =>
+      t.replace(
+        'className="admin-code-line-number"',
+        'className="code-box code-box--op-0d4-us-none-mw-28-ta-right"',
+      ),
+    tests: ['tests/uxv7ClassNameGuard.test.ts'],
+  },
+  {
+    name: 'UX-v7 改名守卫 · 样式层又长出一条机器串 (存量白名单)',
+    file: 'src/styles/views/admin.css',
+    mutate: (t) => t + '\n.probe-v7--d-flex-ai-center-g-8\n{\n  display: flex;\n}\n',
+    tests: ['tests/uxv7ClassNameGuard.test.ts'],
+  },
+  {
+    name: 'UX-v7 改名守卫 · 新名在样式层没有规则 (CSS 没跟着改)',
+    file: 'src/styles/views/admin.css',
+    mutate: (t) => t.replace('.admin-code-line-number', '.admin-code-line-number-x'),
+    tests: ['tests/uxv7ClassNameGuard.test.ts'],
+  },
+  {
+    name: 'UX-v7 改名守卫 · e2e 用**前缀选择器**指向已改名的类 (2026-11-20 真实事故那一条)',
+    file: 'e2e/uxv4Layout.spec.ts',
+    mutate: (t) => t.replace(".employees-chief-grid-row", ".chat-block-fx"),
+    tests: ['tests/uxv7ClassNameGuard.test.ts'],
+  },
+  {
+    name: 'UX-v7 改名守卫 · 组件里把摘掉的**基类**放回去 (有类名无规则)',
+    file: 'src/components/CodePane.tsx',
+    mutate: (t) =>
+      t.replace(
+        'className="admin-code-line-number"',
+        'className="code-box admin-code-line-number"',
+      ),
+    tests: ['tests/uxv7ClassNameGuard.test.ts'],
+  },
+  {
+    name: 'UX-v7 改名守卫 · 断言里用已摘掉的基类做选择器 (永远匹配不到)',
+    file: 'tests/uxv4DesignItems.test.ts',
+    mutate: (t) =>
+      t.replace(
+        "code.indexOf('className=\"workforce-orch-toolbar\"')",
+        "code.indexOf('className=\"orch-block-ai ')",
+      ),
+    tests: ['tests/uxv7ClassNameGuard.test.ts'],
+  },
 ]
 
 const results = []

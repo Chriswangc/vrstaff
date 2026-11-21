@@ -95,11 +95,11 @@ export default function TraceRunDrawer({ runId, open, onClose }: TraceRunDrawerP
   return (
     <Drawer
       title={
-        <span className="trd-text trd-text--fs-sm-fw-600">
+        <span className="workforce-trace-drawer-title">
           本次运行 trace
           {runId ? (
             <span
-              className="trd-box trd-box--ml-8-ff-font-mono-fs-xs-c-muted"
+              className="workforce-trace-run-id"
             >
               {runId}
             </span>
@@ -138,7 +138,7 @@ export default function TraceRunDrawer({ runId, open, onClose }: TraceRunDrawerP
       autoFocus={false}
     >
       {loading ? (
-        <div className="trd-box-ta trd-box-ta--ta-center-p-32">
+        <div className="workforce-trace-loading">
           <Spin />
         </div>
       ) : error ? (
@@ -153,10 +153,10 @@ export default function TraceRunDrawer({ runId, open, onClose }: TraceRunDrawerP
               className="workforce-trace-drawer-block"
             >
               {degradationRows.map(({ span, summary }) => (
-                <div key={`${span.kind}-${span.name}-deg`} className="trd-box-mb-2 trd-box-mb-2--mb-2">
-                  <span className="trd-box-c trd-box-c--c-warning-mr-6">⚠</span>
-                  <span className="trd-text-ff trd-text-ff--ff-font-mono">{span.name}</span>
-                  <span className="trd-box-ml trd-box-ml--ml-6">
+                <div key={`${span.kind}-${span.name}-deg`} className="workforce-trace-degradation-row">
+                  <span className="workforce-trace-degradation-icon">⚠</span>
+                  <span className="workforce-trace-span-name">{span.name}</span>
+                  <span className="workforce-trace-degradation-summary">
                     降级 {summary.count} 项 · {degradationText(summary)}
                   </span>
                 </div>
@@ -189,7 +189,7 @@ export default function TraceRunDrawer({ runId, open, onClose }: TraceRunDrawerP
                 dataIndex: 'name',
                 ellipsis: true,
                 render: (n: string) => (
-                  <span className="trd-text-ff-2 trd-text-ff-2--ff-font-mono-fs-xs">
+                  <span className="workforce-trace-node-name">
                     {n}
                   </span>
                 ),
@@ -218,7 +218,7 @@ export default function TraceRunDrawer({ runId, open, onClose }: TraceRunDrawerP
         </>
       )}
       <div
-        className="trd-box-mt trd-box-mt--mt-12-fs-xs-c-muted"
+        className="workforce-trace-token-note"
       >
         ⭐ token 数不在这里显示: 精确值与估算值混在一起会误导
         (LLM span 的 token 口径由后端 token_source 字段区分, 见 AGENTS.md 可观测边界)。

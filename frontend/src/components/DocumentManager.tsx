@@ -235,7 +235,7 @@ export default function DocumentManager() {
                     : undefined
                 }
                 title={fullTitle}
-                className="doc-name-cell-text doc-text-fw doc-text-fw--fw-500 fe-color fe-cursor"
+                className="doc-name-cell-text knowledge-doc-list-name fe-color fe-cursor"
                 style={cssVars({ '--fe-cursor': clickable ? 'pointer' : 'default', '--fe-color': clickable ? 'var(--brand)' : undefined })}
               >
                 {name}
@@ -293,29 +293,29 @@ export default function DocumentManager() {
           data-testid="kb-meta-strip"
           className="doc-toolbar"
         >
-          <span className="doc-row--d-inline-flex-ai-center-g-8">
-            <span className="doc-text-fs doc-text-fs--fs-xs-c-secondary-fw-600">
+          <span className="knowledge-doc-toolbar-chip">
+            <span className="knowledge-doc-toolbar-chip-label">
               文件夹权限分组
             </span>
             <DemoBadge />
             {/* ⭐ 8-P: 下拉已删 —— 表格本来就不按分组过滤, 留一个选了不起作用的
                 筛选器只会让人以为自己在缩小范围(于是漏看文档)。 */}
-            <span className="doc-text-fs-2 doc-text-fs-2--fs-xs-c-muted">
+            <span className="knowledge-doc-grouping-hint">
               后端暂无分组能力, 暂不过滤
             </span>
           </span>
 
-          <span className="doc-row--d-inline-flex-ai-center-g-8">
-            <span className="doc-text-fs doc-text-fs--fs-xs-c-secondary-fw-600">文档版本</span>
+          <span className="knowledge-doc-toolbar-chip">
+            <span className="knowledge-doc-toolbar-chip-label">文档版本</span>
             <Tag className="fe-tag-flush">v2 · 全量快照</Tag>
           </span>
 
-          <span className="doc-row--d-inline-flex-ai-center-g-8">
-            <span className="doc-text-fs doc-text-fs--fs-xs-c-secondary-fw-600">Milvus 索引</span>
+          <span className="knowledge-doc-toolbar-chip">
+            <span className="knowledge-doc-toolbar-chip-label">Milvus 索引</span>
             <Tag className="fe-tag-flush">faqs 集合 · 已建索引</Tag>
           </span>
 
-          <span className="doc-text-fs-2 doc-text-fs-2--fs-xs-c-muted">
+          <span className="knowledge-doc-grouping-hint">
             检索索引只吃 faqs.json —— 改 policies 不进召回, 改完需 ./start.sh seed 重建
           </span>
         </div>
@@ -355,12 +355,12 @@ export default function DocumentManager() {
             否则用户看完内容还是认不出是哪份文档 (8-R 同一个病根)。 */}
         {previewDoc && (
           <div
-            className="doc-block doc-block--mb-16"
+            className="knowledge-doc-preview-panel"
             ref={previewRef}
             data-testid="document-preview-panel"
           >
             <div className="knowledge-doc-row">
-              <span className="doc-text-fw doc-text-fw--fw-500">{previewDoc.name}</span>
+              <span className="knowledge-doc-list-name">{previewDoc.name}</span>
               <Button size="small" onClick={() => setPreviewDoc(null)}>
                 关闭预览
               </Button>

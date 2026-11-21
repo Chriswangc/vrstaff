@@ -112,7 +112,7 @@ export default function EmployeeWorkspace({ employee }: { employee: EmployeeItem
     myTasks.some((t) => !TERMINAL_STATUSES.includes(t.status))
 
   return (
-    <div className="ws-block ws-block--d-flex-fd-col-h-full-mh-0">
+    <div className="employees-workspace-page">
       {/* ---------- 员工头部 ---------- */}
       <header
         className="employees-workspace-section"
@@ -123,14 +123,14 @@ export default function EmployeeWorkspace({ employee }: { employee: EmployeeItem
           status={employee.status}
           title={employee.display_name}
         />
-        <div className="ws-block-mw ws-block-mw--mw-0-fx-1">
-          <div className="ws-block-ai ws-block-ai--d-flex-ai-baseline-g-space-2-mw-0">
+        <div className="employees-workspace-header-body">
+          <div className="employees-workspace-header">
             <h1
               className="employees-workspace-heading"
             >
               {employee.display_name}
             </h1>
-            <span className="ws-text ws-text--fs-sm-c-secondary">
+            <span className="employees-workspace-title">
               {employee.title}
             </span>
             <EmployeeStatusChip status={employee.status} working={workingNow} />
@@ -180,7 +180,7 @@ export default function EmployeeWorkspace({ employee }: { employee: EmployeeItem
       </header>
 
       {/* ---------- 三个 tab ---------- */}
-      <div className="ws-block-fx ws-block-fx--fx-1-mh-0-ov-hidden">
+      <div className="employees-workspace-tabs">
         <Tabs
           activeKey={tab}
           onChange={setTab}
@@ -199,9 +199,9 @@ export default function EmployeeWorkspace({ employee }: { employee: EmployeeItem
                 // ⚠️ 不写 calc(100vh - NNNpx): 那个 N 是头部 + Tabs 高度的手工缝合,
                 //   任何一处改尺寸就会慢慢漂移。让 flex 自己分配。
                 <div
-                  className="ws-block-ov ws-block-ov--h-full-mh-0-ov-hidden-d-flex"
+                  className="employees-workspace-dialog-body"
                 >
-                  <div className="ws-block-fx-2 ws-block-fx-2--fx-1-mw-0-mh-0">
+                  <div className="employees-workspace-dialog">
                     {/* ⭐ employeeId 是这个对话框存在的理由。不传的话后端
                         不知道在跟谁说话, 会退回通用知识助手 —— 用户点开
                         「财务专员」问"你能干什么", 收到的却是
@@ -224,9 +224,9 @@ export default function EmployeeWorkspace({ employee }: { employee: EmployeeItem
               //   ⇒ 现在统一走共享判定 countLabel(): 取不到 ⇒ '?'; 还没取到 ⇒ '—'; 真值 ⇒ N。
               label: `任务 (${countLabel({ count: myTaskTotal, phase: taskPhase })})`,
               children: (
-                <div className="ws-col ws-col--d-flex-fd-col-g-16">
-                  <div className="ws-row ws-row--d-flex-jc-between">
-                    <span className="ws-text-c ws-text-c--fs-sm-c-muted">
+                <div className="employees-workspace-task-column">
+                  <div className="employees-workspace-section-head">
+                    <span className="employees-workspace-section-hint">
                       {taskPhase === 'error'
                         ? FETCH_NOTICE.error.title
                         : myTaskTotal === null
@@ -355,7 +355,7 @@ function TaskBoard({
     return (
       <PageEmpty
         description={
-          <span className="ws-text-v ws-text-v--c-secondary">
+          <span className="employees-workspace-empty-text">
             还没有交办过任务。
             {/* ⚠️ 没有 task:create 时**不许**提到那个按钮 ——
                 空态文案指向一个用户根本点不到的东西, 就是在许诺做不到的事
@@ -373,8 +373,8 @@ function TaskBoard({
   }
 
   return (
-    <div className="ws-row-d ws-row-d--d-grid-gtc-repeat-auto-fit-minmax-360px-1fr-g-16">
-      <div className="ws-box-mw ws-box-mw--mw-0">
+    <div className="employees-workspace-columns">
+      <div className="employees-workspace-table-cell">
         <Table
           rowKey="task_id"
           dataSource={tasks}
@@ -406,7 +406,7 @@ function TaskBoard({
               title: '任务',
               dataIndex: 'title',
               render: (t: string) => (
-                <span className="ws-block-d ws-block-d--d-block-mw-0-ov-hidden-tov-ellipsis">
+                <span className="employees-workspace-task-title">
                   {t}
                 </span>
               ),
@@ -416,7 +416,7 @@ function TaskBoard({
               dataIndex: 'status',
               width: 88,
               render: (s: TaskStatus) => (
-                <span className="ws-text-fs ws-text-fs--fs-xs fe-color" style={cssVars({ '--fe-color': statusTone(s) })}>
+                <span className="employees-workspace-status fe-color" style={cssVars({ '--fe-color': statusTone(s) })}>
                   {STATUS_LABELS[s] ?? s}
                 </span>
               ),
@@ -425,11 +425,11 @@ function TaskBoard({
         />
       </div>
 
-      <div className="ws-box-mw ws-box-mw--mw-0">
+      <div className="employees-workspace-table-cell">
         {!selected ? (
           <PageEmpty
             size="panel"
-            description={<span className="ws-text-c-2 ws-text-c-2--c-muted">左侧选一个任务，看它的动作账本与状态流转</span>}
+            description={<span className="employees-workspace-empty-note">左侧选一个任务，看它的动作账本与状态流转</span>}
           />
         ) : (
           <Space direction="vertical" size={16} className="fe-control-full">
@@ -473,7 +473,7 @@ function TaskBoard({
                     title: '工具',
                     dataIndex: 'tool_name',
                     render: (t: string) => (
-                      <code className="ws-text-ff ws-text-ff--ff-font-mono-fs-xs">{t}</code>
+                      <code className="employees-workspace-tool-name">{t}</code>
                     ),
                   },
                   {
@@ -481,7 +481,7 @@ function TaskBoard({
                     dataIndex: 'risk_level',
                     width: 76,
                     render: (r: string) => (
-                      <span className="ws-text-fs ws-text-fs--fs-xs fe-color" style={cssVars({ '--fe-color': RISK_TONES[r] ?? 'var(--text-tertiary)' })}>
+                      <span className="employees-workspace-status fe-color" style={cssVars({ '--fe-color': RISK_TONES[r] ?? 'var(--text-tertiary)' })}>
                         {RISK_LABELS[r]?.text ?? r}
                       </span>
                     ),
@@ -493,7 +493,7 @@ function TaskBoard({
                     // ⭐ 原始英文枚举 → 中文(2026-10-30 批次 8-N)。
                     //   同表"风险"列已经是中文, 结果列摆英文 ⇒ 同表两个口径。
                     render: (s: string) => (
-                      <span className="ws-text-fs-2 ws-text-fs-2--fs-xs-c-secondary">
+                      <span className="employees-workspace-action-label">
                         {ACTION_LABELS[s] ?? s}
                       </span>
                     ),
@@ -507,14 +507,14 @@ function TaskBoard({
                 items={store.selectedEvents.map((ev) => ({
                   color: statusTone(ev.to_status as TaskStatus),
                   children: (
-                    <span className="ws-text-v-2 ws-text-v-2--fs-sm">
+                    <span className="employees-workspace-transition-status">
                       {STATUS_LABELS[ev.to_status as TaskStatus] ?? ev.to_status}
                       {ev.actor && (
                         // ⭐ 操作者显示**人名**(2026-10-30 批次 8-N):
                         //   actor 的形态有 user:<id> / employee:<id> / system /
                         //   queue 四种, 直接摆出来等于把内部标识摊给读者。
                         //   解析不出来时回落到原始值(那至少是真的)。
-                        <span className="ws-text-c-2 ws-text-c-2--c-muted">
+                        <span className="employees-workspace-empty-note">
                           {' · '}
                           {ev.actor_name ?? ev.actor}
                         </span>
@@ -606,7 +606,7 @@ function ActionLedger({
     return (
       <PageEmpty
         description={
-          <span className="ws-text-v ws-text-v--c-secondary">
+          <span className="employees-workspace-empty-text">
             还没有任何任务，因此没有动作可查。
             <br />
             交办任务后，他每一步工具调用都会记在这里。
@@ -617,9 +617,9 @@ function ActionLedger({
   }
 
   return (
-    <div className="ws-col-g ws-col-g--d-flex-fd-col-g-8">
+    <div className="employees-workspace-actions-column">
       {loading && actionsByTask[tasks[0]?.task_id] === undefined ? (
-        <div className="ws-block-jc ws-block-jc--d-flex-jc-center-p-space-8">
+        <div className="employees-workspace-actions-loading">
           <Spin size="small" />
         </div>
       ) : null}
@@ -630,7 +630,7 @@ function ActionLedger({
         return (
           <div
             key={t.task_id}
-            className="ws-block-bd ws-block-bd--bd-1px-solid-var-border-subtle-bg-bg-hover-br-radius-md"
+            className="employees-workspace-action-card"
           >
             <button
               type="button"
@@ -638,24 +638,24 @@ function ActionLedger({
               className="employees-workspace-toolbar"
             >
               <span
-                className="ws-block-fs-2 ws-block-fs-2--fs-sm-mw-0-ov-hidden-tov-ellipsis-ws-nowrap"
+                className="employees-workspace-action-title"
               >
                 {t.title}
               </span>
-              <span className="ws-row-ai ws-row-ai--d-flex-ai-center-g-space-2-fs2-0">
+              <span className="employees-workspace-action-count">
                 {actions && actions.length > 0 && (
-                  <span className="stat-number stat-number--fs-xs-c-muted" >
+                  <span className="stat-number employees-workspace-action-steps" >
                     {actions.length} 步
                   </span>
                 )}
-                <span className="ws-text-fs ws-text-fs--fs-xs fe-color" style={cssVars({ '--fe-color': statusTone(t.status) })}>
+                <span className="employees-workspace-status fe-color" style={cssVars({ '--fe-color': statusTone(t.status) })}>
                   {STATUS_LABELS[t.status] ?? t.status}
                 </span>
               </span>
             </button>
 
             {expanded && (
-              <div className="ws-box-p ws-box-p--p-0-12px-12px">
+              <div className="employees-workspace-action-body">
                 {!actions || actions.length === 0 ? (
                   /* ⭐⭐⭐ 批次 8-T 收尾: 这个分支**先于**表格的空态接管了空数组
                      ⇒ 表格 locale 里的 FetchNotice **不可达** ⇒ 动作明细取不到时
@@ -673,7 +673,7 @@ function ActionLedger({
                       compact
                     />
                   ) : (
-                    <span className="ws-text-c ws-text-c--fs-sm-c-muted">
+                    <span className="employees-workspace-section-hint">
                       这个任务还没有执行任何动作。
                     </span>
                   )
@@ -699,7 +699,7 @@ function ActionLedger({
                         title: '工具',
                         dataIndex: 'tool_name',
                         render: (tool: string) => (
-                          <code className="ws-text-ff ws-text-ff--ff-font-mono-fs-xs">{tool}</code>
+                          <code className="employees-workspace-tool-name">{tool}</code>
                         ),
                       },
                       {
@@ -707,7 +707,7 @@ function ActionLedger({
                         dataIndex: 'risk_level',
                         width: 80,
                         render: (r: string) => (
-                          <span className="ws-text-fs ws-text-fs--fs-xs fe-color" style={cssVars({ '--fe-color': RISK_TONES[r] ?? 'var(--text-tertiary)' })}>
+                          <span className="employees-workspace-status fe-color" style={cssVars({ '--fe-color': RISK_TONES[r] ?? 'var(--text-tertiary)' })}>
                             {RISK_LABELS[r]?.text ?? r}
                           </span>
                         ),
@@ -719,7 +719,7 @@ function ActionLedger({
                         // ⭐ 原始英文枚举 → 中文(2026-10-30 批次 8-N)。
                         //   同表「风险」列已经是中文, 结果列摆英文 ⇒ 同表两个口径。
                         render: (s: string) => (
-                          <span className="ws-text-fs-2 ws-text-fs-2--fs-xs-c-secondary">
+                          <span className="employees-workspace-action-label">
                             {ACTION_LABELS[s] ?? s}
                           </span>
                         ),

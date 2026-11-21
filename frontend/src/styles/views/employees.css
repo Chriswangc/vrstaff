@@ -44,7 +44,7 @@
 }
 
 /* ChiefHome.tsx */
-.chief-block-fx--fx-1-mw-240
+.employees-chief-intro
 {
   flex: 1;
   min-width: 240px;
@@ -99,7 +99,7 @@
 }
 
 /* ChiefHome.tsx */
-.chief-text--fw-600-c-primary-fs-sm
+.employees-chief-assignment-title
 {
   font-weight: 600;
   color: var(--text-primary);
@@ -116,7 +116,7 @@
 }
 
 /* ChiefHome.tsx */
-.chief-box-mt-2--mt-space-6
+.employees-chief-suggestions
 {
   margin-top: var(--space-6);
 }
@@ -175,9 +175,9 @@
 }
 
 /* ChiefHome.tsx · EmployeeWorkspace.tsx · OfficeEmployeeDrawer.tsx */
-.chief-box-mw--mw-0,
-.ws-box-mw--mw-0,
-.oed-box--mw-0
+.employees-chief-entry-label,
+.employees-workspace-table-cell,
+.employees-office-drawer-body
 {
   min-width: 0;
 }
@@ -193,7 +193,7 @@
 }
 
 /* ChiefHome.tsx */
-.chief-row-fs--fs-sm-fw-600-c-primary-ws-nowrap-ov-hidden-tov-ellipsis
+.employees-chief-entry-name
 {
   font-size: var(--text-sm);
   font-weight: 600;
@@ -204,7 +204,7 @@
 }
 
 /* ChiefHome.tsx */
-.chief-row-fs-2--fs-xs-c-muted-ws-nowrap-ov-hidden-tov-ellipsis
+.employees-chief-entry-subtitle
 {
   font-size: var(--text-xs);
   color: var(--text-tertiary);
@@ -214,7 +214,7 @@
 }
 
 /* ChiefHome.tsx */
-.chief-box-mt-3--mt-space-6-mb-space-4
+.employees-chief-shortcuts
 {
   margin-top: var(--space-6);
   margin-bottom: var(--space-4);
@@ -241,7 +241,7 @@
 }
 
 /* ChiefHome.tsx */
-.chief-text-v--fs-sm-fw-600-c-primary
+.employees-chief-shortcut-label
 {
   font-size: var(--text-sm);
   font-weight: 600;
@@ -250,7 +250,7 @@
 
 /* ChiefHome.tsx —— 快捷入口卡的说明文字（F1: 独占一行 —— 此前
    margin-left 拼在标题后, 窄卡上标题与说明挤在一行） */
-.chief-box-ml--db-mt-space-1-fs-xs-c-muted
+.employees-chief-shortcut-desc
 {
   display: block;
   margin-top: var(--space-1);
@@ -259,7 +259,7 @@
 }
 
 /* EmployeeAvatar.tsx */
-.avatar-row--d-block
+.employees-avatar
 {
   display: block;
 }
@@ -299,7 +299,7 @@
 }
 
 /* EmployeesRoster.tsx */
-.roster-block--d-flex-ai-start-g-12-mw-0
+.employees-roster-card-head
 {
   display: flex;
   align-items: flex-start;
@@ -308,8 +308,8 @@
 }
 
 /* EmployeesRoster.tsx · EmployeeWorkspace.tsx */
-.roster-block-fx--mw-0-fx-1,
-.ws-block-mw--mw-0-fx-1
+.employees-roster-card-body,
+.employees-workspace-header-body
 {
   min-width: 0;
   flex: 1;
@@ -369,7 +369,7 @@
 }
 
 /* EmployeesRoster.tsx */
-.roster-box--fs-sm-c-secondary-mt-space-1
+.employees-roster-card-title
 {
   font-size: var(--text-sm);
   color: var(--text-secondary);
@@ -386,14 +386,14 @@
 }
 
 /* EmployeesRoster.tsx */
-.roster-box-h--h-1-bg-border-subtle
+.employees-roster-card-divider
 {
   height: 1px;
   background: var(--border-subtle);
 }
 
 /* EmployeesRoster.tsx */
-.roster-block-m--m-0-d-flex-fd-col-g-8-mw-0
+.employees-roster-card-rows
 {
   margin: 0;
   display: flex;
@@ -403,14 +403,14 @@
 }
 
 /* EmployeesRoster.tsx · EmployeeWorkspace.tsx */
-.roster-text-c--c-muted,
-.ws-text-c-2--c-muted
+.employees-roster-cap-empty,
+.employees-workspace-empty-note
 {
   color: var(--text-tertiary);
 }
 
 /* EmployeesRoster.tsx */
-.roster-block-fw2--d-flex-fw2-wrap-g-space-2-mw-0
+.employees-roster-cap-chips
 {
   display: flex;
   flex-wrap: wrap;
@@ -429,23 +429,23 @@
 }
 
 /* EmployeesRoster.tsx · EmployeeWorkspace.tsx · OfficeEmployeeDrawer.tsx · VirtualOffice.tsx */
-.roster-text-c-2--c-secondary,
-.stat-number--c-secondary,
-.ws-text-v--c-secondary,
-.oed-text-c--c-secondary,
-.office-text--c-secondary
+.employees-roster-handoff,
+.employees-roster-task-stat,
+.employees-workspace-empty-text,
+.employees-office-drawer-empty,
+.employees-office-empty
 {
   color: var(--text-secondary);
 }
 
 /* EmployeesRoster.tsx */
-.roster-text-c-3--c-danger
+.employees-roster-task-failed
 {
   color: var(--danger);
 }
 
 /* EmployeesRoster.tsx */
-.roster-block-g--d-flex-g-space-2-ai-baseline-mw-0
+.employees-roster-row
 {
   display: flex;
   gap: var(--space-2);
@@ -454,7 +454,7 @@
 }
 
 /* EmployeesRoster.tsx */
-.roster-box-fs2--fs2-0-w-32-fs-xs-c-muted-ls-0d04em
+.employees-roster-row-label
 {
   flex-shrink: 0;
   width: 32px;
@@ -464,7 +464,7 @@
 }
 
 /* EmployeesRoster.tsx */
-.roster-box-m--m-0-mw-0-fs-sm
+.employees-roster-row-value
 {
   margin: 0;
   min-width: 0;
@@ -474,8 +474,8 @@
 /* （主管卡的规则已并入上方名册卡选择器列表 —— F1 卡面统一） */
 
 /* EmployeesRoster.tsx · VirtualOffice.tsx */
-.roster-text-c-4--c-brand-text,
-.office-text-c-2--c-brand-text
+.employees-roster-chat-link,
+.employees-office-profile-hint
 {
   color: var(--brand-text);
 }
@@ -492,20 +492,20 @@
 }
 
 /* EmployeesRoster.tsx */
-.roster-box-mb--mb-space-5
+.employees-roster-skeleton
 {
   margin-bottom: var(--space-5);
 }
 
 /* EmployeesRoster.tsx */
-.skeleton--w-128-h-24
+.employees-roster-skeleton-title
 {
   width: 128px;
   height: 24px;
 }
 
 /* EmployeesRoster.tsx */
-.roster-row--d-grid-gtc-repeat-auto-fill-minmax-300px-1fr-g-space-4
+.employees-roster-grid
 {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
@@ -513,7 +513,7 @@
 }
 
 /* EmployeesRoster.tsx */
-.roster-block-mb--d-flex-g-12-mb-space-3
+.employees-roster-skeleton-row
 {
   display: flex;
   gap: 12px;
@@ -521,7 +521,7 @@
 }
 
 /* EmployeesRoster.tsx */
-.skeleton--w-48-h-48-fs2-0
+.employees-roster-skeleton-avatar
 {
   width: 48px;
   height: 48px;
@@ -529,14 +529,14 @@
 }
 
 /* EmployeesRoster.tsx */
-.roster-block-fx-2--fx-1-pt-2
+.employees-roster-skeleton-body
 {
   flex: 1;
   padding-top: var(--space-1);
 }
 
 /* EmployeesRoster.tsx */
-.skeleton--w-58pct-h-16-mb-8
+.employees-roster-skeleton-line-lg
 {
   width: 58%;
   height: 16px;
@@ -544,28 +544,28 @@
 }
 
 /* EmployeesRoster.tsx */
-.skeleton--w-42pct-h-12
+.employees-roster-skeleton-line-md
 {
   width: 42%;
   height: 12px;
 }
 
 /* EmployeesRoster.tsx */
-.skeleton--h-12-mb-8
+.employees-roster-skeleton-line-sm
 {
   height: 12px;
   margin-bottom: 8px;
 }
 
 /* EmployeesRoster.tsx */
-.skeleton--w-86pct-h-12
+.employees-roster-skeleton-line-lg-2
 {
   width: 86%;
   height: 12px;
 }
 
 /* EmployeesRoster.tsx */
-.roster-box-h-2--h-1-bg-border-subtle-m-var-space-3-0
+.employees-roster-skeleton-divider
 {
   height: 1px;
   background: var(--border-subtle);
@@ -573,14 +573,14 @@
 }
 
 /* EmployeesRoster.tsx */
-.skeleton--w-64pct-h-11
+.employees-roster-skeleton-line-md-2
 {
   width: 64%;
   height: 11px;
 }
 
 /* EmployeesRoster.tsx */
-.roster-block-ai--d-flex-ai-baseline-jc-between-mb-space-5
+.employees-roster-section-head
 {
   display: flex;
   align-items: baseline;
@@ -589,9 +589,9 @@
 }
 
 /* EmployeesRoster.tsx · EmployeeWorkspace.tsx · OfficeEmployeeDrawer.tsx */
-.roster-text-fs--fs-sm-c-muted,
-.ws-text-c--fs-sm-c-muted,
-.oed-text-fs-5--fs-sm-c-muted
+.employees-roster-section-hint,
+.employees-workspace-section-hint,
+.employees-office-cap-empty
 {
   font-size: var(--text-sm);
   color: var(--text-tertiary);
@@ -612,7 +612,7 @@
 }
 
 /* EmployeeWorkspace.tsx */
-.ws-block--d-flex-fd-col-h-full-mh-0
+.employees-workspace-page
 {
   display: flex;
   flex-direction: column;
@@ -634,7 +634,7 @@
 }
 
 /* EmployeeWorkspace.tsx */
-.ws-block-ai--d-flex-ai-baseline-g-space-2-mw-0
+.employees-workspace-header
 {
   display: flex;
   align-items: baseline;
@@ -658,8 +658,8 @@
 }
 
 /* EmployeeWorkspace.tsx · OfficeEmployeeDrawer.tsx */
-.ws-text--fs-sm-c-secondary,
-.oed-text-fs-3--fs-sm-c-secondary
+.employees-workspace-title,
+.employees-office-description
 {
   font-size: var(--text-sm);
   color: var(--text-secondary);
@@ -693,7 +693,7 @@
 }
 
 /* EmployeeWorkspace.tsx */
-.ws-block-fx--fx-1-mh-0-ov-hidden
+.employees-workspace-tabs
 {
   flex: 1;
   min-height: 0;
@@ -701,7 +701,7 @@
 }
 
 /* EmployeeWorkspace.tsx */
-.ws-block-ov--h-full-mh-0-ov-hidden-d-flex
+.employees-workspace-dialog-body
 {
   height: 100%;
   min-height: 0;
@@ -710,7 +710,7 @@
 }
 
 /* EmployeeWorkspace.tsx */
-.ws-block-fx-2--fx-1-mw-0-mh-0
+.employees-workspace-dialog
 {
   flex: 1;
   min-width: 0;
@@ -718,7 +718,7 @@
 }
 
 /* EmployeeWorkspace.tsx */
-.ws-col--d-flex-fd-col-g-16
+.employees-workspace-task-column
 {
   display: flex;
   flex-direction: column;
@@ -726,7 +726,7 @@
 }
 
 /* EmployeeWorkspace.tsx */
-.ws-row--d-flex-jc-between
+.employees-workspace-section-head
 {
   display: flex;
   justify-content: space-between;
@@ -745,7 +745,7 @@
      ⇒ 折成单列 ✓ (1440px 视口下容器 1116px ⇒ 仍是两列)。
    ⚠️ 类名同步改了 (原名里写着 minmax-320px-1fr ⇒ 改完就是说谎的类名);
       类名与组件同批改、同批回滚。 */
-.ws-row-d--d-grid-gtc-repeat-auto-fit-minmax-360px-1fr-g-16
+.employees-workspace-columns
 {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
@@ -753,7 +753,7 @@
 }
 
 /* EmployeeWorkspace.tsx */
-.ws-block-d--d-block-mw-0-ov-hidden-tov-ellipsis
+.employees-workspace-task-title
 {
   display: block;
   min-width: 0;
@@ -762,35 +762,35 @@
 }
 
 /* EmployeeWorkspace.tsx · OfficeEmployeeDrawer.tsx */
-.ws-text-fs--fs-xs,
-.oed-text-fs-4--fs-xs
+.employees-workspace-status,
+.employees-office-task-status
 {
   font-size: var(--text-xs);
 }
 
 /* EmployeeWorkspace.tsx */
-.ws-text-ff--ff-font-mono-fs-xs
+.employees-workspace-tool-name
 {
   font-family: var(--font-mono);
   font-size: var(--text-xs);
 }
 
 /* EmployeeWorkspace.tsx */
-.ws-text-fs-2--fs-xs-c-secondary
+.employees-workspace-action-label
 {
   font-size: var(--text-xs);
   color: var(--text-secondary);
 }
 
 /* EmployeeWorkspace.tsx · OfficeEmployeeDrawer.tsx */
-.ws-text-v-2--fs-sm,
-.oed-text-fs-2--fs-sm
+.employees-workspace-transition-status,
+.employees-office-work-state
 {
   font-size: var(--text-sm);
 }
 
 /* EmployeeWorkspace.tsx */
-.ws-col-g--d-flex-fd-col-g-8
+.employees-workspace-actions-column
 {
   display: flex;
   flex-direction: column;
@@ -798,7 +798,7 @@
 }
 
 /* EmployeeWorkspace.tsx */
-.ws-block-jc--d-flex-jc-center-p-space-8
+.employees-workspace-actions-loading
 {
   display: flex;
   justify-content: center;
@@ -806,7 +806,7 @@
 }
 
 /* EmployeeWorkspace.tsx */
-.ws-block-bd--bd-1px-solid-var-border-subtle-bg-bg-hover-br-radius-md
+.employees-workspace-action-card
 {
   border: 1px solid var(--border-subtle);
   background: var(--bg-hover);
@@ -831,7 +831,7 @@
 }
 
 /* EmployeeWorkspace.tsx */
-.ws-block-fs-2--fs-sm-mw-0-ov-hidden-tov-ellipsis-ws-nowrap
+.employees-workspace-action-title
 {
   font-size: var(--text-sm);
   min-width: 0;
@@ -841,7 +841,7 @@
 }
 
 /* EmployeeWorkspace.tsx */
-.ws-row-ai--d-flex-ai-center-g-space-2-fs2-0
+.employees-workspace-action-count
 {
   display: flex;
   align-items: center;
@@ -850,15 +850,15 @@
 }
 
 /* EmployeeWorkspace.tsx · OfficeEmployeeDrawer.tsx */
-.stat-number--fs-xs-c-muted,
-.oed-text-fs--fs-xs-c-muted
+.employees-workspace-action-steps,
+.employees-office-detail-title
 {
   font-size: var(--text-xs);
   color: var(--text-tertiary);
 }
 
 /* EmployeeWorkspace.tsx */
-.ws-box-p--p-0-12px-12px
+.employees-workspace-action-body
 {
   padding: 0 12px 12px;
 }
@@ -875,14 +875,14 @@
 }
 
 /* OfficeEmployeeDrawer.tsx */
-.oed-text--fw-600-fs-base
+.employees-office-detail-name
 {
   font-weight: 600;
   font-size: var(--text-base);
 }
 
 /* OfficeEmployeeDrawer.tsx */
-.oed-block-jc--d-flex-jc-center-p-48px-0
+.employees-office-loading
 {
   display: flex;
   justify-content: center;
@@ -890,14 +890,14 @@
 }
 
 /* OfficeEmployeeDrawer.tsx */
-.oed-text-c-2--c-muted-fs-xs
+.employees-office-error
 {
   color: var(--text-tertiary);
   font-size: var(--text-xs);
 }
 
 /* OfficeEmployeeDrawer.tsx */
-.oed-row--d-flex-ai-center-g-8-fw2-wrap
+.employees-office-state-row
 {
   display: flex;
   align-items: center;
@@ -906,7 +906,7 @@
 }
 
 /* OfficeEmployeeDrawer.tsx */
-.oed-row-g--d-flex-fw2-wrap-g-space-2
+.employees-office-cap-list
 {
   display: flex;
   flex-wrap: wrap;
@@ -914,7 +914,7 @@
 }
 
 /* OfficeEmployeeDrawer.tsx */
-.oed-box-mt--mt-space-3-fs-sm-c-secondary
+.employees-office-handoff
 {
   margin-top: var(--space-3);
   font-size: var(--text-sm);
@@ -922,20 +922,20 @@
 }
 
 /* OfficeEmployeeDrawer.tsx */
-.oed-row-g-2--d-flex-g-space-5
+.employees-office-stat-row
 {
   display: flex;
   gap: var(--space-5);
 }
 
 /* OfficeEmployeeDrawer.tsx */
-.oed-box-pt--pt-space-2
+.employees-office-footer
 {
   padding-top: var(--space-2);
 }
 
 /* OfficeEmployeeDrawer.tsx */
-.oed-col--d-flex-fd-col-g-space-2
+.employees-office-section
 {
   display: flex;
   flex-direction: column;
@@ -943,7 +943,7 @@
 }
 
 /* OfficeEmployeeDrawer.tsx */
-.oed-text-fs-6--fs-xs-c-muted-ls-0d02em
+.employees-office-section-title
 {
   font-size: var(--text-xs);
   color: var(--text-tertiary);
@@ -951,7 +951,7 @@
 }
 
 /* OfficeEmployeeDrawer.tsx */
-.oed-col-g--d-flex-fd-col-g-2
+.employees-office-stat
 {
   display: flex;
   flex-direction: column;
@@ -959,13 +959,13 @@
 }
 
 /* OfficeEmployeeDrawer.tsx */
-.stat-number--fs-lg
+.employees-office-stat-value
 {
   font-size: var(--text-lg);
 }
 
 /* EmployeesPage.tsx */
-.emppage-block--pos-rel-h-full-ov-auto
+.employees-page
 {
   position: relative;
   height: 100%;
@@ -981,7 +981,7 @@
 }
 
 /* EmployeesPage.tsx */
-.emppage-block-pos--pos-abs-inset-0-w-full-h-full-pe-none-op-0d5
+.employees-page-graph-backdrop
 {
   position: absolute;
   inset: 0;
@@ -992,14 +992,14 @@
 }
 
 /* VirtualOffice.tsx */
-.office-text-c--c-muted-fs-sm
+.employees-office-state-error
 {
   color: var(--text-tertiary);
   font-size: var(--text-sm);
 }
 
 /* VirtualOffice.tsx */
-.skeleton--w-full-h-full
+.employees-office-desk-skeleton
 {
   width: 100%;
   height: 100%;

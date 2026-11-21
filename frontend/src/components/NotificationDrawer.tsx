@@ -82,16 +82,16 @@ export default function NotificationDrawer() {
   const pendingTotal = useWorkforceStore(pendingApprovalCount)
 
   return (
-    <div className="notif-col notif-col--d-flex-fd-col-g-space-4" data-testid="notification-drawer">
+    <div className="chat-notification-drawer" data-testid="notification-drawer">
       {/* ---------- 生成中 ---------- */}
       <section>
         <SectionTitle icon={<MessageOutlined />} title="回答生成中" count={isStreaming ? 1 : 0} />
         {isStreaming ? (
-          <div className="notif-text notif-text--fs-sm-c-secondary">
+          <div className="chat-notification-streaming-note">
             当前这一轮还在流式输出中 —— 生成完会留在会话里，不用守着。
           </div>
         ) : (
-          <div className="notif-text-c notif-text-c--fs-sm-c-muted">没有正在生成的回答。</div>
+          <div className="chat-notification-empty">没有正在生成的回答。</div>
         )}
       </section>
 
@@ -129,9 +129,9 @@ export default function NotificationDrawer() {
             />
           </div>
         ) : pending.length === 0 ? (
-          <div className="notif-text-c notif-text-c--fs-sm-c-muted">暂无待审批动作。</div>
+          <div className="chat-notification-empty">暂无待审批动作。</div>
         ) : (
-          <ul className="notif-block notif-block--lst-none-m-0-p-0-d-flex-fd-col-g-6">
+          <ul className="chat-notification-approval-list">
             {pending.map((a) => (
               <li key={a.id}>
                 <button
@@ -188,12 +188,12 @@ export default function NotificationDrawer() {
             />
           </div>
         ) : busy.length === 0 ? (
-          <div className="notif-text-c notif-text-c--fs-sm-c-muted">
+          <div className="chat-notification-empty">
             {/* ⭐ 8-U: 口径改成"正在推进"(等审批的人在上面的待批区) */}
             名册轮询里没有员工在推进任务 —— 等审批的见上面的待批区。
           </div>
         ) : (
-          <ul className="notif-block-g notif-block-g--lst-none-m-0-p-0-d-flex-fd-col-g-4">
+          <ul className="chat-notification-busy-list">
             {busy.map((e) => (
               <li key={e.employee_id} className="notification-item notification-item-static">
                 <span className="notification-item-title">{e.display_name}</span>
@@ -234,7 +234,7 @@ function SectionTitle({
 }) {
   return (
     <div
-      className="notif-block-ai notif-block-ai--d-flex-ai-center-g-6-fs-xs-c-secondary-fw-600-mb-6"
+      className="chat-notification-section-head"
     >
       {icon}
       {title}

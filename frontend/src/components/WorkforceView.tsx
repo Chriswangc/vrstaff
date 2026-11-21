@@ -277,7 +277,7 @@ export default function WorkforceView({
         //   ⇒ 旧写法会漏出裸 task_id。
         //   三级回落: 后端 JOIN → 本地 store → 裸 id(最后一级至少是真的)。
         return (
-          <a onClick={() => store.selectTask(v)} className="wf-block wf-block--cur-pointer">
+          <a onClick={() => store.selectTask(v)} className="workforce-task-link">
             {a?.task_title ?? t?.title ?? v}
           </a>
         )
@@ -497,7 +497,7 @@ export default function WorkforceView({
                             // ⭐ 原始 id → 人名(后端解析)。解析不出来回落原始值。
                             render: (v: string | null, row?: TaskActionItem) => {
                               const name = row?.approved_by_name
-                              if (!name) return v ?? <span className="wf-block-op wf-block-op--op-0d5">—</span>
+                              if (!name) return v ?? <span className="workforce-approver-fallback">—</span>
                               if (name === v) return name
                               return (
                                 <Tooltip title={v ?? ''}>
@@ -511,9 +511,9 @@ export default function WorkforceView({
                             dataIndex: 'error',
                             render: (v: string | null) =>
                               v ? (
-                                <span className="wf-text wf-text--c-danger">{v}</span>
+                                <span className="workforce-approver-mismatch">{v}</span>
                               ) : (
-                                <span className="wf-block-op-2 wf-block-op-2--op-0d4">—</span>
+                                <span className="workforce-approver-empty">—</span>
                               ),
                           },
                         ]}
@@ -544,17 +544,17 @@ export default function WorkforceView({
                           color: statusTone(ev.to_status),
                           children: (
                             <div key={ev.id}>
-                              <span className="wf-text-fw wf-text-fw--fw-600">
+                              <span className="workforce-transition-label">
                                 {STATUS_LABELS[ev.from_status as TaskStatus] ?? ev.from_status} →{' '}
                                 {STATUS_LABELS[ev.to_status as TaskStatus] ?? ev.to_status}
                               </span>
                               {/* ⭐ 8-O: 操作者显示**人名**(2026-10-30 补 8-N 的第三个渲染点)。
                                   actor 的形态有 user:<id> / employee:<id> / system / queue 四种,
                                   直接摆出来等于把内部标识摊给读者。解析不出来时回落到原始值。 */}
-                              <span className="wf-box wf-box--ml-8-op-0d65">
+                              <span className="workforce-event-actor">
                                 {ev.actor_name ?? ev.actor}
                               </span>
-                              <div className="wf-block-op-3 wf-block-op-3--op-0d8">{ev.reason || '—'}</div>
+                              <div className="workforce-event-reason">{ev.reason || '—'}</div>
                               <div className="workforce-muted-note">
                                 {new Date(ev.created_at).toLocaleString()}
                               </div>

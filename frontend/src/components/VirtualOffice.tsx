@@ -287,14 +287,14 @@ export default function VirtualOffice() {
       <div className="office-page">
         <PageEmpty
           description={
-            <span className="office-text office-text--c-secondary">
+            <span className="employees-office-empty">
               取不到办公室的实时状态
               <br />
-              <span className="office-text-c office-text-c--c-muted-fs-sm">
+              <span className="employees-office-state-error">
                 {error}
               </span>
               <br />
-              <span className="office-text-c office-text-c--c-muted-fs-sm">
+              <span className="employees-office-state-error">
                 这不是"大家都没在干活" —— 是没取到数据。
               </span>
             </span>
@@ -320,7 +320,7 @@ export default function VirtualOffice() {
                     {[0, 1, 2].map((col) => (
                       <div key={col} className="office-desk-cell office-desk-skeleton">
                         <div className="office-desk-stage">
-                          <div className="skeleton skeleton--w-full-h-full" />
+                          <div className="skeleton employees-office-desk-skeleton" />
                         </div>
                       </div>
                     ))}
@@ -339,10 +339,10 @@ export default function VirtualOffice() {
       <div className="office-page">
         <PageEmpty
           description={
-            <span className="office-text office-text--c-secondary">
+            <span className="employees-office-empty">
               名册里还没有员工。
               <br />
-              员工由后端 <code className="office-text-c-2 office-text-c-2--c-brand-text">app/domain/employees_profiles/</code>{' '}
+              员工由后端 <code className="employees-office-profile-hint">app/domain/employees_profiles/</code>{' '}
               的 profile 声明注册。
             </span>
           }

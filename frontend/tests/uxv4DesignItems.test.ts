@@ -87,8 +87,8 @@ describe('设计 P1-11 · 编排/观测的说明文案从工具条移进卡片',
 
   it('⭐⭐ 编排页: 工具条里只剩页签控件(不再有说明文案行)', () => {
     const code = stripComments(ORCH_PAGE)
-    // 工具条 = 第一个 orch-block-ai 容器; 说明文案必须在它**之后**出现
-    const toolbarIdx = code.indexOf('className="orch-block-ai ')
+    // 工具条 = 第一个 workforce-orch-toolbar 容器; 说明文案必须在它**之后**出现
+    const toolbarIdx = code.indexOf('className="workforce-orch-toolbar"')
     const descIdx = code.indexOf('data-testid="orch-description"')
     expect(toolbarIdx, '找不到编排页工具条').toBeGreaterThanOrEqual(0)
     expect(descIdx, '找不到编排页说明文案').toBeGreaterThanOrEqual(0)
@@ -104,7 +104,7 @@ describe('设计 P1-11 · 编排/观测的说明文案从工具条移进卡片',
       /data-testid="obs-demo-badge-slot"/,
     )
     // 工具条那一行里不许再出现 DemoBadge
-    const toolbar = /<div className="obs-block-ai[^"]*">([\s\S]*?)<\/div>/.exec(code)
+    const toolbar = /<div className="workforce-obs-toolbar">([\s\S]*?)<\/div>/.exec(code)
     expect(toolbar, '找不到观测页工具条').toBeTruthy()
     expect(
       toolbar![1],
@@ -151,7 +151,7 @@ describe('设计 P1-13 · 会话列表定高滚动 + 「文档」「会话」两
 describe('设计 P1-7 · 员工工作台能力 chip 移到姓名下方第二行', () => {
   it('⭐⭐⭐ 能力 chip 在姓名块**内部**(不在头部块的另一端)', () => {
     const code = stripComments(WORKSPACE)
-    const nameIdx = code.indexOf('ws-block-mw ws-block-mw--mw-0-fx-1')
+    const nameIdx = code.indexOf('className="employees-workspace-header-body"')
     const capsIdx = code.indexOf('data-testid="ws-capability-row"')
     expect(nameIdx, '找不到员工姓名块').toBeGreaterThanOrEqual(0)
     expect(capsIdx, '找不到能力 chip 行').toBeGreaterThanOrEqual(0)
@@ -180,7 +180,7 @@ describe('设计 P1-7 · 员工工作台能力 chip 移到姓名下方第二行'
 })
 
 describe('设计 P1-14 · 会话标题字号 12px + 回落文案带序号', () => {  it('⭐⭐ 会话标题走 --text-sm (12px), 与左栏条目同档', () => {
-    const body = ruleBody(CHAT_CSS, '.side-row--fs-sm-c-primary-ov-hidden-tov-ellipsis-ws-nowrap')
+    const body = ruleBody(CHAT_CSS, '.chat-sidebar-conversation-title')
     expect(body, 'chat.css 里没有会话标题的 12px 规则').not.toBe('')
     expect(body, '会话标题字号必须走 --text-sm').toMatch(/font-size:\s*var\(--text-sm\);/)
   })
@@ -198,7 +198,7 @@ describe('设计 P1-14 · 会话标题字号 12px + 回落文案带序号', () =
       /side-row--fs-base-c-primary-ov-hidden-tov-ellipsis-ws-nowrap/,
     )
     expect(code, 'Sidebar 里没用新的 12px 类名').toMatch(
-      /side-row--fs-sm-c-primary-ov-hidden-tov-ellipsis-ws-nowrap/,
+      /chat-sidebar-conversation-title/,
     )
   })
 

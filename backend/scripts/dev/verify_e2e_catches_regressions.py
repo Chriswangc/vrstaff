@@ -4613,10 +4613,10 @@ def main() -> int:
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeActivityBar.tsx",
             # ⭐ 2026-10-29 批次 8-E: T18 把**内联样式搬进 CSS 原子类** ⇒
             #   `style={{ color: 'var(--warning)', flexShrink: 0 }}` 变成
-            #   `className="eab-text-c eab-text-c--c-warning-fs2-0"`。
+            #   `className="chat-activity-pending-label"`。
             #   守卫断言的是**渲染后的文字**（screen.getByText('等审批')）⇒ 变异照样打红。
-            r'^([ \t]+)<span className="eab-text-c eab-text-c--c-warning-fs2-0">等审批</span>$',
-            r'\1<span className="eab-text-c eab-text-c--c-warning-fs2-0">待审批</span>',
+            r'^([ \t]+)<span className="chat-activity-pending-label">等审批</span>$',
+            r'\1<span className="chat-activity-pending-label">待审批</span>',
             ["tests/employeeActivityBar.test.tsx"],
         ),
         (
@@ -4935,8 +4935,8 @@ def main() -> int:
             #   ⇒ 守卫"红了"但红的原因不对(环境红 ≠ 判据红)。
             #   ⇒ 替换串里不许出现 JSX 注释; 变异说明写在这里, 不写进源码。
             #   (锚点用 [ \t]+ 而不是 \s+: 后者能跨行, 捕获到的"缩进"会带上换行)
-            r'^([ \t]+)from=\{<span className="tp-text-c tp-text-c--c-secondary">意图识别</span>\}\r?$',
-            r'\1from={<span className="tp-text-c tp-text-c--c-secondary">派单</span>}',
+            r'^([ \t]+)from=\{<span className="chat-thinking-step-caption">意图识别</span>\}\r?$',
+            r'\1from={<span className="chat-thinking-step-caption">派单</span>}',
             ["tests/thinkingHandoff.test.tsx"],
         ),
         (
@@ -10877,8 +10877,8 @@ def main() -> int:
         (
             r"[8-W] 预览区把文件名换成类型(看完认不出是哪份)",
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "DocumentManager.tsx",
-            r"^([ \t]+)<span className=\"doc-text-fw doc-text-fw--fw-500\">\{previewDoc\.name\}</span>\r?$",
-            "\\1<span className=\"doc-text-fw doc-text-fw--fw-500\">{previewDoc.type}</span>",
+            r"^([ \t]+)<span className=\"knowledge-doc-list-name\">\{previewDoc\.name\}</span>\r?$",
+            "\\1<span className=\"knowledge-doc-list-name\">{previewDoc.type}</span>",
             ["tests/drawerContent.test.tsx"],
         ),
         (

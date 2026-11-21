@@ -179,7 +179,7 @@ describe('任务页签双列改容器自适应 (设计 P1-8)', () => {
   it('⭐⭐⭐ 双列网格改 auto-fit (容器不够宽时折成单列, 不压扁右列)', () => {
     const body = ruleBody(
       EMPLOYEES_CSS,
-      '.ws-row-d--d-grid-gtc-repeat-auto-fit-minmax-360px-1fr-g-16',
+      '.employees-workspace-columns',
     )
     expect(body, 'employees.css 里没有 auto-fit 版的任务网格规则').not.toBe('')
     expect(body).toMatch(

@@ -40,14 +40,14 @@
 }
 
 /* CodePane.tsx */
-.code-text--ff-font-mono-fw-500
+.admin-code-title
 {
   font-family: var(--font-mono);
   font-weight: 500;
 }
 
 /* CodePane.tsx */
-.code-block-ml--ml-auto-d-inline-flex-g-8-ai-center
+.admin-code-extra
 {
   margin-left: auto;
   display: inline-flex;
@@ -71,14 +71,14 @@
 }
 
 /* CodePane.tsx */
-.code-row--d-flex-g-10
+.admin-code-line
 {
   display: flex;
   gap: var(--space-3);
 }
 
 /* CodePane.tsx */
-.code-box--op-0d4-us-none-mw-28-ta-right
+.admin-code-line-number
 {
   opacity: 0.4;
   user-select: none;
@@ -87,7 +87,7 @@
 }
 
 /* CodePane.tsx */
-.code-box-ws--ws-pre-wrap-mw-0
+.admin-code-line-text
 {
   white-space: pre-wrap;
   min-width: 0;
@@ -123,7 +123,7 @@
 }
 
 /* ErrorBoundary.tsx */
-.err-box-fs--fs-text-md-fw-600-c-danger-mb-space-2
+.admin-error-title
 {
   font-size: var(--text-md);
   font-weight: 600;
@@ -132,7 +132,7 @@
 }
 
 /* ErrorBoundary.tsx */
-.err-box-fs-2--fs-sm-c-secondary-mb-space-3
+.admin-error-detail
 {
   font-size: var(--text-sm);
   color: var(--text-secondary);
@@ -166,9 +166,9 @@
 }
 
 /* ExtensionManager.tsx · RoleManager.tsx · UserManager.tsx */
-.ext-block-mb--mb-16-d-flex-jc-between-ai-center,
-.role-block--mb-16-d-flex-jc-between-ai-center,
-.usrm-block--mb-16-d-flex-jc-between-ai-center
+.admin-extension-section-head,
+.admin-role-section-head,
+.admin-user-section-head
 {
   margin-bottom: 16px;
   display: flex;
@@ -177,14 +177,14 @@
 }
 
 /* ExtensionManager.tsx */
-.ext-box--m-0-c-primary
+.admin-extension-title
 {
   margin: 0;
   color: var(--text-primary);
 }
 
 /* ExtensionManager.tsx */
-.ext-box-c--c-muted-fs-sm-mt-4
+.admin-extension-subtitle
 {
   color: var(--text-tertiary);
   font-size: var(--text-sm);
@@ -192,34 +192,34 @@
 }
 
 /* ExtensionManager.tsx */
-.ext-box-mb--mb-12-c-success
+.admin-extension-check-ok
 {
   margin-bottom: 12px;
   color: var(--success);
 }
 
 /* ExtensionManager.tsx */
-.ext-box-mb-2--mb-12
+.admin-extension-tools-block
 {
   margin-bottom: 12px;
 }
 
 /* ExtensionManager.tsx */
-.ext-box-fw--fw-600-mb-6
+.admin-extension-tools-title
 {
   font-weight: 600;
   margin-bottom: var(--space-2);
 }
 
 /* ExtensionManager.tsx */
-.ext-box-mb-3--mb-12-c-secondary
+.admin-extension-result-count
 {
   margin-bottom: 12px;
   color: var(--text-secondary);
 }
 
 /* ExtensionManager.tsx */
-.ext-box-mb-4--mb-12-p-12-bg-bg-hover-br-radius-md
+.admin-extension-result-card
 {
   margin-bottom: 12px;
   padding: 12px;
@@ -228,14 +228,14 @@
 }
 
 /* ExtensionManager.tsx */
-.ext-box-fw-2--fw-600-mb-4
+.admin-extension-result-title
 {
   font-weight: 600;
   margin-bottom: 4px;
 }
 
 /* ExtensionManager.tsx */
-.ext-text--fs-base-c-secondary-ws-pre-wrap
+.admin-extension-result-body
 {
   font-size: var(--text-base);
   color: var(--text-secondary);
@@ -243,7 +243,7 @@
 }
 
 /* ExtensionManager.tsx */
-.ext-box-p--p-16-bg-danger-soft-c-danger-br-radius-md
+.admin-extension-error
 {
   padding: 16px;
   background: var(--danger-soft);
@@ -252,7 +252,7 @@
 }
 
 /* LoginPage.tsx */
-.login-block--mh-100dvh-d-flex-ai-center-jc-center-bg-bg-app
+.admin-login-page
 {
   min-height: 100dvh;
   display: flex;
@@ -274,7 +274,7 @@
 }
 
 /* LoginPage.tsx */
-.login-block-mb--d-flex-jc-center-mb-20
+.admin-login-brand-row
 {
   display: flex;
   justify-content: center;
@@ -282,13 +282,13 @@
 }
 
 /* RoleManager.tsx */
-.role-box--mb-16
+.admin-role-permission-group
 {
   margin-bottom: 16px;
 }
 
 /* RoleManager.tsx */
-.role-box-mb--mb-8-fw-600-fs-base-c-secondary
+.admin-role-permission-group-title
 {
   margin-bottom: 8px;
   font-weight: 600;
@@ -297,13 +297,13 @@
 }
 
 /* RoleManager.tsx */
-.role-text--fs-base
+.admin-role-permission-code
 {
   font-size: var(--text-base);
 }
 
 /* RoleManager.tsx */
-.role-box-c--c-muted-fs-xs-ml-8
+.admin-role-permission-desc
 {
   color: var(--text-tertiary);
   font-size: var(--text-xs);
@@ -322,9 +322,9 @@
 }
 
 /* RoleManager.tsx · UserManager.tsx · TeamManager.tsx */
-.role-box-m--m-0,
-.usrm-box-m--m-0,
-.team-box-m--m-0
+.admin-role-title,
+.admin-user-title,
+.admin-team-title
 {
   margin: 0;
 }
@@ -334,7 +334,7 @@
    (codemod 的 CSS_GROUP 把 TeamManager 归到了 'workforce' 组),
    而团队管理其实是**管理台**的页签 ⇒ 同一个组件的样式分在两个文件里,
    找规则的人会扑空 ⇒ 全部搬回 admin.css (本文件唯一的团队管理出处)。 */
-.team-block--mb-16-d-flex-jc-between-ai-center
+.admin-team-section-head
 {
   margin-bottom: 16px;
   display: flex;
@@ -343,7 +343,7 @@
 }
 
 /* TeamManager.tsx */
-.team-col--d-flex-fd-col-g-16
+.admin-team-form
 {
   display: flex;
   flex-direction: column;
@@ -351,7 +351,7 @@
 }
 
 /* TeamManager.tsx */
-.team-box-mb--mb-6-c-secondary-fs-base
+.admin-team-form-label
 {
   margin-bottom: var(--space-2);
   color: var(--text-secondary);
@@ -359,8 +359,8 @@
 }
 
 /* RoleManager.tsx · UserManager.tsx */
-.role-col--d-flex-fd-col-g-16,
-.usrm-col--d-flex-fd-col-g-16
+.admin-role-form,
+.admin-user-form
 {
   display: flex;
   flex-direction: column;
@@ -368,8 +368,8 @@
 }
 
 /* RoleManager.tsx · UserManager.tsx */
-.role-box-mb-2--mb-6-c-secondary-fs-base,
-.usrm-box-mb--mb-6-c-secondary-fs-base
+.admin-role-form-label,
+.admin-user-form-label
 {
   margin-bottom: var(--space-2);
   color: var(--text-secondary);
@@ -377,14 +377,14 @@
 }
 
 /* RoleManager.tsx */
-.role-text-c--c-muted-fs-xs
+.admin-role-system-hint
 {
   color: var(--text-tertiary);
   font-size: var(--text-xs);
 }
 
 /* UserManager.tsx */
-.usrm-text--ff-monospace
+.admin-user-initial-password
 {
   font-family: monospace;
 }
@@ -397,13 +397,13 @@
 }
 
 /* UserMenu.tsx */
-.umenu-box--p-4px-0
+.admin-user-menu-who
 {
   padding: 4px 0;
 }
 
 /* UserMenu.tsx */
-.umenu-text--c-primary-fw-600-fs-text-md
+.admin-user-menu-username
 {
   color: var(--text-primary);
   font-weight: 600;
@@ -413,14 +413,14 @@
 /* UserMenu.tsx —— "未声明角色"那一行。
    ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-c): 这个类此前**有类名无规则**
    ⇒ 补上: 次要信息档(12px + 次要色)。 */
-.umenu-text--fs-xs-c-muted
+.admin-user-menu-role-hint
 {
   font-size: var(--text-xs);
   color: var(--text-tertiary);
 }
 
 /* UserMenu.tsx */
-.umenu-block--mt-4-d-flex-g-4
+.admin-user-menu-roles
 {
   margin-top: 4px;
   display: flex;
@@ -428,7 +428,7 @@
 }
 
 /* UserMenu.tsx */
-.umenu-block-maw--maw-120-ov-hidden-tov-ellipsis-ws-nowrap
+.admin-user-menu-name
 {
   max-width: 120px;
   overflow: hidden;
@@ -453,7 +453,7 @@
   }
 
   /* ⭐ 用户菜单里的名字在 375px 下没有位置 ⇒ 只留头像 */
-  .umenu-block-maw--maw-120-ov-hidden-tov-ellipsis-ws-nowrap {
+  .admin-user-menu-name {
     max-width: 72px;
   }
 }

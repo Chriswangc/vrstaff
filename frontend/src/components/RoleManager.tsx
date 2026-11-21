@@ -147,14 +147,14 @@ export default function RoleManager() {
         </div>
       ) : (
         Object.entries(permissionGroups).map(([cat, perms]) => (
-        <div key={cat} className="role-box role-box--mb-16">
-          <div className="role-box-mb role-box-mb--mb-8-fw-600-fs-base-c-secondary">{cat}</div>
+        <div key={cat} className="admin-role-permission-group">
+          <div className="admin-role-permission-group-title">{cat}</div>
           <CheckboxGroup value={selected} onChange={onChange} disabled={disabled || permissionsError !== null}>
             <Space direction="vertical" size={4}>
               {perms.map(p => (
                 <Checkbox key={p.id} value={p.id}>
-                  <span className="role-text role-text--fs-base">{p.code}</span>
-                  <span className="role-box-c role-box-c--c-muted-fs-xs-ml-8">{p.description}</span>
+                  <span className="admin-role-permission-code">{p.code}</span>
+                  <span className="admin-role-permission-desc">{p.description}</span>
                 </Checkbox>
               ))}
             </Space>
@@ -167,8 +167,8 @@ export default function RoleManager() {
 
   return (
     <div className="role-box-p">
-      <div className="role-block role-block--mb-16-d-flex-jc-between-ai-center">
-        <h3 className="role-box-m role-box-m--m-0">角色权限管理</h3>
+      <div className="admin-role-section-head">
+        <h3 className="admin-role-title">角色权限管理</h3>
         <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>创建角色</Button>
       </div>
       <Table
@@ -194,9 +194,9 @@ export default function RoleManager() {
 
       {/* 创建角色 Modal */}
       <Modal title="创建角色" open={createOpen} onCancel={() => setCreateOpen(false)} onOk={handleCreate} confirmLoading={creating} okText="创建" width={600}>
-        <div className="role-col role-col--d-flex-fd-col-g-16">
-          <div><div className="role-box-mb-2 role-box-mb-2--mb-6-c-secondary-fs-base">角色名</div><Input value={createForm.name} onChange={e => setCreateForm({ ...createForm, name: e.target.value })} autoFocus /></div>
-          <div><div className="role-box-mb-2 role-box-mb-2--mb-6-c-secondary-fs-base">描述</div><Input value={createForm.description} onChange={e => setCreateForm({ ...createForm, description: e.target.value })} /></div>
+        <div className="admin-role-form">
+          <div><div className="admin-role-form-label">角色名</div><Input value={createForm.name} onChange={e => setCreateForm({ ...createForm, name: e.target.value })} autoFocus /></div>
+          <div><div className="admin-role-form-label">描述</div><Input value={createForm.description} onChange={e => setCreateForm({ ...createForm, description: e.target.value })} /></div>
           <Divider className="fe-divider-tight" />
           {renderPermissionMatrix(createForm.permissionIds, ids => setCreateForm({ ...createForm, permissionIds: ids }))}
         </div>
@@ -204,13 +204,13 @@ export default function RoleManager() {
 
       {/* 编辑角色 Modal */}
       <Modal title={editRole ? `编辑角色 — ${editRole.name}` : ''} open={!!editRole} onCancel={() => setEditRole(null)} onOk={handleSaveEdit} confirmLoading={saving} okText="保存" width={600}>
-        <div className="role-col role-col--d-flex-fd-col-g-16">
+        <div className="admin-role-form">
           <div>
-            <div className="role-box-mb-2 role-box-mb-2--mb-6-c-secondary-fs-base">角色名</div>
+            <div className="admin-role-form-label">角色名</div>
             <Input value={editForm.name} onChange={e => setEditForm({ ...editForm, name: e.target.value })} disabled={editRole?.is_system} />
-            {editRole?.is_system && <span className="role-text-c role-text-c--c-muted-fs-xs">系统角色不可改名</span>}
+            {editRole?.is_system && <span className="admin-role-system-hint">系统角色不可改名</span>}
           </div>
-          <div><div className="role-box-mb-2 role-box-mb-2--mb-6-c-secondary-fs-base">描述</div><Input value={editForm.description} onChange={e => setEditForm({ ...editForm, description: e.target.value })} disabled={editRole?.is_system} /></div>
+          <div><div className="admin-role-form-label">描述</div><Input value={editForm.description} onChange={e => setEditForm({ ...editForm, description: e.target.value })} disabled={editRole?.is_system} /></div>
           <Divider className="fe-divider-tight" />
           {renderPermissionMatrix(
             editForm.permissionIds,
@@ -219,7 +219,7 @@ export default function RoleManager() {
             editRole?.is_system === true,
           )}
           {editRole?.is_system && (
-            <div className="role-text-c role-text-c--c-muted-fs-xs" data-testid="role-perm-readonly-note">
+            <div className="admin-role-system-hint" data-testid="role-perm-readonly-note">
               系统角色的权限由代码定义 (不可修改)
             </div>
           )}

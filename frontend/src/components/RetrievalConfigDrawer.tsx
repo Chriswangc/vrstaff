@@ -54,7 +54,7 @@ export default function RetrievalConfigDrawer() {
   const [rerank, setRerank] = useState(true)
 
   return (
-    <div className="rcfg-col rcfg-col--d-flex-fd-col-g-space-5" data-testid="retrieval-config">
+    <div className="knowledge-retrieval-panel" data-testid="retrieval-config">
       {/* ---------- 模型服务商 ---------- */}
       <section>
         <SectionLabel label="模型服务商" badge />
@@ -72,15 +72,15 @@ export default function RetrievalConfigDrawer() {
       <section>
         <SectionLabel label="五路检索权重 (RRF 融合)" badge />
         {WEIGHT_ROUTES.map((r) => (
-          <div key={r.key} className="rcfg-box rcfg-box--mb-4">
+          <div key={r.key} className="knowledge-retrieval-weight-group">
             <div
-              className="rcfg-row rcfg-row--d-flex-jc-between-fs-xs-c-secondary"
+              className="knowledge-retrieval-weight-row"
             >
-              <span className="rcfg-row-d rcfg-row-d--d-inline-flex-ai-center-g-6">
+              <span className="knowledge-retrieval-weight-label">
                 <span className="knowledge-retrieval-swatch fe-bg" style={cssVars({ '--fe-bg': r.tone })} />
                 {r.label}
               </span>
-              <span className="stat-number stat-number--fs-xs" >
+              <span className="stat-number knowledge-retrieval-weight-value" >
                 {weights[r.key]}%
               </span>
             </div>
@@ -96,9 +96,9 @@ export default function RetrievalConfigDrawer() {
       </section>
 
       {/* ---------- 权限 ---------- */}
-      <section className="rcfg-box-bdt rcfg-box-bdt--bdt-1px-solid-var-border-subtle-pt-10">
+      <section className="knowledge-retrieval-permission-section">
         <SectionLabel label="权限" badge />
-        <div className="rcfg-block rcfg-block--d-flex-ai-center-g-4-fw2-wrap-mb-8">
+        <div className="knowledge-retrieval-permission-roles">
           {/* ⭐ 8-O: 显示**显示名**, 不是 role_<hex12>。
               自定义角色在 user.roles 里是 id, 直接渲染就是把内部标识摊给读者
               (与 8-N 修掉的"审批发起人显示裸 id"同族)。 */}
@@ -108,7 +108,7 @@ export default function RetrievalConfigDrawer() {
             </SemanticTag>
           ))}
           {(!user?.roles || user.roles.length === 0) && (
-            <span className="rcfg-text rcfg-text--fs-xs-c-muted">未声明角色</span>
+            <span className="knowledge-retrieval-role-hint">未声明角色</span>
           )}
         </div>
         <SwitchRow label="检索层权限过滤" checked={permFilter} onChange={setPermFilter} testId="overview-perm-switch" />
@@ -146,7 +146,7 @@ function SwitchRow({
 }) {
   return (
     <span
-      className="rcfg-block-d-2 rcfg-block-d-2--d-inline-flex-ai-center-g-6-fs-sm-c-secondary-mr-12"
+      className="knowledge-retrieval-permission-role-item"
     >
       <Switch size="small" checked={checked} onChange={onChange} data-testid={testId} />
       {label}
