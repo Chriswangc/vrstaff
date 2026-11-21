@@ -301,10 +301,10 @@ export default function ExtensionManager() {
 
   return (
     <div className="ext-block">
-      <div className="ext-block-mb ext-block-mb--mb-16-d-flex-jc-between-ai-center">
+      <div className="admin-extension-section-head">
         <div>
-          <h3 className="ext-box ext-box--m-0-c-primary">扩展源</h3>
-          <div className="ext-box-c ext-box-c--c-muted-fs-sm-mt-4">
+          <h3 className="admin-extension-title">扩展源</h3>
+          <div className="admin-extension-subtitle">
             MCP 服务器 / 自定义 API · 已启用扩展源参与 RAG 检索
             <br />
             「状态」列显示的是**检测结果** —— 点行内「检测」按钮可更新(只读探测, 不发副作用)
@@ -425,12 +425,12 @@ export default function ExtensionManager() {
                 {/* ⚠️ 结论先行: 说清"到底测出了什么" —— 连通性、可用工具、
                     检索条数。这三件事对不同类型的源不一样, 混成一句
                     "返回 N 条结果"就是把工具型 server 说成检索型 server。 */}
-                <div className="ext-box-mb ext-box-mb--mb-12-c-success">
+                <div className="admin-extension-check-ok">
                   ✓ {testResult.data.detail || '检测通过'}
                 </div>
                 {!!testResult.data.tools?.length && (
-                  <div className="ext-box-mb-2 ext-box-mb-2--mb-12">
-                    <div className="ext-box-fw ext-box-fw--fw-600-mb-6">可用工具</div>
+                  <div className="admin-extension-tools-block">
+                    <div className="admin-extension-tools-title">可用工具</div>
                     <Space size={4} wrap>
                       {testResult.data.tools.map((t) => (
                         <SemanticTag key={t} tone="var(--accent-violet)">
@@ -441,14 +441,14 @@ export default function ExtensionManager() {
                   </div>
                 )}
                 {testResult.data.result_count != null && (
-                  <div className="ext-box-mb-3 ext-box-mb-3--mb-12-c-secondary">
+                  <div className="admin-extension-result-count">
                     检索返回 {testResult.data.result_count} 条结果
                   </div>
                 )}
                 {(testResult.data.results || []).map((r: any, i: number) => (
-                  <div key={i} className="ext-box-mb-4 ext-box-mb-4--mb-12-p-12-bg-bg-hover-br-radius-md">
-                    {r.title && <div className="ext-box-fw-2 ext-box-fw-2--fw-600-mb-4">{r.title}</div>}
-                    <div className="ext-text ext-text--fs-base-c-secondary-ws-pre-wrap">
+                  <div key={i} className="admin-extension-result-card">
+                    {r.title && <div className="admin-extension-result-title">{r.title}</div>}
+                    <div className="admin-extension-result-body">
                       {String(r.content || '').slice(0, 500)}
                     </div>
                   </div>
@@ -459,7 +459,7 @@ export default function ExtensionManager() {
                   )}
               </div>
             ) : (
-              <div className="ext-box-p ext-box-p--p-16-bg-danger-soft-c-danger-br-radius-md">
+              <div className="admin-extension-error">
                 ✗ {testResult.data.error || testResult.data.detail || '未知错误'}
               </div>
             )}

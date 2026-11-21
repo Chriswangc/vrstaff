@@ -45,8 +45,8 @@ export default function CodePane({
         <div
           className="admin-code-head"
         >
-          <span className="code-text code-text--ff-font-mono-fw-500">{title}</span>
-          {extra && <span className="code-block-ml code-block-ml--ml-auto-d-inline-flex-g-8-ai-center">{extra}</span>}
+          <span className="admin-code-title">{title}</span>
+          {extra && <span className="admin-code-extra">{extra}</span>}
         </div>
       )}
       <div
@@ -54,11 +54,11 @@ export default function CodePane({
       >
         {lines
           ? lines.map((l, i) => (
-              <div key={i} className="code-row code-row--d-flex-g-10">
-                <span className="code-box code-box--op-0d4-us-none-mw-28-ta-right">
+              <div key={i} className="admin-code-line">
+                <span className="admin-code-line-number">
                   {i + 1}
                 </span>
-                <span className="code-box-ws code-box-ws--ws-pre-wrap-mw-0">{l}</span>
+                <span className="admin-code-line-text">{l}</span>
               </div>
             ))
           : children}

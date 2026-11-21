@@ -47,13 +47,13 @@ export default function UserMenu() {
           {
             key: 'who',
             label: (
-              <div className="umenu-box umenu-box--p-4px-0">
+              <div className="admin-user-menu-who">
                 <div
-                  className="umenu-text umenu-text--c-primary-fw-600-fs-text-md"
+                  className="admin-user-menu-username"
                 >
                   {user.username}
                 </div>
-                <div className="umenu-block umenu-block--mt-4-d-flex-g-4">
+                <div className="admin-user-menu-roles">
                   {(user.roles ?? []).map((r) => (
                     <Tag
                       key={r}
@@ -63,7 +63,7 @@ export default function UserMenu() {
                     </Tag>
                   ))}
                   {(user.roles ?? []).length === 0 && (
-                    <span className="umenu-text umenu-text--fs-xs-c-muted">未声明角色</span>
+                    <span className="admin-user-menu-role-hint">未声明角色</span>
                   )}
                 </div>
               </div>
@@ -91,7 +91,7 @@ export default function UserMenu() {
           {initialsOf(user.username)}
         </Avatar>
         <span
-          className="umenu-block-maw umenu-block-maw--maw-120-ov-hidden-tov-ellipsis-ws-nowrap"
+          className="admin-user-menu-name"
         >
           {user.username}
         </span>

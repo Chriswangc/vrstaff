@@ -7,7 +7,7 @@
  * ============================================================ */
 
 /* App.tsx */
-.app-block--d-flex-jc-center-pt-120
+.app-view-loading
 {
   display: flex;
   justify-content: center;
@@ -23,7 +23,7 @@
 }
 
 /* App.tsx */
-.app-block-ai--d-flex-ai-center-jc-center-h-full
+.app-empty-state
 {
   display: flex;
   align-items: center;
@@ -32,13 +32,13 @@
 }
 
 /* App.tsx */
-.app-text--c-secondary
+.app-empty-hint
 {
   color: var(--text-secondary);
 }
 
 /* App.tsx */
-.app-box--c-brand-text-ml-4-cur-pointer
+.app-empty-link
 {
   color: var(--brand-text);
   margin-left: 4px;
@@ -712,13 +712,13 @@
    ⭐ 断点刻度全站统一: **1200 / 768 / 480**。
    ============================================================ */
 @media (max-width: 768px) {
-  .app-block--d-flex-jc-center-pt-120 {
+  .app-view-loading {
     padding-top: var(--space-8);
   }
 }
 
 @media (max-width: 480px) {
-  .app-block--d-flex-jc-center-pt-120 {
+  .app-view-loading {
     padding-top: var(--space-6);
   }
 }

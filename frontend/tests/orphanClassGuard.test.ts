@@ -217,7 +217,7 @@ describe('⭐⭐ 源码里的类名不许"有类名无规则" (PRD F-13-c)', () 
       'dag-legend-sample',
       'dag-box-fs--fs-xs-c-muted',
       'obs-col--d-flex-fd-col-g-space-3',
-      'umenu-text--fs-xs-c-muted',
+      'admin-user-menu-role-hint',
       'office-desk-skeleton',
       'office-chair',
       'office-mug',

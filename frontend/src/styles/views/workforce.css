@@ -638,7 +638,7 @@
 }
 
 /* ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-d): TeamManager 的四条规则
-   (.team-block-- / .team-box-m--m-0 / .team-col-- / .team-box-mb--)
+   (.team-block-- / .admin-team-title / .team-col-- / .team-box-mb--)
    已搬回 admin.css —— 团队管理是**管理台**页签, 不是任务编排那一层。
    同名规则分在两个文件里 = 找规则的人会扑空。 */
 

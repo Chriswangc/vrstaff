@@ -89,7 +89,7 @@ export default function UserManager() {
         content: (
           <div>
             <p>用户名: {createForm.username}</p>
-            <p>初始密码: <strong className="usrm-text usrm-text--ff-monospace">{res.initial_password}</strong></p>
+            <p>初始密码: <strong className="admin-user-initial-password">{res.initial_password}</strong></p>
             <p className="admin-user-hint">请将密码告知用户，此密码仅显示一次</p>
           </div>
         ),
@@ -148,7 +148,7 @@ export default function UserManager() {
           const res = await resetPassword(user.id)
           modal.info({
             title: '密码已重置',
-            content: <p>新临时密码: <strong className="usrm-text usrm-text--ff-monospace">{res.initial_password}</strong></p>,
+            content: <p>新临时密码: <strong className="admin-user-initial-password">{res.initial_password}</strong></p>,
           })
         } catch (e: any) { message.error(e.message) }
       },
@@ -192,8 +192,8 @@ export default function UserManager() {
 
   return (
     <div className="usrm-box">
-      <div className="usrm-block usrm-block--mb-16-d-flex-jc-between-ai-center">
-        <h3 className="usrm-box-m usrm-box-m--m-0">用户管理</h3>
+      <div className="admin-user-section-head">
+        <h3 className="admin-user-title">用户管理</h3>
         <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>创建用户</Button>
       </div>
       {/* ⭐⭐⭐ 8-Z: 角色/团队清单取不到 ⇒ **局部**说明 + 用户表照常显示。
@@ -236,19 +236,19 @@ export default function UserManager() {
 
       {/* 创建用户 Modal */}
       <Modal title="创建用户" open={createOpen} onCancel={() => setCreateOpen(false)} onOk={handleCreate} confirmLoading={creating} okText="创建">
-        <div className="usrm-col usrm-col--d-flex-fd-col-g-16">
+        <div className="admin-user-form">
           <div>
-            <div className="usrm-box-mb usrm-box-mb--mb-6-c-secondary-fs-base">用户名</div>
+            <div className="admin-user-form-label">用户名</div>
             <Input value={createForm.username} onChange={e => setCreateForm({ ...createForm, username: e.target.value })} placeholder="输入用户名" autoFocus />
           </div>
           <div>
-            <div className="usrm-box-mb usrm-box-mb--mb-6-c-secondary-fs-base">角色</div>
+            <div className="admin-user-form-label">角色</div>
             <Select mode="multiple" className="fe-control-full" value={createForm.roleIds} onChange={v => setCreateForm({ ...createForm, roleIds: v })}
               data-testid="user-create-role"
               options={roles.map(r => ({ value: r.id, label: `${r.name}${r.is_system ? ' (系统)' : ''}` }))} placeholder="选择角色" />
           </div>
           <div>
-            <div className="usrm-box-mb usrm-box-mb--mb-6-c-secondary-fs-base">团队</div>
+            <div className="admin-user-form-label">团队</div>
             <Select className="fe-control-full" value={createForm.teamId || undefined} onChange={v => setCreateForm({ ...createForm, teamId: v || '' })}
               data-testid="user-create-team"
               options={teams.map(t => ({ value: t.id, label: t.name }))} placeholder="选择团队" allowClear />
@@ -258,21 +258,21 @@ export default function UserManager() {
 
       {/* 编辑用户 Modal */}
       <Modal title={editUser ? `编辑用户 — ${editUser.username}` : ''} open={!!editUser} onCancel={() => setEditUser(null)} onOk={handleSaveEdit} confirmLoading={saving} okText="保存">
-        <div className="usrm-col usrm-col--d-flex-fd-col-g-16">
+        <div className="admin-user-form">
           <div>
-            <div className="usrm-box-mb usrm-box-mb--mb-6-c-secondary-fs-base">角色</div>
+            <div className="admin-user-form-label">角色</div>
             <Select mode="multiple" className="fe-control-full" value={editForm.roleIds} onChange={v => setEditForm({ ...editForm, roleIds: v })}
               data-testid="user-edit-role"
               options={roles.map(r => ({ value: r.id, label: `${r.name}${r.is_system ? ' (系统)' : ''}` }))} />
           </div>
           <div>
-            <div className="usrm-box-mb usrm-box-mb--mb-6-c-secondary-fs-base">团队</div>
+            <div className="admin-user-form-label">团队</div>
             <Select className="fe-control-full" value={editForm.teamId || undefined} onChange={v => setEditForm({ ...editForm, teamId: v || '' })}
               data-testid="user-edit-team"
               options={teams.map(t => ({ value: t.id, label: t.name }))} allowClear />
           </div>
           <div>
-            <div className="usrm-box-mb usrm-box-mb--mb-6-c-secondary-fs-base">状态</div>
+            <div className="admin-user-form-label">状态</div>
             <Select className="fe-control-full" value={editForm.status} onChange={v => setEditForm({ ...editForm, status: v })}
               data-testid="user-edit-status"
               options={[{ value: 'active', label: '正常' }, { value: 'disabled', label: '已禁用' }]} />

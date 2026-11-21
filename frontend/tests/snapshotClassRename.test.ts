@@ -264,13 +264,14 @@ describe('⭐⭐ 语义类名改名 (设计 P2-1 + UX-v6 P3)', () => {
     ).toEqual([])
   })
 
-  it('⭐⭐⭐ 快照类名的存量不许再涨 (改名前 402 → UX-v5 19 条 ⇒ 383 → UX-v6 P3 64 条 ⇒ 319)', () => {
+  it('⭐⭐⭐ 快照类名的存量不许再涨 (改名前 402 → UX-v5 19 条 ⇒ 383 → UX-v6 P3 64 条 ⇒ 319 → UX-v7 B1 47 条 ⇒ 272)', () => {
     const current = snapshotClassCount()
     expect(
       current,
       `样式层里带 -- 的快照类名现在有 ${current} 条 (基线 402, UX-v5 语义化 19 条 ⇒ 383, `
-        + `UX-v6 P3 再语义化 64 条 ⇒ 319) ⇒ 又新增了 ⇒ 新代码必须走语义名, 不许再借 codemod 快照名。`,
-    ).toBeLessThanOrEqual(319)
+        + `UX-v6 P3 再语义化 64 条 ⇒ 319, UX-v7 B1 再语义化 47 条 ⇒ 272) `
+        + `⇒ 又新增了 ⇒ 新代码必须走语义名, 不许再借 codemod 快照名。`,
+    ).toBeLessThanOrEqual(272)
   })
 
   it('⭐ 扫描器本身有效: 它认得出带 -- 的快照类名', () => {

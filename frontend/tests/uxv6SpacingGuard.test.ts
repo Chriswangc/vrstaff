@@ -71,7 +71,7 @@ const EXCEPTIONS: Record<string, string> = {
     '仅供读屏的视觉隐藏元素: 经典的 "1px 负边距藏起来但保留可聚焦" 写法 ⇒ 改成 0 会让它在页面上露 1px',
   'tokens.css:.dispatch-flow span:margin-top:-2.5px':
     '交接流动条的小圆点: -2.5px 是把它**从行盒里提上来**半像素的居中微调 (圆点是 inline, 行盒比它高) ⇒ 改成 0 会让三个点整体下沉半像素',
-  'views/app.css:.app-block--d-flex-jc-center-pt-120:padding-top:120px':
+  'views/app.css:.app-view-loading:padding-top:120px':
     '首屏懒加载占位的**让位高度**: 120px 是"把加载指示器推到视觉中线附近"的位移, 不是元素之间的间距 ⇒ 刻度表里没有对应档, 硬套到 48px 会让占位跑到顶���',
   'views/chat.css:.rail-box-fs--fs-xs-p-1px-6px-br-radius-xs-c-secondary-ws-nowrap:padding:1px var(--space-2)':
     '链路带上的小标签: 1px 垂直内边距让它**刚好**是 1px 描边的高度 (12px 字号 + 1px×2 = 14px) ⇒ 改成 0 会变成 12px, 与相邻 1px 描边错开',

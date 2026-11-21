@@ -30,8 +30,8 @@ export class ErrorBoundary extends Component<Props, State> {
     if (this.state.hasError) {
       return (
         <div className="admin-error-panel">
-          <div className="err-box-fs err-box-fs--fs-text-md-fw-600-c-danger-mb-space-2">页面渲染出错</div>
-          <div className="err-box-fs-2 err-box-fs-2--fs-sm-c-secondary-mb-space-3">
+          <div className="admin-error-title">页面渲染出错</div>
+          <div className="admin-error-detail">
             {this.state.error?.message || '未知错误'}
           </div>
           <button

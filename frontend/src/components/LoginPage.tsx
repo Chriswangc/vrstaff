@@ -60,12 +60,12 @@ export default function LoginPage() {
 
   return (
     <div
-      className="login-block login-block--mh-100dvh-d-flex-ai-center-jc-center-bg-bg-app"
+      className="admin-login-page"
     >
       <div
         className="admin-login-card"
       >
-        <div className="login-block-mb login-block-mb--d-flex-jc-center-mb-20">
+        <div className="admin-login-brand-row">
           {/* V 字品牌标记 (放大版) — 唯一出处 BrandMark.tsx。暗色吸光黑体系
              下保持纯描边, 与 LeftNav 品牌标同源。 */}
           <BrandGlyph size={52} />
