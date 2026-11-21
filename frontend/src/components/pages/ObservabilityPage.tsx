@@ -58,7 +58,7 @@ export default function ObservabilityPage({ initialTab = 'trace' }: Props) {
 
   return (
     <div className="obs-block">
-      <div className="obs-block-ai obs-block-ai--d-flex-ai-center-g-space-3-pb-space-3-fs2-0">
+      <div className="workforce-obs-toolbar">
         <Segmented
           value={tab}
           onChange={(v) => setTab(v as ObsTab)}
@@ -77,20 +77,20 @@ export default function ObservabilityPage({ initialTab = 'trace' }: Props) {
       </div>
 
       {(tab === 'golden' || tab === 'guards') && (
-        <div className="obs-block-ai-2 obs-block-ai-2--pb-space-2" data-testid="obs-demo-badge-slot">
+        <div className="workforce-obs-demo-slot" data-testid="obs-demo-badge-slot">
           <DemoBadge title="演示档：评测报告/守卫清单暂无查询端点，此处为 2026-10 提交态快照" />
         </div>
       )}
 
-      <div className="obs-block-fx obs-block-fx--fx-1-mh-0 fe-overflow" style={cssVars({ '--fe-overflow': tab === 'trace' || tab === 'finops' ? 'auto' : 'hidden' })}>
+      <div className="workforce-obs-body fe-overflow" style={cssVars({ '--fe-overflow': tab === 'trace' || tab === 'finops' ? 'auto' : 'hidden' })}>
         {tab === 'trace' && <TracePanel />}
         {tab === CANVAS_TAB_VIEWS.observability && (
-          <Suspense fallback={<div className="skeleton skeleton--h-240" />}>
+          <Suspense fallback={<div className="skeleton workforce-obs-dashboard-skeleton" />}>
             <DashboardView />
           </Suspense>
         )}
         {tab === 'finops' && (
-          <div className="obs-box obs-box--p-var-space-2-0">
+          <div className="workforce-obs-cost-panel">
             <LlmCostPanel />
           </div>
         )}
@@ -217,15 +217,15 @@ function TracePanel() {
     : []
 
   return (
-    <div className="obs-col obs-col--d-flex-fd-col-g-space-4">
+    <div className="workforce-obs-column">
       {/* ⭐⭐ 批次 8-T: 降级时必须**说出来** —— 数字全变 "—" 而没有说明,
           用户会以为"这些指标一直是 0"。 */}
       {summaryDegraded && <FetchNotice phase="degraded" compact />}
       {/* 汇总卡片 (真实) —— 按语义分 2 组 × 4 张 */}
       <div className="obs-metric-groups" data-testid="trace-summary">
-        {loading && <div className="skeleton skeleton--h-64-gc-1-1" />}
+        {loading && <div className="skeleton workforce-obs-summary-skeleton" />}
         {!loading && !summary && (
-          <div className="obs-block-gc obs-block-gc--gc-1-1">
+          <div className="workforce-obs-summary-empty">
             <PageEmpty size="panel" description="trace 数据不可用 (后端未启动或尚无记录)" />
           </div>
         )}
@@ -243,14 +243,14 @@ function TracePanel() {
                   data-testid={`trace-metric-${c.key}`}
                   className="obs-metric-card"
                 >
-                  <div className="obs-box-fs obs-box-fs--fs-xs-c-muted-mb-4">{c.label}</div>
+                  <div className="workforce-metric-label">{c.label}</div>
                   <div
                     data-testid={`trace-metric-value-${c.key}`}
-                    className="stat-number stat-number--fs-text-stat-fw-600-c-primary"
+                    className="stat-number workforce-metric-value-stat"
                   >
                     {c.value}
                   </div>
-                  {c.hint && <div className="obs-box-fs-2 obs-box-fs-2--fs-xs-c-muted-mt-2">{c.hint}</div>}
+                  {c.hint && <div className="workforce-metric-caption">{c.hint}</div>}
                 </div>
               ))}
             </div>
@@ -260,7 +260,7 @@ function TracePanel() {
 
       {/* run_id 查询 (真实; 对话回答头部的 TraceRail「查看本次 trace」同源) */}
       <div>
-        <div className="obs-block-ai-2 obs-block-ai-2--d-flex-ai-center-g-10-mb-8">
+        <div className="workforce-obs-section-head">
           <Input
             size="small"
             allowClear
@@ -290,7 +290,7 @@ function TracePanel() {
           守卫: e2e/observability.spec.ts「查一个不存在的 run → 明确说明, 不是静默空白」
         */}
         {spans && spans.length === 0 && (
-          <div className="obs-box obs-box--p-var-space-2-0" data-testid="trace-run-empty">
+          <div className="workforce-obs-cost-panel" data-testid="trace-run-empty">
             没查到任何 span —— 这个 run_id 可能不存在, 或这次运行还没产生 span。
           </div>
         )}
@@ -351,15 +351,15 @@ export const GOLDEN_SNAPSHOT = {
 
 function GoldenSetPanel() {
   return (
-    <div className="obs-col obs-col--d-flex-fd-col-g-space-4" data-testid="golden-set-panel">
-      <div className="obs-row-gtc obs-row-gtc--d-grid-gtc-repeat-auto-fill-minmax-180px-1fr-g-space-3">
+    <div className="workforce-obs-column" data-testid="golden-set-panel">
+      <div className="workforce-golden-metric-grid">
         {GOLDEN_SNAPSHOT.metrics.map((m) => (
           <div
             key={m.key}
             data-testid={`golden-metric-${m.key}`}
             className="obs-metric-card"
           >
-            <div className="obs-box-fs obs-box-fs--fs-xs-c-muted-mb-4">{m.label}</div>
+            <div className="workforce-metric-label">{m.label}</div>
             <div className="stat-number workforce-metric-value" data-testid={`golden-metric-value-${m.key}`}>{m.value}</div>
           </div>
         ))}
@@ -375,7 +375,7 @@ function GoldenSetPanel() {
           { title: 'ID', dataIndex: 'id', width: 70, render: (v: string) => <span className="workforce-obs-mono-cell">{v}</span> },
           { title: '问题', dataIndex: 'question' },
           { title: '期望意图', dataIndex: 'expected', width: 110, render: (v: string) => <SemanticTag tone="var(--accent-cyan)">{v}</SemanticTag> },
-          { title: '备注', dataIndex: 'note', width: 260, render: (v: string) => <span className="obs-text-c obs-text-c--c-muted-fs-xs">{v}</span> },
+          { title: '备注', dataIndex: 'note', width: 260, render: (v: string) => <span className="workforce-obs-note">{v}</span> },
         ]}
       />
     </div>
@@ -422,10 +422,10 @@ export const GUARD_SNAPSHOT = [
 
 function GuardsPanel() {
   return (
-    <div className="obs-col-g obs-col-g--d-flex-fd-col-g-space-3" data-testid="guards-panel">
-      <div className="obs-row-d obs-row-d--d-flex-g-space-2-ai-center">
+    <div className="workforce-guards-panel" data-testid="guards-panel">
+      <div className="workforce-switch-row">
         <Tag color="default">2026-10 提交态快照</Tag>
-        <span className="obs-text-fs obs-text-fs--fs-xs-c-muted">
+        <span className="workforce-guard-note">
           守卫纪律: 新守卫必须证明自己能红 (变异产品行为 → 守卫应变红)
         </span>
       </div>

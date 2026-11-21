@@ -186,10 +186,10 @@ export default function DagCanvas() {
       {/* 图例: 类型着色契约 (守卫断言 legend 七类齐全) */}
       <div
         data-testid="dag-legend"
-        className="dag-block-ai dag-block-ai--d-flex-ai-center-g-14-fw2-wrap-pb-10-fs2-0"
+        className="workforce-dag-legend"
       >
         {DAG_LEGEND.map((l) => (
-          <span key={l.type} className="dag-row dag-row--d-inline-flex-ai-center-g-6-fs-xs-c-secondary">
+          <span key={l.type} className="workforce-dag-legend-item">
             <span
               data-testid={`dag-legend-${l.type}`}
               className="workforce-dag-node-dot fe-border"
@@ -206,7 +206,7 @@ export default function DagCanvas() {
         */}
         <span
           data-testid="dag-legend-edges"
-          className="dag-box-fs dag-box-fs--fs-xs-c-muted-ml-auto"
+          className="workforce-dag-legend-edges"
         >
           <svg
             data-testid="dag-legend-sample-main"
@@ -256,13 +256,13 @@ export default function DagCanvas() {
           size="small"
           onClick={computeFit}
           data-testid="dag-fit-view"
-          className="dag-box-fs dag-box-fs--fs-xs-c-muted"
+          className="workforce-dag-fit-button"
         >
           适应画布
         </Button>
       </div>
 
-      <div ref={wrapRef} className="dag-block-fx dag-block-fx--fx-1-mh-0-ov-auto dag-block-fit">
+      <div ref={wrapRef} className="workforce-dag-canvas-scroll dag-block-fit">
         <svg
           data-testid="dag-topology-svg"
           viewBox={fit.vb}
@@ -332,7 +332,7 @@ export default function DagCanvas() {
                 fontSize={11.5}
                 fontWeight={500}
                 fill={colors.byType[n.type]}
-                className="dag-block-us dag-block-us--us-none"
+                className="workforce-dag-node-label"
               >
                 {n.label}
               </text>

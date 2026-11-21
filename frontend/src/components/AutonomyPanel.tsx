@@ -147,12 +147,12 @@ export default function AutonomyPanel() {
   const readPolicy = snapshot?.speculative?.read_policy
 
   return (
-    <div className="obs-col obs-col--d-flex-fd-col-g-space-4" data-testid="autonomy-panel">
+    <div className="workforce-obs-column" data-testid="autonomy-panel">
       {/* ============================================================
           巡检状态 —— 四个 super-agent 开关的**共同前置**
           ============================================================ */}
       <div data-testid="autonomy-patrol">
-        <div className="obs-block-ai-2 obs-block-ai-2--d-flex-ai-center-g-10-mb-8">
+        <div className="workforce-obs-section-head">
           巡检状态
           {patrolDegraded && <FetchNotice phase="degraded" compact />}
         </div>
@@ -171,45 +171,45 @@ export default function AutonomyPanel() {
           </div>
         )}
 
-        <div className="obs-row obs-row--d-grid-gtc-repeat-auto-fill-minmax-180px-1fr-g-space-3">
+        <div className="workforce-metric-grid">
           <div className="obs-metric-card">
-            <div className="obs-box-fs obs-box-fs--fs-xs-c-muted-mb-4">巡检</div>
+            <div className="workforce-metric-label">巡检</div>
             <div
-              className="stat-number stat-number--fs-text-stat-fw-600-c-primary"
+              className="stat-number workforce-metric-value-stat"
               data-testid="autonomy-patrol-running"
             >
               {boolLabel(patrol?.running, patrolDegraded, '巡检在跑', '巡检没在跑')}
             </div>
           </div>
           <div className="obs-metric-card">
-            <div className="obs-box-fs obs-box-fs--fs-xs-c-muted-mb-4">调度器</div>
+            <div className="workforce-metric-label">调度器</div>
             <div
-              className="stat-number stat-number--fs-text-stat-fw-600-c-primary"
+              className="stat-number workforce-metric-value-stat"
               data-testid="autonomy-patrol-scheduler"
             >
               {boolLabel(patrol?.scheduler_enabled, patrolDegraded, '开', '关')}
             </div>
           </div>
           <div className="obs-metric-card">
-            <div className="obs-box-fs obs-box-fs--fs-xs-c-muted-mb-4">上次巡检</div>
+            <div className="workforce-metric-label">上次巡检</div>
             <div
-              className="stat-number stat-number--fs-text-stat-fw-600-c-primary"
+              className="stat-number workforce-metric-value-stat"
               data-testid="autonomy-patrol-last-at"
             >
               {patrolTimeLabel(patrol)}
             </div>
           </div>
           <div className="obs-metric-card">
-            <div className="obs-box-fs obs-box-fs--fs-xs-c-muted-mb-4">上次巡检产出</div>
+            <div className="workforce-metric-label">上次巡检产出</div>
             <div
-              className="stat-number stat-number--fs-text-stat-fw-600-c-primary"
+              className="stat-number workforce-metric-value-stat"
               data-testid="autonomy-patrol-produced"
             >
               {boolLabel(patrol?.last_patrol_produced, patrolDegraded, '有产出', '无产出')}
             </div>
           </div>
         </div>
-        <div className="obs-box-fs-2 obs-box-fs-2--fs-xs-c-muted-mt-2" data-testid="autonomy-patrol-switches-on">
+        <div className="workforce-metric-caption" data-testid="autonomy-patrol-switches-on">
           已开启的机制：
           {patrolDegraded
             ? '取不到'
@@ -220,7 +220,7 @@ export default function AutonomyPanel() {
       </div>
 
       {/* 机制开关快照（只读; 改开关在管理页） */}
-      <div className="obs-row-d obs-row-d--d-flex-g-space-2-ai-center" data-testid="autonomy-switches">
+      <div className="workforce-switch-row" data-testid="autonomy-switches">
         {Object.entries(SWITCH_LABELS).map(([key, label]) => (
           <span key={key} data-testid={`autonomy-switch-${key}`}>
             <SemanticTag tone="var(--accent-cyan)">
@@ -237,48 +237,48 @@ export default function AutonomyPanel() {
           投机执行 —— 判据计数 + 交付状态 (硬约束 ①)
           ============================================================ */}
       <div data-testid="autonomy-speculative">
-        <div className="obs-block-ai-2 obs-block-ai-2--d-flex-ai-center-g-10-mb-8">
+        <div className="workforce-obs-section-head">
           投机执行
           {specDegraded && <FetchNotice phase="degraded" compact />}
         </div>
-        <div className="obs-col obs-col--d-flex-fd-col-g-space-3">
-        <div className="obs-row obs-row--d-grid-gtc-repeat-auto-fill-minmax-180px-1fr-g-space-3">
+        <div className="workforce-obs-funnel-column">
+        <div className="workforce-metric-grid">
           <div className="obs-metric-card">
-            <div className="obs-box-fs obs-box-fs--fs-xs-c-muted-mb-4">判据命中</div>
+            <div className="workforce-metric-label">判据命中</div>
             <div
-              className="stat-number stat-number--fs-text-stat-fw-600-c-primary"
+              className="stat-number workforce-metric-value-stat"
               data-testid="autonomy-spec-judge-hit"
             >
               {specDegraded ? '取不到' : judgeHit}
             </div>
           </div>
           <div className="obs-metric-card">
-            <div className="obs-box-fs obs-box-fs--fs-xs-c-muted-mb-4">判据未命中</div>
+            <div className="workforce-metric-label">判据未命中</div>
             <div
-              className="stat-number stat-number--fs-text-stat-fw-600-c-primary"
+              className="stat-number workforce-metric-value-stat"
               data-testid="autonomy-spec-judge-miss"
             >
               {specDegraded ? '取不到' : judgeMiss}
             </div>
           </div>
           <div className="obs-metric-card">
-            <div className="obs-box-fs obs-box-fs--fs-xs-c-muted-mb-4">判据命中率</div>
+            <div className="workforce-metric-label">判据命中率</div>
             <div
-              className="stat-number stat-number--fs-text-stat-fw-600-c-primary"
+              className="stat-number workforce-metric-value-stat"
               data-testid="autonomy-spec-hit-rate"
             >
               {specDegraded ? '取不到' : hitRateLabel}
             </div>
             {!specDegraded && (
-              <div className="obs-box-fs-2 obs-box-fs-2--fs-xs-c-muted-mt-2" data-testid="autonomy-spec-judge-total">
+              <div className="workforce-metric-caption" data-testid="autonomy-spec-judge-total">
                 判据被调用 {judgeTotal} 次（前端派生 = 命中 + 未命中）
               </div>
             )}
           </div>
           <div className="obs-metric-card">
-            <div className="obs-box-fs obs-box-fs--fs-xs-c-muted-mb-4">已建投机任务</div>
+            <div className="workforce-metric-label">已建投机任务</div>
             <div
-              className="stat-number stat-number--fs-text-stat-fw-600-c-primary"
+              className="stat-number workforce-metric-value-stat"
               data-testid="autonomy-spec-created-total"
             >
               {specDegraded ? '取不到' : (counters?.created_total ?? 0)}
@@ -287,20 +287,20 @@ export default function AutonomyPanel() {
         </div>
 
         {/* ⚠️ 硬约束 ①: 引用数为 null ⇒ 「未知」。**显示 0 就是谎报**。 */}
-        <div className="obs-row obs-row--d-grid-gtc-repeat-auto-fill-minmax-180px-1fr-g-space-3">
+        <div className="workforce-metric-grid">
           <div className="obs-metric-card">
-            <div className="obs-box-fs obs-box-fs--fs-xs-c-muted-mb-4">投机结果被引用</div>
+            <div className="workforce-metric-label">投机结果被引用</div>
             <div
-              className="stat-number stat-number--fs-text-stat-fw-600-c-primary"
+              className="stat-number workforce-metric-value-stat"
               data-testid="autonomy-spec-referenced-count"
             >
               {specDegraded ? '取不到' : referencedLabel}
             </div>
           </div>
           <div className="obs-metric-card">
-            <div className="obs-box-fs obs-box-fs--fs-xs-c-muted-mb-4">交付状态</div>
+            <div className="workforce-metric-label">交付状态</div>
             <div
-              className="stat-number stat-number--fs-text-stat-fw-600-c-primary"
+              className="stat-number workforce-metric-value-stat"
               data-testid="autonomy-spec-delivery-state"
             >
               {specDegraded
@@ -312,7 +312,7 @@ export default function AutonomyPanel() {
           </div>
         </div>
         {!specDegraded && delivery && !delivery.implemented && (
-          <div className="obs-box-fs-2 obs-box-fs-2--fs-xs-c-muted-mt-2" data-testid="autonomy-spec-delivery-note">
+          <div className="workforce-metric-caption" data-testid="autonomy-spec-delivery-note">
             {delivery.note}
           </div>
         )}
@@ -325,7 +325,7 @@ export default function AutonomyPanel() {
             ============================================================ */}
         <AutonomyReadPolicy policy={readPolicy} degraded={specDegraded} />
         {!specDegraded && counters && counters.created_total === 0 && counters.judge_hit_rate !== null && (
-          <div className="obs-box-fs-2 obs-box-fs-2--fs-xs-c-muted-mt-2" data-testid="autonomy-spec-created-empty">
+          <div className="workforce-metric-caption" data-testid="autonomy-spec-created-empty">
             判据命中过，但一条投机任务都没建出来
           </div>
         )}
@@ -336,7 +336,7 @@ export default function AutonomyPanel() {
           Trigger 过滤 —— 真漏斗 (硬约束 ② · B3 口径)
           ============================================================ */}
       <div>
-        <div className="obs-block-ai-2 obs-block-ai-2--d-flex-ai-center-g-10-mb-8">
+        <div className="workforce-obs-section-head">
           Trigger 过滤计数
           {triggerPhase === 'degraded' && <FetchNotice phase="degraded" compact />}
         </div>
@@ -345,7 +345,7 @@ export default function AutonomyPanel() {
 
       {/* Watchdog 事件流（代码风格日志, 与 Trace 面板同款形态） */}
       <div>
-        <div className="obs-block-ai-2 obs-block-ai-2--d-flex-ai-center-g-10-mb-8">
+        <div className="workforce-obs-section-head">
           Watchdog 事件流
           {watchdogPhase === 'degraded' && <FetchNotice phase="degraded" compact />}
         </div>
@@ -373,7 +373,7 @@ export default function AutonomyPanel() {
 
       {/* 投机任务列表 */}
       <div>
-        <div className="obs-block-ai-2 obs-block-ai-2--d-flex-ai-center-g-10-mb-8">
+        <div className="workforce-obs-section-head">
           投机任务
           {specDegraded && <FetchNotice phase="degraded" compact />}
         </div>

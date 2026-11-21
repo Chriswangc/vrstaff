@@ -126,18 +126,18 @@ export default function AutonomyReadPolicy({
 
       <div className="obs-autonomy-readpolicy-row">
         <div className="obs-metric-card">
-          <div className="obs-box-fs obs-box-fs--fs-xs-c-muted-mb-4">只读预跑</div>
+          <div className="workforce-metric-label">只读预跑</div>
           <div
-            className="stat-number stat-number--fs-text-stat-fw-600-c-primary"
+            className="stat-number workforce-metric-value-stat"
             data-testid="autonomy-spec-readpolicy-status"
           >
             {status}
           </div>
         </div>
         <div className="obs-metric-card">
-          <div className="obs-box-fs obs-box-fs--fs-xs-c-muted-mb-4">可用只读工具</div>
+          <div className="workforce-metric-label">可用只读工具</div>
           <div
-            className="stat-number stat-number--fs-text-stat-fw-600-c-primary"
+            className="stat-number workforce-metric-value-stat"
             data-testid="autonomy-spec-readpolicy-tools"
           >
             {toolsLabel}

@@ -87,8 +87,8 @@ describe('设计 P1-11 · 编排/观测的说明文案从工具条移进卡片',
 
   it('⭐⭐ 编排页: 工具条里只剩页签控件(不再有说明文案行)', () => {
     const code = stripComments(ORCH_PAGE)
-    // 工具条 = 第一个 orch-block-ai 容器; 说明文案必须在它**之后**出现
-    const toolbarIdx = code.indexOf('className="orch-block-ai ')
+    // 工具条 = 第一个 workforce-orch-toolbar 容器; 说明文案必须在它**之后**出现
+    const toolbarIdx = code.indexOf('className="workforce-orch-toolbar"')
     const descIdx = code.indexOf('data-testid="orch-description"')
     expect(toolbarIdx, '找不到编排页工具条').toBeGreaterThanOrEqual(0)
     expect(descIdx, '找不到编排页说明文案').toBeGreaterThanOrEqual(0)
@@ -104,7 +104,7 @@ describe('设计 P1-11 · 编排/观测的说明文案从工具条移进卡片',
       /data-testid="obs-demo-badge-slot"/,
     )
     // 工具条那一行里不许再出现 DemoBadge
-    const toolbar = /<div className="obs-block-ai[^"]*">([\s\S]*?)<\/div>/.exec(code)
+    const toolbar = /<div className="workforce-obs-toolbar">([\s\S]*?)<\/div>/.exec(code)
     expect(toolbar, '找不到观测页工具条').toBeTruthy()
     expect(
       toolbar![1],

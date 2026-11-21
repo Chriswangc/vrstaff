@@ -38,7 +38,7 @@ const FRONTEND = join(__dirname, '..')
  * ⭐ 已落地的批次 (逐批 bump)。批次号见 scripts/dev/fe-ux-v7-classnames.mjs。
  * 7 = 全部落地 ⇒ 第 ③ 条 (白名单) 生效。
  */
-const APPLIED_BATCHES = [1, 2, 3, 4]
+const APPLIED_BATCHES = [1, 2, 3, 4, 5]
 
 /**
  * 样式层允许存在的 `--` 类名 —— **逐条写清为什么它是人写的**。
@@ -236,21 +236,39 @@ describe('⭐⭐⭐ UX-v7 · c 类类名改名 (设计 §5 P2-1 收尾批)', () 
     ).toEqual([])
   })
 
-  it('⭐⭐ 已摘掉的基类不许留在 className 里 (它没有规则 ⇒ 是死锚点)', () => {
+  it('⭐⭐ 已摘掉的基类不许留在 className / 断言里 (它没有规则 ⇒ 是死锚点)', () => {
+    // ⭐⭐ 判据分两处:
+    //   ① 组件里的 className 字面量;
+    //   ② **测试/e2e 里以 className 属性形式出现的选择器** ——
+    //      2026-11-21 实测踩到: tests/uxv4DesignItems.test.ts 里写着
+    //      `code.indexOf('className=' + '"' + 'orch-block-ai ')` 与
+    //      一条以观测页工具条基类开头的正则 ——
+    //      它们指的是 codemod 的**基类**; 基类被摘掉后这两个断言**永远匹配不到**
+    //      (而旧名 0 残留的守卫查不出来: 它查的是完整旧名, 不是基类)。
+    //      ⚠️ 本文件自己也在注释里举这两个例子 ⇒ 扫描时必须排除本文件。
     const problems: string[] = []
     for (const abs of FRONTEND_FILES.filter((f) => /\.(ts|tsx)$/.test(f))) {
       const rel = relative(FRONTEND, abs).replace(/\\/g, '/')
       const text = readFileSync(abs, 'utf8')
       for (const m of text.matchAll(/className\s*=\s*(["'`])([^"'`]*)\1/g)) {
         for (const tok of m[2].split(/\s+/)) {
-          if (DROP_BASES.has(tok)) problems.push(`${rel}: .${tok}`)
+          if (DROP_BASES.has(tok)) problems.push(`${rel}: .${tok}  (className 列表)`)
+        }
+      }
+      // 测试/e2e 里以 className 属性形式出现的选择器 (断言用的字面量)
+      if (/^(tests|e2e)[\\/]/.test(rel) && rel !== 'tests/uxv7ClassNameGuard.test.ts') {
+        for (const m of text.matchAll(/className="([^"]*)"/g)) {
+          for (const tok of m[1].split(/\s+/)) {
+            if (DROP_BASES.has(tok)) problems.push(`${rel}: .${tok}  (断言里的选择器)`)
+          }
         }
       }
     }
     expect(
       problems,
-      `这些基类还在 className 里 ⇒ 它们**没有规则**(只是 codemod 的命名空间锚点),\n`
-        + `  留在那儿就是"有类名无规则"的孤儿类名:\n  ${problems.join('\n  ')}`,
+      `这些基类还在 className / 断言里 ⇒ 它们**没有规则**(只是 codemod 的命名空间锚点),\n`
+        + `  留着就是"有类名无规则"的孤儿类名; 断言里指着它 ⇒ 那个断言永远匹配不到:\n`
+        + `  ${problems.join('\n  ')}`,
     ).toEqual([])
   })
 

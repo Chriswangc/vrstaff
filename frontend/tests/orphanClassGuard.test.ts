@@ -215,8 +215,8 @@ describe('⭐⭐ 源码里的类名不许"有类名无规则" (PRD F-13-c)', () 
     const fixed = [
       'module-switch-label',
       'dag-legend-sample',
-      'dag-box-fs--fs-xs-c-muted',
-      'obs-col--d-flex-fd-col-g-space-3',
+      'workforce-dag-fit-button',
+      'workforce-obs-funnel-column',
       'admin-user-menu-role-hint',
       'office-desk-skeleton',
       'office-chair',

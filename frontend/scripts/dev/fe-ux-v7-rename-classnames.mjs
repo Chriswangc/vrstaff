@@ -170,7 +170,17 @@ for (const abs of FILES) {
     process.exit(3)
   }
   const oldHits = [...OLD_SET].filter((o) => new RegExp(`(?<![A-Za-z0-9_-])${esc(o)}(?![A-Za-z0-9_-])`).test(after))
-  const baseHits = [...DROP_BASES].filter((b) => new RegExp(`(?<![A-Za-z0-9_-])${esc(b)}(?![A-Za-z0-9_-])`).test(after))
+  // ⭐ 基类残留只在 **className 字面量** 里查:
+  //   CSS 注释里提到某个基类 (历史说明) 是正常的, 不算残留。
+  const baseHits = /\.tsx?$/.test(abs)
+    ? [...DROP_BASES].filter((b) => {
+        const re = new RegExp(`(?<![A-Za-z0-9_-])${esc(b)}(?![A-Za-z0-9_-])`)
+        for (const m of after.matchAll(/className\s*=\s*(["'`])([^"'`]*)\1/g)) {
+          if (m[2].split(/\s+/).some((tok) => re.test(tok))) return true
+        }
+        return false
+      })
+    : []
   report.push({ rel, oldHits, baseHits })
   if (!DRY) writeFileSync(abs, after, 'utf8')
 }

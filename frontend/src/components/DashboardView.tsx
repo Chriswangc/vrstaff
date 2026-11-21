@@ -261,7 +261,7 @@ export default function DashboardView() {
               }
               value={graphDegraded ? '—' : data.kpi.node_count}
               suffix={
-                <span className="dash-box dash-box--fs-text-md-c-muted-ml-6">
+                <span className="workforce-kpi-relation-suffix">
                   · {graphDegraded ? '—' : data.kpi.relation_count}
                 </span>
               }
@@ -280,7 +280,7 @@ export default function DashboardView() {
               }
               value={data.kpi.conversation_count}
               suffix={
-                <span className="dash-box dash-box--fs-text-md-c-muted-ml-6">
+                <span className="workforce-kpi-relation-suffix">
                   {/* ⭐ 提问数是**近 window_days 天**的, 会话数是累计的 ——
                       两者范围不同, 所以必须标出来 (2026-10-30 批次 8-L)。 */}
                   · {data.kpi.question_count} (近 {data.window_days} 天)
@@ -403,7 +403,7 @@ export default function DashboardView() {
                 dataSource={data.hot_questions}
                 renderItem={(item, idx) => (
                   <List.Item className="fe-list-row">
-                    <div className="dash-block dash-block--d-flex-ai-center-w-full-g-12">
+                    <div className="workforce-ranking-row">
                       {/* 排名徽标: 前三名加权, 色值统一走语义 token */}
                       <SemanticTag
                         tone={idx === 0 ? 'var(--brand-text)' : idx < 3 ? 'var(--accent-cyan)' : 'var(--text-tertiary)'}
@@ -517,7 +517,7 @@ export default function DashboardView() {
                         dataIndex: 'name',
                         ellipsis: true,
                         render: (n: string) => (
-                          <span className="dash-text dash-text--c-primary">{n}</span>
+                          <span className="workforce-dashboard-node-name">{n}</span>
                         ),
                       },
                       {
@@ -545,7 +545,7 @@ export default function DashboardView() {
                         dataIndex: 'created_at',
                         width: 140,
                         render: (t: string) => (
-                          <span className="dash-text-c dash-text-c--c-muted-fs-xs">
+                          <span className="workforce-dashboard-updated-at">
                             {t ? new Date(t).toLocaleString('zh-CN', { hour12: false }).slice(0, 16) : '—'}
                           </span>
                         ),

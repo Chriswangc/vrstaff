@@ -143,7 +143,7 @@ export default function LlmCostPanel() {
       dataIndex: 'name',
       key: 'name',
       render: (name: string) => (
-        <span className="cost-text cost-text--c-primary-ff-font-mono">
+        <span className="workforce-cost-model-name">
           {name}
         </span>
       ),
@@ -154,7 +154,7 @@ export default function LlmCostPanel() {
       key: 'calls',
       align: 'right' as const,
       render: (calls: number, row: LlmCostRow) => (
-        <span className="cost-text-v cost-text-v--c-primary">
+        <span className="workforce-cost-calls">
           {calls}
           {row.calls_estimated > 0 ? (
             <Tooltip title="其中含本地估算的 token 用量">
@@ -171,7 +171,7 @@ export default function LlmCostPanel() {
       key: 'tokens',
       align: 'right' as const,
       render: (_: unknown, row: LlmCostRow) => (
-        <span className="cost-text-c cost-text-c--c-secondary-font-variant-numeric-tabular-nums">
+        <span className="workforce-cost-tokens">
           {formatTokens(row.tokens_in)} / {formatTokens(row.tokens_out)}
         </span>
       ),
@@ -182,7 +182,7 @@ export default function LlmCostPanel() {
       key: 'duration_ms',
       align: 'right' as const,
       render: (ms: number) => (
-        <span className="cost-text-c cost-text-c--c-secondary-font-variant-numeric-tabular-nums">
+        <span className="workforce-cost-tokens">
           {formatDuration(ms)}
         </span>
       ),
@@ -193,7 +193,7 @@ export default function LlmCostPanel() {
       key: 'estimated_cost',
       align: 'right' as const,
       render: (cost: number) => (
-        <span className="cost-text-font-variant-numeric cost-text-font-variant-numeric--c-primary-font-variant-numeric-tabular-nums">
+        <span className="workforce-cost-amount">
           {formatCost(cost, summary.cost?.currency ?? 'CNY', priced)}
         </span>
       ),
