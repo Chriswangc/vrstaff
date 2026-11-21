@@ -287,7 +287,7 @@ export default function VirtualOffice() {
       <div className="office-page">
         <PageEmpty
           description={
-            <span className="office-text office-text--c-secondary">
+            <span className="employees-office-empty">
               取不到办公室的实时状态
               <br />
               <span className="office-text-c office-text-c--c-muted-fs-sm">
@@ -339,10 +339,10 @@ export default function VirtualOffice() {
       <div className="office-page">
         <PageEmpty
           description={
-            <span className="office-text office-text--c-secondary">
+            <span className="employees-office-empty">
               名册里还没有员工。
               <br />
-              员工由后端 <code className="office-text-c-2 office-text-c-2--c-brand-text">app/domain/employees_profiles/</code>{' '}
+              员工由后端 <code className="employees-office-profile-hint">app/domain/employees_profiles/</code>{' '}
               的 profile 声明注册。
             </span>
           }

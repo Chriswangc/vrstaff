@@ -151,7 +151,7 @@ describe('设计 P1-13 · 会话列表定高滚动 + 「文档」「会话」两
 describe('设计 P1-7 · 员工工作台能力 chip 移到姓名下方第二行', () => {
   it('⭐⭐⭐ 能力 chip 在姓名块**内部**(不在头部块的另一端)', () => {
     const code = stripComments(WORKSPACE)
-    const nameIdx = code.indexOf('ws-block-mw ws-block-mw--mw-0-fx-1')
+    const nameIdx = code.indexOf('className="employees-workspace-header-body"')
     const capsIdx = code.indexOf('data-testid="ws-capability-row"')
     expect(nameIdx, '找不到员工姓名块').toBeGreaterThanOrEqual(0)
     expect(capsIdx, '找不到能力 chip 行').toBeGreaterThanOrEqual(0)

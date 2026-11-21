@@ -123,7 +123,7 @@ export default function EmployeeWorkspace({ employee }: { employee: EmployeeItem
           status={employee.status}
           title={employee.display_name}
         />
-        <div className="ws-block-mw ws-block-mw--mw-0-fx-1">
+        <div className="employees-workspace-header-body">
           <div className="ws-block-ai ws-block-ai--d-flex-ai-baseline-g-space-2-mw-0">
             <h1
               className="employees-workspace-heading"
@@ -355,7 +355,7 @@ function TaskBoard({
     return (
       <PageEmpty
         description={
-          <span className="ws-text-v ws-text-v--c-secondary">
+          <span className="employees-workspace-empty-text">
             还没有交办过任务。
             {/* ⚠️ 没有 task:create 时**不许**提到那个按钮 ——
                 空态文案指向一个用户根本点不到的东西, 就是在许诺做不到的事
@@ -374,7 +374,7 @@ function TaskBoard({
 
   return (
     <div className="ws-row-d ws-row-d--d-grid-gtc-repeat-auto-fit-minmax-360px-1fr-g-16">
-      <div className="ws-box-mw ws-box-mw--mw-0">
+      <div className="employees-workspace-table-cell">
         <Table
           rowKey="task_id"
           dataSource={tasks}
@@ -425,11 +425,11 @@ function TaskBoard({
         />
       </div>
 
-      <div className="ws-box-mw ws-box-mw--mw-0">
+      <div className="employees-workspace-table-cell">
         {!selected ? (
           <PageEmpty
             size="panel"
-            description={<span className="ws-text-c-2 ws-text-c-2--c-muted">左侧选一个任务，看它的动作账本与状态流转</span>}
+            description={<span className="employees-workspace-empty-note">左侧选一个任务，看它的动作账本与状态流转</span>}
           />
         ) : (
           <Space direction="vertical" size={16} className="fe-control-full">
@@ -514,7 +514,7 @@ function TaskBoard({
                         //   actor 的形态有 user:<id> / employee:<id> / system /
                         //   queue 四种, 直接摆出来等于把内部标识摊给读者。
                         //   解析不出来时回落到原始值(那至少是真的)。
-                        <span className="ws-text-c-2 ws-text-c-2--c-muted">
+                        <span className="employees-workspace-empty-note">
                           {' · '}
                           {ev.actor_name ?? ev.actor}
                         </span>
@@ -606,7 +606,7 @@ function ActionLedger({
     return (
       <PageEmpty
         description={
-          <span className="ws-text-v ws-text-v--c-secondary">
+          <span className="employees-workspace-empty-text">
             还没有任何任务，因此没有动作可查。
             <br />
             交办任务后，他每一步工具调用都会记在这里。

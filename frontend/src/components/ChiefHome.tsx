@@ -123,7 +123,7 @@ export default function ChiefHome() {
         data-testid="chief-hero"
       >
         <EmployeeAvatar employeeId="chief" size={64} title="主管" />
-        <div className="chief-block-fx chief-block-fx--fx-1-mw-240">
+        <div className="employees-chief-intro">
           <h1
             className="employees-chief-heading"
           >
@@ -170,7 +170,7 @@ export default function ChiefHome() {
             key={a.key}
             className="employees-chief-panel"
           >
-            <div className="chief-text chief-text--fw-600-c-primary-fs-sm">
+            <div className="employees-chief-assignment-title">
               {a.title}
             </div>
             <div
@@ -184,7 +184,7 @@ export default function ChiefHome() {
 
       {/* ---------- 常见问题 ---------- */}
       {suggestions.length > 0 && (
-        <div className="chief-box-mt-2 chief-box-mt-2--mt-space-6" data-testid="chief-suggestions-section">
+        <div className="employees-chief-suggestions" data-testid="chief-suggestions-section">
           <SectionTitle>常见问题 · 点一下直接问</SectionTitle>
           <div
             className="employees-chief-row"
@@ -204,7 +204,7 @@ export default function ChiefHome() {
                   }
                 }}
               >
-                <span className="chief-box-mw chief-box-mw--mw-0">{s.label}</span>
+                <span className="employees-chief-entry-label">{s.label}</span>
                 <ArrowRightOutlined className="fe-icon-tertiary" />
               </div>
             ))}
@@ -219,7 +219,7 @@ export default function ChiefHome() {
             现在: 取不到 ⇒ 说「取不到」+ 给重试; 真的没有 ⇒ 什么都不渲染
             (真的没员工时, 没有团队可看是事实, 不是谎)。 */}
       {(rosterPhase === 'error' || employees.length > 0) && (
-        <div className="chief-box-mt-2 chief-box-mt-2--mt-space-6" data-testid="chief-team-section">
+        <div className="employees-chief-suggestions" data-testid="chief-team-section">
           <SectionTitle>团队 · 点成员直达工作台</SectionTitle>
           {rosterPhase === 'error' ? (
             <FetchNotice
@@ -252,14 +252,14 @@ export default function ChiefHome() {
                     size={32}
                     title={e.display_name}
                   />
-                  <div className="chief-box-mw chief-box-mw--mw-0">
+                  <div className="employees-chief-entry-label">
                     <div
-                      className="chief-row-fs chief-row-fs--fs-sm-fw-600-c-primary-ws-nowrap-ov-hidden-tov-ellipsis"
+                      className="employees-chief-entry-name"
                     >
                       {e.display_name}
                     </div>
                     <div
-                      className="chief-row-fs-2 chief-row-fs-2--fs-xs-c-muted-ws-nowrap-ov-hidden-tov-ellipsis"
+                      className="employees-chief-entry-subtitle"
                       /* ⭐⭐ 2026-11-19 批次 UX-v4 (PRD F-10-b): 副标题被 ellipsis
                          截断时**必须给出全文的入口** —— 静默截断 = 末尾信息丢失。
                          ⇒ title 给全文 (悬停可见), 同时 aria-label 让读屏也拿得到。 */
@@ -277,7 +277,7 @@ export default function ChiefHome() {
       )}
 
       {/* ---------- 快捷入口 ---------- */}
-      <div className="chief-box-mt-3 chief-box-mt-3--mt-space-6-mb-space-4">
+      <div className="employees-chief-shortcuts">
         <SectionTitle>快捷入口</SectionTitle>
         <div
           className="employees-card-grid"
@@ -297,8 +297,8 @@ export default function ChiefHome() {
                 }
               }}
             >
-              <div className="chief-box-mw chief-box-mw--mw-0">
-                <span className="chief-text-v chief-text-v--fs-sm-fw-600-c-primary">
+              <div className="employees-chief-entry-label">
+                <span className="employees-chief-shortcut-label">
                   {l.label}
                 </span>
                 <span className="chief-box-ml chief-box-ml--db-mt-space-1-fs-xs-c-muted">

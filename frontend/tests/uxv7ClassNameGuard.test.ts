@@ -38,7 +38,7 @@ const FRONTEND = join(__dirname, '..')
  * ⭐ 已落地的批次 (逐批 bump)。批次号见 scripts/dev/fe-ux-v7-classnames.mjs。
  * 7 = 全部落地 ⇒ 第 ③ 条 (白名单) 生效。
  */
-const APPLIED_BATCHES = [1, 2, 3, 4, 5]
+const APPLIED_BATCHES = [1, 2, 3, 4, 5, 6]
 
 /**
  * 样式层允许存在的 `--` 类名 —— **逐条写清为什么它是人写的**。
@@ -240,9 +240,9 @@ describe('⭐⭐⭐ UX-v7 · c 类类名改名 (设计 §5 P2-1 收尾批)', () 
     // ⭐⭐ 判据分两处:
     //   ① 组件里的 className 字面量;
     //   ② **测试/e2e 里以 className 属性形式出现的选择器** ——
-    //      2026-11-21 实测踩到: tests/uxv4DesignItems.test.ts 里写着
-    //      `code.indexOf('className=' + '"' + 'orch-block-ai ')` 与
-    //      一条以观测页工具条基类开头的正则 ——
+    //      2026-11-21 实测踩到: tests/uxv4DesignItems.test.ts 里用
+    //      **编排页工具条那个基类**做前缀选择器, 还有一条以
+    //      **观测页工具条那个基类**开头的正则 ——
     //      它们指的是 codemod 的**基类**; 基类被摘掉后这两个断言**永远匹配不到**
     //      (而旧名 0 残留的守卫查不出来: 它查的是完整旧名, 不是基类)。
     //      ⚠️ 本文件自己也在注释里举这两个例子 ⇒ 扫描时必须排除本文件。

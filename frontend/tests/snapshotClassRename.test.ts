@@ -264,20 +264,26 @@ describe('⭐⭐ 语义类名改名 (设计 P2-1 + UX-v6 P3)', () => {
     ).toEqual([])
   })
 
-  it('⭐⭐⭐ 快照类名的存量不许再涨 (改名前 402 → UX-v5 19 条 ⇒ 383 → UX-v6 P3 64 条 ⇒ 319 → UX-v7 B1 47 条 ⇒ 272 → B2 33 条 ⇒ 239 → B3 38 条 ⇒ 201 → B4 40 条 ⇒ 161 → B5 59 条 ⇒ 102)', () => {
+  it('⭐⭐⭐ 快照类名的存量不许再涨 (改名前 402 → UX-v5 19 条 ⇒ 383 → UX-v6 P3 64 条 ⇒ 319 → UX-v7 B1 47 条 ⇒ 272 → B2 33 条 ⇒ 239 → B3 38 条 ⇒ 201 → B4 40 条 ⇒ 161 → B5 59 条 ⇒ 102 → B6 45 条 ⇒ 57)', () => {
     const current = snapshotClassCount()
     expect(
       current,
       `样式层里带 -- 的快照类名现在有 ${current} 条 (基线 402, UX-v5 语义化 19 条 ⇒ 383, `
         + `UX-v6 P3 再语义化 64 条 ⇒ 319, UX-v7 B1 再语义化 47 条 ⇒ 272, `
         + `UX-v7 B2 再语义化 33 条 ⇒ 239, UX-v7 B3 再语义化 38 条 ⇒ 201, `
-        + `UX-v7 B4 再语义化 40 条 ⇒ 161, UX-v7 B5 再语义化 59 条 ⇒ 102) `
+        + `UX-v7 B4 再语义化 40 条 ⇒ 161, UX-v7 B5 再语义化 59 条 ⇒ 102, `
+        + `UX-v7 B6 再语义化 45 条 ⇒ 57) `
         + `⇒ 又新增了 ⇒ 新代码必须走语义名, 不许再借 codemod 快照名。`,
-    ).toBeLessThanOrEqual(102)
+    ).toBeLessThanOrEqual(57)
   })
 
   it('⭐ 扫描器本身有效: 它认得出带 -- 的快照类名', () => {
-    expect(snapshotClassCount()).toBeGreaterThan(100)
+    // ⭐⭐ 存量在 UX-v7 逐批下降 (319 → 57) ⇒ 不能再拿"总数 > 100"当自检 ——
+    //   那是**预算**, 不是自检; 预算挪到上面那条用例里量了。
+    // ⇒ 自检改成拿**样本**验: 扫描器认得出带 -- 的类名。
+    const sample = '.probe-snap--d-flex-g-8 { display: flex }'
+    const found = [...new Set([...sample.matchAll(/\.([A-Za-z0-9_-]+--[A-Za-z0-9_-]+)/g)].map((m) => m[1]))]
+    expect(found).toEqual(['probe-snap--d-flex-g-8'])
     expect(CSS_BLOB).toMatch(/\.chat-empty-welcome\s*\{/)
   })
 })

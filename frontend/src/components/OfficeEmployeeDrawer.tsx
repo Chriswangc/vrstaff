@@ -138,7 +138,7 @@ export function OfficeEmployeeDetailBody({
             size={40}
             title={detail.display_name}
           />
-          <div className="oed-box oed-box--mw-0">
+          <div className="employees-office-drawer-body">
             {/* ⭐⭐ 8-W: 加一个**稳定锚点** —— 浏览器级用例要断言"抽屉里显示的是
                 **那个人**", 而整个抽屉里还**合法地**出现着别的员工的名字
                 (「可转交：IT 服务台 · HR 助理 · 财务专员 · …」那份名单)
@@ -166,7 +166,7 @@ export function OfficeEmployeeDetailBody({
           <PageEmpty
             size="panel"
             description={
-              <span className="oed-text-c oed-text-c--c-secondary">
+              <span className="employees-office-drawer-empty">
                 取不到这位员工的详情
                 <br />
                 <span className="oed-text-c-2 oed-text-c-2--c-muted-fs-xs">

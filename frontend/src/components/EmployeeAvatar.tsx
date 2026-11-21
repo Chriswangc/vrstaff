@@ -99,7 +99,7 @@ function EmployeeAvatarImpl({
           strokeLinejoin="round"
           role="img"
           aria-label={title ?? employeeId}
-          className="avatar-row avatar-row--d-block"
+          className="employees-avatar"
         >
           {EMPLOYEE_AVATARS[employeeId]}
         </svg>
@@ -167,7 +167,7 @@ function Identicon({ employeeId, size, title }: { employeeId: string; size: numb
       viewBox={`0 0 ${VB} ${VB}`}
       role="img"
       aria-label={title ?? employeeId}
-      className="avatar-row avatar-row--d-block"
+      className="employees-avatar"
     >
       {/* 底板: 与 assets/employees/index.tsx 的 TILE 逐项一致 */}
       <rect

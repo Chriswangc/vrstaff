@@ -272,7 +272,7 @@ describe('PRD F-10 · 卡片网格满宽 + 超长文本不丢信息', () => {
 
   it('⭐⭐⭐ 被 ellipsis 截断的副标题必须有全文入口 (title + aria-label)', () => {
     const code = stripComments(CHIEF_HOME)
-    const truncated = /chief-row-fs-2--fs-xs-c-muted-ws-nowrap-ov-hidden-tov-ellipsis/.exec(code)
+    const truncated = /employees-chief-entry-subtitle/.exec(code)
     expect(truncated, '找不到主管页团队卡的副标题').toBeTruthy()
     // 副标题那一段里必须同时有 title 与 aria-label
     const around = code.slice(Math.max(0, truncated!.index - 400), truncated!.index + 400)
