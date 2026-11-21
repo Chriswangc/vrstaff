@@ -250,7 +250,7 @@
 
 /* ChiefHome.tsx —— 快捷入口卡的说明文字（F1: 独占一行 —— 此前
    margin-left 拼在标题后, 窄卡上标题与说明挤在一行） */
-.chief-box-ml--db-mt-space-1-fs-xs-c-muted
+.employees-chief-shortcut-desc
 {
   display: block;
   margin-top: var(--space-1);
@@ -590,8 +590,8 @@
 
 /* EmployeesRoster.tsx · EmployeeWorkspace.tsx · OfficeEmployeeDrawer.tsx */
 .employees-roster-section-hint,
-.ws-text-c--fs-sm-c-muted,
-.oed-text-fs-5--fs-sm-c-muted
+.employees-workspace-section-hint,
+.employees-office-cap-empty
 {
   font-size: var(--text-sm);
   color: var(--text-tertiary);
@@ -612,7 +612,7 @@
 }
 
 /* EmployeeWorkspace.tsx */
-.ws-block--d-flex-fd-col-h-full-mh-0
+.employees-workspace-page
 {
   display: flex;
   flex-direction: column;
@@ -634,7 +634,7 @@
 }
 
 /* EmployeeWorkspace.tsx */
-.ws-block-ai--d-flex-ai-baseline-g-space-2-mw-0
+.employees-workspace-header
 {
   display: flex;
   align-items: baseline;
@@ -658,8 +658,8 @@
 }
 
 /* EmployeeWorkspace.tsx · OfficeEmployeeDrawer.tsx */
-.ws-text--fs-sm-c-secondary,
-.oed-text-fs-3--fs-sm-c-secondary
+.employees-workspace-title,
+.employees-office-description
 {
   font-size: var(--text-sm);
   color: var(--text-secondary);
@@ -693,7 +693,7 @@
 }
 
 /* EmployeeWorkspace.tsx */
-.ws-block-fx--fx-1-mh-0-ov-hidden
+.employees-workspace-tabs
 {
   flex: 1;
   min-height: 0;
@@ -701,7 +701,7 @@
 }
 
 /* EmployeeWorkspace.tsx */
-.ws-block-ov--h-full-mh-0-ov-hidden-d-flex
+.employees-workspace-dialog-body
 {
   height: 100%;
   min-height: 0;
@@ -710,7 +710,7 @@
 }
 
 /* EmployeeWorkspace.tsx */
-.ws-block-fx-2--fx-1-mw-0-mh-0
+.employees-workspace-dialog
 {
   flex: 1;
   min-width: 0;
@@ -718,7 +718,7 @@
 }
 
 /* EmployeeWorkspace.tsx */
-.ws-col--d-flex-fd-col-g-16
+.employees-workspace-task-column
 {
   display: flex;
   flex-direction: column;
@@ -726,7 +726,7 @@
 }
 
 /* EmployeeWorkspace.tsx */
-.ws-row--d-flex-jc-between
+.employees-workspace-section-head
 {
   display: flex;
   justify-content: space-between;
@@ -745,7 +745,7 @@
      ⇒ 折成单列 ✓ (1440px 视口下容器 1116px ⇒ 仍是两列)。
    ⚠️ 类名同步改了 (原名里写着 minmax-320px-1fr ⇒ 改完就是说谎的类名);
       类名与组件同批改、同批回滚。 */
-.ws-row-d--d-grid-gtc-repeat-auto-fit-minmax-360px-1fr-g-16
+.employees-workspace-columns
 {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
@@ -753,7 +753,7 @@
 }
 
 /* EmployeeWorkspace.tsx */
-.ws-block-d--d-block-mw-0-ov-hidden-tov-ellipsis
+.employees-workspace-task-title
 {
   display: block;
   min-width: 0;
@@ -762,35 +762,35 @@
 }
 
 /* EmployeeWorkspace.tsx · OfficeEmployeeDrawer.tsx */
-.ws-text-fs--fs-xs,
-.oed-text-fs-4--fs-xs
+.employees-workspace-status,
+.employees-office-task-status
 {
   font-size: var(--text-xs);
 }
 
 /* EmployeeWorkspace.tsx */
-.ws-text-ff--ff-font-mono-fs-xs
+.employees-workspace-tool-name
 {
   font-family: var(--font-mono);
   font-size: var(--text-xs);
 }
 
 /* EmployeeWorkspace.tsx */
-.ws-text-fs-2--fs-xs-c-secondary
+.employees-workspace-action-label
 {
   font-size: var(--text-xs);
   color: var(--text-secondary);
 }
 
 /* EmployeeWorkspace.tsx · OfficeEmployeeDrawer.tsx */
-.ws-text-v-2--fs-sm,
-.oed-text-fs-2--fs-sm
+.employees-workspace-transition-status,
+.employees-office-work-state
 {
   font-size: var(--text-sm);
 }
 
 /* EmployeeWorkspace.tsx */
-.ws-col-g--d-flex-fd-col-g-8
+.employees-workspace-actions-column
 {
   display: flex;
   flex-direction: column;
@@ -798,7 +798,7 @@
 }
 
 /* EmployeeWorkspace.tsx */
-.ws-block-jc--d-flex-jc-center-p-space-8
+.employees-workspace-actions-loading
 {
   display: flex;
   justify-content: center;
@@ -806,7 +806,7 @@
 }
 
 /* EmployeeWorkspace.tsx */
-.ws-block-bd--bd-1px-solid-var-border-subtle-bg-bg-hover-br-radius-md
+.employees-workspace-action-card
 {
   border: 1px solid var(--border-subtle);
   background: var(--bg-hover);
@@ -831,7 +831,7 @@
 }
 
 /* EmployeeWorkspace.tsx */
-.ws-block-fs-2--fs-sm-mw-0-ov-hidden-tov-ellipsis-ws-nowrap
+.employees-workspace-action-title
 {
   font-size: var(--text-sm);
   min-width: 0;
@@ -841,7 +841,7 @@
 }
 
 /* EmployeeWorkspace.tsx */
-.ws-row-ai--d-flex-ai-center-g-space-2-fs2-0
+.employees-workspace-action-count
 {
   display: flex;
   align-items: center;
@@ -850,15 +850,15 @@
 }
 
 /* EmployeeWorkspace.tsx · OfficeEmployeeDrawer.tsx */
-.stat-number--fs-xs-c-muted,
-.oed-text-fs--fs-xs-c-muted
+.employees-workspace-action-steps,
+.employees-office-detail-title
 {
   font-size: var(--text-xs);
   color: var(--text-tertiary);
 }
 
 /* EmployeeWorkspace.tsx */
-.ws-box-p--p-0-12px-12px
+.employees-workspace-action-body
 {
   padding: 0 12px 12px;
 }
@@ -875,14 +875,14 @@
 }
 
 /* OfficeEmployeeDrawer.tsx */
-.oed-text--fw-600-fs-base
+.employees-office-detail-name
 {
   font-weight: 600;
   font-size: var(--text-base);
 }
 
 /* OfficeEmployeeDrawer.tsx */
-.oed-block-jc--d-flex-jc-center-p-48px-0
+.employees-office-loading
 {
   display: flex;
   justify-content: center;
@@ -890,14 +890,14 @@
 }
 
 /* OfficeEmployeeDrawer.tsx */
-.oed-text-c-2--c-muted-fs-xs
+.employees-office-error
 {
   color: var(--text-tertiary);
   font-size: var(--text-xs);
 }
 
 /* OfficeEmployeeDrawer.tsx */
-.oed-row--d-flex-ai-center-g-8-fw2-wrap
+.employees-office-state-row
 {
   display: flex;
   align-items: center;
@@ -906,7 +906,7 @@
 }
 
 /* OfficeEmployeeDrawer.tsx */
-.oed-row-g--d-flex-fw2-wrap-g-space-2
+.employees-office-cap-list
 {
   display: flex;
   flex-wrap: wrap;
@@ -914,7 +914,7 @@
 }
 
 /* OfficeEmployeeDrawer.tsx */
-.oed-box-mt--mt-space-3-fs-sm-c-secondary
+.employees-office-handoff
 {
   margin-top: var(--space-3);
   font-size: var(--text-sm);
@@ -922,20 +922,20 @@
 }
 
 /* OfficeEmployeeDrawer.tsx */
-.oed-row-g-2--d-flex-g-space-5
+.employees-office-stat-row
 {
   display: flex;
   gap: var(--space-5);
 }
 
 /* OfficeEmployeeDrawer.tsx */
-.oed-box-pt--pt-space-2
+.employees-office-footer
 {
   padding-top: var(--space-2);
 }
 
 /* OfficeEmployeeDrawer.tsx */
-.oed-col--d-flex-fd-col-g-space-2
+.employees-office-section
 {
   display: flex;
   flex-direction: column;
@@ -943,7 +943,7 @@
 }
 
 /* OfficeEmployeeDrawer.tsx */
-.oed-text-fs-6--fs-xs-c-muted-ls-0d02em
+.employees-office-section-title
 {
   font-size: var(--text-xs);
   color: var(--text-tertiary);
@@ -951,7 +951,7 @@
 }
 
 /* OfficeEmployeeDrawer.tsx */
-.oed-col-g--d-flex-fd-col-g-2
+.employees-office-stat
 {
   display: flex;
   flex-direction: column;
@@ -959,13 +959,13 @@
 }
 
 /* OfficeEmployeeDrawer.tsx */
-.stat-number--fs-lg
+.employees-office-stat-value
 {
   font-size: var(--text-lg);
 }
 
 /* EmployeesPage.tsx */
-.emppage-block--pos-rel-h-full-ov-auto
+.employees-page
 {
   position: relative;
   height: 100%;
@@ -981,7 +981,7 @@
 }
 
 /* EmployeesPage.tsx */
-.emppage-block-pos--pos-abs-inset-0-w-full-h-full-pe-none-op-0d5
+.employees-page-graph-backdrop
 {
   position: absolute;
   inset: 0;
@@ -992,14 +992,14 @@
 }
 
 /* VirtualOffice.tsx */
-.office-text-c--c-muted-fs-sm
+.employees-office-state-error
 {
   color: var(--text-tertiary);
   font-size: var(--text-sm);
 }
 
 /* VirtualOffice.tsx */
-.skeleton--w-full-h-full
+.employees-office-desk-skeleton
 {
   width: 100%;
   height: 100%;

@@ -301,7 +301,7 @@ export default function ChiefHome() {
                 <span className="employees-chief-shortcut-label">
                   {l.label}
                 </span>
-                <span className="chief-box-ml chief-box-ml--db-mt-space-1-fs-xs-c-muted">
+                <span className="employees-chief-shortcut-desc">
                   {l.desc}
                 </span>
               </div>

@@ -22,7 +22,7 @@
  *
  * ⭐⭐ 为什么第 ③ 条用白名单而不是"猜哪些像机器名":
  *   codemod 的类名判据 (slug 能否拆成 缩写-值 对) 认不准:
- *   `chief-box-ml--db-mt-space-1-fs-xs-c-muted` 的头是 `db` (display:block),
+ *   `employees-chief-shortcut-desc` 的头是 `db` (display:block),
  *   缩写表里没有它 ⇒ 判据说"这是人写的名字", 而它显然是机器串。
  *   ⇒ 白名单更硬: 多一条红, 少一条也红。
  */
@@ -38,7 +38,7 @@ const FRONTEND = join(__dirname, '..')
  * ⭐ 已落地的批次 (逐批 bump)。批次号见 scripts/dev/fe-ux-v7-classnames.mjs。
  * 7 = 全部落地 ⇒ 第 ③ 条 (白名单) 生效。
  */
-const APPLIED_BATCHES = [1, 2, 3, 4, 5, 6]
+const APPLIED_BATCHES = [1, 2, 3, 4, 5, 6, 7]
 
 /**
  * 样式层允许存在的 `--` 类名 —— **逐条写清为什么它是人写的**。
@@ -126,10 +126,18 @@ function classOwners(): Map<string, string[]> {
 
 const OWNERS = classOwners()
 
-/** 样式层里带 `--` 的类名集合。 */
+/**
+ * 样式层里**活着**的带 `--` 的类名集合 (只认规则头, 不认注释)。
+ * ⭐ 只认规则头: 注释里提到某条**已删**的规则 (UX-v4 的死规则清单) 不是活类名。
+ */
 function dashClasses(): Set<string> {
   const out = new Set<string>()
-  for (const m of CSS_BLOB.matchAll(/\.([A-Za-z0-9_-]+--[A-Za-z0-9_-]+)/g)) out.add(m[1])
+  for (const f of CSS_FILES) {
+    const css = readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    for (const m of css.matchAll(/([^{}]+)\{/g)) {
+      for (const c of m[1].matchAll(/\.([A-Za-z0-9_-]*--[A-Za-z0-9_-]+)/g)) out.add(c[1])
+    }
+  }
   return out
 }
 
@@ -159,7 +167,7 @@ describe('⭐⭐⭐ UX-v7 · c 类类名改名 (设计 §5 P2-1 收尾批)', () 
 
   it('⭐⭐⭐ 已落地的条目: 旧名全仓 0 残留 (组件 / 样式 / 单测 / e2e / 守卫 / 注释)', () => {
     // ⭐⭐ 必须按**类名边界**判, 不能用 includes:
-    //   `stat-number--fs-xs` 是 `stat-number--fs-xs-c-muted` 的**前缀** ——
+    //   `stat-number--fs-xs` 是 `employees-workspace-action-steps` 的**前缀** ——
     //   用 includes 的话, employees.css 里那条还没改的长名会被误报成"旧名残留"
     //   (2026-11-21 实测踩到: 批次 B2 改完 stat-number--fs-xs 后守卫假红)。
     //   边界里连 `-` 一起算 ⇒ 前缀名不会命中长名; 而 CSS 选择器 `.old` / 字符串
