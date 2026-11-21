@@ -519,7 +519,10 @@
      而**字号与行高不需要**: antd 没在单元格里写这两条 ⇒ 我们在 th 上直接声明,
      直接声明永远赢过继承来的值。
    ⚠️ 这条规则只作用于**文档总表** (.doc-page): 抽屉里的单份文档详情
-     (DocumentDetailPanel) 与其它页面的表格都不受影响。 */
+     (DocumentDetailPanel) 与其它页面的表格都不受影响。
+   ⚠️ **有守卫钉住 32px 这条基线**: tests/uxv4PrdItems.test.ts 从**样式层的实际取值**
+     把行高算出来 (字号 × 行高 + 上下内边距 + 1px 边框 = 27px) 并断言 ≤ 32px ⇒
+     改这条规则或改对应 token 都会立刻红 (antd 升级改了 padding 也会被算出来)。 */
 .doc-page .ant-table-thead > tr > th
 {
   font-size: var(--text-table);
