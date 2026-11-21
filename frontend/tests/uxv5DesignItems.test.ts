@@ -28,6 +28,10 @@ const read = (...p: string[]) => readFileSync(join(SRC, ...p), 'utf8')
 const OFFICE_CSS = read('styles', 'office.css')
 const CHAT_CSS = read('styles', 'views', 'chat.css')
 const VIRTUAL_OFFICE = read('components', 'VirtualOffice.tsx')
+// ⭐ 2026-11-21: 缩放的**数学**搬进了纯函数模块 (components/officeFit.ts) ——
+//   jsdom 没有布局引擎, 那段数学留在组件里就等于没人守 ⇒ 搬出来才能被单测钉住。
+//   ⇒ 下面「只缩不放」那条判据跟着搬 (判据本身一个字没改)。
+const OFFICE_FIT = read('components', 'officeFit.ts')
 const OFFICE_SCENE = read('components', 'OfficeScene.tsx')
 const EMPLOYEE_WORKSPACE = read('components', 'EmployeeWorkspace.tsx')
 const CHAT_RETRIEVAL_PAGE = read('components', 'pages', 'ChatRetrievalPage.tsx')
@@ -47,7 +51,8 @@ describe('⭐⭐ 设计 P1-2: 办公室 9 个工位一屏可见', () => {
     expect(VIRTUAL_OFFICE).toMatch(/--office-fit-scale/)
     expect(VIRTUAL_OFFICE).toMatch(/--office-fit-h/)
     // 只缩不放: 放大到 1 以上场景会失真
-    expect(VIRTUAL_OFFICE).toMatch(/Math\.min\(1,/)
+    // ⚠️ 2026-11-21: 这条判据跟着缩放数学一起搬进了 officeFit.ts (见上面的注释)
+    expect(OFFICE_FIT).toMatch(/Math\.min\(1,/)
     // 量的是"房间的自然尺寸"与"页面剩余高度"
     expect(VIRTUAL_OFFICE).toMatch(/room\.offsetHeight/)
     expect(VIRTUAL_OFFICE).toMatch(/page\.clientHeight/)
@@ -67,6 +72,16 @@ describe('⭐⭐ 设计 P1-2: 办公室 9 个工位一屏可见', () => {
     const btn = VIRTUAL_OFFICE.indexOf('office-fit-view')
     expect(ctl).toBeGreaterThan(-1)
     expect(btn).toBeGreaterThan(ctl)
+  })
+  it('⭐⭐⭐ 缩放后页面不会多出一截滚动条 (场景裁溢出 + 滚动条位置固定)', () => {
+    // ⭐⭐ 2026-11-21 欠账修复: transform **不改布局高度** ⇒ 占位高度收窄之后,
+    //   若房间比占位高一点点 (取整 / 字体到位 / 墙变高), 那一点点会溢出到
+    //   页面上 ⇒ scrollHeight 反而比 clientHeight 大 ⇒ P1-2 的验收线破了。
+    // ⇒ ① 场景裁掉溢出 (clip, 不是 hidden —— hidden 会造出滚动容器)。
+    expect(OFFICE_CSS).toMatch(/\.office-scene\s*\{[^}]*overflow:\s*clip/)
+    // ⇒ ② 滚动条位置固定: 滚动条消失 ⇒ 内容变宽 ⇒ 墙(宽高比 64:8)变高
+    //   ⇒ 房间的自然高度变大 ⇒ 第一次算出来的系数当场过期。
+    expect(OFFICE_CSS).toMatch(/\.office-page\s*\{[^}]*scrollbar-gutter:\s*stable/)
   })
 })
 

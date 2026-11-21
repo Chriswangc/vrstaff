@@ -168,6 +168,26 @@ describe('PRD F-06 · 窄抽屉(560px)里的表格不逐字折行', () => {
     expect(code, '第二行没有带上大小').toMatch(/record\.size/)
   })
 
+  it('⭐⭐⭐ 表头行高 ≤ 32px (F-06-c 的截图基线): 表头必须压紧', () => {
+    // ⭐⭐ 2026-11-21 欠账修复: 浏览器级实测 (e2e/uxv4Layout.spec.ts F-06-a)
+    //   表头行高 **39px** = 行盒 22px (antd 默认 14px × 1.5714) + 上下内边距 8px×2
+    //   + 1px 边框 ⇒ 破了 F-06-c 的 ≤ 32px 基线 (断言 39 > 32 ⇒ 红)。
+    // ⇒ 表头改成: 字号 --text-table (12px) + 行高 --leading-body (1.5)
+    //   + 上下内边距 --space-1 (4px) ⇒ 18+8+1 = **27px** ✓。
+    // ⚠️ 这条只守**样式层**: 真像素仍由浏览器级 e2e 量 (jsdom 没有布局引擎)。
+    const body = allRuleBodies(KNOWLEDGE_CSS, '.doc-page .ant-table-thead > tr > th')
+    expect(body, 'knowledge.css 里没有「文档表格表头压紧」的规则 ⇒ 表头仍是 39px').not.toBe('')
+    expect(body, '表头字号没走 --text-table (12px) ⇒ 行高压不下来').toMatch(
+      /font-size:\s*var\(--text-table\)/,
+    )
+    expect(body, '表头行高没走 --leading-body ⇒ 「表头占几行」的判定会飘').toMatch(
+      /line-height:\s*var\(--leading-body\)/,
+    )
+    expect(body, '表头上下内边距没收 ⇒ 行高仍超 32px').toMatch(
+      /padding-block:\s*var\(--space-1\)/,
+    )
+  })
+
   it('⭐⭐ 样式层: 文件名单元格的省略号规则齐全', () => {
     for (const cls of ['.doc-name-cell', '.doc-name-cell-text', '.doc-name-cell-meta']) {
       const body = allRuleBodies(KNOWLEDGE_CSS, cls)

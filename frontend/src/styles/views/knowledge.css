@@ -497,6 +497,36 @@
   margin-bottom: var(--space-1);
 }
 
+/* ⭐⭐⭐ 2026-11-21 批次 UX-v6 欠账修复 (PRD F-06-a / F-06-c):
+   560px 抽屉里的文档表格 —— 表头必须**既矮又单行**。
+
+   ⭐ 实测(2026-11-21, 浏览器级 e2e/uxv4Layout.spec.ts F-06-a):
+     表头行高 **39px** ⇒ 破了 F-06-c 的 ≤ 32px 基线。
+     39px = 行盒 22px (antd 默认 14px 字号 × 1.5714) + 上下内边距 8px×2 + 1px 边框。
+     ⇒ 表头其实**已经是单行**(列已收成 文件名/状态/操作 三列),
+        破线的是**行高**, 不是折行 —— 但 F-06-c 的 ≤32px 是硬基线, 照样要收。
+
+   ⇒ 表头改成: 字号 --text-table (12px, 表格专用刻度) + 行高 --leading-body (1.5)
+     + 上下内边距 --space-1 (4px) ⇒ 行高 18+8+1 = **27px** ✓ ≤ 32px;
+     内容高 18+8 = 26 ⇒ 26 ÷ 18 ≈ 1.44 ⇒ 「表头占几行」判定仍是 1 行 ✓
+     (真折成两行时 44 ÷ 18 ≈ 2.4 ⇒ 判定照样能抓到折行, 没有把守卫放宽)。
+
+   ⚠️ 为什么**只有内边距**要 !important:
+     antd v5 的表格样式是**运行时注入**的 (CSS-in-JS), 它的选择器
+     `.ant-table-wrapper .ant-table.ant-table-small .ant-table-thead>tr>th`
+     特异性 (0,4,2) **高于**我们能自己构造的选择器 ⇒ 不加 !important 压不住
+     (而且胜负还取决于注入顺序 ⇒ 换个构建顺序就翻车)。
+     而**字号与行高不需要**: antd 没在单元格里写这两条 ⇒ 我们在 th 上直接声明,
+     直接声明永远赢过继承来的值。
+   ⚠️ 这条规则只作用于**文档总表** (.doc-page): 抽屉里的单份文档详情
+     (DocumentDetailPanel) 与其它页面的表格都不受影响。 */
+.doc-page .ant-table-thead > tr > th
+{
+  font-size: var(--text-table);
+  line-height: var(--leading-body);
+  padding-block: var(--space-1) !important;
+}
+
 .doc-page-subtitle
 {
   color: var(--text-tertiary);

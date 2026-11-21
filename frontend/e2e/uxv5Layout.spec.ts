@@ -134,8 +134,15 @@ test.describe('2026-11-20 UX-v5 · 布局断言', () => {
 
     // ---------- ② 员工工作台的「对话」页签 ----------
     // 走名册进一个员工的工作台 ⇒ 打开「对话」页签
+    // ⭐⭐ 2026-11-21 欠账修复: 原来的选择器
+    //   `[data-testid^="roster-employee-"], .roster-row-item`
+    //   指向的两个锚点**源码里从来就不存在** ⇒ 这条用例从写下那天起就不可能通过
+    //   (浏览器级实测: locator 30s 超时, 元素找不到)。
+    //   名册卡真实的锚点是 `employee-card-<employee_id>` (EmployeesRoster.tsx),
+    //   同一批 e2e (chat / identity / extensions / promiseHonesty / views) 用的就是它
+    //   ⇒ 这里改指向真实锚点; **断言本身(三块同形 + 同一条左缘轴)一个字没动**。
     await gotoView(page, 'employees')
-    const firstEmployee = page.locator('[data-testid^="roster-employee-"], .roster-row-item').first()
+    const firstEmployee = page.locator('[data-testid^="employee-card-"]').first()
     await expect(firstEmployee).toBeVisible({ timeout: 30_000 })
     await firstEmployee.click()
 
