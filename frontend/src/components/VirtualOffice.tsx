@@ -59,6 +59,28 @@ function formatClock(iso: string | null): string | null {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
 }
 
+/**
+ * ⭐⭐ 窄屏判定 —— 与样式层**同一个断点** (styles/office.css 的
+ *   `@media (max-width: 1200px)`)。
+ *
+ * ⭐ 为什么窄屏不做「适应一屏」:
+ *   办公室是**3×3 的桌面场景**; 窄屏下样式层把工位收成两列/一列
+ *   ⇒ 场景本身就很高 ⇒ 「9 个工位一屏可见」在那档宽度上**做不到**。
+ *   ⇒ 硬缩的后果实测过 (2026-11-21): 375px 下缩到 **23%**
+ *     ⇒ 整间办公室变成一条**细带**, 名牌缩到看不清
+ *     ⇒ 那不是"一屏可见", 是"看不清"(截图: uxv5-P1-2-office-workspace-375x812.png)。
+ *   ⇒ 只在 3×3 那一档做缩放; 窄屏保持自然尺寸, 页面滚动
+ *     (与本批之前的形态一致 —— 之前缩放**从未下发过**, 窄屏一直是自然尺寸)。
+ *
+ * ⚠️ 改样式层断点时这里必须一起改 (两处是同一个口径)。
+ */
+const OFFICE_STACKED_MEDIA = '(max-width: 1200px)'
+
+function isOfficeStackedLayout(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
+  return window.matchMedia(OFFICE_STACKED_MEDIA).matches
+}
+
 export default function VirtualOffice() {
   const employees = useOfficeStore((s) => s.employees)
   const loading = useOfficeStore((s) => s.loading)
@@ -133,6 +155,14 @@ export default function VirtualOffice() {
     // ⚠️ 页面根元素 = 全屏目标那一个 (containerRef 挂在 .office-page 上)
     const page = containerRef.current
     if (!page) return
+    // ⭐⭐ 窄屏(工位堆成一列/两列)⇒ 一屏可见做不到 ⇒ **不缩**,
+    //   保持自然尺寸让页面滚动 (硬缩会把整间办公室压成一条细带, 见
+    //   isOfficeStackedLayout 的说明)。
+    if (isOfficeStackedLayout()) {
+      setFitScale(1)
+      setFitHeight(0)
+      return
+    }
     // ⚠️ R-15: **不碰 OfficeScene 的 DOM** ⇒ 直接在页面里找那两个盒子。
     const scene = page.querySelector('.office-scene') as HTMLElement | null
     const room = page.querySelector('.office-room') as HTMLElement | null
@@ -353,22 +383,27 @@ export default function VirtualOffice() {
             {/* ⭐⭐ 设计 P1-2 的「适应一屏」: 与沉浸/全屏**同组**的控件,
                 **不是**页头条 (F-08-b 红线: 不得新增横贯页头条) ——
                 它是场景自己的工具, 住在已有的控件组里。
-                ⭐ 默认适应 (9 个工位一屏可见), 一键可还原原始大小。 */}
-            <Tooltip
-              title={
-                fitOn
-                  ? '恢复原始大小（场景不再缩放，页面可滚动）'
-                  : '缩放到一屏：9 个工位全部可见'
-              }
-            >
-              <Button
-                size="small"
-                data-testid="office-fit-view"
-                onClick={toggleFit}
+                ⭐ 默认适应 (9 个工位一屏可见), 一键可还原原始大小。
+                ⚠️⭐ 窄屏**不显示**这个旋钮: 那档宽度下工位堆成一列,
+                  「一屏可见」做不到 ⇒ 缩放不会发生 ⇒ 摆一个按了没反应的
+                  按钮在那里 = 骗人 (见 isOfficeStackedLayout 的说明)。 */}
+            {!isOfficeStackedLayout() && (
+              <Tooltip
+                title={
+                  fitOn
+                    ? '恢复原始大小（场景不再缩放，页面可滚动）'
+                    : '缩放到一屏：9 个工位全部可见'
+                }
               >
-                {fitOn ? '原始大小' : '适应一屏'}
-              </Button>
-            </Tooltip>
+                <Button
+                  size="small"
+                  data-testid="office-fit-view"
+                  onClick={toggleFit}
+                >
+                  {fitOn ? '原始大小' : '适应一屏'}
+                </Button>
+              </Tooltip>
+            )}
             <Tooltip
               title={immersive ? '退出沉浸（Esc）' : '沉浸模式：藏起侧栏与顶栏（F）'}
             >

@@ -215,4 +215,40 @@ describe('⭐⭐⭐ 办公室缩放: 场景晚于首帧出现 ⇒ 缩放仍要�
       expect(page.style.getPropertyValue('--office-fit-h')).toBe('auto')
     })
   })
+
+  it('⭐⭐⭐ 窄屏(工位堆成一列)⇒ 不缩放, 「适应一屏」旋钮也不出现', async () => {
+    // ⭐⭐ 2026-11-21 实测: 375px 下若照缩, 系数会被压到 **23%**
+    //   ⇒ 整间办公室变成一条**细带**, 名牌缩到看不清
+    //   ⇒ 那不是"一屏可见", 是"看不清"。
+    //   ⇒ 窄屏只保留自然尺寸(页面滚动), 且**不摆**一个按了没反应的旋钮。
+    const original = window.matchMedia
+    window.matchMedia = ((query: string) => ({
+      matches: true,
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia
+    try {
+      await mockOverview([emp()])
+      render(<VirtualOffice />)
+      await waitFor(() => {
+        expect(screen.getByTestId('office-desk-finance')).toBeTruthy()
+      })
+      const page = document.querySelector('[data-testid="office-page"]') as HTMLElement
+      await waitFor(() => {
+        expect(page.style.getPropertyValue('--office-fit-scale')).toBe('1')
+        expect(page.style.getPropertyValue('--office-fit-h')).toBe('auto')
+      })
+      expect(
+        screen.queryByTestId('office-fit-view'),
+        '窄屏不该出现「适应一屏」旋钮 (那档宽度下缩放不会发生)',
+      ).toBeFalsy()
+    } finally {
+      window.matchMedia = original
+    }
+  })
 })
