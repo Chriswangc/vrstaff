@@ -298,7 +298,7 @@ function MessageActions({
       ) : null}
 
       <span
-        className="chat-box chat-box--ml-auto-fs-xs-c-muted"
+        className="chat-disclaimer-note"
       >
         以上信息仅供参考，以最新技术文档为准。
       </span>
@@ -352,7 +352,7 @@ function SourcesPanel({ sources, hidden }: { sources: SourceItem[]; hidden?: num
             style={cssVars({ '--fe-cursor': clickable ? 'pointer' : 'default' })}
           >
             <span
-              className="chat-text chat-text--c-brand-fw-600-fs2-0-fs-xs"
+              className="chat-source-index"
             >
               {/* ⭐ 2026-10-22 (缺陷 A-4): 渲染**后端给的编号**,
                   不用数组下标 i+1。
@@ -360,7 +360,7 @@ function SourcesPanel({ sources, hidden }: { sources: SourceItem[]; hidden?: num
                   用户点不到依据。后端缺 index 时**不渲染编号**而不是编一个。*/}
               {typeof s.index === 'number' ? `[${s.index}]` : ''}
             </span>
-            <span className="chat-row chat-row--fw-500-ov-hidden-tov-ellipsis-ws-nowrap">
+            <span className="chat-source-title">
               {s.title}
             </span>
             {clickable && (
@@ -369,7 +369,7 @@ function SourcesPanel({ sources, hidden }: { sources: SourceItem[]; hidden?: num
               />
             )}
             {s.source && (
-              <span className="chat-row-c chat-row-c--c-muted-fs-xs-ov-hidden-tov-ellipsis-ws-nowrap">
+              <span className="chat-source-label">
                 {SOURCE_LABEL[s.source] ?? s.source}
               </span>
             )}
@@ -386,7 +386,7 @@ function SourcesPanel({ sources, hidden }: { sources: SourceItem[]; hidden?: num
           用户会以为那就是全部证据 —— 而"白召回"本身是一个质量信号。*/}
       {hidden && hidden > 0 ? (
         <div
-          className="chat-box-pt chat-box-pt--fs-xs-c-muted-pt-4"
+          className="chat-hidden-count"
         >
           还有 {hidden} 条未展示
         </div>
@@ -603,7 +603,7 @@ export default function ChatWindow({
           // (⚠️ useListData 是浅合并: item.styles 会整体替换 role.styles,
           //  所以这里必须带全量 content 样式, 不能只写差异)
           content: editing ? (
-            <div className="chat-block-fd chat-block-fd--d-flex-fd-col-g-8-mw-260">
+            <div className="chat-edit-box">
               <Input.TextArea
                 value={editingText}
                 onChange={(e) => setEditingText(e.target.value)}
@@ -722,11 +722,11 @@ export default function ChatWindow({
   if (messages.length === 0) {
     return (
       <div
-        className="chat-block-h chat-block-h--h-full-d-flex-fd-col-mh-0"
+        className="chat-window"
       >
         <div
           ref={scrollRef}
-          className="chat-block-fx chat-block-fx--fx-1-mh-0-ov-auto-d-flex-fd-col"
+          className="chat-message-scroll"
         >
           {/* ⭐ 空态展示区整段条件渲染
               文案取不到（未加载 / 后端不可达）时这里什么都不渲染, 只留下
@@ -754,7 +754,7 @@ export default function ChatWindow({
             <div
               // 同上: 浏览器级回归要能断言"推荐词来自 duties、不是别家领域"。
               data-testid="chat-empty-suggestions"
-              className="chat-box-p chat-box-p--p-0-24px-16px-maw-chat-max-width-m-0-auto-w-full">
+              className="chat-suggestions">
               {/* ⭐⭐ 2026-11-19 批次 UX-v3 (设计 P0-10 / C-1): 推荐词改
                   **chip 形态** —— 此前每条是**半宽**的整条带框长条
                   (实测 510px / 858px 不等), 与下方真正的输入框在边框/圆角/高度上
@@ -805,15 +805,15 @@ export default function ChatWindow({
   //   旧版注释)。滚动与钉底逻辑一行不动 —— Bubble.List 只是渲染层。
   return (
     <div
-      className="chat-block-h chat-block-h--h-full-d-flex-fd-col-mh-0"
+      className="chat-window"
     >
       <div
         ref={scrollRef}
         onScroll={handleScroll}
-        className="chat-block-fx-3 chat-block-fx-3--fx-1-mh-0-ov-auto-overflow-anchor-none"
+        className="chat-stream-scroll"
       >
         <div
-          className="chat-box-maw chat-box-maw--maw-chat-max-width-m-0-auto-p-24px-24px-12px"
+          className="chat-content-column"
         >
           {/* ⚠️ autoScroll=false: 钉底由自建的 stickToBottom (<60px 判定) 负责,
               Bubble.List 内置 autoScroll 操作的是它自己的滚动容器, 双方叠加
@@ -844,7 +844,7 @@ export default function ChatWindow({
           ) : (
             <InfoCircleOutlined className="fe-icon-brand-text" />
           )}
-          <span className="chat-block-fx-4 chat-block-fx-4--fx-1-mw-0">
+          <span className="chat-stopped-note">
             {chatError ? `生成失败：${chatError}` : '已停止生成，已生成的内容已保留。'}
           </span>
           <Button size="small" icon={<RedoOutlined />} onClick={handleRetryFromBanner}>
@@ -877,7 +877,7 @@ export default function ChatWindow({
             className="chat-composer-fade"
           />
         {!isStreaming && FOLLOW_UP_PROMPTS.length > 0 && (
-          <div className="chat-box-mb chat-box-mb--mb-10">
+          <div className="chat-follow-up-prompts">
             {/* ⭐ 2026-11-19 批次 UX-v3 (设计 P0-10): 追问推荐词与空态
                 推荐词**同一套** chip 形态 (此前是另一套内联样式)。 */}
             <Prompts

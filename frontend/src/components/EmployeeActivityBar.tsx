@@ -39,7 +39,7 @@ function EmployeeActivityBarImpl() {
     >
       {/* ---------- 受理人 ---------- */}
       {employee && (
-        <div className="eab-block-ai eab-block-ai--d-flex-ai-center-g-space-2-mw-0">
+        <div className="chat-activity-assignee">
           <EmployeeAvatar
             employeeId={employee.avatar || employee.employeeId}
             size={22}
@@ -54,7 +54,7 @@ function EmployeeActivityBarImpl() {
             {employee.displayName}
           </span>
           {employee.title && (
-            <span className="eab-text eab-text--fs-xs-c-muted">
+            <span className="chat-activity-assignee-title">
               {employee.title}
             </span>
           )}
@@ -66,33 +66,33 @@ function EmployeeActivityBarImpl() {
         <div
           role="status"
           aria-live="polite"
-          className="eab-row eab-row--d-flex-ai-center-g-space-2-fs-xs-c-secondary"
+          className="chat-activity-status"
         >
           <span
             className="status-dot-live"
             aria-hidden="true"
           />
           <span
-            className="eab-row-ff eab-row-ff--ff-font-mono-ov-hidden-tov-ellipsis-ws-nowrap"
+            className="chat-activity-tool"
           >
             {currentTool}
           </span>
-          {isStreaming && <span className="eab-text-v eab-text-v--c-muted">调用中…</span>}
+          {isStreaming && <span className="chat-activity-running">调用中…</span>}
         </div>
       )}
 
       {/* ---------- 动作流水 ---------- */}
       {actions.length > 0 && (
         <ul
-          className="eab-block-lst eab-block-lst--lst-none-m-0-p-0-d-flex-fd-col-g-4"
+          className="chat-activity-action-list"
         >
           {actions.map((a, i) => (
             <li
               key={`${a.actionId ?? 'a'}-${i}`}
-              className="eab-block-ai-2 eab-block-ai-2--d-flex-ai-baseline-g-space-2-fs-xs-mw-0"
+              className="chat-activity-action-row"
             >
               <span
-                className="eab-box eab-box--ff-font-mono-fs2-0-mw-56 fe-color" style={cssVars({ '--fe-color': RISK_TONE_BY_RISK[a.riskLevel] ?? 'var(--text-tertiary)' })}
+                className="chat-activity-risk fe-color" style={cssVars({ '--fe-color': RISK_TONE_BY_RISK[a.riskLevel] ?? 'var(--text-tertiary)' })}
               >
                 {RISK_LABELS[a.riskLevel]?.text ?? a.riskLevel}
               </span>
@@ -103,7 +103,7 @@ function EmployeeActivityBarImpl() {
               </span>
               {a.argsPreview && (
                 <span
-                  className="eab-block-c eab-block-c--c-muted-ov-hidden-tov-ellipsis-ws-nowrap-mw-0"
+                  className="chat-activity-args"
                 >
                   {a.argsPreview}
                 </span>
@@ -122,11 +122,11 @@ function EmployeeActivityBarImpl() {
           data-testid="approval-prompt"
           className="status-ring-pending"
         >
-          <span className="eab-text-c eab-text-c--c-warning-fs2-0">等审批</span>
-          <span className="eab-block-ff eab-block-ff--ff-font-mono-mw-0-ov-hidden-tov-ellipsis-ws-nowrap">
+          <span className="chat-activity-pending-label">等审批</span>
+          <span className="chat-activity-approval-tool">
             {approval.toolName}
           </span>
-          <span className="eab-text-fs2 eab-text-fs2--c-muted-fs2-0">
+          <span className="chat-activity-paused-note">
             任务已挂起, 需管理员批准后自动继续
           </span>
         </div>

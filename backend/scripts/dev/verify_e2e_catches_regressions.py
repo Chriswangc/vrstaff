@@ -4613,10 +4613,10 @@ def main() -> int:
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeActivityBar.tsx",
             # ⭐ 2026-10-29 批次 8-E: T18 把**内联样式搬进 CSS 原子类** ⇒
             #   `style={{ color: 'var(--warning)', flexShrink: 0 }}` 变成
-            #   `className="eab-text-c eab-text-c--c-warning-fs2-0"`。
+            #   `className="chat-activity-pending-label"`。
             #   守卫断言的是**渲染后的文字**（screen.getByText('等审批')）⇒ 变异照样打红。
-            r'^([ \t]+)<span className="eab-text-c eab-text-c--c-warning-fs2-0">等审批</span>$',
-            r'\1<span className="eab-text-c eab-text-c--c-warning-fs2-0">待审批</span>',
+            r'^([ \t]+)<span className="chat-activity-pending-label">等审批</span>$',
+            r'\1<span className="chat-activity-pending-label">待审批</span>',
             ["tests/employeeActivityBar.test.tsx"],
         ),
         (

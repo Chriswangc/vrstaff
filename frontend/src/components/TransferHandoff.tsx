@@ -84,7 +84,7 @@ export function TransferHandoff({ transfer }: { transfer: TransferInfo }) {
       <div className="chat-handoff-text">
         {transfer.fromRole && transfer.fromRole !== transfer.toAgent && (
           <div>
-            {transfer.fromRole} <span className="handoff-text-c handoff-text-c--c-muted">→</span>{' '}
+            {transfer.fromRole} <span className="chat-handoff-arrow">→</span>{' '}
             <Text strong>{transfer.toAgent}</Text>
           </div>
         )}
@@ -94,10 +94,10 @@ export function TransferHandoff({ transfer }: { transfer: TransferInfo }) {
           </div>
         )}
         {transfer.reason && (
-          <div className="handoff-text-c handoff-text-c--c-muted">转接原因: {transfer.reason}</div>
+          <div className="chat-handoff-arrow">转接原因: {transfer.reason}</div>
         )}
         {connected && elapsed > 0 && (
-          <div className="handoff-text-c handoff-text-c--c-muted">
+          <div className="chat-handoff-arrow">
             已等待 {elapsed} 秒，坐席将尽快接入
           </div>
         )}

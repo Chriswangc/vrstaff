@@ -18,7 +18,7 @@
 }
 
 /* ChatWindow.tsx */
-.chat-box--ml-auto-fs-xs-c-muted
+.chat-disclaimer-note
 {
   margin-left: auto;
   font-size: var(--text-xs);
@@ -67,7 +67,7 @@
 }
 
 /* ChatWindow.tsx */
-.chat-text--c-brand-fw-600-fs2-0-fs-xs
+.chat-source-index
 {
   color: var(--brand);
   font-weight: 600;
@@ -76,7 +76,7 @@
 }
 
 /* ChatWindow.tsx */
-.chat-row--fw-500-ov-hidden-tov-ellipsis-ws-nowrap
+.chat-source-title
 {
   font-weight: 500;
   overflow: hidden;
@@ -85,7 +85,7 @@
 }
 
 /* ChatWindow.tsx */
-.chat-row-c--c-muted-fs-xs-ov-hidden-tov-ellipsis-ws-nowrap
+.chat-source-label
 {
   color: var(--text-tertiary);
   font-size: var(--text-xs);
@@ -95,7 +95,7 @@
 }
 
 /* ChatWindow.tsx */
-.chat-box-pt--fs-xs-c-muted-pt-4
+.chat-hidden-count
 {
   font-size: var(--text-xs);
   color: var(--text-tertiary);
@@ -109,7 +109,7 @@
 }
 
 /* ChatWindow.tsx */
-.chat-block-fd--d-flex-fd-col-g-8-mw-260
+.chat-edit-box
 {
   display: flex;
   flex-direction: column;
@@ -118,7 +118,7 @@
 }
 
 /* ChatWindow.tsx */
-.chat-block-h--h-full-d-flex-fd-col-mh-0
+.chat-window
 {
   height: 100%;
   display: flex;
@@ -135,7 +135,7 @@
 }
 
 /* ChatWindow.tsx */
-.chat-block-fx--fx-1-mh-0-ov-auto-d-flex-fd-col
+.chat-message-scroll
 {
   flex: 1;
   min-height: 0;
@@ -160,7 +160,7 @@
 }
 
 /* ChatWindow.tsx */
-.chat-box-p--p-0-24px-16px-maw-chat-max-width-m-0-auto-w-full
+.chat-suggestions
 {
   padding: 0 24px 16px;
   max-width: var(--chat-max-width);
@@ -193,7 +193,7 @@
 }
 
 /* ChatWindow.tsx */
-.chat-block-fx-3--fx-1-mh-0-ov-auto-overflow-anchor-none
+.chat-stream-scroll
 {
   flex: 1;
   min-height: 0;
@@ -202,7 +202,7 @@
 }
 
 /* ChatWindow.tsx */
-.chat-box-maw--maw-chat-max-width-m-0-auto-p-24px-24px-12px
+.chat-content-column
 {
   max-width: var(--chat-max-width);
   margin: 0 auto;
@@ -226,7 +226,7 @@
 }
 
 /* ChatWindow.tsx */
-.chat-block-fx-4--fx-1-mw-0
+.chat-stopped-note
 {
   flex: 1;
   min-width: 0;
@@ -245,7 +245,7 @@
 }
 
 /* ChatWindow.tsx */
-.chat-box-mb--mb-10
+.chat-follow-up-prompts
 {
   margin-bottom: var(--space-3);
 }
@@ -264,7 +264,7 @@
 }
 
 /* EmployeeActivityBar.tsx */
-.eab-block-ai--d-flex-ai-center-g-space-2-mw-0
+.chat-activity-assignee
 {
   display: flex;
   align-items: center;
@@ -285,15 +285,15 @@
 }
 
 /* EmployeeActivityBar.tsx · Sidebar.tsx */
-.eab-text--fs-xs-c-muted,
-.side-text--fs-xs-c-muted
+.chat-activity-assignee-title,
+.chat-sidebar-owner
 {
   font-size: var(--text-xs);
   color: var(--text-tertiary);
 }
 
 /* EmployeeActivityBar.tsx */
-.eab-row--d-flex-ai-center-g-space-2-fs-xs-c-secondary
+.chat-activity-status
 {
   display: flex;
   align-items: center;
@@ -313,7 +313,7 @@
 }
 
 /* EmployeeActivityBar.tsx */
-.eab-row-ff--ff-font-mono-ov-hidden-tov-ellipsis-ws-nowrap
+.chat-activity-tool
 {
   font-family: var(--font-mono);
   overflow: hidden;
@@ -322,15 +322,15 @@
 }
 
 /* EmployeeActivityBar.tsx · TransferHandoff.tsx */
-.eab-text-v--c-muted,
-.handoff-text-c--c-muted
+.chat-activity-running,
+.chat-handoff-arrow
 {
   color: var(--text-tertiary);
 }
 
 /* EmployeeActivityBar.tsx · NotificationDrawer.tsx */
-.eab-block-lst--lst-none-m-0-p-0-d-flex-fd-col-g-4,
-.notif-block-g--lst-none-m-0-p-0-d-flex-fd-col-g-4
+.chat-activity-action-list,
+.chat-notification-busy-list
 {
   list-style: none;
   margin: 0;
@@ -341,7 +341,7 @@
 }
 
 /* EmployeeActivityBar.tsx */
-.eab-block-ai-2--d-flex-ai-baseline-g-space-2-fs-xs-mw-0
+.chat-activity-action-row
 {
   display: flex;
   align-items: baseline;
@@ -351,7 +351,7 @@
 }
 
 /* EmployeeActivityBar.tsx */
-.eab-box--ff-font-mono-fs2-0-mw-56
+.chat-activity-risk
 {
   font-family: var(--font-mono);
   flex-shrink: 0;
@@ -369,7 +369,7 @@
 }
 
 /* EmployeeActivityBar.tsx */
-.eab-block-c--c-muted-ov-hidden-tov-ellipsis-ws-nowrap-mw-0
+.chat-activity-args
 {
   color: var(--text-tertiary);
   overflow: hidden;
@@ -394,14 +394,14 @@
 }
 
 /* EmployeeActivityBar.tsx */
-.eab-text-c--c-warning-fs2-0
+.chat-activity-pending-label
 {
   color: var(--warning);
   flex-shrink: 0;
 }
 
 /* EmployeeActivityBar.tsx */
-.eab-block-ff--ff-font-mono-mw-0-ov-hidden-tov-ellipsis-ws-nowrap
+.chat-activity-approval-tool
 {
   font-family: var(--font-mono);
   min-width: 0;
@@ -411,14 +411,14 @@
 }
 
 /* EmployeeActivityBar.tsx */
-.eab-text-fs2--c-muted-fs2-0
+.chat-activity-paused-note
 {
   color: var(--text-tertiary);
   flex-shrink: 0;
 }
 
 /* NotificationDrawer.tsx */
-.notif-col--d-flex-fd-col-g-space-4
+.chat-notification-drawer
 {
   display: flex;
   flex-direction: column;
@@ -426,21 +426,21 @@
 }
 
 /* NotificationDrawer.tsx */
-.notif-text--fs-sm-c-secondary
+.chat-notification-streaming-note
 {
   font-size: var(--text-sm);
   color: var(--text-secondary);
 }
 
 /* NotificationDrawer.tsx */
-.notif-text-c--fs-sm-c-muted
+.chat-notification-empty
 {
   font-size: var(--text-sm);
   color: var(--text-tertiary);
 }
 
 /* NotificationDrawer.tsx */
-.notif-block--lst-none-m-0-p-0-d-flex-fd-col-g-6
+.chat-notification-approval-list
 {
   list-style: none;
   margin: 0;
@@ -451,7 +451,7 @@
 }
 
 /* NotificationDrawer.tsx */
-.notif-block-ai--d-flex-ai-center-g-6-fs-xs-c-secondary-fw-600-mb-6
+.chat-notification-section-head
 {
   display: flex;
   align-items: center;
@@ -463,7 +463,7 @@
 }
 
 /* ChatRetrievalPage.tsx */
-.chatpage-block--d-flex-fd-col-fx-1-mh-0-h-full
+.chat-retrieval-page
 {
   display: flex;
   flex-direction: column;
@@ -473,7 +473,7 @@
 }
 
 /* ChatRetrievalPage.tsx */
-.chatpage-block-ov--fx-1-mh-0-ov-hidden
+.chat-retrieval-chat-body
 {
   flex: 1;
   min-height: 0;
@@ -481,7 +481,7 @@
 }
 
 /* Sidebar.tsx */
-.side-block--d-flex-fd-col-mw-0
+.chat-sidebar-conversation-item
 {
   display: flex;
   flex-direction: column;
@@ -494,7 +494,7 @@
    ⇒ 现在与会话列表的其它文字同档 (12px), 与左栏条目对齐。
    ⚠️ 旧档 (--text-base) 的规则**已删** —— 留着就是死规则
      (deadCssClassGuard 会红: 类名在 CSS 里有规则, 但没有任何组件用上它)。 */
-.side-row--fs-sm-c-primary-ov-hidden-tov-ellipsis-ws-nowrap
+.chat-sidebar-conversation-title
 {
   font-size: var(--text-sm);
   color: var(--text-primary);
@@ -540,7 +540,7 @@
 }
 
 /* Sidebar.tsx */
-.side-box--c-brand-mr-6
+.chat-sidebar-conversation-owner
 {
   color: var(--brand);
   margin-right: var(--space-2);
@@ -1150,7 +1150,7 @@
     padding-right: var(--space-4);
   }
 
-  .chat-box-p--p-0-24px-16px-maw-chat-max-width-m-0-auto-w-full {
+  .chat-suggestions {
     padding-left: var(--space-4);
     padding-right: var(--space-4);
   }
@@ -1170,7 +1170,7 @@
    ============================================================ */
 @media (max-width: 768px) {
   .chat-empty-welcome,
-  .chat-box-p--p-0-24px-16px-maw-chat-max-width-m-0-auto-w-full,
+  .chat-suggestions,
   .chat-composer {
     max-width: 100%;
   }
@@ -1178,7 +1178,7 @@
 
 @media (max-width: 480px) {
   .chat-empty-welcome,
-  .chat-box-p--p-0-24px-16px-maw-chat-max-width-m-0-auto-w-full,
+  .chat-suggestions,
   .chat-composer {
     padding-left: var(--space-3);
     padding-right: var(--space-3);

@@ -80,7 +80,7 @@ describe('PRD F-05 · 对话空态三块的左缘对齐', () => {
   /** 三块的类名: 欢迎卡 / 推荐词组 / 输入区 */
   const BLOCKS = [
     '.chat-empty-welcome',
-    '.chat-box-p--p-0-24px-16px-maw-chat-max-width-m-0-auto-w-full',
+    '.chat-suggestions',
     '.chat-composer',
   ]
 

@@ -132,16 +132,16 @@ export default function Sidebar({
         group: isOwn(c) ? GROUP_MINE : GROUP_OTHERS,
         timestamp: new Date(c.updated_at || c.created_at || 0).getTime(),
         label: (
-          <div className="side-block side-block--d-flex-fd-col-mw-0">
+          <div className="chat-sidebar-conversation-item">
             <div
-              className="side-row side-row--fs-sm-c-primary-ov-hidden-tov-ellipsis-ws-nowrap fe-weight" style={cssVars({ '--fe-weight': c.id === activeId ? 500 : 400 })}
+              className="chat-sidebar-conversation-title fe-weight" style={cssVars({ '--fe-weight': c.id === activeId ? 500 : 400 })}
             >
               {c.title || `新会话 ${untitledOrdinal.get(c.id) ?? ''}`}
             </div>
-            <div className="side-text side-text--fs-xs-c-muted">
+            <div className="chat-sidebar-owner">
               {/* 他人会话额外显示归属人 —— 分区里需要一眼看出是谁的 */}
               {!isOwn(c) && (
-                <span className="side-box side-box--c-brand-mr-6">
+                <span className="chat-sidebar-conversation-owner">
                   {c.owner_name || '其他用户'}
                 </span>
               )}

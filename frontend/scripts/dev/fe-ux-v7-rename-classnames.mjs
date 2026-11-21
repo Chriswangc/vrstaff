@@ -116,17 +116,36 @@ function replaceOldTokens(text) {
 }
 
 /**
- * 摘掉基类 token (只处理字符串字面量 / 无插值模板字面量)。
- * ⚠️ token 按空白切分 ⇒ `chat-box` 不会误伤 `chat-box-p`。
+ * 摘掉基类 token。
+ *
+ * ⭐⭐ 只在 **src/ 下的组件**里做, 且只处理**含旧名的字符串字面量**
+ * (那才是 className 列表):
+ *   - `tests/` 里的大段模板字面量里也含旧类名 (断言用的), 那里摘 token 会改坏测试;
+ *   - `scripts/` 是历次批次的改名记录, 一律不动。
+ *
+ * ⭐⭐ 摘 token 时**不许动空白**:
+ *   第一版用 `split(/\s+/).join(' ')` 重排整个字面量 ⇒ 把一个跨多行的
+ *   模板字面量压成了一行 (2026-11-21 实测: tests/uxv4DesignItems.test.ts 被压坏)。
+ *   ⇒ 改成"只删掉基类 token 本身 + 它前面的空白", 其余字符逐字保留。
  */
 function dropBaseTokens(text) {
   return text.replace(
     /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`)/g,
     (lit) => {
-      if (![...DROP_BASES].some((b) => lit.includes(b))) return lit
       const inner = lit.slice(1, -1)
-      const kept = inner.split(/\s+/).filter((tok) => !DROP_BASES.has(tok))
-      return lit[0] + kept.join(' ') + lit[lit.length - 1]
+      // ⭐ 判据用**新名** (旧名在这一步已经被换掉了): 含本批新名的字面量 = className 列表
+      const hasNew = pairs.some(([, next]) =>
+        new RegExp(`(?<![A-Za-z0-9_-])${esc(next)}(?![A-Za-z0-9_-])`).test(inner))
+      if (!hasNew) return lit
+      let out = inner
+      for (const b of DROP_BASES) {
+        out = out.replace(
+          new RegExp(`\\s*(?<![A-Za-z0-9_-])${esc(b)}(?=\\s|$)`, 'g'),
+          '',
+        )
+      }
+      // 只清掉**首尾**的空白 (className 列表的首尾空白无意义), 中间的一律保留
+      return lit[0] + out.replace(/^\s+/, '').replace(/\s+$/, '') + lit[lit.length - 1]
     },
   )
 }
@@ -138,8 +157,18 @@ for (const abs of FILES) {
   if (SELF.has(rel)) continue
   const before = readFileSync(abs, 'utf8')
   let after = replaceOldTokens(before)
-  if (/\.(ts|tsx|mjs)$/.test(abs)) after = dropBaseTokens(after)
+  // 基类摘除只发生在 **src/ 下的组件**里 (tests/ 的字面量是断言, 不是 className)
+  if (/^src[\\/]/.test(rel) && /\.(ts|tsx)$/.test(abs)) after = dropBaseTokens(after)
   if (after === before) continue
+  // ⭐⭐ 改名**只许换字**, 不许动行数 —— 行数变了 = 改坏了结构 (第一版踩过:
+  //   split/join 把跨行的模板字面量压成了一行 ⇒ 直接把测试文件改成了语法错误)。
+  const beforeLines = before.split('\n').length
+  const afterLines = after.split('\n').length
+  if (beforeLines !== afterLines) {
+    console.error(`\n⚠️ ${rel}: 行数从 ${beforeLines} 变成 ${afterLines} ⇒ 改坏了结构, 已回滚`)
+    if (!DRY) writeFileSync(abs, before, 'utf8')
+    process.exit(3)
+  }
   const oldHits = [...OLD_SET].filter((o) => new RegExp(`(?<![A-Za-z0-9_-])${esc(o)}(?![A-Za-z0-9_-])`).test(after))
   const baseHits = [...DROP_BASES].filter((b) => new RegExp(`(?<![A-Za-z0-9_-])${esc(b)}(?![A-Za-z0-9_-])`).test(after))
   report.push({ rel, oldHits, baseHits })
