@@ -38,7 +38,7 @@ const FRONTEND = join(__dirname, '..')
  * ⭐ 已落地的批次 (逐批 bump)。批次号见 scripts/dev/fe-ux-v7-classnames.mjs。
  * 7 = 全部落地 ⇒ 第 ③ 条 (白名单) 生效。
  */
-const APPLIED_BATCHES = [1]
+const APPLIED_BATCHES = [1, 2]
 
 /**
  * 样式层允许存在的 `--` 类名 —— **逐条写清为什么它是人写的**。
@@ -158,11 +158,18 @@ describe('⭐⭐⭐ UX-v7 · c 类类名改名 (设计 §5 P2-1 收尾批)', () 
   })
 
   it('⭐⭐⭐ 已落地的条目: 旧名全仓 0 残留 (组件 / 样式 / 单测 / e2e / 守卫 / 注释)', () => {
+    // ⭐⭐ 必须按**类名边界**判, 不能用 includes:
+    //   `stat-number--fs-xs` 是 `stat-number--fs-xs-c-muted` 的**前缀** ——
+    //   用 includes 的话, employees.css 里那条还没改的长名会被误报成"旧名残留"
+    //   (2026-11-21 实测踩到: 批次 B2 改完 stat-number--fs-xs 后守卫假红)。
+    //   边界里连 `-` 一起算 ⇒ 前缀名不会命中长名; 而 CSS 选择器 `.old` / 字符串
+    //   `"old"` 仍然命中 (前面是 `.` / 引号, 不是类名字符)。
     const leftovers: string[] = []
     for (const abs of SOURCE_FILES) {
       const text = readFileSync(abs, 'utf8')
       for (const { old } of APPLIED) {
-        if (text.includes(old)) {
+        const re = new RegExp(`(?<![A-Za-z0-9_-])${old.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9_-])`)
+        if (re.test(text)) {
           leftovers.push(`${relative(FRONTEND, abs).replace(/\\/g, '/')}: ${old}`)
         }
       }

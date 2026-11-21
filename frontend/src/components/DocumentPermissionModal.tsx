@@ -181,10 +181,10 @@ export default function DocumentPermissionModal({ doc, open, onClose, onSaved }:
         </Button>,
       ]}
     >
-      <div className="docperm-col docperm-col--d-flex-fd-col-g-14">
+      <div className="knowledge-doc-permission-body">
         {/* 1. 可见性 (公开/私密) */}
         <div>
-          <div className="docperm-box docperm-box--mb-6-c-secondary-fs-base-fw-500">
+          <div className="knowledge-doc-permission-section-title">
             1. 可见性 (is_public)
           </div>
           <Space>
@@ -202,7 +202,7 @@ export default function DocumentPermissionModal({ doc, open, onClose, onSaved }:
 
         {/* 1.5 团队归属 */}
         <div>
-          <div className="docperm-box docperm-box--mb-6-c-secondary-fs-base-fw-500">
+          <div className="knowledge-doc-permission-section-title">
             1.5 团队归属 (team_id)
           </div>
           <Select
@@ -216,11 +216,11 @@ export default function DocumentPermissionModal({ doc, open, onClose, onSaved }:
             options={teamOptions}
           />
           {teamsError ? (
-            <div className="docperm-box-c--c-danger-fs-xs-mt-4">
+            <div className="knowledge-doc-permission-team-error">
               取不到团队列表（{teamsError}）—— 暂不能改团队归属；保存时**不会**动它。
             </div>
           ) : (
-            <div className="docperm-box-c docperm-box-c--c-muted-fs-xs-mt-4">
+            <div className="knowledge-doc-permission-team-hint">
               非公开文档仅同团队成员可见. 转移团队可改变文档归属.
               {teamsLoading ? ' 正在取团队列表…' : ''}
             </div>
@@ -229,7 +229,7 @@ export default function DocumentPermissionModal({ doc, open, onClose, onSaved }:
 
         {/* 2. 密级 */}
         <div>
-          <div className="docperm-box docperm-box--mb-6-c-secondary-fs-base-fw-500">
+          <div className="knowledge-doc-permission-section-title">
             2. 密级 (security_level)
           </div>
           <Select
@@ -243,14 +243,14 @@ export default function DocumentPermissionModal({ doc, open, onClose, onSaved }:
               { value: 'confidential', label: '机密 (confidential) — 需要 doc:read:confidential 权限 (仅 admin)' },
             ]}
           />
-          <div className="docperm-box-c docperm-box-c--c-muted-fs-xs-mt-4">
+          <div className="knowledge-doc-permission-team-hint">
             密级与用户角色绑定: viewer 仅能读 public; editor 可读 public+internal; admin 可读全部
           </div>
         </div>
 
         {/* 3. 文档状态 */}
         <div>
-          <div className="docperm-box docperm-box--mb-6-c-secondary-fs-base-fw-500">
+          <div className="knowledge-doc-permission-section-title">
             3. 文档状态 (doc_status)
           </div>
           <Select
@@ -268,7 +268,7 @@ export default function DocumentPermissionModal({ doc, open, onClose, onSaved }:
 
         {/* 4. 黑名单 */}
         <div>
-          <div className="docperm-box docperm-box--mb-6-c-secondary-fs-base-fw-500">
+          <div className="knowledge-doc-permission-section-title">
             4. 黑名单 user_id (read_deny_user)
           </div>
           <Input
@@ -277,7 +277,7 @@ export default function DocumentPermissionModal({ doc, open, onClose, onSaved }:
             placeholder="例如 user_abc123, user_def456"
             allowClear
           />
-          <div className="docperm-box-c docperm-box-c--c-muted-fs-xs-mt-4">
+          <div className="knowledge-doc-permission-team-hint">
             黑名单优先级最高, 即使公开/同团队也被拒绝
           </div>
         </div>
@@ -286,16 +286,16 @@ export default function DocumentPermissionModal({ doc, open, onClose, onSaved }:
         <div
           className="docperm-panel"
         >
-          <div className="docperm-box-fs docperm-box-fs--fs-sm-fw-600-c-secondary-mb-6">
+          <div className="knowledge-doc-permission-preview-title">
             访问范围预览
           </div>
           {visibleTo.length > 0 && (
-            <div className="docperm-box-fs-2 docperm-box-fs-2--fs-sm-c-success-mb-4">
+            <div className="knowledge-doc-permission-visible">
               可见: {visibleTo.join(' / ')}
             </div>
           )}
           {hiddenFrom.length > 0 && (
-            <div className="docperm-text-fs docperm-text-fs--fs-sm-c-danger">
+            <div className="knowledge-doc-permission-hidden">
               不可见: {hiddenFrom.join(' / ')}
             </div>
           )}

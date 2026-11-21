@@ -52,7 +52,7 @@
 }
 
 /* DocumentDetailPanel.tsx */
-.docdetail-col--d-flex-fd-col-g-space-4
+.knowledge-doc-detail
 {
   display: flex;
   flex-direction: column;
@@ -72,7 +72,7 @@
 }
 
 /* DocumentDetailPanel.tsx */
-.docdetail-col-g--d-flex-fd-col-g-8
+.knowledge-doc-detail-meta
 {
   display: flex;
   flex-direction: column;
@@ -80,7 +80,7 @@
 }
 
 /* DocumentDetailPanel.tsx */
-.docdetail-text--fs-sm-c-secondary
+.knowledge-doc-detail-meta-text
 {
   font-size: var(--text-sm);
   color: var(--text-secondary);
@@ -96,22 +96,22 @@
      文档列表里还有那一列) ⇒ 一并删掉。 */
 
 /* DocumentManager.tsx · DocumentPermissionModal.tsx */
-.doc-text--fs-sm-c-danger,
-.docperm-text-fs--fs-sm-c-danger
+.knowledge-doc-import-error,
+.knowledge-doc-permission-hidden
 {
   font-size: var(--text-sm);
   color: var(--danger);
 }
 
 /* DocumentManager.tsx · GraphView.tsx */
-.doc-text-fw--fw-500,
-.graph-text--fw-500
+.knowledge-doc-list-name,
+.knowledge-graph-neighbor-name
 {
   font-weight: 500;
 }
 
 /* DocumentManager.tsx · 8-W: 内联预览区 (不套 Modal) 的容器与标题行 */
-.doc-block--mb-16
+.knowledge-doc-preview-panel
 {
   margin-bottom: 16px;
 }
@@ -140,7 +140,7 @@
 }
 
 /* DocumentManager.tsx */
-.doc-row--d-inline-flex-ai-center-g-8
+.knowledge-doc-toolbar-chip
 {
   display: inline-flex;
   align-items: center;
@@ -148,7 +148,7 @@
 }
 
 /* DocumentManager.tsx */
-.doc-text-fs--fs-xs-c-secondary-fw-600
+.knowledge-doc-toolbar-chip-label
 {
   font-size: var(--text-xs);
   color: var(--text-secondary);
@@ -156,8 +156,8 @@
 }
 
 /* DocumentManager.tsx · RetrievalConfigDrawer.tsx */
-.doc-text-fs-2--fs-xs-c-muted,
-.rcfg-text--fs-xs-c-muted
+.knowledge-doc-grouping-hint,
+.knowledge-retrieval-role-hint
 {
   font-size: var(--text-xs);
   color: var(--text-tertiary);
@@ -172,7 +172,7 @@
 }
 
 /* DocumentPermissionModal.tsx */
-.docperm-col--d-flex-fd-col-g-14
+.knowledge-doc-permission-body
 {
   display: flex;
   flex-direction: column;
@@ -180,7 +180,7 @@
 }
 
 /* DocumentPermissionModal.tsx */
-.docperm-box--mb-6-c-secondary-fs-base-fw-500
+.knowledge-doc-permission-section-title
 {
   margin-bottom: var(--space-2);
   color: var(--text-secondary);
@@ -196,7 +196,7 @@
 }
 
 /* DocumentPermissionModal.tsx */
-.docperm-box-c--c-muted-fs-xs-mt-4
+.knowledge-doc-permission-team-hint
 {
   color: var(--text-tertiary);
   font-size: var(--text-xs);
@@ -204,7 +204,7 @@
 }
 
 /* DocumentPermissionModal.tsx · 8-W: 团队列表取不到时的显式提示 */
-.docperm-box-c--c-danger-fs-xs-mt-4
+.knowledge-doc-permission-team-error
 {
   color: var(--danger);
   font-size: var(--text-xs);
@@ -222,7 +222,7 @@
 }
 
 /* DocumentPermissionModal.tsx */
-.docperm-box-fs--fs-sm-fw-600-c-secondary-mb-6
+.knowledge-doc-permission-preview-title
 {
   font-size: var(--text-sm);
   font-weight: 600;
@@ -231,7 +231,7 @@
 }
 
 /* DocumentPermissionModal.tsx */
-.docperm-box-fs-2--fs-sm-c-success-mb-4
+.knowledge-doc-permission-visible
 {
   font-size: var(--text-sm);
   color: var(--success);
@@ -239,7 +239,7 @@
 }
 
 /* GraphDrawer.tsx */
-.gdrawer-block--d-flex-jc-center-pt-80
+.knowledge-graph-drawer-loading
 {
   display: flex;
   justify-content: center;
@@ -247,7 +247,7 @@
 }
 
 /* GraphView.tsx */
-.graph-row--fx-1
+.knowledge-graph-toolbar-spacer
 {
   flex: 1;
 }
@@ -279,7 +279,7 @@
 }
 
 /* GraphView.tsx */
-.graph-box--w-10-h-10-br-50pct-fs2-0
+.knowledge-graph-dot
 {
   width: 10px;
   height: 10px;
@@ -288,7 +288,7 @@
 }
 
 /* GraphView.tsx */
-.graph-box-ml--ml-auto-op-0d65
+.knowledge-graph-legend-count
 {
   margin-left: auto;
   opacity: 0.65;
@@ -321,13 +321,13 @@
 }
 
 /* GraphView.tsx */
-.graph-box-mt--mt-16
+.knowledge-graph-attrs
 {
   margin-top: 16px;
 }
 
 /* GraphView.tsx */
-.graph-box-m--m-16px-0-8px-fs-text-md-fw-600
+.knowledge-graph-neighbors-title
 {
   margin: 16px 0 8px;
   font-size: var(--text-md);
@@ -335,7 +335,7 @@
 }
 
 /* GraphView.tsx */
-.graph-box-c--c-muted-fs-xs-ml-auto
+.knowledge-graph-neighbor-relation
 {
   color: var(--text-tertiary);
   font-size: var(--text-xs);
@@ -343,7 +343,7 @@
 }
 
 /* RetrievalConfigDrawer.tsx */
-.rcfg-col--d-flex-fd-col-g-space-5
+.knowledge-retrieval-panel
 {
   display: flex;
   flex-direction: column;
@@ -351,13 +351,13 @@
 }
 
 /* RetrievalConfigDrawer.tsx */
-.rcfg-box--mb-4
+.knowledge-retrieval-weight-group
 {
   margin-bottom: 4px;
 }
 
 /* RetrievalConfigDrawer.tsx */
-.rcfg-row--d-flex-jc-between-fs-xs-c-secondary
+.knowledge-retrieval-weight-row
 {
   display: flex;
   justify-content: space-between;
@@ -366,7 +366,7 @@
 }
 
 /* RetrievalConfigDrawer.tsx */
-.rcfg-row-d--d-inline-flex-ai-center-g-6
+.knowledge-retrieval-weight-label
 {
   display: inline-flex;
   align-items: center;
@@ -383,20 +383,20 @@
 }
 
 /* RetrievalConfigDrawer.tsx */
-.stat-number--fs-xs
+.knowledge-retrieval-weight-value
 {
   font-size: var(--text-xs);
 }
 
 /* RetrievalConfigDrawer.tsx */
-.rcfg-box-bdt--bdt-1px-solid-var-border-subtle-pt-10
+.knowledge-retrieval-permission-section
 {
   border-top: 1px solid var(--border-subtle);
   padding-top: var(--space-3);
 }
 
 /* RetrievalConfigDrawer.tsx */
-.rcfg-block--d-flex-ai-center-g-4-fw2-wrap-mb-8
+.knowledge-retrieval-permission-roles
 {
   display: flex;
   align-items: center;
@@ -426,7 +426,7 @@
 }
 
 /* RetrievalConfigDrawer.tsx */
-.rcfg-block-d-2--d-inline-flex-ai-center-g-6-fs-sm-c-secondary-mr-12
+.knowledge-retrieval-permission-role-item
 {
   display: inline-flex;
   align-items: center;

@@ -23,7 +23,7 @@ export default function GraphDrawer() {
   return (
     <Suspense
       fallback={
-        <div className="gdrawer-block gdrawer-block--d-flex-jc-center-pt-80">
+        <div className="knowledge-graph-drawer-loading">
           <Spin />
         </div>
       }

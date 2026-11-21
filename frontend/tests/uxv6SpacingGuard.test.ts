@@ -81,7 +81,7 @@ const EXCEPTIONS: Record<string, string> = {
     '概率分布的行: 同上 (一行一个概率条, 0 会让相邻两行的条贴在一起) ⇒ 保留',
   'views/employees.css:.employees-roster-chip:padding:1px var(--space-2)':
     '花名册的能力标签: 1px 垂直内边距让它与 1px 描边对齐 (12px 字号 + 1px×2 = 14px) ⇒ 改成 0 会与描边错开',
-  'views/knowledge.css:.gdrawer-block--d-flex-jc-center-pt-80:padding-top:80px':
+  'views/knowledge.css:.knowledge-graph-drawer-loading:padding-top:80px':
     '知识图谱抽屉的**让位高度**: 80px 是"把内容推到抽屉上部、下面留空"的位移, 不是间距 ⇒ 刻度表里没有对应档, 硬套到 48px 会让内容上移一大截',
 }
 

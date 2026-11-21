@@ -10877,8 +10877,8 @@ def main() -> int:
         (
             r"[8-W] 预览区把文件名换成类型(看完认不出是哪份)",
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "DocumentManager.tsx",
-            r"^([ \t]+)<span className=\"doc-text-fw doc-text-fw--fw-500\">\{previewDoc\.name\}</span>\r?$",
-            "\\1<span className=\"doc-text-fw doc-text-fw--fw-500\">{previewDoc.type}</span>",
+            r"^([ \t]+)<span className=\"knowledge-doc-list-name\">\{previewDoc\.name\}</span>\r?$",
+            "\\1<span className=\"knowledge-doc-list-name\">{previewDoc.type}</span>",
             ["tests/drawerContent.test.tsx"],
         ),
         (

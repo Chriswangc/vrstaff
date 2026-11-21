@@ -361,7 +361,7 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
               全量放在 title 里, 需要时能查。 */}
           {visibleNodeCount} 节点 · {visibleEdgeCount} 关系
         </span>
-        <div className="graph-row graph-row--fx-1" />
+        <div className="knowledge-graph-toolbar-spacer" />
         <Button icon={<AimOutlined />} size="small" onClick={() => graphRef.current?.fitView()}>
           适配
         </Button>
@@ -440,11 +440,11 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
                 onClick={() => toggleLabel(label)}
               >
                 <span
-                  className="graph-box graph-box--w-10-h-10-br-50pct-fs2-0 fe-graph-dot fe-bg fe-border" style={cssVars({ '--fe-bg': colors.labels[label] ? colors.nodeFill : colors.nodeFillFallback, '--fe-border': `1px solid ${colors.labels[label] || colors.accentFallback}` })}
+                  className="knowledge-graph-dot fe-graph-dot fe-bg fe-border" style={cssVars({ '--fe-bg': colors.labels[label] ? colors.nodeFill : colors.nodeFillFallback, '--fe-border': `1px solid ${colors.labels[label] || colors.accentFallback}` })}
                 />
                 <span>{name}</span>
                 {/* 数量: 让图例本身带信息, 也让"点了没反应"(该类型本就 0 节点)可解释 */}
-                <span className="graph-box-ml graph-box-ml--ml-auto-op-0d65">{count}</span>
+                <span className="knowledge-graph-legend-count">{count}</span>
               </button>
             )
           })}
@@ -504,7 +504,7 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
             <SemanticTag tone={colors.labels[detail.label] || cssToken('--text-tertiary', tokens.textTertiary)}>
               {LABEL_NAMES[detail.label] || detail.label}
             </SemanticTag>
-            <div className="graph-box-mt graph-box-mt--mt-16">
+            <div className="knowledge-graph-attrs">
               {Object.entries(detail.node).map(([k, v]) => (
                 <div key={k} className="graph-attr-row">
                   <span className="graph-attr-key">{k}</span>
@@ -523,7 +523,7 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
             </div>
             {detail.neighbors.length > 0 && (
               <>
-                <h4 className="graph-box-m graph-box-m--m-16px-0-8px-fs-text-md-fw-600">
+                <h4 className="knowledge-graph-neighbors-title">
                   {/* ⭐⭐ 2026-10-31 批次 8-U: 括号里的数是**权限过滤后的真实总数**
                       (后端 neighbors_total), 不是"当前显示了几条"。
                       列表只取前 50 条 ⇒ 被截断时必须说清楚"只显示前 N 条" ——
@@ -532,9 +532,9 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
                 </h4>
                 {detail.neighbors.map((nb, i) => (
                   <div key={i} className="graph-neighbor-row">
-                    <span className="graph-box graph-box--w-10-h-10-br-50pct-fs2-0 fe-graph-dot fe-bg fe-border" style={cssVars({ '--fe-bg': colors.labels[nb.label] ? colors.nodeFill : colors.nodeFillFallback, '--fe-border': `1px solid ${colors.labels[nb.label] || colors.accentFallback}` })} />
-                    <span className="graph-text graph-text--fw-500">{nb.name}</span>
-                    <span className="graph-box-c graph-box-c--c-muted-fs-xs-ml-auto">
+                    <span className="knowledge-graph-dot fe-graph-dot fe-bg fe-border" style={cssVars({ '--fe-bg': colors.labels[nb.label] ? colors.nodeFill : colors.nodeFillFallback, '--fe-border': `1px solid ${colors.labels[nb.label] || colors.accentFallback}` })} />
+                    <span className="knowledge-graph-neighbor-name">{nb.name}</span>
+                    <span className="knowledge-graph-neighbor-relation">
                       {nb.direction === 'out' ? '→' : '←'} {nb.relation}
                     </span>
                   </div>
