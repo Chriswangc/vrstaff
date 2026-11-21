@@ -360,7 +360,7 @@ function GoldenSetPanel() {
             className="obs-metric-card"
           >
             <div className="obs-box-fs obs-box-fs--fs-xs-c-muted-mb-4">{m.label}</div>
-            <div className="stat-number stat-number--fs-20-fw-600" data-testid={`golden-metric-value-${m.key}`}>{m.value}</div>
+            <div className="stat-number workforce-metric-value" data-testid={`golden-metric-value-${m.key}`}>{m.value}</div>
           </div>
         ))}
       </div>
@@ -372,7 +372,7 @@ function GoldenSetPanel() {
         // ⭐ 批次 8-T: 必须显式接管空态 (静态清单, 兜底防漏)。
         locale={{ emptyText: '—' }}
         columns={[
-          { title: 'ID', dataIndex: 'id', width: 70, render: (v: string) => <span className="obs-text obs-text--ff-font-mono-fs-12">{v}</span> },
+          { title: 'ID', dataIndex: 'id', width: 70, render: (v: string) => <span className="workforce-obs-mono-cell">{v}</span> },
           { title: '问题', dataIndex: 'question' },
           { title: '期望意图', dataIndex: 'expected', width: 110, render: (v: string) => <SemanticTag tone="var(--accent-cyan)">{v}</SemanticTag> },
           { title: '备注', dataIndex: 'note', width: 260, render: (v: string) => <span className="obs-text-c obs-text-c--c-muted-fs-xs">{v}</span> },

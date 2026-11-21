@@ -115,7 +115,7 @@ export default function CitationQualityPanel() {
         </span>
       }
       extra={
-        <span style={styles.cardExtra}>
+        <span className="cqp-card-extra">
           {/* ⭐ 窗口读后端 (2026-10-30 批次 8-L): trace 保留期默认 7 天,
               写死「近 30 天」是不实的(后 23 天恒为空)。 */}
           近 {summary.window_days} 天 · {summary.runs} 次运行
@@ -124,35 +124,35 @@ export default function CitationQualityPanel() {
     >
       <Row gutter={[16, 16]}>
         <Col xs={12} sm={8}>
-          <div style={styles.metricLabel}>引用合规率</div>
-          <div style={styles.metricValue}>
+          <div className="cqp-metric-label">引用合规率</div>
+          <div className="cqp-metric-value">
             {formatRate(compliance)}
             {total > 0 ? (
-              <span style={styles.metricSub}>
+              <span className="cqp-metric-sub">
                 合规 {summary.citation_cited ?? 0} / 共 {total}
               </span>
             ) : null}
           </div>
         </Col>
         <Col xs={12} sm={8}>
-          <div style={styles.metricLabel}>幻觉引用率</div>
-          <div style={styles.metricValue}>
+          <div className="cqp-metric-label">幻觉引用率</div>
+          <div className="cqp-metric-value">
             <SemanticTag tone={hallucinationTone(hallucination)}>
               {formatRate(hallucination)}
             </SemanticTag>
             {total > 0 ? (
-              <span style={styles.metricSub}>幻觉 {summary.citation_unknown ?? 0} 条</span>
+              <span className="cqp-metric-sub">幻觉 {summary.citation_unknown ?? 0} 条</span>
             ) : null}
           </div>
         </Col>
         <Col xs={24} sm={8}>
-          <div style={styles.metricLabel}>引用总数</div>
-          <div style={styles.metricValue}>{total}</div>
+          <div className="cqp-metric-label">引用总数</div>
+          <div className="cqp-metric-value">{total}</div>
         </Col>
       </Row>
 
       {total === 0 ? (
-        <div style={styles.note}>
+        <div className="cqp-note">
           近 {summary.window_days} 天没有记录到引用 —— 显示 "—" 而不是 0%: 没测过与"测过且没有幻觉"
           是两回事, 前端不替后端下结论。
         </div>
@@ -164,34 +164,3 @@ export default function CitationQualityPanel() {
 // ============================================================
 // 样式 (CSS 变量优先)
 // ============================================================
-const styles: Record<string, React.CSSProperties> = {
-  cardExtra: {
-    fontSize: 'var(--text-xs)',
-    color: 'var(--text-tertiary)',
-  },
-  metricLabel: {
-    fontSize: 'var(--text-xs)',
-    color: 'var(--text-tertiary)',
-    marginBottom: 4,
-  },
-  metricValue: {
-    fontSize: 'var(--text-stat)',
-    fontWeight: 600,
-    color: 'var(--text-primary)',
-    fontVariantNumeric: 'tabular-nums',
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-  },
-  metricSub: {
-    fontSize: 'var(--text-xs)',
-    fontWeight: 400,
-    color: 'var(--text-tertiary)',
-  },
-  note: {
-    marginTop: 12,
-    fontSize: 'var(--text-xs)',
-    color: 'var(--text-tertiary)',
-    lineHeight: 1.6,
-  },
-}

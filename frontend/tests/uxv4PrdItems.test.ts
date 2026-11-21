@@ -17,6 +17,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { cssRuleBody } from './helpers/cssRule'
 
 const SRC = join(__dirname, '..', 'src')
 const STYLES = join(SRC, 'styles')
@@ -56,6 +57,24 @@ function allRuleBodies(css: string, selector: string): string {
   return out.join('\n')
 }
 
+/**
+ * 取一条规则体的**左内边距** (padding 简写的左值)。
+ *
+ * ⭐ CSS padding 简写的四值语义: 1 值 = 四边 / 2 值 = 上下·左右 /
+ *   3 值 = 上·左右·下 / 4 值 = 上·右·下·左。
+ * @returns 左内边距的原始文本 (如 '24px' / 'var(--space-6)'); 没有则 null
+ */
+function leftPaddingOf(body: string): string | null {
+  const explicit = /padding-left\s*:\s*([^;]+);/.exec(body)
+  if (explicit) return explicit[1].trim()
+  const m = /padding\s*:\s*([^;]+);/.exec(body)
+  if (!m) return null
+  const parts = m[1].trim().split(/\s+/)
+  if (parts.length === 1) return parts[0]
+  if (parts.length === 2 || parts.length === 3) return parts[1]
+  return parts[3]
+}
+
 describe('PRD F-05 · 对话空态三块的左缘对齐', () => {
   /** 三块的类名: 欢迎卡 / 推荐词组 / 输入区 */
   const BLOCKS = [
@@ -78,14 +97,20 @@ describe('PRD F-05 · 对话空态三块的左缘对齐', () => {
   it('⭐⭐⭐ 三块的左内边距都是 24px (左缘 = 限宽框左缘 + 24px)', () => {
     for (const cls of BLOCKS) {
       const body = allRuleBodies(CHAT_CSS, cls)
-      // 左侧内边距要么写死 24px, 要么走 var(--space-6) (= 24px)
-      const left24 = /padding:\s*var\(--space-6\)\s+24px/.test(body)
-      const left24b = /padding:\s*0 24px/.test(body)
-      const left24c = /padding:\s*12px 24px 20px/.test(body)
-      const left24d = /padding:\s*24px/.test(body)
+      // ⭐⭐ 2026-11-21 (批次 UX-v6 间距归位): 这条断言原来枚举的是
+      //   **整条 padding 简写的字面量** (`padding: 12px 24px 20px` …) ——
+      //   那是"把当时的值抄下来", 不是"左内边距是 24px"这条性质:
+      //   纵向那档一归位 (20px → 16px), 整条简写就变了 ⇒ 断言红了,
+      //   而被它守的性质 (三块左缘同轴) **一个字都没坏**。
+      //   ⇒ 改成**按语义取左内边距**: 解析 padding 简写的左值 (1/2/3/4 值都算),
+      //     再判它是不是 24px (写死或走 var(--space-6) 都算)。
+      //   ⚠️ 只取**顶层**规则 (cssRuleBody 不含 @media 块): 窄屏档故意把左内边距
+      //     收到 16px / 12px —— 那是窄屏布局的有意收紧, 不是"左缘错位"。
+      const left = leftPaddingOf(cssRuleBody(CHAT_CSS, cls))
       expect(
-        left24 || left24b || left24c || left24d,
-        `${cls} 的左内边距不是 24px ⇒ 三块的左缘不在同一条轴上\n规则体:\n${body}`,
+        left === '24px' || left === 'var(--space-6)',
+        `${cls} 的左内边距不是 24px (实际 ${left ?? '没有 padding 声明'}) `
+          + `⇒ 三块的左缘不在同一条轴上\n规则体:\n${body}`,
       ).toBe(true)
     }
   })
@@ -157,11 +182,11 @@ describe('PRD F-06 · 窄抽屉(560px)里的表格不逐字折行', () => {
 
 describe('PRD F-10 · 卡片网格满宽 + 超长文本不丢信息', () => {
   it('⭐⭐⭐ 数据驱动的两块网格改成换行 + 基准宽按 --card-cols ⇒ 末行撑满', () => {
-    const body = allRuleBodies(EMPLOYEES_CSS, '.chief-row--d-flex-fw-wrap-g-space-3')
+    const body = allRuleBodies(EMPLOYEES_CSS, '.employees-chief-row')
     expect(body, 'employees.css 里没有「常见问题」网格的换行规则').not.toBe('')
     expect(body, '网格必须换行(末行才能撑满)').toMatch(/flex-wrap:\s*wrap;/)
 
-    const item = allRuleBodies(EMPLOYEES_CSS, '.chief-row-item--fb-1-1-card-cols')
+    const item = allRuleBodies(EMPLOYEES_CSS, '.employees-card-cell')
     expect(item, 'employees.css 里没有每张卡的基准宽规则').not.toBe('')
     expect(item, '基准宽没走 --card-cols ⇒ 列数口径散成两处').toMatch(
       /flex:\s*1 1 calc\(\(100% - \(var\(--card-cols\) - 1\)/,
@@ -170,9 +195,9 @@ describe('PRD F-10 · 卡片网格满宽 + 超长文本不丢信息', () => {
 
   it('⭐⭐⭐ 主管页的网格用上了新的换行类与基准宽类', () => {
     const code = stripComments(CHIEF_HOME)
-    expect(code, 'ChiefHome 里没用换行网格类').toMatch(/chief-row--d-flex-fw-wrap-g-space-3/)
-    expect(code, 'ChiefHome 里没用换行网格类').toMatch(/chief-row-gtc--d-flex-fw-wrap-g-space-3/)
-    expect(code, 'ChiefHome 里没用每张卡的基准宽类').toMatch(/chief-row-item--fb-1-1-card-cols/)
+    expect(code, 'ChiefHome 里没用换行网格类').toMatch(/employees-chief-row/)
+    expect(code, 'ChiefHome 里没用换行网格类').toMatch(/employees-chief-grid-row/)
+    expect(code, 'ChiefHome 里没用每张卡的基准宽类').toMatch(/employees-card-cell/)
     // 旧的定死列数类不许再出现 (类名与样式同批改)
     expect(code, 'ChiefHome 里还留着旧的定死列数类名').not.toMatch(
       /chief-row(-gtc)?--d-grid-gtc-repeat-card-cols/,

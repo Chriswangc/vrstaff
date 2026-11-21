@@ -43,7 +43,7 @@
 
 .doc-name-cell-meta
 {
-  margin-top: 2px;
+  margin-top: var(--space-1);
   font-size: var(--text-xs);
   color: var(--text-tertiary);
   overflow: hidden;
@@ -62,7 +62,7 @@
 /* DocumentDetailPanel.tsx · 文档名 (2026-10-31 批次 8-R)
    ⭐ 此前详情面板只有类型/大小/块数, 用户认不出是哪份文档 ⇒
      从引用来源跳过来的落点没有身份标识。名字必须摆出来。 */
-.docdetail-name--fs-md-c-primary
+.knowledge-doc-name
 {
   font-size: var(--text-md);
   color: var(--text-primary);
@@ -116,7 +116,7 @@
   margin-bottom: 16px;
 }
 
-.doc-row--d-flex-ai-center-jc-space-between-mb-8
+.knowledge-doc-row
 {
   display: flex;
   align-items: center;
@@ -132,7 +132,7 @@
   align-items: center;
   gap: var(--space-4);
   flex-wrap: wrap;
-  padding: 10px 12px;
+  padding: var(--space-3) 12px;
   margin-bottom: var(--space-4);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-lg);
@@ -164,7 +164,7 @@
 }
 
 /* DocumentManager.tsx */
-.skeleton--w-60-h-16-br-4
+.knowledge-skeleton-bar-sm
 {
   width: 60px;
   height: 16px;
@@ -176,20 +176,20 @@
 {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--space-4);
 }
 
 /* DocumentPermissionModal.tsx */
 .docperm-box--mb-6-c-secondary-fs-base-fw-500
 {
-  margin-bottom: 6px;
+  margin-bottom: var(--space-2);
   color: var(--text-secondary);
   font-size: var(--text-base);
   font-weight: 500;
 }
 
 /* DocumentPermissionModal.tsx */
-.docperm-text--c-muted-fs-12
+.knowledge-doc-permission-note
 {
   color: var(--text-tertiary);
   font-size: var(--text-xs);
@@ -227,7 +227,7 @@
   font-size: var(--text-sm);
   font-weight: 600;
   color: var(--text-secondary);
-  margin-bottom: 6px;
+  margin-bottom: var(--space-2);
 }
 
 /* DocumentPermissionModal.tsx */
@@ -253,7 +253,7 @@
 }
 
 /* GraphView.tsx */
-.skeleton--w-140-h-12-br-4-mb-12
+.knowledge-skeleton-line-140
 {
   width: 140px;
   height: 12px;
@@ -262,7 +262,7 @@
 }
 
 /* GraphView.tsx */
-.skeleton--w-220-h-12-br-4-mb-12
+.knowledge-skeleton-line-220
 {
   width: 220px;
   height: 12px;
@@ -271,7 +271,7 @@
 }
 
 /* GraphView.tsx */
-.skeleton--w-180-h-12-br-4
+.knowledge-skeleton-line-180
 {
   width: 180px;
   height: 12px;
@@ -295,25 +295,25 @@
 }
 
 /* GraphView.tsx */
-.skeleton--w-60pct-h-12-br-4-mb-10
+.knowledge-skeleton-line-60pct
 {
   width: 60%;
   height: 12px;
   border-radius: var(--radius-sm);
-  margin-bottom: 10px;
+  margin-bottom: var(--space-3);
 }
 
 /* GraphView.tsx */
-.skeleton--w-90pct-h-12-br-4-mb-10
+.knowledge-skeleton-line-90pct
 {
   width: 90%;
   height: 12px;
   border-radius: var(--radius-sm);
-  margin-bottom: 10px;
+  margin-bottom: var(--space-3);
 }
 
 /* GraphView.tsx */
-.skeleton--w-70pct-h-12-br-4
+.knowledge-skeleton-line-70pct
 {
   width: 70%;
   height: 12px;
@@ -370,11 +370,11 @@
 {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2);
 }
 
 /* RetrievalConfigDrawer.tsx */
-.rcfg-box-w--w-8-h-8-br-2-fs2-0
+.knowledge-retrieval-swatch
 {
   width: 8px;
   height: 8px;
@@ -392,7 +392,7 @@
 .rcfg-box-bdt--bdt-1px-solid-var-border-subtle-pt-10
 {
   border-top: 1px solid var(--border-subtle);
-  padding-top: 10px;
+  padding-top: var(--space-3);
 }
 
 /* RetrievalConfigDrawer.tsx */
@@ -406,7 +406,7 @@
 }
 
 /* RetrievalConfigDrawer.tsx */
-.rcfg-text-lh--fs-xs-c-muted-lh-1d6
+.knowledge-retrieval-hint
 {
   font-size: var(--text-xs);
   color: var(--text-tertiary);
@@ -414,11 +414,11 @@
 }
 
 /* RetrievalConfigDrawer.tsx */
-.rcfg-block-d--d-inline-flex-ai-center-g-6-fs-xs-c-secondary-fw-5vc9ut
+.knowledge-retrieval-config-row
 {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2);
   font-size: var(--text-xs);
   color: var(--text-secondary);
   font-weight: 600;
@@ -430,7 +430,7 @@
 {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2);
   font-size: var(--text-sm);
   color: var(--text-secondary);
   margin-right: 12px;
@@ -455,4 +455,299 @@
   .doc-name-cell-meta {
     display: none;
   }
+}
+
+/* ============================================================
+   UX-v6 P2 (A 组) —— 模块级样式对象收编进样式层
+   ============================================================ */
+
+
+/* ============================================================
+   DocumentManager.tsx — 知识库文档管理 (UX-v6 P2: 模块级样式对象收编)
+   ============================================================ */
+.doc-page
+{
+  padding: var(--space-6);
+  height: 100%;
+  overflow-y: auto;
+}
+
+.doc-page-inner
+{
+  /* ⭐ 2026-11-21 批次 UX-v6 (评审 #14 改判): 原来的 `max-width: 1100px`
+     **已删** —— 它是一条**死约束**, 留着只是把死约束换个地方存。
+
+     删它的证据 (三条渲染路径都核过):
+       ① DocumentManager 只有**一个**渲染点: AppDrawer.tsx:142
+          (kind==='document' 且没有 payload.docId ⇒ 总表档);
+       ② AppDrawer 是全应用**唯一**的抽屉: App.tsx:370 挂一次,
+          没有任何全屏/独立页分支;
+       ③ 该抽屉的宽度来自 DRAWER_WIDTHS.document = `min(560px, 100vw)`
+          ⇒ 任何视口下宿主容器都 **≤ 560px** (视口更窄时是 100vw)。
+
+     ⇒ 1100px 的上限**永远不生效** ⇒ 删掉, 保留 `margin: 0 auto`
+        (居中依然有效, 只是不再有一个永不触发的上限)。 */
+  margin: 0 auto;
+}
+
+.doc-page-title
+{
+  font-size: var(--text-xl);
+  font-weight: var(--weight-display);
+  margin-bottom: var(--space-1);
+}
+
+.doc-page-subtitle
+{
+  color: var(--text-tertiary);
+  font-size: var(--text-sm);
+  margin-bottom: var(--space-5);
+  line-height: var(--leading-body);
+}
+
+.doc-dropzone
+{
+  text-align: center;
+}
+
+.doc-drop-icon
+{
+  /* ⭐ 这是**图标**尺寸, 不是字号 —— antd 的图标靠 font-size 定尺。
+     它借用 --text-2xl (32px) 只是因为**字号阶梯封顶 32**
+     (原来写死 36px, 见 P2 token 映射表 #17)。
+     ⇒ 别让下一个人以为"图标跟文字走同一套字号阶梯":
+       图标尺寸和字号阶梯是**两件事**, 这里只是借了一个刻度值。 */
+  font-size: var(--text-2xl);
+  color: var(--text-tertiary);
+  margin-bottom: var(--space-2);
+}
+
+.doc-drop-text
+{
+  font-size: var(--text-md);
+  color: var(--text-primary);
+  margin-bottom: var(--space-1);
+}
+
+.doc-drop-hint
+{
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+.doc-processing-tip
+{
+  margin-top: var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+
+/* ============================================================
+   DocumentPreview.tsx — 文档原文件预览 (UX-v6 P2: 模块级样式对象收编)
+   ============================================================ */
+.doc-preview-body
+{
+  /* ⚠️ 360px 是**容器高度**不是间距刻度 ⇒ 保留 px (见 P2 token 映射表 #18) */
+  min-height: 360px;
+  max-height: 70vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.doc-preview-center
+{
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-12);
+}
+
+.doc-preview-loading-text
+{
+  font-size: var(--text-sm);
+  color: var(--text-tertiary);
+}
+
+.doc-preview-error
+{
+  padding: var(--space-6);
+  text-align: center;
+  /* ⭐ 凹陷面用 --bg-hover, **不是** --bg-subtle ——
+     浅色主题下 --bg-subtle 就是白(#FFFFFF), 而这里浮在白面板上
+     ⇒ 白卡涂白 = 隐形 (tokens.css 纪律 2)。 */
+  background: var(--bg-hover);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+}
+
+.doc-preview-frame
+{
+  width: 100%;
+  height: 70vh;
+  border: none;
+  border-radius: var(--radius-lg);
+  background: var(--bg-canvas);
+}
+
+.doc-preview-scroll
+{
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px 4px;
+}
+
+.doc-preview-pre
+{
+  flex: 1;
+  overflow-y: auto;
+  margin: 0;
+  padding: var(--space-4);
+  /* ⭐ 代码块是**凹陷面** ⇒ 用 --bg-hover(tokens.css 纪律 2 明写"代码块");
+     此前用 --bg-subtle = 白 ⇒ 落在白面板上等于没画底。 */
+  background: var(--bg-hover);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+
+/* ============================================================
+   GraphView.tsx — 知识图谱 (UX-v6 P2: 模块级样式对象收编)
+   ============================================================ */
+.graph-layout
+{
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  /* ⭐ 浅色主题下, 图谱是一张**浮在浅灰画布上的白卡**(工具条 + 画布合成
+     一张卡: 工具条只有上/左/右边, 画布只有下/左/右边)。
+     暗色版是全出血的 —— 那时 bg-canvas 与 bg-app 只差一点点, 看不出接缝;
+     浅色下全出血的白会顶到视口边缘, 失去边界。 */
+  padding: var(--space-4);
+  background: var(--bg-app);
+  box-sizing: border-box;
+}
+
+.graph-toolbar
+{
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-default);
+  border-bottom: none;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  flex-shrink: 0;
+}
+
+.graph-stats
+{
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+.graph-canvas-wrap
+{
+  flex: 1;
+  position: relative;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-default);
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+  overflow: hidden;
+}
+
+.graph-loading-overlay
+{
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  /* ⚠️ 原值 rgba(255,255,255,0.85) 是**硬编码白色** —— 暗色模式下加载
+     图谱会先闪一整块白屏, 再变成黑底, 视觉上像闪退。
+     --bg-glass 亮暗双主题都已正确定义 (亮 rgba(255,255,255,.72) / 暗 rgba(9,9,11,.72))。 */
+  background: var(--bg-glass);
+}
+
+.graph-center
+{
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.graph-canvas
+{
+  width: 100%;
+  height: 100%;
+}
+
+.graph-legend
+{
+  position: absolute;
+  top: var(--space-4);
+  right: var(--space-4);
+  padding: var(--space-3);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  /* 2026-11-07: 1000 与 antd Drawer 同值, 靠 DOM 顺序裁决 —— 收敛到 20:
+     容器内仍压住 G6 画布与 loading 层(10), 又绝不与任何抽屉平级。 */
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  /* ⚠️ 120px 是**图例容器宽度**不是间距刻度 ⇒ 保留 px (见 P2 token 映射表 #30) */
+  min-width: 120px;
+  max-height: calc(100% - 32px);
+  overflow-y: auto;
+}
+
+.graph-legend-title
+{
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  font-weight: var(--weight-display);
+  /* 2px → 4px: 2px 不在 4px 刻度上 (见 P2 token 映射表 #32) */
+  margin-bottom: var(--space-1);
+  letter-spacing: 0.3px;
+}
+
+.graph-attr-row
+{
+  margin-bottom: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.graph-attr-key
+{
+  color: var(--text-tertiary);
+  margin-right: var(--space-2);
+  font-size: var(--text-xs);
+}
+
+.graph-neighbor-row
+{
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+  font-size: var(--text-sm);
+  border-bottom: 1px solid var(--border-subtle);
 }

@@ -213,7 +213,7 @@ export default function LlmCostPanel() {
         </span>
       }
       extra={
-        <span style={styles.cardExtra}>
+        <span className="cost-card-extra">
           {/* ⭐ 窗口读后端 (2026-10-30 批次 8-L): trace 保留期默认 7 天,
               写死「近 30 天」是不实的。summary 与 breakdown 用**同一个**
               window_days ⇒ 同屏两个 N 不会打架。 */}
@@ -223,8 +223,8 @@ export default function LlmCostPanel() {
     >
       <Row gutter={[16, 16]} className="fe-row-gap">
         <Col xs={12} sm={6}>
-          <div style={styles.metricLabel}>LLM 调用</div>
-          <div style={styles.metricValue}>
+          <div className="cost-metric-label">LLM 调用</div>
+          <div className="cost-metric-value">
             {costDegraded ? '—' : summary.llm_calls}
             {hasEstimate ? (
               <SemanticTag tone="var(--warning)" className="fe-tag-meta">
@@ -234,18 +234,18 @@ export default function LlmCostPanel() {
           </div>
         </Col>
         <Col xs={12} sm={6}>
-          <div style={styles.metricLabel}>token 用量</div>
-          <div style={styles.metricValue}>{costDegraded ? '—' : formatTokens(totalTokens)}</div>
+          <div className="cost-metric-label">token 用量</div>
+          <div className="cost-metric-value">{costDegraded ? '—' : formatTokens(totalTokens)}</div>
         </Col>
         <Col xs={12} sm={6}>
-          <div style={styles.metricLabel}>平均 LLM 耗时</div>
-          <div style={styles.metricValue}>
+          <div className="cost-metric-label">平均 LLM 耗时</div>
+          <div className="cost-metric-value">
             {costDegraded ? '—' : formatDuration(summary.avg_llm_ms)}
           </div>
         </Col>
         <Col xs={12} sm={6}>
-          <div style={styles.metricLabel}>估算成本</div>
-          <div style={styles.metricValue}>
+          <div className="cost-metric-label">估算成本</div>
+          <div className="cost-metric-value">
             {costDegraded
               ? '—'
               : formatCost(
@@ -274,7 +274,7 @@ export default function LlmCostPanel() {
       )}
 
       {!priced ? (
-        <div style={styles.note}>
+        <div className="cost-note">
           未配置模型单价 (LLM_INPUT_PRICE_PER_MILLION / LLM_OUTPUT_PRICE_PER_MILLION),
           因此只显示调用与 token 量 —— 配置后这里会出现金额。
         </div>
@@ -286,28 +286,3 @@ export default function LlmCostPanel() {
 // ============================================================
 // 样式 (CSS 变量优先)
 // ============================================================
-const styles: Record<string, React.CSSProperties> = {
-  cardExtra: {
-    fontSize: 'var(--text-xs)',
-    color: 'var(--text-tertiary)',
-  },
-  metricLabel: {
-    fontSize: 'var(--text-xs)',
-    color: 'var(--text-tertiary)',
-    marginBottom: 4,
-  },
-  metricValue: {
-    fontSize: 'var(--text-stat)',
-    fontWeight: 600,
-    color: 'var(--text-primary)',
-    fontVariantNumeric: 'tabular-nums',
-    display: 'flex',
-    alignItems: 'center',
-  },
-  note: {
-    marginTop: 12,
-    fontSize: 'var(--text-xs)',
-    color: 'var(--text-tertiary)',
-    lineHeight: 1.6,
-  },
-}

@@ -33,7 +33,7 @@ export default function EmployeeStatusChip({ status, working }: EmployeeStatusCh
   return (
     <span
       data-testid="employee-status-chip"
-      className={`chip-block chip-block--d-inline-flex-ai-center-g-6-h-20-p-0-8px-br-radi-b5y03w ${isBusy ? 'fe-chip-busy' : 'fe-chip-idle'}`}
+      className={`employees-status-chip ${isBusy ? 'fe-chip-busy' : 'fe-chip-idle'}`}
     >
       <span
         aria-hidden="true"

@@ -162,7 +162,7 @@ export default function DashboardView() {
   // ============================================================
   if (loading && !data) {
     return (
-      <div style={styles.page}>
+      <div className="dash-page">
         <Row gutter={[16, 16]} className="fe-row-gap">
           {[0, 1, 2, 3].map((i) => (
             <Col span={6} key={i}>
@@ -186,7 +186,7 @@ export default function DashboardView() {
 
   if (error && !data) {
     return (
-      <div style={styles.center}>
+      <div className="dash-center">
         <Empty description={error}>
           <Button type="primary" onClick={fetchData}>重试</Button>
         </Empty>
@@ -200,11 +200,11 @@ export default function DashboardView() {
   // 渲染
   // ============================================================
   return (
-    <div style={styles.page}>
-      <div style={styles.header}>
+    <div className="dash-page">
+      <div className="dash-header">
         <div>
-          <h2 style={styles.title}>知识库总览</h2>
-          <span style={styles.subtitle}>
+          <h2 className="dash-title">知识库总览</h2>
+          <span className="dash-subtitle">
             {/* ⭐ 窗口天数读后端 (2026-10-30 批次 8-L) —— 写死"30 天"是第二份
                 真相源, 后端窗口一改界面就在撒谎。 */}
             资产数据 + 全员提问热点 · 近 {data.window_days} 天滚动窗口
@@ -226,7 +226,7 @@ export default function DashboardView() {
           <Card className="stagger-in kpi-card panel-hover" styles={{ body: { padding: 20 } }}>
             <Statistic
               title={
-                <span style={styles.kpiTitle}>
+                <span className="dash-kpi-title">
                   <FileTextOutlined className="fe-icon-gap" />
                   文档总数
                 </span>
@@ -240,7 +240,7 @@ export default function DashboardView() {
           <Card className="stagger-in kpi-card panel-hover" styles={{ body: { padding: 20 } }}>
             <Statistic
               title={
-                <span style={styles.kpiTitle}>
+                <span className="dash-kpi-title">
                   <PartitionOutlined className="fe-icon-gap" />
                   知识分片
                 </span>
@@ -254,7 +254,7 @@ export default function DashboardView() {
           <Card className="stagger-in kpi-card panel-hover" styles={{ body: { padding: 20 } }}>
             <Statistic
               title={
-                <span style={styles.kpiTitle}>
+                <span className="dash-kpi-title">
                   <AppstoreOutlined className="fe-icon-gap" />
                   图谱节点 · 关系
                 </span>
@@ -273,7 +273,7 @@ export default function DashboardView() {
           <Card className="stagger-in kpi-card panel-hover" styles={{ body: { padding: 20 } }}>
             <Statistic
               title={
-                <span style={styles.kpiTitle}>
+                <span className="dash-kpi-title">
                   <MessageOutlined className="fe-icon-gap" />
                   会话 · 提问
                 </span>
@@ -297,7 +297,7 @@ export default function DashboardView() {
         <Col xs={24} md={16}>
           <Card
             title={`近 ${data.window_days} 天提问趋势`}
-            extra={<span style={styles.cardExtra}>每日用户提问量</span>}
+            extra={<span className="dash-card-extra">每日用户提问量</span>}
           >
             {trendData.length === 0 || trendData.every((d) => d.count === 0) ? (
               <Empty description="暂无提问数据" image={Empty.PRESENTED_IMAGE_SIMPLE} />
@@ -337,7 +337,7 @@ export default function DashboardView() {
           <Card
             title={`近 ${data.window_days} 天提问热点 · Top 10`}
             extra={
-              <span style={styles.cardExtra}>
+              <span className="dash-card-extra">
                 {/* ⭐ 采样上限 5000 条 (防全表扫描)。被截断时**必须说清楚** ——
                     否则读者以为"近 N 天所有提问"都被统计了。 */}
                 jieba 关键词聚合
@@ -386,7 +386,7 @@ export default function DashboardView() {
           <Card
             title={`近 ${data.window_days} 天高频问题 · Top 5`}
             extra={
-              <span style={styles.cardExtra}>
+              <span className="dash-card-extra">
                 {/* ⭐ 这里原来写「归一化去重 · N 次提问」, 而那个 N 是
                     **Top 5 各自次数之和** —— 读起来像"提问总数", 其实只是
                     前 5 名占用的次数。同屏 KPI 的 question_count 才是总数
@@ -412,7 +412,7 @@ export default function DashboardView() {
                         {idx + 1}
                       </SemanticTag>
                       <span
-                        className="dash-row dash-row--fx-1-c-primary-fs-base-ov-hidden-tov-ellipsis-ws-nowrap"
+                        className="workforce-dashboard-row"
                         title={item.question}
                       >
                         {item.question}
@@ -428,7 +428,7 @@ export default function DashboardView() {
         <Col xs={24} md={12}>
           <Card
             title="图谱节点分布"
-            extra={<span style={styles.cardExtra}>按 label 聚合 · 排除 Document 节点</span>}
+            extra={<span className="dash-card-extra">按 label 聚合 · 排除 Document 节点</span>}
           >
             {graphDegraded ? (
               // ⭐⭐ 批次 8-T: Neo4j 不可用时后端返回 0 节点 0 关系 ——
@@ -468,7 +468,7 @@ export default function DashboardView() {
           <Card
             title="文档概览"
             extra={
-              <span style={styles.cardExtra}>
+              <span className="dash-card-extra">
                 {/* ⭐ 数的是**当前用户可见**的全部文档 (与文档管理页同一集合,
                     2026-10-30 批次 8-L) —— 含导入失败/导入中的那些:
                     它们确实在知识库里(文档页列着它们, 带状态徽标),
@@ -480,7 +480,7 @@ export default function DashboardView() {
           >
             <Row gutter={[16, 16]}>
               <Col xs={24} sm={8}>
-                <div style={styles.subTitle}>按格式</div>
+                <div className="dash-section-title">按格式</div>
                 {data.doc_types.length === 0 ? (
                   <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="—" />
                 ) : (
@@ -501,7 +501,7 @@ export default function DashboardView() {
                 )}
               </Col>
               <Col xs={24} sm={16}>
-                <div style={styles.subTitle}>最近导入</div>
+                <div className="dash-section-title">最近导入</div>
                 {data.recent_docs.length === 0 ? (
                   <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="—" />
                 ) : (
@@ -560,7 +560,7 @@ export default function DashboardView() {
         <Col xs={24} md={8}>
           <Card
             title="FAQ 分类分布"
-            extra={<span style={styles.cardExtra}>ChromaDB metadata 聚合</span>}
+            extra={<span className="dash-card-extra">ChromaDB metadata 聚合</span>}
           >
             {faqDegraded ? (
               // ⭐ 批次 8-T: 同款 —— ChromaDB 取不到时返回 []。
@@ -617,53 +617,3 @@ void BarChartOutlined
 // ============================================================
 // 样式 (CSS 变量优先, 不引外部 CSS)
 // ============================================================
-const styles: Record<string, React.CSSProperties> = {
-  page: {
-    /* F1: obs 容器(obs-block)已给 --page-padding, 这里再去水平 padding
-       就是双层留白 —— 只保留滚动与底色（本页在 obs「运行大盘」页签内） */
-    overflow: 'auto',
-    height: '100%',
-    background: 'var(--bg-app)',
-  },
-  header: {
-    display: 'flex',
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
-    marginBottom: 20,
-  },
-  title: {
-    margin: 0,
-    fontSize: 'var(--text-xl)',
-    fontWeight: 600,
-    color: 'var(--text-primary)',
-    letterSpacing: '-0.01em',
-  },
-  subtitle: {
-    fontSize: 'var(--text-sm)',
-    color: 'var(--text-tertiary)',
-    marginTop: 4,
-    display: 'block',
-  },
-  kpiTitle: {
-    fontSize: 'var(--text-sm)',
-    color: 'var(--text-secondary)',
-    fontWeight: 500,
-  },
-  cardExtra: {
-    fontSize: 'var(--text-xs)',
-    color: 'var(--text-tertiary)',
-  },
-  subTitle: {
-    fontSize: 'var(--text-sm)',
-    fontWeight: 600,
-    color: 'var(--text-secondary)',
-    marginBottom: 8,
-    letterSpacing: 0.2,
-  },
-  center: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    height: '100%',
-  },
-}

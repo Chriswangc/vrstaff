@@ -131,7 +131,7 @@ export function OfficeEmployeeDetailBody({
       {/* ---------- 身份卡: 点谁看谁 (抽屉开着也认得出是谁) ---------- */}
       {detail && (
         <div
-          className="oed-block oed-block--d-flex-ai-center-g-12-pb-space-3-mb-space-3-bdb--f3si80"
+          className="employees-oed-section-head"
         >
           <EmployeeAvatar
             employeeId={detail.avatar || detail.employee_id}

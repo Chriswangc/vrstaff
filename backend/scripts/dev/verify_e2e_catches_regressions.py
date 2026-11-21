@@ -4815,15 +4815,15 @@ def main() -> int:
         (
             "文档预览守卫（text 类型不再用 <pre> 展示原文）",
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "DocumentPreview.tsx",
-            r"^([ \t]+)<pre style=\{styles\.pre\}>\{state\.text\}</pre>$",
-            r"\1<div style={styles.pre}>{state.text}</div>",
+            r'^([ \t]+)<pre className="doc-preview-pre">\{state\.text\}</pre>$',
+            r'\1<div className="doc-preview-pre">{state.text}</div>',
             ["tests/documentPreview.test.tsx"],
         ),
         (
             "文档预览守卫（PDF 直接指向接口 URL，不再走 blob）",
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "DocumentPreview.tsx",
-            r"^([ \t]+)<iframe title=\{doc\.name\} src=\{state\.blobUrl\} style=\{styles\.frame\} />$",
-            r"\1<iframe title={doc.name} src={`/api/documents/${doc.id}/file`} style={styles.frame} />",
+            r'^([ \t]+)<iframe title=\{doc\.name\} src=\{state\.blobUrl\} className="doc-preview-frame" />$',
+            r'\1<iframe title={doc.name} src={`/api/documents/${doc.id}/file`} className="doc-preview-frame" />',
             ["tests/documentPreview.test.tsx"],
         ),
         (
@@ -4843,8 +4843,8 @@ def main() -> int:
         (
             "文档预览守卫（docx iframe 去掉 sandbox 兜底）",
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "DocumentPreview.tsx",
-            r"^([ \t]+)<iframe title=\{doc\.name\} src=\{state\.blobUrl\} sandbox=\"\" style=\{styles\.frame\} />$",
-            r"\1<iframe title={doc.name} src={state.blobUrl} style={styles.frame} />",
+            r'^([ \t]+)<iframe title=\{doc\.name\} src=\{state\.blobUrl\} sandbox="" className="doc-preview-frame" />$',
+            r'\1<iframe title={doc.name} src={state.blobUrl} className="doc-preview-frame" />',
             ["tests/documentPreview.test.tsx"],
         ),
         (
@@ -7849,9 +7849,12 @@ def main() -> int:
             "凹陷面纪律守卫（文档预览的凹陷面改回 --bg-subtle）",
             # 后果: 同款 —— 错误框/代码块浮在白面板上, 涂白底 = 没画底
             #   ⇒ 引用来源、错误提示这些"要看见的东西"看不见了。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "DocumentPreview.tsx",
-            r"^([ \t]+// ⭐ 凹陷面用 --bg-hover, \*\*不是\*\* --bg-subtle ——\r?\n(?:[ \t]+//[^\r\n]*\r?\n){2}[ \t]+)background: 'var\(--bg-hover\)',",
-            r"\1background: 'var(--bg-subtle)',",
+            # ⭐⭐ 2026-11-20 批次 UX-v6 P2: 这条声明搬进了样式层
+            #   (组件里不再有 `background: 'var(--bg-hover)'` 这种写法)
+            #   ⇒ 锚点跟迁到 knowledge.css 的 .doc-preview-error 规则上。
+            BACKEND_ROOT.parent / "frontend" / "src" / "styles" / "views" / "knowledge.css",
+            r"^([ \t]+/\* ⭐ 凹陷面用 --bg-hover, \*\*不是\*\* --bg-subtle ——\r?\n(?:[ \t]+[^\r\n]*\r?\n){2}[ \t]+)background: var\(--bg-hover\);",
+            r"\1background: var(--bg-subtle);",
             ["tests/traceDegradation.test.tsx"],
         ),
         # ── 用例级覆盖矩阵守卫自身的反例 (2026-10-24, 批次 7-U) ───────────

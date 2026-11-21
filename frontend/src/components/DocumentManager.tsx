@@ -281,10 +281,10 @@ export default function DocumentManager() {
   const anyProcessing = documents.some((d) => d.status === 'processing')
 
   return (
-    <div style={styles.container}>
-      <div style={styles.inner}>
-        <h2 style={styles.title}>知识库文档管理</h2>
-        <p style={styles.subtitle}>
+    <div className="doc-page">
+      <div className="doc-page-inner">
+        <h2 className="doc-page-title">知识库文档管理</h2>
+        <p className="doc-page-subtitle">
           上传 PDF / Word / Markdown 文档，后台自动完成：解析 → 分块向量化（可被对话检索）→ LLM 实体抽取（写入图谱）。
         </p>
 
@@ -293,7 +293,7 @@ export default function DocumentManager() {
           data-testid="kb-meta-strip"
           className="doc-toolbar"
         >
-          <span className="doc-row doc-row--d-inline-flex-ai-center-g-8">
+          <span className="doc-row--d-inline-flex-ai-center-g-8">
             <span className="doc-text-fs doc-text-fs--fs-xs-c-secondary-fw-600">
               文件夹权限分组
             </span>
@@ -305,12 +305,12 @@ export default function DocumentManager() {
             </span>
           </span>
 
-          <span className="doc-row doc-row--d-inline-flex-ai-center-g-8">
+          <span className="doc-row--d-inline-flex-ai-center-g-8">
             <span className="doc-text-fs doc-text-fs--fs-xs-c-secondary-fw-600">文档版本</span>
             <Tag className="fe-tag-flush">v2 · 全量快照</Tag>
           </span>
 
-          <span className="doc-row doc-row--d-inline-flex-ai-center-g-8">
+          <span className="doc-row--d-inline-flex-ai-center-g-8">
             <span className="doc-text-fs doc-text-fs--fs-xs-c-secondary-fw-600">Milvus 索引</span>
             <Tag className="fe-tag-flush">faqs 集合 · 已建索引</Tag>
           </span>
@@ -326,16 +326,22 @@ export default function DocumentManager() {
           multiple={false}
           disabled={uploading}
           beforeUpload={handleUpload}
-          style={styles.dragger}
+          style={{
+            background: 'var(--bg-canvas)',
+            border: '1px dashed var(--border-strong)',
+            borderRadius: 'var(--radius-lg)',
+            marginBottom: 'var(--space-6)',
+            padding: 'var(--space-8) var(--space-6)',
+          }}
         >
-          <div style={styles.dropZoneContent}>
-            <div style={styles.dropIcon}>
+          <div className="doc-dropzone">
+            <div className="doc-drop-icon">
               <InboxOutlined />
             </div>
-            <p style={styles.dropText}>
+            <p className="doc-drop-text">
               {uploading ? '正在上传文件...' : '点击或拖拽文件到此处上传'}
             </p>
-            <p style={styles.dropHint}>
+            <p className="doc-drop-hint">
               支持 PDF / DOCX / MD / TXT，单文件 ≤ 20MB；同名重复上传自动替换
             </p>
           </div>
@@ -353,7 +359,7 @@ export default function DocumentManager() {
             ref={previewRef}
             data-testid="document-preview-panel"
           >
-            <div className="doc-row doc-row--d-flex-ai-center-jc-space-between-mb-8">
+            <div className="knowledge-doc-row">
               <span className="doc-text-fw doc-text-fw--fw-500">{previewDoc.name}</span>
               <Button size="small" onClick={() => setPreviewDoc(null)}>
                 关闭预览
@@ -402,7 +408,7 @@ export default function DocumentManager() {
         />
 
         {anyProcessing && (
-          <div style={styles.processingTip}>
+          <div className="doc-processing-tip">
             后台导入进行中，此页面可离开，完成后列表自动更新
           </div>
         )}
@@ -423,58 +429,6 @@ export default function DocumentManager() {
 
 /* 骨架 loading（代替 AntD Spin 旋转图标） */
 function SpinSkeleton() {
-  return <div className="skeleton skeleton--w-60-h-16-br-4" />
+  return <div className="skeleton knowledge-skeleton-bar-sm" />
 }
 
-const styles: Record<string, React.CSSProperties> = {
-  container: {
-    padding: 'var(--space-6)',
-    height: '100%',
-    overflowY: 'auto',
-  },
-  inner: {
-    maxWidth: 1100,
-    margin: '0 auto',
-  },
-  title: {
-    fontSize: 'var(--text-xl)',
-    fontWeight: 600,
-    marginBottom: 'var(--space-1)',
-  },
-  subtitle: {
-    color: 'var(--text-tertiary)',
-    fontSize: 'var(--text-sm)',
-    marginBottom: 'var(--space-5)',
-    lineHeight: 1.6,
-  },
-  dragger: {
-    background: 'var(--bg-canvas)',
-    border: '1px dashed var(--border-strong)',
-    borderRadius: 'var(--radius-lg)',
-    marginBottom: 'var(--space-6)',
-    padding: 'var(--space-8) var(--space-6)',
-  },
-  dropZoneContent: {
-    textAlign: 'center',
-  },
-  dropIcon: {
-    fontSize: 36,
-    color: 'var(--text-tertiary)',
-    marginBottom: 'var(--space-2)',
-  },
-  dropText: {
-    fontSize: 'var(--text-md)',
-    color: 'var(--text-primary)',
-    marginBottom: 'var(--space-1)',
-  },
-  dropHint: {
-    fontSize: 'var(--text-xs)',
-    color: 'var(--text-tertiary)',
-  },
-  processingTip: {
-    marginTop: 'var(--space-3)',
-    fontSize: 'var(--text-sm)',
-    color: 'var(--text-secondary)',
-    textAlign: 'center',
-  },
-}

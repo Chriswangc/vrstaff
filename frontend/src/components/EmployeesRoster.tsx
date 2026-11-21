@@ -75,7 +75,7 @@ function EmployeeCard({ employee, nameOf }: { employee: EmployeeItem; nameOf: (i
         />
         <div className="roster-block-fx roster-block-fx--mw-0-fx-1">
           <div
-            className="roster-text roster-text--ff-font-display-fs-lg-fw-600-ls-0d01em-c-primary-lh-1d3"
+            className="employees-roster-title"
           >
             {employee.display_name}
           </div>
@@ -125,7 +125,7 @@ function EmployeeCard({ employee, nameOf }: { employee: EmployeeItem; nameOf: (i
                   <span
                     key={c.server_id}
                     title={`风险档：${RISK_LABELS[c.risk]?.text ?? c.risk}（server 级）`}
-                    className="roster-box-fs roster-box-fs--fs-xs-bd-1px-solid-var-border-subtle-br-radius-s-1ezc79 roster-cap-chip"
+                    className="employees-roster-chip roster-cap-chip"
                   >
                     {label}
                     {isDemo && <DemoBadge title="演示档：该能力为演示数据，未接真实业务系统" />}
@@ -208,7 +208,7 @@ function ChiefCard() {
         <EmployeeAvatar employeeId="chief" size={48} title="主管" />
         <div className="roster-block-fx roster-block-fx--mw-0-fx-1">
           <div
-            className="roster-text roster-text--ff-font-display-fs-lg-fw-600-ls-0d01em-c-primary-lh-1d3"
+            className="employees-roster-title"
           >
             主管
           </div>
@@ -302,7 +302,7 @@ export default function EmployeesRoster() {
           {[0, 1, 2, 3, 4].map((i) => (
             <div
               key={i}
-              className="stagger-in stagger-in--p-space-4-bg-bg-subtle-bd-1px-solid-var-border-d-159rlg"
+              className="stagger-in employees-stagger-panel"
               style={cssVars({ '--stagger': i })}
             >
               <div className="roster-block-mb roster-block-mb--d-flex-g-12-mb-space-3">
@@ -360,7 +360,7 @@ export default function EmployeesRoster() {
         className="roster-block-ai roster-block-ai--d-flex-ai-baseline-jc-between-mb-space-5"
       >
         <h1
-          className="roster-box-m-2 roster-box-m-2--m-0-ff-font-display-fs-text-2xl-fw-600-ls-0d02em-1bwyws"
+          className="employees-roster-heading"
         >
           虚拟员工
         </h1>

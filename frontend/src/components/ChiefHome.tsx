@@ -66,7 +66,7 @@ const QUICK_LINKS = [
 function SectionTitle({ children }: { children: React.ReactNode }) {
   return (
     <h2
-      className="chief-box chief-box--m-0-0-var-space-3-ff-font-display-fs-base-fw-600-1v590c"
+      className="employees-chief-section-title"
     >
       {children}
     </h2>
@@ -125,7 +125,7 @@ export default function ChiefHome() {
         <EmployeeAvatar employeeId="chief" size={64} title="主管" />
         <div className="chief-block-fx chief-block-fx--fx-1-mw-240">
           <h1
-            className="chief-box-m chief-box-m--m-0-ff-font-display-fs-text-2xl-fw-600-ls-0d02em-1bwyws"
+            className="employees-chief-heading"
           >
             {/* ⭐⭐ 标题的兜底只有**角色名**「主管」——
                 它不含任何**领域**内容, 换域后依然成立 ⇒ 不是第二真相源
@@ -168,7 +168,7 @@ export default function ChiefHome() {
         {CHIEF_ABILITIES.map((a) => (
           <div
             key={a.key}
-            className="chief-box-p chief-box-p--p-space-4-bg-bg-subtle-bd-1px-solid-var-border-d-159rlg"
+            className="employees-chief-panel"
           >
             <div className="chief-text chief-text--fw-600-c-primary-fs-sm">
               {a.title}
@@ -187,7 +187,7 @@ export default function ChiefHome() {
         <div className="chief-box-mt-2 chief-box-mt-2--mt-space-6" data-testid="chief-suggestions-section">
           <SectionTitle>常见问题 · 点一下直接问</SectionTitle>
           <div
-            className="chief-row chief-row--d-flex-fw-wrap-g-space-3"
+            className="employees-chief-row"
           >
             {suggestions.map((s) => (
               <div
@@ -195,7 +195,7 @@ export default function ChiefHome() {
                 role="button"
                 tabIndex={0}
                 data-testid={`chief-suggestion-${s.key}`}
-                className="panel-hover panel-row chief-row-item chief-row-item--fb-1-1-card-cols"
+                className="panel-hover panel-row employees-card-cell"
                 onClick={() => jumpToChatWithQuestion(s.label)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
@@ -230,7 +230,7 @@ export default function ChiefHome() {
             />
           ) : (
             <div
-              className="chief-row-gtc chief-row-gtc--d-flex-fw-wrap-g-space-3"
+              className="employees-chief-grid-row"
             >
               {employees.map((e) => (
                 <div
@@ -238,7 +238,7 @@ export default function ChiefHome() {
                   role="button"
                   tabIndex={0}
                   data-testid={`chief-member-${e.employee_id}`}
-                  className="panel-hover panel-hover--d-flex-ai-center-g-space-3-p-var-space-3-var-spa-xuoh65 chief-row-item chief-row-item--fb-1-1-card-cols"
+                  className="panel-hover employees-card-row employees-card-cell"
                   onClick={() => jumpToEmployee(e.employee_id)}
                   onKeyDown={(ev) => {
                     if (ev.key === 'Enter' || ev.key === ' ') {
@@ -280,7 +280,7 @@ export default function ChiefHome() {
       <div className="chief-box-mt-3 chief-box-mt-3--mt-space-6-mb-space-4">
         <SectionTitle>快捷入口</SectionTitle>
         <div
-          className="chief-row-gtc-2 chief-row-gtc-2--d-grid-gtc-repeat-card-cols-minmax-0-1fr-g-space-3"
+          className="employees-card-grid"
         >
           {QUICK_LINKS.map((l) => (
             <div
@@ -288,7 +288,7 @@ export default function ChiefHome() {
               role="button"
               tabIndex={0}
               data-testid={`chief-quicklink-${l.key}`}
-              className="panel-hover panel-hover--d-flex-ai-baseline-jc-between-g-space-2-p-var-sp-1py7d9"
+              className="panel-hover employees-card-head"
               onClick={() => jumpToView(l.view)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {

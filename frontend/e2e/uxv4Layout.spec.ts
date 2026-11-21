@@ -143,9 +143,9 @@ test.describe('2026-11-19 UX-v4 · 布局断言', () => {
     await expect
       .poll(
         async () => {
-          const grid = team.locator('.chief-row-gtc')
+          const grid = team.locator('.employees-chief-grid-row')
           if ((await grid.count()) === 0) return false
-          const items = grid.locator('.chief-row-item')
+          const items = grid.locator('.employees-card-cell')
           const n = await items.count()
           if (n === 0) return false
           const boxes: { x: number; y: number; w: number }[] = []

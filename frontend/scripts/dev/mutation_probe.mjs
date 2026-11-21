@@ -111,6 +111,28 @@ const PROBES = [
     tests: ['tests/snapshotClassRename.test.ts'],
   },
   {
+    name: 'P3 改名守卫 · 把旧类名放回组件 (chief-row-gtc)',
+    file: 'src/components/ChiefHome.tsx',
+    mutate: (t) =>
+      t.replace(
+        'className="employees-chief-grid-row"',
+        'className="chief-row-gtc--d-flex-fw-wrap-g-space-3"',
+      ),
+    tests: ['tests/snapshotClassRename.test.ts'],
+  },
+  {
+    name: 'P3 改名守卫 · e2e 用**前缀选择器**指向已改名的类 (真实事故那一条)',
+    file: 'e2e/uxv4Layout.spec.ts',
+    mutate: (t) => t.replace(".employees-chief-grid-row", ".chief-row-gtc"),
+    tests: ['tests/snapshotClassRename.test.ts'],
+  },
+  {
+    name: 'P3 改名守卫 · 新类名在样式层没有规则 (改名只改了一半)',
+    file: 'src/styles/views/employees.css',
+    mutate: (t) => t.replace('.employees-chief-grid-row', '.employees-chief-grid-row-x'),
+    tests: ['tests/snapshotClassRename.test.ts'],
+  },
+  {
     name: '行高刻度守卫 · 加一处 line-height: 1.3 字面量',
     file: 'src/styles/views/chat.css',
     mutate: (t) => t.replace('.chat-actions-bar\n{', '.chat-actions-bar\n{\n  line-height: 1.3;'),

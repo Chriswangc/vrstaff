@@ -194,7 +194,7 @@ export default function DocumentPermissionModal({ doc, open, onClose, onSaved }:
               checkedChildren="公开"
               unCheckedChildren="私密"
             />
-            <span className="docperm-text docperm-text--c-muted-fs-12">
+            <span className="knowledge-doc-permission-note">
               {isPublic ? '所有认证用户可见' : '仅同团队 / 作者可见'}
             </span>
           </Space>

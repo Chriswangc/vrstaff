@@ -77,7 +77,7 @@ export default function RetrievalConfigDrawer() {
               className="rcfg-row rcfg-row--d-flex-jc-between-fs-xs-c-secondary"
             >
               <span className="rcfg-row-d rcfg-row-d--d-inline-flex-ai-center-g-6">
-                <span className="rcfg-box-w rcfg-box-w--w-8-h-8-br-2-fs2-0 fe-bg" style={cssVars({ '--fe-bg': r.tone })} />
+                <span className="knowledge-retrieval-swatch fe-bg" style={cssVars({ '--fe-bg': r.tone })} />
                 {r.label}
               </span>
               <span className="stat-number stat-number--fs-xs" >
@@ -115,7 +115,7 @@ export default function RetrievalConfigDrawer() {
         <SwitchRow label="重排 Reranker" checked={rerank} onChange={setRerank} testId="overview-rerank-switch" />
       </section>
 
-      <div className="rcfg-text-lh rcfg-text-lh--fs-xs-c-muted-lh-1d6">
+      <div className="knowledge-retrieval-hint">
         权重与开关当前为前端演示状态；检索由后端五路混合 + RRF 融合统一执行。
       </div>
     </div>
@@ -125,7 +125,7 @@ export default function RetrievalConfigDrawer() {
 function SectionLabel({ label, badge }: { label: string; badge?: boolean }) {
   return (
     <div
-      className="rcfg-block-d rcfg-block-d--d-inline-flex-ai-center-g-6-fs-xs-c-secondary-fw-5vc9ut"
+      className="knowledge-retrieval-config-row"
     >
       {label}
       {badge && <DemoBadge />}

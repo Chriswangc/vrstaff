@@ -115,7 +115,7 @@ export default function EmployeeWorkspace({ employee }: { employee: EmployeeItem
     <div className="ws-block ws-block--d-flex-fd-col-h-full-mh-0">
       {/* ---------- 员工头部 ---------- */}
       <header
-        className="ws-block-p ws-block-p--p-var-space-5-var-space-6-bdb-1px-solid-var-bord-tgrdcm"
+        className="employees-workspace-section"
       >
         <EmployeeAvatar
           employeeId={employee.avatar || employee.employee_id}
@@ -126,7 +126,7 @@ export default function EmployeeWorkspace({ employee }: { employee: EmployeeItem
         <div className="ws-block-mw ws-block-mw--mw-0-fx-1">
           <div className="ws-block-ai ws-block-ai--d-flex-ai-baseline-g-space-2-mw-0">
             <h1
-              className="ws-box ws-box--m-0-ff-font-display-fs-xl-fw-600-ls-0d02em-c-pri-14pfy3"
+              className="employees-workspace-heading"
             >
               {employee.display_name}
             </h1>
@@ -136,7 +136,7 @@ export default function EmployeeWorkspace({ employee }: { employee: EmployeeItem
             <EmployeeStatusChip status={employee.status} working={workingNow} />
           </div>
           <div
-            className="ws-block-fs ws-block-fs--fs-sm-c-muted-mt-space-1-ov-hidden-tov-ellipsis--47enkp"
+            className="employees-workspace-subtitle"
           >
             {employee.description || '职责尚未在名册中声明。'}
           </div>
@@ -635,7 +635,7 @@ function ActionLedger({
             <button
               type="button"
               onClick={() => setOpenTaskId(expanded ? null : t.task_id)}
-              className="ws-block-w ws-block-w--w-full-d-flex-ai-center-jc-between-g-12-p-12-bg--1g9ap9"
+              className="employees-workspace-toolbar"
             >
               <span
                 className="ws-block-fs-2 ws-block-fs-2--fs-sm-mw-0-ov-hidden-tov-ellipsis-ws-nowrap"
