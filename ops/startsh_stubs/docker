@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# ops/startsh_stubs/docker —— 对照台用的 docker 桩（不入 PATH，只被 ops/verify_start_sh_default_entry.sh 复制进沙箱）
+#
+# 为什么要有它: 验"start.sh 默认入口没被改坏"需要同时跑改动前/改动后两套 start.sh,
+# 但**不能**碰真实 Docker/端口/数据目录 ⇒ 用桩把 docker 的每次调用记流水。
+# 这个文件必须与验收脚本同仓入库, 否则别人 clone 下来跑不了验收（TEAM.md §3 交付第 1 条）。
+#
+# 桩的可控面（环境变量）:
+#   STUB_LOG              外部调用流水落盘路径（append）
+#   STUB_STATE            桩状态目录（restarts / healed）
+#   STUB_MILVUS_HEALTH    容器健康状态, 默认 healthy
+#   STUB_MILVUS_BROKEN    =1 时 docker logs 里带 raft 签名 "leader changed"
+LOG="${STUB_LOG:-/dev/null}"; STATE="${STUB_STATE:-/tmp/stub-state}"
+mkdir -p "$STATE"; printf 'docker %s\n' "$*" >> "$LOG"
+cmd="${1:-}"; shift || true
+case "$cmd" in
+  info) echo "Server Version: 27.0.0-stub"; exit 0 ;;
+  images) echo "${1:-}"; exit 0 ;;
+  volume) sub="${1:-}"; shift || true
+          case "$sub" in inspect) exit 0 ;; create) echo "${1:-}"; exit 0 ;; *) exit 0 ;; esac ;;
+  run) c=""; while [ $# -gt 0 ]; do if [ "$1" = "-c" ]; then c="${2:-}"; break; fi; shift; done
+       case "$c" in
+         *"stat -c"*) echo "999:999"; exit 0 ;;
+         *"ls /etcd/member/snap"*) exit 1 ;;   # 无 raft 快照
+         *"test -d /etcd/member"*) exit 0 ;;
+         *"mv /etcd/member"*) exit 0 ;;
+         *chown*) exit 0 ;; *) exit 0 ;;
+       esac ;;
+  inspect) fmt=""; cont=""
+           for a in "$@"; do
+             case "$a" in --format=*) fmt="${a#--format=}" ;; --format) ;; *) [ -z "$cont" ] && cont="$a" ;; esac
+           done
+           case "$fmt" in
+             *RestartCount*) if [ "$cont" = "vrstaff-milvus" ]; then
+                               f="$STATE/restarts"; n=0; [ -f "$f" ] && n="$(cat "$f")"
+                               n=$((n+1)); echo "$n" > "$f"; echo "$n"
+                             else echo "0"; fi ;;
+             *Health.Status*) if [ "$cont" = "vrstaff-milvus" ]; then
+                               if [ -f "$STATE/healed" ]; then echo "healthy"; else echo "${STUB_MILVUS_HEALTH:-healthy}"; fi
+                             else echo "healthy"; fi ;;
+             *ExitCode*) echo "0" ;; *) exit 0 ;;
+           esac ;;
+  logs) if [ "${STUB_MILVUS_BROKEN:-0}" = "1" ] && [ ! -f "$STATE/healed" ]; then
+          echo "panic: etcdserver: leader changed"; fi; exit 0 ;;
+  cp) dst=""; for a in "$@"; do dst="$a"; done
+      mkdir -p "$dst" 2>/dev/null && echo stub > "$dst/fake-member-file" 2>/dev/null; exit 0 ;;
+  stop|start|restart|rm) if [ "$cmd" = "start" ]; then
+            for a in "$@"; do [ "$a" = "vrstaff-milvus" ] && echo healed > "$STATE/healed"; done; fi; exit 0 ;;
+  compose) [ "${1:-}" = "version" ] && { echo "Docker Compose version v2.29.0-stub"; exit 0; }; exit 0 ;;
+  *) exit 0 ;;
+esac
