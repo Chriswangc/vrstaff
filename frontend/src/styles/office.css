@@ -33,6 +33,12 @@
   width: 100%;
   overflow-y: auto;
   height: 100%;
+  /* ⭐⭐ 2026-11-21 (设计 P1-2 欠账修复): **把滚动条的位置固定住**。
+     缩放前后页面的**内容宽度**必须一样 ——
+     滚动条消失 ⇒ 内容变宽 ⇒ 墙(宽高比 64:8)变高 ⇒ 房间的自然高度变大
+     ⇒ 第一次算出来的缩放系数**当场就过期**了。
+     ⇒ 预留住这条沟 (gutter), 内容宽度恒定 ⇒ 系数一次算准。 */
+  scrollbar-gutter: stable;
 }
 
 .office-header {
@@ -184,6 +190,13 @@
      页面照样要滚动 (scrollHeight 不降), "9 个工位一屏可见"就还是没做到。
      ⚠️ --office-fit-h 还没量到时是 `auto` ⇒ 场景按自然高度排版(兜底)。 */
   height: var(--office-fit-h, auto);
+  /* ⭐⭐ 2026-11-21 (设计 P1-2 欠账修复): 场景**裁掉溢出**。
+     transform 不改布局高度 ⇒ 占位高度收窄之后, 若房间比占位高一点点
+     (取整 / 字体到位 / 墙变高), 那一点点会**溢出到页面**上 ⇒ 页面多出
+     一截滚动条 ⇒ P1-2 的验收线 (scrollHeight ≤ clientHeight) 就破了。
+     ⇒ 裁掉(而不是让它溢出): clip-margin 留出房间投影的位置。 */
+  overflow: clip;
+  overflow-clip-margin: var(--space-2);
 }
 
 .office-room {

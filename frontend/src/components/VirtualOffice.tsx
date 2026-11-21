@@ -25,7 +25,7 @@
  * ============================================================
  */
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { Button, Tooltip } from 'antd'
 import {
   CompressOutlined,
@@ -35,6 +35,7 @@ import {
 } from '@ant-design/icons'
 import OfficeScene, { OFFICE_ROW_MODIFIERS } from './OfficeScene'
 import PageEmpty from './PageEmpty'
+import { computeOfficeFit } from './officeFit'
 import { useOfficeStore } from '../stores/office'
 import { useNavigationStore } from '../stores/navigation'
 import { useDrawerStore } from '../stores/drawer'
@@ -58,6 +59,28 @@ function formatClock(iso: string | null): string | null {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
 }
 
+/**
+ * ⭐⭐ 窄屏判定 —— 与样式层**同一个断点** (styles/office.css 的
+ *   `@media (max-width: 1200px)`)。
+ *
+ * ⭐ 为什么窄屏不做「适应一屏」:
+ *   办公室是**3×3 的桌面场景**; 窄屏下样式层把工位收成两列/一列
+ *   ⇒ 场景本身就很高 ⇒ 「9 个工位一屏可见」在那档宽度上**做不到**。
+ *   ⇒ 硬缩的后果实测过 (2026-11-21): 375px 下缩到 **23%**
+ *     ⇒ 整间办公室变成一条**细带**, 名牌缩到看不清
+ *     ⇒ 那不是"一屏可见", 是"看不清"(截图: uxv5-P1-2-office-workspace-375x812.png)。
+ *   ⇒ 只在 3×3 那一档做缩放; 窄屏保持自然尺寸, 页面滚动
+ *     (与本批之前的形态一致 —— 之前缩放**从未下发过**, 窄屏一直是自然尺寸)。
+ *
+ * ⚠️ 改样式层断点时这里必须一起改 (两处是同一个口径)。
+ */
+const OFFICE_STACKED_MEDIA = '(max-width: 1200px)'
+
+function isOfficeStackedLayout(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
+  return window.matchMedia(OFFICE_STACKED_MEDIA).matches
+}
+
 export default function VirtualOffice() {
   const employees = useOfficeStore((s) => s.employees)
   const loading = useOfficeStore((s) => s.loading)
@@ -71,6 +94,25 @@ export default function VirtualOffice() {
   // ⭐ 抽屉的"开着没有"归全局 drawer store 管 (2026-10-29 双模块 IA 重塑),
   //   本页只负责**发起**: 点工位 → openDrawer('employee')。
   const openDrawer = useDrawerStore((s) => s.open)
+
+  const drawerKind = useDrawerStore((s) => s.kind)
+
+  // ⭐⭐ 两层全屏(沉浸层 / 系统全屏层)。见 hooks/useOfficeFullscreen.ts 的文件头。
+  //   escapeBlocked: 抽屉开着时**让给抽屉** ESC ——
+  //   否则按一次 ESC 既关抽屉又退出沉浸, 而用户只想关抽屉。
+  // ⚠️⚠️ 2026-11-21: 这段**必须排在缩放计算之前** ——
+  //   `containerRef` 挂的就是页面根元素 (.office-page), 而缩放要量的正是它。
+  //   此前缩放用的是另一个**从没挂上去过**的 pageRef ⇒ computeFit 每次都在
+  //   第一行 return ⇒ 缩放系数**从来没有下发过** (设计 P1-2 一直红着的真因)。
+  const {
+    immersive,
+    nativeFullscreen,
+    nativeSupported,
+    nativeError,
+    containerRef,
+    toggleImmersive,
+    toggleNativeFullscreen,
+  } = useOfficeFullscreen({ escapeBlocked: drawerKind !== null })
 
   // ============================================================
   // ⭐⭐ 2026-11-20 批次 UX-v5 (设计 P1-2): 9 个工位**一屏可见**
@@ -89,53 +131,108 @@ export default function VirtualOffice() {
   // ⭐ 为什么保留"原始大小"这个出口:
   //   缩放会让名牌上的 12px 字跟着变小 ⇒ 可读性下降。
   //   与 DAG 的「适应画布」同一款做法: 默认适应, 但**随时能一键还原**。
-  const pageRef = useRef<HTMLDivElement>(null)
+  //
+  // ⭐⭐⭐ 2026-11-21 欠账修复 (浏览器级实测 scrollHeight 1304 > clientHeight 952):
+  //   缩放**从来没下发过** —— 三个根因, 都不是"系数算错了":
+  //   ① **量的是没挂上去的 ref**: 页面根元素挂的是 containerRef (全屏目标),
+  //      而缩放用的 pageRef **从来没挂到任何元素上** ⇒ computeFit 每次都在
+  //      第一行 return ⇒ 系数永远停在 1 (按钮在、变量在, 就是没人算)。
+  //   ② **场景晚于首帧出现**: store 的初始态是 loading=false / employees=[],
+  //      所以首帧渲染的是**空名册**那张提示 ⇒ 首帧**根本没有场景**;
+  //      而 ResizeObserver 盯的是**高度恒为 100% 的页面盒子**
+  //      (内容从空态换成场景, 它一动不动) ⇒ 观测器永远不响。
+  //   ③ **可用高度少算了留白**: 页头/公告板的 margin-bottom 与场景自己的
+  //      margin-bottom 都在 scrollHeight 里, 而按 offsetHeight 求和看不见
+  //      margin ⇒ 就算缩放下发了, 页面仍会溢出几十像素。
+  //   ⇒ 修法: ① 用真正挂上去的 containerRef;
+  //     ② 场景一出现就重算 (依赖 employees.length);
+  //     ③ 可用高度改用**内容坐标**算 (场景上缘 + 场景下边距一并算进去)。
   const [fitScale, setFitScale] = useState(1)
   const [fitHeight, setFitHeight] = useState(0)
   const [fitOn, setFitOn] = useState(true)
 
   const computeFit = useCallback(() => {
-    const page = pageRef.current
+    // ⚠️ 页面根元素 = 全屏目标那一个 (containerRef 挂在 .office-page 上)
+    const page = containerRef.current
     if (!page) return
+    // ⭐⭐ 窄屏(工位堆成一列/两列)⇒ 一屏可见做不到 ⇒ **不缩**,
+    //   保持自然尺寸让页面滚动 (硬缩会把整间办公室压成一条细带, 见
+    //   isOfficeStackedLayout 的说明)。
+    if (isOfficeStackedLayout()) {
+      setFitScale(1)
+      setFitHeight(0)
+      return
+    }
     // ⚠️ R-15: **不碰 OfficeScene 的 DOM** ⇒ 直接在页面里找那两个盒子。
     const scene = page.querySelector('.office-scene') as HTMLElement | null
     const room = page.querySelector('.office-room') as HTMLElement | null
     if (!scene || !room) return
-    const roomH = room.offsetHeight
-    const roomW = room.offsetWidth
-    // ⚠️ 量不到 (还没布局 / 宽度为 0) ⇒ 保持现状, 不写 0 进去
-    if (roomH < 120 || roomW < 120) return
-    const cs = getComputedStyle(page)
-    const padY = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom)
-    const padX = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight)
-    // 页面里除场景外还占了多少 (标题块 + 公告板 + 降级横幅)
-    let others = 0
-    for (const child of Array.from(page.children)) {
-      if (child === scene) continue
-      others += (child as HTMLElement).offsetHeight
+
+    const pageCs = getComputedStyle(page)
+    const sceneCs = getComputedStyle(scene)
+    const px = (v: string): number => {
+      const n = parseFloat(v)
+      return Number.isFinite(n) ? n : 0
     }
-    const availH = page.clientHeight - padY - others
-    const availW = page.clientWidth - padX
-    if (availH < 120 || availW < 120) return
-    // 只缩不放: 放大到 1 以上会让场景失真
-    const scale = Math.min(1, availH / roomH, availW / roomW)
-    setFitScale(scale)
-    setFitHeight(Math.round(roomH * scale))
+
+    // 页面**内容盒**的尺寸 (clientHeight 含内边距 ⇒ 要扣掉)
+    const contentHeight =
+      page.clientHeight - px(pageCs.paddingTop) - px(pageCs.paddingBottom)
+    const contentWidth =
+      page.clientWidth - px(pageCs.paddingLeft) - px(pageCs.paddingRight)
+
+    // 场景盒上缘在**内容坐标**里的位置。
+    // ⭐ 视口坐标 + scrollTop 换算 ⇒ 与页面滚到哪儿无关
+    //   (直接用 offsetTop 不行: 它的 offsetParent 未必是页面)。
+    const pageRect = page.getBoundingClientRect()
+    const sceneRect = scene.getBoundingClientRect()
+    const sceneTop =
+      sceneRect.top -
+      pageRect.top -
+      px(pageCs.borderTopWidth) -
+      px(pageCs.paddingTop) +
+      page.scrollTop
+    // 场景下缘还要留的 margin (它是页面里最后一个孩子 ⇒ 这段空白也计入 scrollHeight)
+    const sceneMarginBottom = px(sceneCs.marginBottom)
+
+    const fit = computeOfficeFit({
+      roomHeight: room.offsetHeight,
+      roomWidth: room.offsetWidth,
+      contentHeight,
+      contentWidth,
+      sceneTop,
+      sceneMarginBottom,
+    })
+    // ⚠️ 量不到 (还没布局 / 这一屏根本放不下) ⇒ 保持现状, 不写 0 进去
+    if (!fit) return
+    setFitScale(fit.scale)
+    setFitHeight(fit.height)
   }, [])
 
   // ⭐ 首次渲染就 fit (useLayoutEffect: 量得到尺寸, 不闪一帧旧布局)
+  // ⚠️⚠️ **依赖 employees.length 是修根因 ② 的关键**: 数据没到时首帧渲染的是
+  //   空态 (没有场景) ⇒ 那一次 computeFit 量不到就走了; 场景出现后必须**再算一次**。
+  //   模式切换也要重算 (切回「适应一屏」时重新量, 不能沿用旧的系数)。
   useLayoutEffect(() => {
+    if (!fitOn) {
+      setFitScale(1)
+      setFitHeight(0)
+      return
+    }
     computeFit()
-  }, [computeFit])
+  }, [computeFit, fitOn, employees.length])
 
   // ⭐ 容器尺寸变了 (窗口缩放 / 侧栏折叠 / 沉浸态切换) ⇒ 自动重算
+  // ⚠️ 连**场景盒子**一起观察: 字体到位、房间变宽 ⇒ 场景高度变了 ⇒ 也要重算
   useEffect(() => {
-    const page = pageRef.current
+    const page = containerRef.current
     if (!page || typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(() => computeFit())
     ro.observe(page)
+    const scene = page.querySelector('.office-scene')
+    if (scene) ro.observe(scene)
     return () => ro.disconnect()
-  }, [computeFit])
+  }, [computeFit, employees.length])
 
   // ⭐ 切换"适应一屏 / 原始大小" ⇒ 重算 (原始大小时缩放系数回到 1)
   const toggleFit = useCallback(() => {
@@ -148,21 +245,6 @@ export default function VirtualOffice() {
       return next
     })
   }, [])
-  const drawerKind = useDrawerStore((s) => s.kind)
-
-  // ⭐⭐ 两层全屏(沉浸层 / 系统全屏层)。见 hooks/useOfficeFullscreen.ts 的文件头。
-  //   escapeBlocked: 抽屉开着时**让给抽屉** ESC ——
-  //   否则按一次 ESC 既关抽屉又退出沉浸, 而用户只想关抽屉。
-  const {
-    immersive,
-    nativeFullscreen,
-    nativeSupported,
-    nativeError,
-    containerRef,
-    toggleImmersive,
-    toggleNativeFullscreen,
-  } = useOfficeFullscreen({ escapeBlocked: drawerKind !== null })
-
   // ⭐ 轮询生命周期: 挂载开始, 卸载停止。
   //   startPolling 内部幂等, 所以 StrictMode 的双挂载不会堆出两个定时器。
   useEffect(() => {
@@ -301,22 +383,27 @@ export default function VirtualOffice() {
             {/* ⭐⭐ 设计 P1-2 的「适应一屏」: 与沉浸/全屏**同组**的控件,
                 **不是**页头条 (F-08-b 红线: 不得新增横贯页头条) ——
                 它是场景自己的工具, 住在已有的控件组里。
-                ⭐ 默认适应 (9 个工位一屏可见), 一键可还原原始大小。 */}
-            <Tooltip
-              title={
-                fitOn
-                  ? '恢复原始大小（场景不再缩放，页面可滚动）'
-                  : '缩放到一屏：9 个工位全部可见'
-              }
-            >
-              <Button
-                size="small"
-                data-testid="office-fit-view"
-                onClick={toggleFit}
+                ⭐ 默认适应 (9 个工位一屏可见), 一键可还原原始大小。
+                ⚠️⭐ 窄屏**不显示**这个旋钮: 那档宽度下工位堆成一列,
+                  「一屏可见」做不到 ⇒ 缩放不会发生 ⇒ 摆一个按了没反应的
+                  按钮在那里 = 骗人 (见 isOfficeStackedLayout 的说明)。 */}
+            {!isOfficeStackedLayout() && (
+              <Tooltip
+                title={
+                  fitOn
+                    ? '恢复原始大小（场景不再缩放，页面可滚动）'
+                    : '缩放到一屏：9 个工位全部可见'
+                }
               >
-                {fitOn ? '原始大小' : '适应一屏'}
-              </Button>
-            </Tooltip>
+                <Button
+                  size="small"
+                  data-testid="office-fit-view"
+                  onClick={toggleFit}
+                >
+                  {fitOn ? '原始大小' : '适应一屏'}
+                </Button>
+              </Tooltip>
+            )}
             <Tooltip
               title={immersive ? '退出沉浸（Esc）' : '沉浸模式：藏起侧栏与顶栏（F）'}
             >

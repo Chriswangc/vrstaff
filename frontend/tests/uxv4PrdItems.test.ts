@@ -25,6 +25,7 @@ const STYLES = join(SRC, 'styles')
 const CHAT_CSS = readFileSync(join(STYLES, 'views', 'chat.css'), 'utf-8')
 const KNOWLEDGE_CSS = readFileSync(join(STYLES, 'views', 'knowledge.css'), 'utf-8')
 const EMPLOYEES_CSS = readFileSync(join(STYLES, 'views', 'employees.css'), 'utf-8')
+const TOKENS_CSS = readFileSync(join(STYLES, 'tokens.css'), 'utf-8')
 const CHAT_WINDOW = readFileSync(join(SRC, 'components', 'ChatWindow.tsx'), 'utf-8')
 const DOC_MANAGER = readFileSync(join(SRC, 'components', 'DocumentManager.tsx'), 'utf-8')
 const CHIEF_HOME = readFileSync(join(SRC, 'components', 'ChiefHome.tsx'), 'utf-8')
@@ -166,6 +167,71 @@ describe('PRD F-06 · 窄抽屉(560px)里的表格不逐字折行', () => {
     expect(code, '文件名列没有 title(全文入口)').toMatch(/fullTitle/)
     expect(code, '第二行没有带上类型/大小').toMatch(/record\.type/)
     expect(code, '第二行没有带上大小').toMatch(/record\.size/)
+  })
+
+  it('⭐⭐⭐ 表头行高 ≤ 32px (F-06-c 的截图基线): 表头必须压紧', () => {
+    // ⭐⭐ 2026-11-21 欠账修复: 浏览器级实测 (e2e/uxv4Layout.spec.ts F-06-a)
+    //   表头行高 **39px** = 行盒 22px (antd 默认 14px × 1.5714) + 上下内边距 8px×2
+    //   + 1px 边框 ⇒ 破了 F-06-c 的 ≤ 32px 基线 (断言 39 > 32 ⇒ 红)。
+    // ⇒ 表头改成: 字号 --text-table (12px) + 行高 --leading-body (1.5)
+    //   + 上下内边距 --space-1 (4px) ⇒ 18+8+1 = **27px** ✓。
+    // ⚠️ 这条只守**样式层**: 真像素仍由浏览器级 e2e 量 (jsdom 没有布局引擎)。
+    const body = allRuleBodies(KNOWLEDGE_CSS, '.doc-page .ant-table-thead > tr > th')
+    expect(body, 'knowledge.css 里没有「文档表格表头压紧」的规则 ⇒ 表头仍是 39px').not.toBe('')
+    expect(body, '表头字号没走 --text-table (12px) ⇒ 行高压不下来').toMatch(
+      /font-size:\s*var\(--text-table\)/,
+    )
+    expect(body, '表头行高没走 --leading-body ⇒ 「表头占几行」的判定会飘').toMatch(
+      /line-height:\s*var\(--leading-body\)/,
+    )
+    expect(body, '表头上下内边距没收 ⇒ 行高仍超 32px').toMatch(
+      /padding-block:\s*var\(--space-1\)/,
+    )
+  })
+
+  it('⭐⭐⭐ 表头行高 ≤ 32px 与「占行数 ≤ 1」是**算出来的**, 不是抄来的', () => {
+    // ⭐⭐ 2026-11-21 (技术总监裁定): 必须有一条守卫把 **32px 这条基线本身**钉住 ——
+    //   上一条只验「字号 / 行高 / 内边距三样声明在不在」, 有人把 var(--space-1) 改成
+    //   var(--space-2) 它照样绿, 而表头会从 27px 涨到 35px ⇒ 判据失明。
+    // ⇒ 这里**从样式层的实际取值把行高算出来** (规则里的值先解析成 var 引用,
+    //   再查 tokens.css 的刻度) ⇒ 改规则或改 token 都会立刻红。
+    //   · 行盒 = 字号 × 行高 (12 × 1.5 = 18)
+    //   · 表头行高 = 行盒 + 上下内边距 (4×2) + antd 的 1px 边框 = **27px**
+    //   · 「表头占几行」= 内容高 ÷ 行高; e2e 的判定是 Math.round(...) ≤ 1
+    const body = allRuleBodies(KNOWLEDGE_CSS, '.doc-page .ant-table-thead > tr > th')
+    const token = (name: string): string => {
+      const m = TOKENS_CSS.match(new RegExp(`--${name}:\\s*([^;]+);`))
+      if (!m) throw new Error(`tokens.css 没有 --${name}`)
+      return m[1].trim()
+    }
+    const declared = (prop: string): string => {
+      const m = body.match(new RegExp(`${prop}\\s*:\\s*([^;]+);`))
+      if (!m) throw new Error(`表头规则里没有 ${prop} 声明`)
+      return m[1].trim().replace(/!important/g, '').trim()
+    }
+    /** 把 var(--x) 换成 token 的字面值, 再取数字。 */
+    const resolve = (raw: string): number => {
+      const v = raw.replace(/var\((--[a-z0-9-]+)\)/gi, (_all, name: string) => token(name.replace(/^--/, '')))
+      const n = parseFloat(v)
+      return Number.isFinite(n) ? n : 0
+    }
+    const fontSize = resolve(declared('font-size'))
+    const lineHeightRatio = resolve(declared('line-height'))
+    const padBlock = resolve(declared('padding-block'))
+    const lineBox = fontSize * lineHeightRatio
+    const rowHeight = lineBox + padBlock * 2 + 1
+
+    expect(
+      rowHeight,
+      `表头行高算出来是 ${rowHeight}px (字号 ${fontSize} × 行高 ${lineHeightRatio} `
+        + `+ 内边距 ${padBlock}×2 + 1px 边框) ⇒ 破了 F-06-c 的 32px 基线`,
+    ).toBeLessThanOrEqual(32)
+    const lines = Math.round((lineBox + padBlock * 2) / lineBox)
+    expect(
+      lines,
+      `表头内容高 ${lineBox + padBlock * 2}px ÷ 行高 ${lineBox}px ≈ ${lines} 行 `
+        + '⇒ 会折成「单字独占一行」',
+    ).toBeLessThanOrEqual(1)
   })
 
   it('⭐⭐ 样式层: 文件名单元格的省略号规则齐全', () => {
