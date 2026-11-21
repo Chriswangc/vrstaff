@@ -9,6 +9,71 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 批次 D-1：Milvus 内嵌 etcd「无快照 + 重启循环」根因修法（2026-11-21）
+
+**根因（实测，非推测）**
+
+- 内嵌 etcd 的 raft 快照由 `snapshot-count` 触发（etcd 默认 100000 条 applied entry）。
+  本机负载（116 条 FAQ + 工具 + 场景）远达不到这个量级 ⇒ **快照从不产生**
+  ⇒ WAL 永不截断 ⇒ 每次启动只能 `No snapshot found. Recovering WAL from scratch!`
+  重放全量 WAL。
+- WAL 一大，重放就慢到与内嵌 etcd 的 **1s 选主超时**赛跑：
+  实测 WAL 941MB → 重放 3.56s；3.6GB → 每次启动都死在重放阶段。
+  Milvus 会话初始化的重试预算只有 0.8~1.8s ⇒ 输了就拿到
+  `etcdserver: leader changed` ⇒ `sessionutil.(*Session).Init` **panic**
+  ⇒ 进程死（ExitCode=0）⇒ `restart: unless-stopped` 拉起 ⇒ **无限重启循环**
+  （11-19 实测 RestartCount=13）。
+- 证据在生产容器自己的日志里：`vrstaff-milvus` 2026-11-21T01:00Z 那次启动就是
+  `Recovering WAL from scratch` → 4 次 `no leader at term 2` → `panic: etcdserver: leader changed`
+  → 重启 → 再来一轮。**这个失败是概率事件**（实测 4 次启动崩 1 次），所以它时好时坏。
+
+**修法 C（脚本层兜底，start.sh）**
+
+- 新增内嵌 etcd 自愈：`etcd_has_raft_snapshot`（有没有 raft 快照）+
+  `etcd_raft_broken`（最新失败签名是不是 etcd/raft 侧）+ `log_last_offset`
+  （各签名"最后出现位置"比较，只认最新那个）⇒ **四条判据全中才动数据**：
+  ① 容器处于重启循环（`RestartCount` 增长 ≥ 3）② etcd 没有 raft 快照
+  ③ 最新失败签名在 etcd/raft 侧 ④ 排除 `cannot access data directory`（权限问题归 chown 管）。
+- 动作链：停容器 → **先备份 member 目录并校验非空** → 清空 → 重建 → `/healthz` 带超时重试校验。
+  清空用**改名**（`member` → `member.broken-<ts>`）而不是 `rm -rf`：原子、可回退、数据仍在卷里。
+- 幂等：连续执行两次，第二次因"容器已 healthy"直接拒绝，不产生第二次清理。
+- 可关：`VRSTAFF_MILVUS_SELF_HEAL=off`；门槛可调 `VRSTAFF_MILVUS_HEAL_RESTART_THRESHOLD`（默认 3）。
+- 全动作落 `logs/milvus-etcd-heal.log`（触发原因/备份路径/清空结果/健康检查结果）。
+- 新增子命令 `./start.sh milvus`（只起 Milvus）、`./start.sh milvus-heal`（手动自愈）。
+- 自愈动过 etcd ⇒ 集合元数据已重建 ⇒ `cmd_start` 强制 `seed_if_needed true`。
+
+**修法 B（根因侧，docker/milvus/embedEtcd.yaml）**
+
+- 加 `snapshot-count: 10000` ⇒ etcd 每 1 万条 applied entry 就出一次 raft 快照 ⇒ WAL 被截断
+  ⇒ 启动不再全量重放。**必须改 yaml**：实测 `ETCD_SNAPSHOT_COUNT` 环境变量**无效**
+  （Milvus v3.0.2 用 `embed.NewEtcdConfig()` 直接构造配置，不走 etcd 的 envconfig），
+  而 `embedEtcd.yaml` 就是内嵌 etcd 真正的服务端配置（quota / auto-compaction / snapshot-count 都吃它）。
+
+**验证**
+
+- 生产实例 3 连重启：每次 healthy、RestartCount 不增长、**语料零丢失**
+  （faqs 116 / documents 10 / diagnostic_memory 0）；etcd 的 raft 快照数从 **0 变成 3**。
+- 隔离复现（独立卷/端口，事后已清理）：`ops/milvus_etcd_repro.sh` 可重复造出
+  「无快照 + WAL 941MB~3.6GB + 重放 3.56s + panic + 重启循环」。
+- 自愈两条路径都跑通：手动模式（`milvus-heal`）与自动模式（`./start.sh milvus` 真实启动路径，
+  崩溃循环被打断、退出码 0、容器 healthy）。
+- 负向：健康实例反复重启不被清空；权限型崩溃循环不被误判为元数据损坏；开关关掉后不动作。
+- 入口兼容性复核（2026-11-21 第二轮）：新增 `ops/verify_start_sh_default_entry.sh` 入口对照台 ——
+  用桩化 docker/curl 把改动前(`git show 9a683f2:start.sh`)与改动后的 `start.sh` 同跑，
+  **默认入口 stdout 逐字相同、19 条外部调用序列逐条相同**，`seed`/`stop`/未知命令逐字相同，
+  `help`/`status` 只追加不改动原有行；语法检查在 Git Bash 5.3.15 与 Linux 容器 bash 5.1.16 两环境
+  各跑一遍，均 `exit=0`；`start.sh` 行尾已统一为 LF（仓库 blob CR=0），`git diff --check` 无告警。
+- 已知缺口：**自愈后的「强制重新 seed」链路接线已验证（`bash -x` 追踪证明
+  `MILVUS_SELF_HEALED=1 → seed_if_needed true` 会被走到），端到端仍未跑**
+  （需 Neo4j 起来 + 2GB 模型 + 6GB 空闲内存，超出本批资源；补跑命令 `./start.sh seed`）。
+
+**未动**：`backend/`、`frontend/`、`docker/docker-compose.yml`、Milvus 数据位置、`C:\vrstaff-data` 既有数据。
+
+**分支**：`ops/d1-milvus-heal-2026-11-21`（从 `9a683f2` 分出，1 个提交）；
+发布分支 `release/vrstaff-v2-2026-11-19` 工作树保持干净，回滚 = 切分支（1~2 秒，不动数据）。
+
+交付报告：`deliverables/ops-vrstaff-d1-milvus-heal-2026-11-21.md`
+
 ### 批次 UX-v2：前端 UX v2（F-1~F-4 + 设计 P0 批）（2026-11-19）
 
 **左栏（窄屏覆盖层 + 去冗余 + 常驻入口）**

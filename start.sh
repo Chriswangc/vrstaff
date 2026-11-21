@@ -115,6 +115,29 @@ NEO4J_CONTAINER="vrstaff-neo4j"
 BACKEND_PORT=18000   # 8000 在 Windows/WSL2 上被 socket 权限锁，改高位端口
 FRONTEND_PORT=3000
 
+# ---------- Milvus / 内嵌 etcd ----------
+# ⚠️ 下面几个容器/卷/地址都可以被环境变量覆盖，**默认值就是生产值**。
+#    覆盖的唯一目的: 让同一套自愈逻辑能在**隔离的复现容器**上被真实验证
+#    （交付报告 ops-vrstaff-d1-milvus-heal-2026-11-21.md 的验证就是靠这个）。
+MILVUS_CONTAINER="${VRSTAFF_MILVUS_CONTAINER:-vrstaff-milvus}"
+MILVUS_IMAGE="docker.m.daocloud.io/milvusdb/milvus:v3.0.2"
+# 内嵌 etcd 的数据在 **named volume** 里(不是 bind mount, 原因见 docker-compose.yml
+# 里 ETCD_DATA_DIR 上方的注释) ⇒ 宿主机上 $VRSTAFF_DATA_DIR 根本看不到它,
+# 任何"看/改 etcd 数据"的动作都必须绕进容器里做。
+MILVUS_ETCD_VOLUME="${VRSTAFF_MILVUS_ETCD_VOLUME:-vrstaff-milvus-etcd}"
+MILVUS_ETCD_DATA_DIR="${VRSTAFF_MILVUS_ETCD_DATA_DIR:-/var/lib/milvus-etcd}"   # 容器内路径(= compose 的 ETCD_DATA_DIR)
+MILVUS_HEALTH_URL="${VRSTAFF_MILVUS_HEALTH_URL:-http://localhost:9091/healthz}"
+# 自愈开关: 默认开。一键关 → VRSTAFF_MILVUS_SELF_HEAL=off ./start.sh start
+MILVUS_SELF_HEAL="${VRSTAFF_MILVUS_SELF_HEAL:-on}"
+# 判定"重启循环"的门槛: 启动窗口内重启次数 >= 该值才算循环
+MILVUS_HEAL_RESTART_THRESHOLD="${VRSTAFF_MILVUS_HEAL_RESTART_THRESHOLD:-3}"
+# 备份落地的根目录(默认 = 数据根)。备份目录名固定带时间戳，不会覆盖既有数据。
+MILVUS_HEAL_BACKUP_ROOT="${VRSTAFF_MILVUS_HEAL_BACKUP_ROOT:-$VRSTAFF_DATA_DIR}"
+# 自愈审计日志: 触发原因 / 备份路径 / 清空结果 / 重建后健康检查结果 都在里面
+MILVUS_HEAL_LOG="$LOG_DIR/milvus-etcd-heal.log"
+# 自愈是否真的动过数据(1 = 动过 ⇒ 集合元数据已重建 ⇒ 必须重新 seed)
+MILVUS_SELF_HEALED=0
+
 # ---------- 颜色输出 ----------
 CYAN='\033[0;36m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; RED='\033[0;31m'; NC='\033[0m'
 info() { echo -e "${CYAN}[INFO]${NC} $1"; }
@@ -419,8 +442,8 @@ download_models_if_needed() {
 # 也就是说"换了存储层但忘了 chown"会伪装成和原来一模一样的症状。
 # 每次启动都确保属主正确(幂等: 已经是 999:999 就跳过, 不去重写整个目录)。
 fix_milvus_etcd_perm() {
-    local volume="vrstaff-milvus-etcd"
-    local image="docker.m.daocloud.io/milvusdb/milvus:v3.0.2"
+    local volume="$MILVUS_ETCD_VOLUME"
+    local image="$MILVUS_IMAGE"
 
     # volume 还不存在 = 还没建过, 此时无所谓属主(下一步 compose 会建)
     if ! docker volume inspect "$volume" >/dev/null 2>&1; then
@@ -444,6 +467,238 @@ fix_milvus_etcd_perm() {
     fi
 }
 
+# ============================================================
+# Milvus 内嵌 etcd 自愈（脚本层兜底）
+# ============================================================
+#
+# 事故链（2026-11-19 出事，2026-11-21 01:00 本机复现，日志见交付报告）:
+#   1) 内嵌 etcd 的 member 目录里**没有 raft 快照**（member/snap/*.snap 缺失）
+#      ⇒ 启动时 etcd 只能 "No snapshot found. Recovering WAL from scratch!"
+#      ⇒ 每次启动都要把**整个 WAL** 重放一遍。
+#   2) WAL 越大重放越慢（实测: WAL 941MB → 重放 3.56s），
+#      而 raft 选主超时只有 1s、Milvus 会话初始化的重试预算只有 1.4~1.8s（实测）。
+#   3) 重放一慢，会话初始化就先超时 ⇒ 拿到 "etcdserver: leader changed"
+#      ⇒ sessionutil.(*Session).Init panic ⇒ 进程死
+#      ⇒ restart: unless-stopped 立刻拉起 ⇒ 同一个竞态再输一次
+#      ⇒ **无限重启循环**（11-19 实测 RestartCount=13）。
+#
+# 为什么 WAL 会一直涨: raft 快照由 snapshot-count 触发（etcd 默认 100000 条 applied
+# entry），快照不产生 ⇒ WAL 不截断 ⇒ 每次启动都要重放全量 ⇒ 越滚越慢。
+# 根因侧的修法是调小 snapshot-count（docker/milvus/embedEtcd.yaml）；
+# 本函数是**兜底**——起不来时把 etcd 元数据备份后清空，让 Milvus 重建干净的 etcd。
+#
+# ⚠️ 代价（必须说清楚）: 清空 member 目录 = **集合元数据一起没了**（向量数据在
+#    rdb_data 里没坏，但"有哪些集合"这条信息在 etcd 里）⇒ 必须重新 seed。
+#    调用方用 MILVUS_SELF_HEALED 标记这件事。
+
+# 自愈审计日志: 同时打屏 + 落盘。
+heal_log() {
+    local line
+    line="[$(date '+%Y-%m-%d %H:%M:%S')] $1"
+    echo "$line"
+    printf '%s\n' "$line" >> "$MILVUS_HEAL_LOG" 2>/dev/null || true
+}
+
+# 在 milvus 镜像里以 root 身份跑一段 shell（挂载 etcd 数据卷）。
+# 为什么绕镜像而不直接操作宿主机: etcd 数据在 Docker named volume 里，
+# 宿主机的 bind mount 路径看不到它；而镜像自带 sh/cp/mv/du/ls，不引入新依赖。
+# 只挂 named volume（不挂宿主路径）—— 绕开 MSYS 路径转换的坑。
+milvus_etcd_exec() {
+    docker run --rm -u root -v "$MILVUS_ETCD_VOLUME":/etcd \
+        --entrypoint sh "$MILVUS_IMAGE" -c "$1" 2>&1
+}
+
+# 判据 A: etcd 的 member 目录里**有没有 raft 快照**。
+#   ⚠️ member/snap/db **不是** raft 快照 —— 它是 bbolt 后端文件（业务元数据）。
+#      raft 快照是 member/snap/<term>-<index>.snap。
+#   没有 raft 快照 ⇒ 启动必须从零重放 WAL ⇒ 重放越慢越容易踩到选主超时。
+#   返回 0 = 有快照；1 = 没有（或读不到）。
+etcd_has_raft_snapshot() {
+    milvus_etcd_exec 'ls /etcd/member/snap/*.snap >/dev/null 2>&1' >/dev/null 2>&1
+}
+
+# 判据 B: 日志里有没有 **raft/etcd 启动异常** 的签名。
+#   "leader changed"           = Milvus 会话初始化拿到的错误（本事故的直接死因）
+#   "no leader at term"        = raft 一直没选出 leader
+#   "Recovering WAL from scratch" = etcd 没有 raft 快照, 正在从零重放整个 WAL
+#                                  （WAL 太大时 Milvus 就在这段里被拖死 —— 实测
+#                                   3.6GB WAL 时容器每次都死在重放阶段, 连 raft
+#                                   都没进到选主, 所以这一条也必须算签名）
+#
+# ⚠️ 必须把"数据目录权限不对"排除掉: 那种失败的签名是
+#   "cannot access data directory" + SIGSEGV，它的修法是 chown（fix_milvus_etcd_perm），
+#   跟"元数据被 WAL 重放拖垮"是两回事 —— 绝不能在这里把它当成 raft 损坏去清数据。
+#
+# ⚠️ 谁更"新"谁说了算: 日志里几种签名可能都存在（历史故障 + 当前故障），
+#    所以比较它们在日志里**最后一次出现的位置**，只认最新那个。
+#
+# $1 = 模式: auto(启动路径, 看最近 2000 行) / manual(人工执行, 看最近 6 小时)
+# 返回 0 = 最新一次失败是 etcd/raft 侧的问题；1 = 不是。
+etcd_raft_broken() {
+    local mode="${1:-auto}" log
+    if [ "$mode" = "manual" ]; then
+        log="$(docker logs --since 6h "$MILVUS_CONTAINER" 2>&1 | tr '\r\n' '  ')"
+    else
+        log="$(docker logs --tail 2000 "$MILVUS_CONTAINER" 2>&1 | tr '\r\n' '  ')"
+    fi
+
+    local perm_off leader_off noleader_off recover_off etcd_off
+    perm_off="$(log_last_offset "$log" "cannot access data directory")"
+    leader_off="$(log_last_offset "$log" "leader changed")"
+    noleader_off="$(log_last_offset "$log" "no leader at term")"
+    recover_off="$(log_last_offset "$log" "Recovering WAL from scratch")"
+    etcd_off="$leader_off"
+    [ "$noleader_off" -gt "$etcd_off" ] 2>/dev/null && etcd_off="$noleader_off"
+    [ "$recover_off" -gt "$etcd_off" ] 2>/dev/null && etcd_off="$recover_off"
+
+    # 最新一次失败是"权限不对" ⇒ 不归自愈管（那是 chown 的活）
+    if [ "$perm_off" -ge 0 ] 2>/dev/null && [ "$perm_off" -gt "$etcd_off" ] 2>/dev/null; then
+        return 1
+    fi
+    [ "$etcd_off" -ge 0 ] 2>/dev/null && return 0
+    return 1
+}
+
+# 某个子串在长文本里**最后一次**出现的起始偏移；没出现返回 -1。
+# 用法: ${hay%"$needle"*} 去掉"从最后一次出现处到结尾"的后缀，
+#       剩下的长度就是最后一次出现的起始位置。
+log_last_offset() {
+    local hay="$1" needle="$2" prefix
+    case "$hay" in
+        *"$needle"*) ;;
+        *) echo "-1"; return ;;
+    esac
+    prefix="${hay%"$needle"*}"
+    echo "${#prefix}"
+}
+
+# 健康检查: 打 /healthz，带超时与重试。
+# ⚠️ 判据不能是"容器 running": 2026-11-19 事故里容器一直 running，
+#    但 Milvus 每次起来就退（healthcheck 永远不绿）。
+# 返回 0 = 真的健康；1 = 超时。
+milvus_wait_healthz() {
+    local timeout="${1:-120}" i=0 code
+    while [ "$i" -lt "$timeout" ]; do
+        code="$(http_code "$MILVUS_HEALTH_URL")"
+        if [ "$code" = "200" ]; then
+            return 0
+        fi
+        sleep 2
+        i=$((i + 2))
+    done
+    return 1
+}
+
+# 备份 + 清空 member 目录。
+# 顺序不能反: **先备份 → 校验备份 → 才动原目录**。
+# 任何一步失败都停手并保留原目录 —— 宁可让 Milvus 起不来，
+# 也不能在没有可用备份的情况下丢元数据。
+# 清空用"改名"而不是 rm: 改名是原子的、瞬时的、失败可回退，
+# 而且数据仍然留在卷里（member.broken-<ts>），比 rm -rf 多一层保险。
+# 返回 0 = 成功；1 = 失败（原目录未被动）。
+milvus_etcd_backup_and_reset() {
+    local ts backup_dir out rc size
+    ts="$(date '+%Y%m%d-%H%M%S')"
+    backup_dir="$MILVUS_HEAL_BACKUP_ROOT/milvus-etcd-member-backup-$ts"
+
+    # 上一次自愈已经把 member 改名了（还没起起来）⇒ 无可备份，直接报告。
+    if ! milvus_etcd_exec 'test -d /etcd/member' >/dev/null 2>&1; then
+        heal_log "member 目录已不存在 —— 上一次自愈已经完成清空，本轮不再重复清理"
+        return 0
+    fi
+
+    mkdir -p "$backup_dir" || { heal_log "✗ 建备份目录失败: $backup_dir"; return 1; }
+
+    out="$(docker cp "$MILVUS_CONTAINER:$MILVUS_ETCD_DATA_DIR/member" "$backup_dir/member" 2>&1)"; rc=$?
+    if [ "$rc" -ne 0 ]; then
+        heal_log "✗ 备份失败，停在原地（member 目录未动）: $out"
+        return 1
+    fi
+
+    # 校验备份：非空才算数。备份是空的 ⇒ 后面绝不能动原目录。
+    size="$(du -sk "$backup_dir/member" 2>/dev/null | cut -f1 | tr -d ' \r\n')"
+    if [ -z "$size" ] || [ "$size" -lt 1 ] 2>/dev/null; then
+        heal_log "✗ 备份校验失败（大小='$size'），停在原地（member 目录未动）"
+        return 1
+    fi
+    heal_log "✓ 备份完成: $backup_dir/member（${size}KB）"
+
+    out="$(milvus_etcd_exec "mv /etcd/member /etcd/member.broken-$ts")"; rc=$?
+    if [ "$rc" -ne 0 ]; then
+        heal_log "✗ 清空失败，停在原地（原 member 目录仍在）: $out"
+        return 1
+    fi
+    heal_log "✓ 已清空 member 目录（原目录保留在卷内: member.broken-$ts）"
+    heal_log "  备份路径: $backup_dir/member"
+    return 0
+}
+
+# 自愈入口。
+# 触发条件 —— **三条同时成立**才动手，缺一条都不碰数据:
+#   1) 容器处于重启循环（启动窗口内重启 >= MILVUS_HEAL_RESTART_THRESHOLD）
+#   2) etcd member 目录里没有 raft 快照
+#   3) 日志里有 raft 选主失败签名（leader changed / no leader at term）
+# 排除项: "cannot access data directory"（权限问题）——那是 chown 的活。
+#
+# $1 = 模式:
+#   auto   —— 由启动流程调用; 重启循环的判据由调用方（start_milvus）保证
+#   manual —— 运维手动执行; 额外要求"容器当前确实不健康"，
+#              否则拒绝（防止在健康实例上误清数据）
+# 返回码: 0 = 自愈成功；1 = 自愈失败；2 = 未触发（不该动数据）。
+milvus_etcd_self_heal() {
+    local mode="${1:-auto}"
+    if [ "$MILVUS_SELF_HEAL" = "off" ] || [ "$MILVUS_SELF_HEAL" = "0" ]; then
+        heal_log "自愈已关闭（VRSTAFF_MILVUS_SELF_HEAL=$MILVUS_SELF_HEAL）—— 跳过，不动数据"
+        return 2
+    fi
+
+    if etcd_has_raft_snapshot; then
+        heal_log "自愈未触发: etcd 有 raft 快照 —— 启动慢不是 WAL 重放造成的"
+        return 2
+    fi
+
+    if ! etcd_raft_broken "$mode"; then
+        heal_log "自愈未触发: 日志里没有 raft 选主失败签名（leader changed / no leader at term）"
+        return 2
+    fi
+
+    if [ "$mode" = "manual" ]; then
+        local h
+        h="$(docker inspect --format='{{.State.Health.Status}}' "$MILVUS_CONTAINER" 2>/dev/null || echo "none")"
+        if [ "$h" = "healthy" ]; then
+            heal_log "自愈未触发: 容器当前是 healthy —— 没有正在发生的故障，不清数据"
+            return 2
+        fi
+        heal_log "自愈（手动模式）: 容器当前健康状态 = $h"
+    fi
+
+    heal_log "自愈触发: [无 raft 快照] + [raft 选主失败] + [${mode} 模式]"
+    heal_log "  当前状态: RestartCount=$(docker inspect --format='{{.RestartCount}}' "$MILVUS_CONTAINER" 2>/dev/null || echo '?')"
+
+    # 先切断重启循环再动数据 —— 容器正在写这个目录的时候不能删。
+    docker stop "$MILVUS_CONTAINER" >/dev/null 2>&1 || true
+    heal_log "  已停止容器（切断重启循环）"
+
+    if ! milvus_etcd_backup_and_reset; then
+        heal_log "✗ 自愈失败: 保留原目录，未清空任何数据"
+        return 1
+    fi
+
+    # 让 Milvus 重建一个干净的 etcd。
+    docker start "$MILVUS_CONTAINER" >/dev/null 2>&1 || true
+    heal_log "  已重新拉起容器，等待 /healthz ..."
+
+    if ! milvus_wait_healthz 180; then
+        heal_log "✗ 自愈后仍未通过 /healthz（180s 超时）—— 备份保留在 $MILVUS_HEAL_BACKUP_ROOT，排查后人工决定是否回填"
+        return 1
+    fi
+
+    heal_log "✓ 自愈完成: /healthz 回 200，Milvus 恢复健康"
+    heal_log "  ⚠️ 集合元数据随 etcd 一起重建了 —— 必须重新 seed 才能恢复检索（向量数据未丢）"
+    MILVUS_SELF_HEALED=1
+    return 0
+}
+
 # Milvus 起不来时的**可执行**诊断。
 #
 # 为什么不能只说"查看日志: docker logs vrstaff-milvus":
@@ -464,8 +719,8 @@ fix_milvus_etcd_perm() {
 #    在启动路径里挂住比报错更糟。这里只给证据 + 给用户一条可粘贴的命令。
 diagnose_milvus() {
     local restarts exit_code no_leader data_dir
-    restarts=$(docker inspect --format='{{.RestartCount}}' "vrstaff-milvus" 2>/dev/null || echo "?")
-    exit_code=$(docker inspect --format='{{.State.ExitCode}}' "vrstaff-milvus" 2>/dev/null || echo "?")
+    restarts=$(docker inspect --format='{{.RestartCount}}' "$MILVUS_CONTAINER" 2>/dev/null || echo "?")
+    exit_code=$(docker inspect --format='{{.State.ExitCode}}' "$MILVUS_CONTAINER" 2>/dev/null || echo "?")
 
     err "──────────── Milvus 诊断 ────────────"
     err "重启次数   : $restarts"
@@ -478,7 +733,7 @@ diagnose_milvus() {
         err "  ExitCode=0 退出 → restart 策略立刻拉起 → 再退。无限循环。"
     fi
 
-    no_leader=$(docker logs --tail 300 "vrstaff-milvus" 2>/dev/null | grep -c "no leader" || true)
+    no_leader=$(docker logs --tail 300 "$MILVUS_CONTAINER" 2>/dev/null | grep -c "no leader" || true)
     if [ "${no_leader:-0}" -gt 0 ] 2>/dev/null; then
         err ""
         err "⟂ 日志证据: 最近 300 行里有 ${no_leader} 条 'no leader' → etcd 确实没选主"
@@ -488,16 +743,24 @@ diagnose_milvus() {
     #   反复的非正常重启(ExitCode=0 → restart 拉起)会把内嵌 etcd 的
     #   WAL/快照搞坏: 每次启动都在选主途中 panic, 于是永远起不来。
     #   向量数据(rdb_data)没坏, 坏的只是**元数据**。
-    if docker logs --tail 300 "vrstaff-milvus" 2>/dev/null | grep -q "leader changed"; then
+    if docker logs --tail 300 "$MILVUS_CONTAINER" 2>/dev/null | grep -q "leader changed"; then
         err ""
         err "⟂ 日志证据: panic: etcdserver: leader changed"
         err "  这是**内嵌 etcd 的 raft 状态损坏**, 与磁盘无关 —— 光换盘治不了。"
-        err "  处置: 重置 etcd 元数据卷(只丢集合元数据, 向量数据仍在 rdb_data),"
-        err "  然后重新 seed 重建集合:"
-        err "    docker stop vrstaff-milvus"
-        err "    docker run --rm -u root -v vrstaff-milvus-etcd:/etcd --entrypoint sh \\"
-        err "      docker.m.daocloud.io/milvusdb/milvus:v3.0.2 -c 'rm -rf /etcd/member'"
-        err "    ./start.sh start && ./start.sh seed"
+        err "  处置: 重置 etcd 元数据(只丢集合元数据, 向量数据仍在 rdb_data),"
+        err "        然后重新 seed 重建集合。脚本层已有自愈, 直接跑:"
+        err "    ./start.sh milvus-heal    # 备份 member 目录 → 清空 → 重建 → 健康检查"
+        err "    ./start.sh seed           # 集合元数据已重建, 必须全量重导语料"
+    fi
+
+    # ⭐ 属主不对是另一回事: 修法是 chown, **不是**清数据。
+    if docker logs --tail 300 "$MILVUS_CONTAINER" 2>/dev/null | grep -q "cannot access data directory"; then
+        err ""
+        err "⟂ 日志证据: cannot access data directory (permission denied)"
+        err "  这是**数据卷属主不对**, 不是元数据损坏 —— 清数据解决不了, 反而会丢集合。"
+        err "  处置: 修正属主后重启（幂等, 已是 999:999 就跳过）:"
+        err "    docker run --rm -u root -v $MILVUS_ETCD_VOLUME:/etcd --entrypoint sh \\"
+        err "      $MILVUS_IMAGE -c 'chown -R 999:999 /etcd && chmod 700 /etcd'"
     fi
 
     data_dir="${VRSTAFF_DATA_DIR:-D:/vrstaff-data}"
@@ -516,29 +779,36 @@ start_milvus() {
 
     # ⚠️ 顺序很要紧: 先确保 named volume 存在且属主正确, 再让容器起来。
     #   反过来的话, 容器会先用 root:root 的卷启动一次, 撞上 panic 再循环。
-    docker volume create "vrstaff-milvus-etcd" >/dev/null 2>&1 || true
+    docker volume create "$MILVUS_ETCD_VOLUME" >/dev/null 2>&1 || true
     fix_milvus_etcd_perm
 
-    if ! compose up -d milvus; then
-        err "docker compose up milvus 失败。可能原因:"
-        err "  1. Docker Desktop 未运行 → 启动 Docker Desktop 后重试"
-        err "  2. 镜像拉取失败 → 检查网络或手动: docker pull docker.m.daocloud.io/milvusdb/milvus:v3.0.2"
-        err "  3. 端口 19530/9091 被占用"
-        exit 1
+    # compose up 只对 compose 管理的容器有意义。
+    # 被测/复现容器不在 compose 里 —— 对它 compose up 会去动**生产**容器,
+    # 所以按容器名区分: 生产名走 compose, 其他名字只 start。
+    if [ "$MILVUS_CONTAINER" = "vrstaff-milvus" ]; then
+        if ! compose up -d milvus; then
+            err "docker compose up milvus 失败。可能原因:"
+            err "  1. Docker Desktop 未运行 → 启动 Docker Desktop 后重试"
+            err "  2. 镜像拉取失败 → 检查网络或手动: docker pull docker.m.daocloud.io/milvusdb/milvus:v3.0.2"
+            err "  3. 端口 19530/9091 被占用"
+            exit 1
+        fi
+    else
+        docker start "$MILVUS_CONTAINER" >/dev/null 2>&1 || true
     fi
 
     info "等待 Milvus 健康检查（首次启动需初始化 etcd/数据目录，约 30-60 秒）..."
     local i=0
     local restarts_at_start=0
-    restarts_at_start=$(docker inspect --format='{{.RestartCount}}' "vrstaff-milvus" 2>/dev/null || echo 0)
+    restarts_at_start=$(docker inspect --format='{{.RestartCount}}' "$MILVUS_CONTAINER" 2>/dev/null || echo 0)
     while [ $i -lt 120 ]; do
-        if ! docker inspect "vrstaff-milvus" >/dev/null 2>&1; then
-            err "容器 vrstaff-milvus 不存在，启动失败"
+        if ! docker inspect "$MILVUS_CONTAINER" >/dev/null 2>&1; then
+            err "容器 $MILVUS_CONTAINER 不存在，启动失败"
             err "查看错误: docker compose -f docker/docker-compose.yml up milvus"
             exit 1
         fi
         local status
-        status=$(docker inspect --format='{{.State.Health.Status}}' "vrstaff-milvus" 2>/dev/null || echo "starting")
+        status=$(docker inspect --format='{{.State.Health.Status}}' "$MILVUS_CONTAINER" 2>/dev/null || echo "starting")
         if [ "$status" = "healthy" ]; then
             ok "Milvus 就绪 → localhost:19530 (gRPC) / localhost:9091 (管理界面)"
             return 0
@@ -550,11 +820,21 @@ start_milvus() {
         #   ("failed to flush data to the transaction log, corruption may occur")。
         #   所以不但要认出它, 还要**停下来**: 见下面的 protect_storage。
         local now_restarts
-        now_restarts=$(docker inspect --format='{{.RestartCount}}' "vrstaff-milvus" 2>/dev/null || echo 0)
+        now_restarts=$(docker inspect --format='{{.RestartCount}}' "$MILVUS_CONTAINER" 2>/dev/null || echo 0)
         if [ "$now_restarts" != "?" ] && [ "$now_restarts" -gt "$restarts_at_start" ] 2>/dev/null; then
-            if [ $((now_restarts - restarts_at_start)) -ge 3 ]; then
+            if [ $((now_restarts - restarts_at_start)) -ge "$MILVUS_HEAL_RESTART_THRESHOLD" ]; then
                 err "Milvus 在反复重启（已重启 $((now_restarts - restarts_at_start)) 次）—— 起来就退，不是启动慢"
                 diagnose_milvus
+                # ⭐ 先试自愈: 只有"无 raft 快照 + raft 选主失败 + 重启循环"三条同时成立
+                #    才会动数据; 条件不满足就保持原来的"停手保护存储层"行为。
+                local heal_rc=0
+                milvus_etcd_self_heal auto || heal_rc=$?
+                if [ "$heal_rc" -eq 0 ]; then
+                    ok "Milvus 内嵌 etcd 已自愈，继续等待健康检查..."
+                    restarts_at_start=$(docker inspect --format='{{.RestartCount}}' "$MILVUS_CONTAINER" 2>/dev/null || echo 0)
+                    i=0
+                    continue
+                fi
                 protect_storage
                 exit 1
             fi
@@ -585,7 +865,7 @@ protect_storage() {
     err ""
     err "⟂ 已停止 vrstaff-milvus 容器, 不再让它反复重启去锤存储层。"
     err "  修好存储层后重新执行 ./start.sh 即可(容器会被重新拉起)。"
-    docker stop "vrstaff-milvus" >/dev/null 2>&1 || true
+    docker stop "$MILVUS_CONTAINER" >/dev/null 2>&1 || true
 }
 
 ensure_backend_venv() {
@@ -738,7 +1018,15 @@ cmd_start() {
     start_milvus
     ensure_backend_venv
     download_models_if_needed
-    seed_if_needed false
+    # ⚠️ 自愈动过 etcd ⇒ 集合元数据已被重建 ⇒ 必须全量重导。
+    #    否则 seed_if_needed false 会因为"Neo4j 已有节点"跳过整个 seed,
+    #    向量集合不存在 ⇒ 检索静默降级（这类"看起来启动了其实半残"最难查）。
+    if [ "${MILVUS_SELF_HEALED:-0}" = "1" ]; then
+        warn "Milvus 刚做过 etcd 自愈 —— 集合元数据已重建，强制重新导入语料"
+        seed_if_needed true
+    else
+        seed_if_needed false
+    fi
     start_backend
     start_frontend
 
@@ -783,8 +1071,21 @@ cmd_status() {
 
     # Milvus
     local mil_status
-    mil_status=$(docker inspect --format='{{.State.Health.Status}}' "vrstaff-milvus" 2>/dev/null || echo "未启动")
+    mil_status=$(docker inspect --format='{{.State.Health.Status}}' "$MILVUS_CONTAINER" 2>/dev/null || echo "未启动")
     echo "Milvus  : $mil_status"
+
+    # 内嵌 etcd —— 自愈判据的可观测面。
+    # 无 raft 快照 = 每次启动都要从零重放整个 WAL = 慢到会踩到 1s 选主超时。
+    if docker volume inspect "$MILVUS_ETCD_VOLUME" >/dev/null 2>&1; then
+        if etcd_has_raft_snapshot; then
+            echo "  etcd 快照: 有 raft 快照（正常）"
+        else
+            echo "  etcd 快照: 无 raft 快照 —— 每次启动重放全量 WAL（自愈触发条件之一）"
+        fi
+    else
+        echo "  etcd 快照: 数据卷尚未创建"
+    fi
+    echo "  自愈开关: $MILVUS_SELF_HEAL（VRSTAFF_MILVUS_SELF_HEAL=off 可一键关）"
 
     # 后端 (区分"依赖健康"与"依赖降级": 2026-10-22 批次 7-G, E-9)
     local be_code
@@ -825,6 +1126,38 @@ cmd_seed() {
     seed_if_needed true
 }
 
+# 只起 Milvus（不碰后端/前端/Neo4j）—— 排障时用。
+cmd_milvus() {
+    check_env_tools
+    ensure_env_file
+    start_milvus
+}
+
+# 手动触发 Milvus 内嵌 etcd 自愈。
+# 与启动路径里的自动自愈共用同一套判据，**唯一的差别**是：
+# 手动模式额外要求"容器当前确实不健康"（健康实例上直接拒绝，不清数据）。
+cmd_milvus_heal() {
+    check_env_tools
+    echo "=============================================="
+    echo "  Milvus 内嵌 etcd 自愈（手动）"
+    echo "=============================================="
+    echo "  容器   : $MILVUS_CONTAINER"
+    echo "  数据卷 : $MILVUS_ETCD_VOLUME"
+    echo "  备份到 : $MILVUS_HEAL_BACKUP_ROOT/milvus-etcd-member-backup-<时间戳>"
+    echo "  开关   : VRSTAFF_MILVUS_SELF_HEAL=$MILVUS_SELF_HEAL"
+    echo ""
+    echo "  ⚠️ 自愈会清空 etcd 的 member 目录 = 集合元数据一起没了，"
+    echo "     必须重新导入语料（./start.sh seed）才能恢复检索。"
+    echo ""
+    local rc=0
+    milvus_etcd_self_heal manual || rc=$?
+    case "$rc" in
+        0) ok "自愈完成" ;;
+        1) err "自愈失败（详见 $MILVUS_HEAL_LOG）"; exit 1 ;;
+        2) info "未触发自愈 —— 未满足触发条件，没有动任何数据"; exit 0 ;;
+    esac
+}
+
 cmd_help() {
     cat <<'EOF'
 VRstaff 一键启动脚本 (dev 分支: Milvus + 本地 bge-m3)
@@ -837,6 +1170,8 @@ VRstaff 一键启动脚本 (dev 分支: Milvus + 本地 bge-m3)
   status         查看各服务运行状态
   logs <target>  跟踪日志，target = backend | frontend
   seed           强制重新导入知识图谱 + 向量数据
+  milvus         只启动 Milvus 容器（不碰 Neo4j/后端/前端）—— 排障用
+  milvus-heal    手动触发 Milvus 内嵌 etcd 自愈（条件不满足则拒绝，不动数据）
   help           显示本帮助
 
 首次运行说明:
@@ -846,6 +1181,12 @@ VRstaff 一键启动脚本 (dev 分支: Milvus + 本地 bge-m3)
   4. 数据持久化在 $VRSTAFF_DATA_DIR\{neo4j,milvus,models,sqlite,uploads}
      （换盘改这一个变量即可：VRSTAFF_DATA_DIR=C:/vrstaff-data，
        compose 的 bind mount 与后端的 6 个路径都由它派生，两边同源）
+
+Milvus 内嵌 etcd 自愈（默认开启）:
+  · 只在「无 raft 快照 + raft 选主失败 + 容器重启循环」三条同时成立时才动数据
+  · 动作：停容器 → 备份 member 目录 → 清空 → 重建 → /healthz 校验 → 强制重新 seed
+  · 一键关闭: VRSTAFF_MILVUS_SELF_HEAL=off ./start.sh start
+  · 审计日志: logs/milvus-etcd-heal.log
 EOF
 }
 
@@ -856,6 +1197,8 @@ case "${1:-start}" in
     status) cmd_status ;;
     logs)  cmd_logs "${2:-backend}" ;;
     seed)  cmd_seed ;;
+    milvus) cmd_milvus ;;
+    milvus-heal) cmd_milvus_heal ;;
     help|--help|-h) cmd_help ;;
     *) err "未知命令: $1（查看帮助: ./start.sh help）"; exit 1 ;;
 esac

@@ -8,8 +8,30 @@
 #   ⇒ 把它们放进仓库 ⇒ 任何机器（含 CI 的干净 runner）都能一次起起来。
 #
 # 内容与 Milvus 官方 standalone_embed.sh 的 embedEtcd.yaml 一致。
+#
+# ⚠️ 下面这行 snapshot-count 是本仓自己加的（2026-11-21，批次 D-1），改的是**根因**。
+#
+# 为什么: 内嵌 etcd 的 raft 快照由 snapshot-count 触发（etcd 默认 100000 条 applied
+#   entry）。本机负载(116 条 FAQ + 工具 + 场景)产生的 applied entry 远达不到 10 万,
+#   于是**快照迟迟不产生** ⇒ WAL 永远不被截断 ⇒ 每次启动都要
+#   "No snapshot found. Recovering WAL from scratch!" 重放全量 WAL。
+#   2026-11-19 事故实测: WAL 涨到 245MB(4×64MB 段) ⇒ 启动重放 1.26s,
+#   超过 raft 选主超时(1s) ⇒ Milvus 会话初始化拿到 "etcdserver: leader changed"
+#   ⇒ panic ⇒ 进程死 ⇒ restart:unless-stopped 拉起 ⇒ 无限重启循环(RestartCount=13)。
+#
+# ⚠️ snapshot-count **不能**用 ETCD_SNAPSHOT_COUNT 环境变量改 —— 实测无效:
+#   Milvus v3.0.2 用 embed.NewEtcdConfig() 直接构造配置, 不走 etcd 的
+#   envconfig 解析(实测: 设了 ETCD_SNAPSHOT_COUNT=10000, 启动日志仍打印
+#   "snapshot-count":100000)。**这个 yaml 才是内嵌 etcd 真正读的服务端配置**
+#   (实测: 改这里的 quota-backend-bytes / auto-compaction-mode 都会生效)。
+#
+# 取 10000 的理由: 相比默认的 100000 提前一个数量级, 让 WAL 在两次快照之间
+#   只积累 1 万条 entry(本机约 12 小时), 启动重放因此稳定在几十毫秒量级,
+#   远小于 1s 选主超时; 代价是每天多做 1~2 次快照(每个 16MB bbolt 副本,
+#   max-snapshots=5 ⇒ 卷里最多 5 份 ≈ 80MB), 对 ext4 上的 named volume 可忽略。
 listen-client-urls: http://0.0.0.0:2379
 advertise-client-urls: http://0.0.0.0:2379
 quota-backend-bytes: 4294967296
 auto-compaction-mode: revision
 auto-compaction-retention: '1000'
+snapshot-count: 10000
