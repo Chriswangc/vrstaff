@@ -387,7 +387,7 @@ export default function Sidebar({
             {/* 分页加载状态: 让用户知道还有更多, 而不是列表凭空断掉 */}
             {loadingMore && (
               <div
-                className="side-box-p side-box-p--p-10px-12px-fs-sm-c-muted-ta-center"
+                className="chat-sidebar-loading"
               >
                 加载中…
               </div>
@@ -400,7 +400,7 @@ export default function Sidebar({
                 ⇒ hasMore 时明确写出"已加载 X / Y 条(向下滚动加载更多)"。 */}
             {hasMore && loadedCount >= PAGE_HINT && (
               <div
-                className="side-box-p-2 side-box-p-2--p-10px-12px-fs-xs-c-muted-ta-center"
+                className="chat-sidebar-pagination-hint"
                 data-testid="conversation-pagination-hint"
               >
                 已加载 {loadedCount} / {totalVisible} 条（向下滚动加载更多）
@@ -408,7 +408,7 @@ export default function Sidebar({
             )}
             {!hasMore && loadedCount > PAGE_HINT && (
               <div
-                className="side-box-p-2 side-box-p-2--p-10px-12px-fs-xs-c-muted-ta-center"
+                className="chat-sidebar-pagination-hint"
               >
                 已加载全部 {loadedCount} 条
               </div>

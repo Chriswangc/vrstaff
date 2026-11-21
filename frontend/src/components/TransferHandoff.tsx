@@ -59,7 +59,7 @@ export function TransferHandoff({ transfer }: { transfer: TransferInfo }) {
       className="chat-handoff-card fe-bg fe-border" style={cssVars({ '--fe-border': `1px solid ${connected ? 'var(--success)' : 'var(--warning)'}`, '--fe-bg': connected ? 'var(--success-soft)' : 'var(--warning-soft)' })}
     >
       {/* 头部: 转移动画 + 状态文案 */}
-      <div className="handoff-block handoff-block--d-flex-ai-center-g-space-2-mb-space-2">
+      <div className="chat-handoff-head">
         <SwapOutlined className="fe-icon-swap" style={cssVars({ '--fe-color': connected ? 'var(--success)' : 'var(--warning)' })} />
         <Text strong className="fe-typo-base">
           {connected ? '已转接至人工坐席' : '正在为您转接人工坐席'}
@@ -73,7 +73,7 @@ export function TransferHandoff({ transfer }: { transfer: TransferInfo }) {
             {[0, 1, 2].map((i) => (
               <span
                 key={i}
-                className="handoff-block-d handoff-block-d--d-inline-block-w-5-h-5-mr-3-br-50pct-bg-warning fe-animation" style={cssVars({ '--fe-animation': `handoffPulse 1.2s ${i * 0.2}s infinite ease-in-out` })}
+                className="chat-handoff-pulse-dot fe-animation" style={cssVars({ '--fe-animation': `handoffPulse 1.2s ${i * 0.2}s infinite ease-in-out` })}
               />
             ))}
           </span>
@@ -124,7 +124,7 @@ export function TransferHandoff({ transfer }: { transfer: TransferInfo }) {
       {/* ⭐ 响应时限来自后端(sla_text), 前端**不写死**(2026-10-30 批次 8-P):
           此前这里是第三份副本("紧急故障 15 分钟内响应"), 改 profile 只会改到一半。
           拿不到就不显示这一句 —— 显示一句后端没承诺的话, 比不显示更糟。 */}
-      <div className="handoff-box-mt handoff-box-mt--mt-8-fs-sm-c-muted">
+      <div className="chat-handoff-service-time">
         服务时间 {transfer.hours}
         {transfer.slaText ? ` · ${transfer.slaText}` : ''}
       </div>

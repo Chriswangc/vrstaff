@@ -568,7 +568,7 @@
 }
 
 /* Sidebar.tsx */
-.side-box-p--p-10px-12px-fs-sm-c-muted-ta-center
+.chat-sidebar-loading
 {
   padding: var(--space-3) 12px;
   font-size: var(--text-sm);
@@ -577,7 +577,7 @@
 }
 
 /* Sidebar.tsx */
-.side-box-p-2--p-10px-12px-fs-xs-c-muted-ta-center
+.chat-sidebar-pagination-hint
 {
   padding: var(--space-3) 12px;
   font-size: var(--text-xs);
@@ -755,7 +755,7 @@
 }
 
 /* ThinkingProcess.tsx */
-.tp-box--mw-76-c-secondary
+.chat-thinking-prob-label
 {
   min-width: 76px;
   color: var(--text-secondary);
@@ -770,19 +770,19 @@
 }
 
 /* ThinkingProcess.tsx */
-.tp-text--fw-600
+.chat-thinking-actor-name
 {
   font-weight: 600;
 }
 
 /* ThinkingProcess.tsx */
-.tp-text-c--c-secondary
+.chat-thinking-step-caption
 {
   color: var(--text-secondary);
 }
 
 /* ThinkingProcess.tsx */
-.tp-block--d-flex-ai-center-g-8-mw-0
+.chat-thinking-employee-row
 {
   display: flex;
   align-items: center;
@@ -791,13 +791,13 @@
 }
 
 /* ThinkingProcess.tsx */
-.tp-box-mw--mw-0
+.chat-thinking-employee-body
 {
   min-width: 0;
 }
 
 /* ThinkingProcess.tsx */
-.tp-text-fs--fs-sm-fw-600-c-primary
+.chat-thinking-employee-name
 {
   font-size: var(--text-sm);
   font-weight: 600;
@@ -805,27 +805,27 @@
 }
 
 /* ThinkingProcess.tsx */
-.tp-box-fw--fw-400-ml-6
+.chat-thinking-employee-title
 {
   font-weight: 400;
   margin-left: var(--space-2);
 }
 
 /* ThinkingProcess.tsx */
-.tp-box-fs--fs-xs-mt-2
+.chat-thinking-employee-status
 {
   font-size: var(--text-xs);
   margin-top: var(--space-1);
 }
 
 /* ThinkingProcess.tsx */
-.tp-text-fs-2--fs-xs
+.chat-thinking-rejected-note
 {
   font-size: var(--text-xs);
 }
 
 /* ThinkingProcess.tsx */
-.tp-box-mt--mt-4
+.chat-thinking-probability
 {
   margin-top: 4px;
 }
@@ -855,7 +855,7 @@
 }
 
 /* ThinkingProcess.tsx */
-.tp-row--d-inline-flex-ai-center-g-6
+.chat-thinking-step-title
 {
   display: inline-flex;
   align-items: center;
@@ -863,7 +863,7 @@
 }
 
 /* ThinkingProcess.tsx */
-.tp-row-fw2--d-inline-flex-ai-center-g-6-fw2-wrap
+.chat-thinking-step-desc
 {
   display: inline-flex;
   align-items: center;
@@ -872,21 +872,21 @@
 }
 
 /* ThinkingProcess.tsx */
-.tp-text-c-2--fw-600-c-primary
+.chat-thinking-intent-label
 {
   font-weight: 600;
   color: var(--text-primary);
 }
 
 /* ThinkingProcess.tsx */
-.tp-box-ml-2--ml-12-p-6px-10px
+.chat-thinking-step-item
 {
   margin-left: 12px;
   padding: var(--space-2) var(--space-3);
 }
 
 /* ThinkingProcess.tsx */
-.tp-row-d--d-flex-ai-center-g-6
+.chat-thinking-step-tag-row
 {
   display: flex;
   align-items: center;
@@ -894,7 +894,7 @@
 }
 
 /* ThinkingProcess.tsx */
-.tp-box-mt-2--mt-4-fs-xs-c-muted
+.chat-thinking-step-desc-text
 {
   margin-top: 4px;
   font-size: var(--text-xs);
@@ -902,7 +902,7 @@
 }
 
 /* ThinkingProcess.tsx */
-.tp-block-g--d-flex-g-12-mt-8
+.chat-thinking-plan-exec-row
 {
   display: flex;
   gap: 12px;
@@ -910,14 +910,14 @@
 }
 
 /* ThinkingProcess.tsx */
-.tp-block-fx--fx-0-0-40pct-pr-12
+.chat-thinking-plan-column
 {
   flex: 0 0 40%;
   padding-right: 12px;
 }
 
 /* ThinkingProcess.tsx */
-.tp-block-p--p-4px-0-d-flex-g-6-ai-center
+.chat-thinking-plan-step-row
 {
   padding: 4px 0;
   display: flex;
@@ -926,7 +926,7 @@
 }
 
 /* ThinkingProcess.tsx */
-.tp-row-fx--fx-1
+.chat-thinking-exec-column
 {
   flex: 1;
 }
@@ -939,19 +939,19 @@
 }
 
 /* ThinkingProcess.tsx */
-.tp-box-ml-3--ml-6
+.chat-thinking-step-text
 {
   margin-left: var(--space-2);
 }
 
 /* ThinkingProcess.tsx */
-.tp-box-p-2--p-6px-10px
+.chat-thinking-draft-item
 {
   padding: var(--space-2) var(--space-3);
 }
 
 /* ThinkingProcess.tsx */
-.tp-block-g-2--d-flex-g-4-ai-center-fw2-wrap-mt-8
+.chat-thinking-rag-steps
 {
   display: flex;
   gap: 4px;
@@ -961,34 +961,34 @@
 }
 
 /* ThinkingProcess.tsx */
-.tp-box-mt-3--mt-8
+.chat-thinking-supervisor-steps
 {
   margin-top: 8px;
 }
 
 /* ThinkingProcess.tsx */
-.tp-box-p-3--p-4px-0-ml-12
+.chat-thinking-supervisor-step-row
 {
   padding: 4px 0;
   margin-left: 12px;
 }
 
 /* ThinkingProcess.tsx */
-.tp-box-ml-4--ml-6-fw-600
+.chat-thinking-supervisor-step-label
 {
   margin-left: var(--space-2);
   font-weight: 600;
 }
 
 /* ThinkingProcess.tsx */
-.tp-box-ml-5--ml-24-mt-4
+.chat-thinking-sub-agent-list
 {
   margin-left: 24px;
   margin-top: 4px;
 }
 
 /* TraceRail.tsx */
-.rail-block--w-14-h-1-fs2-0-d-inline-block
+.chat-rail-link
 {
   width: 14px;
   height: 1px;
@@ -997,7 +997,7 @@
 }
 
 /* TraceRail.tsx */
-.rail-box--mb-12
+.chat-rail-body
 {
   margin-bottom: 12px;
 }
@@ -1015,7 +1015,7 @@
 }
 
 /* TraceRail.tsx */
-.rail-row--c-muted-fs-xs-d-flex
+.chat-rail-expand-icon
 {
   color: var(--text-tertiary);
   font-size: var(--text-xs);
@@ -1023,7 +1023,7 @@
 }
 
 /* TraceRail.tsx */
-.rail-block-d-2--d-inline-flex-ai-center-g-5-pl-6-fs-sm-fw-500-c-primary
+.chat-rail-role
 {
   display: inline-flex;
   align-items: center;
@@ -1035,7 +1035,7 @@
 }
 
 /* TraceRail.tsx */
-.rail-box-fs--fs-xs-p-1px-6px-br-radius-xs-c-secondary-ws-nowrap
+.chat-rail-intent
 {
   font-size: var(--text-xs);
   padding: 1px var(--space-2);
@@ -1045,7 +1045,7 @@
 }
 
 /* TraceRail.tsx */
-.rail-block-d-3--d-inline-flex-ai-center-g-0-fx-1-mw-0
+.chat-rail-node-chain
 {
   display: inline-flex;
   align-items: center;
@@ -1055,14 +1055,14 @@
 }
 
 /* TraceRail.tsx */
-.rail-row-d--d-inline-flex-ai-center
+.chat-rail-node-link
 {
   display: inline-flex;
   align-items: center;
 }
 
 /* TraceRail.tsx */
-.stat-number--fs-xs-c-muted-ws-nowrap
+.chat-rail-elapsed
 {
   font-size: var(--text-xs);
   color: var(--text-tertiary);
@@ -1087,7 +1087,7 @@
 }
 
 /* TransferHandoff.tsx */
-.handoff-block--d-flex-ai-center-g-space-2-mb-space-2
+.chat-handoff-head
 {
   display: flex;
   align-items: center;
@@ -1096,7 +1096,7 @@
 }
 
 /* TransferHandoff.tsx */
-.handoff-block-d--d-inline-block-w-5-h-5-mr-3-br-50pct-bg-warning
+.chat-handoff-pulse-dot
 {
   display: inline-block;
   width: 5px;
@@ -1115,7 +1115,7 @@
 }
 
 /* TransferHandoff.tsx */
-.handoff-box-mt--mt-8-fs-sm-c-muted
+.chat-handoff-service-time
 {
   margin-top: 8px;
   font-size: var(--text-sm);

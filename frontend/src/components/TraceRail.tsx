@@ -200,7 +200,7 @@ const RailLink = memo(function RailLink({ spent }: { spent: boolean }) {
     <span
       data-testid="rail-link"
       aria-hidden="true"
-      className="rail-block rail-block--w-14-h-1-fs2-0-d-inline-block fe-bg" style={cssVars({ '--fe-bg': spent ? 'var(--rail-spent)' : 'var(--rail-track)' })}
+      className="chat-rail-link fe-bg" style={cssVars({ '--fe-bg': spent ? 'var(--rail-spent)' : 'var(--rail-track)' })}
     />
   )
 })
@@ -296,7 +296,7 @@ export default function TraceRail({
   const currentIndex = nodes.findIndex((x) => x.isCurrent)
 
   return (
-    <div className="rail-box rail-box--mb-12">
+    <div className="chat-rail-body">
       {/* ---------- 轨道行 ---------- */}
       <div
         role="button"
@@ -307,7 +307,7 @@ export default function TraceRail({
         onKeyDown={onKeyDown}
         className="chat-rail-item"
       >
-        <span className="rail-row rail-row--c-muted-fs-xs-d-flex">
+        <span className="chat-rail-expand-icon">
           {expanded ? <DownOutlined /> : <RightOutlined />}
         </span>
 
@@ -316,7 +316,7 @@ export default function TraceRail({
             文字仍走 text token, 保证暗色下的对比度不受浅色色值拖累。 */}
         <span
           data-testid="rail-role"
-          className="rail-block-d-2 rail-block-d-2--d-inline-flex-ai-center-g-5-pl-6-fs-sm-fw-500-c-primary fe-border-left" style={cssVars({ '--fe-border-left': `2px solid ${role.color || 'var(--brand)'}` })}
+          className="chat-rail-role fe-border-left" style={cssVars({ '--fe-border-left': `2px solid ${role.color || 'var(--brand)'}` })}
         >
           {role.name}
         </span>
@@ -324,7 +324,7 @@ export default function TraceRail({
         {intentLabelText && (
           <span
             data-testid="rail-intent"
-            className="rail-box-fs rail-box-fs--fs-xs-p-1px-6px-br-radius-xs-c-secondary-ws-nowrap fe-bg" style={cssVars({ '--fe-bg': (intent && intentTone(intent).tint) || 'var(--bg-hover)' })}
+            className="chat-rail-intent fe-bg" style={cssVars({ '--fe-bg': (intent && intentTone(intent).tint) || 'var(--bg-hover)' })}
           >
             {intentLabelText}
           </span>
@@ -332,10 +332,10 @@ export default function TraceRail({
 
         {/* 节点链 */}
         <span
-          className="rail-block-d-3 rail-block-d-3--d-inline-flex-ai-center-g-0-fx-1-mw-0"
+          className="chat-rail-node-chain"
         >
           {nodes.map((n, i) => (
-            <span key={`${n.key}-${i}`} className="rail-row-d rail-row-d--d-inline-flex-ai-center">
+            <span key={`${n.key}-${i}`} className="chat-rail-node-link">
               {/* 第 i 个节点前面的连线, 在 i === 0 时不存在 */}
               {i > 0 && (
                 <RailLink spent={currentIndex === -1 ? i <= nodes.length - 1 : i <= currentIndex} />
@@ -357,7 +357,7 @@ export default function TraceRail({
         {elapsedMs !== null && !isStreaming && (
           <span
             data-testid="rail-elapsed"
-            className="stat-number stat-number--fs-xs-c-muted-ws-nowrap"
+            className="stat-number chat-rail-elapsed"
           >
             {formatElapsed(elapsedMs)}
           </span>

@@ -4935,8 +4935,8 @@ def main() -> int:
             #   ⇒ 守卫"红了"但红的原因不对(环境红 ≠ 判据红)。
             #   ⇒ 替换串里不许出现 JSX 注释; 变异说明写在这里, 不写进源码。
             #   (锚点用 [ \t]+ 而不是 \s+: 后者能跨行, 捕获到的"缩进"会带上换行)
-            r'^([ \t]+)from=\{<span className="tp-text-c tp-text-c--c-secondary">意图识别</span>\}\r?$',
-            r'\1from={<span className="tp-text-c tp-text-c--c-secondary">派单</span>}',
+            r'^([ \t]+)from=\{<span className="chat-thinking-step-caption">意图识别</span>\}\r?$',
+            r'\1from={<span className="chat-thinking-step-caption">派单</span>}',
             ["tests/thinkingHandoff.test.tsx"],
         ),
         (

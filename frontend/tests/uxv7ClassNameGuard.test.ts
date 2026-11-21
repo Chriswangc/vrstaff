@@ -38,7 +38,7 @@ const FRONTEND = join(__dirname, '..')
  * ⭐ 已落地的批次 (逐批 bump)。批次号见 scripts/dev/fe-ux-v7-classnames.mjs。
  * 7 = 全部落地 ⇒ 第 ③ 条 (白名单) 生效。
  */
-const APPLIED_BATCHES = [1, 2, 3]
+const APPLIED_BATCHES = [1, 2, 3, 4]
 
 /**
  * 样式层允许存在的 `--` 类名 —— **逐条写清为什么它是人写的**。
