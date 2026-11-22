@@ -51,6 +51,9 @@ vi.mock('../src/api/traces', () => ({
   })),
   getTraceRun: vi.fn(async () => ({ run_id: 'x', spans: [] })),
   getLlmCostBreakdown: vi.fn(async () => ({})),
+  // ⭐ 2026-11-23 批次 P2-5: 观测页新增「最近运行」列表 —— 替身必须带上它,
+  //   否则组件里的调用变成 undefined, 面板会掉进"取不到"分支。
+  getRecentTraces: vi.fn(async () => ({ traces: [], degraded: false })),
 }))
 
 const ObservabilityPage = (await import('../src/components/pages/ObservabilityPage')).default
