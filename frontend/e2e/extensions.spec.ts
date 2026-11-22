@@ -12,7 +12,7 @@
  *   而 name 是用户真正读到的标识; 用 id 断言等于测了一个用户看不见的属性。
  */
 
-import { test, expect, type Page, type APIRequestContext } from '@playwright/test'
+import { test, expect, type Page, type APIRequestContext, type Locator } from '@playwright/test'
 import { AUTH_STATE_PATH } from './authState'
 import { gotoView } from './nav'
 import { apiGet, apiPut } from './api'
@@ -63,6 +63,48 @@ async function resetProbeConclusion(request: APIRequestContext, name: string): P
   await apiPut(request, `/api/extensions/${target.id}`, { config: target.config ?? {} })
 }
 
+/**
+ * ⭐⭐⭐ 名册能力 chip 的**现行形态** (2026-11-23 QA 批次实测校正):
+ *
+ *   UX-v3 (f61eafd) 起, 能力名里的「(demo)」后缀被**剥掉**:
+ *   「HR 事务系统 (demo)」在名册上渲染成「HR 事务系统」+ 一枚「演示档」角标。
+ *   (DemoBadge.tsx::splitDemoSuffix 负责剥后缀, EmployeesRoster.tsx 在**同一枚
+ *   chip 里**挂 <DemoBadge data-testid="demo-badge">。)
+ *
+ *   ⇒ 「这条能力是演示数据」这件事, 现在**由角标说**, 不再由名字后缀说。
+ *
+ * ⚠️⚠️ 为什么不能只断言名字 (2026-11-23 QA 批次纪律 —— 不许放宽断言):
+ *   改前这条用例钉的是一串字「HR 事务系统 (demo)」; 现在这串字被拆成两半。
+ *   · 只钉名字 ⇒ 丢掉 demo 语义 (演示能力与真能力长得一样) = **放宽断言**;
+ *   · 只钉角标 ⇒ 钉不住是哪条能力 (名册上任何一条演示能力都算数);
+ *   ⇒ 两者必须**同时**钉, 断言强度才不低于改前。
+ *
+ * ⚠️ chip 的类名锚点 `.roster-cap-chip`:
+ *   它是 EmployeesRoster.tsx 里**字面量**写下的 className (不是 CSS Modules),
+ *   且同仓库的单元守卫 frontend/tests/rosterChips.test.tsx 用的是同一个锚点
+ *   ⇒ 两处会一起变, 不会单边陈旧。
+ */
+async function expectDemoCapabilityChip(
+  card: Locator,
+  label: string,
+  message?: string,
+): Promise<void> {
+  const chip = card.locator('.roster-cap-chip', { hasText: label })
+  await expect(chip, message ?? `名册卡里没有「${label}」这条能力 chip`).toHaveCount(1, {
+    timeout: 20_000,
+  })
+  await expect(chip).toContainText(label)
+  // 演示身份: 同一枚 chip 上必须挂着「演示档」角标
+  const badge = chip.getByTestId('demo-badge')
+  await expect(
+    badge,
+    `「${label}」这条演示能力没挂「演示档」角标 ⇒ 演示数据会被当成真数据`,
+  ).toBeVisible({ timeout: 10_000 })
+  await expect(badge).toContainText('演示档')
+  // 名字里不许再留「(demo)」字面量 —— 演示标记只该走角标
+  await expect(chip).not.toContainText('(demo)')
+}
+
 test.describe('拓展（浏览器级）', () => {
   test('六个内置 demo MCP server 都在列表里', async ({ page }) => {
     await openExtensions(page)
@@ -106,7 +148,12 @@ test.describe('拓展（浏览器级）', () => {
 
   test('⭐ 改员工↔server 绑定 = 改员工能力（名册的能力标签跟着变）', async ({ page }) => {
     await openExtensions(page)
-    const row = page.getByRole('row').filter({ hasText: 'HR 事务系统 (demo)' }).first()
+    // ⚠️ 2026-11-23 (QA 批次): 行定位改用**现行 UI**。
+    //   拓展列表页渲染的是后端原名「HR 事务系统 (demo)」, 而名册页的能力 chip
+    //   已把「(demo)」后缀剥掉、改挂一枚「演示档」角标 (UX-v3 f61eafd 引入)。
+    //   ⇒ 行定位用**不带后缀**的名称: 它在"原名"与"剥后缀"两种形态下都能命中,
+    //   不会因为 demo 标记换了载体又陈旧一次。
+    const row = page.getByRole('row').filter({ hasText: 'HR 事务系统' }).first()
     await expect(row).toBeVisible({ timeout: 20_000 })
 
     // ⚠️ 绑定写在 config JSON 的 **employee_id** 字段里(AGENTS.md §E:
@@ -138,14 +185,25 @@ test.describe('拓展（浏览器级）', () => {
     //   所以刷新后要显式切过去, 否则 employee-card-* 根本不在 DOM 里。
     await page.reload()
     await gotoView(page, 'employees')
-    await expect(page.getByTestId('employee-card-ops')).toBeVisible({ timeout: 30_000 })
-    await expect(
-      page.getByTestId('employee-card-ops'),
+    const opsCard = page.getByTestId('employee-card-ops')
+    await expect(opsCard).toBeVisible({ timeout: 30_000 })
+    // ⭐ 现行 UI 的断言形态: 能力名 + 「演示档」角标**一起**钉
+    //   (见 expectDemoCapabilityChip —— 只钉名字就是放宽断言)
+    await expectDemoCapabilityChip(
+      opsCard,
+      'HR 事务系统',
       '改了绑定, 但运营专员的能力标签没跟着变 —— "改绑定=改能力"是句空话',
-    ).toContainText('HR 事务系统 (demo)', { timeout: 20_000 })
-    await expect(page.getByTestId('employee-card-hr_assistant')).not.toContainText(
-      'HR 事务系统 (demo)',
     )
+    // 反向: HR 助理 不再挂着这个系统。
+    // ⚠️ 先等卡可见, 免得 not.toContainText 在"卡还没渲染"时**空过**
+    //   (旧写法就是这个问题: 元素不存在时否定断言恒真)。
+    const hrCard = page.getByTestId('employee-card-hr_assistant')
+    await expect(hrCard).toBeVisible({ timeout: 30_000 })
+    await expect(hrCard).not.toContainText('HR 事务系统')
+    await expect(
+      hrCard.locator('.roster-cap-chip', { hasText: 'HR 事务系统' }),
+      'HR 助理名下还挂着「HR 事务系统」这条能力 chip —— 改绑定没生效',
+    ).toHaveCount(0)
 
     // 改回去(免得影响后续用例 —— 用例之间零隐式依赖)
     await openExtensions(page)
@@ -159,9 +217,10 @@ test.describe('拓展（浏览器级）', () => {
 
     await page.reload()
     await gotoView(page, 'employees')
-    await expect(page.getByTestId('employee-card-hr_assistant')).toContainText(
-      'HR 事务系统 (demo)',
-      { timeout: 20_000 },
+    await expectDemoCapabilityChip(
+      page.getByTestId('employee-card-hr_assistant'),
+      'HR 事务系统',
+      '改回绑定后, HR 助理名下的「HR 事务系统」能力 chip 没回来',
     )
   })
 
