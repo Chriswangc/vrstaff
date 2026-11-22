@@ -22,6 +22,7 @@ import DemoBadge from '../DemoBadge'
 import SemanticTag from '../SemanticTag'
 import PageEmpty from '../PageEmpty'
 import AutonomyPanel from '../AutonomyPanel'
+import RecentRunsPanel from '../RecentRunsPanel'
 import { getTracesSummary, getTraceRun, type TracesSummary, type TraceSpan } from '../../api/traces'
 import { CANVAS_TAB_VIEWS } from '../../views'
 // ⭐ 批次 8-T: 「取不到」与「没有/零」是两件事 —— 判定收在共享层 (规则只写一处)。
@@ -257,6 +258,11 @@ function TracePanel() {
           </section>
         ))}
       </div>
+
+      {/* ⭐ 2026-11-23 批次 P2-5: 「最近运行」列表 —— 数据源是后端**已有**的
+          /api/traces/recent (批次 B2 落地, 此前前端零消费者)。
+          放在汇总卡与 run_id 查询**之间**: 先看"最近跑过什么", 再钻某一次。 */}
+      <RecentRunsPanel />
 
       {/* run_id 查询 (真实; 对话回答头部的 TraceRail「查看本次 trace」同源) */}
       <div>

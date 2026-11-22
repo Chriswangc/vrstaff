@@ -155,3 +155,93 @@ export interface TraceRunDetail {
 export async function getTraceRun(runId: string): Promise<TraceRunDetail> {
   return request<TraceRunDetail>(`/traces/${encodeURIComponent(runId)}`)
 }
+
+/**
+ * ============================================================
+ * 「最近运行」列表 (设计 P2-5 · 后端批次 B2 已落地)
+ * ============================================================
+ *
+ * ⭐ 端点: `GET /api/traces/recent?limit=N` (backend/app/api/traces.py::recent_traces)
+ *   —— 2026-11-19 批次 B2 就有了, 本批是**前端零消费者**的补齐 (契约零改动)。
+ *
+ * ⚠️ 字段口径**照抄后端**, 前端不许自己解释:
+ *   · `started_at`  —— 本次运行的**第一条** span 的时间 (开始时间)。
+ *     ⚠️ 不是 `created_at` —— 那是 MAX(**最后**一条), 拿来当开始时间是**反的**。
+ *   · `duration_ms` —— 本次运行的**墙钟耗时** (last − first, 秒级粒度)。
+ *     与 node_ms/tool_ms/llm_ms 的区别: 那三个是**各段耗时之和**(可含嵌套),
+ *     这一项是这次运行**跨了多久**。
+ *   · `status`      —— `error` / `ok` (任一 span 报错即 error)。
+ *   · `errors`      —— 报错 span 的条数。
+ */
+
+/** 本次运行的状态: 后端只发 `error` / `ok` (任一 span 报错即 error)。 */
+export type RecentTraceStatus = 'error' | 'ok' | (string & {})
+
+/** 最近运行的一行 (后端 /api/traces/recent 的元素) */
+export interface RecentTraceRow {
+  run_id: string
+  /** 所属会话 (后端可能不下发 ⇒ null) */
+  thread_id: string | null
+  /**
+   * ⭐ 本次运行的**开始**时间 (第一条 span 的时间)。
+   * ⚠️ 别拿 `created_at` 当开始时间 —— 它是 MAX(最后一条)。
+   */
+  started_at: string
+  /** 最后一条 span 的时间 (后端 MAX(created_at)) */
+  created_at: string
+  /** 本次运行的 span 条数 */
+  span_count: number
+  node_ms: number
+  tool_ms: number
+  llm_ms: number
+  /** 报错 span 的条数 */
+  errors: number
+  tokens_in: number
+  tokens_out: number
+  llm_calls_exact: number
+  llm_calls_estimated: number
+  /** 本次运行的墙钟耗时 (秒级粒度 ⇒ 亚秒的运行会显示 0) */
+  duration_ms: number
+  /** `error` / `ok` */
+  status: RecentTraceStatus
+}
+
+/**
+ * `/api/traces/recent` 的响应。
+ *
+ * ⭐⭐ `degraded` **必填**, 不许 optional:
+ *   后端读不出来时返回 `{traces: [], degraded: true}` ——
+ *   而「一次都没跑过」也是 `traces: []` ⇒ 两个状态在数据上**完全一样**。
+ *   ⇒ 这个标志一旦 optional, 消费点就会漏判 ⇒ 一次 SQLite 故障被显示成
+ *     「这段时间一次都没跑过」(这正是本项目反复禁止的那一类撒谎)。
+ */
+export interface RecentTracesSnapshot {
+  /** 运行摘要行 (按最后一条 span 的时间倒序) */
+  traces: RecentTraceRow[]
+  /** 账本读不出来时为 true, 且 traces 为空 —— 界面必须显示「取不到」 */
+  degraded: boolean
+}
+
+/** 「最近运行」默认拉多少条 (与后端端点默认值一致) */
+export const RECENT_TRACES_DEFAULT_LIMIT = 20
+/** 后端把 limit 夹在 1..100 —— 前端同口径, 不许传 0 / 负数 */
+export const RECENT_TRACES_MIN_LIMIT = 1
+export const RECENT_TRACES_MAX_LIMIT = 100
+
+/**
+ * 拉取最近 N 次运行的摘要 (观测页「最近运行」列表的数据源)。
+ *
+ * ⭐⭐ 为什么 limit 必须在**前端**也夹一道:
+ *   SQLite 里 `LIMIT -1` 是**不限制** ⇒ 传 0/负数会一次把整张 trace 表拉出来
+ *   (后端已经夹在 1..100, 但前端不该把"后端会救我"当成契约 ——
+ *   后端一改, 前端这边就成了全表扫描)。
+ *
+ * @param limit 行数; 非法值(NaN / 0 / 负数 / 超范围)一律夹到 1..100
+ */
+export async function getRecentTraces(
+  limit: number = RECENT_TRACES_DEFAULT_LIMIT,
+): Promise<RecentTracesSnapshot> {
+  const raw = Number.isFinite(limit) ? Math.trunc(limit) : RECENT_TRACES_DEFAULT_LIMIT
+  const safe = Math.max(RECENT_TRACES_MIN_LIMIT, Math.min(raw, RECENT_TRACES_MAX_LIMIT))
+  return request<RecentTracesSnapshot>(`/traces/recent?limit=${safe}`)
+}

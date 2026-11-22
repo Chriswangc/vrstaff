@@ -189,6 +189,14 @@ export const FETCH_STATE_CONSUMERS: FetchStateConsumer[] = [
   { file: 'components/UserManager.tsx', label: '管理台 · 用户表', kind: 'error' },
   { file: 'components/TeamManager.tsx', label: '管理台 · 团队表', kind: 'error' },
   { file: 'components/pages/ObservabilityPage.tsx', label: '观测页 · trace 汇总', kind: 'degraded' },
+  {
+    // ⭐ 2026-11-23 批次 P2-5: 「最近运行」列表 —— 后端 degraded 时返回
+    //   `{traces: [], degraded: true}` ⇒ 与「一次都没跑过」在数据上完全一样 ⇒
+    //   必须明说「取不到」(批次 8-T 同款纪律)。
+    file: 'components/RecentRunsPanel.tsx',
+    label: '观测页 · 最近运行列表',
+    kind: 'degraded',
+  },
   { file: 'components/LlmCostPanel.tsx', label: '观测页 · FinOps 成本面板', kind: 'degraded' },
   { file: 'components/DashboardView.tsx', label: '概览大盘 · 图谱统计', kind: 'degraded' },
   { file: 'components/MessageDock.tsx', label: '通知 FAB · 忙碌员工读屏文案', kind: 'error' },

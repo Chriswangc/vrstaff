@@ -306,6 +306,92 @@
   margin-top: var(--space-1);
 }
 
+/* ---------- RecentRunsPanel.tsx · 「最近运行」列表 (设计 P2-5 · 2026-11-23) ----------
+   ⭐ 四态各有各的**长相**: 骨架 / 失败 / 降级 / 真空态 / 有数据 ——
+     降级那一态不许长得像"没有"(两个状态在数据上完全一样: traces 都是 [])。
+   ⚠️ 窄屏 (375px) 放不下五列 ⇒ 容器横向滚动, 而不是把列裁掉。 */
+.obs-recent-runs
+{
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.obs-recent-runs-head
+{
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.obs-recent-runs-title
+{
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.obs-recent-runs-wrap
+{
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.obs-recent-runs-skeleton
+{
+  height: 96px;
+}
+
+.obs-recent-runs-empty
+{
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+}
+
+/* run_id 可能很长 (uuid) ⇒ 视觉上截断, title 里给全量 */
+.obs-recent-runs-run
+{
+  display: inline-block;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-primary);
+}
+
+.obs-recent-runs-time
+{
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.obs-recent-runs-num
+{
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.obs-recent-runs-status
+{
+  display: inline-flex;
+  align-items: center;
+}
+
+.obs-recent-runs-caption
+{
+  font-size: var(--text-xs);
+  line-height: var(--leading-body);
+  color: var(--text-tertiary);
+}
+
 /* ---------- AutonomyPanel.tsx · 「巡检没在跑」提示条 ----------
    ⭐ 2026-11-19 批次 UX-v4 (PRD B-01-b · AI 规约 §5.2):
      四个 super-agent 开关的共同前置是「巡检在跑」⇒ 开关开了而巡检没跑,

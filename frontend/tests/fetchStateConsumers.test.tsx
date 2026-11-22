@@ -44,6 +44,10 @@ const mockTraces = vi.hoisted(() => ({
   getTracesSummary: vi.fn(),
   getLlmCostBreakdown: vi.fn(),
   getTraceRun: vi.fn(),
+  // ⭐ 2026-11-23 批次 P2-5: 观测页新增「最近运行」列表 (数据源 /api/traces/recent)。
+  //   ⚠️ 这个替身**必须**带它 —— 否则组件里那个调用会变成 undefined,
+  //   面板会掉进"取不到"分支, 连带把本页"降级提示只有一条"的断言顶掉。
+  getRecentTraces: vi.fn(),
 }))
 
 vi.mock('../src/api/extensions', () => ({
@@ -123,6 +127,9 @@ function renderWithApp(ui: React.ReactElement) {
 beforeEach(() => {
   cleanup()
   vi.clearAllMocks()
+  // 「最近运行」列表的默认形状: 真的没有 (不是降级) ⇒ 面板显示真空态,
+  // 不挂任何 fetch-notice ⇒ 本页关于"降级提示只有一条"的断言仍成立。
+  mockTraces.getRecentTraces.mockResolvedValue({ traces: [], degraded: false })
   useWorkforceStore.setState({
     employees: [],
     loadingRoster: false,
