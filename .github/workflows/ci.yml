@@ -206,7 +206,7 @@ jobs:
     runs-on: ubuntu-latest
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'pull_request' && github.base_ref == 'master')
+      (github.event_name == 'pull_request' && (github.base_ref == 'master' || github.base_ref == 'dev'))
     timeout-minutes: 45
     env:
       # 数据根: compose 的 bind mount 目标(Linux 上不能用默认的 D:/…)
@@ -344,7 +344,7 @@ jobs:
     #     两个不同约束, 别混为一谈）。
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'pull_request' && github.base_ref == 'master')
+      (github.event_name == 'pull_request' && (github.base_ref == 'master' || github.base_ref == 'dev'))
     # ⚠️⚠️ 上限要随条数重算, 但**必须用实测数, 不能用外推数**(2026-10-23 修订)。
     #
     #   ⭐ 旧口径(已作废, 留档): "1.42 分钟/条" 是**从上限反推**的(75 分钟 ÷ 53 条),
