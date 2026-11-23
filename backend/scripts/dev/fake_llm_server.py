@@ -38,6 +38,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 
 #: 假 LLM 自报身份。langchain-openai 会打 /v1/models 之外的路径,
@@ -58,6 +59,20 @@ MODEL_NAME = "fake-llm-e2e"
 #:   ⭐ 单一真相源: 这个常量由 `fake_llm_bridge.py` 写进端口文件,
 #:   再由 globalSetup 放进 `E2E_DIAG_TRIGGER` 环境变量 ⇒ 用例侧**不复制**它。
 DIAG_TRIGGER_TOKEN = "ERR-E2E-DIAG"
+
+#: ⭐⭐ 弱证据标记 (2026-11-23 · 「检索半残」不许冒充命中)
+#:
+#:   后端 `app/agents/diagnostic_tools.py::_kb_search` 在「语义向量路故障 +
+#:   只剩关键词路命中」时, 给工具返回值加这个前缀 ⇒ 上层
+#:   (`app/agents/diagnostic.py::run`) 才会**跳过 KB 快通道**、继续走取证循环。
+#:   ⇒ 这个字面量是「那条分支真的被走到过」的**唯一凭据**。
+#:
+#: ⚠️ 为什么这里**抄一份**而不是从产品模块 import:
+#:   `diagnostic_tools` 在 import 期会拉起 langchain + app.config(读 .env),
+#:   而假 LLM 的职责是"在**任何**后端环境里替掉真 LLM" —— 它自己起不来就全完了。
+#:   ⇒ 只抄**标记字面量**, 并由 `frontend/e2e/hitl.spec.ts` 的
+#:   「标记仍在后端源码里」断言把两份真相源钉在一起(抄了就漂会被抓到)。
+KB_UNRELIABLE_MARKER = "[KB_UNRELIABLE]"
 
 
 @dataclass
@@ -83,6 +98,19 @@ class ScriptedToolCall:
     #:   条件不命中时要能**落回**后面的无条件剧本 —— 这就是
     #:   "加条件剧本但不改默认行为"的具体含义。
     when_user_text_contains: str | None = None
+
+    #: ⭐⭐ 同一个工具被调过之后, 剧本**继续往后找**而不是就此收尾 (2026-11-23 加)。
+    #:
+    #:   为什么需要它: 诊断链路要**连着调两个工具** —— 先 `search_kb_tool`
+    #:   (把知识库那条分支真走一遍), 再 `ask_user_tool` (向用户取证)。
+    #:   而 `_script_or_none` 的旧语义是「第一个命中的剧本, 一旦被调过就回纯文本收尾」。
+    #:
+    #:   ⚠️ 那条旧语义对**员工工具循环**是对的(见 `_already_called` 的注释:
+    #:     真实 LLM 看到工具结果就总结收尾), 所以**不能**改默认值。
+    #:   ⇒ 用**显式开关**: 默认 False ⇒ 既有行为一字不变
+    #:     (员工工具循环 / backend/tests_e2e 全部不受影响),
+    #:     只有显式声明 advance_when_called 的剧本才会"往后找"。
+    advance_when_called: bool = False
 
 
 @dataclass
@@ -367,14 +395,59 @@ def _already_called(body: dict, tool_name: str) -> bool:
     return False
 
 
+def _matching_scripts(
+    scripts: list[ScriptedToolCall], tools: list[dict] | None, body: dict | None = None
+) -> list[ScriptedToolCall]:
+    """列出**全部**候选剧本, 顺序与 `_match_script` 的优先级完全一致。
+
+    ⭐ 为什么要有"全部"而不是"第一个" (2026-11-23 加):
+      `_match_script` 只回**第一个**命中, 于是"同一工具被调过 ⇒ 收尾"的语义
+      让诊断链路**只调得动一个工具**。而诊断链路需要连着调两个
+      (search_kb_tool → ask_user_tool)。
+      ⇒ 这里把候选按同样的优先级**列全**, 由 `_script_or_none` 决定取哪个。
+
+    优先级(与 `_match_script` 一字不差):
+      1. 显式 `when_no_tool_name` 的规则
+      2. 第一个出现在 tools 里的规则
+    条件不成立的剧本直接跳过(与 `_match_script` 同纪律)。
+    """
+    if not tools:
+        return []
+    body = body or {}
+    names = [
+        (t.get("function") or {}).get("name", "") for t in tools if isinstance(t, dict)
+    ]
+    named = {n for n in names if n}
+    candidates: list[ScriptedToolCall] = []
+    for script in scripts:
+        if not _condition_holds(script, body):
+            continue
+        if script.when_no_tool_name and script.when_no_tool_name in named:
+            candidates.append(script)
+    for script in scripts:
+        if not _condition_holds(script, body):
+            continue
+        if script.tool_name in named:
+            candidates.append(script)
+    return candidates
+
+
 def _script_or_none(body: dict, scripts: list[ScriptedToolCall]) -> ScriptedToolCall | None:
-    """选本步该回什么: 该工具已经在历史里被调过 → 收尾(纯文本)。"""
-    script = _match_script(scripts, body.get("tools"), body)
-    if script is None:
-        return None
-    if _already_called(body, script.tool_name):
-        return None
-    return script
+    """选本步该回什么: 该工具已经在历史里被调过 → 收尾(纯文本)。
+
+    ⭐⭐ `advance_when_called` (2026-11-23 加) 是这里唯一的分支:
+      · 默认 False ⇒ 与改前**逐字同义**: 第一个命中的剧本若已被调过, 就此收尾。
+      · True ⇒ 这个剧本已被调过时**继续往后找**下一个候选
+        (诊断链路要连着调 search_kb_tool → ask_user_tool)。
+    """
+    candidates = _matching_scripts(scripts, (body or {}).get("tools"), body)
+    for script in candidates:
+        if not _already_called(body, script.tool_name):
+            return script
+        if not script.advance_when_called:
+            # 旧语义: 同一个工具被调过 ⇒ 收尾(纯文本), 不再派单。
+            return None
+    return None
 
 
 def _text_content(text: str) -> dict:
@@ -464,6 +537,41 @@ def _derive_reply(body: dict, text_replies: list[ScriptedTextReply] | None = Non
     return "（假 LLM）ok"
 
 
+def _count_marker_in_messages(body: dict, marker: str) -> int:
+    """本次请求里, 工具结果(以及任何消息)出现了几次该标记。
+
+    ⭐ 为什么数「**模型看见的**」而不是「后端产生的」:
+      标记是后端 `search_kb_tool` 的**返回值**, 后端自己不打印它(实测 grep=0)
+      ⇒ 只有把它数在**下一次请求的 messages 里**, 才证明
+      「那条分支真的被走到过, 而且结果真的回到了模型面前」。
+    """
+    if not marker:
+        return 0
+    count = 0
+    for msg in body.get("messages") or []:
+        if not isinstance(msg, dict):
+            continue
+        content = msg.get("content")
+        if isinstance(content, str) and marker in content:
+            count += content.count(marker)
+    return count
+
+
+def _write_stats_file(path: str | None, stats: dict) -> None:
+    """把统计写到文件(给浏览器级用例读)。
+
+    ⚠️ 写失败**不许**影响假 LLM 本身: 它只是观测手段, 挂了也照样回剧本。
+    """
+    if not path:
+        return
+    try:
+        target = Path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(stats, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
 class _Handler(BaseHTTPRequestHandler):
     # 由 FakeLLMServer 注入(见 FakeLLMServer.__init__ 的 type(...))
     scripts: list[ScriptedToolCall] = DEFAULT_SCRIPTS
@@ -473,6 +581,10 @@ class _Handler(BaseHTTPRequestHandler):
     calls: list[dict] = []
     #: 最近一次请求体(流式路径要用 messages 兜底回声)
     last_body: dict = {}
+    #: ⭐ 本次运行的统计(工具调用计数 / 弱证据标记出现次数)
+    stats: dict = {}
+    #: 统计文件落盘路径(None = 不落盘)
+    stats_path: str | None = None
 
     # ---- 基础设施 ----
 
@@ -548,11 +660,52 @@ class _Handler(BaseHTTPRequestHandler):
                 "tool_name": script.tool_name if script else None,
             }
         )
+        self._collect_stats(body, script)
 
         if body.get("stream"):
             self._stream_reply(script)
         else:
             self._send_json(self._blocking_reply(script))
+
+    # ---- 统计(给浏览器级用例当证据用) ----
+
+    def _collect_stats(self, body: dict, script: ScriptedToolCall | None) -> None:
+        """把「这次请求里发生了什么」记进统计, 并在看到弱证据标记时喊一声。
+
+        ⭐⭐ 为什么要统计「模型看见的标记」而不是「后端打了日志」:
+          `KB_UNRELIABLE` 是**工具返回值**里的字面量, 后端自己从不打印它
+          (实测 `grep KB_UNRELIABLE .backend.log` = 0) ⇒ 想证明
+          「那条分支在浏览器这一轮里真的被走到过」, 唯一的凭据就是
+          **它出现在下一次请求的 messages 里** —— 也就是模型真的看见了它。
+        """
+        stats = type(self).stats
+        stats["requests"] = int(stats.get("requests") or 0) + 1
+        if script is not None:
+            calls = stats.setdefault("tool_calls", {})
+            calls[script.tool_name] = int(calls.get(script.tool_name) or 0) + 1
+        seen = _count_marker_in_messages(body, KB_UNRELIABLE_MARKER)
+        if seen:
+            total = int(stats.get("kb_unreliable_markers") or 0) + seen
+            stats["kb_unreliable_markers"] = total
+            samples = stats.setdefault("marker_samples", [])
+            if len(samples) < 5:
+                samples.append(
+                    "".join(
+                        str(m.get("content") or "")
+                        for m in (body.get("messages") or [])
+                        if isinstance(m, dict) and m.get("role") == "tool"
+                    )[:200]
+                )
+            # ⚠️ 这行会进假 LLM 的 stdout ⇒ globalSetup 把它写进 .backend.log
+            #   (统一加 [fake-llm] 前缀)。**出处必须写清楚**: 这不是后端打的,
+            #   是测试替身看到的后端工具返回值。
+            print(
+                f"收到工具结果含 {KB_UNRELIABLE_MARKER} 标记 "
+                f"(本轮 {seen} 次 / 累计 {total} 次) —— 该标记由后端 "
+                f"app/agents/diagnostic_tools.py::_kb_search 产生",
+                flush=True,
+            )
+        _write_stats_file(type(self).stats_path, stats)
 
     # ---- 两种响应形态 ----
 
@@ -632,6 +785,7 @@ class FakeLLMServer:
         scripts: list[ScriptedToolCall] | None = None,
         text_replies: list[ScriptedTextReply] | None = None,
         port: int = 0,
+        stats_path: str | None = None,
     ):
         self._scripts = scripts if scripts is not None else list(DEFAULT_SCRIPTS)
         self._text_replies = (
@@ -645,6 +799,9 @@ class FakeLLMServer:
                 "text_replies": self._text_replies,
                 "calls": [],
                 "last_body": {},
+                # ⭐ 统计(默认空 dict —— 每个 server 实例一份, 不共享)
+                "stats": {},
+                "stats_path": stats_path,
             },
         )
         self._httpd = ThreadingHTTPServer(("127.0.0.1", port), self._handler)
@@ -682,6 +839,15 @@ class FakeLLMServer:
     def calls(self) -> list[dict]:
         """收到的请求记录(断言"确实走了假 LLM")。"""
         return self._handler.calls
+
+    @property
+    def stats(self) -> dict:
+        """本次运行的统计(工具调用计数 / 弱证据标记出现次数)。
+
+        ⭐ 浏览器级用例拿它当**证据**: 「KB_UNRELIABLE 那条分支被走到过」
+        在浏览器层唯一能观测到的凭据就是它(后端自己不打印那个标记)。
+        """
+        return self._handler.stats
 
     def reset_calls(self) -> None:
         self._handler.calls.clear()

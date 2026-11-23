@@ -44,9 +44,57 @@ def main() -> int:
     ap.add_argument("--port", type=int, default=0, help="0 = 随机空闲端口")
     args = ap.parse_args()
 
-    from scripts.dev.fake_llm_server import DIAG_TRIGGER_TOKEN, FakeLLMServer
+    from scripts.dev.fake_llm_server import (
+        DIAG_TRIGGER_TOKEN,
+        DEFAULT_SCRIPTS,
+        FakeLLMServer,
+        ScriptedToolCall,
+    )
 
-    server = FakeLLMServer(port=args.port).start()
+    # ⭐⭐ 浏览器级的**诊断剧本** (2026-11-23 加)
+    #
+    # 为什么放在**桥接**里, 而不是后端的 DEFAULT_SCRIPTS:
+    #   DEFAULT_SCRIPTS 是 backend/tests_e2e 也在用的默认剧本 ⇒ 在那儿加东西会
+    #   连带改变**后端 E2E** 的行为(那边不需要"强制走 kb_search")。
+    #   ⇒ 浏览器级专属剧本只在这里加, 后端默认剧本一字不动。
+    #
+    # 这两条剧本各治一个病:
+    #   ① search_kb_tool —— 诊断 Agent 的 ReAct 循环**必须真的调一次知识库检索**。
+    #      此前 e2e 的假 LLM 从不发 tool_call ⇒ 后端 diagnostic_tools._kb_search
+    #      的 [KB_UNRELIABLE] 分支在浏览器层**一次都没被走到**(实测计数=0),
+    #      只有后端守卫测试撑着。
+    #   ② ask_user_tool —— 让"要向用户取证"这件事由**剧本**(一次工具调用)决定,
+    #      而不是由"模型恰好回了段带 [WAITING_FOR_USER_INPUT] 的自由文本"决定。
+    #      ⇒ 追问的出现不再依赖模型措辞。
+    #
+    # ⚠️ advance_when_called=True: 两条工具要**连着调**(先检索、再取证),
+    #   而假 LLM 的默认语义是"同一个工具被调过就收尾"(那条对员工工具循环是对的,
+    #   所以默认值不能改) ⇒ 这里显式声明"往后找下一个剧本"。
+    diagnostic_scripts = [
+        ScriptedToolCall(
+            tool_name="search_kb_tool",
+            args={"query": "服务启动报错 500 排查"},
+            when_user_text_contains=DIAG_TRIGGER_TOKEN,
+            advance_when_called=True,
+        ),
+        ScriptedToolCall(
+            tool_name="ask_user_tool",
+            args={
+                "question": (
+                    "请补充故障发生时间段的**服务日志**片段, "
+                    "以及最近一次**发布或配置变更**记录。"
+                )
+            },
+            when_user_text_contains=DIAG_TRIGGER_TOKEN,
+            advance_when_called=True,
+        ),
+    ]
+
+    stats_path = os.environ.get("FAKE_LLM_STATS_FILE") or None
+    server = FakeLLMServer(
+        scripts=[*diagnostic_scripts, *DEFAULT_SCRIPTS],
+        stats_path=stats_path,
+    ).start()
 
     # 把 base_url 写给 Node —— 这是两个进程之间唯一的契约
     # ⭐⭐ 同时把**排障触发口令**一起交出去: 它是假 LLM 侧的条件剧本键,
@@ -61,6 +109,8 @@ def main() -> int:
                     "base_url": server.base_url,
                     "port": server.port,
                     "diag_trigger": DIAG_TRIGGER_TOKEN,
+                    # ⭐ 统计文件路径 —— 用例靠它读「KB_UNRELIABLE 计数」等证据。
+                    "stats_path": stats_path,
                 }
             ),
             encoding="utf-8",

@@ -81,6 +81,10 @@ frontend/e2e/.backend.log
 #   文件名每次跑都可能不同 ⇒ 用通配)。它是**本轮运行产物**, 不是源码 ——
 #   进仓库等于给仓库塞一堆每次都变的快照。
 frontend/e2e/.*-report.json
+# ⚠️ 假 LLM 的**本轮统计**(globalSetup 落盘, 每轮清零): 工具调用计数 /
+#   弱证据标记出现次数。它是**运行产物**, 而且计数是增量语义 ——
+#   提交上去等于把"上一次跑过几次"当成事实。
+frontend/e2e/.fake-llm-stats.json
 
 # 提交信息临时文件(git commit -F 用; 多行 message 在 PowerShell 里会被拆成
 # 参数, 必须走文件)。用完即弃, 但删不掉的环境下别让它一直挂在 status 里。
