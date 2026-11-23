@@ -28,6 +28,14 @@
  *      防"在所有答案上撒怀疑"。隔离 E2E 后端不挂嵌入模型 ⇒ 检索健康态
  *      在本机造不出来 ⇒ 浏览器层能确定执行的是"前端不许自己加这句"。
  *
+ * ⭐⭐ 2026-11-23(追加批次)第三条: 「健康态反证: 检索健康时回答里不许出现
+ *   『语义检索不可用』」—— ②只守了"前端不许自己加", ①守了"半残必须加";
+ *   **后端在健康态不加**这一半还没有浏览器级证据 ⇒ 本条补上。
+ *   ⚠️ 它依赖**后端的检索证据态注入点**(契约 2026-11-23 定稿):
+ *     请求头 `X-E2E-Retrieval-Evidence: healthy` + 跑批前置
+ *     `E2E_RETRIEVAL_EVIDENCE=request`。
+ *   ⇒ 契约与锚点收在 `frontend/e2e/retrievalEvidence.ts`(唯一落点)。
+ *
  * ⭐ 断言纪律:
  *   · 追问的锚点是**产品自己写的那句提示**(前端收到 interrupt 事件时追加的
  *     "> 请直接回复上述信息，我将继续诊断。") —— 不是某句业务文案,
@@ -40,12 +48,19 @@
 
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test'
 import { existsSync, readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
-import { resolve } from 'node:path'
 import { AUTH_STATE_PATH } from './authState'
 import { gotoModule } from './nav'
 import { apiGet, apiDelete, uploadProbeDocument, deleteProbeDocument } from './api'
 import { FAKE_LLM_STATS_PATH } from './globalSetup'
+import {
+  EVIDENCE_HEADER,
+  EVIDENCE_HEALTHY_TIER,
+  EVIDENCE_OVERRIDE_ENV,
+  EVIDENCE_REQUEST_MODE,
+  WEAK_EVIDENCE_NOTICE,
+  assertBackendMarkerUnchanged,
+  evidenceRequestChannelOpen,
+} from './retrievalEvidence'
 
 test.use({ storageState: AUTH_STATE_PATH })
 test.describe.configure({ timeout: 300_000 })
@@ -65,58 +80,15 @@ const DIAG_TRIGGER = process.env.E2E_DIAG_TRIGGER ?? ''
 const RESUME_HINT = /请直接回复上述信息/
 
 /**
- * ⭐⭐⭐ 弱证据说明文案的稳定锚点 (2026-11-23 加)
+ * ⭐⭐⭐ 弱证据说明文案的稳定锚点 + 注入点契约 —— **收在共享模块里**。
  *
- * 后端 `app/agents/retrieval_truth.py::retrieval_unreliable_notice` 在
- * 「语义向量路故障 + 只剩关键词路命中」(检索**半残**)时给用户加一句:
- *   「（提示：本次语义检索不可用，以上内容仅来自关键词匹配，未经过相关性校验……）」
- *
- * ⚠️ 只钉「语义检索不可用」这一小段, **不钉整段**:
- *   契约是「半残时必须说真话」, 不是「必须一字不差地这样说」——
- *   整段钉死 ⇒ 后端改个措辞就假红, 而产品行为其实没坏。
- *
- * ⚠️ 这句话**只能**来自后端: 前端自己加 = 在所有答案上撒怀疑
- *   (后端 retrieval_truth.py 的原话: 「在所有答案上撒怀疑, 等于把真降级也淹没了」)。
- *   ⇒ 反证用例钉的就是这一条。
+ * ⚠️ 为什么不在本文件各抄一份:
+ *   ① 「语义检索不可用」这个锚点被**两条用例**共用(半残 ⇒ 必须出现 /
+ *      健康 ⇒ 必须不出现) ⇒ 两份拷贝迟早漂 ⇒ 一份(shared)才守得住;
+ *   ② 注入点的变量名/取值/令牌是**后端定义的契约** ⇒ 只能有一个落点,
+ *      否则「改了后端忘了改 e2e」会静默变成假绿。
+ *   ⇒ 全部收在 `frontend/e2e/retrievalEvidence.ts`(import 见文件头)。
  */
-const WEAK_EVIDENCE_NOTICE = /语义检索不可用/
-
-/**
- * ⭐⭐ 后端 `search_kb_tool` 返回值里的**弱证据标记**字面量。
- *
- * ⚠️ 为什么这里也有一份(第三份?): 假 LLM 不能 import 产品模块
- *   (它自己必须在任何后端环境里起得来) ⇒ 它抄了一份; 本文件这一份用来
- *   **直接对后端源码**。⇒ 三份的关系由两条断言钉住:
- *   ① `assertBackendMarkerUnchanged()`: 本文件这份 == 后端源码那份;
- *   ② 计数 > 0: 假 LLM 那份能在**后端真实返回值**里认出标记
- *      (认不出就恒为 0) ⇒ 假 LLM 那份 == 后端那份。
- *   ⇒ 任何一份漂了, 上面两条里至少一条会红。
- */
-const KB_UNRELIABLE_MARKER = '[KB_UNRELIABLE]'
-
-/**
- * ⭐ 守卫: 后端源码里那个标记字面量必须还在(见上面 KB_UNRELIABLE_MARKER 的说明)。
- */
-function assertBackendMarkerUnchanged(): void {
-  const backendSrc = resolve(
-    fileURLToPath(new URL('.', import.meta.url)),
-    '..',
-    '..',
-    'backend',
-    'app',
-    'agents',
-    'diagnostic_tools.py',
-  )
-  expect(
-    existsSync(backendSrc),
-    `找不到后端源码 ${backendSrc} —— 这条用例的前提不成立`,
-  ).toBe(true)
-  expect(
-    readFileSync(backendSrc, 'utf-8').includes(KB_UNRELIABLE_MARKER),
-    '后端 diagnostic_tools.py 里已经没有 [KB_UNRELIABLE] 标记了 ⇒ 假 LLM 抄的那份已过期 ' +
-      '(症状: 计数恒为 0, 看起来像"那条分支没被走到", 真因是抄的那份过期了)',
-  ).toBe(true)
-}
 
 /**
  * ⭐⭐ 假 LLM 的统计文件里有哪些字段 (证据来源)。
@@ -691,5 +663,144 @@ test.describe('HITL · 诊断追问（浏览器级）', () => {
     //   都跑过, 万一其中一个没成, 按标题就找不回来 ⇒ 残留一条空会话。
     const created = [...(await conversationIds(request))].filter((id) => !idsBefore.has(id))
     createdConversations.push(...created)
+  })
+})
+
+/**
+ * ============================================================
+ * HITL · 健康态反证（浏览器级）
+ * ============================================================
+ *
+ * ⭐⭐ 为什么**单独一个 describe**, 不塞进上面那个:
+ *   ① 两个场景要的检索态**相反**: 上面那个 describe 的夹具把检索推到
+ *      「**半残**」(关键词路复活 + 语义路故障)⇒ 那里**必须**出现那句说明;
+ *      这里要的是「**健康**」⇒ 混在一个文件里, 夹具会互相打架;
+ *   ② 健康态只能靠**注入点**拿 ⇒ 注入是**进程级**(整轮跑批一个档)时,
+ *      这条用例就得单独起一次跑批 ⇒ 独立 describe 好按名字挑出来跑。
+ *
+ * ⭐⭐⭐ **反向守卫（同一轮跑批内的对照）**:
+ *   本 describe 的用例**带** `X-E2E-Retrieval-Evidence: healthy` 头 ⇒
+ *   那一轮的检索证据态被强制成 healthy ⇒ 回答里**不许**有那句说明;
+ *   而上面那个 describe 的用例（**用例 A**）**不带**这个头 ⇒ 请求级通道
+ *   看不到档位 ⇒ 后端**照常按真实检索判定** ⇒ 仍是「半残」⇒
+ *   **必须**出现那句说明（用例 A 的断言就是这么写的）。
+ *   ⇒ 同一轮跑批里, 「带头的没有 / 不带头的有」就是注入点**只影响被点名的那条
+ *     请求**的证据 —— 若注入点改成"全局改写"或"误伤其它请求", 用例 A 会立刻红。
+ */
+test.describe('HITL · 健康态反证（浏览器级）', () => {
+  /**
+   * ⭐⭐⭐ 健康态反证: 检索**健康**时, 回答里**不许**出现「语义检索不可用」
+   * ============================================================
+   *
+   * 这条是上一批那条的**反面**, 两条合起来才是完整契约:
+   *   · 半残 ⇒ 追问正文**必须**含「语义检索不可用」(上一批的用例 A);
+   *   · 健康 ⇒ 回答**必须不含**这句(本条);
+   *   ⇒ 少了反面, 后端可能**在所有答案上撒怀疑**(用户会觉得"系统老是坏"),
+   *     而那种缺陷**永远绿** —— 因为"多了这句话"在正向用例里根本看不出来。
+   *
+   * ⭐ 怎么证明「这一轮真的是健康态」(不许空过):
+   *   ① **注入点**: 请求头 `X-E2E-Retrieval-Evidence: healthy`
+   *      ⇒ 后端把这一轮的检索证据态强制成 healthy
+   *      (契约以**后端交付报告**为准, 见 `frontend/e2e/retrievalEvidence.ts`);
+   *   ② **行为信号**: 健康态下排障提问**直答** ⇒ 界面上**没有**追问那行
+   *      「请直接回复上述信息，我将继续诊断。」(半残态下必定出现);
+   *   ⇒ 三条断言同时成立才算过: 有直答 + 无追问 + 无那句说明。
+   *
+   * ⭐ 为什么「后端没加」与「前端自己撒怀疑」分得开:
+   *   · 本条(真后端 + 注入点): 守「**后端**在健康态不加这句」;
+   *   · 上一批的 mock 用例(同文件): 守「**前端**绝不自己加这句」
+   *     (mock 掉对话流, 喂一段没有这句的回答);
+   *   ⇒ 两半都有人守。
+   */
+  test('⭐⭐⭐ 健康态反证: 检索健康时回答里不许出现「语义检索不可用」', async ({
+    page,
+    request,
+  }) => {
+    // ---------- 前提: 请求级通道已开(跑批前置, 不满足就立刻红并说清原因) ----------
+    expect(
+      evidenceRequestChannelOpen(),
+      `本轮跑批没有打开检索证据态的**请求级通道**(${EVIDENCE_OVERRIDE_ENV}=${EVIDENCE_REQUEST_MODE}) ⇒ ` +
+        '注入没开 ⇒ 后端完全不看请求头 ⇒ 这一轮仍是「半残」⇒ 回答里必然带' +
+        '「语义检索不可用」⇒ 本用例必红。跑批前置: 先在 shell 里设 ' +
+        `${EVIDENCE_OVERRIDE_ENV}=${EVIDENCE_REQUEST_MODE}`,
+    ).toBe(true)
+
+    // ---------- 把档位**只**加在提问那一条请求上 ----------
+    // ⚠️ 为什么走**请求头**而不是提问正文: 控制指令不该进用户提问
+    //   (会进 prompt、会进会话标题、会进日志); 后端也是按请求头设计的。
+    // ⚠️ 为什么用 route.continue 而不是 mock: 必须走**真实后端** ——
+    //   mock 掉就验不到「后端在健康态不加那句说明」, 只剩前端那一半。
+    // ⚠️ 浏览器 → vite(同源) → 隔离后端 ⇒ **同源请求不带自定义头不会触发预检**
+    //   ⇒ 不需要后端 CORS 放行这个头(报告 §6 R1 记了这个前提)。
+    await page.route('**/api/chat', async (route) => {
+      await route.continue({
+        headers: {
+          ...route.request().headers(),
+          [EVIDENCE_HEADER]: EVIDENCE_HEALTHY_TIER,
+        },
+      })
+    })
+
+    await openChat(page)
+    await newConversation(page)
+
+    // ⚠️ 标记放在**开头**: 自动命名取首条消息前 20 字 ⇒ 标题里必含它
+    //   ⇒ 后面按标题前缀找得回来(标题是确定的, 比 id 差集稳)。
+    const question = `健康态反证${Date.now().toString(36)}: 服务启动报错 500，帮我排查`
+    await send(page, question)
+
+    // ---------- ① 回答真的上屏(不许空过) ----------
+    // ⭐ 判据是"有一个**不含追问提示**的助手气泡" ⇒ 它只能是**直答**;
+    //   半残态下后端走 interrupt ⇒ 气泡里必带那行追问提示 ⇒ 这里会超时(红),
+    //   而不是"等到了追问再断言"那种假通过。
+    await expect
+      .poll(
+        async () => {
+          const bubbles = await assistantBubbles(page)
+          return bubbles.some((t) => t.length > 0 && !RESUME_HINT.test(t))
+        },
+        {
+          timeout: 180_000,
+          intervals: [2000],
+          message:
+            '180 秒内没有拿到「直答」—— 健康态下排障提问应当**直接作答**; ' +
+            '若只等到追问 ⇒ 检索不是健康态(注入点没生效? 通道没开?)',
+        },
+      )
+      .toBe(true)
+
+    // ---------- ② 健康态的**行为信号**: 没有追问 ----------
+    await expect(
+      page.getByText(RESUME_HINT),
+      '健康态下出现了「请直接回复上述信息」⇒ 这一轮走的是 interrupt ⇒ 检索不是健康态',
+    ).toHaveCount(0)
+
+    // ---------- ③ 核心断言: 那句说明不许出现 ----------
+    await expect(
+      page.getByText(WEAK_EVIDENCE_NOTICE),
+      '检索健康时回答里仍出现「语义检索不可用」⇒ 后端在所有答案上撒怀疑(把真降级淹没了)',
+    ).toHaveCount(0)
+
+    // ---------- ④ 落库侧同样不许有(界面 ↔ 后端两个独立来源) ----------
+    const titlePrefix = question.slice(0, 16)
+    let conv = await findConversation(request, titlePrefix)
+    for (let i = 0; i < 20 && !conv; i++) {
+      await new Promise((r) => setTimeout(r, 1000))
+      conv = await findConversation(request, titlePrefix)
+    }
+    expect(conv, '后端没有这条会话 —— 回答没落库').toBeTruthy()
+    createdConversations.push(conv!.id)
+    const detail = await apiGet<{ messages: MessageItem[] }>(
+      request,
+      `/api/conversations/${encodeURIComponent(conv!.id)}`,
+    )
+    const persisted = (detail.messages ?? [])
+      .filter((m) => m.role === 'assistant')
+      .map((m) => m.content)
+      .join('\n')
+    expect(
+      persisted,
+      '落库的 assistant 消息里仍出现「语义检索不可用」⇒ 界面没显示但库里存了(刷新后又冒出来)',
+    ).not.toMatch(WEAK_EVIDENCE_NOTICE)
   })
 })
