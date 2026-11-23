@@ -1,0 +1,47 @@
+{
+  "_note": "批次 B1（HITL 三守卫：检索证据态 / 诊断预算 / 可观测性）三条专属变异的实测打红集合",
+  "_snapshot_of_commit": "feature/be-evidence-snapshot-2026-11-23 (worktree .wtevid, 基线 ae0d8f1)",
+  "_measured_at": "2026-11-23",
+  "_scope": "--only=[HITL]（子集口径：只跑本批 3 条，不含全量 1130 条）",
+  "_schema": 1,
+  "_case_name_forms": {
+    "pytest": "backend/tests/x.py::TestC::test_a[param] —— 过滤形态 = **整条 nodeid**",
+    "vitest": "tests/x.test.tsx > suite > case —— 过滤形态 = **去掉第一段**后, 把 suite 路径与用例名用**空格**连接, 再**转义 + ^...$ 锚定**"
+  },
+  "entries_total": 3,
+  "cases_total": 7,
+  "distinct_cases": 7,
+  "_measured_entries": 3,
+  "_red_entries": 3,
+  "_not_ran": [],
+  "mapping": {
+    "[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)": {
+      "tests": [
+        "tests/agents/test_retrieval_truth_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_retrieval_truth_guard.py::TestTroubleshootWiring::test_unreliable_evidence_does_not_answer_directly",
+        "backend/tests/agents/test_retrieval_truth_guard.py::TestTroubleshootWiring::test_unreliable_evidence_suspends_the_graph",
+        "backend/tests/agents/test_retrieval_truth_guard.py::TestTroubleshootWiring::test_followup_question_carries_the_degradation_truth",
+        "backend/tests/agents/test_retrieval_truth_guard.py::TestDiagnosticGateReceivesTheFollowup::test_unreliable_evidence_reaches_the_gate_with_truthful_question"
+      ]
+    },
+    "[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)": {
+      "tests": [
+        "tests/agents/test_diagnostic_budget_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestBudgetGates::test_tool_timeout_does_not_hang",
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestWiring::test_graph_runs_the_budgeted_tools"
+      ]
+    },
+    "[HITL] 可观测性守卫: 证据不可信时不再打那行 warning": {
+      "tests": [
+        "tests/agents/test_hitl_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_hitl_observability_guard.py::TestEvidenceUnreliableLogLine::test_unreliable_evidence_logs_one_warning_with_key_fields"
+      ]
+    }
+  }
+}

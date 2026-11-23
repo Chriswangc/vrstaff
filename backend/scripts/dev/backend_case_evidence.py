@@ -92,6 +92,9 @@ SNAPSHOT_PATHS: tuple[Path, ...] = (
     # ⭐ 批次 B0（2026-11-19）: 巡检可观测 / 跨任务幂等 / 投机交付占位
     #   三组新守卫的专属变异实测打红集合（15 条变异, 子集口径 --only=super_agent）。
     _ASSURANCE / "B0-mutation-case-map.snapshot.json",
+    # ⭐ 批次 B1（2026-11-23）: HITL 三守卫（检索证据态 / 诊断预算 / 可观测性）
+    #   三条专属变异的实测打红集合（3 条变异, 子集口径 --only=[HITL]）。
+    _ASSURANCE / "B1-mutation-case-map.snapshot.json",
 )
 
 #: 快照制品的 schema 版本（结构变了才 +1）
