@@ -1,0 +1,537 @@
+{
+  "_note": "批次 B3（诊断预算守卫 + HITL 可观测性守卫: tests/agents/test_diagnostic_budget_guard.py 与 tests/agents/test_hitl_observability_guard.py 的 54 条待补测用例）59 条专属变异的实测打红集合",
+  "_snapshot_of_commit": "feature/ai-mutation-slice2-budget-observability-2026-11-24 (worktree .wtai3, 基线 9771215)",
+  "_measured_at": "2026-11-24",
+  "_scope": "--only=[DB- 与 --only=[OB- 两条子集口径: 实跑 59 条变异(DB 32 + OB 27), 不含全量 1207 条",
+  "_schema": 1,
+  "_case_name_forms": {
+    "pytest": "backend/tests/x.py::TestC::test_a[param] —— 过滤形态 = **整条 nodeid**",
+    "vitest": "tests/x.test.tsx > suite > case —— 过滤形态 = **去掉第一段**后, 把 suite 路径与用例名用**空格**连接, 再**转义 + ^...$ 锚定**"
+  },
+  "entries_total": 59,
+  "cases_total": 105,
+  "distinct_cases": 65,
+  "_measured_entries": 59,
+  "_red_entries": 59,
+  "_not_ran": [],
+  "mapping": {
+    "[DB-01] 诊断预算守卫: 前端等待窗口从 180s 被改成 120s": {
+      "tests": [
+        "tests/agents/test_diagnostic_budget_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestBudgetSizing::test_frontend_wait_window_is_still_180s"
+      ]
+    },
+    "[DB-02] 诊断预算守卫: 总预算被顶到 120s（贴着前端窗口）": {
+      "tests": [
+        "tests/agents/test_diagnostic_budget_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestBudgetSizing::test_total_budget_is_clearly_below_the_frontend_window"
+      ]
+    },
+    "[DB-03] 诊断预算守卫: 单轮上限反超总预算（总预算永远轮不到）": {
+      "tests": [
+        "tests/agents/test_diagnostic_budget_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestBudgetSizing::test_round_budget_is_below_total_budget"
+      ]
+    },
+    "[DB-04] 诊断预算守卫: 轮数上限被调到 2（N×T 塌到总预算之下）": {
+      "tests": [
+        "tests/agents/test_diagnostic_budget_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestBudgetSizing::test_total_budget_is_load_bearing"
+      ]
+    },
+    "[DB-05] 诊断预算守卫: 单轮上限砍到 10s（砍掉合法的慢轮）": {
+      "tests": [
+        "tests/agents/test_diagnostic_budget_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestBudgetSizing::test_round_budget_covers_the_legitimate_slow_round"
+      ]
+    },
+    "[DB-06] 诊断预算守卫: 终态标题不再说「本轮没有定位到根因」": {
+      "tests": [
+        "tests/agents/test_diagnostic_budget_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestTerminalNotice::test_says_the_root_cause_was_not_located[rounds]",
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestTerminalNotice::test_says_the_root_cause_was_not_located[round]",
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestTerminalNotice::test_says_the_root_cause_was_not_located[total]"
+      ]
+    },
+    "[DB-07] 诊断预算守卫: 终态正文不再说「本轮没有定位到根因」": {
+      "tests": [
+        "tests/agents/test_diagnostic_budget_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestTerminalNotice::test_says_the_root_cause_was_not_located[rounds]",
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestTerminalNotice::test_says_the_root_cause_was_not_located[round]",
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestTerminalNotice::test_says_the_root_cause_was_not_located[total]"
+      ]
+    },
+    "[DB-08] 诊断预算守卫: 终态文案谎称「诊断完成」": {
+      "tests": [
+        "tests/agents/test_diagnostic_budget_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestTerminalNotice::test_says_the_root_cause_was_not_located[rounds]",
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestTerminalNotice::test_says_the_root_cause_was_not_located[round]",
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestTerminalNotice::test_says_the_root_cause_was_not_located[total]",
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestTerminalNotice::test_does_not_claim_success[rounds]",
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestTerminalNotice::test_does_not_claim_success[round]",
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestTerminalNotice::test_does_not_claim_success[total]"
+      ]
+    },
+    "[DB-09] 诊断预算守卫: 终态文案混进转人工关键词「未找到」": {
+      "tests": [
+        "tests/agents/test_diagnostic_budget_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestTerminalNotice::test_does_not_trigger_safety_transfer_keywords[rounds]",
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestTerminalNotice::test_does_not_trigger_safety_transfer_keywords[round]",
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestTerminalNotice::test_does_not_trigger_safety_transfer_keywords[total]"
+      ]
+    },
+    "[DB-10] 诊断预算守卫: 终态不再告诉用户「请补充」": {
+      "tests": [
+        "tests/agents/test_diagnostic_budget_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestTerminalNotice::test_gives_the_next_step[rounds]",
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestTerminalNotice::test_gives_the_next_step[round]",
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestTerminalNotice::test_gives_the_next_step[total]"
+      ]
+    },
+    "[DB-11] 诊断预算守卫: 现场信息清单里不再点名要「日志」": {
+      "tests": [
+        "tests/agents/test_diagnostic_budget_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestTerminalNotice::test_gives_the_next_step[rounds]",
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestTerminalNotice::test_gives_the_next_step[round]",
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestTerminalNotice::test_gives_the_next_step[total]"
+      ]
+    },
+    "[DB-12] 诊断预算守卫: 轮数用满的终态理由被改写": {
+      "tests": [
+        "tests/agents/test_diagnostic_budget_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestTerminalNotice::test_states_the_budget_that_was_hit",
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestBudgetGates::test_round_cap_returns_the_terminal_state"
+      ]
+    },
+    "[DB-13] 诊断预算守卫: 单轮超时的终态理由被改写": {
+      "tests": [
+        "tests/agents/test_diagnostic_budget_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestTerminalNotice::test_states_the_budget_that_was_hit",
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestBudgetGates::test_single_round_timeout_does_not_hang",
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestBudgetGates::test_tool_timeout_does_not_hang"
+      ]
+    },
+    "[DB-14] 诊断预算守卫: 整场超时的终态理由被改写": {
+      "tests": [
+        "tests/agents/test_diagnostic_budget_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestTerminalNotice::test_states_the_budget_that_was_hit",
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestBudgetGates::test_total_budget_returns_the_terminal_state"
+      ]
+    },
+    "[DB-15] 诊断预算守卫: 轮数记账从模型 Runnable 上被摘掉": {
+      "tests": [
+        "tests/agents/test_diagnostic_budget_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestBudgetGates::test_round_cap_returns_the_terminal_state"
+      ]
+    },
+    "[DB-16] 诊断预算守卫: 超时后不再提前放弃（等被测调用跑完才报错）": {
+      "tests": [
+        "tests/agents/test_diagnostic_budget_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestBudgetGates::test_single_round_timeout_does_not_hang",
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestBudgetGates::test_tool_timeout_does_not_hang"
+      ]
+    },
+    "[DB-17] 诊断预算守卫: 工具超限被登记成「整场预算用尽」": {
+      "tests": [
+        "tests/agents/test_diagnostic_budget_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestBudgetGates::test_tool_timeout_does_not_hang"
+      ]
+    },
+    "[DB-18] 诊断预算守卫: 总预算到点时 kind 被写成「轮数用满」": {
+      "tests": [
+        "tests/agents/test_diagnostic_budget_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestBudgetGates::test_total_budget_returns_the_terminal_state"
+      ]
+    },
+    "[DB-19] 诊断预算守卫: 没有超限也返回兜底终态（把成功改写成未完成）": {
+      "tests": [
+        "tests/agents/test_diagnostic_budget_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestBudgetGates::test_normal_path_is_untouched"
+      ]
+    },
+    "[DB-20] 诊断预算守卫: 单轮超限的 kind 被写死成「整场」": {
+      "tests": [
+        "tests/agents/test_diagnostic_budget_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestBudgetGates::test_single_round_timeout_does_not_hang",
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestBudgetGates::test_tool_timeout_does_not_hang",
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestBudgetPrimitives::test_call_raises_when_the_round_budget_is_exhausted"
+      ]
+    },
+    "[DB-21] 诊断预算守卫: 总预算已耗尽也放行一点点时间": {
+      "tests": [
+        "tests/agents/test_diagnostic_budget_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestBudgetPrimitives::test_call_raises_when_the_total_budget_is_exhausted"
+      ]
+    },
+    "[DB-22] 诊断预算守卫: 轮数改成按工具调用数记（一轮查三个文件算三轮）": {
+      "tests": [
+        "tests/agents/test_diagnostic_budget_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestBudgetPrimitives::test_round_cap_counts_rounds_not_tool_calls"
+      ]
+    },
+    "[DB-23] 诊断预算守卫: 工具侧登记的违约被吞掉（下一轮不抛）": {
+      "tests": [
+        "tests/agents/test_diagnostic_budget_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestBudgetGates::test_tool_timeout_does_not_hang",
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestBudgetPrimitives::test_breach_is_raised_by_the_next_round"
+      ]
+    },
+    "[DB-24] 诊断预算守卫: 预算壳不再继承计量壳（平行再写一份）": {
+      "tests": [
+        "tests/agents/test_diagnostic_budget_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestBudgetGates::test_round_cap_returns_the_terminal_state",
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestBudgetGates::test_single_round_timeout_does_not_hang",
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestBudgetGates::test_tool_timeout_does_not_hang",
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestBudgetGates::test_total_budget_returns_the_terminal_state",
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestBudgetGates::test_normal_path_is_untouched",
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestWiring::test_budget_shell_inherits_the_metered_shell"
+      ]
+    },
+    "[DB-25] 诊断预算守卫: 计量壳里多发一次 chat_invoke（span 双计）": {
+      "tests": [
+        "tests/agents/test_diagnostic_budget_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestWiring::test_budget_shell_calls_chat_invoke_exactly_once_per_model_call"
+      ]
+    },
+    "[DB-26] 诊断预算守卫: 图里跑的不是带闸的模型": {
+      "tests": [
+        "tests/agents/test_diagnostic_budget_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestBudgetGates::test_round_cap_returns_the_terminal_state",
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestBudgetGates::test_single_round_timeout_does_not_hang",
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestBudgetGates::test_tool_timeout_does_not_hang",
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestBudgetGates::test_total_budget_returns_the_terminal_state",
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestWiring::test_graph_runs_the_budgeted_model"
+      ]
+    },
+    "[DB-27] 诊断预算守卫: 诊断终态正文被吞掉（用户看不到终态）": {
+      "tests": [
+        "tests/agents/test_diagnostic_budget_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestWiring::test_budget_is_reported_to_the_user_not_swallowed"
+      ]
+    },
+    "[DB-28] 诊断预算守卫: 员工路径把故障路径清空了才交给共享出口": {
+      "tests": [
+        "tests/agents/test_diagnostic_budget_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestEmployeePathCarriesTheNotice::test_unreliable_evidence_carries_the_notice"
+      ]
+    },
+    "[DB-29] 诊断预算守卫: 员工路径把健康检索当成弱证据（在所有答案上撒怀疑）": {
+      "tests": [
+        "tests/agents/test_diagnostic_budget_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestEmployeePathCarriesTheNotice::test_healthy_evidence_has_no_notice"
+      ]
+    },
+    "[DB-30] 诊断预算守卫: 员工路径自己抄了一份弱证据标注": {
+      "tests": [
+        "tests/agents/test_diagnostic_budget_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestEmployeePathCarriesTheNotice::test_employee_path_uses_the_shared_retrieval_helper"
+      ]
+    },
+    "[DB-31] 诊断预算守卫: 终态文案在排障模块里被抄了第二份": {
+      "tests": [
+        "tests/agents/test_diagnostic_budget_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestSingleSource::test_terminal_notice_lives_only_in_the_budget_module"
+      ]
+    },
+    "[DB-32] 诊断预算守卫: 单轮上限在诊断模块里被抄了第二份": {
+      "tests": [
+        "tests/agents/test_diagnostic_budget_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_diagnostic_budget_guard.py::TestSingleSource::test_budget_limits_are_configured_in_one_place"
+      ]
+    },
+    "[OB-01] 可观测性守卫: 证据日志行带上了检索上下文（第二个用户数据出口）": {
+      "tests": [
+        "tests/agents/test_hitl_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_hitl_observability_guard.py::TestEvidenceUnreliableLogLine::test_unreliable_evidence_logs_one_warning_with_key_fields",
+        "backend/tests/agents/test_hitl_observability_guard.py::TestEvidenceUnreliableLogLine::test_log_line_contains_no_user_content"
+      ]
+    },
+    "[OB-02] 可观测性守卫: 证据日志行混进转人工关键词「未找到」": {
+      "tests": [
+        "tests/agents/test_hitl_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_hitl_observability_guard.py::TestEvidenceUnreliableLogLine::test_log_line_has_no_safety_transfer_keywords"
+      ]
+    },
+    "[OB-03] 可观测性守卫: 检索健康时也打那行降级 warning": {
+      "tests": [
+        "tests/agents/test_hitl_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_hitl_observability_guard.py::TestEvidenceUnreliableLogLine::test_healthy_evidence_does_not_log_the_warning"
+      ]
+    },
+    "[OB-04] 可观测性守卫: 证据日志文案在诊断模块里被抄了第二份": {
+      "tests": [
+        "tests/agents/test_hitl_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_hitl_observability_guard.py::TestEvidenceUnreliableLogLine::test_log_text_lives_only_in_the_truth_module"
+      ]
+    },
+    "[OB-05] 可观测性守卫: 预算超限日志里没有限额值": {
+      "tests": [
+        "tests/agents/test_hitl_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_hitl_observability_guard.py::TestBudgetExceededLogLine::test_budget_warning_has_kind_and_limit"
+      ]
+    },
+    "[OB-06] 可观测性守卫: 三种 kind 在日志里被写成同一个值": {
+      "tests": [
+        "tests/agents/test_hitl_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_hitl_observability_guard.py::TestBudgetExceededLogLine::test_budget_warning_has_kind_and_limit",
+        "backend/tests/agents/test_hitl_observability_guard.py::TestBudgetExceededLogLine::test_three_kinds_are_distinguishable",
+        "backend/tests/agents/test_hitl_observability_guard.py::TestBudgetExceededLogLine::test_budget_warning_contains_no_user_content",
+        "backend/tests/agents/test_hitl_observability_guard.py::TestBudgetExceededLogLine::test_budget_warning_has_no_safety_transfer_keywords"
+      ]
+    },
+    "[OB-07] 可观测性守卫: 预算超限日志里写进了工具标签（可能带用户内容）": {
+      "tests": [
+        "tests/agents/test_hitl_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_hitl_observability_guard.py::TestBudgetExceededLogLine::test_budget_warning_has_kind_and_limit",
+        "backend/tests/agents/test_hitl_observability_guard.py::TestBudgetExceededLogLine::test_three_kinds_are_distinguishable",
+        "backend/tests/agents/test_hitl_observability_guard.py::TestBudgetExceededLogLine::test_budget_warning_contains_no_user_content",
+        "backend/tests/agents/test_hitl_observability_guard.py::TestBudgetExceededLogLine::test_budget_warning_has_no_safety_transfer_keywords"
+      ]
+    },
+    "[OB-08] 可观测性守卫: 预算超限日志里混进转人工关键词「未找到」": {
+      "tests": [
+        "tests/agents/test_hitl_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_hitl_observability_guard.py::TestBudgetExceededLogLine::test_budget_warning_has_kind_and_limit",
+        "backend/tests/agents/test_hitl_observability_guard.py::TestBudgetExceededLogLine::test_three_kinds_are_distinguishable",
+        "backend/tests/agents/test_hitl_observability_guard.py::TestBudgetExceededLogLine::test_budget_warning_contains_no_user_content",
+        "backend/tests/agents/test_hitl_observability_guard.py::TestBudgetExceededLogLine::test_budget_warning_has_no_safety_transfer_keywords"
+      ]
+    },
+    "[OB-09] 可观测性守卫: 预算日志前缀在员工模块里被抄了第二份": {
+      "tests": [
+        "tests/agents/test_hitl_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_hitl_observability_guard.py::TestBudgetExceededLogLine::test_budget_log_text_lives_only_in_the_budget_module"
+      ]
+    },
+    "[OB-10] 可观测性守卫: 默认路径也拷贝了一份检索结果": {
+      "tests": [
+        "tests/agents/test_hitl_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_hitl_observability_guard.py::TestEvidenceInjection::test_default_is_inert_and_returns_the_same_object"
+      ]
+    },
+    "[OB-12] 可观测性守卫: 显式把环境变量清空被当成默认档位": {
+      "tests": [
+        "tests/agents/test_hitl_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_hitl_observability_guard.py::TestEvidenceInjection::test_empty_env_value_turns_injection_off"
+      ]
+    },
+    "[OB-13] 可观测性守卫: none 档没有把检索标成「无命中」": {
+      "tests": [
+        "tests/agents/test_hitl_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_hitl_observability_guard.py::TestEvidenceInjection::test_each_state_reaches_the_right_verdict[none-none]"
+      ]
+    },
+    "[OB-14] 可观测性守卫: healthy 档没摘掉语义路故障标记": {
+      "tests": [
+        "tests/agents/test_hitl_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_hitl_observability_guard.py::TestEvidenceInjection::test_each_state_reaches_the_right_verdict[healthy-healthy]",
+        "backend/tests/agents/test_hitl_observability_guard.py::TestEvidenceInjection::test_healthy_state_does_not_fabricate_hits",
+        "backend/tests/agents/test_hitl_observability_guard.py::TestEvidenceInjection::test_the_verdict_still_comes_from_the_classifier",
+        "backend/tests/agents/test_hitl_observability_guard.py::TestEvidenceInjection::test_both_retrieval_ports_see_the_same_state"
+      ]
+    },
+    "[OB-15] 可观测性守卫: unreliable 档没有弱路命中也硬造一个弱证据状态": {
+      "tests": [
+        "tests/agents/test_hitl_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_hitl_observability_guard.py::TestEvidenceInjection::test_unreliable_state_needs_a_weak_path_hit"
+      ]
+    },
+    "[OB-16] 可观测性守卫: 注入档位没接到检索结果上": {
+      "tests": [
+        "tests/agents/test_hitl_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_hitl_observability_guard.py::TestEvidenceInjection::test_the_verdict_still_comes_from_the_classifier",
+        "backend/tests/agents/test_hitl_observability_guard.py::TestEvidenceInjection::test_both_retrieval_ports_see_the_same_state"
+      ]
+    },
+    "[OB-17] 可观测性守卫: 请求级通道被默认打开（客户端单发一个头就能注入）": {
+      "tests": [
+        "tests/agents/test_hitl_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_hitl_observability_guard.py::TestEvidenceInjection::test_header_alone_does_not_inject"
+      ]
+    },
+    "[OB-18] 可观测性守卫: 请求级模式读不到 state 里的档位": {
+      "tests": [
+        "tests/agents/test_hitl_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_hitl_observability_guard.py::TestEvidenceInjection::test_request_mode_uses_the_state_value"
+      ]
+    },
+    "[OB-19] 可观测性守卫: 请求级没带档位也硬造一个": {
+      "tests": [
+        "tests/agents/test_hitl_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_hitl_observability_guard.py::TestEvidenceInjection::test_request_mode_without_a_state_value_does_not_fall_back"
+      ]
+    },
+    "[OB-20] 可观测性守卫: 请求头的档位压过了进程级档位": {
+      "tests": [
+        "tests/agents/test_hitl_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_hitl_observability_guard.py::TestEvidenceInjection::test_process_mode_ignores_the_request_value"
+      ]
+    },
+    "[OB-21] 可观测性守卫: 诊断 KB 通道没接注入档位（两个检索口判定打架）": {
+      "tests": [
+        "tests/agents/test_hitl_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_hitl_observability_guard.py::TestEvidenceInjection::test_both_retrieval_ports_see_the_same_state"
+      ]
+    },
+    "[OB-22] 可观测性守卫: 请求头被无条件读取（不设环境变量也生效）": {
+      "tests": [
+        "tests/agents/test_hitl_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_hitl_observability_guard.py::TestEvidenceInjection::test_header_is_ignored_without_the_env_var"
+      ]
+    },
+    "[OB-23] 可观测性守卫: 请求级模式下请求头没被读进来": {
+      "tests": [
+        "tests/agents/test_hitl_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_hitl_observability_guard.py::TestEvidenceInjection::test_header_is_read_in_request_mode"
+      ]
+    },
+    "[OB-24] 可观测性守卫: state 键没在 AgentState 里声明": {
+      "tests": [
+        "tests/agents/test_hitl_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_hitl_observability_guard.py::TestEvidenceInjection::test_state_key_must_be_declared_in_the_state_schema"
+      ]
+    },
+    "[OB-25] 可观测性守卫: 注入点的环境变量名被改了": {
+      "tests": [
+        "tests/agents/test_hitl_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_hitl_observability_guard.py::TestEvidenceInjection::test_contract_constants_are_pinned"
+      ]
+    },
+    "[OB-26] 可观测性守卫: 源码里不再写明注入点对生产的影响": {
+      "tests": [
+        "tests/agents/test_hitl_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_hitl_observability_guard.py::TestEvidenceInjection::test_module_doc_says_it_is_not_a_production_backdoor"
+      ]
+    },
+    "[OB-27] 可观测性守卫: 还留着另一套注入实现": {
+      "tests": [
+        "tests/agents/test_hitl_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_hitl_observability_guard.py::TestEvidenceInjection::test_injection_module_is_the_only_implementation"
+      ]
+    },
+    "[OB-11] 可观测性守卫: 非法环境变量取值不再被识别为非法（静默忽略）": {
+      "tests": [
+        "tests/agents/test_hitl_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_hitl_observability_guard.py::TestEvidenceInjection::test_invalid_env_value_turns_injection_off"
+      ]
+    }
+  }
+}
