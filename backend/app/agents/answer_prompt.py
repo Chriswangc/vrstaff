@@ -197,6 +197,13 @@ def no_result_text(intent_id: str) -> str:
 #   ⭐ 而信号**早就有了**: `hybrid_retrieve` 返回 `failed_paths`
 #     (graph_rag.py 里甚至写着"降级必须可观测, 否则用户拿到降级答案却
 #     以为那是正常答案") —— 只是**对话层没人消费**它。
+#
+# ⭐⭐ 2026-11-23 补: 本函数讲的是「**没找到**」（检索全灭 ⇒ 0 命中）。
+#   兄弟情形「**找到的是弱证据**」（检索半残：语义路故障，只剩 BM25 词面命中）
+#   的判据与文案在 **app/agents/retrieval_truth.py**
+#   （`classify_retrieval_evidence` / `retrieval_unreliable_notice`）。
+#   ⚠️ 两份文案必须**分清**：一份说"查不到"，一份说"查到的不可全信" ——
+#     混成一份就是把两件事说成一件事。
 
 def retrieval_degraded_notice(failed_paths: list[str] | None) -> str:
     """检索**降级**时给用户的说明 (没有降级 ⇒ 空串)。

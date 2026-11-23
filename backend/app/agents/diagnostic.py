@@ -140,7 +140,13 @@ class DiagnosticAgent:
 
         # KB 快速通道
         kb_result = self._search_kb_first(user_message)
-        if kb_result and "[KB_EMPTY]" not in kb_result:
+        # ⭐⭐ "[KB_UNRELIABLE]" 也要**跳过**快通道（2026-11-23 · 「180 秒无追问」根因修复）：
+        #   检索"有命中"不等于"找到了答案" —— 语义路故障时剩下的只是 BM25 词面命中，
+        #   它不判断相关性（见 app/agents/retrieval_truth.py）。
+        #   ⚠️ 以前这里只认 "[KB_EMPTY]"，于是"弱证据命中"被当成历史方案直接返回
+        #     ⇒ waiting_for_user 恒 False ⇒ 图永远挂不起 ⇒ 前端只能空等。
+        #   ⇒ 弱证据命中必须**继续走取证循环**，去问用户要现场信息。
+        if kb_result and "[KB_EMPTY]" not in kb_result and "[KB_UNRELIABLE]" not in kb_result:
             # KB 命中 → 返回历史方案（不算诊断轮数）
             self.last_assistant_message = f"## 知识库匹配\n\n{kb_result}"
             return self.last_assistant_message
