@@ -12429,6 +12429,761 @@ def _local_classify(retrieval):  # 变异: 判据被抄了第二份(第二份真
 \1    failed_paths = ["vector"]""",
             ["tests/agents/test_retrieval_truth_guard.py"],
         ),
+        # ============================================================
+        # 批次 B3（2026-11-24 · AI 应用工程师）: 诊断预算守卫 + HITL 可观测性守卫
+        #   —— 54 条待补测用例（各 27 条）逐条配上「冲着它去」的专属变异。
+        # ============================================================
+        # ⭐ 三条纪律:
+        #   ① 锚点全部落在**产品代码**上（守卫是检测器, 变异必须动被检测的东西）;
+        #   ② 一个退化 ⇒ 一组断言 ⇒ **一条**变异（文案/判据只有一份, 改它必然连带）;
+        #      只有当一个测试里有**两条独立断言**时, 才拆成两条变异（各打各的断言）;
+        #   ③ 同族已有条目**不重复登记**: [HITL] 诊断预算守卫(图里跑的不是带闸的工具)
+        #      与 [HITL] 可观测性守卫(证据不可信时不再打那行 warning) 已经分别钉住了
+        #      test_graph_runs_the_budgeted_tools 与
+        #      test_unreliable_evidence_logs_one_warning_with_key_fields ⇒ 本批不再写。
+        (
+            "[DB-01] 诊断预算守卫: 前端等待窗口从 180s 被改成 120s",
+            # 退化: 前端 e2e 规格里的等待窗口常量被调小 ⇒ 后端预算(总预算 75s)仍按
+            #   「前端等 180 秒」的口径估算 ⇒ 跨仓口径漂了, 而这条守卫盯的就是它。
+            # 为什么守卫会红: test_frontend_wait_window_is_still_180s 读
+            #   frontend/e2e/chat.spec.ts 的 timeoutMs 常量并断言它等于 180
+            #   ⇒ 变异后是 120 ⇒ 红。
+            # ⚠️ 本条锚点在**前端 e2e 规格**里（该常量只存在于那一处）⇒ 变异是
+            #   「临时改、跑完即还原」, 跑批后 git status 必须为空（零残留）。
+            BACKEND_ROOT.parent / "frontend" / "e2e" / "chat.spec.ts",
+            r"^(async function askAndWaitForAnswer\(page: Page, question: string, )timeoutMs = 180_000(\): Promise<void> \{)$",
+            r"\1timeoutMs = 120_000): Promise<void> {  # 变异: 前端等待窗口从 180s 改成 120s",
+            ["tests/agents/test_diagnostic_budget_guard.py"],
+        ),
+        (
+            "[DB-02] 诊断预算守卫: 总预算被顶到 120s（贴着前端窗口）",
+            # 退化: 整场诊断的墙钟上限从 75s 抬到 120s ⇒ 兜底比前端等待窗口只差
+            #   60s（实测最坏一轮 LLM 61.5s）⇒ 前端又会空等到超时。
+            # 为什么守卫会红: test_total_budget_is_clearly_below_the_frontend_window
+            #   断言总预算 <= 90 ⇒ 变异后 120 ⇒ 红。
+            BACKEND_ROOT / "app" / "config.py",
+            r"^(\s+)DIAGNOSTIC_TOTAL_TIMEOUT: float = 75\.0$",
+            r"\1DIAGNOSTIC_TOTAL_TIMEOUT: float = 120.0  # 变异: 总预算顶到前端等待窗口",
+            ["tests/agents/test_diagnostic_budget_guard.py"],
+        ),
+        (
+            "[DB-03] 诊断预算守卫: 单轮上限反超总预算（总预算永远轮不到）",
+            # 退化: 单轮上限从 30s 抬到 90s, 而总预算只有 75s ⇒ 总预算那一道闸
+            #   在单轮闸之后永远轮不到生效 ⇒ 「整场兜底」形同虚设。
+            # 为什么守卫会红: test_round_budget_is_below_total_budget 断言
+            #   ROUND < TOTAL ⇒ 变异后 90 > 75 ⇒ 红。
+            BACKEND_ROOT / "app" / "config.py",
+            r"^(\s+)DIAGNOSTIC_ROUND_TIMEOUT: float = 30\.0$",
+            r"\1DIAGNOSTIC_ROUND_TIMEOUT: float = 90.0  # 变异: 单轮上限反超总预算",
+            ["tests/agents/test_diagnostic_budget_guard.py"],
+        ),
+        (
+            "[DB-04] 诊断预算守卫: 轮数上限被调到 2（N×T 塌到总预算之下）",
+            # 退化: 取证轮数上限从 8 调到 2 ⇒ N×T = 2×30 = 60s < 总预算 75s
+            #   ⇒ 总预算这一道闸**永远不会响**（反例正是守卫文档里写的那条）。
+            # 为什么守卫会红: test_total_budget_is_load_bearing 断言 N×T > 总预算
+            #   ⇒ 变异后 60 < 75 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "diagnostic.py",
+            r"^(\s+)MAX_ROUNDS_DEFAULT = 8$",
+            r"\1MAX_ROUNDS_DEFAULT = 2  # 变异: 轮数上限被调小(总预算这一道闸形同虚设)",
+            ["tests/agents/test_diagnostic_budget_guard.py"],
+        ),
+        (
+            "[DB-05] 诊断预算守卫: 单轮上限砍到 10s（砍掉合法的慢轮）",
+            # 退化: 单轮上限从 30s 砍到 10s ⇒ 合法最坏的一轮（冷启检索 15.16s
+            #   + 一次真实 LLM 往返 p99 13.5s）被腰斩 ⇒ 正常故障被误判成超预算。
+            # 为什么守卫会红: test_round_budget_covers_the_legitimate_slow_round
+            #   断言单轮上限 >= 20s ⇒ 变异后 10 ⇒ 红。
+            BACKEND_ROOT / "app" / "config.py",
+            r"^(\s+)DIAGNOSTIC_ROUND_TIMEOUT: float = 30\.0$",
+            r"\1DIAGNOSTIC_ROUND_TIMEOUT: float = 10.0  # 变异: 单轮上限砍到合法慢轮以下",
+            ["tests/agents/test_diagnostic_budget_guard.py"],
+        ),
+        (
+            "[DB-06] 诊断预算守卫: 终态标题不再说「本轮没有定位到根因」",
+            # 退化: 终态标题从「诊断未完成（本轮没有定位到根因）」改成「诊断结束」
+            #   ⇒ 用户先看到的是标题 ⇒ 标题不再说没定位到 ⇒ 撒谎。
+            # 为什么守卫会红: test_says_the_root_cause_was_not_located 的**标题**断言
+            #   "## 诊断未完成（本轮没有定位到根因）" ⇒ 变异后没有 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
+            r'^(\s+)"## 诊断未完成（本轮没有定位到根因）\\n\\n"$',
+            r'\1"## 诊断结束（本轮没有定位到根因）\n\n"  # 变异: 终态标题不再说没定位到根因',
+            ["tests/agents/test_diagnostic_budget_guard.py"],
+        ),
+        (
+            "[DB-07] 诊断预算守卫: 终态正文不再说「本轮没有定位到根因」",
+            # 退化: 终态**正文**里的加粗结论被改写 ⇒ 标题还说着、正文却不说
+            #   ⇒ 两处口径不一致（守卫刻意把标题与正文**分别**断言）。
+            # 为什么守卫会红: test_says_the_root_cause_was_not_located 的**正文**断言
+            #   "**本轮没有定位到根因**" ⇒ 变异后没有 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
+            r'^(\s+)"\*\*本轮没有定位到根因\*\*，因此不给出定位结论。\\n\\n"$',
+            r'\1"**本轮没有查出根因**，因此不给出定位结论。\n\n"  # 变异: 终态正文不再说没定位到根因',
+            ["tests/agents/test_diagnostic_budget_guard.py"],
+        ),
+        (
+            "[DB-08] 诊断预算守卫: 终态文案谎称「诊断完成」",
+            # 退化: 终态标题被改成「诊断完成」⇒ 把「没定位到」说成「已完成」是撒谎
+            #   （用户会以为结论已经有了，直接按不存在的结论去操作）。
+            # 为什么守卫会红: test_does_not_claim_success 断言终态里不许出现
+            #   「诊断完成/定位成功/已解决…」等误导措辞 ⇒ 变异后命中 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
+            r'^(\s+)"## 诊断未完成（本轮没有定位到根因）\\n\\n"$',
+            r'\1"## 诊断完成（本轮没有定位到根因）\n\n"  # 变异: 终态文案谎称诊断完成',
+            ["tests/agents/test_diagnostic_budget_guard.py"],
+        ),
+        (
+            "[DB-09] 诊断预算守卫: 终态文案混进转人工关键词「未找到」",
+            # 退化: 终态里出现 safety 的转人工关键词「未找到」⇒ 这条「如实告知取证
+            #   进度」的终态会把对话悄悄推向转人工（用户刚补完信息又被踢走）。
+            # 为什么守卫会红: test_does_not_trigger_safety_transfer_keywords 断言
+            #   终态里不许含 TRANSFER_KEYWORDS ⇒ 变异后命中 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
+            r'^(\s+)"补充后我会重新进入取证循环。"$',
+            r'\1"补充后仍未找到相关证据，我再继续定位。"  # 变异: 终态文案混进转人工关键词',
+            ["tests/agents/test_diagnostic_budget_guard.py"],
+        ),
+        (
+            "[DB-10] 诊断预算守卫: 终态不再告诉用户「请补充」",
+            # 退化: 终态把「请补充下面的现场信息」改成「请提供」⇒ 用户拿到的是一句
+            #   客气话，却不知道该补什么 ⇒ 只能干瞪眼。
+            # 为什么守卫会红: test_gives_the_next_step 的第一句断言 "请补充" in text
+            #   ⇒ 变异后没有 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
+            r'^(\s+)"请补充下面的现场信息，我再继续定位:\\n"$',
+            r'\1"请提供下面的现场信息，我再继续定位:\n"  # 变异: 终态不再说「请补充」',
+            ["tests/agents/test_diagnostic_budget_guard.py"],
+        ),
+        (
+            "[DB-11] 诊断预算守卫: 现场信息清单里不再点名要「日志」",
+            # 退化: 清单第 3 条从「相关日志片段」改成「相关事件片段」⇒ 用户不知道该
+            #   贴什么 ⇒ 下一轮还是补不齐 ⇒ 取证循环白跑。
+            # 为什么守卫会红: test_gives_the_next_step 的第二句断言 "日志" in text
+            #   ⇒ 变异后没有 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
+            r'^(\s+)"3\. 相关日志片段（含时间、级别、trace id）\\n"$',
+            r'\1"3. 相关事件片段（含时间、级别、trace id）\n"  # 变异: 清单里不再点名要日志',
+            ["tests/agents/test_diagnostic_budget_guard.py"],
+        ),
+        (
+            "[DB-12] 诊断预算守卫: 轮数用满的终态理由被改写",
+            # 退化: KIND_ROUNDS 的终态理由从「取证轮数用满」改成「取证轮数到顶」
+            #   ⇒ 用户/运维看不到「到底是因为轮数用满才停的」⇒ 自证不了为什么停。
+            # 为什么守卫会红: test_states_the_budget_that_was_hit 断言轮数用满时
+            #   终态里必须有「取证轮数用满」⇒ 变异后没有 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
+            r'f"取证轮数用满（上限 \{max_rounds\} 轮）",',
+            r'f"取证轮数到顶（上限 {max_rounds} 轮）",  # 变异: 轮数用满的终态理由被改写',
+            ["tests/agents/test_diagnostic_budget_guard.py"],
+        ),
+        (
+            "[DB-13] 诊断预算守卫: 单轮超时的终态理由被改写",
+            # 退化: KIND_ROUND 的终态理由从「单轮取证耗时超过」改成「单轮取证超出」
+            #   ⇒ 终态不再自证「是单轮超时才停的」⇒ 运维分不清慢与挂死。
+            # 为什么守卫会红: test_states_the_budget_that_was_hit 断言单轮超时时
+            #   终态里必须有「单轮取证耗时超过」⇒ 变异后没有 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
+            r'f"单轮取证耗时超过 \{_fmt_seconds\(round_limit\)\} 秒",',
+            r'f"单轮取证超出 {_fmt_seconds(round_limit)} 秒",  # 变异: 单轮超时的终态理由被改写',
+            ["tests/agents/test_diagnostic_budget_guard.py"],
+        ),
+        (
+            "[DB-14] 诊断预算守卫: 整场超时的终态理由被改写",
+            # 退化: KIND_TOTAL 的终态理由从「整场取证耗时超过」改成「整场取证超出」
+            #   ⇒ 终态不再自证「是整场预算用尽」⇒ 该拆任务的场景看不出来。
+            # 为什么守卫会红: test_states_the_budget_that_was_hit 断言整场超时时
+            #   终态里必须有「整场取证耗时超过」⇒ 变异后没有 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
+            r'f"整场取证耗时超过 \{_fmt_seconds\(total_limit\)\} 秒",',
+            r'f"整场取证超出 {_fmt_seconds(total_limit)} 秒",  # 变异: 整场超时的终态理由被改写',
+            ["tests/agents/test_diagnostic_budget_guard.py"],
+        ),
+        (
+            "[DB-15] 诊断预算守卫: 轮数记账从模型 Runnable 上被摘掉",
+            # 退化: BudgetedRunnable 不再登记取证轮数 ⇒ 账本恒为 0 ⇒ 轮数上限靠
+            #   recursion_limit 撞出来（撞出来的终态在账本上是 0 轮）⇒ 生产里
+            #   轮数上限形同虚设, 而守卫却照样绿。
+            # 为什么守卫会红: test_round_cap_returns_the_terminal_state 的**第三条**
+            #   断言 agent._budget.rounds_started == 2 ⇒ 变异后是 0 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
+            r'^(\s+)if getattr\(response, "tool_calls", None\):\n\s+self\.budget\.note_tool_round\(\)$',
+            r'\1pass  # 变异: 轮数记账被摘掉(账本停在 0 ⇒ 轮数上限形同虚设)',
+            ["tests/agents/test_diagnostic_budget_guard.py"],
+        ),
+        (
+            "[DB-16] 诊断预算守卫: 超时后不再提前放弃（等被测调用跑完才报错）",
+            # 退化: 墙钟闸到点后不放弃被放弃的线程, 而是**等它跑完**再报错 ⇒
+            #   单次 LLM 调用最坏 60s×3 = 180s 会被完整等完 ⇒ 前端 180 秒空等
+            #   （正是这条守卫要防的原始故障）。
+            # 为什么守卫会红: test_single_round_timeout_does_not_hang 的**第三条**
+            #   断言 elapsed < 5.0 ⇒ 变异后等了 5s+ ⇒ 红；
+            #   同一条退化也让 test_tool_timeout_does_not_hang 的时限断言变红。
+            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
+            r"^(\s+)worker\.join\(timeout\)\n\s+if worker\.is_alive\(\):$",
+            r"""\1worker.join(timeout)  # 变异: 超时后不再提前放弃(等被测调用跑完才报错)
+\1if worker.is_alive():
+\1    worker.join()""",
+            ["tests/agents/test_diagnostic_budget_guard.py"],
+        ),
+        (
+            "[DB-17] 诊断预算守卫: 工具超限被登记成「整场预算用尽」",
+            # 退化: 工具侧登记的违约被换成了 KIND_TOTAL ⇒ 终态与日志都说「整场超时」
+            #   ⇒ 运维的处置动作错（该拆任务 vs 该看上游慢），而用户看到的也是错的。
+            # 为什么守卫会红: test_tool_timeout_does_not_hang 断言工具超时时终态里
+            #   必须是「单轮取证耗时超过」⇒ 变异后是「整场取证耗时超过」⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
+            r"^(\s+)budget\.record_breach\(exc\)$",
+            r'\1budget.record_breach(DiagnosticBudgetExceeded(KIND_TOTAL, limit=budget.total_limit, detail=exc.detail))  # 变异: 工具超限被登记成整场超限',
+            ["tests/agents/test_diagnostic_budget_guard.py"],
+        ),
+        (
+            "[DB-18] 诊断预算守卫: 总预算到点时 kind 被写成「轮数用满」",
+            # 退化: _remaining() 在总预算到点时返回的 kind 是 KIND_ROUNDS ⇒ 终态与
+            #   日志都说「轮数用满」⇒ 运维会以为该让用户补信息，而不是该拆任务。
+            # 为什么守卫会红: test_total_budget_returns_the_terminal_state 断言
+            #   终态里必须有「整场取证耗时超过」⇒ 变异后是「取证轮数用满」⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
+            r"^(        )return \(total_left, KIND_TOTAL\)$",
+            r"\1return (total_left, KIND_ROUNDS)  # 变异: 总预算到点的 kind 被写成轮数用满",
+            ["tests/agents/test_diagnostic_budget_guard.py"],
+        ),
+        (
+            "[DB-19] 诊断预算守卫: 没有超限也返回兜底终态（把成功改写成未完成）",
+            # 退化: _diagnose_loop 的安全网从「只在真超限时兜底」变成「一律兜底」
+            #   ⇒ 取证成功的场景也被改写成「本轮没有定位到根因」⇒ 产品变成一个
+            #   永远说没定位到的机器人（守卫文档里点名要防的那种退化）。
+            # 为什么守卫会红: test_normal_path_is_untouched（**反向断言**）断言正常
+            #   路径必须出现「故障定位报告」且不许出现「没有定位到根因」⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "diagnostic.py",
+            r"^(\s+)if self\._budget\.breach is not None:\n\s+return self\._handle_budget_exceeded\(self\._budget\.breach\)$",
+            r"""\1if True:  # 变异: 没有超限也返回兜底终态(取证成功被改写成"未完成")
+\1    return self._handle_budget_exceeded(
+\1        self._budget.breach
+\1        or DiagnosticBudgetExceeded(
+\1            KIND_ROUNDS, limit=float(self.max_rounds), detail="无条件兜底"
+\1        )
+\1    )""",
+            ["tests/agents/test_diagnostic_budget_guard.py"],
+        ),
+        (
+            "[DB-20] 诊断预算守卫: 单轮超限的 kind 被写死成「整场」",
+            # 退化: budget.call 把超限种类一律写成 KIND_TOTAL ⇒ 单轮超时被报成整场
+            #   超时 ⇒ 终态与日志都指向错误的处置动作。
+            # 为什么守卫会红: test_call_raises_when_the_round_budget_is_exhausted
+            #   断言 exc.value.kind == KIND_ROUND ⇒ 变异后是 KIND_TOTAL ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
+            r"^(\s+)timeout, kind = self\._remaining\(\)$",
+            r"""\1timeout, kind = self._remaining()  # 变异: 超限种类被写死成整场超时
+\1kind = KIND_TOTAL""",
+            ["tests/agents/test_diagnostic_budget_guard.py"],
+        ),
+        (
+            "[DB-21] 诊断预算守卫: 总预算已耗尽也放行一点点时间",
+            # 退化: 总预算耗尽时不再立刻抛超限, 而是按「至少再等 1 秒」处理 ⇒
+            #   整场预算这一道闸不再报错 ⇒ 超时在账上消失。
+            # 为什么守卫会红: test_call_raises_when_the_total_budget_is_exhausted
+            #   断言总预算耗尽时必须抛 DiagnosticBudgetExceeded ⇒ 变异后不抛 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
+            r"^(\s+)if self\._round_deadline is None:\n\s+return \(total_left, KIND_TOTAL\)$",
+            r"""\1if self._round_deadline is None:  # 变异: 总预算已耗尽也放行一点点时间
+\1    return (max(total_left, 1.0), KIND_TOTAL)""",
+            ["tests/agents/test_diagnostic_budget_guard.py"],
+        ),
+        (
+            "[DB-22] 诊断预算守卫: 轮数改成按工具调用数记（一轮查三个文件算三轮）",
+            # 退化: note_tool_round 不再按「轮」去重 ⇒ 模型一轮里并行发三个工具就被
+            #   算成三轮 ⇒ 轮数上限被虚耗 ⇒ 取证被提前掐死。
+            # 为什么守卫会红: test_round_cap_counts_rounds_not_tool_calls 断言同一轮
+            #   里第二个工具**不**加轮数 ⇒ 变异后 rounds_started == 2 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
+            r"^(\s+)if self\._round_counted:\n\s+return$",
+            r"\1pass  # 变异: 轮数改成按工具调用数记(同一轮查三个文件算三轮)",
+            ["tests/agents/test_diagnostic_budget_guard.py"],
+        ),
+        (
+            "[DB-23] 诊断预算守卫: 工具侧登记的违约被吞掉（下一轮不抛）",
+            # 退化: record_breach 不再登记 ⇒ 工具超限后 ToolNode 照常吞异常、模型
+            #   接着调下一个工具 ⇒ 循环跑到轮数上限才停 ⇒ 用户等的是「N 轮」而不是
+            #   「一轮超时」，报出来的原因也是错的。
+            # 为什么守卫会红: test_breach_is_raised_by_the_next_round 断言登记过的
+            #   违约必须由下一次 begin_round 抛出 ⇒ 变异后不抛 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
+            r"^(\s+)if self\._breach is None:\n\s+self\._breach = exc$",
+            r"""\1if False:  # 变异: 工具侧登记的违约被吞掉(下一轮不会抛)
+\1    self._breach = exc""",
+            ["tests/agents/test_diagnostic_budget_guard.py"],
+        ),
+        (
+            "[DB-24] 诊断预算守卫: 预算壳不再继承计量壳（平行再写一份）",
+            # 退化: BudgetedRunnable 不再继承 MeteredRunnable, 而是平行实现一份 ⇒
+            #   两份计量逻辑（chat_invoke 出口 / llm span / 熔断 / 限流）⇒ 迟早漂,
+            #   且极易出现「同一行 span 写两次」⇒ 大盘调用次数与耗时翻倍。
+            # 为什么守卫会红: test_budget_shell_inherits_the_metered_shell 断言
+            #   issubclass(BudgetedRunnable, MeteredRunnable) ⇒ 变异后为 False ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
+            r"^class BudgetedRunnable\(MeteredRunnable\):$",
+            'class _ParallelMeteredRunnable:  # 变异: 平行再写一份计量壳(不再继承计量壳)\n'
+            "    def __init__(self, inner: Any, node: str = \"\"):\n"
+            "        self.inner = inner\n"
+            "        self.node = node\n"
+            "\n"
+            "    def invoke(self, input: Any, config: Any = None, **kwargs: Any) -> Any:\n"
+            "        return self.inner.invoke(input, config, **kwargs)\n"
+            "\n"
+            "\n"
+            "class BudgetedRunnable(_ParallelMeteredRunnable):",
+            ["tests/agents/test_diagnostic_budget_guard.py"],
+        ),
+        (
+            "[DB-25] 诊断预算守卫: 计量壳里多发一次 chat_invoke（span 双计）",
+            # 退化: 计量壳在一次模型调用里调了**两次** chat_invoke ⇒ 同一次逻辑调用
+            #   落两条 llm span ⇒ 大盘上的调用次数与耗时翻倍（数字看着正常，含义全错）。
+            # 为什么守卫会红: test_budget_shell_calls_chat_invoke_exactly_once_per_model_call
+            #   断言一次模型调用只调一次 chat_invoke ⇒ 变异后是 2 ⇒ 红。
+            BACKEND_ROOT / "app" / "utils" / "llm.py",
+            r"^(\s+)response = chat_invoke\(\n\s+self\.inner, messages, node=self\.node, stop=stop, \*\*kwargs\n\s+\)$",
+            r"""\1response = chat_invoke(  # 变异: 计量壳里多发一次 chat_invoke(span 双计)
+\1    self.inner, messages, node=self.node, stop=stop, **kwargs
+\1)
+\1response = chat_invoke(
+\1    self.inner, messages, node=self.node, stop=stop, **kwargs
+\1)""",
+            ["tests/agents/test_diagnostic_budget_guard.py"],
+        ),
+        (
+            "[DB-26] 诊断预算守卫: 图里跑的不是带闸的模型",
+            # 退化: create_react_agent 拿回**原始**模型, 不再经过 build_budgeted_model
+            #   ⇒ 只给工具加闸不够 —— 单次 LLM 挂死时（60s×3=180s）整场诊断照样
+            #   吊住, 前端 180 秒等待窗口被吃光。
+            # 为什么守卫会红: test_graph_runs_the_budgeted_model 断言图里必须出现
+            #   model=<带闸模型> 与 build_budgeted_model ⇒ 变异后 model=llm ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "diagnostic.py",
+            r"^(\s+)model=budgeted,$",
+            r"\1model=llm,  # 变异: 图里跑的不是带闸的模型",
+            ["tests/agents/test_diagnostic_budget_guard.py"],
+        ),
+        (
+            "[DB-27] 诊断预算守卫: 诊断终态正文被吞掉（用户看不到终态）",
+            # 退化: 排障路径把诊断结论（终态正文）丢成空串 ⇒ 前端零改动的 answer
+            #   通道收到一条空回复 ⇒ 用户既看不到「没定位到根因」，也看不到下一步。
+            # 为什么守卫会红: test_budget_is_reported_to_the_user_not_swallowed 断言
+            #   agent_outputs["troubleshoot"] 逐字等于终态正文 ⇒ 变异后是空串 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "troubleshoot.py",
+            r'^(\s+)"agent_outputs": \{self\.output_key: diagnosis_report\},$',
+            r'\1"agent_outputs": {self.output_key: ""},  # 变异: 诊断终态正文被吞掉',
+            ["tests/agents/test_diagnostic_budget_guard.py"],
+        ),
+        (
+            "[DB-28] 诊断预算守卫: 员工路径把故障路径清空了才交给共享出口",
+            # 退化: 员工（产品门面）路径交给 append_unreliable_notice 之前先把
+            #   failed_paths 清空 ⇒ 弱证据说明永远不触发 ⇒ 员工路径拿词面命中冒充
+            #   语义检索的结论（知识/业务/工单三个 agent 都接了，唯独它没接）。
+            # 为什么守卫会红: test_unreliable_evidence_carries_the_notice 断言降级档
+            #   必须带「语义检索不可用」说明 ⇒ 变异后没有 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "employees.py",
+            r"^(\s+)answer = append_unreliable_notice\(answer, retrieval\)$",
+            r'\1answer = append_unreliable_notice(answer, {**(retrieval or {}), "failed_paths": []})  # 变异: 员工路径把故障路径清空了(弱证据标注永远不触发)',
+            ["tests/agents/test_diagnostic_budget_guard.py"],
+        ),
+        (
+            "[DB-29] 诊断预算守卫: 员工路径把健康检索当成弱证据（在所有答案上撒怀疑）",
+            # 退化: 员工路径无条件把检索说成「只有关键词命中」⇒ 健康检索的答案后面
+            #   也被挂上降级说明 ⇒ 真降级被淹没（同族纪律）。
+            # 为什么守卫会红: test_healthy_evidence_has_no_notice（**反向断言**）断言
+            #   健康证据时答案必须逐字等于答复正文 ⇒ 变异后多了一段说明 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "employees.py",
+            r"^(\s+)answer = append_unreliable_notice\(answer, retrieval\)$",
+            r'\1answer = append_unreliable_notice(answer, {**(retrieval or {}), "failed_paths": ["vector"], "merged": [{"source": "bm25"}]})  # 变异: 健康检索也被标成弱证据',
+            ["tests/agents/test_diagnostic_budget_guard.py"],
+        ),
+        (
+            "[DB-30] 诊断预算守卫: 员工路径自己抄了一份弱证据标注",
+            # 退化: employees.py 不再走共享出口 append_unreliable_notice, 自己抄了
+            #   一份判据 ⇒ 判据有两份, 漂了没有任何报错。
+            # 为什么守卫会红: test_employee_path_uses_the_shared_retrieval_helper 断言
+            #   employees.py 里必须有那个共享出口的名字 ⇒ 变异后没有 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "employees.py",
+            r"(?s)^from app\.agents\.retrieval_truth import append_unreliable_notice\n(.*?)^        answer = append_unreliable_notice\(answer, retrieval\)$",
+            'from app.agents.retrieval_truth import (  # 变异: 员工路径自己抄了一份弱证据标注(第二份真相源)\n'
+            "    EVIDENCE_UNRELIABLE,\n"
+            "    classify_retrieval_evidence,\n"
+            "    retrieval_unreliable_notice,\n"
+            ")\n"
+            "\n"
+            "\n"
+            "def _local_append_notice(text, retrieval):\n"
+            "    if classify_retrieval_evidence(retrieval) != EVIDENCE_UNRELIABLE:\n"
+            "        return text\n"
+            "    notice = retrieval_unreliable_notice((retrieval or {}).get(\"failed_paths\"))\n"
+            "    return f\"{text}\\n\\n{notice}\" if notice else text\n"
+            "\n"
+            "\n"
+            r"\1        answer = _local_append_notice(answer, retrieval)",
+            ["tests/agents/test_diagnostic_budget_guard.py"],
+        ),
+        (
+            "[DB-31] 诊断预算守卫: 终态文案在排障模块里被抄了第二份",
+            # 退化: troubleshoot.py 里另存了一份终态标题字面量 ⇒ 文案有两份 ⇒ 改一处
+            #   不改另一处, 漂了没有任何报错。
+            # 为什么守卫会红: test_terminal_notice_lives_only_in_the_budget_module 断言
+            #   终态标题只许住在 diagnostic_budget.py ⇒ 变异后 troubleshoot.py 命中 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "troubleshoot.py",
+            r"^(\s*)logger = logging\.getLogger\(__name__\)$",
+            r"""\1logger = logging.getLogger(__name__)
+
+# 变异: 排障模块里抄了第二份终态文案(两份真相源 ⇒ 迟早漂)
+_FALLBACK_TERMINAL_NOTICE = "## 诊断未完成（本轮没有定位到根因）"
+""",
+            ["tests/agents/test_diagnostic_budget_guard.py"],
+        ),
+        (
+            "[DB-32] 诊断预算守卫: 单轮上限在诊断模块里被抄了第二份",
+            # 退化: diagnostic.py 里另写了一份 DIAGNOSTIC_ROUND_TIMEOUT ⇒ 预算口径
+            #   有两份 ⇒ 改一处不改另一处, 漂了没有任何报错。
+            # 为什么守卫会红: test_budget_limits_are_configured_in_one_place 断言 T 与
+            #   总预算只在 app/config.py 里定义 ⇒ 变异后 diagnostic.py 命中 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "diagnostic.py",
+            r"^(\s*)logger = logging\.getLogger\(__name__\)$",
+            r"""\1logger = logging.getLogger(__name__)
+
+# 变异: 诊断模块里抄了第二份单轮上限(两份真相源)
+DIAGNOSTIC_ROUND_TIMEOUT = 30.0
+""",
+            ["tests/agents/test_diagnostic_budget_guard.py"],
+        ),
+        # ------------------------------------------------------------
+        # 批次 B3 · 第二半: HITL 可观测性守卫
+        #   （tests/agents/test_hitl_observability_guard.py 的 27 条待补测用例）
+        # ------------------------------------------------------------
+        (
+            "[OB-01] 可观测性守卫: 证据日志行带上了检索上下文（第二个用户数据出口）",
+            # 退化: 「证据不可信而改走取证」那行 warning 把检索上下文也写进去 ⇒
+            #   日志会被采集进监控系统并长期留存 ⇒ 带文档内容的日志等于开了第二个
+            #   用户数据出口（PII 一旦进日志就很难真清干净）。
+            # 为什么守卫会红: test_log_line_contains_no_user_content 断言日志里不许
+            #   出现用户输入/文档内容哨兵 ⇒ 变异后命中 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "retrieval_truth.py",
+            r'^(\s+)failed = ","\.join\(sorted\(_failed_paths\(retrieval\)\)\) or "none"$',
+            r'\1failed = (retrieval or {}).get("context_text") or ",".join(sorted(_failed_paths(retrieval))) or "none"  # 变异: 日志行带上了检索上下文',
+            ["tests/agents/test_hitl_observability_guard.py"],
+        ),
+        (
+            "[OB-02] 可观测性守卫: 证据日志行混进转人工关键词「未找到」",
+            # 退化: 那行 warning 里出现 safety 的转人工关键词「未找到」⇒ 运维在日志里
+            #   搜「未找到」会看到一堆假转人工信号 ⇒ 真信号被淹。
+            # 为什么守卫会红: test_log_line_has_no_safety_transfer_keywords 断言日志里
+            #   不许含 TRANSFER_KEYWORDS ⇒ 变异后命中 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "retrieval_truth.py",
+            r'^(\s+)"\[retrieval-evidence\] evidence=%s failed_paths=%s 改走取证",$',
+            r'\1"[retrieval-evidence] evidence=%s failed_paths=%s 未找到相关证据，改走取证",  # 变异: 证据日志里混进转人工关键词',
+            ["tests/agents/test_hitl_observability_guard.py"],
+        ),
+        (
+            "[OB-03] 可观测性守卫: 检索健康时也打那行降级 warning",
+            # 退化: 直答（健康）分支也打「证据不可信」的 warning ⇒ 往所有正常请求上
+            #   撒怀疑 ⇒ 真降级被淹没（同族纪律）。
+            # 为什么守卫会红: test_healthy_evidence_does_not_log_the_warning（**反向
+            #   断言**）断言健康证据时日志里不许出现 evidence=unreliable ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "troubleshoot.py",
+            r'^(\s+)return self\.with_producer\(state, \{\n\s+"agent_outputs": \{self\.output_key: response\.content\},\n\s+"retrieval_results": retrieval,\n\s+\}\)$',
+            r"""\1log_evidence_unreliable(logger, retrieval)  # 变异: 健康态也打降级 warning
+\1return self.with_producer(state, {
+\1    "agent_outputs": {self.output_key: response.content},
+\1    "retrieval_results": retrieval,
+\1})""",
+            ["tests/agents/test_hitl_observability_guard.py"],
+        ),
+        (
+            "[OB-04] 可观测性守卫: 证据日志文案在诊断模块里被抄了第二份",
+            # 退化: diagnostic.py 里另存了一份「evidence=unreliable」日志文案 ⇒ 文案
+            #   有两份 ⇒ 改一处不改另一处, 漂了没有任何报错。
+            # 为什么守卫会红: test_log_text_lives_only_in_the_truth_module 断言那行
+            #   文案只许住在 retrieval_truth.py ⇒ 变异后 diagnostic.py 命中 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "diagnostic.py",
+            r"^(\s*)logger = logging\.getLogger\(__name__\)$",
+            r"""\1logger = logging.getLogger(__name__)
+
+# 变异: 诊断模块里抄了第二份证据日志文案(两份真相源)
+_EVIDENCE_LOG_TEXT = "[retrieval-evidence] evidence=unreliable failed_paths=%s 改走取证"
+""",
+            ["tests/agents/test_hitl_observability_guard.py"],
+        ),
+        (
+            "[OB-05] 可观测性守卫: 预算超限日志里没有限额值",
+            # 退化: 「预算超限」那行 warning 不再写限额值 ⇒ 运维只看到"超了"却不知道
+            #   超的是哪一档额度 ⇒ 分不清是慢还是挂死。
+            # 为什么守卫会红: test_budget_warning_has_kind_and_limit 断言那行里必须
+            #   有 limit=30 ⇒ 变异后是 limit=? ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
+            r"^(\s+)f\"\{exc\.limit:g\}\",$",
+            r'\1"?",  # 变异: 预算超限日志里没有限额值',
+            ["tests/agents/test_hitl_observability_guard.py"],
+        ),
+        (
+            "[OB-06] 可观测性守卫: 三种 kind 在日志里被写成同一个值",
+            # 退化: 预算超限日志里的 kind 恒为 "budget" ⇒ rounds/round/total 三种
+            #   完全不同的处置（轮数用尽 / 上游慢 / 该拆任务）在日志里长得一样。
+            # 为什么守卫会红: test_three_kinds_are_distinguishable 断言每种 kind 的
+            #   文案里都要出现 kind=<该 kind> ⇒ 变异后没有 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
+            r'^(\s+)log\.warning\(\n\s+"\[diagnostic-budget\] 预算超限 kind=%s limit=%s",\n\s+exc\.kind,\n\s+f"\{exc\.limit:g\}",\n\s+\)$',
+            r"""log.warning(  # 变异: 三种 kind 在日志里被写成同一个值
+    "[diagnostic-budget] 预算超限 kind=budget limit=%s",
+    f"{exc.limit:g}",
+)""",
+            ["tests/agents/test_hitl_observability_guard.py"],
+        ),
+        (
+            "[OB-07] 可观测性守卫: 预算超限日志里写进了工具标签（可能带用户内容）",
+            # 退化: 「预算超限」那行 warning 把 exc.detail（工具标签/内部标签）也写
+            #   进去 ⇒ 标签里若带用户输入或文件名, 日志就成了第二个用户数据出口。
+            # 为什么守卫会红: test_budget_warning_contains_no_user_content 断言日志里
+            #   不许出现用户内容哨兵 ⇒ 变异后命中 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
+            r'^(\s+)log\.warning\(\n\s+"\[diagnostic-budget\] 预算超限 kind=%s limit=%s",\n\s+exc\.kind,\n\s+f"\{exc\.limit:g\}",\n\s+\)$',
+            r"""log.warning(  # 变异: 预算超限日志里写进了工具标签
+    "[diagnostic-budget] 预算超限 kind=%s limit=%s detail=%s",
+    exc.kind,
+    f"{exc.limit:g}",
+    exc.detail,
+)""",
+            ["tests/agents/test_hitl_observability_guard.py"],
+        ),
+        (
+            "[OB-08] 可观测性守卫: 预算超限日志里混进转人工关键词「未找到」",
+            # 退化: 预算超限日志里出现 safety 的转人工关键词「未找到」⇒ 运维搜
+            #   「未找到」会看到假转人工信号。
+            # 为什么守卫会红: test_budget_warning_has_no_safety_transfer_keywords 断言
+            #   日志里不许含 TRANSFER_KEYWORDS ⇒ 变异后命中 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
+            r'^(\s+)log\.warning\(\n\s+"\[diagnostic-budget\] 预算超限 kind=%s limit=%s",\n\s+exc\.kind,\n\s+f"\{exc\.limit:g\}",\n\s+\)$',
+            r"""log.warning(  # 变异: 预算超限日志里混进转人工关键词
+    "[diagnostic-budget] 预算超限 kind=%s limit=%s（未找到）",
+    exc.kind,
+    f"{exc.limit:g}",
+)""",
+            ["tests/agents/test_hitl_observability_guard.py"],
+        ),
+        (
+            "[OB-09] 可观测性守卫: 预算日志前缀在员工模块里被抄了第二份",
+            # 退化: employees.py 里另存了一份「[diagnostic-budget]」日志前缀 ⇒ 日志
+            #   文案有两份 ⇒ 改一处不改另一处, 漂了没有任何报错。
+            # 为什么守卫会红: test_budget_log_text_lives_only_in_the_budget_module 断言
+            #   那个前缀只许住在 diagnostic_budget.py ⇒ 变异后 employees.py 命中 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "employees.py",
+            r"^(\s*)logger = logging\.getLogger\(__name__\)$",
+            r"""\1logger = logging.getLogger(__name__)
+
+# 变异: 员工模块里抄了第二份预算日志文案(两份真相源)
+_BUDGET_LOG_PREFIX = "[diagnostic-budget]"
+""",
+            ["tests/agents/test_hitl_observability_guard.py"],
+        ),
+        (
+            "[OB-10] 可观测性守卫: 默认路径也拷贝了一份检索结果",
+            # 退化: 不注入时不再原样返回原对象, 而是拷贝一份 ⇒ 「默认配置与生产
+            #   profile 下逐字等价」这条契约被破坏（调用方拿到的东西与加注入点之前
+            #   不再逐字相同）。
+            # 为什么守卫会红: test_default_is_inert_and_returns_the_same_object 断言
+            #   out is payload ⇒ 变异后是两个对象 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "evidence_injection.py",
+            r"^(\s+)if override is None or override\.state not in VALID_STATES:$",
+            r"""\1if override is None or override.state not in VALID_STATES:  # 变异: 默认路径也拷贝了一份
+\1    return dict(retrieval) if isinstance(retrieval, Mapping) else retrieval""",
+            ["tests/agents/test_hitl_observability_guard.py"],
+        ),
+        (
+            "[OB-11] 可观测性守卫: 非法环境变量取值不再被识别为非法（静默忽略）",
+            # 退化: 进程级模式不再校验取值 ⇒ 旋钮写错了既不生效、**也不告警**
+            #   ⇒ 没人知道 E2E 档位为什么没起作用（守卫点名"非法取值必须留一条痕迹"）。
+            # 为什么守卫会红: test_invalid_env_value_turns_injection_off 断言非法取值
+            #   必须留下一条 WARN ⇒ 变异后没有 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "evidence_injection.py",
+            r"^(\s+)if raw in VALID_STATES or raw == MODE_REQUEST:$",
+            r"\1if raw:  # 变异: 非法取值不再被识别为非法(静默忽略, 也不告警)",
+            ["tests/agents/test_hitl_observability_guard.py"],
+        ),
+        (
+            "[OB-12] 可观测性守卫: 显式把环境变量清空被当成默认档位",
+            # 退化: 环境变量被显式设成空串时, 注入点被当成 healthy ⇒ 「没设」与
+            #   「设成空」两种语义混在一起 ⇒ E2E 现象没法解释。
+            # 为什么守卫会红: test_empty_env_value_turns_injection_off 断言空串必须
+            #   resolve 成 None ⇒ 变异后不是 None ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "evidence_injection.py",
+            r'^(\s+)if value is None:\n\s+return ""$',
+            r"""\1if value is None:  # 变异: 显式把环境变量清空被当成默认档位
+\1    return ""
+\1if value == "":
+\1    return STATE_HEALTHY""",
+            ["tests/agents/test_hitl_observability_guard.py"],
+        ),
+        (
+            "[OB-13] 可观测性守卫: none 档没有把检索标成「无命中」",
+            # 退化: none 档只清空命中, 却把 is_high_risk 写成 False ⇒ 判据看到的是
+            #   「没命中但健康」⇒ 判据结论与注入档位对不上。
+            # 为什么守卫会红: test_each_state_reaches_the_right_verdict 的 none 参数
+            #   断言判据必须得出 EVIDENCE_NONE ⇒ 变异后是 HEALTHY ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "evidence_injection.py",
+            r'^(\s+)out\["is_high_risk"\] = True$',
+            r'\1out["is_high_risk"] = False  # 变异: none 档没把检索标成无命中',
+            ["tests/agents/test_hitl_observability_guard.py"],
+        ),
+        (
+            "[OB-14] 可观测性守卫: healthy 档没摘掉语义路故障标记",
+            # 退化: healthy 档没有摘掉「语义路故障」这个标记 ⇒ 判据看到的仍是半残
+            #   ⇒ 注入点声称的档位与判据结论对不上（E2E 现象没法解释）。
+            # 为什么守卫会红: test_healthy_state_does_not_fabricate_hits 断言 healthy 档
+            #   必须摘掉 vector ⇒ 变异后还在 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "evidence_injection.py",
+            r'^(\s+)out\["failed_paths"\] = \[p for p in failed if p != SEMANTIC_PATH\]$',
+            r'\1out["failed_paths"] = failed  # 变异: healthy 档没摘掉语义路故障标记',
+            ["tests/agents/test_hitl_observability_guard.py"],
+        ),
+        (
+            "[OB-15] 可观测性守卫: unreliable 档没有弱路命中也硬造一个弱证据状态",
+            # 退化: 弱路一条命中都没有时也照样造出「弱证据」⇒ 拿假状态骗测试
+            #   （判据看到的是假的那份）⇒ 健康态反证用例变成假绿。
+            # 为什么守卫会红: test_unreliable_state_needs_a_weak_path_hit 断言此时必须
+            #   原样返回（out is healthy）⇒ 变异后改了 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "evidence_injection.py",
+            r"^(\s+)if not weak:$",
+            r"\1if False:  # 变异: 没有弱路命中也硬造一个弱证据状态",
+            ["tests/agents/test_hitl_observability_guard.py"],
+        ),
+        (
+            "[OB-16] 可观测性守卫: 注入档位没接到检索结果上",
+            # 退化: retrieve_for_answer 拿到注入档位却不落到检索结果上 ⇒ 档位永远到
+            #   不了检索口 ⇒ 判据看到的还是半残 ⇒ 注入点形同虚设。
+            # 为什么守卫会红: test_the_verdict_still_comes_from_the_classifier 断言
+            #   判据读到的输入必须是**被替换过的那一份** ⇒ 变异后没被替换 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "retrieval_args.py",
+            r'^(\s+)return apply_evidence_override\(result, override, port="grounded"\)$',
+            r'\1return result  # 变异: 注入档位没接到检索结果上',
+            ["tests/agents/test_hitl_observability_guard.py"],
+        ),
+        (
+            "[OB-17] 可观测性守卫: 请求级通道被默认打开（客户端单发一个头就能注入）",
+            # 退化: 没设环境变量时也进入请求级模式 ⇒ 任何客户端带一个头就能把
+            #   「检索半残」洗成「健康」⇒ 生产后门。
+            # 为什么守卫会红: test_header_alone_does_not_inject 断言只带请求头、
+            #   不设环境变量时必须 resolve 成 None ⇒ 变异后不是 None ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "evidence_injection.py",
+            r"^(\s+)mode = process_mode\(\)$",
+            r"\1mode = process_mode() or MODE_REQUEST  # 变异: 请求级通道被默认打开",
+            ["tests/agents/test_hitl_observability_guard.py"],
+        ),
+        (
+            "[OB-18] 可观测性守卫: 请求级模式读不到 state 里的档位",
+            # 退化: 请求级模式下读不出 state 里的档位 ⇒ 头带过来了也没用 ⇒ E2E
+            #   现象没法解释（且「头不生效」这件事没有任何报错）。
+            # 为什么守卫会红: test_request_mode_uses_the_state_value 断言请求级模式
+            #   下 override 必须非空且 state=healthy ⇒ 变异后是 None ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "evidence_injection.py",
+            r"^(\s+)req = request_state\(state\)$",
+            r'\1req = ""  # 变异: 请求级模式读不到 state 里的档位',
+            ["tests/agents/test_hitl_observability_guard.py"],
+        ),
+        (
+            "[OB-19] 可观测性守卫: 请求级没带档位也硬造一个",
+            # 退化: 请求级模式下没带档位也返回一个 override ⇒ 带头的请求拿到了
+            #   另一种档位 ⇒ E2E 现象没法解释。
+            # 为什么守卫会红: test_request_mode_without_a_state_value_does_not_fall_back
+            #   断言本轮**不注入**（resolve 成 None）⇒ 变异后不是 None ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "evidence_injection.py",
+            r"^(\s+)if req in VALID_STATES:$",
+            r"\1if True:  # 变异: 请求级没带档位也硬造一个",
+            ["tests/agents/test_hitl_observability_guard.py"],
+        ),
+        (
+            "[OB-20] 可观测性守卫: 请求头的档位压过了进程级档位",
+            # 退化: 进程级指定了档位, 请求头里的档位却能压过它 ⇒ 客户端能单发一个
+            #   头就把「检索半残」洗成「健康」⇒ 生产后门。
+            # 为什么守卫会红: test_process_mode_ignores_the_request_value 断言进程级
+            #   档位必须压过请求级 ⇒ 变异后 override.state 是 healthy ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "evidence_injection.py",
+            r'^(\s+)return EvidenceOverride\(state=mode, scope="process", source="env"\)$',
+            r'\1return EvidenceOverride(state=request_state(state) or mode, scope="process", source="env")  # 变异: 请求头压过进程级',
+            ["tests/agents/test_hitl_observability_guard.py"],
+        ),
+        (
+            "[OB-21] 可观测性守卫: 诊断 KB 通道没接注入档位（两个检索口判定打架）",
+            # 退化: 诊断侧的 KB 快通道不落注入档位 ⇒ 同一请求里主检索口说健康、
+            #   KB 通道说半残 ⇒ E2E 现象没法解释。
+            # 为什么守卫会红: test_both_retrieval_ports_see_the_same_state 断言 KB 口
+            #   的结果里不许出现 [KB_UNRELIABLE] ⇒ 变异后出现 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "diagnostic_tools.py",
+            r'^(\s+)result = apply_evidence_override\(result, evidence_override, port="hybrid"\)$',
+            r"\1result = result  # 变异: 诊断 KB 通道没接注入档位",
+            ["tests/agents/test_hitl_observability_guard.py"],
+        ),
+        (
+            "[OB-22] 可观测性守卫: 请求头被无条件读取（不设环境变量也生效）",
+            # 退化: chat 入口不再检查进程级模式就读请求头 ⇒ 任何客户端都能强制
+            #   打开注入 ⇒ 生产后门（守卫点名要防的就是这个）。
+            # 为什么守卫会红: test_header_is_ignored_without_the_env_var 断言端点
+            #   传下去的档位必须为空串 ⇒ 变异后是 healthy ⇒ 红。
+            BACKEND_ROOT / "app" / "api" / "chat.py",
+            r"^(\s+)if process_mode\(\) == MODE_REQUEST:$",
+            r"\1if True:  # 变异: 请求头被无条件读取(生产后门)",
+            ["tests/agents/test_hitl_observability_guard.py"],
+        ),
+        (
+            "[OB-23] 可观测性守卫: 请求级模式下请求头没被读进来",
+            # 退化: 进程级=request 时端点不再把请求头档位传下去 ⇒ 头带过来也没用
+            #   ⇒ E2E 现象没法解释。
+            # 为什么守卫会红: test_header_is_read_in_request_mode 断言端点传下去的
+            #   档位必须等于 healthy ⇒ 变异后是空串 ⇒ 红。
+            BACKEND_ROOT / "app" / "api" / "chat.py",
+            r'^(\s+)e2e_evidence = \(request\.headers\.get\(HEADER_NAME\) or ""\)\.strip\(\)\.lower\(\)$',
+            r'\1e2e_evidence = ""  # 变异: 请求级模式下请求头没被读进来',
+            ["tests/agents/test_hitl_observability_guard.py"],
+        ),
+        (
+            "[OB-24] 可观测性守卫: state 键没在 AgentState 里声明",
+            # 退化: AgentState 里不再声明 e2e_retrieval_evidence ⇒ LangGraph **静默
+            #   丢弃**这个键 ⇒ 症状是"接线接了但档位永远到不了检索口"。
+            # 为什么守卫会红: test_state_key_must_be_declared_in_the_state_schema 断言
+            #   STATE_KEY 必须在 AgentState.__annotations__ 里 ⇒ 变异后没有 ⇒ 红。
+            BACKEND_ROOT / "app" / "graph" / "state.py",
+            r"^(\s+)e2e_retrieval_evidence: str$",
+            r"\1# 变异: state 键没在 AgentState 里声明(LangGraph 会静默丢弃)",
+            ["tests/agents/test_hitl_observability_guard.py"],
+        ),
+        (
+            "[OB-25] 可观测性守卫: 注入点的环境变量名被改了",
+            # 退化: 环境变量名被改 ⇒ 运维/前端按契约(逐字)设的变量不生效 ⇒ 注入点
+            #   静默关闭, 而「为什么没生效」没有任何报错。
+            # 为什么守卫会红: test_contract_constants_are_pinned 断言 ENV_VAR 必须
+            #   逐字等于 "E2E_RETRIEVAL_EVIDENCE" ⇒ 变异后不是 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "evidence_injection.py",
+            r'^ENV_VAR = "E2E_RETRIEVAL_EVIDENCE"$',
+            r'ENV_VAR = "E2E_EVIDENCE_STATE"  # 变异: 环境变量名被改了',
+            ["tests/agents/test_hitl_observability_guard.py"],
+        ),
+        (
+            "[OB-26] 可观测性守卫: 源码里不再写明注入点对生产的影响",
+            # 退化: 模块 docstring 里不再写明"生产不启用 / 生产不受影响" ⇒ 注入点
+            #   对生产的影响只存在于报告里, 不在源码里 ⇒ 读源码的人不知道它是开关。
+            # 为什么守卫会红: test_module_doc_says_it_is_not_a_production_backdoor 断言
+            #   源码里必须出现"生产"与("不启用"或"不受影响") ⇒ 变异后没有 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "evidence_injection.py",
+            r"(?s)^级别: L1 测试基础设施\(生产不启用;(.*?)^安全边界\(为什么生产不受影响\)$",
+            '级别: L1 测试基础设施(照常启用;  # 变异: 源码里不再写明注入点对生产的影响\n'
+            "\1安全边界(为什么上线后照常)",
+            ["tests/agents/test_hitl_observability_guard.py"],
+        ),
+        (
+            "[OB-27] 可观测性守卫: 还留着另一套注入实现",
+            # 退化: diagnostic_tools.py 里留着一份旧注入实现的痕迹 ⇒ 两套并存 =
+            #   两份真相源, 改一处另一处不动 ⇒ 档位行为对不上, 且没人报错。
+            # 为什么守卫会红: test_injection_module_is_the_only_implementation 断言
+            #   那几个文件里不许再出现旧实现的名字 ⇒ 变异后命中 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "diagnostic_tools.py",
+            r"^from app\.agents\.evidence_injection import EvidenceOverride$",
+            'from app.agents.evidence_injection import EvidenceOverride  # 变异: 还留着另一套注入实现(两份真相源)\n'
+            '_E2E_EVIDENCE_ENV_VAR = "E2E_RETRIEVAL_EVIDENCE"',
+            ["tests/agents/test_hitl_observability_guard.py"],
+        ),
     ]
 
     # ── 只校验清单本身(不跑任何测试): --check-anchors ──────────────
