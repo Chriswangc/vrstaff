@@ -57,6 +57,20 @@ const BRIDGE_SCRIPT = resolve(__dirname, 'fake_llm_bridge.py')
  */
 export const BACKEND_LOG_PATH = resolve(__dirname, '.backend.log')
 
+/**
+ * 假 LLM 的**统计**落盘位置 (2026-11-23 加)。
+ *
+ * ⭐ 为什么需要它: `KB_UNRELIABLE` 那个标记是后端 `search_kb_tool` 的
+ *   **返回值**里的字面量, 后端自己**从不打印**它(实测 `grep` 后端日志 = 0)
+ *   ⇒ 想证明「那条分支在浏览器这一轮里真的被走到过」, 唯一的凭据是
+ *   **它出现在下一次请求的 messages 里**(即模型真的看见了它)。
+ *   假 LLM 把这个计数落盘 ⇒ 浏览器级用例可以直接读它当证据。
+ *
+ * ⚠️ 与 .backend.log 同级、不放在 dataDir 里: teardown 会把 dataDir 整个删掉,
+ *   而这份统计恰恰是失败时唯一还剩的线索。
+ */
+export const FAKE_LLM_STATS_PATH = resolve(__dirname, '.fake-llm-stats.json')
+
 /** 与 playwright.config.ts 里的默认一致。 */
 /** 会话期随机凭据 —— 硬编码凭据是安全扫描红线。 */
 /**
@@ -453,6 +467,13 @@ export default async function globalSetup(): Promise<void> {
   } catch {
     // 写不进去不影响本次运行(只是少一份日志)
   }
+  // ⭐ 同理清空假 LLM 的统计: 计数是**增量**语义, 跨轮累积会让
+  //   "本轮走过几次"变成"历史上走过几次" ⇒ 断言会变成恒真。
+  try {
+    writeFileSync(FAKE_LLM_STATS_PATH, JSON.stringify({ requests: 0, tool_calls: {} }), 'utf-8')
+  } catch {
+    // 同上
+  }
 
   // ── 1) 假 LLM 桥接进程 ─────────────────────────────────────────────
   fakeProc = spawn(venvPython(), [BRIDGE_SCRIPT], {
@@ -462,12 +483,40 @@ export default async function globalSetup(): Promise<void> {
       PYTHONUTF8: '1',
       PYTHONUNBUFFERED: '1',
       FAKE_LLM_PORT_FILE: fakePortFile,
+      // ⭐ 统计落盘位置 —— 浏览器级用例读它当「那条分支真被走到过」的证据。
+      FAKE_LLM_STATS_FILE: FAKE_LLM_STATS_PATH,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   let fakeLog = ''
-  fakeProc.stdout?.on('data', (d) => (fakeLog += String(d)))
-  fakeProc.stderr?.on('data', (d) => (fakeLog += String(d)))
+  // ⚠️ 假 LLM 的 stdout 也**落进 .backend.log** (带 [fake-llm] 前缀):
+  //   `KB_UNRELIABLE` 是后端工具的**返回值**里的字面量, 后端自己从不打印它
+  //   ⇒ 「那条分支被走到过」的凭据只存在于**假 LLM 看到的消息**里。
+  //   ⇒ 把它并进同一份日志, 排障时一个 grep 就能看到全部证据。
+  //   ⚠️ 前缀是必须的: 读的人必须一眼看出这行**不是后端打的**。
+  const fakeLogStream = createWriteStream(BACKEND_LOG_PATH, { flags: 'a' })
+  fakeProc.stdout?.on('data', (d) => {
+    const s = String(d)
+    fakeLog += s
+    fakeLogStream.write(
+      s
+        .split(/\r?\n/)
+        .filter((l) => l.length > 0)
+        .map((l) => `[fake-llm] ${l}\n`)
+        .join(''),
+    )
+  })
+  fakeProc.stderr?.on('data', (d) => {
+    const s = String(d)
+    fakeLog += s
+    fakeLogStream.write(
+      s
+        .split(/\r?\n/)
+        .filter((l) => l.length > 0)
+        .map((l) => `[fake-llm][stderr] ${l}\n`)
+        .join(''),
+    )
+  })
 
   let fakeUrl = ''
   let diagTrigger = ''
