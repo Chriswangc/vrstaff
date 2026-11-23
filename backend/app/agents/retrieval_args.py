@@ -85,8 +85,19 @@ def retrieve_for_answer(
       'NoneType is not iterable'。AGENTS.md §11.2; 守卫:
       tests/test_state_get_default_trap.py。
     """
+    # ⚠️ 检索证据态注入点(2026-11-23 · E2E 反证用例的前置):
+    #   这里是**全仓唯一的检索装配口**(5 个 agent + 员工路径都走它),
+    #   所以"把证据态钉死"只需要改这一处 —— 下游的判定、直答/追问分支、
+    #   说真话说明**一行都不用改**, 它们读的就是这里返回的那份结果。
+    #   注入默认关闭(不设 E2E_RETRIEVAL_EVIDENCE ⇒ 原样返回, 零副作用);
+    #   契约见 app/agents/evidence_injection.py。
+    from app.agents.evidence_injection import (
+        apply_evidence_override,
+        resolve_evidence_override,
+    )
+
     entities = state.get("entities") or []
-    return retrieve(
+    result = retrieve(
         question=question,
         linked_entities=entities,
         top_k=top_k,
@@ -95,3 +106,7 @@ def retrieve_for_answer(
         user_id=state.get("user_id") or None,
         user_roles=state.get("user_roles") or None,
     )
+    override = resolve_evidence_override(state)
+    if override is None:
+        return result
+    return apply_evidence_override(result, override, port="grounded")

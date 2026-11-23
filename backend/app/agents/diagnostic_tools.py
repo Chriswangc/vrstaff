@@ -31,6 +31,7 @@ import re
 from langchain_core.tools import StructuredTool, tool
 from pydantic import BaseModel, Field
 
+from app.agents.evidence_injection import EvidenceOverride
 from app.agents.retrieval_truth import EVIDENCE_UNRELIABLE, classify_retrieval_evidence
 from app.utils.code_search import read_file_lines as _read_file_lines
 from app.utils.code_search import search_code as _search_code
@@ -101,7 +102,11 @@ def read_file_tool(file_path: str, start_line: int, end_line: int) -> str:
         return f"[ERROR] 读取失败: {type(e).__name__}: {e}"
 
 
-def _kb_search(query: str, permitted_doc_ids: list | None) -> str:
+def _kb_search(
+    query: str,
+    permitted_doc_ids: list | None,
+    evidence_override: EvidenceOverride | None = None,
+) -> str:
     """search_kb_tool 的真实实现。scope 由闭包注入, 不是参数。
 
     ⚠️ 必须是**同步**函数: DiagnosticAgent._search_kb_first 用 `tool.invoke()`
@@ -109,6 +114,11 @@ def _kb_search(query: str, permitted_doc_ids: list | None) -> str:
     `coroutine=`, langchain 会抛 "StructuredTool does not support sync
     invocation" —— 那条通道是用户可见的主路径, 崩了整个故障排查都进不去。
     ReAct 的 ToolNode 同样能调用同步工具(在线程池里跑), 所以同步实现两边通用。
+
+    ⚠️ evidence_override 是**检索证据态注入档位**(E2E 用, 契约见
+    app/agents/evidence_injection.py): 让这条 KB 通道与主检索口
+    (retrieve_for_answer)看到**同一个**档位 —— 否则同一个请求里
+    "主检索说半残、KB 快通道说健康", 判定会自相矛盾。
     """
     from app.retrieval.graph_rag import hybrid_retrieve
 
@@ -121,6 +131,10 @@ def _kb_search(query: str, permitted_doc_ids: list | None) -> str:
         result = hybrid_retrieve(
             query, linked_entities=[], top_k=5, permitted_doc_ids=permitted_doc_ids
         )
+        if evidence_override is not None:
+            from app.agents.evidence_injection import apply_evidence_override
+
+            result = apply_evidence_override(result, evidence_override, port="hybrid")
         merged = result.get("merged") or []
         if not merged:
             return "[KB_EMPTY] 知识库无匹配，请进入诊断取证模式"
@@ -160,7 +174,10 @@ class _SearchKbInput(BaseModel):
     query: str = Field(description="搜索查询")
 
 
-def build_search_kb_tool(permitted_doc_ids: list | None) -> StructuredTool:
+def build_search_kb_tool(
+    permitted_doc_ids: list | None,
+    evidence_override: EvidenceOverride | None = None,
+) -> StructuredTool:
     """构造带检索范围的 search_kb_tool。scope 在构造期闭包注入。
 
     ⭐⭐⭐ 为什么是**闭包函数**而不是 `functools.partial` (2026-10-29 修):
@@ -190,7 +207,7 @@ def build_search_kb_tool(permitted_doc_ids: list | None) -> StructuredTool:
 
     def _search_kb(query: str) -> str:
         """搜索知识库(检索范围已在构造期绑定, 模型看不见也改不了)。"""
-        return _kb_search(query, permitted_doc_ids=scope)
+        return _kb_search(query, permitted_doc_ids=scope, evidence_override=evidence_override)
 
     return StructuredTool(
         name="search_kb_tool",
@@ -200,17 +217,23 @@ def build_search_kb_tool(permitted_doc_ids: list | None) -> StructuredTool:
     )
 
 
-def build_diagnostic_tools(permitted_doc_ids: list | None) -> list:
+def build_diagnostic_tools(
+    permitted_doc_ids: list | None,
+    evidence_override: EvidenceOverride | None = None,
+) -> list:
     """诊断 Agent 的 8 件套, 其中 search_kb_tool 携带调用者的检索范围。
 
     这里是 scope 进入工具层的**唯一**入口: 范围在构造期绑定, 模型不可见、不可改。
     调用方(troubleshoot.py)有 state, 所以它必须把 scope 传进来; 工具层自己
     不再去猜"没有 state 就不过滤"。
+
+    ⚠️ evidence_override 同理: 检索证据态注入档位也在构造期绑定,
+      让诊断 KB 通道与主检索口看到同一个档位(契约见 evidence_injection.py)。
     """
     return [
         search_code_tool,
         read_file_tool,
-        build_search_kb_tool(permitted_doc_ids),
+        build_search_kb_tool(permitted_doc_ids, evidence_override=evidence_override),
         query_db_tool,
         search_log_tool,
         conclude_tool,

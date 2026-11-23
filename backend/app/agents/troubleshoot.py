@@ -21,21 +21,27 @@ LangChain/LangGraph 抽象映射:
 ================================================================
 """
 
+import logging
+
 from langchain_core.messages import HumanMessage
 
 from app.agents.answer_prompt import build_answer_prompt
 from app.agents.base import BaseAgent, message_text
+from app.agents.evidence_injection import resolve_evidence_override
 from app.agents.retrieval_args import retrieve_for_answer
 from app.agents.retrieval_truth import (
     EVIDENCE_HEALTHY,
     EVIDENCE_NONE,
     EVIDENCE_UNRELIABLE,
     classify_retrieval_evidence,
+    log_evidence_unreliable,
     retrieval_unreliable_notice,
 )
 from app.graph.state import AgentState
 from app.retrieval.graph_rag import grounded_retrieve
 from app.utils.llm import chat_invoke, get_llm
+
+logger = logging.getLogger(__name__)
 
 # ⭐ 答案 prompt 统一模板 (2026-10-21, 方案 D3): 契约与脚手架归
 #   answer_prompt.build_answer_prompt, 这里只声明领域人格与领域原则。
@@ -137,6 +143,12 @@ class TroubleshootingAgent(BaseAgent):
             self.log(
                 "检索证据不可信（语义路故障，仅关键词命中）→ 启动 DiagnosticAgent 取证模式"
             )
+            # ⭐ 可观测性（2026-11-23）：把「本次因证据不可信而**没直答**、
+            #   改去取证」这件事记进生产日志 ——
+            #   此前它只存在于返回值里 ⇒ 生产日志里**看不见**这次为什么没直答。
+            #   ⚠️ 文案只有一份（在 app/agents/retrieval_truth.py），只许写
+            #     证据类别与故障路径名（不许出现用户输入/答案正文/文档内容）。
+            log_evidence_unreliable(logger, retrieval)
         diagnosis_report, waiting_for_user = self._diagnose_with_agent(state)
 
         # ⭐ 说真话: 降级说明必须落在**用户看得见的正文**上。
@@ -188,6 +200,9 @@ class TroubleshootingAgent(BaseAgent):
             #   注意这里**不能**写 `or None`: [] 是"对所有文档都无权"。
             diagnostic_agent = DiagnosticAgent(
                 permitted_doc_ids=state.get("permitted_doc_ids"),
+                # ⚠️ 证据态注入档位(E2E 用)同样传下去 —— 让诊断 KB 通道与主检索口
+                #   看到**同一个**档位, 否则同一个请求里两边判定会打架。
+                evidence_override=resolve_evidence_override(state),
             )
             report = diagnostic_agent.run(user_message)
             self.log(f"诊断完成 ({len(report)} 字符)")

@@ -37,6 +37,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping
 from typing import Any
 
@@ -58,6 +59,9 @@ SEMANTIC_PATH = "vector"
 #:   是外部知识库自身的结果（各自的相关性由它们自己保证）⇒ 它们命中时
 #:   不该被降级成"不可信"。只有 BM25 是"词碰词"。
 WEAK_PATHS = frozenset({"bm25"})
+
+#: 本模块的 logger —— 日志文案的**唯一**出处见 `log_evidence_unreliable`。
+logger = logging.getLogger(__name__)
 
 
 def _merged_items(retrieval: Mapping[str, Any] | None) -> list[Mapping[str, Any]]:
@@ -162,6 +166,38 @@ def append_unreliable_notice(
         (retrieval or {}).get("failed_paths") if isinstance(retrieval, Mapping) else None
     )
     return f"{text}\n\n{notice}" if notice else text
+
+
+# ============================================================
+# 可观测性：证据不可信 ⇒ 改走取证（2026-11-23）
+# ============================================================
+
+
+def log_evidence_unreliable(
+    log: logging.Logger,
+    retrieval: Mapping[str, Any] | None,
+) -> None:
+    """把「本次因证据不可信而没直答、改走取证」记成**一行** warning。
+
+    ⭐ 为什么需要这一行：此前这条事实**只存在于返回值里**（不进日志），
+      于是生产日志里看不见"这次为什么没直答" ⇒ 排障时只能靠猜。
+
+    ⚠️⚠️ 文案纪律（守卫逐条验，见 tests/agents/test_hitl_observability_guard.py）：
+      · **只许**出现「证据类别」与「故障路径名」——
+        **不许**出现用户输入 / 答案正文 / 文档内容 / 文件名 / 任何业务内容。
+        日志会被采集进监控系统并长期留存；带用户内容的日志等于开了一个
+        第二个用户数据出口（且 PII 一旦进日志就很难真正清干净）。
+      · **不许**含 safety 的 TRANSFER_KEYWORDS 五词（"未找到" 等）——
+        否则运维在日志里搜"未找到"会看到一堆假转人工信号。
+      · **在哪一处打的**由 logger 的名字给出（调用方传自己模块的 logger），
+        文案本身**只有这一份**（不许各调用点各写一遍）。
+    """
+    failed = ",".join(sorted(_failed_paths(retrieval))) or "none"
+    log.warning(
+        "[retrieval-evidence] evidence=%s failed_paths=%s 改走取证",
+        EVIDENCE_UNRELIABLE,
+        failed,
+    )
 
 
 if __name__ == "__main__":  # pragma: no cover - 手工自检

@@ -41,9 +41,11 @@ from app.agents.diagnostic_budget import (
     budget_terminal_notice,
     build_budgeted_model,
     build_budgeted_tool,
+    log_budget_exceeded,
 )
 from app.agents.diagnostic_prompt import DIAGNOSTIC_SYSTEM_PROMPT
 from app.agents.diagnostic_tools import build_diagnostic_tools
+from app.agents.evidence_injection import EvidenceOverride
 from app.config import settings
 from app.utils.llm import get_llm
 
@@ -75,6 +77,7 @@ class DiagnosticAgent:
         permitted_doc_ids: list | None = None,
         round_limit: float | None = None,
         total_limit: float | None = None,
+        evidence_override: EvidenceOverride | None = None,
     ):
         """
         参数:
@@ -84,6 +87,8 @@ class DiagnosticAgent:
                 []   = 对所有文档都无权; [..] = 白名单。
             round_limit: 单轮墙钟上限 T（秒）。None = 取 settings.DIAGNOSTIC_ROUND_TIMEOUT。
             total_limit: 整场诊断墙钟上限（秒）。None = 取 settings.DIAGNOSTIC_TOTAL_TIMEOUT。
+            evidence_override: 检索证据态注入档位(E2E 用, 默认 None = 不注入)。
+                契约见 app/agents/evidence_injection.py。
 
         ⚠️ 为什么不设默认值就等于"不过滤": 工具层曾经拿不到 state, 于是干脆不传,
            零权限用户因此拿到全量语料, 而结果被逐字拼进用户可见答案。
@@ -92,6 +97,7 @@ class DiagnosticAgent:
         """
         self.max_rounds = max_rounds
         self.permitted_doc_ids = permitted_doc_ids
+        self.evidence_override = evidence_override
         self.rounds_used = 0
         self.report: str | None = None
         self.waiting_for_user = False
@@ -134,7 +140,9 @@ class DiagnosticAgent:
         #   _handle_give_up 拿到的是**四个不同的闭包实例**。范围值虽然相同,
         #   但"本轮的检索范围"这件事就没有单一所有者了 —— 将来若某个工具
         #   持有状态(计数器/缓存), 四份实例会各记各的。
-        self.tools = build_diagnostic_tools(self.permitted_doc_ids)
+        self.tools = build_diagnostic_tools(
+            self.permitted_doc_ids, evidence_override=self.evidence_override
+        )
         # ⭐ 图里跑的必须是**带预算闸**的工具（同名同 schema, 只是执行被掐表）——
         #   只给模型加闸的话, 工具挂死那一轮照样吊死, 而那正是"单轮上限"要防的。
         self._budgeted_tools = [build_budgeted_tool(t, self._budget) for t in self.tools]
@@ -286,11 +294,11 @@ class DiagnosticAgent:
             round_limit=self._budget.round_limit,
             total_limit=self._budget.total_limit,
         )
-        logger.warning(
-            "[diagnostic] 取证预算超限(kind=%s, detail=%s) ⇒ 返回终态（未定位到根因）",
-            exc.kind,
-            exc.detail,
-        )
+        # ⭐ 可观测性（2026-11-23）：「预算超限」此前只有终态文案（给用户看），
+        #   **日志里看不见** ⇒ 运维无法区分「慢」与「挂死」。
+        #   文案只有一份（diagnostic_budget.py::log_budget_exceeded），
+        #   且只许写 kind 与限额值。
+        log_budget_exceeded(logger, exc)
         self.last_assistant_message = notice
         self.report = notice
         # ⚠️ 终态**不是**追问: 不置 waiting_for_user ——

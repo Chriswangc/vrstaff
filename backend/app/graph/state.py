@@ -202,6 +202,14 @@ class AgentState(TypedDict):
     #     上一轮的追问残留到下一轮 —— 症状是"用户问了新问题, 员工还在回答
     #     上一轮的追问", 与 handoff_rejected_reason 每轮清空同款纪律。
     consult_question: str             # 空 = 本轮没有主管追问, 员工读用户消息
+    # ⭐ 检索证据态注入档位(**仅 E2E** · 2026-11-23):
+    #   空串 = 不注入(生产默认)。非空 = 本轮把检索证据态钉成 healthy/none/
+    #   unreliable, 用于浏览器级反证用例(隔离环境造不出健康态)。
+    #   ⚠️ 必须在这里声明: 未声明的 key 会被 LangGraph **静默丢弃**(约定 #11),
+    #     表现是"注入点接了但档位永远到不了检索口"。
+    #   ⚠️ 键名与 app/agents/evidence_injection.py::STATE_KEY 相同
+    #     (那个常量给动态取键用; 契约与安全边界见那个模块)。
+    e2e_retrieval_evidence: str
     # 任务状态机状态的镜像(TaskStatus 取值)。员工节点把它传给 ActionContext,
     # 动作总线据此判"这个状态能不能执行这个风险档的动作"。
     # ⚠️ 必须在这里声明: 未声明的 key 会被 LangGraph 静默丢弃(约定 #11),
@@ -221,6 +229,7 @@ def create_initial_state(
     task_id: str = "",
     status: str = "",
     employee_id: str = "",
+    e2e_retrieval_evidence: str = "",
 ) -> AgentState:
     """
     创建初始 State
@@ -247,6 +256,8 @@ def create_initial_state(
                员工工作台里的**普通闲聊没有 task_id**, 曾因此整轮退回通用
                知识助手 —— 用户问财务专员"你能干什么", 拿到的是
                "我是企业内部知识库助手"。缺的是身份, 不是任务形态。
+        e2e_retrieval_evidence: 检索证据态注入档位(**仅 E2E**; 空串 = 不注入)。
+            契约与安全边界见 app/agents/evidence_injection.py。
     """
     from langchain_core.messages import HumanMessage
 
@@ -277,6 +288,8 @@ def create_initial_state(
         team_id=team_id,
         permitted_doc_ids=list(permitted_doc_ids) if permitted_doc_ids is not None else [],
         diagnostic_pending={},
+        # ⭐ 仅 E2E 的检索证据态注入档位(空串 = 不注入 ⇒ 生产逐字等价)
+        e2e_retrieval_evidence=e2e_retrieval_evidence,
         # ⭐ 侧车字段的初值: 必须是**列表**而不是 None ——
         #   节点里 `state.get("dispatch_log") or []` 依赖这一点,
         #   而"键存在但值是 None"是 AGENTS.md §11.2 记的那个坑。
