@@ -12133,6 +12133,62 @@ def main() -> int:
             "    employee_id = employee_for_intent(intent)",
             ["tests/tasks/test_speculative_delivery_observability_guard.py"],
         ),
+        # ============================================================
+        # 2026-11-23 HITL 三守卫登记（检索证据态 / 诊断预算 / 可观测性）
+        # ------------------------------------------------------------
+        # 为什么现在登记（AGENTS.md · 守卫纪律）:
+        #   明文约定是「新守卫必须登记进 BEHAVIOR_MUTATIONS」——
+        #   不登记 ⇒ 这三个守卫的「能红」只由各自的探针脚本在**本地**证明,
+        #   CI 的变异有效性流水线**覆盖不到它们**
+        #   ⇒ 在拿到流水线证据前, 不许宣称它们「被 CI 兜住」。
+        # ⭐ 三条都**锚在产品代码**上（不是守卫文件自己）——
+        #   守卫是检测器, 变异必须动**被检测的东西**,
+        #   否则测的是「检测器的一部分可不可删」(见 main() 顶部的说明)。
+        # ⭐ 变异动作与各自的探针脚本**逐字一致**（不另写一套）:
+        #   probe_hitl_retrieval_truth_guard_red.py（M1）
+        #   probe_hitl_fallback_budget_guard_red.py（M1）
+        #   probe_hitl_observability_guard_red.py（M1）
+        #   ⇒ 探针已实跑: 三个 M1 均「基线绿 → 变异红」且红因在效果断言上。
+        # ============================================================
+        (
+            "[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)",
+            # 退化: 判据从「证据是否可信」退回「有没有高风险命中」。
+            #   语义向量路故障时只剩 BM25 **词面**命中 ⇒ 旧判据把它当成命中
+            #   ⇒ 拿弱证据冒充答案, 且不再改走取证 ⇒ diagnostic_gate 收不到
+            #   interrupt ⇒ 前端 180 秒空等(2026-11-23「180 秒无追问」的原始形态)。
+            # 为什么守卫会红: 判据换掉后, 「弱证据不得直答」与「健康态必须直答」
+            #   两个方向同时反了 ⇒ test_unreliable_evidence_does_not_answer_directly
+            #   / test_followup_question_carries_the_degradation_truth 断言失败。
+            BACKEND_ROOT / "app" / "agents" / "troubleshoot.py",
+            r"^(\s+)if evidence == EVIDENCE_HEALTHY:",
+            r'\1if not retrieval["is_high_risk"]:  # 变异: 退回旧判据(有关键词命中就直答)',
+            ["tests/agents/test_retrieval_truth_guard.py"],
+        ),
+        (
+            "[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)",
+            # 退化: create_react_agent 拿回**原始**工具, 不再经过 build_budgeted_tool。
+            #   只给模型加闸不够 —— 工具（Milvus/Neo4j 不可达）挂死时, 那一轮
+            #   照样吊住整个诊断, 前端 180 秒等待窗口被吃光。
+            # 为什么守卫会红: test_graph_runs_the_budgeted_tools 断言图里必须
+            #   出现 tools=self._budgeted_tools ⇒ 变异后该正则不再命中。
+            #   （那条守卫刻意用正则而不是 in: 构造期的 self._budgeted_tools = [...]
+            #   会骗过 in —— 那样就漏掉了「图里跑的是原始工具」这个最关键的退化。）
+            BACKEND_ROOT / "app" / "agents" / "diagnostic.py",
+            r"^(\s+)tools=self\._budgeted_tools,",
+            r"\1tools=self.tools,  # 变异: 图里跑的不是带闸的工具",
+            ["tests/agents/test_diagnostic_budget_guard.py"],
+        ),
+        (
+            "[HITL] 可观测性守卫: 证据不可信时不再打那行 warning",
+            # 退化: 判据照旧（仍然改走取证）, 但**不吭声** —— 生产日志里看不见
+            #   「这次为什么没直答」, 运维只能靠猜; 与「预算超限」混在一起看。
+            # 为什么守卫会红: test_unreliable_evidence_logs_one_warning_with_key_fields
+            #   断言那行 [retrieval-evidence] warning 一定被打出来 ⇒ 变异后没有 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "troubleshoot.py",
+            r"^(\s+)log_evidence_unreliable\(logger, retrieval\)",
+            r"\1pass  # 变异: 证据不可信时不再打那行 warning",
+            ["tests/agents/test_hitl_observability_guard.py"],
+        ),
     ]
 
     # ── 只校验清单本身(不跑任何测试): --check-anchors ──────────────
