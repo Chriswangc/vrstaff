@@ -17,6 +17,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from app.agents.answer_prompt import build_answer_prompt, no_result_answer
 from app.agents.base import BaseAgent, message_text
 from app.agents.retrieval_args import retrieve_for_answer
+from app.agents.retrieval_truth import append_unreliable_notice
 from app.graph.state import AgentState
 from app.retrieval.graph_rag import grounded_retrieve
 from app.utils.llm import chat_invoke, get_llm
@@ -95,6 +96,11 @@ class BusinessAgent(BaseAgent):
         self.log(f"回答完成 ({len(response.content)} 字符)")
 
         return self.with_producer(state, {
-            "agent_outputs": {"business": response.content},
+            # ⭐ 说真话（2026-11-23）：检索"半残"（语义路故障、只剩关键词命中）时
+            #   仍然作答，但必须标注依据有多弱 —— 判据与文案在
+            #   app/agents/retrieval_truth.py（唯一真相源）。
+            "agent_outputs": {
+                "business": append_unreliable_notice(response.content, retrieval)
+            },
             "retrieval_results": retrieval,
         })

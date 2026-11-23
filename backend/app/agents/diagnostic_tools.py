@@ -31,6 +31,7 @@ import re
 from langchain_core.tools import StructuredTool, tool
 from pydantic import BaseModel, Field
 
+from app.agents.retrieval_truth import EVIDENCE_UNRELIABLE, classify_retrieval_evidence
 from app.utils.code_search import read_file_lines as _read_file_lines
 from app.utils.code_search import search_code as _search_code
 
@@ -123,12 +124,27 @@ def _kb_search(query: str, permitted_doc_ids: list | None) -> str:
         merged = result.get("merged") or []
         if not merged:
             return "[KB_EMPTY] 知识库无匹配，请进入诊断取证模式"
+        # ⭐⭐ 证据可信度（2026-11-23 · 「180 秒无追问」根因修复的第二半）
+        #   检索"有命中"不等于"找到了答案"：语义路故障时，剩下的只是 BM25
+        #   词面命中，它**不判断相关性**（能命中"报错""500"这类词）。
+        #   ⇒ 这时**不许**把它当"知识库已匹配"交给上层直接结案，
+        #     否则诊断 Agent 的 KB 快通道会把弱证据当成历史方案返回，
+        #     图就永远挂不起来（前端只能空等）。
+        #   ⇒ 打个标记，让上层（DiagnosticAgent.run）知道"这份命中不可信，
+        #     必须进取证循环去问用户"，标记本身也让模型看得见。
+        evidence = classify_retrieval_evidence(result)
+        prefix = ""
+        if evidence == EVIDENCE_UNRELIABLE:
+            prefix = (
+                "[KB_UNRELIABLE] 语义检索不可用，以下命中仅来自关键词匹配、"
+                "未经相关性校验，不可作为结论依据；请进入取证模式向用户取证。\n"
+            )
         lines = []
         for i, item in enumerate(merged, 1):
             source = item.get("source", "")
             content = (item.get("content") or "")[:300]
             lines.append(f"[{i}] ({source}) {content}")
-        return "\n---\n".join(lines)
+        return prefix + "\n---\n".join(lines)
     except Exception as e:
         return f"[KB_ERROR] 检索失败: {type(e).__name__}: {e}"
 

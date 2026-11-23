@@ -30,6 +30,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from app.agents.answer_prompt import build_answer_prompt, no_result_answer
 from app.agents.base import BaseAgent, message_text
 from app.agents.retrieval_args import retrieve_for_answer
+from app.agents.retrieval_truth import append_unreliable_notice
 from app.graph.state import AgentState
 from app.retrieval.graph_rag import grounded_retrieve
 from app.utils.llm import chat_invoke, get_llm
@@ -127,6 +128,12 @@ def _run_knowledge_sync(state: AgentState) -> dict:
     )
 
     return {
-        "agent_outputs": {"knowledge": response.content},
+        "agent_outputs": {
+            # ⭐ 说真话（2026-11-23）：检索"半残"（语义路故障、只剩关键词命中）时，
+            #   答案仍然要给（降级档必须仍能回答），但必须**标注依据有多弱** ——
+            #   否则用户会把"词面命中"当成"语义检索找到的答案"。
+            #   判据与文案在 app/agents/retrieval_truth.py（唯一真相源）。
+            "knowledge": append_unreliable_notice(response.content, retrieval),
+        },
         "retrieval_results": retrieval,
     }

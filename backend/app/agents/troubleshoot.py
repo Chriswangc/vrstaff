@@ -26,6 +26,13 @@ from langchain_core.messages import HumanMessage
 from app.agents.answer_prompt import build_answer_prompt
 from app.agents.base import BaseAgent, message_text
 from app.agents.retrieval_args import retrieve_for_answer
+from app.agents.retrieval_truth import (
+    EVIDENCE_HEALTHY,
+    EVIDENCE_NONE,
+    EVIDENCE_UNRELIABLE,
+    classify_retrieval_evidence,
+    retrieval_unreliable_notice,
+)
 from app.graph.state import AgentState
 from app.retrieval.graph_rag import grounded_retrieve
 from app.utils.llm import chat_invoke, get_llm
@@ -79,8 +86,24 @@ class TroubleshootingAgent(BaseAgent):
             retrieve=grounded_retrieve,
         )
 
+        # ⭐⭐ 证据可信度（2026-11-23 · 浏览器级「180 秒无追问」的根因修复）
+        #   「检索有命中」**不等于**「找到了答案」：
+        #   语义向量路是五路召回里唯一判断**相关性**的那一路，
+        #   它故障时剩下的只是 BM25 **词面**命中 —— 能命中"报错""500"这类词，
+        #   却不判断命中的是不是用户问的那回事。
+        #   ⇒ 证据不可信 ⇒ **不进直答分支**（宁可去取证，也不能拿弱证据冒充答案），
+        #     并且把"检索半残"这件事**说给用户听**（约定 #14：降级不崩，但必须吭声）。
+        #   ⚠️ 判据与文案都在 app/agents/retrieval_truth.py（唯一真相源），
+        #     别在这里另写一份判据 —— 那样又会回到"两份真相源"。
+        evidence = classify_retrieval_evidence(retrieval)
+        degraded_notice = (
+            retrieval_unreliable_notice(retrieval.get("failed_paths"))
+            if evidence == EVIDENCE_UNRELIABLE
+            else ""
+        )
+
         # KB 命中 → 直接返回检索结果（省一次 LLM 调用）
-        if not retrieval["is_high_risk"]:
+        if evidence == EVIDENCE_HEALTHY:
             llm = get_llm(temperature=0.1)
             prompt = build_answer_prompt(
                 persona=TROUBLESHOOT_PERSONA,
@@ -107,9 +130,20 @@ class TroubleshootingAgent(BaseAgent):
                 "retrieval_results": retrieval,
             })
 
-        # KB 未命中 → 进入诊断模式（new!）
-        self.log("KB 未命中，启动 DiagnosticAgent 诊断模式")
+        # KB 未命中（无证据）**或** 证据不可信（弱证据）→ 进入诊断模式（new!）
+        if evidence == EVIDENCE_NONE:
+            self.log("KB 未命中，启动 DiagnosticAgent 诊断模式")
+        else:
+            self.log(
+                "检索证据不可信（语义路故障，仅关键词命中）→ 启动 DiagnosticAgent 取证模式"
+            )
         diagnosis_report, waiting_for_user = self._diagnose_with_agent(state)
+
+        # ⭐ 说真话: 降级说明必须落在**用户看得见的正文**上。
+        #   追问(挂起)与报告(直答)两条出口都要带上 —— 只在一条上加，
+        #   另一条出口就会继续"悄悄拿弱证据答"。
+        if degraded_notice:
+            diagnosis_report = f"{degraded_notice}\n\n{diagnosis_report}"
 
         # Phase 3 HITL: 诊断需要用户执行查询/贴日志 → 置 pending,
         # 由图中的 diagnostic_gate 节点 interrupt() 暂停等待用户回复。
