@@ -6218,7 +6218,17 @@ def main() -> int:
             '[w5] 旁路守卫: 只读检索工具被改成直连传输层(反向用例打红)',
             BACKEND_ROOT / "app" / "agents" / "diagnostic_tools.py",
             # ⭐ 同上: 8-E 把 `functools.partial` 换成闭包 ⇒ 锚点跟着搬家。
-            r'^([ \t]+)return _kb_search\(query, permitted_doc_ids=scope\)\r?$',
+            # ⚠️⚠️ 2026-11-23 第三次搬家: 检索证据态注入点(仅 E2E)给闭包加了
+            #   `evidence_override=` 参数 ⇒ 调用形状变成
+            #   `return _kb_search(query, permitted_doc_ids=scope, evidence_override=...)`
+            #   ⇒ 旧锚点命中 0 次 ⇒ 这条变异变成**死锚点**(空操作)
+            #   ⇒ 变异清单出现一个洞(当时由 tests/test_mutation_registry_guard.py
+            #      与 tests/test_mutation_shard_guard.py 抓到, 两条都红)。
+            #   ⇒ 锚点跟着**新形状**再搬一次家; 替换串不变 ⇒ 变异语义不变
+            #     (仍然是"只读检索工具直连 MCP 传输层"这同一个绕过)。
+            #   ⚠️ 形状再变时必须**同步搬锚点**, 否则又是死锚点
+            #     (AGENTS.md §29③: 锚点命中数必须恰好 1; §24: 空操作最隐蔽)。
+            r'^([ \t]+)return _kb_search\(query, permitted_doc_ids=scope, evidence_override=evidence_override\)\r?$',
             r'\1return call_mcp_tool({}, query, {})',
             ['tests/actions/test_bypass_guard.py'],
         ),
