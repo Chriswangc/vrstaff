@@ -12452,7 +12452,7 @@ def _local_classify(retrieval):  # 变异: 判据被抄了第二份(第二份真
             #   「临时改、跑完即还原」, 跑批后 git status 必须为空（零残留）。
             BACKEND_ROOT.parent / "frontend" / "e2e" / "chat.spec.ts",
             r"^(async function askAndWaitForAnswer\(page: Page, question: string, )timeoutMs = 180_000(\): Promise<void> \{)$",
-            r"\1timeoutMs = 120_000): Promise<void> {  # 变异: 前端等待窗口从 180s 改成 120s",
+            r"\1timeoutMs = 120_000): Promise<void> {  // 变异: 前端等待窗口从 180s 改成 120s",
             ["tests/agents/test_diagnostic_budget_guard.py"],
         ),
         (

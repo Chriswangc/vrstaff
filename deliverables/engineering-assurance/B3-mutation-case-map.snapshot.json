@@ -1,6 +1,6 @@
 {
-  "_note": "批次 B3（诊断预算守卫 + HITL 可观测性守卫: tests/agents/test_diagnostic_budget_guard.py 与 tests/agents/test_hitl_observability_guard.py 的 54 条待补测用例）59 条专属变异的实测打红集合",
-  "_snapshot_of_commit": "feature/ai-mutation-slice2-budget-observability-2026-11-24 (worktree .wtai3, 基线 9771215)",
+  "_note": "批次 B3（诊断预算守卫 + HITL 可观测性守卫）59 条专属变异的实测打红集合；本版证据在**有 frontend/node_modules 的树**里重跑（esbuild 语法预检开着）",
+  "_snapshot_of_commit": "feature/ai-mutation-ts-comment-fix-2026-11-24 (worktree .wtaits, 基线 2691dbe, 预检=开着)",
   "_measured_at": "2026-11-24",
   "_scope": "--only=[DB- 与 --only=[OB- 两条子集口径: 实跑 59 条变异(DB 32 + OB 27), 不含全量 1207 条",
   "_schema": 1,
@@ -393,6 +393,14 @@
         "backend/tests/agents/test_hitl_observability_guard.py::TestEvidenceInjection::test_default_is_inert_and_returns_the_same_object"
       ]
     },
+    "[OB-11] 可观测性守卫: 非法环境变量取值不再被识别为非法（静默忽略）": {
+      "tests": [
+        "tests/agents/test_hitl_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_hitl_observability_guard.py::TestEvidenceInjection::test_invalid_env_value_turns_injection_off"
+      ]
+    },
     "[OB-12] 可观测性守卫: 显式把环境变量清空被当成默认档位": {
       "tests": [
         "tests/agents/test_hitl_observability_guard.py"
@@ -523,14 +531,6 @@
       ],
       "cases": [
         "backend/tests/agents/test_hitl_observability_guard.py::TestEvidenceInjection::test_injection_module_is_the_only_implementation"
-      ]
-    },
-    "[OB-11] 可观测性守卫: 非法环境变量取值不再被识别为非法（静默忽略）": {
-      "tests": [
-        "tests/agents/test_hitl_observability_guard.py"
-      ],
-      "cases": [
-        "backend/tests/agents/test_hitl_observability_guard.py::TestEvidenceInjection::test_invalid_env_value_turns_injection_off"
       ]
     }
   }
