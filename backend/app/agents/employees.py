@@ -62,6 +62,7 @@ from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 from app.agents.answer_prompt import context_block, context_section
 from app.agents.base import BaseAgent
 from app.agents.retrieval_args import retrieve_for_answer
+from app.agents.retrieval_truth import append_unreliable_notice
 from app.domain.employees import load_employees
 from app.graph.state import append_degradation
 from app.retrieval.graph_rag import grounded_retrieve
@@ -491,6 +492,14 @@ class BaseEmployeeAgent(BaseAgent):
         )
         with action_scope(action_ctx):
             answer, degradations = self._run_turn(emp_id, question, context_text, action_ctx)
+        # ⭐⭐ 说真话（2026-11-23 · 员工路径补齐）：检索「半残」时答案**仍然要给**
+        #   （降级档下产品必须仍能回答），但必须**标注依据有多弱** ——
+        #   否则用户会把"BM25 词面命中"当成"语义检索找到的答案"。
+        #   ⚠️ 判据与文案在 app/agents/retrieval_truth.py（唯一真相源），
+        #     与知识/业务/工单三个 agent 走**同一个出口** ——
+        #     各写一份判据 ⇒ 迟早有一个 agent 悄悄拿弱证据冒充答案。
+        #   ⚠️ 反向纪律: 证据健康时**不许**加说明（不许把怀疑撒在所有答案上）。
+        answer = append_unreliable_notice(answer, retrieval)
         self.log(f"[{emp_id}] 已作答(检索{'命中' if context_text else '未命中'})")
 
         result = {
