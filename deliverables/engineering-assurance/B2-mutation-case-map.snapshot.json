@@ -1,0 +1,171 @@
+{
+  "_note": "批次 B2（检索证据态守卫: tests/agents/test_retrieval_truth_guard.py 的 22 条待补测用例）18 条专属变异的实测打红集合",
+  "_snapshot_of_commit": "feature/ai-mutation-slice-retrieval-truth-2026-11-24 (worktree .wtai2, 基线 f45575a)",
+  "_measured_at": "2026-11-24",
+  "_scope": "--only=[RT- （子集口径: 只跑本批 18 条, 不含全量 1148 条）",
+  "_schema": 1,
+  "_case_name_forms": {
+    "pytest": "backend/tests/x.py::TestC::test_a[param] —— 过滤形态 = **整条 nodeid**",
+    "vitest": "tests/x.test.tsx > suite > case —— 过滤形态 = **去掉第一段**后, 把 suite 路径与用例名用**空格**连接, 再**转义 + ^...$ 锚定**"
+  },
+  "entries_total": 18,
+  "cases_total": 26,
+  "distinct_cases": 26,
+  "_measured_entries": 18,
+  "_red_entries": 18,
+  "_not_ran": [],
+  "mapping": {
+    "[RT-01] 检索证据态守卫: 降级说明不再点明「语义检索不可用」": {
+      "tests": [
+        "tests/agents/test_retrieval_truth_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_retrieval_truth_guard.py::TestUnreliableNotice::test_notice_says_the_evidence_is_weak",
+        "backend/tests/agents/test_retrieval_truth_guard.py::TestUnreliableNotice::test_append_helper_only_appends_when_unreliable",
+        "backend/tests/agents/test_retrieval_truth_guard.py::TestTroubleshootWiring::test_followup_question_carries_the_degradation_truth",
+        "backend/tests/agents/test_retrieval_truth_guard.py::TestAnswerAgentsCarryTheNotice::test_answer_carries_notice_when_unreliable[app.agents.knowledge-knowledge_agent-knowledge]",
+        "backend/tests/agents/test_retrieval_truth_guard.py::TestAnswerAgentsCarryTheNotice::test_answer_carries_notice_when_unreliable[app.agents.business-business_agent-business]",
+        "backend/tests/agents/test_retrieval_truth_guard.py::TestAnswerAgentsCarryTheNotice::test_answer_carries_notice_when_unreliable[app.agents.claim-claim_agent-claim]",
+        "backend/tests/agents/test_retrieval_truth_guard.py::TestDiagnosticGateReceivesTheFollowup::test_unreliable_evidence_reaches_the_gate_with_truthful_question"
+      ]
+    },
+    "[RT-02] 检索证据态守卫: 直答判据取反(只有非健康才算能直答)": {
+      "tests": [
+        "tests/agents/test_retrieval_truth_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_retrieval_truth_guard.py::TestClassifyRetrievalEvidence::test_no_evidence",
+        "backend/tests/agents/test_retrieval_truth_guard.py::TestClassifyRetrievalEvidence::test_healthy_when_nothing_failed",
+        "backend/tests/agents/test_retrieval_truth_guard.py::TestClassifyRetrievalEvidence::test_keyword_only_hit_with_vector_down_is_unreliable"
+      ]
+    },
+    "[RT-03] 检索证据态守卫: 只有一条命中都没有才算健康": {
+      "tests": [
+        "tests/agents/test_retrieval_truth_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_retrieval_truth_guard.py::TestClassifyRetrievalEvidence::test_bm25_only_hit_while_vector_alive_is_healthy"
+      ]
+    },
+    "[RT-04] 检索证据态守卫: 图谱命中被当成弱路径": {
+      "tests": [
+        "tests/agents/test_retrieval_truth_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_retrieval_truth_guard.py::TestClassifyRetrievalEvidence::test_graph_hit_is_not_downgraded_to_unreliable"
+      ]
+    },
+    "[RT-05] 检索证据态守卫: 缺 failed_paths 键按没有证据处理": {
+      "tests": [
+        "tests/agents/test_retrieval_truth_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_retrieval_truth_guard.py::TestClassifyRetrievalEvidence::test_missing_failed_paths_key_means_healthy"
+      ]
+    },
+    "[RT-06] 检索证据态守卫: 检索结果缺失也当成健康": {
+      "tests": [
+        "tests/agents/test_retrieval_truth_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_retrieval_truth_guard.py::TestClassifyRetrievalEvidence::test_none_retrieval_is_no_evidence"
+      ]
+    },
+    "[RT-07] 检索证据态守卫: 健康态的答案也挂降级说明": {
+      "tests": [
+        "tests/agents/test_retrieval_truth_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_retrieval_truth_guard.py::TestTroubleshootWiring::test_healthy_answer_has_no_degradation_notice"
+      ]
+    },
+    "[RT-08] 检索证据态守卫: 健康态的直答正文被吞掉": {
+      "tests": [
+        "tests/agents/test_retrieval_truth_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_retrieval_truth_guard.py::TestTroubleshootWiring::test_healthy_evidence_still_answers_directly"
+      ]
+    },
+    "[RT-09] 检索证据态守卫: 没有证据也当健康(直接答)": {
+      "tests": [
+        "tests/agents/test_retrieval_truth_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_retrieval_truth_guard.py::TestTroubleshootWiring::test_no_evidence_still_goes_to_diagnosis"
+      ]
+    },
+    "[RT-10] 检索证据态守卫: 答题 agent 无条件把检索当成弱证据": {
+      "tests": [
+        "tests/agents/test_retrieval_truth_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_retrieval_truth_guard.py::TestAnswerAgentsCarryTheNotice::test_clean_answer_has_no_notice[app.agents.business-business]"
+      ]
+    },
+    "[RT-11] 检索证据态守卫: 弱证据标记写成了 KB 无匹配": {
+      "tests": [
+        "tests/agents/test_retrieval_truth_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_retrieval_truth_guard.py::TestDiagnosticKbFastPath::test_kb_search_marks_unreliable_hits"
+      ]
+    },
+    "[RT-12] 检索证据态守卫: 弱证据命中不再跳过快通道": {
+      "tests": [
+        "tests/agents/test_retrieval_truth_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_retrieval_truth_guard.py::TestDiagnosticKbFastPath::test_unreliable_kb_hit_does_not_take_the_fast_path"
+      ]
+    },
+    "[RT-13] 检索证据态守卫: KB 快通道的检索结果被丢弃": {
+      "tests": [
+        "tests/agents/test_retrieval_truth_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_retrieval_truth_guard.py::TestDiagnosticKbFastPath::test_healthy_kb_hit_keeps_the_fast_path"
+      ]
+    },
+    "[RT-14] 检索证据态守卫: 答题 agent 自己抄了一份弱证据标注": {
+      "tests": [
+        "tests/agents/test_retrieval_truth_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_retrieval_truth_guard.py::TestSingleSource::test_answer_agents_import_the_shared_helper"
+      ]
+    },
+    "[RT-15] 检索证据态守卫: 证据状态字面量被抄了第二份": {
+      "tests": [
+        "tests/agents/test_retrieval_truth_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_retrieval_truth_guard.py::TestSingleSource::test_evidence_states_are_defined_only_once"
+      ]
+    },
+    "[RT-16] 检索证据态守卫: troubleshoot 自己抄了一份判据": {
+      "tests": [
+        "tests/agents/test_retrieval_truth_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_retrieval_truth_guard.py::TestSingleSource::test_troubleshoot_uses_the_shared_classifier"
+      ]
+    },
+    "[RT-17] 检索证据态守卫: 降级说明里混进了转人工关键词": {
+      "tests": [
+        "tests/agents/test_retrieval_truth_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_retrieval_truth_guard.py::TestUnreliableNotice::test_notice_does_not_trigger_safety_transfer_keywords"
+      ]
+    },
+    "[RT-18] 检索证据态守卫: 没有登记失败路径也当降级": {
+      "tests": [
+        "tests/agents/test_retrieval_truth_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_retrieval_truth_guard.py::TestUnreliableNotice::test_notice_is_empty_without_degradation"
+      ]
+    }
+  }
+}

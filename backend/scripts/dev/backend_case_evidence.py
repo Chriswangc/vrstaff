@@ -95,6 +95,10 @@ SNAPSHOT_PATHS: tuple[Path, ...] = (
     # ⭐ 批次 B1（2026-11-23）: HITL 三守卫（检索证据态 / 诊断预算 / 可观测性）
     #   三条专属变异的实测打红集合（3 条变异, 子集口径 --only=[HITL]）。
     _ASSURANCE / "B1-mutation-case-map.snapshot.json",
+    # ⭐ 批次 B2（2026-11-24）: 检索证据态守卫
+    #   （tests/agents/test_retrieval_truth_guard.py）18 条专属变异的实测打红集合
+    #   （18 条变异, 子集口径 --only=[RT-）⇒ 本文件 22 条待补测用例退休。
+    _ASSURANCE / "B2-mutation-case-map.snapshot.json",
 )
 
 #: 快照制品的 schema 版本（结构变了才 +1）
