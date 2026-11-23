@@ -440,6 +440,25 @@ def build_budgeted_tool(tool: Any, budget: DiagnosticBudget) -> Any:
 # 超限终态文案（唯一真相源）
 # ============================================================
 
+
+def log_budget_exceeded(log: logging.Logger, exc: DiagnosticBudgetExceeded) -> None:
+    """把「取证预算超限」记成**一行** warning（可观测性唯一出处）。
+
+    ⚠️⚠️ 文案纪律（守卫逐条验，见 tests/agents/test_hitl_observability_guard.py）：
+      · **只许**出现「kind」与「限额值」—— 不许出现用户输入 / 答案正文 /
+        文档内容 / 文件名 / 任何业务内容（日志会被采集进监控系统并长期留存）。
+      · **不许**含 safety 的 TRANSFER_KEYWORDS 五词 —— 否则运维在日志里搜
+        "未找到"会看到一堆假转人工信号。
+      · 三种 kind（rounds / round / total）**必须能一眼分开**：
+        它们对应完全不同的处置（轮数用尽 ⇒ 让用户补信息；单轮超时 ⇒ 上游慢；
+        总预算用尽 ⇒ 该拆任务）。
+      · **在哪一处打的**由 logger 的名字给出（调用方传自己模块的 logger）。
+    """
+    log.warning(
+        "[diagnostic-budget] 预算超限 kind=%s limit=%s",
+        exc.kind,
+        f"{exc.limit:g}",
+    )
 #: 现场信息清单（终态文案里给用户的"下一步"）
 _EVIDENCE_CHECKLIST = (
     "1. 完整报错信息与堆栈（原始文本，不要转述）\n"

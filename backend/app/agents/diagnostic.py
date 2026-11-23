@@ -41,6 +41,7 @@ from app.agents.diagnostic_budget import (
     budget_terminal_notice,
     build_budgeted_model,
     build_budgeted_tool,
+    log_budget_exceeded,
 )
 from app.agents.diagnostic_prompt import DIAGNOSTIC_SYSTEM_PROMPT
 from app.agents.diagnostic_tools import build_diagnostic_tools
@@ -286,11 +287,11 @@ class DiagnosticAgent:
             round_limit=self._budget.round_limit,
             total_limit=self._budget.total_limit,
         )
-        logger.warning(
-            "[diagnostic] 取证预算超限(kind=%s, detail=%s) ⇒ 返回终态（未定位到根因）",
-            exc.kind,
-            exc.detail,
-        )
+        # ⭐ 可观测性（2026-11-23）：「预算超限」此前只有终态文案（给用户看），
+        #   **日志里看不见** ⇒ 运维无法区分「慢」与「挂死」。
+        #   文案只有一份（diagnostic_budget.py::log_budget_exceeded），
+        #   且只许写 kind 与限额值。
+        log_budget_exceeded(logger, exc)
         self.last_assistant_message = notice
         self.report = notice
         # ⚠️ 终态**不是**追问: 不置 waiting_for_user ——
