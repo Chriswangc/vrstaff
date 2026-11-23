@@ -527,7 +527,7 @@ jobs:
     #     ⇒ 不许手抄冒充实测(下一轮全量实跑后由 `ci_timeout_budget.py backfill` 回填);
     #   · 模型口径的最慢片本来就 > 平台上限 360 ⇒ 上限按平台上限截断,
     #     靠的是**实测口径**(231 分钟)兜底 —— 本批 +15 条不改变这个结构。
-    # @budget entries: 1127
+    # @budget entries: 1130
     # @budget baseline_seconds: 2303.7
     # @budget per_entry_seconds: 10.59
     # @budget safety_factor: 8
