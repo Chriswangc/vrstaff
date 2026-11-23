@@ -19,6 +19,12 @@
 * ③ `_pending_measurement` 是**派生**的（由证据集重算）⇒
   手改清单而不改事实 ⇒ 立刻红。
 
+⭐ **理由文本也派生**（2026-11-23 补）:
+    「测过」与「打红过」是两件事 —— 标签**不在**证据集里 ⇒ 登记了但**没跑过**。
+    ⇒ 这类文件的待补测理由必须**点名那条已登记的专属变异**,
+      否则清单会写「补测办法：写一条冲着它来的专属变异」⇒
+      下一个登记的人会**再写一条重复的**（这条变异早就有了, 只差一轮实跑）。
+
 ⚠️⚠️ **一条铁律**（批次 8-AF 实测踩出来的）:
     **没被证明过的用例, 绝不能登记进矩阵。**
     矩阵守卫的 R5 只遍历「清单里登记过的用例」⇒
@@ -150,6 +156,12 @@ def build_expansion(
     """
     guard = _load_guard_module()
     red_by_label = guard._snapshot_red_pairs(evidence)
+    # ⭐ 「**测过**」与「**打红过**」是两件事, 理由里不能混:
+    #    · 在证据集里但打红集合为空 ⇒ 测过了, 那条变异没打红它
+    #    · **不在**证据集里            ⇒ 登记了但**根本还没跑**（快照里没它）
+    # ⇒ 后者才是「专属变异已存在、只差一轮实跑」的真相 ⇒ 理由必须说清,
+    #   否则清单会让人以为「这个文件压根没有专属变异」⇒ 于是又写一条重复的。
+    measured_labels = set((evidence.get("mapping") or {}).keys())
     proven: set[tuple[str, str]] = set()
     for pairs in red_by_label.values():
         proven |= pairs
@@ -243,8 +255,23 @@ def build_expansion(
                 f"8-AF 登记待补测：本文件 {len(actual)} 条用例里，{n_proven} 条已被实测证明"
                 f"（7X∪8Y 合并证据集），{n_reg} 条有专属变异登记；"
                 f"这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。"
-                f"补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
             )
+            # ⚠️ 本文件**已经**挂着专属变异、只是还没跑过 ⇒ 理由必须点名它,
+            #   否则清单会说「写一条冲着它来的专属变异」⇒ 下一个登记的人会
+            #   **再写一条重复的变异**（同一批守卫已经有专属变异了）。
+            unmeasured = [
+                label for label in mounted.get(rel, []) if label not in measured_labels
+            ]
+            if unmeasured:
+                reason += (
+                    "⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「"
+                    + "」「".join(unmeasured)
+                    + "」，但它**尚无实测快照**（证据集里查无此标签）⇒ "
+                    "它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑"
+                    "（**不要**再写一条重复的变异）。"
+                )
+            else:
+                reason += "补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
             exempt_out.append({"file": rel, "case": case, "kind": KIND_PENDING, "reason": reason})
             pending.append({"file": rel, "case": case, "reason": reason})
             seen_exempt.add(key)
