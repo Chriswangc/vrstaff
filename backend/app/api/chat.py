@@ -25,7 +25,7 @@ import json
 import logging
 import uuid
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
@@ -231,6 +231,7 @@ async def _stream_with_actions(
     user: UserContext | None = None,  # 体内各用点已带 if user 防御 (None = 匿名态)
     task_id: str = "",
     employee_id: str = "",
+    e2e_retrieval_evidence: str = "",
 ):
     """在流的全生命周期内挂上 ActionBus 的动作事件 sink。
 
@@ -250,6 +251,7 @@ async def _stream_with_actions(
         async for chunk in _stream_response(
             message, conversation_id, history, user=user, task_id=task_id,
             employee_id=employee_id, action_queue=queue,
+            e2e_retrieval_evidence=e2e_retrieval_evidence,
         ):
             yield chunk
 
@@ -799,6 +801,7 @@ async def _stream_response(
     #   有它不代表这是任务, 只代表这一轮该由该岗位身份作答。
     employee_id: str = "",
     action_queue: list[dict] | None = None,
+    e2e_retrieval_evidence: str = "",
 ):
     """
     流式生成对话回复
@@ -949,6 +952,8 @@ async def _stream_response(
                 task_id=task_id,
                 status="EXECUTING" if task_id else "",
                 employee_id=employee_id,
+                # ⭐ 仅 E2E 的检索证据态注入档位(空串 = 不注入 ⇒ 生产逐字等价)
+                e2e_retrieval_evidence=e2e_retrieval_evidence,
             )
             if history and not _has_checkpointer:
                 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
@@ -1387,6 +1392,7 @@ async def _stream_response(
 @router.post("")
 async def chat(
     body: ChatRequest,
+    request: Request,
     user: UserContext = Depends(get_current_user),
 ):
     """流式对话接口（SSE）- 需登录, 自动归属 user_id.
@@ -1399,6 +1405,30 @@ async def chat(
         return StreamingResponse(
             _stream_error("消息不能为空", body.task_id or ""),
             media_type="text/event-stream",
+        )
+
+    # ⭐⭐ 检索证据态注入点 —— **仅 E2E**（2026-11-23）
+    #   契约见 app/agents/evidence_injection.py（环境变量名/头名/档位逐字）。
+    #   ⚠️⚠️ **只有进程级模式是 request 时才读这个请求头** ——
+    #     生产不设 E2E_RETRIEVAL_EVIDENCE ⇒ 这里**连头都不看**
+    #     ⇒ 任何客户端带这个头都无效（不能把「检索半残」洗成「健康」，
+    #     也不能把"该说真话"的降级说明抹掉）。
+    #   ⚠️ 用 Request 而不是 Header(alias=...):
+    #     Header 参数会被 FastAPI **无条件解析**并出现在 OpenAPI 文档里
+    #     ⇒ 等于把一个测试旋钮写进公开接口契约；Request 让我们能真的
+    #     "不读"。
+    from app.agents.evidence_injection import (
+        HEADER_NAME,
+        LOG_PREFIX,
+        MODE_REQUEST,
+        process_mode,
+    )
+
+    e2e_evidence = ""
+    if process_mode() == MODE_REQUEST:
+        e2e_evidence = (request.headers.get(HEADER_NAME) or "").strip().lower()
+        logging.getLogger(__name__).debug(
+            "%s 请求级档位=%s（仅 E2E 模式生效）", LOG_PREFIX, e2e_evidence or "(空)"
         )
 
     # ⭐ conversation_id 兜底生成 (2026-10-05 E2E 发现): ChatRequest 注释
@@ -1430,6 +1460,7 @@ async def chat(
             user=user,
             task_id=body.task_id or "",
             employee_id=(body.employee_id or "").strip(),
+            e2e_retrieval_evidence=e2e_evidence,
         ),
         media_type="text/event-stream",
         headers={

@@ -20,6 +20,12 @@
   M3 那行 warning 里不许含 safety 的 TRANSFER_KEYWORDS 五词
   M4 预算超限 ⇒ 必须打那行 warning（带 kind 与限额值）
   M5 三种预算 kind 必须一眼能分开
+  M6 注入点默认关闭且返回原对象（生产逐字等价）
+  M7 非法环境变量取值不许被猜成某个档位
+  M8 请求级档位必须由进程级模式显式打开（客户端不能单发一个头强制）
+  M9 chat 入口只在请求级模式下读请求头
+  M10 state 键必须在 AgentState 里声明（否则被 LangGraph 静默丢弃）
+  M11 healthy 档不许伪造命中
 
 运行:
     cd backend && ./.venv/Scripts/python.exe \\
@@ -109,6 +115,50 @@ MUTATIONS: list[Mutation] = [
         new='        "[diagnostic-budget] 预算超限 kind=exceeded limit=%s",\n'
         '        f"{exc.limit:g}",',
         expect_red=["test_three_kinds_are_distinguishable"],
+    ),
+    # ---------------- 注入点 ----------------
+    Mutation(
+        name="M6 默认路径不再是原对象（生产等价性被破坏）",
+        rel_path="app/agents/evidence_injection.py",
+        old="    if override is None or override.state not in VALID_STATES:\n        return retrieval",
+        new="    if override is None or override.state not in VALID_STATES:\n        return dict(retrieval)",
+        expect_red=["test_default_is_inert_and_returns_the_same_object"],
+    ),
+    Mutation(
+        name="M7 非法环境变量取值被猜成 healthy（不许猜档位）",
+        rel_path="app/agents/evidence_injection.py",
+        old="            MODE_REQUEST,\n        )\n    return \"\"",
+        new="            MODE_REQUEST,\n        )\n    return STATE_HEALTHY",
+        expect_red=["test_invalid_env_value_turns_injection_off"],
+    ),
+    Mutation(
+        name="M8 请求级档位不查进程级模式（客户端单发一个头就能强制打开）",
+        rel_path="app/agents/evidence_injection.py",
+        old="    mode = process_mode()\n    if mode == MODE_REQUEST:",
+        new="    mode = process_mode()\n    if True:",
+        expect_red=["test_header_alone_does_not_inject"],
+    ),
+    Mutation(
+        name="M9 chat 入口无条件读请求头（生产也会被客户端强制）",
+        rel_path="app/api/chat.py",
+        old="    if process_mode() == MODE_REQUEST:",
+        new="    if True:",
+        expect_red=["test_header_is_ignored_without_the_env_var"],
+    ),
+    Mutation(
+        name="M10 state 键没在 AgentState 里声明（LangGraph 会静默丢弃它）",
+        rel_path="app/graph/state.py",
+        old="    e2e_retrieval_evidence: str\n",
+        new="",
+        expect_red=["test_state_key_must_be_declared_in_the_state_schema"],
+    ),
+    Mutation(
+        name="M11 healthy 档伪造命中（拿假事实骗测试）",
+        rel_path="app/agents/evidence_injection.py",
+        old='        out["failed_paths"] = [p for p in failed if p != SEMANTIC_PATH]',
+        new='        out["failed_paths"] = [p for p in failed if p != SEMANTIC_PATH]\n'
+        '        out["merged"] = merged + [{"source": "vector", "content": "[E2E 注入] 伪造命中"}]',
+        expect_red=["test_healthy_state_does_not_fabricate_hits"],
     ),
 ]
 

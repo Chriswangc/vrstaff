@@ -27,6 +27,7 @@ from langchain_core.messages import HumanMessage
 
 from app.agents.answer_prompt import build_answer_prompt
 from app.agents.base import BaseAgent, message_text
+from app.agents.evidence_injection import resolve_evidence_override
 from app.agents.retrieval_args import retrieve_for_answer
 from app.agents.retrieval_truth import (
     EVIDENCE_HEALTHY,
@@ -199,6 +200,9 @@ class TroubleshootingAgent(BaseAgent):
             #   注意这里**不能**写 `or None`: [] 是"对所有文档都无权"。
             diagnostic_agent = DiagnosticAgent(
                 permitted_doc_ids=state.get("permitted_doc_ids"),
+                # ⚠️ 证据态注入档位(E2E 用)同样传下去 —— 让诊断 KB 通道与主检索口
+                #   看到**同一个**档位, 否则同一个请求里两边判定会打架。
+                evidence_override=resolve_evidence_override(state),
             )
             report = diagnostic_agent.run(user_message)
             self.log(f"诊断完成 ({len(report)} 字符)")
