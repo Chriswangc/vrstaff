@@ -112,6 +112,26 @@ class Settings(BaseSettings):
     # 计价币种 (只影响前端显示符号, 不做汇率换算)。
     LLM_PRICE_CURRENCY: str = "CNY"
 
+    # ========== 诊断取证预算（2026-11-23）==========
+    # ⭐ 为什么诊断要单独有墙钟预算（而不是靠 LLM_TIMEOUT）：
+    #   LLM_TIMEOUT 管的是**一次** HTTP 调用（60s），而 SDK 还会重试 2 次
+    #   ⇒ 单次挂死的模型调用最坏 180s —— 正好是前端 e2e 的等待窗口
+    #   （frontend/e2e/*.spec.ts 的 180_000ms）⇒ 用户只能等超时，
+    #   而 LangGraph 的节点超时策略**只支持 async 节点**，同步诊断用不上。
+    #   所以这里另设两道闸：单轮 T 与整场总预算。
+    #
+    # T（单轮墙钟上限, 秒）= 30：
+    #   · 真实 LLM 单轮实测 2.84~3.14s（中位 2.86s, n=5, 绑 8 工具 + 诊断 prompt）
+    #   · 生产 agent_traces 的 llm span: p50 1.8s / p90 4.7s / p99 13.5s / max 61.5s
+    #     ⇒ 30s ≈ 2.2× p99，合法慢轮不会误杀；而"单次挂死"从最坏 180s 压到 30s
+    #   · search_kb 冷启（首次加载嵌入模型）实测 15.16s + 模型 3s ≈ 18s < 30s
+    # 总预算（秒）= 75：
+    #   · 合法最坏路径 ≈ 冷启 15s + 8 轮 × p90 4.7s ≈ 53s，留 ~40% 余量
+    #   · 8 轮 × T(30s) = 240s ⇒ 必须有总预算兜底，否则会吃满前端窗口
+    #   · 75 / 180 ≈ 42% ⇒ 距前端等待窗口还有 2.4 倍余量
+    DIAGNOSTIC_ROUND_TIMEOUT: float = 30.0
+    DIAGNOSTIC_TOTAL_TIMEOUT: float = 75.0
+
     # ========== Supervisor 编排 ==========
     # 回环上限 (跳数)。1 = 单跳 = 与编排重构前行为逐字一致 —— 这是回滚开关。
     SUPERVISOR_MAX_HOPS: int = 2
