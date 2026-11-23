@@ -42,6 +42,7 @@ import {
 import { freemem, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { EVIDENCE_OVERRIDE_ENV } from './retrievalEvidence'
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url))
 const FRONTEND_ROOT = resolve(__dirname, '..')
@@ -614,6 +615,15 @@ export default async function globalSetup(): Promise<void> {
         WEKNORA_ENABLED: 'false',
         TASK_SCHEDULER_ENABLED: 'false',
         VRSTAFF_DISABLE_MODEL_WARMUP: '1',
+        // ⭐⭐ 检索证据态注入点 (2026-11-23 · 健康态反证):
+        //   把「本轮跑批要用哪个证据态」的变量**透传给隔离后端**。
+        //   ⚠️ **只有显式设置了才透传** ⇒ 默认(=没设)时后端行为与今天**逐字相同**
+        //   (没设 = 不注入)。
+        //   ⚠️ 变量名/取值以**后端注入点契约**为准(见 e2e/retrievalEvidence.ts,
+        //     那里是 QA 侧唯一落点) —— 我**不猜**后端会读哪个名字。
+        ...(process.env[EVIDENCE_OVERRIDE_ENV]
+          ? { [EVIDENCE_OVERRIDE_ENV]: process.env[EVIDENCE_OVERRIDE_ENV]! }
+          : {}),
         // ⭐ 重排模型不加载 (2026-10-22 批次 7-H, 与后端 E2E 对齐):
         //   重排是进程内 ~2.2GB cross-encoder, 冷加载时 torch 反序列化
         //   **长时间独占 GIL** ⇒ 事件循环被饿死 —— 后端 E2E 实测: 预算早就
