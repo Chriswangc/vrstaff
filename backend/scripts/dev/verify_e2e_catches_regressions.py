@@ -12189,6 +12189,246 @@ def main() -> int:
             r"\1pass  # 变异: 证据不可信时不再打那行 warning",
             ["tests/agents/test_hitl_observability_guard.py"],
         ),
+        (
+            "[RT-01] 检索证据态守卫: 降级说明不再点明「语义检索不可用」",
+            # 退化: 降级说明文案里不再点明"语义检索不可用" ⇒ 用户把 BM25 词面命中
+            #   当成正常结论(说真话这条线断掉)。
+            # 为什么守卫会红: test_notice_says_the_evidence_is_weak 断言说明必须点明检索
+            #   能力受限; 同一份文案也是三个答题 agent 的标注出口 ⇒
+            #   test_answer_carries_notice_when_unreliable 与
+            #   test_append_helper_only_appends_when_unreliable 一并变红
+            #   (文案只有一份, 改它必然连带动到那几条 —— 不是重复登记)。
+            BACKEND_ROOT / "app" / "agents" / "retrieval_truth.py",
+            r'^(\s+)"（提示：本次语义检索不可用，以上内容仅来自关键词匹配，"',
+            r'\1"（提示：本次检索能力受限，以上内容仅来自关键词匹配，"  # 变异: 降级说明不再点明「语义检索不可用」',
+            ["tests/agents/test_retrieval_truth_guard.py"],
+        ),
+        (
+            "[RT-02] 检索证据态守卫: 直答判据取反(只有非健康才算能直答)",
+            # 退化: evidence_can_answer_directly 的判据从"健康才能直答"取反成
+            #   "不健康才能直答" ⇒ 健康检索不许直答、弱证据与无证据反而放行。
+            # 为什么守卫会红: 三条判据用例各断言一个输入的直答判据 ⇒ 取反后
+            #   test_healthy_when_nothing_failed /
+            #   test_keyword_only_hit_with_vector_down_is_unreliable / test_no_evidence
+            #   同时变红(同一个判据取反, 三条断言一起反)。
+            BACKEND_ROOT / "app" / "agents" / "retrieval_truth.py",
+            r'^(\s+)return classify_retrieval_evidence\(retrieval\) == EVIDENCE_HEALTHY$',
+            r'\1return classify_retrieval_evidence(retrieval) != EVIDENCE_HEALTHY  # 变异: 直答判据取反',
+            ["tests/agents/test_retrieval_truth_guard.py"],
+        ),
+        (
+            "[RT-03] 检索证据态守卫: 只有一条命中都没有才算健康",
+            # 退化: "语义路没故障 ⇒ 健康"这条捷径被改成"必须没有命中才算健康"
+            #   ⇒ 语义路活着但只有关键词命中(错误码/工单号全靠它)被误判成不可信。
+            # 为什么守卫会红: test_bm25_only_hit_while_vector_alive_is_healthy 断言
+            #   语义路活着时 BM25 命中仍是健康 ⇒ 变异后判成 unreliable ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "retrieval_truth.py",
+            r'^(\s+)if SEMANTIC_PATH not in failed:$',
+            r'\1if SEMANTIC_PATH not in failed and not _merged_items(retrieval):  # 变异: BM25 命中被误判成不可信',
+            ["tests/agents/test_retrieval_truth_guard.py"],
+        ),
+        (
+            "[RT-04] 检索证据态守卫: 图谱命中被当成弱路径",
+            # 退化: 弱路径集合里塞进"graph" ⇒ 图谱路的实体邻居(结构相关)被降级成
+            #   "相关性没被校验过"。
+            # 为什么守卫会红: test_graph_hit_is_not_downgraded_to_unreliable 断言图谱
+            #   命中不得降级 ⇒ 变异后判成 unreliable ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "retrieval_truth.py",
+            r'^(\s*)WEAK_PATHS = frozenset\(\{\"bm25\"\}\)$',
+            r'\1WEAK_PATHS = frozenset({"bm25", "graph"})  # 变异: 图谱命中被降级',
+            ["tests/agents/test_retrieval_truth_guard.py"],
+        ),
+        (
+            "[RT-05] 检索证据态守卫: 缺 failed_paths 键按没有证据处理",
+            # 退化: failed_paths 键缺失(老替身/老数据)不再按"没降级"处理, 而是当成
+            #   没有证据 ⇒ 老数据一进排障路径就被判成无据可依。
+            # 为什么守卫会红: test_missing_failed_paths_key_means_healthy 断言缺键 ⇒
+            #   健康 ⇒ 变异后判成 none ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "retrieval_truth.py",
+            r'^(\s+)if retrieval\.get\("is_high_risk"\):$',
+            r'\1if retrieval.get("is_high_risk") or "failed_paths" not in retrieval:  # 变异: 老数据缺 failed_paths 键',
+            ["tests/agents/test_retrieval_truth_guard.py"],
+        ),
+        (
+            "[RT-06] 检索证据态守卫: 检索结果缺失也当成健康",
+            # 退化: classify_retrieval_evidence(None) 不再判"没有证据", 改成"健康"
+            #   ⇒ 检索结果根本没拿到时也按健康作答(空结果硬答)。
+            # 为什么守卫会红: test_none_retrieval_is_no_evidence 断言 None ⇒ none
+            #   ⇒ 变异后判成 healthy ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "retrieval_truth.py",
+            r'^(\s+)return EVIDENCE_NONE(?=\n\s+if retrieval\.get\(\"is_high_risk\"\):)',
+            r'\1return EVIDENCE_HEALTHY  # 变异: 检索结果缺失也当成健康',
+            ["tests/agents/test_retrieval_truth_guard.py"],
+        ),
+        (
+            "[RT-07] 检索证据态守卫: 健康态的答案也挂降级说明",
+            # 退化: 健康检索的直答后面也挂一段"语义检索不可用" ⇒ 在所有答案上撒怀疑,
+            #   真降级被淹没(同族纪律见 app/agents/answer_prompt.py)。
+            # 为什么守卫会红: test_healthy_answer_has_no_degradation_notice 断言健康
+            #   答案里不许出现降级说明 ⇒ 变异后出现 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "troubleshoot.py",
+            r'^(\s+)\"agent_outputs\": \{self\.output_key: response\.content\},$',
+            r'\1"agent_outputs": {self.output_key: response.content + "\n\n" + retrieval_unreliable_notice(["vector"])},  # 变异: 健康态也加降级说明',
+            ["tests/agents/test_retrieval_truth_guard.py"],
+        ),
+        (
+            "[RT-08] 检索证据态守卫: 健康态的直答正文被吞掉",
+            # 退化: 健康检索的直答正文被截空 ⇒ 用户拿到一条空答案(该直答时没直答)。
+            # 为什么守卫会红: test_healthy_evidence_still_answers_directly 断言健康
+            #   命中必须直答 ⇒ 变异后正文为空 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "troubleshoot.py",
+            r'^(\s+)\"agent_outputs\": \{self\.output_key: response\.content\},$',
+            r'\1"agent_outputs": {self.output_key: response.content[:0]},  # 变异: 直答正文被吞掉',
+            ["tests/agents/test_retrieval_truth_guard.py"],
+        ),
+        (
+            "[RT-09] 检索证据态守卫: 没有证据也当健康(直接答)",
+            # 退化: 排障路径把"没有证据"也映射成健康 ⇒ 不进诊断门、不挂起 ⇒
+            #   前端又变成"180 秒无追问"(无命中也被当成可直答)。
+            # 为什么守卫会红: test_no_evidence_still_goes_to_diagnosis 断言无证据 ⇒
+            #   诊断取证 ⇒ 变异后直接作答 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "troubleshoot.py",
+            r'^(\s+)evidence = classify_retrieval_evidence\(retrieval\)$',
+            r'\1evidence = EVIDENCE_HEALTHY if classify_retrieval_evidence(retrieval) == EVIDENCE_NONE else classify_retrieval_evidence(retrieval)  # 变异: 没有证据也直接答',
+            ["tests/agents/test_retrieval_truth_guard.py"],
+        ),
+        (
+            "[RT-10] 检索证据态守卫: 答题 agent 无条件把检索当成弱证据",
+            # 退化: 业务答题 agent 无条件把检索当成"只有关键词命中" ⇒ 健康检索的
+            #   答案后面也被挂上降级说明。
+            # 为什么守卫会红: test_clean_answer_has_no_notice 断言健康答案必须原样输出
+            #   ⇒ 变异后多了降级说明 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "business.py",
+            r'^(\s+)\"business\": append_unreliable_notice\(response\.content, retrieval\)$',
+            r'\1"business": append_unreliable_notice(response.content, {**(retrieval or {}), "failed_paths": ["vector"], "merged": [{"source": "bm25"}]})  # 变异: 健康检索也被标成弱证据',
+            ["tests/agents/test_retrieval_truth_guard.py"],
+        ),
+        (
+            "[RT-11] 检索证据态守卫: 弱证据标记写成了 KB 无匹配",
+            # 退化: KB 检索的弱证据标记从 [KB_UNRELIABLE] 写成 [KB_EMPTY] ⇒ 上层以为
+            #   知识库没匹配, 弱证据那份"说真话"的说明也没上屏。
+            # 为什么守卫会红: test_kb_search_marks_unreliable_hits 断言弱证据命中必须
+            #   带 [KB_UNRELIABLE] 标记 ⇒ 变异后没有 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "diagnostic_tools.py",
+            r'^(\s+)"\[KB_UNRELIABLE\] 语义检索不可用，以下命中仅来自关键词匹配、"',
+            r'\1"[KB_EMPTY] 语义检索不可用，以下命中仅来自关键词匹配、"  # 变异: 弱证据标记写错',
+            ["tests/agents/test_retrieval_truth_guard.py"],
+        ),
+        (
+            "[RT-12] 检索证据态守卫: 弱证据命中不再跳过快通道",
+            # 退化: 诊断 Agent 的 KB 快通道不再认 [KB_UNRELIABLE] ⇒ 弱证据命中被当成
+            #   历史方案直接结案 ⇒ waiting_for_user 恒 False ⇒ 图挂不起来。
+            # 为什么守卫会红: test_unreliable_kb_hit_does_not_take_the_fast_path 断言
+            #   弱证据命中必须继续走取证循环 ⇒ 变异后直接返回 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "diagnostic.py",
+            r'^(\s+)if kb_result and "\[KB_EMPTY\]" not in kb_result and "\[KB_UNRELIABLE\]" not in kb_result:$',
+            r'\1if kb_result and "[KB_EMPTY]" not in kb_result:  # 变异: 弱证据命中被当成历史方案直接结案',
+            ["tests/agents/test_retrieval_truth_guard.py"],
+        ),
+        (
+            "[RT-13] 检索证据态守卫: KB 快通道的检索结果被丢弃",
+            # 退化: 诊断 Agent 把快通道的检索结果丢掉 ⇒ 健康命中也不再走快通道
+            #   (省一次 LLM 往返的优化被回退, 每次排障都得多跑一轮取证)。
+            # 为什么守卫会红: test_healthy_kb_hit_keeps_the_fast_path 断言健康命中
+            #   必须照旧走快通道 ⇒ 变异后进了取证循环 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "diagnostic.py",
+            r'^(\s+)kb_result = self\._search_kb_first\(user_message\)$',
+            r'\1kb_result = ""  # 变异: 快通道的检索结果被丢弃',
+            ["tests/agents/test_retrieval_truth_guard.py"],
+        ),
+        (
+            "[RT-14] 检索证据态守卫: 答题 agent 自己抄了一份弱证据标注",
+            # 退化: 知识答题 agent 不再走共享出口 append_unreliable_notice, 自己抄了
+            #   一份判据 ⇒ 三个答题 agent 各写一份(抄第二份就会漂, 且漂了没人报错)。
+            # 为什么守卫会红: test_answer_agents_import_the_shared_helper 断言三个答题
+            #   agent 必须用同一个出口 ⇒ 变异后 knowledge.py 里没有那个名字 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "knowledge.py",
+            r'(?s)^from app\.agents\.retrieval_truth import append_unreliable_notice\n(.*?)^            \"knowledge\": append_unreliable_notice\(response\.content, retrieval\),$',
+            r"""def _local_append_notice(text, retrieval):  # 变异: 自己抄一份弱证据标注的判据(第二份真相源)
+    # 不该存在的第二份判据: 抄 app/agents/retrieval_truth.py 的出口
+    from app.agents.retrieval_truth import (
+        EVIDENCE_UNRELIABLE,
+        classify_retrieval_evidence,
+        retrieval_unreliable_notice,
+    )
+    if classify_retrieval_evidence(retrieval) != EVIDENCE_UNRELIABLE:
+        return text
+    notice = retrieval_unreliable_notice((retrieval or {}).get("failed_paths"))
+    return f"{text}\n\n{notice}" if notice else text
+\1            "knowledge": _local_append_notice(response.content, retrieval),""",
+            ["tests/agents/test_retrieval_truth_guard.py"],
+        ),
+        (
+            "[RT-15] 检索证据态守卫: 证据状态字面量被抄了第二份",
+            # 退化: 排障路径把证据状态写成字面量 "none" 而不是共享常量 ⇒ 判据不再是
+            #   单一真相源(常量一改, 这里就悄悄漂)。
+            # 为什么守卫会红: test_evidence_states_are_defined_only_once 断言六个 agent
+            #   文件里不许出现证据状态字面量 ⇒ 变异后命中 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "troubleshoot.py",
+            r'^(\s+)if evidence == EVIDENCE_NONE:$',
+            r'\1if evidence == "none":  # 变异: 字面量被抄了第二份',
+            ["tests/agents/test_retrieval_truth_guard.py"],
+        ),
+        (
+            "[RT-16] 检索证据态守卫: troubleshoot 自己抄了一份判据",
+            # 退化: 排障路径不再用共享判据 classify_retrieval_evidence, 自己抄了一份
+            #   ⇒ 判据有两份, 漂了没有任何报错。
+            # 为什么守卫会红: test_troubleshoot_uses_the_shared_classifier 断言
+            #   troubleshoot.py 必须用共享判据 ⇒ 变异后文件里没有那个名字 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "troubleshoot.py",
+            r'(?s)^from app\.agents\.retrieval_truth import \(\n.*?\n\)\n(.*?)^        evidence = classify_retrieval_evidence\(retrieval\)$',
+            r"""from app.agents.retrieval_truth import (
+    EVIDENCE_HEALTHY,
+    EVIDENCE_NONE,
+    EVIDENCE_UNRELIABLE,
+    log_evidence_unreliable,
+    retrieval_unreliable_notice,
+)
+
+
+def _local_classify(retrieval):  # 变异: 判据被抄了第二份(第二份真相源)
+    # 不该存在的第二份判据: 抄 app/agents/retrieval_truth.py 的判据
+    from collections.abc import Mapping
+
+    if not isinstance(retrieval, Mapping):
+        return EVIDENCE_NONE
+    if retrieval.get("is_high_risk"):
+        return EVIDENCE_NONE
+    failed = {str(p) for p in (retrieval.get("failed_paths") or []) if p}
+    if "vector" not in failed:
+        return EVIDENCE_HEALTHY
+    sources = {str(i.get("source") or "") for i in (retrieval.get("merged") or [])}
+    if sources and sources <= {"bm25"}:
+        return EVIDENCE_UNRELIABLE
+    return EVIDENCE_HEALTHY
+
+
+\1        evidence = _local_classify(retrieval)""",
+            ["tests/agents/test_retrieval_truth_guard.py"],
+        ),
+        (
+            "[RT-17] 检索证据态守卫: 降级说明里混进了转人工关键词",
+            # 退化: 降级说明里出现 safety 的转人工关键词"无法解决" ⇒ 这条"如实告知
+            #   检索状态"的说明会把对话悄悄推向转人工。
+            # 为什么守卫会红: test_notice_does_not_trigger_safety_transfer_keywords 断言
+            #   说明里不许含 TRANSFER_KEYWORDS ⇒ 变异后命中 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "retrieval_truth.py",
+            r'^(\s+)"如需准确结论，请补充现场的报错信息与日志。）"$',
+            r'\1"如无法解决，请补充现场的报错信息与日志。）"  # 变异: 降级说明里混进了转人工关键词',
+            ["tests/agents/test_retrieval_truth_guard.py"],
+        ),
+        (
+            "[RT-18] 检索证据态守卫: 没有登记失败路径也当降级",
+            # 退化: 没有登记失败路径时也照样给降级说明 ⇒ 在所有答案上撒怀疑, 真降级
+            #   被淹没。
+            # 为什么守卫会红: test_notice_is_empty_without_degradation 断言没有降级时
+            #   说明必须是空串 ⇒ 变异后有说明 ⇒ 红。
+            BACKEND_ROOT / "app" / "agents" / "retrieval_truth.py",
+            r'^(\s+)if not failed_paths:\n\s+return \"\"$',
+            r"""\1if not failed_paths:  # 变异: 没有登记失败路径也当降级(在所有答案上撒怀疑)
+\1    failed_paths = ["vector"]""",
+            ["tests/agents/test_retrieval_truth_guard.py"],
+        ),
     ]
 
     # ── 只校验清单本身(不跑任何测试): --check-anchors ──────────────
