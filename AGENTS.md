@@ -1721,6 +1721,18 @@ WeKnora 8s、Neo4j 大盘 10s、模型加载 120s、扩展源 30s **早就有预
   任何"用失败证明有效"的工具，都必须先把这两类分开
 - **新守卫必须登记进 `BEHAVIOR_MUTATIONS`**（脚本自带 `_check_registry_freshness` 反向点名）——
   "忘了登记"是这条纪律最常见的失效方式：守卫写好了、测试全绿，但从未被证明有效，而流水线照样绿
+- ⭐⭐ **登记一条变异 = 一处改动牵「四处派生事实」**（2026-11-23 实测踩出来的同步链）：
+  往 `BEHAVIOR_MUTATIONS` 加条目，**不止改清单本身**，四处派生物必须同步 ——
+  ① 变异清单本体 `backend/scripts/dev/verify_e2e_catches_regressions.py`；
+  ② `.github/workflows/ci.yml` 的 `# @budget entries`（条目数变了 ⇒ 预算块过期 ⇒
+     `test_ci_timeout_budget_guard` 3 条红；`timeout-minutes` 一般不用动）；
+  ③ 覆盖矩阵清单 `backend/tests/data/backend_case_coverage.json`（守卫文件要进受管集合，
+     其每条用例要么"实测证明"、要么进待补测清单 ⇒ 否则 `test_backend_matrix_scope_guard` 2 条红；
+     **清单条目必须由 `scripts/dev/backend_matrix_expand.py write` 生成，不许手改**）；
+  ④ 实测快照 `deliverables/engineering-assurance/*.snapshot.json` + `backend_case_evidence.py`
+     的 `SNAPSHOT_PATHS`（**没落快照 = 该变异不算被证明**，只能留在待补测清单里）。
+  ⚠️ **前三处绿 ≠ 全量绿**：③④ 只有跑后端全量段 1（或清单 check + 快照落盘）才暴露 ——
+  实测就是前三处都绿、段 1 才红 2 条。
 - ⭐ **"变异后守卫仍绿"要先问"这个变异是空操作吗"，再问"守卫是不是坏了"**：
   实测踩到一条"转人工提示改回整轮次标志"的变异**一直绿**。真相是变异命中了
   `safety.py` 里**两处**同名 `if _hint not in answer:` 的**第一处**，而那一支
