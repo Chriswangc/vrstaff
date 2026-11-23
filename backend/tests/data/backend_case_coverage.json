@@ -50,6 +50,7 @@
       "[8-F] 拒绝后动作不落 REJECTED(账本停在待审批 ⇒ 看起来还在等批)"
     ]
   },
+  "tests/agents/test_diagnostic_budget_guard.py": {},
   "tests/agents/test_diagnostic_memory_write_failure.py": {
     "TestWriteOutcomeIsReported::test_both_fail_reports_not_stored": [
       "记忆写入失败仍返回 id（静默退化的记忆能力无法察觉）"
@@ -99,6 +100,7 @@
     ]
   },
   "tests/agents/test_highrisk_retrieval_return.py": {},
+  "tests/agents/test_hitl_observability_guard.py": {},
   "tests/agents/test_hop_primary_priority_guard.py": {
     "TestSelectPrimaryForState::test_falls_back_to_static_priority_without_produce_records": [
       "[w4] 融合：无产出记录时不再退回静态优先级"
@@ -121,6 +123,7 @@
       "生产者记录被摘掉（答案被谁覆盖无从追溯）"
     ]
   },
+  "tests/agents/test_retrieval_truth_guard.py": {},
   "tests/agents/test_safety_empty_answer_degradation.py": {
     "TestEmptyUpstreamAnswer::test_fallback_answer_is_produced": [
       "空答案不再产兜底答案（合规声明在整层跳过时缺失）"
@@ -1960,6 +1963,180 @@
       "reason": "8-AF 登记待补测：本文件 6 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestBudgetGates::test_normal_path_is_untouched",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestBudgetGates::test_round_cap_returns_the_terminal_state",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestBudgetGates::test_single_round_timeout_does_not_hang",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestBudgetGates::test_tool_timeout_does_not_hang",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestBudgetGates::test_total_budget_returns_the_terminal_state",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestBudgetPrimitives::test_breach_is_raised_by_the_next_round",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestBudgetPrimitives::test_call_raises_when_the_round_budget_is_exhausted",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestBudgetPrimitives::test_call_raises_when_the_total_budget_is_exhausted",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestBudgetPrimitives::test_round_cap_counts_rounds_not_tool_calls",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestBudgetSizing::test_frontend_wait_window_is_still_180s",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestBudgetSizing::test_round_budget_covers_the_legitimate_slow_round",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestBudgetSizing::test_round_budget_is_below_total_budget",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestBudgetSizing::test_total_budget_is_clearly_below_the_frontend_window",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestBudgetSizing::test_total_budget_is_load_bearing",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestEmployeePathCarriesTheNotice::test_employee_path_uses_the_shared_retrieval_helper",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestEmployeePathCarriesTheNotice::test_healthy_evidence_has_no_notice",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestEmployeePathCarriesTheNotice::test_unreliable_evidence_carries_the_notice",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestSingleSource::test_budget_limits_are_configured_in_one_place",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestSingleSource::test_terminal_notice_lives_only_in_the_budget_module",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestTerminalNotice::test_does_not_claim_success",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestTerminalNotice::test_does_not_trigger_safety_transfer_keywords",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestTerminalNotice::test_gives_the_next_step",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestTerminalNotice::test_says_the_root_cause_was_not_located",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestTerminalNotice::test_states_the_budget_that_was_hit",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestWiring::test_budget_is_reported_to_the_user_not_swallowed",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestWiring::test_budget_shell_calls_chat_invoke_exactly_once_per_model_call",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestWiring::test_budget_shell_inherits_the_metered_shell",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestWiring::test_graph_runs_the_budgeted_model",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestWiring::test_graph_runs_the_budgeted_tools",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
       "file": "tests/agents/test_diagnostic_memory_write_failure.py",
       "case": "TestReturnShape::test_all_fields_present",
       "kind": "pending",
@@ -2080,6 +2257,174 @@
       "reason": "8-AF 登记待补测：本文件 2 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestBudgetExceededLogLine::test_budget_log_text_lives_only_in_the_budget_module",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestBudgetExceededLogLine::test_budget_warning_contains_no_user_content",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestBudgetExceededLogLine::test_budget_warning_has_kind_and_limit",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestBudgetExceededLogLine::test_budget_warning_has_no_safety_transfer_keywords",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestBudgetExceededLogLine::test_three_kinds_are_distinguishable",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceInjection::test_both_retrieval_ports_see_the_same_state",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceInjection::test_contract_constants_are_pinned",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceInjection::test_default_is_inert_and_returns_the_same_object",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceInjection::test_each_state_reaches_the_right_verdict",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceInjection::test_empty_env_value_turns_injection_off",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceInjection::test_header_alone_does_not_inject",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceInjection::test_header_is_ignored_without_the_env_var",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceInjection::test_header_is_read_in_request_mode",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceInjection::test_healthy_state_does_not_fabricate_hits",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceInjection::test_injection_module_is_the_only_implementation",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceInjection::test_invalid_env_value_turns_injection_off",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceInjection::test_module_doc_says_it_is_not_a_production_backdoor",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceInjection::test_process_mode_ignores_the_request_value",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceInjection::test_request_mode_uses_the_state_value",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceInjection::test_request_mode_without_a_state_value_does_not_fall_back",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceInjection::test_state_key_must_be_declared_in_the_state_schema",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceInjection::test_the_verdict_still_comes_from_the_classifier",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceInjection::test_unreliable_state_needs_a_weak_path_hit",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceUnreliableLogLine::test_healthy_evidence_does_not_log_the_warning",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceUnreliableLogLine::test_log_line_contains_no_user_content",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceUnreliableLogLine::test_log_line_has_no_safety_transfer_keywords",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceUnreliableLogLine::test_log_text_lives_only_in_the_truth_module",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceUnreliableLogLine::test_unreliable_evidence_logs_one_warning_with_key_fields",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
       "file": "tests/agents/test_output_key_producer_attribution.py",
       "case": "TestDeclaredKeyInventory::test_business_agent_keys_match_inventory",
       "kind": "pending",
@@ -2156,6 +2501,162 @@
       "case": "test_every_answer_agent_calls_with_producer",
       "kind": "pending",
       "reason": "8-AF 登记待补测：本文件 17 条用例里，4 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestAnswerAgentsCarryTheNotice::test_answer_carries_notice_when_unreliable",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestAnswerAgentsCarryTheNotice::test_clean_answer_has_no_notice",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestClassifyRetrievalEvidence::test_bm25_only_hit_while_vector_alive_is_healthy",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestClassifyRetrievalEvidence::test_graph_hit_is_not_downgraded_to_unreliable",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestClassifyRetrievalEvidence::test_healthy_when_nothing_failed",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestClassifyRetrievalEvidence::test_keyword_only_hit_with_vector_down_is_unreliable",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestClassifyRetrievalEvidence::test_missing_failed_paths_key_means_healthy",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestClassifyRetrievalEvidence::test_no_evidence",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestClassifyRetrievalEvidence::test_none_retrieval_is_no_evidence",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestDiagnosticGateReceivesTheFollowup::test_unreliable_evidence_reaches_the_gate_with_truthful_question",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestDiagnosticKbFastPath::test_healthy_kb_hit_keeps_the_fast_path",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestDiagnosticKbFastPath::test_kb_search_marks_unreliable_hits",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestDiagnosticKbFastPath::test_unreliable_kb_hit_does_not_take_the_fast_path",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestSingleSource::test_answer_agents_import_the_shared_helper",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestSingleSource::test_evidence_states_are_defined_only_once",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestSingleSource::test_troubleshoot_uses_the_shared_classifier",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestTroubleshootWiring::test_followup_question_carries_the_degradation_truth",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestTroubleshootWiring::test_healthy_answer_has_no_degradation_notice",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestTroubleshootWiring::test_healthy_evidence_still_answers_directly",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestTroubleshootWiring::test_no_evidence_still_goes_to_diagnosis",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestTroubleshootWiring::test_unreliable_evidence_does_not_answer_directly",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestTroubleshootWiring::test_unreliable_evidence_suspends_the_graph",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestUnreliableNotice::test_append_helper_only_appends_when_unreliable",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestUnreliableNotice::test_notice_does_not_trigger_safety_transfer_keywords",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestUnreliableNotice::test_notice_is_empty_without_degradation",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestUnreliableNotice::test_notice_says_the_evidence_is_weak",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
     },
     {
       "file": "tests/agents/test_safety_empty_answer_degradation.py",
@@ -4265,6 +4766,151 @@
       "reason": "8-AF 登记待补测：本文件 6 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestBudgetGates::test_normal_path_is_untouched",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestBudgetGates::test_round_cap_returns_the_terminal_state",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestBudgetGates::test_single_round_timeout_does_not_hang",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestBudgetGates::test_tool_timeout_does_not_hang",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestBudgetGates::test_total_budget_returns_the_terminal_state",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestBudgetPrimitives::test_breach_is_raised_by_the_next_round",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestBudgetPrimitives::test_call_raises_when_the_round_budget_is_exhausted",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestBudgetPrimitives::test_call_raises_when_the_total_budget_is_exhausted",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestBudgetPrimitives::test_round_cap_counts_rounds_not_tool_calls",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestBudgetSizing::test_frontend_wait_window_is_still_180s",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestBudgetSizing::test_round_budget_covers_the_legitimate_slow_round",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestBudgetSizing::test_round_budget_is_below_total_budget",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestBudgetSizing::test_total_budget_is_clearly_below_the_frontend_window",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestBudgetSizing::test_total_budget_is_load_bearing",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestEmployeePathCarriesTheNotice::test_employee_path_uses_the_shared_retrieval_helper",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestEmployeePathCarriesTheNotice::test_healthy_evidence_has_no_notice",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestEmployeePathCarriesTheNotice::test_unreliable_evidence_carries_the_notice",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestSingleSource::test_budget_limits_are_configured_in_one_place",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestSingleSource::test_terminal_notice_lives_only_in_the_budget_module",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestTerminalNotice::test_does_not_claim_success",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestTerminalNotice::test_does_not_trigger_safety_transfer_keywords",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestTerminalNotice::test_gives_the_next_step",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestTerminalNotice::test_says_the_root_cause_was_not_located",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestTerminalNotice::test_states_the_budget_that_was_hit",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestWiring::test_budget_is_reported_to_the_user_not_swallowed",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestWiring::test_budget_shell_calls_chat_invoke_exactly_once_per_model_call",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestWiring::test_budget_shell_inherits_the_metered_shell",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestWiring::test_graph_runs_the_budgeted_model",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_diagnostic_budget_guard.py",
+      "case": "TestWiring::test_graph_runs_the_budgeted_tools",
+      "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
       "file": "tests/agents/test_diagnostic_memory_write_failure.py",
       "case": "TestReturnShape::test_all_fields_present",
       "reason": "8-AF 登记待补测：本文件 8 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
@@ -4365,6 +5011,146 @@
       "reason": "8-AF 登记待补测：本文件 2 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestBudgetExceededLogLine::test_budget_log_text_lives_only_in_the_budget_module",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestBudgetExceededLogLine::test_budget_warning_contains_no_user_content",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestBudgetExceededLogLine::test_budget_warning_has_kind_and_limit",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestBudgetExceededLogLine::test_budget_warning_has_no_safety_transfer_keywords",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestBudgetExceededLogLine::test_three_kinds_are_distinguishable",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceInjection::test_both_retrieval_ports_see_the_same_state",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceInjection::test_contract_constants_are_pinned",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceInjection::test_default_is_inert_and_returns_the_same_object",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceInjection::test_each_state_reaches_the_right_verdict",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceInjection::test_empty_env_value_turns_injection_off",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceInjection::test_header_alone_does_not_inject",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceInjection::test_header_is_ignored_without_the_env_var",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceInjection::test_header_is_read_in_request_mode",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceInjection::test_healthy_state_does_not_fabricate_hits",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceInjection::test_injection_module_is_the_only_implementation",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceInjection::test_invalid_env_value_turns_injection_off",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceInjection::test_module_doc_says_it_is_not_a_production_backdoor",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceInjection::test_process_mode_ignores_the_request_value",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceInjection::test_request_mode_uses_the_state_value",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceInjection::test_request_mode_without_a_state_value_does_not_fall_back",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceInjection::test_state_key_must_be_declared_in_the_state_schema",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceInjection::test_the_verdict_still_comes_from_the_classifier",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceInjection::test_unreliable_state_needs_a_weak_path_hit",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceUnreliableLogLine::test_healthy_evidence_does_not_log_the_warning",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceUnreliableLogLine::test_log_line_contains_no_user_content",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceUnreliableLogLine::test_log_line_has_no_safety_transfer_keywords",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceUnreliableLogLine::test_log_text_lives_only_in_the_truth_module",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_hitl_observability_guard.py",
+      "case": "TestEvidenceUnreliableLogLine::test_unreliable_evidence_logs_one_warning_with_key_fields",
+      "reason": "8-AF 登记待补测：本文件 28 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 可观测性守卫: 证据不可信时不再打那行 warning」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
       "file": "tests/agents/test_output_key_producer_attribution.py",
       "case": "TestDeclaredKeyInventory::test_business_agent_keys_match_inventory",
       "reason": "8-AF 登记待补测：本文件 17 条用例里，4 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
@@ -4428,6 +5214,136 @@
       "file": "tests/agents/test_output_key_producer_attribution.py",
       "case": "test_every_answer_agent_calls_with_producer",
       "reason": "8-AF 登记待补测：本文件 17 条用例里，4 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestAnswerAgentsCarryTheNotice::test_answer_carries_notice_when_unreliable",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestAnswerAgentsCarryTheNotice::test_clean_answer_has_no_notice",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestClassifyRetrievalEvidence::test_bm25_only_hit_while_vector_alive_is_healthy",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestClassifyRetrievalEvidence::test_graph_hit_is_not_downgraded_to_unreliable",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestClassifyRetrievalEvidence::test_healthy_when_nothing_failed",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestClassifyRetrievalEvidence::test_keyword_only_hit_with_vector_down_is_unreliable",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestClassifyRetrievalEvidence::test_missing_failed_paths_key_means_healthy",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestClassifyRetrievalEvidence::test_no_evidence",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestClassifyRetrievalEvidence::test_none_retrieval_is_no_evidence",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestDiagnosticGateReceivesTheFollowup::test_unreliable_evidence_reaches_the_gate_with_truthful_question",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestDiagnosticKbFastPath::test_healthy_kb_hit_keeps_the_fast_path",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestDiagnosticKbFastPath::test_kb_search_marks_unreliable_hits",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestDiagnosticKbFastPath::test_unreliable_kb_hit_does_not_take_the_fast_path",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestSingleSource::test_answer_agents_import_the_shared_helper",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestSingleSource::test_evidence_states_are_defined_only_once",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestSingleSource::test_troubleshoot_uses_the_shared_classifier",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestTroubleshootWiring::test_followup_question_carries_the_degradation_truth",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestTroubleshootWiring::test_healthy_answer_has_no_degradation_notice",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestTroubleshootWiring::test_healthy_evidence_still_answers_directly",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestTroubleshootWiring::test_no_evidence_still_goes_to_diagnosis",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestTroubleshootWiring::test_unreliable_evidence_does_not_answer_directly",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestTroubleshootWiring::test_unreliable_evidence_suspends_the_graph",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestUnreliableNotice::test_append_helper_only_appends_when_unreliable",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestUnreliableNotice::test_notice_does_not_trigger_safety_transfer_keywords",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestUnreliableNotice::test_notice_is_empty_without_degradation",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_retrieval_truth_guard.py",
+      "case": "TestUnreliableNotice::test_notice_says_the_evidence_is_weak",
+      "reason": "8-AF 登记待补测：本文件 26 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
     },
     {
       "file": "tests/agents/test_safety_empty_answer_degradation.py",
