@@ -4,7 +4,7 @@
 #   目的: 把「知识图谱相关的浏览器级回归」的环境前置一次性拉起来, 并复跑那 5 个
 #         spec 文件 (graph / views / dashboard / displayNames / extensions)。
 #
-#   为什么需要这个脚本 (三个坑, 都是本轮实测踩出来的):
+#   为什么需要这个脚本 (四个坑, 都是本轮实测踩出来的):
 #
 #   ① 容器没起 ⇒ /api/graph 502 ⇒ 那批用例整片红。
 #      backend/app/api/graph.py 把任何异常一律转成 HTTPException(502, ...),
@@ -21,6 +21,13 @@
 #      检索类用例会 skip。**这不是缺陷, 也不许为了跑绿去改预检阈值** ——
 #      本脚本只如实打印空闲内存, 让读报告的人知道 skip 的原因。
 #
+#   ④ 检索证据态注入通道没开 ⇒ 「HITL 健康态反证」那条用例会**必红**。
+#      隔离后端不挂嵌入模型 ⇒ 语义向量路恒故障 ⇒ 真实判定永远是「半残」⇒
+#      「检索健康 ⇒ 回答里不出现『语义检索不可用』」这条反证在真实环境里造不出来。
+#      后端为此留了一个**注入点**: E2E_RETRIEVAL_EVIDENCE=request 时才会读请求头
+#      X-E2E-Retrieval-Evidence (逐字契约见 backend/app/agents/evidence_injection.py
+#      与 frontend/e2e/retrievalEvidence.ts)。⇒ 本脚本默认打开这个通道 (见第 5 节)。
+#
 #   用法 (Git Bash / WSL / Linux 均可):
 #     bash ops/run_graph_e2e_suite.sh
 #   可选环境变量:
@@ -28,6 +35,7 @@
 #     E2E_FRONTEND_PORT=13100  vite 端口 (默认 13100, 与 playwright.config.ts 一致)
 #     E2E_BACKEND_PORT=18999  隔离后端端口 (默认 18999, 与 globalSetup 一致)
 #     SKIP_PLAYWRIGHT=1        只做环境前置与连通性自检, 不跑 Playwright
+#     E2E_RETRIEVAL_EVIDENCE   检索证据态注入开关 (默认 request; 外部已设就用外部的值)
 #   ⚠️ 本脚本**不停止容器** —— 起完就留着, 方便人手工复验;
 #      要停自己动手: docker stop vrstaff-neo4j vrstaff-milvus
 #
@@ -149,7 +157,59 @@ export NEO4J_PASSWORD
 echo
 echo "--- Neo4j 凭据已从 docker/.env 注入环境 (明文不打印) ---"
 
-# ---------- 5) 连通性自检: 用后端自己的 settings + 驱动查一次 ----------
+# ---------- 5) 打开检索证据态注入通道 (E2E_RETRIEVAL_EVIDENCE) ----------
+# 为什么需要它 (2026-11-23 · 浏览器级「HITL 健康态反证」):
+#   隔离 e2e 后端**不挂嵌入模型** (见 globalSetup.ts::MODELS_RAM_BUDGET_MB)
+#   ⇒ 语义向量路必然故障 ⇒ 检索恒为「半残」(unreliable)
+#   ⇒ 「检索健康 ⇒ 回答里不出现『语义检索不可用』」这条反证在真实环境里**造不出来**。
+#   后端为此留了一个**测试注入点**: E2E_RETRIEVAL_EVIDENCE=request 时, 后端才去读
+#   请求头 X-E2E-Retrieval-Evidence (逐字契约见 backend/app/agents/evidence_injection.py
+#   与 frontend/e2e/retrievalEvidence.ts —— 同一份契约的两个落点, 不许各抄一份)。
+#
+# 关掉会怎样:
+#   不设这个变量 ⇒ 后端**完全不看**请求头 ⇒ 那一轮仍是「半残」⇒
+#   frontend/e2e/hitl.spec.ts 的「健康态反证」用例**必红**, 报错信息就是
+#   「本轮跑批没有打开请求级通道」。那是**红得有名有姓**(它验的就是"注入到底生效没有"),
+#   不是误报 ⇒ 不能靠"改用例"绕过, 只能把通道打开。
+#
+# 影响面 (为什么敢默认打开):
+#   · 只作用于**本脚本起的这次 e2e 隔离后端**: globalSetup 用 ...process.env 起
+#     uvicorn 子进程 ⇒ 子进程继承得到 ⇒ 生产 profile 不受这条链路影响。
+#   · 生产 profile 不设这个变量 ⇒ backend/app/agents/evidence_injection.py 的注入
+#     代码一行都不走 ⇒ 检索结果与注入前**逐字等价**。
+#   · 开发实况 (backend/.env / 手工起的 uvicorn) 不受影响: 本脚本不碰 backend/.env,
+#     也不重启任何开发实例。
+#
+# 外部已经显式设置过 ⇒ 用外部的值, **不覆盖**别人的设置 (哪怕外部故意设成空串
+# = 故意关掉通道, 也照办; 那种情况下健康态反证用例会红, 属预期)。
+#
+# 取值语义 (逐字契约, backend/app/agents/evidence_injection.py::resolve_evidence_override):
+#   request              ⇒ 打开请求级通道: 只在请求带了 X-E2E-Retrieval-Evidence 时改写那一轮
+#   healthy/none/...     ⇒ 进程级强制该档位, 请求头被忽略 ⇒ 请求级通道**未**开
+#   未设 / 空 / 非法取值 ⇒ 注入关闭, 请求头也不读
+if [ "${E2E_RETRIEVAL_EVIDENCE+set}" = "set" ]; then
+  EVIDENCE_SOURCE="外部显式设置 (不覆盖)"
+else
+  E2E_RETRIEVAL_EVIDENCE="request"
+  EVIDENCE_SOURCE="脚本默认"
+fi
+export E2E_RETRIEVAL_EVIDENCE
+
+echo
+echo "--- 检索证据态注入通道 ---"
+echo "  E2E_RETRIEVAL_EVIDENCE=$E2E_RETRIEVAL_EVIDENCE  ($EVIDENCE_SOURCE)"
+case "$E2E_RETRIEVAL_EVIDENCE" in
+  request)
+    echo "  ⇒ request ⇒ 打开请求级通道 (后端才会读 X-E2E-Retrieval-Evidence)" ;;
+  healthy|none|unreliable)
+    echo "  ⇒ $E2E_RETRIEVAL_EVIDENCE ⇒ 进程级强制该档位 ⇒ 请求头被忽略、请求级通道**未**打开"
+    echo "     ⇒ HITL 健康态反证用例会红 (红得有名有姓: 通道没开)" ;;
+  *)
+    echo "  ⚠️ 取值不在 {request,healthy,none,unreliable} ⇒ 后端会忽略它并关闭注入"
+    echo "     ⇒ HITL 健康态反证用例会红 (红得有名有姓: 通道没开)" ;;
+esac
+
+# ---------- 6) 连通性自检: 用后端自己的 settings + 驱动查一次 ----------
 echo
 echo "--- Neo4j 连通性自检 ---"
 PY="$BACKEND_DIR/.venv/Scripts/python.exe"
@@ -174,12 +234,13 @@ else
   echo "  (没找到后端 venv 的 python, 跳过自检)"
 fi
 
-# ---------- 6) 跑 Playwright ----------
+# ---------- 7) 跑 Playwright ----------
 if [ "${SKIP_PLAYWRIGHT:-0}" = "1" ]; then
   echo
   echo "SKIP_PLAYWRIGHT=1 ⇒ 只做环境前置, 不跑 Playwright。"
-  echo "要跑就执行:"
-  echo "  cd $FRONTEND_DIR && npx playwright test $E2E_SPECS"
+  echo "要跑就执行(下面这条命令要**自带** E2E_RETRIEVAL_EVIDENCE —— 本脚本 export 的值"
+  echo "只活在本脚本的子 shell 里, 你在新终端里手敲不会继承 ⇒ 漏了它 HITL 健康态反证用例会红):"
+  echo "  cd $FRONTEND_DIR && E2E_RETRIEVAL_EVIDENCE=$E2E_RETRIEVAL_EVIDENCE npx playwright test $E2E_SPECS"
   exit 0
 fi
 
