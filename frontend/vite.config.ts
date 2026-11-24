@@ -31,7 +31,16 @@ export default defineConfig({
     },
   },
   server: {
-    port: 3000,
+    // ⚠️ 端口**可配置**，唯一真相源是环境变量 FRONTEND_PORT（start.sh 用同一个）。
+    //   默认 3100 而不是 3000：**3000 落在 Windows 的排除端口区间**里
+    //   （Docker Desktop / HNS 保留 2942-3041，IPv4 与 IPv6 都占）
+    //   ⇒ bind 直接报 "EACCES: permission denied ::1:3000"
+    //   ⇒ Vite 起不来 ⇒ start.sh 在前端这一步 exit 1（2026-11-24 实测）。
+    //   可用 FRONTEND_PORT=xxxx 覆盖（改完记得同步后端 CORS 白名单）。
+    // ⚠️ strictPort：端口被占时**直接失败**，不要静默挪到下一个端口 ——
+    //   静默挪端口会让用户按提示的 URL 访问到别处，正是"验证对象错了"那类事故。
+    port: Number(process.env.FRONTEND_PORT || 3100),
+    strictPort: true,
     proxy: {
       '/api': {
         // ⭐ 代理目标可用 env 覆盖 (E2E 用): 默认 18000 是开发端口, 而

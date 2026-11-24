@@ -113,7 +113,13 @@ mkdir -p "$RUN_DIR" "$LOG_DIR"
 
 NEO4J_CONTAINER="vrstaff-neo4j"
 BACKEND_PORT=18000   # 8000 在 Windows/WSL2 上被 socket 权限锁，改高位端口
-FRONTEND_PORT=3000
+# ⚠️ 前端端口：3000 落在 Windows 的**排除端口区间**里（Docker Desktop / HNS 保留
+#   2942-3041，IPv4 + IPv6 都占）⇒ bind 直接 EACCES: permission denied ::1:3000
+#   ⇒ Vite 起不来 ⇒ 本脚本在前端这一步 exit 1（2026-11-24 实测；同 BACKEND_PORT 8000 那类坑）。
+#   所以默认改成 3100（区间外），并且**可配置**：FRONTEND_PORT=xxxx ./start.sh start
+#   （frontend/vite.config.ts 读同一个环境变量 ⇒ 端口只有一个真相源）。
+FRONTEND_PORT=${FRONTEND_PORT:-3100}
+export FRONTEND_PORT
 
 # ---------- Milvus / 内嵌 etcd ----------
 # ⚠️ 下面几个容器/卷/地址都可以被环境变量覆盖，**默认值就是生产值**。
@@ -1052,10 +1058,41 @@ cmd_start() {
     wait
 }
 
+# ---------- 按端口兜底清理（孤儿进程） ----------
+# ⚠️ 为什么需要: pid 文件记的是 npm 包装进程, 而真正的 vite 是它的子孙进程;
+#   一旦 pid 文件被删/丢了(例如上次 start 被中途 kill), 那个 vite 就会**活下来**
+#   ⇒ 下次 start 撞端口(2026-11-24 实测: stop 之后 3100 仍在监听 ⇒ 前端起不来)。
+#   所以 stop 必须**按端口**再清一遍, 不依赖 pid 文件的父子关系。
+kill_port() {
+    local port="${1:-}"
+    [ -n "$port" ] || return 0
+    command -v netstat >/dev/null 2>&1 || return 0
+    local pids
+    pids=$(netstat -ano 2>/dev/null | grep -E "LISTENING" | grep -E "[:.]${port}[[:space:]]" | awk '{print $NF}' | sort -u)
+    for p in $pids; do
+        [ -n "$p" ] || continue
+        if command -v taskkill >/dev/null 2>&1; then
+            taskkill //F //T //PID "$p" >/dev/null 2>&1 || true
+        else
+            kill "$p" >/dev/null 2>&1 || true
+        fi
+    done
+}
+
 cmd_stop() {
     info "停止后端与前端..."
     kill_pid "$RUN_DIR/backend.pid"
     kill_pid "$RUN_DIR/frontend.pid"
+    # 兜底: 按端口清孤儿 —— pid 文件记的是 npm 包装进程, 真正的 vite 是它的子孙;
+    #   一旦 pid 文件被删/丢了(例如上次 start 被中途 kill), 那个 vite 会**活下来**
+    #   ⇒ 下次 start 撞端口(2026-11-24 实测: stop 之后 3100 仍在监听 ⇒ 前端起不来)。
+    kill_port "$BACKEND_PORT"
+    kill_port "$FRONTEND_PORT"
+    sleep 1
+    # 第二遍: 端口释放有延迟, 且 kill_pid 可能只杀掉了包装进程 ⇒ 复查一次
+    kill_port "$BACKEND_PORT"
+    kill_port "$FRONTEND_PORT"
+    sleep 1
 
     info "停止 Neo4j + Milvus 容器..."
     compose stop neo4j milvus >/dev/null 2>&1 || true

@@ -466,9 +466,11 @@ app.add_middleware(
     # 生产环境按前端部署域名配置 (环境变量 CORS_ALLOWED_ORIGINS, 逗号分隔)
     allow_origins=[
         "http://localhost:5173",   # Vite dev 默认端口
-        "http://localhost:3000",   # 备用端口
+        "http://localhost:3000",   # 兼容旧开发端口（3000 在 Windows 排除区间内，默认已改 3100）
+        "http://localhost:3100",   # 当前开发端口（与 frontend/vite.config.ts 默认一致）
         "http://127.0.0.1:5173",
         "http://127.0.0.1:3000",
+        "http://127.0.0.1:3100",
     ],
     allow_credentials=False,        # JWT 走 Authorization header, 无需 cookie
     allow_methods=["*"],
