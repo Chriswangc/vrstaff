@@ -33,7 +33,7 @@ async def search_mcp(query: str, config: dict) -> list[dict]:
       command: str (stdio 模式必填)
       args: list[str] (stdio 模式可选)
       env: dict[str, str] (stdio 模式可选)
-      url: str (SSE 模式必填, e.g. http://localhost:3000/sse)
+      url: str (SSE 模式必填, e.g. http://localhost:3100/sse)
       tool_name: str (默认 'search')
       tool_args: dict (默认 {'query': query})
     返回: list[dict], 每条 {id, content, title, score}

@@ -96,11 +96,11 @@ cp backend/.env.example backend/.env
 ./start.sh            # Windows: 双击 start.bat 或 cmd 下运行
 
 # 4. 浏览器访问
-# - 前端:http://localhost:3000
+# - 前端:http://localhost:3100
 # - 后端 API:http://localhost:18000/docs
 ```
 
-> ⚠️ 端口在 `frontend/vite.config.ts`(3000,`/api` 代理到 18000)与
+> ⚠️ 端口在 `frontend/vite.config.ts`(3100,`/api` 代理到 18000)与
 > `backend/.env` 的 `PORT` 各定义一次。改端口要**两边同时改**,单改一边前端
 > 会 404。
 
