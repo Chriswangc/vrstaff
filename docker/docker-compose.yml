@@ -220,7 +220,16 @@ services:
       dockerfile: Dockerfile
     container_name: vrstaff-frontend
     ports:
-      - "3000:3000"
+      # ⚠️ **宿主端口可配**（2026-11-24）：默认 3100，不是 3000。
+      #   理由与 frontend/vite.config.ts 的默认值同源：**3000 落在 Windows 的
+      #   排除端口区间**里（Docker Desktop / HNS 保留 2942-3041，IPv4 与 IPv6
+      #   都占）⇒ 宿主端口发布同样会 EACCES ⇒ 容器化前端照样起不来
+      #   （2026-11-24 实测，与 dev server 的 `listen EACCES ::1:3000` 同根因）。
+      #   ⚠️ **容器内部仍是 3000**（nginx 在容器里 listen 3000）——
+      #   改的是"宿主上暴露在哪个口"，不是容器内的监听口。
+      #   覆盖方式：`FRONTEND_PORT=xxxx docker compose up -d`
+      #   （与 start.sh / vite.config.ts 共用同一个环境变量名 ⇒ 三处单一真相源）
+      - "${FRONTEND_PORT:-3100}:3000"
     depends_on:
       - backend
     # ⭐ 存活探针 (2026-10-22 批次 7-G, E-9): nginx 起来了就回 200。
