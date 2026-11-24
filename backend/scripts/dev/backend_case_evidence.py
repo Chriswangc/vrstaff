@@ -105,6 +105,11 @@ SNAPSHOT_PATHS: tuple[Path, ...] = (
     #   （59 条变异, 子集口径 --only=[DB- / --only=[OB-）⇒ 两个文件各 27 条
     #   待补测用例（共 54 条）退休。
     _ASSURANCE / "B3-mutation-case-map.snapshot.json",
+    # ⭐ 批次 B4（2026-11-24 · 运维 SRE）: 前端端口对齐守卫
+    #   （backend/tests/test_frontend_port_alignment.py）[FP-01] 专属变异的
+    #   实测打红集合（1 条变异, 子集口径 --only=[FP-01]）⇒ 本文件 2 条用例
+    #   退休（test_r1_... 与 test_real_files_have_no_problems）。
+    _ASSURANCE / "B4-mutation-case-map.snapshot.json",
 )
 
 #: 快照制品的 schema 版本（结构变了才 +1）
