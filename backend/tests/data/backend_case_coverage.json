@@ -1084,6 +1084,11 @@
       "[8-AE] 判定层把过期证据当成谎报(改名即报红)"
     ]
   },
+  "tests/test_frontend_port_alignment.py": {
+    "TestFrontendPortContract::test_r1_start_sh_and_vite_defaults_match": [
+      "[FP-01] 前端端口守卫: vite 默认端口被改回 3000（Windows 排除端口区间）"
+    ]
+  },
   "tests/test_graph_permission_bypass.py": {
     "test_graph_api_passes_empty_list_not_none": [
       "图谱权限绕过守卫（把空权限改回 None = 不过滤）"
@@ -3577,6 +3582,96 @@
       "reason": "8-AF 登记待补测：本文件 11 条用例里，6 条已被实测证明（7X∪8Y 合并证据集），4 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
+      "file": "tests/test_frontend_port_alignment.py",
+      "case": "TestCriteriaCanGoRed::test_detects_blind_extraction",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 17 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_frontend_port_alignment.py",
+      "case": "TestCriteriaCanGoRed::test_detects_compose_healthcheck_pointing_at_host_port",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 17 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_frontend_port_alignment.py",
+      "case": "TestCriteriaCanGoRed::test_detects_compose_with_hardcoded_host_port",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 17 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_frontend_port_alignment.py",
+      "case": "TestCriteriaCanGoRed::test_detects_cors_missing_frontend_port",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 17 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_frontend_port_alignment.py",
+      "case": "TestCriteriaCanGoRed::test_detects_missing_strict_port",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 17 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_frontend_port_alignment.py",
+      "case": "TestCriteriaCanGoRed::test_detects_port_inside_excluded_range",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 17 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_frontend_port_alignment.py",
+      "case": "TestCriteriaCanGoRed::test_detects_start_sh_and_vite_mismatch",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 17 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_frontend_port_alignment.py",
+      "case": "TestCriteriaCanGoRed::test_detects_vite_port_not_env_driven",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 17 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_frontend_port_alignment.py",
+      "case": "TestCriteriaCanGoRed::test_good_sample_reports_nothing",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 17 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_frontend_port_alignment.py",
+      "case": "TestFrontendPortContract::test_r2_both_sides_drive_port_from_same_env_var",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 17 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_frontend_port_alignment.py",
+      "case": "TestFrontendPortContract::test_r3_vite_enables_strict_port",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 17 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_frontend_port_alignment.py",
+      "case": "TestFrontendPortContract::test_r4_default_port_not_in_live_excluded_ranges",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 17 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_frontend_port_alignment.py",
+      "case": "TestFrontendPortContract::test_r4_default_port_not_in_windows_excluded_ranges",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 17 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_frontend_port_alignment.py",
+      "case": "TestFrontendPortContract::test_r5_compose_publishes_configurable_host_port",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 17 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_frontend_port_alignment.py",
+      "case": "TestFrontendPortContract::test_r6_cors_whitelist_contains_default_frontend_port",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 17 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
       "file": "tests/test_graph_permission_bypass.py",
       "case": "test_get_graph_dst_query_uses_the_same_visibility_predicate",
       "kind": "pending",
@@ -5571,6 +5666,81 @@
       "file": "tests/test_frontend_measurement_backing_guard.py",
       "case": "test_resolve_case_picks_longest_suffix",
       "reason": "8-AF 登记待补测：本文件 11 条用例里，6 条已被实测证明（7X∪8Y 合并证据集），4 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_frontend_port_alignment.py",
+      "case": "TestCriteriaCanGoRed::test_detects_blind_extraction",
+      "reason": "8-AF 登记待补测：本文件 17 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_frontend_port_alignment.py",
+      "case": "TestCriteriaCanGoRed::test_detects_compose_healthcheck_pointing_at_host_port",
+      "reason": "8-AF 登记待补测：本文件 17 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_frontend_port_alignment.py",
+      "case": "TestCriteriaCanGoRed::test_detects_compose_with_hardcoded_host_port",
+      "reason": "8-AF 登记待补测：本文件 17 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_frontend_port_alignment.py",
+      "case": "TestCriteriaCanGoRed::test_detects_cors_missing_frontend_port",
+      "reason": "8-AF 登记待补测：本文件 17 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_frontend_port_alignment.py",
+      "case": "TestCriteriaCanGoRed::test_detects_missing_strict_port",
+      "reason": "8-AF 登记待补测：本文件 17 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_frontend_port_alignment.py",
+      "case": "TestCriteriaCanGoRed::test_detects_port_inside_excluded_range",
+      "reason": "8-AF 登记待补测：本文件 17 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_frontend_port_alignment.py",
+      "case": "TestCriteriaCanGoRed::test_detects_start_sh_and_vite_mismatch",
+      "reason": "8-AF 登记待补测：本文件 17 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_frontend_port_alignment.py",
+      "case": "TestCriteriaCanGoRed::test_detects_vite_port_not_env_driven",
+      "reason": "8-AF 登记待补测：本文件 17 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_frontend_port_alignment.py",
+      "case": "TestCriteriaCanGoRed::test_good_sample_reports_nothing",
+      "reason": "8-AF 登记待补测：本文件 17 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_frontend_port_alignment.py",
+      "case": "TestFrontendPortContract::test_r2_both_sides_drive_port_from_same_env_var",
+      "reason": "8-AF 登记待补测：本文件 17 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_frontend_port_alignment.py",
+      "case": "TestFrontendPortContract::test_r3_vite_enables_strict_port",
+      "reason": "8-AF 登记待补测：本文件 17 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_frontend_port_alignment.py",
+      "case": "TestFrontendPortContract::test_r4_default_port_not_in_live_excluded_ranges",
+      "reason": "8-AF 登记待补测：本文件 17 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_frontend_port_alignment.py",
+      "case": "TestFrontendPortContract::test_r4_default_port_not_in_windows_excluded_ranges",
+      "reason": "8-AF 登记待补测：本文件 17 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_frontend_port_alignment.py",
+      "case": "TestFrontendPortContract::test_r5_compose_publishes_configurable_host_port",
+      "reason": "8-AF 登记待补测：本文件 17 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_frontend_port_alignment.py",
+      "case": "TestFrontendPortContract::test_r6_cors_whitelist_contains_default_frontend_port",
+      "reason": "8-AF 登记待补测：本文件 17 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/test_graph_permission_bypass.py",

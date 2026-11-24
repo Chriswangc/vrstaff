@@ -13184,6 +13184,32 @@ _BUDGET_LOG_PREFIX = "[diagnostic-budget]"
             '_E2E_EVIDENCE_ENV_VAR = "E2E_RETRIEVAL_EVIDENCE"',
             ["tests/agents/test_hitl_observability_guard.py"],
         ),
+        # ============================================================
+        # 批次 B4（2026-11-24 · 运维 SRE）: 前端端口对齐守卫
+        #   （backend/tests/test_frontend_port_alignment.py）
+        # ============================================================
+        # ⭐ 为什么这一条打**前端**而不是后端:
+        #   前端端口契约是**两份真相源**(start.sh 的默认值 + vite.config.ts
+        #   的默认值), 两者只要不一致 ⇒ "改端口永远改不全"。所以这条变异
+        #   打的是 vite.config.ts 那一行 —— 缺陷真正发生的那一层。
+        (
+            "[FP-01] 前端端口守卫: vite 默认端口被改回 3000（Windows 排除端口区间）",
+            # 退化: vite.config.ts 的默认端口从 3100 被改回 3000 ⇒
+            #   ① start.sh(3100) 与 vite(3000) 两份真相源**不一致**
+            #     ⇒ 用户改了 start.sh 的端口、vite 还在 3000 ⇒ 前端起不来;
+            #   ② 3000 落在 Windows 的排除端口区间(2942-3041)里
+            #     ⇒ bind 直接 EACCES(permission denied)⇒ Vite 起不来。
+            # 为什么守卫会红: test_r1_start_sh_and_vite_defaults_match 断言
+            #   两处默认值**同值** ⇒ 3100 != 3000 ⇒ 红;
+            #   test_r4_default_port_not_in_windows_excluded_ranges 断言默认
+            #   端口不在排除区间 ⇒ 3000 在区间里 ⇒ 红。
+            # ⚠️ 本条只改 **.ts** 的一行, 不动 start.sh/compose/CORS ——
+            #   那三处由同文件的其他用例守着(改它们是别的性质, 不能混进这条)。
+            BACKEND_ROOT.parent / "frontend" / "vite.config.ts",
+            r"port: Number\(process\.env\.FRONTEND_PORT \|\| 3100\),",
+            "port: Number(process.env.FRONTEND_PORT || 3000),  // 变异: 默认前端端口被改回 3000",
+            ["tests/test_frontend_port_alignment.py"],
+        ),
     ]
 
     # ── 只校验清单本身(不跑任何测试): --check-anchors ──────────────
