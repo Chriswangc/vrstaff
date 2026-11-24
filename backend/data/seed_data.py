@@ -290,6 +290,24 @@ def seed_retrieval() -> bool:
         #   "retrieval 导入失败", 看不出是哪一路废的(成功日志掩盖失败的老毛病)。
         vector_failed = False
         try:
+            # ⚠️⚠️ 向量路要嵌入模型，而**请求路径按设计不加载模型**（批次 7-I，
+            #   app/utils/embedding_client.py 的状态机：not_started → pending → ready/failed）。
+            #   种子是**启动期脚本**、不是请求路径 ⇒ 这里必须走**唯一合法的加载入口**
+            #   warmup_models()（= 后端 lifespan 里那次预加载），而不是打开
+            #   MODEL_LOAD_ON_REQUEST（那个开关的**出厂默认必须是关的**，
+            #   见 tests/test_model_preload_gate_guard.py::test_shipped_defaults_are_preload_on_request_off）。
+            #
+            #   实测症状（2026-11-24）：不预加载 ⇒ 报「嵌入模型未预加载(not_started)」
+            #   ⇒ 向量路静默只剩 BM25（启动只打一条 WARN 就继续）⇒ **开发实况里向量检索
+            #   长期不可用**，而日志看起来"种子完成"——成功日志掩盖失败的老毛病。
+            #   （预加载闸门是 2026-10-23 落的，种子脚本此后仍没适配 ⇒ 坏了整整一个月。）
+            from app.utils.embedding_client import warmup_models
+
+            _pre = warmup_models()
+            if not _pre.get("embed_ok"):
+                raise RuntimeError(f"嵌入模型预加载失败: {_pre}")
+            print(f"[seed] 嵌入模型已预加载 (embed_ok=True, {_pre.get('embed_ms')}ms)")
+
             store = get_chroma_store()
             store.clear_collection("faqs")
             # ⚠️⚠️ 必须**先清空再灌**: add_documents 走的是 collection.insert,

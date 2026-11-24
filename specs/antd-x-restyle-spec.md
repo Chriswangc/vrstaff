@@ -300,7 +300,7 @@ SourcesPanel 挂在展开态内（现状不动），D6 生效后自然满足"参
 2. **新增 tokens.gen 同步性测试**（frontend/tests/）：测试内重新执行解析逻辑与生成物逐键比对，陈旧即红
 3. **新增 `x-first.test.ts`**（D0 可执行化）：断言 ChatWindow / Sidebar / ThinkingProcess 分别 import `Bubble.List` / `Conversations` / `ThoughtChain`，防止组件再次无声回退为自绘
 4. `npx vitest run` 全绿；`npm run build` 通过
-5. **浏览器真实路径回归**（backend:18000 + frontend:3000，走 vite 代理不直连）：登录 → 名册 → 工作台三 tab → 对话真实流式（TraceRail 展开/收起、代码复制、停止/重发/编辑、来源跳转）→ 任务台/审批中心 → 大盘 → 知识库（含文档预览）/图谱/拓展/管理 → 错误路径（停后端看横幅）。逐视图截图核对暗色一致性
+5. **浏览器真实路径回归**（backend:18000 + frontend:3100，走 vite 代理不直连）：登录 → 名册 → 工作台三 tab → 对话真实流式（TraceRail 展开/收起、代码复制、停止/重发/编辑、来源跳转）→ 任务台/审批中心 → 大盘 → 知识库（含文档预览）/图谱/拓展/管理 → 错误路径（停后端看横幅）。逐视图截图核对暗色一致性
 6. tokenContrast.test.ts 预期不动（真相源仍是 tokens.css）——跑一遍确认
 
 ---
