@@ -204,6 +204,65 @@ def _start_background_warmup() -> threading.Thread | None:
     return thread
 
 
+def _deepagents_warmup_skip() -> tuple[str, str]:
+    """深度代理导入预热是否被跳过, 以及**为什么**。返回 ("", "") = 不跳过。
+
+    ⚠️ 为什么单独一份（而不是并进 `_warmup_skip`）:
+      `_warmup_skip` 管的是**本地大模型**（~4GB, MODEL_PRELOAD_ENABLED 决定）;
+      deepagents 的**导入**是另一件事（纯 CPU, 几秒, 不吃内存）——
+      两个开关绑在一起 ⇒ 关掉模型预热就顺带关掉了它, 与它们的语义无关。
+
+    ⚠️ 测试进程内必须跳过: 每个 TestClient 都会跑 lifespan ⇒ 每个实例都起
+      一个 3s 的导入线程 ⇒ 纯 CPU 争抢, 套件变慢（与 2026-10-01 模型预热
+      那次同款教训, 但这次不需要豁免模型, 只需要豁免导入线程）。
+    """
+    if "PYTEST_CURRENT_TEST" in os.environ:
+        return "test", "pytest 进程内跳过深度代理导入预热(避免每个 TestClient 都起一个导入线程)"
+    if not settings.DEEPAGENTS_PRELOAD_ENABLED:
+        return "config", "配置 DEEPAGENTS_PRELOAD_ENABLED=false"
+    return "", ""
+
+
+def _start_deepagents_warmup() -> threading.Thread | None:
+    """启动后台线程预热 **deepagents 的导入**（2026-12-03）。
+
+    ⭐ 为什么值得单独预热（实测）:
+      `app/agents/deep_employee.py::build_deep_agent` 里是**惰性 import**
+      （`from deepagents import create_deep_agent`）⇒ **首次**调用要付
+      ≈ 3.2s（热调用只要 0.015s —— 实测见 dev-team/evidence/frontend-2026-12-03/
+      build-deeagent-cost.utf8.txt）。
+      而 `app.agents.deep_employee` 自己也是惰性 import（约 2.9s）
+      ⇒ 进程启动后的**第一个研究员问题**要等 ~6s 才轮到模型开口。
+
+    ⚠️ 为什么放后台线程: 导入是纯 CPU 几秒, 同步做会拖住服务启动
+      （与模型预热同款理由）。daemon=True 保证进程退出不被拖住。
+
+    ⚠️ 失败不阻断启动（约定 #14）: deepagents 是**可选依赖**, 没装/装坏了
+      应该在**请求路径**上降级（deep_agent_factory_failed）, 而不是让服务起不来。
+    """
+    kind, reason = _deepagents_warmup_skip()
+    if kind:
+        print(f"[VRstaff] 深度代理导入预热已跳过 ({kind}): {reason}")
+        return None
+
+    def _run():
+        try:
+            import deepagents  # noqa: F401
+            from deepagents.middleware.filesystem import (  # noqa: F401
+                FilesystemMiddleware,
+            )
+
+            import app.agents.deep_employee  # noqa: F401
+
+            print("[VRstaff] 深度代理导入预热完成")
+        except Exception as e:
+            print(f"[VRstaff] 深度代理导入预热失败 (非致命): {type(e).__name__}: {e}")
+
+    thread = threading.Thread(target=_run, name="deepagents-warmup", daemon=True)
+    thread.start()
+    return thread
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """
@@ -359,6 +418,10 @@ async def lifespan(app: FastAPI):
     #    index 等待移出用户的首个请求 —— 首请求 TTFT 从 ~25s 回到正常基线。
     #    后台 daemon 线程, 不阻塞启动; 失败已在预热函数内部降级并记录。
     _start_background_warmup()
+
+    # ⭐ 深度代理(deepagents)导入预热 (2026-12-03): 它的惰性 import 要 ~3.2s
+    #    ⇒ 进程启动后的第一个研究员问题本来要等它; 挪到后台线程 ⇒ 首请求不等。
+    _start_deepagents_warmup()
 
     # ⭐ 常驻任务调度器 (P2 收尾): 每 N 秒一轮 "到期入队 + 排空执行 + 过期审批清扫"。
     #    默认**关**(TASK_SCHEDULER_ENABLED=False) —— 测试与演示要确定性;

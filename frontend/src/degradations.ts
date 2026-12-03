@@ -66,6 +66,8 @@ export const DEGRADATION_REASON_LABELS: Record<string, string> = {
   llm_unavailable: '模型不可用',
   deep_agent_factory_failed: '深度代理创建失败',
   deep_agent_invoke_failed: '深度代理调用失败',
+  deep_agent_budget_exceeded: '深度代理预算超限（已降级为单趟作答）',
+  injection_blocked: '检测到提示注入，已拦截并改走静态派单',
   agents_exhausted: '候选代理用尽',
   llm_failed: '派单模型调用失败',
   malformed_response: '派单返回无法解析',

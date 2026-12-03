@@ -110,6 +110,13 @@ SNAPSHOT_PATHS: tuple[Path, ...] = (
     #   实测打红集合（1 条变异, 子集口径 --only=[FP-01]）⇒ 本文件 2 条用例
     #   退休（test_r1_... 与 test_real_files_have_no_problems）。
     _ASSURANCE / "B4-mutation-case-map.snapshot.json",
+    # ⭐ 批次 B5（2026-12-03）: 员工侧 ReAct 循环护栏（研究员路径）
+    #   6 条专属变异（研究员降级留痕 x4 + 研究员降级可见性 x1 + 工具侧登记的
+    #   超限 x1）的实测打红集合（6 条变异, 子集口径 --only=研究员降级）⇒
+    #   tests/agents/test_qa_employee_loop_budget_review.py 与
+    #   tests/agents/test_tool_loop_degradation_visibility_guard.py 的
+    #   已证明用例退休。
+    _ASSURANCE / "B5-mutation-case-map.snapshot.json",
 )
 
 #: 快照制品的 schema 版本（结构变了才 +1）

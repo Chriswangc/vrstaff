@@ -190,6 +190,50 @@ class DeepAgentEmployee(BaseEmployeeAgent):
             return self._answer(question, context_text), []
         return self._run_deep_agent(emp_id, question, context_text, tools, action_ctx)
 
+    def _degraded_answer(
+        self,
+        question: str,
+        context_text: str,
+        exc: Exception,
+        budget,
+    ) -> str:
+        """超预算后的单趟答案 —— **前置**一段"工具调用未完成"的说明。
+
+        ⭐⭐ 为什么提示必须进**答案正文**（QA 评审 C1）:
+          降级后的答案来自单趟作答（没有工具调用的证据），而员工 prompt
+          里写着"需要执行操作时**必须调用工具**" ⇒ 两段话放在一起时，
+          用户看到的答案**与正常作答无异** ⇒ "如实降级"只存在于
+          trace 抽屉里的结构化记录里，**用户看不见**。
+          ⇒ 提示前置在答案里，说清"这是单趟作答、工具调用没跑完"。
+
+        ⚠️ 话术归 employee_prompt 的**纯函数层**（唯一副本，可逐字断言）——
+          与 render_no_result / render_self_intro 同款纪律。
+        """
+        from app.agents.employee_prompt import render_budget_degraded_notice
+
+        answer = self._answer(question, context_text)
+        try:
+            notice = render_budget_degraded_notice(
+                self.spec,
+                kind=getattr(exc, "kind", ""),
+                rounds_started=getattr(budget, "rounds_started", 0),
+                max_rounds=getattr(budget, "max_rounds", 0),
+                round_limit=getattr(budget, "round_limit", 0.0),
+                total_limit=getattr(budget, "total_limit", 0.0),
+            )
+        except Exception as render_exc:  # noqa: BLE001 - 提示不许把答案路径带崩
+            # ⚠️ 提示是"锦上添花的诚实", 不是答案本身 ⇒ 渲染失败就退回
+            #   纯单趟答案（照常交回答案 + 降级记录），绝不让提示把整轮带崩。
+            logger.warning(
+                "[%s] 降级提示渲染失败, 退回纯单趟答案: %s",
+                self.employee_id,
+                render_exc,
+            )
+            return answer
+        if not answer:
+            return notice
+        return f"{notice}\n\n---\n\n{answer}"
+
     def _run_deep_agent(
         self,
         emp_id: str,
@@ -204,10 +248,12 @@ class DeepAgentEmployee(BaseEmployeeAgent):
         在其内部 invoke → ContextVar 自动传播到 MCP 工具调用栈; 不必再
         包一层 action_scope, 否则会产生空 step_index 的副作用行。
 
-        ⭐ 2026-10-23(批次 7-L · P7): 返回 (答案, 降级记录) —— 三条
+        ⭐ 2026-10-23(批次 7-L · P7): 返回 (答案, 降级记录) —— 四条
           "退化为单趟作答"的路径此前**只有一行 warning** ⇒ 这一轮**一个工具
           都没调**, 而用户的答案看起来完全正常 ⇒ 无人观测得到。
-          ⇒ 三条路径各记一条 reason(不同的现象必须能区分)。
+          ⇒ 四条路径各记一条 reason(不同的现象必须能区分)。
+          (2026-12-03 新增第五条: 预算超限 —— 它有**两条**路径:
+           模型侧抛异常 / 工具侧登记 + 图正常收尾 ⇒ 同一条 reason。)
         """
         # ⚠️ 惰性 import: deep_employee 与 employees 互相依赖(见 _run_turn 的说明)
         #   ⇒ 模块顶层 import 会撞上半初始化的包对象。
@@ -316,7 +362,7 @@ class DeepAgentEmployee(BaseEmployeeAgent):
                 exc.limit,
             )
             log_budget_exceeded(logger, exc)
-            return self._answer(question, context_text), [
+            return self._degraded_answer(question, context_text, exc, budget), [
                 tool_loop_degradation(exc, "deep_agent_budget_exceeded")
             ]
         except Exception as exc:  # noqa: BLE001 - invoke 失败退化
@@ -341,7 +387,7 @@ class DeepAgentEmployee(BaseEmployeeAgent):
                 _exc.limit,
             )
             log_budget_exceeded(logger, _exc)
-            return self._answer(question, context_text), [
+            return self._degraded_answer(question, context_text, _exc, budget), [
                 tool_loop_degradation(_exc, "deep_agent_budget_exceeded")
             ]
 

@@ -3683,6 +3683,41 @@ def main() -> int:
             r"return self._answer(question, context_text), []",
             ["tests/agents/test_tool_loop_degradation_visibility_guard.py"],
         ),
+        # ── 研究员路径: 预算超限的降级 + 答案正文的可见性 ──────────────
+        #   2026-12-03(批次 8 · ReAct 循环护栏)。墙钟/轮数闸把这一轮掐断时,
+        #   交出去的是**单趟作答** ⇒ 它必须(a)留痕(b)在**答案正文**里说清楚,
+        #   否则"如实降级"只存在于 trace 抽屉里, 用户看不见。
+        (
+            "研究员降级留痕守卫（预算超限时不留痕）",
+            BACKEND_ROOT / "app" / "agents" / "deep_employee.py",
+            r'return self\._degraded_answer\(question, context_text, exc, budget\), \[\s*'
+            r'tool_loop_degradation\(exc, "deep_agent_budget_exceeded"\)\s*\]',
+            r"return self._answer(question, context_text), []",
+            ["tests/agents/test_tool_loop_degradation_visibility_guard.py"],
+        ),
+        (
+            "研究员降级留痕守卫（工具侧登记的超限不留痕）",
+            # ⚠️ 这条是**安全网**那条路径（工具侧登记 + 图正常收尾）——
+            #   它的守卫在 test_qa_employee_loop_budget_review.py 里
+            #   （test_tool_side_breach_is_reported_even_when_the_graph_ends_normally），
+            #   不在 D8 那个文件里（D8 覆盖的是"模型侧抛异常"那条路径）。
+            BACKEND_ROOT / "app" / "agents" / "deep_employee.py",
+            r'return self\._degraded_answer\(question, context_text, _exc, budget\), \[\s*'
+            r'tool_loop_degradation\(_exc, "deep_agent_budget_exceeded"\)\s*\]',
+            r"return self._answer(question, context_text), []",
+            ["tests/agents/test_qa_employee_loop_budget_review.py"],
+        ),
+        (
+            "研究员降级可见性守卫（答案正文不再前置降级说明）",
+            # 后果: 降级记录还在(trace 抽屉里看得见), 但**用户看到的答案**
+            # 与正常作答无异 ⇒ "如实降级"对用户不成立。
+            # ⚠️ 锚点里的 \\n 匹配的是源码里的**字面** "\n"(两个字符) ——
+            #   源码写的是 f"{notice}\n\n---\n\n{answer}", 不是真换行。
+            BACKEND_ROOT / "app" / "agents" / "deep_employee.py",
+            r'^([ \t]+)return f"\{notice\}\\n\\n---\\n\\n\{answer\}"',
+            r"\1return answer  # 变异: 不前置降级说明",
+            ["tests/agents/test_qa_employee_loop_budget_review.py"],
+        ),
         (
             "重写契约守卫（研究员的 _run_turn 返回注解不再是元组）",
             # 后果: deep_employee 重写了父类的 _run_turn, 而父类节点里是

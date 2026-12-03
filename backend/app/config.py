@@ -136,15 +136,38 @@ class Settings(BaseSettings):
     # ⚠️ 为什么单独一份（而不是复用 DIAGNOSTIC_*）：诊断取证是"排障取证"
     #   （8 轮、工具重、单轮可能到 10s+），员工侧是"带 MCP 工具回答业务问题"
     #   （轮数更少、单轮更短）—— 同一把尺子量两件事会把合法的员工问答误杀。
-    # ⭐ 必须**明显小于前端等待窗口(180s)**：员工侧超预算时我们要**及时**把答案与
-    #   降级记录交回去，而不是让前端转圈到超时 —— 这正是 2026-11-23 诊断侧踩过的坑
-    #   （「取证循环永不返回 ⇒ 前端 180 秒空等」）。
-    # 单轮 T = 20s：合法单轮（1 次模型决策 + 1 次 MCP 工具）远小于 20s；
-    #   而"MCP 服务不可达"那种挂死会被 20s 掐断，而不是吃满 180s。
-    # 总预算 = 45s：8 轮 × 20s = 160s ⇒ 必须有总预算兜底；
-    #   45 / 180 = 25% ⇒ 距前端窗口还有 4 倍余量。
-    EMPLOYEE_AGENT_ROUND_TIMEOUT: float = 20.0
-    EMPLOYEE_AGENT_TOTAL_TIMEOUT: float = 45.0
+    #
+    # ⭐ 口径按实测定（2026-12-03 · QA 评审用生产 agent_traces 的 391 条 llm span 校准）:
+    #   llm span 实测 p50 1.43s / p90 4.04s / p99 13.49s
+    #   · 8 轮 × p90 ≈ 32s ⇒ **总预算 45s 会在第 7~8 轮把合法任务掐断** ⇒ 上调
+    #   · 单轮 T = 30s（与诊断侧同一把尺子）：p99 模型(13.5s)下仍给工具留 ~16s
+    #   · 单轮闸的真正职责: **掐断挂死的 MCP 工具**（其默认超时 300s，见
+    #     app/retrieval/mcp_client.py）⇒ 30s 相当于把它提前 10 倍
+    # ⭐ 总预算取 **60s**（QA 评审建议 75s，这里取更紧的一个，理由三条）:
+    #   1) 8 轮 × p90(4.04s) ≈ 32s ⇒ 60s 仍有 ~1.9 倍余量，合法任务不会被掐断
+    #      （45s 只有 1.4 倍 ⇒ 那就是 QA 指出的"第 7~8 轮误杀"）
+    #   2) **必须窄于诊断侧的 DIAGNOSTIC_TOTAL_TIMEOUT(75s)** —— 否则"两条路径
+    #      两把尺子"就名存实亡（75 == 75 ⇒ 等于同一把尺子）。
+    #      守卫 tests/agents/test_qa_employee_loop_budget_review.py::N7 钉的就是这条
+    #   3) 8 轮 × 30s = 240s ⇒ 60s 让总闸真正有牙（不是摆设）
+    # ⚠️ 别再拿"前端等待窗口 180s"当依据（QA 评审纠正）: 180s 是 **Playwright 的
+    #   断言超时**，生产前端**没有**答案超时（只有用户主动停止的 AbortController）⇒
+    #   真正的约束是"单轮闸 < MCP 工具默认超时 300s"与"总预算 < 轮数×单轮"。
+    # ⚠️ 工具侧耗时**目前零实测**（agent_traces 里 kind='tool' 行数 = 0）⇒
+    #   30s/60s 里的工具那一半是**推断**，不是实测口径（待补工具 span 后再校准）。
+    EMPLOYEE_AGENT_ROUND_TIMEOUT: float = 30.0
+    EMPLOYEE_AGENT_TOTAL_TIMEOUT: float = 60.0
+
+    # ========== 深度代理(deepagents)导入预热 ==========
+    # ⭐ 为什么需要这个开关（2026-12-03 实测）:
+    #   `build_deep_agent` 里是**惰性 import**（`from deepagents import
+    #   create_deep_agent`）⇒ 首次调用要付 ≈3.2s（热调用 0.015s）；
+    #   `app.agents.deep_employee` 自己也是惰性 import（约 2.9s）
+    #   ⇒ 进程启动后的**第一个研究员问题**要等 ~6s 才轮到模型开口。
+    #   ⇒ 启动后台线程预热掉（见 app/main.py::_start_deepagents_warmup）。
+    # ⚠️ 这是**纯 CPU 的几秒导入**，不吃内存 ⇒ 与 MODEL_PRELOAD_ENABLED
+    #   （本地大模型 ~4GB）是两件事，别绑在一起。
+    DEEPAGENTS_PRELOAD_ENABLED: bool = True
 
     # ========== Supervisor 编排 ==========
     # 回环上限 (跳数)。1 = 单跳 = 与编排重构前行为逐字一致 —— 这是回滚开关。
