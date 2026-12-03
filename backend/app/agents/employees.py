@@ -36,9 +36,20 @@
        计划 §3, 拓展管理里可改); 只检索作答的话这些能力就是纸面声明。
        循环复刻 LangGraph tools_condition 的语义: LLM 要工具就执行(经
        ActionBus —— 幂等/风险闸/审计全在), 不要工具就收尾。上限
-       MAX_TOOL_STEPS 防死循环烧 token, 超限抛错让任务进 FAILED(计划
-       §2.4 "超限即转 FAILED")。每步独立 step_index 进幂等键: 同一工具
+       MAX_TOOL_STEPS 防死循环烧 token; **超限不再抛错**(2026-12-03 改),
+       而是如实降级 —— 交单趟作答 + 降级记录 + 正文说明(用户看得见),
+       而不是让上层把任务判 FAILED、用户只见到「服务暂时不可用」。
+       每步独立 step_index 进幂等键: 同一工具
        同一参数在不同步骤是两个动作, 在同一步重试才是同一个动作。
+
+  6. ⭐⭐ 为什么这条路径的墙钟预算**不在动作中间掐断**?
+     → 员工的工具是**写工具**(HR 事务系统/工作区文档/工作区 Shell 都是
+       WRITE / DESTRUCTIVE 档)。放弃一个在途的写调用 ≠ 取消它: MCP 那边
+       已经收到请求、照样把动作做完; 而模型下一步会换 step_index 重试 ⇒
+       幂等键不同 ⇒ **真执行** ⇒ 重复工单/重复提交。
+       ⇒ 预算只做**动作之间**的安全边界检查(见 _run_tool_loop 的注释)。
+       研究员路径(deepagents)可以把工具一起包进预算, 因为它今天没绑任何
+       MCP server ⇒ 那个风险在它身上不存在 ⇒ 两把尺子不是双标, 是各自的风险。
 
 LangChain/LangGraph 抽象映射:
   - 节点签名 (state) -> dict, 与 BaseAgent 一致
@@ -418,7 +429,11 @@ class BaseEmployeeAgent(BaseAgent):
 
     handoff_decider: HandoffDecider = staticmethod(_no_handoff)
     #: 工具循环步数上限(计划 §2.4: 防死循环烧 token)。每"一轮 LLM 调用"计一步,
-    #: 一步里可以并行发多个工具调用。超限抛错 → 任务 FAILED("超出最大步数")。
+    #: 一步里可以并行发多个工具调用。
+    #: ⚠️ 2026-12-03: **超限不再抛错**(旧行为: raise RuntimeError ⇒ 上层把任务
+    #:   判 FAILED ⇒ 用户只见「服务暂时不可用」)。现在按"预算用尽"如实降级:
+    #:   单趟作答 + 降级记录 + 答案正文前置说明(用户看得见)。
+    #:   它同时是墙钟预算的 max_rounds(同一来源 ⇒ 两个"上限"不会各自漂)。
     MAX_TOOL_STEPS = 8
 
     def __call__(self, state) -> dict:
@@ -562,13 +577,39 @@ class BaseEmployeeAgent(BaseAgent):
         self, emp_id: str, question: str, context_text: str, tools: list, action_ctx
     ) -> tuple[str, list[dict]]:
         """ReAct 工具循环。每步的动作上下文带独立 step_index(进幂等键);
-        高风险动作会停在 PENDING_APPROVAL 并把等待语义回给模型;
-        超出 MAX_TOOL_STEPS 抛错 —— 由上层把任务判 FAILED。
+        高风险动作会停在 PENDING_APPROVAL 并把等待语义回给模型。
+
+        ⭐ 墙钟预算（2026-12-03 · 普通员工路径护栏 · 方案 A）:
+          三道闸，**检查点全部落在动作之间**，绝不在动作中间:
+            ① 每轮模型调用**之前**: budget.begin_round() + budget.call(...)
+               —— 模型调用**无副作用** ⇒ 在这里被掐断是安全的（被放弃的线程
+                 不会留下任何"已经发生过"的写）。
+            ② 每个**工具调用之前**: 查剩余预算 ⇒ 不足就**不再启动新动作**。
+               ⚠️⚠️ **绝不**掐断在途的写工具: ActionBus 的幂等键含 step_index
+                 （app/actions/bus.py:69-90），被放弃的那次调用仍会在 MCP 侧
+                 把动作做完；而模型下一步会**换 step_index** 重试 ⇒ 另一把键
+                 ⇒ 真执行 ⇒ 重复工单/重复提交。
+            ③ 每轮**结束**: note_tool_round() 记账；轮数用满 ⇒ **如实降级**
+               （**不再 raise RuntimeError**: 步数用满是"预算用尽"不是崩溃 ——
+                 用户该拿到答案 + 说明，而不是「服务暂时不可用」）。
+
+        ⚠️ 步数用满从"抛错 → 任务 FAILED"改成"降级答案"= **改了任务状态机
+          语义**（上游 supervisor/fusion 把"带降级的答案"按正常答案处理）。
+          研究员路径（deep_employee.py）已经这么跑 ⇒ 有先例。
 
         ⭐ 返回 (答案, 降级记录): 降级路径见 `_run_turn` 的说明。
         """
         from app.actions.bus import action_scope
+        from app.agents.diagnostic_budget import (
+            KIND_ROUND,
+            KIND_ROUNDS,
+            KIND_TOTAL,
+            AgentBudget,
+            AgentBudgetExceeded,
+            log_budget_exceeded,
+        )
         from app.agents.employee_prompt import bound_systems_for, build_system_prompt
+        from app.config import settings
         from app.utils.llm import chat_invoke, get_llm
 
         # ⭐ 工具循环的 prompt 走同**一个**生成器, 只是多传 tool_names ——
@@ -598,16 +639,76 @@ class BaseEmployeeAgent(BaseAgent):
             #   看起来完全正常 ⇒ 只打日志等于"降级没人知道"。
             return self._answer(question, context_text), [tool_loop_degradation(exc)]
 
+        # ⭐ 预算账本（与 deepagents 路径**同一套**内核 app/agents/diagnostic_budget.py
+        #   的 AgentBudget 别名 ⇒ 闸门只有一份, 行为才有单一真相源）。
+        #   max_rounds = MAX_TOOL_STEPS: 轮数上限与步数上限**同一个来源**,
+        #   否则两个"上限"迟早漂（一个 8 一个 5 时用户看到的说明会自相矛盾）。
+        budget = AgentBudget(
+            max_rounds=self.MAX_TOOL_STEPS,
+            round_limit=settings.EMPLOYEE_TOOL_LOOP_ROUND_TIMEOUT,
+            total_limit=settings.EMPLOYEE_TOOL_LOOP_TOTAL_TIMEOUT,
+        )
+        budget.start()
+
         for step in range(self.MAX_TOOL_STEPS):
+            # ---- ① 模型调用之前: 开轮(查总预算) + 掐表(可安全放弃) ----
             # ⚠️ 经 chat_invoke (唯一出口): 熔断 + 限流 + llm span。
             #    工具循环的每一步都是一次真实 LLM 调用, 必须逐次计量 ——
             #    这个循环最多 8 步, 是单次请求里最贵的部分。
-            resp = chat_invoke(llm_with_tools, messages, node=self.name)
+            try:
+                budget.begin_round()
+                resp = budget.call(
+                    lambda: chat_invoke(llm_with_tools, messages, node=self.name),
+                    label="model",
+                )
+            except AgentBudgetExceeded as exc:
+                # 模型调用是**无副作用**的 ⇒ 在这里被掐断是安全的:
+                # 被放弃的线程最多白跑一次, 不会留下已发生的写。
+                log_budget_exceeded(logger, exc)
+                return self._degraded_answer(question, context_text, exc, budget), [
+                    self._budget_degradation(exc)
+                ]
             calls = list(getattr(resp, "tool_calls", None) or [])
             if not calls:
                 return str(getattr(resp, "content", "") or "").strip(), []
             messages.append(resp)
+            # ---- 轮数记账: 本轮要用工具 ⇒ 计一轮（用满 ⇒ 超限）----
+            # ⚠️ 记账在**执行工具之前**: 轮数用满 ⇒ 这一轮的工具**不启动**
+            #   （动作还没开始 ⇒ MCP 那边没收到请求 ⇒ 没有"已发生却装作没发生"）;
+            #   已经在途的动作仍**一律不掐**。
+            #   ⭐ max_rounds 与 MAX_TOOL_STEPS 同源 ⇒ 正常路径下这里不会抛;
+            #     万一将来两者解耦, 它就是"轮数用满"的权威判据（不会两处漂）。
+            try:
+                budget.note_tool_round()
+            except AgentBudgetExceeded as exc:
+                log_budget_exceeded(logger, exc)
+                return self._degraded_answer(question, context_text, exc, budget), [
+                    self._budget_degradation(exc)
+                ]
             for tc in calls:
+                # ---- ② 工具调用之前: 查剩余预算 ⇒ 不足就不再启动新动作 ----
+                # ⭐ 这条是本路径与 deepagents 路径的**本质差别**:
+                #   deepagents 路径把工具也包进 budget.call(超时就放弃线程),
+                #   对**写工具**而言"放弃 ≠ 取消" ⇒ 会造成重复写。
+                #   这里只在**启动之前**看一眼: 预算不足 ⇒ 这个动作**不开始**
+                #   （MCP 那边根本没收到请求 ⇒ 没有"已发生但被装作没发生"）;
+                #   已经在途的动作**一律不掐**。
+                if budget.remaining() <= 0:
+                    kind = KIND_TOTAL if budget.elapsed >= budget.total_limit else KIND_ROUND
+                    # ⚠️ 变量名不叫 exc: Python 3 的 `except ... as exc` 会在
+                    #   except 块结束时**删掉**那个名字 ⇒ 后面再给同名变量赋值
+                    #   会被 mypy 判成"在 except 块外给已删除的变量赋值"。
+                    budget_exc = AgentBudgetExceeded(
+                        kind,
+                        limit=(
+                            budget.total_limit if kind == KIND_TOTAL else budget.round_limit
+                        ),
+                        detail="预算耗尽, 不再启动新的动作",
+                    )
+                    log_budget_exceeded(logger, budget_exc)
+                    return self._degraded_answer(question, context_text, budget_exc, budget), [
+                        self._budget_degradation(budget_exc)
+                    ]
                 tool = next((t for t in tools if t.name == tc.get("name")), None)
                 if tool is None:
                     messages.append(
@@ -629,9 +730,72 @@ class BaseEmployeeAgent(BaseAgent):
                         # 让它决定换路径还是收尾 —— 但不能渲染成"执行成功"。
                         out_text = f"[动作失败] {type(exc).__name__}: {exc}"
                 messages.append(ToolMessage(content=out_text, tool_call_id=str(tc.get("id") or "")))
-        raise RuntimeError(
-            f"员工 {emp_id} 超出最大工具步数({self.MAX_TOOL_STEPS}), 任务终止以防死循环烧 token"
+        # ---- 步数用满 ⇒ 如实降级（不再 raise RuntimeError）----
+        # ⚠️ 旧行为是 raise RuntimeError ⇒ 上层把任务判 FAILED ⇒ 用户只见
+        #   「服务暂时不可用」, 而**看不出**"这一轮到底干了什么"。
+        #   步数用满是**预算用尽**, 不是崩溃 ⇒ 交答案 + 降级记录 + 正文说明。
+        step_exc = AgentBudgetExceeded(
+            KIND_ROUNDS, limit=self.MAX_TOOL_STEPS, detail="工具步数用满"
         )
+        log_budget_exceeded(logger, step_exc)
+        return self._degraded_answer(question, context_text, step_exc, budget), [
+            self._budget_degradation(step_exc)
+        ]
+
+    @staticmethod
+    def _budget_degradation(exc: Exception) -> dict:
+        """预算超限的降级记录 —— reason 必须能区分三种超限。
+
+        ⚠️ 三个码都写成 **tool_loop_degradation(...) 的字面量参数**:
+          前端码表覆盖守卫（QA N6 / 本批守卫）就是按这个形状扫源码的
+          ⇒ 码一旦改成变量推导, 守卫就看不见它 ⇒ 前端会显示原始码。
+        """
+        from app.agents.diagnostic_budget import KIND_ROUND, KIND_ROUNDS
+
+        kind = getattr(exc, "kind", "")
+        if kind == KIND_ROUNDS:
+            return tool_loop_degradation(exc, "employee_tool_loop_max_steps")
+        if kind == KIND_ROUND:
+            return tool_loop_degradation(exc, "employee_tool_loop_round_timeout")
+        return tool_loop_degradation(exc, "employee_tool_loop_total_timeout")
+
+    def _degraded_answer(self, question: str, context_text: str, exc: Exception, budget) -> str:
+        """超预算后的单趟答案 —— **前置**一段「工具调用未完成」的说明。
+
+        ⭐⭐ 为什么提示必须进**答案正文**（QA 评审 C1 的核心）:
+          降级后的答案来自单趟作答（没有工具调用的证据），而员工 prompt
+          里写着"需要执行操作时**必须调用工具**" ⇒ 两段话放在一起时，
+          用户看到的答案**与正常作答无异** ⇒ "如实降级"只存在于 trace 抽屉
+          里的结构化记录里 ⇒ **用户看不见**。
+          ⇒ 提示前置在答案里, 说清"这是单趟作答、工具调用没跑完"。
+
+        ⚠️ 话术走 employee_prompt 的**纯函数层**（唯一副本, 可逐字断言）——
+          与 render_no_result / render_self_intro 同款纪律。
+        """
+        from app.agents.employee_prompt import render_budget_degraded_notice
+
+        answer = self._answer(question, context_text)
+        try:
+            notice = render_budget_degraded_notice(
+                self.spec,
+                kind=getattr(exc, "kind", ""),
+                rounds_started=getattr(budget, "rounds_started", 0),
+                max_rounds=getattr(budget, "max_rounds", 0),
+                round_limit=getattr(budget, "round_limit", 0.0),
+                total_limit=getattr(budget, "total_limit", 0.0),
+            )
+        except Exception as render_exc:  # noqa: BLE001 - 提示不许把答案路径带崩
+            # ⚠️ 提示是"锦上添花的诚实", 不是答案本身 —— 渲染失败就退回
+            #   纯单趟答案(照常交回答案 + 降级记录), 绝不让提示把整轮带崩。
+            logger.warning(
+                "[%s] 降级提示渲染失败, 退回纯单趟答案: %s",
+                self.employee_id,
+                render_exc,
+            )
+            return answer
+        if not answer:
+            return notice
+        return f"{notice}\n\n---\n\n{answer}"
 
     def _decide_handoff(self, state: dict, ctx: dict) -> str:
         # 显式注入的决策器优先; 缺省时按配置解析(off=不转交, llm=LLM 判定)
