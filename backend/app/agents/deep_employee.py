@@ -209,12 +209,19 @@ class DeepAgentEmployee(BaseEmployeeAgent):
           都没调**, 而用户的答案看起来完全正常 ⇒ 无人观测得到。
           ⇒ 三条路径各记一条 reason(不同的现象必须能区分)。
         """
-        from app.agents.employee_prompt import bound_systems_for, build_system_prompt
-
         # ⚠️ 惰性 import: deep_employee 与 employees 互相依赖(见 _run_turn 的说明)
         #   ⇒ 模块顶层 import 会撞上半初始化的包对象。
+        from app.agents.diagnostic_budget import (
+            AgentBudget,
+            AgentBudgetExceeded,
+            build_budgeted_model,
+            build_budgeted_tool,
+            log_budget_exceeded,
+        )
+        from app.agents.employee_prompt import bound_systems_for, build_system_prompt
         from app.agents.employees import tool_loop_degradation
-        from app.utils.llm import get_llm, metered_model
+        from app.config import settings
+        from app.utils.llm import get_llm
 
         # 与 BaseEmployeeAgent._run_tool_loop 用**同一个**生成器, 只是
         # tool_names 包含 deepagents 自带的 read_file —— 身份/能力/边界
@@ -237,14 +244,34 @@ class DeepAgentEmployee(BaseEmployeeAgent):
                 tool_loop_degradation(exc, "llm_unavailable")
             ]
 
+        # ⭐⭐ 墙钟预算 + 步数上限（2026-12-03）：这是 deepagents 路径**唯一**的护栏。
+        #   此前这条路径既没有预算、也没有 recursion_limit ⇒ 落到 deepagents 的
+        #   **默认 recursion_limit=9999**（deepagents/graph.py:1004）
+        #   ⇒ 一个「MCP 工具不可达 / 模型反复打转」的任务能一直跑到前端 180s 超时
+        #   （与 2026-11-23 诊断侧「取证循环永不返回 ⇒ 前端 180 秒空等」同一种病，
+        #     只是换了工位 —— 而普通员工路径有 MAX_TOOL_STEPS=8 的步数上限，
+        #     只有 deepagents 这条没有）。
+        #   复用诊断侧那套闸门（diagnostic_budget.py 的共用内核）⇒ 只有一套口径。
+        budget = AgentBudget(
+            max_rounds=self.MAX_TOOL_STEPS,
+            round_limit=settings.EMPLOYEE_AGENT_ROUND_TIMEOUT,
+            total_limit=settings.EMPLOYEE_AGENT_TOTAL_TIMEOUT,
+        )
+
         try:
             deep_agent = build_deep_agent(
-                # ⚠️ 套计量壳 (2026-10-21): deepagents 内部的模型调用同样
-                #   不经过 chat_invoke → 没有 llm span、没有熔断保护。
+                # ⚠️ 传**裸模型**: 预算壳自带计量（它继承计量壳），
+                #   再套一层计量壳会记两次 llm span（计量壳内部就会调 chat_invoke）。
+                #   套计量壳的用意（2026-10-21）: deepagents 内部的模型调用同样
+                #   不经过 chat_invoke → 没有 llm span、没有熔断保护；
                 #   MeteredChatModel 是 BaseChatModel 子类, deepagents 的
                 #   isinstance 判定不会把它当成"模型名字符串"。
-                model=metered_model(llm, node=self.name),
-                mcp_tools=tools,
+                model=build_budgeted_model(llm, budget, node=self.name),
+                # 工具逐个包进预算: 单轮 = 模型决策 + 工具执行 ⇒ 只给模型加闸的话,
+                # 工具挂死那一轮照样吊死（这正是"单轮耗时上限"要防的东西）。
+                # ⚠️ deepagents 自带的文件工具（read_file 等）不在我们手里 ⇒ 不包;
+                #   那是本地读文件, 不会像 MCP 那样挂死。
+                mcp_tools=[build_budgeted_tool(t, budget) for t in tools],
                 system_prompt=system,
                 name=f"deepagent_{emp_id}",
             )
@@ -263,11 +290,35 @@ class DeepAgentEmployee(BaseEmployeeAgent):
         #   deepagents 的 messages reducer 会保留这条 HumanMessage, 后续
         #   ToolMessage / AIMessage 按 reducer 顺序追加。
         user_content = f"任务: {question}\n\n检索到的资料:\n{context_text or '(无)'}"
+        # 预算起点 = **真正开始跑**的时刻（与诊断侧同一口径：构造与调用之间可能隔着
+        # 排队/上游耗时，把那段算进预算会让预算天然缩水）。
+        budget.start()
         try:
             result = deep_agent.invoke(
                 {"messages": [HumanMessage(content=user_content)]},
-                config={"configurable": {"thread_id": action_ctx.task_id}},
+                config={
+                    "configurable": {"thread_id": action_ctx.task_id},
+                    # ⭐ 显式步数上限: 不用 deepagents 的默认 9999。
+                    #   每轮 = 模型一步 + 工具一步 ⇒ +3 给首尾余量（与诊断侧同一算法）。
+                    #   8 轮 = 与其他员工路径（MAX_TOOL_STEPS=8）同一上限:
+                    #   超出部分由预算**如实降级**交回, 而不是无限跑把前端拖到超时。
+                    "recursion_limit": self.MAX_TOOL_STEPS * 2 + 3,
+                },
             )
+        except AgentBudgetExceeded as exc:
+            # ⭐ 预算超限 ⇒ 如实降级（不是"看起来正常"的答案）。
+            #   理由要能从降级记录里看出来（员工 prompt 只被要求"用降级记录"），
+            #   否则用户与运维都看不出这一轮是被掐断的。
+            logger.warning(
+                "[%s] deepagents 预算超限, 退化为单趟作答: kind=%s limit=%s",
+                emp_id,
+                exc.kind,
+                exc.limit,
+            )
+            log_budget_exceeded(logger, exc)
+            return self._answer(question, context_text), [
+                tool_loop_degradation(exc, "deep_agent_budget_exceeded")
+            ]
         except Exception as exc:  # noqa: BLE001 - invoke 失败退化
             logger.warning(
                 "[%s] deepagents.invoke 失败, 退化为单趟作答: %s",
@@ -276,6 +327,22 @@ class DeepAgentEmployee(BaseEmployeeAgent):
             )
             return self._answer(question, context_text), [
                 tool_loop_degradation(exc, "deep_agent_invoke_failed")
+            ]
+
+        # ⚠️ 安全网: 工具侧登记的超限（工具异常会被 ToolNode 吞掉, 那里只能"登记"）
+        #   —— 万一图在违约之后**正常收尾**了, 这里也必须把降级记录交出去,
+        #   而不是当成一次成功的员工作答（与诊断侧同一道保险）。
+        if budget.breach is not None:
+            _exc = budget.breach
+            logger.warning(
+                "[%s] deepagents 预算超限（工具侧登记）, 退化为单趟作答: kind=%s limit=%s",
+                emp_id,
+                _exc.kind,
+                _exc.limit,
+            )
+            log_budget_exceeded(logger, _exc)
+            return self._answer(question, context_text), [
+                tool_loop_degradation(_exc, "deep_agent_budget_exceeded")
             ]
 
         # 提取最后一条 AI 文本(与 L4.08 demo 同款)

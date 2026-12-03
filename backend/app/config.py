@@ -132,6 +132,20 @@ class Settings(BaseSettings):
     DIAGNOSTIC_ROUND_TIMEOUT: float = 30.0
     DIAGNOSTIC_TOTAL_TIMEOUT: float = 75.0
 
+    # ========== 员工侧 ReAct 循环（deepagents 路径）墙钟预算 ==========
+    # ⚠️ 为什么单独一份（而不是复用 DIAGNOSTIC_*）：诊断取证是"排障取证"
+    #   （8 轮、工具重、单轮可能到 10s+），员工侧是"带 MCP 工具回答业务问题"
+    #   （轮数更少、单轮更短）—— 同一把尺子量两件事会把合法的员工问答误杀。
+    # ⭐ 必须**明显小于前端等待窗口(180s)**：员工侧超预算时我们要**及时**把答案与
+    #   降级记录交回去，而不是让前端转圈到超时 —— 这正是 2026-11-23 诊断侧踩过的坑
+    #   （「取证循环永不返回 ⇒ 前端 180 秒空等」）。
+    # 单轮 T = 20s：合法单轮（1 次模型决策 + 1 次 MCP 工具）远小于 20s；
+    #   而"MCP 服务不可达"那种挂死会被 20s 掐断，而不是吃满 180s。
+    # 总预算 = 45s：8 轮 × 20s = 160s ⇒ 必须有总预算兜底；
+    #   45 / 180 = 25% ⇒ 距前端窗口还有 4 倍余量。
+    EMPLOYEE_AGENT_ROUND_TIMEOUT: float = 20.0
+    EMPLOYEE_AGENT_TOTAL_TIMEOUT: float = 45.0
+
     # ========== Supervisor 编排 ==========
     # 回环上限 (跳数)。1 = 单跳 = 与编排重构前行为逐字一致 —— 这是回滚开关。
     SUPERVISOR_MAX_HOPS: int = 2
