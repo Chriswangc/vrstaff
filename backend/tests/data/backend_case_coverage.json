@@ -651,6 +651,7 @@
       "[8-F] 自审批不再被拦(发起人与审批人同一人也放行)"
     ]
   },
+  "tests/tasks/test_degraded_task_visibility.py": {},
   "tests/tasks/test_display_names.py": {
     "TestActorNameResolution::test_n3_employee_actor_resolves_to_display_name": [
       "[8-N] employee actor 不解析成员工显示名(界面摆 employee:hr)"
@@ -3212,6 +3213,36 @@
       "reason": "8-AF 登记待补测：本文件 18 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
+      "file": "tests/tasks/test_degraded_task_visibility.py",
+      "case": "TestDegradationsIntoResultJson::test_empty_degradation_list_is_not_written",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 9 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「降级任务可见性守卫（坏 JSON 不容错）」「降级任务可见性守卫（状态收敛时把已落明细丢掉）」「降级任务可见性守卫（降级明细不落 result_json）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/tasks/test_degraded_task_visibility.py",
+      "case": "TestDegradationsIntoResultJson::test_task_without_degradation_has_no_degradations_key",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 9 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「降级任务可见性守卫（坏 JSON 不容错）」「降级任务可见性守卫（状态收敛时把已落明细丢掉）」「降级任务可见性守卫（降级明细不落 result_json）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/tasks/test_degraded_task_visibility.py",
+      "case": "TestRepoResultMerge::test_get_result_of_missing_task_is_empty",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 9 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「降级任务可见性守卫（坏 JSON 不容错）」「降级任务可见性守卫（状态收敛时把已落明细丢掉）」「降级任务可见性守卫（降级明细不落 result_json）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/tasks/test_degraded_task_visibility.py",
+      "case": "TestRepoResultMerge::test_merge_result_overwrites_same_key",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 9 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「降级任务可见性守卫（坏 JSON 不容错）」「降级任务可见性守卫（状态收敛时把已落明细丢掉）」「降级任务可见性守卫（降级明细不落 result_json）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/tasks/test_degraded_task_visibility.py",
+      "case": "TestRepoResultMerge::test_merge_result_preserves_existing_keys",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 9 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「降级任务可见性守卫（坏 JSON 不容错）」「降级任务可见性守卫（状态收敛时把已落明细丢掉）」「降级任务可见性守卫（降级明细不落 result_json）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
       "file": "tests/tasks/test_display_names.py",
       "case": "TestActorNameResolution::test_n3_unknown_actor_is_absent",
       "kind": "pending",
@@ -5474,6 +5505,31 @@
       "file": "tests/tasks/test_approval_api.py",
       "case": "TestRoleSeparation::test_editor_cannot_approve",
       "reason": "8-AF 登记待补测：本文件 18 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/tasks/test_degraded_task_visibility.py",
+      "case": "TestDegradationsIntoResultJson::test_empty_degradation_list_is_not_written",
+      "reason": "8-AF 登记待补测：本文件 9 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「降级任务可见性守卫（坏 JSON 不容错）」「降级任务可见性守卫（状态收敛时把已落明细丢掉）」「降级任务可见性守卫（降级明细不落 result_json）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/tasks/test_degraded_task_visibility.py",
+      "case": "TestDegradationsIntoResultJson::test_task_without_degradation_has_no_degradations_key",
+      "reason": "8-AF 登记待补测：本文件 9 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「降级任务可见性守卫（坏 JSON 不容错）」「降级任务可见性守卫（状态收敛时把已落明细丢掉）」「降级任务可见性守卫（降级明细不落 result_json）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/tasks/test_degraded_task_visibility.py",
+      "case": "TestRepoResultMerge::test_get_result_of_missing_task_is_empty",
+      "reason": "8-AF 登记待补测：本文件 9 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「降级任务可见性守卫（坏 JSON 不容错）」「降级任务可见性守卫（状态收敛时把已落明细丢掉）」「降级任务可见性守卫（降级明细不落 result_json）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/tasks/test_degraded_task_visibility.py",
+      "case": "TestRepoResultMerge::test_merge_result_overwrites_same_key",
+      "reason": "8-AF 登记待补测：本文件 9 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「降级任务可见性守卫（坏 JSON 不容错）」「降级任务可见性守卫（状态收敛时把已落明细丢掉）」「降级任务可见性守卫（降级明细不落 result_json）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/tasks/test_degraded_task_visibility.py",
+      "case": "TestRepoResultMerge::test_merge_result_preserves_existing_keys",
+      "reason": "8-AF 登记待补测：本文件 9 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「降级任务可见性守卫（坏 JSON 不容错）」「降级任务可见性守卫（状态收敛时把已落明细丢掉）」「降级任务可见性守卫（降级明细不落 result_json）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
     },
     {
       "file": "tests/tasks/test_display_names.py",

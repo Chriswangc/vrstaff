@@ -3813,6 +3813,58 @@ def main() -> int:
                 "tests/agents/test_qa_employee_tool_loop_budget_guard.py",
             ],
         ),
+        # ── 降级任务可见性（P1 批次 · 2026-12-04）────────────────────────
+        #   背景: 步数用满从「抛 RuntimeError ⇒ 任务 FAILED」改成「单趟作答 +
+        #     降级记录」后，任务状态由动作成败决定（runner.py 不看 degradations）
+        #     ⇒ 任务列表显示 DONE、答案却说「工具调用未完成」＝口径不一致。
+        #   本批把降级明细写进 tasks.result_json（API 契约）+ 前端任务卡显示标记。
+        (
+            "降级任务可见性守卫（降级明细不落 result_json）",
+            # 后果: 降级只经 trace span 暴露，而任务列表没有 run_id ⇒
+            #   任务列表页**永远看不到**这次任务降级过 ⇒ 口径不一致没修掉。
+            BACKEND_ROOT / "app" / "tasks" / "runner.py",
+            r"^([ \t]+)repo\.merge_result\(task_id, \{\"degradations\": degradations\}\)$",
+            r"\1pass  # 变异: 降级明细不落 result_json",
+            ["tests/tasks/test_degraded_task_visibility.py"],
+        ),
+        (
+            "降级任务可见性守卫（状态收敛时把已落明细丢掉）",
+            # 后果: finalize_task 是**整体覆盖** result_json ⇒ 不把已落的明细带过去
+            #   就被抹掉 ⇒ 审批往返（resume.py 也走 finalize_task）丢明细。
+            BACKEND_ROOT / "app" / "tasks" / "runner.py",
+            r"^([ \t]+)result\[\"degradations\"\] = existing_degradations$",
+            r"\1pass  # 变异: 状态收敛时丢掉已落的降级明细",
+            ["tests/tasks/test_degraded_task_visibility.py"],
+        ),
+        (
+            "降级任务可见性守卫（坏 JSON 不容错）",
+            # 后果: result_json 是**用户写**的 TEXT ⇒ 坏了就把页面带崩
+            #   （解析失败必须返回「没有降级」，不能抛）。
+            # ⚠️ 锚点必须**整块匹配 try/except 四行** ⇒ 只改引号风格是
+            #   「变异没落地」⇒ 守卫不会红（假绿）。第一版就踩了这个坑。
+            BACKEND_ROOT / "app" / "tasks" / "repo.py",
+            r'^([ \t]+)try:\n[ \t]+data = json\.loads\(row\.get\("result_json"\) or "\{\}"\)\n[ \t]+except \(TypeError, ValueError\):\n[ \t]+return \{\}$',
+            r'\1data = json.loads(row.get("result_json") or "{}")  # 变异: 去掉坏 JSON 容错',
+            ["tests/tasks/test_degraded_task_visibility.py"],
+        ),
+        (
+            "降级任务可见性守卫（前端：只标 DONE 的判定被改掉）",
+            # 后果: FAILED/CANCELLED 的状态标签已经说了「没成」⇒ 再叠「有降级」
+            #   是噪音；但 DONE 不标 ⇒ 任务卡与答案正文互相矛盾的口径又回来了。
+            # ⚠️ .tsx 的替换串注释必须写 `// 变异:`（`#` 在 TS 里不是注释）。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "DegradedBadge.tsx",
+            r"^export const DEGRADED_STATUS = 'DONE'$",
+            "export const DEGRADED_STATUS = 'FAILED'  // 变异: 只标 DONE 的判定被改掉",
+            ["tests/degradedTaskVisibility.test.tsx"],
+        ),
+        (
+            "降级任务可见性守卫（前端：降级明细解析恒为空）",
+            # 后果: 标记永远不出现 ⇒ 用户看到的任务与正常完成的没区别。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "DegradedBadge.tsx",
+            r"^([ \t]+)if \(!Array\.isArray\(list\)\) return \[\]$",
+            r"\1if (false) return []  // 变异: 降级明细解析恒为空",
+            ["tests/degradedTaskVisibility.test.tsx"],
+        ),
         (
             "重写契约守卫（研究员的 _run_turn 返回注解不再是元组）",
             # 后果: deep_employee 重写了父类的 _run_turn, 而父类节点里是
