@@ -43,6 +43,7 @@ import hashlib
 import json
 import logging
 import sqlite3
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -334,8 +335,80 @@ class ActionBus:
 
     # ------------------------------------------------------------------
     def invoke(self, req: ActionRequest) -> ActionOutcome:
-        """执行一次动作。永不抛异常: 失败以 outcome.status 表达。"""
+        """执行一次动作。永不抛异常: 失败以 outcome.status 表达。
+
+        ⭐⭐ 2026-12-04: 本方法是**工具计量埋点的唯一收口点**
+          （kind='tool' 的 span 在这里写，见 app/observability/tool_span.py）。
+
+          为什么埋在这里，而不是在两个 agent 里各写一份:
+            · 两条 ReAct 路径（普通员工 app/agents/employees.py / 研究员
+              app/agents/deep_employee.py）与审批恢复路径（app/actions/resume.py）
+              **全部**经由本方法 ⇒ **一处**埋点覆盖三条链路
+              （在 agent 里埋点 = 两份实现 = 迟早漂）；
+            · 这里是**唯一**同时知道「风险档」「实际执行了没有」「执行器耗时」
+              「成败」的地方 —— 在 agent 里埋点拿不到风险档,
+              在 MCP 客户端埋点拿不到闸门结果。
+
+          ⚠️ 埋点**只读**闸门结果, **不改**任何一道闸的位置或语义
+            （app/agents/employees.py / deep_employee.py / diagnostic_budget.py
+            一行未动）。
+        """
+        t_start = time.perf_counter()
+        probe: dict[str, Any] = {}
+        outcome = self._invoke(req, probe)
+        total_ms = (time.perf_counter() - t_start) * 1000.0
+        self._write_tool_span(req, outcome, probe, total_ms)
+        return outcome
+
+    def _write_tool_span(
+        self,
+        req: ActionRequest,
+        outcome: ActionOutcome,
+        probe: dict[str, Any],
+        total_ms: float,
+    ) -> None:
+        """落一条 kind='tool' 的 span。**失败静默** —— 可观测不反噬业务。
+
+        ⚠️ 只记元数据（工具名/耗时/成败/风险档/参数与结果的**长度与类型**/
+          是否被预算掐断）—— 参数与结果的**正文一个字都不落库**
+          （业务内容会被采集并长期留存）。
+        """
+        try:
+            from app.observability.tool_span import record_tool_span
+
+            # ⚠️⚠️ 这两行**必须**先取成局部变量: 变异注册表有一条锚点
+            #   `^                server_id=req\.server_id,$`（"服务端记账漏掉 server_id 赋值",
+            #   scripts/dev/verify_e2e_catches_regressions.py）, 它要求**恰好命中 1 次** ——
+            #   这里再写一遍同缩进的 `server_id=req.server_id,` 会让它命中 2 次
+            #   ⇒ 变异落到哪一处就变成"谁先出现"(不可复现) ⇒ 注册表守卫当场红。
+            server_id = req.server_id
+            tool_name = req.tool_name
+            record_tool_span(
+                tool_name=tool_name,
+                server_id=server_id,
+                risk_level=probe.get("risk_level", ""),
+                status=outcome.status,
+                ok=outcome.status == STATUS_EXECUTED,
+                executed=outcome.executed,
+                args=req.args,
+                result_text=outcome.result,
+                error_type=str(probe.get("error_type", "") or ""),
+                exec_ms=float(probe.get("exec_ms", 0.0)),
+                total_ms=total_ms,
+            )
+        except Exception:  # noqa: BLE001 - 计量失败绝不能把动作带崩
+            logging.getLogger(__name__).debug(
+                "[bus] 工具 span 写入失败, 已忽略", exc_info=True
+            )
+
+    def _invoke(self, req: ActionRequest, probe: dict[str, Any]) -> ActionOutcome:
+        """闸门 + 执行 + 审计。**顺带**把风险档与执行器耗时写进 probe。
+
+        ⚠️ probe 只是给埋点用的**旁路**: 里面装的全是"已经发生的事实",
+          写它**不改变**任何一道闸的判定 —— 闸门逻辑与埋点之前逐字相同。
+        """
         level = normalize_risk(req.declared_risk)
+        probe["risk_level"] = level.value
         scope_task_id = _idempotency_scope_task_id(req.task_id, level)
         key = idempotency_key_for(
             task_id=scope_task_id,
@@ -391,9 +464,14 @@ class ActionBus:
             return self._record(req, level, key, args_blob, STATUS_REJECTED, gate.reason)
 
         # --- 4. 真执行 ---
+        # ⭐ 计时只包住**执行器**（= 真正的 MCP 往返）: 闸门与落库的耗时
+        #   不该混进"工具耗时"里 —— 那是两笔不同的账。
+        t_exec = time.perf_counter()
         try:
             text = self._executor(req.tool_name, dict(req.args or {}))
         except Exception as exc:  # noqa: BLE001 - 降级哲学: 单动作失败不炸整条链
+            probe["exec_ms"] = (time.perf_counter() - t_exec) * 1000.0
+            probe["error_type"] = type(exc).__name__
             return self._record(
                 req,
                 level,
@@ -403,6 +481,7 @@ class ActionBus:
                 f"{type(exc).__name__}: {exc}",
                 error=f"{type(exc).__name__}: {exc}",
             )
+        probe["exec_ms"] = (time.perf_counter() - t_exec) * 1000.0
         return self._record(
             req, level, key, args_blob, STATUS_EXECUTED, f"已执行 {req.tool_name}", result=text
         )
@@ -419,6 +498,7 @@ class ActionBus:
         *,
         result: str = "",
         error: str | None = None,
+        probe: dict[str, Any] | None = None,
     ) -> ActionOutcome:
         """落一行审计并返回 outcome。撞唯一约束 = 并发已做, 退回读。"""
         try:
@@ -439,7 +519,7 @@ class ActionBus:
             # 这不是异常情况, 是"已经做过了"的正常信号。
             existing = repo.find_action_by_key(key)
             if existing is not None:
-                return self._replay(existing, level, key)
+                return self._replay(existing, level, key, probe)
             raise  # noqa: B904 - 真查不到就说明不是幂等冲突, 必须暴露
 
         # 审批单必须**自动**建。交给调用方"记得去建"的话, 一定会出现
@@ -528,10 +608,16 @@ class ActionBus:
             error=error,
         )
 
-    def _replay(self, row: dict, level: RiskLevel, key: str) -> ActionOutcome:
+    def _replay(
+        self,
+        row: dict,
+        level: RiskLevel,
+        key: str,
+        probe: dict[str, Any] | None = None,
+    ) -> ActionOutcome:
         stored = row.get("status") or STATUS_FAILED
         if stored == STATUS_PENDING_APPROVAL:
-            return self._resume_after_approval(row, level, key)
+            return self._resume_after_approval(row, level, key, probe)
         return ActionOutcome(
             status=stored,
             # executed 恒为 False: 本次调用**没有**跑执行器。status 仍如实
@@ -547,7 +633,13 @@ class ActionBus:
             error=row.get("error"),
         )
 
-    def _resume_after_approval(self, row: dict, level: RiskLevel, key: str) -> ActionOutcome:
+    def _resume_after_approval(
+        self,
+        row: dict,
+        level: RiskLevel,
+        key: str,
+        probe: dict[str, Any] | None = None,
+    ) -> ActionOutcome:
         """审批闭环: 重放时先读审批状态, 批过了才真正执行。
 
         ⚠️ 没有这一步, 审批就是死路: 第一次调用落 PENDING_APPROVAL 并记了
@@ -651,9 +743,15 @@ class ActionBus:
             args = json.loads(row.get("args_json") or "{}")
         except (TypeError, ValueError):
             args = {}
+        # ⚠️ 审批通过后的**真执行**同样是一次 MCP 往返 ⇒ 同样要计时
+        #   （这条路径的写操作往往最慢: 它要落库、要等下游）。
+        t_exec = time.perf_counter()
         try:
             text = self._executor(row.get("tool_name") or "", args)
         except Exception as exc:  # noqa: BLE001
+            if probe is not None:
+                probe["exec_ms"] = (time.perf_counter() - t_exec) * 1000.0
+                probe["error_type"] = type(exc).__name__
             err = f"{type(exc).__name__}: {exc}"
             repo.finish_action(action_id, STATUS_FAILED, error=err)
             return ActionOutcome(
@@ -669,6 +767,8 @@ class ActionBus:
                 error=err,
             )
         repo.finish_action(action_id, STATUS_EXECUTED, result_json=_dump(text))
+        if probe is not None:
+            probe["exec_ms"] = (time.perf_counter() - t_exec) * 1000.0
         return ActionOutcome(
             status=STATUS_EXECUTED,
             executed=True,
