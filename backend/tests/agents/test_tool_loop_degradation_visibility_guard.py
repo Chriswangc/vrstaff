@@ -289,19 +289,25 @@ class TestResearcherPath:
             ("llm_unavailable", "llm_unavailable"),
             ("deep_agent_factory_failed", "deep_agent_factory_failed"),
             ("deep_agent_invoke_failed", "deep_agent_invoke_failed"),
+            ("deep_agent_budget_exceeded", "deep_agent_budget_exceeded"),
         ],
     )
     def test_researcher_degradation_is_recorded(
         self, employees_module, monkeypatch, scenario, expected_reason
     ):
-        """D8: 研究员路径的退化也必须留痕, 且**三条路径要能区分**。
+        """D8: 研究员路径的退化也必须留痕, 且**四条路径要能区分**。
 
-        研究员的工具循环有**三条**不同的退化路径(LLM 取不到 / deepagents
-        工厂失败 / invoke 失败) ⇒ reason 必须能区分, 否则排查者只能靠猜。
+        研究员的工具循环有**四条**不同的退化路径(LLM 取不到 / deepagents
+        工厂失败 / invoke 失败 / **预算超限**) ⇒ reason 必须能区分,
+        否则排查者只能靠猜。
 
-        ⚠️ 三条**都要跑**: 只跑一条的话, "三条路径都留痕"这句话就只是
-        注释里的愿望 —— 另外两条不写记录, 这条用例照样绿。
-        ⇒ 参数化覆盖三条, 并为每条登记一条能变红的变异。
+        ⚠️ 四条**都要跑**: 只跑一条的话, "四条路径都留痕"这句话就只是
+        注释里的愿望 —— 另外三条不写记录, 这条用例照样绿。
+        ⇒ 参数化覆盖四条, 并为每条登记一条能变红的变异。
+
+        ⭐ 第 4 条（预算超限）是 2026-12-03 补的: 墙钟/轮数闸把这一轮
+          掐断时, 交出去的是**单趟作答** ⇒ 它必须与"invoke 失败"区分开,
+          否则用户与运维都看不出"这一轮是被掐断的、不是出错了"。
         """
         from app.agents import deep_employee as deep_mod
         from app.agents.deep_employee import DeepAgentEmployee
@@ -329,6 +335,20 @@ class TestResearcherPath:
                     raise RuntimeError("工厂炸了")
 
                 monkeypatch.setattr(deep_mod, "build_deep_agent", _factory_boom)
+            elif scenario == "deep_agent_budget_exceeded":
+                # ⭐ 预算闸在模型/工具侧抛出 AgentBudgetExceeded ⇒ 走
+                #   _run_deep_agent 的"except AgentBudgetExceeded"分支。
+                from app.agents.diagnostic_budget import KIND_TOTAL, AgentBudgetExceeded
+
+                class _FakeBudgetDeepAgent:
+                    def invoke(self, *_a, **_kw):
+                        raise AgentBudgetExceeded(
+                            KIND_TOTAL, limit=60.0, detail="总预算用尽"
+                        )
+
+                monkeypatch.setattr(
+                    deep_mod, "build_deep_agent", lambda **_kw: _FakeBudgetDeepAgent()
+                )
             else:  # deep_agent_invoke_failed
                 class _FakeDeepAgent:
                     def invoke(self, *_a, **_kw):

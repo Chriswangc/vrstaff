@@ -61,7 +61,7 @@ from pathlib import Path
 
 import pytest
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.tools import tool
 
@@ -208,6 +208,27 @@ def _employee_run(
     return answer, degradations, model
 
 
+#: 降级提示的**可断言片段**（与 employee_prompt.render_budget_degraded_notice 的标题一致）
+DEGRADED_NOTICE_MARK = "工具调用未完成"
+
+
+def _assert_degraded_answer(answer: str) -> None:
+    """降级后的答案必须**自带**"工具调用没跑完"的说明（QA 评审 C1）。
+
+    ⚠️ 为什么这条要断言在**答案正文**里:
+      降级记录是结构化侧车，写在 trace 抽屉里 —— **用户看不见**；
+      只有答案正文里的说明能被用户读到。
+      ⇒ 光有降级记录不够（QA 评审 C1 的核心指控）。
+    """
+    assert DEGRADED_NOTICE_MARK in answer, (
+        f"降级后的答案里没有「{DEGRADED_NOTICE_MARK}」的说明 ⇒ 用户看不出这一轮被掐断了: "
+        f"{answer[:200]!r}"
+    )
+    assert "单趟作答" in answer, (
+        f"降级提示没说清「下面是单趟作答」⇒ 提示本身也在骗人: {answer[:200]!r}"
+    )
+
+
 # ============================================================
 # N1 轮数闸：模型一直要工具 ⇒ 必须被掐断，且**如实降级**
 # ============================================================
@@ -234,7 +255,8 @@ class TestRoundCapIsReal:
         assert "deep_agent_budget_exceeded" in reasons, (
             f"轮数用满必须**如实降级**（留下降级记录），实际: {reasons}"
         )
-        assert answer == "退化后的单趟答案", "超限时不能把'看起来正常的答案'交出去"
+        assert "退化后的单趟答案" in answer, "超限时不能把'看起来正常的答案'交出去"
+        _assert_degraded_answer(answer)
         assert elapsed < 30.0, f"掐断太慢（等了 {elapsed:.1f}s）"
 
     def test_normal_path_still_answers(self, monkeypatch):
@@ -282,7 +304,8 @@ class TestWallClockGatesAreReal:
         assert "deep_agent_budget_exceeded" in reasons, (
             f"模型挂死必须如实降级，实际: {reasons}"
         )
-        assert answer == "退化后的单趟答案"
+        assert "退化后的单趟答案" in answer
+        _assert_degraded_answer(answer)
 
     def test_hanging_tool_is_cut_off(self, monkeypatch):
         """⭐⭐ 效果级：工具挂死 ⇒ 必须在单轮上限内被掐断。
@@ -313,6 +336,70 @@ class TestWallClockGatesAreReal:
         assert "deep_agent_budget_exceeded" in reasons, (
             f"工具挂死必须如实降级（安全网），实际: {reasons}"
         )
+        _assert_degraded_answer(answer)
+
+    def test_tool_side_breach_is_reported_even_when_the_graph_ends_normally(
+        self, monkeypatch
+    ):
+        """⭐⭐ 效果级：**工具侧登记的超限**，在图**正常收尾**时也必须如实降级。
+
+        ⚠️ 这条守的是**第二道保险**（安全网）:
+          工具异常会被 LangGraph 的 ToolNode 吞掉 ⇒ 预算内核只能"登记"违约
+          （budget.record_breach）⇒ 如果图在违约之后**正常收尾**了，
+          那个异常**永远不会被抛出来** ⇒ 只有
+          `if budget.breach is not None:` 这道安全网能兜住。
+
+        ⭐⭐ 这条是**变异探针逼出来的**（2026-12-03）:
+          把安全网那段降级记录抹掉，原先**没有任何守卫**变红
+          ⇒ 那是一条真空洞（"降级要留痕"只覆盖了模型侧抛异常那条路径）。
+        """
+        from app.agents import deep_employee as deep_mod
+
+        captured: dict = {}
+
+        class _FakeNormalAgent:
+            """假装图**正常收尾**（不抛任何异常）的替身。"""
+
+            def __init__(self, model, tools) -> None:
+                self._model = model
+                self._tools = tools
+
+            def invoke(self, payload, config=None, **_kw):
+                # ① 先走一次模型: 预算的 begin_round 在这里 ⇒ 单轮 deadline 生效
+                self._model.invoke([HumanMessage(content="q")])
+                # ② 再调工具: 它挂死 ⇒ 预算内核**登记**违约（异常被工具壳吞掉）
+                for tool in self._tools:
+                    try:
+                        tool.invoke({"query": "q"})
+                    except Exception:  # noqa: BLE001 - 工具壳已吞异常，这里只是兜底
+                        pass
+                # ③ 图**正常收尾** ⇒ 违约永远不会被抛出来 ⇒ 只剩安全网
+                return {"messages": [AIMessage(content="## 结论\n看起来完成了")]}
+
+        def _fake_build(**kw):
+            captured["model"] = kw.get("model")
+            captured["tools"] = list(kw.get("mcp_tools") or [])
+            return _FakeNormalAgent(captured["model"], captured["tools"])
+
+        monkeypatch.setattr(deep_mod, "build_deep_agent", _fake_build)
+
+        model = _ScriptedModel(tool_rounds=10_000)
+        answer, degradations, _ = _employee_run(
+            monkeypatch,
+            model=model,
+            tools=[_slow_tool],
+            round_timeout=0.2,
+            total_timeout=30.0,
+        )
+
+        reasons = [d.get("reason") for d in degradations]
+        assert "deep_agent_budget_exceeded" in reasons, (
+            f"工具侧登记的超限在图正常收尾时也必须如实降级，实际: {reasons}"
+        )
+        assert "看起来完成了" not in answer, (
+            "违约之后不许把图的『成功收尾』当成正常答案交出去"
+        )
+        _assert_degraded_answer(answer)
 
 
 # ============================================================
@@ -432,6 +519,39 @@ class TestCapsAreNotInflated:
 # ============================================================
 
 
+def _dict_literal_codes(text: str, key: str) -> set[str]:
+    """扫出所有 `{"stage": ..., "reason": "..."}` 字面量里的指定键的值。
+
+    ⚠️ 为什么必须用 **AST** 而不是正则（2026-12-03 复核）:
+      正则 `"reason": "([a-z0-9_]+)"` 会把**非降级**的 JSON 也算进来 ——
+      实测抓到 app/tasks/trigger_inbox.py 的 `{"accept": true, "reason": "r"}`
+      ⇒ 守卫误报「前端缺码 r」。
+      ⇒ 只认**同时**带 stage 与 reason 两个键的 dict 字面量（那才是降级记录），
+        且只取**常量**值（变量值来自调用点，由调用扫描兜住）。
+    """
+    found: set[str] = set()
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:  # pragma: no cover - 源码不该有语法错
+        return found
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Dict):
+            continue
+        keys = {
+            k.value
+            for k in node.keys
+            if isinstance(k, ast.Constant) and isinstance(k.value, str)
+        }
+        if not {"stage", "reason"} <= keys:
+            continue
+        for k, v in zip(node.keys, node.values, strict=True):
+            if not (isinstance(k, ast.Constant) and k.value == key):
+                continue
+            if isinstance(v, ast.Constant) and isinstance(v.value, str):
+                found.add(v.value)
+    return found
+
+
 def _backend_reasons() -> set[str]:
     """后端**实际写出**的降级原因码（扫源码里的字面量，不是猜）。"""
     backend = REPO_ROOT / "backend" / "app"
@@ -440,9 +560,17 @@ def _backend_reasons() -> set[str]:
         text = path.read_text(encoding="utf-8")
         for m in re.finditer(r'tool_loop_degradation\([^)]*?"([a-z0-9_]+)"', text):
             reasons.add(m.group(1))
-        for m in re.finditer(r'"reason"\s*:\s*"([a-z0-9_]+)"', text):
-            reasons.add(m.group(1))
+        reasons |= _dict_literal_codes(text, "reason")
     return reasons
+
+
+def _backend_stages() -> set[str]:
+    """后端**实际写出**的降级阶段码（同一套 AST 扫描）。"""
+    backend = REPO_ROOT / "backend" / "app"
+    stages: set[str] = set()
+    for path in backend.rglob("*.py"):
+        stages |= _dict_literal_codes(path.read_text(encoding="utf-8"), "stage")
+    return stages
 
 
 def _frontend_labels() -> set[str]:
@@ -455,19 +583,33 @@ def _frontend_labels() -> set[str]:
 
 
 class TestDegradationIsVisibleToUsers:
-    @pytest.mark.xfail(
-        strict=True,
-        reason=(
-            "已知缺口（2026-12-03 QA 评审）：deep_agent_budget_exceeded 这个原因码"
-            "没有进 frontend/src/degradations.ts 的码表 ⇒ 用户在 trace 抽屉里看到的是"
-            "原始码而不是人话。修完（补码表）后本用例会 XPASS ⇒ strict xfail 变红，"
-            "提醒把 marker 摘掉。"
-        ),
-    )
     def test_frontend_labels_cover_backend_reasons(self):
-        """⭐ 后端写出的原因码，前端必须有中文标签（缺 ⇒ 用户看到原始码）。"""
+        """⭐ 后端写出的原因码，前端必须有中文标签（缺 ⇒ 用户看到原始码）。
+
+        ⚠️ 这条原本是 **strict xfail**（2026-12-03 QA 评审登记的已知缺口：
+          `deep_agent_budget_exceeded` 没进 frontend/src/degradations.ts）。
+          缺口已修（码表补齐 + 答案正文前置说明）⇒ marker 已摘。
+          守卫继续留着：后端再加新的降级原因码时，它会立刻变红提醒补码表。
+        """
         missing = sorted(_backend_reasons() - _frontend_labels())
         assert not missing, f"前端码表缺这些降级原因码: {missing}"
+
+    def test_frontend_stage_labels_cover_backend_stages(self):
+        """⭐ 阶段码同理：后端写出的 stage，前端必须有中文标签。
+
+        ⚠️ 2026-12-03 摘掉 strict xfail 时**顺手暴露**的真缺口：
+          `injection_blocked`（supervisor 阶段的静态注入拦截）一直在
+          前端码表里缺席 ⇒ 用户在 trace 抽屉里看到的是原始英文码。
+          ⇒ 阶段码也纳入守卫（此前只守了原因码）。
+        """
+        text = (REPO_ROOT / "frontend" / "src" / "degradations.ts").read_text(
+            encoding="utf-8"
+        )
+        block = re.search(r"DEGRADATION_STAGE_LABELS[^=]*=\s*\{(.*?)\}", text, re.S)
+        assert block, "frontend/src/degradations.ts 里找不到 DEGRADATION_STAGE_LABELS"
+        labels = set(re.findall(r"([a-z0-9_]+)\s*:", block.group(1)))
+        missing = sorted(_backend_stages() - labels)
+        assert not missing, f"前端码表缺这些降级阶段码: {missing}"
 
     def test_degradation_reason_reaches_the_span_meta(self):
         """⭐⭐ 降级事实必须能进 span meta（否则"如实降级"只是日志里的一句话）。"""

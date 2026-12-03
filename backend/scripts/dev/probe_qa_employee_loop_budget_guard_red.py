@@ -103,7 +103,7 @@ class Mutation:
 
 MUTATIONS: list[Mutation] = [
     Mutation(
-        name="M1 recursion_limit 的**值**被改成 9_999（键还在 ⇒ R1 看不见）",
+        name="M1 recursion_limit 的**值**被改成 9_999（键还在 ⇒ 结构级 R1 看不见）",
         edits=[
             Edit(
                 "app/agents/deep_employee.py",
@@ -111,9 +111,12 @@ MUTATIONS: list[Mutation] = [
                 '                    "recursion_limit": 9_999,',
             )
         ],
-        expect_red={},
-        expect_green=["员工守卫"],
-        note="结构级 R1 只断言『键存在』⇒ 数值被改大照样绿",
+        expect_red={"QA守卫": ["test_recursion_limit_value_is_bounded"]},
+        expect_green=[],
+        note=(
+            "结构级 R1 只断言『键存在』⇒ 数值被改大照样绿；"
+            "QA 的 N4 用 AST **求值**后与 MAX_TOOL_STEPS*2+3 比较 ⇒ 咬得住"
+        ),
     ),
     Mutation(
         name="M2 max_rounds 被改成 MAX_TOOL_STEPS + 100（源码里仍出现过 MAX_TOOL_STEPS）",
@@ -124,9 +127,12 @@ MUTATIONS: list[Mutation] = [
                 "            max_rounds=self.MAX_TOOL_STEPS + 100,",
             )
         ],
-        expect_red={},
-        expect_green=["员工守卫"],
-        note="R1 的『MAX_TOOL_STEPS in src』是**字符串出现**判定，不是数值判定",
+        expect_red={"QA守卫": ["test_budget_arguments_are_the_settings_values_verbatim"]},
+        expect_green=[],
+        note=(
+            "R1 的『MAX_TOOL_STEPS in src』是**字符串出现**判定，不是数值判定；"
+            "QA 的 N5 要求额度**逐字**是 self.MAX_TOOL_STEPS ⇒ 咬得住"
+        ),
     ),
     Mutation(
         name="M3 超限后**抹掉降级记录**（交出看起来正常的答案，不吭声）",
@@ -140,14 +146,14 @@ MUTATIONS: list[Mutation] = [
             )
         ],
         expect_red={
-            "员工守卫": [
-                "test_b1_model_side_breach_degrades_honestly",
-                "test_b2_tool_side_breach_still_degrades",
-            ],
-            "QA守卫": ["test_spinning_model_is_stopped_and_reported"],
+            "QA守卫": [
+                "test_spinning_model_is_stopped_and_reported",
+                "test_hanging_model_is_cut_off",
+                "test_hanging_tool_is_cut_off",
+            ]
         },
         expect_green=[],
-        note="『如实降级』这条性质有人守",
+        note="『如实降级』这条性质有人守（效果级：三条用例都要求降级记录非空）",
     ),
     Mutation(
         name="M4 模型预算壳**不再掐表**（共用内核：BudgetedRunnable 直调父实现）",
@@ -162,11 +168,11 @@ MUTATIONS: list[Mutation] = [
             )
         ],
         expect_red={
-            "诊断守卫": ["test_single_round_timeout_does_not_hang"],
             "QA守卫": ["test_hanging_model_is_cut_off"],
+            "诊断守卫": ["test_single_round_timeout_does_not_hang"],
         },
-        expect_green=["员工守卫"],
-        note="员工侧的『模型挂死被掐断』在员工守卫里**只有结构断言**，没有行为断言",
+        expect_green=[],
+        note="员工侧的『模型挂死被掐断』由**效果级**用例守（不再只是结构断言）",
     ),
     Mutation(
         name="M5 工具预算壳**不再掐表**（共用内核：工具直接调用，不经预算）",
@@ -175,53 +181,61 @@ MUTATIONS: list[Mutation] = [
                 "app/agents/diagnostic_budget.py",
                 "        try:\n"
                 "            return budget.call(\n"
-                "                lambda: tool.invoke(kwargs),\n"
-                "                label=name,\n"
+                '                lambda: tool.invoke(kwargs),\n'
+                '                label=name,\n'
                 "            )",
                 "        try:\n"
                 "            return tool.invoke(kwargs)",
             )
         ],
         expect_red={
-            "员工守卫": ["test_b2_tool_side_breach_still_degrades"],
             "QA守卫": ["test_hanging_tool_is_cut_off"],
             "诊断守卫": ["test_tool_timeout_does_not_hang"],
         },
         expect_green=[],
-        note="工具侧闸门有人守（员工守卫 B2 + 诊断守卫）",
+        note="工具侧闸门有人守（效果级 + 诊断侧）",
     ),
     Mutation(
-        name="M6 员工侧总预算被放大到 600s（顶穿前端 180s 等待窗口）",
+        name="M6 员工侧总预算被放大到 600s（远超诊断侧的 75s）",
         edits=[
             Edit(
                 "app/config.py",
-                "    EMPLOYEE_AGENT_TOTAL_TIMEOUT: float = 45.0",
+                "    EMPLOYEE_AGENT_TOTAL_TIMEOUT: float = 60.0",
                 "    EMPLOYEE_AGENT_TOTAL_TIMEOUT: float = 600.0",
             )
         ],
         expect_red={
-            "员工守卫": ["test_r5_total_budget_is_far_below_frontend_window"],
+            "QA守卫": [
+                "test_total_limit_is_not_wider_than_the_diagnostic_one",
+                "test_total_limit_binds_before_the_worst_case",
+            ]
         },
         expect_green=[],
-        note="R5 咬得住（settings 里的值）",
+        note=(
+            "N7 的『员工侧总预算必须窄于诊断侧』+『总预算必须小于轮数×单轮』"
+            "两条同时咬住（600 > 75 且 600 > 8×30）"
+        ),
     ),
     Mutation(
         name="M7 单轮预算被改成等于总预算（单轮闸形同虚设）",
         edits=[
             Edit(
                 "app/config.py",
-                "    EMPLOYEE_AGENT_ROUND_TIMEOUT: float = 20.0",
-                "    EMPLOYEE_AGENT_ROUND_TIMEOUT: float = 45.0",
+                "    EMPLOYEE_AGENT_ROUND_TIMEOUT: float = 30.0",
+                "    EMPLOYEE_AGENT_ROUND_TIMEOUT: float = 60.0",
             )
         ],
         expect_red={
-            "员工守卫": ["test_r5_total_budget_is_far_below_frontend_window"],
+            "QA守卫": [
+                "test_round_limit_is_below_total_limit",
+                "test_round_limit_cuts_mcp_tool_timeout_far_short",
+            ]
         },
         expect_green=[],
-        note="R5 的『单轮 < 总预算』咬得住",
+        note="N7 的『单轮 < 总预算』+『单轮 ≪ MCP 工具默认超时 300s』两条咬住",
     ),
     Mutation(
-        name="M8a 总预算在**调用点**被改大（settings 的值不动 ⇒ R4/R5 都看不见）",
+        name="M8a 总预算在**调用点**被改大（settings 的值不动 ⇒ 结构级 R4/R5 都看不见）",
         edits=[
             Edit(
                 "app/agents/deep_employee.py",
@@ -229,18 +243,16 @@ MUTATIONS: list[Mutation] = [
                 "            total_limit=settings.EMPLOYEE_AGENT_TOTAL_TIMEOUT * 0 + 10**9,",
             )
         ],
-        expect_red={
-            "员工守卫": ["test_b2_tool_side_breach_still_degrades"],
-        },
+        expect_red={"QA守卫": ["test_budget_arguments_are_the_settings_values_verbatim"]},
         expect_green=[],
         note=(
-            "R4 断言『源码里出现过 settings.EMPLOYEE_AGENT_TOTAL_TIMEOUT』"
-            "、R5 断言『settings 里的值 < 180』⇒ 调用点做算术两条都绿。"
-            "这一条最终被 B2（行为级）抓住 —— 属于**侥幸**：B2 恰好依赖工具被掐断。"
+            "R4 断言『源码里出现过 settings.EMPLOYEE_AGENT_TOTAL_TIMEOUT』、"
+            "R5 断言『settings 里的值 < 180』⇒ 调用点做算术两条都绿。"
+            "QA 的 N5 要求额度**逐字**是 settings 那个属性本身 ⇒ 咬得住。"
         ),
     ),
     Mutation(
-        name="M8b 轮数上限 + 递归上限一起被改成字面量（总预算仍是 45s）",
+        name="M8b 轮数上限 + 递归上限一起被改成字面量（总预算仍是 60s）",
         edits=[
             Edit(
                 "app/agents/deep_employee.py",
@@ -253,13 +265,17 @@ MUTATIONS: list[Mutation] = [
                 '                    "recursion_limit": 100_000,',
             ),
         ],
-        expect_red={},
-        expect_green=["员工守卫"],
+        expect_red={
+            "QA守卫": [
+                "test_recursion_limit_value_is_bounded",
+                "test_budget_arguments_are_the_settings_values_verbatim",
+            ]
+        },
+        expect_green=[],
         note=(
-            "⭐ R1 的第二条断言是**字符串出现**判定（'MAX_TOOL_STEPS' in src）"
-            "⇒ 方法里的**注释**（『MAX_TOOL_STEPS=8』）就能满足它 ⇒ 全绿。"
-            "这一条被 45s 总预算兜住了（轮数闸失效但墙钟闸还在）⇒ 不是致命，"
-            "但说明 R1 认不出『轮数闸被拆掉』。"
+            "原 R1 的第二条断言是**字符串出现**判定（'MAX_TOOL_STEPS' in src）"
+            "⇒ 方法里的**注释**就能满足它 ⇒ 全绿。"
+            "现在 N4（求值）+ N5（逐字）两条都咬住"
         ),
     ),
 ]
