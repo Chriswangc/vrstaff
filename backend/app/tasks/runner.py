@@ -195,11 +195,18 @@ def finalize_task(task_id: str, *, answer: str = "", actor: str = "system") -> d
     if not _cas(task_id, "VERIFYING", to_status, actor, reason):
         return {"task_id": task_id, "status": "VERIFYING", "skipped": "状态被并发推进"}
 
-    repo.set_result(
-        task_id,
-        {"answer": answer, "verdict": reason, "actions": len(actions)},
-        finished=True,
-    )
+    # ⭐⭐ 降级明细**必须在这里被带上**(2026-12-04 P1 批次)。
+    #   为什么: 任务结果有**两个写入方** ——
+    #     ① 图执行后: _execute_task_inner 落降级明细(merge_result);
+    #     ② 状态收敛: 本函数落 answer/verdict/actions(**整体覆盖** result_json)。
+    #   ② 若不带 ①, 降级明细就被抹掉 ⇒ 任务卡显示 DONE 而答案正文说
+    #   「工具调用未完成」⇒ 状态说成功、答案说没干完(本批要修的不一致)。
+    #   审批往返路径(app/actions/resume.py)也是调本函数 ⇒ 自动覆盖。
+    result = {"answer": answer, "verdict": reason, "actions": len(actions)}
+    existing_degradations = repo.get_result(task_id).get("degradations")
+    if isinstance(existing_degradations, list) and existing_degradations:
+        result["degradations"] = existing_degradations
+    repo.set_result(task_id, result, finished=True)
     task_queue.release(task_id, outcome="done" if to_status == TaskStatus.DONE.value else "crashed")
     return {"task_id": task_id, "status": to_status, "verdict": reason}
 
@@ -311,6 +318,19 @@ async def _execute_task_inner(task_id: str, *, actor: str = "system") -> dict:
 
     outputs = (final.get("agent_outputs") or {}) if isinstance(final, dict) else {}
     answer = str(outputs.get("final") or "")
+
+    # ⭐⭐ 降级明细落库(2026-12-04 P1 批次)。
+    #   降级侧车在图状态的 `degradations` 字段里(list[dict], 每条带 stage/reason),
+    #   此前**只经 trace span 暴露**(observability/tracer.py)⇒ 任务列表页看不到。
+    #   ⇒ 在这里**原样**写进 result_json, 任务卡就能直接显示"有降级"。
+    #   为什么要 merge 而不是 set: 后面 finalize_task 会整体覆盖 result_json,
+    #   它负责把这份明细带过去(见 finalize_task 里的注释)。
+    #   为什么放在"是否有待审批动作"的早退**之前**: 审批往返时
+    #   finalize_task 由 app/actions/resume.py 稍后再调 ⇒ 早退了就没人落明细了。
+    degradations = final.get("degradations") if isinstance(final, dict) else None
+    if isinstance(degradations, list) and degradations:
+        repo.merge_result(task_id, {"degradations": degradations})
+
     if _pending_actions(task_id):
         # 总线已把任务推进 WAITING_APPROVAL; 这里只如实报告等待态。
         # 队列条目保持 CLAIMED: 审批恢复 → finalize → release。

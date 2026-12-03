@@ -264,7 +264,12 @@ def set_plan(task_id: str, plan: dict) -> None:
 
 
 def set_result(task_id: str, result: dict, *, finished: bool = False) -> None:
-    """落任务结果(result_json)。finished=True 时同时盖 finished_at。"""
+    """落任务结果(result_json)。finished=True 时同时盖 finished_at。
+
+    ⚠️ **整体覆盖**语义: 不带 `finished` 的写入不会动 finished_at,
+       但**会替换整个 result_json**。⇒ 谁要先落一部分结果再让别人补,
+       走 `merge_result` (读-改-写), 不要连续调两次 set_result。
+    """
     conn = _conn()
     try:
         conn.execute(
@@ -281,6 +286,37 @@ def set_result(task_id: str, result: dict, *, finished: bool = False) -> None:
         conn.commit()
     finally:
         conn.close()
+
+
+def get_result(task_id: str) -> dict:
+    """读 result_json 并解析成 dict。
+
+    - 任务不存在 ⇒ {} (调用方自己决定怎么处理)
+    - result_json 是坏 JSON ⇒ {} (**不抛**): 结果字段是展示用的,
+      坏数据不该把调用方(状态收敛路径)带崩。
+    """
+    row = get_task(task_id)
+    if row is None:
+        return {}
+    try:
+        data = json.loads(row.get("result_json") or "{}")
+    except (TypeError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def merge_result(task_id: str, extra: dict) -> None:
+    """把 extra **合并**进 result_json (读-改-写); 同名键被 extra 覆盖。
+
+    ⭐ 为什么需要它: `set_result` 是整体覆盖, 而任务结果有**两个写入方**:
+       图执行后落降级明细(runner)、状态收敛时落 answer/verdict(finalize_task)。
+       审批往返还会让 finalize_task **再写一次** ⇒ 谁后写谁把别人的字段抹掉。
+       ⇒ "先落的"必须用 merge 落, "后落的"必须保留先落的那部分。
+       (见 runner.py::finalize_task 与 _execute_task_inner 的配合)
+    """
+    current = get_result(task_id)
+    current.update(extra)
+    set_result(task_id, current)
 
 
 def _row_to_dict(cols: str, row: Any) -> dict | None:
