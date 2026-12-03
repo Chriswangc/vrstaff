@@ -299,6 +299,17 @@ class DiagnosticBudget:
 # ============================================================
 
 
+# ============================================================
+# 共用别名（2026-12-03 · 员工侧 ReAct 循环也用同一套闸门）
+# ============================================================
+# ⭐ 模块名 `diagnostic_budget` 是**历史叫法**：它最早只服务"诊断取证"，
+#   现在**员工侧的 deepagents ReAct 循环**（deep_employee.py）也用同一套闸门 ——
+#   闸门只有一套，行为才有单一真相源（两套预算实现 = 两套口径 = 迟早漂）。
+#   别名是**加法**：原名与诊断侧代码、守卫一字未动。
+AgentBudget = DiagnosticBudget
+AgentBudgetExceeded = DiagnosticBudgetExceeded
+
+
 class BudgetedRunnable(MeteredRunnable):
     """在**计量壳**之上再加一道墙钟预算（bind_tools 之后拿到的是 Runnable）。
 
