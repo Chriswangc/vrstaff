@@ -146,6 +146,31 @@ class Settings(BaseSettings):
     EMPLOYEE_AGENT_ROUND_TIMEOUT: float = 20.0
     EMPLOYEE_AGENT_TOTAL_TIMEOUT: float = 45.0
 
+    # ========== 普通员工路径（BaseEmployeeAgent._run_tool_loop）墙钟预算 ==========
+    # ⭐ 为什么与 deepagents 路径**分开一份**（而不是复用 EMPLOYEE_AGENT_*）：
+    #   两条路径的**工具副作用**不同 —— deepagents 路径今天没有绑定任何 MCP
+    #   server（生产配置），普通员工路径则天天在跑**写工具**（HR 事务系统 /
+    #   工作区文档 / 工作区 Shell 都是 WRITE / DESTRUCTIVE 档）。
+    #   ⇒ 处置纪律也不同：普通路径**不在动作中间掐断**（掐断写工具 ≠ 取消 ——
+    #     被放弃的调用仍会在 MCP 侧把动作做完，而模型下一步换了 step_index ⇒
+    #     幂等键不同 ⇒ 真执行 ⇒ 重复工单/重复提交）。
+    #     详见 app/agents/employees.py::_run_tool_loop 的注释。
+    #
+    # 单轮 T = 30s：与 deepagents 路径同一把尺子（30s，2026-12-03 C3 批次统一）；
+    #   依据：生产 agent_traces 的 llm span p90=4.04s / p99=13.49s
+    #     ⇒ 30s ≈ 2.2× p99，合法慢轮不会误杀；而"MCP 服务不可达"那种挂死
+    #     会被 30s 掐断，而不是吃满客户端的 300s
+    #     （app/retrieval/mcp_client.py:407 DEFAULT_ACTION_TIMEOUT）。
+    # 总预算 = 60s：8 轮 × p90(4.04s) ≈ 32s ⇒ 仍有 ~1.9 倍余量；
+    #   8 轮 × T(30s) = 240s ⇒ 必须有总预算兜底，否则会吃满整个等待窗口。
+    #   ⚠️ 必须**窄于** DIAGNOSTIC_TOTAL_TIMEOUT=75s：员工路径是"带工具回答业务
+    #     问题"，不是"排障取证" ⇒ 尺子不能比诊断侧宽（守卫钉住这条）。
+    # ⚠️ 已知的残留风险（不在本批范围）：已经开始的那一个写工具若自己挂死，
+    #   仍会吃满 MCP 客户端的 300s ⇒ 单次请求最坏 = 总预算 60s + 一个工具 300s。
+    #   收口它需要先补工具侧耗时计量（另一批次 C2-b）。
+    EMPLOYEE_TOOL_LOOP_ROUND_TIMEOUT: float = 30.0
+    EMPLOYEE_TOOL_LOOP_TOTAL_TIMEOUT: float = 60.0
+
     # ========== Supervisor 编排 ==========
     # 回环上限 (跳数)。1 = 单跳 = 与编排重构前行为逐字一致 —— 这是回滚开关。
     SUPERVISOR_MAX_HOPS: int = 2

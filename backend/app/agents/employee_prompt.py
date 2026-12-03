@@ -211,6 +211,53 @@ def render_no_result(spec: EmployeeSpec) -> str:
     )
 
 
+def render_budget_degraded_notice(
+    spec: EmployeeSpec,
+    *,
+    kind: str,
+    rounds_started: int,
+    max_rounds: int,
+    round_limit: float,
+    total_limit: float,
+) -> str:
+    """预算超限时**前置**给用户看的提示 —— **唯一副本**(2026-12-03, C1)。
+
+    ⭐⭐ 为什么必须有这段提示（QA 评审 C1 的核心）:
+      超预算之后交出去的是**单趟作答**（没有工具调用的证据），而员工
+      prompt 里写着"需要执行操作时**必须调用工具**" ⇒ 用户拿到的答案
+      **看起来**与正常作答一模一样，却没有任何工具结果支撑。
+      ⇒ 提示必须**出现在答案正文里**（前置一段"说明"），
+        而不是只写进降级记录/日志 —— 用户看不见 trace 抽屉里的结构化记录。
+
+    ⚠️ 三条硬纪律（与诊断侧的 budget_terminal_notice 同款）:
+      1. **不许说成"已完成/成功"** —— 降级就是降级；
+      2. **必须说清"下面是单趟作答"** —— 否则提示本身也在骗人；
+      3. **必须给出下一步** —— 用户看到"没调成工具"要知道该怎么做。
+
+    ⚠️ kind 的取值来自 app/agents/diagnostic_budget.py 的 KIND_* 常量
+      （惰性 import：诊断侧是"排障取证"、员工侧是"业务作答"，
+      共用同一套预算内核 ⇒ kind 只有一份定义）。
+    """
+    from app.agents.diagnostic_budget import KIND_ROUND, KIND_ROUNDS, KIND_TOTAL
+
+    reason = {
+        KIND_ROUNDS: f"工具调用轮数用满（上限 {max_rounds} 轮）",
+        KIND_ROUND: f"单轮耗时超过 {round_limit:g} 秒",
+        KIND_TOTAL: f"整轮耗时超过 {total_limit:g} 秒",
+    }.get(kind, "调用预算用尽")
+    return (
+        "## 说明：工具调用未完成\n\n"
+        f"本轮工具调用因「{reason}」提前停止。"
+        "**下面的回答是单趟作答**，只用了已经检索到的资料，"
+        "没有用上多步工具的补充结果。\n\n"
+        f"- 已用轮次: {rounds_started} / {max_rounds}\n"
+        f"- 单轮时间上限: {round_limit:g} 秒\n"
+        f"- 整轮时间上限: {total_limit:g} 秒\n\n"
+        "建议: 把问题拆小一点再问（一次问一件事），"
+        f"或者直接问 {spec.display_name} 之外的对应岗位。"
+    )
+
+
 def render_self_intro(spec: EmployeeSpec, bound_systems: tuple[str, ...] | list[str] = ()) -> str:
     """「你能干什么」的确定性答案 —— 逐条来自 duties, 不经 LLM。"""
     lines = [

@@ -10,7 +10,9 @@ P1 补全的守卫测试。守的不变量:
   W3  工具循环里每个动作经 action_scope 且 step_index 随步递增(进幂等键)
   W4  工具失败以文本回填给模型继续(审计已记 FAILED), 不炸节点、
       但也绝不渲染成"执行成功"
-  W5  超出 MAX_TOOL_STEPS 抛错("超出最大工具步数") → 任务运行器据此判 FAILED
+  W5  超出 MAX_TOOL_STEPS **不再抛错**(2026-12-03 改) → 如实降级:
+      单趟作答 + 降级记录 + 答案正文前置说明（用户看得见），
+      而不是让上层把任务判 FAILED、用户只见到「服务暂时不可用」
 ================================================================
 """
 
@@ -226,8 +228,16 @@ class TestToolLoop:
         out = agent(_state())
         assert "人工跟进" in out["agent_outputs"]["knowledge"]
 
-    def test_step_limit_raises(self, tool_env, monkeypatch):
-        """W5: 模型永远要工具 → 超限抛"超出最大工具步数"。"""
+    def test_step_limit_degrades_instead_of_raising(self, tool_env, monkeypatch):
+        """W5（2026-12-03 改）: 模型永远要工具 → 步数用满**不再抛错**。
+
+        ⚠️ 旧行为是 `raise RuntimeError("超出最大工具步数")` ⇒ 上层把任务判
+          FAILED ⇒ 用户只见「服务暂时不可用」，看不出"这一轮到底干了什么"。
+          现在按"预算用尽"如实降级：单趟作答 + 降级记录 + 答案正文前置说明。
+
+        ⚠️ 这条**改了任务状态机语义**（FAILED ⇒ 完成但带降级）⇒
+          与 app/agents/employees.py::_run_tool_loop 的注释是同一件事的两面。
+        """
         emp = tool_env
         seen: list = []
         monkeypatch.setattr(emp, "_mcp_tools_for_employee", lambda eid: [_probe_tool(seen)])
@@ -240,8 +250,15 @@ class TestToolLoop:
         monkeypatch.setattr("app.utils.llm.get_llm", lambda **kw: endless)
 
         agent = emp.ItSupportEmployee()
-        with pytest.raises(RuntimeError, match="超出最大工具步数"):
-            agent(_state())
+        agent._answer = lambda q, c: "单趟答案"  # type: ignore[method-assign]
+        out = agent(_state())
+        answer = out["agent_outputs"]["knowledge"]
+        assert "## 说明：工具调用未完成" in answer, f"降级答案没有前置说明: {answer}"
+        assert "单趟答案" in answer, f"降级答案没有单趟作答正文: {answer}"
+        reasons = [d.get("reason") for d in (out.get("degradations") or [])]
+        assert "employee_tool_loop_max_steps" in reasons, (
+            f"步数用满的降级记录没写进侧车: {reasons}"
+        )
 
 
 class TestHandoffStrategy:
