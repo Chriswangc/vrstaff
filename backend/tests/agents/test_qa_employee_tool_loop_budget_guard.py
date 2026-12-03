@@ -104,24 +104,37 @@ _BALANCE_NAMES = {
 }
 
 #: 预算内核上的"动作"类调用 —— 判"额度查询"时要排除它们。
+#: ⚠️ `check_breach` **不在**这里：它问的是"有没有已登记的超限" ⇒ 算查询。
 _BUDGET_ACTION_NAMES = {
     "call",
     "start",
     "begin_round",
     "note_tool_round",
     "record_breach",
-    "check_breach",
 }
 
 
-def _is_balance_query(name: str) -> bool:
-    """这个调用名算不算"额度查询"。"""
+def _is_balance_query(name: str, receiver: str = "") -> bool:
+    """这个调用名算不算"额度查询"。
+
+    ⚠️ 两条教训（都是探针挖出来的洞，2026-12-04）：
+      ① 用"名字里含 budget 就算"的启发式，会把 `log_budget_exceeded(...)`
+         （**记录**超限，不是查询额度）算进去 ⇒ 顺序检查永远能找到"一个
+         额度查询"⇒ 守卫假绿。
+      ② 收紧到"名字含 budget"还不够：`self._budget_degradation(exc)`
+         （**生成**降级记录）同样会被算进去。
+      ⇒ 启发式必须再加一条：**调用要挂在预算对象上**（receiver 名含 budget）。
+    """
     if not name:
+        return False
+    lowered = name.lower()
+    if lowered in _BUDGET_ACTION_NAMES:
+        return False
+    if lowered.startswith("log"):
         return False
     if name in _BALANCE_NAMES:
         return True
-    lowered = name.lower()
-    return "budget" in lowered and lowered not in _BUDGET_ACTION_NAMES
+    return "budget" in lowered and "budget" in receiver.lower()
 
 
 # ── 被测对象的小工具 ────────────────────────────────────────────
@@ -725,13 +738,16 @@ class TestStructural:
                 func = node.func
                 if isinstance(func, ast.Attribute):
                     name = func.attr
+                    receiver = _root_name(func.value) or ""
                 elif isinstance(func, ast.Name):
                     name = func.id
+                    receiver = ""
                 else:
                     name = ""
+                    receiver = ""
                 if name == "chat_invoke":
                     model_lines.append(node.lineno)
-                if _is_balance_query(name):
+                if _is_balance_query(name, receiver):
                     balance_lines.append(node.lineno)
             elif isinstance(node, ast.Attribute) and node.attr in _BALANCE_NAMES:
                 # ⚠️ 属性访问只认白名单里的名字：`self.budget` 这种"取出预算对象"

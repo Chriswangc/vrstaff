@@ -368,6 +368,157 @@ MUTATIONS = [
 
 
 # ================================================================
+# 真实实现形态的变异（后端实现合入后用这一套）
+# ================================================================
+# ⭐ 为什么要有两套：
+#   上面 M1~M9 的锚点是**参考实现**里��� `QA-MUT-ANCHOR:` 注释 ⇒ 只在
+#   "还没有 C2 实现"的树上能落地。后端实现合入后，代码形态变了 ⇒ 必须
+#   换成**真实实现**的锚点，否则探针会报"锚点缺失"（= 变异没落地 ⇒ 假绿）。
+#   下面 R1~R9 锚的是真实实现的代码形态（用正则/整段文本，不用注释锚点）。
+
+#: 真实实现里「工具调用前的额度查询」那一整段。
+_REAL_CHECK_BLOCK = re.compile(
+    r"[ \t]*if budget\.remaining\(\) <= 0:\n(?:[^\n]*\n)*?[ \t]*self\._budget_degradation\(budget_exc\)\n[ \t]*\]\n"
+)
+
+
+def _must_replace(text: str, old: str, new: str, label: str) -> str:
+    if old not in text:
+        raise AssertionError(f"锚点缺失({label}) —— 变异没落地，结论不可信")
+    return text.replace(old, new, 1)
+
+
+def _must_sub(text: str, pattern: str, repl: str, label: str) -> str:
+    new, n = re.subn(pattern, repl, text)
+    if n == 0:
+        raise AssertionError(f"锚点缺失({label}) —— 变异没落地，结论不可信")
+    return new
+
+
+def _real_m1(emp: str, prompt: str, cfg: str):
+    """R1 删掉「工具调用前的额度查询」⇒ 同轮第二个工具会照跑 ⇒ 重复写。"""
+    m = _REAL_CHECK_BLOCK.search(emp)
+    if not m:
+        raise AssertionError("锚点缺失(R1): 'if budget.remaining() <= 0:' 那段")
+    return (
+        emp[: m.start()]
+        + "                # 变异: 工具调用前的额度查询被删掉\n"
+        + emp[m.end() :]
+    ), prompt, cfg
+
+
+def _real_m2(emp: str, prompt: str, cfg: str):
+    """R2 步数用满改回抛 RuntimeError ⇒ 用户只看到「服务暂时不可用」。"""
+    old = (
+        "        return self._degraded_answer(question, context_text, step_exc, budget), [\n"
+        "            self._budget_degradation(step_exc)\n"
+        "        ]"
+    )
+    new = '        raise RuntimeError("员工超出最大工具步数")  # 变异: 又变回抛异常'
+    return _must_replace(emp, old, new, "R2"), prompt, cfg
+
+
+def _real_m3(emp: str, prompt: str, cfg: str):
+    """R3 把工具也丢进 budget.call ⇒ 在途的写动作被掐断 ⇒ 重复写。"""
+    old = "out = tool.invoke(args if isinstance(args, dict) else {})"
+    new = (
+        "out = budget.call(\n"
+        "                            lambda: tool.invoke("
+        "args if isinstance(args, dict) else {}),\n"
+        '                            label="tool",\n'
+        "                        )"
+    )
+    return _must_replace(emp, old, new, "R3"), prompt, cfg
+
+
+def _real_m4(emp: str, prompt: str, cfg: str):
+    """R4 模型调用不挂预算 ⇒ 挂死的模型能把请求拖到天荒地老。"""
+    old = (
+        "                resp = budget.call(\n"
+        "                    lambda: chat_invoke(llm_with_tools, messages, node=self.name),\n"
+        '                    label="model",\n'
+        "                )"
+    )
+    new = "                resp = chat_invoke(llm_with_tools, messages, node=self.name)"
+    return _must_replace(emp, old, new, "R4"), prompt, cfg
+
+
+def _real_m5(emp: str, prompt: str, cfg: str):
+    """R5 两种降级原因用同一个 reason ⇒ 排查者分不清「问太多」与「机器慢」。"""
+    old = "        if kind == KIND_ROUNDS:"
+    new = "        if True:  # 变异: 两种超限原因不区分"
+    return _must_replace(emp, old, new, "R5"), prompt, cfg
+
+
+def _real_m6(emp: str, prompt: str, cfg: str):
+    """R6 降级说明不前置（答案里没有那段说明）⇒ 用户以为一切正常。"""
+    old = '        return f"{notice}\\n\\n---\\n\\n{answer}"'
+    new = "        return answer  # 变异: 不前置降级说明"
+    return _must_replace(emp, old, new, "R6"), prompt, cfg
+
+
+def _real_m7(emp: str, prompt: str, cfg: str):
+    """R7 降级不留痕（degradations 为空）⇒ 降级不可观测。"""
+    pattern = r", \[\n[ \t]+self\._budget_degradation\(\w+\)\n[ \t]+\]"
+    return _must_sub(emp, pattern, ", []", "R7"), prompt, cfg
+
+
+def _real_m8(emp: str, prompt: str, cfg: str):
+    """R8 把额度改大（60 → 9999）⇒ 守卫只查"名字在不在"就会假绿。"""
+    old = "EMPLOYEE_TOOL_LOOP_TOTAL_TIMEOUT: float = 60.0"
+    new = "EMPLOYEE_TOOL_LOOP_TOTAL_TIMEOUT: float = 9999.0"
+    return emp, prompt, _must_replace(cfg, old, new, "R8")
+
+
+def _real_m9(emp: str, prompt: str, cfg: str):
+    """R9 把额度查询挪到工具跑完之后 ⇒ 顺序反了守卫该红。"""
+    m = _REAL_CHECK_BLOCK.search(emp)
+    if not m:
+        raise AssertionError("锚点缺失(R9): 'if budget.remaining() <= 0:' 那段")
+    block = m.group(0)
+    stripped = emp[: m.start()] + emp[m.end() :]
+    anchor = (
+        '                messages.append(ToolMessage(content=out_text, '
+        "tool_call_id=str(tc.get(\"id\") or \"\")))"
+    )
+    if anchor not in stripped:
+        raise AssertionError("锚点缺失(R9): 工具调用之后的 messages.append")
+    moved = block.replace(
+        "if budget.remaining() <= 0:",
+        "if False:  # 变异: 额度查询被挪到工具跑完之后",
+    )
+    return stripped.replace(anchor, anchor + "\n" + moved.rstrip("\n"), 1), prompt, cfg
+
+
+REAL_MUTATIONS = [
+    ("R1", "工具调用前的额度查询被删掉（同轮第二个工具会照跑 ⇒ 重复写）",
+     "test_exhausted_budget_starts_no_new_action", _real_m1),
+    ("R2", "步数用满改回抛 RuntimeError", "test_step_limit_ends_with_degraded_answer_not_exception",
+     _real_m2),
+    ("R3", "在途写动作被丢进 budget.call（被掐断 ⇒ 重复写）",
+     "test_in_flight_write_is_not_cancelled_and_key_is_stable", _real_m3),
+    ("R4", "模型调用不挂预算（挂死不被掐断）", "test_hanging_model_call_is_cut_off", _real_m4),
+    ("R5", "两种降级原因用同一个 reason", "test_two_degradation_reasons_are_distinguishable",
+     _real_m5),
+    ("R6", "降级说明不前置到答案正文", "test_step_limit_ends_with_degraded_answer_not_exception",
+     _real_m6),
+    ("R7", "降级不留痕（degradations 为空）", "test_step_limit_leaves_a_degradation_record", _real_m7),
+    ("R8", "额度配置被改大（60 → 9999）", "test_budget_limits_come_from_config_and_are_evaluated",
+     _real_m8),
+    ("R9", "额度查询挪到工具跑完之后（顺序反了）",
+     "test_budget_check_happens_before_the_tool_action", _real_m9),
+]
+
+
+def _detect_impl(emp_src: str) -> str:
+    """树里现在是哪种实现形态。"""
+    if "budget.remaining()" in emp_src and "AgentBudget" in emp_src:
+        return "real"
+    return "none"
+
+
+
+# ================================================================
 # 工具
 # ================================================================
 def _read(path: Path) -> str:
@@ -467,8 +618,14 @@ def main() -> int:
             pass
 
     parser = argparse.ArgumentParser()
-    parser.add_argument("--only", default="", help="只跑某条变异（如 M3）")
+    parser.add_argument("--only", default="", help="只跑某条变异（如 M3 / R3）")
     parser.add_argument("--out", default="", help="把报告写到文件")
+    parser.add_argument(
+        "--mode",
+        default="auto",
+        choices=["auto", "reference", "real"],
+        help="auto: 树里有真实实现就跑真实变异，没有就垫参考实现",
+    )
     args = parser.parse_args()
 
     python = _venv_python()
@@ -489,29 +646,43 @@ def main() -> int:
     emit("")
 
     try:
-        # ── ① 参考实现 ⇒ 守卫必须全绿 ─────────────────────────
-        ref_emp, ref_prompt = _apply_reference(original[EMPLOYEES_PY], original[PROMPT_PY])
-        _write(EMPLOYEES_PY, ref_emp)
-        _write(PROMPT_PY, ref_prompt)
+        # ── 选模式 ────────────────────────────────────────────
+        impl = _detect_impl(original[EMPLOYEES_PY])
+        mode = args.mode
+        if mode == "auto":
+            mode = "real" if impl == "real" else "reference"
+        emit(f"[probe] 检出的实现形态: {impl} ⇒ 模式: {mode}")
+        if mode == "real":
+            base_emp = original[EMPLOYEES_PY]
+            base_prompt = original[PROMPT_PY]
+            mutations = REAL_MUTATIONS
+        else:
+            base_emp, base_prompt = _apply_reference(original[EMPLOYEES_PY], original[PROMPT_PY])
+            mutations = MUTATIONS
+
+        # ── ① 基线 ⇒ 守卫必须全绿 ─────────────────────────────
+        _write(EMPLOYEES_PY, base_emp)
+        _write(PROMPT_PY, base_prompt)
+        _write(CONFIG_PY, original[CONFIG_PY])
         t0 = time.time()
         passed, failed, raw = _run_guard(python)
         emit(
-            f"[probe] ① 参考实现（方案 A）⇒ 守卫: "
+            f"[probe] ① {'真实实现' if mode == 'real' else '参考实现（方案 A）'} ⇒ 守卫: "
             f"{'全绿 ✅' if passed else '有红 ❌ ' + ','.join(failed)}"
             f"（{time.time() - t0:.1f}s）"
         )
         if not passed:
-            emit("[probe] ⚠️ 参考实现都过不了守卫 ⇒ 守卫可能写错了（或实现口径不同）")
+            emit("[probe] ⚠️ 基线都过不了守卫 ⇒ 守卫可能写错了（或实现口径不同）")
             emit(raw[-4000:])
             return 1
 
         # ── ② 逐条变异 ⇒ 必须变红 ─────────────────────────────
         holes = 0
-        for mid, desc, expect_test, mutate in MUTATIONS:
+        for mid, desc, expect_test, mutate in mutations:
             if args.only and mid != args.only:
                 continue
             try:
-                m_emp, m_prompt, m_cfg = mutate(ref_emp, ref_prompt, original[CONFIG_PY])
+                m_emp, m_prompt, m_cfg = mutate(base_emp, base_prompt, original[CONFIG_PY])
             except AssertionError as exc:
                 emit(f"[probe] {mid} ❌ 变异没落地: {exc}")
                 holes += 1
@@ -531,31 +702,39 @@ def main() -> int:
                 f"{','.join(m_failed) if m_failed else '（无 —— 守卫没红！）'}"
                 f"（{time.time() - t0:.1f}s）"
             )
-        # ── ③ 还原成参考实现 ⇒ 必须重新全绿（证明变异没留残留）────
-        _write(EMPLOYEES_PY, ref_emp)
-        _write(PROMPT_PY, ref_prompt)
+        # ── ③ 还原成基线 ⇒ 必须重新全绿（证明变异没留残留）────
+        _write(EMPLOYEES_PY, base_emp)
+        _write(PROMPT_PY, base_prompt)
         _write(CONFIG_PY, original[CONFIG_PY])
         passed2, failed2, _raw2 = _run_guard(python)
         emit("")
         emit(
-            f"[probe] ③ 还原成参考实现后重新跑守卫: "
+            f"[probe] ③ 还原成基线（{'真实实现' if mode == 'real' else '参考实现'}）后重新跑守卫: "
             f"{'全绿 ✅' if passed2 else '有红 ❌ ' + ','.join(failed2)}"
-            "（证明 9 条变异没留下残留）"
+            f"（证明 {len(mutations)} 条变异没留下残留）"
         )
         if not passed2:
             holes += 1
 
-        # ── ④ 还原成原树 ⇒ 守卫应当**红**（C2 还没实现）──────────
+        # ── ④ 还原成原树 ─────────────────────────────────────
         for path, text in original.items():
             _write(path, text)
         passed3, failed3, _raw3 = _run_guard(python)
-        emit(
-            f"[probe] ④ 还原成原树（无 C2 实现）后重新跑守卫: "
-            f"{'全绿' if passed3 else f'红 {len(failed3)} 条 ✅ 符合预期（C2 还没实现）'}"
-        )
-        if passed3:
-            emit("[probe] ⚠️ 原树居然全绿 ⇒ 守卫没在守东西（或者 C2 已经在树里了）")
-            holes += 1
+        if mode == "real":
+            emit(
+                f"[probe] ④ 还原成原树后重新跑守卫: "
+                f"{'全绿 ✅（原树=真实实现，符合预期）' if passed3 else f'红 {len(failed3)} 条 ❌'}"
+            )
+            if not passed3:
+                holes += 1
+        else:
+            emit(
+                f"[probe] ④ 还原成原树（无 C2 实现）后重新跑守卫: "
+                f"{'全绿' if passed3 else f'红 {len(failed3)} 条 ✅ 符合预期（C2 还没实现）'}"
+            )
+            if passed3:
+                emit("[probe] ⚠️ 原树居然全绿 ⇒ 守卫没在守东西（或者 C2 已经在树里了）")
+                holes += 1
 
         emit("")
         emit(f"[probe] 洞数: {holes}")
