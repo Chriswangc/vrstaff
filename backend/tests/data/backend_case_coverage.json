@@ -123,6 +123,7 @@
       "生产者记录被摘掉（答案被谁覆盖无从追溯）"
     ]
   },
+  "tests/agents/test_qa_employee_loop_budget_review.py": {},
   "tests/agents/test_retrieval_truth_guard.py": {},
   "tests/agents/test_safety_empty_answer_degradation.py": {
     "TestEmptyUpstreamAnswer::test_fallback_answer_is_produced": [
@@ -2164,6 +2165,66 @@
       "case": "test_every_answer_agent_calls_with_producer",
       "kind": "pending",
       "reason": "8-AF 登记待补测：本文件 17 条用例里，4 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/agents/test_qa_employee_loop_budget_review.py",
+      "case": "TestBudgetRatiosMakeSense::test_round_limit_cuts_mcp_tool_timeout_far_short",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「研究员降级可见性守卫（答案正文不再前置降级说明）」「研究员降级留痕守卫（工具侧登记的超限不留痕）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_qa_employee_loop_budget_review.py",
+      "case": "TestBudgetRatiosMakeSense::test_round_limit_is_below_total_limit",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「研究员降级可见性守卫（答案正文不再前置降级说明）」「研究员降级留痕守卫（工具侧登记的超限不留痕）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_qa_employee_loop_budget_review.py",
+      "case": "TestBudgetRatiosMakeSense::test_total_limit_binds_before_the_worst_case",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「研究员降级可见性守卫（答案正文不再前置降级说明）」「研究员降级留痕守卫（工具侧登记的超限不留痕）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_qa_employee_loop_budget_review.py",
+      "case": "TestBudgetRatiosMakeSense::test_total_limit_is_not_wider_than_the_diagnostic_one",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「研究员降级可见性守卫（答案正文不再前置降级说明）」「研究员降级留痕守卫（工具侧登记的超限不留痕）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_qa_employee_loop_budget_review.py",
+      "case": "TestCapsAreNotInflated::test_budget_arguments_are_the_settings_values_verbatim",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「研究员降级可见性守卫（答案正文不再前置降级说明）」「研究员降级留痕守卫（工具侧登记的超限不留痕）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_qa_employee_loop_budget_review.py",
+      "case": "TestCapsAreNotInflated::test_recursion_limit_value_is_bounded",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「研究员降级可见性守卫（答案正文不再前置降级说明）」「研究员降级留痕守卫（工具侧登记的超限不留痕）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_qa_employee_loop_budget_review.py",
+      "case": "TestDegradationIsVisibleToUsers::test_degradation_reason_reaches_the_span_meta",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「研究员降级可见性守卫（答案正文不再前置降级说明）」「研究员降级留痕守卫（工具侧登记的超限不留痕）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_qa_employee_loop_budget_review.py",
+      "case": "TestDegradationIsVisibleToUsers::test_frontend_labels_cover_backend_reasons",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「研究员降级可见性守卫（答案正文不再前置降级说明）」「研究员降级留痕守卫（工具侧登记的超限不留痕）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_qa_employee_loop_budget_review.py",
+      "case": "TestDegradationIsVisibleToUsers::test_frontend_stage_labels_cover_backend_stages",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「研究员降级可见性守卫（答案正文不再前置降级说明）」「研究员降级留痕守卫（工具侧登记的超限不留痕）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_qa_employee_loop_budget_review.py",
+      "case": "TestRoundCapIsReal::test_normal_path_still_answers",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「研究员降级可见性守卫（答案正文不再前置降级说明）」「研究员降级留痕守卫（工具侧登记的超限不留痕）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
     },
     {
       "file": "tests/agents/test_safety_empty_answer_degradation.py",
@@ -4526,6 +4587,56 @@
       "file": "tests/agents/test_output_key_producer_attribution.py",
       "case": "test_every_answer_agent_calls_with_producer",
       "reason": "8-AF 登记待补测：本文件 17 条用例里，4 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/agents/test_qa_employee_loop_budget_review.py",
+      "case": "TestBudgetRatiosMakeSense::test_round_limit_cuts_mcp_tool_timeout_far_short",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「研究员降级可见性守卫（答案正文不再前置降级说明）」「研究员降级留痕守卫（工具侧登记的超限不留痕）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_qa_employee_loop_budget_review.py",
+      "case": "TestBudgetRatiosMakeSense::test_round_limit_is_below_total_limit",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「研究员降级可见性守卫（答案正文不再前置降级说明）」「研究员降级留痕守卫（工具侧登记的超限不留痕）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_qa_employee_loop_budget_review.py",
+      "case": "TestBudgetRatiosMakeSense::test_total_limit_binds_before_the_worst_case",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「研究员降级可见性守卫（答案正文不再前置降级说明）」「研究员降级留痕守卫（工具侧登记的超限不留痕）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_qa_employee_loop_budget_review.py",
+      "case": "TestBudgetRatiosMakeSense::test_total_limit_is_not_wider_than_the_diagnostic_one",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「研究员降级可见性守卫（答案正文不再前置降级说明）」「研究员降级留痕守卫（工具侧登记的超限不留痕）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_qa_employee_loop_budget_review.py",
+      "case": "TestCapsAreNotInflated::test_budget_arguments_are_the_settings_values_verbatim",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「研究员降级可见性守卫（答案正文不再前置降级说明）」「研究员降级留痕守卫（工具侧登记的超限不留痕）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_qa_employee_loop_budget_review.py",
+      "case": "TestCapsAreNotInflated::test_recursion_limit_value_is_bounded",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「研究员降级可见性守卫（答案正文不再前置降级说明）」「研究员降级留痕守卫（工具侧登记的超限不留痕）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_qa_employee_loop_budget_review.py",
+      "case": "TestDegradationIsVisibleToUsers::test_degradation_reason_reaches_the_span_meta",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「研究员降级可见性守卫（答案正文不再前置降级说明）」「研究员降级留痕守卫（工具侧登记的超限不留痕）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_qa_employee_loop_budget_review.py",
+      "case": "TestDegradationIsVisibleToUsers::test_frontend_labels_cover_backend_reasons",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「研究员降级可见性守卫（答案正文不再前置降级说明）」「研究员降级留痕守卫（工具侧登记的超限不留痕）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_qa_employee_loop_budget_review.py",
+      "case": "TestDegradationIsVisibleToUsers::test_frontend_stage_labels_cover_backend_stages",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「研究员降级可见性守卫（答案正文不再前置降级说明）」「研究员降级留痕守卫（工具侧登记的超限不留痕）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_qa_employee_loop_budget_review.py",
+      "case": "TestRoundCapIsReal::test_normal_path_still_answers",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「研究员降级可见性守卫（答案正文不再前置降级说明）」「研究员降级留痕守卫（工具侧登记的超限不留痕）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
     },
     {
       "file": "tests/agents/test_safety_empty_answer_degradation.py",

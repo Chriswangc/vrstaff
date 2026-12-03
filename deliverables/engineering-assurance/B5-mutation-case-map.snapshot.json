@@ -1,0 +1,70 @@
+{
+  "_note": "2026-12-03 批次「员工侧 ReAct 循环护栏」子集实测：研究员降级留痕 x4 + 研究员降级可见性 x1 + 工具侧登记超限 x1，6/6 变红（本批新增 3 条）",
+  "_snapshot_of_commit": "f2240ba",
+  "_measured_at": "2026-12-03T21:30:00+08:00",
+  "_scope": "--only=研究员降级 子集口径：实跑 6 条变异，不含全量 1211 条",
+  "_schema": 1,
+  "_case_name_forms": {
+    "pytest": "backend/tests/x.py::TestC::test_a[param] —— 过滤形态 = **整条 nodeid**",
+    "vitest": "tests/x.test.tsx > suite > case —— 过滤形态 = **去掉第一段**后, 把 suite 路径与用例名用**空格**连接, 再**转义 + ^...$ 锚定**"
+  },
+  "entries_total": 6,
+  "cases_total": 9,
+  "distinct_cases": 8,
+  "_measured_entries": 6,
+  "_red_entries": 6,
+  "_not_ran": [],
+  "mapping": {
+    "研究员降级留痕守卫（LLM 取不到时退化为单趟却不留痕）": {
+      "tests": [
+        "tests/agents/test_tool_loop_degradation_visibility_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_tool_loop_degradation_visibility_guard.py::TestResearcherPath::test_researcher_degradation_is_recorded[llm_unavailable-llm_unavailable]"
+      ]
+    },
+    "研究员降级留痕守卫（deepagents 工厂失败时不留痕）": {
+      "tests": [
+        "tests/agents/test_tool_loop_degradation_visibility_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_tool_loop_degradation_visibility_guard.py::TestResearcherPath::test_researcher_degradation_is_recorded[deep_agent_factory_failed-deep_agent_factory_failed]"
+      ]
+    },
+    "研究员降级留痕守卫（deepagents invoke 失败时不留痕）": {
+      "tests": [
+        "tests/agents/test_tool_loop_degradation_visibility_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_tool_loop_degradation_visibility_guard.py::TestResearcherPath::test_researcher_degradation_is_recorded[deep_agent_invoke_failed-deep_agent_invoke_failed]"
+      ]
+    },
+    "研究员降级留痕守卫（预算超限时不留痕）": {
+      "tests": [
+        "tests/agents/test_tool_loop_degradation_visibility_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_tool_loop_degradation_visibility_guard.py::TestResearcherPath::test_researcher_degradation_is_recorded[deep_agent_budget_exceeded-deep_agent_budget_exceeded]"
+      ]
+    },
+    "研究员降级留痕守卫（工具侧登记的超限不留痕）": {
+      "tests": [
+        "tests/agents/test_qa_employee_loop_budget_review.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_qa_employee_loop_budget_review.py::TestWallClockGatesAreReal::test_tool_side_breach_is_reported_even_when_the_graph_ends_normally"
+      ]
+    },
+    "研究员降级可见性守卫（答案正文不再前置降级说明）": {
+      "tests": [
+        "tests/agents/test_qa_employee_loop_budget_review.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_qa_employee_loop_budget_review.py::TestRoundCapIsReal::test_spinning_model_is_stopped_and_reported",
+        "backend/tests/agents/test_qa_employee_loop_budget_review.py::TestWallClockGatesAreReal::test_hanging_model_is_cut_off",
+        "backend/tests/agents/test_qa_employee_loop_budget_review.py::TestWallClockGatesAreReal::test_hanging_tool_is_cut_off",
+        "backend/tests/agents/test_qa_employee_loop_budget_review.py::TestWallClockGatesAreReal::test_tool_side_breach_is_reported_even_when_the_graph_ends_normally"
+      ]
+    }
+  }
+}
