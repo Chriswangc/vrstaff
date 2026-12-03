@@ -368,9 +368,11 @@ class TestWallClockGatesAreReal:
                 # ① 先走一次模型: 预算的 begin_round 在这里 ⇒ 单轮 deadline 生效
                 self._model.invoke([HumanMessage(content="q")])
                 # ② 再调工具: 它挂死 ⇒ 预算内核**登记**违约（异常被工具壳吞掉）
-                for tool in self._tools:
+                #   ⚠️ 循环变量不叫 `tool`：那个名字已被文件顶部的 import 占着
+                #     （ruff F402 会判遮蔽 ⇒ CI 的 ruff 会红）
+                for hanging_tool in self._tools:
                     try:
-                        tool.invoke({"query": "q"})
+                        hanging_tool.invoke({"query": "q"})
                     except Exception:  # noqa: BLE001 - 工具壳已吞异常，这里只是兜底
                         pass
                 # ③ 图**正常收尾** ⇒ 违约永远不会被抛出来 ⇒ 只剩安全网
