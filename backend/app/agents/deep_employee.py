@@ -221,11 +221,13 @@ class DeepAgentEmployee(BaseEmployeeAgent):
                 round_limit=getattr(budget, "round_limit", 0.0),
                 total_limit=getattr(budget, "total_limit", 0.0),
             )
-        except Exception as exc:  # noqa: BLE001 - 提示不许把答案路径带崩
+        except Exception as render_exc:  # noqa: BLE001 - 提示不许把答案路径带崩
             # ⚠️ 提示是"锦上添花的诚实", 不是答案本身 ⇒ 渲染失败就退回
             #   纯单趟答案（照常交回答案 + 降级记录），绝不让提示把整轮带崩。
             logger.warning(
-                "[%s] 降级提示渲染失败, 退回纯单趟答案: %s", self.employee_id, exc
+                "[%s] 降级提示渲染失败, 退回纯单趟答案: %s",
+                self.employee_id,
+                render_exc,
             )
             return answer
         if not answer:
