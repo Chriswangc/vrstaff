@@ -29,6 +29,24 @@
      （不许在调用点做算术）—— 直接堵住上面那个"数值被改大"的洞；
   N6 前端码表必须覆盖后端写出的降级原因码 —— 已知缺口，用 xfail 记录。
 
+------------------------------------------------------------
+2026-12-03（技术总监复核后修订）：断言窗口必须锚在"挂死那一刻"
+------------------------------------------------------------
+QA 原版的两条墙钟用例用**整条 `_run_turn` 的耗时**当断言窗口
+（`assert elapsed < 4.0`）。实测（证据：dev-team/evidence/frontend-2026-12-03/
+phase-timing.utf8.txt）发现它**测的不是挂死**：
+
+  · `build_deep_agent` 的**首次**调用要付 deepagents 包的导入成本
+    **≈ 3.2s**（热调用只要 0.015s —— 证据：build-deeagent-cost.utf8.txt），
+    而这段发生在**预算窗口之外**（budget.start() 在建图之后）；
+  · 于是冷进程里 "挂死被掐断" 这条用例会因为**导入 3.2s** 而变红，
+    跟在别的用例后面跑（导入已热）就变绿 ⇒ 断言随机红/绿。
+
+⇒ 修订：断言窗口改为"**挂死开始 → 收口**"（模型/工具自己打时间戳），
+  与冷启动成本彻底解耦；另加预热夹具让整份文件的耗时可复现。
+  ⚠️ 预算闸门本身在 QA 原版里是**对的**（实测工具在 0.4s 被准确掐断、
+    kind=round、降级记录正确）—— 坏的只是断言窗口，不是产品。
+
 ⚠️ 本文件**不改任何产品代码**；跑它不需要网络、不需要真 LLM、不需要 MCP。
 """
 
@@ -51,6 +69,29 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
 # ============================================================
+# 预热夹具：把 deepagents 的首次导入成本挪出断言窗口
+# ============================================================
+#
+# ⚠️ 为什么需要（2026-12-03 实测）：`build_deep_agent` 里的
+#   `from deepagents import create_deep_agent` 是**惰性导入**，
+#   首次调用要付 ≈ 3.2s（热调用 0.015s）。
+#   这段成本与"挂死有没有被掐断"无关，却会混进整条链路的耗时
+#   ⇒ 不预热的话，墙钟断言在冷/热进程之间随机红绿。
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _warm_deepagents_import() -> None:
+    """把 deepagents 的惰性导入成本预热掉（失败也不该让用例红）。"""
+    try:
+        import deepagents  # noqa: F401
+        from deepagents.middleware.filesystem import (  # noqa: F401
+            FilesystemMiddleware,
+        )
+    except Exception:  # noqa: BLE001 - deepagents 是可选依赖
+        pass
+
+
+# ============================================================
 # 夹具：会睡的假模型 / 会睡的假工具
 # ============================================================
 
@@ -65,6 +106,9 @@ class _ScriptedModel(BaseChatModel):
     tool_rounds: int = 99
     delay: float = 0.0
     cursor: int = 0
+    #: ⭐ 第一次模型决策的**绝对时刻**（time.monotonic）——
+    #:   墙钟断言的窗口锚点用它，避开冷启动成本（见模块 docstring）。
+    first_call_at: float | None = None
 
     @property
     def _llm_type(self) -> str:
@@ -72,6 +116,8 @@ class _ScriptedModel(BaseChatModel):
 
     def _generate(self, messages, stop=None, run_manager=None, **kwargs):  # noqa: ANN001, ANN003
         self.cursor += 1
+        if self.first_call_at is None:
+            self.first_call_at = time.monotonic()
         if self.delay:
             time.sleep(self.delay)
         if self.cursor <= self.tool_rounds:
@@ -108,9 +154,15 @@ def qa_probe_tool(query: str) -> str:
     return f"probe:{query}"
 
 
+#: ⭐ 挂死工具的**开始时刻**（每次调用追加一个）——
+#:   墙钟断言的窗口锚点用它（理由见模块 docstring）。
+_SLOW_TOOL_STARTS: list[float] = []
+
+
 @tool("qa_probe_tool")
 def _slow_tool(query: str) -> str:
     """挂死的工具替身（模拟 MCP 不可达）。"""
+    _SLOW_TOOL_STARTS.append(time.monotonic())
     time.sleep(5.0)
     return "done"
 
@@ -201,6 +253,11 @@ class TestRoundCapIsReal:
 
 
 class TestWallClockGatesAreReal:
+    #: 收口上限：掐断本身要 **快**（不是"最终会停"）。
+    #: ⚠️ 4s ≫ 单轮闸 0.4s ⇒ 留足"线程放弃 + 图收尾"的余量，
+    #:   但远小于工具的 5s 挂死时长 ⇒ 挂死不被掐断时必红。
+    CLOSE_OUT_LIMIT = 4.0
+
     def test_hanging_model_is_cut_off(self, monkeypatch):
         """⭐⭐ 效果级：模型挂死 ⇒ 必须在单轮上限内被掐断（不能吊着）。
 
@@ -213,7 +270,14 @@ class TestWallClockGatesAreReal:
         )
         elapsed = time.monotonic() - t0
 
-        assert elapsed < 4.0, f"模型挂死没有被单轮闸掐断（等了 {elapsed:.1f}s）"
+        # ⭐ 窗口锚点 = **第一次模型决策**的时刻（不是整条链路的起点）：
+        #   冷启动（deepagents 惰性导入 ≈3.2s）与"挂死有没有被掐断"无关。
+        assert model.first_call_at is not None, "模型压根没被调用 ⇒ 场景没搭起来"
+        window = time.monotonic() - model.first_call_at
+        assert window < self.CLOSE_OUT_LIMIT, (
+            f"模型挂死没有被单轮闸掐断（从挂死起等了 {window:.1f}s）"
+        )
+        assert elapsed < 60.0, f"整条链路异常地慢（{elapsed:.1f}s）"
         reasons = [d.get("reason") for d in degradations]
         assert "deep_agent_budget_exceeded" in reasons, (
             f"模型挂死必须如实降级，实际: {reasons}"
@@ -226,6 +290,7 @@ class TestWallClockGatesAreReal:
         ⚠️ 工具侧只"登记"违约（LangGraph 的 ToolNode 会吞工具异常），
           由下一次模型调用抛出 ⇒ 这里断言的是"确实被掐断了 + 确实降级了"。
         """
+        _SLOW_TOOL_STARTS.clear()
         model = _ScriptedModel(tool_rounds=10_000)
         t0 = time.monotonic()
         answer, degradations, _ = _employee_run(
@@ -237,7 +302,13 @@ class TestWallClockGatesAreReal:
         )
         elapsed = time.monotonic() - t0
 
-        assert elapsed < 4.0, f"工具挂死没有被单轮闸掐断（等了 {elapsed:.1f}s）"
+        # ⭐ 窗口锚点 = **挂死工具开始执行**的时刻。
+        assert _SLOW_TOOL_STARTS, "挂死工具压根没被调用 ⇒ 场景没搭起来"
+        window = time.monotonic() - _SLOW_TOOL_STARTS[0]
+        assert window < self.CLOSE_OUT_LIMIT, (
+            f"工具挂死没有被单轮闸掐断（从挂死起等了 {window:.1f}s）"
+        )
+        assert elapsed < 60.0, f"整条链路异常地慢（{elapsed:.1f}s）"
         reasons = [d.get("reason") for d in degradations]
         assert "deep_agent_budget_exceeded" in reasons, (
             f"工具挂死必须如实降级（安全网），实际: {reasons}"
@@ -409,6 +480,59 @@ class TestDegradationIsVisibleToUsers:
         assert meta["degradation_entries"] == [
             {"stage": "tool_loop", "reason": "deep_agent_budget_exceeded"}
         ], f"降级配对记录不对: {meta}"
+
+
+# ============================================================
+# N7 配置级口径（技术总监补：QA 的 N1-N6 钉的是"接线与数值"，这里钉"两个限额之间的关系"
+#     —— 限额本身写错比例，N1-N6 全绿也照样会误杀或形同虚设）
+# ============================================================
+
+
+class TestBudgetRatiosMakeSense:
+    """限额之间的比例必须自洽。
+
+    ⚠️ 前提纠正（2026-12-03 QA 评审）：**别拿"前端等待窗口 180s"当依据** ——
+      180s 是 Playwright 的断言超时；生产前端**没有**答案超时（只有用户主动停止的
+      AbortController）。真正的约束是下面这三条。
+    """
+
+    def test_round_limit_is_below_total_limit(self):
+        """单轮上限必须小于总预算，否则单轮闸形同虚设。"""
+        from app.config import settings
+
+        assert settings.EMPLOYEE_AGENT_ROUND_TIMEOUT < settings.EMPLOYEE_AGENT_TOTAL_TIMEOUT, (
+            f"单轮 {settings.EMPLOYEE_AGENT_ROUND_TIMEOUT}s 不得 >= 总预算 "
+            f"{settings.EMPLOYEE_AGENT_TOTAL_TIMEOUT}s"
+        )
+
+    def test_total_limit_is_not_wider_than_the_diagnostic_one(self):
+        """员工侧是"用工具回答业务问题"，不该比"排障取证"的预算还宽。"""
+        from app.config import settings
+
+        assert settings.EMPLOYEE_AGENT_TOTAL_TIMEOUT <= settings.DIAGNOSTIC_TOTAL_TIMEOUT, (
+            "员工侧总预算不该比诊断侧宽（诊断是更重的排障取证）"
+        )
+
+    def test_total_limit_binds_before_the_worst_case(self):
+        """总预算必须小于"轮数 × 单轮"—— 否则总闸是摆设（每轮都刚好不超总闸）。"""
+        from app.agents.deep_employee import DeepAgentEmployee
+        from app.config import settings
+
+        worst = DeepAgentEmployee.MAX_TOOL_STEPS * settings.EMPLOYEE_AGENT_ROUND_TIMEOUT
+        assert settings.EMPLOYEE_AGENT_TOTAL_TIMEOUT < worst, (
+            f"总预算 {settings.EMPLOYEE_AGENT_TOTAL_TIMEOUT}s 必须小于 "
+            f"{DeepAgentEmployee.MAX_TOOL_STEPS}轮×单轮 {settings.EMPLOYEE_AGENT_ROUND_TIMEOUT}s"
+            f" = {worst}s，否则总闸永远轮不到"
+        )
+
+    def test_round_limit_cuts_mcp_tool_timeout_far_short(self):
+        """单轮闸的真正职责是掐断挂死的 MCP 工具（其默认超时 300s）。"""
+        from app.config import settings
+
+        assert settings.EMPLOYEE_AGENT_ROUND_TIMEOUT <= 60.0, (
+            "单轮闸必须远小于 MCP 写操作工具的默认超时(300s, 见 app/retrieval/mcp_client.py)"
+            f"，当前 {settings.EMPLOYEE_AGENT_ROUND_TIMEOUT}s"
+        )
 
 
 if __name__ == "__main__":

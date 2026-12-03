@@ -45,11 +45,30 @@ try:  # Windows 控制台默认 GBK —— 中文会炸
 except (AttributeError, ValueError):  # pragma: no cover
     pass
 
+#: 自动改用项目 venv（2026-12-03）:
+#: 本探针用 sys.executable 跑 pytest ⇒ 若用系统 python 启动会报
+#: "No module named pytest"（这个坑已经有人踩过：ops 与 QA 各一次）。
+#: 若当前解释器带不上 pytest ⇒ 自动用项目 venv 重启一次。
+def _reexec_with_project_venv() -> None:
+    import importlib.util
+    import os
+
+    if importlib.util.find_spec("pytest") is not None:
+        return
+    root = Path(__file__).resolve().parents[2]
+    for cand in (root / ".venv" / "Scripts" / "python.exe", root / ".venv" / "bin" / "python"):
+        if cand.exists():
+            os.execv(str(cand), [str(cand), str(Path(__file__).resolve()), *sys.argv[1:]])
+
+
+_reexec_with_project_venv()
+
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 
 #: 三条守卫（按"从窄到宽"排）
+#: 说明（2026-12-03）: 原先有三条守卫，其中「员工守卫」 (test_employee_agent_budget_guard.py, 技术总监自己写的那版)已退役：QA 的「QA守卫」是它的**超集**（效果级 + 数值求值），两份守卫并存钉同一件事的两套口径 = 早晚漂 ⇒ 保留强的、退役弱的。
+#: 另：诊断预算守卫的路径原写错了（tests/test_... → tests/agents/test_...）已修正。
 GUARDS = {
-    "员工守卫": "tests/agents/test_employee_agent_budget_guard.py",
     "QA守卫": "tests/agents/test_qa_employee_loop_budget_review.py",
     "诊断守卫": "tests/agents/test_diagnostic_budget_guard.py",
 }
