@@ -33,7 +33,7 @@ kind='tool' 的行数是 0**：工具侧从来没有埋点。
   4. **失败静默**：可观测不许反噬业务（与 tracer.record_span 同一纪律）。
 
 ------------------------------------------------------------
-「是否被预算掐断」这个字段是怎么判的（口径必须可审计）
+「命中单轮预算阈值」这个字段是怎么判的（口径必须可审计）
 ------------------------------------------------------------
 ⚠️ 这里**没有**一个现成的"掐断信号"可以读：研究员路径的掐断发生在
   `DiagnosticBudget.call` 的 `worker.join(timeout)` 超时那一刻
@@ -41,16 +41,30 @@ kind='tool' 的行数是 0**：工具侧从来没有埋点。
   另一个线程里**（daemon worker），主线程直接抛异常走了 ——
   worker 线程**自己不知道**自己被放弃了。
 
+⚠️⚠️ **2026-12-04 返工（技术总监评审）· 字段名不许承诺"被掐断"**：
+  判据是「耗时超阈值」，而普通员工路径按 C2 批次方案 A
+  **从不掐断在途工具**（检查点全在动作之间，掐断会造成重复写）
+  ⇒ 在那条路径上「耗时超阈值」**≠**「被掐断」。
+  ⇒ 原字段名 `budget_cut`（字面读作「被掐断」）会让人得出
+    「这个动作被预算掐断了」的**错误结论**（实际上它是自己慢）
+    —— 这正是"如实"纪律要防的事。
+  ⇒ 因此字段改名为 **`budget_exceeded`**（含义 = 命中了单轮预算阈值），
+    判定依据字段同步改名为 `budget_exceeded_basis`；
+    **`budget_abandoned`（yes/no/unknown）保持不动** ——
+    它表达的才是「是否真被放弃」，命名已经准确。
+
 ⇒ 所以本模块给的是**可证明的判定**，并把判定依据一起落库：
 
-  · `budget_cut` = "yes" ⇔ 本次调用的**执行器耗时 ≥ 单轮预算**
-    （取两条员工路径里更紧的那一份）。
-    依据：单轮预算就是 agent 愿意为一个工具等的上限；
-    超过它 ⇒ ①研究员路径**必然**被放弃（join 超时 ≤ 单轮预算 ≤ 耗时）；
-           ②普通员工路径**必然**把预算用尽（下一个工具不再启动）。
-    ⇒ 这个样本的耗时是**右删失**的（真实耗时可能更长），
-      算延迟分位数时**必须**剔除 —— 这正是本模块存在的意义。
-  · `budget_cut_basis` = 判定依据（"duration_ge_round_limit" /
+  · `budget_exceeded` = "yes" ⇔ 本次调用的**执行器耗时 ≥ 单轮预算**。
+    ⚠️ 阈值取两条员工路径单轮预算里**较宽的那一条**（max）：
+      `ActionBus` 是**公共层**，`ActionRequest` 里**没有 employee_id**
+      ⇒ 埋点在这里**分不清**当前是研究员路径还是普通员工路径
+      ⇒ 拿较紧的那条去判，会在较宽路径上把一个正常的慢动作**误标**
+      ⇒ 宁可漏标也不误标 ⇒ 取 max（超过**所有**路径的上限才算命中）。
+    ⚠️ 两条路径的上限值**都落库**（`budget_round_limit_agent_ms` /
+      `budget_round_limit_tool_loop_ms`）⇒ 读数据的人能自己判断
+      「这条到底超没超**它那条路径**的上限」。
+  · `budget_exceeded_basis` = 判定依据（"duration_ge_round_limit" /
     "duration_lt_round_limit"）⇒ 事后能复核这条判定是怎么来的。
   · `budget_abandoned` = 三态：
       "yes"      —— **可证明**已被放弃（预算工作线程里 + 耗时 ≥ 单轮预算）
@@ -109,21 +123,27 @@ META_ARG_TYPES = "arg_types"
 META_RESULT_LEN = "result_len"
 META_RESULT_TYPE = "result_type"
 META_ERROR_TYPE = "error_type"
-META_BUDGET_CUT = "budget_cut"
-META_BUDGET_CUT_BASIS = "budget_cut_basis"
+META_BUDGET_EXCEEDED = "budget_exceeded"
+META_BUDGET_EXCEEDED_BASIS = "budget_exceeded_basis"
 META_BUDGET_ABANDONED = "budget_abandoned"
+#: ⚠️ 判据用的那个阈值 = 两条路径里**较宽**的那一条（max，见 budget_limits_ms）
 META_BUDGET_ROUND_LIMIT_MS = "budget_round_limit_ms"
+#: 两条路径的单轮上限**都落库** ⇒ 读数据的人能自己判断「超没超它那条路径」
+META_BUDGET_ROUND_LIMIT_AGENT_MS = "budget_round_limit_agent_ms"
+META_BUDGET_ROUND_LIMIT_TOOL_LOOP_MS = "budget_round_limit_tool_loop_ms"
 META_BUDGET_TOTAL_LIMIT_MS = "budget_total_limit_ms"
+META_BUDGET_TOTAL_LIMIT_AGENT_MS = "budget_total_limit_agent_ms"
+META_BUDGET_TOTAL_LIMIT_TOOL_LOOP_MS = "budget_total_limit_tool_loop_ms"
 META_IN_BUDGET_WORKER = "in_budget_worker"
 META_SPAN_VERSION = "tool_span_version"
 
 #: 工具 span 的结构版本（meta 里带版本号 ⇒ 将来加字段时老行仍可读）
 TOOL_SPAN_VERSION = 1
 
-#: 预算判定的取值
-CUT_YES = "yes"
-CUT_NO = "no"
-ABANDONED_UNKNOWN = "unknown"
+#: 三态判定的取值
+VALUE_YES = "yes"
+VALUE_NO = "no"
+VALUE_UNKNOWN = "unknown"
 
 #: 判定依据
 BASIS_GE_ROUND_LIMIT = "duration_ge_round_limit"
@@ -169,27 +189,52 @@ def measure_args(args: dict | None) -> dict[str, Any]:
     }
 
 
-def budget_limits_ms() -> tuple[float, float]:
-    """(单轮预算毫秒, 总预算毫秒) —— 取两条员工路径里**更紧**的那一份。
+def budget_limits_ms() -> dict[str, float]:
+    """两条员工路径的**单轮/总预算上限**（毫秒）—— **全部**返回。
 
-    ⚠️ 为什么取 min：普通员工路径（EMPLOYEE_TOOL_LOOP_*）与 deepagents
-    路径（EMPLOYEE_AGENT_*）各有一份预算（app/config.py:158-159/:194-195），
-    而判定阈值必须对**两条路径都成立** ⇒ 取更紧的那一份才是安全侧。
+    ⭐⭐ 为什么把**两条路径**的额度都读出来，而不是只留一个统一口径
+    （2026-12-04 返工 · 技术总监评审）:
+      `ActionBus` 是**公共层**，`ActionRequest` 里**没有 employee_id**
+      （只有 task_id / tool_name / args / server_id / declared_risk …）
+      ⇒ 埋点在这里**分不清**当前是研究员路径（EMPLOYEE_AGENT_*）
+      还是普通员工路径（EMPLOYEE_TOOL_LOOP_*）
+      ⇒ ① 判据取 **max**（较宽的那一条）：超过**所有**路径的上限
+         才算命中 ⇒ **宁可漏标也不误标**（拿较紧的那条去判，会在
+         较宽路径上把一个正常的慢动作误标成「超预算」）；
+      ② 两条路径的上限值**都落库** ⇒ 读数据的人能自己判断
+         「这条到底超没超**它那条路径**的上限」。
+
+    ⚠️ 两条路径的额度是 C2 批次**故意拆开**的（app/config.py:158-159
+      与 :194-195）—— 现在恰好都是 30s/60s，所以看不出差别；
+      一旦不同，min 口径就会误标、max 口径只会漏标。
+
+    Returns: 形如 ``{"budget_round_limit_ms": 30000.0, ...}`` 的字典。
     """
     try:
         from app.config import settings
 
-        round_s = min(
-            float(settings.EMPLOYEE_AGENT_ROUND_TIMEOUT),
-            float(settings.EMPLOYEE_TOOL_LOOP_ROUND_TIMEOUT),
-        )
-        total_s = min(
-            float(settings.EMPLOYEE_AGENT_TOTAL_TIMEOUT),
-            float(settings.EMPLOYEE_TOOL_LOOP_TOTAL_TIMEOUT),
-        )
+        round_agent_ms = float(settings.EMPLOYEE_AGENT_ROUND_TIMEOUT) * 1000.0
+        round_tool_loop_ms = float(settings.EMPLOYEE_TOOL_LOOP_ROUND_TIMEOUT) * 1000.0
+        total_agent_ms = float(settings.EMPLOYEE_AGENT_TOTAL_TIMEOUT) * 1000.0
+        total_tool_loop_ms = float(settings.EMPLOYEE_TOOL_LOOP_TOTAL_TIMEOUT) * 1000.0
     except Exception:  # noqa: BLE001 - 读不到配置就退化成"不判定"
-        return (0.0, 0.0)
-    return (round_s * 1000.0, total_s * 1000.0)
+        return {
+            META_BUDGET_ROUND_LIMIT_AGENT_MS: 0.0,
+            META_BUDGET_ROUND_LIMIT_TOOL_LOOP_MS: 0.0,
+            META_BUDGET_ROUND_LIMIT_MS: 0.0,
+            META_BUDGET_TOTAL_LIMIT_AGENT_MS: 0.0,
+            META_BUDGET_TOTAL_LIMIT_TOOL_LOOP_MS: 0.0,
+            META_BUDGET_TOTAL_LIMIT_MS: 0.0,
+        }
+    return {
+        META_BUDGET_ROUND_LIMIT_AGENT_MS: round(round_agent_ms, 1),
+        META_BUDGET_ROUND_LIMIT_TOOL_LOOP_MS: round(round_tool_loop_ms, 1),
+        # ⚠️ 判据用的那个 = **max**（公共层分不清路径 ⇒ 宁可漏标也不误标）
+        META_BUDGET_ROUND_LIMIT_MS: round(max(round_agent_ms, round_tool_loop_ms), 1),
+        META_BUDGET_TOTAL_LIMIT_AGENT_MS: round(total_agent_ms, 1),
+        META_BUDGET_TOTAL_LIMIT_TOOL_LOOP_MS: round(total_tool_loop_ms, 1),
+        META_BUDGET_TOTAL_LIMIT_MS: round(max(total_agent_ms, total_tool_loop_ms), 1),
+    }
 
 
 def in_budget_worker() -> bool:
@@ -198,28 +243,33 @@ def in_budget_worker() -> bool:
 
 
 def budget_verdict(duration_ms: float, *, worker: bool | None = None) -> dict[str, Any]:
-    """判定「这次工具调用是否被预算掐断」。**纯函数**（worker 传入即可测）。
+    """判定「这次工具调用是否**命中单轮预算阈值**」。**纯函数**（worker 传入即可测）。
 
-    Returns: ``{budget_cut, budget_cut_basis, budget_abandoned}``
+    ⚠️ 字段名**不许**承诺"被掐断"（2026-12-04 返工）:
+      普通员工路径从不掐断在途工具 ⇒ 「耗时超阈值」≠「被掐断」
+      ⇒ 字段叫 `budget_exceeded`（命中阈值），
+        真正表达"是否被放弃"的是 `budget_abandoned`。
+
+    Returns: ``{budget_exceeded, budget_exceeded_basis, budget_abandoned, 四个上限值...}``
     """
-    round_limit_ms, total_limit_ms = budget_limits_ms()
+    limits = budget_limits_ms()
+    round_limit_ms = float(limits.get(META_BUDGET_ROUND_LIMIT_MS, 0.0))
     in_worker = in_budget_worker() if worker is None else bool(worker)
     hit = bool(round_limit_ms > 0 and duration_ms >= round_limit_ms)
     if hit:
         # 预算工作线程里 + 耗时 ≥ 单轮预算 ⇒ join 的超时(≤ 单轮预算)必然已到
         # ⇒ **可证明**这次调用被放弃了。
-        abandoned = CUT_YES if in_worker else CUT_NO
+        abandoned = VALUE_YES if in_worker else VALUE_NO
     else:
         # 非预算工作线程 ⇒ 普通员工路径, 那里从不掐断在途工具（可证明没被放弃）。
         # 预算工作线程里但耗时 < 单轮预算 ⇒ join 超时是"剩余预算", 判不了。
-        abandoned = ABANDONED_UNKNOWN if in_worker else CUT_NO
+        abandoned = VALUE_UNKNOWN if in_worker else VALUE_NO
     return {
-        META_BUDGET_CUT: CUT_YES if hit else CUT_NO,
-        META_BUDGET_CUT_BASIS: BASIS_GE_ROUND_LIMIT if hit else BASIS_LT_ROUND_LIMIT,
+        META_BUDGET_EXCEEDED: VALUE_YES if hit else VALUE_NO,
+        META_BUDGET_EXCEEDED_BASIS: BASIS_GE_ROUND_LIMIT if hit else BASIS_LT_ROUND_LIMIT,
         META_BUDGET_ABANDONED: abandoned,
-        META_BUDGET_ROUND_LIMIT_MS: round(round_limit_ms, 1),
-        META_BUDGET_TOTAL_LIMIT_MS: round(total_limit_ms, 1),
         META_IN_BUDGET_WORKER: in_worker,
+        **limits,
     }
 
 
@@ -328,11 +378,20 @@ __all__ = [
     "KIND_TOOL",
     "TOOL_SPAN_VERSION",
     "BUDGET_WORKER_THREAD_PREFIX",
-    "CUT_YES",
-    "CUT_NO",
-    "ABANDONED_UNKNOWN",
+    "VALUE_YES",
+    "VALUE_NO",
+    "VALUE_UNKNOWN",
     "BASIS_GE_ROUND_LIMIT",
     "BASIS_LT_ROUND_LIMIT",
+    "META_BUDGET_EXCEEDED",
+    "META_BUDGET_EXCEEDED_BASIS",
+    "META_BUDGET_ABANDONED",
+    "META_BUDGET_ROUND_LIMIT_MS",
+    "META_BUDGET_ROUND_LIMIT_AGENT_MS",
+    "META_BUDGET_ROUND_LIMIT_TOOL_LOOP_MS",
+    "META_BUDGET_TOTAL_LIMIT_MS",
+    "META_BUDGET_TOTAL_LIMIT_AGENT_MS",
+    "META_BUDGET_TOTAL_LIMIT_TOOL_LOOP_MS",
     "build_meta",
     "budget_limits_ms",
     "budget_verdict",
@@ -365,6 +424,9 @@ if __name__ == "__main__":  # pragma: no cover - 手工自检
     print(meta := _meta)
     assert "张三" not in str(meta), "meta 里不许出现参数正文"
     assert "ONB-0001" not in str(meta), "meta 里不许出现结果正文"
+    # ⚠️ 字段名不许承诺"被掐断"（2026-12-04 返工）：旧名 budget_cut 必须绝迹
+    assert META_BUDGET_EXCEEDED in meta, "meta 里必须有 budget_exceeded"
+    assert "budget_cut" not in meta, "旧字段名 budget_cut 必须绝迹（会让人误读成「被掐断」）"
     record_tool_span(
         tool_name="create_onboarding_ticket",
         server_id="hr_server",

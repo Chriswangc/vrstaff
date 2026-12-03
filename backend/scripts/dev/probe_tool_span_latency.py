@@ -110,7 +110,7 @@ class Sample:
     ok: bool
     status: str
     duration_ms: float
-    budget_cut: str
+    budget_exceeded: str
     error: str = ""
 
 
@@ -404,7 +404,7 @@ def main(argv: list[str] | None = None) -> int:
                             ok=status == "EXECUTED",
                             status=status,
                             duration_ms=round(elapsed_ms, 1),
-                            budget_cut="no",
+                            budget_exceeded="no",
                             error=error[:200],
                         )
                     )
@@ -460,8 +460,11 @@ def _read_tool_spans(db_path: str) -> list[dict]:
                 "risk": meta_obj.get("risk", ""),
                 "is_write": meta_obj.get("is_write"),
                 "executed": meta_obj.get("executed"),
-                "budget_cut": meta_obj.get("budget_cut", ""),
+                "budget_exceeded": meta_obj.get("budget_exceeded", ""),
                 "budget_abandoned": meta_obj.get("budget_abandoned", ""),
+                "budget_round_limit_ms": meta_obj.get("budget_round_limit_ms"),
+                "budget_round_limit_agent_ms": meta_obj.get("budget_round_limit_agent_ms"),
+                "budget_round_limit_tool_loop_ms": meta_obj.get("budget_round_limit_tool_loop_ms"),
                 "args_len": meta_obj.get("args_len"),
                 "result_len": meta_obj.get("result_len"),
             }

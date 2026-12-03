@@ -200,36 +200,57 @@ class TestToolSpanShape:
 
 
 class TestBudgetVerdict:
-    def test_short_call_is_not_cut(self):
+    def test_short_call_does_not_exceed_the_round_budget(self):
         from app.observability.tool_span import budget_verdict
 
         verdict = budget_verdict(120.0, worker=False)
 
-        assert verdict["budget_cut"] == "no"
-        assert verdict["budget_cut_basis"] == "duration_lt_round_limit"
+        assert verdict["budget_exceeded"] == "no"
+        assert verdict["budget_exceeded_basis"] == "duration_lt_round_limit"
         assert verdict["budget_abandoned"] == "no"
 
-    def test_call_beyond_round_budget_is_cut(self):
-        """超过单轮预算 ⇒ 撞上了预算边界（该样本的耗时是右删失的）。"""
+    def test_call_beyond_round_budget_exceeds_it(self):
+        """超过单轮预算 ⇒ 命中阈值（该样本的耗时是右删失的）。
+
+        ⚠️ 断言的是「**命中阈值**」，**不是**「被掐断」——
+          普通员工路径从不掐断在途工具 ⇒ 这两件事不是一回事。
+        """
         from app.observability.tool_span import budget_limits_ms, budget_verdict
 
-        round_ms, _total_ms = budget_limits_ms()
+        round_ms = budget_limits_ms()["budget_round_limit_ms"]
         assert round_ms > 0, "读不到单轮预算 ⇒ 判定失明"
 
         verdict = budget_verdict(round_ms + 1.0, worker=False)
 
-        assert verdict["budget_cut"] == "yes"
-        assert verdict["budget_cut_basis"] == "duration_ge_round_limit"
+        assert verdict["budget_exceeded"] == "yes"
+        assert verdict["budget_exceeded_basis"] == "duration_ge_round_limit"
         assert verdict["budget_round_limit_ms"] == round_ms
+
+    def test_old_field_name_is_gone(self):
+        """⚠️ 旧字段名 `budget_cut` 必须**绝迹**。
+
+        为什么: 它的字面读作「被掐断」，而判据只是「耗时超阈值」
+        ⇒ 读数据的人会得出「这个动作被预算掐断了」的**错误结论**
+        （实际上它是自己慢）⇒ 落库字段名会直接误导看板/分析/排障。
+        """
+        from app.observability.tool_span import budget_verdict
+
+        verdict = budget_verdict(120.0, worker=False)
+
+        assert "budget_cut" not in verdict, (
+            "meta 里还留着 budget_cut ⇒ 名字会让人误读成「被掐断」"
+        )
+        assert "budget_cut_basis" not in verdict, "basis 字段名也要一起改"
+        assert "budget_exceeded" in verdict
 
     def test_budget_worker_call_beyond_limit_is_provably_abandoned(self):
         """预算工作线程里 + 耗时 ≥ 单轮预算 ⇒ **可证明**已被放弃。"""
         from app.observability.tool_span import budget_limits_ms, budget_verdict
 
-        round_ms, _ = budget_limits_ms()
+        round_ms = budget_limits_ms()["budget_round_limit_ms"]
         verdict = budget_verdict(round_ms + 1.0, worker=True)
 
-        assert verdict["budget_cut"] == "yes"
+        assert verdict["budget_exceeded"] == "yes"
         assert verdict["budget_abandoned"] == "yes", (
             "预算工作线程里跑到超过单轮预算 ⇒ join 必然已超时 ⇒ 可证明被放弃"
         )
@@ -240,7 +261,7 @@ class TestBudgetVerdict:
 
         verdict = budget_verdict(10.0, worker=True)
 
-        assert verdict["budget_cut"] == "no"
+        assert verdict["budget_exceeded"] == "no"
         assert verdict["budget_abandoned"] == "unknown", (
             "join 的超时是「剩余预算」, 可能比耗时更小 ⇒ 判不了就写 unknown"
         )
@@ -265,6 +286,86 @@ class TestBudgetVerdict:
             f"预算内核里找不到 {BUDGET_WORKER_THREAD_PREFIX!r} ⇒ "
             "预算工作线程改名了 ⇒ 「是否被掐断」的判定已经失明"
         )
+
+
+class TestThresholdCriterion:
+    """⭐ 判据口径（2026-12-04 返工 2）：公共层**分不清路径** ⇒ 取 max。
+
+    `ActionBus` 是公共层，`ActionRequest` 里没有 employee_id
+    ⇒ 埋点分不清当前是研究员路径还是普通员工路径
+    ⇒ ① 判据必须取**较宽**的那条（宁可漏标也不误标）；
+      ② 两条路径的上限值**都要落库**（读数据的人自己判断）。
+    """
+
+    @staticmethod
+    def _set_limits(monkeypatch, *, agent: float, tool_loop: float) -> None:
+        """把两条路径的单轮额度改成**不同**的值（模拟 C2 拆开额度后的真实形态）。"""
+        from app.config import settings
+
+        monkeypatch.setattr(settings, "EMPLOYEE_AGENT_ROUND_TIMEOUT", agent, raising=False)
+        monkeypatch.setattr(
+            settings, "EMPLOYEE_TOOL_LOOP_ROUND_TIMEOUT", tool_loop, raising=False
+        )
+
+    def test_criterion_is_not_skewed_by_the_tighter_path_limit(self, monkeypatch):
+        """① 两条路径额度不同时，判据**不**被较紧的那条带偏。"""
+        from app.observability.tool_span import budget_verdict
+
+        # 研究员路径 45s（较宽）· 普通员工路径 20s（较紧）
+        self._set_limits(monkeypatch, agent=45.0, tool_loop=20.0)
+
+        # 25s：在较宽路径(45s)之内，但在较紧路径(20s)之外
+        verdict = budget_verdict(25_000.0, worker=False)
+
+        assert verdict["budget_exceeded"] == "no", (
+            "25s 没过较宽路径的上限(45s) ⇒ 不该标成命中阈值 ⇒ "
+            "判据被较紧的那条(20s)带偏了 ⇒ 会在较宽路径上误标"
+        )
+        assert verdict["budget_exceeded_basis"] == "duration_lt_round_limit"
+
+    def test_both_path_limits_are_persisted(self, monkeypatch):
+        """② 两条路径的上限值**都落库**（读数据的人自己判断超没超它那条路径）。"""
+        from app.observability.tool_span import budget_verdict
+
+        self._set_limits(monkeypatch, agent=45.0, tool_loop=20.0)
+
+        verdict = budget_verdict(25_000.0, worker=False)
+
+        assert verdict["budget_round_limit_agent_ms"] == 45_000.0, (
+            "研究员路径的单轮上限没落库 ⇒ 读数据的人没法判断这条超没超它那条路径"
+        )
+        assert verdict["budget_round_limit_tool_loop_ms"] == 20_000.0, (
+            "普通员工路径的单轮上限没落库 ⇒ 同上"
+        )
+        # 判据用的那个 = **较宽**的那一条
+        assert verdict["budget_round_limit_ms"] == 45_000.0, (
+            "判据用的阈值必须取较宽的那条（公共层分不清路径 ⇒ 宁可漏标也不误标）"
+        )
+
+    def test_exceeding_the_widest_limit_is_flagged(self, monkeypatch):
+        """超过**所有**路径的上限 ⇒ 才算命中阈值。"""
+        from app.observability.tool_span import budget_verdict
+
+        self._set_limits(monkeypatch, agent=45.0, tool_loop=20.0)
+
+        verdict = budget_verdict(45_000.0, worker=False)
+
+        assert verdict["budget_exceeded"] == "yes"
+        assert verdict["budget_exceeded_basis"] == "duration_ge_round_limit"
+
+    def test_total_limits_of_both_paths_are_persisted(self, monkeypatch):
+        """总预算的两个口径也都要落库（否则读数据的人只有一半信息）。"""
+        from app.config import settings
+        from app.observability.tool_span import budget_verdict
+
+        monkeypatch.setattr(settings, "EMPLOYEE_AGENT_TOTAL_TIMEOUT", 90.0, raising=False)
+        monkeypatch.setattr(settings, "EMPLOYEE_TOOL_LOOP_TOTAL_TIMEOUT", 60.0, raising=False)
+
+        verdict = budget_verdict(1.0, worker=False)
+
+        assert verdict["budget_total_limit_agent_ms"] == 90_000.0
+        assert verdict["budget_total_limit_tool_loop_ms"] == 60_000.0
+        assert verdict["budget_total_limit_ms"] == 90_000.0
 
 
 # ============================================================
@@ -398,6 +499,9 @@ class TestBothReactPathsProduceSpans:
         assert meta["risk"] == "WRITE"
         assert meta["is_write"] is True
         assert duration > 0
+        # ⚠️ 落库的字段名也要是改名后的那个（看板/分析读的就是它）
+        assert "budget_exceeded" in meta, "落库的 meta 里没有 budget_exceeded"
+        assert "budget_cut" not in meta, "落库的 meta 里还留着 budget_cut ⇒ 会让人误读成「被掐断」"
 
     def test_researcher_path_budgeted_tool_writes_a_tool_span(self, tmp_db_path, monkeypatch):
         """研究员路径：工具被 `build_budgeted_tool` 包进**预算工作线程**。
