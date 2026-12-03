@@ -3718,6 +3718,101 @@ def main() -> int:
             r"\1return answer  # 变异: 不前置降级说明",
             ["tests/agents/test_qa_employee_loop_budget_review.py"],
         ),
+        # ── 普通员工路径（employees.py）的 ReAct 循环护栏 · 批次 C2（2026-12-04）──
+        #   背景: 普通员工路径原先**只有步数上限、没有墙钟预算**
+        #   ⇒ 8 步 × (模型 ~60s + MCP 写工具 300s) = 一次请求能拖几十分钟。
+        #   本批按「方案 A」落地: 检查点全在**动作之间**, **绝不掐断在途写操作**
+        #   （掐断 ≠ 取消 ⇒ 模型下一步换 step_index 重试 ⇒ 幂等键不同 ⇒ 真执行 ⇒ 重复写）。
+        #   ⚠️ 替换串必须是**能通过 Python 语法检查**的（_mutate 里 compile() 兜底）,
+        #     且锚点要**唯一命中**（re.search 只取第一处 ⇒ 多处同名会改错地方）。
+        (
+            "普通员工路径预算守卫（工具调用前的额度检查被摘掉）",
+            # 后果: 预算耗尽后**照样启动新动作** ⇒ 同轮第二个工具也会跑
+            #   ⇒ 幂等键含 step_index 与 args ⇒ 键不同 ⇒ 真执行 ⇒ 重复工单。
+            BACKEND_ROOT / "app" / "agents" / "employees.py",
+            r"^([ \t]+)if budget\.remaining\(\) <= 0:$",
+            r"\1if False:  # 变异: 工具调用前的额度检查被摘掉",
+            [
+                "tests/agents/test_employee_tool_loop_budget_guard.py",
+                "tests/agents/test_qa_employee_tool_loop_budget_guard.py",
+            ],
+        ),
+        (
+            "普通员工路径预算守卫（步数用满改回抛 RuntimeError）",
+            # 后果: 回到旧行为 ⇒ 任务判 FAILED ⇒ 用户只见「服务暂时不可用」,
+            #   且「如实降级」不成立。
+            # ⚠️ 锚点**整块匹配**三行(赋值 + 参数 + 收尾) ⇒ 只留一行 raise,
+            #   剩下的行数由锚点吃掉 ⇒ 否则会留下悬空的括号 ⇒ 语法错。
+            BACKEND_ROOT / "app" / "agents" / "employees.py",
+            r"^([ \t]+)step_exc = AgentBudgetExceeded\(\n[ \t]+KIND_ROUNDS, limit=self\.MAX_TOOL_STEPS, detail=\"[^\"]*\"\n[ \t]+\)$",
+            r"\1raise RuntimeError('变异: 步数用满改回抛错')  # 变异",
+            [
+                "tests/agents/test_employee_tool_loop_budget_guard.py",
+                "tests/agents/test_qa_employee_tool_loop_budget_guard.py",
+            ],
+        ),
+        (
+            "普通员工路径预算守卫（模型调用不再掐表）",
+            # 后果: 挂死的模型不被掐断 ⇒ 一轮就能吃满 MCP/模型侧的全部超时。
+            # ⚠️ 锚点**整块匹配**整个 budget.call(...) 调用 ⇒ 只留一行裸调用。
+            BACKEND_ROOT / "app" / "agents" / "employees.py",
+            r"^([ \t]+)resp = budget\.call\(\n[ \t]+lambda: chat_invoke\(llm_with_tools, messages, node=self\.name\),\n[ \t]+label=\"model\",\n[ \t]+\)$",
+            r"\1resp = chat_invoke(llm_with_tools, messages, node=self.name)  # 变异: 模型调用不再掐表",
+            [
+                "tests/agents/test_employee_tool_loop_budget_guard.py",
+                "tests/agents/test_qa_employee_tool_loop_budget_guard.py",
+            ],
+        ),
+        (
+            "普通员工路径预算守卫（额度改成调用点硬编码）",
+            # 后果: 额度不再来自 settings ⇒ 改配置不生效, 且守卫认不出「数值被改大」。
+            BACKEND_ROOT / "app" / "agents" / "employees.py",
+            r"^([ \t]+)round_limit=settings\.EMPLOYEE_TOOL_LOOP_ROUND_TIMEOUT,$",
+            r"\1round_limit=30.0,  # 变异: 额度改成调用点硬编码",
+            [
+                "tests/agents/test_employee_tool_loop_budget_guard.py",
+                "tests/agents/test_qa_employee_tool_loop_budget_guard.py",
+            ],
+        ),
+        (
+            "普通员工路径降级码守卫（原因码被换掉）",
+            # 后果: 前端码表覆盖失效 ⇒ 用户看到原始码, 分不清是「步数用满」
+            #   还是「墙钟超限」。
+            BACKEND_ROOT / "app" / "agents" / "employees.py",
+            r'"employee_tool_loop_max_steps"',
+            r'"mutated_reason_code"',
+            [
+                "tests/agents/test_employee_tool_loop_budget_guard.py",
+                "tests/agents/test_qa_employee_tool_loop_budget_guard.py",
+            ],
+        ),
+        (
+            "普通员工路径降级可见性守卫（答案正文不再前置降级说明）",
+            # 后果: 降级记录还在(trace 抽屉里看得见), 但**用户看到的答案**
+            #   与正常作答无异 ⇒ 「如实降级」对用户不成立。
+            # ⚠️ 锚点里的 \\n 匹配的是源码里的**字面** "\n"(两个字符) ——
+            #   源码写的是 f"{notice}\n\n---\n\n{answer}", 不是真换行。
+            BACKEND_ROOT / "app" / "agents" / "employees.py",
+            r'^([ \t]+)return f"\{notice\}\\n\\n---\\n\\n\{answer\}"',
+            r"\1return answer  # 变异: 不前置降级说明",
+            [
+                "tests/agents/test_employee_tool_loop_budget_guard.py",
+                "tests/agents/test_qa_employee_tool_loop_budget_guard.py",
+            ],
+        ),
+        (
+            "普通员工路径预算守卫（照抄研究员路径: 把工具也包进 budget.call）",
+            # 后果: **掐断在途写操作** ⇒ 被放弃的线程仍在 MCP 那边把动作做完,
+            #   而模型下一步换 step_index 重试 ⇒ 幂等键不同 ⇒ 真执行 ⇒ 重复工单。
+            #   ⚠️ 这是本批最核心的不变式, 必须有独立变异钉住。
+            BACKEND_ROOT / "app" / "agents" / "employees.py",
+            r"^([ \t]+)out = tool\.invoke\(args if isinstance\(args, dict\) else \{\}\)$",
+            r"\1out = budget.call(lambda: tool.invoke(args if isinstance(args, dict) else {}), label='tool')  # 变异: 工具被包进预算",
+            [
+                "tests/agents/test_employee_tool_loop_budget_guard.py",
+                "tests/agents/test_qa_employee_tool_loop_budget_guard.py",
+            ],
+        ),
         (
             "重写契约守卫（研究员的 _run_turn 返回注解不再是元组）",
             # 后果: deep_employee 重写了父类的 _run_turn, 而父类节点里是

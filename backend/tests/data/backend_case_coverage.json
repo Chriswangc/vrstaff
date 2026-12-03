@@ -77,6 +77,26 @@
       "员工分支不回传 retrieval_results(引用溯源在员工路径整体失效)"
     ]
   },
+  "tests/agents/test_employee_tool_loop_budget_guard.py": {
+    "TestBudgetLimitsAreSane::test_call_site_uses_the_settings_values_verbatim": [
+      "普通员工路径预算守卫（额度改成调用点硬编码）"
+    ],
+    "TestBudgetStopsStartingNewActions::test_budget_exhausted_does_not_start_a_new_action": [
+      "普通员工路径降级可见性守卫（答案正文不再前置降级说明）"
+    ],
+    "TestBudgetStopsStartingNewActions::test_in_flight_action_is_not_killed": [
+      "普通员工路径预算守卫（工具调用前的额度检查被摘掉）"
+    ],
+    "TestFrontendCoversTheCodes::test_backend_writes_the_codes_as_literals": [
+      "普通员工路径降级码守卫（原因码被换掉）"
+    ],
+    "TestModelCallIsCutOff::test_hanging_model_is_cut_off": [
+      "普通员工路径预算守卫（模型调用不再掐表）"
+    ],
+    "TestStepLimitDegradesInsteadOfFailing::test_step_limit_returns_degraded_answer_not_exception": [
+      "普通员工路径预算守卫（步数用满改回抛 RuntimeError）"
+    ]
+  },
   "tests/agents/test_fusion_supplementary_merge.py": {
     "TestMergeFailureDegrades::test_failure_is_marked_as_degradation": [
       "融合丢弃补充要点(第二跳的贡献被扔掉)"
@@ -124,6 +144,23 @@
     ]
   },
   "tests/agents/test_qa_employee_loop_budget_review.py": {},
+  "tests/agents/test_qa_employee_tool_loop_budget_guard.py": {
+    "TestEffectLevel::test_exhausted_budget_starts_no_new_action": [
+      "普通员工路径预算守卫（工具调用前的额度检查被摘掉）"
+    ],
+    "TestEffectLevel::test_hanging_model_call_is_cut_off": [
+      "普通员工路径预算守卫（模型调用不再掐表）"
+    ],
+    "TestEffectLevel::test_in_flight_write_is_not_cancelled_and_key_is_stable": [
+      "普通员工路径预算守卫（照抄研究员路径: 把工具也包进 budget.call）"
+    ],
+    "TestEffectLevel::test_step_limit_ends_with_degraded_answer_not_exception": [
+      "普通员工路径降级可见性守卫（答案正文不再前置降级说明）"
+    ],
+    "TestEffectLevel::test_step_limit_leaves_a_degradation_record": [
+      "普通员工路径预算守卫（步数用满改回抛 RuntimeError）"
+    ]
+  },
   "tests/agents/test_retrieval_truth_guard.py": {},
   "tests/agents/test_safety_empty_answer_degradation.py": {
     "TestEmptyUpstreamAnswer::test_fallback_answer_is_produced": [
@@ -2035,6 +2072,24 @@
       "reason": "8-AF 登记待补测：本文件 9 条用例里，4 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
+      "file": "tests/agents/test_employee_tool_loop_budget_guard.py",
+      "case": "TestBudgetLimitsAreSane::test_round_limit_is_below_total_limit",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，7 条已被实测证明（7X∪8Y 合并证据集），6 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/agents/test_employee_tool_loop_budget_guard.py",
+      "case": "TestBudgetLimitsAreSane::test_total_limit_is_not_wider_than_the_diagnostic_one",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，7 条已被实测证明（7X∪8Y 合并证据集），6 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/agents/test_employee_tool_loop_budget_guard.py",
+      "case": "TestFrontendCoversTheCodes::test_frontend_labels_cover_the_budget_codes",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，7 条已被实测证明（7X∪8Y 合并证据集），6 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
       "file": "tests/agents/test_fusion_supplementary_merge.py",
       "case": "TestMergeFailureDegrades::test_degradation_does_not_drop_existing_records",
       "kind": "pending",
@@ -2225,6 +2280,18 @@
       "case": "TestRoundCapIsReal::test_normal_path_still_answers",
       "kind": "pending",
       "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「研究员降级可见性守卫（答案正文不再前置降级说明）」「研究员降级留痕守卫（工具侧登记的超限不留痕）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_qa_employee_tool_loop_budget_guard.py",
+      "case": "TestStructural::test_budget_limits_come_from_config_and_are_evaluated",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，8 条已被实测证明（7X∪8Y 合并证据集），5 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/agents/test_qa_employee_tool_loop_budget_guard.py",
+      "case": "TestStructural::test_degraded_notice_comes_from_the_shared_renderer",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，8 条已被实测证明（7X∪8Y 合并证据集），5 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/agents/test_safety_empty_answer_degradation.py",
@@ -4479,6 +4546,21 @@
       "reason": "8-AF 登记待补测：本文件 9 条用例里，4 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
+      "file": "tests/agents/test_employee_tool_loop_budget_guard.py",
+      "case": "TestBudgetLimitsAreSane::test_round_limit_is_below_total_limit",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，7 条已被实测证明（7X∪8Y 合并证据集），6 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/agents/test_employee_tool_loop_budget_guard.py",
+      "case": "TestBudgetLimitsAreSane::test_total_limit_is_not_wider_than_the_diagnostic_one",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，7 条已被实测证明（7X∪8Y 合并证据集），6 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/agents/test_employee_tool_loop_budget_guard.py",
+      "case": "TestFrontendCoversTheCodes::test_frontend_labels_cover_the_budget_codes",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，7 条已被实测证明（7X∪8Y 合并证据集），6 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
       "file": "tests/agents/test_fusion_supplementary_merge.py",
       "case": "TestMergeFailureDegrades::test_degradation_does_not_drop_existing_records",
       "reason": "8-AF 登记待补测：本文件 15 条用例里，7 条已被实测证明（7X∪8Y 合并证据集），2 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
@@ -4637,6 +4719,16 @@
       "file": "tests/agents/test_qa_employee_loop_budget_review.py",
       "case": "TestRoundCapIsReal::test_normal_path_still_answers",
       "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「研究员降级可见性守卫（答案正文不再前置降级说明）」「研究员降级留痕守卫（工具侧登记的超限不留痕）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/agents/test_qa_employee_tool_loop_budget_guard.py",
+      "case": "TestStructural::test_budget_limits_come_from_config_and_are_evaluated",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，8 条已被实测证明（7X∪8Y 合并证据集），5 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/agents/test_qa_employee_tool_loop_budget_guard.py",
+      "case": "TestStructural::test_degraded_notice_comes_from_the_shared_renderer",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，8 条已被实测证明（7X∪8Y 合并证据集），5 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/agents/test_safety_empty_answer_degradation.py",

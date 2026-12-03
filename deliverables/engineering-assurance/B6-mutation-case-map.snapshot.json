@@ -1,0 +1,101 @@
+{
+  "_note": "2026-12-04 批次 C2（普通员工路径 ReAct 循环护栏）子集实测：7 条专属变异，7/7 变红",
+  "_snapshot_of_commit": "26d8127",
+  "_measured_at": "2026-12-04T00:30:00+08:00",
+  "_scope": "--only=普通员工路径 子集口径：实跑 7 条变异，不含全量 1218 条",
+  "_schema": 1,
+  "_case_name_forms": {
+    "pytest": "backend/tests/x.py::TestC::test_a[param] —— 过滤形态 = **整条 nodeid**",
+    "vitest": "tests/x.test.tsx > suite > case —— 过滤形态 = **去掉第一段**后, 把 suite 路径与用例名用**空格**连接, 再**转义 + ^...$ 锚定**"
+  },
+  "entries_total": 7,
+  "cases_total": 26,
+  "distinct_cases": 15,
+  "_measured_entries": 7,
+  "_red_entries": 7,
+  "_not_ran": [],
+  "mapping": {
+    "普通员工路径预算守卫（工具调用前的额度检查被摘掉）": {
+      "tests": [
+        "tests/agents/test_employee_tool_loop_budget_guard.py",
+        "tests/agents/test_qa_employee_tool_loop_budget_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_employee_tool_loop_budget_guard.py::TestBudgetStopsStartingNewActions::test_budget_exhausted_does_not_start_a_new_action",
+        "backend/tests/agents/test_employee_tool_loop_budget_guard.py::TestBudgetStopsStartingNewActions::test_in_flight_action_is_not_killed",
+        "backend/tests/agents/test_qa_employee_tool_loop_budget_guard.py::TestEffectLevel::test_exhausted_budget_starts_no_new_action",
+        "backend/tests/agents/test_qa_employee_tool_loop_budget_guard.py::TestStructural::test_budget_check_happens_before_the_tool_action"
+      ]
+    },
+    "普通员工路径预算守卫（步数用满改回抛 RuntimeError）": {
+      "tests": [
+        "tests/agents/test_employee_tool_loop_budget_guard.py",
+        "tests/agents/test_qa_employee_tool_loop_budget_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_employee_tool_loop_budget_guard.py::TestStepLimitDegradesInsteadOfFailing::test_step_limit_returns_degraded_answer_not_exception",
+        "backend/tests/agents/test_employee_tool_loop_budget_guard.py::TestStepLimitDegradesInsteadOfFailing::test_wall_clock_and_step_limit_have_different_reasons",
+        "backend/tests/agents/test_qa_employee_tool_loop_budget_guard.py::TestEffectLevel::test_step_limit_ends_with_degraded_answer_not_exception",
+        "backend/tests/agents/test_qa_employee_tool_loop_budget_guard.py::TestEffectLevel::test_step_limit_leaves_a_degradation_record",
+        "backend/tests/agents/test_qa_employee_tool_loop_budget_guard.py::TestEffectLevel::test_two_degradation_reasons_are_distinguishable",
+        "backend/tests/agents/test_qa_employee_tool_loop_budget_guard.py::TestStructural::test_step_limit_no_longer_raises"
+      ]
+    },
+    "普通员工路径预算守卫（模型调用不再掐表）": {
+      "tests": [
+        "tests/agents/test_employee_tool_loop_budget_guard.py",
+        "tests/agents/test_qa_employee_tool_loop_budget_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_employee_tool_loop_budget_guard.py::TestModelCallIsCutOff::test_hanging_model_is_cut_off",
+        "backend/tests/agents/test_qa_employee_tool_loop_budget_guard.py::TestEffectLevel::test_hanging_model_call_is_cut_off"
+      ]
+    },
+    "普通员工路径预算守卫（额度改成调用点硬编码）": {
+      "tests": [
+        "tests/agents/test_employee_tool_loop_budget_guard.py",
+        "tests/agents/test_qa_employee_tool_loop_budget_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_employee_tool_loop_budget_guard.py::TestBudgetStopsStartingNewActions::test_budget_exhausted_does_not_start_a_new_action",
+        "backend/tests/agents/test_employee_tool_loop_budget_guard.py::TestBudgetStopsStartingNewActions::test_in_flight_action_is_not_killed",
+        "backend/tests/agents/test_employee_tool_loop_budget_guard.py::TestModelCallIsCutOff::test_hanging_model_is_cut_off",
+        "backend/tests/agents/test_employee_tool_loop_budget_guard.py::TestBudgetLimitsAreSane::test_call_site_uses_the_settings_values_verbatim"
+      ]
+    },
+    "普通员工路径降级码守卫（原因码被换掉）": {
+      "tests": [
+        "tests/agents/test_employee_tool_loop_budget_guard.py",
+        "tests/agents/test_qa_employee_tool_loop_budget_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_employee_tool_loop_budget_guard.py::TestStepLimitDegradesInsteadOfFailing::test_step_limit_returns_degraded_answer_not_exception",
+        "backend/tests/agents/test_employee_tool_loop_budget_guard.py::TestFrontendCoversTheCodes::test_backend_writes_the_codes_as_literals"
+      ]
+    },
+    "普通员工路径降级可见性守卫（答案正文不再前置降级说明）": {
+      "tests": [
+        "tests/agents/test_employee_tool_loop_budget_guard.py",
+        "tests/agents/test_qa_employee_tool_loop_budget_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_employee_tool_loop_budget_guard.py::TestStepLimitDegradesInsteadOfFailing::test_step_limit_returns_degraded_answer_not_exception",
+        "backend/tests/agents/test_employee_tool_loop_budget_guard.py::TestBudgetStopsStartingNewActions::test_budget_exhausted_does_not_start_a_new_action",
+        "backend/tests/agents/test_employee_tool_loop_budget_guard.py::TestModelCallIsCutOff::test_hanging_model_is_cut_off",
+        "backend/tests/agents/test_qa_employee_tool_loop_budget_guard.py::TestEffectLevel::test_step_limit_ends_with_degraded_answer_not_exception"
+      ]
+    },
+    "普通员工路径预算守卫（照抄研究员路径: 把工具也包进 budget.call）": {
+      "tests": [
+        "tests/agents/test_employee_tool_loop_budget_guard.py",
+        "tests/agents/test_qa_employee_tool_loop_budget_guard.py"
+      ],
+      "cases": [
+        "backend/tests/agents/test_employee_tool_loop_budget_guard.py::TestBudgetStopsStartingNewActions::test_budget_exhausted_does_not_start_a_new_action",
+        "backend/tests/agents/test_employee_tool_loop_budget_guard.py::TestBudgetStopsStartingNewActions::test_in_flight_action_is_not_killed",
+        "backend/tests/agents/test_qa_employee_tool_loop_budget_guard.py::TestEffectLevel::test_exhausted_budget_starts_no_new_action",
+        "backend/tests/agents/test_qa_employee_tool_loop_budget_guard.py::TestEffectLevel::test_in_flight_write_is_not_cancelled_and_key_is_stable"
+      ]
+    }
+  }
+}

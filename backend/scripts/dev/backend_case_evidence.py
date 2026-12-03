@@ -117,6 +117,15 @@ SNAPSHOT_PATHS: tuple[Path, ...] = (
     #   tests/agents/test_tool_loop_degradation_visibility_guard.py 的
     #   已证明用例退休。
     _ASSURANCE / "B5-mutation-case-map.snapshot.json",
+    # ⭐ 批次 B6（2026-12-04）: 普通员工路径 ReAct 循环护栏（C2）
+    #   7 条专属变异（额度检查被摘掉 / 步数用满改回抛错 / 模型调用不再掐表 /
+    #   额度改成调用点硬编码 / 原因码被换掉 / 降级说明不前置 /
+    #   ⚠️照抄研究员路径把工具包进 budget.call）的实测打红集合
+    #   （7 条变异, 子集口径 --only=普通员工路径）⇒
+    #   tests/agents/test_employee_tool_loop_budget_guard.py 与
+    #   tests/agents/test_qa_employee_tool_loop_budget_guard.py 的
+    #   已证明用例退休。
+    _ASSURANCE / "B6-mutation-case-map.snapshot.json",
 )
 
 #: 快照制品的 schema 版本（结构变了才 +1）
