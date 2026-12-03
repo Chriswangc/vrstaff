@@ -133,6 +133,12 @@ SNAPSHOT_PATHS: tuple[Path, ...] = (
     #   tests/tasks/test_degraded_task_visibility.py 与
     #   frontend/tests/degradedTaskVisibility.test.tsx 的已证明用例退休。
     _ASSURANCE / "B7-mutation-case-map.snapshot.json",
+    # ⭐ 批次 B8（2026-12-04）: 工具调用 span 埋点（含返工后的两条口径）
+    #   3 条专属变异（字段名退回 budget_cut / 阈值判据退回 min /
+    #   两条路径的上限值只落一个）的实测打红集合
+    #   （3 条变异, 子集口径 --only=工具 span 埋点守卫）⇒
+    #   tests/observability/test_tool_span_metering.py 的已证明用例退休。
+    _ASSURANCE / "B8-mutation-case-map.snapshot.json",
 )
 
 #: 快照制品的 schema 版本（结构变了才 +1）

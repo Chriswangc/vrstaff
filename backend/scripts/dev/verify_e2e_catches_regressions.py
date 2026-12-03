@@ -3865,6 +3865,40 @@ def main() -> int:
             r"\1if (false) return []  // 变异: 降级明细解析恒为空",
             ["tests/degradedTaskVisibility.test.tsx"],
         ),
+        # ── 工具调用 span 埋点（2026-12-04 · AI 应用工程师）────────────────
+        #   背景: 生产 agent_traces 里 kind='tool' 的行数 = 0 ⇒ 员工侧墙钟预算
+        #     （30s/60s）里"工具那一半"是**推断**不是实测。
+        #   本批在 ActionBus.invoke（**唯一**收口，覆盖两条 ReAct 路径 + 审批恢复）
+        #     补一条 kind='tool' 的 span：只记元数据（工具名/耗时/成败/风险档/
+        #     是否命中预算阈值），**参数与结果的正文一个字都不落库**。
+        (
+            "工具 span 埋点守卫（字段名退���成 budget_cut）",
+            # 后果: 字面读作「被掐断」⇒ 普通员工路径**从不掐断在途工具**
+            #   ⇒ 落库数据会把"自己慢"说成"被预算掐断" ⇒ 看数据的人误判。
+            BACKEND_ROOT / "app" / "observability" / "tool_span.py",
+            r'^META_BUDGET_EXCEEDED = "budget_exceeded"$',
+            r'META_BUDGET_EXCEEDED = "budget_cut"  # 变异: 字段名退回 budget_cut',
+            ["tests/observability/test_tool_span_metering.py"],
+        ),
+        (
+            "工具 span 埋点守卫（阈值判据退回 min）",
+            # 后果: ActionBus 是**公共层**，ActionRequest 里没有 employee_id
+            #   ⇒ 分不清当前是哪条路径 ⇒ 取 min 会拿较紧的那条去判 ⇒
+            #   在较宽路径上把正常的慢动作误标成"命中预算阈值"。
+            BACKEND_ROOT / "app" / "observability" / "tool_span.py",
+            r"^([ \t]+)META_BUDGET_ROUND_LIMIT_MS: round\(max\(round_agent_ms, round_tool_loop_ms\), 1\),$",
+            r"\1META_BUDGET_ROUND_LIMIT_MS: round(min(round_agent_ms, round_tool_loop_ms), 1),  # 变异: 判据退回 min",
+            ["tests/observability/test_tool_span_metering.py"],
+        ),
+        (
+            "工具 span 埋点守卫（两条路径的上限值只落一个）",
+            # 后果: 读数据的人无法判断"这条到底超没超**它那条路径**的上限"
+            #   ⇒ 只能自己猜 ⇒ 又回到"口径不唯一"。
+            BACKEND_ROOT / "app" / "observability" / "tool_span.py",
+            r"^([ \t]+)META_BUDGET_ROUND_LIMIT_TOOL_LOOP_MS: round\(round_tool_loop_ms, 1\),$",
+            r"\1META_BUDGET_ROUND_LIMIT_MS: round(round_tool_loop_ms, 1),  # 变异: 只落一个上限值",
+            ["tests/observability/test_tool_span_metering.py"],
+        ),
         (
             "重写契约守卫（研究员的 _run_turn 返回注解不再是元组）",
             # 后果: deep_employee 重写了父类的 _run_turn, 而父类节点里是

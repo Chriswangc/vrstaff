@@ -554,7 +554,15 @@ jobs:
     #     ⇒ 不许手抄冒充实测(下一轮全量实跑后由 `ci_timeout_budget.py backfill` 回填);
     #   · 模型口径的最慢片本来就 > 平台上限 360 ⇒ 上限按平台上限截断,
     #     靠的是**实测口径**(231 分钟)兜底 —— 本批 +5 条不改变这个结构。
-    # @budget entries: 1223
+    # ⚠️⚠️ **2026-12-04 批次「工具调用 span 埋点」的诚实账目**:
+    #   · 注册表 **1223 → 1226**: 本批加 **3 条**专属变异(字段名退回 budget_cut /
+    #     阈值判据退回 min / 两条路径的上限值只落一个), 3/3 逐条实跑 RED;
+    #   · `shard_seconds` / `baseline_seconds` **仍是上一轮全量的实测值** ——
+    #     本批**没有跑全量变异轮** ⇒ 新增 3 条的分片归属**未实测**
+    #     ⇒ 不许手抄冒充实测(下一轮全量实跑后由 `ci_timeout_budget.py backfill` 回填);
+    #   · 模型口径的最慢片本来就 > 平台上限 360 ⇒ 上限按平台上限截断,
+    #     靠的是**实测口径**(231 分钟)兜底 —— 本批 +3 条不改变这个结构。
+    # @budget entries: 1226
     # @budget baseline_seconds: 2303.7
     # @budget per_entry_seconds: 10.59
     # @budget safety_factor: 8
