@@ -3813,6 +3813,92 @@ def main() -> int:
                 "tests/agents/test_qa_employee_tool_loop_budget_guard.py",
             ],
         ),
+        # ── 降级任务可见性（P1 批次 · 2026-12-04）────────────────────────
+        #   背景: 步数用满从「抛 RuntimeError ⇒ 任务 FAILED」改成「单趟作答 +
+        #     降级记录」后，任务状态由动作成败决定（runner.py 不看 degradations）
+        #     ⇒ 任务列表显示 DONE、答案却说「工具调用未完成」＝口径不一致。
+        #   本批把降级明细写进 tasks.result_json（API 契约）+ 前端任务卡显示标记。
+        (
+            "降级任务可见性守卫（降级明细不落 result_json）",
+            # 后果: 降级只经 trace span 暴露，而任务列表没有 run_id ⇒
+            #   任务列表页**永远看不到**这次任务降级过 ⇒ 口径不一致没修掉。
+            BACKEND_ROOT / "app" / "tasks" / "runner.py",
+            r"^([ \t]+)repo\.merge_result\(task_id, \{\"degradations\": degradations\}\)$",
+            r"\1pass  # 变异: 降级明细不落 result_json",
+            ["tests/tasks/test_degraded_task_visibility.py"],
+        ),
+        (
+            "降级任务可见性守卫（状态收敛时把已落明细丢掉）",
+            # 后果: finalize_task 是**整体覆盖** result_json ⇒ 不把已落的明细带过去
+            #   就被抹掉 ⇒ 审批往返（resume.py 也走 finalize_task）丢明细。
+            BACKEND_ROOT / "app" / "tasks" / "runner.py",
+            r"^([ \t]+)result\[\"degradations\"\] = existing_degradations$",
+            r"\1pass  # 变异: 状态收敛时丢掉已落的降级明细",
+            ["tests/tasks/test_degraded_task_visibility.py"],
+        ),
+        (
+            "降级任务可见性守卫（坏 JSON 不容错）",
+            # 后果: result_json 是**用户写**的 TEXT ⇒ 坏了就把页面带崩
+            #   （解析失败必须返回「没有降级」，不能抛）。
+            # ⚠️ 锚点必须**整块匹配 try/except 四行** ⇒ 只改引号风格是
+            #   「变异没落地」⇒ 守卫不会红（假绿）。第一版就踩了这个坑。
+            BACKEND_ROOT / "app" / "tasks" / "repo.py",
+            r'^([ \t]+)try:\n[ \t]+data = json\.loads\(row\.get\("result_json"\) or "\{\}"\)\n[ \t]+except \(TypeError, ValueError\):\n[ \t]+return \{\}$',
+            r'\1data = json.loads(row.get("result_json") or "{}")  # 变异: 去掉坏 JSON 容错',
+            ["tests/tasks/test_degraded_task_visibility.py"],
+        ),
+        (
+            "降级任务可见性守卫（前端：只标 DONE 的判定被改掉）",
+            # 后果: FAILED/CANCELLED 的状态标签已经说了「没成」⇒ 再叠「有降级」
+            #   是噪音；但 DONE 不标 ⇒ 任务卡与答案正文互相矛盾的口径又回来了。
+            # ⚠️ .tsx 的替换串注释必须写 `// 变异:`（`#` 在 TS 里不是注释）。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "DegradedBadge.tsx",
+            r"^export const DEGRADED_STATUS = 'DONE'$",
+            "export const DEGRADED_STATUS = 'FAILED'  // 变异: 只标 DONE 的判定被改掉",
+            ["tests/degradedTaskVisibility.test.tsx"],
+        ),
+        (
+            "降级任务可见性守卫（前端：降级明细解析恒为空）",
+            # 后果: 标记永远不出现 ⇒ 用户看到的任务与正常完成的没区别。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "DegradedBadge.tsx",
+            r"^([ \t]+)if \(!Array\.isArray\(list\)\) return \[\]$",
+            r"\1if (false) return []  // 变异: 降级明细解析恒为空",
+            ["tests/degradedTaskVisibility.test.tsx"],
+        ),
+        # ── 工具调用 span 埋点（2026-12-04 · AI 应用工程师）────────────────
+        #   背景: 生产 agent_traces 里 kind='tool' 的行数 = 0 ⇒ 员工侧墙钟预算
+        #     （30s/60s）里"工具那一半"是**推断**不是实测。
+        #   本批在 ActionBus.invoke（**唯一**收口，覆盖两条 ReAct 路径 + 审批恢复）
+        #     补一条 kind='tool' 的 span：只记元数据（工具名/耗时/成败/风险档/
+        #     是否命中预算阈值），**参数与结果的正文一个字都不落库**。
+        (
+            "工具 span 埋点守卫（字段名退���成 budget_cut）",
+            # 后果: 字面读作「被掐断」⇒ 普通员工路径**从不掐断在途工具**
+            #   ⇒ 落库数据会把"自己慢"说成"被预算掐断" ⇒ 看数据的人误判。
+            BACKEND_ROOT / "app" / "observability" / "tool_span.py",
+            r'^META_BUDGET_EXCEEDED = "budget_exceeded"$',
+            r'META_BUDGET_EXCEEDED = "budget_cut"  # 变异: 字段名退回 budget_cut',
+            ["tests/observability/test_tool_span_metering.py"],
+        ),
+        (
+            "工具 span 埋点守卫（阈值判据退回 min）",
+            # 后果: ActionBus 是**公共层**，ActionRequest 里没有 employee_id
+            #   ⇒ 分不清当前是哪条路径 ⇒ 取 min 会拿较紧的那条去判 ⇒
+            #   在较宽路径上把正常的慢动作误标成"命中预算阈值"。
+            BACKEND_ROOT / "app" / "observability" / "tool_span.py",
+            r"^([ \t]+)META_BUDGET_ROUND_LIMIT_MS: round\(max\(round_agent_ms, round_tool_loop_ms\), 1\),$",
+            r"\1META_BUDGET_ROUND_LIMIT_MS: round(min(round_agent_ms, round_tool_loop_ms), 1),  # 变异: 判据退回 min",
+            ["tests/observability/test_tool_span_metering.py"],
+        ),
+        (
+            "工具 span 埋点守卫（两条路径的上限值只落一个）",
+            # 后果: 读数据的人无法判断"这条到底超没超**它那条路径**的上限"
+            #   ⇒ 只能自己猜 ⇒ 又回到"口径不唯一"。
+            BACKEND_ROOT / "app" / "observability" / "tool_span.py",
+            r"^([ \t]+)META_BUDGET_ROUND_LIMIT_TOOL_LOOP_MS: round\(round_tool_loop_ms, 1\),$",
+            r"\1META_BUDGET_ROUND_LIMIT_MS: round(round_tool_loop_ms, 1),  # 变异: 只落一个上限值",
+            ["tests/observability/test_tool_span_metering.py"],
+        ),
         (
             "重写契约守卫（研究员的 _run_turn 返回注解不再是元组）",
             # 后果: deep_employee 重写了父类的 _run_turn, 而父类节点里是
@@ -13339,6 +13425,117 @@ _BUDGET_LOG_PREFIX = "[diagnostic-budget]"
             r"port: Number\(process\.env\.FRONTEND_PORT \|\| 3100\),",
             "port: Number(process.env.FRONTEND_PORT || 3000),  // 变异: 默认前端端口被改回 3000",
             ["tests/test_frontend_port_alignment.py"],
+        ),
+        # ============================================================
+        # 批次 P0-STDIO（2026-12-04 · 后端工程师实现 + 技术总监登记）:
+        #   stdio 传输的 MCP 客户端超时守卫（backend/tests/test_mcp_stdio_timeout.py）
+        #   ⚠️ 背景: stdio 分支原来**一个上限都没有** ⇒ 一个挂死的 MCP server
+        #     让这条请求挂到**永远**；生产内置的 6 个 MCP server **全是 stdio**
+        #     （app/api/extensions.py 硬编码 transport="stdio"）⇒ 病正好在生产上。
+        #   ⚠️ 这批锚点钉在**缺陷真正发生的那一层**（mcp_client.py 的三个
+        #     stdio 调用点），不靠注释/文本子串（团队已踩过"注释也能满足子串
+        #     匹配"的坑）⇒ 锚点整块匹配，每条恰好命中 1 次。
+        # ============================================================
+        (
+            "[P0-STDIO-1] stdio 动作路径摘掉 call_tool 的超时包装（挂死的 server 挂到永远）",
+            # 退化: call_mcp_tool 的 stdio 分支去掉 asyncio.wait_for ⇒ 动作调用
+            #   没有客户端上限 ⇒ 挂死的 MCP server 把请求挂到永远。
+            # 为什么守卫会红: T1（效果级）起一个永不返回的 stdio server，
+            #   断言调用在超时内返回 action_timeout_error ⇒ 挂住 ⇒ 红
+            #   （用例自带 30s 保护 ⇒ 变红而不是挂住套件）。
+            BACKEND_ROOT / "app" / "retrieval" / "mcp_client.py",
+            (
+                r"try:\n"
+                r"\s+result = await asyncio\.wait_for\(\n"
+                r"\s+session\.call_tool\(tool_name, tool_args\),\n"
+                r"\s+timeout=timeout_s,\n"
+                r"\s+\)\n"
+                r"\s+except TimeoutError as exc:\n"
+                r"(?:\s+#[^\n]*\n)+"
+                r"\s+raise RuntimeError\(action_timeout_error\(tool_name, timeout_s\)\) from exc"
+            ),
+            "result = await session.call_tool(tool_name, tool_args)",
+            ["tests/test_mcp_stdio_timeout.py"],
+        ),
+        (
+            "[P0-STDIO-2] stdio 动作路径超时不换文案（裸 TimeoutError 透传 ⇒ 操作者当成没执行而重试）",
+            # 退化: 超时后抛裸 TimeoutError，不再换成 action_timeout_error ⇒
+            #   "可能已生效 / 勿重试"这句警告丢失 ⇒ 操作者看到超时就重试
+            #   ⇒ 不可逆动作执行两次（server 可能已落库）。
+            # 为什么守卫会红: T1 断言抛出的是 action_timeout_error 形状的错
+            #   （含"勿重试"提示）⇒ 裸 TimeoutError ⇒ 红。
+            BACKEND_ROOT / "app" / "retrieval" / "mcp_client.py",
+            (
+                r"except TimeoutError as exc:\n"
+                r"(?:\s+#[^\n]*\n)+"
+                r"\s+raise RuntimeError\(action_timeout_error\(tool_name, timeout_s\)\) from exc"
+            ),
+            "except TimeoutError:\n                    raise  # 变异: 裸 TimeoutError 透传，操作者会当成没执行而重试",
+            ["tests/test_mcp_stdio_timeout.py"],
+        ),
+        (
+            "[P0-STDIO-3] stdio 动作路径把超时上限写成 None（等于没有上限）",
+            # 退化: asyncio.wait_for 的 timeout 写成 None ⇒ 包装还在、上限没了 ⇒
+            #   行为上等价于"没有上限"，但代码看上去仍然有超时（更难发现）。
+            # 为什么守卫会红: T1（效果级）挂死 server ⇒ 挂住 ⇒ 红。
+            BACKEND_ROOT / "app" / "retrieval" / "mcp_client.py",
+            (
+                r"try:\n"
+                r"\s+result = await asyncio\.wait_for\(\n"
+                r"\s+session\.call_tool\(tool_name, tool_args\),\n"
+                r"\s+timeout=timeout_s,\n"
+                r"\s+\)\n"
+                r"\s+except TimeoutError as exc:\n"
+                r"(?:\s+#[^\n]*\n)+"
+                r"\s+raise RuntimeError\(action_timeout_error\(tool_name, timeout_s\)\) from exc"
+            ),
+            (
+                "result = await asyncio.wait_for(\n"
+                "                        session.call_tool(tool_name, tool_args),\n"
+                "                        timeout=None,\n"
+                "                    )"
+            ),
+            ["tests/test_mcp_stdio_timeout.py"],
+        ),
+        (
+            "[P0-STDIO-4] stdio 检索路径摘掉超时包装（只读调用也会挂到永远）",
+            # 退化: _search_stdio 去掉 wait_for ⇒ 检索这条只读路径也能挂到永远
+            #   （SSE 分支有 httpx 的 30s 上限，只有 stdio 没有）。
+            # 为什么守卫会红: T3（AST 级）断言三个 stdio 调用点都有**真的**
+            #   asyncio.wait_for ⇒ 少一个 ⇒ 红。
+            BACKEND_ROOT / "app" / "retrieval" / "mcp_client.py",
+            (
+                r"try:\n"
+                r"\s+result = await asyncio\.wait_for\(\n"
+                r"\s+session\.call_tool\(tool_name, tool_args\),\n"
+                r"\s+timeout=timeout_s,\n"
+                r"\s+\)\n"
+                r"\s+except TimeoutError as exc:\n"
+                r"\s+raise RuntimeError\(_read_timeout_error\(tool_name, timeout_s\)\) from exc"
+            ),
+            "result = await session.call_tool(tool_name, tool_args)",
+            ["tests/test_mcp_stdio_timeout.py"],
+        ),
+        (
+            "[P0-STDIO-5] stdio 工具发现路径摘掉超时包装（起得来但不回话会挂到永远）",
+            # 退化: list_mcp_tools 去掉 wait_for ⇒ 工具装配阶段也能挂到永远。
+            # 为什么守卫会红: T3（AST 级）⇒ 红。
+            BACKEND_ROOT / "app" / "retrieval" / "mcp_client.py",
+            r"tools = await asyncio\.wait_for\(session\.list_tools\(\), timeout=timeout_s\)",
+            "tools = await session.list_tools()",
+            ["tests/test_mcp_stdio_timeout.py"],
+        ),
+        (
+            "[P0-STDIO-6] stdio 动作超时上限从 60s 放大到 300s（与总预算脱钩）",
+            # 退化: DEFAULT_STDIO_ACTION_TIMEOUT 60s → 300s ⇒ 上限与
+            #   EMPLOYEE_TOOL_LOOP_TOTAL_TIMEOUT(60s) 脱钩 ⇒ 一次挂死的动作
+            #   能吃掉 5 倍预算（原意是"上限 = 总预算"）。
+            # 为什么守卫会红: T4 断言 60s == settings.EMPLOYEE_TOOL_LOOP_TOTAL_TIMEOUT
+            #   且钉住 HTTP 分支的 300s 不得被本批改动 ⇒ 红。
+            BACKEND_ROOT / "app" / "retrieval" / "mcp_client.py",
+            r"DEFAULT_STDIO_ACTION_TIMEOUT: float = 60\.0",
+            "DEFAULT_STDIO_ACTION_TIMEOUT: float = 300.0  # 变异: 上限从 60s 放大到 300s",
+            ["tests/test_mcp_stdio_timeout.py"],
         ),
     ]
 

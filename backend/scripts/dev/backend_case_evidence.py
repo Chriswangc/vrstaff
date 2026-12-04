@@ -126,6 +126,26 @@ SNAPSHOT_PATHS: tuple[Path, ...] = (
     #   tests/agents/test_qa_employee_tool_loop_budget_guard.py 的
     #   已证明用例退休。
     _ASSURANCE / "B6-mutation-case-map.snapshot.json",
+    # ⭐ 批次 B7（2026-12-04）: 降级任务可见性（P1）
+    #   5 条专属变异（降级明细不落 result_json / 状态收敛时把已落明细丢掉 /
+    #   坏 JSON 不容错 / 前端只标 DONE 的判定被改掉 / 前端降级明细解析恒为空）
+    #   的实测打红集合（5 条变异, 子集口径 --only=降级任务可见性守卫）⇒
+    #   tests/tasks/test_degraded_task_visibility.py 与
+    #   frontend/tests/degradedTaskVisibility.test.tsx 的已证明用例退休。
+    _ASSURANCE / "B7-mutation-case-map.snapshot.json",
+    # ⭐ 批次 B8（2026-12-04）: 工具调用 span 埋点（含返工后的两条口径）
+    #   3 条专属变异（字段名退回 budget_cut / 阈值判据退回 min /
+    #   两条路径的上限值只落一个）的实测打红集合
+    #   （3 条变异, 子集口径 --only=工具 span 埋点守卫）⇒
+    #   tests/observability/test_tool_span_metering.py 的已证明用例退休。
+    _ASSURANCE / "B8-mutation-case-map.snapshot.json",
+    # ⭐ 批次 B9（2026-12-04）: P0「stdio 传输的 MCP 客户端超时」
+    #   6 条专属变异（动作路径摘掉超时包装 / 超时不换文案·裸 TimeoutError 透传 /
+    #   timeout 写成 None 等于没上限 / 检索路径摘掉超时包装 /
+    #   工具发现路径摘掉超时包装 / 动作上限 60s→300s）的实测打红集合
+    #   （6 条变异, 子集口径 --only=P0-STDIO）⇒
+    #   tests/test_mcp_stdio_timeout.py 的已证明用例退休。
+    _ASSURANCE / "B9-mutation-case-map.snapshot.json",
 )
 
 #: 快照制品的 schema 版本（结构变了才 +1）

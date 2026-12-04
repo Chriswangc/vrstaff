@@ -44,7 +44,7 @@ import {
   ACTION_LABELS,
   TERMINAL_STATUSES,
 } from '../stores/workforce'
-import { getTaskActions, type TaskStatus, type EmployeeItem, type TaskActionItem } from '../api/tasks'
+import { getTaskActions, type TaskStatus, type EmployeeItem, type TaskActionItem, type TaskItem } from '../api/tasks'
 // 403 与其它错误必须能分开: "你没权限" 与 "服务端挂了" 是两句话 (8-O 的规矩)。
 import { isForbiddenError } from '../api/client'
 // 权限码 (后端 app/rbac.py 同一套)。判据按**权限码**而不是角色名 ——
@@ -56,6 +56,7 @@ import { RISK_TONES, statusTone } from '../theme/semantic'
 import { fetchPhase, FETCH_NOTICE, countLabel, type FetchPhase } from './fetchState'
 import FetchNotice from './FetchNotice'
 import { cssVars } from '../theme/cssVars'
+import DegradedBadge, { DegradationList } from './DegradedBadge'
 
 export default function EmployeeWorkspace({ employee }: { employee: EmployeeItem }) {
   const store = useWorkforceStore()
@@ -415,9 +416,12 @@ function TaskBoard({
               title: '状态',
               dataIndex: 'status',
               width: 88,
-              render: (s: TaskStatus) => (
+              // ⭐ 2026-12-04 P1: 同一批任务的降级标记必须与任务台**同一个口径**
+              //   ⇒ 判定与渲染都走 DegradedBadge(共享), 不在这里另写一份。
+              render: (s: TaskStatus, t: TaskItem) => (
                 <span className="employees-workspace-status fe-color" style={cssVars({ '--fe-color': statusTone(s) })}>
                   {STATUS_LABELS[s] ?? s}
+                  <DegradedBadge task={t} />
                 </span>
               ),
             },
@@ -448,6 +452,8 @@ function TaskBoard({
                   },
                 ]}
               />
+              {/* ⭐ 2026-12-04 P1: 与任务台详情同一个共享组件 ⇒ 同一口径。 */}
+              <DegradationList task={selected} />
             </Card>
 
             <Card size="small" title="动作账本" styles={{ body: { padding: 0 } }}>

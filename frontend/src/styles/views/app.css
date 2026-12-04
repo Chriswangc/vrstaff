@@ -707,6 +707,72 @@
 }
 
 /* ============================================================
+   任务降级标记 + 降级明细 (2026-12-04 批次 degraded-task-status)
+   ------------------------------------------------------------
+   ⭐ 为什么住在 **app.css**(跨视图的通用类):
+     同一批任务在两个地方看 —— 任务台表(WorkforceView) 与
+     员工工作台任务表(EmployeeWorkspace)。两处显示必须**同一口径**
+     ⇒ 判定与渲染共用 DegradedBadge 组件, 样式也共用一份。
+
+   ⭐ 降级是**结果属性**不是状态 ⇒ 它不进状态标签, 自己是��个标记。
+     颜色用 --warning(琥珀: 要留意, 但不等于失败)。
+   ============================================================ */
+.workforce-task-status-cell
+{
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.task-degraded-badge
+{
+  display: inline-flex;
+  align-items: center;
+}
+
+.task-degradation-list
+{
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+}
+
+.task-degradation-list-title
+{
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: var(--space-2);
+}
+
+.task-degradation-list-items
+{
+  margin: 0;
+  padding-left: var(--space-4);
+}
+
+.task-degradation-item
+{
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  /* 降级原因可能是工具错误栈 ⇒ 允许换行, 不许把卡片撑爆 */
+  word-break: break-word;
+}
+
+.task-degradation-stage
+{
+  color: var(--text-primary);
+  margin-right: var(--space-2);
+}
+
+.task-degradation-reason
+{
+  color: var(--text-secondary);
+}
+
+/* ============================================================
    窄屏档 (2026-11-19 批次 UX-v4 · PRD F-13-e)
    ------------------------------------------------------------
    ⭐ 断点刻度全站统一: **1200 / 768 / 480**。

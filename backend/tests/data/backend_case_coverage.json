@@ -553,6 +553,17 @@
       "token 估算写成 0（用 0 冒充精确值 = 成本账目失真）"
     ]
   },
+  "tests/observability/test_tool_span_metering.py": {
+    "TestBothReactPathsProduceSpans::test_regular_employee_path_tool_writes_a_tool_span": [
+      "工具 span 埋点守卫（字段名退���成 budget_cut）"
+    ],
+    "TestThresholdCriterion::test_both_path_limits_are_persisted": [
+      "工具 span 埋点守卫（两条路径的上限值只落一个）"
+    ],
+    "TestThresholdCriterion::test_criterion_is_not_skewed_by_the_tighter_path_limit": [
+      "工具 span 埋点守卫（阈值判据退回 min）"
+    ]
+  },
   "tests/observability/test_trace_retention_guard.py": {
     "test_main_starts_retention_loop_under_its_own_switch": [
       "[w7] trace 保留期挂到任务调度器开关下"
@@ -651,6 +662,7 @@
       "[8-F] 自审批不再被拦(发起人与审批人同一人也放行)"
     ]
   },
+  "tests/tasks/test_degraded_task_visibility.py": {},
   "tests/tasks/test_display_names.py": {
     "TestActorNameResolution::test_n3_employee_actor_resolves_to_display_name": [
       "[8-N] employee actor 不解析成员工显示名(界面摆 employee:hr)"
@@ -1278,6 +1290,7 @@
       "MCP 子进程闸门（裁决把豁免判反）"
     ]
   },
+  "tests/test_mcp_stdio_timeout.py": {},
   "tests/test_metadata_filterable_guard.py": {
     "TestMetadataIsFilterable::test_flatten_converts_bool_and_skips_non_scalar": [
       "[w6] 元数据摊平: dict/list 也被摊平 → Milvus 动态字段拒收整批 insert"
@@ -2972,6 +2985,102 @@
       "reason": "8-AF 登记待补测：本文件 6 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
+      "file": "tests/observability/test_tool_span_metering.py",
+      "case": "TestBothReactPathsProduceSpans::test_researcher_path_budgeted_tool_writes_a_tool_span",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 25 条用例里，9 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/observability/test_tool_span_metering.py",
+      "case": "TestBudgetVerdict::test_budget_worker_prefix_still_matches_the_budget_kernel",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 25 条用例里，9 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/observability/test_tool_span_metering.py",
+      "case": "TestBudgetVerdict::test_ordinary_employee_path_is_never_abandoned",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 25 条用例里，9 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/observability/test_tool_span_metering.py",
+      "case": "TestProbeQuantiles::test_empty_sample_does_not_invent_numbers",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 25 条用例里，9 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/observability/test_tool_span_metering.py",
+      "case": "TestProbeQuantiles::test_quantiles_are_ordered_and_bounded",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 25 条用例里，9 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/observability/test_tool_span_metering.py",
+      "case": "TestSingleWriter::test_both_react_paths_reach_the_same_bus",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 25 条用例里，9 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/observability/test_tool_span_metering.py",
+      "case": "TestSingleWriter::test_callback_handler_does_not_double_write_mcp_tools",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 25 条用例里，9 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/observability/test_tool_span_metering.py",
+      "case": "TestSingleWriter::test_callback_handler_still_writes_non_mcp_tools",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 25 条用例里，9 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/observability/test_tool_span_metering.py",
+      "case": "TestSingleWriter::test_only_the_action_bus_writes_tool_spans",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 25 条用例里，9 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/observability/test_tool_span_metering.py",
+      "case": "TestThresholdCriterion::test_total_limits_of_both_paths_are_persisted",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 25 条用例里，9 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/observability/test_tool_span_metering.py",
+      "case": "TestToolSpanShape::test_duration_is_the_executor_duration",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 25 条用例里，9 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/observability/test_tool_span_metering.py",
+      "case": "TestToolSpanShape::test_failed_tool_is_recorded_as_error",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 25 条用例里，9 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/observability/test_tool_span_metering.py",
+      "case": "TestToolSpanShape::test_gated_action_is_recorded_as_not_executed",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 25 条用例里，9 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/observability/test_tool_span_metering.py",
+      "case": "TestToolSpanShape::test_meta_keeps_no_business_content",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 25 条用例里，9 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/observability/test_tool_span_metering.py",
+      "case": "TestToolSpanShape::test_one_action_writes_exactly_one_tool_span",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 25 条用例里，9 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/observability/test_tool_span_metering.py",
+      "case": "TestToolSpanShape::test_span_carries_risk_level_and_is_write",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 25 条用例里，9 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
       "file": "tests/retrieval/test_rrf_dedup_key_guard.py",
       "case": "test_id_none_falls_back_to_content_key",
       "kind": "pending",
@@ -3210,6 +3319,36 @@
       "case": "TestRoleSeparation::test_editor_cannot_approve",
       "kind": "pending",
       "reason": "8-AF 登记待补测：本文件 18 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/tasks/test_degraded_task_visibility.py",
+      "case": "TestDegradationsIntoResultJson::test_empty_degradation_list_is_not_written",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 9 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「降级任务可见性守卫（坏 JSON 不容错）」「降级任务可见性守卫（状态收敛时把已落明细丢掉）」「降级任务可见性守卫（降级明细不落 result_json）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/tasks/test_degraded_task_visibility.py",
+      "case": "TestDegradationsIntoResultJson::test_task_without_degradation_has_no_degradations_key",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 9 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「降级任务可见性守卫（坏 JSON 不容错）」「降级任务可见性守卫（状态收敛时把已落明细丢掉）」「降级任务可见性守卫（降级明细不落 result_json）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/tasks/test_degraded_task_visibility.py",
+      "case": "TestRepoResultMerge::test_get_result_of_missing_task_is_empty",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 9 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「降级任务可见性守卫（坏 JSON 不容错）」「降级任务可见性守卫（状态收敛时把已落明细丢掉）」「降级任务可见性守卫（降级明细不落 result_json）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/tasks/test_degraded_task_visibility.py",
+      "case": "TestRepoResultMerge::test_merge_result_overwrites_same_key",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 9 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「降级任务可见性守卫（坏 JSON 不容错）」「降级任务可见性守卫（状态收敛时把已落明细丢掉）」「降级任务可见性守卫（降级明细不落 result_json）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/tasks/test_degraded_task_visibility.py",
+      "case": "TestRepoResultMerge::test_merge_result_preserves_existing_keys",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 9 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「降级任务可见性守卫（坏 JSON 不容错）」「降级任务可见性守卫（状态收敛时把已落明细丢掉）」「降级任务可见性守卫（降级明细不落 result_json）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
     },
     {
       "file": "tests/tasks/test_display_names.py",
@@ -3936,6 +4075,12 @@
       "case": "test_unregistered_hazard_is_logged_not_silently_defaulted",
       "kind": "pending",
       "reason": "8-AF 登记待补测：本文件 10 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_mcp_stdio_timeout.py",
+      "case": "TestStdioTimeoutIsEffective::test_normal_server_call_is_unaffected",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 5 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[P0-STDIO-1] stdio 动作路径摘掉 call_tool 的超时包装（挂死的 server 挂到永远）」「[P0-STDIO-2] stdio 动作路径超时不换文案（裸 TimeoutError 透传 ⇒ 操作者当成没执行而重试）」「[P0-STDIO-3] stdio 动作路径把超时上限写成 None（等于没有上限）」「[P0-STDIO-4] stdio 检索路径摘掉超时包装（只读调用也会挂到永远）」「[P0-STDIO-5] stdio 工具发现路径摘掉超时包装（起得来但不回话会挂到永远）」「[P0-STDIO-6] stdio 动作超时上限从 60s 放大到 300s（与总预算脱钩）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
     },
     {
       "file": "tests/test_mutation_conclusion_guard.py",
@@ -5276,6 +5421,86 @@
       "reason": "8-AF 登记待补测：本文件 6 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
+      "file": "tests/observability/test_tool_span_metering.py",
+      "case": "TestBothReactPathsProduceSpans::test_researcher_path_budgeted_tool_writes_a_tool_span",
+      "reason": "8-AF 登记待补测：本文件 25 条用例里，9 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/observability/test_tool_span_metering.py",
+      "case": "TestBudgetVerdict::test_budget_worker_prefix_still_matches_the_budget_kernel",
+      "reason": "8-AF 登记待补测：本文件 25 条用例里，9 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/observability/test_tool_span_metering.py",
+      "case": "TestBudgetVerdict::test_ordinary_employee_path_is_never_abandoned",
+      "reason": "8-AF 登记待补测：本文件 25 条用例里，9 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/observability/test_tool_span_metering.py",
+      "case": "TestProbeQuantiles::test_empty_sample_does_not_invent_numbers",
+      "reason": "8-AF 登记待补测：本文件 25 条用例里，9 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/observability/test_tool_span_metering.py",
+      "case": "TestProbeQuantiles::test_quantiles_are_ordered_and_bounded",
+      "reason": "8-AF 登记待补测：本文件 25 条用例里，9 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/observability/test_tool_span_metering.py",
+      "case": "TestSingleWriter::test_both_react_paths_reach_the_same_bus",
+      "reason": "8-AF 登记待补测：本文件 25 条用例里，9 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/observability/test_tool_span_metering.py",
+      "case": "TestSingleWriter::test_callback_handler_does_not_double_write_mcp_tools",
+      "reason": "8-AF 登记待补测：本文件 25 条用例里，9 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/observability/test_tool_span_metering.py",
+      "case": "TestSingleWriter::test_callback_handler_still_writes_non_mcp_tools",
+      "reason": "8-AF 登记待补测：本文件 25 条用例里，9 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/observability/test_tool_span_metering.py",
+      "case": "TestSingleWriter::test_only_the_action_bus_writes_tool_spans",
+      "reason": "8-AF 登记待补测：本文件 25 条用例里，9 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/observability/test_tool_span_metering.py",
+      "case": "TestThresholdCriterion::test_total_limits_of_both_paths_are_persisted",
+      "reason": "8-AF 登记待补测：本文件 25 条用例里，9 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/observability/test_tool_span_metering.py",
+      "case": "TestToolSpanShape::test_duration_is_the_executor_duration",
+      "reason": "8-AF 登记待补测：本文件 25 条用例里，9 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/observability/test_tool_span_metering.py",
+      "case": "TestToolSpanShape::test_failed_tool_is_recorded_as_error",
+      "reason": "8-AF 登记待补测：本文件 25 条用例里，9 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/observability/test_tool_span_metering.py",
+      "case": "TestToolSpanShape::test_gated_action_is_recorded_as_not_executed",
+      "reason": "8-AF 登记待补测：本文件 25 条用例里，9 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/observability/test_tool_span_metering.py",
+      "case": "TestToolSpanShape::test_meta_keeps_no_business_content",
+      "reason": "8-AF 登记待补测：本文件 25 条用例里，9 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/observability/test_tool_span_metering.py",
+      "case": "TestToolSpanShape::test_one_action_writes_exactly_one_tool_span",
+      "reason": "8-AF 登记待补测：本文件 25 条用例里，9 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/observability/test_tool_span_metering.py",
+      "case": "TestToolSpanShape::test_span_carries_risk_level_and_is_write",
+      "reason": "8-AF 登记待补测：本文件 25 条用例里，9 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
       "file": "tests/retrieval/test_rrf_dedup_key_guard.py",
       "case": "test_id_none_falls_back_to_content_key",
       "reason": "8-AF 登记待补测：本文件 4 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
@@ -5474,6 +5699,31 @@
       "file": "tests/tasks/test_approval_api.py",
       "case": "TestRoleSeparation::test_editor_cannot_approve",
       "reason": "8-AF 登记待补测：本文件 18 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/tasks/test_degraded_task_visibility.py",
+      "case": "TestDegradationsIntoResultJson::test_empty_degradation_list_is_not_written",
+      "reason": "8-AF 登记待补测：本文件 9 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「降级任务可见性守卫（坏 JSON 不容错）」「降级任务可见性守卫（状态收敛时把已落明细丢掉）」「降级任务可见性守卫（降级明细不落 result_json）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/tasks/test_degraded_task_visibility.py",
+      "case": "TestDegradationsIntoResultJson::test_task_without_degradation_has_no_degradations_key",
+      "reason": "8-AF 登记待补测：本文件 9 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「降级任务可见性守卫（坏 JSON 不容错）」「降级任务可见性守卫（状态收敛时把已落明细丢掉）」「降级任务可见性守卫（降级明细不落 result_json）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/tasks/test_degraded_task_visibility.py",
+      "case": "TestRepoResultMerge::test_get_result_of_missing_task_is_empty",
+      "reason": "8-AF 登记待补测：本文件 9 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「降级任务可见性守卫（坏 JSON 不容错）」「降级任务可见性守卫（状态收敛时把已落明细丢掉）」「降级任务可见性守卫（降级明细不落 result_json）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/tasks/test_degraded_task_visibility.py",
+      "case": "TestRepoResultMerge::test_merge_result_overwrites_same_key",
+      "reason": "8-AF 登记待补测：本文件 9 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「降级任务可见性守卫（坏 JSON 不容错）」「降级任务可见性守卫（状态收敛时把已落明细丢掉）」「降级任务可见性守卫（降级明细不落 result_json）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/tasks/test_degraded_task_visibility.py",
+      "case": "TestRepoResultMerge::test_merge_result_preserves_existing_keys",
+      "reason": "8-AF 登记待补测：本文件 9 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「降级任务可见性守卫（坏 JSON 不容错）」「降级任务可见性守卫（状态收敛时把已落明细丢掉）」「降级任务可见性守卫（降级明细不落 result_json）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
     },
     {
       "file": "tests/tasks/test_display_names.py",
@@ -6034,6 +6284,11 @@
       "file": "tests/test_judgment_thresholds.py",
       "case": "test_unregistered_hazard_is_logged_not_silently_defaulted",
       "reason": "8-AF 登记待补测：本文件 10 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_mcp_stdio_timeout.py",
+      "case": "TestStdioTimeoutIsEffective::test_normal_server_call_is_unaffected",
+      "reason": "8-AF 登记待补测：本文件 5 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[P0-STDIO-1] stdio 动作路径摘掉 call_tool 的超时包装（挂死的 server 挂到永远）」「[P0-STDIO-2] stdio 动作路径超时不换文案（裸 TimeoutError 透传 ⇒ 操作者当成没执行而重试）」「[P0-STDIO-3] stdio 动作路径把超时上限写成 None（等于没有上限）」「[P0-STDIO-4] stdio 检索路径摘掉超时包装（只读调用也会挂到永远）」「[P0-STDIO-5] stdio 工具发现路径摘掉超时包装（起得来但不回话会挂到永远）」「[P0-STDIO-6] stdio 动作超时上限从 60s 放大到 300s（与总预算脱钩）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
     },
     {
       "file": "tests/test_number_truth_source.py",

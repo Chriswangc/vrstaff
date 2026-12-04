@@ -1084,6 +1084,19 @@ class TraceCallbackHandler(BaseCallbackHandler):
     # ---- tool ----
     def on_tool_start(self, serialized, input_str, *, run_id, parent_run_id=None,
                       metadata=None, name=None, **kwargs):
+        # ⭐⭐ 2026-12-04: **MCP 工具的 span 由 ActionBus 写**
+        #   (app/observability/tool_span.py) —— 只有它知道风险档/成败/
+        #   「是否被预算掐断」; 回调这条链拿不到这些。
+        #   ⇒ 同一个 MCP 调用**不许写两行**(否则 tool_ms 与 span_count 双计,
+        #     大盘上的"工具耗时"直接翻倍 —— 正是本项目反复吃的
+        #     「数字看起来对但含义不明」的亏)。
+        #   ⚠️ 判据用 serialized["name"](工具真名): on_tool_start 的 name 参数
+        #     传的是 run_name(通常为 None), 拿它判会把 MCP 工具漏成 "tool"。
+        #   ⚠️ 非 MCP 工具(deepagents 自带的 read_file 等)**照旧**写 ——
+        #     它们不经 ActionBus, 没有别的地方会替它们写。
+        tool_name = str((serialized or {}).get("name") or name or "")
+        if tool_name.startswith("mcp_"):
+            return
         self._open[run_id] = ("tool", name or "tool", time.time())
 
     def on_tool_end(self, output, *, run_id, parent_run_id=None, **kwargs):

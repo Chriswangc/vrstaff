@@ -65,6 +65,7 @@ import FetchNotice from './FetchNotice'
 import type { TaskItem, ApprovalItem, TaskActionItem, TaskStatus } from '../api/tasks'
 import { statusTone, riskTone, actionTone } from '../theme/semantic'
 import SemanticTag from './SemanticTag'
+import DegradedBadge, { DegradationList } from './DegradedBadge'
 import CountBadge, { UnknownCountBadge } from './CountBadge'
 
 function RiskTag({ level }: { level: string }) {
@@ -196,8 +197,13 @@ export default function WorkforceView({
     {
       title: '状态',
       dataIndex: 'status',
-      render: (s: TaskStatus) => (
-        <SemanticTag tone={statusTone(s)}>{STATUS_LABELS[s] ?? s}</SemanticTag>
+      render: (s: TaskStatus, t: TaskItem) => (
+        <span className="workforce-task-status-cell">
+          <SemanticTag tone={statusTone(s)}>{STATUS_LABELS[s] ?? s}</SemanticTag>
+          {/* ⭐ 2026-12-04 P1: 「完成了但结果不完整」要看得见。
+              降级不是状态 ⇒ 独立于状态标签的一个标记(判定见 DegradedBadge)。 */}
+          <DegradedBadge task={t} />
+        </span>
       ),
     },
     {
@@ -462,6 +468,9 @@ export default function WorkforceView({
                           {selected.acceptance_criteria || '—'}
                         </Descriptions.Item>
                       </Descriptions>
+                      {/* ⭐ 2026-12-04 P1: 任务卡上标了「有降级」, 这里必须说清
+                          降级了什么 —— 只标不说, 用户还得自己去翻 trace。 */}
+                      <DegradationList task={selected} />
                       {detailPhase === 'ready' ? (
                       <Table
                         rowKey="id"
