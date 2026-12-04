@@ -263,6 +263,42 @@ def _start_deepagents_warmup() -> threading.Thread | None:
     return thread
 
 
+def _start_entity_provenance_backfill() -> threading.Thread | None:
+    """启动后台线程回填**存量实体**的来源 (2026-12-05 评审修复 P0)。
+
+    ⭐ 为什么必须有这一步: 图谱里「实体对谁可见」靠 source_doc_ids / ingest_created
+      判定 (kg/queries._visibility_clause)。这两个字段是本次修复才加的, 存量图里的
+      实体都没有 ⇒ 不回填, 修复对**已经导入的文档**不生效 —— 它们抽出的实体
+      还是全员可见。来源事实一直都在 (MENTIONS 边从第一版就在写), 回填只是把它
+      抄成谓词读的形态 (kg/entity_provenance.py)。幂等: 回填过再跑是空操作。
+
+    ⚠️ 为什么放后台线程: 启动脚本先起 Neo4j 再起后端, 但容器「已启动」不等于
+      「已能接受连接」; 同步等它会拖住服务启动 (与模型预热同款理由)。
+      daemon=True 保证进程退出不被拖住。
+
+    ⚠️ 失败不阻断启动 (约定 #14), 但日志必须说清后果 —— 在
+      ensure_entity_sources_backfilled 里 (回填没做成 = 存量私密实体仍可见)。
+      重试若干次仍失败 ⇒ 等下次重启, 或下一次删除文档 (那条路径会再试一次)。
+
+    ⚠️ 测试进程内跳过: pytest 的 TestClient 会跑完整 lifespan, 不能让每个用例都去
+      连 Neo4j (与预热的豁免同款理由, 见 _warmup_disabled)。
+    """
+    if "PYTEST_CURRENT_TEST" in os.environ:
+        return None
+
+    def _run():
+        try:
+            from app.kg.entity_provenance import ensure_entity_sources_backfilled
+
+            ensure_entity_sources_backfilled(attempts=6, delay=5.0)
+        except Exception as e:  # noqa: BLE001 - 回填失败只降级, 不拖垮线程外的任何东西
+            print(f"[VRstaff] 存量实体来源回填意外失败 (非致命): {type(e).__name__}: {e}")
+
+    thread = threading.Thread(target=_run, name="entity-provenance-backfill", daemon=True)
+    thread.start()
+    return thread
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """
@@ -422,6 +458,10 @@ async def lifespan(app: FastAPI):
     # ⭐ 深度代理(deepagents)导入预热 (2026-12-03): 它的惰性 import 要 ~3.2s
     #    ⇒ 进程启动后的第一个研究员问题本来要等它; 挪到后台线程 ⇒ 首请求不等。
     _start_deepagents_warmup()
+
+    # ⭐ 存量实体来源回填 (2026-12-05 评审修复 P0): 没有它, 图谱实体可见性的修复
+    #    对已导入的文档不生效。后台 daemon 线程, 幂等, 失败留日志不阻断启动。
+    _start_entity_provenance_backfill()
 
     # ⭐ 常驻任务调度器 (P2 收尾): 每 N 秒一轮 "到期入队 + 排空执行 + 过期审批清扫"。
     #    默认**关**(TASK_SCHEDULER_ENABLED=False) —— 测试与演示要确定性;

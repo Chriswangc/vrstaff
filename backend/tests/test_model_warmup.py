@@ -104,6 +104,69 @@ def test_main_warmup_skipped_under_pytest(monkeypatch):
     assert not called.is_set()
 
 
+def test_main_spawns_daemon_entity_provenance_backfill(monkeypatch):
+    """启动时起 daemon 线程回填存量实体来源 (2026-12-05 评审修复 P0)。
+
+    没有这一步, 图谱实体可见性的修复对**已导入的文档**不生效 ——
+    它们抽出的实体在图里没有来源属性, 会被当成内置种子放行。
+    """
+    import app.main as main_mod
+    from app.kg import entity_provenance as ep
+
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    done = threading.Event()
+    seen: dict = {}
+
+    def _fake_ensure(driver=None, attempts=1, delay=0.0):
+        seen.update(attempts=attempts, delay=delay)
+        done.set()
+        return True
+
+    monkeypatch.setattr(ep, "ensure_entity_sources_backfilled", _fake_ensure)
+
+    thread = main_mod._start_entity_provenance_backfill()
+
+    assert thread is not None
+    assert thread.daemon is True, "回填线程必须是 daemon (不阻止进程退出)"
+    assert done.wait(timeout=10), "线程启动后应执行 ensure_entity_sources_backfilled"
+    assert seen["attempts"] >= 3 and seen["delay"] > 0, (
+        f"Neo4j 可能还没就绪, 必须带重试: {seen}"
+    )
+
+
+def test_main_entity_provenance_backfill_skipped_under_pytest(monkeypatch):
+    """pytest 进程内必须跳过回填线程 —— 否则每个起 app 的用例都去连 Neo4j。"""
+    import app.main as main_mod
+    from app.kg import entity_provenance as ep
+
+    called = threading.Event()
+    monkeypatch.setattr(ep, "ensure_entity_sources_backfilled", lambda **kw: called.set())
+    assert "PYTEST_CURRENT_TEST" in __import__("os").environ, "pytest 应设置该环境变量"
+
+    assert main_mod._start_entity_provenance_backfill() is None
+    assert not called.is_set()
+
+
+def test_main_entity_provenance_backfill_failure_does_not_escape(monkeypatch, capsys):
+    """线程内意外异常只打印, 不抛出 (启动期约定 #14: 非致命)。"""
+    import app.main as main_mod
+    from app.kg import entity_provenance as ep
+
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    boom = threading.Event()
+
+    def _boom(**kw):
+        boom.set()
+        raise AssertionError("模拟的意外异常")
+
+    monkeypatch.setattr(ep, "ensure_entity_sources_backfilled", _boom)
+
+    thread = main_mod._start_entity_provenance_backfill()
+    assert thread is not None and boom.wait(timeout=10)
+    thread.join(timeout=10)
+    assert "存量实体来源回填意外失败" in capsys.readouterr().out
+
+
 def test_warmup_collections_loads_core_collections(monkeypatch):
     """Milvus 常用集合应在启动期预热 (index 等待 + load 移出首次请求)"""
     import app.retrieval.chroma_store as cs

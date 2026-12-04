@@ -36,6 +36,10 @@ from app.chunking.registry import get_strategy
 from app.config import settings
 from app.ingestion.extractor import extract_from_chunks
 from app.ingestion.parser import parse_document
+from app.kg.entity_provenance import (
+    detach_document_from_entities,
+    ensure_entity_sources_backfilled,
+)
 from app.kg.queries import get_neo4j_driver
 from app.kg.schema import NodeLabel, RelationType
 from app.retrieval.bm25 import BM25Index, invalidate_bm25_cache
@@ -638,6 +642,16 @@ def _write_to_graph(doc_id: str, filename: str, extraction: dict):
     ⚠️ Document 节点必须**同时**写入 6 个权限属性（AGENTS.md 约定 #8「三处同步」）：
       只写 name + created_at 时, kg/queries 的权限下推无从判断该文档对谁可见,
       缺口只能靠"没权限就不该走到这里"来兜 —— 那是运气, 不是边界。
+
+    ⭐⭐ 2026-12-05 评审修复 (P0): 实体节点写 `ingest_created` + `source_doc_ids`。
+      此前实体只有 name + description, 可见性谓词无从知道「它来自哪份文档」,
+      于是私密文档抽出的实体全员可见。两个字段的分工:
+        ingest_created  —— 出身标记: 这个节点是**导入建出来的** (ON CREATE 才打)。
+                           与种子同名合并时走 ON MATCH, 不打标记 ⇒ 种子内容照常公开。
+        source_doc_ids  —— 来源文档 id 列表 (真 list; Neo4j 属性可以存 list)。
+                           无论出身如何都记, 既给导入建出的实体做授权依据, 也给
+                           合并进来的种子节点留溯源。
+      删除文档时的摘除/孤儿清理见 kg/entity_provenance.detach_document_from_entities。
     """
     driver = get_neo4j_driver()
     entities = extraction["entities"]
@@ -659,18 +673,25 @@ def _write_to_graph(doc_id: str, filename: str, extraction: dict):
             is_public=perms["is_public"],
             doc_status=perms["doc_status"],
             security_level=perms["security_level"],
-            # ⚠️ 必须是 JSON **字符串**: Neo4j 属性只存标量, 写 list 会被驱动拒绝
-            #   或静默丢弃; retrieval_filter._as_id_list 靠 json.loads 还原,
-            #   存成别的形态会让黑名单退化成逐字符比对 → 权限形同虚设
+            # ⚠️ 保持 JSON **字符串** 形态: 读取侧 (permissions.row_adapter.parse_id_list
+            #   与 kg/queries._not_denied_clause) 都按字符串解析, 这里换形态 = 三处
+            #   存储漂移, 黑名单会在某一侧静默失效。
             read_deny_user=json.dumps(perms["read_deny_user"], ensure_ascii=False),
         )
 
         # 实体节点（name+label MERGE，description 用 COALESCE 保留已有值）
+        # 一条语句完成 MERGE + 记来源: 分成两条写, 中间失败会留下「有标记没来源」
+        # 的实体 —— 它对所有人不可见, 且没人能再把它找回来。
         for ent in entities:
             session.run(
                 f"MERGE (n:{ent['label']} {{name: $name}}) "
-                "SET n.description = COALESCE(n.description, $desc)",
-                name=ent["name"], desc=ent.get("description", ""),
+                "ON CREATE SET n.description = $desc, n.ingest_created = true, "
+                "                 n.source_doc_ids = [$doc_id] "
+                "ON MATCH SET n.description = COALESCE(n.description, $desc) "
+                "WITH n "
+                "WHERE NOT $doc_id IN coalesce(n.source_doc_ids, []) "
+                "SET n.source_doc_ids = coalesce(n.source_doc_ids, []) + $doc_id",
+                name=ent["name"], desc=ent.get("description", ""), doc_id=doc_id,
             )
             session.run(
                 f"MATCH (d:{NodeLabel.DOCUMENT} {{doc_id: $doc_id}}), (n:{ent['label']} {{name: $name}}) "
@@ -708,11 +729,20 @@ def delete_document(doc_id: str) -> bool:
     删除文档（五处全清）
 
     1. ChromaDB: 按 where doc_id 删全部分块
-    2. Neo4j: DETACH DELETE Document 节点（MENTIONS 边随节点删除；
-       抽取的实体节点保留——它们已并入图谱资产）
+    2. Neo4j:
+       a. 实体来源: 把这份文档从实体的 source_doc_ids 里摘掉; 导入建出、且再无
+          来源的实体连同关系一并删除 (kg/entity_provenance)
+       b. DETACH DELETE Document 节点（MENTIONS 边随节点删除）
     3. SQLite: 删 documents 记录（先读出 file_path，原件删除在最后一步）
     4. BM25: 重建
     5. 磁盘: 删 UPLOAD_DIR 下已落盘的原件（文档预览的数据来源）
+
+    ⭐ 2026-12-05 评审修复 (P0): 此前第 2 步只删 Document 节点, 文档抽出的实体
+      原样留在图里 ("已并入图谱资产")。而实体的描述是从**这份文档的内容**里提炼的
+      —— 文档删了, 实体却还在, 且不再受任何文档的权限约束。现在:
+        · 导入建出的实体, 没有剩余来源 ⇒ 删 (它的全部内容都来自已删除的文档)
+        · 与种子同名合并的节点 ⇒ 留着 (种子的内容不属于任何文档), 只摘来源
+        ⚠️ 文档抽取的**关系**仍没有来源记录, 这里不删关系 (见 entity_provenance 模块说明)。
 
     返回:
         是否删除成功（不存在返回 False）
@@ -746,7 +776,23 @@ def delete_document(doc_id: str) -> bool:
         logger.error("[ingest] 向量库删除失败(可能残留孤儿分块): %s: %s",
                      type(e).__name__, e)
 
-    # 2. Neo4j Document 节点（连边一起删）
+    # 2a. Neo4j 实体来源: 摘掉这份文档, 导入建出的孤儿一并删除
+    #     与 2b 分开 try: 实体这边失败不该连累 Document 节点的删除 (反过来, 只删了
+    #     Document 而没摘来源时, 那些实体会一直指着一份已删除的文档 ⇒ 对所有人
+    #     不可见 —— 是收窄, 不是泄露; 留日志等人工处理)。
+    try:
+        driver = get_neo4j_driver()
+        # 修复上线前导入的文档, 其实体可能还没有来源属性 (启动回填未成功时):
+        # 摘除按 source_doc_ids 匹配, 没回填就找不到它们 ⇒ 先确保回填过 (幂等)。
+        ensure_entity_sources_backfilled(driver)
+        purged = detach_document_from_entities(doc_id, driver)
+        if purged:
+            logger.info("[ingest] Neo4j 随文档删除 %d 个无来源实体", purged)
+    except Exception as e:
+        logger.error("[ingest] Neo4j 实体来源摘除失败(可能残留指向已删文档的实体): %s: %s",
+                     type(e).__name__, e)
+
+    # 2b. Neo4j Document 节点（连边一起删）
     try:
         driver = get_neo4j_driver()
         with driver.session() as session:

@@ -15,6 +15,9 @@
       "只隐藏用户文档, 种子图谱照常显示", 安全不变量本身不变)
   3. get_node_detail 同源修复
   4. 已有行为 (None = 不过滤/admin) 不能被破坏
+  5. (2026-12-05 评审修复 P0) 文档抽出的**实体**同样不得泄露 —— 旧可见性子句对
+     所有非 Document 节点恒真, 而来源属性 (source_doc_ids) 从来没有写入方;
+     节点抽屉里另有一份内联判定, 对空列表放行。
 ================================================================
 """
 
@@ -129,6 +132,112 @@ def test_get_node_detail_empty_permitted_returns_none():
         out = queries.get_node_detail("abc", permitted_doc_ids=[], user_id="u1")
     # 无权访问任何文档 → 应返回 None
     assert out is None
+
+
+class _EmptyResult(list):
+    """session.run 的空结果: 可迭代 (零行), `.single()` 给全图/邻居总数 0。"""
+
+    def single(self):
+        return {"total": 0}
+
+
+def _node_detail_driver(record):
+    """get_node_detail 的替身驱动: 首查返回 record, 其余查询返回空。"""
+    from app.kg import queries
+
+    queries._driver = None
+    mock_driver = MagicMock()
+    sess = MagicMock()
+    mock_driver.session.return_value.__enter__.return_value = sess
+    main_run = MagicMock()
+    main_run.single.return_value = record
+    sess.run.side_effect = [main_run, _EmptyResult(), _EmptyResult()]
+    return mock_driver, sess
+
+
+def test_get_node_detail_ingest_made_entity_hidden_without_permitted_source():
+    """⭐ 2026-12-05 评审修复 (P0): 文档抽出的实体, 来源不在 permitted → None。
+
+    旧的内联判定是 `elif record.get("source_doc_ids")` —— 命中才检查。节点没有
+    来源属性 (修复前导入的存量实体都是这样) 或来源是空列表时, 一个分支都不进,
+    直接放行: 私密文档的实体描述从抽屉端点原样读出。
+    """
+    from app.kg import queries
+
+    record = {
+        "labels": ["Product"],
+        "n": {"name": "Project Falcon", "description": "classified roadmap",
+              "ingest_created": True, "source_doc_ids": ["secret-doc"]},
+    }
+    mock_driver, sess = _node_detail_driver(record)
+    with patch.object(queries, "get_neo4j_driver", return_value=mock_driver):
+        out = queries.get_node_detail("abc", permitted_doc_ids=[], user_id="u1")
+    assert out is None
+    assert sess.run.call_count == 1, "无权节点只许做那一次权限校验查询, 不许再去拉邻居"
+
+
+def test_get_node_detail_emptied_sources_are_hidden_not_treated_as_seed():
+    """来源是空列表 ≠ 内置种子: 对所有人隐藏。"""
+    from app.kg import queries
+
+    record = {
+        "labels": ["Product"],
+        "n": {"name": "孤儿实体", "ingest_created": True, "source_doc_ids": []},
+    }
+    mock_driver, sess = _node_detail_driver(record)
+    with patch.object(queries, "get_neo4j_driver", return_value=mock_driver):
+        out = queries.get_node_detail(
+            "abc", permitted_doc_ids=["d1", "d2"], user_id="u1")
+    assert out is None
+
+
+def test_get_node_detail_delegates_to_entity_node_visible_with_labels():
+    """接线: 判定只有 entity_node_visible 一份; 抽屉把 labels 一并交给它。"""
+    from app.kg import queries
+    from app.permissions import retrieval_filter
+
+    record = {"labels": ["Product"], "n": {"name": "支付网关", "status": "active"}}
+    mock_driver, _sess = _node_detail_driver(record)
+    seen: list[dict] = []
+    real = retrieval_filter.entity_node_visible
+
+    def _spy(node, permitted, user_id="", labels=None):
+        seen.append({"node": node, "permitted": permitted, "user_id": user_id, "labels": labels})
+        return real(node, permitted, user_id, labels=labels)
+
+    with patch.object(queries, "get_neo4j_driver", return_value=mock_driver), \
+         patch.object(queries, "entity_node_visible", _spy):
+        out = queries.get_node_detail("abc", permitted_doc_ids=[], user_id="u7")
+
+    assert out is not None and out["label"] == "Product"
+    assert seen == [{
+        "node": {"name": "支付网关", "status": "active"},
+        "permitted": [], "user_id": "u7", "labels": ["Product"],
+    }], "必须把节点属性 + permitted + user_id + labels 原样交给唯一的判定函数"
+
+
+def test_get_graph_missing_user_id_is_passed_as_empty_string():
+    """`user_id=None` 必须落成 `""` 传给 Cypher。
+
+    黑名单子句里有 `'\"' + $user_id + '\"'`: null 拼出来是 null, `CONTAINS null`
+    是 null ⇒ 整个谓词为 null ⇒ WHERE 把带黑名单属性的文档**全部**滤掉。
+    图谱页的调用方 (api/graph.py::get_graph) 就不传 user_id —— 漏了这一步,
+    表现是"图谱页看不到任何设置过黑名单的文档", 而且不报错。
+    """
+    from app.kg import queries
+    queries._driver = None
+    mock_driver = MagicMock()
+    sess = MagicMock()
+    mock_driver.session.return_value.__enter__.return_value = sess
+    sess.run.side_effect = lambda *a, **k: _EmptyResult()
+
+    with patch.object(queries, "get_neo4j_driver", return_value=mock_driver):
+        queries.get_graph_for_visualization(permitted_doc_ids=["d1"], user_id=None)
+
+    assert sess.run.call_count == 2, "主查询 + 全图总数 (主查询零行 ⇒ 不触发 dst 查询)"
+    for call in sess.run.call_args_list:
+        assert call.kwargs.get("user_id") == "", "user_id 为空时必须传空串, 不能传 None"
+        assert call.kwargs.get("permitted_doc_ids") == ["d1"]
 
 
 # ============================================================

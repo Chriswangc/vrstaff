@@ -27,6 +27,28 @@ from app.observability.tracer import (
 
 router = APIRouter(prefix="/api/traces", tags=["traces"])
 
+#: thread_id 就是 conversation_id。能看到**全部用户**会话的权限, 才配在 trace 里看到它。
+SEE_ALL_THREADS_PERMISSION = "user:read:any"
+
+
+def may_see_thread_ids(user: UserContext) -> bool:
+    """这个调用者能不能在 run 摘要里看到 thread_id (= conversation_id)。"""
+    return user.has_permission(SEE_ALL_THREADS_PERMISSION)
+
+
+def redact_thread_ids(traces: list[dict], may_see: bool) -> list[dict]:
+    """不可见者: thread_id 置 None, 其余观测字段原样。
+
+    ⭐⭐ 为什么要有这一步 (2026-12-05 评审修复, P0): 「最近运行」此前把**每一次**
+      运行的 thread_id 原样发给任何登录用户 —— 而 conversation_id 是前端自己生成的
+      随机串, 本来猜不到; 这里等于开了一个「枚举别人的会话 id」的接口, 拿到 id
+      就能去续写别人的会话。观测数据 (耗时 / token / 错误) 本身全员可见不变,
+      只有「这是谁的哪次会话」这一项需要权限。纯函数, 便于逐字断言。
+    """
+    if may_see:
+        return traces
+    return [{**trace, "thread_id": None} for trace in traces]
+
 
 def _run_spans(run_id: str) -> list[dict]:
     conn = sqlite3.connect(settings.SQLITE_PATH)
@@ -51,7 +73,7 @@ def _run_spans(run_id: str) -> list[dict]:
 
 
 @router.get("/recent")
-def recent_traces(limit: int = 20, _: UserContext = Depends(get_current_user)):
+def recent_traces(limit: int = 20, user: UserContext = Depends(get_current_user)):
     """最近运行摘要 (按 run_id 聚合)
 
     ⭐ 2026-11-19 (批次 B2 · P2-5): 这是观测页「最近运行」列表的**数据源** ——
@@ -64,8 +86,13 @@ def recent_traces(limit: int = 20, _: UserContext = Depends(get_current_user)):
     ⚠️ `degraded`: 读不出来时为 true 且 traces 为空 —— 前端必须显示
       「取不到」, 不能把空列表渲染成"这段时间一次都没跑过"。
     ⚠️ limit 下限 1: SQLite 里 `LIMIT -1` 是**不限制** ⇒ 负数会一次拉全表。
+    ⭐ thread_id 只对有 user:read:any 的调用者可见 (redact_thread_ids)。
     """
-    return recent_traces_snapshot(limit=max(1, min(limit, 100)))
+    snapshot = recent_traces_snapshot(limit=max(1, min(limit, 100)))
+    snapshot["traces"] = redact_thread_ids(
+        snapshot["traces"], may_see_thread_ids(user)
+    )
+    return snapshot
 
 
 @router.get("/summary")

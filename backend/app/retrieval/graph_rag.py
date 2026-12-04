@@ -508,6 +508,14 @@ def _recall_graph(linked_entities: list[dict], permitted_set: set[str] | None,
                     for entity in linked_entities
                 ],
                 limit=10,
+                # ⭐ Cypher 下推 (2026-12-05 评审修复 P0): 两端都按权限裁。
+                #   · 邻居: 减少召回量; 下面 filter_visible_nodes 再校验一次 (两层)
+                #   · 起点: **只有这一层** —— 二次校验只作用于邻居, 起点若是从
+                #     私密文档抽出的实体, "它和哪些公开节点有关系"本身就是泄露
+                permitted_doc_ids=(
+                    list(permitted_set) if permitted_set is not None else None
+                ),
+                user_id=user_id,
             ),
             settings.NEO4J_QUERY_BUDGET,
             "Neo4j 图谱召回",
@@ -903,7 +911,8 @@ def hybrid_retrieve(
     # ⚠️⚠️ 关于"权限过滤已完成"的准确口径 —— 三路本地源都已过滤, 两路外部源没有:
     #   · 向量路: permitted_doc_ids 下推 where + 业务层二次校验 ✅
     #   · BM25 路: 业务层按 "{doc_id}_chunk_{i}" 校验 ✅
-    #   · 图谱路: filter_visible_nodes 业务层校验 (source_doc_ids + 黑名单) ✅
+    #   · 图谱路 (2026-12-05 评审修复后): Cypher 下推 (起点实体 + 邻居, 与图谱页
+    #     同一个 _visibility_clause) + filter_visible_nodes 业务层二次校验 ✅
     #   · WeKnora / 扩展源: 外部知识源, 无本项目 doc 概念, 按其自身权限 ❌
     #
     #   此前这里写的是"permitted_doc_ids 下推 Chroma/BM25/**Neo4j** 已在各路
@@ -911,6 +920,7 @@ def hybrid_retrieve(
     #   参数, 来自机密文档的实体描述会经 merged → context_text 直接进 prompt。
     #   注释写反比不写更危险: 后来的维护者会信它, 把门控往前挪, 而
     #   "门控在权限过滤之前 = 越权数据进 prompt" 这条不变式就悄悄破了。
+    #   (2026-12-05: 下推补上了, 但这句话留着 —— 修复前它在这个位置错了很久。)
     #
     #   外部源那两路是**已知且被接受**的缺口: 它们返回的是第三方知识库内容,
     #   不属于本项目的文档权限体系。真要收紧需要在扩展源配置里加租户/密钥级

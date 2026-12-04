@@ -263,6 +263,43 @@ def conversation_exists(conversation_id: str) -> bool:
         conn.close()
 
 
+def conversation_owner(conversation_id: str) -> tuple[bool, str | None]:
+    """这条会话在不在; 在的话属主是谁（**只读**）。
+
+    返回 ``(exists, user_id)``: 不存在 ⇒ ``(False, None)``; 存在但无属主
+    (早期孤儿行) ⇒ ``(True, None)``。
+    ⭐ 与 conversation_exists 同款纪律: 判定不建行 —— 读一下不该把已删的会话复活。
+    """
+    ensure_db()
+    conn = get_db()
+    try:
+        row = conn.execute(
+            "SELECT user_id FROM conversations WHERE id = ?",
+            (conversation_id,),
+        ).fetchone()
+        if row is None:
+            return False, None
+        return True, (row["user_id"] or None)
+    finally:
+        conn.close()
+
+
+def chat_conversation_allowed(exists: bool, owner: str | None, caller_id: str) -> bool:
+    """对话入口的归属判据（纯函数）: 这个调用者能不能在这次会话里说话。
+
+    ⭐⭐ 为什么要有一道校验 (2026-12-05 评审修复, P0):
+      ``ensure_conversation`` 是 ``INSERT OR IGNORE`` —— 会话**已存在**时什么都不做,
+      也不问它是谁的。此前对话入口只调了它 ⇒ 知道 conversation_id 就能续写别人的
+      会话: 图跑在别人的 thread 上 (历史与挂起的追问都读得到), 还能把自己的
+      这一轮写进去。而 conversation_id 可以从 /api/traces/recent 里拿到。
+    判据: 会话不存在 (本轮新建, 归调用者) / 属主就是调用者 ⇒ 允许;
+          属主是别人 ⇒ 拒绝。
+    ⚠️ 无属主的历史行 (user_id 为空) 维持原行为 —— 谁拿到 id 都能用。这类行是
+      早期孤儿 (见 ensure_conversation 的 8-V 注释), id 是随机串, 不可枚举。
+    """
+    return (not exists) or (owner is None) or (owner == caller_id)
+
+
 def persist_turn(
     conversation_id: str,
     msg_id: str,

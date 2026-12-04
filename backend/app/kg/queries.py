@@ -19,10 +19,12 @@
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from neo4j import Driver, GraphDatabase
 
 from app.config import settings
+from app.permissions.retrieval_filter import entity_node_visible
 
 logger = logging.getLogger(__name__)
 
@@ -179,6 +181,8 @@ def get_entity_neighbors_batch(
     entities: list[dict],
     limit: int = 10,
     direction: str = "outgoing",
+    permitted_doc_ids: list[str] | None = None,
+    user_id: str | None = None,
 ) -> dict[str, list[dict]]:
     """
     批量查询实体邻居 — 按 label 分组, 每 label 一条 UNWIND 查询
@@ -192,6 +196,17 @@ def get_entity_neighbors_batch(
         entities: [{"label": ..., "canonical": ..., "linked": bool}, ...]
             linked=False / canonical 为空的条目被跳过
         limit: 每条查询的返回上限 (同一 label 的实体共享 limit×实体数 的预算)
+        permitted_doc_ids / user_id: 传入 permitted_doc_ids 即启用**权限下推**
+            (None = 不过滤)。两端都过滤, 用的是与图谱页同一个 _visibility_clause:
+              · 起点实体 (a): ⭐ 2026-12-05 评审修复 —— 起点若是从私密文档抽出的
+                实体, 它与公开种子节点的关系本身就是不该泄露的结构信息
+                (用户知道名字就能问出"X 依赖哪些系统")。此前起点完全不设防:
+                调用方只对**邻居**做二次校验, 那是过滤不掉起点的。
+              · 邻居 (b): 下推减少召回量; 调用方 (graph_rag._recall_graph) 还会
+                用 filter_visible_nodes 再校验一次 —— 两层, 少一层都不算完成。
+            ⚠️ 起点只有下推这一层 (返回形状约定"与单实体版一致", 不能夹带起点属性
+              给调用方做二次校验), 所以这条查询的权限参数由 visibility_params
+              成对构造, 不给"少传一个"留机会。
 
     返回:
         {canonical_name: [{"node": {...}, "relationship": ...}, ...]}
@@ -218,16 +233,26 @@ def get_entity_neighbors_batch(
     else:
         pattern = "-[r]-(b)"
 
+    where_sql = ""
+    extra_params: dict[str, Any] = {}
+    if permitted_doc_ids is not None:
+        where_sql = (
+            " WHERE " + _visibility_clause("a").strip()
+            + " AND " + _visibility_clause("b").strip()
+        )
+        extra_params = visibility_params(permitted_doc_ids, user_id)
+
     with driver.session() as session:
         for label, names in grouped.items():
             _validate_label(label)  # P0-02: 白名单校验前置, 批量也不豁免
             query = f"""
                 UNWIND $names AS name
                 MATCH (a:{label} {{name: name}}){pattern}
+                {where_sql}
                 RETURN name, b, type(r) as relationship
                 LIMIT {limit * len(names)}
             """
-            result = session.run(query, names=names)
+            result = session.run(query, names=names, **extra_params)
             for record in result:
                 out.setdefault(record["name"], []).append({
                     "node": dict(record["b"]),
@@ -331,14 +356,51 @@ def get_full_graph_context(
 # 图谱可视化查询
 # ============================================================
 
+def _not_denied_clause(var: str) -> str:
+    """`var` 没把当前用户拉黑 (user_id 为空 = 没有可拉黑的人, 一律通过)。
+
+    ⚠️ read_deny_user 在图里是 **JSON 字符串** (见 ingest._write_to_graph)。原来的写法
+      `NOT $user_id IN {var}.read_deny_user` 对字符串**不报错、恒为 False**
+      (Neo4j 5.25 实测) ⇒ 取反恒真 ⇒ Cypher 层的黑名单从来没生效过。
+      字符串形态下改用「带引号的 id 是否是它的子串」判定 (JSON 数组元素总带引号);
+      真列表形态仍走 IN; 属性为空 = 没拉黑任何人。
+    ⚠️ 形态判定必须用 STARTS WITH: Neo4j 5.25 的 `valueType()` 返回的是
+      `'STRING NOT NULL'` / `'LIST<STRING NOT NULL> NOT NULL'` (带约束后缀),
+      写成 `= 'STRING'` 恒不成立 ⇒ 静默落回列表分支 (也就是失效的那个旧写法)。
+      —— 这是把本子句放到真实实例上跑才暴露出来的, 单测的替身驱动发现不了。
+    ⚠️ `$user_id IS NULL` 必须单独放行: `'"' + null + '"'` 是 null, `CONTAINS null`
+      与 `IN null` 都返回 null, 整个谓词就成 null ⇒ WHERE 把这一行**全部过滤掉** ——
+      表现为"没传 user_id 的调用方看不到任何带黑名单属性的文档"。那不是安全, 是故障。
+    """
+    return (
+        f"($user_id IS NULL OR $user_id = '' "
+        f"OR {var}.read_deny_user IS NULL "
+        f"OR CASE WHEN valueType({var}.read_deny_user) STARTS WITH 'STRING' "
+        f"THEN NOT {var}.read_deny_user CONTAINS ('\"' + $user_id + '\"') "
+        f"ELSE NOT $user_id IN {var}.read_deny_user END)"
+    )
+
+
 def _visibility_clause(var: str) -> str:
     """节点可见性谓词 (src 与 dst **共用同一份**)。
 
-    语义:
-      - 非 Document 节点 (Product/Feature/ErrorCode 等内置种子, 以及实体节点)
-        → **始终可见**
-      - Document 节点            → doc_id IN permitted 且不在 read_deny_user
-      - 带 source_doc_ids 的节点 → 至少一个来源文档在 permitted
+    语义 (与 permissions/retrieval_filter.entity_node_visible 是同一张真值表;
+    来源与出身的维护见 kg/entity_provenance.py):
+      - Document 节点 → doc_id ∈ permitted 且没把当前用户拉黑
+      - 其余节点 (实体), 先看**出身** (ingest_created: 是不是导入建出来的):
+          · 不是导入建出的 (内置种子, 或与种子同名合并的节点) → 可见
+          · 是导入建出的 → 至少一个来源文档 (source_doc_ids) ∈ permitted
+
+    ⭐⭐ 2026-12-05 评审修复 (P0): 旧子句的第一个析取项是
+      `NOT 'Document' IN labels(n)` —— 对**所有实体节点恒为真**, 后面带权限判断的
+      分支对实体永远走不到 ⇒ 用户从私密文档里抽取出的实体与描述全员可见,
+      还会经图谱召回进入别人的 prompt。而 source_doc_ids 此前**没有任何写入方**
+      (导入侧 2026-12-05 起维护, 存量由 entity_provenance 启动时回填)。
+      ⚠️ 空列表与「没有这个属性」必须分开: 旧 Python 判定用真值判断, [] 被当成
+      内置种子放行。
+    ⚠️ 为什么按出身分流、而不是"有来源就按来源授权": 实体按 name+label MERGE,
+      文档里的实体会与**同名种子节点**合并。"有来源就授权"会让种子节点因为被一份
+      私密文档提到过, 就对其他所有人消失 —— 那是把权限修在了不该修的地方。
 
     ⭐ 为什么抽成函数: 图里有**两种**节点查询 —— 主查询(MATCH n)与
       边的另一端(dst, MATCH m)。两份谓词一旦漂移, 就会出现
@@ -348,15 +410,31 @@ def _visibility_clause(var: str) -> str:
     """
     return f"""
         (
-            NOT 'Document' IN labels({var})
-            OR ({var}.doc_id IN $permitted_doc_ids AND NOT $user_id IN {var}.read_deny_user)
+            ('Document' IN labels({var})
+             AND {var}.doc_id IN $permitted_doc_ids
+             AND {_not_denied_clause(var)})
             OR (
-                NOT {var}.source_doc_ids IS NULL
-                AND ANY(doc_id IN {var}.source_doc_ids WHERE doc_id IN $permitted_doc_ids)
-                AND NOT $user_id IN {var}.read_deny_user
+                NOT 'Document' IN labels({var})
+                AND (
+                    NOT coalesce({var}.ingest_created, false)
+                    OR ANY(doc_id IN coalesce({var}.source_doc_ids, [])
+                           WHERE doc_id IN $permitted_doc_ids)
+                )
             )
         )
     """
+
+
+def visibility_params(
+    permitted_doc_ids: list[str], user_id: str | None,
+) -> dict[str, Any]:
+    """`_visibility_clause` 依赖的两个 Cypher 参数。
+
+    ⭐ 可见性子句与它的参数必须**成对**出现: 少传 permitted_doc_ids, Cypher 直接
+      报 ParameterMissing (响的故障); 少传/传错 user_id 则是上面 _not_denied_clause
+      说的静默故障。集中在一处构造, 调用方就没有"忘了传"的机会。
+    """
+    return {"permitted_doc_ids": list(permitted_doc_ids), "user_id": user_id or ""}
 
 
 def get_graph_for_visualization(
@@ -389,19 +467,23 @@ def get_graph_for_visualization(
       - 节点上限 300 防止大图卡顿（demo 数据量 ~150 天然安全）
       - 同一对节点多种关系类型会产生多条边（G6 支持多边）
 
-    权限过滤 (⭐ SPEC 2.4, 2026-10-20 修正):
+    权限过滤 (⭐ SPEC 2.4, 2026-10-20 修正; 2026-12-05 评审修复 P0):
+      判定规则只有一份, 见 _visibility_clause —— 这里只说三种入参下的**表现**:
       - permitted_doc_ids=None → 不过滤 (admin/系统路径)
-      - permitted_doc_ids=[] → **只隐藏用户文档**, 内置种子图谱仍然可见
+      - permitted_doc_ids=[] → **只隐藏用户文档及导入建出的实体**, 内置种子图谱仍然可见
         ⚠️ 此前这里是"查询前短路返回空图" —— 那与本函数 docstring 承诺的
         "内置种子数据始终可见"**自相矛盾**: 零权限用户看到的图谱页完全是
         空白, 而真实 Neo4j 里有 193 个非 Document 节点躺在那儿。
         短路删掉后, 由**同一条**可见性谓词统一裁决:
           Document 节点 → doc_id IN [] → Cypher 里恒 false → 隐藏 (安全不变量不变)
-          非 Document 节点 → 种子/实体 → 照常返回
+          导入建出的实体 → 没有任何授权来源 → 隐藏
+          内置种子 (含与种子同名合并的节点) → 照常返回
       - permitted_doc_ids=[d1,d2] → 只显示 doc_id IN (...) 的 Document 节点
-        + 这些文档来源的 Entity 节点 (ANY source_doc_ids IN permitted)
+        + 这些文档来源的、导入建出的实体 (ANY source_doc_ids IN permitted)
         + 内置种子数据 (Product/Feature/ErrorCode 等) 始终可见
-      - user_id 用于黑名单排除 (read_deny_user JSON list contains)
+      - user_id 用于黑名单排除 (read_deny_user)
+        ⭐ 2026-12-05: 旧写法 `NOT $user_id IN n.read_deny_user` 对 JSON 字符串恒真
+          (黑名单在 Cypher 层从未生效), 现由 _not_denied_clause 按字符串形态判定。
     """
     driver = get_neo4j_driver()
     with driver.session() as session:
@@ -414,13 +496,10 @@ def get_graph_for_visualization(
             # ⚠️ 空列表也要**传下去**: `n.doc_id IN []` 在 Cypher 里恒为 false,
             #   这正是"零权限用户看不到任何 Document 节点"的实现方式。
             #   查询前的短路返回空图已被删除(见 docstring)。
-            params["permitted_doc_ids"] = permitted_doc_ids
-            # Document 节点: doc_id IN permitted; Entity 节点: ANY source_doc_ids IN permitted
-            # 同时排除 user_id 在黑名单的 Document
+            params.update(visibility_params(permitted_doc_ids, user_id))
             where_clauses.append(_visibility_clause("n"))
             # ⭐ dst 用**同一份**谓词 —— 边的另一端不能绕过 src 的过滤。
             dst_where = _visibility_clause("m")
-            params["user_id"] = user_id or ""
 
         where_sql = " AND ".join(where_clauses)
 
@@ -537,64 +616,39 @@ def get_node_detail(
         {"node": {属性}, "label", "neighbors": [{"name", "label", "relation", "direction"}]}
         不存在返回 None
 
-    权限过滤: 与 get_graph_for_visualization 同样的 WHERE 条件, 防止无权 Document
+    权限过滤: 与 get_graph_for_visualization 同样的规则, 防止无权 Document
     节点的详情通过 Drawer 端点被旁路读取.
 
     ⭐ 2026-10-20: 去掉了"空 permitted → 直接返回 None"的查询前短路。
       短路会让零权限用户**连种子节点的详情都点不开** —— 而图谱页现在
       (按同一次决策) 会把种子图谱显示出来, 于是"看得见却点不开"。
-      逐节点判定本来就够用:
-        Document 节点      → doc_id 不在 permitted → 返回 None (无权, 不泄露)
-        有 source_doc_ids  → 来源文档都不在 permitted → 返回 None
-        内置种子节点       → 无 source_doc_ids → 放行
+      逐节点判定本来就够用, 判定规则只有一份 (见下)。
+
+    ⭐⭐ 2026-12-05 评审修复 (P0): 这里原本内联着**第三份** Python 判定, 而且与
+      Cypher 那份不一致 —— `elif record.get("source_doc_ids")` 对**空列表**不成立,
+      被摘空来源的实体落不进任何分支, 直接放行。现在委托给
+      retrieval_filter.entity_node_visible (与图谱召回的二次校验同一个函数),
+      Python 侧只剩一份规则; Cypher 侧只剩 _visibility_clause 一份。
+      两份之间的一致性由 tests/test_graph_path_permissions.py 守着。
     """
     driver = get_neo4j_driver()
     with driver.session() as session:
         # 先读节点元信息, 校验权限
         record = session.run(
             "MATCH (n) WHERE elementId(n) = $eid "
-            "RETURN n, labels(n) AS labels, "
-            "       n.doc_id AS doc_id, n.source_doc_ids AS source_doc_ids, "
-            "       n.read_deny_user AS read_deny_user",
+            "RETURN n, labels(n) AS labels",
             eid=element_id,
         ).single()
 
         if not record:
             return None
 
-        # 权限检查: Document 节点必须 doc_id IN permitted_doc_ids; Entity 必须 source_doc_ids ANY
         labels = record["labels"] or []
-        if permitted_doc_ids is not None:
-            in_deny = False
-            if record["read_deny_user"]:
-                try:
-                    import json as _json
-                    deny = _json.loads(record["read_deny_user"]) if isinstance(record["read_deny_user"], str) else (record["read_deny_user"] or [])
-                    if user_id and user_id in deny:
-                        in_deny = True
-                except (ValueError, TypeError):
-                    pass
-            if in_deny:
-                return None
-            if "Document" in labels:
-                if not permitted_doc_ids or record["doc_id"] not in permitted_doc_ids:
-                    return None
-            elif record.get("source_doc_ids"):
-                # Entity 节点: 至少一个 source_doc_id 在 permitted
-                src = record["source_doc_ids"]
-                if isinstance(src, str):
-                    import json as _json
-                    try:
-                        src = _json.loads(src)
-                    except (ValueError, TypeError):
-                        src = []
-                if not (src and any(d in permitted_doc_ids for d in src)):
-                    # 内置种子节点 (Product/Feature 等) 无 source_doc_ids 时 allow
-                    pass  # 仅当 src 为空才通过, 见下
-                    if src:  # 有 source_doc_ids 但都不在 permitted → 隐藏
-                        return None
-
         node = dict(record["n"])
+        if permitted_doc_ids is not None and not entity_node_visible(
+            node, permitted_doc_ids, user_id or "", labels=labels,
+        ):
+            return None
 
         # 邻居（双向：出边 + 入边）
         # ⭐⭐ 2026-10-31 批次 8-U:
@@ -610,8 +664,7 @@ def get_node_detail(
         params: dict = {"eid": element_id}
         if permitted_doc_ids is not None:
             where_clause = " AND " + _visibility_clause("m").strip()
-            params["permitted_doc_ids"] = permitted_doc_ids
-            params["user_id"] = user_id
+            params.update(visibility_params(permitted_doc_ids, user_id))
         result = session.run(
             "MATCH (n)-[r]-(m) WHERE elementId(n) = $eid"
             + where_clause

@@ -25,12 +25,14 @@ import json
 import logging
 import uuid
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from app.agents.citation import extract_citations
 from app.api.conversation import (
+    chat_conversation_allowed,
+    conversation_owner,
     ensure_conversation,
     persist_turn,
     set_pending_interrupt,
@@ -232,6 +234,7 @@ async def _stream_with_actions(
     task_id: str = "",
     employee_id: str = "",
     e2e_retrieval_evidence: str = "",
+    task_status: str = "",
 ):
     """在流的全生命周期内挂上 ActionBus 的动作事件 sink。
 
@@ -252,6 +255,7 @@ async def _stream_with_actions(
             message, conversation_id, history, user=user, task_id=task_id,
             employee_id=employee_id, action_queue=queue,
             e2e_retrieval_evidence=e2e_retrieval_evidence,
+            task_status=task_status,
         ):
             yield chunk
 
@@ -760,6 +764,43 @@ async def _resolve_permitted_doc_ids(user: UserContext | None) -> list[str]:
         return await asyncio.to_thread(_public_only_docs)
 
 
+def _authorize_task_chat(task_id: str, user: UserContext | None) -> str:
+    """带 task_id 的对话在 HTTP 入口必须过的校验; 返回任务**在库里**的真实状态。
+
+    ⭐⭐ 为什么要有一道校验 (2026-12-05 评审修复, P0):
+      此前 ``body.task_id`` 原样进图 —— 不查任务在不在、是谁的, 调用者有没有
+      执行权; state.status 仅凭「带了 task_id」就被断言成 EXECUTING。后果:
+        · 任何登录用户编一个 task_id, 就能让员工以任务身份跑 READ/WRITE 档工具
+          (动作总线的状态闸读的正是这个**客户端断言值**; 审批只拦 EXTERNAL/
+          DESTRUCTIVE 两档) —— 绕过了 POST /tasks/{id}/run 的 action:execute;
+        · 带着别人的 task_id 发一轮失败的对话, _fail_task_record 会把对方
+          正在执行的任务 CAS 成 FAILED;
+        · 已终态(完成/失败/取消)的任务被洗成 EXECUTING ⇒ 总线的终态闸形同虚设。
+    规则 (与 POST /tasks/{id}/run 同一口径):
+      1. 任务必须存在;
+      2. 调用者有 ``action:execute``, 或是任务的创建者;
+      3. 进图的状态 = 任务在库里的真实状态 (认不出的脏状态 ⇒ 拒绝, 不猜)。
+    ⚠️ 不存在与无权**都答 404**: 不给「这个 id 是不是一个真任务」当探针。
+    ⚠️ 只在 HTTP 入口调用。同步 SQLite 读, 调用方用 asyncio.to_thread 包。
+    """
+    from app.tasks import repo as task_repo
+    from app.tasks.state_machine import normalize_status
+
+    task_repo.ensure_schema()
+    task = task_repo.get_task(task_id)
+    caller_id = getattr(user, "id", "") or ""
+    is_creator = bool(caller_id) and (task or {}).get("created_by") == caller_id
+    may_execute = user is not None and user.has_permission("action:execute")
+    if task is None or not (is_creator or may_execute):
+        raise HTTPException(status_code=404, detail="任务不存在")
+    status = normalize_status(task.get("status"))
+    if status is None:
+        raise HTTPException(
+            status_code=409, detail="任务状态无法识别, 暂不能以任务身份对话"
+        )
+    return status.value
+
+
 def _fail_task_record(task_id: str, err: str, actor: str) -> None:
     """任务身份的对话失败 → 与 runner 同款落账 (CAS EXECUTING→FAILED)。
 
@@ -802,6 +843,7 @@ async def _stream_response(
     employee_id: str = "",
     action_queue: list[dict] | None = None,
     e2e_retrieval_evidence: str = "",
+    task_status: str = "",
 ):
     """
     流式生成对话回复
@@ -950,7 +992,11 @@ async def _stream_response(
                 team_id=user.team_id or "" if user else "",
                 permitted_doc_ids=permitted_doc_ids,
                 task_id=task_id,
-                status="EXECUTING" if task_id else "",
+                # ⭐ 任务状态由**入口校验**给出 (_authorize_task_chat: 任务在库里的
+                #   真实状态)。此前写作 "EXECUTING" if task_id —— 仅凭请求体带了
+                #   task_id 就断言「执行中」, 动作总线的状态闸读的正是这个断言值
+                #   ⇒ 终态任务被洗成执行中、幻影任务也能过闸 (2026-12-05 评审修复)。
+                status=task_status,
                 employee_id=employee_id,
                 # ⭐ 仅 E2E 的检索证据态注入档位(空串 = 不注入 ⇒ 生产逐字等价)
                 e2e_retrieval_evidence=e2e_retrieval_evidence,
@@ -1439,11 +1485,28 @@ async def chat(
     #    传入 id 的行为一字不变。
     conversation_id = body.conversation_id or f"conv_{uuid.uuid4().hex[:16]}"
 
+    # ⭐⭐ 归属校验 (2026-12-05 评审修复, P0): 会话已存在且属主是别人 ⇒ 拒绝。
+    #   ensure_conversation 是 INSERT OR IGNORE —— 已存在的行它什么都不做, 更不会问
+    #   是谁的; 没有这一步, 知道 conversation_id 就能续写别人的会话。
+    #   (判据是纯函数 chat_conversation_allowed; 不存在与无主行都放行。)
+    #   同步 SQLite 读挪出事件循环, 与下面那次写同款。
+    exists, owner = await asyncio.to_thread(conversation_owner, conversation_id)
+    if not chat_conversation_allowed(exists, owner, user.id if user else ""):
+        # 404 而不是 403: 不把「这个 id 是不是一个真会话」泄露给无关用户。
+        raise HTTPException(status_code=404, detail="对话不存在")
+
     # 归属当前用户 (会话隔离, SPEC 1.6)
     # ⭐ 同步 SQLite 写挪出事件循环 (返回 StreamingResponse 前的最后一次阻塞点)
     await asyncio.to_thread(
         ensure_conversation, conversation_id, user_id=user.id if user else ""
     )
+
+    # ⭐⭐ 任务身份必须先过入口校验 (2026-12-05 评审修复): 任务要在、要是自己的
+    #   (或有 action:execute), 进图的状态取**库里**的真实值 —— 不再由请求体断言。
+    task_id = (body.task_id or "").strip()
+    task_status = ""
+    if task_id:
+        task_status = await asyncio.to_thread(_authorize_task_chat, task_id, user)
 
     # 敏感信息脱敏（入口处）
     message, was_masked = mask_sensitive(message)
@@ -1458,9 +1521,10 @@ async def chat(
             conversation_id,
             body.history,
             user=user,
-            task_id=body.task_id or "",
+            task_id=task_id,
             employee_id=(body.employee_id or "").strip(),
             e2e_retrieval_evidence=e2e_evidence,
+            task_status=task_status,
         ),
         media_type="text/event-stream",
         headers={

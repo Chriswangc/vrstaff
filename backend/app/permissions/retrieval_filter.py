@@ -71,9 +71,10 @@ def _as_id_list(value: Any) -> list[str]:
     """
     把 source_doc_ids / read_deny_user 归一成 list。
 
-    ⚠️ 两者都可能是 **JSON 字符串** 而不是 list —— Neo4j 属性只存标量,
-    写入方序列化成了字符串。直接当 list 用会得到 "字符串里的字符列表"
-    (`any(d in permitted for d in src)` 逐字符比对), 权限判定形同虚设。
+    ⚠️ 两者都可能是 **JSON 字符串** 而不是 list —— 导入侧把 read_deny_user 序列化成了
+    字符串 (Neo4j 属性能存 list, 但历史写入方选择只存标量)。直接当 list 用会得到
+    "字符串里的字符列表" (`any(d in permitted for d in src)` 逐字符比对), 权限判定形同虚设。
+    source_doc_ids 自 2026-12-05 起存的是**真 list**, 这里两种形态都认。
     """
     if value is None:
         return []
@@ -89,30 +90,54 @@ def _as_id_list(value: Any) -> list[str]:
     return [str(value)]
 
 
+def node_is_document(node: dict[str, Any], labels: list[str] | None = None) -> bool:
+    """这个节点是不是用户导入的文档节点。
+
+    调用方手里有 labels 时以 labels 为准; 没有 (图谱召回的邻居只带属性字典) 时
+    看 `doc_id` —— 只有 Document 节点写这个属性 (ingest._write_to_graph)。
+    """
+    if labels is not None:
+        return "Document" in labels
+    return bool(node.get("doc_id"))
+
+
 def entity_node_visible(
     node: dict[str, Any],
     permitted_doc_ids: list[str] | None,
     user_id: str = "",
+    labels: list[str] | None = None,
 ) -> bool:
     """
     判断一个**图谱实体/文档节点**是否可以进入检索结果。
 
-    规则与 kg/queries.py::get_graph / get_node_detail 的既有口径保持一致
-    (那两处已实装, 这里抽出来给检索层复用, 避免同一套规则写三遍):
+    ⭐ 这是 Python 侧**唯一**的一份节点可见性规则 (2026-12-05 评审修复 P0: 此前
+      kg/queries.get_node_detail 里还内联着第三份, 且与 Cypher 那份不一致)。
+      与 Cypher 侧的唯一一份 (kg/queries._visibility_clause) 是同一张真值表:
 
-      1. permitted_doc_ids is None → 未启用权限过滤, 放行
-      2. 节点带 source_doc_ids(来自用户导入的文档) → 必须**至少命中一个**授权 doc
-      3. 节点不带 source_doc_ids(内置种子数据: Product/Feature/ErrorCode)
-         → 始终可见
-      4. 黑名单: user_id ∈ read_deny_user → 无论哪条都拒绝
+      0. permitted_doc_ids is None → 未启用权限过滤, 放行
+      1. 黑名单: user_id ∈ read_deny_user → 拒绝
+      2. Document 节点 → doc_id 必须 ∈ permitted_doc_ids
+      3. 其余节点 (实体), 先看**出身** (ingest_created: 是不是文档导入建出来的):
+         · 不是导入建出的 (内置种子, 或与种子同名合并的节点) → 可见
+         · 是导入建出的 → source_doc_ids 里**至少一个** ∈ permitted_doc_ids
+
+    ⚠️ 2 为什么必须有: 邻居查询沿 MENTIONS 边能把 Document 节点带回来, 而它没有
+      source_doc_ids —— 旧规则把"没有来源属性"一律当成内置种子, 于是私密文档的
+      文件名就这样进了别人的 prompt。
+    ⚠️ 3 为什么「来源为空」与「没有出身标记」不能混为一谈:
+      · 旧规则用真值判断 `if not source_docs: return True` —— 空列表 [] 被当成
+        内置种子放行; 而被摘空来源的导入实体应该对所有人隐藏。
+      · 旧规则也不看出身: 种子节点一旦被某份文档提到 (按 name 合并, AGENTS.md
+        约定 #6), 就会"有来源"而对无权用户消失。那不是收紧权限, 是误伤。
+      来源与出身由 kg/entity_provenance.py 维护 (写入 / 回填 / 删除时摘除)。
 
     ⚠️ 为什么必须在召回**后**再校验一次(而不是只靠 Cypher 下推):
-       get_entity_neighbors 是 GraphRAG 的核心查询, 加上权限参数会改动它的
-       签名并影响所有调用方。而 RAG 侧的向量路与 BM25 路**已经是**"下推 +
-       业务层二次校验"的双保险结构 —— 图谱路对齐同一模式, 权限才是
-       一致的, 而不是三路三种口径。
-
+       RAG 侧的向量路与 BM25 路**已经是**"下推 + 业务层二次校验"的双保险结构 ——
+       图谱路对齐同一模式, 权限才是三路一个口径。
        下推减少召回量, 二次校验保证正确性; 少任何一层都不算完成。
+
+    参数 labels: 调用方手里有节点 labels 时传入 (节点抽屉按 labels 认 Document);
+       不传则按属性里的 doc_id 判断。
     """
     if permitted_doc_ids is None:
         return True
@@ -121,13 +146,15 @@ def entity_node_visible(
     if user_id and user_id in denied:
         return False
 
-    source_docs = _as_id_list(node.get("source_doc_ids"))
-    if not source_docs:
-        # 内置种子数据没有 source_doc_ids, 按既有口径始终可见
+    if node_is_document(node, labels):
+        return (node.get("doc_id") or "") in set(permitted_doc_ids)
+
+    if not node.get("ingest_created"):
+        # 内置种子, 或与种子同名合并的节点: 内容不属于任何用户文档
         return True
 
     permitted_set = set(permitted_doc_ids)
-    return any(d in permitted_set for d in source_docs)
+    return any(d in permitted_set for d in _as_id_list(node.get("source_doc_ids")))
 
 
 def filter_visible_nodes(

@@ -3568,6 +3568,42 @@
     },
     {
       "file": "tests/test_chat_sse_auth.py",
+      "case": "TestConversationOwnershipAtChatEntry::test_brand_new_conversation_is_claimed_for_the_caller",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 12 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_chat_sse_auth.py",
+      "case": "TestConversationOwnershipAtChatEntry::test_foreign_conversation_is_rejected_and_left_untouched",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 12 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_chat_sse_auth.py",
+      "case": "TestConversationOwnershipAtChatEntry::test_owner_lookup_distinguishes_missing_and_ownerless",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 12 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_chat_sse_auth.py",
+      "case": "TestConversationOwnershipAtChatEntry::test_owner_may_continue_own_conversation",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 12 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_chat_sse_auth.py",
+      "case": "TestConversationOwnershipAtChatEntry::test_ownerless_legacy_row_keeps_previous_behaviour",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 12 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_chat_sse_auth.py",
+      "case": "TestConversationOwnershipAtChatEntry::test_pure_rule",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 12 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_chat_sse_auth.py",
       "case": "test_chat_header_path_unaffected_by_query_token",
       "kind": "pending",
       "reason": "8-AF 登记待补测：本文件 6 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
@@ -3589,6 +3625,66 @@
       "case": "test_chat_without_auth_returns_401",
       "kind": "pending",
       "reason": "8-AF 登记待补测：本文件 6 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_chat_task_failure_guard.py",
+      "case": "TestTaskChatAuthorization::test_action_execute_permission_may_drive_foreign_task",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 13 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），2 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_chat_task_failure_guard.py",
+      "case": "TestTaskChatAuthorization::test_creator_without_execute_permission_may_chat_with_own_task",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 13 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），2 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_chat_task_failure_guard.py",
+      "case": "TestTaskChatAuthorization::test_endpoint_passes_real_status_into_stream",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 13 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），2 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_chat_task_failure_guard.py",
+      "case": "TestTaskChatAuthorization::test_endpoint_rejects_before_streaming",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 13 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），2 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_chat_task_failure_guard.py",
+      "case": "TestTaskChatAuthorization::test_endpoint_without_task_carries_no_status",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 13 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），2 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_chat_task_failure_guard.py",
+      "case": "TestTaskChatAuthorization::test_phantom_task_is_rejected",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 13 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），2 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_chat_task_failure_guard.py",
+      "case": "TestTaskChatAuthorization::test_real_status_is_returned_not_asserted_executing",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 13 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），2 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_chat_task_failure_guard.py",
+      "case": "TestTaskChatAuthorization::test_stream_state_uses_the_passed_status",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 13 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），2 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_chat_task_failure_guard.py",
+      "case": "TestTaskChatAuthorization::test_unrecognised_status_is_rejected_not_guessed",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 13 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），2 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_chat_task_failure_guard.py",
+      "case": "TestTaskChatAuthorization::test_viewer_cannot_drive_someone_elses_task",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 13 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），2 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/test_compose_no_literal_secrets.py",
@@ -3952,9 +4048,33 @@
     },
     {
       "file": "tests/test_graph_permission_bypass.py",
+      "case": "test_get_graph_missing_user_id_is_passed_as_empty_string",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 13 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_graph_permission_bypass.py",
+      "case": "test_get_node_detail_delegates_to_entity_node_visible_with_labels",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 13 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_graph_permission_bypass.py",
+      "case": "test_get_node_detail_emptied_sources_are_hidden_not_treated_as_seed",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 13 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_graph_permission_bypass.py",
       "case": "test_get_node_detail_empty_permitted_returns_none",
       "kind": "pending",
       "reason": "8-AF 登记待补测：本文件 9 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_graph_permission_bypass.py",
+      "case": "test_get_node_detail_ingest_made_entity_hidden_without_permitted_source",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 13 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/test_graph_permission_bypass.py",
@@ -5902,6 +6022,36 @@
     },
     {
       "file": "tests/test_chat_sse_auth.py",
+      "case": "TestConversationOwnershipAtChatEntry::test_brand_new_conversation_is_claimed_for_the_caller",
+      "reason": "8-AF 登记待补测：本文件 12 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_chat_sse_auth.py",
+      "case": "TestConversationOwnershipAtChatEntry::test_foreign_conversation_is_rejected_and_left_untouched",
+      "reason": "8-AF 登记待补测：本文件 12 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_chat_sse_auth.py",
+      "case": "TestConversationOwnershipAtChatEntry::test_owner_lookup_distinguishes_missing_and_ownerless",
+      "reason": "8-AF 登记待补测：本文件 12 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_chat_sse_auth.py",
+      "case": "TestConversationOwnershipAtChatEntry::test_owner_may_continue_own_conversation",
+      "reason": "8-AF 登记待补测：本文件 12 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_chat_sse_auth.py",
+      "case": "TestConversationOwnershipAtChatEntry::test_ownerless_legacy_row_keeps_previous_behaviour",
+      "reason": "8-AF 登记待补测：本文件 12 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_chat_sse_auth.py",
+      "case": "TestConversationOwnershipAtChatEntry::test_pure_rule",
+      "reason": "8-AF 登记待补测：本文件 12 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_chat_sse_auth.py",
       "case": "test_chat_header_path_unaffected_by_query_token",
       "reason": "8-AF 登记待补测：本文件 6 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
@@ -5919,6 +6069,56 @@
       "file": "tests/test_chat_sse_auth.py",
       "case": "test_chat_without_auth_returns_401",
       "reason": "8-AF 登记待补测：本文件 6 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_chat_task_failure_guard.py",
+      "case": "TestTaskChatAuthorization::test_action_execute_permission_may_drive_foreign_task",
+      "reason": "8-AF 登记待补测：本文件 13 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），2 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_chat_task_failure_guard.py",
+      "case": "TestTaskChatAuthorization::test_creator_without_execute_permission_may_chat_with_own_task",
+      "reason": "8-AF 登记待补测：本文件 13 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），2 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_chat_task_failure_guard.py",
+      "case": "TestTaskChatAuthorization::test_endpoint_passes_real_status_into_stream",
+      "reason": "8-AF 登记待补测：本文件 13 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），2 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_chat_task_failure_guard.py",
+      "case": "TestTaskChatAuthorization::test_endpoint_rejects_before_streaming",
+      "reason": "8-AF 登记待补测：本文件 13 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），2 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_chat_task_failure_guard.py",
+      "case": "TestTaskChatAuthorization::test_endpoint_without_task_carries_no_status",
+      "reason": "8-AF 登记待补测：本文件 13 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），2 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_chat_task_failure_guard.py",
+      "case": "TestTaskChatAuthorization::test_phantom_task_is_rejected",
+      "reason": "8-AF 登记待补测：本文件 13 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），2 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_chat_task_failure_guard.py",
+      "case": "TestTaskChatAuthorization::test_real_status_is_returned_not_asserted_executing",
+      "reason": "8-AF 登记待补测：本文件 13 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），2 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_chat_task_failure_guard.py",
+      "case": "TestTaskChatAuthorization::test_stream_state_uses_the_passed_status",
+      "reason": "8-AF 登记待补测：本文件 13 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），2 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_chat_task_failure_guard.py",
+      "case": "TestTaskChatAuthorization::test_unrecognised_status_is_rejected_not_guessed",
+      "reason": "8-AF 登记待补测：本文件 13 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），2 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_chat_task_failure_guard.py",
+      "case": "TestTaskChatAuthorization::test_viewer_cannot_drive_someone_elses_task",
+      "reason": "8-AF 登记待补测：本文件 13 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），2 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/test_compose_no_literal_secrets.py",
@@ -6207,8 +6407,28 @@
     },
     {
       "file": "tests/test_graph_permission_bypass.py",
+      "case": "test_get_graph_missing_user_id_is_passed_as_empty_string",
+      "reason": "8-AF 登记待补测：本文件 13 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_graph_permission_bypass.py",
+      "case": "test_get_node_detail_delegates_to_entity_node_visible_with_labels",
+      "reason": "8-AF 登记待补测：本文件 13 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_graph_permission_bypass.py",
+      "case": "test_get_node_detail_emptied_sources_are_hidden_not_treated_as_seed",
+      "reason": "8-AF 登记待补测：本文件 13 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_graph_permission_bypass.py",
       "case": "test_get_node_detail_empty_permitted_returns_none",
       "reason": "8-AF 登记待补测：本文件 9 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_graph_permission_bypass.py",
+      "case": "test_get_node_detail_ingest_made_entity_hidden_without_permitted_source",
+      "reason": "8-AF 登记待补测：本文件 13 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/test_graph_permission_bypass.py",
