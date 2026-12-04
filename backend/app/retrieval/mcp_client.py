@@ -62,14 +62,27 @@ async def _search_stdio(query: str, config: dict) -> list[dict]:
         args=config.get('args', []),
         env=config.get('env'),
     )
-
+    # ⭐⭐ stdio 检索路径也要有**客户端超时**（2026-12-04 P0）: 本分支原来
+    #   **一个上限都没有** ⇒ 一个挂死的 MCP server 会让**检索**这一段也挂到永远
+    #   (SSE 分支有 httpx 的 30s 上限)。只读调用 ⇒ 文案用 `_read_timeout_error`
+    #   (没有"可能已生效 / 勿重试"那句, 只读调用本来就没副作用)。
+    timeout_s = _stdio_timeout(config, default=DEFAULT_READ_TIMEOUT)
     try:
         async with stdio_client(params) as (read, write):
             async with ClientSession(read, write) as session:
-                await session.initialize()
+                try:
+                    await asyncio.wait_for(session.initialize(), timeout=timeout_s)
+                except TimeoutError as exc:
+                    raise RuntimeError(_read_timeout_error("initialize", timeout_s)) from exc
                 tool_name = config.get('tool_name', 'search')
                 tool_args = config.get('tool_args') or {'query': query}
-                result = await session.call_tool(tool_name, tool_args)
+                try:
+                    result = await asyncio.wait_for(
+                        session.call_tool(tool_name, tool_args),
+                        timeout=timeout_s,
+                    )
+                except TimeoutError as exc:
+                    raise RuntimeError(_read_timeout_error(tool_name, timeout_s)) from exc
                 # ⚠️⭐ 失败标志必须在这里查(与 call_mcp_tool / SSE 路径同款)。
                 #   MCP 的"工具执行失败"**不是**异常, 而是 is_error/isError 标志的
                 #   正常返回 —— 不查就等于把失败当成功返回。
@@ -405,6 +418,17 @@ def search_mcp_sync(query: str, config: dict) -> list[dict]:
 DEFAULT_READ_TIMEOUT = 30.0
 #: 动作执行路径的默认读超时(秒)。一次跨系统动作常需等待下游/异步回调。
 DEFAULT_ACTION_TIMEOUT = 300.0
+#: ⭐⭐ stdio 传输的**动作**超时(秒) —— 2026-12-04 P0 补上。
+#:   ⚠️ SSE/HTTP 分支那个 300s **不适用到 stdio**: 300s 是 httpx 的客户端
+#:     超时; stdio 分支原来**一个上限都没有** ⇒ 一个挂死的 MCP server 会让
+#:     这条请求挂到永远(生产内置的 6 个 MCP server 全是 stdio)。
+#:   取 60s 的依据(可复算):
+#:       规则 = clamp(实测写操作 p99 × 3, 下限 = 单轮预算 30s, 上限 = 总预算 60s)
+#:       本地 demo stdio|WRITE p99 = 2.037s ⇒ ×3 = 6.1s < 下界 30s ⇒ 取上界 60s
+#:   ⚠️ 60s 是「从没有上限改成有上限」的**保守值**, **不是**数据最优值 ——
+#:     生产写操作 p99 目前**未采到样本**。别把它写成「实测证明 60s 够用」。
+#:   ⚠️ 失效条件: 生产写操作 p99 > 20s 时这条规则不可行 ⇒ 届时总预算本身要重评。
+DEFAULT_STDIO_ACTION_TIMEOUT: float = 60.0
 #: 连接超时(秒)。刻意远小于 read —— 快速失败比慢慢等更有用。
 DEFAULT_CONNECT_TIMEOUT = 10.0
 #: read 超时的上限(秒)。防止一个写错的值把 worker 永久钉住。
@@ -452,6 +476,31 @@ def action_timeout_error(tool_name: str, seconds: float) -> str:
         f"MCP 动作 `{tool_name}` 超过 {seconds:g}s 未返回。"
         "⚠️ 超时**不等于**没有执行 —— 服务端可能已完成该动作。"
         "请先到目标系统核对状态, 勿直接重试(不可逆动作重试会造成重复副作用)。"
+    )
+
+
+def _stdio_timeout(config: dict, *, default: float) -> float:
+    """stdio 传输的读超时。语义与 `_http_timeout` 的 read **同款**:
+    `config["timeout"]` 可覆盖, 非法值回退默认, 上限 `MAX_TIMEOUT`。
+
+    ⚠️ 为什么单独一个函数(而不是直接 `_coerce_timeout(config.get('timeout'), default)`):
+      stdio 有**三个**调用点(动作 / 检索 / 工具发现), 各自的默认不同
+      (60s / 30s / 30s) ⇒ 默认值必须由调用点**显式**给出, 不能藏进一个常量里
+      —— 否则"哪个调用点用哪个上限"这件事就没人看得见了。
+    """
+    return _coerce_timeout(config.get('timeout'), default)
+
+
+def _read_timeout_error(tool_name: str, seconds: float) -> str:
+    """stdio **只读**调用超时的文案(检索 / 工具发现)。
+
+    ⚠️ 与 `action_timeout_error` **刻意不同**: 只读调用没有副作用 ⇒
+      不需要"可能已生效 / 勿重试"那句警告(那句话放在只读调用上会误导操作者)。
+      动作路径**必须**用 `action_timeout_error` —— 两条传输同语义。
+    """
+    return (
+        f"MCP 只读调用 `{tool_name}` 超过 {seconds:g}s 未返回"
+        "(只读调用, 未产生副作用)"
     )
 
 
@@ -521,10 +570,17 @@ async def list_mcp_tools(config: dict) -> list[dict]:
     params = StdioServerParameters(
         command=cmd, args=config.get('args', []), env=config.get('env'),
     )
+    # ⚠️ 工具发现(stdio)也要有上限（2026-12-04 P0）: 原来**一个上限都没有** ——
+    #   一个"起得来但不回话"的 server 会让**工具装配**挂到永远
+    #   (SSE 分支有 httpx 的 30s 上限)。只读枚举 ⇒ 用 `_read_timeout_error`。
+    timeout_s = _stdio_timeout(config, default=DEFAULT_READ_TIMEOUT)
     async with stdio_client(params) as (read, write):
         async with ClientSession(read, write) as session:
-            await session.initialize()
-            tools = await session.list_tools()
+            try:
+                await asyncio.wait_for(session.initialize(), timeout=timeout_s)
+                tools = await asyncio.wait_for(session.list_tools(), timeout=timeout_s)
+            except TimeoutError as exc:
+                raise RuntimeError(_read_timeout_error("tools/list", timeout_s)) from exc
             return [
                 {"name": t.name,
                  "description": t.description or "",
@@ -692,11 +748,28 @@ async def call_mcp_tool(config: dict, tool_name: str, tool_args: dict) -> list[d
         args=config.get('args', []),
         env=config.get('env'),
     )
+    # ⭐⭐ stdio 传输的**客户端超时**（2026-12-04 P0）: 本分支原来**一个上限都没有**
+    #   ⇒ 一个挂死的 MCP server 会让这条请求挂到永远(SSE 分支有 httpx 超时)。
+    #   ⚠️ 语义与 SSE 分支**同款**: 超时抛 action_timeout_error
+    #     (可能已生效 / 勿重试) —— 两条传输的这句话必须一致。
+    timeout_s = _stdio_timeout(config, default=DEFAULT_STDIO_ACTION_TIMEOUT)
     try:
         async with stdio_client(params) as (read, write):
             async with ClientSession(read, write) as session:
-                await session.initialize()
-                result = await session.call_tool(tool_name, tool_args)
+                # 握手也要有上限: server 起来了却不回 initialize, 同样是挂死。
+                try:
+                    await asyncio.wait_for(session.initialize(), timeout=timeout_s)
+                except TimeoutError as exc:
+                    raise RuntimeError(action_timeout_error(tool_name, timeout_s)) from exc
+                try:
+                    result = await asyncio.wait_for(
+                        session.call_tool(tool_name, tool_args),
+                        timeout=timeout_s,
+                    )
+                except TimeoutError as exc:
+                    # ⚠️ 换掉裸 TimeoutError: 操作者看到"超时"会当成"没执行"
+                    #   而直接重试 ⇒ 不可逆动作于是执行两次(server 可能已落库)。
+                    raise RuntimeError(action_timeout_error(tool_name, timeout_s)) from exc
                 # ⭐ MCP 的"工具执行失败"**不是**异常, 而是 isError 标志的正常返回。
                 #   不显式检查的话, ActionBus 会把失败当成功记成 EXECUTED ——
                 #   审计里显示工单已建, 实际没建。这与"工具内部 except 掉异常"是

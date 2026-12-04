@@ -81,6 +81,9 @@ ALLOWED_OPT_OUT_FILES: tuple[str, ...] = (
     "test_mcp_retrieval_capability.py",
     # 扩展源状态必须是真的（探活要真起子进程）
     "test_extension_status_truth.py",
+    # stdio 传输的**客户端超时**（2026-12-04 P0）: 真起一个挂死的子进程,
+    # 验「超时真的中断了调用」与「超时后子进程被收掉」 —— 只有真进程验得到
+    "test_mcp_stdio_timeout.py",
 )
 
 #: ⭐ 6 个「意外」文件 —— 2026-10-24 全量审计实测每个都起过 MCP 子进程。
