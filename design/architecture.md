@@ -30,7 +30,7 @@
                          ▼
 ┌──────────────────────────────────────────────────────┐
 │                   Agent Layer                         │
-│  LangGraph StateGraph（9 个 Agent）                   │
+│  LangGraph StateGraph（20 个节点图）                   │
 │                                                       │
 │  ┌─────────────────────────────────────────────────┐ │
 │  │              Intent Recognition                  │ │
@@ -67,7 +67,7 @@
 │  │                    （20 系统/38 FAQ/15 错误码/10 制度）│
 │  ├─ Infinity (Docker) 嵌入+重排  bge-m3 / bge-reranker  │
 │  │                    OpenAI 兼容 HTTP  端口 7997      │
-│  ├─ ChromaDB (嵌入式) 向量索引  BGE-M3 1024 维(经Infinity)│
+│  ├─ Milvus (Docker)     向量索引  BGE-M3 1024 维(经Infinity)│
 │  ├─ BM25 (进程内)     关键词检索  rank_bm25 + jieba    │
 │  └─ SQLite (本地文件) 对话历史  零配置                 │
 └──────────────────────────────────────────────────────┘
@@ -83,27 +83,35 @@
 
 **技术选型理由**：
 - React 18 + Hooks：响应式数据流，适合聊天场景，生态成熟
-- Ant Design 5：成熟的企业级 React 组件库，有 Drawer、Message 等组件可直接用，契合企业内部知识库调性
+- Ant Design 5 + @ant-design/x：企业级组件库 + AI 会话组件（Bubble.List / ThoughtChain / Conversations / Sender / Welcome / Prompts / XMarkdown / XStream）——AI 界面构成单元一律 X 组件优先（X-First），自建仅限白名单（TraceRail 拓扑轨道 / 员工头像等）
 - Zustand：轻量状态管理，API 简洁，无样板代码，比 Redux 更适合中等复杂度应用
 - TypeScript：类型安全，减少运行时错误
 - Vite：极速 HMR，开发体验好
+
+**主题与样式体系**（2026-10-06 样式重构 → 2026-10-21 浅色迁移 → 2026-10-26 品牌双主题，详见 `specs/brand-restyle-spec.md`）：
+- **浅/深双主题**：品牌主色深青蓝 `#163A4A`（浅档）/`#2E5E78`（深档）；`styles/tokens.css` 双块（`:root` + `[data-theme="dark"]`，唯一真相源）→ `scripts/gen-tokens.mjs`（块级双解析）→ `theme/tokens.gen.ts`（`tokens`/`darkTokens` 双表）→ `main.tsx` 的 `buildThemeConfig(mode)` 工厂（defaultAlgorithm ⇄ darkAlgorithm）；`stores/theme.ts` 持久化 `vrstaff_theme` + `index.html` 首帧防闪烁。办公室卡通场景锁浅色（`--office-*` 无深色档）；代码/审计块双模式恒暗
+- **canvas 主题跟随**：G6/G2 读不到 CSS var() —— 色板经 `useChartTheme()`/getter 订阅 theme store（模块级一次读取 = 切主题不跟随且不报错）
+- **语义色**：`theme/semantic.ts` 是意图/任务状态/风险档（READ/WRITE/EXTERNAL/DESTRUCTIVE 四档专属色相 + 文字档）/动作结局等语义色的唯一映射点；状态徽标走 `SemanticTag.tsx`（基于 antd Tag 的受控封装，修复 var() 被反色的问题）
+- **信息架构**（2026-10-26 三栏新架构）：TopNav 顶部全局导航（六页：总览/对话检索/任务编排/知识库/观测验收/审批中心 + 次级下拉 + 主题切换）+ StationRail 左侧工位栏（主管位 + 7 员工）+ 主画布 + MessageDock 右下浮动消息面板；`views.ts` 四槽位 `NavSlot = primary | secondary | station | programmatic`；六大页面实现在 `components/pages/`；演示数据一律带 `DemoBadge` 角标
+- **样式层**：`styles/shell.css` 收全局外壳（TopNav/StationRail/MessageDock）的排版规则；内联样式正按视图逐个收进样式层
+- **守卫测试**：`themeTokens.test.ts`（双主题形态 + 深色全覆盖 + 五纪律）、`tokenContrast.test.ts`（浅/深双档 WCAG AA）、`tokensGenSync.test.ts`（双表同步）、`themeToggle.test.tsx`（切换真翻转）、`viewsRegistry.test.ts`（NavSlot 模型）、`dagCanvas.test.tsx`（拓扑契约）、`demoBadgeGuard.test.tsx`、`x-first.test.ts`（X-First 防回退）
 
 **核心组件**（`frontend/src/components/*.tsx`）：
 
 | 组件 | 职责 |
 |------|------|
-| ChatWindow.tsx | 消息列表容器，管理滚动、自动滚动到底部 |
-| MessageBubble.tsx | 单条消息渲染，支持 Markdown + 流式打字机效果 + 角色徽标 |
-| ChatInput.tsx | 输入框 + 发送按钮，支持 Ctrl+Enter 快捷键 |
-| Sidebar.tsx | 对话历史列表，新建/切换/删除对话 |
-| ThinkingProcess.tsx | 思考链路展示：意图识别 → 实体抽取 → 检索 → 业务 Agent（带角色徽标）→ 安全检查 |
-| ComplianceNotice.tsx | 悬浮合规声明（信息声明 / 工单时效 / 保密提示）+ 转人工入口 |
+| ChatWindow.tsx | 对话主区：`Bubble.List` 外壳（placement/variant/avatar/header/footer 槽位）+ 自建滚动钉底与 rAF 打字机缓冲；⚠️ Bubble `typing` 禁用（与自建缓冲双重打字机） |
+| Sidebar.tsx | 会话历史：`Conversations` 组件（分组/activeKey/menu），menu 回调带 key null 守卫 |
+| ThinkingProcess.tsx | 思考链路：static 模式用 `ThoughtChain` 外壳（StepDetail 富内容原样嵌入 content 节点）+ 5 个 deprecated 演示 mode 保留 |
+| TraceRail.tsx | Agent 链路带（签名元素，自建）：拓扑轨道 + 展开态状态机（流式展开/完成收起/手动优先） |
+| SemanticTag.tsx | 语义色徽标（基于 antd Tag 的受控封装） |
+| CodeBlock.tsx | markdown 代码块容器 + 复制按钮（XMarkdown 自定义 pre 渲染） |
 
 **状态管理**（`frontend/src/stores/*.ts`，Zustand）：
 
 | Store | 职责 |
 |-------|------|
-| chat.ts | 当前对话、流式 token、角色徽标、安全合规标记 |
+| chat.ts | 当前对话、流式 token（rAF 缓冲）、角色徽标、安全合规标记、停止/错误横幅态 |
 | conversation.ts | 对话历史列表、新建/切换/删除 |
 
 ---
@@ -127,7 +135,7 @@
 | `/api/conversations/{id}` | GET | 获取对话详情（含历史消息） |
 | `/api/conversations/{id}` | DELETE | 删除对话 |
 | `/api/feedback` | POST | 提交赞/踩反馈 |
-| `/api/health` | GET | 健康检查（Neo4j + ChromaDB 连通性） |
+| `/api/health` | GET | 健康检查（Neo4j + Milvus 连通性） |
 
 **SSE 数据格式**：
 ```
@@ -143,7 +151,7 @@ data: {"type": "safety", "disclaimer": true, "ticket_timeline": false, "sensitiv
 
 ### Agent Layer
 
-**职责**：智能问答核心，9 个 Agent 通过 LangGraph 编排
+**职责**：智能问答核心，20 个节点图 通过 LangGraph 编排
 
 **技术选型理由**：
 - LangGraph：LangChain 生态的 Agent 编排框架，StateGraph 可以定义复杂的状态流转
@@ -162,8 +170,10 @@ class AgentState(TypedDict):
     # 实体抽取结果
     entities: List[dict]
 
-    # GraphRAG 检索结果（三路混合检索: 向量+BM25 召回 → RRF 融合 → 重排 → 图谱补充）
-    retrieval_results: dict  # {"vector": [...], "bm25": [...], "rrf_merged": [...], "reranked": [...], "graph": [...]}
+    # GraphRAG 检索结果（五路混合检索: 向量+BM25+WeKnora+图谱+扩展源 召回 → RRF 融合 → 重排 → 图谱补充）
+    retrieval_results: dict  # {"vector_results": [...], "bm25_results": [...], "weknora_results": [...],
+                               #  "graph_results": [...], "merged": [...], "context_text": "...",
+                               #  "reranked": bool, "failed_paths": [...]}
 
     # 各 Agent 输出
     agent_outputs: dict  # {"knowledge": "...", "business": "...", "safety": "..."}
@@ -204,7 +214,7 @@ def route_after_intent(state: AgentState) -> str:
 |------|------|------|
 | 知识图谱 | Neo4j (Docker) | 结构化知识：内部系统、系统功能、FAQ、错误码、运维制度、技术团队、系统限制、SLA 等级 |
 | 嵌入+重排服务 | Infinity (Docker, 端口 7997) | bge-m3 向量化（OpenAI 兼容 `/embeddings`）+ bge-reranker-v2-m3 精排（`/rerank`），后端经 HTTP 调用 |
-| 向量索引 | ChromaDB (嵌入式) | 语义检索：FAQ 和知识条目的向量化匹配（BGE-M3 1024 维，嵌入经 Infinity 服务） |
+| 向量索引 | Milvus (Docker, 端口 19530) | 语义检索：FAQ 和知识条目的向量化匹配（BGE-M3 1024 维，嵌入经 Infinity 服务）。⚠️ 实现文件仍叫 `app/retrieval/chroma_store.py` —— 它保留 **ChromaDB 兼容 API**（端口适配器模式），上层调用方零改动 |
 | 关键词索引 | BM25 (进程内, rank_bm25 + jieba) | 关键词召回，中文分词，持久化 `data/bm25_index.pkl` |
 | 对话历史 | SQLite (本地文件) | 对话记录持久化，支持历史查看 |
 
@@ -217,10 +227,11 @@ def route_after_intent(state: AgentState) -> str:
 | 错误码（ErrorCode） | 15 | ERR-SYS5001 支付网关超时、ERR-DB3002 连接池耗尽、ERR-AUTH1001 鉴权失败 |
 | 运维制度（Policy） | 10 | 发布管理制度、值班制度、应急预案、权限申请流程 |
 
-**为什么用 ChromaDB 而不是 Milvus？**
-- ChromaDB 是嵌入式数据库，无需独立部署，`pip install chromadb` 即可使用
-- 对于 demo 级别的数据量（~83 条），ChromaDB 性能完全足够
-- 学习成本低，API 简洁
+**为什么向量索引用 Milvus（而不是嵌入式 ChromaDB）？**
+- Milvus 以 Docker 容器独立部署，与 Neo4j 的运维方式一致；数据落在**稳定的本地盘**上（数据根由 `VRSTAFF_DATA_DIR` 单点派生）
+- ⚠️ 换存储层时**上层调用方零改动**：实现文件仍是 `app/retrieval/chroma_store.py`，它保留 ChromaDB 兼容 API（端口适配器模式），`where` 过滤经 `_to_milvus_filter` 翻译成 Milvus expr
+- ⭐ 代价是**运维面变大**：Milvus 自带 etcd，容器起不来时日志里 99% 是 `no leader at term N` 的 raft 噪声，真因往往被淹没 —— 排查抓手是 `docker inspect --format '{{.RestartCount}}'`，持续增长 = 起来就退（不是启动慢）
+- ⚠️ Milvus 的 `search` **必须显式传 `output_fields`**：不传时服务端只回主键，`content` 全是空串 → 融合层把结果全丢掉 → 检索恒空，而且每一层自检都是绿的（详见 `app/retrieval/chroma_store.py` 头注释）
 
 **为什么用 Infinity 托管嵌入/重排模型？**
 - Infinity 是 Docker 部署的推理服务，同时托管 bge-m3（嵌入）和 bge-reranker-v2-m3（重排）
@@ -253,17 +264,21 @@ def route_after_intent(state: AgentState) -> str:
     2. Entity Extraction → entities=[{"type":"product","value":"支付网关",
        "canonical":"支付网关"},{"type":"error_code","value":"ERR-SYS5001",
        "canonical":"ERR-SYS5001"}]
-    3. GraphRAG 三路混合检索:
+    3. GraphRAG 五路混合检索:
        - 向量召回: "支付网关 ERR-SYS5001" → Infinity(bge-m3) 向量化
-         → ChromaDB → top-10 语义相似，命中 "ERR-SYS5001 怎么处理？"
+         → Milvus → top-10 语义相似，命中 "ERR-SYS5001 怎么处理？"
        - BM25 召回: jieba 分词 → rank_bm25 → top-10 关键词命中
-       - RRF 融合(k=60): 向量 + BM25 结果合并去重 → top-10
-       - 重排: Infinity(bge-reranker-v2-m3) /rerank → top-5 精排
+       - WeKnora 召回: 外部知识库 REST hybrid_search（未配置/不可达 → 正常无命中）
+       - 扩展源召回: MCP 工具发现 + 自定义 API（未配置 → 正常无命中）
+       - RRF 融合(k=60): 五路结果合并去重 → top-20
+       - 重排: Infinity(bge-reranker-v2-m3) /rerank → 精排
        - 图谱补充: 实体"支付网关" → Neo4j →
          HAS_FAQ → "ERR-SYS5001 怎么处理？"
          HAS_FEATURE → "支付回调"（可能产生该错误码的功能）
          ErrorCode"ERR-SYS5001" → RESOLVES → "ERR-SYS5001 怎么处理？"
-       （任一路径失败时优雅降级，不影响其余路径）
+       （任一路径失败时优雅降级，不影响其余路径；
+        ⭐ 降级必须区分"抛异常"(故障)与"没命中"(正常)，且故障路径写进
+        retrieval_results.failed_paths —— 大盘/侧车据此显示"这次检索是半残的"）
     4. Troubleshooting（IT工程师 Agent）→ 基于检索结果生成排查步骤：
        检查支付网关实例健康、确认下游银行通道状态、查看限流计数、
        必要时切流或重启实例，按 P1 紧急升级……

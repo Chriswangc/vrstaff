@@ -1,0 +1,93 @@
+---
+config:
+  flowchart:
+    curve: linear
+---
+graph TD;
+	__start__([<p>__start__</p>]):::first
+	intent_recognition(intent_recognition)
+	entity_extraction(entity_extraction)
+	supervisor(supervisor)
+	knowledge_agent(knowledge_agent)
+	business_agent(business_agent)
+	troubleshooting(troubleshooting)
+	diagnostic_gate(diagnostic_gate)
+	claim_agent(claim_agent)
+	general_conversation(general_conversation)
+	safety_compliance(safety_compliance)
+	answer_fusion(answer_fusion)
+	employee_dispatch(employee_dispatch)
+	handoff(handoff)
+	it_support_employee(it_support_employee)
+	finance_employee(finance_employee)
+	front_desk_employee(front_desk_employee)
+	hr_assistant_employee(hr_assistant_employee)
+	ops_employee(ops_employee)
+	researcher_employee(researcher_employee)
+	sales_employee(sales_employee)
+	__end__([<p>__end__</p>]):::last
+	__start__ --> intent_recognition;
+	business_agent --> safety_compliance;
+	claim_agent --> safety_compliance;
+	diagnostic_gate --> safety_compliance;
+	employee_dispatch -. &nbsp;finance&nbsp; .-> finance_employee;
+	employee_dispatch -. &nbsp;front_desk&nbsp; .-> front_desk_employee;
+	employee_dispatch -. &nbsp;hr_assistant&nbsp; .-> hr_assistant_employee;
+	employee_dispatch -. &nbsp;it_support&nbsp; .-> it_support_employee;
+	employee_dispatch -. &nbsp;ops&nbsp; .-> ops_employee;
+	employee_dispatch -. &nbsp;researcher&nbsp; .-> researcher_employee;
+	employee_dispatch -.-> safety_compliance;
+	employee_dispatch -. &nbsp;sales&nbsp; .-> sales_employee;
+	entity_extraction -.-> business_agent;
+	entity_extraction -.-> claim_agent;
+	entity_extraction -.-> knowledge_agent;
+	entity_extraction -.-> supervisor;
+	entity_extraction -.-> troubleshooting;
+	finance_employee -.-> handoff;
+	finance_employee -.-> safety_compliance;
+	front_desk_employee -.-> handoff;
+	front_desk_employee -.-> safety_compliance;
+	general_conversation --> safety_compliance;
+	handoff -. &nbsp;finance&nbsp; .-> finance_employee;
+	handoff -. &nbsp;front_desk&nbsp; .-> front_desk_employee;
+	handoff -. &nbsp;hr_assistant&nbsp; .-> hr_assistant_employee;
+	handoff -. &nbsp;it_support&nbsp; .-> it_support_employee;
+	handoff -. &nbsp;ops&nbsp; .-> ops_employee;
+	handoff -. &nbsp;researcher&nbsp; .-> researcher_employee;
+	handoff -.-> safety_compliance;
+	handoff -. &nbsp;sales&nbsp; .-> sales_employee;
+	hr_assistant_employee -.-> handoff;
+	hr_assistant_employee -.-> safety_compliance;
+	intent_recognition -.-> answer_fusion;
+	intent_recognition -.-> employee_dispatch;
+	intent_recognition -.-> entity_extraction;
+	intent_recognition -.-> general_conversation;
+	it_support_employee -.-> handoff;
+	it_support_employee -.-> safety_compliance;
+	knowledge_agent --> safety_compliance;
+	ops_employee -.-> handoff;
+	ops_employee -.-> safety_compliance;
+	researcher_employee -.-> handoff;
+	researcher_employee -.-> safety_compliance;
+	safety_compliance -.-> answer_fusion;
+	safety_compliance -.-> supervisor;
+	sales_employee -.-> handoff;
+	sales_employee -.-> safety_compliance;
+	supervisor -.-> business_agent;
+	supervisor -.-> claim_agent;
+	supervisor -.-> finance_employee;
+	supervisor -.-> front_desk_employee;
+	supervisor -.-> general_conversation;
+	supervisor -.-> hr_assistant_employee;
+	supervisor -.-> it_support_employee;
+	supervisor -.-> knowledge_agent;
+	supervisor -.-> ops_employee;
+	supervisor -.-> researcher_employee;
+	supervisor -.-> safety_compliance;
+	supervisor -.-> sales_employee;
+	supervisor -.-> troubleshooting;
+	troubleshooting --> diagnostic_gate;
+	answer_fusion --> __end__;
+	classDef default fill:#f2f0ff,line-height:1.2
+	classDef first fill-opacity:0
+	classDef last fill:#bfb6fc

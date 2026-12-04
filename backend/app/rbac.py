@@ -3,19 +3,30 @@
 RBAC 角色 → 权限聚合
 对应规约: specs/auth-permissions-spec.md 第 1.3 节
 ================================================================
-设计思路:
-1. 系统角色 (admin/editor/viewer) 的权限码直接硬编码在 _SYSTEM_ROLE_PERMS，
-   不查 DB——保证最小可用路径与单元测试无外部依赖。
+设计思路 (2026-10-30 批次 8-M 重构):
+1. **两份真相源, 各有各的适用范围** —— 这条必须写在最前面, 因为 8-M
+   之前这里是**一份**硬编码字典 + 一张从不参与鉴权的 role_permissions 表:
+     · 系统角色 (admin/editor/viewer) → **代码常量** (_SYSTEM_ROLE_PERMS)。
+       不可编辑 ⇒ 也就不可能因为"改矩阵"把自己锁在门外。
+     · 自定义角色 → **role_permissions 表**。可编辑, 且**改完下一请求即生效**。
+   8-M 之前二者都没接上: 自定义角色的 role_id 被原样传进字典查表,
+   `.get(name, set())` 恒返回空集 ⇒ 该用户所有受保护端点 403、连 public
+   文档都检索不到; 而管理界面里的权限矩阵"存了、显示变了、鉴权不认"
+   ⇒ 写了不生效。
 2. 多角色取并集 (set union), 自动去重。
-3. 未来自定义角色权限查询可走 user_roles → role_permissions，
-   留接口 _db_role_permissions(role_id), 当前实现未使用 (保持纯函数可测)。
+3. ⭐ **没有缓存**: 解析 = 一次 DB 读。因此"改矩阵 → 下一请求生效"是
+   **结构保证**, 不是靠失效逻辑维护的约定 (失效逻辑漏一处 = 权限悄悄
+   不更新, 而且没有任何东西会红)。
+4. ⭐ 角色 id → 短名的映射表只有这一份 (SYSTEM_ROLE_ID_TO_NAME);
+   deps.py / providers.py / tasks/runner.py 全部从这里取 —— 复制一份就会在
+   角色种子改名时静默分叉 (之前 deps.py 与 providers.py 各有一份)。
 ================================================================
 """
 
-from typing import List, Set
+import sqlite3
+from pathlib import Path
 
-
-# 系统角色权限矩阵 (SPEC 1.3 节种子数据)
+# 系统角色权限矩阵 (SPEC 1.3 节种子数据 + Slice 6 的数字员工权限位)
 _SYSTEM_ROLE_PERMS: dict = {
     "admin": {
         # 文档密级权限全部
@@ -34,6 +45,13 @@ _SYSTEM_ROLE_PERMS: dict = {
         "role:manage",
         "team:manage",
         "audit:read",
+        # 数字员工任务域 (Slice 6)
+        "task:read",
+        "task:create",
+        "action:approve",
+        # 动作执行权: 驱动任务运行器 / 巡检排空队列。与 action:approve
+        # 分离 —— 计划 §3 的第四个权限位, 补齐于实施验证(此前只定义了三个)。
+        "action:execute",
     },
     "editor": {
         "doc:read:public",
@@ -41,21 +59,123 @@ _SYSTEM_ROLE_PERMS: dict = {
         "doc:write",
         "doc:delete:own",
         "doc:publish",
+        # ⚠️ 刻意**不给** action:approve: 审批权与执行权分离是数字员工的
+        #   核心安全属性。editor 能发起任务、能执行低风险动作, 但不能批。
+        #   只有 admin 能批 —— 即使演示场景只有一个人用, 也要让它在权限层
+        #   就**不可能**自批, 而不是靠前端藏按钮。
+        "task:read",
+        "task:create",
+        "action:execute",
     },
     "viewer": {
         "doc:read:public",
+        "task:read",
     },
 }
 
+#: 系统角色短名集合 (= _SYSTEM_ROLE_PERMS 的键)
+SYSTEM_ROLE_NAMES = frozenset(_SYSTEM_ROLE_PERMS.keys())
 
-def get_user_permissions(user_roles: List[str]) -> Set[str]:
-    """聚合用户所有角色的权限码, 返回 set (并集)."""
-    perms: Set[str] = set()
+#: ⭐ 角色 id → RBAC 短名。**全仓唯一一份** —— deps.py / providers.py /
+#: tasks/runner.py 都从这里取, 不再各自抄一份。
+SYSTEM_ROLE_ID_TO_NAME = {
+    "role_admin": "admin",
+    "role_editor": "editor",
+    "role_viewer": "viewer",
+}
+
+
+def get_user_permissions(user_roles: list[str]) -> set[str]:
+    """聚合用户所有角色的权限码, 返回 set (并集).
+
+    ⚠️ **纯函数**: 只认系统角色短名 (admin/editor/viewer), 不查 DB。
+    需要识别自定义角色的调用方请用 `resolve_user_permissions`。
+    """
+    perms: set[str] = set()
     for role in user_roles or []:
         perms.update(_SYSTEM_ROLE_PERMS.get(role, set()))
     return perms
 
 
-def has_permission(user_roles: List[str], code: str) -> bool:
+def has_permission(user_roles: list[str], code: str) -> bool:
     """检查用户角色是否包含指定权限码."""
     return code in get_user_permissions(user_roles)
+
+
+def system_role_permissions(name: str) -> set[str]:
+    """系统角色名 → 权限码集合 (未知角色返回空集).
+
+    供管理端**展示**用: 系统角色的生效权限就是这份常量, 界面显示的
+    必须等于实际生效的那份, 否则又是一次"界面说一套、后端做一套"。
+    """
+    return set(_SYSTEM_ROLE_PERMS.get(name, set()))
+
+
+def _db_role_permissions(role_ref: str) -> set[str] | None:
+    """自定义角色 → role_permissions 表里的权限码集合.
+
+    返回 None 表示"这个角色在库里查不到 / 表不可用" —— 调用方据此走兜底。
+    ⭐ 系统角色在库里也会被查到 (is_system=1), 此时返回**代码常量**,
+    与系统角色的真相源保持一致 (表里的历史行不参与鉴权)。
+    """
+    from app import config
+
+    db_path = str(config.settings.SQLITE_PATH)
+    # ⚠️ sqlite3.connect 对不存在的路径会**创建**一个空库文件 ——
+    #   单元测试 / 首次启动时那是一次意料之外的写盘, 这里挡掉。
+    if not Path(db_path).exists():
+        return None
+    try:
+        conn = sqlite3.connect(db_path)
+    except sqlite3.Error:
+        return None
+    try:
+        row = conn.execute(
+            "SELECT id, name, is_system FROM roles WHERE id = ? OR name = ?",
+            (role_ref, role_ref),
+        ).fetchone()
+        if row is None:
+            return None
+        role_id, role_name, is_system = row
+        if is_system:
+            return system_role_permissions(role_name)
+        rows = conn.execute(
+            "SELECT p.code FROM role_permissions rp "
+            "JOIN permissions p ON p.id = rp.permission_id "
+            "WHERE rp.role_id = ?",
+            (role_id,),
+        ).fetchall()
+        return {r[0] for r in rows}
+    except sqlite3.Error:
+        return None
+    finally:
+        conn.close()
+
+
+def resolve_user_permissions(role_refs: list[str]) -> set[str]:
+    """角色引用 → 权限码集合 (DB 感知, 鉴权的**唯一入口**).
+
+    role_refs 里的每一项可以是:
+      · 系统角色短名 "admin"/"editor"/"viewer" → 代码常量
+      · 系统角色 id "role_admin" 等            → 代码常量 (DB 不可用时的兜底)
+      · 自定义角色 id / name                   → role_permissions 表
+        (没有任何关联行 ⇒ 空集 —— 管理员没给它任何权限, 就该是空集)
+
+    ⭐ 自定义角色**每次都现查表**, 没有缓存 ⇒ 管理员改完矩阵, 被改用户的
+    下一个请求就是新权限, 不需要重新登录, 也不需要谁去记得清缓存。
+    """
+    perms: set[str] = set()
+    for ref in role_refs or []:
+        if not ref:
+            continue
+        # 系统角色短名 / id: 走常量, **不碰 DB** (最常见路径, 零查询)
+        if ref in _SYSTEM_ROLE_PERMS:
+            perms.update(_SYSTEM_ROLE_PERMS[ref])
+            continue
+        if ref in SYSTEM_ROLE_ID_TO_NAME:
+            perms.update(_SYSTEM_ROLE_PERMS[SYSTEM_ROLE_ID_TO_NAME[ref]])
+            continue
+        db_perms = _db_role_permissions(ref)
+        if db_perms:
+            perms.update(db_perms)
+    return perms

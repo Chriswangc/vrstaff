@@ -1,0 +1,459 @@
+/* ============================================================
+ * styles/views/admin.css —— 管理、配置与登录
+ *
+ * 由 scripts/dev/codemod_inline_styles.mjs 从内联样式迁移而来（2026-10-29 · T18）。
+ * 纪律：只放类与结构，色值/间距一律 var(--token)；算不出来的动态值留内联。
+ * 相同声明已合并成一条规则（选择器列表）⇒ 改一处生效。
+ *
+ * ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-d) · 文件与页面对齐：
+ *   本文件只放**管理台/登录页**的类。三处搬走：
+ *   ① `.brand-*` → shell.css（品牌位是**外壳**的东西，不是登录页的）；
+ *   ② `.cost-*` → workforce.css（成本面板在观测页/大盘，属任务编排那一层）；
+ *   ③ `.team-*` → 从 workforce.css 搬回来（团队管理是**管理台**页签）。
+ *   守卫: tests/cssFileSemantics.test.ts。
+ * ============================================================ */
+
+/* CodePane.tsx */
+.admin-code-panel
+{
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--code-bg);
+  border: 1px solid var(--code-border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+/* CodePane.tsx */
+.admin-code-head
+{
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) 12px;
+  border-bottom: 1px solid var(--code-border);
+  font-size: var(--text-xs);
+  color: var(--code-color);
+  opacity: 0.85;
+  flex-shrink: 0;
+}
+
+/* CodePane.tsx */
+.admin-code-title
+{
+  font-family: var(--font-mono);
+  font-weight: 500;
+}
+
+/* CodePane.tsx */
+.admin-code-extra
+{
+  margin-left: auto;
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+}
+
+/* CodePane.tsx */
+.admin-code-body
+{
+  margin: 0;
+  padding: var(--space-3) 12px;
+  overflow: auto;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: var(--leading-body);
+  color: var(--code-color);
+  white-space: pre;
+  flex: 1;
+  min-height: 0;
+}
+
+/* CodePane.tsx */
+.admin-code-line
+{
+  display: flex;
+  gap: var(--space-3);
+}
+
+/* CodePane.tsx */
+.admin-code-line-number
+{
+  opacity: 0.4;
+  user-select: none;
+  min-width: 28px;
+  text-align: right;
+}
+
+/* CodePane.tsx */
+.admin-code-line-text
+{
+  white-space: pre-wrap;
+  min-width: 0;
+}
+
+/* DemoBadge.tsx */
+.demo-badge
+{
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 var(--space-2);
+  font-size: var(--text-xs);
+  line-height: var(--leading-body);
+  color: var(--text-tertiary);
+  background: var(--bg-hover);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  white-space: nowrap;
+  cursor: help;
+  flex-shrink: 0;
+}
+
+/* ErrorBoundary.tsx */
+.admin-error-panel
+{
+  margin: var(--space-6);
+  padding: var(--space-6);
+  background: var(--bg-canvas);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-md);
+  font-family: var(--font-body);
+}
+
+/* ErrorBoundary.tsx */
+.admin-error-title
+{
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--danger);
+  margin-bottom: var(--space-2);
+}
+
+/* ErrorBoundary.tsx */
+.admin-error-detail
+{
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  margin-bottom: var(--space-3);
+}
+
+/* ErrorBoundary.tsx */
+.admin-error-notice
+{
+  padding: var(--space-2) 12px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  font-size: var(--text-sm);
+}
+
+/* ExtensionManager.tsx —— 页面容器（F1: 24px 字面量 → --page-padding,
+   与 workforce/obs/orch/admin 同一口径; 审查修正: 补居中限宽 1600 ——
+   计划条目 6 明确要求, 首版漏了） */
+.ext-block
+{
+  padding: var(--page-padding);
+  max-width: var(--content-max-width);
+  margin: 0 auto;
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  background: var(--bg-app);
+}
+
+/* ExtensionManager.tsx · RoleManager.tsx · UserManager.tsx */
+.admin-extension-section-head,
+.admin-role-section-head,
+.admin-user-section-head
+{
+  margin-bottom: 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+/* ExtensionManager.tsx */
+.admin-extension-title
+{
+  margin: 0;
+  color: var(--text-primary);
+}
+
+/* ExtensionManager.tsx */
+.admin-extension-subtitle
+{
+  color: var(--text-tertiary);
+  font-size: var(--text-sm);
+  margin-top: 4px;
+}
+
+/* ExtensionManager.tsx */
+.admin-extension-check-ok
+{
+  margin-bottom: 12px;
+  color: var(--success);
+}
+
+/* ExtensionManager.tsx */
+.admin-extension-tools-block
+{
+  margin-bottom: 12px;
+}
+
+/* ExtensionManager.tsx */
+.admin-extension-tools-title
+{
+  font-weight: 600;
+  margin-bottom: var(--space-2);
+}
+
+/* ExtensionManager.tsx */
+.admin-extension-result-count
+{
+  margin-bottom: 12px;
+  color: var(--text-secondary);
+}
+
+/* ExtensionManager.tsx */
+.admin-extension-result-card
+{
+  margin-bottom: 12px;
+  padding: 12px;
+  background: var(--bg-hover);
+  border-radius: var(--radius-md);
+}
+
+/* ExtensionManager.tsx */
+.admin-extension-result-title
+{
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+/* ExtensionManager.tsx */
+.admin-extension-result-body
+{
+  font-size: var(--text-base);
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+}
+
+/* ExtensionManager.tsx */
+.admin-extension-error
+{
+  padding: 16px;
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-radius: var(--radius-md);
+}
+
+/* LoginPage.tsx */
+.admin-login-page
+{
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-app);
+}
+
+/* LoginPage.tsx —— 登录卡（F1: 补 max-width 防溢出 —— 固定 380px 在
+   <412px 视口(手机竖屏/分屏)会横向顶出画布） */
+.admin-login-card
+{
+  width: 380px;
+  max-width: calc(100vw - var(--space-8));
+  padding: 40px 32px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+}
+
+/* LoginPage.tsx */
+.admin-login-brand-row
+{
+  display: flex;
+  justify-content: center;
+  margin-bottom: 20px;
+}
+
+/* RoleManager.tsx */
+.admin-role-permission-group
+{
+  margin-bottom: 16px;
+}
+
+/* RoleManager.tsx */
+.admin-role-permission-group-title
+{
+  margin-bottom: 8px;
+  font-weight: 600;
+  font-size: var(--text-base);
+  color: var(--text-secondary);
+}
+
+/* RoleManager.tsx */
+.admin-role-permission-code
+{
+  font-size: var(--text-base);
+}
+
+/* RoleManager.tsx */
+.admin-role-permission-desc
+{
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  margin-left: 8px;
+}
+
+/* RoleManager.tsx · UserManager.tsx · TeamManager.tsx —— admin Tabs 的
+   面板容器。F1: 水平留白由 admin Tabs 根的 --page-padding 承担（根 padding
+   同时作用于页签条与面板），这里只补面板与页签条之间的垂直间距 ——
+   此前三页三种写法（p-space-6 有规则 / 无规则 / 24px 字面量）。 */
+.role-box-p,
+.usrm-box,
+.team-box
+{
+  padding: var(--space-4) 0 0;
+}
+
+/* RoleManager.tsx · UserManager.tsx · TeamManager.tsx */
+.admin-role-title,
+.admin-user-title,
+.admin-team-title
+{
+  margin: 0;
+}
+
+/* TeamManager.tsx —— 团队管理 (管理台页签)。
+   ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-d): 这三条此前**散在 workforce.css**
+   (codemod 的 CSS_GROUP 把 TeamManager 归到了 'workforce' 组),
+   而团队管理其实是**管理台**的页签 ⇒ 同一个组件的样式分在两个文件里,
+   找规则的人会扑空 ⇒ 全部搬回 admin.css (本文件唯一的团队管理出处)。 */
+.admin-team-section-head
+{
+  margin-bottom: 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+/* TeamManager.tsx */
+.admin-team-form
+{
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* TeamManager.tsx */
+.admin-team-form-label
+{
+  margin-bottom: var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--text-base);
+}
+
+/* RoleManager.tsx · UserManager.tsx */
+.admin-role-form,
+.admin-user-form
+{
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* RoleManager.tsx · UserManager.tsx */
+.admin-role-form-label,
+.admin-user-form-label
+{
+  margin-bottom: var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--text-base);
+}
+
+/* RoleManager.tsx */
+.admin-role-system-hint
+{
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+}
+
+/* UserManager.tsx */
+.admin-user-initial-password
+{
+  font-family: monospace;
+}
+
+/* UserManager.tsx */
+.admin-user-hint
+{
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+}
+
+/* UserMenu.tsx */
+.admin-user-menu-who
+{
+  padding: 4px 0;
+}
+
+/* UserMenu.tsx */
+.admin-user-menu-username
+{
+  color: var(--text-primary);
+  font-weight: 600;
+  font-size: var(--text-md);
+}
+
+/* UserMenu.tsx —— "未声明角色"那一行。
+   ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-c): 这个类此前**有类名无规则**
+   ⇒ 补上: 次要信息档(12px + 次要色)。 */
+.admin-user-menu-role-hint
+{
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+/* UserMenu.tsx */
+.admin-user-menu-roles
+{
+  margin-top: 4px;
+  display: flex;
+  gap: 4px;
+}
+
+/* UserMenu.tsx */
+.admin-user-menu-name
+{
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ============================================================
+   窄屏档 (2026-11-19 批次 UX-v4 · PRD F-13-e)
+   ------------------------------------------------------------
+   ⭐ 断点刻度全站统一: **1200 / 768 / 480**。
+   ============================================================ */
+@media (max-width: 768px) {
+  .ext-block {
+    padding: var(--space-4);
+  }
+}
+
+@media (max-width: 480px) {
+  .ext-block {
+    padding: var(--space-3);
+  }
+
+  /* ⭐ 用户菜单里的名字在 375px 下没有位置 ⇒ 只留头像 */
+  .admin-user-menu-name {
+    max-width: 72px;
+  }
+}

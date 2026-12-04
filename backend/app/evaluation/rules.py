@@ -14,17 +14,15 @@
 ================================================================
 """
 
-import re
+# 合规声明关键词
+# ⭐ 唯一真相源在 domain 层(app/domain/spec.py): 这是"每个域的声明都必须
+#   覆盖哪些词"的领域契约, 评估只是它的检查方。反过来在 domain.loader 里
+#   import 本模块会造成反向依赖(domain → evaluation)。
+#   两侧共用同一份常量, 所以"改了一边忘了另一边"在结构上就不可能发生。
+from app.domain.spec import REQUIRED_DISCLAIMER_KEYWORDS
 from app.utils.security import detect_sensitive
 
-
-# 合规声明关键词
-DISCLAIMER_KEYWORDS = [
-    "以上信息仅供参考",
-    "技术文档",
-    "系统实际配置",
-    "联系运维",
-]
+DISCLAIMER_KEYWORDS = list(REQUIRED_DISCLAIMER_KEYWORDS)
 
 # 禁用词（回答中不应出现的敏感承诺）
 FORBIDDEN_KEYWORDS = [
@@ -38,30 +36,30 @@ FORBIDDEN_KEYWORDS = [
 def check_disclaimer(answer: str) -> tuple[bool, str]:
     """
     检查合规声明覆盖率
-    
+
     参数:
         answer: 系统回答
-    
+
     返回:
         (是否通过, 说明)
     """
     if not answer:
         return False, "回答为空"
-    
+
     for keyword in DISCLAIMER_KEYWORDS:
         if keyword in answer:
             return True, f"包含合规声明: {keyword}"
-    
+
     return False, "缺少合规声明"
 
 
 def check_sensitive_data(answer: str) -> tuple[bool, str]:
     """
     检查敏感信息脱敏
-    
+
     参数:
         answer: 系统回答
-    
+
     返回:
         (是否通过, 说明)
     """
@@ -74,10 +72,10 @@ def check_sensitive_data(answer: str) -> tuple[bool, str]:
 def check_forbidden_words(answer: str) -> tuple[bool, str]:
     """
     检查禁用词
-    
+
     参数:
         answer: 系统回答
-    
+
     返回:
         (是否通过, 说明)
     """
@@ -90,11 +88,11 @@ def check_forbidden_words(answer: str) -> tuple[bool, str]:
 def evaluate_l1(answer: str, is_business: bool = True) -> dict:
     """
     L1 规则评估
-    
+
     参数:
         answer: 系统回答
         is_business: 是否为业务回答（闲聊不需要合规声明）
-    
+
     返回:
         {
             "passed": bool,
@@ -103,26 +101,26 @@ def evaluate_l1(answer: str, is_business: bool = True) -> dict:
         }
     """
     checks = {}
-    
+
     # 规则 1: 合规声明（仅业务回答需要）
     if is_business:
         passed, msg = check_disclaimer(answer)
         checks["disclaimer"] = {"passed": passed, "message": msg}
     else:
         checks["disclaimer"] = {"passed": True, "message": "非业务回答，跳过"}
-    
+
     # 规则 2: 敏感信息脱敏
     passed, msg = check_sensitive_data(answer)
     checks["sensitive"] = {"passed": passed, "message": msg}
-    
+
     # 规则 3: 禁用词
     passed, msg = check_forbidden_words(answer)
     checks["forbidden"] = {"passed": passed, "message": msg}
-    
+
     # 计算总分
     all_passed = all(c["passed"] for c in checks.values())
     score = 1.0 if all_passed else 0.0
-    
+
     return {
         "passed": all_passed,
         "checks": checks,

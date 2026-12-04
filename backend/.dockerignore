@@ -1,0 +1,38 @@
+# ⭐ 2026-11-04 (波次二 · H3): 此前没有 .dockerignore, `COPY . .` 把
+#   backend/.env(真实 JWT/LLM 密钥)、测试、覆盖率产物、运行时垃圾全部
+#   打进镜像层 —— 密钥进镜像 = 任何能 pull 镜像的人都能解开。
+#   维护纪律: 往 backend/ 根新增"不该进镜像"的产物时, 在这里补一行。
+
+# --- 密钥与本地配置 (最高优先) ---
+.env
+.env.local
+
+# --- Python 运行/测试产物 ---
+.venv
+__pycache__/
+**/__pycache__/
+.pytest_cache
+.ruff_cache
+.pytest-tmp*
+.coverage
+htmlcov/
+.mimosa
+
+# --- 测试与 E2E (镜像只跑 app, 不跑测试) ---
+tests/
+tests_e2e/
+conftest.py
+MagicMock/
+
+# --- 一次性探针/垃圾脚本 (用完即删族的常驻防线) ---
+_*.py
+temp_broken.py
+demo_e2e_*.py
+
+# --- 运行时数据与日志 (应由 volume/env 提供, 不烘进镜像) ---
+data/
+logs/
+mcp_servers/state/
+
+# --- 模型权重 (GB 级, 由 VRSTAFF_DATA_DIR 挂载) ---
+models/

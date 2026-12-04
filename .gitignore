@@ -1,37 +1,229 @@
-# ============================================================
+﻿# ============================================================
 # VRstaff — 企业智能客服 Agent 系统
+# 社区标准 .gitignore(参考 GitHub / gitignore.io 模板)
 # ============================================================
 
-# Python
+# ----- Python -----
 __pycache__/
 *.py[cod]
+*$py.class
+*.so
+.Python
 *.egg-info/
+*.egg
 dist/
-.env
-backend/data/
+build/
+.eggs/
+.pytest_cache/
+.pytest-tmp*/
+# 外部工具(mimosa)的运行时会话/钩子状态, 不是项目资产。
+# 历史上被误提交过 —— 用 `git rm -r --cached backend/.mimosa` 取消跟踪。
+/backend/.mimosa/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.cache
+.ruff_cache/
+.mypy_cache/
+
+# 虚拟环境
+.venv/
+venv/
+env/
+ENV/
 backend/.venv/
 
-# 模型文件（~4.5GB，由 scripts/download_models.py 下载，不入库）
-models/
+# 环境变量
+.env
+.env.local
+.env.*.local
 
-# 一键启动脚本产物
-logs/
-.run/
-
-# 本地会话/Agent 状态（非项目资产）
-.zcode/
-
-# Node
+# ----- Node / Frontend -----
 node_modules/
 dist/
+build/
 .vite/
+.parcel-cache/
+.next/
+.nuxt/
+.turbo/
+.pnpm-store/
 
-# IDE
-.vscode/
+# ----- Playwright (frontend/e2e 浏览器级回归) -----
+# ⚠️ 逐项列而不是 `e2e/` 整目录: e2e/ 里装着**手写的** globalSetup /
+#    spec / 桥接脚本, 它们必须入库。整目录 ignore 会静默吞掉源码 ——
+#    本仓已经吃过一次"整目录 ignore 吞掉 seed_data.py"的亏(见下方
+#    数据/模型 段的警告)。
+
+# --- 临时采证脚本(不进版本库) ---
+# ⚠️ frontend/e2e/_*.spec.ts 是"用完即删"的采证脚本, 但 Playwright 的默认
+#    testMatch 会收 **/*.spec.ts ⇒ 不 ignore 的话它会被 CI **当成用例跑**。
+frontend/e2e/_*.spec.ts
+# ⚠️ 采证截图的落点: 本批的视觉证据由部门目录归档(dev-team/evidence/), 仓库里
+#    不留二进制图 ⇒ 免得有人 git add -A 把 PNG 一起带进来。
+evidence/
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/
+frontend/.playwright/
+# ⚠️ 路径要对齐真实位置: storageState 由 e2e/authState.ts 写在 e2e/ 下,
+#   不是 frontend/ 根。写错的话这份含 token 的登录态会被提交进仓库。
+frontend/e2e/.auth-state.json
+# ⚠️ 检索能力预检的结论缓存(12h 有效): 它记的是**本机**能不能读模型权重,
+#   换一台机器结论就可能不同 —— 提交上去等于让别人的机器也按我的结论 skip。
+frontend/e2e/.retrieval-probe.json
+# ⚠️ E2E 隔离后端的运行日志(globalSetup 落盘, 每轮清空)。失败现场要靠它
+#   才能看到**后端自己**的说法 —— 只有健康检查失败时才会打印的旧做法, 会在
+#   真正的失败用例里什么都留不下。它是本机运行产物, 不进仓库。
+frontend/e2e/.backend.log
+# ⚠️ Playwright 的 **json reporter** 产物(`PLAYWRIGHT_JSON_OUTPUT_NAME` 指定,
+#   文件名每次跑都可能不同 ⇒ 用通配)。它是**本轮运行产物**, 不是源码 ——
+#   进仓库等于给仓库塞一堆每次都变的快照。
+frontend/e2e/.*-report.json
+# ⚠️ 假 LLM 的**本轮统计**(globalSetup 落盘, 每轮清零): 工具调用计数 /
+#   弱证据标记出现次数。它是**运行产物**, 而且计数是增量语义 ——
+#   提交上去等于把"上一次跑过几次"当成事实。
+frontend/e2e/.fake-llm-stats.json
+
+# 提交信息临时文件(git commit -F 用; 多行 message 在 PowerShell 里会被拆成
+# 参数, 必须走文件)。用完即弃, 但删不掉的环境下别让它一直挂在 status 里。
+.git_commit_msg_*.txt
+
+# AI 编码助手的会话计划/产物 —— 不是项目资产。
+# ⚠️ 历史上曾误提交 2 份 plan(已被本规则移出索引), 它们每次会话都会重新
+# 生成, 入库只会让仓库被工具产物淹没。
+.zcode/
+.zcodeignore
+
+# 一次性探针/辅助文件(`_*_probe.py` / `_*.py`): 用完即弃, 但删不掉的环境下
+# 别让它入库。⚠️ 教训: 验证工具的变异脚本、临时 canary、一次性插入器
+#   都会留下这种文件 —— 与其事后想删, 不如一开始就放进这个模式。
+#   (AGENTS.md 里"运行时产物逐项列、不要整目录 ignore"同一思路)
+backend/scripts/dev/_*probe.py
+/backend/_*.py
+
+# ----- 数据 / 模型(大文件不入库) -----
+# ⚠️ 不要**整目录** ignore backend/data/: 它同时装着两类东西
+#
+#   手写源码(必须入库, 合计 ~70KB):
+#     backend/data/seed_data.py      —— 种子脚本, ./start.sh seed 直接调它
+#     backend/data/mock/*.json       —— 手写知识库, 文件自己的注释写着
+#                                       "学习者可直接编辑 JSON"
+#
+#   运行时产物(必须忽略):
+#     chroma_db/  conversations.db  bm25_index.pkl  eval_reports/
+#     decision_fixtures/  __pycache__/
+#
+# 整目录 ignore 的后果: 全新 clone **没有种子数据也没有 seed 脚本**,
+# `./start.sh seed` 跑不起来, 整个 demo 无法从仓库搭起来 ——
+# 而本地因为文件一直躺在那儿, 完全看不出问题(2026-10-03 才被发现)。
+# 本地能跑 ≠ 别人能跑, 这正是"成功掩盖失败"的又一种形态。
+backend/data/chroma_db/
+backend/data/eval_reports/
+backend/data/decision_fixtures/
+backend/data/__pycache__/
+backend/data/*.db
+models/
+*.pkl
+*.db
+*.sqlite
+*.sqlite3
+
+# ----- 日志 / 进程 / 临时 -----
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.tmp/
+tmp/
+
+# ----- IDE / 编辑器 -----
 .idea/
+.vscode/
 *.swp
 *.swo
+*~
+.run/
+.workbuddy/
+.review/
 
-# OS
+# ----- 隔离副本（git worktree）与实跑产物 -----
+# ⭐ 这些目录里可能有 **frontend/node_modules 的 junction** ⇒ 一旦被 `git add -A`
+#   误提交, 轻则仓库膨胀几个 GB, 重则把 junction 当成真目录提交。
+#   ⇒ 一律忽略; 提交时也**只用** `git commit --only -- <路径>`。
+.wt*/
+.wts/
+.runlogs*/
+
+# ----- 操作系统 -----
 .DS_Store
 Thumbs.db
+desktop.ini
+ehthumbs.db
+$RECYCLE.BIN/
+
+# ----- 测试覆盖率报告(backend/ 根目录散落的 cov*.txt) -----
+/backend/cov*.txt
+
+# ----- 数据库连接 / 临时文件 -----
+*.pid
+*.seed
+*.pid.lock
+
+# ----- 演示 / 一次性脚本 -----
+upload_test.py
+verify_t5.py
+/backend/upload_test.py
+/backend/verify_t5.py
+# 端到端/排查用的一次性探针 (手动写, 用完即删)
+# ⚠️ 用 glob 而不是逐个列文件名: 逐个列举必然漏掉后来新建的探针,
+#   而漏掉的那个会带着明文口令跟着 `git add -A` 进提交。
+#   范围从 /backend/_*probe.py 放宽到 /backend/_* —— 实践中漏网的
+#   正是 _check_prompt.py / _orig_intent.py 这类**不叫 probe** 的一次性脚本。
+/backend/_*
+/backend/temp_*.py
+/backend/tests/conftest_*.py
+# pytest 自定义 tmp 目录 (conftest 的临时产物, 曾有 31 个文件被误提交)
+.pytest_tmp/
+*.bak
+# 探针脚本留下的**备份**副本(如 `<name>.md.bak_probe`): 它们是"证明守卫能变红"
+# 那类临时改写的快照, 用完即弃。⚠️ 桌面硬策略拦一切删除 ⇒ 物理文件删不掉,
+#   只能靠这条规则让它**不进 git**(不污染 `git status`, 也不会被 `git add -A` 带进库)。
+*.bak_probe
+
+# ----- 控制台输出转存(跑测试/评估时重定向留下的) -----
+# ⚠️ `*.log` 盖不住这些: 它们是 .txt, 且都在 backend/ 根目录。
+#   历史上已积到 ~1.9MB(含一份 860KB 的评审 diff), 会跟着 `git add -A` 进库。
+/backend/*_out.txt
+/backend/chunk_*.txt
+/backend/pytest_out.txt
+
+# ----- 评审工具产物 -----
+# `.review/` 只盖住目录, 盖不住 .review_*.diff / .review_*.txt
+/.review_*
+
+# ----- 安全 / 凭据 -----
+*.pem
+*.key
+secrets/
+
+# ----- LangChain / LangGraph 缓存 -----
+.langchain/
+.lc_cache/
+# ----- ZCode 插件会话产物 (Mimosa 安全扫描状态, 非项目代码) -----
+.mimosa/
+
+# ----- 临时探针 (会话性诊断脚本, 不进版本控制) -----
+# 历史教训: 多个会话各自留过 backend/_probe_*.py / backend/scripts/dev/_probe_*.py
+#   形态 (有前导下划线 = 临时), 既不正式也不可移植, 还触发 Mimosa 路径扫描。
+#   一律不进 git, 需要时重新建。
+backend/_probe_*.py
+backend/scripts/dev/_probe_*.py
+
+# ----- 逐视图截图产物 -----
+# `frontend/scripts/shoot-views.mjs` 的输出: 每个视图一张 PNG。
+#   是**核验产物**(看渲染对不对), 不是源码; 进 git 只是给仓库塞二进制。
+#   要重新生成: $env:SHOT_PASS="<密码>"; node frontend/scripts/shoot-views.mjs
+frontend/.theme-shots/

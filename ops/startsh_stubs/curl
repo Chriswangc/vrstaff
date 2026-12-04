@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# ops/startsh_stubs/curl —— 对照台用的 curl 桩（不入 PATH，只被 ops/verify_start_sh_default_entry.sh 复制进沙箱）
+#
+# 桩的可控面（环境变量）:
+#   STUB_LOG          外部调用流水落盘路径（append）
+#   STUB_HTTP_CODE    %{http_code} 形式的返回值, 默认 200（= /healthz 通过）
+printf 'curl %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+for a in "$@"; do case "$a" in *%{http_code}*) printf '%s' "${STUB_HTTP_CODE:-200}"; exit 0 ;; esac; done
+echo '{"status":"healthy"}'
+exit 0

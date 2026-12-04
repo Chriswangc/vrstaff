@@ -1,0 +1,8 @@
+# Milvus 的用户态配置覆盖（覆盖镜像内置的 milvus.yaml）
+#
+# ⭐ 刻意保持**最小**: 这里只放"内嵌 etcd 模式"必需的部分。
+#   多写一行就多一处"本地能跑、CI 起不来"的漂移风险。
+#
+# 内容与 Milvus 官方 standalone_embed.sh 的 user.yaml 一致。
+# Extra config to override default milvus.yaml
+# Keep minimal — only override what's necessary for embed etcd mode.

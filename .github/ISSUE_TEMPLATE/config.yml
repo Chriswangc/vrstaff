@@ -1,0 +1,19 @@
+# ============================================================
+# GitHub Issues 配置
+# 自动给新 issue 添加默认 labels / 关闭过期 stale issue
+# ============================================================
+
+blank_issues_enabled: false
+contact_links:
+  - name: 📖 学习路线总入口
+    url: https://github.com/your-org/VRstaff/blob/main/LEARN.md
+    about: L1-L4 课程总览,选课前必看
+  - name: 💡 面试采分点速查
+    url: https://github.com/your-org/VRstaff/blob/main/docs/learning/interview-qa.md
+    about: 每个 demo 对应的面试考点
+  - name: ❓ GitHub Discussions
+    url: https://github.com/your-org/VRstaff/discussions
+    about: 推荐用 Discussions 提问,Issues 主要用于 Bug / Feature
+
+# 关闭 60 天无活动的 stale issue
+# (GitHub Probot 配置,需要仓库安装 probot-stale 应用)

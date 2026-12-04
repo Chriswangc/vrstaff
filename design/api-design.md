@@ -224,10 +224,11 @@ POST /api/feedback
 ### 7. 健康检查
 
 ```
-GET /api/health
+GET /api/health          # 就绪探针: 能不能用
+GET /api/health/live     # 存活探针: 进程还在不在
 ```
 
-**响应**：
+**响应**（`/api/health`）：
 
 ```json
 {
@@ -237,6 +238,24 @@ GET /api/health
   "llm": "available"
 }
 ```
+
+⭐ **状态码即语义**（2026-10-22 起，批次 7-G / E-9）：
+
+| 端点 | 依赖全通 | 依赖降级 | 进程没起来 |
+|------|---------|---------|-----------|
+| `GET /api/health` | **200** + `status=healthy` | **503** + `status=degraded` | 连不上 |
+| `GET /api/health/live` | **200** + `status=alive` | **200** + `status=alive` | 连不上 |
+
+- 降级时 body 结构**不变**（约定 #14「降级不崩，但必须吭声」）——
+  变的是状态码：把"依赖不可用"说成 200 = 撒谎。
+  2026-10-20 那晚 Milvus 无限重启（实测一晚 750 次）时，
+  healthcheck 只认进程退出 ⇒ 容器永远不报 unhealthy ⇒
+  用户只看到"健康检查超时"，看不到"依赖早就没了"。
+- **存活探针必须单独存在**：若用"能不能用"来判存活，
+  依赖一降级容器就被标 unhealthy ⇒ 触发无谓的重建/重启风暴
+  ——而降级通常不是容器自己的错。
+  故 `docker-compose` 的 backend healthcheck 用 `/api/health/live`，
+  而 `start.sh` 的**就绪**判定用 `/api/health`（判"能不能用"）。
 
 ---
 
@@ -651,8 +670,8 @@ export async function sendMessage(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
-        "http://localhost:5173",   # Vite dev 默认端口
-        "http://localhost:3000",
+        "http://localhost:3100",   # Vite dev 默认端口
+        "http://localhost:3100",
     ],
     allow_credentials=False,        # JWT 走 Authorization header，无需 cookie
     allow_methods=["*"],

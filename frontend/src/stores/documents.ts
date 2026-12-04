@@ -32,6 +32,18 @@ interface DocumentsState {
 // 轮询句柄（模块级，多组件共享一个轮询）
 let pollTimer: ReturnType<typeof setInterval> | null = null
 
+/**
+ * 启动进度轮询(幂等)。
+ *
+ * ⚠️ 不只由 upload() 触发: `fetchDocuments()` 一旦看到 status==='processing'
+ *   也会启动它 —— 否则"刷新页面后再进知识库"这条路径上轮询永远不会开始,
+ *   列表会停在旧快照上(见 fetchDocuments 里的缺陷注释)。
+ *   组件/页面也可以直接用它(见 frontend/tests/documentsPolling.test.ts)。
+ */
+export function startPolling(): void {
+  useDocumentsStore.getState().startPolling()
+}
+
 export const useDocumentsStore = create<DocumentsState>((set, get) => ({
   documents: [],
   uploading: false,
@@ -44,6 +56,24 @@ export const useDocumentsStore = create<DocumentsState>((set, get) => ({
     try {
       const data = await getDocuments()
       set({ documents: data.documents ?? [], error: null })
+      // ⭐⭐ 看到 processing 就必须开始轮询 —— 不能只在 upload() 里启动一次。
+      //   真实缺陷 (2026-10-19 浏览器级回归抓到): pollTimer 是**模块级**的,
+      //   而原来唯一的启动点是 upload()。于是:
+      //     上传 → 刷新页面 / 关掉标签页 / 换浏览器会话再进知识库
+      //       → 新上下文里 pollTimer 是 null, 没有任何东西去启动轮询
+      //       → 列表永远停在那一次 fetch 的快照上
+      //   表现: 后端早已把文档导入完成(status=ok), 界面却一直显示"导入中",
+      //   而 DocumentManager 下方还写着"后台导入进行中, 此页面可离开,
+      //   完成后列表自动更新" —— **这句承诺兑现不了**。连带后果: 删除按钮按
+      //   status==='processing' 禁用, 于是一个其实已经导入完的文档, 用户看着它
+      //   "永远导不完", 而且**删不掉**, 只能靠顶部"刷新列表"手工绕开。
+      //   触发点写在只有一条路径能走到的位置上 = 自动化只在被触发时才生效。
+      //
+      //   放在 fetchDocuments 里而不是组件 useEffect, 是因为它覆盖**所有**入口
+      //   (进视图 / 手动刷新 / 上传后刷新), 且可以被单测直接覆盖。
+      if ((data.documents ?? []).some((d) => d.status === 'processing')) {
+        get().startPolling()
+      }
     } catch (e: any) {
       set({ error: e.message })
     } finally {

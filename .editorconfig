@@ -1,0 +1,38 @@
+# EditorConfig: https://editorconfig.org
+# VRstaff 项目统一的编辑器配置(无需插件大部分 IDE 自动应用)
+
+root = true
+
+[*]
+# 默认:UTF-8 + LF + 末尾空行
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+# Markdown:允许尾随空格(用于换行)
+[*.md]
+trim_trailing_whitespace = false
+
+# Python
+[*.py]
+indent_size = 4
+max_line_length = 100
+
+# YAML / TOML / JSON
+[*.{yml,yaml,toml,json}]
+indent_size = 2
+
+# Makefile 必须是 Tab
+[Makefile]
+indent_style = tab
+
+# TypeScript / JavaScript
+[*.{ts,tsx,js,jsx}]
+indent_size = 2
+
+# Shell scripts
+[*.sh]
+end_of_line = lf

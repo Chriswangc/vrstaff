@@ -10,6 +10,7 @@
 import { useState, FormEvent } from 'react'
 import { Input, Button, Form, Typography, Alert, Space } from 'antd'
 import { LockOutlined, UserOutlined } from '@ant-design/icons'
+import { BrandGlyph } from './BrandMark'
 import { useAuthStore } from '../stores/auth'
 
 const { Title, Text } = Typography
@@ -59,35 +60,20 @@ export default function LoginPage() {
 
   return (
     <div
-      style={{
-        height: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        background: 'var(--bg-app)',
-      }}
+      className="admin-login-page"
     >
       <div
-        style={{
-          width: 380,
-          padding: '40px 32px',
-          background: 'var(--bg-canvas)',
-          border: '1px solid var(--border-default)',
-          borderRadius: 'var(--radius-lg)',
-          boxShadow: 'var(--shadow-md)',
-        }}
+        className="admin-login-card"
       >
-        <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 20 }}>
-          {/* V 字品牌标记 (放大版 48px) */}
-          <svg width="56" height="56" viewBox="0 0 56 56" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <rect width="56" height="56" rx="10" fill="var(--brand)" />
-            <path d="M16 14 L16 42 L28 33 L40 42 L40 14" stroke="white" strokeWidth="3.2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
+        <div className="admin-login-brand-row">
+          {/* V 字品牌标记 (放大版) — 唯一出处 BrandMark.tsx。暗色吸光黑体系
+             下保持纯描边, 与 LeftNav 品牌标同源。 */}
+          <BrandGlyph size={52} />
         </div>
-        <Title level={3} style={{ color: 'var(--text-primary)', textAlign: 'center', marginBottom: 4, letterSpacing: '-0.01em' }}>
+        <Title level={3} className="fe-typo-login-title">
           VRstaff
         </Title>
-        <Text style={{ color: 'var(--text-secondary)', display: 'block', textAlign: 'center', marginBottom: 28, fontSize: 13 }}>
+        <Text className="fe-typo-login-text">
           {mustChangePassword ? '首次登录 — 请修改密码' : '知识驱动 · 智能问答 · 权限管控'}
         </Text>
 
@@ -101,14 +87,14 @@ export default function LoginPage() {
               clearError()
               setLocalError(null)
             }}
-            style={{ marginBottom: 16 }}
+            className="fe-alert-gap"
           />
         )}
 
         {!mustChangePassword ? (
           <form onSubmit={handleLogin}>
-            <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-              <Form.Item style={{ marginBottom: 0 }}>
+            <Space direction="vertical" size="middle" className="fe-control-full">
+              <Form.Item className="fe-form-item-flush">
                 <Input
                   prefix={<UserOutlined />}
                   placeholder="用户名"
@@ -119,7 +105,7 @@ export default function LoginPage() {
                   autoComplete="username"
                 />
               </Form.Item>
-              <Form.Item style={{ marginBottom: 0 }}>
+              <Form.Item className="fe-form-item-flush">
                 <Input.Password
                   prefix={<LockOutlined />}
                   placeholder="密码"
@@ -142,8 +128,8 @@ export default function LoginPage() {
           </form>
         ) : (
           <form onSubmit={handleChangePassword}>
-            <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-              <Form.Item style={{ marginBottom: 0 }}>
+            <Space direction="vertical" size="middle" className="fe-control-full">
+              <Form.Item className="fe-form-item-flush">
                 <Input.Password
                   prefix={<LockOutlined />}
                   placeholder="初始密码 (管理员给您的)"
@@ -153,7 +139,7 @@ export default function LoginPage() {
                   autoFocus
                 />
               </Form.Item>
-              <Form.Item style={{ marginBottom: 0 }}>
+              <Form.Item className="fe-form-item-flush">
                 <Input.Password
                   prefix={<LockOutlined />}
                   placeholder="新密码 (至少 6 个字符)"
@@ -175,7 +161,7 @@ export default function LoginPage() {
           </form>
         )}
 
-        <Text style={{ color: 'var(--text-tertiary)', display: 'block', textAlign: 'center', marginTop: 24, fontSize: 12 }}>
+        <Text className="fe-typo-login-note">
           默认管理员账号由系统初始化脚本创建
         </Text>
       </div>

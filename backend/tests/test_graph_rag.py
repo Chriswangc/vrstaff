@@ -7,10 +7,31 @@
 
 import os
 import sys
+from unittest.mock import MagicMock, patch
+
 import pytest
-from unittest.mock import patch, MagicMock
+
+from tests._hermetic import no_extensions
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+
+# ⭐ 测试期「没配扩展源」闸门（批次 7-AD）—— 本文件实测会拉起 MCP stdio
+#   子进程: 第五路(扩展源召回) 逐个真跑内置 demo MCP server
+#   ⇒ 每个拉起一个 stdio 子进程(2026-10-24 全量审计: 整个 backend/tests
+#   共 108 次, 其中 70 次是「意外」)。
+#   本文件测的不是扩展源 ⇒ 清单置空(语义 = "没配扩展源")。
+#   ⭐ 为什么闸门在**文件里**不在 conftest 里: conftest 的
+#   `_reset_app_modules` 每个用例前后把 sys.modules 里的 app.* 整个清掉
+#   ⇒ conftest 级 autouse 装在 app.* 上的补丁**活不过一个用例**
+#   (实测: 补丁装上了, 下一个用例模块对象被换掉, 补丁随旧对象被丢弃)。
+#   文件级 fixture 晚于它 ⇒ 补丁打在**活着的**模块对象上。
+#   详见 tests/test_mcp_spawn_guard.py。
+@pytest.fixture(autouse=True)
+def _no_extension_sources():
+    """测试期默认「没配扩展源」⇒ 第五路不起 MCP 子进程。"""
+    with no_extensions():
+        yield
 
 
 def test_hybrid_retrieve_includes_weknora_in_fusion():
@@ -57,7 +78,7 @@ def test_hybrid_retrieve_includes_weknora_in_fusion():
         ]
 
         from app.retrieval.graph_rag import hybrid_retrieve
-        result = hybrid_retrieve("test query", linked_entities=[], top_k=5)
+        result = hybrid_retrieve("test query", linked_entities=[], top_k=5, permitted_doc_ids=None)
 
     # 三路召回都有结果
     assert "weknora_results" in result
@@ -100,7 +121,7 @@ def test_hybrid_retrieve_empty_weknora_still_works():
         ]
 
         from app.retrieval.graph_rag import hybrid_retrieve
-        result = hybrid_retrieve("test query", linked_entities=[], top_k=5)
+        result = hybrid_retrieve("test query", linked_entities=[], top_k=5, permitted_doc_ids=None)
 
     # 检索继续，merged 不包含 weknora 来源
     assert result["weknora_results"] == []

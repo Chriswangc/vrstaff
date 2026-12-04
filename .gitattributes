@@ -1,0 +1,59 @@
+# Git attributes
+# https://git-scm.com/docs/gitattributes
+
+# 文本规范化(防止 CRLF/LF 冲突)
+* text=auto eol=lf
+
+# Python 源码(强制 LF)
+*.py        text eol=lf diff=python
+*.pyi       text eol=lf
+
+# Markdown(强制 LF,防止 Windows CRLF)
+*.md        text eol=lf
+*.markdown  text eol=lf
+
+# Shell 脚本
+*.sh        text eol=lf
+*.bash      text eol=lf
+
+# 配置 / 数据
+*.json      text eol=lf
+*.yml       text eol=lf
+*.yaml      text eol=lf
+*.toml      text eol=lf
+*.ini       text eol=lf
+*.cfg       text eol=lf
+
+# 二进制(LFS 提示;此处为示例,实际 LFS 文件需 git-lfs 配置)
+*.png       binary
+*.jpg       binary
+*.jpeg      binary
+*.gif       binary
+*.ico       binary
+*.svg       -text
+*.pdf       binary
+*.zip       binary
+*.gz        binary
+*.tar       binary
+*.whl       binary
+
+# BM25 / ChromaDB / SQLite — 不导出差异
+*.pkl       binary
+*.db        binary
+*.sqlite    binary
+chroma_db/** binary
+
+# 排除文件(类似 .gitignore,但适用于 git diff 等)
+docs/_build/**    export-ignore
+node_modules/**   export-ignore
+.venv/**          export-ignore
+__pycache__/**    export-ignore
+*.pyc             export-ignore
+*.pyo             export-ignore
+.pytest_cache/**  export-ignore
+.coverage         export-ignore
+htmlcov/**        export-ignore
+coverage/**       export-ignore
+logs/*.log        export-ignore
+.workbuddy/**     export-ignore
+.review/**        export-ignore

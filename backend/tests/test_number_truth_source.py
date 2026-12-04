@@ -1,0 +1,537 @@
+"""
+================================================================
+test_number_truth_source.py — 界面上的数字必须是真的 (批次 8-U)
+================================================================
+对应实现:
+  - app/tasks/repo.py::employee_status_counts / count_tasks
+  - app/tasks/office.py::derive_work_state / derive_work_state_from_counts
+  - app/api/tasks.py::list_employees / list_office / office_employee_detail
+  - app/kg/queries.py::get_node_detail
+
+⭐⭐⭐ 本文件守的是什么:
+   **界面上的每个数字都必须指向一个后端算出来的真值**, 而不是
+   "这一页有几条" 拿来当总数。8-U 实测到 5 条真缺陷, 全是同一个形状:
+
+     ① 办公室抽屉标题写「任务 (20)」 —— 那个 20 是 recent_tasks 这一**页**
+        的长度; 这位员工其实有 137 条任务。
+     ② 「正在执行任务」把**等审批**的人算成在忙 —— 名册口径是
+        "有没有非终态任务"(含 WAITING_APPROVAL), 办公室口径把等审批单列
+        ⇒ 同一个人, 两处互相打架, 两处都在说谎。
+     ③ 图谱抽屉「关联节点 (50)」 —— 那个 50 是 LIMIT 50 的**截顶**。
+     ④ active_task_count 被 limit 封顶 ⇒ 数据量一涨, 数字就永久停在上限。
+     ⑤ 编排页标题写死「真实 22 节点快照 · 7 岗位 / 任务 9 态状态机」
+        —— 拓扑或状态机一改, 界面就在说一件**已经不成立**的事。
+
+⭐ 断言纪律:
+   · 断言**效果**("这个数等于后端算出的真值"), 不是"源码里出现了某个字面量"。
+   · 跨端点对账用**两个独立来源**(名册端点 vs 办公室端点)—— 这两个端点
+     是各自独立读库的, 对上账才有意义; 拿同一个函数的两份输出自比是空转。
+   · 计数类断言必须**造得够多**才能顶穿 limit:
+     详情页的 recent_tasks limit=20 / active_tasks limit=50 ⇒ 造 60 条。
+   · **正对照必须有**: 没有任务的员工必须落在 idle(而不是 unknown),
+     否则"永远返回 unknown"的实现也能让所有"不是 running"的断言全绿。
+================================================================
+"""
+
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+# ============================================================
+# 夹具
+# ============================================================
+
+
+def _repo():
+    """⚠️ **每次调用都重新 import** —— conftest 每个测试前后清 sys.modules,
+    顶层 import 会拿到**收集期**那个实例, 它绑定的不是当前这批 config
+    ⇒ 测试数据会写进生产库(仓库里有这个事故的记录)。"""
+    from app.tasks import repo
+
+    return repo
+
+
+@pytest.fixture
+def client(tmp_db_path):
+    """挂 auth + admin + tasks 三个 router(办公室/名册端点只依赖它们)。"""
+    from app.api import admin as admin_api
+    from app.api import auth as auth_api
+    from app.api import tasks as tasks_api
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    app = FastAPI()
+    app.include_router(auth_api.router)
+    app.include_router(admin_api.router)
+    app.include_router(tasks_api.router)
+    with TestClient(app) as c:
+        yield c
+
+
+@pytest.fixture
+def admin_headers(client):
+    from app.api import admin as admin_api
+
+    pwd = admin_api.seed_initial_admin()
+    assert pwd is not None
+    r = client.post("/api/auth/login", json={"username": "admin", "password": pwd})
+    assert r.status_code == 200, r.text
+    return {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+
+def _make_task(employee_id: str, title: str = "任务") -> str:
+    repo = _repo()
+    repo.ensure_schema()
+    return repo.create_task(
+        title=title,
+        goal="",
+        acceptance_criteria="",
+        employee_id=employee_id,
+        source="manual",
+        created_by="u1",
+    )
+
+
+def _advance(task_id: str, *path: str) -> None:
+    """沿**合法**路径推进状态(非法迁移会抛 ValueError —— 那正是我们要的纪律)。"""
+    repo = _repo()
+    current = "PENDING"
+    for nxt in path:
+        assert repo.compare_and_set_status(task_id, from_status=current, to_status=nxt)
+        current = nxt
+
+
+#: 推进到目标状态的合法路径(状态机穷尽转移表)。
+_PATHS = {
+    "PENDING": (),
+    "PLANNING": ("PLANNING",),
+    "PLANNED": ("PLANNING", "PLANNED"),
+    "EXECUTING": ("PLANNING", "PLANNED", "EXECUTING"),
+    "WAITING_APPROVAL": ("PLANNING", "PLANNED", "EXECUTING", "WAITING_APPROVAL"),
+}
+
+
+def _make_task_in_state(employee_id: str, status: str) -> str:
+    tid = _make_task(employee_id, title=f"任务-{status}")
+    _advance(tid, *_PATHS[status])
+    return tid
+
+
+def _roster_map(client, headers) -> dict[str, dict]:
+    r = client.get("/api/employees", headers=headers)
+    assert r.status_code == 200, r.text
+    return {e["employee_id"]: e for e in r.json()["employees"]}
+
+
+def _office_map(client, headers) -> dict[str, dict]:
+    r = client.get("/api/office", headers=headers)
+    assert r.status_code == 200, r.text
+    return {e["employee_id"]: e for e in r.json()["employees"]}
+
+
+# ============================================================
+# 一、名册 ↔ 办公室: 对"这个人现在在干什么"必须给出同一个答案
+# ============================================================
+
+
+def test_roster_and_office_agree_on_work_state_for_every_kind_of_load(client, admin_headers):
+    """⭐⭐⭐ 名册与办公室讲的是**同一件事**, 必须对账。
+
+    8-U 实测的口径分裂:
+      · 名册  = "有没有**非终态**任务" ⇒ WAITING_APPROVAL 满足 ⇒ 等审批的人
+        被算成"在忙";
+      · 办公室 = 把等审批**单列**成一态 ⇒ 同一个人, 办公室写着「等审批」,
+        通知抽屉写着「N 名员工正在执行任务」⇒ 两处都在说谎。
+
+    ⇒ 修法不是"两边各改一句文案", 是让两边**喂同一个判据**。
+      这条守卫钉的是**对账结果**: 四个员工, 四种负载, 两端点必须一致。
+
+    ⚠️ 两个端点是**各自独立读库**的 ⇒ 对上账才有意义。
+    """
+    _make_task_in_state("finance", "PENDING")
+    _make_task_in_state("hr_assistant", "EXECUTING")
+    _make_task_in_state("ops", "WAITING_APPROVAL")
+    # "researcher" 一个任务都没有 ⇒ idle
+
+    roster = _roster_map(client, admin_headers)
+    office = _office_map(client, admin_headers)
+
+    expected = {
+        "finance": "queued",
+        "hr_assistant": "running",
+        "ops": "awaiting_approval",
+        "researcher": "idle",
+    }
+    for emp, want in expected.items():
+        assert emp in roster, f"名册里没有 {emp} ⇒ 前置条件不成立"
+        assert emp in office, f"办公室里没有 {emp} ⇒ 前置条件不成立"
+        assert roster[emp].get("work_state") == want, (
+            f"名册说 {emp} 是 {roster[emp].get('work_state')!r}, 期望 {want!r}"
+        )
+        assert office[emp].get("work_state") == want, (
+            f"办公室说 {emp} 是 {office[emp].get('work_state')!r}, 期望 {want!r}"
+        )
+        # ⭐⭐ 对账: 两个**独立**来源必须一致
+        assert roster[emp].get("work_state") == office[emp].get("work_state"), (
+            f"名册说 {emp} 是 {roster[emp].get('work_state')!r}, "
+            f"办公室说是 {office[emp].get('work_state')!r} ⇒ 口径分裂"
+        )
+
+
+def test_roster_work_state_is_not_running_when_only_waiting_approval(client, admin_headers):
+    """⭐⭐ 等审批的人**不是**"正在执行任务" —— 名册与办公室都必须这么判。
+
+    这条钉的是 8-U 的核心修复点: 名册原先只有 busy/idle 二值, 而 busy 的
+    判据("有没有非终态任务")把 WAITING_APPROVAL 也算进去 ⇒ 一个**卡在审批
+    闸上**的人被说成"在忙"。
+
+    ⚠️ 正对照在下一条(真空闲 ⇒ idle), 否则"永远返回 idle/unknown"的实现
+    也能让这条绿。
+    """
+    _make_task_in_state("sales", "WAITING_APPROVAL")
+
+    roster = _roster_map(client, admin_headers)
+    office = _office_map(client, admin_headers)
+
+    assert roster["sales"].get("work_state") == "awaiting_approval"
+    assert office["sales"].get("work_state") == "awaiting_approval"
+    assert roster["sales"].get("work_state") != "running", (
+        "只有等审批任务的人被算成 running ⇒ 等审批被说成了在执行"
+    )
+
+
+def test_roster_work_state_is_idle_when_no_tasks_at_all(client, admin_headers):
+    """⭐⭐ 正对照: 真的没活 ⇒ idle(不是 unknown)。
+
+    "算出来是空闲"与"算不出来"必须可区分(office.py 的核心纪律);
+    但反过来也不许把"真的空闲"说成"未知" —— 那会让界面永远在喊故障。
+    """
+    roster = _roster_map(client, admin_headers)
+    office = _office_map(client, admin_headers)
+
+    assert roster["researcher"].get("work_state") == "idle"
+    assert office["researcher"].get("work_state") == "idle"
+
+
+def test_roster_work_state_is_unknown_when_the_judgement_is_unavailable(
+    client, admin_headers, monkeypatch
+):
+    """⭐⭐⭐ 判据取不到 ⇒ 名册必须说 **unknown**, 不许说 idle。
+
+    "算不出来"与"算出来是空闲"必须可区分(office.py 的核心纪律)。
+    名册这条是 8-U 新加的字段 ⇒ 它也得守同款纪律:
+    一条数据库故障不该被读成"全员没干活"。
+
+    ⚠️ 这里打的是**统计查询**这一个口子 —— 名册请求本身仍然成功
+      (所以不是 500), 只是"忙闲判据"不可信 ⇒ 恰恰是最容易被悄悄
+      落回 idle 的那种降级。
+    """
+    repo = _repo()
+
+    def _boom() -> dict[str, dict[str, int]]:
+        raise RuntimeError("模拟 SQLite 故障")
+
+    monkeypatch.setattr(repo, "employee_status_counts", _boom)
+
+    roster = _roster_map(client, admin_headers)
+    assert roster, "名册请求本身应该成功 ⇒ 前置条件不成立"
+    for emp, item in roster.items():
+        assert item.get("work_state") == "unknown", (
+            f"判据取不到时名册说 {emp} 是 {item.get('work_state')!r} ⇒ "
+            "『算不出来』被说成了『空闲』"
+        )
+
+
+def test_roster_keeps_legacy_status_field_for_backward_compat(client, admin_headers):
+    """⭐ 名册的**旧** `status`(busy/idle) 必须保留 —— 前端与外部契约都还在用。
+
+    8-U 的做法是**加**一个精确口径的 `work_state`, 不是**替换**旧字段
+    (替换会打断既有守卫与外部调用方)。
+
+    ⚠️ 顺带钉住旧口径与新口径的**已知差异**: 只有等审批任务时, 旧字段
+    仍是 busy(它数的是"有没有非终态任务"), 而 work_state 是
+    awaiting_approval ⇒ 两者**不是**同一个口径, 前端消费点必须用后者。
+    这条断言是为了让"有人把 busy 换成 awaiting_approval"时立刻红 ——
+    那会**打断既有契约**, 而不是修好口径分裂。
+    """
+    _make_task_in_state("finance", "WAITING_APPROVAL")
+
+    roster = _roster_map(client, admin_headers)
+    assert roster["finance"].get("status") == "busy", (
+        "旧字段 status 被改掉了 ⇒ 既有契约被打断(8-U 是加字段, 不是换字段)"
+    )
+    assert roster["finance"].get("work_state") == "awaiting_approval"
+
+
+# ============================================================
+# 二、计数不许被 limit 封顶 (P1: 抽屉里的「任务 (20)」)
+# ============================================================
+
+
+def test_office_detail_task_total_is_the_true_total_not_the_page_length(client, admin_headers):
+    """⭐⭐⭐ 抽屉标题里的 N 必须是**真总数**, 不是"这一页有几条"。
+
+    8-U 实测: 详情端点 recent_tasks 的 limit 是 20, 而界面标题写的是
+    `recent_tasks.length` ⇒ 标题「任务 (20)」在真实数据里是**一句假话**
+    (那位员工有 137 条)。
+
+    ⇒ 造 60 条 ⇒ 真总数 60, 这一页 20 ⇒ 两个数必须**分开说**。
+    """
+    for i in range(60):
+        _make_task("finance", title=f"批量任务-{i}")
+
+    r = client.get("/api/office/finance", headers=admin_headers)
+    assert r.status_code == 200, r.text
+    body = r.json()
+
+    assert len(body["recent_tasks"]) == 20, (
+        f"这一页应该是 20 条, 实际 {len(body['recent_tasks'])} ⇒ 夹具/limit 变了"
+    )
+    assert body.get("task_total") == 60, (
+        f"task_total 必须是真总数 60, 实际 {body.get('task_total')!r} "
+        "⇒ 它取的是这一页的长度, 不是真值"
+    )
+    assert body.get("task_total") != len(body["recent_tasks"]), (
+        "task_total 与页长相等 ⇒ 造数不够, 顶不穿 limit, 断言空转"
+    )
+
+
+def test_office_detail_active_task_count_is_aggregate_not_page_length(client, admin_headers):
+    """⭐⭐⭐ active_task_count 必须来自**聚合计数**, 不受 limit=50 影响。
+
+    详情端点取任务行时 limit=50 ⇒ 60 条非终态任务时, 旧实现给 50。
+    ⇒ 这条用 60 条把上限顶穿。
+
+    ⭐ 为什么必须是"聚合计数"而不是"再多查一次":
+       repo.employee_status_counts() 是一条 GROUP BY 聚合, 不受 limit 影响,
+       且名册与办公室**共用**这一份 ⇒ 两个端点的忙闲必然一致(上一节)。
+    """
+    for i in range(60):
+        _make_task("hr_assistant", title=f"批量任务-{i}")
+
+    r = client.get("/api/office/hr_assistant", headers=admin_headers)
+    assert r.status_code == 200, r.text
+    body = r.json()
+
+    assert len(body["active_tasks"]) == 50, (
+        f"这一页应该是 50 条, 实际 {len(body['active_tasks'])} ⇒ 夹具/limit 变了"
+    )
+    assert body.get("active_task_count") == 60, (
+        f"active_task_count 必须是聚合计数 60, 实际 {body.get('active_task_count')!r} "
+        "⇒ 它被 limit 封顶了"
+    )
+
+
+def test_office_overview_active_task_count_matches_detail(client, admin_headers):
+    """⭐⭐ 概览与详情对**同一个人**必须给出同一个 active_task_count。
+
+    两条路径各自读库, 数字却必须一致 —— 否则两个页面在讲两个版本的事实。
+    """
+    for i in range(60):
+        _make_task("ops", title=f"批量任务-{i}")
+
+    overview = _office_map(client, admin_headers)
+    detail = client.get("/api/office/ops", headers=admin_headers).json()
+
+    assert overview["ops"].get("active_task_count") == 60
+    assert detail.get("active_task_count") == 60
+    assert overview["ops"].get("active_task_count") == detail.get("active_task_count")
+
+
+def test_employee_status_counts_excludes_terminal_and_is_not_capped():
+    """⭐⭐⭐ 聚合真值本身: 只含**非终态**, 且**不被 limit 封顶**。
+
+    ① 含终态 ⇒ 名册会把"已完成"的人算成在忙(旧口径的病根之一);
+    ② 受 limit 影响 ⇒ 数据量一涨, 有人被判成空闲。
+    """
+    repo = _repo()
+    repo.ensure_schema()
+
+    for i in range(60):
+        tid = _make_task("researcher", title=f"待跑-{i}")
+        del tid
+
+    done = _make_task("researcher", title="已完")
+    _advance(done, "PLANNING", "PLANNED", "EXECUTING", "VERIFYING", "DONE")
+
+    counts = repo.employee_status_counts()
+    bucket = counts.get("researcher", {})
+
+    assert bucket.get("PENDING") == 60, (
+        f"60 条待跑任务必须被数到, 实际 {bucket.get('PENDING')!r} ⇒ 聚合计数被封顶了"
+    )
+    assert "DONE" not in bucket, (
+        f"终态不得参与忙闲判定, 实际 bucket={bucket!r}"
+    )
+    assert sum(bucket.values()) == 60, f"聚合里混进了别的东西: {bucket!r}"
+
+
+# ============================================================
+# 三、两个入口共用同一套判据 (规则只写一处)
+# ============================================================
+
+
+@pytest.mark.parametrize(
+    "statuses",
+    [
+        [],
+        ["PENDING"],
+        ["PENDING", "PENDING"],
+        ["EXECUTING"],
+        ["EXECUTING", "WAITING_APPROVAL"],
+        ["WAITING_APPROVAL", "WAITING_APPROVAL"],
+        ["PLANNED", "PENDING"],
+        ["EXECUTING", "PLANNED", "WAITING_APPROVAL"],
+        ["DONE", "EXECUTING"],
+        ["DONE", "FAILED", "CANCELLED"],
+    ],
+)
+def test_derive_work_state_from_counts_matches_task_row_entry(statuses):
+    """⭐⭐⭐ 聚合入口与任务行入口必须给出**同一个答案**。
+
+    ⭐ 为什么这条重要: 名册拿不到任务**行**(只有聚合计数), 办公室拿得到
+      行。若两个入口各写一套推导, 同一个人的答案就会分叉 —— 这正是 8-U
+      修掉的那个缺陷, 而它**曾经没有任何守卫**(全族无守卫)。
+
+    ⇒ 这条钉住"判据只有一份"(office.py::_classify_status / _state_from_groups)。
+    """
+    from app.tasks.office import derive_work_state, derive_work_state_from_counts
+
+    rows = [{"status": s} for s in statuses]
+    counts: dict[str, int] = {}
+    for s in statuses:
+        counts[s] = counts.get(s, 0) + 1
+
+    assert derive_work_state_from_counts(counts) == derive_work_state(rows), (
+        f"两个入口对 {statuses!r} 给出不同答案 ⇒ 判据有两份"
+    )
+
+
+def test_derive_work_state_from_counts_counts_waiting_approval_by_amount():
+    """⭐⭐ waiting_approval_count 是**独立计数**, 按**条数**算, 不是按"有没有"。
+
+    一个员工可能同时有一个任务在执行、另一个卡在等人批 ⇒ 两个事实都要留。
+    """
+    from app.tasks.office import derive_work_state_from_counts
+
+    state, waiting = derive_work_state_from_counts({"WAITING_APPROVAL": 3})
+    assert state == "awaiting_approval"
+    assert waiting == 3, f"waiting 必须是条数 3, 实际 {waiting!r}"
+
+
+# ============================================================
+# 四、图谱: 关联节点的真总数 + 可见性口径必须与主图谱一致
+# ============================================================
+
+
+def _mock_neo4j(queries, *, neighbors, total):
+    """把 get_node_detail 的三次 session.run 依次喂好。"""
+    queries._driver = None
+    mock_driver = MagicMock()
+    sess = MagicMock()
+    mock_driver.session.return_value.__enter__.return_value = sess
+
+    node_run = MagicMock()
+    node_run.single.return_value = {
+        "n": {"name": "支付网关"},
+        "labels": ["Product"],
+        "doc_id": None,
+        "source_doc_ids": None,
+        "read_deny_user": None,
+    }
+    nb_run = MagicMock()
+    nb_run.__iter__.side_effect = lambda: iter(neighbors)
+    cnt_run = MagicMock()
+    cnt_run.single.return_value = {"total": total}
+
+    sess.run.side_effect = [node_run, nb_run, cnt_run]
+    return mock_driver, sess
+
+
+def test_graph_node_detail_neighbors_total_is_true_count_not_list_length():
+    """⭐⭐⭐ 「关联节点 (N)」的 N 必须是**真总数**, 不是"这一页有几条"。
+
+    8-U 实测: 邻居列表有 LIMIT 50, 而界面把 len(neighbors) 当总数
+    ⇒ 关联超过 50 条时, 那个数是**一句假话**。
+
+    ⇒ 造 2 条邻居但总数 7 ⇒ 断言 neighbors_total == 7(而不是 2)。
+    """
+    from app.kg import queries
+
+    neighbors = [
+        {"name": f"节点-{i}", "labels": ["Feature"], "rel": "RELATED_TO", "direction": "out"}
+        for i in range(2)
+    ]
+    mock_driver, _ = _mock_neo4j(queries, neighbors=neighbors, total=7)
+
+    with patch.object(queries, "get_neo4j_driver", return_value=mock_driver):
+        out = queries.get_node_detail("eid-1", permitted_doc_ids=["d1"], user_id="u1")
+
+    assert out is not None
+    assert len(out["neighbors"]) == 2
+    assert out.get("neighbors_total") == 7, (
+        f"neighbors_total 必须是真总数 7, 实际 {out.get('neighbors_total')!r} "
+        "⇒ 它取的是这一页的长度"
+    )
+
+
+def test_graph_neighbor_and_count_queries_share_the_same_visibility_predicate():
+    """⭐⭐⭐ 邻居列表与邻居计数必须走**同一个**可见性谓词。
+
+    8-U 修掉的两条:
+      ① 抽屉的邻居查询此前是 Python 里另写的一套(而且**没管 read_deny_user**)
+         ⇒ 抽屉能看到主图谱里已被拉黑的文档;
+      ② 计数查询若不过滤, "共 N 条"会把用户看不见的节点算进去。
+
+    ⇒ 断言: 两条 Cypher 的 WHERE 片段**逐字相同**, 且都含 read_deny_user。
+    """
+    from app.kg import queries
+
+    mock_driver, sess = _mock_neo4j(queries, neighbors=[], total=0)
+
+    with patch.object(queries, "get_neo4j_driver", return_value=mock_driver):
+        queries.get_node_detail("eid-1", permitted_doc_ids=["d1"], user_id="u1")
+
+    cypher_calls = [c.args[0] for c in sess.run.call_args_list if c.args]
+    assert len(cypher_calls) == 3, f"期望 3 次查询, 实际 {len(cypher_calls)} ⇒ 实现变了"
+
+    neighbor_cypher = cypher_calls[1]
+    count_cypher = cypher_calls[2]
+
+    # ⭐⭐ 两条查询的 WHERE 片段必须逐字相同
+    marker = "WHERE elementId(n) = $eid"
+    assert marker in neighbor_cypher, f"邻居查询形状变了: {neighbor_cypher!r}"
+    assert marker in count_cypher, f"计数查询形状变了: {count_cypher!r}"
+    # ⚠️ 只比 WHERE 谓词部分 —— 后面的 RETURN 子句本来就该不同
+    #   (一个投影邻居字段, 一个 count)。
+    n_where = neighbor_cypher.split(marker, 1)[1].split("RETURN", 1)[0]
+    c_where = count_cypher.split(marker, 1)[1].split("RETURN", 1)[0]
+    assert n_where == c_where, (
+        "邻居列表与邻居计数用了**不同的**可见性谓词 ⇒ "
+        f"『共 N 条』与列表不是同一个集合\n列表: {n_where!r}\n计数: {c_where!r}"
+    )
+
+    # ⭐⭐⭐ 而且谓词必须含 read_deny_user —— 8-U 之前这里是缺的
+    assert "read_deny_user" in n_where, (
+        f"邻居可见性谓词没管 read_deny_user ⇒ 抽屉能看到已被拉黑的文档: {n_where!r}"
+    )
+
+
+def test_graph_node_detail_without_permission_filter_reports_unfiltered_total():
+    """⭐ 正对照: permitted_doc_ids=None (admin) ⇒ 不过滤, 计数就是全部。
+
+    防止"永远加过滤"这种改动把 admin 的图谱也一起削掉 —— 那是把修复做过头。
+    """
+    from app.kg import queries
+
+    mock_driver, sess = _mock_neo4j(queries, neighbors=[], total=5)
+
+    with patch.object(queries, "get_neo4j_driver", return_value=mock_driver):
+        out = queries.get_node_detail("eid-1", permitted_doc_ids=None, user_id=None)
+
+    assert out is not None
+    assert out.get("neighbors_total") == 5
+    cypher_calls = [c.args[0] for c in sess.run.call_args_list if c.args]
+    assert "permitted_doc_ids" not in cypher_calls[1], (
+        "admin 路径不该带权限谓词 ⇒ 会被削掉自己可见的节点"
+    )

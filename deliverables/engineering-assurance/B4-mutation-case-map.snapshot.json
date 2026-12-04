@@ -1,0 +1,28 @@
+{
+  "_note": "批次 B4（前端端口对齐守卫）[FP-01] 专属变异的实测打红集合；预检开着（有 frontend/node_modules 的树）",
+  "_snapshot_of_commit": "feature/ops-guard-registry-frontend-port-2026-11-24 (worktree .wtguardreg, 基线 57f8531, 预检=开着)",
+  "_measured_at": "2026-11-24",
+  "_scope": "--only=[FP-01] 子集口径: 实跑 1 条变异, 不含全量 1208 条",
+  "_schema": 1,
+  "_case_name_forms": {
+    "pytest": "backend/tests/x.py::TestC::test_a[param] —— 过滤形态 = **整条 nodeid**",
+    "vitest": "tests/x.test.tsx > suite > case —— 过滤形态 = **去掉第一段**后, 把 suite 路径与用例名用**空格**连接, 再**转义 + ^...$ 锚定**"
+  },
+  "entries_total": 1,
+  "cases_total": 2,
+  "distinct_cases": 2,
+  "_measured_entries": 1,
+  "_red_entries": 1,
+  "_not_ran": [],
+  "mapping": {
+    "[FP-01] 前端端口守卫: vite 默认端口被改回 3000（Windows 排除端口区间）": {
+      "tests": [
+        "tests/test_frontend_port_alignment.py"
+      ],
+      "cases": [
+        "backend/tests/test_frontend_port_alignment.py::TestFrontendPortContract::test_r1_start_sh_and_vite_defaults_match",
+        "backend/tests/test_frontend_port_alignment.py::TestFrontendPortContract::test_real_files_have_no_problems"
+      ]
+    }
+  }
+}

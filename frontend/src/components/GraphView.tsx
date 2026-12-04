@@ -1,113 +1,212 @@
 /**
  * GraphView.tsx — 知识图谱可视化（Linear 风格 · 骨架 loading）
  *
- * - 顶部 toolbar 由 App 的 TopBar 提供，这里只做"适配画布/刷新"两个轻操作
+ * - ⚠️ 2026-10-29 双模块 IA 重塑: 知识图谱不再是"页面级 toolbar + 整块画布",
+ *   而是**右抽屉**承载 (70vw 宽) ⇒ 这里的 toolbar 属于抽屉内容, 由 GraphDrawer 渲染。
+ *   本组件只做"适配画布/刷新"两个轻操作。
  * - Loading 用骨架占位代替 Spin 旋转
- * - 节点颜色：浅色系填充 + 深色文字
- * - 文档节点用粉色矩形 + MENTIONS 边粉色高亮
+ * - 节点配色：**白底 + 彩色描边 + 彩色文字**（浅色主题方案）
+ *   分类信息由描边色与标签色编码，节点底色不再承载分类 ——
+ *   七个标签类同时用彩色底，在白画布上就是一片马赛克，会盖过内容本身。
  * - 侧栏图例可点击 toggle（筛选图谱）
  */
 
-import { useEffect, useRef, useState, useCallback } from 'react'
-import { Button, Drawer, Tag, Empty, App as AntApp } from 'antd'
+import { useEffect, useRef, useState, useCallback, useMemo } from 'react'
+import { Button, Drawer, Empty, App as AntApp } from 'antd'
 import { ReloadOutlined, AimOutlined } from '@ant-design/icons'
 import { Graph } from '@antv/g6'
 import { getGraph, getNodeDetail, type GraphData, type NodeDetail } from '../api/graph'
+import { cssToken } from './employeesTokens'
+// fallback 值的唯一出处 = tokens.gen (tokens.css 的投影), 不再手写第三份 hex
+import { tokens } from '../theme/tokens.gen'
+import { LABEL_NAMES } from './graphLabels'
+import { buildGraphStatsTitle } from './graphStatsTitle'
+// ⭐ 批次 8-U: 关联节点的标题文案是纯函数, 单独成模块(不拖 G6 进单测)。
+import { buildNeighborTotalText } from './graphNeighborTitle'
+import SemanticTag from './SemanticTag'
+import { useDrawerEscape } from '../hooks/useDrawerEscape'
+import { cssVars } from '../theme/cssVars'
 
 /**
- * 节点类型 → 填充色 + 文字色
+ * 节点类型 → 强调色 token (描边 + 文字共用一套色)。
  *
- * G6 canvas 不解析 CSS var(), 必须用 hex 字面量.
- * 色值取自 tokens.css 的 Zinc 调色板 + 语义色 (亮色主题下):
- *   --node-product: #DBEAFE  (蓝)
- *   --node-feature: #D1FAE5  (绿)
- *   --node-error-code: #FFE4E6 (红)
- *   --node-policy: #FEF3C7    (黄)
- *   --node-department: #EDE9FE (紫)
- *   --node-faq: #CFFAFE      (青)
- *   --node-document: #F4F4F5  (灰)
- *
- * 暗色主题通过 ThemeToggle 切换 fill (css var override)
+ * 值来自 tokens.css 的 --node-*-accent token(两档), 经 cssToken 读取。
+ * 标签 → token 的对应关系:
+ *   Product/PricePlan → product · Feature → feature · ErrorCode → error-code
+ *   Policy → policy · Department → department · Restriction/FAQ → faq
+ *   Document → document
  */
-export const LABEL_COLORS: Record<string, string> = {
-  Product: '#DBEAFE',
-  Feature: '#D1FAE5',
-  ErrorCode: '#FFE4E6',
-  Policy: '#FEF3C7',
-  Department: '#EDE9FE',
-  Restriction: '#CFFAFE',
-  FAQ: '#CFFAFE',
-  PricePlan: '#DBEAFE',
-  Document: '#F4F4F5',
+const NODE_ACCENT_TOKEN: Record<string, string> = {
+  Product: '--node-product-accent',
+  PricePlan: '--node-product-accent',
+  Feature: '--node-feature-accent',
+  ErrorCode: '--node-error-code-accent',
+  Policy: '--node-policy-accent',
+  Department: '--node-department-accent',
+  Restriction: '--node-faq-accent',
+  FAQ: '--node-faq-accent',
+  Document: '--node-document-accent',
 }
 
-export const LABEL_TEXT_COLORS: Record<string, string> = {
-  Product: '#1E40AF',
-  Feature: '#065F46',
-  ErrorCode: '#9F1239',
-  Policy: '#92400E',
-  Department: '#5B21B6',
-  Restriction: '#155E75',
-  FAQ: '#155E75',
-  PricePlan: '#1E40AF',
-  Document: '#18181B',
+/**
+ * ⭐ canvas 读不到 CSS var —— 所以色值在组件内**现读** computed style,
+ *   而不是抄成模块级常量 (抄了就是第二份真相源, tokens.css 一改就静默漂移)。
+ *   单主题 (2026-10-29) ⇒ 色板不会变 ⇒ useMemo 依赖恒为 []。
+ */
+export interface GraphColors {
+  /** 节点强调色: 描边与文字同色 (同一语义不搞两套色) */
+  labels: Record<string, string>
+  /** 节点底色: 面板底色档。未知标签(如 Tool)用次级面兜底。 */
+  nodeFill: string
+  nodeFillFallback: string
+  /** 强调色缺失时的兜底 (中性描边, 不猜彩色) */
+  accentFallback: string
 }
 
-/** 暗色主题下节点填充 (Zinc-950 背景上的深色调) */
-export const LABEL_COLORS_DARK: Record<string, string> = {
-  Product: '#1E3A5F',
-  Feature: '#064E3B',
-  ErrorCode: '#881337',
-  Policy: '#78350F',
-  Department: '#4C1D95',
-  Restriction: '#155E75',
-  FAQ: '#155E75',
-  PricePlan: '#1E3A5F',
-  Document: '#27272A',
+export function resolveGraphColors(): GraphColors {
+  return {
+    labels: Object.fromEntries(
+      Object.entries(NODE_ACCENT_TOKEN).map(([label, token]) => [
+        label,
+        cssToken(
+          token,
+          token === '--node-document-accent' ? tokens.nodeDocumentAccent : tokens.nodeProductAccent
+        ),
+      ])
+    ),
+    nodeFill: cssToken('--node-fill', tokens.nodeFill),
+    nodeFillFallback: cssToken('--node-fill-fallback', tokens.nodeFillFallback),
+    accentFallback: cssToken('--border-strong', tokens.borderStrong),
+  }
 }
 
-export const LABEL_NAMES: Record<string, string> = {
-  Product: '内部系统',
-  Feature: '功能模块',
-  ErrorCode: '错误码',
-  Policy: '运维制度',
-  Department: '技术团队',
-  Restriction: '系统限制',
-  FAQ: '常见问题',
-  PricePlan: 'SLA 等级',
-  Document: '导入文档',
-}
-
-/** 所有标签列表（App.tsx 侧栏图例用） */
-export const ALL_LABELS = Object.keys(LABEL_NAMES)
+// LABEL_NAMES 已拆到 ./graphLabels (见该文件头部注释: 拆它是为了让本组件能被懒加载)
 
 interface GraphViewProps {
   filter?: Set<string>
   onToggleFilter?: (label: string) => void
 }
 
+/**
+ * 按标签过滤图数据。
+ *
+ * ⭐ 单独成函数的原因: **渲染与统计必须用同一套口径**。
+ *   画布画的是 filteredNodes/filteredEdges, 工具条报的是"多少节点/关系" ——
+ *   两处各算一遍, 一旦图例开始起作用, 数字与画面对不上(而且很难发现:
+ *   数字看着仍然"正常")。口径只有这一处。
+ */
+function filterGraphData(
+  data: GraphData,
+  currentFilter: Set<string>,
+): { nodes: GraphData['nodes']; edges: GraphData['edges'] } {
+  const nodes = data.nodes.filter((n) => currentFilter.has(n.label))
+  const visibleIds = new Set(nodes.map((n) => n.id))
+  const edges = data.edges.filter((e) => visibleIds.has(e.source) && visibleIds.has(e.target))
+  return { nodes, edges }
+}
+
 export default function GraphView({ filter: externalFilter, onToggleFilter }: GraphViewProps = {}) {
   const containerRef = useRef<HTMLDivElement>(null)
   const graphRef = useRef<any>(null)
   const [loading, setLoading] = useState(true)
-  const [internalFilter, setInternalFilter] = useState<Set<string>>(new Set(Object.keys(LABEL_COLORS)))
-  // 优先用外部传入的 filter（App.tsx 侧栏控制），否则用内部 state
-  const filter = externalFilter ?? internalFilter
+  /**
+   * ⭐ 被**隐藏**的标签集合(而不是"显示中的标签集合")。
+   *
+   * 为什么不是白名单: 图谱里的节点标签**不止图例那 9 种** ——
+   * 实测共享 Neo4j 有 222 个节点, 其中 8 个标签是 "Tool"(MCP 工具注册写进去的),
+   * 不在 Product/Feature/ErrorCode/Policy/... 这 9 种里。若用"白名单"语义,
+   * 这 8 个节点**永远画不出来**(把图例全关再全开也回不来), 而 API 报的
+   * node_count 仍然把它们算进去 → 工具条说 222, 画布只画 214, **数字与画面对不上**。
+   *
+   * 用"黑名单"语义: 默认全显示(数据里有啥就显示啥), 用户点图例才隐藏某一类。
+   * 标签集也跟着数据走(图例只列图里真有的类型), 于是"画出来的"永远等于"统计到的"。
+   */
+  const [hiddenLabels, setHiddenLabels] = useState<Set<string>>(new Set())
   const [rawData, setRawData] = useState<GraphData | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [detail, setDetail] = useState<NodeDetail | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
   const { message } = AntApp.useApp()
 
-  /** 渲染图（filter 或数据变化时调用） */
+  // ⭐⭐⭐ 8-W: ESC 兜底 —— 节点详情抽屉用了 `autoFocus={false}`,
+  //   焦点不在面板里 ⇒ rc-drawer 自己的 ESC 处理器收不到按键
+  //   ⇒ 必须由本 hook 在 document 上兜, 否则 ESC 关不掉这个抽屉。
+  const closeDetailDrawer = useCallback(() => {
+    setDetail(null)
+    setDetailLoading(false)
+  }, [])
+  useDrawerEscape(!!detail || detailLoading, closeDetailDrawer)
+
+  // ⭐ canvas 读不到 CSS var, 所以色值在组件内现读 computed style。
+  //   单主题 (2026-10-29) ⇒ 色板不会变 ⇒ memo 依赖恒为 []。
+  const colors = useMemo(() => resolveGraphColors(), [])
+
+  /** 图里实际出现的标签集合(数据驱动, 不写死)。 */
+  const dataLabels = useMemo(() => {
+    const labels = new Set<string>()
+    for (const n of rawData?.nodes ?? []) labels.add(n.label)
+    return labels
+  }, [rawData])
+
+  /** 生效的过滤集: 外部传入优先; 否则 = 数据里出现的标签 - 用户关掉的。 */
+  const filter = useMemo(() => {
+    if (externalFilter) return externalFilter
+    const next = new Set(dataLabels)
+    for (const l of hiddenLabels) next.delete(l)
+    return next
+  }, [externalFilter, dataLabels, hiddenLabels])
+
+  /**
+   * 当前**画出来**的节点/关系数（筛选后）。
+   * 与 renderGraph 用的是同一个 filterGraphData —— 口径只有一处，见该函数注释。
+   */
+  const { visibleNodeCount, visibleEdgeCount } = useMemo(() => {
+    if (!rawData) return { visibleNodeCount: 0, visibleEdgeCount: 0 }
+    const { nodes, edges } = filterGraphData(rawData, filter)
+    return { visibleNodeCount: nodes.length, visibleEdgeCount: edges.length }
+  }, [rawData, filter])
+
+  /**
+   * ⭐⭐ 关联节点的**标题文案** (2026-10-31 批次 8-U)。
+   *
+   *   · `neighbors_total` = 权限过滤后的**真实条数**(后端下发, 不限 50);
+   *   · `neighbors`       = 只取**前 50 条**的列表。
+   *   ⇒ 两者不等时必须**说清楚**「只显示前 N 条」——
+   *     否则「关联节点（50）」会被读成"一共就 50 个"(8-U 实测的假话)。
+   *   ⇒ 后端没下发总数时**退回显示条数**(不假装知道总数)。
+   */
+  const neighborTotalText = useMemo(
+    () =>
+      buildNeighborTotalText({
+        shown: detail?.neighbors.length ?? 0,
+        total: detail?.neighbors_total,
+      }),
+    [detail],
+  )
+
+  /**
+   * 工具条 tooltip 里的**总数**文案 (2026-10-30 批次 8-N, G-19)。
+   * 实现与理由见 graphStatsTitle.ts —— 单独成模块是为了让单测不必拖进 G6。
+   */
+  const statsTitle = useMemo(() => buildGraphStatsTitle(rawData?.stats), [rawData])
+
+  /**
+   * 每种标签各有几个节点（图例上标数量）。
+   * 没有它, "点了某类图例但数字没变"对用户是谜 —— 真相是那一类本来就没有节点。
+   */
+  const labelCounts = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const n of rawData?.nodes ?? []) {
+      counts.set(n.label, (counts.get(n.label) ?? 0) + 1)
+    }
+    return counts
+  }, [rawData])
+
+  /** 渲染图（filter / 数据 / 主题变化时调用） */
   const renderGraph = useCallback((data: GraphData, currentFilter: Set<string>) => {
     if (!containerRef.current) return
 
-    const filteredNodes = data.nodes.filter((n) => currentFilter.has(n.label))
-    const visibleIds = new Set(filteredNodes.map((n) => n.id))
-    const filteredEdges = data.edges.filter(
-      (e) => visibleIds.has(e.source) && visibleIds.has(e.target)
-    )
+    const { nodes: filteredNodes, edges: filteredEdges } = filterGraphData(data, currentFilter)
 
     if (graphRef.current) {
       graphRef.current.destroy()
@@ -135,13 +234,16 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
         style: {
           size: (d: any) => (d?.data?.label === 'Document' ? [46, 26] : 22),
           radius: (d: any) => (d?.data?.label === 'Document' ? 6 : 11),
+          // ⭐ 面板底色 + 彩色描边。分类由描边色编码, 底色不再承载分类 ——
+          //   七个标签类同时用彩色底, 在画布上就是一片马赛克。
           fill: (d: any) => {
             const label = d?.data?.label
-            const isDark = document.documentElement.dataset.theme === 'dark'
-            const map = isDark ? LABEL_COLORS_DARK : LABEL_COLORS
-            return map[label] || (isDark ? '#27272A' : '#F4F4F5')
+            return colors.labels[label] ? colors.nodeFill : colors.nodeFillFallback
           },
-          stroke: document.documentElement.dataset.theme === 'dark' ? '#3F3F46' : '#E4E4E7',
+          stroke: (d: any) => {
+            const label = d?.data?.label
+            return colors.labels[label] || colors.accentFallback
+          },
           lineWidth: 1.5,
           labelText: (d: any) => {
             const name: string = d?.data?.name || ''
@@ -149,13 +251,20 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
           },
           labelPlacement: 'bottom',
           labelFontSize: 11,
-          labelFill: document.documentElement.dataset.theme === 'dark' ? '#FAFAFA' : '#18181B',
+          // 标签文字也用分类色 —— 与描边同色, 同一语义不搞两套色
+          labelFill: (d: any) => {
+            const label = d?.data?.label
+            return colors.labels[label] || cssToken('--text-primary', tokens.textPrimary)
+          },
           labelFontWeight: 500,
         },
       },
       edge: {
         style: {
-          stroke: (d: any) => (d?.data?.type === 'MENTIONS' ? '#f9a8d4' : '#D9D9D9'),
+          stroke: (d: any) =>
+            d?.data?.type === 'MENTIONS'
+              ? cssToken('--node-faq-accent', tokens.nodeFaqAccent)
+              : cssToken('--border-subtle', tokens.borderSubtle),
           strokeWidth: 1,
           endArrow: true,
           endArrowSize: 5,
@@ -186,7 +295,7 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
 
     graph.render()
     graphRef.current = graph
-  }, [])
+  }, [colors])
 
   /** 加载数据 */
   const loadGraph = useCallback(async () => {
@@ -195,13 +304,12 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
     try {
       const data = await getGraph()
       setRawData(data)
-      renderGraph(data, filter)
     } catch (e: any) {
       setError(e.message)
     } finally {
       setLoading(false)
     }
-  }, [filter, renderGraph])
+  }, [])
 
   useEffect(() => {
     loadGraph()
@@ -213,27 +321,47 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
     }
   }, [])
 
-  /** 切换图例 toggle（点击即过滤） */
+  /**
+   * 画图: 数据或过滤集变化时重画。
+   * ⭐ 这里**只留这一条**渲染路径 —— 之前是 loadGraph 里直接 renderGraph(data, filter),
+   *   图例 toggle 时又手动 renderGraph(rawData, next): 两处调用, 口径容易漂。
+   *   现在 filter 由数据派生, 数据或过滤一变这个 effect 就跑, 画布与统计永远同步。
+   */
+  useEffect(() => {
+    if (rawData) renderGraph(rawData, filter)
+  }, [rawData, filter, renderGraph])
+
+  /** 切换图例 toggle（点击即过滤/恢复显示） */
   const toggleLabel = (label: string) => {
     if (onToggleFilter) {
       onToggleFilter(label)
       return
     }
-    const next = new Set(internalFilter)
-    if (next.has(label)) next.delete(label)
-    else next.add(label)
-    setInternalFilter(next)
-    if (rawData) renderGraph(rawData, next)
+    // 只改"隐藏集", 生效的过滤集由它派生 → 画布重画交给上面那个 effect
+    setHiddenLabels((prev) => {
+      const next = new Set(prev)
+      if (next.has(label)) next.delete(label)
+      else next.add(label)
+      return next
+    })
   }
 
   return (
-    <div style={styles.layout}>
+    <div className="graph-layout">
       {/* 工具条：极简、右侧对齐 */}
-      <div style={styles.toolbar}>
-        <span style={styles.stats}>
-          {(rawData?.stats?.node_count ?? 0)} 节点 · {(rawData?.stats?.edge_count ?? 0)} 关系
+      <div className="graph-toolbar">
+        <span
+          className="graph-stats"
+          data-testid="graph-stats"
+          title={statsTitle}
+        >
+          {/* ⭐ 显示的是**当前画出来的**数量, 不是 API 的全量 ——
+              图例一能筛选, 全量数字就成了"没有反馈的假数据": 点了图例之后
+              画布少了一半, 工具条还写着全量, 用户无从判断筛选是否生效。
+              全量放在 title 里, 需要时能查。 */}
+          {visibleNodeCount} 节点 · {visibleEdgeCount} 关系
         </span>
-        <div style={{ flex: 1 }} />
+        <div className="knowledge-graph-toolbar-spacer" />
         <Button icon={<AimOutlined />} size="small" onClick={() => graphRef.current?.fitView()}>
           适配
         </Button>
@@ -243,25 +371,85 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
       </div>
 
       {/* 画布 */}
-      <div style={styles.canvasWrap}>
+      <div className="graph-canvas-wrap">
         {/* 加载骨架（替代 Spinner 旋转） */}
         {loading && (
-          <div style={styles.loadingOverlay}>
-            <div className="skeleton" style={{ width: 140, height: 12, borderRadius: 4, marginBottom: 12 }} />
-            <div className="skeleton" style={{ width: 220, height: 12, borderRadius: 4, marginBottom: 12 }} />
-            <div className="skeleton" style={{ width: 180, height: 12, borderRadius: 4 }} />
+          <div className="graph-loading-overlay">
+            <div className="skeleton knowledge-skeleton-line-140" />
+            <div className="skeleton knowledge-skeleton-line-220" />
+            <div className="skeleton knowledge-skeleton-line-180" />
           </div>
         )}
 
         {/* 错误态 */}
         {error && !loading && (
-          <div style={styles.center}>
+          <div className="graph-center">
             <Empty description={error} />
           </div>
         )}
 
         {/* G6 画布 */}
-        <div ref={containerRef} style={styles.canvas} />
+        <div ref={containerRef} className="graph-canvas" />
+
+        {/* ⭐ 图例 (可点击筛选)
+         *
+         * ⚠️ 为什么这里补上它: 本文件头注释一直写着"侧栏图例可点击 toggle
+         *   (筛选图谱)", styles.legend / legendTitle / legendItem 三个样式
+         *   与 toggleLabel() 也都在, 但 **JSX 从未渲染过** —— 于是:
+         *     · toggleLabel 是死代码 (git 913d8fe 引入后一次都没被调用)
+         *     · 用户按文档预期找不到图例, 也无法按节点类型过滤
+         *   文档承诺的功能与实际行为不一致, 这本身就是缺陷。
+         *   这里把预留的零件接上, 而不是删掉它们 —— 筛选能力对"节点很多的
+         *   图谱"是真需求(一次只看某一类节点), 而且 App.tsx 传的是
+         *   <GraphView /> (无 props), 走内部 filter 即可, 不必动 App。
+         *
+         * 可访问性: 用 button + aria-pressed 表达"该类型当前是否参与显示",
+         *   而不是只靠颜色/透明度 —— 颜色区分对读屏用户没有意义。
+         */}
+        {/* ⚠️ 数据没到之前不渲染图例: 图例上标着"每类有多少节点",
+         *   那是数据驱动的 —— 数据没来时显示一个"0 节点"的图例是在骗人。
+         *   同理, 图里一个节点都没有时也不显示图例(空壳没有意义)。 */}
+        {rawData && dataLabels.size > 0 && (
+        <div className="graph-legend" data-testid="graph-legend">
+          <div className="graph-legend-title">图例 · 点击筛选</div>
+          {/* ⭐ 图例条目**跟着数据走**(只列图里真有的标签):
+              写死那 9 种标签会漏掉 Tool 这类"别处写进来的"标签 ——
+              实测共享图谱 222 个节点里有 8 个 Tool, 它们不在那 9 种里,
+              于是永远画不出来, 而接口报的 node_count 仍把它们算进去 →
+              工具条数字与画面对不上。数据驱动就没有这个漏。 */}
+          {Array.from(dataLabels).map((label) => {
+            const on = filter.has(label)
+            const count = labelCounts.get(label) ?? 0
+            const empty = count === 0
+            const name = LABEL_NAMES[label] || label
+            return (
+              <button
+                key={label}
+                type="button"
+                aria-pressed={on}
+                data-testid={`graph-legend-${label}`}
+                disabled={empty}
+                title={empty ? `${name}: 暂无节点` : on ? `隐藏${name}` : `显示${name}`}
+                className="fe-graph-legend-item"
+                style={cssVars({
+                  '--fe-opacity': empty ? 0.4 : on ? 1 : 0.35,
+                  // 关闭态不能只靠透明度: 文字也要能区分 (色觉障碍)
+                  '--fe-text-decoration': on ? 'none' : 'line-through',
+                  '--fe-cursor': empty ? 'default' : 'pointer',
+                })}
+                onClick={() => toggleLabel(label)}
+              >
+                <span
+                  className="knowledge-graph-dot fe-graph-dot fe-bg fe-border" style={cssVars({ '--fe-bg': colors.labels[label] ? colors.nodeFill : colors.nodeFillFallback, '--fe-border': `1px solid ${colors.labels[label] || colors.accentFallback}` })}
+                />
+                <span>{name}</span>
+                {/* 数量: 让图例本身带信息, 也让"点了没反应"(该类型本就 0 节点)可解释 */}
+                <span className="knowledge-graph-legend-count">{count}</span>
+              </button>
+            )
+          })}
+        </div>
+        )}
       </div>
 
       {/* 节点详情 Drawer */}
@@ -272,32 +460,62 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
             : '节点详情'
         }
         open={!!detail || detailLoading}
-        onClose={() => {
-          setDetail(null)
-          setDetailLoading(false)
-        }}
-        width={400}
+        onClose={closeDetailDrawer}
+        // ⭐⭐⭐ 8-W: 响应式宽度 —— 窄屏上 400px 固定宽会把抽屉推出视口。
+        //   与 stores/drawer.ts 的 DRAWER_WIDTHS 同一套写法 (min + 100vw)。
+        width="min(400px, 100vw)"
+        /**
+         * ⭐⭐⭐ 8-W: **非模态** —— 与全局抽屉 AppDrawer 同一条规则。
+         *
+         * 这一层是**嵌套**抽屉(它渲染在 AppDrawer 的 graph 档内容里),
+         * 而 antd Drawer 默认带全屏遮罩 ⇒ 点开节点的瞬间, 一层遮罩
+         * **同时锁死左栏与图谱画布**, 连画布本身都点不动。
+         * ⇒ mask={false}: 遮罩不挡路, 图谱画布仍可点。
+         *
+         * ⚠️ 已知边界(本批**不做**, 如实登记):
+         *   这里仍是**第二个抽屉外壳**(嵌套)。仓库约定是"外壳归 AppDrawer",
+         *   但节点详情是**图谱抽屉的二级面板** —— 把它收进全局 store 会
+         *   **顶掉图谱抽屉本身**(全局抽屉只有一个 kind)。
+         *   要彻底消掉它得把它改成图谱抽屉内的内联面板(UI 改造, 且该路径
+         *   当前**零 e2e 覆盖**)⇒ 本批只修"看得见的症状"(遮罩 + 宽度),
+         *   结构那一层留到有浏览器级覆盖时再做。
+         */
+        mask={false}
+        /**
+         * ⭐⭐ 8-W: **不抢焦点** —— 与 AppDrawer 同一条规则。
+         *   非模态面板不该把用户的位置拽走。规则由 drawerFamily 守卫统一守。
+         *
+         * ⚠️⚠️ 代价: 因为不抢焦点, rc-drawer 的 ESC 处理器(挂在面板上)收不到按键
+         *   ⇒ 必须由 `useDrawerEscape` 在 document 层兜住 (见下面那行 hook 调用)。
+         */
+        autoFocus={false}
       >
         {detailLoading && (
           <div>
-            <div className="skeleton" style={{ width: '60%', height: 12, borderRadius: 4, marginBottom: 10 }} />
-            <div className="skeleton" style={{ width: '90%', height: 12, borderRadius: 4, marginBottom: 10 }} />
-            <div className="skeleton" style={{ width: '70%', height: 12, borderRadius: 4 }} />
+            <div className="skeleton knowledge-skeleton-line-60pct" />
+            <div className="skeleton knowledge-skeleton-line-90pct" />
+            <div className="skeleton knowledge-skeleton-line-70pct" />
           </div>
         )}
         {detail && (
           <>
-            <Tag color={LABEL_TEXT_COLORS[detail.label]?.replace('#', '')}>
+            {/* ⚠️ 分类标签走 SemanticTag: 把 hex 塞给 antd Tag 的 color prop 会走
+               "自定义色"反色逻辑 —— 浅底上就是深底白字, 可读性直接崩掉。 */}
+            <SemanticTag tone={colors.labels[detail.label] || cssToken('--text-tertiary', tokens.textTertiary)}>
               {LABEL_NAMES[detail.label] || detail.label}
-            </Tag>
-            <div style={{ marginTop: 16 }}>
+            </SemanticTag>
+            <div className="knowledge-graph-attrs">
               {Object.entries(detail.node).map(([k, v]) => (
-                <div key={k} style={styles.attrRow}>
-                  <span style={styles.attrKey}>{k}</span>
-                  <span style={{
-                    ...styles.attrVal,
-                    display: ['description', 'content', 'answer', 'name'].includes(k) ? 'block' : 'inline',
-                  }}>
+                <div key={k} className="graph-attr-row">
+                  <span className="graph-attr-key">{k}</span>
+                  <span
+                    className="fe-graph-attr-val"
+                    style={cssVars({
+                      '--fe-display': ['description', 'content', 'answer', 'name'].includes(k)
+                        ? 'block'
+                        : 'inline',
+                    })}
+                  >
                     {String(v).length > 300 ? String(v).slice(0, 300) + '…' : String(v)}
                   </span>
                 </div>
@@ -305,19 +523,18 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
             </div>
             {detail.neighbors.length > 0 && (
               <>
-                <h4 style={{ margin: '16px 0 8px', fontSize: 14, fontWeight: 600 }}>
-                  关联节点（{detail.neighbors.length}）
+                <h4 className="knowledge-graph-neighbors-title">
+                  {/* ⭐⭐ 2026-10-31 批次 8-U: 括号里的数是**权限过滤后的真实总数**
+                      (后端 neighbors_total), 不是"当前显示了几条"。
+                      列表只取前 50 条 ⇒ 被截断时必须说清楚"只显示前 N 条" ——
+                      否则「关联节点（50）」会被读成"一共就 50 个"。 */}
+                  关联节点（{neighborTotalText}）
                 </h4>
                 {detail.neighbors.map((nb, i) => (
-                  <div key={i} style={styles.neighborRow}>
-                    <span style={{
-                      width: 10, height: 10, borderRadius: '50%',
-                      background: LABEL_COLORS[nb.label] || '#F4F4F5',
-                      border: `1px solid ${LABEL_TEXT_COLORS[nb.label] || '#ccc'}`,
-                      flexShrink: 0,
-                    }} />
-                    <span style={{ fontWeight: 500 }}>{nb.name}</span>
-                    <span style={{ color: 'var(--text-tertiary)', fontSize: 'var(--text-xs)', marginLeft: 'auto' }}>
+                  <div key={i} className="graph-neighbor-row">
+                    <span className="knowledge-graph-dot fe-graph-dot fe-bg fe-border" style={cssVars({ '--fe-bg': colors.labels[nb.label] ? colors.nodeFill : colors.nodeFillFallback, '--fe-border': `1px solid ${colors.labels[nb.label] || colors.accentFallback}` })} />
+                    <span className="knowledge-graph-neighbor-name">{nb.name}</span>
+                    <span className="knowledge-graph-neighbor-relation">
                       {nb.direction === 'out' ? '→' : '←'} {nb.relation}
                     </span>
                   </div>
@@ -331,108 +548,3 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
   )
 }
 
-const styles: Record<string, React.CSSProperties> = {
-  layout: {
-    display: 'flex',
-    flexDirection: 'column',
-    height: '100%',
-  },
-  toolbar: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--space-2)',
-    padding: 'var(--space-2) var(--space-4)',
-    borderBottom: '1px solid var(--border-default)',
-    flexShrink: 0,
-  },
-  stats: {
-    fontSize: 'var(--text-xs)',
-    color: 'var(--text-tertiary)',
-  },
-  canvasWrap: {
-    flex: 1,
-    position: 'relative',
-    background: 'var(--bg-canvas)',
-    overflow: 'hidden',
-  },
-  loadingOverlay: {
-    position: 'absolute',
-    inset: 0,
-    zIndex: 10,
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    background: 'rgba(255,255,255,0.85)',
-  },
-  center: {
-    position: 'absolute',
-    inset: 0,
-    zIndex: 10,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  canvas: {
-    width: '100%',
-    height: '100%',
-  },
-  attrRow: {
-    marginBottom: 'var(--space-2)',
-    fontSize: 'var(--text-sm)',
-  },
-  attrKey: {
-    color: 'var(--text-tertiary)',
-    marginRight: 'var(--space-2)',
-    fontSize: 'var(--text-xs)',
-  },
-  attrVal: {
-    color: 'var(--text-primary)',
-    wordBreak: 'break-all',
-  },
-  neighborRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--space-2)',
-    padding: '6px 0',
-    fontSize: 'var(--text-sm)',
-    borderBottom: '1px solid var(--border-subtle)',
-  },
-  legend: {
-    position: 'absolute',
-    top: 16,
-    right: 16,
-    padding: 'var(--space-3)',
-    background: 'var(--bg-canvas)',
-    border: '1px solid var(--border-default)',
-    borderRadius: 'var(--radius-md)',
-    boxShadow: 'var(--shadow-md)',
-    zIndex: 1000,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 4,
-    minWidth: 120,
-    maxHeight: 'calc(100% - 32px)',
-    overflowY: 'auto',
-  },
-  legendTitle: {
-    fontSize: 'var(--text-xs)',
-    color: 'var(--text-tertiary)',
-    fontWeight: 600,
-    marginBottom: 2,
-    letterSpacing: 0.3,
-  },
-  legendItem: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    padding: '2px 0',
-    background: 'transparent',
-    border: 'none',
-    cursor: 'pointer',
-    fontSize: 'var(--text-xs)',
-    color: 'var(--text-secondary)',
-    textAlign: 'left',
-    transition: 'opacity 0.12s ease',
-  },
-}

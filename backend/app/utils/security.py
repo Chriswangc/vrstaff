@@ -12,8 +12,6 @@
 """
 
 import re
-from typing import Tuple
-
 
 # ============================================================
 # 敏感信息正则模式
@@ -59,13 +57,13 @@ def mask_email(email: str) -> str:
     return "***@***"
 
 
-def detect_sensitive(text: str) -> Tuple[bool, list[str]]:
+def detect_sensitive(text: str) -> tuple[bool, list[str]]:
     """
     检测文本中是否包含敏感信息
-    
+
     参数:
         text: 待检测文本
-    
+
     返回:
         (has_sensitive, detected_types)
         - has_sensitive: 是否包含敏感信息
@@ -83,13 +81,13 @@ def detect_sensitive(text: str) -> Tuple[bool, list[str]]:
     return len(detected) > 0, detected
 
 
-def mask_sensitive(text: str) -> Tuple[str, bool]:
+def mask_sensitive(text: str) -> tuple[str, bool]:
     """
     对文本中的敏感信息进行脱敏处理
-    
+
     参数:
         text: 原始文本
-    
+
     返回:
         (masked_text, was_masked)
         - masked_text: 脱敏后的文本
@@ -97,22 +95,22 @@ def mask_sensitive(text: str) -> Tuple[str, bool]:
     """
     masked = text
     was_masked = False
-    
+
     # 按顺序替换，避免相互干扰
     if PHONE_PATTERN.search(masked):
         masked = PHONE_PATTERN.sub(lambda m: mask_phone(m.group()), masked)
         was_masked = True
-    
+
     if ID_CARD_PATTERN.search(masked):
         masked = ID_CARD_PATTERN.sub(lambda m: mask_id_card(m.group()), masked)
         was_masked = True
-    
+
     if BANK_CARD_PATTERN.search(masked):
         masked = BANK_CARD_PATTERN.sub(lambda m: mask_bank_card(m.group()), masked)
         was_masked = True
-    
+
     if EMAIL_PATTERN.search(masked):
         masked = EMAIL_PATTERN.sub(lambda m: mask_email(m.group()), masked)
         was_masked = True
-    
+
     return masked, was_masked

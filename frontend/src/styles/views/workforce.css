@@ -1,0 +1,1080 @@
+/* ============================================================
+ * styles/views/workforce.css —— 任务编排与观测
+ *
+ * 由 scripts/dev/codemod_inline_styles.mjs 从内联样式迁移而来（2026-10-29 · T18）。
+ * 纪律：只放类与结构，色值/间距一律 var(--token)；算不出来的动态值留内联。
+ * 相同声明已合并成一条规则（选择器列表）⇒ 改一处生效。
+ * ============================================================ */
+
+/* DashboardView.tsx */
+.workforce-kpi-relation-suffix
+{
+  font-size: var(--text-md);
+  color: var(--text-tertiary);
+  margin-left: var(--space-2);
+}
+
+/* DashboardView.tsx */
+.workforce-ranking-row
+{
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 12px;
+}
+
+/* DashboardView.tsx */
+.workforce-dashboard-row
+{
+  flex: 1;
+  color: var(--text-primary);
+  font-size: var(--text-base);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* DashboardView.tsx */
+.workforce-dashboard-node-name
+{
+  color: var(--text-primary);
+}
+
+/* DashboardView.tsx · ObservabilityPage.tsx */
+.workforce-dashboard-updated-at,
+.workforce-obs-note
+{
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+}
+
+/* DagCanvas.tsx */
+.workforce-dag-canvas
+{
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  padding: var(--space-4);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
+/* DagCanvas.tsx */
+.workforce-dag-legend
+{
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  padding-bottom: var(--space-3);
+  flex-shrink: 0;
+}
+
+/* DagCanvas.tsx */
+.workforce-dag-legend-item
+{
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+/* DagCanvas.tsx */
+.workforce-dag-node-dot
+{
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-xs);
+  background: var(--node-fill);
+  flex-shrink: 0;
+}
+
+/* DagCanvas.tsx */
+.workforce-dag-legend-edges
+{
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  margin-left: auto;
+}
+
+/* DagCanvas.tsx —— 图例里的**线样本**(与画布上的边共用同一份样式常量)。
+   ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-c): 这个类此前**有类名无规则** ——
+   <svg> 是 inline 元素, 与旁边的文字**基线错位**, 图例行看着是歪的。
+   ⇒ 规则写明: 样本 inline-block + 垂直居中 + 不参与 flex 压缩。 */
+.dag-legend-sample
+{
+  display: inline-block;
+  vertical-align: middle;
+  flex: none;
+}
+
+/* DagCanvas.tsx —— 次要说明文字(不带 margin-left 的那一份)。
+   ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-c): 这个类此前**有类名无规则**
+   (CSS 里只有多了一个 `-ml-auto` 的近亲) ⇒ 补上, 两处共用同一档字号/颜色。 */
+.workforce-dag-fit-button
+{
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+/* DagCanvas.tsx */
+.workforce-dag-canvas-scroll
+{
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+/* ---------- DagCanvas.tsx · 「适应画布」(2026-11-19 UX-v4 · 设计 P1-6) ----------
+   ⭐ 为什么 SVG 元素要**正好等于节点群**: 此前 SVG 铺满容器而 viewBox 固定
+     `0 0 1400 620` ⇒ 容器宽高比与拓扑不一致时, preserveAspectRatio=meet
+     会留出上下两条空白带 ⇒ 节点群只占画布 ~66% 面积, 其余是空的。
+   ⇒ 现在: 尺寸由 JS 量出来(见 DagCanvas.tsx::computeFit)写进 CSS 变量,
+     SVG 元素 = 节点群外接矩形 + 余量 ⇒ 节点群占画布 ≈ 100%
+     (口径: 节点群外接矩形 / SVG 元素外接矩形, 验收 ≥ 75%)。 */
+.dag-block-fit
+{
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+}
+
+.dag-block-w--fit
+{
+  width: var(--dag-fit-w, 100%);
+  height: var(--dag-fit-h, 100%);
+  /* ⭐ 窄屏下容器只有 ~343px ⇒ SVG 保持 1000px 最小宽度, 容器横向滚动
+     (容器 overflow:auto) —— 宁可滚动, 不要把 22 个节点压成一团。 */
+  min-width: 1000px;
+  max-width: 100%;
+  display: block;
+}
+
+/* DagCanvas.tsx */
+.workforce-dag-node-label
+{
+  user-select: none;
+}
+
+/* ObservabilityPage.tsx · OrchestrationPage.tsx —— 页面容器
+   （F1 统一口径: padding 32 / 居中限宽 1600, 与 chief·office·roster 同一形态;
+    此前 16/20 且无限宽 —— 超宽屏上指标卡一行拉到 2000px+） */
+.obs-block,
+.orch-block
+{
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  padding: var(--page-padding);
+  max-width: var(--content-max-width);
+  margin: 0 auto;
+  width: 100%;
+}
+
+/* ObservabilityPage.tsx · OrchestrationPage.tsx */
+.workforce-obs-toolbar,
+.workforce-orch-toolbar
+{
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding-bottom: var(--space-3);
+  flex-shrink: 0;
+}
+
+/* ObservabilityPage.tsx · OrchestrationPage.tsx */
+.workforce-obs-body,
+.workforce-orch-body
+{
+  flex: 1;
+  min-height: 0;
+}
+
+/* ObservabilityPage.tsx */
+.workforce-obs-dashboard-skeleton
+{
+  height: 240px;
+}
+
+/* ObservabilityPage.tsx */
+.workforce-obs-cost-panel
+{
+  padding: var(--space-2) 0;
+}
+
+/* ObservabilityPage.tsx */
+.workforce-obs-column
+{
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* ObservabilityPage.tsx · AutonomyPanel.tsx —— 指标卡网格（F1 两档统一:
+   指标卡 180px；此前 trace 170 / golden 180 / 自主运行 130 三种 ——
+   且 AutonomyPanel 的 130px 类**没有 CSS 规则**（codemod 搬迁丢失）,
+   漏斗一直退化成堆叠块, 并到本规则顺带修掉） */
+.workforce-metric-grid,
+.workforce-golden-metric-grid
+{
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: var(--space-3);
+}
+
+/* ---------- 观测指标卡: 按语义分 2 组 × 4 张 (2026-11-19 UX-v3 · 设计 P1-5)
+   ⭐ 此前八张卡在一个 auto-fill 网格里 ⇒ 1600px 视口排成 5 + 3 ⇒
+     第二排留 848px 的空 ⇒ 画面像"渲染坏了"。
+   ⇒ 现在每组一排 4 列, 列数走 --card-cols (与主管页四个区块同口径)。 */
+.obs-metric-groups
+{
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.obs-metric-group
+{
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.obs-metric-group-title
+{
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.obs-metric-grid
+{
+  display: grid;
+  grid-template-columns: repeat(var(--card-cols), minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+/* ObservabilityPage.tsx */
+.workforce-obs-summary-skeleton
+{
+  height: 64px;
+  grid-column: 1 / -1;
+}
+
+/* ObservabilityPage.tsx */
+.workforce-obs-summary-empty
+{
+  grid-column: 1 / -1;
+}
+
+/* ObservabilityPage.tsx */
+.obs-metric-card
+{
+  padding: var(--space-3) var(--space-4);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+}
+
+/* ObservabilityPage.tsx */
+.workforce-metric-label
+{
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  margin-bottom: 4px;
+}
+
+/* ObservabilityPage.tsx */
+.workforce-metric-value-stat
+{
+  font-size: var(--text-stat);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+/* ObservabilityPage.tsx */
+.workforce-metric-caption
+{
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  margin-top: var(--space-1);
+}
+
+/* ---------- RecentRunsPanel.tsx · 「最近运行」列表 (设计 P2-5 · 2026-11-23) ----------
+   ⭐ 四态各有各的**长相**: 骨架 / 失败 / 降级 / 真空态 / 有数据 ——
+     降级那一态不许长得像"没有"(两个状态在数据上完全一样: traces 都是 [])。
+   ⚠️ 窄屏 (375px) 放不下五列 ⇒ 容器横向滚动, 而不是把列裁掉。 */
+.obs-recent-runs
+{
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.obs-recent-runs-head
+{
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.obs-recent-runs-title
+{
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.obs-recent-runs-wrap
+{
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.obs-recent-runs-skeleton
+{
+  height: 96px;
+}
+
+.obs-recent-runs-empty
+{
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+}
+
+/* run_id 可能很长 (uuid) ⇒ 视觉上截断, title 里给全量 */
+.obs-recent-runs-run
+{
+  display: inline-block;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-primary);
+}
+
+.obs-recent-runs-time
+{
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.obs-recent-runs-num
+{
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.obs-recent-runs-status
+{
+  display: inline-flex;
+  align-items: center;
+}
+
+.obs-recent-runs-caption
+{
+  font-size: var(--text-xs);
+  line-height: var(--leading-body);
+  color: var(--text-tertiary);
+}
+
+/* ---------- AutonomyPanel.tsx · 「巡检没在跑」提示条 ----------
+   ⭐ 2026-11-19 批次 UX-v4 (PRD B-01-b · AI 规约 §5.2):
+     四个 super-agent 开关的共同前置是「巡检在跑」⇒ 开关开了而巡检没跑,
+     已开启的机制**不会生效**。这条提示必须出现在面板上, 否则用户会把
+     「开关 = 开」读成「机制 = 在跑」。
+   ⚠️ 文字色走 --text-primary / --text-secondary (在 --warning-soft 底上
+     ≥ 5.4:1); --warning 只作**图形** (左侧条, 3:1 够) —— --warning 本身
+     在 --warning-soft 上只有 4.47:1, 拿它当小字色会差 AA 一线。 */
+.obs-autonomy-blocker
+{
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-bottom: var(--space-3);
+  padding: var(--space-3);
+  background: var(--warning-soft);
+  border: 1px solid var(--border-default);
+  border-left: 3px solid var(--warning);
+  border-radius: var(--radius-md);
+}
+
+.obs-autonomy-blocker-title
+{
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.obs-autonomy-blocker-text
+{
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+/* ---------- AutonomyFunnel.tsx · 「二筛采纳 → 建成任务」真漏斗 ----------
+   ⭐ 2026-11-19 后端批次 B3: `llm_accepted`(二筛采纳) 与 `task_created`(真建出任务)
+     **不再是同一个数** ⇒ 差值 = 新增桶 `task_create_failed` ⇒ 这才画得出真漏斗。
+   ⚠️ 窄屏（375px）必须能折行 ⇒ flex-wrap + 差额行独占一行。 */
+.obs-autonomy-flow
+{
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+  padding: var(--space-3);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+}
+
+.obs-autonomy-flow-stage
+{
+  display: flex;
+  flex-direction: column;
+  min-width: 96px;
+}
+
+.obs-autonomy-flow-arrow
+{
+  color: var(--text-tertiary);
+  font-size: var(--text-md);
+  line-height: var(--leading-display);
+}
+
+.obs-autonomy-flow-note
+{
+  flex: 1 1 100%;
+  font-size: var(--text-xs);
+  line-height: var(--leading-body);
+  color: var(--text-secondary);
+}
+
+/* ⚠️ 数据异常（差额 ≠ 后端「建任务失败」桶）—— 用危险色, 但只作**文字**:
+   --danger(#BE123C) 在 --bg-canvas 上 ≥ 4.5:1, 可直接当小字色。 */
+.obs-autonomy-flow-anomaly
+{
+  flex: 1 1 100%;
+  font-size: var(--text-xs);
+  line-height: var(--leading-body);
+  color: var(--danger);
+}
+
+/* ---------- AutonomyReadPolicy.tsx · 投机只读预跑可用性 ----------
+   ⚠️ 文字一律 --text-primary/--text-secondary（≥ 4.5:1）;
+     --danger / --success / --warning 只作**图形**（左侧条, 3:1 够）。 */
+.obs-autonomy-readpolicy
+{
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+  padding: var(--space-3);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-default);
+  border-left: 3px solid var(--border-strong);
+  border-radius: var(--radius-md);
+}
+
+.obs-autonomy-readpolicy--blocked
+{
+  background: var(--danger-soft);
+  border-left-color: var(--danger);
+}
+
+.obs-autonomy-readpolicy--ok
+{
+  background: var(--success-soft);
+  border-left-color: var(--success);
+}
+
+.obs-autonomy-readpolicy--unknown
+{
+  background: var(--warning-soft);
+  border-left-color: var(--warning);
+}
+
+.obs-autonomy-readpolicy-title
+{
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: var(--leading-display);
+  color: var(--text-primary);
+}
+
+.obs-autonomy-readpolicy-text
+{
+  font-size: var(--text-xs);
+  line-height: var(--leading-body);
+  color: var(--text-secondary);
+}
+
+.obs-autonomy-readpolicy-row
+{
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: var(--space-3);
+}
+
+/* ---------- 事实表: 员工名下 server 的风险档分布 ----------
+   ⚠️ 窄屏（375px）放不下 5 列 ⇒ 容器横向滚动, 而不是把表头裁掉
+   （裁掉 = 用户看不到 DESTRUCTIVE 这一档 ⇒ 事实表就不完整了）。 */
+.obs-autonomy-facts-wrap
+{
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.obs-autonomy-facts
+{
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.obs-autonomy-facts-caption
+{
+  padding-bottom: var(--space-1);
+  text-align: left;
+  color: var(--text-tertiary);
+}
+
+.obs-autonomy-facts th,
+.obs-autonomy-facts td
+{
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: left;
+  color: var(--text-secondary);
+}
+
+.obs-autonomy-facts thead th
+{
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+/* ObservabilityPage.tsx */
+.workforce-obs-section-head
+{
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: 8px;
+}
+
+/* ---------- 2026-11-19 批次 UX-v4 · 设计 P1-11 ----------
+   「工具条只剩控件」: 说明文案 / 角标从工具条**移进内容区**顶部。
+   ⇒ 需要一个"内容区顶部的一行说明"的排版档 (与工具条那一行同族, 但不带
+     工具条的 flex/gap —— 它不是一排控件)。 */
+.workforce-obs-demo-slot
+{
+  padding-bottom: var(--space-2);
+}
+
+.workforce-orch-description-slot
+{
+  padding-bottom: var(--space-2);
+}
+
+/* （180px 指标卡网格已并入上方与 obs-row 的选择器列表 —— F1 两档统一） */
+
+/* ObservabilityPage.tsx */
+.workforce-metric-value
+{
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+
+/* ObservabilityPage.tsx · OrchestrationPage.tsx */
+.workforce-obs-mono-cell,
+.workforce-orch-mono-text
+{
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+/* ObservabilityPage.tsx */
+.workforce-guards-panel
+{
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* ObservabilityPage.tsx */
+.workforce-switch-row
+{
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+/* ObservabilityPage.tsx · OrchestrationPage.tsx */
+.workforce-guard-note,
+.workforce-orch-description
+{
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+/* OrchestrationPage.tsx */
+.workforce-orch-empty
+{
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+}
+
+/* OrchestrationPage.tsx */
+.workforce-metric-value-sm
+{
+  font-size: var(--text-xs);
+}
+
+/* OrchestrationPage.tsx */
+.workforce-orch-mono-caption
+{
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+/* OrchestrationPage.tsx */
+.workforce-orch-columns
+{
+  display: flex;
+  gap: var(--space-4);
+  height: 100%;
+  min-height: 0;
+}
+
+/* OrchestrationPage.tsx */
+.workforce-orchestration-body
+{
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
+/* OrchestrationPage.tsx */
+.workforce-orchestration-section-head
+{
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+
+/* OrchestrationPage.tsx · TraceRunDrawer.tsx */
+.workforce-orch-table-title,
+.workforce-trace-drawer-title
+{
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+/* OrchestrationPage.tsx */
+.workforce-orch-refresh
+{
+  margin-left: auto;
+}
+
+/* OrchestrationPage.tsx */
+.workforce-orch-table-scroll
+{
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 4px;
+}
+
+/* OrchestrationPage.tsx */
+.workforce-orch-timeline
+{
+  width: 340px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-d): TeamManager 的四条规则
+   (.team-block-- / .admin-team-title / .team-col-- / .team-box-mb--)
+   已搬回 admin.css —— 团队管理是**管理台**页签, 不是任务编排那一层。
+   同名规则分在两个文件里 = 找规则的人会扑空。 */
+
+/* TraceRunDrawer.tsx */
+.workforce-trace-run-id
+{
+  margin-left: 8px;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+/* TraceRunDrawer.tsx */
+.workforce-trace-loading
+{
+  text-align: center;
+  padding: 32px;
+}
+
+/* TraceRunDrawer.tsx */
+.workforce-trace-drawer-block
+{
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-hover);
+  border: 1px solid var(--border-default);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+/* TraceRunDrawer.tsx */
+.workforce-trace-degradation-row
+{
+  margin-bottom: var(--space-1);
+}
+
+/* TraceRunDrawer.tsx */
+.workforce-trace-degradation-icon
+{
+  color: var(--warning);
+  margin-right: var(--space-2);
+}
+
+/* TraceRunDrawer.tsx */
+.workforce-trace-span-name
+{
+  font-family: var(--font-mono);
+}
+
+/* TraceRunDrawer.tsx */
+.workforce-trace-degradation-summary
+{
+  margin-left: var(--space-2);
+}
+
+/* TraceRunDrawer.tsx */
+.workforce-trace-node-name
+{
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+/* TraceRunDrawer.tsx */
+.workforce-trace-token-note
+{
+  margin-top: 12px;
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+/* WorkforceView.tsx */
+.workforce-task-link
+{
+  cursor: pointer;
+}
+
+/* WorkforceView.tsx —— 页面容器（F1 统一口径: padding 32 / 居中限宽 1600;
+   此前 16px 且无限宽 —— 超宽屏上表格一行拉满） */
+.wf-block-p
+{
+  padding: var(--page-padding);
+  max-width: var(--content-max-width);
+  margin: 0 auto;
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+}
+
+/* WorkforceView.tsx */
+.workforce-approver-fallback
+{
+  opacity: 0.5;
+}
+
+/* WorkforceView.tsx */
+.workforce-approver-mismatch
+{
+  color: var(--danger);
+}
+
+/* WorkforceView.tsx */
+.workforce-approver-empty
+{
+  opacity: 0.4;
+}
+
+/* WorkforceView.tsx */
+.workforce-transition-label
+{
+  font-weight: 600;
+}
+
+/* WorkforceView.tsx */
+.workforce-event-actor
+{
+  margin-left: 8px;
+  opacity: 0.65;
+}
+
+/* WorkforceView.tsx */
+.workforce-event-reason
+{
+  opacity: 0.8;
+}
+
+/* WorkforceView.tsx */
+.workforce-muted-note
+{
+  opacity: 0.45;
+  font-size: var(--text-sm);
+}
+
+
+/* AutonomyPanel.tsx —— 面板里的一列。
+   ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-c): 这个类此前**有类名无规则**
+   ⇒ 补上: 列 = 竖排 + 8px 间距(与 .obs-col 同族)。 */
+.workforce-obs-funnel-column
+{
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* LlmCostPanel.tsx —— FinOps 成本面板 (观测页 / 大盘)。
+   ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-d): 这四条此前在 admin.css ——
+   成本面板在**观测页/大盘**(workforce 这一层), 不是管理台 ⇒ 搬过来。
+   守卫: tests/cssFileSemantics.test.ts。 */
+.workforce-cost-model-name
+{
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+}
+
+/* LlmCostPanel.tsx */
+.workforce-cost-calls
+{
+  color: var(--text-primary);
+}
+
+/* LlmCostPanel.tsx */
+.workforce-cost-tokens
+{
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* LlmCostPanel.tsx */
+.workforce-cost-amount
+{
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+/* ---------- 窄屏降档 (2026-11-19 批次 UX-v3) ----------
+   ⭐ 指标卡的列数在窄屏上**降档**, 而不是把网格改回 auto-fit:
+     列数是**设计口径**(每组 4 张一排), 窄屏时口径不变、只是**列数变少**
+     ⇒ 「同列数」这条性质在窄屏上依然成立。
+   ⭐ 降档写在**视图层**(页面容器自己身上), 不写进 tokens.css 的 :root ——
+     :root 里的媒体查询会被 gen-tokens.mjs 读成"token 的最后一个值"
+     ⇒ 生成物与基线值对不上 (tokensGenSync 会红)。 */
+@media (max-width: 1200px) {
+  .obs-block {
+    --card-cols: 2;
+  }
+}
+
+/* ⭐ 2026-11-19 批次 UX-v4 (PRD F-13-e): 断点刻度全站统一为 **1200 / 768 / 480**。
+   768 与产品侧 `useNarrowViewport::NARROW_BREAKPOINT` 同值 (此前这里是 640px
+   ⇒ 641~768px 之间 CSS 与 JS 的窄屏判定不一致)。 */
+@media (max-width: 768px) {
+  .obs-block {
+    --card-cols: 1;
+  }
+}
+
+/* 超窄档 (375px 手机): 页面留白收到 16px */
+@media (max-width: 480px) {
+  .orch-block,
+  .wf-block-p {
+    padding: var(--space-4);
+  }
+}
+
+/* ============================================================
+   UX-v6 P2 (A 组) —— 模块级样式对象收编进样式层
+   ============================================================ */
+
+
+/* ============================================================
+   CitationQualityPanel.tsx — 引用质量面板 (UX-v6 P2: 模块级样式对象收编)
+   ------------------------------------------------------------
+   ⭐ 这些声明原来住在一个 `const styles = {...}` 里 (组件内联样式)。
+   ⇒ 现在声明住在样式层, 组件只留 className —— 改样式不用再动组件。
+   ============================================================ */
+.cqp-card-extra
+{
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+.cqp-metric-label
+{
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  margin-bottom: var(--space-1);
+}
+
+.cqp-metric-value
+{
+  font-size: var(--text-stat);
+  font-weight: var(--weight-display);
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.cqp-metric-sub
+{
+  font-size: var(--text-xs);
+  font-weight: var(--weight-body);
+  color: var(--text-tertiary);
+}
+
+.cqp-note
+{
+  margin-top: var(--space-3);
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  line-height: var(--leading-body);
+}
+
+
+/* ============================================================
+   LlmCostPanel.tsx — LLM 成本账目面板 (UX-v6 P2: 模块级样式对象收编)
+   ============================================================ */
+.cost-card-extra
+{
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+.cost-metric-label
+{
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  margin-bottom: var(--space-1);
+}
+
+.cost-metric-value
+{
+  font-size: var(--text-stat);
+  font-weight: var(--weight-display);
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  align-items: center;
+}
+
+.cost-note
+{
+  margin-top: var(--space-3);
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  line-height: var(--leading-body);
+}
+
+
+/* ============================================================
+   DashboardView.tsx — 运行大盘 (UX-v6 P2: 模块级样式对象收编)
+   ============================================================ */
+.dash-page
+{
+  overflow: auto;
+  height: 100%;
+  background: var(--bg-app);
+}
+
+.dash-header
+{
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  margin-bottom: var(--space-5);
+}
+
+.dash-title
+{
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: var(--weight-display);
+  color: var(--text-primary);
+  letter-spacing: -0.01em;
+}
+
+.dash-subtitle
+{
+  font-size: var(--text-sm);
+  color: var(--text-tertiary);
+  margin-top: var(--space-1);
+  display: block;
+}
+
+.dash-kpi-title
+{
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  font-weight: var(--weight-body);
+}
+
+.dash-card-extra
+{
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+.dash-section-title
+{
+  font-size: var(--text-sm);
+  font-weight: var(--weight-display);
+  color: var(--text-secondary);
+  margin-bottom: var(--space-2);
+  letter-spacing: 0.2px;
+}
+
+.dash-center
+{
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+}

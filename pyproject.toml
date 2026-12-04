@@ -1,0 +1,145 @@
+# ============================================================
+# VRstaff - 企业级 Agent+RAG 学习项目
+# Top-level pyproject.toml (PEP 621 metadata)
+#
+# 这是仓库根的元数据 + 开发工具配置。
+# backend/ 子项目保留自己的 requirements.txt, 通过 editable install 集成。
+# ============================================================
+
+[project]
+name = "vrstaff"
+version = "0.5.0"
+description = "Enterprise Agent + RAG showcase (LangChain + LangGraph) with L0-L5 curriculum"
+readme = "README.md"
+license = { text = "MIT" }
+authors = [
+    { name = "VRstaff Contributors" },
+]
+requires-python = ">=3.11"
+
+# 这是 root-only 项目,实际依赖在 backend/pyproject.toml 或 requirements.txt
+# 这里只声明开发工具,避免重复声明运行时依赖
+
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+# 禁用自动发现 — backend 是独立子项目
+py-modules = []
+
+# ============================================================
+# Workspace 声明(monorepo-friendly; 当前仅占位,后端独立构建)
+# ============================================================
+
+# ============================================================
+# Dev tool config (共享给 backend/)
+# ============================================================
+
+[tool.ruff]
+# 一行配置统一 Python 风格
+line-length = 100
+target-version = "py311"
+extend-exclude = [
+    ".venv",
+    "backend/.venv",
+    "backend/data/chroma_db",
+    "backend/.pytest_tmp",
+    "**/__pycache__",
+    "**/node_modules",
+]
+
+[tool.ruff.lint]
+# 启用常用规则集
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # isort
+    "B",   # flake8-bugbear
+    "C4",  # flake8-comprehensions
+    "UP",  # pyupgrade
+]
+ignore = [
+    "E501",   # 行过长 (文档字符串允许)
+    "B008",   # 函数调用作为默认参数 (LangChain 中常见)
+    "E402",   # 模块级 import 不在顶部 (学习项目故意演示)
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["B011"]  # 测试中允许 assert False
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+# ============================================================
+# Pytest 共享配置 (backend 自身的 pytest.ini 可覆盖)
+# ============================================================
+
+[tool.pytest.ini_options]
+testpaths = ["backend/tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+addopts = [
+    "-ra",
+    "--strict-markers",
+    "--tb=short",
+]
+markers = [
+    "l0: L0 工业基线测试 (回归)",
+    "l1: L1 LangChain 筑基测试",
+    "l2: L2 RAG 全链路测试",
+    "l3: L3 LangGraph 单 Agent 测试",
+    "l4: L4 高阶生产测试",
+    "l5: L5 结构化判定测试",
+    "slow: 慢速测试 (需要真实 API)",
+    "e2e: 端到端真实进程测试 (backend/tests_e2e/, 独立 uvicorn 子进程 + 真实 HTTP)",
+    "llm: 依赖 LLM 的端到端用例 (真实 key, 或 --offline-llm 走假 LLM)",
+    "fullstack: 需要 Docker 里 Milvus/Neo4j 在环的用例 (缺失自动 skip, 只跑本机)",
+    "real_mcp: 本用例/本文件**就是要真起 MCP stdio 子进程**（测 MCP server 本体、真实通路、工具发现）—— 不加这个 marker 就会撞上测试期的「MCP 子进程记账闸门」并当场失败",
+]
+
+# ============================================================
+# Mypy (2026-11-04 波次三 · M6): 后端类型检查起步
+# ============================================================
+# ⭐ 定位: **non-strict 起步**, 先让"类型错误是隐形的"这件事结束,
+#   再谈严格度 —— 一步到位 strict 会爆出海量存量, 那是没人看的墙。
+# 运行: cd backend && python -m mypy  (⚠️ files 相对 CWD 解析, 必须在 backend/ 跑)
+# 基线与消化计划见 deliverables/engineering-assurance/ 交付报告(本批次)。
+# ⚠️ CI 未接线: ci.yml 有超时预算守卫(test_ci_timeout_budget_guard),
+#   加 job 必须连带更新预算推导 —— 刻意留给后续批次单独做。
+[tool.mypy]
+python_version = "3.11"
+files = ["app"]
+exclude = ["app/learn/"]  # L1-L5 教学模块, 拆仓批次另行处置(specs/task-action-spec §198)
+ignore_missing_imports = true     # 第三方库无 stub 的先放行(嵌入/milvus/neo4j 驱动等)
+check_untyped_defs = true         # 有函数体的都查, 哪怕没标类型
+warn_unused_ignores = true
+warn_redundant_casts = true
+no_implicit_optional = true
+
+# ============================================================
+# Coverage 配置
+# ============================================================
+
+[tool.coverage.run]
+source = ["backend/app"]
+omit = [
+    "backend/tests/*",
+    "backend/data/*",
+    "**/__pycache__/*",
+]
+
+[tool.coverage.report]
+exclude_lines = [
+    "pragma: no cover",
+    "if __name__ == .__main__.:",
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+    "\\.\\.\\.",
+]
+show_missing = true
+skip_covered = false
+fail_under = 60

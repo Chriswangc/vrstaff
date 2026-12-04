@@ -1,0 +1,1745 @@
+{
+  "_note": "这是 2026-11-02 批次 8-AD 的**前端**实测映射**快照**，**不是配置**。「cases」是**逐条实跑**抽出来的失败用例名（不是人写的映射表）。 ⭐ 怎么测的: 复用官方运行器的 `_mutate` / `_run_vitest` / `_failed_test_names`（backend/scripts/dev/verify_e2e_catches_regressions.py）⇒ 写入重试 / TS 语法预检 / 探针校验 / 还原全是官方的，不是另写一份实现。 ⚠️ **快照会过期**: 用例被改名 / 目标文件被改 ⇒ 这份映射不再为真 ⇒   「哪条变异打红哪条用例」必须**现跑**（本批现跑 61 条花了 1704.4s / 28.4 分钟）。 ⚠️ **目前没有任何守卫读这份文件** ⇒ 它是**证据**, 不是**判据**。   把「实测背书」接进前端守卫（对应后端那条 R6）是**守卫体系本身的改动** ⇒ 单开批次。 | ⭐ 2026-11-02 批次 8-AE: `_new_measurements` 补上了**逐条打红集合**（8-AD 沉淀时丢失, 当时只有判定 + 轮次 ⇒ 当不了实测背书）; 同一批记录亦以 `8E-frontend-mutation-measurements.json` 为准。",
+  "_measured_at": "2026-11-02",
+  "_snapshot_of_commit": "6379d48",
+  "_measured": {
+    "existing_mutations_ran": 61,
+    "new_mutations_ran": 25,
+    "existing_seconds": 1685.3
+  },
+  "_case_name_forms": {
+    "vitest": "tests/x.test.tsx > suite > case —— 本文件只存**末段**(用例名)"
+  },
+  "_files": {
+    "tests/conversationSearch.test.tsx": {
+      "cases": [
+        "⭐⭐⭐ 搜索词必须随请求发给后端(不是前端过滤已加载页)",
+        "⭐⭐ 空搜索 ⇒ 请求不带 q(后端空 q ⇒ 完全不过滤)",
+        "⭐⭐ 一串按键只发**一次**请求(防抖, 不打爆后端)",
+        "⭐⭐ 翻页必须带上当前搜索词(否则翻页拉回未过滤的行)",
+        "⭐⭐⭐ 慢的旧响应后到 ⇒ 必须被丢弃(不能覆盖新结果)",
+        "⭐⭐⭐ 本地草稿必须在服务端重载后**活下来**(含它的消息)",
+        "⭐⭐ 草稿与服务端行**同 id** 时不能出现两行同名会话",
+        "⭐⭐⭐ 搜不到时显示「无匹配结果」而不是「暂无历史会话」",
+        "⭐⭐ 搜索时的命中数来自后端(不是前端数已加载页)",
+        "⭐⭐⭐ 服务端返回的行**不得**被前端再过滤一次",
+        "⭐⭐ 本地草稿(还没落库)仍走客户端过滤"
+      ],
+      "mounted": [
+        "[8-H] 侧栏标题又用已加载页的条数(不是总数)",
+        "[8-K] 前端不再把搜索词发给后端(搜索退回客户端过滤)",
+        "[8-K] 过期响应不再被丢弃(慢的旧响应覆盖新结果)",
+        "[8-K] 去抖不再清上一个计时器(一串按键发多次请求)",
+        "[8-K] 前端对服务端行又过滤了一遍(语义退回已加载页)",
+        "[8-K] 服务端重载把本地草稿抹掉(正在流式输出的提问会一起消失)",
+        "[8-K] 草稿不按 id 去重(同一条会话出现两行)",
+        "[8-K] 搜索优先判空被撤销(搜不到写「暂无历史会话」)"
+      ],
+      "match": {
+        "⭐⭐⭐ 搜索词必须随请求发给后端(不是前端过滤已加载页)": "[8-K] 前端不再把搜索词发给后端(搜索退回客户端过滤)",
+        "⭐⭐ 一串按键只发**一次**请求(防抖, 不打爆后端)": "[8-K] 去抖不再清上一个计时器(一串按键发多次请求)",
+        "⭐⭐⭐ 慢的旧响应后到 ⇒ 必须被丢弃(不能覆盖新结果)": "[8-K] 过期响应不再被丢弃(慢的旧响应覆盖新结果)",
+        "⭐⭐⭐ 本地草稿必须在服务端重载后**活下来**(含它的消息)": "[8-K] 服务端重载把本地草稿抹掉(正在流式输出的提问会一起消失)",
+        "⭐⭐ 草稿与服务端行**同 id** 时不能出现两行同名会话": "[8-K] 草稿不按 id 去重(同一条会话出现两行)",
+        "⭐⭐⭐ 搜不到时显示「无匹配结果」而不是「暂无历史会话」": "[8-K] 搜索优先判空被撤销(搜不到写「暂无历史会话」)",
+        "⭐⭐ 搜索时的命中数来自后端(不是前端数已加载页)": "[8-H] 侧栏标题又用已加载页的条数(不是总数)",
+        "⭐⭐⭐ 服务端返回的行**不得**被前端再过滤一次": "[8-K] 前端对服务端行又过滤了一遍(语义退回已加载页)"
+      },
+      "need_new": [
+        "⭐⭐ 空搜索 ⇒ 请求不带 q(后端空 q ⇒ 完全不过滤)",
+        "⭐⭐ 翻页必须带上当前搜索词(否则翻页拉回未过滤的行)",
+        "⭐⭐ 本地草稿(还没落库)仍走客户端过滤"
+      ],
+      "unmatched_entries": [],
+      "green": [],
+      "feasible": true
+    },
+    "tests/countSemantics.test.tsx": {
+      "cases": [
+        "⭐ listTasks 的 total 与 active_total 必须原样落到 store",
+        "⭐ listApprovals 的 total 必须落到 store",
+        "⭐⭐ total 不许由前端自己数出来 (拿 .length 顶替 total 就是 G-14 的病根)",
+        "⭐ 加载失败时 total 必须归零 (不能留着上一次的旧值)",
+        "⭐ scope 必须与数据同一次请求产生 (共享槽位的归属标记)",
+        "⭐ 角标 = 后端总数, 不是已加载行的条数",
+        "⭐ 计数 = 后端总数",
+        "⭐ src 里不得出现写死的「近 N 天」(JSX 文本 / 模板字符串)",
+        "⭐ 徽标 = 后端总数, 不是已加载行的条数",
+        "⭐ scope 匹配时显示后端总数与后端给的进行中数",
+        "⭐⭐ scope 不匹配时显示\"—\", 绝不显示属于别的集合的数",
+        "⭐ 进行中数不许由前端在已加载行里数 (那是被截断的数)"
+      ],
+      "mounted": [
+        "[8-L] 前端 store 的 tasksTotal 由 .length 顶替(徽标又封顶)",
+        "[8-L] 前端 store 的 approvalsTotal 由 .length 顶替",
+        "[8-L] 任务台页签徽标改回数这一页的行数",
+        "[8-L] 员工工作台不校验 scope(借用别的集合的数)",
+        "[8-L] 前端把窗口天数写死在 JSX 里(近 30 天)"
+      ],
+      "match": {
+        "⭐ listTasks 的 total 与 active_total 必须原样落到 store": "[8-L] 前端 store 的 tasksTotal 由 .length 顶替(徽标又封顶)",
+        "⭐ listApprovals 的 total 必须落到 store": "[8-L] 前端 store 的 approvalsTotal 由 .length 顶替",
+        "⭐ src 里不得出现写死的「近 N 天」(JSX 文本 / 模板字符串)": "[8-L] 前端把窗口天数写死在 JSX 里(近 30 天)",
+        "⭐ 徽标 = 后端总数, 不是已加载行的条数": "[8-L] 任务台页签徽标改回数这一页的行数",
+        "⭐⭐ scope 不匹配时显示\"—\", 绝不显示属于别的集合的数": "[8-L] 员工工作台不校验 scope(借用别的集合的数)"
+      },
+      "need_new": [
+        "⭐⭐ total 不许由前端自己数出来 (拿 .length 顶替 total 就是 G-14 的病根)",
+        "⭐ 加载失败时 total 必须归零 (不能留着上一次的旧值)",
+        "⭐ scope 必须与数据同一次请求产生 (共享槽位的归属标记)",
+        "⭐ 角标 = 后端总数, 不是已加载行的条数",
+        "⭐ 计数 = 后端总数",
+        "⭐ scope 匹配时显示后端总数与后端给的进行中数",
+        "⭐ 进行中数不许由前端在已加载行里数 (那是被截断的数)"
+      ],
+      "unmatched_entries": [],
+      "green": [],
+      "feasible": true
+    },
+    "tests/dagCanvasIntegrity.test.tsx": {
+      "cases": [
+        "⭐ 每条边都画出来了, 一条都不许消失",
+        "⭐ 主链边带流动动画类与强调色, 条件边不带 (动效克制纪律)",
+        "⭐ 图例样本与画布上的边同款 (图例没有可能说谎)",
+        "⭐ 图例文案不再宣称「实线」(实测一条实线都没有)",
+        "样式常量与渲染出来的属性一致 (一个真相源)"
+      ],
+      "mounted": [
+        "[8-G] 主链边不再带流动动画类(动效纪律在渲染层失守)",
+        "[8-G] 主链与条件边不再用不同颜色(图例又指不出主链路)",
+        "[8-G] 图例样本与画布脱钩(图例与实现对不上)",
+        "[8-G] 边不再把几何画出来(元素在, 画布上是空的)"
+      ],
+      "match": {
+        "⭐ 每条边都画出来了, 一条都不许消失": "[8-G] 边不再把几何画出来(元素在, 画布上是空的)",
+        "⭐ 主链边带流动动画类与强调色, 条件边不带 (动效克制纪律)": "[8-G] 主链边不再带流动动画类(动效纪律在渲染层失守)",
+        "⭐ 图例样本与画布上的边同款 (图例没有可能说谎)": "[8-G] 主链与条件边不再用不同颜色(图例又指不出主链路)"
+      },
+      "need_new": [
+        "⭐ 图例文案不再宣称「实线」(实测一条实线都没有)",
+        "样式常量与渲染出来的属性一致 (一个真相源)"
+      ],
+      "unmatched_entries": [
+        "[8-G] 图例样本与画布脱钩(图例与实现对不上)"
+      ],
+      "green": [],
+      "feasible": false
+    },
+    "tests/displayNames.test.tsx": {
+      "cases": [
+        "⭐⭐ 发起人显示人名, 裸 user_id 不得出现在界面上",
+        "⭐⭐ 任务列显示标题, 裸 task_id 不得出现在界面上",
+        "⭐ 后端没解析出来时回落成原始值, 而不是显示空白",
+        "⭐⭐ 来源列不得显示原始枚举 manual",
+        "⭐⭐ 结果列不得显示原始英文枚举",
+        "⭐⭐ 审批人列显示人名, 裸 id 不得出现在界面上",
+        "⭐⭐ 时间线显示人名, 裸 actor 不得出现在界面上",
+        "⭐ 动作账本的结果列不得显示原始英文枚举",
+        "⭐⭐ 跨任务的动作流水页签: 结果列也不得显示原始英文枚举",
+        "⭐⭐ 「结局」列不得显示原始英文枚举",
+        "⭐⭐ 事件流水里的操作者显示人名, 裸 actor 不得出现",
+        "⭐⭐⭐ 任务台的状态流转: 裸英文状态不得出现在界面上",
+        "⭐⭐⭐ 员工工作台的状态流转: 裸英文状态不得出现在界面上",
+        "⭐⭐⭐ 编排页的事件流水: 裸英文状态不得出现在界面上 (8-Q 的活缺陷)",
+        "⭐⭐⭐ 审批状态未变更时, toast 必须显示中文而不是裸英文枚举",
+        "⭐⭐ 拒绝后的 toast 不得出现裸英文动作枚举",
+        "⭐⭐ 截断时必须说清\"只加载了前 N 个\", 不得写「全量」",
+        "⭐⭐ 总数算不出来时必须说「未知」, 不得编一个数",
+        "⭐ title 里的节点数必须是 total_node_count, 不是 node_count"
+      ],
+      "mounted": [
+        "[8-N] 前端动作结果列不再翻中文(英文枚举原样漏到界面)",
+        "[8-N] 前端审批发起人不再用人名(回落到裸 id)",
+        "[8-N] 前端审批任务列不再用后端 JOIN 的标题(回落到裸 task_id)",
+        "[8-N] 前端任务台来源列不再翻中文(原始枚举漏到界面)",
+        "[8-N] 前端员工工作台时间线不再用人名(裸 actor 漏到界面)",
+        "[8-N] 前端图谱 tooltip 用加载数冒充全量(G-19 复发)",
+        "[8-N] 前端跨任务流水的结果列不再翻中文(英文枚举原样漏到界面)",
+        "[8-N] 前端编排页的结局列不再翻中文(英文枚举原样漏到界面)",
+        "[8-N] 前端编排页事件流水不再用人名(裸 actor 漏到界面)",
+        "[8-Q] 编排页事件流水摊裸状态枚举(G-44)",
+        "[8-Q] 审批 toast 摊裸审批状态(G-45)",
+        "[8-Q] 拒绝 toast 摊裸动作枚举(G-46)"
+      ],
+      "match": {
+        "⭐⭐ 发起人显示人名, 裸 user_id 不得出现在界面上": "[8-N] 前端审批发起人不再用人名(回落到裸 id)",
+        "⭐⭐ 任务列显示标题, 裸 task_id 不得出现在界面上": "[8-N] 前端审批任务列不再用后端 JOIN 的标题(回落到裸 task_id)",
+        "⭐⭐ 来源列不得显示原始枚举 manual": "[8-N] 前端任务台来源列不再翻中文(原始枚举漏到界面)",
+        "⭐⭐ 结果列不得显示原始英文枚举": "[8-N] 前端动作结果列不再翻中文(英文枚举原样漏到界面)",
+        "⭐⭐ 时间线显示人名, 裸 actor 不得出现在界面上": "[8-N] 前端员工工作台时间线不再用人名(裸 actor 漏到界面)",
+        "⭐⭐ 跨任务的动作流水页签: 结果列也不得显示原始英文枚举": "[8-N] 前端跨任务流水的结果列不再翻中文(英文枚举原样漏到界面)",
+        "⭐⭐ 「结局」列不得显示原始英文枚举": "[8-N] 前端编排页的结局列不再翻中文(英文枚举原样漏到界面)",
+        "⭐⭐ 事件流水里的操作者显示人名, 裸 actor 不得出现": "[8-N] 前端编排页事件流水不再用人名(裸 actor 漏到界面)",
+        "⭐⭐⭐ 编排页的事件流水: 裸英文状态不得出现在界面上 (8-Q 的活缺陷)": "[8-Q] 编排页事件流水摊裸状态枚举(G-44)",
+        "⭐⭐⭐ 审批状态未变更时, toast 必须显示中文而不是裸英文枚举": "[8-Q] 审批 toast 摊裸审批状态(G-45)",
+        "⭐⭐ 拒绝后的 toast 不得出现裸英文动作枚举": "[8-Q] 拒绝 toast 摊裸动作枚举(G-46)",
+        "⭐⭐ 截断时必须说清\"只加载了前 N 个\", 不得写「全量」": "[8-N] 前端图谱 tooltip 用加载数冒充全量(G-19 复发)"
+      },
+      "need_new": [
+        "⭐ 后端没解析出来时回落成原始值, 而不是显示空白",
+        "⭐⭐ 审批人列显示人名, 裸 id 不得出现在界面上",
+        "⭐ 动作账本的结果列不得显示原始英文枚举",
+        "⭐⭐⭐ 任务台的状态流转: 裸英文状态不得出现在界面上",
+        "⭐⭐⭐ 员工工作台的状态流转: 裸英文状态不得出现在界面上",
+        "⭐⭐ 总数算不出来时必须说「未知」, 不得编一个数",
+        "⭐ title 里的节点数必须是 total_node_count, 不是 node_count"
+      ],
+      "unmatched_entries": [],
+      "green": [],
+      "feasible": true
+    },
+    "tests/entryOutcome.test.tsx": {
+      "cases": [
+        "⭐⭐ 没有 task:create 的用户看不到「交办任务」按钮",
+        "⭐⭐ 没有 task:create 时, 空态文案不许提到那个按钮",
+        "⭐ 有 task:create 的用户看得见「交办任务」按钮",
+        "⭐⭐ 有 task:create 时, 空态**必须**提到那个按钮(两个口径不互相顶替)",
+        "⭐⭐ 交办成功后必须有成功提示(不是静默关掉弹窗)",
+        "⭐⭐⭐ 交办后的重载必须带着 employee_id(不许冲掉工作台的口径)",
+        "⭐⭐ 交办失败必须报错(不许静默卡住)",
+        "⭐ 表单没填完不许弹错误提示(别把\"没填\"说成\"系统错了\")"
+      ],
+      "mounted": [
+        "[8-R] 交办任务按钮撤掉权限门控(没权限的人点它必然 403)",
+        "[8-R] 空态派单引导撤掉权限门控(界面在指一条死路)",
+        "[8-R] 权限门控换成别的权限码(界面与后端脱节)",
+        "[8-R] 交办成功没有提示(用户不知道派没派出去)",
+        "[8-R] 交办失败不报错(点了没反应)",
+        "[8-R] 建完任务的重载不带 filter(工作台口径被冲掉)"
+      ],
+      "match": {
+        "⭐⭐ 没有 task:create 的用户看不到「交办任务」按钮": "[8-R] 交办任务按钮撤掉权限门控(没权限的人点它必然 403)",
+        "⭐⭐ 没有 task:create 时, 空态文案不许提到那个按钮": "[8-R] 空态派单引导撤掉权限门控(界面在指一条死路)",
+        "⭐ 有 task:create 的用户看得见「交办任务」按钮": "[8-R] 权限门控换成别的权限码(界面与后端脱节)",
+        "⭐⭐ 交办成功后必须有成功提示(不是静默关掉弹窗)": "[8-R] 交办成功没有提示(用户不知道派没派出去)",
+        "⭐⭐⭐ 交办后的重载必须带着 employee_id(不许冲掉工作台的口径)": "[8-R] 建完任务的重载不带 filter(工作台口径被冲掉)",
+        "⭐⭐ 交办失败必须报错(不许静默卡住)": "[8-R] 交办失败不报错(点了没反应)"
+      },
+      "need_new": [
+        "⭐⭐ 有 task:create 时, 空态**必须**提到那个按钮(两个口径不互相顶替)",
+        "⭐ 表单没填完不许弹错误提示(别把\"没填\"说成\"系统错了\")"
+      ],
+      "unmatched_entries": [],
+      "green": [],
+      "feasible": true
+    },
+    "tests/pendingBanner.test.tsx": {
+      "cases": [
+        "⭐⭐⭐ 挂起会话排在**第一页之外**时, 横幅**仍然出现**(旧实现整个不渲染)",
+        "⭐⭐ 横幅写的条数是**真总数**(不是已加载页里数出来的)",
+        "⭐⭐ 后端没给 pending_count 时退回旧口径(数已加载的那一页), 不崩不显 NaN",
+        "⭐⭐ 没有挂起时**不显示**横幅(不能凭空挂一条)",
+        "⭐⭐⭐ 「去补充」跳的是**后端摘要那条**(不在已加载列表里的那条)",
+        "⭐⭐⭐ setActive 到**列表外**的会话时把它**补进列表**(否则 fetchMessages 直接 return)",
+        "⭐⭐ 已经在列表里的会话**不重复补**(不能多出一行)",
+        "⭐⭐⭐ 补行之后, 服务器行数游标**不能跟着涨**(涨了翻页就会跳过一条)",
+        "⭐⭐ loadFromServer 存取 pendingCount / pendingConversations",
+        "⭐⭐ 后端没给这两个字段时存 undefined(前端退回旧口径)",
+        "⭐⭐ 空列表时 pendingCount 也要清(不能留着上一轮的横幅)",
+        "⭐⭐⭐ 补行之后, 底部「已加载 X / Y」的 X **要算上补进去的那条**(它确实在界面上)",
+        "⭐⭐⭐ 补行之后翻页**不能跳过任何一条**(offset 用服务器行数, 不是数组长度)"
+      ],
+      "mounted": [
+        "[8-I] 横幅的条数又数已加载的那一页",
+        "[8-I] 横幅不再用后端给的挂起摘要(列表外的那条跳不到)",
+        "[8-I] 不再把列表外的挂起会话补进列表(跳过去是空白)",
+        "[8-I] store 不再存后端给的挂起总数",
+        "[8-I] store 不再存后端给的挂起摘要",
+        "[8-I] 翻页 offset 又用数组长度(中间那条会话被静默跳过)",
+        "[8-I] 底部「已加载 X」改用服务器行数(谎报少 1 条)"
+      ],
+      "match": {
+        "⭐⭐⭐ 挂起会话排在**第一页之外**时, 横幅**仍然出现**(旧实现整个不渲染)": "[8-I] 横幅的条数又数已加载的那一页",
+        "⭐⭐⭐ 「去补充」跳的是**后端摘要那条**(不在已加载列表里的那条)": "[8-I] store 不再存后端给的挂起总数",
+        "⭐⭐ loadFromServer 存取 pendingCount / pendingConversations": "[8-I] store 不再存后端给的挂起摘要",
+        "⭐⭐ 横幅写的条数是**真总数**(不是已加载页里数出来的)": "[8-I] 横幅不再用后端给的挂起摘要(列表外的那条跳不到)",
+        "⭐⭐⭐ setActive 到**列表外**的会话时把它**补进列表**(否则 fetchMessages 直接 return)": "[8-I] 不再把列表外的挂起会话补进列表(跳过去是空白)",
+        "⭐⭐⭐ 补行之后, 底部「已加载 X / Y」的 X **要算上补进去的那条**(它确实在界面上)": "[8-I] 底部「已加载 X」改用服务器行数(谎报少 1 条)",
+        "⭐⭐⭐ 补行之后翻页**不能跳过任何一条**(offset 用服务器行数, 不是数组长度)": "[8-I] 翻页 offset 又用数组长度(中间那条会话被静默跳过)"
+      },
+      "need_new": [
+        "⭐⭐ 后端没给 pending_count 时退回旧口径(数已加载的那一页), 不崩不显 NaN",
+        "⭐⭐ 没有挂起时**不显示**横幅(不能凭空挂一条)",
+        "⭐⭐ 已经在列表里的会话**不重复补**(不能多出一行)",
+        "⭐⭐⭐ 补行之后, 服务器行数游标**不能跟着涨**(涨了翻页就会跳过一条)",
+        "⭐⭐ 后端没给这两个字段时存 undefined(前端退回旧口径)",
+        "⭐⭐ 空列表时 pendingCount 也要清(不能留着上一轮的横幅)"
+      ],
+      "unmatched_entries": [],
+      "green": [],
+      "feasible": true
+    },
+    "tests/permissionVisibility.test.tsx": {
+      "cases": [
+        "⭐⭐⭐ 管理视图按 role:manage 权限码开, 按角色名 **不算**",
+        "⭐⭐⭐ 自定义角色(只有 role id)也能拿到任务台的能力入口",
+        "⭐⭐ 没有 task:create ⇒ 「新建任务」入口不出现(别给注定 403 的用户摆按钮)",
+        "⭐⭐⭐ roleLabel 用后端下发的显示名, 解析不出来时回落成引用本身",
+        "⭐⭐⭐ 用户菜单里的角色徽标显示显示名, 不显示裸 role id",
+        "⭐⭐⭐ 没权限 ⇒ 显示「你没有审批权限」, 且**不出现**空态",
+        "⭐⭐ 加载失败 ⇒ 显示失败态, 且**不出现**空态",
+        "⭐⭐ 真的没有待办 ⇒ 空态照常出现(不能把空态一起改没了)",
+        "⭐⭐⭐ 标题 / 发起人 / 状态都不得是内部标识或英文枚举",
+        "⭐⭐⭐ refreshUser 拉 /me 并覆盖本地快照",
+        "⭐⭐ 拉不到 /me 时**保持原样**, 不清空用户(取不到 ≠ 没登录)",
+        "⭐⭐⭐ 裸 actor 不得出现在界面上 (8-O 补 8-N 的第三个渲染点)"
+      ],
+      "mounted": [
+        "[8-O] 视图门控改回按角色名(与后端权限码口径脱节)",
+        "[8-O] canSee 拿角色名比权限码(那个视图永远看不见)",
+        "[8-O] 前端权限码打错字(那个能力永远静默不出现)",
+        "[8-O] 角色徽标不查显示名(界面摆裸 role id)",
+        "[8-O] 通知抽屉不分三态(把没权限演成没有待办)",
+        "[8-O] 通知抽屉摊裸 task_id(任务列显示内部标识)",
+        "[8-O] 通知抽屉的审批状态不翻中文(英文枚举漏到界面)",
+        "[8-O] 前端任务台时间线显示裸 actor(8-N 漏掉的第三个渲染点)",
+        "[8-O] 前端不再拉 /me(角色改了要重新登录才看得到)"
+      ],
+      "match": {
+        "⭐⭐⭐ 管理视图按 role:manage 权限码开, 按角色名 **不算**": "[8-O] 视图门控改回按角色名(与后端权限码口径脱节)",
+        "⭐⭐⭐ 自定义角色(只有 role id)也能拿到任务台的能力入口": "[8-O] 前端权限码打错字(那个能力永远静默不出现)",
+        "⭐⭐⭐ 用户菜单里的角色徽标显示显示名, 不显示裸 role id": "[8-O] 角色徽标不查显示名(界面摆裸 role id)",
+        "⭐⭐⭐ 没权限 ⇒ 显示「你没有审批权限」, 且**不出现**空态": "[8-O] 通知抽屉不分三态(把没权限演成没有待办)",
+        "⭐⭐⭐ 标题 / 发起人 / 状态都不得是内部标识或英文枚举": "[8-O] 通知抽屉的审批状态不翻中文(英文枚举漏到界面)",
+        "⭐⭐⭐ refreshUser 拉 /me 并覆盖本地快照": "[8-O] 前端不再拉 /me(角色改了要重新登录才看得到)",
+        "⭐⭐⭐ 裸 actor 不得出现在界面上 (8-O 补 8-N 的第三个渲染点)": "[8-O] 前端任务台时间线显示裸 actor(8-N 漏掉的第三个渲染点)"
+      },
+      "need_new": [
+        "⭐⭐ 没有 task:create ⇒ 「新建任务」入口不出现(别给注定 403 的用户摆按钮)",
+        "⭐⭐⭐ roleLabel 用后端下发的显示名, 解析不出来时回落成引用本身",
+        "⭐⭐ 加载失败 ⇒ 显示失败态, 且**不出现**空态",
+        "⭐⭐ 真的没有待办 ⇒ 空态照常出现(不能把空态一起改没了)",
+        "⭐⭐ 拉不到 /me 时**保持原样**, 不清空用户(取不到 ≠ 没登录)"
+      ],
+      "unmatched_entries": [
+        "[8-O] canSee 拿角色名比权限码(那个视图永远看不见)",
+        "[8-O] 通知抽屉摊裸 task_id(任务列显示内部标识)"
+      ],
+      "green": [],
+      "feasible": false
+    },
+    "tests/promiseHonesty.test.tsx": {
+      "cases": [
+        "⭐⭐⭐ 分组那一段不许有下拉, 且不得出现写死的份数",
+        "⭐⭐ 那一段必须**如实说明**它做不到什么(不是沉默)",
+        "⭐⭐⭐ 「权限」段必须有演示档角标",
+        "⭐⭐⭐ 名册卡显示后端给的窗口天数",
+        "⭐⭐⭐ 窗口拿不到 ⇒ 那两项**不显示**(窗口未知就报未知)",
+        "⭐⭐⭐ 办公室抽屉显示后端给的窗口天数",
+        "⭐⭐⭐ 时限显示的是后端下发的那句",
+        "⭐⭐ 后端没给时限 ⇒ **不显示**任何时限(不回落成写死的一句)",
+        "⭐⭐⭐ 卡片里不许有死按钮(既无 onClick 也无 href)",
+        "⭐⭐⭐ 开一次通知抽屉只打**一次** /api/approvals",
+        "⭐⭐ 顺序请求照发(去重只合并并发, 不卡住刷新)",
+        "⭐⭐⭐ 口径是 pending 才显示这个数",
+        "⭐⭐⭐ 口径不是 pending ⇒ 返回 null(不显示另一个集合的数)",
+        "⭐⭐ 口径未知(还没取过)⇒ 返回 null(算不出来 ≠ 算出来是 0)",
+        "⭐⭐⭐ 口径对不上时, 通知抽屉不显示「待批」那个数",
+        "⭐⭐⭐ 快照里不许出现实测成绩(passed / 准确率 / 裸百分比)"
+      ],
+      "mounted": [
+        "[8-P] 前端名册写死窗口(第二份真相源 · 渲染点一)",
+        "[8-P] 前端办公室抽屉写死窗口(第二份真相源 · 渲染点二)",
+        "[8-P] 前端转人工卡片写死时限(显示后端没承诺的话)",
+        "[8-P] 转人工卡片摆回新建工单(承诺不存在的入口)",
+        "[8-P] 转人工卡片的按钮没有可执行动作(死按钮)",
+        "[8-P] 文档管理器摆回写死的份数(那些数字是编的)",
+        "[8-P] 权限段不挂演示档角标(纯前端 state 被摆成真实配置)",
+        "[8-P] 审批待办不做在飞去重(开一次抽屉打两次端点)",
+        "[8-P] 待批 N 不校验口径(显示的是另一个集合的数)",
+        "[8-P] 观测快照放回某一轮的实测成绩(拿过期成绩当现状)"
+      ],
+      "match": {
+        "⭐⭐⭐ 分组那一段不许有下拉, 且不得出现写死的份数": "[8-P] 文档管理器摆回写死的份数(那些数字是编的)",
+        "⭐⭐⭐ 「权限」段必须有演示档角标": "[8-P] 权限段不挂演示档角标(纯前端 state 被摆成真实配置)",
+        "⭐⭐⭐ 名册卡显示后端给的窗口天数": "[8-P] 前端名册写死窗口(第二份真相源 · 渲染点一)",
+        "⭐⭐⭐ 办公室抽屉显示后端给的窗口天数": "[8-P] 前端办公室抽屉写死窗口(第二份真相源 · 渲染点二)",
+        "⭐⭐⭐ 时限显示的是后端下发的那句": "[8-P] 前端转人工卡片写死时限(显示后端没承诺的话)",
+        "⭐⭐⭐ 卡片里不许有死按钮(既无 onClick 也无 href)": "[8-P] 转人工卡片的按钮没有可执行动作(死按钮)",
+        "⭐⭐⭐ 开一次通知抽屉只打**一次** /api/approvals": "[8-P] 审批待办不做在飞去重(开一次抽屉打两次端点)",
+        "⭐⭐⭐ 口径不是 pending ⇒ 返回 null(不显示另一个集合的数)": "[8-P] 待批 N 不校验口径(显示的是另一个集合的数)",
+        "⭐⭐⭐ 快照里不许出现实测成绩(passed / 准确率 / 裸百分比)": "[8-P] 观测快照放回某一轮的实测成绩(拿过期成绩当现状)"
+      },
+      "need_new": [
+        "⭐⭐ 那一段必须**如实说明**它做不到什么(不是沉默)",
+        "⭐⭐⭐ 窗口拿不到 ⇒ 那两项**不显示**(窗口未知就报未知)",
+        "⭐⭐ 后端没给时限 ⇒ **不显示**任何时限(不回落成写死的一句)",
+        "⭐⭐ 顺序请求照发(去重只合并并发, 不卡住刷新)",
+        "⭐⭐⭐ 口径是 pending 才显示这个数",
+        "⭐⭐ 口径未知(还没取过)⇒ 返回 null(算不出来 ≠ 算出来是 0)",
+        "⭐⭐⭐ 口径对不上时, 通知抽屉不显示「待批」那个数"
+      ],
+      "unmatched_entries": [
+        "[8-P] 转人工卡片摆回新建工单(承诺不存在的入口)"
+      ],
+      "green": [],
+      "feasible": false
+    }
+  },
+  "_existing_measurements": [
+    {
+      "label": "[8-G] 主链边不再带流动动画类(动效纪律在渲染层失守)",
+      "target": "…\\frontend\\src\\components\\pages\\DagCanvas.tsx",
+      "files": [
+        "tests/dagCanvasIntegrity.test.tsx"
+      ],
+      "cases": [
+        "tests/dagCanvasIntegrity.test.tsx > DagCanvas 渲染层 (批次 8-G) > ⭐ 主链边带流动动画类与强调色, 条件边不带 (动效克制纪律)"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 7.3
+    },
+    {
+      "label": "[8-G] 主链与条件边不再用不同颜色(图例又指不出主链路)",
+      "target": "…\\frontend\\src\\components\\pages\\DagCanvas.tsx",
+      "files": [
+        "tests/dagCanvasIntegrity.test.tsx"
+      ],
+      "cases": [
+        "tests/dagCanvasIntegrity.test.tsx > DagCanvas 渲染层 (批次 8-G) > ⭐ 主链边带流动动画类与强调色, 条件边不带 (动效克制纪律)",
+        "tests/dagCanvasIntegrity.test.tsx > DagCanvas 渲染层 (批次 8-G) > ⭐ 图例样本与画布上的边同款 (图例没有可能说谎)"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 4.38
+    },
+    {
+      "label": "[8-G] 图例样本与画布脱钩(图例与实现对不上)",
+      "target": "…\\frontend\\src\\components\\pages\\DagCanvas.tsx",
+      "files": [
+        "tests/dagCanvasIntegrity.test.tsx"
+      ],
+      "cases": [
+        "tests/dagCanvasIntegrity.test.tsx > DagCanvas 渲染层 (批次 8-G) > ⭐ 图例样本与画布上的边同款 (图例没有可能说谎)"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 5.01
+    },
+    {
+      "label": "[8-G] 边不再把几何画出来(元素在, 画布上是空的)",
+      "target": "…\\frontend\\src\\components\\pages\\DagCanvas.tsx",
+      "files": [
+        "tests/dagCanvasIntegrity.test.tsx"
+      ],
+      "cases": [
+        "tests/dagCanvasIntegrity.test.tsx > DagCanvas 渲染层 (批次 8-G) > ⭐ 每条边都画出来了, 一条都不许消失"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 5.3
+    },
+    {
+      "label": "[8-H] 侧栏标题又用已加载页的条数(不是总数)",
+      "target": "…\\frontend\\src\\components\\Sidebar.tsx",
+      "files": [
+        "tests/conversationSearch.test.tsx"
+      ],
+      "cases": [
+        "tests/conversationSearch.test.tsx > Sidebar · 搜索的界面表现 (8-K) > ⭐⭐ 搜索时的命中数来自后端(不是前端数已加载页)"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 19.01
+    },
+    {
+      "label": "[8-I] 横幅的条数又数已加载的那一页",
+      "target": "…\\frontend\\src\\components\\Sidebar.tsx",
+      "files": [
+        "tests/pendingBanner.test.tsx"
+      ],
+      "cases": [
+        "tests/pendingBanner.test.tsx > Sidebar · 挂起追问横幅必须说真话 (8-I) > ⭐⭐⭐ 挂起会话排在**第一页之外**时, 横幅**仍然出现**(旧实现整个不渲染)",
+        "tests/pendingBanner.test.tsx > Sidebar · 挂起追问横幅必须说真话 (8-I) > ⭐⭐ 横幅写的条数是**真总数**(不是已加载页里数出来的)",
+        "tests/pendingBanner.test.tsx > Sidebar · 挂起追问横幅必须说真话 (8-I) > ⭐⭐⭐ 「去补充」跳的是**后端摘要那条**(不在已加载列表里的那条)"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 15.85
+    },
+    {
+      "label": "[8-I] 横幅不再用后端给的挂起摘要(列表外的那条跳不到)",
+      "target": "…\\frontend\\src\\components\\Sidebar.tsx",
+      "files": [
+        "tests/pendingBanner.test.tsx"
+      ],
+      "cases": [
+        "tests/pendingBanner.test.tsx > Sidebar · 挂起追问横幅必须说真话 (8-I) > ⭐⭐⭐ 挂起会话排在**第一页之外**时, 横幅**仍然出现**(旧实现整个不渲染)",
+        "tests/pendingBanner.test.tsx > Sidebar · 挂起追问横幅必须说真话 (8-I) > ⭐⭐ 横幅写的条数是**真总数**(不是已加载页里数出来的)",
+        "tests/pendingBanner.test.tsx > Sidebar · 挂起追问横幅必须说真话 (8-I) > ⭐⭐⭐ 「去补充」跳的是**后端摘要那条**(不在已加载列表里的那条)"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 15.29
+    },
+    {
+      "label": "[8-I] 不再把列表外的挂起会话补进列表(跳过去是空白)",
+      "target": "…\\frontend\\src\\stores\\conversation.ts",
+      "files": [
+        "tests/pendingBanner.test.tsx"
+      ],
+      "cases": [
+        "tests/pendingBanner.test.tsx > conversation store · 列表外的挂起会话必须跳得到 (8-I) > ⭐⭐⭐ setActive 到**列表外**的会话时把它**补进列表**(否则 fetchMessages 直接 return)",
+        "tests/pendingBanner.test.tsx > conversation store · 列表外的挂起会话必须跳得到 (8-I) > ⭐⭐⭐ 补行之后, 底部「已加载 X / Y」的 X **要算上补进去的那条**(它确实在界面上)",
+        "tests/pendingBanner.test.tsx > conversation store · 列表外的挂起会话必须跳得到 (8-I) > ⭐⭐⭐ 补行之后翻页**不能跳过任何一条**(offset 用服务器行数, 不是数组长度)"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 14.65
+    },
+    {
+      "label": "[8-I] store 不再存后端给的挂起总数",
+      "target": "…\\frontend\\src\\stores\\conversation.ts",
+      "files": [
+        "tests/pendingBanner.test.tsx"
+      ],
+      "cases": [
+        "tests/pendingBanner.test.tsx > Sidebar · 挂起追问横幅必须说真话 (8-I) > ⭐⭐⭐ 挂起会话排在**第一页之外**时, 横幅**仍然出现**(旧实现整个不渲染)",
+        "tests/pendingBanner.test.tsx > Sidebar · 挂起追问横幅必须说真话 (8-I) > ⭐⭐ 横幅写的条数是**真总数**(不是已加载页里数出来的)",
+        "tests/pendingBanner.test.tsx > Sidebar · 挂起追问横幅必须说真话 (8-I) > ⭐⭐⭐ 「去补充」跳的是**后端摘要那条**(不在已加载列表里的那条)",
+        "tests/pendingBanner.test.tsx > conversation store · 列表外的挂起会话必须跳得到 (8-I) > ⭐⭐ loadFromServer 存取 pendingCount / pendingConversations"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 14.79
+    },
+    {
+      "label": "[8-I] store 不再存后端给的挂起摘要",
+      "target": "…\\frontend\\src\\stores\\conversation.ts",
+      "files": [
+        "tests/pendingBanner.test.tsx"
+      ],
+      "cases": [
+        "tests/pendingBanner.test.tsx > Sidebar · 挂起追问横幅必须说真话 (8-I) > ⭐⭐⭐ 挂起会话排在**第一页之外**时, 横幅**仍然出现**(旧实现整个不渲染)",
+        "tests/pendingBanner.test.tsx > Sidebar · 挂起追问横幅必须说真话 (8-I) > ⭐⭐ 横幅写的条数是**真总数**(不是已加载页里数出来的)",
+        "tests/pendingBanner.test.tsx > Sidebar · 挂起追问横幅必须说真话 (8-I) > ⭐⭐⭐ 「去补充」跳的是**后端摘要那条**(不在已加载列表里的那条)",
+        "tests/pendingBanner.test.tsx > conversation store · 列表外的挂起会话必须跳得到 (8-I) > ⭐⭐⭐ setActive 到**列表外**的会话时把它**补进列表**(否则 fetchMessages 直接 return)",
+        "tests/pendingBanner.test.tsx > conversation store · 列表外的挂起会话必须跳得到 (8-I) > ⭐⭐ loadFromServer 存取 pendingCount / pendingConversations",
+        "tests/pendingBanner.test.tsx > conversation store · 列表外的挂起会话必须跳得到 (8-I) > ⭐⭐⭐ 补行之后, 底部「已加载 X / Y」的 X **要算上补进去的那条**(它确实在界面上)",
+        "tests/pendingBanner.test.tsx > conversation store · 列表外的挂起会话必须跳得到 (8-I) > ⭐⭐⭐ 补行之后翻页**不能跳过任何一条**(offset 用服务器行数, 不是数组长度)"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 16.96
+    },
+    {
+      "label": "[8-I] 翻页 offset 又用数组长度(中间那条会话被静默跳过)",
+      "target": "…\\frontend\\src\\stores\\conversation.ts",
+      "files": [
+        "tests/pendingBanner.test.tsx"
+      ],
+      "cases": [
+        "tests/pendingBanner.test.tsx > conversation store · 列表外的挂起会话必须跳得到 (8-I) > ⭐⭐⭐ 补行之后翻页**不能跳过任何一条**(offset 用服务器行数, 不是数组长度)"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 15.96
+    },
+    {
+      "label": "[8-I] 底部「已加载 X」改用服务器行数(谎报少 1 条)",
+      "target": "…\\frontend\\src\\components\\Sidebar.tsx",
+      "files": [
+        "tests/pendingBanner.test.tsx"
+      ],
+      "cases": [
+        "tests/pendingBanner.test.tsx > conversation store · 列表外的挂起会话必须跳得到 (8-I) > ⭐⭐⭐ 补行之后, 底部「已加载 X / Y」的 X **要算上补进去的那条**(它确实在界面上)"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 14.5
+    },
+    {
+      "label": "[8-K] 前端不再把搜索词发给后端(搜索退回客户端过滤)",
+      "target": "…\\frontend\\src\\stores\\conversation.ts",
+      "files": [
+        "tests/conversationSearch.test.tsx"
+      ],
+      "cases": [
+        "tests/conversationSearch.test.tsx > conversation store · 搜索必须是服务端的 (8-K) > ⭐⭐⭐ 搜索词必须随请求发给后端(不是前端过滤已加载页)",
+        "tests/conversationSearch.test.tsx > conversation store · 搜索必须是服务端的 (8-K) > ⭐⭐ 空搜索 ⇒ 请求不带 q(后端空 q ⇒ 完全不过滤)",
+        "tests/conversationSearch.test.tsx > conversation store · 搜索必须是服务端的 (8-K) > ⭐⭐ 一串按键只发**一次**请求(防抖, 不打爆后端)",
+        "tests/conversationSearch.test.tsx > conversation store · 搜索必须是服务端的 (8-K) > ⭐⭐ 翻页必须带上当前搜索词(否则翻页拉回未过滤的行)",
+        "tests/conversationSearch.test.tsx > conversation store · 搜索的响应竞态 (8-K) > ⭐⭐⭐ 慢的旧响应后到 ⇒ 必须被丢弃(不能覆盖新结果)",
+        "tests/conversationSearch.test.tsx > Sidebar · 搜索的界面表现 (8-K) > ⭐⭐⭐ 搜不到时显示「无匹配结果」而不是「暂无历史会话」",
+        "tests/conversationSearch.test.tsx > Sidebar · 搜索的界面表现 (8-K) > ⭐⭐ 搜索时的命中数来自后端(不是前端数已加载页)",
+        "tests/conversationSearch.test.tsx > Sidebar · 搜索的界面表现 (8-K) > ⭐⭐⭐ 服务端返回的行**不得**被前端再过滤一次"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 17.55
+    },
+    {
+      "label": "[8-K] 过期响应不再被丢弃(慢的旧响应覆盖新结果)",
+      "target": "…\\frontend\\src\\stores\\conversation.ts",
+      "files": [
+        "tests/conversationSearch.test.tsx"
+      ],
+      "cases": [
+        "tests/conversationSearch.test.tsx > conversation store · 搜索的响应竞态 (8-K) > ⭐⭐⭐ 慢的旧响应后到 ⇒ 必须被丢弃(不能覆盖新结果)"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 18.34
+    },
+    {
+      "label": "[8-K] 去抖不再清上一个计时器(一串按键发多次请求)",
+      "target": "…\\frontend\\src\\stores\\conversation.ts",
+      "files": [
+        "tests/conversationSearch.test.tsx"
+      ],
+      "cases": [
+        "tests/conversationSearch.test.tsx > conversation store · 搜索必须是服务端的 (8-K) > ⭐⭐ 一串按键只发**一次**请求(防抖, 不打爆后端)"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 20.12
+    },
+    {
+      "label": "[8-K] 前端对服务端行又过滤了一遍(语义退回已加载页)",
+      "target": "…\\frontend\\src\\components\\Sidebar.tsx",
+      "files": [
+        "tests/conversationSearch.test.tsx"
+      ],
+      "cases": [
+        "tests/conversationSearch.test.tsx > Sidebar · 搜索的界面表现 (8-K) > ⭐⭐⭐ 服务端返回的行**不得**被前端再过滤一次"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 17.4
+    },
+    {
+      "label": "[8-K] 服务端重载把本地草稿抹掉(正在流式输出的提问会一起消失)",
+      "target": "…\\frontend\\src\\stores\\conversation.ts",
+      "files": [
+        "tests/conversationSearch.test.tsx"
+      ],
+      "cases": [
+        "tests/conversationSearch.test.tsx > conversation store · 搜索不能抹掉本地草稿 (8-K · G-13) > ⭐⭐⭐ 本地草稿必须在服务端重载后**活下来**(含它的消息)"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 19.18
+    },
+    {
+      "label": "[8-K] 草稿不按 id 去重(同一条会话出现两行)",
+      "target": "…\\frontend\\src\\stores\\conversation.ts",
+      "files": [
+        "tests/conversationSearch.test.tsx"
+      ],
+      "cases": [
+        "tests/conversationSearch.test.tsx > conversation store · 搜索不能抹掉本地草稿 (8-K · G-13) > ⭐⭐ 草稿与服务端行**同 id** 时不能出现两行同名会话"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 17.18
+    },
+    {
+      "label": "[8-K] 搜索优先判空被撤销(搜不到写「暂无历史会话」)",
+      "target": "…\\frontend\\src\\components\\Sidebar.tsx",
+      "files": [
+        "tests/conversationSearch.test.tsx"
+      ],
+      "cases": [
+        "tests/conversationSearch.test.tsx > Sidebar · 搜索的界面表现 (8-K) > ⭐⭐⭐ 搜不到时显示「无匹配结果」而不是「暂无历史会话」"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 17.58
+    },
+    {
+      "label": "[8-L] 前端 store 的 tasksTotal 由 .length 顶替(徽标又封顶)",
+      "target": "…\\frontend\\src\\stores\\workforce.ts",
+      "files": [
+        "tests/countSemantics.test.tsx"
+      ],
+      "cases": [
+        "tests/countSemantics.test.tsx > store 的计数必须来自后端真值 > ⭐ listTasks 的 total 与 active_total 必须原样落到 store",
+        "tests/countSemantics.test.tsx > 任务台页签徽标 > ⭐ 徽标 = 后端总数, 不是已加载行的条数",
+        "tests/countSemantics.test.tsx > 员工工作台的任务计数 > ⭐ scope 匹配时显示后端总数与后端给的进行中数",
+        "tests/countSemantics.test.tsx > 员工工作台的任务计数 > ⭐ 进行中数不许由前端在已加载行里数 (那是被截断的数)"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 50.1
+    },
+    {
+      "label": "[8-L] 前端 store 的 approvalsTotal 由 .length 顶替",
+      "target": "…\\frontend\\src\\stores\\workforce.ts",
+      "files": [
+        "tests/countSemantics.test.tsx"
+      ],
+      "cases": [
+        "tests/countSemantics.test.tsx > store 的计数必须来自后端真值 > ⭐ listApprovals 的 total 必须落到 store",
+        "tests/countSemantics.test.tsx > store 的计数必须来自后端真值 > ⭐⭐ total 不许由前端自己数出来 (拿 .length 顶替 total 就是 G-14 的病根)"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 22.99
+    },
+    {
+      "label": "[8-L] 任务台页签徽标改回数这一页的行数",
+      "target": "…\\frontend\\src\\components\\WorkforceView.tsx",
+      "files": [
+        "tests/countSemantics.test.tsx"
+      ],
+      "cases": [
+        "tests/countSemantics.test.tsx > 任务台页签徽标 > ⭐ 徽标 = 后端总数, 不是已加载行的条数"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 32.25
+    },
+    {
+      "label": "[8-L] 员工工作台不校验 scope(借用别的集合的数)",
+      "target": "…\\frontend\\src\\components\\EmployeeWorkspace.tsx",
+      "files": [
+        "tests/countSemantics.test.tsx"
+      ],
+      "cases": [
+        "tests/countSemantics.test.tsx > 员工工作台的任务计数 > ⭐⭐ scope 不匹配时显示\"—\", 绝不显示属于别的集合的数"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 23.81
+    },
+    {
+      "label": "[8-L] 前端把窗口天数写死在 JSX 里(近 30 天)",
+      "target": "…\\frontend\\src\\components\\DashboardView.tsx",
+      "files": [
+        "tests/countSemantics.test.tsx"
+      ],
+      "cases": [
+        "tests/countSemantics.test.tsx > 窗口天数不许写死在前端 > ⭐ src 里不得出现写死的「近 N 天」(JSX 文本 / 模板字符串)"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 26.96
+    },
+    {
+      "label": "[8-N] 前端动作结果列不再翻中文(英文枚举原样漏到界面)",
+      "target": "…\\frontend\\src\\components\\WorkforceView.tsx",
+      "files": [
+        "tests/displayNames.test.tsx"
+      ],
+      "cases": [
+        "tests/displayNames.test.tsx > 动作账本: 结果与审批人 > ⭐⭐ 结果列不得显示原始英文枚举"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 45.22
+    },
+    {
+      "label": "[8-N] 前端审批发起人不再用人名(回落到裸 id)",
+      "target": "…\\frontend\\src\\components\\WorkforceView.tsx",
+      "files": [
+        "tests/displayNames.test.tsx"
+      ],
+      "cases": [
+        "tests/displayNames.test.tsx > 审批中心: 人名与标题, 不是裸 id > ⭐⭐ 发起人显示人名, 裸 user_id 不得出现在界面上"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 52.73
+    },
+    {
+      "label": "[8-N] 前端审批任务列不再用后端 JOIN 的标题(回落到裸 task_id)",
+      "target": "…\\frontend\\src\\components\\WorkforceView.tsx",
+      "files": [
+        "tests/displayNames.test.tsx"
+      ],
+      "cases": [
+        "tests/displayNames.test.tsx > 审批中心: 人名与标题, 不是裸 id > ⭐⭐ 任务列显示标题, 裸 task_id 不得出现在界面上",
+        "tests/displayNames.test.tsx > 审批状态的对外文案 (8-Q G-45/G-46) > ⭐⭐⭐ 审批状态未变更时, toast 必须显示中文而不是裸英文枚举",
+        "tests/displayNames.test.tsx > 审批状态的对外文案 (8-Q G-45/G-46) > ⭐⭐ 拒绝后的 toast 不得出现裸英文动作枚举"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 70.51
+    },
+    {
+      "label": "[8-N] 前端任务台来源列不再翻中文(原始枚举漏到界面)",
+      "target": "…\\frontend\\src\\components\\WorkforceView.tsx",
+      "files": [
+        "tests/displayNames.test.tsx"
+      ],
+      "cases": [
+        "tests/displayNames.test.tsx > 任务台: 来源列是人话 > ⭐⭐ 来源列不得显示原始枚举 manual"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 43.09
+    },
+    {
+      "label": "[8-N] 前端员工工作台时间线不再用人名(裸 actor 漏到界面)",
+      "target": "…\\frontend\\src\\components\\EmployeeWorkspace.tsx",
+      "files": [
+        "tests/displayNames.test.tsx"
+      ],
+      "cases": [
+        "tests/displayNames.test.tsx > 员工工作台: 状态流转的操作者 > ⭐⭐ 时间线显示人名, 裸 actor 不得出现在界面上"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 52.2
+    },
+    {
+      "label": "[8-N] 前端图谱 tooltip 用加载数冒充全量(G-19 复发)",
+      "target": "…\\frontend\\src\\components\\graphStatsTitle.ts",
+      "files": [
+        "tests/displayNames.test.tsx"
+      ],
+      "cases": [
+        "tests/displayNames.test.tsx > 图谱统计的\"全量\"口径 (G-19) > ⭐⭐ 截断时必须说清\"只加载了前 N 个\", 不得写「全量」",
+        "tests/displayNames.test.tsx > 图谱统计的\"全量\"口径 (G-19) > ⭐⭐ 总数算不出来时必须说「未知」, 不得编一个数",
+        "tests/displayNames.test.tsx > 图谱统计的\"全量\"口径 (G-19) > ⭐ title 里的节点数必须是 total_node_count, 不是 node_count"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 42.17
+    },
+    {
+      "label": "[8-N] 前端跨任务流水的结果列不再翻中文(英文枚举原样漏到界面)",
+      "target": "…\\frontend\\src\\components\\EmployeeWorkspace.tsx",
+      "files": [
+        "tests/displayNames.test.tsx"
+      ],
+      "cases": [
+        "tests/displayNames.test.tsx > 员工工作台: 状态流转的操作者 > ⭐⭐ 跨任务的动作流水页签: 结果列也不得显示原始英文枚举"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 43.62
+    },
+    {
+      "label": "[8-N] 前端编排页的结局列不再翻中文(英文枚举原样漏到界面)",
+      "target": "…\\frontend\\src\\components\\pages\\OrchestrationPage.tsx",
+      "files": [
+        "tests/displayNames.test.tsx"
+      ],
+      "cases": [
+        "tests/displayNames.test.tsx > 编排页的 ActionBus 审计流水 > ⭐⭐ 「结局」列不得显示原始英文枚举"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 42.54
+    },
+    {
+      "label": "[8-N] 前端编排页事件流水不再用人名(裸 actor 漏到界面)",
+      "target": "…\\frontend\\src\\components\\pages\\OrchestrationPage.tsx",
+      "files": [
+        "tests/displayNames.test.tsx"
+      ],
+      "cases": [
+        "tests/displayNames.test.tsx > 编排页的 ActionBus 审计流水 > ⭐⭐ 事件流水里的操作者显示人名, 裸 actor 不得出现"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 52.38
+    },
+    {
+      "label": "[8-O] 视图门控改回按角色名(与后端权限码口径脱节)",
+      "target": "…\\frontend\\src\\views.ts",
+      "files": [
+        "tests/permissionVisibility.test.tsx"
+      ],
+      "cases": [
+        "tests/permissionVisibility.test.tsx > 能力判断按权限码 (不按角色名) > ⭐⭐⭐ 管理视图按 role:manage 权限码开, 按角色名 **不算**"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 19.92
+    },
+    {
+      "label": "[8-O] canSee 拿角色名比权限码(那个视图永远看不见)",
+      "target": "…\\frontend\\src\\views.ts",
+      "files": [
+        "tests/permissionVisibility.test.tsx"
+      ],
+      "cases": [
+        "tests/permissionVisibility.test.tsx > 能力判断按权限码 (不按角色名) > ⭐⭐⭐ 管理视图按 role:manage 权限码开, 按角色名 **不算**"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 17.73
+    },
+    {
+      "label": "[8-O] 前端权限码打错字(那个能力永远静默不出现)",
+      "target": "…\\frontend\\src\\components\\WorkforceView.tsx",
+      "files": [
+        "tests/permissionVisibility.test.tsx"
+      ],
+      "cases": [
+        "tests/permissionVisibility.test.tsx > 能力判断按权限码 (不按角色名) > ⭐⭐⭐ 自定义角色(只有 role id)也能拿到任务台的能力入口"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 16.84
+    },
+    {
+      "label": "[8-O] 角色徽标不查显示名(界面摆裸 role id)",
+      "target": "…\\frontend\\src\\components\\UserMenu.tsx",
+      "files": [
+        "tests/permissionVisibility.test.tsx"
+      ],
+      "cases": [
+        "tests/permissionVisibility.test.tsx > 角色徽标显示人名 > ⭐⭐⭐ 用户菜单里的角色徽标显示显示名, 不显示裸 role id"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 27.77
+    },
+    {
+      "label": "[8-O] 通知抽屉不分三态(把没权限演成没有待办)",
+      "target": "…\\frontend\\src\\components\\NotificationDrawer.tsx",
+      "files": [
+        "tests/permissionVisibility.test.tsx"
+      ],
+      "cases": [
+        "tests/permissionVisibility.test.tsx > 通知抽屉的「待我审批」三态 > ⭐⭐⭐ 没权限 ⇒ 显示「你没有审批权限」, 且**不出现**空态"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 27.97
+    },
+    {
+      "label": "[8-O] 通知抽屉摊裸 task_id(任务列显示内部标识)",
+      "target": "…\\frontend\\src\\components\\NotificationDrawer.tsx",
+      "files": [
+        "tests/permissionVisibility.test.tsx"
+      ],
+      "cases": [
+        "tests/permissionVisibility.test.tsx > 通知抽屉里的审批条目是人话 > ⭐⭐⭐ 标题 / 发起人 / 状态都不得是内部标识或英文枚举"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 29.0
+    },
+    {
+      "label": "[8-O] 通知抽屉的审批状态不翻中文(英文枚举漏到界面)",
+      "target": "…\\frontend\\src\\components\\NotificationDrawer.tsx",
+      "files": [
+        "tests/permissionVisibility.test.tsx"
+      ],
+      "cases": [
+        "tests/permissionVisibility.test.tsx > 通知抽屉里的审批条目是人话 > ⭐⭐⭐ 标题 / 发起人 / 状态都不得是内部标识或英文枚举"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 27.77
+    },
+    {
+      "label": "[8-O] 前端任务台时间线显示裸 actor(8-N 漏掉的第三个渲染点)",
+      "target": "…\\frontend\\src\\components\\WorkforceView.tsx",
+      "files": [
+        "tests/permissionVisibility.test.tsx"
+      ],
+      "cases": [
+        "tests/permissionVisibility.test.tsx > 任务台的状态流转时间线 > ⭐⭐⭐ 裸 actor 不得出现在界面上 (8-O 补 8-N 的第三个渲染点)"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 29.44
+    },
+    {
+      "label": "[8-O] 前端不再拉 /me(角色改了要重新登录才看得到)",
+      "target": "…\\frontend\\src\\stores\\auth.ts",
+      "files": [
+        "tests/permissionVisibility.test.tsx"
+      ],
+      "cases": [
+        "tests/permissionVisibility.test.tsx > 角色快照会现查 > ⭐⭐⭐ refreshUser 拉 /me 并覆盖本地快照",
+        "tests/permissionVisibility.test.tsx > 角色快照会现查 > ⭐⭐ 拉不到 /me 时**保持原样**, 不清空用户(取不到 ≠ 没登录)"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 18.34
+    },
+    {
+      "label": "[8-P] 前端名册写死窗口(第二份真相源 · 渲染点一)",
+      "target": "…\\frontend\\src\\components\\EmployeesRoster.tsx",
+      "files": [
+        "tests/promiseHonesty.test.tsx"
+      ],
+      "cases": [
+        "tests/promiseHonesty.test.tsx > 统计窗口来自后端 > ⭐⭐⭐ 名册卡显示后端给的窗口天数"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 14.35
+    },
+    {
+      "label": "[8-P] 前端办公室抽屉写死窗口(第二份真相源 · 渲染点二)",
+      "target": "…\\frontend\\src\\components\\OfficeEmployeeDrawer.tsx",
+      "files": [
+        "tests/promiseHonesty.test.tsx"
+      ],
+      "cases": [
+        "tests/promiseHonesty.test.tsx > 统计窗口来自后端 > ⭐⭐⭐ 办公室抽屉显示后端给的窗口天数"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 24.5
+    },
+    {
+      "label": "[8-P] 前端转人工卡片写死时限(显示后端没承诺的话)",
+      "target": "…\\frontend\\src\\components\\TransferHandoff.tsx",
+      "files": [
+        "tests/promiseHonesty.test.tsx"
+      ],
+      "cases": [
+        "tests/promiseHonesty.test.tsx > 转人工卡片 > ⭐⭐⭐ 时限显示的是后端下发的那句",
+        "tests/promiseHonesty.test.tsx > 转人工卡片 > ⭐⭐ 后端没给时限 ⇒ **不显示**任何时限(不回落成写死的一句)"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 13.26
+    },
+    {
+      "label": "[8-P] 转人工卡片摆回新建工单(承诺不存在的入口)",
+      "target": "…\\frontend\\src\\components\\TransferHandoff.tsx",
+      "files": [
+        "tests/promiseHonesty.test.tsx"
+      ],
+      "cases": [
+        "tests/promiseHonesty.test.tsx > 转人工卡片 > ⭐⭐⭐ 卡片里不许有死按钮(既无 onClick 也无 href)"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 15.02
+    },
+    {
+      "label": "[8-P] 转人工卡片的按钮没有可执行动作(死按钮)",
+      "target": "…\\frontend\\src\\components\\TransferHandoff.tsx",
+      "files": [
+        "tests/promiseHonesty.test.tsx"
+      ],
+      "cases": [
+        "tests/promiseHonesty.test.tsx > 转人工卡片 > ⭐⭐⭐ 卡片里不许有死按钮(既无 onClick 也无 href)"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 14.62
+    },
+    {
+      "label": "[8-P] 文档管理器摆回写死的份数(那些数字是编的)",
+      "target": "…\\frontend\\src\\components\\DocumentManager.tsx",
+      "files": [
+        "tests/promiseHonesty.test.tsx"
+      ],
+      "cases": [
+        "tests/promiseHonesty.test.tsx > 文档管理器的分组筛选 > ⭐⭐⭐ 分组那一段不许有下拉, 且不得出现写死的份数",
+        "tests/promiseHonesty.test.tsx > 文档管理器的分组筛选 > ⭐⭐ 那一段必须**如实说明**它做不到什么(不是沉默)"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 15.8
+    },
+    {
+      "label": "[8-P] 权限段不挂演示档角标(纯前端 state 被摆成真实配置)",
+      "target": "…\\frontend\\src\\components\\RetrievalConfigDrawer.tsx",
+      "files": [
+        "tests/promiseHonesty.test.tsx"
+      ],
+      "cases": [
+        "tests/promiseHonesty.test.tsx > 检索配置抽屉的演示档标注 > ⭐⭐⭐ 「权限」段必须有演示档角标"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 14.17
+    },
+    {
+      "label": "[8-P] 审批待办不做在飞去重(开一次抽屉打两次端点)",
+      "target": "…\\frontend\\src\\stores\\workforce.ts",
+      "files": [
+        "tests/promiseHonesty.test.tsx"
+      ],
+      "cases": [
+        "tests/promiseHonesty.test.tsx > 审批待办的在飞去重 > ⭐⭐⭐ 开一次通知抽屉只打**一次** /api/approvals"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 13.95
+    },
+    {
+      "label": "[8-P] 待批 N 不校验口径(显示的是另一个集合的数)",
+      "target": "…\\frontend\\src\\stores\\workforce.ts",
+      "files": [
+        "tests/promiseHonesty.test.tsx"
+      ],
+      "cases": [
+        "tests/promiseHonesty.test.tsx > 「待批 N」的口径 > ⭐⭐⭐ 口径不是 pending ⇒ 返回 null(不显示另一个集合的数)",
+        "tests/promiseHonesty.test.tsx > 「待批 N」的口径 > ⭐⭐ 口径未知(还没取过)⇒ 返回 null(算不出来 ≠ 算出来是 0)",
+        "tests/promiseHonesty.test.tsx > 「待批 N」的口径 > ⭐⭐⭐ 口径对不上时, 通知抽屉不显示「待批」那个数"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 25.1
+    },
+    {
+      "label": "[8-P] 观测快照放回某一轮的实测成绩(拿过期成绩当现状)",
+      "target": "…\\frontend\\src\\components\\pages\\ObservabilityPage.tsx",
+      "files": [
+        "tests/promiseHonesty.test.tsx"
+      ],
+      "cases": [
+        "tests/promiseHonesty.test.tsx > 观测面板的快照 > ⭐⭐⭐ 快照里不许出现实测成绩(passed / 准确率 / 裸百分比)"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 14.31
+    },
+    {
+      "label": "[8-Q] 编排页事件流水摊裸状态枚举(G-44)",
+      "target": "…\\frontend\\src\\components\\pages\\OrchestrationPage.tsx",
+      "files": [
+        "tests/displayNames.test.tsx"
+      ],
+      "cases": [
+        "tests/displayNames.test.tsx > 状态流转: 状态枚举必须是中文 (8-Q G-44) > ⭐⭐⭐ 编排页的事件流水: 裸英文状态不得出现在界面上 (8-Q 的活缺陷)"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 48.4
+    },
+    {
+      "label": "[8-Q] 审批 toast 摊裸审批状态(G-45)",
+      "target": "…\\frontend\\src\\components\\WorkforceView.tsx",
+      "files": [
+        "tests/displayNames.test.tsx"
+      ],
+      "cases": [
+        "tests/displayNames.test.tsx > 审批状态的对外文案 (8-Q G-45/G-46) > ⭐⭐⭐ 审批状态未变更时, toast 必须显示中文而不是裸英文枚举"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 45.24
+    },
+    {
+      "label": "[8-Q] 拒绝 toast 摊裸动作枚举(G-46)",
+      "target": "…\\frontend\\src\\components\\WorkforceView.tsx",
+      "files": [
+        "tests/displayNames.test.tsx"
+      ],
+      "cases": [
+        "tests/displayNames.test.tsx > 审批状态的对外文案 (8-Q G-45/G-46) > ⭐⭐ 拒绝后的 toast 不得出现裸英文动作枚举"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 41.7
+    },
+    {
+      "label": "[8-R] 交办任务按钮撤掉权限门控(没权限的人点它必然 403)",
+      "target": "…\\frontend\\src\\components\\EmployeeWorkspace.tsx",
+      "files": [
+        "tests/entryOutcome.test.tsx"
+      ],
+      "cases": [
+        "tests/entryOutcome.test.tsx > 交办任务入口 · 权限门控 > ⭐⭐ 没有 task:create 的用户看不到「交办任务」按钮"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 42.75
+    },
+    {
+      "label": "[8-R] 空态派单引导撤掉权限门控(界面在指一条死路)",
+      "target": "…\\frontend\\src\\components\\EmployeeWorkspace.tsx",
+      "files": [
+        "tests/entryOutcome.test.tsx"
+      ],
+      "cases": [
+        "tests/entryOutcome.test.tsx > 交办任务入口 · 权限门控 > ⭐⭐ 没有 task:create 时, 空态文案不许提到那个按钮"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 43.32
+    },
+    {
+      "label": "[8-R] 权限门控换成别的权限码(界面与后端脱节)",
+      "target": "…\\frontend\\src\\components\\EmployeeWorkspace.tsx",
+      "files": [
+        "tests/entryOutcome.test.tsx"
+      ],
+      "cases": [
+        "tests/entryOutcome.test.tsx > 交办任务入口 · 权限门控 > ⭐ 有 task:create 的用户看得见「交办任务」按钮",
+        "tests/entryOutcome.test.tsx > 交办任务入口 · 权限门控 > ⭐⭐ 有 task:create 时, 空态**必须**提到那个按钮(两个口径不互相顶替)",
+        "tests/entryOutcome.test.tsx > 交办任务 · 后果必须看得见 > ⭐⭐ 交办成功后必须有成功提示(不是静默关掉弹窗)",
+        "tests/entryOutcome.test.tsx > 交办任务 · 后果必须看得见 > ⭐⭐⭐ 交办后的重载必须带着 employee_id(不许冲掉工作台的口径)",
+        "tests/entryOutcome.test.tsx > 交办任务 · 后果必须看得见 > ⭐⭐ 交办失败必须报错(不许静默卡住)",
+        "tests/entryOutcome.test.tsx > 交办任务 · 后果必须看得见 > ⭐ 表单没填完不许弹错误提示(别把\"没填\"说成\"系统错了\")"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 66.11
+    },
+    {
+      "label": "[8-R] 交办成功没有提示(用户不知道派没派出去)",
+      "target": "…\\frontend\\src\\components\\EmployeeWorkspace.tsx",
+      "files": [
+        "tests/entryOutcome.test.tsx"
+      ],
+      "cases": [
+        "tests/entryOutcome.test.tsx > 交办任务 · 后果必须看得见 > ⭐⭐ 交办成功后必须有成功提示(不是静默关掉弹窗)"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 50.48
+    },
+    {
+      "label": "[8-R] 交办失败不报错(点了没反应)",
+      "target": "…\\frontend\\src\\components\\EmployeeWorkspace.tsx",
+      "files": [
+        "tests/entryOutcome.test.tsx"
+      ],
+      "cases": [
+        "tests/entryOutcome.test.tsx > 交办任务 · 后果必须看得见 > ⭐⭐ 交办失败必须报错(不许静默卡住)"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 47.9
+    },
+    {
+      "label": "[8-R] 建完任务的重载不带 filter(工作台口径被冲掉)",
+      "target": "…\\frontend\\src\\stores\\workforce.ts",
+      "files": [
+        "tests/entryOutcome.test.tsx"
+      ],
+      "cases": [
+        "tests/entryOutcome.test.tsx > 交办任务 · 后果必须看得见 > ⭐⭐⭐ 交办后的重载必须带着 employee_id(不许冲掉工作台的口径)"
+      ],
+      "verdict": "red",
+      "ran": true,
+      "seconds": 42.62
+    }
+  ],
+  "_new_measurements": [
+    {
+      "label": "[8-AD] 空态不再点名「交办任务」入口(有权限的人也看不到下一步)",
+      "final_verdict": "RED",
+      "rounds": [
+        {
+          "verdict": "RED",
+          "note": "加固用例后第 1 轮"
+        },
+        {
+          "verdict": "RED",
+          "note": "加固用例后第 2 轮"
+        }
+      ],
+      "cases": [
+        "tests/entryOutcome.test.tsx > ⭐⭐ 有 task:create 时, 空态**必须**提到那个按钮(两个口径不互相顶替)"
+      ],
+      "verdict": "red",
+      "files": [
+        "tests/entryOutcome.test.tsx"
+      ],
+      "ran": true,
+      "_measured_by": "8-AE 重测（补齐 8-AD 制品缺失的逐条打红集合）"
+    },
+    {
+      "label": "[8-AD] 表单校验失败也弹「交办失败」(把没填完说成系统错了)",
+      "final_verdict": "RED",
+      "rounds": [
+        {
+          "verdict": "GREEN",
+          "note": "首轮: 没红 ⇒ 这条变异证明不了该用例"
+        },
+        {
+          "verdict": "RED",
+          "note": "加固用例后第 1 轮"
+        },
+        {
+          "verdict": "RED",
+          "note": "加固用例后第 2 轮"
+        },
+        {
+          "verdict": "RED",
+          "note": "加固用例后第 3 轮(单条)"
+        },
+        {
+          "verdict": "RED",
+          "note": "加固用例后第 4 轮(与另一条同跑)"
+        },
+        {
+          "verdict": "RED",
+          "note": "加固用例后第 5 轮(与另一条同跑)"
+        }
+      ],
+      "cases": [
+        "tests/entryOutcome.test.tsx > ⭐ 表单没填完不许弹错误提示(别把\"没填\"说成\"系统错了\")"
+      ],
+      "verdict": "red",
+      "files": [
+        "tests/entryOutcome.test.tsx"
+      ],
+      "ran": true,
+      "_measured_by": "8-AE 重测（补齐 8-AD 制品缺失的逐条打红集合）"
+    },
+    {
+      "label": "[8-AD] 空搜索时请求仍带 q(后端拿它当过滤条件 ⇒ 没搜也被过滤)",
+      "final_verdict": "RED",
+      "rounds": [
+        {
+          "verdict": "RED",
+          "note": "打红 1 条, 含目标用例"
+        }
+      ],
+      "cases": [
+        "tests/conversationSearch.test.tsx > ⭐⭐ 空搜索 ⇒ 请求不带 q(后端空 q ⇒ 完全不过滤)"
+      ],
+      "verdict": "red",
+      "files": [
+        "tests/conversationSearch.test.tsx"
+      ],
+      "ran": true,
+      "_measured_by": "8-AE 重测（补齐 8-AD 制品缺失的逐条打红集合）"
+    },
+    {
+      "label": "[8-AD] 翻页时把当前搜索词丢了(翻页拉回未过滤的行)",
+      "final_verdict": "RED",
+      "rounds": [
+        {
+          "verdict": "RED",
+          "note": "打红 1 条, 含目标用例"
+        }
+      ],
+      "cases": [
+        "tests/conversationSearch.test.tsx > ⭐⭐ 翻页必须带上当前搜索词(否则翻页拉回未过滤的行)"
+      ],
+      "verdict": "red",
+      "files": [
+        "tests/conversationSearch.test.tsx"
+      ],
+      "ran": true,
+      "_measured_by": "8-AE 重测（补齐 8-AD 制品缺失的逐条打红集合）"
+    },
+    {
+      "label": "[8-AD] 客户端过滤被撤销(本地草稿不再被过滤)",
+      "final_verdict": "RED",
+      "rounds": [
+        {
+          "verdict": "RED",
+          "note": "打红 1 条, 含目标用例"
+        }
+      ],
+      "cases": [
+        "tests/conversationSearch.test.tsx > ⭐⭐ 本地草稿(还没落库)仍走客户端过滤"
+      ],
+      "verdict": "red",
+      "files": [
+        "tests/conversationSearch.test.tsx"
+      ],
+      "ran": true,
+      "_measured_by": "8-AE 重测（补齐 8-AD 制品缺失的逐条打红集合）"
+    },
+    {
+      "label": "[8-AD] 审批总数不采用后端给的值(store 里留着前端自己的旧数)",
+      "final_verdict": "RED",
+      "rounds": [
+        {
+          "verdict": "RED",
+          "note": "打红 2 条, 含目标用例"
+        }
+      ],
+      "cases": [
+        "tests/countSemantics.test.tsx > ⭐ listApprovals 的 total 必须落到 store",
+        "tests/countSemantics.test.tsx > ⭐⭐ total 不许由前端自己数出来 (拿 .length 顶替 total 就是 G-14 的病根)"
+      ],
+      "verdict": "red",
+      "files": [
+        "tests/countSemantics.test.tsx"
+      ],
+      "ran": true,
+      "_measured_by": "8-AE 重测（补齐 8-AD 制品缺失的逐条打红集合）"
+    },
+    {
+      "label": "[8-AD] 加载失败时 total 不归零(留着上一次的旧值)",
+      "final_verdict": "RED",
+      "rounds": [
+        {
+          "verdict": "RED",
+          "note": "打红 1 条, 含目标用例"
+        }
+      ],
+      "cases": [
+        "tests/countSemantics.test.tsx > ⭐ 加载失败时 total 必须归零 (不能留着上一次的旧值)"
+      ],
+      "verdict": "red",
+      "files": [
+        "tests/countSemantics.test.tsx"
+      ],
+      "ran": true,
+      "_measured_by": "8-AE 重测（补齐 8-AD 制品缺失的逐条打红集合）"
+    },
+    {
+      "label": "[8-AD] scope 的口径不是这次请求带来的(归属标记被前端兜底)",
+      "final_verdict": "RED",
+      "rounds": [
+        {
+          "verdict": "RED",
+          "note": "打红 1 条, 含目标用例"
+        }
+      ],
+      "cases": [
+        "tests/countSemantics.test.tsx > ⭐ scope 必须与数据同一次请求产生 (共享槽位的归属标记)"
+      ],
+      "verdict": "red",
+      "files": [
+        "tests/countSemantics.test.tsx"
+      ],
+      "ran": true,
+      "_measured_by": "8-AE 重测（补齐 8-AD 制品缺失的逐条打红集合）"
+    },
+    {
+      "label": "[8-AD] 右下角角标改数已加载行(不是后端总数)",
+      "final_verdict": "RED",
+      "rounds": [
+        {
+          "verdict": "RED",
+          "note": "打红 1 条, 含目标用例"
+        }
+      ],
+      "cases": [
+        "tests/countSemantics.test.tsx > ⭐ 角标 = 后端总数, 不是已加载行的条数"
+      ],
+      "verdict": "red",
+      "files": [
+        "tests/countSemantics.test.tsx"
+      ],
+      "ran": true,
+      "_measured_by": "8-AE 重测（补齐 8-AD 制品缺失的逐条打红集合）"
+    },
+    {
+      "label": "[8-AD] 通知抽屉的待批计数改数已加载行(不是后端总数)",
+      "final_verdict": "RED",
+      "rounds": [
+        {
+          "verdict": "RED",
+          "note": "打红 1 条, 含目标用例"
+        }
+      ],
+      "cases": [
+        "tests/countSemantics.test.tsx > ⭐ 计数 = 后端总数"
+      ],
+      "verdict": "red",
+      "files": [
+        "tests/countSemantics.test.tsx"
+      ],
+      "ran": true,
+      "_measured_by": "8-AE 重测（补齐 8-AD 制品缺失的逐条打红集合）"
+    },
+    {
+      "label": "[8-AD] 「共 N 个任务」的 N 改数已加载行(不是后端总数)",
+      "final_verdict": "RED",
+      "rounds": [
+        {
+          "verdict": "RED",
+          "note": "打红 1 条, 含目标用例"
+        }
+      ],
+      "cases": [
+        "tests/countSemantics.test.tsx > ⭐ scope 匹配时显示后端总数与后端给的进行中数"
+      ],
+      "verdict": "red",
+      "files": [
+        "tests/countSemantics.test.tsx"
+      ],
+      "ran": true,
+      "_measured_by": "8-AE 重测（补齐 8-AD 制品缺失的逐条打红集合）"
+    },
+    {
+      "label": "[8-AD] 进行中数在前端按已加载行数顶替后端值",
+      "final_verdict": "RED",
+      "rounds": [
+        {
+          "verdict": "RED",
+          "note": "打红 2 条, 含目标用例"
+        }
+      ],
+      "cases": [
+        "tests/countSemantics.test.tsx > ⭐ listTasks 的 total 与 active_total 必须原样落到 store",
+        "tests/countSemantics.test.tsx > ⭐ 进行中数不许由前端在已加载行里数 (那是被截断的数)"
+      ],
+      "verdict": "red",
+      "files": [
+        "tests/countSemantics.test.tsx"
+      ],
+      "ran": true,
+      "_measured_by": "8-AE 重测（补齐 8-AD 制品缺失的逐条打红集合）"
+    },
+    {
+      "label": "[8-AD] 前端不再数已加载的那一页挂起(后端没给 pending_count 时旧口径没了)",
+      "final_verdict": "RED",
+      "rounds": [
+        {
+          "verdict": "RED",
+          "note": "打红 1 条, 含目标用例"
+        }
+      ],
+      "cases": [
+        "tests/pendingBanner.test.tsx > ⭐⭐ 后端没给 pending_count 时退回旧口径(数已加载的那一页), 不崩不显 NaN"
+      ],
+      "verdict": "red",
+      "files": [
+        "tests/pendingBanner.test.tsx"
+      ],
+      "ran": true,
+      "_measured_by": "8-AE 重测（补齐 8-AD 制品缺失的逐条打红集合）"
+    },
+    {
+      "label": "[8-AD] 没有挂起时也凭空挂一条横幅(后端说 0 条 + 拿列表第一行当挂起目标)",
+      "final_verdict": "RED",
+      "rounds": [
+        {
+          "verdict": "RED",
+          "note": "打红 1 条, 含目标用例"
+        }
+      ],
+      "cases": [
+        "tests/pendingBanner.test.tsx > ⭐⭐ 没有挂起时**不显示**横幅(不能凭空挂一条)"
+      ],
+      "verdict": "red",
+      "files": [
+        "tests/pendingBanner.test.tsx"
+      ],
+      "ran": true,
+      "_measured_by": "8-AE 重测（补齐 8-AD 制品缺失的逐条打红集合）"
+    },
+    {
+      "label": "[8-AD] 已在列表里的会话被重复补一行",
+      "final_verdict": "RED",
+      "rounds": [
+        {
+          "verdict": "RED",
+          "note": "打红 1 条, 含目标用例"
+        }
+      ],
+      "cases": [
+        "tests/pendingBanner.test.tsx > ⭐⭐ 已经在列表里的会话**不重复补**(不能多出一行)"
+      ],
+      "verdict": "red",
+      "files": [
+        "tests/pendingBanner.test.tsx"
+      ],
+      "ran": true,
+      "_measured_by": "8-AE 重测（补齐 8-AD 制品缺失的逐条打红集合）"
+    },
+    {
+      "label": "[8-AD] 补行时服务器行数游标也跟着涨",
+      "final_verdict": "RED",
+      "rounds": [
+        {
+          "verdict": "RED",
+          "note": "打红 2 条, 含目标用例"
+        }
+      ],
+      "cases": [
+        "tests/pendingBanner.test.tsx > ⭐⭐⭐ 补行之后, 服务器行数游标**不能跟着涨**(涨了翻页就会跳过一条)",
+        "tests/pendingBanner.test.tsx > ⭐⭐⭐ 补行之后翻页**不能跳过任何一条**(offset 用服务器行数, 不是数组长度)"
+      ],
+      "verdict": "red",
+      "files": [
+        "tests/pendingBanner.test.tsx"
+      ],
+      "ran": true,
+      "_measured_by": "8-AE 重测（补齐 8-AD 制品缺失的逐条打红集合）"
+    },
+    {
+      "label": "[8-AD] 后端没给 pending_count 时自己编一个数(不存 undefined)",
+      "final_verdict": "RED",
+      "rounds": [
+        {
+          "verdict": "RED",
+          "note": "打红 1 条, 含目标用例"
+        }
+      ],
+      "cases": [
+        "tests/pendingBanner.test.tsx > ⭐⭐ 后端没给这两个字段时存 undefined(前端退回旧口径)"
+      ],
+      "verdict": "red",
+      "files": [
+        "tests/pendingBanner.test.tsx"
+      ],
+      "ran": true,
+      "_measured_by": "8-AE 重测（补齐 8-AD 制品缺失的逐条打红集合）"
+    },
+    {
+      "label": "[8-AD] 空列表时不再清掉 pendingCount",
+      "final_verdict": "RED",
+      "rounds": [
+        {
+          "verdict": "RED",
+          "note": "打红 1 条, 含目标用例"
+        }
+      ],
+      "cases": [
+        "tests/pendingBanner.test.tsx > ⭐⭐ 空列表时 pendingCount 也要清(不能留着上一轮的横幅)"
+      ],
+      "verdict": "red",
+      "files": [
+        "tests/pendingBanner.test.tsx"
+      ],
+      "ran": true,
+      "_measured_by": "8-AE 重测（补齐 8-AD 制品缺失的逐条打红集合）"
+    },
+    {
+      "label": "[8-AD] 审批发起人解析不出来时不再回落原始 id(界面显示空白)",
+      "final_verdict": "RED",
+      "rounds": [
+        {
+          "verdict": "RED",
+          "note": "打红 1 条, 含目标用例"
+        }
+      ],
+      "cases": [
+        "tests/displayNames.test.tsx > ⭐ 后端没解析出来时回落成原始值, 而不是显示空白"
+      ],
+      "verdict": "red",
+      "files": [
+        "tests/displayNames.test.tsx"
+      ],
+      "ran": true,
+      "_measured_by": "8-AE 重测（补齐 8-AD 制品缺失的逐条打红集合）"
+    },
+    {
+      "label": "[8-AD] 动作账本的审批人列不再用后端解析出的人名(裸 id 摊给读者)",
+      "final_verdict": "RED",
+      "rounds": [
+        {
+          "verdict": "RED",
+          "note": "打红 1 条, 含目标用例"
+        }
+      ],
+      "cases": [
+        "tests/displayNames.test.tsx > ⭐⭐ 审批人列显示人名, 裸 id 不得出现在界面上"
+      ],
+      "verdict": "red",
+      "files": [
+        "tests/displayNames.test.tsx"
+      ],
+      "ran": true,
+      "_measured_by": "8-AE 重测（补齐 8-AD 制品缺失的逐条打红集合）"
+    },
+    {
+      "label": "[8-AD] 员工工作台任务页签的动作结果列不再翻中文(英文枚举原样漏到界面)",
+      "final_verdict": "RED",
+      "rounds": [
+        {
+          "verdict": "RED",
+          "note": "打红 1 条, 含目标用例"
+        }
+      ],
+      "cases": [
+        "tests/displayNames.test.tsx > ⭐ 动作账本的结果列不得显示原始英文枚举"
+      ],
+      "verdict": "red",
+      "files": [
+        "tests/displayNames.test.tsx"
+      ],
+      "ran": true,
+      "_measured_by": "8-AE 重测（补齐 8-AD 制品缺失的逐条打红集合）"
+    },
+    {
+      "label": "[8-AD] 任务台的状态流转不再查状态标签表(裸英文状态摊给读者)",
+      "final_verdict": "RED",
+      "rounds": [
+        {
+          "verdict": "RED",
+          "note": "打红 1 条, 含目标用例"
+        }
+      ],
+      "cases": [
+        "tests/displayNames.test.tsx > ⭐⭐⭐ 任务台的状态流转: 裸英文状态不得出现在界面上"
+      ],
+      "verdict": "red",
+      "files": [
+        "tests/displayNames.test.tsx"
+      ],
+      "ran": true,
+      "_measured_by": "8-AE 重测（补齐 8-AD 制品缺失的逐条打红集合）"
+    },
+    {
+      "label": "[8-AD] 员工工作台的状态流转不再查状态标签表(裸英文状态摊给读者)",
+      "final_verdict": "RED",
+      "rounds": [
+        {
+          "verdict": "RED",
+          "note": "打红 1 条, 含目标用例"
+        }
+      ],
+      "cases": [
+        "tests/displayNames.test.tsx > ⭐⭐⭐ 员工工作台的状态流转: 裸英文状态不得出现在界面上"
+      ],
+      "verdict": "red",
+      "files": [
+        "tests/displayNames.test.tsx"
+      ],
+      "ran": true,
+      "_measured_by": "8-AE 重测（补齐 8-AD 制品缺失的逐条打红集合）"
+    },
+    {
+      "label": "[8-AD] 图谱总数算不出来时不走「未知」分支(直接编一个「全量」)",
+      "final_verdict": "RED",
+      "rounds": [
+        {
+          "verdict": "RED",
+          "note": "打红 1 条, 含目标用例"
+        }
+      ],
+      "cases": [
+        "tests/displayNames.test.tsx > ⭐⭐ 总数算不出来时必须说「未知」, 不得编一个数"
+      ],
+      "verdict": "red",
+      "files": [
+        "tests/displayNames.test.tsx"
+      ],
+      "ran": true,
+      "_measured_by": "8-AE 重测（补齐 8-AD 制品缺失的逐条打红集合）"
+    },
+    {
+      "label": "[8-AD] 图谱 title 用截断后的加载数冒充真实总数",
+      "final_verdict": "RED",
+      "rounds": [
+        {
+          "verdict": "RED",
+          "note": "打红 1 条, 含目标用例"
+        }
+      ],
+      "cases": [
+        "tests/displayNames.test.tsx > ⭐ title 里的节点数必须是 total_node_count, 不是 node_count"
+      ],
+      "verdict": "red",
+      "files": [
+        "tests/displayNames.test.tsx"
+      ],
+      "ran": true,
+      "_measured_by": "8-AE 重测（补齐 8-AD 制品缺失的逐条打红集合）"
+    }
+  ],
+  "_excluded_from_matrix": {
+    "tests/dagCanvasIntegrity.test.tsx": {
+      "cases": 5,
+      "mounted": 4,
+      "matched": 3,
+      "unmatched_existing_mutations": 1,
+      "reason": "既有变异**覆盖重叠** ⇒ 完美匹配不存在 ⇒ 1:1 结构性不成立 ⇒ 排除并记账",
+      "fix_direction": "把**重叠的那几条守卫用例拆开**(每条性质一条用例) ⇒ 单开批次"
+    },
+    "tests/permissionVisibility.test.tsx": {
+      "cases": 12,
+      "mounted": 9,
+      "matched": 7,
+      "unmatched_existing_mutations": 2,
+      "reason": "既有变异**覆盖重叠** ⇒ 完美匹配不存在 ⇒ 1:1 结构性不成立 ⇒ 排除并记账",
+      "fix_direction": "把**重叠的那几条守卫用例拆开**(每条性质一条用例) ⇒ 单开批次"
+    },
+    "tests/promiseHonesty.test.tsx": {
+      "cases": 16,
+      "mounted": 10,
+      "matched": 9,
+      "unmatched_existing_mutations": 1,
+      "reason": "既有变异**覆盖重叠** ⇒ 完美匹配不存在 ⇒ 1:1 结构性不成立 ⇒ 排除并记账",
+      "fix_direction": "把**重叠的那几条守卫用例拆开**(每条性质一条用例) ⇒ 单开批次"
+    }
+  }
+}

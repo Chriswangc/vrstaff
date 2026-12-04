@@ -1,0 +1,790 @@
+/* ============================================================
+ * styles/views/app.css —— 应用外壳
+ *
+ * 由 scripts/dev/codemod_inline_styles.mjs 从内联样式迁移而来（2026-10-29 · T18）。
+ * 纪律：只放类与结构，色值/间距一律 var(--token)；算不出来的动态值留内联。
+ * 相同声明已合并成一条规则（选择器列表）⇒ 改一处生效。
+ * ============================================================ */
+
+/* App.tsx */
+.app-view-loading
+{
+  display: flex;
+  justify-content: center;
+  padding-top: 120px;
+}
+
+/* App.tsx */
+.app-skeleton-bar
+{
+  width: 160px;
+  height: 16px;
+  border-radius: var(--radius-sm);
+}
+
+/* App.tsx */
+.app-empty-state
+{
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+}
+
+/* App.tsx */
+.app-empty-hint
+{
+  color: var(--text-secondary);
+}
+
+/* App.tsx */
+.app-empty-link
+{
+  color: var(--brand-text);
+  margin-left: 4px;
+  cursor: pointer;
+}
+
+/* ============================================================
+   通用工具类 + antd 控件微调 (2026-11-20 批次 UX-v5 · PRD F-13-a)
+   ------------------------------------------------------------
+   ⭐⭐ 为什么这些类住在 **app.css**(全站最后导入的那张):
+     ① 它们是"跨视图"的 —— 同一个"运行时送值"的机制在十几个组件里复用;
+     ② app.css 最后导入 ⇒ 同特异性时**它们赢**。
+        (例: .status-dot-live 在 chat.css 里写死了 6px 的宽高,
+         而头像状态点要按头像大小变 —— 工具类必须排在它后面。)
+
+   ⭐⭐ 为什么 antd 的覆盖一律写成 `.ant-xxx.fe-yyy` (0,2,0):
+     antd v5 的 CSS-in-JS 用 hashPriority='low' ⇒ 它的选择器是
+     `:where(.css-hash).ant-xxx` ⇒ **只有 (0,1,0)**;
+     而它是在运行时注入的(排在静态样式表之后) ⇒ 同特异性时它赢。
+     ⇒ 我们必须比它**重一档**, 否则"搬进样式层"等于"搬了不生效"。
+
+   ⭐ 运行时值的约定:
+     声明住在 CSS(`color: var(--fe-color)`), 值由 JS 送进来
+     (见 src/theme/cssVars.ts)。变量名统一 `--fe-*` 前缀,
+     因为 CSS 变量会**继承** —— 短名会被祖先的同名变量串味。
+   ============================================================ */
+
+.ant-layout.fe-layout-full
+{
+  height: 100dvh;
+}
+
+.ant-layout-header.fe-topnav-header
+{
+  padding: 0;
+  height: var(--topnav-height);
+  /* ⭐ 2026-11-20 批次 UX-v6 (C 组): 原为 line-height: normal ——
+     antd 的 Header 默认 line-height: 64px, 而本仓顶栏只有 48px,
+     必须显式压掉。normal 是**关键字**不是刻度值, 但它让"行高只有一个出处"
+     这条纪律断在这里 ⇒ 改走 --leading-body。
+     ⚠️ 视觉无变化: 顶栏内容 (.topnav) 是 flex + align-items:center,
+        外层 Header 的 line-height 只影响匿名行内内容 (这里没有)。 */
+  line-height: var(--leading-body);
+}
+
+.ant-layout.fe-layout-fill
+{
+  overflow: hidden;
+  background: var(--bg-app);
+}
+
+.ant-layout-content.fe-content-fill
+{
+  overflow: hidden;
+  background: var(--bg-app);
+  min-height: 0;
+  position: relative;
+}
+
+.ant-tabs.fe-tabs-page
+{
+  padding: var(--page-padding);
+  background: var(--bg-app);
+  height: 100%;
+  max-width: var(--content-max-width);
+  margin: 0 auto;
+  width: 100%;
+}
+
+.fe-code-cap-280
+{
+  max-height: 280px;
+}
+
+.fe-pad-block
+{
+  padding: var(--space-4) 0;
+}
+
+.fe-mono-xs
+{
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.ant-avatar.fe-avatar-brand
+{
+  background: var(--brand);
+  color: var(--text-primary);
+  flex-shrink: 0;
+}
+
+.ant-avatar.fe-avatar-muted
+{
+  background: var(--bg-active);
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.anticon.fe-icon-success
+{
+  color: var(--success);
+}
+
+.anticon.fe-icon-brand
+{
+  color: var(--brand);
+}
+
+.anticon.fe-icon-danger
+{
+  color: var(--danger);
+}
+
+.fe-cursor
+{
+  cursor: var(--fe-cursor);
+}
+
+.anticon.fe-icon-brand-xs
+{
+  font-size: var(--text-xs);
+  color: var(--brand);
+  flex-shrink: 0;
+}
+
+.ant-tag.fe-tag-cap
+{
+  margin: 0 0 0 auto;
+  font-size: var(--text-xs);
+  line-height: var(--leading-body);
+  padding: 0 var(--space-2);
+  flex-shrink: 0;
+}
+
+.ant-space.fe-space-end
+{
+  justify-content: flex-end;
+}
+
+.ant-btn.fe-btn-xs
+{
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  padding: 0 4px;
+  height: 20px;
+}
+
+.ant-x-welcome.fe-welcome-cap
+{
+  max-width: 560px;
+}
+
+.fe-bg
+{
+  background: var(--fe-bg);
+}
+
+.anticon.fe-icon-brand-text
+{
+  color: var(--brand-text);
+  flex-shrink: 0;
+}
+
+.anticon.fe-icon-tertiary
+{
+  color: var(--text-tertiary);
+  flex-shrink: 0;
+}
+
+.anticon.fe-icon-info
+{
+  margin-left: 8px;
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+}
+
+.ant-row.fe-row-gap
+{
+  margin-bottom: 16px;
+}
+
+.anticon.fe-icon-gap
+{
+  margin-right: var(--space-2);
+}
+
+.ant-list-item.fe-list-row
+{
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.ant-tag.fe-tag-num
+{
+  min-width: 24px;
+  text-align: center;
+}
+
+.ant-tag.fe-tag-narrow
+{
+  margin-right: 0;
+}
+
+.ant-row.fe-row-gap-top
+{
+  margin-top: 16px;
+}
+
+.ant-empty.fe-empty-pad-lg
+{
+  padding: 32px 0;
+}
+
+.ant-empty.fe-empty-pad
+{
+  padding: 24px 0;
+}
+
+.fe-color
+{
+  color: var(--fe-color);
+}
+
+.ant-tag.fe-tag-flush
+{
+  margin: 0;
+}
+
+.ant-select.fe-control-full
+{
+  width: 100%;
+}
+
+.ant-typography.fe-typo-doc
+{
+  margin-left: 8px;
+  font-weight: 400;
+}
+
+.fe-avatar-wrap
+{
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.fe-status-dot
+{
+  border-radius: 50%;
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+
+.fe-size
+{
+  width: var(--fe-size);
+  height: var(--fe-size);
+}
+
+.ant-tag.fe-tag-plain
+{
+  background: transparent;
+  border-color: var(--border-default);
+  color: var(--text-tertiary);
+}
+
+.ant-tag.fe-tag-plain-2
+{
+  background: transparent;
+  border-color: var(--border-default);
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ant-tabs.fe-tabs-pad
+{
+  padding: 0 var(--page-padding);
+}
+
+.ant-form.fe-form-gap
+{
+  margin-top: 16px;
+}
+
+.ant-space.fe-control-full
+{
+  width: 100%;
+}
+
+.ant-input.fe-input-mono
+{
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.fe-fetch-pad
+{
+  padding: var(--fe-padding);
+  text-align: center;
+}
+
+.fe-fetch-title
+{
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.fe-fetch-text
+{
+  color: var(--text-secondary);
+  margin-top: 4px;
+}
+
+.fe-fetch-hint
+{
+  color: var(--text-tertiary);
+  margin-top: 4px;
+  font-size: var(--text-xs);
+}
+
+.ant-btn.fe-btn-gap
+{
+  margin-top: 12px;
+}
+
+.fe-fetch-note
+{
+  margin-top: 8px;
+}
+
+.fe-graph-dot
+{
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.fe-border
+{
+  border: var(--fe-border, none);
+}
+
+.ant-tag.fe-tag-meta-sm
+{
+  margin-left: var(--space-2);
+}
+
+.ant-tag.fe-tag-meta
+{
+  margin-left: 8px;
+}
+
+.ant-typography.fe-typo-login-title
+{
+  color: var(--text-primary);
+  text-align: center;
+  margin-bottom: 4px;
+  letter-spacing: -0.01em;
+}
+
+.ant-typography.fe-typo-login-text
+{
+  color: var(--text-secondary);
+  display: block;
+  text-align: center;
+  margin-bottom: var(--space-8);
+  font-size: var(--text-xs);
+}
+
+.ant-alert.fe-alert-gap
+{
+  margin-bottom: 16px;
+}
+
+.ant-form-item.fe-form-item-flush
+{
+  margin-bottom: 0;
+}
+
+.ant-typography.fe-typo-login-note
+{
+  color: var(--text-tertiary);
+  display: block;
+  text-align: center;
+  margin-top: 24px;
+  font-size: var(--text-xs);
+}
+
+.anticon.fe-icon-md
+{
+  font-size: var(--text-md);
+}
+
+.fe-overflow
+{
+  overflow: var(--fe-overflow);
+}
+
+.ant-input.fe-input-cap
+{
+  max-width: 420px;
+}
+
+.fe-code-cap-360
+{
+  max-height: 360px;
+}
+
+.fe-code-cap-420
+{
+  max-height: 420px;
+}
+
+.fe-code-flex
+{
+  flex: 1;
+  min-height: 0;
+}
+
+.ant-slider.fe-slider-tight
+{
+  margin: 0 var(--space-1);
+}
+
+.ant-divider.fe-divider-tight
+{
+  margin: 4px 0;
+}
+
+.fe-weight
+{
+  font-weight: var(--fe-weight);
+}
+
+.anticon.fe-icon-clock
+{
+  color: var(--fe-color);
+}
+
+.anticon.fe-icon-close
+{
+  color: var(--fe-color);
+}
+
+.anticon.fe-icon-check
+{
+  color: var(--fe-color);
+}
+
+.fe-width
+{
+  width: var(--fe-width);
+}
+
+.ant-tag.fe-tag-mini
+{
+  margin-left: var(--space-2);
+  font-size: var(--text-xs);
+}
+
+.ant-tag.fe-tag-tiny
+{
+  margin-right: 4px;
+}
+
+.ant-tag.fe-tag-end
+{
+  margin-left: auto;
+  font-size: var(--text-xs);
+}
+
+.fe-border-left
+{
+  border-left: var(--fe-border-left, none);
+}
+
+.fe-border-right
+{
+  border-right: var(--fe-border-right, none);
+}
+
+.ant-tag.fe-tag-pad
+{
+  padding: 4px 8px;
+  font-size: var(--text-xs);
+}
+
+.anticon.fe-icon-rail
+{
+  font-size: var(--text-xs);
+  color: var(--rail-active);
+}
+
+.anticon.fe-icon-swap
+{
+  color: var(--fe-color);
+  font-size: var(--text-md);
+}
+
+.ant-typography.fe-typo-base
+{
+  font-size: var(--text-base);
+}
+
+.fe-animation
+{
+  animation: var(--fe-animation);
+}
+
+.ant-space.fe-space-gap
+{
+  margin-top: 12px;
+}
+
+.ant-tag.fe-tag-user
+{
+  font-size: var(--text-xs);
+  line-height: var(--leading-body);
+  padding: 0 4px;
+  margin: 0;
+  background: transparent;
+  border-color: var(--border-default);
+  color: var(--text-tertiary);
+}
+
+.ant-avatar.fe-avatar-user
+{
+  background: var(--bg-active);
+  border: 1px solid var(--border-default);
+  color: var(--brand-text);
+  font-family: var(--font-display);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.ant-descriptions.fe-desc-gap
+{
+  margin-bottom: 12px;
+}
+
+.fe-center-box
+{
+  padding: var(--space-6);
+  text-align: center;
+}
+
+.fe-badge-gap
+{
+  margin-left: 4px;
+}
+
+.ant-form.fe-form-gap-sm
+{
+  margin-top: 12px;
+}
+
+.ant-empty.fe-empty-rail
+{
+  margin: 12px 0;
+  color: var(--text-tertiary);
+}
+
+/* 通用按钮 (对话页的复制 / 赞 / 踩 / trace 入口)。
+   ⭐ 赞踩两态的颜色是运行时才知道的 ⇒ 走 --fe-color;
+   没送值时回落到次要色 (与原内联样式同值)。 */
+.ant-btn.fe-btn-ghost
+{
+  font-size: var(--text-xs);
+  color: var(--fe-color, var(--text-tertiary));
+}
+
+/* 气泡列表 (对话消息流)。 */
+.ant-x-bubble-list.fe-bubble-list
+{
+  gap: var(--space-8);
+  overflow-y: visible;
+}
+
+/* 代码面板的内容区: 高度由调用方送进来 (--fe-max-height)。 */
+.fe-code-max-h
+{
+  max-height: var(--fe-max-height);
+}
+
+/* 员工状态 chip (忙 / 闲)。 */
+.fe-chip-busy
+{
+  background: var(--success-soft);
+  color: var(--success);
+  border: 1px solid transparent;
+}
+
+.fe-chip-idle
+{
+  background: transparent;
+  color: var(--text-tertiary);
+  border: 1px solid var(--border-default);
+}
+
+/* 图谱图例条目: 透明度 / 删除线 / 光标是运行时值。
+   ⚠️ 过渡时长走 --motion-fast (150ms) —— 原内联写的是 0.12s,
+   那不在 TEAM.md §3-6 的动效刻度 (150/200/250) 上。 */
+.fe-graph-legend-item
+{
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+  background: transparent;
+  border: none;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  text-align: left;
+  transition: opacity var(--motion-fast) ease;
+  opacity: var(--fe-opacity, 1);
+  text-decoration: var(--fe-text-decoration, none);
+  cursor: var(--fe-cursor, pointer);
+}
+
+/* 图谱属性值: 长文本换行 + 按字段类型切换行内/块级。 */
+.fe-graph-attr-val
+{
+  color: var(--text-primary);
+  word-break: break-all;
+  display: var(--fe-display, inline);
+}
+
+/* 语义徽标 (SemanticTag): 彩边 + 彩字 + 彩底。
+   ⚠️ 底色用 color-mix 派生 —— 语义色与软底比例都是运行时值。 */
+.ant-tag.fe-semantic
+{
+  border-color: var(--border-default);
+  background: color-mix(in srgb, var(--fe-tone) var(--fe-tint), transparent);
+  color: var(--fe-tone);
+}
+
+/* 链路节点 (TraceRail 的圆点)。 */
+.fe-rail-node
+{
+  display: inline-block;
+  width: var(--fe-size);
+  height: var(--fe-size);
+  border-radius: 50%;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  background: var(--fe-bg);
+  border: var(--fe-border);
+}
+
+/* 头像右下角的状态点。
+   ⚠️ 这里**不**声明 box-shadow —— 忙态的辉光来自 .status-ring-live
+   (tokens.css), 在这里声明会把辉光顶掉 (同特异性, 后导入者赢)。 */
+.fe-avatar-status
+{
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  border-radius: 50%;
+  border: 2px solid var(--bg-subtle);
+  box-sizing: border-box;
+}
+
+/* ============================================================
+   任务降级标记 + 降级明细 (2026-12-04 批次 degraded-task-status)
+   ------------------------------------------------------------
+   ⭐ 为什么住在 **app.css**(跨视图的通用类):
+     同一批任务在两个地方看 —— 任务台表(WorkforceView) 与
+     员工工作台任务表(EmployeeWorkspace)。两处显示必须**同一口径**
+     ⇒ 判定与渲染共用 DegradedBadge 组件, 样式也共用一份。
+
+   ⭐ 降级是**结果属性**不是状态 ⇒ 它不进状态标签, 自己是��个标记。
+     颜色用 --warning(琥珀: 要留意, 但不等于失败)。
+   ============================================================ */
+.workforce-task-status-cell
+{
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.task-degraded-badge
+{
+  display: inline-flex;
+  align-items: center;
+}
+
+.task-degradation-list
+{
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+}
+
+.task-degradation-list-title
+{
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: var(--space-2);
+}
+
+.task-degradation-list-items
+{
+  margin: 0;
+  padding-left: var(--space-4);
+}
+
+.task-degradation-item
+{
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  /* 降级原因可能是工具错误栈 ⇒ 允许换行, 不许把卡片撑爆 */
+  word-break: break-word;
+}
+
+.task-degradation-stage
+{
+  color: var(--text-primary);
+  margin-right: var(--space-2);
+}
+
+.task-degradation-reason
+{
+  color: var(--text-secondary);
+}
+
+/* ============================================================
+   窄屏档 (2026-11-19 批次 UX-v4 · PRD F-13-e)
+   ------------------------------------------------------------
+   ⭐ 断点刻度全站统一: **1200 / 768 / 480**。
+   ============================================================ */
+@media (max-width: 768px) {
+  .app-view-loading {
+    padding-top: var(--space-8);
+  }
+}
+
+@media (max-width: 480px) {
+  .app-view-loading {
+    padding-top: var(--space-6);
+  }
+}

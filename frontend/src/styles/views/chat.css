@@ -1,0 +1,1356 @@
+/* ============================================================
+ * styles/views/chat.css —— 对话模块（知识库主表面）
+ *
+ * 由 scripts/dev/codemod_inline_styles.mjs 从内联样式迁移而来（2026-10-29 · T18）。
+ * 纪律：只放类与结构，色值/间距一律 var(--token)；算不出来的动态值留内联。
+ * 相同声明已合并成一条规则（选择器列表）⇒ 改一处生效。
+ * ============================================================ */
+
+/* ChatWindow.tsx */
+.chat-actions-bar
+{
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 12px;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* ChatWindow.tsx */
+.chat-disclaimer-note
+{
+  margin-left: auto;
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+/* ChatWindow.tsx */
+.chat-bubble-footnote
+{
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--text-tertiary);
+  letter-spacing: 0.4px;
+  margin-bottom: var(--space-2);
+}
+
+/* ChatWindow.tsx */
+.citation-chip
+{
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  border-radius: var(--radius-sm);
+}
+
+/* ---------- 引用溯源面板（2026-11-07 F1 从 tokens.css 迁入 —— 视图组件
+   的样式归视图层; ChatWindow.tsx 的 .sources-panel 容器） ---------- */
+.sources-panel {
+  animation: rise-in var(--motion-base) var(--ease-out-expo) both;
+}
+
+.sources-panel .citation-chip {
+  border-bottom: 1px solid var(--border-subtle);
+  transition: background var(--motion-fast) ease;
+}
+
+.sources-panel .citation-chip:last-child {
+  border-bottom: none;
+}
+
+.sources-panel .citation-chip:hover {
+  background: var(--bg-hover);
+}
+
+/* ChatWindow.tsx */
+.chat-source-index
+{
+  color: var(--brand);
+  font-weight: 600;
+  flex-shrink: 0;
+  font-size: var(--text-xs);
+}
+
+/* ChatWindow.tsx */
+.chat-source-title
+{
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ChatWindow.tsx */
+.chat-source-label
+{
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ChatWindow.tsx */
+.chat-hidden-count
+{
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  padding-top: 4px;
+}
+
+/* ChatWindow.tsx */
+.markdown-body
+{
+  color: var(--text-primary);
+}
+
+/* ChatWindow.tsx */
+.chat-edit-box
+{
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 260px;
+}
+
+/* ChatWindow.tsx */
+.chat-window
+{
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  /* ⭐⭐ 2026-11-20 批次 UX-v5 (设计 P1-15): 空态的排布按**容器宽度**走 ——
+     员工工作台的「对话」页签与知识库对话页是**两个容器**(视口一样宽,
+     容器宽度不同) ⇒ 媒体查询分不开, 只有容器查询分得开。
+     ⚠️ 这两条与上面的布局声明**写在同一条规则里** ——
+        分成两条的话, "同一个选择器的后一条覆盖前一条"这种读法
+        (有的守卫按"最后一条规则"取样) 会把布局声明读丢。 */
+  container-type: inline-size;
+  container-name: chat;
+}
+
+/* ChatWindow.tsx */
+.chat-message-scroll
+{
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ChatWindow.tsx —— 空态欢迎语容器（F1: 限宽到 --chat-max-width 且内容
+   左对齐 —— 此前整幅画布居中, 欢迎语的文字左缘与下方推荐词/输入区
+   (1080 框内左对齐)不在同一条轴上; 现在三者共用一条 1080 左缘轴） */
+.chat-empty-welcome
+{
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 24px;
+  max-width: var(--chat-max-width);
+  margin: 0 auto;
+  width: 100%;
+}
+
+/* ChatWindow.tsx */
+.chat-suggestions
+{
+  padding: 0 24px 16px;
+  max-width: var(--chat-max-width);
+  margin: 0 auto;
+  width: 100%;
+}
+
+/* ChatWindow.tsx */
+.chat-composer
+{
+  flex-shrink: 0;
+  padding: 12px 24px 20px;
+  max-width: var(--chat-max-width);
+  width: 100%;
+  margin: 0 auto;
+  background: var(--bg-app);
+  position: relative;
+}
+
+/* ChatWindow.tsx */
+.chat-composer-fade
+{
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: 24px;
+  pointer-events: none;
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--bg-app) 0%, transparent) 0%, var(--bg-app) 100%);
+}
+
+/* ChatWindow.tsx */
+.chat-stream-scroll
+{
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overflow-anchor: none;
+}
+
+/* ChatWindow.tsx */
+.chat-content-column
+{
+  max-width: var(--chat-max-width);
+  margin: 0 auto;
+  padding: 24px 24px 12px;
+}
+
+/* ChatWindow.tsx */
+.chat-error-banner
+{
+  flex-shrink: 0;
+  max-width: var(--chat-max-width);
+  width: 100%;
+  margin: 0 auto;
+  padding: 8px 24px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+/* ChatWindow.tsx */
+.chat-stopped-note
+{
+  flex: 1;
+  min-width: 0;
+}
+
+/* ChatWindow.tsx */
+.chat-stopped-banner
+{
+  flex-shrink: 0;
+  max-width: var(--chat-max-width);
+  width: 100%;
+  margin: 0 auto;
+  padding: 12px 24px 20px;
+  background: var(--bg-app);
+  position: relative;
+}
+
+/* ChatWindow.tsx */
+.chat-follow-up-prompts
+{
+  margin-bottom: var(--space-3);
+}
+
+/* EmployeeActivityBar.tsx */
+.chat-employee-activity-panel
+{
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  margin-bottom: var(--space-3);
+  background: var(--bg-hover);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+/* EmployeeActivityBar.tsx */
+.chat-activity-assignee
+{
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* EmployeeActivityBar.tsx */
+.eab-item-title
+{
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-primary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* EmployeeActivityBar.tsx · Sidebar.tsx */
+.chat-activity-assignee-title,
+.chat-sidebar-owner
+{
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+/* EmployeeActivityBar.tsx */
+.chat-activity-status
+{
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+/* EmployeeActivityBar.tsx */
+.status-dot-live
+{
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--brand-text);
+  flex-shrink: 0;
+}
+
+/* EmployeeActivityBar.tsx */
+.chat-activity-tool
+{
+  font-family: var(--font-mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* EmployeeActivityBar.tsx · TransferHandoff.tsx */
+.chat-activity-running,
+.chat-handoff-arrow
+{
+  color: var(--text-tertiary);
+}
+
+/* EmployeeActivityBar.tsx · NotificationDrawer.tsx */
+.chat-activity-action-list,
+.chat-notification-busy-list
+{
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* EmployeeActivityBar.tsx */
+.chat-activity-action-row
+{
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+  min-width: 0;
+}
+
+/* EmployeeActivityBar.tsx */
+.chat-activity-risk
+{
+  font-family: var(--font-mono);
+  flex-shrink: 0;
+  min-width: 56px;
+}
+
+/* EmployeeActivityBar.tsx */
+.chat-employee-activity-meta
+{
+  font-family: var(--font-mono);
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* EmployeeActivityBar.tsx */
+.chat-activity-args
+{
+  color: var(--text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+/* EmployeeActivityBar.tsx */
+.status-ring-pending
+{
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  margin-top: var(--space-1);
+  background: var(--bg-hover);
+  border: 1px solid var(--warning);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
+  color: var(--text-primary);
+}
+
+/* EmployeeActivityBar.tsx */
+.chat-activity-pending-label
+{
+  color: var(--warning);
+  flex-shrink: 0;
+}
+
+/* EmployeeActivityBar.tsx */
+.chat-activity-approval-tool
+{
+  font-family: var(--font-mono);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* EmployeeActivityBar.tsx */
+.chat-activity-paused-note
+{
+  color: var(--text-tertiary);
+  flex-shrink: 0;
+}
+
+/* NotificationDrawer.tsx */
+.chat-notification-drawer
+{
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* NotificationDrawer.tsx */
+.chat-notification-streaming-note
+{
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+/* NotificationDrawer.tsx */
+.chat-notification-empty
+{
+  font-size: var(--text-sm);
+  color: var(--text-tertiary);
+}
+
+/* NotificationDrawer.tsx */
+.chat-notification-approval-list
+{
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* NotificationDrawer.tsx */
+.chat-notification-section-head
+{
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  font-weight: 600;
+  margin-bottom: var(--space-2);
+}
+
+/* ChatRetrievalPage.tsx */
+.chat-retrieval-page
+{
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+}
+
+/* ChatRetrievalPage.tsx */
+.chat-retrieval-chat-body
+{
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Sidebar.tsx */
+.chat-sidebar-conversation-item
+{
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* Sidebar.tsx · 会话标题字号 (2026-11-19 批次 UX-v4 · 设计 P1-14)
+   ⭐ 此前会话标题走 --text-base (14px) ⇒ 比左栏其它条目(.rail-item 用
+     --text-sm = 12px)大一号 ⇒ 一栏里两种字号, 会话条目显得"像正文"。
+   ⇒ 现在与会话列表的其它文字同档 (12px), 与左栏条目对齐。
+   ⚠️ 旧档 (--text-base) 的规则**已删** —— 留着就是死规则
+     (deadCssClassGuard 会红: 类名在 CSS 里有规则, 但没有任何组件用上它)。 */
+.chat-sidebar-conversation-title
+{
+  font-size: var(--text-sm);
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- Sidebar.tsx · 面板容器 (2026-11-19 批次 UX-v4 · 设计 P1-13) ----------
+   ⭐ 此前这段是**内联样式**(内嵌/独立两种形态各一份) ⇒ 改一次要改两处,
+     而且进不了样式层 (F-13 的「内联 ≤ 60 条」纪律)。
+   ⇒ 现在: 形态差别只体现在类上, 排版全在样式层。 */
+.side-panel
+{
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-canvas);
+}
+
+/* 独立形态: 自带宽度与右边框 (旧对话页的左栏) */
+.side-panel--standalone
+{
+  width: 280px;
+  flex-shrink: 0;
+  border-right: 1px solid var(--border-default);
+}
+
+/* 内嵌形态 (应用左栏的「会话」分组): 撑满父级, 不自带宽度与右边框 */
+.side-panel--embedded
+{
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  /* ⭐⭐ 设计 P1-13: 会话列表**定高滚动**。
+     此前会话列表按内容长高 (实测自然高度 847px) ⇒ 把下面的「文档」组
+     **顶出屏** ⇒ 1280×800 下「会话」与「文档」两个组标题不同屏。
+     ⇒ 列表自己定高、内部滚动 ⇒ 「文档」组始终在下面可见。
+     ⚠️ 上限取 min(360px, 42vh): 360px 是「四列卡片区 + 文档组标题」的
+        高度预算; 42vh 保证超矮视口 (800px 以下) 不至于把列表压没。 */
+  max-height: min(360px, 42vh);
+}
+
+/* Sidebar.tsx */
+.chat-sidebar-conversation-owner
+{
+  color: var(--brand);
+  margin-right: var(--space-2);
+}
+
+/* Sidebar.tsx */
+.chat-side-section
+{
+  padding: 12px 12px 8px;
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Sidebar.tsx */
+.chat-side-scroll-list
+{
+  flex: 1;
+  /* ⭐ min-height: 0 —— flex 子项的默认 min-height 是 auto ⇒ 内容比容器高时
+     它不肯缩 ⇒ 内部的 overflow:auto 形同虚设, 列表会把父容器**撑破**
+     (设计 P1-13 的「会话列表定高滚动」正是靠这一条才成立)。 */
+  min-height: 0;
+  overflow: auto;
+}
+
+/* Sidebar.tsx */
+.chat-sidebar-loading
+{
+  padding: var(--space-3) 12px;
+  font-size: var(--text-sm);
+  color: var(--text-tertiary);
+  text-align: center;
+}
+
+/* Sidebar.tsx */
+.chat-sidebar-pagination-hint
+{
+  padding: var(--space-3) 12px;
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  text-align: center;
+}
+
+/* Sidebar.tsx · D-8 挂起追问徽标 (2026-10-29) */
+.conv-pending-tag
+{
+  margin-right: var(--space-2);
+  font-size: var(--text-xs);
+  line-height: var(--leading-body);
+}
+
+/* Sidebar.tsx · D-8 挂起追问提示条 (2026-10-29)
+   ⚠️ 用 button 而不是 div: 它是**可点**的(跳到那条会话去补充),
+   可点的东西就该是真 button —— 否则键盘用户 tab 不到它。 */
+.conv-pending-banner
+{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  margin: 0 12px 8px;
+  padding: 8px var(--space-3);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  /* 软底用 color-mix 走语义色 —— 与 SemanticTag 同一套做法 */
+  background: color-mix(in srgb, var(--warning) 10%, transparent);
+  color: var(--warning);
+  font-size: var(--text-xs);
+  text-align: left;
+  cursor: pointer;
+}
+
+.conv-pending-banner:hover
+{
+  background: color-mix(in srgb, var(--warning) 16%, transparent);
+}
+
+.conv-pending-banner-text
+{
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conv-pending-banner-action
+{
+  flex-shrink: 0;
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+/* ============================================================
+   ChatWindow.tsx —— 推荐词 chip 形态 (2026-11-19 批次 UX-v3 · 设计 P0-10 / C-1)
+   ------------------------------------------------------------
+   ⭐ 为什么要接管 .ant-prompts 的内部类名:
+     此前推荐词靠**内联 styles** 写成 `width: calc(50% - 6px)` 的整宽
+     带框长条(实测 510px / 858px 不等) ⇒ 与下方真正的输入框在边框、圆角、
+     高度上几乎同款 ⇒ 用户分不清"候选"与"输入"。
+     ⇒ 形态收进**样式层**: 内容自适应 + 左对齐 + 圆角 chip + hover 反馈。
+   ⭐ 权重比 antd-x 的运行时样式高: .chat-prompts .ant-prompts-item
+     (0,2,0) 胜过 .ant-prompts-item (0,1,0) ⇒ 不管注入顺序如何都赢。
+   ============================================================ */
+.chat-prompts .ant-prompts-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-2);
+  overflow-x: visible;
+}
+
+.chat-prompts .ant-prompts-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: auto;
+  flex: none;
+  max-width: 100%;
+  height: 28px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-full);
+  background: var(--bg-subtle);
+  transition: background-color var(--motion-fast) ease, border-color var(--motion-fast) ease;
+}
+
+.chat-prompts .ant-prompts-item:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+
+.chat-prompts .ant-prompts-content {
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.chat-prompts .ant-prompts-label {
+  font-size: var(--text-sm);
+  font-weight: 400;
+  color: var(--text-secondary);
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-prompts .ant-prompts-item:hover .ant-prompts-label {
+  color: var(--text-primary);
+}
+
+/* 芯片右端那枚箭头: "点了就发" 的通用语言 (12px) */
+.chat-prompts-arrow {
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  flex-shrink: 0;
+}
+
+/* ============================================================
+   ChatWindow.tsx —— 空态三块的垂直节奏 (设计 P0-10 / C-3 · PRD F-05-a)
+   ------------------------------------------------------------
+   ⭐ 此前: 欢迎区 `flex:1` + `align-items:center` ⇒ 欢迎卡浮在画布中线,
+     与推荐词之间隔着 ~285px、与输入框之间隔着 ~392px (实测)
+     ⇒ 三段间距相差 8 倍, 用户读作"散在屏幕上三个位置"。
+   ⭐⭐ F-05-a 的口径: 三块(欢迎卡 / 推荐词组 / 输入区)的**两个相邻间距**
+     满足 `max − min ≤ 32px` —— 也就是说三块要**像一组**。
+   ⇒ 现在: 欢迎区 `flex: 0 0 auto` + `margin-top: auto`
+     ⇒ 引导区(欢迎卡 + 推荐词)**贴着输入区**排成一组,
+       空白统一收在**上方**(内容在下、输入在下, 与正常对话形态一致);
+       两个相邻间距 = 24px(欢迎→推荐词) 与 28px(推荐词→输入) ⇒ 差 4px ✓
+   ============================================================ */
+.chat-empty-welcome {
+  flex: 0 0 auto;
+  margin-top: auto;
+  align-items: flex-start;
+  padding: var(--space-6) 24px;
+}
+
+/* ============================================================
+   ChatWindow.tsx —— 发送键 (2026-11-19 批次 UX-v3 · 设计 P0-13 / C-6)
+   ------------------------------------------------------------
+   ⭐ antd X 的 Sender 默认发一个**圆形灰色按钮** (shape="circle") ⇒
+     与全站 8px 圆角的控件语言不是一路 (TEAM.md「禁止框架默认长相」)。
+     Sender 属 @ant-design/x, 不在 antd 的 token 体系里 ⇒ antdTheme
+     配不到它 ⇒ 只能在**样式层**接管这一枚按钮。
+   ⚠️ 权重: antd v5 的 CSS-in-JS 样式是**运行时注入**在 <head> 里的,
+     排在静态样式表**之后** ⇒ 同权重时它赢。
+     ⇒ 选择器必须比它**更重**: .ant-sender .ant-sender-actions-btn.ant-btn
+       (0,3,0) 胜过 .ant-btn-circle (0,2,0, 含 :not(:disabled))。
+   ============================================================ */
+.ant-sender .ant-sender-actions-btn.ant-btn {
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  padding: 0;
+  border-radius: var(--radius-md);
+  background: var(--brand);
+  color: var(--text-inverse);
+  box-shadow: none;
+  flex-shrink: 0;
+}
+
+.ant-sender .ant-sender-actions-btn.ant-btn:hover {
+  background: var(--brand-hover);
+  color: var(--text-inverse);
+}
+
+.ant-sender .ant-sender-actions-btn.ant-btn:active {
+  background: var(--brand-active);
+  color: var(--text-inverse);
+}
+
+/* ThinkingProcess.tsx */
+.chat-thinking-prob-label
+{
+  min-width: 76px;
+  color: var(--text-secondary);
+}
+
+/* ThinkingProcess.tsx */
+.chat-progress-track
+{
+  height: 100%;
+  border-radius: var(--radius-xs);
+  transition: width var(--motion-base) var(--ease-out-expo);
+}
+
+/* ThinkingProcess.tsx */
+.chat-thinking-actor-name
+{
+  font-weight: 600;
+}
+
+/* ThinkingProcess.tsx */
+.chat-thinking-step-caption
+{
+  color: var(--text-secondary);
+}
+
+/* ThinkingProcess.tsx */
+.chat-thinking-employee-row
+{
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* ThinkingProcess.tsx */
+.chat-thinking-employee-body
+{
+  min-width: 0;
+}
+
+/* ThinkingProcess.tsx */
+.chat-thinking-employee-name
+{
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+/* ThinkingProcess.tsx */
+.chat-thinking-employee-title
+{
+  font-weight: 400;
+  margin-left: var(--space-2);
+}
+
+/* ThinkingProcess.tsx */
+.chat-thinking-employee-status
+{
+  font-size: var(--text-xs);
+  margin-top: var(--space-1);
+}
+
+/* ThinkingProcess.tsx */
+.chat-thinking-rejected-note
+{
+  font-size: var(--text-xs);
+}
+
+/* ThinkingProcess.tsx */
+.chat-thinking-probability
+{
+  margin-top: 4px;
+}
+
+/* ThinkingProcess.tsx */
+.tp-step-dot
+{
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--brand-soft);
+  color: var(--brand-text);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+/* ThinkingProcess.tsx */
+.chat-progress-caption
+{
+  margin-left: var(--space-2);
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+}
+
+/* ThinkingProcess.tsx */
+.chat-thinking-step-title
+{
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* ThinkingProcess.tsx */
+.chat-thinking-step-desc
+{
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+/* ThinkingProcess.tsx */
+.chat-thinking-intent-label
+{
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+/* ThinkingProcess.tsx */
+.chat-thinking-step-item
+{
+  margin-left: 12px;
+  padding: var(--space-2) var(--space-3);
+}
+
+/* ThinkingProcess.tsx */
+.chat-thinking-step-tag-row
+{
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* ThinkingProcess.tsx */
+.chat-thinking-step-desc-text
+{
+  margin-top: 4px;
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+/* ThinkingProcess.tsx */
+.chat-thinking-plan-exec-row
+{
+  display: flex;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+/* ThinkingProcess.tsx */
+.chat-thinking-plan-column
+{
+  flex: 0 0 40%;
+  padding-right: 12px;
+}
+
+/* ThinkingProcess.tsx */
+.chat-thinking-plan-step-row
+{
+  padding: 4px 0;
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+/* ThinkingProcess.tsx */
+.chat-thinking-exec-column
+{
+  flex: 1;
+}
+
+/* ThinkingProcess.tsx */
+.chat-progress-item
+{
+  padding: 4px 0;
+  font-size: var(--text-sm);
+}
+
+/* ThinkingProcess.tsx */
+.chat-thinking-step-text
+{
+  margin-left: var(--space-2);
+}
+
+/* ThinkingProcess.tsx */
+.chat-thinking-draft-item
+{
+  padding: var(--space-2) var(--space-3);
+}
+
+/* ThinkingProcess.tsx */
+.chat-thinking-rag-steps
+{
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+/* ThinkingProcess.tsx */
+.chat-thinking-supervisor-steps
+{
+  margin-top: 8px;
+}
+
+/* ThinkingProcess.tsx */
+.chat-thinking-supervisor-step-row
+{
+  padding: 4px 0;
+  margin-left: 12px;
+}
+
+/* ThinkingProcess.tsx */
+.chat-thinking-supervisor-step-label
+{
+  margin-left: var(--space-2);
+  font-weight: 600;
+}
+
+/* ThinkingProcess.tsx */
+.chat-thinking-sub-agent-list
+{
+  margin-left: 24px;
+  margin-top: 4px;
+}
+
+/* TraceRail.tsx */
+.chat-rail-link
+{
+  width: 14px;
+  height: 1px;
+  flex-shrink: 0;
+  display: inline-block;
+}
+
+/* TraceRail.tsx */
+.chat-rail-body
+{
+  margin-bottom: 12px;
+}
+
+/* TraceRail.tsx */
+.chat-rail-item
+{
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  cursor: pointer;
+  user-select: none;
+  border-radius: var(--radius-sm);
+}
+
+/* TraceRail.tsx */
+.chat-rail-expand-icon
+{
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  display: flex;
+}
+
+/* TraceRail.tsx */
+.chat-rail-role
+{
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding-left: var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+/* TraceRail.tsx */
+.chat-rail-intent
+{
+  font-size: var(--text-xs);
+  padding: 1px var(--space-2);
+  border-radius: var(--radius-xs);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+/* TraceRail.tsx */
+.chat-rail-node-chain
+{
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  flex: 1;
+  min-width: 0;
+}
+
+/* TraceRail.tsx */
+.chat-rail-node-link
+{
+  display: inline-flex;
+  align-items: center;
+}
+
+/* TraceRail.tsx */
+.chat-rail-elapsed
+{
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+
+/* TraceRail.tsx */
+.rail-expanded
+{
+  padding-left: 16px;
+  margin-top: 8px;
+}
+
+/* TransferHandoff.tsx */
+.chat-handoff-card
+{
+  margin: 12px 0 4px;
+  padding: var(--space-4) 16px;
+  border-radius: var(--radius-xl);
+  transition: background var(--motion-base) var(--ease-out-expo),
+              border-color var(--motion-base) var(--ease-out-expo);
+}
+
+/* TransferHandoff.tsx */
+.chat-handoff-head
+{
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+/* TransferHandoff.tsx */
+.chat-handoff-pulse-dot
+{
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-right: var(--space-1);
+  border-radius: 50%;
+  background: var(--warning);
+}
+
+/* TransferHandoff.tsx */
+.chat-handoff-text
+{
+  font-size: var(--text-base);
+  line-height: var(--leading-body);
+  color: var(--text-secondary);
+}
+
+/* TransferHandoff.tsx */
+.chat-handoff-service-time
+{
+  margin-top: 8px;
+  font-size: var(--text-sm);
+  color: var(--text-tertiary);
+}
+
+/* ============================================================
+   ChatWindow.tsx —— 空态按**容器宽度**排布 (2026-11-20 批次 UX-v5 · 设计 P1-15)
+   ------------------------------------------------------------
+   ⭐⭐ 为什么用**容器查询**而不是媒体查询:
+     同一段空态渲染在**两个容器**里 ——
+       ① 知识库对话页 (ChatRetrievalPage): 画布级容器;
+       ② 员工工作台的「对话」页签 (EmployeeWorkspace): 页签内容容器。
+     两处的**视口宽度可能一样**(同一个窗口), 但**容器宽度不一样**
+     ⇒ 媒体查询分不开它们, 只有容器查询分得开。
+     ⭐ 这也正是"两处空态形态一致"的实现方式: 形态由**容器**决定,
+       ��不是由"我在哪个页面"决定 —— 两处走同一条规则 ⇒ 不会漂。
+
+   ⭐ 三块(欢迎卡 / 推荐词组 / 输入区)的左右内边距**必须同值**
+     —— 否则左缘不在同一条轴上 (PRD F-05-b 的口径)。
+     这里三条一起改, 与下面的 768/480 窄屏档也是同一套纪律。
+
+   ⚠️ 顺序: 本块写在**窄屏档之前** ⇒ 视口更窄时, 窄屏档(在后面)说了算
+     (媒体查询与容器查询同时命中时, 后者赢)。
+   ============================================================ */
+
+/* ChatWindow 的根 = 空态的容器 (容器声明已并入上面的 .chat-block-h--… 规则)。 */
+
+@container chat (max-width: 560px) {
+  .chat-empty-welcome {
+    padding-left: var(--space-4);
+    padding-right: var(--space-4);
+  }
+
+  .chat-suggestions {
+    padding-left: var(--space-4);
+    padding-right: var(--space-4);
+  }
+
+  .chat-composer {
+    padding-left: var(--space-4);
+    padding-right: var(--space-4);
+  }
+}
+
+/* ============================================================
+   窄屏档 (2026-11-19 批次 UX-v4 · PRD F-13-e)
+   ------------------------------------------------------------
+   ⭐ 断点刻度全站统一: **1200 / 768 / 480**。
+   ⭐ 关键约束: 三块(欢迎卡 / 推荐词组 / 输入区)的**左内边距必须一起变** ——
+     只改一块 ⇒ 三块左缘不在同一条轴上 (PRD F-05-b) ⇒ 这里三条规则同档同值。
+   ============================================================ */
+@media (max-width: 768px) {
+  .chat-empty-welcome,
+  .chat-suggestions,
+  .chat-composer {
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 480px) {
+  .chat-empty-welcome,
+  .chat-suggestions,
+  .chat-composer {
+    padding-left: var(--space-3);
+    padding-right: var(--space-3);
+  }
+}
+
+/* ============================================================
+   UX-v6 P2 (A 组) —— 模块级样式对象收编进样式层
+   ============================================================ */
+
+
+/* ============================================================
+   ThinkingProcess.tsx — 思考过程 (UX-v6 P2: 模块级样式对象收编)
+   ------------------------------------------------------------
+   ⚠️ 容器刻意**没有**边框和底色了。
+     原来是一个 `1px dashed` + 灰底的独立盒子, 视觉上等于"这块信息是外挂的、
+     可折叠的、不重要"。现在思考详情是 TraceRail 展开态的**内容区**,
+     外框由链路带提供 —— 虚线盒与链路带首尾相接, 变成两个套在一起的框。
+   ============================================================ */
+.tp-process-container
+{
+  padding: var(--space-1) 0;
+  margin-bottom: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.tp-process-header
+{
+  font-size: var(--text-xs);
+  font-weight: var(--weight-display);
+  color: var(--text-tertiary);
+  letter-spacing: 0.4px;
+  margin-bottom: var(--space-2);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  /* ⚠️ 原来这里有 textTransform: uppercase —— 中文没有大写形式,
+     这条 CSS 对本组件唯一的实际使用者(中文标签)是纯噪音。 */
+}
+
+.tp-process-subheader
+{
+  font-size: var(--text-xs);
+  font-weight: var(--weight-display);
+  color: var(--text-secondary);
+  margin-bottom: var(--space-2);
+}
+
+.tp-step-row
+{
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  color: var(--text-secondary);
+  line-height: var(--leading-body);
+  padding: var(--space-1) 0;
+}
+
+.tp-step-block
+{
+  margin-bottom: var(--space-2);
+}
+
+.tp-step-index
+{
+  color: var(--brand);
+  font-weight: var(--weight-display);
+  flex-shrink: 0;
+}
+
+/* ⭐ 用 .ant-tag 复合选择器 (0,2,0) 压过 antd 的 .ant-tag (0,1,0):
+   antd 给 Tag 定了 line-height: 20px / padding-inline / margin-inline-end,
+   而这个"迷你意图标签"要的是更紧凑的一档 —— 组件内联样式时代是内联压 antd,
+   搬进类名后必须靠特异性保住。 */
+.ant-tag.tp-mini-tag
+{
+  margin: 0 0 0 4px;
+  font-size: var(--text-xs);
+  line-height: var(--leading-body);
+  padding: 0 4px;
+}
+
+.tp-step-desc
+{
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  margin-left: var(--space-1);
+}
+
+.tp-detail-box
+{
+  margin-top: var(--space-1);
+  margin-left: var(--space-6);
+  padding: var(--space-2) 8px;
+  /* ⚠️ 原来这里写的是 `2px solid ${COLORS.primary}` —— COLORS.primary
+     就是 'var(--brand)' (模块常量) ⇒ 静态, 直接落成 token 引用。 */
+  border-left: 2px solid var(--brand);
+  /* ⚠️ 浅色下凹陷面用 bg-hover —— bg-subtle 是白, 白卡上白底等于没底 */
+  background: var(--bg-hover);
+  border-radius: var(--radius-lg);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.tp-detail-row
+{
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: 1px 0;
+  flex-wrap: wrap;
+}
+
+.tp-detail-key
+{
+  color: var(--text-tertiary);
+  min-width: 72px;
+  flex-shrink: 0;
+}
+
+.tp-detail-val
+{
+  flex: 1;
+  color: var(--text-primary);
+}
+
+.tp-prob-row
+{
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 1px 0;
+}
+
+.tp-prob-track
+{
+  flex: 1;
+  height: 5px;
+  background: var(--border-default);
+  /* 3px → var(--radius-xs) (2px): 样式层的 border-radius 不许字面量
+     (tests/antdComponentTokens.test.ts 的 F7-c 守卫) */
+  border-radius: var(--radius-xs);
+  overflow: hidden;
+}
+
+.tp-prob-value
+{
+  min-width: 30px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.tp-prob-hint
+{
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  margin-top: var(--space-1);
+  line-height: var(--leading-body);
+}
+
+.tp-streaming-box
+{
+  padding: 8px 12px;
+  /* 原来写的是 COLORS.subtle / COLORS.border —— 都是 'var(--bg-hover)' /
+     'var(--border-default)' (模块常量) ⇒ 静态, 直接落成 token 引用。 */
+  background: var(--bg-hover);
+  border: 1px dashed var(--border-default);
+  border-radius: var(--radius-lg);
+  color: var(--text-tertiary);
+  font-size: var(--text-sm);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}

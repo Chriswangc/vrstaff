@@ -1,0 +1,66 @@
+{
+  "_note": "2026-12-04 批次 P1（降级任务可见性）子集实测：5 条专属变异，5/5 变红",
+  "_snapshot_of_commit": "aff744d",
+  "_measured_at": "2026-12-04T01:50:00+08:00",
+  "_scope": "--only=降级任务可见性守卫 子集口径：实跑 5 条变异，不含全量 1223 条",
+  "_schema": 1,
+  "_case_name_forms": {
+    "pytest": "backend/tests/x.py::TestC::test_a[param] —— 过滤形态 = **整条 nodeid**",
+    "vitest": "tests/x.test.tsx > suite > case —— 过滤形态 = **去掉第一段**后, 把 suite 路径与用例名用**空格**连接, 再**转义 + ^...$ 锚定**"
+  },
+  "entries_total": 5,
+  "cases_total": 12,
+  "distinct_cases": 9,
+  "_measured_entries": 5,
+  "_red_entries": 5,
+  "_not_ran": [],
+  "mapping": {
+    "降级任务可见性守卫（降级明细不落 result_json）": {
+      "tests": [
+        "tests/tasks/test_degraded_task_visibility.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_degraded_task_visibility.py::TestDegradationsIntoResultJson::test_degraded_task_exposes_degradations_to_the_task_card",
+        "backend/tests/tasks/test_degraded_task_visibility.py::TestDegradationsIntoResultJson::test_task_list_endpoint_returns_degradations",
+        "backend/tests/tasks/test_degraded_task_visibility.py::TestDegradationsSurviveApprovalRoundtrip::test_degradations_survive_approval_and_resume"
+      ]
+    },
+    "降级任务可见性守卫（状态收敛时把已落明细丢掉）": {
+      "tests": [
+        "tests/tasks/test_degraded_task_visibility.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_degraded_task_visibility.py::TestDegradationsIntoResultJson::test_degraded_task_exposes_degradations_to_the_task_card",
+        "backend/tests/tasks/test_degraded_task_visibility.py::TestDegradationsIntoResultJson::test_task_list_endpoint_returns_degradations",
+        "backend/tests/tasks/test_degraded_task_visibility.py::TestDegradationsSurviveApprovalRoundtrip::test_degradations_survive_approval_and_resume"
+      ]
+    },
+    "降级任务可见性守卫（坏 JSON 不容错）": {
+      "tests": [
+        "tests/tasks/test_degraded_task_visibility.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_degraded_task_visibility.py::TestRepoResultMerge::test_get_result_tolerates_broken_json"
+      ]
+    },
+    "降级任务可见性守卫（前端：只标 DONE 的判定被改掉）": {
+      "tests": [
+        "tests/degradedTaskVisibility.test.tsx"
+      ],
+      "cases": [
+        "tests/degradedTaskVisibility.test.tsx > 任务卡的降级可见性 > ⭐ D-1 DONE + 有降级 ⇒ 任务卡上出现「有降级」标记",
+        "tests/degradedTaskVisibility.test.tsx > 任务卡的降级可见性 > ⭐ D-3 反向: FAILED 即便带降级也不标(降级 ≠ 失败)",
+        "tests/degradedTaskVisibility.test.tsx > 任务卡的降级可见性 > ⭐ D-4 员工工作台的任务表用**同一个口径**显示降级标记"
+      ]
+    },
+    "降级任务可见性守卫（前端：降级明细解析恒为空）": {
+      "tests": [
+        "tests/degradedTaskVisibility.test.tsx"
+      ],
+      "cases": [
+        "tests/degradedTaskVisibility.test.tsx > 任务卡的降级可见性 > ⭐ D-2 反向: DONE 但没有降级 ⇒ 不得出现标记",
+        "tests/degradedTaskVisibility.test.tsx > 任务卡的降级可见性 > ⭐ D-5 反向: 没有降级 ⇒ 详情里不留空壳降级区"
+      ]
+    }
+  }
+}

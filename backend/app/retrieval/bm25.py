@@ -15,18 +15,28 @@
   3. 中文分词: jieba（rank_bm25 不自带分词，必须先切词）
      → 停用词过滤: "的/是/了/在/和/与/或" 等高频虚词不参与匹配
      → 自定义词典: ERR-SYS5001 / TKT-2024001 等专有 token 不被 jieba 拆开
-  4. 索引生命周期: seed_data 构建后 pickle 持久化，运行时懒加载
+  4. 索引生命周期: seed_data 构建后 JSON 持久化, 运行时懒加载。
+     ⚠️ 持久化只存 {ids, texts, names}, 载入时经 build() 确定性重建 BM25 对象 ——
+        不用 pickle: 反序列化不可信文件可触发任意代码执行, 而这里需要的
+        信息 (id + 文本 + 展示名) 本来就是纯数据; 旧 pickle 文件加载会失败, 按
+        get_bm25 的降级路径报错并提示重新 seed。
+        names 是 format 3 新增（引用溯源展示名, 见 source_names.py）;
+        format 2 的旧索引仍可载入, 只是标题退化为空并 warn。
 ================================================================
 """
 
-import pickle
+import json
+import logging
 import re
+import tempfile
 from pathlib import Path
 
 import jieba
 from rank_bm25 import BM25Okapi
 
 from app.config import settings
+
+logger = logging.getLogger(__name__)
 
 # 停用词 (高频虚词/标点, 不贡献语义匹配)
 _STOPWORDS = frozenset({
@@ -100,6 +110,11 @@ class BM25Index:
     def __init__(self):
         self.ids: list[str] = []
         self.texts: list[str] = []
+        # 引用溯源展示名, 与 ids/texts **逐位对齐**（构建期由
+        # source_names.derive_source_name 从同一份 metadata 派生, 保证
+        # 与向量路同名 —— 见该模块 docstring 的事故说明）。
+        # 早于 format 3 的索引没有这个字段, 载入时回落为全 ""。
+        self.names: list[str] = []
         self._bm25: BM25Okapi | None = None
 
     def build(self, entries: list[dict]):
@@ -107,11 +122,15 @@ class BM25Index:
         构建索引
 
         参数:
-            entries: [{"id": ..., "text": ...}, ...]
+            entries: [{"id": ..., "text": ..., "name": ...}, ...]
             text 建议与 ChromaDB faqs 集合一致（question + answer）
+            name 可选 —— 引用展示名, 缺省 ""（保持旧调用方行为不变）
         """
         self.ids = [e["id"] for e in entries]
         self.texts = [e["text"] for e in entries]
+        # `(e.get("name") or "")`: 同 §11.2 —— 键存在值为 None 时
+        # get 的默认值不生效, 下游 .strip() 会直接炸。
+        self.names = [(e.get("name") or "") for e in entries]
         corpus = [_tokenize(t) for t in self.texts]
         self._bm25 = BM25Okapi(corpus) if corpus else None
 
@@ -120,7 +139,7 @@ class BM25Index:
         关键词检索
 
         返回:
-            [{"id", "text", "score"}, ...] 按分数降序，过滤零分文档
+            [{"id", "text", "score", "name"}, ...] 按分数降序，过滤零分文档
             （query 词不在语料中时分数全 0，过滤后返回空列表）
         """
         if self._bm25 is None:
@@ -136,24 +155,102 @@ class BM25Index:
                     "id": self.ids[i],
                     "text": self.texts[i],
                     "score": float(scores[i]),
+                    # ⚠️ 越界防御: names 与 ids 理论同长, 但索引可能来自
+                    # 手工拼装的 format 2 文件或旧对象, 不能让它把检索打挂
+                    "name": self.names[i] if i < len(self.names) else "",
                 })
         return results
 
     def save(self, path: str):
-        """持久化索引（pickle）"""
-        Path(path).parent.mkdir(parents=True, exist_ok=True)
-        with open(path, "wb") as f:
-            pickle.dump({"ids": self.ids, "texts": self.texts, "bm25": self._bm25}, f)
+        """持久化索引（JSON: ids + texts + names, 载入时确定性重建）。
+
+        format 3 = 新增 names（引用展示名）。
+        format 2 = 只有 ids + texts，仍然**可以**载入（回落成空名）——
+        故意不做破坏性升级: 现网索引不必立刻重建就能继续跑, 只是引用
+        标题暂时退化, 且 load() 会 warn 提示跑 seed。
+        """
+        if ".." in Path(path).parts:
+            raise ValueError(f"BM25 索引路径不允许包含 ..: {path}")
+        target = Path(path).resolve()
+        config_root = str(Path(settings.BM25_INDEX_PATH).resolve().parent)
+        if not (
+            str(target).startswith(config_root)
+            or str(target).startswith(tempfile.gettempdir())
+        ):
+            raise ValueError(
+                f"BM25 索引路径不在允许目录内 (仅限配置目录 / 系统临时目录): {path}"
+            )
+        # ⚠️ 写前对齐校验: names 与 ids 不等长 = build() 被绕过或对象被手工
+        # 改过。这正是 AGENTS.md §14.1 说的"写进去了不等于写对了" ——
+        # 与其写出一个能 load 但取名全错位的文件，不如当场拒写。
+        if len(self.names) != len(self.ids):
+            raise ValueError(
+                f"BM25 索引 names/ids 不等长 (names={len(self.names)} "
+                f"ids={len(self.ids)}), 拒绝写入错位索引"
+            )
+        target.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "format": 3,
+            "ids": self.ids,
+            "texts": self.texts,
+            "names": self.names,
+        }
+        target.write_text(
+            json.dumps(payload, ensure_ascii=False), encoding="utf-8"
+        )
 
     @classmethod
     def load(cls, path: str) -> "BM25Index":
-        """从文件加载索引"""
+        """从 JSON 文件加载索引并确定性重建 BM25。
+
+        为什么重建而不是反序列化对象: BM25Okapi 的全部状态都由
+        (ids, texts) 经 _tokenize 决定, 重建结果与 build 时逐位一致;
+        这样持久化文件是纯数据 (JSON), 没有"加载即执行"的字节码面。
+        旧 pickle 文件会在这里抛错, 由 get_bm25 的降级路径报错并提示重新 seed。
+
+        format 2 (无 names) 仍然可载入: names 回落为 [""] * len(ids) 并 warn。
+        降级必须可观测 —— 否则就成了"引用标题空着但没人知道要跑 seed"。
+        """
+        if ".." in Path(path).parts:
+            raise ValueError(f"BM25 索引路径不允许包含 ..: {path}")
+        target = Path(path).resolve()
+        config_root = str(Path(settings.BM25_INDEX_PATH).resolve().parent)
+        if not (
+            str(target).startswith(config_root)
+            or str(target).startswith(tempfile.gettempdir())
+        ):
+            raise ValueError(
+                f"BM25 索引路径不在允许目录内 (仅限配置目录 / 系统临时目录): {path}"
+            )
+        data = json.loads(target.read_text(encoding="utf-8"))
+        if not isinstance(data, dict) or "ids" not in data or "texts" not in data:
+            raise ValueError(
+                f"BM25 索引文件格式不合法 (期望 JSON format>=2, 含 ids/texts): {path}"
+            )
+        ids = data["ids"]
+        texts = data["texts"]
+        names = data.get("names")
+        if names is None:
+            # format 2: 引用展示名缺失。检索**照常工作**, 只是引用标题
+            # 暂时为空 —— 所以是 warning 而不是 error（约定 #14: 降级不破坏）。
+            logger.warning(
+                "[bm25] 索引为 format 2 (无 names, %d 条): 引用来源标题将退化"
+                "为技术标签。请跑一次 seed 重建索引以恢复溯源显示。",
+                len(ids),
+            )
+            names = [""] * len(ids)
+        elif len(names) != len(ids):
+            # 有 names 但对不齐 = 文件被截断或手工改坏, 这种"半个真相"
+            # 比没有真相更危险, 直接拒载。
+            raise ValueError(
+                f"BM25 索引 names/ids 不等长 (names={len(names)} ids={len(ids)}): {path}"
+            )
         index = cls()
-        with open(path, "rb") as f:
-            data = pickle.load(f)
-        index.ids = data["ids"]
-        index.texts = data["texts"]
-        index._bm25 = data["bm25"]
+        entries = [
+            {"id": doc_id, "text": text, "name": name}
+            for doc_id, text, name in zip(ids, texts, names, strict=False)
+        ]
+        index.build(entries)
         return index
 
 
@@ -168,16 +265,40 @@ def get_bm25() -> BM25Index:
     """
     获取 BM25 索引单例
 
-    索引文件不存在时返回空索引（检索降级为纯向量路，不中断）
+    索引文件不存在时返回空索引（检索降级为纯向量路，不中断）。
+
+    ⚠️ 降级必须可观测: 原来只 print 一行, 而 hybrid_retrieve 只看"这路有没有
+    结果" —— 索引缺失表现为"BM25 无命中", 会被归类成**正常无命中**。
+    但 BM25 是关键词路的唯一来源 (错误码/工单号全靠它), 索引没了等于
+    这条路彻底废掉, 属于故障而非没命中。降级是必要的, 静默才是 bug。
     """
     global _bm25_index
     if _bm25_index is None:
         try:
             _bm25_index = BM25Index.load(settings.BM25_INDEX_PATH)
         except FileNotFoundError:
-            print(f"[BM25] 索引文件不存在: {settings.BM25_INDEX_PATH}（请先运行 seed）")
+            logger.error(
+                "[bm25] 索引文件不存在: %s —— BM25 路已完全失效, "
+                "关键词检索 (错误码/工单号) 将无结果。请先运行 seed 重建索引。",
+                settings.BM25_INDEX_PATH,
+            )
             _bm25_index = BM25Index()
         except Exception as e:
-            print(f"[BM25] 索引加载失败: {e}，降级为空索引")
+            logger.error("[bm25] 索引加载失败: %s —— BM25 路已完全失效: %s",
+                         type(e).__name__, e)
             _bm25_index = BM25Index()
     return _bm25_index
+
+
+def invalidate_bm25_cache() -> None:
+    """
+    清掉进程内单例, 让下次 get_bm25() 重新从磁盘加载。
+
+    ⚠️ 为什么必须有这个口子: 索引**写**进磁盘不等于运行中的进程**读得到**。
+    `_bm25_index` 是模块级缓存, 导入流水线重建索引后若不失效,
+    本进程仍拿着重建前的旧对象 —— 于是用户刚导入的文档在本进程里
+    永远召不回, 要重启后端才生效。表现为"导入成功了但检索不到",
+    且没有任何报错 (BM25 只是"无命中", 会被降级链当成正常情况)。
+    """
+    global _bm25_index
+    _bm25_index = None

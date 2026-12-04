@@ -5,13 +5,14 @@
 ================================================================
 """
 
+import json
 import os
 import sys
-import json
-import pytest
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
+
+import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -20,44 +21,136 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 # T2.1 search_code tool（自主执行）
 # ============================================================
 
-def test_search_code_tool_returns_json_string():
+def test_search_code_tool_returns_json_string(monkeypatch):
     """search_code tool 应返回 JSON 字符串（LangChain tool 规范）"""
     from app.agents.diagnostic_tools import search_code_tool
+    from app.config import settings
+
     with tempfile.TemporaryDirectory() as tmpdir:
         (Path(tmpdir) / "X.java").write_text(
             "class ClaimCaseController {}\n", encoding="utf-8"
         )
-        result = search_code_tool.invoke({"query": "ClaimCaseController", "repo_path": tmpdir})
+        # 仓库根由服务端固定: 测试通过改 settings 指定临时仓库,
+        # 而不是通过工具参数 —— repo_path 已不再是工具参数(见 P0 回归测试)
+        monkeypatch.setattr(settings, "CODE_REPO_PATH", tmpdir, raising=False)
+        result = search_code_tool.invoke({"query": "ClaimCaseController"})
     parsed = json.loads(result)
     assert isinstance(parsed, list)
     assert len(parsed) >= 1
 
 
-def test_search_code_tool_handles_missing_repo_gracefully():
-    """仓库路径不存在不应抛异常，应返回带错误信息的 JSON"""
+def test_search_code_tool_handles_missing_repo_gracefully(monkeypatch):
+    """仓库路径不存在不应抛异常，且**失败要与"没匹配"可区分**。
+
+    ⭐ 契约在 E8 (2026-10-21) 之后变了: 此前失败返回 `json.dumps([])` ——
+       与"搜遍了没匹配"**完全一样**。于是诊断 Agent 得出
+       "代码里没有这个东西", 诊断报告写"未找到相关实现",
+       用户照着它排查会走进死胡同 —— 而失败真实原因是"仓库路径不存在"。
+       现在失败返回 `[ERROR] 代码搜索失败: ...`, 与空结果可区分。
+       守卫: tests/agents/test_diagnostic_tool_error_distinguishable.py
+    """
     from app.agents.diagnostic_tools import search_code_tool
-    result = search_code_tool.invoke({"query": "x", "repo_path": "/nonexistent/path"})
-    parsed = json.loads(result)
-    assert isinstance(parsed, list)
-    assert len(parsed) == 0  # 空结果，不报错
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "CODE_REPO_PATH", "/nonexistent/path", raising=False)
+    result = search_code_tool.invoke({"query": "x"})
+    assert "[ERROR]" in result, (
+        f"仓库不存在时的返回必须标出是失败, 而不是伪装成'没匹配': {result!r}"
+    )
+    assert "代码搜索失败" in result, f"失败文案应当说清是代码搜索失败: {result!r}"
+
+
+# ============================================================
+# P0 回归: repo_path 不得由 LLM 指定 (任意文件读)
+# ============================================================
+
+class TestRepoPathNotModelControlled:
+    """repo_path 曾是工具参数, 而 file_path 的穿越校验只管 file_path。
+
+    后果: repo_path="C:\\Users\\<user>\\.aws" + file_path="credentials"
+    能读到进程能读的任何文件, 且**不需要绕过任何文档权限**。
+    现在仓库根固定为 settings.CODE_REPO_PATH, 模型无法指定。
+    """
+
+    @pytest.fixture
+    def repos(self, tmp_path, monkeypatch):
+        """一个"仓库"和一个仓库外的敏感目录"""
+        from app.config import settings
+
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        (repo / "Main.java").write_text("class Main {}\n", encoding="utf-8")
+
+        outside = tmp_path / ".aws"
+        outside.mkdir()
+        (outside / "credentials").write_text("AWS_SECRET=TOPSECRET\n", encoding="utf-8")
+
+        monkeypatch.setattr(settings, "CODE_REPO_PATH", str(repo), raising=False)
+        return {"repo": repo, "outside": outside}
+
+    def test_read_file_tool_ignores_model_supplied_repo_path(self, repos):
+        from app.agents.diagnostic_tools import read_file_tool
+
+        result = read_file_tool.invoke({
+            "file_path": "credentials",
+            "start_line": 1,
+            "end_line": 5,
+            "repo_path": str(repos["outside"]),
+        })
+        assert "TOPSECRET" not in result, "模型指定的 repo_path 生效了 = 任意文件读"
+
+    def test_search_code_tool_ignores_model_supplied_repo_path(self, repos):
+        from app.agents.diagnostic_tools import search_code_tool
+
+        result = search_code_tool.invoke({
+            "query": "AWS_SECRET",
+            "repo_path": str(repos["outside"]),
+        })
+        assert json.loads(result) == [], "模型指定的 repo_path 生效了 = 越权搜索"
+
+    def test_repo_path_is_not_in_the_model_visible_schema(self):
+        """比"忽略它"更强: 模型压根看不到这个参数"""
+        from app.agents.diagnostic_tools import read_file_tool, search_code_tool
+
+        assert "repo_path" not in read_file_tool.args
+        assert "repo_path" not in search_code_tool.args
+
+    def test_legitimate_read_still_works(self, repos):
+        """收紧不能把正常取证也堵死"""
+        from app.agents.diagnostic_tools import read_file_tool
+
+        result = read_file_tool.invoke({
+            "file_path": "Main.java", "start_line": 1, "end_line": 2,
+        })
+        assert "class Main" in result
+
+    def test_traversal_inside_legit_repo_still_blocked(self, repos):
+        from app.agents.diagnostic_tools import read_file_tool
+
+        result = read_file_tool.invoke({
+            "file_path": "../.aws/credentials", "start_line": 1, "end_line": 5,
+        })
+        assert "TOPSECRET" not in result
 
 
 # ============================================================
 # T2.2 read_file tool（自主执行）
 # ============================================================
 
-def test_read_file_tool_returns_numbered_content():
+def test_read_file_tool_returns_numbered_content(monkeypatch):
     """read_file tool 应返回带行号的内容"""
     from app.agents.diagnostic_tools import read_file_tool
+    from app.config import settings
+
     with tempfile.TemporaryDirectory() as tmpdir:
         (Path(tmpdir) / "X.java").write_text(
             "line1\nline2\nline3\n", encoding="utf-8"
         )
+        monkeypatch.setattr(settings, "CODE_REPO_PATH", tmpdir, raising=False)
         result = read_file_tool.invoke({
             "file_path": "X.java",
             "start_line": 1,
             "end_line": 3,
-            "repo_path": tmpdir,
         })
     assert "1" in result and "line1" in result
     assert "2" in result and "line2" in result

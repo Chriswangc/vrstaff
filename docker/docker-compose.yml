@@ -1,8 +1,44 @@
 # ============================================================
-# VRstaff — 企业内部知识库 — Docker Compose
+# VRstaff — 企业内部知识库 — Docker Compose  (dev 分支)
 # ============================================================
 # 启动方式: docker-compose up -d
 # 停止方式: docker-compose down
+# ============================================================
+# 数据约定:
+#   绝大多数运行时数据 (Neo4j 数据/日志、Milvus 向量库、
+#   嵌入模型、SQLite、上传文档) 全部落在 **数据根** 下, 默认
+#   D:/vrstaff-data/。项目代码仅保留源码,绝不持久化数据。
+#
+#   ⭐ 数据根由环境变量 VRSTAFF_DATA_DIR 决定(单一真相源):
+#       VRSTAFF_DATA_DIR=C:/vrstaff-data docker compose up -d
+#     后端侧同步认这个变量(app/config.py 的 VRSTAFF_DATA_DIR 字段,
+#     派生出 MODELS_DIR / BM25_INDEX_PATH / SQLITE_PATH /
+#     CHECKPOINT_DB_PATH / UPLOAD_DIR / WORKSPACE_DIR 六个路径)。
+#     ⚠️ 两边必须同源: 只改一边 = 容器写一处、后端读另一处 =
+#       "数据导入了但检索恒空"的分裂脑。
+#     start.sh 会自动 export 这个变量, 所以日常只需改它一处。
+#
+#   ⚠️⚠️ 数据根必须是**稳定的本地盘**, 不能是会复位的 USB 外接盘。
+#     实测(2026-10-20, D: 是 USB 3.0 外接盘, 每 16 秒复位一次):
+#       盘一卡住, 读操作"永不返回"而不是抛异常 →
+#       Milvus 的 rocksdb 初始化阻塞 →
+#       **内嵌 etcd 与 Milvus 是同一个进程**, raft 选主同样做不了 →
+#       日志刷 "no leader at term N" → Milvus 以 ExitCode=0 退出 →
+#       restart:unless-stopped 立刻拉起 → 再阻塞 → 无限重启循环
+#       (实测一晚 750 次), 而 healthcheck 只认进程退出, 所以永远不报
+#       unhealthy, 用户只看到"健康检查超时"。
+#     同一条链上, 后端读 2GB 模型权重 / BM25 索引也会挂死, 于是
+#     所有 except 降级分支都成了死代码(见 config.py 的看门狗预算注释)。
+#
+#   例外: 内嵌 etcd 的元数据/WAL 用 Docker named volume (vrstaff-milvus-etcd),
+#         因为它对 fsync 延迟极敏感,放 Windows bind mount 会导致 Milvus
+#         无限重启循环。详见 milvus 服务里 ETCD_DATA_DIR 上方的注释。
+#   容器内路径约定(容器内路径固定, 不随数据根变):
+#     /vrstaff-data/neo4j   -> <数据根>/neo4j
+#     /vrstaff-data/milvus  -> <数据根>/milvus
+#     /vrstaff-data/models  -> <数据根>/models
+#     /vrstaff-data/sqlite  -> <数据根>/sqlite
+#     /vrstaff-data/uploads -> <数据根>/uploads
 # ============================================================
 
 services:
@@ -10,50 +46,117 @@ services:
   # Neo4j 图数据库 — 知识图谱存储
   # ============================================================
   neo4j:
-    image: neo4j:5.25-community
+    image: docker.m.daocloud.io/library/neo4j:5.25-community
     container_name: vrstaff-neo4j
     ports:
-      - "7474:7474"   # HTTP 浏览器访问 http://localhost:7474
-      - "7687:7687"   # Bolt 协议（Python 驱动连接）
+      # Windows 动态端口范围 1024-14999 会锁住 7474/7687,故统一 +20000
+      - "27474:7474"   # HTTP 浏览器访问 http://localhost:27474
+      - "27687:7687"   # Bolt 协议（Python 驱动连接）
     environment:
-      NEO4J_AUTH: neo4j/password         # 用户名/密码
-      NEO4J_PLUGINS: '["apoc"]'          # APOC 扩展库
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD}   # 用户名/密码 — 凭据走 docker/.env, 不入 git
+      NEO4J_PLUGINS: '["apoc"]'            # APOC 扩展库
     volumes:
-      - neo4j_data:/data                  # 数据持久化
-      - neo4j_logs:/logs
-      - ./neo4j/plugins:/plugins          # 插件目录
+      - ${VRSTAFF_DATA_DIR:-D:/vrstaff-data}/neo4j/data:/data               # 图数据持久化
+      - ${VRSTAFF_DATA_DIR:-D:/vrstaff-data}/neo4j/logs:/logs               # 运行日志
+      - ${VRSTAFF_DATA_DIR:-D:/vrstaff-data}/neo4j/plugins:/plugins         # APOC 等插件
+      - ${VRSTAFF_DATA_DIR:-D:/vrstaff-data}/neo4j/import:/import           # CSV 导入目录
+      - ${VRSTAFF_DATA_DIR:-D:/vrstaff-data}/neo4j/conf:/conf               # 自定义配置
     healthcheck:
-      test: ["CMD", "cypher-shell", "-u", "neo4j", "-p", "password", "RETURN 1"]
+      test: ["CMD", "cypher-shell", "-u", "neo4j", "-p", "${NEO4J_PASSWORD}", "RETURN 1"]
       interval: 10s
-      timeout: 5s
+      # ⚠️ 5s 会把 Windows 上 cypher-shell 的 JVM 冷启动误判成不健康
+      #   (2026-10-27 实测: 查询本身成功, 输出 "1", 但总耗时 >5s → 容器被
+      #   标 unhealthy → start.sh 的等待循环永远放不了行 → seed/启动假死)。
+      #   15s 给足 JVM 预热; interval 10s 不变, 拉长 timeout 不影响探测频率。
+      timeout: 15s
       retries: 5
 
   # ============================================================
-  # Infinity — 向量化生态服务（bge-m3 嵌入 + bge-reranker 重排）
-  # 一个容器同时服务 embedding 和 reranker，OpenAI 兼容 API
-  # 模型从挂载的 /models 目录离线加载（需先运行 download_models.py）
+  # Milvus 向量数据库 — 单容器 standalone 模式
   # ============================================================
-  infinity:
-    image: michaelf34/infinity:latest
-    container_name: vrstaff-infinity
-    # 注意: 镜像 ENTRYPOINT 已是 infinity_emb，command 只写子命令和参数
-    # （写 "infinity v2 ..." 会拼成 infinity_emb infinity v2 → 多余参数报错）
-    # --no-model-warmup: 跳过预热基准测试（CPU 上要 15-20 分钟），首个请求稍慢可接受
-    command: >
-      v2 --host 0.0.0.0 --port 7997 --no-model-warmup
-      --model-id /models/bge-m3 --served-model-name bge-m3
-      --model-id /models/bge-reranker-v2-m3 --served-model-name bge-reranker
+  # v3.x 起官方支持 ETCD_USE_EMBED=true,etcd 内嵌进 milvus 容器,
+  # 不再需要单独的 etcd/minio 容器,部署大幅简化。
+  # 数据卷: /var/lib/milvus (含 etcd 元数据) 全部映射到 D 盘。
+  # 参考官方 standalone_embed.sh:
+  #   DEPLOY_MODE=STANDALONE + ETCD_CONFIG_PATH=/milvus/configs/embedEtcd.yaml
+  #   + bind-mount embedEtcd.yaml + user.yaml
+  # ============================================================
+  milvus:
+    image: docker.m.daocloud.io/milvusdb/milvus:v3.0.2
+    container_name: vrstaff-milvus
+    command: ["milvus", "run", "standalone"]
+    environment:
+      ETCD_USE_EMBED: "true"
+      # ⚠️ etcd 数据目录必须用 Docker named volume,不能放 D: bind mount。
+      # 原因(2026-09-30 实测): 内嵌 etcd 的选主超时只有 1s(election-timeout=1s),
+      # 而 D: bind mount 上实测 fsync 延迟 p50=24ms / p99=40ms / max=42ms,
+      # named volume 为 p50=16ms / p99=23ms。宿主内存吃紧时延迟进一步放大,
+      # etcd 选不出 leader -> Milvus 以 ExitCode=0 自行退出 ->
+      # restart:unless-stopped 立刻拉起 -> 无限重启循环(实测 RestartCount=10),
+      # healthcheck 从不触发重启(只认进程退出),于是表现为"Up N minutes (unhealthy)"。
+      # 大块数据(rdb_data/data)仍留在 D:,只有延迟敏感的 WAL 挪到 VM 原生 ext4。
+      #
+      # ⚠️⚠️ 换机器 / `docker compose down -v` 之后,named volume 是 root:root 755,
+      # 而 Milvus 以 uid=999(gid=999) 运行 -> 写不进去。后果不是报错退出,而是更难查的链:
+      #   InitEtcdServer 失败(can not access data directory: ... permission denied)
+      #     -> GetEmbedEtcdClient() 返回 nil
+      #     -> GetEtcdClient() 解引用 nil
+      #     -> panic: SIGSEGV (etcd_server.go:23 / etcd_util.go:127)
+      #     -> 进程带 ExitCode=0 退出 -> restart:unless-stopped 立刻拉起 -> 无限重启循环
+      # 也就是说"换了存储层但忘了 chown"会伪装成和原来一模一样的症状。
+      # 重建 volume 后必须执行一次(见 start.sh 的 fix_milvus_etcd_perm):
+      #   docker run --rm -u root -v vrstaff-milvus-etcd:/etcd \
+      #     --entrypoint sh <milvus-image> -c "chown -R 999:999 /etcd && chmod 700 /etcd"
+      # (700 是 etcd 自己要求的权限,见 fileutil.go 的 recommended permission 告警)
+      #
+      # ⚠️⚠️ named volume 只保护 etcd 的 WAL, **保护不了 Milvus 自己的 rocksdb**
+      #   (rdb_data / rdb_data_meta_kv 仍在 <数据根>/milvus, 默认即 D:)。
+      #   而内嵌 etcd 与 Milvus 是**同一个进程** —— 盘卡住时 rocksdb 初始化
+      #   阻塞在 cgo 调用里, 同一进程里的 raft 选主同样做不了, 于是:
+      #     "no leader at term N" → Milvus 等 etcd 超时 → ExitCode=0 退出
+      #     → restart:unless-stopped 拉起 → 再阻塞 → 无限重启循环
+      #   结论: 挪 etcd 只能解决 etcd 自己的 fsync 延迟, 解决不了
+      #   "数据根所在盘不稳定"这个根因 —— 数据根必须放在稳定的本地盘上。
+      #   (2026-10-20 实测: D: 是 USB 3.0 外接盘, 每 16 秒复位一次,
+      #    一晚触发 750 次重启, NTFS 同时报出 event 140 刷盘失败)
+      ETCD_DATA_DIR: /var/lib/milvus-etcd
+      ETCD_CONFIG_PATH: /milvus/configs/embedEtcd.yaml
+      COMMON_STORAGETYPE: "local"
+      DEPLOY_MODE: "STANDALONE"
+      MILVUS_LOG_LEVEL: "info"
     volumes:
-      - ../models:/models                 # 模型目录（ModelScope 下载）
+      - ${VRSTAFF_DATA_DIR:-D:/vrstaff-data}/milvus:/var/lib/milvus       # Milvus 数据(rdb_data/data)—— 批量写,对 fsync 延迟不敏感
+      - milvus-etcd:/var/lib/milvus-etcd            # 内嵌 etcd 元数据 + WAL —— 必须 VM 原生存储
+      # ⚠️ 这两个是**文件**挂载 ⇒ 源路径必须**已经存在**。
+      #   源路径不存在时 Docker 会建一个同名**目录**顶替 ⇒ 容器里那两项变成目录
+      #   ⇒ Milvus 读不了配置 ⇒ 容器退出 ⇒ restart:unless-stopped 拉起 ⇒
+      #   **无限重启循环**（症状: 一直 "unhealthy", 日志里是配置读不了）。
+      #   ⇒ 2026-11-19 批次 B0-4 把它们**收进仓库**(docker/milvus/) ⇒
+      #     干净机器（含 CI 的干净 runner）也能一次起起来。
+      - ./milvus/embedEtcd.yaml:/milvus/configs/embedEtcd.yaml:ro
+      - ./milvus/user.yaml:/milvus/configs/user.yaml:ro
     ports:
-      - "7997:7997"                       # HTTP API
+      - "19530:19530"     # Milvus gRPC API
+      - "9091:9091"       # Milvus HTTP API / healthz
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:7997/health')"]
+      test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"]
       interval: 10s
       timeout: 5s
-      retries: 60
-      start_period: 15m
+      retries: 10
+      start_period: 60s
     restart: unless-stopped
+    # ⭐ 内存上限 (2026-10-22 批次 7-G, E-9): 容器没有上限时,
+    #   一旦宿主机内存吃紧, 内核的 OOM killer 会在**随机进程**里挑一个杀 ——
+    #   而 Milvus + 内嵌 etcd 是同进程, 它被杀 = 数据面直接消失。
+    #   有了上限, 超限只杀这个容器(restart: unless-stopped 会拉起),
+    #   不会连累同宿主机的 Neo4j / 后端。
+    #   ⚠️ 4g 是 standalone + bge-reranker(约 2GB 常驻)下的实测安全档;
+    #     调小会让 Milvus 在导入大语料时被 OOM 杀掉, 调大则与后端的 2 个
+    #     ~2GB 模型抢内存 —— 那个抢法在 2026-10-20 那晚表现为"读操作永不返回"。
+    #   ⚠️ etcd **没有独立服务**(ETCD_USE_EMBED=true, 与 Milvus 同容器),
+    #     所以它共享这 4g 预算, 不另设上限 —— 另起一个 etcd 容器会改变
+    #     部署形态(且 named volume 的 fsync 延迟问题会回来)。
+    mem_limit: 4g
 
   # ============================================================
   # 后端 API 服务 — FastAPI + Agent 管线
@@ -68,26 +171,45 @@ services:
     environment:
       - NEO4J_URI=bolt://neo4j:7687
       - NEO4J_USER=neo4j
-      - NEO4J_PASSWORD=password
+      - NEO4J_PASSWORD=${NEO4J_PASSWORD}                # 与 neo4j 服务同源 (docker/.env)
       - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY}
       - DEEPSEEK_BASE_URL=${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
       - DEEPSEEK_MODEL=${DEEPSEEK_MODEL:-deepseek-chat}
-      - CHROMA_PERSIST_DIR=/app/data/chroma_db
-      - SQLITE_PATH=/app/data/conversations.db
-      # 向量化服务（容器内通过服务名访问 infinity）
-      - EMBEDDING_API_URL=http://infinity:7997
-      - EMBEDDING_MODEL_NAME=bge-m3
-      - RERANK_API_URL=http://infinity:7997
-      - RERANK_MODEL_NAME=bge-reranker
-      - BM25_INDEX_PATH=/app/data/bm25_index.pkl
+      # Milvus (容器内走服务名)
+      - MILVUS_HOST=milvus
+      - MILVUS_PORT=19530
+      - MILVUS_COLLECTION=vrstaff_docs
+      # 本地模型 (容器内通过挂载读 bge-m3 / bge-reranker)
+      - MODELS_DIR=/vrstaff-data/models
+      - EMBEDDING_MODEL_NAME=BAAI/bge-m3
+      - RERANK_MODEL_NAME=BAAI/bge-reranker-v2-m3
+      # 数据目录 (挂到 D 盘)
+      - SQLITE_PATH=/vrstaff-data/sqlite/conversations.db
+      - BM25_INDEX_PATH=/vrstaff-data/sqlite/bm25_index.pkl
+      - UPLOAD_DIR=/vrstaff-data/uploads
     volumes:
-      - ../backend/data:/app/data         # 数据持久化
-      - ../backend/app:/app/app           # 代码热更新（开发时）
+      - ${VRSTAFF_DATA_DIR:-D:/vrstaff-data}/sqlite:/vrstaff-data/sqlite
+      - ${VRSTAFF_DATA_DIR:-D:/vrstaff-data}/uploads:/vrstaff-data/uploads
+      - ${VRSTAFF_DATA_DIR:-D:/vrstaff-data}/models:/vrstaff-data/models:ro    # 只读挂载
+      - ../backend/app:/app/app                           # 代码热更新（开发时）
     depends_on:
       neo4j:
         condition: service_healthy
-      infinity:
+      milvus:
         condition: service_healthy
+    # ⭐ 存活探针 (2026-10-22 批次 7-G, E-9)。
+    #   刻意用 /api/health/live 而不是 /api/health:
+    #   后者在依赖降级时回 503 —— 若拿它当**存活**判据, 依赖一降级容器
+    #   就被标 unhealthy ⇒ 触发无谓的重建/重启风暴, 而降级通常不是
+    #   容器自己的错(那正是 D 盘那晚的形状)。
+    #   "能不能用"由 start.sh 的就绪判定负责, 不由容器健康负责。
+    #   ⚠️ 镜像里没有 curl(基础镜像是 python:3.11-slim), 所以用标准库 urllib。
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/api/health/live', timeout=5)"]
+      interval: 15s
+      timeout: 8s
+      retries: 5
+      start_period: 60s
 
   # ============================================================
   # 前端 — React + Ant Design
@@ -98,10 +220,40 @@ services:
       dockerfile: Dockerfile
     container_name: vrstaff-frontend
     ports:
-      - "3000:3000"
+      # ⚠️ **宿主端口可配**（2026-11-24）：默认 3100，不是 3000。
+      #   理由与 frontend/vite.config.ts 的默认值同源：**3000 落在 Windows 的
+      #   排除端口区间**里（Docker Desktop / HNS 保留 2942-3041，IPv4 与 IPv6
+      #   都占）⇒ 宿主端口发布同样会 EACCES ⇒ 容器化前端照样起不来
+      #   （2026-11-24 实测，与 dev server 的 `listen EACCES ::1:3000` 同根因）。
+      #   ⚠️ **容器内部仍是 3000**（nginx 在容器里 listen 3000）——
+      #   改的是"宿主上暴露在哪个口"，不是容器内的监听口。
+      #   覆盖方式：`FRONTEND_PORT=xxxx docker compose up -d`
+      #   （与 start.sh / vite.config.ts 共用同一个环境变量名 ⇒ 三处单一真相源）
+      - "${FRONTEND_PORT:-3100}:3000"
     depends_on:
       - backend
+    # ⭐ 存活探针 (2026-10-22 批次 7-G, E-9): nginx 起来了就回 200。
+    #   nginx:alpine 自带 busybox wget, 带 --spider 只探不取。
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:3000/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+# ============================================================
+# 卷约定(2026-09-30 修正, 2026-10-20 补充数据根):
+#   绝大多数运行时数据 bind mount 到**数据根**(默认 D:/vrstaff-data/,
+#   由 VRSTAFF_DATA_DIR 决定) 下。
+#   唯一例外是 milvus-etcd —— 内嵌 etcd 的 WAL 对 fsync 延迟极敏感,
+#   放 Windows bind mount 会导致选主失败 → Milvus 无限重启循环。
+#   详见 milvus 服务里 ETCD_DATA_DIR 上方的注释。
+#
+#   ⚠️ 但别把 named volume 当成"存储层已解决": 它保护不了 Milvus 自己的
+#     rocksdb(rdb_data 仍在数据根上), 而内嵌 etcd 与 Milvus 同进程 ——
+#     盘卡住时连 raft 选主都做不了。数据根必须在稳定的本地盘上。
+# ============================================================
 
 volumes:
-  neo4j_data:
-  neo4j_logs:
+  milvus-etcd:
+    name: vrstaff-milvus-etcd

@@ -1,0 +1,75 @@
+# ============================================================
+# GitHub CODEOWNERS
+# 自动分配 PR 审查人(基于文件路径)
+# 语法: pattern  @owner [@owner ...]
+# 最后匹配的规则优先级最高
+# ============================================================
+
+# 默认所有者(整个仓库)
+*                                          @vrstaff/maintainers
+
+# ============================================================
+# L0 工业基线(任何 L0 改动需架构组评审)
+# ============================================================
+/backend/app/agents/                       @vrstaff/architects
+/backend/app/graph/                        @vrstaff/architects
+/backend/app/kg/                           @vrstaff/architects
+/backend/app/auth/                         @vrstaff/architects
+/backend/app/permissions/                  @vrstaff/architects
+
+# ============================================================
+# L1-L4 学习课程(允许社区贡献,但需 TDD 审核)
+# ============================================================
+/backend/app/learn/l1_langchain_basics/    @vrstaff/curriculum-team
+/backend/app/learn/l2_rag_pipeline/        @vrstaff/curriculum-team
+/backend/app/learn/l3_single_agent/        @vrstaff/curriculum-team
+/backend/app/learn/l4_advanced/            @vrstaff/curriculum-team
+/backend/tests/learn_l1/                   @vrstaff/curriculum-team
+/backend/tests/learn_l2/                   @vrstaff/curriculum-team
+/backend/tests/learn_l3/                   @vrstaff/curriculum-team
+/backend/tests/learn_l4/                   @vrstaff/curriculum-team
+
+# ============================================================
+# 文档与规范
+# ============================================================
+/specs/                                    @vrstaff/architects
+/design/                                   @vrstaff/architects
+/docs/                                     @vrstaff/maintainers
+/LEARN.md                                  @vrstaff/curriculum-team
+/AGENTS.md                                 @vrstaff/architects
+/README.md                                 @vrstaff/maintainers
+/CHANGELOG.md                              @vrstaff/maintainers
+
+# ============================================================
+# 前端
+# ============================================================
+/frontend/src/components/ThinkingProcess.tsx   @vrstaff/curriculum-team
+/frontend/src/components/ChatWindow.tsx        @vrstaff/frontend-team
+/frontend/src/components/DashboardView.tsx     @vrstaff/frontend-team
+
+# ============================================================
+# CI / DevOps
+# ============================================================
+/.github/                                  @vrstaff/devops
+/Makefile                                  @vrstaff/devops
+/pyproject.toml                            @vrstaff/devops
+/.pre-commit-config.yaml                   @vrstaff/devops
+/.editorconfig                             @vrstaff/devops
+/.gitattributes                            @vrstaff/devops
+/backend/scripts/audit_learn_docs.py       @vrstaff/devops
+
+# ============================================================
+# 紧急保护(任何直接 push 到 main 需特别批准)
+# ============================================================
+/LICENSE
+/CHANGELOG.md
+
+# 说明:
+# - @vrstaff/maintainers: 仓库维护者(必须有权限 merge)
+# - @vrstaff/architects:  架构组(影响 L0 生产代码)
+# - @vrstaff/curriculum-team: 课程组(影响 L1-L4 学习内容)
+# - @vrstaff/frontend-team: 前端团队(影响 UI / UX)
+# - @vrstaff/devops: DevOps 团队(CI / 部署 / 开发工具)
+#
+# 在 GitHub 仓库设置 → Teams 创建对应组,然后将组名替换为你的真实组名。
+# 单人项目可替换为 GitHub username(如 @your-username)

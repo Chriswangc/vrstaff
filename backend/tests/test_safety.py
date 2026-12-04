@@ -4,8 +4,7 @@
 ================================================================
 """
 
-import pytest
-from app.utils.security import mask_sensitive, detect_sensitive
+from app.utils.security import detect_sensitive, mask_sensitive
 
 
 def test_detect_phone():

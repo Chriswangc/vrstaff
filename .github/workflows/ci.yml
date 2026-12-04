@@ -1,0 +1,1934 @@
+name: CI
+
+on:
+  # ⭐⭐ 2026-10-23 修正: 原来是 `branches: [main, develop]`
+  #   ⇒ 而本仓**实际存在的分支是 `dev` 与 `master`**（origin 的默认分支是 master）
+  #   ⇒ `main` / `develop` **两个名字都不存在** ⇒ 这份工作流**从来没有被触发过**
+  #      ⇒ 所有 CI 闸门（跳过闸门 / 报告条数 / 超时预算）**全是摆设**。
+  #   ⇒ 教训: **触发条件里的分支名也是配置**，它同样会"写错但没人报错"
+  #      —— 与变异锚点写错是同一族问题（症状: 一切正常，真相: 什么都没跑）。
+  #   ⚠️ 改这里前先确认远端到底有哪些分支（`git ls-remote --heads origin`）——
+  #   本机**最后一次 fetch 是 2026-10-05**（离线作业无法再核）⇒ `main`/`develop`
+  #   保留在列表里（万一远端后来加了呢），但**实际存在并被触发的是 `master`/`dev`**。
+  push:
+    branches: [master, dev, main, develop]
+  pull_request:
+    branches: [master, dev, main, develop]
+  # ⭐ 手动触发: 让**重活整轮**（见 test-guard-effectiveness）能被**按需**跑起来
+  #   —— 之前**连手动触发的入口都没有** ⇒ 那个 job 在任何情况下都跑不了。
+  workflow_dispatch:
+
+# 取消旧 workflow(节省 CI 资源)
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ============================================================
+  # mypy 类型检查 (2026-11-06 批次 8-AM: mypy 全清零后接线防回潮)
+  # ============================================================
+  mypy-typecheck:
+    name: mypy (backend type check)
+    runs-on: ubuntu-latest
+    # ⭐ 8-AM: mypy 全清零(143 → 0, 154 文件)后接线 —— 防"类型面回潮"。
+    #   · 独立轻量 job: 只装 mypy(不装运行时依赖 —— [tool.mypy] 的
+    #     ignore_missing_imports 放行第三方 stub 缺失), 全量实测 ≈ 7-9 分钟
+    #     ⇒ timeout 15 给足余量。
+    #   · 不触碰 @budget 块: 预算守卫(test_ci_timeout_budget_guard)只管
+    #     **变异矩阵 job** 的条数/上限, 独立类型 job 无连带(已验证)。
+    #   · 每次 push 都跑: 轻量(不占配额大头), 类型回归即时可见。
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install mypy
+        run: pip install "mypy>=2.4"
+
+      - name: Run mypy
+        # ⭐ --no-warn-unused-ignores: 纯净环境(无第三方包)下 import 全变 Any,
+        #   全量环境(.venv 有真实 stub)下这些 ignore 是**必需的** ⇒
+        #   本地 make mypy 不带旗标(保持严格), CI 带旗标(只关环境噪音)。
+        #   全量环境必需的 type: ignore 在这里会变 unused-ignore 反向红 ——
+        #   两环境的 ignore 需求不同是**本质**(overload 报错依赖真实 stub),
+        #   旗标只关这一类噪音 (8-AP 纯净 venv 实测: 6 条 unused-ignore → 0)。
+        working-directory: backend
+        run: python -m mypy --no-warn-unused-ignores
+
+  # ============================================================
+  # 后端测试(包含 L0 回归 + L1-L4 学习测试)
+  # ============================================================
+  test-backend:
+    name: Backend Tests (L0 regression + L1-L4 learn)
+    runs-on: ubuntu-latest
+    # ⭐ 2026-10-21: 15 → 30 分钟。
+    #   本机实测 core 分块单跑 917 秒(15.3 分钟), 加上安装时间与 learn 分块,
+    #   15 分钟的 job 上限会被 GitHub **直接 kill** —— 症状是"CI 偶尔红,
+    #   但日志里没有一条失败断言", 排障方向会被带到"某条测试不稳定"上,
+    #   而真因是 job 被超时杀掉。给足余量。
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Cache pip
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('backend/requirements.txt') }}
+          restore-keys: ${{ runner.os }}-pip-
+
+      - name: Install dependencies
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest pytest-asyncio httpx pymilvus ruff
+
+      - name: Lint with ruff
+        working-directory: backend
+        # ⚠️ scripts/ 也要 lint: 变异验证脚本本身是**工具**, 它的替换串一旦
+        #    写坏就会写出语法错误的文件(2026-10-21 实测踩过 9 条)。
+        run: ruff check app/ tests/ scripts/
+
+      # ----- L0 工业基线回归测试 -----
+      - name: L0 regression tests
+        working-directory: backend
+        env:
+          JWT_SECRET_KEY: ${{ secrets.JWT_SECRET_KEY || 'ci-test-secret-key-must-be-32bytes' }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY || 'sk-test-dummy' }}
+        run: |
+          pytest tests/ \
+            --ignore=tests/learn_l1 \
+            --ignore=tests/learn_l2 \
+            --ignore=tests/learn_l3 \
+            --ignore=tests/learn_l4 \
+            --ignore=tests/learn_l5 \
+            --tb=short -q
+
+      # ----- L1-L5 学习测试(无需真实 LLM,纯 mock) -----
+      - name: L1-L5 learn tests (TDD demos)
+        working-directory: backend
+        run: |
+          pytest tests/learn_l1 tests/learn_l2 tests/learn_l3 tests/learn_l4 tests/learn_l5 \
+            --tb=short -v
+
+      - name: Run Golden Set dry-run
+        working-directory: backend
+        run: |
+          python -m app.evaluation.runner --dry-run
+
+      # ⭐ 动作守门套件进 CI (2026-10-21):
+      #   它是**纯账本断言** —— 不跑图、不调 LLM、秒级完成, 却覆盖了
+      #   审批闭环 / 风险档 / 幂等键 / 状态机这些最要紧的不变量。
+      #   之前它只存在于"跑 --suite task"的命令行里, CI 从不执行 ——
+      #   于是"最该做硬门禁的套件"反而在门外。
+      #   ⚠️ 多跳套件(--suite multihop)要跑图 → 需要真 LLM → 暂不进 CI;
+      #     它的**确定性不变量**已由 tests/evaluation/test_multihop_suite.py
+      #     在上面的 pytest 步骤里覆盖(正向+负向对照都在)。
+      - name: Action guard suite (deterministic, no LLM)
+        working-directory: backend
+        env:
+          JWT_SECRET_KEY: ${{ secrets.JWT_SECRET_KEY || 'ci-test-secret-key-must-be-32bytes' }}
+        run: |
+          python -m app.evaluation.runner --suite task
+
+  # ============================================================
+  # E2E 端到端 (真实 uvicorn 子进程 + 真实 HTTP, 不依赖 Docker/LLM)
+  # ============================================================
+  test-e2e:
+    name: E2E (real-process API, offline LLM)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Cache pip
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('backend/requirements.txt') }}
+          restore-keys: ${{ runner.os }}-pip-
+
+      - name: Install dependencies
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest pytest-asyncio httpx
+
+      # ⚠️ 故意不注入 LLM_API_KEY / DEEPSEEK_API_KEY: llm 用例改打**假 LLM**
+      #    (--offline-llm), 而不是拿占位 key 打真端点。假 LLM 由 pytest 进程
+      #    起线程、被测子进程经 LLM_BASE_URL 跨进程连过来, 拓扑与真实 LLM 一致。
+      #    CI 覆盖: 健康降级 / 认证 / RBAC / 员工名册 / 任务合法终态 /
+      #    **审批闭环(approve 之后到底有没有东西恢复执行)** / SSE 真流式 /
+      #    队列巡检 —— 最后三条此前在 CI 里是长期 skip 的。
+      - name: E2E tests (offline LLM)
+        working-directory: backend
+        run: |
+          pytest tests_e2e -m e2e --offline-llm --tb=short -v
+
+      # ⚠️ 守卫有效性门禁已**拆成独立 job**(见 test-guard-effectiveness):
+      #    原本放在这个 job 里, 而本 job 的 timeout-minutes 是 25 ——
+      #    脚本自身耗时 45~50 分钟(46→53 条变异), 于是**每次都跑不完就被 kill**。
+      #    后果比"门禁红"更糟: job 被 kill 时没有失败断言, 只有超时日志,
+      #    看的人会以为"某条变异没抓住", 而真相是它根本没跑到一半。
+
+  # ============================================================
+  # 全真链路档（Milvus + Neo4j 在环）—— **有 Docker 才跑**
+  # ============================================================
+  # ⭐ 为什么要把它接进 CI（评审裁定: 修复后新增 CI 门禁）:
+  #   `make test-e2e-full` 的快子集此前**在干净环境里必红**（实测 2 passed /
+  #   1 failed）⇒ 而它**不在任何 CI 门禁里** ⇒ 这类红永远没人看见。
+  #   ⇒ 本 job 让「快子集在干净环境里必绿」成为**合并前的硬门禁**。
+  #
+  # ⚠️ 成本: 要起 Milvus + Neo4j + 下 bge-m3(2.3GB) ⇒ 单跑 ≈ 20 分钟。
+  #   ⇒ 判据与「守卫有效性门禁」同款: **手动 / 合并前**才跑, 不占每次 push 的配额。
+  #
+  # ⚠️ 为什么用 compose 而不是 services::
+  #   compose 文件是本仓**唯一**的依赖定义（镜像/端口/数据根都在那儿）⇒
+  #   另写一套 services 块 = 第二真相源, 迟早漂。
+  test-e2e-fullstack:
+    name: E2E Fullstack (Docker deps, real ingest)
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && (github.base_ref == 'master' || github.base_ref == 'dev'))
+    timeout-minutes: 45
+    env:
+      # 数据根: compose 的 bind mount 目标(Linux 上不能用默认的 D:/…)
+      VRSTAFF_DATA_DIR: ${{ github.workspace }}/.ci-data
+      # compose 的 Neo4j 凭据(默认走 docker/.env; CI 里没有那个文件 ⇒ 必须显式给)
+      NEO4J_PASSWORD: ${{ secrets.NEO4J_PASSWORD || 'ci-neo4j-password' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Cache pip
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('backend/requirements.txt') }}
+          restore-keys: ${{ runner.os }}-pip-
+
+      - name: Install dependencies
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest pytest-asyncio httpx pymilvus modelscope
+
+      # ⚠️ "有 Docker 才跑" 的实现: runner 没有 docker ⇒ 这一步**大声失败**,
+      #   而不是"静默跳过" —— 静默跳过 = 这条门禁从没跑过, 却显示绿灯。
+      - name: Start Milvus + Neo4j (docker compose)
+        run: |
+          set -euo pipefail
+          docker version
+          mkdir -p "$VRSTAFF_DATA_DIR"/neo4j "$VRSTAFF_DATA_DIR"/milvus
+          docker compose -f docker/docker-compose.yml up -d milvus neo4j
+          docker compose -f docker/docker-compose.yml ps
+
+      # ⚠️ 权限: 容器里的 Milvus 跑在 uid 999、Neo4j 跑在 uid 7474,
+      #   而 bind mount / named volume 是 root 创建的 ⇒ 不改权限就是
+      #   "permission denied" ⇒ 容器退出 ⇒ restart 无限循环(症状: 一直 unhealthy)。
+      #   ⚠️ 内嵌 etcd 的 named volume **必须** chmod 700（etcd 自己的要求）。
+      - name: Fix container data permissions
+        run: |
+          set -euo pipefail
+          sudo chown -R 999:999 "$VRSTAFF_DATA_DIR/milvus"
+          sudo chown -R 7474:7474 "$VRSTAFF_DATA_DIR/neo4j"
+          docker run --rm -u root -v vrstaff-milvus-etcd:/etcd             --entrypoint sh docker.m.daocloud.io/milvusdb/milvus:v3.0.2             -c "chown -R 999:999 /etcd && chmod 700 /etcd"
+
+      - name: Wait for Milvus + Neo4j to be reachable
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import socket, sys, time
+
+          def wait(host, port, name, timeout=300):
+              deadline = time.time() + timeout
+              while time.time() < deadline:
+                  try:
+                      with socket.create_connection((host, port), timeout=3):
+                          print(f"[ok] {name} :{port}")
+                          return
+                  except OSError:
+                      time.sleep(3)
+              print(f"[fail] {name} :{port} 在 {timeout}s 内没起来", file=sys.stderr)
+              sys.exit(1)
+
+          wait("localhost", 19530, "Milvus")
+          wait("localhost", 27687, "Neo4j")
+          PY
+
+      # ⚠️ 只下**嵌入模型**: 重排模型被 e2e conftest 显式关掉
+      #   (RERANK_ENABLED=false ⇒ 冷加载 2.2GB cross-encoder 独占 GIL,
+      #   实测把事件循环冻了 42 分钟) ⇒ 下它就是纯浪费(2.2GB)。
+      - name: Download embedding model (bge-m3)
+        working-directory: backend
+        run: python scripts/download_models.py --only embedder --dir "${{ github.workspace }}/.ci-models"
+
+      - name: Fullstack fast subset (real ingest, offline LLM)
+        working-directory: backend
+        env:
+          # e2e conftest 的模型目录解析顺序: E2E_MODELS_DIR > MODELS_DIR > 数据根/models
+          E2E_MODELS_DIR: ${{ github.workspace }}/.ci-models
+          NEO4J_URI: bolt://localhost:27687
+          NEO4J_USER: neo4j
+          NEO4J_PASSWORD: ${{ secrets.NEO4J_PASSWORD || 'ci-neo4j-password' }}
+        run: |
+          pytest tests_e2e -m "e2e and fullstack" --offline-llm \
+            -k "health or unsupported or bm25_keyword" -v
+
+  # ============================================================
+  # ⭐ 守卫有效性门禁(独立 job)
+  # ============================================================
+  # 为什么必须独立成 job(2026-10-21):
+  #   · 耗时远超 E2E job 的 25 分钟上限(2026-10-23 实测: 本机整轮 129 条
+  #     ≈ 24 分钟, CI 更慢) → 挂在 E2E job 里**每次都被 kill**,
+  #     且**没有失败断言**, 只有超时日志 —— 看的人会误判成"某条变异没抓住";
+  #   · 它需要**可写工作区**(脚本会临时改写产品文件再还原),
+  #     与 E2E 跑真实子进程的拓扑混在一起会互相干扰;
+  #   · 它是本项目最强的方法论资产: "新写的守卫必须证明自己能红"。
+  #     让它常年跑不到 = 纪律只剩注释。
+  test-guard-effectiveness:
+    name: Guard Effectiveness (mutation verification, shard ${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    # ⭐⭐⭐ 2026-10-23 批次 7-T: 这个 job **拆成 3 片**(matrix)。
+    # ⭐⭐⭐ 2026-10-25 批次 7-AI: 注册表 {old} → **{new}** 条（后端守卫的**用例级**覆盖补齐）
+    #   ⇒ 分片数跟着**注册表规模**走: 3 → **6 片** ⇒ 每片的实测量约减半
+    #   ⇒ 上限随之重算（数字见下面的 @budget 块与 timeout-minutes）。
+    #   为什么必须拆: 整轮 172 条按**实测**口径要 ~360+ 分钟, 而平台单 job 的
+    #   `timeout-minutes` **上限是 360 分钟**(GitHub Actions 语义; Gitee Go 是
+    #   1440 但那不是本仓用的产品线) ⇒ 整轮**装不下**。
+    #   ⇒ 分片不是"优化", 是**唯一的出路**。
+    #   ⭐ matrix 天然满足「所有分片都齐 ⇒ 才绿」⇒ 不会出现"只验了 1/N 却绿灯"
+    #     （单 job 手工传 `--shard` 就会有那个歧义 ⇒ 所以**不**那样暴露）。
+    #   ⚠️ `fail-fast: false` ⇒ 一片红了其余片照样跑完 ⇒ 一次能看全所有红的片。
+    #   ⚠️ 分片**不省总机时**(总机时一分不少) ⇒ 月度配额那笔账不变,
+    #     见下面那段关于配额的说明。
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["0/6", "1/6", "2/6", "3/6", "4/6", "5/6"]
+    # ⭐⭐ 2026-10-23 加条件: 这个 job 是**全仓最重**的（本地整轮 ≈ 43 分钟,
+    #   分成 6 片后**每片** ≈ 20 分钟; CI 更慢 ⇒ 每片实际约 25~40 分钟）
+    #   ⇒ **每次 push 都跑**会把月度构建配额吃光
+    #   (Gitee 个人仓库: 单仓 200 分钟免费 / 每月 500 分钟到账 / 加时包 400 分钟 100 元
+    #    —— 同伴 2026-10-23 联网复核 Gitee Go 官方定价页; ⚠️ Gitee Actions 自己
+    #    的额度条款未找到官方页面, 需管理员确认哪条线适用)。
+    #   ⇒ 判据 = **「合并前」与「手动」**, 不是「每次 push」:
+    #     · workflow_dispatch        ⇒ 手动按需跑（重算预算 / 大改注册表后自证）
+    #     · pull_request → master    ⇒ **合并前**的那一次 ⇒ 它此时才是"门禁"
+    #   ⚠️ 直接 push 到 master（不开 PR）⇒ 这个 job 不会跑 ⇒ 那是"没走门禁就合了"。
+    #   ⚠️ 如果想改成"每次 push 都跑" ⇒ 先确认月度配额够（见上面那行数字）。
+    #   ⭐ 六片**并行**跑 ⇒ 墙钟约等于最慢那一片, 但**总机时**≈ 6 片之和
+    #     ⇒ 配额按**总机时**算 ⇒ 分片不省配额（这是"单 job 上限"与"月度配额"
+    #     两个不同约束, 别混为一谈）。
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && (github.base_ref == 'master' || github.base_ref == 'dev'))
+    # ⚠️⚠️ 上限要随条数重算, 但**必须用实测数, 不能用外推数**(2026-10-23 修订)。
+    #
+    #   ⭐ 旧口径(已作废, 留档): "1.42 分钟/条" 是**从上限反推**的(75 分钟 ÷ 53 条),
+    #     从未实测; 而它上游的 "45~50 分钟 / 46 条" 也是交付报告里的**粗估**。
+    #     整条推导链没有一次秒表 —— 而它却是上限的唯一依据。
+    #
+    #   📐 口径(与 backend/scripts/dev/ci_timeout_budget.py **同一份**, 别各写一套):
+    #       需要(分钟) = ceil( (基线秒 + 条数 × 每条秒) / 60 × 保守系数 )
+    #       实际 timeout-minutes 必须 >= 需要
+    #
+    #   ⭐ **条数不是从注释里读的** —— 它由 CI 里的
+    #     `python scripts/dev/ci_timeout_budget.py check`
+    #     **按 AST 从变异注册表数出来**(注册表 = 唯一真相源)。
+    #     ⇒ 加了变异条目却没重算上限 ⇒ **那一步秒红**(而且是**跑变异之前**红,
+    #       不是烧完 40 分钟之后才发现)。
+    #
+    #   实测(2026-10-23, 本机, 隔离副本 .wtp/, 提交态 e4c0a8e):
+    #     · 用例文件: 后端 73 个 + 前端 3 个 = **76 个**
+    #       (基线清单取自变异脚本自己打印的「基线绿: ...」那行 ⇒ 与真实基线同源)
+    #     · 基线(跑一遍全部 76 个文件, 忠实复刻脚本自己的跑法): **328.1 秒** ≈ 5.5 分钟
+    #     · 变异阶段(那一轮 **164 条**): **2248 秒** ≈ 37.5 分钟
+    #       (起止时刻取自**两份产物的 mtime**: e2e.log 收尾 20:21:01 → mut.log/ALL_DONE 20:58:29)
+    #     · 每条均值 = 2248 ÷ 164 ≈ **13.7 秒** ≈ **0.23 分钟**
+    #     · 整轮 = 328.1 + 2248 ≈ **2577 秒 ≈ 43 分钟**
+    #     ⇒ 需要 = ceil(43 × 8) = **344 分钟** ⇒ 上限取 **350**
+    #   ⚠️ 注册表 166 条（7-R 加了 2 条参数/分片守卫的变异）
+    #     ⇒ 按同一条式子需要 ceil((328.1 + 166 × 13.71) / 60 × 8) = **348 分钟**
+    #     ⇒ **350 仍然够** —— 但余量只剩 2 分钟 ⇒ 再加条目**必须**先分片
+    #     （见下面「上限不能无限往上抬」那段）。
+    #   ⚠️ 注册表**现在 221 条**（7-T 加了 6 条：4 条前端静态形态 + 2 条 CI 预算守卫；
+    #     7-S 补登又加 16 条「办公室两层全屏」的专属变异 ⇒ 172 → 188；
+    #     7-U 再加 10 条：9 条「降级摘要」的**用例级**专属变异 + 1 条打红新守卫
+    #     ⇒ 188 → 198；
+    #     7-V 再加 **16** 条：15 条「办公室场景 / 数据通路」的**用例级**专属变异
+    #     （officeScene 14 + virtualOffice 1）+ 1 条打红「跨文件共享」判据的反例
+    #     ⇒ 198 → **214**；
+    #     7-W 再加 **2** 条（成本制品守卫自身的反例）⇒ 214 → **216**；
+    #     7-X 再加 **6** 条（「打红了哪几条用例」抽取器自身的反例）⇒ 216 → **222**）
+    #     ⇒ 整轮塞进一个 job 需要 **489 分钟** > 平台上限 360 ⇒ **装不下**
+    #     ⇒ 这就是下面切成 **6** 片矩阵的直接原因（数字见 @budget 块）。
+    #
+    #   ⚠️ 为什么"每条"从 0.15 涨到 0.23(涨约 1.5 倍):
+    #     注册表里现在有 **51 条前端守卫类变异** ⇒ 跑的是 vitest
+    #     (启动成本比单跑一个 pytest 文件高一个量级) ⇒ 每条平均成本被拉高。
+    #     ⇒ **条数不变时每条成本也会变** ⇒ 式子里的"每条秒"必须随条目构成**重测**,
+    #       不能当成常数一直用下去。
+    #   ⭐⭐ **"每条秒"要拆成"每类条目"才可外推**(2026-10-23 用整轮总额反推并验算):
+    #     后端条目 ≈ **7.3 秒/条**、前端 vitest 条目 ≈ **60 秒/条**
+    #     ⇒ 校准: 20×60 + 144×7.3 = **2251 秒** ≈ 实测 2248 秒(吻合)
+    #     ⇒ **混合均值会系统性低估"加前端条目"的代价**（13.71 是贵条目摊薄后的均值）
+    #     ⇒ 7-T 加的 4 条**全是前端条目** ⇒ 真实增量是 +4×60 秒, 不是 +4×13.71 秒。
+    #
+    #   ⭐ 为什么仍取保守系数 8:
+    #     本机实测 ≠ CI 实测(远端是 Gitee, 拿不到 CI 的真实 job 时长),
+    #     "CI 比本机慢多少"**没有实测值**; 而代价**不对称**:
+    #       · 卡太紧 ⇒ job 被 kill ⇒ **一条失败断言都没有**, 只有超时日志
+    #         ⇒ 看的人会误判成"某条变异没抓住", 而真相是"门禁没跑完";
+    #         这两种现象长得一样, 代价完全不同。
+    #       · 给得宽 ⇒ 只是 CI 多跑几分钟。
+    #
+    #   ⚠️⚠️ **上限不能无限往上抬**(2026-10-23 实测后补记):
+    #     43 分钟 × 8 = 344 分钟, 已经**逼近托管平台单 job 的时长上限**。
+    #     ⭐ 上限**已联网复核**(同伴 2026-10-23, 提交 f744029):
+    #       本仓用的是 **Gitee Actions**(不是 Gitee Go) ⇒ 语义对齐 GitHub Actions
+    #       ⇒ job 级 `timeout-minutes` **最大 360 分钟**(Gitee Go 是 1440, 不适用)。
+    #     ⇒ **再往上抬不是出路**(350 → 360 只剩 10 分钟, 加条目必撞顶):
+    #       真正的解法是**把这个 job 分片**(见上面那个 `strategy.matrix`)。
+    #       ⇒ 分片的前置已在 7-R 备好: 变异脚本补了 **显式 argparse + 未知参数报错**
+    #         + `--shard i/n` 轮转分片 + `--list-selection` 只读入口。
+    #       ⇒ 且**每个分片都要能独立判定"基线真的跑起来了"** —— 三态契约在分片下
+    #         更容易被绕过(例如"第 2 批"因跑器缺依赖而静默空跑, 而整轮仍报"全红")。
+    #       ⇒ 7-R 实测: 片 1/3(56 条) 基线 268.9 秒 + 变异 587.9 秒
+    #         ⇒ 该片需要 ceil((268.9+587.9)/60×8) = **115 分钟**。
+    #       ⚠️⚠️ **基线不能按用例文件数等比分摊**(实测低估 **43%**):
+    #         3 片等比模型给片 1/3 的基线是 328.1×44/77 = **187.5 秒**,
+    #         而**实测是 268.9 秒** ⇒ 等比模型**乐观** ⇒ 只能当**兜底**。
+    #         ⇒ 预算块里的 `@budget shard_seconds` 放**每片的实测秒数**,
+    #           守卫取 max(模型, 实测) ⇒ 两个轴上都偏保守。
+    #   ⚠️⚠️ **分片不省总机时**: 6 片 = 6 份机器时间 ⇒ 月度配额那笔账**不变**
+    #     (单仓 200 分钟免费 / 每月 500 分钟到账 / 加时包 400 分钟 100 元;
+    #      一次整轮 ≈ 吃掉整月免费额度的 1.75 倍) ⇒ 真正的杠杆是**降跑频次**
+    #      或买分钟, 不是分片。⇒ 见上面那个 `if:` 条件(手动 / 合并前才跑)。
+    #
+    # ── @ci-timeout-budget (机器可读; 由 backend/scripts/dev/ci_timeout_budget.py check 校验) ──
+    # ⚠️ 2026-10-24 批次 7-AE: 注册表 238 → **242** 条
+    #   (7-AE 加了 4 条「CI 预算」的专属变异; 再往前是 7-X→7-AD 累积来的)。
+    #
+    #   ⭐⭐ **下面这组数是 242 条整轮的实测**(副本 `.wts/` @ 35d155d, 同一提交态):
+    #
+    #   | matrix | 条目 | 基线 | 变异 | 合计 | 每条 | 实测需要 |
+    #   |---|---|---|---|---|---|---|
+    #   |---|---|---|---|---|---|---|
+    #   | `0/3` | 81 | 200.2s | 768.2s | 968.4s | 9.42s | 130 分 |
+    #   | `1/3` | 81 | 168.6s | 734.9s | 903.5s | 9.07s | 121 分 |
+    #   | `2/3` | 80 | 167.1s | 820.3s | 987.4s | 10.25s | 132 分 |
+    #
+    #   ⇒ ① `shard_seconds` = 上面三片的「基线+变异」**实测**秒数
+    #      ⚠️ **不能按用例文件数等比分摊**: 同一轮里三片基线差 **1.20 倍**
+    #         ⇒ 等比模型会给出**偏大/偏小**的分配 ⇒ 这里放的是**每片自己的实测基线**。
+    #   ⇒ ② `per_entry_seconds` = **整轮实测的混合均值** = 2317.3 ÷ 242 ≈ **9.58**
+    #      ⚠️ 不用"三片取最大": 那是**最坏片的均值**, 施加到每片会整体高估
+    #         ⇒ 而 need=max(模型, 实测) ⇒ 模型高估会**撑大**上限(见下面 ③)。
+    #   ⇒ ③ `baseline_seconds` = **535.9**（**7-AE 起由工具按实测回填**）
+    #      ⚠️ 它是「**三片实测基线之和**」⇒ 共享文件被重复计 ⇒ 它是整轮基线的**上界**
+    #        ⇒ 模型**偏大** ⇒ 上限**偏宽** ⇒ 方向是**保守** ⇒ 安全。
+    #      ⚠️⚠️ **7-AE 之前的真缺陷**: 它曾长期停在 **390**（7-S 时代、188 条那轮）
+    #        ⇒ 注册表长到 238 条、实测基线到 477.2（+22%）之后, 它**不再描述现状**
+    #        ⇒ 按仓库自己的规矩（旧实测 = 「偏低的下界」= 谎报）却**没有任何东西会红**
+    #        ⇒ 且过渡态（`shard_seconds` 未回填）**只剩模型轴** ⇒ 模型偏乐观 ⇒ 上限偏紧
+    #        ⇒ job 被 kill ⇒ **一条失败断言都没有** ⇒ 门禁静默失效。
+    #      ⇒ **7-AE 的修法**: ① 回填能力搬进仓库（`ci_timeout_budget.py backfill`）
+    #        ② 新增**已提交的实测记录** `backend/tests/data/ci_budget_measurements.json`
+    #        ⇒ `check` 多一条判据：**基线不得低于最近一次实测** ⇒ 「谎报」从此会红
+    #        ③ 新守卫 8 条（回填会写基线 / 四个数字一个不漏 / 上限按需算 / **出处不许手写** / …）。
+    #   ⇒ ④ `timeout-minutes` 150 → **193**
+    #      = **过渡态**（7-AF/7-AG 加了 100 条变异 ⇒ `shard_seconds` 已移除 ⇒ 只剩模型轴）
+    #        ⇒ 模型 192 ⇒ 上限取 193（need + 1，保守方向安全）
+    #      ⇒ 实跑回来后由 `backfill` 按 max(模型, 实测) 重算
+    #      ⇒ **上限的含义是「**CI 允许比本机慢 8 倍**」(8 × 最慢那片的本机实测)
+    #        而不是被一个高估的模型撑着。
+    #
+    #   ⭐⭐ **need = max(模型, 实测) ⇒ 谁大谁说了算**（2026-10-24 两次纠正的落点）:
+    #     · ⭐「实测占优」是**要证明的结论**, 不是可以假定的前提
+    #       (拿它当前提去论证「高估无害」= 循环论证)
+    #     · 模型**高估** ⇒ 上限被**撑大**(不撞平台上限, 但**浪费**);
+    #       模型**低估** ⇒ 上限由实测兜住 ⇒ 不会出事故。
+    #       ⇒ 合成一句:「**高估 = 浪费, 低估 = 被实测兜住**」
+    #     · ⚠️ "浪费"具体浪费在哪: timeout-minutes 是**上限(deadline)**不是**目标**
+    #       ⇒ 正常跑完时上限大小**不改变**消耗的机时(消耗 = 实际运行时长)
+    #       ⇒ 真正多烧的是 **job 卡死**(被 kill 前一直占着) ⇒ 上限越小, 卡死时越省。
+    #
+    #   ⚠️⚠️ **因子 8 仍是猜测**(CI/本机比值**从未实测**) ⇒ 193 意味着
+    #     「**CI 一旦比本机慢 8 倍就被 kill**」⇒ 而 kill = **一条失败断言都没有**
+    #     = 门禁**静默失效**(看的人会误判成"某条变异没抓住")
+    #     ⇒ ⇒ **第一次真跑 CI 后必须用实测比值替换**; 若实测 > 8 ⇒ 这个数要重算。
+    #
+    #   📌 顺带: **整轮**塞进一个 job 的模型口径是 **381 分钟**
+    #     (实测口径 2859.3 秒 × 8 = **381 分钟**) ⇒ 它**超过** 360 的平台上限 ⇒ 单 job **根本跑不完**
+    #     ⇒ 但**仍然保留 6 片**，因为:
+    #       ① **墙钟**: 单 job ≈ 12 小时(模型口径) vs 6 片并行 ≈ **20 分钟**(模型口径)
+    #          （失败反馈慢 ~36 倍; 两个数都是**模型口径**, 实测见 @budget 块）
+    #       ② **可诊断性**: 单 job 超时 ⇒ **整轮**变成"一条失败断言都没有";
+    #          分片后超时只影响 1/6 ⇒ 另五片照样出结论
+    #       ③ **总机时不变**（6 片 = 6 份机器时间 ⇒ 月度配额那笔账不变）
+    #     (6 片并行: 墙钟 ≈ 最慢那一片, 总机时 = 6 片之和 ⇒ 不省配额, 省的是等待)。
+    #
+    #   ⭐ 成本**不能拿一个混合均值当常数**, 更不能按「后端/前端」分类(2026-10-24 全量成本表):
+    #     多数后端守卫文件 ≈ **3~8** 秒/条
+    #     | ~~**后端「重」文件**(`test_model_preload_gate_guard.py` 要加载模型) ≈ **62** 秒/条~~
+    #       (被 8 条引用 ⇒ 占整轮变异阶段的 **23.6%**)
+    #       ⭐ **7-AA 已修**: 那个文件之所以 62 秒/条, 是因为它的 4 条用例调
+    #         `warmup_models()` ⇒ 会**真读 ~1.2GB 重排权重**（实测整轮 53s）。
+    #         ⇒ 现在用替身接住 `_load_reranker`（加载**路径**照走, 只替身读权重）
+    #         ⇒ 实测整文件 **65.5s → 12.2s**, 每条 **62 → ~13** 秒。
+    #         ⇒ ⚠️ 连带效应: 成本不再**依赖本机有没有装权重**
+    #           （装了权重的开发机 65.5s, CI 不下模型 ~12s ⇒ 差 5 倍）。
+    #     | ~~**后端「重」文件**(`test_permissions_semantics.py`) ≈ **62** 秒/条~~
+    #       ⭐ **7-AB 已修**: 那个文件之所以 62 秒/条, 是因为它在测试期
+    #         **真起 MCP 子进程 + 真连 Milvus/Neo4j + 可能真打付费 LLM**
+    #         （实测整文件 61.65s, 其中 4 条用例吃掉 58.9s ⇒ **≈10 秒一个的整齐节奏**
+    #         ⇒ 那是**外部调用超时**的签名, 不是本地计算慢）。
+    #         ⇒ 现在让 agent **停在检索接缝处** + 第五路清单替身 + 记账式探针
+    #         ⇒ 实测整文件 **61.65s → 7.60s（−87.7%）**, 每条 **62 → ~10** 秒。
+    #         ⇒ ⚠️ 连带效应: 成本不再**依赖本机有没有跑着容器 / 有没有 LLM key**
+    #           （本机跑着 Milvus/Neo4j ⇒ 单测会**真的去连**; CI 上没有 ⇒ 成本不一样）。
+    #     | 前端 vitest 文件(officeFullscreen 15.3 / officeScene 12.8
+    #       / virtualOffice 12.0 / traceDegradation 9.2) ≈ **9~15** 秒/条
+    #     ⇒ ⚠️ **7-R 那组「后端 7.3 / 较重前端 60」的标签是错的**:
+    #       60 秒档被**安在了前端头上**, 实际 60 秒档是**后端**的模型预加载门。
+    #     ⇒ ⭐ 成本由「**那个条目挂了哪个用例文件**」决定, 不由「后端/前端」决定
+    #       ⇒ 分类标签会骗人 ⇒ 模型要**按文件**算:
+    #         `python -m scripts.dev.probe_mutation_cost_model --measure`
+    #       (已在库; 它走**与整轮同一个跑者** ⇒ 测出来的秒数就是变异阶段的真实成本)
+    # ⚠️⚠️ **2026-11-19 批次 B0 的诚实账目**(巡检可观测 / 跨任务幂等 / 投机交付占位):
+    #   · 注册表 **1112 → 1127**: 本批加 **15 条**专属变异(每条都**逐条实跑 RED**,
+    #     子集口径 `--only=super_agent`, 15/15 变红);
+    #   · 实测(子集): 基线 **8.6s** / 变异 **97.4s** / 每条 **6.49s** / 整轮 **1.8 分钟**;
+    #   · `shard_seconds` / `baseline_seconds` **仍是上一轮全量的实测值** ——
+    #     本批**没有跑全量变异轮** ⇒ 新增 15 条的分片归属**未实测**
+    #     ⇒ 不许手抄冒充实测(下一轮全量实跑后由 `ci_timeout_budget.py backfill` 回填);
+    #   · 模型口径的最慢片本来就 > 平台上限 360 ⇒ 上限按平台上限截断,
+    #     靠的是**实测口径**(231 分钟)兜底 —— 本批 +15 条不改变这个结构。
+    # ⚠️⚠️ **2026-12-03 批次「员工侧 ReAct 循环护栏」的诚实账目**:
+    #   · 注册表 **1208 → 1211**: 本批加 **3 条**专属变异(研究员降级留痕 ×2 +
+    #     研究员降级可见性 ×1), 3/3 逐条实跑 RED;
+    #   · `shard_seconds` / `baseline_seconds` **仍是上一轮全量的实测值** ——
+    #     本批**没有跑全量变异轮** ⇒ 新增 3 条的分片归属**未实测**
+    #     ⇒ 不许手抄冒充实测(下一轮全量实跑后由 `ci_timeout_budget.py backfill` 回填);
+    #   · 模型口径的最慢片本来就 > 平台上限 360 ⇒ 上限按平台上限截断,
+    #     靠的是**实测口径**(231 分钟)兜底 —— 本批 +3 条不改变这个结构。
+    # ⚠️⚠️ **2026-12-04 批次 C2「普通员工路径 ReAct 循环护栏」的诚实账目**:
+    #   · 注册表 **1211 → 1218**: 本批加 **7 条**专属变异(额度检查被摘掉 /
+    #     步数用满改回抛错 / 模型调用不再掐表 / 额度改成调用点硬编码 /
+    #     原因码被换掉 / 降级说明不前置 / ⚠️照抄研究员路径把工具包进
+    #     budget.call), 7/7 逐条实跑 RED;
+    #   · `shard_seconds` / `baseline_seconds` **仍是上一轮全量的实测值** ——
+    #     本批**没有跑全量变异轮** ⇒ 新增 7 条的分片归属**未实测**
+    #     ⇒ 不许手抄冒充实测(下一轮全量实跑后由 `ci_timeout_budget.py backfill` 回填);
+    #   · 模型口径的最慢片本来就 > 平台上限 360 ⇒ 上限按平台上限截断,
+    #     靠的是**实测口径**(231 分钟)兜底 —— 本批 +7 条不改变这个结构。
+    # ⚠️⚠️ **2026-12-04 批次 P1「降级任务可见性」的诚实账目**:
+    #   · 注册表 **1218 → 1223**: 本批加 **5 条**专属变异(降级明细不落 result_json /
+    #     状态收敛时把已落明细丢掉 / 坏 JSON 不容错 / 前端只标 DONE 的判定被改掉 /
+    #     前端降级明细解析恒为空), 5/5 逐条实跑 RED;
+    #   · `shard_seconds` / `baseline_seconds` **仍是上一轮全量的实测值** ——
+    #     本批**没有跑全量变异轮** ⇒ 新增 5 条的分片归属**未实测**
+    #     ⇒ 不许手抄冒充实测(下一轮全量实跑后由 `ci_timeout_budget.py backfill` 回填);
+    #   · 模型口径的最慢片本来就 > 平台上限 360 ⇒ 上限按平台上限截断,
+    #     靠的是**实测口径**(231 分钟)兜底 —— 本批 +5 条不改变这个结构。
+    # ⚠️⚠️ **2026-12-04 批次「工具调用 span 埋点」的诚实账目**:
+    #   · 注册表 **1223 → 1226**: 本批加 **3 条**专属变异(字段名退回 budget_cut /
+    #     阈值判据退回 min / 两条路径的上限值只落一个), 3/3 逐条实跑 RED;
+    #   · `shard_seconds` / `baseline_seconds` **仍是上一轮全量的实测值** ——
+    #     本批**没有跑全量变异轮** ⇒ 新增 3 条的分片归属**未实测**
+    #     ⇒ 不许手抄冒充实测(下一轮全量实跑后由 `ci_timeout_budget.py backfill` 回填);
+    #   · 模型口径的最慢片本来就 > 平台上限 360 ⇒ 上限按平台上限截断,
+    #     靠的是**实测口径**(231 分钟)兜底 —— 本批 +3 条不改变这个结构。
+    # ⚠️⚠️ **2026-12-04 批次 P0-STDIO「stdio 传输的 MCP 客户端超时」的诚实账目**:
+    #   · 注册表 **1226 → 1232**: 本批加 **6 条**专属变异(动作路径摘掉超时包装 /
+    #     超时不换文案·裸 TimeoutError 透传 / timeout 写成 None 等于没上限 /
+    #     检索路径摘掉超时包装 / 工具发现路径摘掉超时包装 / 动作上限 60s→300s),
+    #     6/6 逐条实跑 RED(基线 20.0s / 变异 214.0s / 每条 35.66s);
+    #   · `shard_seconds` / `baseline_seconds` **仍是上一轮全量的实测值** ——
+    #     本批**没有跑全量变异轮** ⇒ 新增 6 条的分片归属**未实测**
+    #     ⇒ 不许手抄冒充实测(下一轮全量实跑后由 `ci_timeout_budget.py backfill` 回填);
+    #   · 模型口径的最慢片本来就 > 平台上限 360 ⇒ 上限按平台上限截断,
+    #     靠的**实测口径**(231 分钟)兜底 —— 本批 +6 条不改变这个结构。
+    # @budget entries: 1232
+    # @budget baseline_seconds: 2303.7
+    # @budget per_entry_seconds: 10.59
+    # @budget safety_factor: 8
+    # @budget shards: 6
+    # @budget shard_seconds: 1687.3, 1561.1, 1726.4, 1585.3, 1653.5, 1508.2
+    # ⚠️⚠️ **2026-11-07 批次 8-AR 的诚实账目**(8-AQ 设计的 6 条 Edit 登记):
+    #   · 注册表 **1101** → **1105**: 8-AQ 设计的 6 条 office_endpoint/
+    #     await_reply 变异中, 4/6 --only 实跑 RED; 2 条绿变异
+    #     (last_action 恒字典 / active_task_count 恒 0) 换强变异后 RED;
+    #   · 证据快照 `8AP` 入合并视图(19 用例); 待补测 **393** → 388;
+    # ⚠️⚠️ **2026-11-07 批次 8-AT 的诚实账目**(提示行行为测试 + 4 条一对一变异):
+    #   · 新增 tests/test_expand_pending_info_line.py(3 条, build_expansion
+    #     公共 API 层: pending 命中出 ℹ️ / impossible 不出 / 行内可追溯);
+    #   · 注册表 **1108** → **1112**: +4 条(trace 窗口 min→max / 保留期开关
+    #     分支摘除 / 用户名解析只认 username / 空输入给占位符),
+    #     **4/4 --only 实跑 RED**(连带既有 [8-L]/[8-N] 各 1 条同步复证);
+    #   · 证据快照 `8AT` 入合并视图(6 变异/13 去重用例); 待补测 **370** → **366**,
+    #     豁免 **396** → **392**(4 条 pending-kind 退休);
+    # ⚠️⚠️ **2026-11-07 批次 8-AS 的诚实账目**(office_endpoint 4 变异 + 8-AR 6 条 Edit 恢复):
+    #   · 注册表 **1105** → **1108**: +3 条(last_action 恒字典 / active_task_count
+    #     恒 0 / degraded 判定摘除), **3/3 --only 实跑 RED**; 证据快照 `8AS`
+    #     入合并视图(9 变异/48 用例);
+    #   · 待补测 **388** → **370**(快照 48 用例清算 + 8-AR 6 条 + 8-AO 2 条);
+    # ⚠️⚠️ **2026-11-07 批次 8-AP 的诚实账目**(office 4 变异 + 工具表 1):
+    #   · 注册表 **1096** → **1101**: +5 条(EXECUTING 分类摘除 / pick_current
+    #     空输入 / 排序键摘除 / queued 分组摘除 / consult 工具表摘员工),
+    #     **5/5 --only 实跑 RED**; 证据快照 `8AP` 入合并视图;
+    #   · 待补测 **393** → 388 (5 条清算);
+    # ⚠️⚠️ **2026-11-07 批次 8-AO 的诚实账目**(待补测第五批 + exempt 修复):
+    #   · 注册表 **1091** → **1096**: +5 条 office 推导层变异(终态分组/
+    #     pick_current/queued 档/bad 判定→count_by_status/idle 推导),
+    #     **5/5 --only 实跑 RED**; 证据快照 `8AN` 入合并视图;
+    #   · exempt 归属机制修复: build_expansion 的 setdefault 不纠正历史
+    #     误标 pending 的条目 ⇒ 数据修复(kind→impossible) + 账目归位
+    #     (待补测 395 → 393);
+    # ⚠️⚠️ **2026-11-06 批次 8-AN 的诚实账目**(待补测第四批):
+    #   · 注册表 **1086** → **1091**: +7 条(chief_consult 4 / multihop 2 /
+    #     条件边映射摘员工 1), 其中 **5/7 --only 实跑 RED**;
+    #   · **删除 ×2**(绿变异不出证据): MAX_ROUNDS=0 仍回环 / 判据取首条派单
+    #     —— 实证双闸兜底与场景不可区分, 转 _exempt(kind=impossible);
+    #   · ⚠️ 账目机制发现: 2 条 exempt 重算后归回 pending —— exempt 消费
+    #     逻辑待核对(8-AO 首修);
+    # ⚠️⚠️ **2026-11-06 批次 8-AM 的诚实账目**(mypy CI 接线 + 待补测第三批):
+    #   · 注册表 **1078** → **1086**: +8 条一对一变异(chief_consult 回环 5 /
+    #     front_desk 1 / multihop 检查器 2), **8/8 --only 实跑 RED**;
+    #   · 待补测 **403** → **395**(wiring 9 / office 11 / 8AM 8 累计清算);
+    #   · 新增 job `mypy-typecheck`(timeout 15min, 独立轻量, 不占变异预算);
+    #   · 证据快照 `8AM-mutation-case-map.snapshot.json` 入合并视图。
+    # ⚠️⚠️ **2026-11-06 批次 8-AK 的诚实账目**(office 推导层变异):
+    #   · 注册表 **1075** → **1078**: +3 条(waiting 独立计数摘除 / unknown
+    #     态永不返回 / 主状态优先级空表), **3/3 --only 实跑 RED**; 证据快照
+    #     `8AK-mutation-case-map.snapshot.json` 入合并视图;
+    #   · 排障: waiting/unknown 首跑绿 —— 变异锚在行版 derive_work_state,
+    #     端点走计数版 from_counts(8-U 双入口), targets 补
+    #     test_office_derivation.py 后全红 (变异必须覆盖真实入口)。
+    # ⚠️⚠️ **2026-11-06 批次 8-AJ 的诚实账目**(wiring 待补测清算 + mypy 二批):
+    #   · 注册表 **1066** → **1075**: +9 条一对一变异, **9/9 --only 实跑 RED**;
+    #     证据快照 `8AJ-mutation-case-map.snapshot.json` 入合并视图;
+    #   · 待补测 **416** → **407**(wiring 9 条全部清算)。
+    # ⚠️⚠️ **2026-11-06 批次 8-AI 的诚实账目**(mypy 消化 + 待补测第一批):
+    #   · 注册表 **1063** → **1066**: +3 条(mcp async 真 bug / 建单不挂起 /
+    #     CAS 落空谎报), **3/3 --only 实跑 RED**; 证据快照
+    #     `8AI-mutation-case-map.snapshot.json` 入合并视图;
+    #   · `test_mcp_wiring.py` 首次进受管集合(async 变异首条打它) ⇒
+    #     待补测 409 → 416(+7 = 浮出的存量, 账目如实展开, 非回归);
+    #   · [w5] 出口守卫变异锚点收紧到 _call 单行(async 修复插入打断连续块);
+    #     守卫本身从"存在一处 executor="加强为"每一处构造都必须带"(变异反推)。
+    # ⚠️⚠️ **2026-11-06 批次 8-AH 的诚实账目**(检索融合 + seed 如实汇报):
+    #   · 注册表 **1061** → **1063**: +2 条(P9 RRF 去重键回潮 / seed 向量路回读
+    #     校验被还原), **2/2 --only 实跑 RED**; 实测证据快照
+    #     `8AH-mutation-case-map.snapshot.json` 入合并视图(待生成)。
+    # ⚠️⚠️ **2026-11-04 批次 8-AG 的诚实账目**(编排评审修复实施 + 缺陷修复迭代):
+    #   · 注册表 **1052** → **1061**: 本批加 **9** 条(S1 router 缓存分叉 / S2 审批原子性 ×2 /
+    #     S3 高风险回传 + resume_node 白名单 / S4 阈值收敛 / H4 query fallback /
+    #     M4 compose 字面密码 / M3 to_thread), **9/9 --only 实跑全部 RED**;
+    #   · 既有 **2** 条锚点被本批改动打坏, 已修: `[w11] router 再导出`锚点
+    #     `_graph = None` → `_graph_async = None`(S1 拆缓存);
+    #     `[7-AJ] 乐观并发`锚点收紧到 SET 前缀(S2 新函数同款 WHERE 命中 2 次);
+    #   · 新增 6 个后端守卫文件已入覆盖矩阵 manifest(127 文件/522 登记/418 待补测);
+    #   · baseline_seconds / per_entry_seconds / shard_seconds **沿用 8-AF 实测**
+    #     (本批未跑全量变异轮; 9 条新变异的单条成本 --only 输出在交付报告)。
+    # ⚠️⚠️ **2026-11-01 批次 8-X 的诚实账目**(任务/审批动作族 + 覆盖矩阵补齐):
+    #   · 8-W 收官时注册表是 **909** 条 ⇒ 8-X 加 **14** 条(本批专属) = **923**;
+    #     下线 **1** 条(`[8-T] 可选链没护住数组` —— 与另一条打红同一条用例, 一对一要求二选一)
+    #     ⇒ **922**; 覆盖矩阵补齐 **36** 条 ⇒ **958**; 宽度提取器专属 **1** 条 ⇒ **959**;
+    #   · ⭐ `entries` = 工具 AST 实数(ci_timeout_budget.registry_entries) = **959**(8-X 原批收官时点; 收尾续跑再加 2 条 ⇒ 当前 **961**, 见文末 8-X 收尾账目);
+    #   · ⭐⭐⭐ 本批把**恢复的 56 条 + 覆盖矩阵 36 条**共 **93 条**逐条实跑
+    #     (子集口径 `--only "[8-T]"` / `"[8-U]"` / `"[8-V]"` / `"[8-W]"` / `"[8-X]"`),
+    #     首轮 **91/93 变红** ⇒ 抓出 **2 条假绿** + **1 次批次崩溃**(见下);
+    #   · ⭐⭐⭐ 两条「变异后仍绿」的**病根各不相同**(都不是"守卫瞎了"):
+    #     ① 替换串行尾的 `// 变异: …` 装饰 ⇒ 判据**行尾锚定**时失明 ⇒ 去掉装饰;
+    #     ② 落点是 antd **禁用** Select 的 placeholder ⇒ **禁用时不渲染 placeholder**
+    #        ⇒ 落点不可见 ⇒ 挪到真正渲染出来的那一行, **名字同步改**;
+    #   · ⭐⭐⭐ 8-W 批次**当场崩掉**(`OSError [Errno 22]` —— Windows 上文件被瞬时占用)
+    #     ⇒ 根因: runner 的**还原**路径有 5 次重试、**写入**路径没有
+    #     ⇒ **写入路径补同款重试** ⇒ 重跑该批次把缺的 2 条补齐;
+    #   · ⭐⭐⭐ **改产品之后, 早先批次的变异从未被复验**: 本批改了 10 个产品文件
+    #     ⇒ 挂在这些文件上的**更早批次**变异 **53** 条本批一次都没被跑过
+    #     ⇒ 按「**目标文件**」圈出 12 个**名字族**逐族复验(取超集) ⇒ 见报告 §8;
+    #   · ⚠️ `baseline_seconds` / `per_entry_seconds` / `shard_seconds`
+    #     仍是 7-AI 轮(699 条)的**实测**值 —— 新增条目的分片归属**未实测**
+    #     ⇒ 下一轮完整变异实跑后由 `ci_timeout_budget.py backfill` 正式回填
+    #     (**不许**手抄: 拿旧测量冒充现状 = 谎报)。
+    # ⚠️⚠️ **2026-10-31 批次 8-T 的诚实账目**:
+    #   · 8-S 收官时注册表是 **868** 条 ⇒ 8-T 加了 **12** 条 ⇒ **880** 条;
+    #   · ⭐ `entries` = 工具 AST 实数(ci_timeout_budget.registry_entries) = **880**;
+    #   · 本批 12 条**逐条实跑证明能红**(子集口径 `--only "[8-T]"`),
+    #     实测 基线 18.5s / 变异 156.3s / 每条 15.63s / 整轮 2.9 分钟
+    #     ⇒ 10 条上界 ≈ 156s ≈ 2.6 分钟,
+    #     落在实测口径最慢片 231 分钟 vs 上限 360 的余量内;
+    #     (收尾追加的 ⑪⑫ 两条是**收尾实测缺陷**的产物, 单独实测, 见下)
+    #   · 本批 12 条的性质(每条只破坏**一个**性质):
+    #     ① 共享判定把失败当成空(界面会把"取不到"说成"没有") /
+    #     ② 共享判定把降级当成空("算不出来"会被说成"没有") /
+    #     ③ 消费点自己写了一份判断(规则又散出去了) /
+    #     ④ 消费点接了判定却没接失败信号(请求挂了照样显示"没有") /
+    #     ⑤ 扩展源在失败时显示空态("还没有配置扩展源"是假的) /
+    #     ⑥ trace 账本的降级标志被吞掉(故障期显示"运行数 0") /
+    #     ⑦ 大盘的图谱降级标志被吞掉(KPI 显示"0 个节点") /
+    #     ⑧ 消费点登记表少登记一个(清单会失去覆盖力) /
+    #     ⑨ 降级时数字仍显示 0(观测页把故障读成了"我们没跑过") /
+    #     ⑩ 动作明细取不到仍显示"还没有执行任何动作"(失败被说成没有) /
+    #     ⑪ 载荷缺字段仍显示"没有"(抽屉把取不到说成没有) /
+    #     ⑫ 可选链没护住数组(载荷残缺时抽屉正文整块崩掉);
+    #   · ⚠️⚠️ **收尾实测的两条红因**(2026-10-31 8-T 收尾, 全量回归当场抓到的):
+    #     ⭐ 分诊纪律: 红了先问「**是契约变了, 还是规则变了?**」——
+    #       契约变了就改契约(并把新契约钉住 ⇒ 守卫变强);
+    #       规则变了就改规则(并改得比原来更准 ⇒ 规则变准);
+    #       **两者都不是把断言放宽**。
+    #     ① **契约变了**(2 条): `tests/test_dashboard_watchdog.py` 用整字典相等
+    #       钉死了降级载荷的旧形状 ⇒ 8-T 给它加了 `degraded` 字段 ⇒ 守卫必红。
+    #       ⇒ 改守卫: 逐字段相等 + **把新契约钉住**(降级必带 degraded=True、
+    #         成功路径必显式 degraded=False) ⇒ 守卫比原来**更强**。
+    #     ② **规则变了**(2 条): `backend/tests/render_points.py::store_reader_names()`
+    #       取函数体时只找下一个 `export function`, 而 store 的下一个顶层导出是
+    #       `export const useWorkforceStore = create(...)` ⇒ body 越界扫进整个
+    #       store 初始状态(含 `approvals: []`) ⇒ 把读**任务**作用域的
+    #       `isAllTasksScope` 误判成"审批读取者" ⇒ 推导多出 `OrchestrationPage.tsx`。
+    #       ⇒ **改判据不改产品**: 边界改成"下一个**顶层导出**"
+    #         (`_NEXT_TOP_EXPORT` 正则) ⇒ 并加了 3 条自检(含 1 条**反向自检**:
+    #         合成 store 原样复现这个 bug, 不读审批的函数必须不被推出)。
+    #     ③ **产品改动物**(4 条 → 已修, 见下): 8-T 给抽屉正文**第一次**读
+    #       `detail.active_tasks`, 而可选链只护住了 `detail` 没护住数组 ⇒
+    #       载荷残缺时 TypeError ⇒ 抽屉正文整块白掉 ⇒ `tests/appDrawer.test.tsx`
+    #       4 条一起红, 且红因与用例名无关(看起来像"抽屉坏了")。
+    #       ⇒ 修法三件: ① 可选链**逐层写全**; ② **缺字段也算「取不到」**
+    #         (降级), 不落回「没有…」; ③ 测试夹具改用 `satisfies`
+    #         (少一个字段被**编译期**抓住, 而不是等渲染时炸)。
+    #       ⇒ 新增效果层 2 条(残缺载荷说"算不出来" + 完整载荷的**正对照**)
+    #         与变异 ⑪⑫ 两条。
+    #   · ⭐⭐⭐ **本批收官实测数字**(全部逐条实跑, 不是推断):
+    #     · 后端全量 pytest: **3327 passed / 0 failed / 5 skipped**(单轮 20:54)
+    #       (8-S 3324 ⇒ +3 = 新增的 3 条规则自检);
+    #     · 前端全量 vitest: **79 文件 / 734 passed / 0 failed**(133.7s)
+    #       (8-S 77 文件 / 704 ⇒ +2 文件 / +30 条 = 源码层 17 + 效果层 13);
+    #     · 两套 tsc: `npx tsc --noEmit` EXIT=0;
+    #       `npx tsc -p tsconfig.tests.json --noEmit` EXIT=0;
+    #     · ruff: `All checks passed!`;
+    #     · 浏览器级(6 片换端口, 179 条): **176 passed / 3 skipped**
+    #       (8-S 174 条 ⇒ 171/3 ⇒ +5 条 = 本批新增的 5 条);
+    #       ⚠️ 首跑红过两处, **分诊后都不是产品缺陷**(如实记账):
+    #         ① 片 5 首跑 1 条红(chat 落库回开, 30s 超时) ⇒ 单独复跑 + 整片复跑
+    #            **均绿** ⇒ 判为负载抖动(该机空闲内存常驻 0.36~1.5GB)
+    #            ⇒ 记为待下一批核实(归会话生命周期族), **不**当成已解决;
+    #         ② 片 6 首跑 18 条红, 全部 `ERR_CONNECTION_REFUSED` ⇒ vite dev server
+    #            在第 5 条时被环境杀掉(启动时空闲内存 641MB) ⇒ 换端口重跑 22 passed;
+    #     · 浏览器层**手工**逐条变红自证(变异跑器跑不了 Playwright spec):
+    #       M1~M4 **四步全部变红** 且 **四步还原均字节级一致**(SHA-256);
+    #       M1 红 3 / M2 红 1 / M3 红 1 / M4 红 2 ⇒ 每一步都只打中它该打中的那条;
+    #       还原后最终复跑 `fetchState.spec.ts` **5 passed**;
+    #     · ⭐⭐⭐ 手工自证**顺带修掉**一个浏览器层守卫缺陷: 断言用**整页**
+    #       `getByTestId('fetch-notice')` ⇒ 页面上出现**第二个**失败提示时
+    #       (左栏「文档」分组也挂同一套提示) 变成 strict mode violation,
+    #       红因指错方向; 且「任务台不该是失败态」那条会**假红**。
+    #       ⇒ 断言一律限定到画布(`.view-enter`, antd Content) ⇒ 守卫更准
+    #         (AGENTS.md §118: 「规则只写一处」会让同一种提示出现在多处
+    #          ⇒ 整页定位器天然歧义)。
+    #   · ⚠️ `baseline_seconds` / `per_entry_seconds` / `shard_seconds`
+    #     仍是 7-AI 轮(699 条)的**实测**值 —— 新增条目的分片归属**未实测**
+    #     ⇒ 下一轮完整变异实跑后由 `ci_timeout_budget.py backfill` 正式回填
+    #     (**不许**手抄: 拿旧测量冒充现状 = 谎报)。
+    #   · ⭐⭐ 本批踩到并修掉的**两个失效锚点** + **三个判据缺陷**(值得记下来):
+    #     ① ⭐⭐⭐ 改产品会让**既有变异锚点静默失效** —— 8-T 给 LlmCostPanel 的
+    #       空态三元加了降级分支、给任务台徽标加了"取不到显示 —"的分支
+    #       ⇒ 两条 8-L/8-S 时期的锚点命中 0 次。
+    #       ⭐ 是 `--check-anchors` **当场报错**才发现的(不是静默跳过)
+    #       ⇒ 这条工具就是为这件事存在的, 每轮改产品后必须跑。
+    #     ② ⭐⭐⭐ **弱代理**判据: 原判据只对**整个文件**断言
+    #       `"degraded": True` 出现过 ⇒ 而该字面量在 tracer.py 里有**两处**
+    #       (两个聚合函数各一处) ⇒ 改坏其中一个, 另一个仍满足它 ⇒ 判据形同虚设。
+    #       ⇒ 改成**按函数切段**断言(每个聚合函数里 True/False 各恰好一处)。
+    #     ③ ⭐⭐⭐ 8-T 给成本面板的表格补了 `locale.emptyText` 兜底 ⇒
+    #       于是"空态文案"在 Empty 分支与 Table 分支**都会出现**
+    #       ⇒ 只断言文案的守卫变成了**假绿**(空态分支被换掉它也不红)
+    #       ⇒ 断言改成"空态必须由 **Empty 组件**渲染"(盯形态, 不只盯文案)。
+    #     ④ ⭐⭐ 「接对了函数、没接对信号」是**第三种**失效形态:
+    #       `fetchPhase({ loading, count: n })` 调用了共享判定但**没把 error 接进去**
+    #       ⇒ 只查"调用了 fetchPhase("完全看不见它 ⇒ 专门补了这条结构判据。
+    #     ⑤ ⭐⭐ 判据只认 `error:` 会**误判简写**形式
+    #       (`fetchPhase({ loading, error, count: n })`) ⇒ 判据必须同时认得简写。
+    # ⚠️⚠️ **2026-10-31 批次 8-U 的诚实账目**(界面上的数字必须是真的):
+    #   · 8-T 收官时注册表是 **880** 条 ⇒ 8-U 加了 **12** 条 ⇒ **892** 条;
+    #   · ⭐ `entries` = 工具 AST 实数(ci_timeout_budget.registry_entries) = **892**;
+    #   · 本批 12 条**逐条实跑证明能红**(子集口径 `--only "[8-U]"`),
+    #     实测 基线 43.3s / 变异 239.5s / 每条 19.96s / 整轮 4.7 分钟
+    #     ⇒ 落在实测口径最慢片 231 分钟 vs 上限 360 的余量内;
+    #   · 本批 12 条的性质(每条只破坏**一个**性质):
+    #     ① 编排页的节点数写死 / ② 编排页的状态态数写死 /
+    #     ③ 抽屉标题拿页长当总数 / ④ FAB 把等审批的人算成在执行 /
+    #     ⑤ 图谱关联节点总数被忽略 / ⑥ 后端 active_task_count 拿页长当总数 /
+    #     ⑦ 后端 task_total 拿页长当总数 / ⑧ 名册自己写了一份忙闲口径 /
+    #     ⑨ 名册判据不可信时落回空闲 / ⑩ 后端图谱邻居总数取成页长 /
+    #     ⑪ 后端图谱邻居可见性不走同一谓词 / ⑫ 聚合计数把终态也算进去;
+    #   · ⚠️⚠️ **本批收尾实测到的红因**(2026-10-31 8-U, 全量回归当场抓到的):
+    #     ① **契约变了**(1 条): `tests/test_kg_queries.py::test_get_node_detail_with_record`
+    #       用 `sess.run.side_effect = [main_run, nb_iter]` **钉死了两次查询** ⇒
+    #       8-U 给 `get_node_detail` 加了**第三次**(邻居真总数) ⇒ mock 耗尽
+    #       ⇒ `StopIteration`。⇒ 改夹具(补第三次查询 + 把新契约 `neighbors_total` 钉住)
+    #       ⇒ 守卫比原来**更强**。
+    #     ② **负载抖动**(1 条, 浏览器级): 片 5 首跑 `countSemantics` 红
+    #       「任务台 (0), 后端 total 是 60」⇒ 单独复跑 4 passed ⇒ 不是回归;
+    #       根因是断言**读一次** `innerText()`, 而页签计数是**异步**到位的
+    #       ⇒ 改成**会重试**的 `toContainText`, 且**否定断言必须放在肯定断言之后**
+    #       (否则它在文本还是「(0)」时就空跑通过)。
+    #     ③ **判据缺陷**(1 条): 通知抽屉的否定式源码判据把**注释**里那句
+    #       `status === 'busy'` 当成"缺陷还在" ⇒ 改成先剥行注释再比对
+    #       (AGENTS.md §121: 否定式判据的命中必须区分代码与注释)。
+    #   · ⭐⭐⭐ 本批收官实测数字(全部逐条实跑, 不是推断):
+    #     · 后端全量 pytest: **3350 passed / 0 failed / 5 skipped**(单轮 21:14);
+    #     · 前端全量 vitest: **80 文件 / 750 passed / 0 failed**(151.5s);
+    #     · 两套 tsc: `npx tsc --noEmit` EXIT=0;
+    #       `npx tsc -p tsconfig.tests.json --noEmit` EXIT=0;
+    #     · ruff: `All checks passed!`;
+    #     · 浏览器级(6 片换端口 19190~19195 / 13290~13295, 182 条):
+    #       **179 passed / 3 skipped**(8-T 179 条 ⇒ 176/3 ⇒ +3 条 = 本批新增);
+    #     · 浏览器层**手工**逐条变红自证(变异跑器跑不了 Playwright spec):
+    #       M1'~M3' **三步全部变红** 且 **三步还原均字节级一致**(SHA-256);
+    #       M1' 红 1 / M2' 红 1 / M3' 红 1 ⇒ 每一步都只打中它该打中的那条
+    #       (M2' 的**正对照**仍绿); 还原后最终复跑 `numberTruth.spec.ts` **3 passed**;
+    #     · ⭐⭐⭐ 手工自证 M3' 证明浏览器层那条断言的第二来源**真的是 DOM 实测**
+    #       (改**画布**少画一个节点 ⇒ 标题 22 / 画布 21 ⇒ 立刻红)
+    #       ⇒ 不是"标题 == 投影常量"那种自己判自己的空转
+    #       (AGENTS.md §120: 真值恰好等于写死值时, 那条守卫就是空判据)。
+    # ⚠️⚠️ **2026-10-31 批次 8-V 的诚实账目**(会话生命周期: 删掉的会话不许复活, 切走的答案不许串):
+    #   · 8-U 收官时注册表是 **892** 条 ⇒ 8-V 加了 **8** 条 ⇒ **900** 条;
+    #   · ⭐ `entries` = 工具 AST 实数(ci_timeout_budget.registry_entries) = **900**;
+    #   · ⭐⭐⭐ 本批**收官实测数字**(全部逐条实跑, 不是推断):
+    #     · 后端全量 pytest: **3358 passed / 0 failed / 5 skipped**(1070.86s ≈ 17:50;
+    #       8-U 收官是 3350 ⇒ **+8** = 本批新增的 8 条后端守卫);
+    #     · 前端全量 vitest: **81 文件 / 775 passed / 0 failed**(112.33s;
+    #       8-U 收官是 80 文件 / 750 ⇒ **+1 文件 / +25 条**);
+    #     · 两套 tsc: `npx tsc --noEmit` EXIT=0;
+    #       `npx tsc -p tsconfig.tests.json --noEmit` EXIT=0;
+    #     · ruff: `All checks passed!`;
+    #     · 浏览器级(6 片换端口 19220~19225 / 13320~13325, 184 条):
+    #       **181 passed / 3 skipped / 0 failed**(8-U 是 182 条 ⇒ 179/3 ⇒ +2 条 = 本批新增);
+    #       ⚠️ 片 4 首跑 15 passed + **18 failed**, 红因**全部**是
+    #       `page.goto: net::ERR_CONNECTION_REFUSED` ⇒ 该片的 vite dev server 中途挂了
+    #       ⇒ **环境**问题(本机空闲内存长期 < 1.1GB), 不是产品缺陷
+    #       ⇒ 换一对新端口单独复跑 ⇒ **33/33 全绿**;
+    #     · `ci_timeout_budget.py check` ✅(entries 900 / 6 片 / 自洽;
+    #       最慢片 模型口径 420 分钟、实测口径 231 分钟 vs 上限 360);
+    #   · 本批 8 条**逐条实跑证明能红**(子集口径 `--only "[8-V]"`),
+    #     实测 基线 17.1s / 变异 49.0s / 每条 6.13s / 整轮 1.1 分钟
+    #     ⇒ 8 条上界 ≈ 49s ≈ 0.8 分钟,
+    #     落在实测口径最慢片 231 分钟 vs 上限 360 的余量内;
+    #   · 本批 8 条的性质(每条只破坏**一个**性质):
+    #     ① 落库前的存在性判据**查错了对象**(正常会话也不再落库) /
+    #     ② 删除会话不清 checkpoint(挂起态残留, 新问题被吞) /
+    #     ③ 收尾落库改回直接建行(复活路径的另一条入口) /
+    #     ④ token 落点改回当前选中会话(切会话时 A 的回答写进 B) /
+    #     ⑤ 切会话不中止流(新会话显示正在生成, 界面说谎) /
+    #     ⑥ 删除会话不同步 pending 横幅(已删会话被复活) /
+    #     ⑦ 删除会话不收缩翻页游标(中间那一条永远看不到) /
+    #     ⑧ 写回用 await 前的旧快照(期间新发的消息被整个抹掉);
+    #   · ⭐⭐⭐ 第 ⑧ 条是**收尾时补的** —— 它对应的是 8-V 浏览器级 6 片回归里
+    #     本批新 e2e 用例**实测红了一次**的那次:
+    #     症状 = "第一段都没出现 ⇒ 夹具没生效", 而 error-context 显示画布是
+    #     **空态**(chat-empty-welcome 在渲染)而 isStreaming 还是 true
+    #     ⇒ 真因 = `fetchMessages` 在 `await getConversation()` 之后用
+    #     **请求前抓的旧快照** `state.conversations` 写回
+    #     ⇒ 这期间用户发出的消息**被整个抹掉**(提问在界面上消失)。
+    #     修法 = **合并**而不是"覆盖"或"整份放弃":
+    #     服务端历史 ++ 本地独有的那几条(按 id 去重)
+    #     ⇒ 既不丢新消息, 也不把旧问答吃掉。
+    #     ⇒ 确定性守卫放在 vitest 层(延迟 resolve 的 mock ⇒ 不靠计时器);
+    #       浏览器层那条用例是**负载相关**的(单跑必过、夹在重用例后跑就红)
+    #     ⇒ 承重墙不能建在它上面。
+    #   · ⭐⭐ 本批还改掉了一条**自证的假红**: 新写的 D9 守卫第一版
+    #     把 "先 `let release = noop`、再在 promise executor 里 `release = resolve`、
+    #     最后 `return release`" 当成放行句柄 ⇒ 返回的是**那一刻的值**(还是空函数)
+    #     ⇒ release 永远调不到真 resolve ⇒ 3 条用例挂到 20s 超时。
+    #     ⇒ 红的**不是产品** ⇒ 修法 = 交出**句柄对象**而不是值。
+    #   · ⭐⭐⭐ **本批改掉了一条「等价变异」** —— 第一版写的是
+    #     「把存在性检查整条去掉」(落库前不查会话是否还在),
+    #     实测**守卫仍然全绿**: 外键约束已经在数据库层挡住了复活
+    #     (`INSERT OR IGNORE` **不吞**外键违规 ⇒ 抛 IntegrityError ⇒ 被接住)
+    #     ⇒ 「显式判据」与「数据库兜底」两条防线**可互相顶替**
+    #     ⇒ 任何**单条**变异都抓不住 ⇒ 那条变异**永远绿**。
+    #     ⇒ 处置: 换成**真正不等价**的形态(① 判据查错了对象)
+    #     ⇒ 红因: `test_persist_turn_writes_when_conversation_exists`(正向对照那条)。
+    #   · ⭐⭐⭐ **本批实跑时抓到的锚点漂移**(静默失效, 症状与「守卫没红」一模一样):
+    #     ① 8-V 在 `ensure_conversation` 与 `save_message` 之间插了两个函数
+    #        ⇒ 既有 `[w8] 会话写入不提交` 那条的前瞻命中 **0** 次
+    #        ⇒ 前瞻改成当前真正的后继(`def conversation_exists`), 目标与意图一字未改;
+    #     ② `frontend/src/stores/conversation.ts` 是 **CRLF** ⇒ 行尾锚点必须写 `\r?$`
+    #        (不带 ⇒ 命中 0 次 ⇒ 静默失效);
+    #     ③ 多行锚点只锚第一行 ⇒ 替换后**留下原来的参数行** ⇒ 语法错误
+    #        ⇒ 那是一条**无效变异** ⇒ 必须覆盖整个块。
+    #   · ⚠️ `baseline_seconds` / `per_entry_seconds` / `shard_seconds`
+    #     仍是 7-AI 轮(699 条)的**实测**值 —— 新增条目的分片归属**未实测**
+    #     ⇒ 下一轮完整变异实跑后由 `ci_timeout_budget.py backfill` 正式回填
+    #     (**不许**手抄: 拿旧测量冒充现状 = 谎报)。
+    # ⚠️⚠️ **2026-10-31 批次 8-W 的诚实账目**(抽屉家族族 + e2e 竞态清扫):
+    #   · 8-V 收官时注册表是 **900** 条 ⇒ 8-W 加 **11** 条、下线 **2** 条
+    #     ⇒ **909** 条(下线的两条是"守的通道已被删除 ⇒ 对象不存在了");
+    #   · ⭐ `entries` = 工具 AST 实数(ci_timeout_budget.registry_entries) = **909**;
+    #   · ⭐⭐⭐ 本批 11 条**逐条实跑证明能红**(子集口径 `--only "[8-W]"`),
+    #     实测 基线 48.2s / 变异 203.4s / 每条 18.49s / 整轮 4.2 分钟
+    #     ⇒ 11 条上界 ≈ 203s ≈ 3.4 分钟,
+    #     落在实测口径最慢片 231 分钟 vs 上限 360 的余量内;
+    #   · 本批 11 条的性质(每条只破坏**一个**性质):
+    #     ① 引用来源跳转不带文档 id(点了引用不知道开哪一份) /
+    #     ② 抽屉外壳去掉遮罩(开着抽屉左栏点不动) /
+    #     ③ 抽屉宽度写死像素(窄屏上抽屉被推出视口) /
+    #     ④ 抽屉抢焦点(用户的位置被拽走且 Tab 打转) /
+    #     ⑤ 换人不清旧详情(抽屉里显示上一个人) /
+    #     ⑥ 引用来源不带文档 id(抽屉开错文档) /
+    #     ⑦ 保存时静默改写文档归属(没选也写 team_default) /
+    #     ⑧ 表单预选默认团队(用户没选也改归属) /
+    #     ⑨ 团队列表取不到被吞成空(失败被说成没有) /
+    #     ⑩ 文档预览又套回 Modal(框里套框) /
+    #     ⑪ 抽屉的 ESC 兜底被摘掉(ESC 关不掉抽屉);
+    #   · ⭐⭐⭐ **本批实测踩到的两条纪律**:
+    #     ① **锚点命中 ≠ 守卫覆盖** —— 「引用来源不带文档 id」第一版放在 App.tsx,
+    #        锚点命中、文件真被改了, 但抽屉载荷是 shell/navigation.ts 算出来的,
+    #        守卫读的是载荷 ⇒ **变异后仍绿**(无效变异)
+    #        ⇒ 改到 shell/navigation.ts 的载荷计算处才真的变红
+    #        ⇒ 分诊通则加一格: **「锚点命中 + 仍然绿」⇒ 先查落点, 再查等价性**;
+    #     ② **否定式源码判据必须先剥注释** —— 「openPreviewAfterJump 不许复活」
+    #        那条判据命中了 8-W **自己写的注释** ⇒ 假红
+    #        ⇒ 判据落法 = _strip_comments() 之后再匹配;
+    #   · ⭐⭐⭐ **本批浏览器级回归当场抓到一条 8-W **自己引入的产品回归****:
+    #     给所有抽屉外壳加 `autoFocus={false}`(非模态面板不该抢用户的位置)
+    #     ⇒ rc-drawer 的 ESC 处理挂在**面板**的 onKeyDown 上 ⇒ 焦点不在面板里
+    #       ⇒ **ESC 关不掉抽屉**
+    #     ⇒ 修法 = 新建 frontend/src/hooks/useDrawerEscape.ts(4 个外壳共用)
+    #     ⇒ 配套两条守卫(静态: 每个外壳都接了; 行为: 焦点在抽屉外按 ESC ⇒ 真关掉)
+    #       ⇒ 两条新守卫都**自证能红**(临时摘掉兜底 ⇒ 两条同时红, 红因各自点名);
+    #   · ⭐⭐ **本批还抓到两条「判据自己写歪了」的浏览器级用例**(不是产品缺陷):
+    #     ① poll 判据「x ≥ 0」在滑入动画期间**一开始就成立** ⇒ 量到中间帧 ⇒ 假红
+    #        ⇒ 判据改成「落位后才成立」的那一条;
+    #     ② 否定断言扫**整个抽屉** ⇒ 把「可转交」名单里的别的员工名字
+    #        误判成"上一个人的数据还在" ⇒ 收窄到新增的稳定锚点
+    #        (`employee-detail-name`);
+    #   · ⭐⭐ **收尾时还抓到一条「红因是 timeout ⇒ 守卫自己写错」的 vitest**:
+    #     新写的抽屉守卫把**重的 antd 组件 import 放在用例体内**
+    #     (探针实测 import=4272ms / render=134ms)
+    #     ⇒ 那 4.3 秒记在**用例**的 testTimeout 里 ⇒ 全量并行下它最先超时
+    #     ⇒ 移到**文件顶层** ⇒ 成本记进 collect ⇒ collect 5.65s / tests 317ms;
+    #   · ⭐⭐⭐ 本批**收官实测数字**(全部逐条实跑, 不是推断):
+    #     · 后端全量 pytest: **3360 passed / 0 failed / 5 skipped**(1253.99s ≈ 20:53;
+    #       8-V 收官是 3358 ⇒ **+2**; 本批的后端守卫是
+    #       `test_entry_outcome_guard.py` 的**改写**(16 条: 两条判据改准 + 4 条反向自检)
+    #       ⇒ 改写是**净变化**, 不是纯新增 ⇒ 增量不能简单相加);
+    #     · 前端全量 vitest: **85 文件 / 803 passed / 0 failed**(178.07s;
+    #       8-V 收官是 81 文件 / 775 ⇒ **+4 文件 / +28 条**);
+    #     · 两套 tsc: `npx tsc --noEmit` EXIT=0;
+    #       `npx tsc -p tsconfig.tests.json --noEmit` EXIT=0;
+    #     · ruff: `All checks passed!`;
+    #     · 浏览器级(6 片换端口 19240~19245 / 13340~13345, 190 条):
+    #       **187 passed / 3 skipped / 0 failed**
+    #       (8-V 是 184 条 ⇒ 181/3 ⇒ +6 条 = 本批新增的 6 条浏览器级用例);
+    #       ⚠️ 首轮 4 条红, **病根各不相同**(详见 8-W 报告 §4.4):
+    #       ① 我自己写的 spec 漏了 storageState / ② 竞态清扫把「取文案」
+    #       挪到了点击之后(元素已被卸载) / ③ 8-W 自己引入的 autoFocus 回归 /
+    #       ④ 整页 `not.toContainText('暂无数据')` 被 antd `<Empty>` 的
+    #       SVG `<title>` 误伤(⇒ 已限定到画布) / ⑤ `0xC0000409` 环境故障 /
+    #       ⑥⑦ 两条新断言自己写歪了(时间尺度 / 作用域)
+    #       ⇒ **片 4 与片 6 换端口单独复跑 ⇒ 33/33 与 23/23 全绿**;
+    #     · `ci_timeout_budget.py check` ✅(entries 909 / 6 片 / 自洽;
+    #       最慢片 模型口径 422 分钟、实测口径 231 分钟 vs 上限 360);
+    #   · ⚠️ `baseline_seconds` / `per_entry_seconds` / `shard_seconds`
+    #     仍是 7-AI 轮(699 条)的**实测**值 —— 新增条目的分片归属**未实测**
+    #     ⇒ 下一轮完整变异实跑后由 `ci_timeout_budget.py backfill` 正式回填
+    #     (**不许**手抄: 拿旧测量冒充现状 = 谎报)。
+    # ⚠️⚠️ **2026-10-31 批次 8-S 的诚实账目**:
+    #   · 8-R 收官时注册表是 **862** 条 ⇒ 8-S 加了 **6** 条 ⇒ **868** 条;
+    #   · ⭐ `entries` = 工具 AST 实数(ci_timeout_budget.registry_entries) = **868**;
+    #   · 本批 6 条**逐条实跑证明能红**(子集口径 `--only "[8-S]"`),
+    #     实测 基线 18.5s / 变异 88.7s / 每条 14.79s / 整轮 1.8 分钟
+    #     ⇒ 6 条上界 ≈ 89s ≈ 1.5 分钟,
+    #     落在实测口径最慢片 231 分钟 vs 上限 360 的余量内;
+    #   · 本批 6 条的性质(每条只破坏**一个**性质):
+    #     ① 守卫报表点名一个不存在的守卫文件(面板展示了一个不存在的守卫) /
+    #     ② 守卫报表转述一个已经腐化的性质(它说的不是那个守卫现在守的东西) /
+    #     ③ 快照里的用例总数与金标集真值脱节(面板在拿过期数字当现状) /
+    #     ④ 对账器的锚点漂移(常量改名后守卫不再报 ⇒ 静默失效) /
+    #     ⑤ 渲染层把用例总数吃掉了(常量对, 界面上没有) /
+    #     ⑥ 面板上多了一条解析不了的 PASS 行(覆盖度悄悄少了一条);
+    #   · ⚠️ `baseline_seconds` / `per_entry_seconds` / `shard_seconds`
+    #     仍是 7-AI 轮(699 条)的**实测**值 —— 新增条目的分片归属**未实测**
+    #     ⇒ 下一轮完整变异实跑后由 `ci_timeout_budget.py backfill` 正式回填
+    #     (**不许**手抄: 拿旧测量冒充现状 = 谎报)。
+    #   · ⭐⭐ 本批踩到并修掉的两个**判据缺陷**(值得记下来):
+    #     ① 抽真实用例标题的正则把单/双引号合成**一个**字符类 ⇒
+    #       **单引号字符串里含 `"`** 时永远匹配不上
+    #       (实测漏掉了 `it('tokens.css **没有** [data-theme="dark"] 覆盖块', ...)`
+    #        ⇒ 一条**真实**标题被当成"描述腐化" ⇒ 假红);
+    #     ② 效果层/浏览器层抽文件名时限定成 `*.test.ts(x)` ⇒ 对**异形文件名**
+    #       (如 `*.spec.tsx`)**完全失明** ⇒ 面板上可以挂着一个不存在的文件名
+    #       而无人报错 ⇒ 改成抽**所有** `.ts`/`.tsx` 名字, 再要求它们都在
+    #       `frontend/tests` 下(面板是守卫报表 ⇒ 它点名的每个文件都该是守卫文件)。
+    # ⚠️⚠️ **2026-10-31 批次 8-R 的诚实账目**:
+    #   · 8-Q 收官时注册表是 **851** 条 ⇒ 8-R 加了 **11** 条 ⇒ **862** 条;
+    #   · ⭐ `entries` = 工具 AST 实数(ci_timeout_budget.registry_entries) = **862**;
+    #   · 本批 11 条**逐条实跑证明能红**(子集口径 `--only "[8-R]"`),
+    #     实测 基线 79.9s / 变异 343.7s / 每条 31.25s / 整轮 7.1 分钟
+    #     ⇒ 11 条上界 ≈ 344s ≈ 5.7 分钟,
+    #     落在实测口径最慢片 231 分钟 vs 上限 360 的余量内;
+    #   · 本批 11 条的性质(每条只破坏**一个**性质):
+    #     ① 交办任务按钮撤掉权限门控 / ② 空态派单引导撤掉权限门控 /
+    #     ③ 权限门控换成别的权限码 / ④ 交办成功没有提示 /
+    #     ⑤ 交办失败不报错 / ⑥ 新建任务失败不报错(两份实现漂了) /
+    #     ⑦ 建完任务的重载不带 filter(工作台口径被冲掉) /
+    #     ⑧ 引用来源跳转不请求开预览 / ⑨ 消费了预览请求却不打开预览 /
+    #     ⑩ 详情抽屉显示文档 id 而不是文件名 /
+    #     ⑪ 门控点覆盖度扫描漏掉前端守卫目录(清单齐了而覆盖是空的);
+    #   · ⚠️ `baseline_seconds` / `per_entry_seconds` / `shard_seconds`
+    #     仍是 7-AI 轮(699 条)的**实测**值 —— 新增条目的分片归属**未实测**
+    #     ⇒ 下一轮完整变异实跑后由 `ci_timeout_budget.py backfill` 正式回填
+    #     (**不许**手抄: 拿旧测量冒充现状 = 谎报)。
+    #   · ⭐⭐ **模型口径的最慢片需要 411 分钟 > 平台上限 360**
+    #     ⇒ 上限按平台上限截断(timeout=360); 实测口径最慢片需要 231 分钟 ⇒ 装得下。
+    #     ⇒ 与 8-O/8-P/8-Q 轮同一形状: **模型轴本来就超顶**, 靠的是实测轴兜底。
+    #   · ⭐⭐ 本批踩到并修掉的一个**变异脚本缺陷**(值得记下来):
+    #     变异替换串**不许带捕获组** —— 落盘前有「读回探针」校验
+    #     (探针 = 替换串去掉 `\1` 后 `.strip()` 的字面量, 必须是结果的**连续子串**)
+    #     ⇒ 带 `\1` 会让探针变成 `{<Button` 这种**不存在的串**
+    #     ⇒ 报「变异替换未写入文件」⇒ 看起来像"锚点漂移", 真相是**替换串形状不对**。
+    #   · ⭐⭐ 本批踩到并修掉的一个**守卫缺陷**(值得记下来):
+    #     源码层判据若按「标记之后找第一个 `{`」取门控块 ⇒ 会抓到 JSX **内部**
+    #     箭头函数的 `{` ⇒ 门控块解析**偏位** ⇒ 守卫在**解析错的那块**上判空。
+    #     ⇒ 必须用**正则定位起点**再取配平的块。
+    #   · ⭐⭐⭐ 本批被**守卫自己抓到**的一件事(值得记下来):
+    #     全量 pytest 里 8-O 立的 `test_t4_permission_gate_file_list_is_complete`
+    #     **当场变红** —— 因为本批给 `EmployeeWorkspace.tsx` 加了 `task:create` 门控
+    #     ⇒ 它**成了**一个能力门控点 ⇒ 按「新增门控点必须登记」必须进清单。
+    #     ⇒ 这是**契约变了**(不是假红) ⇒ 处置是**改清单 + 补对应断言**,
+    #       **绝不把门控撤回去**(那等于把刚修掉的缺陷放回去)。
+    #     ⇒ 顺带补上「**清单 ≠ 覆盖**」那一半(声明侧对账只保证「没漏登记」,
+    #       保证不了「登记了的那几个真的有人管」) ⇒ 多出第 ⑪ 条变异。
+    # ⚠️⚠️ **2026-10-31 批次 8-P 的诚实账目**:
+    #   · 8-O 收官时注册表是 **828** 条 ⇒ 8-P 加了 **17** 条 ⇒ **845** 条;
+    #   · ⭐ `entries` = 工具 AST 实数(ci_timeout_budget.registry_entries) = **845**;
+    #   · 本批 17 条**逐条实跑证明能红**(子集口径 `--only "[8-P]"`),
+    #     实测 基线 29.4s / 变异 340.7s / 每条 20.04s / 整轮 6.2 分钟
+    #     ⇒ 17 条上界 ≈ 341s ≈ 5.7 分钟,
+    #     落在实测口径最慢片 231 分钟 vs 上限 360 的余量内;
+    #   · 本批 17 条的性质(每条只破坏**一个**性质):
+    #     后端 6 条: 名册统计不下发窗口天数 / 兜底 stats 形状不含窗口 /
+    #      窗口常量改了而字段名没改 / 转人工事件不下发时限 /
+    #      profile 不承诺时限 / profile 承诺了不存在的入口;
+    #     前端 11 条: 名册写死窗口 / 办公室抽屉写死窗口 / 转人工卡片写死时限 /
+    #      转人工卡片摆回新建工单 / 转人工卡片的按钮没有可执行动作 /
+    #      文档管理器摆回写死的份数 / 权限段不挂演示档角标 /
+    #      审批待办不做在飞去重 / 待批 N 不校验口径 /
+    #      观测快照放回某一轮的实测成绩 / 样式层多一条死规则;
+    #   · ⚠️ `baseline_seconds` / `per_entry_seconds` / `shard_seconds`
+    #     仍是 7-AI 轮(699 条)的**实测**值 —— 新增条目的分片归属**未实测**
+    #     ⇒ 下一轮完整变异实跑后由 `ci_timeout_budget.py backfill` 正式回填
+    #     (**不许**手抄: 拿旧测量冒充现状 = 谎报)。
+    #   · ⭐⭐ 本批踩到并修掉的一个**守卫缺陷**（值得记下来）:
+    #     首轮变异里「名册统计不下发窗口天数」**没红** ⇒ 根因:
+    #     **空库**时名册对每个员工都走 `_empty_employee_stats()` **兜底**
+    #     ⇒ **repo 主路径根本没被执行过** ⇒ 守在兜底路径上的守卫打不到它。
+    #     ⇒ 「兜底路径正常」**不等于**「主路径正常」:
+    #       同一个值有**两条产出路径**时两条都得断言,
+    #       且主路径那条必须**先造出触发它的数据**(本批补了
+    #       `test_t1_stats_from_real_tasks_carry_window_days`)。
+    # ⚠️⚠️ **2026-10-31 批次 8-Q 的诚实账目**:
+    #   · 8-P 收官时注册表是 **845** 条 ⇒ 8-Q 加了 **6** 条 ⇒ **851** 条;
+    #   · ⭐ `entries` = 工具 AST 实数(ci_timeout_budget.registry_entries) = **851**;
+    #   · 本批 6 条**逐条实跑证明能红**(子集口径 `--only "[8-Q]"`),
+    #     实测 基线 55.0s / 变异 186.6s / 每条 31.10s / 整轮 4.0 分钟
+    #     ⇒ 6 条上界 ≈ 187s ≈ 3.1 分钟,
+    #     落在实测口径最慢片 231 分钟 vs 上限 360 的余量内;
+    #   · 本批 6 条的性质(每条只破坏**一个**性质):
+    #     ① 编排页事件流水摊裸状态枚举(G-44) / ② 审批 toast 摊裸审批状态(G-45) /
+    #     ③ 拒绝 toast 摊裸动作枚举(G-46) / ④ 渲染点扫描漏掉 shell/(清单与推导对不上) /
+    #     ⑤ 审计表风险档不查标签表(查表判据不是空判据) /
+    #     ⑥ 渲染点路径硬编码在测试文件里(清单只许住一处);
+    #   · ⚠️ `baseline_seconds` / `per_entry_seconds` / `shard_seconds`
+    #     仍是 7-AI 轮(699 条)的**实测**值 —— 新增条目的分片归属**未实测**
+    #     ⇒ 下一轮完整变异实跑后由 `ci_timeout_budget.py backfill` 正式回填
+    #     (**不许**手抄: 拿旧测量冒充现状 = 谎报)。
+    #   · ⭐⭐ **模型口径的最慢片需要 408 分钟 > 平台上限 360**
+    #     ⇒ 上限按平台上限截断(timeout=360); 实测口径最慢片需要 231 分钟 ⇒ 装得下。
+    #     ⇒ 与 8-O/8-P 轮同一形状: **模型轴本来就超顶**, 靠的是实测轴兜底。
+    #   · ⭐⭐ 本批踩到并修掉的一个**守卫缺陷**（值得记下来）:
+    #     本批新建的族性质里有一条写成 `requires_field("RISK_LABELS")`
+    #     —— 而该判据只问"这个标识符在文件里出现过吗"
+    #     ⇒ **import 行就足以满足它** ⇒ 把那一列的查表整个删掉也照样通过
+    #     ⇒ 那是一条**空判据**(与 8-O 那条「被 import 过」的弱代理同族, 只是低一层)。
+    #     ⇒ 换成 `requires_lookup_property`(要求存在**真的** `LABELS[...]` 表达式),
+    #       并用一条变异(删掉审计表的查表)证明它**会红**。
+    # ⚠️⚠️ **2026-10-30 批次 8-O 的诚实账目**:
+    #   · 8-N 收官时注册表是 **815** 条 ⇒ 8-O 加了 **13** 条
+    #     (后端 4 条: 登录响应不下发权限码 / /me 不下发权限码 /
+    #      角色显示名不解析 / 前端审批状态中文表少一个键
+    #      (最后一条由**跨源守卫**读后端常量抓住));
+    #      前端 9 条: 视图门控改回按角色名 / canSee 拿角色名比权限码 /
+    #      前端权限码打错字 / 角色徽标不查显示名 / 通知抽屉不分三态 /
+    #      通知抽屉摊裸 task_id / 通知抽屉的审批状态不翻中文 /
+    #      任务台时间线显示裸 actor / 前端不再拉 /me)
+    #     ⇒ **828** 条;
+    #   · ⭐ `entries` = 工具 AST 实数(ci_timeout_budget.registry_entries) = **828**;
+    #   · ⭐ 本批 13 条**逐条实跑证明能红**(子集口径 `--only "[8-O]"`),
+    #     实测 基线 32.8s / 变异 208.8s / 每条 16.06s / 整轮 4.0 分钟
+    #     ⇒ 13 条上界 ≈ 209s ≈ 3.5 分钟,
+    #     落在实测口径最慢片 231 分钟 vs 上限 360 的余量内;
+    #   · ⚠️ `baseline_seconds` / `per_entry_seconds` / `shard_seconds`
+    #     仍是 7-AI 轮(699 条)的**实测**值 —— 新增条目的分片归属**未实测**
+    #     ⇒ 下一轮完整变异实跑后由 `ci_timeout_budget.py backfill` 正式回填
+    #     (**不许**手抄: 拿旧测量冒充现状 = 谎报)。
+    #   · ⚠️⚠️ 本批踩到并修掉的一个**工具缺陷**（值得记下来）:
+    #     变异替换串是**逐字插入**目标文件的(只手工回填 \1), 所以想写字面引号
+    #     必须**直接写** `"` —— 写成 `\"`(正则式转义)落进 .tsx 就是
+    #     "反斜杠+引号" ⇒ esbuild **收集期**就报错 ⇒ 守卫根本没跑
+    #     ⇒ 那不是"守卫能红", 是**假绿**(实测 2 条: 通知抽屉摊裸 task_id /
+    #     通知抽屉的审批状态不翻中文)。
+    #     ⇒ 已把这两条的替换串改成**单引号定界**的 raw string,
+    #     并给框架补上 **TS/TSX 落盘前语法预检**(esbuild; .py 侧早有 compile() 预检)
+    #     ⇒ 今后这类坏变异会在**落盘前**被拦下, 而不是白跑一轮。
+    # ⚠️⚠️ **2026-10-30 批次 8-N 的诚实账目**:
+    #   · 8-M 收官时注册表是 **794** 条 ⇒ 8-N 加了 **21** 条
+    #     (后端 12 条: 用户名解析只认 user_id 一套口径 / 解析不出来的引用也给占位名 /
+    #      user: 前缀不剥 / 保留标识不直译 / employee actor 不解析 /
+    #      审批列表不 JOIN tasks / 审批列表改用 INNER JOIN / API 层不补显示名 /
+    #      图谱总数用加载数冒充 / 图谱总数算不出来时写 0 /
+    #      前端动作状态文案表少一个键 / 前端任务来源文案表少一个键;
+    #      前端 9 条: 动作结果列不再翻中文 / 审批发起人不再用人名 /
+    #      审批任务列不再用后端 JOIN 的标题 / 任务台来源列不再翻中文 /
+    #      员工工作台时间线不再用人名 / 图谱 tooltip 用加载数冒充全量 /
+    #      跨任务流水的结果列不再翻中文 / 编排页的结局列不再翻中文 /
+    #      编排页事件流水不再用人名)
+    #     ⇒ **815** 条;
+    #   · ⭐ `entries` = 工具 AST 实数(ci_timeout_budget.registry_entries) = **815**;
+    #   · ⭐ 本批 21 条**逐条实跑证明能红**(子集口径 `--only "[8-N]"`),
+    #     但 `baseline_seconds` / `per_entry_seconds` / `shard_seconds`
+    #     仍是 7-AI 轮(699 条)的**实测**值 ——
+    #     新增条目的分片归属**未实测**, 本批子集实测每条 ~16s
+    #     ⇒ 21 条上界 ≈ 340s ≈ 5.7 分钟,
+    #     落在实测口径最慢片 231 分钟 vs 上限 360 的余量内;
+    #   · 下一轮完整变异实跑后由 `ci_timeout_budget.py backfill` 正式回填
+    #     (**不许**手抄: 拿旧测量冒充现状 = 谎报)。
+    # ⚠️⚠️ **2026-10-30 批次 8-M 的诚实账目**:
+    #   · 8-L 收官时注册表是 **783** 条 ⇒ 8-M 加了 **11** 条
+    #     (后端 9 条: 自定义角色不查 role_permissions 表 / 系统角色的矩阵不再拒改 /
+    #      权限目录少一个码 / 系统角色列表不返回生效权限 / 悬空 permission_id 不校验 /
+    #      最后一个 admin 保护失效 / 悬空 role_id 不校验 / 矩阵改了但不落库 /
+    #      空权限集被当成显式零权限;
+    #      前端 2 条: 系统角色的权限矩阵仍可勾 / 保存系统角色时仍发 permission_ids)
+    #     ⇒ **794** 条;
+    #   · ⭐ `entries` = 工具 AST 实数(ci_timeout_budget.registry_entries) = **794**;
+    #   · ⭐ 本批 11 条**逐条实跑证明能红**(子集口径 `--only "[8-M]"`),
+    #     但 `baseline_seconds` / `per_entry_seconds` / `shard_seconds`
+    #     仍是 7-AI 轮(699 条)的**实测**值 ——
+    #     新增条目的分片归属**未实测**, 本批子集实测每条 19.18s
+    #     ⇒ 11 条上界 ≈ 211s ≈ 3.5 分钟, 落在实测口径最慢片 231 分钟
+    #     vs 上限 360 的余量内;
+    #   · 下一轮完整变异实跑后由 `ci_timeout_budget.py backfill` 正式回填
+    #     (**不许**手抄: 拿旧测量冒充现状 = 谎报)。
+    #   · ⚠️ 本批的**多行锚点**(`admin.py` 的 409 块 / role_permissions INSERT 块)
+    #     必须带 `\r?\n` —— 否则跨行匹配不到 ⇒ 命中 0 次 = **静默跳过**(不是变红)。
+    # ⚠️⚠️ **2026-10-30 批次 8-L 的诚实账目**:
+    #   · 8-K 收官时注册表是 **767** 条 ⇒ 8-L 加了 **16** 条
+    #     (后端 9 条: /api/tasks 的 total 退回一页 / active_total 恒 0 /
+    #      /api/approvals 的 total 退回一页 / trace 窗口不再按保留期收敛 /
+    #      下发的 window_days 不是实际窗口 / 大盘文档数关掉权限过滤 /
+    #      趋势图用了另一个窗口 / KPI 提问数不带窗口 / 采样截断不告知;
+    #      前端 7 条: store 的 tasksTotal 由 .length 顶替 /
+    #      store 的 approvalsTotal 由 .length 顶替 / 角标改回数已加载行 /
+    #      任务台页签徽标改回数已加载行 / 员工工作台不校验 scope /
+    #      计数徽标溢出阈值改回 99 / 窗口天数写死在 JSX) ⇒ **783** 条;
+    #   · ⭐ `entries` = 工具 AST 实数(ci_timeout_budget.registry_entries) = **783**;
+    #   · ⭐ 本批 16 条**逐条实跑证明能红**(子集口径 `--only "[8-L]"` = 16/16),
+    #     但 `baseline_seconds` / `per_entry_seconds` / `shard_seconds`
+    #     仍是 7-AI 轮(699 条)的**实测**值 —— 新增条目的分片归属**未实测**,
+    #     本批子集实测每条 13.52s ⇒ 16 条上界 ≈ 216s ≈ 3.6 分钟,
+    #     落在实测口径最慢片 231 分钟 vs 上限 360 的余量内;
+    #   · 下一轮完整变异实跑后由 `ci_timeout_budget.py backfill` 正式回填
+    #     (**不许**手抄: 拿旧测量冒充现状 = 谎报)。
+    #   · ⚠️ 本批新增的**多行锚点**(dashboard.py 的 KPI 提问数那处)
+    #     必须带 `\r?\n` 与前瞻 —— 该文件是 **CRLF**, 且那行 WHERE 在文件里
+    #     **出现 4 次** ⇒ 短锚点会命中多次(变异落到哪处全靠"谁先出现")。
+    # ⚠️⚠️ **2026-10-30 批次 8-K 的诚实账目**:
+    #   · 8-I 收官时注册表是 **751** 条 ⇒ 8-K 加了 **16** 条
+    #     (后端 9 条: 列表不再按 q 过滤 / total 不再按 q 过滤 / mine_count 不再按 q 过滤 /
+    #      通配符不再转义 / 挂起数跟着搜索口径走 / 空搜索也被过滤 / 可见范围被打破 /
+    #      列表顺序反了 / LIKE 变成大小写敏感;
+    #      前端 7 条: 不再把搜索词发给后端 / 过期响应不再被丢弃 /
+    #      去抖不再清上一个计时器 / 对服务端行又过滤了一遍 /
+    #      服务端重载把本地草稿抹掉 / 草稿不按 id 去重 / 搜索优先判空被撤销) ⇒ **767** 条;
+    #   · ⭐ `entries` = 工具 AST 实数（ci_timeout_budget.registry_entries）= **767**;
+    #   · ⭐ 本批 16 条**逐条实跑证明能红**（子集口径 `--only "[8-K]"` = 16/16）,
+    #     但 `baseline_seconds` / `per_entry_seconds` / `shard_seconds`
+    #     仍是 7-AI 轮（699 条）的**实测**值 —— 新增条目的分片归属**未实测**,
+    #     本批子集实测每条 11.39s ⇒ 16 条上界 ≈ 182s ≈ 3.1 分钟,
+    #     落在实测口径最慢片 231 分钟 vs 上限 360 的余量内;
+    #   · 下一轮完整变异实跑后由 `ci_timeout_budget.py backfill` 正式回填
+    #     （**不许**手抄: 拿旧测量冒充现状 = 谎报）。
+    #   · ⚠️⚠️ **本批改 SQL 子句顺序 ⇒ 打断了 4 条旧锚点 + 让 1 条旧锚点命中 2 次**,
+    #     是 `--check-anchors` **当场抓住**的（不是静默失效）:
+    #     ① 8-H 后端「缺省即自己」锚点命中 0 次 ⇒ 改锚点;
+    #     ② 8-I 后端「缺省即自己」锚点命中 **2** 次 ⇒ 变异会改错地方 ⇒ 改锚点;
+    #     ③ 8-H 前端「标题又用已加载页的条数」锚点命中 0 次 ⇒ 改锚点;
+    #     ④ 8-H 前端「本地草稿没被计入」锚点命中 0 次 ⇒ 改锚点;
+    #     ⑤ 两条「会话侧栏守卫」锚点命中 0 次 ⇒ 改锚点。
+    #     ⇒ 处置原则: **能靠改产品代码让旧锚点原样恢复的, 就不要去改旧锚点**
+    #       (本批把三条查询的 WHERE 子句顺序统一成「LIKE 在前、归属在后」,
+    #        8-H/8-I 的两条后端锚点就**原样恢复**了 ⇒ 旧条目的语义没被动过)。
+    #   · ⚠️ **SQLite 不认 `#` 注释**(只认 `--` 与 `/* */`) ⇒ 变异替换串里写在
+    #     **SQL 字符串内部**的注释必须用 `--` ⇒ 用 `#` 会把 SQL 弄成
+    #     "unrecognized token" ⇒ 守卫是**报错红**的, 不是"断言红"的
+    #     ⇒ 是**红因探针**当场抓到的(第一次跑就红因不对)⇒ 8-K 的 B1/B8 已改用 `--`。
+    # ⚠️⚠️ **2026-10-30 批次 8-I 的诚实账目**:
+    #   · 8-H 收官时注册表是 **740** 条 ⇒ 8-I 加了 **11** 条
+    #     (后端: 不再「缺省即自己」/ 不再按挂起态过滤 / 摘要顺序反了 / 摘要上限被改小;
+    #      前端: 横幅又数已加载的那一页 / 不再用后端给的挂起摘要 / 不再补行 /
+    #      store 不再存挂起总数 / 不再存挂起摘要 /
+    #      **翻页 offset 又用数组长度** / **底部「已加载 X」改用服务器行数**) ⇒ **751** 条;
+    #   · ⭐ 收官补里**改了一条、加了一条**:
+    #     ① 原来的「底部提示用数组长度」这条变异打的是**错误方向**
+    #        (补进去的那行**确实显示在侧栏里** ⇒「已加载 51 / 71」是**真话**)
+    #        ⇒ 换成「翻页 offset 用数组长度」—— 那才是真缺陷
+    #        (offset 多 1 ⇒ **中间那条会话被静默跳过**);
+    #     ② 新增「底部「已加载 X」改用服务器行数」⇒ 守住"谎报少 1 条"那条性质;
+    #   · `entries` = 工具 AST 实数（ci_timeout_budget.registry_entries）= **751**;
+    #   · ⭐ 本批 11 条**逐条实跑证明能红**（子集口径 `--only "[8-I]"`）,
+    #     但 `baseline_seconds` / `per_entry_seconds` / `shard_seconds`
+    #     仍是 7-AI 轮（699 条）的**实测**值 —— 新增条目的分片归属**未实测**,
+    #     本批子集实测每条 14.80s ⇒ 11 条上界 ≈ 162.8s ≈ 2.7 分钟,
+    #     落在实测口径最慢片 231 分钟 vs 上限 360 的余量内;
+    #   · 下一轮完整变异实跑后由 `ci_timeout_budget.py backfill` 正式回填
+    #     （**不许**手抄: 拿旧测量冒充现状 = 谎报）。
+    # ⚠️⚠️ **2026-10-30 批次 8-H 的诚实账目**:
+    #   · 8-G 收官时注册表是 **732** 条 ⇒ 8-H 加了 **8** 条
+    #     (他人数直接用总数 / 不再「缺省即自己」/ 侧栏标题又用已加载页的条数 /
+    #      本地草稿没被计入 / 落库后草稿标记没清 / 删会话后计数不扣减 /
+    #      「还有更多」的提示消失 / 草稿转正时缓存的 mine_count 不 +1) ⇒ **740** 条;
+    #   · `entries` = 工具 AST 实数（ci_timeout_budget.registry_entries）= **740**;
+    #   · ⭐ 本批 8 条**逐条实跑证明能红**（子集口径 `--only "[8-H]"`）,
+    #     但 `baseline_seconds` / `per_entry_seconds` / `shard_seconds`
+    #     仍是 7-AI 轮（699 条）的**实测**值 —— 新增条目的分片归属**未实测**,
+    #     本批子集实测每条 14.80s ⇒ 8 条上界 ≈ 118.4s ≈ 2.0 分钟,
+    #     落在实测口径最慢片 231 分钟 vs 上限 360 的余量内;
+    #   · 下一轮完整变异实跑后由 `ci_timeout_budget.py backfill` 正式回填
+    #     （**不许**手抄: 拿旧测量冒充现状 = 谎报）。
+    # ⚠️⚠️ **2026-10-29 批次 8-G 的诚实账目**:
+    #   · 8-F 收官时注册表是 **725** 条 ⇒ 8-G 加了 **7** 条
+    #     (投影少一个节点 / 主链边被改成条件边 / 连线永远走直线 /
+    #      主链边不再带动画类 / 主链与条件边同色 / 图例样本与画布脱钩 /
+    #      边不再把几何画出来) ⇒ **732** 条;
+    #   · `entries` = 工具 AST 实数（ci_timeout_budget.registry_entries）= **732**;
+    #   · ⭐ 本批 7 条**逐条实跑证明能红**（子集口径 `--only "[8-G]"`）,
+    #     但 `baseline_seconds` / `per_entry_seconds` / `shard_seconds`
+    #     仍是 7-AI 轮（699 条）的**实测**值 —— 新增条目的分片归属**未实测**,
+    #     落在实测口径最慢片 231 分钟 vs 上限 360 的余量内;
+    #   · 下一轮完整变异实跑后由 `ci_timeout_budget.py backfill` 正式回填
+    #     （**不许**手抄: 拿旧测量冒充现状 = 谎报）。
+    # ⚠️⚠️ **2026-10-29 批次 8-F 的诚实账目**:
+    #   · 8-E 收官时注册表是 **718** 条 ⇒ 8-F 加了 **7** 条
+    #     (G-1 的三条: 403 不再分流 / 错误不带状态码 / 组件不再区分无权;
+    #      自审批不再被拦; 拒绝后不落 REJECTED; D-10 的两条: 入库写执行时间 /
+    #      收尾盖执行时间) ⇒ **725** 条;
+    #   · `entries` = 工具 AST 实数（ci_timeout_budget.registry_entries）= **725**;
+    #   · `baseline_seconds` / `per_entry_seconds` / `shard_seconds` =
+    #     7-AI 轮（699 条）的**实测**值 —— 之后新增的 26 条分片归属**未实测**,
+    #     新守卫文件单测实测 14.7s（probe_mutation_cost_model --measure）,
+    #     26 条上界 ≈ 276s ≈ 4.6 分钟, 落在实测口径最慢片 231 分钟 vs 上限 360 的余量内;
+    #   · 下一轮完整变异实跑后由 `ci_timeout_budget.py backfill` 正式回填
+    #     （**不许**手抄: 拿旧测量冒充现状 = 谎报）。
+    # ⚠️⚠️ **2026-10-29 批次 8-E 的诚实账目**:
+    #   · 实测轮（7-AI）是 **699** 条 ⇒ 之后陆续加到 **707**（HEAD）→ **712**（8-E 工作区）
+    #     → **717**（8-E 收官: D-8 又加了 5 条变异）;
+    #   ⭐ 而本块此前写的是 **704** ⇒ **它在 HEAD 上就已经过时 3 条**
+    #     ⇒ `test_real_ci_yml_is_green` 在本批之前就是**红**的 ——
+    #     不是本批弄坏的, 也不是本批才暴露的（CI 分片跑时那条 job 一直在红）。
+    #   · `entries` = 工具 AST 实数（ci_timeout_budget.registry_entries）= **718**;
+    #   · `baseline_seconds` / `per_entry_seconds` / `shard_seconds` =
+    #     7-AI 轮（699 条）的**实测**值 —— 之后新增的 19 条分片归属**未实测**,
+    #     新守卫文件单测实测 14.7s（probe_mutation_cost_model --measure）,
+    #     19 条上界 ≈ 202s ≈ 3.4 分钟, 落在实测口径最慢片 231 分钟 vs 上限 360 的余量内;
+    #   · 下一轮完整变异实跑后由 `ci_timeout_budget.py backfill` 正式回填
+    #     （**不许**手抄: 拿旧测量冒充现状 = 谎报）。
+    # ⚠️⚠️ **2026-10-26 主管编排升级的过渡态说明**（诚实账目）:
+    #   注册表 699 → **704**（新增 5 条: 咨询回环硬闸 / await_reply 完整性 /
+    #   consult_question 消费 / intent_mismatches 豁免 / 咨询预算穿透）。
+    #   · `entries` = 工具 AST 实数（ci_timeout_budget.registry_entries）;
+    #   · `baseline_seconds` / `per_entry_seconds` / `shard_seconds` =
+    #     7-AI 轮（699 条）的**实测**值 —— 新增 5 条的分片归属未实测,
+    #     新守卫文件单测实测 14.7s（probe_mutation_cost_model --measure）,
+    #     5 条上界 ≈ 73.7s, 落在实测口径最慢片 231 分钟 vs 上限 360 的余量内;
+    #   · 下一轮完整变异实跑后由 `ci_timeout_budget.py backfill` 正式回填。
+    # ⚠️⚠️ `shard_seconds` **曾被移除**（2026-10-25 批次 7-AI 过渡态 · **357 条**新变异入库）
+    #   注册表 342 → **699** ⇒ 上一轮**每片的实测**不再描述当前注册表
+    #   （7-AF/7-AG 那次移除的原因同上: 拿旧测量冒充现状 = 谎报 ⇒ 宁可回落模型）
+    #   ⇒ 按仓库规矩（拿旧测量冒充现状 = 谎报）**先移除该字段**
+    #   ⇒ 上限**回落模型**（偏保守方向安全）⇒ 实跑回来后由
+    #     `python scripts/dev/ci_timeout_budget.py backfill` 回填
+    # ⚠️⚠️ `shard_seconds` = **每片自己的实测秒数**（「基线+变异」）
+    #   ⚠️ **只能放实测值**: 注册表一变, 旧实测立刻退化成「偏低的下界」
+    #     ⇒ 拿旧测量冒充现状 = 谎报 ⇒ 过渡态宁可**移除该字段**
+    #     （让工具明说「回落模型(未实测)」）⇒ 实跑回来再回填。
+    #   ⭐ **7-AE 起由仓库内的工具回填**（不再靠临时脚本 ⇒ 不会再漏）:
+    #     `python scripts/dev/ci_timeout_budget.py backfill --timings <t1> [t2 ...]`
+    #     ⇒ 它把**条数 / 基线 / 每条 / 每片实测**四个数字**全部**写回 + 算上限 + 收尾自检
+    #     ⇒ 顺便把实测记录的**出处/日期**也刷新（7-AE 之前那两项是手写的 ⇒ 曾指着上一轮）
+    #   ⭐ 回填史：7-X / 7-Y / 7-AA / 7-AB / 7-AD 都是这么干的 ——
+    #     加了条目 ⇒ **先移除**该字段（过渡态，让工具明说「回落模型(未实测)」）
+    #     ⇒ 实跑完再**回填**。
+    #   ⚠️ `per_entry_seconds` = **9.58** = 7-AE 那轮（242 条）的混合均值
+    #     ⇒ ⚠️ **7-AF/7-AG（342 条）那一轮还没跑** ⇒ 这个值**暂时**是 7-AE 的
+    #       ⇒ 过渡态用它 ⇒ 模型**偏乐观** ⇒ 上限**偏紧** ⇒ 方向是**危险**的
+    #       ⇒ 所以过渡态的上限取 **模型 need + 1**(193) ⇒ 实跑回来后由 `backfill` 按实测重算
+    #   ⇒ **只在本轮注册表成立** ⇒ 再加条目必须重测（不许当常数用）。
+    #     ⇒ 7-W 10.06（216 条）→ 7-X 11.56（222 条）→ 7-Y 8.90（228 条）
+    #       → 7-AA 10.11（230 条）→ 7-AB 9.53（233 条）→ 7-AD 8.20（238 条）
+    #       → **7-AE 9.58（242 条）** → **7-AF/7-AG（342 条）待回填**
+    #       ⇒ 同一套东西**每条秒**差了 15% / 23% / 14% / 6% ⇒ **它根本不是常数**
+    #       ⇒ 「每条秒」由「那条目挂了哪个用例文件」决定, 不由条数决定。
+    #   ⭐⭐ **7-AB 降到 9.53 也不是「整体都变快了」** —— 同一天**没被动过**的 228 条
+    #     实测**快了 1.1%**（机器基本没变）⇒ 以它当机器标尺
+    #     折算回去, 本批让整轮省下 **~104 秒 ≈ 4.5%**（详见报告 §35.5）。
+    #     ⇒ 收益看着比 7-AA 的 14.6% 小 —— 因为 7-AA 撞上「机器慢了 28.4%」,
+    #       本批机器几乎没变 ⇒ **两批的百分比不可直接比**（比的是同条目 Δ）。
+    #   ⭐⭐ **7-AD / 7-AE 的口径（最新，两轮都按机器标尺折算过）**:
+    #     · 7-AD: 236 条**没被触及**的条目实测**快了 13.1%**（机器自己变快）
+    #       ⇒ 整轮裸比「每条 9.53 → 8.20」里**绝大部分不是本批的功劳**
+    #       ⇒ 本批在变异验证那一轴其实**略微变贵**（+0.09s/条），收益在 g1 那一轴
+    #     · 7-AE: 236 条没被触及的条目实测**+17.0%** ⇒ 同上
+    #       ⇒ 本批同样**略微变贵**（每条约 +7.79s/条）
+    #       ⇒ **它买的不是速度，是「成本模型不再能撒谎」**
+    #     ⇒ ⭐ **裸比跨轮不可引用** ⇒ 要比就比**同条目 Δ**（详见报告 §36.6 / §37.7）
+    #   ⭐ 7-AD / 7-AE 之后 need = max(模型 149, 实测 132) = **149 分钟** ⇒ timeout **150**
+    #     （7-X 那轮是 need 164 ⇒ 165；7-Y 的「每条秒」降了 23% ⇒ 上限跟着降）
+    #   ⭐ **7-AF/7-AG 过渡态**（注册表 244 → **342**）: 实测轴空着 ⇒ 只剩模型轴
+    #     ⇒ 模型 need = **192 分钟** ⇒ timeout **193**（need + 1，保守方向安全）
+    #   ⭐⭐ 7-W 的真正收获不是这个数, 是**逐条计时**本身:
+    #     每一轮的逐条耗时都会落成一份 JSON 制品
+    #     (`--timings-out`, 见 `verify_e2e_catches_regressions.py`) ⇒
+    #     「成本由哪个被测对象决定」从此**可计算**, 不再靠「条目数 × 均价」那种
+    #     会系统性低估的估算（实测: 最贵 10% 的条目吃掉 **36.9%** 的机时;
+    #     `test_model_preload_gate_guard.py` 一家占 **21.0%**）。
+    #   ⭐⭐ 7-X 加了第二样: 每条制品还记了「**打红了哪几条用例**」
+    #     ⇒ 「只跑目标用例」那张映射表**第一次被实测出来**（7-AE 这轮覆盖度 **240/242**）
+    #     ⇒ 阶段二（默认改用过滤跑）才有**实测的**映射可用。
+    #   ⭐ 但「上限 193」≠「CI 会烧 500 分钟」: 上限是 **deadline**,
+    #     真实消耗 = 真实运行时长 = **真实比值** × 本机总时长(47.7 分钟)
+    #     ⇒ 而真实比值**从未实测**（因子 8 是猜测）
+    #     ⇒ ⇒ **第一次真跑 CI 后立刻量出这个比值**, 是眼下最值钱的一步:
+    #       比值 ≈ 3 ⇒ 一轮 ≈ 193 分钟（配额可承受）; 比值 = 8 ⇒ 一轮 ≈ 500 分钟。
+    #     ⇒ 而量出它**不需要额外工具**: CI 日志里那行
+    #       「⏱ 成本制品: 已测 N 条 / 合计 X 秒 / 每条 Y 秒」已经把它印出来了。
+    #     ⇒ 上限的含义是「**CI 允许比本机慢 8 倍**」(⚠️ 因子 8 仍是猜测:
+    #   · ⭐⭐⭐ 复盘追加: 片 1 的唯一失败牵出**审批写后刷新**的真缺陷
+    #     —— 判据取的是「整表空」(共享集合) ⇒ 红在**另一个**用例上 ⇒ 收窄到「自己那条」;
+    #     另补了 **2** 条专属变异(force 跳过去重 / 过期响应丢弃), 实跑均变红
+    #     ⇒ 注册表 **959** → **961**;
+    #     ⚠️ `entries` = 工具 AST 实数(ci_timeout_budget.registry_entries) = **961**;
+    #   · ⚠️ 片 6 首次跑时 worker 进程 **0xC0000409** fail-fast(Windows 内存)
+    #     ⇒ **不是**断言失败 ⇒ 拆小片 + 换端口重跑 ⇒ 见报告 §8 收官数字;
+    #   · ⚠️ `baseline_seconds` / `per_entry_seconds` / `shard_seconds`
+    #     仍是 7-AI 轮(699 条)的**实测**值 —— 新增条目的分片归属**未实测**
+    #     ⇒ 下一轮完整变异实跑后由 `ci_timeout_budget.py backfill` 正式回填
+    #     (**不许**手抄: 拿旧测量冒充现状 = 谎报)。
+    #   · ⭐⭐⭐ **2026-11-01 批次 8-Y 的诚实账目**(主管·首页 + 员工名册族):
+    #     注册表 **961** → **982**(21 条 = 15 条 chiefHome + 6 条反隐式空态判据);
+    #     ⚠️ `entries` = 工具 AST 实数(ci_timeout_budget.registry_entries) = **982**;
+    #     · 本批修的**真缺陷**: 主管首页的团队速览曾是 `{employees.length > 0 && …}`
+    #       ⇒ 名册接口一挂整块**消失** ⇒ 页面上既无「取不到」也无「没有」
+    #       ⇒ **沉默的失败**(用户连"有团队这一节"都不知道);
+    #       而名册页走共享判定会说「取不到」⇒ 同一份名册、两种口径;
+    #     · 另修: hero 的 description 本地兜底**能力宣称**
+    #       (违反 D6 —— owner 是 stores/profile.ts:「不回退任何本地文案」)
+    #       ⇒ 接口挂了还在说主管能派单/咨询/综合作答
+    #       ⇒ 「界面不许许诺做不到的事」; 且能力条已列同样三条 ⇒ 本是第二份重复宣称;
+    #     · 守卫侧新增「**反隐式空态**」判据: 长度门控登记表(**记处数**)
+    #       + 提取器**剥注释**(否则注释里的代码样例被当真代码 ⇒ 假红, 8-Y 实测踩到);
+    #     · 覆盖矩阵: 22 → **23** 受管文件 / 239 → **260** 条用例(逐文件 1:1);
+    #     · 守卫里那条「欢迎语缺失 → 本地兜底文案」**锁住的是缺陷** ⇒ 已改写:
+    #       保留**意图**(仍亮明主管身份), 换掉**机制**(本地领域话术兜底);
+    #     · ⭐⭐⭐ **早先批次变异的复验**(按「目标文件落在本批改动清单里」圈):
+    #       [8-T] **29** / [w1] **42** / [w2] **34** = **105 条**逐条实跑
+    #       ⇒ **105/105 变红**(基线 80.8s / 变异 1294.3s / 整轮 22.9 分钟)
+    #       ⇒ 证明「本批改过 fetchState.ts / fetchState.test.tsx / 覆盖矩阵 JSON」之后,
+    #         挂在这些文件上的**早先批次守卫仍然咬得住**(8-W 纪律的延续);
+    #     · ⭐⭐⭐ **浏览器级**: 6 片 **193 条**(191 + 本批新增 2 条 chief 降级)
+    #       ⇒ 首跑 **187 passed / 3 skipped / 3 failed** ⇒ 3 条红**逐条取证**:
+    #         · 2 条 rolePermissions ⇒ **环境**(vite dev server 中途挂了:
+    #           `Failed to fetch` + `ERR_CONNECTION_REFUSED`) ⇒ 换端口复跑**转绿**;
+    #         · 1 条 sidebarCount G-7 ⇒ **守卫的前置不自足**(不是产品缺陷):
+    #           它读左栏「我的会话 (N)」, 而 antd `groupable` **没有会话项就不渲染
+    #           分组标题** ⇒ 8-X 时它在片 1(前面有壳用例的残留)绿, 8-Y 挪到片 6
+    #           ⇒ 前面的用例各自把会话删光 ⇒ 红在**还没走到任何断言**那一层
+    #           ⇒ 修守卫(自己造基线会话 + 收尾删掉) + **手工变红自证**
+    #             (临时去掉草稿计数 ⇒ 红在 `Expected: 2, Received: 1` ⇒ 字节级还原);
+    #       ⇒ 最终 **190 passed / 3 skipped / 0 failed**;
+    #       3 条 skipped = 检索链路本机不可用(bge-m3 权重缺失 + BM25 索引不存在)⇒ 按设计;
+    #     ⚠️ 同 8-X: 新增条目的分片归属**未实测** ⇒ 同样等 `backfill` 回填。
+    #   · ⭐⭐⭐ **2026-11-01 批次 8-Z 的诚实账目**(员工工作台 / 管理台 / 审批中心族):
+    #     注册表 **982** → **986**(4 条 = 管理台「独立的数据源不许绑成一个失败单元」);
+    #     ⚠️ `entries` = 工具 AST 实数(ci_timeout_budget.registry_entries) = **986**;
+    #   · 本批修的**真缺陷**(探针取证, 不是推演): 管理台把**互不依赖**的数据源
+    #     用 `Promise.all` 绑成一个失败单元
+    #     (`RoleManager` = roles+permissions / `UserManager` = users+roles+teams)
+    #     ⇒ 任意一个端点挂了, **已经取到的那份数据也被整个丢弃**
+    #     ⇒ 管理员以为系统里一个角色/用户都没有(后端永远有 admin/editor/viewer) ⇒ 会去重建;
+    #     且**失败原因指向错的对象**(界面标题说「角色列表/用户列表」, 真的挂的是
+    #     `/admin/permissions` / `/admin/roles`) ⇒ 排查被引错;
+    #     ⇒ 改法 = **各自独立结算**(Promise.allSettled) + **局部**说明 + 失败原因指向自己;
+    #   · 守卫侧: 新增 tests/adminIndependentSources.test.tsx(**4** 条) +
+    #     e2e/fetchState.spec.ts 7 → **10**(新增 3 条管理台降级, 含 1 条**正对照**);
+    #     ⚠️ 守卫②初版写的「勾选框都 disabled」是**空断言**(权限清单取不到时
+    #     **根本没有勾选框** ⇒ 0 个 input ⇒ 循环空跑 ⇒ 恒绿)
+    #     ⇒ 改用**一定会渲染**的肯定式信号 `data-readonly="true"`;
+    #   · 覆盖矩阵: 23 → **24** 受管文件 / 260 → **264** 条用例(逐文件 1:1);
+    #   · ⭐⭐⭐ **改产品 ⇒ 早先批次变异必须复验**: 本批改了 RoleManager.tsx / UserManager.tsx
+    #     ⇒ 按「**目标文件**落在本批改动清单里」圈出 [8-M] **11** +
+    #       [8-T] **29** = **40 条**
+    #     ⇒ 逐条实跑 **40/40 变红**
+    #     ⇒ 挂在 RoleManager 上的**早先批次守卫仍然咬得住**;
+    #   · ⭐⭐⭐ 改产品也把 `[8-M] 前端系统角色的权限矩阵仍可勾` 的**锚点**带漂移了
+    #     (`disabled={disabled}` → `disabled={disabled || permissionsError !== null}`)
+    #     ⇒ `--check-anchors` **当场抓到**(命中 0 次 ⇒ 该变异会**静默失效**)
+    #     ⇒ 按 8-E 纪律「属性搬家, 锚点跟着搬」修好 ⇒ 复跑 **986 / 986 恰好命中 1 次**;
+    #   · ⭐⭐⭐ 浏览器级: 6 片 **196 条**(193 + 本批新增 3) ⇒ 逐片实跑
+    #     ⇒ **193 passed / 3 skipped / 0 failed**;
+    #   · ⚠️ `baseline_seconds` / `per_entry_seconds` / `shard_seconds`
+    #     仍是 7-AI 轮(699 条)的**实测**值 —— 新增条目的分片归属**未实测**
+    #     ⇒ 下一轮完整变异实跑后由 `ci_timeout_budget.py backfill` 正式回填
+    #     (**不许**手抄: 拿旧测量冒充现状 = 谎报)。
+    #   · ⭐⭐⭐ **2026-11-02 批次 8-AA 的诚实账目**(通知中心 · 待批 N 的三态):
+    #     注册表 **986** → **993**(7 条 = 「取不到不许被渲染成 0」一族);
+    #     ⚠️ `entries` = 工具 AST 实数(ci_timeout_budget.registry_entries) = **993**;
+    #   · 本批修的**真缺陷**(探针取证, 不是推演): `pendingApprovalCount()` 是「待批 N」
+    #     的唯一判定(8-P), 它**只判口径、不判失败** ⇒ loadApprovals 失败时 store
+    #     把 approvalsTotal **清零**却仍记着 approvalsScope ⇒ 它返回 **0**
+    #     ⇒ 「审批端点挂了」被渲染成「没有待批」⇒ **三个**消费点
+    #     (通知 FAB 角标 / 通知抽屉区段标题 / 审批中心页签)全部渲染成「**没有徽标**」
+    #     (探针实测: sup 节点数 = 0, 角标文字 = "") ⇒ FAB 是**常驻**表面 ⇒ 审批被**静默跳过**;
+    #   · 同族第二处: 通知抽屉的「员工动态」区段不认名册失败 ⇒ 显示
+    #     「名册轮询里没有员工在推进任务」⇒ 把一次数据库故障演成了「公司今天很闲」;
+    #   · 改法 = 「没取过」与「取不到」**分成两个状态**(pendingApprovalUnavailable)
+    #     + 问号徽标(UnknownCountBadge, 复用办公室页 unknown 的问号语言);
+    #   · 守卫侧: 新增 tests/approvalCountUnknown.test.tsx(**8** 条) +
+    #     e2e/fetchState.spec.ts 10 → **14**(新增 4 条, 含 1 条**正对照**);
+    #   · 覆盖矩阵: 24 → **25** 受管文件 / 264 → **272** 条用例(逐文件 1:1);
+    #   · ⭐⭐⭐ **变异精确 1:1**: 本批 7 条变异 → **7 / 7 变红**, 成本制品报告
+    #     「变红 7 条(其中点名用例 7 条)」⇒ M == N ⇒ 逐条只打红**一条**用例;
+    #   · ⭐⭐⭐ **改产品 ⇒ 早先批次变异必须复验**: 本批改了 workforce.ts /
+    #     MessageDock.tsx / NotificationDrawer.tsx / WorkforceView.tsx / CountBadge.tsx / fetchState.ts
+    #     ⇒ 按「**目标文件**落在本批改动清单里」圈定 [8-F]/[8-L]/[8-N]/[8-O]/[8-P]/[8-Q]/[8-R]/[8-T]/[8-U]/[8-X]/[8-Y] 等家族
+    #     逐条实跑 ⇒ 全部变红;
+    #   · ⭐⭐ 改产品也把 `[8-L] 右下角待审批角标改回数已加载行` 的**锚点**带漂移了
+    #     (`?? 0` 被抬走 ⇒ 兜底挪进 JSX) ⇒ `--check-anchors` 当场抓到 ⇒ 按 8-E 纪律修好
+    #     ⇒ 复跑 **993 / 993 恰好命中 1 次**;
+    #   · ⭐⭐ 本批的问卷 **4 问全部为 60 秒超时自动选中推荐项** ⇒ **非用户确认**, 用户随时可改;
+    #     改动只在工作区,**未提交、未推送**。
+    #     ⚠️⚠️ **2026-11-02 批次 8-AB 的诚实账目**(计数三态 · 「取不到 / 还没取过 / 真值」):
+    #       注册表 **993** → **1004**(11 条 = 「计数的三态」一族);
+    #       ⚠️ `entries` = 工具 AST 实数(ci_timeout_budget.registry_entries) = **1004**;
+    #     · 本批修的**真缺陷**(静态扫 + 浏览器级探针取证, 不是推演):
+    #       ① 员工工作台页签「任务 (0)」与**同一块面板**的正文「取不到这份数据」打架
+    #          (store 失败时把 total **清零**却仍记着 scope ⇒ `myTaskTotal ?? '—'` 写出 0)
+    #          ⇒ 用户读成"这个员工没有任务" ⇒ 于是**再派一单**(8-T 修过正文, 漏了页签);
+    #       ② 任务台页签 `taskPhase === 'error' ? '—' : store.tasksTotal`:
+    #          **加载中**走 else ⇒ 显示 store 初始值 **0** ⇒ "还没取过"被渲染成"真的是 0";
+    #          **取不到**显示 '—' ⇒ 而 '—' 是"还没取到"的语言 ⇒ 两个状态被压成一个;
+    #     · 改法 = 规则收成**一处**: fetchState.ts 新增共享纯函数 `countLabel()`
+    #       (error ⇒ '?' / loading·degraded·count=null ⇒ '—' / 其余 ⇒ N),
+    #       两个页签都调它 ⇒ 以后新增消费点不会再各写一份判断;
+    #     · 守卫侧: tests/fetchState.test.tsx 23 → **29**(新增 6 条纯函数用例)
+    #       + 新建 tests/countThreeState.test.tsx(**5** 条, 含 2 条**正对照**)
+    #       + 新建 e2e/fetchStateViews.spec.ts(**9** 条, 含 2 条**正对照**);
+    #     · 覆盖矩阵: 25 → **26** 受管文件 / 272 → **283** 条用例(逐文件 1:1);
+    #       ⚠️ 两个口径: 按文件 **283** 条认领 == **283** 条用例;
+    #       全局去重 **276** 条变异(其中 **7** 条跨文件共享);
+    #     · ⭐⭐⭐ **变异精确 1:1**: 本批 11 条 → **11 / 11 变红**, 成本制品报告
+    #       「变红 11 条(其中点名用例 11 条)」⇒ 用例级逐条核对: 每条**恰好**打红 **1** 条用例
+    #       且正是矩阵登记的那一条;
+    #     · ⭐⭐⭐ **改产品 ⇒ 早先批次变异必须复验**: 本批改了 fetchState.ts /
+    #       EmployeeWorkspace.tsx / WorkforceView.tsx
+    #       ⇒ 按「**目标文件**落在本批改动清单里」圈出 **36** 条早先批次变异
+    #       ⇒ 逐条实跑 ⇒ **36 / 36 全部变红**
+    #         (**逐条模式 16 条**: 无家族标签 3 / 8-F 1 / 8-L 2 / 8-N 6 / 8-O 2 / 8-Q 2;
+    #          **按族超集 93 条**: 8-AA 7 / 8-R 9 / 8-T 29 / 8-X 23 / 8-Y 21 / 无家族标签 4
+    #          ⇒ 每族「实测 == 变红」)
+    #       ⇒ ⭐ 核对：8-AB 新增的 6 条纯函数用例**未被任何早先批次变异打红(0 次命中)⇒ 无串扰**;
+    #     · ⭐⭐⭐ 改产品也把 `[8-L] 任务台页签徽标改回数这一页的行数` 的**锚点**带漂移了
+    #       (该锚点已搬过三次: 8-T / 8-AA / 8-AB) ⇒ `--check-anchors` 当场抓到
+    #       ⇒ 只改锚点、**性质不变** ⇒ 复跑 **1004 / 1004 恰好命中 1 次**;
+    #     · ⭐⭐ 本批的问卷 **4 问全部为 60 秒超时自动选中推荐项** ⇒ **非用户确认**, 用户随时可改;
+    #     改动只在工作区,**未提交、未推送**。
+    #     ⚠️⚠️ **2026-11-02 批次 8-AC 的诚实账目**(覆盖矩阵存量治理 · 第一批 · **不改产品**):
+    #       注册表 **1004** → **1017**(13 条 = 本批 14 条取证里除去**既有** [8-P] 那条复验);
+    #       ⚠️ `entries` = 工具 AST 实数(ci_timeout_budget.registry_entries) = **1017**;
+    #     · 本批**不改产品**: 登记的 14 条用例断言的性质, 产品**已经**满足
+    #       ⇒ 本批做的是把「这些性质有人证明过」变成**账**, 不是修缺陷;
+    #     · 背景(实测): 前端守卫文件共 **89** 个, 矩阵只管 **26** 个
+    #       ⇒ 另 **63 个文件 / 551 条用例一条都没被证明过**
+    #       (旧报告里的「43 文件 / 334 条」已过期, 以本条为准)
+    #       ⇒ 本批接进 **6 个文件 / 14 条用例**; 剩 **57 个文件 / 537 条用例**仍是存量欠账;
+    #     · 覆盖矩阵: 26 → **32** 受管文件 / 283 → **297** 条用例(逐文件 1:1);
+    #       ⚠️ 两个口径: 按文件 **297** 条认领 == **297** 条用例;
+    #       全局去重 **290** 条变异(其中 **7** 条跨文件共享);
+    #     · ⭐⭐⭐ **逐条实跑证明能红**: 本批 **14 / 14 全部变红**(取证器实跑, 不是推断);
+    #       断言口径 = 「打红的用例里**含**矩阵登记的那一条」(不是「恰好一条」)
+    #       ⇒ 宽是诚实的(既有先例: 「必然连带打红…⇒ 宽是诚实的」);
+    #     · ⭐⭐ **优先复用既有共享变异**: deadCssClassGuard 的第 1 条用例
+    #       认领**既有** [8-P]「样式层多一条死规则」—— 它早就挂在这个文件上,
+    #       只是文件没进矩阵 ⇒ 没人认领 ⇒ 这是一条**静默**缺口;
+    #     · ⭐⭐ **打判据自己**(8-W/8-X/8-Y 同款)的 3 条: deadCssClassGuard 的用例 2/3
+    #       与 demoBadgeGuard 的用例 2 —— 被测的扫描逻辑/清单字面量**就定义在守卫文件内部**
+    #       (喂硬编码字符串) ⇒ 产品源码零杠杆 ⇒ 只能打判据自己;
+    #     · ⭐⭐⭐ **欠账登记**: 矩阵的用例抽取正则只认 `it(` / `test(`, **看不见 `it.each(...)`**
+    #       ⇒ 实测全仓 frontend/tests 里用 `it.each` 的**只有 1 个文件**
+    #         (tests/demoBadgeGuard.test.tsx, 1 处) ⇒ 该文件在矩阵里只登记 **2** 条,
+    #         `it.each` 生成的 `%s 使用 DemoBadge` **不在矩阵里**
+    #         (登记它会被守卫判成「清单过期」) ⇒ 这 3 条参数化用例**无人认领**;
+    #       ⇒ 改 _CASE_RE 是**守卫体系本身**的改动 ⇒ 单开批次(受管文件里当前
+    #         it.each 计数为 0 ⇒ 改它不会撞现有条目, 但它会改变「N 条用例」这个数的含义);
+    #     · ⭐⭐ **CRLF 锚点约定**: 目标是 CRLF 文件时一律用 **(?=\r?$)**(不消费 \r)
+    #       ⇒ 变异期间该行仍以 CRLF 收尾 ⇒ 不制造孤立 LF(混合行尾);
+    #       既有 [8-P] 条目仍用 \r?$ ⇒ 本批**不动它**;
+    #     · ⭐⭐ **Windows 文件占用**: 实测取证器在写变异字节与还原字节时各撞一次
+    #       `OSError [Errno 22]`(杀毒/索引/vitest 刚读完) ⇒ **写入路径与还原路径
+    #       必须有同样的重试** ⇒ 少一边 ⇒ 一次瞬时占用就能让整批崩掉 / 让变异态留在工作区;
+    #     · ⭐ 本批的问卷 **4 问全部为 60 秒超时自动选中推荐项** ⇒ **非用户确认**, 用户随时可改;
+    #       改动只在工作区,**未提交、未推送**。
+    #     ⚠️⚠️ **2026-11-02 批次 8-AD 的诚实账目**(覆盖矩阵存量治理 · **第二批**):
+    #       注册表 **1017** → **1042**;
+    #       ⚠️ `entries` = 工具 AST 实数(ci_timeout_budget.registry_entries) = **1042**;
+    #     · ⭐⭐⭐ 本批的**核心手法 = 复用既有变异**: 实测发现 20 个未受管的守卫文件
+    #       **已经**挂着 **93 条**既有变异, 而它们**一条都没被认领**
+    #       ⇒ 它们实际打红的那条用例**无人认领**(静默缺口);
+    #       本批把它们接进矩阵 ⇒ **38 条既有变异零新增注册**就变成了「有人证明过」;
+    #     · ⇒ 新增注册只发生在**既有没有任何变异能打红的用例**上;
+    #     · ⭐⭐⭐ **1:1 在结构上可能不成立**: 若两条既有变异**只**打红同一条用例,
+    #       它们就争抢同一个「认领名额」 ⇒ 该文件**进不了矩阵**;
+    #       实测 **3 处**(dagCanvasIntegrity / permissionVisibility / promiseHonesty)
+    #       ⇒ 本批**排除**它们并**如实记账**(不是漏做, 是有据的排除);
+    #       ⇒ 修法方向: 把**重叠的那几条守卫用例拆开**(每条性质一条用例) ⇒ 单开批次;
+    #     · ⭐⭐ 「哪些变异打红哪条用例」是**实测**出来的(61 条既有变异逐条实跑),
+    #       不是人写的映射表;
+    #       ⚠️ 仓库里唯一的实测快照是 7-AI/7-AJ 期的(2026-10-25), **不含任何 [8-*] 条目**
+    #       ⇒ 8 批次的变异在快照里一条都没有 ⇒ 必须现跑;
+    #     · ⭐⭐ **逐条实跑证明能红**: 本批新增 **25** 条变异**逐条实跑**,
+    #       全部**变红**且**含**矩阵登记的那条用例(取证器实跑, 不是推断);
+    #     · 覆盖矩阵: 32 → **37** 受管文件 / 297 → **360** 条用例(逐文件 1:1);
+    #     · ⭐ 本批的问卷 **4 问全部为 60 秒超时自动选中推荐项** ⇒ **非用户确认**, 用户随时可改;
+    #       改动只在工作区,**未提交、未推送**。
+    #     ⚠️⚠️ **2026-11-02 批次 8-AE 的诚实账目**(前端矩阵接**实测背书** R6' · **不改产品**):
+    #       注册表 **1042** → **1046**;
+    #       ⚠️ `entries` = 工具 AST 实数(ci_timeout_budget.registry_entries) = **1046**;
+    #     · ⭐⭐⭐ 本批补上的是**前端矩阵的最后一层洞**: 8-AD 接进矩阵的 37 个文件 / 360 条用例里,
+    #       **只有 204 条(56%)** 的声明被**任何一次实测**碰过 ⇒ 另 **156 条(43%)** 从未被实测核对
+    #       ⇒ 清单上「有人认领」, 现实里「没人证明」;
+    #     · ⭐ 新增守卫 `backend/tests/test_frontend_measurement_backing_guard.py`(11 条用例)
+    #       + 共享判据 `backend/scripts/dev/frontend_case_measurement.py`
+    #       ⇒ **规则只写一处**: 守卫与清单生成器共用同一套函数;
+    #     · ⭐⭐ 两档口径: ① **已背书必须为真**(实测打红的用例必须就是声明的那条)
+    #       ② **未背书必须显式登记**进清单的 `_pending_measurement` 段(带理由)⇒ 新增盲区立刻红;
+    #     · ⭐⭐⭐ **「过期」≠「谎报」**(本批实测踩出来的关键区分): 8-AD 的 25 条里有 3 条声明
+    #       在快照里「查不到对应打红记录」—— 逐条查下去**没有一条是谎报**, 全部是
+    #       「用例改名了」/「用例搬到别的文件了」⇒ 实测记录没错, 是声明指向的用例变了;
+    #       ⇒ 把过期当谎报 ⇒ 守卫对**三条诚实的声明**报红 ⇒ 守卫一旦对诚实的东西报错,
+    #         就会被调低权重, 最后谁都不看它 ⇒ 过期**不判红**, 而是进待补测清单等复测;
+    #     · ⭐ 待补测清单是**派生**的(由 `python -m scripts.dev.frontend_case_measurement write-pending`
+    #       从「实测记录 + 当前测试文件」重算), 守卫核对两者**逐项一致**
+    #       ⇒ 手改清单而不改事实 ⇒ 立刻红;
+    #     · ⭐ 本批的问卷 **4 问全部为 60 秒超时自动选中推荐项** ⇒ **非用户确认**, 用户随时可改;
+    #       改动只在工作区,**未提交、未推送**。
+        #     ⚠️⚠️ **2026-11-02 批次 8-AF 的诚实账目**(后端矩阵接**实测背书** · 覆盖范围补齐):
+    #       注册表 **1046** → **1052**;
+    #       ⚠️ `entries` = 工具 AST 实数(ci_timeout_budget.registry_entries) = **1052**;
+    #     · ⭐⭐⭐ 本批补上的是**后端矩阵的覆盖范围**: 注册表实际挂了 **118** 个后端守卫文件,
+    #       矩阵只受管 **61** 个 ⇒ **57 个文件 / 633 条用例**的断言性质**从来没进过 R5 完整性防线**
+    #       ⇒ 缺口是**静默**的(「清单 ≠ 覆盖」换了个马甲: 不是清单少写了文件, 是矩阵压根没管那些文件);
+    #     · ⭐ 新增实测快照 `deliverables/engineering-assurance/8Y-mutation-case-map.snapshot.json`
+    #       (**117** 条标签 / 210 条打红记录), **7X 原封不动** ⇒ 守卫读「合并视图」
+    #       (合并口径写在 `backend/scripts/dev/backend_case_evidence.py` —— **规则只写一处**);
+    #     · ⭐⭐ 阶段1 实跑: 8 期挂了后端 .py 用例的 **111 条**逐条实跑 ⇒ **111/111 变红**
+    #       (每条 14.63 秒 / 整轮 31.2 分钟 / 0 条未跑成);
+    #     · ⭐⭐ 本批新增 **6** 条 `[8-AF]` 变异 ⇒ 首轮实跑只红 **4/6** ⇒ **两条是空操作**:
+    #       ① 夹具把 `kind` 写死 ⇒ 生成器那侧的改动传不到夹具; ② 变异改的是 `snapshots` 行,
+    #       而 fail-closed 的 `raise` 在**另一行** ⇒ 压根没碰到 ⇒ 两条都改后 **6/6 变红**
+    #       ⇒ ⭐ **「变异注册了」不等于「能红」** —— 每条都得实跑取证;
+    #     · ⭐ 新增守卫 `backend/tests/test_backend_matrix_scope_guard.py`(12 条用例, 含 6 条反向自检)
+    #       + 生成器 `backend/scripts/dev/backend_matrix_expand.py`
+    #       ⇒ 受管文件 61 → **119** / 登记 367 → **522** / 豁免 30 → **407** / 待补测 **383**;
+    #     · ⚠️ `baseline_seconds` / `per_entry_seconds` / `shard_seconds` **未回填**
+    #       (本批只跑了**子集**口径 ⇒ 没有全量实测) ⇒ 仍是上一轮的数字;
+    #     · ⭐ 本批的问卷 **4 问全部为 60 秒超时自动选中推荐项** ⇒ **非用户确认**, 用户随时可改;
+    #       改动只在工作区,**未提交、未推送**。
+    #     ⚠️ need = max(模型 192, 实测 —) = **192 分钟** ⇒ timeout **193**
+    #   （7-X 那轮是 need 164 ⇒ 165；7-Y 的「每条秒」降了 23% ⇒ 上限跟着降）
+    #   ⇒ CI/本机比值**从未实测** ⇒ 首次真跑 CI 后必须用实测比值替换)。
+    # ⚠️ 历批过渡态留痕（**均已回填**）:
+    #   · 7-AA（228→230）/ 7-AB（230→233）/ 7-AD（233→238）/ 7-AE（238→242）
+    #     / **7-AF（242→244）/ 7-AG（244→342）**
+    #     ⇒ 每次都是「**先移除**过期的 `shard_seconds`（旧实测不再描述当前注册表）
+    #     ⇒ 上限回落**模型**口径（偏保守方向安全）⇒ 实跑回来再**回填**」。
+    #   ⭐ **7-AE 起这一步由仓库内的工具做**（`ci_timeout_budget.py backfill`）⇒ 不再靠手抄。
+    #   ⚠️ 7-AB 那轮**没有**动 `baseline_seconds`（仍是 188 条那轮的 390）——
+    #     它**偏大** ⇒ 方向保守 ⇒ 不影响安全性; 7-AE 把它改成了实测（并加了新鲜度判据）。
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Cache pip
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('backend/requirements.txt') }}
+          restore-keys: ${{ runner.os }}-pip-
+
+      - name: Install dependencies
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest pytest-asyncio httpx pymilvus
+
+      # ⭐ 前端依赖**也**要装: 注册表里有 1 条变异的前端用例
+      #   (tests/virtualOffice.test.tsx, 办公室前端徽标守卫)。
+      #   而这个 job 之前**只装了 pip 依赖** ⇒ 那条变异在 CI 里会走
+      #   "跳过(跑器未能真正执行测试)"分支。
+      #   ⚠️ 跳过**不算失败**(脚本 exit 0, 跳过项只被点名) ⇒ CI 照样绿,
+      #   但"办公室前端徽标"这条性质在 CI 上**从未被验证过** ——
+      #   本地有 node_modules 所以本地是"全红", 两边覆盖范围不同。
+      #   (tokens.gen.ts 是**入库**的, 所以不需要额外跑 gen:tokens。)
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      # ⭐ 把注册表条数打进日志: 万一 job 被超时杀掉, 日志第一行就写着
+      #   "本次应跑多少条", 读的人立刻能分清"门禁没跑完"与"某条变异没抓住",
+      #   而不用靠猜。(脚本已开 line_buffering, 所以每条变异的进度也会实时落盘。)
+      - name: Report mutation registry size
+        working-directory: backend
+        run: |
+          python - <<'PY'
+          import ast, pathlib
+          src = pathlib.Path("scripts/dev/verify_e2e_catches_regressions.py").read_text(encoding="utf-8")
+          for node in ast.walk(ast.parse(src)):
+              for t in getattr(node, "targets", []):
+                  if isinstance(t, ast.Name) and t.id in {"BEHAVIOR_MUTATIONS", "TEST_MUTATIONS"}:
+                      print(f"[ci] registry {t.id} = {len(node.value.elts)}")
+          PY
+
+      # ⭐⭐ 超时预算**先查一遍**(2026-10-23, 批次 7-P 新增):
+      #   `timeout-minutes` 是本 job **唯一**的失败上限 ⇒ 卡太紧 ⇒ job 被 kill
+      #   ⇒ **一条失败断言都没有**, 只有超时日志 ⇒ 看的人会误判成
+      #   "某条变异没抓住", 而真相是"门禁根本没跑完"。
+      #   而"上限该给多少"的**唯一依据**曾经是一段**注释里的散文** ⇒
+      #   没人验过, 却成了下一个人拿它当依据的东西(自我强化) ⇒
+      #   实测翻过车: 注册表 129 → 164 条, 散文里的"0.15 分钟/条"早偏了 1.5 倍,
+      #   上限还停在 200 分钟 ⇒ 按式子算出来的下限(344)已经超过它。
+      #   ⇒ 这一步把"条数"从**注册表 AST 数出来**、把"上限"**算出来**再比:
+      #     · 注册表加了条目却没重算上限 ⇒ **这一步就红**
+      #     · 上限低于按式子算出来的下限 ⇒ 红
+      #   ⇒ 放在**跑变异之前** ⇒ 失败是**秒级**的, 而不是烧完 40 分钟才发现。
+      #   ⚠️ 因此: **加变异条目 = 必须同时重算预算**, 否则 CI 会在这里红。
+      - name: Check CI timeout budget
+        working-directory: backend
+        run: |
+          python scripts/dev/ci_timeout_budget.py
+
+      # ⚠️ 不注入真 LLM key: 守卫验的是**状态机/账本/规则**,
+      #    不需要真模型。注入占位 key 反而会让某些用例去打真端点。
+      # ⭐⭐ 2026-10-23 批次 7-T: 传 `--shard=${{ matrix.shard }}` ⇒ 每个矩阵
+      #   job 跑**自己那一片**。
+      #   ⚠️ 三条纪律:
+      #     ① 片号必须来自 matrix（不能写死）—— 写死与 matrix 漂移 ⇒ 漏一片;
+      #        预算守卫会**交叉核对** `matrix.shard` 与 `@budget shards`。
+      #     ② 每片的**基线跟着本片走** ⇒ 每片各自能判"基线真的跑起来了"。
+      #     ③ 每片的结论都会声明"这是子集" ⇒ **不会**替别的片背书
+      #        （"全部守卫都证明了"这句话只在本片里成立）。
+      - name: Guard effectiveness (mutation verification)
+        working-directory: backend
+        env:
+          JWT_SECRET_KEY: ${{ secrets.JWT_SECRET_KEY || 'ci-test-secret-key-must-be-32bytes' }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY || 'sk-test-dummy' }}
+        run: |
+          # ⚠️ set -o pipefail: GitHub 默认 shell 是 `bash -e {0}`, **不带** pipefail ⇒
+          #    管道会吞掉 python 的退出码, 脚本红了这一步照样绿。
+          set -o pipefail
+          # ⭐ 批次 7-W: `--timings-out` 让本片产出**逐条耗时**的成本制品
+          #   ⇒ 成本模型从**数据**算, 不再靠 ci.yml 里的人肉常数
+          #   (`per_entry_seconds`) ⇒ 「每加一条前端用例值不值」才可计算。
+          #   ⚠️ 路径在 `.run/` 下 ⇒ gitignored; 三个 matrix job 各写各的
+          #   (各自独立 checkout) ⇒ 不会互相覆盖。
+          python scripts/dev/verify_e2e_catches_regressions.py \
+            --shard="${{ matrix.shard }}" \
+            --timings-out=".run/mutation_timings.json" 2>&1 | tee verify_mutation.log
+
+      # ⭐⭐ "跳过"必须**响亮地失败** —— 这是脚本刻意不做的最后一刀。
+      #
+      #   脚本对跳过只**点名不失败**(exit 0), 理由是"局部事实不该毁掉全局结果"
+      #   (锚点不适用 → 跳过并点名, 别让一条不适用的变异把后面几十条全白跑)。
+      #   那个判断在**脚本层**是对的; 但在 **CI 层**它留下了这个洞:
+      #   "没跑到" ≠ "没红" —— 跳过意味着这条性质**本轮根本没被验证**,
+      #   而结论段那句"全部守卫都证明了自己能红"在有跳过时是**不成立的**,
+      #   且 CI 照样是绿的 ⇒ 门禁可以长期绿着一个盲区(实测: 办公室前端徽标守卫
+      #   因缺 node_modules 被静默跳过, CI 验证了 128 条后端性质, 前端那一条
+      #   从未被验证, 而 job 全程绿)。
+      #   ⇒ CI 层补这一刀: 有跳过 ⇒ job 红, 并把跳过的条目逐条列出来。
+      #
+      #   ⚠️ 静态核对过 HEAD(2026-10-23): 129 条里 **0 条**会走跳过分支 ——
+      #      目标文件全在、用例文件全在(.ts/.tsx 按 frontend/ 解析)、
+      #      129 个锚点正则全部命中 ⇒ 这道检查在 HEAD 上是绿的, 不会误红。
+      #   ⚠️ 故意**不**误伤这两行(它们不是跳过):
+      #      "以下文件在运行期间被改过(不是我改的, 不动它们)" / "以下守卫尚未进变异清单"。
+      #      ⇒ 判据 = "以 [verify] ℹ️ 开头的行里含'跳过'" —— 且未来新增的跳过原因自动覆盖。
+      #
+      # ⭐⭐ 口径(2026-10-23 办公室会话抓出来, 我方复核后细化):
+      #   这道闸门只该为**「行为变异整条没跑」**而亮 —— 那才意味着
+      #   「这条守卫对应的性质本轮完全没被验证」。
+      #   而下面两类**性质其实已被验证**, 只是覆盖面少了一部分 ⇒ **不该红**:
+      #     · 冗余断言分析项(主性质已变红, 只是附加分析没做)
+      #     · 部分覆盖(该变异确实变红, 但它列的另一些守卫没跑)
+      #   ⇒ 脚本侧已把这两类文案改成**不含"跳过"二字**(措辞: "本项未做" / "其中 N 条只跑了部分用例"),
+      #     于是本 grep 只会命中**行为作用域**的跳过行 ⇒ 语义与机械效果一致。
+      #   ⇒ 复核方式已**常驻化**(2026-10-23, 办公室会话 ⑥ 落地):
+      #     `backend/tests/test_mutation_conclusion_guard.py::test_gate_hit_count_is_derived_not_hardcoded`
+      #     用 AST 渲染脚本里**全部**输出行(print / lines.append / lines.extend 三种形态),
+      #     逐条套本模式, 按**引用的变量名 + 循环归属**分类, 并断言:
+      #       · 闸门命中的每一行**都**是行为作用域（不许误红）
+      #       · 行为作用域的每一行跳过**都**被命中（不许漏抓）
+      #     ⇒ 命中行数**由代码算出**(守卫会打印 "[guard] CI 闸门命中行数 = N"),
+      #       本注释**不再写死那个数字** —— 写死的数字会自我强化:
+      #       没人验过它, 却成了下一个人拿它当依据的东西。
+      #     运行时: 下面这一步会打印 "闸门命中行数 = N"(0 = 无跳过)。
+      #   ⚠️ 若将来给**冗余/部分覆盖**文案加回"跳过"二字 ⇒ 本闸门会误红;
+      #     守卫也会**先红**(test_redundancy_lines_never_say_skip) ⇒ 不会悄悄误红。
+      - name: Fail if any mutation was skipped
+        working-directory: backend
+        run: |
+          # ⭐ 模式**只定义一次**, 下面两处引用同一份 ⇒ 两处不会各自漂移
+          #   (守卫会断言 ci.yml 里只存在**一种**写法)。
+          PATTERN='^\[verify\] ℹ️ .*跳过'
+          # ⚠️ **产物缺失 ≠ 产物里没有**: 日志不存在时**不能**读成"0 命中 = 全绿"
+          #   ⇒ 那是**fail-open**(门禁在没产物时放行)。⇒ 缺产物 ⇒ 直接红。
+          if [ ! -f verify_mutation.log ]; then
+            echo "::error::产物缺失(verify_mutation.log) ⇒ 无法判定是否有跳过 ⇒ 不放行"
+            exit 1
+          fi
+          # ⚠️ `|| true`: `grep -c` 无匹配时**打印 0 并以 1 退出** ⇒ 在 `bash -e` 下会中断这一步。
+          # ⚠️ `-a`(按文本处理): 日志里有中文 ⇒ 在 C locale 下 grep 会判定"二进制"
+          #   ⇒ 只打印 "Binary file matches" 而**不列出命中行**(这一步的原意就是逐条列出)。
+          hits=$(grep -acE "${PATTERN}" verify_mutation.log 2>/dev/null || true)
+          hits=${hits:-0}
+          echo "闸门命中行数 = ${hits}（0 = 注册表条目全部真实执行, 无跳过）"
+          if [ "${hits}" -gt 0 ]; then
+            echo "::error::变异清单有条目被跳过 ⇒ 对应性质本轮未被验证(覆盖率不是 100%)"
+            grep -aE "${PATTERN}" verify_mutation.log
+            exit 1
+          fi
+          echo "OK: 注册表条目全部真实执行(无跳过)"
+
+  # ============================================================
+  # 前端构建
+  # ============================================================
+  test-frontend:
+    name: Frontend Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci
+
+      # ⭐⭐ 8-J: **两处**类型检查。
+      #   ① `npx tsc --noEmit` —— 根 tsconfig ⇒ 只管 `src`（产品代码）。
+      #   ② `npx tsc -p tsconfig.tests.json --noEmit` ⇒ 管 `e2e/` + `tests/`
+      #      + 三个构建/测试配置。
+      #   ⚠️ 之前**只有 ①** ⇒ 97 个用例文件(30 个 e2e + 67 个 tests)从无类型检查
+      #      ⇒ 用例里传错参数/拼错字段名/用错 API 形状, **没有任何东西会报错**
+      #      ⇒ 实测当场揪出 23 条(其中 7 处 `expect.poll` 的**失败消息被静默丢弃**)。
+      #   ⇒ 用例是"守门人", 它自己写错了却没人知道 ⇒ 等于没有守门人。
+      - name: TypeScript type check (src + e2e/tests)
+        working-directory: frontend
+        run: |
+          npx tsc --noEmit
+          npx tsc -p tsconfig.tests.json --noEmit
+
+      # ⭐ 守卫测试套件 (SPEC antd-x-restyle-spec §6-4): 暗色禁值扫描
+      # (darkOnlyTokens) / 对比度 (tokenContrast) / 生成物同步 (tokensGenSync)
+      # / X-First 防回退 (x-first) / 代码复制 (codeBlock) / 会话菜单守卫
+      # (sidebarConversations) / TraceRail D6 状态机 (traceRail) 等。
+      # 缺这一步等于把"设计决策"只挂在 PR review 上, 任何后续绕过
+      # 都能通过 CI 合并 —— 与本次样式重构的纪律直接冲突。
+      - name: Design-system guard tests
+        working-directory: frontend
+        run: npx vitest run
+
+      - name: Build
+        working-directory: frontend
+        run: npm run build
+
+  # ============================================================
+  # 浏览器级回归 (Playwright: 真实浏览器 + 隔离后端 + 假 LLM)
+  # ============================================================
+  test-browser-e2e:
+    name: Browser E2E (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      # ⭐ 这条链路需要**两栈**: Node(浏览器 + vite) 与 Python(真实后端)。
+      #   所以它是独立 job 而不是挂在 test-frontend 下面 —— 那个 job 只
+      #   装了 Node, 起不了 uvicorn。
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Cache pip
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('backend/requirements.txt') }}
+          restore-keys: ${{ runner.os }}-pip-
+
+      - name: Install Python dependencies
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Install Node dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Install Playwright browser
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+
+      # ⚠️ 同样不注入任何 LLM key: 假 LLM 由 e2e/fake_llm_bridge.py 起在
+      #    独立 Python 子进程, 后端经 LLM_BASE_URL 连过去。
+      #    守住的是 AGENTS.md §D 身份漂移事故的**前端视角** —— 后端 API
+      #    测绿、纯函数测绿, 但用户看到的仍是错的那段文字。
+      - name: Browser E2E tests
+        working-directory: frontend
+        run: npx playwright test
+
+      - name: Upload trace on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-trace
+          path: frontend/test-results/
+          retention-days: 7
+
+  # ============================================================
+  # 安全审计
+  # ============================================================
+  security-audit:
+    name: Security Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install pip-audit
+        run: pip install pip-audit
+
+      - name: Run pip-audit
+        working-directory: backend
+        run: |
+          # 仅上报漏洞, 不强制失败 (避免依赖版本小问题阻塞 PR)
+          pip-audit -r requirements.txt --strict || echo "::warning::pip-audit found vulnerabilities"
+
+      - name: Scan for hardcoded secrets
+        run: |
+          # ⭐ 2026-10-22: 扫描逻辑**只有一份** —— backend/scripts/dev/scan_secrets.py。
+          #   原来是行内 grep:
+          #     grep -rE "sk-(test-[A-Za-z0-9_-]{20,}|<硬编码字面量>)" backend/app backend/.env.example
+          #   两个**结构性**缺陷(不是"没配好", 是设计错了):
+          #     ① 路径太窄 —— 只扫 backend/app + .env.example。实测那枚真实泄露的
+          #        Key 躺在 deliverables/engineering-assurance/review_results.json,
+          #        **完全不在扫描范围内**, 门禁一路绿灯;
+          #     ② 形状太窄 —— 唯一能匹配真 Key 的分支是硬编码字面量(只认那一枚),
+          #        换一枚新泄露的 Key 压根匹配不上。
+          #   而且"CI 的 grep + 本地守卫"两套实现必然漂移 —— 规则一改就不同步。
+          #
+          #   现在:
+          #     · 范围 = git 跟踪文件集合(= 会被提交进仓库的文件, 任意类型);
+          #     · 形状 = sk- 高熵 + 私钥块 / AWS Access Key / GitHub / Slack;
+          #     · 已知泄露的那一枚按 SHA-256 指纹认人(仓库里不存明文);
+          #     · 同一份实现被告警守卫 tests/test_config_security.py 复用 → 不漂移。
+          #   本步骤只用标准库 → 不必装后端依赖就能跑。
+          python backend/scripts/dev/scan_secrets.py
+
+  # ============================================================
+  # 课程完整性门禁(L1-L5 注释规范 + demo ↔ 测试配对)
+  # ============================================================
+  audit-docs:
+    name: Learn docs & demo coverage audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run audit (注释规范检查)
+        working-directory: backend
+        # 硬门禁: 注释规范是 AGENTS.md 明文约定, 失败即阻断 PR
+        # (历史上用 `|| echo ::warning::` 降级, 导致 29 个模块长期缺项也没人发现)
+        run: python scripts/audit_learn_docs.py
+
+      - name: Check demo ↔ test coverage (每个 demo 都必须有测试)
+        working-directory: backend
+        # 防止"实现了但没接入": 新增 demo 忘记补测试时直接失败
+        run: python scripts/list_learn_demos.py --check

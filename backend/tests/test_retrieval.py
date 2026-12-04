@@ -4,7 +4,6 @@
 ================================================================
 """
 
-import pytest
 from app.evaluation.reference import evaluate_entity_f1, evaluate_keyword_coverage
 
 

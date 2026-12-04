@@ -12,8 +12,9 @@ T7 验证场景:
 
 import os
 import sys
+from unittest.mock import MagicMock, patch
+
 import pytest
-from unittest.mock import patch, MagicMock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -23,8 +24,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 @pytest.fixture(autouse=True)
 def isolate_external_services(monkeypatch):
     """每个测试前 patch ChromaDB/Neo4j 客户端函数"""
-    from app.retrieval import chroma_store
     from app.kg import queries
+    from app.retrieval import chroma_store
     # 直接修改模块属性（影响后续 from X import Y）
     monkeypatch.setattr(chroma_store, "get_chroma_store", lambda: MagicMock())
     monkeypatch.setattr(queries, "get_neo4j_driver", lambda: MagicMock())
@@ -107,7 +108,16 @@ def test_search_kb_can_retrieve_stored_diagnosis():
 # ============================================================
 
 def test_store_failure_does_not_raise():
-    """ChromaDB/Neo4j 写入失败不应抛异常（store_diagnosis_to_memory 内部 try/except）"""
+    """ChromaDB/Neo4j 写入失败不应抛异常（store_diagnosis_to_memory 内部 try/except）
+
+    ⭐ 2026-10-21 (方案 E7): 本用例原先断言"失败也返回带 chroma_id 的结果" ——
+       那把**缺陷当成了契约**: 调用方拿到非空 id 就以为记忆已入库,
+       而实际上两个存储可能都挂了, 于是"诊断记忆从不积累"完全无法察觉。
+
+       现在契约是: **id 只在真的写入成功时非空**, 并额外给出显式的
+       chroma_stored / neo4j_stored / stored / errors 字段。
+       容错本身(不抛异常)不变 —— 记忆是增强, 不是主链路。
+    """
     with patch("app.agents.diagnostic_memory.get_chroma_store") as mock_get:
         mock_get.side_effect = RuntimeError("ChromaDB 挂了")
 
@@ -120,9 +130,11 @@ def test_store_failure_does_not_raise():
             confidence="medium",
         )
 
-    # 应返回带 chroma_id 的结果（Neo4j 可能也失败，但函数不抛）
-    assert "chroma_id" in result
-    assert "diag_" in result["chroma_id"]
+    # 失败必须**如实反映**: 向量库没写成 → id 空 + 标志 False + 记错误
+    assert result["chroma_stored"] is False
+    assert result["chroma_id"] == "", "写入失败却返回了 id —— 调用方会误以为存上了"
+    assert result["errors"], "失败原因必须留在返回值里"
+    assert any("chroma" in e for e in result["errors"])
 
 
 # ============================================================
@@ -165,10 +177,15 @@ def test_end_to_end_troubleshoot_to_diagnostic_to_memory(monkeypatch):
     })
 
     # mock DiagnosticAgent.run() 直接返回报告
+    # ⚠️ 替身签名必须与生产构造调用一致: 生产是
+    #   DiagnosticAgent(permitted_doc_ids=state.get("permitted_doc_ids")),
+    #   零参 lambda 会在 troubleshoot 的 except Exception 里被吞成
+    #   "诊断模式启动失败", 表现为 run() 从未被调用 —— 假绿变假红, 很难归因。
     from app.agents import diagnostic as diag_module
     mock_diag = MagicMock()
     mock_diag.run.return_value = "## 诊断报告\n根因: 测试"
-    monkeypatch.setattr(diag_module, "DiagnosticAgent", lambda: mock_diag)
+    mock_diag.waiting_for_user = False
+    monkeypatch.setattr(diag_module, "DiagnosticAgent", lambda **kw: mock_diag)
 
     state = {"messages": [HumanMessage(content="故障测试")], "intent": "troubleshoot"}
     result = agent(state)
@@ -177,3 +194,64 @@ def test_end_to_end_troubleshoot_to_diagnostic_to_memory(monkeypatch):
     mock_diag.run.assert_called_once_with("故障测试")
     # 验证: 报告进入 agent_outputs
     assert "诊断报告" in result["agent_outputs"]["troubleshoot"]
+
+
+def test_diagnosis_scope_is_forwarded_to_the_agent(monkeypatch):
+    """⭐ 检索范围必须从 state 一路传到 DiagnosticAgent (ADR-0001)。
+
+    为什么单独一条: 上面那条 E2E 用 `lambda **kw: mock_diag` 承接构造调用,
+    签名对得上就绿 —— 但**传没传 permitted_doc_ids 它根本看不见**。
+    而这条恰恰是本次修复的核心: 诊断路径曾经拿不到范围就干脆不过滤,
+    零权限用户因此拿到全量语料, 且结果被逐字拼进用户可见答案。
+    替身能接受新参数 ≠ 生产真的传了, 所以必须在这里显式断言。
+    """
+    from app.agents.diagnostic import DiagnosticAgent
+    from app.agents.troubleshoot import TroubleshootingAgent
+    from langchain_core.messages import HumanMessage
+
+    agent = TroubleshootingAgent()
+
+    from app.agents import troubleshoot as troubleshoot_module
+
+    monkeypatch.setattr(troubleshoot_module, "grounded_retrieve", lambda **kw: {
+        "merged": [], "has_results": False, "is_high_risk": True,
+        "context_text": "未找到相关上下文",
+        "vector_results": [], "bm25_results": [], "graph_results": [], "reranked": False,
+    })
+
+    captured = {}
+
+    class _SpyAgent:
+        def __init__(self, **kw):
+            captured.update(kw)
+
+        def run(self, msg):
+            return "## 诊断报告\n根因: 测试"
+
+        waiting_for_user = False
+
+    monkeypatch.setattr("app.agents.diagnostic.DiagnosticAgent", _SpyAgent)
+
+    # 零权限用户: [] 必须原样传下去, 不能变成 None(= 不过滤)
+    agent({
+        "messages": [HumanMessage(content="故障测试")],
+        "intent": "troubleshoot",
+        "permitted_doc_ids": [],
+    })
+    assert "permitted_doc_ids" in captured, "诊断 agent 没收到检索范围"
+    assert captured["permitted_doc_ids"] == [], (
+        "零权限被改写成了不过滤 —— 这正是本次修复的越权漏洞"
+    )
+
+    # 白名单同样原样传递
+    captured.clear()
+    agent({
+        "messages": [HumanMessage(content="故障测试")],
+        "intent": "troubleshoot",
+        "permitted_doc_ids": ["d1", "d2"],
+    })
+    assert captured["permitted_doc_ids"] == ["d1", "d2"]
+
+    # 确认生产构造签名确实接受该参数(防止上面断言的是替身而非生产)
+    import inspect
+    assert "permitted_doc_ids" in inspect.signature(DiagnosticAgent.__init__).parameters

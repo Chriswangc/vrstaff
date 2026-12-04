@@ -13,8 +13,7 @@
 
 import os
 import sys
-import tempfile
-import types
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -28,31 +27,21 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 
 @pytest.fixture
-def temp_db(monkeypatch):
-    """重定向 SQLITE_PATH 到临时文件, 也设环境变量 (Settings 重新 import 时读 env)."""
-    tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
-    tmp.close()
-    monkeypatch.setenv("SQLITE_PATH", tmp.name)
-    from app import config
-    config.settings.SQLITE_PATH = tmp.name
-    # 重置 conversation 模块的延迟初始化标记 (因模块可能被 autouse 清掉重导)
-    try:
-        from app.api import conversation as conv
-        conv._db_initialized = False
-    except Exception:
-        pass
-    yield tmp.name
-    try:
-        os.unlink(tmp.name)
-    except FileNotFoundError:
-        pass
+def temp_db(tmp_db_path):
+    """临时库路径 — 已由 conftest._isolate_sqlite 全局守卫就位.
+
+    ⚠️ 2026-09-29: 本文件原先自己 monkeypatch SQLITE_PATH, 而 conftest 会删
+    sys.modules 里的 app.*, patch 落在会被丢弃的旧实例上 → 写进生产库。
+    现统一交给全局守卫, 这里只取路径。
+    """
+    yield tmp_db_path
 
 
 @pytest.fixture
 def app_client(temp_db):
     """最小 FastAPI: auth/admin/conversation/documents."""
-    from app.api import auth as auth_api
     from app.api import admin as admin_api
+    from app.api import auth as auth_api
     from app.api import conversation as conversation_api
     from app.api import documents as documents_api
     conversation_api._db_initialized = False
@@ -72,8 +61,8 @@ def _bootstrap_admin_and_login(client: TestClient) -> str:
     admin_api._ensure_tables()
     pwd = admin_api.seed_initial_admin()
     if pwd is None:
-        from app.auth.user_repo import get_user_by_username, update_password_hash
         from app.auth.password import hash_password as _hp
+        from app.auth.user_repo import get_user_by_username, update_password_hash
         u = get_user_by_username("admin")
         update_password_hash(u["id"], _hp("admin123456"))
         pwd = "admin123456"
@@ -149,12 +138,12 @@ def test_refresh_token_flow(app_client):
     admin_api._ensure_tables()
     pwd = admin_api.seed_initial_admin()
     if pwd is None:
-        from app.auth.user_repo import get_user_by_username, update_password_hash
         from app.auth.password import hash_password as _hp
+        from app.auth.user_repo import get_user_by_username, update_password_hash
         u = get_user_by_username("admin")
         update_password_hash(u["id"], _hp("admin123456"))
         pwd = "admin123456"
-    r = client_login = app_client.post("/api/auth/login", json={"username": "admin", "password": pwd})
+    r = app_client.post("/api/auth/login", json={"username": "admin", "password": pwd})
     data = r.json()
     refresh_token = data["refresh_token"]
     # 用 refresh 换新 access

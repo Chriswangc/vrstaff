@@ -22,9 +22,11 @@ Agent 走 GraphRAG 双路检索，不走 Text2Cypher）。保留此模块供未�
 """
 
 import re
-from langchain_core.language_models import BaseChatModel
-from app.kg.schema import NodeLabel, RelationType
 
+from langchain_core.language_models import BaseChatModel
+
+from app.kg.schema import NodeLabel, RelationType
+from app.utils.llm import chat_invoke
 
 # ============================================================
 # 第 1 层: 节点标签白名单 + 关系类型白名单
@@ -76,7 +78,7 @@ def generate_cypher(
 
 ## 生成的 Cypher 查询（只输出查询语句，不要其他内容）"""
 
-    response = llm.invoke(prompt)
+    response = chat_invoke(llm, prompt, node="text2cypher")
     cypher = response.content.strip()
 
     # 移除 markdown 代码块标记
@@ -145,7 +147,7 @@ def validate_cypher(cypher: str) -> tuple[bool, str]:
     return True, ""
 
 
-def execute_readonly_cypher(driver, cypher: str, params: dict = None) -> list[dict]:
+def execute_readonly_cypher(driver, cypher: str, params: dict | None = None) -> list[dict]:
     """
     执行只读 Cypher 查询
 

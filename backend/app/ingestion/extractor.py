@@ -19,12 +19,18 @@
 """
 
 import json
+import logging
+
 from langchain_core.messages import HumanMessage, SystemMessage
-from app.utils.llm import get_llm
+
 from app.kg.schema import (
-    NodeLabel, RelationType,
-    ALL_NODE_LABELS, ALL_RELATION_TYPES,
+    ALL_NODE_LABELS,
+    ALL_RELATION_TYPES,
+    RelationType,
 )
+from app.utils.llm import chat_invoke, get_llm
+
+logger = logging.getLogger(__name__)
 
 
 # 抽取 Prompt：Schema 约束 + few-shot 示例
@@ -65,25 +71,45 @@ EXTRACT_SYSTEM_PROMPT = """你是知识图谱构建专家。从给定的文本�
 - 不要编造文本中未提及的实体"""
 
 
-def extract_from_chunk(chunk: str) -> dict:
+class ExtractionFailed(RuntimeError):
+    """**全部**分块的抽取都失败 —— 抽取链路等于没跑成。
+
+    ⭐ 为什么需要这个异常（2026-10-22）：
+    单块失败"跳过"是**对的设计**（不中断整篇导入），但当**每一块**都失败时，
+    "全部跳过"与"文档确实没有实体"在结果上完全一样 —— 都给出 0 实体 0 关系。
+    而 `ingest.py` 只在**整块抽取抛异常**时才把 status 降级为 `partial`
+    （那里既有的注释写着"抽取失败 → status=partial"，
+    且 `tests/test_ingestion_ingest.py::test_run_ingest_extract_failure_partial_status`
+    已经守住了这条），于是出现了**状态字段在撒谎**：
+    `status=ok` + `entity_count=0` + `relation_count=0`
+    → 对外表现是"摄取成功，但图谱是空的"，且没有任何地方说这是降级。
+
+    抛这个异常就是让**已有的**降级路径接管：status=partial + 降级日志，
+    向量仍然写入（合法降级），但状态不再说谎。
     """
-    从单个文本分块抽取实体和关系
 
-    参数:
-        chunk: 文本分块
 
-    返回:
-        {"entities": [{"name", "label", "description"}],
-         "relations": [{"from", "to", "type"}]}
-        失败时返回空结构（不抛异常，调用方继续处理其他块）
+def _extract_one(chunk: str) -> tuple[dict, bool]:
+    """抽取单个分块，返回 `(结果, 是否成功)`。
+
+    ⭐ 为什么要"成功与否"这个信号：
+    `extract_from_chunk` 的**公共契约**是「失败返回空结构、不抛异常」
+    （有 4 条既有测试依赖它：`tests/test_extractor.py`），
+    而 `extract_from_chunks` 必须能区分「这块没有实体」与「这块抽取失败」——
+    否则"全失败"与"真的没实体"无法分辨，也就没法决定要不要降级。
+    契约不动，信号走这个**内部**函数。
     """
     llm = get_llm(temperature=0.0)
 
     try:
-        response = llm.invoke([
-            SystemMessage(content=EXTRACT_SYSTEM_PROMPT),
-            HumanMessage(content=f"## 待抽取文本\n\n{chunk}"),
-        ])
+        response = chat_invoke(
+            llm,
+            [
+                SystemMessage(content=EXTRACT_SYSTEM_PROMPT),
+                HumanMessage(content=f"## 待抽取文本\n\n{chunk}"),
+            ],
+            node="ingestion_extractor",
+        )
         raw = response.content.strip()
 
         # 剥离 markdown 代码围栏（部分模型/中转会把 JSON 包在 ```json ... ``` 里）
@@ -96,11 +122,37 @@ def extract_from_chunk(chunk: str) -> dict:
 
         result = json.loads(raw)
         if not isinstance(result, dict):
-            return {"entities": [], "relations": []}
-        return _validate(result)
+            # ⚠️ 返回的不是对象 = **协议违规**（不是"这块没有实体"）→ 算失败
+            logger.warning("[extractor] 单块抽取失败（跳过）: 返回的不是 JSON 对象")
+            return {"entities": [], "relations": []}, False
+        return _validate(result), True
     except Exception as e:
-        print(f"[Extractor] 单块抽取失败（跳过）: {type(e).__name__}: {str(e)[:100]}")
-        return {"entities": [], "relations": []}
+        # 单块抽取失败降级为空是**对的设计**(不中断整篇导入), 但必须留日志:
+        # 否则"文档导入成功却一条实体都没进图谱"完全无法追溯 ——
+        # 界面只显示导入成功, 没有任何异常可查。
+        logger.warning("[extractor] 单块抽取失败（跳过）: %s: %s",
+                       type(e).__name__, str(e)[:100])
+        return {"entities": [], "relations": []}, False
+
+
+def extract_from_chunk(chunk: str) -> dict:
+    """
+    从单个文本分块抽取实体和关系
+
+    参数:
+        chunk: 文本分块
+
+    返回:
+        {"entities": [{"name", "label", "description"}],
+         "relations": [{"from", "to", "type"}]}
+        失败时返回空结构（不抛异常，调用方继续处理其他块）
+
+    ⚠️ **契约不变**：失败返回空结构、不抛异常
+    （`tests/test_extractor.py` 有 4 条测试依赖它）。
+    需要"成功与否"信号的调用方（`extract_from_chunks`）走内部的 `_extract_one`。
+    """
+    result, _ok = _extract_one(chunk)
+    return result
 
 
 def extract_from_chunks(
@@ -118,6 +170,12 @@ def extract_from_chunks(
 
     返回:
         合并去重后的 {"entities": [...], "relations": [...]}
+
+    ⭐ **全部块都失败时抛 `ExtractionFailed`**（2026-10-22）：
+    "每块都跳过"与"文档真的没有实体"在结果上无法分辨（都是 0/0），
+    而下游 `ingest.py` 正是靠"抛异常"来把 status 降级为 partial ——
+    不抛，状态就会在"图谱其实没建成"时仍然说 `ok`。
+    部分块失败**不抛**（合法降级：其余块的产出仍然有效），只记一条汇总 warning。
     """
     valid_labels = set(ALL_NODE_LABELS)
     valid_relations = set(ALL_RELATION_TYPES)
@@ -127,6 +185,8 @@ def extract_from_chunks(
 
     targets = chunks[:max_chunks]
     total = len(targets)
+    ok_count = 0
+    failed_count = 0
 
     for idx, chunk in enumerate(targets):
         if progress_cb:
@@ -135,9 +195,13 @@ def extract_from_chunks(
             except Exception:
                 pass  # 进度回调失败不影响抽取
 
-        result = extract_from_chunk(chunk)
+        result, ok = _extract_one(chunk)
+        if ok:
+            ok_count += 1
+        else:
+            failed_count += 1
 
-        for ent in result.get("entities", []):
+        for ent in result.get("entities") or []:
             name = str(ent.get("name", "")).strip()
             label = str(ent.get("label", "")).strip()
             if not name or label not in valid_labels:
@@ -150,7 +214,7 @@ def extract_from_chunks(
                     "description": str(ent.get("description", ""))[:200],
                 }
 
-        for rel in result.get("relations", []):
+        for rel in result.get("relations") or []:
             src = str(rel.get("from", "")).strip()
             dst = str(rel.get("to", "")).strip()
             rtype = str(rel.get("type", "")).strip()
@@ -159,9 +223,21 @@ def extract_from_chunks(
             # 未知关系类型降级为 RELATES_TO
             if rtype not in valid_relations:
                 rtype = RelationType.RELATES_TO
-            key = (src, dst, rtype)
-            if key not in all_relations:
-                all_relations[key] = {"from": src, "to": dst, "type": rtype}
+            rel_key = (src, dst, str(rtype))
+            if rel_key not in all_relations:
+                all_relations[rel_key] = {"from": src, "to": dst, "type": str(rtype)}
+
+    if total and ok_count == 0:
+        # ⭐ 全部块都失败 → 抽取等于没跑成 → 抛出去让下游降级为 partial。
+        # 不抛的话, ingest 会写 status=ok + entity_count=0, 状态在撒谎。
+        raise ExtractionFailed(
+            f"{failed_count}/{total} 块抽取全部失败（LLM 调用失败或返回不可解析）"
+        )
+    if failed_count:
+        logger.warning(
+            "[extractor] %d/%d 块抽取失败（已跳过；其余块的产出仍然有效）",
+            failed_count, total,
+        )
 
     return {
         "entities": list(all_entities.values()),
@@ -175,12 +251,12 @@ def _validate(result: dict) -> dict:
     valid_relations = set(ALL_RELATION_TYPES)
 
     entities = []
-    for ent in result.get("entities", []):
+    for ent in result.get("entities") or []:
         if isinstance(ent, dict) and ent.get("label") in valid_labels:
             entities.append(ent)
 
     relations = []
-    for rel in result.get("relations", []):
+    for rel in result.get("relations") or []:
         if not isinstance(rel, dict):
             continue
         if rel.get("type") not in valid_relations:

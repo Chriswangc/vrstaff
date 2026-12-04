@@ -151,16 +151,55 @@ CREATE TABLE user_roles (
 | role:manage | role | 管理角色与权限分配 |
 | team:manage | team | 管理团队 |
 | audit:read | audit | 查看审计日志 |
+| task:read | task | 查看任务台与审批中心 |
+| task:create | task | 创建任务 |
+| action:approve | action | 审批动作 |
+| action:execute | action | 执行动作（驱动任务运行器 / 巡检） |
+
+⭐ **2026-10-30（批次 8-M）补记**：最后 4 个权限码是 Slice 6（数字员工）加的，
+它们**曾经只存在于 `app/rbac.py` 的硬编码字典里**，没进 `permissions` 表
+⇒ 权限矩阵 UI 的勾选列表（列表来自这张表）里根本没有它们
+⇒ **自定义角色永远拿不到任务 / 审批类权限**（配了也没用：目录里勾不到）。
+现在这 4 个码已进目录表。**任何新增权限码都必须同时进这张表**，
+否则它对自定义角色就是不可授予的。
 
 **系统角色**（`roles` 表种子数据，`is_system=1`）：
 
 | 角色 | 权限 | 适用场景 |
 |------|------|----------|
-| admin | 全部权限 | 系统管理员 |
-| editor | doc:read:public, doc:read:internal, doc:write, doc:delete:own, doc:publish | 知识库编辑 |
-| viewer | doc:read:public | 普通查阅者 |
+| admin | 全部 17 项 | 系统管理员 |
+| editor | doc:read:public, doc:read:internal, doc:write, doc:delete:own, doc:publish, task:read, task:create, action:execute | 知识库编辑 |
+| viewer | doc:read:public, task:read | 普通查阅者 |
 
-**为什么 admin 也通过 RBAC？** admin 不是硬编码的"超级用户"，而是通过 `role_permissions` 关联表获得全部权限，保持模型一致性。未来创建"审计员""部门管理员"等自定义角色时，复用同一套机制。
+⭐⭐ **两份真相源，各有各的适用范围**（2026-10-30 批次 8-M 重新定稿）：
+
+| | 权限的真相源 | 可否在界面上改 | 改完何时生效 |
+|---|---|---|---|
+| **系统角色**（admin/editor/viewer） | **代码常量** `app/rbac.py::_SYSTEM_ROLE_PERMS` | **不可**（只读，后端 409） | —— |
+| **自定义角色** | **`role_permissions` 关联表** | 可（且必须可） | **下一个请求即生效**（无需重登） |
+
+**为什么这样分？**
+
+- **系统角色不可改**：它们的权限是**安全属性**（editor 刻意不给 `action:approve` ——
+  审批权与执行权分离是数字员工的核心承诺）。让管理员在界面上勾掉 `admin` 的
+  `role:manage`，等于给了他一个**不可逆的自锁**路径（改完没人能改回来）。
+  代码常量天然不可自锁。
+- **自定义角色必须可改且立刻生效**：这正是本系统"权限矩阵"这个功能存在的意义。
+  8-M 之前它是**假的** —— 自定义角色的 `role_id` 被原样传进字典查表，
+  `.get(name, set())` 恒返回空集 ⇒ 该用户所有受保护端点 403、连 public 文档都
+  检索不到；而界面照常显示"配了 N 个权限"。
+
+⭐ **鉴权只有一个入口**：`app/rbac.py::resolve_user_permissions(role_refs)`。
+- 输入可以是系统角色短名（`admin`）、系统角色 id（`role_admin`）或自定义角色 id；
+- **每次现查表、不缓存** ⇒ "改矩阵 → 下一个请求生效"是**结构保证**，
+  而不是靠"谁记得清缓存"维护的约定（失效逻辑漏一处 = 权限悄悄不更新，
+  而且**没有任何东西会红**）；
+- 系统角色的 id ↔ 短名映射表**全仓只有一份**（`SYSTEM_ROLE_ID_TO_NAME`），
+  `deps.py` / `providers.py` / `tasks/runner.py` 都从那里取。
+
+⭐ **界面不许许诺做不到的事**：`GET /api/admin/roles` 对系统角色返回的是
+**代码常量**（= 实际生效的那份），不是 `role_permissions` 表里的历史行
+⇒ 界面上的「权限数」永远等于用户真实能力。
 
 ### 1.4 密码策略与重置流程
 
@@ -369,6 +408,13 @@ update_document_permissions(doc_id, new_perm):
             → 无需修改实体属性 (权限通过 source_doc_ids 动态计算)
 ```
 
+> **实现状态（2026-12-05 评审修复）**：这条联动此前**只做了第 1 步**（只写 SQLite）。现在第 3 步
+> 已接上（`ingest.sync_document_permission_stores`，失败不回滚但响应里 `neo4j_synced=false`）。
+> **第 2 步（向量库 chunk metadata）仍未实现**：当前没有任何读取方消费分块上的权限标签（检索权限
+> 全部由 SQLite → permitted_doc_ids 决定），旧值不会放宽访问；Milvus 的 upsert 语义未经真实验证，
+> 实施前必须先在真实 Milvus 上验证。实体来源（`source_doc_ids`）的写入/回填/删除见
+> `design/kg-schema.md` 的「实现状态」。
+
 ### 2.6 数据回填迁移
 
 ```python
@@ -482,11 +528,25 @@ CREATE INDEX idx_audit_created ON audit_log(created_at);
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| GET | `/api/admin/roles` | 角色列表 |
+| GET | `/api/admin/roles` | 角色列表（系统角色的 `permissions` 返回**生效**的那份） |
 | POST | `/api/admin/roles` | 创建自定义角色 |
-| PUT | `/api/admin/roles/{id}` | 修改角色权限 |
+| PUT | `/api/admin/roles/{id}` | 修改角色权限（**系统角色改矩阵 → 409**） |
 | DELETE | `/api/admin/roles/{id}` | 删除角色（系统角色不可删） |
-| GET | `/api/admin/permissions` | 权限清单 |
+| GET | `/api/admin/permissions` | 权限清单（= 可授予的权限码全集） |
+
+⭐ **2026-10-30（批次 8-M）补记 —— 三条"不许谎报"的硬约束**：
+
+1. **系统角色矩阵只读**：`PUT /api/admin/roles/{system_role_id}` 带
+   `permission_ids` ⇒ **409**。
+   界面（`RoleManager.tsx`）同时把勾选框禁用 ⇒ **两层都在**。
+   只做前端那一层 = "靠藏按钮"，直调接口照样能改。
+2. **悬空 id 一律拒**：`permission_ids` 里出现 `permissions` 表里不存在的 id ⇒
+   **400**；`role_ids` 里出现 `roles` 表里不存在的 id ⇒ **400**。
+   （关联表没有外键约束，不校验就能写进去 ⇒ 界面显示"配了"、鉴权查不到。）
+3. **最后一个 admin 不可降级**：`PUT /api/admin/users/{id}` 若会让
+   **持有 `role_admin` 的用户数变成 0** ⇒ **409**。
+   降级后没人还有 `role:manage` / `user:manage` ⇒ 永远没人能改回来（永久锁死）。
+   ⇒ 与"系统角色矩阵不可编辑"合起来，系统角色这条路上**没有自锁路径**。
 
 ### 4.4 团队管理 API（需 `team:manage`）
 
@@ -531,8 +591,8 @@ def require_permission(code: str):
 ```python
 # main.py: allow_origins 从 ["*"] 收紧为指定前端地址
 allow_origins=[
-    "http://localhost:5173",   # Vite dev 默认端口
-    "http://localhost:3000",
+    "http://localhost:3100",   # Vite dev 默认端口
+    "http://localhost:3100",
 ]
 # 移除 allow_credentials=True（JWT 不依赖 cookie）
 ```

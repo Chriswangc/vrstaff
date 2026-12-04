@@ -17,10 +17,33 @@
 
 import os
 import sys
+from unittest.mock import MagicMock, patch
+
 import pytest
-from unittest.mock import patch, MagicMock
+
+from tests._hermetic import no_extensions
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+
+# ⭐ 测试期「没配扩展源」闸门（批次 7-AD）—— 本文件实测会拉起 MCP stdio
+#   子进程: 第五路(扩展源召回) 与 agent 工具注册中心都靠
+#   `app.api.extensions.list_enabled()` 决定"要不要真跑扩展源", 而
+#   extensions 表被播种了 4 个 enabled=1 的内置 demo MCP server
+#   ⇒ 每个都真跑一遍 ⇒ 每个拉起一个 stdio 子进程
+#   (2026-10-24 全量审计: 整个 backend/tests 共 108 次, 其中 70 次是「意外」)。
+#   本文件测的不是扩展源 ⇒ 清单置空(语义 = "没配扩展源")。
+#   ⭐ 为什么闸门在**文件里**不在 conftest 里: conftest 的
+#   `_reset_app_modules` 每个用例前后把 sys.modules 里的 app.* 整个清掉
+#   ⇒ conftest 级 autouse 装在 app.* 上的补丁**活不过一个用例**
+#   (实测: 补丁装上了, 下一个用例模块对象被换掉, 补丁随旧对象被丢弃)。
+#   文件级 fixture 晚于它 ⇒ 补丁打在**活着的**模块对象上。
+#   详见 tests/test_mcp_spawn_guard.py。
+@pytest.fixture(autouse=True)
+def _no_extension_sources():
+    """测试期默认「没配扩展源」⇒ 第五路与工具注册中心不起 MCP 子进程。"""
+    with no_extensions():
+        yield
 
 
 def _mock_chroma_store(docs_per_collection: dict):
@@ -71,13 +94,12 @@ def test_hybrid_retrieve_filters_by_permitted_doc_ids_chroma():
         ],
     })
     fake_bm25 = _mock_bm25([])
-    fake_weknora = MagicMock(search=MagicMock(return_value=[]))
 
     with patch("app.retrieval.graph_rag.get_chroma_store", return_value=fake_chroma), \
          patch("app.retrieval.graph_rag.get_bm25", return_value=fake_bm25), \
          patch("app.retrieval.graph_rag.search_weknora", return_value=[]), \
          patch("app.retrieval.graph_rag.get_neo4j_driver") as mock_neo4j, \
-         patch("app.retrieval.graph_rag.get_entity_neighbors", return_value=[]), \
+         patch("app.retrieval.graph_rag.get_entity_neighbors_batch", return_value={}), \
          patch("app.retrieval.graph_rag.reranker") as mock_reranker:
         # reranker 直接返回原序
         mock_reranker.rerank = lambda q, texts, top_n: [
@@ -251,11 +273,10 @@ def test_knowledge_agent_reads_state_user_context():
 
 def test_troubleshoot_agent_reads_state_user_context():
     """TroubleshootingAgent.__call__ 同样从 state 读 user context."""
-    from app.graph.state import create_initial_state
-    from app.agents import troubleshoot as ts_mod
-
     # 触发 dynamic import of diagnostic module (在 agent 内部 lazy import)
     import app.agents.diagnostic  # noqa: F401
+    from app.agents import troubleshoot as ts_mod
+    from app.graph.state import create_initial_state
 
     state = create_initial_state(
         user_message="ERR-SYS5001",
@@ -266,7 +287,8 @@ def test_troubleshoot_agent_reads_state_user_context():
         permitted_doc_ids=["d_public", "d_internal"],
     )
     with patch.object(ts_mod, "grounded_retrieve") as mock_gr, \
-         patch("app.agents.diagnostic.DiagnosticAgent") as mock_diag:
+         patch("app.agents.diagnostic.DiagnosticAgent"), \
+         patch("app.agents.troubleshoot.get_llm") as mock_llm:
         # grounded_retrieve 命中 → 不走 diagnostic 路径
         mock_gr.return_value = {
             "merged": [{"content": "some match", "source": "kb"}],
@@ -277,6 +299,9 @@ def test_troubleshoot_agent_reads_state_user_context():
             "graph_results": [], "weknora_results": [],
             "reranked": False,
         }
+        # LLM 返回固定 AIMessage, 避免打到真实 API
+        from langchain_core.messages import AIMessage
+        mock_llm.return_value.invoke.return_value = AIMessage(content="排查结果")
         ts_mod.TroubleshootingAgent()(state)
 
     call_kwargs = mock_gr.call_args.kwargs
@@ -291,9 +316,6 @@ def test_troubleshoot_agent_reads_state_user_context():
 def test_chat_endpoint_viewer_excludes_confidential_chunks():
     """端到端 SSE: viewer 发问 → 后端计算 permitted=[d_public] →
     retrieval 召回仅 d_public → context_text 不含 conf 文档字串."""
-    import asyncio
-    import json as _json
-    from unittest.mock import patch, MagicMock, AsyncMock
 
     # 这个测试需 chat 端点 + graph 执行, 复杂 mock.
     # 直接验证: 写一段最小逻辑 — viewer permitted_doc_ids 计算后,

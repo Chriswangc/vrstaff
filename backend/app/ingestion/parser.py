@@ -18,9 +18,11 @@
 
 import io
 
-from pypdf import PdfReader
 from docx import Document as DocxDocument
-
+from docx.oxml.ns import qn  # ⭐ 显式导入: docx.oxml.ns 的模块属性访问 mypy 看不见
+from docx.table import Table
+from docx.text.paragraph import Paragraph
+from pypdf import PdfReader
 
 # 支持的文件类型（扩展名 → 类型标识）
 SUPPORTED_TYPES = {
@@ -57,22 +59,49 @@ def parse_pdf(content: bytes) -> str:
 
 
 def parse_docx(content: bytes) -> str:
-    """解析 Word：段落文本 + 表格单元格文本"""
+    """解析 Word：按**文档原始顺序**提取段落与表格文本。
+
+    ⚠️ 为什么必须按原顺序、而不是"先所有段落、再所有表格":
+       doc.paragraphs 与 doc.tables 是两个独立视图, 各自有序但**互相不知道
+       对方的相对位置**。分开遍历得到的是"通篇正文 + 文末一堆表格"。
+       真实文档的结构恰恰相反 —— 表格是夹在正文里解释的, 比如
+       「2 响应时效承诺」下那张 SLA 表, 讲的是"时效从什么时候起算"。
+       顺序一打乱, 表格与它的解释就分家了, 切块后二者落进不同 chunk,
+       检索"时效从什么时候起算"时命中的是那句话而不是那张表, 答案就缺了
+       真正承载答案的那一半。
+
+    iter_inner_content() 是 python-docx 1.x 提供的**文档序**迭代器
+    (产出 Paragraph / Table), 老版本没有, 故留 body 子元素遍历的兜底。
+    """
     doc = DocxDocument(io.BytesIO(content))
-    parts = []
+    parts: list[str] = []
 
-    # 段落
-    for para in doc.paragraphs:
-        if para.text.strip():
-            parts.append(para.text.strip())
+    def _para_text(p) -> None:
+        if p.text.strip():
+            parts.append(p.text.strip())
 
-    # 表格（表格信息往往重要，不能丢）
-    for table in doc.tables:
-        for row in table.rows:
+    def _table_text(t) -> None:
+        for row in t.rows:
             cells = [c.text.strip() for c in row.cells if c.text.strip()]
             if cells:
                 parts.append(" | ".join(cells))
 
+    inner = getattr(doc, "iter_inner_content", None)
+    if callable(inner):
+        for item in inner():
+            if hasattr(item, "rows"):  # Table
+                _table_text(item)
+            else:                     # Paragraph
+                _para_text(item)
+        return "\n\n".join(parts)
+
+    # 兜底: 老版 python-docx, 按 body 子元素顺序手工分派
+    p_tag, t_tag = qn("w:p"), qn("w:tbl")
+    for child in doc.element.body:
+        if child.tag == p_tag:
+            _para_text(Paragraph(child, doc))
+        elif child.tag == t_tag:
+            _table_text(Table(child, doc))
     return "\n\n".join(parts)
 
 

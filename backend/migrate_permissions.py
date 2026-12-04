@@ -17,10 +17,9 @@
 ================================================================
 """
 
-import json
 import sqlite3
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 # 允许从 backend 目录运行
@@ -37,7 +36,7 @@ except ImportError as e:
     _ensure_documents_table = None
 
 try:
-    from app.api.conversation import init_db, ensure_db
+    from app.api.conversation import ensure_db, init_db
 except ImportError as e:
     print(f"  [!] 缺重依赖, conversation 部分跳过: {e}")
     init_db = None
@@ -47,6 +46,7 @@ except ImportError as e:
 # 当用户从项目根目录 (而非 backend/) 跑 python backend/migrate_permissions.py 时
 # settings.SQLITE_PATH 默认 "./data/conversations.db" 相对 CWD 解析, ./data 可能不存在.
 from pathlib import Path as _Path
+
 _sqlite_parent = _Path(settings.SQLITE_PATH).parent
 _sqlite_parent.mkdir(parents=True, exist_ok=True)
 # 若是相对路径, 提示用户绝对路径解析结果 (避免静默写错地方)
@@ -54,7 +54,7 @@ print(f"[init] SQLite 父目录: {_sqlite_parent.resolve()} (exists={_sqlite_par
 
 
 def _now():
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def migrate_sqlite() -> dict:
@@ -86,19 +86,27 @@ def migrate_sqlite() -> dict:
         read_deny_user TEXT DEFAULT '[]',
         security_level TEXT DEFAULT 'public'
     )""")
-    for col, typedef in [
-        ("author_id", "TEXT"),
-        ("team_id", "TEXT DEFAULT 'team_default'"),
-        ("is_public", "INTEGER DEFAULT 1"),
-        ("doc_status", "TEXT DEFAULT 'published'"),
-        ("read_deny_user", "TEXT DEFAULT '[]'"),
-        ("security_level", "TEXT DEFAULT 'public'"),
-    ]:
-        try:
-            cur.execute(f"ALTER TABLE documents ADD COLUMN {col} {typedef}")
-            print(f"  [+] documents ADD COLUMN {col}")
-        except sqlite3.OperationalError:
-            pass  # 列已存在
+    # ⚠️ 逐条字面量 DDL + PRAGMA 判存在: 不给"拼接 SQL"留形状 (安全门禁),
+    #   且幂等 —— 列已存在时跳过。
+    existing_cols = {r[1] for r in cur.execute("PRAGMA table_info(documents)")}
+    if "author_id" not in existing_cols:
+        cur.execute("ALTER TABLE documents ADD COLUMN author_id TEXT")
+        print("  [+] documents ADD COLUMN author_id")
+    if "team_id" not in existing_cols:
+        cur.execute("ALTER TABLE documents ADD COLUMN team_id TEXT DEFAULT 'team_default'")
+        print("  [+] documents ADD COLUMN team_id")
+    if "is_public" not in existing_cols:
+        cur.execute("ALTER TABLE documents ADD COLUMN is_public INTEGER DEFAULT 1")
+        print("  [+] documents ADD COLUMN is_public")
+    if "doc_status" not in existing_cols:
+        cur.execute("ALTER TABLE documents ADD COLUMN doc_status TEXT DEFAULT 'published'")
+        print("  [+] documents ADD COLUMN doc_status")
+    if "read_deny_user" not in existing_cols:
+        cur.execute("ALTER TABLE documents ADD COLUMN read_deny_user TEXT DEFAULT '[]'")
+        print("  [+] documents ADD COLUMN read_deny_user")
+    if "security_level" not in existing_cols:
+        cur.execute("ALTER TABLE documents ADD COLUMN security_level TEXT DEFAULT 'public'")
+        print("  [+] documents ADD COLUMN security_level")
 
     # 2. documents 默认值填充 (仅对 author_id IS NULL 的旧文档)
     cur.execute(
@@ -197,7 +205,8 @@ def migrate_chromadb() -> dict:
         ids = result.get("ids") or []
         metas = result.get("metadatas") or []
         updates = []
-        for cid, meta in zip(ids, metas):
+        # strict=True: Milvus 契约上 ids/metas 等长, 错位时中止迁移而非写错元数据
+        for cid, meta in zip(ids, metas, strict=True):
             new_meta = dict(meta or {})
             new_meta.setdefault("author_id", "admin")
             new_meta.setdefault("team_id", "team_default")
@@ -248,8 +257,10 @@ def seed_admin_if_empty() -> bool:
     """users 表为空时, 创建默认 admin (与 admin_api.seed_initial_admin 等效).
     返回是否创建了新 admin.
     """
+    import secrets
+    import string
+
     from app.auth.password import hash_password
-    import secrets, string
 
     conn = sqlite3.connect(settings.SQLITE_PATH)
     try:
@@ -257,8 +268,13 @@ def seed_admin_if_empty() -> bool:
         if n > 0:
             print(f"  [=] users 表已有 {n} 个用户, 跳过 admin seed")
             return False
-        alphabet = string.ascii_letters + string.digits
-        initial = "admin" + "".join(secrets.choice(alphabet) for _ in range(12))
+        # 固定密码 (本地开发, 从 .env 注入) 或随机密码 (生产默认)
+        # ⚠️ 与 app/api/admin.py:seed_initial_admin 保持同一取值来源
+        if settings.ADMIN_SEED_PASSWORD:
+            initial = settings.ADMIN_SEED_PASSWORD
+        else:
+            alphabet = string.ascii_letters + string.digits
+            initial = "admin" + "".join(secrets.choice(alphabet) for _ in range(12))
         conn.execute(
             "INSERT INTO users (id, username, password_hash, must_change_password, "
             "team_id, status, created_at, updated_at) "
@@ -277,7 +293,7 @@ def seed_admin_if_empty() -> bool:
         )
         conn.commit()
         print(f"  [+] 默认 admin 已创建, 初始密码: {initial}")
-        print(f"      (请登录后立即改密)")
+        print("      (请登录后立即改密)")
         return True
     finally:
         conn.close()

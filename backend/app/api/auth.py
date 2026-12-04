@@ -12,28 +12,27 @@
 ================================================================
 """
 
-from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
+from app.api.deps import UserContext, get_current_user
 from app.auth.jwt_handler import (
+    decode_token,
     issue_access_token,
     issue_refresh_token,
-    decode_token,
 )
-from app.auth.providers import LocalAuthProvider
 from app.auth.password import (
     hash_password,
-    verify_password,
     validate_password_strength,
+    verify_password,
 )
+from app.auth.providers import LocalAuthProvider
 from app.auth.user_repo import (
+    get_role_labels,
     get_user_by_username,
     update_password_hash,
 )
-from app.api.deps import get_current_user, UserContext
-
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -59,8 +58,16 @@ class ChangePasswordRequest(BaseModel):
 class UserSummary(BaseModel):
     id: str
     username: str
-    team_id: Optional[str] = None
+    team_id: str | None = None
     roles: list[str] = []
+    # ⭐ 权限码 (2026-10-30 批次 8-O)。
+    #   前端的能力判断必须按**权限码**, 不能按角色名 ——
+    #   自定义角色在 roles 里是 role_<hex12>, 按角色名判一个能力都判不出来,
+    #   而后端是放行的 ⇒ 界面显示的权限与实际生效的权限脱节。
+    permissions: list[str] = []
+    # ⭐ 角色引用 → 显示名。键与 roles 数组**逐字一致**。
+    #   自定义角色的显示名来自 roles.name, 免得界面上摆一串内部标识。
+    role_labels: dict[str, str] = {}
 
 
 class LoginResponse(BaseModel):
@@ -106,8 +113,33 @@ def login(req: LoginRequest):
             username=user["username"],
             team_id=user["team_id"],
             roles=user["roles"],
+            permissions=user.get("permissions", []),
+            role_labels=user.get("role_labels", {}),
         ),
         must_change_password=user["must_change_password"],
+    )
+
+
+@router.get("/me", response_model=UserSummary)
+def me(user: UserContext = Depends(get_current_user)):
+    """当前用户 (角色 / 权限 / 显示名**现查**).
+
+    ⭐⭐ 为什么必须有这个端点 (2026-10-30 批次 8-O):
+      登录时前端把 user 写进 localStorage 就**冻结**了, 而后端每个请求都现查
+      user_roles ⇒ 管理员改了角色之后, **后端立刻生效、界面却要重新登录才看得到**:
+        · 提权 (viewer → editor): 后端放行, 但界面里「新建任务/运行」按钮不出现
+          ⇒ 用户以为权限没生效。
+        · 降权 (editor → viewer): 后端 403, 但界面里按钮还在
+          ⇒ 点了就报错 —— 而藏按钮的本意正是"别给注定 403 的用户摆死按钮"。
+      这个端点让**刷新页面**就足以拿到最新角色, 重新登录不再是唯一途径。
+    """
+    return UserSummary(
+        id=user.id,
+        username=user.username,
+        team_id=user.team_id,
+        roles=user.roles,
+        permissions=sorted(user.permissions),
+        role_labels=get_role_labels(user.roles),
     )
 
 
@@ -120,7 +152,7 @@ def refresh(req: RefreshRequest):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid refresh token",
-        )
+        ) from None
     if payload.get("type") != "refresh":
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -162,7 +194,7 @@ def change_password(
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=str(e),
-        )
+        ) from e
     update_password_hash(db_user["id"], hash_password(req.new_password))
     return {"ok": True}
 

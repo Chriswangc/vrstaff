@@ -12,14 +12,14 @@
 ================================================================
 """
 
+import logging
+
 import httpx
+from fastapi import APIRouter, Depends, HTTPException
 
-from fastapi import APIRouter, HTTPException, Depends
-
-from app.retrieval.weknora_client import health_check, search_weknora
+from app.api.deps import UserContext, get_current_user
 from app.config import settings
-from app.api.deps import get_current_user, UserContext
-
+from app.retrieval.weknora_client import health_check, search_weknora
 
 router = APIRouter(prefix="/api/weknora", tags=["weknora"])
 
@@ -98,5 +98,10 @@ def search_knowledge(
     try:
         return search_weknora(query, kb_ids=kb_list)
     except Exception as e:
-        print(f'[WeKnora API] search 异常: {type(e).__name__}: {e}')
-        raise HTTPException(status_code=500, detail=str(e))
+        # ⚠️ logger 而非 print(约定 #14): 外部知识库不可用是必须能被告警采集的
+        #   故障 —— graph_rag 把 WeKnora 当"可降级的一路", 而降级是否真的发生过
+        #   只有日志知道。用 print 的话, "五路里少了一路"就变成了无声故障。
+        logging.getLogger(__name__).warning(
+            "[WeKnora API] search 异常: %s: %s", type(e).__name__, e
+        )
+        raise HTTPException(status_code=500, detail=str(e)) from e

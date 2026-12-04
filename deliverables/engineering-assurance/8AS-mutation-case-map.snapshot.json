@@ -1,0 +1,125 @@
+{
+  "_note": "2026-11-07 批次 8-AS 的**后端侧实测快照**。与 7X/8Y/8AG~8AR 同形。本批 9 条一对一变异(office_endpoint 4 + chief_consult 1 + office 推导层 4)。",
+  "_snapshot_of_commit": "working-tree@8-AS",
+  "_measured_at": "2026-11-07T03:54+0800",
+  "_scope": "批次 8-AS: office_endpoint 4(排序/last_action/active_task_count/degraded) + await_reply 1 + office 推导层 4(排序键/空输入/终态/queued/idle)",
+  "_schema": 1,
+  "_case_name_forms": {
+    "pytest": "backend/tests/x.py::TestC::test_a[param]"
+  },
+  "entries_total": 9,
+  "cases_total": 48,
+  "mapping": {
+    "office 的 last_action 恒返回字典（从未行动也谎报行动过）": {
+      "tests": [
+        "tests/test_office_endpoint.py"
+      ],
+      "cases": [
+        "backend/tests/test_office_endpoint.py::TestHonestyAboutLiveness::test_last_action_is_null_when_never_acted"
+      ]
+    },
+    "office 的 active_task_count 恒 0（聚合计数被吞）": {
+      "tests": [
+        "tests/test_office_endpoint.py"
+      ],
+      "cases": [
+        "backend/tests/test_office_endpoint.py::TestWorkStateMapping::test_active_task_count"
+      ]
+    },
+    "office 的 degraded 判定摘除（healthy 谎报 degraded）": {
+      "tests": [
+        "tests/test_office_endpoint.py"
+      ],
+      "cases": [
+        "backend/tests/test_office_endpoint.py::TestDegradationIsNotIdle::test_degraded_active_tasks_yield_unknown",
+        "backend/tests/test_office_endpoint.py::TestDegradationIsNotIdle::test_degraded_stats_yield_unknown_not_idle",
+        "backend/tests/test_office_endpoint.py::TestDegradationIsNotIdle::test_healthy_response_is_not_degraded",
+        "backend/tests/test_office_endpoint.py::TestHonestyAboutLiveness::test_last_action_is_null_when_never_acted",
+        "backend/tests/test_office_endpoint.py::TestHonestyAboutLiveness::test_no_inflight_claim_in_payload",
+        "backend/tests/test_office_endpoint.py::TestOfficeEndpointShape::test_employee_fields_present",
+        "backend/tests/test_office_endpoint.py::TestOfficeEndpointShape::test_lists_all_six_employees_on_empty_db",
+        "backend/tests/test_office_endpoint.py::TestOfficeEndpointShape::test_sorted_by_employee_id",
+        "backend/tests/test_office_endpoint.py::TestOfficeEndpointShape::test_viewer_can_read",
+        "backend/tests/test_office_endpoint.py::TestWorkStateMapping::test_active_task_count",
+        "backend/tests/test_office_endpoint.py::TestWorkStateMapping::test_current_task_is_the_most_recently_updated",
+        "backend/tests/test_office_endpoint.py::TestWorkStateMapping::test_empty_db_all_idle",
+        "backend/tests/test_office_endpoint.py::TestWorkStateMapping::test_executing_task_is_running",
+        "backend/tests/test_office_endpoint.py::TestWorkStateMapping::test_queued_task_is_queued",
+        "backend/tests/test_office_endpoint.py::TestWorkStateMapping::test_stats_present_for_employee_without_tasks",
+        "backend/tests/test_office_endpoint.py::TestWorkStateMapping::test_terminal_task_is_idle",
+        "backend/tests/test_office_endpoint.py::TestWorkStateMapping::test_waiting_approval_count_is_independent",
+        "backend/tests/test_office_endpoint.py::TestWorkStateMapping::test_waiting_approval_task_is_its_own_state"
+      ]
+    },
+    "consult 派单的 await_reply 标记被摘（回环判据失明）": {
+      "tests": [
+        "tests/graph/test_chief_consult_loop_guard.py"
+      ],
+      "cases": [
+        "backend/tests/graph/test_chief_consult_loop_guard.py::TestConsultDispatchCompleteness::test_consult_dispatch_carries_employee_question_await"
+      ]
+    },
+    "pick_current_task 的排序键被摘（最近更新语义失效）": {
+      "tests": [
+        "tests/test_office_derivation.py"
+      ],
+      "cases": [
+        "backend/tests/test_office_derivation.py::TestPickCurrentTask::test_falls_back_to_created_at",
+        "backend/tests/test_office_derivation.py::TestPickCurrentTask::test_picks_most_recently_updated"
+      ]
+    },
+    "pick_current_task 空输入不返回 None（返回垃圾行）": {
+      "tests": [
+        "tests/test_office_derivation.py"
+      ],
+      "cases": [
+        "backend/tests/test_office_derivation.py::TestPickCurrentTask::test_falls_back_to_created_at",
+        "backend/tests/test_office_derivation.py::TestPickCurrentTask::test_ignores_terminal_even_if_newer",
+        "backend/tests/test_office_derivation.py::TestPickCurrentTask::test_none_when_all_terminal",
+        "backend/tests/test_office_derivation.py::TestPickCurrentTask::test_none_when_empty",
+        "backend/tests/test_office_derivation.py::TestPickCurrentTask::test_picks_most_recently_updated",
+        "backend/tests/test_office_derivation.py::TestPickCurrentTask::test_treats_dirty_status_name_as_terminal",
+        "backend/tests/test_office_endpoint.py::TestWorkStateMapping::test_current_task_is_the_most_recently_updated"
+      ]
+    },
+    "_classify_status 的终态分组被摘（终态任务被算进工作态）": {
+      "tests": [
+        "tests/test_office_derivation.py"
+      ],
+      "cases": [
+        "backend/tests/test_office_derivation.py::TestDeriveWorkState::test_terminal_tasks_do_not_make_busy[CANCELLED]",
+        "backend/tests/test_office_derivation.py::TestDeriveWorkState::test_terminal_tasks_do_not_make_busy[DONE]",
+        "backend/tests/test_office_derivation.py::TestDeriveWorkState::test_terminal_tasks_do_not_make_busy[FAILED]"
+      ]
+    },
+    "WorkStatePriority 的 queued 档被摘（排队被算成别态）": {
+      "tests": [
+        "tests/test_office_derivation.py"
+      ],
+      "cases": [
+        "backend/tests/test_office_derivation.py::TestDeriveWorkState::test_queued_statuses[PENDING]",
+        "backend/tests/test_office_derivation.py::TestDeriveWorkState::test_queued_statuses[PLANNED]",
+        "backend/tests/test_office_derivation.py::TestMultiTaskDerivation::test_many_queued_still_queued"
+      ]
+    },
+    "无任务时的 idle 推导被摘（空输入不再是 idle）": {
+      "tests": [
+        "tests/test_office_derivation.py"
+      ],
+      "cases": [
+        "backend/tests/test_office_derivation.py::TestDeriveWorkState::test_missing_status_yields_unknown",
+        "backend/tests/test_office_derivation.py::TestDeriveWorkState::test_queued_statuses[PENDING]",
+        "backend/tests/test_office_derivation.py::TestDeriveWorkState::test_queued_statuses[PLANNED]",
+        "backend/tests/test_office_derivation.py::TestDeriveWorkState::test_terminal_tasks_do_not_make_busy[CANCELLED]",
+        "backend/tests/test_office_derivation.py::TestDeriveWorkState::test_terminal_tasks_do_not_make_busy[DONE]",
+        "backend/tests/test_office_derivation.py::TestDeriveWorkState::test_terminal_tasks_do_not_make_busy[FAILED]",
+        "backend/tests/test_office_derivation.py::TestDeriveWorkState::test_unknown_status_yields_unknown_not_idle",
+        "backend/tests/test_office_derivation.py::TestDeriveWorkState::test_waiting_approval_is_its_own_state",
+        "backend/tests/test_office_derivation.py::TestMultiTaskDerivation::test_many_queued_still_queued",
+        "backend/tests/test_office_derivation.py::TestMultiTaskDerivation::test_running_wins_over_waiting_approval",
+        "backend/tests/test_office_derivation.py::TestMultiTaskDerivation::test_waiting_approval_wins_over_queued",
+        "backend/tests/test_office_derivation.py::TestMultiTaskDerivation::test_waiting_count_is_independent_of_main_state"
+      ]
+    }
+  }
+}

@@ -1,0 +1,76 @@
+{
+  "_note": "批次 8-AT: 4 条新变异(2 trace 窗口 + 2 用户名解析) --only 实跑, 连带既有 [8-L]/[8-N] 各 1 条; 6/6 red",
+  "_snapshot_of_commit": "921d5f4",
+  "_measured_at": "2026-11-07",
+  "_scope": "trace 窗口 / 用户名解析 --only 子集",
+  "_schema": 1,
+  "_case_name_forms": {
+    "pytest": "backend/tests/x.py::TestC::test_a[param] —— 过滤形态 = **整条 nodeid**",
+    "vitest": "tests/x.test.tsx > suite > case —— 过滤形态 = **去掉第一段**后, 把 suite 路径与用例名用**空格**连接, 再**转义 + ^...$ 锚定**"
+  },
+  "entries_total": 6,
+  "cases_total": 15,
+  "distinct_cases": 13,
+  "_measured_entries": 6,
+  "_red_entries": 6,
+  "_not_ran": [],
+  "mapping": {
+    "[8-L] trace 窗口不再按保留期收敛(又声称近 30 天)": {
+      "tests": [
+        "tests/test_count_semantics.py"
+      ],
+      "cases": [
+        "backend/tests/test_count_semantics.py::TestTraceWindowHonesty::test_window_is_capped_by_retention",
+        "backend/tests/test_count_semantics.py::TestTraceWindowHonesty::test_data_older_than_retention_is_not_counted"
+      ]
+    },
+    "trace 窗口 clamp 的 min 被改成 max（请求天数被放大成保留期）": {
+      "tests": [
+        "tests/test_count_semantics.py"
+      ],
+      "cases": [
+        "backend/tests/test_count_semantics.py::TestTraceWindowHonesty::test_window_is_capped_by_retention",
+        "backend/tests/test_count_semantics.py::TestTraceWindowHonesty::test_window_never_exceeds_request",
+        "backend/tests/test_count_semantics.py::TestTraceWindowHonesty::test_data_older_than_retention_is_not_counted"
+      ]
+    },
+    "trace 窗口的保留期开关分支摘除（关闭保留期仍硬砍窗口）": {
+      "tests": [
+        "tests/test_count_semantics.py"
+      ],
+      "cases": [
+        "backend/tests/test_count_semantics.py::TestTraceWindowHonesty::test_window_equals_request_when_retention_disabled"
+      ]
+    },
+    "[8-N] 用户名解析只认 user_id 一套口径(存量 username 解析不出)": {
+      "tests": [
+        "tests/tasks/test_display_names.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_display_names.py::TestUserDisplayNameResolution::test_n1_resolves_by_username",
+        "backend/tests/tasks/test_display_names.py::TestUserDisplayNameResolution::test_n1_both_calibers_resolve_to_the_same_name",
+        "backend/tests/tasks/test_display_names.py::TestActorNameResolution::test_n3_user_prefixed_actor_with_username"
+      ]
+    },
+    "用户名解析只认 username 口径（user_id 引用解析不出来）": {
+      "tests": [
+        "tests/tasks/test_display_names.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_display_names.py::TestUserDisplayNameResolution::test_n1_resolves_by_user_id",
+        "backend/tests/tasks/test_display_names.py::TestActorNameResolution::test_n3_user_prefixed_actor",
+        "backend/tests/tasks/test_display_names.py::TestApiCarriesDisplayNames::test_n5_approvals_carry_requested_by_name_and_task_title",
+        "backend/tests/tasks/test_display_names.py::TestApiCarriesDisplayNames::test_n5_actions_carry_approved_by_name",
+        "backend/tests/tasks/test_display_names.py::TestApiCarriesDisplayNames::test_n5_events_carry_actor_name"
+      ]
+    },
+    "用户名解析的空输入给占位符（认不出的引用也进映射）": {
+      "tests": [
+        "tests/tasks/test_display_names.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_display_names.py::TestUserDisplayNameResolution::test_n2_empty_input_returns_empty_map"
+      ]
+    }
+  }
+}

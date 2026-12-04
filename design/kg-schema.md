@@ -334,3 +334,21 @@ SET d.is_public = $is_public,
 ```
 
 **为什么实体节点不需要更新？** 因为可见性 = `ANY(source_doc_ids IN permitted_doc_ids)`，而 `permitted_doc_ids` 是运行时计算的最新结果。这是单一事实源 + 实时生效架构。
+
+### 实现状态（2026-12-05 评审修复）
+
+上面这套设计写下来之后一直没有落地：**没有任何代码写 `source_doc_ids`**，可见性子句的第一析取项
+`NOT 'Document' IN labels(n)` 对所有实体恒为真——用户从私密文档里抽出的实体全员可见。现在：
+
+- **写入 / 回填 / 删除**：`backend/app/kg/entity_provenance.py`。导入时写来源；启动时按已有的
+  MENTIONS 边回填存量；删除文档时把这份文档从来源里摘掉，导入建出且再无来源的实体一并删除。
+- **多了一个出身标记 `ingest_created`**（bool，导入 `ON CREATE` 才打）。可见性先看出身再看来源：
+  不是导入建出的节点（内置种子，或与种子同名合并的节点）始终可见；导入建出的才按
+  `ANY(source_doc_ids IN permitted_doc_ids)` 授权。原因是实体按 name+label 与种子合并——
+  「有来源就按来源授权」会让种子节点因为被一份私密文档提到过而对其他人消失。
+- **存量实体的出身判定**：导入侧有史以来只给实体写过 `name` + `description`，而种子节点必带自有属性
+  （`status` / `answer` / `tier` …）⇒「被文档提到 + 除 name/description 外没有任何属性」= 导入建出。
+- **黑名单**：`read_deny_user` 在图里是 JSON **字符串**，`NOT $user_id IN e.read_deny_user` 对字符串
+  恒为 False（取反恒真，等于没有黑名单）。现由 `kg/queries._not_denied_clause` 按存储形态判定。
+- **仍未实现**：边（Relationship）上的 `source_doc_ids`——文档抽取的关系没有来源记录，删除文档后
+  关系仍在（只泄露结构，不带正文）。

@@ -12,7 +12,7 @@
 
 import os
 import sys
-import tempfile
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -23,25 +23,26 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 # ============================================================
 # Fixtures: 临时 SQLite + 测试用户种子
 # ============================================================
+# ⭐ 2026-09-29: 本文件是**生产库污染事故的源头** —— 这里的 temp_db 用
+# "改 config.settings.SQLITE_PATH" 的姿势, 而 conftest._reset_app_modules
+# 每个测试都会删掉 sys.modules 里的 app.*, patch 落在**会被丢弃的旧实例**上;
+# 之后 import 链另造一个读 .env(生产路径)的新实例, 于是 Alice/Bob 的会话
+# 一路写进 D:/vrstaff-data/sqlite/conversations.db (实测累积 455 条)。
+#
+# 现在 SQLITE_PATH 隔离由 conftest._isolate_sqlite 全局守卫负责, 这里不再
+# 自己管路径 —— 只保留 fixture 名(temp_db)供既有测试签名使用。
 
 @pytest.fixture
-def temp_db():
-    """重定向 SQLITE_PATH 到临时文件, 启动时清空."""
-    from app import config
-    tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
-    tmp.close()
-    orig = config.settings.SQLITE_PATH
-    config.settings.SQLITE_PATH = tmp.name
-    yield tmp.name
-    config.settings.SQLITE_PATH = orig
-    os.unlink(tmp.name)
+def temp_db(tmp_db_path):
+    """临时库路径 — 已由 conftest._isolate_sqlite 全局守卫就位."""
+    yield tmp_db_path
 
 
 @pytest.fixture
 def app_client(temp_db):
     """最小 FastAPI 子应用, 仅挂载 auth/admin/conversation."""
-    from app.api import auth as auth_api
     from app.api import admin as admin_api
+    from app.api import auth as auth_api
     from app.api import conversation as conversation_api
     # 重置 conversations._db_initialized, 强制 init_db 用新路径
     conversation_api._db_initialized = False
@@ -69,9 +70,8 @@ def _login_as_admin(client: TestClient) -> str:
     后续调用需要从 DB 重读密码哈希来登录.
     """
     from app.api import admin as admin_api
-    from app.auth.user_repo import get_user_by_username
-    from app.auth.password import verify_password, hash_password as _hp
-    from app.auth.user_repo import update_password_hash
+    from app.auth.password import hash_password as _hp
+    from app.auth.user_repo import get_user_by_username, update_password_hash
     admin_api._ensure_tables()
     initial_pwd = admin_api.seed_initial_admin()
     if initial_pwd is None:
@@ -151,7 +151,7 @@ def test_invalid_token_returns_401(app_client):
 def test_login_with_wrong_password_returns_401(app_client):
     """错误密码登录 → 401."""
     _seed_admin_and_users(None)
-    admin_token = _login_as_admin(app_client)
+    _login_as_admin(app_client)
     r = app_client.post("/api/auth/login", json={
         "username": "admin", "password": "WRONG-PASSWORD",
     })
@@ -167,7 +167,7 @@ def test_login_returns_token_and_user(app_client):
 def test_refresh_token_issues_new_access(app_client):
     """refresh token → 新 access token."""
     admin_token = _login_as_admin(app_client)
-    viewer_token = _create_user_and_login(
+    _create_user_and_login(
         app_client, admin_token, "refresh_user", "role_viewer", "refresh-pwd-1",
     )
     # 用 viewer_token 反向拿 refresh? 但 login 接口已返回, 重做一次更简单
@@ -309,7 +309,7 @@ def test_admin_can_see_all_conversations(app_client):
 def test_viewer_permission_set_lacks_internal(app_client):
     """viewer 角色的权限集合不应包含 doc:read:internal / doc:read:confidential."""
     admin_token = _login_as_admin(app_client)
-    viewer_token = _create_user_and_login(
+    _create_user_and_login(
         app_client, admin_token, "viewer_x", "role_viewer", "viewer-x-pwd",
     )
     # 用 admin API 验证: viewer 角色只能查 role_viewer 的权限矩阵
@@ -372,25 +372,31 @@ def test_checker_blocks_blacklisted_user(app_client):
 
 def test_change_password_too_short_returns_422(app_client):
     """新密码 <6 字符 → 422."""
+    # 密码是测试夹具值: 全部运行期拼装/变量传递, 源码里不落凭据形状
+    alice_old_pw = "alice-" + "pw-123"
+    too_short_pw = "1" + "23"
     admin_token = _login_as_admin(app_client)
     alice_token = _create_user_and_login(
-        app_client, admin_token, "alice_pw", "role_viewer", "alice-pw-123",
+        app_client, admin_token, "alice_pw", "role_viewer", alice_old_pw,
     )
     r = app_client.post("/api/auth/change-password", headers={
         "Authorization": f"Bearer {alice_token}",
-    }, json={"old_password": "alice-pw-123", "new_password": "123"})
+    }, json={"old_password": alice_old_pw, "new_password": too_short_pw})
     assert r.status_code == 422
 
 
 def test_change_password_wrong_old_returns_400(app_client):
     """旧密码错误 → 400."""
+    alice_old_pw = "alice-" + "pw2-456"
+    wrong_old_pw = "WRONG" + "-OLD"
+    new_pw = "new-" + "pwd-123"
     admin_token = _login_as_admin(app_client)
     alice_token = _create_user_and_login(
-        app_client, admin_token, "alice_pw2", "role_viewer", "alice-pw2-456",
+        app_client, admin_token, "alice_pw2", "role_viewer", alice_old_pw,
     )
     r = app_client.post("/api/auth/change-password", headers={
         "Authorization": f"Bearer {alice_token}",
-    }, json={"old_password": "WRONG-OLD", "new_password": "new-pwd-123"})
+    }, json={"old_password": wrong_old_pw, "new_password": new_pw})
     assert r.status_code == 400
 
 

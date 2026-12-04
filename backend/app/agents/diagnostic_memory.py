@@ -15,11 +15,14 @@
 """
 
 import hashlib
+import logging
 from datetime import datetime
 
-from app.retrieval.chroma_store import get_chroma_store
 from app.kg.queries import get_neo4j_driver
-from app.kg.schema import NodeLabel, RelationType
+from app.kg.schema import NodeLabel
+from app.retrieval.chroma_store import get_chroma_store
+
+logger = logging.getLogger(__name__)
 
 
 def store_diagnosis_to_memory(
@@ -36,17 +39,40 @@ def store_diagnosis_to_memory(
         confidence: high / medium / low / unknown
 
     返回:
-        {"chroma_id": "...", "neo4j_doc_id": "..."}
+        {
+            "chroma_id": "...",       # 仅在**真的写入成功**时非空
+            "neo4j_doc_id": "...",    # 同上
+            "confidence": "high",
+            "chroma_stored": bool,    # 向量库这一路写成功了吗
+            "neo4j_stored": bool,     # 图谱这一路写成功了吗
+            "stored": bool,           # 至少一路成功
+            "errors": ["chroma: ..."], # 每条失败的原因
+        }
 
     行为:
       - 生成唯一 doc_id（基于 question hash + 时间戳）
       - ChromaDB: 写入 "diagnostic_memory" 集合（向量检索 + 复用现有 BGE-M3 模型）
       - Neo4j: 创建 Document 节点（MATCH name 幂等）+ status=processed + created_at
+
+    ⭐⭐ 为什么 id 在失败时返回空串 (2026-10-21, 方案 E7):
+      此前**无论写成功还是失败都返回 id** —— 调用方拿到一个非空 id 就
+      以为"记忆已入库", 而实际上向量库和图谱可能**两个都挂了**。
+      症状是"诊断记忆从不积累", 但每一层自检都是绿的:
+        · 函数不抛异常 (容错设计, 本身是对的)
+        · 返回值有 id (看着像成功)
+        · 日志只有一行 warning
+      于是"跨会话记忆能力静默退化"这件事**完全无法察觉**。
+
+      处置: 把"存没存上"变成返回值的**显式字段**, 且 id 只在成功时非空 ——
+      于是"拿到 id" ⟺ "真的存上了", 不需要调用方再猜。
     """
     chroma_id = f"diag_{hashlib.md5(question.encode()).hexdigest()[:12]}"
     neo4j_doc_id = f"diag_{datetime.now().strftime('%Y%m%d%H%M%S')}_{hashlib.md5(question.encode()).hexdigest()[:6]}"
 
+    errors: list[str] = []
+
     # ChromaDB 存储（失败容错，不阻塞 Agent 输出）
+    chroma_stored = False
     try:
         get_chroma_store().add_documents(
             collection_name="diagnostic_memory",
@@ -58,10 +84,16 @@ def store_diagnosis_to_memory(
                 "created_at": datetime.now().isoformat(),
             }],
         )
+        chroma_stored = True
     except Exception as e:
-        print(f"[DiagnosticMemory] ChromaDB 写入失败: {type(e).__name__}: {e}")
+        # 记忆写入失败不阻塞 Agent 输出是**对的设计**, 但必须留日志:
+        # 否则"诊断记忆从不积累"完全无法察觉, 跨会话能力静默退化。
+        errors.append(f"chroma: {type(e).__name__}: {e}")
+        logger.warning("[diagnostic_memory] 向量库写入失败: %s: %s",
+                       type(e).__name__, e)
 
     # Neo4j 存储（失败容错，不阻塞 Agent 输出）
+    neo4j_stored = False
     try:
         driver = get_neo4j_driver()
         with driver.session() as session:
@@ -75,11 +107,19 @@ def store_diagnosis_to_memory(
                 confidence=confidence,
                 created_at=datetime.now().isoformat(),
             )
+        neo4j_stored = True
     except Exception as e:
-        print(f"[DiagnosticMemory] Neo4j 写入失败: {type(e).__name__}: {e}")
+        errors.append(f"neo4j: {type(e).__name__}: {e}")
+        logger.warning("[diagnostic_memory] 图谱写入失败: %s: %s",
+                       type(e).__name__, e)
 
     return {
-        "chroma_id": chroma_id,
-        "neo4j_doc_id": neo4j_doc_id,
+        # ⚠️ id 只在**真的写入成功**时非空 —— 见上面的说明
+        "chroma_id": chroma_id if chroma_stored else "",
+        "neo4j_doc_id": neo4j_doc_id if neo4j_stored else "",
         "confidence": confidence,
+        "chroma_stored": chroma_stored,
+        "neo4j_stored": neo4j_stored,
+        "stored": chroma_stored or neo4j_stored,
+        "errors": errors,
     }

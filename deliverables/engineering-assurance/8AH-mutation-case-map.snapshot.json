@@ -1,0 +1,33 @@
+{
+  "_note": "这是 2026-11-06 批次 8-AH 的**后端侧实测快照**。与 7X/8Y/8AG 同形: cases 是**实测**抽出来的失败用例 nodeid(pytest 插件 report.nodeid)。⚠️ 既有快照**原封不动** —— 守卫读「合并视图」(7X ∪ 8Y ∪ 8AG ∪ 8AH), 合并口径见 scripts/dev/backend_case_evidence.py。本批 2 条经官方跑器 --only **子集**逐条实跑。",
+  "_snapshot_of_commit": "working-tree@8-AH",
+  "_measured_at": "2026-11-06T01:42+0800",
+  "_scope": "批次 8-AH: 本批新增的 2 条 [8-AH] 变异(P9 RRF 去重键 / seed 向量路回读校验)",
+  "_schema": 1,
+  "_case_name_forms": {
+    "pytest": "backend/tests/x.py::TestC::test_a[param] —— 过滤形态 = **整条 nodeid**"
+  },
+  "entries_total": 2,
+  "cases_total": 5,
+  "mapping": {
+    "seed 向量路回读校验被还原成 WARN-continue-True（Milvus:✓ 撒谎回潮）": {
+      "tests": [
+        "tests/test_seed_vector_count_guard.py"
+      ],
+      "cases": [
+        "backend/tests/test_seed_vector_count_guard.py::test_add_failure_returns_false_not_warn_and_true",
+        "backend/tests/test_seed_vector_count_guard.py::test_replay_mismatch_returns_false_and_loud"
+      ]
+    },
+    "RRF 去重键回潮成 content[:100]（不同事实被合并、排名灌水）": {
+      "tests": [
+        "tests/retrieval/test_rrf_dedup_key_guard.py"
+      ],
+      "cases": [
+        "backend/tests/retrieval/test_rrf_dedup_key_guard.py::test_different_id_same_content_prefix_stays_separate",
+        "backend/tests/retrieval/test_rrf_dedup_key_guard.py::test_no_id_same_prefix_different_full_stays_separate",
+        "backend/tests/retrieval/test_rrf_dedup_key_guard.py::test_same_id_different_content_fuses_to_one"
+      ]
+    }
+  }
+}

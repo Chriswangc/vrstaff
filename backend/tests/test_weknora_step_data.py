@@ -5,12 +5,11 @@
 ================================================================
 """
 
+import asyncio
+import json
 import os
 import sys
-import json
-import asyncio
-import pytest
-from unittest.mock import patch, MagicMock, AsyncMock
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -28,7 +27,6 @@ def _run_sse_events(messages_iter):
 def test_chat_step_event_data_includes_weknora_count():
     """chat.py 在 retrieval_results 含 weknora_results 时，SSE step event data 应有 weknora_count"""
     from app.api import chat
-    from langchain_core.messages import HumanMessage, AIMessage
 
     # Mock graph.astream 流式输出
     async def fake_astream(*args, **kwargs):
@@ -53,7 +51,7 @@ def test_chat_step_event_data_includes_weknora_count():
             "answer_fusion": {"agent_outputs": {"final": "回答内容"}},
         }
 
-    with patch.object(chat, "get_graph") as mock_get_graph:
+    with patch.object(chat, "_get_graph_for_stream") as mock_get_graph:
         mock_graph = MagicMock()
         mock_graph.astream = fake_astream
         mock_get_graph.return_value = mock_graph
@@ -96,7 +94,7 @@ def test_chat_step_event_data_zero_when_weknora_empty():
             },
         }
 
-    with patch.object(chat, "get_graph") as mock_get_graph:
+    with patch.object(chat, "_get_graph_for_stream") as mock_get_graph:
         mock_graph = MagicMock()
         mock_graph.astream = fake_astream
         mock_get_graph.return_value = mock_graph

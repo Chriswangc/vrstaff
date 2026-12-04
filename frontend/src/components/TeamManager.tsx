@@ -6,11 +6,16 @@ import { useState, useEffect } from 'react'
 import { Table, Button, Modal, Input, App as AntApp, Tooltip, Space } from 'antd'
 import { PlusOutlined, EditOutlined, DeleteOutlined } from '@ant-design/icons'
 import { listTeams, createTeam, updateTeam, deleteTeam, type AdminTeam } from '../api/admin'
+// ⭐ 批次 8-T: 「取不到」与「没有」是两件事 —— 判定收在共享层 (规则只写一处)。
+import { fetchPhase } from './fetchState'
+import FetchNotice from './FetchNotice'
 
 export default function TeamManager() {
   const { message, modal } = AntApp.useApp()
   const [teams, setTeams] = useState<AdminTeam[]>([])
   const [loading, setLoading] = useState(false)
+  // ⭐ 批次 8-T: 列表取不到的原因必须**留在界面上** (toast 会自己消失)。
+  const [loadError, setLoadError] = useState<string | null>(null)
 
   const [createOpen, setCreateOpen] = useState(false)
   const [createForm, setCreateForm] = useState({ name: '', description: '' })
@@ -22,11 +27,19 @@ export default function TeamManager() {
 
   const load = async () => {
     setLoading(true)
+    setLoadError(null)
     try { const res = await listTeams(); setTeams(res.teams) }
-    catch (e: any) { message.error(e.message) }
+    catch (e: any) {
+      // ⭐ 批次 8-T: toast 会自己消失 ⇒ 表里必须**留下**失败原因。
+      setLoadError(e?.message ?? '团队列表加载失败')
+      message.error(e.message)
+    }
     finally { setLoading(false) }
   }
   useEffect(() => { load() }, [])
+
+  // ⭐ 批次 8-T: 「没有团队」与「团队取不到」是两件事。
+  const teamPhase = fetchPhase({ loading, error: loadError, count: teams.length })
 
   const handleCreate = async () => {
     if (!createForm.name.trim()) { message.warning('请输入团队名'); return }
@@ -59,32 +72,53 @@ export default function TeamManager() {
       title: '操作', key: 'action', width: 120,
       render: (_: any, r: AdminTeam) => (
         <Space size={4}>
-          <Tooltip title="编辑"><Button type="text" size="small" icon={<EditOutlined />} onClick={() => handleEdit(r)} /></Tooltip>
-          <Tooltip title="删除"><Button type="text" size="small" danger icon={<DeleteOutlined />} onClick={() => handleDelete(r)} /></Tooltip>
+          {/* ⚠️ aria-label 必填: Tooltip 的 title 只在悬停时进 DOM, 不是
+              按钮的可访问名。少了它读屏器只会念"按钮", 浏览器测试也定位不到。 */}
+          <Tooltip title="编辑"><Button type="text" size="small" aria-label={`编辑团队 ${r.name}`} icon={<EditOutlined />} onClick={() => handleEdit(r)} /></Tooltip>
+          <Tooltip title="删除"><Button type="text" size="small" danger aria-label={`删除团队 ${r.name}`} icon={<DeleteOutlined />} onClick={() => handleDelete(r)} /></Tooltip>
         </Space>
       ),
     },
   ]
 
   return (
-    <div style={{ padding: 24 }}>
-      <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <h3 style={{ margin: 0 }}>团队管理</h3>
+    <div className="team-box">
+      <div className="admin-team-section-head">
+        <h3 className="admin-team-title">团队管理</h3>
         <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>创建团队</Button>
       </div>
-      <Table dataSource={teams} columns={columns} rowKey="id" loading={loading} size="small" pagination={{ pageSize: 20 }} />
+      <Table
+        dataSource={teams}
+        columns={columns}
+        rowKey="id"
+        loading={loading}
+        size="small"
+        pagination={{ pageSize: 20 }}
+        // ⭐⭐ 批次 8-T: **必须显式声明 emptyText** ——
+        //   不声明就落回 antd 默认的「暂无数据」, 于是"取不到"与"真的没有团队"同形。
+        locale={{
+          emptyText: (
+            <FetchNotice
+              phase={teamPhase}
+              error={loadError}
+              emptyText="还没有团队。"
+              onRetry={() => void load()}
+            />
+          ),
+        }}
+      />
 
       <Modal title="创建团队" open={createOpen} onCancel={() => setCreateOpen(false)} onOk={handleCreate} confirmLoading={creating} okText="创建">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div><div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 13 }}>团队名</div><Input value={createForm.name} onChange={e => setCreateForm({ ...createForm, name: e.target.value })} autoFocus /></div>
-          <div><div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 13 }}>描述</div><Input.TextArea value={createForm.description} onChange={e => setCreateForm({ ...createForm, description: e.target.value })} rows={2} /></div>
+        <div className="admin-team-form">
+          <div><div className="admin-team-form-label">团队名</div><Input value={createForm.name} onChange={e => setCreateForm({ ...createForm, name: e.target.value })} autoFocus /></div>
+          <div><div className="admin-team-form-label">描述</div><Input.TextArea value={createForm.description} onChange={e => setCreateForm({ ...createForm, description: e.target.value })} rows={2} /></div>
         </div>
       </Modal>
 
       <Modal title={editTeam ? `编辑团队 — ${editTeam.name}` : ''} open={!!editTeam} onCancel={() => setEditTeam(null)} onOk={handleSaveEdit} confirmLoading={saving} okText="保存">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div><div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 13 }}>团队名</div><Input value={editForm.name} onChange={e => setEditForm({ ...editForm, name: e.target.value })} /></div>
-          <div><div style={{ marginBottom: 6, color: 'var(--text-secondary)', fontSize: 13 }}>描述</div><Input.TextArea value={editForm.description} onChange={e => setEditForm({ ...editForm, description: e.target.value })} rows={2} /></div>
+        <div className="admin-team-form">
+          <div><div className="admin-team-form-label">团队名</div><Input value={editForm.name} onChange={e => setEditForm({ ...editForm, name: e.target.value })} /></div>
+          <div><div className="admin-team-form-label">描述</div><Input.TextArea value={editForm.description} onChange={e => setEditForm({ ...editForm, description: e.target.value })} rows={2} /></div>
         </div>
       </Modal>
     </div>

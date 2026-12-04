@@ -8,8 +8,6 @@
 
 import os
 import sys
-import tempfile
-import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -19,19 +17,19 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 # ============================================================
 
 def setup_temp_db():
-    """创建临时数据库，建 messages 表，返回 (tmp_path, orig_path)"""
-    from app.api import conversation
+    """建表并返回 (守卫分配的临时库路径, None)。
+
+    ⚠️ 2026-09-29: 路径隔离交给 conftest._isolate_sqlite 全局守卫。
+    这里**不再**自己改 config.settings.SQLITE_PATH —— conftest 会删
+    sys.modules 里的 app.*, patch 落在会被丢弃的旧实例上, 测试数据会
+    静默写进生产库。第二个返回值保留仅为兼容既有 with 块里的 orig。
+    """
     from app import config
+    from app.api import conversation
 
-    tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
-    tmp.close()
-    orig = config.settings.SQLITE_PATH
-    config.settings.SQLITE_PATH = tmp.name
-
-    # 重置模块级缓存标志（否则 ensure_db 因 _db_initialized=True 而跳过 CREATE TABLE）
     conversation._db_initialized = False
     conversation.ensure_db()
-    return tmp.name, orig
+    return config.settings.SQLITE_PATH, None
 
 
 # ============================================================
@@ -62,14 +60,27 @@ def test_chat_request_history_defaults_to_empty():
     assert req.history == []
 
 
+def test_chat_request_accepts_task_id_for_dispatch():
+    """⭐ 数字员工派单 (P0 §2.5): ChatRequest 必须支持 task_id ——
+    带 task_id 的对话以任务身份进图 (thread_id=task_id, 走员工分支),
+    为空 = 普通对话, 行为一字不变。"""
+    from app.api.chat import ChatRequest
+
+    fields = ChatRequest.model_fields
+    assert "task_id" in fields, "ChatRequest 缺少 task_id 字段 —— 人工派单的对话路径断了"
+    req = ChatRequest(message="提交 8 月差旅报销", task_id="task_abc123")
+    assert req.task_id == "task_abc123"
+    assert ChatRequest(message="普通问题").task_id is None
+
+
 # ============================================================
 # T1.2 后端：history 注入 AgentState
 # ============================================================
 
 def test_agent_state_loads_history_into_messages():
     """AgentState 应能把 history 转成 HumanMessage/AIMessage 注入 messages"""
-    from langchain_core.messages import HumanMessage, AIMessage
     from app.graph.state import AgentState
+    from langchain_core.messages import AIMessage, HumanMessage
 
     history = [
         {"role": "user", "content": "ERR-5001"},
@@ -103,8 +114,8 @@ def test_agent_state_loads_history_into_messages():
 
 def test_load_messages_returns_ordered_by_time():
     """load_messages 应按 created_at 升序返回"""
-    from app.api.conversation import save_message, load_messages, ensure_db, ensure_conversation
     from app import config
+    from app.api.conversation import ensure_conversation, ensure_db, load_messages, save_message
 
     tmp_name, orig = setup_temp_db()
     try:
@@ -121,7 +132,10 @@ def test_load_messages_returns_ordered_by_time():
         assert msgs[2]["content"] == "第三条消息"
     finally:
         config.settings.SQLITE_PATH = orig
-        os.unlink(tmp_name)
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass  # Windows: sqlite 句柄延迟释放, 清理失败不影响断言
 
 
 def test_load_messages_returns_empty_for_unknown_conversation():
@@ -137,8 +151,8 @@ def test_load_messages_returns_empty_for_unknown_conversation():
 
 def test_messages_isolated_between_conversations():
     """A 会话不出现 B 会话内容"""
-    from app.api.conversation import save_message, load_messages, ensure_conversation
     from app import config
+    from app.api.conversation import ensure_conversation, load_messages, save_message
 
     tmp_name, orig = setup_temp_db()
     try:
@@ -156,7 +170,10 @@ def test_messages_isolated_between_conversations():
         assert len(msgs_b) == 1
     finally:
         config.settings.SQLITE_PATH = orig
-        os.unlink(tmp_name)
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass  # Windows: sqlite 句柄延迟释放, 清理失败不影响断言
 
 
 # ============================================================
@@ -174,7 +191,9 @@ def test_send_chat_request_passes_history():
 def test_history_is_limited_to_last_n():
     """history 限制为最近 N 条（防上下文爆炸）"""
     class FakeMsg:
-        def __init__(self, role, content): self.role = role; self.content = content
+        def __init__(self, role, content):
+            self.role = role
+            self.content = content
     messages = [
         FakeMsg("user" if i % 2 == 0 else "assistant", f"msg-{i}")
         for i in range(20)
@@ -203,7 +222,9 @@ def test_full_flow_new_conversation_then_followup():
     assert history1 == []
 
     class FakeMsg:
-        def __init__(self, role, content): self.role = role; self.content = content
+        def __init__(self, role, content):
+            self.role = role
+            self.content = content
     messages2 = [
         FakeMsg("user", "ERR-5001"),
         FakeMsg("assistant", "查 X.java"),

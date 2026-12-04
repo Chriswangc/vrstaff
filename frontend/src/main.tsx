@@ -1,168 +1,52 @@
 /**
  * VRstaff 前端入口
- * - ConfigProvider: 极简墨黑 (Linear × Raycast) 主题, Zinc 中性 + 电光蓝 #3B82F6
- * - XProvider: AntD X (Bubble/Sender/Conversations/Welcome/ThoughtChain)
+ * - ConfigProvider / XProvider: 中性灰单主题 (2026-10-29 双模块 IA 重塑)
  * - AntApp: Modal/notification context (AntD v5 必需)
  *
- * 主题 token 来源: tokens.css CSS 变量 (亮/暗). 此处只定义不变的品牌色与字号基线.
- * AntD 通过 algorithm 派生暗色中性色, ConfigProvider token 覆盖特定组件.
+ * ⭐ token 真相源 = tokens.css (经 gen-tokens.mjs 生成 theme/tokens.gen.ts
+ *   的 tokens 单表)。AntD 映射工厂在 theme/antdTheme.ts
+ *   (独立模块, 便于 tests/themeToggle.test.tsx 直接断言)。
+ *
+ * ⭐⭐ 2026-10-29: **单主题** —— 没有第二档, 也就没有"切主题"这件事:
+ *   没有主题 store 订阅, 没有 [data-theme] 写 DOM, 没有 localStorage 持久化,
+ *   没有首帧防闪烁脚本。少一档 = 少一整套"两档必须对齐"的维护面。
+ *   推翻记录: specs/ia-restyle-spec.md。
  */
 
 import { createRoot } from 'react-dom/client'
-import { ConfigProvider, App as AntApp, theme as antdTheme } from 'antd'
+import { ConfigProvider, App as AntApp } from 'antd'
 import { XProvider } from '@ant-design/x'
 import zhCN from 'antd/locale/zh_CN'
 import 'antd/dist/reset.css'
+// 自托管可变字体 (离线可跑, 无 CDN 依赖)
+// Inter = 拉丁/数字; Noto Sans SC (思源黑体) = 中文, unicode-range 子集按需
+// 加载; JetBrains Mono = 数字/代码/Trace/审计日志。
+import '@fontsource-variable/inter'
+import '@fontsource-variable/noto-sans-sc'
+import '@fontsource-variable/jetbrains-mono'
 import App from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
-import { useThemeStore } from './stores/theme'
 import './styles/tokens.css'
-
-// 极简墨黑主题 token (亮/暗共用品牌色与字号, 暗色用 darkAlgorithm 派生中性色)
-const baseToken = {
-  colorPrimary: '#3B82F6',
-  colorLink: '#3B82F6',
-  colorInfo: '#3B82F6',
-  colorSuccess: '#10B981',
-  colorWarning: '#F59E0B',
-  colorError: '#F43F5E',
-  colorTextBase: '#18181B', // 暗色下由 algorithm 派生
-
-  fontFamily:
-    "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif",
-  fontSize: 13,
-  fontSizeLG: 16,
-  fontSizeXL: 20,
-  fontSizeHeading1: 24,
-  fontSizeHeading2: 20,
-  fontSizeHeading3: 16,
-
-  borderRadius: 4,
-  borderRadiusLG: 6,
-  borderRadiusSM: 3,
-
-  controlHeight: 32,
-  controlHeightSM: 24,
-  controlHeightLG: 40,
-
-  wireframe: false,
-}
-
-const lightComponents = {
-  Layout: {
-    siderBg: '#FFFFFF',
-    headerBg: '#FFFFFF',
-    bodyBg: '#FAFAFA',
-    footerBg: '#FFFFFF',
-  },
-  Menu: {
-    itemBg: '#FFFFFF',
-    itemSelectedBg: '#DBEAFE',
-    itemSelectedColor: '#1E40AF',
-    itemHoverBg: '#F4F4F5',
-    itemHoverColor: '#18181B',
-    itemBorderRadius: 4,
-  },
-  Table: {
-    headerBg: '#FAFAFA',
-    headerColor: '#71717A',
-    rowHoverBg: '#F4F4F5',
-    borderColor: '#E4E4E7',
-  },
-  Card: {
-    headerBg: '#FFFFFF',
-  },
-  Tag: {
-    defaultBg: '#F4F4F5',
-    defaultColor: '#52525B',
-  },
-  Button: {
-    primaryShadow: 'none',
-    defaultShadow: 'none',
-    fontWeight: 500,
-  },
-  Modal: {
-    contentBg: '#FFFFFF',
-    headerBg: '#FFFFFF',
-  },
-  Drawer: {
-    colorBgElevated: '#FFFFFF',
-  },
-  Input: {
-    activeBorderColor: '#3B82F6',
-    hoverBorderColor: '#93C5FD',
-  },
-  Segmented: {
-    trackBg: '#F4F4F5',
-    itemSelectedBg: '#FFFFFF',
-    itemSelectedColor: '#3B82F6',
-  },
-  Tabs: {
-    cardBg: '#FFFFFF',
-    itemActiveColor: '#3B82F6',
-    inkBarColor: '#3B82F6',
-    itemHoverColor: '#2563EB',
-  },
-}
-
-const darkComponents = {
-  Layout: {
-    siderBg: '#18181B',
-    headerBg: '#18181B',
-    bodyBg: '#09090B',
-    footerBg: '#18181B',
-  },
-  Menu: {
-    itemBg: '#18181B',
-    itemSelectedBg: '#1E3A5F',
-    itemSelectedColor: '#93C5FD',
-    itemHoverBg: '#27272A',
-    itemHoverColor: '#FAFAFA',
-    darkItemBg: '#18181B',
-    darkSubMenuItemBg: '#18181B',
-    itemBorderRadius: 4,
-  },
-  Table: {
-    headerBg: '#18181B',
-    headerColor: '#A1A1AA',
-    rowHoverBg: '#27272A',
-    borderColor: '#27272A',
-  },
-  Card: {
-    headerBg: '#18181B',
-  },
-  Tag: {
-    defaultBg: '#27272A',
-    defaultColor: '#A1A1AA',
-  },
-  Modal: {
-    contentBg: '#18181B',
-    headerBg: '#18181B',
-  },
-  Drawer: {
-    colorBgElevated: '#18181B',
-  },
-  Tabs: {
-    cardBg: '#18181B',
-    itemActiveColor: '#60A5FA',
-    inkBarColor: '#60A5FA',
-  },
-}
+// 全局外壳样式层 (见 styles/shell.css 头部注释)
+import './styles/shell.css'
+// 虚拟办公室视图的样式层 (同款纪律: 只放类, 不放色值)
+import './styles/office.css'
+// 视图样式层 (styles/views/*.css): 从内联样式迁移而来, 每个视图一层。
+// ⚠️ 必须排在 shell.css / office.css **之后** —— 修饰符规则靠"后导入"赢得同特异性。
+import './styles/views/chat.css'
+import './styles/views/employees.css'
+import './styles/views/knowledge.css'
+import './styles/views/workforce.css'
+import './styles/views/admin.css'
+import './styles/views/app.css'
+import { buildThemeConfig } from './theme/antdTheme'
 
 function Root() {
-  const mode = useThemeStore((s) => s.mode)
-  const isDark = mode === 'dark'
-
+  // ⭐ 单主题: 配置是**常量** —— 建一次即可, 不需要订阅任何 store。
+  const themeConfig = buildThemeConfig()
   return (
-    <ConfigProvider
-      locale={zhCN}
-      theme={{
-        token: baseToken,
-        algorithm: isDark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
-        components: isDark ? darkComponents : lightComponents,
-      }}
-    >
-      <XProvider>
+    <ConfigProvider locale={zhCN} theme={themeConfig}>
+      <XProvider theme={themeConfig}>
         <AntApp>
           <ErrorBoundary>
             <App />

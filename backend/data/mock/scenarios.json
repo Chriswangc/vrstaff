@@ -1,0 +1,62 @@
+[
+  {
+    "id": "react_ticket_query",
+    "level": "L3",
+    "paradigm": "ReAct",
+    "title": "查询工单 TKT-2024001 进度",
+    "input": "我的工单 TKT-2024001 处理到哪一步了？",
+    "description": "演示 ReAct 智能体: 思考 → 调用 get_ticket 工具 → 观察结果 → 生成回答",
+    "expected_tools": ["get_ticket"],
+    "expected_steps": 3
+  },
+  {
+    "id": "plan_solve_permission_apply",
+    "level": "L3",
+    "paradigm": "Plan-and-Solve",
+    "title": "权限申请全流程",
+    "input": "我要申请生产数据库查询权限",
+    "description": "演示 Plan-and-Solve: 生成 3 步计划(查询权限 → 准备材料 → 提交申请)→ 逐步执行 → 验证",
+    "expected_tools": ["query_user_permission", "create_ticket"],
+    "expected_steps": 3
+  },
+  {
+    "id": "self_reflect_error_code",
+    "level": "L3",
+    "paradigm": "Self-Reflect",
+    "title": "复杂错误码排查",
+    "input": "ERR-DB3002 数据库连接超时但监控显示正常",
+    "description": "演示 Self-Reflect: 生成 v1 答案 → 反思依据不足 → 检索补充 → 生成 v2",
+    "expected_tools": ["lookup_error_code", "search_kb"],
+    "expected_steps": 4
+  },
+  {
+    "id": "agentic_rag_payment_callback",
+    "level": "L4",
+    "paradigm": "Agentic RAG",
+    "title": "支付回调延迟完整排查",
+    "input": "商户反馈支付回调延迟 30 分钟未到账,如何排查？",
+    "description": "演示 Agentic RAG: 改写 query → 检索 → 评估相关性 → 多跳检索 → 生成 → 反思",
+    "expected_tools": ["search_kb", "lookup_error_code"],
+    "expected_steps": 6
+  },
+  {
+    "id": "multi_hop_compare",
+    "level": "L4",
+    "paradigm": "Multi-hop Retrieval",
+    "title": "跨系统责任边界对比",
+    "input": "支付网关和订单中心在退款场景的责任分工是什么？",
+    "description": "演示多跳检索: 拆解子问题(支付网关职责 / 订单中心职责 / 退款流程) → 分别检索 → 合并答案",
+    "expected_tools": ["search_kb"],
+    "expected_steps": 5
+  },
+  {
+    "id": "multi_agent_sop_ingest",
+    "level": "L4",
+    "paradigm": "Multi-Agent Supervisor",
+    "title": "SOP 文档解析 + 入库",
+    "input": "请解析这份发布管理 SOP 并入库",
+    "description": "演示 Supervisor: 文档解析 Agent → 实体抽取 Agent → 总结 Agent → Supervisor 汇总入库",
+    "expected_tools": ["search_kb", "create_ticket", "send_notification"],
+    "expected_steps": 7
+  }
+]

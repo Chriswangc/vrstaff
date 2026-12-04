@@ -10,11 +10,11 @@
 ================================================================
 """
 
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import SystemMessage
+
 from app.agents.base import BaseAgent
 from app.graph.state import AgentState
-from app.utils.llm import get_llm
-
+from app.utils.llm import chat_invoke, get_llm
 
 GENERAL_SYSTEM_PROMPT = """你是企业内部知识库小助手。用户正在进行非业务闲聊。
 
@@ -43,19 +43,25 @@ class GeneralConversationAgent(BaseAgent):
     """小助手 Agent"""
 
     name = "general_conversation"
+    output_key = "general"
     description = "处理非业务闲聊，提供友好的对话体验"
 
     def __call__(self, state: AgentState) -> dict:
         history = state["messages"][-4:]
 
         llm = get_llm(temperature=0.7)
-        response = llm.invoke([
-            SystemMessage(content=GENERAL_SYSTEM_PROMPT),
-            *history,
-        ])
+        # ⚠️ 经 chat_invoke (唯一出口): 熔断 + 限流 + llm span。
+        response = chat_invoke(
+            llm,
+            [
+                SystemMessage(content=GENERAL_SYSTEM_PROMPT),
+                *history,
+            ],
+            node="general_conversation",
+        )
 
         self.log("闲聊回复完成")
 
-        return {
+        return self.with_producer(state, {
             "agent_outputs": {"general": response.content},
-        }
+        })
