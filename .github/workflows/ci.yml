@@ -562,7 +562,17 @@ jobs:
     #     ⇒ 不许手抄冒充实测(下一轮全量实跑后由 `ci_timeout_budget.py backfill` 回填);
     #   · 模型口径的最慢片本来就 > 平台上限 360 ⇒ 上限按平台上限截断,
     #     靠的是**实测口径**(231 分钟)兜底 —— 本批 +3 条不改变这个结构。
-    # @budget entries: 1226
+    # ⚠️⚠️ **2026-12-04 批次 P0-STDIO「stdio 传输的 MCP 客户端超时」的诚实账目**:
+    #   · 注册表 **1226 → 1232**: 本批加 **6 条**专属变异(动作路径摘掉超时包装 /
+    #     超时不换文案·裸 TimeoutError 透传 / timeout 写成 None 等于没上限 /
+    #     检索路径摘掉超时包装 / 工具发现路径摘掉超时包装 / 动作上限 60s→300s),
+    #     6/6 逐条实跑 RED(基线 20.0s / 变异 214.0s / 每条 35.66s);
+    #   · `shard_seconds` / `baseline_seconds` **仍是上一轮全量的实测值** ——
+    #     本批**没有跑全量变异轮** ⇒ 新增 6 条的分片归属**未实测**
+    #     ⇒ 不许手抄冒充实测(下一轮全量实跑后由 `ci_timeout_budget.py backfill` 回填);
+    #   · 模型口径的最慢片本来就 > 平台上限 360 ⇒ 上限按平台上限截断,
+    #     靠的**实测口径**(231 分钟)兜底 —— 本批 +6 条不改变这个结构。
+    # @budget entries: 1232
     # @budget baseline_seconds: 2303.7
     # @budget per_entry_seconds: 10.59
     # @budget safety_factor: 8

@@ -1290,6 +1290,7 @@
       "MCP 子进程闸门（裁决把豁免判反）"
     ]
   },
+  "tests/test_mcp_stdio_timeout.py": {},
   "tests/test_metadata_filterable_guard.py": {
     "TestMetadataIsFilterable::test_flatten_converts_bool_and_skips_non_scalar": [
       "[w6] 元数据摊平: dict/list 也被摊平 → Milvus 动态字段拒收整批 insert"
@@ -4076,6 +4077,12 @@
       "reason": "8-AF 登记待补测：本文件 10 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
+      "file": "tests/test_mcp_stdio_timeout.py",
+      "case": "TestStdioTimeoutIsEffective::test_normal_server_call_is_unaffected",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 5 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[P0-STDIO-1] stdio 动作路径摘掉 call_tool 的超时包装（挂死的 server 挂到永远）」「[P0-STDIO-2] stdio 动作路径超时不换文案（裸 TimeoutError 透传 ⇒ 操作者当成没执行而重试）」「[P0-STDIO-3] stdio 动作路径把超时上限写成 None（等于没有上限）」「[P0-STDIO-4] stdio 检索路径摘掉超时包装（只读调用也会挂到永远）」「[P0-STDIO-5] stdio 工具发现路径摘掉超时包装（起得来但不回话会挂到永远）」「[P0-STDIO-6] stdio 动作超时上限从 60s 放大到 300s（与总预算脱钩）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
       "file": "tests/test_mutation_conclusion_guard.py",
       "case": "test_no_duplicate_top_level_definitions",
       "reason": "该用例解析的是**它自己那个测试文件**（Path(__file__)），断言「同一文件内无同名顶层定义」⇒ 唯一能打破它的变异是在测试文件里加一个同名顶层定义 = 变异测试脚手架本身 ⇒ 产品侧无任何判定分支参与该断言。",
@@ -6277,6 +6284,11 @@
       "file": "tests/test_judgment_thresholds.py",
       "case": "test_unregistered_hazard_is_logged_not_silently_defaulted",
       "reason": "8-AF 登记待补测：本文件 10 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_mcp_stdio_timeout.py",
+      "case": "TestStdioTimeoutIsEffective::test_normal_server_call_is_unaffected",
+      "reason": "8-AF 登记待补测：本文件 5 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[P0-STDIO-1] stdio 动作路径摘掉 call_tool 的超时包装（挂死的 server 挂到永远）」「[P0-STDIO-2] stdio 动作路径超时不换文案（裸 TimeoutError 透传 ⇒ 操作者当成没执行而重试）」「[P0-STDIO-3] stdio 动作路径把超时上限写成 None（等于没有上限）」「[P0-STDIO-4] stdio 检索路径摘掉超时包装（只读调用也会挂到永远）」「[P0-STDIO-5] stdio 工具发现路径摘掉超时包装（起得来但不回话会挂到永远）」「[P0-STDIO-6] stdio 动作超时上限从 60s 放大到 300s（与总预算脱钩）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
     },
     {
       "file": "tests/test_number_truth_source.py",

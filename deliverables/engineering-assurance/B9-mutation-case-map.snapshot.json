@@ -1,0 +1,74 @@
+{
+  "_note": "2026-12-04 P0 stdio 超时批次（本批 6 条专属变异，6/6 逐条实跑打红）",
+  "_snapshot_of_commit": "1cb62f6",
+  "_measured_at": "2026-12-04T21:26:50+08:00",
+  "_scope": "--only=P0-STDIO（子集口径：只跑了本批 6 条；变异清单全量 1232 条）",
+  "_schema": 1,
+  "_case_name_forms": {
+    "pytest": "backend/tests/x.py::TestC::test_a[param] —— 过滤形态 = **整条 nodeid**",
+    "vitest": "tests/x.test.tsx > suite > case —— 过滤形态 = **去掉第一段**后, 把 suite 路径与用例名用**空格**连接, 再**转义 + ^...$ 锚定**"
+  },
+  "entries_total": 6,
+  "cases_total": 13,
+  "distinct_cases": 6,
+  "_measured_entries": 6,
+  "_red_entries": 6,
+  "_not_ran": [],
+  "mapping": {
+    "[P0-STDIO-1] stdio 动作路径摘掉 call_tool 的超时包装（挂死的 server 挂到永远）": {
+      "tests": [
+        "tests/test_mcp_stdio_timeout.py"
+      ],
+      "cases": [
+        "backend/tests/test_mcp_stdio_timeout.py::TestStdioTimeoutIsEffective::test_hanging_server_returns_within_the_timeout",
+        "backend/tests/test_mcp_stdio_timeout.py::TestTimeoutWrapperIsReal::test_stdio_branch_has_a_timeout_wrapper_around_the_call[call_mcp_tool-call_tool]",
+        "backend/tests/test_mcp_stdio_timeout.py::TestSubprocessIsReaped::test_server_process_is_gone_after_the_timeout"
+      ]
+    },
+    "[P0-STDIO-2] stdio 动作路径超时不换文案（裸 TimeoutError 透传 ⇒ 操作者当成没执行而重试）": {
+      "tests": [
+        "tests/test_mcp_stdio_timeout.py"
+      ],
+      "cases": [
+        "backend/tests/test_mcp_stdio_timeout.py::TestStdioTimeoutIsEffective::test_hanging_server_returns_within_the_timeout",
+        "backend/tests/test_mcp_stdio_timeout.py::TestSubprocessIsReaped::test_server_process_is_gone_after_the_timeout"
+      ]
+    },
+    "[P0-STDIO-3] stdio 动作路径把超时上限写成 None（等于没有上限）": {
+      "tests": [
+        "tests/test_mcp_stdio_timeout.py"
+      ],
+      "cases": [
+        "backend/tests/test_mcp_stdio_timeout.py::TestStdioTimeoutIsEffective::test_hanging_server_returns_within_the_timeout",
+        "backend/tests/test_mcp_stdio_timeout.py::TestSubprocessIsReaped::test_server_process_is_gone_after_the_timeout"
+      ]
+    },
+    "[P0-STDIO-4] stdio 检索路径摘掉超时包装（只读调用也会挂到永远）": {
+      "tests": [
+        "tests/test_mcp_stdio_timeout.py"
+      ],
+      "cases": [
+        "backend/tests/test_mcp_stdio_timeout.py::TestStdioTimeoutIsEffective::test_hanging_server_returns_within_the_timeout",
+        "backend/tests/test_mcp_stdio_timeout.py::TestTimeoutWrapperIsReal::test_stdio_branch_has_a_timeout_wrapper_around_the_call[_search_stdio-call_tool]"
+      ]
+    },
+    "[P0-STDIO-5] stdio 工具发现路径摘掉超时包装（起得来但不回话会挂到永远）": {
+      "tests": [
+        "tests/test_mcp_stdio_timeout.py"
+      ],
+      "cases": [
+        "backend/tests/test_mcp_stdio_timeout.py::TestStdioTimeoutIsEffective::test_hanging_server_returns_within_the_timeout",
+        "backend/tests/test_mcp_stdio_timeout.py::TestTimeoutWrapperIsReal::test_stdio_branch_has_a_timeout_wrapper_around_the_call[list_mcp_tools-list_tools]"
+      ]
+    },
+    "[P0-STDIO-6] stdio 动作超时上限从 60s 放大到 300s（与总预算脱钩）": {
+      "tests": [
+        "tests/test_mcp_stdio_timeout.py"
+      ],
+      "cases": [
+        "backend/tests/test_mcp_stdio_timeout.py::TestStdioTimeoutIsEffective::test_hanging_server_returns_within_the_timeout",
+        "backend/tests/test_mcp_stdio_timeout.py::TestTimeoutWrapperIsReal::test_stdio_action_timeout_is_60s_and_matches_the_total_budget"
+      ]
+    }
+  }
+}

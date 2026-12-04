@@ -139,6 +139,13 @@ SNAPSHOT_PATHS: tuple[Path, ...] = (
     #   （3 条变异, 子集口径 --only=工具 span 埋点守卫）⇒
     #   tests/observability/test_tool_span_metering.py 的已证明用例退休。
     _ASSURANCE / "B8-mutation-case-map.snapshot.json",
+    # ⭐ 批次 B9（2026-12-04）: P0「stdio 传输的 MCP 客户端超时」
+    #   6 条专属变异（动作路径摘掉超时包装 / 超时不换文案·裸 TimeoutError 透传 /
+    #   timeout 写成 None 等于没上限 / 检索路径摘掉超时包装 /
+    #   工具发现路径摘掉超时包装 / 动作上限 60s→300s）的实测打红集合
+    #   （6 条变异, 子集口径 --only=P0-STDIO）⇒
+    #   tests/test_mcp_stdio_timeout.py 的已证明用例退休。
+    _ASSURANCE / "B9-mutation-case-map.snapshot.json",
 )
 
 #: 快照制品的 schema 版本（结构变了才 +1）

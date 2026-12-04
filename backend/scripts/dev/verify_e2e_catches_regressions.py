@@ -13426,6 +13426,117 @@ _BUDGET_LOG_PREFIX = "[diagnostic-budget]"
             "port: Number(process.env.FRONTEND_PORT || 3000),  // 变异: 默认前端端口被改回 3000",
             ["tests/test_frontend_port_alignment.py"],
         ),
+        # ============================================================
+        # 批次 P0-STDIO（2026-12-04 · 后端工程师实现 + 技术总监登记）:
+        #   stdio 传输的 MCP 客户端超时守卫（backend/tests/test_mcp_stdio_timeout.py）
+        #   ⚠️ 背景: stdio 分支原来**一个上限都没有** ⇒ 一个挂死的 MCP server
+        #     让这条请求挂到**永远**；生产内置的 6 个 MCP server **全是 stdio**
+        #     （app/api/extensions.py 硬编码 transport="stdio"）⇒ 病正好在生产上。
+        #   ⚠️ 这批锚点钉在**缺陷真正发生的那一层**（mcp_client.py 的三个
+        #     stdio 调用点），不靠注释/文本子串（团队已踩过"注释也能满足子串
+        #     匹配"的坑）⇒ 锚点整块匹配，每条恰好命中 1 次。
+        # ============================================================
+        (
+            "[P0-STDIO-1] stdio 动作路径摘掉 call_tool 的超时包装（挂死的 server 挂到永远）",
+            # 退化: call_mcp_tool 的 stdio 分支去掉 asyncio.wait_for ⇒ 动作调用
+            #   没有客户端上限 ⇒ 挂死的 MCP server 把请求挂到永远。
+            # 为什么守卫会红: T1（效果级）起一个永不返回的 stdio server，
+            #   断言调用在超时内返回 action_timeout_error ⇒ 挂住 ⇒ 红
+            #   （用例自带 30s 保护 ⇒ 变红而不是挂住套件）。
+            BACKEND_ROOT / "app" / "retrieval" / "mcp_client.py",
+            (
+                r"try:\n"
+                r"\s+result = await asyncio\.wait_for\(\n"
+                r"\s+session\.call_tool\(tool_name, tool_args\),\n"
+                r"\s+timeout=timeout_s,\n"
+                r"\s+\)\n"
+                r"\s+except TimeoutError as exc:\n"
+                r"(?:\s+#[^\n]*\n)+"
+                r"\s+raise RuntimeError\(action_timeout_error\(tool_name, timeout_s\)\) from exc"
+            ),
+            "result = await session.call_tool(tool_name, tool_args)",
+            ["tests/test_mcp_stdio_timeout.py"],
+        ),
+        (
+            "[P0-STDIO-2] stdio 动作路径超时不换文案（裸 TimeoutError 透传 ⇒ 操作者当成没执行而重试）",
+            # 退化: 超时后抛裸 TimeoutError，不再换成 action_timeout_error ⇒
+            #   "可能已生效 / 勿重试"这句警告丢失 ⇒ 操作者看到超时就重试
+            #   ⇒ 不可逆动作执行两次（server 可能已落库）。
+            # 为什么守卫会红: T1 断言抛出的是 action_timeout_error 形状的错
+            #   （含"勿重试"提示）⇒ 裸 TimeoutError ⇒ 红。
+            BACKEND_ROOT / "app" / "retrieval" / "mcp_client.py",
+            (
+                r"except TimeoutError as exc:\n"
+                r"(?:\s+#[^\n]*\n)+"
+                r"\s+raise RuntimeError\(action_timeout_error\(tool_name, timeout_s\)\) from exc"
+            ),
+            "except TimeoutError:\n                    raise  # 变异: 裸 TimeoutError 透传，操作者会当成没执行而重试",
+            ["tests/test_mcp_stdio_timeout.py"],
+        ),
+        (
+            "[P0-STDIO-3] stdio 动作路径把超时上限写成 None（等于没有上限）",
+            # 退化: asyncio.wait_for 的 timeout 写成 None ⇒ 包装还在、上限没了 ⇒
+            #   行为上等价于"没有上限"，但代码看上去仍然有超时（更难发现）。
+            # 为什么守卫会红: T1（效果级）挂死 server ⇒ 挂住 ⇒ 红。
+            BACKEND_ROOT / "app" / "retrieval" / "mcp_client.py",
+            (
+                r"try:\n"
+                r"\s+result = await asyncio\.wait_for\(\n"
+                r"\s+session\.call_tool\(tool_name, tool_args\),\n"
+                r"\s+timeout=timeout_s,\n"
+                r"\s+\)\n"
+                r"\s+except TimeoutError as exc:\n"
+                r"(?:\s+#[^\n]*\n)+"
+                r"\s+raise RuntimeError\(action_timeout_error\(tool_name, timeout_s\)\) from exc"
+            ),
+            (
+                "result = await asyncio.wait_for(\n"
+                "                        session.call_tool(tool_name, tool_args),\n"
+                "                        timeout=None,\n"
+                "                    )"
+            ),
+            ["tests/test_mcp_stdio_timeout.py"],
+        ),
+        (
+            "[P0-STDIO-4] stdio 检索路径摘掉超时包装（只读调用也会挂到永远）",
+            # 退化: _search_stdio 去掉 wait_for ⇒ 检索这条只读路径也能挂到永远
+            #   （SSE 分支有 httpx 的 30s 上限，只有 stdio 没有）。
+            # 为什么守卫会红: T3（AST 级）断言三个 stdio 调用点都有**真的**
+            #   asyncio.wait_for ⇒ 少一个 ⇒ 红。
+            BACKEND_ROOT / "app" / "retrieval" / "mcp_client.py",
+            (
+                r"try:\n"
+                r"\s+result = await asyncio\.wait_for\(\n"
+                r"\s+session\.call_tool\(tool_name, tool_args\),\n"
+                r"\s+timeout=timeout_s,\n"
+                r"\s+\)\n"
+                r"\s+except TimeoutError as exc:\n"
+                r"\s+raise RuntimeError\(_read_timeout_error\(tool_name, timeout_s\)\) from exc"
+            ),
+            "result = await session.call_tool(tool_name, tool_args)",
+            ["tests/test_mcp_stdio_timeout.py"],
+        ),
+        (
+            "[P0-STDIO-5] stdio 工具发现路径摘掉超时包装（起得来但不回话会挂到永远）",
+            # 退化: list_mcp_tools 去掉 wait_for ⇒ 工具装配阶段也能挂到永远。
+            # 为什么守卫会红: T3（AST 级）⇒ 红。
+            BACKEND_ROOT / "app" / "retrieval" / "mcp_client.py",
+            r"tools = await asyncio\.wait_for\(session\.list_tools\(\), timeout=timeout_s\)",
+            "tools = await session.list_tools()",
+            ["tests/test_mcp_stdio_timeout.py"],
+        ),
+        (
+            "[P0-STDIO-6] stdio 动作超时上限从 60s 放大到 300s（与总预算脱钩）",
+            # 退化: DEFAULT_STDIO_ACTION_TIMEOUT 60s → 300s ⇒ 上限与
+            #   EMPLOYEE_TOOL_LOOP_TOTAL_TIMEOUT(60s) 脱钩 ⇒ 一次挂死的动作
+            #   能吃掉 5 倍预算（原意是"上限 = 总预算"）。
+            # 为什么守卫会红: T4 断言 60s == settings.EMPLOYEE_TOOL_LOOP_TOTAL_TIMEOUT
+            #   且钉住 HTTP 分支的 300s 不得被本批改动 ⇒ 红。
+            BACKEND_ROOT / "app" / "retrieval" / "mcp_client.py",
+            r"DEFAULT_STDIO_ACTION_TIMEOUT: float = 60\.0",
+            "DEFAULT_STDIO_ACTION_TIMEOUT: float = 300.0  # 变异: 上限从 60s 放大到 300s",
+            ["tests/test_mcp_stdio_timeout.py"],
+        ),
     ]
 
     # ── 只校验清单本身(不跑任何测试): --check-anchors ──────────────
