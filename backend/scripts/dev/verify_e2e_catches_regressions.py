@@ -1586,7 +1586,9 @@ def main() -> int:
             # 异常就会直接冒到 SSE 层, 表现为"对话接口 500"而不是
             # "权限层挂了、退化成只看公开文档"。
             BACKEND_ROOT / "app" / "api" / "chat.py",
-            r"^(\s+)return await asyncio\.to_thread\(_public_only_docs\)$",
+            # 2026-12-05: 兜底实现收敛为 retrieval_filter.public_fallback_doc_ids
+            #   (评审修复 P1), 锚点随之改到新的 return 行; 变异与判据不变。
+            r"^(\s+)return await asyncio\.to_thread\(public_fallback_doc_ids, _list_docs\(\)\)$",
             r"\1return []  # 变异: 降级方向改错",
             ["tests/test_permitted_doc_ids_resolution.py"],
         ),

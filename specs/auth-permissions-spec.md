@@ -408,6 +408,13 @@ update_document_permissions(doc_id, new_perm):
             → 无需修改实体属性 (权限通过 source_doc_ids 动态计算)
 ```
 
+> **实现状态（2026-12-05 评审修复）**：这条联动此前**只做了第 1 步**（只写 SQLite）。现在第 3 步
+> 已接上（`ingest.sync_document_permission_stores`，失败不回滚但响应里 `neo4j_synced=false`）。
+> **第 2 步（向量库 chunk metadata）仍未实现**：当前没有任何读取方消费分块上的权限标签（检索权限
+> 全部由 SQLite → permitted_doc_ids 决定），旧值不会放宽访问；Milvus 的 upsert 语义未经真实验证，
+> 实施前必须先在真实 Milvus 上验证。实体来源（`source_doc_ids`）的写入/回填/删除见
+> `design/kg-schema.md` 的「实现状态」。
+
 ### 2.6 数据回填迁移
 
 ```python

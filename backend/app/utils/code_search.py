@@ -100,8 +100,12 @@ def _search_with_ripgrep(
     if repo_scope != "all":
         cmd.extend(["-g", f"*{repo_scope}*"])
 
-    cmd.append(query)
-    cmd.append(str(repo_root))
+    # ⭐ 模式必须用 -e 显式给出, 并用 -- 结束选项解析 (2026-12-05 评审修复, P1)。
+    #   此前 query 是**裸位置参数**: 以 `-` 开头的 query 会被 rg 当成选项执行 ——
+    #   例如 `--pre=<命令>` 让 rg 为每个被搜索的文件运行该命令。query 来自 LLM 的
+    #   工具调用 (diagnostic_tools.search_code_tool), 一段被检索到的提示词注入
+    #   就能走到这里。`-e` 让模式始终是模式, `--` 之后的参数不再被解析成选项。
+    cmd.extend(["-e", query, "--", str(repo_root)])
 
     try:
         result = subprocess.run(

@@ -93,8 +93,14 @@ def test_chroma_store_health_check_fail():
         assert fake.health_check() is False
 
 
-def test_chroma_store_get_all_empty_on_error():
-    """get_all returns [] if query raises."""
+def test_chroma_store_get_all_raises_on_error():
+    """⚠️ 语义修订 (2026-12-05 评审修复, P1): get_all 查询失败时**抛出**, 不返回 []。
+
+    旧断言是「查询失败返回 []」—— 那让「查询失败」与「集合本来就是空的」在调用方
+    眼里一模一样: BM25 重建把「faqs 读失败」当成「faqs 是空的」, 拿残缺数据覆盖了
+    完整索引。故障就该让调用方看见 (它知道该怎么降级: 中止并保留旧索引)。
+    """
+    import pytest
     from app.retrieval import chroma_store as cs
     fake = cs.ChromaStore.__new__(cs.ChromaStore)
     # ⚠️ 必须是真实 dict 且预置已连接, 不能是 MagicMock:
@@ -108,7 +114,8 @@ def test_chroma_store_get_all_empty_on_error():
     mock_coll = MagicMock()
     mock_coll.query.side_effect = RuntimeError("boom")
     fake._get_or_create_collection = MagicMock(return_value=mock_coll)
-    assert fake.get_all("x") == []
+    with pytest.raises(RuntimeError, match="boom"):
+        fake.get_all("x")
 
 
 def test_chroma_store_get_all_returns_zipped():

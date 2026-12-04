@@ -343,6 +343,114 @@ def test_delete_conversation_404_for_missing(tmp_db_path, monkeypatch):
 
 
 # ============================================================
+# ③b 改动**别人**的会话需要 user:manage —— 读权限 user:read:any 不够
+#     (2026-12-05 评审修复, P1)
+#
+# user:read:any 的定义是「查所有用户对话」。删除与改名此前也拿它放行 ⇒
+# 一个只配了「查看所有对话」的角色 (审计 / 质检) 顺手就能删掉、改掉任何人的
+# 会话。读权限不该自带写能力。
+# ============================================================
+
+
+class _PermUser:
+    """带权限集合的用户替身."""
+
+    def __init__(self, uid: str, *permissions: str):
+        self.id = uid
+        self._perms = set(permissions)
+
+    def has_permission(self, perm: str) -> bool:
+        return perm in self._perms
+
+
+def test_read_any_permission_cannot_delete_or_rename_a_foreign_conversation(tmp_db_path, monkeypatch):
+    """只有 user:read:any ⇒ 删除 / 改名别人的会话都是 404, 会话原封不动."""
+    import asyncio
+
+    from app.api import conversation as conversation_api
+    from app.graph import router as graph_router
+    from fastapi import HTTPException
+
+    async def _must_not_reach():
+        raise AssertionError("读权限不该走到清 checkpoint 这一步 (归属判据应先拦住)")
+
+    monkeypatch.setattr(graph_router, "get_checkpointer", _must_not_reach)
+    conversation_api.ensure_db()
+    conversation_api.ensure_conversation("c_audit", title="别人的会话", user_id="owner_u")
+    auditor = _PermUser("auditor_u", "user:read:any")
+
+    with pytest.raises(HTTPException) as ei:
+        asyncio.run(conversation_api.delete_conversation("c_audit", user=auditor))
+    assert ei.value.status_code == 404
+    assert _conv_row("c_audit") is not None, "只读角色把别人的会话删了"
+
+    with pytest.raises(HTTPException) as ei:
+        conversation_api.rename_conversation(
+            "c_audit", conversation_api.RenameConversationRequest(title="被改掉的标题"),
+            user=auditor,
+        )
+    assert ei.value.status_code == 404
+    assert _conv_row("c_audit")["title"] == "别人的会话", "只读角色改了别人的会话标题"
+
+
+def test_user_manage_permission_may_delete_and_rename_a_foreign_conversation(tmp_db_path, monkeypatch):
+    """正向对照: user:manage 照常可以 (管理员的日常操作不受这次修复影响)."""
+    import asyncio
+
+    from app.api import conversation as conversation_api
+    from app.graph import router as graph_router
+
+    class _Saver:
+        deleted: list[str] = []
+
+        async def adelete_thread(self, thread_id: str) -> None:
+            self.deleted.append(thread_id)
+
+    saver = _Saver()
+
+    async def _get_checkpointer():
+        return saver
+
+    monkeypatch.setattr(graph_router, "get_checkpointer", _get_checkpointer)
+    conversation_api.ensure_db()
+    conversation_api.ensure_conversation("c_manage", title="待删除", user_id="owner_u")
+    conversation_api.ensure_conversation("c_rename", title="原标题", user_id="owner_u")
+    manager = _PermUser("manager_u", "user:manage")
+
+    asyncio.run(conversation_api.delete_conversation("c_manage", user=manager))
+    renamed = conversation_api.rename_conversation(
+        "c_rename", conversation_api.RenameConversationRequest(title="新标题"), user=manager,
+    )
+
+    assert _conv_row("c_manage") is None, "有 user:manage 却删不掉别人的会话 (保护误伤)"
+    assert saver.deleted == ["c_manage"], "checkpoint 必须随会话一起清 (8-V)"
+    assert renamed["ok"] is True and _conv_row("c_rename")["title"] == "新标题"
+
+
+def test_owner_needs_no_permission_to_delete_their_own_conversation(tmp_db_path, monkeypatch):
+    """属主本人不需要任何权限 (与修复前一致)."""
+    import asyncio
+
+    from app.api import conversation as conversation_api
+    from app.graph import router as graph_router
+
+    class _Saver:
+        async def adelete_thread(self, thread_id: str) -> None:
+            return None
+
+    async def _get_checkpointer():
+        return _Saver()
+
+    monkeypatch.setattr(graph_router, "get_checkpointer", _get_checkpointer)
+    conversation_api.ensure_db()
+    conversation_api.ensure_conversation("c_mine", title="我的", user_id="u1")
+
+    asyncio.run(conversation_api.delete_conversation("c_mine", user=_FakeUser("u1")))
+
+    assert _conv_row("c_mine") is None
+
+
+# ============================================================
 # ④ chat.py 的落库点不许再直接建行 (源码断言)
 # ============================================================
 

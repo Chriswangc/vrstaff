@@ -35,6 +35,7 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
+import uuid
 from typing import Any
 
 from app.config import settings
@@ -69,11 +70,33 @@ _SCHEMA = (
     )
     """,
     # 幂等的数据库级最后一道闸: 同一 (source, event_id) 至多一行。
-    # (SQLite 里 NULL 互不相等, 无 event_id 的投递不去重 —— 与 webhook
-    #  端点 untrusted_retry 的既有语义一致)
+    # ⚠️ 无 event_id 的投递**不去重** (与 webhook 端点 untrusted_retry 的既有语义
+    #   一致) —— 但不是靠「NULL 互不相等」: 该列是 NOT NULL, 存不了 NULL。靠的是
+    #   record() 给无 id 的投递换一个每次都不同的占位 id (见 _dedup_event_id)。
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_trigger_inbox_dedup ON trigger_inbox(source, event_id)",
     "CREATE INDEX IF NOT EXISTS idx_trigger_inbox_status ON trigger_inbox(status)",
 )
+
+#: 没有 event_id 的投递落库时用的占位 id 前缀 (每次生成一个不同的)。
+#:
+#: ⭐⭐ 为什么需要 (2026-12-05 评审修复, P1): event_id 列是 NOT NULL, 而调用方在
+#:   没给 event_id 时传的是空串 ''。空串与空串**相等** ⇒ 同一个 source 的第二条
+#:   无 id 投递撞上 UNIQUE(source, event_id), INSERT OR IGNORE 把它当重复丢弃
+#:   (record 返回 None) —— 端点照样回 202、duplicate=false, 上游以为收下了,
+#:   事件却无声消失。此后这个 source 的所有无 id 投递全都这样丢。
+SYNTHETIC_EVENT_PREFIX = "noid:"
+
+
+def _dedup_event_id(event_id: str) -> str:
+    """有上游 id 用上游 id; 没有就换一个绝不重复的占位 id (⇒ 无 id 的投递不去重)。"""
+    if event_id:
+        return event_id
+    return f"{SYNTHETIC_EVENT_PREFIX}{uuid.uuid4().hex}"
+
+
+def is_synthetic_event_id(event_id: str) -> bool:
+    """这条收件是不是「上游没给 id」的投递 (占位 id 不是任何上游事件的标识)。"""
+    return event_id.startswith(SYNTHETIC_EVENT_PREFIX)
 
 
 def _conn() -> sqlite3.Connection:
@@ -104,7 +127,11 @@ def record(
     prefilter_result: str,
     status: str,
 ) -> int | None:
-    """落一条收件。重复 (source, event_id) → 返回 None(不新建, 幂等)。"""
+    """落一条收件。重复 (source, event_id) → 返回 None(不新建, 幂等)。
+
+    ⚠️ event_id 为空 = 上游没给 id: **不算重复**, 每次都新建一条 (占位 id 见
+      _dedup_event_id)。只有带了同一个上游 id 的重复投递才返回 None。
+    """
     ensure_schema()
     now = _now()
     conn = _conn()
@@ -115,7 +142,7 @@ def record(
             "  created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
             (
                 source,
-                event_id,
+                _dedup_event_id(event_id),
                 json.dumps(payload, ensure_ascii=False),
                 prefilter_result,
                 status,

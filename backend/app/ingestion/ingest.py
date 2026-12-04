@@ -324,6 +324,8 @@ def _rebuild_bm25():
       也不能是空的 (什么都不剩)。
 
     ⚠️ 三道防线缺一不可 (只做第一道仍会坏):
+      0. **任一集合读失败 ⇒ 整次中止** (2026-12-05 评审修复) —— 残缺数据与空数据
+         一样会破坏索引: 缺的是一整个集合 (见下方「防线 0」处的说明)。
       1. 输入非空校验 —— 0 条不写
       2. **产物回读校验** —— save() 之后 load() 回来验 ids 非空。
          "没抛异常"不等于"写进去了": 磁盘满、路径不可写、序列化异常,
@@ -357,6 +359,20 @@ def _rebuild_bm25():
                 "[ingest] BM25 重建读取 %s 失败: %s: %s",
                 collection, type(e).__name__, e,
             )
+
+    # ---- 防线 0 (2026-12-05 评审修复 P1): 任一集合读失败 ⇒ 整次重建中止 ----
+    # 此前只挡「0 条」: 一个集合失败、另一个正常时, 照样用残缺数据覆盖完整索引 ——
+    # faqs 读失败 ⇒ 116 条 FAQ 从关键词检索里消失; documents 读失败 ⇒ 所有已导入
+    # 文档都搜不到。这与本函数自己的原则相反: 拿不到**完整**的新数据就保留旧索引,
+    # 宁可索引是旧的 (可能缺新文档), 也不能是缺了一整类的。
+    # (集合本来就是空的不是失败: 0 行、没有异常, 照常参与重建。)
+    if failed:
+        logger.error(
+            "[ingest] BM25 重建中止: 读取 %s 失败, 保留原索引不覆盖 —— "
+            "用残缺数据重建会让整个集合从关键词检索里消失 (已读到 %d 条)。",
+            "、".join(failed), len(entries),
+        )
+        return
 
     # ---- 防线 1: 输入非空 ----
     if not entries:
@@ -718,6 +734,53 @@ def _find_label(name: str, entities: list[dict]) -> str | None:
         if ent["name"] == name:
             return ent["label"]
     return None
+
+
+def sync_document_permission_stores(doc_id: str) -> bool:
+    """权限字段被修改之后, 把 SQLite (定义层) 的当前值同步到 Neo4j Document 节点。
+
+    AGENTS.md 约定 #8: 权限字段是三处存储, 改一处必须同步另外两处。PUT
+    /api/documents/{id}/permissions 此前只写 SQLite —— 图谱里的 Document 节点留着
+    旧值。图谱页与节点抽屉的黑名单判定读的正是节点上的 read_deny_user: 用户把某人
+    从黑名单移走之后, 图谱里那份旧名单还在拦他 (2026-12-05 评审修复, P1)。
+
+    ⚠️ 只 UPDATE 已有的节点, 不 MERGE: 抽取失败/未走到图谱写入的文档在图里没有
+      Document 节点, 凭空补一个等于给检索凭空添一个没有分块的来源。
+
+    ⚠️ Milvus 分块 metadata 的同步**不在本函数内** (见模块 docstring 的已知边界):
+      当前没有任何读取方消费分块上的权限标签 (检索权限全部由 SQLite →
+      permitted_doc_ids 决定), 旧值不会放宽访问; 而盲写 Milvus 的 upsert 语义
+      未经真实验证, 风险大于收益。
+
+    返回是否同步成功。失败不抛: SQLite 是定义层, 检索判定不受影响; 由调用方决定
+    怎么把「没同步上」告诉使用者。
+    """
+    perms = _load_permission_fields(doc_id)
+    try:
+        driver = get_neo4j_driver()
+        with driver.session() as session:
+            session.run(
+                f"MATCH (d:{NodeLabel.DOCUMENT} {{doc_id: $doc_id}}) "
+                "SET d.author_id = $author_id, d.team_id = $team_id, "
+                "d.is_public = $is_public, d.doc_status = $doc_status, "
+                "d.security_level = $security_level, d.read_deny_user = $read_deny_user",
+                doc_id=doc_id,
+                author_id=perms["author_id"],
+                team_id=perms["team_id"],
+                is_public=perms["is_public"],
+                doc_status=perms["doc_status"],
+                security_level=perms["security_level"],
+                # 与 _write_to_graph 同一形态 (JSON 字符串), 三处存储不漂移
+                read_deny_user=json.dumps(perms["read_deny_user"], ensure_ascii=False),
+            )
+        return True
+    except Exception as e:  # noqa: BLE001 - 同步失败降级, 但必须留日志
+        logger.error(
+            "[ingest] 权限字段变更未能同步到 Neo4j (doc_id=%s): %s: %s —— "
+            "图谱里的 Document 节点仍是旧权限标签, 图谱页/节点抽屉对它的判定可能过期",
+            doc_id, type(e).__name__, e,
+        )
+        return False
 
 
 # ============================================================

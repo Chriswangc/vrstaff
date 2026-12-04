@@ -43,6 +43,13 @@ PENDING_SUMMARY_LIMIT = 20
 #: ⇒ 转义 `%` `_` `\` 三个字符, 并在 SQL 里写 `ESCAPE '\'`。
 LIKE_ESCAPE_CHAR = "\\"
 
+#: 2026-12-05 评审修复 (P1): 改动**别人**的会话 (删除 / 改名) 需要的权限。
+#:
+#: 为什么不是 user:read:any: 那是「查所有用户对话」—— 一个**读**权限。此前删除与
+#: 改名也用它放行 ⇒ 一个只配了「查看所有对话」的角色 (审计 / 质检) 顺手就能
+#: 删掉、改掉任何人的会话。读权限不该自带写能力。
+MANAGE_CONVERSATIONS_PERMISSION = "user:manage"
+
 
 def _like_pattern(raw: str) -> str:
     """把用户输入变成 LIKE 的**字面**模式（``%q%``，且 q 里的通配符被转义）。
@@ -830,7 +837,7 @@ async def delete_conversation(
         ).fetchone()
         if not conv:
             raise HTTPException(status_code=404, detail="对话不存在")
-        if conv["user_id"] != user.id and not user.has_permission("user:read:any"):
+        if conv["user_id"] != user.id and not user.has_permission(MANAGE_CONVERSATIONS_PERMISSION):
             raise HTTPException(status_code=404, detail="对话不存在")
     finally:
         conn.close()
@@ -877,7 +884,7 @@ def rename_conversation(
     req: RenameConversationRequest,
     user: UserContext = Depends(get_current_user),
 ):
-    """重命名对话标题. 仅 owner 或 admin 可操作."""
+    """重命名对话标题. 仅 owner 或持有 user:manage 者可操作."""
     conn = get_db()
     try:
         conv = conn.execute(
@@ -886,7 +893,7 @@ def rename_conversation(
         ).fetchone()
         if not conv:
             raise HTTPException(status_code=404, detail="对话不存在")
-        if conv["user_id"] != user.id and not user.has_permission("user:read:any"):
+        if conv["user_id"] != user.id and not user.has_permission(MANAGE_CONVERSATIONS_PERMISSION):
             raise HTTPException(status_code=404, detail="对话不存在")
         if not req.title.strip():
             raise HTTPException(status_code=422, detail="标题不能为空")

@@ -40,6 +40,15 @@ class _StoreEmpty:
         return []
 
 
+class _StorePartial:
+    """faqs 正常、documents 读失败 —— 「部分失败」的现场。"""
+
+    def get_all(self, collection):
+        if collection == "faqs":
+            return [{"id": "faq-1", "text": "支付网关限流 1000 QPS"}]
+        raise RuntimeError("documents collection not loaded")
+
+
 def _seed_existing_index(tmp_path):
     """在临时路径预置一个**有效**索引, 用来验证它有没有被覆盖"""
     path = tmp_path / "bm25.pkl"
@@ -100,26 +109,50 @@ class TestRebuildStillWorksNormally:
         assert loaded.ids, "正常重建应写入内容"
         assert path.stat().st_size < 9999, "旧内容应被替换"
 
-    def test_partial_failure_still_rebuilds_with_what_we_got(
-        self, tmp_path, monkeypatch
-    ):
+    def test_partial_failure_keeps_existing_index(self, tmp_path, monkeypatch, caplog):
         """
-        ⭐ 一路成功一路失败时**仍要重建** —— 用已读到的部分。
-        只有"一条都没读到"才中止: 那才是真正的数据缺失。
+        ⚠️ 语义修订 (2026-12-05 评审修复, P1): 一路成功一路失败时**中止**, 保留原索引。
+
+        这条守卫此前断言的是相反的行为 ——「仍要重建, 用已读到的部分; 只有一条都没
+        读到才中止」。但缺了一整个集合同样是真正的数据缺失: faqs 读失败 ⇒ 116 条
+        FAQ 从关键词检索里消失; documents 读失败 ⇒ 所有已导入文档都搜不到。
+        触发重建的恰恰是「导入 / 删除文档」—— 用户导入一份文档, 反而让另一类内容
+        整个从关键词检索里消失, 这正是本文件开头那个 bug 的翻版。
+        保留旧索引的代价只是「新文档暂不支持关键词检索」, 下次重建成功即恢复。
+
+        能红证明: 把 _rebuild_bm25 里的「failed ⇒ return」去掉 → 本测试红。
         """
-
-        class _StorePartial:
-            def get_all(self, collection):
-                if collection == "faqs":
-                    return [{"id": "faq-1", "text": "支付网关限流 1000 QPS"}]
-                raise RuntimeError("documents collection not loaded")
-
         path = _seed_existing_index(tmp_path)
-        monkeypatch.setattr(ing, "get_chroma_store", lambda: _StorePartial())
+        before = path.stat().st_size
+        with caplog.at_level(logging.ERROR, logger="app.ingestion.ingest"):
+            monkeypatch.setattr(ing, "get_chroma_store", lambda: _StorePartial())
+            monkeypatch.setattr(ing.settings, "BM25_INDEX_PATH", str(path))
+            ing._rebuild_bm25()
+
+        assert path.stat().st_size == before, "读失败了一路却重建了 —— 索引被残缺数据覆盖"
+        assert BM25Index.load(str(path)).ids == ["faq-1"], "原有内容必须保留"
+        assert any("BM25 重建中止" in r.getMessage() and "documents" in r.getMessage()
+                   for r in caplog.records), "中止必须报 ERROR, 并点名是哪个集合读失败"
+
+    def test_legitimately_empty_collection_is_not_a_failure(self, tmp_path, monkeypatch):
+        """「集合本来就是空的」(0 行、无异常) 不是失败: 另一路的数据照常重建。
+
+        正向对照 —— 防线 0 只认「读失败」, 不许把空集合也当成失败而永不更新。
+        """
+        path = _seed_existing_index(tmp_path)
+
+        class _StoreOneEmpty:
+            def get_all(self, collection):
+                if collection == "documents":
+                    return []  # 还没人导入过文档
+                return [{"id": "faq-1", "text": "支付网关限流 1000 QPS"},
+                        {"id": "faq-2", "text": "退款多久到账"}]
+
+        monkeypatch.setattr(ing, "get_chroma_store", lambda: _StoreOneEmpty())
         monkeypatch.setattr(ing.settings, "BM25_INDEX_PATH", str(path))
         ing._rebuild_bm25()
-        loaded = BM25Index.load(str(path))
-        assert loaded.ids, "读到部分数据时仍应写入"
+
+        assert BM25Index.load(str(path)).ids == ["faq-1", "faq-2"], "空集合不该阻止重建"
 
 
 class TestRebuildInvalidatesProcessCache:

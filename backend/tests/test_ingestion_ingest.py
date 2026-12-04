@@ -90,8 +90,13 @@ def test_rebuild_bm25():
     mock_bm25.save.assert_called_once()
 
 
-def test_rebuild_bm25_swallows_collection_errors():
-    """_rebuild_bm25 swallows per-collection errors but continues."""
+def test_rebuild_bm25_partial_failure_aborts_and_keeps_old_index():
+    """⚠️ 语义修订 (2026-12-05 评审修复, P1): 一路读失败 ⇒ 整次重建中止, 不写索引。
+
+    旧断言是「吞掉单集合错误、用剩下的继续重建」—— 那会用残缺数据覆盖完整索引
+    (faqs 读失败 ⇒ 116 条 FAQ 从关键词检索里消失)。完整的现场与理由见
+    tests/test_ingest_bm25_rebuild_guard.py::test_partial_failure_keeps_existing_index。
+    """
     from app.ingestion import ingest
     mock_store = MagicMock()
     mock_store.get_all.side_effect = [
@@ -103,9 +108,8 @@ def test_rebuild_bm25_swallows_collection_errors():
          patch.object(ingest, "BM25Index", return_value=mock_bm25), \
          patch("builtins.print"):
         ingest._rebuild_bm25()
-    # Only "d1" survives since "faqs" raised
-    entries = mock_bm25.build.call_args[0][0]
-    assert len(entries) == 1
+    mock_bm25.build.assert_not_called()  # 读失败了一路却还是重建了
+    mock_bm25.save.assert_not_called()
 
 
 def test_rebuild_bm25_skips_empty_text():
@@ -631,3 +635,51 @@ def test_ensure_backfill_failure_stays_pending_retries_and_says_why(caplog):
         assert ep._backfill_state == "done"
 
     assert "仍对所有用户可见" in caplog.text, f"日志没说清回填失败的后果: {caplog.text!r}"
+
+
+# ============================================================
+# 权限字段变更 → 同步图谱 Document 节点 (AGENTS.md 约定 #8, 2026-12-05 评审修复 P1)
+# ============================================================
+
+
+def test_permission_sync_updates_the_existing_graph_node_from_sqlite_values():
+    """同步语句: 只 UPDATE 已有节点; 6 个权限字段一个不少; 黑名单保持 JSON 字符串形态。"""
+    from app.ingestion import ingest
+
+    driver = _RecordingDriver()
+    perms = {"author_id": "u1", "team_id": "t1", "is_public": False, "doc_status": "draft",
+             "security_level": "internal", "read_deny_user": ["u9", "u10"]}
+    with patch.object(ingest, "get_neo4j_driver", return_value=driver), \
+         patch.object(ingest, "_load_permission_fields", return_value=dict(perms)):
+        assert ingest.sync_document_permission_stores("doc_abc") is True
+
+    (cypher, params), = driver.calls
+    assert cypher.startswith("MATCH (d:Document {doc_id: $doc_id}) SET "), (
+        "必须按 doc_id 定位**已有**的 Document 节点"
+    )
+    assert "MERGE" not in cypher, (
+        "不许 MERGE: 抽取失败的文档在图里没有节点, 凭空建一个等于给检索添一个没有分块的来源"
+    )
+    for field in perms:
+        assert f"d.{field} = ${field}" in cypher, f"权限字段 {field} 没有同步到图谱节点"
+    assert params["doc_id"] == "doc_abc"
+    assert params["is_public"] is False and params["doc_status"] == "draft"
+    assert params["read_deny_user"] == '["u9", "u10"]', (
+        "黑名单必须与 _write_to_graph 同形态 (JSON 字符串) —— 三处存储不许漂移"
+    )
+
+
+def test_permission_sync_failure_is_logged_and_reported(caplog):
+    """同步失败: 返回 False (由 API 层如实下发), 并记 error 说明后果。"""
+    import logging
+
+    from app.ingestion import ingest
+
+    driver = MagicMock()
+    driver.session.side_effect = RuntimeError("neo4j down")
+    with patch.object(ingest, "get_neo4j_driver", return_value=driver), \
+         patch.object(ingest, "_load_permission_fields", return_value=dict(_PERMS)):
+        caplog.set_level(logging.ERROR, logger="app.ingestion.ingest")
+        assert ingest.sync_document_permission_stores("doc_abc") is False
+
+    assert "未能同步到 Neo4j" in caplog.text, f"同步失败没有留日志: {caplog.text!r}"

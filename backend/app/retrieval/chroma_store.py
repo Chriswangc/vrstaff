@@ -487,6 +487,13 @@ class ChromaStore:
         返回:
             [{"id", "text", "metadata"}, ...]
 
+        ⚠️ 查询失败**抛出**, 不再返回 [] (2026-12-05 评审修复, P1):
+          此前写的是「查询失败返回空 (部分可用优于整体不可用)」—— 但那让
+          「查询失败」与「集合本来就是空的」在调用方眼里一模一样。BM25 重建因此
+          把「faqs 读失败」当成「faqs 是空的」, 拿残缺数据覆盖了完整索引:
+          116 条 FAQ 从关键词检索里消失, 且只有一行 warning。
+          故障就是故障, 让调用方 (它知道该怎么降级) 看见它。
+
         ⚠️ 正文字段的 Milvus 列名是 **`document`**, 不是 `text`。
            曾经写错成 `output_fields=["text", ...]` + `r.get("text")`:
            Milvus 会拒绝查询不存在的列 → 走 except 返回 []; 即便放行,
@@ -494,15 +501,13 @@ class ChromaStore:
            "0 条文档", 于是 `_rebuild_bm25` 把 entries 攒成空列表。
            叠加下游的"空则不覆盖"守卫后, 表现为 **BM25 索引永远不再更新**,
            而日志只有一句"读回 0 条" —— 与真正的"向量库被清空"无法区分。
+           (现在这类失败会抛出, 重建整体中止并保留旧索引。)
            字段名必须与 `_expected_field_names()` / 建表 schema 保持同一真相源。
         """
         collection = self._get_or_create_collection(collection_name)
-        try:
-            rows = collection.query(
-                expr='id != ""', output_fields=["document", "meta_str"]
-            )
-        except Exception:
-            return []  # BM25 重建降级: 查询失败返回空 (部分可用优于整体不可用)
+        rows = collection.query(
+            expr='id != ""', output_fields=["document", "meta_str"]
+        )
         docs = []
         for r in rows:
             meta_raw = r.get("meta_str")

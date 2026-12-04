@@ -95,13 +95,47 @@ def _user_has_role(c: sqlite3.Connection, user_id: str, role_id: str) -> bool:
     return row is not None
 
 
-def _admin_count_excluding(c: sqlite3.Connection, user_id: str) -> int:
-    """除该用户外, 还有几个用户持有 role_admin."""
+def _user_status(c: sqlite3.Connection, user_id: str) -> str:
+    row = c.execute("SELECT status FROM users WHERE id = ?", (user_id,)).fetchone()
+    return str(row[0] or "") if row else ""
+
+
+def _active_admin_count_excluding(c: sqlite3.Connection, user_id: str) -> int:
+    """除该用户外, 还有几个**启用中** (status='active') 的用户持有 role_admin.
+
+    ⚠️ 只数启用中的 (2026-12-05 评审修复): 被禁用的 admin 登不进去
+      (deps: status != active ⇒ 401), 把他算作「还有人能管理」等于自锁之后
+      才发现没人能改回来。
+    """
     row = c.execute(
-        "SELECT COUNT(*) FROM user_roles WHERE role_id = 'role_admin' AND user_id != ?",
+        "SELECT COUNT(*) FROM user_roles ur JOIN users u ON u.id = ur.user_id "
+        "WHERE ur.role_id = 'role_admin' AND ur.user_id != ? AND u.status = 'active'",
         (user_id,),
     ).fetchone()
     return int(row[0]) if row else 0
+
+
+def _reject_if_last_active_admin(c: sqlite3.Connection, user_id: str) -> None:
+    """这次改动会让系统失去最后一个启用中的 admin ⇒ 拒绝 (409)。
+
+    ⭐ 8-M: 最后一个 admin 保护。系统角色的权限已改成"代码定义、不可编辑" ⇒
+      矩阵层面不可能自锁; 但**把人降级/禁用**仍可能自锁: 最后一个 admin 被降成
+      viewer 或被禁用之后, 没有任何人还持有 user:manage / role:manage ⇒ 永远没人
+      能改回来 (要改回来得先有管理权限, 而管理权限已经没人有了)。
+
+    ⭐ 2026-12-05 评审修复 (P1): 这道保护此前只挂在 update_user 的**改角色**分支上,
+      同一函数里的改状态分支与 disable_user 都没有 ⇒ 「禁用最后一个管理员」
+      一路畅通, 效果与降级完全一样。三处现在共用这一个判据。
+    """
+    if (
+        _user_has_role(c, user_id, "role_admin")
+        and _user_status(c, user_id) == "active"
+        and _active_admin_count_excluding(c, user_id) == 0
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="不能移除最后一个启用中的管理员: 改完后将无人能管理用户与角色",
+        )
 
 
 def _ensure_tables():
@@ -426,6 +460,9 @@ def update_user(
             raise HTTPException(status_code=404, detail="User not found")
         sent = req.model_fields_set
         if "status" in sent and req.status is not None:
+            # ⭐ 改成非启用状态 = 实质禁用, 与 disable_user 同一道保护
+            if req.status != "active":
+                _reject_if_last_active_admin(c, user_id)
             c.execute(
                 "UPDATE users SET status = ?, updated_at = ? WHERE id = ?",
                 (req.status, _now(), user_id),
@@ -446,21 +483,9 @@ def update_user(
             )
         if "role_ids" in sent and req.role_ids is not None:
             _validate_role_ids(c, req.role_ids)
-            # ⭐ 8-M: 最后一个 admin 保护。
-            #   系统角色的权限已改成"代码定义、不可编辑" ⇒ 矩阵层面不可能自锁;
-            #   但**把人降级**仍可能自锁: 把唯一的 admin 降成 viewer 之后,
-            #   没有任何人还持有 user:manage / role:manage ⇒ 永远没人能改回来
-            #   (要改回来得先有管理权限, 而管理权限已经没人有了)。
-            #   ⇒ 拒绝这次改动, 并把原因说清楚。
-            if (
-                "role_admin" not in req.role_ids
-                and _user_has_role(c, user_id, "role_admin")
-                and _admin_count_excluding(c, user_id) == 0
-            ):
-                raise HTTPException(
-                    status_code=409,
-                    detail="不能移除最后一个管理员: 改完后将无人能管理用户与角色",
-                )
+            # ⭐ 8-M: 最后一个 admin 保护 (判据与说明见 _reject_if_last_active_admin)。
+            if "role_admin" not in req.role_ids:
+                _reject_if_last_active_admin(c, user_id)
             c.execute("DELETE FROM user_roles WHERE user_id = ?", (user_id,))
             for rid in req.role_ids:
                 c.execute(
@@ -478,7 +503,11 @@ def disable_user(
     user_id: str,
     _: UserContext = Depends(require_permission("user:manage")),
 ):
-    """软删除: status=disabled."""
+    """软删除: status=disabled.
+
+    ⭐ 禁用最后一个启用中的 admin 会被拒绝 (409): 效果与把他降级完全一样,
+      此前这道保护只挂在改角色的分支上, 这里没有 (2026-12-05 评审修复, P1)。
+    """
     _ensure_tables()
     c = _conn()
     try:
@@ -486,6 +515,7 @@ def disable_user(
         #   而库里根本没这条记录 (界面就会弹「已禁用」)。
         if not _user_exists(c, user_id):
             raise HTTPException(status_code=404, detail="User not found")
+        _reject_if_last_active_admin(c, user_id)
         c.execute(
             "UPDATE users SET status = 'disabled', updated_at = ? WHERE id = ?",
             (_now(), user_id),

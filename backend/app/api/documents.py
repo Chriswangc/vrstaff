@@ -33,7 +33,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, ConfigDict
 
-from app.api.deps import UserContext, get_current_user
+from app.api.deps import UserContext, get_current_user, require_permission
 from app.ingestion.ingest import (
     create_document_record,
     delete_document,
@@ -64,7 +64,7 @@ def _user_to_dict(user: UserContext) -> dict:
 @router.post("/upload")
 def upload_document(
     file: UploadFile = File(...),
-    user: UserContext = Depends(get_current_user),
+    user: UserContext = Depends(require_permission("doc:write")),
 ):
     """
     上传文档（异步导入，立即返回）
@@ -75,6 +75,10 @@ def upload_document(
     返回:
         {"doc_id", "status": "processing"}
         进度通过 GET /api/documents 轮询（progress/stage 字段）
+
+    ⭐ 需要 doc:write (2026-12-05 评审修复, P1): 此前只要求登录。上传的文档默认
+      公开 + 已发布, 内容随即进入**所有人**的检索与 prompt —— 等于任何只读账号
+      都能往共享知识库里投内容。写权限是 admin / editor 才有的。
     """
     filename = file.filename or ""
     file_type = get_file_type(filename)
@@ -371,9 +375,15 @@ def update_document_permissions(
             raise HTTPException(400, "team_id 不能为空")
         updates["team_id"] = req.team_id.strip()
     if updates:
-        from app.ingestion.ingest import _update_doc
+        from app.ingestion.ingest import _update_doc, sync_document_permission_stores
         _update_doc(doc_id, **updates)
-    return {"ok": True, "updated": list(updates.keys())}
+        # ⭐ SQLite 是定义层, 但图谱里的 Document 节点自带一份权限标签 (AGENTS.md #8):
+        #   只写 SQLite ⇒ 图谱页/抽屉的黑名单判定读的是旧值。同步失败不回滚 SQLite
+        #   (检索判定全部来自 SQLite, 不受影响), 但必须让调用方看见「没同步上」。
+        neo4j_synced = sync_document_permission_stores(doc_id)
+    else:
+        neo4j_synced = True
+    return {"ok": True, "updated": list(updates.keys()), "neo4j_synced": neo4j_synced}
 
 
 # ============================================================

@@ -106,6 +106,62 @@ class TestExistingAdminPassword:
         assert verify_password("wrong", h) is False
 
 
+class TestConfiguredPasswordIsNotPrintedAtStartup:
+    """⭐ 2026-12-05 评审修复 (P1): 配置来的密码不许再抄进启动日志。
+
+    启动日志会进 journal / 文件 / 日志采集器 —— 打印配置里的密钥, 等于把它抄到
+    保密等级更低的地方。运维本来就知道自己配的密码。
+    ⚠️ 随机生成的那条路径必须照常打印 (那是得知密码的唯一渠道) —— 所以不能简单地
+      「一律不打印」。
+    """
+
+    def test_configured_password_stays_out_of_the_log(self, monkeypatch, capsys):
+        from app import config
+        from app import main as main_mod
+
+        monkeypatch.setattr(config.settings, "ADMIN_SEED_PASSWORD", "Cfg-" + "Secret9", raising=False)
+
+        main_mod._announce_seeded_admin("Cfg-" + "Secret9")
+
+        out = capsys.readouterr().out
+        assert "默认 admin 已创建" in out, "创建这件事本身仍要在启动日志里说一声"
+        assert "Secret9" not in out, "配置里的密码被抄进了启动日志"
+
+    def test_generated_password_is_still_printed(self, monkeypatch, capsys):
+        from app import config
+        from app import main as main_mod
+
+        monkeypatch.setattr(config.settings, "ADMIN_SEED_PASSWORD", "", raising=False)
+
+        main_mod._announce_seeded_admin("adminGeneratedXYZ")
+
+        assert "adminGeneratedXYZ" in capsys.readouterr().out, (
+            "随机生成的密码必须打印 —— 否则没有任何人能知道它"
+        )
+
+    def test_lifespan_announces_through_the_helper(self):
+        """接线: 启动路径必须经由 _announce_seeded_admin, 不许另起一句 print。"""
+        import ast
+        import inspect
+        import textwrap
+
+        from app import main as main_mod
+
+        module = ast.parse(textwrap.dedent(inspect.getsource(main_mod.lifespan)))
+        printed = [
+            node for node in ast.walk(module)
+            if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "print"
+        ]
+        assert not any(
+            "initial_pwd" in ast.unparse(node) or "initial_pwd" in ast.unparse(a)
+            for node in printed for a in node.args
+        ), "lifespan 里有一句 print 直接输出 initial_pwd —— 绕过了 _announce_seeded_admin"
+        assert any(
+            isinstance(node, ast.Call) and getattr(node.func, "id", "") == "_announce_seeded_admin"
+            for node in ast.walk(module)
+        )
+
+
 def _source_of(fn) -> str:
     import inspect
 

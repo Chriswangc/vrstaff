@@ -129,13 +129,25 @@ class TestDegradationIsConservative:
             if calls["n"] == 1:
                 raise RuntimeError("boom")
             return [
-                # 应当保留
+                # 应当保留: 对所有人可读
                 {"id": "pub_ok", "security_level": "public", "doc_status": "published"},
                 # 应当剔除: 非公开密级
                 {"id": "internal", "security_level": "internal", "doc_status": "published"},
                 {"id": "confid", "security_level": "confidential", "doc_status": "published"},
                 # 应当剔除: 未发布
                 {"id": "draft", "security_level": "public", "doc_status": "draft"},
+                # ⭐ 2026-12-05 评审修复 (P1): 以下三类此前在降级期间**全部放行** ——
+                #   旧兜底只看密级与状态, 不看 is_public / read_deny_user。
+                # 应当剔除: 仅团队可见 (密级是 public, 但不是对所有人公开;
+                #   哪怕当前用户恰好在同一个团队 —— 兜底里没有「当前用户」)
+                {"id": "team_only", "security_level": "public", "doc_status": "published",
+                 "is_public": 0, "team_id": "t1"},
+                # 应当剔除: 私有文档
+                {"id": "private", "security_level": "public", "doc_status": "published",
+                 "is_public": False, "author_id": "someone"},
+                # 应当剔除: 拉黑了具体的人 (兜底无从比对是谁, 只能从严)
+                {"id": "deny_listed", "security_level": "public", "doc_status": "published",
+                 "read_deny_user": '["u9"]'},
             ]
 
         monkeypatch.setattr(ing, "list_documents", _mix)
@@ -144,10 +156,12 @@ class TestDegradationIsConservative:
         assert got == ["pub_ok"], f"降级混进了不该公开的文档: {got}"
 
     @pytest.mark.asyncio
-    async def test_missing_fields_default_to_safe(self, monkeypatch):
-        """
-        缺字段时默认 **public + published** 是最宽松的解读, 但仍要经过
-        两个过滤条件 —— 关键是不能因为字段缺失就把文档放进结果。
+    async def test_missing_fields_fail_closed(self, monkeypatch):
+        """⚠️ 语义反转 (2026-12-05 评审修复, P1): 字段全缺的文档**不放行**。
+
+        旧断言是「字段全缺时按默认值 (public + published) 处理, 行为不变」——
+        那是缺省站在宽松那一侧: 一行读不出状态的文档, 恰在权限层出故障的时候
+        被当成「已发布的公开文档」。兜底的承诺是向下收窄, 不是替脏数据做善意解读。
         """
         import app.ingestion.ingest as ing
 
@@ -157,11 +171,11 @@ class TestDegradationIsConservative:
             calls["n"] += 1
             if calls["n"] == 1:
                 raise RuntimeError("boom")
-            return [{"id": "bare"}]  # 两个字段都没有
+            return [{"id": "bare"}]  # 状态/密级/可见性都没有
 
         monkeypatch.setattr(ing, "list_documents", _sparse)
         got = await _resolve_permitted_doc_ids(_User())
-        assert got == ["bare"], "字段全缺时按默认值处理, 行为不变"
+        assert got == [], f"读不出状态的文档在降级期间被放行了: {got}"
 
 
 class TestFailureIsObservable:
@@ -247,3 +261,82 @@ class TestStreamResponseStillWiresIt:
     def test_helper_exists_at_module_level(self):
         assert hasattr(chat_mod, "_resolve_permitted_doc_ids")
         assert asyncio.iscoroutinefunction(chat_mod._resolve_permitted_doc_ids)
+
+
+class TestFallbackRuleIsSharedAndConservative:
+    """⭐ 2026-12-05 评审修复 (P1): 降级兜底只有一份规则, 且不放宽。
+
+    此前 api/chat.py 与 tasks/runner.py 各内联一份兜底, 两份都只看密级与状态:
+    不看 is_public ⇒ 仅团队可见 / 私有文档在降级期间全员可见; 不看 read_deny_user
+    ⇒ 被点名拉黑的人照样能读; 字段缺失默认 public / published。
+    现在两处都调 retrieval_filter.public_fallback_doc_ids —— 它站在「权限最少的
+    读者」视角, 过**同一条** check_document_permission 校验链。
+    """
+
+    @staticmethod
+    def _rows():
+        return [
+            {"id": "pub", "security_level": "public", "doc_status": "published"},
+            {"id": "team", "security_level": "public", "doc_status": "published",
+             "is_public": 0, "team_id": "t1"},
+            {"id": "deny", "security_level": "public", "doc_status": "published",
+             "read_deny_user": '["u9"]'},
+            {"id": "archived", "security_level": "public", "doc_status": "archived"},
+            {"id": "draft", "security_level": "public", "doc_status": "draft", "author_id": "u1"},
+        ]
+
+    def test_pure_rule_keeps_only_what_anonymous_reader_may_read(self):
+        from app.permissions.retrieval_filter import public_fallback_doc_ids
+
+        assert public_fallback_doc_ids(self._rows()) == ["pub"]
+
+    def test_fallback_is_never_wider_than_the_real_rule(self):
+        """与主规则对表: 一个只有 doc:read:public、不属于任何团队的普通用户, 在主规则
+        下能读到的集合一定 ⊇ 兜底放行的集合 (兜底只会更窄)。"""
+        from app.permissions.retrieval_filter import (
+            compute_permitted_doc_ids,
+            public_fallback_doc_ids,
+        )
+        from app.permissions.row_adapter import to_checkable_doc
+
+        docs = [to_checkable_doc(r) for r in self._rows()]
+        stranger = {"id": "stranger", "roles": [], "team_id": None,
+                    "permissions": {"doc:read:public"}}
+
+        fallback = set(public_fallback_doc_ids(self._rows()))
+        real = set(compute_permitted_doc_ids(docs, stranger))
+        assert fallback <= real, f"兜底比主规则还宽: 多出 {fallback - real}"
+        assert fallback, "兜底什么都不放行 = 这条对表是空断言"
+
+    def test_runner_uses_the_same_fallback(self, monkeypatch):
+        """接线: 无人值守路径 (tasks/runner.py) 的兜底与对话路径同源。"""
+        import app.ingestion.ingest as ing
+        from app.tasks import runner
+
+        calls = {"n": 0}
+
+        def _boom_then_rows():
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise RuntimeError("permission layer down")
+            return self._rows()
+
+        monkeypatch.setattr(ing, "list_documents", _boom_then_rows)
+
+        got = runner._permitted_for_user("u1", ["viewer"], "t1")
+
+        assert got == ["pub"], f"runner 的降级放宽了: {got}"
+
+    def test_neither_caller_keeps_an_inline_fallback(self):
+        """两处调用方都不许再留内联的宽松判据 (字段的宽松默认值是它的指纹)。"""
+        import inspect
+
+        from app.tasks import runner
+
+        for fn in (chat_mod._resolve_permitted_doc_ids, runner._permitted_for_user):
+            src = inspect.getsource(fn)
+            assert "public_fallback_doc_ids" in src, f"{fn.__name__} 没走统一的兜底"
+            for lenient_default in ('"doc_status", "published"', '"security_level", "public"'):
+                assert lenient_default not in src, (
+                    f"{fn.__name__} 又内联了一份带宽松默认值的兜底 ({lenient_default})"
+                )

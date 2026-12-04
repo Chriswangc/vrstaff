@@ -271,3 +271,59 @@ def test_dedup_conflict_row_lands_in_skipped_other_not_prefilter_rejected(monkey
         + counts["llm_rejected"]
         + counts["skipped_other"]
     ), f"恒等式②不成立: {counts}"
+
+
+# ============================================================
+# F6 无 event_id 的投递不去重 (2026-12-05 评审修复, P1)
+#
+# event_id 列是 NOT NULL, 而端点在没给 event_id 时传的是空串 ''。空串与空串
+# **相等** ⇒ 同一个 source 的第二条无 id 投递撞上 UNIQUE(source, event_id),
+# INSERT OR IGNORE 把它当重复丢弃 (record 返回 None) —— 端点照样 202、
+# duplicate=false, 上游以为收下了, 事件无声消失; 此后这个 source 的所有
+# 无 id 投递全都这样丢。
+# ============================================================
+
+
+def _record_web(event_id: str, title: str = "t"):
+    from app.tasks import trigger_inbox
+
+    return trigger_inbox.record(
+        source="web",
+        event_id=event_id,
+        payload={"title": title},
+        prefilter_result="预筛通过",
+        status=trigger_inbox.STATUS_PENDING_LLM,
+    )
+
+
+def test_deliveries_without_event_id_never_collide():
+    """同一个 source 连来三条无 id 的投递 ⇒ 三条都落收件箱。"""
+    from app.tasks import trigger_inbox
+
+    ids = [_record_web("", title=f"t{i}") for i in range(3)]
+
+    assert all(i is not None for i in ids), f"无 id 的投递被当成重复丢弃了: {ids}"
+    assert len(set(ids)) == 3
+    assert trigger_inbox.funnel_counts()["received"] == 3
+
+
+def test_real_event_id_is_still_deduplicated():
+    """正向对照: 带了同一个上游 id 的重复投递仍然只落一条 (幂等不变)。"""
+    assert _record_web("evt-1") is not None
+    assert _record_web("evt-1") is None, "同一上游 id 的重复投递必须被挡住"
+
+
+def test_placeholder_ids_are_distinct_and_recognisable():
+    """占位 id 每次不同 (所以不撞 UNIQUE), 且能被认出「不是上游事件的标识」。"""
+    from app.tasks import trigger_inbox
+
+    _record_web("")
+    _record_web("")
+
+    placeholders = [
+        row["event_id"] for row in trigger_inbox.claim_pending_llm(limit=10)
+        if trigger_inbox.is_synthetic_event_id(row["event_id"])
+    ]
+    assert len(placeholders) == 2 and len(set(placeholders)) == 2
+    assert all(p.startswith(trigger_inbox.SYNTHETIC_EVENT_PREFIX) for p in placeholders)
+    assert trigger_inbox.is_synthetic_event_id("evt-1") is False

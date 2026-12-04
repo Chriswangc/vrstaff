@@ -28,7 +28,7 @@ VRstaff/
 │   │   ├── memory/     # ⭐ 组织级事实记忆 org_facts.py（只从 DONE 任务沉淀, 带 source_task_id）
 │   │   ├── graph/      # supervisor.py（LLM 调度 + 诊断 interrupt 门 + 回环）+ router.py（AsyncSqliteSaver 单例）
 │   │   │              # + escalation.py（回环升级判据: 纯函数, 不调 LLM）+ dispatch_log.py（侧车读写）
-│   │   ├── kg/         # Neo4j Schema/建图/查询
+│   │   ├── kg/         # Neo4j Schema/建图/查询 + entity_provenance.py（实体来源: 导入写入/启动回填/删除摘除）
 │   │   ├── retrieval/  # Milvus/BM25/Reranker/EntityLink/Text2Cypher/GraphRAG + mcp_client（工具发现/适配, 经 ActionBus 执行）
 │   │   ├── ingestion/  # 文档导入流水线: parser/chunker/extractor/ingest
 │   │   ├── api/        # FastAPI SSE 真流式对话 + traces（可观测查询）+ 文档/图谱/大盘
@@ -1196,7 +1196,9 @@ L0 工业基线(已有)  →  L1 LangChain 筑基  →  L2 生产 RAG  →  L3 L
 
 ### 7. 删除文档清理链四处全清
 
-`ingestion/ingest.py` 的 `delete_document` 依次清理：向量库 documents 集合全部分块（where doc_id，经 `chroma_store.py` 适配器打到 Milvus）→ Neo4j Document 节点（DETACH DELETE，连带 MENTIONS 边）→ SQLite documents 表行 → BM25 索引重建（faqs + documents 双集合）。已抽取的实体节点保留在图谱。新增文档相关存储时必须同步扩展此清理链。
+`ingestion/ingest.py` 的 `delete_document` 依次清理：向量库 documents 集合全部分块（where doc_id，经 `chroma_store.py` 适配器打到 Milvus）→ Neo4j 实体来源（`kg/entity_provenance.detach_document_from_entities`：把这份文档从实体的 `source_doc_ids` 里摘掉；**导入建出**且再无来源的实体连同关系一并删除；与种子同名合并的节点只摘来源、节点保留）→ Neo4j Document 节点（DETACH DELETE，连带 MENTIONS 边）→ SQLite documents 表行 → BM25 索引重建（faqs + documents 双集合；任一集合读失败即中止并保留旧索引）。新增文档相关存储时必须同步扩展此清理链。
+
+⭐ 2026-12-05 修订：此前写的是「已抽取的实体节点保留在图谱」。但实体描述是从**文档内容**里提炼的——文档删了实体还在，就不再受任何文档的权限约束。现在按**出身**分流（`ingest_created` 标记，见 8.0 之后的「实体来源」）。文档抽取的**关系**仍无来源记录，删除文档时不删关系（只泄露结构，不带正文）。
 
 ### 8. 权限字段三处同步（⭐ 新增）
 
@@ -1206,7 +1208,11 @@ L0 工业基线(已有)  →  L1 LangChain 筑基  →  L2 生产 RAG  →  L3 L
 - **向量库 chunk metadata** —— 每块向量都带权限标签（除 `read_deny_user` 因 Milvus 动态字段不存数组，业务层用 permitted_doc_ids 替代）
 - **Neo4j Document 节点属性** —— 图谱节点同步写入
 
-任何权限字段变更（PUT `/api/documents/{id}/permissions`）必须同步三处，缺失任一存储会导致权限绕过漏洞——LLM 仍可能从向量库或图谱召回无权数据送入 prompt。Entity 节点通过 `source_doc_ids` 引用文档权限，运行时动态计算，不需同步更新属性。
+任何权限字段变更（PUT `/api/documents/{id}/permissions`）必须同步三处，缺失任一存储会导致权限绕过漏洞——LLM 仍可能从向量库或图谱召回无权数据送入 prompt。
+
+⭐ 2026-12-05 修订（评审修复）：PUT 此前**只写 SQLite**。现在写完 SQLite 后调 `ingest.sync_document_permission_stores` 同步 Neo4j Document 节点（图谱页/抽屉的黑名单判定读它），失败不回滚但响应里 `neo4j_synced=false` 如实下发。**向量库 chunk metadata 的变更同步仍未实现**：当前没有任何读取方消费分块上的权限标签（检索权限全部由 SQLite → permitted_doc_ids 决定），旧值不会放宽访问；Milvus 的 upsert 语义未经真实验证，盲写风险更大——列为后续项，做之前必须先在真实 Milvus 上验证。
+
+Entity 节点通过 `source_doc_ids` + `ingest_created` 引用文档权限，运行时动态计算，权限字段变更不需要改实体属性（实体的可见性只取决于「哪些文档可见」）。
 
 #### 8.0 「三处同步」的**读侧**只有一个实现（⭐ 2026-09-30）
 
@@ -1302,8 +1308,17 @@ L0 工业基线(已有)  →  L1 LangChain 筑基  →  L2 生产 RAG  →  L3 L
 | 节点 | `permitted=[]` | `permitted=[d1,d2]` |
 |---|---|---|
 | Document | `doc_id IN []` → 恒 false → **隐藏** | `doc_id IN (...)` → 白名单内可见 |
-| 内置种子（Product/Feature/ErrorCode/FAQ/Tool/…） | **始终可见** | 始终可见 |
-| 有 `source_doc_ids` 的实体 | 来源都不在 permitted → 隐藏 | 至少一个来源在 permitted → 可见 |
+| 内置种子（Product/Feature/ErrorCode/FAQ/Tool/…），含与种子同名合并的节点 | **始终可见** | 始终可见 |
+| **导入建出**的实体（带 `ingest_created` 标记） | 没有任何来源在 permitted → 隐藏 | 至少一个来源（`source_doc_ids`）在 permitted → 可见 |
+
+⭐ 2026-12-05 评审修复（P0）：此前这张表的第二、三行**从未生效**——可见性子句的第一个析取项
+`NOT 'Document' IN labels(n)` 对所有实体恒为真，后面的权限分支对实体永远走不到；而且
+`source_doc_ids` 没有任何写入方。结果是用户从私密文档里抽出的实体全员可见，还会经图谱
+召回进入别人的 prompt。规则同时从「有来源就按来源授权」改为**先看出身再看来源**：
+实体按 name+label 与种子合并，「有来源就授权」会让种子节点因为被一份私密文档提到过而对
+其他人消失。来源与出身的维护（导入时写 / 启动时回填存量 / 删除时摘除）在
+`kg/entity_provenance.py`；Python 侧的判定只有 `permissions/retrieval_filter.entity_node_visible`
+一份（`get_node_detail` 原有的第三份内联判定已删除，它对空列表放行）。
 
 ⭐ **P0-05 的安全不变量没松**：零权限用户看不到任何 Document 节点（真 Neo4j 实测
 **195 节点 / Document=0**；admin 路径 224 节点 / Document=29 —— 差值正好是那 29 个）。
@@ -1315,8 +1330,8 @@ src 是种子节点、dst 是用户文档的 Document 节点 → 无权文档的
 现在 `_visibility_clause(var)` **一处**生成，src/dst 不可能漂移。
 
 `get_node_detail` 的短路也一并删掉（逐节点判定本来就够用：Document 无权 → None；
-种子节点无 `source_doc_ids` → 放行）。否则图谱页显示种子节点、点开却是 404 ——
-**看得见却点不开**。
+种子节点 → 放行；判定委托给 `entity_node_visible`，与图谱召回的二次校验同一个函数）。
+否则图谱页显示种子节点、点开却是 404 —— **看得见却点不开**。
 
 守卫：`tests/test_graph_permission_bypass.py`（谓词必须在 Cypher 里 + 空列表原样传下去
 + dst 同谓词）、`tests/test_kg_queries.py`；浏览器层 `frontend/e2e/graph.spec.ts`

@@ -299,6 +299,20 @@ def _start_entity_provenance_backfill() -> threading.Thread | None:
     return thread
 
 
+def _announce_seeded_admin(initial_pwd: str) -> None:
+    """启动时报告「默认 admin 已创建」。
+
+    ⭐ 密码来自配置 (ADMIN_SEED_PASSWORD) 时**不打印** (2026-12-05 评审修复, P1):
+      运维本来就知道它; 而启动日志会进 journal / 文件 / 日志采集器, 打印等于把
+      配置里的密钥抄到保密等级更低的地方。
+    ⚠️ 随机生成的那条路径必须照常打印 —— 那是运维得知密码的**唯一**渠道。
+    """
+    if settings.ADMIN_SEED_PASSWORD:
+        print("[VRstaff] 默认 admin 已创建 (初始密码来自配置 ADMIN_SEED_PASSWORD, 不打印)")
+    else:
+        print(f"[VRstaff] 默认 admin 已创建, 初始密码: {initial_pwd}")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """
@@ -393,7 +407,7 @@ async def lifespan(app: FastAPI):
         from app.api.admin import seed_initial_admin
         initial_pwd = seed_initial_admin()
         if initial_pwd:
-            print(f"[VRstaff] 默认 admin 已创建, 初始密码: {initial_pwd}")
+            _announce_seeded_admin(initial_pwd)
         else:
             print("[VRstaff] admin 已存在, 跳过 seed")
     except Exception as e:

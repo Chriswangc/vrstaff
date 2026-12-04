@@ -561,19 +561,42 @@ async def probe_extension(ext: Extension) -> dict:
         }
 
 
+#: 查看扩展源**完整配置**需要的权限 (2026-12-05 评审修复, P1)。
+#: Extension.config 里是凭据: MCP 服务器的 env / args、自定义 API 的 headers /
+#: api_key。列表端点只要求登录, 此前对所有登录用户原样下发 config —— 任何只读
+#: 账号都能从 /api/extensions 读走全部扩展源的密钥。
+#: ⭐ 与「创建 / 修改 / 测试」同一个权限: 不能改的人本来就用不到配置。
+MANAGE_EXTENSIONS_PERMISSION = "user:manage"
+
+
+def redact_extension_config(d: dict) -> dict:
+    """无管理权限的调用者看不到 config: 整体置空, 并显式标出「被隐藏了」。
+
+    ⚠️ 不做按键名的"聪明"脱敏 (只遮 api_key / token 之类的键): 凭据会藏在任意
+      键下面 —— headers: {"X-Auth": ...}、args: ["--token", "..."]、env: {...}。
+      漏一个键的脱敏看起来仍在工作, 那比不脱敏更危险。
+    """
+    return {**d, "config": {}, "config_redacted": True}
+
+
 @router.get("", response_model=dict)
-def list_extensions(_: UserContext = Depends(get_current_user)):
+def list_extensions(user: UserContext = Depends(get_current_user)):
     """列出所有扩展源 (内置 + 用户添加)。
 
     ⚠️ 返回的 status 是**对外状态**(_effective_status), 不是库里那一列:
       库里存的是"上次探活的结论", 而对外状态还要叠加"当下就能判定"的
       两件事(用户停用 / WEKNORA_ENABLED=false)。前端只认这一份。
+    ⭐ 没有用户管理权限 (user:manage) 的调用者拿不到 config (凭据), 见
+      MANAGE_EXTENSIONS_PERMISSION。
     """
+    may_manage = user.has_permission(MANAGE_EXTENSIONS_PERMISSION)
     out = []
     for e in list_all():
         d = e.model_dump()
         d["status"] = _effective_status(e)
         d["status_detail"] = _effective_detail(e)
+        if not may_manage:
+            d = redact_extension_config(d)
         out.append(d)
     return {"extensions": out}
 

@@ -87,6 +87,61 @@ def test_list_extensions_has_builtin(auth_client):
     assert "ext_weknora_builtin" in ids
 
 
+def test_list_extensions_hides_config_from_non_managers(auth_client):
+    """⭐ P1 (2026-12-05 评审修复): 没有用户管理权限的调用者拿不到 config (凭据)。
+
+    config 里是 MCP 服务器的 env / args、自定义 API 的 headers / 密钥。列表端点
+    只要求登录 —— 此前任何只读账号都能从 /api/extensions 读走全部扩展源的凭据。
+    ⚠️ 凭据会藏在任意键下面 (headers / args / env), 所以规则是**整份** config 置空,
+      不是按键名脱敏 —— 夹具因此刻意用中性键名, 不长得像"密钥字段"。
+    """
+    from app.api.deps import UserContext, get_current_user
+    from app.main import app
+
+    client, headers = auth_client
+    # 夹具: 运行期拼装的假标记, 源码不落凭据形状
+    private = {"private_marker": "sentinel-" + "alpha", "nested": {"auth": "sentinel-" + "beta"}}
+    created = client.post("/api/extensions", json={
+        "name": "Private API", "type": "api", "config": private,
+    }, headers=headers)
+    assert created.status_code == 201, created.text
+    ext_id = created.json()["id"]
+
+    viewer = UserContext(id="viewer-1", username="viewer", permissions={"doc:read:public"})
+    app.dependency_overrides[get_current_user] = lambda: viewer
+    try:
+        r = client.get("/api/extensions")
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+
+    assert r.status_code == 200, r.text
+    for marker in ("sentinel-alpha", "sentinel-beta"):
+        assert marker not in r.text, "只读账号从 /api/extensions 读到了扩展源的私有配置"
+    item = next(e for e in r.json()["extensions"] if e["id"] == ext_id)
+    assert item["config"] == {} and item["config_redacted"] is True, (
+        "config 必须整体置空, 并显式标出被隐藏 —— 不许按键名挑着遮"
+    )
+    # 列表本身照常可用: 名称 / 类型 / 状态不是机密
+    assert item["name"] == "Private API" and item["type"] == "api" and item["status"]
+
+
+def test_list_extensions_keeps_config_for_managers(auth_client):
+    """正向对照: 能管理扩展源的人 (user:manage) 照常看到完整 config。"""
+    client, headers = auth_client
+    private = {"private_marker": "sentinel-" + "gamma"}
+    client.post("/api/extensions", json={
+        "name": "Managed API", "type": "api", "config": private,
+    }, headers=headers)
+
+    item = next(
+        e for e in client.get("/api/extensions", headers=headers).json()["extensions"]
+        if e["name"] == "Managed API"
+    )
+
+    assert item["config"] == private, "管理员看不到配置 = 误伤, 没法维护扩展源"
+    assert "config_redacted" not in item
+
+
 # ============================================================
 # update
 # ============================================================

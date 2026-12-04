@@ -1180,9 +1180,7 @@
   },
   "tests/test_ingest_bm25_rebuild_guard.py": {
     "TestRebuildStillWorksNormally::test_successful_rebuild_replaces_index": [
-      "[w10] BM25 重建：正常路径必须真的把索引写回磁盘"
-    ],
-    "TestRebuildStillWorksNormally::test_partial_failure_still_rebuilds_with_what_we_got": [
+      "[w10] BM25 重建：正常路径必须真的把索引写回磁盘",
       "[w10] BM25 重建：一路成功一路失败时仍要用已读到的部分重建"
     ],
     "TestRebuildInvalidatesProcessCache::test_rebuild_invalidates_cache": [
@@ -3712,6 +3710,12 @@
     },
     {
       "file": "tests/test_conversation_delete_semantics.py",
+      "case": "test_owner_needs_no_permission_to_delete_their_own_conversation",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 11 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_conversation_delete_semantics.py",
       "case": "test_persist_turn_does_not_resurrect_with_null_user",
       "kind": "pending",
       "reason": "8-AF 登记待补测：本文件 8 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
@@ -3721,6 +3725,18 @@
       "case": "test_persist_turn_skips_deleted_conversation",
       "kind": "pending",
       "reason": "8-AF 登记待补测：本文件 8 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_conversation_delete_semantics.py",
+      "case": "test_read_any_permission_cannot_delete_or_rename_a_foreign_conversation",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 11 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_conversation_delete_semantics.py",
+      "case": "test_user_manage_permission_may_delete_and_rename_a_foreign_conversation",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 11 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/test_conversation_owner_counts.py",
@@ -4119,6 +4135,18 @@
       "kind": "impossible"
     },
     {
+      "file": "tests/test_ingest_bm25_rebuild_guard.py",
+      "case": "TestRebuildStillWorksNormally::test_legitimately_empty_collection_is_not_a_failure",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，8 条已被实测证明（7X∪8Y 合并证据集），6 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_ingest_bm25_rebuild_guard.py",
+      "case": "TestRebuildStillWorksNormally::test_partial_failure_keeps_existing_index",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，8 条已被实测证明（7X∪8Y 合并证据集），6 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
       "file": "tests/test_isolation_guard.py",
       "case": "test_documents_table_also_isolated",
       "reason": "唯一判红通道 = 往生产库写 documents 行(2026-09-28 那次整表清空生产库的事故同族): ingest._ensure_documents_table() → _get_db() → conversation.get_db() ⇒ 连的是隔离后的临时库, 生产库计数必然不变。⇒ 要它变红只能让它连生产库(主仓复验 = 污染真实生产库)⇒ 不登记。旁路(建表失败)只让用例报错, 不是该用例断言的性质 ⇒ 不算专属变异。",
@@ -4402,9 +4430,39 @@
     },
     {
       "file": "tests/test_permitted_doc_ids_resolution.py",
+      "case": "TestDegradationIsConservative::test_missing_fields_fail_closed",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 13 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_permitted_doc_ids_resolution.py",
       "case": "TestFailureIsObservable::test_failure_logs_error_not_print",
       "kind": "pending",
       "reason": "8-AF 登记待补测：本文件 9 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_permitted_doc_ids_resolution.py",
+      "case": "TestFallbackRuleIsSharedAndConservative::test_fallback_is_never_wider_than_the_real_rule",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 13 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_permitted_doc_ids_resolution.py",
+      "case": "TestFallbackRuleIsSharedAndConservative::test_neither_caller_keeps_an_inline_fallback",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 13 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_permitted_doc_ids_resolution.py",
+      "case": "TestFallbackRuleIsSharedAndConservative::test_pure_rule_keeps_only_what_anonymous_reader_may_read",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 13 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_permitted_doc_ids_resolution.py",
+      "case": "TestFallbackRuleIsSharedAndConservative::test_runner_uses_the_same_fallback",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 13 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/test_permitted_doc_ids_resolution.py",
@@ -6142,6 +6200,11 @@
     },
     {
       "file": "tests/test_conversation_delete_semantics.py",
+      "case": "test_owner_needs_no_permission_to_delete_their_own_conversation",
+      "reason": "8-AF 登记待补测：本文件 11 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_conversation_delete_semantics.py",
       "case": "test_persist_turn_does_not_resurrect_with_null_user",
       "reason": "8-AF 登记待补测：本文件 8 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
@@ -6149,6 +6212,16 @@
       "file": "tests/test_conversation_delete_semantics.py",
       "case": "test_persist_turn_skips_deleted_conversation",
       "reason": "8-AF 登记待补测：本文件 8 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_conversation_delete_semantics.py",
+      "case": "test_read_any_permission_cannot_delete_or_rename_a_foreign_conversation",
+      "reason": "8-AF 登记待补测：本文件 11 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_conversation_delete_semantics.py",
+      "case": "test_user_manage_permission_may_delete_and_rename_a_foreign_conversation",
+      "reason": "8-AF 登记待补测：本文件 11 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），3 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/test_conversation_owner_counts.py",
@@ -6461,6 +6534,16 @@
       "reason": "8-AF 登记待补测：本文件 3 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
+      "file": "tests/test_ingest_bm25_rebuild_guard.py",
+      "case": "TestRebuildStillWorksNormally::test_legitimately_empty_collection_is_not_a_failure",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，8 条已被实测证明（7X∪8Y 合并证据集），6 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_ingest_bm25_rebuild_guard.py",
+      "case": "TestRebuildStillWorksNormally::test_partial_failure_keeps_existing_index",
+      "reason": "8-AF 登记待补测：本文件 10 条用例里，8 条已被实测证明（7X∪8Y 合并证据集），6 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
       "file": "tests/test_judgment_thresholds.py",
       "case": "test_all_thresholds_covers_every_surface",
       "reason": "8-AF 登记待补测：本文件 10 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
@@ -6657,8 +6740,33 @@
     },
     {
       "file": "tests/test_permitted_doc_ids_resolution.py",
+      "case": "TestDegradationIsConservative::test_missing_fields_fail_closed",
+      "reason": "8-AF 登记待补测：本文件 13 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_permitted_doc_ids_resolution.py",
       "case": "TestFailureIsObservable::test_failure_logs_error_not_print",
       "reason": "8-AF 登记待补测：本文件 9 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_permitted_doc_ids_resolution.py",
+      "case": "TestFallbackRuleIsSharedAndConservative::test_fallback_is_never_wider_than_the_real_rule",
+      "reason": "8-AF 登记待补测：本文件 13 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_permitted_doc_ids_resolution.py",
+      "case": "TestFallbackRuleIsSharedAndConservative::test_neither_caller_keeps_an_inline_fallback",
+      "reason": "8-AF 登记待补测：本文件 13 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_permitted_doc_ids_resolution.py",
+      "case": "TestFallbackRuleIsSharedAndConservative::test_pure_rule_keeps_only_what_anonymous_reader_may_read",
+      "reason": "8-AF 登记待补测：本文件 13 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_permitted_doc_ids_resolution.py",
+      "case": "TestFallbackRuleIsSharedAndConservative::test_runner_uses_the_same_fallback",
+      "reason": "8-AF 登记待补测：本文件 13 条用例里，2 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/test_permitted_doc_ids_resolution.py",

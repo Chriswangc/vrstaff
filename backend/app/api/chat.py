@@ -752,16 +752,14 @@ async def _resolve_permitted_doc_ids(user: UserContext | None) -> list[str]:
             type(e).__name__, e,
         )
 
-        def _public_only_docs() -> list[str]:
-            # 失败时仅允许公开默认级文档 (保守降级, 不泄露 internal/conf)
-            from app.ingestion.ingest import list_documents as _list_docs
-            return [
-                d["id"] for d in _list_docs()
-                if d.get("security_level", "public") == "public"
-                and d.get("doc_status", "published") == "published"
-            ]
+        # ⭐ 兜底口径只有一份 (retrieval_filter.public_fallback_doc_ids): 站在权限最少的
+        #   读者视角过**同一条**校验链。此前这里内联的兜底只看密级与状态, 不看
+        #   is_public / read_deny_user, 字段缺失还默认公开 —— 降级反而放宽了。
+        #   (2026-12-05 评审修复, P1; 与 tasks/runner.py 的兜底同源。)
+        from app.ingestion.ingest import list_documents as _list_docs
+        from app.permissions.retrieval_filter import public_fallback_doc_ids
 
-        return await asyncio.to_thread(_public_only_docs)
+        return await asyncio.to_thread(public_fallback_doc_ids, _list_docs())
 
 
 def _authorize_task_chat(task_id: str, user: UserContext | None) -> str:

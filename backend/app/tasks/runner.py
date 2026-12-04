@@ -117,14 +117,13 @@ def _permitted_for_user(user_id: str, roles: list[str], team_id: str) -> list[st
             type(exc).__name__, exc,
         )
         try:
+            # ⭐ 兜底口径只有一份 (retrieval_filter.public_fallback_doc_ids, 与 chat.py
+            #   同源): 此前这里内联的兜底不看 is_public / read_deny_user, 字段缺失还
+            #   默认公开 —— 无人值守的任务在降级期间读到了不该读的文档。
             from app.ingestion.ingest import list_documents as _docs
+            from app.permissions.retrieval_filter import public_fallback_doc_ids
 
-            return [
-                d["id"]
-                for d in _docs()
-                if d.get("security_level", "public") == "public"
-                and d.get("doc_status", "published") == "published"
-            ]
+            return public_fallback_doc_ids(_docs())
         except Exception:  # noqa: BLE001 - 连文档表都读不到: 零权限(严格侧)
             return []
 
