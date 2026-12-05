@@ -162,6 +162,44 @@ def test_tool_result_is_fed_back_to_the_model(monkeypatch):
     assert "支付网关的核心功能" in tool_messages[0].content, "工具结果没回灌给模型"
 
 
+def test_tool_result_is_plain_text_not_a_message_repr(monkeypatch):
+    """工具结果必须是**纯文本**，不能是 ToolMessage 的 repr。
+
+    ⭐ 踩过的坑：`BaseTool.invoke` 收到 ToolCall 形态的入参时返回的是
+       `ToolMessage` 对象，直接 `str()` 它 ⇒ 模型收到
+       "content='[1] (标题) 正文' name='knowledge_search' tool_call_id='…'"。
+       症状很隐蔽：检索照常命中、引用编号还在，但模型读起来多一层噪声，
+       而且任何"答案里出现了工具名"的断言都会被这条 repr 污染。
+    """
+    from langchain_core.messages import AIMessage
+
+    g = _api()
+    _patch_retrieval(monkeypatch)
+
+    first = AIMessage(
+        content="",
+        id="m1",
+        tool_calls=[{
+            "name": "knowledge_search",
+            "args": {"query": "支付网关"},
+            "id": "call-1",
+            "type": "tool_call",
+        }],
+    )
+    second = AIMessage(content="好的。[1]", id="m2")
+    fake = _FakeLLM([first, second])
+    _patch_llm(monkeypatch, fake)
+
+    graph = g.build_kernel_graph()
+    out = graph.invoke(_initial_state("支付网关"))
+
+    tool_messages = [m for m in out["messages"] if getattr(m, "type", "") == "tool"]
+    assert tool_messages
+    content = tool_messages[0].content
+    assert content.startswith("[1]"), f"工具结果不是纯正文，而是一段 repr：{content[:120]!r}"
+    assert "tool_call_id=" not in content, "工具结果里混进了 ToolMessage 的 repr"
+
+
 # ========== 性质 2: 工具预算 ==========
 
 

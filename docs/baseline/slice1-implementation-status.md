@@ -92,12 +92,33 @@
 | 项 | 内容 | 阻塞/前置 |
 |---|---|---|
 | **1.7 切换** | `api/chat.py` 改指内核图；SSE `step` 载荷改 `{stage,name,detail,ms}`；历史压缩接线到请求路径 | 假 LLM 剧本要补 5 个内核工具名（切片 0 已核实**必须补**，否则静默回落纯文本） |
-| **1.8 停用与清理** | 员工对话/任务/名册/办公室/审批 → 503 `{error:"migrating", slice:1, restore_in:...}`；前端迁移态；删旧编排、判定层搬进 L5 | DAG 画布删除（前端子任务进行中） |
+| **1.8 停用与清理** | 员工对话/任务/名册/办公室/审批 → 503 `{error:"migrating", slice:1, restore_in:...}`；前端迁移态；删旧编排、判定层搬进 L5 | DAG 画布删除**已完成**（提交 `00cca63`） |
 | **1.9 守卫转绿** | 节点数 ≤3 / LLM 预算 / 领域字面量 / 工具结果注入；黄金集字段迁移；4 处数字守卫同步 | 依赖 1.7 接线 |
 | **验收** | 全量 + e2e 离线 + 10 条真实模型冒烟 | 需本地 Milvus / Neo4j / 模型在位 |
 
-### 3.1 实施期间发现的、必须在 1.7 处理的问题
+### 3.0 1.7 切换的设计要点（已想清楚，实施时按这个做）
 
+**要改的**：`app/api/chat.py` 的流式路径改指 `app/kernel/`。
+旧文件里与**意图/角色**绑死的东西（`ROLE_MAP`、`STEP_INFO`、按 `intent` 分流的
+事件）随决策 10 一起消失 —— 不留"新旧两套"的中间态。
+
+| 事项 | 做法 |
+|---|---|
+| 图入口 | `await get_kernel_graph_async()`（`app/kernel/router.py`）；旧 `app/graph/router.py` 在 1.8 删 |
+| 初始状态 | `create_kernel_state(...)`（**22 键**），旧 `create_initial_state`（32 键）在 1.8 删 |
+| token 流 | ⭐ **难点**：内核的 `agent` 节点会调模型**两次**（先要工具、再收尾作答），只有**第二次**的正文该流给用户。<br>⇒ 用 `graph.astream(stream_mode="messages")`，按 `metadata["langgraph_node"] == "agent"` 过滤，**并**把带 `tool_call_chunks` 的那一步的正文**丢弃**（工具步的正文不是答案）。<br>⚠️ 这一条必须配一条守卫（"工具步的正文没有流给用户"），否则症状是"用户先看到一段半截的思考，再看到答案"。 |
+| 工具时间线 | `step` 事件载荷改成 `{stage, name, detail, ms}`（决策 11）：`stage ∈ {tool_call, tool_result, identity, notice}`。数据来自 state 的 `tool_events`（内核已产出）。 |
+| 引用来源 | `sources` 事件用 state 的 `citations` + `retrieval_results`（内核已产出 `extract_citations`） |
+| 中断与恢复 | `ask_user` 在工具里 `interrupt()` ⇒ 图抛 `GraphInterrupt`；SSE 发 `interrupt` 事件；用户下一条消息用 `Command(resume=...)` 恢复（**1.7 必须实测这条**，见 §2.1） |
+| 历史 | 请求体不变（`history` 字段仍在前端累积）；内核按 `HISTORY_MAX_TURNS` / `HISTORY_CHAR_BUDGET` 自己截断与压缩 |
+| 脱敏/条款 | 合规层在 `safety` 节点内跑完，最终消息**已带**条款 ⇒ SSE 直接发最终消息，不需要前端再拼 |
+
+**别忘了**：假 LLM 的 `DEFAULT_SCRIPTS` 要补 5 个内核工具名
+（`knowledge_search` / `document_read` / `graph_query` / `ask_user` / `transfer_to_human`）——
+切片 0 已核实**必须补**，否则匹配不上会**静默回落纯文本**（离线档"看起来绿"，
+实际根本没走工具）。
+
+### 3.1 实施期间发现的、必须在 1.7 处理的问题
 | # | 问题 | 为什么现在没修 |
 |---|---|---|
 | 1 | **两套 BM25 重建器共用同一个索引文件**：`app/kernel/importer.py::rebuild_bm25_index`（读包集合 + 用户集合）与 `app/ingestion/ingest.py::_rebuild_bm25`（读 `faqs` + `documents`）写同一个 `settings.BM25_INDEX_PATH` | 旧检索链路在 1.7 之前仍然活着；1.7 必须让摄取管线改用同一个 builder 并删掉 `faqs` 集合，否则两条路互相覆盖索引 |

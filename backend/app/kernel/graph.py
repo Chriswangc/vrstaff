@@ -241,7 +241,18 @@ def tools_node(state: KernelState) -> dict:
             continue
         try:
             result = tool.invoke({"name": name, "args": args, "id": call_id, "type": "tool_call"})
-            content = result if isinstance(result, str) else str(result)
+            # ⚠️⚠️ `BaseTool.invoke` 收到 **ToolCall 形态**的入参时，返回的是
+            #   `ToolMessage` 对象，**不是**工具函数返回的字符串。
+            #   直接 str() 它 ⇒ 模型收到的是
+            #   "content='[1] (标题) 正文' name='knowledge_search' tool_call_id='…'"
+            #   —— 一段 repr，模型要多绕一层才能读懂，引用编号也容易被当成噪声。
+            #   ⇒ 这里取 `ToolMessage.content`。
+            if isinstance(result, ToolMessage):
+                content = result.content if isinstance(result.content, str) else str(result.content)
+            elif isinstance(result, str):
+                content = result
+            else:
+                content = str(result)
         except Exception as e:  # noqa: BLE001 - 工具失败不该炸掉整轮对话
             logger.warning("[kernel.tools] 工具 %s 失败: %s: %s", name, type(e).__name__, e)
             content = f"[TOOL_ERROR] {type(e).__name__}: {e}"

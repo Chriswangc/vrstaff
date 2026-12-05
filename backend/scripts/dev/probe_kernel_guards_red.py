@@ -144,6 +144,18 @@ MUTATIONS = [
         "    return \"constant\"",
         "tests/kernel/test_kernel_importer_fingerprint.py::test_fingerprint_changes_when_a_document_changes",
     ),
+    (
+        "工具结果被当成 ToolMessage 的 repr 回灌给模型",
+        KERNEL_DIR / "graph.py",
+        "            if isinstance(result, ToolMessage):\n"
+        "                content = result.content if isinstance(result.content, str) else str(result.content)\n"
+        "            elif isinstance(result, str):\n"
+        "                content = result\n"
+        "            else:\n"
+        "                content = str(result)\n",
+        "            content = result if isinstance(result, str) else str(result)\n",
+        "tests/kernel/test_kernel_tool_loop.py::test_tool_result_is_plain_text_not_a_message_repr",
+    ),
 ]
 
 
