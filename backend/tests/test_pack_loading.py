@@ -16,6 +16,15 @@
    包加载器是**纯函数**（输入目录 → 输出只读包或错误清单），
    所以这里用**临时目录里的夹具包**测它 ——
    不改任何产品文件，也不依赖 Milvus / Neo4j / LLM。
+
+⚠️⚠️ **不在模块顶层 import app.packs.*** ——
+   `tests/conftest.py` 的 `_reset_app_modules` fixture 在**每个测试前后**
+   清掉 `sys.modules` 里的 `app.*` 并重新导入（为了让 SQLite 隔离生效）。
+   ⇒ 顶层 import 拿到的是**旧类对象**；而产品代码在运行时 import 拿到的是
+     **新类对象** ⇒ `isinstance(x, Pack)` 恒为 False、
+     `pytest.raises(PackLoadError)` 抓不住 ——
+     症状是"守卫整片红，单独看每条都像对的"。
+   ⇒ 全部通过 `_api()` 在**函数内**取符号。
 ================================================================
 """
 
@@ -23,15 +32,23 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
 REPO_ROOT = BACKEND_ROOT.parent
 
-from app.packs.loader import PackErrors, load_pack  # noqa: E402
-from app.packs.models import Pack  # noqa: E402
-from app.packs.redaction import compile_rules, verify_must_mask  # noqa: E402
+
+def _api() -> tuple[Any, Any, Any]:
+    """取**当前**的 app.packs 符号（loader / models / redaction）。
+
+    ⚠️ 必须在测试函数里调用 —— 见模块 docstring 的模块重载说明。
+    """
+    from app.packs import loader, models, redaction
+
+    return loader, models, redaction
+
 
 # ============================================================
 # 夹具工具
@@ -48,7 +65,7 @@ def _write_pack(tmp_path: Path, manifest: dict, dirname: str = "it_support") -> 
     return root
 
 
-def _minimal_manifest(**overrides) -> dict:
+def _minimal_manifest(**overrides: Any) -> dict:
     """一个**最小合法**包清单（用于测"只有某处坏了"）。
 
     ⭐ 纪律：夹具默认合法，测试只改**一处** ——
@@ -76,8 +93,9 @@ def _minimal_manifest(**overrides) -> dict:
 
 def test_valid_pack_loads_without_errors(tmp_path: Path) -> None:
     """合法包必须加载成功（否则后面所有"坏包"测试都在测一个空壳）。"""
-    result = load_pack(_write_pack(tmp_path, _minimal_manifest()))
-    assert isinstance(result, Pack), f"合法包不该有错: {result}"
+    loader, models, _ = _api()
+    result = loader.load_pack(_write_pack(tmp_path, _minimal_manifest()))
+    assert isinstance(result, models.Pack), f"合法包不该有错: {result}"
     assert result.id == "it_support"
     assert result.name == "IT 运维助手"
 
@@ -108,10 +126,11 @@ def test_invalid_pack_is_rejected_with_field_level_reason(
     ⭐ 断言字段路径（不是"报错了"）—— 因为"报错了但不知道错在哪一行"
     与"没报错"对实施人员的价值是一样的：都得自己回去找。
     """
+    loader, models, _ = _api()
     manifest = _minimal_manifest(**mutation)
-    result = load_pack(_write_pack(tmp_path, manifest))
+    result = loader.load_pack(_write_pack(tmp_path, manifest))
 
-    assert isinstance(result, PackErrors), f"不合法包竟然加载成功了: {result}"
+    assert isinstance(result, models.PackErrors), f"不合法包竟然加载成功了: {result}"
     fields = {e.field for e in result.field_errors}
     assert expect_field in fields, (
         f"期望报出字段 {expect_field!r}，实际报了: {sorted(fields)}"
@@ -123,8 +142,9 @@ def test_pack_errors_carry_no_empty_field(tmp_path: Path) -> None:
 
     ⚠️ 空字段 = "包有问题" —— 实施人员还得自己再找一层。
     """
-    result = load_pack(_write_pack(tmp_path, _minimal_manifest(name="")))
-    assert isinstance(result, PackErrors)
+    loader, models, _ = _api()
+    result = loader.load_pack(_write_pack(tmp_path, _minimal_manifest(name="")))
+    assert isinstance(result, models.PackErrors)
     for err in result.field_errors:
         assert err.field, f"错误没指出字段: {err}"
         assert err.message, f"错误没有说明: {err}"
@@ -138,7 +158,8 @@ def test_handoff_cycle_is_rejected_but_length_two_roundtrip_is_allowed(
     ⭐ 长度 2 的往返是**现实需求**（两个岗位互相转办）——
     曾经不区分两者，唯一符合直觉的 handoff 配置在加载期直接起不来。
     """
-    ok = load_pack(
+    loader, models, _ = _api()
+    ok = loader.load_pack(
         _write_pack(
             tmp_path,
             _minimal_manifest(
@@ -150,9 +171,9 @@ def test_handoff_cycle_is_rejected_but_length_two_roundtrip_is_allowed(
             dirname="it_support",
         )
     )
-    assert isinstance(ok, Pack), f"长度 2 的往返不该被拒: {ok}"
+    assert isinstance(ok, models.Pack), f"长度 2 的往返不该被拒: {ok}"
 
-    bad = load_pack(
+    bad = loader.load_pack(
         _write_pack(
             tmp_path,
             _minimal_manifest(
@@ -165,7 +186,7 @@ def test_handoff_cycle_is_rejected_but_length_two_roundtrip_is_allowed(
             dirname="it_support",
         )
     )
-    assert isinstance(bad, PackErrors), "有向回路必须被拒"
+    assert isinstance(bad, models.PackErrors), "有向回路必须被拒"
     assert any("成环" in e.message for e in bad.field_errors)
 
 
@@ -175,10 +196,11 @@ def test_pack_id_must_match_directory_name(tmp_path: Path) -> None:
     ⭐ 因为存储命名空间由 id 决定（向量集合名 / BM25 路径 / 库文件名）——
     两处不一致会让人以为切了包其实没切。
     """
-    result = load_pack(
+    loader, models, _ = _api()
+    result = loader.load_pack(
         _write_pack(tmp_path, _minimal_manifest(id="other_id"), dirname="it_support")
     )
-    assert isinstance(result, PackErrors)
+    assert isinstance(result, models.PackErrors)
     assert any(e.field == "id" for e in result.field_errors)
 
 
@@ -193,11 +215,12 @@ def test_redaction_must_mask_vectors_are_enforced() -> None:
     ⭐ 判定口径：命中段原文不得残留在输出里，**且**向量里的长数字串
     （≥4 位）不得原样残留 —— 后者才抓得住"掩码只盖住一部分"的泄露。
     """
-    pack = load_pack(REPO_ROOT / "packs" / "it_support")
-    assert isinstance(pack, Pack), f"IT 包加载失败: {pack}"
+    loader, models, redaction = _api()
+    pack = loader.load_pack(REPO_ROOT / "packs" / "it_support")
+    assert isinstance(pack, models.Pack), f"IT 包加载失败: {pack}"
 
-    rules = compile_rules(pack.safety.redaction.rules)
-    failed = verify_must_mask(rules, pack.safety.redaction.must_mask)
+    rules = redaction.compile_rules(pack.safety.redaction.rules)
+    failed = redaction.verify_must_mask(rules, pack.safety.redaction.must_mask)
     assert not failed, (
         f"这些测试向量没有被脱敏: {failed} —— "
         "「声明会脱敏」与「实际脱敏了」必须在启动期绑定"
@@ -205,27 +228,32 @@ def test_redaction_must_mask_vectors_are_enforced() -> None:
 
 
 def test_redaction_catches_partial_mask_leak() -> None:
-    r"""⭐ 掩码只盖住一部分时，自检**必须**报出来。
+    """⭐ 掩码只盖住一部分时，自检**必须**报出来。
 
-    背景（实测踩出来的）：手机号模式 `1[3-9]\d{9}` 不加边界时，
+    背景（实测踩出来的）：手机号模式 `1[3-9]\\d{9}` 不加边界时，
     会在身份证号 `11010119900307331X` 里匹配到 "19900307331" 这一段 ——
     命中段确实被替换掉了，但身份证号**照样泄露**。
     ⇒ 只判"命中段不见了"会放过这种泄露。
     """
-    from app.packs.models import RedactionRule
-
-    leaky = compile_rules((RedactionRule(name="手机号", pattern=r"1[3-9]\d{9}", mask="***"),))
-    failed = verify_must_mask(leaky, ("身份证号 11010119900307331X",))
+    _, models, redaction = _api()
+    leaky = redaction.compile_rules(
+        (models.RedactionRule(name="手机号", pattern=r"1[3-9]\d{9}", mask="***"),)
+    )
+    failed = redaction.verify_must_mask(leaky, ("身份证号 11010119900307331X",))
     assert failed, "部分泄露必须被自检抓到 —— 身份证号还在结果里"
 
 
 def test_redaction_mask_keeps_named_groups() -> None:
     """掩码模板的**命名分组**要生效（`{head}****{tail}`）。"""
-    from app.packs.models import RedactionRule
-
-    rules = compile_rules(
-        (RedactionRule(name="手机号", pattern=r"(?P<head>1[3-9]\d)\d{4}(?P<tail>\d{4})",
-                       mask="{head}****{tail}"),)
+    _, models, redaction = _api()
+    rules = redaction.compile_rules(
+        (
+            models.RedactionRule(
+                name="手机号",
+                pattern=r"(?P<head>1[3-9]\d)\d{4}(?P<tail>\d{4})",
+                mask="{head}****{tail}",
+            ),
+        )
     )
     assert rules.apply("13812345678") == "138****5678"
 
@@ -236,11 +264,11 @@ def test_invalid_regex_fails_at_compile_time_not_request_time() -> None:
     ⚠️ 运行期编译失败 = "某个用户的问题一进来就 500"，
     而错误信息完全看不出是哪个包的正则写坏了。
     """
-    from app.packs.loader import PackLoadError
-    from app.packs.models import RedactionRule
-
-    with pytest.raises(PackLoadError):
-        compile_rules((RedactionRule(name="坏正则", pattern="[unclosed", mask="***"),))
+    _, models, redaction = _api()
+    with pytest.raises(models.PackLoadError):
+        redaction.compile_rules(
+            (models.RedactionRule(name="坏正则", pattern="[unclosed", mask="***"),)
+        )
 
 
 # ============================================================
@@ -254,8 +282,9 @@ def test_repo_it_pack_is_loadable_and_complete() -> None:
     ⭐ 这是「零产品代码接入」的最弱形态：一个包放在 packs/ 下就能用，
     不改任何产品文件。
     """
-    pack = load_pack(REPO_ROOT / "packs" / "it_support")
-    assert isinstance(pack, Pack), f"IT 包加载失败:\n{pack}"
+    loader, models, _ = _api()
+    pack = loader.load_pack(REPO_ROOT / "packs" / "it_support")
+    assert isinstance(pack, models.Pack), f"IT 包加载失败:\n{pack}"
 
     assert pack.persona.strip(), "人设不能为空"
     assert pack.welcome_title.strip(), "欢迎区标题不能为空"

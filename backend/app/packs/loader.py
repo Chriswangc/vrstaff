@@ -40,6 +40,7 @@ from app.packs.models import (
     Notice,
     Pack,
     PackErrors,
+    PackLoadError,
     RedactionRule,
     RedactionSpec,
     SafetySpec,
@@ -53,6 +54,9 @@ from app.packs.models import (
 #:   `parents[3]=<repo root>`。包目录 `packs/` 在**仓库根**，不在 backend 下。
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
+#: 后端根（测试夹具在 `backend/tests/fixtures/packs/`）
+BACKEND_ROOT = Path(__file__).resolve().parents[2]
+
 #: 内置 schema 文件
 SCHEMA_PATH = Path(__file__).resolve().parent / "schema.json"
 
@@ -63,12 +67,10 @@ _ENV_PATTERN = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 _PACK_ID_PATTERN = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
-class PackLoadError(RuntimeError):
-    """包加载期不可恢复的错误（文件不存在 / 不是 YAML / schema 文件损坏）。
-
-    ⚠️ 与 `PackErrors` 分开：前者是"这份包根本没读进来"，
-    后者是"读进来了但内容不合法"。前者无法给出字段级原因。
-    """
+#: `PackLoadError` 直接来自 `models`（见 models.PackLoadError 的说明：
+#: 必须是同一个类对象，否则 `except PackLoadError` 在不同 import 路径下
+#: 抓到不同的类 —— conftest 会重载 app.* 模块，类身份不一致会让守卫莫名其妙红）。
+#: 本模块只是把它**再导出**（`from app.packs.loader import PackLoadError` 仍可用）。
 
 
 # ============================================================
@@ -526,11 +528,31 @@ def _build_pack(data: dict[str, Any], root: Path) -> tuple[Pack | None, list[Fie
 # ============================================================
 
 
+def _resolve_root(path: str | Path) -> Path:
+    """把包路径解析成绝对路径。
+
+    ⚠️ 相对路径的解析顺序：**仓库根 → 后端根**。
+    仓库根放正式包（`packs/it_support`），后端根放测试夹具
+    （`tests/fixtures/packs/invalid_pack`）。
+    两个根都试，是为了让「正式包」与「夹具包」用**同一个入口** ——
+    夹具走的是同一条解析路径，才测得到真的解析逻辑。
+    """
+    p = Path(path)
+    if p.is_absolute():
+        return p.resolve()
+    for base in (REPO_ROOT, BACKEND_ROOT):
+        candidate = (base / p).resolve()
+        if candidate.exists():
+            return candidate
+    # 都不存在 ⇒ 返回仓库根下的那个，让后续报"清单不存在"（错误信息里带完整路径）
+    return (REPO_ROOT / p).resolve()
+
+
 def load_pack(path: str | Path) -> Pack | PackErrors:
     """加载并校验一个领域包。
 
     参数:
-        path: 包目录（相对仓库根或绝对路径）。目录里必须有 `pack.yaml`。
+        path: 包目录（相对仓库根 / 后端根，或绝对路径）。目录里必须有 `pack.yaml`。
 
     返回:
         `Pack`（合法）或 `PackErrors`（不合法）。
@@ -538,10 +560,7 @@ def load_pack(path: str | Path) -> Pack | PackErrors:
     ⚠️ **不抛异常**：不合法时返回 `PackErrors`（一次报全部字段级原因）。
     调用方用 `assert_valid_pack()` 把它变成致命错误。
     """
-    root = Path(path)
-    if not root.is_absolute():
-        root = (REPO_ROOT / root).resolve()
-
+    root = _resolve_root(path)
     manifest = root / "pack.yaml"
     try:
         data = _load_yaml(manifest)

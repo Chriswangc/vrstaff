@@ -30,7 +30,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from app.packs.models import FieldError, PackErrors, RedactionRule
+from app.packs.models import FieldError, PackErrors, PackLoadError, RedactionRule
 
 
 @dataclass(frozen=True)
@@ -118,8 +118,6 @@ def compile_rules(rules: tuple[RedactionRule, ...]) -> CompiledRules:
     ⚠️ 正则语法错误在这里抛 `PackLoadError`（不是运行期）——
     一个写坏的正则必须让**启动失败**，而不是等第一条真实数据进来才炸。
     """
-    from app.packs.loader import PackLoadError
-
     compiled: list[CompiledRule] = []
     for rule in rules:
         try:
@@ -218,8 +216,6 @@ def assert_redaction_ok(pack_id: str, rules: CompiledRules, vectors: tuple[str, 
     ⚠️ 这是**启动期**的硬失败：一条 `must_mask` 没被脱敏就不许启动。
     宁可起不来，也不要"看起来在脱敏、实际没脱敏"。
     """
-    from app.packs.loader import PackLoadError
-
     failed = verify_must_mask(rules, vectors)
     if failed:
         raise PackLoadError(

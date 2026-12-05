@@ -1,0 +1,50 @@
+# ============================================================
+# 故意**不合法**的领域包（夹具）
+# ============================================================
+# ⭐ 用途：守卫 `test_pack_validation_and_redaction_selfcheck.py` 要验
+#   「不合法的包被拒绝启动，并给出**字段级**原因」。
+#   它需要一个"确实不合法"的包 —— 而**产品代码里的包都是合法的**，
+#   所以必须专门造一个。
+#
+# ⚠️ 为什么这个文件是 YAML 而不是 Python 里现拼的 dict：
+#   loader 读的就是磁盘上的 YAML。夹具必须走**同一条路径**，
+#   否则测的是"dict 被拒绝了"而不是"包被拒绝了"——
+#   而 YAML 的解析（类型、缩进、编码）恰恰是出错最多的地方。
+#
+# ⚠️ 这个包**故意**有 4 个问题，每一个都要被守卫逐条指出：
+#   ① name 为空                  → 包必须有名字
+#   ② welcome 缺 description     → 空态说明来自包，缺了界面就是空的
+#   ③ 条件条款缺 keywords        → 没有兜底路径，模型没附上就没人补
+#   ④ 岗位转交给不存在的目标       → 转交会指向空气
+#
+# ⚠️⚠️ 别"顺手把它改成合法的"：这个文件的**价值就是它不合法**。
+#   有人为了"让测试过"而修好它 ⇒ 守卫失去意义，而且**看不出发生了什么**。
+# ============================================================
+
+id: invalid_pack
+name: ""
+description: "故意不合法：用来验证包校验会给出字段级原因"
+
+welcome:
+  title: 有问题吗
+
+safety:
+  notices:
+    - id: conditional_without_keywords
+      always: false
+      text: 这条条款没有关键词兜底
+    - id: conditional_without_keywords
+      always: true
+      text: 这条与上一条 id 重复
+
+  transfer:
+    handoff_text: 正在为您转接。
+
+employees:
+  - id: ghost_worker
+    name: 幽灵岗位
+    handoff_to:
+      - nonexistent_target
+
+eval:
+  golden_set: eval/golden.yaml

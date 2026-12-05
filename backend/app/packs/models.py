@@ -316,3 +316,23 @@ class PackErrors:
         if not self.field_errors:
             return head
         return head + ":\n  - " + "\n  - ".join(str(e) for e in self.field_errors)
+
+
+class PackLoadError(RuntimeError):
+    """包加载期不可恢复的错误（文件不存在 / 不是 YAML / 清单不合法）。
+
+    ⭐ 为什么它住在 `models` 而不是 `loader`：
+       `redaction.py` 也需要抛它（脱敏自检失败 ⇒ 拒绝启动），
+       而 `loader` 与 `redaction` 互相 import 会成环。
+       ⇒ 异常类放在**纯数据层**（models 无任何 I/O 依赖），
+         两个模块都从这里取，**同一个类对象**。
+
+    ⚠️⚠️ 为什么"同一个类对象"很重要（实测踩出来的）：
+       `tests/conftest.py` 会在每个测试前**清掉 `app.*` 模块并重新导入**
+       （为了让 SQLite 隔离生效）。于是：
+       · 测试文件**顶层** import 的 `PackLoadError` 是**旧类**
+       · 产品代码**函数内** lazy import 拿到的是**新类**
+       ⇒ `pytest.raises(PackLoadError)` 抓不住，症状是"守卫莫名其妙红，
+         而单独跑又绿"。异常类放在不会被重载出两份的层，
+       并且测试**在函数内 import**，两边才是同一个类。
+    """
