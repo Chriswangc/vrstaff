@@ -1,6 +1,7 @@
 # ADR-0004：节点名与输出键是两套命名空间，必须分别声明
 
-- **状态**：已采纳（2026-09-30）
+- **状态**：已采纳（2026-09-30）。**已被 [ADR-0005](0005-single-agent-kernel.md) 取代**（2026-12-05 规约落定，待实施）：
+  本决策守的两套命名空间随多 agent 图一起消失；在重构切片 1 落地之前，本文描述的仍是运行中的事实。
 - **影响范围**：`app/agents/base.py`、`app/agents/{knowledge,business,claim,troubleshoot,general}.py`、`app/graph/supervisor.py`、`app/agents/knowledge.py`
 - **相关**：[ADR-0001](0001-retrieval-scope-must-be-explicit.md)、[ADR-0002](0002-diagnostic-tools-must-not-be-model-controlled.md)、`CONTEXT.md`
 
