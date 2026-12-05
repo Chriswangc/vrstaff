@@ -3495,7 +3495,7 @@
     },
     {
       "file": "tests/test_chat_task_failure_guard.py",
-      "case": "TestTaskChatAuthorization::test_endpoint_passes_real_status_into_stream",
+      "case": "TestTaskChatAuthorization::test_endpoint_never_streams_task_identity",
       "kind": "pending",
       "reason": "8-AF 登记待补测：本文件 13 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），2 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
@@ -5914,7 +5914,7 @@
     },
     {
       "file": "tests/test_chat_task_failure_guard.py",
-      "case": "TestTaskChatAuthorization::test_endpoint_passes_real_status_into_stream",
+      "case": "TestTaskChatAuthorization::test_endpoint_never_streams_task_identity",
       "reason": "8-AF 登记待补测：本文件 13 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），2 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
