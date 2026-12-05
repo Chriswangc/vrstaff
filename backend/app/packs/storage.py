@@ -55,6 +55,17 @@ PACK_ID_PATTERN = re.compile(r"[a-z][a-z0-9_]*")
 #:   只会让两个包的数据互相可见。双下划线把分隔位固定住。
 COLLECTION_SEP = "__"
 
+#: ⭐ **包自带知识**的集合基名（导入器独占，可整体重建）。
+PACK_KNOWLEDGE_COLLECTION_BASE = "documents"
+
+#: ⭐ **用户导入文档**的集合基名（摄取管线独占，不被包导入清空）。
+#:
+#: ⚠️ 为什么必须与包知识**分开**：
+#:   包知识要能被"改一个文件就整体重灌"，用户文档不能被重建冲掉。
+#:   混在一个集合里就没有"只清自己的"这个操作 ——
+#:   症状是"用户导入的文档莫名其妙消失了"。
+USER_DOCUMENTS_COLLECTION_BASE = "user_documents"
+
 
 def assert_pack_id(pack_id: str) -> str:
     """校验包 id，返回它。

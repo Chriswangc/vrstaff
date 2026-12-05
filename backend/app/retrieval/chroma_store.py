@@ -522,6 +522,43 @@ class ChromaStore:
             })
         return docs
 
+    def get_by_ids(self, collection_name: str, ids: list[str]) -> list[dict]:
+        """
+        按 id 精确取回若干条（`document_read` 读深用）。
+
+        返回:
+            [{"id", "text", "metadata"}, ...] —— 顺序**按传入的 ids**，
+            取不到��� id 不会出现在结果里（调用方自己按 id 对齐）。
+
+        ⚠️ 为什么用 Milvus 的 `id in [...]` 而不是全量 `get_all` 再过滤：
+           全量拉取在语料变大时是 O(全库) 的网络与内存开销，
+           而读深只需要**一个文档的若干块**。
+
+        ⚠️ 失败**抛出**（与 `get_all` 同款纪律）：查询失败与"没有这些 id"
+           在调用方眼里必须可区分 —— 否则读深会静默返回"文档不存在"。
+        """
+        if not ids:
+            return []
+        collection = self._get_or_create_collection(collection_name)
+        quoted = ", ".join(json.dumps(str(i), ensure_ascii=False) for i in ids)
+        rows = collection.query(
+            expr=f"id in [{quoted}]", output_fields=["document", "meta_str"]
+        )
+        by_id: dict[str, dict] = {}
+        for r in rows:
+            meta_raw = r.get("meta_str")
+            try:
+                meta = json.loads(meta_raw) if meta_raw else {}
+            except (ValueError, TypeError):
+                meta = {}
+            by_id[str(r.get("id"))] = {
+                "id": str(r.get("id")),
+                "text": r.get("document", "") or "",
+                "metadata": meta,
+            }
+        # 顺序按调用方给的 ids
+        return [by_id[i] for i in ids if i in by_id]
+
     def delete_by_where(self, collection_name: str, where: dict) -> int:
         """
         按元数据条件删除（删除某文档的全部分块用）

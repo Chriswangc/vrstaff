@@ -234,6 +234,21 @@ def _semantic_errors(data: dict[str, Any]) -> list[FieldError]:
                 )
             )
 
+    # ---- 脱敏关联的条款 id 必须存在 ----
+    notice_ids = {n.get("id") for n in notices}
+    redaction_raw = (data.get("safety") or {}).get("redaction") or {}
+    notice_id = redaction_raw.get("notice_id")
+    if notice_id and notice_id not in notice_ids:
+        errors.append(
+            FieldError(
+                field="safety.redaction.notice_id",
+                message=(
+                    f"指向的条款 {notice_id!r} 不存在（已声明: {sorted(x for x in notice_ids if x)}）"
+                    " —— 脱敏发生后就没有可附的说明"
+                ),
+            )
+        )
+
     # ---- 员工 id 唯一 + handoff 目标存在 ----
     employees = data.get("employees") or []
     employee_ids = {e.get("id") for e in employees}
@@ -430,6 +445,7 @@ def _build_pack(data: dict[str, Any], root: Path) -> tuple[Pack | None, list[Fie
     redaction = RedactionSpec(
         rules=tuple(rules),
         must_mask=tuple(redaction_raw.get("must_mask") or ()),
+        notice_id=redaction_raw.get("notice_id", ""),
     )
 
     transfer_raw = safety_raw.get("transfer") or {}
@@ -440,6 +456,7 @@ def _build_pack(data: dict[str, Any], root: Path) -> tuple[Pack | None, list[Fie
         )
     transfer = TransferSpec(
         keywords=tuple(transfer_raw.get("keywords") or ()),
+        unresolved_keywords=tuple(transfer_raw.get("unresolved_keywords") or ()),
         hotline=transfer_raw.get("hotline", ""),
         hours=transfer_raw.get("hours", ""),
         groups=tuple(groups),

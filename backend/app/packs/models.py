@@ -81,6 +81,12 @@ class RedactionSpec:
 
     rules: tuple[RedactionRule, ...] = ()
     must_mask: tuple[str, ...] = ()
+    #: 脱敏发生后应当附上的**条款 id**（指向 `SafetySpec.notices` 里的一条）。
+    #:
+    #: ⭐ 为什么用 id 而不是再写一份文案：条款文本的真相源是 `notices`。
+    #:   脱敏说明如果另写一份，两处会漂 —— 而"答案里说了要脱敏、实际没脱"这种
+    #:   不一致**没有任何报错**（承重墙级别的静默失效）。
+    notice_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -104,6 +110,14 @@ class TransferSpec:
     """
 
     keywords: tuple[str, ...] = ()
+    #: "本轮没解决"的信号词（匹配**答案**）。
+    #:
+    #: ⭐ 为什么与 `keywords` 分成两份：
+    #:   · `keywords` = 用户**明确要求转人工**的措辞（匹配问题）
+    #:   · `unresolved_keywords` = 答案**表示没答上来**的措辞（匹配答案）
+    #:   两者语义相反，混成一份就会出现"用户问『怎么联系运维』被判成未解决"
+    #:   或"答案里说『未找到』却没触发转人工"。
+    unresolved_keywords: tuple[str, ...] = ()
     hotline: str = ""
     hours: str = ""
     groups: tuple[TransferGroup, ...] = ()

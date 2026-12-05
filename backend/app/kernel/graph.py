@@ -1,0 +1,393 @@
+"""
+================================================================
+模块名: app/kernel/graph.py
+作用: **单 agent 内核**的图（3 个节点：agent / tools / safety）
+================================================================
+设计思路:
+  1. ⭐ 拓扑（规约决策 5）：
+
+        agent ──(有 tool_calls)──▶ tools ──▶ agent
+          │                                        │
+          └────────(没有 tool_calls)──▶ safety ◀───┘
+                                                │
+                                                ▼
+                                               END
+
+     没有意图识别、没有实体抽取、没有 supervisor、没有融合节点。
+     agent 内部是「模型一步 ↔ 工具一步」的循环。
+
+  2. ⭐ **合规层是唯一的出口**（承重墙："每条对外答案必过合规层"）：
+     agent 只有一条出路 —— safety。没有"绕过合规直接结束"的边。
+
+  3. ⭐ **系统提示每一步重建**（规约决策 6）：
+     身份可能在这一轮里被切换，条款的关键词兜底要看当前问题。
+
+  4. ⭐ 工具预算是**软刹车**（规约决策 8）：
+     触顶时**不再给模型绑工具**，并在提示里说"预算用尽，请立即作答"
+     —— 不报错、不静默截断。
+================================================================
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from typing import Any
+from uuid import uuid4
+
+from langchain_core.messages import AIMessage, BaseMessage, SystemMessage, ToolMessage
+from langgraph.graph import END, StateGraph
+
+from app.config import settings
+from app.kernel.history import plan_history, summarize_history
+from app.kernel.knowledge import extract_citations
+from app.kernel.prompt import build_system_prompt, find_employee
+from app.kernel.safety import apply_compliance
+from app.kernel.state import KernelState
+from app.kernel.tools import ToolContext, build_builtin_tools
+
+logger = logging.getLogger(__name__)
+
+#: 图节点名（**唯一真相源**：守卫按这三个名字断言节点数 ≤ 3）。
+NODE_AGENT = "agent"
+NODE_TOOLS = "tools"
+NODE_SAFETY = "safety"
+
+#: 路由目标（**唯一真相源**：条件边与守卫共用这一份）。
+ROUTE_TARGETS = {NODE_TOOLS: NODE_TOOLS, NODE_SAFETY: NODE_SAFETY}
+
+#: 上游没给答案时的兜底文案（**领域无关**的通用句）。
+#:
+#: ⭐ 为什么放在内核而不是包里：它不是"领域话术"，而是"系统没答上来"这件事
+#:    的通用表述。领域话术归包（条款、欢迎语、受理组）。
+NO_RESULT_TEXT = (
+    "抱歉，知识库里没有找到能回答这个问题的资料。"
+    "你可以换个说法再问一次，或者转人工处理。"
+)
+
+#: 脱敏规则的编译缓存（启动期编译一次，避免每轮重编译）。
+_COMPILED_RULES: dict[str, Any] = {}
+
+
+def _compiled_rules(pack):
+    key = pack.id
+    if key not in _COMPILED_RULES:
+        from app.packs.redaction import compile_rules
+
+        _COMPILED_RULES[key] = compile_rules(pack.safety.redaction.rules)
+    return _COMPILED_RULES[key]
+
+
+# ============================================================
+# agent 节点
+# ============================================================
+
+
+def _tool_context(state: KernelState, pack) -> ToolContext:
+    """按当前状态构造工具上下文（**闭包注入**安全参数）。"""
+    return ToolContext(
+        pack=pack,
+        permitted_doc_ids=list(state.get("permitted_doc_ids") or []),
+        user_id=state.get("user_id") or "",
+        user_roles=list(state.get("user_roles") or []),
+        team_id=state.get("team_id") or "",
+        ask_user_enabled=True,
+        graph_enabled=pack.graph_enabled,
+        transfer_count=int(state.get("transfer_count") or 0),
+        max_transfers=int(settings.AGENT_MAX_TRANSFERS),
+    )
+
+
+def agent_node(state: KernelState) -> dict:
+    """模型一步：装配提示 → 调模型 → 回填消息。"""
+    from app.packs.runtime import get_active_pack
+    from app.utils.llm import get_llm
+
+    pack = get_active_pack()
+    employee = find_employee(pack, state.get("current_employee") or "")
+
+    used = int(state.get("tool_calls_count") or 0)
+    budget_exhausted = used >= int(settings.AGENT_MAX_TOOL_STEPS)
+
+    ctx = _tool_context(state, pack)
+    tools = [] if budget_exhausted else build_builtin_tools(ctx)
+
+    extra = ""
+    if budget_exhausted:
+        extra = (
+            f"## 工具预算\n本轮工具调用次数已用尽（上限 {settings.AGENT_MAX_TOOL_STEPS} 次），"
+            "请**立即给出最终答案**，不要再调用工具。"
+        )
+
+    messages = list(state.get("messages") or [])
+    question = _last_user_text(messages)
+
+    summary = state.get("history_summary") or ""
+    kept, older, need_compact = plan_history(
+        messages,
+        max_turns=int(settings.HISTORY_MAX_TURNS),
+        char_budget=int(settings.HISTORY_CHAR_BUDGET),
+        compaction_enabled=bool(settings.HISTORY_COMPACTION_ENABLED),
+        existing_summary=summary,
+    )
+    if need_compact:
+        new_summary = summarize_history(
+            older,
+            max_chars=int(settings.HISTORY_SUMMARY_MAX_CHARS),
+        )
+        if new_summary:
+            summary = new_summary
+
+    system_prompt = build_system_prompt(
+        pack,
+        employee=employee,
+        question=question,
+        history_summary=summary,
+        extra=extra,
+    )
+    payload: list[BaseMessage] = [SystemMessage(content=system_prompt), *kept]
+
+    llm = get_llm()
+    if tools:
+        llm = llm.bind_tools(tools)
+    response = llm.invoke(payload)
+
+    # ⚠️ 必须保证消息有 id：合规层要靠"同一个 id"**原地替换**最后一条答案
+    #   （add_messages 按 id 合并）。id 为 None 时它会被当成新消息追加，
+    #   于是用户看到"原答案 + 改写后的答案"两条。
+    if getattr(response, "id", None) is None:
+        response.id = uuid4().hex
+
+    new_messages: list[BaseMessage] = [response]
+    call_count = len(getattr(response, "tool_calls", []) or [])
+
+    result: dict = {
+        "messages": new_messages,
+        "tool_calls_count": used + call_count,
+    }
+    if summary != (state.get("history_summary") or ""):
+        result["history_summary"] = summary
+    return result
+
+
+def _last_user_text(messages: list[BaseMessage]) -> str:
+    """最后一条用户消息的正文（关键词兜底要看它）。"""
+    for msg in reversed(messages):
+        if msg.type == "human":
+            content = getattr(msg, "content", "")
+            return content if isinstance(content, str) else str(content)
+    return ""
+
+
+# ============================================================
+# 路由
+# ============================================================
+
+
+def route_after_agent(state: KernelState) -> str:
+    """模型要调工具就去 tools，否则去 safety。"""
+    messages = state.get("messages") or []
+    if not messages:
+        return NODE_SAFETY
+    last = messages[-1]
+    if getattr(last, "tool_calls", None):
+        return NODE_TOOLS
+    return NODE_SAFETY
+
+
+# ============================================================
+# tools 节点
+# ============================================================
+
+
+def tools_node(state: KernelState) -> dict:
+    """薄工具节点：执行模型请求的工具调用，把结果变成 ToolMessage。"""
+    from app.packs.runtime import get_active_pack
+
+    pack = get_active_pack()
+    ctx = _tool_context(state, pack)
+    tools = {t.name: t for t in build_builtin_tools(ctx)}
+
+    messages = state.get("messages") or []
+    last = messages[-1] if messages else None
+    tool_calls = list(getattr(last, "tool_calls", []) or [])
+
+    out: list[BaseMessage] = []
+    events: list[dict] = []
+    transfer_requested = False
+    transfer_group = ""
+
+    for call in tool_calls:
+        name = call.get("name") or ""
+        args = call.get("args") or {}
+        call_id = call.get("id") or ""
+        started = time.perf_counter()
+        events.append({
+            "stage": "tool_call",
+            "name": name,
+            "detail": _summarize_args(args),
+            "ms": 0,
+        })
+        tool = tools.get(name)
+        if tool is None:
+            content = f"[TOOL_ERROR] 未知工具 {name!r}。可用工具: {sorted(tools)}"
+            out.append(ToolMessage(content=content, tool_call_id=call_id, name=name))
+            events.append({
+                "stage": "tool_result",
+                "name": name,
+                "detail": "未知工具",
+                "ms": int((time.perf_counter() - started) * 1000),
+            })
+            continue
+        try:
+            result = tool.invoke({"name": name, "args": args, "id": call_id, "type": "tool_call"})
+            content = result if isinstance(result, str) else str(result)
+        except Exception as e:  # noqa: BLE001 - 工具失败不该炸掉整轮对话
+            logger.warning("[kernel.tools] 工具 %s 失败: %s: %s", name, type(e).__name__, e)
+            content = f"[TOOL_ERROR] {type(e).__name__}: {e}"
+        out.append(ToolMessage(content=content, tool_call_id=call_id, name=name))
+        events.append({
+            "stage": "tool_result",
+            "name": name,
+            "detail": _summarize_result(content),
+            "ms": int((time.perf_counter() - started) * 1000),
+        })
+        if name == "transfer_to_human" and content.startswith("[TRANSFER]"):
+            transfer_requested = True
+            transfer_group = _parse_transfer_group(content)
+
+    result: dict = {"messages": out}
+    prev_events = list(state.get("tool_events") or [])
+    result["tool_events"] = [*prev_events, *events]
+
+    ctx_last = getattr(ctx, "last_search", None)
+    if ctx_last:
+        result["retrieval_results"] = ctx_last
+
+    if transfer_requested:
+        checks = dict(state.get("safety_checks") or {})
+        checks["transfer_requested"] = True
+        checks["transfer_group"] = transfer_group
+        result["safety_checks"] = checks
+        result["transfer_count"] = int(state.get("transfer_count") or 0) + 1
+    return result
+
+
+def _summarize_args(args: dict) -> str:
+    """参数摘要（一行，不含全文）。"""
+    if not args:
+        return ""
+    parts = []
+    for key, value in args.items():
+        text = str(value).replace("\n", " ").strip()
+        if len(text) > 60:
+            text = text[:60] + "…"
+        parts.append(f"{key}={text}")
+    return ", ".join(parts)
+
+
+def _summarize_result(content: str) -> str:
+    """结果摘要（一行，不含全文）。"""
+    text = (content or "").replace("\n", " ").strip()
+    if len(text) > 80:
+        text = text[:80] + "…"
+    return text
+
+
+def _parse_transfer_group(content: str) -> str:
+    """从 `[TRANSFER] group=xxx reason=yyy` 里取组 id。"""
+    marker = "group="
+    idx = content.find(marker)
+    if idx == -1:
+        return ""
+    rest = content[idx + len(marker):]
+    return rest.split(" ", 1)[0].strip()
+
+
+# ============================================================
+# safety 节点
+# ============================================================
+
+
+def safety_node(state: KernelState) -> dict:
+    """合规层：每条对外答案必经。"""
+    from app.packs.runtime import get_active_pack
+
+    pack = get_active_pack()
+    messages = list(state.get("messages") or [])
+    last = messages[-1] if messages else None
+
+    answer = ""
+    if isinstance(last, AIMessage):
+        content = getattr(last, "content", "")
+        answer = content if isinstance(content, str) else str(content)
+
+    question = _last_user_text(messages)
+    checks = dict(state.get("safety_checks") or {})
+    transfer_requested = bool(checks.get("transfer_requested"))
+    transfer_group = checks.get("transfer_group") or ""
+
+    if not answer.strip():
+        # ⚠️ 上游没给答案 ⇒ 兜底文案（**仍然要过合规层**）。
+        #   漏掉这一步的症状是"用户收到一段空白或裸兜底，没有合规声明"。
+        answer = NO_RESULT_TEXT
+
+    outcome = apply_compliance(
+        answer,
+        pack=pack,
+        question=question,
+        transfer_requested=transfer_requested,
+        transfer_group=transfer_group,
+        compiled_rules=_compiled_rules(pack),
+    )
+
+    result: dict = {
+        "safety_checks": {**checks, **outcome.checks},
+        "added_notice_ids": list(outcome.added_notice_ids),
+    }
+
+    # ---- 引用溯源（只观测）----
+    citations = extract_citations(outcome.answer, state.get("retrieval_results"))
+    if citations:
+        result["citations"] = citations
+
+    if outcome.answer != answer:
+        # ⭐ 用**同一个 id** 覆盖最后一条消息 ⇒ add_messages reducer 原地替换，
+        #   而不是追加一条重复的答案。
+        new_msg = AIMessage(content=outcome.answer, id=getattr(last, "id", None))
+        result["messages"] = [new_msg]
+
+    # ---- 连续未解决计数 ----
+    # ⚠️ 只有**上游有答案**时才结算：空答案是系统故障，不是"问题解决了"。
+    if answer.strip() and answer != NO_RESULT_TEXT:
+        prev = int(state.get("unresolved_count") or 0)
+        result["unresolved_count"] = prev + 1 if outcome.unresolved else 0
+
+    return result
+
+
+# ============================================================
+# 建图
+# ============================================================
+
+
+def build_kernel_graph(checkpointer=None):
+    """编译内核图（3 个节点）。"""
+    g = StateGraph(KernelState)
+    g.add_node(NODE_AGENT, agent_node)
+    g.add_node(NODE_TOOLS, tools_node)
+    g.add_node(NODE_SAFETY, safety_node)
+    g.set_entry_point(NODE_AGENT)
+    g.add_conditional_edges(
+        NODE_AGENT,
+        route_after_agent,
+        ROUTE_TARGETS,
+    )
+    g.add_edge(NODE_TOOLS, NODE_AGENT)
+    g.add_edge(NODE_SAFETY, END)
+    return g.compile(checkpointer=checkpointer)
+
+
+def kernel_node_names() -> list[str]:
+    """运行期的节点名（守卫用）。"""
+    return list(build_kernel_graph().get_graph().nodes)

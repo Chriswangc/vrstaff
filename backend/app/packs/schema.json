@@ -4,7 +4,10 @@
   "title": "VRstaff 领域包清单",
   "description": "一个领域垂类的全部声明：人设、知识、岗位、安规、工具、评测。字段级错误由 app/packs/loader.py 翻译成 FieldError。",
   "type": "object",
-  "required": ["id", "name"],
+  "required": [
+    "id",
+    "name"
+  ],
   "additionalProperties": false,
   "properties": {
     "id": {
@@ -30,14 +33,26 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "title": { "type": "string", "minLength": 1 },
-        "description": { "type": "string", "minLength": 1 },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
         "suggested_questions": {
           "type": "array",
-          "items": { "type": "string", "minLength": 1 }
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       },
-      "required": ["title", "description"]
+      "required": [
+        "title",
+        "description"
+      ]
     },
     "knowledge": {
       "type": "object",
@@ -51,10 +66,18 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "schema": { "type": "string", "description": "图谱 schema 文件（相对包根）。" },
-            "seed": { "type": "string", "description": "预置实体与关系文件（相对包根）。" }
+            "schema": {
+              "type": "string",
+              "description": "图谱 schema 文件（相对包根）。"
+            },
+            "seed": {
+              "type": "string",
+              "description": "预置实体与关系文件（相对包根）。"
+            }
           },
-          "required": ["schema"]
+          "required": [
+            "schema"
+          ]
         }
       }
     },
@@ -67,10 +90,19 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["id", "text"],
+            "required": [
+              "id",
+              "text"
+            ],
             "properties": {
-              "id": { "type": "string", "minLength": 1 },
-              "text": { "type": "string", "minLength": 1 },
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1
+              },
               "always": {
                 "type": "boolean",
                 "description": "true = 每条对外答案都必带；缺省 true。false = 条件条款。"
@@ -81,7 +113,10 @@
               },
               "keywords": {
                 "type": "array",
-                "items": { "type": "string", "minLength": 1 },
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
                 "description": "条件条款的关键词兜底。always=false 时必填。"
               }
             }
@@ -91,10 +126,22 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "keywords": { "type": "array", "items": { "type": "string", "minLength": 1 } },
-            "notice": { "type": "string", "minLength": 1 }
+            "keywords": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "notice": {
+              "type": "string",
+              "minLength": 1
+            }
           },
-          "required": ["keywords", "notice"]
+          "required": [
+            "keywords",
+            "notice"
+          ]
         },
         "redaction": {
           "type": "object",
@@ -105,18 +152,38 @@
               "items": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["name", "pattern"],
+                "required": [
+                  "name",
+                  "pattern"
+                ],
                 "properties": {
-                  "name": { "type": "string", "minLength": 1 },
-                  "pattern": { "type": "string", "minLength": 1 },
-                  "mask": { "type": "string", "minLength": 1 }
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "pattern": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "mask": {
+                    "type": "string",
+                    "minLength": 1
+                  }
                 }
               }
             },
             "must_mask": {
               "type": "array",
-              "items": { "type": "string", "minLength": 1 },
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
               "description": "测试向量：启动期逐条验证有一条没被脱敏就拒绝启动。"
+            },
+            "notice_id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "脱敏发生后要附的条款 id（指向 safety.notices 里的一条）。"
             }
           }
         },
@@ -124,25 +191,59 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "keywords": { "type": "array", "items": { "type": "string", "minLength": 1 } },
-            "hotline": { "type": "string" },
-            "hours": { "type": "string" },
-            "handoff_text": { "type": "string", "minLength": 1 },
+            "keywords": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "hotline": {
+              "type": "string"
+            },
+            "hours": {
+              "type": "string"
+            },
+            "handoff_text": {
+              "type": "string",
+              "minLength": 1
+            },
             "groups": {
               "type": "array",
               "items": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["id", "name"],
+                "required": [
+                  "id",
+                  "name"
+                ],
                 "properties": {
-                  "id": { "type": "string", "minLength": 1 },
-                  "name": { "type": "string", "minLength": 1 },
-                  "when": { "type": "string" }
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "when": {
+                    "type": "string"
+                  }
                 }
               }
+            },
+            "unresolved_keywords": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": "答案表示没答上来时的信号词（匹配答案）；与 keywords（匹配问题的转人工请求）语义不同。"
             }
           },
-          "required": ["handoff_text"]
+          "required": [
+            "handoff_text"
+          ]
         }
       }
     },
@@ -151,22 +252,48 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "name"],
+        "required": [
+          "id",
+          "name"
+        ],
         "properties": {
-          "id": { "type": "string", "minLength": 1 },
-          "name": { "type": "string", "minLength": 1 },
-          "title": { "type": "string" },
-          "description": { "type": "string" },
-          "duties": { "type": "array", "items": { "type": "string" } },
-          "instructions": { "type": "string" },
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "duties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "instructions": {
+            "type": "string"
+          },
           "handoff_to": {
             "type": "array",
-            "items": { "type": "string", "minLength": 1 },
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
             "description": "可转交的岗位 id；`chief` 是保留 id，表示转回主管。"
           },
           "tools": {
             "type": "array",
-            "items": { "type": "string", "minLength": 1 },
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
             "description": "绑定的工具（server id 或内核内置 server）。"
           }
         }
@@ -178,7 +305,10 @@
       "properties": {
         "builtin": {
           "type": "array",
-          "items": { "type": "string", "minLength": 1 },
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
           "description": "启用的内核内置 server id（如 workspace、shell）。"
         },
         "mcp_servers": {
@@ -186,36 +316,67 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["id"],
+            "required": [
+              "id"
+            ],
             "properties": {
-              "id": { "type": "string", "minLength": 1 },
-              "name": { "type": "string" },
-              "description": { "type": "string" },
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "name": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
               "risk": {
                 "type": "string",
-                "enum": ["READ", "WRITE", "EXTERNAL", "DESTRUCTIVE"]
+                "enum": [
+                  "READ",
+                  "WRITE",
+                  "EXTERNAL",
+                  "DESTRUCTIVE"
+                ]
               },
               "stdio": {
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "command": { "type": "string", "minLength": 1 },
-                  "args": { "type": "array", "items": { "type": "string" } },
+                  "command": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "args": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
                   "env": {
                     "type": "object",
-                    "additionalProperties": { "type": "string" },
+                    "additionalProperties": {
+                      "type": "string"
+                    },
                     "description": "环境变量映射；值只从进程环境取，模型不可填。"
                   }
                 },
-                "required": ["command"]
+                "required": [
+                  "command"
+                ]
               },
               "http": {
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "url": { "type": "string", "minLength": 1 }
+                  "url": {
+                    "type": "string",
+                    "minLength": 1
+                  }
                 },
-                "required": ["url"]
+                "required": [
+                  "url"
+                ]
               }
             }
           }

@@ -1,0 +1,110 @@
+# 切片 1（对话主链路）实施状态
+
+> 规约：`specs/anthropic-alignment-refactor-spec.md`（决策 5~29、42~48、66~78）
+> ADR：`docs/adr/0005`（单内核与身份档）/ `0006`（领域包契约）/ `0007`（初始化器 + 工作者 harness）
+> 分支：`refactor/slice1-kernel`（基线：`refactor/slice0-baseline` 的 `e12688c`）
+>
+> ⚠️ 本文件是**实施台账**，不是规约。规约与实现不一致时以实现为准，
+> 并回写规约的「对账」小节（切片 0 已建立这个纪律）。
+
+---
+
+## 1. 本轮完成范围（1.4 / 1.5 / 1.6）
+
+**切片的剩余部分**：1.4 单 agent 内核 → 1.5 内置工具 → 1.6 随包合规层 → 1.7 切换 → 1.8 停用与清理 → 1.9 守卫转绿 → 验收。
+
+本轮完成 **1.4 / 1.5 / 1.6**（内核可成形、可测、但**尚未接线到 API**）。
+
+| 项 | 落点 | 说明 |
+|---|---|---|
+| 内核状态 | `backend/app/kernel/state.py` | **22 键**（规约决策 77 说"约 20"）；旧 32 键里删掉的 15 个确实不在了 |
+| 历史压缩 | `backend/app/kernel/history.py` | 最近 10 轮留原文 + 更早轮次压成 ≤500 字摘要；累计 >12000 字才触发；开关关掉即纯截断 |
+| 系统提示装配 | `backend/app/kernel/prompt.py` | 四段固定顺序：身份 → 条款 → 工具指引 → 历史摘要/组织事实 |
+| 图（3 节点） | `backend/app/kernel/graph.py` | `agent` / `tools` / `safety`；**safety 是唯一出口** |
+| 检索 | `backend/app/kernel/knowledge.py` | 向量 + BM25 → RRF → 重排；top-5、每条 ≤500 字、超长折叠不改号 |
+| 包文档导入 | `backend/app/kernel/importer.py` | 指纹幂等；包知识与用户文档**两个集合** |
+| 内置工具 | `backend/app/kernel/tools.py` | `knowledge_search` / `document_read` / `graph_query` / `ask_user` / `transfer_to_human` |
+| 图谱工具 | `backend/app/kernel/graph_tool.py` | 生成 → 校验（标签白名单来自**包**）→ 只读执行（`n.pack_id = $pack_id`） |
+| 随包合规层 | `backend/app/kernel/safety.py` | 常驻条款 / 条件条款关键词兜底 / 脱敏 / 保密 / 转人工；**幂等按内容判定** |
+| Checkpointer | `backend/app/kernel/router.py` | `AsyncSqliteSaver`，库文件按包隔离 |
+
+### 1.1 包契约的两处扩展（本次实施自决）
+
+| 字段 | 用途 | 为什么加 |
+|---|---|---|
+| `safety.redaction.notice_id` | 脱敏发生后附哪条**条款 id** | 条款文本的真相源必须是 `safety.notices`；另写一份文案两份会漂，而"说要脱敏、实际没脱"**没有任何报错** |
+| `safety.transfer.unresolved_keywords` | 答案表示"没答上来"的信号词 | 与 `keywords`（用户**要求**转人工，匹配问题）语义相反，混成一份就会出现"用户问『怎么联系运维』被判成未解决" |
+
+两者都已进 `schema.json` + loader 的字段级校验（`notice_id` 指向不存在的条款 ⇒ 拒绝加载）。
+
+---
+
+## 2. 已验证（实测）
+
+| 检查 | 结果 |
+|---|---|
+| `ruff check app/kernel app/packs tests/kernel` | ✅ All checks passed |
+| 内核守卫子集（5 个文件） | ✅ **44 passed** |
+| 包相关守卫（loading / storage / golden / data-root） | ✅ 与内核守卫合计 **80 passed** |
+| `scripts/dev/probe_kernel_guards_red.py` | ✅ **8 条守卫全部成功变红过一次**（变异已还原） |
+| `pytest tests/`（后端全量，单进程） | ⏳ 见 §4（本次会话末仍在跑） |
+
+### 守卫自证红的 8 个变异
+
+| 变异 | 变红的守卫 |
+|---|---|
+| agent 可以直接结束（绕过合规层） | `test_safety_is_the_only_exit` |
+| 内核多出一个业务节点 | `test_graph_has_exactly_three_business_nodes` |
+| 安全参数进了工具的 `args_schema` | `test_no_tool_exposes_security_parameters` |
+| 常驻条款不再被保证 | `test_always_notice_is_appended_to_every_answer` |
+| 脱敏规则不生效 | `test_sensitive_number_is_masked_and_explained` |
+| 条款幂等被破坏 | `test_compliance_is_idempotent_across_repeated_passes` |
+| 节点返回未声明的 state 键 | `test_kernel_state_updates_only_use_declared_keys` |
+| 内核里出现领域字面量 | `test_no_domain_literals_in_product_code` |
+
+⭐ **实测踩出来的一个 LangGraph 行为**：给一个**已有条件边**的节点再 `add_edge(node, END)` 是**静默无效**的 ——
+`get_graph().edges` 里什么也不多。⇒ "绕过合规层的出口"只能通过改**条件路由目标**制造，
+自证红脚本按后者变异（已写进守卫的 docstring）。
+
+---
+
+## 3. 尚未完成（切片 1 的剩余部分）
+
+| 项 | 内容 | 阻塞/前置 |
+|---|---|---|
+| **1.7 切换** | `api/chat.py` 改指内核图；SSE `step` 载荷改 `{stage,name,detail,ms}`；历史压缩接线到请求路径 | 假 LLM 剧本要补 5 个内核工具名（切片 0 已核实**必须补**，否则静默回落纯文本） |
+| **1.8 停用与清理** | 员工对话/任务/名册/办公室/审批 → 503 `{error:"migrating", slice:1, restore_in:...}`；前端迁移态；删旧编排、判定层搬进 L5 | DAG 画布删除（前端子任务进行中） |
+| **1.9 守卫转绿** | 节点数 ≤3 / LLM 预算 / 领域字面量 / 工具结果注入；黄金集字段迁移；4 处数字守卫同步 | 依赖 1.7 接线 |
+| **验收** | 全量 + e2e 离线 + 10 条真实模型冒烟 | 需本地 Milvus / Neo4j / 模型在位 |
+
+### 3.1 实施期间发现的、必须在 1.7 处理的问题
+
+| # | 问题 | 为什么现在没修 |
+|---|---|---|
+| 1 | **两套 BM25 重建器共用同一个索引文件**：`app/kernel/importer.py::rebuild_bm25_index`（读包集合 + 用户集合）与 `app/ingestion/ingest.py::_rebuild_bm25`（读 `faqs` + `documents`）写同一个 `settings.BM25_INDEX_PATH` | 旧检索链路在 1.7 之前仍然活着；1.7 必须让摄取管线改用同一个 builder 并删掉 `faqs` 集合，否则两条路互相覆盖索引 |
+| 2 | **摄取管线仍写未分包的 `documents` 集合**，而内核读 `{pack_id}__user_documents` | 1.7 切换时一起改；现在改会让旧链路（仍在服务）检索不到用户文档 |
+| 3 | **包图谱种子还没进 Neo4j**：`packs/it_support/kg/seed.json` 有数据，但节点属性 `pack_id` 未写入 ⇒ `graph_query` 的 `n.pack_id = $pack_id` 谓词会过滤掉全部 | 需要一个按包写图谱的导入器（与 1.7 的图谱工具接线一起做） |
+| 4 | `e2e_retrieval_evidence` 的去留**仍未定** | 规约决策 77 明确"待定"；需在 1.7 决定"E2E 证据通道"是否保留 |
+| 5 | 旧 `app/graph/state.py`（32 键）与新 `app/kernel/state.py`（22 键）**并存** | 旧图在 1.8 被删时一起删；并存期间两套 state 各有守卫（旧的扫 `agents/**`+`graph/**`，新的扫 `kernel/**`） |
+
+---
+
+## 4. 验收结果（待回填）
+
+| 检查 | 结果 |
+|---|---|
+| `pytest tests/`（后端全量） | ⏳ |
+| `make test-safe`（4 进程全量） | ⏳ |
+| e2e 离线档 | ⏳（1.8 之后才有意义） |
+| `probe_kernel_guards_red.py` | ✅ 8/8 |
+| `scan_secrets.py` | ⏳（本轮未新增凭据） |
+
+---
+
+## 5. 人工确认项
+
+| # | 事项 | 状态 |
+|---|---|---|
+| 1 | 凭据吊销/轮换 | ✅ **不需要** —— 本轮未新增任何凭据；`.env.example` 的 4 枚 `sk-…` 经核实是占位符 |
+| 2 | 包图谱种子进 Neo4j（§3.1 第 3 条）需要真实 Neo4j 在位 | ⏳ 待 1.7 |
+| 3 | 10 条真实模型冒烟需要本地 Milvus / Neo4j / 模型在位 | ⏳ 待验收 |
