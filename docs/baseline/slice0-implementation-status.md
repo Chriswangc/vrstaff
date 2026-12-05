@@ -16,7 +16,7 @@
 |---|---|---|
 | 0.1 规约/ADR 单独提交 | ✅ 完成 | 分支 `refactor/slice0-baseline`；提交 `6a7c707`；`master` 未被改动、未推送远端 |
 | 0.2/0.3 安全项 | ✅ 完成 | 提交 `2f964c0`。**事实核实已更正**：4 枚 `sk-…` 是占位符 ⇒ 无凭据需吊销；真问题两项 = 公司实例标识 + 扫描器长度盲区 |
-| 0.4/0.5 基线表 + 数字漂移 | ✅ 完成 | 提交 `ff2be21`。`measure_slice0_baseline.py`（可重跑 + `--check` 校验过期）、`slice0-baseline.md`；`docs/test-counts.json` 3583→3877 刷新 |
+| 0.4/0.5 基线表 + 数字漂移 | ✅ 完成 | 提交 `ff2be21`。`measure_slice0_baseline.py`（可重跑 + `--check` 校验过期）、`slice0-baseline.md`；`docs/test-counts.json` 3583→3877 刷新（**验收收尾时二次刷新到 3890**，因为切片 0 自己新增了 6 个守卫文件 ⇒ +13 条用例） |
 | 0.6 红守卫 | ✅ 完成 | 提交 `0ee896e`。4 条真红 + 2 条 `xfail(strict=True, slice=1)`；红因证据 `probe_slice0_red_guards.py` |
 | 0.7 守卫台账 | ✅ 完成 | 提交 `ac36c21`。`guard-ledger.md` |
 | 0.8 变异矩阵冻结 + CI 摘门禁 | ✅ 完成 | 提交 `ac36c21`。1232 = 保留 871 / 切片 1: 225 / 切片 2: 48 / 切片 3: 88；`ci.yml` 只留 `workflow_dispatch` |
@@ -40,12 +40,12 @@
 | `ruff check app/ scripts/ tests/` | ✅ 全绿（顺带清掉本切片引入的 3 处 lint 债：`zip(strict=)` ×2、import 排序 ×1、未用导入 ×1） |
 | 新增守卫子集（8 个文件） | ✅ 25 passed / 8 xfailed（xfail 全部带 `slice=1` 的 reason，无一是"因为失败所以红"） |
 | 前端数字真相守卫 | ✅ `frontend/tests/numberTruth.test.tsx` 17 passed |
-| `make test-safe`（4 进程全量） | ✅ **全绿**：3547 + 111 + 51 + 168 = **3877 passed** / 5 skipped / 8 xfailed / **0 failed**（1282.9s + 27.0s + 9.7s + 25.9s）。8 个 xfailed 全部是切片 1 待转绿的新守卫，无一是意外 xfail。日志留档 `docs/baseline/slice0-testsafe-20261205.log` |
+| `make test-safe`（4 进程全量） | ✅ **全绿**：收集 3890 条 = **3877 passed** / 5 skipped / 8 xfailed / **0 failed**（1282.9s + 27.0s + 9.7s + 25.9s）。8 个 xfailed 全部是切片 1 待转绿的新守卫，无一是意外 xfail。日志留档 `docs/baseline/slice0-testsafe-20261205.log` |
 | `scan_secrets.py` | ✅ exit 0 |
 | `measure_slice0_baseline.py --check` | ✅ 不过期 |
 | `probe_slice0_red_guards.py` | ✅ 红因证据齐 |
 | `probe_fake_llm_scripting.py` | ✅ exit 0（核心形态可表达） |
-| e2e 离线档（`tests_e2e --offline-llm`） | ⏳ 未跑（切片 0 未改产品行为；切片 1 验收时必跑） |
+| e2e 离线档（`tests_e2e -m e2e --offline-llm`） | ✅ **48 passed**（128.78s）—— 真实 uvicorn 子进程 + 假 LLM |
 
 ## 4. 假 LLM 剧本能力核实结论（切片 0.10）
 
@@ -68,13 +68,17 @@
 
 `backend/scripts/dev/run_tests_safe.ps1`（4 进程分片）：
 
-| 分片 | 用例 | 耗时 |
+| 分片 | 结果 | 耗时 |
 |---|---|---|
 | core（`tests/` 去掉 learn 与 evaluation） | 3547 passed / 5 skipped / 8 xfailed | 1282.90s |
 | evaluation | 111 passed | 27.01s |
 | learn12 | 51 passed | 9.74s |
 | learn345 | 168 passed | 25.85s |
-| **合计** | **3877 passed / 5 skipped / 8 xfailed / 0 failed** | ≈ 22.5 分钟 |
+| **合计** | 收集 **3890** 条 = **3877 passed** / 5 skipped / 8 xfailed / **0 failed** | ≈ 22.5 分钟 |
+
+- 「3547 + 111 + 51 + 168 = 3877」是**通过数**；加上 5 skipped 与 8 xfailed 才是**收集数 3890**
+  —— 两者差 13 条，正好是 `docs/test-counts.json` 在验收收尾时二次刷新的那 13 条
+  （切片 0 新增的 6 个守卫文件带来的用例）。**别把通过数当收集数**。
 
 - 8 个 xfailed 全部是切片 0 新写的、**等切片 1 转绿**的守卫
   （节点数 ≤3 / LLM 预算 / 领域字面量 / 工具结果注入 / 切包隔离 / 包校验 ×2 / T10 凭据实例标识）。
