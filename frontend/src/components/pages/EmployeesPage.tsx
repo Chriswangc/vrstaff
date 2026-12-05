@@ -11,8 +11,25 @@
  */
 
 import EmployeesRoster from '../EmployeesRoster'
+import MigrationNotice from '../MigrationNotice'
+import { useWorkforceStore } from '../../stores/workforce'
 
 export default function EmployeesPage() {
+  // ⭐ 切片 1：**迁移态**（决策 71 的停用闸门）——
+  //   名册在切片 1 被停用（503 + 迁移标记）⇒ 这不是「名册还没有员工」，
+  //   也不是「取不到」⇒ 整块画布换成一句「功能升级中」。
+  const migration = useWorkforceStore((s) => s.migration)
+
+  if (migration) {
+    return (
+      <div className="employees-page">
+        <div className="emppage-block-p">
+          <MigrationNotice info={migration} />
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="employees-page">
       {/* 极淡知识图谱暗纹 (装饰, 不交互) */}

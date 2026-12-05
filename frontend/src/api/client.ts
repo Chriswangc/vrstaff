@@ -12,6 +12,16 @@
 const ACCESS_KEY = 'vrstaff_access_token'
 const REFRESH_KEY = 'vrstaff_refresh_token'
 
+// ⚠️ 只 import **载荷契约**（纯数据 + 纯函数）—— `MigrationError` 住在本文件
+//   （它要继承本文件的 ApiError），而 api/migration.ts 若反向 import 本文件
+//   就会成环 ⇒ 那边**不允许**出现 `import ... from './client'`。
+import { parseMigrationInfo, type MigrationInfo } from './migration'
+
+// ⚠️ 类型再导出一次: 调用方普遍从 HTTP 层拿错误相关的东西
+//   （`isForbiddenError` / `MigrationError` 都在这儿）⇒ 迁移信息的类型
+//   也从这儿出 ⇒ 调用方只需要记一个 import 来源。
+export type { MigrationInfo }
+
 let onUnauthorized: (() => void) | null = null
 
 /** 注册未授权回调 (App.tsx 注册: 跳登录页) */
@@ -74,6 +84,34 @@ export function isForbiddenError(e: unknown): boolean {
 }
 
 /**
+ * ⭐ 迁移态错误（切片 1 停用闸门的后端契约，决策 71）。
+ *
+ * ⚠️ 为什么要单独一个类：`503` 本身**不是**迁移的证据
+ *   （真故障也会 503）⇒ 必须靠载荷里的标记判定 ⇒
+ *   判定结果要能被调用方**直接读到**（`e.info.restoreIn`），
+ *   而不是让每个调用方自己再解析一遍 body。
+ *
+ * ⚠️ 继承 ApiError ⇒ 既有 catch 块读 `e.message` / `e.status` 的行为不变。
+ */
+export class MigrationError extends ApiError {
+  readonly info: MigrationInfo
+
+  constructor(info: MigrationInfo) {
+    super('功能正在升级中', 503)
+    this.name = 'MigrationError'
+    this.info = info
+  }
+}
+
+/**
+ * 这个错误是不是「功能正在升级中」？
+ * ⭐ 纯函数，唯一出处（与 `isForbiddenError` 同款）。
+ */
+export function isMigrationError(e: unknown): e is MigrationError {
+  return e instanceof MigrationError
+}
+
+/**
  * 发出请求并处理 401 (refresh + 重发), 返回原始 Response。
  * request() / requestRaw() 共用这一套语义 —— 401 时把后端的原始英文
  * detail (如 "Invalid or expired token") 拦在统一翻译层, 不让它漏给 UI。
@@ -103,6 +141,11 @@ export async function request<T>(url: string, options: RequestInit = {}): Promis
   const res = await fetchWithAuthRefresh(url, options)
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: '网络错误' }))
+    // ⭐ 切片 1：停用闸门的迁移载荷（扁平三字段）与普通错误**形状不同** ——
+    //   `err.detail` 在迁移载荷里是 undefined ⇒ 不特殊处理的话,
+    //   所有调用方只会看到一句「请求失败 (503)」⇒ 迁移态永远出不来。
+    const info = parseMigrationInfo(err)
+    if (info) throw new MigrationError(info)
     throw new ApiError(err.detail || `请求失败 (${res.status})`, res.status)
   }
   // 204 No Content

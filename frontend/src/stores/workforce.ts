@@ -18,7 +18,7 @@
  */
 
 import { create } from 'zustand'
-import { isForbiddenError } from '../api/client'
+import { isForbiddenError, isMigrationError, type MigrationInfo } from '../api/client'
 import {
   listEmployees,
   listTasks,
@@ -300,6 +300,16 @@ interface WorkforceState {
   /** 任务列表取不到的原因 (loadTasks) */
   tasksError: string | null
   /**
+   * ⭐ **迁移态**（切片 1 停用闸门，决策 71）。
+   *
+   * 名册 / 任务台 / 审批中心在切片 1 一律 503 + 迁移标记 ⇒ 这不是「故障」，
+   * 也不是「没有待办」⇒ 必须显式摆出「正在升级」，让界面说真话。
+   *
+   * ⚠️ 与各域的错误字段**分开**：迁移态不是错误（不该弹红色错误框），
+   *   真故障也不是迁移（真故障必须照旧报错）⇒ 两者不能共用一个槽位。
+   */
+  migration: MigrationInfo | null
+  /**
    * ⭐⭐⭐ 动作**执行**类操作 (跑任务/批审批) 的失败留痕 —— 这些会 throw, 调用方自己接。
    *
    * ⚠️ **它不再兼任"动作明细取不到"** (2026-11-01 批次 8-X 拆开):
@@ -474,6 +484,16 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
   tasksError: null,
   actionError: null,
   detailError: null,
+  /**
+   * ⭐ **迁移态**（切片 1 停用闸门，决策 71）。
+   *
+   * 名册 / 任务台 / 审批中心在切片 1 一律 503 + 迁移标记 ⇒ 这不是「故障」，
+   * 也不是「没有待办」⇒ 必须显式摆出「正在升级」，让界面说真话。
+   *
+   * ⚠️ 与各域的错误字段**分开**：迁移态不是错误（不该弹红色错误框），
+   *   真故障也不是迁移（真故障必须照旧报错）⇒ 两者不能共用一个槽位。
+   */
+  migration: null,
   loadingTaskDetail: false,
   approvalsForbidden: false,
   approvalsLoadError: null,
@@ -500,10 +520,15 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
     rosterInFlight = (async () => {
       try {
         const res = await listEmployees()
-        set({ employees: res.employees, loadingRoster: false, rosterError: null })
+        set({ employees: res.employees, loadingRoster: false, rosterError: null, migration: null })
       } catch (e: any) {
         // ⭐ 失败**不清** employees: 上一次的名册可能还是对的,
         //   但界面必须把「这次没取到」说出来 (批次 8-T)。
+        // ⭐ 迁移态(切片 1 停用)不是故障 ⇒ 单独一个槽位, 不占用 rosterError。
+        if (isMigrationError(e)) {
+          set({ loadingRoster: false, migration: e.info })
+          return
+        }
         set({ loadingRoster: false, rosterError: e?.message ?? '名册加载失败' })
       }
     })()
@@ -529,6 +554,7 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
         tasksScope: { status: filter?.status, employee_id: filter?.employee_id },
         loadingTasks: false,
         tasksError: null,
+        migration: null,
       })
     } catch (e: any) {
       // ⚠️ 失败时 tasks 保持原样(可能是上一次的), 但 tasksError 必须摆出来 ——
@@ -538,6 +564,18 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
       //   工作台就分不清"这个失败是不是我的" ⇒ 只能显示空态 ⇒ 又在撒谎。
       //   同时把 tasks/total **清掉**: scope 已经换成"我"了, 而槽位里
       //   还是别人的数 ⇒ 那会造成跨作用域串台 (徽标数显示别人的总数)。
+      // ⭐ 迁移态(切片 1 停用)不是故障 ⇒ 单独一个槽位, 不占用 tasksError。
+      if (isMigrationError(e)) {
+        set({
+          loadingTasks: false,
+          migration: e.info,
+          tasksScope: { status: filter?.status, employee_id: filter?.employee_id },
+          tasks: [],
+          tasksTotal: 0,
+          tasksActiveTotal: 0,
+        })
+        return
+      }
       set({
         loadingTasks: false,
         tasksError: e?.message ?? '任务列表加载失败',
@@ -608,6 +646,21 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
             //   那个数还是"pending 的总数"(它已经清零了, 但口径标签还在)。
             approvalsScope: { status },
             approvalsForbidden: true,
+            approvalsLoadError: null,
+          })
+          return
+        }
+        // ⭐ 迁移态(切片 1 停用)既不是 403 也不是故障 ⇒ 单独一个槽位。
+        //   ⚠️ 不许落到下面的 approvalsLoadError: 那会把「正在升级」
+        //   渲染成「取不到审批待办」(故障), 语义完全错了。
+        if (isMigrationError(e)) {
+          set({
+            loadingApprovals: false,
+            migration: e.info,
+            approvals: [],
+            approvalsTotal: 0,
+            approvalsScope: { status },
+            approvalsForbidden: false,
             approvalsLoadError: null,
           })
           return
