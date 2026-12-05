@@ -43,14 +43,15 @@
 
 | 检查 | 结果 |
 |---|---|
-| `ruff check app/kernel app/packs tests/kernel` | ✅ All checks passed |
-| 内核守卫子集（**7 个文件**） | ✅ **56 passed** |
-| 包相关守卫（loading / storage / golden / data-root） | ✅ 与内核守卫合计 **92 passed** |
-| `scripts/dev/probe_kernel_guards_red.py` | ✅ **14 条守卫全部成功变红过一次**（变异已还原） |
+| `ruff check app/kernel app/packs tests/kernel scripts/dev/probe_kernel_*.py` | ✅ All checks passed |
+| 内核守卫子集（**7 个文件**） | ✅ **57 passed** |
+| 包相关守卫（loading / storage / golden / data-root） | ✅ 与内核守卫合计 **93 passed** |
+| `scripts/dev/probe_kernel_guards_red.py` | ✅ **15 条守卫全部成功变红过一次**（变异已还原） |
+| `scripts/dev/probe_kernel_streaming.py` | ✅ 1.7 需要的三个流式口径都可用（节点过滤 / 工具步识别 / 节点完整返回值） |
 | 前端单测（DAG 删除后） | ✅ 118 文件 / 1057 用例全绿 |
 | `pytest tests/`（后端全量，4 进程分片） | ⏳ 见 §4 |
 
-### 守卫自证红的 14 个变异
+### 守卫自证红的 15 个变异
 
 | 变异 | 变红的守卫 |
 |---|---|
@@ -68,10 +69,16 @@
 | 折叠时重新编号 | `test_folded_entries_keep_their_number` |
 | 对不上的引用被静默丢掉 | `test_unknown_citation_is_reported_not_dropped` |
 | 包文档指纹不再随内容变 | `test_fingerprint_changes_when_a_document_changes` |
+| 工具结果被当成 ToolMessage 的 repr 回灌给模型 | `test_tool_result_is_plain_text_not_a_message_repr` |
 
 ⭐ **实测踩出来的一个 LangGraph 行为**：给一个**已有条件边**的节点再 `add_edge(node, END)` 是**静默无效**的 ——
 `get_graph().edges` 里什么也不多。⇒ "绕过合规层的出口"只能通过改**条件路由目标**制造，
 自证红脚本按后者变异（已写进守卫的 docstring）。
+
+⭐ **两个由端到端守卫/流式探针抓出来的真 bug**（零件级守卫一条都不会红）：
+1. 5 个工具的实现签名**没接上模型传来的参数** ⇒ 工具永远返回 `[TOOL_ERROR]`；
+2. `BaseTool.invoke` 收到 ToolCall 形态入参时返回的是 **`ToolMessage` 对象**，
+   直接 `str()` 它 ⇒ 模型收到一段 repr。
 
 ### 2.1 ⚠️ **尚未在真实服务上跑过**的部分（代码改了 ≠ 验证过）
 
