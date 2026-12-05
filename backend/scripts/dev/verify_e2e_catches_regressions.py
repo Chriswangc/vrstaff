@@ -8713,18 +8713,6 @@ def main() -> int:
             r"\1{false && pendingFirst && pendingTotal > 0 && (  // 变异: 不再提示",
             ["tests/conversationPendingInterrupt.test.tsx"],
         ),
-        (
-            # ⭐ D-9: AGENTS.md 里的 DAG 口径漂回旧值("21 节点/49 边")
-            #   —— 手抄进文档的数字**必然漂**, 而文档**不在**既有守卫的比对范围里
-            #   ⇒ 没有这条变异, 这次的漂移就只是一句"记得改"。
-            #   锚点刻意含"拓扑"二字 ⇒ 只命中**当前事实**那一处,
-            #   不会撞上历史回顾里的同款数字。
-            r"[8-E] D-9: AGENTS.md 的 DAG 口径漂回旧值(手抄的数字没人钉)",
-            BACKEND_ROOT.parent / "AGENTS.md",
-            r"\*\*22 节点/62 边\*\*拓扑",
-            r"**21 节点/49 边**拓扑  # 变异: DAG 口径漂回旧值",
-            ["tests/docs/test_docs_match_code.py"],
-        ),
         # ── 批次 8-F · G-1: 「我没权限看」被演成了「没有待办」 ──────────────────
         # ⭐ 审批中心以前只有一个 `approvals` 数组: 取不到时它停在初值 [] ⇒
         #   antd Table 渲染成空态「当前没有待审批的动作」。
@@ -8797,73 +8785,7 @@ def main() -> int:
         #   而当时补的守卫比的是 .ts ↔ .mmd **两个静态文件**,
         #   真图变了而没人重导, 它俩照样互相一致 ⇒ 守卫全绿。
         #   ⇒ 下面两条打在**投影**上, 由后端守卫(它建真图)来判红。
-        (
-            r"[8-G] 画布投影少一个节点(加了岗位忘了重导 ⇒ 画布撒谎)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "pages" / "dagTopology.ts",
-            r"^([ \t]+)\{ id: 'handoff', label: '转交仲裁', type: 'planner', x: 890, y: 560 \},\r?\n",
-            r"",
-            ["tests/graph/test_dag_canvas_matches_live_graph.py"],
-        ),
-        (
-            # ⭐ 主链/条件的**分类**也要一致 —— 分类错了, 图例就在骗人。
-            r"[8-G] 主链边被改成条件边(主链路的分类漂了)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "pages" / "dagTopology.ts",
-            r"^([ \t]+)\{ from: '__start__', to: 'intent_recognition', main: true \},\r?$",
-            r"\1{ from: '__start__', to: 'intent_recognition' },",
-            ["tests/graph/test_dag_canvas_matches_live_graph.py"],
-        ),
         # ── 批次 8-G · G-3: 回环边横穿画布 ──────────────────────────────
-        (
-            # ⭐ 8-G 实测: 17 条回环边被横着画过整张图, 造成 45 处穿越
-            #   (被穿过的有 13 个节点, 包括 HITL 诊断门与合规闸)。
-            #   ⇒ 下面这条把绕行彻底关掉, 几何守卫必须红。
-            r"[8-G] G-3: 连线永远走直线(回环边又横穿整张画布)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "pages" / "dagGeometry.ts",
-            r"^([ \t]+)if \(pathCrossings\(straight, allBoxes, endpoints\)\.length === 0\) \{\r?$",
-            r"\1if (true) {  // 变异: 永远走直线(不再绕行)",
-            ["tests/dagCanvasGeometry.test.ts"],
-        ),
-        (
-            # ⭐ G-2 的另一半: 主链边的流动动画是"动效克制纪律"的兑现点,
-            #   此前只在**数据层**断言过, 渲染层没人验。
-            r"[8-G] 主链边不再带流动动画类(动效纪律在渲染层失守)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "pages" / "DagCanvas.tsx",
-            r"className=\{!unresolved && g\.main && style\.animated \? 'dag-edge-flow' : undefined\}",
-            r"className={undefined}",
-            ["tests/dagCanvasIntegrity.test.tsx"],
-        ),
-        (
-            # ⭐ 主链与条件边必须**颜色不同** —— 8-G 之前只差线宽 1.6 vs 1,
-            #   缩放后根本分不出, 于是图例的"主链路"指不出来。
-            # ⚠️ 锚点**不能**带行尾: 替换串里写 \n 会落成字面量 "\n" (raw string),
-            #   把 TS 改坏 —— 实测踩过: 变异自身报错, 守卫根本没跑。
-            r"[8-G] 主链与条件边不再用不同颜色(图例又指不出主链路)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "pages" / "DagCanvas.tsx",
-            r"\? colors\.edgeMain",
-            r"? colors.edgeConditional",
-            ["tests/dagCanvasIntegrity.test.tsx"],
-        ),
-        (
-            # ⭐ 图例样本与画布上的边必须**逐项相同** ——
-            #   8-G 真缺陷 G-2 就是"图例说实线、图上全是虚线"。
-            r"[8-G] 图例样本与画布脱钩(图例与实现对不上)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "pages" / "DagCanvas.tsx",
-            r"strokeDasharray=\{EDGE_STYLE\.main\.dasharray\}",
-            r"strokeDasharray={'2 2'}",
-            ["tests/dagCanvasIntegrity.test.tsx"],
-        ),
-        (
-            # ⭐ 「不许静默丢边」: 元素在 ≠ 画出来了。
-            #   `d` 空的 path 是**透明占位** —— 元素计数对得上, 画布上什么都没有。
-            # ⚠️ 这条必须打在**当前就会走到**的路径上 (组件渲染 `d`),
-            #   不能打在"节点缺失"那条分支上 —— 那条分支今天根本不执行,
-            #   变异后行为没变 ⇒ 守卫当然还绿 (无效变异)。
-            r"[8-G] 边不再把几何画出来(元素在, 画布上是空的)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "pages" / "DagCanvas.tsx",
-            r"d=\{g\.path\}",
-            r'd=""',
-            ["tests/dagCanvasIntegrity.test.tsx"],
-        ),
         # ── 批次 8-H · 侧栏分组计数必须说真话 ──────────────────────────
         # ⭐ 背景: 侧栏标题写「我的会话 (N)」⇒ 用户读作"我名下有多少条会话",
         #   而 8-H 实测发现 N 算的是「**已加载的那一页**」
@@ -10416,10 +10338,15 @@ def main() -> int:
             #   那 T2/T3 只检查了**一部分**行 ⇒ 覆盖度看起来是全的, 实际不是。
             #   ⚠️ 改成 `.spec.tsx` ⇒ 该文件在 frontend/tests 下**不存在**,
             #     所以效果层(渲染出来的文件名必须真实存在)也会红。
+            # ⚠️ 2026-11-05 切片 1: 锚点**跟着面板迁移** ——
+            #   原锚点 `dagCanvas.test.tsx` 那一行随 DAG 画布下线被删
+            #   (00cca63) ⇒ 锚点命中 0 次 ⇒ 这条变异**静默失效**
+            #   ⇒ 变异锚点失效比没有变异更危险 ⇒ 改挂到**仍在面板上**的一行
+            #     (demoBadgeGuard.test.tsx), 语义不变。
             r"[8-S] 面板上多了一条解析不了的 PASS 行(覆盖度悄悄少了一条)",
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "pages" / "ObservabilityPage.tsx",
-            r"dagCanvas\.test\.tsx",
-            "dagCanvas.spec.tsx",
+            r"demoBadgeGuard\.test\.tsx",
+            "demoBadgeGuard.spec.tsx",
             [
                 "tests/test_observability_snapshot_truth.py",
                 "tests/observabilitySnapshot.test.tsx",
@@ -10632,19 +10559,6 @@ def main() -> int:
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "pages" / "OrchestrationPage.tsx",
             "^(\\s+)const taskStatusCount = Object\\.keys\\(STATUS_LABELS\\)\\.length$",
             "\\1const taskStatusCount = 9  // 变异: 态数写死",
-            ["tests/numberTruth.test.tsx"],
-        ),
-        (
-            # ⭐⭐⭐ 前端: 编排页的节点数**写死**。
-            #   ⇒ 拓扑加一个节点, 画布画 23 个, 标题还在说 22 ⇒ 界面自相矛盾。
-            # ⚠️ 2026-11-19 批次 UX-v4 (PRD F-04): 节点数改成「真节点」(排除
-            #   type==='entry' 的入口标记) ⇒ 锚点随代码**同批迁移**(纪律:
-            #   动了被锚定的代码, 锚点必须跟着迁, 否则这条变异会静默失配)。
-            #   变异语义不变: 把实时算改成写死 ⇒ 界面与画布对不上。
-            r"[8-U] 编排页的节点数写死(拓扑改了界面还在说旧数字)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "pages" / "OrchestrationPage.tsx",
-            "^(\\s+)const dagRealNodeCount = DAG_NODES\\.filter\\(\\(n\\) => n\\.type !== 'entry'\\)\\.length$",
-            "\\1const dagRealNodeCount = 22  // 变异: 节点数写死",
             ["tests/numberTruth.test.tsx"],
         ),
         (

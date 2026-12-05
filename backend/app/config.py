@@ -393,6 +393,17 @@ class Settings(BaseSettings):
     #   不一致就是字段级错误、拒绝加载（存储命名空间由 id 决定）。
     VRSTAFF_DOMAIN_PACK: str = "packs/it_support"
 
+    # ========== 遗留：Python 领域画像选择器（切片 1.8 随画像一起删）==========
+    # ⚠️⚠️ **不要**把它和 `VRSTAFF_DOMAIN_PACK` 合并成一个：
+    #   两者**现在各自有主人** ——
+    #     · `VRSTAFF_DOMAIN_PACK` → 声明式领域包（新内核）
+    #     · `DOMAIN_PROFILE`      → 遗留的 Python 画像（旧编排链路，1.7 切换前仍在服务）
+    #   1.3 把 `DOMAIN_PROFILE` 直接删掉 ⇒ 旧链路的画像选择**静默失效**
+    #   （`app/domain/loader.py` 只能靠 `getattr(..., "it_support")` 兜底）
+    #   ⇒ 症状是"改了配置但画像没换"，而且**没有任何报错**。
+    #   ⇒ 切片 1.8 删除 Python 画像时，本字段与 `app/domain/` 一起删。
+    DOMAIN_PROFILE: str = "it_support"
+
     # ========== 激活包 id（派生）==========
     # ⚠️ **派生字段, 不接受外部设置** —— 它是 `VRSTAFF_DOMAIN_PACK` 的目录名。
     #   由 `_derive_runtime_paths` 一起算出（同一个 validator, 免得两处各算一次）。

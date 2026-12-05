@@ -32,6 +32,12 @@ BACKEND_ROOT = Path(__file__).resolve().parents[2]
 REPO_ROOT = BACKEND_ROOT.parent
 BASELINE_DOC = REPO_ROOT / "docs" / "baseline" / "slice0-baseline.md"
 
+#: 冻结标记 —— 落盘表里出现它 ⇒ 本表是**历史快照**（不再是「现状表」）
+#: ⇒ `--check` 与实测不一致是预期, 不是「表过期了」
+#: ⚠️ 标记必须与 `docs/baseline/slice0-baseline.md` 里的那句话**逐字一致** ——
+#:   改了一边就静默失效 ⇒ 冻结标记就变成了「装饰」。
+FROZEN_MARKER = "切片 1 起，本表冻结为「切片 0 的对照起点」，不再刷新"
+
 
 # ============================================================
 # 基础计数
@@ -444,6 +450,20 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         current = BASELINE_DOC.read_text(encoding="utf-8")
         if markdown not in current:
+            # ⭐⭐ 切片 1 起本表**冻结为「切片 0 的对照起点」** ——
+            #   它的用途是回答「重构把它改成了什么样」, 刷新它 = 把起点擦掉。
+            #   ⇒ 代码变了 ⇒ --check 必然不一致 ⇒ 那不是「表过期了」,
+            #     是「重构确实动了」⇒ 不能让工具喊「请重新生成」
+            #     (那会把起点覆盖掉, 之后没人能说出「变了多少」)。
+            if FROZEN_MARKER in current:
+                print(
+                    "OK: 基线表已冻结为切片 0 的对照起点 ⇒ 与实测不一致是**预期**的"
+                    f"（检测到冻结标记 {FROZEN_MARKER!r}）"
+                )
+                print("   ⇒ 切片 1 的现状看 docs/test-counts.json 与 "
+                      "docs/baseline/slice1-implementation-status.md")
+                print("   ⇒ 本表只在「切片 4 收尾对账」时重跑一次。")
+                return 0
             print("FAIL: 基线表与实测不一致 —— 请重新生成")
             return 1
         print("OK: 基线表与实测一致")

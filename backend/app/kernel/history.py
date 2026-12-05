@@ -140,7 +140,11 @@ def summarize_history(
         prompt = _SUMMARY_PROMPT.format(
             max_chars=max_chars, history=history_text[:_MAX_HISTORY_CHARS]
         )
-        resp = llm.invoke([{"role": "user", "content": prompt}])
+        # ⚠️ 走 `chat_invoke`（业务 LLM 调用的唯一出口）：直接 invoke 会绕过
+        #   熔断、限流与 token 计量（守卫 test_llm_resilience_guard.py）。
+        from app.utils.llm import chat_invoke
+
+        resp = chat_invoke(llm, [{"role": "user", "content": prompt}], node="kernel_history")
         text = getattr(resp, "content", "") or ""
         if not isinstance(text, str):
             text = str(text)

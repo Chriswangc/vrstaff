@@ -49,7 +49,40 @@
 | `scripts/dev/probe_kernel_guards_red.py` | ✅ **15 条守卫全部成功变红过一次**（变异已还原） |
 | `scripts/dev/probe_kernel_streaming.py` | ✅ 1.7 需要的三个流式口径都可用（节点过滤 / 工具步识别 / 节点完整返回值） |
 | 前端单测（DAG 删除后） | ✅ 118 文件 / 1057 用例全绿 |
+| `verify_e2e_catches_regressions.py --check-anchors` | ✅ 1223 条，锚点全部恰好命中 1 次 |
+| `[8-S] 面板上多了一条解析不了的 PASS 行`（**换锚点后实测**） | ✅ 基线绿 → 变异红（`--only` 子集实跑） |
 | `pytest tests/`（后端全量，4 进程分片） | ⏳ 见 §4 |
+
+### 2.1 ⭐ 本轮（验收期）修掉的 7 处红与 1 处「假红陷阱」
+
+| # | 症状 | 根因 | 处置 |
+|---|---|---|---|
+| 1 | `test_frontend_dag_topology_parity_guard` 红 | 它断言的前端 `dagTopology.ts` 已随 DAG 画布删除 | **随功能同生共死地删掉**（SPEC 决策 70）—— 投影不存在了，守卫只能永远红或被改成「文档说什么都对」 |
+| 2 | `test_backend_matrix_scope_guard` 红 16 条 | `tests/docs/test_docs_match_code.py` 随它**唯一**的专属变异（D-9）掉出受管集合 ⇒ 它 16 条用例的 pending 豁免成了**孤儿**（豁免里有、待补测清单里没有 ⇒ 两份账目对不上） | 把该文件**重新入册**受管集合 ⇒ 派生逻辑重新算出 16 条 pending，两份账目对齐 |
+| 3 | `test_backend_case_mutation_coverage_guard` 红 1 条 | 矩阵登记的 `[8-S] 面板上多了一条解析不了的 PASS 行` 在注册表里**不存在** | ⭐ 我在删 DAG 变异时**误删**了它 ⇒ 但正确处置不是删，是**换锚点重挂**（见 §2.2） |
+| 4 | `test_ci_timeout_budget_guard` 红 3 条 | `ci.yml` 的 `@budget entries: 1232` 与注册表实数 1223 不一致 | 改成 1223 + 加**诚实账目**注释（删了哪 10 条、为什么） |
+| 5 | `test_readme_frontend_truth_guard` 红 | 用例数变了（3890 → 3976 / 前端 1149 → 1122） | 跑生成器 `python -m scripts.dev.readme_test_counts --write` |
+| 6 | `test_llm_resilience_guard` 红 | `kernel/graph.py` / `kernel/history.py` 直接 `llm.invoke` | 改走 `chat_invoke`（业务 LLM 调用的唯一出口） |
+| 7 | `test_dependency_contract_guard` 红 | 新增的 `app/data` 不在 `LOCAL_MODULES` | 加进 `LOCAL_MODULES` |
+| 8 | `test_domain_profile::test_unknown_profile_name_raises` 红 | 1.3 删 `settings.DOMAIN_PROFILE` ⇒ 遗留画像选择**静默失效** | 恢复 `DOMAIN_PROFILE`（遗留 Python 画像选择器，1.8 随画像删） |
+
+### 2.2 ⭐⭐ `[8-S]` 那条变异：**换锚点重挂**，不是删掉
+
+DAG 画布下线时，`frontend/src/components/pages/ObservabilityPage.tsx` 的
+`GUARD_SNAPSHOT` 里那一行 `'PASS  dagCanvas.test.tsx …'` 也被删了 ⇒
+该变异的锚点 `dagCanvas\.test\.tsx` **命中 0 次**。
+
+- ⭐ **锚点失效比没有变异更危险**：变异被静默跳过 ⇒ 症状（一切正常）与
+  「变异写错了」完全一样 ⇒ 那个性质从此没人验证。
+- ⇒ 处置：**改挂到仍在面板上的 `demoBadgeGuard.test.tsx`**，语义不变
+  （面板上出现一条**解析不了**的 PASS 行 ⇒ 覆盖度悄悄少一条）。
+- ⇒ **并实测**：基线绿 → 变异红（`verify_e2e_catches_regressions.py --only`）。
+
+⇒ 冻结纪律第 1 条「指向被删文件的锚点直接作废」**只适用于目标文件被删**；
+「目标文件还在、只是那一行没了」属于**换锚点**的范畴 —— 两者必须分开，
+否则「一律作废」会把还在守着的性质一起扔掉。
+
+### 2.3 ⚠️ **尚未在真实服务上跑过**的部分（代码改了 ≠ 验证过）
 
 ### 守卫自证红的 15 个变异
 
@@ -80,7 +113,7 @@
 2. `BaseTool.invoke` 收到 ToolCall 形态入参时返回的是 **`ToolMessage` 对象**，
    直接 `str()` 它 ⇒ 模型收到一段 repr。
 
-### 2.1 ⚠️ **尚未在真实服务上跑过**的部分（代码改了 ≠ 验证过）
+### 2.3 ⚠️ **尚未在真实服务上跑过**的部分（代码改了 ≠ 验证过）
 
 | 模块 | 状态 | 风险 |
 |---|---|---|
@@ -91,6 +124,13 @@
 | `ask_user` 的 `interrupt()` 恢复轮 | ❌ 未跑过 | 中断 → `Command(resume=...)` 的接线在 1.7 |
 
 ⇒ 这几条**都要在 1.7 接线时**用真实 Milvus / Neo4j 补测，不能靠"代码看起来对"。
+
+### 2.4 ⭐ 顺带冻结的两份台账（避免后人"重新生成"把起点擦掉）
+
+| 台账 | 处置 | 为什么 |
+|---|---|---|
+| `docs/baseline/slice0-baseline.md` | 加**冻结标记**：切片 1 起它是「切片 0 的对照起点」，**不再刷新**；`measure_slice0_baseline.py --check` 见到标记就**报 OK 并说明「不一致是预期的」** | 它的用途是回答「重构把它改成了什么样」⇒ 刷新它 = 擦掉起点 ⇒ 之后没人能说出「变了多少」。⚠️ 冻结标记必须**逐字**一致才生效（改一边就静默失效 ⇒ 标记就变成装饰） |
+| `docs/baseline/mutation-matrix-freeze.md` | 用脚本 `--write` 重生成（1232 → **1223**） | 它由 `map_mutation_matrix_to_slices.py` 生成 ⇒ 数字**不能手抄**；删了 10 条 DAG 锚点后必须重算，否则「合计与 `BEHAVIOR_MUTATIONS` 的条目数一致」这句断言是假的 |
 
 ---
 

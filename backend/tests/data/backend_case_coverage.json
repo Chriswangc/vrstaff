@@ -215,11 +215,7 @@
       "[w11] 转人工声明：profile 的免责声明漏了一个关键词 ⇒ 声明不完整"
     ]
   },
-  "tests/docs/test_docs_match_code.py": {
-    "TestAgentsMdGraphFacts::test_dag_canvas_figures_match_the_projection": [
-      "[8-E] D-9: AGENTS.md 的 DAG 口径漂回旧值(手抄的数字没人钉)"
-    ]
-  },
+  "tests/docs/test_docs_match_code.py": {},
   "tests/domain/test_diagnostic_profile_not_empty.py": {
     "test_diagnostic_enabled_with_empty_tools_is_rejected_at_load": [
       "诊断开启但工具为空的校验被摘掉（诊断 Agent 空转）"
@@ -336,14 +332,6 @@
     ]
   },
   "tests/graph/test_chief_consult_loop_guard.py": {},
-  "tests/graph/test_dag_canvas_matches_live_graph.py": {
-    "TestDagCanvasMatchesLiveGraph::test_edge_set_matches_live_graph": [
-      "[8-G] 主链边被改成条件边(主链路的分类漂了)"
-    ],
-    "TestDagCanvasMatchesLiveGraph::test_node_set_matches_live_graph": [
-      "[8-G] 画布投影少一个节点(加了岗位忘了重导 ⇒ 画布撒谎)"
-    ]
-  },
   "tests/graph/test_escalation_guard.py": {
     "TestEscalationCriteria::test_unknown_citation_escalates": [
       "[w4] 升级判据：未知引用不再触发升级"
@@ -2404,97 +2392,97 @@
       "file": "tests/docs/test_docs_match_code.py",
       "case": "TestAgentsMdEmployeeFacts::test_dispatch_branch_lists_every_employee",
       "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 17 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+      "reason": "8-AF 登记待补测：本文件 16 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/docs/test_docs_match_code.py",
       "case": "TestAgentsMdEmployeeFacts::test_every_employee_node_named_in_docs_exists",
       "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 17 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+      "reason": "8-AF 登记待补测：本文件 16 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/docs/test_docs_match_code.py",
       "case": "TestAgentsMdEmployeeFacts::test_registry_headcount",
       "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 17 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+      "reason": "8-AF 登记待补测：本文件 16 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/docs/test_docs_match_code.py",
       "case": "TestAgentsMdEmployeeFacts::test_roster_headcount_in_directory_tree",
       "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 17 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+      "reason": "8-AF 登记待补测：本文件 16 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/docs/test_docs_match_code.py",
       "case": "TestAgentsMdGraphFacts::test_golden_set_size",
       "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 17 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+      "reason": "8-AF 登记待补测：本文件 16 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/docs/test_docs_match_code.py",
       "case": "TestAgentsMdGraphFacts::test_intent_count",
       "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 17 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+      "reason": "8-AF 登记待补测：本文件 16 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/docs/test_docs_match_code.py",
       "case": "TestAgentsMdGraphFacts::test_node_count_everywhere_is_correct",
       "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 17 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+      "reason": "8-AF 登记待补测：本文件 16 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/docs/test_docs_match_code.py",
       "case": "TestLearnMdFacts::test_layer_count_matches_code",
       "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 17 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+      "reason": "8-AF 登记待补测：本文件 16 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/docs/test_docs_match_code.py",
       "case": "TestLearnMdFacts::test_node_count_everywhere_is_correct",
       "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 17 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+      "reason": "8-AF 登记待补测：本文件 16 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/docs/test_docs_match_code.py",
       "case": "TestOtherDocsFacts::test_architecture_md_node_count",
       "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 17 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+      "reason": "8-AF 登记待补测：本文件 16 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/docs/test_docs_match_code.py",
       "case": "TestOtherDocsFacts::test_architecture_md_retrieval_path_count",
       "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 17 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+      "reason": "8-AF 登记待补测：本文件 16 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/docs/test_docs_match_code.py",
       "case": "TestOtherDocsFacts::test_glossary_md_node_count",
       "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 17 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+      "reason": "8-AF 登记待补测：本文件 16 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/docs/test_docs_match_code.py",
       "case": "TestOtherDocsFacts::test_glossary_md_retrieval_path_count",
       "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 17 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+      "reason": "8-AF 登记待补测：本文件 16 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/docs/test_docs_match_code.py",
       "case": "TestSpecSetsAreLoadable::test_golden_set_file_parses",
       "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 17 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+      "reason": "8-AF 登记待补测：本文件 16 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/docs/test_docs_match_code.py",
       "case": "TestSpecSetsAreLoadable::test_multihop_set_file_parses",
       "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 17 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+      "reason": "8-AF 登记待补测：本文件 16 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/docs/test_docs_match_code.py",
       "case": "TestSpecSetsAreLoadable::test_spec_meta_total_matches_actual_count",
       "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 17 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+      "reason": "8-AF 登记待补测：本文件 16 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/domain/test_diagnostic_profile_not_empty.py",
@@ -5130,82 +5118,82 @@
     {
       "file": "tests/docs/test_docs_match_code.py",
       "case": "TestAgentsMdEmployeeFacts::test_dispatch_branch_lists_every_employee",
-      "reason": "8-AF 登记待补测：本文件 17 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+      "reason": "8-AF 登记待补测：本文件 16 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/docs/test_docs_match_code.py",
       "case": "TestAgentsMdEmployeeFacts::test_every_employee_node_named_in_docs_exists",
-      "reason": "8-AF 登记待补测：本文件 17 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+      "reason": "8-AF 登记待补测：本文件 16 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/docs/test_docs_match_code.py",
       "case": "TestAgentsMdEmployeeFacts::test_registry_headcount",
-      "reason": "8-AF 登记待补测：本文件 17 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+      "reason": "8-AF 登记待补测：本文件 16 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/docs/test_docs_match_code.py",
       "case": "TestAgentsMdEmployeeFacts::test_roster_headcount_in_directory_tree",
-      "reason": "8-AF 登记待补测：本文件 17 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+      "reason": "8-AF 登记待补测：本文件 16 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/docs/test_docs_match_code.py",
       "case": "TestAgentsMdGraphFacts::test_golden_set_size",
-      "reason": "8-AF 登记待补测：本文件 17 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+      "reason": "8-AF 登记待补测：本文件 16 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/docs/test_docs_match_code.py",
       "case": "TestAgentsMdGraphFacts::test_intent_count",
-      "reason": "8-AF 登记待补测：本文件 17 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+      "reason": "8-AF 登记待补测：本文件 16 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/docs/test_docs_match_code.py",
       "case": "TestAgentsMdGraphFacts::test_node_count_everywhere_is_correct",
-      "reason": "8-AF 登记待补测：本文件 17 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+      "reason": "8-AF 登记待补测：本文件 16 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/docs/test_docs_match_code.py",
       "case": "TestLearnMdFacts::test_layer_count_matches_code",
-      "reason": "8-AF 登记待补测：本文件 17 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+      "reason": "8-AF 登记待补测：本文件 16 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/docs/test_docs_match_code.py",
       "case": "TestLearnMdFacts::test_node_count_everywhere_is_correct",
-      "reason": "8-AF 登记待补测：本文件 17 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+      "reason": "8-AF 登记待补测：本文件 16 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/docs/test_docs_match_code.py",
       "case": "TestOtherDocsFacts::test_architecture_md_node_count",
-      "reason": "8-AF 登记待补测：本文件 17 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+      "reason": "8-AF 登记待补测：本文件 16 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/docs/test_docs_match_code.py",
       "case": "TestOtherDocsFacts::test_architecture_md_retrieval_path_count",
-      "reason": "8-AF 登记待补测：本文件 17 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+      "reason": "8-AF 登记待补测：本文件 16 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/docs/test_docs_match_code.py",
       "case": "TestOtherDocsFacts::test_glossary_md_node_count",
-      "reason": "8-AF 登记待补测：本文件 17 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+      "reason": "8-AF 登记待补测：本文件 16 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/docs/test_docs_match_code.py",
       "case": "TestOtherDocsFacts::test_glossary_md_retrieval_path_count",
-      "reason": "8-AF 登记待补测：本文件 17 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+      "reason": "8-AF 登记待补测：本文件 16 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/docs/test_docs_match_code.py",
       "case": "TestSpecSetsAreLoadable::test_golden_set_file_parses",
-      "reason": "8-AF 登记待补测：本文件 17 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+      "reason": "8-AF 登记待补测：本文件 16 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/docs/test_docs_match_code.py",
       "case": "TestSpecSetsAreLoadable::test_multihop_set_file_parses",
-      "reason": "8-AF 登记待补测：本文件 17 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+      "reason": "8-AF 登记待补测：本文件 16 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/docs/test_docs_match_code.py",
       "case": "TestSpecSetsAreLoadable::test_spec_meta_total_matches_actual_count",
-      "reason": "8-AF 登记待补测：本文件 17 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+      "reason": "8-AF 登记待补测：本文件 16 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/domain/test_diagnostic_profile_not_empty.py",

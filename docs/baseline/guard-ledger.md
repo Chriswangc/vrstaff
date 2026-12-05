@@ -65,7 +65,7 @@
 | WeKnora / MCP 检索源身份 | 1 | `tests/test_weknora_*.py`、`tests/test_mcp_retrieval_capability.py` |
 | 投机执行 | 1 | `tests/agents/test_speculative.py`、`tests/tasks/test_speculative_*.py` |
 | 判定层 | 1 | `tests/test_judgment_*.py`、`tests/test_decision_client.py`、`tests/test_judgment_thresholds.py` |
-| DAG 画布 | 1 | `frontend/tests/dagCanvas*.test.*`、`frontend/tests/dagTopologySync.test.ts`、`frontend/e2e/dagCanvas.spec.ts`、`backend/tests/graph/test_dag_canvas_matches_live_graph.py`、`backend/tests/test_frontend_dag_topology_parity_guard.py` |
+| DAG 画布 | 1 | ✅ **已删（切片 1，提交 `00cca63`）**：`frontend/tests/dagCanvas*.test.*`、`frontend/tests/dagTopologySync.test.ts`、`frontend/e2e/dagCanvas.spec.ts`、`backend/tests/graph/test_dag_canvas_matches_live_graph.py`、`backend/tests/test_frontend_dag_topology_parity_guard.py` |
 | 多跳编排套件 | 1 | `tests/evaluation/test_multihop_suite.py` |
 | Trigger 二筛 | 3 | `tests/tasks/test_trigger_filter.py`、`tests/tasks/test_trigger_funnel_closure_guard.py` |
 | deepagents | 2 | `tests/agents/test_deep_employee.py` |

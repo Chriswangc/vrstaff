@@ -161,7 +161,7 @@ cd backend && python scripts/download_models.py
   - **员工工作台**`workspace` + `activeEmployeeId` → `EmployeeWorkspace.tsx`：对话 / 任务 / 动作账本三 tab（SPEC R3：**保留为独立页**，换整块画布而不是抽屉）
   - 任务台 `tasks`（编排页第三页签深链）/ 审批中心 `approvals`（虚拟员工模块画布）→ `WorkforceView.tsx`（`initialTab` 区分）
   - **主管（两级入口）**：`chief` 视图 = **主管·首页**（`ChiefHome.tsx`，左栏「工位」组第二位 —— 组首是办公室场景）—— 身份卡 / 能力条（派单·咨询·综合作答）/ 常见问题（点击 = `jumpToChatWithQuestion` **原子跳转**：`pendingView='chat' + pendingQuestion`，chat 视图的 `ChatWindow autoSendPending` 挂载取走并发送）/ 团队速览（点击直达员工工作台）/ 快捷入口；`chat` 视图 = **主管对话**（XStream+XMarkdown 流式、**员工动态条 `EmployeeActivityBar`**、引用来源面板、停止/截断重发/编辑、可控钉底）。主管**不是** EmployeeSpec（进注册表会生成 `consult_chief` 这类错误工具），前端存在感：左栏工位入口 / 名册主管卡 / 办公室主管位（`.office-chief`，不带 `.office-desk` ⇒ 不污染工位编制断言），守卫 `frontend/tests/chiefPresence.test.tsx` + `chiefHome.test.tsx`。思考链亮明身份（「主管调度」/「主管直答」）/ 概览大盘 `dashboard`（观测页页签）/ 知识库 `docs`（抽屉）/ 图谱 `graph`（70vw 抽屉）/ 拓展 `extensions` / 管理 `admin`（后两者在左栏底部设置区）
-  - **DAG 编排画布**（2026-10-26 新增）：`components/pages/dagTopology.ts`（**22 节点/62 边**拓扑 —— ⭐ 2026-10-29 批次 8-E 实测修正：此前这里的数字是 8-C 重投影（补 `front_desk_employee` + 主管咨询回环）**之后没跟上的手抄数**；历史经过见本文件 §23 ⇒ 真值见 `dagTopology.ts` 文件头与 `.mmd` dump，七类节点 entry/planner/agent/employee/hitl/gate/fusion）+ `dagGeometry.ts`（⭐ 2026-10-29 批次 8-G 新增：**连线的纯几何层** —— 列间隙通道推导 + 16 种锚点直线/L 形/V 形候选 + 「取最短无碰撞路径」+ `EDGE_STYLE` 单一真相源；无 React 依赖 ⇒ 几何性质可被单测直接断言）+ `DagCanvas.tsx`（内联 SVG，主链路 `.dag-edge-flow` 流动动画，⭐ 8-G 起主链边用强调色 `--brand-text`、图例改用**真实线样本**；守卫 `tests/dagCanvas.test.tsx` + `tests/dagCanvasGeometry.test.ts` + `tests/dagCanvasIntegrity.test.tsx` + `tests/dagTopologySync.test.ts` + `e2e/dagCanvas.spec.ts` + ⭐ `backend/tests/graph/test_dag_canvas_matches_live_graph.py`（**投影 == 运行期真图** —— 8-E 欠的那一环）+ `tests/docs/test_docs_match_code.py::test_dag_canvas_figures_match_the_projection`）
+  - ~~**DAG 编排画布**~~ —— ⭐ **2026-12-05 切片 1 已整体删除**（SPEC 决策 60/70）。画布是运行期真图的**静态快照**：真图一变就得重导，而重导漏掉时没有任何测试会红（前端只与 `.mmd` 互比，两边一起旧）。切片 1 的内核只有 3 个节点，这份 20 节点投影从一开始就与事实脱节 ⇒ 整体下线而不是修修补补。随之删除的还有它的守卫与变异锚点（守卫随功能同生共死）。编排页现在只剩「ActionBus 审计流水」+「任务台」两页签。
 - **⭐ 虚拟办公室（2026-10-22 新增）** —— 全局态势页, 与名册**互补**（名册回答"有谁", 办公室回答"此刻"）:
   - 后端 `app/tasks/office.py` 是**纯函数推导层**（不碰 DB / 不调 LLM, 与 `handoff.py` / `escalation.py` 同款分层）: 四态 `running` / `awaiting_approval` / `queued` / `idle` + **`unknown`**。⭐ 四态分组是状态机之外的**第二份状态名单** → 必须有锚点一致性守卫（分组 ∪ 终态 == 全部 TaskStatus）
   - ⭐ **`unknown` 必须存在**: 让"算出来是空闲"与"算不出来"**可区分**。降级（DB 查不到）时全员 `unknown` + 顶层 `degraded=true`, **绝不**显示成"全员空闲"（守卫: `test_office_endpoint.py`）
@@ -331,7 +331,7 @@ cd backend && python scripts/download_models.py
 - RBAC 新权限位（`app/rbac.py`——注意在 app 根不在 auth/ 下）：`task:read` / `task:create` / `action:approve`（仅 admin）/ `action:execute`（admin+editor，驱动运行器与巡检）。**审批权与执行权分离**：editor 能发起能执行，不能批
 - 前端员工体系（员工是一等对象）：
   `components/pages/`（`ChatRetrievalPage`（知识库画布）/ `EmployeesPage`（名册卡阵画布）/
-  `OrchestrationPage`（含 `dagTopology.ts` + `dagGeometry.ts` + `DagCanvas.tsx`）/ `ObservabilityPage`）、
+  `OrchestrationPage`（ActionBus 审计流水 + 任务台；DAG 画布已删）/ `ObservabilityPage`）、
   `shell/`（`ModuleRail.tsx`（左栏 + 模块切换 + 唯一名册轮询挂载点）/ `ModuleSwitch.tsx` /
   `RailGroup.tsx` / `ConversationRailGroup.tsx` / `DocumentRailGroup.tsx` /
   `StationRailGroup.tsx` / `navigation.ts`（导航规则全局单主））、

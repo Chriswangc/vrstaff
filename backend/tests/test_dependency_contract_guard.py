@@ -63,6 +63,7 @@ IMPORT_TO_DISTRIBUTION = {
 LOCAL_MODULES = frozenset(
     {
         "app",
+        "data",
         "scripts",
         "mcp_servers",
         "tests",

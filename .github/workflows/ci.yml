@@ -581,7 +581,20 @@ jobs:
     #     ⇒ 不许手抄冒充实测(下一轮全量实跑后由 `ci_timeout_budget.py backfill` 回填);
     #   · 模型口径的最慢片本来就 > 平台上限 360 ⇒ 上限按平台上限截断,
     #     靠的**实测口径**(231 分钟)兜底 —— 本批 +6 条不改变这个结构。
-    # @budget entries: 1232
+    # ⚠️⚠️ **2026-12-05 切片 1「删除 DAG 画布」的诚实账目**:
+    #   · 注册表 **1232 → 1222**: 下线 DAG 画布时删掉 **10 条**指向 DAG 前端产物
+    #     (dagTopology.ts / DagCanvas.tsx / AGENTS.md 的 DAG 口径) 的行为变异 ——
+    #     目标文件已不存在 ⇒ 锚点必然命中 0 次 ⇒ 变异**静默失效**。
+    #   · 随后 **1222 → 1223**: 把 `[8-S] 面板上多了一条解析不了的 PASS 行`
+    #     **换锚点重挂**到仍在面板上的 `demoBadgeGuard.test.tsx`
+    #     (语义不变: 面板上出现一条解析不了的 PASS 行 ⇒ 覆盖度悄悄少一条) ——
+    #     ⭐ 变异锚点失效比没有变异更危险 ⇒ 该换锚点, 不该整条删掉。
+    #   · `shard_seconds` / `baseline_seconds` **仍是上一轮全量的实测值** ——
+    #     本批**没有跑全量变异轮** ⇒ 删条后的分片归属**未实测**
+    #     ⇒ 不许手抄冒充实测(下一轮全量实跑后由 `ci_timeout_budget.py backfill` 回填);
+    #   · 模型口径的最慢片本来就 > 平台上限 360 ⇒ 上限按平台上限截断,
+    #     靠的是**实测口径**(231 分钟)兜底 —— 本批 -9 条不改变这个结构。
+    # @budget entries: 1223
     # @budget baseline_seconds: 2303.7
     # @budget per_entry_seconds: 10.59
     # @budget safety_factor: 8

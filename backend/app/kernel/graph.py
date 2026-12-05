@@ -101,7 +101,7 @@ def _tool_context(state: KernelState, pack) -> ToolContext:
 def agent_node(state: KernelState) -> dict:
     """模型一步：装配提示 → 调模型 → 回填消息。"""
     from app.packs.runtime import get_active_pack
-    from app.utils.llm import get_llm
+    from app.utils.llm import chat_invoke, get_llm
 
     pack = get_active_pack()
     employee = find_employee(pack, state.get("current_employee") or "")
@@ -150,7 +150,10 @@ def agent_node(state: KernelState) -> dict:
     llm = get_llm()
     if tools:
         llm = llm.bind_tools(tools)
-    response = llm.invoke(payload)
+    # ⚠️ 必须走 `chat_invoke`（**所有业务 LLM 调用的唯一出口**）：
+    #   直接 `llm.invoke` 会绕过熔断、限流与 token 计量
+    #   （守卫：tests/observability/test_llm_resilience_guard.py）。
+    response = chat_invoke(llm, payload, node="kernel_agent")
 
     # ⚠️ 必须保证消息有 id：合规层要靠"同一个 id"**原地替换**最后一条答案
     #   （add_messages 按 id 合并）。id 为 None 时它会被当成新消息追加，
