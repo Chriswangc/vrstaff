@@ -148,7 +148,10 @@ def main() -> int:
     entries = [migrate(e) for e in data["golden_set"]]
 
     DST.parent.mkdir(parents=True, exist_ok=True)
-    DST.write_text(render(entries, data.get("meta", {})), encoding="utf-8")
+    # ⚠️ **按字节写** —— `write_text` 在 Windows 上会把 `\n` 转成 `\r\n`
+    #   ⇒ 产物行尾与 `.gitattributes` 的 `eol=lf` 冲突
+    #   ⇒ 而 `golden.yaml` 会被守卫按行锚点比对 ⇒ 失配。
+    DST.write_bytes(render(entries, data.get("meta", {})).encode("utf-8"))
 
     by_cat: dict[str, int] = {}
     for e in entries:

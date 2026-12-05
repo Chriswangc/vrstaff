@@ -164,7 +164,10 @@ def main() -> int:
                 holes.append(f"{code}: 锚点在实现里出现 {count} 次（不是唯一一处）")
                 print(f"⚠️  {code} {desc}: 锚点出现 {count} 次, 跳过")
                 continue
-            TARGET.write_text(text.replace(old, new), encoding="utf-8")
+            # ⚠️ **按字节写** —— `write_text` 在 Windows 上会把 `\n` 转成 `\r\n`
+            #   ⇒ 变异期间产品文件的行尾变了 ⇒ 靠行锚点的守卫会失配
+            #   ⇒ 「变异没咬住」可能只是行尾问题，不是守卫的洞。
+            TARGET.write_bytes(text.replace(old, new).encode("utf-8"))
             red, tail = _run_guard()
             print(
                 f"{'✅' if not red else '❌'} {code} {desc}: "

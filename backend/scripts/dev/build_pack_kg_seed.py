@@ -163,9 +163,10 @@ def main() -> int:
     }
 
     DST.parent.mkdir(parents=True, exist_ok=True)
-    DST.write_text(
-        json.dumps(seed, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    # ⚠️ **按字节写** —— `write_text` 在 Windows 上会把 `\n` 转成 `\r\n`
+    #   ⇒ 产物行尾与 `.gitattributes` 的 `eol=lf` 冲突
+    #   ⇒ 而 `seed.json` 会被守卫按行锚点比对 ⇒ 失配。
+    DST.write_bytes(json.dumps(seed, ensure_ascii=False, indent=2).encode("utf-8"))
 
     counts = {k: len(v) for k, v in seed["nodes"].items()}
     print(f"已生成图谱种子 → {DST}")

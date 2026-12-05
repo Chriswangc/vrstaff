@@ -70,7 +70,9 @@ def main() -> int:
         cat = item.get("category", "未分类")
         by_cat[cat] = by_cat.get(cat, 0) + 1
         name = f"{i:03d}_{cat}.md"
-        (DST_DIR / name).write_text(render(item), encoding="utf-8")
+        # ⚠️ **按字节写** —— `write_text` 在 Windows 上会把 `\n` 转成 `\r\n`
+        #   ⇒ 产物行尾与 `.gitattributes` 的 `eol=lf` 冲突。
+        (DST_DIR / name).write_bytes(render(item).encode("utf-8"))
 
     print(f"已生成 {len(items)} 条 FAQ 文档 → {DST_DIR}")
     print("分类分布:", ", ".join(f"{k}={v}" for k, v in sorted(by_cat.items())))

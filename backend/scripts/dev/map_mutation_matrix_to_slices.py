@@ -218,16 +218,21 @@ def render_markdown(data: dict) -> str:
         "## 3. 切片 1 会作废的锚点（按目标文件）",
         "",
     ]
+    # ⭐⭐ 键是 **int**（Counter 的 slice 号），不是 str ——
+    #   早前这里写的是 `c.get("1")` ⇒ 永远查不到 ⇒ §3 一直显示「（无）」
+    #   ⇒ **28 个「切片 1 会作废的锚点目标文件」被静默藏起来** ——
+    #   而这张表的用途正是回答「哪些锚点会作废」。
+    #   ⇒ 症状（表看起来正常）与「口径写错了」完全一样 ⇒ 只能靠断言钉住。
     targets = [
         (t, c)
         for t, c in sorted(data["by_target"].items())
-        if c.get("1")
+        if c.get(1)
     ]
     if targets:
         lines.append("| 目标文件 | 锚点数 |")
         lines.append("|---|---|")
         for target, counts_by_slice in targets:
-            lines.append(f"| `{target}` | {counts_by_slice.get('1', 0)} |")
+            lines.append(f"| `{target}` | {counts_by_slice.get(1, 0)} |")
     else:
         lines.append("（无）")
     lines += [
@@ -259,7 +264,9 @@ def main(argv: list[str] | None = None) -> int:
     markdown = render_markdown(data)
     if args.write:
         OUT_MD.parent.mkdir(parents=True, exist_ok=True)
-        OUT_MD.write_text(markdown, encoding="utf-8")
+        # ⚠️ **按字节写** —— `write_text` 在 Windows 上会把 `\n` 转成 `\r\n`
+        #   ⇒ 产物行尾与 `.gitattributes` 的 `eol=lf` 冲突。
+        OUT_MD.write_bytes(markdown.encode("utf-8"))
         print(f"已写入 {OUT_MD.relative_to(REPO_ROOT).as_posix()}")
         return 0
     print(markdown)
