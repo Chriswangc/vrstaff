@@ -22,7 +22,7 @@
 | 0.8 变异矩阵冻结 + CI 摘门禁 | ✅ 完成 | 提交 `ac36c21`。1232 = 保留 871 / 切片 1: 225 / 切片 2: 48 / 切片 3: 88；`ci.yml` 只留 `workflow_dispatch` |
 | 0.9 规约对账回写 | ✅ 完成 | 提交 `a593254`。规约「对账」小节新增 8 条偏差表 + 2 件核实事实；顺带改正决策 27 / 71 / 77 |
 | 0.10 假 LLM 剧本能力核实 | ✅ 完成 | 提交 `a593254`。`probe_fake_llm_scripting.py`（只读探针） |
-| 0 验收 | 🔄 进行中 | `make lint` 绿（ruff 全绿，含 3 处本切片引入的 lint 债已清）；新增守卫子集 25 passed / 8 xfailed；前端 `numberTruth.test.tsx` 17 passed。全量 `make test-safe` 跑中，**结果未出前本行不改** |
+| 0 验收 | ✅ 完成 | `make lint` 绿（ruff 全绿，含 3 处本切片引入的 lint 债已清）；新增守卫子集 25 passed / 8 xfailed；前端 `numberTruth.test.tsx` 17 passed；**全量 `make test-safe` 绿**（详见 §5） |
 
 ## 2. 切片 1 开工前置项（不要漏）
 
@@ -40,7 +40,7 @@
 | `ruff check app/ scripts/ tests/` | ✅ 全绿（顺带清掉本切片引入的 3 处 lint 债：`zip(strict=)` ×2、import 排序 ×1、未用导入 ×1） |
 | 新增守卫子集（8 个文件） | ✅ 25 passed / 8 xfailed（xfail 全部带 `slice=1` 的 reason，无一是"因为失败所以红"） |
 | 前端数字真相守卫 | ✅ `frontend/tests/numberTruth.test.tsx` 17 passed |
-| `make test-safe`（4 进程全量） | ⏳ **跑中** —— 结果出来后回填本行，不提前写结论 |
+| `make test-safe`（4 进程全量） | ✅ **全绿**：3547 + 111 + 51 + 168 = **3877 passed** / 5 skipped / 8 xfailed / **0 failed**（1282.9s + 27.0s + 9.7s + 25.9s）。8 个 xfailed 全部是切片 1 待转绿的新守卫，无一是意外 xfail。日志留档 `docs/baseline/slice0-testsafe-20261205.log` |
 | `scan_secrets.py` | ✅ exit 0 |
 | `measure_slice0_baseline.py --check` | ✅ 不过期 |
 | `probe_slice0_red_guards.py` | ✅ 红因证据齐 |
@@ -66,8 +66,20 @@
 
 ## 5. 全量测试结果
 
-⏳ **跑中**（`backend/scripts/dev/run_tests_safe.ps1`，4 进程分片）。
-结果出来后回填本节，并同步 §1 的「0 验收」行 —— **跑完之前不写结论**。
+`backend/scripts/dev/run_tests_safe.ps1`（4 进程分片）：
+
+| 分片 | 用例 | 耗时 |
+|---|---|---|
+| core（`tests/` 去掉 learn 与 evaluation） | 3547 passed / 5 skipped / 8 xfailed | 1282.90s |
+| evaluation | 111 passed | 27.01s |
+| learn12 | 51 passed | 9.74s |
+| learn345 | 168 passed | 25.85s |
+| **合计** | **3877 passed / 5 skipped / 8 xfailed / 0 failed** | ≈ 22.5 分钟 |
+
+- 8 个 xfailed 全部是切片 0 新写的、**等切片 1 转绿**的守卫
+  （节点数 ≤3 / LLM 预算 / 领域字面量 / 工具结果注入 / 切包隔离 / 包校验 ×2 / T10 凭据实例标识）。
+  ⇒ 切片 0 **没有一条意外 xfail**，也没有一条被 skip 掩盖的红。
+- 日志留档：`docs/baseline/slice0-testsafe-20261205.log`（避免"跑过了"变成无法复核的口头结论）。
 
 ## 6. 人工确认项（代码改完 ≠ 完成）
 
