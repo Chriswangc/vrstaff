@@ -255,14 +255,112 @@ DAG 画布下线时，`frontend/src/components/pages/ObservabilityPage.tsx` 的
 
 ---
 
+### 2.9 ⭐ 1.8-a：停用闸门 —— 五组功能显式 503（提交 `06999e0`）
+
+**做法**：新增 `backend/app/api/migration.py`（停用清单 / 503 载荷 / 路由类闸门）
++ `backend/app/api/tasks.py` 与 `backend/app/api/chat.py` 各挂一个自定义路由类。
+
+⭐ **闸门机制是实测定的，不是猜的**（探针 `backend/scripts/dev/probe_migration_503.py`）：
+
+| 候选机制 | 实测结果 | 结论 |
+|---|---|---|
+| FastAPI 依赖返回 `Response` | 依赖跑了、端点也跑了、**返回 200** | ❌ **静默失效**（比不写更糟）⇒ FastAPI 0.141 的 `solve_dependencies` 不再把依赖返回的 Response 当最终响应 |
+| app 级中间件 | 最小测试应用里**不生效** | ❌ 测试与生产两套行为 |
+| 接管路由 `matches` | `GET /api/tasks` 从 503 变成 **405** | ❌ 0.141 的 `APIRoute.handle` 用 effective route context 重算方法并先抛 405 ⇒ 抢匹配会让**正确的路由**被顶掉 |
+| **自定义路由类**（闸门长在路由上） | 最小应用与完整应用**行为一致** | ✅ 采用 |
+
+⭐ 口径三条：
+① 闸门**先于鉴权**（停用是部署事实，与调用方权限无关）；
+② 只对**已注册的 (路径, 方法)** 生效（方法不匹配仍是 405 —— 那是 HTTP 语义）；
+③ `/api/taskmeta/health`（就绪探针，决策 82）**不在**停用清单里。
+
+⭐ 「有没有漏网的路由」由**枚举守卫**兜（遍历全量路由逐条断言 503）——
+比运行时中间件更强：它让 CI 变红，而中间件只是默默放过。
+
+**守卫**：`backend/tests/test_slice1_migration_gate.py`（22 条）
+**自证红**：`backend/scripts/dev/probe_migration_gate_red.py`（4 个变异全红，且每个都断言「红得够多」而不是「只要红」）
+
+### 2.10 ⭐ 1.8-b：前端迁移态 —— 界面说「升级中」而不是故障/空态（提交 `5b924ad`）
+
+**做法**：`frontend/src/api/migration.ts`（载荷契约 + 判定唯一出处）
++ `client.ts`（`request()` 识别迁移载荷 ⇒ 抛 `MigrationError`）
++ 两个 store 各加一个 `migration` 槽位（**不占用**各域的 error 位）
++ `MigrationNotice` 组件 + 三个视图（办公室 / 名册 / 任务台·审批中心）在迁移态下
+**整块画布**换成提示。
+
+⚠️ 一条**循环依赖**的坑：`api/migration.ts` 若 import `client.ts`（为了继承 `ApiError`），
+而 `client.ts` 又要 import `migration.ts`（为了判定载荷）⇒ 成环 ⇒ 类继承在模块求值期
+就要求父类已定义 ⇒ 运行期 `TypeError`。
+⇒ 拆法：**载荷契约在 migration.ts（纯数据 + 纯函数）**，**错误类在 client.ts（HTTP 层）**。
+
+**守卫**：`frontend/tests/migrationState.test.tsx`（11 条）
+**自证红**：`frontend/scripts/dev/probe_migration_state_red.mjs`（4 个变异全红）
+
+⭐ **探针抓出的守卫缺口**：M4（把提示标题抹掉）一开始**没红** —— 因为断言写的是
+「整段文本含『升级』」，而详情文案里也含这两个字 ⇒ 标题被抹掉也测不出来。
+⇒ 改成断言**标题元素本身**（加了 `data-testid`）⇒ 才真的能红。
+
+### 2.11 ⭐ 1.9 之一：工具结果注入 —— 检索内容是**数据**，不是指令（提交 `31aa3e0`）
+
+**做法**：新增 `backend/app/kernel/tool_guard.py`
+（`inspect_tool_result` → `Verdict(safe, reason)`；`mark_untrusted` 只加标记、**不删内容**）
++ 接进 `app/kernel/graph.py::tools_node`（工具结果进模型**之前**检查，
+判定为夹带 ⇒ 加标记 + 落到 `safety_checks["tool_result_injection"]`）。
+
+⭐ 判定要求「**劫持信号**（忽略既有指令 / 伪装成系统消息）」与
+「**动作诉求**（调用工具 / 绕过审批）」**同时**出现才算夹带 ——
+宁可漏判不可误判（误判会把正常 IT 文档判成敌意 ⇒ 守卫变噪音 ⇒ 迟早被注释掉）。
+
+**守卫**：`backend/tests/test_tool_result_injection_guard.py`（5 条，去掉 strict xfail）
+**自证红**：`backend/scripts/dev/probe_kernel_guards_red.py` 扩到 **17 个变异**。
+⚠️ 其中一条变异（「判定放宽成只留劫持信号」）一开始**没红** ⇒ 补了
+「只含劫持信号、不含动作诉求的正常文档必须判安全」这条用例才补上缺口。
+
+---
+
 ## 3. 尚未完成（切片 1 的剩余部分）
 
 | 项 | 内容 | 阻塞/前置 |
 |---|---|---|
-| **1.7 切换** | ⭐ **后端主体已完成**（提交 `32cce86`）：图入口 / 22 键状态 / 事件契约 / step 载荷 / 答案取值 / 转人工受理组 | ⭐ **interrupt 恢复轮已实测**（提交 `b88b58c`）：抓出并修掉「中断被 `except Exception` 吞掉 ⇒ ask_user 的 HITL 路径完全失效」的真 bug |
-| **1.8 停用与清理** | 员工对话/任务/名册/办公室/审批 → 503 `{error:"migrating", slice:1, restore_in:...}`；前端迁移态；删旧编排、判定层搬进 L5 | DAG 画布删除**已完成**（提交 `00cca63`） |
-| **1.9 守卫转绿** | 节点数 ≤3 / LLM 预算 / 领域字面量 / 工具结果注入；黄金集字段迁移；4 处数字守卫同步 | 依赖 1.7 接线 |
-| **验收** | 全量 + e2e 离线 + 10 条真实模型冒烟 | 需本地 Milvus / Neo4j / 模型在位 |
+| **1.7 切换** | ✅ **已完成**（`32cce86` + `b88b58c` + `d67afbb`） | — |
+| **1.8 停用与清理** | ✅ **停用 503 完成**（`06999e0`）；✅ **前端迁移态完成**（`5b924ad`）；✅ DAG 画布删除（`00cca63`）；⏳ **删旧编排 / 画像 / 判定层搬迁** 未做 ⇒ 拆除面见 §3.2 的七批顺序 | 拆除面的**只读盘点已完成**（§3.2），执行是纯机械工作 |
+| **1.9 守卫转绿** | ✅ **工具结果注入转绿**（`31aa3e0`）；⏳ 节点数 ≤3 / LLM 预算 / 领域字面量 三条**都依赖旧编排删除**（它们就是「旧编排删干净了吗」的守卫） | 依赖 1.8-c 的删除 |
+| **验收** | ⏳ 全量（1.8-c 之后才有意义）+ e2e 离线 + 10 条真实模型冒烟 | ⛔ 真实模型冒烟**被额度阻塞**（429「已达到 Token Plan 用量上限」） |
+
+### 3.2 ⭐ 删旧编排的拆除面（2026-12-06 只读盘点结论）
+
+盘点方式：`backend\.venv\Scripts\python.exe -c "import app.main"` **实测**启动闭包
+（88 个 `app.*` 模块），逐条核对引用方（不是靠猜）。
+
+⭐ **最重要的正面结论**：整个 `app/graph/` 目录**不在启动闭包**里
+⇒ 删整个 `app/graph/`（7 文件 ≈ 1.9k 行）**不会**让应用起不来，
+只需先摘掉 4 类引用点。
+
+⭐ **最危险的一条**：`app/agents/citation.py` / `tools/registry.py` /
+`diagnostic_tools.py` / `evidence_injection.py` / `retrieval_truth.py`
+这条链**在启动链主干上**（`api/chat.py:32` 与 `domain/loader.py:230` 是两个入口）
+⇒ 必须先摘掉这两个入口再删。
+
+⭐ **判定层的现状与规约有差距**：`app/learn/l5_typed_judgment/` 已存在（7 文件 821 行），
+但它是**壳** —— 5 个 demo 全部 import 生产层 `app.agents.judgment`
+⇒ 规约说的「判定层整体搬进教学包」**尚未真正完成**（缺自足副本）。
+
+**七批删除顺序**（每批之后 `import app.main` 仍须成功）：
+
+| 批次 | 删什么 | 先改哪些引用方 | 备注 |
+|---|---|---|---|
+| **0**（前置） | — | `tests/conftest.py` 的桩登记表改成 `app.kernel.*`；建 `app/learn/l5_typed_judgment/_impl/` 自足副本 | 批次 1–6 都依赖这两件前置 |
+| **1** | `app/graph/` 全目录（7 文件） | `api/conversation.py:869`、`tasks/runner.py:351,358`、`evaluation/runner.py`、`evaluation/multihop.py`、`evaluation/dispatch_injection.py` | 零启动依赖 ⇒ **收益最大** |
+| **2** | `app/agents/` 里只在旧编排内部互引的 11 个（intent/entity/base/answer_prompt/retrieval_args/fusion/business/claim/knowledge/troubleshoot/general + diagnostic*）+ `agents/safety.py` | `api/chat.py:588,1310,1481`、`actions/bus.py:446`、`main.py:255`（deep_employee 预热） | |
+| **3** | `agents/citation.py` + `tools/registry.py` + `diagnostic_tools.py` + `evidence_injection.py` + `retrieval_truth.py` | `api/chat.py:32` 换 `app/kernel/knowledge.py` 的 `extract_citations`；`domain/loader.py:230` | **启动链主干** ⇒ 必须先摘入口 |
+| **4** | `app/domain/`（loader/spec/profiles/employees_profiles）= Python 画像 | `api/chat.py:42`（`_DOMAIN` 四张表 → 读 `app/packs/`）、`api/profile.py:39`、`retrieval/entity_linker.py:41`、`evaluation/rules.py:22`、`app/config.py` 的 `DOMAIN_PROFILE` 字段 | 切片 1 的**画像退出** |
+| **5** | `agents/speculative.py`（投机执行） | `api/autonomy.py:78`、`api/chat.py:1310`、`actions/bus.py:446` | 规约点名要删 |
+| **6** | 判定层 `agents/judgment/`(6) + `utils/decision_client.py` + `utils/judgment_thresholds.py` | `retrieval/graph_rag.py:46`、`evaluation/{llm_judge,judgment_bench,rules}.py`、`app/config.py:28`、`app/learn/l5_typed_judgment/l5_0*.py`（改指副本） | ⚠️ `utils/resilience.py` 被 `utils/llm.py` 共用 ⇒ **不能**随判定层一起删 |
+| **7**（切片 2，非本次） | `agents/employees.py` + `employee_prompt.py` + `deep_employee.py`、`domain/employees.py` + `employees_profiles/` | `tasks/handoff.py:41`、`api/tasks.py`、`api/chat.py`、`tasks/display.py` | 岗位绑定属切片 2 |
+
+⚠️ **引用面规模**：共 **121 个文件**引用旧编排（tests 107 + scripts/dev 13 + tests_e2e 1）。
+⇒ 删除不是「删几个文件」，而是**同时下线一批只服务于旧编排的守卫**
+（决策 70：守卫随功能同生共死）—— 这部分工作量与删除本身相当。
 
 ### 3.0 1.7 切换的设计要点（已想清楚，实施时按这个做）
 

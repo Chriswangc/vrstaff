@@ -59,10 +59,6 @@ import re
 import sys
 from pathlib import Path
 
-import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
-
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from tests import render_points as rp  # noqa: E402
@@ -73,43 +69,12 @@ BACKEND_APP = REPO_DIR / "backend" / "app"
 
 
 # ============================================================
-# 夹具
-# ============================================================
-
-
-@pytest.fixture
-def client(tmp_db_path):
-    """挂 auth + admin + tasks 三个 router 的子应用。
-
-    ⚠️ 刻意不用 app.main 的完整应用: 这三个端点只依赖 tasks router,
-       挂最小集合跑得快, 且不受主应用启动副作用影响。
-    """
-    from app.api import admin as admin_api
-    from app.api import auth as auth_api
-    from app.api import tasks as tasks_api
-
-    app = FastAPI()
-    app.include_router(auth_api.router)
-    app.include_router(admin_api.router)
-    app.include_router(tasks_api.router)
-    with TestClient(app) as c:
-        yield c
-
-
-@pytest.fixture
-def admin_headers(client):
-    from app.api import admin as admin_api
-
-    pwd = admin_api.seed_initial_admin()
-    assert pwd is not None, "seed_initial_admin 没返回初始密码"
-    r = client.post("/api/auth/login", json={"username": "admin", "password": pwd})
-    assert r.status_code == 200, r.text
-    return {"Authorization": f"Bearer {r.json()['access_token']}"}
-
-
-# ============================================================
 # 源码读取工具 (跨源守卫用)
 # ============================================================
+#
+# ⭐⭐ 切片 1: 名册/办公室端点已停用 ⇒ 本文件**不再挂 HTTP 客户端**
+#    (原先的 `client` / `admin_headers` 两个 fixture 已随之撤下,
+#    统计类断言改为直接调统计函数 —— 见 TestEmployeeStatsCarryWindow)。
 
 #: ⭐⭐ 2026-10-31 批次 8-Q: 剥注释与 JS 结构扫描**已收编**到 tests/render_points.py
 #:   ——「同一规则的 N 个消费点 ⇒ 规则只写一处」。本文件只保留**独有**的判据,
@@ -143,42 +108,17 @@ class TestEmployeeStatsCarryWindow:
       · 写死 7 ⇒ 第二份真相源(改后端窗口只改得到一半);
       · 不显示 ⇒ 算得出来却不显示。
     两条都是"界面不许诺做不到的事"的变体。
+
+    ⚠️⚠️ 切片 1: 名册(/api/employees)与办公室(/api/office)端点**已停用**
+       (恒 503 + 迁移标记) ⇒ 本组**直接调统计函数**, 不走 HTTP:
+         · `app.tasks.repo.employee_task_stats()` —— **主路径**(有任务时走它)
+         · `app.api.tasks._office_stats()`           —— 办公室的统计入口
+         · `app.api.tasks._empty_employee_stats()`   —— **兜底形状**
+       语义一条没减: 窗口必须随统计**一起**下发, 且兜底与主路径形状一致。
     """
 
-    def test_t1_employees_endpoint_stats_carry_window_days(self, client, admin_headers):
-        """名册端点下发的每一份统计都必须带 window_days。"""
-        from app.tasks.repo import EMPLOYEE_STATS_WINDOW_DAYS
-
-        r = client.get("/api/employees", headers=admin_headers)
-        assert r.status_code == 200, r.text
-        employees = r.json()["employees"]
-        assert employees, "名册是空的 —— 断言锚点错了"
-
-        for e in employees:
-            stats = e.get("stats")
-            assert stats is not None, f"{e['employee_id']} 没有 stats"
-            assert "window_days" in stats, (
-                f"{e['employee_id']} 的 stats 里没有 window_days ⇒ 前端只能写死窗口"
-            )
-            assert stats["window_days"] == EMPLOYEE_STATS_WINDOW_DAYS, (
-                f"{e['employee_id']} 下发的窗口与后端常量不一致"
-            )
-
-    def test_t1_stats_from_real_tasks_carry_window_days(self, client, admin_headers):
-        """⭐⭐⭐ **有任务时走的是 repo 主路径** —— 那条路径也必须带窗口。
-
-        ⚠️⭐⭐ 这条是**补上**的, 而且补的缘由本身就是一次教训:
-        首轮变异自证时, 把 `repo.py` 里的 `window_days` 改掉, 守卫**照样全绿**。
-        ⇒ 根因: **空库**时名册对每个员工都走 `_empty_employee_stats()` 兜底
-        (`api/tasks.py::list_employees` 的 `stats.get(eid, _empty_employee_stats())`)
-        ⇒ **repo 主路径根本没被执行过** ⇒ 守在兜底路径上的守卫打不到它。
-
-        ⇒ 纪律: 「兜底路径正常」**不等于**「主路径正常」。
-        凡是同一个值有**两条产出路径**的, 两条都得被断言,
-        且主路径那条必须**先造出触发它的数据**。
-
-        ⇒ 这里造一个任务, 让那位员工命中 repo 主路径, 再断言两个端点。
-        """
+    def _seed_one_task(self, employee_id: str = "it_support") -> str:
+        """造一条任务, 让统计走**主路径**(不是兜底)。"""
         from app.tasks import repo
 
         repo.ensure_schema()
@@ -186,82 +126,125 @@ class TestEmployeeStatsCarryWindow:
             title="8-P 探针任务",
             goal="",
             acceptance_criteria="",
-            employee_id="it_support",
+            employee_id=employee_id,
             source="manual",
             created_by="u1",
         )
         assert task_id, "造不出任务 ⇒ 下面的断言会变成空跑"
+        return task_id
 
-        r = client.get("/api/employees", headers=admin_headers)
-        assert r.status_code == 200, r.text
-        emp = next(e for e in r.json()["employees"] if e["employee_id"] == "it_support")
-        stats = emp["stats"]
+    def test_t1_employee_stats_carry_window_days(self, tmp_db_path):
+        """名册下发的每一份统计都必须带 window_days。"""
+        from app.tasks import repo
+        from app.tasks.repo import EMPLOYEE_STATS_WINDOW_DAYS
+
+        self._seed_one_task("it_support")
+        self._seed_one_task("hr_assistant")
+
+        stats = repo.employee_task_stats()
+        assert stats, "统计是空的 —— 断言锚点错了(主路径根本没被执行过)"
+
+        for emp, bucket in stats.items():
+            assert "window_days" in bucket, (
+                f"{emp} 的 stats 里没有 window_days ⇒ 前端只能写死窗口"
+            )
+            assert bucket["window_days"] == EMPLOYEE_STATS_WINDOW_DAYS, (
+                f"{emp} 下发的窗口与后端常量不一致"
+            )
+
+        # ⭐ 兜底形状(没有任何任务的那位员工)同样必须带窗口 ——
+        #   否则"没活干的员工"看起来是对的, "有活干的员工"却是错的。
+        from app.api.tasks import _empty_employee_stats
+
+        assert _empty_employee_stats()["window_days"] == EMPLOYEE_STATS_WINDOW_DAYS
+
+    def test_t1_stats_from_real_tasks_carry_window_days(self, tmp_db_path):
+        """⭐⭐⭐ **有任务时走的是 repo 主路径** —— 那条路径也必须带窗口。
+
+        ⚠️⭐⭐ 这条是**补上**的, 而且补的缘由本身就是一次教训:
+        首轮变异自证时, 把 `repo.py` 里的 `window_days` 改掉, 守卫**照样全绿**。
+        ⇒ 根因: **空库**时名册对每个员工都走 `_empty_employee_stats()` 兜底
+        ⇒ **repo 主路径根本没被执行过** ⇒ 守在兜底路径上的守卫打不到它。
+
+        ⇒ 纪律: 「兜底路径正常」**不等于**「主路径正常」。
+        凡是同一个值有**两条产出路径**的, 两条都得被断言,
+        且主路径那条必须**先造出触发它的数据**。
+
+        ⇒ 这里造一个任务, 让那位员工命中 repo 主路径, 再断言两个产出点
+          (名册侧的 repo.employee_task_stats / 办公室侧的 _office_stats)。
+        """
+        from app.api.tasks import _office_stats
+        from app.tasks import repo
+
+        self._seed_one_task("it_support")
+
+        stats = repo.employee_task_stats()
+        bucket = stats.get("it_support")
+        assert bucket is not None, "主路径没被命中 ⇒ 断言会变成空跑"
         assert (
-            "window_days" in stats
+            "window_days" in bucket
         ), (
             "有任务时走的是 repo 主路径, 而那条路径的统计里没有 window_days ⇒ "
             "前端对**有活干的员工**只能写死窗口(无活干的员工走兜底, 看起来是对的)"
         )
-        assert stats["window_days"] == repo.EMPLOYEE_STATS_WINDOW_DAYS
+        assert bucket["window_days"] == repo.EMPLOYEE_STATS_WINDOW_DAYS
 
-        # 同一个道理在办公室端点上也成立 —— 它的兜底是同一个 _empty_employee_stats
-        r2 = client.get("/api/office", headers=admin_headers)
-        assert r2.status_code == 200, r2.text
-        emp2 = next(
-            e for e in r2.json()["employees"] if e["employee_id"] == "it_support"
-        )
-        assert emp2["stats"] is not None, "办公室的 stats 不该是 null(取不到才 null)"
+        # 同一个道理在办公室的统计入口上也成立 —— 它走的是同一个 repo 函数
+        office_stats, available = _office_stats()
+        assert available is True, "办公室统计取不到 ⇒ 前置条件不成立"
+        office_bucket = office_stats.get("it_support")
+        assert office_bucket is not None, "办公室没拿到这位员工的统计"
         assert (
-            "window_days" in emp2["stats"]
-        ), "办公室端点的 repo 主路径同样没带 window_days ⇒ 抽屉只能写死窗口"
-        assert emp2["stats"]["window_days"] == repo.EMPLOYEE_STATS_WINDOW_DAYS
+            "window_days" in office_bucket
+        ), "办公室的 repo 主路径同样没带 window_days ⇒ 抽屉只能写死窗口"
+        assert office_bucket["window_days"] == repo.EMPLOYEE_STATS_WINDOW_DAYS
 
-    def test_t1_office_endpoint_stats_carry_window_days(self, client, admin_headers):
-        """办公室端点下发的每一份统计也必须带 window_days。"""
+    def test_t1_office_stats_carry_window_days(self, tmp_db_path):
+        """办公室下发的每一份统计也必须带 window_days。"""
+        from app.api.tasks import _office_stats
         from app.tasks.repo import EMPLOYEE_STATS_WINDOW_DAYS
 
-        r = client.get("/api/office", headers=admin_headers)
-        assert r.status_code == 200, r.text
-        employees = r.json()["employees"]
-        assert employees, "办公室是空的 —— 断言锚点错了"
+        self._seed_one_task("it_support")
+        self._seed_one_task("finance")
 
-        for e in employees:
-            stats = e.get("stats")
-            # 降级时 stats 是 None(表示"取不到") —— 那是允许的
-            if stats is None:
-                continue
-            assert "window_days" in stats, (
-                f"{e['employee_id']} 的 stats 里没有 window_days ⇒ 抽屉只能写死窗口"
+        stats_by_emp, available = _office_stats()
+        assert available is True, "办公室统计取不到 ⇒ 断言锚点错了"
+        assert stats_by_emp, "办公室统计是空的 —— 断言锚点错了"
+
+        for emp, bucket in stats_by_emp.items():
+            assert "window_days" in bucket, (
+                f"{emp} 的 stats 里没有 window_days ⇒ 抽屉只能写死窗口"
             )
-            assert stats["window_days"] == EMPLOYEE_STATS_WINDOW_DAYS
+            assert bucket["window_days"] == EMPLOYEE_STATS_WINDOW_DAYS
 
-    def test_t1_empty_stats_shape_matches_repo_shape(self, client, admin_headers, monkeypatch):
+    def test_t1_empty_stats_shape_matches_repo_shape(self, tmp_db_path):
         """⭐⭐ 兜底形状与 repo 下发的形状必须**逐字一致**。
 
         为什么要单独守: 兜底 stats 在 api/tasks.py 里手写了一遍字面量,
         repo 的真形状在 repo.py 里 —— 两份 ⇒ 改一边另一边不变 ⇒
         "同一个数在两个端点读到的字段集不同"。
 
-        这里用**降级路径**触发兜底: 让统计查询抛异常 ⇒ 走 _empty_employee_stats。
+        ⚠️ 切片 1: 这里直接比两个**统计函数**的形状(不再走 HTTP 端点)。
         """
-        import app.api.tasks as tasks_api
-        from app.tasks.repo import EMPLOYEE_STATS_WINDOW_DAYS
+        from app.api.tasks import _empty_employee_stats
+        from app.tasks import repo
 
-        def _boom(*a, **k):
-            raise RuntimeError("模拟数据库故障")
+        self._seed_one_task("it_support")
 
-        monkeypatch.setattr(tasks_api.repo, "employee_task_stats", _boom)
+        repo_bucket = repo.employee_task_stats().get("it_support")
+        assert repo_bucket is not None, "主路径没被命中 ⇒ 断言会变成空跑"
 
-        r = client.get("/api/employees", headers=admin_headers)
-        assert r.status_code == 200, r.text
-        for e in r.json()["employees"]:
-            assert set(e["stats"].keys()) == {
-                "active",
-                "done_7d",
-                "failed_7d",
-                "window_days",
-            }, f"{e['employee_id']} 的兜底 stats 形状与 repo 的真形状不一致"
-            assert e["stats"]["window_days"] == EMPLOYEE_STATS_WINDOW_DAYS
+        empty = _empty_employee_stats()
+        assert set(empty.keys()) == set(repo_bucket.keys()), (
+            f"兜底 stats 形状与 repo 的真形状不一致: "
+            f"{sorted(empty.keys())} vs {sorted(repo_bucket.keys())}"
+        )
+        assert set(empty.keys()) == {
+            "active",
+            "done_7d",
+            "failed_7d",
+            "window_days",
+        }, f"兜底 stats 形状变了: {sorted(empty.keys())}"
 
     def test_t1_window_constant_matches_field_names(self):
         """⭐⭐⭐ 机械守卫: 窗口常量与字段名里嵌的那个数字必须一致。

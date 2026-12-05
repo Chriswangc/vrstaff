@@ -45,8 +45,6 @@ import sys
 from pathlib import Path
 
 import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
@@ -267,37 +265,17 @@ class TestPendingSetExcludesExpired:
         rows = repo.list_approvals(status=repo.APPROVAL_APPROVED)
         assert any(r["id"] == aid for r in rows), "已定案的行从历史里消失了 ⇒ 审计记录凭空不见"
 
-class TestUnknownTaskIs404:
-    @pytest.fixture
-    def client(self, tmp_db_path):
-        from app.api import admin as admin_api
-        from app.api import auth as auth_api
-        from app.api import tasks as tasks_api
-
-        app = FastAPI()
-        app.include_router(auth_api.router)
-        app.include_router(admin_api.router)
-        app.include_router(tasks_api.router)
-        with TestClient(app) as c:
-            yield c
-
-    @pytest.fixture
-    def admin_headers(self, client):
-        from app.api import admin as admin_api
-
-        pwd = admin_api.seed_initial_admin()
-        assert pwd is not None
-        r = client.post("/api/auth/login", json={"username": "admin", "password": pwd})
-        assert r.status_code == 200, r.text
-        return {"Authorization": f"Bearer {r.json()['access_token']}"}
-
-    def test_动作端点对不存在的任务返404(self, client, admin_headers):
-        r = client.get("/api/tasks/task_不存在的/actions", headers=admin_headers)
-        assert r.status_code == 404, f"期望 404, 实际 {r.status_code}: {r.text[:200]}"
-
-    def test_事件端点对不存在的任务返404(self, client, admin_headers):
-        r = client.get("/api/tasks/task_不存在的/events", headers=admin_headers)
-        assert r.status_code == 404, f"期望 404, 实际 {r.status_code}: {r.text[:200]}"
+# ============================================================
+# G4: 动作/事件端点对不存在的任务返 404
+# ============================================================
+#
+# ⚠️⚠️ 切片 1: 动作/事件端点(`/api/tasks/{id}/actions` / `events`)已被
+#    **停用闸门**关掉（恒 503 + 迁移标记）⇒ 这一节的 HTTP 用例随被停用的
+#    功能一起下线，切片 3 恢复端点时随新实现重写。
+#
+#    ⇒ 本文件其余各节（审批"不可改判"由 DB CAS 仲裁 / 终态名单单一真相源 /
+#      待批集合排除过期 / 并发跑只进一次图）守的是**数据层与运行器层**的
+#      语义，与被停用的 HTTP 端点无关 ⇒ **原样保留**。
 
 
 # ============================================================

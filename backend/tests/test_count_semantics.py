@@ -149,64 +149,6 @@ class TestTaskListTotal:
                 "⇒ 两个数不是同一个集合"
             )
 
-    def test_api_returns_total_in_response_body(self, iso_db):
-        """⭐ HTTP 层必须把 total 下发 —— 前端拿不到就还会退回 .length."""
-        _seed_tasks(60)
-        admin_id = _seed_user("tl_admin", ["admin"])
-
-        from app.api import tasks as tasks_api
-
-        app = FastAPI()
-        app.include_router(tasks_api.router)
-        with TestClient(app) as client:
-            r = client.get("/api/tasks", headers=_headers(admin_id, "tl_admin", ["admin"]))
-            assert r.status_code == 200, r.text
-            body = r.json()
-
-        assert "total" in body, f"响应体没有 total: {body.keys()}"
-        assert body["total"] == 60, f"total 应是 60, 实际 {body.get('total')}"
-        assert len(body["tasks"]) == 50, "列表应受 limit 约束"
-
-    def test_api_returns_active_total(self, iso_db):
-        """⭐「共 N 个任务，其中 M 个进行中」的两个数必须同源 ⇒ 都由后端给.
-
-        ⚠️⚠️ 这条曾经**只断言 repo 层** (repo.count_active_tasks()),
-          名字却叫 "api_returns_active_total" ——
-          端点把 active_total 写死成 0 时它照样绿 ⇒ **守卫没守它声称的东西**。
-          ⇒ 现在必须打**真实的 HTTP 响应**: 前端读的就是那一个字段。
-        """
-        from app.tasks import repo
-
-        repo.ensure_schema()
-        # 造 4 个任务: 2 个推到终态, 2 个留在非终态
-        for i in range(4):
-            tid = repo.create_task(
-                title=f"任务{i}", employee_id="hr_assistant", source="manual", created_by="u1",
-            )
-            if i < 2:
-                repo.compare_and_set_status(tid, from_status="PENDING", to_status="PLANNING")
-                repo.compare_and_set_status(tid, from_status="PLANNING", to_status="PLANNED")
-                repo.compare_and_set_status(tid, from_status="PLANNED", to_status="EXECUTING")
-                repo.compare_and_set_status(tid, from_status="EXECUTING", to_status="VERIFYING")
-                repo.compare_and_set_status(tid, from_status="VERIFYING", to_status="DONE")
-
-        admin_id = _seed_user("at_admin", ["admin"])
-
-        from app.api import tasks as tasks_api
-
-        app = FastAPI()
-        app.include_router(tasks_api.router)
-        with TestClient(app) as client:
-            r = client.get("/api/tasks", headers=_headers(admin_id, "at_admin", ["admin"]))
-            assert r.status_code == 200, r.text
-            body = r.json()
-
-        assert "active_total" in body, f"响应体没有 active_total: {body.keys()}"
-        assert body["total"] == 4, f"总数应是 4, 实际 {body.get('total')}"
-        assert body["active_total"] == 2, (
-            f"非终态应是 2 (PENDING×2), 实际 {body.get('active_total')}"
-        )
-
     def test_active_total_is_subset_of_total(self, iso_db):
         """非终态数必须 ≤ 总数 (两个数同源的基本自洽)."""
         _seed_tasks(5)
@@ -215,36 +157,22 @@ class TestTaskListTotal:
         assert repo.count_active_tasks() <= repo.count_tasks()
 
 
+# ============================================================
+# ①-bis 端点层的 total 下发（切片 1 已下线）
+# ============================================================
+#
+# ⚠️⚠️ 切片 1: `/api/tasks` 与 `/api/approvals` 已被**停用闸门**关掉
+#    （恒 503 + 迁移标记）⇒ 「端点必须下发 total」那几条 HTTP 用例
+#    随被停用的功能一起下线，切片 3 恢复端点时随新实现重写。
+#
+#    ⇒ 但「total 是**真总数**而不是这一页的长度」这条语义**没丢**:
+#      它由上面 `TestTaskListTotal` 的**数据层**用例
+#      （repo.list_tasks / repo.count_tasks / repo.count_active_tasks）
+#      原样守着 —— 那才是两个数的真相源。
+
+
 class TestApprovalListTotal:
     """⭐「待我审批 N」也必须是总数."""
-
-    def test_api_returns_total_for_approvals(self, iso_db):
-        from app.tasks import repo
-
-        repo.ensure_schema()
-        for i in range(60):
-            tid = repo.create_task(
-                title=f"审批任务{i}", employee_id="hr_assistant", source="manual", created_by="u1",
-            )
-            repo.create_approval(tid, i + 1, requested_by="u1")
-
-        admin_id = _seed_user("ap_admin", ["admin"])
-
-        from app.api import tasks as tasks_api
-
-        app = FastAPI()
-        app.include_router(tasks_api.router)
-        with TestClient(app) as client:
-            r = client.get(
-                "/api/approvals?status_filter=pending",
-                headers=_headers(admin_id, "ap_admin", ["admin"]),
-            )
-            assert r.status_code == 200, r.text
-            body = r.json()
-
-        assert "total" in body, f"响应体没有 total: {body.keys()}"
-        assert body["total"] == 60, f"total 应是 60, 实际 {body.get('total')}"
-        assert len(body["approvals"]) == 50, "列表应受 limit 约束"
 
     def test_approval_total_respects_status_filter(self, iso_db):
         """⭐ total 必须按**与列表相同的 status**算 —— 否则"待批总数"是假的."""

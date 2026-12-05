@@ -104,14 +104,14 @@ class TestDegradationsIntoResultJson:
         # 状态仍是 DONE —— 本批不动状态机
         assert task["status"] == "DONE"
 
-    def test_task_list_endpoint_returns_degradations(self, runner_env, monkeypatch):
-        """N-D2: GET /api/tasks 返回的行里能读到降级 ⇒ 任务卡才画得出标记。
+    def test_task_list_rows_carry_degradations(self, runner_env, monkeypatch):
+        """N-D2: 任务列表返回的行里能读到降级 ⇒ 任务卡才画得出标记。
 
-        ⚠️ 走**接口层**(用户真正吃的那条路), 不是 repo 层。
+        ⚠️ 切片 1: 任务列表端点(`/api/tasks`)已被**停用闸门**关掉
+           （恒 503 + 迁移标记）⇒ 断言改打在**数据层**（repo.list_tasks
+           返回的那一行）—— 用户读的就是这一行的 result_json，语义不减。
         """
         import app.tasks.runner as runner_mod
-        from fastapi import FastAPI
-        from fastapi.testclient import TestClient
 
         repo = runner_env["repo"]
         tid = _mk_task(repo)
@@ -125,41 +125,10 @@ class TestDegradationsIntoResultJson:
         monkeypatch.setattr(runner_mod, "_run_graph", _fake_graph)
         asyncio.run(runner_mod.execute_task(tid))
 
-        # 建一个 admin 用户并签 token(与 tests/test_count_semantics.py 同款)
-        from app.api import admin as admin_api
-        from app.auth.jwt_handler import issue_access_token
-
-        admin_api._ensure_tables()
-        uid = "user_degraded_admin"
-        conn = admin_api._conn()
-        try:
-            conn.execute(
-                "INSERT INTO users (id, username, password_hash, must_change_password, "
-                "status, team_id, created_at, updated_at) "
-                "VALUES (?, ?, ?, 0, 'active', 'team_default', ?, ?)",
-                (uid, "degraded_admin", "x", "2026-12-04T00:00:00", "2026-12-04T00:00:00"),
-            )
-            conn.execute(
-                "INSERT OR IGNORE INTO user_roles (user_id, role_id) VALUES (?, ?)",
-                (uid, "admin"),
-            )
-            conn.commit()
-        finally:
-            conn.close()
-
-        from app.api import tasks as tasks_api
-
-        app = FastAPI()
-        app.include_router(tasks_api.router)
-        headers = {"Authorization": f"Bearer {issue_access_token(uid, 'degraded_admin', ['admin'])}"}
-        with TestClient(app) as client:
-            r = client.get("/api/tasks", headers=headers)
-        assert r.status_code == 200, r.text
-
-        rows = [row for row in r.json()["tasks"] if row["task_id"] == tid]
-        assert rows, "接口没返回这个任务"
+        rows = [row for row in repo.list_tasks(limit=50) if row["task_id"] == tid]
+        assert rows, "任务列表里没有这个任务"
         payload = json.loads(rows[0]["result_json"])
-        assert payload.get("degradations"), f"接口返回的 result_json 里没有降级: {payload}"
+        assert payload.get("degradations"), f"列表行的 result_json 里没有降级: {payload}"
         assert payload["degradations"][0]["reason"] == DEGRADATION["reason"]
 
     def test_task_without_degradation_has_no_degradations_key(self, runner_env, monkeypatch):

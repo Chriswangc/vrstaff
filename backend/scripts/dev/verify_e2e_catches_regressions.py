@@ -1996,28 +1996,18 @@ def main() -> int:
             ["tests/evaluation/test_multihop_suite.py"],
         ),
         # ── 8-AR 待补测第七批: office_endpoint 5 条 + chief_consult 1 条 ──
-        (
-            "office 概览的 employee_id 排序被摘（卡片顺序漂移）",
-            # 冲着 TestOfficeEndpointShape::test_sorted_by_employee_id。
-            BACKEND_ROOT / "app" / "api" / "tasks.py",
-            r"^        last_action_available = False\n\n    ordered = sorted\(specs\.values\(\), key=lambda s: s\.employee_id\)$",
-            "        last_action_available = False\n\n    ordered = list(specs.values())  # 变异: 不排序(注册表顺序)",
-            ["tests/test_office_endpoint.py"],
-        ),
+        # ⚠️ 切片 1: 办公室端点(`/api/office`)已被**停用闸门**关掉
+        #   (恒 503 + 迁移标记) ⇒ 端点层的三条锚点(排序 / 404 / degraded 标记)
+        #   随被停用的功能一起下线 —— 锚点与守卫同生共死。
+        #   ⇒ 「降级 ⇒ unknown 不是 idle」这条**承重墙**语义仍守着:
+        #     它住在 _office_employee_payload 里(下面那条锚点冲着它),
+        #     守卫在 tests/test_office_endpoint.py(纯函数化改写后)。
         (
             "office 的 unknown 态被吞（算不出来 ⇒ 谎报 idle, 端点层）",
-            # 冲着 TestWorkStateMapping::test_terminal_task_is_idle。
+            # 冲着 _office_employee_payload 的降级分支(stats_available=False)。
             BACKEND_ROOT / "app" / "api" / "tasks.py",
             r"^        work_state, waiting = office_mod\.WORK_STATE_UNKNOWN, 0$",
             r"        work_state, waiting = office_mod.WORK_STATE_IDLE, 0  # 变异: unknown 吞成 idle",
-            ["tests/test_office_endpoint.py"],
-        ),
-        (
-            "office 详情的 404 被摘（未知员工返回 200 空体）",
-            # 冲着 TestOfficeDetail::test_unknown_employee_is_404。
-            BACKEND_ROOT / "app" / "api" / "tasks.py",
-            r'^        raise HTTPException\(status_code=404, detail=f"Employee not found: \{employee_id\}"\)$',
-            "        pass  # 变异: 404 摘除",
             ["tests/test_office_endpoint.py"],
         ),
         (
@@ -2045,16 +2035,9 @@ def main() -> int:
             r'        "active_task_count": 0,  # 变异: 聚合计数被吞',
             ["tests/test_office_endpoint.py"],
         ),
-        (
-            "office 的 degraded 判定摘除（healthy 谎报 degraded）",
-            # 冲着 TestDegradationIsNotIdle::test_healthy_response_is_not_degraded。
-            # ⚠️ 8-AP/AQ 三次登记失败(多行 pattern 的 raw \n 被 heredoc 展开/
-            #   跨行锚把 verify 脚本写坏) —— 8-AS 改单行锚(只用 Edit 写)。
-            BACKEND_ROOT / "app" / "api" / "tasks.py",
-            r"^    degraded = not stats_available\n    active_by_emp",
-            r"    degraded = True  # 变异: healthy 也谎报 degraded\n    active_by_emp",
-            ["tests/test_office_endpoint.py"],
-        ),
+        # ── 切片 1 下线: office 的 degraded 标记 ──────────────────────────────
+        #   守它的用例(端点层的 degraded 标志)随被停用的办公室端点一起下线。
+        #   ⇒ 降级语义本身(unknown ≠ idle)由上面那条锚点继续守着。
         # ── 8-AO 待补测第五批: office 推导层 5 条 ──
         (
             "_classify_status 的终态分组被摘（终态任务被算进工作态）",
@@ -8750,7 +8733,9 @@ def main() -> int:
             BACKEND_ROOT / "app" / "tasks" / "approval.py",
             r"^([ \t]+)if requester and requester in decider_ids:\r?$",
             r"\1if False and requester and requester in decider_ids:  # 变异: 不再拦自审批",
-            ["tests/tasks/test_approval.py", "tests/tasks/test_approval_api.py"],
+            # ⚠️ 切片 1: tests/tasks/test_approval_api.py 已随被停用的审批端点下线
+            #   ⇒ 自审批拦截的守卫改指 tests/tasks/test_approval.py(纯数据层, 承重墙)。
+            ["tests/tasks/test_approval.py"],
         ),
         (
             r"[8-F] 拒绝后动作不落 REJECTED(账本停在待审批 ⇒ 看起来还在等批)",
@@ -9235,33 +9220,11 @@ def main() -> int:
         #   · 采样被截断却不说         ⇒ 读者以为"全都统计了"
         #   · 渲染层再封一次顶(antd Badge overflowCount) ⇒ 换了个数字继续封顶
         # ⇒ 下面每条变异**只**破坏一个, 好让"变红"能指到具体那条性质。
-        (
-            # ⭐ 后端: /api/tasks 的 total 退回"这一页的条数" ——
-            #   这就是 8-L 头号缺陷(G-14)的原始形态。
-            r"[8-L] /api/tasks 的 total 退回这一页的条数(徽标又封顶在 50)",
-            BACKEND_ROOT / "app" / "api" / "tasks.py",
-            r"^([ \t]+)total = repo\.count_tasks\(status=status_filter, employee_id=employee_id\)$",
-            r"\1total = len(rows)  # 变异: total 退回这一页的条数",
-            ["tests/test_count_semantics.py"],
-        ),
-        (
-            # ⭐ 后端: active_total 恒为 0 ⇒ 员工工作台那句「共 N 个任务，
-            #   其中 M 个进行中」的 M 永远是 0(读者会以为任务都没在跑)。
-            r"[8-L] /api/tasks 的 active_total 恒为 0(进行中数被吞掉)",
-            BACKEND_ROOT / "app" / "api" / "tasks.py",
-            r"^([ \t]+)active_total = repo\.count_active_tasks\(status=status_filter, employee_id=employee_id\)$",
-            r"\1active_total = 0  # 变异: 进行中数恒为 0",
-            ["tests/test_count_semantics.py"],
-        ),
-        (
-            # ⭐ 后端: /api/approvals 的 total 退回一页 ⇒
-            #   「待我审批 (N)」在待办超过 50 时永久封顶。
-            r"[8-L] /api/approvals 的 total 退回这一页的条数",
-            BACKEND_ROOT / "app" / "api" / "tasks.py",
-            r"^([ \t]+)total = repo\.count_approvals\(status=status_filter\)$",
-            r"\1total = len(rows)  # 变异: 待批总数退回这一页的条数",
-            ["tests/test_count_semantics.py"],
-        ),
+        # ── 切片 1 下线: /api/tasks 与 /api/approvals 的 total 下发 ──────────
+        #   这三条变异的守卫文件(test_count_semantics.py 的端点级用例)随被停用的
+        #   任务/审批端点一起下线 ⇒ 锚点与守卫同生共死, 一并撤下。
+        #   ⇒「total 是真总数不是这一页长度」这条语义仍由**数据层**守卫守着
+        #     (test_count_semantics.py::TestTaskListTotal 的 repo 层用例)。
         (
             # ⭐ 后端: trace 窗口不再按保留期收敛 ⇒ 界面又写「近 30 天」,
             #   而 30 天窗口的后 23 天恒为空(那 23 天是**假的**)。
@@ -9615,14 +9578,10 @@ def main() -> int:
             r'\1"JOIN tasks t ON t.task_id = a.task_id"',
             ["tests/tasks/test_display_names.py"],
         ),
-        (
-            # ⭐ 后端: API 层不补显示名 ⇒ 界面只能显示裸 id。
-            r"[8-N] API 层不补显示名(界面只能显示裸 id)",
-            BACKEND_ROOT / "app" / "api" / "tasks.py",
-            r'^([ \t]+)r\[f"\{k\}_name"\] = resolved\.get\(str\(raw\)\) if raw else None$',
-            r'\1r[f"{k}_name"] = None  # 变异: 不补显示名',
-            ["tests/tasks/test_display_names.py"],
-        ),
+        # ── 切片 1 下线: API 层补显示名 ──────────────────────────────────────
+        #   守它的用例(test_display_names.py::TestApiCarriesDisplayNames)随被停用
+        #   的任务/审批端点一起下线 ⇒ 锚点与守卫同生共死, 一并撤下。
+        #   ⇒「名字怎么解析」这条语义仍由 N1/N2/N3(纯函数层)守着。
         (
             # ⭐ 后端: 图谱总数用**加载数**冒充 ⇒ 截断被藏起来, "全量"继续撒谎。
             r"[8-N] 图谱总数用加载数冒充(截断被藏起来)",
@@ -10855,15 +10814,9 @@ def main() -> int:
             "// 变异: 落点校验被摘掉\n      set({ selectedActions: actions, selectedEvents: events, loadingTaskDetail: false })",
             ["tests/workforceActionScope.test.tsx"],
         ),
-        (
-            # ⭐⭐ 不存在的任务不再返 404 ⇒ 200 + [] ⇒
-            #   前端把"任务不存在"演成"这个任务还没有执行任何动作"。
-            r"[8-X] 不存在的任务不再返 404(200+[] 被当成没有动作)",
-            BACKEND_ROOT / "app" / "api" / "tasks.py",
-            "^([ \\t]+)if not actions and repo\\.get_task\\(task_id\\) is None:$",
-            "\\1if False:  # 变异: 不再对不存在的任务返 404",
-            ["tests/tasks/test_action_family_guard.py"],
-        ),
+        # ── 切片 1 下线: 不存在的任务返 404 ──────────────────────────────────
+        #   守它的用例(test_action_family_guard.py::TestUnknownTaskIs404)随被停用
+        #   的任务端点一起下线 ⇒ 锚点与守卫同生共死, 一并撤下。
         (
             # ⭐⭐⭐ 任务台的动作账本不再区分「取不到」与「没有」。
             r"[8-X] 任务台账本不再区分取不到与没有",

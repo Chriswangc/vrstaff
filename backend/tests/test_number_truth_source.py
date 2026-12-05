@@ -30,6 +30,15 @@ test_number_truth_source.py — 界面上的数字必须是真的 (批次 8-U)
      详情页的 recent_tasks limit=20 / active_tasks limit=50 ⇒ 造 60 条。
    · **正对照必须有**: 没有任务的员工必须落在 idle(而不是 unknown),
      否则"永远返回 unknown"的实现也能让所有"不是 running"的断言全绿。
+
+⭐⭐ 切片 1 的改写（端点已停用 ⇒ 不走 HTTP）
+--------------------------------------------------
+名册(/api/employees)与办公室(/api/office)端点现在恒 503
+⇒ 这里**直接调端点函数**(`app.api.tasks.list_employees` /
+`list_office` / `office_employee_detail`)与**数据层**计数函数
+(`app.tasks.repo.count_tasks` / `employee_status_counts`)。
+语义一条没减, 只是不再经过路由层 —— 切片 2/3 恢复端点时这些断言
+必须原样转绿。
 ================================================================
 """
 
@@ -39,6 +48,21 @@ import pytest
 
 # ============================================================
 # 夹具
+# ============================================================
+#
+# ⚠️⚠️ 切片 1: 名册(/api/employees)与办公室(/api/office)端点**已停用**
+#   (恒 503 + 迁移标记, 见 app/api/migration.py) ⇒ 本文件**不再经过 HTTP**。
+#
+#   ⇒ 做法: **直接调端点函数**(`app.api.tasks.list_employees` /
+#     `list_office` / `office_employee_detail`)。它们是**普通同步函数**
+#     (FastAPI 的 `@router.get` 只是登记, 返回的还是原函数), 且 body 里
+#     **不使用** `user` 参数 ⇒ 直接调用得到的就是端点真正会返回的那份数据。
+#
+#   ⇒ 为什么不是"把守卫删了": 这个文件守的是**活着的**语义 ——
+#     名册与办公室对"这个人现在在干什么"必须给出同一个答案,
+#     总数必须是真总数而不是"这一页有几条"。
+#     那两条语义在切片 2/3 恢复端点时**一条都不能少**, 所以守卫改成
+#     "直接调函数"而不是删掉。
 # ============================================================
 
 
@@ -52,31 +76,9 @@ def _repo():
 
 
 @pytest.fixture
-def client(tmp_db_path):
-    """挂 auth + admin + tasks 三个 router(办公室/名册端点只依赖它们)。"""
-    from app.api import admin as admin_api
-    from app.api import auth as auth_api
-    from app.api import tasks as tasks_api
-    from fastapi import FastAPI
-    from fastapi.testclient import TestClient
-
-    app = FastAPI()
-    app.include_router(auth_api.router)
-    app.include_router(admin_api.router)
-    app.include_router(tasks_api.router)
-    with TestClient(app) as c:
-        yield c
-
-
-@pytest.fixture
-def admin_headers(client):
-    from app.api import admin as admin_api
-
-    pwd = admin_api.seed_initial_admin()
-    assert pwd is not None
-    r = client.post("/api/auth/login", json={"username": "admin", "password": pwd})
-    assert r.status_code == 200, r.text
-    return {"Authorization": f"Bearer {r.json()['access_token']}"}
+def db(tmp_db_path):
+    """只要隔离库就位(不挂 HTTP 客户端)。"""
+    return tmp_db_path
 
 
 def _make_task(employee_id: str, title: str = "任务") -> str:
@@ -117,16 +119,27 @@ def _make_task_in_state(employee_id: str, status: str) -> str:
     return tid
 
 
-def _roster_map(client, headers) -> dict[str, dict]:
-    r = client.get("/api/employees", headers=headers)
-    assert r.status_code == 200, r.text
-    return {e["employee_id"]: e for e in r.json()["employees"]}
+def _roster_map() -> dict[str, dict]:
+    """名册视图 —— **直接调端点函数**(不走 HTTP; 端点已停用)。"""
+    from app.api.tasks import list_employees
+
+    body = list_employees(user=None)
+    return {e["employee_id"]: e for e in body["employees"]}
 
 
-def _office_map(client, headers) -> dict[str, dict]:
-    r = client.get("/api/office", headers=headers)
-    assert r.status_code == 200, r.text
-    return {e["employee_id"]: e for e in r.json()["employees"]}
+def _office_map() -> dict[str, dict]:
+    """办公室概览 —— **直接调端点函数**(不走 HTTP; 端点已停用)。"""
+    from app.api.tasks import list_office
+
+    body = list_office(user=None)
+    return {e["employee_id"]: e for e in body["employees"]}
+
+
+def _office_detail(employee_id: str) -> dict:
+    """办公室详情 —— **直接调端点函数**(不走 HTTP; 端点已停用)。"""
+    from app.api.tasks import office_employee_detail
+
+    return office_employee_detail(employee_id=employee_id, user=None)
 
 
 # ============================================================
@@ -134,7 +147,7 @@ def _office_map(client, headers) -> dict[str, dict]:
 # ============================================================
 
 
-def test_roster_and_office_agree_on_work_state_for_every_kind_of_load(client, admin_headers):
+def test_roster_and_office_agree_on_work_state_for_every_kind_of_load(db):
     """⭐⭐⭐ 名册与办公室讲的是**同一件事**, 必须对账。
 
     8-U 实测的口径分裂:
@@ -147,14 +160,15 @@ def test_roster_and_office_agree_on_work_state_for_every_kind_of_load(client, ad
       这条守卫钉的是**对账结果**: 四个员工, 四种负载, 两端点必须一致。
 
     ⚠️ 两个端点是**各自独立读库**的 ⇒ 对上账才有意义。
+    ⚠️ 切片 1: 两个端点已停用 ⇒ 这里**直接调端点函数**(不走 HTTP)。
     """
     _make_task_in_state("finance", "PENDING")
     _make_task_in_state("hr_assistant", "EXECUTING")
     _make_task_in_state("ops", "WAITING_APPROVAL")
     # "researcher" 一个任务都没有 ⇒ idle
 
-    roster = _roster_map(client, admin_headers)
-    office = _office_map(client, admin_headers)
+    roster = _roster_map()
+    office = _office_map()
 
     expected = {
         "finance": "queued",
@@ -178,7 +192,7 @@ def test_roster_and_office_agree_on_work_state_for_every_kind_of_load(client, ad
         )
 
 
-def test_roster_work_state_is_not_running_when_only_waiting_approval(client, admin_headers):
+def test_roster_work_state_is_not_running_when_only_waiting_approval(db):
     """⭐⭐ 等审批的人**不是**"正在执行任务" —— 名册与办公室都必须这么判。
 
     这条钉的是 8-U 的核心修复点: 名册原先只有 busy/idle 二值, 而 busy 的
@@ -190,8 +204,8 @@ def test_roster_work_state_is_not_running_when_only_waiting_approval(client, adm
     """
     _make_task_in_state("sales", "WAITING_APPROVAL")
 
-    roster = _roster_map(client, admin_headers)
-    office = _office_map(client, admin_headers)
+    roster = _roster_map()
+    office = _office_map()
 
     assert roster["sales"].get("work_state") == "awaiting_approval"
     assert office["sales"].get("work_state") == "awaiting_approval"
@@ -200,22 +214,20 @@ def test_roster_work_state_is_not_running_when_only_waiting_approval(client, adm
     )
 
 
-def test_roster_work_state_is_idle_when_no_tasks_at_all(client, admin_headers):
+def test_roster_work_state_is_idle_when_no_tasks_at_all(db):
     """⭐⭐ 正对照: 真的没活 ⇒ idle(不是 unknown)。
 
     "算出来是空闲"与"算不出来"必须可区分(office.py 的核心纪律);
     但反过来也不许把"真的空闲"说成"未知" —— 那会让界面永远在喊故障。
     """
-    roster = _roster_map(client, admin_headers)
-    office = _office_map(client, admin_headers)
+    roster = _roster_map()
+    office = _office_map()
 
     assert roster["researcher"].get("work_state") == "idle"
     assert office["researcher"].get("work_state") == "idle"
 
 
-def test_roster_work_state_is_unknown_when_the_judgement_is_unavailable(
-    client, admin_headers, monkeypatch
-):
+def test_roster_work_state_is_unknown_when_the_judgement_is_unavailable(db, monkeypatch):
     """⭐⭐⭐ 判据取不到 ⇒ 名册必须说 **unknown**, 不许说 idle。
 
     "算不出来"与"算出来是空闲"必须可区分(office.py 的核心纪律)。
@@ -233,7 +245,7 @@ def test_roster_work_state_is_unknown_when_the_judgement_is_unavailable(
 
     monkeypatch.setattr(repo, "employee_status_counts", _boom)
 
-    roster = _roster_map(client, admin_headers)
+    roster = _roster_map()
     assert roster, "名册请求本身应该成功 ⇒ 前置条件不成立"
     for emp, item in roster.items():
         assert item.get("work_state") == "unknown", (
@@ -242,7 +254,7 @@ def test_roster_work_state_is_unknown_when_the_judgement_is_unavailable(
         )
 
 
-def test_roster_keeps_legacy_status_field_for_backward_compat(client, admin_headers):
+def test_roster_keeps_legacy_status_field_for_backward_compat(db):
     """⭐ 名册的**旧** `status`(busy/idle) 必须保留 —— 前端与外部契约都还在用。
 
     8-U 的做法是**加**一个精确口径的 `work_state`, 不是**替换**旧字段
@@ -256,7 +268,7 @@ def test_roster_keeps_legacy_status_field_for_backward_compat(client, admin_head
     """
     _make_task_in_state("finance", "WAITING_APPROVAL")
 
-    roster = _roster_map(client, admin_headers)
+    roster = _roster_map()
     assert roster["finance"].get("status") == "busy", (
         "旧字段 status 被改掉了 ⇒ 既有契约被打断(8-U 是加字段, 不是换字段)"
     )
@@ -266,9 +278,14 @@ def test_roster_keeps_legacy_status_field_for_backward_compat(client, admin_head
 # ============================================================
 # 二、计数不许被 limit 封顶 (P1: 抽屉里的「任务 (20)」)
 # ============================================================
+#
+# ⚠️ 切片 1: 办公室端点已停用 ⇒ 这里**直接调端点函数** + **直接调数据层**
+#    (repo.count_tasks / repo.employee_status_counts), 不走 HTTP。
+#    断言仍然是"真总数 vs 页长"这条语义, 一条没丢。
+# ============================================================
 
 
-def test_office_detail_task_total_is_the_true_total_not_the_page_length(client, admin_headers):
+def test_office_detail_task_total_is_the_true_total_not_the_page_length(db):
     """⭐⭐⭐ 抽屉标题里的 N 必须是**真总数**, 不是"这一页有几条"。
 
     8-U 实测: 详情端点 recent_tasks 的 limit 是 20, 而界面标题写的是
@@ -280,9 +297,7 @@ def test_office_detail_task_total_is_the_true_total_not_the_page_length(client, 
     for i in range(60):
         _make_task("finance", title=f"批量任务-{i}")
 
-    r = client.get("/api/office/finance", headers=admin_headers)
-    assert r.status_code == 200, r.text
-    body = r.json()
+    body = _office_detail("finance")
 
     assert len(body["recent_tasks"]) == 20, (
         f"这一页应该是 20 条, 实际 {len(body['recent_tasks'])} ⇒ 夹具/limit 变了"
@@ -295,8 +310,13 @@ def test_office_detail_task_total_is_the_true_total_not_the_page_length(client, 
         "task_total 与页长相等 ⇒ 造数不够, 顶不穿 limit, 断言空转"
     )
 
+    # ⭐ 数据层: 真总数由 repo.count_tasks 单独算, 不受 limit 影响。
+    repo = _repo()
+    assert repo.count_tasks(employee_id="finance") == 60
+    assert len(repo.list_tasks_by_employee("finance", limit=20)) == 20
 
-def test_office_detail_active_task_count_is_aggregate_not_page_length(client, admin_headers):
+
+def test_office_detail_active_task_count_is_aggregate_not_page_length(db):
     """⭐⭐⭐ active_task_count 必须来自**聚合计数**, 不受 limit=50 影响。
 
     详情端点取任务行时 limit=50 ⇒ 60 条非终态任务时, 旧实现给 50。
@@ -309,9 +329,7 @@ def test_office_detail_active_task_count_is_aggregate_not_page_length(client, ad
     for i in range(60):
         _make_task("hr_assistant", title=f"批量任务-{i}")
 
-    r = client.get("/api/office/hr_assistant", headers=admin_headers)
-    assert r.status_code == 200, r.text
-    body = r.json()
+    body = _office_detail("hr_assistant")
 
     assert len(body["active_tasks"]) == 50, (
         f"这一页应该是 50 条, 实际 {len(body['active_tasks'])} ⇒ 夹具/limit 变了"
@@ -321,8 +339,14 @@ def test_office_detail_active_task_count_is_aggregate_not_page_length(client, ad
         "⇒ 它被 limit 封顶了"
     )
 
+    # ⭐ 数据层: 聚合真值不被 limit 截顶。
+    repo = _repo()
+    bucket = repo.employee_status_counts().get("hr_assistant", {})
+    assert sum(bucket.values()) == 60
+    assert len(repo.list_active_tasks(employee_id="hr_assistant", limit=50)) == 50
 
-def test_office_overview_active_task_count_matches_detail(client, admin_headers):
+
+def test_office_overview_active_task_count_matches_detail(db):
     """⭐⭐ 概览与详情对**同一个人**必须给出同一个 active_task_count。
 
     两条路径各自读库, 数字却必须一致 —— 否则两个页面在讲两个版本的事实。
@@ -330,8 +354,8 @@ def test_office_overview_active_task_count_matches_detail(client, admin_headers)
     for i in range(60):
         _make_task("ops", title=f"批量任务-{i}")
 
-    overview = _office_map(client, admin_headers)
-    detail = client.get("/api/office/ops", headers=admin_headers).json()
+    overview = _office_map()
+    detail = _office_detail("ops")
 
     assert overview["ops"].get("active_task_count") == 60
     assert detail.get("active_task_count") == 60

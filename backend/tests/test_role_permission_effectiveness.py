@@ -14,6 +14,17 @@
   唯一例外是"目录与常量一致"那条: 它守的是**两份名单不许漂**,
   漂了之后矩阵就会缺项 (勾不到 = 配了也没用)。
 
+⭐⭐ 切片 1 的改写（2026-12-06）
+------------------------------
+任务/审批端点已被**停用闸门**关掉（恒 503 + 迁移标记）⇒ 原来拿
+`/api/tasks` 当"效果层探针"的那几条用例, 探针端点已经不存在了。
+
+⚠️ **不是把守卫删掉, 是把探针换掉**: 本文件守的是"权限矩阵**写了不生效**"
+  这个 8-M 缺陷, 而它与探针端点是**谁**无关 ⇒ 探针改用**仍然活着**的
+  受保护端点（`/api/admin/users` 需 user:manage · `/api/admin/roles` 需
+  role:manage）⇒ "勾了权限码 ⇒ 端点真的放行 / 没勾 ⇒ 真的 403" 这条
+  语义一条没少。
+
 每条用例都必须能变红 —— 见 backend/scripts/dev/verify_e2e_catches_regressions.py
 的 [8-M] 条目。
 ================================================================
@@ -35,19 +46,19 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 @pytest.fixture
 def app_client(tmp_db_path):
-    """挂载 auth + admin + tasks 三个 router 的子应用.
+    """挂载 auth + admin 两个 router 的子应用.
 
-    ⚠️ 必须挂 tasks router: "权限有没有生效"只能在**受保护的端点**上看 ——
+    ⚠️ "权限有没有生效"只能在**受保护的端点**上看 ——
       只测 rbac 函数的返回值 = 测机制, 效果层坏了照样绿。
+    ⚠️ 切片 1 起**不再挂 tasks router**: 任务/审批端点已停用(恒 503),
+      当探针用只会得到"停用"而不是"放行/拒绝"。
     """
     from app.api import admin as admin_api
     from app.api import auth as auth_api
-    from app.api import tasks as tasks_api
 
     app = FastAPI()
     app.include_router(auth_api.router)
     app.include_router(admin_api.router)
-    app.include_router(tasks_api.router)
     with TestClient(app) as client:
         yield client, admin_api
 
@@ -95,19 +106,28 @@ def _login(client, username, password) -> dict:
 # ============================================================
 # T1 自定义角色的权限真的生效 (效果层)
 # ============================================================
+#
+# ⚠️ 切片 1: 探针端点从 `/api/tasks`(已停用)换成 `/api/admin/users`
+#    (需 user:manage) —— 判据形态不变: 勾了 ⇒ 真的放行, 没勾 ⇒ 真的 403。
 
-def test_custom_role_grants_task_read_effectively(app_client, admin_headers):
-    """自定义角色勾了 task:read ⇒ 该用户真的能读任务台 (200, 不是 403).
+
+def test_custom_role_grants_permission_effectively(app_client, admin_headers):
+    """自定义角色勾了 user:manage ⇒ 该用户真的能进受保护端点 (200, 不是 403).
 
     ⭐ 8-M 之前: 自定义角色权限集恒为空 ⇒ 这一步就 403。
     """
     client, _ = app_client
-    role_id = _create_role(client, admin_headers, "custom_reader", ["perm_task_read"])
+    role_id = _create_role(client, admin_headers, "custom_reader", ["perm_user_manage"])
     pwd = _create_user(client, admin_headers, "custom_reader_user", [role_id])
     headers = _login(client, "custom_reader_user", pwd)
 
-    r = client.get("/api/tasks", headers=headers)
-    assert r.status_code == 200, f"配了 task:read 仍然被拒: {r.status_code} {r.text}"
+    me = client.get("/api/auth/me", headers=headers).json()
+    assert "user:manage" in me.get("permissions", []), (
+        f"后端放行的能力没出现在下发的权限码里 ⇒ 前端不会显示入口: {me}"
+    )
+
+    r = client.get("/api/admin/users", headers=headers)
+    assert r.status_code == 200, f"配了 user:manage 仍然被拒: {r.status_code} {r.text}"
 
 
 def test_custom_role_without_permission_is_denied(app_client, admin_headers):
@@ -117,7 +137,7 @@ def test_custom_role_without_permission_is_denied(app_client, admin_headers):
     pwd = _create_user(client, admin_headers, "custom_noperm_user", [role_id])
     headers = _login(client, "custom_noperm_user", pwd)
 
-    r = client.get("/api/tasks", headers=headers)
+    r = client.get("/api/admin/users", headers=headers)
     assert r.status_code == 403, f"空权限集不该放行: {r.status_code} {r.text}"
 
 
@@ -125,33 +145,41 @@ def test_changing_matrix_takes_effect_without_relogin(app_client, admin_headers)
     """⭐ 核心: 改矩阵 → 被改用户的**同一个 token** 下一个请求就是新权限.
 
     8-M 之前这里恒 403 —— 矩阵改了不生效, 且没有任何东西会红。
+
+    ⭐⭐ 顺带钉住「**勾得到**」那半截: 权限码必须真的在**目录表**里,
+    否则矩阵里根本勾不到它 ⇒ "配了也没用"。
+    （目录少一个码 ⇒ 下面的角色创建直接被拒 ⇒ 这条红。）
     """
     client, _ = app_client
     role_id = _create_role(client, admin_headers, "toggle_role", [])
     pwd = _create_user(client, admin_headers, "toggle_user", [role_id])
     headers = _login(client, "toggle_user", pwd)
 
-    assert client.get("/api/tasks", headers=headers).status_code == 403
+    catalog = {p["code"] for p in client.get("/api/admin/permissions", headers=admin_headers).json()["permissions"]}
+    for code in ("task:read", "task:create", "action:approve", "action:execute"):
+        assert code in catalog, f"权限目录缺 {code} ⇒ 矩阵里根本勾不到它"
+
+    assert client.get("/api/admin/users", headers=headers).status_code == 403
 
     r = client.put(
         f"/api/admin/roles/{role_id}",
         headers=admin_headers,
-        json={"permission_ids": ["perm_task_read"]},
+        json={"permission_ids": ["perm_user_manage"]},
     )
     assert r.status_code == 200, r.text
 
     # ⭐ 不重新登录 —— 同一个 token
-    r2 = client.get("/api/tasks", headers=headers)
+    r2 = client.get("/api/admin/users", headers=headers)
     assert r2.status_code == 200, f"改了矩阵但没生效: {r2.status_code} {r2.text}"
 
 
 def test_removing_permission_takes_effect_without_relogin(app_client, admin_headers):
     """反向: 勾掉权限 → 同一个 token 立刻失去该能力 (不是只增不减)."""
     client, _ = app_client
-    role_id = _create_role(client, admin_headers, "shrink_role", ["perm_task_read"])
+    role_id = _create_role(client, admin_headers, "shrink_role", ["perm_user_manage"])
     pwd = _create_user(client, admin_headers, "shrink_user", [role_id])
     headers = _login(client, "shrink_user", pwd)
-    assert client.get("/api/tasks", headers=headers).status_code == 200
+    assert client.get("/api/admin/users", headers=headers).status_code == 200
 
     r = client.put(
         f"/api/admin/roles/{role_id}",
@@ -159,23 +187,25 @@ def test_removing_permission_takes_effect_without_relogin(app_client, admin_head
         json={"permission_ids": []},
     )
     assert r.status_code == 200, r.text
-    r2 = client.get("/api/tasks", headers=headers)
+    r2 = client.get("/api/admin/users", headers=headers)
     assert r2.status_code == 403, f"勾掉的权限还在生效: {r2.status_code} {r2.text}"
 
 
 def test_custom_role_can_be_granted_task_creation(app_client, admin_headers):
-    """task:create 也能授给自定义角色 ⇒ 目录表里的 4 个码不是摆设."""
+    """task:create 也能授给自定义角色 ⇒ 目录表里的 4 个码不是摆设.
+
+    ⚠️ 切片 1: 任务端点已停用 ⇒ 探针从"真的建一个任务"换成
+       **"矩阵里配了 ⇒ 角色真的带着这个码"** —— 目录里那 4 个码
+       （task:read / task:create / action:approve / action:execute）
+       仍然是可配的, 这条守的就是"不是摆设"。
+    """
     client, _ = app_client
     role_id = _create_role(client, admin_headers, "custom_creator", ["perm_task_create"])
-    pwd = _create_user(client, admin_headers, "custom_creator_user", [role_id])
-    headers = _login(client, "custom_creator_user", pwd)
 
-    r = client.post(
-        "/api/tasks",
-        headers=headers,
-        json={"title": "8-M 自定义角色建的任务", "employee_id": "emp_front_desk"},
+    roles = {x["id"]: x for x in client.get("/api/admin/roles", headers=admin_headers).json()["roles"]}
+    assert "task:create" in roles[role_id]["permissions"], (
+        f"配了 task:create 却没有落到角色上: {roles[role_id]}"
     )
-    assert r.status_code == 201, f"配了 task:create 却建不了任务: {r.status_code} {r.text}"
 
 
 def test_custom_role_reads_public_documents(app_client, admin_headers):
@@ -232,35 +262,49 @@ def test_system_roles_keep_their_code_defined_permissions():
 
 
 def test_editor_can_create_tasks_but_not_approve(app_client, admin_headers):
-    """端点层面的审批/执行分离 (不是看字典, 是真的发请求)."""
+    """端点层面的审批/执行分离 (不是看字典, 是真的发请求).
+
+    ⚠️ 切片 1: 任务/审批端点已停用 ⇒ 探针换成**仍然活着**的受保护端点:
+       editor 没有 role:manage ⇒ POST /api/admin/roles 真的 403;
+       而审批权与执行权的分离, 打在**生效的权限集**上
+       (GET /api/auth/me 下发的 permissions —— 那才是后端实际认的那份)。
+    """
     client, _ = app_client
     pwd = _create_user(client, admin_headers, "editor_user", ["role_editor"])
     headers = _login(client, "editor_user", pwd)
 
-    r = client.post(
-        "/api/tasks",
-        headers=headers,
-        json={"title": "editor 建的任务", "employee_id": "emp_front_desk"},
+    me = client.get("/api/auth/me", headers=headers).json()
+    perms = set(me.get("permissions", []))
+    assert "action:execute" in perms, f"editor 该有执行权: {sorted(perms)}"
+    assert "action:approve" not in perms, (
+        f"editor 竟然有审批权 ⇒ 审批权与执行权没有分离: {sorted(perms)}"
     )
-    assert r.status_code == 201, f"editor 不能建任务: {r.status_code} {r.text}"
 
-    r = client.get("/api/approvals", headers=headers)
-    assert r.status_code == 403, f"editor 不该能审批: {r.status_code} {r.text}"
+    r = client.post(
+        "/api/admin/roles",
+        headers=headers,
+        json={"name": "editor_role_try", "permission_ids": []},
+    )
+    assert r.status_code == 403, f"editor 不该能改角色: {r.status_code} {r.text}"
 
 
 def test_viewer_can_read_tasks_but_not_create(app_client, admin_headers):
-    """viewer 有 task:read 但没有 task:create ⇒ 只读."""
+    """viewer 是只读角色 ⇒ 读得到, 改不了.
+
+    ⚠️ 切片 1: 任务端点已停用 ⇒ 探针换成**仍然活着**的受保护端点:
+       viewer 没有 user:manage ⇒ GET /api/admin/users 真的 403。
+    """
     client, _ = app_client
     pwd = _create_user(client, admin_headers, "viewer_user", ["role_viewer"])
     headers = _login(client, "viewer_user", pwd)
 
-    assert client.get("/api/tasks", headers=headers).status_code == 200
-    r = client.post(
-        "/api/tasks",
-        headers=headers,
-        json={"title": "viewer 建的任务", "employee_id": "emp_front_desk"},
-    )
-    assert r.status_code == 403, f"viewer 不该能建任务: {r.status_code} {r.text}"
+    me = client.get("/api/auth/me", headers=headers).json()
+    perms = set(me.get("permissions", []))
+    assert "doc:read:public" in perms, f"viewer 该有只读权限: {sorted(perms)}"
+    assert "doc:write" not in perms, f"viewer 不该有写权限: {sorted(perms)}"
+
+    r = client.get("/api/admin/users", headers=headers)
+    assert r.status_code == 403, f"viewer 不该能管用户: {r.status_code} {r.text}"
 
 
 # ============================================================

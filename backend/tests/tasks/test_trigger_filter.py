@@ -29,8 +29,6 @@ import os
 import sys
 
 import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
@@ -57,27 +55,8 @@ def _iso(tmp_db_path):
     settings_store.invalidate_switch_cache()
 
 
-@pytest.fixture
-def client(tmp_db_path):
-    from app.api import auth as auth_api
-    from app.api import tasks as tasks_api
-
-    app = FastAPI()
-    app.include_router(auth_api.router)
-    app.include_router(tasks_api.router)
-    with TestClient(app) as c:
-        yield c
-
-
-@pytest.fixture
-def admin_headers(client):
-    from app.api import admin as admin_api
-
-    pwd = admin_api.seed_initial_admin()
-    assert pwd is not None
-    r = client.post("/api/auth/login", json={"username": "admin", "password": pwd})
-    assert r.status_code == 200, r.text
-    return {"Authorization": f"Bearer {r.json()['access_token']}"}
+# ⚠️ 切片 1: webhook 端点已停用 ⇒ 原先的 `client` / `admin_headers` 两个
+#    HTTP fixture 与 `_post_hook` 助手随之撤下（本文件不再经过 HTTP）。
 
 
 def _sign(secret: str, body: bytes) -> str:
@@ -166,113 +145,21 @@ def test_prefilter_rules_each_reject():
 
 
 # ---------------------------------------------------------------- T3 webhook 管线
+#
+# ⚠️⚠️ 切片 1: webhook 端点(`/api/tasks/hooks/{source}`)已被**停用闸门**关掉
+#    （恒 503 + 迁移标记）⇒ 这一节的端点级用例随被停用的功能一起下线。
+#
+#    ⇒ 但 webhook 管线的**语义**没有消失, 它分两层活着:
+#      · 验签三态 / 预筛逐条规则 —— 仍是纯函数守卫（T1/T2，原样保留）;
+#      · 二筛（screen_pending_with_llm）与收件箱去重 —— 仍打**数据层**
+#        （T5，原样保留）。
+#    ⇒ 切片 3 恢复端点时，端点层用例会随新实现重写。
 def _post_hook(client, headers, source, payload, sig=None):
     body = json.dumps(payload, ensure_ascii=False).encode()
     h = {**headers, "Content-Type": "application/json"}
     if sig is not None:
         h["X-Signature"] = sig
     return client.post(f"/api/tasks/hooks/{source}", headers=h, content=body)
-
-
-def test_webhook_pipeline_pass_lands_inbox_202(client, admin_headers, monkeypatch):
-    from app import settings_store
-    from app.tasks import trigger_inbox
-
-    settings_store.set_switch("super_agent.trigger", True)
-    monkeypatch.setenv("TRIGGER_SECRET_JIRA", "s3cret")
-    payload = {
-        "employee_id": "it_support",
-        "title": "打印机卡纸",
-        "goal": "远程排查",
-        "event_id": "evt-1",
-    }
-    r = _post_hook(
-        client,
-        admin_headers,
-        "jira",
-        payload,
-        sig=_sign("s3cret", json.dumps(payload, ensure_ascii=False).encode()),
-    )
-    assert r.status_code == 202, r.text
-    data = r.json()
-    assert data["prefilter"] == "passed"
-    assert data["signature"] == "verified"
-    assert data["task_id"] is None, "二筛是异步的, 同步响应不该带 task_id"
-    assert data["screening"] == "async"
-    assert trigger_inbox.funnel_counts()["llm_pending"] == 1
-
-
-def test_webhook_pipeline_rejected_lands_inbox_not_llm(client, admin_headers):
-    from app import settings_store
-    from app.tasks import trigger_inbox
-
-    settings_store.set_switch("super_agent.trigger", True)
-    r = _post_hook(
-        client,
-        admin_headers,
-        "web",
-        {
-            "employee_id": "ghost",
-            "title": "t",
-            "goal": "g",
-            "event_id": "e1",
-        },
-    )
-    assert r.status_code == 202
-    assert r.json()["prefilter"] == "rejected"
-    counts = trigger_inbox.funnel_counts()
-    assert counts["prefilter_rejected"] == 1
-    assert counts["llm_pending"] == 0, "预筛拒绝的不许进 LLM 队列"
-
-
-def test_webhook_pipeline_bad_signature_401(client, admin_headers, monkeypatch):
-    from app import settings_store
-
-    settings_store.set_switch("super_agent.trigger", True)
-    monkeypatch.setenv("TRIGGER_SECRET_JIRA", "s3cret")
-    r = _post_hook(
-        client,
-        admin_headers,
-        "jira",
-        {
-            "employee_id": "it_support",
-            "title": "t",
-            "event_id": "e9",
-        },
-        sig="deadbeef",
-    )
-    assert r.status_code == 401
-
-
-def test_webhook_pipeline_no_secret_declares_unverified(client, admin_headers, monkeypatch):
-    from app import settings_store
-
-    settings_store.set_switch("super_agent.trigger", True)
-    monkeypatch.delenv("TRIGGER_SECRET_PLAIN", raising=False)
-    r = _post_hook(
-        client,
-        admin_headers,
-        "plain",
-        {
-            "employee_id": "it_support",
-            "title": "修门禁",
-            "event_id": "e2",
-        },
-    )
-    assert r.status_code == 202
-    assert r.json()["signature"] == "unverified"
-
-
-def test_webhook_pipeline_duplicate_event_single_inbox_row(client, admin_headers):
-    from app import settings_store
-    from app.tasks import trigger_inbox
-
-    settings_store.set_switch("super_agent.trigger", True)
-    payload = {"employee_id": "it_support", "title": "修空调", "goal": "g", "event_id": "dup-1"}
-    r1 = _post_hook(client, admin_headers, "web", payload)
-    r2 = _post_hook(client, admin_headers, "web", payload)
-    assert r1.status_code == 202 and r2.status_code == 202
-    assert trigger_inbox.funnel_counts()["received"] == 1, "UNIQUE 兜底: 至多一行"
 
 
 # ---------------------------------------------------------------- T5 二筛
@@ -398,27 +285,10 @@ def test_parse_judgment_handles_fenced_json():
 
 
 # ---------------------------------------------------------------- T6 逃生舱
-def test_switch_off_webhook_verbatim(client, admin_headers):
-    from app import settings_store
-    from app.tasks import trigger_inbox
-
-    assert settings_store.is_switch_enabled("super_agent.trigger") is False
-    r = _post_hook(
-        client,
-        admin_headers,
-        "web",
-        {
-            "employee_id": "it_support",
-            "title": "直接建任务",
-            "goal": "g",
-            "event_id": "off-1",
-        },
-    )
-    assert r.status_code == 200, r.text
-    data = r.json()
-    assert data["task_id"] is not None, "开关关闭: 与升级前一致, 同步直接建任务"
-    assert "prefilter" not in data
-    assert trigger_inbox.funnel_counts()["received"] == 0, "收件箱不启用"
+#
+# ⚠️ 切片 1: 逃生舱的**端点行为**(开关关闭时同步直接建任务)随被停用的
+#    webhook 端点一起下线 ⇒ 下面这条用例删除。
+#    ⇒ 逃生舱的**开关语义**仍在 `tests/tasks/test_settings_store.py` 里守着。
 
 
 # ---------------------------------------------------------------- 心跳接线
