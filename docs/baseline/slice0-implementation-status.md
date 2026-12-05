@@ -39,7 +39,8 @@
 |---|---|
 | `ruff check app/ scripts/ tests/` | ✅ 全绿（顺带清掉本切片引入的 3 处 lint 债：`zip(strict=)` ×2、import 排序 ×1、未用导入 ×1） |
 | 新增守卫子集（8 个文件） | ✅ 25 passed / 8 xfailed（xfail 全部带 `slice=1` 的 reason，无一是"因为失败所以红"） |
-| 前端数字真相守卫 | ✅ `frontend/tests/numberTruth.test.tsx` 17 passed |
+| **承重墙守卫子集**（14 个文件） | ✅ **198 passed** —— 合规层 3 条 + ActionBus 5 条 + 任务状态机/审批 2 条 + 检索权限 2 条 + state 键声明 + 图缓存。四条承重墙**一行未动**，全绿 |
+| 前端数字真相守卫 | ✅ `frontend/tests/numberTruth.test.tsx` 17 passed；后端 `test_readme_frontend_truth_guard.py` 7 passed |
 | `make test-safe`（4 进程全量） | ✅ **全绿**：收集 3890 条 = **3877 passed** / 5 skipped / 8 xfailed / **0 failed**（1282.9s + 27.0s + 9.7s + 25.9s）。8 个 xfailed 全部是切片 1 待转绿的新守卫，无一是意外 xfail。日志留档 `docs/baseline/slice0-testsafe-20261205.log` |
 | `scan_secrets.py` | ✅ exit 0 |
 | `measure_slice0_baseline.py --check` | ✅ 不过期 |
