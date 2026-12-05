@@ -131,9 +131,10 @@ jobs:
       #   审批闭环 / 风险档 / 幂等键 / 状态机这些最要紧的不变量。
       #   之前它只存在于"跑 --suite task"的命令行里, CI 从不执行 ——
       #   于是"最该做硬门禁的套件"反而在门外。
-      #   ⚠️ 多跳套件(--suite multihop)要跑图 → 需要真 LLM → 暂不进 CI;
-      #     它的**确定性不变量**已由 tests/evaluation/test_multihop_suite.py
-      #     在上面的 pytest 步骤里覆盖(正向+负向对照都在)。
+      #   ⚠️ 多跳套件(--suite multihop)与派单注入套件已随切片 1.8-c 的旧编排
+      #     一起删除(规约决策 83: 套件名只保留"黄金集"与"动作守门"两个),
+      #     对应的测试文件 tests/evaluation/test_multihop_suite.py 也已删除
+      #     ⇒ 这条注释原先指向的"确定性不变量已由该测试覆盖"已不成立。
       - name: Action guard suite (deterministic, no LLM)
         working-directory: backend
         env:

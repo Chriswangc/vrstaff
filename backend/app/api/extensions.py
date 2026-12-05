@@ -1,8 +1,8 @@
 """
 ================================================================
 模块名: extensions.py
-作用: 扩展源管理 API (MCP / 自定义 API / WeKnora 等)
-     替代原 WeknoraManager 只读界面, 允许用户动态添加/启用/测试扩展源
+作用: 扩展源管理 API (MCP / 自定义 API)
+     允许用户动态添加/启用/测试扩展源
 ================================================================
 """
 
@@ -98,7 +98,7 @@ _MCP_SERVER_DIR = Path(__file__).resolve().parents[2] / "mcp_servers"
 #: 状态取值(唯一真相源, 前端按同一套词汇渲染, 两侧不许各写一套):
 #:   active      —— 启用 且 **探活通过**(真的可达)
 #:   inactive    —— 用户停用了
-#:   unavailable —— 启用, 但该能力在本部署**不可用**(如 WEKNORA_ENABLED=false)
+#:   unavailable —— 启用, 但该能力在本部署**不可用**
 #:   error       —— 启用, 但探活失败(连不上/报错/脚本不存在)
 #:   unknown     —— 启用, 但**从未探过活** —— 界面必须显示「未检测」,
 #:                  绝不能显示「运行中」
@@ -106,8 +106,7 @@ _MCP_SERVER_DIR = Path(__file__).resolve().parents[2] / "mcp_servers"
 #: ⚠️ 为什么要五个而不是原来的一个 'active':
 #:   原来 status 只有 'active'/'inactive', 且 'active' 是**启动期写死**的,
 #:   之后只在改 enabled 时跟着动一下。于是界面在说谎:
-#:     - WeKnora 服务不可达(实测 health_check()=False)→ 页面照样写「运行中」
-#:     - 内置 MCP server 脚本路径错了/子进程起不来 → 同样「运行中」
+#:     - 内置 MCP server 脚本路径错了/子进程起不来 → 照样写「运行中」
 #:   用户没有任何办法从界面上看出真相, 而"运行中"三个字会让人以为它在正常工作
 #:   —— 这就是"假绿"。'unknown' 是最关键的一档: **没测过就不能说它好**。
 STATUS_ACTIVE = "active"
@@ -123,9 +122,8 @@ STATUS_SEED_UNKNOWN = STATUS_UNKNOWN
 def ensure_builtin_mcp_servers() -> list[str]:
     """幂等注册内置 demo MCP server, 返回 id 列表。
 
-    真正的写入在 _ensure_extensions_table 内(与 WeKnora 内置同一处,
-    保证任何首次触达 extensions 表的路径都会带上它们); 本函数是给
-    lifespan / 演示脚本 / 测试的显式入口。
+    真正的写入在 _ensure_extensions_table 内(保证任何首次触达 extensions 表的
+    路径都会带上它们); 本函数是给 lifespan / 演示脚本 / 测试的显式入口。
     """
     _ensure_extensions_table()
     return [s["id"] for s in BUILTIN_MCP_SERVERS]
@@ -144,7 +142,7 @@ class ExtensionCreate(BaseModel):
     """
     name: str = Field(..., min_length=1, max_length=128)
     description: str | None = None
-    type: str | None = Field(None, pattern="^(mcp|api|weknora)$")
+    type: str | None = Field(None, pattern="^(mcp|api)$")
     config: dict | None = None
     enabled: bool | None = None
 
@@ -397,16 +395,16 @@ def _effective_status(ext: Extension) -> str:
     """对外的"当前状态" = 存储态 + 两个**当下就能判定**的事实。
 
     - 停用 → inactive(用户关掉了)
-    - WeKnora 但 WEKNORA_ENABLED=false → unavailable(部署里根本没开这个能力)
+    - WeKnora 类型 → unavailable(该能力已随检索路下线, 部署里没有它)
     - 其余 → 落库的探活结论(active / error / unknown)
 
     ⚠️ 为什么"停用"和"不可用"要分开: 两者的**处置方式**不同 ——
-      inactive 要在拓展管理页把开关打开; unavailable 要改部署配置
-      (WEKNORA_ENABLED)。合成一个词, 用户就不知道该改哪里。
+      inactive 要在拓展管理页把开关打开; unavailable 说明这个能力本身没了。
+      合成一个词, 用户就不知道该改哪里。
     """
     if not ext.enabled:
         return STATUS_INACTIVE
-    if ext.type == "weknora" and not settings.WEKNORA_ENABLED:
+    if ext.type == "weknora":
         return STATUS_UNAVAILABLE
     return ext.status or STATUS_UNKNOWN
 
@@ -415,8 +413,8 @@ def _effective_detail(ext: Extension) -> str:
     """状态的一句话说明(给界面做 tooltip)。没有结论就说没结论。"""
     if not ext.enabled:
         return "已在拓展管理页停用"
-    if ext.type == "weknora" and not settings.WEKNORA_ENABLED:
-        return "WEKNORA_ENABLED=false —— 本部署未启用 WeKnora"
+    if ext.type == "weknora":
+        return "WeKnora 外部知识库已下线 —— 不再参与检索"
     return ext.status_detail or ""
 
 
@@ -450,7 +448,7 @@ async def probe_extension(ext: Extension) -> dict:
 
     ⭐ 探活**绝不发副作用**:
       - MCP   → tools/list(协议自带的只读枚举, 不调任何工具)
-      - WeKnora → 健康检查
+      - WeKnora → 该能力已下线, 直接报不可用
       - 通用 API → 一次 GET 可达性判断(不提交业务请求)
     为什么强调这一点: 拓展页的「测试」是"看看这个源通不通", 而内置
     server 上挂着 `submit_reimbursement` 这种**会写业务数据**的工具 ——
@@ -460,27 +458,15 @@ async def probe_extension(ext: Extension) -> dict:
     cfg = ext.config if isinstance(ext.config, dict) else {}
 
     if etype == "weknora":
-        if not settings.WEKNORA_ENABLED:
-            return {
-                "ok": False,
-                "status": STATUS_UNAVAILABLE,
-                "detail": "WEKNORA_ENABLED=false —— 本部署未启用 WeKnora",
-                "tools": [],
-                "error": "WEKNORA_ENABLED=false",
-            }
-        from app.retrieval.weknora_client import health_check
-
-        ok = bool(health_check())
+        # ⭐ WeKnora 外部知识库已随检索路下线(切片 1)。库里可能还留着那条
+        #   内置种子行, 所以这里**显式报不可用**, 而不是去 import 已删除的
+        #   client —— 那样会 500, 而"这个能力没了"是事实, 不是故障。
         return {
-            "ok": ok,
-            "status": STATUS_ACTIVE if ok else STATUS_ERROR,
-            "detail": (
-                f"WeKnora 可达 ({settings.WEKNORA_BASE_URL})"
-                if ok
-                else f"WeKnora 不可达 ({settings.WEKNORA_BASE_URL})"
-            ),
+            "ok": False,
+            "status": STATUS_UNAVAILABLE,
+            "detail": "WeKnora 外部知识库已下线 —— 不再参与检索",
             "tools": [],
-            "error": None if ok else "健康检查失败",
+            "error": "WeKnora 已下线",
         }
 
     if etype == "mcp":
@@ -773,71 +759,34 @@ async def test_extension(
     req: ExtensionTestRequest,
     user: UserContext = Depends(require_permission("user:manage")),
 ):
-    """测试扩展源: 探活 + (检索型源)真检索一次, 并把结论落库。
+    """测试扩展源: **只探活**, 并把结论落库。
 
-    ⭐ 为什么两件事都要做:
-      - 只探活: WeKnora / 通用 API 是**检索型**的, "连得上"不等于
-        "检索得到东西" —— 通了但检索一直返回 0 条, 用户还是没法用。
-      - 只检索: 内置 demo MCP server 是**工具型**的(submit_reimbursement 等),
-        根本没有 search 工具 —— 只做检索的话, **每一个健康的 server 都会被
-        报成失败**, 用户会以为 server 坏了。
-      所以: 探活必做(且绝不发副作用), 检索型源再真检索一次。
+    ⭐ 为什么只剩探活:
+      扩展源不再参与检索(切片 1 删掉了 WeKnora 路、API 扩展源路与 MCP 的
+      检索源身份), 所以"真检索一次"这件事**没有对象了** —— 对着一条
+      已下线的能力发查询, 得到的不是"它好不好用", 而是"它已经没了"。
 
-    ⭐ 状态取**最强证据**, 不是"探活说了算":
-      - 检索真的取到了东西 → active(它确实能用)
-      - 检索抛错 → error(带检索的真因)
-      - 检索跑通但 0 条 → 看探活: 通了就是 active(没匹配到而已),
-        没通就是 error(服务其实挂着)
-    为什么不"探活失败就不检索": 有的服务健康检查那个端点挂了、检索却是好的 ——
-    那种情况下直接判死, 反而比原来更没用。
+    ⭐ 探活**绝不发副作用**:
+      - MCP → tools/list(协议自带的只读枚举, 不调任何工具)
+      - 通用 API → 一次 GET 可达性判断(不提交业务请求)
+    内置 server 上挂着 `submit_reimbursement` 这种**会写业务数据**的工具 ——
+    探活若去调工具, 一个"看看"的动作就会真的建单。
     """
     ext = get_by_id(ext_id)
     if not ext:
         raise HTTPException(404, "扩展源不存在")
 
     outcome = await probe_extension(ext)
-    probe_ok = bool(outcome.get("ok"))
-    probe_status = outcome.get("status") or STATUS_UNKNOWN
-    probe_detail = outcome.get("detail") or ""
-
-    query_ran = False
-    query_error = None
-    results: list = []
-    try:
-        is_source = await _is_retrieval_source(ext)
-    except Exception as e:  # noqa: BLE001 - 工具发现失败是真故障, 写进返回体
-        is_source = False
-        query_error = f"{type(e).__name__}: {e}"
-    if is_source:
-        try:
-            results = await dispatch_query(ext, req.query)
-            query_ran = True
-        except Exception as e:  # noqa: BLE001 - 失败是结论, 写进返回体
-            query_error = f"{type(e).__name__}: {e}"
-
-    if query_error is not None:
+    if outcome.get("ok"):
+        outcome.update({"ok": True, "status": STATUS_ACTIVE, "error": None})
+    else:
         outcome.update(
             {
                 "ok": False,
-                "status": STATUS_ERROR,
-                "detail": f"检索失败: {query_error}",
-                "error": query_error,
+                "status": outcome.get("status") or STATUS_UNKNOWN,
+                "error": outcome.get("error"),
             }
         )
-    elif query_ran and results:
-        outcome.update({"ok": True, "status": STATUS_ACTIVE, "error": None})
-        outcome["detail"] = (
-            f"{probe_detail} · 检索返回 {len(results)} 条结果" if probe_detail
-            else f"检索返回 {len(results)} 条结果"
-        )
-    elif probe_ok:
-        outcome.update({"ok": True, "status": STATUS_ACTIVE, "error": None})
-    else:
-        outcome.update({"ok": False, "status": probe_status, "error": outcome.get("error")})
-
-    if query_ran:
-        outcome["result_count"] = len(results)
-        outcome["results"] = results[:5]
 
     _record_probe(ext_id, outcome)
     return {
@@ -847,30 +796,11 @@ async def test_extension(
         "detail": outcome.get("detail") or "",
         "tools": outcome.get("tools") or [],
         "error": outcome.get("error"),
-        "result_count": outcome.get("result_count"),
-        "results": outcome.get("results") or [],
+        # ⭐ 检索型字段保留但恒为空: 前端按 result_count != null 判断
+        #   "有没有真检索过", 恒 null ⇒ 它走"只探活"那条文案分支。
+        "result_count": None,
+        "results": [],
     }
-
-
-async def _is_retrieval_source(ext: Extension) -> bool:
-    """这个源是不是"检索型"(即: 有一条检索通路可以试)?
-
-    - weknora / api → 是(它们就是检索源)
-    - mcp → **按能力判定** (2026-10-20): 该 server 真的暴露了检索类工具才是。
-
-      此前是"显式配了 tool_name 才是" —— 那是**配置层面**的近似, 会和第五路
-      召回的真实能力判定自相矛盾(面板说"不是检索源", 第五路却照样拿它检索)。
-      现在两边**共用同一份判据** (:func:`_resolve_retrieval_tool`),
-      不会再出现"一处说行、一处说不行"。
-
-      ⚠️ 工具发现失败会抛异常 —— 那是真故障, 不该被当成"不是检索源"。
-    """
-    if ext.type in ("weknora", "api"):
-        return True
-    if ext.type == "mcp":
-        tool_name, _ = await _resolve_retrieval_tool(ext)
-        return bool(tool_name)
-    return False
 
 
 @router.get("/status", response_model=dict)
@@ -893,124 +823,3 @@ def extensions_status(_: UserContext = Depends(get_current_user)):
             for t in {e.type for e in all_ext}
         },
     }
-
-
-# ============================================================
-# Dispatch: RAG 检索内部调用入口
-# ============================================================
-
-async def _resolve_retrieval_tool(ext) -> tuple[str | None, str]:
-    """这个扩展源的**检索工具**是哪个? 没有就返回 (None, 原因)。
-
-    返回 (tool_name, reason):
-      - (工具名, "")      → 可以当检索源用
-      - (None, 原因文本)  → **不是检索源**(不是故障!)
-      - 抛异常            → 工具发现失败(这才是真故障)
-
-    ⭐ **能力探测的职责是"决定要不要走第五路", 不是"验证配置对不对"**:
-
-    - **显式配了 `tool_name`** → 那是操作者的**声明**, 直接采用, 不做探测。
-      配错了怎么办? 由**真正的调用**去报 —— 服务器会回 "Unknown tool: xxx",
-      第五路把它标成故障, 操作者看得见。⚠️ 反过来(在探测层就把配错的工具
-      悄悄降级成"不是检索源")才是**藏错误**: 操作者只会看到"搜不到",
-      而配置为什么没生效, 没有任何一处会说。
-    - **没配 `tool_name`** → 必须探测: 这正是第五路白跑子进程的根源
-      (默认按 'search' 调, 而内置的业务型 server 根本没有它)。
-
-    判据在 :func:`app.retrieval.mcp_client.is_retrieval_tool`, 是**通用**的:
-    将来新加一个 server 不用改这里的代码。
-    """
-    et = ext.get("type") if isinstance(ext, dict) else ext.type
-    econfig = ext.get("config") if isinstance(ext, dict) else ext.config
-    if et in ("weknora", "api"):
-        return "search", ""
-    if et != "mcp":
-        return None, f"类型 {et} 不是检索源"
-
-    configured = str((econfig or {}).get("tool_name") or "").strip()
-    if configured:
-        return configured, ""
-
-    from app.retrieval.mcp_client import list_mcp_tools_cached, pick_retrieval_tool
-
-    try:
-        descriptors = await list_mcp_tools_cached(econfig or {})
-    except Exception as exc:  # noqa: BLE001 - 发现失败是真故障, 交给上层降级
-        raise RuntimeError(
-            f"MCP 工具发现失败: {type(exc).__name__}: {exc}"
-        ) from exc
-
-    tool_name = pick_retrieval_tool(descriptors)
-    if tool_name:
-        return tool_name, ""
-    names = ", ".join(n for n in (d.get("name", "") for d in descriptors) if n)
-    return None, f"该 server 没有检索类工具(已发现的工具: {names or '无'})"
-
-
-async def dispatch_query(ext, query: str) -> list[dict]:
-    """按 ext.type 分发到对应检索器. RAG 流程用.
-
-    ext 兼容 Extension 对象与 dict (graph_rag 的 list_enabled 场景).
-    """
-    et = ext.get("type") if isinstance(ext, dict) else ext.type
-    econfig = ext.get("config") if isinstance(ext, dict) else ext.config
-    if et == "weknora":
-        # ⭐ 2026-11-04 (波次二 · M3): search_weknora 是同步 httpx.Client
-        #   (单次最长 WEKNORA_TIMEOUT=8s), 直接 return 会把**整个事件循环**
-        #   卡住 —— POST /api/extensions/{id}/test 期间其他用户的 SSE 流
-        #   全部冻结。to_thread 卸到 worker 线程; graph_rag 那条路本来就
-        #   跑在独立线程的 loop 里, to_thread 对它同样无害。
-        import asyncio
-
-        from app.retrieval.weknora_client import search_weknora
-
-        return await asyncio.to_thread(search_weknora, query)
-
-    if et == "mcp":
-        from app.retrieval.mcp_client import search_mcp
-
-        # ⭐ 能力探测 (2026-10-20): 先问"这个 server 到底提供不提供检索能力",
-        #   再决定要不要把它拉进第五路。
-        #   为什么: 内置的 6 个业务型 server 提供的是 `query_employee_profile` /
-        #   `submit_reimbursement` / `bash` 这类**行动**工具, 没有 `search`。
-        #   原实现无条件按 `tool_name='search'` 去调 → 每次检索白跑 6 个子进程
-        #   (实测每个 ~1.2s, 合计 ~7s), 成功率恒 0, 而且**每次都把整条第五路
-        #   标记成"故障"** —— 可它不是故障, 是"这个源本来就不是检索源"。
-        tool_name, reason = await _resolve_retrieval_tool(ext)
-        if not tool_name:
-            # 不是故障 —— 是"这个 server 根本不提供检索能力"。不抛异常:
-            # 抛了会被上层记成第五路故障, 那是**谎报**(降级汇总会说"扩展源挂了")。
-            logger.info(
-                "[extensions] 扩展源 %s 跳过第五路: %s",
-                getattr(ext, "id", "?"), reason,
-            )
-            return []
-
-        cfg = {**(econfig or {}), "tool_name": tool_name}
-        raw = await search_mcp(query, cfg)
-        return [
-            {"source": "mcp", "id": r.get("id", ""),
-             "content": r.get("content", ""),
-             "title": r.get("title", ""),
-             "score": r.get("score", 1.0)}
-            for r in raw
-        ]
-
-    if et == "api":
-        # ⭐ 同 weknora 分支: 同步 httpx 不许在事件循环里裸调 (波次二 · M3)。
-        #   econfig 类型是 Any | None, client 内部全走 config.get ⇒ 空 dict 等价
-        #   None; dict(...) 把 mypy 的 arg-type 收干净 (2026-11-05 审查)。
-        import asyncio
-
-        from app.retrieval.custom_api_client import search_custom_api
-
-        raw = await asyncio.to_thread(search_custom_api, query, dict(econfig or {}))
-        return [
-            {"source": "api", "id": r.get("id", ""),
-             "content": r.get("content", ""),
-             "title": r.get("title", ""),
-             "score": r.get("score", 1.0)}
-            for r in raw
-        ]
-
-    raise ValueError(f"Unknown extension type: {et}")

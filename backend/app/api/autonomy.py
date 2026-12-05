@@ -2,7 +2,7 @@
 ============================================================
 模块名: autonomy.py
 作用: 「自主运行」观测端点 —— Watchdog 事件流 / Trigger 过滤漏斗 /
-      投机任务列表 / 机制开关 / **巡检状态**的汇总读侧
+      投机任务列表（**已退役**）/ 机制开关 / **巡检状态**的汇总读侧
       (specs/super-agent-alignment-spec.md §7)。
 级别: Super-agent 架构对齐 批次 6
 对应 SPEC: specs/super-agent-alignment-spec.md
@@ -75,58 +75,35 @@ def _trigger_funnel() -> dict:
 
 
 def _speculative_tasks(limit: int = 20) -> dict:
-    from app.agents import speculative
-    from app.tasks import repo
-    from app.tasks.state_machine import TaskStatus
+    """投机任务段 —— **机制已退役**（切片 1.8-c）。
 
-    repo.ensure_schema()
-    tasks = repo.list_tasks(source="speculative", limit=limit)
-    active = {
-        TaskStatus.PENDING.value,
-        TaskStatus.PLANNING.value,
-        TaskStatus.PLANNED.value,
-        TaskStatus.EXECUTING.value,
-        TaskStatus.WAITING_APPROVAL.value,
-        TaskStatus.VERIFYING.value,
-    }
-    # ⭐ B0-3: 判据计数(命中/未命中) + 实际建出来的条数。
-    #   「建了多少」从**任务表**数(真事实); 「判据怎么说」从计数读
-    #   (判据每被调用一次就记一次) ⇒ 两个数**口径不同, 不互相顶替**。
-    counters = speculative.judge_counters()
-    hit = int(counters.get("judge_hit") or 0)
-    miss = int(counters.get("judge_miss") or 0)
-    judged = hit + miss
+    ⭐ 为什么保留这个段而不是删掉:
+      面板上这一块讲的是"投机执行"这个机制。机制随旧编排删除后, 若把这段
+      从响应里抹掉 ⇒ 前端拿到 `undefined` ⇒ 渲染成"没有数据" ⇒ 用户以为
+      "投机没跑过"（**事实错误**: 它压根不存在了）。
+      ⇒ 正确说法是"**已退役**"，与"取不到 / 没有"区分开（AGENTS.md #14）。
+
+    ⚠️ 计数一律给 None 而不是 0:
+      "0 条投机任务"在机制已退役的前提下是**谎报**（说成 0 意味着"跑过、
+      一条没建出来"）。`judge_hit_rate=None` 的语义仍是"未知"。
+    """
     return {
-        "tasks": [
-            {
-                "task_id": t.get("task_id"),
-                "title": t.get("title"),
-                "status": t.get("status"),
-                "employee_id": t.get("employee_id"),
-                "conversation_id": t.get("conversation_id"),
-                "created_at": t.get("created_at"),
-                "is_active": (t.get("status") or "") in active,
-            }
-            for t in tasks
-        ],
+        "retired": True,
+        "reason": "投机执行已随旧编排删除（规约：投机执行不在本次重构范围内）",
+        "tasks": [],
         "counters": {
-            "created_total": repo.count_tasks(source="speculative"),
-            "judge_hit": hit,
-            "judge_miss": miss,
-            # None = 判据**一次都没被调用过** ⇒ 命中率未知(不是 0%)
-            "judge_hit_rate": (hit / judged) if judged else None,
+            "created_total": None,
+            "judge_hit": None,
+            "judge_miss": None,
+            # None = **未知**（不是 0%）—— 机制不存在, 不是"一次都没命中"
+            "judge_hit_rate": None,
         },
-        # ⭐ B0-3 占位: 投机结果的**交付链**(对话里以引用形式并入答案)尚未实现
-        #   ⇒ 引用数是**未知**, 不是 0 —— 说成 0 就是谎报。
         "delivery": {
             "implemented": False,
             "referenced_count": None,
-            "note": "投机结果的交付链尚未实现 ⇒ 引用数未知(不是 0)",
+            "note": "机制已退役 ⇒ 引用数未知(不是 0)",
         },
-        # ⭐ B3: 只读预跑可用性(事实)。投机闸门只放行 READ 档动作, 而 risk 是
-        #   server 级的 ⇒ 员工名下没有 READ 档 server 时, 投机任务拿到的每个
-        #   工具都会被 DENY ⇒ 面板必须能说清"它在跑, 但跑不出东西"。
-        "read_policy": speculative.speculative_read_policy(),
+        "read_policy": dict(_READ_POLICY_RETIRED),
         "degraded": False,
     }
 
@@ -173,6 +150,17 @@ _READ_POLICY_DEGRADED: dict = {
     "risk_counts": {},
     "servers": [],
     "degraded": True,
+}
+
+#: 投机源**退役**时的占位（与"降级"分开: 降级=读不出来, 退役=机制不存在）。
+_READ_POLICY_RETIRED: dict = {
+    "employee_ids": [],
+    "usable": None,
+    "allowed_tools": None,
+    "blocked_reason": "投机执行已退役（随旧编排删除）",
+    "risk_counts": {},
+    "servers": [],
+    "degraded": False,
 }
 
 

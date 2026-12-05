@@ -1,6 +1,6 @@
 """
 ================================================================
-守卫: LLM 调用预算 —— 请求路径上不得有多余的模型调用点
+守卫: LLM 调用预算 —— 请求路径上不得有多余的模型调用
 ================================================================
 目标（规约决策 5 / ADR-0005）：典型问答 2 次 LLM 调用
 （一次工具循环的模型步 + 一次作答），**不多不少**。
@@ -12,15 +12,13 @@
 替身一旦喂错形状，测到的就是"替身对不对"，不是"架构调用数"。
 
 而**"请求路径上有几个模块会调模型"**是**结构**性质：它不依赖任何替身，
-也不依赖模型行为。调用点多 ⇒ 调用次数必然多；调用点收到 2 个 ⇒
-典型问答就不可能超过 2 次（一次工具循环一步 + 一次作答）。
+也不依赖模型行为。调用点多 ⇒ 调用次数必然多。
 
-所以本守卫钉**结构**，切片 1 再补**动态**计数（那时内核只有一种响应形状，
-替身可以很简单，测出来的就是真数字）。
-
-两条守卫（互补）：
-  A. 请求路径上的 LLM 调用模块只允许是内核那两个 —— 红，切片 1 转绿；
-  B. 每个还在调模型的模块都登记了归属切片 —— 绿（现在就生效）。
+⭐ 切片 1.8-c：旧编排（`app/agents/`、`app/graph/`）整体删除 ⇒
+  · 结构判据（A）从「xfail 等着转绿」变成「**恒绿**」：请求路径上
+    只剩内核那三个调用点（模型步 / 图谱工具 / 历史压缩）。
+  · 动态判据（C）**新增**：走 HTTP 接缝，剧本固定为「恰好一次检索」，
+    断言总调用数 **2**（规约「LLM 调用预算」那条守卫的原文口径）。
 ================================================================
 """
 
@@ -29,46 +27,56 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-import pytest
-
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
-REQUEST_PATH_DIRS = ("app/agents", "app/graph")
+
+#: ⭐ 请求路径（产品代码）—— 旧编排目录已删除，这里只剩内核与 API 层。
+REQUEST_PATH_DIRS = ("app/kernel", "app/api")
 
 #: 会发起模型调用的函数名（工厂 + 封装器）
 LLM_CALL_NAMES = frozenset({"get_llm", "chat_invoke", "chat_stream", "chat_astream"})
 
-#: 切片 1 之后，请求路径上允许调模型的模块**只有**这两个：
-#:   app/graph/kernel.py  —— agent 内核的模型步（工具循环）
-#:   app/agents/history.py —— 历史压缩的一次性摘要调用
+#: ⭐ 切片 1 之后，请求路径上允许调模型的模块**只有内核这三个**：
+#:   app/kernel/graph.py      —— agent 内核的模型步（工具循环）
+#:   app/kernel/graph_tool.py —— graph_query 工具内部的一次判定模型调用
+#:   app/kernel/history.py    —— 历史压缩的一次性摘要调用
+#:
+#: ⚠️ 这三个**不是**「典型问答的调用次数」：graph_tool 只在用图谱工具时
+#:   触发、history 只在历史超预算时触发 ⇒ 典型问答仍然是 2 次（见 C）。
 ALLOWED_MODULES_AFTER_SLICE1 = frozenset(
-    {"app/graph/kernel.py", "app/agents/history.py"}
+    {
+        "app/kernel/graph.py",
+        "app/kernel/graph_tool.py",
+        "app/kernel/history.py",
+    }
 )
 
-#: 仍在调模型的模块 → 归属切片（台账）
+#: 典型问答的 LLM 调用数（一次工具循环的模型步 + 一次作答）
+TYPICAL_QA_LLM_CALLS = 2
+
+#: ⭐ **不在请求路径上、但仍会调模型**的模块 → 归属切片（台账）。
 #:
-#: ⭐ 切片 1 删掉的是"编排层"的调用点（意图/实体/派单/融合/诊断）；
-#:    员工节点那套（employees / deep_employee）随身份档改造走，切片 2 收口。
-LLM_MODULE_OWNERS: dict[str, int] = {
-    "app/agents/business.py": 1,
-    "app/agents/claim.py": 1,
-    "app/agents/diagnostic.py": 1,
-    "app/agents/employees.py": 2,
-    "app/agents/deep_employee.py": 2,
-    "app/agents/entity.py": 1,
-    "app/agents/fusion.py": 1,
-    "app/agents/general.py": 1,
-    "app/agents/intent.py": 1,
-    "app/agents/knowledge.py": 1,
-    "app/agents/troubleshoot.py": 1,
-    "app/graph/supervisor.py": 1,
+#: 为什么需要这张表：`app/tasks/trigger_inbox.py`（Trigger 收件箱的 LLM 二筛）
+#: 调模型，但它**不在对话请求路径上** ⇒ 不影响「典型问答 2 次」这条预算。
+#: 它按规约（切片 3 删除表）属于**切片 3** 的删除面
+#: （「Trigger 收件箱与 LLM 二筛」）。
+#:
+#: ⚠️ 把它硬塞进 `ALLOWED_MODULES_AFTER_SLICE1` 是错的 ——
+#:   那个名字说的是「内核名册（请求路径上）」，Trigger 二筛不是内核的一部分。
+#:   ⇒ 单独一张表 + 归属切片 ⇒ 切片 3 删掉它时，这张表也要跟着摘（下面的
+#:     stale 检查会强制这件事）。
+DEFERRED_MODULES: dict[str, int] = {
+    "app/tasks/trigger_inbox.py": 3,
 }
 
 
-def _llm_calling_modules() -> list[str]:
+def _llm_calling_modules(dirs: tuple[str, ...] = REQUEST_PATH_DIRS) -> list[str]:
     """请求路径上会发起模型调用的模块（相对 backend 的 posix 路径）。"""
     modules: list[str] = []
-    for rel_dir in REQUEST_PATH_DIRS:
-        for path in sorted((BACKEND_ROOT / rel_dir).rglob("*.py")):
+    for rel_dir in dirs:
+        base = BACKEND_ROOT / rel_dir
+        if not base.exists():
+            continue
+        for path in sorted(base.rglob("*.py")):
             rel_parts = path.relative_to(BACKEND_ROOT).parts
             if "learn" in rel_parts or "__pycache__" in rel_parts:
                 continue
@@ -92,15 +100,12 @@ def _llm_calling_modules() -> list[str]:
 
 
 # ============================================================
-# A. 请求路径上只剩内核那两个调用点（红 → 切片 1 转绿）
+# A. 请求路径上只剩内核那几个调用点
 # ============================================================
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="切片 1：旧编排删除后转绿（现状 12 个 LLM 调用模块）",
-)
+
 def test_request_path_only_has_kernel_llm_call_sites() -> None:
-    """请求路径上会调模型的模块，只允许是内核那两个。"""
+    """请求路径上会调模型的模块，只允许是内核那几个。"""
     modules = _llm_calling_modules()
     extra = sorted(set(modules) - ALLOWED_MODULES_AFTER_SLICE1)
     assert not extra, (
@@ -111,28 +116,160 @@ def test_request_path_only_has_kernel_llm_call_sites() -> None:
 
 
 # ============================================================
-# B. 台账：每个还在调模型的模块都登记了归属切片（现在就绿）
+# B. 台账：全产品里调模型的模块都在名册里（没人偷偷加）
 # ============================================================
 
+
 def test_llm_calling_modules_have_an_owner() -> None:
-    """⭐ 还在调模型的模块，必须在台账里登记归属切片。
+    """⭐ 全产品里会调模型的模块，必须在内核（名册）里或在延期台账里。
 
-    这条现在就生效：它不要求调用点消失（切片 1/2 的事），
-    它要求"没人偷偷加了一个调模型的模块"。
+    这条要求"没人偷偷加了一个调模型的模块"：新加一个会调模型的模块
+    = 多一次模型调用 ⇒ 先在规约里说清楚它替掉了哪一次调用。
+
+    ⭐ 两张表的分工：
+      · `ALLOWED_MODULES_AFTER_SLICE1` = **请求路径上的内核名册**
+        （典型问答走的就是它们）；
+      · `DEFERRED_MODULES` = **不在请求路径上**、但仍调模型、且已登记
+        归属切片的模块（当前只有 Trigger 二筛 ⇒ 切片 3 删）。
     """
-    modules = _llm_calling_modules()
-    unregistered = [m for m in modules if m not in LLM_MODULE_OWNERS]
+    modules = _llm_calling_modules(("app/kernel", "app/api", "app/tasks", "app/actions"))
+    unregistered = [
+        m for m in modules
+        if m not in ALLOWED_MODULES_AFTER_SLICE1 and m not in DEFERRED_MODULES
+    ]
     assert not unregistered, (
-        f"这些模块会调模型但没登记归属切片: {unregistered} —— "
+        f"这些模块会调模型但不在内核名册里: {unregistered} —— "
         "新加一个会调模型的模块 = 多一次模型调用，"
-        "请先在规约里说清楚它替掉了哪一次调用，再补进台账"
+        "请先在规约里说清楚它替掉了哪一次调用，再改内核名册"
     )
 
-    stale = [m for m in LLM_MODULE_OWNERS if m not in modules]
+    stale = [m for m in ALLOWED_MODULES_AFTER_SLICE1 if m not in modules]
     assert not stale, (
-        f"台账里这些模块已经不再调模型了（可能已删）: {stale} —— "
-        "请从 LLM_MODULE_OWNERS 里摘掉，别让台账自己腐烂"
+        f"内核名册里这些模块已经不再调模型了（可能已删）: {stale} —— "
+        "请从 ALLOWED_MODULES_AFTER_SLICE1 里摘掉，别让名册自己腐烂"
     )
+
+    stale_deferred = [m for m in DEFERRED_MODULES if m not in modules]
+    assert not stale_deferred, (
+        f"延期台账里这些模块已经不再调模型了（可能已删）: {stale_deferred} —— "
+        "请从 DEFERRED_MODULES 里摘掉，别让台账自己腐烂"
+    )
+
+
+# ============================================================
+# C. 动态判据：HTTP 接缝 · 恰好一次检索 ⇒ 总调用数 = 2
+# ============================================================
+
+
+class _FakeLLM:
+    """按剧本返回的假模型（记录调用次数）。"""
+
+    def __init__(self, responses):
+        self.responses = list(responses)
+        self.calls = 0
+        self.bound_tools: list = []
+        self.payloads: list = []
+
+    def bind_tools(self, tools):
+        self.bound_tools = list(tools)
+        return self
+
+    def invoke(self, messages):
+        self.calls += 1
+        self.payloads.append(list(messages))
+        if not self.responses:
+            raise AssertionError(f"假 LLM 的剧本用完了（第 {self.calls} 次调用）")
+        return self.responses.pop(0)
+
+
+def _patch_llm(monkeypatch, fake):
+    import app.utils.llm as llm_mod
+
+    monkeypatch.setattr(llm_mod, "get_llm", lambda *a, **k: fake)
+
+
+def _patch_retrieval(monkeypatch):
+    """把检索换成确定性的假结果（不碰 Milvus）。"""
+    import app.kernel.knowledge as knowledge
+
+    def _fake_search(question, *, permitted_doc_ids, top_k=5, max_chars=500):
+        return knowledge.SearchResult(
+            entries=[
+                knowledge.SearchEntry(
+                    index=1,
+                    source_id="pkg_it_support_doc_abcdef12_chunk_0",
+                    title="支付网关",
+                    content="支付网关的核心功能包括下单、支付回调与对账。",
+                    doc_id="pkg_it_support_doc_abcdef12",
+                )
+            ],
+            total_candidates=1,
+        )
+
+    monkeypatch.setattr(knowledge, "search_documents", _fake_search)
+
+
+def test_typical_qa_costs_exactly_two_llm_calls(monkeypatch, tmp_db_path):
+    """⭐ 剧本固定为「恰好一次检索」⇒ 典型问答的总 LLM 调用数 **2**。
+
+    接缝 = **HTTP**（规约「LLM 调用预算」那条守卫的接缝）：
+    走真实的 `/api/chat` 端点 ⇒ API 层若偷偷多调一次模型，这条会红。
+    """
+    from langchain_core.messages import AIMessage
+
+    from app.api import chat as chat_api
+    from app.api.deps import get_current_user
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    _patch_retrieval(monkeypatch)
+
+    first = AIMessage(
+        content="",
+        id="m1",
+        tool_calls=[
+            {
+                "name": "knowledge_search",
+                "args": {"query": "支付网关有哪些核心功能？"},
+                "id": "call-1",
+                "type": "tool_call",
+            }
+        ],
+    )
+    second = AIMessage(content="支付网关的核心功能包括下单、支付回调与对账。[1]", id="m2")
+    fake = _FakeLLM([first, second])
+    _patch_llm(monkeypatch, fake)
+
+    # ⭐ 用**无 checkpointer** 的内核图（测试 seam）：不落 checkpoint 到生产路径。
+    from app.kernel.graph import build_kernel_graph
+
+    async def _fake_graph():
+        return build_kernel_graph()
+
+    monkeypatch.setattr(chat_api, "_get_graph_for_stream", _fake_graph)
+
+    app = FastAPI()
+    app.include_router(chat_api.router)
+    app.dependency_overrides[get_current_user] = lambda: _anon_user()
+    client = TestClient(app)
+
+    resp = client.post(
+        "/api/chat",
+        json={"message": "支付网关有哪些核心功能？", "conversation_id": "budget-1"},
+    )
+    assert resp.status_code == 200, resp.text
+
+    assert fake.calls == TYPICAL_QA_LLM_CALLS, (
+        f"典型问答应当是 {TYPICAL_QA_LLM_CALLS} 次模型调用，实际 {fake.calls} 次 —— "
+        "多出来的那次是编排层的残留（意图/实体/派单/融合），"
+        "少一次则说明工具步没有回灌给模型"
+    )
+
+
+def _anon_user():
+    from app.api.deps import UserContext
+
+    return UserContext(id="u-budget", username="u-budget", permissions=set())
 
 
 def test_scanner_actually_finds_call_sites() -> None:

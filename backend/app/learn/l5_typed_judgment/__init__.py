@@ -4,11 +4,11 @@
 作用: L5 结构化判定层 — 5 个 demo 的入口
 级别: L5 结构化判定
 对应 SPEC: 判定层 (System One 决策模型)
-对比课程: L0 app/agents/judgment/ (生产判定层) / app/utils/decision_client.py (传输层)
+归属: 判定层的**唯一归属地**是本教学包 —— 实现见 _impl/ (自足副本)
 
 设计思路:
   1. L5 教的是**判定层**, 不是传输层。
-     传输层 (httpx / 退避 / 熔断 / fixture) 是 L0 已在生产运行的基础设施,
+     传输层 (httpx / 退避 / 熔断 / fixture) 在 _impl/decision_client.py,
      L5 只教需要理解判断力的部分: 原语语义、阈值取舍、路由顺序、
      置信门控、降级纪律。
   2. 5 个 demo 对应 5 类问题, 顺序即依赖顺序:
@@ -20,7 +20,7 @@
   3. 每个 demo 都**离线可跑** (用 _demo_client 替身, 零网络零 key),
      且构造数据里故意混入低置信项, 好让门控逻辑真实可见。
      配好 DASHSCOPE_API_KEY 后把 demo_client 换成
-     app.utils.decision_client.get_decision_client() 即可看真实效果。
+     _impl.decision_client.get_decision_client() 即可看真实效果。
 ================================================================
 """
 

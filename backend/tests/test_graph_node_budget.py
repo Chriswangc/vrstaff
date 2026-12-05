@@ -17,17 +17,14 @@ Anthropic 的方法论是「从最简单的开始，只在确有必要处加复�
     ⚠️ 不用 AST 数 `add_node` 调用点 —— 业务节点在循环里注册，
     那样只能数到 4 个调用点，会低估到毫无意义。
 
-切片 0 状态：**红**（现状 20 个业务节点）。
-    标记 xfail(strict=True) 而不是"裸红"：
-    裸红会让整个测试套件常红，CI 就失去了信号意义；
-    strict=True 保证切片 1 落地后它**转绿即失败** ——
-    逼着人摘掉标记，而不是让"预期失败"悄悄变成"永远绿"。
+⭐ 切片 1.8-c：**旧编排（`app/graph/`）已整体删除** ⇒ 这把尺现在量的
+    是**新内核图**（`app/kernel/graph.py`），不是旧图。
+    ⇒ 守卫从「xfail(strict) 等着转绿」变成「**恒绿**」：
+       旧图那个 20 节点的现状已经不存在了，没法再等。
 ================================================================
 """
 
 from __future__ import annotations
-
-import pytest
 
 #: 内核图的节点预算（规约决策 5：agent / tools / safety）
 MAX_BUSINESS_NODES = 3
@@ -37,10 +34,10 @@ VIRTUAL_NODES = frozenset({"__start__", "__end__"})
 
 
 def _business_nodes() -> list[str]:
-    """运行时编译出来的图里的业务节点。"""
-    from app.graph.router import build_graph
+    """运行时编译出来的**内核图**里的业务节点。"""
+    from app.kernel.graph import build_kernel_graph
 
-    nodes = build_graph().get_graph().nodes
+    nodes = build_kernel_graph().get_graph().nodes
     return sorted(name for name in nodes if name not in VIRTUAL_NODES)
 
 
@@ -52,10 +49,6 @@ def test_budget_matches_the_spec() -> None:
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="切片 1：单 agent 内核落地后转绿（现状 20 个业务节点）",
-)
 def test_graph_has_at_most_three_business_nodes() -> None:
     """图不得超过 3 个业务节点。"""
     nodes = _business_nodes()
@@ -64,3 +57,19 @@ def test_graph_has_at_most_three_business_nodes() -> None:
         "多 agent 编排是本轮重构要消灭的东西；"
         "确有必要加节点时，先在规约里写清楚它替掉了什么"
     )
+
+
+def test_legacy_orchestration_is_gone() -> None:
+    """⭐ 旧编排目录**不许复活**（`app/graph/` / `app/agents/` / `app/domain/`）。
+
+    为什么这条不能省: 节点预算只管"新图有几个节点"—— 如果有人把旧图
+    目录拷回来并让某条路径又走它，节点预算**照样绿**（它量的是内核图）。
+    ⇒ 必须有一条独立的守卫钉住「旧编排不存在」。
+    """
+    import importlib.util
+
+    for mod in ("app.graph", "app.agents", "app.domain"):
+        assert importlib.util.find_spec(mod) is None, (
+            f"{mod} 又出现了 —— 旧编排（20 节点多 agent + Python 画像）"
+            "已经被切片 1.8-c 删除，复活它 = 把这次重构的意义抹掉"
+        )

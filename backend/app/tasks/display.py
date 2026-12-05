@@ -55,7 +55,7 @@ _EMPLOYEE_PREFIX = "employee:"
 def _employee_display_names() -> dict[str, str]:
     """employee_id → 员工显示名。名册读不到时降级成空映射(不抛)。"""
     try:
-        from app.domain.employees import load_employees
+        from app.packs.employees import load_employees
 
         return {eid: spec.display_name for eid, spec in load_employees().items()}
     except Exception as exc:  # noqa: BLE001 - 名册读不到不该让整个账本 500

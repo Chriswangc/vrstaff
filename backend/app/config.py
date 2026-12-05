@@ -21,12 +21,6 @@ from dotenv import dotenv_values
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-# 判定层上线状态的唯一真相源 (阈值模块)。
-# ⚠️ 为什么 config 反向依赖 utils: 能不能开判定层这件事, 由"阈值有没有回填"
-#    决定, 而阈值全部集中在 app/utils/judgment_thresholds.py。
-#    该模块不 import 任何 app.* 模块 → 无循环依赖。
-from app.utils.judgment_thresholds import THRESHOLDS_BACKFILLED
-
 # .env 以 backend/ 目录为锚点(绝对路径), 不受启动 CWD 影响
 _ENV_PATH = Path(__file__).resolve().parents[1] / ".env"
 
@@ -158,16 +152,10 @@ class Settings(BaseSettings):
     EMPLOYEE_AGENT_ROUND_TIMEOUT: float = 30.0
     EMPLOYEE_AGENT_TOTAL_TIMEOUT: float = 60.0
 
-    # ========== 深度代理(deepagents)导入预热 ==========
-    # ⭐ 为什么需要这个开关（2026-12-03 实测）:
-    #   `build_deep_agent` 里是**惰性 import**（`from deepagents import
-    #   create_deep_agent`）⇒ 首次调用要付 ≈3.2s（热调用 0.015s）；
-    #   `app.agents.deep_employee` 自己也是惰性 import（约 2.9s）
-    #   ⇒ 进程启动后的**第一个研究员问题**要等 ~6s 才轮到模型开口。
-    #   ⇒ 启动后台线程预热掉（见 app/main.py::_start_deepagents_warmup）。
-    # ⚠️ 这是**纯 CPU 的几秒导入**，不吃内存 ⇒ 与 MODEL_PRELOAD_ENABLED
-    #   （本地大模型 ~4GB）是两件事，别绑在一起。
-    DEEPAGENTS_PRELOAD_ENABLED: bool = True
+    # ⚠️ `DEEPAGENTS_PRELOAD_ENABLED`（深度代理导入预热开关）**已随切片 1.8-c 删除**：
+    #   它服务的 `app/agents/deep_employee.py` 与 `app/main.py::_start_deepagents_warmup`
+    #   都随旧编排整体删除 ⇒ 留下这个开关就是一个**假旋钮**（改了没有任何效果）。
+    #   切片 2 若重建 deepagents 员工，预热开关随它一起回来。
 
     # ========== 普通员工路径（BaseEmployeeAgent._run_tool_loop）墙钟预算 ==========
     # ⭐ 为什么与 deepagents 路径**分开一份**（而不是复用 EMPLOYEE_AGENT_*）：
@@ -303,10 +291,10 @@ class Settings(BaseSettings):
     #: 预算的意义不是"快", 而是**到点就放弃**: 模型目录可能在不稳定的介质上
     #: (实测: 外接 USB 盘链路复位时, 读 16MB 权重要 16.8 分钟)。那种情况下
     #: "加载不出来"表现为**永不返回**而不是抛异常 —— 于是调用方的 except
-    #: 降级分支永远不触发, 检索请求整个挂死 (五路召回的线程池 shutdown(wait=True)
+    #: 降级分支永远不触发, 检索请求整个挂死 (三路召回的线程池 shutdown(wait=True)
     #: 会跟着一起等)。
     #: 这里给加载本身一个预算, 超时即判定"模型不可用", 让上层按既有契约降级:
-    #: 向量路标记 failed, BM25/图谱/WeKnora 继续作答。
+    #: 向量路标记 failed, BM25/图谱继续作答。
     MODEL_LOAD_BUDGET_SECONDS: float = 120.0
     #: 加载失败后的重试冷却: 失败一次就再起一个线程去读 2GB 权重, 而卡死的
     #: 线程不会被回收 (它卡在内核 I/O 里, 连进程都杀不掉) —— 每个泄漏线程
@@ -392,17 +380,6 @@ class Settings(BaseSettings):
     #   包 id = 目录名 —— `app/packs/loader.py` 会校验清单里的 `id` 与目录名一致,
     #   不一致就是字段级错误、拒绝加载（存储命名空间由 id 决定）。
     VRSTAFF_DOMAIN_PACK: str = "packs/it_support"
-
-    # ========== 遗留：Python 领域画像选择器（切片 1.8 随画像一起删）==========
-    # ⚠️⚠️ **不要**把它和 `VRSTAFF_DOMAIN_PACK` 合并成一个：
-    #   两者**现在各自有主人** ——
-    #     · `VRSTAFF_DOMAIN_PACK` → 声明式领域包（新内核）
-    #     · `DOMAIN_PROFILE`      → 遗留的 Python 画像（旧编排链路，1.7 切换前仍在服务）
-    #   1.3 把 `DOMAIN_PROFILE` 直接删掉 ⇒ 旧链路的画像选择**静默失效**
-    #   （`app/domain/loader.py` 只能靠 `getattr(..., "it_support")` 兜底）
-    #   ⇒ 症状是"改了配置但画像没换"，而且**没有任何报错**。
-    #   ⇒ 切片 1.8 删除 Python 画像时，本字段与 `app/domain/` 一起删。
-    DOMAIN_PROFILE: str = "it_support"
 
     # ========== 激活包 id（派生）==========
     # ⚠️ **派生字段, 不接受外部设置** —— 它是 `VRSTAFF_DOMAIN_PACK` 的目录名。
@@ -496,105 +473,12 @@ class Settings(BaseSettings):
     # 可通过环境变量 CODE_REPO_PATH 覆盖为其他路径
     CODE_REPO_PATH: str = "D:\\kd-codeplace"
 
-    # ========== WeKnora 外部知识库（hybrid_search REST API）==========
-    # WEKNORA_ENABLED=False 时不发起请求（关闭外部知识库）
-    # WEKNORA_KB_IDS 逗号分隔多个 KB，每个都查一次
-    # ⚠️ 安全: API Key 必须从 .env 注入 (WEKNORA_API_KEY), 不在源码硬编码
-    #    weknora_client.search_weknora() 会在 WEKNORA_ENABLED=True 时校验 Key 非空
-    WEKNORA_BASE_URL: str = "https://kb.kedongnet.com/api/v1"
-    WEKNORA_API_KEY: str = ""  # 必须从 .env 注入；weknora_client 启用时校验非空
-    WEKNORA_KB_IDS: str = "62005a7b-67d6-42d7-8a3d-b00cf2a12ccc,75af2507-4474-4c7c-a54a-81355f437d03,29d4229e-316e-4ee7-83f8-8790842d0756"
-    WEKNORA_ENABLED: bool = True
-    # 单 KB 请求超时 (秒)。WeKnora 是可降级的增强源, 不值得为其阻塞检索路
-    # (旧默认 30s × 3 KB 串行 = 最坏 90s 全部计入 TTFT; 现已并发 + 缺省 8s)
-    WEKNORA_TIMEOUT: float = 8.0
-
-    # ========== 决策模型 System One (百炼 decision-model-preview)==========
-    # 一次前向返回 分类/是非判断/评分 + 概率分布 + 置信度, 不生成文本。
-    # JUDGMENT_ENABLED=False 时所有判定代码路径完全不进入, 生产行为与接入前一致。
-    # ⚠️ 安全: API Key 必须从 .env 注入 (DASHSCOPE_API_KEY), 不在源码硬编码
-    # ⚠️ 定价: 百炼该模型当前「限时免费」, 限额 (1200 RPM / 2M TPM) 才是真瓶颈
-    #
-    # ⭐⭐ 判定层未上线 —— 阈值仍是官方 cookbook 的示例占位值, 没有在本项目
-    #    48 条中文金标上校准过 (基准结论 No-Go, 判定侧 -4.2pt)。
-    #    所以这一组开关**默认全关**, 且**构造期硬拒绝**任何一项被打开:
-    #    见下面的 _guard_judgment_not_backfilled。
-    #    ⚠️ 不要用"默认关"当护栏 —— 默认关挡不住 .env 里的一行
-    #       JUDGMENT_ENABLED=true, 而占位阈值一旦上线, 生产路由会被没校准的
-    #       数字改写(意图判错/段落被误丢), 且全程**没有任何报错**。
-    JUDGMENT_ENABLED: bool = False
-    DASHSCOPE_API_KEY: str = ""
-    # ⚠️ 端点三段式: {WorkspaceId}.cn-beijing.maas.aliyuncs.com + /compatible-mode/v1/systemone
-    #    只写到 /compatible-mode/v1 会 404 —— 那是 OpenAI 兼容基址, 不是 System One 端点。
-    # ⚠️ WorkspaceId 形如 ws-xxxx (与 key 前缀 sk-ws- 对应), 不是纯数字。
-    JUDGMENT_ENDPOINT: str = (
-        "https://ws-h541hh4dj5xhyyr6.cn-beijing.maas.aliyuncs.com"
-        "/compatible-mode/v1/systemone"
-    )
-    # ⚠️ 模型是 preview 别名, 无版本号可钉 — 换版本只改这里, 不改代码
-    JUDGMENT_MODEL: str = "decision-model-preview"
-    JUDGMENT_TIMEOUT: float = 10.0
-    JUDGMENT_MAX_RETRIES: int = 2  # 仅针对 429 / 5xx; 400/422 视为代码 bug 不重试
-    # 官方建议单请求问题数 <= 16 (延迟随问题数近线性增长)
-    JUDGMENT_MAX_QUESTIONS_PER_CALL: int = 16
-    # 无 key 时走 fixture 回放而非报错, 让 L5 教学层与单测离线可跑
-    JUDGMENT_OFFLINE: bool = True
-    # 录制模式: 有 key 时真实调用并把响应存档到 data/decision_fixtures/
-    JUDGMENT_RECORD: bool = False
-
-    # 各切入点独立开关 (总开关 JUDGMENT_ENABLED 关闭时它们一律无效)
-    # ⚠️ 同样是「判定层未上线」状态: 默认全关, 且同样受构造期硬闸约束。
-    #    5 个切入点与生产路径的对应关系 (4 处有消费方 + 1 处在评估侧):
-    #      JUDGMENT_INTENT_ENABLED        → agents/intent.py     → SSE 判定来源
-    #      JUDGMENT_RAG_GATE_ENABLED      → retrieval/graph_rag.py → SSE 判定段落门控
-    #      JUDGMENT_GUARDRAIL_ENABLED     → agents/safety.py     → SSE 判定护栏
-    #      JUDGMENT_TOOL_DISPATCH_ENABLED → graph/supervisor.py  → SSE 判定建议工具
-    #                                        (⚠️ 每轮多 2 次 HTTP 且**不参与决策**,
-    #                                         纯观测项 —— 审计原结论"没有消费方"
-    #                                         经复核不成立: 前端 ThinkingProcess
-    #                                         会展示它, 只是不参与路由)
-    #      JUDGMENT_JUDGE_ENABLED         → evaluation/llm_judge.py (L4 评估侧,
-    #                                         不在对话主链路上)
-    JUDGMENT_INTENT_ENABLED: bool = False
-    JUDGMENT_RAG_GATE_ENABLED: bool = False
-    JUDGMENT_GUARDRAIL_ENABLED: bool = False
-    JUDGMENT_JUDGE_ENABLED: bool = False
-    JUDGMENT_TOOL_DISPATCH_ENABLED: bool = False
-    # 段落门控只对重排后前 N 段打分 — 8 段 = 8 次请求, 是 RPM 预算的主要消耗方
-    JUDGMENT_RAG_GATE_TOP_N: int = 8
-
-    @model_validator(mode="after")
-    def _guard_judgment_not_backfilled(self) -> "Settings":
-        """占位阈值下不许开判定层 —— 构造期硬拒绝, 不是"默认关"。
-
-        为什么必须是硬拒绝: "默认关"只挡默认值, 挡不住 .env 里的
-        JUDGMENT_ENABLED=true。而阈值此刻全是官方示例值
-        (见 utils/judgment_thresholds.py::THRESHOLDS_BACKFILLED),
-        用没校准的数字改生产路由, 表现是意图判错/段落被误丢, 全程无报错。
-
-        ⚠️ 采集数据不受这道闸影响: evaluation/judgment_bench.py 直接调
-        DecisionClient.ask(), 那条路径**不看总开关**(见 decision_client.py:
-        ask() 只看 offline/has_key/熔断/限流), 所以"先采数据 → 回填阈值
-        → 再开判定层"的流程不会被堵死。
-        """
-        flags = {
-            "JUDGMENT_ENABLED": self.JUDGMENT_ENABLED,
-            "JUDGMENT_INTENT_ENABLED": self.JUDGMENT_INTENT_ENABLED,
-            "JUDGMENT_RAG_GATE_ENABLED": self.JUDGMENT_RAG_GATE_ENABLED,
-            "JUDGMENT_GUARDRAIL_ENABLED": self.JUDGMENT_GUARDRAIL_ENABLED,
-            "JUDGMENT_JUDGE_ENABLED": self.JUDGMENT_JUDGE_ENABLED,
-            "JUDGMENT_TOOL_DISPATCH_ENABLED": self.JUDGMENT_TOOL_DISPATCH_ENABLED,
-        }
-        on = sorted(name for name, value in flags.items() if value)
-        if on and not THRESHOLDS_BACKFILLED:
-            raise ValueError(
-                "判定层未上线: 阈值仍是官方示例占位值 "
-                "(app/utils/judgment_thresholds.py::THRESHOLDS_BACKFILLED=False), "
-                f"不能打开 {', '.join(on)}。请先跑 "
-                "python -m app.evaluation.judgment_bench 采集数据并回填阈值, "
-                "再把 THRESHOLDS_BACKFILLED 置 True。"
-            )
-        return self
+# ⭐ 切片 1.8-c：**判定层配置整段退役**。
+#   判定层的唯一归属地是教学包 `app/learn/l5_typed_judgment/_impl/`
+#   （规约：判定层留在产品里 ⇒ 不在范围内）。产品侧不再有任何判定开关、
+#   判定端点与判定阈值 —— 「能不能开判定层」这件事随产品里的判定层一起没了。
+#   ⚠️ 阈值与传输层在教学包里有**自足副本**（`_impl/thresholds.py` /
+#      `_impl/decision_client.py`），教学演示照旧可用。
 
     # ========== SQLite 对话历史 ==========
     SQLITE_PATH: str = "D:/vrstaff-data/sqlite/conversations.db"

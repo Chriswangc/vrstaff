@@ -158,35 +158,15 @@ def _extraction_marker() -> str:
     return EXTRACT_SYSTEM_PROMPT.splitlines()[0].strip()
 
 
-def _diagnostic_marker() -> str:
-    """诊断 Agent 提示词的特征串（与 `_extraction_marker` 同款纪律：从产品常量取）。"""
-    from app.agents.diagnostic_prompt import DIAGNOSTIC_SYSTEM_PROMPT
-
-    return DIAGNOSTIC_SYSTEM_PROMPT.splitlines()[0].strip()
-
-
-#: 假 LLM 在**诊断**链路里回的内容。
+#: ⭐ 诊断 Agent 的**文本剧本**已随切片 1.8-c 删除（2026-12-06）。
 #:
-#: ⭐⭐ 关键点: 必须带上 `[WAITING_FOR_USER_INPUT]` 标记 ——
-#:   它是 DiagnosticAgent 判定"要等用户补充信息"的**唯一依据**
-#:   (app/agents/diagnostic.py::WAITING_MARKER)。
-#:   没有它 ⇒ waiting_for_user 恒 False ⇒ 图**永远不会**挂起 ⇒
-#:   interrupt() 这条路在浏览器层**结构性不可达**。
-#:
-#: ⭐ 还要带 "## 需要补充信息": DiagnosticAgent 只在正文含
-#:   「## 故障定位报告 / ## 故障定位方向 / ## 需要补充信息」之一时
-#:   才把正文当作**报告**收下(否则 report 为空 ⇒ 追问是空的)。
-#:
-#: ⭐ 标记从**产品常量**取(见 diagnostic.py), 不手抄 —— 手抄的产品常量
-#:   一改, 假 LLM 就静默失配, 症状是"追问是空的", 看起来像产品缺陷。
-_FAKE_DIAGNOSTIC_WAITING = (
-    "## 需要补充信息\n\n"
-    "当前证据不足以定位根因, 需要人工补充信息:\n"
-    "- 故障发生时间段的**服务日志**片段\n"
-    "- 最近一次**配置或发布变更**记录\n\n"
-    "请把上面的信息贴回来, 我继续定位。\n\n"
-    "[WAITING_FOR_USER_INPUT]"
-)
+#: 旧口径: 假 LLM 看到诊断 system prompt 就回一段带 `[WAITING_FOR_USER_INPUT]`
+#:   的自由文本 ⇒ 老 DiagnosticAgent 把它当报告收下 ⇒ 图挂起。
+#: 新口径: 内核（`app/kernel`）的 HITL 走 **`ask_user` 工具** ⇒ 假 LLM 回的是
+#:   **tool_call**（`KERNEL_ASK_TOKEN` 剧本），不是自由文本。
+#:   ⇒ 旧文本剧本既没有匹配对象，又会在**构造 server 时** import 已删模块
+#:      （`app.agents.diagnostic_prompt`）⇒ 直接让整个 e2e 假 LLM 起不来。
+#: ⇒ 整段删除，不留"空壳"（空壳就是死旋钮）。
 
 
 #: 假 LLM 回的抽取结果。标签/关系必须取自 app.kg.schema 的白名单
@@ -215,12 +195,6 @@ def default_text_replies() -> list[ScriptedTextReply]:
     """默认的提示词剧本（每次构造 server 时现取特征串）。"""
     return [
         ScriptedTextReply(marker=_extraction_marker(), text=_FAKE_EXTRACTION_JSON),
-        # ⭐ 诊断剧本 (2026-10-29): 让 HITL 诊断门在浏览器层**可达**。
-        #   ⚠️ 它只命中"系统提示词是诊断 prompt"的请求 ——
-        #   在此之前那条请求回的是**回声**(纯文本, 没有 WAITING 标记),
-        #   于是 waiting_for_user 恒 False ⇒ 图永远不挂起。
-        #   ⇒ 只影响诊断链路, 不碰其它任何链路(默认行为不变)。
-        ScriptedTextReply(marker=_diagnostic_marker(), text=_FAKE_DIAGNOSTIC_WAITING),
     ]
 
 

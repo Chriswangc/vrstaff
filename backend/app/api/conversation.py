@@ -866,7 +866,8 @@ async def delete_conversation(
     #   ⚠️ 这一步**失败不许让整个删除失败**: 业务库那两行已经删掉了,
     #      抛 500 会让前端以为"什么都没删"(而实际已删) ⇒ 记日志后继续。
     try:
-        from app.graph.router import get_checkpointer
+        # ⭐ 切片 1：旧图（app/graph/）已删 ⇒ checkpoint 归**内核**（app/kernel/）管。
+        from app.kernel.router import get_checkpointer
 
         saver = await get_checkpointer()
         await saver.adelete_thread(conversation_id)

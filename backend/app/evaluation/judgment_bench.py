@@ -57,9 +57,11 @@ from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 
-from app.agents.judgment import intent as j_intent
-from app.utils.decision_client import get_decision_client
-from app.utils.judgment_thresholds import all_thresholds
+# ⭐ 切片 1.8-c：判定层搬进教学包 ⇒ 本基准台改指**自足副本**
+#   （产品侧不再有判定层/判定传输层/判定阈值）。
+from app.learn.l5_typed_judgment._impl import intent as j_intent
+from app.learn.l5_typed_judgment._impl.decision_client import get_decision_client
+from app.learn.l5_typed_judgment._impl.thresholds import all_thresholds
 
 # 与 evaluation/runner.py:40 同款路径
 GOLDEN_SET_PATH = (
@@ -132,7 +134,7 @@ def run_decision_side(cases: list[dict], run: int = 0, force_offline: bool = Fal
     if force_offline:
         # 绕过全局单例, 用一个强制离线的实例 —— 单例可能已被别处按
         # offline=False 构造过, 直接改它的属性会污染同进程的其他调用方
-        from app.utils.decision_client import DecisionClient
+        from app.learn.l5_typed_judgment._impl.decision_client import DecisionClient
 
         client = DecisionClient(offline=True)
     else:
@@ -166,67 +168,24 @@ def run_decision_side(cases: list[dict], run: int = 0, force_offline: bool = Fal
 
 
 def run_llm_baseline(cases: list[dict]) -> list[dict] | None:
+    """LLM 对照组 —— **已退役**（切片 1.8-c），恒返回 None。
+
+    ⭐ 原来这里跑的是 `IntentRecognitionAgent`（旧编排的意图识别 agent），
+      拿它当基线跟判定模型比"谁更准"。
+      旧编排删除后**没有对照组了** —— 规约决策 10：意图不再是概念，
+      内核里根本没有"识别意图"这一步可比。
+
+    ⚠️ 为什么返回 None 而不是造一个假基线:
+      报告 machinery 已经支持"无基线"（`--no-baseline` 那条路）。
+      编一个基线出来 = 编一个结论 ⇒ 比不给结论更糟。
+
+    ⚠️ 为什么不能拿"检索命中"之类的别的东西顶替:
+      那不是同一个测量对象 —— 拿不同的东西当基线，比率与成对自助法
+      的口径就全错了，而报告看不出错。
     """
-    跑现有 IntentRecognitionAgent 作为基线 (它走 app/utils/llm.py 的通用 LLM 工厂,
-    当前是 MiniMax; 若 LLM_PROVIDER=deepseek 则是 DeepSeek)。
-
-    ⚠️ 关键: **失效的基线会让判定看起来虚假地优秀**。
-    IntentRecognitionAgent 在 LLM 失败时会静默兜底成 "general" —— 如果 key 无效,
-    每一条都变成 general, 基线准确率崩塌, 于是判定侧无论多差都会判成 "Go"。
-    所以跑之前必须先确认 LLM 真的可用, 否则明确返回 None (报告里写"无基线"),
-    宁可不给结论也不给错的结论。
-
-    ⚠️ 这里查的是**通用 LLM 配置**, 不是 DEEPSEEK_API_KEY —— LLM 层已是
-    provider 无关的, 拿 DeepSeek 的占位值当可用性判据会漏掉真正可跑的基线。
-    """
-    from app.utils.llm import resolve_llm_config
-
-    cfg = resolve_llm_config()
-    if not cfg.has_key:
-        print(f"[bench] ⚠️ LLM 未配置 (provider={cfg.provider}) → 跳过对照组。")
-        print("[bench]    失效的基线会让判定侧虚假地显得优秀, 所以宁可不给结论。")
-        return None
-    print(f"[bench] 基线对照组: {cfg.provider} / {cfg.model}")
-
-    from langchain_core.messages import HumanMessage
-
-    from app.agents.intent import IntentRecognitionAgent
-    from app.graph.state import create_initial_state
-
-    agent = IntentRecognitionAgent()
-    out: list[dict] = []
-    for case in cases:
-        question = case.get("question", "")
-        started = time.perf_counter()
-        try:
-            state = create_initial_state(user_message=question)
-            state["messages"] = [HumanMessage(content=question)]
-            result = agent(state)
-            predicted = result.get("intent")
-            available = True
-        except Exception:
-            predicted, available = None, False
-        out.append({
-            "id": case.get("id"),
-            "level": case.get("level"),
-            "expected": case.get("expected_intent"),
-            "predicted": predicted,
-            "available": available,
-            "e2e_latency_ms": round((time.perf_counter() - started) * 1000, 2),
-        })
-
-    # 全部失败或全部兜底成同一个值 → 视为基线失效
-    usable = [r for r in out if r["available"]]
-    if not usable:
-        print("[bench] ⚠️ LLM 对照组全部失败 → 视为无基线。")
-        return None
-    distinct = {r["predicted"] for r in usable}
-    if len(distinct) <= 1:
-        print(f"[bench] ⚠️ LLM 对照组只产出了 {distinct} 一个值, 疑似整体兜底 → 视为无基线。")
-        print("[bench]    留着它会让判定侧虚假地显得优秀。")
-        return None
-
-    return out
+    print("[bench] ⚠️ LLM 对照组已退役（旧意图识别 agent 随旧编排删除）→ 跳过。")
+    print("[bench]    没有同口径的对照组 ⇒ 不给结论（而不是给一个错的结论）。")
+    return None
 
 
 # ============================================================

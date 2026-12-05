@@ -180,10 +180,12 @@ def _install():
 
 
 # 真实 modules 路径 (供 test_chat_retrieval_filter 用, 必须每次 reset)
+#: ⭐ 切片 1 之后旧编排 (app.graph / app.agents / app.domain) 已整体删除,
+#: 这里登记**内核**模块 —— 清 sys.modules 的条件是 `name.startswith("app."")`,
+#: 本表只是把"必须每次重建的模块"显式列出来给人看。
 _REAL_APP_MODULES = [
-    "app.graph.state", "app.agents.diagnostic", "app.agents.knowledge",
-    "app.agents.troubleshoot", "app.agents.business", "app.agents.claim",
-    "app.agents.diagnostic_tools",
+    "app.kernel.state", "app.kernel.graph", "app.kernel.tools",
+    "app.kernel.knowledge", "app.kernel.safety",
 ]
 
 #: ⭐ 当前生效的隔离目标 (由 _isolate_sqlite 填写)。

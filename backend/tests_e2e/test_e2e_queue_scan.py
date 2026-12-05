@@ -26,7 +26,18 @@ import uuid
 
 import pytest
 
-pytestmark = [pytest.mark.e2e, pytest.mark.llm]
+pytestmark = [
+    pytest.mark.e2e,
+    pytest.mark.llm,
+    # ⭐ 切片 1（2026-12-06）：`/api/tasks/**` 在迁移期**显式 503**
+    #   （决策 71；闸门落点 `backend/app/api/migration.py`）⇒ 事件入口与队列巡检
+    #   在切片 1 不存在（切片 3 恢复；规约里 Trigger 收件箱也归切片 3 删）。
+    #   文件原样保留 + strict=False ⇒ 功能回来时 pytest 报 XPASS 提醒摘 marker。
+    pytest.mark.xfail(
+        strict=False,
+        reason="切片 1 停用 /api/tasks（迁移期显式 503），切片 3 事件入口与任务 harness 恢复",
+    ),
+]
 
 
 def _hook_payload(goal: str, event_id: str) -> dict:

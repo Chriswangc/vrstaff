@@ -35,7 +35,17 @@ test_e2e_employees.py — 员工名册端到端（身份单一真相源回归）
 
 import pytest
 
-pytestmark = [pytest.mark.e2e]
+pytestmark = [
+    pytest.mark.e2e,
+    # ⭐ 切片 1（2026-12-06）：`/api/employees` 在迁移期**显式 503**
+    #   （决策 71；闸门落点 `backend/app/api/migration.py`）⇒ 名册在切片 1 不存在
+    #   （切片 2「员工与工具」恢复，且那时名册改由**领域包**声明）。
+    #   文件原样保留 + strict=False ⇒ 功能回来时 pytest 报 XPASS 提醒摘 marker。
+    pytest.mark.xfail(
+        strict=False,
+        reason="切片 1 停用 /api/employees（迁移期显式 503），切片 2 名册恢复",
+    ),
+]
 
 #: 基线五员工 (首批建制的岗位, 任何时候都必须在册)。
 #: ⚠️ 这里刻意**不含** researcher 等后续新增员工 —— 见文件头第 4 点:

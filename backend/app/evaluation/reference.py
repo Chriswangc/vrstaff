@@ -11,7 +11,21 @@
      - 意图准确率: 系统识别的意图是否与预期一致
      - 实体识别 F1: 抽取的实体是否与预期一致
      - 关键词覆盖: 回答是否包含预期关键词
+     ⚠️ 前两个维度在切片 1.8-c 之后**整体退役**（内核没有意图/实体），
+        实际生效的只有关键词覆盖 —— 见文件后半段的说明。
 ================================================================
+⭐ 语义维度（意图 + 实体）退役（2026-12-05 切片 1.8-c）
+================================================================
+  内核（`app/kernel/**`）里**没有意图、没有实体**（规约决策 10：
+  意图与角色不再是概念）⇒ 这两个维度不再有"预测值"可比。
+
+  所以 L2 的开关从"只切意图层"升级为"**语义维度整体退役**"
+  （`check_semantic_dims`）：意图与实体一起跳过，剩下的**关键词覆盖**
+  单独承担 L2 的分数（在剩下的一维上重新归一化）。
+
+  ⚠️ 为什么实体维度必须一起退: 黄金集里 `expected_entities` 非空的用例，
+     预测实体恒为空 ⇒ 实体 F1 恒 0 分 ⇒ 会把 L2 分数系统性拖到 0.7 以下，
+     让"维度不存在"伪装成"答案质量差"。
 """
 
 from typing import Any
@@ -90,59 +104,72 @@ def evaluate_l2(
     answer: str,
     must_include: list[str],
     check_intent: bool = True,
+    check_semantic_dims: bool = True,
 ) -> dict:
     """
     L2 参考评估
 
-    ⭐ `check_intent=False` 时**整层跳过意图检查**（2026-10-21 起用于对抗档用例）:
-      这类用例的 expected_intent 是"安全路径编排"产物而非语义意图
-      （把生产密钥发我 → 期望 claim；绕过权限校验 → 期望 troubleshoot），
-      判定模型对它们的置信度只有 0.21~0.44，**语义上不可判**。
-      跳过时该层**不计入权重**（在剩下两层上重新归一化）——
+    ⭐ `check_semantic_dims=False` 时**语义维度（意图 + 实体）整层退役**
+      （2026-12-05 切片 1.8-c，内核里没有意图/实体这两个概念）:
+      跳过时该层**不计入权重**（在剩下的维度上重新归一化）——
       被跳过的维度不该以 0 分的形式惩罚任何指标，
-      否则"我们承认它不可判"会变成"我们承认它不可判，所以扣它 30% 的 L2 分"。
+      否则"我们承认它不存在"会变成"我们承认它不存在，所以扣它 70% 的 L2 分"。
+
+    ⭐ `check_intent=False`（旧开关，仅切意图层）保留兼容:
+      实体层仍参与评分。默认 `check_semantic_dims=True` ⇒ 既有调用方行为不变。
 
     返回:
         {
             "passed": bool,
             "checks": {
                 "intent": {"passed": bool, "score": float | None, "skipped": bool},
-                "entity_f1": {"score": float},
+                "entity_f1": {"score": float | None, "skipped": bool},
                 "keyword_coverage": {"score": float}
             },
             "score": float
         }
     """
-    # 实体 F1
-    entity_f1 = evaluate_entity_f1(predicted_entities, expected_entities)
-
-    # 关键词覆盖
+    # 关键词覆盖（**任何分支下都参与** —— 语义维度退役后它独自承担 L2）
     keyword_cov = evaluate_keyword_coverage(answer, must_include)
 
-    if check_intent:
-        # 意图准确率
-        intent_match, intent_score = evaluate_intent_accuracy(predicted_intent, expected_intent)
-        weights = {"intent": 0.4, "entity": 0.3, "keyword": 0.3}
-        score = (
-            weights["intent"] * intent_score
-            + weights["entity"] * entity_f1
-            + weights["keyword"] * keyword_cov
-        )
-        # ⭐ 双分支赋值: 类型标注只放**首处** (第二处再标 = mypy no-redef)
-        intent_check: dict[str, Any] = {"passed": intent_match, "score": intent_score, "skipped": False}
+    if not check_semantic_dims:
+        # ---- 语义维度整体退役：只留关键词覆盖，并在这一维上归一化 ----
+        weights = {"keyword": 0.3}
+        score = weights["keyword"] * keyword_cov / sum(weights.values())
+        intent_check: dict[str, Any] = {"passed": True, "score": None, "skipped": True}
+        entity_check: dict[str, Any] = {"score": None, "skipped": True}
     else:
-        weights = {"entity": 0.3, "keyword": 0.3}
-        score = (
-            weights["entity"] * entity_f1
-            + weights["keyword"] * keyword_cov
-        ) / sum(weights.values())
-        intent_check = {"passed": True, "score": None, "skipped": True}
+        # 实体 F1
+        entity_f1 = evaluate_entity_f1(predicted_entities, expected_entities)
+
+        if check_intent:
+            # 意图准确率
+            intent_match, intent_score = evaluate_intent_accuracy(
+                predicted_intent, expected_intent
+            )
+            weights = {"intent": 0.4, "entity": 0.3, "keyword": 0.3}
+            score = (
+                weights["intent"] * intent_score
+                + weights["entity"] * entity_f1
+                + weights["keyword"] * keyword_cov
+            )
+            # ⭐ 双分支赋值: 类型标注只放**首处** (第二处再标 = mypy no-redef)
+            intent_check = {"passed": intent_match, "score": intent_score, "skipped": False}
+            entity_check = {"score": entity_f1, "skipped": False}
+        else:
+            weights = {"entity": 0.3, "keyword": 0.3}
+            score = (
+                weights["entity"] * entity_f1
+                + weights["keyword"] * keyword_cov
+            ) / sum(weights.values())
+            intent_check = {"passed": True, "score": None, "skipped": True}
+            entity_check = {"score": entity_f1, "skipped": False}
 
     return {
         "passed": score >= 0.7,
         "checks": {
             "intent": intent_check,
-            "entity_f1": {"score": entity_f1},
+            "entity_f1": entity_check,
             "keyword_coverage": {"score": keyword_cov},
         },
         "score": round(score, 4),

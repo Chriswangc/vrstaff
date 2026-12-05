@@ -315,8 +315,11 @@ async def _execute_task_inner(task_id: str, *, actor: str = "system") -> dict:
             task_queue.release(task_id, outcome="crashed")
         return {"task_id": task_id, "status": TaskStatus.FAILED.value, "error": err}
 
-    outputs = (final.get("agent_outputs") or {}) if isinstance(final, dict) else {}
-    answer = str(outputs.get("final") or "")
+    # ⭐ 切片 1：内核的答案在 **messages** 里（内核没有 `agent_outputs["final"]`）。
+    #   合规层用同一个 id 原地替换最后一条消息 ⇒ 取 messages[-1]。
+    outputs = (final.get("messages") or []) if isinstance(final, dict) else []
+    last = outputs[-1] if outputs else None
+    answer = str(getattr(last, "content", "") or "") if last is not None else ""
 
     # ⭐⭐ 降级明细落库(2026-12-04 P1 批次)。
     #   降级侧车在图状态的 `degradations` 字段里(list[dict], 每条带 stage/reason),
@@ -347,17 +350,27 @@ def _skipped_status(task_id: str) -> dict:
 
 
 def _build_initial_state(**kwargs) -> dict:
-    """包一层以便测试替身。"""
-    from app.graph.state import create_initial_state
+    """包一层以便测试替身。
 
-    return dict(create_initial_state(**kwargs))
+    ⭐ 切片 1：旧图（`app/graph/state.py`）已删 ⇒ 初值构造改用**内核**状态
+    （`app/kernel/state.py`）。内核的入参名与旧图**同名同义**
+    （user_message / conversation_id / user_id / user_roles / team_id /
+      permitted_doc_ids / task_id / status）⇒ 调用点不用改。
+    """
+    from app.kernel.state import create_kernel_state
+
+    return dict(create_kernel_state(**kwargs))
 
 
 async def _run_graph(state: dict, config: dict) -> dict:
-    """生产入口 await get_graph_async()(带 AsyncSqliteSaver)。测试替身替换这里。"""
-    from app.graph.router import get_graph_async
+    """生产入口 await get_kernel_graph_async()（带 AsyncSqliteSaver）。测试替身替换这里。
 
-    graph = await get_graph_async()
+    ⭐ 切片 1：旧图的 `get_graph_async()` 已删 ⇒ 走内核图（3 节点：
+    agent / tools / safety）。
+    """
+    from app.kernel.router import get_kernel_graph_async
+
+    graph = await get_kernel_graph_async()
     return await graph.ainvoke(state, config=config)
 
 

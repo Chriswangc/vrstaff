@@ -110,11 +110,21 @@ class TestChatSse:
         generated = done_events[-1].get("conversation_id")
         assert generated, f"done.conversation_id 为空 (兜底生成失效): {done_events[-1]}"
 
+    @pytest.mark.xfail(
+        strict=False,
+        reason=(
+            "切片 1 停用带 employee_id 的对话（迁移期显式 503，切片 2 员工与工具恢复）"
+        ),
+    )
     def test_employee_chat_announces_correct_identity(self, admin_client, e2e_server):
         """⭐ 2026-10-03 回归: 员工工作台闲聊必须受理到该员工。
 
         带 employee_id (不带 task_id) 的请求是员工工作台的普通闲聊,
         曾因 `task_id` 单判据而整轮退回通用 supervisor。
+
+        ⚠️ 切片 1 起这类请求**显式 503**（决策 71；闸门落点
+        `backend/app/api/migration.py` 的 `SliceChatIdentityRoute`）⇒ 用例
+        标 xfail(strict=False)：功能回来（切片 2）时 pytest 报 XPASS 提醒摘标记。
         """
         events = admin_client.sse(
             "/api/chat",

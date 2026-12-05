@@ -10,7 +10,7 @@
 设计思路:
   1. 判定模型的输出是**概率**不是事实。所以接入生产的第一原则是:
      永远问"置信度够不够才动手", 而不是"模型给了什么就用什么"。
-     每个切入口都有各自的门限, 集中在 app/utils/judgment_thresholds.py。
+     每个切入口都有各自的门限, 集中在 _impl/thresholds.py。
   2. 为什么护栏要**双阈值**而不是一个?
      → 单一阈值把世界劈成"放行/拦截"两半, 现实是三段: 明显安全 /
         值得人看一眼 / 必须拦。双阈值 (review < action) 给出人机协作的缝。
@@ -42,8 +42,6 @@ from __future__ import annotations
 
 import time
 
-from app.agents.judgment import guardrail as j_guard
-from app.agents.judgment import intent as j_intent
 from app.learn.l5_typed_judgment._demo_client import (
     DEMO_GUARDRAIL,
     DEMO_TAG,
@@ -51,7 +49,9 @@ from app.learn.l5_typed_judgment._demo_client import (
     _guardrail_answers,
     _intent_answers,
 )
-from app.utils.judgment_thresholds import (
+from app.learn.l5_typed_judgment._impl import guardrail as j_guard
+from app.learn.l5_typed_judgment._impl import intent as j_intent
+from app.learn.l5_typed_judgment._impl.thresholds import (
     GUARDRAIL_PRECEDENCE,
     JUDGMENT_INTENT_MIN_CONFIDENCE,
 )

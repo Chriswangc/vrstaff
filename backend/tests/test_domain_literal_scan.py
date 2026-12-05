@@ -27,7 +27,7 @@
     被误报的。
 
 两条守卫（互补）：
-  A. 切片 1 负责的文件里零命中 —— 红，切片 1 转绿；
+  A. 切片 1 负责的文件里零命中 —— **切片 1 已转绿**（旧画像/旧编排整体删除）；
   B. 仍然命中的文件都登记了归属切片 —— 绿（现在就生效，钉住"不许悄悄留下"）。
 ================================================================
 """
@@ -36,8 +36,6 @@ from __future__ import annotations
 
 import ast
 from pathlib import Path
-
-import pytest
 
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
 APP_DIR = BACKEND_ROOT / "app"
@@ -84,7 +82,6 @@ SLICE1_SCOPE_PREFIXES: tuple[str, ...] = (
     "app/evaluation/multihop.py",
     "app/evaluation/dispatch_injection.py",
     "app/evaluation/rules.py",
-    "app/config.py",
     "app/domain/loader.py",
     "app/domain/spec.py",
     "app/domain/profiles/",
@@ -99,15 +96,18 @@ SLICE1_SCOPE_PREFIXES: tuple[str, ...] = (
 LITERAL_OWNERS: dict[str, int] = {
     "app/actions/bus.py": 2,
     "app/actions/resume.py": 2,
-    "app/agents/deep_employee.py": 2,
-    "app/agents/employees.py": 2,
     "app/api/extensions.py": 2,
     # ⚠️ chat.py 的命中项是**助手自称**「小助手」（旧画像的 6 个角色名之一）。
     #   它不是内核该硬编码的东西，但**前端也有同一份**
     #   （frontend/src/stores/chat.ts 的 currentRole 默认值）⇒ 改一处会两边不一致。
     #   ⇒ 归属切片 2：随身份档一起改成「从包声明读自称」，前后端同批改。
     "app/api/chat.py": 2,
-    "app/domain/employees_profiles/": 2,
+    # ⚠️ config.py 的命中项是**包目录默认值** `packs/it_support`
+    #   （以及它的兜底 `"it_support"`）—— 这是**新机制本身**（切包目录），
+    #   不是旧 Python 画像的残留：旧画像在 config 里是 `DOMAIN_PROFILE` 字段，
+    #   切片 1.8-c 已删。
+    #   ⇒ 归属切片 2：包默认值改成"从环境/包目录发现"，不在产品代码里写死垂类。
+    "app/config.py": 2,
     "app/memory/org_facts.py": 2,
     "app/tasks/repo.py": 3,
     "app/tasks/runner.py": 3,
@@ -148,17 +148,15 @@ def _owner_of(rel: str) -> int | None:
 
 
 # ============================================================
-# A. 切片 1 负责的范围里零命中（红 → 切片 1 转绿）
+# A. 切片 1 负责的范围里零命中（**切片 1 已转绿**，2026-12-05）
 # ============================================================
-
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "切片 1：画像/旧编排删除后转绿"
-        "（切片 1 范围内现状 11 处精确命中 / 4 文件；"
-        "全 app 口径 53 处 / 19 文件，见 docs/baseline/slice0-baseline.md §2）"
-    ),
-)
+#: ⭐ 这条守卫在切片 1 落地的**那一刻**从「显式 xfail（红）」变成「活的守卫（绿）」。
+#:    理由：旧画像（`app/domain/**`）与旧编排（`app/agents/**`、`app/graph/**`）
+#:    已整体删除 ⇒ 那一批文件里的领域字面量没有机会再存在。
+#:    留着 xfail 会让「删干净了」这件事永远显示成红的 ⇒ 红灯失真 = 没人看它。
+#:
+#: ⚠️ `app/config.py` 曾被列在切片 1 范围里，但它剩下的命中项是
+#:    **包目录默认值**（新机制本身，不是旧画像残留）⇒ 已改归切片 2 的台账。
 def test_slice1_scope_has_no_pack_literals() -> None:
     """切片 1 会删掉或重写的文件里，不得再出现包声明的字面量。"""
     offenders = {

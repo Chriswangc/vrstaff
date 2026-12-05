@@ -29,7 +29,18 @@ import time
 
 import pytest
 
-pytestmark = [pytest.mark.e2e, pytest.mark.llm]
+pytestmark = [
+    pytest.mark.e2e,
+    pytest.mark.llm,
+    # ⭐ 切片 1（2026-12-06）：`/api/tasks` 与 `/api/approvals` 在迁移期**显式 503**
+    #   （决策 71；闸门落点 `backend/app/api/migration.py`）⇒ 审批闭环在切片 1 不存在，
+    #   切片 3 的任务 harness 回来后恢复。
+    #   文件原样保留 + strict=False ⇒ 功能回来时 pytest 报 XPASS 提醒摘 marker。
+    pytest.mark.xfail(
+        strict=False,
+        reason="切片 1 停用 /api/tasks 与 /api/approvals（迁移期显式 503），切片 3 恢复",
+    ),
+]
 
 #: 目标措辞显式要求"提交", 引导 LLM 真调 submit_reimbursement (EXTERNAL);
 #: 只写"查报销政策"会停在 READ 动作, 不产生审批单

@@ -8,15 +8,15 @@
 """
 
 
-from app.agents.judgment import rag_gate as j_gate
+from app.learn.l5_typed_judgment._impl import rag_gate as j_gate
 from app.learn.l5_typed_judgment._demo_client import (
     DEMO_GATE_ANSWERS,
     DEMO_GATE_PASSAGES,
     DemoDecisionClient,
     _gate_answers,
 )
-from app.utils.decision_client import DecisionResult
-from app.utils.judgment_thresholds import RAG_GATE_THRESHOLDS
+from app.learn.l5_typed_judgment._impl.decision_client import DecisionResult
+from app.learn.l5_typed_judgment._impl.thresholds import RAG_GATE_THRESHOLDS
 
 _TITLE_INDEX = {p["title"]: i for i, p in enumerate(DEMO_GATE_PASSAGES)}
 

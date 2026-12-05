@@ -5,7 +5,8 @@
 级别: L5 结构化判定
 对应 SPEC: 判定层切入点 1 (意图分类)
 对应面试题: 分类任务上"生成式 LLM 输出 JSON" vs "判定模型直接返回带概率的答案"
-对比课程: L0 agents/intent.py (DeepSeek 结构化输出) / L1.03 Pydantic 结构化输出
+对比课程: L1.03 Pydantic 结构化输出
+归属: 判定层自足副本 —— 本 demo 用的是教学包内的 _impl/, 不依赖产品层
 
 设计思路:
   1. Choice = 多选一, 返回 choice + probabilities + confidence 三样东西。
@@ -31,19 +32,20 @@ LangChain/LangGraph 抽象映射:
 
 from __future__ import annotations
 
-from app.agents.judgment import intent as j_intent
 from app.learn.l5_typed_judgment._demo_client import (
     DEMO_INTENTS,
     DEMO_TAG,
     DemoDecisionClient,
     _intent_answers,
 )
-from app.utils.judgment_thresholds import (
+from app.learn.l5_typed_judgment._impl import intent as j_intent
+from app.learn.l5_typed_judgment._impl.thresholds import (
     JUDGMENT_INTENT_HIGH_CONFIDENCE,
     JUDGMENT_INTENT_MIN_CONFIDENCE,
 )
 
-# ⭐ 演示用替身 (真实运行请换成 app.utils.decision_client.get_decision_client())
+# ⭐ 演示用替身 (真实运行请换成
+#    app.learn.l5_typed_judgment._impl.decision_client.get_decision_client())
 demo_client = DemoDecisionClient({"intent": (lambda s: s, _intent_answers)})
 
 
@@ -90,7 +92,7 @@ def run() -> None:
     print("      生成式 LLM 在这里会**笃定地**输出一个 JSON 结果, 你无从发现它没把握。")
 
     print("\n【4】越界防御 (协议保证不会发生, 但代码必须防)")
-    from app.utils.decision_client import DecisionResult
+    from app.learn.l5_typed_judgment._impl.decision_client import DecisionResult
 
     oob = DecisionResult(answers={"intent": {
         "type": "choice", "choice": "HACK", "confidence": 0.99, "probabilities": {}}})

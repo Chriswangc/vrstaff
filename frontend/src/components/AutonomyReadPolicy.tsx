@@ -39,9 +39,12 @@ const TONE_CLASS: Record<'blocked' | 'ok' | 'unknown', string> = {
 export default function AutonomyReadPolicy({
   policy,
   degraded,
+  retired,
 }: {
   policy: SpeculativeReadPolicy | undefined
   degraded: boolean
+  /** ⭐ 切片 1.8-c：投机执行机制已退役（随旧编排删除）⇒ 显示「已退役」而不是「未知」。 */
+  retired?: boolean
 }) {
   const policyDegraded = degraded || policy?.degraded === true
 
@@ -52,40 +55,48 @@ export default function AutonomyReadPolicy({
    */
   const status = policyDegraded
     ? '取不到'
-    : !policy
-      ? '未知'
-      : policy.usable === null
+    : retired
+      ? '已退役'
+      : !policy
         ? '未知'
-        : policy.usable
-          ? '可用'
-          : '跑不出东西'
+        : policy.usable === null
+          ? '未知'
+          : policy.usable
+            ? '可用'
+            : '跑不出东西'
 
   const statusTone = policyDegraded
     ? 'unknown'
-    : !policy || policy.usable === null
+    : retired
       ? 'unknown'
-      : policy.usable
-        ? 'ok'
-        : 'blocked'
+      : !policy || policy.usable === null
+        ? 'unknown'
+        : policy.usable
+          ? 'ok'
+          : 'blocked'
 
   const title = policyDegraded
     ? '投机只读预跑可用性：取不到'
-    : !policy
-      ? '投机只读预跑可用性：未知'
-      : policy.usable === null
+    : retired
+      ? '投机只读预跑可用性：机制已退役'
+      : !policy
         ? '投机只读预跑可用性：未知'
-        : policy.usable
-          ? '投机只读预跑可用性：可用'
-          : '投机在跑，但它没有只读工具，跑不出东西'
+        : policy.usable === null
+          ? '投机只读预跑可用性：未知'
+          : policy.usable
+            ? '投机只读预跑可用性：可用'
+            : '投机在跑，但它没有只读工具，跑不出东西'
 
   /** 说明行：后端原文优先，前端不另编事实。 */
   const reason = policyDegraded
     ? '只读预跑诊断取不到（扩展源表读不出来）'
-    : !policy
-      ? '后端未返回只读预跑诊断（B3 口径）⇒ 未知，不是不可用'
-      : policy.usable === null
-        ? '后端读不到扩展源表 ⇒ 未知，不是不可用'
-        : null
+    : retired
+      ? '投机执行已随旧编排退役 ⇒ 这条诊断不再有事实来源'
+      : !policy
+        ? '后端未返回只读预跑诊断（B3 口径）⇒ 未知，不是不可用'
+        : policy.usable === null
+          ? '后端读不到扩展源表 ⇒ 未知，不是不可用'
+          : null
 
   /** 可用只读工具：`[]` = 确定没有；`null` = 未知。 */
   const toolsLabel = !policy

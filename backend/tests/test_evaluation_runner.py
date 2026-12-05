@@ -13,7 +13,7 @@ from app.evaluation.runner import print_report, run_ci_gate
 
 
 def _make_result(disclaimer_passed=True, sensitive_passed=True,
-                 intent_passed=True, composite=0.9):
+                 keyword_score=1.0, composite=0.9):
     return {
         "l1": {
             "passed": disclaimer_passed and sensitive_passed,
@@ -24,9 +24,10 @@ def _make_result(disclaimer_passed=True, sensitive_passed=True,
             },
         },
         "l2": {
-            "passed": intent_passed,
-            "score": 1.0 if intent_passed else 0.5,
-            "checks": {"intent": {"passed": intent_passed}},
+            "passed": keyword_score >= 0.85,
+            "score": keyword_score,
+            "checks": {"keyword_coverage": {"passed": keyword_score >= 0.85,
+                                            "score": keyword_score}},
         },
         "composite": composite,
     }
@@ -49,7 +50,6 @@ def test_run_ci_gate_all_passed():
     assert gate["veto_reasons"] == []
     assert gate["gate"]["disclaimer_coverage"] == 100.0
     assert gate["gate"]["sensitive_mask_rate"] == 100.0
-    assert gate["gate"]["intent_accuracy"] == 100.0
 
 
 def test_run_ci_gate_disclaimer_veto():
@@ -69,26 +69,50 @@ def test_run_ci_gate_sensitive_veto():
     assert any("敏感" in v or "sensitive" in v.lower() for v in gate["veto_reasons"])
 
 
-def test_run_ci_gate_intent_below_95():
-    results = [_make_result(intent_passed=False) for _ in range(20)]
-    results += [_make_result(intent_passed=True) for _ in range(80)]
+def test_run_ci_gate_has_no_retired_intent_dimension():
+    """⭐ 意图维度随旧编排一起退役（切片 1.8-c）。
+
+    ⭐ 为什么这条守卫值得留：**退役**本身也是一条不变量 ——
+    「内核里没有意图这个概念 ⇒ 没有预测意图可比」⇒ 门禁里**不许**再有
+    `intent_accuracy` 这个键。
+    留着它会变成一个**永远绿的死检查**（因为没人再填它），
+    而报告里若还打印「意图准确率 100%」，读的人会以为 48 条都判对了 ——
+    那是一句谎话。
+    """
+    results = [_make_result() for _ in range(10)]
     gate = run_ci_gate(results)
-    assert gate["passed"] is False
-    assert any("意图" in v or "intent" in v.lower() for v in gate["veto_reasons"])
+    assert "intent_accuracy" not in gate["gate"]
+    assert gate["gate"]["semantic_dims_retired"] is True
 
 
-def test_run_ci_gate_intent_at_95_still_passes():
-    """意图准确率 = 95% (刚好 >= 阈值) → 应 pass."""
-    results = [_make_result(intent_passed=False) for _ in range(5)]
-    results += [_make_result(intent_passed=True) for _ in range(95)]
+def test_run_ci_gate_retired_intent_never_vetoes():
+    """意图维度退役 ⇒ 意图再差也不该否决（否则又变成一条死否决项）。"""
+    results = [{
+        "l1": {"checks": {"disclaimer": {"passed": True}, "sensitive": {"passed": True}}},
+        "l2": {"checks": {"intent": {"passed": False}, "entity": {"passed": False}}},
+        "composite": 0.9,
+    } for _ in range(10)]
     gate = run_ci_gate(results)
-    assert gate["passed"] is True, f"95% 应 PASS 但: {gate}"
-    assert gate["gate"]["intent_accuracy"] == 95.0
+    assert gate["passed"] is True, f"退役维度不该否决: {gate}"
+    assert gate["veto_reasons"] == []
+
+
+def test_run_ci_gate_keyword_coverage_is_reported_but_not_veto():
+    """⭐ L2 只剩「关键词覆盖」一维：**只报不否决**（没有阈值就不该擅自发明）。
+
+    口径来源：`app/evaluation/runner.py::run_ci_gate` 的 docstring。
+    这条守卫的作用是把「只报不否决」钉住 —— 将来有人给 L2 补否决项，
+    必须先改这条守卫（并说明阈值依据），而不是让口径悄悄漂移。
+    """
+    results = [_make_result(keyword_score=0.0) for _ in range(10)]
+    gate = run_ci_gate(results)
+    assert gate["passed"] is True, f"关键词覆盖不该否决: {gate}"
+    assert gate["gate"]["keyword_coverage_avg"] == 0.0
 
 
 def test_run_ci_gate_multiple_vetos():
     """多项目同时失败 → 列出多个 veto_reasons."""
-    results = [_make_result(disclaimer_passed=False, intent_passed=False)
+    results = [_make_result(disclaimer_passed=False, sensitive_passed=False)
                for _ in range(10)]
     gate = run_ci_gate(results)
     assert gate["passed"] is False

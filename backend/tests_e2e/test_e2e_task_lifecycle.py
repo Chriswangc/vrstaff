@@ -26,7 +26,23 @@ test_e2e_task_lifecycle.py — 任务生命周期端到端（状态机合法推�
 
 import pytest
 
-pytestmark = [pytest.mark.e2e]
+pytestmark = [
+    pytest.mark.e2e,
+    # ⭐ 切片 1（2026-12-06）：`/api/tasks` 在迁移期**显式 503**
+    #   （决策 71「迁移期一刀切」；闸门落点 `backend/app/api/migration.py`）。
+    #   ⇒ 本文件测的「任务生命周期」在切片 1 **不存在**（切片 3 的任务 harness 回来）。
+    #
+    #   为什么用 xfail(strict=False) 而不是删文件：
+    #     · 文件**原样保留** ⇒ 切片 3 恢复任务域时，删掉这个 marker 就能接着跑；
+    #     · strict=False ⇒ 一旦功能回来（用例变绿），pytest 会报 XPASS 提醒
+    #       「该摘 marker 了」，而不是静默绿过去；
+    #     · 停用契约本身另有守卫（tests/test_slice1_migration_gate.py
+    #       + tests_e2e/test_e2e_migration_gate.py）⇒ 这里不重复守。
+    pytest.mark.xfail(
+        strict=False,
+        reason="切片 1 停用 /api/tasks（迁移期显式 503），切片 3 任务 harness 恢复",
+    ),
+]
 
 #: 状态机合法转移表 (镜像 tasks/state_machine.py::TRANSITIONS, 9 状态)。
 #: 事件审计里的每一对 (from, to) 都必须落在这张表内 —— compare_and_set_status

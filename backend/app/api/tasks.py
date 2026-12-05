@@ -434,7 +434,7 @@ async def trigger_hook(
     巡检心跳轮异步做。开关关闭时以下行为与升级前**逐字一致**。
     """
     from app import settings_store
-    from app.domain.employees import load_employees
+    from app.packs.employees import load_employees
 
     known_employees = load_employees()
 
@@ -562,7 +562,7 @@ def list_employees(
        真相唯一, 进程重启无残留。代价是表达不出"已排队未开工"与"真闲着"的
        区别 —— 但任务一创建即 PENDING 立刻可跑, 这个区分没有实际价值。
     """
-    from app.domain.employees import load_employees
+    from app.packs.employees import load_employees
     from app.tasks import office as office_mod
 
     specs = load_employees()
@@ -846,7 +846,7 @@ def list_office(
     """
     import logging
 
-    from app.domain.employees import load_employees
+    from app.packs.employees import load_employees
     from app.tasks import office as office_mod
 
     specs = load_employees()
@@ -923,7 +923,7 @@ def office_employee_detail(
     """
     import logging
 
-    from app.domain.employees import load_employees
+    from app.packs.employees import load_employees
 
     specs = load_employees()
     spec = specs.get(employee_id)

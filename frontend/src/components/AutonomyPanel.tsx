@@ -123,11 +123,16 @@ export default function AutonomyPanel() {
   // ---------- 投机计数 (硬约束 ①) ----------
   const counters = snapshot?.speculative?.counters
   const delivery = snapshot?.speculative?.delivery
-  const judgeHit = counters?.judge_hit ?? 0
-  const judgeMiss = counters?.judge_miss ?? 0
+  // ⭐ 切片 1.8-c：投机执行**随旧编排退役**。后端用 `retired=true` 明说
+  //   「机制不存在」—— 与「取不到(degraded)」和「没有(0)」是三件事。
+  //   ⇒ 这里既不能显示 0（谎报：它压根没跑过），也不能显示「取不到」
+  //     （那说的是"读不出来"，而这里读得很清楚）。
+  const specRetired = snapshot?.speculative?.retired === true
+  const judgeHit = counters?.judge_hit ?? null
+  const judgeMiss = counters?.judge_miss ?? null
   // ⚠️ 判据被调用总次数 = hit + miss —— **前端派生** (后端没有这个字段)。
   //   AI 规约 §2-10: 派生值必须标注来源, 别让第二个人重推。
-  const judgeTotal = judgeHit + judgeMiss
+  const judgeTotal = judgeHit == null || judgeMiss == null ? null : judgeHit + judgeMiss
   const hitRateLabel =
     counters?.judge_hit_rate == null
       ? '未知'
@@ -240,6 +245,11 @@ export default function AutonomyPanel() {
         <div className="workforce-obs-section-head">
           投机执行
           {specDegraded && <FetchNotice phase="degraded" compact />}
+          {specRetired && (
+            <span className="workforce-metric-caption" data-testid="autonomy-spec-retired">
+              {snapshot?.speculative?.reason || '机制已退役'}
+            </span>
+          )}
         </div>
         <div className="workforce-obs-funnel-column">
         <div className="workforce-metric-grid">
@@ -249,7 +259,7 @@ export default function AutonomyPanel() {
               className="stat-number workforce-metric-value-stat"
               data-testid="autonomy-spec-judge-hit"
             >
-              {specDegraded ? '取不到' : judgeHit}
+              {specDegraded ? '取不到' : specRetired ? '已退役' : (judgeHit ?? '未知')}
             </div>
           </div>
           <div className="obs-metric-card">
@@ -258,7 +268,7 @@ export default function AutonomyPanel() {
               className="stat-number workforce-metric-value-stat"
               data-testid="autonomy-spec-judge-miss"
             >
-              {specDegraded ? '取不到' : judgeMiss}
+              {specDegraded ? '取不到' : specRetired ? '已退役' : (judgeMiss ?? '未知')}
             </div>
           </div>
           <div className="obs-metric-card">
@@ -267,11 +277,13 @@ export default function AutonomyPanel() {
               className="stat-number workforce-metric-value-stat"
               data-testid="autonomy-spec-hit-rate"
             >
-              {specDegraded ? '取不到' : hitRateLabel}
+              {specDegraded ? '取不到' : specRetired ? '已退役' : hitRateLabel}
             </div>
             {!specDegraded && (
               <div className="workforce-metric-caption" data-testid="autonomy-spec-judge-total">
-                判据被调用 {judgeTotal} 次（前端派生 = 命中 + 未命中）
+                {judgeTotal == null
+                  ? '判据被调用次数未知'
+                  : `判据被调用 ${judgeTotal} 次（前端派生 = 命中 + 未命中）`}
               </div>
             )}
           </div>
@@ -281,7 +293,7 @@ export default function AutonomyPanel() {
               className="stat-number workforce-metric-value-stat"
               data-testid="autonomy-spec-created-total"
             >
-              {specDegraded ? '取不到' : (counters?.created_total ?? 0)}
+              {specDegraded ? '取不到' : specRetired ? '已退役' : (counters?.created_total ?? '未知')}
             </div>
           </div>
         </div>
@@ -294,7 +306,7 @@ export default function AutonomyPanel() {
               className="stat-number workforce-metric-value-stat"
               data-testid="autonomy-spec-referenced-count"
             >
-              {specDegraded ? '取不到' : referencedLabel}
+              {specDegraded ? '取不到' : specRetired ? '已退役' : referencedLabel}
             </div>
           </div>
           <div className="obs-metric-card">
@@ -323,8 +335,12 @@ export default function AutonomyPanel() {
               投机闸门只放行 READ 档动作, 而 risk 是 server 级的 ⇒
               员工名下没有 READ 档 server 时, 每个工具都会被 DENY。
             ============================================================ */}
-        <AutonomyReadPolicy policy={readPolicy} degraded={specDegraded} />
-        {!specDegraded && counters && counters.created_total === 0 && counters.judge_hit_rate !== null && (
+        <AutonomyReadPolicy policy={readPolicy} degraded={specDegraded} retired={specRetired} />
+        {!specDegraded &&
+          !specRetired &&
+          counters &&
+          counters.created_total === 0 &&
+          counters.judge_hit_rate !== null && (
           <div className="workforce-metric-caption" data-testid="autonomy-spec-created-empty">
             判据命中过，但一条投机任务都没建出来
           </div>

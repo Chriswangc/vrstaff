@@ -55,14 +55,15 @@ def test_run_ci_gate_pass():
             "disclaimer": {"passed": True},
             "sensitive": {"passed": True},
         }},
-        "l2": {"checks": {"intent": {"passed": True}}},
+        "l2": {"checks": {"keyword_coverage": {"passed": True, "score": 1.0}}},
         "composite": 0.9,
     }]
     out = run_ci_gate(fake)
     assert out["passed"] is True
     assert out["gate"]["disclaimer_coverage"] == 100.0
     assert out["gate"]["sensitive_mask_rate"] == 100.0
-    assert out["gate"]["intent_accuracy"] == 100.0
+    # ⭐ 意图维度随旧编排退役（切片 1.8-c）⇒ 门禁里不许再有这个键
+    assert "intent_accuracy" not in out["gate"]
 
 
 def test_run_ci_gate_veto():
@@ -81,6 +82,11 @@ def test_run_ci_gate_veto():
 
 
 def test_run_ci_gate_low_intent():
+    """⭐ 意图维度退役 ⇒ 「意图全错」不再产生否决项。
+
+    这条守卫的作用是钉住「退役」：如果将来有人把 `intent_accuracy` 加回门禁
+    （而内核里根本没有意图这个概念），这条会红 ⇒ 逼着改口径而不是让谎话复活。
+    """
     from app.evaluation.runner import run_ci_gate
     fake = [{
         "l1": {"checks": {
@@ -91,7 +97,8 @@ def test_run_ci_gate_low_intent():
         "composite": 0.9,
     }]
     out = run_ci_gate(fake)
-    assert any("意图准确率" in r for r in out["veto_reasons"])
+    assert out["passed"] is True
+    assert not any("意图" in r for r in out["veto_reasons"])
 
 
 def test_run_ci_gate_missing_checks_default_pass():

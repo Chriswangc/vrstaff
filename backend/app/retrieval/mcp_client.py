@@ -1,9 +1,8 @@
 """
 ================================================================
 模块名: mcp_client.py
-作用: MCP (Model Context Protocol) 扩展源客户端
+作用: MCP (Model Context Protocol) 工具源客户端
      支持 stdio (启动子进程) 和 SSE (远程 HTTP) 两种传输方式
-     Phase 2 升级: 从"固定 tool_name 的检索源"升级为"工具生态源" —
      list_mcp_tools 动态发现服务器全部工具, mcp_tools_to_langchain
      把 MCP 工具 schema 转成 LangChain BaseTool 供 agent bind_tools
 ================================================================
@@ -24,126 +23,6 @@ from pydantic import BaseModel, Field, create_model
 # ⚠️ 安全 (P0-04): SSE 模式同样需要 SSRF 防护
 #   复用 custom_api_client 的 _validate_url (逻辑相同)
 from app.retrieval.custom_api_client import _validate_url
-
-
-async def search_mcp(query: str, config: dict) -> list[dict]:
-    """
-    MCP 统一入口. config 字段:
-      transport: 'stdio' | 'sse' (默认 stdio)
-      command: str (stdio 模式必填)
-      args: list[str] (stdio 模式可选)
-      env: dict[str, str] (stdio 模式可选)
-      url: str (SSE 模式必填, e.g. http://localhost:3100/sse)
-      tool_name: str (默认 'search')
-      tool_args: dict (默认 {'query': query})
-    返回: list[dict], 每条 {id, content, title, score}
-    """
-    transport = config.get('transport', 'stdio')
-    if transport == 'sse':
-        return await _search_sse(query, config)
-    return await _search_stdio(query, config)
-
-
-async def _search_stdio(query: str, config: dict) -> list[dict]:
-    """stdio 模式: 启动 MCP 服务器子进程, 通过 stdio 通信."""
-    try:
-        from mcp import ClientSession, StdioServerParameters
-        from mcp.client.stdio import stdio_client
-    except ImportError:
-        raise RuntimeError("mcp 包未安装, 请运行: pip install mcp") from None
-
-    cmd = config.get('command')
-    if not cmd:
-        raise ValueError("stdio 模式需要 config.command 字段")
-    assert isinstance(cmd, str), "command 必须是字符串 (config 脏数据)"
-
-    params = StdioServerParameters(
-        command=cmd,
-        args=config.get('args', []),
-        env=config.get('env'),
-    )
-    # ⭐⭐ stdio 检索路径也要有**客户端超时**（2026-12-04 P0）: 本分支原来
-    #   **一个上限都没有** ⇒ 一个挂死的 MCP server 会让**检索**这一段也挂到永远
-    #   (SSE 分支有 httpx 的 30s 上限)。只读调用 ⇒ 文案用 `_read_timeout_error`
-    #   (没有"可能已生效 / 勿重试"那句, 只读调用本来就没副作用)。
-    timeout_s = _stdio_timeout(config, default=DEFAULT_READ_TIMEOUT)
-    try:
-        async with stdio_client(params) as (read, write):
-            async with ClientSession(read, write) as session:
-                try:
-                    await asyncio.wait_for(session.initialize(), timeout=timeout_s)
-                except TimeoutError as exc:
-                    raise RuntimeError(_read_timeout_error("initialize", timeout_s)) from exc
-                tool_name = config.get('tool_name', 'search')
-                tool_args = config.get('tool_args') or {'query': query}
-                try:
-                    result = await asyncio.wait_for(
-                        session.call_tool(tool_name, tool_args),
-                        timeout=timeout_s,
-                    )
-                except TimeoutError as exc:
-                    raise RuntimeError(_read_timeout_error(tool_name, timeout_s)) from exc
-                # ⚠️⭐ 失败标志必须在这里查(与 call_mcp_tool / SSE 路径同款)。
-                #   MCP 的"工具执行失败"**不是**异常, 而是 is_error/isError 标志的
-                #   正常返回 —— 不查就等于把失败当成功返回。
-                #   本次实测: 内置 demo server 根本没有 search 工具, server 返回
-                #   is_error("Unknown tool: search"), 而这条路径**原样当成 1 条
-                #   检索结果**返回 → 拓展页「测试」显示"成功, 1 条结果", 真相是失败;
-                #   更糟的是它进了第五路召回的 RRF 融合, 把一句错误文本当知识喂给 LLM。
-                #   查不到就抛, 让调用方按"该源失败"降级(第五路有 per-source 异常兜底)。
-                _raise_if_tool_failed(result, tool_name)
-                return _parse_mcp_result(result)
-    except ExceptionGroup as eg:
-        # ⚠️ MCP SDK 的 stdio_client 把整段会话包在 TaskGroup 里, 于是**任何**
-        #   异常(含上面那句"工具执行失败")在离开 async with 时都会被重包成
-        #   ExceptionGroup —— 上层看到的 str(exc) 是
-        #   "unhandled errors in a TaskGroup (1 sub-exception)", 真因在叶子上。
-        #   第五路召回的告警与审计表的 error 字段都会写这串天书, 排障时
-        #   既看不出"是工具失败"也看不出"是 server 没起来"。这里摊平一次。
-        _reraise_flattened(eg)
-
-
-async def _search_sse(query: str, config: dict) -> list[dict]:
-    """SSE 模式: 连接远程 MCP 服务器 (HTTP/SSE 传输)."""
-    url = config.get('url')
-    if not url:
-        raise ValueError("SSE 模式需要 config.url 字段")
-
-    # ⚠️ 安全 (P0-04): URL 必须经 SSRF 校验, 防止内网扫描/云元数据泄露
-    _validate_url(url)
-
-    try:
-        import httpx
-    except ImportError:
-        raise RuntimeError("httpx 包未安装") from None
-
-    headers = config.get('headers', {})
-    # SSE MCP 协议: POST initialize -> GET sse stream
-    # 简化实现: 直接 POST /messages, 用 httpx 流式
-    async with httpx.AsyncClient(
-        timeout=_http_timeout(config, default_read=DEFAULT_READ_TIMEOUT)
-    ) as client:
-        # 1. initialize
-        init_resp = await client.post(url, json={
-            "jsonrpc": "2.0", "id": 1, "method": "initialize",
-            "params": {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "VRstaff", "version": "1.0"}}
-        }, headers=headers)
-        session_id = init_resp.headers.get('mcp-session-id')
-
-        # 2. call tool
-        tool_name = config.get('tool_name', 'search')
-        tool_args = config.get('tool_args') or {'query': query}
-        call_headers = {**headers}
-        if session_id:
-            call_headers['mcp-session-id'] = session_id
-
-        call_resp = await client.post(url, json={
-            "jsonrpc": "2.0", "id": 2, "method": "tools/call",
-            "params": {"name": tool_name, "arguments": tool_args}
-        }, headers=call_headers)
-
-        data = call_resp.json()
-        return _parse_jsonrpc_result(data)
 
 
 def _parse_mcp_result(result: Any) -> list[dict]:
@@ -181,9 +60,8 @@ def _raise_if_tool_failed(result: Any, tool_name: str) -> None:
 
     ⭐ MCP 协议的"工具执行失败"**不是** JSON-RPC error, 也不是 Python 异常,
       而是 result 上的 isError(1.x) / is_error(2.x) 标志的**正常返回**。
-      不显式检查的后果有两层:
-        - 动作路径: ActionBus 把失败记成 EXECUTED —— 审计说工单建了, 实际没建;
-        - 检索路径: 失败文本被当成一条检索结果, 进 RRF 融合后当知识喂给 LLM。
+      不显式检查的后果: ActionBus 把失败记成 EXECUTED —— 审计说工单建了,
+      实际没建。
 
     ⚠️ 字段名跨版本不同(1.x=isError, 2.x=is_error), **两个都要查** ——
       只查一个会在另一个版本上静默漏判。
@@ -192,7 +70,7 @@ def _raise_if_tool_failed(result: Any, tool_name: str) -> None:
     """
     if getattr(result, "is_error", None) or getattr(result, "isError", None):
         # ⚠️ 只取**正文**, 不带 _parse_mcp_result 合成出来的 "Result 1" 标题 ——
-        #   那是给检索结果用的占位标题, 混进错误文案就成了噪声
+        #   那是给结果条目用的占位标题, 混进错误文案就成了噪声
         #   ("MCP 工具 search 执行失败: Result 1\nUnknown tool: search")。
         #   错误文案要能直接读: "Unknown tool: search"。
         texts = [
@@ -202,97 +80,6 @@ def _raise_if_tool_failed(result: Any, tool_name: str) -> None:
         texts = [t for t in texts if t]
         detail = " / ".join(texts) or "(工具无返回内容)"
         raise RuntimeError(f"MCP 工具 {tool_name} 执行失败: {detail}")
-
-
-# ============================================================
-# ⭐ 能力探测: 这个 MCP server 到底是不是"检索源"?
-# ============================================================
-#
-# 背景 (2026-10-20 浏览器级回归实测):
-#   第五路召回 (扩展源) 每次检索都会给**每个** MCP server 调一次
-#   `search` 工具。而内置的 6 个业务型 server (hr/finance/sales/ops/
-#   workspace/shell) 根本没有 `search` 这个工具 —— 它们提供的是
-#   `query_employee_profile` / `submit_reimbursement` / `bash` 这类
-#   **行动**工具。实测每次检索白跑 6 个子进程(每个 ~1.2s, 合计 ~7s),
-#   成功率恒 0, 而且每次都返回 "Unknown tool: search"。
-#
-# ⭐ 关键的成本认知 (实测, 别猜):
-#   tools/list ≈ 1.2s/server, 直接调不存在的工具 ≈ 1.2s/server ——
-#   **两者几乎一样**。也就是说成本全在"**拉起子进程**"这一层, 不在
-#   失败的工具调用上。所以"在同一个 session 里先 list 再 call"**省不了时间**,
-#   只有**缓存**能省 —— 于是工具列表必须缓存, 且要被"注册中心发现"与
-#   "第五路能力探测"**共享同一份**。
-#
-# 判据必须是**通用**的: 将来新加一个 server 不该改代码。
-
-#: 工具名/描述里出现这些词 → 语义上"像检索"
-_RETRIEVAL_NAME_HINTS = (
-    "search", "query", "retrieve", "lookup", "find", "grep",
-    "搜索", "检索", "查询", "查找",
-)
-
-#: 入参里出现这些名字的形参 → 它接受一段**自由文本**查询
-_QUERY_PARAM_HINTS = (
-    "query", "q", "keyword", "keywords", "text", "question", "search",
-    "搜索词", "关键词", "查询",
-)
-
-
-def _looks_like_retrieval(name: str, description: str) -> bool:
-    """工具名/描述带不带检索语义。"""
-    text = f"{name or ''} {description or ''}".lower()
-    return any(hint in text for hint in _RETRIEVAL_NAME_HINTS)
-
-
-def _has_text_query_param(schema: dict) -> bool:
-    """入参里有没有一个**自由文本查询**参数。"""
-    props = (schema or {}).get("properties") or {}
-    if not isinstance(props, dict):
-        return False
-    for pname in props:
-        low = str(pname).lower()
-        if any(hint == low or hint in low for hint in _QUERY_PARAM_HINTS):
-            return True
-    return False
-
-
-def is_retrieval_tool(descriptor: dict) -> bool:
-    """这个工具能不能当"检索源"用?
-
-    判据两条, **缺一不可**:
-
-    1. 名字/描述带检索语义 (search / query / retrieve / lookup / find /
-       grep / 搜索 / 检索 / 查询 / 查找)
-    2. 入参里有一个**自由文本查询参数** (query / q / keyword / text /
-       question / 搜索词 …) —— 因为第五路永远是用
-       ``{"query": <用户问题>}`` 去调的。
-
-    ⭐ 为什么第 2 条不能省: 只看名字会把 ``query_employee_profile(name)`` /
-       ``query_kpi(month, metric)`` 这类**业务参数化查询**误判成检索工具 ——
-       它们名字里带 query, 但要的是一个姓名/月份, 不是一段自然语言问题。
-       调过去必然参数不匹配, 于是"能力探测"反而制造了新的失败。
-       (实测 6 个内置 server 全部带 query 字样, 却没有一个是检索源。)
-    """
-    if not _looks_like_retrieval(
-        descriptor.get("name", ""), descriptor.get("description", "")
-    ):
-        return False
-    return _has_text_query_param(descriptor.get("input_schema") or {})
-
-
-def pick_retrieval_tool(descriptors: list[dict]) -> str | None:
-    """从 server 暴露的工具里挑出**检索工具**; 没有就返回 None(= 它不是检索源)。
-
-    ⭐ 这里只管**自动识别**。"操作者显式配了 tool_name" 那条路不走这里 ——
-      显式配置是**声明**, 它的对错该由真正的调用去报(服务器会回
-      "Unknown tool: xxx"), 而不是在这里被悄悄降级成"不是检索源" ——
-      那会把配置错误藏起来, 操作者只会看到"搜不到"。
-      (策略层在 `app/api/extensions._resolve_retrieval_tool`。)
-    """
-    for d in descriptors or []:
-        if is_retrieval_tool(d):
-            return d.get("name", "")
-    return None
 
 
 # ============================================================
@@ -331,13 +118,11 @@ def clear_tool_list_cache() -> None:
 async def list_mcp_tools_cached(config: dict, ttl: float | None = None) -> list[dict]:
     """带缓存的 tools/list。
 
-    ⚠️ 为什么必须有缓存: 能力探测本身就要 tools/list, 而 stdio 的
-      tools/list 会**拉起一个子进程**(实测 ~1.2s/server)。不缓存的话
-      "探测"和"直接调"花的时间一样多 —— 探测就没有意义了(实测数据:
-      两者都是 ~1.2s)。
+    ⚠️ 为什么必须有缓存: stdio 的 tools/list 会**拉起一个子进程**
+      (实测 ~1.2s/server)。不缓存的话每次装配工具都要付一遍这个代价。
 
-    缓存由"注册中心发现"(:func:`mcp_tools_to_langchain`)与"第五路能力探测"
-    **共享** —— 一次发现, 两处用, 于是每轮对话的 6 次子进程拉起也一并省掉。
+    缓存由"注册中心发现"(:func:`mcp_tools_to_langchain`)**共享** ——
+    一次发现, 处处复用, 于是每轮对话的 6 次子进程拉起也一并省掉。
 
     拓展页的「测试」按钮走 :func:`probe_mcp_server` 的**不缓存**路径 ——
     用户点它就是要看此刻的真实状态, 不能拿 5 分钟前的缓存糊弄。
@@ -387,16 +172,6 @@ def _parse_jsonrpc_result(data: dict) -> list[dict]:
         raise RuntimeError(f"MCP 工具执行失败: {detail}")
     contents = result.get('content', []) if isinstance(result, dict) else []
     return _parse_content_list(contents)
-
-
-async def _search_stdio_sync(query: str, config: dict) -> list[dict]:
-    """同步入口 (兼容同步 RAG 流程)."""
-    return await search_mcp(query, config)
-
-
-def search_mcp_sync(query: str, config: dict) -> list[dict]:
-    """RAG 同步调用入口. 当前线程中跑异步."""
-    return asyncio.run(_search_stdio_sync(query, config))
 
 
 # ============================================================
@@ -868,8 +643,7 @@ def mcp_tools_to_langchain(config: dict, server_label: str = "mcp") -> list:
     """
     try:
         # ⭐ 用**带缓存**的发现: tools/list 会拉起子进程(实测 ~1.2s/server),
-        #   6 个内置 server ≈ 7s/次。注册中心每轮对话都要发现一次, 而
-        #   第五路的能力探测也要发现 —— 共用同一份缓存, 一次发现两处用。
+        #   6 个内置 server ≈ 7s/次。缓存让同一份发现处处复用。
         descriptors = asyncio.run(list_mcp_tools_cached(config))
     except Exception:
         return []
@@ -945,8 +719,7 @@ def mcp_tools_to_langchain(config: dict, server_label: str = "mcp") -> list:
 
               为什么不直接 asyncio.run: 工具调用发生在 LangGraph 的**运行中
               事件循环**上, asyncio.run 会炸 "loop already running" ⇒
-              协程投递到**独立线程的新循环**里执行 (与 graph_rag 第五路
-              跑在 worker 线程独立 loop 是同一族手法)。总线全部闸门/幂等/
+              协程投递到**独立线程的新循环**里执行。总线全部闸门/幂等/
               审计照走同步路径, 唯一收口点不变。
             """
             import concurrent.futures

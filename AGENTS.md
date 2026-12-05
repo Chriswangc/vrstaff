@@ -1,75 +1,98 @@
 # VRstaff — 企业知识库智能助手
 
+## ⚠️ 2026-12-06 切片 1 已落地：旧编排**整体删除**（先读这一节）
+
+按 `specs/anthropic-alignment-refactor-spec.md`（决策 5~29、42~48、66~83）+ `docs/adr/0005..0007`，
+本项目正从「**20 节点多 agent 编排 + 599 行 Python 领域画像**」重构成
+「**约 3 节点单 agent 内核 + 声明式领域包 + 初始化器/工作者 harness**」。
+
+**切片 1（对话主链路）已落地并删掉旧编排**：
+
+| 删掉的东西 | 现在在哪 |
+|---|---|
+| `backend/app/graph/`（supervisor / router / state / dispatch_log / escalation / injection_guard） | **无** —— 图只有 `backend/app/kernel/graph.py` 的 3 个节点（`agent` / `tools` / `safety`） |
+| `backend/app/agents/`（20 个业务 agent + `tools/registry.py` + `judgment/`） | 内核在 `backend/app/kernel/`；判定层搬进**教学包** `backend/app/learn/l5_typed_judgment/_impl/`（生产路径不再有） |
+| `backend/app/domain/`（`DomainProfile` 画像 + 岗位档案） | **领域包**：`backend/app/packs/`（`schema.json` + `packs/<id>/pack.yaml`）；名册由 `app/packs/employees.py` 从包派生 |
+| `app/retrieval/entity_linker.py` / `app/tasks/handoff.py` / `app/utils/decision_client.py` / `app/utils/judgment_thresholds.py` | 无（连带死代码） |
+
+**迁移期**：员工对话、任务执行、名册、办公室、审批**显式 503**（`backend/app/api/migration.py`
+的闸门 + `{"error":"migrating","slice":1,"restore_in":...}` 载荷）⇒ 前端进迁移态。
+切片 2/3 恢复。
+
+⚠️ **本文件后半部分仍有大量描述旧编排的章节**（"编排深化"、"主管编排"、"意图边界口径"、
+`DomainProfile` 真相源、state 键守卫里的 `AgentState` 等）—— 它们描述的是**已删除的架构**，
+**只当历史记录读**，别照着改代码。瘦身到 ≤600 行是**切片 4** 的活（规约决策 73）。
+**当前为真的架构**看下面「项目概述 / 目录结构 / 架构边界」三节，以及
+`docs/baseline/slice1-implementation-status.md`（实施台账）。
+
 ## 项目概述
 
-基于 SDD（Specification-Driven Development）方法论构建的企业内部知识库智能助手 Demo。**LangGraph 1.x Supervisor 多智能体编排**：LLM 通过 bind_tools 语义调度 4 个专业 subagent（静态意图映射仅作降级），safety 合规层强制收敛；多轮记忆由 AsyncSqliteSaver checkpointer 承载（thread_id=conversation_id）；故障诊断带 interrupt() 真 human-in-the-loop。五路混合检索（向量 + BM25 + 知识图谱 + WeKnora + MCP 扩展源 → RRF 融合 → 重排），MCP 双身份（检索源 + agent 工具源，动态 tools/list 发现）。自建轻量 trace 可观测（节点/LLM/工具 span 入 SQLite）+ sources 引用溯源。支持文档导入与 G6 知识图谱可视化。
+**单 agent 内核 + 声明式领域包**（切片 1 之后）：一次问答 = `agent`（模型步，bind_tools 调 5 个内置工具）
+→ `tools`（工具执行）→ `safety`（**唯一出口**，随包的合规层强制收敛）；多轮记忆由
+AsyncSqliteSaver checkpointer 承载（thread_id=conversation_id）；`ask_user` 工具触发
+`interrupt()` 真 human-in-the-loop。检索是**向量 + BM25 + 知识图谱**（RRF 融合 → 重排），
+领域包按 id 隔离存储（向量集合 / BM25 索引 / checkpointer 库文件）。自建轻量 trace 可观测
+（节点/LLM/工具 span 入 SQLite）+ sources 引用溯源。典型问答的 LLM 调用预算 = **2 次**。
 
 ## 目录结构
 
 ```
 VRstaff/
-├── specs/            # SDD 规约（需求/Agent/安全/黄金评估集）
+├── specs/            # SDD 规约（需求/Agent/安全/黄金评估集）+ anthropic-alignment-refactor-spec.md
 ├── design/           # SDD 设计（架构/图谱Schema/API）
 ├── docs/interview/   # ⭐ 面试作战手册 + 5 篇考点深讲（README.md 是入口）
+├── docs/baseline/    # ⭐ 切片实施台账（slice1-implementation-status.md 是当前进度真相源）
 ├── deliverables/     # 已提交的工程保障产物（code-review 报告等，改敏感区域前可先查历史评审结论）
+├── packs/            # ⭐ 声明式领域包（切片 1）: it_support/pack.yaml + it_support/kg/schema.yaml
 ├── backend/
 │   ├── app/
-│   │   ├── agents/     # 20 个节点图 + tools/registry.py（统一工具注册中心: builtin + MCP）
-│   │   │              # + judgment/（判定层: Choice/Noul/Score questions + 纯函数路由）
-│   │   │              # + employees.py（数字员工节点: 派单/干活/转交, 7 个岗位）
-│   │   │              # + answer_prompt.py（统一答案模板 + no_result_text 唯一真相源）
-│   │   │              # + citation.py（[n] 引用校验器, 只观测不阻断）
+│   │   ├── kernel/     # ⭐ 单 agent 内核: state.py（状态键声明）/ graph.py（3 节点）
+│   │   │              # + tools.py（5 个内置工具）/ knowledge.py（检索 + [n] 引用校验）
+│   │   │              # + safety.py（随包合规层: 常驻条款/脱敏/保密/转人工）
+│   │   │              # + prompt.py / history.py（历史压缩）/ tool_guard.py（工具结果注入守卫）
+│   │   │              # + graph_tool.py（图谱工具）/ importer.py（包文档指纹幂等导入）
+│   │   │              # + router.py（checkpointer 单例，按包隔离）
+│   │   ├── packs/      # ⭐ 领域包运行时: models.py / loader.py / runtime.py（激活包单例）
+│   │   │              # + employees.py（名册由包派生）/ redaction.py / storage.py + schema.json
 │   │   ├── actions/    # ⭐ 动作总线: risk.py（四档风险分级 + 缺省 DESTRUCTIVE）
 │   │   │              #   + bus.py（ActionBus 副作用唯一收口点: 幂等+双闸+审计）
 │   │   │              #   + resume.py（审批定案后的恢复驱动）
 │   │   ├── tasks/      # ⭐ 任务域: repo.py（六表+乐观并发）/ state_machine.py（纯函数状态机）
-│   │   │              #   / approval.py（自审批拦截）/ handoff.py（转交）/ queue.py（队列+巡检）
-│   │   │              #   / runner.py（任务运行器: PENDING→…→DONE/WAITING_APPROVAL）
+│   │   │              #   / approval.py（自审批拦截）/ queue.py（队列+巡检）
+│   │   │              #   / runner.py（任务运行器）/ office.py（办公室状态推导, 纯函数）
 │   │   ├── memory/     # ⭐ 组织级事实记忆 org_facts.py（只从 DONE 任务沉淀, 带 source_task_id）
-│   │   ├── graph/      # supervisor.py（LLM 调度 + 诊断 interrupt 门 + 回环）+ router.py（AsyncSqliteSaver 单例）
-│   │   │              # + escalation.py（回环升级判据: 纯函数, 不调 LLM）+ dispatch_log.py（侧车读写）
 │   │   ├── kg/         # Neo4j Schema/建图/查询 + entity_provenance.py（实体来源: 导入写入/启动回填/删除摘除）
-│   │   ├── retrieval/  # Milvus/BM25/Reranker/EntityLink/Text2Cypher/GraphRAG + mcp_client（工具发现/适配, 经 ActionBus 执行）
+│   │   ├── retrieval/  # Milvus/BM25/Reranker/Text2Cypher/GraphRAG + mcp_client（工具发现/适配）
 │   │   ├── ingestion/  # 文档导入流水线: parser/chunker/extractor/ingest
-│   │   ├── api/        # FastAPI SSE 真流式对话 + traces（可观测查询）+ 文档/图谱/大盘
-│   │   │              # + tasks.py（任务/审批 REST + 员工名册 + webhook + 巡检）
+│   │   ├── api/        # FastAPI SSE 真流式对话 + migration.py（⭐ 迁移闸门）+ traces/文档/图谱/大盘
+│   │   │              # + tasks.py（任务/审批 REST + webhook + 巡检）
 │   │   ├── observability/ # ⭐ 自建 trace: TraceCallbackHandler + agent_traces 表（FinOps）
 │   │   ├── auth/       # JWT 认证（jwt_handler/password/providers/user_repo）
 │   │   ├── permissions/ # 权限执行（checker.py 检查 + retrieval_filter.py 检索层过滤）
-│   │   ├── domain/     # DomainProfile（loader/spec/profiles/it_support.py）
-│   │   │              # + employees.py + employees_profiles/（七员工注册表, handoff 防环）
-│   │   ├── evaluation/ # 4 层评估 + Runner（CI 门禁）+ action_guards.py（L1 动作守门断言）
-│   │   │              # + task_metrics.py（L2 计划相似度 / L3 任务完成度）+ judgment_bench.py
-│   │   │              # + multihop.py（多跳编排验收套件: 跳数上限/不重复承接/引用自洽）
+│   │   ├── evaluation/ # 评估层（**改走内核**）+ action_guards.py（L1 动作守门断言）
+│   │   │              # + judgment_bench.py（判定层基准，只对教学包有效）
 │   │   ├── learn/      # L1-L5 教学模块（_common + l1_langchain_basics ... l5_typed_judgment）
+│   │   │              # ⭐ 判定层的**自足副本**在 l5_typed_judgment/_impl/（生产路径已无判定层）
 │   │   └── utils/      # LLM 封装(streaming=True) + 嵌入/重排客户端 + 脱敏 + logging_config(structlog)
-│   │                    # + decision_client.py（System One 判定模型传输层）
-│   │                    # + judgment_thresholds.py（判定层阈值唯一可调面）+ resilience.py（限流熔断）
+│   │                    # + resilience.py（限流熔断）
 │   ├── data/mock/      # 企业知识库数据
 │   ├── data/seed_data.py
 │   ├── mcp_servers/    # ⭐ 领域 demo MCP server（stdio, hr/finance/sales/ops）
 │   │                   #   注册表在 extensions.py::BUILTIN_MCP_SERVERS, 启动期自动进扩展
 │   ├── tests/          # 单元/集成/守卫测试（进程内 TestClient + conftest stub 置换）
 │   │                   #   ⭐ 守卫纪律: 新写的守卫必须证明自己能红, 用
-│   │                   #   scripts/dev/verify_e2e_catches_regressions.py
-│   │                   #   (变异产品行为 → 守卫应变红), 见下
+│   │                   #   scripts/dev/probe_*_red.py（探针）与
+│   │                   #   scripts/dev/verify_e2e_catches_regressions.py（变异矩阵）
 │   ├── scripts/dev/    # 诊断探针 + fake_llm_server.py（E2E 离线档的假 LLM）
-│   │                   #   probe_* = 定位问题的脚本; verify_* = 验证工具自身有效
+│   │                   # probe_* = 定位问题的脚本; verify_* = 验证工具自身有效
 │   └── tests_e2e/      # ⭐ E2E 真实进程测试（独立 uvicorn 子进程 + 真实 HTTP;
 │                       #   marker=e2e/llm/fullstack, 见 docs/e2e-testing.md）
 ├── frontend/
 │   ├── src/     # React 18 + Ant Design 5 + @ant-design/x + Zustand + TypeScript
 │   ├── e2e/     # ⭐ 浏览器级回归（Playwright: 真实浏览器 + 隔离后端 + 假 LLM;
 │   │             #   补"渲染后才可见"的那层，make test-browser-e2e）
-│   │             #   ⭐ 2026-10-29 重写: shell.spec.ts（**双模块外壳**: 左栏模块切换/
-│   │             #     分组/折叠/两模块各记各的画布 + 顶栏瘦身 + 通知 FAB + 全局抽屉
-│   │             #     + 深链 + **模块切换水平排布 / 折叠态不溢出**）
-│   │             #     + office.spec.ts（虚拟办公室场景/编排页三页签）。
-│   │             #     导航入口统一收在 nav.ts::gotoView / gotoModule。
-│   │             #   ⚠️ 断言纪律见 §51: 不写死业务文案、断言"看不见"而非"不存在"、
-│   │             #   跨视图跳转用目标视图的标志性元素落地。
-│   │             #   ⚠️ 布局类断言钉**几何关系**（两个入口的垂直中心重合）
-│   │             #     而不是 class 名 —— 后者钉的是写法, 不是排布。
+│   │             #   ⚠️ 旧诊断链（HITL diagnostic）的浏览器场景随旧编排退役，
+│   │             #   新的 HITL 是内核的 `ask_user` 工具（切片 1）
 │   └── tests/   # vitest 单测 + 守卫（shellClassGuard / workforceStore 等）
 ├── docker/           # docker-compose.yml
 ├── start.sh          # 一键启动脚本（真实逻辑在此，需 Git Bash）
@@ -111,9 +134,8 @@ cd frontend && npm test
 cd backend && python -m app.evaluation.runner --dry-run   # 只验结构
 cd backend && python -m app.evaluation.runner --limit 5    # 快速冒烟
 
-# ⭐ 双轨验收（方案 D7）：轨道一 = 48 条黄金集（QA 套件）,
-#   轨道二 = 跨域多跳用例集（编排不变量）
-cd backend && python -m app.evaluation.runner --suite multihop   # 多跳编排套件
+# ⭐ 评估命令行（规约决策 83）：套件名只保留两个 ——
+#   「黄金集」(默认) 与「动作守门」；多跳套件与派单注入套件随旧编排删除。
 cd backend && python -m app.evaluation.runner --suite task      # 动作守门套件（秒级）
 
 # 测试
@@ -133,18 +155,17 @@ cd backend && python scripts/download_models.py
 
 ## 架构边界
 
-- **四层架构**: Frontend (React SSE 真流式) → API (FastAPI) → Agent (LangGraph 1.x Supervisor 图) → Data (Milvus + BM25 + Neo4j + WeKnora/MCP 扩展源 + SQLite)
-- **Supervisor 编排** (`graph/supervisor.py`): intent →(闲聊/转人工短路)→ entity → **supervisor 节点用 bind_tools 语义调度 subagent**（ask_knowledge/ask_business/ask_troubleshoot/ask_claim，工具名与 docstring 由 profile 生成）→ **所有业务路径强制收敛 safety_compliance（红线，不可绕过）** → fusion。LLM 失败降级回静态 intent→agent 映射（`INTENT_TO_NODE`）。⚠️ 无 tool_calls 时走**正文兜底**（`supervisor_decision="direct"`）；曾存在的 `answer_directly` 工具从未被绑定进 bind_tools（prompt 要求调用一个不存在的工具 = 比不要求更糟），已删除
-- ⚠️⚠️ **"强制收敛 safety" 有两类例外，2026-10-21 实测补记**（黄金集合规声明覆盖率只有 95.8% 时才发现）：
-  - **短路路径绕过了安全层**：`transfer` 意图的 `short_circuit="answer_fusion"` 让它**整层跳过** safety_compliance → 而 `profile.transfer.handoff_text` 不含 4 个合规关键词中的任何一个 → 转人工的对外文案**一条声明都没有**。`general` 的 `short_circuit="general_conversation"` 不受影响（那个节点**有边**通向 safety）。
-  - **空答案路径曾整层跳过**：上游没给答案时 safety 直接 `return` → 免责声明/脱敏/保密提示全没有 → fusion 的兜底文案同样没有声明。
-  - 处置原则：**合规声明属于"每一条对外答案"**，所以补在**产出对外答案的那一层**（fusion），而不是去改拓扑硬让 transfer 过 safety（转人工本就没有业务 agent 产出答案）。守卫：`tests/agents/test_transfer_disclaimer_guard.py` + `tests/agents/test_safety_empty_answer_degradation.py`。
-  - ⭐ 教训：把"红线不可绕过"写进注释**不等于**它真的没被绕过 —— 要有一条**能测出来**的守卫，否则它只是一句愿望。
-- **HITL 诊断门** (`DiagnosticGateAgent`): 诊断等待用户输入 → `interrupt()` 挂图（状态持久化）→ SSE `interrupt` 事件下发追问 → 用户回复 → 后端检测挂起态走 `Command(resume)` 恢复。中断点放独立幂等 gate 节点，业务节点不重跑
-- **多轮记忆**: `AsyncSqliteSaver`（thread_id=conversation_id）承载会话状态；⚠️ 同步 SqliteSaver 在 astream_events/ainvoke 下直接 NotImplementedError。生产入口一律 `await get_graph_async()`（`get_graph()` 同步版无 checkpointer，仅测试）
-- **真流式** (`api/chat.py: _iter_graph_events`): `astream_events(v2)` 监听 `on_chat_model_stream`，答案节点白名单 `ANSWER_STREAM_NODES` 过滤（intent/entity 的元数据调用不放行）；safety 改写时前缀增量补发 + `replace` 事件兜底。⚠️ **token 来自 `utils/llm.py` 的 `streaming=True`，不是来自 Agent 的 `astream()`** —— 后者已于 2026-09-30 删除：LangGraph 对普通对象节点**只调 `__call__`**（探针实测），它那段"切块 + sleep"只是模拟流式，留着会让人以为可以删 `streaming=True`
-- **⚠️ 节点名 ≠ 输出键**（2026-09-30，ADR-0004）: 图节点名是 `troubleshooting`/`general_conversation`，而 `agent_outputs` 的键是 `troubleshoot`/`general`。映射由每个 agent 用 `BaseAgent.output_key` **自己声明**，不再靠 `name.replace("_agent","")` 推导（那玩意儿 5 个里错 2 个）。`supervisor.py` 恢复轮曾把**节点名**当输出键写进 `agent_outputs`，`fusion_priority` 永远读不到 → HITL 追问变兜底文案。新增 agent 必须同时声明 `output_key` 并登记 `fusion_priority` + `ANSWER_STREAM_NODES`，`tests/test_agent_output_keys.py` 交叉校验
-- **工具生态** (`agents/tools/registry.py`): builtin 工具 + MCP 动态工具（`mcp_client.py` tools/list 发现 → inputSchema 转 pydantic → StructuredTool，命名空间 `mcp_{server}_{tool}`，双层降级）；MCP 同时保留第 5 路检索源身份
+- **四层架构**: Frontend (React SSE 真流式) → API (FastAPI) → Kernel (LangGraph 1.x **3 节点单 agent 内核**) → Data (Milvus + BM25 + Neo4j + SQLite)
+- **⭐ 单 agent 内核** (`kernel/graph.py`): **3 个节点** —— `agent`（模型步，`bind_tools` 绑 5 个内置工具）→ `tools`（工具执行）→ `safety`（**唯一出口**，合规层强制收敛）。⚠️ 没有意图识别、没有实体抽取、没有派单、没有答案融合：内核**不问「这是什么问题」**，只问「下一个工具要不要调」
+  - **5 个内置工具** (`kernel/tools.py`): `knowledge_search` / `document_read` / `graph_query` / `ask_user` / `transfer_to_human`
+  - ⚠️ **`safety` 是唯一出口**：任何答案都必须过合规层（`kernel/safety.py`），由**领域包**声明常驻条款 / 条件条款 / 脱敏 / 保密 / 转人工 ⇒ 换一个垂类**不改产品代码**（守卫 `tests/kernel/`，`tests/test_domain_literal_scan.py`）
+  - ⭐ **合规声明属于"每一条对外答案"**（2026-10-21 实测教训的延续）：转人工文案、空答案兜底都必须带声明 —— 判据落在**产出答案的那一层**，不是"某条路径忘了绕过"。
+- **HITL**: 内核的 `ask_user` **工具**触发 `interrupt()` 挂图（状态持久化）→ SSE `interrupt` 事件下发追问 → 用户回复 → 后端检测挂起态走 `Command(resume)` 恢复。⚠️ 旧口径的"诊断 ReAct 门 + 诊断预算壳 + 诊断记忆"已随旧编排删除（切片 1）
+- **多轮记忆**: `AsyncSqliteSaver`（thread_id=conversation_id）承载会话状态，**checkpointer 库文件按包 id 隔离**；⚠️ 同步 SqliteSaver 在 astream_events/ainvoke 下直接 NotImplementedError。生产入口一律 `await get_kernel_graph_async()`（`get_kernel_graph()` 同步版无 checkpointer，仅测试）
+- **真流式** (`api/chat.py: _iter_graph_events`): `astream_events(v2)` 监听 `on_chat_model_stream`。⚠️ **token 来自 `utils/llm.py` 的 `streaming=True`**，不是来自 Agent 的 `astream()` —— 后者已于 2026-09-30 删除：LangGraph 对普通对象节点**只调 `__call__`**（探针实测），它那段"切块 + sleep"只是模拟流式，留着会让人以为可以删 `streaming=True`
+- **⭐ 迁移期闸门** (`api/migration.py`): 切片 1 起，员工对话 / 任务执行 / 名册 / 办公室 / 审批**显式 503** + 迁移载荷 `{"error":"migrating","slice":1,"restore_in":...}`；闸门长在**路由类**上（先于鉴权），停用清单 `DISABLED_PATHS` 是唯一真相源。守卫 `tests/test_slice1_migration_gate.py`（枚举全量路由）+ `tests_e2e/test_e2e_migration_gate.py`（真实进程）
+- **领域包** (`packs/`): `packs/<id>/pack.yaml` 声明 id / 欢迎语 / 推荐问题 / 条款 / 转人工受理组 / 岗位 / 图谱 schema；`app/packs/loader.py` 做字段级校验（不一致 = 拒绝加载，**不降级**）；存储按包 id 隔离（向量集合 / BM25 索引 / checkpointer 库文件）
+- **LLM 调用预算**: 典型问答 **2 次**（一次工具循环的模型步 + 一次作答），不多不少。守卫 `tests/test_llm_call_budget.py`（A 结构判据 + B 名册判据 + C 动态判据：HTTP 接缝 + 假 LLM 剧本 ⇒ 总调用数 == 2）
 - **可观测/溯源** (`observability/tracer.py` + `api/traces.py`): TraceCallbackHandler 自动采节点/LLM/工具 span（耗时/token）入 SQLite；SSE `sources` 事件下发检索来源（引用溯源）
 - **无路由多视图前端**，**视图注册表 `frontend/src/views.ts` 是唯一真相源**（加视图只改这一个文件）:
   - ⭐ **2026-10-29 双模块 IA 重塑**（SPEC `specs/ia-restyle-spec.md`，**推翻** `specs/brand-restyle-spec.md` 的三栏架构与双主题决策）：**左栏顶部两个模块入口**（知识库 / 虚拟员工，**水平按钮排布**：一条 `--bg-hover` 轨道 + 两个分段，激活段白底浮起 `var(--shadow-xs)`；等宽，因两模块字数不同 3 vs 4））+ **单左栏**（按模块渲染分组，底部设置区）+ 主画布（**无页头标题条**）+ **右抽屉**（详情走抽屉）+ **MessageDock 降级为纯通知 FAB**（点开通知抽屉，**不跳页**）。顶栏只剩品牌位 + 用户菜单；旧 `TopBar.tsx` / `StationRail.tsx` / `pages/OverviewPage.tsx` / `pages/KnowledgeBasePage.tsx` 已删
