@@ -37,10 +37,16 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from app.api.deps import UserContext, get_current_user, require_permission
+from app.api.migration import SliceDisabledRoute
 from app.tasks import repo
 from app.tasks.approval import SelfApprovalError
 
-router = APIRouter(prefix="/api", tags=["tasks"])
+# ⭐ 切片 1 的停用闸门（决策 71）：任务 / 审批 / 名册 / 办公室四组功能
+#   在切片 1 一律 503 + 迁移标记，切片 2/3 恢复。
+#   ⚠️ 闸门是**路由类**（`SliceDisabledRoute`）而不是 FastAPI 依赖 ——
+#     依赖返回 Response 在 FastAPI 0.141 已不短路（实测见 app/api/migration.py）。
+#   ⚠️ `/api/taskmeta/health`（就绪探针）**不在**停用清单里 ⇒ 仍可用。
+router = APIRouter(prefix="/api", tags=["tasks"], route_class=SliceDisabledRoute)
 
 
 # ============================================================

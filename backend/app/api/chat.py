@@ -38,12 +38,21 @@ from app.api.conversation import (
     set_pending_interrupt,
 )
 from app.api.deps import UserContext, get_current_user
+from app.api.migration import SliceChatIdentityRoute
 from app.domain.loader import get_profile
 from app.kernel.state import create_kernel_state
 from app.retrieval.context_index import numbered_entries
 from app.utils.security import mask_sensitive
 
-router = APIRouter(prefix="/api/chat", tags=["chat"])
+# ⭐ 切片 1 的**请求体身份闸门**（决策 71）：带 `employee_id`（员工对话，
+#   切片 2 回来）或 `task_id`（任务身份对话，切片 3 回来）的对话一律 503。
+#   ⚠️ 闸门是**路由类**而不是端点体里的 if —— 闸门必须**先于鉴权**
+#     且**随 router 走**（最小测试应用里也生效）。
+router = APIRouter(
+    prefix="/api/chat",
+    tags=["chat"],
+    route_class=SliceChatIdentityRoute,
+)
 
 
 class ChatRequest(BaseModel):
@@ -1451,6 +1460,13 @@ async def chat(
             _stream_error("消息不能为空", body.task_id or ""),
             media_type="text/event-stream",
         )
+
+    # ⭐ 切片 1：**员工对话**与**任务身份对话**的停用闸门在**路由类**上
+    #   （`SliceChatIdentityRoute`，见 app/api/migration.py）—— 判据在
+    #   **请求体**里（employee_id / task_id），不是路径 ⇒ 路径闸门看不见它。
+    #   ⚠️ 这里**不再**重复判一次：一个行为只能有一个生产点。
+    #   ⚠️ 普通对话（无身份）不受影响 ⇒ 鉴权照旧，不会把「登录过期」
+    #     错报成「功能升级中」。
 
     # ⭐⭐ 检索证据态注入点 —— **仅 E2E**（2026-11-23）
     #   契约见 app/agents/evidence_injection.py（环境变量名/头名/档位逐字）。
