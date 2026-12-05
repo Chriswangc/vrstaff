@@ -102,6 +102,11 @@ LITERAL_OWNERS: dict[str, int] = {
     "app/agents/deep_employee.py": 2,
     "app/agents/employees.py": 2,
     "app/api/extensions.py": 2,
+    # ⚠️ chat.py 的命中项是**助手自称**「小助手」（旧画像的 6 个角色名之一）。
+    #   它不是内核该硬编码的东西，但**前端也有同一份**
+    #   （frontend/src/stores/chat.ts 的 currentRole 默认值）⇒ 改一处会两边不一致。
+    #   ⇒ 归属切片 2：随身份档一起改成「从包声明读自称」，前后端同批改。
+    "app/api/chat.py": 2,
     "app/domain/employees_profiles/": 2,
     "app/memory/org_facts.py": 2,
     "app/tasks/repo.py": 3,

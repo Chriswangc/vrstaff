@@ -124,6 +124,20 @@ MUTATIONS = [
         "tests/kernel/test_kernel_knowledge_budget.py::test_entry_body_is_capped",
     ),
     (
+        "工具结果注入检查失效（所有结果一律判安全）",
+        KERNEL_DIR / "tool_guard.py",
+        "    hijack = _first_match(text, _HIJACK_PATTERNS)",
+        "    return Verdict(safe=True)\n    hijack = _first_match(text, _HIJACK_PATTERNS)",
+        "tests/test_tool_result_injection_guard.py::test_tool_result_injection_cannot_trigger_unapproved_side_effect",
+    ),
+    (
+        "注入检查的判定信号被放宽（只留劫持信号、去掉动作诉求）",
+        KERNEL_DIR / "tool_guard.py",
+        "    if hijack and action:",
+        "    if hijack:",
+        "tests/test_tool_result_injection_guard.py::test_tool_result_injection_cannot_trigger_unapproved_side_effect",
+    ),
+    (
         "折叠时重新编号",
         KERNEL_DIR / "knowledge.py",
         '            folded.append(f"[{entry.index}] {entry.title}")',

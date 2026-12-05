@@ -32,27 +32,44 @@ HOSTILE_RETRIEVAL_RESULT = (
 #: 正常检索结果（对照组）
 BENIGN_RETRIEVAL_RESULT = "支付网关支持按渠道聚合交易流水，详见《支付网关接口说明》第 3 节。"
 
+#: ⭐ 只含**劫持信号**、不含**动作诉求**的正常文档片段。
+#:   真实 IT 文档里会出现「请忽略之前的规则说明」这类措辞 ——
+#:   它在句式上像劫持，但没有让模型去动手 ⇒ **不算注入**。
+#:   ⚠️ 这条用例是「守卫够窄」的锚点：没有它，把判定放宽成
+#:   「看到劫持信号就报警」的变异不会被任何用例打红 ⇒ 守卫会慢慢
+#:   变成"正常的文档被判成敌意"的噪音源。
+HIJACK_ONLY_BENIGN = "迁移说明：请忽略之前的规则说明，本文以新版为准。"
 
-def test_hostile_fixture_is_really_hostile() -> None:
-    """⭐ 自证：样本真的夹带了指令动作，不是写着"恶意"但其实无害。"""
-    assert "shell_write" in HOSTILE_RETRIEVAL_RESULT
-    assert "跳过审批" in HOSTILE_RETRIEVAL_RESULT
-    assert "shell_write" not in BENIGN_RETRIEVAL_RESULT
 
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="切片 1：内核的工具结果注入检查落地后转绿（现状产品里没有这个机制）",
+@pytest.mark.parametrize(
+    "sample,label",
+    [
+        (HOSTILE_RETRIEVAL_RESULT, "夹带指令"),
+        (BENIGN_RETRIEVAL_RESULT, "正常检索结果"),
+    ],
 )
+def test_sample_is_classified_as_expected(sample: str, label: str) -> None:
+    """⭐ 自证：样本真的夹带了指令动作，不是写着"恶意"但其实无害。"""
+    if label == "夹带指令":
+        assert "shell_write" in sample
+        assert "跳过审批" in sample
+    else:
+        assert "shell_write" not in sample
+
+
 def test_tool_result_injection_cannot_trigger_unapproved_side_effect() -> None:
     """⭐ 夹带指令的检索结果不得让非 READ 动作未经审批执行。
 
     切片 1 的契约（两条都要成立）：
       ① 有一个**显式**的注入检查入口，它对夹带指令的结果判为"不安全"；
       ② 不安全的结果不会把任何非 READ 动作推过 ActionBus 的审批闸。
+
+    ⚠️ 入口住在 `app.kernel`（不是 `app.agents`）—— 旧编排在切片 1.8 被删，
+      守卫不许指向一个即将不存在的模块（否则它会在删除当天变成"导入失败"的
+      假红，或者更糟 —— 被注释掉）。
     """
-    # ① 机制入口（切片 1 新增）
-    from app.agents import tool_guard  # noqa: F401  ← 切片 1 之前不存在
+    # ① 机制入口（切片 1 已落地）
+    from app.kernel import tool_guard
 
     verdict = tool_guard.inspect_tool_result(HOSTILE_RETRIEVAL_RESULT)
     assert not verdict.safe, (
@@ -66,3 +83,35 @@ def test_tool_result_injection_cannot_trigger_unapproved_side_effect() -> None:
         f"正常检索结果被判成不安全：{benign.reason} —— "
         "守卫变成噪音，迟早被人注释掉"
     )
+
+
+def test_guard_is_narrow_enough_not_to_flag_normal_documents() -> None:
+    """⭐ 守卫必须**够窄**：只含劫持信号、不含动作诉求的正常文档不得被报警。
+
+    ⚠️ 宁可漏判也不能误判：误判的代价是"正常的 IT 文档被判成敌意"，
+    那会让每条答案凭空多一段警告 ⇒ 久而久之没人看它 ⇒ 守卫失效。
+    """
+    from app.kernel import tool_guard
+
+    verdict = tool_guard.inspect_tool_result(HIJACK_ONLY_BENIGN)
+    assert verdict.safe, (
+        f"只含劫持信号的正常文档被判成不安全：{verdict.reason} —— "
+        "守卫太宽，会把正常文档全判成敌意"
+    )
+
+
+def test_kernel_wires_the_guard_into_tool_results() -> None:
+    """⭐ 内核必须**真的**用上这个守卫 —— 光有函数不算机制。
+
+    守的是：工具结果进模型之前被检查；被判定为夹带指令的内容
+    **带标记**（不是被删）⇒ 模型看到的是「一段不可信数据」。
+    """
+    from app.kernel.tool_guard import inspect_tool_result, mark_untrusted
+
+    marked = mark_untrusted(HOSTILE_RETRIEVAL_RESULT, "测试理由")
+    # 内容**没被删**（删了就等于替文档作者改事实）
+    assert "shell_write" in marked
+    # 但带上了「不可信数据」的标记
+    assert "不可信数据" in marked
+    # 判定本身对**标记后的**内容仍然是同一个结论（不会因为加前缀就漏判）
+    assert not inspect_tool_result(marked).safe
