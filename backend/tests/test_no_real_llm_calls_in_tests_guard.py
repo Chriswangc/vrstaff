@@ -82,7 +82,11 @@ LLM_EXEMPT: dict[str, str] = {
     "test_llm_client_cache.py": "测的正是客户端缓存（不发请求）",
     "test_llm_usage_switch_guard.py": "静态守卫：断言配置里怎么写 LLM",
     "test_llm_call_budget.py": "静态守卫：断言请求路径有几个调用模块",
-    "tests_e2e/test_real_llm_smoke.py": "**真模型冒烟**（切片 1 验收用，需 .env 有 key）",
+    "tests_e2e/test_real_llm_smoke.py": (
+        "**真模型冒烟**（切片 1 验收用，需 .env 有 key）—— "
+        "⚠️ 该文件**尚未创建**（验收阶段才建）⇒ 这条是**预登记**："
+        "文件一旦出现即自动生效，不用改代码"
+    ),
     # ---- 以下 8 条是「结构上可能连、实测当前不连」的显式登记（2026-12-06）----
     # ⚠️ 理由一律写清「为什么不连」；且**运行时守卫兜底**
     #    （`tests/_llm_http_guard.py` + conftest 接线）会拦住任何真发出去的请求
@@ -116,6 +120,10 @@ LLM_EXEMPT: dict[str, str] = {
     ),
     "test_trace_run_attribution.py": (
         "测的就是 chat_invoke 的 span 归属，传入的是假模型 ⇒ 不发请求"
+    ),
+    "test_employee_retrieval_results_guard.py": (
+        "员工节点的 LLM 调用挂在工具分支（本次未走到），检索被 stub；"
+        "2026-12-06 httpx 运行时探针实测该文件 0 请求"
     ),
 }
 
@@ -232,18 +240,42 @@ def _stub_targets(tree: ast.AST) -> tuple[set[str], set[str]]:
     return paths, attrs
 
 
-def _has_llm_stub(source: str, tree: ast.AST) -> bool:
-    """文件级闸门：显式的假模型 / 教学 seam。"""
-    if any(marker in source for marker in ("FakeLLM", "FakeChatModel", "hermetic")):
-        return True
-    # 教学模块的 seam：`module.get_llm = lambda: mock`
+def _has_llm_stub(tree: ast.AST) -> bool:
+    """文件级闸门：显式的假模型 / hermetic 探针 / 教学 seam。
+
+    ⭐ **判据必须是 AST 级的**（不是"源码里出现过这个词"）:
+      否则 docstring 里写一句「本文件用 FakeLLM 替身」就会**白送一个闸门**
+      ⇒ 判据过宽 ⇒ 满地漏报 ⇒ 守卫变成装饰。
+    """
     for node in ast.walk(tree):
-        if not isinstance(node, ast.Assign):
-            continue
-        for target in node.targets:
-            if isinstance(target, ast.Attribute) and target.attr in _LLM_EXIT_NAMES:
+        # ① `hermetic(...)` 探针（本仓的「外部依赖闸门」入口）
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            if node.func.id == "hermetic":
                 return True
+        # ② 假模型：`class _FakeLLM(...)` / `FakeChatModel(...)` / 引用同名标识符
+        if isinstance(node, ast.ClassDef) and _looks_like_fake_llm(node.name):
+            return True
+        if isinstance(node, ast.Name) and _looks_like_fake_llm(node.id):
+            return True
+        if isinstance(node, ast.Attribute) and _looks_like_fake_llm(node.attr):
+            return True
+        # ③ 教学模块的 seam：`module.get_llm = lambda: mock`
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Attribute) and target.attr in _LLM_EXIT_NAMES:
+                    return True
     return False
+
+
+def _looks_like_fake_llm(name: str) -> bool:
+    """这个标识符像不像「假 LLM」？
+
+    ⭐ 只认**代码里的标识符**（类名 / 变量名 / 属性名）——
+      docstring 与注释里的文字不算（见 `_has_llm_stub` 的说明）。
+    """
+    if "fake" not in name.lower():
+        return False
+    return any(k in name.lower() for k in ("llm", "chatmodel", "chat_model"))
 
 
 def _executed_llm_agents(tree: ast.AST, llm_classes: dict[str, str]) -> set[str]:
@@ -310,7 +342,7 @@ def _offenders(path: Path, llm_classes: dict[str, str]) -> list[str]:
     gated_paths = {p for p in paths if p.rsplit(".", 1)[-1] in _LLM_EXIT_NAMES}
     gated_attrs = {a for a in attrs if a in _LLM_EXIT_NAMES}
 
-    if _has_llm_stub(source, tree):
+    if _has_llm_stub(tree):
         return []
 
     # 直接调出口：只要闸门打在出口上（任意模块）即放行
@@ -457,3 +489,53 @@ def test_allows_file_that_never_calls_agent(tmp_path):
         "    assert 1 + 1 == 2\n",
     )
     assert not _offenders(fake, _llm_class_index()), "不调 agent 的文件不该被报出来"
+
+
+def test_docstring_mentioning_fake_llm_is_not_a_gate(tmp_path):
+    """⭐ **docstring 里提到 `FakeLLM` 不算闸门**。
+
+    ⇒ 判据必须是 AST 级的：否则「在文档里写一句『本文件用 FakeLLM 替身』」
+    就能白送一个闸门 ⇒ 守卫漏报 ⇒ 装饰品。
+    """
+    fake = _write(
+        tmp_path,
+        "test_fake_docstring.py",
+        '"""本文件用 FakeLLM 替身（其实没有）。"""\n'
+        "\n"
+        "from app.agents.knowledge import KnowledgeAgent\n"
+        "\n"
+        "def test_runs_agent():\n"
+        "    agent = KnowledgeAgent()\n"
+        "    out = agent({'messages': [], 'intent': 'knowledge'})\n"
+        "    assert out\n",
+    )
+    problems = _offenders(fake, _llm_class_index())
+    assert problems, "只在 docstring 里提到 FakeLLM 不该被当成闸门"
+
+
+def test_exemption_table_has_no_ambiguous_file_names():
+    """⭐ 豁免表按**文件名**匹配 ⇒ 同名文件会一起被豁免。
+
+    ⇒ 表里每个条目在 `tests/` 下必须**唯一**，否则一个同名的新文件
+    会**白拿**豁免（豁免表就变成了「真隐患的藏身处」）。
+    """
+    by_name: dict[str, list[str]] = {}
+    for path in TESTS_DIR.rglob("test_*.py"):
+        by_name.setdefault(path.name, []).append(_rel(path))
+
+    ambiguous = []
+    for entry in LLM_EXEMPT:
+        if "/" in entry:  # 跨目录条目按路径匹配，不受同名影响
+            continue
+        hits = by_name.get(entry, [])
+        if len(hits) > 1:
+            ambiguous.append((entry, hits))
+    assert not ambiguous, (
+        f"豁免表里的文件名在 tests/ 下不唯一 ⇒ 同名文件会白拿豁免: {ambiguous}"
+    )
+
+
+def test_every_exemption_entry_is_justified():
+    """⭐ 豁免条目**必须逐条写理由** —— 空理由的豁免等于没有豁免。"""
+    empty = [name for name, reason in LLM_EXEMPT.items() if not reason.strip()]
+    assert not empty, f"豁免条目没有写理由: {empty}"

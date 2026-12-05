@@ -40,6 +40,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from tests._hermetic import _SEAM_TARGETS, SEAM_HTTP_SEND
+
 EXEMPT_MARKER = "real_llm"
 
 #: 路径里出现这些片段 ⇒ 这是 LLM 供应商的端点
@@ -68,7 +70,12 @@ def _is_llm_url(url: str) -> bool:
 
 
 def install() -> None:
-    """装 httpx 探针（幂等）。"""
+    """装 httpx 探针（幂等）。
+
+    ⭐ 接缝目标**不在这里硬编码** —— 取自 `tests/_hermetic.py` 的接缝登记表
+      （`SEAM_HTTP_SEND`）⇒ 「httpx 是出站 HTTP 的接缝」只有**一处**真相源。
+      本守卫与 `hermetic(...)` 探针装的是**同一个**接缝。
+    """
     global _installed
     if _installed:
         return
@@ -77,6 +84,7 @@ def install() -> None:
     except ImportError:  # pragma: no cover —— 裸环境没 httpx 就跳过
         return
 
+    targets = _SEAM_TARGETS[SEAM_HTTP_SEND]
     orig_send = httpx.Client.send
     orig_asend = httpx.AsyncClient.send
 
@@ -93,8 +101,11 @@ def install() -> None:
         _record(getattr(request, "url", ""))
         return await orig_asend(self, request, *args, **kwargs)
 
-    httpx.Client.send = send  # type: ignore[method-assign]
-    httpx.AsyncClient.send = asend  # type: ignore[method-assign]
+    for target in targets:
+        if target == "httpx.Client.send":
+            httpx.Client.send = send  # type: ignore[method-assign]
+        elif target == "httpx.AsyncClient.send":
+            httpx.AsyncClient.send = asend  # type: ignore[method-assign]
     _installed = True
 
 
