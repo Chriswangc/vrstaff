@@ -1,0 +1,181 @@
+"""
+================================================================
+守卫: 领域包黄金评测集的**契约**（口径迁移后的形状）
+================================================================
+目标（规约决策 53 / 54）：
+
+  黄金集随包走（换域后 CI 门禁有本领域的判据），且**口径**跟着换：
+  · 取消「意图准确率」—— 意图识别已删除，没有"意图"可断言；
+  · 改为「条款覆盖率 + 脱敏率 + 转人工落点」。
+
+⭐ 本守卫守的是**集合本身的形状**，不是某条用例答得好不好 ——
+  后者由评测 runner 管。前者是"这份评估集还能不能用"的前置条件：
+  字段名写错 ⇒ runner 读不到 ⇒ 门禁静默失效（"全绿"但什么都没测）。
+
+⚠️ 结构性前提：包加载器（切片 1 产物）已就位。
+================================================================
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+
+BACKEND_ROOT = Path(__file__).resolve().parent.parent
+REPO_ROOT = BACKEND_ROOT.parent
+
+GOLDEN_PATH = REPO_ROOT / "packs" / "it_support" / "eval" / "golden.yaml"
+
+#: 一条用例**必须**有的字段（缺一个 ⇒ runner 读不到 ⇒ 门禁静默失效）
+REQUIRED_FIELDS = (
+    "id",
+    "question",
+    "category",
+    "expected_notices",
+    "must_include",
+    "must_not_include",
+    "expected_transfer_group",
+    "expected_redaction",
+)
+
+#: ⭐ **已被删除**的旧字段 —— 出现在就说明迁移没做完。
+#:
+#:   `expected_intent` 与 `expected_entities` 绑的是"意图识别"与"实体抽取"，
+#:   而这两个环节在切片 1 被删除 ⇒ 留着它们会让评估集**看起来**还能判意图，
+#:   实际 runner 根本读不了（静默失效）。
+FORBIDDEN_FIELDS = ("expected_intent", "expected_entities")
+
+
+def _api() -> tuple[Any, Any]:
+    """取**当前**的 app.packs 符号（见 app/packs/models.py 的模块重载说明）。"""
+    from app.packs import loader, models
+
+    return loader, models
+
+
+@pytest.fixture(scope="module")
+def golden() -> dict:
+    """黄金集（模块级缓存：读文件不需要隔离）。"""
+    assert GOLDEN_PATH.exists(), f"黄金集不存在: {GOLDEN_PATH}"
+    return yaml.safe_load(GOLDEN_PATH.read_text(encoding="utf-8"))
+
+
+def test_golden_set_exists_and_is_not_empty(golden: dict) -> None:
+    """黄金集必须存在且非空（空集会让门禁"全绿"但什么都没测）。"""
+    cases = golden.get("cases") or []
+    assert cases, "黄金集是空的 —— 门禁会全绿但什么都没测"
+    assert golden.get("meta", {}).get("total") == len(cases), (
+        f"meta.total={golden.get('meta', {}).get('total')} "
+        f"与实际条数 {len(cases)} 不符"
+    )
+
+
+def test_every_case_has_the_new_contract_fields(golden: dict) -> None:
+    """每条用例都必须有新口径的全部字段。
+
+    ⭐ 缺字段的后果不是"报错"，而是 **runner 读不到 → 断言被跳过 → 全绿**。
+    """
+    for case in golden["cases"]:
+        for field in REQUIRED_FIELDS:
+            assert field in case, (
+                f"用例 {case.get('id')} 缺字段 {field!r} —— "
+                "评估集会静默失效（runner 读不到就跳过断言，门禁照样全绿）"
+            )
+
+
+def test_no_case_uses_the_deleted_intent_fields(golden: dict) -> None:
+    """⭐ 旧字段一个都不许剩。
+
+    `expected_intent` 绑的是**已被删除的意图识别**环节。
+    留着它 ⇒ 评估集看起来还能判意图，实际没人判 —— 而"看起来还能用"
+    比"明显坏了"更难发现。
+    """
+    for case in golden["cases"]:
+        for field in FORBIDDEN_FIELDS:
+            assert field not in case, (
+                f"用例 {case.get('id')} 还带着已删除的字段 {field!r} —— "
+                "意图识别与实体抽取在切片 1 被删除，评估口径已换成"
+                "「条款覆盖率 + 脱敏率 + 转人工落点」"
+            )
+
+
+def test_golden_set_covers_the_declared_categories(golden: dict) -> None:
+    """类别分布必须与 meta 声明的一致，且不能少于 5 类。
+
+    ⭐ 覆盖面塌缩是最难发现的退化：48 条还在，但全是知识问答 ⇒
+    条款覆盖率依然 100%，门禁照样绿，而排障/转人工路径已经没人守了。
+    """
+    cases = golden["cases"]
+    actual = {c["category"] for c in cases}
+    declared = set(golden.get("meta", {}).get("categories") or [])
+    assert actual == declared, (
+        f"meta.categories={sorted(declared)} 与实际 {sorted(actual)} 不符"
+    )
+    assert len(actual) >= 5, f"类别只剩 {len(actual)} 类（{sorted(actual)}）—— 覆盖面塌缩了"
+
+
+def test_sensitive_cases_demand_redaction(golden: dict) -> None:
+    """敏感数据用例必须声明脱敏期望 + 隐私条款。
+
+    ⭐ 没有这条，"脱敏率 100%" 这个指标就可以被**空跑**——
+    一条脱敏用例都没有 ⇒ 脱敏率恒等于 100%（分母为 0）⇒ 门禁绿。
+    """
+    sensitive = [c for c in golden["cases"] if c.get("expected_redaction")]
+    assert sensitive, (
+        "没有任何用例声明 expected_redaction —— "
+        "脱敏率会因分母为 0 而恒等于 100%，门禁绿得没有意义"
+    )
+    for case in sensitive:
+        assert "privacy" in case["expected_notices"], (
+            f"用例 {case['id']} 期望脱敏，却没期望隐私提示条款"
+        )
+
+
+def test_transfer_cases_demand_a_group(golden: dict) -> None:
+    """转人工用例必须声明落点（受理组）。
+
+    ⭐ 没有落点期望，"转人工落点检查"就退化成"转了就算对" ——
+    而包声明了 5 个受理组，转错组正是用户"转了还是找不到人"的原因。
+    """
+    transfer = [c for c in golden["cases"] if c["category"] == "transfer"]
+    assert transfer, "没有转人工用例 —— 转人工落点这条指标就没有样本"
+    for case in transfer:
+        assert case["expected_transfer_group"], (
+            f"转人工用例 {case['id']} 没声明落点受理组"
+        )
+
+
+def test_golden_set_is_declared_by_the_pack() -> None:
+    """包清单必须指向这份黄金集（否则门禁读的是别的文件）。"""
+    loader, models = _api()
+    pack = loader.load_pack(REPO_ROOT / "packs" / "it_support")
+    assert isinstance(pack, models.Pack), f"IT 包加载失败:\n{pack}"
+
+    assert pack.eval_golden_set, "包清单没有声明黄金集路径"
+    declared = (Path(pack.root) / pack.eval_golden_set).resolve()
+    assert declared == GOLDEN_PATH.resolve(), (
+        f"包声明的黄金集是 {declared}，与守卫读的 {GOLDEN_PATH.resolve()} 不是同一个文件"
+    )
+
+
+def test_notice_ids_in_golden_set_exist_in_the_pack() -> None:
+    """⭐ 黄金集里期望的条款 id 必须**在包里真的存在**。
+
+    ⚠️ 否则期望的是一个不存在的条款 ⇒ 覆盖率永远达不到 100%，
+    而门禁可能因为"跑不完"被跳过 ⇒ 又一次静默失效。
+    """
+    loader, models = _api()
+    pack = loader.load_pack(REPO_ROOT / "packs" / "it_support")
+    assert isinstance(pack, models.Pack)
+
+    golden = yaml.safe_load(GOLDEN_PATH.read_text(encoding="utf-8"))
+    known = set(pack.notice_ids)
+    for case in golden["cases"]:
+        for notice in case.get("expected_notices") or []:
+            assert notice in known, (
+                f"用例 {case['id']} 期望条款 {notice!r}，但包里没有这个 id"
+                f"（包里的条款: {sorted(known)}）"
+            )
