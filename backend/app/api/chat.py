@@ -39,7 +39,7 @@ from app.api.conversation import (
 )
 from app.api.deps import UserContext, get_current_user
 from app.domain.loader import get_profile
-from app.graph.state import create_initial_state
+from app.kernel.state import create_kernel_state
 from app.retrieval.context_index import numbered_entries
 from app.utils.security import mask_sensitive
 
@@ -548,14 +548,33 @@ def _transfer_payload(
     intent: str,
     reason: str = "",
     target: str | None = None,
+    *,
+    group_id: str = "",
 ) -> dict:
     """
     构造 transfer 事件负载 (前端据此渲染转交动画 + 角色切换)
 
     target: safety 层已解析的受理组; 缺省时回落到本模块的兜底映射,
     供"还没跑到 safety"的用户主动转人工路径使用。
+
+    ⭐ `group_id`: **内核路径**用它 —— 内核的 `transfer_to_human` 工具选的是
+      **包里的受理组 id**（`pack.safety.transfer.groups`），而旧路径按
+      **intent** 映射（`TRANSFER_HANDOFF[intent]`）。
+      ⇒ 两个口径不能混用，但**载荷只能有一个生产点**
+      （守卫 `tests/test_promise_honesty.py`：chat.py 里的 transfer 事件
+      字段只允许出现一次 ⇒ 否则某条路径会漏字段，
+      界面在某些路径上又变回写死时限）。
+      ⚠️ 本函数的文档字符串里也**不能**出现那个字面量 ——
+        守卫是**正则扫源码**，文档里写一遍就被算成第二个生产点。
     """
     key = intent or "general"
+    if not target and group_id:
+        from app.packs.runtime import get_active_pack
+
+        pack = get_active_pack()
+        groups = {g.id: g for g in pack.safety.transfer.groups}
+        group = groups.get(group_id)
+        target = group.name if group else group_id
     if not target:
         from app.agents.safety import TRANSFER_HANDOFF
 
@@ -580,16 +599,41 @@ def _transfer_payload(
 
 
 async def _get_graph_for_stream():
-    """
-    获取流式用图 (模块级 seam — 测试 patch 点)
+    """获取流式用图 (模块级 seam — 测试 patch 点)
 
-    优先 router.get_graph_async (带 AsyncSqliteSaver checkpoint);
-    fake router (测试注入的 stub 模块只有 get_graph) 自动回退。
+    ⭐ 切片 1：**对话路径改指单 agent 内核**（`app/kernel/`）。
+      旧编排（`app/graph/`）在 1.8 随「停用 + 清理」一并删除。
+
+    生产入口一律 `await get_kernel_graph_async()`（带 AsyncSqliteSaver
+    checkpointer，thread_id=conversation_id）；fake router（测试注入的 stub）
+    自动回退到同步版。
     """
-    from app.graph import router as router_mod
-    if hasattr(router_mod, "get_graph_async"):
-        return await router_mod.get_graph_async()
-    return router_mod.get_graph()
+    from app.kernel import router as kernel_router
+
+    if hasattr(kernel_router, "get_kernel_graph_async"):
+        return await kernel_router.get_kernel_graph_async()
+    return kernel_router.get_kernel_graph()
+
+
+#: 内核节点 → 展示信息（**唯一**的步骤文案来源）
+#:
+#: ⭐ 规约决策 10：意图与角色不再是概念 ⇒ 不再有「识别意图 / 抽取实体 /
+#:   知识管家 / IT 工程师」这类**角色步骤**。界面上只剩**工具时间线**
+#:   （`step` 事件，载荷 `{stage,name,detail,ms}`，见规约决策 11）。
+#:
+#: ⚠️ 这三个标签只描述「内核在做什么」，与领域无关 ⇒ 领域包不需要改这里。
+KERNEL_NODE_INFO: dict[str, dict[str, str]] = {
+    "agent": {"label": "理解与作答", "desc": "读取资料并组织答案"},
+    "tools": {"label": "调用工具", "desc": "检索知识库与图谱"},
+    "safety": {"label": "合规检查", "desc": "补齐声明与脱敏"},
+}
+
+#: 内核路径下对外显示的「谁在说话」。
+#:
+#: ⭐ 规约决策 10：意图与角色不再是概念 ⇒ 不再按 intent 切角色条。
+#:   这个常量只是让 `done` / `interrupt` 事件仍带一个**稳定**的角色字段
+#:   （前端链路带要读它），不是「角色机制」的残留。
+KERNEL_ROLE_NAME = "小助手"
 
 
 def _node_output(event: dict) -> dict:
@@ -624,78 +668,117 @@ def _node_output(event: dict) -> dict:
 
 async def _iter_graph_events(graph, state, config: dict | None = None):
     """
-    统一的图事件迭代器 (Phase 1 真流式核心)
+    统一的图事件迭代器（**内核图**）
 
-    产出 ("token", node, content) / ("step", node, node_output) 三元组:
+    产出四类事件：
 
-    - 优先 graph.astream_events(version="v2"): 真流式路径。
-      * on_chat_model_stream → 过滤 ANSWER_STREAM_NODES → 实时 token
-        (TTFT = LLM 首个 token, 而非"整个节点跑完")
-      * on_chain_end → 与 updates 模式同形的节点输出 → step 事件
-    - 回退 graph.astream(stream_mode="updates"): 兼容只实现 astream 的
-      fake graph (测试替身), 无 token 事件 (行为与 Phase 1 之前一致)。
+    | 形态 | 含义 |
+    |---|---|
+    | `("token", node, text)` | 答案正文增量（来自 LLM 自身的 streaming） |
+    | `("reasoning", node, {"label","desc"})` | 「正在思考」的单行指示 |
+    | `("step", node, {"stage","name","detail","ms"})` | **工具活动**（规约决策 11 的载荷） |
+    | `("final", node, {"messages","citations","safety_checks"})` | 合规层之后的最终答案 |
 
-    ⚠️ 判别用 isinstance(CompiledStateGraph) 而非 hasattr: MagicMock 会
-    自动生成任意属性并预配置 __aiter__ (异步迭代静默返回空), hasattr
-    探测对测试替身永远为真且不报错。
+    ⚠️ **token 的两个坑**（实测踩出来的，写在这里免得又被改回去）：
 
-    config: LangGraph 运行配置 (Phase 3: thread_id=conversation_id
-    驱动 checkpointer 的会话状态隔离)
+      1. ⭐ **工具步的正文不能流给用户**：内核的 agent 节点会调模型**两次**
+         （先要工具、再收尾作答）⇒ 同一条消息流里混着「工具步的思考文字」
+         与「最终答案」。前者流出去的症状是"用户先看到一段半截的思考，
+         再看到答案"。
+         ⇒ 做法：按**消息 id** 缓冲正文，等 `on_chat_model_end` 拿到这条
+           消息的完整形态再决定 —— 带 `tool_calls` 的**丢弃**，不带
+           的**按原分片逐条吐出**（分片粒度保留 ⇒ 前端仍拿到多个 token 事件）。
+
+      2. `event["output"]` 实测恒为 None，真正的节点返回值在
+         `event["data"]["output"]`，而且每个节点会触发 3 次 `on_chain_end`
+         （LLM 层 / 链层 / 节点层）⇒ **只认 dict**。
+
+    config: LangGraph 运行配置（thread_id=conversation_id 驱动 checkpointer
+    的会话状态隔离）
     """
     from langgraph.graph.state import CompiledStateGraph
 
+    def _tool_steps(node_name: str, out: dict, sent: int):
+        """把节点输出里的工具活动（累计列表）转成**增量**的 step 事件。"""
+        items = list(out.get("tool_events") or [])
+        for item in items[sent:]:
+            yield (
+                "step",
+                node_name,
+                {
+                    "stage": item.get("stage", "tool_call"),
+                    "name": item.get("name", ""),
+                    "detail": item.get("detail", ""),
+                    "ms": item.get("ms", 0),
+                },
+            )
+        return len(items)
+
     if isinstance(graph, CompiledStateGraph):
-        seen_nodes: set[str] = set()
-        # ⭐ 单行"正在思考"指示用的独立集合 —— 不能复用 seen_nodes,
-        #   否则 on_chain_start 先把节点标记掉, 随后的 on_chain_end 就发不出
-        #   step 事件了 (思考面板会永远停在"正在思考")
         started_nodes: set[str] = set()
-        # ⭐ config 兜底 {}: langgraph 的 overload 不收 None (None 与 {} 运行时等价)
-        # version Literal: langgraph 类型演进, str "v2" 运行时正确
+        # 已发出的工具活动条数（step 事件按**增量**发，不重发）
+        sent_tool_events = 0
+        # 消息 id → 该消息已缓冲的正文分片
+        pending_text: dict[str, list[str]] = {}
+        # 消息 id → 是否见过 tool_call 分片
+        pending_toolish: set[str] = set()
+
         async for event in graph.astream_events(state, version="v2", config=config or {}):  # type: ignore[call-overload]
             etype = event.get("event", "")
             meta = event.get("metadata") or {}
             node = meta.get("langgraph_node", "")
 
-            # 节点一开始跑就推"正在思考", 前端只保留最新一条 (动态单行, 不堆积)
-            if etype == "on_chain_start" and node in STEP_INFO and node not in started_nodes:
+            # 节点一开始跑就推"正在思考"，前端只保留最新一条
+            if etype == "on_chain_start" and node in KERNEL_NODE_INFO and node not in started_nodes:
                 started_nodes.add(node)
-                yield ("reasoning", node, {
-                    "label": STEP_INFO[node]["label"],
-                    "desc": STEP_INFO[node]["desc"],
-                })
+                yield ("reasoning", node, KERNEL_NODE_INFO[node])
 
-            if etype == "on_chat_model_stream" and node in _streaming_nodes():
+            if etype == "on_chat_model_stream" and node == "agent":
                 chunk = (event.get("data") or {}).get("chunk")
                 content = getattr(chunk, "content", "") or ""
+                if not isinstance(content, str):
+                    content = str(content)
+                mid = getattr(chunk, "id", None) or "__anon_agent__"
+                if getattr(chunk, "tool_call_chunks", None):
+                    pending_toolish.add(mid)
+                    continue
                 if content:
-                    yield ("token", node, content)
+                    pending_text.setdefault(mid, []).append(content)
 
-            elif (
-                etype == "on_chain_end"
-                and event.get("name") == node
-                and node in STEP_INFO
-                and node not in seen_nodes
-            ):
-                # ⚠️ seen_nodes 只能在**真的拿到节点返回值时**才打标。
-                # 每个节点会触发 3 次 on_chain_end, 前两次的 output 是
-                # 结构化对象/字符串而不是 dict; 若在这里就 add, 第三次
-                # (唯一带 intent/entities 的那层) 会被 seen_nodes 挡掉,
-                # 于是面板永远显示默认值 —— 正是这个 bug 的成因。
+            elif etype == "on_chat_model_end" and node == "agent":
+                # ⭐ 这一步决定「工具步的正文要不要流给用户」
+                out = (event.get("data") or {}).get("output")
+                msg = out[0] if isinstance(out, (list, tuple)) and out else out
+                mid = getattr(msg, "id", None) or "__anon_agent__"
+                has_tool_calls = bool(getattr(msg, "tool_calls", None))
+                if has_tool_calls or mid in pending_toolish:
+                    pending_text.pop(mid, None)
+                else:
+                    for piece in pending_text.pop(mid, []):
+                        yield ("token", node, piece)
+                pending_toolish.discard(mid)
+
+            elif etype == "on_chain_end" and event.get("name") == node:
                 out = _node_output(event)
                 if not out:
                     continue
-                seen_nodes.add(node)
-                yield ("step", node, out)
+                if node == "tools":
+                    for event_tuple in _tool_steps(node, out, sent_tool_events):
+                        yield event_tuple
+                    sent_tool_events = len(list(out.get("tool_events") or []))
+                # ⭐ 每个节点的返回值都发一份 "state"（检索结果 / 合规结果 / 答案）
+                yield ("state", node, out)
     else:
+        # 回退路径：只实现 astream 的 fake graph（测试替身）
         async for update in graph.astream(state, stream_mode="updates"):
             for node_name, node_output in (update or {}).items():
-                if node_name in STEP_INFO:
-                    yield ("reasoning", node_name, {
-                        "label": STEP_INFO[node_name]["label"],
-                        "desc": STEP_INFO[node_name]["desc"],
-                    })
-                yield ("step", node_name, node_output or {})
+                if node_name in KERNEL_NODE_INFO:
+                    yield ("reasoning", node_name, KERNEL_NODE_INFO[node_name])
+                out = node_output or {}
+                if node_name == "tools":
+                    for event_tuple in _tool_steps(node_name, out, 0):
+                        yield event_tuple
+                yield ("state", node_name, out)
 
 
 async def _resolve_permitted_doc_ids(user: UserContext | None) -> list[str]:
@@ -980,7 +1063,7 @@ async def _stream_response(
             #   assignment 报警; Any 不导入也能过 mypy)
             graph_input: dict | Command[Any] = Command(resume=message)
         else:
-            state = create_initial_state(
+            state = create_kernel_state(
                 user_message=message,
                 conversation_id=conversation_id,
                 turn_count=_prev_turn + 1,
@@ -995,9 +1078,9 @@ async def _stream_response(
                 #   task_id 就断言「执行中」, 动作总线的状态闸读的正是这个断言值
                 #   ⇒ 终态任务被洗成执行中、幻影任务也能过闸 (2026-12-05 评审修复)。
                 status=task_status,
-                employee_id=employee_id,
-                # ⭐ 仅 E2E 的检索证据态注入档位(空串 = 不注入 ⇒ 生产逐字等价)
-                e2e_retrieval_evidence=e2e_retrieval_evidence,
+                # ⭐ 当前身份（规约决策 6）：空 = 主管；非空 = 以该岗位作答。
+                #   切片 1 的身份只由**请求侧**喂（员工工作台入口带 employee_id）。
+                current_employee=employee_id,
             )
             if history and not _has_checkpointer:
                 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
@@ -1015,7 +1098,6 @@ async def _stream_response(
             graph_input = dict(state)  # AgentState TypedDict → dict (与 Command 联合标注兼容)
 
         final_answer = ""
-        role_info = ROLE_MAP["general"]
         streamed_parts: list[str] = []  # 已实时推送的 token (Phase 1 真流式)
         # ⭐ 2026-10-22 (缺陷 A-4): 引用溯源改为**只留最后一个检索节点**,
         #   不再跨节点累加 (旧字段 sources_acc)。
@@ -1026,20 +1108,9 @@ async def _stream_response(
         _last_retrieval: dict = {}
         # safety 节点的 citations 侧车 (编号 ↔ 来源 ↔ 是否被引用)
         _last_citations: list[dict] = []
-        # 最近一次 intent —— safety 触发转人工时要按原始意图决定转给哪个组。
-        # ⚠️ HITL 恢复轮必须从 checkpoint 回填: resume 时图从被打断的
-        #    diagnostic_gate 继续, intent_recognition **不会重跑**, 只等它赋值
-        #    会永远拿到空串 —— 于是转交卡片渲染成"小助手 → IT 服务台"(角色是错的)
-        #    且 reason 为空, 而界面上的角色其实是 IT工程师, 两者互相矛盾。
-        _last_intent = ""
-        if _has_checkpointer and resume_mode:
-            try:
-                # ⭐ 复用上方已取的 snapshot: 同一请求内 state 不会被改写,
-                #   再 fetch 一次 = 多反序列化一遍整个 checkpoint (含全部历史消息)
-                _last_intent = ((getattr(snapshot, "values", None) or {}).get("intent") or "")
-            except Exception:
-                # 回填失败不该阻断整条流, 退化成"按 general 受理"即可
-                _last_intent = ""
+        # ⚠️ 旧图靠 `intent` 决定转人工的受理组；内核的受理组由
+        #   `transfer_to_human` 工具**在包里选** ⇒ 不再需要回填 intent。
+        #   （恢复轮同样不需要：工具的返回值就在 checkpoint 的 messages 里。）
 
         # 1. 思考开始
         yield _sse({"type": "thinking_start", "task_id": task_id or None})
@@ -1101,128 +1172,58 @@ async def _stream_response(
                 })
                 continue
 
-            node_output = payload
-            step_meta = STEP_INFO.get(node_name, {"label": node_name, "desc": ""})
-            step_data = _build_step_payload(node_name, node_output)
-
-            # Phase 4 引用溯源: 检索节点的 merged 带来源元数据 → 收集
-            # ⭐ 2026-10-22 (缺陷 A-4): **只留最后一个检索节点** (覆盖式),
-            #   不再逐节点累加 —— 面板必须与答案所依据的那份上下文同源。
-            retrieval = (node_output or {}).get("retrieval_results") or {}
-            if retrieval:
-                _last_retrieval = retrieval
-
-            # safety 的 citations 侧车: 编号 ↔ 来源 ↔ 是否被答案引用。
-            # 同样**只留最后一个** (与 state 的覆盖语义一致)。
-            if node_name == "safety_compliance":
-                _cits = (node_output or {}).get("citations")
-                if isinstance(_cits, list):
-                    _last_citations = _cits
-
-            # 意图识别 → 推送角色
-            if node_name == "intent_recognition":
-                intent = node_output.get("intent", "general")
-                _last_intent = intent
-                role_info = ROLE_MAP.get(intent, ROLE_MAP["general"])
+            # ---- 工具活动（规约决策 11 的 step 载荷）----
+            if kind == "step":
                 yield _sse({
-                    "type": "role",
-                                        "task_id": task_id or None,
-"role": role_info["name"],
-                    "badge": role_info["badge"],
-                    "color": role_info["color"],
-                })
-
-                # ⭐ 用户**主动**要求人工 (intent=transfer) 也要下发 transfer 事件。
-                #   这条路径按 supervisor 的路由直达 answer_fusion, **不经过
-                #   safety_compliance**, 所以安全层永远不会触发 transfer 事件 ——
-                #   结果是"用户自己说要人工"这种最常见的情况反而拿不到转交卡片、
-                #   拿不到热线按钮, 只得到一段模板文案。而 safety 触发的那种
-                #   (用户压根没要求) 却有完整卡片: 恰好反了。
-                if intent == "transfer":
-                    yield _sse({
-                        **_transfer_payload(intent, reason="用户主动要求人工"),
-                        "conversation_id": conversation_id,
-                    })
-
-            # 答案融合 → 提取最终回答
-            elif node_name == "answer_fusion":
-                # ⚠️ 必须 `(node_output.get("agent_outputs") or {})`:
-                #   dict.get 的默认值只在**键不存在**时生效, 键存在但值为
-                #   None 时照样返回 None → 下一行 .get() 直接抛
-                #   'NoneType' object is not subscriptable。
-                #   实测: 只有 troubleshooting / safety / fusion / 图级 state
-                #   这几个节点带 agent_outputs, 其余节点该键存在但为 None。
-                outputs = node_output.get("agent_outputs") or {}
-                final_answer = outputs.get("final", "")
-
-            # ⭐ safety 触发转人工 → 下发 transfer 事件 (前端播动画 + 切角色)
-            if node_name == "safety_compliance" and step_data.get("transfer"):
-                # ⚠️ 受理组与原因都来自 safety 层 (唯一真相源), 不在这里推断:
-                #   此前 reason 写死成 "高风险拒答 / 连续未解决" 并用 `_last_intent`
-                #   的真值当条件, 于是恢复轮(HITL)永远 reason="" —— 而转交卡片的
-                #   全部价值就在于告诉用户"为什么转、下一步做什么"。
-                transfer_acc = _transfer_payload(
-                    _last_intent,
-                    reason=step_data.get("transfer_reason", ""),
-                    target=step_data.get("transfer_target"),
-                )
-                role_info = ROLE_MAP["transfer"]
-                yield _sse({
-                    "type": "role",
-                                        "task_id": task_id or None,
-"role": role_info["name"],
-                    "badge": role_info["badge"],
-                    "color": role_info["color"],
-                })
-                yield _sse({**transfer_acc, "conversation_id": conversation_id})
-
-            # ── employee 事件: 谁在受理这轮 ───────────────────────────
-            #   ⭐ 规格 §4.4 要求这条。受理人是在图里算出来的(派单/转交都可能
-            #   改写), 流在图外层拿不到 state —— 所以它挂在 step 管道上:
-            #   派单/受理/转交节点的 step.data 都带 employee_id(见
-            #   _build_step_payload), STEP_INFO 闸门已放行员工节点,
-            #   这里只是把它提升成一条独立事件, 让前端不必去翻 step 列表。
-            #   去掉重复: 同一个员工连续两步只推一次。
-            #   (历史注: 这条事件曾长期是死代码 —— STEP_INFO 不含员工节点,
-            #   step_data 永远没有 employee_id, 前端受理人条从不亮起。)
-            if step_data.get("employee_id") and step_data["employee_id"] != _announced_employee:
-                _announced_employee = step_data["employee_id"]
-                # ⭐ 同时切角色条: 员工分支**不经过 intent_recognition**,
-                #   那条唯一发 role 事件的路径整轮不跑, 于是 role_info 会一直
-                #   停在初值 ROLE_MAP["general"] —— 用户对着财务专员说话, 链路带
-                #   上写的却是"小助手"。员工受理就是角色, 这里补发。
-                _emp_name = step_data.get("display_name") or ""
-                if _emp_name:
-                    yield _sse({
-                        "type": "role",
-                        "task_id": task_id or None,
-                        "role": _emp_name,
-                        "badge": _emp_name[:1],
-                        # ⭐ 不下发 color: 6 个通用角色各有自己的色值, 员工没有;
-                        #   前端对缺色值的处理是"不画色条"(见 chat.ts 注释),
-                        #   比随手塞一个错的颜色诚实。
-                    })
-                yield _sse({
-                    "type": "employee",
-                    "employee_id": step_data["employee_id"],
-                    "display_name": step_data.get("display_name", ""),
-                    "title": step_data.get("title", ""),
-                    "avatar": step_data.get("avatar", ""),
-                    "status": step_data.get("status", ""),
+                    "type": "step",
+                    # ⭐ 新载荷：{stage, name, detail, ms}（规约决策 11）
+                    "stage": payload.get("stage", "tool_call"),
+                    "name": payload.get("name", ""),
+                    "detail": payload.get("detail", ""),
+                    "ms": payload.get("ms", 0),
+                    # 兼容字段：前端思考面板仍在读 label/desc（1.8 前端迁移后再摘）
+                    "step": node_name,
+                    "label": payload.get("name", node_name),
+                    "desc": payload.get("detail", ""),
+                    "status": "done",
+                    "data": dict(payload),
                     "task_id": task_id or None,
                     "conversation_id": conversation_id,
                 })
+                continue
 
-            yield _sse({
-                "type": "step",
-                "step": node_name,
-                "label": step_meta["label"],
-                "desc": step_meta["desc"],
-                "status": "done",
-                "data": step_data,
-                "task_id": task_id or None,
-            })
-
+            # ---- 节点返回值（检索结果 / 合规结果 / 最终答案）----
+            if kind == "state":
+                node_output = payload or {}
+                # 引用溯源：检索节点的 merged 带来源元数据 → 收集
+                # （state 的 retrieval_results 是**覆盖式**的 ⇒ 只留最后一个）
+                retrieval = node_output.get("retrieval_results") or {}
+                if retrieval:
+                    _last_retrieval = retrieval
+                # 合规层的 citations 侧车：编号 ↔ 来源 ↔ 是否被答案引用
+                cits = node_output.get("citations")
+                if isinstance(cits, list):
+                    _last_citations = cits
+                # ⭐ 最终答案在 **messages** 里（内核没有 agent_outputs["final"]）
+                #   合规层用**同一个 id** 原地替换最后一条消息 ⇒ 取 messages[-1]
+                msgs = node_output.get("messages") or []
+                last = msgs[-1] if msgs else None
+                content = getattr(last, "content", "") if last is not None else ""
+                if isinstance(content, str) and content:
+                    final_answer = content
+                checks = node_output.get("safety_checks") or {}
+                # ⭐ 转人工：内核把「要转人工」记在 safety_checks（唯一真相源）
+                #   受理组 id 来自**包**，不是旧画像的 intent 映射。
+                if checks.get("transfer_requested"):
+                    yield _sse({
+                        **_transfer_payload(
+                            "",
+                            reason=checks.get("transfer_reason", "") or "需要人工处理",
+                            group_id=checks.get("transfer_group") or "",
+                        ),
+                        "conversation_id": conversation_id,
+                    })
+                continue
         # 2.5 Phase 3 HITL: 图挂起中 → 下发中断事件 (诊断追问)
         #     astream_events 在 interrupt() 处自然结束 (图暂停, 无 fusion 输出),
         #     通过 get_state 检测挂起并提取 interrupt payload 下发给前端。
@@ -1269,7 +1270,7 @@ async def _stream_response(
                                                 "task_id": task_id or None,
 "conversation_id": conversation_id,
                         "message_id": msg_id,
-                        "role": role_info["name"],
+                        "role": KERNEL_ROLE_NAME,
                         "interrupted": True,
                         # ⭐ B-6: 挂起轮也带 run_id —— 中断的那一轮同样
                         #   已经在库里落了 span, 用户在追问框里也想能看 trace。
@@ -1387,7 +1388,7 @@ async def _stream_response(
                         "task_id": task_id or None,
 "conversation_id": conversation_id,
             "message_id": msg_id,
-            "role": role_info["name"],
+            "role": KERNEL_ROLE_NAME,
             # ⭐ 2026-10-22 (B-6): 本轮 run_id —— 前端据此提供
             #   「查看本次 trace」入口 (/api/traces/{run_id})。
             #   此前这条链路是**断的**: 库里明明按 run 存着 span,
@@ -1637,6 +1638,16 @@ def _build_sources_payload(
        而面板只给了 [1]..[5], 用户点不到依据 —— 那面板就是摆设。
     """
     merged = (retrieval or {}).get("merged") or []
+    if not merged:
+        # ⭐ 内核形状（`app/kernel/knowledge.py::SearchResult.to_dict`）：
+        #   {"entries": [{index, id, title, content, score, doc_id, origin}, ...]}
+        #   ⇒ 内核用 `origin` 表示来源，旧形状用 `source` ⇒ 这里做一次映射。
+        #   ⚠️ 旧形状（`{"merged": [...]}`）随旧编排在 1.8 一起删除。
+        merged = [
+            {**e, "source": e.get("origin") or e.get("source") or ""}
+            for e in ((retrieval or {}).get("entries") or [])
+            if isinstance(e, dict)
+        ]
     entries = numbered_entries(merged)
     if not entries:
         return {"sources": [], "total": 0, "displayed": 0, "hidden": 0}

@@ -100,9 +100,10 @@ async def test_streaming_still_works_via_chat_model_stream():
         return {"messages": state["messages"] + ["ok"]}
 
     g = StateGraph(_St)
-    g.add_node("knowledge_agent", knowledge_node)
-    g.set_entry_point("knowledge_agent")
-    g.add_edge("knowledge_agent", END)
+    # ⭐ 切片 1：内核只有三个节点 —— token 只来自 **agent** 节点
+    g.add_node("agent", knowledge_node)
+    g.set_entry_point("agent")
+    g.add_edge("agent", END)
     graph = g.compile()
 
     tokens = []
@@ -145,10 +146,21 @@ async def test_iter_graph_events_real_langgraph_emits_tokens_and_steps():
         llm.invoke("任意输入")
         return {"messages": state["messages"] + ["ok"]}
 
+    def tools_node(state: _St) -> dict:
+        # ⭐ 工具活动由 **tools** 节点产出（内核的 tool_events）
+        return {
+            "tool_events": [
+                {"stage": "tool_call", "name": "knowledge_search", "detail": "q=报销", "ms": 12},
+            ]
+        }
+
     g = StateGraph(_St)
-    g.add_node("general_conversation", general_node)
-    g.set_entry_point("general_conversation")
-    g.add_edge("general_conversation", END)
+    # ⭐ 切片 1：内核节点名 —— agent（模型）/ tools（工具）/ safety（合规）
+    g.add_node("agent", general_node)
+    g.add_node("tools", tools_node)
+    g.set_entry_point("agent")
+    g.add_edge("agent", "tools")
+    g.add_edge("tools", END)
     graph = g.compile()
 
     tokens, steps = [], []
@@ -159,7 +171,16 @@ async def test_iter_graph_events_real_langgraph_emits_tokens_and_steps():
             steps.append((node, payload))
 
     assert "".join(tokens) == "你好", f"应流式收到 LLM token, 实际: {tokens}"
-    assert any(n == "general_conversation" for n, _ in steps), f"应收到节点 step 事件: {steps}"
+    assert steps, f"应收到工具活动 step 事件: {steps}"
+    # ⭐ 载荷形状就是规约决策 11 约定的四个字段
+    node, payload = steps[0]
+    assert node == "tools"
+    assert payload == {
+        "stage": "tool_call",
+        "name": "knowledge_search",
+        "detail": "q=报销",
+        "ms": 12,
+    }
 
 
 @pytest.mark.asyncio
@@ -176,7 +197,18 @@ async def test_iter_graph_events_fake_graph_falls_back_to_updates():
 
     class _FakeGraph:
         async def astream(self, state, stream_mode=None, **kw):
-            yield {"intent_recognition": {"intent": "general"}}
+            yield {
+                "tools": {
+                    "tool_events": [
+                        {
+                            "stage": "tool_result",
+                            "name": "knowledge_search",
+                            "detail": "命中 2 条",
+                            "ms": 7,
+                        }
+                    ]
+                }
+            }
 
     events = []
     async for kind, node, payload in chat_mod._iter_graph_events(_FakeGraph(), {}):
@@ -185,8 +217,17 @@ async def test_iter_graph_events_fake_graph_falls_back_to_updates():
     kinds = [k for k, _, _ in events]
     # 核心断言: 回退路径不产 token
     assert "token" not in kinds
-    # step 事件的 payload 形状保持不变 (这是前端 step 消费依赖的契约)
-    assert ("step", "intent_recognition", {"intent": "general"}) in events
-    # reasoning 只在节点存在于 STEP_INFO 时才发
-    assert ("reasoning", "intent_recognition", events[0][2]) in events
-    assert events[0][2]["label"] == "意图识别"
+    # step 事件的 payload 形状 = 规约决策 11 的四个字段
+    assert (
+        "step",
+        "tools",
+        {
+            "stage": "tool_result",
+            "name": "knowledge_search",
+            "detail": "命中 2 条",
+            "ms": 7,
+        },
+    ) in events
+    # reasoning 只在内核节点（KERNEL_NODE_INFO）上才发
+    assert ("reasoning", "tools", events[0][2]) in events
+    assert events[0][2]["label"] == "调用工具"

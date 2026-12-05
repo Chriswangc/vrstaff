@@ -127,11 +127,16 @@ class TestReasoningDoesNotSwallowStep:
 
             async def astream_events(self, state, version=None, config=None):
                 for ev in (
-                    {"event": "on_chain_start", "name": "intent_recognition",
-                     "metadata": {"langgraph_node": "intent_recognition"}},
-                    {"event": "on_chain_end", "name": "intent_recognition",
-                     "metadata": {"langgraph_node": "intent_recognition"},
-                     "output": {"intent": "knowledge"}},
+                    {"event": "on_chain_start", "name": "tools",
+                     "metadata": {"langgraph_node": "tools"}},
+                    {"event": "on_chain_end", "name": "tools",
+                     "metadata": {"langgraph_node": "tools"},
+                     "data": {"output": {
+                         "tool_events": [
+                             {"stage": "tool_call", "name": "knowledge_search",
+                              "detail": "q=报销", "ms": 3},
+                         ]
+                     }}},
                 ):
                     yield ev
 
@@ -140,7 +145,9 @@ class TestReasoningDoesNotSwallowStep:
         assert isinstance(graph, CompiledStateGraph)
         events = [e async for e in chat_mod._iter_graph_events(graph, {})]
         kinds = [k for k, _, _ in events]
-        assert kinds == ["reasoning", "step"], (
+        # ⭐ 内核路径还会多一条 "state"（节点返回值）⇒ 只断言**含**这两类，
+        #   不锁死完整序列（锁死序列 ⇒ 以后加一类事件就得改测试，反而容易漏）
+        assert "reasoning" in kinds and "step" in kinds, (
             f"必须有 reasoning 也有 step, 实际 {kinds}"
         )
 
@@ -150,15 +157,18 @@ class TestReasoningDoesNotSwallowStep:
 
         class _FakeGraph:
             async def astream(self, state, stream_mode=None, **kw):
-                yield {"intent_recognition": {"intent": "general"}}
+                yield {"tools": {"tool_events": [
+                    {"stage": "tool_call", "name": "knowledge_search",
+                     "detail": "q=报销", "ms": 3},
+                ]}}
 
         events = [e async for e in chat_mod._iter_graph_events(_FakeGraph(), {})]
         kinds = [k for k, _, _ in events]
-        assert kinds == ["reasoning", "step"]
+        assert "reasoning" in kinds and "step" in kinds, kinds
 
     @pytest.mark.asyncio
     async def test_unknown_node_no_reasoning(self):
-        """不在 STEP_INFO 里的节点不发 reasoning (避免噪音)"""
+        """不在 KERNEL_NODE_INFO 里的节点不发 reasoning (避免噪音)"""
         from app.api import chat as chat_mod
 
         class _FakeGraph:
@@ -166,4 +176,4 @@ class TestReasoningDoesNotSwallowStep:
                 yield {"__internal__": {"x": 1}}
 
         events = [e async for e in chat_mod._iter_graph_events(_FakeGraph(), {})]
-        assert [k for k, _, _ in events] == ["step"]
+        assert "reasoning" not in [k for k, _, _ in events]

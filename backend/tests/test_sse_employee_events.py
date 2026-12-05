@@ -163,23 +163,23 @@ def _events_of(text: str) -> list[dict]:
     return out
 
 
-def _run_stream(monkeypatch, tmp_db_path, *, task_id, graph_updates, yield_tokens=False):
+def _run_stream(monkeypatch, tmp_db_path, *, task_id, graph_updates=(), yield_tokens=False):
     """驱动 _stream_response, 返回原始 SSE 文本。
 
     用**假的图**而不是真 LangGraph: 这里要验的是"chat.py 有没有 yield 出
     某个事件", 不是图怎么跑。让真图进来反而把测试变成集成测试的集成测试。
 
-    ⚠️ 图来自函数内 import 的 router_mod.get_graph_async, 所以要打在
+    ⚠️ 图来自函数内 import 的 kernel_router.get_kernel_graph_async, 所以要打在
        **源模块**上; 打 chat 模块上的同名属性会 AttributeError。
     """
     from app.api import chat
-    from app.graph import router as router_mod
+    from app.kernel import router as kernel_router
 
     async def _fake_iter(graph, state, config=None):
-        for name, out in graph_updates:
-            yield ("step", name, out)
+        for kind, name, out in graph_updates:
+            yield (kind, name, out)
         if yield_tokens:
-            yield ("token", "general_conversation", "你好")
+            yield ("token", "agent", "你好")
         # 结束: 让调用方看到"流结束了"
 
     monkeypatch.setattr(chat, "_iter_graph_events", _fake_iter)
@@ -191,7 +191,9 @@ def _run_stream(monkeypatch, tmp_db_path, *, task_id, graph_updates, yield_token
     async def _fake_get_graph():
         return _G()
 
-    monkeypatch.setattr(router_mod, "get_graph_async", _fake_get_graph, raising=False)
+    monkeypatch.setattr(
+        kernel_router, "get_kernel_graph_async", _fake_get_graph, raising=False
+    )
     monkeypatch.setattr(chat, "CompiledStateGraph", _G, raising=False)
 
     chunks: list[str] = []
@@ -223,52 +225,44 @@ class TestProducersActuallyRun:
         types = [e["type"] for e in _events_of(text)]
         assert "task" not in types
 
-    def test_employee_event_is_emitted(self, monkeypatch, tmp_db_path):
-        """⭐ `employee` 事件的生产者。此前同样**根本不存在**。"""
+    def test_employee_event_is_no_longer_emitted(self, monkeypatch, tmp_db_path):
+        """⭐ 切片 1：内核路径**不再发** `employee` 事件。
+
+        ⭐ 为什么把原来那条「必须发 employee 事件」反过来写：
+          · 规约决策 9/10：派单节点、转交节点、意图与角色**全部删除**，
+            界面上只剩**工具时间线**；
+          · 员工对话/名册/办公室/审批在**切片 1 显式停用**（1.8）。
+          ⇒ 「employee 事件必须发」这条守卫守的是一个**被有意删掉**的行为 ——
+            留着它就是让守卫逼着人把删掉的功能加回来。
+        """
         text = _run_stream(
             monkeypatch,
             tmp_db_path,
             task_id="task_xyz",
-            graph_updates=[("hr_assistant_employee", {"current_employee": "hr_assistant"})],
+            graph_updates=[
+                (
+                    "step",
+                    "tools",
+                    {
+                        "stage": "tool_call",
+                        "name": "knowledge_search",
+                        "detail": "q=报销",
+                        "ms": 5,
+                    },
+                )
+            ],
         )
         evs = _events_of(text)
         types = [e["type"] for e in evs]
-        assert "employee" in types, f"没有 employee 事件, 实际: {sorted(set(types))}"
-
-        ev = next(e for e in evs if e["type"] == "employee")
-        assert ev["employee_id"] == "hr_assistant"
-        assert ev["display_name"] == "HR 助理"
-        assert ev["avatar"] == "hr_assistant"
-        assert ev["status"] in ("busy", "idle")
-
-    def test_employee_event_deduped(self, monkeypatch, tmp_db_path):
-        """同一员工连续多步只推一次 —— 否则链路带会被刷屏。"""
-        text = _run_stream(
-            monkeypatch,
-            tmp_db_path,
-            task_id="t1",
-            graph_updates=[
-                ("hr_assistant_employee", {}),
-                ("hr_assistant_employee", {}),
-                ("hr_assistant_employee", {}),
-            ],
+        assert "employee" not in types, (
+            f"内核路径不该再发 employee 事件（决策 9/10）, 实际: {sorted(set(types))}"
         )
-        n = sum(1 for e in _events_of(text) if e["type"] == "employee")
-        assert n == 1, f"同一员工推了 {n} 次, 应去重为 1 次"
-
-    def test_handoff_switches_announced_employee(self, monkeypatch, tmp_db_path):
-        """转交到另一位员工后, 要为**新**员工再推一次。"""
-        text = _run_stream(
-            monkeypatch,
-            tmp_db_path,
-            task_id="t1",
-            graph_updates=[
-                ("hr_assistant_employee", {}),
-                ("finance_employee", {}),
-            ],
-        )
-        evs = [e for e in _events_of(text) if e["type"] == "employee"]
-        assert [e["employee_id"] for e in evs] == ["hr_assistant", "finance"]
+        # ⭐ 取代它的位置是**工具时间线**：step 事件带决策 11 的四个字段
+        step = next(e for e in evs if e["type"] == "step")
+        assert step["stage"] == "tool_call"
+        assert step["name"] == "knowledge_search"
+        assert step["detail"] == "q=报销"
+        assert step["ms"] == 5
 
 
 # =================================================================

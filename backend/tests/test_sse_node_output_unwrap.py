@@ -229,17 +229,21 @@ class TestNoneValueNotMissingKey:
 
     def test_agent_outputs_none_does_not_crash(self):
         """
-        answer_fusion 的取值路径: agent_outputs 为 None 时必须退化成 {}。
-        这条守住用户报的 '[错误] NoneType object is not subscriptable'。
+        ⭐ 切片 1：内核的答案在 **messages** 里，不再有 `agent_outputs`。
+        这条改成守内核的取值路径：答案必须从 messages 读，
+        且**键存在但值为 None** 时不能崩。
         """
         import inspect
 
         from app.api import chat
 
         src = inspect.getsource(chat)
-        assert 'node_output.get("agent_outputs", {})' not in src, \
-            "get 的默认值对 None 无效, 必须用 (x or {})"
-        assert 'node_output.get("agent_outputs") or {}' in src
+        assert 'node_output.get("agent_outputs") or {}' not in src, (
+            "内核路径不读 agent_outputs（那是旧编排的取值路径）"
+        )
+        assert 'node_output.get("messages") or []' in src, (
+            "内核的答案必须从 messages 读（messages[-1] 是最终答案）"
+        )
 
     def test_step_payload_tolerates_none_valued_keys(self):
         """
