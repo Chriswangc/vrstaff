@@ -29,7 +29,16 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
-from scripts.dev.fake_llm_server import DEFAULT_SCRIPTS  # noqa: E402
+from scripts.dev.fake_llm_server import DEFAULT_SCRIPTS, kernel_tool_names  # noqa: E402
+
+
+def _kernel_tool_names() -> set[str]:
+    """内核（`app/kernel/tools.py`）bind 的内置工具名。
+
+    ⭐ 从**产品源码**抽（`fake_llm_server.kernel_tool_names`），不手抄 ——
+      手抄的名单会随内核演进悄悄过期，而过期的症状是「静默回落纯文本」。
+    """
+    return kernel_tool_names()
 
 
 def _mcp_tool_names() -> set[str]:
@@ -154,6 +163,7 @@ class TestFakeLLMScripts:
             | _dispatch_tool_names()
             | _namespaced_mcp_tool_names()
             | _structured_output_tool_names()
+            | _kernel_tool_names()
         )
         assert known, "工具扫描全空 —— 扫描方式本身坏了"
         unknown = [s.tool_name for s in DEFAULT_SCRIPTS if s.tool_name not in known]
@@ -162,6 +172,7 @@ class TestFakeLLMScripts:
             f"可见 MCP 全名(带前缀): {sorted(_namespaced_mcp_tool_names())}\n"
             f"可见内置工具: {sorted(_builtin_tool_names())}\n"
             f"可见派单工具: {sorted(_dispatch_tool_names())}\n"
+            f"可见内核工具: {sorted(_kernel_tool_names())}\n"
             f"可见结构化输出工具: {sorted(_structured_output_tool_names())}"
         )
 
@@ -172,9 +183,11 @@ class TestFakeLLMScripts:
         所以"写了裸名"能通过 R1 —— 但模型永远看不到裸名。
         """
         args_scripts = [s for s in DEFAULT_SCRIPTS if s.args]
-        # 只有 **MCP 工具**才需要 mcp_ 前缀; 派单工具与结构化输出工具不带
+        # 只有 **MCP 工具**才需要 mcp_ 前缀; 派单工具、结构化输出工具与
+        # **内核内置工具**都不带（内核是 `bind_tools` 直绑，模型看到的就是裸名）。
+        exempt = _dispatch_tool_names() | _structured_output_tool_names() | _kernel_tool_names()
         for script in args_scripts:
-            if script.tool_name in _dispatch_tool_names() | _structured_output_tool_names():
+            if script.tool_name in exempt:
                 continue
             assert script.tool_name.startswith("mcp_"), (
                 f"{script.tool_name} 看起来是裸名 —— MCP 工具装配时会加 "

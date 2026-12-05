@@ -60,6 +60,20 @@ MODEL_NAME = "fake-llm-e2e"
 #:   再由 globalSetup 放进 `E2E_DIAG_TRIGGER` 环境变量 ⇒ 用例侧**不复制**它。
 DIAG_TRIGGER_TOKEN = "ERR-E2E-DIAG"
 
+#: ⭐⭐ 内核（`app/kernel`）工具链的**条件口令**（2026-12-06 加，切片 1.7 前置）
+#:
+#:   内核的工具名与旧编排**完全不同**（knowledge_search / document_read /
+#:   graph_query / ask_user / transfer_to_human）⇒ 旧剧本一条都匹配不上
+#:   ⇒ 假 LLM 会**静默回落纯文本** ⇒ 离线档"看起来绿"，实际**根本没走工具**
+#:   （症状与产品缺陷难以区分，与 2026-10-10「工具名拼错 → 风险闸失效」同族）。
+#:
+#:   ⭐ 口令纪律与 `DIAG_TRIGGER_TOKEN` 同款：纯 ASCII、≥8 字符、不含空格 ——
+#:     中文词太容易与真实提问撞车，撞车后用例会**被悄悄改道**。
+KERNEL_ASK_TOKEN = "ERR-E2E-ASK"
+KERNEL_TRANSFER_TOKEN = "ERR-E2E-TRANSFER"
+KERNEL_GRAPH_TOKEN = "ERR-E2E-GRAPH"
+KERNEL_DOC_TOKEN = "ERR-E2E-DOC"
+
 #: ⭐⭐ 弱证据标记 (2026-11-23 · 「检索半残」不许冒充命中)
 #:
 #:   后端 `app/agents/diagnostic_tools.py::_kb_search` 在「语义向量路故障 +
@@ -222,6 +236,59 @@ def default_text_replies() -> list[ScriptedTextReply]:
 #:    守卫见 backend/tests/test_fake_llm_scripts.py —— 它按**同一套前缀规则**
 #:    展开真实工具名, 拼错与漏前缀都会红。
 DEFAULT_SCRIPTS: list[ScriptedToolCall] = [
+    # ============================================================
+    # ⭐⭐⭐ 内核（`app/kernel`）工具链的剧本 —— 切片 1.7 的前置
+    # ============================================================
+    #
+    #   ⭐ 为什么排在最前面: 内核的 agent 节点 bind 的就是这 5 个工具，
+    #     匹配靠「工具名出现在请求的 tools 里」⇒ 命中哪条由**列表顺序**决定。
+    #     放在最前面 = 内核请求**一定**先命中内核剧本，不会被旧剧本抢走。
+    #
+    #   ⚠️ 旧剧本（ask_knowledge / ask_troubleshoot / mcp_*）在**内核请求**里
+    #     一个都匹配不上 ⇒ 顺序上互不干扰 ⇒ 旧链路的默认行为一字不变。
+    #
+    #   ⭐ `advance_when_called=True` 的理由: 内核是「模型一步 ↔ 工具一步」的
+    #     循环 —— 第一步调 knowledge_search，第二步要**接着**看有没有别的工具
+    #     该调（ask_user / graph_query / document_read）。
+    #     默认语义是「同一个工具被调过 ⇒ 收尾纯文本」⇒ 那会让第二步永远回纯文本，
+    #     条件剧本（ask_user 等）**永远不可达**。
+    #     ⚠️ 这个开关只加在内核剧本上 ⇒ 旧链路的收尾语义不变。
+    ScriptedToolCall(
+        tool_name="knowledge_search",
+        # ⭐ `{user_text}` 是**占位符**: 在 `_tool_call_message` 里替换成用户原话
+        #   ⇒ 检索用的 query 与用户真的问的内容一致（否则 sources 事件会指向
+        #   与问题无关的文档，引用面板看起来是坏的）。
+        args={"query": "{user_text}"},
+        advance_when_called=True,
+    ),
+    # 追问（触发内核的 `interrupt()` ⇒ 挂起 → 用户下一条消息恢复）
+    ScriptedToolCall(
+        tool_name="ask_user",
+        args={"question": "请补充一下具体现象与出现时间。"},
+        when_user_text_contains=KERNEL_ASK_TOKEN,
+        advance_when_called=True,
+    ),
+    # 转人工（内核的 transfer_to_human）
+    ScriptedToolCall(
+        tool_name="transfer_to_human",
+        args={"group_id": "", "reason": "用户要求人工"},
+        when_user_text_contains=KERNEL_TRANSFER_TOKEN,
+        advance_when_called=True,
+    ),
+    # 图谱查询（关系型事实）
+    ScriptedToolCall(
+        tool_name="graph_query",
+        args={"question": "{user_text}"},
+        when_user_text_contains=KERNEL_GRAPH_TOKEN,
+        advance_when_called=True,
+    ),
+    # 文档深读
+    ScriptedToolCall(
+        tool_name="document_read",
+        args={"doc_id": "", "chunk_offset": 0},
+        when_user_text_contains=KERNEL_DOC_TOKEN,
+        advance_when_called=True,
+    ),
     # ⭐⭐⭐ 排障意图 (2026-10-29 加, 批次 8-E) —— **必须排在下面那条知识剧本前面**。
     #
     #   背景: HITL 诊断门(troubleshoot → diagnostic_gate → interrupt)在浏览器层
@@ -454,7 +521,42 @@ def _text_content(text: str) -> dict:
     return {"role": "assistant", "content": text}
 
 
-def _tool_call_message(script: ScriptedToolCall, call_id: str) -> dict:
+def kernel_tool_names() -> set[str]:
+    """内核（`app/kernel/tools.py`）bind 的全部内置工具名。
+
+    ⭐ **从源码 AST 抽取，不手抄** —— 手抄的名单会随内核演进悄悄过期，
+      而过期的症状是「静默回落纯文本」，没有任何报错。
+    """
+    import ast
+    from pathlib import Path
+
+    src = Path(__file__).resolve().parents[2] / "app" / "kernel" / "tools.py"
+    try:
+        tree = ast.parse(src.read_text(encoding="utf-8-sig"))
+    except (OSError, SyntaxError):  # pragma: no cover
+        return set()
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        if not (isinstance(func, ast.Name) and func.id == "_make"):
+            continue
+        if node.args and isinstance(node.args[0], ast.Constant):
+            value = node.args[0].value
+            if isinstance(value, str):
+                names.add(value)
+    return names
+
+
+def _tool_call_message(script: ScriptedToolCall, call_id: str, body: dict | None = None) -> dict:
+    """把一条剧本变成 assistant 的 tool_calls 消息。
+
+    ⭐ 支持 `{user_text}` 占位符: 参数里写这个串, 运行时替换成**用户原话**。
+      为什么需要: 内核的 `knowledge_search` 的 query 必须与用户真问的一致 ——
+      否则检索会命中不相干的文档 ⇒ `sources` 事件指向错误的来源，
+      引用面板看起来像坏了（而真因在测试基础设施里）。
+    """
     return {
         "role": "assistant",
         "content": None,
@@ -464,11 +566,31 @@ def _tool_call_message(script: ScriptedToolCall, call_id: str) -> dict:
                 "type": "function",
                 "function": {
                     "name": script.tool_name,
-                    "arguments": json.dumps(script.args, ensure_ascii=False),
+                    "arguments": json.dumps(
+                        _fill_user_text(script.args, body), ensure_ascii=False
+                    ),
                 },
             }
         ],
     }
+
+
+def _fill_user_text(args: dict[str, Any], body: dict | None) -> dict[str, Any]:
+    """把参数里的 `{user_text}` 换成用户最后一条消息的纯文本。"""
+    if not isinstance(args, dict):
+        return args
+    if not any(
+        isinstance(v, str) and "{user_text}" in v for v in args.values()
+    ):
+        return args
+    text = _last_user_text(body or {})
+    out: dict[str, Any] = {}
+    for key, value in args.items():
+        if isinstance(value, str) and "{user_text}" in value:
+            out[key] = value.replace("{user_text}", text)
+        else:
+            out[key] = value
+    return out
 
 
 def _completion_id() -> str:
@@ -711,7 +833,9 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _blocking_reply(self, script: ScriptedToolCall | None) -> dict:
         if script is not None:
-            msg = _tool_call_message(script, f"call_{_completion_id()}")
+            msg = _tool_call_message(
+                script, f"call_{_completion_id()}", type(self).last_body
+            )
             finish = "tool_calls"
         else:
             msg = _text_content(_derive_reply(type(self).last_body, type(self).text_replies))
@@ -748,7 +872,10 @@ class _Handler(BaseHTTPRequestHandler):
                                         "name": script.tool_name,
                                         # 流式下 arguments 分片到达; 单片即可
                                         "arguments": json.dumps(
-                                            script.args, ensure_ascii=False
+                                            _fill_user_text(
+                                                script.args, type(self).last_body
+                                            ),
+                                            ensure_ascii=False,
                                         ),
                                     },
                                 }
