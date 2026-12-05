@@ -22,7 +22,7 @@
 | 0.8 变异矩阵冻结 + CI 摘门禁 | ✅ 完成 | 提交 `ac36c21`。1232 = 保留 871 / 切片 1: 225 / 切片 2: 48 / 切片 3: 88；`ci.yml` 只留 `workflow_dispatch` |
 | 0.9 规约对账回写 | ✅ 完成 | 提交 `a593254`。规约「对账」小节新增 8 条偏差表 + 2 件核实事实；顺带改正决策 27 / 71 / 77 |
 | 0.10 假 LLM 剧本能力核实 | ✅ 完成 | 提交 `a593254`。`probe_fake_llm_scripting.py`（只读探针） |
-| 0 验收 | ✅ 完成 | 见 §3 |
+| 0 验收 | 🔄 进行中 | `make lint` 绿（ruff 全绿，含 3 处本切片引入的 lint 债已清）；新增守卫子集 25 passed / 8 xfailed；前端 `numberTruth.test.tsx` 17 passed。全量 `make test-safe` 跑中，**结果未出前本行不改** |
 
 ## 2. 切片 1 开工前置项（不要漏）
 
@@ -39,11 +39,13 @@
 |---|---|
 | `ruff check app/ scripts/ tests/` | ✅ 全绿（顺带清掉本切片引入的 3 处 lint 债：`zip(strict=)` ×2、import 排序 ×1、未用导入 ×1） |
 | 新增守卫子集（8 个文件） | ✅ 25 passed / 8 xfailed（xfail 全部带 `slice=1` 的 reason，无一是"因为失败所以红"） |
-| `make test-safe`（4 进程全量） | ✅ 见 §5 |
+| 前端数字真相守卫 | ✅ `frontend/tests/numberTruth.test.tsx` 17 passed |
+| `make test-safe`（4 进程全量） | ⏳ **跑中** —— 结果出来后回填本行，不提前写结论 |
 | `scan_secrets.py` | ✅ exit 0 |
 | `measure_slice0_baseline.py --check` | ✅ 不过期 |
 | `probe_slice0_red_guards.py` | ✅ 红因证据齐 |
 | `probe_fake_llm_scripting.py` | ✅ exit 0（核心形态可表达） |
+| e2e 离线档（`tests_e2e --offline-llm`） | ⏳ 未跑（切片 0 未改产品行为；切片 1 验收时必跑） |
 
 ## 4. 假 LLM 剧本能力核实结论（切片 0.10）
 
@@ -64,7 +66,8 @@
 
 ## 5. 全量测试结果
 
-见 §3（分片日志由 `backend/scripts/dev/run_tests_safe.ps1` 产生）。
+⏳ **跑中**（`backend/scripts/dev/run_tests_safe.ps1`，4 进程分片）。
+结果出来后回填本节，并同步 §1 的「0 验收」行 —— **跑完之前不写结论**。
 
 ## 6. 人工确认项（代码改完 ≠ 完成）
 

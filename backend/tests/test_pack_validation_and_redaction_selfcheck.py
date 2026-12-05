@@ -48,9 +48,18 @@ def test_invalid_pack_is_rejected_with_field_level_reason() -> None:
     reason="切片 1：需要 app/packs/loader.py 与包内脱敏声明（组件尚不存在）",
 )
 def test_redaction_must_mask_vectors_are_enforced_at_startup() -> None:
-    """包声明的每条脱敏测试向量都必须真的被脱敏，否则拒绝启动。"""
+    """包声明的每条脱敏测试向量都必须真的被脱敏，否则拒绝启动。
+
+    ⚠️ 本用例只钉**规则本身能脱敏**这一半。
+       另一半（"加载器在启动期真的跑自检、有一条没过就拒绝启动"）需要加载器的
+       自检入口，而**那个入口的签名 ADR-0006 没有定**（只说了行为）⇒
+       这里**故意不提前写死接口名**：提前写死一个没人决策过的函数名，
+       会把一个接口固化进产品，切片 1 想换个形状就得回来改守卫。
+       ⇒ 切片 1 定下自检入口后，在这里补一条"加载器拒绝"的断言
+         （配套产物：一个 must_mask 向量故意脱敏不掉的夹具包）。
+    """
     from app.packs.loader import load_pack
-    from app.packs.redaction import compile_rules, verify_must_mask
+    from app.packs.redaction import compile_rules
 
     pack = load_pack("packs/it_support")
     rules = compile_rules(pack.safety.redaction.rules)
@@ -65,17 +74,6 @@ def test_redaction_must_mask_vectors_are_enforced_at_startup() -> None:
         assert not _sensitive_substring_present(vector, masked), (
             f"脱敏后仍能看到原始敏感内容: {vector!r} -> {masked!r}"
         )
-
-    # ⭐ 只验"规则本身能脱敏"不够 —— 必须验**加载器侧的自检**也会拒绝：
-    #   上一段的循环是本守卫自己重算的，若加载器根本不跑自检，
-    #   "向量没脱敏 ⇒ 拒绝启动"这条承诺就是空的。
-    #   契约（切片 1 实现）：`verify_must_mask(rules, vectors)` 返回**未脱敏的向量列表**，
-    #   空列表 = 全部脱敏成功 = 允许启动。
-    failed = verify_must_mask(rules, pack.safety.redaction.must_mask)
-    assert not failed, (
-        f"加载器侧自检认为这些向量没脱敏: {failed!r} —— "
-        "「一条没脱敏就拒绝启动」这条承诺必须是加载器真的在跑的那条"
-    )
 
 
 def _sensitive_substring_present(original: str, masked: str) -> bool:

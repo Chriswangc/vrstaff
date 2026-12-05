@@ -15,6 +15,13 @@
     40 次 / 18 文件 —— 扫注释会立刻误报（"解释为什么删掉它"的注释
     自己把守卫弄红了，ADR-0003 踩过同款坑）。
 
+⚠️ 三套数字**不是同一个口径**，别混着引用：
+    · `it_support` **单词**命中（全文 / AST 字符串常量）：49 次 / 20 文件、40 次 / 18 文件
+      —— 见 `docs/baseline/slice0-baseline.md` 的 `it_support_text` / `it_support_code`。
+    · 本守卫的 **PACK_LITERALS 全集**命中（领域 id + 6 个岗位 id + 6 个角色名）：
+      全 app 53 处 / 19 文件；其中落在**切片 1 范围内**的是 11 处 / 4 文件。
+      ⇒ 「40 次」与「53 处」是**两个不同的清单**，不是同一口径的两个数。
+
 ⚠️ 用**精确相等**而不是子串包含：`ops` 作为子串会命中 `operations`，
     实测 `app/evaluation/multihop.py` / `app/graph/escalation.py` 就是这么
     被误报的。
@@ -141,7 +148,11 @@ def _owner_of(rel: str) -> int | None:
 
 @pytest.mark.xfail(
     strict=True,
-    reason="切片 1：画像/旧编排删除后转绿（现状 53 处精确命中 / 19 文件）",
+    reason=(
+        "切片 1：画像/旧编排删除后转绿"
+        "（切片 1 范围内现状 11 处精确命中 / 4 文件；"
+        "全 app 口径 53 处 / 19 文件，见 docs/baseline/slice0-baseline.md §2）"
+    ),
 )
 def test_slice1_scope_has_no_pack_literals() -> None:
     """切片 1 会删掉或重写的文件里，不得再出现包声明的字面量。"""
