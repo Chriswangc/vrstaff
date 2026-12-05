@@ -192,13 +192,51 @@ DAG 画布下线时，`frontend/src/components/pages/ObservabilityPage.tsx` 的
 
 实测：剧本相关三个文件 **20 passed**；ruff 全绿。
 
+### 2.7 ⭐ 切片 1.7 的主体：对话路径改指单 agent 内核（提交 `32cce86`）
+
+| 事项 | 做法 | 依据 |
+|---|---|---|
+| 图入口 | `_get_graph_for_stream` → `app.kernel.router.get_kernel_graph_async()`（带 AsyncSqliteSaver，thread_id=conversation_id） | 决策 5 |
+| 初始状态 | `create_initial_state`（旧 32 键）→ `create_kernel_state`（**22 键**）；`employee_id` → `current_employee` | 决策 77 / 决策 6 |
+| 事件迭代器 | 重写为四类事件：`token` / `reasoning` / `step`（工具活动）/ `state`（节点返回值） | — |
+| `step` 载荷 | `{stage, name, detail, ms}`（决策 11）；**同时保留** `label`/`desc`/`data` 等兼容字段 ⇒ 前端思考面板零改动 | 决策 11 |
+| 答案取值 | 旧 `agent_outputs["final"]` → **`messages[-1]`**（内核没有 agent_outputs；合规层用同一 id 原地替换） | — |
+| 转人工 | 旧「按 intent 映射受理组」→ `safety_checks.transfer_requested` + **包里的受理组 id**；`_transfer_payload` 增加 `group_id` 参数，**载荷仍只有一个生产点** | `test_promise_honesty.py` |
+| 角色 | 不再按 intent 切角色（决策 10）；`done`/`interrupt` 带一个常量角色名 | 决策 10 |
+| sources | 兼容内核检索结果形状（`entries`；`origin` → `source` 映射） | — |
+
+⭐ **token 的坑（写进了代码注释）**：内核的 agent 节点会调模型**两次**
+（先要工具、再收尾作答）⇒ 同一条消息流里混着「工具步的思考文字」与「最终答案」。
+⇒ 按**消息 id** 缓冲正文，等 `on_chat_model_end` 拿到完整形态再决定：
+带 `tool_calls` 的**丢弃**，不带的按原分片逐条吐出（分片粒度保留）。
+
+⭐ **测试跟着契约一起改**（不留「守着一个已删行为」的守卫）：
+
+| 文件 | 改法 |
+|---|---|
+| `test_sse_real_streaming.py` / `test_sse_thinking_detail.py` | 节点名换内核三节点；step 载荷断言改成决策 11 的四字段；事件序列断言改成「**含** reasoning 与 step」（内核多一类 `state`，锁死序列反而容易漏） |
+| `test_sse_employee_events.py` | **反向重写**：内核路径**不再发** employee 事件（决策 9/10 + 员工路径 1.8 停用），取代它的是工具时间线 |
+| `test_sse_run_id_guard.py` | 假图改成内核形状（tools → safety） |
+| `test_sse_node_output_unwrap.py` | 答案取值路径断言从 `agent_outputs` 改成 `messages` |
+| `test_weknora_step_data.py` | 重写为「step 载荷 = 决策 11 形状 + 不含旧节点字段 + 内核检索结果能进来源面板」（WeKnora 那一路随旧检索链路下线） |
+
+实测：受影响的 19 个测试文件 + 内核守卫 **317 passed**；ruff 全绿。
+
+⚠️ **1.8 的遗留**（本轮刻意没动）：`_build_step_payload` / `STEP_INFO` / `ROLE_MAP`
+等**旧编排派生表**在 chat.py 里已无生产读者，但旧画像守卫仍指着它们
+⇒ 随画像一起删（1.8），不在 1.7 里顺手改（那会让画像守卫成片变红）。
+
+⚠️ **未实测**：本轮的对话路径**还没在真实服务上跑过**（e2e 离线档 + 10 条真实
+模型冒烟属验收项）。⇒ 「317 passed」证明的是**契约与装配**正确，
+不是「真实 Milvus/Neo4j + 真实模型下能跑通」。
+
 ---
 
 ## 3. 尚未完成（切片 1 的剩余部分）
 
 | 项 | 内容 | 阻塞/前置 |
 |---|---|---|
-| **1.7 切换** | `api/chat.py` 改指内核图；SSE `step` 载荷改 `{stage,name,detail,ms}`；历史压缩接线到请求路径 | ⭐ **前置已完成**（提交 `9011d2b`）：假 LLM 剧本补齐内核 5 个工具 + 覆盖度守卫 ⇒ 离线档不会再静默回落纯文本 |
+| **1.7 切换** | ⭐ **后端主体已完成**（提交 `32cce86`）：图入口 / 22 键状态 / 事件契约 / step 载荷 / 答案取值 / 转人工受理组 | ⬜ 剩：**interrupt 恢复轮实测**（`ask_user` → `interrupt()` → `Command(resume)`）、前端迁移态（1.8）、e2e 离线档验证 |
 | **1.8 停用与清理** | 员工对话/任务/名册/办公室/审批 → 503 `{error:"migrating", slice:1, restore_in:...}`；前端迁移态；删旧编排、判定层搬进 L5 | DAG 画布删除**已完成**（提交 `00cca63`） |
 | **1.9 守卫转绿** | 节点数 ≤3 / LLM 预算 / 领域字面量 / 工具结果注入；黄金集字段迁移；4 处数字守卫同步 | 依赖 1.7 接线 |
 | **验收** | 全量 + e2e 离线 + 10 条真实模型冒烟 | 需本地 Milvus / Neo4j / 模型在位 |
