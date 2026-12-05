@@ -66,6 +66,17 @@ def test_redaction_must_mask_vectors_are_enforced_at_startup() -> None:
             f"脱敏后仍能看到原始敏感内容: {vector!r} -> {masked!r}"
         )
 
+    # ⭐ 只验"规则本身能脱敏"不够 —— 必须验**加载器侧的自检**也会拒绝：
+    #   上一段的循环是本守卫自己重算的，若加载器根本不跑自检，
+    #   "向量没脱敏 ⇒ 拒绝启动"这条承诺就是空的。
+    #   契约（切片 1 实现）：`verify_must_mask(rules, vectors)` 返回**未脱敏的向量列表**，
+    #   空列表 = 全部脱敏成功 = 允许启动。
+    failed = verify_must_mask(rules, pack.safety.redaction.must_mask)
+    assert not failed, (
+        f"加载器侧自检认为这些向量没脱敏: {failed!r} —— "
+        "「一条没脱敏就拒绝启动」这条承诺必须是加载器真的在跑的那条"
+    )
+
 
 def _sensitive_substring_present(original: str, masked: str) -> bool:
     """原始里的数字串是否仍出现在脱敏结果里（保守判定）。"""

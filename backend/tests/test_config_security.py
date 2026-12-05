@@ -54,6 +54,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 # ⭐ 单一真相源: 检测规则只写在 scripts/dev/scan_secrets.py 里。
 #   CI(.github/workflows/ci.yml 的 security-audit)调的是**同一个**脚本。
+from scripts.dev import scan_secrets  # noqa: E402
 from scripts.dev.scan_secrets import (  # noqa: E402
     CANDIDATE_RE,
     EXTRA_SHAPES,
@@ -64,7 +65,6 @@ from scripts.dev.scan_secrets import (  # noqa: E402
     is_placeholder,
     iter_repo_files,
 )
-from scripts.dev import scan_secrets  # noqa: E402
 
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
 REPO_ROOT = BACKEND_ROOT.parent

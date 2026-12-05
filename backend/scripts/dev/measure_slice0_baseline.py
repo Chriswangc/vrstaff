@@ -350,10 +350,18 @@ def measure(with_collect: bool = True) -> dict:
             BACKEND_ROOT / "app" / "graph" / "supervisor.py", "add_node"
         ),
         "it_support_text": dict(
-            zip(("hits", "files"), text_needle_hits(app_dir, "it_support", ("learn",)))
+            zip(
+                ("hits", "files"),
+                text_needle_hits(app_dir, "it_support", ("learn",)),
+                strict=True,
+            )
         ),
         "it_support_code": dict(
-            zip(("hits", "files"), ast_string_literal_hits(app_dir, "it_support", ("learn",)))
+            zip(
+                ("hits", "files"),
+                ast_string_literal_hits(app_dir, "it_support", ("learn",)),
+                strict=True,
+            )
         ),
         "eval_sets": measure_eval_sets(),
         "judgment": measure_judgment(),

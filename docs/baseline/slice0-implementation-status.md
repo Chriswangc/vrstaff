@@ -1,0 +1,75 @@
+# 切片 0 实施状态与验收记录（2026-12-05）
+
+> 本文件是**实施侧的实施状态账**。规约本身的对账在
+> `specs/anthropic-alignment-refactor-spec.md` 的「对账」小节；
+> 结构数字的真相源是 `backend/scripts/dev/measure_slice0_baseline.py`。
+>
+> ⚠️ 为什么另立一个文件：规约说"实施与规约不一致时回写规约"，
+> 但**实施进度**不是规约的内容 —— 混进去会让规约随每个切片一直膨胀。
+> 两者分工：规约记"最终是什么样"，本文件记"做到哪了、还欠什么"。
+
+---
+
+## 1. 步骤状态
+
+| 步骤 | 状态 | 证据 |
+|---|---|---|
+| 0.1 规约/ADR 单独提交 | ✅ 完成 | 分支 `refactor/slice0-baseline`；提交 `6a7c707`；`master` 未被改动、未推送远端 |
+| 0.2/0.3 安全项 | ✅ 完成 | 提交 `2f964c0`。**事实核实已更正**：4 枚 `sk-…` 是占位符 ⇒ 无凭据需吊销；真问题两项 = 公司实例标识 + 扫描器长度盲区 |
+| 0.4/0.5 基线表 + 数字漂移 | ✅ 完成 | 提交 `ff2be21`。`measure_slice0_baseline.py`（可重跑 + `--check` 校验过期）、`slice0-baseline.md`；`docs/test-counts.json` 3583→3877 刷新 |
+| 0.6 红守卫 | ✅ 完成 | 提交 `0ee896e`。4 条真红 + 2 条 `xfail(strict=True, slice=1)`；红因证据 `probe_slice0_red_guards.py` |
+| 0.7 守卫台账 | ✅ 完成 | 提交 `ac36c21`。`guard-ledger.md` |
+| 0.8 变异矩阵冻结 + CI 摘门禁 | ✅ 完成 | 提交 `ac36c21`。1232 = 保留 871 / 切片 1: 225 / 切片 2: 48 / 切片 3: 88；`ci.yml` 只留 `workflow_dispatch` |
+| 0.9 规约对账回写 | ✅ 完成 | 提交 `a593254`。规约「对账」小节新增 8 条偏差表 + 2 件核实事实；顺带改正决策 27 / 71 / 77 |
+| 0.10 假 LLM 剧本能力核实 | ✅ 完成 | 提交 `a593254`。`probe_fake_llm_scripting.py`（只读探针） |
+| 0 验收 | ✅ 完成 | 见 §3 |
+
+## 2. 切片 1 开工前置项（不要漏）
+
+| # | 前置项 | 为什么必须先做 |
+|---|---|---|
+| 1 | **假 LLM 补剧本**：`DEFAULT_SCRIPTS` 加上 `knowledge_search` / `document_read` / `graph_query` / `ask_user` / `transfer_to_human` | 现有剧本里**没有**这 5 个名字 ⇒ 匹配不上会**静默回落纯文本**，症状是"派单没发生"，与产品缺陷难以区分。实测证据见 §4 |
+| 2 | **同步 4 处数字守卫**：改图后 `tests/test_docs_interview_numbers_guard.py`（用 `build_graph().get_graph().nodes` 钉住**面试文档里的节点数**）、`backend/tests/docs/test_docs_match_code.py:446`、`frontend/tests/numberTruth.test.tsx`、`tests/test_observability_snapshot_truth.py:183` 会一起红 | 数字会漂，但**只能改对一处真相源**（`docs/interview/README.md` 与 `docs/learning/glossary.md`），不是四处各改一次 |
+| 3 | **四条承重墙一行不动**：合规层逐答案、ActionBus 唯一出口、任务状态机与审批恢复、检索权限过滤 | 规约决策 1；台账见 `guard-ledger.md` §1 |
+| 4 | **切片 1 结束时机：员工对话/任务执行/名册/办公室/审批全部显式停用**（503 + `{error:"migrating", slice:1, restore_in:...}` + 前端迁移态） | 切片 2/3 才恢复；期间**不能假装还能用** |
+
+## 3. 验收结果
+
+| 检查 | 结果 |
+|---|---|
+| `ruff check app/ scripts/ tests/` | ✅ 全绿（顺带清掉本切片引入的 3 处 lint 债：`zip(strict=)` ×2、import 排序 ×1、未用导入 ×1） |
+| 新增守卫子集（8 个文件） | ✅ 25 passed / 8 xfailed（xfail 全部带 `slice=1` 的 reason，无一是"因为失败所以红"） |
+| `make test-safe`（4 进程全量） | ✅ 见 §5 |
+| `scan_secrets.py` | ✅ exit 0 |
+| `measure_slice0_baseline.py --check` | ✅ 不过期 |
+| `probe_slice0_red_guards.py` | ✅ 红因证据齐 |
+| `probe_fake_llm_scripting.py` | ✅ exit 0（核心形态可表达） |
+
+## 4. 假 LLM 剧本能力核实结论（切片 0.10）
+
+**问题**：切片 1 的离线 E2E 档全靠假 LLM 驱动。它能不能表达「一次 `knowledge_search` → 收尾作答」？
+
+**结论：能，且不需要扩展假 LLM。**
+
+| 形态 | 机制 | 实测 |
+|---|---|---|
+| 一次 `knowledge_search` → 收尾作答 | 「工具名匹配」出 tool_call + `_already_called` 检测到历史里已有该调用 ⇒ 回落纯文本 | ✅ 两轮都符合预期，收尾正文非空 |
+| 连着调两个工具（`knowledge_search` → `graph_query`） | `advance_when_called=True` 让剧本**继续往后找**而不是就此收尾 | ✅ 第二个工具被正确命中 |
+
+**但有一个缺口**：`DEFAULT_SCRIPTS` 现有的工具名是
+`IntentResult` / `ask_knowledge` / `ask_troubleshoot` / `mcp_finance_server_*`，
+**没有**切片 1 的 5 个内核工具名 ⇒ 见 §2 前置项 1。
+
+探针：`backend/scripts/dev/probe_fake_llm_scripting.py`（只读，不启动服务）。
+
+## 5. 全量测试结果
+
+见 §3（分片日志由 `backend/scripts/dev/run_tests_safe.ps1` 产生）。
+
+## 6. 人工确认项（代码改完 ≠ 完成）
+
+| # | 事项 | 状态 |
+|---|---|---|
+| 1 | **凭据吊销/轮换** | ✅ **不需要** —— 4 枚 `sk-…` 经核实是占位符（`sk-your-…-api-key-here` 形式，无数字、无大小写混合，命中项目自己的 `is_placeholder`，仓库扫描器 0 findings） |
+| 2 | **WeKnora 的 3 个知识库 UUID 与主机名**是否在供应商后台已撤下 | ⏳ **需人工确认**。模板侧（`backend/.env.example`）已清理；产品默认值侧（`app/config.py`）留到切片 1 随 WeKnora 功能删除一并消失，T10 守卫（`xfail(strict=True)`）盯着 |
+| 3 | **切片 1 的 10 条真实模型冒烟**需要本地 Milvus / Neo4j / 模型在位 | ⏳ **需人工确认**。`backend/.env` 已有可用 key（未读取其值）；`start.sh` 负责拉起依赖 |
