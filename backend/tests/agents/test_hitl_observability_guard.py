@@ -60,7 +60,7 @@ from app.agents.retrieval_truth import (
     EVIDENCE_UNRELIABLE,
     classify_retrieval_evidence,
 )
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage
 
 
 @pytest.fixture(autouse=True)
@@ -130,11 +130,27 @@ _DOC_SENTINEL = "SENTINEL_DOC_CONTENT_ZZ9"
 
 
 def _run_troubleshoot(monkeypatch, retrieval: dict, question: str = "服务启动报错 500"):
-    """跑一次排障 agent（检索被替身），返回节点输出。"""
+    """跑一次排障 agent（检索被替身），返回节点输出。
+
+    ⚠️⚠️ **LLM 必须被替身**（2026-12-06 实测修的真缺陷）:
+      「证据健康 ⇒ 直接作答」这条分支会走 `chat_invoke` ⇒ **真打 LLM**。
+      ⇒ 本守卫原本**依赖真实模型与真实额度** ⇒ 额度用尽时全量跑直接 429 变红
+      （症状与「守卫写错了」完全一样）⇒ 单独跑时绿、全量跑时红。
+
+      ⇒ 现在把 `get_llm` 与 `chat_invoke` 都替掉（同款做法见
+      `tests/agents/test_retrieval_truth_guard.py`）⇒ 本守卫**离线**、确定。
+    """
     from app.agents.troubleshoot import TroubleshootingAgent
 
     monkeypatch.setattr(
         "app.agents.troubleshoot.grounded_retrieve", lambda **kw: retrieval
+    )
+    # ⚠️ 替身必须**同时**覆盖两个入口: `get_llm` 造模型、`chat_invoke` 真的调它。
+    #   只替一个的话，另一条路仍会打到真实 API。
+    monkeypatch.setattr("app.agents.troubleshoot.get_llm", lambda **kw: None)
+    monkeypatch.setattr(
+        "app.agents.troubleshoot.chat_invoke",
+        lambda *a, **kw: AIMessage(content="直答内容"),
     )
     agent = TroubleshootingAgent()
     state = {
@@ -406,6 +422,14 @@ class TestEvidenceInjection:
         monkeypatch.setattr(troubleshoot_mod, "classify_retrieval_evidence", _spy)
         monkeypatch.setattr(
             "app.agents.troubleshoot.grounded_retrieve", lambda **kw: _unreliable()
+        )
+        # ⚠️ LLM 必须被替身（2026-12-06 实测修的真缺陷）——
+        #   注入成 healthy ⇒ 走「直接作答」分支 ⇒ `chat_invoke` ⇒ **真打 LLM**
+        #   ⇒ 本守卫依赖真实额度 ⇒ 额度用尽时全量跑直接 429 变红。
+        monkeypatch.setattr("app.agents.troubleshoot.get_llm", lambda **kw: None)
+        monkeypatch.setattr(
+            "app.agents.troubleshoot.chat_invoke",
+            lambda *a, **kw: AIMessage(content="直答内容"),
         )
         from app.agents.troubleshoot import TroubleshootingAgent
 

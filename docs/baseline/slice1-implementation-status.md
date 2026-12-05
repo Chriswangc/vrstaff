@@ -82,8 +82,6 @@ DAG 画布下线时，`frontend/src/components/pages/ObservabilityPage.tsx` 的
 「目标文件还在、只是那一行没了」属于**换锚点**的范畴 —— 两者必须分开，
 否则「一律作废」会把还在守着的性质一起扔掉。
 
-### 2.3 ⚠️ **尚未在真实服务上跑过**的部分（代码改了 ≠ 验证过）
-
 ### 守卫自证红的 15 个变异
 
 | 变异 | 变红的守卫 |
@@ -131,6 +129,51 @@ DAG 画布下线时，`frontend/src/components/pages/ObservabilityPage.tsx` 的
 |---|---|---|
 | `docs/baseline/slice0-baseline.md` | 加**冻结标记**：切片 1 起它是「切片 0 的对照起点」，**不再刷新**；`measure_slice0_baseline.py --check` 见到标记就**报 OK 并说明「不一致是预期的」** | 它的用途是回答「重构把它改成了什么样」⇒ 刷新它 = 擦掉起点 ⇒ 之后没人能说出「变了多少」。⚠️ 冻结标记必须**逐字**一致才生效（改一边就静默失效 ⇒ 标记就变成装饰） |
 | `docs/baseline/mutation-matrix-freeze.md` | 用脚本 `--write` 重生成（1232 → **1223**） | 它由 `map_mutation_matrix_to_slices.py` 生成 ⇒ 数字**不能手抄**；删了 10 条 DAG 锚点后必须重算，否则「合计与 `BEHAVIOR_MUTATIONS` 的条目数一致」这句断言是假的 |
+
+### 2.5 ⭐⭐ 第二轮验收期：把「测试真连 LLM」从**症状**变成**守卫**
+
+**起因是真缺陷**（不是预防性加守卫）：`tests/agents/test_hitl_observability_guard.py`
+在「证据健康 ⇒ 直接作答」这条分支上会走到 `chat_invoke` ⇒ **真打真实 LLM**。
+
+⇒ 症状极其隐蔽：**单独跑绿**（额度还有时）/ **全量跑红**（额度用尽 ⇒ 429）。
+⇒ 也就是说 **门禁的结论由额度决定，不由代码决定** —— 谁在本地/CI 上跑
+都可能得到不同结论。
+
+| 处置 | 内容 |
+|---|---|
+| 修真缺陷 | 该文件两处（`_run_troubleshoot` 与「判定仍来自分类器」那条用例）替身 `get_llm` + `chat_invoke`（返回 `AIMessage(content="直答内容")`）⇒ 实测 **30 passed**，耗时 **18.68s → 7.24s** |
+| 静态守卫（新建） | `backend/tests/test_no_real_llm_calls_in_tests_guard.py`（**7 条**）：判据 = ① **LLM 模块索引**（运行时扫 `app/` 得出，不手抄名单）② **执行追踪**（只认 `X = LLM类(...)` 后 `X(...)` 与 `LLM类()(...)`）③ **闸门**（`patch` / `monkeypatch.setattr` 打在 LLM 出口或那个 agent 上） |
+| 运行时守卫（新建） | `backend/tests/_llm_http_guard.py` + `tests/conftest.py` 接线：**httpx 层拦截**，真发往 LLM 供应商（**非回环**）的请求 ⇒ 该用例**当场失败**（fail-closed） |
+| 判据单测（新建） | `backend/tests/test_llm_http_guard_unit.py`（**11 条**）：URL 判据 + `check()` 的命中/豁免/无命中三态 + 「别的用例的请求不串味」 |
+| 自证红探针（新建） | `backend/scripts/dev/probe_llm_http_guard_red.py`：canary 用 `httpx.MockTransport` 打一个**假外部** URL ⇒ 实测守卫把它**打红**（退出码 1） |
+| 实证探针（新建） | `backend/scripts/dev/probe_real_llm_http_in_tests.py`（HTTP 层记录「谁真发了请求」）、`backend/scripts/dev/probe_llm_call_patterns.py`（扫调用形态分布） |
+
+⭐ **实测数据**（不是推断）：
+
+| 检查 | 结果 |
+|---|---|
+| 8 个「静态候选」文件实跑（74 用例） | ✅ **0 次真 LLM 请求** ⇒ 静态判据的「可能连」≠「真的连」 |
+| `pytest tests/agents tests/observability` + 两条新守卫 | ✅ **469 passed**，运行时守卫 **0 误报** |
+| `verify_e2e_catches_regressions.py --check-anchors` | ✅ 1223 条，锚点全部恰好命中 1 次 |
+| 矩阵/覆盖度/台账守卫子集 | ✅ **43 passed** |
+
+⭐⭐ **三条教训**（都属于「判据怎么写」，不是「代码怎么写」）：
+
+1. **判据过宽 ⇒ 满地误报 ⇒ 没人看它**。第一版静态判据是字符串猜测
+   （「调用名里含 agent 就算会调 LLM」）⇒ 实测 18 个候选里绝大多数是误报
+   （`SafetyComplianceAgent()` 只是**构造**，而 `app/agents/safety.py`
+   文件头自己写着「纯规则引擎，不依赖 LLM」；`_agents_md()` 只是读文档的
+   辅助函数）⇒ 收窄成「类→模块索引 + 变量级执行追踪」后才降到 8 个。
+2. **「构造」≠「执行」；「模块含 `chat_invoke`」≠「这个类会调 LLM」**
+   ⇒ 静态判据只能回答「**结构上**可能连」，回答不了「**这次**连没连」
+   ⇒ 所以必须有**运行时兜底**（httpx 层）才算真正把住这条性质。
+3. **豁免表不能变成「真隐患的藏身处」** ⇒ 8 条豁免每条都写清「为什么不连」
+   （且写明实测依据），同时运行时守卫兜底 ⇒ 豁免与真连不会同时失效。
+
+⚠️ **口径**：本仓业务 LLM 的**唯一出口**是 `app/utils/llm.py::chat_invoke`
+（熔断 / 限流 / token 计量都挂在那里）；但诊断 agent 的 react 循环会
+**绕过** `chat_invoke` 直接 invoke ⇒ 运行时守卫拦在 httpx 层，
+才是唯一能覆盖「所有真发出去的请求」的位置。
 
 ---
 
