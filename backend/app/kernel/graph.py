@@ -36,6 +36,7 @@ from typing import Any
 from uuid import uuid4
 
 from langchain_core.messages import AIMessage, BaseMessage, SystemMessage, ToolMessage
+from langgraph.errors import GraphInterrupt
 from langgraph.graph import END, StateGraph
 
 from app.config import settings
@@ -256,6 +257,16 @@ def tools_node(state: KernelState) -> dict:
                 content = result
             else:
                 content = str(result)
+        except GraphInterrupt:
+            # ⭐⭐⭐ 中断**不是**「工具失败」—— 必须原样抛出去！
+            #   `ask_user` 工具靠 `interrupt()` 把图挂起，等用户回复；
+            #   而 `GraphInterrupt` 是 Exception 的子类 ⇒ 被下面那个
+            #   `except Exception` 兜住的话，图**永远不会挂起**，
+            #   追问也就永远发不出去。
+            #   ⇒ 症状：模型收到 "[TOOL_ERROR] GraphInterrupt: ..."，
+            #     用户看不到追问，整条 HITL 路径**静默失效**。
+            #   （2026-12-06 切片 1.7 的 interrupt 恢复轮实测抓出来的）
+            raise
         except Exception as e:  # noqa: BLE001 - 工具失败不该炸掉整轮对话
             logger.warning("[kernel.tools] 工具 %s 失败: %s: %s", name, type(e).__name__, e)
             content = f"[TOOL_ERROR] {type(e).__name__}: {e}"
