@@ -64,6 +64,7 @@ from scripts.dev.scan_secrets import (  # noqa: E402
     is_placeholder,
     iter_repo_files,
 )
+from scripts.dev import scan_secrets  # noqa: E402
 
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
 REPO_ROOT = BACKEND_ROOT.parent
@@ -260,6 +261,107 @@ def test_no_other_credential_shapes_anywhere_in_repo():
                 offenders.append(f"{rel}: {kind}")
     assert not offenders, (
         f"以下文件包含疑似真实凭据({', '.join(k for k, _ in EXTRA_SHAPES)}): {offenders}"
+    )
+
+
+# ============================================================
+# T7: 环境模板（*.env.example）里的凭据型键名不得赋真实值
+# ============================================================
+
+def test_env_template_credential_keys_must_be_placeholders():
+    """⭐ 模板里的凭据型键名（KEY/SECRET/PASSWORD/TOKEN）只能填空或占位符。
+
+    为什么单列一条（2026-12-05, 切片 0）：
+    高熵形状扫描认的是"值的形状"，但**形状会变** —— 一枚 24 字符的真 key
+    就能从 `sk-[A-Za-z0-9_-]{30,}` 的网眼里溜过去（见 T8）。
+    而"这是个凭据键"是**结构事实**，与长度无关：
+    模板文件里的 `*_API_KEY=` 后面跟的东西，只要不是占位符，就是真凭据。
+    """
+    # ⚠️ 合成串**不连续写进源码**（拼接）—— 否则本文件自己就成了真 key 形状的
+    #    载体，全仓扫描会把它当泄露报出来（与既有 T6 守卫同款纪律）。
+    content = "LLM_API_KEY=sk-" + "AbCdEf0123456789XyZ0123" + "\n"
+    findings = scan_secrets.find_in_content(content, "backend/.env.example")
+    assert any(f.kind == "env_credential" for f in findings), (
+        "模板里的凭据型键名赋了非占位值，检测器没报 env_credential —— "
+        "形状扫描有长度盲区，模板规则必须能独立兜底"
+    )
+
+    # 占位符与空值必须放过（否则这条守卫会变成噪音，迟早被人注释掉）
+    for ok in ("LLM_API_KEY=\n", "LLM_API_KEY=sk-your-api-key-here\n",
+               "NEO4J_PASSWORD=please-change-me\n", "JWT_SECRET_KEY=${JWT_SECRET_KEY}\n"):
+        findings = scan_secrets.find_in_content(ok, "backend/.env.example")
+        assert not any(f.kind == "env_credential" for f in findings), (
+            f"占位符/空值被误报了: {ok!r}"
+        )
+
+
+# ============================================================
+# T8: 高熵形状扫描的长度盲区（2026-12-05 实测的真洞）
+# ============================================================
+
+def test_short_but_real_shaped_key_is_still_caught():
+    """⭐ 一枚 22 字符的真 key 形状串必须被抓到。
+
+    ⚠️ 这是实测出来的洞：`HIGH_ENTROPY_RE` 原阈值是 `sk-[...]{30,}`，
+    **比多数真实 key 长** —— 实测 `sk-` + 24 字符的合成 key 扫出 **0 条 finding**，
+    也就是说仓库里躺着一枚 25 字符的真 key，扫描器与 CI 会全绿。
+    阈值已下调到 {20,}（与 `CANDIDATE_RE` 同口径），本条钉住这个下限。
+    """
+    synthetic = "sk-" + "A1b2C3d4E5f6G7h8I9j0K2"
+    assert not _is_placeholder(synthetic), "合成串不该被当成占位符"
+    findings = find_in_content(f"LLM_API_KEY={synthetic}", "backend/app/config.py")
+    assert any(f.kind == "high_entropy" for f in findings), (
+        "22 字符的真 key 形状没被抓到 —— 高熵阈值仍有盲区"
+    )
+
+
+# ============================================================
+# T9: 环境模板里不得出现实例标识（UUID 形态的知识库 id）
+# ============================================================
+
+def test_env_templates_contain_no_instance_identifiers():
+    """⭐ `*.env.example` 是给新机器抄的模板，不该含具体实例的 UUID。
+
+    命中的现实例子：WeKnora 的 3 个知识库 id 写死在模板与
+    `app/config.py` 的默认值里 —— 一家具体公司的实例标识进了开源仓库。
+    （模板这一侧在切片 0 清理；`config.py` 默认值那一侧见 T10。）
+    """
+    offenders = []
+    for rel, content in _iter_repo_text_files():
+        if not rel.endswith(".env.example"):
+            continue
+        for _ in scan_secrets.UUID_RE.finditer(content):
+            offenders.append(rel)
+    assert not offenders, (
+        f"以下环境模板含 UUID 形态的实例标识: {sorted(set(offenders))} —— "
+        "模板应留占位，由部署方填自己的实例 id"
+    )
+
+
+# ============================================================
+# T10: 产品默认值里不得有具体公司的实例标识（切片 1 转绿）
+# ============================================================
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="切片 1 删除 WeKnora 功能后转绿（ADR-0006：默认值不得含公司实例地址与知识库 id）",
+)
+def test_product_defaults_have_no_company_instance_identifiers():
+    """⭐ `app/config.py` 的默认值不得写死具体公司的实例地址与知识库 id。
+
+    ⚠️ 与 T9 同源但落在**产品代码**：ADR-0006 明确要求
+    「配置默认值里不再有任何一个具体公司的实例地址或知识库 id」。
+    当前 `config.py` 的 `WEKNORA_BASE_URL` / `WEKNORA_KB_IDS` 写死了
+    一家真实实例的地址与 3 个 UUID。
+
+    处置：切片 1 把 WeKnora 整体删掉 → 本条自动转绿（strict=True ⇒
+    提前转绿会 XPASS 失败，逼着人把标记摘掉而不是让它悄悄绿）。
+    """
+    content = (BACKEND_ROOT / "app" / "config.py").read_text(encoding="utf-8")
+    offenders = list(scan_secrets.UUID_RE.finditer(content))
+    assert not offenders, (
+        f"config.py 默认值里含 {len(offenders)} 个实例标识（UUID）—— "
+        "具体公司的知识库 id 不该进源码默认值"
     )
 
 

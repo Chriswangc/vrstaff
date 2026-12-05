@@ -75,7 +75,17 @@ LEAKED_KEY_FINGERPRINTS = frozenset(
 CANDIDATE_RE = re.compile(r"sk-[A-Za-z0-9]{20,}")
 
 #: 通用高熵 sk- 模式（防止任何**新的**真实 Key 通过）
-HIGH_ENTROPY_RE = re.compile(r"sk-[A-Za-z0-9_-]{30,}")
+#:
+#: ⭐ 2026-12-05（切片 0）：阈值从 {30,} 降到 {20,} —— **原阈值比多数真实 key 长**。
+#:    实测：`sk-` + 24 字符的合成 key 形状串扫出 **0 条 finding**，
+#:    也就是一枚 25 字符的真 key 躺在仓库里时，扫描器与 CI 会全绿。
+#:    现在与 `CANDIDATE_RE` 同口径（20+）；假阳性由 `is_placeholder` 兜
+#:    （test/fake/dummy/your/placeholder/... 一律不算）。
+#:
+#: ⭐ 前置的负向断言同样重要：`(?<![A-Za-z0-9_-])` 要求 `sk-` 前面不是
+#:    标识符字符 —— 否则 **CSS 类名 `task-degradation`** 里的 "sk-degradati…"
+#:    会被当成 key（实测降阈值后立刻炸出 5 条误报）。
+HIGH_ENTROPY_RE = re.compile(r"(?<![A-Za-z0-9_-])sk-[A-Za-z0-9_-]{20,}")
 
 #: 其它高价值凭据形状（各自都有明确的占位符约定，不产生假阳性）
 EXTRA_SHAPES: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -84,6 +94,35 @@ EXTRA_SHAPES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("github_token", re.compile(r"gh[pousr]_[A-Za-z0-9]{36,}")),
     ("slack_token", re.compile(r"xox[baprs]-[A-Za-z0-9-]{10,}")),
 )
+
+#: ⭐ 环境模板（`*.env.example`）—— 允许出现**键名**，不允许出现真实值。
+#:
+#: 为什么模板要单独一条规则（2026-12-05, 切片 0）：
+#: 形状扫描认的是"值的形状"，而**形状会变**（T8 的洞）。
+#: 但"这是个凭据键"是**结构事实**，与长度无关：
+#: 模板里的 `*_API_KEY=` 后面跟的东西，只要不是占位符，就是真凭据。
+#: 同理，模板里不该出现 UUID 形态的**实例标识**（具体公司的知识库 id）。
+ENV_TEMPLATE_SUFFIX = ".env.example"
+
+#: 凭据型键名（KEY / SECRET / PASSWORD / TOKEN / CREDENTIAL）
+#:
+#: ⭐ 凭据词必须是键名的**最后一个词**：`(?:^|_)(KEY|...)$`。
+#:    - 否则 `LLM_MAX_TOKENS`（数字设置，不是凭据）会被误判成凭据键 ——
+#:      实测降阈值时它就是第一条误报；复数形式（`TOKENS`）同样不算。
+#:    - ⚠️ 用 **search** 不用 match：`(?:^|_)` 只允许 `_KEY` 出现在键名**末尾**，
+#:      而 `match` 从头锚定 → `LLM_API_KEY` 会被判为不匹配（实测踩过）。
+CREDENTIAL_KEY_RE = re.compile(
+    r"(?:^|_)(?:KEY|SECRET|PASSWORD|TOKEN|CREDENTIAL)$",
+    re.IGNORECASE,
+)
+
+#: UUID 形态（知识库 / 实例标识）
+UUID_RE = re.compile(
+    r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b"
+)
+
+#: 模板里的一行赋值
+ENV_ASSIGN_RE = re.compile(r"^\s*([A-Za-z0-9_]+)\s*=\s*(.*)$")
 
 #: 明确的假 key 标记（命中任一即视为占位/桩，不算泄露）
 FAKE_MARKERS = (
@@ -96,6 +135,8 @@ FAKE_MARKERS = (
     "your",
     "xxxx",
     "notreal",
+    "changeme",
+    "please-change",
 )
 
 #: 二进制/大文件后缀（扫了也没意义，而且会拖慢扫描）
@@ -153,6 +194,54 @@ def is_placeholder(token: str) -> bool:
     return any(marker in low for marker in FAKE_MARKERS)
 
 
+def _is_env_template(rel_path: str) -> bool:
+    """是不是环境模板文件（`*.env.example`）。"""
+    return rel_path.replace(os.sep, "/").endswith(ENV_TEMPLATE_SUFFIX)
+
+
+def _is_env_placeholder(value: str) -> bool:
+    """模板里这个值算不算占位。
+
+    空值 = "由启动期生成/由部署方填"，合法；
+    `${VAR}` = 交环境变量，合法；
+    其余按 `is_placeholder` 的词标记判（your / changeme / please-change ...）。
+    """
+    v = value.strip()
+    if not v:
+        return True
+    if v.startswith("${") and v.endswith("}"):
+        return True
+    return is_placeholder(v)
+
+
+def find_env_template_findings(content: str, rel_path: str) -> list[Finding]:
+    """环境模板里的两类硬伤（只对 `*.env.example` 生效）。
+
+    ① `env_credential`：凭据型键名赋了非空非占位值 ⇒ 真凭据进了 git；
+    ② `env_instance_id`：出现 UUID 形态的实例标识 ⇒ 具体公司的知识库 id 进了 git。
+
+    ⭐ 两条都是**结构事实**，与值的形状/长度无关 ⇒ 任何**新**的 key 或
+    新的实例 id 都会被抓，而不是只抓已知的几枚。
+    """
+    findings: list[Finding] = []
+    if not _is_env_template(rel_path):
+        return findings
+
+    for line in content.splitlines():
+        match = ENV_ASSIGN_RE.match(line)
+        if not match:
+            continue
+        key, value = match.group(1), match.group(2)
+        if CREDENTIAL_KEY_RE.search(key) and not _is_env_placeholder(value):
+            # 只报键名，绝不把值写进报告（报告会被提交）
+            findings.append(Finding("env_credential", rel_path, f"{key}=<redacted>"))
+
+    for _ in UUID_RE.finditer(content):
+        findings.append(Finding("env_instance_id", rel_path, "uuid:<redacted>"))
+
+    return findings
+
+
 def iter_repo_files(root: Path) -> Iterator[tuple[str, str]]:
     """遍历仓库里可读文本文件，产出 (相对路径, 内容)。"""
     for rel in git_tracked_files(root):
@@ -195,6 +284,9 @@ def find_in_content(content: str, rel_path: str) -> list[Finding]:
             if is_placeholder(token):
                 continue
             findings.append(Finding(kind, rel_path, token[:12]))
+
+    # 环境模板的结构规则（凭据键名 / 实例标识）—— 与形状、长度无关
+    findings.extend(find_env_template_findings(content, rel_path))
 
     return findings
 
