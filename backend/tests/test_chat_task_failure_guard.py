@@ -201,30 +201,43 @@ class TestTaskChatAuthorization:
         return TestClient(app)
 
     def test_endpoint_rejects_before_streaming(self, tmp_db_path, monkeypatch):
-        """入口拦截: viewer 带别人的 task_id ⇒ 404, 流一次都不许被起。"""
+        """⭐ 切片 1：任务身份对话**整条停用**（决策 71）⇒ 503 + 迁移标记，流一次都不许被起。
+
+        ⚠️ 这条以前断言的是 404（入口鉴权拦截）。切片 1 起任务身份对话
+        在**路由层**就被停用闸门挡掉（`app/api/migration.py`）⇒ 入口鉴权
+        根本不会被执行到。
+        ⭐ 但它守的性质**没变、反而更强**：「带 task_id 的对话不许进流」
+        —— 以前是"被鉴权拒绝所以没进流"，现在是"**整条功能关着**所以没进流"。
+        ⇒ 断言随之改成新契约；任务身份的授权细则随切片 3 恢复。
+        """
         task_id = self._task("EXECUTING", created_by="owner-1")
         calls: list[dict] = []
         client = self._client(monkeypatch, self._user("viewer-1", "task:read"), calls)
 
         resp = client.post("/api/chat", json={"message": "帮我跑一下", "task_id": task_id})
 
-        assert resp.status_code == 404, resp.text
+        assert resp.status_code == 503, resp.text
+        body = resp.json()
+        assert body["error"] == "migrating", body
+        assert body["restore_in"] == "slice-3", body
         assert calls == [], "被拒的请求不许进流 —— 进了流动作就可能已经执行"
 
-    def test_endpoint_passes_real_status_into_stream(self, tmp_db_path, monkeypatch):
-        """入口放行时, 交给流的必须是那条任务和它的**真实**状态。"""
+    def test_endpoint_never_streams_task_identity(self, tmp_db_path, monkeypatch):
+        """⭐ 任何权限下，带 task_id 的对话都**不**进流（切片 1 整条停用）。
+
+        以前这条守的是「有 action:execute 的人**可以**驱动别人的任务，
+        且交给流的状态必须是任务在库里的真实值」。
+        切片 1 起这条路径**整个关着** ⇒ 那份「真实状态」的接线在切片 3
+        随功能一起恢复 ⇒ 这里只守「**绝不进流**」这一条（更强的性质）。
+        """
         task_id = self._task("DONE", created_by="owner-1")
         calls: list[dict] = []
         client = self._client(monkeypatch, self._user("op-1", "action:execute"), calls)
 
         resp = client.post("/api/chat", json={"message": "总结一下", "task_id": task_id})
 
-        assert resp.status_code == 200, resp.text
-        assert len(calls) == 1, "流必须且只能被起一次"
-        assert calls[0]["task_id"] == task_id
-        assert calls[0]["task_status"] == "DONE", (
-            "进图的状态必须是任务在库里的真实值, 不是「带了 task_id 就算执行中」"
-        )
+        assert resp.status_code == 503, resp.text
+        assert calls == [], "任务身份对话在切片 1 不许进流（停用闸门必须先于端点）"
 
     def test_endpoint_without_task_carries_no_status(self, tmp_db_path, monkeypatch):
         """不带 task_id 的普通对话行为一字不变: task_id / status 都为空。"""

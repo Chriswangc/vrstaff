@@ -594,7 +594,17 @@ jobs:
     #     ⇒ 不许手抄冒充实测(下一轮全量实跑后由 `ci_timeout_budget.py backfill` 回填);
     #   · 模型口径的最慢片本来就 > 平台上限 360 ⇒ 上限按平台上限截断,
     #     靠的是**实测口径**(231 分钟)兜底 —— 本批 -9 条不改变这个结构。
-    # @budget entries: 1223
+    #   · 随后 **1223 → 1215**（切片 1 停用闸门批次，提交 `68507e0`）:
+    #     8 条变异锚点随**被停用的功能**一起下线（决策 70「守卫随功能同生共死」
+    #     ⇒ 锚点也在）—— 锚点打在被删/被改写的端点上，锚点留着就是**打空气**。
+    #     其中 `[8-F] 自审批不再被拦` 是**改指**而非撤下（自审批是承重墙语义
+    #     ⇒ 改指 `tests/tasks/test_approval.py`）。
+    #     ⇒ 条数减 8 ⇒ 模型口径的需求略降 ⇒ `timeout-minutes` **不动**
+    #       （上限是 deadline，不是目标；保守方向安全）。
+    #   · `shard_seconds` / `baseline_seconds` **仍是上一轮全量的实测值** ——
+    #     本批**没有跑全量变异轮** ⇒ 删条后的分片归属**未实测**
+    #     ⇒ 不许手抄冒充实测(下一轮全量实跑后由 `ci_timeout_budget.py backfill` 回填);
+    # @budget entries: 1215
     # @budget baseline_seconds: 2303.7
     # @budget per_entry_seconds: 10.59
     # @budget safety_factor: 8

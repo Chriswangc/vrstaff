@@ -22,6 +22,7 @@ import { EmployeeAvatar } from './EmployeeAvatar'
 import EmployeeStatusChip from './EmployeeStatusChip'
 import DemoBadge, { splitDemoSuffix } from './DemoBadge'
 import PageEmpty from './PageEmpty'
+import MigrationNotice from './MigrationNotice'
 import { useWorkforceStore, RISK_LABELS } from '../stores/workforce'
 import { useNavigationStore } from '../stores/navigation'
 import { fetchPhase } from './fetchState'
@@ -244,6 +245,12 @@ export default function EmployeesRoster() {
   const loading = useWorkforceStore((s) => s.loadingRoster)
   const rosterError = useWorkforceStore((s) => s.rosterError)
   const loadRoster = useWorkforceStore((s) => s.loadRoster)
+  // ⭐ 切片 1：**迁移态**（决策 71 的停用闸门）——
+  //   名册端点在切片 1 被停用（503 + 迁移标记）⇒ 这不是「名册还没有员工」，
+  //   也不是「取不到」⇒ 整块换成一句「功能升级中」。
+  //   ⚠️ 判在**名册组件**里（不是页面壳）⇒ 名册出现在哪儿都跟着对，
+  //   且渲染点清单不用新增一处（组件本来就是 employees 族的渲染点）。
+  const migration = useWorkforceStore((s) => s.migration)
 
   // ⭐⭐ 「名册是空的」与「名册取不到」是两件事 (批次 8-T):
   //   以前这里只判 employees.length === 0 ⇒ 请求挂了也显示「名册还没有员工」,
@@ -286,6 +293,17 @@ export default function EmployeesRoster() {
       idle: known.filter((e) => e.work_state === 'idle').length,
     }
   }, [employees])
+
+  // ⭐ 切片 1：**迁移态**优先于一切渲染（含骨架）。
+  //   端点被停用 ⇒ 骨架转个不停 = 界面在说「正在加载」，而真相是
+  //   「这个功能正在升级」⇒ 那是在撒谎。
+  if (migration) {
+    return (
+      <div className="roster-box-p">
+        <MigrationNotice info={migration} />
+      </div>
+    )
+  }
 
   if (loading && employees.length === 0) {
     // 骨架形状对齐真实卡片布局 (头像块 + 名字行 + 职责两行) ——

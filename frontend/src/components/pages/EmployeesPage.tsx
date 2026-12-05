@@ -11,25 +11,8 @@
  */
 
 import EmployeesRoster from '../EmployeesRoster'
-import MigrationNotice from '../MigrationNotice'
-import { useWorkforceStore } from '../../stores/workforce'
 
 export default function EmployeesPage() {
-  // ⭐ 切片 1：**迁移态**（决策 71 的停用闸门）——
-  //   名册在切片 1 被停用（503 + 迁移标记）⇒ 这不是「名册还没有员工」，
-  //   也不是「取不到」⇒ 整块画布换成一句「功能升级中」。
-  const migration = useWorkforceStore((s) => s.migration)
-
-  if (migration) {
-    return (
-      <div className="employees-page">
-        <div className="emppage-block-p">
-          <MigrationNotice info={migration} />
-        </div>
-      </div>
-    )
-  }
-
   return (
     <div className="employees-page">
       {/* 极淡知识图谱暗纹 (装饰, 不交互) */}
@@ -37,6 +20,8 @@ export default function EmployeesPage() {
       {/* F1: 这层只当 GraphBackdrop 的定位容器 —— 留白/限宽归 .roster-box-p
           (此前两层各带 padding ⇒ 名册水平留白 44px) */}
       <div className="emppage-block-p">
+        {/* ⭐ 切片 1 的**迁移态**由名册组件自己判（app/api/employees 在切片 1
+            被停用 ⇒ 503 + 迁移标记）⇒ 页面壳不重复判，避免两处真相源。 */}
         <EmployeesRoster />
       </div>
     </div>
