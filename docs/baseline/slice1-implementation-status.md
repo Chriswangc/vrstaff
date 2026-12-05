@@ -230,13 +230,36 @@ DAG 画布下线时，`frontend/src/components/pages/ObservabilityPage.tsx` 的
 模型冒烟属验收项）。⇒ 「317 passed」证明的是**契约与装配**正确，
 不是「真实 Milvus/Neo4j + 真实模型下能跑通」。
 
+### 2.8 ⭐⭐ 1.7 最后一块：interrupt 恢复轮实测 ⇒ 抓出一个**真 bug**（提交 `b88b58c`）
+
+**做法**：写 `backend/tests/kernel/test_kernel_interrupt_resume.py`（3 条）：
+① 调 `ask_user` ⇒ 图挂起且挂起载荷是那句追问；
+② 恢复轮：用户的回复回到工具结果里并被模型看到（模型被调两次）；
+③ 接口层：SSE 必须下发 `interrupt` 事件且载荷是那句追问。
+
+⇒ **第一次跑就红了**，抓出来的是**真 bug**：
+
+| 项 | 内容 |
+|---|---|
+| 症状 | `ask_user` 的追问**永远发不出去**：模型收到的是 `[TOOL_ERROR] GraphInterrupt: ...`，图**从不挂起**，用户看不到追问，整条 HITL 路径**静默失效**，且**没有任何报错** |
+| 根因 | `app/kernel/graph.py::tools_node` 用 `except Exception` 兜住工具失败，而 **`GraphInterrupt` 也是 Exception 的子类** ⇒ 中断被当成「工具失败」吞掉 |
+| 修法 | `except GraphInterrupt: raise` —— 中断**不是**工具失败，必须原样抛出去（写进注释，说明为什么不能被下面的宽 except 兜住） |
+| 为什么零件级守卫没抓到 | 内核那 57 条守卫验的是**工具契约**（名字、schema、安全参数），不是「**图能不能挂起**」⇒ 这类「控制流被吞」的缺陷天然漏网 |
+| 自证红 | `backend/scripts/dev/probe_kernel_interrupt_guard_red.py`：把 `except GraphInterrupt: raise` 去掉（回到原缺陷）⇒ 实测 **3 条守卫全红** |
+
+实测：内核守卫 **60 passed**（含新增 3 条）；SSE 相关 104 passed；ruff 全绿。
+
+⭐ **教训**：这条 bug 说明「**控制流**类缺陷（中断/挂起/回环）不会被**数据流**类
+守卫抓到** —— 只有真的把「挂起 → 恢复」跑一遍才会暴露。
+⇒ 凡是规约里写明的**流程**（而不是字段/契约），都要有一条**流程级**守卫。
+
 ---
 
 ## 3. 尚未完成（切片 1 的剩余部分）
 
 | 项 | 内容 | 阻塞/前置 |
 |---|---|---|
-| **1.7 切换** | ⭐ **后端主体已完成**（提交 `32cce86`）：图入口 / 22 键状态 / 事件契约 / step 载荷 / 答案取值 / 转人工受理组 | ⬜ 剩：**interrupt 恢复轮实测**（`ask_user` → `interrupt()` → `Command(resume)`）、前端迁移态（1.8）、e2e 离线档验证 |
+| **1.7 切换** | ⭐ **后端主体已完成**（提交 `32cce86`）：图入口 / 22 键状态 / 事件契约 / step 载荷 / 答案取值 / 转人工受理组 | ⭐ **interrupt 恢复轮已实测**（提交 `b88b58c`）：抓出并修掉「中断被 `except Exception` 吞掉 ⇒ ask_user 的 HITL 路径完全失效」的真 bug |
 | **1.8 停用与清理** | 员工对话/任务/名册/办公室/审批 → 503 `{error:"migrating", slice:1, restore_in:...}`；前端迁移态；删旧编排、判定层搬进 L5 | DAG 画布删除**已完成**（提交 `00cca63`） |
 | **1.9 守卫转绿** | 节点数 ≤3 / LLM 预算 / 领域字面量 / 工具结果注入；黄金集字段迁移；4 处数字守卫同步 | 依赖 1.7 接线 |
 | **验收** | 全量 + e2e 离线 + 10 条真实模型冒烟 | 需本地 Milvus / Neo4j / 模型在位 |
