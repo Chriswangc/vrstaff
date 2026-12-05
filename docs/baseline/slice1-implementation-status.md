@@ -208,6 +208,35 @@ DAG 画布下线时，`frontend/src/components/pages/ObservabilityPage.tsx` 的
 切片 0 已核实**必须补**，否则匹配不上会**静默回落纯文本**（离线档"看起来绿"，
 实际根本没走工具）。
 
+#### 3.0.1 ⭐ 2026-12-06 读码确认的事实（实施 1.7 时可直接照做）
+
+| 事实 | 出处 | 对 1.7 的含义 |
+|---|---|---|
+| 内核 `tool_events` 已按决策 11 的形状产出：`{stage: tool_call/tool_result, name, detail, ms}` | `app/kernel/graph.py:228` / `:257` | `step` 事件**直接透传**即可，不必在 API 层再拼 |
+| 内核 `citations` 由 `safety` 节点产出（`extract_citations`） | `app/kernel/graph.py:364` | `sources` 事件的数据源已就绪 |
+| 内核答案在 `messages` 里（**没有** `agent_outputs["final"]`） | `app/kernel/graph.py:358`（safety 用同一 id 原地替换） | ⭐ 取答案必须改成「读 `messages[-1]`」，沿用旧的 `agent_outputs` 取法会拿到空串 |
+| `ask_user` 的中断载荷是 `{"question": ...}` | `app/kernel/tools.py:154` | 与旧图 `interrupt` 事件的解析逻辑**逐字兼容**，恢复轮代码可留 |
+| `transfer_to_human` 落在 `safety_checks.transfer_requested` | `app/kernel/graph.py:283` | `transfer` 事件改从这里取，不再从「intent=transfer」推断 |
+| ⓘ **内核没有 `transfer_to_employee` 工具 —— 这是**有意**的，不是缺口** | `app/packs/models.py::Employee` 的文档字符串写明：「切片 1 **不绑定** `transfer_to_employee` 工具（没有岗位可转时，绑定一个必然失败的工具比不绑定更糟）⇒ 岗位声明先落盘，切片 2 接身份档时才有读者」 | ⭐ **不要**在 1.7 里"顺手补上"：规约决策 7 的落地被显式推迟到**切片 2**。1.7 的 `current_employee` 只由**请求侧**（`employee_id`）喂 |
+| 内核 `current_employee` 只能由**请求侧**（`employee_id`）传入 | `app/kernel/state.py:68` | 员工工作台那条路（1.8 要 503 的）在 1.7 先由请求参数喂身份 |
+
+⭐ **一条纪律（本轮差点踩）**：看到「规约说要 X，代码里没有 X」时，
+先找「有没有人**有意**不这么做」的**记录**，再判定是不是缺口。
+本轮我一度把「内核没有 `transfer_to_employee`」写成「1.7 前必须补」，
+而 `app/packs/models.py` 里就写着它是**显式推迟到切片 2** 的决策
+⇒ 差点把一个**有意的设计**当成**待补的缺口**改掉。
+⇒ 台账里凡是「缺口」字样，都必须能指到**记录**（代码注释 / ADR / 规约条目），
+不能只凭「代码里没有」。
+
+**受影响面清单**（1.7 会红的测试/前端，提前知道才不会以为「莫名其妙」）：
+
+| 类别 | 文件 | 为什么受影响 |
+|---|---|---|
+| 后端 SSE 测试 | `tests/test_sse_thinking_detail.py`、`tests/test_sse_real_streaming.py`、`tests/test_sse_employee_events.py`、`tests/test_sse_node_output_unwrap.py` | 断言的是**旧节点名**（`intent_recognition` / `safety_compliance` / `answer_fusion`）与 `STEP_INFO` 闸门 |
+| 前端 | `frontend/src/stores/chatSseReducer.ts`（`case 'step'` / `case 'role'`）、`frontend/src/components/ThinkingProcess.tsx` | `step` 载荷换形状 + `role` 事件随「意图与角色不再是概念」下线 |
+| E2E | `backend/tests_e2e/test_e2e_chat_sse.py`、前端 `e2e/` | 事件序列断言 |
+| 旧图自身 | `app/graph/**`、`app/agents/**` | 1.8 删；1.7 期间仍可用 ⇒ **别在 1.7 里顺手删**（会让旧测试成片变红，且旧图的删除属于 1.8 的账） |
+
 ### 3.1 实施期间发现的、必须在 1.7 处理的问题
 | # | 问题 | 为什么现在没修 |
 |---|---|---|
