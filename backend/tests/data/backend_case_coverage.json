@@ -2815,12 +2815,6 @@
       "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
-      "file": "tests/graph/test_dag_canvas_matches_live_graph.py",
-      "case": "TestDagCanvasMatchesLiveGraph::test_projection_parser_actually_reads_something",
-      "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 4 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），2 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
       "file": "tests/graph/test_resume_node_whitelist.py",
       "case": "test_valid_resume_node_runs_without_error_entry",
       "kind": "pending",
@@ -5467,11 +5461,6 @@
       "file": "tests/graph/test_chief_consult_loop_guard.py",
       "case": "TestReplyInjectionAndSynthesis::test_synthesis_direct_answer_routes_to_safety",
       "reason": "8-AF 登记待补测：本文件 29 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
-    },
-    {
-      "file": "tests/graph/test_dag_canvas_matches_live_graph.py",
-      "case": "TestDagCanvasMatchesLiveGraph::test_projection_parser_actually_reads_something",
-      "reason": "8-AF 登记待补测：本文件 4 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），2 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/graph/test_resume_node_whitelist.py",

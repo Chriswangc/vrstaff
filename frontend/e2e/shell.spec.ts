@@ -178,9 +178,11 @@ test.describe('应用左栏（浏览器级）', () => {
     await page.goto('/')
 
     // 虚拟员工 → 编排
+    // ⭐ 2026-12-05 切片 1 (SPEC 决策 60): DAG 画布已删除 ⇒ 编排页的标志性
+    //   元素改成审计流水的说明文案 (orch-description)。
     await gotoModule(page, 'workforce')
     await page.getByTestId('rail-view-orchestration').click()
-    await expect(page.getByTestId('dag-canvas')).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByTestId('orch-description')).toBeVisible({ timeout: 20_000 })
 
     // 切到知识库 → 对话
     await gotoModule(page, 'knowledge')
@@ -188,7 +190,7 @@ test.describe('应用左栏（浏览器级）', () => {
 
     // ⭐ 切回虚拟员工 → **还在编排**(位置没丢)
     await gotoModule(page, 'workforce')
-    await expect(page.getByTestId('dag-canvas')).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByTestId('orch-description')).toBeVisible({ timeout: 20_000 })
   })
 })
 
@@ -359,13 +361,13 @@ test.describe('通知入口（浏览器级）', () => {
     await page.goto('/')
     await gotoModule(page, 'workforce')
     await page.getByTestId('rail-view-orchestration').click()
-    await expect(page.getByTestId('dag-canvas')).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByTestId('orch-description')).toBeVisible({ timeout: 20_000 })
 
     await page.getByTestId('message-dock-fab').click()
     await expect(page.getByTestId('app-drawer-notification')).toBeVisible({ timeout: 10_000 })
 
     // ⭐ 画布**没换** —— 通知只是"在旁边展开", 不替用户导航
-    await expect(page.getByTestId('dag-canvas')).toBeVisible()
+    await expect(page.getByTestId('orch-description')).toBeVisible()
   })
 
   test('⭐ 通知抽屉完整落在视口内(不被 fixed 定位挤出屏幕)', async ({ page }) => {
@@ -509,7 +511,8 @@ test.describe('深链视图（浏览器级）', () => {
     //   toBeChecked() 才是这条用例真正要守的东西: 深链把页签切过去了。
     await expect(page.getByRole('radio', { name: /^任务台/ })).toBeChecked({ timeout: 20_000 })
     // ⭐ 编排页的页签条还在 —— 证明"画布没换, 只切了页签"
-    await expect(page.locator('.ant-segmented-item', { hasText: '编排画布' })).toBeVisible()
+    await expect(page.locator('.ant-segmented-item', { hasText: 'ActionBus 审计流水' })).toBeVisible()
+    // ⭐⭐ 2026-12-05 切片 1 (SPEC 决策 60): DAG 画布已删除 ⇒ 画布图例不存在。
     await expect(page.getByTestId('dag-legend')).toHaveCount(0)
   })
 

@@ -1,12 +1,15 @@
 /**
  * OrchestrationPage.tsx — 页③ Agent 任务编排 (Supervisor 多智能体)
  *
- * brief 页③: LangGraph 流程图画布 (节点按类型着色) + 画布侧边 ActionBus
- *           审计流水面板 (幂等ID/风险等级/执行人/时间戳/成本trace,
+ * brief 页③: ActionBus 审计流水面板 (幂等ID/风险等级/执行人/时间戳/成本trace,
  *           高风险高亮 + 提交审批入口) + 任务台。
  *
+ * ⭐ 2026-12-05 切片 1 (SPEC 决策 60): **DAG 编排画布已删除** ——
+ *   拓扑投影与连线几何都是"运行期真图的静态快照", 真图一变就得重导,
+ *   而重导漏掉时没有任何测试会红 (前端只与 .mmd 互比, 两边一起旧)。
+ *   ⇒ 画布页签整体下线, 本页只留「审计流水」与「任务台」两页签。
+ *
  * 页签划分 (强信息隔离 —— brief 设计禁忌: 检索/任务/审计不混一个视图):
- *   · 编排画布   → DagCanvas (真实 22 节点拓扑快照, 2026-10-27 重导)
  *   · 审计流水   → ActionBus 审计面板 (**真实数据**: task_actions 表,
  *                  含幂等键与风险档; 成本 per-action 无端点 → 不显示,
  *                  FinOps 在页⑤的 LlmCostPanel)
@@ -16,8 +19,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Button, Segmented, Table, Tooltip } from 'antd'
 import { ReloadOutlined, AuditOutlined } from '@ant-design/icons'
-import DagCanvas from './DagCanvas'
-import { DAG_NODES } from './dagTopology'
 import WorkforceView from '../WorkforceView'
 import SemanticTag from '../SemanticTag'
 import PageEmpty from '../PageEmpty'
@@ -36,7 +37,7 @@ import type { TaskActionItem, TaskEventItem, TaskStatus } from '../../api/tasks'
  *   **同源**。两处各写一份字面量, 页签一改名深链就静默失效
  *   (表现: 跳过去了但页签没激活)。
  */
-type OrchestrationTab = 'canvas' | 'audit' | typeof CANVAS_TAB_VIEWS.orchestration
+type OrchestrationTab = 'audit' | typeof CANVAS_TAB_VIEWS.orchestration
 
 interface Props {
   /**
@@ -47,17 +48,12 @@ interface Props {
   initialTab?: OrchestrationTab
 }
 
-export default function OrchestrationPage({ initialTab = 'canvas' }: Props) {
+export default function OrchestrationPage({ initialTab = 'audit' }: Props) {
   const [tab, setTab] = useState<OrchestrationTab>(initialTab)
 
-  // ⭐⭐⭐ 2026-11-19 批次 UX-v4 (PRD F-04): 节点数必须说清**真节点**与**入口标记**。
-  //   画布上画着 22 个节点, 但其中 2 个是 `__start__` / `__end__` **入口标记**
-  //   ⇒ 「真实 22 节点快照」是在说一件不成立的事 (真节点只有 20 个)。
-  //   ⇒ 现在: 真节点 = 拓扑里 type !== 'entry' 的; 入口标记 = 剩下的那些。
-  //   ⚠️ 两个数都**实时算**, 任何一个写死都会让界面与画布对不上。
-  const dagRealNodeCount = DAG_NODES.filter((n) => n.type !== 'entry').length
-  const dagEntryMarkerCount = DAG_NODES.length - dagRealNodeCount
-  const dagEmployeeCount = DAG_NODES.filter((n) => n.type === 'employee').length
+  // ⭐⭐⭐ 2026-11-19 批次 UX-v4 (PRD F-04): 状态机的"态数"必须**实时算**,
+  //   不能写死 —— 状态机一改, 界面就在说一件**已经不成立**的事。
+  //   (DAG 画布删除后, 这里只剩状态标签表这一个真值来源。)
   const taskStatusCount = Object.keys(STATUS_LABELS).length
 
   return (
@@ -67,7 +63,6 @@ export default function OrchestrationPage({ initialTab = 'canvas' }: Props) {
           value={tab}
           onChange={(v) => setTab(v as OrchestrationTab)}
           options={[
-            { value: 'canvas', label: '编排画布' },
             { value: 'audit', label: 'ActionBus 审计流水' },
             { value: CANVAS_TAB_VIEWS.orchestration, label: '任务台' },
           ]}
@@ -79,22 +74,16 @@ export default function OrchestrationPage({ initialTab = 'canvas' }: Props) {
 
       {/* 说明文案移进内容区: 它讲的是**下面这块**是什么, 不该占着工具条 */}
       <div className="workforce-orch-description workforce-orch-description-slot" data-testid="orch-description">
-        {/* ⭐⭐ 2026-10-31 批次 8-U: 这行字里的三个数此前是**写死**的
-            (「真实 22 节点快照 … 7 岗位」/「任务 9 态状态机」) ——
-            拓扑或状态机一改, 界面就在说一件**已经不成立**的事。
-            ⇒ 三个数都改成**实时算**: 真节点数 = 拓扑里 type!=='entry' 的节点数,
-              入口标记数 = 拓扑里剩下的那些(UX-v4: 说清 22 里有 2 个不是真节点),
-              岗位数 = 拓扑里 type==='employee' 的节点数,
-              态数 = 状态标签表的条目数(与后端状态机同一份取值)。 */}
-        {tab === 'canvas' &&
-          `Supervisor 多智能体编排拓扑 · 真实 ${dagRealNodeCount} 节点快照（画布另含 ${dagEntryMarkerCount} 个入口标记） · ${dagEmployeeCount} 岗位`}
+        {/* ⭐⭐ 2026-10-31 批次 8-U: 这行字里的"态数"此前是**写死**的
+            (「任务 9 态状态机」) —— 状态机一改, 界面就在说一件
+            **已经不成立**的事 ⇒ 改成**实时算**: 态数 = 状态标签表的条目数
+            (与后端状态机同一份取值)。 */}
         {tab === 'audit' && '所有副作用的唯一收口点: 幂等键 sha256(task|step|tool|args) · 四档风险 · 双闸'}
         {tab === CANVAS_TAB_VIEWS.orchestration &&
           `任务 ${taskStatusCount} 态状态机 · 审批是独立资源`}
       </div>
 
       <div className="workforce-orch-body">
-        {tab === 'canvas' && <DagCanvas />}
         {tab === 'audit' && <ActionBusAuditPanel />}
         {tab === CANVAS_TAB_VIEWS.orchestration && <WorkforceView initialTab="tasks" />}
       </div>

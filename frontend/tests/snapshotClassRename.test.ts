@@ -105,8 +105,9 @@ const RENAMES: Record<string, string> = {
   'rcfg-text-lh--fs-xs-c-muted-lh-1d6': 'knowledge-retrieval-hint',
   'rcfg-block-d--d-inline-flex-ai-center-g-6-fs-xs-c-secondary-fw-5vc9ut': 'knowledge-retrieval-config-row',
   'dash-row--fx-1-c-primary-fs-base-ov-hidden-tov-ellipsis-ws-nowrap': 'workforce-dashboard-row',
-  'dag-block--d-flex-fd-col-h-full-mh-0-p-space-4-bg-bg-canvas-thoctv': 'workforce-dag-canvas',
-  'dag-box--w-10-h-10-br-3-bg-node-fill-fs2-0': 'workforce-dag-node-dot',
+  // ⭐ 2026-12-05 切片 1 (SPEC 决策 60): DAG 编排画布整块删除 ⇒
+  //   它的两条改名 (workforce-dag-canvas / workforce-dag-node-dot) 随之失效 ——
+  //   样式层没有规则、源码没有引用 ⇒ 不再登记在本表 (改名记录脚本里保留原样)。
   'stat-number--fs-20-fw-600': 'workforce-metric-value',
   'obs-text--ff-font-mono-fs-12': 'workforce-obs-mono-cell',
   'orch-text-ff--ff-font-mono-fs-12': 'workforce-orch-mono-text',

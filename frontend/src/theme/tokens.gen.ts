@@ -178,7 +178,6 @@ export const tokens = {
   loopCaret: '1.1s',
   loopMarch: '1.3s',
   loopShimmer: '1.4s',
-  loopFlow: '1.6s',
   loopScroll: '1.8s',
   loopPulse: '2.2s',
   loopBreathe: '2.4s',

@@ -25,12 +25,10 @@ const SRC = join(__dirname, '..', 'src')
 const STYLES = join(SRC, 'styles')
 
 const CHAT_CSS = readFileSync(join(STYLES, 'views', 'chat.css'), 'utf-8')
-const WORKFORCE_CSS = readFileSync(join(STYLES, 'views', 'workforce.css'), 'utf-8')
 const EMPLOYEES_CSS = readFileSync(join(STYLES, 'views', 'employees.css'), 'utf-8')
 const EMPLOYEES_PAGE = readFileSync(join(SRC, 'components', 'pages', 'EmployeesPage.tsx'), 'utf-8')
 const ORCH_PAGE = readFileSync(join(SRC, 'components', 'pages', 'OrchestrationPage.tsx'), 'utf-8')
 const OBS_PAGE = readFileSync(join(SRC, 'components', 'pages', 'ObservabilityPage.tsx'), 'utf-8')
-const DAG_CANVAS = readFileSync(join(SRC, 'components', 'pages', 'DagCanvas.tsx'), 'utf-8')
 const WORKSPACE = readFileSync(join(SRC, 'components', 'EmployeeWorkspace.tsx'), 'utf-8')
 const SIDEBAR = readFileSync(join(SRC, 'components', 'Sidebar.tsx'), 'utf-8')
 
@@ -212,42 +210,5 @@ describe('设计 P1-14 · 会话标题字号 12px + 回落文案带序号', () =
   })
 })
 
-describe('设计 P1-6 · DAG 首次 fitView + 「适应画布」按钮', () => {
-  it('⭐⭐⭐ 画布不再用固定的 viewBox(那会留出上下空白带)', () => {
-    const code = stripComments(DAG_CANVAS)
-    expect(code, 'DagCanvas 里还有写死的 viewBox').not.toMatch(
-      /viewBox=\{`0 0 \$\{DAG_VIEWBOX\.width\}/,
-    )
-    expect(code, 'DagCanvas 里没有 fit 状态').toMatch(/fit\.vb/)
-  })
-
-  it('⭐⭐⭐ 有「适应画布」按钮(可手动回位)', () => {
-    const code = stripComments(DAG_CANVAS)
-    expect(code, 'DagCanvas 里没有「适应画布」按钮').toMatch(/适应画布/)
-    expect(code, '「适应画布」按钮没有 testid ⇒ 浏览器级用例点不到它').toMatch(
-      /data-testid="dag-fit-view"/,
-    )
-  })
-
-  it('⭐⭐⭐ 首次渲染就 fit (useLayoutEffect, 不闪一帧旧布局)', () => {
-    const code = stripComments(DAG_CANVAS)
-    expect(code, 'DagCanvas 里没有首次 fit 的副作用').toMatch(/useLayoutEffect/)
-    expect(code, '容器尺寸变化时没有重算 ⇒ 侧栏折叠/窗口缩放后画布不回位').toMatch(
-      /ResizeObserver/,
-    )
-  })
-
-  it('⭐⭐ 样式层: SVG 的尺寸走变量(运行时量出来的值写不进静态规则)', () => {
-    const body = allRuleBodies(WORKFORCE_CSS, '.dag-block-w--fit')
-    expect(body, 'workforce.css 里没有 .dag-block-w--fit 规则').not.toBe('')
-    expect(body, 'SVG 宽度必须走 --dag-fit-w 变量').toMatch(/var\(--dag-fit-w/)
-    expect(body, 'SVG 高度必须走 --dag-fit-h 变量').toMatch(/var\(--dag-fit-h/)
-  })
-
-  it('⭐⭐ 反向自检: 旧的固定宽度档已删(死规则)', () => {
-    expect(
-      WORKFORCE_CSS,
-      'workforce.css 里还有旧的 .dag-block-w--w-full-mw-1000-h-full-d-block ⇒ 死规则',
-    ).not.toMatch(/\.dag-block-w--w-full-mw-1000-h-full-d-block\s*\{/)
-  })
-})
+// ⭐ 2026-12-05 切片 1 (SPEC 决策 60): 「设计 P1-6 · DAG 首次 fitView + 「适应画布」按钮」
+//   这条 describe 只服务**已删除的 DAG 编排画布** ⇒ 随功能同生共死, 整条移除。

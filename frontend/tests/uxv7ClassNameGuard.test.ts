@@ -47,8 +47,6 @@ const APPLIED_BATCHES = [1, 2, 3, 4, 5, 6, 7]
 const ALLOWED_DASH: Record<string, string> = {
   'content--composer':
     'shell.css · 消息坞底部的 CSS 变量挂点 (--msgdock-bottom), 名字说的是"哪个部件"',
-  'dag-block-w--fit':
-    'workforce.css · DAG 画布"适应"态的尺寸变量挂点 (--dag-fit-w/--dag-fit-h), "fit" 是词不是缩写',
   'obs-autonomy-readpolicy--blocked':
     'workforce.css · 自主运行读取策略的三种状态, blocked/ok/unknown 是状态词',
   'obs-autonomy-readpolicy--ok':

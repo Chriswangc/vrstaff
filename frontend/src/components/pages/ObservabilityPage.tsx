@@ -419,7 +419,6 @@ export const GUARD_SNAPSHOT = [
   'PASS  moduleDeepLink.test.ts     设置区视图不切模块 (两模块共享的底部设置区)',
   'PASS  themeToggle.test.tsx       顶栏不再有主题切换钮 —— 单主题 (SPEC §4.2)',
   'PASS  demoBadgeGuard.test.tsx    渲染出可断言的角标 (data-testid)',
-  'PASS  dagCanvas.test.tsx         全部节点与图例渲染, 类型着色真的不同色',
   'PASS  messageDock.test.tsx       点击 FAB → 打开通知抽屉 (kind=notification)',
   'INFO  守卫纪律                    新守卫必须证明自己能红 (变异产品行为 → 守卫应变红)',
   'INFO  当前条目数                  见 .github/workflows/ci.yml 的 @budget entries (活的)',

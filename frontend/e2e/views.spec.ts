@@ -77,8 +77,9 @@ function faultReport(faults: PageFaults): string {
  */
 const VIEWS: { nav: string; landmark: () => ReturnType<Page['locator']> }[] = [
   { nav: 'employees', landmark: () => page0.getByTestId('employee-card-finance') },
-  // 编排页: DAG 画布是它的标志性元素 (任务台是页内页签, 不是独立视图)
-  { nav: 'orchestration', landmark: () => page0.getByTestId('dag-node-__start__') },
+  // 编排页: 「ActionBus 审计流水」页签是它的标志性元素
+  // (⭐ 2026-12-05 切片 1: DAG 画布已删除, 画布默认落在审计流水页签)
+  { nav: 'orchestration', landmark: () => page0.getByTestId('orch-description') },
   { nav: 'approvals', landmark: () => page0.getByRole('tab', { name: /审批中心/ }) },
   { nav: 'chat', landmark: () => page0.getByPlaceholder('输入您的问题...') },
   // Dragger 是结构类名而非文案 —— antd 各版本的中文文案会变, 类名不会
