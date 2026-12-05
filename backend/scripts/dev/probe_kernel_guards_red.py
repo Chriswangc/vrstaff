@@ -102,6 +102,48 @@ MUTATIONS = [
         "TOOL_GUIDE = \"\"\"\\\n支付网关\n",
         "tests/kernel/test_kernel_no_domain_literals.py::test_no_domain_literals_in_product_code",
     ),
+    (
+        "工具实现没接上模型传来的参数（复现端到端抓到的真 bug）",
+        KERNEL_DIR / "tools.py",
+        "def _knowledge_search(ctx: ToolContext, query: str) -> str:",
+        "def _knowledge_search(ctx: ToolContext) -> str:\n    query = ''",
+        "tests/kernel/test_kernel_tool_loop.py::test_tool_result_is_fed_back_to_the_model",
+    ),
+    (
+        "工具循环被短路（模型要工具也直接去合规层）",
+        KERNEL_DIR / "graph.py",
+        "    if getattr(last, \"tool_calls\", None):\n        return NODE_TOOLS\n",
+        "",
+        "tests/kernel/test_kernel_tool_loop.py::test_tool_call_runs_then_model_answers",
+    ),
+    (
+        "检索结果的正文预算被放大",
+        KERNEL_DIR / "knowledge.py",
+        "MAX_ENTRY_CHARS = 500",
+        "MAX_ENTRY_CHARS = 5000",
+        "tests/kernel/test_kernel_knowledge_budget.py::test_entry_body_is_capped",
+    ),
+    (
+        "折叠时重新编号",
+        KERNEL_DIR / "knowledge.py",
+        '            folded.append(f"[{entry.index}] {entry.title}")',
+        '            folded.append(f"[{entry.index + 100}] {entry.title}")',
+        "tests/kernel/test_kernel_knowledge_budget.py::test_folded_entries_keep_their_number",
+    ),
+    (
+        "对不上的引用被静默丢掉",
+        KERNEL_DIR / "knowledge.py",
+        "            \"known\": entry is not None,",
+        "            \"known\": True,",
+        "tests/kernel/test_kernel_knowledge_budget.py::test_unknown_citation_is_reported_not_dropped",
+    ),
+    (
+        "包文档指纹不再随内容变",
+        KERNEL_DIR / "importer.py",
+        "    return h.hexdigest()",
+        "    return \"constant\"",
+        "tests/kernel/test_kernel_importer_fingerprint.py::test_fingerprint_changes_when_a_document_changes",
+    ),
 ]
 
 
@@ -133,16 +175,19 @@ def main() -> int:
     print("=" * 72)
 
     for name, path, old, new, test_path in MUTATIONS:
-        original = path.read_text(encoding="utf-8")
-        if old not in original:
+        # ⚠️ 按**字节**读写：`Path.write_text` 在 Windows 上会把 '\n' 翻译成 '\r\n'，
+        #   于是"还原"之后文件内容一样、行尾却变了 —— 工作区凭空多出一堆 diff。
+        #   （项目纪律：保留既有行尾。）
+        original = path.read_bytes()
+        if old.encode("utf-8") not in original:
             failures.append(f"{name}: 锚点没找到（产品代码变了？）→ {path}")
             print(f"[SKIP] {name} —— 锚点没找到")
             continue
         try:
-            path.write_text(original.replace(old, new, 1), encoding="utf-8")
+            path.write_bytes(original.replace(old.encode("utf-8"), new.encode("utf-8"), 1))
             code, out = _run(test_path)
         finally:
-            path.write_text(original, encoding="utf-8")
+            path.write_bytes(original)
 
         if code == 0:
             failures.append(f"{name}: 变异后守卫仍然绿 ⇒ 这条守卫是装饰")

@@ -44,12 +44,13 @@
 | 检查 | 结果 |
 |---|---|
 | `ruff check app/kernel app/packs tests/kernel` | ✅ All checks passed |
-| 内核守卫子集（5 个文件） | ✅ **44 passed** |
-| 包相关守卫（loading / storage / golden / data-root） | ✅ 与内核守卫合计 **80 passed** |
-| `scripts/dev/probe_kernel_guards_red.py` | ✅ **8 条守卫全部成功变红过一次**（变异已还原） |
-| `pytest tests/`（后端全量，单进程） | ⏳ 见 §4（本次会话末仍在跑） |
+| 内核守卫子集（**7 个文件**） | ✅ **56 passed** |
+| 包相关守卫（loading / storage / golden / data-root） | ✅ 与内核守卫合计 **92 passed** |
+| `scripts/dev/probe_kernel_guards_red.py` | ✅ **14 条守卫全部成功变红过一次**（变异已还原） |
+| 前端单测（DAG 删除后） | ✅ 118 文件 / 1057 用例全绿 |
+| `pytest tests/`（后端全量，4 进程分片） | ⏳ 见 §4 |
 
-### 守卫自证红的 8 个变异
+### 守卫自证红的 14 个变异
 
 | 变异 | 变红的守卫 |
 |---|---|
@@ -61,10 +62,28 @@
 | 条款幂等被破坏 | `test_compliance_is_idempotent_across_repeated_passes` |
 | 节点返回未声明的 state 键 | `test_kernel_state_updates_only_use_declared_keys` |
 | 内核里出现领域字面量 | `test_no_domain_literals_in_product_code` |
+| 工具实现没接上模型传来的参数（**复现端到端抓到的真 bug**） | `test_tool_result_is_fed_back_to_the_model` |
+| 工具循环被短路 | `test_tool_call_runs_then_model_answers` |
+| 检索结果的正文预算被放大 | `test_entry_body_is_capped` |
+| 折叠时重新编号 | `test_folded_entries_keep_their_number` |
+| 对不上的引用被静默丢掉 | `test_unknown_citation_is_reported_not_dropped` |
+| 包文档指纹不再随内容变 | `test_fingerprint_changes_when_a_document_changes` |
 
 ⭐ **实测踩出来的一个 LangGraph 行为**：给一个**已有条件边**的节点再 `add_edge(node, END)` 是**静默无效**的 ——
 `get_graph().edges` 里什么也不多。⇒ "绕过合规层的出口"只能通过改**条件路由目标**制造，
 自证红脚本按后者变异（已写进守卫的 docstring）。
+
+### 2.1 ⚠️ **尚未在真实服务上跑过**的部分（代码改了 ≠ 验证过）
+
+| 模块 | 状态 | 风险 |
+|---|---|---|
+| `importer.import_pack_documents` | ❌ 只测了**指纹**（纯函数），**没有**真的写向量库 | 集合写入、metadata 摊平、BM25 回读都未实测 |
+| `importer.rebuild_bm25_index` | ❌ 未跑过 | 索引内容与 `get_bm25()` 的读取口径是否一致未实测 |
+| `graph_tool.scope_cypher` | ❌ 未跑过 | Cypher 改写（插 `n.pack_id = $pack_id`）的语法正确性未实测 |
+| `knowledge` 的**双集合**召回 | ❌ 未跑过 | 包集合 + 用户集合的合并排序未实测 |
+| `ask_user` 的 `interrupt()` 恢复轮 | ❌ 未跑过 | 中断 → `Command(resume=...)` 的接线在 1.7 |
+
+⇒ 这几条**都要在 1.7 接线时**用真实 Milvus / Neo4j 补测，不能靠"代码看起来对"。
 
 ---
 
