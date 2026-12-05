@@ -310,12 +310,14 @@ def test_e2e_injected_paths_land_under_the_isolated_root(tmp_path):
 
     root = tmp_path / "e2e_server"
     (root / "sqlite").mkdir(parents=True)
+    (root / "packs" / "it_support").mkdir(parents=True)
     injected = {
         "VRSTAFF_DATA_DIR": str(root),
         "SQLITE_PATH": str(root / "sqlite" / "conversations.db"),
         "UPLOAD_DIR": str(root / "uploads"),
         "CHECKPOINT_DB_PATH": str(root / "sqlite" / "checkpoints.db"),
-        "BM25_INDEX_PATH": str(root / "sqlite" / "bm25_index.pkl"),
+        # ⭐ BM25 索引按包分（规约决策 47）：<root>/packs/<pack_id>/bm25_index.pkl
+        "BM25_INDEX_PATH": str(root / "packs" / "it_support" / "bm25_index.pkl"),
         "WORKSPACE_DIR": str(root / "workspace"),
         "MODELS_DIR": str(root / "models"),
     }

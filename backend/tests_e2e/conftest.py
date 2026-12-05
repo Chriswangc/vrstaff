@@ -313,6 +313,16 @@ def e2e_server(tmp_path_factory, fake_llm):
     log_path = tmp_dir / "uvicorn_e2e.log"
     port = _free_port()
 
+    # ⭐ BM25 索引是**包拥有的**（它索引的是包内文档的切块）⇒ 路径按包分:
+    #   <root>/packs/<pack_id>/bm25_index.pkl
+    #   换包后旧索引留在旧位置 —— 否则"上一个包的词条进了新包的索引"，
+    #   切包不串味就破了（规约决策 47）。
+    # ⚠️ 这里的布局必须与 `config.Settings._derive_runtime_paths` **逐字一致**:
+    #   根显式时 6 条派生路径全部按根重算 ⇒ 注入值会被覆盖，
+    #   布局不一致 = 测试与被测进程指向不同的文件（下面那段注释讲的就是这个坑）。
+    pack_dir = tmp_dir / "packs" / "it_support"
+    pack_dir.mkdir(parents=True)
+
     # ⭐⭐ 四条隔离路径在这里**只算一次**, 子进程 env 与测试进程共用同一批值。
     #
     # 为什么必须是同一个值 —— E2E 是**两个进程**:
@@ -326,7 +336,7 @@ def e2e_server(tmp_path_factory, fake_llm):
     #     生产索引(假绿, 且违反"绝不碰生产数据"), 也可能是根本不存在的路径(红)
     # 所以**权威路径由本 fixture 产出并显式暴露**(bm25_index_path 等),
     # 测试一律从 server 命名空间取, 不再从自己进程的 settings 取。
-    bm25_index = sqlite_dir / "bm25_index.pkl"
+    bm25_index = pack_dir / "bm25_index.pkl"
     sqlite_path = sqlite_dir / "conversations.db"
     checkpoint_db = sqlite_dir / "checkpoints.db"
 

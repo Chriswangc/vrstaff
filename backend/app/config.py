@@ -385,10 +385,36 @@ class Settings(BaseSettings):
     MCP_TOOL_DISCOVERY_TTL: float = 300.0
 
     # ========== 领域配置 ==========
-    # 启动期选定的 DomainProfile（见 app/domain/）。加载或校验失败 = 进程起不来,
-    # **不降级**回落到硬编码默认值 —— 那等于泛化没做, 只是多包了一层。
-    DOMAIN_PROFILE: str = "it_support"
+    # ⭐ 规约决策 66: `DOMAIN_PROFILE`（Python 领域画像）改为 `VRSTAFF_DOMAIN_PACK`
+    #   （声明式领域包目录）。加载或校验失败 = 进程起不来，**不降级**
+    #   回落到硬编码默认值 —— 那等于泛化没做, 只是多包了一层。
+    # ⚠️ 值是**相对仓库根的目录**（绝对路径也接受）。
+    #   包 id = 目录名 —— `app/packs/loader.py` 会校验清单里的 `id` 与目录名一致,
+    #   不一致就是字段级错误、拒绝加载（存储命名空间由 id 决定）。
+    VRSTAFF_DOMAIN_PACK: str = "packs/it_support"
 
+    # ========== 激活包 id（派生）==========
+    # ⚠️ **派生字段, 不接受外部设置** —— 它是 `VRSTAFF_DOMAIN_PACK` 的目录名。
+    #   由 `_derive_runtime_paths` 一起算出（同一个 validator, 免得两处各算一次）。
+    #   存储命名空间（向量集合名 / BM25 索引路径）由它决定 ⇒ 它错了,
+    #   就会"两个包写进同一个集合", 那种错**不会报错**。
+    PACK_ID: str = ""
+
+    # ========== 单 agent 内核预算（规约决策 8 / 17 / 18）==========
+    #: 每轮最多几次工具调用。触顶时注入「预算用尽，请立即作答」，
+    #: **不报错、不静默截断** —— 静默截断会让模型以为自己的答案已经完整。
+    AGENT_MAX_TOOL_STEPS: int = 12
+    #: 每轮最多转接几次（切包/转岗位共用）。超限后工具返回错误，agent 必须作答。
+    AGENT_MAX_TRANSFERS: int = 2
+    #: 历史压缩：保留原文的最近轮数（更早的压成摘要）。
+    HISTORY_MAX_TURNS: int = 10
+    #: 累计字符超过这个数才触发压缩（一次 LLM 调用生成摘要）。
+    HISTORY_CHAR_BUDGET: int = 12000
+    #: 摘要长度上限（字）。
+    HISTORY_SUMMARY_MAX_CHARS: int = 500
+    #: 关掉即纯截断（只保留最近 N 轮，不做摘要）。这是**廉价可切换**的行为，
+    #: 所以留运行时开关；其余机制（内核拓扑等）不留开关（决策 69/71）。
+    HISTORY_COMPACTION_ENABLED: bool = True
     # ========== 数字员工任务域 ==========
     # 常驻调度器: 开启后 lifespan 起 asyncio 循环, 每 N 秒跑一轮
     # "到期任务入队 + 排空执行 + 过期审批清扫"(tasks/runner.run_due_tasks)。
@@ -595,11 +621,32 @@ class Settings(BaseSettings):
             .env 在、os.environ 在、构造参数在 —— 已实测)
 
         想单独留一个路径在别的盘? 那就**别设根**, 直接在 .env 里钉那 6 个字段。
+
+        ⭐⭐ 切片 1 追加: **包维度**（规约决策 47）
+           存储按包 id 划命名空间 —— 换包后上一个包的数据不会被检索到。
+           本文件只派生**包拥有的那一件**: BM25 索引
+           （`{root}/packs/<pack_id>/bm25_index.pkl`）。
+           其余三类命名空间不落在这里, 因为它们的"所有者"不是 config:
+             · 向量集合名  → `app/packs/runtime.py::active_collection`
+             · 图谱 pack_id → `app/packs/storage.py::pack_predicate`
+             · 文档行       → documents 表的 pack_id 列（见 ingestion 层）
+           而 SQLite 里的会话/用户/任务与 BM25 不同: 那些是**机器级**的
+           （一次部署一个包, 换包要重启 —— 切包不该把用户的登录态一起清掉）。
+           MODELS_DIR / WORKSPACE_DIR 同样是机器级: 模型权重（4.5GB）
+           与沙箱工作区跟垂类无关, 按包复制既慢又没意义。
+
+           ⚠️ 包 id 取 **包目录名**（不是清单里的 `id` 字段）:
+             `app/packs/loader.py` 强制两者一致（不一致 = 字段级错误、拒绝加载）,
+             所以目录名是包 id 的可靠投影 —— 而 config 处在 import 期,
+             那时**还不该**去读 YAML（读盘失败会让 config 变成 IO 依赖）。
         """
         root = self.VRSTAFF_DATA_DIR.rstrip("/\\")
+        # 包 id = 包目录名（loader 强制两者一致，见 VRSTAFF_DOMAIN_PACK 的说明）
+        pack_id = Path(self.VRSTAFF_DOMAIN_PACK.replace("\\", "/")).name or "it_support"
+        object.__setattr__(self, "PACK_ID", pack_id)
         derived = {
             "MODELS_DIR": f"{root}/models",
-            "BM25_INDEX_PATH": f"{root}/sqlite/bm25_index.pkl",
+            "BM25_INDEX_PATH": f"{root}/packs/{self.PACK_ID}/bm25_index.pkl",
             "SQLITE_PATH": f"{root}/sqlite/conversations.db",
             "CHECKPOINT_DB_PATH": f"{root}/sqlite/checkpoints.db",
             "UPLOAD_DIR": f"{root}/uploads",

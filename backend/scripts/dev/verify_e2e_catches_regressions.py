@@ -3438,10 +3438,13 @@ def main() -> int:
         (
             "E2E 派生路径守卫（config 的派生规则与 conftest 布局不一致）",
             # 后果: 被测进程把文件写到 <root>/bm25_index.pkl, 而 conftest
-            # 造的是 <root>/sqlite/bm25_index.pkl ⇒ 测试与被测进程指向
-            # 不同的文件(要么 FileNotFoundError, 要么假绿)。
+            # 造的是 <root>/packs/it_support/bm25_index.pkl ⇒ 测试与被测进程
+            # 指向不同的文件(要么 FileNotFoundError, 要么假绿)。
             BACKEND_ROOT / "app" / "config.py",
-            r'^([ \t]+)"BM25_INDEX_PATH": f"\{root\}/sqlite/bm25_index\.pkl",',
+            # ⚠️ 锚点跟着包维度走（切片 1: BM25 索引按包分, 规约决策 47）——
+            #   锚点不跟着改, 这条变异就变成 **no-op**: 匹配不到 ⇒ 什么都没改 ⇒
+            #   "变异后守卫仍绿"被误读成"守卫无效"。锚点失效的变异比没有变异更危险。
+            r'^([ \t]+)"BM25_INDEX_PATH": f"\{root\}/packs/\{self\.PACK_ID\}/bm25_index\.pkl",',
             r'\1"BM25_INDEX_PATH": f"{root}/bm25_index.pkl",  # 变异: 派生路径与 conftest 布局不一致',
             ["tests/test_e2e_path_isolation_guard.py"],
         ),
