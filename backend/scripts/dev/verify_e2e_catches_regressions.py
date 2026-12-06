@@ -2638,7 +2638,10 @@ def main() -> int:
             # 依赖不在环时 /api/health 回 503 ⇒ 若只认 200, E2E 永远等不到
             #   ⇒ 全套假死在启动等待, 且**没有任何失败断言** ——
             #   CI 上只留下"job 超时", 看的人会误判成"某条用例不稳定"。
-            BACKEND_ROOT / "tests_e2e" / "conftest.py",
+            # ⭐ 切片 2: 隔离实现搬到了 `tests_e2e/_isolated_server.py`
+            #   （默认包那个进程与「临时 HR 包」那个进程共用同一份）
+            #   ⇒ 锚点必须跟着搬, 否则这条变异变成 **no-op**。
+            BACKEND_ROOT / "tests_e2e" / "_isolated_server.py",
             # ⚠️ 锚点实测命中 **1** 处(该文件是 LF)。
             r"^([ \t]+)if resp\.status_code in \(200, 503\):$",
             r"\1if resp.status_code == 200:  # 变异: 只认 200",
@@ -2717,7 +2720,10 @@ def main() -> int:
             "E2E 隔离守卫（重新加载重排模型）",
             # 后果: E2E 那条"在环档不验精排"的约定只是注释里的口头承诺,
             # 代码并不执行 ⇒ 重排模型照样在请求路径上被加载 ⇒ 42 分钟冻结。
-            BACKEND_ROOT / "tests_e2e" / "conftest.py",
+            # ⭐ 切片 2: 隔离实现搬到了 `tests_e2e/_isolated_server.py`
+            #   （默认包那个进程与「临时 HR 包」那个进程共用同一份）
+            #   ⇒ 锚点必须跟着搬, 否则这条变异变成 **no-op**。
+            BACKEND_ROOT / "tests_e2e" / "_isolated_server.py",
             r'^([ \t]+)"RERANK_ENABLED": "false",',
             r'\1"RERANK_ENABLED": "true",  # 变异: E2E 又开始加载重排模型',
             ["tests/test_model_local_load_guard.py"],
@@ -2729,9 +2735,12 @@ def main() -> int:
             # **逐条重算掉** ⇒ E2E 写的是生产库 + 生产 BM25 索引。
             #   (2026-10-22 实测: 注入 tmp 路径后读 settings, 得到的仍是
             #    C:/vrstaff-data/sqlite/conversations.db)
-            BACKEND_ROOT / "tests_e2e" / "conftest.py",
+            # ⭐ 切片 2: 隔离实现搬到了 `tests_e2e/_isolated_server.py`
+            #   （默认包那个进程与「临时 HR 包」那个进程共用同一份）
+            #   ⇒ 锚点必须跟着搬, 否则这条变异变成 **no-op**。
+            BACKEND_ROOT / "tests_e2e" / "_isolated_server.py",
             # ⚠️ 替换串是**字面量**(只回填 \1) ⇒ 含双引号时用单引号包 raw 串。
-            r'^([ \t]+)"VRSTAFF_DATA_DIR": str\(tmp_dir\),',
+            r'^([ \t]+)"VRSTAFF_DATA_DIR": str\(paths\["root"\]\),',
             r"\1# 变异: 删掉 VRSTAFF_DATA_DIR(隔离路径会被 .env 的根覆盖)",
             ["tests/test_e2e_path_isolation_guard.py"],
         ),
@@ -2804,7 +2813,10 @@ def main() -> int:
             "加载闸门守卫（E2E 不再放行按需加载）",
             # 后果: E2E 显式关掉了预热, 又不许按需加载 ⇒ 被测环境的向量路
             # **永远**不可用 —— 那不是 E2E 要验的东西, 只是把配置改了。
-            BACKEND_ROOT / "tests_e2e" / "conftest.py",
+            # ⭐ 切片 2: 隔离实现搬到了 `tests_e2e/_isolated_server.py`
+            #   （默认包那个进程与「临时 HR 包」那个进程共用同一份）
+            #   ⇒ 锚点必须跟着搬, 否则这条变异变成 **no-op**。
+            BACKEND_ROOT / "tests_e2e" / "_isolated_server.py",
             r'^([ \t]+)"MODEL_LOAD_ON_REQUEST": "true",',
             r'\1"MODEL_LOAD_ON_REQUEST": "false",  # 变异: E2E 不再放行按需加载',
             ["tests/test_model_preload_gate_guard.py"],
@@ -5646,7 +5658,10 @@ def main() -> int:
             # 后果: E2E 把真实模型目录钉死在迁移前的旧副本上
             #   ⇒ 那块盘每 16 秒复位一次 ⇒ 读它表现为"永不返回"而不是抛异常
             #   ⇒ 首跑实测冻住 42 分钟(AGENTS.md 存储层事故那一族)。
-            BACKEND_ROOT / "tests_e2e" / "conftest.py",
+            # ⭐ 切片 2: 隔离实现搬到了 `tests_e2e/_isolated_server.py`
+            #   （默认包那个进程与「临时 HR 包」那个进程共用同一份）
+            #   ⇒ 锚点必须跟着搬, 否则这条变异变成 **no-op**。
+            BACKEND_ROOT / "tests_e2e" / "_isolated_server.py",
             r'^([ \t]+)real = Path\(root\) / "models"$',
             r'\1real = Path("C:/vrstaff-data/models")  # 变异: 模型目录被硬编码到迁移前的旧副本路径',
             ["tests/test_e2e_path_isolation_guard.py"],

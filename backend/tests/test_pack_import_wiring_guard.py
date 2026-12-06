@@ -42,6 +42,8 @@ import pytest
 
 MAIN_PY = BACKEND_ROOT / "app" / "main.py"
 E2E_CONFTEST = BACKEND_ROOT / "tests_e2e" / "conftest.py"
+#: ⭐ 切片 2: 隔离 env 的**构造**搬到了 `tests_e2e/_isolated_server.py`
+E2E_ISOLATION = BACKEND_ROOT / "tests_e2e" / "_isolated_server.py"
 
 
 # ============================================================
@@ -223,9 +225,9 @@ def test_explicit_env_overrides_the_pytest_default(monkeypatch):
 
 def test_e2e_enables_the_bm25_stage():
     """E2E 必须显式开启词法路（否则 E2E 检索恒空，真模型冒烟必然打满上限）。"""
-    src = E2E_CONFTEST.read_text(encoding="utf-8")
+    src = E2E_ISOLATION.read_text(encoding="utf-8")
     assert "VRSTAFF_PACK_IMPORT_STAGES" in src, (
-        "tests_e2e/conftest.py 没有设置 VRSTAFF_PACK_IMPORT_STAGES —— "
+        "tests_e2e/_isolated_server.py 没有设置 VRSTAFF_PACK_IMPORT_STAGES —— "
         "E2E 进程不会导入包文档（默认在 pytest 进程里是关的）"
     )
     assert '"bm25"' in src, "E2E 开启的阶段里没有 bm25（E2E 不需要向量路）"

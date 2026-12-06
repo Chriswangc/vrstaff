@@ -287,7 +287,10 @@ def test_e2e_env_does_not_load_reranker():
 
     变红方式: 从 tests_e2e/conftest.py 的 env 字典里删掉 "RERANK_ENABLED" 那行。
     """
-    conftest_path = Path(__file__).resolve().parents[1] / "tests_e2e" / "conftest.py"
+    # ⭐ 切片 2: 隔离 env 的**构造**搬到了 `tests_e2e/_isolated_server.py`
+    conftest_path = (
+        Path(__file__).resolve().parents[1] / "tests_e2e" / "_isolated_server.py"
+    )
     tree = ast.parse(conftest_path.read_text(encoding="utf-8"))
 
     values: list[ast.Constant] = []
@@ -299,7 +302,7 @@ def test_e2e_env_does_not_load_reranker():
                 values.append(value)
 
     assert values, (
-        "tests_e2e/conftest.py 的 env 里没有 RERANK_ENABLED —— "
+        "tests_e2e/_isolated_server.py 的 env 里没有 RERANK_ENABLED —— "
         "重排模型会在请求路径上被懒加载(GIL 争抢 ⇒ 事件循环饿死)"
     )
     for value in values:
