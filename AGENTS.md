@@ -25,6 +25,39 @@
 **当前为真的架构**看下面「项目概述 / 目录结构 / 架构边界」三节，以及
 `docs/baseline/slice1-implementation-status.md`（实施台账）。
 
+⭐ **要找"活着的守卫"别翻本文件后半部分**（那里的路径大半已删）：
+
+| 守什么 | 守卫在哪 |
+|---|---|
+| 内核（3 节点 / 状态键 / 工具契约 / 合规层 / 检索预算 / 中断恢复 / 路由缓存 / 线程记忆 / 降级侧车） | `backend/tests/kernel/` |
+| 迁移期 503 闸门 | `backend/tests/test_slice1_migration_gate.py` + `backend/tests_e2e/test_e2e_migration_gate.py` |
+| LLM 调用预算 / 节点数 / 领域字面量（1.9 三条） | `backend/tests/test_llm_call_budget.py` / `test_graph_node_budget.py` / `test_domain_literal_scan.py` |
+| 工具结果注入 | `backend/tests/test_tool_result_injection_guard.py` |
+| 前端迁移态 | `frontend/tests/migrationState.test.tsx` |
+| 旧编排守卫的**逐条去向**（删了什么、为什么、迁到哪） | `docs/baseline/slice1-triage-{A,B,C,D,E}.md` + `docs/baseline/guard-ledger.md` |
+
+⚠️ **切片 1 收尾（2026-12-06）的三条账目**（别只看代码，账要看这里）：
+① **变异矩阵**：注册表 **1215 → 942** 条。269 条**死锚点**（目标文件已删 ⇒ 变异永远打不红）被摘掉、
+11 条**换锚点重挂**（性质还在、只是搬家）、4 条**整条退役**（性质随功能没了）——
+逐条清单见 `docs/baseline/slice1-implementation-status.md` §2.12–§2.12.3
+（⚠️ `docs/baseline/mutation-matrix-freeze.md` 是**生成产物**，手改会被守卫判红）。
+`ci.yml` 的 `@budget entries` 已同步。
+② **覆盖矩阵**：后端用例级覆盖矩阵清掉 **211 项过期登记**（30 个测试文件已删 + 38 个用例改名 +
+8 条变异已退役）⇒ 指向空气的登记会让矩阵"看起来是绿的"，而那个性质其实没人证明。
+③ **假旋钮**：`super_agent.speculative` 已从配置 / API / 前端面板**全部摘除**（投机机制退役）；
+但 watchdog 的**存量投机任务清理保留**（关掉旋钮 ≠ 存量没人管）。
+⚠️ **未跑 ≠ 通过**：10 条真实模型冒烟仍被 LLM 额度阻塞（429），额度恢复后必须补跑。
+
+⚠️⚠️ **红探针的三条新纪律**（2026-12-06 收尾实测踩出来的，代价是「验过了」这句话变假）：
+- **假红比假绿更坏**：pytest 退出码 **4**（`no tests ran`）也是「非 0」⇒ 探针若不显式排除，
+  「**没跑到**」会被当成「**变红了**」⇒ 探针现在把退出码 4 报成**失败**，不是红。
+- **变异必须破坏「被测性质的逆命题」**：`tuple(x)` → `list(x)` **仍然是拷贝** ⇒ 那种变异打不红任何东西。
+- **探针写产品文件必须重试到成功**：Windows 上偶发 `OSError: [Errno 22]` ⇒ 一次失败就把产品文件
+  留在**变异态**（本次真发生过：`state.get("tool_calls_count", 0)` 留在工作树里，靠
+  `tests/test_state_get_default_trap.py` 抓住）。⇒ 跑探针一律走
+  `backend/scripts/dev/run_probes_safely.py`（**内存字节快照**还原，⚠️ **绝不能用 `git checkout --`**：
+  工作区有大量合法未提交改动，会被一起抹掉）。
+
 ## 项目概述
 
 **单 agent 内核 + 声明式领域包**（切片 1 之后）：一次问答 = `agent`（模型步，bind_tools 调 5 个内置工具）
@@ -220,10 +253,10 @@ cd backend && python scripts/download_models.py
   - **TraceRail 展开态状态机（D6）**：流式中自动展开、完成后自动收起、用户手动切换优先（下一次 phase 跃迁清除 override）。取代 2026-09-29 的"默认展开"决策
   - **⚠️ 侧栏分区标题不许加 tracking**（2026-10-21）：中文不吃 `uppercase`，给汉字拉开 `letter-spacing: .08em` 只会让字显松散（那是拉丁字母的排版习惯套到中文上）。现为 11px / 0.02em / 次级文字色 + 左侧 2px 竖线做锚
   - **vitest 必须预打包 @ant-design/x**（`vitest.config.ts` 的 `deps.optimizer.web.include`）：x 包内 `es/theme/useToken.js` 对 antd 的无扩展名 import 会被 Node 原生 ESM 拒绝（directory import），不配置则任何顶层 import X 组件的测试全部起不来；配套 `tests/setup.ts` stub 了 `matchMedia` / `ResizeObserver`
-- **6 意图分类**: knowledge / business / troubleshoot / claim / transfer / general（保留作短路、角色映射与降级依据）
-- **6 客服角色**: 知识管家（知）/ 业务专家（业）/ IT工程师（技）/ 工单专员（单）/ 接线员（线）/ 小助手（助）
+- **意图分类已退役**（切片 1）: 内核没有意图节点 ⇒ 没有"意图闭集"这个事实源。检索/作答路径由**模型按需调工具**决定，不由分类器决定
+- **岗位名册来自领域包** (`app/packs/employees.py` ← `packs/<id>/pack.yaml`): 当前 it_support 包声明 2 个岗位（IT 服务台 / HR 助理）+ 主管（chief，非 EmployeeSpec）。⚠️ 旧 6 客服角色与 7 员工注册表随 599 行 Python 画像一起退役
 - **领域无关的管线**: LangGraph 编排、GraphRAG 检索、安全层规则引擎、评估框架不随领域变化
-- **数字员工分支** (`graph/supervisor.py` + `agents/employees.py`): `route_after_intent` 里 **state 带 task_id 即走 employee_dispatch**（优先于闲聊/转人工短路）→ 按任务派单 → 员工节点（检索+作答）→ 转交或 safety（员工分支同样强制收敛 safety 红线）→ fusion。七员工 `it_support/hr_assistant/finance/sales/ops/researcher/front_desk` 从 `domain/employees.py` 注册表派生节点与路由表；handoff 防环：a↔b 双向合法，3+ 节点环 import 期拒绝加载，跳数上限 `tasks/handoff.py::DEFAULT_MAX_HOPS`
+- ~~数字员工分支~~**已退役**（切片 1）: 旧 `graph/supervisor.py` + `agents/employees.py` 的派单/员工节点/岗位间转交随旧编排删除。岗位间转交（`transfer_to_employee`）与任务 harness 的 MCP 动作链属**切片 2/3** 的删除/恢复面
 
 ## ⭐ 存储层与运行时数据根（2026-10-20，**先读这一节再动数据目录/启动脚本**）
 
@@ -1136,7 +1169,7 @@ L0 工业基线(已有)  →  L1 LangChain 筑基  →  L2 生产 RAG  →  L3 L
 
 - **L0**：20 节点图 LangGraph + 混合检索 + 安全规则 + 文档导入 + 图谱 + 评测 + 前端(已生产可用,作为"工业代码对照")
 - **L1-L5**：`backend/app/learn/l{1,2,3,4,5}_*/` 目录下，按 **seams 签字 → RED → GREEN → REFACTOR** TDD 流程实施
-- **L5**：`backend/app/learn/l5_typed_judgment/`，System One 判定模型（百炼 `decision-model-preview`）的 5 个 demo。**离线可跑**（零 key 零网络，用替身客户端）；传输层复用 L0 `utils/decision_client.py`
+- **L5**：`backend/app/learn/l5_typed_judgment/`，System One 判定模型（百炼 `decision-model-preview`）的 5 个 demo。**离线可跑**（零 key 零网络，用替身客户端）；⭐ 切片 1 起传输层搬进**教学包自己的副本** `l5_typed_judgment/_impl/decision_client.py`（生产侧的 `app/utils/decision_client.py` 已随旧编排删除 ⇒ 副本必须**自足**，不许反向 import 生产层）
 - **L 层依赖关系**：L4 引用 L3 工具节点；L3 引用 L2/L1 抽象；L2 引用 L1 Runnable；L0 独立于 L 层（不互相依赖）——⚠️ 注意 L0 **不得** import `app/learn/*`（限流熔断的实现因此放在 L0 中立的 `utils/resilience.py`，L4.05 反向引用它）
 - **每个 L 层独立可运行**：`python -m app.learn.lN_xx_xxx`
 - **每个 L 层独立有测试**：`tests/learn_lN/test_*.py`，遵循"测试只测 public seam"原则

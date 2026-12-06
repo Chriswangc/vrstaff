@@ -30,7 +30,7 @@
                          ▼
 ┌──────────────────────────────────────────────────────┐
 │                   Agent Layer                         │
-│  LangGraph StateGraph（20 个节点图）                   │
+│  LangGraph StateGraph（3 个节点图）                    │
 │                                                       │
 │  ┌─────────────────────────────────────────────────┐ │
 │  │              Intent Recognition                  │ │
@@ -151,7 +151,7 @@ data: {"type": "safety", "disclaimer": true, "ticket_timeline": false, "sensitiv
 
 ### Agent Layer
 
-**职责**：智能问答核心，20 个节点图 通过 LangGraph 编排
+**职责**：智能问答核心，3 个节点图 通过 LangGraph 编排
 
 **技术选型理由**：
 - LangGraph：LangChain 生态的 Agent 编排框架，StateGraph 可以定义复杂的状态流转
@@ -170,7 +170,7 @@ class AgentState(TypedDict):
     # 实体抽取结果
     entities: List[dict]
 
-    # GraphRAG 检索结果（五路混合检索: 向量+BM25+WeKnora+图谱+扩展源 召回 → RRF 融合 → 重排 → 图谱补充）
+    # GraphRAG 检索结果（三路混合检索: 向量+BM25+图谱 召回 → RRF 融合 → 重排 → 图谱补充）
     retrieval_results: dict  # {"vector_results": [...], "bm25_results": [...], "weknora_results": [...],
                                #  "graph_results": [...], "merged": [...], "context_text": "...",
                                #  "reranked": bool, "failed_paths": [...]}
@@ -264,13 +264,13 @@ def route_after_intent(state: AgentState) -> str:
     2. Entity Extraction → entities=[{"type":"product","value":"支付网关",
        "canonical":"支付网关"},{"type":"error_code","value":"ERR-SYS5001",
        "canonical":"ERR-SYS5001"}]
-    3. GraphRAG 五路混合检索:
+    3. GraphRAG 三路混合检索:
        - 向量召回: "支付网关 ERR-SYS5001" → Infinity(bge-m3) 向量化
          → Milvus → top-10 语义相似，命中 "ERR-SYS5001 怎么处理？"
        - BM25 召回: jieba 分词 → rank_bm25 → top-10 关键词命中
        - WeKnora 召回: 外部知识库 REST hybrid_search（未配置/不可达 → 正常无命中）
        - 扩展源召回: MCP 工具发现 + 自定义 API（未配置 → 正常无命中）
-       - RRF 融合(k=60): 五路结果合并去重 → top-20
+       - RRF 融合(k=60): 三路结果合并去重 → top-20
        - 重排: Infinity(bge-reranker-v2-m3) /rerank → 精排
        - 图谱补充: 实体"支付网关" → Neo4j →
          HAS_FAQ → "ERR-SYS5001 怎么处理？"

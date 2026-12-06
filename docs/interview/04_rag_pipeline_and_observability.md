@@ -10,7 +10,7 @@
 
 **本项目数据流**（Phase 4 新增）：
 ```
-graph_rag 五路召回 → RRF 融合 → 重排 (merged 里自带 source/score)
+graph_rag 三路召回 → RRF 融合 → 重排 (merged 里自带 source/score)
   → chat.py step 事件循环中收集 (sources_acc)
   → SSE "sources" 事件 (thinking_end 之后下发)
   → 前端引用角标 [1][2] + 来源卡片 (Phase 5)
@@ -26,8 +26,8 @@ graph_rag 五路召回 → RRF 融合 → 重排 (merged 里自带 source/score)
 
 ## 2. RAG 全链路高频追问（结合本项目的标准答案链）
 
-> Q: 讲讲你的检索管线。 → A: 五路召回（向量/Milvus + BM25/jieba + 知识图谱
-> 邻居扩展 + 外部知识库 WeKnora + MCP/API 扩展源）→ RRF 融合 k=60 →
+> Q: 讲讲你的检索管线。 → A: 三路召回（向量/Milvus + BM25/jieba + 知识图谱
+> 邻居扩展）→ RRF 融合 k=60 →
 > bge-reranker-v2-m3 cross-encoder 精排 → top-5 进 prompt
 > → 追问: 为什么 RRF 不用加权分数? → A: 各路分数量纲不同（余弦相似度 vs
 > BM25 分 vs 图距离），RRF 只用排名 1/(k+rank)，天然免归一化
@@ -127,7 +127,7 @@ graph_rag 五路召回 → RRF 融合 → 重排 (merged 里自带 source/score)
 
 | 概念 | 文件:位置 |
 |---|---|
-| 五路召回 + RRF + 重排 | backend/app/retrieval/graph_rag.py:172-397 |
+| 三路召回 + RRF + 重排 | backend/app/retrieval/graph_rag.py:172-397 |
 | sources 收集与 SSE 下发 | backend/app/api/chat.py:341-349, 415-422 |
 | callback 采集器 | backend/app/observability/tracer.py:150-210 TraceCallbackHandler |
 | span 入库（静默降级） | backend/app/observability/tracer.py:78-113 |

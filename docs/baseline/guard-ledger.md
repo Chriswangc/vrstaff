@@ -34,8 +34,8 @@
 | 4 | 检索权限 | `tests/test_permissions_semantics.py` | 权限三态语义 + 每个调用点都传 scope |
 | 4 | 检索权限 | `tests/test_recall_scope_policy.py` | 每条召回路径要么受控要么已声明豁免 |
 | 4 | 检索权限 | `tests/test_state_get_default_trap.py` | `state.get(k, default)` 在值为 None 时失效 |
-| — | 状态契约 | `tests/graph/test_state_declared_keys_guard.py` | 节点返回的 state 键必须先在 AgentState 声明 |
-| — | 图缓存 | `tests/graph/test_router_cache_separation.py` | 同步/异步图缓存隔离（单例仍需双份） |
+| — | 状态契约 | `tests/kernel/test_state_declared_keys_guard.py`（切片 1 从 `tests/graph/` 迁到 `tests/kernel/`，扫 `app/kernel/**`） | 节点返回的 state 键必须先在 AgentState 声明 |
+| — | 图缓存 | `tests/kernel/test_kernel_router_cache_separation.py`（切片 1 迁到内核侧） | 同步/异步图缓存隔离（单例仍需双份） |
 | — | 数据根 | `tests/test_data_root_single_source.py` | 运行时数据根单一真相源 |
 | — | 健康语义 | `tests/test_health_semantics_guard.py` | 三处不许再撒谎（后端/start.sh/compose 探针） |
 | — | 办公室降级 | `tests/test_office_endpoint.py`（切片 1 已改写为**纯函数层**，文件保留） | 降级 ⇒ `work_state="unknown"`，不得是 `idle` |
@@ -70,6 +70,10 @@
 | deepagents | 2 | `tests/agents/test_deep_employee.py` |
 | 员工节点 / handoff / 岗位 profile | 2 | `tests/graph/test_employee_nodes.py`、`tests/graph/test_employee_tools.py`、`tests/tasks/test_handoff.py`、`tests/test_transfer_handoff.py` |
 | 拓展管理写接口 | 2 | `frontend/tests/extensionStatus.test.ts`、`frontend/e2e/extensions.spec.ts` |
+
+⚠️ **上表的「归属切片 1」各行已在 2026-12-06 全部执行完毕**（切片 1 收尾批），
+逐文件结论与「谁覆盖了它」见 §2.2 与 `docs/baseline/slice1-triage-{A,B,C,D,E}.md`；
+「归属切片 2/3」各行**尚未执行**。
 
 ### 2.1 切片 1（停用闸门 `06999e0` 之后）的测试分诊 —— 2026-12-06
 
@@ -115,6 +119,52 @@
 
 ⇒ 落盘台账 `docs/baseline/mutation-matrix-freeze.md` 已用
 `python backend/scripts/dev/map_mutation_matrix_to_slices.py --write` 重新生成。
+
+### 2.2 ⭐ 切片 1「旧编排删除」的守卫随功能同生共死 —— 2026-12-06（提交 `52499da` + 收尾批）
+
+⚠️ 背景：切片 1 把 `app/graph/`（7 文件）+ `app/agents/`（22 文件）+ `app/domain/`
+（画像）+ WeKnora 检索路 + 判定层生产接入点**整体删掉** ⇒ 守它们的守卫**全部失去被测对象**。
+按决策 70「守卫随功能同生共死」处理，**按用例粒度**判断，不按文件一刀切。
+
+**口径三条**：
+① 守的**不变量随功能一起没了** ⇒ 删；
+② 守的**不变量还在、只是换落点** ⇒ **改写移植**（不许改成「断言旧模块不存在」来糊弄）；
+③ 守的**不变量已被别的守卫覆盖** ⇒ 删，并写清「谁覆盖了它」。
+
+**处置总量**：**58 个测试文件删除** / **72 个文件改写** / **8 个文件新增**；桶 A–E 全部交付
+（逐文件结论见 `docs/baseline/slice1-triage-{A,B,C,D,E}.md`）。
+
+| 类别 | 代表文件 | 为什么 |
+|---|---|---|
+| 旧编排拓扑 | `tests/test_agent_output_keys.py`、`tests/test_node_registry_guard.py`、`tests/graph/test_employee_nodes.py`、`tests/graph/test_employee_tools.py` | 守的是「节点名 ↔ 输出键 ↔ 融合优先级」三套命名空间，内核只有 3 节点且**没有**这套概念 ⇒ 随旧编排没了 |
+| 诊断链 | `tests/test_diagnostic*.py`（6 个）、`tests/agents/test_diagnostic_*.py`（4 个） | 诊断 ReAct 链整体删除；其中「**失败 ≠ 没找到**」「scope = 权限边界」两条**仍成立** ⇒ 已**改写移植**到 `app/kernel/tools.py` + `app/kernel/knowledge.py` |
+| 答案融合 / 升级回环 / 主管咨询 | `tests/agents/test_fusion_*.py`、`tests/graph/test_escalation_guard.py`、`tests/graph/test_chief_consult_loop_guard.py`、`tests/graph/test_fusion_hop_alignment_guard.py` | 融合与回环是旧编排的机制，内核是单 agent 三节点 |
+| WeKnora / 扩展源检索 | `tests/test_weknora_*.py`（4 个）、`tests/retrieval/test_weknora_kb_ids_contract.py`、`tests/test_mcp_retrieval_capability.py`、`tests/test_graph_rag_extension_bug.py` | 第五路检索随切片 1 下线；生产检索现在是**三路**（向量 / BM25 / 图谱） |
+| 投机执行 | `tests/agents/test_speculative.py`、`tests/tasks/test_speculative_*.py`（2 个）、`tests/tasks/test_patrol_speculative_chain_guard.py` | 投机机制**已退役**（`app/api/autonomy.py` 明确标注）；「**未知必须说成 `None`**」这条纪律**仍成立** ⇒ 已改写移植到退役口径 |
+| Python 画像 | `tests/test_domain_profile.py`、`tests/domain/test_diagnostic_profile_not_empty.py`、`tests/domain/test_employee_registry.py` | `app/domain/**` 整层删除；新架构用 `app/packs/schema.json`（`additionalProperties:false`）在**结构层**杜绝僵尸字段 |
+| 判定层接入点 | `tests/test_judgment_intent_integration.py` | 判定层搬进教学包 ⇒ **生产路径零接入点** ⇒ 「它怎么接入生产」无处可守（正确形态就是零接入点） |
+| 状态契约 / 图缓存 | `tests/graph/test_state_declared_keys_guard.py`、`tests/graph/test_router_cache_separation.py` | 性质**还在** ⇒ **迁移**到 `tests/kernel/`（不是删） |
+| 优化看板 | `tests/test_optimization_status_board_guard.py` | 看板对账的是**旧编排**的 P1–P9（P4/P5/P6/P7/P8 全部指向已删模块）⇒ 交付物随旧架构退役 |
+
+⚠️ **「性质还在 ⇒ 改写移植」不许弱化断言**：移植后的守卫要么保住原不变量，
+要么**加强**（例：判定层的「每个接入点自报家门」**升级**为「生产路径零接入点」——
+扫 `app/` 不得 import 判定层；正确形态是零接入点，读代码的人不可能误以为它在工作）。
+
+⚠️ **「未知必须说成 None」不许说成 0**：投机观测退役后，
+`app/api/autonomy.py` 的 `created_total` / `judge_hit_rate` / `referenced_count`
+一律 `None`（不是 `0`）—— 把「算不出来」画成「一个都没有」就是在把一次故障演成日常。
+
+⚠️ **变异锚点随守卫同生共死**：本批从注册表摘掉 **269 条**死锚点（目标文件已不存在），
+**11 条换锚点重挂**（性质还在，只是搬家），**4 条整条退役**（性质随功能没了）。
+逐条清单见 `docs/baseline/slice1-implementation-status.md` §2.12（⚠️ 不在
+`mutation-matrix-freeze.md` —— 那份是**生成产物**，手改会被判红）。
+
+⚠️ **新守卫的覆盖矩阵登记**：桶 F/G/H 新增或改写的守卫用例（标签映射、SSRF 的
+SSE 入口、结构化输出不许硬编码 `json_schema`、名册由包派生…）**不在**实测快照里
+⇒ 由 `backend_matrix_expand.py` 派生进 **`_pending_measurement`（待补测）**清单。
+⇒ 这不是「漏登记」，是**诚实的缺口显式化**：R6 要求矩阵里的每条声明必须有
+**实测快照**背书，而快照要跑全量变异轮才有 —— 而变异矩阵已冻结（PR 门禁已摘）。
+⇒ 补测办法：切片 4 重建小矩阵时为这些用例各写一条专属变异并实跑入库。
 
 ## 3. 切片 0 新增的守卫（红 → 切片 1 转绿）
 

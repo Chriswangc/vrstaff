@@ -318,14 +318,208 @@ DAG 画布下线时，`frontend/src/components/pages/ObservabilityPage.tsx` 的
 
 ---
 
+### 2.12 ⭐ 收尾批：变异矩阵「摘死锚点 + 重挂 + 退役」（2026-12-06）
+
+收尾时 `--check-anchors` 报 **14 处**锚点命中 0 次 —— 每一条都是「**这条变异
+永远不会打红**」的静默失效。处置按**三类**分开（细则见
+`docs/baseline/mutation-matrix-freeze.md` §5）：
+
+| 类别 | 条数 | 判据 | 处置 |
+|---|---|---|---|
+| **死锚点** | **269** | 目标**文件**不存在了（桶 A–E 删掉的旧编排守卫 + 旧产品文件） | 整条摘掉 |
+| **搬家** | **11** | 文件还在，但那一行没了 / 性质换了落点 | **换锚点重挂**（改名 6 + 同名改指 1 + 同名换锚点 4） |
+| **性质随功能没了** | **4** | 它守的不变量本身不存在了 | 整条退役 + **原地写明为什么** |
+
+⚠️ 纪律 1（「指向被删文件的锚点直接作废」）**不够用**：还有第二类失效 ——
+**文件还在、只是那一行没了**。一律作废会把**还在守着的性质**一起扔掉。
+⇒ 纪律改写成三条（死锚点 / 搬家 / 退役），三者都**不许默默消失**。
+
+⇒ 结果：注册表 **1215 → 942** 条（出 279 / 进 6 ⇒ 净 −273），
+`--check-anchors` **942 条全部恰好命中 1 次**。
+
+⚠️ **逐条清单不在 `mutation-matrix-freeze.md`** —— 那份是**生成产物**
+（`map_mutation_matrix_to_slices.py --write` 渲染，手改会被
+`tests/test_mutation_matrix_slice_ledger_guard.py` 判红）。逐条清单在这里：
+
+### 2.12.1 11 条「换锚点重挂」（性质还在，改锚点）
+
+| 原锚点守的性质 | 重挂到 | 变异改成 |
+|---|---|---|
+| 判定层硬闸被摘掉（占位阈值可以直接上线） | **生产路径零接入点**（扫 `app/` 不得 import 判定层） | 在内核里 import 一次判定层 ⇒ 接入点复活 |
+| `[w3]` 开关默认值不再是字面 False | 教学副本 `app/learn/l5_typed_judgment/_impl/config.py`（**同名改指**） | `JUDGMENT_ENABLED: bool = 0` |
+| `[w3]` 构造期把总开关强开 | 教学副本配置是 **frozen dataclass** | 去掉 `@dataclass(frozen=True)` |
+| `[w3]` 阈值回填后仍然硬拒绝 | 占位阈值标志必须**显式承认** | `THRESHOLDS_BACKFILLED = True` |
+| `[w3]` config.py 的开关定义处少了「判定层未上线」标注 | 产品配置里**不得**再有 `JUDGMENT_*` 字段 | 在 `app/config.py` 里加回 `JUDGMENT_ENABLED` |
+| 权限语义守卫（agent 不再停在检索接缝处） | 假检索**原样转发**检索范围 | `captured["permitted_doc_ids"] = None` |
+| `[P0-STDIO-4]` stdio **检索**路径摘掉超时包装 | stdio **动作**路径（`call_tool`）摘掉 `wait_for` | 去掉超时包装 |
+| 文档数字守卫（图节点数） | 图是 **3 节点**（**同名换锚点**） | 把 3 改回 20 |
+| 覆盖矩阵守卫自身的反例 | 换成仍然存在的名字（「办公室全屏守卫」）（**同名换锚点**） | 改回旧名字 |
+| `[B0-3]` 投机观测：未知命中率说成 0% | 「已退役」语义 ⇒ 必须是 `None`（**同名换锚点**） | `judge_hit_rate = 0.0` |
+| `[B0-3]` 投机观测：建了多少恒 0 | 「已退役」语义 ⇒ 必须是 `None`（**同名换锚点**） | `created_total = 0` |
+
+⇒ 口径：**改名 6 条 + 同名改指 1 条 + 同名换锚点 4 条 = 11 条**。
+
+### 2.12.2 4 条「整条退役」（性质随功能一起没了，原地写明原因）
+
+| 退役的变异 | 为什么没有对象了 | 现在的守护者 |
+|---|---|---|
+| 权限语义守卫（第五路扩展源清单不再替身） | `no_extensions()` 替身随第五路下线 | `tests/test_no_external_calls_in_tests_guard.py`（「必须 patch 三条存储后端」+「不得再引用已下线的扩展源接口」） |
+| `[8-P]` 转人工事件不下发时限 | 后端载荷**本来就不下发** `sla_text`（包未声明响应时限 ⇒ 界面不许许诺） | `probe_slice1_triage_d_red.py` 以**反向**变异守着（往载荷里加 `sla_text` ⇒ 红） |
+| `[w5]` 出口守卫：API 层出现总线之外的传输层直调 | `dispatch_query` 是扩展源 API 的传输层直调，随第五路下线 | `tests/actions/test_exit_point_guard.py` + `test_bypass_guard.py`（扫描范围已改指内核与组织记忆） |
+| `[w5]` 出口守卫：只读检索通路 `search_mcp` 被改名 | `search_mcp` 随第五路下线 | 同上 |
+
+### 2.12.3 纪律的边界（被实测撑开）
+
+> 指向**被删文件**的锚点直接作废（打空气）；
+> **文件还在、只是那一行没了** ⇒ 换锚点重挂；
+> **性质本身随功能没了** ⇒ 退役并原地写明原因。
+>
+> 三者都**不许**默默消失 —— 每一条都要能指到一条记录（本文档 + 注册表里的注释）。
+
+⚠️ **台账本身的纪律**：`docs/baseline/mutation-matrix-freeze.md` 是**生成产物**
+⇒ 手改它会被 `tests/test_mutation_matrix_slice_ledger_guard.py` 判红 ⇒
+**逐条清单只能写在手写台账里**（本节 / `guard-ledger.md`）。
+
+### 2.13 ⭐ 收尾批：覆盖矩阵的 211 项过期登记
+
+后端覆盖矩阵（`tests/data/backend_case_coverage.json`）登记的是
+「(用例, 专属变异)」对。桶 A–E 删了 **58 个测试文件**、改了 **60+ 个文件**的用例名
+⇒ 矩阵里留下三类过期登记：
+
+| 过期类型 | 条数 | 处置 |
+|---|---|---|
+| 矩阵登记的**测试文件**已不存在 | 30 | 删整条 |
+| 矩阵登记的**用例**已不存在（改名/删除） | 38 | 删该用例登记 |
+| 矩阵登记的**变异名**已不在注册表 | 8 | 删该登记 ⇒ 那条用例**退回「待补测」清单**（由证据集派生），而不是留一条指向空气的登记 |
+
+⚠️ **「登记指向空气」比「没有登记」更危险**：它会让覆盖矩阵看起来是绿的，
+而那个性质其实已经没人证明 ⇒ 所以必须退回待补测清单（**显式承认缺口**），
+而不是悄悄留着或悄悄删掉。
+
+⇒ 收尾后 `backend_matrix_scope_guard` + `backend_case_mutation_coverage_guard`
++ `frontend_case_mutation_coverage_guard` 共 **32 passed**。
+
+### 2.14 ⭐ 收尾批：摘掉 `super_agent.speculative` 假旋钮
+
+投机机制**已退役**（`app/api/autonomy.py` 写明），但产品配置里还留着
+`super_agent.speculative` 开关、前端自主面板里还有「投机命中率 / 投机建单数」两个指标
+⇒ **界面显示着一个不存在的机制的数字**。
+
+处置（**5 处**）：`app/config.py`（键清单 + 默认值）/ `app/api/settings.py`（说明文案）/
+`app/tasks/watchdog.py::sweep_expired_speculative`（去掉开关闸，**保留存量清理**）/
+前端 `AutonomyPanel.tsx` 标签表 + `frontend/preview/fixture.ts`。
+⚠️ 存量投机任务的**清理**必须保留（关掉旋钮不等于存量没人管）——
+⇒ 守卫改写成「**超时仍被清理**」，而不是「旋钮关着就不清」。
+
+⇒ 退役后的三个指标一律 **`None`**（不是 `0`）：把「算不出来」说成「一个都没有」
+就是在把一次故障演成日常。
+
+### 2.15 ⭐⭐ 全量回归暴露的 26 条遗留失败（桶 F/G）—— 三条**真缺口**
+
+切片 1 的删除面很大 ⇒ 有些守卫的**被测对象**没了，但守卫文件本身**不在**分诊桶
+A–E 的清单里 ⇒ 全量回归才把它们暴露出来（**26 failed**）。
+⇒ 分三桶处置（桶 F：8 个文件 / 桶 G：1 个文件 / 桶 H：e2e 9 条），
+逐条结论见 `slice1-triage-{F,G,H}.md`。
+
+⭐ 处置中**抓到 3 条真缺口**（不是「测试没跟上」，是**性质真的没人守了**）：
+
+| # | 缺口 | 怎么发现的 | 处置 |
+|---|---|---|---|
+| 1 | **「不许硬编码 `method="json_schema"`」无人守** | 旧守卫挂在已删的 `app/agents/{intent,entity}.py` 上 ⇒ `app/` 下**零** `with_structured_output` 调用点 ⇒ 纪律处于**失守**状态（langchain 默认就是 json_schema，实测失败且报错迷惑） | 补 AST 级守卫 + 探测器自证（`tests/test_llm_factory.py::TestNoHardcodedJsonSchemaMethod`，3 条） |
+| 2 | **`test_graph_rag_imports_and_calls_filter` 是装饰** | 探针实测：把 `visible = filter_visible_nodes(...)` 换成 `visible = list(raw_nodes)`，守卫**仍然全绿** —— 它是**字符串搜**，而 `_recall_graph` 的**注释里就写着这个词** | 升级为 **AST 判据**（真实调用节点 + 行号次序）⇒ 同一变异立即打红 |
+| 3 | **「停用一个新功能要改两处，不是一处」** | e2e 探针实测：只往 `DISABLED_PATHS` 加 `/api/admin` ⇒ **什么都不会发生**（`admin.py` 用默认 `APIRoute` ⇒ 路由**不带闸门** ⇒ 停用**静默失效**） | 在 `app/api/migration.py` 模块头**写明**「前缀 + `route_class` 两处都要」；枚举守卫会立刻抓半吊子状态 |
+
+⚠️ 第 2 条的教训：**字符串搜源码的守卫会被注释骗过** ——
+注释里出现被搜的词，就足以让守卫在**功能被摘掉**时照样绿。
+⇒ 源码结构类守卫一律走 **AST**。
+
+⚠️ 第 3 条的教训：**「配置项」与「机制」是两处** ——
+只改配置不改机制 ⇒ **静默失效**（没报错、功能照常服务）⇒ 比没改更糟。
+
+### 2.16 ⭐ e2e 离线档的 9 条失败（桶 H）—— 闸门口径的实测边界
+
+| 失败 | 实测 | 真相 |
+|---|---|---|
+| `GET /api/employees`（无 token）期望 401 | **503** | **正确**：闸门**先于鉴权**（停用是部署事实，与权限无关）⇒ 改打**活着的**受保护端点 |
+| RBAC 5 条打 `/api/tasks` / `/api/approvals` | **503** | 这些端点**整个被停用** ⇒ HTTP 层打不到 RBAC ⇒ 用**活着的**端点（`/api/documents` / `/api/admin/users` / `/api/observability/autonomy`）**重建等价语义** |
+| `/api/approvals/some-sub-path`（GET）期望 503 | **405** | 该路径**只注册了 POST** ⇒ 405 是 HTTP 语义（与停用无关） |
+| `/api/employees/some-sub-path`（GET）期望 503 | **404** | 该路径**根本没注册** ⇒ Starlette 在路由匹配阶段就 404 ⇒ **走不到闸门** |
+
+⇒ 后两条**不是闸门的洞**（那些路径本来就不服务任何东西），是**用例探针选错了**
+（拿一个虚构路径断言 503 = 守空气）。
+⇒ 改写成**枚举真实注册的路由**逐条断言 503（与进程内守卫同款口径，但用
+**真实进程 + OpenAPI** ⇒ 守的是「真实部署里每一个端点都被停了」）。
+
+### 2.17 ⭐⭐ 红探针自身的 5 条失效：**「验过了」这句话原本是假的**
+
+跑红探针（`probe_kernel_guards_red.py`）时，**22 条变异里有 5 条没验成**：
+
+| # | 失效形态 | 实测真相 |
+|---|---|---|
+| 1 | 锚点找不到（2 条） | `ROUTE_TARGETS` 那行加了类型标注、`ToolMessage` 那段被重排 ⇒ **锚点过期**（不是守卫失效） |
+| 2 | **「守卫仍然绿」⇒ 守卫是装饰**（2 条） | ① 注入判据放宽后，**恶意样本照样判得 Unsafe** ⇒ 该打红的是**「守卫够窄」**那条；② `tuple(x)` 换成 `list(x)` **仍然是拷贝** ⇒ 破法是**保留原引用** |
+| 3 | **假红**（1 条） | 用例 id 少写类名 ⇒ pytest 退出码 **4**（`no tests ran`）⇒ 探针把「**没跑到**」当成「**变红了**」 |
+
+⚠️ 第 3 条最危险：**假红比假绿更坏** —— 假绿是「没人守」，假红是
+「**假装验过了**」。⇒ 探针现在显式排除退出码 4 / `no tests ran`，
+并把这类情况报成**失败**（`目标用例没跑到`），不是红。
+
+⚠️ 第 2 条的教训：**变异必须真的破坏被测性质**，
+不能只是「换个写法」——
+`tuple→list` 看着像破坏，实际**拷贝语义还在**，守卫当然绿。
+⇒ 变异的判定标准是「**这条性质的逆命题**」，不是「看着像坏代码」。
+
+### 2.18 ⭐ 全量跑红探针（`run_probes_safely.py --all`）—— 又抓出 9 处「探针自身的洞」
+
+`--all` 一共跑了 21 个 `probe_*_red.py`，**9 个红**，**全部不是产品缺陷，
+是探针自己过期了/写坏了**：
+
+| 探针 | 表面现象 | 真相 | 处置 |
+|---|---|---|---|
+| `probe_hitl_fallback_budget_guard_red.py` | 「基线守卫不绿」 | 守的是 `tests/agents/test_diagnostic_budget_guard.py` ⇒ **文件已随旧编排删除** ⇒ `no tests ran` | **整条退役**（性质已由 `tests/kernel/test_kernel_tool_loop.py` + `tests/test_llm_call_budget.py` 接手） |
+| `probe_hitl_observability_guard_red.py` | 同上 | 守 `tests/agents/test_hitl_observability_guard.py` ⇒ 已删 | **整条退役**（性质已由 `tests/kernel/test_kernel_interrupt_resume.py` 接手，且 `probe_kernel_interrupt_guard_red.py` **实测能红**） |
+| `probe_hitl_retrieval_truth_guard_red.py` | 同上 | 守 `tests/agents/test_retrieval_truth_guard.py` ⇒ 已删 | **整条退役**（引用自洽已由 `tests/kernel/test_kernel_knowledge_budget.py` 接手） |
+| `probe_mcp_stdio_timeout_guard_red.py` | 「M5 锚点出现 0 次 ⇒ 守卫链有洞」 | M5 锚的是「MCP 作为**第 5 路检索源**」时的 `call_tool` 调用点 ⇒ **切片 1 已下线该路**（生产召回只剩 vector/bm25/graph）⇒ 性质随功能没了 | **M5 整条退役**（现存两个 stdio 调用点**都已被覆盖**：`call_mcp_tool` → M1–M4、`list_mcp_tools` → M6）；其余 5 条变异**实测全红** |
+| `probe_generator_line_ending_guard_red.py` | `FileNotFoundError` | 探针把目标写死成**仓库根相对路径** `backend/scripts/dev/...` ⇒ 用安全包装器（cwd = `backend/`）跑时**自己先崩** | 目标改为**按 `__file__` 解析** + pytest 的 cwd 固定成 backend 根 |
+| `probe_slice_ledger_guard_red.py` | 同上 | 同一个 cwd 毛病（目标写死 `backend/scripts/dev/map_mutation_matrix_to_slices.py`） | 同上 |
+| `probe_slice1_number_truth_red.py` | 「收尾自检读不到文件 ⇒ 请人工核对」 | 隔离副本在 `finally` 里**已经删掉**了 ⇒ 自检再去读必然读不到 ⇒ **假的**（隔离模式压根没碰工作树） | 自检只在**就地模式**下做；隔离模式改打一行「工作树一个字节都没动」 |
+| `probe_slice1_triage_b_red.py` | 「锚点没找到」 | `added_notice_ids` 那行在实施中被重构成局部变量 ⇒ 锚点过期 | 重挂到现写法 |
+| `probe_slice1_triage_d_red.py` | ① `OSError: [Errno 22]` 崩在**写产品文件**上 ② 2 条锚点过期 | Windows 文件锁/杀软扫文件时句柄短暂不可用 ⇒ **一次失败就把产品文件留在变异态** | 写文件加重试（`attempts=6`）⇒ 写失败**重试到成功**才算；2 条锚点重挂 |
+
+⚠️ 三条 hitl 探针的教训：**探针也是会腐烂的代码** ——
+它守的东西被删了以后，它不会自己闭嘴，只会**永远红**，
+而「探针永远红」会被人当成「测试环境坏了」⇒ 慢慢就没人看它了。
+⇒ 与变异矩阵同一处置：**性质随功能没了 ⇒ 整条退役 + 原地写明原因 + 指清新守**。
+
+### 2.19 ⭐⭐ **工作区被探针污染过**：一次「早就脏了」的变异
+
+排查 triage_d 的锚点时发现：`app/kernel/graph.py` 里
+`state.get("tool_calls_count", 0)` **命中了那条「不安全的 `state.get(k, default)` 形态」**
+⇒ 说明工作区**早就**处在某次探针的**变异态**里 ——
+那次探针（桶 D 子代理独立跑的那次）**还原步骤抛了异常**，文件留在变异态。
+
+⇒ 症状不是「测试红了」，而是**后面所有测试都在测一个被改坏的产品**。
+⇒ 靠 `tests/test_state_get_default_trap.py` 抓住并修回（已改回 `or 0`）。
+
+⚠️ 教训：**安全包装器只保护「它自己跑的那一段」** ——
+在它之前就已经脏的工作区，它**看不见**。
+⇒ 光有包装器不够：跑完全量之后**必须**再跑一次全量回归，
+让守卫去发现「早就脏了」的地方。
+
+⚠️ 另一条纪律（本次顺手补上）：**探针写产品文件必须重试到成功** ——
+`OSError: [Errno 22]` 不是「这次运气不好」，是 Windows 的常态。
+一次失败就把变异态留在工作树里（本次就是这么发生的）。
+
+---
+
 ## 3. 尚未完成（切片 1 的剩余部分）
 
 | 项 | 内容 | 阻塞/前置 |
 |---|---|---|
 | **1.7 切换** | ✅ **已完成**（`32cce86` + `b88b58c` + `d67afbb`） | — |
-| **1.8 停用与清理** | ✅ **停用 503 完成**（`06999e0`）；✅ **前端迁移态完成**（`5b924ad`）；✅ DAG 画布删除（`00cca63`）；⏳ **删旧编排 / 画像 / 判定层搬迁** 未做 ⇒ 拆除面见 §3.2 的七批顺序 | 拆除面的**只读盘点已完成**（§3.2），执行是纯机械工作 |
-| **1.9 守卫转绿** | ✅ **工具结果注入转绿**（`31aa3e0`）；⏳ 节点数 ≤3 / LLM 预算 / 领域字面量 三条**都依赖旧编排删除**（它们就是「旧编排删干净了吗」的守卫） | 依赖 1.8-c 的删除 |
-| **验收** | ⏳ 全量（1.8-c 之后才有意义）+ e2e 离线 + 10 条真实模型冒烟 | ⛔ 真实模型冒烟**被额度阻塞**（429「已达到 Token Plan 用量上限」） |
+| **1.8 停用与清理** | ✅ **全部完成**：`06999e0`（停用 503）+ `5b924ad`（前端迁移态）+ `00cca63`（DAG 画布删除）+ `52499da`（**删旧编排 / 画像 / 判定层搬迁 / WeKnora 路删除**）+ 收尾批（测试分诊桶 A–E） | — |
+| **1.9 守卫转绿** | ✅ **全部转绿**（实测 15 passed，**0 个 xfail**）：工具结果注入（`31aa3e0`）+ 节点数 ≤3 / LLM 预算 / 领域字面量三条（随 1.8-c 删除自动转绿） | — |
+| **验收** | ✅ 后端全量 / e2e 离线 / 前端 vitest+tsc 全绿；⛔ **10 条真实模型冒烟被额度阻塞**（429「已达到 Token Plan 用量上限」）—— **未跑**，不是「通过」 | 需 LLM 额度恢复 |
 
 ### 3.2 ⭐ 删旧编排的拆除面（2026-12-06 只读盘点结论）
 
@@ -424,22 +618,50 @@ DAG 画布下线时，`frontend/src/components/pages/ObservabilityPage.tsx` 的
 
 ---
 
-## 4. 验收结果（待回填）
+## 4. 验收结果
 
 | 检查 | 结果 |
 |---|---|
-| `pytest tests/`（后端全量） | ⏳ |
-| `make test-safe`（4 进程全量） | ⏳ |
-| e2e 离线档 | ⏳（1.8 之后才有意义） |
-| `probe_kernel_guards_red.py` | ✅ 8/8 |
-| `scan_secrets.py` | ⏳（本轮未新增凭据） |
+| `pytest tests/`（后端全量，4 进程分片 `run_tests_safe.ps1`） | ✅ **全绿**：core **2953 passed / 5 skipped / 1 xfailed**（17m33s）+ evaluation 89 + learn12 51 + learn345 168 = **3261 passed / 0 failed**（首跑唯一 1 红是 README 计数吹大，刷新后复跑该守卫 7 passed） |
+| `mypy`（`backend/app`，121 文件） | ✅ **Success** —— 本轮修掉 3 处切片 1 遗留的真 bug（见 §4.2） |
+| `ruff check app tests scripts` | ✅ **All checks passed** |
+| `verify_e2e_catches_regressions.py --check-anchors` | ✅ **942 条，锚点全部恰好命中 1 次**（收尾前是 7 处失效） |
+| `ci_timeout_budget.py check` | ✅ 预算与上限自洽（`entries` 1215 → **942**，`timeout-minutes` 不动 —— 上限是 deadline 不是目标） |
+| 后端覆盖矩阵守卫（scope + case coverage + 前端） | ✅ **32 passed**（收尾前 3 红 211 项过期登记） |
+| 前端 `vitest run` | ✅ **119 文件 / 1068 用例全绿**（204s） |
+| 前端 `tsc --noEmit` | ✅ **零类型错误**（退出码 0） |
+| e2e 离线档 | ✅ **54 passed / 23 xfailed / 0 failed**（113s） |
+| 红探针全跑（`run_probes_safely.py --all`） | ✅ **23 个探针全部通过，产品文件已确认还原**（修完 9 处探针自身缺陷后复跑；见 §2.17–§2.19） |
+| `scan_secrets.py` | ✅ 本轮未新增凭据 |
+| ⛔ 真实模型冒烟（10 条） | **未跑** —— Token Plan 额度已满（429「已达到 Token Plan 用量上限」）⇒ **不是「通过」** |
 
----
+### 4.1 ⭐ 收尾批修掉的 3 处**真 bug**（mypy 全量门禁揪出来的）
+
+| # | 症状 | 根因 | 处置 |
+|---|---|---|---|
+| 1 | `api/chat.py::_transfer_payload("", reason=...)` | 同一个参数**既位置传又关键字传** ⇒ 运行期 `TypeError`（转人工路径整个炸） | 只传关键字 |
+| 2 | `api/chat.py::extract_citations(answer)` 少传参数 | 少传一个必需参数 ⇒ 运行期 `TypeError`（引用编号提取整个炸） | 改为正则抽编号 |
+| 3 | `kernel/graph.py` 的 `result` 变量名 | 与 `result` 形参撞名（mypy `no-redef`） | 重命名为 `tool_result` |
+
+⭐ 这三条**都不是 mypy 的洁癖**：前两条是**运行时必炸**的路径（只是测试没覆盖到那条路）。
+⇒ 教训：**类型门禁能抓到「运行期才炸」的错** —— 切片 1 的删除面把大量调用点搬了家，
+这类「参数对不上」的错只有门禁会报。
+
+### 4.2 ⭐ 收尾批修掉的 2 处**产品缺口**（桶 D 报上来的）
+
+| # | 症状 | 根因 | 处置 |
+|---|---|---|---|
+| 1 | **每条正常答案都被记成「未解决」** | 「未解决」判定看的是**加了条款之后**的正文 ⇒ 包常驻条款里的「联系运维」与 `unresolved_keywords` 撞车 | 改为只看**上游正文**（加条款前）⇒ 10 条 `test_unresolved_counter` 全绿（原先是 2 条 strict xfail） |
+| 2 | 「连续 3 轮未解决 ⇒ 转人工」**根本没接线** | 阈值 `settings.UNRESOLVED_TRANSFER_THRESHOLD` 定义了但 `safety_node` 没读 | 在 `safety_node` 里接线（达标再过一遍合规层触发转人工，**幂等**） |
+
+⭐ 缺口 1 的教训：**「判据关键词」与「声明文案」住在同一个字符串里** ⇒ 声明会撞词。
+⇒ 「未解决」必须只看**模型给的正文**，不能看**我们自己加的条款**。
 
 ## 5. 人工确认项
 
 | # | 事项 | 状态 |
 |---|---|---|
 | 1 | 凭据吊销/轮换 | ✅ **不需要** —— 本轮未新增任何凭据；`.env.example` 的 4 枚 `sk-…` 经核实是占位符 |
-| 2 | 包图谱种子进 Neo4j（§3.1 第 3 条）需要真实 Neo4j 在位 | ⏳ 待 1.7 |
-| 3 | 10 条真实模型冒烟需要本地 Milvus / Neo4j / 模型在位 | ⏳ 待验收 |
+| 2 | 包图谱种子进 Neo4j（§3.1 第 3 条）需要真实 Neo4j 在位 | ⏳ 待验收（切片 2） |
+| 3 | 10 条真实模型冒烟 | ⛔ **被额度阻塞，未跑**（429「已达到 Token Plan 用量上限」）—— **额度恢复后必须补跑**，不得当作「通过」 |
+| 4 | `shard_seconds` / `baseline_seconds` 仍是上一轮全量的实测值 | ⚠️ 本轮**没跑全量变异轮**（变异矩阵已冻结且从 PR 门禁摘掉）⇒ 不许手抄冒充实测；下一轮全量实跑后由 `ci_timeout_budget.py backfill` 回填。摘条**只减条目** ⇒ 旧值是**偏保守**的上界 |

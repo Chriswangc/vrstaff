@@ -18,7 +18,7 @@
 ### 30 秒版（项目开场）
 > 这是一个企业智能员工关系，不只是会答，而是会**接单、干活、要审批、留痕**。
 > 下层是 LangGraph 1.x 的 Supervisor 多智能体（LLM 用 function calling 调度 4 个 subagent）+
-> 五路混合检索（向量/BM25/图谱/外部知识库/MCP，RRF 融合 + cross-encoder 重排）。
+> 三路混合检索（向量/BM25/图谱，RRF 融合 + cross-encoder 重排）。
 > 上层是一条受控的执行链：所有副作用必须经过**动作总线**，按
 > READ/WRITE/EXTERNAL/DESTRUCTIVE 四档风险分级（缺默最严），带幂等键与审计；
 > 9 状态任务机管跟着走，高风险动作停在待审批，人批之后由恢复驱动
@@ -37,7 +37,7 @@
    - "故障诊断是带 interrupt 的 human-in-the-loop，图会真正挂起等用户贴日志"
    - "可观测是自建 callback 采集器，节点/LLM/工具三级 span 入 SQLite，能回答慢在哪贵在哪"
 4. **数字**: 2600+ 条后端测试 + 300+ 条前端测试全绿 / 48 条意图黄金集 + 9 条任务黄金集 CI 门禁 /
-   五路检索四级评估 / 权限三处同步（SQLite + 向量元数据 + 图谱）
+   三路检索评估 / 权限三处同步（SQLite + 向量元数据 + 图谱）
    ⭐ **数字的权威来源**（别背死数字 —— 它每批都在长，写死了就是假话）：
    后端 `cd backend && pytest tests/ --collect-only -q` /
    前端 `cd frontend && npm test` /
@@ -90,7 +90,7 @@
 
 ### RAG 链
 ```
-检索管线? → 五路召回 → RRF(k=60) → cross-encoder 重排 → top-5
+检索管线? → 三路召回 → RRF(k=60) → cross-encoder 重排 → top-5
 → 为什么 RRF? → 多路分数量纲不同, 只用排名免归一化
 → 重排和召回的区别? → bi-encoder 召回 / cross-encoder 精排, 算力换精度分层
 → 幻觉怎么治? → grounded 拒答基线 (is_high_risk) + safety 免责声明 +
@@ -146,9 +146,9 @@ MCP 是什么? → 模型↔工具的标准化协议 (M+N 问题), 三原语 too
 
 ## 五、准备清单（面试前一晚）
 
-- [ ] 手画架构图: 前端→API→图(20 节点)→数据层五件套
+- [ ] 手画架构图: 前端→API→图(3 节点)→数据层五件套
 - [ ] 手写: route_after_supervisor + add_messages reducer 的类型签名
 - [ ] 口述: interrupt 挂起→SSE→Command(resume) 全链路（对 03 篇 Q3）
-- [ ] 口述: 五路检索→RRF→重排→拒答→溯源（对 04 篇追问链）
+- [ ] 口述: 三路检索→RRF→重排→拒答→溯源（对 04 篇追问链）
 - [ ] 翻一遍 00 篇的"踩坑实录"——真实坑是简历上唯一无法伪造的部分
 - [ ] `make test` 跑一遍确认 2600+ 条后端测试全绿（面试官若要求现场跑）

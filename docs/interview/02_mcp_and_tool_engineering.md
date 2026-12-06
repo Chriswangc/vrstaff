@@ -73,7 +73,7 @@ API 级结构化协议（不再靠正则解析 Action 行）。
 **采分点**：LLM **只靠工具名+描述+参数描述来决定用不用、怎么用**——
 description 是写给模型看的"检索索引"。
 本项目例证（`registry.py: search_knowledge_tool`）：描述里写清
-"五路混合检索/适用'查资料找文档'类问题/返回 top-5 片段"，
+"三路混合检索/适用'查资料找文档'类问题/返回 top-5 片段"，
 模型在多个工具间选择时靠的就是这段话的语义匹配。
 
 **追问"工具太多怎么办"**：>20 个工具后选择准确率显著下降。
@@ -105,6 +105,6 @@ description 是写给模型看的"检索索引"。
 | 任意工具调用 | backend/app/retrieval/mcp_client.py:235-265 `call_mcp_tool` |
 | JSON Schema → pydantic | backend/app/retrieval/mcp_client.py:272-297 |
 | 命名空间 + 双层降级 | backend/app/retrieval/mcp_client.py:305-350 |
-| 五路检索工具化 | backend/app/agents/tools/registry.py:46-76 `search_knowledge_tool` |
+| 检索工具化 | backend/app/kernel/tools.py:194-272 `knowledge_search` |
 | 统一注册中心 | backend/app/agents/tools/registry.py:110-128 `get_registry` |
 | SQL 写操作拦截 | backend/app/agents/diagnostic_tools.py（_FORBIDDEN_DML_KEYWORDS） |

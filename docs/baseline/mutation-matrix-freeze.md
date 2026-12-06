@@ -9,11 +9,11 @@
 
 | 归属 | 条数 | 含义 |
 |---|---|---|
-| 保留 | 869 | 锚点指向的文件不动 ⇒ 锚点继续有效 |
-| 切片 1 | 218 | 锚点指向的文件在切片 1 被删/重写 ⇒ 锚点随文件一起作废 |
-| 切片 2 | 48 | 员工与工具（岗位绑定随包迁移） |
+| 保留 | 801 | 锚点指向的文件不动 ⇒ 锚点继续有效 |
+| 切片 1 | 16 | 锚点指向的文件在切片 1 被删/重写 ⇒ 锚点随文件一起作废 |
+| 切片 2 | 45 | 员工与工具（岗位绑定随包迁移） |
 | 切片 3 | 80 | 任务 harness |
-| **合计** | **1215** | 与 `BEHAVIOR_MUTATIONS` 的条目数一致 |
+| **合计** | **942** | 与 `BEHAVIOR_MUTATIONS` 的条目数一致 |
 
 ## 2. 为什么 PR 门禁里摘掉了这个 job
 
@@ -30,34 +30,8 @@
 
 | 目标文件 | 锚点数 |
 |---|---|
-| `app/agents/answer_prompt.py` | 2 |
-| `app/agents/business.py` | 2 |
-| `app/agents/deep_employee.py` | 7 |
-| `app/agents/diagnostic.py` | 8 |
-| `app/agents/diagnostic_budget.py` | 22 |
-| `app/agents/diagnostic_memory.py` | 1 |
-| `app/agents/diagnostic_tools.py` | 5 |
-| `app/agents/employee_prompt.py` | 8 |
-| `app/agents/employees.py` | 26 |
-| `app/agents/fusion.py` | 12 |
-| `app/agents/intent.py` | 4 |
-| `app/agents/knowledge.py` | 3 |
-| `app/agents/speculative.py` | 2 |
-| `app/agents/troubleshoot.py` | 10 |
-| `app/config.py` | 13 |
-| `app/domain/employees.py` | 1 |
-| `app/domain/employees_profiles/ops.py` | 1 |
-| `app/domain/employees_profiles/researcher.py` | 1 |
-| `app/domain/loader.py` | 2 |
-| `app/domain/profiles/it_support.py` | 10 |
-| `app/evaluation/multihop.py` | 6 |
-| `app/graph/dispatch_log.py` | 11 |
-| `app/graph/escalation.py` | 10 |
-| `app/graph/supervisor.py` | 37 |
+| `app/config.py` | 6 |
 | `app/retrieval/graph_rag.py` | 10 |
-| `app/retrieval/weknora_client.py` | 1 |
-| `app/utils/decision_client.py` | 1 |
-| `app/utils/judgment_thresholds.py` | 2 |
 
 ## 4. 冻结纪律
 
