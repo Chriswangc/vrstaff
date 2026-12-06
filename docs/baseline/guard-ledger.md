@@ -197,6 +197,7 @@ SSE 入口、结构化输出不许硬编码 `json_schema`、名册由包派生�
 | `tests/evaluation/test_merge_pack_golden_slices.py`（8 条，**第四轮**） | ⭐ **门禁只有一处实现**：合并脚本**不得自带指标算法**（各片 `raw_results` 原样喂回 `runner.run_ci_gate`）；**混档直接拒绝合并**；产物条数**不写死 48**；**缺一条就拿别的顶上**也算错（守卫里**掺了一条不合格用例**） | `scripts/dev/probe_merge_pack_golden_slices_red.py`（**4 个变异全红**） |
 | `tests/kernel/test_graph_tool_pack_filter.py`（11 条，**第四轮**） | ⭐ **包过滤谓词只插在顶层子句边界**（嵌套表达式里的 `WHERE` 不是边界）—— 模型写 `WHERE any(rel IN r WHERE …)` 时不会插出 `any(rel IN r AND … WHERE …)` | `scripts/dev/probe_graph_tool_pack_filter_red.py`（**5 个变异全红**） |
 | `tests/evaluation/test_l3_chinese_tokenization.py`（12 条，**第五轮**） | ⭐ **L3 的分词对中文必须成立**（jieba + 逐内容词命中 + 停用词 + 单字过滤；jieba 不可用退回 bigram）：分词退化成「整句一个词」⇒ 三条指标全部失效；停用词必须**多字**（「可以」）才抓得住（单字「的/是」会被 `len>=2` 挡掉 ⇒ 守卫成装饰） | `scripts/dev/probe_l3_chinese_tokenization_red.py`（**5 个变异全红**） |
+| `tests/kg/test_pack_graph_importer.py`（**16 条，切片 2c**） | ⭐ **按包写图谱的导入器**（规约决策 25/68）：节点**必须带 `pack_id`**（否则被内核包过滤全部挡掉 ⇒ 图谱路恒空）；关系**两端都**限定同一个包；**白名单来自包的 schema**（未知标签/关系类型 ⇒ 跳过）；**幂等**（已导过就跳过）；**清理只删本包**；**复合唯一约束 `(name, pack_id)`**；⭐ **启动期接线还在**（AST 结构检查 —— 导入器曾有「全仓无生产调用方」的死代码事故）；⭐ **关系类型写成单字符串不被 `list()` 拆成字符**（合法 YAML ⇒ 静默半截失效） | `scripts/dev/probe_pack_graph_importer_red.py`（**9 个变异全红**；含两条打接线） |
 
 ⚠️ **变异锚点**：`scripts/dev/scan_tool_guard_false_positives.py` 是**误报扫描**
 （只读）—— tool_guard 会给检索结果加「不可信数据」前缀 ⇒ 一旦误判，正常 IT 文档

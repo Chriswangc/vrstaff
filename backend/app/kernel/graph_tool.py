@@ -133,9 +133,21 @@ def load_kg_schema(pack: Pack) -> dict:
     except Exception as e:  # noqa: BLE001
         logger.warning("[kernel.graph] 读包图谱 schema 失败: %s: %s", type(e).__name__, e)
         return {"node_labels": {}, "relations": []}
+    node_labels = data.get("node_labels") or {}
+    if not isinstance(node_labels, dict):
+        node_labels = {}
+    # ⚠️ `relations` 写成**单个字符串**（`relations: HAS_FEATURE`）是合法的 YAML，
+    #    但 `list("HAS_FEATURE")` 会把它**拆成字符** ⇒ 白名单变成 {"H","A",...}
+    #    ⇒ 所有关系类型都被判「不在白名单」⇒ **关系一条也写不进去**。
+    #    ⇒ 这里显式归一化成列表（单串 → 单元素列表，dict → 取键）。
+    relations = data.get("relations") or []
+    if isinstance(relations, str):
+        relations = [relations]
+    elif isinstance(relations, dict):
+        relations = list(relations)
     return {
-        "node_labels": data.get("node_labels") or {},
-        "relations": list(data.get("relations") or []),
+        "node_labels": node_labels,
+        "relations": list(relations),
     }
 
 

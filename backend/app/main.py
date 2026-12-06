@@ -263,7 +263,8 @@ def _pack_import_stages() -> tuple[str, ...]:
     """启动时要跑哪些包文档导入阶段（`VRSTAFF_PACK_IMPORT_STAGES`）。
 
     ⭐ 默认值分两种情形，**不是**一刀切：
-       · 生产进程 → `("bm25", "vectors")` 两阶段都跑
+       · 生产进程 → `("bm25", "vectors", "graph")` 三阶段都跑
+         （`graph` = 按包写图谱种子，见 `_import_pack_graph`；切片 2）
        · pytest 进程 → **一个都不跑**：否则每个 TestClient 启动都会把包文档
          灌进**生产数据目录**（`VRSTAFF_DATA_DIR`），还会去连 Milvus。
        环境变量一旦**显式**给了，就以环境变量为准 ——
@@ -273,9 +274,9 @@ def _pack_import_stages() -> tuple[str, ...]:
     if raw is None:
         if "PYTEST_CURRENT_TEST" in os.environ:
             return ()
-        raw = "bm25,vectors"
+        raw = "bm25,vectors,graph"
     stages = tuple(s.strip() for s in raw.split(",") if s.strip())
-    return tuple(s for s in stages if s in ("bm25", "vectors"))
+    return tuple(s for s in stages if s in ("bm25", "vectors", "graph"))
 
 
 def _import_pack_documents() -> None:
@@ -317,6 +318,35 @@ def _import_pack_documents() -> None:
                 print(f"[VRstaff] ⚠️ 包文档向量导入失败 (非致命): {type(e).__name__}: {e}")
 
         threading.Thread(target=_run_vectors, name="pack-vector-import", daemon=True).start()
+
+
+def _import_pack_graph() -> None:
+    """启动期导入**包内的图谱种子**（切片 2）。
+
+    ⭐ 为什么需要：内核的 `graph_query` 按包过滤（`n.pack_id = $pack_id`），
+      但旧写入器写的是 `data/mock/*` 的模拟数据、**不带 pack_id**
+      ⇒ 被过滤掉 ⇒ 「图谱路查不到东西」。
+    ⚠️ **失败只降级**（Neo4j 没起不该让服务起不来 ——
+      最小部署本来就不启 Neo4j，规约决策 50/68）。
+    """
+    stages = _pack_import_stages()
+    if "graph" not in stages:
+        return
+
+    try:
+        from app.kg.pack_importer import import_pack_graph
+        from app.packs.runtime import get_active_pack
+
+        pack = get_active_pack()
+    except Exception as e:  # noqa: BLE001 - 导入失败不该让服务起不来
+        print(f"[VRstaff] ⚠️ 包图谱导入跳过 (非致命): {type(e).__name__}: {e}")
+        return
+
+    try:
+        report = import_pack_graph(pack)
+        print(f"[VRstaff] 包图谱导入: {report.summary()}")
+    except Exception as e:  # noqa: BLE001
+        print(f"[VRstaff] ⚠️ 包图谱导入失败 (非致命): {type(e).__name__}: {e}")
 
 
 @asynccontextmanager
@@ -474,6 +504,10 @@ async def lifespan(app: FastAPI):
     #    没有它, 新部署的检索**恒空** —— 而"检索恒空"在界面上与
     #    "知识库里没有相关资料"长得一样, 排查者根本想不到是导入没接上。
     _import_pack_documents()
+
+    # ⭐ 包图谱导入 (切片 2): 把包里的图谱种子按 pack_id 写进 Neo4j
+    #    ⇒ 内核的包过滤谓词 (`n.pack_id = $pack_id`) 才查得到东西。
+    _import_pack_graph()
 
     # ⭐ 启动期预热 (2026-10-01): 把 ~25s 的本地大模型加载与 Milvus 首查的
     #    index 等待移出用户的首个请求 —— 首请求 TTFT 从 ~25s 回到正常基线。
