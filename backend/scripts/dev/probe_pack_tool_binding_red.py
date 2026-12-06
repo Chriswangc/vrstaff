@@ -126,6 +126,16 @@ MUTATIONS = [
         TARGET_FILE,
     ),
     (
+        "包声明的风险档被忽略（写操作当成只读放行）",
+        BINDING_REL,
+        [(
+            '        "risk": decl.risk,\n',
+            '        "risk": "READ",  # 变异: 忽略包声明的风险档\n',
+        )],
+        _node("TestServerConfig", "test_risk_level_has_exactly_one_source"),
+        TARGET_FILE,
+    ),
+    (
         "会话作用域不再绑定动作上下文",
         "app/actions/conversation.py",
         [(

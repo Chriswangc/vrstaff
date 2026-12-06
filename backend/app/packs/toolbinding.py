@@ -227,7 +227,11 @@ def server_configs(pack: Pack) -> list[ServerBinding]:
             ServerBinding(
                 server_id=decl.id,
                 config=config,
-                risk=decl.risk,
+                # ⭐ 风险档**只从 config 取**（那里才是 ActionBus 真正读的那一份：
+                #   `mcp_tools_to_langchain` 用 `config.get("risk")` 填 ActionRequest）
+                #   ⇒ 两处各存一份会**漂**（本轮实测：把 binding 标成 WRITE 而
+                #   config 仍是 READ ⇒ 实际按 READ 放行，执行了）。
+                risk=str(config.get("risk") or decl.risk),
                 name=decl.name,
                 description=decl.description,
             )

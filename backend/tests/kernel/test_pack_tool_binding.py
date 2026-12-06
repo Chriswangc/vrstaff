@@ -330,6 +330,37 @@ class TestServerConfig:
         config = server_config(pack, McpServerDecl(id="srv", command="python"))
         assert config["env"]["VRSTAFF_PACK_ROOT"] == str(tmp_path), config
 
+    def test_risk_level_has_exactly_one_source(self, tmp_path: Path) -> None:
+        """⭐ 风险档**只有一份**：在 `config["risk"]` 里（ActionBus 真正读的那份）。
+
+        ⚠️ 本轮实测踩到的坑：`ServerBinding.risk` 与 `config["risk"]` 是两份拷贝
+        ⇒ 把 binding 标成 WRITE 而 config 仍是 READ ⇒ **实际按 READ 放行并执行了**
+        ⇒ 「这个工具会不会写」这件事有了两个答案。
+        ⇒ 绑定信息里的风险档必须**从 config 取**。
+        """
+        from app.packs.models import McpServerDecl
+
+        pack = _tmp_pack(tmp_path, servers=[], employees=[])
+        decl = McpServerDecl(id="srv", command="python", risk="WRITE")
+        config = server_config(pack, decl)
+        assert config["risk"] == decl.risk, (
+            f"包声明的风险档 {decl.risk!r} 没进传输配置（实际 {config.get('risk')!r}）"
+            "⇒ 写操作会被当成只读放行"
+        )
+
+        from app.packs.toolbinding import server_configs
+
+        pack2 = _tmp_pack(
+            tmp_path,
+            servers=[McpServerDecl(id="srv", command="python", risk="WRITE")],
+            employees=[],
+        )
+        binding = server_configs(pack2)[0]
+        assert binding.risk == binding.config.get("risk"), (
+            f"绑定里的风险档 {binding.risk!r} 与传输配置里的 "
+            f"{binding.config.get('risk')!r} 不是同一份 ⇒ 会漂"
+        )
+
 
 # ============================================================
 # 性质 5: 发现失败只降级

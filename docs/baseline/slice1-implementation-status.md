@@ -1283,11 +1283,12 @@ lifespan 不调用导入器 / 启动函数里不真的调用导入器；
 
 | 守卫 / 探针 | 条数 | 结果 |
 |---|---|---|
-| `tests/kernel/test_pack_tool_binding.py`（**新**） | **23** | ✅ 23 passed |
-| `scripts/dev/probe_pack_tool_binding_red.py`（**新**） | **11 条变异** | ✅ **11/11 自证红** |
+| `tests/kernel/test_pack_tool_binding.py`（**新**） | **24** | ✅ 24 passed |
+| `scripts/dev/probe_pack_tool_binding_red.py`（**新**） | **12 条变异** | ✅ **12/12 自证红** |
 
-十一条变异：岗位绑定被放宽 / 主管拿不到全部 / 未知 server id 也被绑 /
-相对路径不解析到包根 / 不换当前解释器 / 不注入包根 / 会话作用域不绑定上下文 /
+十二条变异：岗位绑定被放宽 / 主管拿不到全部 / 未知 server id 也被绑 /
+相对路径不解析到包根 / 不换当前解释器 / 不注入包根 /
+**包声明的风险档被忽略** / 会话作用域不绑定上下文 /
 工具名丢命名空间 / 发现失败不记账 / **包侧**：岗位不再绑定 / **包侧**：脚本路径写错。
 
 ⚠️ 探针当场抓到的**两件事**：
@@ -1325,6 +1326,25 @@ RESULT: ERR-SYS5001 / 分类: PAY / 级别: error / 原因: 支付回调签名�
   ⇒ 把 shell 交给 LLM 是安全上的重大决定，不该顺手默认开启。
 - ⛔ 切片 2 的其余块：**拓展页只读**（2d）、**切片 2 的删除清单**、
   **接入验收守卫四条**（规约 :437-443）。
+
+### (6.1) ⭐ 三条**已量化**的已知边界（写在这里，别等到出事才发现）
+
+1. **风险档必须只有一份**（本轮实测踩到）：`ServerBinding.risk` 与
+   `config["risk"]` 曾是两份拷贝 ⇒ 把绑定标成 WRITE 而 config 仍是 READ
+   ⇒ **实际按 READ 放行并执行了**。
+   ⇒ 风险档现在**只从 `config` 取**（那里才是 ActionBus 真正读的那份），
+   并有守卫 + 第 12 条变异盯着（`test_risk_level_has_exactly_one_source`）。
+2. **会话作用域下的「需审批」动作会留一条 `PENDING_APPROVAL`**：
+   `task_id` 是 `conversation:<会话 id>`，**不是真实任务** ⇒
+   切片 3 的审批中心要么过滤 `conversation:%`，要么让会话作用域
+   **直接拒绝**需审批动作（EXTERNAL / DESTRUCTIVE）。
+   ⭐ 今天**不可达**：两个随仓库发布的包只声明了 `READ` 档
+   （`WRITE` 档本就是「可逆写 + 自动执行 + 审计」，实测确认它**会**执行）。
+3. **启动期发现的最坏耗时 = 30s × server 数**（`tools/list` 的默认读超时，
+   `app/retrieval/mcp_client.py::DEFAULT_READ_TIMEOUT`）：包里的 server
+   起不来会**拖慢启动**（发现失败只降级、不崩，但用户会等）。
+   ⚠️ 尚未做的是给发现单独设一个更短的上限。
+
 
 ---
 
