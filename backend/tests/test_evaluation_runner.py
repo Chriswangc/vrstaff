@@ -5,11 +5,15 @@ run_ci_gate 是纯函数, 完整覆盖.
 """
 import os
 import sys
+from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from app.evaluation import runner
 from app.evaluation.runner import print_report, run_ci_gate
+
+#: 仓库根（含 `packs/`）—— 评估集随包走 ⇒ 用例要从**包目录**解析。
+_REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def _make_result(disclaimer_passed=True, sensitive_passed=True,
@@ -154,57 +158,67 @@ def test_print_report_with_veto(capsys):
 # main() CLI 入口 — --dry-run 不调外部服务
 # ============================================================
 
-def _write_golden(tmp_path, data):
-    p = tmp_path / "evaluation-golden-set.json"
-    import json
-    p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-    return p
+def _fake_pack_cases(n: int = 3, dup: bool = False):
+    """造一份**新口径**的假评估集（字段与包里的 yaml 同款）。"""
+    cases = []
+    for i in range(n):
+        cid = "dup" if dup else f"t{i + 1}"
+        cases.append(
+            {
+                "id": cid,
+                "question": f"q{i + 1}",
+                "category": "knowledge",
+                "level": "L1",
+                "expected_notices": ["disclaimer"],
+                "must_include": [],
+                "must_not_include": [],
+                "expected_transfer_group": "",
+                "expected_redaction": True,
+            }
+        )
+    if not dup:
+        # 至少一条带转人工落点期望 —— 否则 dry-run 的样本存在性断言会红
+        cases[0]["expected_transfer_group"] = "helpdesk"
+    return cases
 
 
-def test_load_golden_set_returns_list(tmp_path, monkeypatch):
-    """load_golden_set 读 JSON → 返回 golden_set 列表."""
-    p = _write_golden(tmp_path, {
-        "golden_set": [
-            {"id": "1", "question": "q1", "scene": "FAQ", "level": "L1"},
-            {"id": "2", "question": "q2", "scene": "DOC", "level": "L2"},
-        ]
-    })
-    monkeypatch.setattr(runner, "GOLDEN_SET_PATH", p)
-    cases = runner.load_golden_set()
+def test_load_golden_set_returns_the_pack_cases():
+    """load_golden_set 读的是**包声明的那份 yaml**（规约决策 53）。
+
+    ⚠️ 2026-12-06：输入源从遗留的 `specs/evaluation-golden-set.json`
+       （旧口径 `expected_intent`）切到 `packs/<id>/eval/golden.yaml`
+       （新口径 `expected_notices` / `expected_transfer_group` …）。
+    """
+    from app.packs.loader import assert_valid_pack, load_pack
+
+    pack = assert_valid_pack(load_pack(str(_REPO_ROOT / "packs" / "it_support")))
+    cases = runner.load_golden_set(pack)
     assert isinstance(cases, list)
-    assert len(cases) == 2
-    assert cases[0]["id"] == "1"
+    assert len(cases) == 48
+    assert cases[0]["id"] == "G001"
+    # 新口径字段必须**真的在**（缺字段 ⇒ 那条断言永远不执行）
+    assert "expected_notices" in cases[0]
+    assert "expected_transfer_group" in cases[0]
 
 
-def test_main_dry_run(capsys, monkeypatch, tmp_path):
+def test_main_dry_run(capsys, monkeypatch):
     """--dry-run 走 stub 评估集 → 打印分布 + ID 唯一性检查通过."""
-    p = _write_golden(tmp_path, {
-        "golden_set": [
-            {"id": "t1", "question": "q1", "scene": "FAQ", "level": "L1"},
-            {"id": "t2", "question": "q2", "scene": "FAQ", "level": "L2"},
-            {"id": "t3", "question": "q3", "scene": "DOC", "level": "L1"},
-        ]
-    })
-    monkeypatch.setattr(runner, "GOLDEN_SET_PATH", p)
+    monkeypatch.setattr(runner, "load_golden_set", lambda *a, **k: _fake_pack_cases())
     monkeypatch.setattr("sys.argv", ["runner.py", "--dry-run"])
     try:
         runner.main()
     except SystemExit as e:
         assert e.code == 0, f"dry-run 应 exit(0), 实际 {e.code}"
     captured = capsys.readouterr()
-    assert "DryRun" in captured.out or "场景" in captured.out or "评估集" in captured.out
+    assert "DryRun" in captured.out or "评估集" in captured.out
     assert "ID 唯一性" in captured.out or "通过" in captured.out
 
 
-def test_main_dry_run_duplicate_ids(capsys, monkeypatch, tmp_path):
+def test_main_dry_run_duplicate_ids(capsys, monkeypatch):
     """重复 ID → dry-run 应 assert 失败 → SystemExit non-zero."""
-    p = _write_golden(tmp_path, {
-        "golden_set": [
-            {"id": "dup", "question": "q1", "scene": "FAQ", "level": "L1"},
-            {"id": "dup", "question": "q2", "scene": "DOC", "level": "L2"},
-        ]
-    })
-    monkeypatch.setattr(runner, "GOLDEN_SET_PATH", p)
+    monkeypatch.setattr(
+        runner, "load_golden_set", lambda *a, **k: _fake_pack_cases(2, dup=True)
+    )
     monkeypatch.setattr("sys.argv", ["runner.py", "--dry-run"])
     try:
         runner.main()

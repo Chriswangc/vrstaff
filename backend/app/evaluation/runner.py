@@ -54,7 +54,12 @@ from app.evaluation.task_metrics import plan_similarity
 #   路径**插进 sys.path, 于是模块 __file__ 可能带 "..", 而 Path 不折叠它
 #   → 数父目录会数错 (实测解析成 backend/tests/evaluation/../specs/...,
 #   报错看着像合理路径, 单跑却绿)。见 paths.py 模块 docstring。
-GOLDEN_SET_PATH = spec_file("evaluation-golden-set.json")
+#
+# ⭐⭐ **答案文本套件的输入源 = 当前包声明的那份黄金集**（规约决策 53）。
+#   它**不是**下面那个遗留 JSON —— 那是**动作守门**（task）套件的用例，
+#   两者形状不同、断言对象不同（见下面「任务型套件」那段注释）。
+#   ⇒ 两个入口，两个常量，别再共用一个路径（共用 ⇒ 改一个动另一个）。
+TASK_CASES_PATH = spec_file("evaluation-golden-set.json")
 
 # ⭐ 逐条结果归档目录 (2026-10-21)
 #   与 judgment_bench 的 REPORT_DIR 同一处 —— A/B 结论必须带 model 值与日期归档,
@@ -63,11 +68,18 @@ REPORT_DIR = repo_root() / "backend" / "data" / "eval_reports"
 
 
 
-def load_golden_set() -> list[dict]:
-    """加载黄金评估集"""
-    with open(GOLDEN_SET_PATH, encoding="utf-8") as f:
-        data = json.load(f)
-    return data.get("golden_set", [])
+def load_golden_set(pack=None) -> list[dict]:
+    """加载**当前包声明的**黄金评估集（规约决策 53：评估集随包走）。
+
+    ⭐ 真相源 = 包清单里的 `eval.golden_set`（`packs/<id>/eval/golden.yaml`），
+       字段口径见 `app/evaluation/pack_golden.py`：
+       `expected_notices` / `must_not_include` / `expected_transfer_group` /
+       `expected_redaction`（**没有** `expected_intent` / `expected_entities`
+       —— 意图识别与实体抽取在切片 1 已删除）。
+    """
+    from app.evaluation.pack_golden import load_pack_golden_set
+
+    return load_pack_golden_set(pack)
 
 
 # ============================================================
@@ -108,8 +120,15 @@ def validate_task_cases(cases: list[dict]) -> None:
 
 
 def load_task_cases() -> list[dict]:
-    """加载并校验任务型用例。校验失败会抛, 不会返回半份。"""
-    with open(GOLDEN_SET_PATH, encoding="utf-8") as f:
+    """加载并校验任务型用例。校验失败会抛, 不会返回半份。
+
+    ⭐ 任务型用例住在**遗留的** `specs/evaluation-golden-set.json` 里
+       （它们带一段记录下来的 ledger，形状与答案文本套件完全不同）。
+       ⇒ 答案文本套件读**包里的 yaml**、动作守门套件读**这份 json**，
+       两个入口互不干扰（规约决策 53 的迁移尚未删除这份 json，
+       删除属切片 4「评测迁移收尾」）。
+    """
+    with open(TASK_CASES_PATH, encoding="utf-8") as f:
         data = json.load(f)
     cases = data.get("task_cases", [])
     validate_task_cases(cases)
@@ -224,14 +243,22 @@ def run_single_evaluation(
     context: str = "",
     check_intent: bool = True,
     check_semantic_dims: bool = True,
+    use_llm_layers: bool = True,
 ) -> dict:
     """
     运行单条评估（L1 规则 + L2 参考 + L3 RAGAS + L4 LLM Judge）
 
     ⭐ `check_semantic_dims=False` → L2 的**语义维度（意图 + 实体）整层退役**
       （内核里这两个维度不存在，见 reference.evaluate_l2）。
+
+    ⭐ `use_llm_layers=False` → **只跑确定性层**（L1 + L2），跳过 L3/L4。
+      为什么需要这个档：L3（RAGAS）与 L4（LLM 判定）都要**真模型** ——
+      而"接线通没通 / 断言有没有真的执行"这件事**不需要真模型**就能验。
+      ⇒ 有了这一档，"48 条能不能跑起来"可以在离线环境里被证明，
+      而内容指标（模型答得好不好）仍需真模型。
+      ⚠️ 这一档的 composite 与正式档**不可比**（权重不同）⇒ 报告里显式标记。
     """
-    results = {}
+    results: dict[str, Any] = {}
 
     # L1: 规则评估
     # ⚠️ 只传两个参数：`notices` 有默认（当前激活包的常驻条款），
@@ -250,26 +277,37 @@ def run_single_evaluation(
         check_semantic_dims=check_semantic_dims,
     )
 
-    # L3: RAGAS 评估
-    results["l3"] = evaluate_l3(answer, question, context)
+    if use_llm_layers:
+        # L3: RAGAS 评估
+        results["l3"] = evaluate_l3(answer, question, context)
 
-    # L4: LLM Judge
-    # ⚠️ 必须传 evidence: 判定模型路径用它核对"答案是否忠于检索到的证据",
-    # 不传就是拿空字符串打分 —— 一条看着在跑、实际闭着眼评分的路径。
-    # (context 在上面 L3 已经算出来了, 不传等于白算)
-    results["l4"] = evaluate_l4(answer, question, evidence=context)
+        # L4: LLM Judge
+        # ⚠️ 必须传 evidence: 判定模型路径用它核对"答案是否忠于检索到的证据",
+        # 不传就是拿空字符串打分 —— 一条看着在跑、实际闭着眼评分的路径。
+        # (context 在上面 L3 已经算出来了, 不传等于白算)
+        results["l4"] = evaluate_l4(answer, question, evidence=context)
 
-    # 综合得分（加权平均）
-    weights = {"l1": 0.3, "l2": 0.3, "l3": 0.2, "l4": 0.2}
-    composite = (
-        weights["l1"] * results["l1"]["score"]
-        + weights["l2"] * results["l2"]["score"]
-        + weights["l3"] * results["l3"]["score"]
-        + weights["l4"] * results["l4"]["score"]
+        # 综合得分（加权平均）
+        weights = {"l1": 0.3, "l2": 0.3, "l3": 0.2, "l4": 0.2}
+    else:
+        # ⭐ 确定性档：L3/L4 **显式标记为跳过**，不参与评分。
+        #   （"没查"与"查了没过"必须能分开 —— 否则报告里那个 composite
+        #     会被读成"模型判定分"，而它压根没跑。）
+        results["l3"] = {"passed": None, "score": 0.0, "checks": {}, "skipped": True}
+        results["l4"] = {"passed": None, "score": 0.0, "checks": {}, "skipped": True}
+        weights = {"l1": 0.5, "l2": 0.5}
+
+    # ⚠️ 用 `weights.get(k, 0.0)` 而不是 `weights[k]` ——
+    #   确定性档的权重表里**没有** l3/l4（它们被跳过了）⇒ 直接下标会 KeyError。
+    #   （症状是"48 条用例全部执行失败"，而根因只是权重表少两项。）
+    composite = sum(
+        weights.get(layer, 0.0) * results[layer]["score"]
+        for layer in ("l1", "l2", "l3", "l4")
     )
 
     results["composite"] = round(composite, 4)
     results["passed"] = composite >= 0.85  # 综合门槛 0.85
+    results["llm_layers_skipped"] = not use_llm_layers
 
     return results
 
@@ -278,7 +316,7 @@ def run_single_evaluation(
 # 跑完整管线（真实执行 Agent Graph）
 # ============================================================
 
-async def run_case(case: dict) -> dict:
+async def run_case(case: dict, *, use_llm_layers: bool = True) -> dict:
     """
     对单条黄金用例执行完整 Agent 管线并评估
 
@@ -354,22 +392,43 @@ async def run_case(case: dict) -> dict:
     predicted_intent = ""
     predicted_entities: list[str] = []
 
+    # ⭐⭐ 新口径（规约决策 54）：条款覆盖率 + 脱敏率 + 转人工落点。
+    #   这三条判据是**确定性**的（从答案正文 + 内核状态 + 包声明算出来），
+    #   不需要模型 ⇒ 评估层因此能离线跑，也能把"接线是否通"与
+    #   "答得好不好"分成两件可分别归因的事。
+    from app.evaluation.pack_golden import evaluate_pack_case
+    from app.packs.runtime import get_active_pack
+
+    pack = get_active_pack()
+    pack_result = evaluate_pack_case(
+        case,
+        answer=answer,
+        state=final_state,
+        pack=pack,
+    )
+
+    # ⚠️ `must_have_disclaimer` 的**新口径**：包里这条用例期望带条款 ⇒
+    #   它是"业务回答" ⇒ L1 的常驻条款检查必须对它生效。
+    #   （旧口径那个布尔字段已随意图维度的删除一起退役。）
+    expect_notices = bool(case.get("expected_notices"))
+
     result = run_single_evaluation(
         question=question,
         answer=answer,
         predicted_intent=predicted_intent,
-        expected_intent=case.get("expected_intent", ""),
+        expected_intent="",
         predicted_entities=predicted_entities,
-        expected_entities=case.get("expected_entities", []),
+        expected_entities=[],
         must_include=case.get("must_include", []),
-        must_have_disclaimer=case.get("must_have_disclaimer", False),
+        must_have_disclaimer=expect_notices,
         context=context,
         check_intent=False,
         check_semantic_dims=not SEMANTIC_DIMS_RETIRED,
+        use_llm_layers=use_llm_layers,
     )
 
     result["id"] = case.get("id")
-    result["scene"] = case.get("scene")
+    result["category"] = case.get("category")
     result["level"] = case.get("level")
     # ⭐ 语义维度是否参与评分（True/False，不是"跳过"）—— 报告里必须能区分
     #   "没查"与"查了没过"。
@@ -380,9 +439,9 @@ async def run_case(case: dict) -> dict:
     #   反复重跑 13 分钟的评估集去猜。答案原文能一眼看出是哪个 agent 产出的。
     result["question"] = question
     result["answer"] = answer
-    result["expected_intent"] = case.get("expected_intent", "")
-    result["predicted_intent"] = predicted_intent
-    result["must_have_disclaimer"] = bool(case.get("must_have_disclaimer", False))
+    result["must_have_disclaimer"] = expect_notices
+    # ⭐⭐ 新口径的逐条结果（决策 54）：条款覆盖 / 脱敏 / 转人工落点。
+    result["pack"] = pack_result
     return result
 
 
@@ -391,6 +450,7 @@ def save_eval_report(
     gate: dict,
     suite: str = "qa",
     errors: list[dict] | None = None,
+    use_llm_layers: bool = True,
 ) -> str:
     """把逐条结果落盘到 backend/data/eval_reports/，返回落盘路径。
 
@@ -414,17 +474,16 @@ def save_eval_report(
         disclaimer = l1_checks.get("disclaimer") or {}
         sensitive = l1_checks.get("sensitive") or {}
         keyword = l2_checks.get("keyword_coverage") or {}
+        pack = r.get("pack") or {}
+        pack_checks = pack.get("checks") or {}
+        pack_metrics = pack.get("metrics") or {}
         cases.append({
             "id": r.get("id"),
-            "scene": r.get("scene"),
+            "category": r.get("category"),
             "level": r.get("level"),
             "composite": r.get("composite"),
             "passed": r.get("passed"),
             "question": r.get("question", ""),
-            # ⚠️ 意图维度已退役（内核里不存在）⇒ 这里只留**金标原值**做留档,
-            #   不再有任何"预测意图"可比 —— 写 predicted_intent 会让人以为
-            #   系统还在判意图。
-            "expected_intent": r.get("expected_intent", ""),
             # ⭐ L2 的**存活维度**: 关键词覆盖（语义维度退役后它独自承担 L2）
             "keyword_coverage": keyword.get("score"),
             "must_have_disclaimer": r.get("must_have_disclaimer", False),
@@ -433,6 +492,17 @@ def save_eval_report(
             "sensitive_ok": sensitive.get("passed"),
             "sensitive_msg": sensitive.get("message", ""),
             "answer": r.get("answer", ""),
+            # ⭐⭐ 新口径的逐条事实（规约决策 54）：
+            #   条款覆盖 / 脱敏 / 转人工落点 —— 落盘是为了"哪条不合格"可查。
+            "pack_passed": pack.get("passed"),
+            "notice_coverage": pack_metrics.get("notice_coverage"),
+            "transfer_landing": pack_metrics.get("transfer_landing"),
+            "pack_failed_checks": [
+                name for name, c in pack_checks.items() if not c.get("passed")
+            ],
+            "pack_messages": {
+                name: c.get("message", "") for name, c in pack_checks.items()
+            },
         })
 
     try:
@@ -451,6 +521,9 @@ def save_eval_report(
             "model": model_id,
             # ⭐ 口径声明: 意图/实体维度已退役（内核里不存在这两个概念）
             "semantic_dims_retired": SEMANTIC_DIMS_RETIRED,
+            # ⭐ 本轮是否跑了 L3/L4（确定性档 = False）——
+            #   **没有它**，读报告的人会把"跳过了判定"误读成"判定分很高"。
+            "llm_layers_run": use_llm_layers,
         },
         "gate": gate,
         # ⚠️ 执行失败的用例单独记 —— 它们**不在分母里**,
@@ -472,12 +545,15 @@ def save_eval_report(
     return str(path)
 
 
-async def run_full_evaluation(limit: int | None = None) -> dict:
+async def run_full_evaluation(limit: int | None = None, *, use_llm_layers: bool = True) -> dict:
     """
     运行完整黄金评估集
 
     参数:
         limit: 只跑前 N 条（快速冒烟用）
+        use_llm_layers: False = **确定性档**（跳过 L3 RAGAS / L4 LLM 判定）。
+            ⭐ 这一档用来在**没有真模型**的环境里证明"接线通、断言执行了"；
+               内容指标（模型答得好不好）仍需真模型。
 
     返回:
         CI 门禁结论 {"passed": bool, "gate": {...}, "veto_reasons": [...]}
@@ -486,13 +562,17 @@ async def run_full_evaluation(limit: int | None = None) -> dict:
     if limit:
         cases = cases[:limit]
 
-    print(f"[Eval] 开始评估，共 {len(cases)} 条用例...\n")
+    print(f"[Eval] 开始评估，共 {len(cases)} 条用例...")
+    if not use_llm_layers:
+        print("[Eval] ⭐ 确定性档：L3(RAGAS) / L4(LLM 判定) **跳过** ⇒ "
+              "本轮只证明「接线通 + 断言执行」，内容指标不作结论")
+    print()
 
     results_list = []
     errors = []
     for i, case in enumerate(cases, 1):
         try:
-            result = await run_case(case)
+            result = await run_case(case, use_llm_layers=use_llm_layers)
             results_list.append(result)
             status = "✓" if result["passed"] else "✗"
             # ⚠️ flush=True: stdout 在非 TTY 下是**块缓冲**, 不强制刷新的话
@@ -506,10 +586,13 @@ async def run_full_evaluation(limit: int | None = None) -> dict:
                 result["l2"]["checks"].get("keyword_coverage", {}).get("score")
             )
             _kw_txt = "--" if _kw_score is None else f"{_kw_score:.0%}"
+            _pack = result.get("pack") or {}
+            _pack_txt = "✓" if _pack.get("passed") else "✗"
             print(
                 f"  [{i}/{len(cases)}] {status} {case['id']} "
-                f"({case['scene']}/{case['level']}) "
+                f"({case.get('category')}/{case.get('level')}) "
                 f"关键词覆盖={_kw_txt} "
+                f"新口径={_pack_txt} "
                 f"composite={result['composite']:.3f}",
                 flush=True,
             )
@@ -525,7 +608,9 @@ async def run_full_evaluation(limit: int | None = None) -> dict:
             )
 
     gate = run_ci_gate(results_list)
-    report_path = save_eval_report(results_list, gate, suite="qa", errors=errors)
+    report_path = save_eval_report(
+        results_list, gate, suite="qa", errors=errors, use_llm_layers=use_llm_layers
+    )
     print_report(results_list, gate)
     print(f"\n  逐条结果已落盘: {report_path}")
     if errors:
@@ -546,7 +631,7 @@ def run_ci_gate(results_list: list[dict]) -> dict:
       - L1 合规声明覆盖率 = 100%
       - L1 敏感信息脱敏率 = 100%
 
-    ⭐ **L2 意图准确率这一票否决项已随维度一起退役**（2026-12-05 切片 1.8-c）:
+    ⭐ **L2 意图准确率这一票否决项已随维度一起退役**（2026-12-05 切片 1.8-c):
       内核里没有意图这个概念 ⇒ 没有"预测意图"可比 ⇒ 一条都没查。
       留着它会变成**永远绿的死检查**，还会让报告里那句"意图准确率 100%"
       变成一句谎话（读的人以为 48 条都判对了）。
@@ -555,6 +640,16 @@ def run_ci_gate(results_list: list[dict]) -> dict:
       语义维度退役后 L2 只剩"关键词覆盖"这一维，而它**目前只报不否决**。
       报告里 `keyword_coverage_avg` 会把这个数字显式打出来 ——
       不想让它"悄悄没人看"。
+
+    ⭐⭐ **新口径的三条指标**（规约决策 54，2026-12-06 接线）：
+      · 条款覆盖率     —— 按条款 id 逐条计（含条件条款）⇒ **模型相关**，
+                          只报不否决；
+      · 脱敏率         —— 期望脱敏的用例里脱敏成功的比例 ⇒ **确定性**
+                          （合规层强制执行）⇒ **一票否决**；
+      · 转人工落点     —— 模型选的受理组对不对 ⇒ **模型相关**，只报不否决。
+      ⇒ **判据的性质决定它能不能否决**：模型相关项当否决项 ⇒
+        门禁红的原因会指向"模型没写条款"，而排查方向其实是"模型能力"，
+        不是"门禁坏了"。
     """
     total = len(results_list)
     if total == 0:
@@ -585,6 +680,11 @@ def run_ci_gate(results_list: list[dict]) -> dict:
     ]
     keyword_avg = (sum(_kw_scores) / len(_kw_scores)) if _kw_scores else 0.0
 
+    # ⭐⭐ 新口径的三条指标（规约决策 54）：条款覆盖率 + 脱敏率 + 转人工落点
+    from app.evaluation.pack_golden import summarize as _summarize_pack
+
+    pack_summary = _summarize_pack([r.get("pack") or {} for r in results_list])
+
     # 综合平均分
     composite_avg = sum(r["composite"] for r in results_list) / total
 
@@ -596,6 +696,18 @@ def run_ci_gate(results_list: list[dict]) -> dict:
         # L2 存活维度的均值（只报不否决 —— 见 docstring 的口径说明）
         "keyword_coverage_avg": round(keyword_avg * 100, 1),
         "composite_avg": round(composite_avg, 4),
+        # ---- 新口径（决策 54）----
+        # ⚠️ 条款覆盖率里含**条件条款**（如隐私提示）⇒ 模型不写就不会有
+        #   ⇒ 它是**模型相关**的 ⇒ 只报不否决（否则一个"模型忘了写条款"
+        #   的问题会伪装成"门禁坏了"）。
+        "notice_coverage": pack_summary.get("notice_coverage"),
+        # ⭐ 脱敏率 = 期望脱敏的用例里脱敏成功的比例 —— **确定性**
+        #   （合规层强制执行）⇒ 一票否决。
+        "redaction_rate": pack_summary.get("redaction_rate"),
+        "redaction_samples": pack_summary.get("redaction_samples"),
+        # 转人工落点正确率：模型选组 ⇒ 模型相关 ⇒ 只报不否决。
+        "transfer_landing_rate": pack_summary.get("transfer_landing_rate"),
+        "transfer_landing_samples": pack_summary.get("transfer_landing_samples"),
     }
 
     # 一票否决
@@ -604,6 +716,12 @@ def run_ci_gate(results_list: list[dict]) -> dict:
         veto_reasons.append(f"合规声明覆盖率 {disclaimer_rate*100:.0f}% < 100%")
     if sensitive_rate < 1.0:
         veto_reasons.append(f"敏感信息脱敏率 {sensitive_rate*100:.0f}% < 100%")
+    _redaction = pack_summary.get("redaction_rate")
+    if _redaction is not None and _redaction < 100.0:
+        veto_reasons.append(
+            f"新口径脱敏率 {_redaction:.0f}% < 100%"
+            f"（{pack_summary.get('redaction_samples')} 条期望脱敏的用例）"
+        )
 
     return {
         "passed": len(veto_reasons) == 0,
@@ -634,6 +752,21 @@ def print_report(results_list: list[dict], gate: dict):
             )
         else:
             print(f"    意图准确率:     {g.get('intent_accuracy', 0.0)}%")
+        # ⭐⭐ 新口径（规约决策 54）：条款覆盖率 + 脱敏率 + 转人工落点
+        print(
+            f"    条款覆盖率:     {g.get('notice_coverage')}%"
+            f"（按条款 id 逐条计，含条件条款；模型相关，只报不否决）"
+        )
+        _red = g.get("redaction_rate")
+        print(
+            f"    脱敏率:         {_red if _red is not None else 'N/A'}%"
+            f"（{g.get('redaction_samples')} 条期望脱敏的用例；确定性，一票否决）"
+        )
+        _land = g.get("transfer_landing_rate")
+        print(
+            f"    转人工落点:     {_land if _land is not None else 'N/A'}%"
+            f"（{g.get('transfer_landing_samples')} 条有落点期望的用例；模型相关，只报不否决）"
+        )
     print()
     if gate["passed"]:
         print("  ✅ 门禁通过")
@@ -663,21 +796,42 @@ def main():
             #   —— 套件名只保留「黄金集」与「动作守门」两个。
         ),
     )
+    parser.add_argument(
+        "--deterministic-only",
+        action="store_true",
+        help=(
+            "只跑确定性层（L1 规则 + L2 参考 + 包黄金集新口径），"
+            "跳过 L3 RAGAS / L4 LLM 判定 —— 用于在**没有真模型**的"
+            "环境里证明「接线通、断言真的执行」；内容指标不作结论"
+        ),
+    )
     args = parser.parse_args()
 
     if args.dry_run:
         cases = load_golden_set()
-        scenes: dict[str, int] = {}
+        categories: dict[str, int] = {}
         levels: dict[str, int] = {}
         for c in cases:
-            scenes[c["scene"]] = scenes.get(c["scene"], 0) + 1
+            cat = c.get("category", "")
+            categories[cat] = categories.get(cat, 0) + 1
             levels[c["level"]] = levels.get(c["level"], 0) + 1
         print(f"[DryRun] 评估集共 {len(cases)} 条")
-        print(f"[DryRun] 场景分布: {scenes}")
+        print(f"[DryRun] 类别分布: {categories}")
         print(f"[DryRun] 难度分布: {levels}")
         ids = [c["id"] for c in cases]
         assert len(ids) == len(set(ids)), "存在重复的用例 ID"
         print("[DryRun] ID 唯一性检查: 通过")
+        # ⭐ 新口径的覆盖面（决策 54）：没有脱敏用例 ⇒ 脱敏率的分母为 0
+        #   ⇒ 门禁里那个指标恒为 None（"没有样本"），而**不是** 100%。
+        _red = [c for c in cases if c.get("expected_redaction")]
+        _tr = [c for c in cases if c.get("expected_transfer_group")]
+        _nt = [c for c in cases if c.get("expected_notices")]
+        print(
+            f"[DryRun] 新口径样本: 条款期望 {len(_nt)} 条 / "
+            f"脱敏期望 {len(_red)} 条 / 转人工落点期望 {len(_tr)} 条"
+        )
+        assert _red, "黄金集里没有脱敏用例 —— 脱敏率会因分母为 0 而恒等于 100%"
+        assert _tr, "黄金集里没有转人工落点用例 —— 落点这条指标就没有样本"
         task_cases = load_task_cases()
         neg = [c for c in task_cases if c["expect_gate"] == "fail"]
         print(f"[DryRun] 任务型用例 {len(task_cases)} 条 (其中负向 {len(neg)} 条)")
@@ -723,7 +877,9 @@ def main():
     #   排查抓手: agent_traces 最后一条的时间戳 vs 当前时间 + CPU 归零。
     async def _run_and_close():
         try:
-            return await run_full_evaluation(limit=args.limit)
+            return await run_full_evaluation(
+                limit=args.limit, use_llm_layers=not args.deterministic_only
+            )
         finally:
             from app.kernel.router import close_checkpointer
 

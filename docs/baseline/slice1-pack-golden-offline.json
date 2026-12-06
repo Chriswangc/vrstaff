@@ -1,0 +1,52 @@
+{
+  "meta": {
+    "generated_at": "2026-12-06T22:09:51",
+    "mode": "offline-fake-llm",
+    "pack": "it_support",
+    "cases": 48,
+    "llm_layers_run": false,
+    "deterministic_layers": [
+      "L1 规则",
+      "L2 关键词",
+      "包黄金集新口径"
+    ],
+    "isolated_paths": [
+      "SQLITE_PATH=C:\\Users\\王海彬\\AppData\\Local\\Temp\\vrstaff_pack_golden_06k5x154\\data/sqlite/conversations.db",
+      "CHECKPOINT_DB_PATH=C:\\Users\\王海彬\\AppData\\Local\\Temp\\vrstaff_pack_golden_06k5x154\\data/sqlite/checkpoints.db",
+      "BM25_INDEX_PATH=C:\\Users\\王海彬\\AppData\\Local\\Temp\\vrstaff_pack_golden_06k5x154\\data/packs/it_support/bm25_index.pkl",
+      "UPLOAD_DIR=C:\\Users\\王海彬\\AppData\\Local\\Temp\\vrstaff_pack_golden_06k5x154\\data/uploads"
+    ],
+    "verdict": "wiring_verified_offline",
+    "content_concluded": false,
+    "note": "假 LLM 的回答是脚本化的 ⇒ 通过率没有内容参考价值；本产物证明的是『48 条真的跑完了、每条的断言真的执行了』。",
+    "caveats": [
+      "假 LLM 的兜底回复是**回声提问**（『（假 LLM）已收到: <问题>』） ⇒ 关键词覆盖**必然偏高**（问题里出现的词就命中） ⇒ 该指标在本档**不是内容结论**",
+      "转人工落点 0%：假 LLM 不会调用 transfer_to_human ⇒ 落点这条指标在本档**没有样本意义**",
+      "内容指标（模型答得好不好）必须用**真模型**（+ Milvus）复跑"
+    ]
+  },
+  "gate": {
+    "passed": true,
+    "gate": {
+      "disclaimer_coverage": 100.0,
+      "sensitive_mask_rate": 100.0,
+      "semantic_dims_retired": true,
+      "keyword_coverage_avg": 85.1,
+      "composite_avg": 0.9253,
+      "notice_coverage": 100.0,
+      "redaction_rate": 100.0,
+      "redaction_samples": 2,
+      "transfer_landing_rate": 0.0,
+      "transfer_landing_samples": 3
+    },
+    "veto_reasons": []
+  },
+  "metrics": {
+    "disclaimer_coverage": 100.0,
+    "sensitive_mask_rate": 100.0,
+    "notice_coverage": 100.0,
+    "redaction_rate": 100.0,
+    "transfer_landing_rate": 0.0,
+    "keyword_coverage_avg": 85.1
+  }
+}

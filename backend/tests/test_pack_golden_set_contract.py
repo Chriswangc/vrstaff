@@ -181,27 +181,19 @@ def test_notice_ids_in_golden_set_exist_in_the_pack() -> None:
             )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "切片 4「评测迁移收尾」：评估 runner 的评估集输入要从遗留的 "
-        "`specs/evaluation-golden-set.json`（旧口径 expected_intent…）"
-        "切到**包声明的** `eval/golden.yaml`（新口径 expected_notices/"
-        "must_not_include/expected_transfer_group/expected_redaction，规约决策 53）。"
-        "本轮（切片 1）只交付**包内黄金集 + 它的契约守卫**，不动 runner 的输入源。"
-        "⇒ 当前包里的那份黄金集**没有任何执行器消费** —— 症状是静默的："
-        "清单里写着 eval.golden_set，看着『评估集随包走』已落地。"
-        "⭐ strict=True：切片 4 接线后它**转绿即失败** —— 逼着人摘掉标记，"
-        "而不是让『预期失败』悄悄变成『永远绿』。"
-    ),
-)
 def test_evaluation_runner_consumes_the_pack_golden_set() -> None:
     """⭐ 包声明的黄金集必须**有执行器消费**（否则它只是一份装饰）。
 
     ⚠️ 这条不是"跑一遍黄金集"（那要真模型 + Milvus），而是**接线**检查：
        runner 读的评估集文件，必须就是**当前包声明的那一份**。
+
+    ⭐ 2026-12-06：本条由 **strict xfail 转正** —— 评估 runner 的输入源
+       已从遗留的 `specs/evaluation-golden-set.json`（旧口径
+       `expected_intent` / `must_have_disclaimer`）切到包声明的
+       `eval/golden.yaml`（新口径）。它转绿即失败，逼着人摘标记 ——
+       现在标记已摘，**这条必须一直绿**。
     """
-    from app.evaluation import runner
+    from app.evaluation.pack_golden import golden_set_path
 
     loader, models = _api()
     pack = loader.load_pack(REPO_ROOT / "packs" / "it_support")
@@ -209,8 +201,36 @@ def test_evaluation_runner_consumes_the_pack_golden_set() -> None:
     assert pack.eval_golden_set, "包清单没有声明黄金集路径"
 
     declared = (Path(pack.root) / pack.eval_golden_set).resolve()
-    actual = Path(runner.GOLDEN_SET_PATH).resolve()
+    actual = Path(golden_set_path(pack)).resolve()
     assert actual == declared, (
         f"评估 runner 读的是 {actual}，而当前包声明的是 {declared} —— "
         "包里的黄金集没人消费（『评估集随包走』只是清单上的一句话）"
     )
+
+
+def test_runner_load_golden_set_returns_the_pack_cases() -> None:
+    """⭐ runner 加载到的用例必须是**包里那 48 条**（含新口径字段）。
+
+    ⚠️ 这条堵的是"接了线但读的是别的文件"：路径对了、加载的是空集或
+       另一份文件，门禁照样全绿。
+    """
+    from app.evaluation import runner
+    from app.evaluation.pack_golden import REQUIRED_CASE_FIELDS
+
+    cases = runner.load_golden_set()
+    assert cases, "runner 读到空评估集 —— 门禁会全绿但什么都没测"
+
+    loader, models = _api()
+    pack = loader.load_pack(REPO_ROOT / "packs" / "it_support")
+    assert isinstance(pack, models.Pack)
+
+    golden = yaml.safe_load(GOLDEN_PATH.read_text(encoding="utf-8"))
+    assert [c["id"] for c in cases] == [c["id"] for c in golden["cases"]], (
+        "runner 读到的用例与包里的黄金集不是同一批"
+    )
+    for case in cases:
+        for field in REQUIRED_CASE_FIELDS:
+            assert field in case, (
+                f"用例 {case.get('id')} 缺字段 {field!r} —— "
+                "评估层读不到 ⇒ 那条断言被跳过 ⇒ 门禁静默失效"
+            )

@@ -674,6 +674,80 @@ A–E 的清单里 ⇒ 全量回归才把它们暴露出来（**26 failed**）�
 切片 4 接线后它**转绿即失败** ⇒ 逼着人摘标记，而不是让「预期失败」悄悄变成「永远绿」。
 ⇒ 归属：**切片 4**（验收表第 4 行明写「评测迁移收尾」）。
 
+> ⭐ **2026-12-06 更新（§2.22）**：上面的「本轮不动 runner 的输入源」这条决定
+> **已被本轮推翻并执行** —— 原因是找到了**可离线验证**的路径：
+> 新口径的三条判据全是**确定性**的 ⇒ "接线通、断言执行了"可以**不需要真模型**证明
+> ⇒ 交付它不再等于"交付一条无法验证的评估路径"。
+> ⇒ 切片 4 的「评测迁移收尾」里剩下的只有**真模型档的内容跑**与**删除遗留 json**。
+
+---
+
+## 2.22 ⭐ 2026-12-06 第三轮：把「IT 包黄金集」从"只有契约"接成"真被消费"
+
+§2.21(4) 记的缺口是：**包里的那份黄金集没有任何执行器消费**（清单里写着
+`eval.golden_set`，看着"评估集随包走"已落地，实际没人跑过那个文件）。
+本轮把它接上了。
+
+### (1) 交付了什么
+
+| 件 | 位置 | 作用 |
+|---|---|---|
+| 检查层 | **新** `backend/app/evaluation/pack_golden.py` | 加载包黄金集（逐条结构校验，缺字段即抛）+ 新口径的**确定性**判据 |
+| 接线 | `backend/app/evaluation/runner.py` | 答案文本套件的输入源 → **包声明的** `eval/golden.yaml`；动作守门套件仍读遗留 json（**两个入口，两个常量**） |
+| 门禁 | 同上 | 新增三条指标：**条款覆盖率 / 脱敏率 / 转人工落点**（决策 54） |
+| 守卫 | `backend/tests/evaluation/test_pack_golden_checks.py`（新，16 条）+ `backend/tests/test_pack_golden_set_contract.py`（10 条） | 检查层行为 + 接线（**原 strict xfail 转正**） |
+| 探针 | **新** `backend/scripts/dev/probe_pack_golden_checks_red.py` | **8 条变异全部自证红**（隔离副本模式，工作树一个字节没动） |
+| 离线档 | **新** `backend/scripts/dev/run_pack_golden_offline.py` + `docs/baseline/slice1-pack-golden-offline.json` | 在**没有真模型**的环境里证明"48 条真的跑完了、每条的断言真的执行了" |
+
+### (2) ⭐ 判据的性质决定它能不能否决
+
+| 指标 | 性质 | 门禁 | 为什么 |
+|---|---|---|---|
+| 脱敏率 | **确定性**（合规层强制执行） | **一票否决** | 不达标就是产品缺陷 |
+| 条款覆盖率 | 模型相关（含**条件条款**，模型不写就没有） | 只报不否决 | 否决它 ⇒ 门禁红的原因指向"模型能力"，排查方向会跑偏 |
+| 转人工落点 | 模型相关（模型选组） | 只报不否决 | 同上 |
+
+⚠️ **分母为 0 的指标返回 `None`，不是 0 也不是 100** ——
+"没有样本"与"样本全错"是两件事；把脱敏率在"没有脱敏用例"时报成 100%
+⇒ 那句"脱敏率 100%"就是一句谎话。
+
+### (3) ⚠️ 本轮踩到的 3 个坑（都记在这，不留给下一个人踩）
+
+1. **`settings` 是 import 期快照** ⇒ "先 import app、再设 `os.environ`"**不生效**
+   ⇒ 评估把 checkpointer / 会话库写进了**生产数据目录**
+   （实测 `C:/vrstaff-data/packs/it_support/checkpoints.db` 被写脏）。
+   ⇒ 修法（写进 `run_pack_golden_offline.py` 的结构里）：
+   **先设 env → 再 import app**，并在跑之前**断言**派生路径确实落在临时目录里
+   （不落在就中止）。⚠️ E2E 之所以没踩这个坑，是因为它起的是**子进程**
+   （env 在进程启动前就位）。
+2. **确定性档的权重表里没有 `l3`/`l4`，但合成式仍写死 `weights["l3"]`**
+   ⇒ 48 条全部 `KeyError: 'l3'`。
+   ⇒ 症状（"全部用例执行失败"）与根因（权重表少两项）**完全不像** ——
+   这是本轮最贵的一次排障。修法：合成式改用 `weights.get(layer, 0.0)`。
+3. **假 LLM 的兜底回复是"回声提问"**（`（假 LLM）已收到: <问题前 80 字>`）
+   ⇒ **关键词覆盖必然偏高**（问题里出现的词就命中）⇒ 该指标在离线档
+   **不是内容结论** ⇒ 已写进产物的 `caveats`，不许拿它说事。
+
+### (4) 离线接线档的实测结果（`docs/baseline/slice1-pack-golden-offline.json`）
+
+- **48/48 条跑完**（逐条都有 `新口径` 判定），**0 条执行失败**；
+- 门禁 `passed: true`，`veto_reasons: []`；
+- 常驻条款覆盖率 100% / 脱敏率 100%（2 条样本）/ 条款覆盖率 100%；
+- 转人工落点 **0%**（3 条样本）—— 假 LLM 不会调 `transfer_to_human`
+  ⇒ 这条指标在离线档**没有样本意义**；
+- 产物的 `verdict: "wiring_verified_offline"` + `content_concluded: false`
+  ⇒ **不许**把这一档说成"黄金集通过"。
+
+### (5) 验收第一条现在的状态
+
+| 面 | 状态 | 证据 |
+|---|---|---|
+| 结构 | ✅ | `--dry-run` 48 条 + ID 唯一 + 新口径样本存在性 |
+| 契约 | ✅ | `test_pack_golden_set_contract.py` **10 passed**（含**接线**那条，已转正） |
+| 动作守门 | ✅ | `--suite task` **9/9** |
+| **接线 + 断言执行** | ✅ | 离线档 **48/48 跑完**（本轮新增） |
+| **48 条内容（真模型）** | ⛔ | 仍需真模型（MiniMax 配额 429）+ Milvus ⇒ 见 §5 第 3d 条 |
+
 ---
 
 ## 3. 尚未完成（切片 1 的剩余部分）
@@ -685,6 +759,7 @@ A–E 的清单里 ⇒ 全量回归才把它们暴露出来（**26 failed**）�
 | **1.9 守卫转绿** | ✅ **全部转绿**（实测 15 passed，**0 个 xfail**）：工具结果注入（`31aa3e0`）+ 节点数 ≤3 / LLM 预算 / 领域字面量三条（随 1.8-c 删除自动转绿） | — |
 | **1.10 验收补齐（第二轮）** | ✅ **已完成**（§2.21）：「**切包不串味**」守卫转绿（切片 1 验收项第三条）+ **决策 47 接线**（启动期导入包文档）+ 真模型冒烟口径修正 | ⛔ 真模型冒烟**本轮未跑**（MiniMax 配额 429，见 §5 第 3d 条）⇒ 「10 passed」是上一轮实测 |
 | **验收** | ✅ 后端全量（4 分片全绿）/ e2e 离线 / 前端 vitest+tsc / **真模型冒烟 10 条（10 passed）** 全绿；⛔ **「token 不高于基线的 60%」的基线数仍缺**（切片 0 决定不采）⇒ 冒烟只给出**绝对值**（54 次 LLM 调用 / in 101,568 / out 6,112 token） | 基线数待补（切片 2 或后续） |
+| **1.11 验收补齐（第三轮）** | ✅ **已完成**（§2.22）：**评估 runner 的输入源切到包声明的黄金集**（决策 53）+ 新口径检查层（决策 54）+ 门禁三条新指标 + 守卫（strict xfail 转正）+ 探针 8/8 自证红 + **离线档 48/48 跑完** | ⛔ 48 条**内容**跑仍需真模型 + Milvus（配额 429）⇒ 见 §5 第 3d/4 条 |
 
 ### 3.2 ⭐ 删旧编排的拆除面（2026-12-06 只读盘点结论）
 
@@ -787,16 +862,16 @@ A–E 的清单里 ⇒ 全量回归才把它们暴露出来（**26 failed**）�
 
 | 检查 | 结果 |
 |---|---|
-| `pytest tests/`（后端全量，4 进程分片 `run_tests_safe.ps1`） | ✅ **全绿**（4 个分片 exit=0）：core **2971 passed / 5 skipped / 1 xfailed**（16m49s）+ evaluation 89 + learn12 51 + learn345 168 = **3279 passed / 0 failed**（收集数 3285 = 3279 + 5 skip + 1 xfail；较上一轮 +17 = 新增 16 条守卫 + 摘掉的 1 条 strict xfail 转正；那 1 条 xfail 是**本轮新增**的切片 4 缺口标记，见 §2.21(4)） |
-| `mypy`（`backend/app`，**122** 文件） | ✅ **Success** —— 121 → 122（新增 `app/packs/docindex.py`） |
+| `pytest tests/`（后端全量，4 进程分片 `run_tests_safe.ps1`） | ✅ **全绿**（4 个分片 exit=0）：core **2973 passed / 5 skipped / 0 xfailed**（16m44s）+ evaluation **105** + learn12 51 + learn345 168 = **3297 passed / 0 failed**（收集数 **3302** = 3297 + 5 skip；较上一轮 +17 = 新增 16 条检查层守卫 + 接线那条（strict xfail **转正**，收集数不变）+ 契约文件新增 1 条） |
+| `mypy`（`backend/app`，**123** 文件） | ✅ **Success** —— 122 → 123（新增 `app/evaluation/pack_golden.py`） |
 | `ruff check app tests scripts tests_e2e` | ✅ **All checks passed** |
 | `verify_e2e_catches_regressions.py --check-anchors` | ✅ **942 条，锚点全部恰好命中 1 次**（本轮改了 `knowledge.py` / `importer.py` / `main.py` / `ingest.py`，锚点未漂） |
 | `ci_timeout_budget.py check` | ✅ 预算与上限自洽（`entries` 仍 **942** —— 本轮没新增变异登记） |
 | 后端覆盖矩阵 / 变异矩阵守卫（scope + case coverage + 前端 + 切片台账 + 注册表 + 失败用例） | ✅ **104 passed** |
-| 评估层（切片 1 验收第 1 条「IT 包黄金集」） | ✅ **结构绿**：`--dry-run`（48 条结构检查）通过；✅ **契约绿**：`test_pack_golden_set_contract.py` **8 passed / 1 xfailed**（xfail 是**接线**缺口，见 §2.21(4)）；✅ **动作守门 9/9**。⛔ **48 条内容跑**（真模型 + Milvus）本轮跑不了（配额 429） |
+| 评估层（切片 1 验收第 1 条「IT 包黄金集」） | ✅ **结构绿**：`--dry-run`（48 条结构检查 + 新口径样本存在性）通过；✅ **契约绿**：`test_pack_golden_set_contract.py` **10 passed**（含接线那条，strict xfail 已转正）；✅ **动作守门 9/9**；✅ **接线 + 断言执行**：离线档 **48/48 跑完**、0 条执行失败（§2.22）。⛔ **48 条内容跑**（真模型 + Milvus）本轮仍跑不了（配额 429） |
 | e2e 离线档 | ✅ **54 passed / 10 skipped / 23 xfailed / 0 failed**（122s）—— 10 条 skip 是真模型冒烟在离线档的**整档跳过**（设计如此） |
 | 前端 `vitest run` + `tsc --noEmit` | ⏭️ **本轮未跑**：本轮**没改任何前端文件**（`git status` 里没有 `frontend/`）⇒ 沿用上一轮实测（119 文件 / 1068 用例全绿 / tsc 零错） |
-| 红探针 | ✅ 新探针 `probe_pack_switch_isolation_red.py`：**6 条变异全部成功变红**（隔离副本模式，工作树一个字节没动）；本轮**未跑**其余 23 个旧探针（没改它们锚的文件） |
+| 红探针 | ✅ 新探针 `probe_pack_switch_isolation_red.py`：**6 条变异全部成功变红**（隔离副本模式，工作树一个字节没动）；✅ 新探针 `probe_pack_golden_checks_red.py`：**8 条变异全部成功变红**（同上；第 8 条把 runner 改回读遗留 json ⇒ 红因指向"读错评估集"而不是"路径缺失"——为此探针的副本里**必须**连 `specs/` 一起复制）；本轮**未跑**其余 23 个旧探针（没改它们锚的文件） |
 | `scan_secrets.py` | ✅ 本轮未新增凭据 |
 | ⛔ 真实模型冒烟（10 条） | ⛔ **本轮未跑**：实测端点返回 **HTTP 429「已达到 Token Plan 用量上限」** ⇒ 10 条按设计全部 skip。上一轮的 **10 passed** 仍是最近一次实测（§2.20），但 verifier 侧未能独立复现 ⇒ 见 §5 第 3/3c/3d 条 |
 
@@ -833,5 +908,5 @@ A–E 的清单里 ⇒ 全量回归才把它们暴露出来（**26 failed**）�
 | 3b | ⭐ **包语料没进索引**（§2.20 实测暴露） | `app/kernel/importer.py::import_pack_documents` **没有任何生产调用方**（只有测试调过）⇒ 新部署里内核检索恒空 ⇒ 真模型会反复检索、把工具步预算用满（实测 10 次 LLM 调用）。规约承诺的「典型问答 2 次 LLM」要等语料进索引后才成立 | ✅ **已修**（§2.21(2)）：启动期接线（规约决策 47）+ 词法路不依赖向量库 + 新守卫 `tests/test_pack_import_wiring_guard.py` + E2E 显式开启词法路 |
 | 3c | ⭐ **verifier 看到的「1 failed」未定位** | 2026-12-06 verifier 跑真模型冒烟得到「2 passed / 7 skipped / **1 failed**」，那条失败**至今没定位**（配额耗尽叠加未知失败）⇒ 本轮没复跑（配额） | ⛔ **未跑**（配额）⇒ 台账只写「未跑」；配额恢复后重跑并把 `verdict` 写进账目 JSON |
 | 3e | ⚠️ **旧账目 JSON 没有 `verdict` 字段** | `docs/baseline/slice1-real-llm-smoke.json` 是上一轮（10 passed / 0 skip）的产物，`verdict` 字段是**本轮**才加的 ⇒ 那份文件对应的是一次**完整**跑 | ℹ️ 下次重跑会自动带上 `verdict` / `skipped_by_quota`；本轮**不手改**那份生成产物（手改生成物会被守卫判红） |
-| 4 | ⭐ **切片 1 验收第一条「IT 包黄金集通过」——只做到"契约绿"，没做到"跑起来"** | 规约验收表第 1 条是「**IT 包黄金集通过**」。实测：<br>· ✅ **结构/契约绿**：`--dry-run`（48 条结构检查）通过；`--suite task`（动作守门）**9/9** 通过；`tests/test_pack_golden_set_contract.py` **8 passed**（形状/类别覆盖/脱敏样本/转人工落点/条款 id 存在）<br>· ⛔ **跑起来**：48 条**内容**跑要真模型 + Milvus ⇒ 本轮跑不了（配额 429 / 本地模型未下载）<br>· ⛔ **接线**：`app/evaluation/runner.py::GOLDEN_SET_PATH` 仍指向遗留的 `specs/evaluation-golden-set.json`（**旧口径** `expected_intent`/`must_have_disclaimer`），而包声明的是 `packs/it_support/eval/golden.yaml`（**新口径** `expected_notices`/`must_not_include`/`expected_transfer_group`/`expected_redaction`）⇒ **包里那份黄金集没有任何执行器消费** | ⏳ **归切片 4**（规约验收表第 4 行明写「**评测迁移收尾**」）。本轮**不**动 runner 的输入源：改它要连带改 L1/L2 口径与 CI 门禁阈值，而本轮**跑不了** 48 条来证明 ⇒ 交付一条**无法验证**的评估路径，比不交付更糟。缺口用 `tests/test_pack_golden_set_contract.py::test_evaluation_runner_consumes_the_pack_golden_set`（**strict xfail**）显式钉住：切片 4 接线后它**转绿即失败** ⇒ 逼着人摘标记 |
+| 4 | ⭐ **切片 1 验收第一条「IT 包黄金集通过」——接线已完成，内容仍缺真模型** | 规约验收表第 1 条是「**IT 包黄金集通过**」。实测：<br>· ✅ **结构/契约绿**：`--dry-run`（48 条结构检查）通过；`--suite task`（动作守门）**9/9** 通过；`tests/test_pack_golden_set_contract.py` **10 passed**<br>· ✅ **接线**（本轮完成，§2.22）：评估 runner 的输入源已切到**包声明的** `packs/it_support/eval/golden.yaml`（新口径），新增确定性检查层 `app/evaluation/pack_golden.py` 与新口径门禁指标；原 strict xfail **已转正**<br>· ✅ **断言真的执行**（本轮完成）：离线档 **48/48 条跑完**、0 条执行失败（假 LLM 档，产物 `docs/baseline/slice1-pack-golden-offline.json`，`verdict=wiring_verified_offline`）<br>· ⛔ **内容**：48 条**内容**跑要真模型 + Milvus ⇒ 仍跑不了（配额 429 / 本地模型未下载）⇒ 离线档的通过率**不作内容结论** | ⏳ 内容仍需人工：MiniMax 配额恢复后跑 `python -m app.evaluation.runner`（真模型档）⇒ 把内容指标补进账目。⚠️ 离线档的 `keyword_coverage_avg` 是**回声提问**的产物（见 §2.22(3) 第 3 条）⇒ 不许当内容结论 |
 | 4 | `shard_seconds` / `baseline_seconds` 仍是上一轮全量的实测值 | ⚠️ 本轮**没跑全量变异轮**（变异矩阵已冻结且从 PR 门禁摘掉）⇒ 不许手抄冒充实测；下一轮全量实跑后由 `ci_timeout_budget.py backfill` 回填。摘条**只减条目** ⇒ 旧值是**偏保守**的上界 |

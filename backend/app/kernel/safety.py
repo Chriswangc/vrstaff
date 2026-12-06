@@ -61,6 +61,20 @@ def _contains(answer: str, text: str) -> bool:
     return needle in answer
 
 
+def contains_notice(answer: str, text: str) -> bool:
+    """⭐ **公开**的条款文本判定（评估层与合规层同款语义，单一真相源）。
+
+    ⚠️ 为什么要有这个公开入口：评估层（`app/evaluation/pack_golden.py`）
+       要判"这条答案带没带某条条款" —— 若它自己写一份判据（严格相等 /
+       不 strip），就会出现"合规层认为带了、评估层认为没带"⇒ 门禁恒红，
+       而根因藏在两个文件的措辞差异里。
+       ⇒ 判据只有一份，两个消费方都从这里取。
+
+    读取方：`app/evaluation/pack_golden.py`。
+    """
+    return _contains(answer, text)
+
+
 def _append(answer: str, text: str) -> str:
     """把一段文本追加到答案末尾（保持可读的分隔）。"""
     body = text.strip()

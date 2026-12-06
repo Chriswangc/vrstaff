@@ -189,6 +189,8 @@ SSE 入口、结构化输出不许硬编码 `json_schema`、名册由包派生�
 | `frontend/tests/migrationState.test.tsx`（11 条） | 客户端认得出迁移载荷；迁移态走**自己的槽位**（不占用 error）；真故障**不被**认成迁移态；界面说「升级中」而不是空态 | `frontend/scripts/dev/probe_migration_state_red.mjs`（4 个变异全红） |
 | `tests/test_pack_switch_isolation.py`（7 条） | ⭐ **切包不串味**（切片 1 验收项第三条）：两个随仓库发布的包都在（IT 全功能参考包 + HR 最小包，规约决策 51）；导入产物**按包隔离**（各包索引里只有自己的条目 / 两个索引是两个文件）；检索层**只召回当前包**的文档 —— 用**故意混装两个包条目**的索引来测，否则「索引里本来就只有一个包」时归属判定写错也测不出来 | `scripts/dev/probe_pack_switch_isolation_red.py`（**6 个变异全红**；其中 2 条针对接线） |
 | `tests/test_pack_import_wiring_guard.py`（10 条） | ⭐ **规约决策 47 的接线还在**：启动流程**真的调用**导入器（**AST** 结构检查 —— 字符串搜会被注释与 docstring 骗过）；词法路**没有 Milvus / 没有嵌入模型也能**把包文档变成可检索索引；指纹幂等（第二次跳过）；**pytest 进程默认不导入**（否则每个 TestClient 启动都写生产数据目录）；E2E 显式开启词法路 | 同上（6 个变异里的 ⑤⑥ 两条专门打这条接线） |
+| `tests/evaluation/test_pack_golden_checks.py`（16 条，**新**） | ⭐ **新口径的判据本身**（规约决策 54）：条款覆盖（缺条款判红 / **未知条款 id 判红而不是跳过** / 与合规层**同款语义**）；脱敏（残留原始手机号判红 / 没期望时**不判**）；转人工落点（转错组判红 / 没期望时**不判**）；关键词；**分母为 0 的指标返回 `None`**（不是 0 也不是 100） | `scripts/dev/probe_pack_golden_checks_red.py`（**8 个变异全红**；含一条打"接线被拆回遗留 json"） |
+| `tests/test_pack_golden_set_contract.py`（10 条，含**接线**那条） | 包里的黄金集**有执行器消费**（原 strict xfail **已转正**）：runner 读的就是**当前包声明的那一份**，且加载到的用例**就是包里那 48 条**（含新口径字段） | 同上（第 8 条变异专门打接线） |
 
 ⚠️ **变异锚点**：`scripts/dev/scan_tool_guard_false_positives.py` 是**误报扫描**
 （只读）—— tool_guard 会给检索结果加「不可信数据」前缀 ⇒ 一旦误判，正常 IT 文档
