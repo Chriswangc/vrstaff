@@ -622,12 +622,12 @@ A–E 的清单里 ⇒ 全量回归才把它们暴露出来（**26 failed**）�
 
 | 检查 | 结果 |
 |---|---|
-| `pytest tests/`（后端全量，4 进程分片 `run_tests_safe.ps1`） | ✅ **全绿**：core **2953 passed / 5 skipped / 1 xfailed**（17m33s）+ evaluation 89 + learn12 51 + learn345 168 = **3261 passed / 0 failed**（首跑唯一 1 红是 README 计数吹大，刷新后复跑该守卫 7 passed） |
+| `pytest tests/`（后端全量，4 进程分片 `run_tests_safe.ps1`） | ✅ **全绿**（4 个分片 exit=0）：core **2954 passed / 5 skipped / 1 xfailed**（17m45s）+ evaluation 89 + learn12 51 + learn345 168 = **3262 passed / 0 failed**（首跑唯一 1 红是 README 计数吹大 ⇒ 刷新后复跑整轮全绿） |
 | `mypy`（`backend/app`，121 文件） | ✅ **Success** —— 本轮修掉 3 处切片 1 遗留的真 bug（见 §4.2） |
 | `ruff check app tests scripts` | ✅ **All checks passed** |
 | `verify_e2e_catches_regressions.py --check-anchors` | ✅ **942 条，锚点全部恰好命中 1 次**（收尾前是 7 处失效） |
 | `ci_timeout_budget.py check` | ✅ 预算与上限自洽（`entries` 1215 → **942**，`timeout-minutes` 不动 —— 上限是 deadline 不是目标） |
-| 后端覆盖矩阵守卫（scope + case coverage + 前端） | ✅ **32 passed**（收尾前 3 红 211 项过期登记） |
+| 后端覆盖矩阵守卫（scope + case coverage + 前端 + 还原范围） | ✅ **41 passed**（收尾前 3 红 211 项过期登记） |
 | 前端 `vitest run` | ✅ **119 文件 / 1068 用例全绿**（204s） |
 | 前端 `tsc --noEmit` | ✅ **零类型错误**（退出码 0） |
 | e2e 离线档 | ✅ **54 passed / 23 xfailed / 0 failed**（113s） |
