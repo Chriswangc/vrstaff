@@ -762,7 +762,6 @@ A–E 的清单里 ⇒ 全量回归才把它们暴露出来（**26 failed**）�
 | **1.11 验收补齐（第三轮）** | ✅ **已完成**（§2.22）：**评估 runner 的输入源切到包声明的黄金集**（决策 53）+ 新口径检查层（决策 54）+ 门禁三条新指标 + 守卫（strict xfail 转正）+ 探针 8/8 自证红 + **离线档 48/48 跑完** | ⛔ 48 条**内容**跑仍需真模型 + Milvus（配额 429）⇒ 见 §5 第 3d/4 条 |
 
 ### 3.2 ⭐ 删旧编排的拆除面（2026-12-06 只读盘点结论）
-
 盘点方式：`backend\.venv\Scripts\python.exe -c "import app.main"` **实测**启动闭包
 （88 个 `app.*` 模块），逐条核对引用方（不是靠猜）。
 
@@ -855,6 +854,33 @@ A–E 的清单里 ⇒ 全量回归才把它们暴露出来（**26 failed**）�
 | 3 | **包图谱种子还没进 Neo4j**：`packs/it_support/kg/seed.json` 有数据，但节点属性 `pack_id` 未写入 ⇒ `graph_query` 的 `n.pack_id = $pack_id` 谓词会过滤掉全部 | 需要一个按包写图谱的导入器（与 1.7 的图谱工具接线一起做） |
 | 4 | `e2e_retrieval_evidence` 的去留**仍未定** | 规约决策 77 明确"待定"；需在 1.7 决定"E2E 证据通道"是否保留 |
 | 5 | 旧 `app/graph/state.py`（32 键）与新 `app/kernel/state.py`（22 键）**并存** | 旧图在 1.8 被删时一起删；并存期间两套 state 各有守卫（旧的扫 `agents/**`+`graph/**`，新的扫 `kernel/**`） |
+
+### 3.3 ⭐ 本轮**实测撞到**的一处真缺陷：`graph_query` 的包过滤谓词会插错位置
+
+**症状**（离线档跑 48 条时在内核日志里抓到，Neo4j 在位时必现）：
+
+```
+[kernel.graph] 图谱查询失败: CypherSyntaxError: Invalid input 'WHERE': expected an expression, ...
+" WHERE p.pack_id = $pack_id RETURN p, type(r) AS relationshipType, related, labels(related) AS relatedLabels"
+```
+
+**根因**：`app/kernel/graph_tool.py::_inject_pack_filter`（第 70–92 行）把包过滤谓词
+插在**最后一个 RETURN 之前**。当生成的 Cypher 里有 `WITH` 子句时
+（`MATCH … WITH … RETURN …`），插进去的位置变成
+`WITH … WHERE p.pack_id = $pack_id RETURN …` ⇒ **WHERE 跟在 WITH 后面** ⇒ 语法错。
+
+⚠️ 该函数自己的 docstring 已经写了"猜测 WHERE 子句在哪里结束是不可靠的" ——
+但它只处理了「有 WHERE / 没有 WHERE」两种形状，**没处理 WITH**。
+⇒ 谓词应当挂在**第一个 MATCH 的模式之后**，而不是"最后一个 RETURN 之前"。
+
+**本轮不修的理由**（不是"没看见"）：
+1. 这条路**整体还没通** —— 包图谱种子尚未进 Neo4j（§5 第 2 条，切片 2 的活），
+   ⇒ `graph_query` 现在就算语法对了也查不到东西；
+2. 正确的改法要动 **Cypher 子句解析**（找第一个 MATCH 模式结束的位置），
+   属于**独立的一处改动 + 独立的一次验证**，不该混进「评估接线」这一轮；
+3. 它的失败是**可见的**（错误文本回给模型 + 日志红字），不是静默失效。
+
+⇒ 归属：**切片 2**（图谱种子进 Neo4j 时一并修），本轮**只记不改**。
 
 ---
 
