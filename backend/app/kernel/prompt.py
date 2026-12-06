@@ -48,6 +48,35 @@ TRANSFER_EMPLOYEE_GUIDE = (
 )
 
 
+def render_domain_tools(pack: Pack, employee: Employee | None) -> str:
+    """第 1 段末：**可用的领域工具**（按身份裁剪，切片 2）。
+
+    ⭐ 用户故事 28：「我想让**没绑定业务系统的岗位**如实说明它接不了哪类操作，
+    而不是看起来什么都能做。」⇒ 没绑定时**明确写出来**，别让模型瞎猜。
+
+    ⚠️ 三种情形要分清（混起来就会说错话）：
+      · 包里**根本没有** server ⇒ 什么都不写（没东西可接，谈不上"接不了"）
+      · 包里有 server、但这个岗位**没绑** ⇒ 写明"你接不了"（+ 转接建议）
+      · 岗位**绑了** ⇒ 列出工具名
+    """
+    from app.kernel.pack_tools import build_domain_tools
+
+    declared = bool(pack.mcp_servers or pack.builtin_tools)
+    if not declared:
+        return ""
+    employee_id = employee.id if employee is not None else ""
+    tools = build_domain_tools(pack, employee_id)
+    if tools:
+        names = "、".join(t.name for t in tools)
+        return f"可用的领域工具：{names}"
+    if employee is None:
+        return ""
+    return (
+        "你没有绑定任何业务系统工具 —— 遇到需要操作系统、查内部数据或执行操作的请求时，"
+        "如实说明你接不了，并把问题转接给能处理的岗位。"
+    )
+
+
 def render_identity(pack: Pack, employee: Employee | None) -> str:
     """第 1 段：身份提示。
 
@@ -65,6 +94,9 @@ def render_identity(pack: Pack, employee: Employee | None) -> str:
                 "可转接的岗位（转接后由该岗位继续回答）："
                 + "、".join(f"{e.id}（{e.name}）" for e in pack.employees)
             )
+        domain = render_domain_tools(pack, None)
+        if domain:
+            lines.append(domain)
         return "\n\n".join(lines)
 
     lines.append("## 身份\n" + f"你现在是 **{employee.name}**（{employee.title or '专员'}）。")
@@ -90,6 +122,9 @@ def render_identity(pack: Pack, employee: Employee | None) -> str:
             rendered.append(f"{target}（{found.name}）")
         if rendered:
             lines.append("可转接的岗位：" + "、".join(rendered))
+    domain = render_domain_tools(pack, employee)
+    if domain:
+        lines.append(domain)
     return "\n\n".join(lines)
 
 

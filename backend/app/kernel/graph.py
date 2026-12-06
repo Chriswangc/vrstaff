@@ -45,6 +45,7 @@ from langgraph.graph import END, StateGraph
 from app.config import settings
 from app.kernel.history import plan_history, summarize_history
 from app.kernel.knowledge import extract_citations
+from app.kernel.pack_tools import build_domain_tools, invoke_domain_tool
 from app.kernel.prompt import build_system_prompt, find_employee
 from app.kernel.safety import apply_compliance
 from app.kernel.state import KernelState, append_degradation
@@ -116,7 +117,12 @@ def agent_node(state: KernelState) -> dict:
     budget_exhausted = used >= int(settings.AGENT_MAX_TOOL_STEPS)
 
     ctx = _tool_context(state, pack)
-    tools = [] if budget_exhausted else build_builtin_tools(ctx)
+    # ⭐ 领域工具（**包自带**，切片 2）：与内置工具**分层**——
+    #   内置工具是领域无关的（`build_builtin_tools`），
+    #   领域工具按**当前身份**裁剪（`build_domain_tools`）。
+    tools = [] if budget_exhausted else build_builtin_tools(ctx) + build_domain_tools(
+        pack, ctx.current_employee
+    )
 
     extra = ""
     if budget_exhausted:
@@ -219,7 +225,12 @@ def tools_node(state: KernelState) -> dict:
 
     pack = get_active_pack()
     ctx = _tool_context(state, pack)
-    tools = {t.name: t for t in build_builtin_tools(ctx)}
+    # ⭐ 与 agent 节点**同一套**工具（内置 + 领域）——
+    #   两处各写一遍 ⇒ 迟早漂（模型能调的工具与节点能执行的不一致）。
+    builtin = build_builtin_tools(ctx)
+    domain = build_domain_tools(pack, ctx.current_employee)
+    domain_names = {t.name for t in domain}
+    tools = {t.name: t for t in builtin + domain}
 
     messages = state.get("messages") or []
     last = messages[-1] if messages else None
@@ -258,7 +269,22 @@ def tools_node(state: KernelState) -> dict:
             })
             continue
         try:
-            tool_result = tool.invoke({"name": name, "args": args, "id": call_id, "type": "tool_call"})
+            # ⭐ **只有领域工具**（包自带）需要动作作用域：它们**全部经 ActionBus**
+            #   （决策 27 + 承重守卫 test_bypass_guard），而 ActionBus 要求动作
+            #   **有归属** ⇒ 开一个**会话作用域**（`conversation:<会话 id>`）。
+            #   内置的 5 个工具**全是只读** ⇒ 不进作用域
+            #   （保留守卫 test_exit_point_guard：内核里不许有 action_scope 绑定）。
+            if name in domain_names:
+                tool_result = invoke_domain_tool(
+                    tool,
+                    {"name": name, "args": args, "id": call_id, "type": "tool_call"},
+                    conversation_id=state.get("conversation_id") or "",
+                    requested_by=state.get("user_id") or "",
+                )
+            else:
+                tool_result = tool.invoke(
+                    {"name": name, "args": args, "id": call_id, "type": "tool_call"}
+                )
             # ⚠️⚠️ `BaseTool.invoke` 收到 **ToolCall 形态**的入参时，返回的是
             #   `ToolMessage` 对象，**不是**工具函数返回的字符串。
             #   直接 str() 它 ⇒ 模型收到的是

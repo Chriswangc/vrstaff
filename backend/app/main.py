@@ -263,8 +263,9 @@ def _pack_import_stages() -> tuple[str, ...]:
     """启动时要跑哪些包文档导入阶段（`VRSTAFF_PACK_IMPORT_STAGES`）。
 
     ⭐ 默认值分两种情形，**不是**一刀切：
-       · 生产进程 → `("bm25", "vectors", "graph")` 三阶段都跑
-         （`graph` = 按包写图谱种子，见 `_import_pack_graph`；切片 2）
+       · 生产进程 → `("bm25", "vectors", "graph", "tools")` 四个阶段都跑
+         （`graph` = 按包写图谱种子，见 `_import_pack_graph`；切片 2c
+         `tools` = 发现包自带工具，见 `_import_pack_tools`；切片 2b）
        · pytest 进程 → **一个都不跑**：否则每个 TestClient 启动都会把包文档
          灌进**生产数据目录**（`VRSTAFF_DATA_DIR`），还会去连 Milvus。
        环境变量一旦**显式**给了，就以环境变量为准 ——
@@ -274,9 +275,9 @@ def _pack_import_stages() -> tuple[str, ...]:
     if raw is None:
         if "PYTEST_CURRENT_TEST" in os.environ:
             return ()
-        raw = "bm25,vectors,graph"
+        raw = "bm25,vectors,graph,tools"
     stages = tuple(s.strip() for s in raw.split(",") if s.strip())
-    return tuple(s for s in stages if s in ("bm25", "vectors", "graph"))
+    return tuple(s for s in stages if s in ("bm25", "vectors", "graph", "tools"))
 
 
 def _import_pack_documents() -> None:
@@ -347,6 +348,38 @@ def _import_pack_graph() -> None:
         print(f"[VRstaff] 包图谱导入: {report.summary()}")
     except Exception as e:  # noqa: BLE001
         print(f"[VRstaff] ⚠️ 包图谱导入失败 (非致命): {type(e).__name__}: {e}")
+
+
+async def _import_pack_tools() -> None:
+    """启动期发现**包自带的工具**（切片 2 · 规约决策 25/28）。
+
+    ⭐ 为什么必须在**启动期**发现：工具定义的懒加载被明确排除（决策 28）
+      ⇒ 每轮装配工具时不该再拉 `tools/list`（那会拉起子进程，~1.2s/server）。
+    ⭐ 为什么必须放进**工作线程**：发现内部会 `asyncio.run(...)`，
+      而 lifespan 本身**在事件循环里** ⇒ 直接调会炸 "loop already running"。
+    ⚠️ **失败只降级**：包里的工具用不了，不该让服务起不来。
+    """
+    stages = _pack_import_stages()
+    if "tools" not in stages:
+        return
+
+    try:
+        from app.kernel.pack_tools import discover_pack_tools, set_catalog
+        from app.packs.runtime import get_active_pack
+
+        pack = get_active_pack()
+    except Exception as e:  # noqa: BLE001 - 发现失败不该让服务起不来
+        print(f"[VRstaff] ⚠️ 包工具发现跳过 (非致命): {type(e).__name__}: {e}")
+        return
+
+    try:
+        catalog = await asyncio.to_thread(discover_pack_tools, pack)
+        set_catalog(catalog)
+        print(f"[VRstaff] 包工具发现: {catalog.summary()}")
+        for server_id, err in catalog.failed.items():
+            print(f"[VRstaff] ⚠️ server {server_id} 不可用: {err}")
+    except Exception as e:  # noqa: BLE001
+        print(f"[VRstaff] ⚠️ 包工具发现失败 (非致命): {type(e).__name__}: {e}")
 
 
 @asynccontextmanager
@@ -508,6 +541,10 @@ async def lifespan(app: FastAPI):
     # ⭐ 包图谱导入 (切片 2): 把包里的图谱种子按 pack_id 写进 Neo4j
     #    ⇒ 内核的包过滤谓词 (`n.pack_id = $pack_id`) 才查得到东西。
     _import_pack_graph()
+
+    # ⭐ 包工具发现 (切片 2): 拉起包里自带的 MCP server, 发现它们的工具
+    #    ⇒ 领域工具能在对话里被岗位调用（决策 25 / 用户故事 9）。
+    await _import_pack_tools()
 
     # ⭐ 启动期预热 (2026-10-01): 把 ~25s 的本地大模型加载与 Milvus 首查的
     #    index 等待移出用户的首个请求 —— 首请求 TTFT 从 ~25s 回到正常基线。

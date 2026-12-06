@@ -144,6 +144,10 @@ employees:
     instructions: |
       排障前先确认影响范围，再给出可执行的步骤。
     handoff_to: [hr_assistant, chief]
+    # ⭐ 绑定的领域工具（规约决策 44 的 `employees[].tools`）：
+    #   IT 服务台绑了**随包携带**的只读取证工具（决策 25）。
+    #   换垂类时这个列表换掉即可 —— 内核不用改。
+    tools: [it_forensics]
 
   - id: hr_assistant
     name: HR 助理
@@ -158,6 +162,23 @@ employees:
     instructions: |
       办理人事事项时，先确认适用制度与员工类型，再给步骤。
     handoff_to: [it_support, chief]
+    # ⚠️ **没绑**任何业务系统 ⇒ 这个岗位**没有**领域工具
+    #   （用户故事 28：没绑定业务系统的岗位要如实说明它接不了哪类操作，
+    #    而不是看起来什么都能做）。
+
+# ⭐ 随包携带的 MCP server（决策 25 / 用户故事 9）：
+#   脚本在**包内** `tools/it_forensics.py`（路径相对包根 ⇒ 包可以整体搬走）。
+#   `risk: READ` = 只读、无副作用 ⇒ 不需要审批（但**仍然经 ActionBus 记账**）。
+tools:
+  mcp_servers:
+    - id: it_forensics
+      name: IT 取证工具
+      description: 搜索代码仓、读取文件、查询错误码（只读）
+      risk: READ
+      stdio:
+        command: python
+        args:
+          - tools/it_forensics.py
 
 eval:
   golden_set: eval/golden.yaml

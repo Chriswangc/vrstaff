@@ -553,6 +553,7 @@
 | 6 | 切片 0 计划里的「判定层 ≈1,627 行」（只数了 `judgment/` 的旧数 936） | **1,968 行** = `app/agents/judgment/` 1,277 + `app/utils/decision_client.py` 502 + `app/utils/judgment_thresholds.py` 189 | 与 **ADR-0005 记录一致**，ADR 无误；是计划里的口径不全。基线表已登记该口径（含三段拆分） |
 | 7 | 决策 71：切片 1–3 之间「对话接口按请求形态分流」 | 实施时**被推翻**（Q2） | 决策 71 已改为「一刀切」：切片 1 起全部走新内核，不做新旧并存；逃生舱由决策 69 定为 git 分支 + revert（运行时开关与 git 逃生舱不能并存）；被停用的功能显式 503 + 前端迁移态 |
 | 8 | 规约未记变异矩阵规模 | **1,232** 条行为变异锚点（AST 数 `BEHAVIOR_MUTATIONS` 列表元素 —— 该列表定义在**函数体内**，只看模块级会数出 0）；按切片归属：保留 871 / 切片 1: 225 / 切片 2: 48 / 切片 3: 88 | 冻结映射表落盘 `docs/baseline/mutation-matrix-freeze.md`（脚本 `backend/scripts/dev/map_mutation_matrix_to_slices.py`，可重跑）。⚠️ 切片 1 起会成批删除锚点指向的产品代码 ⇒ 该矩阵已从 PR 门禁摘掉（只留 `workflow_dispatch`），切片 4 重建小矩阵后再接回 |
+| 9 | 决策 27：「**全部调用经 ActionBus**」 | 实测：**在对话场景里没有任务上下文**，而 ActionBus 要求动作有归属（`require_action_context()` 无上下文直接抛错）⇒ 照字面实现的后果是「包里带了工具，但它在对话里永远调不通」（用户故事 9 落空）。同时仓库有一条**保留的承重守卫** `tests/actions/test_bypass_guard.py`：任何「把 MCP 传输调用包成 LLM 可调用工具」的构造点都算**未登记的绕过**，而豁免登记表**必须为空** ⇒ 「只读工具直连 MCP」这条路走不通 | **决策 27 的字面口径不变**（全部经 ActionBus），补一条实现口径：**对话里开「会话作用域」的动作上下文**（`app/kernel/pack_tools.py::conversation_action_scope`，归属 id = `conversation:<会话 id>`）⇒ 动作在审计表里**有归属**、READ 档不需要审批、**写操作**在对话里会被风险闸拦下（须走任务流程）。⚠️ 失效条件：若将来 ActionBus 支持「对话上下文」这一等公民，READ 工具也应改走它 |
 
 **切片 0 另外核实的两件事实**（不构成规约修改，但切片 1 依赖它们）：
 
