@@ -177,11 +177,39 @@ def _answer(events: list[dict]) -> str:
     return "".join(parts)
 
 
+#: ⭐ 服务端日志里的**配额耗尽**痕迹（任一命中即判"环境问题"）。
+#:
+#: ⚠️ 这份清单是**实测反推**出来的：MiniMax 的原文是
+#:    「已达到 Token Plan 用量上限：请升级 Token Plan 套餐或购买积分补充用量。(2056)」
+#:    ⇒ 光认 "429" 不够（服务端日志未必带状态码），光认 "rate_limit" 也不够
+#:    （那是 OpenAI 风格的词）。⇒ 认**中文文案**与错误码。
+QUOTA_MARKERS: tuple[str, ...] = (
+    "rate_limit",
+    "rate limit",
+    "429",
+    "用量上限",
+    "token plan",
+    "quota",
+    "insufficient",
+    "2056",
+)
+
+
 def _skip_on_llm_quota(events: list[dict], e2e_server, case: str = "") -> None:
     """429/额度耗尽是**环境容量问题**，不是协议失败 ⇒ skip（并写明原因）。
 
     ⚠️ SSE 的 error 事件是对外通用文案（不透异常详情），
        429 的痕迹只在服务端日志里 ⇒ 必须读日志尾部做二次判定。
+
+    ⚠️⚠️ **配额耗尽不一定产生 error 事件**（2026-12-06 verifier 那一跑的
+    「1 failed」最可能的成因）：请求可能在拿到任何内容之前就断了
+    ⇒ SSE 里既没有 token 也没有 sources ⇒ 老路（只看 error 事件）**不触发**
+    ⇒ 用例直接红成「没有答案」—— 那是**假红**（环境问题被当成协议失败）。
+    ⇒ 现在两条路都判：
+       ① SSE 以 error 收尾；
+       ② 这一轮**什么都没拿到**（无答案、无来源）。
+    ⚠️ 只在"这次请求明显没拿到东西"时才去翻日志 —— 否则**早先**的一次配额错误
+       会把后面真正的失败也洗成 skip（把真红变成假绿）。
 
     ⚠️⚠️ **skip 要被记账**（2026-12-06 verifier 打回的一条）：
        skip 的用例**根本没跑**，而 pytest 的输出把它们和「跑过且通过」
@@ -189,12 +217,15 @@ def _skip_on_llm_quota(events: list[dict], e2e_server, case: str = "") -> None:
        ⇒ 这里把每一条配额 skip 记进 `_QUOTA_SKIPS`，
          会话结束时**响亮**汇总，并写进账目 JSON 的 `verdict`。
     """
-    if not any(e.get("type") == "error" for e in events):
+    has_error = any(e.get("type") == "error" for e in events)
+    has_answer = bool(_answer(events).strip())
+    has_sources = any(e.get("type") == "sources" and e.get("sources") for e in events)
+    if not (has_error or (not has_answer and not has_sources)):
         return
     tail = e2e_server.log_path.read_text(
         encoding="utf-8", errors="replace"
     )[-8000:].lower()
-    if any(m in tail for m in ("rate_limit", "429", "用量上限", "quota", "insufficient")):
+    if any(m in tail for m in QUOTA_MARKERS):
         if case:
             _QUOTA_SKIPS.append(case)
         pytest.skip("LLM 配额耗尽/限流（服务端日志 429）—— 环境问题，**未跑**")
