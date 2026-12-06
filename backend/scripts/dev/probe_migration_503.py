@@ -18,13 +18,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from fastapi import APIRouter, Depends, FastAPI  # noqa: E402
-from fastapi.responses import JSONResponse  # noqa: E402
-from fastapi.testclient import TestClient  # noqa: E402
+
 # ⚠️ 从 **fastapi** 取 CORS 中间件, 不从 starlette 取 ——
 #   `tests/test_dependency_contract_guard.py` 扫的是「代码里直接 import 的
 #   第三方模块有没有在 requirements.txt 里声明」⇒ 直接 import starlette
 #   会让那条守卫红（starlette 是 fastapi 的传递依赖, 我们并没有直接依赖它）。
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
+from fastapi.responses import JSONResponse  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
 
 CALLED = {"endpoint": False, "dependency": False}
 

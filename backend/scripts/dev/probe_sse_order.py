@@ -71,7 +71,6 @@ def main() -> int:
         "UPLOAD_DIR": str(tmp_dir / "uploads"),
         "CHECKPOINT_DB_PATH": str(tmp_dir / "checkpoints.db"),
         "BM25_INDEX_PATH": str(tmp_dir / "bm25.pkl"),
-        "WEKNORA_ENABLED": "false",
         "TASK_SCHEDULER_ENABLED": "false",
         "VRSTAFF_DISABLE_MODEL_WARMUP": "1",
         "JWT_SECRET_KEY": fake_jwt_secret(),

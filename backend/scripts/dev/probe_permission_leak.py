@@ -13,10 +13,10 @@ E2E 实测: 把文档密级升到 internal 后, **viewer(只有 doc:read:public)
 
 排查顺序按"越靠前越可能":
   1. 直接调 check_document_permission(viewer, internal_doc) → 验 A
-  2. 看 hybrid_retrieve 的五路策略(RECALL_SCOPE_POLICY) → 验 B
+  2. 看 hybrid_retrieve 的三路策略(RECALL_SCOPE_POLICY) → 验 B
   3. 看 graph_rag 里的二次校验覆盖了哪些路 → 验 C
 
-⚠️ 关键: 五路里 **BM25 是从 SQLite 的 documents 表重建的**, 而它带不走
+⚠️ 关键: 三路里 **BM25 是从 SQLite 的 documents 表重建的**, 而它带不走
    Milvus 的过滤 —— 如果 BM25 路不按 permitted_doc_ids 过滤, 那么向量路
    过滤得再严也没用, 因为融合阶段会把 BM25 的命中又混回来。
 
@@ -64,7 +64,7 @@ def main() -> int:
     })
     print(f"[probe] A3 viewer vs public  文档 -> allowed={allowed_pub}, reason={reason_pub!r}")
 
-    # ── B. 五路权限策略 ───────────────────────────────────────────
+    # ── B. 三路权限策略 ───────────────────────────────────────────
     print("\n[probe] B) 各召回路的权限范围策略 (RECALL_SCOPE_POLICY):")
     try:
         from app.retrieval.graph_rag import RECALL_SCOPE_POLICY

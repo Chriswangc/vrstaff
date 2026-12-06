@@ -263,66 +263,25 @@ DEFAULT_SCRIPTS: list[ScriptedToolCall] = [
         when_user_text_contains=KERNEL_DOC_TOKEN,
         advance_when_called=True,
     ),
-    # ⭐⭐⭐ 排障意图 (2026-10-29 加, 批次 8-E) —— **必须排在下面那条知识剧本前面**。
+    # ============================================================
+    # ⚠️⚠️ 2026-12-06 切片 1: 旧编排剧本已删除
+    # ============================================================
     #
-    #   背景: HITL 诊断门(troubleshoot → diagnostic_gate → interrupt)在浏览器层
-    #   **零覆盖**, 而且不是"没人写测试", 是**结构性不可达** ——
-    #   本文件里的 intent 剧本**无条件**判成 knowledge ⇒ 诊断路径永远进不去。
-    #   (这个缺口在 2026-10-29 用 Playwright 逐模块走查时被抓出来。)
+    #   删掉的四条: `IntentResult`（意图节点的结构化输出，条件版 + 默认版）、
+    #   `ask_troubleshoot`（旧 supervisor 的排障派单）、`ask_knowledge`（知识派单）。
     #
-    #   ⚠️ 为什么是**条件**剧本而不是直接把默认改成 troubleshoot:
-    #   默认剧本服务的是**其它所有**用例(检索/派单/落库),
-    #   把它改掉会连带改变那些用例的行为 ⇒ 违反"只加条件剧本, 不改默认行为"。
-    #   ⇒ 条件不命中时, 匹配会**落回**下面那条无条件剧本。
+    #   为什么删: 这些工具名随 `app/agents/` 与旧 supervisor 一起消失 ⇒
+    #   **模型永远看不见它们** ⇒ 剧本永远匹配不上 ⇒
+    #   留着它们是"看起来覆盖了、实际是死剧本"。
+    #   （死剧本比没有剧本更坏：有人会以为排障链路被覆盖了。）
     #
-    #   ⚠️ 为什么口令要长这样: 条件剧本命中后会改变**意图分类**,
-    #   用常见词(如"排查")会让将来**恰好含这个词**的用例被悄悄改道,
-    #   症状极难定位。口令把影响面锁死在这一条用例上。
-    ScriptedToolCall(
-        tool_name="IntentResult",
-        args={
-            "intent": "troubleshoot",
-            "confidence": 0.95,
-            "reason": "假 LLM: 提问带排障口令 ⇒ 判为故障排查(让链路进 diagnostic_gate)",
-            "entities": [],
-        },
-        when_no_tool_name="IntentResult",
-        when_user_text_contains=DIAG_TRIGGER_TOKEN,
-    ),
-    # ⭐⭐ supervisor 派单到排障 agent (同上, 必须排在 ask_knowledge 前面)。
-    #   ⚠️ 工具名取自 **profile 声明**的 tool_name(it_support.py::TROUBLESHOOT),
-    #   不是手抄 —— 手抄的名字改了, 假 LLM 会静默回落纯文本,
-    #   症状是"派单没发生", 与产品缺陷难以区分。
-    ScriptedToolCall(
-        tool_name="ask_troubleshoot",
-        args={},
-        when_user_text_contains=DIAG_TRIGGER_TOKEN,
-    ),
-    # ⭐ intent 分类节点 (2026-10-10 加): tools 里出现 IntentResult 时,
-    #   必须回**带 intent 的 tool_call**, 否则回落纯文本 →
-    #   intent 节点拿不到分类结果 → 一律落 general_conversation 短路 →
-    #   整条链里**没有检索节点** → 对话永远不发 sources 事件。
-    #   症状极像"检索链路坏了", 真因只是分类这一步没喂对。
+    #   ⭐ MCP 家族剧本（`mcp_finance_server_*`）**保留** —— 那些工具由
+    #     `tools/list` 动态发现，模型看得见。
     #
-    #   字段契约取自 app/agents/intent.py::IntentResult (intent/confidence/
-    #   reason/entities), **不是猜的** —— 少字段会被 pydantic 校验拒掉,
-    #   表现为 with_structured_output 返回 None, 同样是静默回落。
-    #   confidence 给 0.95: 太低会被判定层当低置信度而拒收, 于是又落兜底分支。
-    ScriptedToolCall(
-        tool_name="IntentResult",
-        args={
-            "intent": "knowledge",
-            "confidence": 0.95,
-            "reason": "假 LLM 固定判为知识查询(让链路进检索节点)",
-            "entities": [],
-        },
-        # ⭐ 用 when_no_tool_name 而不是裸 tool_name 匹配: IntentResult 是
-        #   **结构化输出**用的名字(method="function_calling"), 与业务工具
-        #   不同来源, 显式声明意图更清楚, 也避免将来出现同名工具时误配。
-        when_no_tool_name="IntentResult",
-    ),
-    # supervisor 派单: 通用问题走知识管家
-    ScriptedToolCall(tool_name="ask_knowledge", args={}),
+    #   守卫: `backend/tests/test_fake_llm_scripts.py::test_legacy_orchestration_scripts_are_absent`
+    #     （这份文件曾不在主会话可改范围，用例以 xfail(strict=False) 显式挂着；
+    #      清理完成后自动转绿。）
+    #
     # 员工工具循环: finance 写业务系统 = EXTERNAL 动作(审批闭环的前置)
     # ⚠️ 带 mcp_ 命名空间前缀 —— 与模型看到的名字逐字一致
     ScriptedToolCall(

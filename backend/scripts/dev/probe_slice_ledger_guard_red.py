@@ -1,13 +1,19 @@
 """自证红探针：把冻结台账渲染的 int 键改回 str 键 ⇒ 守卫必须变红。
 
 一次性脚本（用完即删）。按字节读写，避免 Windows 行尾转换。
+
+⚠️ 路径**必须按脚本自身位置解析**（2026-12-06 实测修）：
+   早先写死仓库根相对路径 `backend/scripts/dev/...`
+   ⇒ 只能从**仓库根**跑；用安全包装器（cwd = `backend/`）跑时
+   `FileNotFoundError` ⇒ 探针自己先崩了，看着像"守卫没牙齿"。
 """
 
 import pathlib
 import subprocess
 import sys
 
-TARGET = pathlib.Path("backend/scripts/dev/map_mutation_matrix_to_slices.py")
+BACKEND_ROOT = pathlib.Path(__file__).resolve().parents[2]
+TARGET = BACKEND_ROOT / "scripts" / "dev" / "map_mutation_matrix_to_slices.py"
 ORIG = TARGET.read_bytes()
 
 MUTATIONS = [
@@ -38,7 +44,7 @@ def main() -> int:
                 "-p",
                 "no:cacheprovider",
             ],
-            cwd="backend",
+            cwd=str(BACKEND_ROOT),
             capture_output=True,
             text=True,
             encoding="utf-8",

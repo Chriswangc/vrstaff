@@ -93,18 +93,6 @@ MUTATIONS: list[tuple[str, str, str, str]] = [
         "DEFAULT_STDIO_ACTION_TIMEOUT: float = 300.0",
     ),
     (
-        "M5",
-        "检索路径(stdio)的超时包装被摘掉",
-        "                try:\n"
-        "                    result = await asyncio.wait_for(\n"
-        "                        session.call_tool(tool_name, tool_args),\n"
-        "                        timeout=timeout_s,\n"
-        "                    )\n"
-        "                except TimeoutError as exc:\n"
-        "                    raise RuntimeError(_read_timeout_error(tool_name, timeout_s)) from exc",
-        "                result = await session.call_tool(tool_name, tool_args)",
-    ),
-    (
         "M6",
         "工具发现路径(stdio)的超时包装被摘掉",
         "            try:\n"
@@ -116,6 +104,22 @@ MUTATIONS: list[tuple[str, str, str, str]] = [
         "            tools = await session.list_tools()",
     ),
 ]
+
+#: **整条退役**的变异（性质随功能一起没了，原地写明原因 ——
+#:   与变异矩阵里那 4 条「整条退役」同一处置）。
+#:
+#: ⭐ M5「检索路径(stdio)的超时包装被摘掉」——
+#:   它锚的是「MCP 作为**第 5 路检索源**」时的 `call_tool` 调用点。
+#:   切片 1 把扩展源检索路下线（生产召回只剩 vector / bm25 / graph 三路）
+#:   ⇒ 那个调用点**不存在了** ⇒ 性质随功能一起没了，
+#:   留着一个永远锚不上的变异只会让探针**永远报洞**（假的）。
+#:   ⇒ 现存 stdio 调用点只剩两个，**都已被覆盖**：
+#:     · `call_mcp_tool`（动作分支）→ M1 / M2 / M3 / M4
+#:     · `list_mcp_tools`（工具发现）→ M6
+RETIRED_MUTATIONS: tuple[str, ...] = (
+    "M5 检索路径(stdio)的超时包装被摘掉 —— "
+    "性质随「MCP 作为第 5 路检索源」在切片 1 下线而消失（现存两个 stdio 调用点已覆盖）",
+)
 
 
 def _run_guard() -> tuple[bool, str]:
@@ -195,6 +199,10 @@ def main() -> int:
         for h in holes:
             print(f"   - {h}")
         return 1
+    if RETIRED_MUTATIONS:
+        print(f"\nℹ️ 整条退役的变异（性质随功能没了，原地写明原因）: {len(RETIRED_MUTATIONS)} 条")
+        for r in RETIRED_MUTATIONS:
+            print(f"   - {r}")
     print(f"\n✅ 探针跑完: {len(MUTATIONS)} 条变异，洞 0 条")
     return 0
 

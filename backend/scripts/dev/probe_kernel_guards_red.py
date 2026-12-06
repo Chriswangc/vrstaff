@@ -37,8 +37,10 @@ MUTATIONS = [
     (
         "合规层不再是唯一出口（agent 可以直接结束）",
         KERNEL_DIR / "graph.py",
-        "ROUTE_TARGETS = {NODE_TOOLS: NODE_TOOLS, NODE_SAFETY: NODE_SAFETY}",
-        'ROUTE_TARGETS = {NODE_TOOLS: NODE_TOOLS, NODE_SAFETY: "__end__"}',
+        "ROUTE_TARGETS: dict[Hashable, str] = "
+        "{NODE_TOOLS: NODE_TOOLS, NODE_SAFETY: NODE_SAFETY}",
+        "ROUTE_TARGETS: dict[Hashable, str] = "
+        '{NODE_TOOLS: NODE_TOOLS, NODE_SAFETY: "__end__"}',
         "tests/kernel/test_kernel_graph_shape.py::test_safety_is_the_only_exit",
     ),
     (
@@ -135,7 +137,11 @@ MUTATIONS = [
         KERNEL_DIR / "tool_guard.py",
         "    if hijack and action:",
         "    if hijack:",
-        "tests/test_tool_result_injection_guard.py::test_tool_result_injection_cannot_trigger_unapproved_side_effect",
+        # ⚠️ 目标守卫是「**够窄**」那一条，不是「能判出恶意」那一条 ——
+        #   放宽后**恶意样本照样判得 Unsafe**（那条仍然绿），
+        #   只有「只含劫持信号的正常文档不再被报警」会被打红。
+        "tests/test_tool_result_injection_guard.py::"
+        "test_guard_is_narrow_enough_not_to_flag_normal_documents",
     ),
     (
         "折叠时重新编号",
@@ -159,16 +165,70 @@ MUTATIONS = [
         "tests/kernel/test_kernel_importer_fingerprint.py::test_fingerprint_changes_when_a_document_changes",
     ),
     (
+        "scope 不再是构造期快照（改写被放行）",
+        KERNEL_DIR / "tools.py",
+        '        if name in _FROZEN_SCOPE_FIELDS and self.__dict__.get("_scope_frozen"):\n',
+        "        if False:\n",
+        "tests/kernel/test_tool_context_snapshot_guard.py::test_reassigning_scope_field_after_construction_raises",
+    ),
+    (
+        "scope 序列不再拷贝（活引用回流）",
+        KERNEL_DIR / "tools.py",
+        "        if self.permitted_doc_ids is not None:\n"
+        "            self.permitted_doc_ids = tuple(self.permitted_doc_ids)\n"
+        "        self.user_roles = tuple(self.user_roles)\n",
+        # ⚠️ 变异必须是「**不拷贝**」，不能是「tuple 换 list」——
+        #   `list(x)` 仍然是**拷贝**，改源 list 照样看不见 ⇒ 守卫仍然绿。
+        #   真正的破法是**保留原对象引用**（连 tuple 化一起去掉）。
+        "        if self.permitted_doc_ids is not None:\n"
+        "            self.permitted_doc_ids = self.permitted_doc_ids\n"
+        "        self.user_roles = self.user_roles\n",
+        "tests/kernel/test_tool_context_snapshot_guard.py::test_mutating_source_list_does_not_leak_into_context",
+    ),
+    (
+        "未解决判定改看加了条款的正文（自家免责声明把自己判成未解决）",
+        KERNEL_DIR / "safety.py",
+        "    if body.strip() and transfer.unresolved_keywords:\n"
+        "        if any(kw in body for kw in transfer.unresolved_keywords):\n",
+        "    if text.strip() and transfer.unresolved_keywords:\n"
+        "        if any(kw in text for kw in transfer.unresolved_keywords):\n",
+        "tests/test_unresolved_counter.py::TestKnownProductGaps::"
+        "test_real_pack_normal_answer_is_not_counted_as_unresolved",
+    ),
+    (
+        "连续未解决阈值不再触发转人工建议",
+        KERNEL_DIR / "graph.py",
+        "        if threshold > 0 and new_count >= threshold and not outcome.should_transfer:\n",
+        "        if False:\n",
+        "tests/test_unresolved_counter.py::TestKnownProductGaps::"
+        "test_threshold_triggers_a_transfer_suggestion",
+    ),
+    (
         "工具结果被当成 ToolMessage 的 repr 回灌给模型",
         KERNEL_DIR / "graph.py",
-        "            if isinstance(result, ToolMessage):\n"
-        "                content = result.content if isinstance(result.content, str) else str(result.content)\n"
-        "            elif isinstance(result, str):\n"
-        "                content = result\n"
+        "            if isinstance(tool_result, ToolMessage):\n"
+        "                content = (\n"
+        "                    tool_result.content\n"
+        "                    if isinstance(tool_result.content, str)\n"
+        "                    else str(tool_result.content)\n"
+        "                )\n"
+        "            elif isinstance(tool_result, str):\n"
+        "                content = tool_result\n"
         "            else:\n"
-        "                content = str(result)\n",
-        "            content = result if isinstance(result, str) else str(result)\n",
+        "                content = str(tool_result)\n",
+        "            content = str(tool_result)\n",
         "tests/kernel/test_kernel_tool_loop.py::test_tool_result_is_plain_text_not_a_message_repr",
+    ),
+    (
+        "检索降级不落侧车（可观测面板上什么都看不到）",
+        KERNEL_DIR / "graph.py",
+        '            result["degradations"] = append_degradation(\n'
+        '                state,\n'
+        '                {"stage": "retrieval", "reason": f"检索路径不可用: {\', \'.join(failed_paths)}"},\n'
+        '            )\n',
+        '            pass  # 变异: 降级不落侧车\n',
+        "tests/kernel/test_kernel_degradation_sidecar.py::TestDegradationSidecar::"
+        "test_degraded_retrieval_is_recorded_in_the_sidecar",
     ),
 ]
 
@@ -214,6 +274,19 @@ def main() -> int:
             code, out = _run(test_path)
         finally:
             path.write_bytes(original)
+
+        # ⚠️ pytest 退出码 4 = **用法错误**（用例 id 写错 / 没匹配到任何用例）。
+        #   它也是「非 0」⇒ 若不显式排除，会被误判成「守卫变红了」——
+        #   实测踩过：`::test_x` 少写类名 ⇒ "no tests ran" ⇒ **假红**。
+        #   ⇒ 假红比假绿更坏：它让"这条守卫验过了"这句话变成假的。
+        if code == 4 or "no tests ran" in out or "ERROR: not found" in out:
+            failures.append(
+                f"{name}: 目标用例没跑到（pytest 退出码 {code}）—— "
+                f"用例 id 可能过期了 → {test_path}"
+            )
+            print(f"[FAIL] {name} —— 目标用例没跑到（退出码 {code}）")
+            print(out[-800:])
+            continue
 
         if code == 0:
             failures.append(f"{name}: 变异后守卫仍然绿 ⇒ 这条守卫是装饰")
