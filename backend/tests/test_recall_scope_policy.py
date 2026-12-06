@@ -13,9 +13,10 @@
       业务 agent, 看不见不在列表里的调用点。
 
   不变量 2 —— **每条召回路径都必须读检索范围**
-      传了也可能没人用。WeKnora 与扩展源在 app/ 内**从不**引用
-      permitted_set, 任何 scope 下都不参与过滤; 而 WeKnora 默认启用并指向
-      真实外部知识库。没有任何测试覆盖这一点 —— 它比不变量 1 的洞更大。
+      传了也可能没人用。任何一条"读不到 permitted_set"的路在 app/ 内
+      **从不**引用 permitted_set, 任何 scope 下都不参与过滤; 切片 1 之后
+      曾经存在的 WeKnora 路与扩展源路已下线, 剩下的三路全部受 scope 约束。
+      机制本身保留 —— 将来加新路时, 忘了登记策略这里会红。
 
 本文件分别守两条。只守一条, 另一类洞就永远测不出来。
 ================================================================
@@ -25,6 +26,7 @@ import ast
 import os
 import sys
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -134,7 +136,7 @@ class TestNoCallSiteOmitsScope:
 
 class TestRecallScopePolicy:
     def test_every_recall_path_declares_a_scope_policy(self):
-        """新增第 6 路时若忘记登记策略, 这里会红"""
+        """新增召回路径时若忘记登记策略, 这里会红"""
         from app.retrieval.graph_rag import RECALL_PATHS, RECALL_SCOPE_POLICY
 
         undeclared = [p for p in RECALL_PATHS if p not in RECALL_SCOPE_POLICY]
@@ -165,28 +167,35 @@ class TestRecallScopePolicy:
             kind, _ = RECALL_SCOPE_POLICY[path]
             assert kind == "scoped", f"{path} 必须按 permitted_doc_ids 过滤"
 
-    def test_external_sources_are_exempt_with_declared_reason(self):
-        """WeKnora / 扩展源确实无法按 doc_id 过滤, 但必须被显式登记并说明"""
+    def test_no_external_source_is_exempt(self):
+        """⭐ 切片 1 之后**没有任何一条召回路径是豁免的**。
+
+        WeKnora 路与扩展源路随切片 1 下线(它们确实无法按 doc_id 过滤),
+        剩下的向量/BM25/图谱三路全部受 scope 约束 ⇒ 豁免表恒为空。
+
+        这条守的是"别偷偷加一条豁免回来" —— 加豁免等于开一条不读
+        permitted_set 的检索通道, 而它必须先在这里显式登记。
+        """
         from app.retrieval.graph_rag import RECALL_SCOPE_POLICY
 
-        for path in ("weknora", "extension"):
-            kind, reason = RECALL_SCOPE_POLICY[path]
-            assert kind == "exempt"
-            assert reason.strip(), f"{path} 豁免必须写明原因"
+        exempt = [p for p, (kind, _) in RECALL_SCOPE_POLICY.items() if kind == "exempt"]
+        assert not exempt, (
+            f"出现了新的豁免路径 {exempt} —— 它必须先被显式登记并说明理由, "
+            "而不是靠'检索源读不到 permitted_set'蒙混过去"
+        )
 
     def test_hybrid_retrieve_reports_its_exempt_paths(self):
         """⭐ 豁免必须**真的出现在返回值里**, 而不是源码里出现过那个字符串。
 
         上一版断言的是 '"scope_exempt_paths": scope_exempt_paths' in src ——
         任何含这串文本的注释都能让它通过, 而返回值里真没这个键它也不知道。
-        这里真跑一次 hybrid_retrieve(五路全 mock, 不打网络)。
+        这里真跑一次 hybrid_retrieve(三路全 mock, 不打网络)。
         """
         from app.retrieval import graph_rag
 
         with pytest.MonkeyPatch.context() as mp:
             mp.setattr(graph_rag, "get_chroma_store", lambda: _FakeStore())
             mp.setattr(graph_rag, "get_bm25", lambda: _FakeBM25())
-            mp.setattr(graph_rag, "search_weknora", lambda q: [{"content": "wk", "source": "weknora"}])
             mp.setattr(graph_rag, "get_neo4j_driver", lambda: _FakeDriver())
             # ⚠️ reranker 必须 mock: 它会**加载真的 bge-reranker 模型**(数百 MB),
             #   不 mock 的话这条测试会把整个测试套件拖到超时(实测 900s 未跑完)。
@@ -194,8 +203,6 @@ class TestRecallScopePolicy:
             mp.setattr(graph_rag.reranker, "rerank",
                        lambda q, texts, top_n=0: [{"index": i, "relevance_score": 1.0}
                                                   for i in range(len(texts))])
-            # 扩展源同样要断网
-            mp.setattr("app.api.extensions.list_enabled", lambda: [])
 
             scoped = graph_rag.hybrid_retrieve("q", [], permitted_doc_ids=["d1"])
             unscoped = graph_rag.hybrid_retrieve("q", [], permitted_doc_ids=None)
@@ -203,8 +210,6 @@ class TestRecallScopePolicy:
         expected = sorted(
             p for p, (kind, _) in graph_rag.RECALL_SCOPE_POLICY.items() if kind == "exempt"
         )
-        assert expected, "预期至少 weknora/extension 两条豁免; 若确有变化请同步更新本断言"
-
         assert "scope_exempt_paths" in scoped, "返回值里没有 scope_exempt_paths"
         assert sorted(scoped["scope_exempt_paths"]) == expected
         # 无 scope → 全链路不过滤, 单独列出来没有意义
@@ -254,71 +259,95 @@ class _FakeDriver:
 # 工具层: scope 不可被模型看到或覆盖
 # ============================================================
 
-class TestDiagnosticToolScopeIsNotModelControlled:
-    def test_scope_is_absent_from_the_model_visible_schema(self):
-        from app.agents.diagnostic_tools import build_search_kb_tool
+class TestKernelToolScopeIsNotModelControlled:
+    """
+    ⭐ 内核工具的检索范围**不可被模型看到或覆盖**。
 
-        tool = build_search_kb_tool(["d1", "d2"])
+    切片 1 迁移说明 (2026-12-06):
+      旧实现有两处闭包注入 —— `app/agents/diagnostic_tools.py::build_search_kb_tool`
+      与 `app/agents/tools/registry.py` 的两个检索工具 —— 它们随旧编排一起删除。
+      新家是 `app/kernel/tools.py::build_builtin_tools`：范围由
+      `ToolContext` 在**构造期**闭包注入，模型看不见也填不了。
+    """
+
+    @staticmethod
+    def _tools(scope):
+        from app.kernel.tools import ToolContext, build_builtin_tools
+
+        ctx = ToolContext(pack=MagicMock(), permitted_doc_ids=scope)
+        return {t.name: t for t in build_builtin_tools(ctx)}
+
+    @staticmethod
+    def _capture(tool):
+        """跑一次工具，捕获它真正交给检索层的范围。"""
+        seen: dict = {}
+        fake = MagicMock()
+        fake.entries = []
+        fake.failed_paths = []
+
+        def _spy(question, *, permitted_doc_ids=None, **kwargs):
+            seen["permitted_doc_ids"] = permitted_doc_ids
+            return fake
+
+        with (
+            patch("app.kernel.knowledge.search_documents", _spy),
+            patch("app.kernel.knowledge.format_entries", lambda result: ""),
+        ):
+            tool.invoke({"query": "x"})
+        return seen
+
+    def test_scope_is_absent_from_the_model_visible_schema(self):
+        tool = self._tools(["d1", "d2"])["knowledge_search"]
         assert "permitted_doc_ids" not in tool.args, (
             "检索范围出现在模型可见 schema 里, 模型就能改它"
         )
         assert list(tool.args) == ["query"]
 
     def test_model_cannot_override_a_bound_scope(self):
-        """模型硬塞 permitted_doc_ids 也无效 —— 闭包值胜出。
+        """⭐ 模型硬塞 permitted_doc_ids 也无效 —— 闭包值胜出。
 
-        断言打在 hybrid_retrieve 上(工具真正要遵守的契约), 而不是打在私有的
-        _kb_search 上: 闭包在构造期就绑定了函数对象, 事后 patch 模块属性
+        断言打在**检索层真正收到的参数**上, 而不是打在工具的私有函数上:
+        闭包在构造期就绑定了上下文, 事后 patch 模块属性
         不会影响已建好的 tool —— 那样断言的是 monkeypatch 而不是权限。
         """
-        from app.agents.diagnostic_tools import build_search_kb_tool
+        tool = self._tools(["d1", "d2"])["knowledge_search"]
+        seen: dict = {}
+        fake = MagicMock()
+        fake.entries = []
+        fake.failed_paths = []
 
-        tool = build_search_kb_tool(["d1", "d2"])
-        seen = {}
+        def _spy(question, *, permitted_doc_ids=None, **kwargs):
+            seen["permitted_doc_ids"] = permitted_doc_ids
+            return fake
 
-        def _spy(*args, **kwargs):
-            seen.update(kwargs)
-            return {"merged": [{"content": "x", "source": "doc"}]}
-
-        with pytest.MonkeyPatch.context() as mp:
-            mp.setattr("app.retrieval.graph_rag.hybrid_retrieve", _spy)
+        with (
+            patch("app.kernel.knowledge.search_documents", _spy),
+            patch("app.kernel.knowledge.format_entries", lambda result: ""),
+        ):
             tool.invoke({"query": "x", "permitted_doc_ids": []})
 
-        assert seen.get("permitted_doc_ids") == ["d1", "d2"], "模型覆盖了绑定范围"
+        assert seen.get("permitted_doc_ids") == ("d1", "d2"), (
+            f"模型覆盖了绑定范围: {seen.get('permitted_doc_ids')!r}"
+        )
 
     def test_bound_scope_actually_reaches_retrieval(self):
         """普通调用: 绑定什么, 检索层就收到什么"""
-        from app.agents.diagnostic_tools import build_search_kb_tool
-
-        seen = {}
-
-        def _spy(*args, **kwargs):
-            seen.update(kwargs)
-            return {"merged": []}
-
-        with pytest.MonkeyPatch.context() as mp:
-            mp.setattr("app.retrieval.graph_rag.hybrid_retrieve", _spy)
-            build_search_kb_tool([]).invoke({"query": "x"})
-
-        assert seen.get("permitted_doc_ids") == [], "零权限用户被当成了不过滤"
+        tool = self._tools([])["knowledge_search"]
+        seen = self._capture(tool)
+        assert seen.get("permitted_doc_ids") == (), "零权限用户被当成了不过滤"
 
     def test_zero_permission_user_binds_empty_scope(self):
-        """零权限用户绑定的是 [] 而不是 None —— 两者方向相反, 不能混"""
-        from app.agents.diagnostic_tools import build_search_kb_tool
+        """零权限用户绑定的是空集合而不是 None —— 两者方向相反, 不能混"""
+        from app.kernel.tools import ToolContext
 
-        tool = build_search_kb_tool([])
-        assert "permitted_doc_ids" not in tool.args
+        ctx = ToolContext(pack=MagicMock(), permitted_doc_ids=[])
+        assert ctx.permitted_doc_ids == ()
+        assert ctx.permitted_doc_ids is not None, (
+            "零权限被绑成了 None —— None 在检索层表示「不启用权限过滤」"
+        )
 
-    def test_diagnostic_agent_threads_scope_into_its_tools(self):
-        """DiagnosticAgent 构造时收到的 scope 必须到达工具层"""
-        from app.agents.diagnostic import DiagnosticAgent
-
-        agent = DiagnosticAgent(permitted_doc_ids=["d1"])
-        tool = next(t for t in agent.tools if t.name == "search_kb_tool")
-        assert "permitted_doc_ids" not in tool.args
-
-    def test_registry_retrieval_tools_hide_the_scope_from_the_model(self):
-        """registry 暴露的两个检索工具, schema 里都不能有 permitted_doc_ids。
+    def test_all_builtin_tools_hide_the_scope_from_the_model(self):
+        """⭐ 全部内置工具的模型可见 schema 里都不能有 permitted_doc_ids。
 
         回归: 第一版把范围做成了 @tool 的**可选参数**(默认 None), 那等于
         交给模型一个"关掉过滤"的开关 —— 而且 `tool_dispatch` 会用
@@ -326,41 +355,26 @@ class TestDiagnosticToolScopeIsNotModelControlled:
         自相矛盾之处: 同一个函数的注释写着"想不过滤就必须写出来",
         而签名却允许不写。
         """
-        from app.agents.tools.registry import builtin_tools
-
-        retrieval = [t for t in builtin_tools() if t.name in
-                     ("search_knowledge_tool", "search_kb_tool")]
-        assert len(retrieval) == 2, f"预期两个检索工具, 实际 {[t.name for t in retrieval]}"
-        for t in retrieval:
-            assert "permitted_doc_ids" not in t.args, (
-                f"{t.name} 的模型可见 schema 里含 permitted_doc_ids —— "
+        tools = self._tools(["d1"])
+        assert tools, "没有内置工具 —— 判据失效"
+        for name, tool in tools.items():
+            assert "permitted_doc_ids" not in tool.args, (
+                f"{name} 的模型可见 schema 里含 permitted_doc_ids —— "
                 "模型能传 None 关掉过滤 (ADR-0002)"
             )
-            assert list(t.args) == ["query"]
 
-    def test_scoped_registry_tool_actually_forwards_its_scope(self):
-        """registry 侧也走闭包注入, 且真的把范围送到检索层"""
-        from app.agents.tools.registry import build_search_knowledge_tool
+    def test_production_context_never_yields_none_scope(self):
+        """⭐ 生产路径（`_tool_context`）**永远不产出 None** 范围。
 
-        seen = {}
+        `ToolContext` 的默认值是 None（显式信任态, 只给内部调用），
+        但内核的生产路径一定显式传 tuple ⇒ "忘了传 ⇒ 不过滤"这个口子不存在。
+        """
+        from app.kernel.graph import _tool_context
 
-        def _spy(*args, **kwargs):
-            seen.update(kwargs)
-            return {"merged": [{"content": "x", "source": "doc"}]}
-
-        with pytest.MonkeyPatch.context() as mp:
-            mp.setattr("app.retrieval.graph_rag.hybrid_retrieve", _spy)
-            tool = build_search_knowledge_tool([])
-            tool.invoke({"query": "支付网关"})
-
-        assert seen.get("permitted_doc_ids") == [], "零权限被当成了不过滤"
-
-    def test_diagnostic_agent_defaults_to_explicit_none_not_a_widened_default(self):
-        """默认 None = 显式不过滤(内部调用), 不是'忘了传' —— 注释必须说清"""
-        from app.agents.diagnostic import DiagnosticAgent
-
-        # 默认值本身允许(None 是显式信任态), 但必须可被调用方覆盖
-        agent = DiagnosticAgent()
-        assert agent.permitted_doc_ids is None
-        scoped = DiagnosticAgent(permitted_doc_ids=[])
-        assert scoped.permitted_doc_ids == []
+        pack = MagicMock()
+        pack.graph_enabled = False
+        ctx = _tool_context({"permitted_doc_ids": []}, pack)
+        assert ctx.permitted_doc_ids is not None, (
+            "生产路径产出了 None 范围 —— 等于给零权限用户开全库检索"
+        )
+        assert tuple(ctx.permitted_doc_ids) == ()

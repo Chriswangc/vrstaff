@@ -200,15 +200,17 @@ class TestEffectiveStatus:
         )
         assert _effective_status(ext) == "inactive"
 
-    def test_weknora_disabled_in_deployment_is_unavailable(self, ext_db, monkeypatch):
-        """S4: WEKNORA_ENABLED=false → unavailable(不是错误, 也不是运行中)。
+    def test_weknora_type_is_unavailable(self, ext_db):
+        """S4: WeKnora 类型的扩展源恒为 unavailable(该能力已随切片 1 下线)。
 
-        变异: 去掉 _effective_status 里的 WEKNORA_ENABLED 判断 → 本条红。
+        变异: 去掉 _effective_status 里的 `type == "weknora"` 判断 → 本条红。
+
+        ⚠️ 不再依赖 settings.WEKNORA_ENABLED —— 配置项随 WeKnora 一起
+        删掉了(规约决策 66)。存量种子行还在库里, 所以状态判定改看**类型**:
+        "这条能力没了"是事实, 不是"部署里没启用"。
         """
-        from app.api import extensions as ext_api
         from app.api.extensions import Extension, _effective_status
 
-        monkeypatch.setattr(ext_api.settings, "WEKNORA_ENABLED", False)
         ext = Extension(
             id="ext_weknora_builtin", name="WeKnora", description="", type="weknora",
             config={}, enabled=True, status="unknown", created_at="", updated_at="",
@@ -426,41 +428,11 @@ class TestProbeEndpoint:
         assert probed_at is not None, "探活时间没落库 —— 界面没法说清这是什么时候测的"
         assert detail
 
-    def test_test_endpoint_does_not_call_search_on_a_tool_server(self, ext_db):
-        """S7: 工具型 MCP server 不该被发检索查询。
-
-        内置 demo server 没有 search 工具, 发了必然失败 —— 那是"它不是检索源",
-        不是"它坏了"。过去这个端点正是在这里把每个健康的 server 都报成失败。
-        变异: 去掉 _is_retrieval_source 的判断 → 本条红。
-
-        ⚠️ 2026-10-20: 判定从"配置层面"改成**能力探测** —— 所以这里的
-        tool_server 必须用**真实**的 demo server(能力探测要真的 tools/list),
-        拿一个假 command 去, 发现会失败(那是真故障, 该报错而不是"不是检索源")。
-        """
-        import asyncio
-        import sys as _sys
-
-        from app.api.extensions import _MCP_SERVER_DIR, Extension, _is_retrieval_source
-
-        tool_server = Extension(
-            id="finance_server", name="财务", description="", type="mcp",
-            config={
-                "transport": "stdio",
-                "command": _sys.executable,
-                "args": [str(_MCP_SERVER_DIR / "finance_server.py")],
-            },
-            enabled=True, status="unknown", created_at="", updated_at="",
-        )
-        # ⭐ 能力探测是 async 的
-        assert asyncio.run(_is_retrieval_source(tool_server)) is False
-
-        retrieval_server = Extension(
-            id="x", name="检索源", description="", type="mcp",
-            config={"transport": "stdio", "command": "python", "tool_name": "search"},
-            enabled=True, status="unknown", created_at="", updated_at="",
-        )
-        # 显式配了 tool_name = 操作者的声明 → 不做探测, 直接认它是检索源
-        assert asyncio.run(_is_retrieval_source(retrieval_server)) is True
+    # (已下线) S7: 工具型 MCP server 不该被发检索查询
+    #     —— 这条守的是 `_is_retrieval_source` / 能力探测, 两者随
+    #        "MCP 的检索源身份"在切片 1 一起删掉了(决策 70)。
+    #        现在 `/test` 端点**只探活**, 对任何类型都不发检索查询,
+    #        由 test_test_endpoint_only_probes 守住。
 
     def test_test_endpoint_on_a_tool_server_reports_tools(self, ext_db):
         """工具型 server 的「测试」要说清"可达 + 有哪些工具", 而不是"N 条结果"。"""

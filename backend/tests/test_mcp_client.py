@@ -1,7 +1,7 @@
 """retrieval/mcp_client.py 单元测试 — parse helpers + sync wrapper + error paths."""
 import os
 import sys
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -123,65 +123,10 @@ def test_parse_jsonrpc_result_non_dict_items():
 
 
 # ============================================================
-# search_mcp dispatch
+# (已下线) search_mcp dispatch
+#     —— MCP「作为检索源」的身份被切片 1 删除
+#     (search_mcp / _search_stdio / _search_sse / search_mcp_sync),
+#     连同它们的守卫一起删(规约决策 70: 守卫随功能同生共死)。
+#     MCP 作为「工具源」的身份保留
+#     (list_mcp_tools / call_mcp_tool / mcp_tools_to_langchain / probe_mcp_server)。
 # ============================================================
-
-@pytest.mark.asyncio
-async def test_search_mcp_routes_to_sse():
-    from app.retrieval.mcp_client import search_mcp
-    with patch("app.retrieval.mcp_client._search_sse", new=AsyncMock(return_value=[{"id": "x"}])) as m_sse:
-        out = await search_mcp("q", {"transport": "sse", "url": "http://x"})
-    assert out == [{"id": "x"}]
-    m_sse.assert_awaited_once_with("q", {"transport": "sse", "url": "http://x"})
-
-
-@pytest.mark.asyncio
-async def test_search_mcp_default_stdio():
-    from app.retrieval.mcp_client import search_mcp
-    with patch("app.retrieval.mcp_client._search_stdio", new=AsyncMock(return_value=[{"id": "y"}])) as m_stdio:
-        out = await search_mcp("q", {"command": "echo"})
-    assert out == [{"id": "y"}]
-    m_stdio.assert_awaited_once()
-
-
-@pytest.mark.asyncio
-async def test_search_stdio_missing_mcp_package():
-    """mcp 包未装 → RuntimeError."""
-    from app.retrieval import mcp_client
-    with patch.dict(sys.modules, {"mcp": None}):
-        with pytest.raises(RuntimeError, match="mcp 包未安装"):
-            await mcp_client._search_stdio("q", {"command": "x"})
-
-
-@pytest.mark.asyncio
-@pytest.mark.skipif(not _mcp_installed(), reason="mcp 包未装")
-async def test_search_stdio_missing_command():
-    from app.retrieval.mcp_client import _search_stdio
-    with pytest.raises(ValueError, match="config.command"):
-        await _search_stdio("q", {"transport": "stdio"})
-
-
-@pytest.mark.asyncio
-async def test_search_sse_missing_url():
-    from app.retrieval.mcp_client import _search_sse
-    with pytest.raises(ValueError, match="config.url"):
-        await _search_sse("q", {"transport": "sse"})
-
-
-@pytest.mark.asyncio
-async def test_search_sse_missing_httpx():
-    from app.retrieval.mcp_client import _search_sse
-    with patch.dict(sys.modules, {"httpx": None}):
-        with pytest.raises(RuntimeError, match="httpx"):
-            await _search_sse("q", {"transport": "sse", "url": "http://x"})
-
-
-# ============================================================
-# sync wrappers
-# ============================================================
-
-def test_search_mcp_sync_runs_async():
-    from app.retrieval.mcp_client import search_mcp_sync
-    with patch("app.retrieval.mcp_client.search_mcp", new=AsyncMock(return_value=[{"id": "z"}])):
-        out = search_mcp_sync("q", {"command": "echo"})
-    assert out == [{"id": "z"}]

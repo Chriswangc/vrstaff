@@ -274,18 +274,50 @@ class TestBudgetVerdict:
 
         assert verdict["budget_abandoned"] == "no"
 
-    def test_budget_worker_prefix_still_matches_the_budget_kernel(self):
+    def test_budget_worker_prefix_is_the_one_the_verdict_checks(self):
         """⚠️ 线程名前缀是「跑在不在预算工作线程里」的**唯一**外部可观察量。
-        预算内核改了名 ⇒ 这里必须**当场红**（否则判定静默失明）。"""
-        from app.observability.tool_span import BUDGET_WORKER_THREAD_PREFIX
 
-        source = (BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py").read_text(
+        切片 1 迁移说明 (2026-12-06):
+          旧判据是「前缀必须出现在**预算内核**源码里」
+          (`app/agents/diagnostic_budget.py` —— 随旧编排删除)。
+          现在唯一还在消费这个前缀的是**判定函数**
+          (`app/observability/tool_span.py::in_budget_worker`) ⇒
+          判据改成「前缀与判定函数对得上」，并用**行为**验它
+          （造一条带该前缀的线程 ⇒ 必须被认出来）。
+
+        ⚠️ 预算工作线程的**生产侧**（把工具包进预算线程的那段代码）已随
+          诊断链退役 ⇒ 这条守的是"判定不失明"，不是"还有人在用"。
+        """
+        import threading
+
+        from app.observability.tool_span import (
+            BUDGET_WORKER_THREAD_PREFIX,
+            in_budget_worker,
+        )
+
+        source = (BACKEND_ROOT / "app" / "observability" / "tool_span.py").read_text(
             encoding="utf-8"
         )
         assert BUDGET_WORKER_THREAD_PREFIX in source, (
-            f"预算内核里找不到 {BUDGET_WORKER_THREAD_PREFIX!r} ⇒ "
-            "预算工作线程改名了 ⇒ 「是否被掐断」的判定已经失明"
+            f"判定模块里找不到 {BUDGET_WORKER_THREAD_PREFIX!r} ⇒ "
+            "前缀常量与判定函数已经脱钩"
         )
+
+        # 行为验证: 带该前缀的线程必须被认出来
+        seen: list[bool] = []
+        t = threading.Thread(
+            target=lambda: seen.append(in_budget_worker()),
+            name=f"{BUDGET_WORKER_THREAD_PREFIX}probe",
+        )
+        t.start()
+        t.join()
+        assert seen == [True], (
+            "带预算前缀的线程没被 in_budget_worker 认出来 ⇒ "
+            "「是否被掐断」的判定已经失明"
+        )
+
+        # 反向: 普通线程不该被误认
+        assert in_budget_worker() is False, "普通线程被误判成预算工作线程"
 
 
 class TestThresholdCriterion:
@@ -387,19 +419,23 @@ class TestSingleWriter:
             f"这些模块也写了工具 span: {offenders} ⇒ 埋点不止一处, 迟早漂"
         )
 
-    def test_both_react_paths_reach_the_same_bus(self):
-        """两条 ReAct 路径（普通员工 / 研究员）都必须经 ActionBus ⇒ 一处埋点覆盖两条。"""
+    def test_mcp_tools_reach_the_same_bus(self):
+        """⭐ 有副作用的工具（MCP）必须经 ActionBus ⇒ 一处埋点覆盖它。
+
+        切片 1 迁移说明 (2026-12-06):
+          旧判据是「两条 ReAct 路径（普通员工 / 研究员）都经 ActionBus」
+          —— 两条路径（`app/agents/employees.py` 与
+          `app/agents/deep_employee.py`）随旧编排一起删除。
+          现在的架构里**副作用工具只有 MCP 一类**（内核的 5 个内置工具
+          都是只读/本地动作：检索、读深、查图谱、追问、转人工）⇒
+          判据收敛成「MCP 工具经 ActionBus」。
+        """
         client = (BACKEND_ROOT / "app" / "retrieval" / "mcp_client.py").read_text(
             encoding="utf-8"
         )
         assert "ActionBus(" in client and "bus.invoke(" in client, (
             "MCP 工具没有经 ActionBus ⇒ 一处埋点覆盖不到它"
         )
-        for rel in ("app/agents/employees.py", "app/agents/deep_employee.py"):
-            source = (BACKEND_ROOT / rel).read_text(encoding="utf-8")
-            assert "_mcp_tools_for_employee" in source, (
-                f"{rel} 没有用 _mcp_tools_for_employee ⇒ 它的工具绕过了 MCP 工具装配"
-            )
 
     def test_callback_handler_does_not_double_write_mcp_tools(self):
         """回调那条链**不许**再写一遍 MCP 工具的 span（否则耗时与条数双计）。"""
@@ -503,35 +539,16 @@ class TestBothReactPathsProduceSpans:
         assert "budget_exceeded" in meta, "落库的 meta 里没有 budget_exceeded"
         assert "budget_cut" not in meta, "落库的 meta 里还留着 budget_cut ⇒ 会让人误读成「被掐断」"
 
-    def test_researcher_path_budgeted_tool_writes_a_tool_span(self, tmp_db_path, monkeypatch):
-        """研究员路径：工具被 `build_budgeted_tool` 包进**预算工作线程**。
-
-        ⇒ 这条用例同时验证两件事：
-          ① 预算工作线程里**照样**落 span（否则研究员路径的工具耗时永远没数）；
-          ② `in_budget_worker` 能认出「跑在预算工作线程里」。
-        """
-        from app.actions.bus import ActionContext, action_scope
-        from app.agents.diagnostic_budget import AgentBudget, build_budgeted_tool
-
-        tid = _task()
-        tools = _fake_mcp_tool(monkeypatch, risk="WRITE")
-        budget = AgentBudget(max_rounds=2, round_limit=30.0, total_limit=60.0)
-        budget.start()
-        budgeted = build_budgeted_tool(tools[0], budget)
-
-        with action_scope(ActionContext(task_id=tid, requested_by="u1")):
-            out = budgeted.invoke({"name": "张三", "department": "研发"})
-
-        assert "工单已创建" in str(out)
-        rows = _tool_spans(tmp_db_path)
-        assert len(rows) == 1, f"期望 1 条工具 span, 实际 {len(rows)} 条"
-        _name, _duration, _status, meta = rows[0]
-        assert meta["in_budget_worker"] is True, (
-            "预算工作线程里的调用没被认出来 ⇒ 「是否被掐断」的判定会失明"
-        )
-        assert meta["budget_abandoned"] in ("no", "unknown"), (
-            "耗时远小于单轮预算 ⇒ 不该判成「已被放弃」"
-        )
+    # ⚠️ 切片 1（2026-12-06）：「研究员路径」这条端到端用例**已退役** ——
+    #   `app/agents/diagnostic_budget.py`（`AgentBudget` /
+    #   `build_budgeted_tool`，即"把工具包进预算工作线程"的生产侧）
+    #   随旧编排一起删除 ⇒ 没有预算工作线程可造 ⇒ 这条不变量的
+    #   **端到端形态**无处可守。
+    #   它的两条子不变量的**幸存部分**仍然有人守：
+    #     · 「预算工作线程里的判定口径」→ TestBudgetVerdict（纯函数级）
+    #     · 「前缀与判定函数对得上」→ test_budget_worker_prefix_is_the_one_the_verdict_checks
+    #   ⇒ 按规约决策 70「守卫随功能同生共死」，本用例随之删除，
+    #     记录见 docs/baseline/slice1-triage-E.md。
 
 
 # ============================================================

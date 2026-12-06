@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from app.packs.storage import (
@@ -305,7 +306,7 @@ def _rerank(question: str, candidates: list[dict], top_k: int) -> list[dict]:
 def search_documents(
     question: str,
     *,
-    permitted_doc_ids: list[str] | None,
+    permitted_doc_ids: Sequence[str] | None,
     top_k: int = 5,
     max_chars: int = MAX_ENTRY_CHARS,
 ) -> SearchResult:
@@ -357,7 +358,7 @@ def read_document_chunks(
     *,
     chunk_offset: int = 0,
     limit: int = 3,
-    permitted_doc_ids: list[str] | None = None,
+    permitted_doc_ids: Sequence[str] | None = None,
 ) -> list[dict]:
     """分页读深某个文档的连续块。
 
@@ -424,7 +425,14 @@ def extract_citations(answer: str, retrieval_results: dict | None) -> list[dict]
     :return: `[{"index", "source", "cited", "known"}]`
     """
     entries = ((retrieval_results or {}).get("entries")) or []
-    by_index = {int(e.get("index")): e for e in entries if isinstance(e, dict)}
+    by_index: dict[int, dict] = {}
+    for e in entries:
+        if not isinstance(e, dict):
+            continue
+        raw_index = e.get("index")
+        if raw_index is None:
+            continue
+        by_index[int(raw_index)] = e
     found = sorted({int(m) for m in re.findall(r"\[(\d+)\]", answer or "")})
     out: list[dict] = []
     for index in found:
@@ -450,6 +458,17 @@ def format_entries(result: SearchResult) -> str:
        编号被重新分配的话，模型之前引用的 `[3]` 就会指向另一条内容。
     """
     if not result.entries:
+        # ⭐⭐ **失败 ≠ 没找到**（假否定）：检索路径全挂 ⇒ 系统不可用，
+        #   不是"资料里没有"。早退成一句 "[KB_EMPTY] 知识库未命中"会把
+        #   **系统故障说成知识缺失** ⇒ 模型会据此编一个"没有相关资料"的答案，
+        #   而真相是"一条都没查到，因为检索挂了"。
+        #   ⇒ 这一分支**不许**出现 `[KB_EMPTY]`（那是"检索跑了、真的没有"的信号）；
+        #     改成显式的不可用说明。
+        if result.failed_paths:
+            return (
+                "[降级] 检索路径不可用: " + ", ".join(result.failed_paths)
+                + " —— 本轮没有取得任何知识库内容（不可用 ≠ 未命中）"
+            )
         return "[KB_EMPTY] 知识库未命中相关内容"
 
     lines: list[str] = []

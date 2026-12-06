@@ -140,7 +140,10 @@ class TestActorNameResolution:
         assert out.get("unknown") == "未知"
 
     def test_n3_employee_actor_resolves_to_display_name(self):
-        from app.domain.employees import load_employees
+        # ⚠️ 切片 1: 员工名册的唯一真相源是**领域包** ⇒ 指向
+        #   `app/packs/employees.py`（包 → 名册视图的只读派生）。
+        #   旧的 `app/domain/employees.py`（Python 岗位档案）随旧编排删除。
+        from app.packs.employees import load_employees
         from app.tasks.display import resolve_actor_names
 
         specs = load_employees()

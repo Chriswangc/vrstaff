@@ -89,7 +89,6 @@ def test_read_on_fresh_db_returns_defaults():
     assert switches == {
         "super_agent.watchdog": False,
         "super_agent.trigger": False,
-        "super_agent.speculative": False,
         "super_agent.context_budget": False,
     }
 
@@ -132,13 +131,16 @@ def test_cache_holds_value_within_ttl():
 
 # ---------------------------------------------------------------- S4 逃生舱
 def test_switch_off_by_default_is_the_escape_hatch():
-    """四个机制挂钩点都调 is_switch_enabled; 默认 False = 行为与未上线一致。"""
+    """机制挂钩点都调 is_switch_enabled; 默认 False = 行为与未上线一致。
+
+    ⚠️ 2026-12-06 切片 1: `super_agent.speculative` 已摘除（机制随旧编排退役）
+       ⇒ 清单里只剩三个开关。
+    """
     from app import settings_store
 
     for key in (
         "super_agent.watchdog",
         "super_agent.trigger",
-        "super_agent.speculative",
         "super_agent.context_budget",
     ):
         assert settings_store.is_switch_enabled(key) is False, key
@@ -160,7 +162,6 @@ def test_api_roundtrip(client, admin_headers):
     assert keys == [
         "super_agent.watchdog",
         "super_agent.trigger",
-        "super_agent.speculative",
         "super_agent.context_budget",
     ]
     assert all(s["description"] for s in body["switches"]), "每个开关都有管理页说明"

@@ -458,7 +458,7 @@ describe('AutonomySwitches', () => {
     const getSpy = vi.spyOn(api, 'getSettings').mockResolvedValue({
       switches: [
         { key: 'super_agent.watchdog', value: false, description: '任务看门狗' },
-        { key: 'super_agent.speculative', value: true, description: '投机执行' },
+        { key: 'super_agent.trigger', value: true, description: 'Trigger 过滤' },
       ],
       cache_ttl_seconds: 5,
     })

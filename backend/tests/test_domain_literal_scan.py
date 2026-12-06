@@ -77,8 +77,6 @@ SLICE1_SCOPE_PREFIXES: tuple[str, ...] = (
     "app/graph/dispatch_log.py",
     "app/graph/injection_guard.py",
     "app/retrieval/graph_rag.py",
-    "app/retrieval/weknora_client.py",
-    "app/api/weknora.py",
     "app/evaluation/multihop.py",
     "app/evaluation/dispatch_injection.py",
     "app/evaluation/rules.py",

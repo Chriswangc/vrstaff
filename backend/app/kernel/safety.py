@@ -107,6 +107,15 @@ def apply_compliance(
         text = masked
         checks["sensitive_masked"] = True
 
+    # ⭐⭐ **上游答案正文**（脱敏后、加条款前）—— 「本轮是否没解决」只看它。
+    #   为什么不能看最终 text：合规层自己补的**常驻条款**里就带着
+    #   「请联系运维」（it_support 包原文），而同一个包的
+    #   `unresolved_keywords` 里也有「联系运维」——
+    #   ⇒ 先加条款再判未解决 ⇒ **每一条正常答案都被记成"没解决"**，
+    #   连续未解决计数只增不减，转人工阈值因此形同虚设。
+    #   语义上也应该是「**答案自己**说没答上来」，而不是「我们补的板子说没答上来」。
+    body = text
+
     # ---- 2. 脱敏说明（包声明的条款）----
     notice_id = safety.redaction.notice_id
     if checks["sensitive_masked"] and notice_id:
@@ -156,8 +165,10 @@ def apply_compliance(
 
     # ---- 7. 本轮是否"没解决"（连续未解决计数）----
     # ⚠️ 只在**有答案**时判定：上游没给答案是系统故障，不是"用户的问题解决了"。
-    if text.strip() and transfer.unresolved_keywords:
-        if any(kw in text for kw in transfer.unresolved_keywords):
+    # ⚠️ 只看**上游正文**（`body`）：见上面 `body` 的注释 ——
+    #   拿加了条款的 text 判 ⇒ 合规层自己的免责声明会把每条答案都变成"未解决"。
+    if body.strip() and transfer.unresolved_keywords:
+        if any(kw in body for kw in transfer.unresolved_keywords):
             result.unresolved = True
 
     result.answer = text

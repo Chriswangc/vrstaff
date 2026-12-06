@@ -52,7 +52,6 @@ import {
 const SWITCH_LABELS: Record<string, string> = {
   'super_agent.watchdog': '看门狗',
   'super_agent.trigger': 'Trigger 过滤',
-  'super_agent.speculative': '投机执行',
   'super_agent.context_budget': '上下文预算',
 }
 

@@ -95,21 +95,34 @@ def test_build_context_text_empty():
 
 
 def test_build_context_text_all_sources():
-    """Each known source type gets a Chinese label."""
+    """当前存在的每种来源都拿到中文标签, 且标签表**不多不少**。
+
+    ⚠️ 2026-12-06 (切片 1 台账 F · R2 改写): 原用例往结果里塞了一个
+       source="weknora" 并断言 "外部知识库" 标签 —— WeKnora 检索路已随切片 1
+       删除 ⇒ 那条标签是**死标签**(永远命中不到, 却让人以为还有第五路)。
+       不变量「每种来源都有中文标签」**仍然活着**, 改写成两段:
+         ① 四种**当前**来源在上下文里都带标签(写侧);
+         ② 标签表 SOURCE_LABELS 的键**恰好**是这四种(唯一真相源不多不少)。
+       ② 是**加强**: 原来只查"某个标签在不在", 现在查的是
+       "标签表与当前检索路一一对应" —— 已删路径的标签留在表里就会红。
+    """
+    from app.retrieval.context_index import SOURCE_LABELS
     from app.retrieval.graph_rag import _build_context_text
+
     results = [
         {"content": "v1", "source": "vector"},
         {"content": "v2", "source": "doc"},
         {"content": "v3", "source": "bm25"},
         {"content": "v4", "source": "graph"},
-        {"content": "v5", "source": "weknora"},
     ]
     out = _build_context_text(results)
-    assert "向量检索" in out
-    assert "导入文档" in out
-    assert "关键词检索" in out
-    assert "知识图谱" in out
-    assert "外部知识库" in out
+    for label in ("向量检索", "导入文档", "关键词检索", "知识图谱"):
+        assert f"({label})" in out, f"来源标签缺失, 用户无法区分这条来自哪路: {label}"
+
+    # 标签表 = 当前检索路, 不多不少(已删路径的标签不得留在表里)
+    assert set(SOURCE_LABELS) == {"vector", "doc", "bm25", "graph"}, (
+        f"来源标签表与当前检索路对不上: {sorted(SOURCE_LABELS)}"
+    )
 
 
 def test_build_context_text_unknown_source_passthrough():
@@ -150,7 +163,7 @@ def test_grounded_retrieve_returns_high_risk_when_empty():
     mock_hybrid = {
         "merged": [],
         "vector_results": [], "bm25_results": [],
-        "graph_results": [], "weknora_results": [],
+        "graph_results": [],
         "context_text": "empty", "reranked": False,
     }
     with patch.object(graph_rag, "hybrid_retrieve", return_value=mock_hybrid):
@@ -165,7 +178,7 @@ def test_grounded_retrieve_returns_low_risk_with_results():
     mock_hybrid = {
         "merged": [{"content": "x"}],
         "vector_results": [{"content": "x"}],
-        "bm25_results": [], "graph_results": [], "weknora_results": [],
+        "bm25_results": [], "graph_results": [],
         "context_text": "...", "reranked": True,
     }
     with patch.object(graph_rag, "hybrid_retrieve", return_value=mock_hybrid):
@@ -178,20 +191,21 @@ def test_grounded_retrieve_returns_low_risk_with_results():
 
 
 def test_hybrid_retrieve_invokes_three_paths():
-    """hybrid_retrieve calls vector, BM25, graph, weknora paths."""
+    """hybrid_retrieve calls vector, BM25, graph paths (切片 1 后只剩三路)."""
     from app.retrieval import graph_rag
     fake_chroma = MagicMock()
     fake_chroma.search.return_value = {"ids": [[]], "documents": [[]]}
     with patch.object(graph_rag, "get_chroma_store", return_value=fake_chroma), \
          patch.object(graph_rag, "get_bm25", return_value=MagicMock()), \
-         patch.object(graph_rag, "search_weknora", return_value=[]), \
          patch.object(graph_rag, "get_entity_neighbors_batch", return_value={}):
         out = graph_rag.hybrid_retrieve("q", [], permitted_doc_ids=None)
     assert "merged" in out
     assert "vector_results" in out
     assert "bm25_results" in out
     assert "graph_results" in out
-    assert "weknora_results" in out
+    # ⭐ 已删的两条路不许再出现在返回值里(决策 70: 守卫随功能同生共死)
+    assert "weknora_results" not in out
+    assert "extension_results" not in out
 
 
 def test_hybrid_retrieve_with_permission_filter():
@@ -205,7 +219,6 @@ def test_hybrid_retrieve_with_permission_filter():
     fake_chroma.search.side_effect = capture_search
     with patch.object(graph_rag, "get_chroma_store", return_value=fake_chroma), \
          patch.object(graph_rag, "get_bm25", return_value=MagicMock()), \
-         patch.object(graph_rag, "search_weknora", return_value=[]), \
          patch.object(graph_rag, "get_entity_neighbors_batch", return_value={}):
         graph_rag.hybrid_retrieve("q", [], permitted_doc_ids=["d1", "d2"])
     # documents collection should receive {"doc_id": {"$in": ["d1", "d2"]}}

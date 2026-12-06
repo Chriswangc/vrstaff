@@ -1,16 +1,16 @@
 """
 ================================================================
-测试: config.py + weknora_client 安全加固 (P0-01)
+测试: config.py + 凭据泄露守卫 (P0-01)
 ================================================================
 对应审查报告 Cody §C-01:
   - backend/app/config.py:72 硬编码真实 WeKnora API Key
   - backend/.env.example:43 硬编码真实 WeKnora API Key
   - weknora_client.search_weknora() 不校验空 API Key
 目标:
-  1. config.py 源码不含真实 Key
+  1. config.py 源码不含真实 Key(切片 1 后: 连 WEKNORA_* 字段都不该再有)
   2. .env.example 不含真实 Key
-  3. weknora_client 在 WEKNORA_ENABLED=True 且 KEY 为空时抛错
-     (而非用空字符串发 X-API-Key，导致静默 401 / 计费异常)
+  3. (已下线) weknora_client 在 WEKNORA_ENABLED=True 且 KEY 为空时抛错
+     —— 随 WeKnora 检索路一起删除(决策 70: 守卫随功能同生共死)
   4. ⭐ 全仓(任意文件类型)不含那枚真实 Key
 
 ⭐⭐ 2026-10-22 重写(批次 7-D, E-3): **本文件不再存明文 Key**
@@ -46,7 +46,6 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from unittest.mock import patch
 
 import pytest
 
@@ -115,26 +114,28 @@ def _iter_repo_text_files():
 # T1: config.py 源码不含那枚真实 WeKnora Key
 # ============================================================
 
-def test_config_py_does_not_leak_real_weknora_key():
-    """config.py 源码中不应出现真实 WeKnora API Key
+def test_config_py_has_no_weknora_fields_anymore():
+    """⭐ 切片 1 之后 `config.py` 里**不该再有**任何 `WEKNORA_*` 字段。
 
-    对应审查报告 C-01: config.py:72 硬编码那枚 Key
+    对应审查报告 C-01 的源头: config.py:72 曾硬编码真实 WeKnora API Key。
+    WeKnora 这条检索路随切片 1 整体下线, 配置项也一并删除
+    (规约决策 66: 随被删机制一起删除对应的配置项)。
+
+    ⚠️ 为什么要**显式**钉住"字段不存在", 而不是只钉"默认值不是真 key":
+    只钉后者的话, 把字段搬回来并塞一个空串也能过 —— 而那条路已经
+    没有任何代码在读它, 留着就是个误导源。
     """
     content = (BACKEND_ROOT / "app" / "config.py").read_text(encoding="utf-8")
+
     assert not _contains_leaked_key(content), (
-        "config.py 仍包含硬编码的真实 WeKnora API Key — "
-        "请立即吊销该 Key 并从源码移除"
+        "config.py 仍包含硬编码的真实 API Key — 请立即吊销该 Key 并从源码移除"
     )
 
-    # WEKNORA_API_KEY 字段默认值不应是高熵 sk- 字符串
-    m = re.search(r'WEKNORA_API_KEY\s*:\s*str\s*=\s*"([^"]*)"', content)
-    assert m, "应能在 config.py 中定位 WEKNORA_API_KEY 字段声明"
-    default_value = m.group(1)
-    if default_value and default_value != "sk-your-api-key-here":
-        assert not _HIGH_ENTROPY.fullmatch(default_value), (
-            f"WEKNORA_API_KEY 默认值是真实 Key 形状的字符串: {default_value!r} — "
-            f"应改为空串 '' 或占位符 'sk-your-api-key-here'"
-        )
+    leftovers = re.findall(r"WEKNORA_[A-Z_]+", content)
+    assert not leftovers, (
+        f"config.py 里还有 WeKnora 配置项 {sorted(set(leftovers))} —— "
+        "WeKnora 检索路已随切片 1 下线, 配置项必须一起删(决策 66)"
+    )
 
 
 # ============================================================
@@ -162,42 +163,12 @@ def test_env_example_does_not_leak_real_weknora_key():
 
 
 # ============================================================
-# T3: weknora_client 在 enabled + 空 key 时拒绝执行
+# T3: (已下线) weknora_client 在 enabled + 空 key 时拒绝执行
+#     —— 切片 1 删掉 WeKnora 检索路与 weknora_client.py, 连同它的守卫
+#        (规约决策 70: 守卫随功能同生共死)。
+#        "空 key 必须拒绝"这条不变量已无被测对象, 留着只会变成
+#        一条 import 已删模块的红。
 # ============================================================
-
-def test_weknora_client_rejects_empty_key_when_enabled():
-    """当 WEKNORA_ENABLED=True 且 API Key 为空时，应抛 ValueError
-
-    防止配置错误时静默用空字符串发 X-API-Key (服务端 401 或意外计费)
-    """
-    with patch("app.retrieval.weknora_client.settings") as mock_settings:
-        mock_settings.WEKNORA_BASE_URL = "https://kb.example.com/api/v1"
-        mock_settings.WEKNORA_API_KEY = ""  # 空 Key
-        mock_settings.WEKNORA_KB_IDS = "kb1"
-        mock_settings.WEKNORA_ENABLED = True
-
-        from app.retrieval.weknora_client import search_weknora
-
-        with pytest.raises((ValueError, RuntimeError)) as exc_info:
-            search_weknora("test query")
-
-        assert "API Key" in str(exc_info.value) or "API_KEY" in str(exc_info.value), (
-            f"错误消息应明确提到 API Key 未配置，实际: {exc_info.value!r}"
-        )
-
-
-def test_weknora_client_rejects_whitespace_only_key():
-    """当 API Key 仅为空白字符时也应拒绝"""
-    with patch("app.retrieval.weknora_client.settings") as mock_settings:
-        mock_settings.WEKNORA_BASE_URL = "https://kb.example.com/api/v1"
-        mock_settings.WEKNORA_API_KEY = "   \t\n  "  # 空白字符
-        mock_settings.WEKNORA_KB_IDS = "kb1"
-        mock_settings.WEKNORA_ENABLED = True
-
-        from app.retrieval.weknora_client import search_weknora
-
-        with pytest.raises((ValueError, RuntimeError)):
-            search_weknora("query")
 
 
 # ============================================================
@@ -342,20 +313,14 @@ def test_env_templates_contain_no_instance_identifiers():
 # T10: 产品默认值里不得有具体公司的实例标识（切片 1 转绿）
 # ============================================================
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="切片 1 删除 WeKnora 功能后转绿（ADR-0006：默认值不得含公司实例地址与知识库 id）",
-)
 def test_product_defaults_have_no_company_instance_identifiers():
     """⭐ `app/config.py` 的默认值不得写死具体公司的实例地址与知识库 id。
 
     ⚠️ 与 T9 同源但落在**产品代码**：ADR-0006 明确要求
     「配置默认值里不再有任何一个具体公司的实例地址或知识库 id」。
-    当前 `config.py` 的 `WEKNORA_BASE_URL` / `WEKNORA_KB_IDS` 写死了
-    一家真实实例的地址与 3 个 UUID。
 
-    处置：切片 1 把 WeKnora 整体删掉 → 本条自动转绿（strict=True ⇒
-    提前转绿会 XPASS 失败，逼着人把标记摘掉而不是让它悄悄绿）。
+    处置：切片 1 把 WeKnora 整体删掉 → 本条已转绿（原先是 strict=True 的
+    xfail，提前转绿会 XPASS 失败，逼着人把标记摘掉而不是让它悄悄绿）。
     """
     content = (BACKEND_ROOT / "app" / "config.py").read_text(encoding="utf-8")
     offenders = list(scan_secrets.UUID_RE.finditer(content))

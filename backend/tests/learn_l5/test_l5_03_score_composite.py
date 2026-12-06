@@ -8,12 +8,12 @@
 """
 
 import pytest
-from app.learn.l5_typed_judgment._impl import judge as j_judge
 from app.learn.l5_typed_judgment._demo_client import (
     DEMO_JUDGE,
     DemoDecisionClient,
     _judge_answers,
 )
+from app.learn.l5_typed_judgment._impl import judge as j_judge
 from app.learn.l5_typed_judgment._impl.decision_client import DecisionResult
 from app.learn.l5_typed_judgment._impl.thresholds import (
     JUDGE_PASS_PER_DIMENSION,

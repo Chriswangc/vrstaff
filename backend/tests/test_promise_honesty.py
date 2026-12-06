@@ -278,22 +278,50 @@ class TestEmployeeStatsCarryWindow:
 class TestTransferPromise:
     """⭐ 转人工卡片上的每句话都必须**后端真的承诺过**。
 
-    此前: 前端另写了一份时限("紧急故障 15 分钟内响应"), profile 的
-    next_steps 正文里还有一份 ⇒ 同一句承诺三份副本, 改 profile 只改到一半。
+    切片 1 迁移说明 (2026-12-06):
+      真相源从 `app/domain/profiles/it_support.py::TRANSFER_SPEC` 换成
+      **领域包**的 `pack.safety.transfer`（`app/packs/models.py::TransferSpec`）。
+
+      ⭐ 口径的关键变化: 旧 profile 有 `sla_text`（响应时限），
+        新包**没有**这个字段 —— 包没声明响应时限 ⇒ 后端**不下发** ⇒
+        界面拿不到就不显示那一句（`app/api/chat.py::_transfer_payload` 注释：
+        「领域包没有声明响应时限 ⇒ 界面不许许诺包没承诺的东西」）。
+        ⇒ 「不许许诺」的实现方式从"下发一份真话"变成"**不下发**"。
+      旧 profile 的 `next_steps` 换成了包的 `handoff_text`（转人工时对外说的那段话）。
     """
 
-    def test_t2_transfer_payload_carries_sla_text(self):
-        """transfer 事件的负载必须带 sla_text。"""
-        from app.api.chat import _transfer_payload
-        from app.domain.profiles.it_support import TRANSFER_SPEC
+    @staticmethod
+    def _transfer_spec():
+        from app.packs.runtime import get_active_pack
 
-        payload = _transfer_payload("transfer", reason="探针")
+        return get_active_pack().safety.transfer
+
+    def test_t2_transfer_payload_carries_hotline_and_hours(self):
+        """transfer 事件的负载必须带**包声明的**热线与工时。"""
+        from app.api.chat import _transfer_payload
+
+        transfer = self._transfer_spec()
+        payload = _transfer_payload(reason="探针")
         assert payload["type"] == "transfer"
-        assert "sla_text" in payload, (
-            "transfer 事件没有 sla_text ⇒ 前端只能自己写死时限(第二份真相源)"
+        assert payload["hotline"] == transfer.hotline, (
+            "下发的热线与包声明的不一致 —— 界面显示的是后端没承诺的那句"
         )
-        assert payload["sla_text"] == TRANSFER_SPEC.sla_text, (
-            "下发的时限与 profile 声明的不一致 —— 界面显示的是后端没承诺的那句"
+        assert payload["hours"] == transfer.hours, (
+            "下发的工时与包声明的不一致"
+        )
+
+    def test_t2_transfer_payload_does_not_invent_an_sla(self):
+        """⭐⭐ 包没声明响应时限 ⇒ 后端**不许**下发时限。
+
+        界面拿不到就不显示那一句 —— 这是"界面不许诺做不到的事"的
+        **正向形态**：与其下发一个谁都没承诺过的数字，不如不下发。
+        """
+        from app.api.chat import _transfer_payload
+
+        payload = _transfer_payload(reason="探针")
+        assert "sla_text" not in payload, (
+            "transfer 事件下发了 sla_text —— 包并没有声明响应时限, "
+            "界面会显示一句后端从没承诺过的话"
         )
 
     def test_t2_transfer_event_has_single_production_point(self):
@@ -301,51 +329,55 @@ class TestTransferPromise:
 
         为什么: 转移事件有两个产出路径(用户主动要人工 / safety 触发),
         此前它们共用 _transfer_payload —— 一旦有人新写一处 dict,
-        那个新起点就**不会**带 sla_text ⇒ 界面在某些路径上又变回写死时限。
+        那个新起点就**不会**带 hotline/hours ⇒ 界面在某些路径上又变回写死。
         ⇒ 数量 > 1 就是"某条路径漏了字段"的信号。
         """
         src = _backend_source("api/chat.py")
         hits = re.findall(r'"type"\s*:\s*"transfer"', src)
         assert len(hits) == 1, (
             f"chat.py 里 \"type\": \"transfer\" 出现了 {len(hits)} 处 ⇒ "
-            "有转移事件不走 _transfer_payload ⇒ 那条路径不会带 sla_text"
+            "有转移事件不走 _transfer_payload ⇒ 那条路径不会带 hotline/hours"
         )
 
-    def test_t2_profile_declares_non_empty_sla_text(self):
-        """profile 必须**声明**时限 —— 空串 = 后端没承诺, 前端就该不显示。"""
-        from app.domain.profiles.it_support import TRANSFER_SPEC
+    def test_t2_pack_declares_hotline_and_hours(self):
+        """包必须**声明**热线与工时 —— 空串 = 后端没承诺, 界面就该不显示。"""
+        transfer = self._transfer_spec()
 
-        assert TRANSFER_SPEC.sla_text.strip(), (
-            "profile 没声明 sla_text ⇒ 界面不该显示任何时限(空串是对的, 但要有人守)"
+        assert transfer.hotline.strip(), (
+            "包没声明 hotline ⇒ 界面不该显示任何热线(空串是对的, 但要有人守)"
         )
+        assert transfer.hours.strip(), (
+            "包没声明 hours ⇒ 界面不该显示任何工时"
+        )
+        assert transfer.groups, "包没声明受理组 ⇒ 转人工卡片无处可指"
 
-    def test_t2_next_steps_promise_nothing_false(self):
-        """⭐⭐⭐ profile 的 next_steps 不得承诺**界面上不存在的入口**。
+    def test_t2_handoff_text_promises_nothing_false(self):
+        """⭐⭐⭐ 转人工文案不得承诺**界面上不存在的入口**。
 
-        此前它写着"或在【拓展】页新建工单", 而那一页只有「添加扩展源」——
-        承诺链是断的: 用户照着做, 找不到那个入口。
+        旧 profile 的 next_steps 写着"或在【拓展】页新建工单", 而那一页
+        只有「添加扩展源」—— 承诺链是断的: 用户照着做, 找不到那个入口。
         """
-        from app.domain.profiles.it_support import TRANSFER_SPEC
+        text = self._transfer_spec().handoff_text
 
-        text = TRANSFER_SPEC.next_steps
+        assert text.strip(), "转人工文案是空的 —— 用户看不到任何交代"
         assert "新建工单" not in text, (
-            "next_steps 承诺了「新建工单」, 而界面上没有那个入口 ⇒ 承诺链是断的"
+            "转人工文案承诺了「新建工单」, 而界面上没有那个入口 ⇒ 承诺链是断的"
         )
         assert "拓展" not in text, (
-            "next_steps 提到了【拓展】页, 而那一页没有新建工单入口 ⇒ 承诺链是断的"
+            "转人工文案提到了【拓展】页, 而那一页没有新建工单入口 ⇒ 承诺链是断的"
         )
 
-    def test_t2_next_steps_are_actionable_without_missing_ui(self):
-        """⭐ next_steps 给出的每一步都必须**真的可执行**。
+    def test_t2_handoff_text_is_actionable_without_missing_ui(self):
+        """⭐ 转人工文案给出的每一步都必须**真的可执行**。
 
-        判据: 步骤里提到的**号码/动作**要么是 profile 自己的字段(hotline),
+        判据: 文案里提到的**号码/动作**要么是包自己的字段(hotline),
         要么是"在对话里补充信息"这种不依赖任何界面的动作。
         ⇒ 换句话说: 不许出现"到某个页面点某个按钮"这种依赖缺失入口的指令。
         """
-        from app.domain.profiles.it_support import TRANSFER_SPEC
+        transfer = self._transfer_spec()
 
-        assert TRANSFER_SPEC.hotline in TRANSFER_SPEC.next_steps, (
-            "next_steps 没提热线 —— 那是这一步唯一的可执行动作"
+        assert transfer.hotline in transfer.handoff_text, (
+            "转人工文案没提热线 —— 那是这一步唯一的可执行动作"
         )
 
 

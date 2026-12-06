@@ -1,7 +1,7 @@
 """
 ================================================================
 模块名: test_transfer_handoff.py
-作用: 转人工 —— 角色不错位 / 转交后可执行 / 事件下发
+作用: 转人工 —— 受理组不错位 / 转交后可执行 / 事件下发
 级别: L0 单元测试
 ================================================================
 
@@ -14,190 +14,254 @@
   · role 显示的是"知识管家", 与"转交出去"语义冲突 (角色错位)
   · TRANSFER_HINT 只是静态一句提示, 不含任何可执行的下一步 (转交即断)
   · 后端没有 transfer 事件, 前端无从播转交动画 (无反馈)
+
+================================================================
+切片 1 的落点迁移(2026-12-06)
+================================================================
+  旧落点: `app/agents/safety.py::build_transfer_hint`（按 intent 路由的文案）
+          + `app/api/chat.py::_transfer_payload`（一张**写死的**兜底映射表）
+  新落点: `app/api/chat.py::_transfer_payload`（受理组来自**包**）
+          + `app/kernel/safety.py::apply_compliance`（转人工文案）
+          + `app/packs/models.py::TransferSpec`（受理组/热线/工时的真相源）
+
+  ⭐ 规约决策 10：**意图与角色不再是概念** ⇒
+     ① 不再按 intent 路由受理组（包里的受理组按 id 选）
+     ② 发信人恒为内核身份（`KERNEL_ROLE_NAME`）
+     ③ 不再下发 `sla_text`（包没声明响应时限 ⇒ 界面不许许诺）
+
+  ⇒ 本文件守的**仍然成立**的不变量:
+     · 转人工载荷必须带**受理组**（用户要知道找谁）
+     · 受理组名必须与**包里声明的**完全一致（不许有第二份映射表漂移）
+     · 转人工必须带**可执行的下一步**（热线/工时），且**不许**承诺
+       界面上不存在的入口
+     · 转人工的对外答案必须带**合规声明**（safety 是唯一出口）
 """
 
-from app.agents.safety import (
-    TRANSFER_HANDOFF,
-    build_transfer_hint,
+from __future__ import annotations
+
+import pytest
+from app.api.chat import KERNEL_ROLE_NAME, _transfer_payload
+from app.packs.models import (
+    Notice,
+    Pack,
+    SafetySpec,
+    TransferGroup,
+    TransferSpec,
 )
 
 
-class TestTransferHintIsActionable:
-    def test_contains_concrete_next_steps(self):
+def _pack():
+    """带受理组/热线/工时的包（纯数据）。"""
+    return Pack(
+        id="demo_pack",
+        name="示例包",
+        safety=SafetySpec(
+            notices=(Notice(id="disclaimer", text="以上信息仅供参考。", always=True),),
+            transfer=TransferSpec(
+                keywords=("转人工",),
+                unresolved_keywords=("未找到",),
+                hotline="6000",
+                hours="工作时间 9:00-18:00",
+                groups=(
+                    TransferGroup(id="helpdesk", name="IT 服务台（知识与权限支持）"),
+                    TransferGroup(id="ops_support", name="IT 服务台（技术支持）"),
+                    TransferGroup(id="ticket_center", name="工单中心（工单受理）"),
+                ),
+                handoff_text=(
+                    "好的，正在为您转接 IT 服务台。\n\n"
+                    "在等待期间，您可以先描述一下问题（涉及的系统、错误码、影响范围），"
+                    "以便工程师更快定位。\n\n"
+                    "> IT 服务台：内部热线 6000（工作时间 9:00-18:00）"
+                ),
+            ),
+        ),
+    )
+
+
+@pytest.fixture
+def active_pack(monkeypatch):
+    """把运行时激活包换成夹具包。"""
+    from app.packs import runtime
+
+    monkeypatch.setattr(runtime, "get_active_pack", lambda: _pack())
+    return _pack()
+
+
+# ============================================================
+# ① 转人工文案必须**可执行**
+# ============================================================
+
+
+class TestTransferHandoffIsActionable:
+    def test_handoff_text_contains_an_actionable_next_step(self):
+        """⭐ 转交后"不知道该做什么"是本次最核心的体验问题。
+
+        ⚠️ 判据从"提到**某个**入口"换成"每一步都**真的可执行**" ——
+           ① 热线(能打) ② 工时(什么时候有人在)
+           —— 并且**不得**承诺界面上不存在的入口。
         """
-        ⭐ 转交后"不知道该做什么"是本次最核心的体验问题:
-        提示必须给出**可执行动作**, 而不是"请联系 IT 服务台"就结束。
-
-        ⚠️⭐ 2026-10-30 批次 8-P 改写了这条断言, 因为旧断言**钉的是旧契约**:
-          旧版断言 `assert "工单" in hint` —— 它要求提示必须提到「工单」入口,
-          而那个入口在界面上**压根不存在**(【拓展】页只有「添加扩展源」)
-          ⇒ 旧断言守的其实是"提示承诺了做不到的事" ⇒ 与 8-P 的主题相反。
-
-        ⇒ 改法(不把产品改回去): 判据从"提到**某个**入口"换成
-          "每一步都**真的可执行**" —— ① 热线(能打) ② 响应时限(后端承诺过)
-          ③ **不得**出现界面上不存在的入口。
-        ⇒ 并且**引用新的真相源**(profile 的 hotline / sla_text), 不写死新字符串。
-        """
-        from app.domain.profiles.it_support import TRANSFER_SPEC
-
-        hint = build_transfer_hint("knowledge")
-        assert TRANSFER_SPEC.hotline in hint, "应给出热线(可直接拨打 ⇒ 可执行)"
-        assert TRANSFER_SPEC.sla_text in hint, "应说明响应时限(后端承诺过 ⇒ 为真)"
-        # ⭐ 8-P 新增: 不得承诺界面上不存在的入口
-        assert "新建工单" not in hint, (
-            "转交提示承诺了「新建工单」, 而界面上没有那个入口 ⇒ "
-            "用户照着做会扑空(承诺链是断的)"
+        handoff = _pack().safety.transfer.handoff_text
+        assert "6000" in handoff, "转交文案没给热线(可执行的第一步)"
+        assert "9:00-18:00" in handoff, "转交文案没给工时(什么时候能找到人)"
+        # ⭐ 不得承诺界面上不存在的入口（【拓展】页只有「添加扩展源」）
+        assert "新建工单" not in handoff, (
+            "转交提示承诺了「新建工单」, 而界面上没有那个入口 ⇒ 承诺链是断的"
         )
-        assert "拓展" not in hint, (
+        assert "拓展" not in handoff, (
             "转交提示提到了【拓展】页, 而那一页没有新建工单入口 ⇒ 承诺链是断的"
         )
 
-    def test_routes_to_target_group_by_intent(self):
-        """
-        ⭐ 统一转 IT 服务台会让用户"转了但还是找不到人" ——
-        故障要找技术支持, 工单要找工单中心。
-        """
-        assert "技术支持" in build_transfer_hint("troubleshoot")
-        assert "工单" in build_transfer_hint("claim")
-        assert "业务" in build_transfer_hint("business")
+    def test_handoff_text_asks_the_user_to_supply_context(self):
+        """转交后不该"没有下文" —— 文案要引导用户补信息。"""
+        handoff = _pack().safety.transfer.handoff_text
+        assert "错误码" in handoff or "影响范围" in handoff, (
+            f"转交文案没有引导用户补充定位信息（转交即断）: {handoff!r}"
+        )
 
-    def test_unknown_intent_falls_back(self):
-        assert TRANSFER_HANDOFF.get("nonexistent", TRANSFER_HANDOFF["general"])
+    def test_handoff_text_is_not_empty(self):
+        assert _pack().safety.transfer.handoff_text.strip(), "转人工文案是空的"
+
+
+# ============================================================
+# ② 转人工载荷：受理组 / 热线 / 角色
+# ============================================================
 
 
 class TestTransferPayload:
-    def test_payload_shape(self):
-        from app.api.chat import _transfer_payload
-
-        p = _transfer_payload("troubleshoot", reason="系统无法直接解答该问题")
+    def test_payload_shape(self, active_pack):
+        p = _transfer_payload(reason="系统无法直接解答该问题", group_id="helpdesk")
         assert p["type"] == "transfer"
         assert p["to_agent"], "必须有受理组"
-        assert p["from_role"] == "IT工程师"
+        assert p["from_role"] == KERNEL_ROLE_NAME, (
+            f"发信人应恒为内核身份, 实际 {p['from_role']!r}"
+        )
         assert p["reason"] == "系统无法直接解答该问题"
         assert p["hotline"] == "6000"
+        assert p["hours"] == "工作时间 9:00-18:00"
 
-    def test_target_comes_from_safety_single_source(self):
+    def test_target_comes_from_the_pack_single_source(self, active_pack):
+        """⚠️ 受理组名必须与**包里声明的**完全一致。
+
+        此前 chat.py 自带一张写死的映射表, 与 safety 的转接文案漂移:
+        正文写"IT 服务台（技术支持）", 卡片显示"IT 服务台" —— 用户看到
+        两个不同的受理组。加受理组时也只改一张, 另一张静默过期。
+        ⇒ 现在只读**包**。
         """
-        ⚠️ 受理组名必须与正文里看到的完全一致。
-
-        此前 chat.py 自带一张 TRANSFER_HANDOFF_TO 表, 与 safety 的
-        TRANSFER_HANDOFF 漂移: 正文写"IT 服务台（技术支持）", 卡片显示
-        "IT 服务台" —— 用户看到两个不同的受理组。加 intent 时也只改一张,
-        另一张静默过期。现在只读 safety 的解析结果。
-        """
-        from app.agents.safety import TRANSFER_HANDOFF
-        from app.api.chat import _transfer_payload
-
-        for intent in ("knowledge", "business", "troubleshoot", "claim"):
-            p = _transfer_payload(intent)
-            assert p["to_agent"] == TRANSFER_HANDOFF[intent], (
-                f"intent={intent} 的受理组与 safety 层不一致: "
-                f"{p['to_agent']} != {TRANSFER_HANDOFF[intent]}"
+        for gid in ("helpdesk", "ops_support", "ticket_center"):
+            p = _transfer_payload("", group_id=gid)
+            expected = next(g.name for g in active_pack.safety.transfer.groups if g.id == gid)
+            assert p["to_agent"] == expected, (
+                f"受理组 {gid} 与包不一致: {p['to_agent']!r} != {expected!r}"
             )
 
-    def test_explicit_target_wins(self):
-        """safety 层已解析出受理组时, 必须原样透传"""
-        from app.api.chat import _transfer_payload
-
-        p = _transfer_payload("knowledge", target="自定义受理组")
+    def test_explicit_target_wins(self, active_pack):
+        """已解析出的受理组时, 必须原样透传"""
+        p = _transfer_payload("", target="自定义受理组", group_id="helpdesk")
         assert p["to_agent"] == "自定义受理组"
 
-    def test_general_intent_has_fallback(self):
-        from app.api.chat import _transfer_payload
-
+    def test_unknown_group_falls_back_to_the_first_declared_group(self, active_pack):
+        """空/未知 group_id ⇒ 落到包里声明的第一个组（不许空）。"""
         p = _transfer_payload("")
-        assert p["type"] == "transfer"
-        assert p["to_agent"], "空 intent 也要有兜底受理组"
+        assert p["to_agent"] == active_pack.safety.transfer.groups[0].name, (
+            f"未知受理组没有兜底: {p!r}"
+        )
 
+    def test_payload_does_not_promise_an_sla(self, active_pack):
+        """⭐⭐ 载荷**不许**下发 `sla_text`。
 
-class TestStepPayloadCarriesTransferInfo:
-    def test_safety_step_exposes_target_and_reason(self):
+        领域包**没有声明响应时限**（`TransferSpec` 无该字段）⇒ 界面不许
+        许诺包没承诺的东西（承诺链断了，用户等一个不会来的时限）。
+        ⇒ 断言**不存在**，而不是"等于某个值"。
         """
-        ⭐ _stream_response 靠 step_data 里的 transfer_target / transfer_reason
-        组装前端卡片。这两个字段必须真的从 safety_checks 透出来, 否则
-        reason 会退化成空字符串 —— 而转交卡片的价值恰恰在于告诉用户
-        "为什么转、下一步做什么"。
-        """
-        from app.agents.safety import SafetyComplianceAgent
-        from app.api.chat import _build_step_payload
-
-        state = {
-            "messages": [],
-            "agent_outputs": {"knowledge": "这个我未找到相关信息"},
-            "intent": "knowledge",
-            "unresolved_count": 0,
-        }
-        safety_out = SafetyComplianceAgent()(state)
-        step = _build_step_payload("safety_compliance", safety_out)
-
-        assert step["transfer"] is True
-        assert step["transfer_target"], "必须带受理组"
-        assert step["transfer_reason"], "必须带触发原因, 不能为空"
-        # 卡片显示的受理组 = 正文里的受理组
-        assert step["transfer_target"] == safety_out["safety_checks"]["transfer_target"]
+        p = _transfer_payload("", group_id="helpdesk")
+        assert "sla_text" not in p, (
+            f"转人工载荷下发了 sla_text: {p!r} —— 包没声明响应时限，界面不许许诺"
+        )
 
 
-class TestRoleMapHasTransfer:
-    def test_transfer_role_exists(self):
-        """
-        ⭐ 转人工时 role 必须切到"接线员" —— 之前只在 intent=transfer 时切,
-        safety 触发的转人工不会切, 于是出现"角色显示知识管家却在转交"的错位。
-        """
-        from app.api.chat import ROLE_MAP
-
-        assert "transfer" in ROLE_MAP
-        assert ROLE_MAP["transfer"]["name"] == "接线员"
+# ============================================================
+# ③ 转人工的对外答案必须带合规声明（safety 是唯一出口）
+# ============================================================
 
 
 class TestSafetyTransferCheck:
-    def _state(self, **kw):
-        base = {
-            "messages": [],
-            "agent_outputs": {"knowledge": "这个我未找到相关信息"},
-            "intent": "knowledge",
-            "unresolved_count": 0,
-        }
-        base.update(kw)
-        return base
+    def test_keyword_triggers_transfer(self, active_pack):
+        """明确要求转人工 ⇒ 必须判定转人工。"""
+        from app.kernel import safety
 
-    def test_keyword_triggers_transfer(self):
-        from app.agents.safety import SafetyComplianceAgent
-
-        out = SafetyComplianceAgent()(self._state())
-        checks = out["safety_checks"]
+        out = safety.apply_compliance("好的。", pack=active_pack, question="我要转人工。")
+        checks = out.checks
         assert checks.get("should_transfer") is True
-        assert "transfer_target" in checks, "应记录转给哪个组"
-        assert checks.get("transfer_reason"), "应记录是哪条规则触发的"
+        assert out.should_transfer is True
 
-    def test_unresolved_count_triggers_transfer(self):
-        from app.agents.safety import SafetyComplianceAgent
+    def test_transfer_group_is_recorded(self, active_pack):
+        """⭐ 必须记录转给哪个组（否则界面只显示"已转人工"却不知道找谁）。"""
+        from app.kernel import safety
 
-        # ⭐ 必须是"上一轮已累计 2 + **本轮也没答上来**"这个真实形态。
-        #   unresolved_count 由 safety 依据本轮回答结算, 不是外部输入;
-        #   旧用例给的是 3 + 一个正常回答, 那是个生产中不存在的矛盾状态 ——
-        #   而它恰恰把"连续 3 轮"这条曾经永远走不到的分支测绿了。
-        out = SafetyComplianceAgent()(
-            self._state(unresolved_count=2,
-                        agent_outputs={"knowledge": "抱歉，我未找到相关的配置文档。"}))
-        checks = out["safety_checks"]
-        assert checks.get("should_transfer") is True
-        assert "3" in checks.get("transfer_reason", ""), \
-            "原因里应体现连续轮数, 否则用户看不出为什么被转走"
+        out = safety.apply_compliance(
+            "好的。", pack=active_pack, transfer_requested=True, transfer_group="ops_support"
+        )
+        assert out.transfer_group == "ops_support", (
+            f"转人工的受理组没记下来: {out.transfer_group!r}"
+        )
 
-    def test_clean_answer_does_not_trigger(self):
+    def test_clean_answer_does_not_trigger(self, active_pack):
         """
-        ⭐ 回归: 规则 1 追加的 DISCLAIMER 含"如有疑问，请联系运维"，
-        而"联系运维"正是转人工关键词 —— 未修前**每次追加免责声明都会
-        自我触发转人工**, 于是正常答案也显示"已为您转交…"。
+        ⭐ 回归: **正常答案不应触发转人工**。
+
+        ⚠️ 旧实现踩过这个坑: 规则 1 追加的免责声明含"联系运维"，
+        而"联系运维"正是转人工关键词之一 ⇒ 每次追加免责声明都自我触发转人工，
+        于是正常答案也显示"已为您转交…"。
+
+        ⇒ 判据落在**效果**上：正常答案过完合规层不许变成转人工。
         """
-        from app.agents.safety import DISCLAIMER, SafetyComplianceAgent
+        from app.kernel import safety
 
-        assert "联系运维" in DISCLAIMER, "前置: 免责声明里确实含该关键词"
+        out = safety.apply_compliance("限流默认 1000 QPS 每租户", pack=active_pack)
+        assert out.checks.get("notice_added") is True, "免责声明应照常追加"
+        assert out.checks.get("should_transfer") is not True, (
+            f"正常答案不应触发转人工 (曾因免责声明自我触发): {out.checks}"
+        )
 
-        out = SafetyComplianceAgent()(
-            self._state(agent_outputs={"knowledge": "限流默认 1000 QPS 每租户"}))
-        checks = out["safety_checks"]
-        assert checks.get("disclaimer_added") is True, "免责声明应照常追加"
-        assert not checks.get("should_transfer"), \
-            "正常答案不应触发转人工 (曾因免责声明自我触发)"
-        assert "transfer_target" not in checks
+
+# ============================================================
+# ④ ⭐ 转人工事件必须真的下发（前端才有转交动画）
+# ============================================================
+
+
+class TestTransferEventIsEmitted:
+    def test_kernel_records_the_transfer_request_in_safety_checks(self):
+        """⭐ 内核把"要转人工"记在 `safety_checks`（唯一真相源）。
+
+        api/chat.py 靠这两个字段组装 transfer 事件 ⇒ 缺一个，
+        界面就只显示"已转人工"却不知道转给谁 / 为什么转。
+        """
+        from app.kernel.graph import safety_node
+        from app.kernel.state import create_kernel_state
+        from langchain_core.messages import AIMessage
+
+        state = create_kernel_state("我要转人工")
+        state["safety_checks"] = {"transfer_requested": True, "transfer_group": "helpdesk"}
+        state["messages"] = [AIMessage(content="好的。", id="m1")]
+        out = safety_node(state)
+        checks = out.get("safety_checks") or {}
+        assert checks.get("transfer_requested") is True, (
+            f"内核丢了 transfer_requested ⇒ 前端拿不到转人工事件: {checks}"
+        )
+        assert checks.get("transfer_group") == "helpdesk", (
+            f"内核丢了 transfer_group ⇒ 界面不知道转给谁: {checks}"
+        )
+
+    def test_chat_reads_the_transfer_from_safety_checks(self):
+        """⭐ api/chat.py 必须读 `safety_checks`（而不是自己另判一套）。"""
+        import inspect
+
+        from app.api import chat
+
+        src = inspect.getsource(chat)
+        assert 'checks.get("transfer_requested")' in src, (
+            "chat.py 必须按 safety_checks 里的 transfer_requested 下发转人工事件"
+        )
+        assert 'checks.get("transfer_group")' in src, (
+            "chat.py 必须把 safety_checks 里的 transfer_group 带给前端"
+        )

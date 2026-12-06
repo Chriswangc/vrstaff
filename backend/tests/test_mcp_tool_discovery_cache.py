@@ -1,0 +1,131 @@
+"""
+================================================================
+模块名: test_mcp_tool_discovery_cache.py
+作用: MCP **工具发现**的缓存不变量(切片 1 之后)
+级别: L0 单元测试
+================================================================
+
+历史背景 (2026-10-20 浏览器级回归实测):
+    第五路(扩展源)召回对**每个** MCP server 都按 `tool_name='search'` 去调,
+    白跑 6 个 stdio 子进程(实测每个 ~1.2s, 合计 ~7s)。
+
+⭐ 成本认知(实测, 别猜): tools/list ≈ 1.2s/server, 直接调不存在的工具
+    ≈ 1.2s/server —— **两者几乎一样**。所以成本全在"拉起子进程"这一层。
+    唯一能省的就是**缓存**。
+
+⚠️ 切片 1 之后的变化:
+    "MCP 当检索源"这条身份已被删除(规约切片 1 删除表:
+    "WeKnora 与 API 扩展源、MCP 的检索源身份"),
+    于是"这个 server 是不是检索源"的能力探测(`is_retrieval_tool` /
+    `pick_retrieval_tool`)与"第五路 dispatch"一并下线。
+
+    **但 MCP 作为「工具源」的身份仍在**(归切片 2: 包内 MCP 经 ActionBus),
+    而工具发现的缓存机制正是那条身份的成本底线 —— 删掉它, 每轮对话
+    都会重拉一遍子进程。
+
+本文件因此只守一件事: **工具列表按连接参数指纹缓存, 且注册中心发现与
+工具调用共享同一份**。
+"""
+
+import asyncio
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+
+def _d(name: str, description: str = "", props: dict | None = None,
+       required: list | None = None) -> dict:
+    """构造一个 tools/list 描述符(形状与 MCP 协议一致)。"""
+    schema: dict = {"type": "object", "properties": props or {}}
+    if required:
+        schema["required"] = required
+    return {"name": name, "description": description, "input_schema": schema}
+
+
+# ============================================================
+# 缓存层: 发现本身不能比直接调用还贵
+# ============================================================
+
+class TestToolListCache:
+    def test_second_call_does_not_hit_the_transport(self, monkeypatch):
+        """⭐ 连续两次只拉一次子进程。
+
+        没有缓存的话, 每次"发现"花的时间和直接调一样多(实测都是 ~1.2s) ——
+        工具发现就没有意义了。缓存是这套方案成立的前提。
+        """
+        from app.retrieval import mcp_client
+
+        calls = {"n": 0}
+
+        async def _fake_list(config):
+            calls["n"] += 1
+            return [_d("search", "搜索", {"query": {"type": "string"}})]
+
+        monkeypatch.setattr(mcp_client, "list_mcp_tools", _fake_list)
+        mcp_client.clear_tool_list_cache()
+
+        cfg = {"transport": "stdio", "command": "fake-cmd", "args": ["x"]}
+        a = asyncio.run(mcp_client.list_mcp_tools_cached(cfg))
+        b = asyncio.run(mcp_client.list_mcp_tools_cached(cfg))
+
+        assert calls["n"] == 1, f"缓存没生效, 底层被调了 {calls['n']} 次"
+        assert a == b
+
+    def test_clear_cache_forces_rediscovery(self, monkeypatch):
+        from app.retrieval import mcp_client
+
+        calls = {"n": 0}
+
+        async def _fake_list(config):
+            calls["n"] += 1
+            return []
+
+        monkeypatch.setattr(mcp_client, "list_mcp_tools", _fake_list)
+        mcp_client.clear_tool_list_cache()
+
+        cfg = {"transport": "stdio", "command": "fake-cmd-2", "args": ["y"]}
+        asyncio.run(mcp_client.list_mcp_tools_cached(cfg))
+        mcp_client.clear_tool_list_cache()
+        asyncio.run(mcp_client.list_mcp_tools_cached(cfg))
+        assert calls["n"] == 2, "清缓存后必须重新发现"
+
+    def test_registry_and_tool_call_share_one_discovery(self, monkeypatch):
+        """⭐ "注册中心发现"与"工具调用前的 tools/list"必须**共享**同一份缓存。
+
+        不共享的话: 每一轮对话注册中心拉一遍子进程, 工具调用前再拉一遍
+        = 次数翻倍, 比改之前还多。
+        """
+        from app.retrieval import mcp_client
+
+        calls = {"n": 0}
+
+        async def _fake_list(config):
+            calls["n"] += 1
+            return [_d("search", "搜索", {"query": {"type": "string"}})]
+
+        monkeypatch.setattr(mcp_client, "list_mcp_tools", _fake_list)
+        mcp_client.clear_tool_list_cache()
+
+        cfg = {"transport": "stdio", "command": "fake-shared", "args": ["z"]}
+        asyncio.run(mcp_client.list_mcp_tools_cached(cfg))
+        mcp_client.mcp_tools_to_langchain(cfg, server_label="kb")
+        assert calls["n"] == 1, (
+            f"注册中心与工具调用没有共享缓存, 底层被调了 {calls['n']} 次"
+        )
+
+
+# ============================================================
+# 结构守卫: 发现结果不得污染 extensions.config(它是 JSON 字符串列)
+# ============================================================
+
+def test_extensions_config_stays_json_serializable():
+    """tools/list 的结果不得写回 extensions.config。"""
+    from app.api.extensions import _row_to_ext
+
+    ext = _row_to_ext(
+        ("id", "name", "desc", "mcp", json.dumps({"transport": "stdio"}), 1,
+         "unknown", "t0", "t1", None, "")
+    )
+    assert isinstance(ext.config, dict)

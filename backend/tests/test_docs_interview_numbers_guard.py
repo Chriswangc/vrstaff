@@ -82,10 +82,14 @@ def _golden_counts() -> tuple[int, int]:
 
 
 def _graph_business_node_count() -> int:
-    """运行时编译出来的图里，**业务节点**的数量（不含 __start__/__end__）。"""
-    from app.graph.router import build_graph
+    """运行时编译出来的图里，**业务节点**的数量（不含 __start__/__end__）。
 
-    nodes = build_graph().get_graph().nodes
+    ⭐ 切片 1（2026-12-06）：图从「旧 20 节点编排」换成**单 agent 内核**
+    （`app/kernel/router.py`），节点数的事实来源随之改指内核图。
+    """
+    from app.kernel.router import get_kernel_graph
+
+    nodes = get_kernel_graph().get_graph().nodes
     return len([name for name in nodes if name not in ("__start__", "__end__")])
 
 

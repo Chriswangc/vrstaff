@@ -265,11 +265,13 @@ def sweep_expired_speculative(*, now: datetime | None = None) -> list[str]:
     与 stalled 检测独立: 投机任务大多停在 PENDING(后台预跑), 判"超时"
     用 created_at 而不是事件时间。空串/解析不了的时间按未超时处理 ——
     取消是删事实的动作, 宁可漏(下轮再扫)不可错杀。
-    """
-    from app import settings_store
 
-    if not settings_store.is_switch_enabled("super_agent.speculative"):
-        return []
+    ⚠️ 2026-12-06 切片 1: 投机执行机制随旧编排退役, `super_agent.speculative`
+    开关也已摘除 ⇒ 这里**不再有开关闸**。
+      为什么保留这段清理: 库里可能**残留**旧机制建的投机任务
+      （存量数据不会随代码删除而消失）⇒ 超时清理仍要跑。
+      没有投机任务时它是**空转**（扫一遍 PENDING，无 `[投机]` 前缀就跳过）。
+    """
     now = now or datetime.now(UTC)
     ttl = timedelta(hours=settings.SPECULATIVE_TTL_HOURS)
     from app.tasks import repo

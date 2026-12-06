@@ -237,29 +237,42 @@ def test_test_extension_not_found(auth_client):
     assert r.status_code == 404
 
 
-def test_test_extension_returns_results(auth_client):
-    """mock dispatch_query → 200 OK + results."""
+def test_test_extension_only_probes_and_never_retrieves(auth_client):
+    """⭐ 切片 1 之后 `/test` **只探活**, 不再"真检索一次"。
+
+    扩展源已不参与检索(WeKnora 路 / API 扩展源路 / MCP 的检索源身份
+    都被删了), 所以"真检索"没有对象了。
+    """
     client, headers = auth_client
-    mock = AsyncMock(return_value=[{"title": "t", "content": "c", "score": 0.9}])
-    with patch("app.api.extensions.dispatch_query", mock):
-        r = client.post("/api/extensions/ext_weknora_builtin/test",
-                        json={"query": "hello"}, headers=headers)
+    r = client.post("/api/extensions/ext_weknora_builtin/test",
+                    json={"query": "hello"}, headers=headers)
     assert r.status_code == 200
     body = r.json()
-    assert body["ok"] is True
-    assert body["result_count"] == 1
+    # WeKnora 已下线 ⇒ 探活结论是"不可用", 而不是故障
+    assert body["ok"] is False
+    assert body["status"] == "unavailable"
+    # 检索型字段保留但恒为空(前端按 result_count != null 分支渲染)
+    assert body["result_count"] is None
+    assert body["results"] == []
 
 
-def test_test_extension_handles_exception(auth_client):
+def test_test_extension_reports_probe_failure(auth_client):
+    """探活失败 ⇒ 200 + ok=False + 错误原因, 不吞掉。"""
     client, headers = auth_client
-    mock = AsyncMock(side_effect=RuntimeError("boom"))
-    with patch("app.api.extensions.dispatch_query", mock):
+    with patch(
+        "app.api.extensions.probe_extension",
+        new=AsyncMock(return_value={
+            "ok": False, "status": "error", "detail": "boom",
+            "tools": [], "error": "RuntimeError: boom",
+        }),
+    ):
         r = client.post("/api/extensions/ext_weknora_builtin/test",
                         json={"query": "hello"}, headers=headers)
     assert r.status_code == 200
     body = r.json()
     assert body["ok"] is False
-    assert "RuntimeError" in body["error"]
+    assert body["status"] == "error"
+    assert "RuntimeError" in (body["error"] or "")
 
 
 def test_extensions_status(auth_client):

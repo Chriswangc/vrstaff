@@ -30,23 +30,56 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from collections.abc import Sequence
+from dataclasses import dataclass
 
 from langchain_core.tools import BaseTool, StructuredTool
 from pydantic import BaseModel, Field
 
 from app.packs.models import Pack
 
+#: 构造后**不可改写**的字段（scope 快照的边界，见 `ToolContext`）。
+#:
+#: ⚠️ `last_search` **不在**这张表里 —— 工具要往它写检索结果，
+#:   由 `tools` 节点读出并回填 state。
+_FROZEN_SCOPE_FIELDS = frozenset(
+    {
+        "pack",
+        "permitted_doc_ids",
+        "user_id",
+        "user_roles",
+        "team_id",
+        "ask_user_enabled",
+        "graph_enabled",
+        "transfer_count",
+        "max_transfers",
+    }
+)
+
 
 @dataclass
 class ToolContext:
-    """构造工具所需的上下文（**闭包注入**，不是模型可填参数）。"""
+    """构造工具所需的上下文（**闭包注入**，不是模型可填参数）。
+
+    ⭐⭐ **scope 是构造期快照**（沿用旧诊断工具的契约）：
+      构造之后，检索范围/用户身份这些字段**不可改写**，工具执行期间
+      看到的范围，就是派发那一刻的范围。
+
+      为什么必须冻结（而不是"大家小心别改"）：
+      · 活引用的症状是**静默越权** —— 中途有一行代码把
+        `ctx.permitted_doc_ids` 放宽了，检索照常返回、界面一切正常，
+        而"谁在什么时候被授权看哪篇文档"这条链在日志里断了。
+      · 旧实现靠**快照**保证这一点；切片 1 换成活引用后，契约不再由
+        代码保证，只剩"目前没人改"这种运气。
+      ⇒ 这里用**构造期拷贝 + 冻结**把契约找回来（守卫：
+        `tests/kernel/test_tool_context_snapshot_guard.py`）。
+    """
 
     pack: Pack
     #: 检索范围（`None` = 显式不过滤；`[]` = 全无权）
-    permitted_doc_ids: list[str] | None = None
+    permitted_doc_ids: Sequence[str] | None = None
     user_id: str = ""
-    user_roles: list[str] = field(default_factory=list)
+    user_roles: Sequence[str] = ()
     team_id: str = ""
     #: 是否绑定 `ask_user`（无人值守任务不绑定）
     ask_user_enabled: bool = True
@@ -61,6 +94,27 @@ class ToolContext:
     #:   为什么不让工具直接改 state：工具应当是**纯函数式的副作用边界**，
     #:   而 state 更新由节点统一翻译。工具与节点各写一半 ⇒ 两处口径迟早不一致。
     last_search: dict | None = None
+
+    def __post_init__(self) -> None:
+        """构造期**拷贝** scope 里的序列字段（列表 ⇒ 不可变元组）。
+
+        ⭐ 只拷贝不够：调用方手里那份 list 之后被 `append`，
+          工具照样看得见（活引用）⇒ 必须换成 tuple。
+        """
+        if self.permitted_doc_ids is not None:
+            self.permitted_doc_ids = tuple(self.permitted_doc_ids)
+        self.user_roles = tuple(self.user_roles)
+        # 冻结开关：放在**最后**置位 ⇒ 构造期（__init__ 赋值）不受影响。
+        self._scope_frozen = True
+
+    def __setattr__(self, name: str, value: object) -> None:
+        """scope 字段构造后**不可改写**（`last_search` 除外，它要写）。"""
+        if name in _FROZEN_SCOPE_FIELDS and self.__dict__.get("_scope_frozen"):
+            raise AttributeError(
+                f"ToolContext.{name} 是构造期快照，构造后不可改写 —— "
+                "scope 必须是派发那一刻的值（见 ToolContext 的 docstring）"
+            )
+        object.__setattr__(self, name, value)
 
 
 # ============================================================

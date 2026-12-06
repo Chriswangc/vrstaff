@@ -207,9 +207,8 @@ class TestTimeoutWrapperIsReal:
     @pytest.mark.parametrize(
         ("func_name", "wrapped_attr"),
         [
-            # 三个 stdio 调用点都要有上限 —— 少一个, 那个调用点就能挂到永远
+            # 剩下的 stdio 调用点都要有上限 —— 少一个, 那个调用点就能挂到永远
             ("call_mcp_tool", "call_tool"),      # 动作（副作用）
-            ("_search_stdio", "call_tool"),       # 检索（只读）
             ("list_mcp_tools", "list_tools"),     # 工具发现（只读枚举）
         ],
     )

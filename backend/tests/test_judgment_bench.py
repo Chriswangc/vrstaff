@@ -4,14 +4,20 @@
 作用: A/B 基准 harness 自校验 (离线)
 级别: L0 单元测试
 对应 SPEC: TDD 测试规范 — 判定层评估 seam
+
+切片 1 迁移说明 (2026-12-06):
+  判定层搬进教学包后, app/evaluation/judgment_bench.py 已改指
+  app/learn/l5_typed_judgment/_impl/。本文件守的仍是同一条不变量
+  (基准 harness 自身合法 / 指标口径 / 基线不可伪造 / 结论三值),
+  ⇒ 处置 = R2 改写: 只换 intent 闭集的 import 落点, 断言一条不动。
 ================================================================
 """
 
 import json
 
 import pytest
-from app.agents.judgment import intent as j_intent
 from app.evaluation import judgment_bench as bench
+from app.learn.l5_typed_judgment._impl import intent as j_intent
 
 
 class TestGoldenSetIntegrity:

@@ -32,10 +32,13 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Hashable
 from typing import Any
 from uuid import uuid4
 
+from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, SystemMessage, ToolMessage
+from langchain_core.runnables import Runnable
 from langgraph.errors import GraphInterrupt
 from langgraph.graph import END, StateGraph
 
@@ -44,7 +47,7 @@ from app.kernel.history import plan_history, summarize_history
 from app.kernel.knowledge import extract_citations
 from app.kernel.prompt import build_system_prompt, find_employee
 from app.kernel.safety import apply_compliance
-from app.kernel.state import KernelState
+from app.kernel.state import KernelState, append_degradation
 from app.kernel.tool_guard import inspect_tool_result, mark_untrusted
 from app.kernel.tools import ToolContext, build_builtin_tools
 
@@ -56,7 +59,7 @@ NODE_TOOLS = "tools"
 NODE_SAFETY = "safety"
 
 #: 路由目标（**唯一真相源**：条件边与守卫共用这一份）。
-ROUTE_TARGETS = {NODE_TOOLS: NODE_TOOLS, NODE_SAFETY: NODE_SAFETY}
+ROUTE_TARGETS: dict[Hashable, str] = {NODE_TOOLS: NODE_TOOLS, NODE_SAFETY: NODE_SAFETY}
 
 #: 上游没给答案时的兜底文案（**领域无关**的通用句）。
 #:
@@ -89,9 +92,9 @@ def _tool_context(state: KernelState, pack) -> ToolContext:
     """按当前状态构造工具上下文（**闭包注入**安全参数）。"""
     return ToolContext(
         pack=pack,
-        permitted_doc_ids=list(state.get("permitted_doc_ids") or []),
+        permitted_doc_ids=tuple(state.get("permitted_doc_ids") or []),
         user_id=state.get("user_id") or "",
-        user_roles=list(state.get("user_roles") or []),
+        user_roles=tuple(state.get("user_roles") or []),
         team_id=state.get("team_id") or "",
         ask_user_enabled=True,
         graph_enabled=pack.graph_enabled,
@@ -149,9 +152,13 @@ def agent_node(state: KernelState) -> dict:
     )
     payload: list[BaseMessage] = [SystemMessage(content=system_prompt), *kept]
 
-    llm = get_llm()
+    base_llm = get_llm()
+    # ⚠️ `bind_tools` 的返回值在 langchain 里标成 `Runnable`（运行时仍是绑了工具的
+    #   chat model）⇒ 不能塞回 `llm` 变量（那会让类型变成 Runnable，
+    #   而 `chat_invoke` 之外的地方还按 BaseChatModel 用）。
+    llm: BaseChatModel | Runnable = base_llm
     if tools:
-        llm = llm.bind_tools(tools)
+        llm = base_llm.bind_tools(tools)
     # ⚠️ 必须走 `chat_invoke`（**所有业务 LLM 调用的唯一出口**）：
     #   直接 `llm.invoke` 会绕过熔断、限流与 token 计量
     #   （守卫：tests/observability/test_llm_resilience_guard.py）。
@@ -247,19 +254,23 @@ def tools_node(state: KernelState) -> dict:
             })
             continue
         try:
-            result = tool.invoke({"name": name, "args": args, "id": call_id, "type": "tool_call"})
+            tool_result = tool.invoke({"name": name, "args": args, "id": call_id, "type": "tool_call"})
             # ⚠️⚠️ `BaseTool.invoke` 收到 **ToolCall 形态**的入参时，返回的是
             #   `ToolMessage` 对象，**不是**工具函数返回的字符串。
             #   直接 str() 它 ⇒ 模型收到的是
             #   "content='[1] (标题) 正文' name='knowledge_search' tool_call_id='…'"
             #   —— 一段 repr，模型要多绕一层才能读懂，引用编号也容易被当成噪声。
             #   ⇒ 这里取 `ToolMessage.content`。
-            if isinstance(result, ToolMessage):
-                content = result.content if isinstance(result.content, str) else str(result.content)
-            elif isinstance(result, str):
-                content = result
+            if isinstance(tool_result, ToolMessage):
+                content = (
+                    tool_result.content
+                    if isinstance(tool_result.content, str)
+                    else str(tool_result.content)
+                )
+            elif isinstance(tool_result, str):
+                content = tool_result
             else:
-                content = str(result)
+                content = str(tool_result)
         except GraphInterrupt:
             # ⭐⭐⭐ 中断**不是**「工具失败」—— 必须原样抛出去！
             #   `ask_user` 工具靠 `interrupt()` 把图挂起，等用户回复；
@@ -301,6 +312,26 @@ def tools_node(state: KernelState) -> dict:
     ctx_last = getattr(ctx, "last_search", None)
     if ctx_last:
         result["retrieval_results"] = ctx_last
+        # ⭐⭐ 降级侧车：**算出来了就得看得见**。
+        #   检索路径挂掉（向量库不可用 / BM25 读不到）时，检索结果里带着
+        #   `failed_paths`，答案正文也会写"[降级] 检索路径不可用: …" ——
+        #   但**可观测面板**（trace → degradation_entries）读的是 state 的
+        #   `degradations` 侧车 ⇒ 不写这里，降级就只存在于答案正文里，
+        #   面板上什么都看不到（"可计算" ≠ "看得见"）。
+        #   ⚠️ stage="retrieval" 是前端码表里已有的码（frontend/src/degradations.ts）。
+        # ⚠️ `ctx.last_search` 是**字典**（工具把 `SearchResult.to_dict()` 挂上去），
+        #   不是 dataclass ⇒ 取值必须按字典来（`getattr` 会静默拿到空值 ⇒
+        #   降级永远记不上，而且**没有任何报错**）。
+        failed_paths = (
+            ctx_last.get("failed_paths")
+            if isinstance(ctx_last, dict)
+            else getattr(ctx_last, "failed_paths", None)
+        ) or []
+        if failed_paths:
+            result["degradations"] = append_degradation(
+                state,
+                {"stage": "retrieval", "reason": f"检索路径不可用: {', '.join(failed_paths)}"},
+            )
 
     if transfer_requested:
         checks = dict(state.get("safety_checks") or {})
@@ -384,10 +415,41 @@ def safety_node(state: KernelState) -> dict:
         transfer_group=transfer_group,
         compiled_rules=_compiled_rules(pack),
     )
+    added_notice_ids = list(outcome.added_notice_ids)
+    notice_added = bool(outcome.checks.get("notice_added"))
+    unresolved_count: int | None = None
+
+    # ---- 连续未解决计数 + 阈值触发转人工（规约决策 21）----
+    #   「连续未解决即建议转人工」的**计数**与**阈值**都要真接线：
+    #   只落计数不落阈值 ⇒ 计数只增不减，转人工永远不触发，
+    #   而 `settings.UNRESOLVED_TRANSFER_THRESHOLD` 变成一个没人读的配置项
+    #   （这种"配了但没接线"的旋钮比不配更糟 —— 界面/文档上它像是有效的）。
+    if answer.strip() and answer != NO_RESULT_TEXT:
+        prev = int(state.get("unresolved_count") or 0)
+        new_count = prev + 1 if outcome.unresolved else 0
+        unresolved_count = new_count
+        threshold = int(settings.UNRESOLVED_TRANSFER_THRESHOLD)
+        if threshold > 0 and new_count >= threshold and not outcome.should_transfer:
+            # ⭐ 再过一遍合规层（**幂等**：条款不会重复加），
+            #   只是把"要转人工"这一位打开 —— 受理文案与受理组仍来自包。
+            escalated = apply_compliance(
+                outcome.answer,
+                pack=pack,
+                question=question,
+                transfer_requested=True,
+                transfer_group=outcome.transfer_group,
+                compiled_rules=_compiled_rules(pack),
+            )
+            for nid in escalated.added_notice_ids:
+                if nid not in added_notice_ids:
+                    added_notice_ids.append(nid)
+            notice_added = notice_added or bool(escalated.checks.get("notice_added"))
+            escalated.checks["notice_added"] = notice_added
+            outcome = escalated
 
     result: dict = {
         "safety_checks": {**checks, **outcome.checks},
-        "added_notice_ids": list(outcome.added_notice_ids),
+        "added_notice_ids": added_notice_ids,
     }
 
     # ---- 引用溯源（只观测）----
@@ -403,9 +465,9 @@ def safety_node(state: KernelState) -> dict:
 
     # ---- 连续未解决计数 ----
     # ⚠️ 只有**上游有答案**时才结算：空答案是系统故障，不是"问题解决了"。
-    if answer.strip() and answer != NO_RESULT_TEXT:
-        prev = int(state.get("unresolved_count") or 0)
-        result["unresolved_count"] = prev + 1 if outcome.unresolved else 0
+    #   （结算在上面阈值判定那一段里做，这里只回填。）
+    if unresolved_count is not None:
+        result["unresolved_count"] = unresolved_count
 
     return result
 

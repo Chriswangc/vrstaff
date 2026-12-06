@@ -1,8 +1,22 @@
 """
 ================================================================
-测试: Phase 2 工具生态层 — registry 合并 + MCP 适配
-对应: app/agents/tools/registry.py + app/retrieval/mcp_client.py (Phase 2 段)
+测试: 工具生态层 — 内核内置工具 + MCP 适配
+对应: app/kernel/tools.py + app/retrieval/mcp_client.py
 ================================================================
+
+切片 1 迁移说明 (2026-12-06):
+  · 旧 `app/agents/tools/registry.py`（工具注册中心：诊断 8 件套 +
+    search_knowledge_tool + MCP 合并去重）随旧编排一起删除。
+  ⇒ 工具注册中心的**新家**是 `app/kernel/tools.py::build_builtin_tools`：
+    内核 bind 的 5 个内置工具（knowledge_search / document_read /
+    graph_query / ask_user / transfer_to_human），按上下文构造。
+  · 旧 `search_knowledge_tool` 的三条行为契约（格式化 / 空结果标记 /
+    异常降级）落到内核的 `knowledge_search` 工具
+    （`app/kernel/knowledge.py::format_entries`）。
+
+  · **MCP 适配层**（`app/retrieval/mcp_client.py`）仍在，且它的 ActionBus
+    闸门契约（无上下文拒绝 / 未声明风险等审批 / 失败记 FAILED）仍然成立
+    —— 切片 2/3 恢复员工工具循环时直接复用 ⇒ 这部分**一条不动**。
 """
 
 import os
@@ -23,73 +37,130 @@ _TEST_DB = str(Path(_TMP_DIR.name) / "registry_test.db")
 
 
 # ============================================================
-# T1: registry — builtin 工具与去重
+# T1: 内核工具注册中心（`app/kernel/tools.py`）
 # ============================================================
 
-def test_registry_contains_builtin_tools():
-    """registry 必须包含诊断 8 件套 + search_knowledge_tool"""
-    from app.agents.tools.registry import get_registry
 
-    tools = get_registry(include_mcp=False)
-    names = {t.name for t in tools}
-    assert "search_knowledge_tool" in names
-    assert "search_kb_tool" in names
-    assert "query_db_tool" in names
-    assert "conclude_tool" in names
-    assert len(tools) >= 9
+def _ctx(permitted=("d1",), *, graph_enabled=False, ask_user_enabled=True):
+    from app.kernel.tools import ToolContext
 
-
-def test_registry_builtin_wins_on_name_conflict():
-    """同名工具: builtin 优先, MCP 工具不覆盖本地实现"""
-    from unittest.mock import MagicMock
-
-    from app.agents.tools.registry import get_registry
-
-    fake_mcp_tool = MagicMock()
-    fake_mcp_tool.name = "search_kb_tool"  # 与 builtin 同名
-    fake_mcp_tool.description = "mcp fake"
-
-    with patch("app.agents.tools.registry.mcp_tools", return_value=[fake_mcp_tool]):
-        tools = get_registry(include_mcp=True)
-
-    by_name = {t.name: t for t in tools}
-    assert by_name["search_kb_tool"].description != "mcp fake"
+    pack = MagicMock()
+    pack.graph_enabled = graph_enabled
+    return ToolContext(
+        pack=pack,
+        permitted_doc_ids=list(permitted),
+        ask_user_enabled=ask_user_enabled,
+        graph_enabled=graph_enabled,
+    )
 
 
-def test_search_knowledge_tool_formats_results():
-    """search_knowledge_tool 应把 hybrid_retrieve 的 merged 格式化为文本"""
-    from app.agents.tools.registry import search_knowledge_tool
+def test_kernel_registry_contains_the_builtin_tools():
+    """⭐ 内核 bind 的内置工具名必须齐全（模型看到的就是这些）。"""
+    from app.kernel.tools import build_builtin_tools
 
-    fake = {
-        "merged": [
-            {"content": "支付网关配置说明", "source": "kb://docs/gateway", "score": 0.9},
-            {"content": "回调地址设置", "source": "kb://docs/callback", "score": 0.8},
-        ],
-    }
-    with patch("app.retrieval.graph_rag.hybrid_retrieve", return_value=fake):
-        out = search_knowledge_tool.invoke({"query": "支付网关"})
+    tools = {t.name for t in build_builtin_tools(_ctx())}
+    assert {
+        "knowledge_search",
+        "document_read",
+        "ask_user",
+        "transfer_to_human",
+    } <= tools, f"内核内置工具缺失: {sorted(tools)}"
+    # 图谱工具按包声明才绑；没人值守的任务不绑追问工具
+    assert "graph_query" not in tools, "包没声明图谱却绑了 graph_query"
+    assert "ask_user" not in {
+        t.name for t in build_builtin_tools(_ctx(ask_user_enabled=False))
+    }, "无人值守的任务不该绑定追问工具"
 
-    assert "支付网关配置说明" in out
-    assert "kb://docs/gateway" in out
-    assert "[1]" in out and "[2]" in out
+
+def test_graph_query_is_bound_only_when_the_pack_declares_graph():
+    from app.kernel.tools import build_builtin_tools
+
+    tools = {t.name for t in build_builtin_tools(_ctx(graph_enabled=True))}
+    assert "graph_query" in tools, "包声明了图谱却没绑 graph_query"
 
 
-def test_search_knowledge_tool_empty_kb():
-    """检索为空 → 返回 KB_EMPTY 标记 (agent 可识别的信号)"""
-    from app.agents.tools.registry import search_knowledge_tool
+def test_kernel_tool_names_never_collide_with_the_mcp_namespace():
+    """
+    ⭐ 内核工具名与 MCP 工具名**不许**撞车。
 
-    with patch("app.retrieval.graph_rag.hybrid_retrieve", return_value={"merged": []}):
-        out = search_knowledge_tool.invoke({"query": "不存在的东西"})
+    MCP 工具装配时带 `mcp_{server}_{tool}` 前缀，理论上不会撞；
+    但一旦有人给内核工具起名叫 `mcp_xxx`，两个来源就会在同一个
+    `bind_tools` 列表里重名 ⇒ 模型看到两个同名工具，行为不可预期。
+    """
+    from app.kernel.tools import build_builtin_tools
 
+    names = {t.name for t in build_builtin_tools(_ctx(graph_enabled=True))}
+    assert names, "内核工具清单为空 —— 判据失效"
+    offenders = [n for n in names if n.startswith("mcp_")]
+    assert not offenders, (
+        f"内核工具名 {offenders} 与 MCP 命名空间前缀撞车 —— "
+        "MCP 工具装配方会加同款前缀, 重名会让模型看到两个同名工具"
+    )
+
+
+# ============================================================
+# T1b: knowledge_search 的输出契约（`app/kernel/knowledge.py`）
+# ============================================================
+
+
+def _search_result(entries):
+    from app.kernel.knowledge import SearchEntry, SearchResult
+
+    return SearchResult(
+        entries=[
+            SearchEntry(
+                index=i,
+                source_id=f"d1_chunk_{i - 1}",
+                title=f"标题{i}",
+                content=f"正文{i}",
+                score=1.0 - i * 0.1,
+                doc_id="d1",
+            )
+            for i, _ in enumerate(entries, 1)
+        ]
+    )
+
+
+def test_knowledge_search_formats_entries_with_citation_numbers():
+    """⭐ 输出必须是 `[n] (标题) 正文` —— 模型要靠 [n] 引用来源。"""
+    from app.kernel.knowledge import format_entries
+
+    out = format_entries(_search_result([1, 2]))
+    assert "[1] (标题1) 正文1" in out
+    assert "[2] (标题2) 正文2" in out
+
+
+def test_knowledge_search_empty_returns_kb_empty_marker():
+    """检索为空 → 返回 KB_EMPTY 标记 (模型可识别的信号)"""
+    from app.kernel.knowledge import SearchResult, format_entries
+
+    out = format_entries(SearchResult(entries=[]))
     assert "[KB_EMPTY]" in out
 
 
-def test_search_knowledge_tool_error_degrades():
-    """检索链路异常 → 返回错误标记而非抛异常 (工具永不炸)"""
-    from app.agents.tools.registry import search_knowledge_tool
+def test_knowledge_search_failed_paths_are_not_reported_as_empty():
+    """
+    ⭐⭐ 检索路径全挂 ≠ 知识库未命中 —— 两者必须**说得不一样**。
 
-    with patch("app.retrieval.graph_rag.hybrid_retrieve", side_effect=RuntimeError("db down")):
-        out = search_knowledge_tool.invoke({"query": "x"})
+    早退成 "[KB_EMPTY]" 会把**系统故障说成知识缺失** ⇒ 模型据此编一个
+    "没有相关资料"的答案，而真相是"一条都没查到，因为检索挂了"。
+    """
+    from app.kernel.knowledge import SearchResult, format_entries
+
+    out = format_entries(SearchResult(entries=[], failed_paths=["vector", "bm25"]))
+    assert "[KB_EMPTY]" not in out, (
+        "检索路径全挂时返回了 KB_EMPTY —— 把系统故障说成了知识缺失"
+    )
+    assert "不可用" in out
+    assert "vector" in out and "bm25" in out
+
+
+def test_knowledge_search_error_degrades():
+    """检索链路异常 → 返回错误标记而非抛异常 (工具永不炸)"""
+    from app.kernel.tools import _knowledge_search
+
+    with patch("app.kernel.knowledge.search_documents", side_effect=RuntimeError("db down")):
+        out = _knowledge_search(_ctx(), "x")
 
     assert "[检索错误]" in out
     assert "RuntimeError" in out
@@ -98,6 +169,7 @@ def test_search_knowledge_tool_error_degrades():
 # ============================================================
 # T2: MCP JSON Schema → pydantic args_model
 # ============================================================
+
 
 def test_schema_to_args_model_types_and_required():
     """JSON Schema 的类型映射 + required/optional 语义"""
@@ -139,6 +211,7 @@ def test_schema_to_args_model_empty_schema():
 # ============================================================
 # T3: mcp_tools_to_langchain — 发现/命名空间/降级
 # ============================================================
+
 
 def _fake_descriptors():
     return [
@@ -315,7 +388,7 @@ def _invoke_scoped(tool, args: dict) -> str:
       2. 任务与四表  —— 否则 insert_action 抛 "no such table: task_actions"
     第 2 条与"这个工具能不能调通"毫无关系, 却是最容易让人排查跑偏的地方。
 
-    真实运行路径由 app/agents/employees.py 在作答阶段提供同样的上下文。
+    真实运行路径由切片 2/3 恢复的员工工具循环提供同样的上下文。
     """
     from app.actions.bus import ActionContext, action_scope
     from app.tasks import repo
@@ -388,19 +461,3 @@ def test_mcp_tool_runtime_error_raises_and_records_failed():
     #   审计显示 EXECUTED, 而工单压根没建。
     assert rows[0]["status"] == "FAILED"
     assert "TimeoutError" in (rows[0]["error"] or "")
-
-
-def test_registry_merges_mcp_tools():
-    """get_registry 应把 MCP 工具合并进注册中心 (dedupe 后)"""
-    from app.agents.tools import registry as reg
-
-    fake_tool = MagicMock()
-    fake_tool.name = "mcp_ext_1_search"
-    fake_tool.description = "mcp tool"
-
-    with patch.object(reg, "mcp_tools", return_value=[fake_tool]):
-        tools = reg.get_registry(include_mcp=True)
-
-    names = {t.name for t in tools}
-    assert "mcp_ext_1_search" in names
-    assert "search_kb_tool" in names

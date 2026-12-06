@@ -82,7 +82,6 @@ export const SNAPSHOT_FIXTURE: AutonomySnapshot = {
     values: {
       'super_agent.watchdog': true,
       'super_agent.trigger': true,
-      'super_agent.speculative': true,
       'super_agent.context_budget': false,
     },
   },
@@ -93,7 +92,7 @@ export const SNAPSHOT_FIXTURE: AutonomySnapshot = {
     last_patrol_at: null,
     last_patrol_produced: null,
     last_patrol_detail: {},
-    switches_on: ['super_agent.speculative'],
+    switches_on: ['super_agent.watchdog'],
     blockers: [
       '巡检未运行: super-agent 机制的共同前置是「巡检在跑」（TASK_SCHEDULER_ENABLED 未开或调度协程未运行）⇒ 已开启的机制不会生效',
     ],

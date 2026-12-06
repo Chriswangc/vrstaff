@@ -1,157 +1,230 @@
 """
 ================================================================
 模块名: test_employees_roster_fields.py
-作用: 员工**声明 → 注册表**这一段的守卫（切片 1 摘掉了 API 段）
+作用: 岗位**声明 → 名册视图**这一段的守卫（切片 1 改写：Python 岗位档案 → 领域包）
 级别: L0 单元测试
-对应计划: 前端重构 P2 (GET /api/employees 扩展)
 ================================================================
-
 ⭐ 这个文件存在的唯一理由, 是守住一个已经真实发生过的陷阱:
 
-   `_spec_from_declared` 用 `declared.get()` **逐键**从 EMPLOYEE 字面量取值,
+   旧实现用 `declared.get()` **逐键**从 EMPLOYEE 字面量取值,
    没有任何 schema 校验。给 EmployeeSpec 加了字段却忘了在那里读,
    那个字段就永远是默认值 —— **而且不报任何错**。profile 里明明写着值,
    API 却返回空串, 前端名册卡上显示"职责尚未在名册中声明"。
 
    与"全绿的测试不等于链路是通的"是同一族教训: 单测全绿而接缝是断的。
 
-⭐⭐ 切片 1 的改写（2026-12-06）
+⭐⭐ 切片 1 的改写（2026-12-06 · 桶 C 分诊）
 ------------------------------
 名册端点 `/api/employees` 已被**停用闸门**关掉（恒 503 + 迁移标记,
-见 app/api/migration.py）⇒ 本文件里"注册表 → API 响应"那一段
-（`TestRosterResponse` / `TestDerivedBusy` / 全新库 HTTP 用例）
+见 app/api/migration.py）⇒「注册表 → API 响应」那一段
 **随被停用的功能一起下线** —— 切片 2 恢复名册时会随新实现重写。
+（503 + 迁移载荷本身由 `tests/test_slice1_migration_gate.py` 接管。）
 
-**保留下来的是两段活着的守卫**：
-  ① 「声明 → EmployeeSpec」逐键读取（纯注册表层, 与端点无关）;
-  ② 「repo 层自己保证表存在」（纯数据层, 与端点无关）——
+岗位声明的真相源也换了: 旧的 Python 岗位档案
+（`app/domain/employees.py` + `employees_profiles/*`）整层删除 ⇒
+现在只有**领域包**（`packs/<id>/pack.yaml` 的 `employees:` 段），
+经两级派生落地:
+    manifest(YAML) ──loader.load_pack──▶ Employee ──packs/employees──▶ EmployeeView
+⇒ 本文件把「逐键读取不能漏」这条守卫**沿着这条链**重新钉一遍。
+
+保留下来的是三段活着的守卫:
+  ① 「声明 → Employee」逐键读取（loader 层）;
+  ② 「Employee → EmployeeView」逐键派生（名册视图层）;
+  ③ 「repo 层自己保证表存在」（纯数据层, 与端点无关）——
      这条守的是"全员 idle 既可能是算出来的, 也可能是崩出来的"。
-
-⚠️ 为什么不是整文件删掉: 本文件**混着两类断言**（纯函数守卫 + HTTP 形状守卫）,
-   按文件删会误伤 —— 仓库纪律是「按**用例**粒度删, 不是按文件删」。
+================================================================
 """
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+from typing import Any
+
 import pytest
-from app.domain.employees import (
-    EmployeeRegistryError,
-    EmployeeSpec,
-    _spec_from_declared,
-    build_registry,
-    load_employees,
-)
 
-# 六个已注册员工 (与 app/domain/employees_profiles/ + profiles/it_support.py 对齐)
-# ⚠️ 2026-10-22 修正: 这里原来只有 5 位, 漏掉 researcher —— 而后端注册表
-#   早就是 6 位 (权威断言见 tests/domain/test_employee_roster.py::
-#   TestRegistryHasAllEmployees::test_all_registered)。
-#   那不是"少写一个"的无害遗漏: 这份名单是**这些断言的覆盖范围**,
-#   漏掉 researcher 就等于 researcher 的 avatar/description 从来没被检查过。
-#   症状是"守卫绿着, 但有一个员工没人在管"。
-KNOWN_EMPLOYEE_IDS = (
-    "it_support",
-    "hr_assistant",
-    "finance",
-    "sales",
-    "ops",
-    "researcher",
-    # 2026-10-26: 虚拟前台(入口分流型第 7 岗位), 主管编排升级
-    "front_desk",
-)
+#: 领域包的**最小合法**清单（测"只有某处坏了"时只改一处）。
+_MINIMAL_MANIFEST: dict[str, Any] = {
+    "id": "it_support",
+    "name": "IT 运维助手",
+    "welcome": {"title": "有 IT 问题，问我", "description": "系统知识 · 故障排查"},
+    "safety": {
+        "notices": [{"id": "disclaimer", "always": True, "text": "以上信息仅供参考。"}],
+        "transfer": {"handoff_text": "正在为您转接 IT 服务台。"},
+    },
+}
+
+
+def _write_pack(tmp_path: Path, manifest: dict, dirname: str = "it_support") -> Path:
+    """在临时目录里造一个包（**不改任何产品文件**）。"""
+    root = tmp_path / dirname
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "pack.yaml").write_text(
+        json.dumps(manifest, ensure_ascii=False), encoding="utf-8"
+    )
+    return root
+
+
+def _manifest_with_employee(**overrides: Any) -> dict:
+    """一份带一个岗位的清单（岗位字段可被覆盖）。"""
+    manifest = json.loads(json.dumps(_MINIMAL_MANIFEST))
+    employee = {
+        "id": "probe",
+        "name": "探针",
+        "title": "探针岗",
+        "description": "专门用来验证字段有没有被读到",
+        "duties": ["验证一", "验证二"],
+        "instructions": "按包里的说明办。",
+        "handoff_to": ["chief"],
+    }
+    employee.update(overrides)
+    manifest["employees"] = [employee]
+    return manifest
+
+
+def _loaded_pack(tmp_path: Path, manifest: dict):
+    """加载一个临时包，返回 (loader, models, pack)。"""
+    from app.packs import loader, models
+
+    result = loader.load_pack(_write_pack(tmp_path, manifest))
+    assert isinstance(result, models.Pack), f"包加载失败: {result}"
+    return loader, models, result
 
 
 # =================================================================
-# 一、声明 → EmployeeSpec: 逐键读取不能漏
+# 一、声明 → Employee: 逐键读取不能漏
 # =================================================================
 
 
-class TestSpecFieldsSurviveDeclaration:
-    """⭐ 本文件的核心守卫。"""
+class TestDeclaredFieldsReachTheEmployee:
+    """⭐ 本文件的核心守卫（loader 层）。"""
 
-    def test_every_registered_employee_has_avatar(self):
-        specs = load_employees()
-        missing = [eid for eid in KNOWN_EMPLOYEE_IDS if not specs[eid].avatar]
-        assert not missing, f"这些员工没声明 avatar: {missing}"
-
-    def test_every_registered_employee_has_description(self):
-        specs = load_employees()
-        missing = [eid for eid in KNOWN_EMPLOYEE_IDS if not specs[eid].description]
-        assert not missing, f"这些员工没声明 description: {missing}"
-
-    def test_declared_value_reaches_spec_verbatim(self):
+    def test_every_declared_field_is_read_verbatim(self, tmp_path: Path):
         """声明什么, 就原样取到什么 —— 不截断、不改写、不丢。"""
-        declared = {
-            "employee_id": "probe",
-            "display_name": "探针",
-            "title": "探针岗",
-            "node": "probe_employee",
-            "avatar": "probe",
-            "description": "专门用来验证字段有没有被读到",
-        }
-        spec = _spec_from_declared(declared, "probe")
-        assert spec.avatar == "probe"
-        assert spec.description == "专门用来验证字段有没有被读到"
+        _, _, pack = _loaded_pack(tmp_path, _manifest_with_employee())
+        emp = pack.employees[0]
 
-    def test_missing_keys_fall_back_to_empty_not_crash(self):
-        """未声明时是空串, 不是异常 —— 展示字段允许为空, 与风险档"缺省最严"相反。"""
-        spec = _spec_from_declared({"employee_id": "bare", "node": "bare_employee"}, "bare")
-        assert spec.avatar == ""
-        assert spec.description == ""
+        assert emp.id == "probe"
+        assert emp.name == "探针"
+        assert emp.title == "探针岗"
+        assert emp.description == "专门用来验证字段有没有被读到"
+        assert emp.duties == ("验证一", "验证二")
+        assert emp.instructions == "按包里的说明办。"
+        assert emp.handoff_to == ("chief",)
 
-    def test_spec_defaults_do_not_invent_avatar(self):
-        """⭐ 缺省必须是空串, 不能"聪明地"回落到 employee_id。
+    def test_missing_keys_fall_back_to_empty_not_crash(self, tmp_path: Path):
+        """未声明时是空值, 不是异常 —— 展示字段允许为空, 与风险档"缺省最严"相反。"""
+        manifest = _manifest_with_employee()
+        bare = {"id": "bare", "name": "裸岗位"}
+        manifest["employees"] = [bare]
 
-        理由: 后端不知道前端有哪些手绘头像。若这里默认填 employee_id,
-        前端就分不清"这个员工**被声明**用这张头像"与"前端自己猜的",
-        万一 employee_id 改名, 旧头像会静默套到别人身上。
+        _, _, pack = _loaded_pack(tmp_path, manifest)
+        emp = pack.employees[0]
+
+        assert emp.title == ""
+        assert emp.description == ""
+        assert emp.duties == ()
+        assert emp.instructions == ""
+        assert emp.handoff_to == ()
+
+    def test_missing_employee_id_is_rejected_at_load_time(self, tmp_path: Path):
+        """⭐ 缺 id 必须在**加载期**报错, 不能靠运行期兜底。
+
+        ⚠️ 缺 id 的岗位在名册里会变成一个空键 ⇒ 派单/办公室两处都认不出它,
+        而**全程不报错** —— 这类静默降级必须在加载期拦下。
         """
-        spec = EmployeeSpec(employee_id="x", display_name="X", node="x_employee")
-        assert spec.avatar == ""
-        assert spec.description == ""
+        from app.packs import models
 
-    def test_registry_keeps_new_fields(self):
-        """build_registry 之后字段仍在 —— 它不是只做校验就丢对象的。"""
-        spec = _spec_from_declared(
-            {
-                "employee_id": "x",
-                "display_name": "X",
-                "node": "x_employee",
-                "avatar": "x",
-                "description": "描述",
-                # ⭐ intent 是**必填**字段(员工路径不跑 intent 的 LLM),
-                #   少它 build_registry 会在加载期就拒 —— 那正是要守的行为。
-                "intent": "business",
-            },
-            "x",
+        manifest = _manifest_with_employee()
+        manifest["employees"] = [{"name": "没 id 的岗位"}]
+
+        from app.packs import loader
+
+        result = loader.load_pack(_write_pack(tmp_path, manifest))
+        assert isinstance(result, models.PackErrors), "缺 id 的岗位竟然加载成功了"
+        assert any("employees" in e.field for e in result.field_errors), (
+            f"报错没落到岗位字段上: {[e.field for e in result.field_errors]}"
         )
-        registry = build_registry([spec])
-        assert registry["x"].avatar == "x"
-        assert registry["x"].description == "描述"
-        assert registry["x"].intent == "business"
-
-    def test_missing_intent_is_rejected_at_load_time(self):
-        """⭐ 缺 intent 必须在**加载期**报错, 不能靠运行期兜底。
-
-        症状方向: 员工路径不跑 intent 的 LLM, 缺 intent → safety 层按
-        "general" 把转人工交给通用客服 → 用户"转了还是找不到人",
-        而**全程不报错**。这类静默降级必须在加载期拦下。
-        """
-        # ⚠️ EmployeeRegistryError 必须在**模块级**导入: conftest 每个测试
-        #   前后都会清掉 sys.modules 里的 app.*, 于是函数内 import 拿到的是
-        #   **另一个模块实例**里的类 —— 与 build_registry 抛的那个不是同一个
-        #   类对象 → pytest.raises 接不住, 异常直接穿透, 报成"用例失败"
-        #   而不是"断言不成立"。症状极具误导性。
-        spec = _spec_from_declared(
-            {"employee_id": "x", "display_name": "X", "node": "x_employee"},
-            "x",
-        )
-        with pytest.raises(EmployeeRegistryError, match="intent"):
-            build_registry([spec])
 
 
 # =================================================================
-# 二、全新库: 读任务的函数必须自己保证表存在
+# 二、Employee → EmployeeView: 逐键派生不能漏
+# =================================================================
+
+
+class TestEmployeeViewDerivation:
+    """名册视图层：视图的每个字段都必须**从包里拿到**。"""
+
+    def _view(self, monkeypatch, **overrides: Any):
+        """用一份合成包驱动名册派生，返回 EmployeeView。"""
+        from app.packs import employees as employees_mod
+        from app.packs import models
+
+        emp = models.Employee(
+            id=overrides.get("id", "probe"),
+            name=overrides.get("name", "探针"),
+            title=overrides.get("title", "探针岗"),
+            description=overrides.get("description", "职责说明"),
+            duties=tuple(overrides.get("duties", ("验证一",))),
+            instructions=overrides.get("instructions", "按包里的说明办。"),
+            handoff_to=tuple(overrides.get("handoff_to", ("chief",))),
+        )
+        pack = models.Pack(id="it_support", name="IT 运维助手", employees=(emp,))
+        monkeypatch.setattr(employees_mod, "get_active_pack", lambda: pack)
+        return employees_mod.load_employees()["probe"]
+
+    def test_view_carries_every_declared_field(self, monkeypatch):
+        """⭐ 派生层不许漏字段（漏了 ⇒ 名册卡上显示空，且**不报错**）。"""
+        view = self._view(monkeypatch)
+
+        assert view.employee_id == "probe"
+        assert view.display_name == "探针"
+        assert view.title == "探针岗"
+        assert view.description == "职责说明"
+        assert view.duties == ("验证一",)
+        assert view.handoff_targets == ("chief",)
+
+    def test_view_never_invents_an_avatar(self, monkeypatch):
+        """⭐ 缺省必须是 employee_id, 不能"聪明地"回落到别的东西。
+
+        理由: 前端把手绘头像按键映射到 SVG。若这里填了别的值,
+        前端就分不清"这个岗位**被声明**用这张头像"与"前端自己猜的",
+        万一岗位 id 改名, 旧头像会静默套到别人身上。
+        """
+        view = self._view(monkeypatch)
+        assert view.avatar == "probe", f"头像键不是 employee_id: {view.avatar!r}"
+
+    def test_view_never_invents_a_title(self, monkeypatch):
+        """⚠️ title 缺省必须是空串 —— 不能回落成 display_name。
+
+        理由同上: 回落 = 编造"这个岗位的头衔"⇒ 名册卡上会出现一个
+        并未声明的头衔, 而用户会当成事实。
+        """
+        view = self._view(monkeypatch, title="")
+        assert view.title == "", f"title 缺省回落成了 {view.title!r}"
+
+    def test_view_keeps_retired_fields_empty(self, monkeypatch):
+        """旧编排的「员工图节点」与「确定性意图」**已退役** ⇒ 恒为空串。
+
+        字段保留只为不破坏名册接口的**载荷形状**（前端按固定字段读）,
+        但**不许再被填上值** —— 填回去说明旧编排的幽灵概念复活了。
+        """
+        view = self._view(monkeypatch)
+        assert view.node == "", f"node 不是空串: {view.node!r}"
+        assert view.intent == "", f"intent 不是空串: {view.intent!r}"
+
+    def test_missing_name_falls_back_to_the_id(self, monkeypatch):
+        """岗位没写名字时用 id 顶上（**有名字可显示**，不是空串）。
+
+        ⚠️ 与 title/avatar 的纪律不同: 名字是"这个岗位是谁"的**唯一**标识,
+           空串会让名册卡上出现一个没有标题的行。
+        """
+        view = self._view(monkeypatch, name="")
+        assert view.display_name == "probe"
+
+
+# =================================================================
+# 三、全新库: 读任务的函数必须自己保证表存在
 # =================================================================
 #
 # ⭐ 名册在**全新库**上必须自己保证任务表存在, 而不是靠"第一次建任务"顺带建好。
@@ -167,7 +240,7 @@ class TestSpecFieldsSurviveDeclaration:
 #      ②"全员 idle"既可能是**算出来的**也可能是**崩出来的**, 界面上
 #      完全一样 —— 又一次"降级把故障伪装成正常"。
 #
-# ⚠️ 切片 1: 这条守卫改成**直接打数据层**(repo.employee_task_stats),
+# ⚠️ 切片 1: 这条守卫**直接打数据层**(repo.employee_task_stats),
 #    不再经过已被停用的名册端点 —— 语义("表必须自建")一条没少。
 
 
@@ -184,3 +257,18 @@ class TestFreshDatabaseRoster:
 
         out = repo.employee_task_stats()
         assert out == {}, f"空库应返回空统计, 实际 {out}"
+
+
+@pytest.mark.parametrize(
+    ("field", "expected"),
+    [
+        ("title", "探针岗"),
+        ("description", "专门用来验证字段有没有被读到"),
+    ],
+)
+def test_declared_text_fields_are_not_truncated(
+    tmp_path: Path, field: str, expected: str
+):
+    """长文本字段不许被截断（截断了名册卡上就是半句话, 且不报错）。"""
+    _, _, pack = _loaded_pack(tmp_path, _manifest_with_employee(**{field: expected}))
+    assert getattr(pack.employees[0], field) == expected

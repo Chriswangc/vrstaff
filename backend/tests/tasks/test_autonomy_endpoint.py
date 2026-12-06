@@ -133,9 +133,20 @@ def test_snapshot_carries_real_data(client, admin_headers):
     assert "停滞" in (wd[0]["reason"] or ""), "带出的是看门狗判罚原因"
     assert body["trigger"]["funnel"]["received"] == 1
     assert body["trigger"]["funnel"]["llm_pending"] == 1
-    spec = body["speculative"]["tasks"]
-    assert any(t["task_id"] == spec_tid for t in spec)
-    assert all("is_active" in t for t in spec)
+    spec = body["speculative"]
+    # ⭐ 切片 1.8-c：投机执行机制**已退役** ⇒ 这一段必须**说真话**：
+    #   既不能说"有投机任务"（机制没了），也不能说"0 条"（那是谎报，
+    #   含义是"跑过、一条没建出来"）⇒ 正确说法是「已退役」+ 计数为 None。
+    assert spec["retired"] is True, f"投机段没说已退役: {spec}"
+    assert spec["reason"], "退役必须给出理由（否则用户只看到一个空面板）"
+    assert spec["tasks"] == [], f"机制已退役却还在报投机任务: {spec['tasks']}"
+    # ⭐ 上面那条 `spec_tid` 那个任务**确实建在库里**（source="speculative"）
+    #   ⇒ 它**不许**出现在已退役的段里（那会让人以为机制还在跑）。
+    assert spec_tid not in {t["task_id"] for t in spec["tasks"]}
+    counters = spec["counters"]
+    assert all(v is None for v in counters.values()), (
+        f"退役机制的计数必须是 None（未知）而不是 0: {counters}"
+    )
 
 
 def test_snapshot_single_source_failure_keeps_200(client, admin_headers, monkeypatch):

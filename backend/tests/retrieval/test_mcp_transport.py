@@ -281,42 +281,15 @@ def _patch_mcp_sdk(monkeypatch, result):
 
 
 class TestStdioToolErrorFlag:
-    """X7: stdio 检索路径必须把 is_error 当失败。"""
+    """X7: stdio 工具调用路径必须把 is_error 当失败。
 
-    def test_search_path_raises_on_tool_error(self, monkeypatch):
-        import asyncio
-
-        from app.retrieval.mcp_client import search_mcp
-
-        _patch_mcp_sdk(monkeypatch, _FakeCallResult(True, "Unknown tool: search"))
-        with pytest.raises(RuntimeError, match="执行失败"):
-            asyncio.run(search_mcp("q", {"transport": "stdio", "command": "fake"}))
-
-    def test_search_path_error_carries_the_real_reason(self, monkeypatch):
-        """错误文案里必须有真因 —— 只写"执行失败"等于没写。"""
-        import asyncio
-
-        from app.retrieval.mcp_client import search_mcp
-
-        _patch_mcp_sdk(monkeypatch, _FakeCallResult(True, "Unknown tool: search"))
-        with pytest.raises(RuntimeError) as ei:
-            asyncio.run(search_mcp("q", {"transport": "stdio", "command": "fake"}))
-        assert "Unknown tool: search" in str(ei.value), (
-            f"错误里丢了真因, 排障时看不出是哪个工具不存在: {ei.value}"
-        )
-
-    def test_search_path_still_returns_results_on_success(self, monkeypatch):
-        """成功路径不能被误伤 —— 否则就是把谎报换成了"什么都不返回"。"""
-        import asyncio
-
-        from app.retrieval.mcp_client import search_mcp
-
-        _patch_mcp_sdk(monkeypatch, _FakeCallResult(False, "报销口径: ..."))
-        out = asyncio.run(search_mcp("q", {"transport": "stdio", "command": "fake"}))
-        assert out and "报销口径" in out[0]["content"]
+    ⚠️ 切片 1: 原来的"检索路径"(search_mcp / _search_stdio)已被删除 ——
+    MCP 不再是检索源, 只剩工具源这一条身份。所以下面只守**动作/工具调用**
+    这条路径的同一语义。
+    """
 
     def test_action_path_also_raises_on_tool_error(self, monkeypatch):
-        """动作路径的同一语义也要在(历史上它是对的, 别被改坏)。"""
+        """工具调用路径必须把 is_error 当失败。"""
         import asyncio
 
         from app.retrieval.mcp_client import call_mcp_tool
@@ -325,12 +298,35 @@ class TestStdioToolErrorFlag:
         with pytest.raises(RuntimeError, match="执行失败"):
             asyncio.run(call_mcp_tool({"transport": "stdio", "command": "fake"}, "t", {}))
 
-    def test_both_paths_share_one_implementation(self):
-        """⭐ 检索路径与动作路径必须共用**同一份**判定。
+    def test_tool_path_error_carries_the_real_reason(self, monkeypatch):
+        """错误文案里必须有真因 —— 只写"执行失败"等于没写。"""
+        import asyncio
+
+        from app.retrieval.mcp_client import call_mcp_tool
+
+        _patch_mcp_sdk(monkeypatch, _FakeCallResult(True, "Unknown tool: search"))
+        with pytest.raises(RuntimeError) as ei:
+            asyncio.run(call_mcp_tool({"transport": "stdio", "command": "fake"}, "t", {}))
+        assert "Unknown tool: search" in str(ei.value), (
+            f"错误里丢了真因, 排障时看不出是哪个工具不存在: {ei.value}"
+        )
+
+    def test_tool_path_still_returns_results_on_success(self, monkeypatch):
+        """成功路径不能被误伤 —— 否则就是把谎报换成了"什么都不返回"。"""
+        import asyncio
+
+        from app.retrieval.mcp_client import call_mcp_tool
+
+        _patch_mcp_sdk(monkeypatch, _FakeCallResult(False, "报销口径: ..."))
+        out = asyncio.run(call_mcp_tool({"transport": "stdio", "command": "fake"}, "t", {}))
+        assert out and "报销口径" in out[0]["content"]
+
+    def test_the_only_tool_path_uses_the_shared_check(self):
+        """⭐ 工具调用路径必须走**统一**的 is_error 判定。
 
         两处各写一遍, 迟早有一处漏改 —— 本次事故正是这么来的:
-        动作路径查了 is_error, 检索路径没查。
-        收进同一个 helper 之后, "只改一处"就不再可能。
+        动作路径查了 is_error, 检索路径没查(检索路径已随切片 1 下线,
+        现在只剩这一处, 更不能另起炉灶)。
         """
         import ast
         from pathlib import Path
@@ -349,7 +345,7 @@ class TestStdioToolErrorFlag:
                 for sub in ast.walk(node)
             )
         }
-        assert {"_search_stdio", "call_mcp_tool"} <= callers, (
+        assert "call_mcp_tool" in callers, (
             f"只有 {callers} 调用了 _raise_if_tool_failed —— "
-            "检索路径或动作路径又各写了一份判定, 迟早会漏一处"
+            "工具调用路径又自己写了一份判定, 迟早会漏一处"
         )

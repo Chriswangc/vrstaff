@@ -5,8 +5,8 @@
 
 ⭐⭐ 为什么要有这条守卫（2026-12-06 切片 1 全量实测抓到的真缺陷）
 
-    `tests/agents/test_hitl_observability_guard.py` 的两条用例在「证据健康 ⇒
-    直接作答」这条分支上会走到 `chat_invoke` ⇒ **真打真实 LLM**。
+    `tests/agents/test_hitl_observability_guard.py`（切片 1 已随旧编排删除）的两条用例
+    在「证据健康 ⇒ 直接作答」这条分支上会走到 `chat_invoke` ⇒ **真打真实 LLM**。
 
     ⇒ 症状极其隐蔽：
       · **单独跑绿**（额度还有时，模型返回了内容）
@@ -87,33 +87,14 @@ LLM_EXEMPT: dict[str, str] = {
         "⚠️ 该文件**尚未创建**（验收阶段才建）⇒ 这条是**预登记**："
         "文件一旦出现即自动生效，不用改代码"
     ),
-    # ---- 以下 8 条是「结构上可能连、实测当前不连」的显式登记（2026-12-06）----
+    # ---- 以下是「结构上可能连、实测当前不连」的显式登记（2026-12-06）----
     # ⚠️ 理由一律写清「为什么不连」；且**运行时守卫兜底**
     #    （`tests/_llm_http_guard.py` + conftest 接线）会拦住任何真发出去的请求
     #    ⇒ 静态豁免不会变成「真隐患的藏身之处」。
-    "test_highrisk_retrieval_return.py": (
-        "只走高风险早退分支（早退发生在 chat_invoke 之前）；"
-        "2026-12-06 httpx 运行时探针实测该文件 0 请求"
-    ),
-    "test_output_key_producer_attribution.py": (
-        "断言的是生产者归属而非答案内容，检索被 stub；"
-        "2026-12-06 httpx 运行时探针实测该文件 0 请求"
-    ),
-    "test_agent_output_keys.py": (
-        "只断言 output_key 声明与归属，检索被 stub；"
-        "2026-12-06 httpx 运行时探针实测该文件 0 请求"
-    ),
-    "test_diagnostic_memory_integration.py": (
-        "TroubleshootAgent 的检索与诊断都被 stub 成假件；"
-        "2026-12-06 httpx 运行时探针实测该文件 0 请求"
-    ),
+    # ⚠️ 切片 1 已删除的测试文件，其豁免条目**一并删除** ——
+    #    留着的豁免等于给"将来同名的新文件"白送一张免罪牌。
     "test_transfer_disclaimer_guard.py": (
-        "AnswerFusionAgent 只走到合规声明拼装分支，"
-        "fusion 的 chat_invoke 在「补充答案合并」分支（未走到）"
-    ),
-    "test_resume_node_whitelist.py": (
-        "执行的是 DiagnosticGateAgent（只做白名单校验 + interrupt），"
-        "它所在的 supervisor 模块含 chat_invoke 属模块粒度误伤"
+        "只走到合规声明拼装分支，fusion 的 chat_invoke 在「补充答案合并」分支（未走到）"
     ),
     "test_llm_resilience_guard.py": (
         "测的就是 chat_invoke 本身（熔断/限流），传入的是假模型 ⇒ 不发请求"
@@ -381,8 +362,8 @@ def test_no_test_file_calls_llm_without_stubbing_it():
         f"{len(problems)} 个测试文件**可能真连 LLM**却没装闸门 ⇒ "
         "① 依赖真实额度（额度用尽 ⇒ 429 ⇒ 门禁红，结论由额度决定不由代码决定）；"
         "② 单独跑绿、全量跑红 ⇒ 症状与「守卫写错了」完全一样。\n"
-        "  ⇒ 替身 `app.agents.troubleshoot.chat_invoke` 与 `get_llm`"
-        "（同款做法见 tests/agents/test_retrieval_truth_guard.py）。\n"
+        "  ⇒ 替身 `app.utils.llm.chat_invoke` 与 `get_llm`"
+        "（同款做法见 tests/observability/test_llm_cost_contract.py）。\n"
         f"  offenders: {problems}"
     )
 
@@ -407,11 +388,11 @@ def test_detects_llm_agent_call_without_stub(tmp_path):
     fake = _write(
         tmp_path,
         "test_fake_no_stub.py",
-        "from app.agents.knowledge import KnowledgeAgent\n"
+        "from app.utils.llm import MeteredChatModel\n"
         "\n"
         "def test_runs_agent():\n"
-        "    agent = KnowledgeAgent()\n"
-        "    out = agent({'messages': [], 'intent': 'knowledge'})\n"
+        "    agent = MeteredChatModel()\n"
+        "    out = agent({'messages': []})\n"
         "    assert out\n",
     )
     problems = _offenders(fake, _llm_class_index())
@@ -423,15 +404,15 @@ def test_allows_llm_agent_call_with_stub(tmp_path):
     fake = _write(
         tmp_path,
         "test_fake_with_stub.py",
-        "from app.agents.knowledge import KnowledgeAgent\n"
+        "from app.utils.llm import MeteredChatModel\n"
         "\n"
         "def test_runs_agent(monkeypatch):\n"
         "    monkeypatch.setattr(\n"
-        "        'app.agents.knowledge.chat_invoke',\n"
+        "        'app.utils.llm.chat_invoke',\n"
         "        lambda *a, **kw: None,\n"
         "    )\n"
-        "    agent = KnowledgeAgent()\n"
-        "    out = agent({'messages': [], 'intent': 'knowledge'})\n"
+        "    agent = MeteredChatModel()\n"
+        "    out = agent({'messages': []})\n"
         "    assert out\n",
     )
     assert not _offenders(fake, _llm_class_index()), "装了闸门的文件不该被报出来"
@@ -442,28 +423,28 @@ def test_allows_construction_only(tmp_path):
     fake = _write(
         tmp_path,
         "test_fake_construct_only.py",
-        "from app.agents.knowledge import KnowledgeAgent\n"
+        "from app.utils.llm import MeteredChatModel\n"
         "\n"
         "def test_constructs():\n"
-        "    agent = KnowledgeAgent()\n"
+        "    agent = MeteredChatModel()\n"
         "    assert agent is not None\n",
     )
     assert not _offenders(fake, _llm_class_index()), "只构造不该被报出来"
 
 
 def test_allows_pure_rule_agent(tmp_path):
-    """⭐ 执行**纯规则** agent（safety.py 不调 LLM）⇒ 不报。"""
+    """⭐ 执行**纯规则**模块里的类（app/kernel/safety.py 不调 LLM）⇒ 不报。"""
     fake = _write(
         tmp_path,
         "test_fake_pure_rule.py",
-        "from app.agents.safety import SafetyComplianceAgent\n"
+        "from app.kernel.safety import ComplianceResult\n"
         "\n"
         "def test_runs_agent():\n"
-        "    agent = SafetyComplianceAgent()\n"
-        "    out = agent({'messages': [], 'intent': 'knowledge'})\n"
+        "    agent = ComplianceResult()\n"
+        "    out = agent({'messages': []})\n"
         "    assert out\n",
     )
-    assert not _offenders(fake, _llm_class_index()), "纯规则 agent 不该被报出来"
+    assert not _offenders(fake, _llm_class_index()), "纯规则模块不该被报出来"
 
 
 def test_allows_helper_function_with_agent_in_name(tmp_path):
@@ -502,11 +483,11 @@ def test_docstring_mentioning_fake_llm_is_not_a_gate(tmp_path):
         "test_fake_docstring.py",
         '"""本文件用 FakeLLM 替身（其实没有）。"""\n'
         "\n"
-        "from app.agents.knowledge import KnowledgeAgent\n"
+        "from app.utils.llm import MeteredChatModel\n"
         "\n"
         "def test_runs_agent():\n"
-        "    agent = KnowledgeAgent()\n"
-        "    out = agent({'messages': [], 'intent': 'knowledge'})\n"
+        "    agent = MeteredChatModel()\n"
+        "    out = agent({'messages': []})\n"
         "    assert out\n",
     )
     problems = _offenders(fake, _llm_class_index())

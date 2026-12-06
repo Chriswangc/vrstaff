@@ -6,9 +6,10 @@ Super-agent 架构对齐 批次 5 的守卫（specs/super-agent-alignment-spec.m
 
 守的不变量:
   C1  编号稳定性: 预算截断**不得改变**任何条目的 [n] 编号 —— 行首编号
-      集合在截断前后完全一致(含跳号)。citation.py 读侧契约不能断。
-  C2  citation 自洽: 截断后的 context_text 过 citation.extract_citation_ids
-      与 context_citation_ids 校验, 编号对得上(读侧真的认它)。
+      集合在截断前后完全一致(含跳号)。读侧契约不能断。
+  C2  citation 自洽: 截断后的 context_text 过**读侧**引用解析
+      (切片 1 后 = app/kernel/knowledge.py::extract_citations),
+      编号对得上(读侧真的认它)。
   C3  确定性截断: 按检索排序优先 Inline; 超线的那条起全部进 Spill;
       同输入两次调用结果逐字相同(不是 LLM 挑选)。
   C4  至少一条 Inline: 第一条整条超预算也 Inline —— 空上下文比超预算更糟。
@@ -72,18 +73,50 @@ def test_budget_never_renumbers():
 
 # ---------------------------------------------------------------- C2 citation 自洽
 def test_citation_reader_accepts_budgeted_text():
-    from app.agents.citation import context_citation_ids, validate_citations
-    from app.retrieval.context_index import build_context_text
+    """⭐ 截断后的文本过**读侧**校验, 编号对得上(读侧真的认它)。
+
+    切片 1 迁移说明 (2026-12-06):
+      旧读侧是 `app/agents/citation.py`（随旧编排删除）⇒ 读侧换成
+      `app/kernel/knowledge.py::extract_citations`（当前架构里唯一的
+      引用编号解析口）。
+      判据不变：**写侧渲染出来的 [n]，读侧必须原样解析回来**，
+      且答案引用被折叠条目的编号时不得误报"引用不存在"。
+    """
+    from app.kernel.knowledge import extract_citations
+    from app.retrieval.context_index import build_context_text, numbered_entries
 
     results = [_mk_entry(i) for i in range(1, 7)]
     text = build_context_text(results, budget=200)
     ids_in_text = _all_line_start_ids(text)
     assert ids_in_text == {1, 2, 3, 4, 5, 6}
-    # ⭐ 读侧真的认它: context_citation_ids(行首口径) 与写侧编号一致
-    assert set(context_citation_ids(text)) == ids_in_text
-    # 答案引用被折叠条目的编号, validate_citations 不得误报"引用不存在"
-    report = validate_citations("根据[4]与[6]的说法……", text)
-    assert report.get("unknown_citations") in (None, [], ()), report
+
+    # 读侧的输入形状 = 写侧编号后的条目
+    entries = [
+        {
+            "index": idx,
+            "id": f"doc-{idx}",
+            "title": "",
+            "content": item.get("content", ""),
+            "doc_id": f"doc-{idx}",
+        }
+        for idx, item in numbered_entries(results)
+    ]
+
+    # ⭐ 读侧真的认它: 写侧渲染的编号集合 == 读侧解析出的编号集合
+    parsed = extract_citations(text, {"entries": entries})
+    assert {c["index"] for c in parsed} == ids_in_text, (
+        f"写侧编号 {sorted(ids_in_text)} 与读侧解析 "
+        f"{sorted(c['index'] for c in parsed)} 不一致 —— "
+        "引用校验与来源面板会指向不同的证据"
+    )
+    assert all(c["known"] is True for c in parsed), (
+        "读侧把写侧自己的编号判成了未知 —— 引用校验会误报"
+    )
+
+    # 答案引用被折叠条目的编号, 不得误报"引用不存在"
+    cited = extract_citations("根据[4]与[6]的说法……", {"entries": entries})
+    unknown = [c for c in cited if not c["known"]]
+    assert not unknown, f"引用了存在的编号却被判成未知: {unknown}"
 
 
 # ---------------------------------------------------------------- C3 确定性

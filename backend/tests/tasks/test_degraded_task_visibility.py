@@ -31,6 +31,7 @@ import os
 import sys
 
 import pytest
+from langchain_core.messages import AIMessage
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
@@ -82,7 +83,7 @@ class TestDegradationsIntoResultJson:
         async def _fake_graph(state, config):
             # 降级侧车: 图执行完把降级记录放进 state["degradations"]
             return {
-                "agent_outputs": {"final": "工具调用未完成, 以下是已知信息…"},
+                "messages": [AIMessage(content="工具调用未完成, 以下是已知信息…")],
                 "degradations": [dict(DEGRADATION)],
             }
 
@@ -118,7 +119,7 @@ class TestDegradationsIntoResultJson:
 
         async def _fake_graph(state, config):
             return {
-                "agent_outputs": {"final": "降级答案"},
+                "messages": [AIMessage(content="降级答案")],
                 "degradations": [dict(DEGRADATION)],
             }
 
@@ -139,7 +140,7 @@ class TestDegradationsIntoResultJson:
         tid = _mk_task(repo)
 
         async def _fake_graph(state, config):
-            return {"agent_outputs": {"final": "报销制度如下…"}}
+            return {"messages": [AIMessage(content="报销制度如下…")]}
 
         monkeypatch.setattr(runner_mod, "_run_graph", _fake_graph)
 
@@ -158,7 +159,7 @@ class TestDegradationsIntoResultJson:
         tid = _mk_task(repo)
 
         async def _fake_graph(state, config):
-            return {"agent_outputs": {"final": "答案"}, "degradations": []}
+            return {"messages": [AIMessage(content="答案")], "degradations": []}
 
         monkeypatch.setattr(runner_mod, "_run_graph", _fake_graph)
         asyncio.run(runner_mod.execute_task(tid))
@@ -200,7 +201,7 @@ class TestDegradationsSurviveApprovalRoundtrip:
             )
             assert out.needs_approval
             return {
-                "agent_outputs": {"final": "已提交审批"},
+                "messages": [AIMessage(content="已提交审批")],
                 "degradations": [dict(DEGRADATION)],
             }
 

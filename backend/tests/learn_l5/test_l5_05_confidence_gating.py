@@ -8,12 +8,12 @@
 """
 
 
-from app.learn.l5_typed_judgment._impl import guardrail as j_guard
 from app.learn.l5_typed_judgment._demo_client import (
     DEMO_GUARDRAIL,
     DemoDecisionClient,
     _guardrail_answers,
 )
+from app.learn.l5_typed_judgment._impl import guardrail as j_guard
 from app.learn.l5_typed_judgment._impl.thresholds import (
     GUARDRAIL_PRECEDENCE,
     GUARDRAIL_THRESHOLDS,

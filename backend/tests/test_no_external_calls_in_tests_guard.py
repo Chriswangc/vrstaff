@@ -1,8 +1,7 @@
 """
 ================================================================
-守卫: 测试期**不得**真连外部依赖 (MCP 子进程 / Milvus / Neo4j / LLM)
+守卫: 测试期**不得**真连外部依赖 (Milvus / BM25 / 重排模型 / MCP 子进程)
 ================================================================
-
 背景 (2026-10-24 实测, 批次 7-AB):
 
   `tests/test_permissions_semantics.py` 整跑 **61.65s**, 其中 ~55s 花在
@@ -15,29 +14,35 @@
   ⇒ 缺的不是"把它改快", 是**闸门**: 任何一条新分支只要碰到检索层,
   就会静默地去真连外部依赖。
 
+⭐ 切片 1 的架构变化（2026-12-06）—— 这条守卫跟着换了一副面孔:
+
+  旧架构: 权限语义守卫靠「哨兵」停在检索接缝处（`_RetrievalObserved`），
+          外加 `hermetic(...)` 探针 + 扩展源清单替身。
+  新架构: 检索只有**一个**入口 —— `app/kernel/knowledge.py::search_documents`，
+          它下面才是三条存储后端（向量库 / BM25 / 重排模型）。
+          ⇒ 隔离点从"哨兵"搬到了**存储后端**：
+             把这三条后端 patch 掉，就不可能碰到真 Milvus / 真索引 / 真模型。
+          ⇒ 而**扩展源检索路已随切片 1 下线**（第五路没了），
+             "扩展源清单替身"这条要求**没有对象了** ⇒ 改成
+             "不许再引用已下线的扩展源接口"（否则就是死引用）。
+
 本文件钉住的不变量:
 
-  1. ⭐ 权限语义守卫**必须**装 `hermetic(...)` 探针。
-     否则: (a) 成本退回 ~62s/轮 —— 它是整轮变异验证里最贵的条目;
+  1. ⭐ 权限语义守卫**必须**把三条存储后端都 patch 掉
+     （`chroma_store.get_chroma_store` / `bm25.get_bm25` / `reranker.rerank`）
+     —— 否则: (a) 成本退回 ~62s/轮 —— 它是整轮变异验证里最贵的条目;
            (b) 成本**依赖本机有没有跑着 Milvus/Neo4j** ⇒ 同一份代码在
                开发机与 CI 上量出来的数不是同一个东西。
 
-  2. ⭐ 它**必须**替身第五路的扩展源清单 (`app.api.extensions.list_enabled`)
-     —— 否则每次检索都会拉起 4 个 MCP 子进程。
+  2. ⭐ 权限语义守卫**不得**再引用已下线的扩展源检索接口
+     —— 第五路随切片 1 消失，留着引用只会让人以为还有第五路。
 
-  3. ⭐ 它**必须**用哨兵让 agent 停在检索接缝处
-     (`_RetrievalObserved`) —— 否则 agent 会继续往下走, 走进诊断模式 /
-     工具循环, 也就是走进外部依赖。
-
-  4. ⭐ 探针**本身**必须真的会记账(自检) —— 否则上面三条都是"装了个摆设"。
+  3. ⭐ 探针**本身**必须真的会记账(自检) —— 否则上面两条都是"装了个摆设"。
 
 ⚠️ 这些用例必须能**变红**才算有效守卫:
-  · 把权限语义守卫里的哨兵删掉        ⇒ 第 4 条的自检用例变红
-                                          (诊断分支被触发 ⇒ 探针记账)
-  · 把扩展源清单的替身删掉            ⇒ 第 4 条的自检用例变红
-                                          (第五路去拉 MCP 子进程)
-  · 把探针的记账逻辑去掉(改 _hermetic) ⇒ 第 4 条的自检用例变红
-  · 把 `hermetic(...)` 的调用删掉      ⇒ 第 1 条(静态)变红
+  · 把存储后端的 patch 删掉          ⇒ 第 1 条(静态)变红
+  · 让守卫重新引用扩展源清单          ⇒ 第 2 条(静态)变红
+  · 把 `tests/_hermetic.py` 里的记账去掉 ⇒ 第 3 条变红
 
 ⚠️ 为什么这些断言写在**另一个文件**里(而不是塞进权限语义守卫自己):
   注册表里有一条变异直接改权限语义守卫 ⇒ 两条断言写在**同一个文件**里
@@ -61,61 +66,62 @@ PERMISSIONS_GUARD = TESTS_DIR / "test_permissions_semantics.py"
 #: 探针模块(必须**独立于**被守护文件 —— 否则变异能顺手把它删掉)
 HERMETIC_MODULE = TESTS_DIR / "_hermetic.py"
 
+#: ⭐ 切片 1 之后, 检索底下的三条**存储后端**（真连外部的口子）。
+#:   向量库 / BM25 索引 / 重排模型 —— 权限语义守卫必须逐条 patch。
+STORAGE_SEAMS = (
+    "app.retrieval.chroma_store.get_chroma_store",
+    "app.retrieval.bm25.get_bm25",
+    "app.retrieval.reranker.rerank",
+)
 
-def _features(path: Path) -> dict[str, bool]:
-    """这个测试文件里"该有的构造"是否存在 (纯函数, 只做静态分析)。
+#: ⭐ 已随切片 1 下线的扩展源检索接口（第五路）。
+#:   权限语义守卫**不得**再引用它们 —— 引用即死代码，也说明有人以为第五路还在。
+RETIRED_EXTENSION_APIS = (
+    "app.api.extensions.list_enabled",
+    "no_extensions",
+)
 
-    ⚠️ 用 **utf-8-sig** 读: 本仓库有 4 个测试文件带 UTF-8 BOM
+
+def _read(path: Path) -> str:
+    """⚠️ 用 **utf-8-sig** 读: 本仓库有 4 个测试文件带 UTF-8 BOM
     ⇒ 用 "utf-8" 读会把 BOM 当成 U+FEFF 留在正文里 ⇒ ast.parse 直接
     SyntaxError("invalid non-printable character U+FEFF")。
     """
-    tree = ast.parse(path.read_text(encoding="utf-8-sig"))
-    out = {
-        "uses_hermetic": False,
-        "stubs_extension_list": False,
-        "raises_sentinel": False,
-        "uses_sentinel": False,
-    }
+    return path.read_text(encoding="utf-8-sig")
+
+
+def _patched_targets(path: Path) -> set[str]:
+    """这个测试文件里 `patch("...")` 覆盖了哪些目标（全名）。
+
+    ⭐ 判据是**字符串字面量** —— 因为 patch 的第一个参数就是目标全名，
+    源码里一眼能看见，比追调用图可靠。
+    """
+    tree = ast.parse(_read(path))
+    out: set[str] = set()
     for node in ast.walk(tree):
-        # ⚠️ `raise _RetrievalObserved` 是 Raise 节点, 不是 Call ⇒ 必须**先**判它
-        if isinstance(node, ast.Raise) and isinstance(node.exc, ast.Name):
-            if node.exc.id == "_RetrievalObserved":
-                out["raises_sentinel"] = True
-            continue
         if not isinstance(node, ast.Call):
             continue
         func = node.func
-        # hermetic(...) —— 探针装了没有
-        if isinstance(func, ast.Name) and func.id == "hermetic":
-            out["uses_hermetic"] = True
+        if not (isinstance(func, ast.Name) and func.id == "patch") or not node.args:
             continue
-        # no_extensions() —— 第五路的扩展源清单被替身了没有
-        #   (替身实现住在 tests/_hermetic.py, 这里只认**调用点*)
-        if isinstance(func, ast.Name) and func.id == "no_extensions":
-            out["stubs_extension_list"] = True
-            continue
-        # pytest.raises(_RetrievalObserved) —— 哨兵用上了没有
-        if isinstance(func, ast.Attribute) and func.attr == "raises":
-            if node.args and isinstance(node.args[0], ast.Name):
-                if node.args[0].id == "_RetrievalObserved":
-                    out["uses_sentinel"] = True
-            continue
-        # patch("app.api.extensions.list_enabled", ...) —— 同上的另一种写法
-        if isinstance(func, ast.Name) and func.id == "patch" and node.args:
-            first = node.args[0]
-            if isinstance(first, ast.Constant) and isinstance(first.value, str):
-                if "list_enabled" in first.value:
-                    out["stubs_extension_list"] = True
+        first = node.args[0]
+        if isinstance(first, ast.Constant) and isinstance(first.value, str):
+            out.add(first.value)
     return out
 
 
-def test_permissions_test_must_install_the_hermetic_gates():
-    """⭐ 权限语义守卫必须把两道**结构性**闸装上: 探针 + 扩展源清单替身。
+def test_permissions_test_must_stub_the_storage_backends():
+    """⭐ 权限语义守卫必须把**三条存储后端**都 patch 掉。
 
     ⚠️ 为什么值得单独一个守卫文件(而不是塞进权限语义守卫自己):
       权限语义守卫自己也在被变异(注册表里有变异直接改它),
       两条断言写在**同一个文件**里 ⇒ 那条变异会被两条用例同时认领
       ⇒ 覆盖矩阵的「唯一性」判据就废了。
+
+    ⚠️ 为什么判据落在**存储后端**而不是"检索接缝"（切片 1 之前）:
+      新架构里检索只有一个入口（`app/kernel/knowledge.py::search_documents`），
+      而权限语义守卫**要真的跑它**（它验的就是检索层怎么用范围）⇒
+      哨兵式的"停在接缝处"不再适用 ⇒ 隔离点下移到三条存储后端。
     """
     assert PERMISSIONS_GUARD.is_file(), f"缺少 {PERMISSIONS_GUARD}"
     assert HERMETIC_MODULE.is_file(), (
@@ -123,53 +129,37 @@ def test_permissions_test_must_install_the_hermetic_gates():
         "探针与被守护对象同生共死的话, 变异顺手删掉它就变成 no-op(打偏)"
     )
 
-    feats = _features(PERMISSIONS_GUARD)
-
-    missing = []
-    if not feats["uses_hermetic"]:
-        missing.append("hermetic(...) 探针")
-    if not feats["stubs_extension_list"]:
-        missing.append("no_extensions() 扩展源清单替身(第五路不许拉 MCP 子进程)")
+    targets = _patched_targets(PERMISSIONS_GUARD)
+    missing = [seam for seam in STORAGE_SEAMS if seam not in targets]
 
     assert not missing, (
-        "权限语义守卫没有装齐闸门: " + ", ".join(missing) + "\n"
+        "权限语义守卫没有 patch 掉这些存储后端: " + ", ".join(missing) + "\n"
         "  实测(2026-10-24): 该文件整跑 61.65s, 其中 ~55s 花在拉起 4 个 MCP\n"
-        "  stdio 子进程上(第五路逐个真跑已启用的扩展源, 每个 ~2.5s),\n"
-        "  还顺手连了开发者正在跑的 Milvus / Neo4j 容器。\n"
+        "  stdio 子进程上, 还顺手连了开发者正在跑的 Milvus / Neo4j 容器。\n"
         "  症状只有「这个文件变慢了」—— 不报错、不告警、测试照样全绿。\n"
-        "  修法: 探针(hermetic) + 扩展源清单替身 + 哨兵(停在检索接缝处)"
+        f"  修法: 给这些目标各加一个 patch —— {', '.join(STORAGE_SEAMS)}"
     )
 
 
-def test_permissions_test_must_stop_at_the_retrieval_seam():
-    """⭐ 权限语义守卫必须用哨兵让 agent **停在检索接缝处**。
+def test_permissions_test_must_not_reach_the_retired_extension_path():
+    """⭐ 权限语义守卫**不得**再引用已下线的扩展源检索接口。
 
-    ⭐ 为什么这条独立成一条用例(而不是并进上面那条):
-      覆盖矩阵的判据是「一条变异 ↔ 一条用例」。上面那条守"闸门装没装",
-      这条守"哨兵用没用" ⇒ 两类变异各认领一条, 不互相冒充。
+    第五路（扩展源检索）随切片 1 一起下线 ⇒
+    `app.api.extensions.list_enabled` / `no_extensions()` 在检索路径上
+    **没有对象了** ⇒ 留着引用只会让人以为第五路还在。
 
-    ⭐ 为什么哨兵是必需的:
-      假检索若返回一个结果字典, agent 会**继续往下走** ——
-      troubleshoot 的 `is_high_risk=True` 分支 = 「KB 未命中」= **诊断模式**
-      ⇒ 会真跑 DiagnosticAgent → 真检索(真 Milvus/Neo4j/MCP) + 真 LLM;
-      员工节点会进工具循环 → 真检索。
-      ⇒ 「往下走」就是「走进外部依赖」。
+    ⚠️ 为什么独立成一条用例(而不是并进上面那条):
+      覆盖矩阵的判据是「一条变异 ↔ 一条用例」。上面那条守"存储后端 patch 没装",
+      这条守"死引用清没清" ⇒ 两类变异各认领一条, 不互相冒充。
     """
     assert PERMISSIONS_GUARD.is_file(), f"缺少 {PERMISSIONS_GUARD}"
 
-    feats = _features(PERMISSIONS_GUARD)
+    src = _read(PERMISSIONS_GUARD)
+    offenders = [name for name in RETIRED_EXTENSION_APIS if name in src]
 
-    missing = []
-    if not feats["uses_sentinel"]:
-        missing.append("pytest.raises(_RetrievalObserved)")
-    if not feats["raises_sentinel"]:
-        missing.append("raise _RetrievalObserved(假检索抓到参数就抛异常)")
-
-    assert not missing, (
-        "权限语义守卫没有用哨兵让 agent 停在检索接缝处: " + ", ".join(missing) + "\n"
-        "  少了它, 假检索返回结果字典 ⇒ agent 继续往下走 ⇒\n"
-        "  troubleshoot 进诊断模式(真检索 + 真 LLM)、员工节点进工具循环(真检索)\n"
-        "  ⇒ 同一个文件又去碰外部依赖, 而症状只是「它变慢了」。"
+    assert not offenders, (
+        f"权限语义守卫还在引用已下线的扩展源检索接口 {offenders} —— "
+        "第五路随切片 1 下线了, 这些引用只可能是死代码"
     )
 
 

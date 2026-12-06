@@ -15,6 +15,11 @@
   1. URL 必须 http/https 协议
   2. 默认拒绝私有 IP / 回环 IP / link-local IP
   3. body_template {query} 替换必须 json.dumps 转义, 防止 JSON 注入
+
+⚠️ 2026-12-06 (切片 1 台账 F): MCP 侧的用例已从
+  `mcp_client._search_sse`(随扩展源检索路删除) 改写到**仍会发起网络请求**
+  的两个 SSE 入口 —— `list_mcp_tools`(工具发现) 与 `call_mcp_tool`(工具调用),
+  并加了一条「校验必须先于 httpx 客户端构造」的顺序不变量(见 T5)。
 ================================================================
 """
 
@@ -154,24 +159,80 @@ def test_body_template_without_query_placeholder_returns_as_is():
 
 
 # ============================================================
-# T5: mcp_client._search_sse 同样校验 URL
+# T5: MCP 的 SSE 传输同样校验 URL
 # ============================================================
+# ⚠️ 2026-12-06 (切片 1 台账 F · R2 改写): 原用例打的是
+#   `app.retrieval.mcp_client._search_sse` —— 那个函数已随扩展源检索路删除。
+#   SSRF 这条不变量**没有**跟着没: mcp_client 仍有两条**会发起网络请求**的
+#   SSE 入口 —— 工具发现 `list_mcp_tools` 与工具调用 `call_mcp_tool`,
+#   两者都在建 httpx 客户端**之前**调 _validate_url。
+#   ⇒ 改写成打这两个仍存在的入口, 并**加强**:
+#     除了「抛 ValueError」, 还要断言「httpx 客户端压根没被构造」
+#     —— 先发请求再校验 = SSRF 已经成立。
 
-def test_mcp_search_sse_rejects_private_ip():
-    """MCP SSE 模式同样校验 URL (P0-04)"""
+
+@pytest.fixture
+def default_ssrf_policy(monkeypatch):
+    """确保走**默认**策略(不放行内网), 不受本机 env 影响。"""
+    import importlib
+
+    monkeypatch.delenv("VRSTAFF_ALLOW_PRIVATE_NETWORK", raising=False)
+    from app.retrieval import custom_api_client
+
+    importlib.reload(custom_api_client)
+    assert custom_api_client._ALLOW_PRIVATE_NETWORK is False
+
+
+@pytest.mark.parametrize("entry", ["list", "call"])
+@pytest.mark.parametrize("url,pattern", [
+    ("http://169.254.169.254/metadata", r"(?i)private|loopback|link-local|metadata|disallowed"),
+    ("http://127.0.0.1:8080/internal", r"(?i)private|loopback"),
+    ("file:///etc/passwd", r"(?i)protocol|scheme"),
+])
+def test_mcp_sse_entry_rejects_unsafe_url(entry, url, pattern, default_ssrf_policy):
+    """MCP 的两个 SSE 入口都必须先校验 URL, 且**校验不过就不建客户端**。"""
     import asyncio
 
-    from app.retrieval.mcp_client import _search_sse
-    with pytest.raises(ValueError, match="(?i)private|loopback"):
-        asyncio.run(_search_sse("test", {"url": "http://169.254.169.254/metadata"}))
+    from app.retrieval import mcp_client
+
+    async def _drive():
+        if entry == "list":
+            return await mcp_client.list_mcp_tools({"transport": "sse", "url": url})
+        return await mcp_client.call_mcp_tool({"transport": "sse", "url": url}, "t", {})
+
+    with patch("app.retrieval.mcp_client.httpx.AsyncClient") as mock_client:
+        with pytest.raises(ValueError, match=pattern):
+            asyncio.run(_drive())
+        # ⭐ 关键: 客户端构造都未发生 —— 先发请求再校验, SSRF 就已经成立了
+        mock_client.assert_not_called()
 
 
-def test_mcp_search_sse_rejects_file_protocol():
+def test_mcp_sse_entry_validates_before_creating_the_client(default_ssrf_policy):
+    """⭐ 顺序不变量: _validate_url 必须**先于** httpx 客户端被调用。
+
+    只断言"抛 ValueError"不够 —— 校验与建客户端的先后顺序错了
+    (先建客户端再校验), 请求可能已经发出去。
+    """
     import asyncio
 
-    from app.retrieval.mcp_client import _search_sse
-    with pytest.raises(ValueError):
-        asyncio.run(_search_sse("test", {"url": "file:///etc/passwd"}))
+    from app.retrieval import mcp_client
+
+    calls: list[str] = []
+    real_validate = mcp_client._validate_url
+
+    def _spy_validate(url):
+        calls.append("validate")
+        return real_validate(url)
+
+    with patch.object(mcp_client, "_validate_url", _spy_validate):
+        with patch("app.retrieval.mcp_client.httpx.AsyncClient") as mock_client:
+            with pytest.raises(ValueError):
+                asyncio.run(mcp_client.list_mcp_tools(
+                    {"transport": "sse", "url": "http://127.0.0.1:8080/internal"}
+                ))
+            mock_client.assert_not_called()
+
+    assert calls == ["validate"], f"校验没有被调用: {calls}"
 
 
 # ============================================================

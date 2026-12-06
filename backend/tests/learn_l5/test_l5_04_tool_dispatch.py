@@ -8,13 +8,13 @@
 """
 
 import pytest
-from app.learn.l5_typed_judgment._impl import tool_dispatch as j_dispatch
 from app.learn.l5_typed_judgment._demo_client import (
     DEMO_TOOLS,
     DemoDecisionClient,
     _tool_args_answers,
     _tool_pick_answers,
 )
+from app.learn.l5_typed_judgment._impl import tool_dispatch as j_dispatch
 from app.learn.l5_typed_judgment._impl.decision_client import DecisionResult
 from app.learn.l5_typed_judgment._impl.thresholds import (
     TOOL_DISPATCH_MIN_CONFIDENCE,

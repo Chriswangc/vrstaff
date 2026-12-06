@@ -23,6 +23,7 @@
 import asyncio
 import json
 import logging
+import re
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -38,7 +39,6 @@ from app.api.conversation import (
 )
 from app.api.deps import UserContext, get_current_user
 from app.api.migration import SliceChatIdentityRoute
-from app.kernel.knowledge import extract_citations
 from app.kernel.state import create_kernel_state
 from app.retrieval.context_index import numbered_entries
 from app.utils.security import mask_sensitive
@@ -893,7 +893,6 @@ async def _stream_response(
                 if checks.get("transfer_requested"):
                     yield _sse({
                         **_transfer_payload(
-                            "",
                             reason=checks.get("transfer_reason", "") or "需要人工处理",
                             group_id=checks.get("transfer_group") or "",
                         ),
@@ -1316,7 +1315,15 @@ def _build_sources_payload(
         except (TypeError, ValueError):
             continue
     if not cited and answer:
-        cited = {i for i in extract_citations(answer) if i in by_index}
+        # ⚠️ 侧车缺失时的回落：从**答案正文**里抽编号。
+        #   ⭐ 不能用 `extract_citations` —— 内核版返回的是**字典列表**
+        #     （每条带 known/cited），不是编号整数；旧版返回整数列表，
+        #     切片 1 换实现时这里没跟着改 ⇒ 调用会直接 TypeError。
+        cited = {
+            int(m)
+            for m in re.findall(r"\[(\d+)\]", answer or "")
+            if int(m) in by_index
+        }
 
     selected = sorted(i for i in cited if i in by_index)
     if len(selected) < limit:

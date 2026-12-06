@@ -82,6 +82,7 @@ load_dotenv(BACKEND_ROOT / ".env")
 #: 读, 缺省时用一次性 UUID 兜底 (见 _test_credentials.py docstring)。
 from tests_e2e._test_credentials import fake_admin_pwd, fake_jwt_secret, fake_llm_key  # noqa: E402
 
+
 #: LLM 可用性: 决定 @llm 用例是否 skip (conftest 钩子统一处理)。
 #: ⚠️ CI 会给测试进程注入占位 key (如 'sk-test-dummy') —— 有占位等于没有,
 #:    否则 llm 用例会拿假 key 打真端点, 401 假失败。
@@ -104,10 +105,15 @@ HAS_LLM = _llm_key_present()
 # 种子 admin 密码由同一值注入子进程 env, 生命周期 = 本 pytest 进程。
 # ------------------------------------------------------------
 
-E2E_ADMIN_PASSWORD = "E2e-" + uuid.uuid4().hex
+E2E_ADMIN_PASSWORD = fake_admin_pwd()
 #: JWT_SECRET_KEY 缺失时 lifespan fail-fast 拒绝启动 (main.py P0-03,
 #: 要求 ≥32 字节)
-E2E_JWT_SECRET = "e2e-" + uuid.uuid4().hex + uuid.uuid4().hex
+#:
+#: ⚠️ 这两个值**必须**经 `tests_e2e/_test_credentials.py` 生成 ——
+#:   那里同时负责「显式 env 优先 + 一次性 UUID 兜底」的口径, 且不在源码里
+#:   写凭据字面量（安全扫描红线）。此前这里自己拼 `uuid4()`，既绕过了 env
+#:   覆盖口径，也让 `_test_credentials` 的两个导出变成"导了不用"的死符号。
+E2E_JWT_SECRET = fake_jwt_secret()
 
 #: 启动超时: uvicorn 冷启动 import langchain 全家桶约 10-30s, 留足余量
 SERVER_STARTUP_TIMEOUT = 180.0
@@ -562,6 +568,14 @@ class E2eClient:
 
     def delete(self, path: str, **kw) -> httpx.Response:
         return self._client.delete(path, **kw)
+
+    def request(self, method: str, path: str, **kw) -> httpx.Response:
+        """任意方法（`GET`/`POST`/`PUT`/...）—— 枚举型守卫要用。
+
+        闸门守卫要按「路由注册了哪些方法」逐条打过去 ⇒ 需要一个能发
+        **任意** HTTP 方法的入口（`get`/`post`/... 四个快捷方法不够用）。
+        """
+        return self._client.request(method, path, **kw)
 
     def sse(self, path: str, payload: dict) -> list[dict]:
         """POST 一个 SSE 端点, 阻塞收完全部事件, 返回事件 dict 列表。

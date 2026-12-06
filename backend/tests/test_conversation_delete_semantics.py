@@ -244,12 +244,14 @@ def test_delete_conversation_clears_checkpoint(tmp_db_path, monkeypatch):
     import asyncio
 
     from app.api import conversation as conversation_api
-    from app.graph import router as graph_router
+    from app.kernel import router as kernel_router
 
     async def _drive():
         # ⭐ checkpoint 库指向临时目录 (绝不碰生产库!)
+        # ⚠️ 切片 1: 库路径**按包隔离**（app/packs/storage.py::checkpoint_db_path），
+        #    `settings.CHECKPOINT_DB_PATH` 只是兜底 ⇒ 这里不用它,
+        #    而是直接把 saver 建在临时路径上（下面的 saver 即端点用的那个）。
         ckpt_path = str(tmp_db_path) + ".ckpt"
-        monkeypatch.setattr(graph_router.settings, "CHECKPOINT_DB_PATH", ckpt_path)
 
         # 造一个真 saver, 写进该 thread 的 checkpoint (模拟"这条会话挂起过")
         import aiosqlite
@@ -279,7 +281,7 @@ def test_delete_conversation_clears_checkpoint(tmp_db_path, monkeypatch):
         async def _fake_get_checkpointer():
             return saver
 
-        monkeypatch.setattr(graph_router, "get_checkpointer", _fake_get_checkpointer)
+        monkeypatch.setattr(kernel_router, "get_checkpointer", _fake_get_checkpointer)
 
         # 删会话
         conversation_api.ensure_db()
@@ -305,13 +307,13 @@ def test_delete_conversation_still_404s_for_non_owner(tmp_db_path, monkeypatch):
     import asyncio
 
     from app.api import conversation as conversation_api
-    from app.graph import router as graph_router
+    from app.kernel import router as kernel_router
     from fastapi import HTTPException
 
     async def _fake_get_checkpointer():
         raise AssertionError("不该走到清 checkpoint 那一步 (归属判据应先拦住)")
 
-    monkeypatch.setattr(graph_router, "get_checkpointer", _fake_get_checkpointer)
+    monkeypatch.setattr(kernel_router, "get_checkpointer", _fake_get_checkpointer)
 
     conversation_api.ensure_db()
     conversation_api.ensure_conversation("c_other", title="别人的", user_id="owner_u")
@@ -329,13 +331,13 @@ def test_delete_conversation_404_for_missing(tmp_db_path, monkeypatch):
     import asyncio
 
     from app.api import conversation as conversation_api
-    from app.graph import router as graph_router
+    from app.kernel import router as kernel_router
     from fastapi import HTTPException
 
     async def _fake_get_checkpointer():
         raise AssertionError("不该走到清 checkpoint 那一步")
 
-    monkeypatch.setattr(graph_router, "get_checkpointer", _fake_get_checkpointer)
+    monkeypatch.setattr(kernel_router, "get_checkpointer", _fake_get_checkpointer)
 
     with pytest.raises(HTTPException) as ei:
         asyncio.run(conversation_api.delete_conversation("c_nope", user=_FakeUser("u1")))
@@ -368,13 +370,13 @@ def test_read_any_permission_cannot_delete_or_rename_a_foreign_conversation(tmp_
     import asyncio
 
     from app.api import conversation as conversation_api
-    from app.graph import router as graph_router
+    from app.kernel import router as kernel_router
     from fastapi import HTTPException
 
     async def _must_not_reach():
         raise AssertionError("读权限不该走到清 checkpoint 这一步 (归属判据应先拦住)")
 
-    monkeypatch.setattr(graph_router, "get_checkpointer", _must_not_reach)
+    monkeypatch.setattr(kernel_router, "get_checkpointer", _must_not_reach)
     conversation_api.ensure_db()
     conversation_api.ensure_conversation("c_audit", title="别人的会话", user_id="owner_u")
     auditor = _PermUser("auditor_u", "user:read:any")
@@ -398,7 +400,7 @@ def test_user_manage_permission_may_delete_and_rename_a_foreign_conversation(tmp
     import asyncio
 
     from app.api import conversation as conversation_api
-    from app.graph import router as graph_router
+    from app.kernel import router as kernel_router
 
     class _Saver:
         deleted: list[str] = []
@@ -411,7 +413,7 @@ def test_user_manage_permission_may_delete_and_rename_a_foreign_conversation(tmp
     async def _get_checkpointer():
         return saver
 
-    monkeypatch.setattr(graph_router, "get_checkpointer", _get_checkpointer)
+    monkeypatch.setattr(kernel_router, "get_checkpointer", _get_checkpointer)
     conversation_api.ensure_db()
     conversation_api.ensure_conversation("c_manage", title="待删除", user_id="owner_u")
     conversation_api.ensure_conversation("c_rename", title="原标题", user_id="owner_u")
@@ -432,7 +434,7 @@ def test_owner_needs_no_permission_to_delete_their_own_conversation(tmp_db_path,
     import asyncio
 
     from app.api import conversation as conversation_api
-    from app.graph import router as graph_router
+    from app.kernel import router as kernel_router
 
     class _Saver:
         async def adelete_thread(self, thread_id: str) -> None:
@@ -441,7 +443,7 @@ def test_owner_needs_no_permission_to_delete_their_own_conversation(tmp_db_path,
     async def _get_checkpointer():
         return _Saver()
 
-    monkeypatch.setattr(graph_router, "get_checkpointer", _get_checkpointer)
+    monkeypatch.setattr(kernel_router, "get_checkpointer", _get_checkpointer)
     conversation_api.ensure_db()
     conversation_api.ensure_conversation("c_mine", title="我的", user_id="u1")
 

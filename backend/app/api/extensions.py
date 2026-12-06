@@ -362,8 +362,8 @@ def list_enabled():
     conn = _conn()
     try:
         # ⚠️ 这里的 _conn() **不设 row_factory** (返回 tuple), 所以按 r[1] 取列名。
-        # 写成 r["name"] 会 TypeError → 整个 list_enabled 抛异常 → 五路检索的
-        # 扩展源路彻底失效。
+        # 写成 r["name"] 会 TypeError → 整个 list_enabled 抛异常 → 拓展管理页
+        # 与任务域的扩展源清单一起拿不到数据。
         #
         # (别改成给 _conn() 加 row_factory: 它被本模块所有函数共用, 一改就波及
         #  全部调用点, 属于超出本次修复范围的行为变更。)

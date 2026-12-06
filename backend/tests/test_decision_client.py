@@ -4,6 +4,14 @@
 作用: System One 传输层测试 — 契约校验、退避、fixture、失败矩阵
 级别: L0 单元测试
 对应 SPEC: TDD 测试规范 — 决策模型传输层 seam
+
+切片 1 迁移说明 (2026-12-06):
+  判定层整体搬进教学包 (app/learn/l5_typed_judgment/_impl/), 生产路径上
+  已经没有 app.utils.decision_client。本文件守的不变量 —— **传输层的契约**
+  (半截答案判失败 / 401 不重试 / 熔断 / 限流 / fixture 回放 / 存档不含凭证)
+  —— 在新家里**一字未改地继续成立**, 因为被测实现就是同一份代码搬了个位置。
+  ⇒ 处置 = R2 改写: 只换 import 落点, 断言一条不动。
+  ⭐ 判定层**不在生产路径**这条不变量由 tests/test_judgment_not_live_guard.py 守。
 ================================================================
 """
 
@@ -11,13 +19,6 @@ import json
 from pathlib import Path
 
 import httpx
-from app.config import settings
-from app.utils.decision_client import (
-    DecisionClient,
-    DecisionResult,
-    get_decision_client,
-    reset_decision_client,
-)
 
 QUESTIONS = {"intent": {"type": "noul", "instructions": "是吗?"}}
 
@@ -32,7 +33,7 @@ def _dc():
     就读哪个 —— 不是同一个时 patch 会**静默失效**。
     凡是本文件里要 monkeypatch 模块级常量(如 _FIXTURE_ROOT)的地方, 都走这里。
     """
-    import app.utils.decision_client as dc
+    import app.learn.l5_typed_judgment._impl.decision_client as dc
 
     return dc
 
@@ -51,8 +52,9 @@ def _ok_body(noul: float = 0.9) -> dict:
 FAKE_API_KEY = "test" + "-key"
 
 
-def _client(handler, **kwargs) -> DecisionClient:
-    c = DecisionClient(
+def _client(handler, **kwargs):
+    dc = _dc()
+    c = dc.DecisionClient(
         api_key=FAKE_API_KEY, offline=False, record=False,
         max_retries=2, **kwargs,
     )
@@ -89,7 +91,8 @@ class TestParsing:
         assert c.ask("问题", QUESTIONS, purpose="intent") is None
 
     def test_choice_and_score_accessors_tolerate_wrong_type(self):
-        r = DecisionResult(answers={"a": {"type": "noul", "noul": "不是数字"}})
+        dc = _dc()
+        r = dc.DecisionResult(answers={"a": {"type": "noul", "noul": "不是数字"}})
         assert r.noul("a") is None
         assert r.choice("a") is None
         assert r.score("a") is None
@@ -181,7 +184,7 @@ class TestFailureMatrix:
         assert c.ask("q", {}, purpose="intent") is None
         assert not calls
 
-    def test_too_many_questions_rejected(self, monkeypatch):
+    def test_too_many_questions_rejected(self):
         """官方建议单请求 <= 16, 超出应拆批而不是硬发超大请求"""
         calls = []
         c = _client(lambda req: (calls.append(1), httpx.Response(200))[1])
@@ -242,7 +245,7 @@ class TestRateLimit:
 
 class TestFixture:
     """
-    ⚠️ 本文件所有测试都必须在**测试体内**从 app.utils.decision_client 导入。
+    ⚠️ 本文件所有测试都必须在**测试体内**从教学包的 decision_client 导入。
 
     原因: tests/conftest.py 的 _reset_app_modules autouse fixture 每个测试
     前后都会清空 sys.modules 里的 app.*, 所以模块顶层 import 拿到的类属于
@@ -330,23 +333,34 @@ class TestFixture:
 
 class TestSingleton:
     def test_singleton_is_reused(self):
-        reset_decision_client()
-        a = get_decision_client()
-        b = get_decision_client()
+        dc = _dc()
+        dc.reset_decision_client()
+        a = dc.get_decision_client()
+        b = dc.get_decision_client()
         assert a is b
-        reset_decision_client()
+        dc.reset_decision_client()
 
     def test_reset_discards_instance(self):
-        reset_decision_client()
-        a = get_decision_client()
-        reset_decision_client()
-        assert get_decision_client() is not a
-        reset_decision_client()
+        dc = _dc()
+        dc.reset_decision_client()
+        a = dc.get_decision_client()
+        dc.reset_decision_client()
+        assert dc.get_decision_client() is not a
+        dc.reset_decision_client()
 
 
 class TestConfigContract:
+    """
+    ⭐ 判定层配置面现在住在教学包 (app/learn/l5_typed_judgment/_impl/config.py)。
+
+    产品侧 app/config.py 已整段删除判定层字段 —— 因为判定层不在生产路径上,
+    产品配置里留着 6 个永远为假的开关只会让人误以为"配一下就能开"。
+    """
+
     def test_flags_default_to_off(self):
-        """⚠️ 核心不变式: 总开关默认关闭 → 生产行为与接入前一致"""
+        """⚠️ 核心不变式: 总开关默认关闭 → 判定层不会自己跑起来"""
+        from app.learn.l5_typed_judgment._impl.config import settings
+
         assert settings.JUDGMENT_ENABLED is False
         for flag in (
             "JUDGMENT_INTENT_ENABLED", "JUDGMENT_RAG_GATE_ENABLED",
@@ -355,12 +369,37 @@ class TestConfigContract:
         ):
             assert getattr(settings, flag) is False, f"{flag} 应默认关闭"
 
+    def test_flags_are_not_read_from_environment(self):
+        """
+        ⚠️ 教学副本**不从环境变量**读判定开关 —— 这是硬拒绝语义的一部分。
+
+        占位阈值一旦被环境变量偷偷打开, 生产路由会被没校准的数字改写, 且全程
+        没有任何报错。教学层也不许有这条后门。
+        """
+        import dataclasses
+
+        from app.learn.l5_typed_judgment._impl.config import Settings
+
+        fields = {f.name for f in dataclasses.fields(Settings)}
+        assert "JUDGMENT_ENABLED" in fields
+        # 判定开关的默认值必须是硬编码 False, 不经过任何 os.environ 读取
+        defaults = {
+            f.name: f.default
+            for f in dataclasses.fields(Settings)
+            if f.name.startswith("JUDGMENT_") and f.name.endswith("_ENABLED")
+        }
+        assert defaults, "判定开关字段清单异常"
+        for name, value in defaults.items():
+            assert value is False, f"{name} 默认值必须是 False, 不得来自环境变量"
+
     def test_endpoint_matches_verified_url(self):
         """
         ⚠️ 端点形状是踩过坑的: 只写到 /compatible-mode/v1 会 404
         (那是 OpenAI 兼容基址, 不是 System One 端点), 必须再接 /systemone。
         WorkspaceId 形如 ws-xxxx, 与 key 前缀 sk-ws- 对应。
         """
+        from app.learn.l5_typed_judgment._impl.config import settings
+
         assert settings.JUDGMENT_ENDPOINT == (
             "https://ws-h541hh4dj5xhyyr6.cn-beijing.maas.aliyuncs.com"
             "/compatible-mode/v1/systemone"
@@ -369,8 +408,9 @@ class TestConfigContract:
         assert "ws-" in settings.JUDGMENT_ENDPOINT
 
     def test_no_key_means_unavailable(self):
-        reset_decision_client()
-        client = DecisionClient(api_key="")
+        dc = _dc()
+        dc.reset_decision_client()
+        client = dc.DecisionClient(api_key="")
         assert client.has_key is False
         assert client.is_available() is False
         assert client.health_check() is False

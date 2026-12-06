@@ -97,7 +97,6 @@ def test_hybrid_retrieve_filters_by_permitted_doc_ids_chroma():
 
     with patch("app.retrieval.graph_rag.get_chroma_store", return_value=fake_chroma), \
          patch("app.retrieval.graph_rag.get_bm25", return_value=fake_bm25), \
-         patch("app.retrieval.graph_rag.search_weknora", return_value=[]), \
          patch("app.retrieval.graph_rag.get_neo4j_driver") as mock_neo4j, \
          patch("app.retrieval.graph_rag.get_entity_neighbors_batch", return_value={}), \
          patch("app.retrieval.graph_rag.reranker") as mock_reranker:
@@ -137,7 +136,6 @@ def test_hybrid_retrieve_empty_permitted_returns_empty():
     fake_bm25 = _mock_bm25([])
     with patch("app.retrieval.graph_rag.get_chroma_store", return_value=fake_chroma), \
          patch("app.retrieval.graph_rag.get_bm25", return_value=fake_bm25), \
-         patch("app.retrieval.graph_rag.search_weknora", return_value=[]), \
          patch("app.retrieval.graph_rag.get_neo4j_driver"), \
          patch("app.retrieval.graph_rag.reranker") as mock_reranker:
         mock_reranker.rerank = lambda q, texts, top_n: []
@@ -163,7 +161,6 @@ def test_hybrid_retrieve_none_permitted_no_filter():
     fake_bm25 = _mock_bm25([])
     with patch("app.retrieval.graph_rag.get_chroma_store", return_value=fake_chroma), \
          patch("app.retrieval.graph_rag.get_bm25", return_value=fake_bm25), \
-         patch("app.retrieval.graph_rag.search_weknora", return_value=[]), \
          patch("app.retrieval.graph_rag.get_neo4j_driver"), \
          patch("app.retrieval.graph_rag.reranker") as mock_reranker:
         mock_reranker.rerank = lambda q, texts, top_n: [
@@ -195,7 +192,6 @@ def test_bm25_results_filtered_by_permitted_doc_ids():
     ])
     with patch("app.retrieval.graph_rag.get_chroma_store", return_value=fake_chroma), \
          patch("app.retrieval.graph_rag.get_bm25", return_value=fake_bm25), \
-         patch("app.retrieval.graph_rag.search_weknora", return_value=[]), \
          patch("app.retrieval.graph_rag.get_neo4j_driver"), \
          patch("app.retrieval.graph_rag.reranker") as mock_reranker:
         mock_reranker.rerank = lambda q, texts, top_n: [
@@ -213,15 +209,22 @@ def test_bm25_results_filtered_by_permitted_doc_ids():
 
 
 # ============================================================
-# T3 graph state 注入 user context 后被 hybrid_retrieve 接收
+# T3 内核 state 注入 user context 后, 检索工具收到同一个范围
 # ============================================================
 
-def test_state_carries_permitted_doc_ids_to_agent():
-    """state.user_id / permitted_doc_ids 字段注入, 检索 Agent 读取后传给 hybrid_retrieve."""
-    from app.graph.state import create_initial_state
 
-    state = create_initial_state(
-        user_message="test",
+def test_state_carries_permitted_doc_ids_to_kernel():
+    """state 携带 user context —— 内核的初始状态是唯一入口。
+
+    切片 1 迁移说明: 旧实现是 `app.graph.state.create_initial_state` +
+    `app/agents/knowledge.KnowledgeAgent` 读 state 再传给检索。
+    新实现是 `app/kernel/state.py::create_kernel_state` +
+    `app/kernel/graph.py::_tool_context` 构造闭包上下文。
+    """
+    from app.kernel.state import create_kernel_state
+
+    state = create_kernel_state(
+        "test",
         conversation_id="conv_1",
         user_id="user_eve",
         user_roles=["viewer"],
@@ -235,12 +238,17 @@ def test_state_carries_permitted_doc_ids_to_agent():
     assert state["permitted_doc_ids"] == ["d_public", "d_shared"]
 
 
-def test_knowledge_agent_reads_state_user_context():
-    """KnowledgeAgent.__call__ 从 state 读 permitted_doc_ids 并传给 grounded_retrieve."""
-    from app.graph.state import create_initial_state
+def test_kernel_tool_context_reads_state_user_context():
+    """⭐ 内核的检索工具闭包必须拿到 state 里的**同一份** user context。
 
-    state = create_initial_state(
-        user_message="支付网关怎么配置",
+    这是 T3 的核心: 范围从 state 走到工具的**途中**不能被改写
+    （`[]` 被改成 `None` = 关掉过滤）。
+    """
+    from app.kernel.graph import _tool_context
+    from app.kernel.state import create_kernel_state
+
+    state = create_kernel_state(
+        "支付网关怎么配置",
         conversation_id="conv_2",
         user_id="user_alice",
         user_roles=["viewer"],   # viewer 无 internal/conf 权限
@@ -248,65 +256,50 @@ def test_knowledge_agent_reads_state_user_context():
         permitted_doc_ids=["d_public"],  # 仅公开文档
     )
 
-    # Patch grounded_retrieve 捕获调用参数
-    from app.agents import knowledge as kn_mod
-    with patch.object(kn_mod, "grounded_retrieve") as mock_gr:
-        mock_gr.return_value = {
-            "merged": [],
-            "context_text": "无结果",
-            "has_results": False,
-            "is_high_risk": True,
-            "vector_results": [], "bm25_results": [],
-            "graph_results": [], "weknora_results": [],
-            "reranked": False,
-        }
-        kn_mod.KnowledgeAgent()(state)
+    pack = MagicMock()
+    pack.graph_enabled = False
+    ctx = _tool_context(state, pack)
 
-    # 验证 permitted_doc_ids 已传给 grounded_retrieve
-    call_kwargs = mock_gr.call_args.kwargs
-    assert call_kwargs.get("permitted_doc_ids") == ["d_public"], (
-        f"viewer 应传 permitted_doc_ids=['d_public'], 实际: {call_kwargs}"
+    assert tuple(ctx.permitted_doc_ids) == ("d_public",), (
+        f"检索工具拿到的范围是 {ctx.permitted_doc_ids!r} —— "
+        "state 里的白名单在途中被改写了"
     )
-    assert call_kwargs.get("user_id") == "user_alice"
-    assert call_kwargs.get("user_roles") == ["viewer"]
+    assert ctx.permitted_doc_ids is not None, (
+        "范围被改写成了 None —— 等于给 viewer 开了全库检索"
+    )
+    assert ctx.user_id == "user_alice"
+    assert tuple(ctx.user_roles) == ("viewer",)
 
 
-def test_troubleshoot_agent_reads_state_user_context():
-    """TroubleshootingAgent.__call__ 同样从 state 读 user context."""
-    # 触发 dynamic import of diagnostic module (在 agent 内部 lazy import)
-    import app.agents.diagnostic  # noqa: F401
-    from app.agents import troubleshoot as ts_mod
-    from app.graph.state import create_initial_state
+def test_kernel_tool_context_never_widens_the_scope():
+    """⭐⭐ 内核**没有第二条**检索路径 —— 范围只有一个来源, 且不会被放大。
 
-    state = create_initial_state(
-        user_message="ERR-SYS5001",
+    旧实现有 4 个业务 agent 各自转发范围（"troubleshoot 读 state 的方式
+    与 knowledge 不同"这类差异是真实存在过的）⇒ 现在内核只有一条路径：
+    state → `_tool_context` → 工具闭包。
+    ⇒ 这条守卫守住"范围不会被某个分支悄悄放大"。
+    """
+    from app.kernel.graph import _tool_context
+    from app.kernel.state import create_kernel_state
+
+    state = create_kernel_state(
+        "ERR-SYS5001",
         conversation_id="conv_3",
         user_id="user_bob",
         user_roles=["editor"],
         team_id="team_dev",
         permitted_doc_ids=["d_public", "d_internal"],
     )
-    with patch.object(ts_mod, "grounded_retrieve") as mock_gr, \
-         patch("app.agents.diagnostic.DiagnosticAgent"), \
-         patch("app.agents.troubleshoot.get_llm") as mock_llm:
-        # grounded_retrieve 命中 → 不走 diagnostic 路径
-        mock_gr.return_value = {
-            "merged": [{"content": "some match", "source": "kb"}],
-            "context_text": "some match",
-            "has_results": True,
-            "is_high_risk": False,
-            "vector_results": [], "bm25_results": [],
-            "graph_results": [], "weknora_results": [],
-            "reranked": False,
-        }
-        # LLM 返回固定 AIMessage, 避免打到真实 API
-        from langchain_core.messages import AIMessage
-        mock_llm.return_value.invoke.return_value = AIMessage(content="排查结果")
-        ts_mod.TroubleshootingAgent()(state)
 
-    call_kwargs = mock_gr.call_args.kwargs
-    assert call_kwargs.get("permitted_doc_ids") == ["d_public", "d_internal"]
-    assert call_kwargs.get("user_id") == "user_bob"
+    pack = MagicMock()
+    pack.graph_enabled = False
+    ctx = _tool_context(state, pack)
+
+    assert tuple(ctx.permitted_doc_ids) == ("d_public", "d_internal"), (
+        f"范围被改写了: {ctx.permitted_doc_ids!r} —— "
+        "放行范围只应来自 compute_permitted_doc_ids"
+    )
+    assert ctx.user_id == "user_bob"
 
 
 # ============================================================

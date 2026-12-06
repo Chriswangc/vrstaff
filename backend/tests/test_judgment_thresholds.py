@@ -4,19 +4,26 @@
 作用: 阈值集中层测试 — 防止有人把阈值就地硬编码
 级别: L0 单元测试
 对应 SPEC: TDD 测试规范 — 阈值唯一可调参数面
+
+切片 1 迁移说明 (2026-12-06):
+  判定层整体搬进教学包 app/learn/l5_typed_judgment/_impl/。
+  阈值集中层的新家 = _impl/thresholds.py, 路由函数的新家 =
+  _impl/guardrail.py 与 _impl/rag_gate.py —— 断言一条不动, 只换 import 落点。
+  末条守卫 (safety 未解决阈值不许硬编码) 的新家是 **app/kernel/graph.py**
+  (旧 app/agents/safety.py 随旧编排删除)。
 ================================================================
 """
 
 
 def test_all_thresholds_covers_every_surface():
-    from app.utils.judgment_thresholds import all_thresholds
+    from app.learn.l5_typed_judgment._impl.thresholds import all_thresholds
 
     t = all_thresholds()
     assert set(t) == {"intent", "rag_gate", "guardrail", "judge", "tool_dispatch"}
 
 
 def test_thresholds_are_unit_interval_or_scale():
-    from app.utils import judgment_thresholds as th
+    from app.learn.l5_typed_judgment._impl import thresholds as th
 
     for name in (
         "JUDGMENT_INTENT_MIN_CONFIDENCE",
@@ -40,7 +47,7 @@ def test_ordering_invariants_hold():
     """
     ⭐ 阈值之间有大小关系, 调乱会让门控静默失效 —— 这类不变量要钉死。
     """
-    from app.utils import judgment_thresholds as th
+    from app.learn.l5_typed_judgment._impl import thresholds as th
 
     assert th.GUARDRAIL_THRESHOLDS["review_threshold"] < \
         th.GUARDRAIL_THRESHOLDS["action_threshold"], (
@@ -59,8 +66,8 @@ def test_rag_gate_thresholds_are_ordered_safely():
       2. 键名与比较方向一致: `_max` 用 `>`、`_min` 用 `<`
       3. 命名统一: 不得再出现用 `_min` 命名却当上限用的键
     """
-    from app.agents.judgment import rag_gate as g
-    from app.utils.judgment_thresholds import RAG_GATE_THRESHOLDS as t
+    from app.learn.l5_typed_judgment._impl import rag_gate as g
+    from app.learn.l5_typed_judgment._impl.thresholds import RAG_GATE_THRESHOLDS as t
 
     assert 0 < t["relevant_min"] < 1
     assert 0 < t["evidence_max"] < 1
@@ -100,8 +107,11 @@ def test_rag_gate_thresholds_are_ordered_safely():
 
 
 def test_guardrail_actions_cover_every_hazard():
-    from app.agents.judgment import guardrail as g
-    from app.utils.judgment_thresholds import GUARDRAIL_ACTIONS, GUARDRAIL_PRECEDENCE
+    from app.learn.l5_typed_judgment._impl import guardrail as g
+    from app.learn.l5_typed_judgment._impl.thresholds import (
+        GUARDRAIL_ACTIONS,
+        GUARDRAIL_PRECEDENCE,
+    )
 
     # ⚠️ 必须同时覆盖**输入侧与输出侧**两套电池。
     # 原来只取 INPUT_BATTERY 的 hazard, 于是 OUTPUT_BATTERY 独有的
@@ -133,8 +143,8 @@ def test_severity_upgrades_existing_review_only(caplog):
     """
     import logging
 
-    from app.agents.judgment import guardrail as g
-    from app.utils.judgment_thresholds import GUARDRAIL_THRESHOLDS as T
+    from app.learn.l5_typed_judgment._impl import guardrail as g
+    from app.learn.l5_typed_judgment._impl.thresholds import GUARDRAIL_THRESHOLDS as T
 
     mid = (T["review_threshold"] + T["action_threshold"]) / 2
     # 1) 修饰生效
@@ -143,7 +153,7 @@ def test_severity_upgrades_existing_review_only(caplog):
         {"privilege_escalation": mid}, severity=T["severity_block"] + 0.5
     ) == g.ACTION_BLOCK
     # 2) 矛盾组合留痕
-    with caplog.at_level(logging.WARNING, logger="app.agents.judgment.guardrail"):
+    with caplog.at_level(logging.WARNING, logger="app.learn.l5_typed_judgment._impl.guardrail"):
         action = g.route({}, severity=T["severity_block"] + 0.5)
     assert action == g.ACTION_PASS
     assert any("severity" in r.getMessage() for r in caplog.records), \
@@ -158,10 +168,10 @@ def test_unregistered_hazard_is_logged_not_silently_defaulted(caplog):
     """
     import logging
 
-    from app.agents.judgment import guardrail as g
+    from app.learn.l5_typed_judgment._impl import guardrail as g
 
     unknown = {"some_new_hazard": 0.99}
-    with caplog.at_level(logging.ERROR, logger="app.agents.judgment.guardrail"):
+    with caplog.at_level(logging.ERROR, logger="app.learn.l5_typed_judgment._impl.guardrail"):
         action = g.route(unknown, severity=0.0)
     assert action == g.ACTION_BLOCK, "未登记 hazard 仍应 fail-safe 拦截"
     assert any("未在 GUARDRAIL_ACTIONS" in r.getMessage() for r in caplog.records), \
@@ -173,9 +183,9 @@ def test_routing_reads_central_thresholds_not_hardcoded():
     路由函数必须引用集中层的对象, 而不是自己抄一份数字。
     抄一份的话, 调阈值会出现"改了没生效"的幽灵 bug。
     """
-    from app.agents.judgment import guardrail as g
-    from app.agents.judgment import rag_gate
-    from app.utils import judgment_thresholds as th
+    from app.learn.l5_typed_judgment._impl import guardrail as g
+    from app.learn.l5_typed_judgment._impl import rag_gate
+    from app.learn.l5_typed_judgment._impl import thresholds as th
 
     assert g.GUARDRAIL_THRESHOLDS is th.GUARDRAIL_THRESHOLDS
     # route_passage 的 th 形参是 None, 走 `th or 集中层` 的分支 ——
@@ -188,7 +198,7 @@ def test_routing_reads_central_thresholds_not_hardcoded():
 
 
 def test_precedence_is_strictly_ordered():
-    from app.utils.judgment_thresholds import GUARDRAIL_PRECEDENCE
+    from app.learn.l5_typed_judgment._impl.thresholds import GUARDRAIL_PRECEDENCE
 
     assert list(GUARDRAIL_PRECEDENCE) == ["block", "review", "pass"]
     assert len(set(GUARDRAIL_PRECEDENCE)) == len(GUARDRAIL_PRECEDENCE)
@@ -199,36 +209,60 @@ def test_precedence_is_strictly_ordered():
 # ============================================================
 
 
-def test_safety_unresolved_threshold_reads_config_not_hardcoded():
+def test_unresolved_threshold_reads_config_not_hardcoded():
     """
-    safety 的"连续 N 轮未解决 → 转人工"必须读 config 唯一可调面
+    内核的"连续 N 轮未解决 → 转人工"必须读 config 唯一可调面
     (settings.UNRESOLVED_TRANSFER_THRESHOLD), 不得出现裸 `>= 3`。
 
     用 AST 扫描而不是字符串匹配: 字符串会误伤注释/docstring 里的
-    举例数字。能红证明: 把 safety.py 的比较还原成字面量 3 → 本测试红
-    (登记于 scripts/dev/verify_e2e_catches_regressions.py)。
+    举例数字。能红证明: 把 kernel/graph.py 的比较还原成字面量 3 → 本测试红
+    (变异锚点登记在 scripts/dev/probe_slice1_triage_e_red.py)。
     """
     import ast
     from pathlib import Path
 
     from app.config import settings
 
-    safety_src = (
-        Path(__file__).parent.parent / "app" / "agents" / "safety.py"
+    kernel_src = (
+        Path(__file__).parent.parent / "app" / "kernel" / "graph.py"
     ).read_text(encoding="utf-8")
-    tree = ast.parse(safety_src)
+    tree = ast.parse(kernel_src)
 
     offenders: list[str] = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.Compare):
             continue
-        names = [n.id for n in ast.walk(node) if isinstance(n, ast.Name)]
+        names = {n.id for n in ast.walk(node) if isinstance(n, ast.Name)}
         consts = [n.value for n in ast.walk(node) if isinstance(n, ast.Constant)]
-        if "unresolved_count" in names and 3 in consts:
+        if ("new_count" in names or "unresolved_count" in names) and 3 in consts:
             offenders.append(f"line {node.lineno}: 裸阈值 3 比较")
 
     assert offenders == [], (
-        f"safety.py 出现硬编码的未解决阈值 {offenders} —— "
+        f"kernel/graph.py 出现硬编码的未解决阈值 {offenders} —— "
         f"请改用 settings.UNRESOLVED_TRANSFER_THRESHOLD (config 唯一可调面)"
+    )
+
+    # ⭐⭐ 阈值必须**真的**从 config 读 —— 用 **AST** 判, 不用字符串搜。
+    #   为什么: kernel/graph.py 的**注释里**也写着
+    #   `settings.UNRESOLVED_TRANSFER_THRESHOLD`（解释"配了没接线"那个坑）⇒
+    #   字符串搜会命中注释 ⇒ 把比较换成字面量 3 的变异**照样绿**。
+    #   ⇒ 判据落在「有一个 `threshold = int(settings.UNRESOLVED_TRANSFER_THRESHOLD)`
+    #   这样的赋值」这个**结构**上。
+    from_config = False
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Assign) or not isinstance(node.value, ast.Call):
+            continue
+        fn = node.value.func
+        if not (isinstance(fn, ast.Name) and fn.id == "int"):
+            continue
+        for arg in node.value.args:
+            if (
+                isinstance(arg, ast.Attribute)
+                and arg.attr == "UNRESOLVED_TRANSFER_THRESHOLD"
+            ):
+                from_config = True
+    assert from_config, (
+        "kernel/graph.py 里没有 `int(settings.UNRESOLVED_TRANSFER_THRESHOLD)` 这样的赋值 —— "
+        "阈值必须走 config 唯一可调面, 否则改配置不生效"
     )
     assert settings.UNRESOLVED_TRANSFER_THRESHOLD == 3, "config 缺省值漂移(应与历史行为一致)"

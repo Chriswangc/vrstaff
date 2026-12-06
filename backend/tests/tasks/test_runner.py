@@ -21,6 +21,7 @@ import os
 import sys
 
 import pytest
+from langchain_core.messages import AIMessage
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
@@ -58,7 +59,8 @@ class TestHappyPath:
 
         async def _fake_graph(state, config):
             graph_calls.append({"state": dict(state), "config": dict(config)})
-            return {"agent_outputs": {"final": "报销制度如下…"}}
+            # ⭐ 切片 1：内核的答案在 **messages** 里（内核没有 agent_outputs["final"]）
+            return {"messages": [AIMessage(content="报销制度如下…")]}
 
         monkeypatch.setattr(runner_mod, "_run_graph", _fake_graph)
 
@@ -132,7 +134,7 @@ class TestApprovalWaiting:
                 )
             )
             assert out.needs_approval
-            return {"agent_outputs": {"final": "已提交审批"}}
+            return {"messages": [AIMessage(content="已提交审批")]}
 
         monkeypatch.setattr(runner_mod, "_run_graph", _fake_graph)
         # 打桩执行器: 批准恢复时真正执行
@@ -308,7 +310,7 @@ class TestScanDrain:
         repo.mark_due(tid, "2026-01-01T00:00:00+00:00")
 
         async def _fake_graph(state, config):
-            return {"agent_outputs": {"final": "ok"}}
+            return {"messages": [AIMessage(content="ok")]}
 
         monkeypatch.setattr(runner_mod, "_run_graph", _fake_graph)
         result = asyncio.run(runner_mod.run_due_tasks())

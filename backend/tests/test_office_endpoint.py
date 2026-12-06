@@ -75,8 +75,13 @@ def _t(status: str, **extra) -> dict:
 
 
 def _spec():
-    """拿一个员工 spec（名册注册表里的任意一个）。"""
-    from app.domain.employees import load_employees
+    """拿一个员工 spec（名册注册表里的任意一个）。
+
+    ⚠️ 切片 1: 名册的唯一真相源是**领域包** ⇒ 指向 `app/packs/employees.py`
+       （包 → 名册视图的只读派生）；旧的 `app/domain/employees.py`
+       （Python 岗位档案）随旧编排删除。
+    """
+    from app.packs.employees import load_employees
 
     specs = load_employees()
     assert specs, "员工注册表读不出来 ⇒ 前置条件不成立"

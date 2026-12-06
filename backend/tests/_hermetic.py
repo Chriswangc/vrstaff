@@ -174,7 +174,9 @@ def no_extensions():
       ② 变异注册表能**精确**把某一处调用摘掉(改这一行 ⇒ 文件仍能编译);
       ③ 后续收口别的文件时是一行 import + 一行 with。
 
-    ⚠️ 语义: "没配扩展源" —— 不是"扩展源坏了"。第五路的降级行为由
-      tests/test_graph_rag_extension_bug.py 等文件**自己**patch 后单独验。
+    ⚠️ 语义: "没配扩展源" —— 不是"扩展源坏了"。
+      ⚠️ 切片 1 之后扩展源**不再参与检索**, 所以这条接缝守的不再是
+         "第五路的降级行为", 而是"测试期不去读真实 extensions 表"
+         (任务域仍会读它)。
     """
     return patch("app.api.extensions.list_enabled", return_value=[])

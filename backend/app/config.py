@@ -106,30 +106,16 @@ class Settings(BaseSettings):
     # 计价币种 (只影响前端显示符号, 不做汇率换算)。
     LLM_PRICE_CURRENCY: str = "CNY"
 
-    # ========== 诊断取证预算（2026-11-23）==========
-    # ⭐ 为什么诊断要单独有墙钟预算（而不是靠 LLM_TIMEOUT）：
-    #   LLM_TIMEOUT 管的是**一次** HTTP 调用（60s），而 SDK 还会重试 2 次
-    #   ⇒ 单次挂死的模型调用最坏 180s —— 正好是前端 e2e 的等待窗口
-    #   （frontend/e2e/*.spec.ts 的 180_000ms）⇒ 用户只能等超时，
-    #   而 LangGraph 的节点超时策略**只支持 async 节点**，同步诊断用不上。
-    #   所以这里另设两道闸：单轮 T 与整场总预算。
-    #
-    # T（单轮墙钟上限, 秒）= 30：
-    #   · 真实 LLM 单轮实测 2.84~3.14s（中位 2.86s, n=5, 绑 8 工具 + 诊断 prompt）
-    #   · 生产 agent_traces 的 llm span: p50 1.8s / p90 4.7s / p99 13.5s / max 61.5s
-    #     ⇒ 30s ≈ 2.2× p99，合法慢轮不会误杀；而"单次挂死"从最坏 180s 压到 30s
-    #   · search_kb 冷启（首次加载嵌入模型）实测 15.16s + 模型 3s ≈ 18s < 30s
-    # 总预算（秒）= 75：
-    #   · 合法最坏路径 ≈ 冷启 15s + 8 轮 × p90 4.7s ≈ 53s，留 ~40% 余量
-    #   · 8 轮 × T(30s) = 240s ⇒ 必须有总预算兜底，否则会吃满前端窗口
-    #   · 75 / 180 ≈ 42% ⇒ 距前端等待窗口还有 2.4 倍余量
-    DIAGNOSTIC_ROUND_TIMEOUT: float = 30.0
-    DIAGNOSTIC_TOTAL_TIMEOUT: float = 75.0
+    # ⚠️ `DIAGNOSTIC_ROUND_TIMEOUT` / `DIAGNOSTIC_TOTAL_TIMEOUT`
+    #   （诊断取证的两道墙钟闸）已随切片 1.8-c 的**诊断 ReAct 链**删除：
+    #   诊断 agent 与它的预算壳都不在了 ⇒ 这两个配置**没有任何消费者**
+    #   ⇒ 留着就是一个**改了不起任何事的旋钮**（规约决策 70：随功能同生共死）。
+    #   内核的工具循环用的是 `HARNESS_MAX_TOOL_CALLS_PER_STEP` 那一套（切片 3）。
 
     # ========== 员工侧 ReAct 循环（deepagents 路径）墙钟预算 ==========
-    # ⚠️ 为什么单独一份（而不是复用 DIAGNOSTIC_*）：诊断取证是"排障取证"
-    #   （8 轮、工具重、单轮可能到 10s+），员工侧是"带 MCP 工具回答业务问题"
-    #   （轮数更少、单轮更短）—— 同一把尺子量两件事会把合法的员工问答误杀。
+    # ⚠️ 为什么单独一份：排障取证是"取证"（工具重、单轮可能到 10s+），
+    #   员工侧是"带 MCP 工具回答业务问题"（轮数更少、单轮更短）——
+    #   同一把尺子量两件事会把合法的员工问答误杀。
     #
     # ⭐ 口径按实测定（2026-12-03 · QA 评审用生产 agent_traces 的 391 条 llm span 校准）:
     #   llm span 实测 p50 1.43s / p90 4.04s / p99 13.49s
@@ -140,10 +126,7 @@ class Settings(BaseSettings):
     # ⭐ 总预算取 **60s**（QA 评审建议 75s，这里取更紧的一个，理由三条）:
     #   1) 8 轮 × p90(4.04s) ≈ 32s ⇒ 60s 仍有 ~1.9 倍余量，合法任务不会被掐断
     #      （45s 只有 1.4 倍 ⇒ 那就是 QA 指出的"第 7~8 轮误杀"）
-    #   2) **必须窄于诊断侧的 DIAGNOSTIC_TOTAL_TIMEOUT(75s)** —— 否则"两条路径
-    #      两把尺子"就名存实亡（75 == 75 ⇒ 等于同一把尺子）。
-    #      守卫 tests/agents/test_qa_employee_loop_budget_review.py::N7 钉的就是这条
-    #   3) 8 轮 × 30s = 240s ⇒ 60s 让总闸真正有牙（不是摆设）
+    #   2) 8 轮 × 30s = 240s ⇒ 60s 让总闸真正有牙（不是摆设）
     # ⚠️ 别再拿"前端等待窗口 180s"当依据（QA 评审纠正）: 180s 是 **Playwright 的
     #   断言超时**，生产前端**没有**答案超时（只有用户主动停止的 AbortController）⇒
     #   真正的约束是"单轮闸 < MCP 工具默认超时 300s"与"总预算 < 轮数×单轮"。
@@ -174,8 +157,6 @@ class Settings(BaseSettings):
     #     （app/retrieval/mcp_client.py:407 DEFAULT_ACTION_TIMEOUT）。
     # 总预算 = 60s：8 轮 × p90(4.04s) ≈ 32s ⇒ 仍有 ~1.9 倍余量；
     #   8 轮 × T(30s) = 240s ⇒ 必须有总预算兜底，否则会吃满整个等待窗口。
-    #   ⚠️ 必须**窄于** DIAGNOSTIC_TOTAL_TIMEOUT=75s：员工路径是"带工具回答业务
-    #     问题"，不是"排障取证" ⇒ 尺子不能比诊断侧宽（守卫钉住这条）。
     # ⚠️ 已知的残留风险（不在本批范围）：已经开始的那一个写工具若自己挂死，
     #   仍会吃满 MCP 客户端的 300s ⇒ 单次请求最坏 = 总预算 60s + 一个工具 300s。
     #   收口它需要先补工具侧耗时计量（另一批次 C2-b）。
@@ -251,7 +232,7 @@ class Settings(BaseSettings):
     #   它**不是** pymilvus 的配置项, 而是**应用层**看门狗预算, 由调用点显式使用。
     #   为什么要: pymilvus 的 search 调用**没有默认 deadline** ——
     #   Milvus "连得上但不返回"(外接盘坏态实测)时它会永远阻塞,
-    #   于是五路召回的线程池 shutdown(wait=True) 跟着一起等 →
+    #   于是三路召回的线程池 shutdown(wait=True) 跟着一起等 →
     #   整个检索请求挂死, 而所有 except 降级分支都成了死代码。
     MILVUS_QUERY_BUDGET: float = 10.0
 
@@ -361,14 +342,12 @@ class Settings(BaseSettings):
     #   超时即按"索引不可用"降级(关键词路标记故障, 其余路继续作答)。
     BM25_INDEX_LOAD_BUDGET: float = 15.0
 
-    # ========== MCP 扩展源 ==========
+    # ========== MCP 工具源 ==========
     # ⚠️ MCP 的 tools/list 软预算/缓存 TTL(秒)。
     #   stdio 模式下**每次** tools/list 都要**拉起一个子进程**(实测每个 server
-    #   ~1.2s, 6 个内置 server ≈ 7s)。而"能力探测"(这个 server 到底有没有
-    #   检索类工具)本身就需要 tools/list —— 不缓存的话, 探测花的时间和直接
-    #   调用一样多, 探测就没有意义了。
-    #   所以工具列表按**连接参数指纹**缓存 TTL 秒, 由"注册中心发现"与
-    #   "第五路能力探测"**共享同一份** —— 一次发现, 两处用。
+    #   ~1.2s, 6 个内置 server ≈ 7s) —— 不缓存的话, 每次发现都要付这份钱。
+    #   所以工具列表按**连接参数指纹**缓存 TTL 秒, 供"注册中心发现"与
+    #   "工具调用前的 tools/list"**共享同一份** —— 一次发现, 两处用。
     #   拓展页的「测试」按钮走**不缓存**的探活(用户就是要看此刻的真实状态)。
     MCP_TOOL_DISCOVERY_TTL: float = 300.0
 
@@ -427,17 +406,19 @@ class Settings(BaseSettings):
     # ⭐ 键名白名单 = SUPER_AGENT_SWITCH_KEYS —— 不在表里的键 PUT 一律拒绝,
     #   否则"可写任意配置"就是一个隐藏的注入面。
     # ⭐ 逃生舱纪律: 任一开关关闭时对应机制行为与未上线**逐字一致**。
+    # ⚠️⚠️ 2026-12-06 切片 1: `super_agent.speculative` **已摘除** ——
+    #   投机执行（对话中后台预跑只读任务）随旧编排退役，机制已不存在，
+    #   只剩一个**能开、什么都不做**的旋钮 ⇒ 摘掉它（假旋钮比不展示更误导）。
+    #   watchdog 里那段「扫超时投机任务」的清理逻辑保留（无投机任务时是空转）。
     SUPER_AGENT_SWITCH_KEYS: tuple[str, ...] = (
         "super_agent.watchdog",
         "super_agent.trigger",
-        "super_agent.speculative",
         "super_agent.context_budget",
     )
     # 默认全关: 新机制默认不改变任何既有行为（与 TASK_SCHEDULER_ENABLED 同款理由）
     SUPER_AGENT_SWITCH_DEFAULTS: dict[str, bool] = {
         "super_agent.watchdog": False,
         "super_agent.trigger": False,
-        "super_agent.speculative": False,
         "super_agent.context_budget": False,
     }
     # 开关读取的 TTL 内存缓存窗口(秒): 改开关不必重启, 最多延迟本窗口生效

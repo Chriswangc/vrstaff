@@ -44,6 +44,20 @@
   ⇒ 「将来新增路由忘了归类」这个洞由**枚举守卫**兜
   （tests/test_slice1_migration_gate.py 遍历全量路由逐条断言 503）：
   守卫比运行时兜底更强 —— 它让 CI 变红，而中间件只是默默放过。
+
+⭐⭐ **停用一个新功能要改两处，不是一处**（2026-12-06 桶 H 实测踩到）：
+  `DISABLED_PATHS` **不是**「加个前缀就生效」的开关 —— 闸门长在**路由类**上
+  ⇒ 只有**用 `route_class=SliceDisabledRoute` 建的 router** 才会被拦住。
+  ⇒ 只往 `DISABLED_PATHS` 里加 `/api/admin`，**什么都不会发生**：
+    `admin.py` / `documents.py` 用的是默认 `APIRoute` ⇒ 它们的路由**不带闸门**
+    ⇒ 停用**静默失效**（没有报错，功能照常服务）。
+  ⇒ 正确做法**两处都要**：
+     ① `DISABLED_PATHS` 加前缀（决定「哪些路径该停」）；
+     ② 该功能的 router 建的时候 `route_class=SliceDisabledRoute`
+        （决定「闸门真的长在它身上」）。
+  ⇒ 这也是**枚举守卫**存在的理由：它扫**全量路由**逐条断言 503 ⇒
+    「只加了前缀、忘了改路由类」这种半吊子状态会**立刻变红**
+    （而不是等到用户发现「功能其实还开着」）。
 """
 
 from __future__ import annotations

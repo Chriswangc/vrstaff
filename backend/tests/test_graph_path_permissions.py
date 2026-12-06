@@ -207,34 +207,66 @@ class TestGraphRagAppliesTheFilter:
     """验证 graph_rag 真的调用了它 —— 源码 grep 守不住运行时接线"""
 
     def test_graph_rag_imports_and_calls_filter(self):
-        from app.retrieval import graph_rag
+        """图谱路必须**真的调用**权限过滤, 且必须**先过滤再读内容**。
 
-        # ⭐ 并发化后图谱路逻辑在 _recall_graph worker 里 (2026-10-01)
-        src = __import__("inspect").getsource(graph_rag._recall_graph)
-        assert "filter_visible_nodes" in src, \
-            "图谱路必须调用权限过滤, 否则图谱路无权限边界"
-        # 过滤必须发生在**取内容之前**
-        assert src.index("filter_visible_nodes") < src.index(
-            'node.get("description")'
-        ), "必须先裁掉无权节点再读它的内容, 顺序反了等于先读进内存再判断"
-
-    def test_permission_ordering_invariant_holds(self):
+        ⚠️ 2026-12-06 (切片 1 台账 F): 这条守卫升级为 **AST 判据** ——
+        原来它是字符串搜 `"filter_visible_nodes" in getsource(_recall_graph)`,
+        而 `_recall_graph` 的**注释里就写着这个词**(说明"下面 filter_visible_nodes
+        再校验一次") ⇒ **把调用删掉、只留注释**这种变异照样绿。
+        实测: 探针把 `visible = filter_visible_nodes(...)` 整段换成
+        `visible = list(raw_nodes)`, 本守卫仍然全绿 ⇒ 那时的它是装饰。
+        （同款教训见桶 E 的 `test_judgment_thresholds.py`: 注释里写着常量名。）
         """
-        ⭐ AGENTS.md 不变量: 判定门控必须排在权限过滤之后。
-        门控在权限过滤之前 = 给越权数据开一条进 prompt 的通道。
-
-        ⭐ 并发化后过滤在 _recall_graph worker、门控在 hybrid_retrieve 融合段
-        —— 二者分处两个函数, 以**模块级源码顺序**守这条不变量
-        (worker 定义在先且必在门控段落之前被 await 汇合)。
-        """
+        import ast
         import inspect
 
         from app.retrieval import graph_rag
 
-        src = inspect.getsource(graph_rag)
-        assert src.index("filter_visible_nodes") < src.index(
-            "judgment_gate.gate_passages"
-        ), "门控必须排在图谱权限过滤之后"
+        src = inspect.getsource(graph_rag._recall_graph)
+        tree = ast.parse(src)
+
+        # ① 必须有**真实的调用**(注释不算)
+        filter_calls = [
+            node
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "filter_visible_nodes"
+        ]
+        assert filter_calls, (
+            "图谱路必须调用权限过滤, 否则图谱路无权限边界"
+        )
+
+        # ② 过滤必须发生在**取内容之前**
+        content_reads = [
+            node.lineno
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "get"
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == "node"
+            and node.args
+            and isinstance(node.args[0], ast.Constant)
+            and node.args[0].value == "description"
+        ]
+        assert content_reads, "图谱路没读节点内容? (判据本身失效了)"
+        assert min(c.lineno for c in filter_calls) < min(content_reads), (
+            "必须先裁掉无权节点再读它的内容, 顺序反了等于先读进内存再判断"
+        )
+
+    # ⚠️ 2026-12-06 (切片 1 台账 F): 原来的
+    #   `test_permission_ordering_invariant_holds`(判定门控必须排在权限过滤之后)
+    #   整条**删除**(R1), 理由:
+    #     · 它守的是「判定门控 vs 权限过滤」的相对次序;
+    #     · 判定层已随旧编排搬进**教学包** app/learn/l5_typed_judgment/_impl/,
+    #       生产路径(app/retrieval/graph_rag.py)已无任何门控调用 ⇒
+    #       被比较的两端少了一端, 不变量随功能同生共死;
+    #     · 那条不变量里**还活着的一半**(权限过滤必须早于读节点内容)
+    #       由同类的 `test_graph_rag_imports_and_calls_filter` 覆盖 ——
+    #       它断言的正是 "filter_visible_nodes 出现在 node.get('description') 之前",
+    #       比原来那条**更直接**（原来跨函数比模块源码顺序）。
+    #   ⇒ 没有留下无人守的性质。
 
 
 class TestPermissionRuleMatchesGraphApi:

@@ -361,7 +361,7 @@ def _isolate_sqlite(tmp_path, monkeypatch):
 #     · test_admin_api.admin_token 断言 seed_initial_admin() 返回密码,
 #       即断言 admin **不存在**
 #   两者不可能同时满足, 全局种子导致该文件 16 条 ERROR。
-#   改为在需要用户的测试内部自行建号(见 test_weknora_search_endpoint._auth_headers),
+#   改为在需要用户的测试内部自行建号(见 test_profile_endpoint.auth_headers),
 #   与本 fixture "只管隔离、不管业务数据" 的职责一致。
 
 

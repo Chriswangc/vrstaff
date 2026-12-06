@@ -15,12 +15,18 @@
   **静默回落**最贵的地方: 它不报错, 只是让上游断言变成一句假话。
 
 所以这里把它变成自动守卫:
-  R1 脚本里的每个 tool_name 都能在真实 MCP server / 内置工具里找到
+  R1 脚本里的每个 tool_name 都能在**模型可见**的工具清单里找到
   R2 required 参数齐全 (少参数会让工具调用在执行期报 schema 错)
   R3 剧本覆盖审批闭环真正需要的那几个动作(防止改脚本时漏掉关键项)
 
 对应 SPEC: docs/e2e-testing.md §7 第 2 项「fake LLM stub server」
-================================================================
+
+切片 1 迁移说明 (2026-12-06):
+  · 旧编排的派单工具 (ask_knowledge / ask_troubleshoot) 与结构化输出工具
+    (IntentResult) 已随 app/agents/ 一起删除 ⇒ 模型当前可见的工具是
+    **内核的 5 个内置工具** + (切片 2/3 恢复后的) **MCP 命名空间工具**。
+  · 「剧本的 IntentResult 参数必须与 pydantic 模型逐字段对齐」这条守卫
+    随**意图结构化输出**这个功能一起没了 (内核没有结构化输出节点) ⇒ R1 删。
 """
 
 import ast
@@ -69,51 +75,12 @@ def _mcp_tool_names() -> set[str]:
     return names
 
 
-def _builtin_tool_names() -> set[str]:
-    """内置工具名 (`@tool` / `@tool(...)` 装饰的函数)。
-
-    扫 app/agents 全树: 工具不只在 agents/tools/ 下 —— diagnostic_tools.py
-    里也有一批(排障路径的 search_code_tool 等)。只扫一个子目录会让
-    守卫把合法工具报成"不存在"。
-    """
-    import glob
-
-    names: set[str] = set()
-    root = os.path.join(os.path.dirname(__file__), "..", "app", "agents")
-    for path in glob.glob(os.path.join(root, "**", "*.py"), recursive=True):
-        tree = ast.parse(open(path, encoding="utf-8").read())
-        for node in ast.walk(tree):
-            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                continue
-            for deco in node.decorator_list:
-                target = deco.func if isinstance(deco, ast.Call) else deco
-                if isinstance(target, ast.Name) and target.id == "tool":
-                    names.add(node.name)
-    return names
-
-
-def _dispatch_tool_names() -> set[str]:
-    """supervisor 的派单工具名, 取自 **profile 声明**。
-
-    ⚠️ 这批工具 AST 扫不到, 也不是 @tool 装饰的: 它们由
-    supervisor._build_agent_tools 在运行期按 `profile.intents[].tool_name`
-    动态造出来(是路由信号, 不是执行器)。所以这里 import profile 取名,
-    而不是猜一个前缀。
-    """
-    try:
-        from app.domain.loader import get_profile
-
-        return {s.tool_name for s in get_profile().intents if s.tool_name}
-    except Exception as exc:  # noqa: BLE001 - 守卫自身失效要说清, 不能静默放行
-        raise AssertionError(f"取派单工具名失败 (profile 不可用?): {exc}") from exc
-
-
 def _namespaced_mcp_tool_names() -> set[str]:
     """**模型实际看到**的 MCP 工具名, 按装配时的前缀规则推导。
 
     ⭐ 这条是 2026-10-10 踩坑换来的: 只验"名字存在于某个源"是不够的 ——
-    mcp_client.py:550 给每个 MCP 工具加了 `mcp_{server_label}_{tool}` 前缀,
-    而 employees.py:107 传入的 server_label 就是扩展 id, 模型看到的是
+    mcp_client.py 给每个 MCP 工具加了 `mcp_{server_label}_{tool}` 前缀,
+    而员工路径传入的 server_label 就是扩展 id, 模型看到的是
     `mcp_finance_server_submit_reimbursement`。脚本写裸名时, 只比对源码
     函数名的守卫照样绿, 而线上永远不命中 → 静默回落纯文本 →
     审批用例报出"风险闸失效"这种指错方向的结论。
@@ -132,23 +99,17 @@ def _namespaced_mcp_tool_names() -> set[str]:
     return {f"mcp_{label}_{tool}" for label in labels for tool in _mcp_tool_names()}
 
 
-def _structured_output_tool_names() -> set[str]:
-    """`with_structured_output` 的**结构化输出工具名**(第三类调用点)。
-
-    ⭐ 这类名字既不是 @tool 也不是 MCP, 而是 pydantic 模型直接当 function
-    schema 传给模型(intent.py::IntentResult / entity.py::ExtractedEntities)。
-    漏掉这一类, 守卫会把正确的剧本判成"引用了不存在的工具"。
-    """
-    names: set[str] = set()
-    try:
-        from app.agents.entity import ExtractedEntities
-        from app.agents.intent import IntentResult
-
-        names.add(IntentResult.__name__)
-        names.add(ExtractedEntities.__name__)
-    except Exception as exc:  # noqa: BLE001
-        raise AssertionError(f"取结构化输出模型失败: {exc}") from exc
-    return names
+#: 旧编排遗留的工具名 —— 模型当前**看不到**它们(旧 supervisor / intent 节点已删)。
+#: ⚠️ 这些名字还在 backend/scripts/dev/fake_llm_server.py 里(该文件不在本桶
+#:    的可改范围) ⇒ 由 test_legacy_orchestration_scripts_are_absent 盯着。
+LEGACY_ORCHESTRATION_TOOL_NAMES = frozenset(
+    {
+        "IntentResult",       # 旧意图节点的结构化输出工具
+        "ExtractedEntities",  # 旧实体抽取节点的结构化输出工具
+        "ask_knowledge",      # 旧 supervisor 的派单工具
+        "ask_troubleshoot",   # 旧 supervisor 的派单工具
+    }
+)
 
 
 class TestFakeLLMScripts:
@@ -157,77 +118,69 @@ class TestFakeLLMScripts:
 
         拼错或漏命名空间前缀的后果是**静默回落纯文本**(见文件头), 不报错。
         """
-        known = (
-            _mcp_tool_names()
-            | _builtin_tool_names()
-            | _dispatch_tool_names()
-            | _namespaced_mcp_tool_names()
-            | _structured_output_tool_names()
-            | _kernel_tool_names()
-        )
+        known = _kernel_tool_names() | _mcp_tool_names() | _namespaced_mcp_tool_names()
         assert known, "工具扫描全空 —— 扫描方式本身坏了"
         unknown = [s.tool_name for s in DEFAULT_SCRIPTS if s.tool_name not in known]
         assert not unknown, (
             f"假 LLM 脚本引用了模型看不到的工具: {unknown}。\n"
             f"可见 MCP 全名(带前缀): {sorted(_namespaced_mcp_tool_names())}\n"
-            f"可见内置工具: {sorted(_builtin_tool_names())}\n"
-            f"可见派单工具: {sorted(_dispatch_tool_names())}\n"
             f"可见内核工具: {sorted(_kernel_tool_names())}\n"
-            f"可见结构化输出工具: {sorted(_structured_output_tool_names())}"
+            f"可见 MCP 裸名: {sorted(_mcp_tool_names())}"
         )
 
-    def test_action_scripts_use_namespaced_names(self):
-        """R1b: 带参脚本必须用**带前缀的全名**, 不能写裸名。
+    def test_kernel_script_tool_names_are_real(self):
+        """⭐ 内核剧本的工具名必须是**内核 bind 的真名**。
 
-        单列一条是因为它是最隐蔽的那种错: 上面的集合同时收了裸名,
-        所以"写了裸名"能通过 R1 —— 但模型永远看不到裸名。
+        内核是 `bind_tools` 直绑 ⇒ 模型看到的就是裸名; 手抄一份名单会随
+        内核演进悄悄过期, 而过期的症状是「静默回落纯文本」。
         """
-        args_scripts = [s for s in DEFAULT_SCRIPTS if s.args]
-        # 只有 **MCP 工具**才需要 mcp_ 前缀; 派单工具、结构化输出工具与
-        # **内核内置工具**都不带（内核是 `bind_tools` 直绑，模型看到的就是裸名）。
-        exempt = _dispatch_tool_names() | _structured_output_tool_names() | _kernel_tool_names()
-        for script in args_scripts:
-            if script.tool_name in exempt:
-                continue
-            assert script.tool_name.startswith("mcp_"), (
-                f"{script.tool_name} 看起来是裸名 —— MCP 工具装配时会加 "
-                f"mcp_{{server}}_{{tool}} 前缀(mcp_client.py:550), 模型看不到裸名"
-            )
+        known = _kernel_tool_names()
+        assert known, "内核工具扫描为空 —— 扫描方式本身坏了"
+        kernel_scripts = [
+            s
+            for s in DEFAULT_SCRIPTS
+            if s.tool_name in known
+            or s.tool_name in {"knowledge_search", "document_read", "graph_query",
+                               "ask_user", "transfer_to_human"}
+        ]
+        assert kernel_scripts, "剧本里一个内核工具都没有 —— 离线路径走不到内核"
+        unknown = [s.tool_name for s in kernel_scripts if s.tool_name not in known]
+        assert not unknown, (
+            f"剧本里的内核工具名 {unknown} 不在 app/kernel/tools.py 的 bind 清单里 —— "
+            f"模型看不到 ⇒ 静默回落纯文本。实际可见: {sorted(known)}"
+        )
 
-    def test_intent_script_matches_pydantic_schema(self):
-        """⭐ 剧本里的 IntentResult 参数必须与 pydantic 模型**逐字段对齐**。
+    def test_no_bare_mcp_tool_names_in_scripts(self):
+        """⭐⭐ 带参脚本**不许写 MCP 裸名** —— 必须是 `mcp_{server}_{tool}` 全名。
 
-        2026-10-10 实测: 剧本里没写 IntentResult 时, 假 LLM 回落纯文本 →
-        intent 节点拿不到分类 → 一律落 general_conversation **短路** →
-        整条链没有检索节点 → 对话不发 sources。那种失败看起来像
-        "检索链路坏了", 真因只是分类这步没喂对。
-
-        字段少了更隐蔽: with_structured_output 返回 None, **同样是静默回落**。
-        所以这里对着真模型校验字段名, 而不是照抄一份"看起来对"的字典。
+        单列一条是因为它是最隐蔽的那种错: R1 的集合同时收了裸名,
+        所以"写了裸名"能通过 R1 —— 但模型永远看不到裸名(装配时加前缀)。
         """
-        from app.agents.intent import IntentResult
-
-        script = next((s for s in DEFAULT_SCRIPTS if s.tool_name == "IntentResult"), None)
-        assert script is not None, (
-            "剧本里没有 IntentResult —— 对话会一律落 general_conversation 短路, "
-            "检索节点永远不进, sources 事件永远不发"
+        bare = _mcp_tool_names()
+        assert bare, "MCP 工具扫描为空 —— 扫描方式本身坏了"
+        offenders = [
+            s.tool_name
+            for s in DEFAULT_SCRIPTS
+            if s.tool_name in bare and s.args
+        ]
+        assert not offenders, (
+            f"剧本里写了 MCP 裸名 {offenders} —— MCP 工具装配时会加 "
+            f"mcp_{{server}}_{{tool}} 前缀, 模型看不到裸名 ⇒ 静默回落纯文本"
         )
 
-        model_fields = set(IntentResult.model_fields)
-        given = set(script.args)
-        missing = model_fields - given
-        assert not missing, (
-            f"IntentResult 剧本缺字段 {sorted(missing)} —— "
-            f"pydantic 校验会拒掉整个结构化结果, 表现为静默回落纯文本。"
-            f"模型字段: {sorted(model_fields)}"
-        )
-        # intent 值本身也要在 domain profile 声明的闭集里
-        from app.domain.loader import get_profile
-
-        valid = {s.id for s in get_profile().intents}
-        assert script.args["intent"] in valid, (
-            f"剧本里的 intent={script.args['intent']!r} 不在 profile 闭集 {sorted(valid)} —— "
-            f"会被 _normalize_intent 拒掉并落兜底分支(故障点离现场很远)"
+    def test_mcp_scripts_use_namespaced_names(self):
+        """⭐ MCP 家族的剧本名必须**逐字**等于装配后的可见名。"""
+        namespaced = _namespaced_mcp_tool_names()
+        assert namespaced, "MCP 可见名集合为空 —— 扫描方式本身坏了"
+        offenders = [
+            s.tool_name
+            for s in DEFAULT_SCRIPTS
+            if s.tool_name.startswith("mcp_") and s.tool_name not in namespaced
+        ]
+        assert not offenders, (
+            f"剧本里的 MCP 工具名 {offenders} 不是任何 server 的可见全名 —— "
+            f"拼错 server_label 或 tool 名 ⇒ 模型看不到。\n"
+            f"可见全名: {sorted(namespaced)}"
         )
 
     def test_repeated_call_is_answered_with_text_to_terminate_loop(self):
@@ -238,7 +191,7 @@ class TestFakeLLMScripts:
         任务 FAILED, 用例报"超出最大工具步数"。真实 LLM 是"看到工具
         结果就总结收尾", 所以假 LLM 必须照抄这个行为。
 
-        ⚠️ 历史消息形状按**生产真实形状**构造 (employees.py:506):
+        ⚠️ 历史消息形状按**生产真实形状**构造:
            `ToolMessage(content=..., tool_call_id=...)` 没有 name 字段,
            只能靠 tool_call_id 关联到 assistant.tool_calls 才知道是哪个
            工具被调过。用带 name 的理想消息来测, 会让守卫绿在假形状上。
@@ -292,17 +245,26 @@ class TestFakeLLMScripts:
         )
 
     def test_script_args_cover_required_params(self):
-        """R2: 带参脚本必须给齐 required 参数, 否则执行期才报 schema 错。"""
+        """R2: 带参脚本必须给齐 required 参数, 否则执行期才报 schema 错。
+
+        ⚠️ 匹配用**后缀**: 剧本里的名字带 `mcp_{server}_` 前缀,
+        写成 `== "submit_reimbursement"` 会**永远不匹配** ⇒ 这条守卫会静默退化成
+        空转(绿，但什么都没守)。
+        """
+        checked = 0
         for script in DEFAULT_SCRIPTS:
             if not script.args:
                 continue
-            assert isinstance(script.args, dict), script
-            # 已知需要必填参数的三个写操作
-            if script.tool_name == "submit_reimbursement":
+            if script.tool_name.endswith("submit_reimbursement"):
+                checked += 1
                 for key in ("employee_name", "amount", "category"):
                     assert key in script.args, (
                         f"submit_reimbursement 缺必填参数 {key}: {script.args}"
                     )
+        assert checked, (
+            "剧本里没有 submit_reimbursement —— R2 这条守卫没有作用对象, "
+            "等于空转"
+        )
 
     def test_approval_loop_action_is_scripted(self):
         """R3: 审批闭环用例依赖的 EXTERNAL 动作必须在剧本里。
@@ -314,4 +276,23 @@ class TestFakeLLMScripts:
         names = {s.tool_name for s in DEFAULT_SCRIPTS}
         assert "mcp_finance_server_submit_reimbursement" in names, (
             f"审批闭环所需的 submit_reimbursement 不在剧本里: {sorted(names)}"
+        )
+
+    def test_legacy_orchestration_scripts_are_absent(self):
+        """⭐ 旧编排的剧本工具名必须**已经清干净**。
+
+        留着它们不会报错, 只是**永远命中不了** —— 但它们让人以为
+        "旧编排的链路还有剧本兜底", 排查时会被带偏。
+        """
+        offenders = sorted(
+            {
+                s.tool_name
+                for s in DEFAULT_SCRIPTS
+                if s.tool_name in LEGACY_ORCHESTRATION_TOOL_NAMES
+            }
+        )
+        assert not offenders, (
+            f"假 LLM 剧本里还留着旧编排工具名 {offenders} —— "
+            "这些工具已随 app/agents/ 与旧 supervisor 一起删除, "
+            "剧本留着它们只是误导(永远命中不了)"
         )
