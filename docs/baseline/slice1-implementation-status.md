@@ -697,7 +697,7 @@ A–E 的清单里 ⇒ 全量回归才把它们暴露出来（**26 failed**）�
 | 门禁 | 同上 | 新增三条指标：**条款覆盖率 / 脱敏率 / 转人工落点**（决策 54） |
 | 守卫 | `backend/tests/evaluation/test_pack_golden_checks.py`（新，16 条）+ `backend/tests/test_pack_golden_set_contract.py`（10 条） | 检查层行为 + 接线（**原 strict xfail 转正**） |
 | 探针 | **新** `backend/scripts/dev/probe_pack_golden_checks_red.py` | **8 条变异全部自证红**（隔离副本模式，工作树一个字节没动） |
-| 离线档 | **新** `backend/scripts/dev/run_pack_golden_offline.py` + `docs/baseline/slice1-pack-golden-offline.json` | 在**没有真模型**的环境里证明"48 条真的跑完了、每条的断言真的执行了" |
+| 跑批脚本 | **新** `backend/scripts/dev/run_pack_golden.py`（`--mode offline\|real`）+ 产物 `docs/baseline/slice1-pack-golden-{offline,real}.json` | 离线档在**没有真模型**的环境里证明"48 条真的跑完了、每条的断言真的执行了"；真模型档给出**内容**指标 |
 
 ### (2) ⭐ 判据的性质决定它能不能否决
 
@@ -716,7 +716,7 @@ A–E 的清单里 ⇒ 全量回归才把它们暴露出来（**26 failed**）�
 1. **`settings` 是 import 期快照** ⇒ "先 import app、再设 `os.environ`"**不生效**
    ⇒ 评估把 checkpointer / 会话库写进了**生产数据目录**
    （实测 `C:/vrstaff-data/packs/it_support/checkpoints.db` 被写脏）。
-   ⇒ 修法（写进 `run_pack_golden_offline.py` 的结构里）：
+   ⇒ 修法（写进 `run_pack_golden.py` 的结构里）：
    **先设 env → 再 import app**，并在跑之前**断言**派生路径确实落在临时目录里
    （不落在就中止）。⚠️ E2E 之所以没踩这个坑，是因为它起的是**子进程**
    （env 在进程启动前就位）。
@@ -855,7 +855,7 @@ A–E 的清单里 ⇒ 全量回归才把它们暴露出来（**26 failed**）�
 | 4 | `e2e_retrieval_evidence` 的去留**仍未定** | 规约决策 77 明确"待定"；需在 1.7 决定"E2E 证据通道"是否保留 |
 | 5 | 旧 `app/graph/state.py`（32 键）与新 `app/kernel/state.py`（22 键）**并存** | 旧图在 1.8 被删时一起删；并存期间两套 state 各有守卫（旧的扫 `agents/**`+`graph/**`，新的扫 `kernel/**`） |
 
-### 3.3 ⭐ 本轮**实测撞到**的一处真缺陷：`graph_query` 的包过滤谓词会插错位置
+### 3.3 ⭐ 本轮**实测撞到**并**当场修掉**的一处真缺陷：`graph_query` 的包过滤谓词插错位置
 
 **症状**（离线档跑 48 条时在内核日志里抓到，Neo4j 在位时必现）：
 
@@ -864,23 +864,35 @@ A–E 的清单里 ⇒ 全量回归才把它们暴露出来（**26 failed**）�
 " WHERE p.pack_id = $pack_id RETURN p, type(r) AS relationshipType, related, labels(related) AS relatedLabels"
 ```
 
-**根因**：`app/kernel/graph_tool.py::_inject_pack_filter`（第 70–92 行）把包过滤谓词
+**根因**：`app/kernel/graph_tool.py::scope_cypher` 把包过滤谓词
 插在**最后一个 RETURN 之前**。当生成的 Cypher 里有 `WITH` 子句时
 （`MATCH … WITH … RETURN …`），插进去的位置变成
 `WITH … WHERE p.pack_id = $pack_id RETURN …` ⇒ **WHERE 跟在 WITH 后面** ⇒ 语法错。
 
 ⚠️ 该函数自己的 docstring 已经写了"猜测 WHERE 子句在哪里结束是不可靠的" ——
 但它只处理了「有 WHERE / 没有 WHERE」两种形状，**没处理 WITH**。
-⇒ 谓词应当挂在**第一个 MATCH 的模式之后**，而不是"最后一个 RETURN 之前"。
+⇒ 谓词应当挂在**第一个 MATCH 的模式之后**（或并进那个 MATCH 已有的 WHERE 子句）。
 
-**本轮不修的理由**（不是"没看见"）：
-1. 这条路**整体还没通** —— 包图谱种子尚未进 Neo4j（§5 第 2 条，切片 2 的活），
-   ⇒ `graph_query` 现在就算语法对了也查不到东西；
-2. 正确的改法要动 **Cypher 子句解析**（找第一个 MATCH 模式结束的位置），
-   属于**独立的一处改动 + 独立的一次验证**，不该混进「评估接线」这一轮；
-3. 它的失败是**可见的**（错误文本回给模型 + 日志红字），不是静默失效。
+**为什么它能活这么久**：`scope_cypher` **一个测试都没有** ⇒ 没人守。
 
-⇒ 归属：**切片 2**（图谱种子进 Neo4j 时一并修），本轮**只记不改**。
+**修法**（本轮，配额恢复后的同一轮里一并做掉）：
+
+1. `scope_cypher` 改成按**子句边界**插入：找出**第一个 MATCH** 子句的结束处
+   （下一个顶层子句关键字），有 WHERE 就并进那个 WHERE 子句（`AND`），
+   没有就插 `WHERE`；连 MATCH 都没有 ⇒ **原样返回**（不瞎猜）。
+2. ⭐ 新增 `_mask_literals()`：把字符串字面量/反引号标识符的内容换成**等长空格**
+   ⇒ 字面量里的 `RETURN` 不会被当成子句边界（`MATCH (n {title:'RETURN me'})`）。
+3. 新守卫 `backend/tests/kernel/test_graph_tool_pack_filter.py`（**9 条**）
+   + 探针 `backend/scripts/dev/probe_graph_tool_pack_filter_red.py`
+   （**4 条变异全部自证红**）。
+
+⚠️ 探针当场抓到自己的一条**坏变异**：把「已有 WHERE 时并进 WHERE 子句」改成
+「也插在最后一个 RETURN 之前」，在**只有 WHERE…RETURN** 的形态上输出**完全相同**
+⇒ 守卫仍绿 ⇒ 那条变异**没有破坏被测性质的逆命题**（项目纪律：坏变异打不红任何东西）。
+⇒ 把那条变异的靶子换成「WHERE + WITH」的形态才真正变红。
+
+⇒ 本轮**已修**。⛔ 但**图谱路整体仍未通**：包图谱种子尚未进 Neo4j
+（§5 第 2 条，切片 2 的活）⇒ 即使语法对了也查不到东西。
 
 ---
 
@@ -929,10 +941,10 @@ A–E 的清单里 ⇒ 全量回归才把它们暴露出来（**26 failed**）�
 |---|---|---|
 | 1 | 凭据吊销/轮换 | ✅ **不需要** —— 本轮未新增任何凭据；`.env.example` 的 4 枚 `sk-…` 经核实是占位符 |
 | 2 | 包图谱种子进 Neo4j（§3.1 第 3 条）需要真实 Neo4j 在位 | ⏳ 待验收（切片 2） |
-| 3 | 10 条真实模型冒烟 | ✅ **已补上并跑过**（§2.20）：文件此前不存在，2026-12-06 补写后 **10 passed**（MiniMax-M3 真模型，136s）；账目落 `docs/baseline/slice1-real-llm-smoke.json`（54 次 LLM 调用 / in 101,568 / out 6,112 token）。⛔ **仍缺**：「token 不高于基线的 60%」的**基线数**（切片 0 决定不采）⇒ 现在只有绝对值，比例待基线补齐后再算。⚠️ **本轮无法复跑**：实测端点返回 **HTTP 429「已达到 Token Plan 用量上限」** ⇒ 「10 passed」是**上一轮**的实测，verifier 侧未能独立复现 |
-| 3d | ⭐ **需要人工操作：MiniMax Token Plan 额度已用尽** | 2026-12-06 实测 `POST {LLM_BASE_URL}/chat/completions` 返回 **429 `已达到 Token Plan 用量上限：…（2056）`** ⇒ 真模型冒烟本轮**跑不了**（10 条全部按设计 skip） | ⏳ **等人工**：充值/升级 Token Plan（或换 `LLM_PROVIDER` + 对应 key）后重跑 `pytest tests_e2e/test_real_llm_smoke.py`；账目 JSON 里的 `verdict` 会从 `incomplete` 变 `complete` |
+| 3 | 10 条真实模型冒烟 | ✅ **已补上并跑过**（§2.20）：文件此前不存在，2026-12-06 补写后 **10 passed**（MiniMax-M3 真模型，136s）；账目落 `docs/baseline/slice1-real-llm-smoke.json`。⭐ **2026-12-06 22:34 配额恢复后本轮又跑了一次：10 passed（157.48s）**，账目刷新为 **42 次 LLM 调用 / in 138,890 / out 7,997 token**，`verdict: "complete"`、`skipped_by_quota: []`。⛔ **仍缺**：「token 不高于基线的 60%」的**基线数**（切片 0 决定不采）⇒ 现在只有绝对值，比例待基线补齐后再算 |
+| 3d | ✅ **MiniMax Token Plan 额度已恢复** | 2026-12-06 22:34 实测 `POST {LLM_BASE_URL}/chat/completions` 返回 **HTTP 200**（model `MiniMax-M3`）⇒ 上一轮记的「429 已用尽」**已解除** | ✅ **已解除** ⇒ 真模型冒烟与 48 条内容档本轮都真跑了（见第 3、4 条） |
 | 3b | ⭐ **包语料没进索引**（§2.20 实测暴露） | `app/kernel/importer.py::import_pack_documents` **没有任何生产调用方**（只有测试调过）⇒ 新部署里内核检索恒空 ⇒ 真模型会反复检索、把工具步预算用满（实测 10 次 LLM 调用）。规约承诺的「典型问答 2 次 LLM」要等语料进索引后才成立 | ✅ **已修**（§2.21(2)）：启动期接线（规约决策 47）+ 词法路不依赖向量库 + 新守卫 `tests/test_pack_import_wiring_guard.py` + E2E 显式开启词法路 |
-| 3c | ⭐ **verifier 看到的「1 failed」未定位** | 2026-12-06 verifier 跑真模型冒烟得到「2 passed / 7 skipped / **1 failed**」，那条失败**至今没定位**（配额耗尽叠加未知失败）⇒ 本轮没复跑（配额） | ⛔ **未跑**（配额）⇒ 台账只写「未跑」；配额恢复后重跑并把 `verdict` 写进账目 JSON |
-| 3e | ⚠️ **旧账目 JSON 没有 `verdict` 字段** | `docs/baseline/slice1-real-llm-smoke.json` 是上一轮（10 passed / 0 skip）的产物，`verdict` 字段是**本轮**才加的 ⇒ 那份文件对应的是一次**完整**跑 | ℹ️ 下次重跑会自动带上 `verdict` / `skipped_by_quota`；本轮**不手改**那份生成产物（手改生成物会被守卫判红） |
+| 3c | ⭐ **verifier 看到的「1 failed」** | 2026-12-06 verifier 跑真模型冒烟得到「2 passed / 7 skipped / **1 failed**」。⛔ **当时的日志已不可得 ⇒ 无法确证成因**；最可能是「**配额耗尽但 SSE 没产生 error 事件**」⇒ 用例红成假红（该路径本轮已修为「按配额逐条记账」）。**配额恢复后整档 10/10 通过 ⇒ 那条失败不再复现** | ✅ **已定位到"不再复现"**：配额恢复后整档 10 passed（157s），账目 `verdict: complete` / `skipped_by_quota: []`。⚠️ 但**当时的失败原因仍无证据** ⇒ 台账不写"已查明根因"，只写"不再复现" |
+| 3e | ⚠️ **旧账目 JSON 没有 `verdict` 字段** | ✅ **已解决**：配额恢复后重跑，账目 JSON 现在带 `verdict: "complete"` / `skipped_by_quota: []` / `totals`（42 次调用 / in 138,890 / out 7,997） | ℹ️ 账目是**生成产物**（不手改，改了会被守卫判红） |
 | 4 | ⭐ **切片 1 验收第一条「IT 包黄金集通过」——接线已完成，内容仍缺真模型** | 规约验收表第 1 条是「**IT 包黄金集通过**」。实测：<br>· ✅ **结构/契约绿**：`--dry-run`（48 条结构检查）通过；`--suite task`（动作守门）**9/9** 通过；`tests/test_pack_golden_set_contract.py` **10 passed**<br>· ✅ **接线**（本轮完成，§2.22）：评估 runner 的输入源已切到**包声明的** `packs/it_support/eval/golden.yaml`（新口径），新增确定性检查层 `app/evaluation/pack_golden.py` 与新口径门禁指标；原 strict xfail **已转正**<br>· ✅ **断言真的执行**（本轮完成）：离线档 **48/48 条跑完**、0 条执行失败（假 LLM 档，产物 `docs/baseline/slice1-pack-golden-offline.json`，`verdict=wiring_verified_offline`）<br>· ⛔ **内容**：48 条**内容**跑要真模型 + Milvus ⇒ 仍跑不了（配额 429 / 本地模型未下载）⇒ 离线档的通过率**不作内容结论** | ⏳ 内容仍需人工：MiniMax 配额恢复后跑 `python -m app.evaluation.runner`（真模型档）⇒ 把内容指标补进账目。⚠️ 离线档的 `keyword_coverage_avg` 是**回声提问**的产物（见 §2.22(3) 第 3 条）⇒ 不许当内容结论 |
 | 4 | `shard_seconds` / `baseline_seconds` 仍是上一轮全量的实测值 | ⚠️ 本轮**没跑全量变异轮**（变异矩阵已冻结且从 PR 门禁摘掉）⇒ 不许手抄冒充实测；下一轮全量实跑后由 `ci_timeout_budget.py backfill` 回填。摘条**只减条目** ⇒ 旧值是**偏保守**的上界 |

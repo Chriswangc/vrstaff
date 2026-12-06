@@ -183,7 +183,8 @@ cd backend && python -m app.evaluation.runner --suite task      # 动作守门�
 # ⭐ 确定性档（2026-12-06）：跳过 L3 RAGAS / L4 LLM 判定，只跑确定性层 ——
 #   用于在**没有真模型**的环境里证明「接线通、断言真的执行」。
 cd backend && python -m app.evaluation.runner --deterministic-only
-cd backend && python scripts/dev/run_pack_golden_offline.py   # 离线接线档（假 LLM，48 条跑完）
+cd backend && python scripts/dev/run_pack_golden.py --mode offline   # 离线接线档（假 LLM，48 条跑完）
+cd backend && python scripts/dev/run_pack_golden.py --mode real     # 真模型档（内容指标，需真 key）
 
 # 测试
 cd backend && pytest tests/
@@ -215,7 +216,7 @@ cd backend && python scripts/download_models.py
 - **LLM 调用预算**: 典型问答 **2 次**（一次工具循环的模型步 + 一次作答），不多不少。守卫 `tests/test_llm_call_budget.py`（A 结构判据 + B 名册判据 + C 动态判据：HTTP 接缝 + 假 LLM 剧本 ⇒ 总调用数 == 2）。⚠️ **「2 次」有前提**：剧本固定为「恰好一次检索」**且语料已进索引**（决策 47 的启动期导入）；检索恒空时模型会反复换词再检索 ⇒ **实测打满到 10 次** ⇒ 那个数字不成立（台账 §2.20）
 - **⭐ 包文档启动期导入**（规约决策 47）: `app/main.py::_import_pack_documents` 在 lifespan 里跑；阶段由 `VRSTAFF_PACK_IMPORT_STAGES` 控制（`bm25` / `vectors`，**pytest 进程默认全关** ⇒ 否则每个 TestClient 启动都写生产数据目录）。词法路（BM25）**不依赖 Milvus 与嵌入模型** —— 包内文档是磁盘上的文件（`app/packs/docindex.py`），所以最小部署（无 Milvus、无模型）也有语料。守卫 `tests/test_pack_import_wiring_guard.py`（AST 查接线）+ `tests/test_pack_switch_isolation.py`（切包不串味）
 - **可观测/溯源** (`observability/tracer.py` + `api/traces.py`): TraceCallbackHandler 自动采节点/LLM/工具 span（耗时/token）入 SQLite；SSE `sources` 事件下发检索来源（引用溯源）
-- **⭐ 评估集随包走 + 新口径**（规约决策 53/54，2026-12-06 接线）: 答案文本套件的输入源 = **包声明的** `packs/<id>/eval/golden.yaml`（新口径 `expected_notices` / `must_not_include` / `expected_transfer_group` / `expected_redaction`；**没有** `expected_intent` —— 意图识别已删）。检查层在 `app/evaluation/pack_golden.py`，三条判据全是**确定性**的 ⇒ **不需要真模型**就能证明"接线通、断言执行了"。⚠️ **两个入口两个常量**：动作守门（task）套件仍读遗留的 `specs/evaluation-golden-set.json`（删它属切片 4）。⚠️ **判据的性质决定能不能否决**：脱敏率（确定性）**一票否决**；条款覆盖率 / 转人工落点（模型相关）**只报不否决**；分母为 0 的指标返回 `None`（不是 0/100）。守卫 `tests/evaluation/test_pack_golden_checks.py` + `tests/test_pack_golden_set_contract.py`；离线档 `python scripts/dev/run_pack_golden_offline.py`（产物 `docs/baseline/slice1-pack-golden-offline.json`，`verdict=wiring_verified_offline` ⇒ **内容不作结论**）
+- **⭐ 评估集随包走 + 新口径**（规约决策 53/54，2026-12-06 接线）: 答案文本套件的输入源 = **包声明的** `packs/<id>/eval/golden.yaml`（新口径 `expected_notices` / `must_not_include` / `expected_transfer_group` / `expected_redaction`；**没有** `expected_intent` —— 意图识别已删）。检查层在 `app/evaluation/pack_golden.py`，三条判据全是**确定性**的 ⇒ **不需要真模型**就能证明"接线通、断言执行了"。⚠️ **两个入口两个常量**：动作守门（task）套件仍读遗留的 `specs/evaluation-golden-set.json`（删它属切片 4）。⚠️ **判据的性质决定能不能否决**：脱敏率（确定性）**一票否决**；条款覆盖率 / 转人工落点（模型相关）**只报不否决**；分母为 0 的指标返回 `None`（不是 0/100）。守卫 `tests/evaluation/test_pack_golden_checks.py` + `tests/test_pack_golden_set_contract.py`；跑批 `python scripts/dev/run_pack_golden.py --mode {offline,real}`（产物 `docs/baseline/slice1-pack-golden-{offline,real}.json`；离线档 `verdict=wiring_verified_offline` ⇒ **内容不作结论**）
 - **无路由多视图前端**，**视图注册表 `frontend/src/views.ts` 是唯一真相源**（加视图只改这一个文件）:
   - ⭐ **2026-10-29 双模块 IA 重塑**（SPEC `specs/ia-restyle-spec.md`，**推翻** `specs/brand-restyle-spec.md` 的三栏架构与双主题决策）：**左栏顶部两个模块入口**（知识库 / 虚拟员工，**水平按钮排布**：一条 `--bg-hover` 轨道 + 两个分段，激活段白底浮起 `var(--shadow-xs)`；等宽，因两模块字数不同 3 vs 4））+ **单左栏**（按模块渲染分组，底部设置区）+ 主画布（**无页头标题条**）+ **右抽屉**（详情走抽屉）+ **MessageDock 降级为纯通知 FAB**（点开通知抽屉，**不跳页**）。顶栏只剩品牌位 + 用户菜单；旧 `TopBar.tsx` / `StationRail.tsx` / `pages/OverviewPage.tsx` / `pages/KnowledgeBasePage.tsx` 已删
     - ⚠️ **激活分段自带模块名 ⇒ 旁边那个"当前模块名"标题是纯重复，已连组件带 `.module-rail-title` 样式一起删**（死规则是误判温床）

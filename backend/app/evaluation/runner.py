@@ -545,7 +545,12 @@ def save_eval_report(
     return str(path)
 
 
-async def run_full_evaluation(limit: int | None = None, *, use_llm_layers: bool = True) -> dict:
+async def run_full_evaluation(
+    limit: int | None = None,
+    *,
+    use_llm_layers: bool = True,
+    offset: int = 0,
+) -> dict:
     """
     运行完整黄金评估集
 
@@ -554,11 +559,17 @@ async def run_full_evaluation(limit: int | None = None, *, use_llm_layers: bool 
         use_llm_layers: False = **确定性档**（跳过 L3 RAGAS / L4 LLM 判定）。
             ⭐ 这一档用来在**没有真模型**的环境里证明"接线通、断言执行了"；
                内容指标（模型答得好不好）仍需真模型。
+        offset: 从第几条开始跑（**分片跑**用）。
+            ⭐ 为什么需要：真模型档 48 条要跑一个多小时，
+               单次会话跑不完 ⇒ 需要能"接着上一片跑"。
+               ⚠️ 报告里的逐条 id 会让两片的账目可核对（不靠位置，靠 id）。
 
     返回:
         CI 门禁结论 {"passed": bool, "gate": {...}, "veto_reasons": [...]}
     """
     cases = load_golden_set()
+    if offset:
+        cases = cases[offset:]
     if limit:
         cases = cases[:limit]
 
