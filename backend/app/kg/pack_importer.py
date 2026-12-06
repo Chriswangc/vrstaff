@@ -93,6 +93,28 @@ def load_pack_seed(pack) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+#: 节点**身份键**的候选顺序（按优先级）。
+#:
+#: ⭐ 为什么不止 `name`：IT 包的错误码节点用的是 `code` 键
+#:    （`{"code": "ERR-SYS5001", ...}`）—— 旧写入器也是把 `code` 存进 `name`
+#:    （`MERGE (n:ErrorCode {name: $code})`）⇒ 全图谱的节点身份键都是 `name`。
+#:    ⇒ 这里按 `name → code → id` 依次取身份值，**统一写进 `name` 属性**。
+#:    否则这 30 条错误码会被「缺 name」整批跳过 ⇒ 图谱里查不到错误码。
+_IDENTITY_KEYS: tuple[str, ...] = ("name", "code", "id")
+
+
+def _identity(row: dict) -> tuple[str, str]:
+    """取节点的身份值（以及它是**从哪个键**取到的）。
+
+    :return: `(身份值, 来源键)`；身份值为空串 ⇒ 这个节点没有身份（跳过）。
+    """
+    for key in _IDENTITY_KEYS:
+        value = str(row.get(key) or "").strip()
+        if value:
+            return value, key
+    return "", ""
+
+
 def _allowed(pack) -> tuple[set[str], set[str]]:
     """包的图谱白名单（标签 / 关系类型）。"""
     from app.kernel.graph_tool import load_kg_schema
@@ -187,20 +209,23 @@ def import_pack_graph(pack, *, driver=None, force: bool = False) -> GraphImportR
                 report.skipped_nodes.append(f"{label}(标签不在白名单)")
                 continue
             for row in rows:
-                name = (row.get("name") or "").strip()
-                if not name:
-                    report.skipped_nodes.append(f"{label}(缺 name)")
+                identity, source_key = _identity(row)
+                if not identity:
+                    report.skipped_nodes.append(f"{label}(缺身份键)")
                     continue
                 props = {
                     k: v
                     for k, v in row.items()
                     if k not in ("name", "pack_id") and v is not None
                 }
+                # 身份值统一写进 `name`（全图谱的身份键），来源键（如 `code`）**保留为属性**。
+                if source_key != "name" and source_key not in props:
+                    props[source_key] = identity
                 try:
                     session.run(
                         f"MERGE (n:{label} {{name: $name, pack_id: $pack_id}}) "
                         "SET n += $props",
-                        name=name,
+                        name=identity,
                         pack_id=pack.id,
                         props=props,
                     )
@@ -209,11 +234,11 @@ def import_pack_graph(pack, *, driver=None, force: bool = False) -> GraphImportR
                     logger.warning(
                         "[kg.pack_importer] 写节点失败 (%s/%s): %s: %s",
                         label,
-                        name,
+                        identity,
                         type(exc).__name__,
                         exc,
                     )
-                    report.skipped_nodes.append(f"{label}/{name}")
+                    report.skipped_nodes.append(f"{label}/{identity}")
 
         # ---- 关系 ----
         for rel in relations:

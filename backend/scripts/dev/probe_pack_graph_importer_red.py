@@ -158,6 +158,17 @@ MUTATIONS = [
         _node("TestStartupWiring", "test_startup_function_calls_the_graph_importer"),
         TARGET_FILE,
     ),
+    (
+        "节点身份键只认 name（错误码整批被跳过）",
+        IMPORTER_REL,
+        [(
+            "                identity, source_key = _identity(row)\n",
+            "                identity, source_key = ((row.get(\"name\") or \"\").strip(), \"name\")"
+            "  # 变异: 只认 name\n",
+        )],
+        _node("TestNodeIdentity", "test_node_with_code_key_is_written_under_name"),
+        TARGET_FILE,
+    ),
 ]
 
 

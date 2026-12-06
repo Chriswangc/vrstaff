@@ -119,6 +119,16 @@ node_labels:
 relations: HAS_FEATURE
 """
 
+#: 带 `ErrorCode` 标签的 schema（用于「身份键是 `code`」那条）。
+_SCHEMA_WITH_ERRORCODE = """\
+node_labels:
+  Product: 内部系统
+  Feature: 功能模块
+  ErrorCode: 错误码
+relations:
+  - HAS_FEATURE
+"""
+
 
 class TestSeedLoading:
     def test_it_pack_has_a_seed(self) -> None:
@@ -166,6 +176,53 @@ class TestNodeWrite:
         _, params = merge_calls[0]
         assert "pack_id" not in params["props"], params
         assert "name" not in params["props"], params
+
+
+class TestNodeIdentity:
+    """⭐ 节点身份键不只有 `name`（IT 包的错误码用的是 `code`）。"""
+
+    def test_node_with_code_key_is_written_under_name(self, tmp_path: Path) -> None:
+        """`{"code": "ERR-1"}` 这种节点**不许**被「缺 name」跳过。
+
+        ⚠️ 全图谱的身份键是 `name`（旧写入器也是 `MERGE (n:ErrorCode {name: $code})`）
+        ⇒ 身份值统一写进 `name`，来源键（`code`）保留为属性。
+        """
+        pack = _write_tmp_pack(
+            tmp_path,
+            nodes={"ErrorCode": [{"code": "ERR-1", "severity": "error"}]},
+            relations=[],
+            schema=_SCHEMA_WITH_ERRORCODE,
+        )
+        session = _FakeSession()
+        report = import_pack_graph(pack, driver=_FakeDriver(session))
+        assert report.node_count == 1, report.summary()
+        assert not report.skipped_nodes, report.skipped_nodes
+        merge_calls = [c for c in session.calls if c[0].startswith("MERGE (n:")]
+        assert merge_calls, session.calls
+        _, params = merge_calls[0]
+        assert params["name"] == "ERR-1", params
+        assert params["props"].get("code") == "ERR-1", params
+
+    def test_it_pack_seed_has_no_node_without_identity(self) -> None:
+        """⭐ 真实 IT 包种子里的**每个**节点都有身份（否则整批被静默跳过）。
+
+        ⚠️ 这条是「用真数据兜住夹具」：夹具用的都是 `name`，
+        而真包里有 30 条错误码用的是 `code` ⇒ 夹具绿、真包空。
+        """
+        from app.kg.pack_importer import _identity
+
+        seed = load_pack_seed(_it_pack())
+        assert seed, "IT 包没有图谱种子"
+        missing: list[str] = []
+        total = 0
+        for label, rows in (seed.get("nodes") or {}).items():
+            for row in rows:
+                total += 1
+                value, _key = _identity(row)
+                if not value:
+                    missing.append(label)
+        assert total > 0, "IT 包种子没有节点"
+        assert not missing, f"这些节点没有身份键，会被整批跳过: {missing}"
 
 
 class TestRelationWrite:
