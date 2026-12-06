@@ -191,6 +191,10 @@ SSE 入口、结构化输出不许硬编码 `json_schema`、名册由包派生�
 | `tests/test_pack_import_wiring_guard.py`（10 条） | ⭐ **规约决策 47 的接线还在**：启动流程**真的调用**导入器（**AST** 结构检查 —— 字符串搜会被注释与 docstring 骗过）；词法路**没有 Milvus / 没有嵌入模型也能**把包文档变成可检索索引；指纹幂等（第二次跳过）；**pytest 进程默认不导入**（否则每个 TestClient 启动都写生产数据目录）；E2E 显式开启词法路 | 同上（6 个变异里的 ⑤⑥ 两条专门打这条接线） |
 | `tests/evaluation/test_pack_golden_checks.py`（16 条，**新**） | ⭐ **新口径的判据本身**（规约决策 54）：条款覆盖（缺条款判红 / **未知条款 id 判红而不是跳过** / 与合规层**同款语义**）；脱敏（残留原始手机号判红 / 没期望时**不判**）；转人工落点（转错组判红 / 没期望时**不判**）；关键词；**分母为 0 的指标返回 `None`**（不是 0 也不是 100） | `scripts/dev/probe_pack_golden_checks_red.py`（**8 个变异全红**；含一条打"接线被拆回遗留 json"） |
 | `tests/test_pack_golden_set_contract.py`（10 条，含**接线**那条） | 包里的黄金集**有执行器消费**（原 strict xfail **已转正**）：runner 读的就是**当前包声明的那一份**，且加载到的用例**就是包里那 48 条**（含新口径字段） | 同上（第 8 条变异专门打接线） |
+| `tests/evaluation/test_eval_interrupted_caliber.py`（8 条，**第四轮**） | ⭐ **追问轮的口径**：`ask_user` 中断的那一轮**没有对外答案**（`app/api/chat.py:431-436` —— 带工具调用的消息正文被 `pending_text.pop` 丢掉、**到不了客户端**）⇒ 不进覆盖率类指标的分母、**单独计数且可见**；判据决策抽成纯函数 `runner.scoring_policy()`（三条性质各自能被打红） | `scripts/dev/probe_eval_interrupted_caliber_red.py`（**7 个变异全红**） |
+| `tests/evaluation/test_merge_pack_golden_slices.py`（8 条，**第四轮**） | ⭐ **门禁只有一处实现**：合并脚本**不得自带指标算法**（各片 `raw_results` 原样喂回 `runner.run_ci_gate`）；**混档直接拒绝合并**；产物条数**不写死 48**；**缺一条就拿别的顶上**也算错（守卫里**掺了一条不合格用例**） | `scripts/dev/probe_merge_pack_golden_slices_red.py`（**4 个变异全红**） |
+| `tests/kernel/test_graph_tool_pack_filter.py`（11 条，**第四轮**） | ⭐ **包过滤谓词只插在顶层子句边界**（嵌套表达式里的 `WHERE` 不是边界）—— 模型写 `WHERE any(rel IN r WHERE …)` 时不会插出 `any(rel IN r AND … WHERE …)` | `scripts/dev/probe_graph_tool_pack_filter_red.py`（**5 个变异全红**） |
+| `tests/evaluation/test_l3_chinese_tokenization.py`（12 条，**第五轮**） | ⭐ **L3 的分词对中文必须成立**（jieba + 逐内容词命中 + 停用词 + 单字过滤；jieba 不可用退回 bigram）：分词退化成「整句一个词」⇒ 三条指标全部失效；停用词必须**多字**（「可以」）才抓得住（单字「的/是」会被 `len>=2` 挡掉 ⇒ 守卫成装饰） | `scripts/dev/probe_l3_chinese_tokenization_red.py`（**5 个变异全红**） |
 
 ⚠️ **变异锚点**：`scripts/dev/scan_tool_guard_false_positives.py` 是**误报扫描**
 （只读）—— tool_guard 会给检索结果加「不可信数据」前缀 ⇒ 一旦误判，正常 IT 文档
