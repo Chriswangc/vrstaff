@@ -70,7 +70,7 @@ MUTATIONS = [
     (
         "已有 WHERE 时也插在 RETURN 之前",
         "app/kernel/graph_tool.py",        [(
-            "        end = _CLAUSE_BOUNDARY.search(masked, boundary.end())\n"
+            "        end = _find_clause_boundary(masked, depths, boundary.end())\n"
             "        pos = end.start() if end is not None else len(cypher)\n"
             "        return _insert(cypher, pos, f\"AND {predicate}\")\n",
             "        marker = masked.rfind(\"RETURN\")\n"
@@ -88,7 +88,7 @@ MUTATIONS = [
             "    masked = _mask_literals(cypher)\n",
             "    masked = cypher  # 变异: 不屏蔽字面量\n",
         )],
-        _node("test_string_literal_containing_a_keyword_is_not_a_boundary"),
+        _node("test_string_literal_containing_a_paren_is_not_a_boundary"),
         TARGET_FILE,
     ),
     (
@@ -102,6 +102,19 @@ MUTATIONS = [
             "    return _insert(cypher, boundary.start(), f\"WHERE {predicate}\")\n",
         )],
         _node("test_with_clause_does_not_swallow_the_predicate"),
+        TARGET_FILE,
+    ),
+    (
+        "子句边界不看括号深度（谓词插进 any(...) 里面）",
+        "app/kernel/graph_tool.py",
+        [(
+            "    boundary = _find_clause_boundary(masked, depths, first_match.end())\n",
+            "    boundary = _CLAUSE_BOUNDARY.search(masked, first_match.end())  # 变异: 不看深度\n",
+        ), (
+            "        end = _find_clause_boundary(masked, depths, boundary.end())\n",
+            "        end = _CLAUSE_BOUNDARY.search(masked, boundary.end())  # 变异: 不看深度\n",
+        )],
+        _node("test_nested_expression_is_not_a_clause_boundary"),
         TARGET_FILE,
     ),
 ]

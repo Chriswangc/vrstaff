@@ -85,6 +85,23 @@ class TestPackPredicatePlacement:
         assert "WHERE n.pack_id = $pack_id" in out
         assert out.index("'RETURN me'") < out.index("WHERE n.pack_id")
 
+    def test_string_literal_containing_a_paren_is_not_a_boundary(self) -> None:
+        """⭐⭐ 字面量里的**括号**也不能改写括号深度。
+
+        ⚠️ 为什么这条比上一条更严：子句边界现在**按括号深度**判定
+           ⇒ 字面量里的 `)` 会提前把深度减到 0 ⇒ 字面量里的 `WHERE`
+           会被当成**顶层**子句边界 ⇒ 谓词插到字面量**里面**。
+        ⇒ 所以字面量必须先被屏蔽（`_mask_literals`），
+           这条守卫是那一步**真的有用**的证据。
+        """
+        cypher = "MATCH (n:Product {note:') WHERE'}) RETURN n"
+        out = scope_cypher(cypher)
+        # ⭐ 谓词必须挂在**顶层**（字面量之外）
+        assert "WHERE n.pack_id = $pack_id" in out
+        assert out.index("') WHERE'") < out.index("WHERE n.pack_id")
+        # ⭐ 字面量原样保留（不因改写而损坏）
+        assert "{note:') WHERE'}" in out
+
     def test_no_match_clause_leaves_the_query_untouched(self) -> None:
         """没有 MATCH ⇒ 不知道谓词该挂哪 ⇒ **原样返回**（不瞎猜）。"""
         cypher = "RETURN 1"
@@ -97,6 +114,32 @@ class TestPackPredicatePlacement:
     def test_optional_match_is_handled(self) -> None:
         out = scope_cypher("OPTIONAL MATCH (n:Product) RETURN n")
         assert out == "OPTIONAL MATCH (n:Product) WHERE n.pack_id = $pack_id RETURN n"
+
+    def test_nested_expression_is_not_a_clause_boundary(self) -> None:
+        """⭐⭐ **回归用例**：嵌套表达式里的 `WHERE` **不是**子句边界。
+
+        ⚠️ 实测事故（2026-12-06 真模型档第 2 片日志）：
+           模型写的查询是
+           `MATCH (p:Product)-[r]-(f:Feature) WHERE any(rel IN r WHERE type(rel) IN [...]) RETURN …`
+           ⇒ 不看括号深度的话，"WHERE 子句的结束"被认成**里层**那个 `WHERE`
+           ⇒ 谓词插到 `any(...)` **里面**
+           ⇒ 生成 `any(rel IN r AND p.pack_id = $pack_id WHERE …)`
+           ⇒ Neo4j 报 `Type mismatch: expected Boolean but was Relationship`。
+        """
+        cypher = (
+            "MATCH (p:Product)-[r]-(f:Feature) "
+            "WHERE any(rel IN r WHERE type(rel) IN ['HAS_FEATURE']) "
+            "RETURN p, f"
+        )
+        out = scope_cypher(cypher)
+        # ⭐ 谓词必须挂在**顶层 WHERE 的末尾**（any(...) 整体之后）
+        assert out == (
+            "MATCH (p:Product)-[r]-(f:Feature) "
+            "WHERE any(rel IN r WHERE type(rel) IN ['HAS_FEATURE']) "
+            "AND p.pack_id = $pack_id RETURN p, f"
+        )
+        # ⭐ 位置判据：谓词在 `any(...)` **闭合之后**
+        assert out.index("pack_id") > out.index("])")
 
     def test_predicate_is_always_present(self) -> None:
         """⭐ 谓词**必须**在每种形态里都出现（隔离是承重墙）。"""

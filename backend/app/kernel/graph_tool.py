@@ -84,6 +84,41 @@ def _mask_literals(cypher: str) -> str:
     return "".join(out)
 
 
+def _paren_depths(masked: str) -> list[int]:
+    """每个字符位置的**括号深度**（该字符自身计入前的深度）。
+
+    ⭐ 为什么需要：Cypher 的子句关键字可以出现在**嵌套表达式**里：
+       `WHERE any(rel IN r WHERE type(rel) IN [...])` ——
+       里层那个 `WHERE` **不是**子句边界，只是模式表达式的一部分。
+       ⇒ 不看括号深度就会把包过滤谓词插到 `any(...)` **里面** ⇒
+         生成 `any(rel IN r AND p.pack_id = $pack_id WHERE …)`
+         ⇒ Neo4j 报 "Type mismatch: expected Boolean but was Relationship"。
+       （实测事故：真模型档 2026-12-06 第 2 片日志里抓到。）
+    """
+    depths: list[int] = []
+    depth = 0
+    for ch in masked:
+        depths.append(depth)
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth = max(0, depth - 1)
+    return depths
+
+
+def _find_clause_boundary(
+    masked: str, depths: list[int], start: int
+) -> re.Match[str] | None:
+    """从 `start` 起找**顶层**（括号深度 0）的子句关键字。
+
+    ⚠️ 必须看深度：嵌套表达式里的同名关键字**不是**子句边界。
+    """
+    for m in _CLAUSE_BOUNDARY.finditer(masked, start):
+        if depths[m.start()] == 0:
+            return m
+    return None
+
+
 def load_kg_schema(pack: Pack) -> dict:
     """读包里的图谱 schema（节点标签 / 关系类型）。"""
     if not pack.knowledge.graph_schema:
@@ -152,19 +187,20 @@ def scope_cypher(cypher: str, alias: str = "") -> str:
     predicate = f"{alias}.pack_id = $pack_id"
 
     masked = _mask_literals(cypher)
+    depths = _paren_depths(masked)
     first_match = _MATCH_PATTERN.search(masked)
     if first_match is None:
         # 没有 MATCH ⇒ 不知道该把谓词挂在哪 ⇒ **原样返回**（不瞎猜）
         return cypher
 
-    # 第一个 MATCH 子句在哪里结束（下一个顶层子句关键字）
-    boundary = _CLAUSE_BOUNDARY.search(masked, first_match.end())
+    # 第一个 MATCH 子句在哪里结束（下一个**顶层**子句关键字）
+    boundary = _find_clause_boundary(masked, depths, first_match.end())
     if boundary is None:
         return _insert(cypher, len(cypher), f"WHERE {predicate}")
 
     if boundary.group(0).upper() == "WHERE":
-        # 已有 WHERE ⇒ 谓词并进那个 WHERE 子句（它的结束 = 下一个子句关键字）
-        end = _CLAUSE_BOUNDARY.search(masked, boundary.end())
+        # 已有 WHERE ⇒ 谓词并进那个 WHERE 子句（它的结束 = 下一个顶层子句关键字）
+        end = _find_clause_boundary(masked, depths, boundary.end())
         pos = end.start() if end is not None else len(cypher)
         return _insert(cypher, pos, f"AND {predicate}")
 

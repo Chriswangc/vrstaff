@@ -185,6 +185,15 @@ cd backend && python -m app.evaluation.runner --suite task      # 动作守门�
 cd backend && python -m app.evaluation.runner --deterministic-only
 cd backend && python scripts/dev/run_pack_golden.py --mode offline   # 离线接线档（假 LLM，48 条跑完）
 cd backend && python scripts/dev/run_pack_golden.py --mode real     # 真模型档（内容指标，需真 key）
+# ⭐ 真模型档 48 条要跑很久 ⇒ 分片跑（--offset/--limit），再按**逐条 id** 合并
+cd backend && python scripts/dev/run_pack_golden.py --mode real --offset 0 --limit 16 --out <s1.json>
+cd backend && python scripts/dev/merge_pack_golden_slices.py --slices <s1.json> <s2.json> <s3.json> --out <总账.json>
+#   ⚠️ 合并脚本**不另算指标** ⇒ 总账的门禁结论由 runner.run_ci_gate（唯一口径）算出
+
+# ⭐ 守卫自证红探针（每条新守卫都必须能红；退出码 4 = 没跑到 ⇒ 算失败）
+cd backend && python scripts/dev/probe_eval_interrupted_caliber_red.py
+cd backend && python scripts/dev/probe_graph_tool_pack_filter_red.py
+cd backend && python scripts/dev/probe_pack_golden_checks_red.py
 
 # 测试
 cd backend && pytest tests/

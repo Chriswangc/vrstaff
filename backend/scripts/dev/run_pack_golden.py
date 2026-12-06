@@ -107,6 +107,19 @@ def _assert_isolated(data_dir: Path) -> list[str]:
     return checked
 
 
+def _latest_report_rows(report_dir: Path) -> list[dict]:
+    """读 runner 落盘的**逐条报告**（最新一份）的 cases 列表。
+
+    ⚠️ 为什么不能只留汇总：分片跑完要**按 id 合并**，
+       而"哪几条不合格"也只有逐条行才答得出来。
+    """
+    files = sorted(report_dir.glob("eval_qa_*.json"))
+    if not files:
+        return []
+    data = json.loads(files[-1].read_text(encoding="utf-8"))
+    return list(data.get("cases") or [])
+
+
 async def _run(
     data_dir: Path,
     tmp_root: Path,
@@ -116,6 +129,7 @@ async def _run(
     limit: int | None = None,
 ) -> dict:
     server = None
+    raw_results: list[dict] = []
     if not real:
         # ⭐ 只给**一条**工具剧本（knowledge_search），且**不** advance：
         #   假 LLM 的默认语义是"同一个工具被调过 ⇒ 回纯文本收尾"
@@ -157,15 +171,26 @@ async def _run(
         print(f"[PackGolden] 包文档导入: {report.summary()}")
 
         gate = await runner.run_full_evaluation(
-            limit=limit, use_llm_layers=real, offset=offset
+            limit=limit,
+            use_llm_layers=real,
+            offset=offset,
+            results_out=raw_results,
         )
         from app.kernel.router import close_checkpointer
 
         await close_checkpointer()
+        # ⭐ **逐条结果**也要进产物 —— 只有汇总百分比的话，
+        #   "哪几条不合格"没法查、分片跑的账也没法合并核对。
+        rows = _latest_report_rows(tmp_reports)
         return {
             "gate": gate,
             "isolated_paths": isolated,
             "report_dir": str(tmp_reports),
+            "rows": rows,
+            # ⭐ **原始逐条结果**也要进产物 —— 合并时喂回 `runner.run_ci_gate`
+            #   算总账（**唯一**口径）。只带展示行的话，合并脚本就得自己
+            #   另写一套指标算法 ⇒ 两份口径会漂。
+            "raw_results": raw_results,
         }
     finally:
         if server is not None:
@@ -210,13 +235,17 @@ def main() -> int:
 
     gate = outcome["gate"]
     g = gate.get("gate") or {}
+    rows = outcome.get("rows", [])
+    raw_results = outcome.get("raw_results", [])
 
     payload = {
         "meta": {
             "generated_at": datetime.now().isoformat(timespec="seconds"),
             "mode": "real-llm" if real else "offline-fake-llm",
             "pack": "it_support",
-            "cases": 48,
+            # ⚠️ **不许写死 48** —— 分片跑时这一片只有 16 条，
+            #   写死会让"这一片跑了 48 条"变成产物里的一句谎话。
+            "cases": len(rows),
             "slice": {
                 "offset": args.offset,
                 "limit": args.limit,
@@ -240,6 +269,11 @@ def main() -> int:
             "caveats": REAL_CAVEATS if real else OFFLINE_CAVEATS,
         },
         "gate": gate,
+        "cases": rows,
+        # ⭐ **原始逐条结果** —— 合并脚本拿它喂回 `runner.run_ci_gate`
+        #   （**唯一**门禁口径）算总账。没有它，合并脚本就得自己另写
+        #   一套指标算法 ⇒ 两份口径会漂。
+        "raw_results": raw_results,
         "metrics": {
             "disclaimer_coverage": g.get("disclaimer_coverage"),
             "sensitive_mask_rate": g.get("sensitive_mask_rate"),
@@ -248,6 +282,9 @@ def main() -> int:
             "transfer_landing_rate": g.get("transfer_landing_rate"),
             "keyword_coverage_avg": g.get("keyword_coverage_avg"),
             "composite_avg": g.get("composite_avg"),
+            "evaluated_count": g.get("evaluated_count"),
+            "interrupted_count": g.get("interrupted_count"),
+            "interrupted_cases": g.get("interrupted_cases"),
         },
     }
 

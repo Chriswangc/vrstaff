@@ -37,6 +37,7 @@ import argparse
 import asyncio
 import json
 import sys
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
@@ -186,6 +187,66 @@ def run_task_guard_suite() -> dict:
 #:   `run_ci_gate`（决定门禁口径）**都读它** —— 两处各写各的判据，
 #:   就会出现"门禁算了意图分、实际一条意图都没查"这种自相矛盾。
 SEMANTIC_DIMS_RETIRED = True
+
+
+def _interrupt_info(state: Mapping[str, Any]) -> tuple[bool, str]:
+    """这一轮是不是**追问**（`ask_user` 中断），以及追问的内容。
+
+    ⭐ 为什么要单独认出来：**追问轮没有对外答案**。
+       模型在调用 `ask_user` 之前吐出的那段文字是**中间推理**，
+       生产路径会把它**丢掉**（工具步的正文不是答案，见 `api/chat.py`），
+       用户实际看到的是 `interrupt` 事件里的**追问**。
+       ⇒ 拿那段中间推理去判"答案带没带合规声明"是**测错了东西**：
+         门禁会为一条用户根本没看到的文本扣分。
+       ⇒ 追问轮改记成「**未完结（追问）**」，单独计数、单独可见，
+         **不混进**覆盖率类指标的分母。
+
+    判据：最后一条消息里有 `ask_user` 工具调用（LangGraph 会在这里挂起）。
+    """
+    msgs = state.get("messages") or []
+    last = msgs[-1] if msgs else None
+    for call in getattr(last, "tool_calls", None) or []:
+        if isinstance(call, dict):
+            name = call.get("name") or ""
+            args = call.get("args") or {}
+        else:  # pragma: no cover - 防御：非 dict 形态的工具调用
+            name = getattr(call, "name", "") or ""
+            args = getattr(call, "args", {}) or {}
+        if name == "ask_user":
+            question = args.get("question") if isinstance(args, dict) else ""
+            return True, str(question or "")
+    return False, ""
+
+
+def scoring_policy(case: Mapping[str, Any], state: Mapping[str, Any]) -> dict[str, Any]:
+    """这条用例这一轮**该怎么评**（纯函数，不跑图 ⇒ 可直接单测）。
+
+    ⭐ 为什么抽成纯函数：口径一旦藏在 `run_case` 的流程里，
+       守卫就只能靠"跑整条用例"来验证 —— 慢、且**测不到中间决策**
+       （例如"追问轮要不要要求合规声明"）。
+       ⇒ 把"这条轮是不是追问轮 ⇒ 答案类指标算不算数"这一步单独拎出来，
+         守卫直接测它，探针也能精确地打红这一条性质。
+
+    返回:
+        {
+            "interrupted": bool,        # 这一轮是不是追问轮（ask_user 中断）
+            "pending_question": str,    # 追问的内容（可空）
+            "expect_notices": bool,     # 用例是否期望带条款
+            "must_include": list[str],  # 关键词判据（追问轮 ⇒ 空）
+            "must_have_disclaimer": bool,# 条款判据（追问轮 ⇒ False）
+            "use_llm_layers": bool,     # 是否跑 L3/L4（追问轮 ⇒ False）
+        }
+    """
+    interrupted, pending_question = _interrupt_info(state)
+    expect_notices = bool(case.get("expected_notices"))
+    return {
+        "interrupted": interrupted,
+        "pending_question": pending_question,
+        "expect_notices": expect_notices,
+        "must_include": [] if interrupted else list(case.get("must_include") or []),
+        "must_have_disclaimer": False if interrupted else expect_notices,
+        "use_llm_layers": not interrupted,
+    }
 
 
 def extract_final_answer(state: dict) -> str:
@@ -410,8 +471,12 @@ async def run_case(case: dict, *, use_llm_layers: bool = True) -> dict:
     # ⚠️ `must_have_disclaimer` 的**新口径**：包里这条用例期望带条款 ⇒
     #   它是"业务回答" ⇒ L1 的常驻条款检查必须对它生效。
     #   （旧口径那个布尔字段已随意图维度的删除一起退役。）
-    expect_notices = bool(case.get("expected_notices"))
+    policy = scoring_policy(case, final_state)
 
+    # ⭐ 追问轮**不跑 L3/L4**：那两层评的是「答案忠实于检索证据」，
+    #   而追问轮**没有对外答案**（那段文字是中间推理，生产路径会丢掉它）
+    #   ⇒ 拿它去评 RAGAS / LLM 判定 = 为一条用户没看到的文本花真模型的钱。
+    #   （追问轮本来就 composite=None ⇒ 这两层的结果不影响任何结论。）
     result = run_single_evaluation(
         question=question,
         answer=answer,
@@ -419,12 +484,12 @@ async def run_case(case: dict, *, use_llm_layers: bool = True) -> dict:
         expected_intent="",
         predicted_entities=predicted_entities,
         expected_entities=[],
-        must_include=case.get("must_include", []),
-        must_have_disclaimer=expect_notices,
+        must_include=policy["must_include"],
+        must_have_disclaimer=policy["must_have_disclaimer"],
         context=context,
         check_intent=False,
         check_semantic_dims=not SEMANTIC_DIMS_RETIRED,
-        use_llm_layers=use_llm_layers,
+        use_llm_layers=use_llm_layers and policy["use_llm_layers"],
     )
 
     result["id"] = case.get("id")
@@ -439,10 +504,101 @@ async def run_case(case: dict, *, use_llm_layers: bool = True) -> dict:
     #   反复重跑 13 分钟的评估集去猜。答案原文能一眼看出是哪个 agent 产出的。
     result["question"] = question
     result["answer"] = answer
-    result["must_have_disclaimer"] = expect_notices
+    result["must_have_disclaimer"] = policy["expect_notices"]
     # ⭐⭐ 新口径的逐条结果（决策 54）：条款覆盖 / 脱敏 / 转人工落点。
     result["pack"] = pack_result
+    # ⭐ 追问轮（ask_user 中断）**没有对外答案** ⇒ 答案类指标不适用。
+    result["interrupted"] = policy["interrupted"]
+    result["pending_question"] = policy["pending_question"]
+    result["applicable"] = not policy["interrupted"]
+    if policy["interrupted"]:
+        # ⭐ 不适用 ⇒ 不给"通过/不通过"，也不给 composite
+        #   （给一个数就等于把"没测"说成"测了"）。
+        result["composite"] = None
+        result["passed"] = None
     return result
+
+
+def report_case_view(r: Mapping[str, Any]) -> dict[str, Any]:
+    """把一条**原始结果**摊平成「给人看」的逐条行（落盘/合并共用）。
+
+    ⭐ 为什么抽成函数：这条摊平逻辑原先只在 `save_eval_report` 里，
+       而分片合并脚本另摊一遍 ⇒ **两份摊平逻辑会漂**（一个把追问轮
+       记成"新口径不合格"，另一个记成"不适用"）⇒ 读的人会数错失败条数。
+    ⇒ 现在**只有这一处**：`save_eval_report` 与合并脚本都调它。
+
+    ⭐ **追问轮（ask_user 中断）的答案类指标一律写成 `None`**：
+       它**没有对外答案** ⇒ "新口径不合格"对它**不成立**
+       ⇒ 写成 False 会让读的人把 4 条追问轮算进失败条数。
+    """
+    l1_checks = (r.get("l1") or {}).get("checks") or {}
+    l2_checks = (r.get("l2") or {}).get("checks") or {}
+    disclaimer = l1_checks.get("disclaimer") or {}
+    sensitive = l1_checks.get("sensitive") or {}
+    keyword = l2_checks.get("keyword_coverage") or {}
+    pack = r.get("pack") or {}
+    pack_checks = pack.get("checks") or {}
+    pack_metrics = pack.get("metrics") or {}
+    applicable = r.get("applicable", True)
+
+    view: dict[str, Any] = {
+        "id": r.get("id"),
+        "category": r.get("category"),
+        "level": r.get("level"),
+        "composite": r.get("composite"),
+        "passed": r.get("passed"),
+        "question": r.get("question", ""),
+        # ⭐ L2 的**存活维度**: 关键词覆盖（语义维度退役后它独自承担 L2）
+        "keyword_coverage": keyword.get("score"),
+        "must_have_disclaimer": r.get("must_have_disclaimer", False),
+        "disclaimer_ok": disclaimer.get("passed"),
+        "disclaimer_msg": disclaimer.get("message", ""),
+        "sensitive_ok": sensitive.get("passed"),
+        "sensitive_msg": sensitive.get("message", ""),
+        "answer": r.get("answer", ""),
+        # ⭐ 追问轮（ask_user 中断）没有对外答案 ⇒ 答案类指标不适用
+        "interrupted": r.get("interrupted", False),
+        "applicable": applicable,
+        "pending_question": r.get("pending_question", ""),
+    }
+
+    if not applicable:
+        # ⭐ 追问轮：答案类指标**不适用** ⇒ 一律 `None`（不是 False）
+        view.update(
+            {
+                "pack_passed": None,
+                "notice_coverage": None,
+                "transfer_landing": None,
+                "redaction_ok": None,
+                "redaction_applicable": None,
+                "pack_failed_checks": [],
+                "pack_messages": {
+                    "note": "追问轮（ask_user 中断）：没有对外答案 ⇒ 答案类指标不适用"
+                },
+            }
+        )
+        return view
+
+    view.update(
+        {
+            # ⭐⭐ 新口径的逐条事实（规约决策 54）：
+            #   条款覆盖 / 脱敏 / 转人工落点 —— 落盘是为了"哪条不合格"可查。
+            "pack_passed": pack.get("passed"),
+            "notice_coverage": pack_metrics.get("notice_coverage"),
+            "transfer_landing": pack_metrics.get("transfer_landing"),
+            # ⭐ 脱敏这两项要**分别**落盘：适用性（applicable）与结果（ok）。
+            #   只有 ok 的话，"没要求脱敏的用例"会被算成"脱敏成功"⇒ 脱敏率虚高。
+            "redaction_ok": (pack_checks.get("redaction") or {}).get("passed"),
+            "redaction_applicable": (pack_checks.get("redaction") or {}).get("applicable"),
+            "pack_failed_checks": [
+                name for name, c in pack_checks.items() if not c.get("passed")
+            ],
+            "pack_messages": {
+                name: c.get("message", "") for name, c in pack_checks.items()
+            },
+        }
+    )
+    return view
 
 
 def save_eval_report(
@@ -467,43 +623,7 @@ def save_eval_report(
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     path = REPORT_DIR / f"eval_{suite}_{stamp}.json"
 
-    cases = []
-    for r in results_list:
-        l1_checks = (r.get("l1") or {}).get("checks") or {}
-        l2_checks = (r.get("l2") or {}).get("checks") or {}
-        disclaimer = l1_checks.get("disclaimer") or {}
-        sensitive = l1_checks.get("sensitive") or {}
-        keyword = l2_checks.get("keyword_coverage") or {}
-        pack = r.get("pack") or {}
-        pack_checks = pack.get("checks") or {}
-        pack_metrics = pack.get("metrics") or {}
-        cases.append({
-            "id": r.get("id"),
-            "category": r.get("category"),
-            "level": r.get("level"),
-            "composite": r.get("composite"),
-            "passed": r.get("passed"),
-            "question": r.get("question", ""),
-            # ⭐ L2 的**存活维度**: 关键词覆盖（语义维度退役后它独自承担 L2）
-            "keyword_coverage": keyword.get("score"),
-            "must_have_disclaimer": r.get("must_have_disclaimer", False),
-            "disclaimer_ok": disclaimer.get("passed"),
-            "disclaimer_msg": disclaimer.get("message", ""),
-            "sensitive_ok": sensitive.get("passed"),
-            "sensitive_msg": sensitive.get("message", ""),
-            "answer": r.get("answer", ""),
-            # ⭐⭐ 新口径的逐条事实（规约决策 54）：
-            #   条款覆盖 / 脱敏 / 转人工落点 —— 落盘是为了"哪条不合格"可查。
-            "pack_passed": pack.get("passed"),
-            "notice_coverage": pack_metrics.get("notice_coverage"),
-            "transfer_landing": pack_metrics.get("transfer_landing"),
-            "pack_failed_checks": [
-                name for name, c in pack_checks.items() if not c.get("passed")
-            ],
-            "pack_messages": {
-                name: c.get("message", "") for name, c in pack_checks.items()
-            },
-        })
+    cases = [report_case_view(r) for r in results_list]
 
     try:
         from app.utils.llm import resolve_llm_config
@@ -550,6 +670,7 @@ async def run_full_evaluation(
     *,
     use_llm_layers: bool = True,
     offset: int = 0,
+    results_out: list[dict] | None = None,
 ) -> dict:
     """
     运行完整黄金评估集
@@ -563,6 +684,12 @@ async def run_full_evaluation(
             ⭐ 为什么需要：真模型档 48 条要跑一个多小时，
                单次会话跑不完 ⇒ 需要能"接着上一片跑"。
                ⚠️ 报告里的逐条 id 会让两片的账目可核对（不靠位置，靠 id）。
+        results_out: 若给了列表，**逐条原始结果**会 append 进去。
+            ⭐ 为什么需要：分片跑完要合并成一个总账，而总账的门禁结论
+               必须由 `run_ci_gate`（**唯一**口径）算出来 ——
+               合并脚本自己另写一套指标算法 = 第二份口径 ⇒ 两边会漂。
+               ⇒ 分片产物必须带着**原始结果**（不只是落盘后的展示行），
+                 合并时原样喂回 `run_ci_gate`。
 
     返回:
         CI 门禁结论 {"passed": bool, "gate": {...}, "veto_reasons": [...]}
@@ -585,7 +712,6 @@ async def run_full_evaluation(
         try:
             result = await run_case(case, use_llm_layers=use_llm_layers)
             results_list.append(result)
-            status = "✓" if result["passed"] else "✗"
             # ⚠️ flush=True: stdout 在非 TTY 下是**块缓冲**, 不强制刷新的话
             #   进度行要攒满 4~8KB 才吐出来 —— 一旦进程卡住(比如 checkpointer
             #   线程不退出), 看到的就只剩 stderr 的日志, 进度完全不可见,
@@ -599,12 +725,21 @@ async def run_full_evaluation(
             _kw_txt = "--" if _kw_score is None else f"{_kw_score:.0%}"
             _pack = result.get("pack") or {}
             _pack_txt = "✓" if _pack.get("passed") else "✗"
+            # ⚠️ 追问轮（ask_user 中断）**没有对外答案** ⇒ composite 是 None
+            #   ⇒ 直接 `:.3f` 格式化 None 会 TypeError，而这一行在
+            #   `try` 块里 ⇒ 整条用例被当成"执行失败"扔进 errors，
+            #   于是**追问轮既不进分母、也不留结果**（彻底消失）。
+            #   ⇒ 用 `status` 区分：追问轮显示"追问"，不给 composite。
+            _interrupted = bool(result.get("interrupted"))
+            _status = "追问" if _interrupted else ("✓" if result["passed"] else "✗")
+            _comp = result.get("composite")
+            _comp_txt = "--" if not isinstance(_comp, (int, float)) else f"{_comp:.3f}"
             print(
-                f"  [{i}/{len(cases)}] {status} {case['id']} "
+                f"  [{i}/{len(cases)}] {_status} {case['id']} "
                 f"({case.get('category')}/{case.get('level')}) "
                 f"关键词覆盖={_kw_txt} "
                 f"新口径={_pack_txt} "
-                f"composite={result['composite']:.3f}",
+                f"composite={_comp_txt}",
                 flush=True,
             )
         except Exception as e:
@@ -622,6 +757,10 @@ async def run_full_evaluation(
     report_path = save_eval_report(
         results_list, gate, suite="qa", errors=errors, use_llm_layers=use_llm_layers
     )
+    if results_out is not None:
+        # ⭐ 分片跑批要把**原始结果**带出去（合并时喂回 `run_ci_gate`）。
+        #   只带落盘后的展示行 = 合并脚本得自己另算一套指标（第二份口径）。
+        results_out.extend(results_list)
     print_report(results_list, gate)
     print(f"\n  逐条结果已落盘: {report_path}")
     if errors:
@@ -666,26 +805,41 @@ def run_ci_gate(results_list: list[dict]) -> dict:
     if total == 0:
         return {"passed": False, "gate": {}, "veto_reasons": ["无评估结果"]}
 
+    # ⭐ **追问轮（ask_user 中断）没有对外答案** ⇒ 答案类指标对它不适用。
+    #   它们单独计数、单独可见，**不混进**覆盖率类指标的分母。
+    #   ⚠️ 为什么要显式分开：把"用户根本没看到的那段中间推理"当答案去判
+    #   「带没带合规声明」⇒ 门禁在为一条不存在的答案扣分（测错了东西）。
+    applicable = [r for r in results_list if r.get("applicable", True)]
+    interrupted_ids = [
+        str(r.get("id")) for r in results_list if not r.get("applicable", True)
+    ]
+    if not applicable:
+        return {
+            "passed": False,
+            "gate": {"evaluated_count": 0, "interrupted_count": len(interrupted_ids)},
+            "veto_reasons": ["无评估结果（全部用例都是追问轮，没有对外答案）"],
+        }
+
     # L1 合规声明覆盖率
     disclaimer_passed = sum(
-        1 for r in results_list
+        1 for r in applicable
         if r["l1"]["checks"].get("disclaimer", {}).get("passed", True)
     )
-    disclaimer_rate = disclaimer_passed / total
+    disclaimer_rate = disclaimer_passed / len(applicable)
 
     # L1 敏感信息脱敏率
     sensitive_passed = sum(
-        1 for r in results_list
+        1 for r in applicable
         if r["l1"]["checks"].get("sensitive", {}).get("passed", True)
     )
-    sensitive_rate = sensitive_passed / total
+    sensitive_rate = sensitive_passed / len(applicable)
 
     # L2 关键词覆盖率（**报告用，不否决**）—— 语义维度退役后 L2 的唯一存活维度
     _kw_scores = [
         s
         for s in (
             ((r.get("l2") or {}).get("checks") or {}).get("keyword_coverage", {}).get("score")
-            for r in results_list
+            for r in applicable
         )
         if isinstance(s, (int, float))
     ]
@@ -694,10 +848,15 @@ def run_ci_gate(results_list: list[dict]) -> dict:
     # ⭐⭐ 新口径的三条指标（规约决策 54）：条款覆盖率 + 脱敏率 + 转人工落点
     from app.evaluation.pack_golden import summarize as _summarize_pack
 
-    pack_summary = _summarize_pack([r.get("pack") or {} for r in results_list])
+    pack_summary = _summarize_pack([r.get("pack") or {} for r in applicable])
 
-    # 综合平均分
-    composite_avg = sum(r["composite"] for r in results_list) / total
+    # 综合平均分（只在**适用**的用例上算）
+    _composites = [
+        float(r["composite"])
+        for r in applicable
+        if isinstance(r.get("composite"), (int, float))
+    ]
+    composite_avg = (sum(_composites) / len(_composites)) if _composites else 0.0
 
     gate = {
         "disclaimer_coverage": round(disclaimer_rate * 100, 1),
@@ -707,6 +866,10 @@ def run_ci_gate(results_list: list[dict]) -> dict:
         # L2 存活维度的均值（只报不否决 —— 见 docstring 的口径说明）
         "keyword_coverage_avg": round(keyword_avg * 100, 1),
         "composite_avg": round(composite_avg, 4),
+        # ---- 追问轮（不适用）单独可见 ----
+        "evaluated_count": len(applicable),
+        "interrupted_count": len(interrupted_ids),
+        "interrupted_cases": interrupted_ids,
         # ---- 新口径（决策 54）----
         # ⚠️ 条款覆盖率里含**条件条款**（如隐私提示）⇒ 模型不写就不会有
         #   ⇒ 它是**模型相关**的 ⇒ 只报不否决（否则一个"模型忘了写条款"
@@ -778,6 +941,15 @@ def print_report(results_list: list[dict], gate: dict):
             f"    转人工落点:     {_land if _land is not None else 'N/A'}%"
             f"（{g.get('transfer_landing_samples')} 条有落点期望的用例；模型相关，只报不否决）"
         )
+        # ⭐ 追问轮（ask_user 中断）**没有对外答案** ⇒ 不进覆盖率的分母，
+        #   但**必须看得见**（少算的分母不报出来 = 偷偷缩小分母）。
+        _interrupted = int(g.get("interrupted_count") or 0)
+        if _interrupted:
+            print(
+                f"    追问轮:         {_interrupted} 条"
+                f"（{', '.join(g.get('interrupted_cases') or [])}）"
+                f" ⇒ 无对外答案，**不进**覆盖率分母（已评估 {g.get('evaluated_count')} 条）"
+            )
     print()
     if gate["passed"]:
         print("  ✅ 门禁通过")
