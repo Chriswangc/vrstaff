@@ -86,7 +86,21 @@ def test_rebuild_bm25():
         ingest._rebuild_bm25()
     mock_bm25.build.assert_called_once()
     build_args = mock_bm25.build.call_args[0][0]
-    assert len(build_args) == 3  # 1 faq + 2 docs
+    ids = {str(e["id"]) for e in build_args}
+    # ① store 里的三条都在（1 faq + 2 docs）
+    assert {"f1", "d1", "d2"} <= ids, (
+        f"store 的条目没进索引: {ids} —— 重建把向量库里的东西丢了"
+    )
+    # ② ⭐ **包自带文档的条目也在**（规约决策 47，2026-12-06 接线时补上）
+    #    不带上它们 ⇒ 用户上传一份文档，就会把包里的知识从关键词检索里整个抹掉
+    #    （症状无报错：BM25 只是"无命中"）。
+    from app.packs.runtime import active_pack_id
+
+    prefix = f"pkg_{active_pack_id()}_"
+    assert any(i.startswith(prefix) for i in ids), (
+        f"索引里没有当前包的条目（前缀 {prefix}）—— "
+        "重建会把包自带知识从关键词检索里整个抹掉"
+    )
     mock_bm25.save.assert_called_once()
 
 
@@ -135,9 +149,12 @@ def test_rebuild_bm25_skips_empty_text():
          patch("builtins.print"):
         ingest._rebuild_bm25()
     entries = mock_bm25.build.call_args[0][0]
+    # ⭐ 索引里现在还有**包自带文档**的条目（规约决策 47）⇒ 只对
+    #   **来自 store 的那几条**断言"空文本被过滤掉"。
+    from_store = [e for e in entries if not str(e["id"]).startswith("pkg_")]
     # 2 collections × 1 valid entry each = 2 total
-    assert len(entries) == 2
-    assert all(e["text"] == "valid" for e in entries)
+    assert len(from_store) == 2
+    assert all(e["text"] == "valid" for e in from_store)
 
 
 def test_run_ingest_happy_path():

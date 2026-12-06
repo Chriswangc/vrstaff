@@ -402,6 +402,14 @@ def e2e_server(tmp_path_factory, fake_llm):
         #     (重排仍然不加载 —— 那是 7-H 单独钉的口径)。
         #   守卫: tests/test_model_preload_gate_guard.py::test_e2e_env_allows_load_on_request
         "MODEL_LOAD_ON_REQUEST": "true",
+        # ⭐ 启动期导入包内文档（规约决策 47）—— **只跑词法路**。
+        #   词法路（BM25）直接由**包文件**建成，不需要 Milvus 也不需要嵌入模型
+        #   ⇒ E2E 环境因此有**真语料**可检索（此前检索恒空，
+        #     真模型冒烟只能反复换词再检索，打满工具步上限）。
+        #   向量路不跑：E2E 显式关掉了预热且本地模型没下载（4.5GB），
+        #     跑它只会拖慢启动并留下一条无意义的失败。
+        #   守卫: tests/test_pack_import_wiring_guard.py
+        "VRSTAFF_PACK_IMPORT_STAGES": "bm25",
         # 可复现凭据 (会话期生成, 见文件头)
         "JWT_SECRET_KEY": E2E_JWT_SECRET,
         "ADMIN_SEED_PASSWORD": E2E_ADMIN_PASSWORD,

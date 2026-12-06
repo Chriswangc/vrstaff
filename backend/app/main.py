@@ -259,6 +259,66 @@ def _announce_seeded_admin(initial_pwd: str) -> None:
         print(f"[VRstaff] 默认 admin 已创建, 初始密码: {initial_pwd}")
 
 
+def _pack_import_stages() -> tuple[str, ...]:
+    """启动时要跑哪些包文档导入阶段（`VRSTAFF_PACK_IMPORT_STAGES`）。
+
+    ⭐ 默认值分两种情形，**不是**一刀切：
+       · 生产进程 → `("bm25", "vectors")` 两阶段都跑
+       · pytest 进程 → **一个都不跑**：否则每个 TestClient 启动都会把包文档
+         灌进**生产数据目录**（`VRSTAFF_DATA_DIR`），还会去连 Milvus。
+       环境变量一旦**显式**给了，就以环境变量为准 ——
+       E2E 就是靠这个显式要 `"bm25"`（它不需要向量路：本地模型没下载）。
+    """
+    raw = os.environ.get("VRSTAFF_PACK_IMPORT_STAGES")
+    if raw is None:
+        if "PYTEST_CURRENT_TEST" in os.environ:
+            return ()
+        raw = "bm25,vectors"
+    stages = tuple(s.strip() for s in raw.split(",") if s.strip())
+    return tuple(s for s in stages if s in ("bm25", "vectors"))
+
+
+def _import_pack_documents() -> None:
+    """启动期导入包内文档（规约决策 47）。
+
+    ⭐ **词法路同步、语义路后台**：
+       · `bm25` —— 直接从包文件建索引，**不依赖 Milvus 与嵌入模型**，
+         毫秒级到秒级 ⇒ 同步跑，服务一开始就有语料可检索。
+       · `vectors` —— 要 Milvus + 嵌入模型（首次要加载几 GB 权重）⇒ 后台跑，
+         失败只降级（向量路本来就允许降级，BM25 路仍然可用）。
+    """
+    stages = _pack_import_stages()
+    if not stages:
+        return
+
+    try:
+        from app.kernel.importer import import_pack_documents
+        from app.packs.runtime import get_active_pack
+
+        pack = get_active_pack()
+    except Exception as e:  # noqa: BLE001 - 导入失败不该让服务起不来
+        print(f"[VRstaff] ⚠️ 包文档导入跳过 (非致命): {type(e).__name__}: {e}")
+        return
+
+    if "bm25" in stages:
+        try:
+            report = import_pack_documents(pack, stages=("bm25",))
+            print(f"[VRstaff] 包文档导入 ({pack.id}): {report.summary()}")
+        except Exception as e:  # noqa: BLE001
+            print(f"[VRstaff] ⚠️ 包文档导入失败 (非致命): {type(e).__name__}: {e}")
+
+    if "vectors" in stages:
+
+        def _run_vectors() -> None:
+            try:
+                rep = import_pack_documents(pack, stages=("vectors",))
+                print(f"[VRstaff] 包文档向量导入 ({pack.id}): {rep.summary()}")
+            except Exception as e:  # noqa: BLE001
+                print(f"[VRstaff] ⚠️ 包文档向量导入失败 (非致命): {type(e).__name__}: {e}")
+
+        threading.Thread(target=_run_vectors, name="pack-vector-import", daemon=True).start()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """
@@ -409,6 +469,11 @@ async def lifespan(app: FastAPI):
             )
     except Exception as e:
         print(f"[VRstaff] 孤儿会话巡检失败 (非致命): {e}")
+
+    # ⭐ 包文档导入 (规约决策 47): 启动时幂等把包内文档灌进检索。
+    #    没有它, 新部署的检索**恒空** —— 而"检索恒空"在界面上与
+    #    "知识库里没有相关资料"长得一样, 排查者根本想不到是导入没接上。
+    _import_pack_documents()
 
     # ⭐ 启动期预热 (2026-10-01): 把 ~25s 的本地大模型加载与 Milvus 首查的
     #    index 等待移出用户的首个请求 —— 首请求 TTFT 从 ~25s 回到正常基线。

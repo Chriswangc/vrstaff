@@ -30,6 +30,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
+from app.packs.docindex import PACK_DOC_PREFIX
 from app.packs.storage import (
     PACK_KNOWLEDGE_COLLECTION_BASE,
     USER_DOCUMENTS_COLLECTION_BASE,
@@ -43,7 +44,7 @@ _RRF_K = 60
 #: 单条结果的正文长度上限（字）。
 MAX_ENTRY_CHARS = 500
 
-#: ⭐ **包自带文档**的 id 前缀。
+#: ⭐ **包自带文档**的 id 前缀（真相源在 `app/packs/docindex.py`）。
 #:
 #:   包内文档 id = `pkg_{pack_id}_{slug}`，分块 id 仍是 `{doc_id}_chunk_{i}`。
 #:
@@ -52,7 +53,6 @@ MAX_ENTRY_CHARS = 500
 #:     ⇒ 靠 metadata 判"这是包的知识"就得为 BM25 另维护一份名单，
 #:     两份名单迟早漂，而漂了的后果是"包知识被当成用户文档过滤掉"
 #:     （症状：知识库明明有资料却检索不到）。
-PACK_DOC_PREFIX = "pkg_"
 
 
 @dataclass
@@ -141,9 +141,16 @@ def _permitted(owner: str, permitted_set: set[str] | None) -> bool:
     ⚠️ **包自带知识不在文档权限体系内**（它是随包发布的公开资料）——
        但**别的包**的知识也不在（切包不串味）。
        ⇒ 判定用 id 前缀，不用 permitted_set。
+
+    ⭐⭐ 这条判定**与 permitted_set 无关**（2026-12-06 修）：
+       此前"包文档"只判了前缀 `pkg_` 就放行，于是**另一个包**的包文档
+       （`pkg_it_support_*` vs 当前包 `hr`）在 `permitted_set=None`
+       （显式不过滤）时**会被检索到** ⇒ 切包串味。
+       症状：换包后答案里混进上一个垂类的内容，且没有任何报错。
+       ⇒ 现在凡是 `pkg_` 开头的文档，一律只认**当前包**的。
     """
-    if _is_pack_knowledge(owner):
-        return True
+    if owner.startswith(PACK_DOC_PREFIX):
+        return _is_pack_knowledge(owner)
     if permitted_set is None:
         return True
     if not owner:

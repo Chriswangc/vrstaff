@@ -41,8 +41,18 @@ ToolMessage 形状、合规层追加、事件序列。
 | 引用编号自洽 | 答案里的每个 `[n]` 都能在 sources 里找到 ⇒ 指向空气的引用会被抓住 |
 | 工具 repr 不泄漏 | `str(ToolMessage)` 会带 `tool_call_id=` ⇒ 断言其缺席 |
 | 多轮记得上一轮 | 同一 conversation_id 两轮 ⇒ 第二轮答出第一轮的暗号 |
-| LLM 调用次数 ≤ 3 | 典型 2 次（一次工具步 + 一次作答）⇒ 上限留了余量 |
+| LLM 调用次数**有界** | 上界 = 配置里的工具步上限 + 2（`AGENT_MAX_TOOL_STEPS`，**读源码不写死**）⇒ 撞上限而不是无限循环 |
 | token 用量 | 从 trace 的 llm span 读（`tokens_in`/`tokens_out`）⇒ **规约那两条数字的来源** |
+
+⚠️⚠️ **「典型问答 2 次」是有前提的**（2026-12-06 实测教训）
+--------------------------------------------------------------
+`AGENTS.md` 里那句「典型问答的 LLM 调用预算 = 2 次」**只在语料已进索引时成立**。
+检索恒空时（向量库未起 **且** 包文档没导入索引），真模型会反复换词再检索，
+直到撞上工具步上限 —— 实测打满到 10 次。
+⇒ 这也是为什么**规约决策 47（启动时幂等导入包内文档）必须真的接线**：
+  没接线 ⇒ 检索恒空 ⇒ 「2 次」这个数字根本不成立。
+⇒ 本文件断言的是「**有界**」，不是「恰好 2 次」；「恰好 2 次」要等
+  语料进索引、且剧本固定为「恰好一次检索」时才有意义（见台账 §2.20）。
 
 运行方式
 --------
@@ -53,6 +63,16 @@ ToolMessage 形状、合规层追加、事件序列。
 
 ⚠️ **配额是环境问题，不是协议失败**：LLM 额度耗尽（429）时用例 skip，
 理由写明「环境问题」——**skip 不等于通过**，台账里必须照实写「未跑」。
+
+⚠️⚠️ **skip 必须看得见**（2026-12-06 verifier 打回的一条）
+--------------------------------------------------------
+上一轮验收里出现过「2 passed / 7 skipped / 1 failed」的输出，被读成
+「大部分通过」。那 7 条 skip 是**配额耗尽**造成的 —— 它们**根本没跑**，
+和「跑过且通过」是完全不同的两件事。
+⇒ 本文件把配额 skip **逐条记下来**，会话结束时
+  ① 在终端**响亮**地汇总（`⚠️ 本档 N 条因配额跳过 ⇒ 不算通过`）；
+  ② 写进账目 JSON 的 `skipped_by_quota` 与 `verdict` 字段。
+⇒ 台账只认账目 JSON 里的 `verdict`：不是 `complete` 就不许写「已跑过」。
 """
 
 from __future__ import annotations
@@ -157,11 +177,17 @@ def _answer(events: list[dict]) -> str:
     return "".join(parts)
 
 
-def _skip_on_llm_quota(events: list[dict], e2e_server) -> None:
+def _skip_on_llm_quota(events: list[dict], e2e_server, case: str = "") -> None:
     """429/额度耗尽是**环境容量问题**，不是协议失败 ⇒ skip（并写明原因）。
 
     ⚠️ SSE 的 error 事件是对外通用文案（不透异常详情），
        429 的痕迹只在服务端日志里 ⇒ 必须读日志尾部做二次判定。
+
+    ⚠️⚠️ **skip 要被记账**（2026-12-06 verifier 打回的一条）：
+       skip 的用例**根本没跑**，而 pytest 的输出把它们和「跑过且通过」
+       混在一起显示（"2 passed / 7 skipped"）⇒ 极易被读成「大部分通过」。
+       ⇒ 这里把每一条配额 skip 记进 `_QUOTA_SKIPS`，
+         会话结束时**响亮**汇总，并写进账目 JSON 的 `verdict`。
     """
     if not any(e.get("type") == "error" for e in events):
         return
@@ -169,6 +195,8 @@ def _skip_on_llm_quota(events: list[dict], e2e_server) -> None:
         encoding="utf-8", errors="replace"
     )[-8000:].lower()
     if any(m in tail for m in ("rate_limit", "429", "用量上限", "quota", "insufficient")):
+        if case:
+            _QUOTA_SKIPS.append(case)
         pytest.skip("LLM 配额耗尽/限流（服务端日志 429）—— 环境问题，**未跑**")
 
 
@@ -208,7 +236,7 @@ def _ask(
 
     for _ in range(max_rounds):
         events = client.sse("/api/chat", payload)
-        _skip_on_llm_quota(events, e2e_server)
+        _skip_on_llm_quota(events, e2e_server, case or "")
         done = [e for e in events if e.get("type") == "done"]
         if done and done[-1].get("run_id"):
             run_ids.append(done[-1]["run_id"])
@@ -271,6 +299,9 @@ def _max_tool_steps() -> int:
 #: 每条用例的观测账目（用例结束时 append）
 _RECORDS: list[dict] = []
 
+#: ⭐ 因 LLM 配额/限流而 **skip**（= 没跑）的用例（2026-12-06 起记账）。
+_QUOTA_SKIPS: list[str] = []
+
 
 def _record(case: str, **fields) -> None:
     """记一条观测账目（同名的**合并**，不覆盖已记的字段）。"""
@@ -283,8 +314,28 @@ def _record(case: str, **fields) -> None:
 
 @pytest.fixture(scope="session", autouse=True)
 def _smoke_report():
-    """会话结束把账目写盘（`VRSTAFF_SMOKE_REPORT` 指定的路径，或临时目录）。"""
+    """会话结束把账目写盘（`VRSTAFF_SMOKE_REPORT` 指定的路径，或临时目录）。
+
+    ⚠️⚠️ **配额 skip 必须响亮**（2026-12-06 verifier 打回的一条）：
+       pytest 的摘要行把 skip 和 pass 混在一起（"2 passed / 7 skipped"），
+       极易被读成「大部分通过」。而 skip 的那 7 条**根本没跑**。
+       ⇒ 这里在终端打一条**显眼**的汇总，并把它写进账目 JSON 的 `verdict`。
+       ⇒ 台账只认 `verdict`：不是 `complete` 就不许写「已跑过」。
+    """
     yield
+    skipped = sorted(set(_QUOTA_SKIPS))
+    if skipped:
+        print()
+        print("=" * 72)
+        print(
+            f"⚠️  本档有 {len(skipped)} 条用例因 **LLM 配额/限流** 被跳过 ⇒ "
+            "**不算通过**（它们根本没跑）:"
+        )
+        for name in skipped:
+            print(f"     - {name}")
+        print("   台账里必须照实写「未跑」；配额恢复后重跑本档。")
+        print("=" * 72)
+        print()
     if not _RECORDS:
         return
     target = os.environ.get("VRSTAFF_SMOKE_REPORT")
@@ -299,6 +350,9 @@ def _smoke_report():
             "tokens_in": sum(r.get("tokens_in", 0) for r in _RECORDS),
             "tokens_out": sum(r.get("tokens_out", 0) for r in _RECORDS),
         },
+        # ⭐ 配额 skip 逐条记账 —— "skip 不等于通过"必须**可核对**。
+        "skipped_by_quota": skipped,
+        "verdict": "complete" if not skipped else "incomplete",
     }
     try:
         path = Path(target)
@@ -306,7 +360,7 @@ def _smoke_report():
         path.write_text(
             json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
         )
-        print(f"[smoke] 账目已写: {path}")
+        print(f"[smoke] 账目已写: {path}（verdict={payload['verdict']}）")
     except OSError as exc:  # pragma: no cover - 写不进去不该让整档红
         print(f"[smoke] ⚠️ 账目写入失败: {exc}")
 
@@ -453,9 +507,11 @@ class TestRealLlmSmoke:
     def test_07_citations_are_self_consistent(self, admin_client, e2e_server):
         """⑦ 答案里的每个 `[n]` 都必须能在 sources 里找到。
 
-        ⭐ 不断言「必须有引用」—— 本环境没有语料（向量库未起），
-           检索为空是**环境事实**，不是产品缺陷；
-           但「引用指向空气」是**产品缺陷**（溯源面板会说谎）⇒ 这条必须守住。
+        ⭐ 不断言「必须有引用」—— 引用能不能产生取决于**语料与检索**，
+           而「引用指向空气」是**产品缺陷**（溯源面板会说谎）⇒ 这条必须守住。
+        ⭐ 本档 E2E 环境**有语料**（启动时按规约决策 47 导入了包文档，
+           见 tests_e2e/conftest.py 的 VRSTAFF_PACK_IMPORT_STAGES=bm25），
+           所以引用通常会出现；但断言仍只钉"引用自洽"这一条性质。
         """
         events, answer = _ask(
             admin_client,
@@ -531,7 +587,7 @@ class TestRealLlmSmoke:
 
         ⭐ 断言的是「**有界**」而不是「恰好 2 次」：
            典型问答是 2 次（工具步 + 作答步），
-           但**检索恒空**时（向量库未起 ⇒ 包语料没进索引），
+           但**检索恒空**时（向量库未起 **且** 包文档没进索引），
            真模型会反复换词再检索，直到撞上工具步上限 ——
            那正是本条要守的：**撞上限，而不是无限循环**。
            真正的「2 次」要等语料进索引后才有意义（见台账 §2.20）。

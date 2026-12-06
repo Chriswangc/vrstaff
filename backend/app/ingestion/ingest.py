@@ -309,6 +309,45 @@ def delete_original_file(file_path: str | None) -> None:
 # BM25 重建（faqs + documents 两集合全量）
 # ============================================================
 
+def _pack_bm25_entries() -> list[dict]:
+    """**当前包自带文档**的条目（从包文件读；**不依赖向量库**）。
+
+    ⚠️ 为什么摄取流水线重建 BM25 时要带上包条目（规约决策 47）：
+       包文档由导入器写进该包的 BM25 索引，而本函数重建的是**同一个文件** ——
+       只从 Milvus 的 `faqs`/`documents` 两个集合取材 ⇒ **包条目会被整体抹掉**。
+       症状是"用户上传一份文档，包自带的知识就从关键词检索里消失了"，
+       而且没有任何报错（BM25 只是"无命中"）。
+
+    ⭐ **只在重建目标就是本包的索引文件时才并入**：
+       包条目住在 `<root>/packs/<pack_id>/bm25_index.pkl` ——
+       往别的索引文件（别的包 / 测试夹具）里塞包条目就是**串味**。
+    """
+    from app.packs import docindex
+    from app.packs.loader import assert_valid_pack, load_pack
+    from app.packs.storage import bm25_index_path
+
+    try:
+        pack = assert_valid_pack(load_pack(settings.VRSTAFF_DOMAIN_PACK))
+    except Exception as e:  # noqa: BLE001 - 包加载失败不该让摄取流水线崩掉
+        logger.error(
+            "[ingest] 包加载失败，跳过包自带文档（重建会缺包条目）: %s: %s",
+            type(e).__name__,
+            e,
+        )
+        return []
+    if pack.id != settings.PACK_ID:
+        return []
+    try:
+        target = Path(settings.BM25_INDEX_PATH).resolve()
+        own = bm25_index_path(settings.VRSTAFF_DATA_DIR, pack.id).resolve()
+    except OSError:
+        return []
+    if target != own:
+        return []
+    built = docindex.pack_entries(pack)
+    return built.entries
+
+
 def _rebuild_bm25():
     """
     从 Milvus 读回两集合文本，重建 BM25 索引。
@@ -359,6 +398,13 @@ def _rebuild_bm25():
                 "[ingest] BM25 重建读取 %s 失败: %s: %s",
                 collection, type(e).__name__, e,
             )
+
+    # ---- 包自带文档（规约决策 47）----
+    # ⭐ 不带上它们的话, 本函数会把包里的知识从关键词检索里整体抹掉
+    #   （症状: 用户上传一份文档 ⇒ 包知识搜不到了, 且没有任何报错）。
+    pack_entries = _pack_bm25_entries()
+    if pack_entries:
+        entries.extend(pack_entries)
 
     # ---- 防线 0 (2026-12-05 评审修复 P1): 任一集合读失败 ⇒ 整次重建中止 ----
     # 此前只挡「0 条」: 一个集合失败、另一个正常时, 照样用残缺数据覆盖完整索引 ——

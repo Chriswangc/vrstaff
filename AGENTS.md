@@ -70,7 +70,9 @@
 AsyncSqliteSaver checkpointer 承载（thread_id=conversation_id）；`ask_user` 工具触发
 `interrupt()` 真 human-in-the-loop。检索是**向量 + BM25 + 知识图谱**（RRF 融合 → 重排），
 领域包按 id 隔离存储（向量集合 / BM25 索引 / checkpointer 库文件）。自建轻量 trace 可观测
-（节点/LLM/工具 span 入 SQLite）+ sources 引用溯源。典型问答的 LLM 调用预算 = **2 次**。
+（节点/LLM/工具 span 入 SQLite）+ sources 引用溯源。典型问答的 LLM 调用预算 = **2 次**
+（⚠️ **前提：语料已进索引** —— 启动期按规约决策 47 幂等导入包内文档；
+检索恒空时真模型会反复换词再检索，打满工具步上限，**实测到 10 次** ⇒ 「2 次」不成立）。
 
 ## 目录结构
 
@@ -81,7 +83,8 @@ VRstaff/
 ├── docs/interview/   # ⭐ 面试作战手册 + 5 篇考点深讲（README.md 是入口）
 ├── docs/baseline/    # ⭐ 切片实施台账（slice1-implementation-status.md 是当前进度真相源）
 ├── deliverables/     # 已提交的工程保障产物（code-review 报告等，改敏感区域前可先查历史评审结论）
-├── packs/            # ⭐ 声明式领域包（切片 1）: it_support/pack.yaml + it_support/kg/schema.yaml
+├── packs/            # ⭐ 声明式领域包（切片 1）: it_support/（全功能参考包：文档+图谱+工具）
+│                    #   + hr/（**最小包**：清单+文档+岗位+安规，无图谱无 MCP —— 规约决策 51）
 ├── backend/
 │   ├── app/
 │   │   ├── kernel/     # ⭐ 单 agent 内核: state.py（状态键声明）/ graph.py（3 节点）
@@ -203,7 +206,8 @@ cd backend && python scripts/download_models.py
 - **真流式** (`api/chat.py: _iter_graph_events`): `astream_events(v2)` 监听 `on_chat_model_stream`。⚠️ **token 来自 `utils/llm.py` 的 `streaming=True`**，不是来自 Agent 的 `astream()` —— 后者已于 2026-09-30 删除：LangGraph 对普通对象节点**只调 `__call__`**（探针实测），它那段"切块 + sleep"只是模拟流式，留着会让人以为可以删 `streaming=True`
 - **⭐ 迁移期闸门** (`api/migration.py`): 切片 1 起，员工对话 / 任务执行 / 名册 / 办公室 / 审批**显式 503** + 迁移载荷 `{"error":"migrating","slice":1,"restore_in":...}`；闸门长在**路由类**上（先于鉴权），停用清单 `DISABLED_PATHS` 是唯一真相源。守卫 `tests/test_slice1_migration_gate.py`（枚举全量路由）+ `tests_e2e/test_e2e_migration_gate.py`（真实进程）
 - **领域包** (`packs/`): `packs/<id>/pack.yaml` 声明 id / 欢迎语 / 推荐问题 / 条款 / 转人工受理组 / 岗位 / 图谱 schema；`app/packs/loader.py` 做字段级校验（不一致 = 拒绝加载，**不降级**）；存储按包 id 隔离（向量集合 / BM25 索引 / checkpointer 库文件）
-- **LLM 调用预算**: 典型问答 **2 次**（一次工具循环的模型步 + 一次作答），不多不少。守卫 `tests/test_llm_call_budget.py`（A 结构判据 + B 名册判据 + C 动态判据：HTTP 接缝 + 假 LLM 剧本 ⇒ 总调用数 == 2）
+- **LLM 调用预算**: 典型问答 **2 次**（一次工具循环的模型步 + 一次作答），不多不少。守卫 `tests/test_llm_call_budget.py`（A 结构判据 + B 名册判据 + C 动态判据：HTTP 接缝 + 假 LLM 剧本 ⇒ 总调用数 == 2）。⚠️ **「2 次」有前提**：剧本固定为「恰好一次检索」**且语料已进索引**（决策 47 的启动期导入）；检索恒空时模型会反复换词再检索 ⇒ **实测打满到 10 次** ⇒ 那个数字不成立（台账 §2.20）
+- **⭐ 包文档启动期导入**（规约决策 47）: `app/main.py::_import_pack_documents` 在 lifespan 里跑；阶段由 `VRSTAFF_PACK_IMPORT_STAGES` 控制（`bm25` / `vectors`，**pytest 进程默认全关** ⇒ 否则每个 TestClient 启动都写生产数据目录）。词法路（BM25）**不依赖 Milvus 与嵌入模型** —— 包内文档是磁盘上的文件（`app/packs/docindex.py`），所以最小部署（无 Milvus、无模型）也有语料。守卫 `tests/test_pack_import_wiring_guard.py`（AST 查接线）+ `tests/test_pack_switch_isolation.py`（切包不串味）
 - **可观测/溯源** (`observability/tracer.py` + `api/traces.py`): TraceCallbackHandler 自动采节点/LLM/工具 span（耗时/token）入 SQLite；SSE `sources` 事件下发检索来源（引用溯源）
 - **无路由多视图前端**，**视图注册表 `frontend/src/views.ts` 是唯一真相源**（加视图只改这一个文件）:
   - ⭐ **2026-10-29 双模块 IA 重塑**（SPEC `specs/ia-restyle-spec.md`，**推翻** `specs/brand-restyle-spec.md` 的三栏架构与双主题决策）：**左栏顶部两个模块入口**（知识库 / 虚拟员工，**水平按钮排布**：一条 `--bg-hover` 轨道 + 两个分段，激活段白底浮起 `var(--shadow-xs)`；等宽，因两模块字数不同 3 vs 4））+ **单左栏**（按模块渲染分组，底部设置区）+ 主画布（**无页头标题条**）+ **右抽屉**（详情走抽屉）+ **MessageDock 降级为纯通知 FAB**（点开通知抽屉，**不跳页**）。顶栏只剩品牌位 + 用户菜单；旧 `TopBar.tsx` / `StationRail.tsx` / `pages/OverviewPage.tsx` / `pages/KnowledgeBasePage.tsx` 已删

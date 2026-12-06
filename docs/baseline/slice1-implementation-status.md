@@ -570,6 +570,84 @@ A–E 的清单里 ⇒ 全量回归才把它们暴露出来（**26 failed**）�
 单轮 1–10 次调用 —— 这就是「token 不高于基线的 60%」那条的**采数起点**
 （基线数在切片 0 决定不采 ⇒ 只能记**绝对值**，比例待基线补齐后再算）。
 
+### 2.21 ⭐ 2026-12-06 第二轮：补齐 verifier 打回的三项
+
+**背景**：切片 1 的 verifier 复核指出 4 个缺口，本轮补掉其中 3 个（可验证的）。
+
+#### (1) 「切包不串味」守卫转绿 —— 切片 1 的**验收项**
+
+规约验收表写明：切片 1 的验收 = 「IT 包黄金集通过；LLM 调用预算、节点数、
+**切包不串味**三条守卫转绿」。
+
+| 旧状态 | 问题 |
+|---|---|
+| `backend/tests/test_pack_switch_isolation.py` 是 `@pytest.mark.xfail(strict=True)` | 理由写「需要 `app/packs/loader…`」—— **已过期**（loader 早就存在）⇒ 这条守卫是「自相矛盾的装饰」 |
+| 它 `load_pack("packs/hr")` | `packs/hr` **不存在**（规约决策 51 要求的最小包没做） |
+| 它 `from app.retrieval import knowledge_search` | 该模块**已随旧编排删除** |
+
+**本轮做了什么**：
+
+1. **新建最小 HR 包** `packs/hr/`（规约决策 51：清单 + 文档 + 岗位 + 安规，
+   **无图谱、无 MCP**）+ 3 篇文档（入职流程 / 假期考勤 / 薪酬社保）。
+   ⭐ 它的关键词与 IT 包**刻意不重叠** —— 「切包不串味」正是靠这一点证明的。
+2. **重写守卫**为外部行为断言（7 条），**摘掉 strict xfail**：
+   - 两条：两个随仓库发布的包都在，且 HR 确实是**最小形状**、IT 仍是**全功能参考包**；
+   - 两条：导入产物**按包隔离**（各包索引里只有自己的条目 / 两个索引是两个文件）；
+   - 两条：检索层**不串味**（**故意把两个包的条目混装进同一个索引**，
+     切包后断言只召回当前包的）。
+3. ⭐ **顺带修掉一处真串味漏洞**：`app/kernel/knowledge.py::_permitted`
+   此前只判「是不是 `pkg_` 开头」，**不判「是不是当前包的」**
+   ⇒ `permitted_set=None`（显式不过滤）时，**另一个包的包文档会被召回**
+   ⇒ 症状：换包后答案里混进上一个垂类的内容，**且没有任何报错**。
+   ⇒ 现在凡是 `pkg_` 开头的文档，一律只认**当前**包的（与 `permitted_set` 无关）。
+
+**守卫自证红**（`backend/scripts/dev/probe_pack_switch_isolation_red.py`，隔离副本模式）：
+**6 条变异全部成功变红** —— 归属判定放宽 / 归属判定全放行 / id 不带包 id /
+两个包共用索引文件 / lifespan 拆掉接线 / 只在注释里提到导入器。
+⚠️ 探针把 pytest **退出码 4（no tests ran）** 判成**失败**而不是红（假红比假绿更坏）。
+
+⭐ **探针当场抓到了自己的一条坏变异**：第 6 条最初只改掉**词法路**那处调用，
+向量路那处还在 ⇒ AST 判据照样找到调用点 ⇒ 守卫仍然绿 ⇒ 探针报
+「变异后守卫仍然绿 ⇒ 这条守卫是装饰」。
+⇒ 这正是「**变异必须破坏被测性质的逆命题**」那条纪律的现场：
+`tuple(x) → list(x)` 那种变异打不红任何东西。
+⇒ 改成**两处调用一起改**后才真的变红。
+
+#### (2) 规约决策 47 接线：启动期幂等导入包内文档
+
+**旧状态**：`app/kernel/importer.py::import_pack_documents` **全仓没有任何生产调用方**
+（只有定义处 + 一条单元测试引用）⇒ 导入器是一段**没人调用的死代码**
+⇒ **新部署检索恒空** ⇒ 而「检索恒空」在界面上与「知识库里没有相关资料」**长得一样**
+（真模型实测：反复换词再检索，打满工具步上限 ⇒ 10 次 LLM 调用）。
+
+| 改动 | 位置 | 要点 |
+|---|---|---|
+| 新增「包内文档 → 条目」层 | `app/packs/docindex.py`（新） | ⭐ **不依赖向量库**（包文档是磁盘上的文件）⇒ 最小部署（无 Milvus、无 4.5GB 模型）也有语料；支持 md/txt/**pdf/docx**（走摄取管线同一个 `parse_document`） |
+| 导入器改**两阶段** | `app/kernel/importer.py` | `bm25`（词法）/ `vectors`（语义）各自带指纹；⭐ **向量路失败不阻断词法路**（此前只有一个总闸 ⇒ Milvus 一挂，BM25 索引也不写） |
+| 启动期接线 | `app/main.py::_import_pack_documents` | 词法路**同步**（服务一开始就绪）、向量路**后台线程**（要加载模型）；阶段由 `VRSTAFF_PACK_IMPORT_STAGES` 控制，⭐ **pytest 进程默认全关**（否则每个 TestClient 启动都写**生产数据目录**） |
+| BM25 索引改**合并语义** | `app/kernel/importer.py::rebuild_bm25_index` | 只换掉**本包**的条目，保留种子语料与用户文档 —— 否则整体替换会把它们一起抹掉 |
+| 摄取流水线同款隐患 | `app/ingestion/ingest.py::_rebuild_bm25` | 用户上传文档后重建索引时**并入包条目** —— 否则「上传一份文档 ⇒ 包知识从关键词检索里消失」（无报错） |
+| ⭐ 修掉一处**串味来源** | `app/kernel/importer.py` | 集合名原来用 `active_collection()`（= **当前激活包**）拼 ⇒ 「给 B 包导入」会写进 **A 包**的集合 ⇒ 改成按 `pack.id` 拼 |
+| E2E 环境开启词法路 | `backend/tests_e2e/conftest.py` | `VRSTAFF_PACK_IMPORT_STAGES=bm25` ⇒ E2E 里有**真语料**，真模型冒烟不再必然打满上限 |
+
+**新守卫** `backend/tests/test_pack_import_wiring_guard.py`（10 条）：
+⭐ 接线用 **AST 结构检查**（字符串搜会被注释骗过）· 词法路**没有向量库也能跑** ·
+幂等（第二次跳过）· pytest 进程默认不导入 · E2E 显式开启。
+
+⚠️ **一条已知限制（不是 bug，是既有安全闸的推论）**：
+`app/retrieval/bm25.py::BM25Index.save` 只允许写**配置目录**（= 当前包那个目录）
+或**系统临时目录** ⇒ 生产环境下**只能给当前激活包建索引**
+（与「一次部署一个包，切包要重启」一致）；给别的包建索引只在测试的临时目录里可行。
+⇒ 「切包不串味」守卫正是靠这一点在**临时目录**里造出两个包的索引来对比的。
+
+#### (3) 真模型冒烟的口径（假绿 / 假红）
+
+| 问题 | 处置 |
+|---|---|
+| 文件头表头写「LLM 调用次数 **≤ 3**」，实际断言是 `calls <= limit + 2`（上界 **14**，读 `AGENT_MAX_TOOL_STEPS`）⇒ 表头**既不是断言也不是事实** | 改成「LLM 调用次数**有界**（上界 = 配置的工具步上限 + 2）」，并加一段「『2 次』是有前提的」说明 |
+| 配额耗尽时 7 条 **skip** 与 pass 混在 pytest 摘要里 ⇒ 极易被读成「大部分通过」 | ⭐ skip **逐条记账**（`_QUOTA_SKIPS`）⇒ 会话结束**响亮**汇总 + 写进账目 JSON 的 `skipped_by_quota` / `verdict`；**台账只认 `verdict`** |
+| verifier 那一跑出现「2 passed / 7 skipped / **1 failed**」 | ⛔ **那条失败至今未定位**（配额耗尽叠加未知失败）⇒ 本轮**没复跑**（配额）⇒ 记为「**未跑**」，**不许**写成「已跑过」 |
+
 ---
 
 ## 3. 尚未完成（切片 1 的剩余部分）
@@ -579,6 +657,7 @@ A–E 的清单里 ⇒ 全量回归才把它们暴露出来（**26 failed**）�
 | **1.7 切换** | ✅ **已完成**（`32cce86` + `b88b58c` + `d67afbb`） | — |
 | **1.8 停用与清理** | ✅ **全部完成**：`06999e0`（停用 503）+ `5b924ad`（前端迁移态）+ `00cca63`（DAG 画布删除）+ `52499da`（**删旧编排 / 画像 / 判定层搬迁 / WeKnora 路删除**）+ 收尾批（测试分诊桶 A–E） | — |
 | **1.9 守卫转绿** | ✅ **全部转绿**（实测 15 passed，**0 个 xfail**）：工具结果注入（`31aa3e0`）+ 节点数 ≤3 / LLM 预算 / 领域字面量三条（随 1.8-c 删除自动转绿） | — |
+| **1.10 验收补齐（第二轮）** | ✅ **已完成**（§2.21）：「**切包不串味**」守卫转绿（切片 1 验收项第三条）+ **决策 47 接线**（启动期导入包文档）+ 真模型冒烟口径修正 | ⛔ 真模型冒烟**本轮未跑**（MiniMax 配额 429，见 §5 第 3d 条）⇒ 「10 passed」是上一轮实测 |
 | **验收** | ✅ 后端全量（4 分片全绿）/ e2e 离线 / 前端 vitest+tsc / **真模型冒烟 10 条（10 passed）** 全绿；⛔ **「token 不高于基线的 60%」的基线数仍缺**（切片 0 决定不采）⇒ 冒烟只给出**绝对值**（54 次 LLM 调用 / in 101,568 / out 6,112 token） | 基线数待补（切片 2 或后续） |
 
 ### 3.2 ⭐ 删旧编排的拆除面（2026-12-06 只读盘点结论）
@@ -682,18 +761,17 @@ A–E 的清单里 ⇒ 全量回归才把它们暴露出来（**26 failed**）�
 
 | 检查 | 结果 |
 |---|---|
-| `pytest tests/`（后端全量，4 进程分片 `run_tests_safe.ps1`） | ✅ **全绿**（4 个分片 exit=0）：core **2954 passed / 5 skipped / 1 xfailed**（17m45s）+ evaluation 89 + learn12 51 + learn345 168 = **3262 passed / 0 failed**（首跑唯一 1 红是 README 计数吹大 ⇒ 刷新后复跑整轮全绿） |
-| `mypy`（`backend/app`，121 文件） | ✅ **Success** —— 本轮修掉 3 处切片 1 遗留的真 bug（见 §4.2） |
-| `ruff check app tests scripts` | ✅ **All checks passed** |
-| `verify_e2e_catches_regressions.py --check-anchors` | ✅ **942 条，锚点全部恰好命中 1 次**（收尾前是 7 处失效） |
-| `ci_timeout_budget.py check` | ✅ 预算与上限自洽（`entries` 1215 → **942**，`timeout-minutes` 不动 —— 上限是 deadline 不是目标） |
-| 后端覆盖矩阵守卫（scope + case coverage + 前端 + 还原范围） | ✅ **41 passed**（收尾前 3 红 211 项过期登记） |
-| 前端 `vitest run` | ✅ **119 文件 / 1068 用例全绿**（204s） |
-| 前端 `tsc --noEmit` | ✅ **零类型错误**（退出码 0） |
-| e2e 离线档 | ✅ **54 passed / 23 xfailed / 0 failed**（113s） |
-| 红探针全跑（`run_probes_safely.py --all`） | ✅ **23 个探针全部通过，产品文件已确认还原**（修完 9 处探针自身缺陷后复跑；见 §2.17–§2.19） |
+| `pytest tests/`（后端全量，4 进程分片 `run_tests_safe.ps1`） | ✅ **全绿**（4 个分片 exit=0）：core **2971 passed / 5 skipped**（17m52s）+ evaluation 89 + learn12 51 + learn345 168 = **3279 passed / 0 failed**（收集数 3284 = 3279 + 5 skip；较上一轮 +17 = 新增 16 条守卫 + 摘掉的 1 条 strict xfail 转正） |
+| `mypy`（`backend/app`，**122** 文件） | ✅ **Success** —— 121 → 122（新增 `app/packs/docindex.py`） |
+| `ruff check app tests scripts tests_e2e` | ✅ **All checks passed** |
+| `verify_e2e_catches_regressions.py --check-anchors` | ✅ **942 条，锚点全部恰好命中 1 次**（本轮改了 `knowledge.py` / `importer.py` / `main.py` / `ingest.py`，锚点未漂） |
+| `ci_timeout_budget.py check` | ✅ 预算与上限自洽（`entries` 仍 **942** —— 本轮没新增变异登记） |
+| 后端覆盖矩阵 / 变异矩阵守卫（scope + case coverage + 前端 + 切片台账 + 注册表 + 失败用例） | ✅ **104 passed** |
+| e2e 离线档 | ✅ **54 passed / 10 skipped / 23 xfailed / 0 failed**（122s）—— 10 条 skip 是真模型冒烟在离线档的**整档跳过**（设计如此） |
+| 前端 `vitest run` + `tsc --noEmit` | ⏭️ **本轮未跑**：本轮**没改任何前端文件**（`git status` 里没有 `frontend/`）⇒ 沿用上一轮实测（119 文件 / 1068 用例全绿 / tsc 零错） |
+| 红探针 | ✅ 新探针 `probe_pack_switch_isolation_red.py`：**6 条变异全部成功变红**（隔离副本模式，工作树一个字节没动）；本轮**未跑**其余 23 个旧探针（没改它们锚的文件） |
 | `scan_secrets.py` | ✅ 本轮未新增凭据 |
-| ⛔→✅ 真实模型冒烟（10 条） | ✅ **10 passed**（136s，MiniMax-M3 真模型）—— 此前**文件都不存在**（只有一条预登记），见 §2.20；账目：54 次 LLM 调用 / input 101,568 / output 6,112 token |
+| ⛔ 真实模型冒烟（10 条） | ⛔ **本轮未跑**：实测端点返回 **HTTP 429「已达到 Token Plan 用量上限」** ⇒ 10 条按设计全部 skip。上一轮的 **10 passed** 仍是最近一次实测（§2.20），但 verifier 侧未能独立复现 ⇒ 见 §5 第 3/3c/3d 条 |
 
 ### 4.1 ⭐ 收尾批修掉的 3 处**真 bug**（mypy 全量门禁揪出来的）
 
@@ -723,6 +801,9 @@ A–E 的清单里 ⇒ 全量回归才把它们暴露出来（**26 failed**）�
 |---|---|---|
 | 1 | 凭据吊销/轮换 | ✅ **不需要** —— 本轮未新增任何凭据；`.env.example` 的 4 枚 `sk-…` 经核实是占位符 |
 | 2 | 包图谱种子进 Neo4j（§3.1 第 3 条）需要真实 Neo4j 在位 | ⏳ 待验收（切片 2） |
-| 3 | 10 条真实模型冒烟 | ✅ **已补上并跑过**（§2.20）：文件此前不存在，2026-12-06 补写后 **10 passed**（MiniMax-M3 真模型，136s）；账目落 `docs/baseline/slice1-real-llm-smoke.json`（54 次 LLM 调用 / in 101,568 / out 6,112 token）。⛔ **仍缺**：「token 不高于基线的 60%」的**基线数**（切片 0 决定不采）⇒ 现在只有绝对值，比例待基线补齐后再算 |
-| 3b | ⭐ **包语料没进索引**（§2.20 实测暴露） | `app/kernel/importer.py::import_pack_documents` **没有任何生产调用方**（只有测试调过）⇒ 新部署里内核检索恒空 ⇒ 真模型会反复检索、把工具步预算用满（实测 10 次 LLM 调用）。规约承诺的「典型问答 2 次 LLM」要等语料进索引后才成立 | ⏳ **未修**（属「文档导入管线」，规约 §136 列为「不动的部分」）⇒ 建议切片 2 接线（启动期或 seed 期，**指纹幂等**） |
+| 3 | 10 条真实模型冒烟 | ✅ **已补上并跑过**（§2.20）：文件此前不存在，2026-12-06 补写后 **10 passed**（MiniMax-M3 真模型，136s）；账目落 `docs/baseline/slice1-real-llm-smoke.json`（54 次 LLM 调用 / in 101,568 / out 6,112 token）。⛔ **仍缺**：「token 不高于基线的 60%」的**基线数**（切片 0 决定不采）⇒ 现在只有绝对值，比例待基线补齐后再算。⚠️ **本轮无法复跑**：实测端点返回 **HTTP 429「已达到 Token Plan 用量上限」** ⇒ 「10 passed」是**上一轮**的实测，verifier 侧未能独立复现 |
+| 3d | ⭐ **需要人工操作：MiniMax Token Plan 额度已用尽** | 2026-12-06 实测 `POST {LLM_BASE_URL}/chat/completions` 返回 **429 `已达到 Token Plan 用量上限：…（2056）`** ⇒ 真模型冒烟本轮**跑不了**（10 条全部按设计 skip） | ⏳ **等人工**：充值/升级 Token Plan（或换 `LLM_PROVIDER` + 对应 key）后重跑 `pytest tests_e2e/test_real_llm_smoke.py`；账目 JSON 里的 `verdict` 会从 `incomplete` 变 `complete` |
+| 3b | ⭐ **包语料没进索引**（§2.20 实测暴露） | `app/kernel/importer.py::import_pack_documents` **没有任何生产调用方**（只有测试调过）⇒ 新部署里内核检索恒空 ⇒ 真模型会反复检索、把工具步预算用满（实测 10 次 LLM 调用）。规约承诺的「典型问答 2 次 LLM」要等语料进索引后才成立 | ✅ **已修**（§2.21(2)）：启动期接线（规约决策 47）+ 词法路不依赖向量库 + 新守卫 `tests/test_pack_import_wiring_guard.py` + E2E 显式开启词法路 |
+| 3c | ⭐ **verifier 看到的「1 failed」未定位** | 2026-12-06 verifier 跑真模型冒烟得到「2 passed / 7 skipped / **1 failed**」，那条失败**至今没定位**（配额耗尽叠加未知失败）⇒ 本轮没复跑（配额） | ⛔ **未跑**（配额）⇒ 台账只写「未跑」；配额恢复后重跑并把 `verdict` 写进账目 JSON |
+| 3e | ⚠️ **旧账目 JSON 没有 `verdict` 字段** | `docs/baseline/slice1-real-llm-smoke.json` 是上一轮（10 passed / 0 skip）的产物，`verdict` 字段是**本轮**才加的 ⇒ 那份文件对应的是一次**完整**跑 | ℹ️ 下次重跑会自动带上 `verdict` / `skipped_by_quota`；本轮**不手改**那份生成产物（手改生成物会被守卫判红） |
 | 4 | `shard_seconds` / `baseline_seconds` 仍是上一轮全量的实测值 | ⚠️ 本轮**没跑全量变异轮**（变异矩阵已冻结且从 PR 门禁摘掉）⇒ 不许手抄冒充实测；下一轮全量实跑后由 `ci_timeout_budget.py backfill` 回填。摘条**只减条目** ⇒ 旧值是**偏保守**的上界 |
