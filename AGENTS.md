@@ -1,5 +1,22 @@
 # VRstaff — 企业知识库智能助手
 
+## ⚠️ 2026-12-07 切片 2 起步：身份档 + 转接工具 + 名册/办公室/员工对话**已恢复**
+
+切片 2（员工与工具）的**第一块**已落地（⚠️ 范围是超时未答自动选中的，未获显式确认）：
+
+- ⭐ **内核第 6 个工具 `transfer_to_employee`**（身份切换，规约决策 6/7）：包里**声明了岗位才绑**；
+  转接目标受岗位声明的 `handoff_to` 约束（`chief` = 转回主管）；每轮最多 2 次转接；
+  成功后 `current_employee` **写回 state** ⇒ 同一轮的下一步就以新身份继续。
+  守卫 `backend/tests/kernel/test_transfer_to_employee.py`（13 条）+ 探针
+  `backend/scripts/dev/probe_transfer_to_employee_red.py`（**6/6 自证红**）。
+- ⭐ **迁移期闸门少两条**：`/api/employees`（名册）、`/api/office`（办公室）与
+  **员工身份对话**（请求体带 `employee_id`）**不再 503**；任务执行 / 审批 / 任务身份对话**仍停用**
+  （切片 3）。载荷 `slice` 由 1 变 2。守卫**两头都守**（停用的必须 503 + 已恢复的不许再 503）。
+- 台账：`docs/baseline/slice1-implementation-status.md` §2.25。
+
+⛔ **切片 2 还没做完**：岗位工具绑定、包内 MCP 与 IT 取证工具进包、按包写图谱的导入器、
+拓展页只读、切片 2 的删除清单 —— 见台账 §2.25(6)。
+
 ## ⚠️ 2026-12-06 切片 1 已落地：旧编排**整体删除**（先读这一节）
 
 按 `specs/anthropic-alignment-refactor-spec.md`（决策 5~29、42~48、66~83）+ `docs/adr/0005..0007`，
@@ -15,9 +32,10 @@
 | `backend/app/domain/`（`DomainProfile` 画像 + 岗位档案） | **领域包**：`backend/app/packs/`（`schema.json` + `packs/<id>/pack.yaml`）；名册由 `app/packs/employees.py` 从包派生 |
 | `app/retrieval/entity_linker.py` / `app/tasks/handoff.py` / `app/utils/decision_client.py` / `app/utils/judgment_thresholds.py` | 无（连带死代码） |
 
-**迁移期**：员工对话、任务执行、名册、办公室、审批**显式 503**（`backend/app/api/migration.py`
-的闸门 + `{"error":"migrating","slice":1,"restore_in":...}` 载荷）⇒ 前端进迁移态。
-切片 2/3 恢复。
+**迁移期**：**仍停用**的是任务执行、审批、任务身份对话（`backend/app/api/migration.py`
+的闸门 + `{"error":"migrating","slice":2,"restore_in":...}` 载荷）⇒ 前端进迁移态。
+**切片 2 已恢复**：名册、办公室、员工身份对话（`employee_id`）⇒ 不再 503。
+切片 3 恢复任务执行 / 审批 / 任务身份对话。
 
 ⚠️ **本文件后半部分仍有大量描述旧编排的章节**（"编排深化"、"主管编排"、"意图边界口径"、
 `DomainProfile` 真相源、state 键守卫里的 `AgentState` 等）—— 它们描述的是**已删除的架构**，
@@ -65,7 +83,7 @@
 
 ## 项目概述
 
-**单 agent 内核 + 声明式领域包**（切片 1 之后）：一次问答 = `agent`（模型步，bind_tools 调 5 个内置工具）
+**单 agent 内核 + 声明式领域包**（切片 1 之后）：一次问答 = `agent`（模型步，bind_tools 调 5~6 个内置工具）
 → `tools`（工具执行）→ `safety`（**唯一出口**，随包的合规层强制收敛）；多轮记忆由
 AsyncSqliteSaver checkpointer 承载（thread_id=conversation_id）；`ask_user` 工具触发
 `interrupt()` 真 human-in-the-loop。检索是**向量 + BM25 + 知识图谱**（RRF 融合 → 重排），
@@ -88,7 +106,7 @@ VRstaff/
 ├── backend/
 │   ├── app/
 │   │   ├── kernel/     # ⭐ 单 agent 内核: state.py（状态键声明）/ graph.py（3 节点）
-│   │   │              # + tools.py（5 个内置工具）/ knowledge.py（检索 + [n] 引用校验）
+│   │   │              # + tools.py（5~6 个内置工具）/ knowledge.py（检索 + [n] 引用校验）
 │   │   │              # + safety.py（随包合规层: 常驻条款/脱敏/保密/转人工）
 │   │   │              # + prompt.py / history.py（历史压缩）/ tool_guard.py（工具结果注入守卫）
 │   │   │              # + graph_tool.py（图谱工具）/ importer.py（包文档指纹幂等导入）
@@ -213,14 +231,15 @@ cd backend && python scripts/download_models.py
 ## 架构边界
 
 - **四层架构**: Frontend (React SSE 真流式) → API (FastAPI) → Kernel (LangGraph 1.x **3 节点单 agent 内核**) → Data (Milvus + BM25 + Neo4j + SQLite)
-- **⭐ 单 agent 内核** (`kernel/graph.py`): **3 个节点** —— `agent`（模型步，`bind_tools` 绑 5 个内置工具）→ `tools`（工具执行）→ `safety`（**唯一出口**，合规层强制收敛）。⚠️ 没有意图识别、没有实体抽取、没有派单、没有答案融合：内核**不问「这是什么问题」**，只问「下一个工具要不要调」
-  - **5 个内置工具** (`kernel/tools.py`): `knowledge_search` / `document_read` / `graph_query` / `ask_user` / `transfer_to_human`
+- **⭐ 单 agent 内核** (`kernel/graph.py`): **3 个节点** —— `agent`（模型步，`bind_tools` 绑 5~6 个内置工具）→ `tools`（工具执行）→ `safety`（**唯一出口**，合规层强制收敛）。⚠️ 没有意图识别、没有实体抽取、没有派单、没有答案融合：内核**不问「这是什么问题」**，只问「下一个工具要不要调」
+  - **内置工具** (`kernel/tools.py`): `knowledge_search` / `document_read` / `graph_query` / `ask_user` / `transfer_to_human` + **`transfer_to_employee`**（切片 2：转接岗位 = 身份切换；**包里声明了岗位才绑**）
+  - ⭐ **身份档**（规约决策 6/7）：`current_employee`（空 = 主管）；提示**每一步**按身份重建；转接目标受岗位声明的 `handoff_to` 约束（`chief` = 转回主管）；每轮最多 2 次转接。守卫 `tests/kernel/test_transfer_to_employee.py` + 探针 `probe_transfer_to_employee_red.py`（6/6 自证红）
   - ⚠️ **`safety` 是唯一出口**：任何答案都必须过合规层（`kernel/safety.py`），由**领域包**声明常驻条款 / 条件条款 / 脱敏 / 保密 / 转人工 ⇒ 换一个垂类**不改产品代码**（守卫 `tests/kernel/`，`tests/test_domain_literal_scan.py`）
   - ⭐ **合规声明属于"每一条对外答案"**（2026-10-21 实测教训的延续）：转人工文案、空答案兜底都必须带声明 —— 判据落在**产出答案的那一层**，不是"某条路径忘了绕过"。
 - **HITL**: 内核的 `ask_user` **工具**触发 `interrupt()` 挂图（状态持久化）→ SSE `interrupt` 事件下发追问 → 用户回复 → 后端检测挂起态走 `Command(resume)` 恢复。⚠️ 旧口径的"诊断 ReAct 门 + 诊断预算壳 + 诊断记忆"已随旧编排删除（切片 1）
 - **多轮记忆**: `AsyncSqliteSaver`（thread_id=conversation_id）承载会话状态，**checkpointer 库文件按包 id 隔离**；⚠️ 同步 SqliteSaver 在 astream_events/ainvoke 下直接 NotImplementedError。生产入口一律 `await get_kernel_graph_async()`（`get_kernel_graph()` 同步版无 checkpointer，仅测试）
 - **真流式** (`api/chat.py: _iter_graph_events`): `astream_events(v2)` 监听 `on_chat_model_stream`。⚠️ **token 来自 `utils/llm.py` 的 `streaming=True`**，不是来自 Agent 的 `astream()` —— 后者已于 2026-09-30 删除：LangGraph 对普通对象节点**只调 `__call__`**（探针实测），它那段"切块 + sleep"只是模拟流式，留着会让人以为可以删 `streaming=True`
-- **⭐ 迁移期闸门** (`api/migration.py`): 切片 1 起，员工对话 / 任务执行 / 名册 / 办公室 / 审批**显式 503** + 迁移载荷 `{"error":"migrating","slice":1,"restore_in":...}`；闸门长在**路由类**上（先于鉴权），停用清单 `DISABLED_PATHS` 是唯一真相源。守卫 `tests/test_slice1_migration_gate.py`（枚举全量路由）+ `tests_e2e/test_e2e_migration_gate.py`（真实进程）
+- **⭐ 迁移期闸门** (`api/migration.py`): **仍停用**的任务执行 / 审批 / 任务身份对话**显式 503** + 迁移载荷 `{"error":"migrating","slice":2,"restore_in":...}`；闸门长在**路由类**上（先于鉴权），停用清单 `DISABLED_PATHS` 是唯一真相源。⭐ **切片 2 已恢复名册 / 办公室 / 员工身份对话** ⇒ 守卫**两头都守**（「停用的必须 503」+「已恢复的不许再 503」）。守卫 `tests/test_slice1_migration_gate.py`（枚举全量路由）+ `tests_e2e/test_e2e_migration_gate.py`（真实进程）
 - **领域包** (`packs/`): `packs/<id>/pack.yaml` 声明 id / 欢迎语 / 推荐问题 / 条款 / 转人工受理组 / 岗位 / 图谱 schema；`app/packs/loader.py` 做字段级校验（不一致 = 拒绝加载，**不降级**）；存储按包 id 隔离（向量集合 / BM25 索引 / checkpointer 库文件）
 - **LLM 调用预算**: 典型问答 **2 次**（一次工具循环的模型步 + 一次作答），不多不少。守卫 `tests/test_llm_call_budget.py`（A 结构判据 + B 名册判据 + C 动态判据：HTTP 接缝 + 假 LLM 剧本 ⇒ 总调用数 == 2）。⚠️ **「2 次」有前提**：剧本固定为「恰好一次检索」**且语料已进索引**（决策 47 的启动期导入）；检索恒空时模型会反复换词再检索 ⇒ **实测打满到 10 次** ⇒ 那个数字不成立（台账 §2.20）
 - **⭐ 包文档启动期导入**（规约决策 47）: `app/main.py::_import_pack_documents` 在 lifespan 里跑；阶段由 `VRSTAFF_PACK_IMPORT_STAGES` 控制（`bm25` / `vectors`，**pytest 进程默认全关** ⇒ 否则每个 TestClient 启动都写生产数据目录）。词法路（BM25）**不依赖 Milvus 与嵌入模型** —— 包内文档是磁盘上的文件（`app/packs/docindex.py`），所以最小部署（无 Milvus、无模型）也有语料。守卫 `tests/test_pack_import_wiring_guard.py`（AST 查接线）+ `tests/test_pack_switch_isolation.py`（切包不串味）

@@ -248,16 +248,18 @@ class TestAuthFlow:
         这条钉住决策 71 的口径: 停用闸门**先于鉴权** ⇒
         「功能升级中」不会被错报成「你没权限 / 请登录」⇒ 前端能进迁移态。
 
-        实测（2026-12-06）: GET /api/employees ⇒
-        503 {"error":"migrating","slice":1,"restore_in":"slice-2"}
+        ⭐ 切片 2 起改打**仍停用**的端点（`/api/tasks`）——
+           名册与办公室已恢复（见 `tests_e2e/test_e2e_migration_gate.py`）。
+        实测（2026-12-07）: GET /api/tasks ⇒
+        503 {"error":"migrating","slice":2,"restore_in":"slice-3"}
         """
         import httpx
 
-        resp = httpx.get(f"{e2e_server.base_url}/api/employees", timeout=30)
+        resp = httpx.get(f"{e2e_server.base_url}/api/tasks", timeout=30)
         assert resp.status_code == 503, resp.text
         body = resp.json()
         assert body["error"] == "migrating", body
-        assert body["slice"] == 1, body
+        assert body["slice"] == 2, body
         assert body["restore_in"], body
 
 

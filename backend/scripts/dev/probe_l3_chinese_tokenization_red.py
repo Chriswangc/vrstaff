@@ -114,6 +114,16 @@ MUTATIONS = [
         _node("TestRelevanceAndRecallOnChinese", "test_context_recall_is_non_zero_for_a_covered_answer"),
         TARGET_FILE,
     ),
+    (
+        "分词退回全局 jieba 实例（顺序依赖）",
+        RAGAS_REL,
+        [(
+            "                _JIEBA_TOKENIZER = jieba.Tokenizer()\n",
+            "                _JIEBA_TOKENIZER = jieba  # 变异: 用全局实例\n",
+        )],
+        _node("TestChineseTokenization", "test_tokenization_is_independent_of_import_order"),
+        TARGET_FILE,
+    ),
 ]
 
 

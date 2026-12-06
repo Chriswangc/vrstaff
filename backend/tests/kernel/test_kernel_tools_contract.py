@@ -15,7 +15,9 @@
     ③ 「描述含糊」的症状是模型乱调工具 —— 没有报错，只是答得越来越差。
 
 本守卫钉住:
-    1. 五个内置工具的名字**精确相等**（不多不少）。
+    1. 内置工具的名字**精确相等**（不多不少）—— 切片 2 起是 **5 个恒有/按需 + 第 6 个
+       `transfer_to_employee`（包里声明了岗位才绑）**；「精确清单」那条用的是
+       **没有岗位**的包。
     2. args_schema 里**没有**任何安全参数（检索范围/用户/团队）。
     3. `graph_query` 只在包声明了图谱时绑定；`ask_user` 可被关掉。
     4. 每个工具的描述都写清了「返回什么」（四要素之一）。
@@ -97,15 +99,29 @@ def test_builtin_tool_names_are_exact():
     )
 
 
-def test_transfer_to_employee_is_not_bound_in_slice_one():
-    """切片 1 **不绑** `transfer_to_employee`。
+def test_transfer_to_employee_not_bound_when_pack_has_no_employees():
+    """⭐ 切片 2 起：**包里没有岗位** ⇒ 不绑 `transfer_to_employee`。
 
-    ⭐ 理由：身份档在切片 2 才上线 ⇒ 绑一个必然失败的工具
-       比不绑更糟（模型会反复尝试并把失败当成业务拒绝）。
+    ⭐ 理由：绑一个必然失败的工具比不绑更糟
+       （模型会反复尝试并把失败当成业务拒绝）。
     """
     tools = _api()
     names = [t.name for t in tools.build_builtin_tools(_ctx())]
     assert "transfer_to_employee" not in names
+
+
+def test_transfer_to_employee_bound_when_pack_has_employees():
+    """⭐ 包里**有岗位** ⇒ 必须绑（身份档是切片 2 的能力）。
+
+    ⚠️ 这条与「工具清单精确相等」那条**不冲突**：精确清单用的是
+       **没有岗位**的包 ⇒ 第 6 个工具按需绑定（规约决策 24 的工具表）。
+    """
+    from app.packs.models import Employee
+
+    tools = _api()
+    pack = _pack(employees=(Employee(id="alice", name="Alice"),))
+    names = [t.name for t in tools.build_builtin_tools(_ctx(pack=pack))]
+    assert "transfer_to_employee" in names
 
 
 # ========== 性质 2: 安全参数不可填 ==========

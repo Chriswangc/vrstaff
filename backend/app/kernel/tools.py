@@ -4,7 +4,7 @@
 作用: 内核内置工具（**领域无关**）与按需绑定
 ================================================================
 设计思路:
-  1. ⭐ 五个内置工具（切片 1 绑定其中五个；`transfer_to_employee` 属切片 2）：
+  1. ⭐ 六个内置工具（切片 1 绑定其中五个；`transfer_to_employee` 属切片 2）：
 
         | 工具 | 用途 | 何时绑定 |
         |---|---|---|
@@ -13,6 +13,7 @@
         | `graph_query` | 只读查图谱 | 包声明了图谱才有 |
         | `ask_user` | 向用户追问（触发中断） | 仅对话 |
         | `transfer_to_human` | 转人工 | 恒有 |
+        | `transfer_to_employee` | 转接岗位（身份切换） | **包里声明了岗位才有** |
 
   2. ⭐ **检索范围在构造期闭包注入**（ADR-0001/ADR-0002）：
      `permitted_doc_ids` **不出现在 args_schema 里** ⇒ 模型既看不到也填不了。
@@ -53,6 +54,7 @@ _FROZEN_SCOPE_FIELDS = frozenset(
         "graph_enabled",
         "transfer_count",
         "max_transfers",
+        "current_employee",
     }
 )
 
@@ -88,6 +90,12 @@ class ToolContext:
     #: 本轮已转接次数（上限判定在工具里做）
     transfer_count: int = 0
     max_transfers: int = 2
+    #: ⭐ **当前身份**（身份档，规约决策 6）：空串 = 主管；非空 = 正在以该岗位作答。
+    #:
+    #: ⭐ 它是**构造期快照**（同 `permitted_doc_ids` 的理由）：
+    #:   工具执行期间看到的身份，就是派发那一刻的身份 ⇒ 工具不会在
+    #:   「构造上下文」与「执行工具」之间被人换掉身份。
+    current_employee: str = ""
     #: ⭐ 最近一次 `knowledge_search` 的结构化结果（由工具写入，
     #:   由 `tools` 节点读出并回填 state 的 `retrieval_results`）。
     #:
@@ -145,9 +153,44 @@ class _TransferToHumanInput(BaseModel):
     reason: str = Field(default="", description="转接原因（一句话）")
 
 
+class _TransferToEmployeeInput(BaseModel):
+    employee_id: str = Field(
+        description="目标岗位 id（从系统提示的可转接岗位列表里选；`chief` 表示转回主管）"
+    )
+    reason: str = Field(default="", description="转接原因（一句话）")
+
+
 # ============================================================
 # 工具实现
 # ============================================================
+
+
+#: 保留 id：**转回主管**（规约决策 7 —— `handoff_to` 里可以写它）。
+CHIEF_ID = "chief"
+
+
+def _allowed_transfer_targets(ctx: ToolContext) -> set[str]:
+    """当前身份**可以转接**的目标岗位集合（规约决策 7）。
+
+    ⭐ 口径（两条）：
+      · **主管**（`current_employee` 为空）⇒ 包内**全部**岗位
+        （主管拿全部工具，也就该能派给任何人）；
+      · **员工** ⇒ 本岗位 `handoff_to` 里声明的 id
+        （`chief` 是保留 id，表示转回主管）。
+
+    ⚠️ 为什么不是「包内任意岗位都能转」：
+       那样模型就能把用户从「人事专员」直接甩给「财务专员」，
+       岗位之间的职责边界（包里声明的 `handoff_to`）就形同虚设。
+    """
+    pack = ctx.pack
+    all_ids = {e.id for e in pack.employees}
+    if not ctx.current_employee:
+        return all_ids
+    for emp in pack.employees:
+        if emp.id == ctx.current_employee:
+            return {t for t in emp.handoff_to if t == CHIEF_ID or t in all_ids}
+    # 身份指向一个已下线的岗位 ⇒ 谁也转不了（比"随便转一个"安全）。
+    return set()
 
 
 def _knowledge_search(ctx: ToolContext, query: str) -> str:
@@ -240,6 +283,36 @@ def _transfer_to_human(
     )
 
 
+def _transfer_to_employee(ctx: ToolContext, employee_id: str, reason: str = "") -> str:
+    """转接岗位（**身份切换**，规约决策 7）。
+
+    ⭐ 转接**不结束本轮**：工具返回后，`tools` 节点把 `current_employee`
+       写成新身份 ⇒ 同一轮循环的**下一步**就以新身份继续回答当前问题
+       （提示与工具都会按新身份重建）。
+    """
+    if ctx.transfer_count >= ctx.max_transfers:
+        return (
+            f"[TOOL_ERROR] 本轮转接次数已用尽（上限 {ctx.max_transfers}）—— "
+            "请直接作答并说明还需要谁协助。"
+        )
+    target = (employee_id or "").strip()
+    if not target:
+        return (
+            "[TOOL_ERROR] 缺少目标岗位 id —— "
+            "请从系统提示里的可转接岗位列表中选一个（或用 `chief` 转回主管）。"
+        )
+    allowed = _allowed_transfer_targets(ctx)
+    if target not in allowed:
+        return (
+            f"[TOOL_ERROR] 不能转接到 {target!r}（当前可转接: {sorted(allowed)}）—— "
+            "请选一个可转接的岗位，或直接作答。"
+        )
+    return (
+        f"[TRANSFER_EMPLOYEE] to={target} reason={reason or ''}\n"
+        "已转接：请以该岗位的身份继续回答当前问题。"
+    )
+
+
 # ============================================================
 # 构造
 # ============================================================
@@ -322,6 +395,25 @@ def build_builtin_tools(ctx: ToolContext) -> list[BaseTool]:
             _transfer_to_human,
         )
     )
+
+    # ⭐ `transfer_to_employee`：**包里声明了岗位才绑**（规约决策 24 的工具表 +
+    #   决策 7 的身份切换）。没有岗位时绑一个必然失败的工具比不绑更糟
+    #   —— 模型看到它就会去调，然后拿到 TOOL_ERROR，白白烧一次工具步。
+    if ctx.pack.employees:
+        tools.append(
+            _make(
+                "transfer_to_employee",
+                "转接给另一个岗位继续处理（同一轮内切换身份，不需要用户重新提问）。"
+                "**何时用**：问题属于另一个岗位的职责范围，或当前岗位的职责说明里"
+                "写了「请转交某某」。**怎么用**：传目标岗位 id（从系统提示的可转接岗位列表里选；"
+                "`chief` 表示转回主管）与一句原因。"
+                "**返回什么**：`[TRANSFER_EMPLOYEE] to=... reason=...`。"
+                "**出错怎么办**：返回 `[TOOL_ERROR]` 时（转接次数用尽、目标不可转、id 不存在）"
+                "请直接作答并说明还需要谁协助。",
+                _TransferToEmployeeInput,
+                _transfer_to_employee,
+            )
+        )
 
     return tools
 

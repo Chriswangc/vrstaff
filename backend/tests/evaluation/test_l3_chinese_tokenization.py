@@ -82,6 +82,36 @@ class TestChineseTokenization:
         tokens = tokenize("SLA 等级与 SLA 一致")
         assert "sla" in tokens, tokens
 
+    def test_tokenization_is_independent_of_import_order(self) -> None:
+        """⭐⭐ 分词结果**不许**取决于「之前导入了什么」。
+
+        ⚠️ 这条守的是 2026-12-07 verifier 抓出的**顺序依赖**：
+          `app/retrieval/bm25.py` 在 **import 期**调 `jieba.suggest_freq(...)`
+          改写**全局**词典 ⇒ 同一段文本在导入 bm25 前后分词**不同**
+          （实测 `支付网关支持异步回调`：导入前 `支付/网关/...`，
+            导入后 `支付网关/...`）
+          ⇒ ① **指标不可复现**（L3 分数取决于「之前跑过什么」）；
+            ② 守卫**时红时绿**（顺序依赖）。
+
+        ⇒ 修法：分词用**自己的 Tokenizer 实例**（词典独立）。
+        """
+        import jieba
+
+        # 先污染**全局**词典（模拟 bm25 的 import 期副作用）
+        jieba.suggest_freq("支付网关", tune=True)
+        try:
+            tokens = tokenize("支付网关支持异步回调")
+        finally:
+            # 复原（别把污染留给后面的用例）
+            try:
+                jieba.suggest_freq("支付网关", tune=False)
+            except Exception:  # noqa: BLE001 - 复原失败不该让用例红
+                pass
+        assert "支付网关" not in tokens, (
+            f"分词被全局 jieba 词典污染了（同一段文本换了结果）: {tokens!r}"
+        )
+        assert "支付" in tokens or "网关" in tokens, tokens
+
     def test_empty_text_yields_no_tokens(self) -> None:
         assert tokenize("") == []
         assert tokenize("，。！？") == []

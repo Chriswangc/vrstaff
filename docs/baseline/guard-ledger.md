@@ -184,7 +184,9 @@ SSE 入口、结构化输出不许硬编码 `json_schema`、名册由包派生�
 
 | 守卫 | 钉住的性质 | 自证红 |
 |---|---|---|
-| `tests/test_slice1_migration_gate.py`（22 条） | 停用的五组功能 + 两类带身份对话**一律 503**；载荷是**扁平**三字段；**枚举全量路由**逐条断言 503（漏网路由的兜底）；`/api/taskmeta/health` 探针**不受影响** | `scripts/dev/probe_migration_gate_red.py`（4 个变异全红，且每个都断言「红得够多」） |
+| `tests/test_slice1_migration_gate.py`（**25 条**；切片 2 改口径） | 仍停用的功能（任务 / 审批 / 任务身份对话）**一律 503**；载荷是**扁平**三字段；**枚举全量路由**逐条断言 503（漏网路由的兜底）；`/api/taskmeta/health` 探针**不受影响**；⭐ **已恢复的**（名册 / 办公室 / 员工身份对话）**不许再是 503**（防回退） | `scripts/dev/probe_migration_gate_red.py`（4 个变异全红，且每个都断言「红得够多」） |
+| `tests/kernel/test_transfer_to_employee.py`（**20 条，切片 2**） | ⭐ **身份档与转接**（规约决策 6/7）：工具**包里声明了岗位才绑**；转接目标受岗位声明的 `handoff_to` 约束（`chief` = 转回主管）；**转接上限**生效；成功后 `current_employee` **写回 state**（否则是静默的身份漂移）；失败时**身份不变** | `scripts/dev/probe_transfer_to_employee_red.py`（**6 个变异全红**） |
+| `tests/evaluation/test_l3_chinese_tokenization.py`（**13 条**） | ⭐ **L3 对中文成立**：jieba 分词 + 逐内容词命中 + 停用词 + 单字过滤；⭐ **分词结果不受 import 顺序影响**（`bm25.py` 在 import 期改全局 jieba 词典 ⇒ 指标不可复现） | `scripts/dev/probe_l3_chinese_tokenization_red.py`（**6 个变异全红**） |
 | `tests/test_tool_result_injection_guard.py`（5 条） | 夹带指令的检索结果被判为不安全；**正常文档不被误判**（守卫够窄）；内核**真的**用上了这个检查 | `scripts/dev/probe_kernel_guards_red.py`（17 个变异，其中 2 条针对 tool_guard） |
 | `frontend/tests/migrationState.test.tsx`（11 条） | 客户端认得出迁移载荷；迁移态走**自己的槽位**（不占用 error）；真故障**不被**认成迁移态；界面说「升级中」而不是空态 | `frontend/scripts/dev/probe_migration_state_red.mjs`（4 个变异全红） |
 | `tests/test_pack_switch_isolation.py`（7 条） | ⭐ **切包不串味**（切片 1 验收项第三条）：两个随仓库发布的包都在（IT 全功能参考包 + HR 最小包，规约决策 51）；导入产物**按包隔离**（各包索引里只有自己的条目 / 两个索引是两个文件）；检索层**只召回当前包**的文档 —— 用**故意混装两个包条目**的索引来测，否则「索引里本来就只有一个包」时归属判定写错也测不出来 | `scripts/dev/probe_pack_switch_isolation_red.py`（**6 个变异全红**；其中 2 条针对接线） |

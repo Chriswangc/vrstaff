@@ -73,6 +73,9 @@ KERNEL_ASK_TOKEN = "ERR-E2E-ASK"
 KERNEL_TRANSFER_TOKEN = "ERR-E2E-TRANSFER"
 KERNEL_GRAPH_TOKEN = "ERR-E2E-GRAPH"
 KERNEL_DOC_TOKEN = "ERR-E2E-DOC"
+#: 转接**岗位**（切片 2 的 `transfer_to_employee`）—— 与转人工是**两个**工具，
+#: 走不同的剧本 ⇒ 口令也必须不同（否则一条口令会同时命中两条剧本）。
+KERNEL_TRANSFER_EMPLOYEE_TOKEN = "ERR-E2E-XFER-EMP"
 
 #: ⭐⭐ 弱证据标记 (2026-11-23 · 「检索半残」不许冒充命中)
 #:
@@ -214,7 +217,8 @@ DEFAULT_SCRIPTS: list[ScriptedToolCall] = [
     # ⭐⭐⭐ 内核（`app/kernel`）工具链的剧本 —— 切片 1.7 的前置
     # ============================================================
     #
-    #   ⭐ 为什么排在最前面: 内核的 agent 节点 bind 的就是这 5 个工具，
+    #   ⭐ 为什么排在最前面: 内核的 agent 节点 bind 的是这 5~6 个工具
+    #     （第 6 个 `transfer_to_employee` 只在包里声明了岗位时才绑），
     #     匹配靠「工具名出现在请求的 tools 里」⇒ 命中哪条由**列表顺序**决定。
     #     放在最前面 = 内核请求**一定**先命中内核剧本，不会被旧剧本抢走。
     #
@@ -261,6 +265,17 @@ DEFAULT_SCRIPTS: list[ScriptedToolCall] = [
         tool_name="document_read",
         args={"doc_id": "", "chunk_offset": 0},
         when_user_text_contains=KERNEL_DOC_TOKEN,
+        advance_when_called=True,
+    ),
+    # 转接岗位（切片 2 的 `transfer_to_employee` —— 身份切换）
+    # ⚠️ 目标 id 必须**包内真实存在**，否则工具会回 `[TOOL_ERROR]`
+    #    （转接目标受岗位声明的 `handoff_to` 约束）。
+    #    选 `hr_assistant`：它在 IT 包与 HR 包里都存在，且两个包的岗位
+    #    都声明了彼此 ⇒ 无论当前身份是主管还是员工，这个目标都合法。
+    ScriptedToolCall(
+        tool_name="transfer_to_employee",
+        args={"employee_id": "hr_assistant", "reason": "转给 HR 助理"},
+        when_user_text_contains=KERNEL_TRANSFER_EMPLOYEE_TOKEN,
         advance_when_called=True,
     ),
     # ============================================================

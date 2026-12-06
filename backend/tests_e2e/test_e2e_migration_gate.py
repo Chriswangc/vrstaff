@@ -14,8 +14,9 @@ test_e2e_migration_gate.py — 迁移闸门在**真实进程**里生效
     ③ **普通对话不受影响** ⇒ 闸门没有把活着的功能一起关掉。
 
 判据（唯一真相源在 `backend/app/api/migration.py`）:
-  · 被停用的前缀 ⇒ 503 + 扁平载荷 {"error":"migrating","slice":1,"restore_in":...}
+  · 被停用的前缀 ⇒ 503 + 扁平载荷 {"error":"migrating","slice":2,"restore_in":...}
   · 未被停用的前缀 ⇒ 不许是 503
+  · ⭐ **已恢复**的前缀（切片 2：名册 / 办公室 / 员工身份对话）⇒ **不许再是 503**
 
 ⭐⭐ 「子路径也停用」这条断言为什么被改写（2026-12-06）
 ------------------------------------------------------------
@@ -47,12 +48,19 @@ import pytest
 
 pytestmark = [pytest.mark.e2e]
 
-#: 被停用的端点前缀 → 恢复它的切片（与 backend/app/api/migration.py 同口径）
+#: **仍停用**的端点前缀 → 恢复它的切片（与 backend/app/api/migration.py 同口径）
+#:
+#: ⭐ 切片 2 已恢复：名册（`/api/employees`）、办公室（`/api/office`）、
+#:   **员工身份对话**（请求体带 `employee_id`）。
 DISABLED_PATHS: tuple[tuple[str, str], ...] = (
     ("/api/tasks", "slice-3"),
     ("/api/approvals", "slice-3"),
-    ("/api/employees", "slice-2"),
-    ("/api/office", "slice-2"),
+)
+
+#: ⭐ 已恢复（切片 2）的前缀 —— 真实进程里**不许再是 503**。
+RESTORED_PATHS: tuple[str, ...] = (
+    "/api/employees",
+    "/api/office",
 )
 
 #: 停用前缀下**确实注册过**的子路径（方法 + 具体路径 + 恢复切片）。
@@ -68,7 +76,6 @@ REGISTERED_SUB_PATHS: tuple[tuple[str, str, str], ...] = (
     ("POST", "/api/tasks/t-1/run", "slice-3"),
     ("POST", "/api/tasks/hooks/scan", "slice-3"),
     ("POST", "/api/tasks/hooks/it_ticket", "slice-3"),
-    ("GET", "/api/office/it_support", "slice-2"),
     ("POST", "/api/approvals/999999999", "slice-3"),
 )
 
@@ -79,11 +86,30 @@ def _assert_migration_body(resp, restore_in: str) -> None:
     body = resp.json()
     assert body == {
         "error": "migrating",
-        "slice": 1,
+        "slice": 2,
         "restore_in": restore_in,
     }, body
     # ⭐ 必须是**扁平**的: 不能是 {"detail": {...}} ⇒ 前端少剥一层。
     assert "detail" not in body, body
+
+
+class TestRestoredPathsAreLive:
+    """⭐ 切片 2 已恢复的功能**不许再是 503**（真实进程，防回退）。"""
+
+    @pytest.mark.parametrize("path", RESTORED_PATHS)
+    def test_restored_path_is_not_503(self, admin_client, path):
+        resp = admin_client.get(path)
+        assert resp.status_code != 503, (
+            f"{path} 已在切片 2 恢复，却又是 503（迁移载荷）⇒ 停用清单被误加回来了: {resp.text}"
+        )
+
+    def test_employee_chat_is_not_503(self, admin_client):
+        """⭐ 员工身份对话已恢复（判据在请求体，不在路径）。"""
+        resp = admin_client.post(
+            "/api/chat",
+            json={"message": "你好", "employee_id": "it_support"},
+        )
+        assert resp.status_code != 503, resp.text
 
 
 class TestDisabledPathsReturn503:
@@ -93,10 +119,10 @@ class TestDisabledPathsReturn503:
     def test_path_is_503_with_migration_payload(self, admin_client, path, restore_in):
         resp = admin_client.get(path)
         assert resp.status_code == 503, (
-            f"{path} 在切片 1 是停用功能 ⇒ 必须 503（决策 71），实际 {resp.status_code}"
+            f"{path} 仍是停用功能 ⇒ 必须 503（决策 71），实际 {resp.status_code}"
         )
         body = resp.json()
-        assert body == {"error": "migrating", "slice": 1, "restore_in": restore_in}, body
+        assert body == {"error": "migrating", "slice": 2, "restore_in": restore_in}, body
 
     @pytest.mark.parametrize("method,path,restore_in", REGISTERED_SUB_PATHS)
     def test_registered_sub_path_is_also_503(self, admin_client, method, path, restore_in):
@@ -160,7 +186,7 @@ class TestEveryRegisteredDisabledRouteIs503:
         assert schema.status_code == 200, schema.text
         routes = self._registered_disabled_routes(schema.json())
         # ⭐ 先断言"枚举到了东西" —— 否则下面的循环空转, 守卫会**假绿**。
-        assert len(routes) >= 12, routes
+        assert len(routes) >= 8, routes
         for method, path, restore_in in routes:
             resp = admin_client.request(method, path)
             _assert_migration_body(resp, restore_in)
@@ -216,14 +242,6 @@ class TestLivePathsKeepWorking:
 
 class TestIdentityChatGate:
     """带 employee_id / task_id 的对话走**请求体**闸门（路径闸门看不见它）。"""
-
-    def test_employee_chat_is_503(self, admin_client):
-        resp = admin_client.post(
-            "/api/chat",
-            json={"message": "你好", "employee_id": "finance"},
-        )
-        assert resp.status_code == 503, resp.text
-        assert resp.json()["restore_in"] == "slice-2"
 
     def test_task_chat_is_503(self, admin_client):
         resp = admin_client.post(

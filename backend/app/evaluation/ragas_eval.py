@@ -75,15 +75,29 @@ _CJK_RUN = re.compile(r"[\u4e00-\u9fff]+")
 #: jieba 是否可用（不可用 ⇒ 退回 bigram 分词）
 _JIEBA_OK = True
 
+#: ⭐ **独立的 jieba 分词器实例**（不用全局 `jieba.cut`）。
+#:
+#: ⚠️ 为什么必须独立（2026-12-07 verifier 抓出的**顺序依赖**）：
+#:   `app/retrieval/bm25.py` 在 **import 期**调 `jieba.suggest_freq(...)`
+#:   把专有 token 写进**全局**词典 ⇒ 同一段文本在「导入 bm25 之前/之后」
+#:   分词结果**不同**（实测：`支付网关支持异步回调`
+#:   在导入 bm25 前切成 `支付/网关/...`，导入后切成 `支付网关/...`）
+#:   ⇒ ① **指标不可复现**（同一个答案的 L3 分数取决于「之前跑过什么」）；
+#:     ② 守卫会**时红时绿**（顺序依赖）。
+#:   ⇒ 用**自己的 Tokenizer 实例** ⇒ 词典独立 ⇒ 分数只取决于文本本身。
+_JIEBA_TOKENIZER = None
+
 
 def _jieba_cut(text: str) -> list[str]:
     """用 jieba 切中文；jieba 不可用 ⇒ 退回 **bigram**（不抛）。"""
-    global _JIEBA_OK
+    global _JIEBA_OK, _JIEBA_TOKENIZER
     if _JIEBA_OK:
         try:
             import jieba
 
-            return [w for w in jieba.cut(text) if w.strip()]
+            if _JIEBA_TOKENIZER is None:
+                _JIEBA_TOKENIZER = jieba.Tokenizer()
+            return [w for w in _JIEBA_TOKENIZER.cut(text) if w.strip()]
         except Exception:  # noqa: BLE001 - 分词失败不该让评估崩掉
             _JIEBA_OK = False
     # 退回：相邻两字一组（比单字准，又不引入依赖）

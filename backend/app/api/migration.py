@@ -17,15 +17,16 @@
   3. ⭐ **停用清单是唯一真相源**（`DISABLED_PATHS`）—— 前端守卫、后端守卫、
      文档都从这一份读 ⇒ 不会出现「文档说停用了、接口还在」。
 
-停用的五组功能（规约决策 71 列举）
+停用的功能（规约决策 71 列举）与**逐切片的恢复进度**
 
-  | 功能 | 端点前缀 | 恢复切片 |
+  | 功能 | 端点前缀 | 状态 |
   |---|---|---|
-  | 任务执行 | `/api/tasks` | 切片 3（任务 harness） |
-  | 审批 | `/api/approvals` | 切片 3 |
-  | 名册 | `/api/employees` | 切片 2（员工与工具） |
-  | 办公室 | `/api/office` | 切片 2 |
-  | 员工对话 / 任务身份对话 | `/api/chat`（带 `employee_id` / `task_id`） | 切片 2 / 切片 3 |
+  | 任务执行 | `/api/tasks` | ⛔ 仍停用（切片 3：任务 harness） |
+  | 审批 | `/api/approvals` | ⛔ 仍停用（切片 3） |
+  | 名册 | `/api/employees` | ✅ **切片 2 已恢复**（数据源 = 领域包） |
+  | 办公室 | `/api/office` | ✅ **切片 2 已恢复**（数据源 = 领域包） |
+  | 员工对话 | `/api/chat`（带 `employee_id`） | ✅ **切片 2 已恢复**（身份档 + 转接工具） |
+  | 任务身份对话 | `/api/chat`（带 `task_id`） | ⛔ 仍停用（切片 3） |
 
 ⚠️ 为什么**不**用「FastAPI 依赖返回一个 Response」当闸门
   （2026-12-06 实测，探针 `scripts/dev/probe_migration_503.py`）：
@@ -69,14 +70,17 @@ from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 
 #: 当前切片号（载荷里的 `slice` 字段）
-SLICE = 1
+SLICE = 2
 
 #: 被停用的端点前缀 → 恢复它的切片（**唯一真相源**）
+#:
+#: ⭐ **切片 2 已恢复**：名册（`/api/employees`）与办公室（`/api/office`）
+#:   —— 它们的数据源已是领域包（`app/packs/employees.py`）⇒ 不再停用；
+#:   **员工身份的对话**（请求体带 `employee_id`）同轮恢复（身份档 + 转接工具）。
+#: ⛔ 仍在停用：任务执行与审批（切片 3 的任务 harness）。
 DISABLED_PATHS: tuple[tuple[str, str], ...] = (
     ("/api/tasks", "slice-3"),
     ("/api/approvals", "slice-3"),
-    ("/api/employees", "slice-2"),
-    ("/api/office", "slice-2"),
 )
 
 #: 载荷的字段顺序（前端与测试都按这个顺序断言 ⇒ 载荷形状稳定）
@@ -188,7 +192,9 @@ async def chat_identity_restore_in(request: Request) -> str:
     if not isinstance(payload, dict):
         return ""
     if payload.get("employee_id"):
-        return "slice-2"
+        # ⭐ 切片 2 起**不再停用**：员工身份对话由内核的身份档处理
+        #   （`current_employee` + `transfer_to_employee`，规约决策 6/7）。
+        return ""
     if payload.get("task_id"):
         return "slice-3"
     return ""

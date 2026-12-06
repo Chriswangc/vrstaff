@@ -40,16 +40,31 @@ TOOL_GUIDE = """\
 - 明确需要人工处理时，用 `transfer_to_human` 转接，并说明受理组与下一步。
 - 工具调用有次数上限，触顶后请直接作答。"""
 
+#: 转接岗位的指引（**只有包里声明了岗位时才出现** ——
+#: 提示里提到一个不存在的工具，模型就会去调一个必然失败的工具）。
+TRANSFER_EMPLOYEE_GUIDE = (
+    "- 问题属于别的岗位的职责时，用 `transfer_to_employee` 转接"
+    "（同一轮内切换身份，用户不需要重新提问）。"
+)
+
 
 def render_identity(pack: Pack, employee: Employee | None) -> str:
     """第 1 段：身份提示。
 
     ⭐ 主管（`employee is None`）取**包级人设**；员工按岗位的
     名称/头衔/简介/职责/补充指令渲染 —— 岗位声明来自包，不来自 Python 代码。
+    ⭐ 段末附「**可转接的岗位**」：模型要转接时必须知道转给谁
+    （规约决策 7：转接目标来自岗位声明的 `handoff_to`，`chief` = 转回主管）。
     """
     lines: list[str] = []
     if employee is None:
         lines.append("## 身份\n" + (pack.persona.strip() or f"你是{pack.name}。"))
+        targets = [e.id for e in pack.employees]
+        if targets:
+            lines.append(
+                "可转接的岗位（转接后由该岗位继续回答）："
+                + "、".join(f"{e.id}（{e.name}）" for e in pack.employees)
+            )
         return "\n\n".join(lines)
 
     lines.append("## 身份\n" + f"你现在是 **{employee.name}**（{employee.title or '专员'}）。")
@@ -60,6 +75,21 @@ def render_identity(pack: Pack, employee: Employee | None) -> str:
         lines.append("职责：\n" + duties)
     if employee.instructions:
         lines.append(employee.instructions.strip())
+    allowed = list(employee.handoff_to)
+    if allowed:
+        rendered = []
+        for target in allowed:
+            if target == "chief":
+                rendered.append("chief（主管）")
+                continue
+            found = next((e for e in pack.employees if e.id == target), None)
+            if found is None:
+                # ⚠️ 包内不存在的 id **不列进提示** —— 列了模型就会去调一个
+                #   必然被拒的目标（工具会以 `[TOOL_ERROR]` 拒掉）。
+                continue
+            rendered.append(f"{target}（{found.name}）")
+        if rendered:
+            lines.append("可转接的岗位：" + "、".join(rendered))
     return "\n\n".join(lines)
 
 
@@ -132,7 +162,10 @@ def build_system_prompt(
     notices = render_notices(pack, question)
     if notices:
         blocks.append(notices)
-    blocks.append(TOOL_GUIDE)
+    tool_guide = TOOL_GUIDE
+    if pack.employees:
+        tool_guide = tool_guide + "\n" + TRANSFER_EMPLOYEE_GUIDE
+    blocks.append(tool_guide)
     transfer = render_transfer(pack)
     if transfer:
         blocks.append(transfer)

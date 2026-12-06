@@ -1,23 +1,29 @@
 """
 ================================================================
-test_slice1_migration_gate.py — 切片 1 停用闸门守卫
+test_slice1_migration_gate.py — 迁移期停用闸门守卫
 ================================================================
 对应实现: app/api/migration.py（停用清单 / 503 载荷 / 路由类闸门）
 对应 SPEC: specs/anthropic-alignment-refactor-spec.md 决策 71
 
-⭐ 本文件守的是**三件**事，缺一件都不算数：
+⭐ 本文件守的是**四件**事，缺一件都不算数：
 
-  1. **停用是真的停用**：四组功能（任务 / 审批 / 名册 / 办公室）+ 两类对话
-     （员工对话 / 任务身份对话）**一律 503**，不是 404、不是 200。
+  1. **停用是真的停用**：仍停用的功能（任务执行 / 审批 / 任务身份对话）
+     **一律 503**，不是 404、不是 200。
      —— 「悄悄 404」和「继续服务旧逻辑」都是决策 71 明令禁止的。
 
   2. **载荷是契约**：body 必须是**扁平**的三字段
-     `{"error": "migrating", "slice": 1, "restore_in": "..."}`。
+     `{"error": "migrating", "slice": 2, "restore_in": "..."}`。
      —— 前端据此进迁移态；若是 `{"detail": {...}}` 前端要多剥一层。
 
   3. **闸门没有漏网的路由**：⭐ 枚举**全量路由**逐条断言 503 ——
      这是「将来新增路由忘了归类」的唯一兜底（比运行时中间件更强：
      它让 CI 变红，而中间件只是默默放过）。
+
+  4. ⭐ **已恢复的功能不许再回 503**（切片 2 起）：
+     名册（`/api/employees`）、办公室（`/api/office`）、**员工身份对话**
+     （请求体带 `employee_id`）已经恢复 ⇒ 守卫要钉住「它们不再被停用」。
+     —— 只守「停用的必须 503」是**半边守卫**：它拦不住「已恢复的功能
+     被误加回停用清单」这种回退（症状：用户看到「功能升级中」，而功能其实好了）。
 
 ⚠️ 另有一条**反向**守卫：`/api/taskmeta/health`（就绪探针，决策 82）
    **不在**停用清单里 ⇒ 必须仍然可用。停用闸门最容易犯的错是
@@ -28,12 +34,16 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-#: 停用的端点前缀 → 恢复它的切片
+#: **仍停用**的端点前缀 → 恢复它的切片
 DISABLED_PREFIXES = [
     ("/api/tasks", "slice-3"),
     ("/api/approvals", "slice-3"),
-    ("/api/employees", "slice-2"),
-    ("/api/office", "slice-2"),
+]
+
+#: **已恢复**（切片 2）的前缀 —— 守卫要钉住它们**不再**被停用。
+RESTORED_PREFIXES = [
+    "/api/employees",
+    "/api/office",
 ]
 
 #: 停用清单里的**真实路由**（停用闸门只对已注册的 (路径, 方法) 生效 ——
@@ -48,9 +58,13 @@ DISABLED_ROUTES = [
     ("GET", "/api/tasks/t-1/actions", "slice-3"),
     ("GET", "/api/approvals", "slice-3"),
     ("POST", "/api/approvals/a-1", "slice-3"),
-    ("GET", "/api/employees", "slice-2"),
-    ("GET", "/api/office", "slice-2"),
-    ("GET", "/api/office/it_support", "slice-2"),
+]
+
+#: 已恢复的**真实路由**（方法 + 路径）。
+RESTORED_ROUTES = [
+    ("GET", "/api/employees"),
+    ("GET", "/api/office"),
+    ("GET", "/api/office/it_support"),
 ]
 
 
@@ -74,7 +88,7 @@ def _assert_migration_body(resp, restore_in: str) -> None:
     body = resp.json()
     assert body == {
         "error": "migrating",
-        "slice": 1,
+        "slice": 2,
         "restore_in": restore_in,
     }, body
     # ⭐ 必须是**扁平**的：不能是 {"detail": {...}} ⇒ 前端少剥一层。
@@ -119,6 +133,53 @@ class TestDisabledPaths:
         assert resp.status_code == 503, resp.text
 
 
+class TestRestoredPaths:
+    """⭐ 切片 2 已恢复的功能**不许再回 503**（防回退）。"""
+
+    @pytest.mark.parametrize("method,path", RESTORED_ROUTES)
+    def test_restored_routes_are_not_503(self, client, method, path):
+        resp = client.request(method, path)
+        assert resp.status_code != 503, (
+            f"{path} 已在切片 2 恢复，却又是 503（迁移载荷）⇒ "
+            f"停用清单被误加回来了: {resp.text}"
+        )
+
+    def test_restored_prefixes_not_in_disabled_list(self):
+        """⭐ 口径的**真相源**层面：恢复过的前缀不许出现在停用清单里。"""
+        from app.api.migration import DISABLED_PATHS
+
+        prefixes = [p for p, _ in DISABLED_PATHS]
+        for restored in RESTORED_PREFIXES:
+            assert restored not in prefixes, (restored, prefixes)
+
+    def test_employee_chat_is_not_disabled(self):
+        """⭐ 员工身份对话（请求体带 `employee_id`）已恢复。
+
+        判据在**请求体**里 ⇒ 路径闸门看不见它 ⇒ 必须单独钉。
+        """
+        from app.api import chat as chat_api
+
+        app = FastAPI()
+        app.include_router(chat_api.router)
+        resp = TestClient(app).post(
+            "/api/chat",
+            json={"message": "你好", "employee_id": "it_support"},
+        )
+        assert resp.status_code != 503, resp.text
+
+    def test_task_identity_chat_is_still_503(self):
+        """⭐ 但**任务身份对话**仍停用（切片 3）—— 恢复一半不等于全恢复。"""
+        from app.api import chat as chat_api
+
+        app = FastAPI()
+        app.include_router(chat_api.router)
+        resp = TestClient(app).post(
+            "/api/chat",
+            json={"message": "继续做", "task_id": "t-1"},
+        )
+        _assert_migration_body(resp, "slice-3")
+
+
 class TestNoUngatedRoute:
     """⭐ 枚举守卫：停用前缀下**每一条已注册路由**都必须 503。
 
@@ -148,7 +209,7 @@ class TestNoUngatedRoute:
     def test_every_disabled_route_returns_503(self):
         routes = self._routes_under_disabled_prefixes()
         # ⭐ 先断言「枚举到了东西」—— 否则下面的循环空转，守卫会**假绿**。
-        assert len(routes) >= 10, routes
+        assert len(routes) >= 6, routes
         client = TestClient(self._app())
         for method, path, restore_in in routes:
             resp = client.request(method, path)
@@ -209,13 +270,21 @@ class TestMigrationModule:
 
         assert disabled_restore_in("/api/tasks") == "slice-3"
         assert disabled_restore_in("/api/tasks/queue") == "slice-3"
-        assert disabled_restore_in("/api/office/it_support") == "slice-2"
         assert disabled_restore_in("/api/taskmeta/health") == ""
         assert disabled_restore_in("/api/chat") == ""
+        # ⭐ 已恢复的路径**不再**命中停用清单（切片 2）。
+        assert disabled_restore_in("/api/office/it_support") == ""
+        assert disabled_restore_in("/api/employees") == ""
+
+    def test_slice_number_is_two(self):
+        """载荷里的 `slice` 是**当前切片号** ⇒ 切片 2 起必须是 2。"""
+        from app.api.migration import SLICE
+
+        assert SLICE == 2
 
 
 class TestChatIdentityDisabled:
-    """员工对话 / 任务身份对话的停用（判据在**请求体**，不在路径）。"""
+    """任务身份对话的停用（判据在**请求体**，不在路径）。"""
 
     def _client(self):
         from app.api import chat as chat_api
@@ -223,13 +292,6 @@ class TestChatIdentityDisabled:
         app = FastAPI()
         app.include_router(chat_api.router)
         return TestClient(app)
-
-    def test_employee_chat_is_503(self):
-        resp = self._client().post(
-            "/api/chat",
-            json={"message": "你好", "employee_id": "it_support"},
-        )
-        _assert_migration_body(resp, "slice-2")
 
     def test_task_identity_chat_is_503(self):
         resp = self._client().post(

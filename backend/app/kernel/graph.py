@@ -100,6 +100,7 @@ def _tool_context(state: KernelState, pack) -> ToolContext:
         graph_enabled=pack.graph_enabled,
         transfer_count=int(state.get("transfer_count") or 0),
         max_transfers=int(settings.AGENT_MAX_TRANSFERS),
+        current_employee=state.get("current_employee") or "",
     )
 
 
@@ -228,6 +229,9 @@ def tools_node(state: KernelState) -> dict:
     events: list[dict] = []
     transfer_requested = False
     transfer_group = ""
+    # ⭐ 身份切换的目标岗位 id（`""` = 转回主管；`None` = 本轮没有转接）
+    transfer_employee_target: str | None = None
+    transfer_employee_requested = False
     # ⭐ 本轮是否出现过「工具结果夹带指令」（观测，不阻断）
     injection_detected = False
 
@@ -304,6 +308,14 @@ def tools_node(state: KernelState) -> dict:
         if name == "transfer_to_human" and content.startswith("[TRANSFER]"):
             transfer_requested = True
             transfer_group = _parse_transfer_group(content)
+        if name == "transfer_to_employee" and content.startswith("[TRANSFER_EMPLOYEE]"):
+            # ⭐ 身份切换（规约决策 7）：写入 `current_employee`
+            #   ⇒ 同一轮循环的**下一步**就以新身份继续（提示与工具都按新身份重建）。
+            #   `chief` 是保留 id ⇒ 转回主管（空串 = 主管）。
+            target = _parse_transfer_employee(content)
+            if target is not None:
+                transfer_employee_target = target
+                transfer_employee_requested = True
 
     result: dict = {"messages": out}
     prev_events = list(state.get("tool_events") or [])
@@ -339,6 +351,15 @@ def tools_node(state: KernelState) -> dict:
         checks["transfer_group"] = transfer_group
         result["safety_checks"] = checks
         result["transfer_count"] = int(state.get("transfer_count") or 0) + 1
+    if transfer_employee_requested and transfer_employee_target is not None:
+        # ⭐ 身份切换写回 state（决策 7）：`chief` ⇒ 空串（主管）。
+        result["current_employee"] = (
+            "" if transfer_employee_target == "chief" else transfer_employee_target
+        )
+        result["transfer_count"] = int(state.get("transfer_count") or 0) + 1
+        checks = dict(state.get("safety_checks") or {})
+        checks["identity_switched_to"] = result["current_employee"]
+        result["safety_checks"] = checks
     if injection_detected:
         # ⭐ 观测事实落到 safety_checks（不是阻断）⇒ 合规层能据此提示，
         #   trace 里也能查到"这一轮遇到过注入"。
@@ -377,6 +398,21 @@ def _parse_transfer_group(content: str) -> str:
         return ""
     rest = content[idx + len(marker):]
     return rest.split(" ", 1)[0].strip()
+
+
+def _parse_transfer_employee(content: str) -> str | None:
+    """从 `[TRANSFER_EMPLOYEE] to=xxx reason=yyy` 里取目标岗位 id。
+
+    ⚠️ 返回 `None` 表示**解析不出**目标（格式不对）⇒ 调用方**不改**身份
+    （宁可不切换，也不要把身份切成空串 = 主管）。
+    """
+    marker = "to="
+    idx = content.find(marker)
+    if idx == -1:
+        return None
+    rest = content[idx + len(marker):]
+    target = rest.split(" ", 1)[0].strip()
+    return target or None
 
 
 # ============================================================
