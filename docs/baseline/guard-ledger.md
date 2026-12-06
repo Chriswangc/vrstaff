@@ -187,6 +187,8 @@ SSE 入口、结构化输出不许硬编码 `json_schema`、名册由包派生�
 | `tests/test_slice1_migration_gate.py`（22 条） | 停用的五组功能 + 两类带身份对话**一律 503**；载荷是**扁平**三字段；**枚举全量路由**逐条断言 503（漏网路由的兜底）；`/api/taskmeta/health` 探针**不受影响** | `scripts/dev/probe_migration_gate_red.py`（4 个变异全红，且每个都断言「红得够多」） |
 | `tests/test_tool_result_injection_guard.py`（5 条） | 夹带指令的检索结果被判为不安全；**正常文档不被误判**（守卫够窄）；内核**真的**用上了这个检查 | `scripts/dev/probe_kernel_guards_red.py`（17 个变异，其中 2 条针对 tool_guard） |
 | `frontend/tests/migrationState.test.tsx`（11 条） | 客户端认得出迁移载荷；迁移态走**自己的槽位**（不占用 error）；真故障**不被**认成迁移态；界面说「升级中」而不是空态 | `frontend/scripts/dev/probe_migration_state_red.mjs`（4 个变异全红） |
+| `tests/test_pack_switch_isolation.py`（7 条） | ⭐ **切包不串味**（切片 1 验收项第三条）：两个随仓库发布的包都在（IT 全功能参考包 + HR 最小包，规约决策 51）；导入产物**按包隔离**（各包索引里只有自己的条目 / 两个索引是两个文件）；检索层**只召回当前包**的文档 —— 用**故意混装两个包条目**的索引来测，否则「索引里本来就只有一个包」时归属判定写错也测不出来 | `scripts/dev/probe_pack_switch_isolation_red.py`（**6 个变异全红**；其中 2 条针对接线） |
+| `tests/test_pack_import_wiring_guard.py`（10 条） | ⭐ **规约决策 47 的接线还在**：启动流程**真的调用**导入器（**AST** 结构检查 —— 字符串搜会被注释与 docstring 骗过）；词法路**没有 Milvus / 没有嵌入模型也能**把包文档变成可检索索引；指纹幂等（第二次跳过）；**pytest 进程默认不导入**（否则每个 TestClient 启动都写生产数据目录）；E2E 显式开启词法路 | 同上（6 个变异里的 ⑤⑥ 两条专门打这条接线） |
 
 ⚠️ **变异锚点**：`scripts/dev/scan_tool_guard_false_positives.py` 是**误报扫描**
 （只读）—— tool_guard 会给检索结果加「不可信数据」前缀 ⇒ 一旦误判，正常 IT 文档

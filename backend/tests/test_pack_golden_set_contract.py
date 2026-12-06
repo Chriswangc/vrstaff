@@ -179,3 +179,38 @@ def test_notice_ids_in_golden_set_exist_in_the_pack() -> None:
                 f"用例 {case['id']} 期望条款 {notice!r}，但包里没有这个 id"
                 f"（包里的条款: {sorted(known)}）"
             )
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "切片 4「评测迁移收尾」：评估 runner 的评估集输入要从遗留的 "
+        "`specs/evaluation-golden-set.json`（旧口径 expected_intent…）"
+        "切到**包声明的** `eval/golden.yaml`（新口径 expected_notices/"
+        "must_not_include/expected_transfer_group/expected_redaction，规约决策 53）。"
+        "本轮（切片 1）只交付**包内黄金集 + 它的契约守卫**，不动 runner 的输入源。"
+        "⇒ 当前包里的那份黄金集**没有任何执行器消费** —— 症状是静默的："
+        "清单里写着 eval.golden_set，看着『评估集随包走』已落地。"
+        "⭐ strict=True：切片 4 接线后它**转绿即失败** —— 逼着人摘掉标记，"
+        "而不是让『预期失败』悄悄变成『永远绿』。"
+    ),
+)
+def test_evaluation_runner_consumes_the_pack_golden_set() -> None:
+    """⭐ 包声明的黄金集必须**有执行器消费**（否则它只是一份装饰）。
+
+    ⚠️ 这条不是"跑一遍黄金集"（那要真模型 + Milvus），而是**接线**检查：
+       runner 读的评估集文件，必须就是**当前包声明的那一份**。
+    """
+    from app.evaluation import runner
+
+    loader, models = _api()
+    pack = loader.load_pack(REPO_ROOT / "packs" / "it_support")
+    assert isinstance(pack, models.Pack)
+    assert pack.eval_golden_set, "包清单没有声明黄金集路径"
+
+    declared = (Path(pack.root) / pack.eval_golden_set).resolve()
+    actual = Path(runner.GOLDEN_SET_PATH).resolve()
+    assert actual == declared, (
+        f"评估 runner 读的是 {actual}，而当前包声明的是 {declared} —— "
+        "包里的黄金集没人消费（『评估集随包走』只是清单上的一句话）"
+    )
