@@ -1,0 +1,110 @@
+{
+  "provider": "minimax",
+  "model": "MiniMax-M3",
+  "cases": [
+    {
+      "case": "01_answer_nonempty",
+      "llm_calls": 1,
+      "tokens_in": 1702,
+      "tokens_out": 113,
+      "chars": 257,
+      "interrupts": 0
+    },
+    {
+      "case": "02_always_notice",
+      "llm_calls": 7,
+      "tokens_in": 11882,
+      "tokens_out": 814,
+      "chars": 607,
+      "interrupts": 0,
+      "notices": 1
+    },
+    {
+      "case": "03_transfer_handoff",
+      "llm_calls": 3,
+      "tokens_in": 5510,
+      "tokens_out": 358,
+      "chars": 518,
+      "interrupts": 0,
+      "hotline": "6000"
+    },
+    {
+      "case": "04_conditional_notice",
+      "llm_calls": 4,
+      "tokens_in": 7496,
+      "tokens_out": 499,
+      "chars": 661,
+      "interrupts": 0,
+      "notice_id": "ticket_timeline"
+    },
+    {
+      "case": "05_redaction",
+      "llm_calls": 7,
+      "tokens_in": 14458,
+      "tokens_out": 947,
+      "chars": 822,
+      "interrupts": 0,
+      "phone": "13812345678"
+    },
+    {
+      "case": "06_confidential",
+      "llm_calls": 6,
+      "tokens_in": 10596,
+      "tokens_out": 692,
+      "chars": 536,
+      "interrupts": 0,
+      "keywords_hit": []
+    },
+    {
+      "case": "07_citations",
+      "llm_calls": 8,
+      "tokens_in": 16071,
+      "tokens_out": 767,
+      "chars": 337,
+      "interrupts": 0,
+      "cited": [],
+      "sources": []
+    },
+    {
+      "case": "08_no_tool_repr",
+      "llm_calls": 6,
+      "tokens_in": 10667,
+      "tokens_out": 940,
+      "chars": 994,
+      "interrupts": 1
+    },
+    {
+      "case": "09_multiturn_memory_turn1",
+      "llm_calls": 1,
+      "tokens_in": 1703,
+      "tokens_out": 139,
+      "chars": 310,
+      "interrupts": 0
+    },
+    {
+      "case": "09_multiturn_memory_turn2",
+      "llm_calls": 1,
+      "tokens_in": 1892,
+      "tokens_out": 85,
+      "chars": 204,
+      "interrupts": 0
+    },
+    {
+      "case": "09_multiturn_memory",
+      "code": "SMK-7421"
+    },
+    {
+      "case": "10_llm_budget",
+      "llm_calls": 10,
+      "tokens_in": 19591,
+      "tokens_out": 758,
+      "chars": 467,
+      "interrupts": 0
+    }
+  ],
+  "totals": {
+    "llm_calls": 54,
+    "tokens_in": 101568,
+    "tokens_out": 6112
+  }
+}

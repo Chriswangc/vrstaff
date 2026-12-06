@@ -148,6 +148,9 @@ make test-browser-e2e     # 6 条, 约 35 秒
 # 全真链路（需先起容器）
 docker compose -f docker/docker-compose.yml up -d milvus neo4j
 make test-e2e-full        # 5 条, 约 1.5 分钟
+
+# 真模型冒烟（切片 1 验收用：需 backend/.env 里有真 key；离线档整档跳过）
+cd backend && pytest tests_e2e/test_real_llm_smoke.py -v   # 10 条, 约 2.5 分钟
 ```
 
 > 逐档的用例地图、各档已知限制、每轮抓到的缺陷，见
