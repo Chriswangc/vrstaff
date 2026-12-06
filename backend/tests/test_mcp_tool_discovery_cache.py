@@ -28,7 +28,6 @@
 """
 
 import asyncio
-import json
 import os
 import sys
 
@@ -117,15 +116,23 @@ class TestToolListCache:
 
 
 # ============================================================
-# 结构守卫: 发现结果不得污染 extensions.config(它是 JSON 字符串列)
+# 结构守卫: 发现结果不得变成**第二份 server 定义**
 # ============================================================
 
-def test_extensions_config_stays_json_serializable():
-    """tools/list 的结果不得写回 extensions.config。"""
-    from app.api.extensions import _row_to_ext
+def test_probe_table_stores_only_the_conclusion():
+    """⭐ tools/list 的发现结果**不得**被当成 server 定义持久化。
 
-    ext = _row_to_ext(
-        ("id", "name", "desc", "mcp", json.dumps({"transport": "stdio"}), 1,
-         "unknown", "t0", "t1", None, "")
-    )
-    assert isinstance(ext.config, dict)
+    ⭐ 切片 2 · 2d: server 定义在**包里**（只读、单一真相源）⇒ 库里只允许
+      留**探活结论**（server_id / status / status_detail / probed_at）。
+    ⚠️ 为什么重要：一旦库里也存一份 server 定义（配置 / 工具清单），
+      就会出现**两份真相** ⇒ 迟早漂 ⇒ 界面显示的和实际跑的不是同一个 server。
+    """
+    from app.api.extensions import _conn, _ensure_probe_table
+
+    _ensure_probe_table()
+    conn = _conn()
+    try:
+        cols = [r[1] for r in conn.execute("PRAGMA table_info(extension_probes)")]
+    finally:
+        conn.close()
+    assert set(cols) == {"server_id", "status", "status_detail", "probed_at"}, cols

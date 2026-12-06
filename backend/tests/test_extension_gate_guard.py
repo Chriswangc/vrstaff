@@ -5,14 +5,15 @@ test_extension_gate_guard.py — 「扩展源闸门」的**静态**断言层
 
 背景 (2026-10-24 批次 7-AB / 7-AD 实测):
 
-  agent 工具注册中心 靠 `app.api.extensions.list_enabled()` 决定"要不要真跑
-  扩展源", 而 extensions 表被 `_ensure_extensions_table()` **播种了 4 个
-  enabled=1 的内置 demo MCP server** ⇒ 每次建工具 ⇒ 逐个真跑
-  ⇒ 每个拉起一个 **stdio 子进程**。
+  agent 工具注册中心 靠"扩展源清单"决定"要不要真跑扩展源"。
+  ⚠️ 切片 2 · 2d 之后清单的真身换成了**领域包**
+  （`app.packs.toolbinding.server_configs(pack)`）⇒ 闸门也换目标
+  （`no_extensions` → `no_domain_servers`）⇒ 这道闸门**继续有效**。
 
   ⚠️ 切片 1 之后: 扩展源**不再参与检索**（WeKnora 路 / API 扩展源路 /
-     MCP 的检索源身份都被删了）, 但 `list_enabled()` 仍被任务域读取 ⇒
-     这道闸门**继续有效**, 不是随功能一起删的死规则。
+     MCP 的检索源身份都被删了）; 切片 2 · 2d 之后 extensions 表与它的种子
+     也下线了 ⇒ 清单改由**领域包**给出 ⇒ 这道闸门**继续有效**,
+     不是随功能一起删的死规则。
 
   全量实测: 整个 `backend/tests` 共拉起 **108 次**子进程 ——
   其中 **70 次是「意外」**(6 个文件 / 17 条测试), 38 次是合法的。
@@ -78,7 +79,6 @@ ALLOWED_OPT_OUT_FILES: tuple[str, ...] = (
     # 真实 stdio MCP server 本体 + 动作总线的真实通路
     "actions/test_workspace_server.py",
     "actions/test_real_mcp_path.py",
-    "actions/test_demo_mcp_servers.py",
     "actions/test_shell_server.py",
     # 扩展源状态必须是真的（探活要真起子进程）
     "test_extension_status_truth.py",
@@ -129,10 +129,15 @@ def _files_using_marker() -> set[str]:
 
 
 def _local_gate_present(path: Path) -> bool:
-    """该文件里有没有「模块级 autouse 闸门 + 调 no_extensions()」。"""
+    """该文件里有没有「模块级 autouse 闸门 + 调 no_domain_servers()」。
+
+    ⭐ 切片 2 · 2d: 闸门的目标从 **extensions 表**换成了**领域包**
+      （`no_extensions` → `no_domain_servers`）⇒ 判据里的调用名必须跟着换,
+      否则闸门被摘掉时这条守卫**照样绿**（它找的是一个已经不存在的名字）。
+    """
     text = path.read_text(encoding="utf-8-sig")
     has_fixture = "def _no_extension_sources(" in text
-    has_call = "no_extensions()" in text
+    has_call = "no_domain_servers()" in text
     return has_fixture and has_call
 
 

@@ -1,441 +1,145 @@
 """
 ================================================================
-模块名: extensions.py
-作用: 扩展源管理 API (MCP / 自定义 API)
-     允许用户动态添加/启用/测试扩展源
+模块名: app/api/extensions.py
+作用: **拓展管理只读**（规约决策 49 / 65 / 80）
+================================================================
+口径（单一真相源）
+--------------------
+  ⭐ 列表 = **包里声明的 server**（`pack.yaml` 的 `tools.mcp_servers[]`
+    与 `tools.builtin[]`）⇒ **数据源是领域包，不是数据库**。
+  每条显示四件事（决策 49 明列）：
+    · server（id / 名称 / 说明）
+    · **绑定岗位**（哪些岗位声明了它）
+    · **风险档**（server 级，来自传输配置里那一份）
+    · **探活结果**（上次结论 + 时间；没探过就显示「未检测」）
+
+  ⭐ **写接口全部下线**：新建 / 修改 / 删除三个接口**不存在**了
+    （决策 80：「拓展管理接口只保留列表与探活」）。
+    要改绑定 ⇒ **改清单一行再重启**（决策 49 原话）。
+
+⭐ 为什么「探活结论」还要落库
+----------------------------
+  探活要**起子进程 / 发网络请求** ⇒ 现算的话，打开拓展页就变成
+  「等 N 个 server 依次起来」（旧实现实测卡住数秒）。
+  ⇒ 结论落库 + 记**探活时间**，界面才能说清「这是上一次检测的结果」，
+  而不是冒充实时状态。
+  ⚠️ 落的是**结论**，不是 server 定义 —— server 定义在包里。
+    （所以库里**没有** server 行，也**不需要**种子。）
+
+⚠️ 为什么「拓展管理」不再是「扩展源管理」
+--------------------------------------
+  旧形态：用户在页面上新建 MCP/API 源、改绑定、改风险档、启停 —— 数据在
+  `extensions` 表里。切片 1 已经把 WeKnora 路、API 扩展源路与 MCP 的
+  「检索源身份」删掉了（那些源**不再参与检索**），切片 2 又把 server 的
+  归属搬进了包 ⇒ 「在页面上管 server」这件事**没有对象了**：
+  页面能改的那些东西，改完也不会影响任何真实通路。
+  ⇒ 留着写接口只会让人以为「在这里配一下就能用」—— 那是**假开关**。
+
 ================================================================
 """
 
-import json
+from __future__ import annotations
+
 import logging
 import sqlite3
-import sys
-import uuid
 from datetime import UTC, datetime
-from pathlib import Path
-from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
 
 from app.api.deps import UserContext, get_current_user, require_permission
 from app.config import settings
+from app.packs.runtime import get_active_pack
+from app.packs.toolbinding import bound_roles, server_binding, server_configs
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/extensions", tags=["extensions"])
 
-#: ⭐ 内置数字员工 demo MCP server (P1 ⑦ "各自挂载 MCP 能力服务器")。
-#: 计划 §3: 员工↔server 的绑定写在 config JSON 的 **employee_id** 字段 ——
-#: 拓展管理页可直接改绑定/改风险档/启停, 改的瞬间就是改员工的能力。
-#: 风险档是 **server 级**(同一 server 内所有工具共享); 要按工具分档就拆 server。
-#: 仅供 employee 调用: config.employee_id 为空 = 未绑定, 任何员工都调不到它
-#: (能力必须显式授予 —— 与动作总线"缺省最严"同一方向)。
-BUILTIN_MCP_SERVERS: tuple[dict, ...] = (
-    {
-        "id": "hr_server",
-        "name": "HR 事务系统 (demo)",
-        "description": "入职工单/员工档案/权限申请 (可逆写, 自动执行+审计) — hr_assistant 专用",
-        "risk": "WRITE",
-        "script": "hr_server.py",
-        "employee_id": "hr_assistant",
-    },
-    {
-        "id": "finance_server",
-        "name": "财务系统 (demo)",
-        "description": "报销口径/报销提交(需审批)/报销查询 — finance 专用",
-        "risk": "EXTERNAL",
-        "script": "finance_server.py",
-        "employee_id": "finance",
-    },
-    {
-        "id": "sales_server",
-        "name": "销售系统 (demo)",
-        "description": "线索登记/商机查询与推进 (可逆写) — sales 专用",
-        "risk": "WRITE",
-        "script": "sales_server.py",
-        "employee_id": "sales",
-    },
-    {
-        "id": "ops_server",
-        "name": "运营数据系统 (demo)",
-        "description": "经营指标/报表草稿 (只读) — ops 专用",
-        "risk": "READ",
-        "script": "ops_server.py",
-        "employee_id": "ops",
-    },
-    # ⭐⭐⭐ 新增工作区能力 (P1/P2 — 数字员工真实执行):
-    #   workspace_server (read/write/edit, WRITE 档) —— it_support 工具三件套,
-    #     自动放行 (可逆写) + 审计, 路径严格落在 WORKSPACE_DIR 之内。
-    #   shell_server (bash, DESTRUCTIVE 档) —— 任意 shell 命令, 每次必审批。
-    #     WORKSPACE_DIR 作为 cwd 注入 (与 MCP_STATE_DIR 同款 env 通道)。
-    #   绑定 it_support 试点, 拓展管理页可改 employee_id 调整授权。
-    #   安全模型见 mcp_servers/_workspace.py 头注释 + specs/task-action-spec.md §5。
-    {
-        "id": "workspace_server",
-        "name": "工作区文件 (demo)",
-        "description": "read/write/edit 三件套, 路径白名单 WORKSPACE_DIR — it_support 试点 (可逆写, 自动执行+审计)",
-        "risk": "WRITE",
-        "script": "workspace_server.py",
-        "employee_id": "it_support",
-    },
-    {
-        "id": "shell_server",
-        "name": "工作区 Shell (demo)",
-        "description": "bash 单工具, cwd=WORKSPACE_DIR, DESTRUCTIVE 每条必审批 — it_support 试点",
-        "risk": "DESTRUCTIVE",
-        "script": "shell_server.py",
-        "employee_id": "it_support",
-    },
-)
-
-#: server 脚本目录: backend/mcp_servers/
-_MCP_SERVER_DIR = Path(__file__).resolve().parents[2] / "mcp_servers"
-
 # ============================================================
-# ⭐ 扩展源的状态词汇表 —— status 必须反映**真实可达性**, 不是启用态
+# 状态词汇表（**唯一真相源**，前端按同一套渲染）
 # ============================================================
-#: 状态取值(唯一真相源, 前端按同一套词汇渲染, 两侧不许各写一套):
-#:   active      —— 启用 且 **探活通过**(真的可达)
-#:   inactive    —— 用户停用了
-#:   unavailable —— 启用, 但该能力在本部署**不可用**
-#:   error       —— 启用, 但探活失败(连不上/报错/脚本不存在)
-#:   unknown     —— 启用, 但**从未探过活** —— 界面必须显示「未检测」,
+#:   active      —— 探活通过（真的可达）
+#:   unavailable —— 包里声明了，但**配置不成立**（如脚本不存在）⇒ 不可用
+#:   error       —— 探活失败（连不上 / 报错）
+#:   unknown     —— 从未探过活 ⇒ 界面必须显示「未检测」，
 #:                  绝不能显示「运行中」
 #:
-#: ⚠️ 为什么要五个而不是原来的一个 'active':
-#:   原来 status 只有 'active'/'inactive', 且 'active' 是**启动期写死**的,
-#:   之后只在改 enabled 时跟着动一下。于是界面在说谎:
-#:     - 内置 MCP server 脚本路径错了/子进程起不来 → 照样写「运行中」
-#:   用户没有任何办法从界面上看出真相, 而"运行中"三个字会让人以为它在正常工作
-#:   —— 这就是"假绿"。'unknown' 是最关键的一档: **没测过就不能说它好**。
+#: ⚠️ 「未检测」是最关键的一档：**没测过就不能说它好**。
+#:   （旧形态还有「inactive = 用户停用」—— 写接口下线后**没有启停开关**
+#:    ⇒ 这档不再产生，故不在词汇表里。）
 STATUS_ACTIVE = "active"
-STATUS_INACTIVE = "inactive"
 STATUS_UNAVAILABLE = "unavailable"
 STATUS_ERROR = "error"
 STATUS_UNKNOWN = "unknown"
 
-#: 落库时用这个, 表示"还没探过"
-STATUS_SEED_UNKNOWN = STATUS_UNKNOWN
+#: 查看扩展源**完整配置**需要的权限。
+#: ⭐ 配置里有凭据（MCP 的 env / args 里可能有密钥）⇒ 没有管理权限的
+#:   调用者只拿到「被隐藏了」，不拿到内容。
+MANAGE_EXTENSIONS_PERMISSION = "user:manage"
+
+#: 探活结论表（**只有结论**，没有 server 行 —— server 来自包）
+_PROBE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS extension_probes (
+    server_id TEXT PRIMARY KEY,
+    status TEXT NOT NULL,
+    status_detail TEXT DEFAULT '',
+    probed_at TEXT NOT NULL
+)
+"""
 
 
-def ensure_builtin_mcp_servers() -> list[str]:
-    """幂等注册内置 demo MCP server, 返回 id 列表。
-
-    真正的写入在 _ensure_extensions_table 内(保证任何首次触达 extensions 表的
-    路径都会带上它们); 本函数是给 lifespan / 演示脚本 / 测试的显式入口。
-    """
-    _ensure_extensions_table()
-    return [s["id"] for s in BUILTIN_MCP_SERVERS]
-
-
-class ExtensionCreate(BaseModel):
-    """
-    新建 / 更新扩展源的请求体。
-
-    ⚠️ 字段**必须是 Optional 且默认 None**, 不能给非 None 默认值:
-    同名 POST 走的是 upsert 分支 (写 UPDATE), 所以"没传的字段"必须能被
-    区分于"传了默认值"。若 `enabled` 默认 True、`config` 默认 {}、
-    `description` 默认 "", 那么一个只想改描述的 POST 会顺手把
-    **被禁用的源重新启用**、把它的 config 覆盖成空 —— 源重新开始
-    被每次检索调用, 且带着空配置。
-    """
-    name: str = Field(..., min_length=1, max_length=128)
-    description: str | None = None
-    type: str | None = Field(None, pattern="^(mcp|api)$")
-    config: dict | None = None
-    enabled: bool | None = None
-
-
-class ExtensionUpdate(BaseModel):
-    name: str | None = None
-    description: str | None = None
-    config: dict | None = None
-    enabled: bool | None = None
-
-
-class ExtensionTestRequest(BaseModel):
-    query: str = "test query"
-
-
-class Extension(BaseModel):
-    id: str
-    name: str
-    description: str
-    type: str
-    config: dict
-    enabled: bool
-    status: str
-    created_at: str
-    updated_at: str
-    #: ⭐ 探活结论落库(而不是现算): 探活要起子进程/发网络请求,
-    #: 列表接口每次现算会把打开拓展页变成"等 6 个 server 依次起来"。
-    #: 代价是结论会过时 —— 所以必须同时给出**探活时间**, 让界面能说清
-    #: "这是上一次检测的结果", 而不是冒充实时状态。
-    probed_at: str | None = None
-    #: 上次探活的人话结论(给界面做 tooltip)
-    status_detail: str | None = None
-
-
-def _conn():
+def _conn() -> sqlite3.Connection:
+    """⚠️ `settings.SQLITE_PATH` 必须在**调用时**解析（与 `app/tasks/repo.py` 同款纪律）：
+    模块导入期取快照会让测试的隔离守卫改不到它 ⇒ 测试直写生产库。"""
     return sqlite3.connect(settings.SQLITE_PATH)
 
 
-def _ensure_extra_columns(conn) -> None:
-    """给存量 extensions 表补 probed_at / status_detail 两列。
-
-    ⚠️ SQLite 的 `ALTER TABLE ... ADD COLUMN` **不支持 IF NOT EXISTS**,
-    所以只能先查 pragma 再决定要不要加 —— 每次调用都查是廉价的
-    (表就十几行, pragma 是 O(1) 的元数据读)。
-    ⚠️ 加列必须是**加法**: 不改既有列的语义, 也不回填假数据。
-       probed_at 留空 = "没探过", 正好是迁移需要的判据。
-    """
-    existing = {row[1] for row in conn.execute("PRAGMA table_info(extensions)")}
-    for col, ddl in (("probed_at", "ALTER TABLE extensions ADD COLUMN probed_at TEXT"),
-                     ("status_detail", "ALTER TABLE extensions ADD COLUMN status_detail TEXT")):
-        if col not in existing:
-            conn.execute(ddl)
-
-
-def _ensure_extensions_table():
+def _ensure_probe_table() -> None:
     conn = _conn()
     try:
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS extensions (
-                id TEXT PRIMARY KEY,
-                name TEXT NOT NULL,
-                description TEXT DEFAULT '',
-                type TEXT NOT NULL,
-                config TEXT DEFAULT '{}',
-                enabled INTEGER DEFAULT 1,
-                status TEXT DEFAULT 'unknown',
-                created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL,
-                probed_at TEXT,
-                status_detail TEXT
-            )
-        """)
-        # ⭐ 存量库补两列(加列是**加法**, 不改既有语义)。
-        #   probed_at/status_detail 记"上次探活的时间与结论" ——
-        #   没有它们, status 只能"现算", 而现算意味着每次打开拓展页
-        #   都要起 6 个 MCP 子进程(页面卡住数秒), 所以宁可存结论 + 存时间。
-        _ensure_extra_columns(conn)
-        # ⚠️ 写入侧去重不能只靠应用层的 "SELECT ... LIMIT 1 然后 UPDATE":
-        #   那是 TOCTOU —— 两个并发 POST(双击/重试) 之间仍会各插一行,
-        #   而 list_enabled() 的读侧去重只保证"不重复调用", 保证不了数据不脏。
-        #   UNIQUE 约束才是数据库级的最后一道闸。
-        try:
-            conn.execute(
-                "CREATE UNIQUE INDEX IF NOT EXISTS idx_extensions_name ON extensions(name)"
-            )
-        except sqlite3.IntegrityError:
-            # 存量脏数据里有同名行(实测 93 行 / 仅 5 个 name) → 建索引失败。
-            # 此时退化成"读侧去重 + 写侧 upsert"的应用层方案, 功能不受影响,
-            # 但必须报出来: 否则没人知道库里还有重复行, 也无从判断何时能清理。
-            dup = conn.execute(
-                "SELECT name, COUNT(*) c FROM extensions GROUP BY name HAVING c > 1"
-            ).fetchall()
-            logger.warning(
-                "[extensions] name 唯一索引创建失败: 库中仍有 %d 个同名扩展源 "
-                "(如 %s)。读侧已去重, 功能正常; 清理重复行后可自动建立约束。",
-                len(dup), ", ".join(str(r[0]) for r in dup[:3]),
-            )
-        now = datetime.now(UTC).isoformat()
-        conn.execute("""
-            INSERT OR IGNORE INTO extensions
-                (id, name, description, type, config, enabled, status, created_at, updated_at)
-            VALUES ('ext_weknora_builtin', 'WeKnora (内置)',
-                    '默认外部知识库, 不可删除', 'weknora', '{}', 1, 'unknown',
-                    ?, ?)
-        """, (now, now))
-        # ⭐ 内置数字员工 demo MCP server (P1 ⑦): 与 WeKnora 内置同一先例 ——
-        #   INSERT OR IGNORE 以 **id** 为键, 用户在拓展管理里的编辑(改绑定/
-        #   改风险档/启停)不会被启动重种子覆盖; 删除后重启会回来(demo 组件)。
-        for s in BUILTIN_MCP_SERVERS:
-            config = json.dumps(
-                {
-                    "transport": "stdio",
-                    "command": sys.executable,
-                    "args": [str(_MCP_SERVER_DIR / s["script"])],
-                    "risk": s["risk"],
-                    "employee_id": s["employee_id"],
-                },
-                ensure_ascii=False,
-            )
-            conn.execute(
-                """
-                INSERT OR IGNORE INTO extensions
-                    (id, name, description, type, config, enabled, status,
-                     created_at, updated_at)
-                VALUES (?, ?, ?, 'mcp', ?, 1, 'unknown', ?, ?)
-                """,
-                (s["id"], s["name"], s["description"], config, now, now),
-            )
-        # ⭐⭐ 迁移: 把"从没探过活却写着 active"的行改成 unknown。
-        #   这些行是旧版启动期写死的 —— 它们从来没被验证过, 显示「运行中」
-        #   是**假绿**。probed_at IS NULL 就是"没探过"的证据:
-        #   探过的行一定带 probed_at, 所以这条 UPDATE 不会踩掉真结论,
-        #   也不会反复执行(第二遍就 0 行可改了)。
-        conn.execute(
-            "UPDATE extensions SET status=? WHERE probed_at IS NULL AND status=?",
-            (STATUS_UNKNOWN, STATUS_ACTIVE),
-        )
+        conn.executescript(_PROBE_SCHEMA)
         conn.commit()
     finally:
         conn.close()
 
 
-def _row_to_ext(row) -> Extension:
-    """行 → Extension。
-
-    ⚠️ 兼容两种行宽: 9 列(旧 SELECT / 旧测试的元组)与 11 列(带 probed_at
-    与 status_detail)。存量代码与测试里有手写的 9 元组, 直接按固定下标取
-    会 IndexError —— 而那会让"加两列"这种纯加法变成破坏性变更。
-    """
-    extra = list(row[9:11]) if len(row) >= 11 else []
-    probed_at = extra[0] if len(extra) > 0 else None
-    status_detail = extra[1] if len(extra) > 1 else None
-    return Extension(
-        id=row[0], name=row[1], description=row[2] or "", type=row[3],
-        config=json.loads(row[4] or "{}"),
-        enabled=bool(row[5]), status=row[6],
-        created_at=row[7], updated_at=row[8],
-        probed_at=probed_at, status_detail=status_detail,
-    )
-
-
-def _dedup_by_name(rows) -> list:
-    """
-    按 name 去重, **保留最近修改过的那条**。
-
-    ⚠️ 顺序敏感: 必须先按 updated_at DESC 排序再"每个 name 只留第一条"。
-    随便留哪条都不行 —— 重复行里最新配置才代表用户当前意图, 而"最早那条"
-    会让用户编辑保存后看不到效果(读侧返回的根本不是他改的那一行)。
-
-    SQLite 在 DESC 排序下把 NULL 排到最后, 所以 updated_at 缺失的脏数据
-    会正确地让位给有时间的行。
-    """
-    seen: set[str] = set()
-    unique: list = []
-    for r in rows:
-        name = r[1]
-        if name in seen:
-            continue
-        seen.add(name)
-        unique.append(r)
-    return unique
-
-
-def list_all():
-    """
-    列出所有扩展源 (UI + 状态汇总用)。
-
-    ⚠️ 同样要去重: 库里可能有历史遗留的同名行(实测 93 行 / 仅 5 个 name)。
-    不去重的话, 用户在列表里会看到 13 条一模一样的源, 分不清哪条才是
-    真正生效的那条 —— 点开编辑也会编辑到一条读侧永远不会返回的行。
-    """
-    _ensure_extensions_table()
+def _read_probes() -> dict[str, dict]:
+    """server id → 上次探活结论（没探过的 server **不在**返回里）。"""
+    try:
+        _ensure_probe_table()
+    except sqlite3.Error as exc:  # noqa: BLE001 - 探活结论读不到不该让列表挂掉
+        logger.warning("[extensions] 探活结论表不可用: %s: %s", type(exc).__name__, exc)
+        return {}
     conn = _conn()
     try:
         rows = conn.execute(
-            "SELECT id, name, description, type, config, enabled, status, created_at, updated_at, "
-            "probed_at, status_detail "
-            "FROM extensions ORDER BY updated_at DESC, created_at DESC"
+            "SELECT server_id, status, status_detail, probed_at FROM extension_probes"
         ).fetchall()
-        return [_row_to_ext(r) for r in _dedup_by_name(rows)]
+    except sqlite3.Error as exc:  # noqa: BLE001
+        logger.warning("[extensions] 读探活结论失败: %s: %s", type(exc).__name__, exc)
+        return {}
     finally:
         conn.close()
+    return {
+        str(r[0]): {"status": r[1], "status_detail": r[2] or "", "probed_at": r[3]}
+        for r in rows
+    }
 
 
-def list_enabled():
-    """
-    RAG 检索内部调用: 仅返回已启用扩展源.
-
-    ⚠️ 必须按 name 去重 (取最近修改过的那条):
-    历史版本对 name 没有唯一性约束, 重复提交会不断追加行 —— 本机实测
-    93 行 / 仅 5 个不同 name。不去重的话, 每次检索会把同一个源重复调用
-    十几遍: 变慢、日志刷屏、外部 API 配额被白白消耗。
-    写入侧已改成同名 upsert + UNIQUE 索引, 这里再去重是为了**存量脏数据
-    也能立刻受益** —— 只修写入的话, 老库要等用户手工清理才会好转。
-    """
-    _ensure_extensions_table()
-    conn = _conn()
-    try:
-        # ⚠️ 这里的 _conn() **不设 row_factory** (返回 tuple), 所以按 r[1] 取列名。
-        # 写成 r["name"] 会 TypeError → 整个 list_enabled 抛异常 → 拓展管理页
-        # 与任务域的扩展源清单一起拿不到数据。
-        #
-        # (别改成给 _conn() 加 row_factory: 它被本模块所有函数共用, 一改就波及
-        #  全部调用点, 属于超出本次修复范围的行为变更。)
-        rows = conn.execute(
-            "SELECT id, name, description, type, config, enabled, status, created_at, updated_at, "
-            "probed_at, status_detail "
-            "FROM extensions WHERE enabled=1 ORDER BY updated_at DESC, created_at DESC"
-        ).fetchall()
-        return [_row_to_ext(r) for r in _dedup_by_name(rows)]
-    finally:
-        conn.close()
-
-
-def get_by_id(ext_id: str):
-    conn = _conn()
-    try:
-        row = conn.execute(
-            "SELECT id, name, description, type, config, enabled, status, created_at, updated_at, "
-            "probed_at, status_detail "
-            "FROM extensions WHERE id=?",
-            (ext_id,),
-        ).fetchone()
-        return _row_to_ext(row) if row else None
-    finally:
-        conn.close()
-
-
-def _effective_status(ext: Extension) -> str:
-    """对外的"当前状态" = 存储态 + 两个**当下就能判定**的事实。
-
-    - 停用 → inactive(用户关掉了)
-    - WeKnora 类型 → unavailable(该能力已随检索路下线, 部署里没有它)
-    - 其余 → 落库的探活结论(active / error / unknown)
-
-    ⚠️ 为什么"停用"和"不可用"要分开: 两者的**处置方式**不同 ——
-      inactive 要在拓展管理页把开关打开; unavailable 说明这个能力本身没了。
-      合成一个词, 用户就不知道该改哪里。
-    """
-    if not ext.enabled:
-        return STATUS_INACTIVE
-    if ext.type == "weknora":
-        return STATUS_UNAVAILABLE
-    return ext.status or STATUS_UNKNOWN
-
-
-def _effective_detail(ext: Extension) -> str:
-    """状态的一句话说明(给界面做 tooltip)。没有结论就说没结论。"""
-    if not ext.enabled:
-        return "已在拓展管理页停用"
-    if ext.type == "weknora":
-        return "WeKnora 外部知识库已下线 —— 不再参与检索"
-    return ext.status_detail or ""
-
-
-def _record_probe(ext_id: str, outcome: dict) -> None:
-    """把探活结论落库(status + status_detail + probed_at)。
-
-    ⚠️ **不动 updated_at**: updated_at 决定同名去重时"哪一行才是用户
-    改过的那条"(见 _dedup_by_name)。探活改配置语义之外的东西, 探一次
-    就让一行陈旧副本变成"最新", 于是用户编辑的那条反而读不到了 ——
-    症状是"保存成功但没生效"。探活是只读观测, 不该参与配置排序。
-    """
+def _record_probe(server_id: str, outcome: dict) -> None:
+    """把探活结论落库（server id → 状态 / 说明 / 时间）。"""
+    _ensure_probe_table()
     now = datetime.now(UTC).isoformat()
     conn = _conn()
     try:
         conn.execute(
-            "UPDATE extensions SET status=?, status_detail=?, probed_at=? WHERE id=?",
+            "INSERT OR REPLACE INTO extension_probes "
+            "(server_id, status, status_detail, probed_at) VALUES (?, ?, ?, ?)",
             (
+                server_id,
                 outcome.get("status") or STATUS_UNKNOWN,
                 outcome.get("detail") or "",
                 now,
-                ext_id,
             ),
         )
         conn.commit()
@@ -443,116 +147,9 @@ def _record_probe(ext_id: str, outcome: dict) -> None:
         conn.close()
 
 
-async def probe_extension(ext: Extension) -> dict:
-    """真实探活: 返回 {ok, status, detail, tools, error}。
-
-    ⭐ 探活**绝不发副作用**:
-      - MCP   → tools/list(协议自带的只读枚举, 不调任何工具)
-      - WeKnora → 该能力已下线, 直接报不可用
-      - 通用 API → 一次 GET 可达性判断(不提交业务请求)
-    为什么强调这一点: 拓展页的「测试」是"看看这个源通不通", 而内置
-    server 上挂着 `submit_reimbursement` 这种**会写业务数据**的工具 ——
-    探活若去调工具, 一个"看看"的动作就会真的建单。
-    """
-    etype = ext.type
-    cfg = ext.config if isinstance(ext.config, dict) else {}
-
-    if etype == "weknora":
-        # ⭐ WeKnora 外部知识库已随检索路下线(切片 1)。库里可能还留着那条
-        #   内置种子行, 所以这里**显式报不可用**, 而不是去 import 已删除的
-        #   client —— 那样会 500, 而"这个能力没了"是事实, 不是故障。
-        return {
-            "ok": False,
-            "status": STATUS_UNAVAILABLE,
-            "detail": "WeKnora 外部知识库已下线 —— 不再参与检索",
-            "tools": [],
-            "error": "WeKnora 已下线",
-        }
-
-    if etype == "mcp":
-        from app.retrieval.mcp_client import probe_mcp_server
-
-        out = await probe_mcp_server(cfg)
-        if out.get("ok"):
-            names = [n for n in (out.get("tools") or []) if n]
-            detail = (
-                f"MCP 可达, 发现 {len(names)} 个工具: {', '.join(names)}"
-                if names
-                else "MCP 可达, 但没有发现任何工具"
-            )
-            return {
-                "ok": True,
-                "status": STATUS_ACTIVE,
-                "detail": detail,
-                "tools": names,
-                "error": None,
-            }
-        err = out.get("error") or "未知原因"
-        return {
-            "ok": False,
-            "status": STATUS_ERROR,
-            "detail": f"MCP 不可达: {err}",
-            "tools": [],
-            "error": err,
-        }
-
-    # 通用 API: 只判断"地址通不通", 不提交业务请求。
-    url = str(cfg.get("url") or "")
-    if not url:
-        return {
-            "ok": False,
-            "status": STATUS_ERROR,
-            "detail": "配置里没有 url —— 无法探活",
-            "tools": [],
-            "error": "缺少 url",
-        }
-    # ⚠️⚠️ 必须先过 SSRF 校验: 检索通路(search_custom_api)走的是
-    #   custom_api_client._validate_url, 探活**不能**成为它的旁路 ——
-    #   否则一个指向 169.254.169.254 的 api 源, 检索会被拦住, 探活却照样
-    #   把云元数据读回来。"能配置"不等于"能绕过防护"。
-    try:
-        from app.retrieval.custom_api_client import _validate_url
-
-        _validate_url(url)
-    except Exception as exc:  # noqa: BLE001 - 校验失败是结论
-        err = f"{type(exc).__name__}: {exc}"
-        return {
-            "ok": False,
-            "status": STATUS_ERROR,
-            "detail": f"地址被安全策略拒绝: {err}",
-            "tools": [],
-            "error": err,
-        }
-    try:
-        import httpx
-
-        resp = httpx.get(url, timeout=5.0, headers=cfg.get("headers") or {})
-        # ⚠️ 任何 HTTP 状态码都说明"服务有响应"(4xx/5xx 也是通的);
-        #    只有连不上/超时才算不可达。
-        return {
-            "ok": True,
-            "status": STATUS_ACTIVE,
-            "detail": f"HTTP {resp.status_code} ({url})",
-            "tools": [],
-            "error": None,
-        }
-    except Exception as exc:  # noqa: BLE001 - 探活失败是结论, 不是异常
-        err = f"{type(exc).__name__}: {exc}"
-        return {
-            "ok": False,
-            "status": STATUS_ERROR,
-            "detail": f"不可达: {err}",
-            "tools": [],
-            "error": err,
-        }
-
-
-#: 查看扩展源**完整配置**需要的权限 (2026-12-05 评审修复, P1)。
-#: Extension.config 里是凭据: MCP 服务器的 env / args、自定义 API 的 headers /
-#: api_key。列表端点只要求登录, 此前对所有登录用户原样下发 config —— 任何只读
-#: 账号都能从 /api/extensions 读走全部扩展源的密钥。
-#: ⭐ 与「创建 / 修改 / 测试」同一个权限: 不能改的人本来就用不到配置。
-MANAGE_EXTENSIONS_PERMISSION = "user:manage"
+# ============================================================
+# 列表（真相源 = 包）
+# ============================================================
 
 
 def redact_extension_config(d: dict) -> dict:
@@ -565,261 +162,148 @@ def redact_extension_config(d: dict) -> dict:
     return {**d, "config": {}, "config_redacted": True}
 
 
+def pack_server_rows() -> list[dict]:
+    """包里声明的 server → 列表行（**每一行都来自包**，不是数据库）。
+
+    ⭐ 行里的四件事：server / 绑定岗位 / 风险档 / 探活结果（决策 49）。
+    """
+    pack = get_active_pack()
+    roles = bound_roles(pack)
+    probes = _read_probes()
+
+    rows: list[dict] = []
+    for binding in server_configs(pack):
+        probe = probes.get(binding.server_id) or {}
+        if binding.error:
+            # 包里声明了，但**配置不成立**（脚本不存在 / 声明不完整）
+            # ⇒ 这是「不可用」，不是「探活失败」，也不是「未检测」。
+            status = STATUS_UNAVAILABLE
+            detail = binding.error
+        else:
+            status = probe.get("status") or STATUS_UNKNOWN
+            detail = probe.get("status_detail") or ""
+        rows.append(
+            {
+                "id": binding.server_id,
+                "name": binding.name or binding.server_id,
+                "description": binding.description or "",
+                "type": "mcp",
+                # 内置 server（工作区 / shell）由内核发布，不由包携带
+                "builtin": binding.builtin,
+                # ⭐ 风险档只有一份：传输配置里那一份（ActionBus 真正读的那份）
+                "risk": binding.risk,
+                # ⭐ 绑定岗位（谁声明了它）
+                "bound_roles": list(roles.get(binding.server_id) or []),
+                "config": binding.config,
+                "status": status,
+                "status_detail": detail,
+                "probed_at": probe.get("probed_at"),
+            }
+        )
+    return rows
+
+
+# ============================================================
+# 路由
+# ============================================================
+
+
 @router.get("", response_model=dict)
 def list_extensions(user: UserContext = Depends(get_current_user)):
-    """列出所有扩展源 (内置 + 用户添加)。
+    """列出**包里声明的** server（决策 49 / 65 / 80：只读清单）。
 
-    ⚠️ 返回的 status 是**对外状态**(_effective_status), 不是库里那一列:
-      库里存的是"上次探活的结论", 而对外状态还要叠加"当下就能判定"的
-      两件事(用户停用 / WEKNORA_ENABLED=false)。前端只认这一份。
-    ⭐ 没有用户管理权限 (user:manage) 的调用者拿不到 config (凭据), 见
-      MANAGE_EXTENSIONS_PERMISSION。
+    ⚠️ 返回的 status 是**对外状态**：包里声明但配置不成立 ⇒ unavailable；
+      没探过活 ⇒ unknown；探过 ⇒ 上次的结论。
+    ⭐ 没有 `user:manage` 的调用者拿不到 config（凭据），见
+      `redact_extension_config`。
     """
     may_manage = user.has_permission(MANAGE_EXTENSIONS_PERMISSION)
     out = []
-    for e in list_all():
-        d = e.model_dump()
-        d["status"] = _effective_status(e)
-        d["status_detail"] = _effective_detail(e)
+    for row in pack_server_rows():
+        d = dict(row)
         if not may_manage:
             d = redact_extension_config(d)
         out.append(d)
     return {"extensions": out}
 
 
-@router.post("", status_code=201, response_model=dict)
-def create_extension(
-    req: ExtensionCreate,
-    user: UserContext = Depends(require_permission("user:manage")),
+@router.post("/{server_id}/test", response_model=dict)
+async def probe_server(
+    server_id: str,
+    user: UserContext = Depends(require_permission(MANAGE_EXTENSIONS_PERMISSION)),
 ):
+    """探活：**只探活**，并把结论落库（决策 49：探活接口保留）。
+
+    ⭐ 探活**绝不发副作用**：
+      MCP → tools/list（协议自带的只读枚举，不调任何工具）。
+      为什么强调这一点：包里挂着的工具可能有 `submit_reimbursement` 这种
+      **会写业务数据**的 —— 探活若去调工具，一个"看看"的动作就会真的建单。
     """
-    添加扩展源. 仅 admin.
+    binding = server_binding(get_active_pack(), server_id)
+    if binding is None:
+        raise HTTPException(404, "包里没有声明这个 server")
 
-    ⚠️ 同名即更新 (upsert), 不是每次都新增 —— 这是修一个真实问题:
-    原来对 name 没有任何唯一性约束, 重复提交同一个源会一直插新行。
-    后果不只是数据脏: `list_enabled()` 会把 N 条同名副本全返回,
-    于是**每次检索把同一个源重复调用 N 遍** —— 检索变慢、日志刷屏、
-    外部 API 配额被白白消耗 (本机实测 93 行 / 5 个 name / 70 行 enabled,
-    一次检索打了 75 条扩展源告警)。
-
-    同名视为"用户想改这个源", 而不是"想再建一个" —— 这也符合 PUT 语义,
-    用户不需要先查一遍列表才知道能不能 POST。
-
-    ⚠️ upsert 分支只写**调用方真的传了**的字段。字段若带非 None 默认值,
-    一个只想改描述的 POST 会顺手把被禁用的源重新启用、把 config 覆盖成空 ——
-    源重新开始被每次检索调用, 且带着空配置。这比改动前(POST 总是新建行、
-    不动存量)严格更差。
-    """
-    _ensure_extensions_table()
-    now = datetime.now(UTC).isoformat()
-    conn = _conn()
-    try:
-        # ⚠️ 必须与 list_enabled() 的去重键**完全一致**
-        #   (updated_at DESC, created_at DESC 取第一条)。
-        #   曾经这里按 created_at ASC 取最早那条, 而读侧保留最新的那条 ——
-        #   于是"用户编辑了一条陈旧重复行"会更新到读侧根本不会返回的那一行,
-        #   表现为"保存成功但没生效", 且没有任何报错。
-        existing = conn.execute(
-            "SELECT id FROM extensions WHERE name = ? "
-            "ORDER BY updated_at DESC, created_at DESC LIMIT 1",
-            (req.name,),
-        ).fetchone()
-        if existing:
-            # 下标 0 = id, 与 _row_to_ext 的取值方式一致 (_conn() 不设 row_factory)
-            ext_id = existing[0]
-            # 只写调用方显式传了的字段; 其余保持原值
-            updates: dict = {}
-            if req.description is not None:
-                updates["description"] = req.description
-            if req.type is not None:
-                updates["type"] = req.type
-            if req.config is not None:
-                updates["config"] = json.dumps(req.config, ensure_ascii=False)
-                # ⭐ 配置变了, 上次的探活结论就**不再成立** —— 必须退回"未检测"。
-                #   留着旧的 active 就是新的假绿: 用户改完 URL 还没测, 界面却说
-                #   "运行中", 而那说的还是**改之前**那个源。
-                updates["status"] = STATUS_UNKNOWN
-                updates["probed_at"] = None
-            if req.enabled is not None:
-                updates["enabled"] = 1 if req.enabled else 0
-                # status 只在显式给了 enabled 时才跟着变 ——
-                # 否则一次"只改描述"的 POST 会把一个已停用的源重新标成 active
-                updates["status"] = STATUS_UNKNOWN if req.enabled else STATUS_INACTIVE
-                # 启停改变了世界, 上次的探活结论不再成立
-                updates["probed_at"] = None
-            if not updates:
-                # 一个字段都没传 → 什么都不该改 (否则会把现有配置清空)
-                return {"id": ext_id, "ok": True, "updated": False, "fields": []}
-            updates["updated_at"] = now
-            set_clause = ", ".join(f"{k}=?" for k in updates)
-            conn.execute(
-                f"UPDATE extensions SET {set_clause} WHERE id=?",
-                (*updates.values(), ext_id),
-            )
-            conn.commit()
-            return {
-                "id": ext_id,
-                "ok": True,
-                "updated": True,
-                "fields": sorted(updates.keys()),
-            }
-
-        # 新建分支: 这里才能用默认值 (调用方确实没提供过)
-        ext_id = f"ext_{uuid.uuid4().hex[:12]}"
-        conn.execute(
-            "INSERT INTO extensions (id, name, description, type, config, enabled, status, created_at, updated_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (ext_id, req.name, req.description or "", req.type or "api",
-             json.dumps(req.config or {}, ensure_ascii=False),
-             1 if (req.enabled is None or req.enabled) else 0,
-             # ⭐ 新建的源**从没探过活** → unknown, 不是 active。
-             #   写 'active' 等于凭空断言"它现在通着" —— 而新建时它可能连
-             #   url 都没填全。界面上要显示「未检测」。
-             STATUS_UNKNOWN if (req.enabled is None or req.enabled) else STATUS_INACTIVE,
-             now, now),
-        )
-        conn.commit()
-    finally:
-        conn.close()
-    return {"id": ext_id, "ok": True, "updated": False, "fields": []}
-
-
-@router.put("/{ext_id}", response_model=dict)
-def update_extension(
-    ext_id: str,
-    req: ExtensionUpdate,
-    user: UserContext = Depends(require_permission("user:manage")),
-):
-    """修改扩展源. 仅 admin. 内置 WeKnora 不可修改."""
-    if ext_id == "ext_weknora_builtin":
-        raise HTTPException(400, "内置 WeKnora 不可修改, 只能启用/禁用")
-
-    existing = get_by_id(ext_id)
-    if not existing:
-        raise HTTPException(404, "扩展源不存在")
-
-    # ⭐ 值类型 Any: 键值混合(status: str / probed_at: None / enabled: int)
-    updates: dict[str, Any] = {}
-    if req.name is not None:
-        updates["name"] = req.name
-    if req.description is not None:
-        updates["description"] = req.description
-    if req.config is not None:
-        updates["config"] = json.dumps(req.config, ensure_ascii=False)
-        # ⭐ 同 POST 分支: 配置变了 → 上次探活结论作废 → 退回"未检测"
-        updates["status"] = STATUS_UNKNOWN
-        updates["probed_at"] = None
-    if req.enabled is not None:
-        updates["enabled"] = 1 if req.enabled else 0
-        updates["status"] = STATUS_UNKNOWN if req.enabled else STATUS_INACTIVE
-        updates["probed_at"] = None
-
-    if not updates:
-        return {"ok": True, "updated": []}
-
-    updates["updated_at"] = datetime.now(UTC).isoformat()
-    set_clause = ", ".join(f"{k}=?" for k in updates.keys())
-    conn = _conn()
-    try:
-        conn.execute(
-            f"UPDATE extensions SET {set_clause} WHERE id=?",
-            (*updates.values(), ext_id),
-        )
-        conn.commit()
-    finally:
-        conn.close()
-    return {"ok": True, "updated": list(updates.keys())}
-
-
-@router.delete("/{ext_id}", response_model=dict)
-def delete_extension(
-    ext_id: str,
-    user: UserContext = Depends(require_permission("user:manage")),
-):
-    """删除扩展源. 仅 admin. 内置 WeKnora 不可删."""
-    if ext_id == "ext_weknora_builtin":
-        raise HTTPException(400, "内置 WeKnora 不可删除")
-
-    existing = get_by_id(ext_id)
-    if not existing:
-        raise HTTPException(404, "扩展源不存在")
-
-    conn = _conn()
-    try:
-        conn.execute("DELETE FROM extensions WHERE id=?", (ext_id,))
-        conn.commit()
-    finally:
-        conn.close()
-    return {"deleted": True, "id": ext_id}
-
-
-@router.post("/{ext_id}/test", response_model=dict)
-async def test_extension(
-    ext_id: str,
-    req: ExtensionTestRequest,
-    user: UserContext = Depends(require_permission("user:manage")),
-):
-    """测试扩展源: **只探活**, 并把结论落库。
-
-    ⭐ 为什么只剩探活:
-      扩展源不再参与检索(切片 1 删掉了 WeKnora 路、API 扩展源路与 MCP 的
-      检索源身份), 所以"真检索一次"这件事**没有对象了** —— 对着一条
-      已下线的能力发查询, 得到的不是"它好不好用", 而是"它已经没了"。
-
-    ⭐ 探活**绝不发副作用**:
-      - MCP → tools/list(协议自带的只读枚举, 不调任何工具)
-      - 通用 API → 一次 GET 可达性判断(不提交业务请求)
-    内置 server 上挂着 `submit_reimbursement` 这种**会写业务数据**的工具 ——
-    探活若去调工具, 一个"看看"的动作就会真的建单。
-    """
-    ext = get_by_id(ext_id)
-    if not ext:
-        raise HTTPException(404, "扩展源不存在")
-
-    outcome = await probe_extension(ext)
-    if outcome.get("ok"):
-        outcome.update({"ok": True, "status": STATUS_ACTIVE, "error": None})
+    if binding.error:
+        outcome = {
+            "ok": False,
+            "status": STATUS_UNAVAILABLE,
+            "detail": binding.error,
+            "tools": [],
+            "error": binding.error,
+        }
     else:
-        outcome.update(
-            {
-                "ok": False,
-                "status": outcome.get("status") or STATUS_UNKNOWN,
-                "error": outcome.get("error"),
-            }
-        )
+        from app.retrieval.mcp_client import probe_mcp_server
 
-    _record_probe(ext_id, outcome)
+        out = await probe_mcp_server(binding.config)
+        if out.get("ok"):
+            names = [n for n in (out.get("tools") or []) if n]
+            outcome = {
+                "ok": True,
+                "status": STATUS_ACTIVE,
+                "detail": (
+                    f"MCP 可达, 发现 {len(names)} 个工具: {', '.join(names)}"
+                    if names
+                    else "MCP 可达, 但没有发现任何工具"
+                ),
+                "tools": names,
+                "error": None,
+            }
+        else:
+            err = out.get("error") or "未知原因"
+            outcome = {
+                "ok": False,
+                "status": STATUS_ERROR,
+                "detail": f"MCP 不可达: {err}",
+                "tools": [],
+                "error": err,
+            }
+
+    _record_probe(server_id, outcome)
     return {
-        "id": ext_id,
+        "id": server_id,
         "ok": bool(outcome.get("ok")),
         "status": outcome.get("status") or STATUS_UNKNOWN,
         "detail": outcome.get("detail") or "",
         "tools": outcome.get("tools") or [],
         "error": outcome.get("error"),
-        # ⭐ 检索型字段保留但恒为空: 前端按 result_count != null 判断
-        #   "有没有真检索过", 恒 null ⇒ 它走"只探活"那条文案分支。
-        "result_count": None,
-        "results": [],
     }
 
 
 @router.get("/status", response_model=dict)
 def extensions_status(_: UserContext = Depends(get_current_user)):
-    """汇总所有扩展源状态 (健康检查面板用).
+    """汇总包里声明的 server 状态（健康检查面板用）。
 
-    ⚠️ active 的口径是"**探活通过**", 不是"enabled"。
-       以前它数的是 enabled 的行 —— 于是这个数字只说明"有几行是开着的",
-       跟"有几个源真的在跑"毫无关系。
+    ⚠️ active 的口径是「**探活通过**」，不是「声明了」——
+       声明了但没探过的只能是 unknown（未检测）。
     """
-    all_ext = list_all()
-    statuses = [_effective_status(e) for e in all_ext]
+    rows = pack_server_rows()
+    statuses = [r["status"] for r in rows]
     return {
-        "total": len(all_ext),
-        "enabled": sum(1 for e in all_ext if e.enabled),
+        "total": len(rows),
         "active": sum(1 for s in statuses if s == STATUS_ACTIVE),
         "by_status": {s: statuses.count(s) for s in sorted(set(statuses))},
-        "by_type": {
-            t: sum(1 for e in all_ext if e.type == t)
-            for t in {e.type for e in all_ext}
+        "by_risk": {
+            r: sum(1 for row in rows if row["risk"] == r)
+            for r in sorted({row["risk"] for row in rows})
         },
     }

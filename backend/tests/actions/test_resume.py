@@ -40,11 +40,17 @@ def task_env(tmp_db_path, monkeypatch):
 
     calls: list[tuple[str, dict]] = []
 
-    import app.api.extensions as ext_mod
+    # ⭐ 切片 2 (2d): server 配置来自**包**（不再是 extensions 表）
+    #   ⇒ 打桩点也搬到 `app.packs.toolbinding.server_binding`。
+    import app.packs.toolbinding as binding_mod
     import app.retrieval.mcp_client as mcp_mod
 
     monkeypatch.setattr(
-        ext_mod, "get_by_id", lambda ext_id: type("Ext", (), {"id": ext_id, "enabled": True, "config": {}})()
+        binding_mod,
+        "server_binding",
+        lambda pack, server_id: type(
+            "Binding", (), {"server_id": server_id, "config": {}, "error": ""}
+        )(),
     )
     monkeypatch.setattr(
         mcp_mod,

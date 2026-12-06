@@ -212,37 +212,6 @@
 }
 
 /* ExtensionManager.tsx */
-.admin-extension-result-count
-{
-  margin-bottom: 12px;
-  color: var(--text-secondary);
-}
-
-/* ExtensionManager.tsx */
-.admin-extension-result-card
-{
-  margin-bottom: 12px;
-  padding: 12px;
-  background: var(--bg-hover);
-  border-radius: var(--radius-md);
-}
-
-/* ExtensionManager.tsx */
-.admin-extension-result-title
-{
-  font-weight: 600;
-  margin-bottom: 4px;
-}
-
-/* ExtensionManager.tsx */
-.admin-extension-result-body
-{
-  font-size: var(--text-base);
-  color: var(--text-secondary);
-  white-space: pre-wrap;
-}
-
-/* ExtensionManager.tsx */
 .admin-extension-error
 {
   padding: 16px;

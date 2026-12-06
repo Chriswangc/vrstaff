@@ -1435,6 +1435,164 @@ RESULT: ERR-SYS5001 / 分类: PAY / 级别: error / 原因: 支付回调签名�
 ---
 
 
+## 2.29 ⭐ 2026-12-07 第十轮：切片 2d —— **拓展页只读 + 包驱动**（规约决策 49 / 65 / 80）
+
+### (1) 这一轮把「拓展管理」从**可写的假开关**变成**只读清单**
+
+旧形态：页面上能新建 / 改绑定 / 改风险档 / 启停 MCP server，数据落在 `extensions` 表；
+启动期还有一份**种子**（6 个内置 demo server）自动注册。
+⇒ 页面能改的那些东西，**改完不影响任何真实通路**（server 的真身在别处）⇒ 那是**假开关**。
+
+新形态（决策 49 / 65 / 80）：
+
+| 维度 | 旧 | 新 |
+|---|---|---|
+| 列表来源 | `extensions` 表（数据库） | **领域包**（`pack.yaml` 的 `tools.mcp_servers[]` / `tools.builtin[]`） |
+| 写接口 | 新建 / 修改 / 删除 / 启停 | **全部下线**（路由表里只剩「列表」与「探活」） |
+| 数据库 | server 定义 + 种子 + 探活结论混在一张表 | 只剩**探活结论**表 `extension_probes`（server_id / status / status_detail / probed_at） |
+| 绑定岗位 | `extensions.config.employee_id`（页面可改） | 包的 `employees[].tools`（**只读**） |
+| 风险档 | 页面可改的一列 | 传输配置里那**一份**（ActionBus 读的就是它） |
+| 状态词汇 | active / inactive / unavailable / error / unknown | **四档**：active / unavailable / error / unknown（**没有 inactive**：没有启停开关能产生它） |
+
+每行显示决策 49 明列的四件事：**server / 绑定岗位 / 风险档 / 探活结果**。
+「没探过活」一律显示**未检测**（`unknown`）—— 旧形态在启动期把 status 写死成 `active`，
+连不上的 server 也显示「运行中」，那是界面在替系统说谎。
+
+### (2) 落地清单（改 / 删 / 新）
+
+**后端产品代码**
+
+| 文件 | 处置 |
+|---|---|
+| `app/api/extensions.py` | **整体重写**：路由只剩 `GET ""`、`GET /status`、`POST /{server_id}/test`；新增 `pack_server_rows()`（行 = 包声明）；探活结论落新表 `extension_probes`；保留 `redact_extension_config`（无管理权限拿不到 config） |
+| `app/packs/toolbinding.py` | 新增 `bound_roles(pack)` / `server_binding(pack, id)`；⭐ `BUILTIN_SERVER_SCRIPTS` 改成**带风险档**的声明（workspace=WRITE / shell=DESTRUCTIVE） |
+| `app/api/tasks.py` | `_employee_capabilities()` 改读包（名册的「绑了哪些 server」不再是数据库视图） |
+| `app/actions/resume.py` | `_server_executor()` 改用 `server_binding(get_active_pack(), server_id)`（审批重放链与拓展页**同一份**配置） |
+| `app/main.py` | 去掉启动期 DB 种子（不再注册任何 server） |
+| `backend/demo_e2e_mcp.py` / `backend/demo_e2e_workspace.py` / `backend/scripts/dev/seed_demo_workforce.py` | **删除**（依赖已下线的种子机制） |
+
+**前端**
+
+| 文件 | 处置 |
+|---|---|
+| `src/api/extensions.ts` | 删 `createExtension` / `updateExtension` / `deleteExtension`；状态词汇表去掉 `inactive`；`ExtensionItem` 换成包驱动的形状（`builtin` / `risk` / `bound_roles`，无 `enabled` / `created_at`） |
+| `src/stores/extensions.ts` | 只剩 `load` 与 `test` |
+| `src/components/ExtensionManager.tsx` | **只读清单**：名称 / 绑定岗位 / 风险档 / 状态 / 检测；没有新建·编辑·删除入口 |
+| `src/components/extensionStatus.ts` | 四档映射（去掉 `inactive` 分支与 `enabled` 判断）+ 风险档的一句话说明 |
+| `src/styles/views/admin.css`、`app.css` | 删 5 条**死规则**（`admin-extension-result-count/card/title/body`、`.fe-input-mono`）—— 写表单没了 ⇒ 这些类没人用；UX-v7 类名登记表同步删 4 条 |
+
+**测试**：`tests/test_extensions_api.py`（重写，14 条）、`tests/test_extension_status_truth.py`（重写，5 条）、
+**新** `tests/test_extension_readonly_pack_guard.py`（**10 条**）；**删** `tests/test_extensions_dedup.py`、
+`tests/actions/test_demo_mcp_servers.py`；`tests/actions/test_workspace_server.py` / `test_shell_server.py`
+改走包机制（造一个声明了 `tools.builtin` 的包，用**产品代码**算传输配置）。
+
+### (3) ⭐⭐ 四条**实测**踩出来的坑（症状都指向别处）
+
+1. ⭐⭐⭐ **风险档被硬编码成 WRITE ⇒ shell 的安全闸失效**。
+   `builtin_server_config()` 原来对**所有**内置 server 返回 `risk="WRITE"` ⇒
+   `shell`（本该是 DESTRUCTIVE = 每条必审批）会被当成可逆写**自动放行**。
+   症状：审批单不生成、shell 命令直接跑 —— 而源码里"风险档"那列看着是对的。
+   ⇒ 风险档改为**逐个声明**（`BUILTIN_SERVER_SCRIPTS` 里带 `risk`），
+     并由 `test_pack_declared_binding_is_destructive_risk` 钉住。
+2. ⭐⭐⭐ **接缝目标消失 ⇒ 闸门不是"失效"，是"崩"**。
+   旧接缝指向 `app.api.extensions.list_enabled`；函数随写接口一起删掉后，
+   `mock.patch()` 抛的是 **AttributeError**，而 `hermetic()` 只接 `ImportError` ⇒
+   用例直接报错 ⇒ 症状是"测试挂了"，不是"闸门没装上" ⇒ 极易被误判成产品坏了。
+   ⇒ 接缝换到**包侧**真身 `app.packs.toolbinding.server_configs`，
+     `no_extensions()` 更名 `no_domain_servers()`（4 个使用者同步）。
+3. ⭐⭐ **打桩点搬家**：动作域（resume / tasks）原本从 `extensions` 表取 server 配置；
+   改读包后打桩必须搬到 `app.packs.toolbinding.server_binding`，
+   否则审批恢复链在测试里会因"server 不存在"把动作记成 FAILED ——
+   症状是"审批闭环断裂"，实际是**打桩没搬**。
+4. ⭐⭐ **内置 server 的 id 也变了**：旧 id 是 `workspace_server` / `shell_server`，
+   新口径里 server id = **包里声明的 id**（`workspace` / `shell`）⇒
+   动作行上的 `server_id` 必须跟着改，否则审批重放按 id 反查不到。
+
+### (4) ⭐ 变异清单：3 处锚点跟着搬家（锚点失效的变异 = no-op，比没有变异更危险）
+
+| 变异 | 旧锚点 | 新锚点 |
+|---|---|---|
+| 假 LLM 守卫（工具名改成不存在的） | `tool_name="mcp_finance_server_submit_reimbursement"` | `tool_name="knowledge_search"`（finance 剧本已整族删除） |
+| MCP 子进程闸门（局部闸门被摘掉） | `with no_extensions():` | `with no_domain_servers():`（接缝换到包侧） |
+| 扩展源空态措辞被换成「暂无数据」 | `emptyText="还没有配置扩展源。"` | `emptyText="当前领域包没有声明任何 server。"`（页面不再是配置入口） |
+
+⇒ `--check-anchors`：**942 条全部恰好命中 1 次**。
+
+### (5) ⭐ 假 LLM 的 finance 家族剧本**整族删除**（死剧本比没有剧本更坏）
+
+`mcp_finance_server_*` 三个剧本的**工具已不存在**（注册入口 = 数据库种子，随 2d 下线）
+⇒ 剧本永远命中不了 ⇒ 留着会让人以为"审批闭环那条链仍有剧本兜底"。
+⚠️ 切片 1 的 triage 记录曾特意保留它们（等"员工工具循环回来"）——
+**那个"回来"的真身是包里随包携带的 server**，不是数据库种子里那几个。
+⇒ 守卫同步重写：可见名按**包**算（`mcp_{server_id}_{tool}`）、必填参数**从产品代码读**
+（内核 = pydantic 模型 / MCP = 函数签名）⇒ 不再手抄名单。
+
+### (6) 本轮守卫与探针账
+
+| 守卫 / 探针 | 条数 | 结果 |
+|---|---|---|
+| `tests/test_extension_readonly_pack_guard.py`（**新**） | **10** | ✅ 10 passed |
+| `scripts/dev/probe_extension_readonly_red.py`（**新**） | **8 条变异** | ✅ **8/8 自证红** |
+| `tests/test_extensions_api.py`（重写） | 14 | ✅ 14 passed |
+| `tests/test_extension_status_truth.py`（重写，含**真起子进程**的探活） | 5 | ✅ 5 passed |
+| `tests/actions/test_workspace_server.py` / `test_shell_server.py`（改走包机制） | 17 | ✅ 17 passed |
+| `tests/test_fake_llm_scripts.py`（重写） | 7 | ✅ 6 passed + 1 **显式 skip**（当前剧本表里没有 MCP 家族剧本 ⇒ 无作用对象） |
+| `scripts/dev/verify_e2e_catches_regressions.py --check-anchors` | 942 | ✅ 全部恰好命中 1 次 |
+
+八条变异：写路由挂回来 / 产品代码里又写 `extensions` 表 / 启动期又播种 /
+列表混入包里没有的 server / 风险档出现第二份 / 绑定岗位与包脱钩 /
+前端 API 又出现写调用 / 前端页面又出现写入口。
+
+### (8) ⭐⭐ 全量回归当场红了 **11 条** —— 全是「打桩点没了 / 台账过期」这一类
+
+第一轮全量回归（core 段）红了 11 条，**没有一条是产品逻辑错**，但每一条都指向
+同一个根因：**机制换了，依赖旧机制的打桩与台账没跟着搬**：
+
+| 红了的守卫 | 红因 | 处置 |
+|---|---|---|
+| `test_retrieval_content_integrity.py`（4 条） | 隔离补丁打在 `app.api.extensions.list_enabled` —— **函数已删** ⇒ `AttributeError` | 该隔离本就是为**第五路扩展源检索**（切片 1 已下线）准备的 ⇒ 整条摘掉（检索层现在只有向量/BM25/重排三条后端，上面已逐条隔离） |
+| `test_sse_employee_events.py`（1 条） | 打桩 `app.api.extensions.get_by_id` —— 已删 | 搬到 `app.packs.toolbinding.server_binding`（包侧真身） |
+| `test_domain_literal_scan.py`（1 条） | 字面量归属表还登记着 `app/api/extensions.py`（那 2 处 demo server 名字随种子下线 ⇒ 命中归零） | 条目摘掉（**台账自己腐烂**也是红） |
+| `test_frontend_case_mutation_coverage_guard.py`（2 条） | 前端用例**改名** ⇒ 覆盖矩阵里的 key 对不上 | 矩阵 key 与实测背书产物里的用例名同步改名 |
+| `test_frontend_measurement_backing_guard.py`（2 条） | 同上 ⇒ 那条变异名下的实测记录指向了**不存在的用例** | 同步改名 + 重跑 `write-pending`（待补测清单回到 **0 条**） |
+| `test_readme_frontend_truth_guard.py`（1 条） | README 的后端用例数（3412）比实收（3376）多 ⇒ **吹大了** | 跑 `python -m scripts.dev.readme_test_counts --write` 刷新 |
+
+⭐ **教训（与 §2.28(4) 同款，但这次是「删机制」的方向）**：
+删掉一个机制时，**谁在打桩它、谁在台账里记着它**，都要一起找出来 ——
+否则症状是「测试崩了 / 台账过期」，而不是「你删了一个 API」。
+
+### (9) 本轮**实测**的账
+
+| 项 | 结果 |
+|---|---|
+| 后端全量（4 段：`core` / `evaluation` / `learn12` / `learn345`） | ✅ **3370 passed / 6 skipped / 0 failed**（core 段 3017 passed / 6 skipped / 16:48） |
+| e2e 离线档（`pytest tests_e2e -m e2e --offline-llm`，真 uvicorn 子进程 + 真 HTTP） | ✅ **72 passed / 10 skipped / 13 xfailed / 0 failed**（5:11）—— 10 条 skip 是真模型冒烟（离线档跑是假绿）；13 条 xfail 是**切片 3 才恢复**的停用端点（任务 / 审批） |
+| 前端 vitest（`npm test`） | ✅ **1070 passed / 0 failed**（119 个文件） |
+| `ruff check app tests scripts tests_e2e` | ✅ All checks passed |
+| `mypy`（127 个源文件） | ✅ Success: no issues found |
+| 变异锚点 `--check-anchors` | ✅ **942 条全部恰好命中 1 次** |
+| 2d 守卫 | ✅ 10 passed |
+| 2d 自证红探针 | ✅ **8/8 自证红** |
+
+⚠️ **本轮没跑的**：浏览器级 e2e（Playwright，需起完整栈）、48 条真模型黄金集（配额 429）、
+向量路（本地 4.5GB 嵌入模型未下载）⇒ 上表所有数字都是「**BM25 词法路 + 假 LLM**」口径。
+
+### (7) ⛔ 本轮**没做**什么
+
+- ⛔ **四个 demo server 脚本**（`backend/mcp_servers/{finance,hr,ops,sales}_server.py`）
+  随种子下线后**不再被注册** ⇒ 现在是**无归属的脚本**（`workspace` / `shell` 两个是
+  决策 26 的**内核内置 server**，可由包声明启用，但**当前随仓库发布的包都没启用**）。
+  ⇒ 待办：把需要的 server 迁进各自的包（`packs/<垂类>/tools/`），或按切片 2 删除清单删掉。
+  ⛔ **本轮未替用户做这个产品决定**（给 IT 岗位开 shell 是安全姿态问题）。
+- ⛔ **e2e 仍不覆盖领域工具**：`VRSTAFF_PACK_IMPORT_STAGES` 仍是 `bm25`
+  ⇒ `tools` 阶段关着 ⇒ 包自带 server 在 e2e 里不会被发现（台账 §2.27(6) 的已知缺口）。
+- ⛔ **48 条真模型档仍被配额 429 挡住**；⛔ **向量路不可用**（本地 4.5GB 嵌入模型未下载）；
+  ⛔ **包图谱种子没进真 Neo4j**。
+- ⛔ 切片 2 剩余：**切片 2 的删除清单**（派单/handoff 节点、主管咨询工具、旧员工节点、
+  deepagents 员工、Python 岗位 profile、写死的员工美术资产）。
+
+---
+
 ## 3. 尚未完成（切片 1 的剩余部分）
 
 | 项 | 内容 | 阻塞/前置 |
@@ -1451,6 +1609,7 @@ RESULT: ERR-SYS5001 / 分类: PAY / 级别: error / 原因: 支付回调签名�
 | **1.15 切片 2c（第七轮）** | ✅ **已完成**（§2.26）：**按包写图谱的导入器**（`app/kg/pack_importer.py` + 启动期 `graph` 阶段）⇒ 内核的包过滤谓词终于**有东西可查**；守卫 **18** 条 + 探针 **10/10 自证红**；顺带修掉两处静默失效（**合法 YAML** 的单字符串关系类型被 `list()` 拆成字符 / 节点身份键只认 `name` ⇒ IT 包 30 条错误码被整批跳过） | ⛔ 包图谱种子**没进真 Neo4j**（本地无 Neo4j ⇒ 只用假驱动验语句） |
 | **1.16 切片 2b（第八轮）** | ✅ **已完成**（§2.27）：**包自带工具**（IT 取证工具随包携带 + `tools.mcp_servers[]` 声明 + 岗位 `employees[].tools` 绑定 + 启动期发现 + 内核按身份裁剪 + **全部经 ActionBus**（会话作用域上下文）+ 提示列出可用工具/明说"接不了"）；守卫 **22** 条 + 探针 **11/11 自证红**；口径已回写规约「对账」第 9 条 | ⛔ **e2e 没覆盖领域工具**（e2e 的阶段开关关着 `tools` ⇒ 只有单元级 + 手工端到端证据）；⛔ 内置 server（workspace/shell）**未启用**；⛔ **拓展页只读**（2d）、**切片 2 删除清单**、**接入验收守卫四条** |
 | **1.17 接入验收守卫（第九轮）** | ✅ **已完成**（§2.28）：规约 :437-443 的**接入验收守卫四条**（最小 HR 包启动 / 名册·引用·条款·脱敏·转人工全走 HTTP / 产品代码零字面量 / 夹具在临时目录生成包）⇒ 落在 `tests_e2e/test_e2e_hr_pack_acceptance.py`（**12** 条）+ `scripts/dev/probe_hr_pack_acceptance_red.py`（**6/6 自证红**）；顺带把 E2E 隔离实现抽到 `tests_e2e/_isolated_server.py`（两个进程共用一份）⇒ 连带修好 **9 条** source-scanning 守卫生效 + **5 条**变异锚点失效 | ⛔ 验收走的是「**BM25 词法路 + 假 LLM**」口径（向量路不可用：本地 4.5GB 模型未下载）；⛔ **48 条真模型档**仍被配额 429 挡住；⛔ 切片 2 剩余：**拓展页只读（2d）**、**删除清单** |
+| **1.18 切片 2d（第十轮）** | ✅ **已完成**（§2.29）：**拓展页只读 + 包驱动**（决策 49/65/80）⇒ 路由只剩「列表 / 探活 / 检测」，**写接口与 DB 种子全部下线**；列表改由**领域包**驱动（server / 绑定岗位 / 风险档 / 探活结果 四件事）；状态词汇收敛为**四档**（去掉 `inactive`）；顺带修掉一处**真缺陷**（内置 server 风险档被硬编码成 WRITE ⇒ **shell 的安全闸失效**）；守卫 **10** 条 + 探针 **8/8 自证红** + 变异锚点 3 处搬家（942 条健康） | ⛔ **四个 demo server 脚本无归属**（随种子下线不再被注册）—— 本轮**未替用户做安全姿态决定**；⛔ **e2e 仍不覆盖领域工具**（`VRSTAFF_PACK_IMPORT_STAGES` 仍是 `bm25`）；⛔ 切片 2 剩余：**切片 2 的删除清单** |
 
 ### 3.2 ⭐ 删旧编排的拆除面（2026-12-06 只读盘点结论）
 盘点方式：`backend\.venv\Scripts\python.exe -c "import app.main"` **实测**启动闭包

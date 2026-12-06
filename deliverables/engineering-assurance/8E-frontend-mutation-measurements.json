@@ -1136,7 +1136,7 @@
     "tests/fetchStateConsumers.test.tsx": {
      "cases": [
       "tests/fetchStateConsumers.test.tsx > 错误分域 —— 名册失败不许把任务台也染成\"取不到\" > ⭐⭐⭐ 名册失败 ⇒ 只有 rosterError 有值, tasksError 仍是 null",
-      "tests/fetchStateConsumers.test.tsx > 消费点效果 —— 失败时显示「取不到」, 不显示「还没有…」 > ⭐⭐⭐ 扩展源列表取不到 ⇒ 表里是「取不到」, 不是「还没有配置扩展源」",
+      "tests/fetchStateConsumers.test.tsx > 消费点效果 —— 失败时显示「取不到」, 不显示「还没有…」 > ⭐⭐⭐ 拓展清单取不到 ⇒ 表里是「取不到」, 不是「当前领域包没有声明任何 server」",
       "tests/fetchStateConsumers.test.tsx > 消费点效果 —— 失败时显示「取不到」, 不显示「还没有…」 > ⭐⭐⭐ 角色表取不到 ⇒ 表里是「取不到」, 不是「还没有角色」"
      ],
      "verdict": "red"
@@ -1339,7 +1339,7 @@
    "per_file": {
     "tests/fetchStateConsumers.test.tsx": {
      "cases": [
-      "tests/fetchStateConsumers.test.tsx > 消费点效果 —— 失败时显示「取不到」, 不显示「还没有…」 > ⭐⭐⭐ 扩展源列表取不到 ⇒ 表里是「取不到」, 不是「还没有配置扩展源」"
+      "tests/fetchStateConsumers.test.tsx > 消费点效果 —— 失败时显示「取不到」, 不显示「还没有…」 > ⭐⭐⭐ 拓展清单取不到 ⇒ 表里是「取不到」, 不是「当前领域包没有声明任何 server」"
      ],
      "verdict": "red"
     }

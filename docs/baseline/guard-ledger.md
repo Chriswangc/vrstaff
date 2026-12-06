@@ -203,3 +203,4 @@ SSE 入口、结构化输出不许硬编码 `json_schema`、名册由包派生�
 ⚠️ **变异锚点**：`scripts/dev/scan_tool_guard_false_positives.py` 是**误报扫描**
 （只读）—— tool_guard 会给检索结果加「不可信数据」前缀 ⇒ 一旦误判，正常 IT 文档
 的答案会凭空多一段警告 ⇒ 守卫变噪音。实测对 `packs/` 下 126 个文件**零命中**。
+| `tests/test_extension_readonly_pack_guard.py`（**10 条，切片 2d**） | ⭐ **拓展页只读 + 包驱动**（规约决策 49/65/80）：**写接口下线**（路由表里只剩「列表」与「探活」）；**产品代码里不再有 `extensions` 表的读写**（server 的真相只能在包里 ⇒ 两份定义迟早漂）；**启动期不再播种**；**列表每一行都来自包**（不多不少）；**风险档只有一份**（列表行 / 绑定信息 / `config["risk"]` 三处一致 —— ActionBus 读的是最后那份）；**绑定岗位来自包的 `employees[].tools`** 且岗位真实存在；**前端 API 与页面都不许有写入口**；⭐ **内置 server 的风险档逐个声明**（`shell` 必须是 DESTRUCTIVE —— 硬编码成 WRITE 会让「每条必审批」的安全闸失效） | `scripts/dev/probe_extension_readonly_red.py`（**8 个变异全红**：写路由挂回来 / 产品代码又写 extensions 表 / 启动期又播种 / 列表混入包里没有的 server / 风险档出现第二份 / 绑定岗位与包脱钩 / 前端 API 又出现写调用 / 前端页面又出现写入口） |

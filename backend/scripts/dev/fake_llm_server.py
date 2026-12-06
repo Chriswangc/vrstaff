@@ -204,10 +204,11 @@ def default_text_replies() -> list[ScriptedTextReply]:
 #: 默认脚本: 覆盖三条 E2E 链路各自需要的派单决定。
 #:
 #: ⚠️ 工具名必须与**模型实际看到的名字**一致, 而那不等于源码里的函数名:
-#:    MCP 工具装配时被加了命名空间前缀 `mcp_{server_label}_{tool}`
-#:    (mcp_client.py:550), 模型看到的是 `mcp_finance_server_submit_reimbursement`。
-#:    写裸名 finance 的 submit_reimbursement **不会报错**, 只是永远不命中
-#:    → 回落纯文本 → 员工不调任何动作 → 没人卡审批 → 任务直接 DONE,
+#:    MCP 工具装配时被加了命名空间前缀 `mcp_{server_id}_{tool}`
+#:    (app/retrieval/mcp_client.py), 模型看到的是
+#:    `mcp_{server_id}_{tool}`（server_id = 包里声明的 server id）。
+#:    写裸名（不带前缀）**不会报错**, 只是永远不命中
+#:    → 回落纯文本 → 不调任何动作 → 没人卡审批 → 任务直接 DONE,
 #:    用例于是报出"风险闸失效"这种完全指错方向的结论。
 #:    (2026-10-10 实测连踩两次: 先写 finance_submit_expense, 后写裸名。)
 #:    守卫见 backend/tests/test_fake_llm_scripts.py —— 它按**同一套前缀规则**
@@ -290,27 +291,20 @@ DEFAULT_SCRIPTS: list[ScriptedToolCall] = [
     #   留着它们是"看起来覆盖了、实际是死剧本"。
     #   （死剧本比没有剧本更坏：有人会以为排障链路被覆盖了。）
     #
-    #   ⭐ MCP 家族剧本（`mcp_finance_server_*`）**保留** —— 那些工具由
-    #     `tools/list` 动态发现，模型看得见。
+    #   ⚠️⚠️ 2026-12-07 切片 2 · 2d: MCP 家族的剧本（`mcp_finance_server_*`）
+    #     **整族删除** —— 那些 server 的**注册入口**（数据库种子
+    #     `ensure_builtin_mcp_servers`）随 2d 下线 ⇒ 工具**不再存在** ⇒
+    #     剧本永远命中不了。
+    #     ⇒ **死剧本比没有剧本更坏**: 留着会让人以为"审批闭环那条链
+    #       仍有剧本兜底"，排查时被带偏（切片 1 的 triage 记录曾特意
+    #       保留它们，等的就是"员工工具循环回来"—— 现在它的真身是
+    #       **包里随包携带**的 server，不是数据库种子里那几个）。
+    #     ⇒ 领域工具的剧本该在**包自带 server** 上写（server id 随包走），
+    #       而剧本表是**按激活的包**装配的，不是写死在这里。
     #
-    #   守卫: `backend/tests/test_fake_llm_scripts.py::test_legacy_orchestration_scripts_are_absent`
-    #     （这份文件曾不在主会话可改范围，用例以 xfail(strict=False) 显式挂着；
-    #      清理完成后自动转绿。）
-    #
-    # 员工工具循环: finance 写业务系统 = EXTERNAL 动作(审批闭环的前置)
-    # ⚠️ 带 mcp_ 命名空间前缀 —— 与模型看到的名字逐字一致
-    ScriptedToolCall(
-        tool_name="mcp_finance_server_submit_reimbursement",
-        args={"employee_name": "张三", "amount": 899.0, "category": "餐饮费"},
-    ),
-    # 其余只读动作: 让需要它们的用例也能走到工具循环
-    ScriptedToolCall(
-        tool_name="mcp_finance_server_query_reimbursement_policy",
-        args={"category": "餐饮费"},
-    ),
-    ScriptedToolCall(
-        tool_name="mcp_finance_server_list_reimbursements", args={}
-    ),
+    #   守卫: `backend/tests/test_fake_llm_scripts.py`
+    #     · R1「每个剧本的工具名必须是模型看得见的真名」
+    #     · R2「带参剧本必须给齐必填参数」
 ]
 
 

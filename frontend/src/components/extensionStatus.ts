@@ -1,6 +1,6 @@
 /**
  * ============================================================
- * 拓展页「状态」列的渲染映射 (纯函数)
+ * 拓展页「状态」与「风险档」列的渲染映射 (纯函数)
  * ============================================================
  *
  * ⭐ 为什么单独抽出来:
@@ -13,7 +13,10 @@
  *   界面对着用户说"它在跑", 而真相是"没人知道它在不在跑"。
  *
  *   纯函数化之后, "没测过活就不许说它好"这条不变量可以被**穷举**:
- *   五档状态各一条断言, 少一档或把 unknown 映成"运行中"都会红。
+ *   四档状态各一条断言, 少一档或把 unknown 映成"运行中"都会红。
+ *
+ * ⭐ 切片 2 · 2d: 写接口下线 ⇒ 不再有「已禁用」那一档（没有启停开关
+ *   能产生它）⇒ 词汇表只剩四档。
  */
 
 import { EXTENSION_STATUS, type ExtensionItem } from '../api/extensions'
@@ -40,15 +43,6 @@ export function presentExtensionStatus(ext: ExtensionItem): StatusPresentation {
   const detail = (ext.status_detail || '').trim()
   const probedAt = (ext.probed_at || '').trim()
 
-  if (!ext.enabled) {
-    return {
-      label: '已禁用',
-      tone: 'var(--text-tertiary)',
-      isError: false,
-      hint: detail || '已在拓展管理页停用',
-    }
-  }
-
   switch (ext.status) {
     case EXTENSION_STATUS.active:
       return {
@@ -66,17 +60,10 @@ export function presentExtensionStatus(ext: ExtensionItem): StatusPresentation {
       }
     case EXTENSION_STATUS.unavailable:
       return {
-        label: '未启用',
+        label: '不可用',
         tone: 'var(--warning)',
         isError: false,
-        hint: detail || '本部署未启用该能力',
-      }
-    case EXTENSION_STATUS.inactive:
-      return {
-        label: '已禁用',
-        tone: 'var(--text-tertiary)',
-        isError: false,
-        hint: detail || '已停用',
+        hint: detail || '包里的声明不成立, 这个 server 用不了',
       }
     case EXTENSION_STATUS.unknown:
     default:
@@ -87,7 +74,23 @@ export function presentExtensionStatus(ext: ExtensionItem): StatusPresentation {
         label: '未检测',
         tone: 'var(--text-tertiary)',
         isError: false,
-        hint: detail || '尚未检测过, 点「测试」可检测连通性与可用工具',
+        hint: detail || '尚未检测过, 点「检测」可检测连通性与可用工具',
       }
+  }
+}
+
+/** 风险档 → 人话（一句话说明这个档意味着什么）。 */
+export const EXTENSION_RISK_HINTS: Record<string, string> = {
+  READ: '只读, 不改任何数据',
+  WRITE: '可逆写, 自动执行并留审计',
+  EXTERNAL: '对外副作用, 需审批',
+  DESTRUCTIVE: '破坏性操作, 每条都要人工审批',
+}
+
+export function presentExtensionRisk(risk: string): { label: string; hint: string } {
+  const key = (risk || '').trim().toUpperCase()
+  return {
+    label: key || '未知',
+    hint: EXTENSION_RISK_HINTS[key] || '未知的风险档',
   }
 }

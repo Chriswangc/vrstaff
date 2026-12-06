@@ -145,14 +145,17 @@ class TestApprovalRoundTrip:
            而不是"恢复链路断了" —— 两者的表现完全不一样, 排查方向也不一样。
            (打桩方式同 app/actions/resume.py 的 __main__ 自检)。
         """
-        import app.api.extensions as ext_mod
+        # ⭐ 切片 2 (2d): server 配置来自**包**（不再是 extensions 表）
+        import app.packs.toolbinding as binding_mod
         import app.retrieval.mcp_client as mcp_mod
         from app.tasks import repo as repo_mod
 
         replayed: list[str] = []
         monkeypatch.setattr(
-            ext_mod, "get_by_id",
-            lambda sid: type("Ext", (), {"id": sid, "enabled": True, "config": {}})(),
+            binding_mod, "server_binding",
+            lambda pack, server_id: type(
+                "Binding", (), {"server_id": server_id, "config": {}, "error": ""}
+            )(),
         )
         monkeypatch.setattr(
             mcp_mod, "make_server_executor",
@@ -196,13 +199,16 @@ class TestApprovalRoundTrip:
         本测试把这条边界写成可执行的断言: 以后若有人让重放也发事件,
         这里会红 —— 那时必须同时说明前端该怎么收到它。
         """
-        import app.api.extensions as ext_mod
+        # ⭐ 切片 2 (2d): server 配置来自**包**（不再是 extensions 表）
+        import app.packs.toolbinding as binding_mod
         import app.retrieval.mcp_client as mcp_mod
         from app.tasks import repo as repo_mod
 
         monkeypatch.setattr(
-            ext_mod, "get_by_id",
-            lambda sid: type("Ext", (), {"id": sid, "enabled": True, "config": {}})(),
+            binding_mod, "server_binding",
+            lambda pack, server_id: type(
+                "Binding", (), {"server_id": server_id, "config": {}, "error": ""}
+            )(),
         )
         monkeypatch.setattr(mcp_mod, "make_server_executor", lambda cfg: (lambda t, a: "ok"))
 

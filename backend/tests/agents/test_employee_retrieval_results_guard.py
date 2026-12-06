@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests._hermetic import no_extensions
+from tests._hermetic import no_domain_servers
 
 
 # ⭐ 测试期「没配扩展源」闸门 ——
@@ -48,7 +48,7 @@ from tests._hermetic import no_extensions
 @pytest.fixture(autouse=True)
 def _no_extension_sources():
     """测试期默认「没配扩展源」⇒ 工具注册中心不起 MCP 子进程。"""
-    with no_extensions():
+    with no_domain_servers():
         yield
 
 

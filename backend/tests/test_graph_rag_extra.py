@@ -3,7 +3,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from tests._hermetic import no_extensions
+from tests._hermetic import no_domain_servers
 
 
 # ⭐ 测试期「没配扩展源」闸门（批次 7-AD）—— 本文件实测会拉起 MCP stdio
@@ -20,7 +20,7 @@ from tests._hermetic import no_extensions
 @pytest.fixture(autouse=True)
 def _no_extension_sources():
     """测试期默认「没配扩展源」⇒ 第五路不起 MCP 子进程。"""
-    with no_extensions():
+    with no_domain_servers():
         yield
 
 

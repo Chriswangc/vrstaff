@@ -48,16 +48,23 @@ logger = logging.getLogger(__name__)
 
 def _server_executor(server_id: str):
     """按动作行上的 server_id 重建执行器。**惰性解析**: 查不到在调用时抛,
-    让 ActionBus 把它记成 FAILED(带清晰 error), 而不是在恢复入口崩。"""
+    让 ActionBus 把它记成 FAILED(带清晰 error), 而不是在恢复入口崩。
+
+    ⭐ 配置来自**包**（规约决策 49/65/80：server 的归属随包走，
+    不再有数据库副本）⇒ 与拓展页显示的是**同一份**。
+    """
 
     def _exec(tool_name: str, args: dict) -> str:
-        from app.api.extensions import get_by_id
+        from app.packs.runtime import get_active_pack
+        from app.packs.toolbinding import server_binding
         from app.retrieval.mcp_client import make_server_executor
 
-        ext = get_by_id(server_id) if server_id else None
-        if ext is None or not getattr(ext, "enabled", True):
-            raise RuntimeError(f"扩展源 {server_id or '(空)'} 不存在或已停用, 动作无法执行")
-        return make_server_executor(ext.config)(tool_name, args)
+        binding = server_binding(get_active_pack(), server_id) if server_id else None
+        if binding is None or binding.error:
+            raise RuntimeError(
+                f"扩展源 {server_id or '(空)'} 不存在或不可用, 动作无法执行"
+            )
+        return make_server_executor(binding.config)(tool_name, args)
 
     return _exec
 
@@ -186,10 +193,12 @@ if __name__ == "__main__":  # pragma: no cover - 手工自检
     with tempfile.TemporaryDirectory(prefix="vrstaff_resume_") as tmp:
         with repo.using_db(str(Path(tmp) / "resume.db")):
             repo.ensure_schema()
-            # 打桩执行器解析: 自检环境没有真实的 extensions 表 / MCP 传输,
-            # 不打桩的话 _server_executor 会因"扩展源不存在"把动作记 FAILED
+            # 打桩执行器解析: 自检环境没有真实的包 / MCP 传输,
+            # 不打桩的话 _server_executor 会因"server 不存在"把动作记 FAILED
             # —— 那是打桩缺失, 不是被测逻辑的信号。
-            import app.api.extensions as ext_mod
+            # ⭐ 切片 2: server 配置来自**包**（不再是 extensions 表）
+            #   ⇒ 打桩点也搬到 `app.packs.toolbinding.server_binding`。
+            import app.packs.toolbinding as binding_mod
             import app.retrieval.mcp_client as mcp_mod
             from app.tasks import state_machine as sm
 
@@ -199,8 +208,8 @@ if __name__ == "__main__":  # pragma: no cover - 手工自检
                 seen.append(f"resume:{t}")
                 return "TKT-1"
 
-            ext_mod.get_by_id = lambda ext_id: type(
-                "Ext", (), {"id": ext_id, "enabled": True, "config": {}}
+            binding_mod.server_binding = lambda pack, server_id: type(
+                "Binding", (), {"server_id": server_id, "config": {}, "error": ""}
             )()
             mcp_mod.make_server_executor = lambda config: _stub_mcp_executor
 

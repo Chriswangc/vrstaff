@@ -57,11 +57,24 @@ from app.packs.models import McpServerDecl, Pack
 #: 声明里写这些命令名 ⇒ 用**当前解释器**跑（包不必假设目标机器的 python）
 _PYTHON_COMMANDS = frozenset({"", "python", "python3"})
 
-#: 内置 server 的脚本（决策 26：工作区与 shell 留在内核，由包声明启用并绑定给岗位）
-#: ⚠️ 键是**server id**，值是 `backend/mcp_servers/` 下的脚本文件名。
-BUILTIN_SERVER_SCRIPTS: dict[str, str] = {
-    "workspace": "workspace_server.py",
-    "shell": "shell_server.py",
+#: 内置 server 的声明（决策 26：工作区与 shell 留在内核，由包声明启用并绑定给岗位）
+#: ⚠️ 键是**server id**，值是该 server 的脚本文件名 + **风险档 + 名称**。
+#:   ⭐ 风险档必须**逐个**写对：`shell` 是 DESTRUCTIVE（每条必审批）——
+#:   写成 WRITE ⇒ 任意 shell 命令自动放行 ⇒ 安全闸形同虚设。
+#:   （决策 27：风险档只有一份，ActionBus 读的就是 `config["risk"]`。）
+BUILTIN_SERVER_SCRIPTS: dict[str, dict[str, str]] = {
+    "workspace": {
+        "script": "workspace_server.py",
+        "risk": "WRITE",
+        "name": "工作区文件",
+        "description": "read/write/edit 三件套, 路径白名单 WORKSPACE_DIR",
+    },
+    "shell": {
+        "script": "shell_server.py",
+        "risk": "DESTRUCTIVE",
+        "name": "工作区 Shell",
+        "description": "bash 单工具, cwd=WORKSPACE_DIR, 每条必审批",
+    },
 }
 
 
@@ -184,12 +197,14 @@ def builtin_server_config(pack: Pack, server_id: str) -> dict:
 
     ⚠️ 内置 server 的脚本**随产品发布**（`backend/mcp_servers/`），
     不随包走 ⇒ 路径相对**产品根**解析（不是包根）。
+    ⭐ 风险档来自 `BUILTIN_SERVER_SCRIPTS` 那**一份**声明 ⇒ 传输配置里
+    的 `risk` 与绑定信息里的 `risk` 不会漂。
     """
-    script_name = BUILTIN_SERVER_SCRIPTS.get(server_id)
-    if not script_name:
+    spec = BUILTIN_SERVER_SCRIPTS.get(server_id)
+    if not spec:
         raise ValueError(f"未知的内置 server: {server_id!r}")
     backend_root = Path(__file__).resolve().parents[2]
-    script = backend_root / "mcp_servers" / script_name
+    script = backend_root / "mcp_servers" / spec["script"]
     if not script.is_file():
         raise ValueError(f"内置 server 脚本不存在: {script}")
     env = _base_env(pack)
@@ -198,7 +213,7 @@ def builtin_server_config(pack: Pack, server_id: str) -> dict:
         "command": sys.executable,
         "args": [str(script)],
         "env": env,
-        "risk": "WRITE",
+        "risk": spec["risk"],
     }
 
 
@@ -238,6 +253,7 @@ def server_configs(pack: Pack) -> list[ServerBinding]:
         )
 
     for server_id in pack.builtin_tools:
+        spec = BUILTIN_SERVER_SCRIPTS.get(server_id) or {}
         try:
             config = builtin_server_config(pack, server_id)
         except Exception as exc:  # noqa: BLE001
@@ -245,8 +261,10 @@ def server_configs(pack: Pack) -> list[ServerBinding]:
                 ServerBinding(
                     server_id=server_id,
                     config={},
-                    risk="WRITE",
+                    risk=spec.get("risk", "WRITE"),
                     builtin=True,
+                    name=spec.get("name", ""),
+                    description=spec.get("description", ""),
                     error=f"{type(exc).__name__}: {exc}",
                 )
             )
@@ -255,8 +273,11 @@ def server_configs(pack: Pack) -> list[ServerBinding]:
             ServerBinding(
                 server_id=server_id,
                 config=config,
-                risk="WRITE",
+                # ⭐ 风险档**只从 config 取**（ActionBus 真正读的那一份）
+                risk=str(config.get("risk") or spec.get("risk") or "WRITE"),
                 builtin=True,
+                name=spec.get("name", ""),
+                description=spec.get("description", ""),
             )
         )
     return out
@@ -281,3 +302,28 @@ def allowed_server_ids(pack: Pack, employee_id: str = "") -> tuple[str, ...]:
         # 身份不存在（不该发生：身份来自包里声明的岗位）⇒ 保守：不给领域工具
         return ()
     return tuple(sid for sid in emp.tools if sid in declared)
+
+
+def bound_roles(pack: Pack) -> dict[str, list[str]]:
+    """server id → **绑定了它的岗位 id**（包的声明，唯一定义处）。
+
+    ⭐ 决策 49 要求拓展页显示四件事：server / **绑定岗位** / 风险档 / 探活结果。
+    ⇒ 「谁绑了它」的口径必须在这里，别在接口层再算一遍。
+    """
+    out: dict[str, list[str]] = {}
+    for emp in pack.employees:
+        for sid in emp.tools:
+            out.setdefault(sid, []).append(emp.id)
+    return out
+
+
+def server_binding(pack: Pack, server_id: str) -> ServerBinding | None:
+    """按 id 取一个 server 的绑定信息（包声明的；没声明 ⇒ None）。
+
+    ⭐ 动作执行侧（`app/actions/resume.py`）按动作行上的 server_id 重建执行器
+    ⇒ 它需要的是**同一个**传输配置 ⇒ 必须从这里取，不许另找一份。
+    """
+    for binding in server_configs(pack):
+        if binding.server_id == server_id:
+            return binding
+    return None

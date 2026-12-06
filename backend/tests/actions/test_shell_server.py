@@ -3,7 +3,6 @@ shell_server 真实通路测试 (含 D4 审批闭环实弹 ——
   DESTRUCTIVE 档每条命令必经 PENDING_APPROVAL, 批准后重放真执行)。
 """
 
-import json
 import os
 import sys
 
@@ -78,40 +77,48 @@ def _cmd_read_file(name: str) -> dict:
 
 
 @pytest.fixture
-def seeded_shell_server(tmp_db_path, tmp_path):
-    from app import config
+def seeded_shell_server(tmp_db_path, tmp_path, monkeypatch):
+    """把「shell」server 装成一个**包里声明的内置 server**（切片 2 · 2d）。
+
+    ⭐ 旧形态: server 定义在 extensions 表里 + 风险档/绑定都从表里读。
+    ⭐ 新形态: 声明在**包**里（`tools.builtin: [shell]`）⇒ 风险档、传输配置
+      都由产品代码算出 ⇒ 测试与产品同一条路径。
+    ⚠️ 审批重放链（`app/actions/resume.py`）会按动作行上的 server_id
+      **重新**取一次绑定 ⇒ 它拿到的必须是**同一个 server id**（`shell`）
+      与**同一份环境**（沙箱根）⇒ 所以这里把沙箱根放进**进程环境**。
+    """
     from app.actions.bus import ActionBus, ActionContext, ActionRequest, action_scope
-    from app.api.extensions import _ensure_extensions_table, get_by_id
+    from app.packs.models import Pack
+    from app.packs.toolbinding import builtin_server_config
     from app.retrieval.mcp_client import make_server_executor
     from app.tasks import repo
 
-    _ensure_extensions_table()
     repo.ensure_schema()
     ws = tmp_path / "workspace"
     ws.mkdir()
     (ws / "a.txt").write_text("hello", encoding="utf-8")
     (ws / "b.txt").write_text("world", encoding="utf-8")
-    eid = "shell_server"
-    ext = get_by_id(eid)
-    cfg = ext.config if isinstance(ext.config, dict) else json.loads(ext.config)
-    cfg["env"] = {
-        **cfg.get("env", {}),
-        "WORKSPACE_DIR": str(ws),
-        "PYTHONPATH": os.path.join(os.path.dirname(__file__), "..", "..", "mcp_servers"),
-    }
-    import sqlite3
-    conn = sqlite3.connect(config.settings.SQLITE_PATH)
-    try:
-        conn.execute(
-            "UPDATE extensions SET config = ? WHERE id = ?",
-            (json.dumps(cfg, ensure_ascii=False), eid),
-        )
-        conn.commit()
-    finally:
-        conn.close()
-    executor = make_server_executor({"id": eid, "type": "mcp", **cfg})
+    monkeypatch.setenv("WORKSPACE_DIR", str(ws))
+    monkeypatch.setenv(
+        "PYTHONPATH", os.path.join(os.path.dirname(__file__), "..", "..", "mcp_servers")
+    )
+
+    pack = Pack(
+        id="it_support",
+        name="IT 运维助手",
+        builtin_tools=("shell",),
+        root=str(tmp_path),
+    )
+    # ⭐ 让**产品代码**按 server id 取绑定（审批重放链走的就是这条）
+    import app.packs.runtime as runtime_mod
+
+    monkeypatch.setattr(runtime_mod, "get_active_pack", lambda: pack)
+
+    cfg = builtin_server_config(pack, "shell")
+    executor = make_server_executor({"id": "shell", "type": "mcp", **cfg})
     return {
         "ws": ws,
+        "pack": pack,
         "executor": executor,
         "ActionBus": ActionBus,
         "ActionContext": ActionContext,
@@ -186,7 +193,7 @@ def _run_with_approval(seeded, ctx, args):
                 tool_name="bash",
                 args=args,
                 declared_risk="DESTRUCTIVE",
-                server_id="shell_server",  # ⭐ 审批恢复链按 server_id 重建执行器, 必须有
+                server_id="shell",  # ⭐ 审批恢复链按 server_id 重建执行器, 必须有
             )
         )
     # 第一次 invoke 必停在 PENDING_APPROVAL ——
@@ -202,15 +209,24 @@ def _run_with_approval(seeded, ctx, args):
     return result
 
 
-def test_registration_and_discovery(seeded_shell_server):
-    """DESTRUCTIVE 档 + 绑 it_support。"""
-    from app.api.extensions import _ensure_extensions_table, get_by_id
+def test_pack_declared_binding_is_destructive_risk(seeded_shell_server):
+    """⭐ 风险档必须是 **DESTRUCTIVE**（每条必审批）。
 
-    _ensure_extensions_table()
-    ext = get_by_id("shell_server")
-    cfg = ext.config if isinstance(ext.config, dict) else json.loads(ext.config)
-    assert cfg["risk"] == "DESTRUCTIVE"
-    assert cfg["employee_id"] == "it_support"
+    ⚠️ 这条是**安全边界**：shell 能执行任意白名单命令 ⇒ 写成 WRITE 就会
+      自动放行 ⇒ 安全闸形同虚设（而症状只是"审批单没生成"）。
+    ⭐ 切片 2 · 2d 之后风险档来自 `BUILTIN_SERVER_SCRIPTS` 那**一份**声明，
+      传输配置里的 `risk` 与绑定信息里的 `risk` 不会漂。
+    """
+    from app.packs.toolbinding import server_configs
+
+    pack = seeded_shell_server["pack"]
+    bindings = {b.server_id: b for b in server_configs(pack)}
+    assert "shell" in bindings, "包里声明的内置 server 没有出现在绑定里"
+    binding = bindings["shell"]
+    assert binding.builtin is True
+    assert binding.risk == "DESTRUCTIVE"
+    assert binding.config["risk"] == "DESTRUCTIVE"
+    assert not binding.error
 
 
 def test_windows_whitelist_has_no_shell_builtins():
@@ -296,7 +312,7 @@ def test_bash_rejects_non_whitelisted(seeded_shell_server, task_ctx):
                 tool_name="bash",
                 args={"command_name": "rm", "args": ["-rf", "a.txt"]},
                 declared_risk="DESTRUCTIVE",
-                server_id="shell_server",
+                server_id="shell",
             )
         )
     # 'rm' 不在白名单 → 工具函数返回"不在白名单"文本 ——
@@ -394,7 +410,7 @@ def test_destructive_pending_approval_blocks_execution_until_approval(
                 tool_name="bash",
                 args=_cmd_read_file("a.txt"),
                 declared_risk="DESTRUCTIVE",
-                server_id="shell_server",
+                server_id="shell",
             )
         )
     assert out.status == "PENDING_APPROVAL", "DESTRUCTIVE 未审批 必须停"
@@ -439,7 +455,7 @@ def test_self_approval_rejected(seeded_shell_server, task_ctx):
                 args=_cmd_list_dir(),
                 declared_risk="DESTRUCTIVE",
                 approved_by=None,  # 走"未审批 → 落 PENDING_APPROVAL"
-                server_id="shell_server",
+                server_id="shell",
             )
         )
     pending = [a for a in repo.list_actions(task_ctx["task_id"]) if a["status"] == "PENDING_APPROVAL"]

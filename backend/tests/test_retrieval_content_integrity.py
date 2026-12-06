@@ -282,13 +282,12 @@ def wired(monkeypatch):
             "rerank": lambda self, q, docs, top_n: [
                 {"index": i, "relevance_score": 1.0} for i in range(len(docs))]
         })())
-        # 扩展源读真实 SQLite 里的用户配置 —— 必须隔离, 否则测试结果随开发机
-        # 上加了什么扩展源而变, 而"扩展源故障"正是本文件要断言的对象。
-        # ⚠️ 切片 1 之后扩展源不再参与检索 ⇒ 这里只隔离**列表**读取,
-        #    检索层的 dispatch_query 已随 WeKnora/扩展源路一起删掉。
-        import app.api.extensions as ext_mod
-
-        monkeypatch.setattr(ext_mod, "list_enabled", lambda: [])
+        # ⚠️ 切片 1：扩展源不再参与检索（WeKnora/扩展源路已删）；
+        #   ⭐ 切片 2 · 2d：连"扩展源清单"的读法都换了（数据库表 → 领域包），
+        #   `app.api.extensions.list_enabled` 这个函数**已经不存在** ⇒
+        #   留着这条 patch 会变成 AttributeError（症状是"测试崩了"，
+        #   而真因是"打桩点没了"）。
+        #   ⇒ 检索层现在只有三条后端（向量 / BM25 / 重排），上面已经逐条隔离。
     return configure
 
 

@@ -500,16 +500,11 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[VRstaff] 孤儿导入清扫失败 (非致命): {e}")
 
-    # ⭐ 内置 demo MCP server 注册 (P1 ⑦): 员工绑定的领域能力与 WeKnora
-    #    内置同款先例 —— 启动期 INSERT OR IGNORE 自动注册进 extensions,
-    #    拓展管理页可见可管(改 employee_id 绑定/改风险档/启停); 用户编辑
-    #    不会被覆盖, 删除后重启会回来(demo 组件)。
-    try:
-        from app.api.extensions import ensure_builtin_mcp_servers
-        server_ids = ensure_builtin_mcp_servers()
-        print(f"[VRstaff] 内置 demo MCP server 就绪: {', '.join(server_ids)}")
-    except Exception as e:
-        print(f"[VRstaff] demo MCP server 注册失败 (非致命, 员工退化为纯检索): {e}")
+    # ⭐ 内置 demo MCP server 的**数据库种子已下线**（切片 2 · 规约决策 49/65/80）：
+    #    server 的归属搬进了**领域包**（`tools.mcp_servers[]` + 岗位 `tools` 绑定），
+    #    拓展管理改只读 ⇒ 页面上没有"新建/改绑定"的入口 ⇒ 数据库里也不该有
+    #    一份 server 定义副本（两份会漂）。
+    #    ⇒ 这里不再注册任何 server；启动期只做**包工具发现**（见 `_import_pack_tools`）。
 
     # ⭐ 孤儿会话巡检 (2026-09-29): 让"故障可见", 而不是静默累积。
     #

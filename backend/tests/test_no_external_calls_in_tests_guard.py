@@ -55,7 +55,7 @@
 import ast
 from pathlib import Path
 
-from tests._hermetic import SEAM_EXTENSION_LIST, ExternalCallBlocked, hermetic
+from tests._hermetic import SEAM_PACK_SERVER_LIST, ExternalCallBlocked, hermetic
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 TESTS_DIR = BACKEND_ROOT / "tests"
@@ -174,15 +174,17 @@ def test_the_tripwire_actually_records_an_external_call():
     ⚠️ 这条用例必须能**变红**:
       把 `tests/_hermetic.py` 里的记账去掉(或让接缝表指错目标) ⇒ 本用例红。
     """
-    with hermetic("self-check", seams=(SEAM_EXTENSION_LIST,)) as report:
-        assert SEAM_EXTENSION_LIST in report.installed, (
-            f"接缝 {SEAM_EXTENSION_LIST} 没装上(跳过: {report.skipped}) —— "
+    with hermetic("self-check", seams=(SEAM_PACK_SERVER_LIST,)) as report:
+        assert SEAM_PACK_SERVER_LIST in report.installed, (
+            f"接缝 {SEAM_PACK_SERVER_LIST} 没装上(跳过: {report.skipped}) —— "
             "依赖缺失会让探针静默失效"
         )
         try:
-            from app.api.extensions import list_enabled
+            # ⭐ 切片 2 (2d): 「扩展源清单」的真身是**领域包**
+            #   (`app.packs.toolbinding.server_configs`), 不再是 extensions 表。
+            from app.packs import toolbinding
 
-            list_enabled()
+            toolbinding.server_configs(None)
         except ExternalCallBlocked:
             pass
         except Exception:  # pragma: no cover - 接缝没拦住时的兜底

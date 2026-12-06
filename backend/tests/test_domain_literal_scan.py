@@ -94,7 +94,9 @@ SLICE1_SCOPE_PREFIXES: tuple[str, ...] = (
 LITERAL_OWNERS: dict[str, int] = {
     "app/actions/bus.py": 2,
     "app/actions/resume.py": 2,
-    "app/api/extensions.py": 2,
+    # ⚠️ 切片 2 · 2d：`app/api/extensions.py` 原先登记着 2 处领域字面量
+    #   （内置 demo server 的名字）—— 那些 server 随**数据库种子**下线 ⇒
+    #   命中归零 ⇒ 条目必须摘掉（留着会让这张台账自己腐烂）。
     # ⚠️ chat.py 的命中项是**助手自称**「小助手」（旧画像的 6 个角色名之一）。
     #   它不是内核该硬编码的东西，但**前端也有同一份**
     #   （frontend/src/stores/chat.ts 的 currentRole 默认值）⇒ 改一处会两边不一致。

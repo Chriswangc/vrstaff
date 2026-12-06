@@ -138,12 +138,15 @@ class TestApprovalWaiting:
 
         monkeypatch.setattr(runner_mod, "_run_graph", _fake_graph)
         # 打桩执行器: 批准恢复时真正执行
-        import app.api.extensions as ext_mod
+        # ⭐ 切片 2 (2d): server 配置来自**包**（不再是 extensions 表）
+        import app.packs.toolbinding as binding_mod
         import app.retrieval.mcp_client as mcp_mod
 
         monkeypatch.setattr(
-            ext_mod, "get_by_id",
-            lambda ext_id: type("Ext", (), {"id": ext_id, "enabled": True, "config": {}})(),
+            binding_mod, "server_binding",
+            lambda pack, server_id: type(
+                "Binding", (), {"server_id": server_id, "config": {}, "error": ""}
+            )(),
         )
         monkeypatch.setattr(
             mcp_mod, "make_server_executor",

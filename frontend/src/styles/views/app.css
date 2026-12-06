@@ -331,12 +331,6 @@
   width: 100%;
 }
 
-.ant-input.fe-input-mono
-{
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-}
-
 .fe-fetch-pad
 {
   padding: var(--fe-padding);

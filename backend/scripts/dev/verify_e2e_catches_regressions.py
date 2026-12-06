@@ -1452,8 +1452,12 @@ def main() -> int:
         ),
         (
             "假 LLM 守卫（改成一个不存在的工具名）",
+            # ⚠️ 2026-12-07 切片 2 · 2d: 锚点从 `mcp_finance_server_submit_reimbursement`
+            #   改挂 `knowledge_search` —— finance server 的**注册入口**（数据库种子）
+            #   随 2d 下线 ⇒ 那三个剧本**整族删除** ⇒ 原锚点变成 no-op
+            #   （no-op 的变异比没有变异更危险：它会被误读成"守卫无效"）。
             BACKEND_ROOT / "scripts" / "dev" / "fake_llm_server.py",
-            r'tool_name="mcp_finance_server_submit_reimbursement"',
+            r'tool_name="knowledge_search"',
             'tool_name="不存在的工具名_XXX"',
             ["tests/test_fake_llm_scripts.py"],
         ),
@@ -6924,7 +6928,9 @@ def main() -> int:
             #   ⭐ 这条变异打红**两处**: ① 该文件自己的用例被全局检测判违规;
             #     ② 静态断言（守卫文件）发现"局部闸门不见了"。
             BACKEND_ROOT / "tests" / "test_graph_rag.py",
-            r"^([ \t]+)with no_extensions\(\):\r?\n([ \t]+)yield$",
+            # ⚠️ 2026-12-07 切片 2 · 2d: 接缝目标从 **extensions 表**换成了
+            #   **领域包**（`no_extensions` → `no_domain_servers`）⇒ 锚点跟着换。
+            r"^([ \t]+)with no_domain_servers\(\):\r?\n([ \t]+)yield$",
             r"\1yield  # 变异: 局部闸门被摘掉",
             ["tests/test_graph_rag.py", "tests/test_extension_gate_guard.py"],
         ),
@@ -9517,7 +9523,10 @@ def main() -> int:
         (
             r"[8-T] 扩展源空态措辞被换成「暂无数据」(真的没配也认不出来)",
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "ExtensionManager.tsx",
-            r"^(\s+)emptyText=\"还没有配置扩展源。\"\r?$",
+            # ⚠️ 2026-12-07 切片 2 · 2d: 拓展页改只读清单 ⇒ 空态措辞换成
+            #   「当前领域包没有声明任何 server。」（"配置"这个词已经不成立：
+            #   页面不再是配置入口）。
+            r"^(\s+)emptyText=\"当前领域包没有声明任何 server。\"\r?$",
             "\\1emptyText=\"暂无数据\"  // 变异: 真的没配也说成了 antd 的默认空态",
             ["tests/fetchStateConsumers.test.tsx"],
         ),

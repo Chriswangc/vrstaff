@@ -205,7 +205,9 @@ class TestApprovalRequiredPayload:
         里有 —— 翻译层少一个键照样全绿。而 expires_at 是用户判断
         "我还有多久不批就作废了"的唯一依据。
         """
-        import app.api.extensions as ext_mod
+        # ⭐ 切片 2 · 2d：server 配置来自**领域包**（不再是 extensions 表）
+        #   ⇒ 打桩点搬到 `app.packs.toolbinding.server_binding`。
+        import app.packs.toolbinding as binding_mod
         from app.actions.bus import ActionBus, ActionContext, ActionRequest, action_scope
         from app.api.chat import _action_sse_events
         from app.tasks import repo
@@ -216,9 +218,11 @@ class TestApprovalRequiredPayload:
             repo.compare_and_set_status(task_id, from_status=a, to_status=b, actor="t", reason="t")
 
         monkeypatch.setattr(
-            ext_mod,
-            "get_by_id",
-            lambda sid: type("E", (), {"id": sid, "enabled": True, "config": {}})(),
+            binding_mod,
+            "server_binding",
+            lambda pack, sid: type(
+                "Binding", (), {"server_id": sid, "config": {}, "error": ""}
+            )(),
         )
         import app.retrieval.mcp_client as mcp_mod
 

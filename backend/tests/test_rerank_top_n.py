@@ -62,7 +62,6 @@ def test_hybrid_retrieve_uses_configured_top_n(monkeypatch):
     monkeypatch.setattr(graph_rag, "get_neo4j_driver", lambda: MagicMock())
     monkeypatch.setattr(graph_rag, "get_entity_neighbors_batch", lambda *a, **k: {})
     monkeypatch.setattr(graph_rag.reranker, "rerank", _spy_rerank)
-    monkeypatch.setattr("app.api.extensions.list_enabled", lambda: [])
 
     out = graph_rag.hybrid_retrieve("q", [], permitted_doc_ids=["d1"])
 

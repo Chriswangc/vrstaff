@@ -224,7 +224,7 @@ describe('错误分域 —— 名册失败不许把任务台也染成"取不到"
 // ============================================================
 
 describe('消费点效果 —— 失败时显示「取不到」, 不显示「还没有…」', () => {
-  it('⭐⭐⭐ 扩展源列表取不到 ⇒ 表里是「取不到」, 不是「还没有配置扩展源」', async () => {
+  it('⭐⭐⭐ 拓展清单取不到 ⇒ 表里是「取不到」, 不是「当前领域包没有声明任何 server」', async () => {
     mockApi.listExtensions.mockRejectedValue(new Error('后端 500'))
     renderWithApp(<ExtensionManager />)
 
@@ -233,7 +233,7 @@ describe('消费点效果 —— 失败时显示「取不到」, 不显示「还
     )
     expect(screen.getByText(FETCH_NOTICE.error.title)).toBeTruthy()
     // ⭐ 关键断言: 空态措辞**不许出现** —— 它是一句关于现实的断言
-    expect(screen.queryByText('还没有配置扩展源。')).toBeFalsy()
+    expect(screen.queryByText('当前领域包没有声明任何 server。')).toBeFalsy()
     // ⭐ 也不许落回 antd 的默认空态
     expect(screen.queryByText('暂无数据')).toBeFalsy()
   })
@@ -255,7 +255,7 @@ describe('消费点效果 —— 失败时显示「取不到」, 不显示「还
     mockApi.listExtensions.mockResolvedValue({ extensions: [] })
     renderWithApp(<ExtensionManager />)
 
-    await waitFor(() => expect(screen.getByText('还没有配置扩展源。')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('当前领域包没有声明任何 server。')).toBeTruthy())
     // 真的没有时**不该**出现「取不到」
     expect(screen.queryByText(FETCH_NOTICE.error.title)).toBeFalsy()
   })

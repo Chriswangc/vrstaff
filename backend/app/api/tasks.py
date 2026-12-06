@@ -621,35 +621,40 @@ def list_employees(
 
 
 def _employee_capabilities() -> dict[str, list[dict]]:
-    """employee_id → 绑定的启用扩展源(只读派生, 非真相源)。
+    """employee_id → 包里声明给它的领域 server（只读派生, 非真相源）。
 
     返回 server_id / name / risk 三元组: 前端要展示**人类可读的名称**与
-    **风险档**, 裸 id 两者都给不出(名字在 extensions.name, 风险在 config.risk)。
-    ⚠️ 风险档是 **server 级**的(计划 §7.3), 不是工具级, 前端不得自行细分。
+    **风险档**, 裸 id 两者都给不出(名字在包声明里, 风险在传输配置里)。
+    ⚠️ 风险档是 **server 级**的(决策 27), 不是工具级, 前端不得自行细分。
+
+    ⭐ 真相源 = **领域包**（规约决策 49/65/80：拓展管理改只读 ⇒
+    server 的绑定与风险档都随包走, 不再有一份数据库副本）。
+    ⚠️ 绑定口径在 `app/packs/toolbinding.py::allowed_server_ids`
+    （唯一定义处）—— 这里**不许**自己再算一遍。
     """
     import logging
 
     try:
-        from app.api.extensions import list_enabled
+        from app.packs.runtime import get_active_pack
+        from app.packs.toolbinding import allowed_server_ids, server_binding
 
+        pack = get_active_pack()
         out: dict[str, list[dict]] = {}
-        for e in list_enabled():
-            if getattr(e, "type", "") != "mcp":
-                continue
-            cfg = e.config if isinstance(e.config, dict) else {}
-            bound_to = (cfg.get("employee_id") or "").strip()
-            if not bound_to:
-                # 缺省无能力 —— 与总线"缺省最严"同向: 没显式授予就不显示
-                continue
-            out.setdefault(bound_to, []).append(
-                {
-                    "server_id": e.id,
-                    "name": e.name,
-                    "risk": (cfg.get("risk") or "").strip().upper() or "DESTRUCTIVE",
-                }
-            )
+        for emp in pack.employees:
+            for sid in allowed_server_ids(pack, emp.id):
+                binding = server_binding(pack, sid)
+                if binding is None or binding.error:
+                    # 配置不成立（脚本缺失/声明不完整）⇒ 不算"这个岗位有的能力"
+                    continue
+                out.setdefault(emp.id, []).append(
+                    {
+                        "server_id": sid,
+                        "name": binding.name or sid,
+                        "risk": binding.risk,
+                    }
+                )
         return out
-    except Exception as exc:  # noqa: BLE001 - 扩展表不可用时名册仍要能出
+    except Exception as exc:  # noqa: BLE001 - 包不可用时名册仍要能出
         logging.getLogger(__name__).warning(
             "[employees] 读取 MCP 绑定失败, 名册能力视图降级为空: %s: %s",
             type(exc).__name__, exc,
