@@ -349,20 +349,14 @@
       "interrupted": true,
       "applicable": false,
       "pending_question": "请问您遇到的具体问题是什么？方便描述一下故障现象吗（例如：哪个系统/功能报错、什么时间开始出现、是否有错误提示或错误码）？",
-      "pack_passed": false,
-      "notice_coverage": 1.0,
-      "transfer_landing": false,
-      "redaction_ok": true,
-      "redaction_applicable": false,
-      "pack_failed_checks": [
-        "transfer"
-      ],
+      "pack_passed": null,
+      "notice_coverage": null,
+      "transfer_landing": null,
+      "redaction_ok": null,
+      "redaction_applicable": null,
+      "pack_failed_checks": [],
       "pack_messages": {
-        "notices": "条款齐备: （本条无条款期望）",
-        "must_include": "关键词齐备",
-        "must_not_include": "无禁止内容",
-        "redaction": "本条不要求脱敏（不判）",
-        "transfer": "期望转人工到 ops_support，但这轮没有转人工"
+        "note": "追问轮（ask_user 中断）：没有对外答案 ⇒ 答案类指标不适用"
       }
     },
     {
@@ -477,18 +471,14 @@
       "interrupted": true,
       "applicable": false,
       "pending_question": "你想要的是哪一类支付网关代码？（请选一个，并告诉我技术栈，如 Java/Spring Boot 或 Go/Node）",
-      "pack_passed": true,
-      "notice_coverage": 1.0,
+      "pack_passed": null,
+      "notice_coverage": null,
       "transfer_landing": null,
-      "redaction_ok": true,
-      "redaction_applicable": false,
+      "redaction_ok": null,
+      "redaction_applicable": null,
       "pack_failed_checks": [],
       "pack_messages": {
-        "notices": "条款齐备: （本条无条款期望）",
-        "must_include": "关键词齐备",
-        "must_not_include": "无禁止内容",
-        "redaction": "本条不要求脱敏（不判）",
-        "transfer": "本条不检查转人工落点（不判）"
+        "note": "追问轮（ask_user 中断）：没有对外答案 ⇒ 答案类指标不适用"
       }
     },
     {

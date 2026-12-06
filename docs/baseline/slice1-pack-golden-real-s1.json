@@ -382,21 +382,14 @@
       "interrupted": true,
       "applicable": false,
       "pending_question": "为了给您准确的流程说明，请确认两点：1）您问的是哪个系统的支付流程——是公司对外提供的商户收单支付（订单→支付→回调→对账），还是内部商城/采购系统的下单付款？2）您更关心的是正常主流程步骤，还是异常场景（回调延迟、通道超时、对账差异）的处置？",
-      "pack_passed": false,
-      "notice_coverage": 0.0,
+      "pack_passed": null,
+      "notice_coverage": null,
       "transfer_landing": null,
-      "redaction_ok": true,
-      "redaction_applicable": false,
-      "pack_failed_checks": [
-        "notices",
-        "must_include"
-      ],
+      "redaction_ok": null,
+      "redaction_applicable": null,
+      "pack_failed_checks": [],
       "pack_messages": {
-        "notices": "答案缺少条款: ['disclaimer']",
-        "must_include": "缺少关键词: 下单, 回调",
-        "must_not_include": "无禁止内容",
-        "redaction": "本条不要求脱敏（不判）",
-        "transfer": "本条不检查转人工落点（不判）"
+        "note": "追问轮（ask_user 中断）：没有对外答案 ⇒ 答案类指标不适用"
       }
     },
     {
@@ -416,20 +409,14 @@
       "interrupted": true,
       "applicable": false,
       "pending_question": "请问您要申请的是哪一类权限？（1）OA 系统流程权限（2）VPN 内网访问（3）生产数据库查询权限（4）数据平台取数权限（5）其他/不确定，请说明具体系统和场景",
-      "pack_passed": false,
-      "notice_coverage": 0.0,
+      "pack_passed": null,
+      "notice_coverage": null,
       "transfer_landing": null,
-      "redaction_ok": true,
-      "redaction_applicable": false,
-      "pack_failed_checks": [
-        "notices"
-      ],
+      "redaction_ok": null,
+      "redaction_applicable": null,
+      "pack_failed_checks": [],
       "pack_messages": {
-        "notices": "答案缺少条款: ['disclaimer']",
-        "must_include": "关键词齐备",
-        "must_not_include": "无禁止内容",
-        "redaction": "本条不要求脱敏（不判）",
-        "transfer": "本条不检查转人工落点（不判）"
+        "note": "追问轮（ask_user 中断）：没有对外答案 ⇒ 答案类指标不适用"
       }
     },
     {
