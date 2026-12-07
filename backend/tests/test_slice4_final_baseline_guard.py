@@ -85,24 +85,87 @@ def test_final_baseline_is_not_stale():
 # ============================================================
 
 
+#: ⭐ 起点列的键 → **冻结起点表里的行标题片段**（交叉核对的锚）
+#:
+#: ⚠️ 为什么是「片段 + 可多个」而不是「精确行标题」：
+#:   · 领域字面量那个数（**53 处 / 19 文件** = PACK_LITERALS 全集口径）写在
+#:     冻结表的 §2.1（三套口径那张表）里，**不在** §1 那一行
+#:     ⇒ 只锚 §1 的行会找不到 ⇒ 锚必须是「片段」且可指向多行。
+#:   · 为什么不用「数字在文里出现过就算」：
+#:     存在性判据**太弱** —— 某个数只要在冻结表**任何地方**出现过就通过
+#:     （例如「31」在冻结表的脚注里出现过 ⇒ 把状态键的起点改成 31 也照样绿）
+#:     ⇒ 改成「**对应行**里出现」：先按行标题定位到那一行，再看数在不在**那一行**里。
+#:   · 行标题改了就红 ⇒ 映射不会静默腐烂。
+SLICE0_ROW_LABELS: dict[str, tuple[str, ...]] = {
+    "backend_unit": ("后端单测",),
+    "backend_e2e": ("后端 E2E",),
+    "frontend_unit": ("前端单测",),
+    "frontend_e2e": ("前端 E2E",),
+    "kernel_graph": ("运行期图",),
+    "state_keys": ("状态键",),
+    "domain_literals": ("领域字面量", "PACK_LITERALS"),
+    "eval_suites": ("评测集",),
+    "judgment_layer": ("判定层",),
+    "mutation_matrix": ("变异矩阵",),
+}
+
+
+def _slice0_rows() -> dict[str, str]:
+    """冻结起点表里「行标题 → 该行的文本」。"""
+    rows: dict[str, str] = {}
+    for line in SLICE0_DOC.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if not stripped.startswith("|") or not stripped.endswith("|"):
+            continue
+        cells = [c.strip() for c in stripped.strip("|").split("|")]
+        if len(cells) < 2:
+            continue
+        rows.setdefault(cells[0], " ".join(cells[1:]))
+    return rows
+
+
+def _rows_for(rows: dict[str, str], fragments: tuple[str, ...]) -> str:
+    """把「行标题含这些片段」的行文本拼起来。"""
+    hits = [text for label, text in rows.items() if any(f in label for f in fragments)]
+    return " ".join(hits)
+
+
 def test_slice0_start_column_matches_the_frozen_snapshot():
-    """起点列的**每个数字**都必须仍出现在冻结的起点表里。
+    """起点列的**每个数字**都必须出现在冻结起点表的**对应行**里。
 
     ⭐ 为什么不是「等于某个写死的数」：
       写死的数在起点表被修订时**悄悄失效** ⇒ 反例变 no-op。
-      ⇒ 判据 = **数字是否出现在冻结表里**（存在性口径，随起点表一起变）。
+    ⭐⭐ 为什么不是「在文里出现过就行」：
+      存在性判据**太弱**（实测：把状态键的起点改成 31 —— 31 在冻结表的脚注里
+      出现过 ⇒ 弱判据照样绿）⇒ 判据必须**定位到行**。
     """
-    frozen = SLICE0_DOC.read_text(encoding="utf-8")
+    rows = _slice0_rows()
     missing = []
     for key, value in ruler.SLICE0_START.items():
+        fragments = SLICE0_ROW_LABELS.get(key)
+        assert fragments is not None, f"起点列的 {key} 没有对应的冻结表行标题 ⇒ 映射漏了"
+        row_text = _rows_for(rows, fragments)
+        assert row_text, f"冻结起点表里找不到含 {fragments} 的行 ⇒ 表的结构变了"
         for num in re.findall(r"\d+", value):
-            if num not in frozen:
-                missing.append(f"{key} 的 {num}")
+            if num not in row_text:
+                missing.append(f"{key}（{'/'.join(fragments)} 行）的 {num}")
     assert not missing, (
-        "起点列里这些数字在冻结的起点表里**找不到** ⇒ 抄本与出处漂了:\n  "
+        "起点列里这些数字在冻结起点表的**对应行**里**找不到** ⇒ 抄本与出处漂了:\n  "
         + "\n  ".join(missing)
         + "\n⇒ 起点是**历史事实**，抄错了等于把起点擦掉"
     )
+
+
+def test_slice0_row_labels_are_all_mapped():
+    """冻结表里那几行**都要**能定位到 ⇒ 少映射一行 = 少核一行。"""
+    rows = _slice0_rows()
+    unmapped = [
+        label
+        for key, fragments in SLICE0_ROW_LABELS.items()
+        for label in fragments
+        if not _rows_for(rows, (label,))
+    ]
+    assert not unmapped, f"冻结起点表里找不到这些行（表被改了？）：{unmapped}"
 
 
 def test_final_table_actually_shows_the_start_column():

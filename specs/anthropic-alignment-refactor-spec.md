@@ -567,7 +567,7 @@
 | 9 | 决策 27：「**全部调用经 ActionBus**」 | 实测：**在对话场景里没有任务上下文**，而 ActionBus 要求动作有归属（`require_action_context()` 无上下文直接抛错）⇒ 照字面实现的后果是「包里带了工具，但它在对话里永远调不通」（用户故事 9 落空）。同时仓库有一条**保留的承重守卫** `tests/actions/test_bypass_guard.py`：任何「把 MCP 传输调用包成 LLM 可调用工具」的构造点都算**未登记的绕过**，而豁免登记表**必须为空** ⇒ 「只读工具直连 MCP」这条路走不通 | **决策 27 的字面口径不变**（全部经 ActionBus），补一条实现口径：**对话里开「会话作用域」的动作上下文**（`app/kernel/pack_tools.py::conversation_action_scope`，归属 id = `conversation:<会话 id>`）⇒ 动作在审计表里**有归属**、READ 档不需要审批、**写操作**在对话里会被风险闸拦下（须走任务流程）。⚠️ 失效条件：若将来 ActionBus 支持「对话上下文」这一等公民，READ 工具也应改走它 |
 
 | 10 | 「待确认的数字」③：历史压缩的 **10 轮 / 1.2 万字符 / 500 字** | **实现一致**：`app/config.py` 的 `HISTORY_MAX_TURNS=10` / `HISTORY_CHAR_BUDGET=12000` / `HISTORY_SUMMARY_MAX_CHARS=500`（⚠️ `app/kernel/history.py` 里另有 `_MAX_HISTORY_CHARS=8000` —— 那是**喂给摘要 LLM 的文本上限**，不是触发阈值，两个数别混） | 初始值**沿用** ⇒ 该行从「待确认」转为**已确认**（证据：配置项名 + 常量） |
-| 11 | 「待确认的数字」④：harness 的 **10 步 / 15 次调用 / 10 分钟** | **实现一致**：`app/tasks/harness.py` 的 `MAX_STEPS=10` / `MAX_TOOL_CALLS_PER_STEP=15` / `MAX_STEP_SECONDS=600` | 初始值**沿用** ⇒ 该行转为**已确认** |
+| 11 | 「待确认的数字」④：harness 的 **10 步 / 15 次调用 / 10 分钟** | **实现一致**（注意「10 分钟」是**每步**预算 —— 决策 33 原文：「每步预算：15 次工具调用、10 分钟」）：`app/tasks/harness.py` 的 `MAX_STEPS=10` / `MAX_TOOL_CALLS_PER_STEP=15` / `MAX_STEP_SECONDS=600` | 初始值**沿用** ⇒ 该行转为**已确认** |
 | 12 | 「待确认的数字」⑤：对话每轮 **12 次**工具调用 | **实现一致**：`app/config.py` 的 `AGENT_MAX_TOOL_STEPS=12` | 初始值**沿用** ⇒ 该行转为**已确认** |
 | 13 | 「待确认的数字」①②：token ≤ 基线 60% / LLM 评审分下限 | ⛔ **仍未测** —— 真模型档 48 条被配额 429 挡住；假 LLM 不回 `usage` ⇒ 离线**测不出来** | 保持「**待确认**」；**不许**拿绝对值冒充比例（见 `docs/baseline/slice4-final-baseline.md` §3） |
 

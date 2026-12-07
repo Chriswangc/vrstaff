@@ -118,11 +118,19 @@ NOT_MEASURED: tuple[tuple[str, str], ...] = (
 
 # ── 工具：文件与行数 ─────────────────────────────────────────────────────
 def _count_files(root: Path, suffixes: tuple[str, ...]) -> tuple[int, int]:
-    """(文件数, 总行数) —— 行数口径 = 各文件 `splitlines()` 长度之和。"""
+    """(文件数, 总行数) —— 行数口径 = 各文件 `splitlines()` 长度之和。
+
+    ⭐ 口径与**切片 0 表逐项同源**（已比对被退役的
+    `measure_slice0_baseline.py`：`frontend/tests` + `frontend/e2e` 的
+    `.ts`/`.tsx`，`tests/` + `tests_e2e/` 的 `.py`，排除 `node_modules`，
+    行数 = `splitlines()` 之和）⇒ **两表可比**。
+    """
     files = 0
     lines = 0
     for path in sorted(root.rglob("*")):
         if path.suffix not in suffixes or not path.is_file():
+            continue
+        if "node_modules" in path.parts:
             continue
         files += 1
         try:
@@ -455,6 +463,15 @@ def render_markdown(data: dict) -> str:
         "> ⚠️ 本脚本**只依赖还存在的东西**（包黄金集 / 仓库级动作守门集 / 变异注册表 /",
         "> 内核图 / 教学包副本）—— 切片 0 那个测量脚本退役的教训正是：",
         "> **输入没了 ⇒ 「可重跑」就是装饰** ⇒ 表也没法再校验过期。",
+        "",
+        "> ⚠️ **这张表会数到它自己的守卫文件**（`backend/tests/**` 的文件数与行数）",
+        "> ⇒ **改动任何测试文件** ⇒ 本表过期 ⇒ 跑一次 `--write` 刷新。",
+        "> ⇒ 这是**故意的**：表若不算测试规模，就没人能看出「这轮到底加了多少守卫」。",
+        "",
+        "> ⭐ 口径与**切片 0 表逐项同源**（比对过已退役的切片 0 测量脚本",
+        "> measure_slice0_baseline.py —— **它已删除**，从 git 历史里读出来对过：",
+        "> `frontend/tests` + `frontend/e2e` 的 `.ts`/`.tsx`、`tests/` + `tests_e2e/` 的 `.py`，",
+        "> 排除 `node_modules`，行数 = `splitlines()` 之和）⇒ **两表可比**。",
         "",
     ]
     return "\n".join(lines)

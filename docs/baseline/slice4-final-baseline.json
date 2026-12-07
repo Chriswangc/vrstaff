@@ -6,10 +6,10 @@
     "lines": 4220
   },
   "backend_unit": {
-    "cases": 3503,
+    "cases": 3504,
     "cases_source": "docs/test-counts.json（既有生成产物，单一真相源）",
     "files": 334,
-    "lines": 77881
+    "lines": 77944
   },
   "domain_literals": {
     "details": [

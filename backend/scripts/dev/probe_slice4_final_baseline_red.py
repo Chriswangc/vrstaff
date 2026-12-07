@@ -84,6 +84,18 @@ MUTATIONS: list[tuple] = [
         "test_slice0_start_column_matches_the_frozen_snapshot",
     ),
     (
+        "R2: 起点抄本被改成「在冻结表**别处**出现过」的数（弱判据会放过它）",
+        RULER_FILE,
+        [(
+            # ⚠️ 31 在冻结表里**出现过**（§2 口径说明的「状态键」行写着「规约写 31、实测 32」）
+            #   ⇒ 只判「在文里出现过」的弱判据会**放行**它
+            #   ⇒ 判据必须**定位到 §1 实测基线那张表的对应行** ⇒ 这里才红。
+            '    "state_keys": "32",',
+            '    "state_keys": "31",  # 变异: 起点抄本漂了（弱判据会放过）',
+        )],
+        "test_slice0_start_column_matches_the_frozen_snapshot",
+    ),
+    (
         "R3: 「未跑 / 不作结论」那一节被删（没做的测量被从结论里抹掉）",
         MD_FILE,
         [(
