@@ -57,10 +57,13 @@ from app.evaluation.task_metrics import plan_similarity
 #   报错看着像合理路径, 单跑却绿)。见 paths.py 模块 docstring。
 #
 # ⭐⭐ **答案文本套件的输入源 = 当前包声明的那份黄金集**（规约决策 53）。
-#   它**不是**下面那个遗留 JSON —— 那是**动作守门**（task）套件的用例，
+#   它**不是**下面那个 JSON —— 那是**动作守门**（task）套件的用例，
 #   两者形状不同、断言对象不同（见下面「任务型套件」那段注释）。
 #   ⇒ 两个入口，两个常量，别再共用一个路径（共用 ⇒ 改一个动另一个）。
-TASK_CASES_PATH = spec_file("evaluation-golden-set.json")
+# ⭐ 2026-12-07 切片 4 · 4-4：动作守门用例从**混装两份**的
+#   `specs/evaluation-golden-set.json` 迁到**只装它自己**的
+#   `specs/task-action-golden-set.json` ⇒ 那份混装文件已删除。
+TASK_CASES_PATH = spec_file("task-action-golden-set.json")
 
 # ⭐ 逐条结果归档目录 (2026-10-21)
 #   与 judgment_bench 的 REPORT_DIR 同一处 —— A/B 结论必须带 model 值与日期归档,
@@ -123,11 +126,12 @@ def validate_task_cases(cases: list[dict]) -> None:
 def load_task_cases() -> list[dict]:
     """加载并校验任务型用例。校验失败会抛, 不会返回半份。
 
-    ⭐ 任务型用例住在**遗留的** `specs/evaluation-golden-set.json` 里
+    ⭐ 任务型用例住在**仓库级**的 `specs/task-action-golden-set.json` 里
        （它们带一段记录下来的 ledger，形状与答案文本套件完全不同）。
-       ⇒ 答案文本套件读**包里的 yaml**、动作守门套件读**这份 json**，
-       两个入口互不干扰（规约决策 53 的迁移尚未删除这份 json，
-       删除属切片 4「评测迁移收尾」）。
+       ⇒ 答案文本套件读**包里的 yaml**（随包走，规约决策 53）、
+       动作守门套件读**这份仓库级 json**（断言对象是动作账本，跨岗位 ⇒
+       塞进某个包等于把别的垂类的用例写进那个包 ⇒ 分类错误）。
+       两个入口互不干扰，且**各只有一份**（切片 4 · 4-4 收尾）。
     """
     with open(TASK_CASES_PATH, encoding="utf-8") as f:
         data = json.load(f)

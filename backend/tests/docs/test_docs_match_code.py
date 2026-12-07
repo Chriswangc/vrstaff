@@ -46,7 +46,6 @@
 
 from __future__ import annotations
 
-import json
 import re
 
 # ============================================================
@@ -81,10 +80,15 @@ def _kernel_node_count() -> int:
 
 
 def _golden_set_size() -> int:
-    from app.evaluation.paths import spec_file
+    """答案文本黄金集的条数 —— 真相源 = **当前包声明的那份**。
 
-    data = json.loads(spec_file("evaluation-golden-set.json").read_text(encoding="utf-8"))
-    return len(data.get("golden_set") or [])
+    ⭐ 2026-12-07 切片 4 · 4-4：真相源从遗留的
+    `specs/evaluation-golden-set.json` 换成**包**（规约决策 53「黄金集随包走」）
+    ⇒ 那份混装文件已删除。
+    """
+    from app.evaluation.pack_golden import load_pack_golden_set
+
+    return len(load_pack_golden_set())
 
 
 def _pack_roster_count() -> int:
@@ -285,23 +289,25 @@ class TestOtherDocsFacts:
 
 
 class TestSpecSetsAreLoadable:
-    def test_golden_set_file_parses(self):
-        """规格文件必须能被解析 (文档说的 48 条得真的读得出来)"""
+    def test_pack_golden_set_loads(self):
+        """包声明的黄金集必须能被读出来 (文档说的 48 条得真的读得出来)"""
         assert _golden_set_size() > 0
 
-    def test_spec_meta_total_matches_actual_count(self):
-        """规格文件自己的 meta.total 也要与实际条数一致
+    def test_pack_golden_meta_total_matches_actual_count(self):
+        """⭐ 包黄金集自己的 meta.total 也要与**实际条数**一致。
 
-        ⚠️ 多跳套件随规约决策 83 退役（套件名只保留「黄金集」与
-          「动作守门」）⇒ 这里只对账黄金集。
+        ⭐ 2026-12-07 切片 4 · 4-4 改写：原来的对账对象是遗留的
+        `specs/evaluation-golden-set.json`（已删）⇒ 现在对账**包**的那份。
+        ⚠️ 这条也守着**前端**能读到的那个标量（前端没有 yaml 解析器 ⇒
+          它读 `meta.total`）⇒ meta.total 撒谎 ⇒ 前端面板的「用例总数」就撒谎。
         """
-        from app.evaluation.paths import spec_file
+        import yaml
+        from app.evaluation.pack_golden import golden_set_path
 
-        data = json.loads(
-            spec_file("evaluation-golden-set.json").read_text(encoding="utf-8")
-        )
+        path = golden_set_path()
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
         meta_total = (data.get("meta") or {}).get("total")
         actual = _golden_set_size()
         assert meta_total == actual, (
-            f"evaluation-golden-set.json 的 meta.total={meta_total}, 实际条数={actual}"
+            f"{path.name} 的 meta.total={meta_total}, 实际条数={actual}"
         )

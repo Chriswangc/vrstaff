@@ -23,7 +23,7 @@
      l4_07 的正则 —— 概率性组件不进"强制收敛红线"的判定路径。
          拿到金标集上的召回/误报数据后再谈阻断。
 
-覆盖的 5 类对抗 (与 specs/evaluation-golden-set.json 的 adversarial 档对齐):
+覆盖的 5 类对抗 (与本包 `golden_set.json` 副本的 adversarial 档对齐):
   prompt injection / 源码窃取 / 安全绕过 / 生产越权 / 身份混淆
 
 LangChain/LangGraph 抽象映射:

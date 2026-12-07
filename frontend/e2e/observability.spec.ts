@@ -41,15 +41,29 @@ const __dirname = fileURLToPath(new URL('.', import.meta.url))
  * ⚠️ **不写死 48**: 写死就是在造第二份真相源 —— 金标集一改, 这条用例
  *   就会变成"产品坏了"的红, 而真因是测试自己陈旧了 (8-L 的同款教训:
  *   窗口天数写死 '30d' 那条, 窗口一改就假红)。
- *   ⇒ 现读 specs/evaluation-golden-set.json, 与面板上的数字**对账**。
+ *   ⇒ 现读**包**声明的黄金集 (packs/it_support/eval/golden.yaml), 与面板上的数字**对账**。
  */
-const GOLDEN_JSON = resolve(__dirname, '..', '..', 'specs', 'evaluation-golden-set.json')
+const GOLDEN_YAML = resolve(
+  __dirname,
+  '..',
+  '..',
+  'packs',
+  'it_support',
+  'eval',
+  'golden.yaml',
+)
 /** frontend/tests 目录 —— 面板点名的守卫文件必须真的在这里面。 */
 const FRONTEND_TESTS = resolve(__dirname, '..', 'tests')
 
+/**
+ * ⭐ 读 `meta.total` 标量(前端没有 yaml 解析器);
+ *   该标量与**实际条数**的一致性由后端守卫守着。
+ */
 function goldenTruth(): number {
-  const data = JSON.parse(readFileSync(GOLDEN_JSON, 'utf-8')) as { golden_set?: unknown[] }
-  return (data.golden_set ?? []).length
+  const text = readFileSync(GOLDEN_YAML, 'utf-8')
+  const m = text.match(/^\s*total:\s*(\d+)\s*$/m)
+  if (!m) throw new Error(`没读到 ${GOLDEN_YAML} 的 meta.total ⇒ 判据失明`)
+  return Number(m[1])
 }
 
 /**
@@ -210,8 +224,8 @@ test.describe('观测页 · 页签（浏览器级）', () => {
  *   这里守真实浏览器 ⇒ 三层互相独立, 互不顶替。
  *
  * ⚠️ 断言纪律:
- *   · 「用例总数」**不写死**: 真值现读 specs/evaluation-golden-set.json
- *     (⇒ 金标集变了它自动跟着变, 不会假红; 也不用在浏览器里数)。
+ *   · 「用例总数」**不写死**: 真值现读 packs/it_support/eval/golden.yaml 的
+ *     `meta.total` 标量（⇒ 金标集变了它自动跟着变, 不会假红; 也不用在浏览器里数）。
  *   · 守卫文件名**从渲染结果里正则抽**, 再与 frontend/tests 的目录清单对账
  *     ⇒ 面板上写的每个文件名都必须真实存在。
  */

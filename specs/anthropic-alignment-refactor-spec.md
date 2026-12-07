@@ -540,8 +540,14 @@
 实施过程中发现规约与实现不一致时，以实现为准回写本节。
 
 > 本节由**切片 0（2026-12-05）**实测回写。每条都注明证据来源；
-> 结构数字的真相源是 `backend/scripts/dev/measure_slice0_baseline.py`（可重跑、可校验过期），
 > 落盘表见 `docs/baseline/slice0-baseline.md`。
+>
+> ⚠️ **2026-12-07（切片 4 · 4-4a）**：切片 0 的结构数字真相源脚本
+> `backend/scripts/dev/measure_slice0_baseline.py` **已退役**（它依赖的三份
+> 遗留评估集在评估集归位时被删除 ⇒ 脚本已无法重跑）⇒
+> `docs/baseline/slice0-baseline.md` 现在是**冻结的历史快照**，
+> **现状**结构数字以 `docs/test-counts.json`（生成产物）
+> 与 `docs/baseline/slice1-implementation-status.md` 为准。
 
 | # | 规约原写法 | 实测 | 处置 |
 |---|---|---|---|

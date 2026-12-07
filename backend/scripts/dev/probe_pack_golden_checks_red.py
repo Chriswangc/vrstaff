@@ -145,9 +145,9 @@ MUTATIONS = [
         "test_summarize_reports_none_for_empty_denominators",
         CHECKS_GUARD_FILE,
     ),
-    # ---------- ⑧ 接线被拆掉：runner 又读回遗留 json ----------
+    # ---------- ⑧ 接线被拆掉：runner 不再从**包**读黄金集 ----------
     (
-        "评估 runner 又读回遗留的 specs/evaluation-golden-set.json",
+        "评估 runner 不再从包读黄金集（改读仓库级 json）",
         "app/evaluation/runner.py",
         [(
             "    from app.evaluation.pack_golden import load_pack_golden_set\n"
@@ -157,7 +157,7 @@ MUTATIONS = [
             "\n"
             "    with open(TASK_CASES_PATH, encoding=\"utf-8\") as f:\n"
             "        data = json.load(f)\n"
-            "    return data.get(\"golden_set\", [])  # 变异: 读回遗留评估集\n",
+            "    return data.get(\"golden_set\", [])  # 变异: 不再从包读\n",
         )],
         "test_runner_load_golden_set_returns_the_pack_cases",
         WIRING_GUARD_FILE,
@@ -238,10 +238,10 @@ def _make_isolated_copy() -> Path:
             tmp / "packs",
             ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
         )
-    # ⚠️ `specs/` 也要复制 —— 接线变异⑧会把 runner 改回读**遗留**评估集
-    #   （`specs/evaluation-golden-set.json`）。不复制它的话，那条变异
+    # ⚠️ `specs/` 也要复制 —— 接线变异⑧会把 runner 改回读**仓库级** json
+    #   （`specs/task-action-golden-set.json`）。不复制它的话，那条变异
     #   会因"文件不存在"而红 —— **红的原因不对**（证明的是路径缺失，
-    #   不是"读错了评估集"）。⇒ 红因必须指向被测性质本身。
+    #   不是"没从包读"）。⇒ 红因必须指向被测性质本身。
     if (REPO_ROOT / "specs").is_dir():
         shutil.copytree(
             REPO_ROOT / "specs",

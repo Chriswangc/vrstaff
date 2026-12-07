@@ -63,9 +63,21 @@ from app.learn.l5_typed_judgment._impl import intent as j_intent
 from app.learn.l5_typed_judgment._impl.decision_client import get_decision_client
 from app.learn.l5_typed_judgment._impl.thresholds import all_thresholds
 
-# 与 evaluation/runner.py:40 同款路径
+# ⭐ 2026-12-07 切片 4 · 4-4（评测迁移收尾）：输入源搬进**教学包自己的副本**。
+#   理由：这份金标带 `expected_intent`（意图分类）⇒ 它的断言对象是**判定层**,
+#   而判定层已在切片 1 整体搬进教学包（生产路径不再有判定层）⇒
+#   它是**教学资产**，不是产品规约 ⇒ 放 specs/ 会让读者以为产品还在判意图。
+#   ⚠️ 与**产品侧的答案文本黄金集**（`packs/<id>/eval/golden.yaml`）是两份不同的东西。
+# ⚠️ `parents[1]`（= `app/`）**不是** `parent`（= `app/evaluation/`）——
+#   教学包在 `app/learn/`，而本模块在 `app/evaluation/` ⇒ 少一级就是
+#   `app/evaluation/learn/…`（不存在）⇒ 读文件直接 FileNotFoundError。
+#   ⚠️ 这类错是**静默到运行期**的：模块导入不报错，只有真的读文件时才炸。
 GOLDEN_SET_PATH = (
-    Path(__file__).resolve().parents[3] / "specs" / "evaluation-golden-set.json"
+    Path(__file__).resolve().parents[1]
+    / "learn"
+    / "l5_typed_judgment"
+    / "_impl"
+    / "golden_set.json"
 )
 REPORT_DIR = Path(__file__).resolve().parents[2] / "data" / "eval_reports"
 

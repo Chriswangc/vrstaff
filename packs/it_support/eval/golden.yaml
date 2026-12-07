@@ -1,8 +1,12 @@
 # ============================================================
 # IT 运维包 · 黄金评测集
 # ============================================================
-# ⭐ 由 `backend/scripts/dev/migrate_golden_set_to_pack.py` 生成。
-#   改了源数据请重跑脚本，不要手改本文件（手改会被下次生成覆盖）。
+# ⭐ **这份文件现在是答案文本黄金集的真相源**（规约决策 53「黄金集随包走」）。
+#   ⚠️ 2026-12-07 切片 4 · 4-4：它**不再是**脚本产物 —— 一次性迁移脚本已退役，
+#      遗留的 `specs/evaluation-golden-set.json` 也已删除 ⇒ 现在**手改本文件**是正确做法。
+#   ⭐ 守卫：`backend/tests/docs/test_docs_match_code.py::test_pack_golden_meta_total_matches_actual_count`
+#      （`meta.total` 必须等于实际条数 —— 前端面板读的就是这个标量）
+#      + `backend/tests/test_pack_golden_set_contract.py`（执行器真的消费这一份）。
 #
 # ⚠️ 字段口径（规约决策 53 / 54）：
 #   · 取消「意图准确率」—— 意图识别已删除，没有『意图』可断言。

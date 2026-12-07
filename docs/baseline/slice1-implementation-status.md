@@ -2206,6 +2206,125 @@ README 的架构图画的是「20 真节点 Supervisor 图」，「编排要点�
 - ⚠️ **本轮是文档改动**：除「README/AGENTS/CONTEXT 的数字」外，**没有一行业务代码变了**
   ⇒ 业务行为**未**被重新验证（业务行为由切片 1–3 的 e2e 与守卫覆盖）。
 
+## 2.35 ⭐ 2026-12-07 第十六轮：切片 4 · 4-4a —— **评测迁移收尾**（两套件真相源归位）
+
+### (1) 这一轮做了什么：把「一份混装文件」拆成**两份各有唯一真相源**的东西
+
+切片 1/2 之前，答案文本用例与动作守门用例**混装在同一份** `specs/evaluation-golden-set.json`
+（`golden_set` 48 条 + `task_cases` 9 条），另有两份只服务于旧编排的评估集
+（多跳 6 条 / 派单注入 4 条）。4-4a 把这一切归位：
+
+| 用例集 | 断言对象 | 真相源 | 为什么放这儿 |
+|---|---|---|---|
+| **答案文本黄金集**（48 条） | 内核产出的答案文本 | ⭐ **领域包** `packs/<id>/eval/golden.yaml` | 换域后门禁要有**本领域**的判据 ⇒ 必须随包走（规约决策 53） |
+| **动作守门套件**（9 条） | 记录下来的**动作账本** | ⭐ **仓库级** `specs/task-action-golden-set.json` | 跨岗位、跨领域 ⇒ 塞进某个包等于把别的垂类的用例写进那个包 ⇒ **分类错误** |
+| **判定层金标**（48 条，带 `expected_intent`） | 判定层的意图分类 | ⭐ **教学包自足副本** `app/learn/l5_typed_judgment/_impl/golden_set.json` | 判定层已在切片 1 整体搬进教学包（生产路径不再有判定层）⇒ 它是**教学资产**不是产品规约 |
+| ~~多跳 6 条 / 派单注入 4 条~~ | 旧编排的多跳与派单 | ⛔ **已删** | 入口与对应模块在切片 1/2 就退役了 ⇒ 留着只是僵尸数据 |
+
+⚠️ **三份文件是三种不同的东西** —— 这正是本轮的核心判据：
+把判定层金标（带 `expected_intent`）和答案文本黄金集（新口径 `expected_notices` /
+`must_not_include` / `expected_transfer_group` / `expected_redaction`）混为一谈，
+会让读者以为产品还在判意图（它已经不判了，意图识别在切片 1 被删除）。
+
+### (2) 删了什么 / 退役了什么
+
+| 动作 | 路径 | 理由 |
+|---|---|---|
+| ⛔ **删** | `specs/evaluation-golden-set.json` | 混装两份套件；答案文本那份已归位到包，动作守门那份已归位到仓库级 json |
+| ⛔ **删** | `specs/evaluation-multihop-set.json` | 多跳套件的入口（`--suite`）在切片 1 就删了 ⇒ 零读者 |
+| ⛔ **删** | `specs/dispatch-injection-golden-set.json` | 派单注入套件的入口与 `app/evaluation/dispatch_injection.py` 在切片 1 就退役了 ⇒ 零读者 |
+| ⛔ **退役** | `backend/scripts/dev/measure_slice0_baseline.py` | 它**依赖上面三份 json** ⇒ 删了输入它就不可重跑；一个跑不起来的「可重跑」按钮是**假可重跑**（跑得起来读的是别的文件 / 跑不起来没人能用）⇒ 两条都是装饰 ⇒ 退役 |
+| ⛔ **退役** | `backend/scripts/dev/migrate_golden_set_to_pack.py` | 一次性迁移脚本（json → 包 yaml）；迁移已完成 ⇒ 留着只会让人以为包黄金集是脚本产物 |
+| ✅ **新增** | `specs/task-action-golden-set.json` | 动作守门套件的仓库级真相源（9 条，含 3 条负向用例） |
+| ✅ **新增** | `backend/app/learn/l5_typed_judgment/_impl/golden_set.json` | 判定层金标的教学包自足副本（48 条，带 `expected_intent`） |
+| ✅ **新增** | `backend/tests/test_slice4_eval_truth_guard.py`（**14 条**） | 见 (3) |
+| ✅ **新增** | `backend/scripts/dev/probe_slice4_eval_truth_red.py` | 上述守卫的自证红探针（**16/16 全红**） |
+
+⚠️ **`docs/baseline/slice0-baseline.md` 的地位变了**：它的生成脚本退役 ⇒ 本表**不再可重跑**、
+**不可再校验过期** ⇒ 它的地位是「**切片 0 的对照起点**」这一份**历史事实**，
+**不是**任何「现状表」的来源 ⇒ 现状数字一律看 `docs/test-counts.json`（生成产物）
+与 `docs/baseline/slice1-implementation-status.md`。
+（`specs/anthropic-alignment-refactor-spec.md` 的「对账」小节与
+`docs/baseline/slice0-implementation-status.md` 的两处引用同步改口径。）
+
+### (3) 新守卫：14 条，守「两套件真相源不许分叉/复活」
+
+`tests/test_slice4_eval_truth_guard.py`：
+
+| 组 | 条数 | 守什么 |
+|---|---|---|
+| **R1** 遗留评估集不许复活 | 3 | 三份 json 不得重新出现；**代码里不许引用它们的文件名**（AST 字符串常量口径，docstring/注释不算 —— 那是历史记录不是引用）；`specs/` 扫描面自检 |
+| **R2** 答案文本套件真相源 = 包 | 2 | `specs/` 下不许有第二份带 `golden_set` 的 json；**runner 真的返回包里那 48 条**（新口径字段齐全、没有 `expected_intent`） |
+| **R3** 动作守门套件真相源 = 仓库级 json | 4 | runner 的 `TASK_CASES_PATH` 必须指向它；它**只装 `task_cases`**（不许再混装）；`specs/` 下不许有第二份；**负向用例不许被删光** |
+| **R4** 判定层金标 = 教学包自足副本 | 3 | 副本必须在教学包里且带 `expected_intent`；`judgment_bench` 必须读它；产品侧 `app/evaluation/` 下不许有第二份 |
+| **R5** 退役脚本不许复活 | 2 | 两个脚本不得回来；**切片 0 基线表必须仍声明自己已冻结**（否则会被当成现状表引用） |
+
+⭐ **本轮抓到的两个真问题**（都不是新写的守卫「误报」）：
+
+**① `judgment_bench.GOLDEN_SET_PATH` 少了一级 ⇒ 读文件必炸**
+写成了 `Path(__file__).resolve().parent / "learn" / ...` ⇒ 从 `app/evaluation/` 出发
+⇒ 解析成 `app/evaluation/learn/...`（不存在）⇒ 正确写法是 `parents[1]`（= `app/`）。
+⚠️ 这类错是**静默到运行期**的：模块导入不报错，只有真读文件时才炸 ——
+而 `judgment_bench` 不在测试路径上 ⇒ 没有守卫会红 ⇒ 是新守卫 R4 抓到的。
+
+**② 探针 ⑧ 的变异锚点指向了已删文件 ⇒ 变异会变成 no-op**
+`probe_pack_golden_checks_red.py` 的第 8 条变异原本把 runner 改回读遗留 json ⇒ 那个文件已删
+⇒ 变异会因「文件不存在」而红 —— **红因不对**（证明的是路径缺失，不是「没从包读」）
+⇒ 改锚为「改读仓库级 task json」（文件在 ⇒ 红因指向被测性质本身）。
+
+### (4) 变异注册表：+4 条专属变异 + 2 处改锚
+
+- **新增 4 条**（`[4-4a]` 前缀），锚点全部落在**产品代码 / 真相源文件**上
+  （守卫是检测器，变异必须动**被检测的东西**）：
+  动作守门套件的真相源被指向别的文件 / runner 不再从包读黄金集 /
+  判定层金标副本的路径少一级 / 动作守门套件又混进 `golden_set` 段。
+  ⇒ 变异注册表 **941 → 945 条**，`--check-anchors` **945 条全部恰好命中 1 次**。
+- **改锚 2 处**：① `probe_pack_golden_checks_red.py` 的变异⑧（见上）；
+  ② `verify_e2e_catches_regressions.py` 里 `[8-S]` 那条变异**注释**里写着的旧路径
+  （锚点本身在 `ObservabilityPage.tsx`，未动 ⇒ 只是注释口径）。
+- ⚠️ **这 4 条新变异本轮只做了「锚点复检」，没有实跑** ⇒ 新守卫的 14 条用例在
+  **后端用例级覆盖矩阵**里登记为「**待补测**」⇒ 性质的红目前由**探针 16/16** 证，
+  **矩阵口径**的那一轮实跑属 4-4c。
+
+### (5) 覆盖矩阵剪枝：一处「改名 ⇒ 清单过期」
+
+`tests/test_observability_snapshot_truth.py::test_t1_golden_total_matches_golden_set_json`
+在本轮**改名**为 `..._pack_golden_set`（断言对象从遗留 json 换成包黄金集）⇒
+覆盖矩阵里那条登记**指向了不存在的用例** ⇒ 剪掉。
+⭐ 但**没有**把它按新名登记回去：实测证据快照（`deliverables/engineering-assurance/**`）
+里记的是**旧用例名** ⇒ 新名**没有实测背书** ⇒ 按「未跑 ≠ 通过」的纪律，
+它进的是「**待补测**」而不是「已受管」⇒ **历史证据一个字都没改**。
+
+### (6) 实测（本轮）
+
+- 后端全量：`pytest tests/` 分 4 段跑（`run_tests_safe.ps1`）—— **3461 passed / 5 skipped / 0 failed**
+  （core **3108** / 5 skipped + evaluation **134** + learn12 **51** + learn345 **168**；
+  收集数 **3466** = L0 **3247** + L1~L5 **219**）。
+  ⭐ 收集数 **3452 → 3466（+14）** = 本轮新增守卫的 **14 条**。
+  ⭐ 首跑有 **5 条失败**，全是「变异注册表 941 → 945」引发的**数字漂移**
+  （CI 预算块的 `entries` 与矩阵冻结台账的合计）⇒ 那是**本轮自己制造的**，
+  不是回归 ⇒ 重算两个生成产物 + 更新预算块后复跑全绿。
+- E2E 离线档：`pytest tests_e2e -m e2e --offline-llm` —— **64 passed / 10 skipped / 0 failed**（165.87s）
+  （10 条 skip = 真模型冒烟在离线档的**整档跳过** —— 跑了也是假绿）。
+- 前端：`npm test`（vitest）—— **119 文件 / 1064 条全绿**（152.46s）+ `npm run typecheck` 全绿。
+  ⚠️ **首跑有 1 条失败**（`tests/autonomyPanel.test.tsx`）⇒ 单跑该文件 **18/18 通过** ⇒
+  全量并发下的偶发（jsdom 环境争用），**与本轮改动无关**（本轮只改了前端的一个注释与一处真值来源）。
+- 动作守门套件：`python -m app.evaluation.runner --suite task` ⇒ **9 条全 OK**
+  （3 条 `expect_gate=fail` 仍按原判据红）
+  ⇒ 3 条已删岗位（ops/finance/sales）的用例**改语境不改判据**（`employee`/`goal` 文本改成现役岗位
+  `it_support`/`hr_assistant`，`ledger` 与风险档/状态/`expect_gate` **一字不动**）⇒ 覆盖不降。
+- 变异锚点：`--check-anchors` ⇒ **945 条**全部恰好命中 1 次。
+- 自证红探针：`scripts/dev/probe_slice4_eval_truth_red.py` ⇒ **16/16 全红**（隔离副本模式，工作树一个字节没动）；
+  改锚后的 `scripts/dev/probe_pack_golden_checks_red.py` ⇒ **8/8 全红**。
+- 静态检查：`ruff check app tests scripts tests_e2e` 全绿；`mypy` **128 个文件**全绿。
+- CI 预算：`ci_timeout_budget.py check` ⇒ ✅ 预算与上限自洽（`entries` 941 → **945**，超时上限不动）。
+
+⚠️ **本轮不动的**：
+1. **真模型档 48 条**仍被配额挡住 ⇒ `docs/baseline/slice1-pack-golden-real.json` 的 L3 数字
+   仍对应**旧分词实现** ⇒ 不许说成当前代码的数字。
+2. **向量路**不可用（4.5GB 嵌入模型未下载）⇒ 检索仍只走 BM25。
+3. **浏览器级 e2e（Playwright）**本机未跑完整栈 ⇒ 4 份审批相关 spec 仍 skip（**skip ≠ 通过**）。
+
 ## 3. 尚未完成（切片 1 的剩余部分）
 
 | 项 | 内容 | 阻塞/前置 |

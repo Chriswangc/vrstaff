@@ -1,11 +1,24 @@
 # 切片 0 结构基线（2026-12-05）
 
-> **本表是产物，不是手抄的**。唯一真相源 = `backend/scripts/dev/measure_slice0_baseline.py`，
-> 重新生成：`python backend/scripts/dev/measure_slice0_baseline.py`；
-> 校验是否过期：`python backend/scripts/dev/measure_slice0_baseline.py --check`。
+> ⚠️⚠️ **本表是冻结的历史快照，生成脚本已退役（2026-12-07 切片 4 · 4-4a）**。
+> 原真相源 `backend/scripts/dev/measure_slice0_baseline.py` **已删除** ——
+> 它依赖的三份遗留评估集（`specs/evaluation-golden-set.json` /
+> `evaluation-multihop-set.json` / `dispatch-injection-golden-set.json`）
+> 在同批次被删除（规约决策 53/54/83 下的评估集归位）⇒ 脚本已无法重跑。
+> ⇒ **本表不可再生成、也不可再校验过期** ⇒ 它的地位是
+> 「**切片 0 的对照起点**」这一份**历史事实**，
+> **不是**任何"现状表"的来源。
 >
-> ⭐ 为什么要"可重跑"：`docs/test-counts.json` 曾登记 3,583、实测 3,877（漂移 +294），
-> 数字靠手抄就一定会漂 —— 而漂移的数字会让"基线"这件事失去意义。
+> ⭐ **要查现状** ⇒ 看 `docs/test-counts.json`（由
+> `python -m scripts.dev.readme_test_counts --write` 生成）
+> 与 `docs/baseline/slice1-implementation-status.md`。
+>
+> ⭐ 为什么"可重跑"这条纪律在**这里**不适用了：
+> `docs/test-counts.json` 曾登记 3,583、实测 3,877（漂移 +294），
+> 数字靠手抄就一定会漂 —— 那正是当初写这个脚本的理由。
+> 但一个脚本如果它依赖的输入已被删除，就只能变成**假可重跑**
+> （跑得起来 ⇒ 读的是别的文件；跑不起来 ⇒ 没人能用）⇒ 两条都是装饰。
+> ⇒ **该退役的就退役**，别留一个"看起来还能刷新"的按钮。
 >
 > ⚠️ **本表被刷新过两次**（0.5 一次，切片 0 验收收尾一次）。第二次刷新是因为
 > 切片 0 新增了 6 个守卫文件 ⇒ 实测用例数 3,877 → **3,890**（再 +13）。
@@ -15,12 +28,12 @@
 > ⚠️⚠️ **切片 1 起，本表冻结为「切片 0 的对照起点」，不再刷新**
 > （2026-12-05 记）。本表的用途是回答「重构把它改成了什么样」，
 > 刷新它 = 把**起点**擦掉 ⇒ 之后没人能说出「变了多少」。
-> ⇒ 切片 1 起 `measure_slice0_baseline.py --check` **会红，这是预期**：
->   代码已经变了（后端用例 3890 → 3976 / 前端测试文件 125 → 121 /
+> ⇒ 切片 1 起它与实测必然不一致（后端用例 3890 → 3976 / 前端测试文件 125 → 121 /
 >   变异锚点 1232 → 1223 / 图仍是 20 业务节点 —— 旧编排尚未下线）。
 >   ⇒ **要查切片 1 的现状，看 `docs/test-counts.json` 与
->   `docs/baseline/slice1-implementation-status.md`**；
->   本表只在「切片 4 收尾对账」时重跑一次。
+>   `docs/baseline/slice1-implementation-status.md`**。
+>   ⇒ 切片 4 · 4-4a 起，**连"重跑一次"这条路也没了**（脚本退役）——
+>     当前口径以 `docs/test-counts.json` + 切片 4 台账为准。
 
 ---
 

@@ -30,7 +30,10 @@ specs/                                 # 需求/规约(保持原路径)
 ├── safety-spec.md                     # 安全合规规约
 ├── auth-permissions-spec.md           # 权限规约
 ├── antd-x-migration-spec.md           # 前端迁移规约
-└── evaluation-golden-set.json         # 黄金评估集(48 cases)
+├── evaluation-golden-set.json / evaluation-multihop-set.json /
+│   dispatch-injection-golden-set.json → 已随切片 4 · 4-4a 删除
+│   （答案文本黄金集在包里 / 多跳与派单注入套件随旧编排退役）
+└── task-action-golden-set.json       # 动作守门套件(9 cases, 仓库级)
 
 design/                                # 设计文档(保持原路径)
 ├── architecture.md                    # 系统架构设计

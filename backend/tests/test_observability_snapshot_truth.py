@@ -40,7 +40,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import sys
 
@@ -59,15 +58,16 @@ def _page_src() -> str:
 def _golden_truth() -> int:
     """金标集**真值**条数 —— 推导侧来源。
 
-    ⚠ 用后端自己的 resolver (`app.evaluation.paths.spec_file`) 而不是手抄路径 ——
+    ⚠ 用后端自己的 resolver 而不是手抄路径 ——
       `paths.py` 的 docstring 明确写了: 数父目录会在导入路径含 `..` 时数错。
-    """
-    from app.evaluation.paths import spec_file
 
-    data = json.loads(
-        spec_file("evaluation-golden-set.json").read_text(encoding="utf-8")
-    )
-    return len(data.get("golden_set") or [])
+    ⭐ 2026-12-07 切片 4 · 4-4：真值源从遗留的
+    `specs/evaluation-golden-set.json`（已删）换成**包**声明的那份
+    （规约决策 53「黄金集随包走」）⇒ 面板上的数字对着**产品侧**的黄金集。
+    """
+    from app.evaluation.pack_golden import load_pack_golden_set
+
+    return len(load_pack_golden_set())
 
 
 def _claims(src: str | None = None):
@@ -108,10 +108,11 @@ def _replace_once(src: str, old: str, new: str) -> str:
 # ============================================================
 
 
-def test_t1_golden_total_matches_golden_set_json():
-    """T1 「用例总数」== 金标集真值 (G-54: 此前**没有任何守卫**覆盖这个数字)。
+def test_t1_golden_total_matches_pack_golden_set():
+    """T1 「用例总数」== **包**黄金集真值 (G-54: 此前**没有任何守卫**覆盖这个数字)。
 
-    ⚠ 声明侧 = 面板里写的字符串; 推导侧 = specs/evaluation-golden-set.json
+    ⚠ 声明侧 = 面板里写的字符串; 推导侧 = **包**声明的黄金集
+      （`packs/<id>/eval/golden.yaml`，切片 4 · 4-4 之后）
       的 `golden_set` 长度。两个**独立来源** ⇒ 数字腐化了它就红。
     """
     claims = _claims()

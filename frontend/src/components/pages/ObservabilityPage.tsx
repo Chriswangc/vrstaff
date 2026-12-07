@@ -336,7 +336,7 @@ function TracePanel() {
  *   `docs/architecture.md` 与术语表, **压根不覆盖这一份**
  *   ⇒ 这个数字当时没有任何机制跟着金标集走。
  *   ⇒ 现在由 `backend/tests/test_observability_snapshot_truth.py` 拿
- *     `specs/evaluation-golden-set.json` 的 `golden_set` 长度**对账**
+ *     **包**声明的黄金集 (`packs/it_support/eval/golden.yaml`) 的条数**对账**
  *     (声明侧 vs 推导侧) ⇒ 数字腐化了它就红。
  */
 export const GOLDEN_SNAPSHOT = {

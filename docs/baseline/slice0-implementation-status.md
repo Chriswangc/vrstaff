@@ -4,6 +4,12 @@
 > `specs/anthropic-alignment-refactor-spec.md` 的「对账」小节；
 > 结构数字的真相源是 `backend/scripts/dev/measure_slice0_baseline.py`。
 >
+> ⚠️ **2026-12-07 更新（切片 4 · 4-4a）**：上面那个真相源脚本**已退役** ——
+> 它依赖的三份遗留评估集在同批次被删除 ⇒ 脚本无法重跑。
+> ⇒ `docs/baseline/slice0-baseline.md` 现在是**冻结的历史快照**，
+>   **现状**数字看 `docs/test-counts.json` 与
+>   `docs/baseline/slice1-implementation-status.md`。
+>
 > ⚠️ 为什么另立一个文件：规约说"实施与规约不一致时回写规约"，
 > 但**实施进度**不是规约的内容 —— 混进去会让规约随每个切片一直膨胀。
 > 两者分工：规约记"最终是什么样"，本文件记"做到哪了、还欠什么"。
@@ -16,7 +22,7 @@
 |---|---|---|
 | 0.1 规约/ADR 单独提交 | ✅ 完成 | 分支 `refactor/slice0-baseline`；提交 `6a7c707`；`master` 未被改动、未推送远端 |
 | 0.2/0.3 安全项 | ✅ 完成 | 提交 `2f964c0`。**事实核实已更正**：4 枚 `sk-…` 是占位符 ⇒ 无凭据需吊销；真问题两项 = 公司实例标识 + 扫描器长度盲区 |
-| 0.4/0.5 基线表 + 数字漂移 | ✅ 完成 | 提交 `ff2be21`。`measure_slice0_baseline.py`（可重跑 + `--check` 校验过期）、`slice0-baseline.md`；`docs/test-counts.json` 3583→3877 刷新（**验收收尾时二次刷新到 3890**，因为切片 0 自己新增了 6 个守卫文件 ⇒ +13 条用例） |
+| 0.4/0.5 基线表 + 数字漂移 | ✅ 完成 | 提交 `ff2be21`。`measure_slice0_baseline.py`（可重跑 + `--check` 校验过期）、`slice0-baseline.md`；`docs/test-counts.json` 3583→3877 刷新（**验收收尾时二次刷新到 3890**，因为切片 0 自己新增了 6 个守卫文件 ⇒ +13 条用例）。⚠️ **2026-12-07（切片 4 · 4-4a）**：脚本已退役（依赖的遗留评估集被删），基线表转为**冻结快照** |
 | 0.6 红守卫 | ✅ 完成 | 提交 `0ee896e`。4 条真红 + 2 条 `xfail(strict=True, slice=1)`；红因证据 `probe_slice0_red_guards.py` |
 | 0.7 守卫台账 | ✅ 完成 | 提交 `ac36c21`。`guard-ledger.md` |
 | 0.8 变异矩阵冻结 + CI 摘门禁 | ✅ 完成 | 提交 `ac36c21`。1232 = 保留 871 / 切片 1: 225 / 切片 2: 48 / 切片 3: 88；`ci.yml` 只留 `workflow_dispatch` |
@@ -43,7 +49,7 @@
 | 前端数字真相守卫 | ✅ `frontend/tests/numberTruth.test.tsx` 17 passed；后端 `test_readme_frontend_truth_guard.py` 7 passed |
 | `make test-safe`（4 进程全量） | ✅ **全绿**：收集 3890 条 = **3877 passed** / 5 skipped / 8 xfailed / **0 failed**（1282.9s + 27.0s + 9.7s + 25.9s）。8 个 xfailed 全部是切片 1 待转绿的新守卫，无一是意外 xfail。日志留档 `docs/baseline/slice0-testsafe-20261205.log` |
 | `scan_secrets.py` | ✅ exit 0 |
-| `measure_slice0_baseline.py --check` | ✅ 不过期 |
+| `measure_slice0_baseline.py --check` | ✅ 不过期（**切片 0 当时的结论**）。⚠️ 2026-12-07（切片 4 · 4-4a）脚本已退役 ⇒ 该项**不可再跑**；基线表转为冻结快照 |
 | `probe_slice0_red_guards.py` | ✅ 红因证据齐 |
 | `probe_fake_llm_scripting.py` | ✅ exit 0（核心形态可表达） |
 | e2e 离线档（`tests_e2e -m e2e --offline-llm`） | ✅ **48 passed**（128.78s）—— 真实 uvicorn 子进程 + 假 LLM |

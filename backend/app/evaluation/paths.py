@@ -14,7 +14,7 @@
      而 `Path` **不会**折叠 ".." (它只去掉 "."), 于是数父目录会数错。
 
      实测症状: 评估集路径解析成
-       backend/tests/evaluation/../specs/evaluation-multihop-set.json
+       backend/tests/evaluation/../specs/task-action-golden-set.json
      —— 报错信息看起来像一个合理的路径, 很难一眼看出"是路径算错了",
      而单跑该测试却是绿的 (导入路径不同)。
 

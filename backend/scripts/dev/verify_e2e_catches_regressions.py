@@ -5932,6 +5932,49 @@ def main() -> int:
             r"99999",
             ["tests/test_slice4_docs_guard.py"],
         ),
+        # ============================================================
+        # 2026-12-07 切片 4 · 4-4a: 评估集真相源守卫
+        #   （tests/test_slice4_eval_truth_guard.py）
+        # ------------------------------------------------------------
+        # ⚠️ 为什么这一批必须登记（AGENTS.md · 守卫纪律）:
+        #   「新守卫必须登记进 BEHAVIOR_MUTATIONS」—— 不登记 ⇒ 这条守卫的
+        #   「能红」只由本地探针证明, CI 的变异有效性流水线**覆盖不到它**
+        #   ⇒ 在拿到流水线证据前, 不许宣称它「被 CI 兜住」。
+        # ⭐ 变异动作与探针脚本
+        #   `scripts/dev/probe_slice4_eval_truth_red.py` **逐字一致**（不另写一套）:
+        #   该探针已实跑 16/16 全红 ⇒ 本批 4 条的「基线绿 → 变异红」有本地证据;
+        #   CI 侧的实测快照在 4-4c 重建小矩阵时补齐。
+        # ⭐ 锚点全部落在**产品代码 / 真相源文件**上（守卫是检测器,
+        #   变异必须动**被检测的东西**, 否则测的是"检测器的一部分可不可删"）。
+        # ============================================================
+        (
+            "[4-4a] 评估真相源守卫：动作守门套件的真相源被指向别的文件",
+            BACKEND_ROOT / "app" / "evaluation" / "runner.py",
+            r'TASK_CASES_PATH = spec_file\("task-action-golden-set\.json"\)',
+            'TASK_CASES_PATH = spec_file("another-task-suite.json")  # mutation: 真相源指向别的文件',
+            ["tests/test_slice4_eval_truth_guard.py"],
+        ),
+        (
+            "[4-4a] 评估真相源守卫：runner 不再从包读黄金集",
+            BACKEND_ROOT / "app" / "evaluation" / "runner.py",
+            r"    return load_pack_golden_set\(pack\)",
+            "    return []  # mutation: 不再从包读",
+            ["tests/test_slice4_eval_truth_guard.py"],
+        ),
+        (
+            "[4-4a] 评估真相源守卫：判定层金标副本的路径少一级",
+            BACKEND_ROOT / "app" / "evaluation" / "judgment_bench.py",
+            r"Path\(__file__\)\.resolve\(\)\.parents\[1\]",
+            "Path(__file__).resolve().parent  # mutation: 少一级 ⇒ 读不到教学包副本",
+            ["tests/test_slice4_eval_truth_guard.py"],
+        ),
+        (
+            "[4-4a] 评估真相源守卫：动作守门套件又混进了 golden_set 段",
+            BACKEND_ROOT.parent / "specs" / "task-action-golden-set.json",
+            r'"task_cases"',
+            '"golden_set": [], "task_cases"  # mutation: 两套件又混装',
+            ["tests/test_slice4_eval_truth_guard.py"],
+        ),
         (
             "[w9] 加载闸门守卫：请求路径绕过单例缓存",
             BACKEND_ROOT / "app" / "utils" / "embedding_client.py",
@@ -8629,7 +8672,7 @@ def main() -> int:
         (
             # ⭐⭐⭐ 前端: 「用例总数」与金标集真值**脱节** (G-54 原形)。
             #   真实缺陷: 这个数字**没有任何守卫覆盖**, 注释还写着"有 docs 守卫钉着"。
-            #   ⇒ 改成 47 ⇒ 与 specs/evaluation-golden-set.json 的 golden_set 长度对不上。
+            #   ⇒ 改成 47 ⇒ 与包黄金集（packs/it_support/eval/golden.yaml）的条数对不上。
             #   ⚠️ 源码层(读常量)与效果层(渲染出来的数字)必须**各自**红 ——
             #     两条是独立实现, 互不顶替。
             r"[8-S] 快照里的用例总数与金标集真值脱节(面板在拿过期数字当现状)",

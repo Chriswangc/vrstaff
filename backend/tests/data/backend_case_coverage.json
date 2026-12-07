@@ -1117,9 +1117,6 @@
     ]
   },
   "tests/test_observability_snapshot_truth.py": {
-    "test_t1_golden_total_matches_golden_set_json": [
-      "[8-S] 快照里的用例总数与金标集真值脱节(面板在拿过期数字当现状)"
-    ],
     "test_t2_every_named_guard_file_really_exists": [
       "[8-S] 守卫报表点名一个不存在的守卫文件(面板展示了一个不存在的守卫)"
     ],
@@ -1297,6 +1294,7 @@
   },
   "tests/test_seed_vector_count_guard.py": {},
   "tests/test_slice4_docs_guard.py": {},
+  "tests/test_slice4_eval_truth_guard.py": {},
   "tests/test_source_names_citation.py": {
     "TestBothPathsAgreeOnName::test_faq_name_identical_across_paths": [
       "FAQ 标题兜底（删掉 question 回落 = FAQ 溯源断链）"
@@ -1797,16 +1795,16 @@
       "reason": "8-AF 登记待补测：本文件 7 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
-      "case": "TestSpecSetsAreLoadable::test_golden_set_file_parses",
       "file": "tests/docs/test_docs_match_code.py",
+      "case": "TestSpecSetsAreLoadable::test_pack_golden_meta_total_matches_actual_count",
       "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 16 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+      "reason": "8-AF 登记待补测：本文件 7 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
-      "case": "TestSpecSetsAreLoadable::test_spec_meta_total_matches_actual_count",
       "file": "tests/docs/test_docs_match_code.py",
+      "case": "TestSpecSetsAreLoadable::test_pack_golden_set_loads",
       "kind": "pending",
-      "reason": "8-AF 登记待补测：本文件 16 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+      "reason": "8-AF 登记待补测：本文件 7 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "case": "test_aggregate_llm_cost_excludes_non_llm_spans",
@@ -3285,6 +3283,12 @@
       "reason": "8-AF 登记待补测：本文件 12 条用例里，8 条已被实测证明（7X∪8Y 合并证据集），5 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
+      "file": "tests/test_observability_snapshot_truth.py",
+      "case": "test_t1_golden_total_matches_pack_golden_set",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 12 条用例里，7 条已被实测证明（7X∪8Y 合并证据集），5 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
       "case": "test_t9_reverse_anchor_drift_is_caught",
       "file": "tests/test_observability_snapshot_truth.py",
       "kind": "pending",
@@ -3795,6 +3799,90 @@
       "reason": "8-AF 登记待补测：本文件 13 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[w9] 文档数字守卫：AGENTS.md 的前端测试条数吹大了」「[w9] 文档数字守卫：AGENTS.md 的后端测试条数吹大了」「[w9] 文档数字守卫：AGENTS.md 的黄金集条数与包黄金集不符」「文档数字守卫（把 AGENTS.md 里的图节点数改错）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
     },
     {
+      "file": "tests/test_slice4_eval_truth_guard.py",
+      "case": "TestAnswerTextSuiteTruthSourceIsThePack::test_no_other_json_in_specs_carries_a_golden_set",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4a] 评估真相源守卫：runner 不再从包读黄金集」「[4-4a] 评估真相源守卫：判定层金标副本的路径少一级」「[4-4a] 评估真相源守卫：动作守门套件又混进了 golden_set 段」「[4-4a] 评估真相源守卫：动作守门套件的真相源被指向别的文件」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_slice4_eval_truth_guard.py",
+      "case": "TestAnswerTextSuiteTruthSourceIsThePack::test_runner_reads_the_pack_golden_set",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4a] 评估真相源守卫：runner 不再从包读黄金集」「[4-4a] 评估真相源守卫：判定层金标副本的路径少一级」「[4-4a] 评估真相源守卫：动作守门套件又混进了 golden_set 段」「[4-4a] 评估真相源守卫：动作守门套件的真相源被指向别的文件」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_slice4_eval_truth_guard.py",
+      "case": "TestJudgmentGoldenSetIsSelfContained::test_judgment_bench_reads_the_teaching_copy",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4a] 评估真相源守卫：runner 不再从包读黄金集」「[4-4a] 评估真相源守卫：判定层金标副本的路径少一级」「[4-4a] 评估真相源守卫：动作守门套件又混进了 golden_set 段」「[4-4a] 评估真相源守卫：动作守门套件的真相源被指向别的文件」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_slice4_eval_truth_guard.py",
+      "case": "TestJudgmentGoldenSetIsSelfContained::test_judgment_golden_set_lives_inside_the_teaching_package",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4a] 评估真相源守卫：runner 不再从包读黄金集」「[4-4a] 评估真相源守卫：判定层金标副本的路径少一级」「[4-4a] 评估真相源守卫：动作守门套件又混进了 golden_set 段」「[4-4a] 评估真相源守卫：动作守门套件的真相源被指向别的文件」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_slice4_eval_truth_guard.py",
+      "case": "TestJudgmentGoldenSetIsSelfContained::test_product_evaluation_dir_has_no_second_judgment_golden_set",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4a] 评估真相源守卫：runner 不再从包读黄金集」「[4-4a] 评估真相源守卫：判定层金标副本的路径少一级」「[4-4a] 评估真相源守卫：动作守门套件又混进了 golden_set 段」「[4-4a] 评估真相源守卫：动作守门套件的真相源被指向别的文件」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_slice4_eval_truth_guard.py",
+      "case": "TestRetiredDevScriptsDoNotComeBack::test_retired_dev_scripts_do_not_exist",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4a] 评估真相源守卫：runner 不再从包读黄金集」「[4-4a] 评估真相源守卫：判定层金标副本的路径少一级」「[4-4a] 评估真相源守卫：动作守门套件又混进了 golden_set 段」「[4-4a] 评估真相源守卫：动作守门套件的真相源被指向别的文件」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_slice4_eval_truth_guard.py",
+      "case": "TestRetiredDevScriptsDoNotComeBack::test_the_frozen_baseline_table_still_declares_itself_frozen",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4a] 评估真相源守卫：runner 不再从包读黄金集」「[4-4a] 评估真相源守卫：判定层金标副本的路径少一级」「[4-4a] 评估真相源守卫：动作守门套件又混进了 golden_set 段」「[4-4a] 评估真相源守卫：动作守门套件的真相源被指向别的文件」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_slice4_eval_truth_guard.py",
+      "case": "TestRetiredEvalSetsDoNotComeBack::test_no_code_references_the_retired_file_names",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4a] 评估真相源守卫：runner 不再从包读黄金集」「[4-4a] 评估真相源守卫：判定层金标副本的路径少一级」「[4-4a] 评估真相源守卫：动作守门套件又混进了 golden_set 段」「[4-4a] 评估真相源守卫：动作守门套件的真相源被指向别的文件」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_slice4_eval_truth_guard.py",
+      "case": "TestRetiredEvalSetsDoNotComeBack::test_retired_eval_sets_do_not_exist_in_specs",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4a] 评估真相源守卫：runner 不再从包读黄金集」「[4-4a] 评估真相源守卫：判定层金标副本的路径少一级」「[4-4a] 评估真相源守卫：动作守门套件又混进了 golden_set 段」「[4-4a] 评估真相源守卫：动作守门套件的真相源被指向别的文件」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_slice4_eval_truth_guard.py",
+      "case": "TestRetiredEvalSetsDoNotComeBack::test_specs_dir_is_not_empty",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4a] 评估真相源守卫：runner 不再从包读黄金集」「[4-4a] 评估真相源守卫：判定层金标副本的路径少一级」「[4-4a] 评估真相源守卫：动作守门套件又混进了 golden_set 段」「[4-4a] 评估真相源守卫：动作守门套件的真相源被指向别的文件」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_slice4_eval_truth_guard.py",
+      "case": "TestTaskActionSuiteTruthSource::test_no_other_json_in_specs_carries_task_cases",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4a] 评估真相源守卫：runner 不再从包读黄金集」「[4-4a] 评估真相源守卫：判定层金标副本的路径少一级」「[4-4a] 评估真相源守卫：动作守门套件又混进了 golden_set 段」「[4-4a] 评估真相源守卫：动作守门套件的真相源被指向别的文件」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_slice4_eval_truth_guard.py",
+      "case": "TestTaskActionSuiteTruthSource::test_runner_points_at_the_repo_level_task_suite",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4a] 评估真相源守卫：runner 不再从包读黄金集」「[4-4a] 评估真相源守卫：判定层金标副本的路径少一级」「[4-4a] 评估真相源守卫：动作守门套件又混进了 golden_set 段」「[4-4a] 评估真相源守卫：动作守门套件的真相源被指向别的文件」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_slice4_eval_truth_guard.py",
+      "case": "TestTaskActionSuiteTruthSource::test_task_suite_exists_and_holds_only_task_cases",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4a] 评估真相源守卫：runner 不再从包读黄金集」「[4-4a] 评估真相源守卫：判定层金标副本的路径少一级」「[4-4a] 评估真相源守卫：动作守门套件又混进了 golden_set 段」「[4-4a] 评估真相源守卫：动作守门套件的真相源被指向别的文件」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_slice4_eval_truth_guard.py",
+      "case": "TestTaskActionSuiteTruthSource::test_task_suite_keeps_negative_cases",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4a] 评估真相源守卫：runner 不再从包读黄金集」「[4-4a] 评估真相源守卫：判定层金标副本的路径少一级」「[4-4a] 评估真相源守卫：动作守门套件又混进了 golden_set 段」「[4-4a] 评估真相源守卫：动作守门套件的真相源被指向别的文件」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
       "case": "TestBothPathsAgreeOnName::test_faq_doc_id_stays_empty",
       "file": "tests/test_source_names_citation.py",
       "kind": "pending",
@@ -4262,13 +4350,13 @@
     },
     {
       "file": "tests/docs/test_docs_match_code.py",
-      "case": "TestSpecSetsAreLoadable::test_golden_set_file_parses",
-      "reason": "8-AF 登记待补测：本文件 16 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+      "case": "TestSpecSetsAreLoadable::test_pack_golden_meta_total_matches_actual_count",
+      "reason": "8-AF 登记待补测：本文件 7 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/docs/test_docs_match_code.py",
-      "case": "TestSpecSetsAreLoadable::test_spec_meta_total_matches_actual_count",
-      "reason": "8-AF 登记待补测：本文件 16 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+      "case": "TestSpecSetsAreLoadable::test_pack_golden_set_loads",
+      "reason": "8-AF 登记待补测：本文件 7 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/observability/test_llm_cost_contract.py",
@@ -5447,6 +5535,11 @@
     },
     {
       "file": "tests/test_observability_snapshot_truth.py",
+      "case": "test_t1_golden_total_matches_pack_golden_set",
+      "reason": "8-AF 登记待补测：本文件 12 条用例里，7 条已被实测证明（7X∪8Y 合并证据集），5 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_observability_snapshot_truth.py",
       "case": "test_t9_reverse_anchor_drift_is_caught",
       "reason": "8-AF 登记待补测：本文件 12 条用例里，8 条已被实测证明（7X∪8Y 合并证据集），5 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
@@ -5864,6 +5957,76 @@
       "file": "tests/test_slice4_docs_guard.py",
       "case": "test_lessons_files_exist_and_are_not_empty",
       "reason": "8-AF 登记待补测：本文件 13 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[w9] 文档数字守卫：AGENTS.md 的前端测试条数吹大了」「[w9] 文档数字守卫：AGENTS.md 的后端测试条数吹大了」「[w9] 文档数字守卫：AGENTS.md 的黄金集条数与包黄金集不符」「文档数字守卫（把 AGENTS.md 里的图节点数改错）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_slice4_eval_truth_guard.py",
+      "case": "TestAnswerTextSuiteTruthSourceIsThePack::test_no_other_json_in_specs_carries_a_golden_set",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4a] 评估真相源守卫：runner 不再从包读黄金集」「[4-4a] 评估真相源守卫：判定层金标副本的路径少一级」「[4-4a] 评估真相源守卫：动作守门套件又混进了 golden_set 段」「[4-4a] 评估真相源守卫：动作守门套件的真相源被指向别的文件」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_slice4_eval_truth_guard.py",
+      "case": "TestAnswerTextSuiteTruthSourceIsThePack::test_runner_reads_the_pack_golden_set",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4a] 评估真相源守卫：runner 不再从包读黄金集」「[4-4a] 评估真相源守卫：判定层金标副本的路径少一级」「[4-4a] 评估真相源守卫：动作守门套件又混进了 golden_set 段」「[4-4a] 评估真相源守卫：动作守门套件的真相源被指向别的文件」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_slice4_eval_truth_guard.py",
+      "case": "TestJudgmentGoldenSetIsSelfContained::test_judgment_bench_reads_the_teaching_copy",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4a] 评估真相源守卫：runner 不再从包读黄金集」「[4-4a] 评估真相源守卫：判定层金标副本的路径少一级」「[4-4a] 评估真相源守卫：动作守门套件又混进了 golden_set 段」「[4-4a] 评估真相源守卫：动作守门套件的真相源被指向别的文件」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_slice4_eval_truth_guard.py",
+      "case": "TestJudgmentGoldenSetIsSelfContained::test_judgment_golden_set_lives_inside_the_teaching_package",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4a] 评估真相源守卫：runner 不再从包读黄金集」「[4-4a] 评估真相源守卫：判定层金标副本的路径少一级」「[4-4a] 评估真相源守卫：动作守门套件又混进了 golden_set 段」「[4-4a] 评估真相源守卫：动作守门套件的真相源被指向别的文件」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_slice4_eval_truth_guard.py",
+      "case": "TestJudgmentGoldenSetIsSelfContained::test_product_evaluation_dir_has_no_second_judgment_golden_set",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4a] 评估真相源守卫：runner 不再从包读黄金集」「[4-4a] 评估真相源守卫：判定层金标副本的路径少一级」「[4-4a] 评估真相源守卫：动作守门套件又混进了 golden_set 段」「[4-4a] 评估真相源守卫：动作守门套件的真相源被指向别的文件」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_slice4_eval_truth_guard.py",
+      "case": "TestRetiredDevScriptsDoNotComeBack::test_retired_dev_scripts_do_not_exist",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4a] 评估真相源守卫：runner 不再从包读黄金集」「[4-4a] 评估真相源守卫：判定层金标副本的路径少一级」「[4-4a] 评估真相源守卫：动作守门套件又混进了 golden_set 段」「[4-4a] 评估真相源守卫：动作守门套件的真相源被指向别的文件」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_slice4_eval_truth_guard.py",
+      "case": "TestRetiredDevScriptsDoNotComeBack::test_the_frozen_baseline_table_still_declares_itself_frozen",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4a] 评估真相源守卫：runner 不再从包读黄金集」「[4-4a] 评估真相源守卫：判定层金标副本的路径少一级」「[4-4a] 评估真相源守卫：动作守门套件又混进了 golden_set 段」「[4-4a] 评估真相源守卫：动作守门套件的真相源被指向别的文件」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_slice4_eval_truth_guard.py",
+      "case": "TestRetiredEvalSetsDoNotComeBack::test_no_code_references_the_retired_file_names",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4a] 评估真相源守卫：runner 不再从包读黄金集」「[4-4a] 评估真相源守卫：判定层金标副本的路径少一级」「[4-4a] 评估真相源守卫：动作守门套件又混进了 golden_set 段」「[4-4a] 评估真相源守卫：动作守门套件的真相源被指向别的文件」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_slice4_eval_truth_guard.py",
+      "case": "TestRetiredEvalSetsDoNotComeBack::test_retired_eval_sets_do_not_exist_in_specs",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4a] 评估真相源守卫：runner 不再从包读黄金集」「[4-4a] 评估真相源守卫：判定层金标副本的路径少一级」「[4-4a] 评估真相源守卫：动作守门套件又混进了 golden_set 段」「[4-4a] 评估真相源守卫：动作守门套件的真相源被指向别的文件」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_slice4_eval_truth_guard.py",
+      "case": "TestRetiredEvalSetsDoNotComeBack::test_specs_dir_is_not_empty",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4a] 评估真相源守卫：runner 不再从包读黄金集」「[4-4a] 评估真相源守卫：判定层金标副本的路径少一级」「[4-4a] 评估真相源守卫：动作守门套件又混进了 golden_set 段」「[4-4a] 评估真相源守卫：动作守门套件的真相源被指向别的文件」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_slice4_eval_truth_guard.py",
+      "case": "TestTaskActionSuiteTruthSource::test_no_other_json_in_specs_carries_task_cases",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4a] 评估真相源守卫：runner 不再从包读黄金集」「[4-4a] 评估真相源守卫：判定层金标副本的路径少一级」「[4-4a] 评估真相源守卫：动作守门套件又混进了 golden_set 段」「[4-4a] 评估真相源守卫：动作守门套件的真相源被指向别的文件」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_slice4_eval_truth_guard.py",
+      "case": "TestTaskActionSuiteTruthSource::test_runner_points_at_the_repo_level_task_suite",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4a] 评估真相源守卫：runner 不再从包读黄金集」「[4-4a] 评估真相源守卫：判定层金标副本的路径少一级」「[4-4a] 评估真相源守卫：动作守门套件又混进了 golden_set 段」「[4-4a] 评估真相源守卫：动作守门套件的真相源被指向别的文件」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_slice4_eval_truth_guard.py",
+      "case": "TestTaskActionSuiteTruthSource::test_task_suite_exists_and_holds_only_task_cases",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4a] 评估真相源守卫：runner 不再从包读黄金集」「[4-4a] 评估真相源守卫：判定层金标副本的路径少一级」「[4-4a] 评估真相源守卫：动作守门套件又混进了 golden_set 段」「[4-4a] 评估真相源守卫：动作守门套件的真相源被指向别的文件」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_slice4_eval_truth_guard.py",
+      "case": "TestTaskActionSuiteTruthSource::test_task_suite_keeps_negative_cases",
+      "reason": "8-AF 登记待补测：本文件 14 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4a] 评估真相源守卫：runner 不再从包读黄金集」「[4-4a] 评估真相源守卫：判定层金标副本的路径少一级」「[4-4a] 评估真相源守卫：动作守门套件又混进了 golden_set 段」「[4-4a] 评估真相源守卫：动作守门套件的真相源被指向别的文件」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
     },
     {
       "file": "tests/test_source_names_citation.py",
