@@ -21,10 +21,13 @@ test_e2e_hr_pack_acceptance.py — 接入验收守卫（规约 :437-443 的四�
   ⇒ 这条守卫在**真模型档与离线档下都确定性成立**，且不烧 token。
 
 ⭐ 包 id 用 `hr_acc` 而不是 `hr`：
-  产品代码里已有 `"hr"` 这个字面量（`app/tasks/queue.py` / `app/actions/resume.py`
-  的 `__main__` 演示块里的示例 employee_id）⇒ 用 `hr` 当包 id 会让判据 3
-  一上来就红（假红）⇒ 那样的守卫没有意义。
-  ⇒ 用一个**在产品代码里绝不出现**的 id，让判据 3 的「零命中」是真的。
+  包 id 是**存储命名空间**的键 ⇒ 夹具包必须用一个**与任何现有包都不撞**的 id，
+  否则判据 3 的「零命中」会**因为撞名**而红（那是**假红**，不是抓到了耦合）。
+  ⚠️ 这条理由以前更硬：当时产品代码里**确实**有 `"hr"` 这个字面量
+  （`app/tasks/queue.py` / `app/actions/resume.py` 的 `__main__` 演示块里的示例
+  employee_id）⇒ 那时用 `hr` 当包 id 会让判据 3 一上来就红。
+  ⇒ **切片 4 · 4-6 已把那几处清零**（产品代码现在实测 0 处包字面量），
+  但「夹具包必须用不撞名的 id」这条纪律**不变**（撞名 = 假红 = 守卫没有意义）。
 
 ⚠️ 隔离：第二个后端进程用**自己的数据根 + 自己的包 + 自己的 BM25 索引路径**，
   路径/env/起进程的实现与默认包那个进程**共用** `tests_e2e/_isolated_server.py`
@@ -476,7 +479,7 @@ def _pack_literals() -> set[str]:
 
 
 def _app_literal_hits(literals: set[str]) -> dict[str, list[str]]:
-    """app/ 下的 AST 字符串常量命中（精确相等口径，不扫注释/docstring）。"""
+    """app/ 下的 AST 字符串常量命中（精确相等口径；注释不算，docstring 算 —— 它也是常量）。"""
     hits: dict[str, list[str]] = {}
     for path in sorted(APP_DIR.rglob("*.py")):
         rel_parts = path.relative_to(APP_DIR).parts

@@ -15,6 +15,7 @@
 
 - 落点：`packs/<id>/pack.yaml`（声明）+ `app/packs/`（运行时：加载 / 校验 / 派生名册 / 存储隔离）。
 - ⭐ **换垂类 = 换包，不改产品代码**（ADR-0006）。判据由 `tests/test_domain_literal_scan.py`
+  （**清单从 `packs/*/pack.yaml` 现算** + **零容忍** ⇒ 产品代码实测 **0 处**包字面量）
   与 `tests_e2e/test_e2e_hr_pack_acceptance.py` 守着。
 - ⚠️ 包的字段**不一致就是拒绝加载**，不降级（`app/packs/loader.py` 做字段级校验）。
 

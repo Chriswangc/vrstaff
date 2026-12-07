@@ -158,6 +158,7 @@ cd backend && python scripts/dev/merge_pack_golden_slices.py --slices <s1.json> 
 cd backend && python scripts/dev/probe_eval_interrupted_caliber_red.py
 cd backend && python scripts/dev/probe_graph_tool_pack_filter_red.py
 cd backend && python scripts/dev/probe_pack_golden_checks_red.py
+cd backend && python scripts/dev/probe_domain_literal_scan_red.py   # 领域字面量守卫（5/5）
 
 # 测试
 cd backend && pytest tests/
@@ -338,8 +339,9 @@ L0 工业基线(已有)  →  L1 LangChain 筑基  →  L2 生产 RAG  →  L3 L
 6. **图谱（可选）**：`kg/schema.yaml`（白名单）+ `kg/seed.json`（种子）⇒ 启动期 `graph` 阶段按包幂等导入
 7. **评测**：`eval/golden.yaml`（新口径 `expected_notices` / `must_not_include` / `expected_transfer_group` / `expected_redaction`）
 8. **切包**：激活包 id（`app/packs/runtime.py` 激活包单例）⇒ 存储按包 id 隔离（向量集合 / BM25 索引 / checkpointer 库文件）
-9. **零产品代码改动** ⇒ 由 `tests/test_domain_literal_scan.py`（产品代码零包字面量）与
-   `tests_e2e/test_e2e_hr_pack_acceptance.py`（最小包接入验收）守着
+9. **零产品代码改动** ⇒ 由 `tests/test_domain_literal_scan.py`（**清单从 `packs/*/pack.yaml` 现算**
+   + **零容忍** ⇒ 实测产品代码 **0 处**包字面量；探针 `probe_domain_literal_scan_red.py` 5/5 自证红）
+   与 `tests_e2e/test_e2e_hr_pack_acceptance.py`（最小包接入验收）守着
 
 ## ⭐ 后端端口是 18000，不是 8000
 

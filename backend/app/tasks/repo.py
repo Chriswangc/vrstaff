@@ -1173,7 +1173,7 @@ def _self_check() -> None:
                 title="报销差旅",
                 goal="提交 8 月差旅报销",
                 acceptance_criteria="工单已建且财务已收到通知",
-                employee_id="hr_assistant",
+                employee_id="emp_selfcheck",
                 source="manual",
                 created_by="u1",
             )

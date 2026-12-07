@@ -800,7 +800,7 @@ def _self_check() -> None:  # pragma: no cover - 手工自检
             repo.ensure_schema()
             bus = ActionBus(executor=_executor)
             tid = repo.create_task(
-                title="t", employee_id="hr_assistant", source="manual", created_by="u1"
+                title="t", employee_id="emp_selfcheck", source="manual", created_by="u1"
             )
             # ⭐ 显式标注参数类型: 裸 dict 字面量推断 dict[str, object],
             #   **base 展开进 ActionRequest 时 mypy 报 arg-type (8-AI)

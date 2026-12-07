@@ -208,7 +208,6 @@ def _domain_literals() -> tuple[int, int, list[dict]]:
         {
             "file": rel,
             "literal": lit,
-            "owner_slice": mod._owner_of(rel),
         }
         for rel, lits in sorted(hits.items())
         for lit in lits
@@ -365,10 +364,10 @@ def render_markdown(data: dict) -> str:
             "AST 读 `KernelState` 的带注解赋值",
         ),
         (
-            "领域字面量（PACK_LITERALS 全集）",
+            "领域字面量（包声明清单全集）",
             SLICE0_START["domain_literals"],
             f"**{dl['hits']} 处 / {dl['files']} 文件**",
-            "复用 `tests/test_domain_literal_scan.py` 的清单与扫描器",
+            "复用 `tests/test_domain_literal_scan.py` 的清单与扫描器（清单**从包现算**）",
         ),
         (
             "评测集",
@@ -413,6 +412,17 @@ def render_markdown(data: dict) -> str:
 
     lines += [
         "",
+        "> ⚠️ **口径变更（切片 4 · 4-6）——「领域字面量」那一行的两列不是同一份清单**：",
+        "> 起点 **53 处 / 19 文件** 是**旧那份硬编码清单**（`PACK_LITERALS`）量的 ——",
+        "> 它含 6 个**随旧画像删掉**的角色名 + 4 个**从未在任何包里出现**的岗位 id；",
+        "> 终点 **0 处 / 0 文件** 是**清单从 `packs/*/pack.yaml` 现算**后的实测值。",
+        "> ⇒ 可比的是「**产品代码里还剩多少包字面量**」这件事本身（53 ⇒ **0**），",
+        "> **不是**同一份清单下的前后对比 ⇒ 引用这一行时**必须带上这句口径说明**。",
+        "",
+    ]
+
+    lines += [
+        "",
         "## 2. 架构不变量（由守卫钉住，不靠这张表）",
         "",
         "| 不变量 | 目标 | 守卫 |",
@@ -421,7 +431,7 @@ def render_markdown(data: dict) -> str:
         "`tests/kernel/test_kernel_graph_shape.py` |",
         "| agent 是唯一入口 / safety 是唯一出口 | 每条对外答案必过合规层 | "
         "`tests/kernel/test_kernel_graph_shape.py` |",
-        "| 领域包字面量 | **切片 1 范围内零命中**；范围外的命中**必须登记归属切片** | "
+        "| 领域包字面量 | 产品代码**零命中**（清单从 `packs/*/pack.yaml` 现算） | "
         "`tests/test_domain_literal_scan.py` |",
         "| LLM 调用预算 | 剧本恰好一次检索 ⇒ 总调用 **2** | "
         "`tests/test_llm_call_budget.py`（真模型档未重跑，见 §3） |",
@@ -437,20 +447,35 @@ def render_markdown(data: dict) -> str:
 
     lines += [
         "",
-        "## 4. 已知残留（**实测到**的，还没清零）",
+        "## 4. 已知残留（**实测到**的；清零了就写「无残留」，不许留旧措辞）",
         "",
-        "| 文件 | 字面量 | 归属切片 |",
-        "|---|---|---|",
     ]
-    for det in dl.get("details") or []:
-        owner = det.get("owner_slice")
-        owner_txt = f"切片 {owner}" if owner is not None else "（未登记 ⇒ 守卫会红）"
-        lines.append(f"| `{det['file']}` | `{det['literal']}` | {owner_txt} |")
+    details = dl.get("details") or []
+    if details:
+        lines += [
+            "| 文件 | 字面量 |",
+            "|---|---|",
+        ]
+        for det in details:
+            lines.append(f"| `{det['file']}` | `{det['literal']}` |")
+        lines += [
+            "",
+            "> ⚠️ 这些是**产品代码里**剩下的包字面量 ⇒ 「**换一个垂类不改产品代码**」"
+            "这条不变量**尚未完全成立**（守卫的零容忍判据会让它们变红 ⇒ 必须当场清掉）。",
+            "> ⇒ 它们是**已知残留**，不是「通过」。",
+        ]
+    else:
+        lines += [
+            "> ✅ **无残留** —— 产品代码里**一处**包字面量都没有 ⇒",
+            "> 「**换一个垂类不改产品代码**」这条不变量**成立**",
+            "> （清单 = **从 `packs/*/pack.yaml` 现算**的包声明标识符，"
+            "判据 = `backend/tests/test_domain_literal_scan.py` 的**零容忍**）。",
+            "",
+            "> ⚠️ 口径说明：`VRSTAFF_DOMAIN_PACK` 的**默认值** `packs/it_support` "
+            "是**部署默认**（规约决策 42 / ADR-0006：默认是 IT 运维包）——",
+            "> 换垂类靠**环境变量**，不改产品代码 ⇒ 它不是「垂类耦合」，不在本表口径内。",
+        ]
     lines += [
-        "",
-        "> ⚠️ 这些是**产品代码里**剩下的包字面量 ⇒ 「**换一个垂类不改产品代码**」"
-        "这条不变量**尚未完全成立**（守卫的规则 B 允许它们存在，但要求登记归属切片）。",
-        "> ⇒ 它们是**已知残留**，不是「通过」。",
         "",
         "## 5. 怎么重跑",
         "",

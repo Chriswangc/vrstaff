@@ -58,19 +58,17 @@ def probe_llm_call_budget() -> tuple[str, str]:
 
 
 def probe_domain_literals() -> tuple[str, str]:
-    from tests.test_domain_literal_scan import (
-        PACK_LITERALS,
-        _hits_by_file,
-        _is_slice1_scope,
-    )
+    # ⭐ 切片 4 · 4-6：这条守卫的**口径变了** —— 清单从包现算 + 判据零容忍
+    #   （旧的 `PACK_LITERALS` 常量 / `_is_slice1_scope` 已随守卫改写退役）。
+    #   ⇒ 本探针跟着改口径，否则它 import 不到那两个名字 ⇒ **脚本直接崩**
+    #   （死脚本比没有剧本更坏）。
+    from tests.test_domain_literal_scan import _hits_by_file, _pack_literals
 
     hits = _hits_by_file()
-    slice1 = {rel: lits for rel, lits in hits.items() if _is_slice1_scope(rel)}
     total = sum(len(v) for v in hits.values())
     return (
-        f"切片 1 负责的文件里 0 处包字面量（包字面量清单 {len(PACK_LITERALS)} 项）",
-        f"全文 {total} 处精确命中（按文件去重）/ {len(hits)} 文件；"
-        f"其中切片 1 负责的有 {sum(len(v) for v in slice1.values())} 处 / {len(slice1)} 文件",
+        f"产品代码里 0 处包字面量（清单从包现算，{len(_pack_literals())} 项）",
+        f"全文 {total} 处精确命中（按文件去重）/ {len(hits)} 文件",
     )
 
 

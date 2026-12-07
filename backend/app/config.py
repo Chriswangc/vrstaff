@@ -518,7 +518,21 @@ class Settings(BaseSettings):
         """
         root = self.VRSTAFF_DATA_DIR.rstrip("/\\")
         # 包 id = 包目录名（loader 强制两者一致，见 VRSTAFF_DOMAIN_PACK 的说明）
-        pack_id = Path(self.VRSTAFF_DOMAIN_PACK.replace("\\", "/")).name or "it_support"
+        #
+        # ⭐ 4-6：这里原先是 `... or "it_support"` —— 那是**旧画像的字面量**
+        #   兜底（切包机制的尾巴）。它有两个毛病：
+        #   ① 它是**产品代码里的一处垂类名** ⇒ 「换一个垂类不改产品代码」破了；
+        #   ② 它是**静默兜底** —— 环境变量指了个没有目录名的路径时，
+        #      进程会**假装**用的是 IT 包 ⇒ 存储命名空间（向量集合 / BM25 路径）
+        #      会写到**别的包**那个空间里 ⇒ 那种错**不会报错**。
+        #   ⇒ 改成 **fail-closed**：目录名取不到 ⇒ 直接起不来
+        #     （与决策 66「加载失败 = 进程起不来，不降级」同一条纪律）。
+        pack_id = Path(self.VRSTAFF_DOMAIN_PACK.replace("\\", "/")).name
+        if not pack_id:
+            raise ValueError(
+                "VRSTAFF_DOMAIN_PACK 必须指向一个**包目录**（目录名 = 包 id）—— "
+                f"当前值 {self.VRSTAFF_DOMAIN_PACK!r} 取不到目录名"
+            )
         object.__setattr__(self, "PACK_ID", pack_id)
         derived = {
             "MODELS_DIR": f"{root}/models",

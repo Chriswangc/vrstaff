@@ -213,10 +213,41 @@ def test_not_measured_section_cannot_be_dropped_entirely():
 
 
 def test_residue_section_is_present_and_not_claimed_as_pass():
-    """「已知残留」这一节必须在场 —— 残留**不是**「通过」。"""
+    """「已知残留」这一节必须在场 —— 残留**不是**「通过」。
+
+    ⭐ 4-6 起判据**跟着数据走**（不能只判「有没有那七个字」）：
+      · **有**残留 ⇒ 必须标出「尚未完全成立」（不许读起来像已解决）
+      · **无**残留 ⇒ 必须显式写「无残留」，且**不许**再留「尚未完全成立」
+        的旧措辞 ⇒ 否则表会**同时**说「已清零」和「尚未成立」
+        ⇒ 读者无从判断，表格就在骗人。
+    """
     text = _md_text()
     assert "已知残留" in text, "终点表里没有「已知残留」这一节 ⇒ 残留被藏起来了"
-    assert "尚未完全成立" in text, "「已知残留」没有标出它**尚未**成立 ⇒ 读起来像已解决"
+    details = (_json_data().get("domain_literals") or {}).get("details") or []
+    if details:
+        assert "尚未完全成立" in text, (
+            "「已知残留」里还有条目，却没有标出它**尚未**成立 ⇒ 读起来像已解决"
+        )
+    else:
+        assert "无残留" in text, "残留已清零 ⇒ 这一节必须**显式**写「无残留」"
+        assert "尚未完全成立" not in text, (
+            "残留已清零，表里却还写着「尚未完全成立」⇒ 两句话互相打架 ⇒ 表在骗人"
+        )
+
+
+def test_residue_section_lists_every_hit():
+    """「已知残留」里**每一条**命中都必须点名（不许只写一句总结）。
+
+    ⭐ 为什么要这条：
+      R4 只核对**数字**（MD 与 JSON 里的 int）⇒ 「有 3 处残留」但表里
+      只列了 1 个文件，R4 照样绿 ⇒ 少列的那两条**没人看得见**。
+    """
+    text = _md_text()
+    details = (_json_data().get("domain_literals") or {}).get("details") or []
+    missing = [det["file"] for det in details if det["file"] not in text]
+    assert not missing, (
+        "终点表里少了这些残留条目 ⇒ 残留被藏起来了:\n  " + "\n  ".join(missing)
+    )
 
 
 # ============================================================

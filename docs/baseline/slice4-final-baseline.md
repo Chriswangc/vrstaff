@@ -14,16 +14,24 @@
 
 | 维度 | 切片 0 起点（冻结） | 终测（实测） | 口径 |
 |---|---|---|---|
-| 后端单测 | 352 文件 / 85202 行 / 3890 用例 | 334 文件 / 77944 行 / **3504 用例** | `pytest tests/ --collect-only -q`（用例数取自 `docs/test-counts.json`） |
-| 后端 E2E | 9 文件 / 2558 行 / 48 用例 | 12 文件 / 4220 行 / **74 用例** | `pytest tests_e2e/ --collect-only -q` |
+| 后端单测 | 352 文件 / 85202 行 / 3890 用例 | 334 文件 / 78044 行 / **3508 用例** | `pytest tests/ --collect-only -q`（用例数取自 `docs/test-counts.json`） |
+| 后端 E2E | 9 文件 / 2558 行 / 48 用例 | 12 文件 / 4223 行 / **74 用例** | `pytest tests_e2e/ --collect-only -q` |
 | 前端单测 | 125 文件 / 25230 行 | 122 文件 / 24911 行（静态 1132 条） | `frontend/tests/**` 的 `it(`/`test(` 静态计数（保守下界） |
 | 前端 E2E | 50 文件 / 13587 行 | 49 文件 / 13223 行 | `frontend/e2e/**` 文件与行数 |
 | 运行期图 | 20 业务节点 / 62 边 | **3 业务节点** / 5 边 | 构建真的图后数 `get_graph()`（排除 `__start__`/`__end__`） |
 | 状态键 | 32 | **21** | AST 读 `KernelState` 的带注解赋值 |
-| 领域字面量（PACK_LITERALS 全集） | 53 处 / 19 文件 | **6 处 / 6 文件** | 复用 `tests/test_domain_literal_scan.py` 的清单与扫描器 |
+| 领域字面量（包声明清单全集） | 53 处 / 19 文件 | **0 处 / 0 文件** | 复用 `tests/test_domain_literal_scan.py` 的清单与扫描器（清单**从包现算**） |
 | 评测集 | 黄金集 48 + 动作守门 9 + 多跳 6 + 派单注入 4 | 答案文本 **48**（包）+ 动作守门 **9**（仓库级） | 读 `packs/*/eval/golden.yaml` 与 `specs/task-action-golden-set.json` |
 | 判定层（产品侧） | 1968 行 | **0 行**（教学包自足副本 2344 行） | `judgment/` + `decision_client` + `judgment_thresholds` 的行数 |
 | 变异矩阵 | 1232 条 | **970 条**（承重墙 **117 条** = CI 必跑那一档） | AST 数 `BEHAVIOR_MUTATIONS` + 承重墙名单（`wall_scopes`） |
+
+> ⚠️ **口径变更（切片 4 · 4-6）——「领域字面量」那一行的两列不是同一份清单**：
+> 起点 **53 处 / 19 文件** 是**旧那份硬编码清单**（`PACK_LITERALS`）量的 ——
+> 它含 6 个**随旧画像删掉**的角色名 + 4 个**从未在任何包里出现**的岗位 id；
+> 终点 **0 处 / 0 文件** 是**清单从 `packs/*/pack.yaml` 现算**后的实测值。
+> ⇒ 可比的是「**产品代码里还剩多少包字面量**」这件事本身（53 ⇒ **0**），
+> **不是**同一份清单下的前后对比 ⇒ 引用这一行时**必须带上这句口径说明**。
+
 
 ## 2. 架构不变量（由守卫钉住，不靠这张表）
 
@@ -31,7 +39,7 @@
 |---|---|---|
 | 图的业务节点 | **恰好 3**（agent / tools / safety，集合相等） | `tests/kernel/test_kernel_graph_shape.py` |
 | agent 是唯一入口 / safety 是唯一出口 | 每条对外答案必过合规层 | `tests/kernel/test_kernel_graph_shape.py` |
-| 领域包字面量 | **切片 1 范围内零命中**；范围外的命中**必须登记归属切片** | `tests/test_domain_literal_scan.py` |
+| 领域包字面量 | 产品代码**零命中**（清单从 `packs/*/pack.yaml` 现算） | `tests/test_domain_literal_scan.py` |
 | LLM 调用预算 | 剧本恰好一次检索 ⇒ 总调用 **2** | `tests/test_llm_call_budget.py`（真模型档未重跑，见 §3） |
 | 合规层逐答案规则 | 每条对外答案都过合规层 | `tests/kernel/test_kernel_compliance.py` |
 
@@ -45,19 +53,14 @@
 | 包图谱种子进真 Neo4j | 本机无 Neo4j ⇒ 图谱路数字未取 |
 | CI 上的 `--suite wall` | 未在真实 CI 跑过 ⇒ 只在本机两片实测通过 |
 
-## 4. 已知残留（**实测到**的，还没清零）
+## 4. 已知残留（**实测到**的；清零了就写「无残留」，不许留旧措辞）
 
-| 文件 | 字面量 | 归属切片 |
-|---|---|---|
-| `app/actions/bus.py` | `hr_assistant` | 切片 2 |
-| `app/actions/resume.py` | `finance` | 切片 2 |
-| `app/api/chat.py` | `小助手` | 切片 2 |
-| `app/config.py` | `it_support` | 切片 2 |
-| `app/memory/org_facts.py` | `hr_assistant` | 切片 2 |
-| `app/tasks/repo.py` | `hr_assistant` | 切片 3 |
+> ✅ **无残留** —— 产品代码里**一处**包字面量都没有 ⇒
+> 「**换一个垂类不改产品代码**」这条不变量**成立**
+> （清单 = **从 `packs/*/pack.yaml` 现算**的包声明标识符，判据 = `backend/tests/test_domain_literal_scan.py` 的**零容忍**）。
 
-> ⚠️ 这些是**产品代码里**剩下的包字面量 ⇒ 「**换一个垂类不改产品代码**」这条不变量**尚未完全成立**（守卫的规则 B 允许它们存在，但要求登记归属切片）。
-> ⇒ 它们是**已知残留**，不是「通过」。
+> ⚠️ 口径说明：`VRSTAFF_DOMAIN_PACK` 的**默认值** `packs/it_support` 是**部署默认**（规约决策 42 / ADR-0006：默认是 IT 运维包）——
+> 换垂类靠**环境变量**，不改产品代码 ⇒ 它不是「垂类耦合」，不在本表口径内。
 
 ## 5. 怎么重跑
 

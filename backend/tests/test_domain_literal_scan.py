@@ -1,218 +1,287 @@
 """
 ================================================================
-守卫: 领域字面量 —— 产品代码里不得出现包声明的字面量
+守卫: 领域字面量 —— 产品代码里**零**包字面量（切片 4 · 4-6）
 ================================================================
 目标（ADR-0006 决策 45 / 规约决策 46）：换一个垂类不改产品代码。
 
-⭐ 这条守卫有个**结构性前提**，必须写清楚，否则它会变成永远红的摆设：
+⭐ 这条守卫在 4-6 换了**三样东西**，每一件都有原因：
 
-    "包声明的字面量"这个清单，是**领域包**提供的东西。
-    切片 0 还没有 `packs/<id>/pack.yaml` ⇒ 清单只能先写在守卫里，
-    切片 1 之后改为**从加载好的包**里取。
+  ① 清单**从包派生**（不再硬编码）
+     旧版把「包声明的字面量」写成一份**硬编码清单**（`PACK_LITERALS`），
+     注释里写着「切片 1 起改为从 pack.yaml 读取」—— 但**代码里没改**。
+     ⇒ 后果：那 6 个角色名（知识管家 / 业务专家 / IT 工程师 / 工单专员 /
+     接线员 / 小助手）随旧 Python 画像一起**删掉了**，却仍留在清单里；
+     另有 4 个岗位 id（finance / sales / ops / front_desk / researcher）
+     **从来没有**出现在任何包里 ⇒ 清单是**过期**的。
+     ⇒ 4-6 起：清单 = **从 `packs/*/pack.yaml` 现算**（真相源 = 包本身）。
 
-⚠️ 口径：只扫 **AST 字符串常量**，不扫注释与 docstring。
-    实测 `it_support` 全文 49 次 / 20 文件，其中字符串常量口径只有
-    40 次 / 18 文件 —— 扫注释会立刻误报（"解释为什么删掉它"的注释
-    自己把守卫弄红了，ADR-0003 踩过同款坑）。
+  ② 判据从「命中必须登记归属切片」改成**零容忍**
+     旧版规则 B：命中只要登记在 `LITERAL_OWNERS` 里就算合法 ⇒
+     那张台账登记的「切片 2 / 切片 3」**两片都做完了** ⇒ 登记已过期 ⇒
+     台账本身成了「过期规则的合法化器」。
+     ⇒ 4-6 起：产品代码里**一处**包字面量都不许有 ⇒ 台账退休。
 
-⚠️ 三套数字**不是同一个口径**，别混着引用：
-    · `it_support` **单词**命中（全文 / AST 字符串常量）：49 次 / 20 文件、40 次 / 18 文件
-      —— 见 `docs/baseline/slice0-baseline.md` 的 `it_support_text` / `it_support_code`。
-    · 本守卫的 **PACK_LITERALS 全集**命中（领域 id + 6 个岗位 id + 6 个角色名）：
-      全 app 53 处 / 19 文件；其中落在**切片 1 范围内**的是 11 处 / 4 文件。
-      ⇒ 「40 次」与「53 处」是**两个不同的清单**，不是同一口径的两个数。
+  ③ 自检口径换了
+     旧版的「扫描口径没坏」判据是「必须扫得到东西」⇒ 清零之后它会
+     **因为环境干净而红**（假红）。⇒ 改成两条不依赖现场数据的自证：
+     ① 对**合成样本**能报出命中；② 扫描面覆盖到**哨兵文件**。
 
-⚠️ 用**精确相等**而不是子串包含：`ops` 作为子串会命中 `operations`，
-    实测 `app/evaluation/multihop.py` / `app/graph/escalation.py` 就是这么
-    被误报的。
+⚠️ 口径（与切片 0 起点表可比）：
+  · 只扫 **AST 字符串常量**（**精确等值**），不扫注释；
+    docstring **算**（它也是字符串常量）—— 与旧口径一致 ⇒ 起点可比。
+  · 精确等值而不是子串包含：`ops` 作为子串会命中 `operations`。
 
-两条守卫（互补）：
-  A. 切片 1 负责的文件里零命中 —— **切片 1 已转绿**（旧画像/旧编排整体删除）；
-  B. 仍然命中的文件都登记了归属切片 —— 绿（现在就生效，钉住"不许悄悄留下"）。
-================================================================
+⚠️ **包路径不在口径里**：`VRSTAFF_DOMAIN_PACK` 的默认值 `packs/it_support`
+  是**部署默认**（规约决策 42 / ADR-0006 明文写着「默认是 IT 运维包」），
+  换垂类靠**环境变量**、不改产品代码 ⇒ 它不是「垂类耦合」，
+  把它算进来会让这条守卫逼着产品代码放弃**合法的部署默认**。
+  ⇒ 口径 = **包里声明的标识性字符串**（包 id / 岗位 id / 岗位名 /
+  岗位 title / 包名 / server id / server 名）。
+
+⚠️ 这些用例必须能**变红**才算有效守卫
+  · 往产品代码里塞一处包字面量 ⇒ 零容忍那条红
+  · 把清单换成硬编码/清空 ⇒ 「清单从包派生」那条红
+  · 把扫描面缩到一个文件 ⇒ 「扫描面覆盖」那条红
+（探针：`backend/scripts/dev/probe_domain_literal_scan_red.py`）
 """
 
 from __future__ import annotations
 
 import ast
+import sys
 from pathlib import Path
 
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
+REPO_ROOT = BACKEND_ROOT.parent
 APP_DIR = BACKEND_ROOT / "app"
 
-#: 领域包声明的字面量（切片 1 起改为从 pack.yaml 读取）
-#:
-#: ⚠️ 这里的每一项都必须与 `packs/it_support/pack.yaml` 的
-#:    `id` / `employees[].id` / 角色名一一对应。
-PACK_LITERALS: frozenset[str] = frozenset(
-    {
-        # 领域 id
-        "it_support",
-        # 岗位 id
-        "hr_assistant", "finance", "sales", "ops", "front_desk", "researcher",
-        # 角色名
-        "知识管家", "业务专家", "IT工程师", "工单专员", "接线员", "小助手",
-    }
+if str(BACKEND_ROOT) not in sys.path:
+    sys.path.insert(0, str(BACKEND_ROOT))
+
+from app.packs.loader import Pack, available_packs, load_pack  # noqa: E402
+
+#: 扫描面自检用的**哨兵文件**（相对 backend/）
+#: ⚠️ 挑的是「一定存在、且一定是产品代码」的文件 ⇒ 扫错目录时它们不在列 ⇒ 红。
+SENTINEL_FILES: tuple[str, ...] = (
+    "app/config.py",
+    "app/api/chat.py",
+    "app/kernel/graph.py",
+    "app/packs/loader.py",
 )
 
-#: 切片 1 会删掉或重写的文件（前缀匹配）⇒ 这一批里的字面量必须归零
-SLICE1_SCOPE_PREFIXES: tuple[str, ...] = (
-    "app/agents/intent.py",
-    "app/agents/entity.py",
-    "app/agents/knowledge.py",
-    "app/agents/business.py",
-    "app/agents/claim.py",
-    "app/agents/troubleshoot.py",
-    "app/agents/general.py",
-    "app/agents/fusion.py",
-    "app/agents/diagnostic.py",
-    "app/agents/diagnostic_budget.py",
-    "app/agents/diagnostic_memory.py",
-    "app/agents/diagnostic_prompt.py",
-    "app/agents/diagnostic_tools.py",
-    "app/agents/speculative.py",
-    "app/agents/answer_prompt.py",
-    "app/graph/supervisor.py",
-    "app/graph/escalation.py",
-    "app/graph/dispatch_log.py",
-    "app/graph/injection_guard.py",
-    "app/retrieval/graph_rag.py",
-    "app/evaluation/multihop.py",
-    "app/evaluation/dispatch_injection.py",
-    "app/evaluation/rules.py",
-    "app/domain/loader.py",
-    "app/domain/spec.py",
-    "app/domain/profiles/",
-    "app/domain/__init__.py",
-)
 
-#: 仍在命中字面量的文件 → 归属切片（切片 2 = 岗位绑定与 MCP 声明随包迁移；
-#: 切片 3 = 任务域与事件入口）
-#:
-#: ⭐ 这张表就是**台账**：B 守卫要求"命中只允许出现在登记过的文件里"。
-#: 任何人新引入一处领域耦合而忘了登记，B 立刻红。
-LITERAL_OWNERS: dict[str, int] = {
-    "app/actions/bus.py": 2,
-    "app/actions/resume.py": 2,
-    # ⚠️ 切片 2 · 2d：`app/api/extensions.py` 原先登记着 2 处领域字面量
-    #   （内置 demo server 的名字）—— 那些 server 随**数据库种子**下线 ⇒
-    #   命中归零 ⇒ 条目必须摘掉（留着会让这张台账自己腐烂）。
-    # ⚠️ chat.py 的命中项是**助手自称**「小助手」（旧画像的 6 个角色名之一）。
-    #   它不是内核该硬编码的东西，但**前端也有同一份**
-    #   （frontend/src/stores/chat.ts 的 currentRole 默认值）⇒ 改一处会两边不一致。
-    #   ⇒ 归属切片 2：随身份档一起改成「从包声明读自称」，前后端同批改。
-    "app/api/chat.py": 2,
-    # ⚠️ config.py 的命中项是**包目录默认值** `packs/it_support`
-    #   （以及它的兜底 `"it_support"`）—— 这是**新机制本身**（切包目录），
-    #   不是旧 Python 画像的残留：旧画像在 config 里是 `DOMAIN_PROFILE` 字段，
-    #   切片 1.8-c 已删。
-    #   ⇒ 归属切片 2：包默认值改成"从环境/包目录发现"，不在产品代码里写死垂类。
-    "app/config.py": 2,
-    "app/memory/org_facts.py": 2,
-    "app/tasks/repo.py": 3,
-    # ⚠️ 切片 3：`app/tasks/runner.py`（旧单步执行路径）与
-    #   `app/tasks/trigger_filter.py`（Trigger 两级过滤）**已删除**
-    #   ⇒ 命中归零 ⇒ 条目必须摘掉（留着会让这张台账自己腐烂，
-    #   而且它会让"这些文件还在"这件事看起来仍然成立）。
-}
+# ============================================================
+# 清单：从包派生（真相源 = 包本身）
+# ============================================================
 
 
-def _hits_by_file() -> dict[str, list[str]]:
-    """每个文件里命中的包字面量（精确相等、AST 字符串常量口径）。"""
-    result: dict[str, list[str]] = {}
+def _pack_dirs() -> list[Path]:
+    """仓库里已安装的包目录（按 id 排序 ⇒ 顺序稳定）。"""
+    packs_root = REPO_ROOT / "packs"
+    return [packs_root / pack_id for pack_id in sorted(available_packs())]
+
+
+def _pack_literals() -> frozenset[str]:
+    """包里声明的**标识性字符串**（包 id / 岗位 / server / 名称）。
+
+    ⚠️ **从包现算**，不在这里写死 —— 写死的那份在 4-6 之前已经过期
+    （含已删除画像的 6 个角色名 + 从未存在的 4 个岗位 id）。
+
+    ⚠️ **fail-closed**：包加载不出来 ⇒ 直接抛（而不是「扫不到 ⇒ 绿」）。
+      「清单为空 ⇒ 零命中 ⇒ 绿」是最阴的一种假绿。
+    """
+    literals: set[str] = set()
+    for pack_dir in _pack_dirs():
+        pack = load_pack(pack_dir)
+        if not isinstance(pack, Pack):
+            raise AssertionError(
+                f"包加载失败 ⇒ 清单算不出来（守卫 fail-closed）: {pack_dir}\n{pack}"
+            )
+        literals.add(pack.id)
+        literals.add(pack.name)
+        for employee in pack.employees:
+            literals.update({employee.id, employee.name, employee.title})
+        for server in pack.mcp_servers:
+            literals.update({server.id, server.name})
+    return frozenset(value for value in literals if value)
+
+
+# ============================================================
+# 扫描器
+# ============================================================
+
+
+def _literals_in_source(source: str, literals: frozenset[str]) -> list[str]:
+    """一段源码里命中的包字面量（精确等值、去重、排序）。
+
+    ⚠️ 用 **AST** 而不是文本搜索：`operations` 里含 `ops`、
+    注释里写「包 id 是 hr_assistant」也不是耦合 ⇒ 文本搜索全都会误报。
+    """
+    tree = ast.parse(source)
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and node.value in literals
+        ):
+            found.add(node.value)
+    return sorted(found)
+
+
+def _scanned_files() -> list[Path]:
+    """扫描面：`app/` 下（**教学层除外**）的全部模块。
+
+    ⚠️ 教学层 `app/learn/` 是**教学包的自足副本**（判定层金标等），
+      里面出现垂类字面量是**教学内容**，不是产品耦合 ⇒ 排除。
+    """
+    files: list[Path] = []
     for path in sorted(APP_DIR.rglob("*.py")):
         rel_parts = path.relative_to(APP_DIR).parts
         if "learn" in rel_parts or "__pycache__" in rel_parts:
             continue
-        rel = path.relative_to(BACKEND_ROOT).as_posix()
+        files.append(path)
+    return files
+
+
+def _hits_by_file() -> dict[str, list[str]]:
+    """每个文件里命中的包字面量（精确等值、AST 字符串常量口径）。"""
+    literals = _pack_literals()
+    result: dict[str, list[str]] = {}
+    for path in _scanned_files():
         try:
-            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        except SyntaxError:
+            source = path.read_text(encoding="utf-8")
+        except OSError:  # pragma: no cover - 读不到就不算命中（不是耦合）
             continue
-        found: list[str] = []
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Constant) and node.value in PACK_LITERALS:
-                found.append(node.value)
+        found = _literals_in_source(source, literals)
         if found:
-            result[rel] = sorted(set(found))
+            result[path.relative_to(BACKEND_ROOT).as_posix()] = found
     return result
 
 
-def _is_slice1_scope(rel: str) -> bool:
-    return any(rel.startswith(prefix) for prefix in SLICE1_SCOPE_PREFIXES)
-
-
-def _owner_of(rel: str) -> int | None:
-    for prefix, slice_no in LITERAL_OWNERS.items():
-        if rel.startswith(prefix):
-            return slice_no
-    return None
-
-
 # ============================================================
-# A. 切片 1 负责的范围里零命中（**切片 1 已转绿**，2026-12-05）
-# ============================================================
-#: ⭐ 这条守卫在切片 1 落地的**那一刻**从「显式 xfail（红）」变成「活的守卫（绿）」。
-#:    理由：旧画像（`app/domain/**`）与旧编排（`app/agents/**`、`app/graph/**`）
-#:    已整体删除 ⇒ 那一批文件里的领域字面量没有机会再存在。
-#:    留着 xfail 会让「删干净了」这件事永远显示成红的 ⇒ 红灯失真 = 没人看它。
-#:
-#: ⚠️ `app/config.py` 曾被列在切片 1 范围里，但它剩下的命中项是
-#:    **包目录默认值**（新机制本身，不是旧画像残留）⇒ 已改归切片 2 的台账。
-def test_slice1_scope_has_no_pack_literals() -> None:
-    """切片 1 会删掉或重写的文件里，不得再出现包声明的字面量。"""
-    offenders = {
-        rel: literals
-        for rel, literals in _hits_by_file().items()
-        if _is_slice1_scope(rel)
-    }
-    assert not offenders, (
-        f"以下切片 1 负责的文件里仍有领域字面量: {offenders} —— "
-        "这些模块要么被删，要么改成读包声明"
-    )
-
-
-# ============================================================
-# B. 台账：剩余命中必须登记归属切片（现在就绿）
+# 判据
 # ============================================================
 
-def test_remaining_pack_literals_have_an_owner() -> None:
-    """⭐ 仍然命中的文件，都必须在台账里登记归属切片。
 
-    这条**现在就生效**：它不要求字面量消失（那是切片 2/3 的事），
-    它要求"没人偷偷留下一处没登记的领域耦合"。
+def _offenders_text(hits: dict[str, list[str]]) -> str:
+    """把命中清单渲染成一段可读的报错文字（**空清单 ⇒ 空串**）。
+
+    ⭐ 为什么要抽成纯函数：
+      判据本体是「有没有命中 ⇒ 报不报错」⇒ 如果它跟「怎么报错」写在一坨，
+      那「把报错渲染改成什么都不报」这种**摘掉判据**的坏法，
+      **只有这条守卫自己**能发现 ⇒ 用一条**反向自检**（喂已知命中进去）
+      把判据钉住（与 4-5 终点表守卫的 R5 同款纪律）。
     """
-    hits = _hits_by_file()
-    unregistered = {
-        rel: literals
-        for rel, literals in hits.items()
-        if not _is_slice1_scope(rel) and _owner_of(rel) is None
-    }
-    assert not unregistered, (
-        f"以下文件出现了领域包字面量但没登记归属切片: {unregistered} —— "
-        "要么它该被本次切片删掉，要么补进 LITERAL_OWNERS 台账"
-    )
-
-    # 台账里登记了、但已经不命中的前缀（已删干净）会让台账自己腐烂 ⇒ 摘掉
-    stale = [
-        prefix
-        for prefix in LITERAL_OWNERS
-        if not any(rel.startswith(prefix) for rel in hits)
+    if not hits:
+        return ""
+    lines = [
+        "产品代码里出现了领域包字面量 ⇒ 「换一个垂类不改产品代码」这条不变量破了:",
+        *(f"  {rel} → {lits}" for rel, lits in sorted(hits.items())),
+        "⇒ 要么改成读包声明，要么把那个包字面量挪出产品代码",
     ]
-    assert not stale, (
-        f"台账里这些前缀已经没有命中了（可能已删干净）: {stale} —— "
-        "请把它们从 LITERAL_OWNERS 里摘掉，别让台账自己腐烂"
-    )
+    return "\n".join(lines)
 
 
-def test_scanner_actually_finds_something() -> None:
-    """⭐ 自证：扫描口径没坏 —— 扫得到东西，且命中落在登记过的范围里。
+def test_product_code_has_no_pack_literals() -> None:
+    """⭐ 产品代码里**一处**包字面量都不许有。
 
-    没有这一条，"扫描范围写错"会表现成"永远绿"。
+    ⚠️ 4-6 之前这条判据是「命中必须登记归属切片」（台账）⇒
+      那张台账登记的切片 2 / 切片 3 **都做完了** ⇒ 规则已过期 ⇒
+      「过期规则 + 过期登记」= 永远绿 ⇒ 换成**零容忍**。
     """
-    hits = _hits_by_file()
-    assert hits, (
-        "一个领域字面量都扫不到 —— 扫描口径坏了，这条守卫会永远绿"
+    offenders = _offenders_text(_hits_by_file())
+    assert not offenders, offenders
+
+
+def test_zero_tolerance_judgement_reports_a_planted_hit() -> None:
+    """⭐ 反向自检：判据本身必须**能报出**命中（否则它就是个摆设）。
+
+    ⚠️ 为什么必须单独一条：
+      判据是「产品代码零命中」⇒ 现场干净时它**恒绿** ⇒
+      「把报错渲染摘掉」这种坏法**不会被自己发现** ⇒
+      这里喂一份**已知的命中**进去 ⇒ 判据必须报警。
+    """
+    planted = {"app/_probe_example.py": ["hr_assistant"]}
+    text = _offenders_text(planted)
+    assert text, "判据对已知命中都不报错 ⇒ 判据被摘掉了（守卫是装饰）"
+    assert "hr_assistant" in text, f"报错没指出命中的字面量: {text!r}"
+
+
+def test_literal_list_is_derived_from_the_packs() -> None:
+    """清单必须**真的来自包**（不是写死的一份）。
+
+    ⭐ 为什么必须单独一条：
+      判据是「产品代码零命中」⇒ **清单为空时它恒绿**
+      ⇒ 清单本身必须被钉住（否则「清单算不出来」= 假绿）。
+
+    ⭐⭐ 判据**独立重算**（直接读 YAML，不走 `app.packs.loader`）：
+      守卫自己的判据**不许调用被测对象自己的函数** ⇒ 这里要是也用
+      `load_pack`，那「loader 少读了一个字段」这类坏法就**查不出来**
+      （共因失效）⇒ 一条**另一条路**的重算（原始 YAML）才是对照。
+    """
+    import yaml
+
+    literals = _pack_literals()
+    assert literals, "从包算出来的清单是空的 ⇒ 扫描口径坏了 ⇒ 这条守卫会永远绿"
+
+    expected: set[str] = set()
+    for pack_dir in _pack_dirs():
+        data = yaml.safe_load(pack_dir.joinpath("pack.yaml").read_text(encoding="utf-8"))
+        expected.add(str(data["id"]))
+        expected.add(str(data["name"]))
+        for employee in data.get("employees") or []:
+            expected.add(str(employee["id"]))
+            expected.add(str(employee["name"]))
+            expected.add(str(employee.get("title") or ""))
+        for server in (data.get("tools") or {}).get("mcp_servers") or []:
+            expected.add(str(server["id"]))
+            expected.add(str(server.get("name") or ""))
+
+    expected = {value for value in expected if value}
+    assert literals == expected, (
+        "从包算出来的清单与包文件里声明的对不上 ⇒ 派生口径坏了:\n  "
+        f"少了: {sorted(expected - literals)}\n"
+        f"多了: {sorted(literals - expected)}"
     )
-    for rel, literals in hits.items():
-        assert literals, f"{rel} 的命中列表为空"
+
+
+def test_scanner_detects_a_planted_literal() -> None:
+    """⭐ 扫描器自证：对**合成样本**必须报得出命中。
+
+    ⚠️ 为什么不是「扫得到东西」（旧口径）：
+      4-6 之后产品代码**本来就该是干净的** ⇒ 「必须扫到东西」会
+      **因为环境干净而红**（假红）⇒ 判据必须与现场数据无关。
+    """
+    literals = _pack_literals()
+    sample = 'EMPLOYEE_ID = "hr_assistant"\nTITLE = "工单专员"\n'
+    found = _literals_in_source(sample, literals)
+    assert found, "扫描器对合成样本都扫不出东西 ⇒ 扫描口径坏了 ⇒ 守卫会永远绿"
+    assert "hr_assistant" in found, f"合成样本里的包字面量没被报出来: {found}"
+
+
+def test_scanner_ignores_comments() -> None:
+    """⭐ 口径自证：注释里的字面量**不算**命中（否则改个注释就红）。"""
+    literals = _pack_literals()
+    sample = '# 这里的 hr_assistant 只是注释\nX = 1\n'
+    assert _literals_in_source(sample, literals) == [], (
+        "注释里的字面量被算成命中 ⇒ 口径错了（文本搜索式的误报）"
+    )
+
+
+def test_scan_covers_the_whole_product_tree() -> None:
+    """⭐ 扫描面自检：扫到的范围必须是**整个产品代码**，不是一两个文件。
+
+    ⚠️ 「扫错目录 = 永远绿」：扫描面缩到只剩干净的文件 ⇒ 零容忍恒绿。
+      ⇒ 判据落在**哨兵文件**上（不是「模块数 > N」那种会随重构漂的数）。
+    """
+    scanned = {
+        path.relative_to(BACKEND_ROOT).as_posix() for path in _scanned_files()
+    }
+    missing = [rel for rel in SENTINEL_FILES if rel not in scanned]
+    assert not missing, (
+        f"扫描面里少了这些哨兵文件 ⇒ 扫描范围不对（会永远绿）: {missing}"
+    )
+    assert len(scanned) > 50, (
+        f"只扫到 {len(scanned)} 个模块 ⇒ 扫描面小得可疑 ⇒ 扫描范围不对"
+    )
