@@ -535,6 +535,11 @@
 | harness 的 10 步 / 15 次调用 / 10 分钟 | 初始值 | 切片 3 之后按实测调整 |
 | 对话每轮 12 次工具调用 | 初始值 | 切片 1 之后按实测调整 |
 
+> ⭐ **切片 4 · 4-5（2026-12-07）**：后三行**已按实现确认**（初始值沿用，证据见
+> 对账表第 10–12 行）⇒ 它们不再是「待确认的数字」；
+> 前两行**仍未测**（真模型档被配额挡住）⇒ **保持待确认**，
+> 且**不许**拿绝对值冒充比例。
+
 ### 对账
 
 实施过程中发现规约与实现不一致时，以实现为准回写本节。
@@ -560,6 +565,18 @@
 | 7 | 决策 71：切片 1–3 之间「对话接口按请求形态分流」 | 实施时**被推翻**（Q2） | 决策 71 已改为「一刀切」：切片 1 起全部走新内核，不做新旧并存；逃生舱由决策 69 定为 git 分支 + revert（运行时开关与 git 逃生舱不能并存）；被停用的功能显式 503 + 前端迁移态 |
 | 8 | 规约未记变异矩阵规模 | **1,232** 条行为变异锚点（AST 数 `BEHAVIOR_MUTATIONS` 列表元素 —— 该列表定义在**函数体内**，只看模块级会数出 0）；按切片归属：保留 871 / 切片 1: 225 / 切片 2: 48 / 切片 3: 88 | 冻结映射表落盘 `docs/baseline/mutation-matrix-freeze.md`（脚本 `backend/scripts/dev/map_mutation_matrix_to_slices.py`，可重跑）。⚠️ 切片 1 起会成批删除锚点指向的产品代码 ⇒ 该矩阵已从 PR 门禁摘掉（只留 `workflow_dispatch`），切片 4 重建小矩阵后再接回 |
 | 9 | 决策 27：「**全部调用经 ActionBus**」 | 实测：**在对话场景里没有任务上下文**，而 ActionBus 要求动作有归属（`require_action_context()` 无上下文直接抛错）⇒ 照字面实现的后果是「包里带了工具，但它在对话里永远调不通」（用户故事 9 落空）。同时仓库有一条**保留的承重守卫** `tests/actions/test_bypass_guard.py`：任何「把 MCP 传输调用包成 LLM 可调用工具」的构造点都算**未登记的绕过**，而豁免登记表**必须为空** ⇒ 「只读工具直连 MCP」这条路走不通 | **决策 27 的字面口径不变**（全部经 ActionBus），补一条实现口径：**对话里开「会话作用域」的动作上下文**（`app/kernel/pack_tools.py::conversation_action_scope`，归属 id = `conversation:<会话 id>`）⇒ 动作在审计表里**有归属**、READ 档不需要审批、**写操作**在对话里会被风险闸拦下（须走任务流程）。⚠️ 失效条件：若将来 ActionBus 支持「对话上下文」这一等公民，READ 工具也应改走它 |
+
+| 10 | 「待确认的数字」③：历史压缩的 **10 轮 / 1.2 万字符 / 500 字** | **实现一致**：`app/config.py` 的 `HISTORY_MAX_TURNS=10` / `HISTORY_CHAR_BUDGET=12000` / `HISTORY_SUMMARY_MAX_CHARS=500`（⚠️ `app/kernel/history.py` 里另有 `_MAX_HISTORY_CHARS=8000` —— 那是**喂给摘要 LLM 的文本上限**，不是触发阈值，两个数别混） | 初始值**沿用** ⇒ 该行从「待确认」转为**已确认**（证据：配置项名 + 常量） |
+| 11 | 「待确认的数字」④：harness 的 **10 步 / 15 次调用 / 10 分钟** | **实现一致**：`app/tasks/harness.py` 的 `MAX_STEPS=10` / `MAX_TOOL_CALLS_PER_STEP=15` / `MAX_STEP_SECONDS=600` | 初始值**沿用** ⇒ 该行转为**已确认** |
+| 12 | 「待确认的数字」⑤：对话每轮 **12 次**工具调用 | **实现一致**：`app/config.py` 的 `AGENT_MAX_TOOL_STEPS=12` | 初始值**沿用** ⇒ 该行转为**已确认** |
+| 13 | 「待确认的数字」①②：token ≤ 基线 60% / LLM 评审分下限 | ⛔ **仍未测** —— 真模型档 48 条被配额 429 挡住；假 LLM 不回 `usage` ⇒ 离线**测不出来** | 保持「**待确认**」；**不许**拿绝对值冒充比例（见 `docs/baseline/slice4-final-baseline.md` §3） |
+
+> ⭐ **切片 4 · 4-5（2026-12-07）**：切片 4 的验收写死「标尺数字全部落盘」⇒
+> **终点表** = `docs/baseline/slice4-final-baseline.md`（+ `.json`），
+> 起点（冻结快照）= `docs/baseline/slice0-baseline.md` ⇒ 两张表合起来回答
+> 「重构把它改成了什么样」。
+> ⇒ 终点表是**生成产物**（`python -m scripts.dev.measure_slice4_final --write` 刷新，
+> `--check` 查过期），守卫 `tests/test_slice4_final_baseline_guard.py` 钉住它。
 
 **切片 0 另外核实的两件事实**（不构成规约修改，但切片 1 依赖它们）：
 

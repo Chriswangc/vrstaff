@@ -1,0 +1,284 @@
+"""
+=============================================================
+守卫: **切片 4 终测标尺表**不许腐化（切片 4 · 4-5 新）
+=============================================================
+批次: 切片 4 · 2026-12-07（4-5 终测标尺）
+
+⭐ 为什么要有这条守卫
+-------------------
+切片 4 的验收写死两条（规约切片表）：「**AGENTS.md 不超过 600 行**；
+**标尺数字全部落盘**」⇒ 4-5 交付一张**终点表**
+（`docs/baseline/slice4-final-baseline.md` + `.json`）。
+
+⚠️ 而「一张表」本身是最容易腐烂的东西：数字手抄 ⇒ 必然漂；
+漂了没人抓 ⇒ 表就在骗人。**切片 0 那张起点表就是这么退役的**
+（它的测量脚本依赖的三份遗留评估集被删 ⇒ 脚本没法重跑 ⇒
+「看起来还能刷新」的按钮成了装饰 ⇒ 表也没法再校验过期）。
+
+⇒ 这条守卫把那张表钉住：
+
+  **R1** 表与**现在的实测**一致（`--check` 绿）
+        —— 过期的表 = 骗人的表 ⇒ 红。
+  **R2** 「起点」列的每个数字都能在**冻结的起点表**里找到
+        —— 起点是历史事实，抄本漂了就红（抄本与出处不许各说各话）。
+  **R3** 「未跑 / 不作结论」那一节的**每一项**都在场
+        —— 少写一项 = 把一次没做的测量说成做了（**skip ≠ 通过**）。
+  **R4** 人看的 MD 与机器读的 JSON **不许分叉**（MD 的数 = JSON 的数）。
+  **R5** ⭐ **反向自检**：判据本身必须**能报出问题**
+        —— 喂一份**故意改坏**的产物进去 ⇒ 必须报出差异
+        （否则 R1 是「永远绿」的许愿）。
+
+⚠️ 这些用例必须能**变红**才算有效守卫
+  · 把 `--check` 的比较改成永远通过 ⇒ R1 + R5 红
+  · 把「起点」抄本里的数字改掉 ⇒ R2 红
+  · 从 MD 里删掉「未跑」那一节 ⇒ R3 红
+  · 让 MD 与 JSON 各说各话 ⇒ R4 红
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sys
+from pathlib import Path
+
+BACKEND_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = BACKEND_ROOT.parent
+sys.path.insert(0, str(BACKEND_ROOT))
+sys.path.insert(0, str(BACKEND_ROOT / "scripts" / "dev"))
+
+from scripts.dev import measure_slice4_final as ruler  # noqa: E402
+
+MD_PATH = ruler.MD_OUT
+JSON_PATH = ruler.JSON_OUT
+SLICE0_DOC = ruler.SLICE0_DOC
+
+
+def _md_text() -> str:
+    return MD_PATH.read_text(encoding="utf-8")
+
+
+def _json_data() -> dict:
+    return json.loads(JSON_PATH.read_text(encoding="utf-8"))
+
+
+# ============================================================
+# R1: 表与实测一致（过期的表 = 骗人的表）
+# ============================================================
+
+
+def test_final_baseline_is_not_stale():
+    """已落盘的终点表必须与**现在的实测**一致。
+
+    ⚠️ 判据 = 工具自己的 `check()`（**唯一**口径出处）⇒
+      守卫与生成器不会各写一套「什么算过期」。
+    """
+    problems = ruler.check(ruler.compute())
+    assert not problems, (
+        "终点标尺表已过期（或读不到）：\n  " + "\n  ".join(problems) + "\n"
+        "⇒ 跑 `python -m scripts.dev.measure_slice4_final --write` 刷新"
+    )
+
+
+# ============================================================
+# R2: 「起点」列的抄本不许漂（起点是历史事实）
+# ============================================================
+
+
+def test_slice0_start_column_matches_the_frozen_snapshot():
+    """起点列的**每个数字**都必须仍出现在冻结的起点表里。
+
+    ⭐ 为什么不是「等于某个写死的数」：
+      写死的数在起点表被修订时**悄悄失效** ⇒ 反例变 no-op。
+      ⇒ 判据 = **数字是否出现在冻结表里**（存在性口径，随起点表一起变）。
+    """
+    frozen = SLICE0_DOC.read_text(encoding="utf-8")
+    missing = []
+    for key, value in ruler.SLICE0_START.items():
+        for num in re.findall(r"\d+", value):
+            if num not in frozen:
+                missing.append(f"{key} 的 {num}")
+    assert not missing, (
+        "起点列里这些数字在冻结的起点表里**找不到** ⇒ 抄本与出处漂了:\n  "
+        + "\n  ".join(missing)
+        + "\n⇒ 起点是**历史事实**，抄错了等于把起点擦掉"
+    )
+
+
+def test_final_table_actually_shows_the_start_column():
+    """终点表必须**真的有**「起点 → 终点」这一列（不是只有终点）。"""
+    text = _md_text()
+    assert "切片 0 起点" in text, "终点表里没有「起点」列 ⇒ 答不出「改成了什么样」"
+    for key, value in ruler.SLICE0_START.items():
+        head = value.split(" ")[0]
+        assert head in text, f"起点列里没有 {key} 那一行（缺 {head!r}）"
+
+
+# ============================================================
+# R3: 「未跑 / 不作结论」必须逐项在场
+# ============================================================
+
+
+def test_not_measured_section_lists_every_item():
+    """⚠️ **未跑 ≠ 通过** —— 每一项「没跑的测量」都必须在表里点名。
+
+    ⭐ 判据落在**项名**上（不是「有没有类似的一节」）⇒
+      改个措辞糊弄过去会被抓。
+    """
+    text = _md_text()
+    missing = [name for name, _why in ruler.NOT_MEASURED if name not in text]
+    assert not missing, (
+        "终点表里少了这些「未跑 / 不作结论」的项:\n  "
+        + "\n  ".join(missing)
+        + "\n⇒ 少写一项 = 把一次没做的测量从结论里抹掉"
+    )
+
+
+def test_not_measured_section_cannot_be_dropped_entirely():
+    """整节被删 ⇒ 红（哪怕项名在别处出现过也不算数）。
+
+    ⭐⭐ 判据落在**标题行**上（`^## … 未跑 / 不作结论`），不是「文中出现过这七个字」
+      —— 本轮实测踩到：表头的引言里也写了「另有『未跑 / 不作结论』一节」
+      ⇒ 只查「出现过」⇒ 删掉整节**照样绿** ⇒ 弱判据静默失效
+      （与 4-4a 那次「关键词出现过」的教训同款）。
+    """
+    text = _md_text()
+    assert re.search(r"^##\s.*未跑 / 不作结论", text, re.M), (
+        "终点表里没有「未跑 / 不作结论」的**标题行** ⇒ 那一节被删了（或被降级成正文）"
+        " ⇒ 没法读出边界"
+    )
+
+
+def test_residue_section_is_present_and_not_claimed_as_pass():
+    """「已知残留」这一节必须在场 —— 残留**不是**「通过」。"""
+    text = _md_text()
+    assert "已知残留" in text, "终点表里没有「已知残留」这一节 ⇒ 残留被藏起来了"
+    assert "尚未完全成立" in text, "「已知残留」没有标出它**尚未**成立 ⇒ 读起来像已解决"
+
+
+# ============================================================
+# R4: MD 与 JSON 不许分叉
+# ============================================================
+
+
+def test_markdown_and_json_agree():
+    """⚠️ 两份产物同源 ⇒ 不许各说各话（否则读者读到的那份可能是旧的）。
+
+    ⭐ 判据 = **每个终点数字**都必须在 MD 里出现
+      （数字取自 JSON ⇒ JSON 改了就必然对不上）。
+    """
+    text = _md_text()
+    data = _json_data()
+    missing: list[str] = []
+
+    def _walk(prefix: str, node) -> None:
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key in {"cases_source", "details"}:
+                    continue
+                _walk(f"{prefix}.{key}" if prefix else key, value)
+            return
+        if isinstance(node, list):
+            return
+        if isinstance(node, int) and str(node) not in text:
+            missing.append(f"{prefix} = {node}")
+
+    _walk("", data)
+    assert not missing, (
+        "这些数字在 JSON 里有、在 MD 里**找不到** ⇒ 两份产物分叉了:\n  "
+        + "\n  ".join(missing)
+    )
+
+
+# ============================================================
+# R5: 反向自检 —— 判据本身必须能报出问题
+# ============================================================
+
+
+def test_check_reports_a_tampered_artifact():
+    """喂一份**故意改坏**的产物进去 ⇒ 必须报出差异。
+
+    ⭐ 为什么必须单独一条：
+      R1 依赖「产物与实测一致」这个**前提** ⇒ 若 `check()` 变成永远返回空，
+      R1 照样绿 ⇒ 那条守卫就是**许愿**。
+      ⇒ 这里直接喂坏数据 ⇒ `check()` 必须报警。
+    """
+    data = ruler.compute()
+    tampered = json.loads(json.dumps(data))
+    tampered["kernel_graph"]["business_nodes"] = 999  # 谎报成 999 个节点
+    problems = ruler.check(data, stored=tampered)
+    assert problems, "喂一份改坏的产物，`check()` 居然说没问题 ⇒ 判据坏了（R1 是许愿）"
+    assert any("business_nodes" in p for p in problems), (
+        "报错没指向被改坏的那一项:\n  " + "\n  ".join(problems)
+    )
+
+
+def test_check_accepts_the_real_artifact():
+    """反向自检的另一半：好数据 ⇒ **不许**报错（否则它是"永远红"）。"""
+    problems = ruler.check(ruler.compute(), stored=_json_data())
+    assert not problems, (
+        "好数据被判成有问题 ⇒ 判据过头了:\n  " + "\n  ".join(problems)
+    )
+
+
+# ============================================================
+# R7: 表里指向的**文件**必须真的存在（否则那张表在指路到虚空）
+# ============================================================
+
+
+def test_referenced_files_in_the_table_exist():
+    """表里提到的每个**文件路径**都必须存在。
+
+    ⭐⭐ 为什么必须这条（**本轮实测踩到**）：
+      终点表 §2 指名了几条守卫（谁在钉哪条不变量）——
+      而我第一版把 LLM 预算守卫写成了 `tests/kernel/test_llm_call_budget_guard.py`
+      ⇒ **那个文件根本不存在**（真名是 `tests/test_llm_call_budget.py`）
+      ⇒ 表在指路到虚空 ⇒ 读者按它去找会一无所获。
+      ⇒ 「落点指向的文件必须存在」这条纪律（AGENTS.md 文档地图那条）
+      在**这张表**上同样成立。
+
+    ⚠️ 判据 = **路径真的存在**（不是「看起来像路径」）。
+    """
+    text = _md_text()
+    candidates = set(re.findall(r"`([A-Za-z0-9_./\-]+\.(?:py|json|md|yaml))`", text))
+    missing = []
+    for raw in sorted(candidates):
+        rel = raw.replace("\\", "/")
+        if rel.startswith(("backend/", "docs/", "packs/", "specs/")):
+            target = REPO_ROOT / rel
+        else:
+            target = BACKEND_ROOT / rel
+        if not target.exists():
+            missing.append(rel)
+    assert not missing, (
+        "终点表里指向这些**不存在的文件** ⇒ 表在指路到虚空:\n  " + "\n  ".join(missing)
+    )
+
+
+# ============================================================
+# R6: 生成器必须**只依赖还存在的东西**（切片 0 退役的教训）
+# ============================================================
+
+
+def test_generator_has_a_runnable_entry_point():
+    """测量器必须**可重跑** —— 有 `--write` / `--check` 两个入口。
+
+    ⚠️ 切片 0 的测量脚本退役的教训：输入没了 ⇒ 「可重跑」是装饰
+      ⇒ 表也没法再校验过期 ⇒ 所以这条守住「入口还在、且真的跑得动」。
+    """
+    src = Path(ruler.__file__).read_text(encoding="utf-8")
+    assert "--write" in src and "--check" in src, "测量器没有 --write / --check ⇒ 没法刷新也没法查过期"
+
+
+def test_generator_does_not_depend_on_the_retired_eval_sets():
+    """⚠️ 生成器**不许**引用已退役的三份遗留评估集（切片 4 · 4-4a 已删）。
+
+    ⇒ 引用了就等于把「退役」复活 ⇒ 表会**静默**退化成「读别的文件」。
+    """
+    src = Path(ruler.__file__).read_text(encoding="utf-8")
+    for retired in (
+        "evaluation-golden-set.json",
+        "evaluation-multihop-set.json",
+        "dispatch-injection-golden-set.json",
+    ):
+        assert retired not in src, f"测量器引用了已退役的 {retired} ⇒ 它跑不动 / 或读错文件"

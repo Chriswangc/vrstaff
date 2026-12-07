@@ -400,5 +400,9 @@ L0 工业基线(已有)  →  L1 LangChain 筑基  →  L2 生产 RAG  →  L3 L
 - **3400+ 条后端测试** / **1100+ 条前端测试** —— **下界写法**；精确数字是**生成产物**
   （`python -m scripts.dev.readme_test_counts --write` → `docs/test-counts.json` + README），
   **手写必红**。
+- ⭐ **切片 4 的终点标尺表** = `docs/baseline/slice4-final-baseline.md`（+ `.json`）——
+  也是**生成产物**（`python -m scripts.dev.measure_slice4_final --write` 刷新，
+  `--check` 查过期）⇒ **手写必红**；起点（切片 0 的冻结快照）在
+  `docs/baseline/slice0-baseline.md` ⇒ 两者合起来回答「重构改成了什么样」。
 - ⛔ **不许拿绝对值冒充比例**：「token ≤ 基线 60%」的**基线数**仍缺（切片 0 决定不采）。
 - ⛔ **skip ≠ 通过**：浏览器级 e2e（Playwright）本机没跑过完整栈；真模型档被配额挡住。

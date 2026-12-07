@@ -1,0 +1,76 @@
+{
+  "backend_e2e": {
+    "cases": 74,
+    "cases_source": "pytest tests_e2e/ --collect-only -q",
+    "files": 12,
+    "lines": 4220
+  },
+  "backend_unit": {
+    "cases": 3503,
+    "cases_source": "docs/test-counts.json（既有生成产物，单一真相源）",
+    "files": 334,
+    "lines": 77881
+  },
+  "domain_literals": {
+    "details": [
+      {
+        "file": "app/actions/bus.py",
+        "literal": "hr_assistant",
+        "owner_slice": 2
+      },
+      {
+        "file": "app/actions/resume.py",
+        "literal": "finance",
+        "owner_slice": 2
+      },
+      {
+        "file": "app/api/chat.py",
+        "literal": "小助手",
+        "owner_slice": 2
+      },
+      {
+        "file": "app/config.py",
+        "literal": "it_support",
+        "owner_slice": 2
+      },
+      {
+        "file": "app/memory/org_facts.py",
+        "literal": "hr_assistant",
+        "owner_slice": 2
+      },
+      {
+        "file": "app/tasks/repo.py",
+        "literal": "hr_assistant",
+        "owner_slice": 3
+      }
+    ],
+    "files": 6,
+    "hits": 6
+  },
+  "eval_suites": {
+    "answer_text_pack": 48,
+    "task_action_repo": 9
+  },
+  "frontend_e2e": {
+    "files": 49,
+    "lines": 13223
+  },
+  "frontend_unit": {
+    "files": 122,
+    "lines": 24911,
+    "static_cases": 1132
+  },
+  "judgment_layer": {
+    "product_lines": 0,
+    "teaching_copy_lines": 2344
+  },
+  "kernel_graph": {
+    "business_nodes": 3,
+    "edges": 5
+  },
+  "mutation_matrix": {
+    "total": 970,
+    "wall": 117
+  },
+  "state_keys": 21
+}
