@@ -1,5 +1,9 @@
 # 数字员工（Digital Workforce）：动作总线 / 任务状态机 / 审批闭环
 
+> ⚠️ **归档：本文件描述 v1 架构**（20 节点多 agent 编排 / supervisor / 派单 / 判定层 / 意图分类），
+> 已在切片 1–3 整体删除。**只作历史留档，不许照着改代码。**
+> 当前架构见 `docs/architecture.md`；接手指南见 `AGENTS.md`；v1 架构全貌见 `docs/archive/legacy-orchestration.md`。
+
 > 面试定位：这是项目从「问答 chatbot」升级为「能执行任务的虚拟员工」的篇章，
 > 也是最能与"只会调 LangGraph API"的候选人拉开差距的部分——因为它考的是
 > **工程判断**：副作用怎么收口、不可逆操作怎么管住、失败怎么不撒谎。

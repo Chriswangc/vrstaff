@@ -18,9 +18,10 @@
    源码里早已没有"浮动消息面板" ⇒ 面板在**转述一个已经改掉的性质**。
 
 ③ **G-54 「用例总数」没有任何守卫覆盖**
-   快照里的注释写着「有 docs 守卫钉着」—— 那个守卫
-   (`test_docs_interview_numbers_guard.py`) 只钉 `docs/interview/README.md`
-   与 glossary, **不覆盖这一份** ⇒ 数字腐化了也没人红。
+   快照里的注释写着「有 docs 守卫钉着」—— 那条 docs 守卫
+   (`tests/test_slice4_docs_guard.py`，2026-12-07 起接替已退役的
+   `test_docs_interview_numbers_guard.py`) 钉的是 AGENTS.md / 架构文档 / 术语表,
+   **不覆盖这一份** ⇒ 数字腐化了也没人红。
 
 ⇒ 本文件把「面板宣称的东西」与「文件里真有的东西」**对账**:
   · 声明侧 = `frontend/src/components/pages/ObservabilityPage.tsx` 的两个常量;

@@ -332,8 +332,8 @@ function TracePanel() {
  *
  * ⭐⭐⭐ 2026-10-31 批次 8-S: 上面那条注释**曾经是假的** ——
  *   它写着「有 docs 守卫钉着」, 而那个守卫
- *   (`backend/tests/test_docs_interview_numbers_guard.py`) 只钉
- *   `docs/interview/README.md` 与 glossary, **压根不覆盖这一份**
+ *   (`backend/tests/test_slice4_docs_guard.py`，2026-12-07 起接替已退役的旧守卫) 只钉
+ *   `docs/architecture.md` 与术语表, **压根不覆盖这一份**
  *   ⇒ 这个数字当时没有任何机制跟着金标集走。
  *   ⇒ 现在由 `backend/tests/test_observability_snapshot_truth.py` 拿
  *     `specs/evaluation-golden-set.json` 的 `golden_set` 长度**对账**

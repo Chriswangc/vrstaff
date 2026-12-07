@@ -3,7 +3,7 @@
 为什么需要这条守卫:
     文档漂移是"最便宜也最常见"的一类腐烂 —— 它不会让任何测试变红,
     只会让人**按着过时的文档做决策**。而本项目的文档密度很高
-    (AGENTS.md / LEARN.md / design/ / docs/interview/),
+    (AGENTS.md / LEARN.md / design/ / docs/architecture.md / docs/learning/),
     里面的数字(节点数 / 召回路数 / 黄金集条数)是读者最常引用的部分。
 
 ⭐ 本守卫的做法与一般文档检查不同:
@@ -134,7 +134,7 @@ def _numbers_maybe_cn(text: str, pattern: str) -> list[int]:
 #: ⚠️ 刻意**只收**明确描述"当前架构"的表述:
 #:   · design/architecture.md 的 "N 个节点图"（架构图注）
 #:   · docs/learning/glossary.md 的 "**N 节点图**"（术语表条目）
-#:   · docs/interview/README.md 的 "图(N 节点)"（对外作战手册）
+#:   · AGENTS.md 的 "图(N 节点)"（接手指南；另由 tests/test_slice4_docs_guard.py 守一份）
 #:
 #: 而 AGENTS.md / LEARN.md 里的 "20 节点图" 讲的是 **L0 工业基线**
 #: （重构前的旧系统, 保留作教学对照）⇒ 那是**历史事实**, 不参与对账。

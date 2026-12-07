@@ -1,5 +1,9 @@
 # MCP 与工具工程（Phase 2 实战记录）
 
+> ⚠️ **归档：本文件描述 v1 架构**（20 节点多 agent 编排 / supervisor / 派单 / 判定层 / 意图分类），
+> 已在切片 1–3 整体删除。**只作历史留档，不许照着改代码。**
+> 当前架构见 `docs/architecture.md`；接手指南见 `AGENTS.md`；v1 架构全貌见 `docs/archive/legacy-orchestration.md`。
+
 > 面试定位：MCP 是 2025-2026 面试的**新贵考点**（能讲清楚协议细节的候选人极少），
 > function calling 是 agent 岗位的**必考题**。本篇按"协议→工程→安全"三层组织。
 

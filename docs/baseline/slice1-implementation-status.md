@@ -2000,8 +2000,9 @@ RESULT: ERR-SYS5001 / 分类: PAY / 级别: error / 原因: 支付回调签名�
 
 ### (6) ⛔ 本轮**没做**什么（边界写在前面，别让人误读）
 
-- ⛔ **切片 4 的其余四块未开工**：4-2 删尽死代码 / 4-3 AGENTS.md 瘦到 ≤600 行 +
-  旧面试文档归档 + 新写 `docs/architecture.md` / 4-4 评测迁移收尾 + CI 口径 / 4-5 终测标尺落盘。
+- ⛔ **切片 4 的其余四块**：4-2 删尽死代码 ✅（§2.33）/ 4-3 AGENTS.md 瘦到 ≤600 行 +
+  旧面试文档归档 + 新写 `docs/architecture.md` ✅（§2.34）/ ⛔ **4-4 评测迁移收尾 + CI 口径** /
+  ⛔ **4-5 终测标尺落盘**（**这两块仍未开工**）。
 - ⛔ **浏览器级 e2e（Playwright）仍未在本机跑过**（需完整栈）⇒ 4 份审批相关 spec 仍 skip（**skip ≠ 通过**）。
 - ⛔ **48 条真模型档**仍被配额 429 挡住；⛔ **向量路不可用**（4.5GB 模型未下载）；
   ⛔ **包图谱种子没进真 Neo4j**；⛔ **token ≤ 基线 60% 的基线数仍缺**。
@@ -2092,6 +2093,118 @@ RESULT: ERR-SYS5001 / 分类: PAY / 级别: error / 原因: 支付回调签名�
   CSS 类名由既有守卫 `frontend/tests/deadCssClassGuard.test.ts` 守着 ⇒ 前端本轮**无死代码可删**。
 
 ---
+
+## 2.34 ⭐ 2026-12-07 第十五轮：切片 4 · 4-3 —— **文档瘦身**（AGENTS.md ≤600 行 + 归档 + 五条原则落点）
+
+### (1) 瘦身的口径（先说清「搬去哪」，别当成丢内容）
+
+规约决策 73–76 给了四条：**AGENTS.md 只留当前为真的架构 / 不变量 / 常用命令 / 接入指南**；
+§1–§210 里的守卫与变异工艺条目移到 `docs/lessons/`；旧面试文档**整批**移到 `docs/archive/`
+并加「描述 v1 架构」头注；新写 `docs/architecture.md`，按五条原则逐条指向代码落点。
+
+⇒ 本轮把 AGENTS.md 从 **7227 行**瘦到 **403 行**（预算 600 行）。搬走的内容**逐字保留**，
+按「是判据还是历史」分两个去处：
+
+| 去处 | 内容 | 行数 | 为什么这么分 |
+|---|---|---|---|
+| `docs/lessons/guard-and-mutation-craft.md` | **编号条目**（`### N.` 形式的 256 条判据） | 4403 | 它们是**踩坑沉淀的工艺**，与具体功能无关 ⇒ 换功能也还用得上 ⇒ 属「沉淀」不是「历史」 |
+| `docs/lessons/engineering-discipline.md` | 健康语义 / state 键守卫 / 协作纪律 / 未编号的工程约定 | 1412 | 同上 |
+| `docs/archive/legacy-orchestration.md` | v1 编排架构（编排深化 + 主管编排 + 纯 v1 条目） | 440 | 描述的是**已删除的 supervisor / 派单 / 判定层** ⇒ 照着改代码会改回旧架构 |
+| `docs/archive/browser-walkthrough-batches.md` | v1 界面走查批次（8-B..8-Q） | 304 | 同上 |
+| `docs/archive/super-agent-alignment.md` | v1 Super-agent 运行时（Watchdog / Trigger / 投机） | 63 | 同上 |
+| `docs/archive/interview/`（9 份） | 旧面试作战手册（README + 00~07） | — | 规约决策 74：**整批归档 + 头注，不重写** ⇒ 逐份加「描述 v1 架构」头注 |
+| `docs/architecture.md`（新写） | 五条原则 → 代码落点 + 存储层与数据根 + 数字员工子系统 | 277 | 决策 74 要求**新写**；存储层/数字员工的**全文**搬来（AGENTS.md 里只留短版） |
+
+⚠️ ** lessons 与 archive 的区别不是「重要不重要」**，而是「**现在还成立吗**」：
+判据（怎么写守卫、怎么防假绿）现在还成立 ⇒ lessons；描述某套**已删除架构**的内容 ⇒ archive。
+
+### (2) 新的 AGENTS.md 里留下了什么
+
+| 小节 | 内容 |
+|---|---|
+| 当前状态 | 切片 1–4 各做了什么 + ⛔ 仍未验证的（浏览器级 e2e / 真模型档 / 侧车 / 基线数） |
+| 项目概述 / 目录结构 / 常用命令 | 目录树与命令按当前结构重写（删掉 `app/graph/`、`app/agents/`、`app/domain/`、`docs/interview/` 等已删路径） |
+| 架构边界 | 内核 3 节点 / 领域包 / 包自带工具 / 拓展页只读 / 闸门已摘除 / 评测新口径 / 前端 IA 与样式体系 |
+| 存储层与数字员工（**短版**） | 只留不变量与三条「唯一出口」；全文在 `docs/architecture.md` |
+| L 层边界 / 环境配置 / 技术栈 | 教学层与机器级配置；技术栈表同步改成当前实现（Milvus / 单 agent 内核 / 包黄金集） |
+| 换领域 Checklist | ⭐ **整节重写**：从 v1 的「改 `app/domain/profiles/<新域>.py`」改成**按包换域**（`packs/<new_id>/` 九步） |
+| 文档地图 | ⭐ 新增：搬走的内容去哪找 |
+| 标尺数字 | ⭐ 新增：黄金集 / 节点数 / 测试条数各自的**真相源**，并写明「不许拿绝对值冒充比例」「skip ≠ 通过」 |
+
+### (3) CONTEXT.md：补新词 + 摘旧词（规约决策 75 / 76）
+
+- ⭐ **补 8 组新词**（成词条）：领域包 / 身份档 / 提示条款（常驻 vs 条件）/ 初始化器·工作者·验收 /
+  步骤与笔记 / 接入验收守卫。
+- ⭐ **摘掉绑定在已删除功能上的旧词**：图节点名 vs 输出键 / 意图名 / 答案融合 / 派单与 handoff /
+  诊断报告 / 判定层在生产路径 / Trigger 与投机执行 / 领域画像（`DomainProfile`）⇒ 收进文末
+  「⛔ 已随功能删除的旧词」一节（**点名保留**，否则半年后有人当活词汇用）。
+- 仍为真的词条（检索范围三态 / 范围豁免 / 可判定文档 / 调用点 vs 召回路径 / 代码仓）**保留并校正**：
+  豁免表里 `weknora` 与 `extension` 两条召回源已随切片 1 删除 ⇒ 只剩 `faqs`。
+
+### (4) ⭐ 本轮抓到的三个真问题
+
+**① 探针先抓出「守卫的判据太弱」（不是文档的问题，是守卫的问题）**
+
+新守卫第一版对「五条原则」与「新词」的判据是「文中出现过这个词」⇒ 探针两条变异（M5 少一条原则、
+M14 少一个新词）**打不红** ⇒ 说明判据会被正文里的一次随口提及满足 ⇒
+收紧成：**原则必须成表格行 `| **<原则>** |`**、**新词必须成词条标题 `## `** ⇒ 探针随即 15/15 全红。
+
+**② README 里还留着整套 v1 架构**（AGENTS.md 之外的真腐烂）
+
+README 的架构图画的是「20 真节点 Supervisor 图」，「编排要点」四条讲 supervisor / 注册中心 /
+员工 profile 扫描，项目树里还有 `app/graph/`、`app/agents/`、`app/domain/`，
+技术栈写着 DeepSeek + Supervisor，亮点第一条还宣称「Supervisor 多智能体编排」。
+⇒ 全部改成当前架构（单 agent 内核 + 领域包 + harness），链接指向 `docs/archive/interview/`。
+
+**③ 变异锚点指向了已归档的文件 ⇒ 4 处变异静默失效**
+
+`verify_e2e_catches_regressions.py --check-anchors` 报出 4 处「目标文件不存在」
+（都指向 `docs/interview/README.md`）。⭐ **锚点失效的变异 = no-op，比没有变异更危险**
+（症状与「性质已验证」完全一样）⇒ 这 4 条**改锚**到 `AGENTS.md` 并指向接手的新守卫
+⇒ 复检：941 条锚点全部恰好命中 1 次。
+
+### (5) 守卫变动
+
+| 动作 | 文件 | 说明 |
+|---|---|---|
+| ⭐ **新增** | `tests/test_slice4_docs_guard.py`（**13 条**） | 行数预算 / 旧章节不许复活 / 文档地图 / 五条原则成行 / 落点文件存在 / lessons 非空 / archive 逐份带头注 / interview 不许复活 / 三个数字口径 / CONTEXT 新词成条 + 旧词不许复活 |
+| ⭐ **退役** | `tests/test_docs_interview_numbers_guard.py`（4 条） | 性质（黄金集 / 节点数 / 前后端测试条数）由新守卫**接手**，载体从旧面试手册换成 `AGENTS.md` |
+| **改写** | `tests/test_readme_frontend_truth_guard.py::test_readme_node_count_is_twenty_real_nodes_plus_two_entry_markers` | 原判据钉的是 v1 的「20 真节点 + 2 入口标记」⇒ 绑定在**已删除的功能**上（决策 76）⇒ 改钉当前事实：README 必须写「3 节点」且**不许**再出现 v1 的节点数说法 |
+
+### (6) 实测（本轮）
+
+- 后端全量：`pytest tests/` 分 4 段跑 —— ****3447 passed / 5 skipped / 0 failed**（收集 3452 条 = L0 3233 + L1~L5 219）。
+  ⭐ 分片档首跑有 **4 条失败**（覆盖矩阵里还挂着**已退役守卫**的登记 ⇒ 清单与事实脱节）⇒ 剪枝 + 重算后复跑全绿 —— 这 4 条是**本轮自己制造**的，不是回归**
+- E2E 离线档：`pytest tests_e2e -m e2e --offline-llm` —— ****64 passed / 10 skipped**（离线档；skip 的是真模型冒烟 —— 离线档跑它就是假绿）**
+- 前端：`npm test`（vitest）+ `npm run typecheck` —— ****119 个文件 / 1064 条全绿** + `npm run typecheck`（含 tests 用的 tsconfig）全绿**
+- 静态检查：`ruff` 全绿；`mypy` **128 个文件**全绿
+- 变异锚点：`--check-anchors` ⇒ **941 条**全部恰好命中 1 次
+- 自证红探针：`scripts/dev/probe_slice4_docs_red.py` ⇒ **15/15 全红**
+
+⚠️ **这三条数字的口径，不许当成「已证明」**：
+
+1. **3 条 slow 用例在复跑里被 `-k "not slow"` 跳过了**
+   （`test_ci_timeout_budget_guard.py::test_shard_mode_requires_the_slowest_shard`、
+   `test_graph_rag_parallel.py::test_slow_paths_do_not_drag_fast_paths`、
+   `test_retrieval_content_integrity.py::TestMilvusCallHasBudget::test_slow_milvus_degrades_instead_of_blocking_forever`）
+   ⇒ 它们是在**分片档首跑**里通过的（那次 core 段 3090 passed 里就含这 3 条）。
+2. ⛔ **4 条改锚的变异只做了「锚点复检」，没有实跑**
+   （`--check-anchors` 证明锚点恰好命中 1 次，**不**证明它能把新守卫打红）
+   ⇒ 新守卫的 13 条用例在**后端用例级覆盖矩阵**里登记为「**待补测**」
+   （变异注册表已挂 4 条专属变异，但**尚无实测快照**）
+   ⇒ 性质的红是**探针 15/15** 证的，**矩阵口径**的那一轮实跑还没做（属切片 4-4/4-5）。
+3. ⚠️ **测试条数的判据读的是生成产物** `docs/test-counts.json`
+   （由 `python -m scripts.dev.readme_test_counts --write` 生成 ⇒ 不手写）
+   ⇒ 「文档不许吹大」这条只保证**文档 ≤ 生成产物**；
+   **生成产物与现实是否一致**由 README 的数字守卫（现跑 `pytest --collect-only`）负责。
+
+### (7) ⛔ 仍未验证 / 仍未解决（不许当已完成）
+
+- **浏览器级 e2e（Playwright）本机没跑过完整栈** ⇒ 4 份审批相关 spec 仍 skip（**skip ≠ 通过**）。
+- **真模型档 48 条**仍被配额挡住 ⇒ `docs/baseline/slice1-pack-golden-real.json` 的 L3 数字对应**旧分词实现**。
+- 「token ≤ 基线 60%」的**基线数**仍缺 ⇒ 只有绝对值。
+- ⚠️ **本轮是文档改动**：除「README/AGENTS/CONTEXT 的数字」外，**没有一行业务代码变了**
+  ⇒ 业务行为**未**被重新验证（业务行为由切片 1–3 的 e2e 与守卫覆盖）。
 
 ## 3. 尚未完成（切片 1 的剩余部分）
 

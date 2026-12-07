@@ -22,7 +22,7 @@ readme_test_counts.py — README 里的测试数**由收集数生成**, 不手�
 
 ⭐ 为什么守卫**不**要求 README 的数永远等于当前收集数:
   精确值每加一条测试就过期 ⇒ 每批都要改 README ⇒ 改到最后没人改 ⇒ 又是漂移
-  （`tests/test_docs_interview_numbers_guard.py` 记着这条教训）。
+  （`tests/test_slice4_docs_guard.py` 记着这条教训）。
   ⇒ 守卫卡的是**说谎**（吹大）与**口径分裂**（两处不一致），
     "数字变老"由 `python -m scripts.dev.readme_test_counts --write` 主动刷新。
 """

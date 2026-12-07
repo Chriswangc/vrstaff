@@ -56,7 +56,7 @@
 
 | 守卫 | 实际覆盖 |
 |---|---|
-| `backend/tests/test_docs_interview_numbers_guard.py` | `docs/interview/README.md` + glossary |
+| `backend/tests/test_slice4_docs_guard.py` | `AGENTS.md` + `docs/architecture.md` + 术语表 |
 | `backend/tests/docs/test_docs_match_code.py::test_golden_set_size` | `AGENTS.md` |
 | `render_points.py::snapshot_no_rotting_score_property` | 只**禁词**（passed/skipped/准确率/覆盖率/脱敏率/裸百分比），**不校数** |
 

@@ -1,5 +1,9 @@
 # VRstaff 面试作战手册
 
+> ⚠️ **归档：本文件描述 v1 架构**（20 节点多 agent 编排 / supervisor / 派单 / 判定层 / 意图分类），
+> 已在切片 1–3 整体删除。**只作历史留档，不许照着改代码。**
+> 当前架构见 `docs/architecture.md`；接手指南见 `AGENTS.md`；v1 架构全貌见 `docs/archive/legacy-orchestration.md`。
+
 > 配套文档: 00 版本演进 / 01 流式与结构化输出 / 02 MCP与工具工程 /
 > 03 LangGraph编排与多智能体 / 04 RAG全链路与可观测 / 05 Agent产品前端设计 /
 > **06 数字员工（动作总线/任务状态机/审批闭环）⭐ 新叙事主战场**

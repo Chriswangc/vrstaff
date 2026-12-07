@@ -1,5 +1,9 @@
 # Agent 产品前端设计（Phase 5 实战记录）
 
+> ⚠️ **归档：本文件描述 v1 架构**（20 节点多 agent 编排 / supervisor / 派单 / 判定层 / 意图分类），
+> 已在切片 1–3 整体删除。**只作历史留档，不许照着改代码。**
+> 当前架构见 `docs/architecture.md`；接手指南见 `AGENTS.md`；v1 架构全貌见 `docs/archive/legacy-orchestration.md`。
+
 > 面试定位：前端岗考"流式渲染与状态管理"，后端岗考"过程透明化与可控性
 > 的产品化"。本篇是 agent demo 的"演示层弹药"。
 

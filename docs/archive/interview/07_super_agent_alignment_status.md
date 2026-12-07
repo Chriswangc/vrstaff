@@ -1,5 +1,9 @@
 # 07 · Super-agent 对齐现状（DeepSeek 六件套 ↔ 本项目）
 
+> ⚠️ **归档：本文件描述 v1 架构**（20 节点多 agent 编排 / supervisor / 派单 / 判定层 / 意图分类），
+> 已在切片 1–3 整体删除。**只作历史留档，不许照着改代码。**
+> 当前架构见 `docs/architecture.md`；接手指南见 `AGENTS.md`；v1 架构全貌见 `docs/archive/legacy-orchestration.md`。
+
 > **结论先行**：规约 `specs/super-agent-alignment-spec.md` 的映射表共 10 行 —— **7 行已实现、
 > 3 行有意不做、0 行未做**；另有 4 条 Non-goal 全部**有意不做**。
 > 但"已实现"≠"在跑"：四个 `super_agent.*` 开关**默认全关**

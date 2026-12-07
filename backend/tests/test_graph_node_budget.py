@@ -12,7 +12,7 @@ Anthropic 的方法论是「从最简单的开始，只在确有必要处加复�
 一份口径、一个回环判据。节点数是最直接的那把尺 —— 它一旦涨上去，
 没人说得清是"必要"还是"顺手加的"。
 
-⭐ 口径与既有守卫一致（`tests/test_docs_interview_numbers_guard.py`）：
+⭐ 口径与既有守卫一致（`tests/test_slice4_docs_guard.py`）：
     运行时编译出来的图，排除 LangGraph 自动加的 `__start__` / `__end__`。
     ⚠️ 不用 AST 数 `add_node` 调用点 —— 业务节点在循环里注册，
     那样只能数到 4 个调用点，会低估到毫无意义。

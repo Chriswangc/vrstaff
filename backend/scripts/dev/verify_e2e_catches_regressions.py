@@ -2547,14 +2547,18 @@ def main() -> int:
             ["tests/test_dependency_contract_guard.py"],
         ),
         (
-            "文档数字守卫（把面试手册里的图节点数改错）",
+            "文档数字守卫（把 AGENTS.md 里的图节点数改错）",
+            # ⚠️ 2026-12-07 切片 4 · 4-3: 旧锚点指向 docs/interview/README.md,
+            #   那份手册已归档、守卫已退役 ⇒ **锚点失效的变异 = no-op**
+            #   (比没有变异更危险: 症状与「性质已验证」完全一样) ⇒ 改锚到
+            #   AGENTS.md, 并指向接手的新守卫 tests/test_slice4_docs_guard.py。
             # ⭐ 文档守卫的"变异"就是把文档改错 —— 而那正是它守护的场景本身
             #   (同 tests/docs/test_docs_match_code.py 的处置思路)。
             #   ⚠️ 2026-10-26: front_desk 上岗, 图 19 → 20 节点, 锚点跟着走。
-            BACKEND_ROOT.parent / "docs" / "interview" / "README.md",
+            BACKEND_ROOT.parent / "AGENTS.md",
             r"图\(3 节点\)",
             "图(24 节点)",
-            ["tests/test_docs_interview_numbers_guard.py"],
+            ["tests/test_slice4_docs_guard.py"],
         ),
         # ── 节点注册表 + 运行期纪律 (2026-10-22, 批次 7-E) ─────────────────
         # 这一组守的是"**声明与事实脱节**"这一族, 与上面"文档数字"同源:
@@ -5908,25 +5912,25 @@ def main() -> int:
             ["tests/test_requirements_stamp_guard.py"],
         ),
         (
-            "[w9] 文档数字守卫：文档里的意图黄金集条数与权威 JSON 不符",
-            BACKEND_ROOT.parent / "docs" / "interview" / "README.md",
-            r"48(?= 条意图黄金集)",
+            "[w9] 文档数字守卫：AGENTS.md 的黄金集条数与包黄金集不符",
+            BACKEND_ROOT.parent / "AGENTS.md",
+            r"48(?= 条黄金集)",
             r"9",
-            ["tests/test_docs_interview_numbers_guard.py"],
+            ["tests/test_slice4_docs_guard.py"],
         ),
         (
-            "[w9] 文档数字守卫：文档里的后端测试条数自相矛盾",
-            BACKEND_ROOT.parent / "docs" / "interview" / "README.md",
-            r"(?<=4\. \*\*数字\*\*: )2600",
-            r"300",
-            ["tests/test_docs_interview_numbers_guard.py"],
+            "[w9] 文档数字守卫：AGENTS.md 的后端测试条数吹大了",
+            BACKEND_ROOT.parent / "AGENTS.md",
+            r"3400(?=\+ 条后端测试)",
+            r"99999",
+            ["tests/test_slice4_docs_guard.py"],
         ),
         (
-            "[w9] 文档数字守卫：文档里的前端测试条数吹大了",
-            BACKEND_ROOT.parent / "docs" / "interview" / "README.md",
-            r"300(?=\+ 条前端测试)",
-            r"2600",
-            ["tests/test_docs_interview_numbers_guard.py"],
+            "[w9] 文档数字守卫：AGENTS.md 的前端测试条数吹大了",
+            BACKEND_ROOT.parent / "AGENTS.md",
+            r"1100(?=\+ 条前端测试)",
+            r"99999",
+            ["tests/test_slice4_docs_guard.py"],
         ),
         (
             "[w9] 加载闸门守卫：请求路径绕过单例缓存",

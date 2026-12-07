@@ -4,32 +4,71 @@
 > 记录背景与权衡的决定见 `docs/adr/`；本文件只管"这个词指什么"。
 >
 > 创建于 2026-09-30（权限链修复时把散落在注释里的概念收拢到一处）。
+> ⭐ 2026-12-07（切片 4 · 4-3）：补上**切片 1–3 落地后出现的新词**（规约决策 75），
+> 并**摘掉绑定在已删除功能上的旧词**（规约决策 76）。
 
 ---
 
-## 图节点名（Node Name）vs 输出键（Output Key）
+## 领域包（Domain Pack）
 
-**这是两套命名空间，不要混。**（ADR-0004）
+**一句话**：一个垂类的**全部声明** —— 人设、知识、岗位、安规、工具、评测。
 
-| | 取值 | 谁在用 |
+- 落点：`packs/<id>/pack.yaml`（声明）+ `app/packs/`（运行时：加载 / 校验 / 派生名册 / 存储隔离）。
+- ⭐ **换垂类 = 换包，不改产品代码**（ADR-0006）。判据由 `tests/test_domain_literal_scan.py`
+  与 `tests_e2e/test_e2e_hr_pack_acceptance.py` 守着。
+- ⚠️ 包的字段**不一致就是拒绝加载**，不降级（`app/packs/loader.py` 做字段级校验）。
+
+⚠️ **不要把"包"与"配置"混用**：包是**一个垂类的完整世界**（含知识与安规），
+配置文件（`app/config.py`）是**跨垂类的机器级旋钮**。
+
+## 身份档（Identity）
+
+**一句话**：同一个 agent 内核的一份配置：**人设 + 工具绑定**；**空身份即主管**。
+
+- 落点：状态键 `current_employee`（空 = 主管）；内核工具 `transfer_to_employee`。
+- ⭐ 岗位**在包里声明了才绑**；转接目标受岗位声明的 `handoff_to` 约束
+  （`chief` = 转回主管）；**每轮最多 2 次转接**。
+- ⚠️ 身份切换后 `current_employee` **写回 state** ⇒ 同一轮的下一步就以新身份继续。
+
+⚠️ **身份档 ≠ 员工实体**：名册由包派生（`app/packs/employees.py`），身份档是**运行时上下文**。
+
+## 提示条款（Notice）
+
+**一句话**：领域包声明的「**某条件下必须附上的话**」，分常驻与条件两种。
+
+| | 判定方式 | 保证强度 |
 |---|---|---|
-| **图节点名** | `knowledge_agent` `business_agent` `troubleshooting` `claim_agent` `general_conversation` | `add_node()`、`ANSWER_STREAM_NODES`、`_AGENT_BY_NODE` |
-| **输出键** | `knowledge` `business` `troubleshoot` `claim` `general` `supervisor` `final` | agent 写 `agent_outputs`、`fusion_priority` 读 |
+| **常驻条款**（`always: true`） | 合规层**确定性**判定：每条对外答案都带 | 强（代码保证） |
+| **条件条款**（`always: false`） | 系统提示 + 关键词**兜底**两层 | 弱（依赖模型照做） |
 
-两套名字**故意不合并** —— 它们回答不同问题（"哪些节点产 token" vs
-"融合时按什么顺序取答案"）。但必须**分别声明**：
+- 落点：包 `safety.notices[]` → `app/kernel/safety.py`。
+- ⭐ **合规声明属于"每一条对外答案"**：转人工文案、空答案兜底都必须带声明 ——
+  判据落在**产出答案的那一层**，不是"哪条路径忘了绕过"。
 
-- 节点→输出键的映射，由每个 agent 用 `output_key` 类属性自己声明。
-  曾经靠 `name.replace("_agent", "")` 推导，5 个里错 2 个。
-- 两张白名单的一致性由 `tests/test_agent_output_keys.py` 交叉校验。
+## 初始化器 / 工作者 / 验收
 
-⚠️ 把节点名当输出键用过一次（`agent_outputs["troubleshooting"]` 而非
-`"troubleshoot"`），后果是 HITL 恢复轮的追问**永远不被 fusion 读到**，
-用户只看到兜底文案。写 `agent_outputs` 之前先确认自己在写哪个命名空间。
+**一句话**：**生成计划** / **逐步执行** / **按验收标准判定** —— 三个 LLM 角色。
 
-另有一套独立的 **意图名**（`knowledge` / `business` / `troubleshoot` /
-`claim` / `transfer` / `general`），与上面两套都不同 —— 前端的
-`INTENT_COLOR` / `INTENT_LABEL_FALLBACK` 查的是它。别拿它当节点名用。
+- 落点：`app/tasks/harness_llm.py`（三个角色）+ `app/tasks/harness.py`（纯函数内核）
+  + `app/tasks/harness_run.py`（编排器）。
+- ⚠️ **工作者每步全新上下文**（不把整段历史塞进去）；步骤之间靠**笔记**交接。
+
+## 步骤（Step）与笔记（Notes）
+
+**一句话**：**计划的一行** / **跨步骤交接的结构化记录**。
+
+- 落点：`app/tasks/harness.py`（计划结构）+ `app/tasks/repo.py`（落库，可续跑）。
+- ⚠️ 预算是**三种**：步数 / 每步工具调用 / 步墙钟 —— 触顶后的行为写在纯函数里，不在编排器里。
+
+## 接入验收守卫
+
+**一句话**：「**零产品代码接入**」的可执行定义。
+
+- 落点：`backend/tests_e2e/test_e2e_hr_pack_acceptance.py` —— 在临时目录生成最小 HR 包，
+  起**第二个**后端进程，断言：最小包能启动 / 名册·引用·条款·脱敏·转人工全走 HTTP /
+  产品代码零包字面量。
+
+---
 
 ## 检索范围（Retrieval Scope）
 
@@ -63,9 +102,10 @@
 
 | 路径 | 原因 |
 |---|---|
-| `weknora` | 外部企业知识库，返回项没有本系统 `doc_id`，无从按范围过滤；单租户下视为全员可见 |
-| `extension` | 用户在 UI 自行配置的 MCP/API 源，由配置者自己决定可见范围 |
 | 种子 `faqs` | 预置 FAQ，全员共享（元数据已标 `is_public: true`） |
+
+> ⛔ 2026-12-06 切片 1：`weknora`（外部企业知识库）与 `extension`（用户自配 MCP/API 源）
+> 两条召回源已随旧编排删除 ⇒ 豁免表只剩 `faqs`。
 
 ## 可判定文档（Checkable Doc）
 
@@ -76,9 +116,8 @@
 **承重的一步是重命名**：`status` 取自数据库列 `doc_status`。
 漏掉它 → `status` 取默认 → 草稿文档对所有人可见，且不报错。
 
-**它的输出不进 API 响应。** 响应体一律从原始行构造，所以前端仍读 `doc_status`
-（`documents.py:136` / `:145`）。把列名改成 `status` 不影响前后端契约 ——
-这是"投影只服务判定"带来的好处，改名不用连带动前端。
+**它的输出不进 API 响应。** 响应体一律从原始行构造，所以前端仍读 `doc_status`。
+把列名改成 `status` 不影响前后端契约 —— 这是"投影只服务判定"带来的好处，改名不用连带动前端。
 
 **不要手写它。** `app/api/**` 里任何同时含 `status` + `security_level` 的
 dict 字面量都会被 `tests/test_document_projection.py` 拦下。
@@ -89,21 +128,13 @@ dict 字面量都会被 `tests/test_document_projection.py` 拦下。
 
 权限链上有**两个不同的位置**会漏，两者要分别检查：
 
-- **调用点** —— 谁调用了 `hybrid_retrieve` / `grounded_retrieve`。
+- **调用点** —— 谁调用 `hybrid_retrieve` / `grounded_retrieve`。
   漏 = "没传范围" → 静默放宽。由 `tests/test_recall_scope_policy.py::TestNoCallSiteOmitsScope`
   的 AST 遍历守护。
-- **召回路径** —— 五路召回各自是否读了这个范围。
+- **召回路径** —— 三路召回（vector / bm25 / graph）各自是否读了这个范围。
   漏 = "传了但没人用" → 过滤形同虚设。由 `RECALL_SCOPE_POLICY` 登记表守护。
 
 ⚠️ 只查一边，另一边照样漏。两个洞都真实发生过。
-
-## 诊断报告（Diagnostic Report）
-
-`DiagnosticAgent` 产出的用户可见文本。会经过
-`answer_fusion` 直接进入 SSE。
-
-⚠️ 其中可能**逐字包含**检索命中的文档片段（KB 快速通道不经 LLM），
-所以诊断路径的检索范围必须与普通问答一致 —— 它不是"内部流程"。
 
 ## 代码仓（Code Repository）
 
@@ -112,3 +143,21 @@ Agent 的 `read_file_tool` / `search_code_tool` **不接受**模型指定的仓�
 
 ⚠️ 模型若能指定 `repo_path`，`file_path` 的穿越校验形同虚设 ——
 校验只管 `file_path` 落在 `repo_path` 之内，不问 `repo_path` 本身指向哪。
+
+---
+
+## ⛔ 已随功能删除的旧词（2026-12-07 摘除，规约决策 76）
+
+以下词条绑定在**已删除的功能**上（切片 1 删旧编排 / 切片 2 删员工节点与派单 / 切片 3 删 Trigger 管线），
+**随功能一起删除**，不再作为本项目的词汇：
+
+| 旧词 | 为什么没了 |
+|---|---|
+| **图节点名 / 输出键**（`knowledge_agent` / `business_agent` / `claim_agent` / `general_conversation` …） | 意图分类与多 agent 节点已删；内核只有 3 个节点（`agent` / `tools` / `safety`） |
+| **意图名**（`knowledge` / `business` / `troubleshoot` / `claim` / `transfer` / `general`） | 意图识别节点已删；内核**不问「这是什么问题」** |
+| **答案融合 / `fusion_priority` / `agent_outputs`** | 答案融合已删；`safety` 是唯一出口 |
+| **派单 / handoff / 员工节点 / 咨询回环** | 切片 2 删除；跨岗位改为**身份切换**（见「身份档」） |
+| **诊断报告 / 诊断 ReAct 门** | 切片 1 删除；HITL 现在是内核的 `ask_user` 工具 |
+| **判定层（System One）在生产路径** | 生产路径已无判定层；只保留在教学包 `app/learn/l5_typed_judgment/_impl/` |
+| **触发器 / Trigger 收件箱 / 投机执行 / Watchdog 两级过滤** | 切片 3 删除 |
+| **领域画像（`DomainProfile`）/ 岗位 profile** | 切片 1 删除；改为**领域包**声明 |

@@ -1,5 +1,9 @@
 # RAG 全链路与可观测（Phase 4 实战记录）
 
+> ⚠️ **归档：本文件描述 v1 架构**（20 节点多 agent 编排 / supervisor / 派单 / 判定层 / 意图分类），
+> 已在切片 1–3 整体删除。**只作历史留档，不许照着改代码。**
+> 当前架构见 `docs/architecture.md`；接手指南见 `AGENTS.md`；v1 架构全貌见 `docs/archive/legacy-orchestration.md`。
+
 > 面试定位：RAG 是 agent 落地最广的场景，检索链路每一步都能被追问；
 > 可观测/FinOps 是 2026 年的新增考察维度。两块都配本项目实证。
 

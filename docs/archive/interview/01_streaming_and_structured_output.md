@@ -1,5 +1,9 @@
 # 流式与结构化输出（Phase 1 实战记录）
 
+> ⚠️ **归档：本文件描述 v1 架构**（20 节点多 agent 编排 / supervisor / 派单 / 判定层 / 意图分类），
+> 已在切片 1–3 整体删除。**只作历史留档，不许照着改代码。**
+> 当前架构见 `docs/architecture.md`；接手指南见 `AGENTS.md`；v1 架构全貌见 `docs/archive/legacy-orchestration.md`。
+
 > 面试定位：SSE/流式是 agent 产品的"门面考点"，结构化输出是"工程质量考点"。
 > 两者都适合结合本项目真实代码讲，避免背书感。
 

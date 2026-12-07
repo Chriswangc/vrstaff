@@ -160,7 +160,7 @@ def _evaluate_faithfulness_real(answer: str, context: str) -> float:
     真 RAGAS Faithfulness (RAGAS EvaluationDataset.run() 流程).
 
     占位: 需要 LLM 做逐句 claim 分解与判定, 单测环境不调用;
-    生产配置 LLM 后接入 (详见 docs/interview/04 RAGAS 章节).
+    生产配置 LLM 后接入 (详见 docs/archive/interview/04 RAGAS 章节).
     """
     raise NotImplementedError(
         "真 RAGAS Faithfulness 需要 LLM 配置, 当前单元测试不调用. "

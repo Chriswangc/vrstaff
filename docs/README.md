@@ -9,9 +9,19 @@
 ```
 docs/                                  # 本目录(文档索引)
 ├── README.md                          # 你正在看
+├── architecture.md                    # ⭐ 五条原则 → 代码落点(当前架构)
+├── lessons/                           # ⭐ 沉淀的判据与工艺
+│   ├── engineering-discipline.md       #   工程约定(健康语义/state 键守卫/协作纪律)
+│   └── guard-and-mutation-craft.md     #   守卫与变异工艺判据
+├── archive/                           # ⭐ v1 历史(只作留档, 不许照着改代码)
+│   ├── legacy-orchestration.md         #   v1 编排架构(supervisor/派单/判定层)
+│   ├── browser-walkthrough-batches.md  #   v1 界面走查批次
+│   ├── super-agent-alignment.md        #   v1 Super-agent 运行时
+│   └── interview/                     #   旧面试作战手册(README + 00~07)
 ├── learning/                          # 学习路线补充材料
 │   ├── interview-qa.md                # 面试采分点速查
 │   └── glossary.md                    # 术语表(LangChain/LangGraph)
+├── baseline/                          # ⭐ 切片实施台账 + 守卫台账
 └── CHANGELOG.md → ../CHANGELOG.md     # 顶层变更日志
 
 specs/                                 # 需求/规约(保持原路径)
@@ -58,10 +68,11 @@ README.md                              # 项目自述(顶层)
 - L5 判定:[System One 判定模型接入 / 置信门控](../backend/app/learn/l5_typed_judgment/)
 
 ### 4. 面试准备
-- [interview/README.md](./interview/README.md) — ⭐ 面试作战手册(30 秒 / 3 分钟 / 深挖三档自述)
-- [interview/06_digital_workforce.md](./interview/06_digital_workforce.md) — 数字员工执行层(本项目最新主线)
 - [learning/interview-qa.md](./learning/interview-qa.md) — 各 demo 对应的面试题速查
 - [learning/glossary.md](./learning/glossary.md) — LangChain / LangGraph 术语表
+- ⭐ [architecture.md](./architecture.md) — 当前架构的取舍理由（**先读这个**）
+- ⚠️ [archive/interview/README.md](./archive/interview/README.md) — 面试作战手册（**描述 v1 架构，已归档**）
+  ⚠️ 旧手册讲的是 20 节点 supervisor 编排那套 —— 已被切片 1–3 删除，**只作历史留档**
 
 ### 5. 贡献 / 二次开发
 - [CONTRIBUTING.md](../CONTRIBUTING.md) — 贡献流程与代码规范
