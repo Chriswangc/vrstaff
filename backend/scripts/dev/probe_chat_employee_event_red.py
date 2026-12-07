@@ -98,6 +98,24 @@ MUTATIONS: list[tuple] = [
         )],
         "TestEmployeeAnnouncement::test_request_started_with_an_employee_announces_immediately",
     ),
+    (
+        "⭐ 忙闲判据放宽成「有非终态任务就算忙」（⇒ 等审批≠在忙那条必须红）",
+        CHAT_REL,
+        [(
+            '        return "busy" if work_state == WORK_STATE_RUNNING else ""\n',
+            '        return "busy" if counts else ""  # 变异: 放宽判据\n',
+        )],
+        "TestEmployeeBusyStatus::test_waiting_approval_is_not_busy",
+    ),
+    (
+        "⭐ 没有在跑的活也硬造一个 status（⇒ 无活不画点那条必须红）",
+        CHAT_REL,
+        [(
+            '        return "busy" if work_state == WORK_STATE_RUNNING else ""\n',
+            '        return "busy" if work_state == WORK_STATE_RUNNING else "idle"  # 变异: 凭空造\n',
+        )],
+        "TestEmployeeBusyStatus::test_no_running_task_means_no_status",
+    ),
 ]
 
 

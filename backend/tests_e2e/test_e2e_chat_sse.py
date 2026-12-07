@@ -121,11 +121,13 @@ class TestChatSse:
         对 `employee_id` 放行；⭐ **该模块已在切片 4 · 4-1 整份删除**
         ⇒ 现在端点一律先走鉴权）⇒ 本用例**摘掉 xfail 转正**。
 
-        ⚠️ 断言口径：内核的 SSE 事件族是
-        **token / step / sources / interrupt / done / replace**（规约决策 11）——
-        **没有** `employee` 事件（旧编排才有）⇒ 这里断言的是
-        「请求被受理 + 有 token + 有 done」，**身份本身**由进程内守卫
-        （`tests/kernel/test_transfer_to_employee.py`）守。
+        ⭐⭐ 切片 4 · 4-9：**`employee` 事件回来了** —— 本文件开头的设计思路 2
+        早就写着「后端修复后会补发 employee 事件; 这里守住 API 契约:
+        带 employee_id 的请求必须回到正确受理人」⇒ 那条断言在换内核时被
+        删掉（当时后端确实不发 ⇒ 断言会红）⇒ 4-9 把事件补回来 ⇒
+        **断言也补回来**（本用例现在真的检查受理人是谁）。
+        ⚠️ 这条断言**不依赖 LLM**：通告发生在**流开头**（请求带了 employee_id）
+        ⇒ 真模型档 / 离线档都成立。
         """
         events = admin_client.sse(
             "/api/chat",
@@ -137,6 +139,47 @@ class TestChatSse:
         token_events = [e for e in events if e.get("type") == "token"]
         assert token_events, f"员工闲聊没有 token 增量: {types}"
         assert "done" in types, types
+        # ⭐ 受理人通告（切片 4 · 4-9）：带 employee_id 的请求必须说得清是谁在答
+        employee_events = [e for e in events if e.get("type") == "employee"]
+        assert employee_events, (
+            f"带 employee_id 的请求没有 employee 事件 ⇒ 前端受理人条不会亮: {types}"
+        )
+        assert employee_events[0].get("employee_id") == "it_support", employee_events[0]
+        assert employee_events[0].get("display_name"), (
+            f"employee 事件必须带受理人名字（来自包的名册）: {employee_events[0]}"
+        )
+
+    def test_identity_switch_announces_the_new_employee(self, admin_client, e2e_server):
+        """⭐⭐ 切片 4 · 4-9：内核**中途换了身份** ⇒ 必须通告新的受理人。
+
+        ⭐ 这条只跑**离线档**（假 LLM）：口令 `ERR-E2E-XFER-EMP` 会让假 LLM
+        调 `transfer_to_employee`（脚本见 `scripts/dev/fake_llm_server.py`）
+        ⇒ 真模型不会照剧本调这个工具 ⇒ 真模型档下**断言不成立** ⇒ 明确 skip，
+        不假装它成立（未跑 ≠ 通过）。
+
+        ⇒ 证据形态：**真 HTTP + 真内核图 + 真工具执行**（不是替身图），
+        比进程内单测强一档。
+        """
+        from conftest import llm_mode
+
+        if llm_mode() != "fake":
+            pytest.skip("只有离线档（假 LLM）会照剧本调 transfer_to_employee")
+
+        events = admin_client.sse(
+            "/api/chat",
+            {
+                "message": "ERR-E2E-XFER-EMP 请把这件事转给 HR 助理",
+                "conversation_id": _new_conversation_id(),
+            },
+        )
+        _skip_on_llm_quota(events, e2e_server)
+        types = _types(events)
+        employee_events = [e for e in events if e.get("type") == "employee"]
+        assert employee_events, (
+            f"内核换了身份却没有任何 employee 通告 ⇒ 前端不知道谁在答: {types}"
+        )
+        assert employee_events[-1].get("employee_id") == "hr_assistant", employee_events[-1]
+        assert employee_events[-1].get("display_name"), employee_events[-1]
 
     def test_conversation_persisted_after_chat(self, admin_client, e2e_server):
         """答完必须落库: GET /api/conversations 能看到新会话 (多轮记忆前提)。"""

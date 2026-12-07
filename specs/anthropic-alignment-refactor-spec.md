@@ -180,14 +180,21 @@
     **内核换了身份**（规约决策 6/7 的 `current_employee`）⇒ 后端下发一条
     `employee` 事件 ⇒ 前端显示「**现在是谁在答**」（受理人条）。
     载荷：`employee_id` / `display_name` / `title` / `avatar`（**来自包的名册**），
-    ⭐ **空 `employee_id` = 回到主管**（`handoff_to: chief`）⇒ 前端清掉受理人。
+    ⭐ **空 `employee_id` = 回到主管**（`handoff_to: chief`）⇒ 前端清掉受理人；
+    `status`（忙闲点）**只认办公室那套判据**（`app/tasks/office.py`）——
+    ⭐ **只有真在跑（`running`）才给 `busy`**；等审批 / 排队 / 空闲 / 算不出来
+    **一律不下发** ⇒ 前端不画点（不把等待演成日常）。
     ⚠️ **为什么必须显式加**：切片 1 之前后端**真的在**下发这条事件
     （`master:backend/app/api/chat.py:1206`），切片 1 换内核时**没被补回来**
     ⇒ 前端受理人条变成**永远不会亮起的死 UI**（一次**静默的功能回退**）。
     ⚠️ **`role` 事件不恢复**：决策 10 已退役「角色」概念 ⇒ `currentRole`
     保持内核那个固定展示名，**不复活** role 事件。
-    ⇒ 前后端事件类型的**同一份口径**由守卫
-    `backend/tests/test_sse_event_contract_guard.py` 钉住（契约变更必须显式）。
+    ⚠️ **与本表 `stage: identity` 的关系**（两条通道，**别混**）：
+    `step.stage = identity`（`name` = 岗位 id）本来是给**工具时间线**用的
+    「身份切换」条目 —— ⭐ **内核目前没有实现它**（`app/kernel/graph.py` 不发
+    这个 stage）⇒ 身份信号**只由 `employee` 事件承载**（受理人条 + 完整名册字段）。
+    ⇒ 若将来把 `stage: identity` 补上，它是**时间线里的一条条目**，
+    **不是**受理人条的数据来源 ⇒ 两处不许各写一份身份口径。
 
 12. **可观测**：trace 记录 LLM span、工具 span，以及**每次请求的工具定义 token 足迹**（用于判断是否需要按需加载）。
 13. **组织事实记忆**保留：只从 DONE 任务沉淀，注入提示时带条数上限和来源任务 id。

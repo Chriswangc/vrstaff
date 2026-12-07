@@ -161,3 +161,55 @@ class TestEmployeeAnnouncement:
         )
         assert employees[0]["employee_id"] == EMPLOYEE_ID
         assert employees[0]["display_name"] == EMPLOYEE_NAME
+
+
+# ============================================================
+# R5–R7: 忙闲点（status）—— 只认办公室那套判据
+# ============================================================
+
+
+def _make_task(status: str, employee_id: str = EMPLOYEE_ID) -> str:
+    from app.tasks import repo
+
+    repo.ensure_schema()
+    return repo.create_task(
+        title="受理人条忙闲判据自检",
+        employee_id=employee_id,
+        source="webhook",
+        status=status,
+    )
+
+
+@pytest.mark.asyncio
+class TestEmployeeBusyStatus:
+    async def test_no_running_task_means_no_status(self, monkeypatch, tmp_db_path):
+        """⭐ R5：这个岗位**没有在跑**的活 ⇒ **不下发 status**（前端不画点，不猜）。"""
+        chunks = await _run_stream(monkeypatch, [{"tools": {"current_employee": EMPLOYEE_ID}}])
+        employees = _employee_events(chunks)
+        assert employees
+        assert "status" not in employees[0], (
+            f"没有在跑的活却带了 status ⇒ 界面会画一个假的忙碌点: {employees[0]!r}"
+        )
+
+    async def test_running_task_means_busy(self, monkeypatch, tmp_db_path):
+        """⭐ R6：他在**跑**一个活 ⇒ status = busy。"""
+        _make_task("EXECUTING")
+        chunks = await _run_stream(monkeypatch, [{"tools": {"current_employee": EMPLOYEE_ID}}])
+        employees = _employee_events(chunks)
+        assert employees
+        assert employees[0].get("status") == "busy", employees[0]
+
+    async def test_waiting_approval_is_not_busy(self, monkeypatch, tmp_db_path):
+        """⭐⭐ R7：**等审批 ≠ 在忙**（办公室四态的纪律）。
+
+        他只是被审批闸挡住了，其实什么都没在做 ⇒ 把他画成"在忙"就是
+        「把等待演成日常」⇒ **不许**下发 busy。
+        """
+        _make_task("WAITING_APPROVAL")
+        chunks = await _run_stream(monkeypatch, [{"tools": {"current_employee": EMPLOYEE_ID}}])
+        employees = _employee_events(chunks)
+        assert employees
+        assert employees[0].get("status") != "busy", (
+            f"等审批被算成在忙 ⇒ 界面在演日常: {employees[0]!r}"
+        )
+

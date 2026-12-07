@@ -272,6 +272,35 @@ def _transfer_payload(
     }
 
 
+def _employee_busy_status(employee_id: str) -> str:
+    """这个岗位现在**在不在跑**（给受理人条的点用）。
+
+    ⭐ 口径只认**办公室那套判据**（`app/tasks/office.py`）：只有
+    `work_state == "running"` 才算 busy。
+    ⚠️ **为什么不是「有非终态任务就算忙」**：等审批（WAITING_APPROVAL）的人
+    其实**什么都没在做**，他只是被审批闸挡住了 ⇒ 把他画成"在忙"就是
+    「把故障/等待演成日常」—— 本仓库反复警告的那类错误。
+    ⇒ 只有真在跑才给 busy；其余（空闲 / 排队 / 等审批 / 算不出来）
+    **一律不下发 status** ⇒ 前端不画点（不猜）。
+
+    ⚠️ 取不到就**不下发**（返回空串）：宁可没有点，也不要一个错的点。
+    """
+    if not employee_id:
+        return ""
+    try:
+        from app.tasks import repo
+        from app.tasks.office import (
+            WORK_STATE_RUNNING,
+            derive_work_state_from_counts,
+        )
+
+        counts = (repo.employee_status_counts() or {}).get(employee_id) or {}
+        work_state, _waiting = derive_work_state_from_counts(counts)
+        return "busy" if work_state == WORK_STATE_RUNNING else ""
+    except Exception:  # noqa: BLE001 - 取不到就不给点，不让整条流挂掉
+        return ""
+
+
 def _employee_payload(
     employee_id: str, conversation_id: str, task_id: str | None = None
 ) -> dict:
@@ -316,6 +345,10 @@ def _employee_payload(
         payload["display_name"] = view.display_name or employee_id
         payload["title"] = view.title
         payload["avatar"] = view.avatar or employee_id
+    # ⭐ 忙闲点：只认办公室那套判据（只有真在跑才算 busy，见 _employee_busy_status）
+    busy = _employee_busy_status(employee_id)
+    if busy:
+        payload["status"] = busy
     return payload
 
 

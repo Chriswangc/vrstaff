@@ -3081,12 +3081,14 @@ ruff 全绿 / mypy 128 文件全绿。
 而不是删掉那个字典。⭐ 这属于「**判据比现实宽**」的方向 ⇒ 只会**假红**，
 不会假绿 ⇒ 可以接受，但要写下来。
 
-⚠️ **一个连带结论（留给用户决定，本轮不动）**：`EmployeeActivityBar` 读的是
-`activeEmployee`，而 `activeEmployee` 现在**没有任何事件生产者** ⇒
-**「受理人」这一块在生产里已经不可达**（员工动态条只剩动作流水 / 正在调用 /
-等审批横幅）。组件与它的 **14 条**用例仍在（它们现在直接设 store 状态）⇒
-**这是「死 UI」而不是「死代码」**：要么哪天真的下发员工身份（契约变更），
-要么把这一块从界面里摘掉（**宁减勿增**的取向 ⇒ 倾向后者）。**本轮不替用户做这个决定。**
+⚠️ **一个连带结论（**已被 4-9 作废**）**：`EmployeeActivityBar` 读的是
+`activeEmployee`，而 `activeEmployee` 在本节写的时候**没有任何事件生产者** ⇒
+「受理人」这一块在生产里**不可达**。
+⇒ ⭐ **切片 4 · 4-9（§2.42）已经把这条信息流补回来了**（后端在内核换身份时
+下发 `employee` 事件）⇒ 这段结论**只对 4-8 当时成立**，现状见 §2.42。
+⚠️ 保留这段文字是为了**记录当时的判断**：那段推理本身没错（组件与 14 条用例
+都在、但没有生产者 ⇒ 是「死 UI」而不是「死代码」），错的是**把「后端从不下发」
+当成了「从来不下发」** ⇒ 4-9 用 `master` 的历史把这条纠正了。
 
 ### (5) 探针 `backend/scripts/dev/probe_sse_event_contract_red.py`（**6/6 自证红**）
 
@@ -3182,7 +3184,7 @@ ruff 全绿 / mypy 128 文件全绿。
 （不再按意图切角色条）⇒ `currentRole` 保持内核那个固定展示名，**不复活 role 事件**
 （否则等于把决策 10 推翻）。
 
-### (3) 新守卫 `backend/tests/test_chat_employee_event.py`（**4 条**）
+### (3) 新守卫 `backend/tests/test_chat_employee_event.py`（**7 条**）
 
 判据打在**真的 SSE 字节流**上（`_stream_response` 产出的 `data: {...}` 行），
 不是「某个函数被调用了」⇒ 接线断了（函数在、事件没发）时必须红。
@@ -3193,11 +3195,19 @@ ruff 全绿 / mypy 128 文件全绿。
 | **R2** | 同一身份**不重复通告**（否则每步都刷一遍） |
 | **R3** | 切回主管（`current_employee = ""`）⇒ 有一条**空 id** 的 `employee` 事件 |
 | **R4** | 本轮一开始就是某岗位在答 ⇒ **首条**通告就是它 |
+| **R5** | 该岗位**没有在跑**的活 ⇒ **不下发 `status`**（前端不画点，也不猜） |
+| **R6** | 该岗位**在跑**一个活 ⇒ `status == "busy"` |
+| **R7** | ⭐ **等审批 ≠ 在忙**（`WAITING_APPROVAL` ⇒ **不许**给 busy）—— 办公室四态的纪律：把他画成「在忙」就是「把等待演成日常」 |
 
 ⚠️ 替身图用**手写的类**而不是 `MagicMock`（它会自动生成任意属性 ⇒
 `isinstance` 检查与 `astream` 的调用形状都会不可控 —— 项目里踩过这个坑）。
 
-### (4) 探针 `backend/scripts/dev/probe_chat_employee_event_red.py`（**5/5 自证红**）
+⭐ **`status` 只认办公室那套判据**（`app/tasks/office.py::derive_work_state_from_counts`）：
+只有 `work_state == "running"` 才算 busy；等审批 / 排队 / 空闲 / 算不出来
+**一律不下发** ⇒ 前端不画点。⚠️ 「有非终态任务就算忙」是**错的**
+（等审批的人其实什么都没在做）⇒ 探针专门有一条变异打这个口径。
+
+### (4) 探针 `backend/scripts/dev/probe_chat_employee_event_red.py`（**7/7 自证红**）
 
 | 变异 | 期望红在 |
 |---|---|
@@ -3206,9 +3216,24 @@ ruff 全绿 / mypy 128 文件全绿。
 | 同一身份被反复通告（不去重） | R2 |
 | 切回主管时不发空 id | R3 |
 | 请求本来就带 `employee_id` 却不通告 | R4 |
+| ⭐ 忙闲判据放宽成「有非终态任务就算忙」 | R7 |
+| ⭐ 没有在跑的活也硬造一个 `status` | R5 |
 
 ⚠️ 副本布局必须与真实布局同构 ⇒ **`packs/` 必须一起复制**
 （少了它 ⇒ 名册取不到 ⇒ 守卫「红」是因为**环境缺件** ⇒ **假红**）。
+
+### (4.5) ⭐ 端到端证据（比替身图强一档）
+
+`tests_e2e/test_e2e_chat_sse.py`（**真 HTTP + 真内核图 + 真工具执行**）：
+
+| 用例 | 断言 | 适用范围 |
+|---|---|---|
+| `test_employee_chat_is_served_with_identity` | 带 `employee_id` 的请求 ⇒ 流里有 `employee` 事件，**受理人名字来自包的名册** | ⭐ **不依赖 LLM** ⇒ 真模型档 / 离线档都成立 |
+| `test_identity_switch_announces_the_new_employee` | 口令 `ERR-E2E-XFER-EMP` 让假 LLM 调 `transfer_to_employee` ⇒ **中途换身份** ⇒ 通告新的受理人 | ⭐ **只跑离线档**（真模型不会照剧本调这个工具 ⇒ 明确 skip，**不假装它成立**） |
+
+⚠️ 这两条**补回了本文件开头早就写下的设计意图**（「后端修复后会补发 employee 事件;
+这里守住 API 契约: 带 employee_id 的请求必须回到正确受理人」）——
+那条断言在换内核时随事件一起被删掉了，4-9 把事件与断言**一起补回来**。
 
 ### (5) ⭐ 契约守卫也同步改了（这才是它的价值）
 
@@ -3222,14 +3247,15 @@ ruff 全绿 / mypy 128 文件全绿。
 
 | 项 | 结果 |
 |---|---|
-| 后端全量（4 段） | core **3163 passed / 5 skipped / 0 failed**（收集 3168）+ evaluation **134** + learn12 **51** + learn345 **168** ⇒ **合计 3516 passed / 5 skipped / 0 failed**（收集 **3521**） |
-| 新守卫 | `test_chat_employee_event.py` **4 条 passed**；`test_sse_event_contract_guard.py` **6 条 passed** |
-| 新探针 | `probe_chat_employee_event_red.py` **5/5 自证红**；`probe_sse_event_contract_red.py` **6/6 自证红** |
+| 后端全量（4 段，**实测**） | core **3166 passed / 5 skipped / 0 failed**（收集 3171）+ evaluation **134** + learn12 **51** + learn345 **168** ⇒ **合计 3519 passed / 5 skipped / 0 failed**（收集 **3524**）。⚠️ 上一轮那 2 条 failed 是**「终点标尺表过期」**（代码行数变了 ⇒ 落盘产物过期 ⇒ 守卫按设计报红）⇒ 刷新产物（`measure_slice4_final --write`）后**把所有读该产物的守卫都重跑了一遍**（3 个文件 / **34 passed**），并**整体重跑全量**（4 段 exit 全 0）⇒ 上面的数字是**实测**，不是推算 |
+| 新守卫 | `test_chat_employee_event.py` **7 条 passed**；`test_sse_event_contract_guard.py` **6 条 passed** |
+| 新探针 | `probe_chat_employee_event_red.py` **7/7 自证红**；`probe_sse_event_contract_red.py` **6/6 自证红**；`probe_sqlite_connection_hygiene_red.py` **4/4 自证红** |
 | 前端 vitest（全量） | **119 文件 / 1065 条全绿** |
-| E2E 离线档 | **64 passed / 10 skipped**（`chat.py` 改过 ⇒ 必须复跑） |
+| E2E 离线档 | **65 passed / 10 skipped**（比上一轮 **+1** = 4-9 新增的「换身份 ⇒ 通告新受理人」那条；`chat.py` 改过 ⇒ 必须复跑） |
 | 变异锚点 | **970 条**全命中 |
 | ruff / mypy | 全绿 / **128 文件**全绿 |
-| 生成产物 | 已刷新（README backend-3521 / frontend-1133）+ 终点标尺表 `--check` 绿 |
+| 忙闲点的**真链路**交叉验证 | ⭐ R5–R7 **不是**把 `repo` 换掉：**它们在隔离库里真造了任务行**（`repo.create_task(status=...)`）⇒ 走的是**真的** `repo.employee_status_counts()` → **真的** `derive_work_state_from_counts()` ⇒ 判据打在**真链路**上（另在库外做过一次一次性手工交叉验证，同 5 条判据全对；**该脚本未入库**，只作旁证 —— 可复核的证据是 R5–R7 本身）。⚠️ 连接卫生：`repo` 侧两个函数（`ensure_schema` / `employee_status_counts`）都是 `try/finally: conn.close()` ⇒ 忙闲点**不会**漏连接（与 4-7 修的那处同形）。⚠️ 前端**真的**消费这个字段：`chatSseReducer` 把 `status` 映射成 `busy/idle`，`EmployeeActivityBar` 把它当忙碌点传给头像 ⇒ 不是「后端发了没人用」的死数据 |
+| 生成产物 | 已刷新（README backend-**3524** / frontend-1133）+ 终点标尺表 `--check` 绿（E2E 用例数 74 → **75**，后端行数 78698 → **78750**） |
 
 ⚠️ **未跑 ≠ 通过**：`frontend/e2e/entryOutcome.spec.ts`（Playwright）仍**未跑**
 ⇒ 受理人条在**真实浏览器**里长什么样，本轮**没有实测背书**；
