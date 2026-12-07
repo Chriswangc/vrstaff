@@ -60,18 +60,11 @@ beforeEach(() => {
   /* TRANSIENT_RESET 本身在下面被断言, 无需每例重建 */
 })
 
-describe('employee 事件已退役（后端从不下发）', () => {
-  // ⚠️ 2026-12-08（切片 4 · 4-8）：旧版这里断言「employee 事件落成
-  //   activeEmployee / avatar 缺失时回落到 employee_id」。
-  //   实测: 后端 SSE 事件类型全集里**没有** `employee`
-  //   （`app/api/chat.py`: action / approval_required / done / error /
-  //   interrupt / reasoning / replace / sources / step / task / thinking_end /
-  //   thinking_start / token / tool_call / transfer, 共 15 种）⇒ 那两条断言
-  //   固化的是**永远不会发生的契约**。
-  // ⇒ 现在改成退役口径: 收到也不许改状态。
-  //   守卫: backend/tests/test_sse_event_contract_guard.py
-
-  it('收到 employee 事件不许改状态（activeEmployee 仍为 null）', () => {
+describe('employee 事件（受理人条）', () => {
+  // ⭐ 切片 4 · 4-9：这条事件**恢复**了 —— 切片 1 之前后端就在下发
+  //   （`master:backend/app/api/chat.py:1206`），切片 1 换内核时没被补回来
+  //   ⇒ 前端受理人条成了死 UI。4-9 让后端在内核换身份时重新下发。
+  it('落成 activeEmployee', () => {
     const s = play([
       {
         type: 'employee',
@@ -81,6 +74,23 @@ describe('employee 事件已退役（后端从不下发）', () => {
         avatar: 'hr_assistant',
       },
     ])
+    expect(s.activeEmployee).toEqual({
+      employeeId: 'hr_assistant',
+      displayName: 'HR 助理',
+      title: '人事行政专员',
+      avatar: 'hr_assistant',
+      status: undefined,
+    })
+  })
+
+  it('avatar 缺失时回落到 employee_id(保证头像一定有图可映射)', () => {
+    const s = play([{ type: 'employee', employee_id: 'ops' }])
+    expect(s.activeEmployee?.avatar).toBe('ops')
+  })
+
+  it('⭐ 空 employee_id = 回到主管 ⇒ 受理人条清掉', () => {
+    // 后端 `handoff_to: chief` ⇒ 身份切回空串 ⇒ 前端不许留着一个已经不受理的人
+    const s = play([{ type: 'employee', employee_id: 'ops' }, { type: 'employee', employee_id: '' }])
     expect(s.activeEmployee).toBeNull()
   })
 })

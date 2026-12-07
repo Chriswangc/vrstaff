@@ -53,7 +53,7 @@ REDUCER_REL = "frontend/src/stores/chatSseReducer.ts"
 #:   找不到就报 FAIL 而不是假装变红过 —— 那是自欺）。
 MUTATIONS: list[tuple] = [
     (
-        "前端把退役的 role 事件加回来（⇒ 死分支那条必须红）",
+        "前端把退役的 role 事件加回来（⇒ 退役类型那条必须红）",
         REDUCER_REL,
         [(
             "  switch (data.type) {\n",
@@ -61,18 +61,6 @@ MUTATIONS: list[tuple] = [
             "    // 变异: 把已退役的 role 事件分支加回来\n"
             "    case 'role':\n"
             "      return { currentRole: { name: data.role, badge: data.badge } }\n",
-        )],
-        "test_frontend_handles_only_event_types_the_backend_emits",
-    ),
-    (
-        "前端把退役的 employee 事件加回来（⇒ 退役类型那条必须红）",
-        REDUCER_REL,
-        [(
-            "  switch (data.type) {\n",
-            "  switch (data.type) {\n"
-            "    // 变异: 把已退役的 employee 事件分支加回来\n"
-            "    case 'employee':\n"
-            "      return { activeEmployee: { employeeId: data.employee_id } }\n",
         )],
         "test_retired_event_types_are_not_handled_by_the_frontend",
     ),
@@ -85,6 +73,15 @@ MUTATIONS: list[tuple] = [
             "    // 变异: 全新的一条死分支\n"
             "    case 'ghost':\n"
             "      return null\n",
+        )],
+        "test_frontend_handles_only_event_types_the_backend_emits",
+    ),
+    (
+        "⭐ 后端不再下发 employee 事件（前端还在处理 ⇒ 死分支那条必须红）",
+        "backend/app/api/chat.py",
+        [(
+            '"type": "employee",',
+            '"type": "employee_v2",',
         )],
         "test_frontend_handles_only_event_types_the_backend_emits",
     ),

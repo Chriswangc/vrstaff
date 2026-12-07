@@ -7,27 +7,29 @@
 
 ⭐ 为什么要有这条守卫（2026-12-08 实测挖到的）
 ------------------------------------------------
-前端 `stores/chatSseReducer.ts` 里曾经有三条**后端从不下发**的事件分支：
+前端 `stores/chatSseReducer.ts` 里曾经有**后端从不下发**的事件分支：
 
     case 'role':      // 注释写着"后端 ROLE_MAP 每个角色都备了色值"
-    case 'employee':  // 注释写着"后端在 step.data 与本事件里都下发忙闲"
     case 'safety':    // 从来就不是一种事件类型
 
 **实测证据**（不是推断）：
 
 1. 后端 SSE 事件类型全集 = `app/api/chat.py` 里 `_sse({... "type": X ...})` 的
-   AST 扫描结果 = **15 种**（action / approval_required / done / error /
-   interrupt / reasoning / replace / sources / step / task / thinking_end /
-   thinking_start / token / tool_call / transfer）⇒ **没有** role / employee /
-   safety；
+   AST 扫描结果 ⇒ `role` / `safety` **不在**其中；
 2. `git log --all -S'"type": "role"'` **全历史零命中** ⇒ 不是"现在没接上"，
    是**从来没有**（切片 1 换掉旧编排时一并退役）；
 3. 后端只在 `done` / `interrupt` 事件里带一个 `role: KERNEL_ROLE_NAME` **字段**
    —— 那是**字段**，不是**事件类型**。
 
 ⇒ 留着那些分支的后果不是"多几行代码"，而是**一整套幻觉**：
-读代码的人以为后端会下发角色 / 员工身份，于是照着**永远不会发生的契约**
+读代码的人以为后端会下发角色身份，于是照着**永远不会发生的契约**
 写测试、画界面 ⇒ 界面永远显示默认值，而没人知道"数据没到"。
+
+⭐⭐ **`employee` 是例外，它在 4-9 恢复了**（本守卫的**契约快照**里有它）：
+切片 1 之前后端**真的在**下发它（`master:backend/app/api/chat.py:1206`）⇒
+前端的受理人条因此亮着；切片 1 换内核时**没被补回来** ⇒ 那块 UI 变成
+**永远不会亮起的死 UI**。⇒ 4-9 让后端在内核**换身份**时重新下发
+⇒ 契约**显式**改回来（守卫的快照与退役名单一起改 —— 这正是它该干的事）。
 
 ⚠️ 本守卫的判据落在**行**上（`case 'X':`），不是"文里出现过 role" ——
 后者会被注释与 docstring 满足（例如旧注释里就写着 ROLE_MAP）。
@@ -38,7 +40,7 @@
        而不是"顺手加一个事件类型 ⇒ 前端从此漏处理"。
   **R2** ⭐ 前端处理的事件类型 **必须是** 后端会发的类型
        （死分支 = 前端处理面 ⊄ 后端下发面）⇒ 死分支直接判红。
-  **R3** **退役类型**（role / employee / safety）不许出现在前端处理面 ——
+  **R3** **退役类型**（role / safety）不许出现在前端处理面 ——
        把"这些类型已经退役"钉成**事实**，不许悄悄复活。
   **R4** **扫描面自检**：两个集合都必须非空，且前端处理面必须含核心类型
        （token / done / sources）⇒ 防"扫错文件 = 永远绿"。
@@ -75,6 +77,7 @@ BACKEND_SSE_EVENT_TYPES = frozenset(
         "action",
         "approval_required",
         "done",
+        "employee",
         "error",
         "interrupt",
         "reasoning",
@@ -91,7 +94,11 @@ BACKEND_SSE_EVENT_TYPES = frozenset(
 )
 
 #: ⭐ **已退役**的事件类型（后端从不下发；前端不许再处理）
-RETIRED_SSE_EVENT_TYPES = frozenset({"role", "employee", "safety"})
+#:
+#: ⚠️ `employee` **不在**这里了 —— 它在切片 4 · 4-9 **恢复**了
+#:    （切片 1 之前后端就在下发；切片 1 换内核时没被补回来 ⇒ 前端受理人条成了
+#:    死 UI ⇒ 4-9 让后端在内核换身份时重新下发 ⇒ 契约**显式**改回来）。
+RETIRED_SSE_EVENT_TYPES = frozenset({"role", "safety"})
 
 #: 前端做**事件类型分派**的两个文件（纯状态映射 + 有副作用的那一半）
 FRONTEND_DISPATCH_FILES = (

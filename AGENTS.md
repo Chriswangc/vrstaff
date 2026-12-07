@@ -18,7 +18,8 @@
   **4-3 文档瘦身 ✅（本文件 7227 → 403 行；判据沉淀进 `docs/lessons/`，v1 归档进 `docs/archive/`，取舍理由进 `docs/architecture.md`）**
   → 4-4 评测迁移收尾 → 4-5 终测标尺 → **4-6 领域字面量残留清零 ✅（产品代码 0 处 ⇒「换一个垂类不改产品代码」成立）**
   → **4-7 加固 ✅（SQLite 连接泄漏修复 + 连接卫生守卫 + 五个 `__main__` 自检实跑全 OK）**
-  → **4-8 前端 SSE 死分支清零 ✅（`role`/`employee`/`safety` 后端从不下发 ⇒ 删分支 + 跨语言契约守卫）**。
+  → **4-8 前端 SSE 死分支清零 ✅（`role`/`safety` 后端从不下发 ⇒ 删分支 + 跨语言契约守卫）**
+  → **4-9 「谁在答」的信息流补回来 ✅（内核换身份 ⇒ 后端下发 `employee` 事件 ⇒ 前端恢复受理人条）**。
 - ⛔ **未验证的**（skip ≠ 通过）：浏览器级审批回归 4 份 spec 仍 skip（需完整栈）；
   真模型档 48 条被配额挡住；包图谱种子未进真 Neo4j；任务路径上的降级侧车没有产出方。
 
@@ -163,6 +164,7 @@ cd backend && python scripts/dev/probe_pack_golden_checks_red.py
 cd backend && python scripts/dev/probe_domain_literal_scan_red.py   # 领域字面量守卫（5/5）
 cd backend && python scripts/dev/probe_sqlite_connection_hygiene_red.py   # 连接卫生守卫（4/4）
 cd backend && python scripts/dev/probe_sse_event_contract_red.py   # 前端 SSE 契约守卫（6/6）
+cd backend && python scripts/dev/probe_chat_employee_event_red.py   # 换身份⇒employee 事件守卫（5/5）
 
 # 测试
 cd backend && pytest tests/

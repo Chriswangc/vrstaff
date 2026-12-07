@@ -272,6 +272,53 @@ def _transfer_payload(
     }
 
 
+def _employee_payload(
+    employee_id: str, conversation_id: str, task_id: str | None = None
+) -> dict:
+    """构造一条 `employee` 事件（**受理人条**）。
+
+    ⭐ 为什么要有它（切片 4 · 4-9）：切片 1 之前，后端在「员工受理」时会下发
+    `employee` 事件（见 `master:backend/app/api/chat.py:1206`，当时的注释写着
+    「员工受理就是角色，这里补发」）⇒ 前端的**受理人条**与**角色条**因此亮着。
+    切片 1 换成单 agent 内核后**这条事件没有被补回来** ⇒ 前端那块 UI 变成
+    **永远不会亮起的死 UI**（内核其实知道身份：决策 6/7 的 `current_employee`）。
+
+    ⇒ 现在把它**补回来**：内核换了身份 ⇒ SSE 层认出来 ⇒ 告知前端「现在是谁在答」。
+    ⚠️ **只补 `employee`，不补 `role`**：规约决策 10 已经退役「角色」概念
+    （不再按意图切角色条）⇒ `currentRole` 保持内核那个固定展示名，不复活 role 事件。
+
+    ⭐ 名册字段来自**包**（`app/packs/employees.py`，名册由包派生）⇒
+    换垂类不用改这里。查不到这个 id 时**照实发 id 本身**（前端据此显示 id），
+    不编一个名字。
+    """
+    payload: dict = {
+        "type": "employee",
+        "employee_id": employee_id,
+        "display_name": employee_id,
+        "title": "",
+        "avatar": employee_id,
+        "task_id": task_id or None,
+        "conversation_id": conversation_id,
+    }
+    if not employee_id:
+        # ⭐ 空 id = **回到主管**（`handoff_to: chief` ⇒ 身份切回空串）
+        #   ⇒ 前端据此把受理人条清掉（而不是留着一个已经不受理的人）。
+        payload["display_name"] = ""
+        payload["avatar"] = ""
+        return payload
+    try:
+        from app.packs.employees import load_employees
+
+        view = load_employees().get(employee_id)
+    except Exception:  # noqa: BLE001 - 名册取不到不该让整条流挂掉
+        view = None
+    if view is not None:
+        payload["display_name"] = view.display_name or employee_id
+        payload["title"] = view.title
+        payload["avatar"] = view.avatar or employee_id
+    return payload
+
+
 async def _get_graph_for_stream():
     """获取流式用图 (模块级 seam — 测试 patch 点)
 
@@ -794,6 +841,14 @@ async def _stream_response(
         #   切到任务台却找不到对应任务。
         #   task_id 由调用方(worker 派单路径)传入; 普通问答没有, 不推。
         _announced_employee = ""
+        if employee_id:
+            # ⭐ 本轮**一开始**就是某个岗位在答（员工工作台入口带过来，
+            #   见 `_stream_response` 的 `employee_id` 参数）⇒ 立刻通告，
+            #   否则前端在第一轮就不知道「谁在答」。
+            #   ⚠️ 记进 `_announced_employee` ⇒ 后面内核若切到**别的**身份，
+            #     仍会再通告一次（不会重复通告同一个身份）。
+            _announced_employee = employee_id
+            yield _sse(_employee_payload(employee_id, conversation_id, task_id))
         if task_id:
             yield _sse({
                 "type": "task",
@@ -868,6 +923,20 @@ async def _stream_response(
             # ---- 节点返回值（检索结果 / 合规结果 / 最终答案）----
             if kind == "state":
                 node_output = payload or {}
+                # ⭐ 身份切换的通告（切片 4 · 4-9）：内核换了身份 ⇒ 前端要显示
+                #   「现在是谁在答」。
+                #   ⚠️ 判据落在 **`current_employee` 这个键真的出现了** ——
+                #     `tools` 节点只有在**发生了切换**时才把它写进返回值
+                #     （决策 7）⇒ 出现即"刚换过身份"，不需要另找信号。
+                #   ⚠️ `_announced_employee` 记着**上一轮**通告过的身份 ⇒
+                #     同一个身份不会被反复通告（否则每步都刷一遍）。
+                if "current_employee" in node_output:
+                    _new_employee = str(node_output.get("current_employee") or "")
+                    if _new_employee != _announced_employee:
+                        _announced_employee = _new_employee
+                        yield _sse(
+                            _employee_payload(_new_employee, conversation_id, task_id)
+                        )
                 # 引用溯源：检索节点的 merged 带来源元数据 → 收集
                 # （state 的 retrieval_results 是**覆盖式**的 ⇒ 只留最后一个）
                 retrieval = node_output.get("retrieval_results") or {}

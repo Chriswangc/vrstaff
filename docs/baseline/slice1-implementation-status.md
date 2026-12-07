@@ -3012,6 +3012,17 @@ ruff 全绿 / mypy 128 文件全绿。
 
 ## 2.41 ⭐ 2026-12-08 第二十二轮：切片 4 · 4-8 —— **前端 SSE 死分支清零 + 跨语言契约守卫**
 
+> ⚠️⚠️ **本节已被切片 4 · 4-9（§2.42）部分修正** —— 读本节时请先看这条：
+> ① 4-8 判定 `employee` 是「后端从不下发 ⇒ 死分支」**这个事实没错**，
+>    但 4-9 查到 **master（切片 1 之前）后端是真的在下发它的**
+>    ⇒ 真正的结论是「**切片 1 换内核时被静默删掉了**（一次功能回退）」，
+>    而不是「从来没工作过」；
+> ⇒ 4-9 把这条事件**恢复**了（后端在内核换身份时重新下发）⇒
+>    本节提到的「`case 'employee':` 已删」「`activeEmployee` 恒为 null」
+>    「退役名单含 employee」「探针第 2 条变异」**均已作废**，
+>    现状见 §2.42 与 `docs/baseline/guard-ledger.md` 的对应行。
+> ② `role` / `safety` 两条**仍然退役**（决策 10 退役角色概念）—— 本节对它们的判定不变。
+
 ### (1) 为什么要有这一轮（缺口是什么）
 
 §2.40(9) 记下了一条**已实测**的事实：前端 `stores/chatSseReducer.ts` 里有
@@ -3037,7 +3048,7 @@ ruff 全绿 / mypy 128 文件全绿。
 
 | 文件 | 改动 |
 |---|---|
-| `frontend/src/stores/chatSseReducer.ts` | 删掉 `case 'role':`（含「后端 ROLE_MAP 每个角色都备了色值」那段**过期注释**）、`case 'employee':`、`case 'safety':`；文件头补一段「退役事件类型不许再处理」的说明 |
+| `frontend/src/stores/chatSseReducer.ts` | 删掉 `case 'role':`（含「后端 ROLE_MAP 每个角色都备了色值」那段**过期注释**）、`case 'employee':`、`case 'safety':`；文件头补一段「退役事件类型不许再处理」的说明（⭐ **`case 'employee':` 在 4-9 被**恢复**了** —— 它在切片 1 之前是真的在下发的 ⇒ 见 §2.42） |
 | `frontend/src/stores/chat.ts` | `currentRole` 的默认值加注「**没有事件会写它**」；`activeEmployee` 的注释改成「`employee` 事件已退役 ⇒ 恒为 null」 |
 | `frontend/tests/chatStoreThinking.test.ts` | 「role 事件的 color 透传」两条 ⇒ 改成**退役口径**（收到 role 事件不许改状态）+ 一条默认值与后端 `KERNEL_ROLE_NAME` 一致的自检 |
 | `frontend/tests/chatStoreEmployeeEvents.test.ts` | 「employee 事件」两条 ⇒ 改成退役口径；「role 仍能落」⇒ 改成退役口径；「thinking_start 清空全部瞬时态」原来用 `employee` 事件把状态**弄脏** ⇒ 改用 `action`（后端真的会发） |
@@ -3053,7 +3064,7 @@ ruff 全绿 / mypy 128 文件全绿。
 |---|---|
 | **R1** | 后端会发的事件类型 == **钉死的契约快照**（15 种）⇒ 改契约必须是**显式**动作（后端加事件类型 ⇒ 前端会漏处理 ⇒ 静默失败） |
 | **R2** | ⭐ **前端处理的事件类型必须是后端会发的类型** ⇒ 死分支直接判红 |
-| **R3** | **退役类型**（`role` / `employee` / `safety`）不许出现在前端处理面 ⇒ 把「已退役」钉成事实 |
+| **R3** | **退役类型**（`role` / `safety`）不许出现在前端处理面 ⇒ 把「已退役」钉成事实（⭐ **4-9 把 `employee` 移出了退役名单** —— 它在切片 1 之前是**真的在下发**的，4-9 把它补回来 ⇒ 见 §2.42） |
 | **R4** | **扫描面自检**：两个集合都非空 + 前端处理面含核心类型（`token` / `done` / `sources`）⇒ 防「扫错文件 = 永远绿」 |
 | **R5** | ⭐ **反向自检**：判据本体必须**能报出**死分支（喂合成集合 ⇒ 必须报）⇒ 否则 R2 是许愿 |
 | **R6** | **事件类型分派面**不许长出第三个文件（`switch (data.type)` 只允许出现在 `chatSseReducer.ts` / `chat.ts`）⇒ 防「新增一个文件处理事件 ⇒ 扫不到」 |
@@ -3135,6 +3146,94 @@ ruff 全绿 / mypy 128 文件全绿。
 （台账两节 / 守卫台账两行 / AGENTS.md / README / 终点标尺产物）⇒ 拆开会留下
 「文档先于代码」或「代码先于文档」的半截状态 ⇒ 合在一起更诚实。
 ⇒ **台账里 §2.40 = 4-7、§2.41 = 4-8 仍分节记**；git log 上是**一次**提交。
+
+## 2.42 ⭐ 2026-12-08 第二十三轮：切片 4 · 4-9 —— **「谁在答」的信息流补回来**（employee 事件恢复）
+
+### (1) 为什么要有这一轮（缺口是一个**真实的功能回退**）
+
+§2.41（4-8）把前端的 `role` / `employee` / `safety` 三条死分支删掉了 —— 那本身是对的
+（后端确实从不下发它们）。但删的时候顺手查了历史，发现**更严重的一件事**：
+
+> `git grep 'type.*employee' master -- backend/app/api` ⇒
+> **master（切片 1 之前）里后端是发过 `employee` 事件的**
+> （`master:backend/app/api/chat.py:1206`，当时的注释原文：
+> 「⭐ 同时切角色条: 员工分支**不经过 intent_recognition** … **员工受理就是角色**, 这里补发」）
+
+⇒ **不是「从来没工作过」，而是切片 1 换内核后被静默删掉了** ⇒
+用户对着「财务专员」提问，却**看不到是谁在答**（前端受理人条永远不亮）。
+⇒ 这是一条**功能回退**，而内核其实知道身份（规约决策 6/7 的 `current_employee`）。
+
+⇒ **用户拍板**：补回信息流（后端在身份切换时下发 `employee` 事件，
+前端恢复受理人条），而不是「承认不要了」。
+
+### (2) 改动
+
+| 位置 | 改动 |
+|---|---|
+| `backend/app/api/chat.py`（新 `_employee_payload`） | 构造 `employee` 事件载荷：**display_name / title / avatar 来自包的名册**（`app/packs/employees.py`，名册由包派生 ⇒ 换垂类不用改这里）；查不到这个 id 时**照实发 id 本身**，不编名字 |
+| `backend/app/api/chat.py`（SSE 循环） | 在 `kind == "state"` 分支里认身份切换：判据落在 **`current_employee` 这个键真的出现了**（`tools` 节点只在**发生了切换**时才把它写进返回值，决策 7）⇒ 出现即「刚换过身份」；用 `_announced_employee` 去重 |
+| `backend/app/api/chat.py`（流开头） | 本轮**一开始**就是某岗位在答（员工工作台入口带的 `employee_id`）⇒ **立刻**通告（否则第一轮用户就不知道谁在答） |
+| `frontend/src/stores/chatSseReducer.ts` | 恢复 `case 'employee':`；⭐ **空 `employee_id` = 回到主管** ⇒ `activeEmployee` 置 null（不留着一个已经不受理的人）；`status` 不猜（后端没下发就不显示状态灯） |
+| `frontend/src/stores/chat.ts` | `activeEmployee` 的注释改回「由 `employee` 事件写入」 |
+| `frontend/tests/*` | `chatStoreEmployeeEvents` 的 employee 用例改回**真实通路**（喂事件）+ 新增「空 id ⇒ 清受理人」一条；`employeeActivityBar` 的 4 条改回喂事件（**用例名一个没改** ⇒ 覆盖矩阵与锚点不受影响） |
+| `backend/tests/test_sse_event_contract_guard.py` | ⭐ **契约显式改回来**：`employee` 进后端下发快照（15 → **16** 种），从退役名单里移出（退役只剩 `role` / `safety`）⇒ **这正是这条守卫该干的事**：契约变更必须显式，且前后端一起改 |
+
+⚠️ **只补 `employee`，不补 `role`**：规约决策 10 已退役「角色」概念
+（不再按意图切角色条）⇒ `currentRole` 保持内核那个固定展示名，**不复活 role 事件**
+（否则等于把决策 10 推翻）。
+
+### (3) 新守卫 `backend/tests/test_chat_employee_event.py`（**4 条**）
+
+判据打在**真的 SSE 字节流**上（`_stream_response` 产出的 `data: {...}` 行），
+不是「某个函数被调用了」⇒ 接线断了（函数在、事件没发）时必须红。
+
+| 判据 | 钉住的性质 |
+|---|---|
+| **R1** | 内核换成某岗位 ⇒ 流里有一条 `employee` 事件，且 **display_name / title 来自包的名册**（不是硬编码） |
+| **R2** | 同一身份**不重复通告**（否则每步都刷一遍） |
+| **R3** | 切回主管（`current_employee = ""`）⇒ 有一条**空 id** 的 `employee` 事件 |
+| **R4** | 本轮一开始就是某岗位在答 ⇒ **首条**通告就是它 |
+
+⚠️ 替身图用**手写的类**而不是 `MagicMock`（它会自动生成任意属性 ⇒
+`isinstance` 检查与 `astream` 的调用形状都会不可控 —— 项目里踩过这个坑）。
+
+### (4) 探针 `backend/scripts/dev/probe_chat_employee_event_red.py`（**5/5 自证红**）
+
+| 变异 | 期望红在 |
+|---|---|
+| 后端不再通告身份 | R1 |
+| 通告了但名字写死（不读包的名册） | R1 |
+| 同一身份被反复通告（不去重） | R2 |
+| 切回主管时不发空 id | R3 |
+| 请求本来就带 `employee_id` 却不通告 | R4 |
+
+⚠️ 副本布局必须与真实布局同构 ⇒ **`packs/` 必须一起复制**
+（少了它 ⇒ 名册取不到 ⇒ 守卫「红」是因为**环境缺件** ⇒ **假红**）。
+
+### (5) ⭐ 契约守卫也同步改了（这才是它的价值）
+
+`test_sse_event_contract_guard.py` 的**快照与退役名单**一起改：
+`employee` 进快照、退出退役名单 ⇒ 探针里也加了一条对应变异
+「⭐ 后端不再下发 employee 事件（前端还在处理 ⇒ 死分支那条必须红）」。
+
+⇒ **契约变更从此是「显式的一处改动」**，而不是「两边悄悄对不上」。
+
+### (6) 实测（本机，2026-12-08）
+
+| 项 | 结果 |
+|---|---|
+| 后端全量（4 段） | core **3163 passed / 5 skipped / 0 failed**（收集 3168）+ evaluation **134** + learn12 **51** + learn345 **168** ⇒ **合计 3516 passed / 5 skipped / 0 failed**（收集 **3521**） |
+| 新守卫 | `test_chat_employee_event.py` **4 条 passed**；`test_sse_event_contract_guard.py` **6 条 passed** |
+| 新探针 | `probe_chat_employee_event_red.py` **5/5 自证红**；`probe_sse_event_contract_red.py` **6/6 自证红** |
+| 前端 vitest（全量） | **119 文件 / 1065 条全绿** |
+| E2E 离线档 | **64 passed / 10 skipped**（`chat.py` 改过 ⇒ 必须复跑） |
+| 变异锚点 | **970 条**全命中 |
+| ruff / mypy | 全绿 / **128 文件**全绿 |
+| 生成产物 | 已刷新（README backend-3521 / frontend-1133）+ 终点标尺表 `--check` 绿 |
+
+⚠️ **未跑 ≠ 通过**：`frontend/e2e/entryOutcome.spec.ts`（Playwright）仍**未跑**
+⇒ 受理人条在**真实浏览器**里长什么样，本轮**没有实测背书**；
+但「后端确实下发了这条事件」这一半，已由新守卫的**字节流级**断言覆盖。
 
 ## 3. 尚未完成（切片 1 的剩余部分）
 

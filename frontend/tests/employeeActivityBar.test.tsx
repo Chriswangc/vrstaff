@@ -26,38 +26,6 @@ function feed(...events: any[]) {
   for (const e of events) useChatStore.getState().handleSSEEvent(e)
 }
 
-/**
- * ⭐ 直接把「受理人」写进 store（**不走 SSE 事件**）。
- *
- * ⚠️ 为什么不用 `feed({ type: 'employee', ... })`（2026-12-08 · 切片 4 · 4-8）：
- *   `employee` 事件**后端从不下发**（事件类型全集见 `app/api/chat.py` 的 AST
- *   扫描 = 15 种，`git log --all -S'"type": "employee"'` 全历史零命中）
- *   ⇒ 前端已删掉那条分支（死分支）。
- *   ⇒ 继续喂它 = 让测试**假装**一条契约存在 ⇒ 而真跑时受理人永远不出现
- *   ⇒ 这个文件自己开头就写着"后端压根不发 employee 事件"，却还在喂它。
- *
- * ⇒ 组件的契约是「**给定 activeEmployee 就渲染**」⇒ 直接设状态测它，
- *   SSE 映射那一层由退役口径守卫负责
- *   （`backend/tests/test_sse_event_contract_guard.py`）。
- */
-function setEmployee(employee: {
-  employee_id: string
-  display_name: string
-  title?: string
-  avatar?: string
-  status?: 'busy' | 'idle'
-}) {
-  useChatStore.setState({
-    activeEmployee: {
-      employeeId: employee.employee_id,
-      displayName: employee.display_name,
-      title: employee.title ?? '',
-      avatar: employee.avatar ?? employee.employee_id,
-      status: employee.status,
-    },
-  })
-}
-
 beforeEach(() => {
   useChatStore.getState().resetTransient()
   cleanup()
@@ -70,7 +38,7 @@ describe('空态', () => {
   })
 
   it('resetTransient 之后回到空态', () => {
-    setEmployee({ employee_id: 'ops', display_name: '运营专员' })
+    feed({ type: 'employee', employee_id: 'ops', display_name: '运营专员' })
     const first = render(<EmployeeActivityBar />)
     expect(first.container.querySelector('[data-testid="employee-activity"]')).toBeTruthy()
     first.unmount()
@@ -85,7 +53,8 @@ describe('空态', () => {
 
 describe('受理人', () => {
   it('显示员工姓名', () => {
-    setEmployee({
+    feed({
+      type: 'employee',
       employee_id: 'hr_assistant',
       display_name: 'HR 助理',
       title: '人事行政专员',
@@ -97,7 +66,7 @@ describe('受理人', () => {
   })
 
   it('⭐ 忙碌时状态点带 status-dot-live(唯一的辉光位置之一)', () => {
-    setEmployee({ employee_id: 'ops', display_name: '运营专员', status: 'busy' })
+    feed({ type: 'employee', employee_id: 'ops', display_name: '运营专员', status: 'busy' })
     const { container } = render(<EmployeeActivityBar />)
     expect(container.querySelector('.status-dot-live')).toBeTruthy()
   })
@@ -192,8 +161,9 @@ describe('⭐ 审批提示 —— 规格 §6.5 的兑现点', () => {
 
 describe('全链路: 事件 → 界面', () => {
   it('⭐ 一次完整的审批往返在界面上依次可见', () => {
-    // 1) 员工受理（⚠️ `employee` 事件已退役 ⇒ 直接设状态，见 setEmployee 的说明）
-    setEmployee({
+    // 1) 员工受理
+    feed({
+      type: 'employee',
       employee_id: 'finance',
       display_name: '财务专员',
       title: '费用报销归口岗', // 故意与 display_name 不同: 两者同名字符串会让

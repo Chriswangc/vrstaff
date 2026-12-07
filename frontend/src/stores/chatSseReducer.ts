@@ -17,19 +17,23 @@
  * 本模块对它们返回 null, 表示"我不处理"。
  *
  * ⭐⭐ **退役的事件类型不许再处理**（切片 4 · 4-8, 2026-12-08）
- *   `role` / `employee` / `safety` 这三个事件类型**后端从来不发**:
- *   · `role` / `employee` —— 切片 1 换掉旧编排时一并退役（后端 SSE 事件类型
- *     全集见 `app/api/chat.py`：`action / approval_required / done / error /
+ *   `role` / `safety` 这两个事件类型**后端从来不发**:
+ *   · `role` —— 切片 1 换掉旧编排时一并退役（后端 SSE 事件类型全集见
+ *     `app/api/chat.py`：`action / approval_required / done / employee / error /
  *     interrupt / reasoning / replace / sources / step / task / thinking_end /
- *     thinking_start / token / tool_call / transfer`, 共 15 种）;
- *     旧代码在这里留着分支, 注释还写着"后端 ROLE_MAP 每个角色都备了色值" ——
- *     那是**切片 0 之前的世界**。
+ *     thinking_start / token / tool_call / transfer`）; 旧代码在这里留着分支,
+ *     注释还写着"后端 ROLE_MAP 每个角色都备了色值" —— 那是**切片 0 之前的世界**。
+ *     ⚠️ 规约决策 10 已退役「角色」概念 ⇒ **不复活** role 事件。
  *   · `safety` —— 从来就不是一种事件类型, 只是"返回 null"的一行。
- *   ⇒ 留着它们的后果: 读代码的人以为后端会下发角色/员工身份, 于是照着
+ *   ⇒ 留着它们的后果: 读代码的人以为后端会下发角色身份, 于是照着
  *   **永远不会发生的契约**写测试、画界面 ⇒ 一整套"功能做了但数据没到"
  *   的幻觉。⇒ 全部删掉; 不认识的事件走 `default` 返回 null（不改状态）。
  *   ⇒ 后端守卫 `backend/tests/test_sse_event_contract_guard.py` 钉住这条：
  *     **前端处理的事件类型必须是后端会发的类型**（不许有死分支）。
+ *
+ * ⭐ `employee` 事件是**恢复**的（切片 4 · 4-9）：它在切片 1 之前是**真的在
+ *   下发**的，切片 1 换内核时**没被补回来** ⇒ 前端受理人条成了死 UI。
+ *   ⇒ 4-9 让后端在**内核换身份**时重新下发它 ⇒ 这里恢复处理。
  */
 
 import type {
@@ -177,7 +181,27 @@ export function reduceSseState(state: SseSlice, data: any): Partial<SseSlice> | 
       }
 
     // ── 前端重构 P3: 员工与动作事件 ──────────────────────────────────
-    // ⚠️ `employee` 事件已退役（后端从不下发）⇒ 分支已删, 见文件头说明。
+    // ⭐ `employee` 事件（切片 4 · 4-9 **恢复**）：
+    //   它在切片 1 之前是**真的在下发**的（`master:backend/app/api/chat.py:1206`
+    //   当时的注释写着「员工受理就是角色，这里补发」）⇒ 前端的受理人条因此亮着。
+    //   切片 1 换内核后这条事件没被补回来 ⇒ 受理人条变成**永远不会亮起的死 UI**。
+    //   ⇒ 4-9 把后端的通告补回来（内核换身份 ⇒ 下发）⇒ 这里恢复处理。
+    //   ⚠️ **空 `employee_id` = 回到主管**（`handoff_to: chief`）⇒ 清掉受理人。
+    case 'employee':
+      if (!data.employee_id) {
+        return { activeEmployee: null }
+      }
+      return {
+        activeEmployee: {
+          employeeId: data.employee_id,
+          displayName: data.display_name ?? '',
+          title: data.title ?? '',
+          // avatar 缺失时回落到 employee_id, 保证头像一定有图可映射
+          avatar: data.avatar ?? data.employee_id,
+          // ⭐ status 不猜: 后端没下发就不显示状态灯（"认不出来时按 undefined, 不猜"）
+          status: data.status === 'busy' || data.status === 'idle' ? data.status : undefined,
+        },
+      }
 
     case 'task':
       // ⭐ task_id 此前**从不**出现在任何事件里, 前端无法把一条对话和一个

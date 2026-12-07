@@ -165,9 +165,8 @@ interface ChatState {
   stopNotice: boolean
   /**
    * 当前受理的员工。
-   * ⚠️ 2026-12-08（切片 4 · 4-8）：`employee` 事件已退役（后端从不下发）
-   *   ⇒ 这个字段现在**恒为 null**（员工动态条因此不显示头像）。
-   *   保留它是因为 UI 读它；哪天后端要下发员工身份，前端必须同时改 SSE 契约。
+   * ⭐ 由 `employee` 事件写入（切片 4 · 4-9 恢复）: 后端在内核**换身份**时
+   *   下发（`handoff_to: chief` ⇒ 空 id ⇒ 这里回到 null = 走主管）。
    */
   activeEmployee: ActiveEmployee | null
   /** 动作流水 (action / tool_call 事件), 按发生顺序追加 */
