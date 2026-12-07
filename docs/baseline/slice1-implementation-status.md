@@ -2813,7 +2813,10 @@ ruff 全绿 / mypy 128 文件全绿。
   包图谱种子未进真 Neo4j / CI 上的 `--suite wall` 未在真实 CI 跑过 /
   旧矩阵其余 853 条不再进 CI 必跑。
 
-### (9) ⭐ 本轮**顺手抓到**的已知残留（**实测到**，未修）
+### (9) ⭐ 本轮**顺手抓到**的已知残留（**实测到**，当时未修）
+
+> ⚠️ **本节记录的是 4-6 当时的现场**。⭐ **已在切片 4 · 4-7（§2.40）修掉并实测复跑通过**
+> ⇒ 下面的「未修」是**当时**的状态，**不是现状**。
 
 **`app/actions/resume.py` 的 `__main__` 自检在 Windows 上跑不出结论。**
 
@@ -2824,7 +2827,7 @@ ruff 全绿 / mypy 128 文件全绿。
   **与 4-6 的改动无关**（是**既有缺陷**）。
 - **本轮修掉的一半**：改成 `TemporaryDirectory(..., ignore_cleanup_errors=True)`
   ⇒ 只吞**清理**错误、不吞自检断言 ⇒ **结论能被看见了**。
-- ⚠️ **露出来的另一半（未修）**：结论是 **FAIL** ——
+- ⚠️ **露出来的另一半（当时未修）**：结论是 **FAIL** ——
   「批准恢复后任务应 DONE，实际 … FAILED / verdict:『计划尚未全部通过，不能收敛为 DONE』」。
   根因 = **自检的期望过期**（切片 3 之后 `harness_run._finalize` 有「计划没全通过不许判 DONE」
   这条承重闸，而自检建的任务**没有计划**）⇒ **过期剧本，不是产品缺陷**
@@ -2835,6 +2838,303 @@ ruff 全绿 / mypy 128 文件全绿。
   `app.memory.org_facts` / `app.tasks.repo`（四个都是 **OK**，exit 0）。
   ⚠️ 它们**平时没人跑**（pytest 跑的是 `tests/`，不是这些模块当脚本）⇒
   ⇒ **「测试全绿」不等于「自检脚本还活着」** —— 本轮是**第一次**把它们真跑一遍。
+
+⭐ **4-7 的结论（2026-12-08）**：本节记的两处「当时未修」**全部清零** ——
+① **根因已定位**（不是「不知道哪个连接还开着」）：`app/api/conversation.py::_ConnMgr.ensure_db`
+的**提前 return 路径不关连接** ⇒ **真缺陷**，已修（§2.40(2)(3)）；
+② **自检期望已按现行契约重写**（夹具给「一步已通过」的计划 ⇒ DONE 是唯一正确终态）⇒
+自检**实跑 exit 0**；⇒ 同时**去掉了临时加的 `ignore_cleanup_errors=True`**（恢复真口径）。
+
+## 2.40 ⭐ 2026-12-08 第二十一轮：切片 4 · 4-7 —— **SQLite 连接泄漏修复 + 自检剧本回正**
+
+### (1) 为什么要有这一轮（缺口是什么）
+
+§2.39(9) 记了一条**当时未修**的残留：`app/actions/resume.py` 的 `__main__` 自检
+在 Windows 上**跑不出结论**（清理临时库时抛 `PermissionError`）。
+
+⚠️ **表面上**它是「一个自检脚本坏了」；**实际上**它背后藏着**一个真缺陷**：
+**连接开了不关**。本轮把根因挖到底 ⇒ 顺手把两件事都修掉。
+
+### (2) ⭐ 根因（实测定位，不是猜）
+
+| 步骤 | 做法 | 结果 |
+|---|---|---|
+| 1 | 复现 | `resume.py` 自检在 `TemporaryDirectory` 清理阶段抛 `PermissionError`（`.db` 删不掉） |
+| 2 | 排除「与 4-6 改动有关」 | 把 4-6 改过的两处值**临时改回原值**再跑 ⇒ **同样崩** ⇒ 是**既有缺陷** |
+| 3 | 定位「谁还开着连接」 | `gc.get_referrers` 对 `sqlite3.Connection` 的归属**不可靠** ⇒ 改用**记录 `sqlite3.connect` 的调用栈**（`traceback.extract_stack()`），再数「还能 `execute` 的连接」 | 
+| 4 | 收窄到一条路径 | 触发点是 `app/tasks/task_context.py::permitted_doc_ids_for` → `list_documents()` → `_ensure_documents_table()` + `get_db()` ⇒ **每次两次 connect** |
+| 5 | ⭐ 定位到真凶 | `app/api/conversation.py::_ConnMgr.ensure_db()`：`conn = self.connect()` 之后，**`if self._initialized: return` 这条路不关连接**；而 `conn.close()` 只写在**正常路径**的末尾 ⇒ **`_initialized` 为真之后（也就是第一次之后的所有调用）每次都漏一个连接** |
+
+⚠️ **`_ConnMgr.connect()` 每次返回的是新连接**（调用方负责 close）⇒ 这个「调用方负责」
+的约定在 `ensure_db` 里**只兑现了一半**。
+
+### (3) 修法（结构性，不是打补丁）
+
+`ensure_db` 改成 `try:` / `finally: conn.close()` ⇒ **统一关闭**：
+
+- 提前 return 那条路**自动被 finally 覆盖**；
+- 正常路径的 `conn.close()` 从函数体末尾**移进 finally**（不重复关）；
+- 未来**任何人**再往这个函数里加一条 early return ⇒ **不会再漏连接**。
+
+⚠️ 同时**恢复了真口径**：`app/actions/resume.py` 里临时加的
+`TemporaryDirectory(..., ignore_cleanup_errors=True)` **被去掉** ⇒
+**清理失败就该红，不该被吞掉**（根因已修 ⇒ 吞错误的借口不存在了）。
+
+⭐ **实测证据（修前 → 修后）**：修前 `permitted_doc_ids_for` 之后有 **1 个未关闭连接**
+⇒ 临时库**删不掉**；修后 **0 个未关闭连接** ⇒ **临时库可以删掉**。
+
+### (4) ⭐ 自检剧本回正（按现行契约，不是把断言改绿）
+
+`app/actions/resume.py::__main__` 的夹具任务**原来没有计划** ⇒ 批准后重入时
+`harness.next_step()` 返回 None ⇒ 直接进 VERIFYING ⇒ 但
+`harness_run._finalize` 有「**计划没全通过不许判 DONE**」这条承重闸 ⇒ 收敛到 **FAILED**。
+
+⇒ **这不是产品缺陷，是过期剧本**：现行契约下，**有计划且全通过**才是 DONE 的前提。
+⇒ 修法 = **给夹具补一个「一步、已通过」的计划**（`repo.set_plan`）⇒
+重入时 `next_step` 返回 None ⇒ 进 VERIFYING ⇒ 按契约收敛到 **DONE**。
+
+⚠️ **判据没有被放宽**：期望仍是 `status == "DONE"`；变的是**夹具**（让它满足前提），
+不是**判据**（迁就现状）。**改断言去迎合现状 = 把守卫改绿** —— 本轮没干这件事。
+
+### (5) 新守卫 `backend/tests/test_sqlite_connection_hygiene_guard.py`（**3 条用例**）
+
+| 判据 | 落在哪条用例 | 钉住的性质 |
+|---|---|---|
+| **R1-a** | 用例 1 | `ensure_db()` **首次**调用（建表那条路）开出来的连接**必须已关闭**（`execute` 抛 `ProgrammingError` 即已关） |
+| **R1-b** | 用例 2 | ⭐ `ensure_db()` **第二次**调用（`_initialized` 已为真 ⇒ **提前 return 那条路**）开出来的连接**也必须已关闭** |
+| **R2** | 用例 3 | **AST 兜底**：`ensure_db` 必须把 `close` 放进 **`finally`**（⇒ 新加的 early return 自动被覆盖） |
+| **R3** | 用例 1 / 用例 2 **内**的反向自检 | 夹具**真的拦到了连接**（记录数 ≥ 1）⇒ 否则 monkeypatch 失效会让 R1 **恒绿**（守卫成了许愿） |
+
+⚠️ **为什么不用「函数体里出现过 close」这种判据**：那条 close **明明在函数体里**，
+只是只覆盖了一半路径 ⇒ 那种判据**抓不到**这个 bug ⇒ 必须用**行为判据**（两条路径各自验）
++ **结构判据**（finally）双保险。
+
+### (6) ⭐ 探针实测抓到的**假绿**（守卫自己差点是装饰）
+
+初版守卫**只测了一次调用**，靠 monkeypatch 把 `_initialized` 设成 True。
+⇒ **实测发现**：`_ConnMgr.connect()` 在**路径变化时会把 `_initialized` 置回 False** ⇒
+⇒ 硬设 True 之后调 `ensure_db()`，`connect()` 先把它打回 False ⇒
+**`if self._initialized: return` 根本没被走到** ⇒ 测的其实是正常路径 ⇒
+探针的变异「提前 return 不关连接」**照样绿** ⇒ **守卫是装饰**。
+
+⇒ **修法**：守卫改成**连续调两次**（第一次建表立起 `_conn_path`/`_initialized`，
+第二次才真走提前 return 那条路），并**断言**「第二次确实走的那条路」
+（`_initialized is True` **且** `_conn_path == settings.SQLITE_PATH`）。
+
+⭐ 这是本轮**最重要的一条方法论**：**守卫被探针判为绿，不代表它有效** ——
+必须问「这条变异**真的打到了被测的那条路**吗」。
+
+### (7) 探针 `backend/scripts/dev/probe_sqlite_connection_hygiene_red.py`（**4/4 全红**）
+
+| 变异 | 形状 | 期望红在 |
+|---|---|---|
+| `pre_fix_shape` | **修复前的原形状**（只有正常路径关） | R1-b（第二次调用那条路） |
+| `no_close_in_finally` | `finally` 里根本没有 close | R1-a / R1-b |
+| `close_outside_finally` | close 写在 try 体**外面**（early return 漏掉） | R1-b |
+| `close_inside_try` | close 写在 try 体**里面**（不是 finally） | R2（AST 兜底） |
+
+⚠️ **四条变异都是「整函数替换」**（不是插一行）⇒ 保证**语法合法**：
+初版有两条把产品代码改成语法错 ⇒ pytest 退出码 **4 = no tests ran** ⇒
+按本项目纪律判为**假红**（不是脚本失败）⇒ 改成合法实现后才算数。
+
+### (8) 五个 `__main__` 自检**实跑**（全部 exit 0）
+
+| 自检 | 结果 |
+|---|---|
+| `app.tasks.queue` | **OK** |
+| `app.actions.bus` | **OK** |
+| `app.actions.resume` | **OK**（⭐ 本轮由 FAIL → OK） |
+| `app.memory.org_facts` | **OK** |
+| `app.tasks.repo` | **OK** |
+
+⚠️ **跑法**：必须用 `-m`（`python -m app.tasks.queue`）⇒ 用脚本路径方式跑会
+`ModuleNotFoundError: app`。
+
+⚠️ **它们平时没人跑**（pytest 跑的是 `tests/`，不是这些模块当脚本）⇒
+⇒ **「测试全绿」不等于「自检脚本还活着」** —— 本轮是**第二次**把它们真跑一遍。
+
+### (9) 前端死角色分支：**实测确认是死代码，但本轮不动**
+
+**实测结论**：后端**从未**下发过 `type: "role"` 的 SSE 事件。
+
+- 后端 SSE 事件类型全集（`app/api/chat.py`）：`action / approval_required / done / error /
+  interrupt / reasoning / replace / sources / step / task / thinking_end / thinking_start /
+  token / tool_call / transfer` ⇒ **无 `role`、无 `employee`**；
+- `git log --all -S'"type": "role"'` **全历史零命中** ⇒ 不是「现在没接上」，是**从来没有**；
+- 决策 10 退役「角色」概念时一并退役（后端只在 `done`/`interrupt` 事件里带
+  `role: KERNEL_ROLE_NAME` 字段，**不是**一种事件类型）。
+
+⇒ 前端 `stores/chatSseReducer.ts` 的 `case 'role':`（:119）与
+`stores/chat.ts`（:279）写死的 `currentRole: { name: '小助手', badge: '助' }`
+**都没有生产者** ⇒ **死分支**。
+
+⚠️ **4-7 的决定**：本轮**只把事实钉进台账**，**不动前端代码** ——
+`TraceRail` 的 `rail-role` 徽标 + `aria-label`（`${role.name} 的处理链路`）
+被 `frontend/tests/traceRail.test.tsx` 与 `backend/tests/data/frontend_case_coverage.json`
+钉住 ⇒ 删掉会连带改守卫清单与**变异锚点**；
+而 Playwright 本机跑不了完整栈 ⇒ 任何 UI 改动只能是「**未跑 ≠ 通过**」。
+
+⇒ **实际动手是在切片 4 · 4-8（§2.41）**：三条死分支全部删除 + 加一条
+**跨语言契约守卫**（前端不许处理后端从不下发的事件类型）⇒ 这一类漂移
+从此**有守卫兜住**，不只是「记了个事实」。
+
+### (10) ⛔ 未跑 ≠ 通过（本轮口径不变）
+
+- ⛔ **真模型档 48 条**仍被 MiniMax 配额 429 挡住
+  ⇒ `docs/baseline/slice1-pack-golden-real.json` 的 L3 数字仍对应**旧分词实现**；
+- ⛔ **浏览器级 e2e**（Playwright）本机跑不了完整栈 ⇒ 4 份审批 spec 仍 **skip**；
+- ⛔ **向量路**（4.5GB bge-m3/reranker）未下载；
+- ⛔ **包图谱种子**未进真 Neo4j；
+- ⛔ CI 上的 `--suite wall` 未在**真实 CI** 跑过；
+- ⛔ **旧矩阵其余 853 条**不再进 CI 必跑；
+- ⛔ 前端 **Playwright 场景** ⇒ 本轮**未跑** ⇒ 前端改动没有浏览器级背书。
+  ⚠️ **本条已被 4-8 部分作废**：`entryOutcome.spec.ts` 里那个带 `type:'role'` 的
+  **假** SSE 桩**已在 4-8 删掉**（§2.41），但该 spec **仍未跑**（Playwright 本机
+  跑不了完整栈）⇒ 仍是**未验证**。
+
+### (11) ⭐ 本轮**实测**（本机，2026-12-08）
+
+| 项 | 结果 |
+|---|---|
+| 后端全量（4 段） | core **3159 passed / 5 skipped / 0 failed**（收集 3164）+ evaluation **134** + learn12 **51** + learn345 **168** ⇒ **合计 3512 passed / 5 skipped / 0 failed**（收集 **3517**） |
+| 五个 `__main__` 自检 | 全部 **exit 0**（queue / bus / **resume** / org_facts / repo） |
+| 新守卫 | `test_sqlite_connection_hygiene_guard.py` **3 条 passed**；`test_sse_event_contract_guard.py` **6 条 passed** |
+| 新探针 | `probe_sqlite_connection_hygiene_red.py` **4/4 自证红**；`probe_sse_event_contract_red.py` **6/6 自证红** |
+| 变异锚点 | **970 条**全命中（`--check-anchors`） |
+| ruff / mypy | 全绿 / **128 文件**全绿 |
+| E2E 离线档 | **64 passed / 10 skipped**（`conversation.py` 改过 ⇒ 必须复跑） |
+| 前端 vitest | **119 文件 / 1063 条**全绿 |
+
+⚠️ **中间那一轮全量是红的（3 failed）**，原因是**生成产物过期**（README 的前端条数、
+终点标尺表的后端文件数/行数）⇒ 刷产物（`readme_test_counts --write` +
+`measure_slice4_final --write`）后复跑 ⇒ **全绿**。
+⇒ 这正是「**过期的表 = 骗人的表**」那条守卫在起作用：数字一变，产物不刷新就红。
+
+## 2.41 ⭐ 2026-12-08 第二十二轮：切片 4 · 4-8 —— **前端 SSE 死分支清零 + 跨语言契约守卫**
+
+### (1) 为什么要有这一轮（缺口是什么）
+
+§2.40(9) 记下了一条**已实测**的事实：前端 `stores/chatSseReducer.ts` 里有
+**后端从不下发**的事件分支。4-7 只把事实钉进台账，没动手
+（Playwright 跑不了 ⇒ UI 改动没有实测背书）。
+
+⚠️ 但「只记事实」有个致命缺点：**没有守卫 ⇒ 明天就有人照着那份
+永远不会发生的契约再写一套测试、再画一套界面**。⇒ 这一轮补上**守卫**。
+
+### (2) ⭐ 实测证据（三条，可复核）
+
+| # | 证据 | 结果 |
+|---|---|---|
+| 1 | 后端 SSE 事件类型全集 = `app/api/chat.py` 里 `_sse({... "type": X ...})` 的 **AST 扫描** | **15 种**：`action / approval_required / done / error / interrupt / reasoning / replace / sources / step / task / thinking_end / thinking_start / token / tool_call / transfer` ⇒ **无** `role` / `employee` / `safety` |
+| 2 | `git log --all -S'"type": "role"'` | **全历史零命中** ⇒ 不是「现在没接上」，是**从来没有** |
+| 3 | 全仓 `event-stream` 构造点 | **只有** `app/api/chat.py::_sse` 一处（`actions/bus.py` 里那处是 docstring 示例） |
+
+⇒ 前端处理的三条分支（`role` / `employee` / `safety`）是**死分支**：
+`role` / `employee` 随切片 1 换掉旧编排一并退役（决策 10 退役「角色」概念）；
+`safety` **从来就不是**一种事件类型，只是「返回 null」的一行。
+
+### (3) 改动（前端）
+
+| 文件 | 改动 |
+|---|---|
+| `frontend/src/stores/chatSseReducer.ts` | 删掉 `case 'role':`（含「后端 ROLE_MAP 每个角色都备了色值」那段**过期注释**）、`case 'employee':`、`case 'safety':`；文件头补一段「退役事件类型不许再处理」的说明 |
+| `frontend/src/stores/chat.ts` | `currentRole` 的默认值加注「**没有事件会写它**」；`activeEmployee` 的注释改成「`employee` 事件已退役 ⇒ 恒为 null」 |
+| `frontend/tests/chatStoreThinking.test.ts` | 「role 事件的 color 透传」两条 ⇒ 改成**退役口径**（收到 role 事件不许改状态）+ 一条默认值与后端 `KERNEL_ROLE_NAME` 一致的自检 |
+| `frontend/tests/chatStoreEmployeeEvents.test.ts` | 「employee 事件」两条 ⇒ 改成退役口径；「role 仍能落」⇒ 改成退役口径；「thinking_start 清空全部瞬时态」原来用 `employee` 事件把状态**弄脏** ⇒ 改用 `action`（后端真的会发） |
+| `frontend/tests/transferStore.test.ts` | 「role 事件切到接线员」⇒ 改成「切不动角色（currentRole 保持默认）」 |
+| `frontend/e2e/entryOutcome.spec.ts` | 假 SSE 桩里那行 `{ type: 'role', ... }` 删掉（⚠️ **本文件本机跑不了** ⇒ 见 §(6)） |
+
+⚠️ **UI 不变**：`currentRole` 的默认值仍是「小助手」/`activeEmployee` 仍是 `null`
+—— 今天它们本来就**永远是这两个值**（没有生产者）⇒ 删掉分支是**行为等价**的。
+
+### (4) ⭐ 新守卫 `backend/tests/test_sse_event_contract_guard.py`（**6 条**）
+
+| 判据 | 钉住的性质 |
+|---|---|
+| **R1** | 后端会发的事件类型 == **钉死的契约快照**（15 种）⇒ 改契约必须是**显式**动作（后端加事件类型 ⇒ 前端会漏处理 ⇒ 静默失败） |
+| **R2** | ⭐ **前端处理的事件类型必须是后端会发的类型** ⇒ 死分支直接判红 |
+| **R3** | **退役类型**（`role` / `employee` / `safety`）不许出现在前端处理面 ⇒ 把「已退役」钉成事实 |
+| **R4** | **扫描面自检**：两个集合都非空 + 前端处理面含核心类型（`token` / `done` / `sources`）⇒ 防「扫错文件 = 永远绿」 |
+| **R5** | ⭐ **反向自检**：判据本体必须**能报出**死分支（喂合成集合 ⇒ 必须报）⇒ 否则 R2 是许愿 |
+| **R6** | **事件类型分派面**不许长出第三个文件（`switch (data.type)` 只允许出现在 `chatSseReducer.ts` / `chat.ts`）⇒ 防「新增一个文件处理事件 ⇒ 扫不到」 |
+
+⚠️ **判据落在行上**（源码里的 `case 'X':` 标签），**不是**「文里出现过 role」——
+后者会被注释与 docstring 满足（旧注释里就写着 ROLE_MAP / role 事件）。
+
+⚠️ **守卫放在后端**（不是前端）：只有后端能同时读到
+**后端源码**（事件下发面）与**前端源码**（事件处理面）⇒ 一份口径，不两份拷贝。
+
+⚠️ **R1 的扫描口径已知边界**（实测记录，不是 bug）：后端集合 = `chat.py` 里
+**所有**带 `"type"` 键的字典字面量 ⇒ 将来若在 `chat.py` 里加一个**非 SSE** 的
+`{"type": ...}` 字典，R1 会**误报**（多出一种类型）⇒ 那时要显式改判据，
+而不是删掉那个字典。⭐ 这属于「**判据比现实宽**」的方向 ⇒ 只会**假红**，
+不会假绿 ⇒ 可以接受，但要写下来。
+
+⚠️ **一个连带结论（留给用户决定，本轮不动）**：`EmployeeActivityBar` 读的是
+`activeEmployee`，而 `activeEmployee` 现在**没有任何事件生产者** ⇒
+**「受理人」这一块在生产里已经不可达**（员工动态条只剩动作流水 / 正在调用 /
+等审批横幅）。组件与它的 **14 条**用例仍在（它们现在直接设 store 状态）⇒
+**这是「死 UI」而不是「死代码」**：要么哪天真的下发员工身份（契约变更），
+要么把这一块从界面里摘掉（**宁减勿增**的取向 ⇒ 倾向后者）。**本轮不替用户做这个决定。**
+
+### (5) 探针 `backend/scripts/dev/probe_sse_event_contract_red.py`（**6/6 自证红**）
+
+| 变异 | 期望红在 |
+|---|---|
+| 前端把退役的 `role` 加回来 | R2（死分支） |
+| 前端把退役的 `employee` 加回来 | R3（退役类型） |
+| 前端加一条**全新的**死分支 `ghost` | R2（死分支） |
+| 后端悄悄把 `reasoning` 改成 `reasoning_v2` | R1（契约快照） |
+| 扫描器改成永远扫不到（`case "x":` 匹配双引号） | R4（扫描面自检） |
+| 事件分派面长出第三个文件 | R6（分派面） |
+
+⚠️ **副本布局必须与真实布局同构** ⇒ `frontend/src` **整棵复制**
+（少它 ⇒ 守卫 R6「红」是因为环境缺件 ⇒ **假红**）。
+
+### (6) ⭐ 前端侧也**自证过红**（不是只看后端守卫）
+
+把 `case 'role':` **临时加回** `chatSseReducer.ts` ⇒ 前端 vitest **4 条红**
+（`chatStoreThinking` 2 条 + `chatStoreEmployeeEvents` 1 条 + `transferStore` 1 条）
+⇒ 还原后 **32 passed**。⇒ 前端那三条「退役口径」断言**不是空断言**。
+
+⚠️ **`frontend/e2e/entryOutcome.spec.ts` 的改动未跑**（Playwright 本机跑不了完整栈）
+⇒ 按「**未跑 ≠ 通过**」记为**未验证**，不作结论。
+
+### (7) ⛔ 未跑 ≠ 通过（本轮口径不变）
+
+- ⛔ **浏览器级 e2e**（Playwright）本机跑不了完整栈 ⇒ 本轮改到的那个 spec **未跑**；
+- ⛔ **真模型档 48 条**仍被 MiniMax 配额 429 挡住；
+- ⛔ **向量路**（4.5GB bge-m3/reranker）未下载；
+- ⛔ **包图谱种子**未进真 Neo4j；
+- ⛔ CI 上的 `--suite wall` 未在**真实 CI** 跑过。
+
+### (8) ⭐ 本轮**实测**（本机，2026-12-08）
+
+| 项 | 结果 |
+|---|---|
+| 后端全量（4 段） | **3512 passed / 5 skipped / 0 failed**（收集 **3517**；core 3159 + evaluation 134 + learn12 51 + learn345 168） |
+| 新守卫 | `tests/test_sse_event_contract_guard.py` **6 条 passed** |
+| 新探针 | `scripts/dev/probe_sse_event_contract_red.py` **6/6 自证红** |
+| ⭐ 前端侧**自证过红** | 把 `case 'role':` 临时加回 `chatSseReducer.ts` ⇒ 前端 vitest **4 条红**（chatStoreThinking 2 + chatStoreEmployeeEvents 1 + transferStore 1）⇒ 还原后全绿 |
+| 前端 vitest（全量） | **119 文件 / 1063 条**全绿 |
+| 变异锚点 | **970 条**全命中（前端改动后 `--check-anchors` 复跑） |
+| ruff / mypy | 全绿 / **128 文件**全绿 |
+| E2E 离线档 | **64 passed / 10 skipped**（未受本轮前端改动影响，但复跑过） |
+
+⚠️ **前端 1:1 覆盖矩阵与 970 条变异锚点**：本轮**一个 `it()` 用例名都没改**
+（只改了用例的**喂数据方式**）⇒ 矩阵与锚点**不受影响**（实测 `--check-anchors` 仍全命中）。
+⚠️ `frontend/e2e/entryOutcome.spec.ts` 的改动**未跑**（Playwright 不可用）⇒ 记为**未验证**。
+
+⚠️ **全量复跑之后又改过一行**（ruff `B905`：`zip()` 缺 `strict=`）⇒ 那次全量跑的是
+**改之前**的那一行。⇒ 事后**单独复跑**了该守卫文件（**6 passed**）与**两个探针**
+（4/4 + 6/6 仍全红）⇒ 那一行是**行为等价**的（`dict` 的 keys/values 长度必然相等），
+且已单独实测。⚠️ 「**未跑 ≠ 通过**」的口径：此处**不是**整轮未验证，而是
+**一行等价改动 + 该文件单独复跑绿**。
+
+⚠️ **4-7 与 4-8 合成一个提交**（`cc49247`）：两批改动共享同一批文档更新
+（台账两节 / 守卫台账两行 / AGENTS.md / README / 终点标尺产物）⇒ 拆开会留下
+「文档先于代码」或「代码先于文档」的半截状态 ⇒ 合在一起更诚实。
+⇒ **台账里 §2.40 = 4-7、§2.41 = 4-8 仍分节记**；git log 上是**一次**提交。
 
 ## 3. 尚未完成（切片 1 的剩余部分）
 

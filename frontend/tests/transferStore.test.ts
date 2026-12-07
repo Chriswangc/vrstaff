@@ -71,12 +71,16 @@ describe('chatStore transfer', () => {
     }
   })
 
-  it('role 事件切到接线员', () => {
+  it('role 事件已退役: 切不动角色（currentRole 保持默认）', () => {
+    // ⚠️ 2026-12-08（切片 4 · 4-8）: 原来这里断言「role 事件切到接线员」。
+    //   后端 SSE 事件类型全集里**没有** `role`（`app/api/chat.py` 共 15 种）
+    //   ⇒ 那条断言固化的是**永远不会发生的契约** ⇒ 改为退役口径:
+    //   前端不许再靠 role 事件切身份（转接走 `transfer` 事件 + 岗位档）。
+    const before = useChatStore.getState().currentRole
     useChatStore.getState().handleSSEEvent({
       type: 'role', role: '接线员', badge: '线',
     })
-    expect(useChatStore.getState().currentRole.name).toBe('接线员')
-    expect(useChatStore.getState().currentRole.badge).toBe('线')
+    expect(useChatStore.getState().currentRole).toEqual(before)
   })
 
   it('thinking_start 清空上一轮转交状态', () => {

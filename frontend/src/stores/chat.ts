@@ -163,7 +163,12 @@ interface ChatState {
   transfer: TransferInfo | null
   /** 本轮是否被用户主动停止 (瞬时态; 渲染"已停止 + 重新生成"横幅) */
   stopNotice: boolean
-  /** 当前受理的员工 (employee 事件 / 员工节点 step.data); null = 走普通 Agent */
+  /**
+   * 当前受理的员工。
+   * ⚠️ 2026-12-08（切片 4 · 4-8）：`employee` 事件已退役（后端从不下发）
+   *   ⇒ 这个字段现在**恒为 null**（员工动态条因此不显示头像）。
+   *   保留它是因为 UI 读它；哪天后端要下发员工身份，前端必须同时改 SSE 契约。
+   */
   activeEmployee: ActiveEmployee | null
   /** 动作流水 (action / tool_call 事件), 按发生顺序追加 */
   actions: ActionEvent[]
@@ -276,6 +281,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
   thinkingSteps: [],
   thinkingNow: null,
   currentRole: {
+    // ⚠️ 2026-12-08（切片 4 · 4-8）：**没有事件会写它**。
+    //   后端 SSE 事件类型全集里**没有** `role`（旧编排退役时一起没了），
+    //   ⇒ 这是一个**固定展示名**，不是"当前角色"。
+    //   ⇒ 它必须与后端 `KERNEL_ROLE_NAME` 保持一致（后端在 done/interrupt
+    //   事件里回传同一个名字）；哪天后端要下发真实角色，前端必须同时
+    //   改 SSE 契约（见 backend/tests/test_sse_event_contract_guard.py）。
     name: '小助手',
     badge: '助',
   },

@@ -15,6 +15,21 @@
  * 边界: 只有**纯状态**事件走这里。token / replace / interrupt / error
  * 需要动打字机缓冲或写入消息列表, 仍由 chat.ts 处理 ——
  * 本模块对它们返回 null, 表示"我不处理"。
+ *
+ * ⭐⭐ **退役的事件类型不许再处理**（切片 4 · 4-8, 2026-12-08）
+ *   `role` / `employee` / `safety` 这三个事件类型**后端从来不发**:
+ *   · `role` / `employee` —— 切片 1 换掉旧编排时一并退役（后端 SSE 事件类型
+ *     全集见 `app/api/chat.py`：`action / approval_required / done / error /
+ *     interrupt / reasoning / replace / sources / step / task / thinking_end /
+ *     thinking_start / token / tool_call / transfer`, 共 15 种）;
+ *     旧代码在这里留着分支, 注释还写着"后端 ROLE_MAP 每个角色都备了色值" ——
+ *     那是**切片 0 之前的世界**。
+ *   · `safety` —— 从来就不是一种事件类型, 只是"返回 null"的一行。
+ *   ⇒ 留着它们的后果: 读代码的人以为后端会下发角色/员工身份, 于是照着
+ *   **永远不会发生的契约**写测试、画界面 ⇒ 一整套"功能做了但数据没到"
+ *   的幻觉。⇒ 全部删掉; 不认识的事件走 `default` 返回 null（不改状态）。
+ *   ⇒ 后端守卫 `backend/tests/test_sse_event_contract_guard.py` 钉住这条：
+ *     **前端处理的事件类型必须是后端会发的类型**（不许有死分支）。
  */
 
 import type {
@@ -116,14 +131,6 @@ export function reduceSseState(state: SseSlice, data: any): Partial<SseSlice> | 
       }
     }
 
-    case 'role':
-      // ⭐ color 必须透传: 后端 ROLE_MAP 每个角色都备了色值, 链路带靠它
-      //   给 6 个角色各自的身份标识。此前只取 name/badge, 等于把后端算好的
-      //   信息扔掉了(功能做了但数据没用上, 且不会报错)。
-      return {
-        currentRole: { name: data.role, badge: data.badge, color: data.color },
-      }
-
     case 'sources':
       // ⚠️ snake_case → camelCase: 后端下发 doc_id, 前端一律用 docId。
       //   直接透传会让 docId 恒为 undefined, 来源全都渲染成不可点的纯文本
@@ -170,21 +177,7 @@ export function reduceSseState(state: SseSlice, data: any): Partial<SseSlice> | 
       }
 
     // ── 前端重构 P3: 员工与动作事件 ──────────────────────────────────
-
-    case 'employee':
-      return {
-        activeEmployee: {
-          employeeId: data.employee_id ?? '',
-          displayName: data.display_name ?? '',
-          title: data.title ?? '',
-          // avatar 缺失时回落到 employee_id, 保证头像一定有图可映射
-          avatar: data.avatar ?? data.employee_id ?? '',
-          // ⭐ status 不能丢: 后端在 step.data 与本事件里都下发忙闲,
-          //   丢了头像就永远不亮忙碌点, 而"他在忙"是用户最想先知道的一件事。
-          //   认不出来时按 undefined(不显示状态灯), 不猜。
-          status: data.status === 'busy' || data.status === 'idle' ? data.status : undefined,
-        },
-      }
+    // ⚠️ `employee` 事件已退役（后端从不下发）⇒ 分支已删, 见文件头说明。
 
     case 'task':
       // ⭐ task_id 此前**从不**出现在任何事件里, 前端无法把一条对话和一个
@@ -230,8 +223,8 @@ export function reduceSseState(state: SseSlice, data: any): Partial<SseSlice> | 
       }
 
     // 这些要么无状态变化, 要么归 chat.ts 处理(需要动缓冲/会话)
+    // ⚠️ `safety` 已删（从来不是一种事件类型, 见文件头说明）。
     case 'thinking_end':
-    case 'safety':
     case 'token':
     case 'replace':
     case 'interrupt':

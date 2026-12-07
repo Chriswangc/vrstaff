@@ -60,8 +60,18 @@ beforeEach(() => {
   /* TRANSIENT_RESET 本身在下面被断言, 无需每例重建 */
 })
 
-describe('employee 事件', () => {
-  it('落成 activeEmployee', () => {
+describe('employee 事件已退役（后端从不下发）', () => {
+  // ⚠️ 2026-12-08（切片 4 · 4-8）：旧版这里断言「employee 事件落成
+  //   activeEmployee / avatar 缺失时回落到 employee_id」。
+  //   实测: 后端 SSE 事件类型全集里**没有** `employee`
+  //   （`app/api/chat.py`: action / approval_required / done / error /
+  //   interrupt / reasoning / replace / sources / step / task / thinking_end /
+  //   thinking_start / token / tool_call / transfer, 共 15 种）⇒ 那两条断言
+  //   固化的是**永远不会发生的契约**。
+  // ⇒ 现在改成退役口径: 收到也不许改状态。
+  //   守卫: backend/tests/test_sse_event_contract_guard.py
+
+  it('收到 employee 事件不许改状态（activeEmployee 仍为 null）', () => {
     const s = play([
       {
         type: 'employee',
@@ -71,17 +81,7 @@ describe('employee 事件', () => {
         avatar: 'hr_assistant',
       },
     ])
-    expect(s.activeEmployee).toEqual({
-      employeeId: 'hr_assistant',
-      displayName: 'HR 助理',
-      title: '人事行政专员',
-      avatar: 'hr_assistant',
-    })
-  })
-
-  it('avatar 缺失时回落到 employee_id(保证头像一定有图可映射)', () => {
-    const s = play([{ type: 'employee', employee_id: 'ops' }])
-    expect(s.activeEmployee?.avatar).toBe('ops')
+    expect(s.activeEmployee).toBeNull()
   })
 })
 
@@ -162,17 +162,17 @@ describe('approval_required 事件', () => {
 
 describe('瞬时态清理', () => {
   it('thinking_start 清空全部瞬时态', () => {
-    // ⚠️ 漏清任何一项的后果: 第二轮顶着第一轮的员工头像与"等审批"横幅,
+    // ⚠️ 漏清任何一项的后果: 第二轮顶着上一轮的"等审批"横幅与动作流水,
     //   而那一轮其实早就结束了。
+    // ⚠️ 2026-12-08（4-8）: 原来这里用 `employee` 事件把状态弄脏 ——
+    //   那个事件已退役（后端从不下发）⇒ 改用 `action` 事件（后端真的会发）。
     const dirty = play([
-      { type: 'employee', employee_id: 'ops' },
       { type: 'action', tool_name: 'a', risk_level: 'WRITE' },
       { type: 'approval_required', tool_name: 'a' },
       { type: 'task', task_id: 'task_x' },
       { type: 'tool_call', tool_name: 'b' },
     ])
     // 先确认确实是"脏"的, 否则下面的断言是空跑
-    expect(dirty.activeEmployee).not.toBeNull()
     expect(dirty.approvalRequest).not.toBeNull()
     expect(dirty.taskId).not.toBeNull()
 
@@ -219,10 +219,13 @@ describe('瞬时态清理', () => {
 })
 
 describe('既有行为不变 + 向后兼容', () => {
-  it('role 仍能落, 且 color 必须透传', () => {
-    // color 此前被丢掉(只取 name/badge), 等于后端算好的信息白算且不报错
+  it('role 事件已退役: 收到也不许改状态（currentRole 保持默认）', () => {
+    // ⚠️ 2026-12-08（4-8）: 原来这里断言「role 仍能落, 且 color 必须透传」。
+    //   后端 SSE 事件类型全集里**没有** `role` ⇒ 那条断言固化的是
+    //   **永远不会发生的契约** ⇒ 改为退役口径。
+    const before = initial().currentRole
     const s = play([{ type: 'role', role: '知识管家', badge: '知', color: '#4C82D6' }])
-    expect(s.currentRole).toEqual({ name: '知识管家', badge: '知', color: '#4C82D6' })
+    expect(s.currentRole).toEqual(before)
   })
 
   it('sources 仍做 doc_id → docId 映射', () => {

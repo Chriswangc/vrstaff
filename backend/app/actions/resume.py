@@ -212,14 +212,13 @@ if __name__ == "__main__":  # pragma: no cover - 手工自检
     from pathlib import Path
 
     problems: list[str] = []
-    # ⚠️ `ignore_cleanup_errors=True`：Windows 上 sqlite 句柄在进程退出前仍被持有
-    #   ⇒ 临时目录删不掉 ⇒ **自检在报出结论之前就崩** ⇒ 结论永远看不见
-    #   （= 死剧本：跑它的人只会看到一段 traceback，不知道自检到底过没过）。
-    #   ⇒ 只吞**清理**错误，不吞自检本身的断言。
-    #   ⚠️ 根因（哪个连接还开着）**尚未定位** ⇒ 见台账 §2.39(9)「已知残留」。
-    with tempfile.TemporaryDirectory(
-        prefix="vrstaff_resume_", ignore_cleanup_errors=True
-    ) as tmp:
+    # ⭐ 2026-12-08（切片 4 · 4-7）：这里原先是
+    #   `TemporaryDirectory(..., ignore_cleanup_errors=True)` —— 因为当时
+    #   **根因未定位**（临时库删不掉 ⇒ 自检在报结论之前就崩 ⇒ 死剧本）。
+    #   ⇒ 根因已定位并修掉（`app/api/conversation.py::_ConnMgr.ensure_db`
+    #   的**提前 return 路径不关连接** ⇒ 每次 `get_db()` 漏一个连接
+    #   ⇒ 文件被锁）⇒ 这里恢复**真口径**：清理失败就该红，不该被吞掉。
+    with tempfile.TemporaryDirectory(prefix="vrstaff_resume_") as tmp:
         with repo.using_db(str(Path(tmp) / "resume.db")):
             repo.ensure_schema()
             # 打桩执行器解析: 自检环境没有真实的包 / MCP 传输,
@@ -244,6 +243,28 @@ if __name__ == "__main__":  # pragma: no cover - 手工自检
 
             tid = repo.create_task(
                 title="t", employee_id="emp_selfcheck", source="manual", created_by="u1"
+            )
+            # ⭐ 夹具的计划：**一步，且已经通过**。
+            #   为什么要有它（切片 4 · 4-7 修的过期期望）：
+            #     切片 3 之后 `harness_run._finalize` 有「**计划没全通过不许判 DONE**」
+            #     这条承重闸 ⇒ 自检原来建的任务**没有计划** ⇒ 批准后重入时
+            #     必然落到 FAILED ⇒ 自检**永远红**（= 过期剧本，不是产品缺陷）。
+            #   ⇒ 现在给一个「步骤已通过」的计划 ⇒ 重入时 `next_step` 返回 None
+            #     ⇒ 直接进 VERIFYING ⇒ 按契约收敛到 **DONE** ✔
+            #     （自检要验的是「批准 ⇒ 动作重放 + 任务收敛」，不是「工作者怎么跑」）。
+            repo.set_plan(
+                tid,
+                {
+                    "steps": [
+                        {
+                            "index": 1,
+                            "title": "自检步",
+                            "acceptance": "动作已执行",
+                            "status": "passed",
+                            "summary": "自检夹具：这一步视为已完成",
+                        }
+                    ]
+                },
             )
             repo.compare_and_set_status(tid, from_status="PENDING", to_status="PLANNING")
             repo.compare_and_set_status(tid, from_status="PLANNING", to_status="PLANNED")
@@ -285,14 +306,10 @@ if __name__ == "__main__":  # pragma: no cover - 手工自检
                 problems.append(f"审批没有落 approved: {decision['status']}")
 
             result = resume_after_decision(tid)
-            # ⚠️⚠️ **这条期望已经过期**（切片 3 之后）：`harness_run._finalize` 有
-            #   「**计划没全通过不许判 DONE**」这条承重闸，而自检建的任务**没有计划**
-            #   ⇒ 现行契约下它会落到 FAILED（verdict:「计划尚未全部通过…」）
-            #   ⇒ 下面两条断言在今天的实现下**必然红** ⇒ 自检的结论是 FAIL。
-            #   ⇒ 这是**过期剧本**，**不是产品缺陷**（产品侧由
-            #   `tests/tasks/test_harness_run_guard.py` 等守卫覆盖）。
-            #   ⇒ 修它要按现行契约重写夹具（建一个**步骤已全部通过**的任务）——
-            #   见台账 §2.39(9)「已知残留」⇒ 需要时另起一轮，别在这里顺手改断言。
+            # ⚠️ 这里的期望是**现行契约**（切片 4 · 4-7 已按契约重写夹具）：
+            #   批准 ⇒ 动作重放（EXECUTED）+ 任务收敛到 DONE
+            #   （夹具的计划是「一步已通过」⇒ 按「计划没全通过不许判 DONE」这条闸，
+            #     DONE 是**唯一**正确的终态 ⇒ 判据不是放宽，是对准）。
             if result["final"].get("status") != "DONE":
                 problems.append(f"批准恢复后任务应 DONE, 实际 {result}")
             if not seen:
