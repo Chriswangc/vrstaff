@@ -32,6 +32,17 @@ import sys
 import time
 from pathlib import Path
 
+# ⭐ 承重墙名单（`--suite wall` 用）—— **单一真相源**在 `wall_scopes`。
+#   ⚠️ 必须能在**不执行本脚本 main()** 的情况下 import（预算脚本 /
+#     台账脚本 / 守卫都要用它）⇒ 它只依赖 pathlib，不 import 本模块。
+# ⭐⭐ 用**包路径**导入（`scripts.dev.wall_scopes`）而不是裸名 `import wall_scopes`：
+#     裸名写法会让「依赖契约」守卫（`tests/test_dependency_contract_guard.py`）
+#     把它当成**第三方包** —— 那条守卫只认得本仓的**顶层包**名（app / scripts / …），
+#     认不得「同级脚本模块」⇒ 本仓自有的代码被当成没声明的第三方依赖 ⇒ 必红。
+#     ⇒ 包路径写法下顶层名是 `scripts`（本仓自有）⇒ 那条守卫的判据照旧成立。
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from scripts.dev import wall_scopes  # noqa: E402
+
 # ⚠️⚠️ stdout/stderr 必须钉成 UTF-8(2026-10-22 实测踩到):
 #   Windows 上 Python 的 stdout 默认编码是 GBK, 而本脚本会打印 ℹ️ / ⚠️ /
 #   ✅ 这类**非 GBK 字符**。一旦输出被重定向到文件(脱离会话跑的标准做法),
@@ -1005,6 +1016,28 @@ ALREADY_JUSTIFIED = {
     # 的场景本身(文档被改错时它立刻响)。已实测: 它在 AGENTS.md 写
     # "5 个岗位"而注册表有 6 个时当场变红。
     "tests/docs/test_docs_match_code.py": "纯静态(文档↔代码事实一致性), 无单点产品分支可变异",
+    # ---- 2026-12-07 切片 4 · 4-4c: 逐个看过的 5 个「三者皆无」守卫 ----
+    # ⭐ 处置口径与上面一致: 「没有可破坏的**产品侧**判定分支」才豁免；
+    #   能造的必须造（`test_autonomy_patrol_contract.py` 就造了 3 条）。
+    "tests/test_autonomy_patrol_contract.py": (
+        "已补 3 条专属变异（4-4c）: 巡检降级占位与心跳判据 —— "
+        "「取不到 ≠ 没有」这条语义必须有变异证据"
+    ),
+    "tests/test_fake_llm_kernel_scripts_guard.py": (
+        "纯静态(假 LLM 剧本 ↔ 内核工具名的对应关系), 断言对象在**测试脚手架**里 "
+        "⇒ 变异它=变异测试脚手架(与 test_isolation_guard 同类)"
+    ),
+    "tests/test_llm_http_guard_unit.py": (
+        "纯静态(「什么算 LLM 调用」的判定器自身), 断言对象是**判定器本身** "
+        "⇒ 无产品侧分支可破坏"
+    ),
+    "tests/test_pack_welcome_contract.py": (
+        "属性断言(包声明的欢迎语字段非空/不重复), 断言对象是**声明式包数据** "
+        "⇒ 产品侧没有对应判定分支（改了包 yaml 它当场响, 而那正是它守护的场景）"
+    ),
+    "tests/test_readme_frontend_truth_guard.py": (
+        "纯静态(README ↔ 代码事实/生成产物一致性), 无单点产品分支可变异"
+    ),
 }
 
 
@@ -1306,8 +1339,9 @@ def _select_entries(
     only: str | None = None,
     shard: str | None = None,
     only_backend: bool = False,
+    suite: str | None = None,
 ) -> tuple[list, list, str]:
-    """按 `--only` / `--shard` / `--only-backend` 选出本轮要跑的条目。**纯函数**。
+    """按 `--only` / `--shard` / `--only-backend` / `--suite` 选出本轮要跑的条目。**纯函数**。
 
     返回 `(行为条目, 冗余分析条目, 子集标签)`。
 
@@ -1325,6 +1359,10 @@ def _select_entries(
          （基线要把本片所有用例文件跑一遍）⇒ 分片越多, 重复越多；
       ② 否则分片下标会落在「没被过滤的名单」上 ⇒ 片与片之间的覆盖面错位。
       ⇒ 先按后端挂载筛出名单, 再在这份名单上轮转分片。
+
+    ⭐⭐ `--suite wall` 的过滤**也必须在分片之前**（同一条纪律）:
+      承重墙子集是 CI 必跑的那一档 ⇒ 分片必须落在这份名单上，
+      否则会出现「某片里一条承重墙条目都没有」的空片（白跑一轮机时）。
     """
     b = list(behavior)
     t = list(tests)
@@ -1333,6 +1371,13 @@ def _select_entries(
         b = [e for e in b if only in e[0]]
         t = [e for e in t if only in e[0]]
         label = only
+    if suite == "wall":
+        # ⭐ 承重墙名单来自**单一真相源**（wall_scopes）——
+        #   名单写在这里就等于有第二个真相源 ⇒ 必然漂移。
+        b = [e for e in b if wall_scopes.is_wall_entry(e)]
+        t = [e for e in t if wall_scopes.is_wall_entry(e)]
+        label = f"{label} + " if label else ""
+        label += "承重墙"
     if only_backend:
         b = [e for e in b if _is_backend_entry(e)]
         t = [e for e in t if _is_backend_entry(e)]
@@ -1384,6 +1429,16 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         "--only-backend",
         action="store_true",
         help="只跑**挂了后端 pytest 用例**的条目（用例文件以 .py 结尾的那些）",
+    )
+    parser.add_argument(
+        "--suite",
+        default=None,
+        choices=("wall",),
+        help=(
+            "只跑**承重墙**那一档条目（合规层 / ActionBus / 状态机与审批 / "
+            "检索权限 / 内核工具循环）—— 规约决策 70 要求的「小矩阵」。"
+            "⚠️ 承重墙名单在 `scripts/dev/wall_scopes.py`（**单一真相源**）"
+        ),
     )
     parser.add_argument(
         "--list-selection",
@@ -1633,6 +1688,202 @@ def main() -> int:
             #   后续插入的 raise 会被注释吞掉 → 变异成空操作 → 假绿。
             "\\1except Exception as exc:  # 变异: 异常穿透 invoke 契约\n\\1    raise",
             ["tests/actions/test_executing_recovery.py"],
+        ),
+        # ============================================================
+        # 2026-12-07 切片 4 · 4-4c: 承重墙 · **合规层**（app/kernel/safety.py）
+        #   ⭐ 这批是切片 1 建的**新承重墙**, 但旧矩阵一条都没覆盖它
+        #     （实测: 951 条里合规层 0 条）⇒ 「每条对外答案必过合规层」
+        #     这条承重墙**从来没有被变异证明过**。
+        #   ⭐ 变异全部打在**产品侧的单点判定分支**上（不是装饰性改写）:
+        #     每一处都对应「一条对外答案如果不这么判, 就会出现什么事故」。
+        # ============================================================
+        (
+            "[4-4c] 合规层：常驻条款不再追加（每条对外答案都缺免责声明）",
+            BACKEND_ROOT / "app" / "kernel" / "safety.py",
+            r"^(\s+)for notice in safety\.always_notices:\s*$",
+            "\\1for notice in []:  # 变异: 常驻条款不再追加",
+            ["tests/kernel/test_kernel_compliance.py"],
+        ),
+        (
+            "[4-4c] 合规层：脱敏被摘掉（敏感字段原样出答）",
+            BACKEND_ROOT / "app" / "kernel" / "safety.py",
+            r"^(\s+)masked = rules\.apply\(text\)$",
+            "\\1masked = text  # 变异: 脱敏被摘掉",
+            ["tests/kernel/test_kernel_compliance.py"],
+        ),
+        (
+            "[4-4c] 合规层：脱敏说明不再追加（掩了值却不说）",
+            BACKEND_ROOT / "app" / "kernel" / "safety.py",
+            r"^(\s+)if checks\[\"sensitive_masked\"\] and notice_id:$",
+            "\\1if False:  # 变异: 脱敏说明不再追加",
+            ["tests/kernel/test_kernel_compliance.py"],
+        ),
+        (
+            "[4-4c] 合规层：保密提示不再追加（保密内容裸奔）",
+            BACKEND_ROOT / "app" / "kernel" / "safety.py",
+            r"^(\s+)if safety\.confidential and safety\.confidential_notice:$",
+            "\\1if False:  # 变异: 保密提示不再追加",
+            ["tests/kernel/test_kernel_compliance.py"],
+        ),
+        (
+            "[4-4c] 合规层：条件条款的关键词兜底失效（该提醒的不提醒）",
+            BACKEND_ROOT / "app" / "kernel" / "safety.py",
+            r"^(\s+)if not any\(kw in haystack for kw in notice\.keywords\):$",
+            "\\1if False:  # 变异: 条件条款兜底失效",
+            ["tests/kernel/test_kernel_compliance.py"],
+        ),
+        (
+            "[4-4c] 合规层：转人工受理文案不再追加（转人工裸奔）",
+            BACKEND_ROOT / "app" / "kernel" / "safety.py",
+            r"^(\s+)if transfer_requested or request_hit:$",
+            "\\1if False:  # 变异: 转人工分支不再触发",
+            ["tests/kernel/test_kernel_compliance.py"],
+        ),
+        (
+            "[4-4c] 合规层：条款去重判据被摘（同一条款重复追加）",
+            # ⭐ 锚在**判据本体**那行（`return needle in answer`），不是函数头 ——
+            #   改函数头会让整个函数体变成语法错误（那是「文件改坏了」，
+            #   不是「性质被破坏」）⇒ 属于假红，不算证明。
+            BACKEND_ROOT / "app" / "kernel" / "safety.py",
+            r"^(\s+)return needle in answer$",
+            "\\1return False  # 变异: 条款去重判据被摘",
+            ["tests/kernel/test_kernel_compliance.py"],
+        ),
+        (
+            "[4-4c] 合规层：「本轮没解决」改看加了条款的正文（免责声明把每条答案都算成未解决）",
+            # ⚠️ 这条是 safety.py 注释里写明的**真实踩过的坑**：
+            #   body = text 是「加条款**前**」的正文快照，判定必须用它；
+            #   改看最终 text ⇒ 合规层自己的免责声明会把每条答案都算成"没解决"
+            #   ⇒ 连续未解决计数只增不减，转人工阈值形同虚设。
+            # ⭐ 锚在**判定那行**（不是 body = text 那一行）——
+            #   后者已经是「加条款前」的快照形态，改它等于 no-op（变异没破坏任何性质）。
+            BACKEND_ROOT / "app" / "kernel" / "safety.py",
+            r"^(\s+)if any\(kw in body for kw in transfer\.unresolved_keywords\):$",
+            "\\1if any(kw in text for kw in transfer.unresolved_keywords):  # 变异: 改看加了条款的正文",
+            # ⚠️ 挂**真正守这条性质**的守卫：
+            #   `test_disclaimer_eval_consistency.py::test_disclaimer_does_not_make_every_answer_unresolved`
+            #   （它断言：常驻声明里含未解决关键词时，正常答案**不得**被判成未解决）。
+            #   ⚠️ 早先挂的是 `test_safety_rules_per_answer.py` ⇒ 实跑**仍绿**
+            #   ⇒ 那条性质当时**根本没人守**（挂错守卫 = 变异打空）。
+            ["tests/test_disclaimer_eval_consistency.py"],
+        ),
+        # ============================================================
+        # 2026-12-07 切片 4 · 4-4c: 承重墙 · **内核工具循环**（app/kernel/graph.py）
+        #   ⭐ 同样零覆盖（实测: 951 条里内核面只有 1 条，且那条锚的是
+        #     「判定层接入点复活」= 旧架构残留，不是内核性质）。
+        #   ⭐ 这三条各自对应内核的一条**结构不变量**：
+        #     · 节点恰好 3 个 ⇒ 架构不许偷加节点（意图识别/派单不许复活）
+        #     · tools 只能回 agent ⇒ 工具循环不许自己收口
+        #     · safety 是唯一出口 ⇒ 答案不许绕过合规层
+        # ============================================================
+        (
+            "[4-4c] 内核：safety 节点被摘掉（答案绕过合规层直接出）",
+            BACKEND_ROOT / "app" / "kernel" / "graph.py",
+            r"^(\s+)g\.add_node\(NODE_SAFETY, safety_node\)$",
+            "\\1pass  # 变异: safety 节点被摘掉",
+            ["tests/kernel/test_kernel_graph_shape.py"],
+        ),
+        (
+            "[4-4c] 内核：tools 不再回到 agent（工具循环自己收口）",
+            BACKEND_ROOT / "app" / "kernel" / "graph.py",
+            r"^(\s+)g\.add_edge\(NODE_TOOLS, NODE_AGENT\)$",
+            "\\1g.add_edge(NODE_TOOLS, NODE_SAFETY)  # 变异: tools 不回 agent",
+            ["tests/kernel/test_kernel_graph_shape.py"],
+        ),
+        (
+            "[4-4c] 内核：safety 不再是终点（合规层后还有出口）",
+            BACKEND_ROOT / "app" / "kernel" / "graph.py",
+            r"^(\s+)g\.add_edge\(NODE_SAFETY, END\)$",
+            "\\1g.add_edge(NODE_SAFETY, NODE_AGENT)  # 变异: safety 不再是终点",
+            ["tests/kernel/test_kernel_graph_shape.py"],
+        ),
+        (
+            "[4-4c] 内核：入口不再是 agent（图从别处进）",
+            BACKEND_ROOT / "app" / "kernel" / "graph.py",
+            r"^(\s+)g\.set_entry_point\(NODE_AGENT\)$",
+            "\\1g.set_entry_point(NODE_TOOLS)  # 变异: 入口不再是 agent",
+            ["tests/kernel/test_kernel_graph_shape.py"],
+        ),
+        (
+            "[4-4c] 承重墙守卫：CI 不再跑承重墙档（承重墙小矩阵没被接回门禁）",
+            # ⭐ 这条挂的是**承重墙守卫**（`tests/test_wall_matrix_guard.py`）——
+            #   CI 那一档被摘掉 ⇒ 「承重墙被 CI 验着」这条性质就没了。
+            #   ⚠️ 锚点在 ci.yml 的**命令**上（注释里提到不算）。
+            BACKEND_ROOT.parent / ".github" / "workflows" / "ci.yml",
+            r"^(\s+)--suite wall( \\)?\s*$",
+            r"\1--suite wall-disabled \\",
+            ["tests/test_wall_matrix_guard.py"],
+        ),
+        (
+            "[4-4c] 承重墙守卫：名单里合规层那一面被删掉（那面墙不再被验）",
+            BACKEND_ROOT / "scripts" / "dev" / "wall_scopes.py",
+            r'^(    )\("合规层", \("app/kernel/safety",\)\),\n',
+            "",
+            ["tests/test_wall_matrix_guard.py"],
+        ),
+        (
+            "[4-4c] 承重墙守卫：承重墙口径被写宽到接近全量（「小矩阵」名不副实）",
+            BACKEND_ROOT / "scripts" / "dev" / "wall_scopes.py",
+            # ⚠️ 锚点**只取到需要改的那段**（不吞掉后面的逗号与括号）
+            #   ⇒ 替换串回填后仍是**合法 Python**。
+            #   （早先锚点吞掉了 `,))` ⇒ 替换后留下半个元组 ⇒ 语法错误
+            #     ⇒ 那不是「性质被破坏」，是「文件被改坏」⇒ 假红。）
+            r'\("app/kernel/safety",\)\)',
+            '("app/",))',
+            ["tests/test_wall_matrix_guard.py"],
+        ),
+        (
+            "[4-4c] 承重墙守卫：PR 门禁被摘掉（承重墙档退回「只在手动时跑」）",
+            # ⭐ 这条守的是「承重墙小矩阵**真的进了门禁**」——
+            #   ⚠️ 「命令里有 `--suite wall`」**不等于**进了门禁：
+            #     切片 0 冻结期间那个 job 的条件是「只手动跑」⇒ PR 上根本不跑。
+            #   ⇒ 锚点必须落在**会被执行的 if 条件**上。
+            # ⚠️ 锚点**跨了四行**且带着**独有的那行注释** ——
+            #   因为 `test-e2e-fullstack` 的 if 条件与本 job **逐字相同**
+            #   ⇒ 只锚那两行会打到**别的 job** 头上 ⇒ 守卫照样绿 ⇒ 变异打空。
+            BACKEND_ROOT.parent / ".github" / "workflows" / "ci.yml",
+            r"^(.*守卫 `tests/test_wall_matrix_guard\.py::R5`.*\n"
+            r"    if: >-\n"
+            r"      github\.event_name == 'workflow_dispatch' \|\|\n"
+            r"      )\(github\.event_name == 'pull_request'.*$",
+            "\\1",
+            ["tests/test_wall_matrix_guard.py"],
+        ),
+        # ============================================================
+        # 2026-12-07 切片 4 · 4-4c: 承重墙 · 补**巡检契约**的空档
+        #   ⭐ `tests/tasks/test_autonomy_patrol_contract.py` 此前是
+        #     「矩阵/探针/豁免」**三者皆无**的守卫 ⇒ 它守的性质
+        #     **从来没被变异证明过**（而它的 docstring 里就写着
+        #     「把 patrol 段从响应里删掉 → C1/C7 变红」——
+        #     ⇒ 变异早就写得出，只是没人写）。
+        #   ⚠️ 落在「状态机与审批」那面墙内 ⇒ 自动进承重墙矩阵。
+        # ============================================================
+        (
+            "[4-4c] 巡检契约：降级占位的 last_patrol_at 写成 False（读不出来被显示成「没巡检过」）",
+            # ⚠️ 「取不到」≠「没有」⇒ 降级态的布尔/时间字段必须用 None。
+            #   写成 False ⇒ 面板把一次数据库故障演成「巡检从没跑过」。
+            BACKEND_ROOT / "app" / "api" / "autonomy.py",
+            r'^(    )"last_patrol_at": None,$',
+            '\\1"last_patrol_at": False,  # 变异: 降级态写成 False',
+            ["tests/tasks/test_autonomy_patrol_contract.py"],
+        ),
+        (
+            "[4-4c] 巡检契约：降级占位不再声明 degraded（降级被当成正常）",
+            # ⚠️ 锚点必须**唯一**：`_PATROL_DEGRADED` 块里 `"degraded": True`
+            #   与别的降级占位长得一模一样（实测命中 6 次）⇒ 锚不唯一就是
+            #   「改哪一处全凭运气」⇒ 变异会打在**没被测的那一处**。
+            #   ⇒ 锚在**块内唯一的一行**（`"blockers": [],` 之后那行）。
+            BACKEND_ROOT / "app" / "api" / "autonomy.py",
+            r'^(    "blockers": \[\],\n    )"degraded": True,$',
+            '\\1"degraded": False,  # 变异: 降级被当成正常',
+            ["tests/tasks/test_autonomy_patrol_contract.py"],
+        ),
+        (
+            "[4-4c] 巡检契约：心跳缺失时 last_patrol_produced 写成 False（没落过心跳被说成「没产出」）",
+            BACKEND_ROOT / "app" / "tasks" / "patrol.py",
+            r'^(        )"last_patrol_produced": heartbeat\.get\("produced"\) if heartbeat else None,$',
+            '\\1"last_patrol_produced": heartbeat.get("produced") if heartbeat else False,  # 变异: None 写成 False',
+            ["tests/tasks/test_autonomy_patrol_contract.py"],
         ),
         (
             "EXECUTING 停滞动作行清扫被摘掉（崩溃遗留永久悬挂）",
@@ -10910,11 +11161,14 @@ def main() -> int:
         only=_cli_args.only,
         shard=_cli_args.shard,
         only_backend=_cli_args.only_backend,
+        suite=_cli_args.suite,
     )
     if _subset_label:
         _what = []
         if _cli_args.only:
             _what.append(f"名字含 {_cli_args.only!r} 的变异")
+        if _cli_args.suite == "wall":
+            _what.append("**承重墙**那一档（合规层/ActionBus/状态机与审批/检索权限/内核工具循环）")
         if _cli_args.only_backend:
             _what.append("挂了后端 .py 用例的变异")
         if _cli_args.shard:

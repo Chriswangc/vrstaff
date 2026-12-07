@@ -200,6 +200,12 @@ def _shard_rows(variant: str, shards: int) -> list[dict]:
     ⭐ 为什么不能用「真 ci.yml 的预算」算期望:
       变体把保守系数改成 1（见 `FIXTURE_SAFETY_FACTOR`）⇒ 期望必须跟着变
       ⇒ 否则期望与变体**不同源** ⇒ 变体会「因别的原因红」。
+
+    ⭐⭐ **套件档也必须同源**（切片 4 · 4-4c）:
+      `check()` 会先从 ci.yml 里读出 CI **实际跑的是哪一档**（`--suite`），
+      再按那一档算条数 ⇒ 期望若按**全量**算 ⇒ 两边规模不同 ⇒
+      变体「因别的原因红」（上限对不上）⇒ 那条守卫就**白挂了**。
+      ⇒ 期望必须用**变体自己**的套件档。
     """
     b = budget.read_budget(variant)
     secs = budget.read_budget_series(variant, "shard_seconds")
@@ -209,6 +215,7 @@ def _shard_rows(variant: str, shards: int) -> list[dict]:
         per_entry_seconds=float(b["per_entry_seconds"]),
         safety_factor=float(b["safety_factor"]),
         shard_seconds=secs or None,
+        suite=budget.read_ci_suite(variant),
     )
 
 
@@ -372,6 +379,8 @@ def test_measured_shard_seconds_are_used(tmp_path: Path):
             per_entry_seconds=float(b["per_entry_seconds"]),
             safety_factor=float(b["safety_factor"]),
             shard_seconds=None,
+            # ⭐ 套件档同源（与 `check()` 读的是同一个）—— 见 `_shard_rows` 的说明
+            suite=budget.read_ci_suite(base_variant),
         )
     )
     variant = _set_shard_seconds(base_variant, [999999.0] * shards)

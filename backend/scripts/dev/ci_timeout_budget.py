@@ -95,6 +95,15 @@ REPO_ROOT = BACKEND_ROOT.parent
 CI_YML = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 REGISTRY_SCRIPT = BACKEND_ROOT / "scripts" / "dev" / "verify_e2e_catches_regressions.py"
 
+#: ⭐ 承重墙名单（切片 4 · 4-4c）—— **单一真相源** = `scripts/dev/wall_scopes.py`。
+#: ⚠️ 用**包路径**导入（顶层名 = `scripts` ⇒ 本仓自有）：
+#:   裸名 `import wall_scopes` 会被「依赖契约」守卫当成**第三方包**
+#:   （那条守卫只认得本仓的顶层包名，认不得「同级脚本模块」）⇒ 必红。
+#:   ⇒ 同时把 BACKEND_ROOT 放进 sys.path（CLI 与被当库 import 两种身份都成立）。
+sys.path.insert(0, str(BACKEND_ROOT))
+
+from scripts.dev import wall_scopes  # noqa: E402
+
 #: ⭐ 已提交的**实测记录**（批次 7-AE）：预算块里 `baseline_seconds` 的下界来源。
 #: 为什么要有它: `baseline_seconds` 曾长期停在 390（7-S 时代）而实测已到 477.2
 #:   ⇒ 按仓库自己的规矩，旧实测已退化成「偏低的下界」⇒ 拿旧测量冒充现状 = 谎报
@@ -102,6 +111,49 @@ REGISTRY_SCRIPT = BACKEND_ROOT / "scripts" / "dev" / "verify_e2e_catches_regress
 MEASUREMENTS = BACKEND_ROOT / "tests" / "data" / "ci_budget_measurements.json"
 
 JOB_NAME = "test-guard-effectiveness"
+
+
+def read_ci_suite(ci_src: str) -> str | None:
+    """读出 CI 那个 job **实际跑的是哪一档套件**（`--suite` 的值）。
+
+    ⭐ 为什么从 **ci.yml** 读，而不是另设一个参数：
+      预算口径必须**跟着 CI 的实际命令走** ⇒ 两者是同一件事的两种写法。
+      ⇒ 若预算脚本自己记一份「我按 wall 算」，而 ci.yml 里没带 `--suite wall`
+      ⇒ 两边就分叉了 ⇒ 预算按错误的规模算 ⇒ **没有任何东西会红**。
+      ⇒ 唯一真相源 = ci.yml 里那条**会被执行**的命令。
+
+    ⚠️ 判据只看**命令**（注释里提到 `--suite` 不算）—— 与守卫口径一致。
+
+    :return: ``"wall"`` / ``None``（没带 --suite ⇒ 跑的是全量）
+    """
+    # 只扫该 job 段落（避免别的 job 里的 --suite 干扰）
+    m = re.search(rf"^[ \t]{{2}}{JOB_NAME}:.*?$", ci_src, re.S | re.M)
+    if not m:
+        return None
+    head_end = m.end()
+    nxt = re.search(r"^[ \t]{2}[a-z][a-z-]*:\s*$", ci_src[head_end:], re.M)
+    body = ci_src[head_end : head_end + (nxt.start() if nxt else len(ci_src))]
+
+    for line in body.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        m2 = re.search(r"--suite[= ]([a-z0-9_-]+)", stripped)
+        if m2:
+            return m2.group(1)
+    return None
+
+
+def wall_scope_entries(entries: list) -> list:
+    """按**承重墙名单**筛条目（名单的唯一真相源 = `scripts/dev/wall_scopes.py`）。
+
+    ⚠️ fail-closed：名单模块读不出来 ⇒ **抛出去**（由调用方转成 rc=2）
+      ⇒ 绝不「降级」成按全量算（降级 = 上限按错的规模算 = 门禁静默失效）。
+
+    ⚠️ 刻意**不复用** `wall_scopes` 的判据去算「条数」以外的任何东西：
+      这里的职责只有「筛出承重墙条目」。
+    """
+    return wall_scopes.wall_entries(entries)
 
 #: ⭐⭐ **平台单 job 的硬上限**（分钟）—— Gitee Actions 对**单个 job** 的 `timeout-minutes` 上限。
 #:
@@ -312,6 +364,7 @@ def shard_requirements(
     safety_factor: float,
     script_path: Path = REGISTRY_SCRIPT,
     shard_seconds: list[float] | None = None,
+    suite: str | None = None,
 ) -> list[dict]:
     """分片模式下，算**每一片**各自需要的上限（分钟）。
 
@@ -321,12 +374,20 @@ def shard_requirements(
 
     ⚠️ 本函数里的基线分配是**模型**（按用例文件数**等比**分摊），不是实测 ——
       实测教训（2026-10-23, 3 片实测）: 模型把基线**低估了 43%**
-      （模型 187.5 秒 vs 实测 268.9 秒）⇒ **模型只能当兜底**。
+      （模型 187.5 秒 vs 实测 268.7 秒）⇒ **模型只能当兜底**。
       ⇒ 给了 `shard_seconds`（每片**实测**的"基线+变异"秒数）时,
         需求取 **max(模型, 实测)** ⇒ 两个轴上都偏保守。
       真正的实测是"把每一片各跑一遍"（脚本每轮都打印自己的实测摘要）。
 
     ⇒ 取**最慢那一片**作为整个 job 的上限 ⇒ 保守方向正确（宁可多留余量）。
+
+    ⭐⭐ `suite`（切片 4 · 4-4c）：CI 现在跑的是**承重墙小矩阵**（`--suite wall`）
+      ⇒ 预算必须按**那一档**算条数与分片。
+      ⚠️ 若这里仍按**全量**注册表算 ⇒ 上限会按错误的规模算：
+      全量 963 条算出来的上限**偏大**（看着安全）⇒ 但 `shard_seconds`
+      的**序列值**来自承重墙实测（116 条）⇒ 两口径**对不上** ⇒
+      预算块自洽性检查会**红**，或者更糟：上限算小了 ⇒ job 被 kill ⇒
+      「一条失败断言都没有，只有超时日志」⇒ 门禁静默失效。
     """
     mod = _script_module(script_path)
     entries = registry_entry_list(script_path)
@@ -344,7 +405,7 @@ def shard_requirements(
     total_files = len(all_files) or 1
     out: list[dict] = []
     for i in range(shards):
-        picked = mod._select_entries(entries, [], shard=f"{i}/{shards}")[0]
+        picked = mod._select_entries(entries, [], suite=suite, shard=f"{i}/{shards}")[0]
         files = {t for e in picked for t in e[4] if _exists(t)}
         base_i = baseline_seconds * len(files) / total_files
         # ⚠️ 两条口径都走**同一个公式出处** `_need_minutes`（见它的说明）
@@ -465,11 +526,36 @@ def check(ci_path: Path, artifact_path: Path = MEASUREMENTS) -> int:
         print(f"❌ 注册表条数数不出来 ⇒ {exc}")
         return 2
 
+    # ⭐⭐ CI 跑的是哪一档套件（切片 4 · 4-4c）—— 预算必须按**那一档**算条数。
+    ci_suite = read_ci_suite(src)
+    if ci_suite is None:
+        scoped_entries = entries
+        scope_label = "全量"
+    elif ci_suite == "wall":
+        try:
+            scoped_entries = len(wall_scope_entries(registry_entry_list()))
+        except Exception as exc:  # noqa: BLE001 —— 名单读不出来一律 fail-closed
+            print(f"❌ 承重墙名单读不出来 ⇒ {exc}")
+            print("   ⇒ 预算无从按 CI 实际那一档算 ⇒ 宁可不放行，也不按错的规模算上限")
+            return 2
+        scope_label = f"套件 {ci_suite}（承重墙）"
+    else:
+        print(f"❌ ci.yml 里跑的是**未知**的套件档 `--suite {ci_suite}` ⇒ 预算无从按那一档算")
+        return 2
+
     declared = int(budget["entries"])
     baseline = float(budget["baseline_seconds"])
     per_entry = float(budget["per_entry_seconds"])
     safety = float(budget["safety_factor"])
     shards = int(budget.get("shards", 1))
+
+    # ⚠️ 预算块里的条数必须等于**CI 实际会跑的那一档**的条数。
+    if declared != scoped_entries:
+        problems.append(
+            f"预算块写的条数({declared}) ≠ CI 实际会跑的那一档({scope_label})的条数"
+            f"({scoped_entries}) ⇒ 预算按错误的规模算 ⇒ 上限要么偏大(白烧机时)"
+            f"要么偏小(job 被 kill ⇒ 门禁静默失效) ⇒ 跑 `ci_timeout_budget.py backfill`"
+        )
 
     # ⭐⭐ 交叉核对: 预算块里的基线**不得低于**最近一次实测（批次 7-AE 新增）
     #   ⇒ 旧实测一旦"过期"，预算块里的模型输入就退化成「偏低的下界」
@@ -499,6 +585,7 @@ def check(ci_path: Path, artifact_path: Path = MEASUREMENTS) -> int:
 
     print("=== CI 超时预算核对 ===")
     print(f"  注册表条数(AST 实数)      = {entries}")
+    print(f"  CI 实际跑的那一档          = {scope_label} ⇒ {scoped_entries} 条")
     print(f"  预算块写的条数            = {declared}")
     print(f"  基线秒(实测)              = {baseline}")
     print(f"  每条秒(实测)              = {per_entry}")
@@ -562,6 +649,7 @@ def check(ci_path: Path, artifact_path: Path = MEASUREMENTS) -> int:
                 per_entry_seconds=per_entry,
                 safety_factor=safety,
                 shard_seconds=shard_seconds or None,
+                suite=ci_suite,
             )
         except Exception as exc:  # noqa: BLE001 —— 算不出来一律 fail-closed
             print(f"❌ 分片预算算不出来 ⇒ {exc}")
@@ -587,12 +675,16 @@ def check(ci_path: Path, artifact_path: Path = MEASUREMENTS) -> int:
     print(f"  平台单 job 上限            = {PLATFORM_JOB_LIMIT_MINUTES}")
 
     if entries != declared:
-        problems.append(
-            f"注册表条数({entries}) 与预算块写的条数({declared}) 不一致 ⇒ "
-            f"预算已过时：新增了变异条目却没重算上限"
-            f"（新上限 = ceil(( {baseline} + {entries} × {per_entry} ) / 60 × {safety}) = "
-            f"{required_minutes(baseline_seconds=baseline, per_entry_seconds=per_entry, entries=entries, safety_factor=safety)} 分钟）"
-        )
+        # ⚠️ 只有「CI 跑的是**全量**」时，「注册表条数 == 预算条数」才是对的口径。
+        #   CI 跑 `--suite wall` 时（切片 4 · 4-4c），预算的条数是**那一档**的条数
+        #   ⇒ 上面那条「declared != scoped_entries」才是对的检查。
+        if ci_suite is None:
+            problems.append(
+                f"注册表条数({entries}) 与预算块写的条数({declared}) 不一致 ⇒ "
+                f"预算已过时：新增了变异条目却没重算上限"
+                f"（新上限 = ceil(( {baseline} + {entries} × {per_entry} ) / 60 × {safety}) = "
+                f"{required_minutes(baseline_seconds=baseline, per_entry_seconds=per_entry, entries=entries, safety_factor=safety)} 分钟）"
+            )
 
     # ⭐⭐ 平台硬上限（2026-10-25 批次 7-AI 新增）
     #   这条线与「跑超时」不是一回事: 越线 ⇒ **整个 workflow 被平台拒绝**
@@ -738,6 +830,8 @@ def backfill(
     shard_secs = [r["baseline"] + r["mutation"] for r in rows]
 
     src = ci_path.read_text(encoding="utf-8")
+    # ⭐ CI 跑的是哪一档套件（切片 4 · 4-4c）—— 回填必须按**那一档**算。
+    ci_suite = read_ci_suite(src)
     try:
         src = _set_budget(src, "entries", str(entries))
         src = _set_budget(src, "baseline_seconds", f"{baseline:.1f}")
@@ -775,6 +869,7 @@ def backfill(
         per_entry_seconds=float(budget["per_entry_seconds"]),
         safety_factor=float(budget["safety_factor"]),
         shard_seconds=shard_secs,
+        suite=ci_suite,
     )
     need = max(r["required_minutes"] for r in need_rows)
     # ⭐⭐ 平台硬上限: 模型口径（保守系数 8）可能超过平台单 job 上限

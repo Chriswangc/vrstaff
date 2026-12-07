@@ -335,11 +335,18 @@ jobs:
   test-guard-effectiveness:
     name: Guard Effectiveness (mutation verification, shard ${{ matrix.shard }})
     runs-on: ubuntu-latest
-    # ⭐⭐⭐ 2026-10-23 批次 7-T: 这个 job **拆成 3 片**(matrix)。
+    # ⭐⭐⭐ 2026-12-07 切片 4 · 4-4c: 分片数 6 → **2**。
+    #   理由: CI 现在跑的是**承重墙小矩阵**（`--suite wall`，规约决策 70），
+    #   实测 **116 条 / 整轮 21.6 分钟**（本地）⇒ 2 片各 ≈ 11 分钟。
+    #   ⚠️ 片数**跟着实际跑的规模走**：旧矩阵 963 条时是 6 片；
+    #     现在只跑 116 条 ⇒ 6 片会让每片只有 ~19 条（而且**承重墙条目
+    #     集中在一片**）⇒ 机时白烧。⇒ 分片数由 `ci_timeout_budget.py check`
+    #     **交叉核对**（预算块 `shards` ↔ `matrix.shard` 列表），不一致就红。
+    # ⭐⭐⭐ 2026-10-23 批次 7-T: 这个 job **拆成多片**(matrix)。
     # ⭐⭐⭐ 2026-10-25 批次 7-AI: 注册表 {old} → **{new}** 条（后端守卫的**用例级**覆盖补齐）
-    #   ⇒ 分片数跟着**注册表规模**走: 3 → **6 片** ⇒ 每片的实测量约减半
+    #   ⇒ 分片数跟着**注册表规模**走: 3 → 6 →（4-4c）**2**
     #   ⇒ 上限随之重算（数字见下面的 @budget 块与 timeout-minutes）。
-    #   为什么必须拆: 整轮 172 条按**实测**口径要 ~360+ 分钟, 而平台单 job 的
+    #   为什么必须拆: 整轮按**实测**口径要 ~360+ 分钟, 而平台单 job 的
     #   `timeout-minutes` **上限是 360 分钟**(GitHub Actions 语义; Gitee Go 是
     #   1440 但那不是本仓用的产品线) ⇒ 整轮**装不下**。
     #   ⇒ 分片不是"优化", 是**唯一的出路**。
@@ -351,7 +358,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ["0/6", "1/6", "2/6", "3/6", "4/6", "5/6"]
+        shard: ["0/2", "1/2"]
     # ⭐⭐ 2026-10-23 加条件: 这个 job 是**全仓最重**的（本地整轮 ≈ 43 分钟,
     #   分成 6 片后**每片** ≈ 20 分钟; CI 更慢 ⇒ 每片实际约 25~40 分钟）
     #   ⇒ **每次 push 都跑**会把月度构建配额吃光
@@ -376,8 +383,17 @@ jobs:
     #     master 就绕过它。冻结期间靠
     #     `backend/scripts/dev/probe_slice0_red_guards.py` 这类**本地自证**
     #     脚本证明新守卫能红（切片 0 的做法）。
+    # ⭐⭐⭐ 2026-12-07 切片 4 · 4-4c: **PR 门禁接回去了** ——
+    #   条件从「只手动」改成「手动 + 合并前」（与 test-e2e-fullstack 同款）。
+    #   理由: 承重墙小矩阵**已经重建好**（117 条 / 2 片 / 每片 ≈ 13 分钟）⇒
+    #     规模从「整轮 963 条 / 6 片 / 每片 ≈ 40 分钟」降到 **1/8** ⇒
+    #     机时代价可接受 ⇒ 而**接回去**才是「决策 70」要的那件事
+    #     （收尾时为承重墙重建一份小矩阵 ⇒ **并把它接回门禁**）。
+    #   ⚠️ **判据要看会被执行的条件**：注释里写「PR 门禁接回去了」不算。
+    #     守卫 `tests/test_wall_matrix_guard.py::R5` 直接读**这个 if 条件**。
     if: >-
-      github.event_name == 'workflow_dispatch'
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && (github.base_ref == 'master' || github.base_ref == 'dev'))
     # ⚠️⚠️ 上限要随条数重算, 但**必须用实测数, 不能用外推数**(2026-10-23 修订)。
     #
     #   ⭐ 旧口径(已作废, 留档): "1.42 分钟/条" 是**从上限反推**的(75 分钟 ÷ 53 条),
@@ -647,12 +663,12 @@ jobs:
     #     ⭐ 但摘条**只减条目** ⇒ 实测口径只会比上轮**更短** ⇒ 保留旧值是**偏保守**的。
     #   · 模型口径的最慢片本来就 > 平台上限 360 ⇒ 上限按平台上限截断,
     #     靠的是**实测口径**(231 分钟)兜底 —— 本批 -273 条不改变这个结构。
-    # @budget entries: 951
-    # @budget baseline_seconds: 2303.7
-    # @budget per_entry_seconds: 10.59
+    # @budget entries: 117
+    # @budget baseline_seconds: 214.8
+    # @budget per_entry_seconds: 9.38
     # @budget safety_factor: 8
-    # @budget shards: 6
-    # @budget shard_seconds: 1687.3, 1561.1, 1726.4, 1585.3, 1653.5, 1508.2
+    # @budget shards: 2
+    # @budget shard_seconds: 677.5, 636.1
     # ⚠️⚠️ **2026-11-07 批次 8-AR 的诚实账目**(8-AQ 设计的 6 条 Edit 登记):
     #   · 注册表 **1101** → **1105**: 8-AQ 设计的 6 条 office_endpoint/
     #     await_reply 变异中, 4/6 --only 实跑 RED; 2 条绿变异
@@ -1665,7 +1681,7 @@ jobs:
     #   ⭐ **7-AE 起这一步由仓库内的工具做**（`ci_timeout_budget.py backfill`）⇒ 不再靠手抄。
     #   ⚠️ 7-AB 那轮**没有**动 `baseline_seconds`（仍是 188 条那轮的 390）——
     #     它**偏大** ⇒ 方向保守 ⇒ 不影响安全性; 7-AE 把它改成了实测（并加了新鲜度判据）。
-    timeout-minutes: 360
+    timeout-minutes: 92
     steps:
       - uses: actions/checkout@v4
 
@@ -1762,7 +1778,16 @@ jobs:
           #   (`per_entry_seconds`) ⇒ 「每加一条前端用例值不值」才可计算。
           #   ⚠️ 路径在 `.run/` 下 ⇒ gitignored; 三个 matrix job 各写各的
           #   (各自独立 checkout) ⇒ 不会互相覆盖。
+          # ⭐⭐ 2026-12-07 切片 4 · 4-4c: `--suite wall` —— **承重墙小矩阵**
+          #   规约决策 70: 旧变异矩阵在切片 0 冻结, 收尾时按新架构为承重墙
+          #   重建一份**小矩阵** ⇒ 这里跑的就是那一档(合规层 / ActionBus /
+          #   状态机与审批 / 检索权限 / 内核工具循环)。
+          #   ⚠️ 承重墙名单在 `backend/scripts/dev/wall_scopes.py`(单一真相源);
+          #     守卫 `tests/test_wall_matrix_guard.py` 钉住「五面都有条目」
+          #     + 「CI 真的跑这一档」。
+          #   ⚠️ `--suite` 的过滤在**分片之前** ⇒ 每片都是承重墙条目, 不会出空片。
           python scripts/dev/verify_e2e_catches_regressions.py \
+            --suite wall \
             --shard="${{ matrix.shard }}" \
             --timings-out=".run/mutation_timings.json" 2>&1 | tee verify_mutation.log
 

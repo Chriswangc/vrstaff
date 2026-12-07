@@ -33,6 +33,15 @@ REPO_ROOT = BACKEND_ROOT.parent
 MATRIX_PATH = BACKEND_ROOT / "scripts" / "dev" / "verify_e2e_catches_regressions.py"
 OUT_MD = REPO_ROOT / "docs" / "baseline" / "mutation-matrix-freeze.md"
 
+#: ⭐ 承重墙名单（切片 4 · 4-4c）—— **单一真相源**在 `wall_scopes`。
+#: ⚠️ 用**包路径**导入（`scripts.dev.wall_scopes`）而不是裸名 —— 理由见
+#:   `verify_e2e_catches_regressions.py` 里同一处的注释（依赖契约守卫
+#:   只认得本仓的**顶层包**名，认不得「同级脚本模块」⇒ 裸名会被当成第三方）。
+import sys  # noqa: E402
+
+sys.path.insert(0, str(BACKEND_ROOT))
+from scripts.dev import wall_scopes  # noqa: E402
+
 #: 切片 1 会删掉/重写的产品文件（前缀）⇒ 指向它们的锚点归切片 1
 SLICE1_PREFIXES = (
     "app/agents/intent.py",
@@ -109,7 +118,17 @@ def _flatten(node: ast.AST) -> list[str]:
 
 
 def _path_of(node: ast.AST) -> str:
-    """把路径表达式还原成仓库相对路径。"""
+    """把路径表达式还原成**仓库相对路径**（人看的形式）。
+
+    ⚠️ 2026-12-07（4-4c）修一处**口径错误**：
+       原来只在表达式里找 `"backend/"` / `"app/"` 两个标记，找不到就
+       **原样返回拼接串**（形如 `BACKEND_ROOT/scripts/dev/fake_llm_server.py`）
+       ⇒ 前缀匹配全部失配 ⇒ 大量**活文件**被误判成「不属于任何切片」
+       （实测：台账说 139 条锚点已删，按真实存在性判是 **0** 条）。
+
+    ⇒ 现在**总**能解析出一个相对路径：以 `BACKEND_ROOT` / `REPO_ROOT`
+      为基准拼出真实路径，再折成仓库相对形式。
+    """
     parts = _flatten(node)
     if not parts:
         return ""
@@ -118,7 +137,37 @@ def _path_of(node: ast.AST) -> str:
         idx = joined.find(root_marker)
         if idx >= 0:
             return joined[idx:]
-    return joined
+    # ---- 兜底: 按 BACKEND_ROOT / REPO_ROOT 基准解析 ----
+    rel = joined
+    if rel.startswith("BACKEND_ROOT"):
+        rel = rel[len("BACKEND_ROOT") :].lstrip("/")
+        return f"backend/{rel}" if rel else "backend"
+    if rel.startswith("REPO_ROOT"):
+        rel = rel[len("REPO_ROOT") :].lstrip("/")
+        return rel
+    return rel
+
+
+def _exists(rel: str) -> bool:
+    """这个仓库相对路径**真的存在**吗？
+
+    ⭐ 这是 4-4c 修的核心口径：台账此前按**字符串前缀**判定「锚点已随文件作废」，
+       而前缀匹配既会漏（表达式拼不出来）也会误判。
+       ⇒ 「锚点还在不在」这件事只有一个可靠答案：**文件是否存在**。
+
+    ⚠️ **基准要看路径的首段**（2026-12-07 实测踩到）：
+       台账里的 target 是**表达式**，摊平后可能是：
+         · `app/observability/tracer.py`  ⇒ 相对 **backend/**（不是仓库根！）
+         · `frontend/src/...`               ⇒ 相对**仓库根**
+         · `backend/scripts/...`            ⇒ 相对仓库根
+       ⇒ 一律拿仓库根去拼 ⇒ `app/...` 那几百条全部被误判成「已删」
+       （实测：误判 348 条，真实 0 条）。
+    """
+    if not rel:
+        return False
+    if rel.startswith("app/"):
+        return (BACKEND_ROOT / rel).exists()
+    return (REPO_ROOT / rel).exists()
 
 
 def _entries() -> list[dict]:
@@ -169,14 +218,23 @@ def build() -> dict:
     mapped = []
     for entry in entries:
         slice_no = _slice_of(entry["target"])
-        mapped.append({**entry, "slice": slice_no})
+        alive = _exists(entry["target"])
+        # ⭐ 承重墙归域（切片 4 · 4-4c）—— 名单在 `wall_scopes`（单一真相源）
+        wall = wall_scopes.wall_of(entry["target"])
+        mapped.append({**entry, "slice": slice_no, "alive": alive, "wall": wall})
     counts = Counter(e["slice"] for e in mapped)
+    alive_counts = Counter(e["slice"] for e in mapped if e["alive"])
+    wall_counts = Counter(e["wall"] for e in mapped if e["wall"])
     by_target: dict[str, Counter] = {}
     for e in mapped:
         by_target.setdefault(e["target"], Counter())[e["slice"]] += 1
     return {
         "total": len(mapped),
         "counts": {str(k): v for k, v in sorted(counts.items())},
+        "alive_counts": {str(k): v for k, v in sorted(alive_counts.items())},
+        "wall_counts": dict(sorted(wall_counts.items())),
+        "dead_total": sum(1 for e in mapped if not e["alive"]),
+        "wall_total": sum(wall_counts.values()),
         "entries": mapped,
         "by_target": {k: dict(v) for k, v in sorted(by_target.items())},
     }
@@ -184,8 +242,10 @@ def build() -> dict:
 
 def render_markdown(data: dict) -> str:
     counts = data["counts"]
+    alive = data["alive_counts"]
+    wall_counts = data.get("wall_counts") or {}
     lines = [
-        "# 变异矩阵冻结台账（切片 0）",
+        "# 变异矩阵台账（切片 0 冻结 → 切片 4 · 4-4c 承重墙小矩阵）",
         "",
         "> 规约决策 70：旧的变异覆盖矩阵在切片 0 冻结，收尾时（切片 4）",
         "> 按新架构为承重墙重建一份**小矩阵**。",
@@ -194,13 +254,33 @@ def render_markdown(data: dict) -> str:
         "",
         "## 1. 总量与归属",
         "",
-        "| 归属 | 条数 | 含义 |",
-        "|---|---|---|",
-        f"| 保留 | {counts.get('0', 0)} | 锚点指向的文件不动 ⇒ 锚点继续有效 |",
-        f"| 切片 1 | {counts.get('1', 0)} | 锚点指向的文件在切片 1 被删/重写 ⇒ 锚点随文件一起作废 |",
-        f"| 切片 2 | {counts.get('2', 0)} | 员工与工具（岗位绑定随包迁移） |",
-        f"| 切片 3 | {counts.get('3', 0)} | 任务 harness |",
-        f"| **合计** | **{data['total']}** | 与 `BEHAVIOR_MUTATIONS` 的条目数一致 |",
+        "| 归属 | 条数 | **锚点文件仍存在** | 含义 |",
+        "|---|---|---|---|",
+        f"| 保留 | {counts.get('0', 0)} | {alive.get('0', 0)} | 锚点指向的文件不动 ⇒ 锚点继续有效 |",
+        f"| 切片 1 | {counts.get('1', 0)} | {alive.get('1', 0)} | 锚点指向的文件在切片 1 被删/重写 ⇒ 锚点随文件一起作废 |",
+        f"| 切片 2 | {counts.get('2', 0)} | {alive.get('2', 0)} | 员工与工具（岗位绑定随包迁移） |",
+        f"| 切片 3 | {counts.get('3', 0)} | {alive.get('3', 0)} | 任务 harness |",
+        f"| **合计** | **{data['total']}** | **{data['total'] - data['dead_total']}** | 与 `BEHAVIOR_MUTATIONS` 的条目数一致 |",
+        "",
+        f"⭐ **锚点目标文件真已删的条目 = {data['dead_total']} 条**"
+        "（判定口径 = **文件是否存在**，不是路径前缀匹配）。",
+        "",
+        "## 1.1 ⭐ 承重墙小矩阵（切片 4 · 4-4c · CI 必跑的那一档）",
+        "",
+        "规约决策 70 要求「收尾时**只为承重墙**重建一份小矩阵」⇒",
+        "CI 的 `test-guard-effectiveness` 跑的是 `--suite wall` 这一档。",
+        "名单在 `backend/scripts/dev/wall_scopes.py`（**单一真相源**）。",
+        "",
+        "| 承重墙 | 条数 |",
+        "|---|---|",
+    ]
+    for name, n in wall_counts.items():
+        lines.append(f"| {name} | {n} |")
+    lines += [
+        f"| **合计（必跑）** | **{data['wall_total']}** |",
+        "",
+        f"（全量 {data['total']} 条 ⇒ 承重墙 **{data['wall_total']}** 条，"
+        f"占 {data['wall_total'] * 100 // max(1, data['total'])}%。）",
         "",
         "## 2. 为什么 PR 门禁里摘掉了这个 job",
         "",
@@ -211,7 +291,8 @@ def render_markdown(data: dict) -> str:
         "  `workflow_dispatch`（手动跑），PR → master/dev 不再触发。",
         "- 冻结期间靠**本地自证脚本**证明新守卫能红：",
         "  `backend/scripts/dev/probe_slice0_red_guards.py`。",
-        "- 切片 4 重建小矩阵后，再把 PR 门禁接回去。",
+        "- ⭐ **切片 4 · 4-4c 起已接回**：该 job 跑 `--suite wall`（承重墙小矩阵），",
+        "  分片数按那一档的规模重算（6 → 2 片）。",
         "",
         "## 3. 切片 1 会作废的锚点（按目标文件）",
         "",

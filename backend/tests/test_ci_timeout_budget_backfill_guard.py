@@ -131,10 +131,30 @@ def _run_backfill(
     return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
 
 
+def _ci_suite() -> str | None:
+    """CI **实际跑的是哪一档套件**（从真 ci.yml 的命令里读）。
+
+    ⭐⭐ 切片 4 · 4-4c 的口径: CI 跑的是**承重墙小矩阵**（`--suite wall`）
+      ⇒ 夹具造的成本制品必须**按那一档的条数**造 ⇒ 否则回填写出的条数
+      （全量）与 CI 实际会跑的那一档**对不上** ⇒ `check()` 会红
+      ⇒ 而那个红**与夹具本身对不对无关**（同 7-AH 那次踩坑同款）。
+
+    ⚠️ **不写死**：`--suite` 的值将来变了 ⇒ 这里跟着变 ⇒ 夹具不会过期。
+    """
+    return budget.read_ci_suite(CI_YML.read_text(encoding="utf-8"))
+
+
 def _shard_entry_split() -> list[int]:
-    """问工具要「注册表按当前片数怎么分」——**不写死**（注册表会长大）。"""
+    """问工具要「注册表按当前片数怎么分」——**不写死**（注册表会长大）。
+
+    ⭐ 套件档跟着 **CI 实际跑的那一档**走（见 `_ci_suite`）。
+    """
     rows = budget.shard_requirements(
-        shards=_shards(), baseline_seconds=1.0, per_entry_seconds=1.0, safety_factor=8.0
+        shards=_shards(),
+        baseline_seconds=1.0,
+        per_entry_seconds=1.0,
+        safety_factor=8.0,
+        suite=_ci_suite(),
     )
     return [int(r["entries"]) for r in rows]
 
@@ -251,6 +271,8 @@ def test_backfill_sets_timeout_to_tool_computed_need(tmp_path: Path):
             per_entry_seconds=float(block["per_entry_seconds"]),
             safety_factor=float(block["safety_factor"]),
             shard_seconds=shard_secs,
+            # ⭐ 套件档同源：`backfill` 自己也是按 CI 实际那一档算的
+            suite=budget.read_ci_suite(src),
         )
     )
     timeout = budget.read_timeout(src)
