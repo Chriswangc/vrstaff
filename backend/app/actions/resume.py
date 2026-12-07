@@ -94,11 +94,18 @@ def _replay(bus_cache: dict, row: dict, requested_by: str, approved_by: str | No
 
 
 def resume_after_decision(task_id: str, *, actor: str = "approver") -> dict:
-    """审批定案后的恢复入口: 批准 → 重放; 拒绝 → 落账; 然后尝试收敛任务。
+    """审批定案后的恢复入口: 批准 → 重放 + 重入当前步骤; 拒绝 → 落账 + 取消。
 
     由 POST /api/approvals/{id} 在 decide_approval 成功后调用; 也供定时
     巡检对"已批但没跑"的遗留动作做兜底。幂等: 重放命中总线幂等键, 重复
     调用不会重复执行任何动作。
+
+    ⭐ 决策 36 的口径（切片 3）：
+      · **批准** ⇒ 动作重放（经 ActionBus，副作用只发生一次）+
+        **重入当前步骤**（全新上下文；已批动作的结果从动作账本读）。
+        重入由 `app/tasks/harness_run.reenter_after_approval` 驱动。
+      · **拒绝** ⇒ 动作落 REJECTED；没有别的待审动作 ⇒ 任务 **CANCELLED**
+        （拒绝是"这条路被封了"，FAILED 是"努力过没成"，审计上必须可区分）。
     """
     task = repo.get_task(task_id)
     if task is None:
@@ -111,8 +118,6 @@ def resume_after_decision(task_id: str, *, actor: str = "approver") -> dict:
             "settled": [],
             "final": {"task_id": task_id, "skipped": "already_terminal"},
         }
-
-    from app.tasks.runner import finalize_task
 
     resumed: list[dict] = []
     settled: list[dict] = []
@@ -146,15 +151,17 @@ def resume_after_decision(task_id: str, *, actor: str = "approver") -> dict:
             settled.append({"action_id": row["id"], "status": "REJECTED"})
         # pending / expired: 仍在等人批, 不动
 
-    # 有被拒动作且没有别的在等 → 任务按计划走 CANCELLED(WAITING_APPROVAL→CANCELLED
-    # 是转移表里的合法迁移)。拒绝走的是取消而不是 FAILED: FAILED 是"努力过没成",
-    # 被拒是"这条路被封了", 语义不同, 审计上必须可区分。
+    # 有被拒动作且没有别的在等 → 任务 CANCELLED(WAITING_APPROVAL→CANCELLED
+    # 是转移表里的合法迁移)。
     if settled and not _still_pending(task_id):
         cancelled = _cancel_on_rejection(task_id, actor=actor)
         if cancelled is not None:
             return {"resumed": resumed, "settled": settled, "final": cancelled}
 
-    final = finalize_task(task_id, actor=actor)
+    # ⭐ 批准 ⇒ **重入当前步骤**（决策 36）—— 不是"直接判完成"。
+    from app.tasks.harness_run import reenter_after_approval
+
+    final = reenter_after_approval(task_id, actor=actor)
     return {"resumed": resumed, "settled": settled, "final": final}
 
 

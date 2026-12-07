@@ -36,6 +36,7 @@ import pytest
 from scripts.dev.fake_llm_server import (
     DEFAULT_SCRIPTS,
     DIAG_TRIGGER_TOKEN,
+    HARNESS_TICKET_TOKEN,
     KERNEL_ASK_TOKEN,
     KERNEL_DOC_TOKEN,
     KERNEL_GRAPH_TOKEN,
@@ -59,7 +60,16 @@ _KERNEL_CONDITIONAL_SCRIPTS = (
 )
 
 #: 所有口令(含旧的排障口令 —— 口令纪律对**任何**口令都成立)
-_ALL_TOKENS = (DIAG_TRIGGER_TOKEN,) + tuple(t for t, _ in _KERNEL_CONDITIONAL_SCRIPTS)
+_ALL_TOKENS = (
+    (DIAG_TRIGGER_TOKEN, HARNESS_TICKET_TOKEN)
+    + tuple(t for t, _ in _KERNEL_CONDITIONAL_SCRIPTS)
+)
+
+#: 任务路径（harness 工作者）bind 的工具名 —— 只用来判断「哪条剧本属于任务路径」
+_HARNESS_TOOL_NAME = "finish_step"
+
+#: IT 包的工单工具名（包自带写工具，EXTERNAL 档 —— 审批链的载体）
+_TICKET_TOOL_NAME = "mcp_it_ticketing_submit_ticket"
 
 _NORMAL_Q = "报销流程是怎样的?"
 
@@ -127,26 +137,66 @@ class TestDefaultBehaviourUnchanged:
 
     def test_conditional_scripts_come_after_the_default_one(self):
         """
-        ⭐ 顺序纪律: 无条件默认剧本必须**排在所有条件剧本前面**。
+        ⭐ 顺序纪律: **内核对话的**无条件默认剧本必须**排在内核条件剧本前面**。
 
         `_matching_scripts` 是按列表顺序收集候选的 ⇒ 条件剧本排在前面时,
         一个带口令的提问会**先**命中条件剧本, 而普通提问虽然不受影响,
         但"默认剧本"这个语义就再也说不清了。
+
+        ⭐ 切片 3 补了一条**任务路径**的条件剧本（IT 工单工具）⇒
+        纪律按**剧本家族**分开守：
+          · **内核对话家族**（口令是内核口令）：默认剧本必须排在它们**前面**；
+          · **任务路径家族**（工单剧本）：必须排在 `finish_step` **前面** ——
+            否则工作者的第一步就被 finish_step 收走 ⇒ 永远没有 EXTERNAL 动作
+            ⇒ 「审批闭环」测的是「没有审批单时的空态」⇒ **假绿**。
+        两条纪律方向相反，但都是「让该路径先命中它该命中的剧本」。
         """
         default_index = next(
             i
             for i, s in enumerate(DEFAULT_SCRIPTS)
             if s.tool_name == "knowledge_search" and s.when_user_text_contains is None
         )
-        conditional_indexes = [
+        kernel_tokens = {t for t, _ in _KERNEL_CONDITIONAL_SCRIPTS}
+        kernel_conditional_indexes = [
             i
             for i, s in enumerate(DEFAULT_SCRIPTS)
-            if s.when_user_text_contains is not None
+            if s.when_user_text_contains in kernel_tokens
         ]
-        assert conditional_indexes, "没有任何条件剧本 —— 分流能力没了"
-        assert default_index < min(conditional_indexes), (
-            "无条件默认剧本必须排在所有条件剧本之前 —— "
-            f"默认在 {default_index}, 最早的条件的在 {min(conditional_indexes)}"
+        assert kernel_conditional_indexes, "没有任何内核条件剧本 —— 分流能力没了"
+        assert default_index < min(kernel_conditional_indexes), (
+            "内核的无条件默认剧本必须排在所有内核条件剧本之前 —— "
+            f"默认在 {default_index}, 最早的内核条件的在 {min(kernel_conditional_indexes)}"
+        )
+
+    def test_ticket_script_comes_before_finish_step(self):
+        """⭐ 任务路径：工单剧本必须**先于** `finish_step`（否则审批链是假绿）。"""
+        ticket_index = next(
+            i for i, s in enumerate(DEFAULT_SCRIPTS) if s.tool_name == _TICKET_TOOL_NAME
+        )
+        finish_index = next(
+            i for i, s in enumerate(DEFAULT_SCRIPTS) if s.tool_name == _HARNESS_TOOL_NAME
+        )
+        assert ticket_index < finish_index, (
+            f"工单剧本在 {ticket_index}, finish_step 在 {finish_index} —— "
+            "工作者的第一步会被 finish_step 收走 ⇒ 永远没有 EXTERNAL 动作 ⇒ 假绿"
+        )
+
+    def test_ticket_script_is_gated_by_an_impossible_token(self):
+        """⭐ 工单剧本**必须**带条件 —— 否则每个任务都会卡在审批上（污染全部 e2e）。"""
+        ticket = next(s for s in DEFAULT_SCRIPTS if s.tool_name == _TICKET_TOOL_NAME)
+        assert ticket.when_user_text_contains == HARNESS_TICKET_TOKEN, (
+            "工单剧本必须有口令条件 —— 无条件的话每个任务都会停在审批闸上"
+        )
+
+    def test_normal_question_does_not_reach_the_ticket_script(self):
+        """⭐ 普通提问即使**绑了**工单工具，也不许命中工单剧本（口令不命中）。"""
+        tools = list(_KERNEL_TOOLS) + [
+            {"type": "function", "function": {"name": _TICKET_TOOL_NAME}}
+        ]
+        candidates = _matching_scripts(DEFAULT_SCRIPTS, tools, _body(_NORMAL_Q))
+        names = {c.tool_name for c in candidates}
+        assert _TICKET_TOOL_NAME not in names, (
+            "普通提问命中了工单剧本 ⇒ 口令写得太宽 ⇒ 将来含这个词的用例会被悄悄改道"
         )
 
 

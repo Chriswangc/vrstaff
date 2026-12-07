@@ -107,12 +107,81 @@ def _action_ledger(task_id: str) -> list[str]:
     ]
 
 
+#: ⭐⭐⭐ 正在执行中的任务 id（**进程内**）。
+#:
+#: 同一 task_id 并发跑第二次 ⇒ 两次 LLM 调用、两次写计划 ⇒ 步骤状态会打架
+#: （幂等键只兜住**动作**，兜不住**计划**）。
+#: ⇒ 这里加一道护栏：已在跑 ⇒ 直接返回 skipped="任务正在运行中"，**不进**。
+#: 检查与登记之间没有 await ⇒ 在事件循环里是原子的。
+#: ⚠️ **进程内** ⇒ 多进程部署还需要 DB 级租约（如实登记，不假装有）。
+_INFLIGHT_TASKS: set[str] = set()
+
+
 def run_task(task_id: str, *, actor: str = "system") -> dict:
     """驱动一个任务沿状态机走到终态或 WAITING_APPROVAL。
 
     状态入口：PENDING / PLANNING（规划）、PLANNED / EXECUTING（执行）、
     VERIFYING（收敛）。终态与 WAITING_APPROVAL 直接跳过。
+
+    ⭐⭐⭐ 同一任务**并发**跑第二次 ⇒ skipped="任务正在运行中"（不进循环）。
     """
+    if task_id in _INFLIGHT_TASKS:
+        task = repo.get_task(task_id)
+        return {
+            "task_id": task_id,
+            "status": (task or {}).get("status") or "",
+            "skipped": "任务正在运行中",
+        }
+    _INFLIGHT_TASKS.add(task_id)
+    try:
+        return _run_task_inner(task_id, actor=actor)
+    finally:
+        _INFLIGHT_TASKS.discard(task_id)
+
+
+def _run_task_inner(task_id: str, *, actor: str = "system") -> dict:
+    """`run_task` 的本体（并发护栏在 `run_task` 里 —— 它得包住整个执行）。
+
+    ⭐ **异常不许把任务留在半空**：LLM 挂了 / 库炸了 ⇒ 任务收敛为 FAILED
+      并写明错误（而不是永远停在 EXECUTING —— 界面上那是一个不会再动的「执行中」）。
+    """
+    try:
+        return _run_task_body(task_id, actor=actor)
+    except LookupError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - 单任务失败不炸调用方
+        err = f"{type(exc).__name__}: {exc}"
+        logger.error("[harness_run] 任务 %s 执行失败: %s", task_id, err)
+        _fail_task(task_id, err, actor=actor)
+        return {"task_id": task_id, "status": TaskStatus.FAILED.value, "error": err}
+
+
+def _fail_task(task_id: str, reason: str, *, actor: str = "system") -> None:
+    """把任务收敛为 FAILED。
+
+    ⭐ 只走**转移表里合法**的迁移（`compare_and_set_status` 对非法迁移直接抛
+    ValueError —— 收敛动作自己把异常抛出来，比任务卡住更糟）。
+    """
+    from app.tasks.state_machine import can_transition
+
+    for from_status in (
+        TaskStatus.PLANNING.value,
+        TaskStatus.PLANNED.value,
+        TaskStatus.EXECUTING.value,
+        TaskStatus.VERIFYING.value,
+    ):
+        if not can_transition(from_status, TaskStatus.FAILED.value):
+            continue
+        if _cas(task_id, from_status, TaskStatus.FAILED.value, actor, reason):
+            repo.set_result(task_id, {"error": reason, "verdict": reason}, finished=True)
+            _release(task_id, "crashed")
+            return
+    # 状态已经不在可失败集合里（并发推进或终态）⇒ 不强改（不写终态的行）。
+    logger.warning("[harness_run] 任务 %s 未能收敛为 FAILED（状态已变）", task_id)
+
+
+def _run_task_body(task_id: str, *, actor: str = "system") -> dict:
+    """`run_task` 的真正流程（异常收敛在 `_run_task_inner`）。"""
     task = repo.get_task(task_id)
     if task is None:
         raise LookupError(f"任务不存在: {task_id}")
@@ -278,13 +347,13 @@ def _execute(task: dict, *, actor: str) -> dict:
 
         plan = outcome["plan"]
         repo.set_plan(task_id, plan.to_dict())
-        repo.record_event(
-            task_id,
-            from_status="EXECUTING",
-            to_status="EXECUTING",
-            actor=actor,
-            reason=f"第 {step.index} 步通过: {outcome.get('summary', '')}"[:400],
-        )
+        # ⚠️ **不写「EXECUTING → EXECUTING」的事件**：
+        #   `task_events` 是**状态迁移审计**（append-only，每一行的 from/to
+        #   都必须是一次真实的 CAS 迁移）⇒ 往里写「自转移」会让审计流
+        #   出现**没有发生过的转移**（端到端守卫 `test_e2e_task_lifecycle.py`
+        #   正是按「事件流里的每一对 (from,to) 都在转移表内」断言的）。
+        #   ⇒ 每步的进度落在**计划**里（step.status / summary / notes / artifacts，
+        #   决策 35 的「每步结束即写回计划」），那里才是它该待的地方。
 
     # ---- 全部步骤通过 ⇒ 收敛 ----
     _cas(task_id, "EXECUTING", "VERIFYING", actor, "全部步骤通过，进入收敛")
@@ -455,6 +524,18 @@ def _release(task_id: str, outcome: str) -> None:
 # ============================================================
 
 
+def _pending_actions(task_id: str) -> list[dict]:
+    """真正**还在等人批**的动作（动作行 PENDING_APPROVAL 且审批单仍 pending）。"""
+    out: list[dict] = []
+    for a in repo.list_actions(task_id):
+        if (a.get("status") or "") != "PENDING_APPROVAL":
+            continue
+        ap = repo.find_pending_approval_by_action(a["id"])
+        if ap is not None and (ap.get("status") or "") == repo.APPROVAL_PENDING:
+            out.append(a)
+    return out
+
+
 def reenter_after_approval(task_id: str, *, actor: str = "approver") -> dict:
     """审批**批准**后：重入当前步骤（全新上下文）。
 
@@ -470,6 +551,14 @@ def reenter_after_approval(task_id: str, *, actor: str = "approver") -> dict:
     if status in TERMINAL_STATES:
         return {"task_id": task_id, "status": status, "skipped": "already_terminal"}
     if status == TaskStatus.WAITING_APPROVAL.value:
+        # ⭐ 还有动作在等人批 ⇒ 任务**保持挂起**（不许提前重入：
+        #   否则工作者会在没人批的动作上继续往下跑）。
+        if _pending_actions(task_id):
+            return {
+                "task_id": task_id,
+                "status": status,
+                "skipped": "仍有动作等待审批",
+            }
         if not _cas(task_id, "WAITING_APPROVAL", "EXECUTING", actor, "审批通过，重入当前步骤"):
             return {"task_id": task_id, "status": status, "skipped": "状态被并发推进"}
     return run_task(task_id, actor=actor)

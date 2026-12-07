@@ -186,7 +186,22 @@ export interface SpeculativeReadPolicy {
 
 export interface AutonomySnapshot {
   watchdog: { events: WatchdogEvent[]; degraded: boolean }
-  trigger: { funnel: TriggerFunnel; degraded: boolean }
+  /**
+   * ⭐⭐ 切片 3（规约决策 39）：Trigger 两级过滤**已退役** ⇒
+   *   事件入口只留一条（webhook 验签 + 去重 → 建任务），收件箱与 LLM 二筛删除。
+   *
+   * ⚠️ `retired=true` 的语义是「**机制不存在**」，与 `degraded=true`
+   *   （读不出来）和漏斗全 0（跑过但一条没进）是**三件事** ——
+   *   渲染成 0 或「取不到」都是谎报。
+   */
+  trigger: {
+    funnel: TriggerFunnel
+    degraded: boolean
+    /** 机制已退役（切片 3） */
+    retired?: boolean
+    /** 退役原因（后端给，前端原样渲染） */
+    reason?: string
+  }
   speculative: {
     tasks: SpeculativeTask[]
     counters: SpeculativeCounters

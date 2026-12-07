@@ -241,16 +241,20 @@ def test_failure_chain_walks_parent_line():
 
 def test_inflight_tasks_are_skipped():
     from app import settings_store
-    from app.tasks import repo, runner
+
+    # ⭐ 切片 3：并发护栏集合从旧的 `runner` 迁到 `harness_run`
+    #   （旧单步执行路径已删除 ⇒ 看门狗必须看**同一份**护栏，
+    #    看另一份就等于看不见正在跑的任务 ⇒ 会误判卡死）。
+    from app.tasks import harness_run, repo
 
     settings_store.set_switch("super_agent.watchdog", True)
     tid = _mk_task(repo, status="EXECUTING")
     _age_events(repo, tid, 3600)
-    runner._INFLIGHT_TASKS.add(tid)
+    harness_run._INFLIGHT_TASKS.add(tid)
     try:
         result = sweep_stalled_tasks(now=NOW)
     finally:
-        runner._INFLIGHT_TASKS.discard(tid)
+        harness_run._INFLIGHT_TASKS.discard(tid)
     assert result["checked"] == 0
     assert (repo.get_task(tid)["status"]) == "EXECUTING", "正在跑的任务不许被杀"
 

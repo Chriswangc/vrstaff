@@ -23,20 +23,25 @@
  *   ⑤ 刷新持久性: 待办不是只活在内存里
  *
  * ⭐⭐ 断言纪律:
- *   · **效果层优先** —— 财务系统自己的状态文件(已随 2e-3 删除)
+ *   · **效果层优先** —— **IT 工单状态文件**（包自带写工具真的写出来的东西）
  *     是"动作真的执行了"的证据; 动作账本只是账本的**声称**。
  *   · **两个独立来源交叉核对** —— 界面 + 后端 API + 业务系统文件。
  *   · **不写死业务文案** —— 断言落在"待办还在/不在"、"状态是 X"、
  *     "单子多了几张"这类**效果**上, 不落在 antd 的中文措辞上。
  *   · 用例之间**零共享状态** —— 每条自己造夹具, 不复用上一条留下的数据。
  *
- * ⚠️⚠️ **2026-12-07 切片 2 · 2e-3: 整份文件停用（describe.skip）**。
- *   理由: 这套回归的两条腿都随删除清单退场了 ——
+ * ⚠️⚠️ **2026-12-07 切片 3: 夹具已重写, 但整份文件仍停用（describe.skip）**。
+ *   切片 2 · 2e-3 曾把这份文件停用, 理由是「两条腿都退场了」:
  *     ① 效果层证据源（演示财务 MCP server 的状态文件）已删;
- *     ② 夹具要的「EXTERNAL 档动作」没有对象了（当前包只有 READ 档工具）。
- *   ⇒ 用例**保留原文**（切片 3 用「包自带写工具」重写时按它复原），
- *     但**标记为 skip** ⇒ 不会假绿: 夹具一被调用就会抛错并说明原因。
- *   ⚠️ **skip ≠ 通过** —— 这条浏览器级回归在切片 3 之前是**没有覆盖**的。
+ *     ② 夹具要的「EXTERNAL 档动作」没有对象（当前包只有 READ 档工具）。
+ *   ⇒ 切片 3 给 IT 包加了**包自带写工具**（`it_ticketing`, EXTERNAL 档）
+ *     ⇒ 两条腿都回来了: 证据源 = **IT 工单状态文件**,
+ *       夹具 = 派一个 `it_support` 的任务让假 LLM 调工单工具。
+ *   ⇒ **但本机没跑过完整栈**（要起后端 + 前端 + 假 LLM + 工具子进程）
+ *     ⇒ 仍然 **describe.skip**: 启用一条没验过的浏览器级回归,
+ *       风险是它在 CI 上红、或更糟 —— **假绿**。
+ *   ⚠️ **skip ≠ 通过** —— 这条浏览器级回归**至今没有覆盖**；
+ *     下一步是：在完整栈下跑一遍 → 转正 → 摘掉 skip。
  */
 
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
@@ -46,7 +51,7 @@ import { loginAs, createUser, freshContext, makeEditor } from './roles'
 import { adminToken, apiGet, apiLogin, apiPostWithToken } from './api'
 import {
   createPendingApproval,
-  readFinanceReimbursements,
+  readItTickets,
   taskActions,
   type ApprovalRow,
 } from './approvalFixtures'
@@ -152,7 +157,7 @@ test.describe.skip('审批中心的权限边界（浏览器级）', () => {
 })
 
 test.describe.skip('审批的动作后果（浏览器级）', () => {
-  test('⭐ 批之前: 动作停在待审批, 财务系统里**一张单子都没有**; 批完才有', async ({
+  test('⭐ 批之前: 动作停在待审批, IT 工单系统里**一张单子都没有**; 批完才有', async ({
     page,
     request,
   }) => {
@@ -160,7 +165,7 @@ test.describe.skip('审批的动作后果（浏览器级）', () => {
     const editor = await makeEditor(request, page)
 
     // 业务系统的**基线**(跨运行共享 ⇒ 只看增量)
-    const baseline = Object.keys(readFinanceReimbursements()).length
+    const baseline = Object.keys(readItTickets()).length
 
     const fx = await createPendingApproval(request, {
       token: editor.token,
@@ -171,10 +176,10 @@ test.describe.skip('审批的动作后果（浏览器级）', () => {
     // ── 效果层: 任务跑完了, 但财务系统里**没有新单子** ──────────
     // ⭐ 这是"动作真的没执行"的**最强**证据: 账本说 PENDING_APPROVAL
     //   只是账本的声称; 财务系统里那张单子才是"真的执行了"。
-    const afterRun = Object.keys(readFinanceReimbursements()).length
+    const afterRun = Object.keys(readItTickets()).length
     expect(
       afterRun,
-      '任务停在风险闸上, 财务系统却已经有单子 —— 动作在审批前就执行了, 审批形同虚设',
+      '任务停在风险闸上, IT 工单系统却已经有单子 —— 动作在审批前就执行了, 审批形同虚设',
     ).toBe(baseline)
 
     // ── 账本层: 那行停在待审批, 从没执行过, 也没有审批人 ─────────
@@ -206,9 +211,9 @@ test.describe.skip('审批的动作后果（浏览器级）', () => {
 
     // ── 效果层: 现在财务系统里**多了一张**单子 ───────────────────
     await expect
-      .poll(() => Object.keys(readFinanceReimbursements()).length, {
+      .poll(() => Object.keys(readItTickets()).length, {
         timeout: 60_000,
-        message: '批准后财务系统里始终没有出现报销单 —— 审批通过没有驱动执行',
+        message: '批准后 IT 工单系统里始终没有出现工单 —— 审批通过没有驱动执行',
       })
       .toBe(baseline + 1)
   })
@@ -217,7 +222,7 @@ test.describe.skip('审批的动作后果（浏览器级）', () => {
     await openApp(page)
     const editor = await makeEditor(request, page)
 
-    const baseline = Object.keys(readFinanceReimbursements()).length
+    const baseline = Object.keys(readItTickets()).length
     const fx = await createPendingApproval(request, {
       token: editor.token,
       title: probeTitle('拒绝'),
@@ -249,8 +254,8 @@ test.describe.skip('审批的动作后果（浏览器级）', () => {
 
     // ── 效果层: 被拒的动作**真的没执行** ──────────────────────────
     expect(
-      Object.keys(readFinanceReimbursements()).length,
-      '动作被拒了, 财务系统里却有单子 —— 拒绝没拦住执行',
+      Object.keys(readItTickets()).length,
+      '动作被拒了, IT 工单系统里却有单子 —— 拒绝没拦住执行',
     ).toBe(baseline)
 
     // ── 界面层: 任务台显示「已取消」 ─────────────────────────────

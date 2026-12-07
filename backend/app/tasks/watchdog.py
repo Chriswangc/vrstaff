@@ -222,11 +222,16 @@ def sweep_stalled_tasks(*, now: datetime | None = None) -> dict:
 
 
 def _inflight_task_ids() -> set[str]:
-    """进程内正在执行的任务集合(运行器的并发护栏集合)。"""
-    try:
-        from app.tasks import runner
+    """进程内正在执行的任务集合(harness 运行器的并发护栏集合)。
 
-        return set(runner._INFLIGHT_TASKS)
+    ⚠️ 切片 3：旧的 `app/tasks/runner.py`（单步执行路径）已删除 ⇒
+      在跑的任务集合改读 `harness_run._INFLIGHT_TASKS`（**同一份**护栏，
+      换一份就等于看门狗看不见正在跑的任务 ⇒ 会误判卡死）。
+    """
+    try:
+        from app.tasks import harness_run
+
+        return set(harness_run._INFLIGHT_TASKS)
     except Exception:  # noqa: BLE001 - 读不到就当空集(判据由事件时间兜底)
         return set()
 

@@ -224,13 +224,23 @@ def test_explicit_env_overrides_the_pytest_default(monkeypatch):
 
 
 def test_e2e_enables_the_bm25_stage():
-    """E2E 必须显式开启词法路（否则 E2E 检索恒空，真模型冒烟必然打满上限）。"""
+    """E2E 必须显式开启词法路（否则 E2E 检索恒空，真模型冒烟必然打满上限）。
+
+    ⭐ 切片 3：E2E 的阶段由 `bm25` 扩成 **`bm25,tools`** ——
+    不开 `tools` 阶段 ⇒ **包自带工具在 E2E 里根本不存在** ⇒
+    审批闭环那条用例测的是「没有审批单时的空态」⇒ **假绿**。
+    ⇒ 这里守两件事：词法路**在**、向量路**不在**（E2E 不需要向量路）。
+    """
     src = E2E_ISOLATION.read_text(encoding="utf-8")
     assert "VRSTAFF_PACK_IMPORT_STAGES" in src, (
         "tests_e2e/_isolated_server.py 没有设置 VRSTAFF_PACK_IMPORT_STAGES —— "
         "E2E 进程不会导入包文档（默认在 pytest 进程里是关的）"
     )
-    assert '"bm25"' in src, "E2E 开启的阶段里没有 bm25（E2E 不需要向量路）"
+    assert '"bm25,tools"' in src, (
+        "E2E 开启的阶段里没有 bm25（E2E 不需要向量路）"
+        " —— 且必须带上 tools（否则包自带工具不存在 ⇒ 审批闭环测的是空态 ⇒ 假绿）"
+    )
+    assert '"vectors"' not in src, "E2E 不该开向量路（要 4.5GB 本地模型，且与词法路判据无关）"
 
 
 @pytest.mark.parametrize(

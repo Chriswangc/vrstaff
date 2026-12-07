@@ -602,6 +602,10 @@ export default async function globalSetup(): Promise<void> {
         //   ⚠️ 副作用: MODELS_DIR 也从根派生 → 隔离目录里没有模型 → 嵌入/重排
         //   降级。这与 E2E 环境的定位一致(无 Neo4j/Milvus, health 报 degraded)。
         VRSTAFF_DATA_DIR: dataDir,
+        // ⭐ 切片 3: 包自带写工具（IT 工单，EXTERNAL 档）的**效果层证据**落点。
+        //   落在隔离目录里 ⇒ 「动作真的执行了」有独立于接口的证据源,
+        //   且不会污染开发环境（那个工具默认写系统临时目录）。
+        VRSTAFF_TICKET_STATE_FILE: join(dataDir, 'it_ticketing.json'),
         // ⚠️⚠️ 已知缺口 (2026-10-19 实测发现, 尚未修): 索引是空的, 隔离后端
         //   每次检索都会走 get_bm25() 的 FileNotFoundError 分支 → 关键词召回路
         //   整路失效 + 每次打一条 ERROR。也就是说 ERR-SYS5001 这类关键词查询
@@ -694,6 +698,9 @@ export default async function globalSetup(): Promise<void> {
   // 凭据交给用例(用例经 login 用例读它), 不硬编码在任何 spec 里
   process.env.E2E_ADMIN_PASSWORD = ADMIN_PASSWORD
   process.env.E2E_BACKEND_URL = BACKEND_URL
+  // ⭐ 切片 3: 工单状态文件（效果层证据源）的路径交给夹具 ——
+  //   必须与**被测进程**的 env 一致（两份会漂 ⇒ 读到空文件 ⇒ 假绿）。
+  process.env.E2E_TICKET_STATE_FILE = join(dataDir, 'it_ticketing.json')
   // ⚠️ VITE_E2E_BACKEND 也在这里写一份: vite.config.ts 读的是它。
   //   ⚠️⚠️ 但**不能指望这一份生效** —— 实测 Playwright 启动 webServer(vite)
   //   早于 globalSetup, vite 起来时这个变量还是空的, 代理会回落到默认 18000

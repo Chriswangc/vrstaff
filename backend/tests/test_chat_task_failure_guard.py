@@ -201,14 +201,13 @@ class TestTaskChatAuthorization:
         return TestClient(app)
 
     def test_endpoint_rejects_before_streaming(self, tmp_db_path, monkeypatch):
-        """⭐ 切片 1：任务身份对话**整条停用**（决策 71）⇒ 503 + 迁移标记，流一次都不许被起。
+        """⭐ 任务身份对话恢复（切片 3）⇒ 入口鉴权重新生效：**404**，流一次都不许被起。
 
-        ⚠️ 这条以前断言的是 404（入口鉴权拦截）。切片 1 起任务身份对话
-        在**路由层**就被停用闸门挡掉（`app/api/migration.py`）⇒ 入口鉴权
-        根本不会被执行到。
-        ⭐ 但它守的性质**没变、反而更强**：「带 task_id 的对话不许进流」
-        —— 以前是"被鉴权拒绝所以没进流"，现在是"**整条功能关着**所以没进流"。
-        ⇒ 断言随之改成新契约；任务身份的授权细则随切片 3 恢复。
+        ⚠️ 切片 1~2 这条路径在**路由层**被停用闸门挡掉（恒 503 + 迁移标记）⇒
+        入口鉴权根本不会被执行到。切片 3 起迁移期结束 ⇒ 闸门清单为空 ⇒
+        鉴权**回到入口层**：带 task_id 但没权限 ⇒ 404（不是 401/403 ——
+        任务不存在与无权访问**对外同形**，避免泄漏任务是否存在）。
+        ⭐ 守的性质**没变**：被拒的请求**不许进流** —— 进了流动作就可能已经执行。
         """
         task_id = self._task("EXECUTING", created_by="owner-1")
         calls: list[dict] = []
@@ -216,28 +215,30 @@ class TestTaskChatAuthorization:
 
         resp = client.post("/api/chat", json={"message": "帮我跑一下", "task_id": task_id})
 
-        assert resp.status_code == 503, resp.text
-        body = resp.json()
-        assert body["error"] == "migrating", body
-        assert body["restore_in"] == "slice-3", body
+        assert resp.status_code == 404, resp.text
         assert calls == [], "被拒的请求不许进流 —— 进了流动作就可能已经执行"
 
     def test_endpoint_never_streams_task_identity(self, tmp_db_path, monkeypatch):
-        """⭐ 任何权限下，带 task_id 的对话都**不**进流（切片 1 整条停用）。
+        """⭐ 任务身份对话恢复（切片 3）⇒ 授权细则回到入口层，且**绝不进流**。
 
         以前这条守的是「有 action:execute 的人**可以**驱动别人的任务，
         且交给流的状态必须是任务在库里的真实值」。
-        切片 1 起这条路径**整个关着** ⇒ 那份「真实状态」的接线在切片 3
-        随功能一起恢复 ⇒ 这里只守「**绝不进流**」这一条（更强的性质）。
+        切片 3 起：这里守两件事 ——
+          ① 无权者（连同幻影任务）⇒ **404**，流一次都不许起；
+          ② 有权者 ⇒ 交给流的 `task_status` 必须是**任务在库里的真实值**
+             （不是「凭带了 task_id 就断言成 EXECUTING」）。
         """
-        task_id = self._task("DONE", created_by="owner-1")
+        task_id = self._task("EXECUTING", created_by="owner-1")
         calls: list[dict] = []
         client = self._client(monkeypatch, self._user("op-1", "action:execute"), calls)
 
         resp = client.post("/api/chat", json={"message": "总结一下", "task_id": task_id})
 
-        assert resp.status_code == 503, resp.text
-        assert calls == [], "任务身份对话在切片 1 不许进流（停用闸门必须先于端点）"
+        assert resp.status_code == 200, resp.text
+        assert calls, "有 action:execute 的人驱动别人的任务应当进流"
+        assert calls[0]["task_status"] == "EXECUTING", (
+            f"交给流的状态必须是任务在库里的真实值, 实际 {calls[0]['task_status']!r}"
+        )
 
     def test_endpoint_without_task_carries_no_status(self, tmp_db_path, monkeypatch):
         """不带 task_id 的普通对话行为一字不变: task_id / status 都为空。"""

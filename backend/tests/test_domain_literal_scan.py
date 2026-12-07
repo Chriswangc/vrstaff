@@ -110,8 +110,10 @@ LITERAL_OWNERS: dict[str, int] = {
     "app/config.py": 2,
     "app/memory/org_facts.py": 2,
     "app/tasks/repo.py": 3,
-    "app/tasks/runner.py": 3,
-    "app/tasks/trigger_filter.py": 3,
+    # ⚠️ 切片 3：`app/tasks/runner.py`（旧单步执行路径）与
+    #   `app/tasks/trigger_filter.py`（Trigger 两级过滤）**已删除**
+    #   ⇒ 命中归零 ⇒ 条目必须摘掉（留着会让这张台账自己腐烂，
+    #   而且它会让"这些文件还在"这件事看起来仍然成立）。
 }
 
 

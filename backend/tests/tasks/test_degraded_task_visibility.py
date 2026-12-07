@@ -2,43 +2,51 @@
 ============================================================
 测试: 带降级的任务, 降级明细必须到达「用户可见的那一侧」
 ============================================================
-批次: P1 · 2026-12-04
+批次: P1 · 2026-12-04（⭐ 2026-12-07 切片 3 重写）
 PRD:  dev-team/prd-vrstaff-degraded-task-status-2026-12-04.md
 
-为什么要有这一组:
-  C2 给普通员工路径补了墙钟预算后, 步数用满从「抛异常 ⇒ 任务 FAILED」
-  改成「单趟作答 + 降级记录 + 答案正文前置说明」。于是出现一个口径不一致:
+⭐ 切片 3 为什么整份重写
+------------------------
+  这一份原本守的是「旧单步执行路径」（`app/tasks/runner.py`）的降级侧车：
+  任务跑图 → 图把降级记录放进 state["degradations"] → `finalize_task` 落库。
+  ⇒ 旧运行器随切片 3 的删除清单退场 ⇒ 那条链**不存在了** ⇒ 原文的断言
+    全部打在**已删掉的函数**上（`runner._run_graph` / `runner.execute_task`）。
 
-    · 任务最终状态由**动作**是否 FAILED/REJECTED 决定, **不看 degradations**
-      (app/tasks/runner.py::finalize_task)
-    · 任务的 result_json 只写 answer/verdict/actions, **不带 degradations**
-      (app/tasks/runner.py::repo.set_result)
+  切片 3 之后的真实口径（**这就是本文件现在守的东西**）：
+    · 执行链 = harness（`app/tasks/harness_run.py`）：初始化器 → 工作者 →
+      验收；**不再经过内核那张 3 节点图** ⇒ 图侧的降级侧车不在任务路径上；
+    · harness 收敛（`_finalize`）是**整体覆盖**写 `result_json`
+      ⇒ 若它不把先前落库的降级明细带过去，**降级会被抹掉**；
+    · 没有降级 ⇒ **不落那个键**（别把降级做成"总是显示"）。
 
-  ⇒ 合成结果: 任务列表显示 DONE, 但答案正文写着「工具调用未完成」
-    ⇒ 状态说成功、答案说没干完。
+  ⇒ 保留的性质：N-D1（逐字保留）/ N-D2（用户看得见的那一侧）/ N-D3（反向）/
+    N-D5（repo 层 merge/get 语义）。N-D4（审批往返后不丢）**降级为**收敛路径
+    的覆盖语义（`_finalize` 就是审批往返后的那条收敛路径）—— 见用例名。
 
-这一组钉住修完之后的契约:
-  N-D1 有降级 ⇒ result_json 带 degradations, 且 stage/reason 逐字保留
-  N-D2 任务列表接口(用户真正看的那一侧)能拿到 degradations
-  N-D3 无降级 ⇒ result_json **没有** degradations 键(反向: 别把降级做成总是显示)
-  N-D4 审批往返后降级不丢(恢复路径是**另一次**写 result_json)
-  N-D5 repo 层 merge_result/get_result 的语义(读-改-写; 坏 JSON 不抛)
+⚠️ 诚实边界（写在这里，别让人误读）
+  「harness 在任务路径上**产出**降级明细」这件事**当前没有**：
+  降级的**产出**方（内核图的侧车）不在任务路径上，本文件守的是
+  **保全**（已经落库的降级不许被收敛抹掉）与**形状**（没降级就不落键）。
+  ⇒ 真正的「产出侧」缺口记在台账 §2.31 的剩余项里。
+============================================================
 """
 
-import asyncio
 import json
 import os
 import sys
 
 import pytest
-from langchain_core.messages import AIMessage
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
+
+#: 一条降级记录 —— 形状取自侧车（stage/reason 两个字段，逐字保留）。
+DEGRADATION = {"stage": "tool_loop", "reason": "步数用满, 工具调用未完成"}
 
 
 # ============================================================
 # 夹具
 # ============================================================
+
 
 @pytest.fixture
 def runner_env(tmp_db_path):
@@ -62,69 +70,99 @@ def _mk_task(repo, **over):
     return repo.create_task(**kw)
 
 
-#: 一条降级记录 —— 形状取自侧车(app/graph/state.py::degradations, app/agents/safety.py)
-DEGRADATION = {"stage": "tool_loop", "reason": "步数用满, 工具调用未完成"}
+def _passing_plan():
+    """一份**全部通过**的计划（harness 收敛的前提）。"""
+    from app.tasks.harness import Plan, Step
+
+    return Plan(
+        steps=(
+            Step(
+                index=1,
+                title="查清现状",
+                acceptance="有结论",
+                status="passed",
+                summary="已查清",
+            ),
+        )
+    )
 
 
-class TestDegradationsIntoResultJson:
-    """N-D1 / N-D2 / N-D3"""
+def _mk_verifying_task(repo):
+    """造一个**处于 VERIFYING** 的任务（harness 收敛的入口状态）。"""
+    tid = _mk_task(repo)
+    for src, dst in (
+        ("PENDING", "PLANNING"),
+        ("PLANNING", "PLANNED"),
+        ("PLANNED", "EXECUTING"),
+        ("EXECUTING", "VERIFYING"),
+    ):
+        assert repo.compare_and_set_status(tid, from_status=src, to_status=dst, actor="t", reason="t")
+    repo.set_plan(tid, _passing_plan().to_dict())
+    return tid
 
-    def test_degraded_task_exposes_degradations_to_the_task_card(self, runner_env, monkeypatch):
-        """⭐ 效果级: 「步数用满 ⇒ 降级」的任务 ⇒ 任务卡那一侧能看出降级过。
 
-        这条走的是**真实**的 execute_task → _run_graph(打桩) → finalize_task
-        → repo.set_result 全链, 只有图本身是打桩 ⇒ 断言的是真实落库行为。
-        """
-        import app.tasks.runner as runner_mod
+# ============================================================
+# N-D1 / N-D3: harness 收敛对降级明细的态度
+# ============================================================
+
+
+class TestHarnessFinalizeKeepsDegradations:
+    """harness 收敛（`_finalize`）是**整体覆盖**写 result_json ⇒ 降级会被抹掉。"""
+
+    def test_收敛时保留已有的降级明细(self, runner_env):
+        """⭐ N-D1：先前落库的降级必须被带过去（逐字保留 stage/reason）。"""
+        from app.tasks import harness_run
 
         repo = runner_env["repo"]
-        tid = _mk_task(repo)
+        tid = _mk_verifying_task(repo)
+        repo.set_result(tid, {"degradations": [dict(DEGRADATION)]})
 
-        async def _fake_graph(state, config):
-            # 降级侧车: 图执行完把降级记录放进 state["degradations"]
-            return {
-                "messages": [AIMessage(content="工具调用未完成, 以下是已知信息…")],
-                "degradations": [dict(DEGRADATION)],
-            }
+        out = harness_run._finalize(repo.get_task(tid), actor="t")
+        assert out["status"] == "DONE", out
 
-        monkeypatch.setattr(runner_mod, "_run_graph", _fake_graph)
-
-        result = asyncio.run(runner_mod.execute_task(tid))
-        assert result["status"] == "DONE", result
-
-        task = repo.get_task(tid)
-        res = json.loads(task["result_json"])
-        # ⭐ 用户可见的那一侧: 任务卡读的就是 result_json
-        assert "degradations" in res, f"result_json 里没有 degradations: {res}"
-        assert res["degradations"], "degradations 是空的"
-        # stage/reason **逐字保留** —— 后端不重塑形, 前端才有单一真相源
+        res = json.loads(repo.get_task(tid)["result_json"])
+        assert res.get("degradations"), f"harness 收敛把降级抹掉了: {res}"
         assert res["degradations"][0]["stage"] == DEGRADATION["stage"]
         assert res["degradations"][0]["reason"] == DEGRADATION["reason"]
-        # 答案仍在(降级不是失败, 答案照给)
-        assert res["answer"] == "工具调用未完成, 以下是已知信息…"
-        # 状态仍是 DONE —— 本批不动状态机
-        assert task["status"] == "DONE"
 
-    def test_task_list_rows_carry_degradations(self, runner_env, monkeypatch):
-        """N-D2: 任务列表返回的行里能读到降级 ⇒ 任务卡才画得出标记。
-
-        ⚠️ 切片 1: 任务列表端点(`/api/tasks`)已被**停用闸门**关掉
-           （恒 503 + 迁移标记）⇒ 断言改打在**数据层**（repo.list_tasks
-           返回的那一行）—— 用户读的就是这一行的 result_json，语义不减。
-        """
-        import app.tasks.runner as runner_mod
+    def test_没有降级时不落该键(self, runner_env):
+        """⭐ N-D3（反向）：别把降级做成"总是显示"。"""
+        from app.tasks import harness_run
 
         repo = runner_env["repo"]
+        tid = _mk_verifying_task(repo)
+
+        out = harness_run._finalize(repo.get_task(tid), actor="t")
+        assert out["status"] == "DONE", out
+
+        res = json.loads(repo.get_task(tid)["result_json"])
+        assert "degradations" not in res, f"正常任务不该带 degradations: {res}"
+
+    def test_空降级列表不落该键(self, runner_env):
+        """空列表 = 没有降级 ⇒ 与"不落键"同形。"""
+        from app.tasks import harness_run
+
+        repo = runner_env["repo"]
+        tid = _mk_verifying_task(repo)
+        repo.set_result(tid, {"degradations": []})
+
+        harness_run._finalize(repo.get_task(tid), actor="t")
+
+        res = json.loads(repo.get_task(tid)["result_json"])
+        assert "degradations" not in res, f"空降级不该落键: {res}"
+
+
+# ============================================================
+# N-D2: 用户看得见的那一侧（任务列表行）
+# ============================================================
+
+
+class TestListRowsCarryDegradations:
+    def test_任务列表行里能读到降级(self, runner_env):
+        """用户读的就是列表那一行的 result_json ⇒ 降级必须在里面。"""
+        repo = runner_env["repo"]
         tid = _mk_task(repo)
-
-        async def _fake_graph(state, config):
-            return {
-                "messages": [AIMessage(content="降级答案")],
-                "degradations": [dict(DEGRADATION)],
-            }
-
-        monkeypatch.setattr(runner_mod, "_run_graph", _fake_graph)
-        asyncio.run(runner_mod.execute_task(tid))
+        repo.set_result(tid, {"degradations": [dict(DEGRADATION)]})
 
         rows = [row for row in repo.list_tasks(limit=50) if row["task_id"] == tid]
         assert rows, "任务列表里没有这个任务"
@@ -132,115 +170,10 @@ class TestDegradationsIntoResultJson:
         assert payload.get("degradations"), f"列表行的 result_json 里没有降级: {payload}"
         assert payload["degradations"][0]["reason"] == DEGRADATION["reason"]
 
-    def test_task_without_degradation_has_no_degradations_key(self, runner_env, monkeypatch):
-        """⭐ 反向: 正常完成的任务**不得**带降级键 —— 别把降级做成"总是显示"。"""
-        import app.tasks.runner as runner_mod
 
-        repo = runner_env["repo"]
-        tid = _mk_task(repo)
-
-        async def _fake_graph(state, config):
-            return {"messages": [AIMessage(content="报销制度如下…")]}
-
-        monkeypatch.setattr(runner_mod, "_run_graph", _fake_graph)
-
-        result = asyncio.run(runner_mod.execute_task(tid))
-        assert result["status"] == "DONE", result
-
-        res = json.loads(repo.get_task(tid)["result_json"])
-        assert "degradations" not in res, f"正常任务不该带 degradations: {res}"
-        assert res["answer"] == "报销制度如下…"
-
-    def test_empty_degradation_list_is_not_written(self, runner_env, monkeypatch):
-        """降级列表为空 ⇒ 不落键(与"没有降级"同形)。"""
-        import app.tasks.runner as runner_mod
-
-        repo = runner_env["repo"]
-        tid = _mk_task(repo)
-
-        async def _fake_graph(state, config):
-            return {"messages": [AIMessage(content="答案")], "degradations": []}
-
-        monkeypatch.setattr(runner_mod, "_run_graph", _fake_graph)
-        asyncio.run(runner_mod.execute_task(tid))
-
-        res = json.loads(repo.get_task(tid)["result_json"])
-        assert "degradations" not in res, f"空降级不该落键: {res}"
-
-
-class TestDegradationsSurviveApprovalRoundtrip:
-    """N-D4: 审批往返后降级不丢。"""
-
-    def test_degradations_survive_approval_and_resume(self, runner_env, monkeypatch):
-        """任务带降级 → 停在 WAITING_APPROVAL → 批准 → 恢复 → DONE ⇒ 降级仍在。
-
-        ⚠️ 这条守的是**两次写 result_json**的配合:
-           第一次: 图执行后落降级明细(merge_result)
-           第二次: 恢复路径 finalize_task 落 answer/verdict/actions(**整体覆盖**)
-           ⇒ 第二次必须把第一次的内容带过去, 否则降级被抹掉。
-        """
-        import app.tasks.runner as runner_mod
-        from app.actions.bus import ActionBus, ActionRequest
-        from app.actions.resume import resume_after_decision
-
-        repo = runner_env["repo"]
-        tid = _mk_task(repo, created_by="u1")
-
-        async def _fake_graph(state, config):
-            bus = ActionBus(executor=lambda t, a: "unused")
-            out = bus.invoke(
-                ActionRequest(
-                    task_id=state["task_id"],
-                    tool_name="create_ticket",
-                    args={"amount": 100},
-                    server_id="ext_hr",
-                    declared_risk="DESTRUCTIVE",
-                    requested_by=state.get("user_id") or "u1",
-                    task_status=state.get("status") or "EXECUTING",
-                )
-            )
-            assert out.needs_approval
-            return {
-                "messages": [AIMessage(content="已提交审批")],
-                "degradations": [dict(DEGRADATION)],
-            }
-
-        monkeypatch.setattr(runner_mod, "_run_graph", _fake_graph)
-
-        # ⭐ 切片 2 (2d): server 配置来自**包**（不再是 extensions 表）
-        import app.packs.toolbinding as binding_mod
-        import app.retrieval.mcp_client as mcp_mod
-
-        monkeypatch.setattr(
-            binding_mod,
-            "server_binding",
-            lambda pack, server_id: type(
-                "Binding", (), {"server_id": server_id, "config": {}, "error": ""}
-            )(),
-        )
-        monkeypatch.setattr(
-            mcp_mod,
-            "make_server_executor",
-            lambda config: (lambda t, a: "TKT-1"),
-        )
-
-        first = asyncio.run(runner_mod.execute_task(tid))
-        assert first["status"] == "WAITING_APPROVAL", first
-        assert first.get("waiting_approval") is True
-
-        # 图执行后就该能读到降级(此时还没 finalize)
-        mid = json.loads(repo.get_task(tid)["result_json"])
-        assert mid.get("degradations"), f"挂起时降级没落库: {mid}"
-
-        action = [a for a in repo.list_actions(tid) if a["status"] == "PENDING_APPROVAL"][0]
-        approval_id = repo.find_pending_approval_by_action(action["id"])["id"]
-        repo.decide_approval(approval_id, decided_by="boss", approve=True)
-        result = resume_after_decision(tid)
-        assert result["final"]["status"] == "DONE", result
-
-        final = json.loads(repo.get_task(tid)["result_json"])
-        assert final.get("degradations"), f"审批往返后降级丢了: {final}"
-        assert final["degradations"][0]["reason"] == DEGRADATION["reason"]
+# ============================================================
+# N-D5: repo 层语义
+# ============================================================
 
 
 class TestRepoResultMerge:

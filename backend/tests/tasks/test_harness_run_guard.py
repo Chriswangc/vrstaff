@@ -322,6 +322,33 @@ class TestPlanOutcomeGuard:
         assert task["status"] == "FAILED"
 
 
+class TestUnexpectedFailure:
+    def test_worker_crash_fails_the_task(self, task_env, monkeypatch):
+        """⭐ 工作者抛异常 ⇒ 任务收敛 **FAILED**（不许永远停在 EXECUTING）。
+
+        症状对照：界面上的「执行中」若永远不会动，用户只会以为「还在跑」。
+        """
+        import app.tasks.harness_run as run_mod
+
+        repo = task_env["repo"]
+        tid = _mk_task(repo)
+
+        def _boom(**kwargs):
+            raise RuntimeError("模型炸了")
+
+        monkeypatch.setattr(run_mod, "worker_step", _boom)
+        calls = _patch(monkeypatch, plan_json=_plan_json(1))
+        # ⭐ _patch 会把 worker_step 换回脚本 ⇒ 再打一次桩
+        monkeypatch.setattr(run_mod, "worker_step", _boom)
+
+        out = run_mod.run_task(tid)
+        assert out["status"] == "FAILED", out
+        task = repo.get_task(tid)
+        assert task["status"] == "FAILED", task["status"]
+        assert task["finished_at"], "失败的任务没有盖 finished_at"
+        assert not calls["worker"]
+
+
 def test_plan_helper_reads_plan_json(task_env):
     """`_plan_of` 读库里的计划（坏 JSON ⇒ 空计划，不炸）。"""
     # ⚠️ 在函数体内 import：conftest 会在每个用例前**重置 app 模块** ⇒

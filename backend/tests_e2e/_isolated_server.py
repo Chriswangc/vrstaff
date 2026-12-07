@@ -181,6 +181,11 @@ def build_server_env(
         "BM25_INDEX_PATH": str(paths["bm25_index_path"]),
         "WORKSPACE_DIR": str(paths["workspace_dir"]),
         "MODELS_DIR": str(paths["models_dir"]),
+        # ⭐ 包自带写工具（IT 工单，EXTERNAL 档）的状态文件落点 —— 落在**隔离根**里
+        #   ⇒ 「工单真的建出来了」有独立于接口的效果层证据可读
+        #   （浏览器级审批回归靠它断言「批前没有工单、批后有工单」）。
+        #   ⚠️ 绝不写进包目录：那是版本控制的资产，运行产物不许污染它。
+        "VRSTAFF_TICKET_STATE_FILE": str(paths["root"] / "it_ticketing.json"),
         # 降级开关：显式关闭，行为确定
         "WEKNORA_ENABLED": "false",
         "TASK_SCHEDULER_ENABLED": "false",
@@ -189,7 +194,12 @@ def build_server_env(
         "MODEL_LOAD_ON_REQUEST": "true",
         # 启动期导入包内文档（规约决策 47）—— **只跑词法路**
         # （BM25 只要包文件，不需要 Milvus / 嵌入模型 ⇒ 有真语料可检索）
-        "VRSTAFF_PACK_IMPORT_STAGES": "bm25",
+        # ⭐ 切片 3：加上 `tools` 阶段 —— **领域工具的发现**（决策 28）。
+        #   不开的话，包自带的工具在 e2e 里**永远不存在** ⇒
+        #   「EXTERNAL 动作停在风险闸上」这条性质**没有对象** ⇒
+        #   审批闭环那条用例只能测「没有审批单时的空态」⇒ **假绿**。
+        #   ⚠️ `tools` 阶段只拉起 MCP server 子进程列工具，不需要模型/向量库。
+        "VRSTAFF_PACK_IMPORT_STAGES": "bm25,tools",
         # 可复现凭据（会话期生成）
         "JWT_SECRET_KEY": jwt_secret,
         "ADMIN_SEED_PASSWORD": admin_password,

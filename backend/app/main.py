@@ -585,7 +585,10 @@ async def _task_scheduler_loop() -> None:
     """常驻巡检循环。单轮失败只记日志不退出 —— 调度器死了比一轮巡检
     失败严重得多, 而 asyncio 任务静默退出正是那种"看起来一切正常"的故障。"""
     from app.tasks import patrol
-    from app.tasks.runner import run_due_tasks
+
+    # ⭐ 切片 3：旧的 `app/tasks/runner.py`（单步执行路径）已随删除清单退场
+    #   ⇒ 巡检改由 `harness_patrol` 承担（语义不变，执行换成 harness 多步）。
+    from app.tasks.harness_patrol import run_due_tasks
 
     # ⭐ B0-1: 标记"巡检协程活着" —— 观测端点的「巡检是否在跑」读它。
     #   协程退出/被取消时必须**清掉**, 否则面板会一直说"在跑"（谎报）。

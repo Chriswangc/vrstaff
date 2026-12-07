@@ -56,6 +56,26 @@ def seam(tmp_db_path):
             task_id, from_status=src, to_status=dst, actor="test", reason="setup"
         )
 
+    # ⭐ 切片 3：执行体换成了 harness ⇒ 任务必须带一份**已全部通过**的计划，
+    #   否则收敛时 `plan_outcome(plan) != "passed"` ⇒ 任务被判 FAILED
+    #   （这正是旧运行器时代没有的约束：那时 finalize 不看计划）。
+    from app.tasks.harness import Plan, Step
+
+    repo.set_plan(
+        task_id,
+        Plan(
+            steps=(
+                Step(
+                    index=1,
+                    title="发起对外动作",
+                    acceptance="动作落 PENDING_APPROVAL",
+                    status="passed",
+                    summary="已发起",
+                ),
+            )
+        ).to_dict(),
+    )
+
     events: list[dict] = []
     bus = ActionBus(executor=executor)
     ctx = ActionContext(task_id=task_id, requested_by="dispatcher")

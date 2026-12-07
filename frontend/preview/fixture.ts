@@ -81,7 +81,6 @@ export const SNAPSHOT_FIXTURE: AutonomySnapshot = {
     degraded: false,
     values: {
       'super_agent.watchdog': true,
-      'super_agent.trigger': true,
       'super_agent.context_budget': false,
     },
   },

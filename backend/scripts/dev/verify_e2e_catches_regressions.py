@@ -1638,7 +1638,9 @@ def main() -> int:
             "EXECUTING 停滞动作行清扫被摘掉（崩溃遗留永久悬挂）",
             # ⭐ S2 修复的 C2: claim 后进程崩溃 → 动作行永久卡 EXECUTING,
             #   sweep_stuck_executing_actions 是唯一恢复路径。变异让它变空转。
-            BACKEND_ROOT / "app" / "tasks" / "runner.py",
+            # ⭐ 切片 3：执行路径从 `runner.py` 换成 `harness_patrol.py`
+            #   ⇒ 锚点**重挂**（性质没变，只是搬家；不重挂就是死锚点 = 变异永远打不红）。
+            BACKEND_ROOT / "app" / "tasks" / "harness_patrol.py",
             r"^(\s+)stuck_actions = sweep_stuck_executing_actions\(\)$",
             r"\1stuck_actions = []  # 变异: 摘掉 EXECUTING 停滞动作行清扫",
             ["tests/actions/test_executing_recovery.py"],
@@ -2912,18 +2914,21 @@ def main() -> int:
             "降级任务可见性守卫（降级明细不落 result_json）",
             # 后果: 降级只经 trace span 暴露，而任务列表没有 run_id ⇒
             #   任务列表页**永远看不到**这次任务降级过 ⇒ 口径不一致没修掉。
-            BACKEND_ROOT / "app" / "tasks" / "runner.py",
-            r"^([ \t]+)repo\.merge_result\(task_id, \{\"degradations\": degradations\}\)$",
-            r"\1pass  # 变异: 降级明细不落 result_json",
+            # ⭐ 切片 3：执行路径从 `runner.py` 换成 `harness_run.py`
+            #   ⇒ 锚点**重挂**到 harness 收敛处的降级保留落点。
+            BACKEND_ROOT / "app" / "tasks" / "harness_run.py",
+            r"^([ \t]+)result\[\"degradations\"\] = existing$",
+            r"\1pass  # 变异: 收敛时不带已落的降级明细",
             ["tests/tasks/test_degraded_task_visibility.py"],
         ),
         (
             "降级任务可见性守卫（状态收敛时把已落明细丢掉）",
-            # 后果: finalize_task 是**整体覆盖** result_json ⇒ 不把已落的明细带过去
-            #   就被抹掉 ⇒ 审批往返（resume.py 也走 finalize_task）丢明细。
-            BACKEND_ROOT / "app" / "tasks" / "runner.py",
-            r"^([ \t]+)result\[\"degradations\"\] = existing_degradations$",
-            r"\1pass  # 变异: 状态收敛时丢掉已落的降级明细",
+            # 后果: 收敛是**整体覆盖**写 result_json ⇒ 不把已落的明细带过去
+            #   就被抹掉 ⇒ 审批往返丢明细。
+            # ⭐ 切片 3：读回已落明细的那一步搬到 `harness_run.py`。
+            BACKEND_ROOT / "app" / "tasks" / "harness_run.py",
+            r"^([ \t]+)existing = repo\.get_result\(task_id\)\.get\(\"degradations\"\)$",
+            r"\1existing = None  # 变异: 收敛时读不到已落的降级明细",
             ["tests/tasks/test_degraded_task_visibility.py"],
         ),
         (
@@ -9218,8 +9223,10 @@ def main() -> int:
         (
             # ⭐⭐ 并发护栏被摘掉 ⇒ 同一个任务并发跑两次会**两次进图**
             #   (两次 graph.ainvoke 写同一个 thread_id 的 checkpoint)。
+            # ⭐ 切片 3：并发护栏从 `runner.py` 搬到 `harness_run.py`（同一份 `_INFLIGHT_TASKS`）
+            #   ⇒ 锚点**重挂**。
             r"[8-X] 并发运行护栏被摘掉(同一个任务两次进图)",
-            BACKEND_ROOT / "app" / "tasks" / "runner.py",
+            BACKEND_ROOT / "app" / "tasks" / "harness_run.py",
             "^([ \\t]+)if task_id in _INFLIGHT_TASKS:$",
             "\\1if False:  # 变异: 并发护栏被摘掉",
             ["tests/tasks/test_action_family_guard.py"],
@@ -10496,9 +10503,11 @@ def main() -> int:
         ),
         (
             "[B0-1] super_agent 巡检产出: 一律报没产出",
-            BACKEND_ROOT / "app" / "tasks" / "runner.py",
-            r"^(\s+)produced = _produced_count\(result\) > 0$",
-            r"\1produced = False  # 变异: 一律报没产出",
+            # ⭐ 切片 3：巡检产出记录搬到 `harness_patrol.py::_record_patrol_round`
+            #   ⇒ 锚点**重挂**。
+            BACKEND_ROOT / "app" / "tasks" / "harness_patrol.py",
+            r"^(\s+)produced=_produced_count\(result\) > 0,$",
+            r"\1produced=False,  # 变异: 一律报没产出",
             ["tests/tasks/test_superagent_patrol_observability_guard.py"],
         ),
         (

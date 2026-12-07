@@ -77,6 +77,18 @@ KERNEL_DOC_TOKEN = "ERR-E2E-DOC"
 #: 走不同的剧本 ⇒ 口令也必须不同（否则一条口令会同时命中两条剧本）。
 KERNEL_TRANSFER_EMPLOYEE_TOKEN = "ERR-E2E-XFER-EMP"
 
+#: ⭐ 提交 IT 工单（切片 3 的**包自带写工具**）—— 审批链的载体。
+#:
+#: ⚠️ 为什么要有这条剧本：IT 包自带一个 **EXTERNAL 档**工具
+#:   （`mcp_it_ticketing_submit_ticket`）⇒ 它的动作会**真的**停在风险闸上
+#:   ⇒ 任务进 WAITING_APPROVAL ⇒ 审批闭环才有对象可测。
+#:   没有这条剧本时，假 LLM 会直接 `finish_step` ⇒ 没有任何 EXTERNAL 动作
+#:   ⇒ 「审批闭环」那条用例测的是「没有审批单时审批中心是空的」⇒ 假绿。
+#:
+#: ⚠️ 条件化是刻意的：只有目标里带这个口令的任务才会调工单工具，
+#:   否则**每个**任务都会卡在审批上 ⇒ 其它 e2e 全被污染。
+HARNESS_TICKET_TOKEN = "ERR-E2E-TICKET"
+
 #: ⭐⭐ 弱证据标记 (2026-11-23 · 「检索半残」不许冒充命中)
 #:
 #:   后端 `app/agents/diagnostic_tools.py::_kb_search` 在「语义向量路故障 +
@@ -280,6 +292,29 @@ def default_text_replies() -> list[ScriptedTextReply]:
 #:    守卫见 backend/tests/test_fake_llm_scripts.py —— 它按**同一套前缀规则**
 #:    展开真实工具名, 拼错与漏前缀都会红。
 DEFAULT_SCRIPTS: list[ScriptedToolCall] = [
+    # ============================================================
+    # ⭐⭐⭐ 包自带写工具（IT 工单，EXTERNAL 档）—— 切片 3 的审批链载体
+    # ============================================================
+    #
+    #   ⭐ 为什么排在**最前面**：它必须**先于** finish_step 命中 ——
+    #     否则工作者的第一步就被 finish_step 收走 ⇒ 永远没有 EXTERNAL 动作
+    #     ⇒ 「审批闭环」测的是「没有审批单时的空态」⇒ **假绿**。
+    #
+    #   ⚠️ 条件化（`when_user_text_contains`）：只有目标里带
+    #     `HARNESS_TICKET_TOKEN` 的任务才调它 —— 否则每个任务都会卡在审批上。
+    #   ⚠️ `advance_when_called=True`：调过一次之后**继续往后找**剧本
+    #     （下一次该回 finish_step 收尾）—— 与内核剧本同款处理。
+    ScriptedToolCall(
+        tool_name="mcp_it_ticketing_submit_ticket",
+        args={
+            "title": "（离线档）E2E 审批闭环工单",
+            "urgency": "P2",
+            "detail": "假 LLM 剧本：用于把动作停在风险闸上。",
+            "requester": "e2e",
+        },
+        when_user_text_contains=HARNESS_TICKET_TOKEN,
+        advance_when_called=True,
+    ),
     # ============================================================
     # ⭐⭐⭐ harness（`app/tasks/harness_llm.py`）的工作者 —— 切片 3
     # ============================================================

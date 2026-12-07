@@ -53,20 +53,27 @@ ALLOWED_MODULES_AFTER_SLICE1 = frozenset(
 #: 典型问答的 LLM 调用数（一次工具循环的模型步 + 一次作答）
 TYPICAL_QA_LLM_CALLS = 2
 
-#: ⭐ **不在请求路径上、但仍会调模型**的模块 → 归属切片（台账）。
+#: ⭐ **不在请求路径上、但仍会调模型、且长期存在**的模块（台账）。
 #:
-#: 为什么需要这张表：`app/tasks/trigger_inbox.py`（Trigger 收件箱的 LLM 二筛）
-#: 调模型，但它**不在对话请求路径上** ⇒ 不影响「典型问答 2 次」这条预算。
-#: 它按规约（切片 3 删除表）属于**切片 3** 的删除面
-#: （「Trigger 收件箱与 LLM 二筛」）。
+#: `app/tasks/harness_llm.py`（切片 3 的 harness）：初始化器 / 工作者 / 验收
+#: 各调模型，但它跑在**任务**路径上（不是对话请求路径）⇒ 不影响
+#: 「典型问答 2 次」这条预算 ⇒ 但**仍要登记**：没人偷偷加一个调模型的模块。
 #:
-#: ⚠️ 把它硬塞进 `ALLOWED_MODULES_AFTER_SLICE1` 是错的 ——
-#:   那个名字说的是「内核名册（请求路径上）」，Trigger 二筛不是内核的一部分。
-#:   ⇒ 单独一张表 + 归属切片 ⇒ 切片 3 删掉它时，这张表也要跟着摘（下面的
-#:     stale 检查会强制这件事）。
-DEFERRED_MODULES: dict[str, int] = {
-    "app/tasks/trigger_inbox.py": 3,
-}
+#: ⚠️ 它与 `DEFERRED_MODULES` 的区别：那张表是「**将来要删**」的，
+#:   这张表是「**长期存在**的」—— 两者的生命周期不同，混在一张表里
+#:   会让"该删的没删"与"该留的没留"都看不出来。
+OFF_REQUEST_PATH_MODULES: frozenset[str] = frozenset(
+    {
+        "app/tasks/harness_llm.py",
+    }
+)
+
+#: ⭐ **不在请求路径上、但仍会调模型、且已登记归属切片的**模块 → 归属切片。
+#:
+#: ⚠️ 2026-12-07 切片 3：`app/tasks/trigger_inbox.py`（Trigger 收件箱的
+#:   LLM 二筛）已随规约决策 39 **删除** ⇒ 这张表现在是**空的**
+#:   （留着条目 = 让台账自己腐烂）。
+DEFERRED_MODULES: dict[str, int] = {}
 
 
 def _llm_calling_modules(dirs: tuple[str, ...] = REQUEST_PATH_DIRS) -> list[str]:
@@ -129,13 +136,18 @@ def test_llm_calling_modules_have_an_owner() -> None:
     ⭐ 两张表的分工：
       · `ALLOWED_MODULES_AFTER_SLICE1` = **请求路径上的内核名册**
         （典型问答走的就是它们）；
-      · `DEFERRED_MODULES` = **不在请求路径上**、但仍调模型、且已登记
-        归属切片的模块（当前只有 Trigger 二筛 ⇒ 切片 3 删）。
+      · `OFF_REQUEST_PATH_MODULES` = **不在请求路径上**、但仍调模型、
+        且**长期存在**的模块（当前只有切片 3 的 harness）；
+      · `DEFERRED_MODULES` = 不在请求路径上、且**已登记归属切片**
+        （⇒ 切片 3 删掉 Trigger 二筛后已清空）。
     """
     modules = _llm_calling_modules(("app/kernel", "app/api", "app/tasks", "app/actions"))
     unregistered = [
-        m for m in modules
-        if m not in ALLOWED_MODULES_AFTER_SLICE1 and m not in DEFERRED_MODULES
+        m
+        for m in modules
+        if m not in ALLOWED_MODULES_AFTER_SLICE1
+        and m not in DEFERRED_MODULES
+        and m not in OFF_REQUEST_PATH_MODULES
     ]
     assert not unregistered, (
         f"这些模块会调模型但不在内核名册里: {unregistered} —— "
@@ -153,6 +165,12 @@ def test_llm_calling_modules_have_an_owner() -> None:
     assert not stale_deferred, (
         f"延期台账里这些模块已经不再调模型了（可能已删）: {stale_deferred} —— "
         "请从 DEFERRED_MODULES 里摘掉，别让台账自己腐烂"
+    )
+
+    stale_off_path = [m for m in OFF_REQUEST_PATH_MODULES if m not in modules]
+    assert not stale_off_path, (
+        f"非请求路径台账里这些模块已经不再调模型了（可能已删）: {stale_off_path} —— "
+        "请从 OFF_REQUEST_PATH_MODULES 里摘掉，别让台账自己腐烂"
     )
 
 

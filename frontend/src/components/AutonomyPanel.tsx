@@ -51,7 +51,8 @@ import {
 
 const SWITCH_LABELS: Record<string, string> = {
   'super_agent.watchdog': '看门狗',
-  'super_agent.trigger': 'Trigger 过滤',
+  // ⚠️ 切片 3：`super_agent.trigger` 已随规约决策 39 退役（收件箱与 LLM 二筛
+  //   删除 ⇒ 那个开关零读者）⇒ 连同标签一起摘掉（假旋钮比不展示更误导）。
   'super_agent.context_budget': '上下文预算',
 }
 
@@ -146,6 +147,10 @@ export default function AutonomyPanel() {
 
   // ---------- Trigger 漏斗 (B3 口径; 真漏斗渲染在 AutonomyFunnel 里) ----------
   const funnel = snapshot?.trigger?.funnel
+  // ⭐ 切片 3（规约决策 39）：Trigger 两级过滤**已退役** ⇒
+  //   「机制不存在」与「读不出来(degraded)」与「一条都没进(0)」是三件事。
+  //   ⇒ 退役时**不画漏斗**（画出来就是一堆 0 ⇒ 谎报），只说退役 + 原因。
+  const triggerRetired = snapshot?.trigger?.retired === true
 
   // ---------- 投机只读预跑可用性 (B3 新增段; 三态渲染在 AutonomyReadPolicy 里) ----------
   const readPolicy = snapshot?.speculative?.read_policy
@@ -218,7 +223,7 @@ export default function AutonomyPanel() {
           {patrolDegraded
             ? '取不到'
             : switchesOn.length === 0
-              ? '四个机制全关'
+              ? '全部机制全关'
               : switchesOn.map((k) => SWITCH_LABELS[k] ?? k).join('、')}
         </div>
       </div>
@@ -354,8 +359,19 @@ export default function AutonomyPanel() {
         <div className="workforce-obs-section-head">
           Trigger 过滤计数
           {triggerPhase === 'degraded' && <FetchNotice phase="degraded" compact />}
+          {triggerRetired && (
+            <span className="workforce-metric-caption" data-testid="autonomy-trigger-retired">
+              {snapshot?.trigger?.reason || '机制已退役'}
+            </span>
+          )}
         </div>
-        <AutonomyFunnel funnel={funnel as TriggerFunnel | undefined} degraded={triggerDegraded} />
+        {triggerRetired ? (
+          <div className="workforce-metric-caption" data-testid="autonomy-trigger-retired-note">
+            Trigger 两级过滤已退役（事件入口只留一条：webhook 验签 + 去重 → 建任务）。
+          </div>
+        ) : (
+          <AutonomyFunnel funnel={funnel as TriggerFunnel | undefined} degraded={triggerDegraded} />
+        )}
       </div>
 
       {/* Watchdog 事件流（代码风格日志, 与 Trace 面板同款形态） */}

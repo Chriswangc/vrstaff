@@ -1750,6 +1750,169 @@ RESULT: ERR-SYS5001 / 分类: PAY / 级别: error / 原因: 支付回调签名�
 - ⛔ 切片 2 剩余：**切片 3**（任务执行 / 审批 / 任务身份对话的恢复）。
 
 ---
+## 2.31 ⭐ 2026-12-07 第十二轮：切片 3 —— **任务 harness**（规约决策 30-41）
+
+> 这一轮把「任务执行」从「**单步走图**」换成「**多步 harness**」，并**结束迁移期**。
+
+### (1) ⭐ 这一轮换掉的是什么
+
+| | 切片 2 之前（旧单步执行路径） | 切片 3（harness） |
+|---|---|---|
+| 计划 | **假计划**：一张写死的步骤表 | **初始化器**一次 LLM 调用产出结构化计划（决策 32）；不合法**重试一次**，再不合法任务 FAILED |
+| 执行 | 走**内核那张 3 节点图**跑一遍 | **工作者**：每步**全新上下文**（目标 + 计划 + 进度 + 全部笔记 + 岗位身份 + 工具），步内是工具循环，**必须以 `finish_step(summary, notes, artifacts)` 收尾**（决策 33） |
+| 验收 | 无 | **验收**：每步一次 LLM 判定「通过 / 不通过 + 理由」；不通过 ⇒ **带理由重做一次**；再不通过 ⇒ 该步失败、任务 FAILED、**原因里带验收理由**（决策 34） |
+| 预算 | 图的步数上限 | **三种触顶分别显式失败并写明原因**：步数（10）/ 工具调用（15 次）/ 时长（10 分钟）（决策 33/67） |
+| 续跑 | 进程重启 ⇒ 任务卡住 | 每步结束**立刻写回计划 + 追加式事件流水**；重启后从库里**未完成的步骤**接着跑（决策 35） |
+| 审批 | 批准 ⇒ 重放动作 | 批准 ⇒ 重放动作 + **重入当前步骤**（全新上下文；已批动作结果从动作账本读）；拒绝 ⇒ CANCELLED（决策 36） |
+
+⚠️ **失败是结论，不是「还没做完」**：FAILED 的步**不会**被 `next_step` 自动续跑
+（续跑点 = 首个**未完成**步骤）。
+
+### (2) 落地清单（三块）
+
+| 块 | 文件 | 职责 |
+|---|---|---|
+| **纯函数内核** | `app/tasks/harness.py` | `Step`/`Plan`/`Budget`；`validate_plan()` / `next_step()` / `advance()` / `plan_outcome()` / `step_budget_verdict()` / `plan_budget_verdict()` / `acceptance_verdict()` / `approval_transition()` / `step_context()`。⭐ **零 I/O、零 import**（不 import repo / LLM）⇒ 规则可穷举证明 |
+| **LLM 侧** | `app/tasks/harness_llm.py` | 三个角色：`initializer()` / `worker_step()` / `acceptance()`；提示词特征串 `[harness:initializer]` / `[harness:worker]` / `[harness:acceptance]`（假 LLM 按它匹配剧本） |
+| **编排器** | `app/tasks/harness_run.py` | `run_task()`（**进程内并发护栏** `_INFLIGHT_TASKS`）/ `_plan()` / `_execute()` / `_run_one_step()` / `_finalize()`（最终答案**过合规层**）/ `reenter_after_approval()` / `cancel_after_rejection()` |
+| **巡检** | `app/tasks/harness_patrol.py` | 到期入队 → 串行认领执行 → 清扫（过期审批 / 停滞动作行）+ 看门狗（决策 38/40/41） |
+
+⚠️ **harness 的 LLM 调用是同步阻塞的** ⇒ `POST /api/tasks/{id}/run` 用
+`asyncio.to_thread` 包；巡检里也是 `asyncio.to_thread`（不卡事件循环）。
+
+### (3) ⭐ 审批重入与事件入口（决策 36 / 39）
+
+- **审批重入**（决策 36）：`app/actions/resume.py::resume_after_decision` 的末段从旧的
+  `runner.finalize_task` 改成 **`harness_run.reenter_after_approval()`** ——
+  批准 ⇒ 重入**当前步骤**；**还有动作在等人批 ⇒ 保持 WAITING_APPROVAL**（不许提前重入）。
+- **事件入口只留一条**（决策 39）：`POST /api/tasks/hooks/{source}` = 验签
+  （`app/tasks/webhook.py`：密钥走 `WEBHOOK_SECRET_<SRC>`，回落旧名 `TRIGGER_SECRET_<SRC>`；
+  **缺密钥时如实标注 `unverified`，不假装验过**）+ 事件去重 → **建任务**。
+  ⇒ **Trigger 收件箱与 LLM 二筛整族退场**（`app/tasks/trigger_inbox.py` /
+  `app/tasks/trigger_filter.py` 已删除）。
+- ⭐ **删除 `super_agent.trigger` 开关**与 **`TRIGGER_LLM_MAX_PER_ROUND`**：
+  二者的**唯一读者**随 Trigger 管线一起退场 ⇒ `app/` 下**零读者** ⇒
+  死旋钮（同 2e-1 的六个）⇒ 摘掉；`GET /api/observability/autonomy` 的
+  **trigger 段改为「已退役」**（`retired=true` + 理由 + 空漏斗）——
+  ⚠️ **空漏斗 ≠ 一条都没进**（前端必须区分「退役 / 取不到 / 0」三态）。
+
+### (4) ⭐ 迁移期**结束**
+
+- `app/api/migration.py`：`SLICE = 3`、`DISABLED_PATHS = ()`（**清单为空**）。
+- 守卫**两头都守**（`tests/test_slice1_migration_gate.py`，**23 条**）：
+  ① **清单真的是空的**；② ⭐ **已恢复的端点不许再回 503**（防回退：只守①是半边守卫）。
+- ⛔ **闸门机制本身暂留**（前端仍按 503 载荷进迁移态）⇒ 彻底摘除属**切片 4** 的清理范围。
+
+### (5) ⭐ 删除清单（规约切片表）
+
+| 删掉的东西 | 去向 |
+|---|---|
+| `app/tasks/runner.py`（**旧单步执行路径**） | `app/tasks/harness_run.py`（多步 + 预算 + 验收）+ `app/tasks/harness_patrol.py`（巡检语义留下，执行换成 harness） |
+| `app/tasks/trigger_inbox.py`（收件箱 + LLM 二筛） | 决策 39：事件入口只留一条（webhook 验签 + 去重 → 建任务） |
+| `app/tasks/trigger_filter.py`（HMAC 三态 + 预筛） | `app/tasks/webhook.py`（验签三态保留，去重与建任务归队列） |
+| `super_agent.trigger` 开关 / `TRIGGER_LLM_MAX_PER_ROUND` | **零读者** ⇒ 摘除（连同 `app/api/settings.py` 的说明、前端 `SWITCH_LABELS`、preview fixture） |
+| `tests/tasks/test_runner.py` / `test_trigger_filter.py` / `test_trigger_funnel_closure_guard.py` | 守卫随被测机制一起退场（**留着就是永远打不红的死锚点**） |
+
+⚠️ **连带处置**（纪律：删机制 ⇒ 同时找打桩点与台账）：
+`app/main.py`（调度器改用 `harness_patrol.run_due_tasks`）、
+`app/tasks/watchdog.py`（并发集合改读 **同一份** `harness_run._INFLIGHT_TASKS`）、
+`app/api/autonomy.py`（漏斗段退役）、
+`tests/test_domain_literal_scan.py`（台账摘掉两个已删文件）、
+`tests/test_llm_call_budget.py`（`DEFERRED_MODULES` 清空 + 新增
+`OFF_REQUEST_PATH_MODULES` 登记 harness —— **长期存在**与**将来要删**是两种生命周期）、
+`tests/tasks/test_settings_store.py`（开关清单）、
+`tests/tasks/test_action_family_guard.py`（并发护栏改按 harness 语义造竞态）、
+`tests/tasks/test_degraded_task_visibility.py`（**整份重写**：旧运行器的图侧降级侧车
+已不在任务路径上 ⇒ 改守 harness 收敛对降级明细的**保全**与**形状**）、
+`tests/tasks/test_approval_seam_e2e.py`（harness 收敛要求任务**带一份已全部通过的计划**）。
+
+### (6) ⭐⭐ 审批链的载体：**包自带写工具**（EXTERNAL 档）
+
+切片 2 · 2e 删掉四个演示 MCP server 之后，全仓库**再没有 EXTERNAL 档工具** ⇒
+「动作真的停在风险闸上」**没有对象** ⇒ 审批闭环只能靠**打桩**证明
+（打桩证明的是「代码会调那个函数」，不是「一个 EXTERNAL 动作会等人批」）。
+
+⇒ 切片 3 给 IT 包加了一个**包自带**的写工具：
+
+- `packs/it_support/tools/it_ticketing.py`（server `it_ticketing`，**EXTERNAL 档**，绑给 `it_support`）
+  —— `submit_ticket(title, urgency, detail, requester)` / `list_tickets(status)`；
+  工单落在 `VRSTAFF_TICKET_STATE_FILE`（**环境变量注入，模型不可填**），
+  没注入则落系统临时目录 ⇒ ⚠️ **绝不写进包目录**（那是版本控制的资产）。
+- `packs/it_support/pack.yaml`：新增 `tools.mcp_servers[it_ticketing]`（`risk: EXTERNAL`）
+  + `employees[it_support].tools: [it_forensics, it_ticketing]`。
+- ⚠️ **风险档只有一份**（决策 27）：包声明的那份 == 传输配置 `config["risk"]` ==
+  ActionBus 真正读的那份 ⇒ 守卫把这条**钉死**（两处各存一份会漂 ⇒ 漂到 READ 就静默放行）。
+- ⭐ **e2e 侧**：后端 e2e 的启动期阶段由 `bm25` 改为 **`bm25,tools`** ——
+  不开 `tools` 阶段 ⇒ 包自带工具在 e2e 里**永远不存在** ⇒ 审批链那条用例
+  测的是「没有审批单时的空态」⇒ **假绿**。
+
+### (7) 本轮守卫与探针账（纪律：每条新守卫都要能红）
+
+| 守卫 | 钉住的性质 | 自证红 |
+|---|---|---|
+| `tests/tasks/test_harness_budget_guard.py`（**29 条**，3a） | 三种预算触顶分别失败并写明原因；续跑点 = 首个未完成步骤；验收「重做一次」；审批分叉；计划校验（序号唯一且递增） | `probe_harness_budget_red.py`（**10/10**） |
+| `tests/tasks/test_harness_llm_guard.py`（**25 条**，3a） | 初始化器重试一次；工作者必须以 `finish_step` 收尾；**收尾那次调用也计入预算**；验收解析不出来 ⇒ 判不通过；提示词特征串 | `probe_harness_llm_red.py`（**8/8**） |
+| `tests/tasks/test_harness_run_guard.py`（**11 条**，3a） | 坏计划 ⇒ FAILED；不通过 ⇒ 带理由重做；待审批 ⇒ 停在 WAITING_APPROVAL；续跑；**计划没全通过不许判 DONE** | `probe_harness_run_red.py`（**6/6**） |
+| `tests/tasks/test_harness_scope_guard.py`（**6 条**，3a） | 任务作用域绑真 task_id + 步骤号；复原；身份四字段；权限失败 ⇒ 降级 | `probe_harness_scope_red.py`（**4/4**） |
+| `tests/test_slice1_migration_gate.py`（**23 条**，3b/3c **重写**） | 清单真的是空的；已恢复的端点不许再 503（含**枚举全量路由**）；载荷扁平 + 字段顺序；切片号 | `probe_migration_gate_red.py`（**4/4**，变异清单随守卫**整体重写**） |
+| `tests/tasks/test_pack_write_tool_guard.py`（**15 条**，3c **新**） | 风险档是 EXTERNAL（字面量）；**风险档只有一份**；随包携带；岗位绑定（IT 有 / HR 无）；效果层证据（工单真的写下来）；状态文件**不落包目录** | `probe_pack_write_tool_red.py`（**12/12**） |
+| `tests_e2e/test_e2e_approval_loop.py`（**5 条**，3c **重写**，摘掉 xfail） | EXTERNAL 动作 ⇒ WAITING_APPROVAL + 审批单自动建；⭐ **批前效果层无工单**；自审批 403 且不消耗额度；批准 ⇒ 重放 + 任务 DONE + **工单真的多了一张**；拒绝 ⇒ CANCELLED + **没有工单** | 端到端跑（离线档确定性） |
+| `frontend/tests/autonomyContractParity.test.ts`（**3 条**，3c **换对象**） | 跨语言的**退役口径**同源：后端说「已退役 + 空漏斗 + 理由」⇒ 前端类型声明 `retired`/`reason` ⇒ 面板**渲染**退役提示（不许画成漏斗全零） | 前端 vitest（119 文件 / 1070 条） |
+
+### (8) 本轮**实测**的账
+
+- ⭐ **审批闭环 e2e（离线档）5/5 通过**（`tests_e2e/test_e2e_approval_loop.py`）——
+  含**效果层**断言：批前工单数**没变**、批准后**多了一张**、拒绝后**一张都没有**。
+- ⭐ **e2e 离线档全量：86 passed / 10 skipped / 0 failed / 0 xfail / 0 xpass**（170s）。
+  10 条 skip 全是**真模型冒烟**（离线档跑假 LLM 是假绿 ⇒ 主动跳过，理由写在用例里）。
+  ⭐ 本轮同时**摘掉 8 条 XPASS 的 xfail marker**（`test_e2e_queue_scan.py` 3 条 +
+  `test_e2e_task_lifecycle.py` 5 条 —— 功能回来了，strict=False 的 XPASS 就是在提醒摘 marker），
+  并**改写** 1 条前提已消失的用例（`test_e2e_health_auth.py`：
+  迁移期结束 ⇒ 没有端点被停用 ⇒ 未认证访问得 **401** 而不是 503 迁移载荷）。
+- 后端 `tests/tasks` + `tests/actions`：**385 passed**（本轮修掉 2 条：旧运行器 import
+  与「harness 收敛要求带计划」）。
+- 前端：typecheck（src + tests）通过；vitest **1070 条全绿**（本轮修掉 1 条：
+  跨语言契约守卫的读取目标随 Trigger 管线退场）。
+- ruff（6 处自动修）/ mypy（131 文件）通过。
+- 探针：budget **10/10**、llm **8/8**、run **6/6**、scope **4/4**、
+  包写工具 **12/12**、迁移闸门 **4/4**。
+- ⭐ **变异锚点复核**：941 条**全部恰好命中 1 次**（此前 5 条指向已删的 `runner.py`
+  ⇒ **锚点重挂**到 harness 侧）。
+- ⭐ **5 条重挂变异的实测背书**（重挂 ≠ 还得证明 ⇒ 逐条重跑并打红）：
+  停滞清扫 **1/1**、降级可见性 **5/5**、并发护栏 **1/1**、巡检产出 **1/1**；
+  实测产物落成新快照 `deliverables/engineering-assurance/S3-mutation-case-map.snapshot.json`
+  （8 条标签 / 11 条用例 / 去重 10）⇒ 旧快照**原封不动**（历史实测不可改写）。
+- ⚠️ **踩到并修掉的一个真缺陷**：`backend/app/api/tasks.py` 被编辑工具改成了 **CRLF**
+  ⇒ 行尾锚点全部失配（9 条变异变 no-op）⇒ **静默失效**。已还原为 LF。
+  ⇒ 纪律：**行尾也是守卫的一部分**（锚点用 `$` 锚行尾 ⇒ CRLF 直接打空）。
+- ⭐ **覆盖矩阵同步**：`backend/tests/data/backend_case_coverage.json` 重生成
+  （受管 109 / 登记 394 / 豁免 415 / 待补测 395）；矩阵守卫 **23 条全绿**。
+- ⭐ **后端全量 4 段**（`scripts/dev/run_tests_safe.ps1`）：core **3095 passed / 5 skipped**、
+  evaluation **134**、learn12 **51**、learn345 **168** ⇒ **3448 passed / 0 failed**（约 25 分钟）。
+- ⭐ **全量回归里抓到的 6 条「迁移期遗留断言」**（迁移期结束 ⇒ 前提消失 ⇒ 断言过期）：
+  | 用例 | 原断言 | 改成 |
+  |---|---|---|
+  | `test_chat_task_failure_guard.py`（2 条） | 任务身份对话 ⇒ **503 迁移载荷** | 迁移期结束 ⇒ 鉴权回到入口层：无权 ⇒ **404**；有权 ⇒ 进流且 `task_status` 必须是**库里的真实值** |
+  | `test_fake_llm_conditional_scripts.py`（1 条） | 无条件默认剧本必须排在**所有**条件剧本前面 | 顺序纪律**按家族分**：内核对话家族（默认在前）＋ 任务路径家族（工单剧本必须在 `finish_step` **前** —— 否则审批链是假绿）；另补 3 条新守卫（工单剧本在前 / 必须带口令 / 普通提问不命中） |
+  | `test_permitted_doc_ids_resolution.py`（2 条） | 兜底落点 = `tasks/runner.py` | 落点搬到 **`tasks/task_context.py::permitted_doc_ids_for`**（harness 工作者 / 审批恢复都从那里取） |
+  | `test_pack_import_wiring_guard.py`（1 条） | E2E 阶段含 `"bm25"` | E2E 阶段 = `"bm25,tools"`（**必须带 tools** —— 否则包自带工具不存在 ⇒ 审批链测的是空态 ⇒ 假绿）＋ 断言向量路**不在**里 |
+
+### (9) ⛔ 本轮**没做**什么（边界写在前面，别让人误读）
+
+- ⛔ **浏览器级审批回归（4 份 spec）仍 skip**：夹具已按包自带写工具**重写**
+  （`frontend/e2e/approvalFixtures.ts`），但**本机没跑过完整栈** ⇒
+  **仍未验证**（**skip ≠ 通过**）。下一步：在完整栈下跑一遍 → 转正 → 摘 skip。
+- ⛔ **任务路径上的降级侧车没有产出方**：内核那张图的侧车不在任务路径上 ⇒
+  本轮守的是**保全**（已落库的降级不许被收敛抹掉）与**形状**（没降级就不落键），
+  **不是**产出。产出侧的缺口记在这里。
+- ⛔ **48 条真模型档**仍被配额 429 挡住；⛔ **向量路不可用**（本地 4.5GB 模型未下载）；
+  ⛔ **包图谱种子没进真 Neo4j**。
+- ⛔ **闸门机制未彻底摘除**（前端仍按 503 载荷进迁移态）⇒ 切片 4 的清理范围。
+- ⛔ **真模型档下的审批闭环未覆盖**：那条 e2e 依赖假 LLM 的工单剧本 ⇒
+  真模型档**显式 skip**（理由写在用例里）⇒ **skip ≠ 通过**。
+
+---
+
 ## 3. 尚未完成（切片 1 的剩余部分）
 
 | 项 | 内容 | 阻塞/前置 |

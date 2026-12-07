@@ -88,7 +88,6 @@ def test_read_on_fresh_db_returns_defaults():
     switches = settings_store.get_all_switches()
     assert switches == {
         "super_agent.watchdog": False,
-        "super_agent.trigger": False,
         "super_agent.context_budget": False,
     }
 
@@ -102,16 +101,16 @@ def test_write_is_visible_immediately_and_survives_cache():
     # 写路径必须主动失效缓存 —— 否则挂钩点在一个 TTL 窗口内仍读到旧值
     assert settings_store.is_switch_enabled("super_agent.watchdog") is True
     # 其他键不受影响
-    assert settings_store.is_switch_enabled("super_agent.trigger") is False
+    assert settings_store.is_switch_enabled("super_agent.context_budget") is False
 
 
 def test_cache_holds_value_within_ttl():
     from app import settings_store
 
-    settings_store.set_switch("super_agent.trigger", True)
+    settings_store.set_switch("super_agent.context_budget", True)
     # ⚠️ 先读一次把值装进缓存（set_switch 只写库不填缓存 —— 与产品一致:
     #   缓存是读路径的, 只有读过才有得缓存）
-    assert settings_store.is_switch_enabled("super_agent.trigger") is True
+    assert settings_store.is_switch_enabled("super_agent.context_budget") is True
     # 直接改库（绕过 set_switch 的缓存失效）→ TTL 窗口内仍读缓存旧值
     import sqlite3
 
@@ -119,28 +118,31 @@ def test_cache_holds_value_within_ttl():
 
     conn = sqlite3.connect(cfg.SQLITE_PATH)
     try:
-        conn.execute("UPDATE app_settings SET value='false' WHERE key='super_agent.trigger'")
+        conn.execute(
+            "UPDATE app_settings SET value='false' WHERE key='super_agent.context_budget'"
+        )
         conn.commit()
     finally:
         conn.close()
-    assert settings_store.is_switch_enabled("super_agent.trigger") is True
+    assert settings_store.is_switch_enabled("super_agent.context_budget") is True
     # 失效后再读 → 见到库里的新值
-    settings_store.invalidate_switch_cache("super_agent.trigger")
-    assert settings_store.is_switch_enabled("super_agent.trigger") is False
+    settings_store.invalidate_switch_cache("super_agent.context_budget")
+    assert settings_store.is_switch_enabled("super_agent.context_budget") is False
 
 
 # ---------------------------------------------------------------- S4 逃生舱
 def test_switch_off_by_default_is_the_escape_hatch():
     """机制挂钩点都调 is_switch_enabled; 默认 False = 行为与未上线一致。
 
-    ⚠️ 2026-12-06 切片 1: `super_agent.speculative` 已摘除（机制随旧编排退役）
-       ⇒ 清单里只剩三个开关。
+    ⚠️ 2026-12-06 切片 1: `super_agent.speculative` 已摘除（机制随旧编排退役）。
+    ⚠️ 2026-12-07 切片 3: `super_agent.trigger` 也摘除（决策 39：事件入口
+       只留一条 ⇒ 收件箱与 LLM 二筛删除 ⇒ 这个开关**零读者**）。
+       ⇒ 清单里只剩两个开关。
     """
     from app import settings_store
 
     for key in (
         "super_agent.watchdog",
-        "super_agent.trigger",
         "super_agent.context_budget",
     ):
         assert settings_store.is_switch_enabled(key) is False, key
@@ -161,7 +163,6 @@ def test_api_roundtrip(client, admin_headers):
     keys = [s["key"] for s in body["switches"]]
     assert keys == [
         "super_agent.watchdog",
-        "super_agent.trigger",
         "super_agent.context_budget",
     ]
     assert all(s["description"] for s in body["switches"]), "每个开关都有管理页说明"

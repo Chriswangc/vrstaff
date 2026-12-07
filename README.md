@@ -241,7 +241,7 @@ python -m app.learn.l5_typed_judgment.l5_02_noul_rag_gate   # L5 全部离线可
 
 | employee_id | 岗位 | 能力服务器 | 风险档 | 可转交 |
 |---|---|---|---|---|
-| `it_support` | IT 服务台 / 技术支持工程师 | `it_forensics` IT 取证工具（**随包携带**） | READ | HR 助理、主管 |
+| `it_support` | IT 服务台 / 技术支持工程师 | `it_forensics` IT 取证工具（**随包携带**）<br>`it_ticketing` IT 工单工具（**随包携带**，切片 3） | READ<br>**EXTERNAL** | HR 助理、主管 |
 | `hr_assistant` | HR 助理 / 人事行政专员 | **无**（没绑定业务系统 ⇒ 如实说「接不了」） | — | 主管 |
 
 > ⚠️ 岗位**没有**领域知识内容（intents / 实体 / 图谱标签）时，检索走共享知识库。
@@ -252,7 +252,10 @@ python -m app.learn.l5_typed_judgment.l5_02_noul_rag_gate   # L5 全部离线可
 
 - **随包携带**（决策 25）：脚本放在包内 `tools/<name>.py`，由包声明
   `tools.mcp_servers[]`、岗位用 `employees[].tools` 绑定 ⇒ 包可以整体搬走。
-  例：IT 包的 `it_forensics`（只读取证工具，READ 档）。
+  例：IT 包的 `it_forensics`（只读取证工具，READ 档）与
+  `it_ticketing`（IT 工单工具，**EXTERNAL 档** —— 切片 3 加的
+  **审批链载体**：每条动作都要等人工批准 ⇒ 「没批就绝对没干」这件事
+  才有真实的对象可测）。
 - **内核内置**（决策 26）：`backend/mcp_servers/workspace_server.py`（read/write/edit，WRITE）
   与 `shell_server.py`（bash，DESTRUCTIVE）—— 脚本随产品发布，路径相对产品根解析。
   ⚠️ 内置 server **默认不启用**：包里要用得显式声明 `tools.builtin[]`。
@@ -278,13 +281,19 @@ python -m app.learn.l5_typed_judgment.l5_02_noul_rag_gate   # L5 全部离线可
 
 ### 跑一遍真实闭环
 
+⚠️ 旧的 `python demo_e2e_mcp.py` **已随切片 2 · 2d 删除**（它依赖那四个演示
+MCP server，而那些 server 已退场 ⇒ 命令不存在了）。
+
+现在的真实闭环入口是**后端 e2e 档**（自带假 LLM，确定性成立、不需要真 key）：
+
 ```bash
 cd backend
-python demo_e2e_mcp.py
+pytest tests_e2e/test_e2e_approval_loop.py -m e2e --offline-llm -v
 ```
 
-会真起 MCP stdio 子进程、真走审批往返,并把 `mcp_servers/state/` 填上数据,
-让你登录后在【任务台】和【员工工作台】里看到非空的动作账本。
+它跑的就是上面那条主线：建任务 → 触发 EXTERNAL 动作 → 落 `WAITING_APPROVAL`
+→ 人工定案 → 重放动作 → 任务收敛 `DONE`，并**在效果层断言**
+（IT 工单状态文件里**批之前一张都没有、批完真的多一张、拒了还是零张**）。
 
 ### 执行语义(承重墙,改动前先读)
 

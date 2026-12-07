@@ -1,7 +1,20 @@
-"""⭐ 自证红探针：切片 1 停用闸门守卫（tests/test_slice1_migration_gate.py）。
+"""⭐ 自证红探针：迁移闸门守卫（tests/test_slice1_migration_gate.py）。
 
 纪律：**每条新守卫必须证明自己能红** —— 对产品行为做一处变异，
 守卫必须变红，并记录红因。变异只在探针运行期间存在，结束即还原。
+
+⭐ **2026-12-07 切片 3：变异清单整体重写**
+--------------------------------------------------
+  切片 3 之前，这��探针打的是「停用闸门**还活着**吗」：
+    M1 路径闸门摘掉 / M2 身份闸门摘掉 / M3 载荷嵌套 / M4 停用清单少一条。
+  ⇒ 切片 3 **迁移期结束**（`DISABLED_PATHS` 清空）⇒ 那四条变异里
+    前两条**不再能让守卫变红**（守卫已经不再断言「停用中的路由 503」），
+    第四条更是**锚点都没了**（清单里本来就没有 `/api/approvals`）。
+  ⇒ 留着它们 = 一台**永远报红**的探针（噪声）或一台**永远报绿**的探针
+    （更坏：看起来验过了，其实什么都没验）。
+  ⇒ 现在打的是**新的两条性质**：
+    ① **清单真的是空的**（迁移期结束 ⇒ 没有东西被停用）；
+    ② **已恢复的端点不许再 503**（防回退：功能好了却被误加回停用清单）。
 
 用法：
     python scripts/dev/probe_migration_gate_red.py
@@ -21,36 +34,38 @@ GUARD = "tests/test_slice1_migration_gate.py"
 #: (变异名, 相对路径, 原片段, 替换片段, 期望变红的用例数下界)
 MUTATIONS = [
     (
-        "M1 路径闸门摘掉（tasks router 不再带 SliceDisabledRoute）",
-        "app/api/tasks.py",
-        'router = APIRouter(prefix="/api", tags=["tasks"], route_class=SliceDisabledRoute)',
-        'router = APIRouter(prefix="/api", tags=["tasks"])',
+        "M1 停用清单被加回一条（/api/tasks 又被停用）",
+        "app/api/migration.py",
+        "DISABLED_PATHS: tuple[tuple[str, str], ...] = ()",
+        'DISABLED_PATHS: tuple[tuple[str, str], ...] = (("/api/tasks", "slice-3"),)',
         5,
     ),
     (
-        "M2 身份闸门摘掉（chat router 不再带 SliceChatIdentityRoute）",
-        "app/api/chat.py",
-        """router = APIRouter(
-    prefix="/api/chat",
-    tags=["chat"],
-    route_class=SliceChatIdentityRoute,
-)""",
-        'router = APIRouter(prefix="/api/chat", tags=["chat"])',
-        1,
+        "M2 任务身份对话重新停用（请求体闸门又生效）",
+        "app/api/migration.py",
+        """    if payload.get("task_id"):
+        # ⭐ 切片 3 起**不再停用**：任务身份对话随任务 harness 一起恢复。
+        return ""
+""",
+        """    if payload.get("task_id"):
+        # 变异: 重新停用任务身份对话
+        return "slice-3"
+""",
+        2,
     ),
     (
         "M3 载荷改成嵌套（前端要多剥一层 detail）",
         "app/api/migration.py",
         'return {"error": "migrating", "slice": SLICE, "restore_in": restore_in}',
         'return {"detail": {"error": "migrating", "slice": SLICE, "restore_in": restore_in}}',
-        8,
+        1,
     ),
     (
-        "M4 停用清单少一条（/api/approvals 漏网）",
+        "M4 切片号回退（载荷说 slice-2）",
         "app/api/migration.py",
-        '    ("/api/approvals", "slice-3"),\n',
-        "",
-        3,
+        "SLICE = 3",
+        "SLICE = 2",
+        1,
     ),
 ]
 
@@ -128,7 +143,7 @@ def main() -> int:
         for f in failures:
             print(f)
         return 1
-    print(f"全部 {len(MUTATIONS)} 个变异都被守卫打红 ✅")
+    print(f"✅ {len(MUTATIONS)} 条迁移闸门守卫全部成功变红过一次")
     return 0
 
 

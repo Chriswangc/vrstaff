@@ -406,15 +406,18 @@ class Settings(BaseSettings):
     #   投机执行（对话中后台预跑只读任务）随旧编排退役，机制已不存在，
     #   只剩一个**能开、什么都不做**的旋钮 ⇒ 摘掉它（假旋钮比不展示更误导）。
     #   watchdog 里那段「扫超时投机任务」的清理逻辑保留（无投机任务时是空转）。
+    # ⚠️⚠️ 2026-12-07 切片 3: `super_agent.trigger` **也摘除** ——
+    #   规约决策 39「事件入口只留一条：webhook 验签 + 事件去重 → 建任务；
+    #   LLM 二筛与投机执行删除」⇒ 收件箱与二筛整族退场 ⇒ 这个开关**零读者**
+    #   （`app/` 下除自身外没有任何 `is_switch_enabled("super_agent.trigger")`）
+    #   ⇒ 留着就是一个「能开、什么都不做」的旋钮（同 `speculative` 的病）。
     SUPER_AGENT_SWITCH_KEYS: tuple[str, ...] = (
         "super_agent.watchdog",
-        "super_agent.trigger",
         "super_agent.context_budget",
     )
     # 默认全关: 新机制默认不改变任何既有行为（与 TASK_SCHEDULER_ENABLED 同款理由）
     SUPER_AGENT_SWITCH_DEFAULTS: dict[str, bool] = {
         "super_agent.watchdog": False,
-        "super_agent.trigger": False,
         "super_agent.context_budget": False,
     }
     # 开关读取的 TTL 内存缓存窗口(秒): 改开关不必重启, 最多延迟本窗口生效
@@ -422,8 +425,9 @@ class Settings(BaseSettings):
     # Watchdog 阈值: EXECUTING 停滞判定(最新 task_events 距今秒数)与连续失败上限
     WATCHDOG_STALL_SECONDS: int = 900
     WATCHDOG_MAX_FAILURES: int = 3
-    # Trigger LLM 二筛: 每轮心跳最多筛几条(防一次 webhook 洪峰把一轮巡检拖死)
-    TRIGGER_LLM_MAX_PER_ROUND: int = 5
+    # ⚠️ 2026-12-07 切片 3: `TRIGGER_LLM_MAX_PER_ROUND` **已摘除** ——
+    #   它的唯一读者是 Trigger 收件箱的二筛轮（`trigger_inbox` 已随决策 39 删除）
+    #   ⇒ `app/` 下零读者 ⇒ 死旋钮（同 2e-1 的六个）。
     # 投机任务超时(小时): 超时由 watchdog 扫描 CANCELLED, 防投机无限堆积
     SPECULATIVE_TTL_HOURS: int = 24
     # 上下文长度预算(字符): Inline&Spill 的 Inline 档上限; 开关关闭时无预算

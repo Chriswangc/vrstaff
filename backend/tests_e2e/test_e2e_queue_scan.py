@@ -29,14 +29,11 @@ import pytest
 pytestmark = [
     pytest.mark.e2e,
     pytest.mark.llm,
-    # ⭐ 切片 1（2026-12-06）：`/api/tasks/**` 在迁移期**显式 503**
-    #   （决策 71；闸门落点 `backend/app/api/migration.py`）⇒ 事件入口与队列巡检
-    #   在切片 1 不存在（切片 3 恢复；规约里 Trigger 收件箱也归切片 3 删）。
-    #   文件原样保留 + strict=False ⇒ 功能回来时 pytest 报 XPASS 提醒摘 marker。
-    pytest.mark.xfail(
-        strict=False,
-        reason="切片 1 停用 /api/tasks（迁移期显式 503），切片 3 事件入口与任务 harness 恢复",
-    ),
+    # ⭐ 切片 3（2026-12-07）：迁移期结束（`DISABLED_PATHS` 为空）⇒
+    #   事件入口与队列巡检**已恢复** ⇒ 摘掉切片 1 的 xfail marker
+    #   （strict=False 会在功能回来时报 XPASS 提醒 ⇒ 现在已摘）。
+    #   停用契约本身另有守卫（tests/test_slice1_migration_gate.py
+    #   + tests_e2e/test_e2e_migration_gate.py）⇒ 这里不重复守。
 ]
 
 

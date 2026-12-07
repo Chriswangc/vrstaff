@@ -29,11 +29,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 def _iso(tmp_db_path):
     from app import settings_store
     from app.tasks import queue as task_queue
-    from app.tasks import repo, trigger_inbox
+    from app.tasks import repo
 
     repo.ensure_schema()
     task_queue.ensure_schema()
-    trigger_inbox.ensure_schema()
     settings_store.reset_for_tests()
     yield
     settings_store.invalidate_switch_cache()
@@ -86,11 +85,10 @@ def test_snapshot_200_with_truthful_degradation(client, admin_headers):
 
 def test_snapshot_carries_real_data(client, admin_headers):
     from app import settings_store
-    from app.tasks import repo, trigger_inbox
+    from app.tasks import repo
 
-    # 预置: 一个 EXECUTING 停滞任务被看门狗判罚 + 一条收件 + 一个投机任务
+    # 预置: 一个 EXECUTING 停滞任务被看门狗判罚
     settings_store.set_switch("super_agent.watchdog", True)
-    settings_store.set_switch("super_agent.speculative", True)
     tid = repo.create_task(title="停滞任务", goal="g", employee_id="it_support", source="manual")
     for f, t in (("PENDING", "PLANNING"), ("PLANNING", "PLANNED"), ("PLANNED", "EXECUTING")):
         repo.compare_and_set_status(tid, from_status=f, to_status=t, actor="t", reason="t")
@@ -111,13 +109,6 @@ def test_snapshot_carries_real_data(client, admin_headers):
 
     sweep_result = sweep_stalled_tasks()
     assert sweep_result["retried"], f"预置的停滞任务应被判罚重试: {sweep_result}"
-    trigger_inbox.record(
-        source="web",
-        event_id="evt-1",
-        payload={"title": "t"},
-        prefilter_result="预筛通过",
-        status=trigger_inbox.STATUS_PENDING_LLM,
-    )
     spec_tid = repo.create_task(
         title="[投机] 修打印机",
         goal="g",
@@ -131,8 +122,12 @@ def test_snapshot_carries_real_data(client, admin_headers):
     wd = body["watchdog"]["events"]
     assert len(wd) == 1 and wd[0]["task_id"] == tid
     assert "停滞" in (wd[0]["reason"] or ""), "带出的是看门狗判罚原因"
-    assert body["trigger"]["funnel"]["received"] == 1
-    assert body["trigger"]["funnel"]["llm_pending"] == 1
+    # ⭐ 切片 3（规约决策 39）：Trigger 漏斗**机制已退役** ⇒ 这一段必须说真话：
+    #   不能回空漏斗（= 「一条事件都没进过」⇒ 谎报），也不能报 0。
+    trigger = body["trigger"]
+    assert trigger["retired"] is True, f"trigger 段没说已退役: {trigger}"
+    assert trigger["reason"], "退役必须给出理由（否则用户只看到一个空面板）"
+    assert trigger["funnel"] == {}, f"退役机制的漏斗必须是空的: {trigger['funnel']}"
     spec = body["speculative"]
     # ⭐ 切片 1.8-c：投机执行机制**已退役** ⇒ 这一段必须**说真话**：
     #   既不能说"有投机任务"（机制没了），也不能说"0 条"（那是谎报，
@@ -154,7 +149,7 @@ def test_snapshot_single_source_failure_keeps_200(client, admin_headers, monkeyp
     from app.api import autonomy as autonomy_api
 
     def _boom():
-        raise RuntimeError("trigger_inbox 表炸了")
+        raise RuntimeError("trigger 源炸了")
 
     monkeypatch.setattr(autonomy_api, "_trigger_funnel", _boom)
     r = client.get("/api/observability/autonomy", headers=admin_headers)

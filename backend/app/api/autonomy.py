@@ -69,9 +69,24 @@ def _watchdog_events(limit: int = 20) -> dict:
 
 
 def _trigger_funnel() -> dict:
-    from app.tasks import trigger_inbox
+    """Trigger 漏斗段 —— **机制已退役**（切片 3 · 规约决策 39）。
 
-    return {"funnel": trigger_inbox.funnel_counts(), "degraded": False}
+    ⭐ 决策 39：「事件入口只留一条：webhook 验签 + 事件去重 → 建任务。
+      LLM 二筛与投机执行删除。」⇒ 收件箱（`trigger_inbox`）与二筛**整族退场**。
+
+    ⚠️ 为什么回「已退役」而不是空集合：
+      空集合 = 「一条事件都没进过」⇒ 那是**谎报**（它压根不存在了）。
+      ⇒ 与投机段同款口径：`retired=true` + 原因 + `funnel={}`。
+
+    ⚠️ 前端必须能区分三件事：**退役**（机制不存在）/ **取不到**（degraded）
+      / **没有**（0）。前端只渲染「—」或 0 都会把前两者说成后者。
+    """
+    return {
+        "retired": True,
+        "reason": "事件入口只留一条（webhook 验签 + 去重 → 建任务）；收件箱与 LLM 二筛已删除",
+        "funnel": {},
+        "degraded": False,
+    }
 
 
 def _speculative_tasks(limit: int = 20) -> dict:
@@ -174,7 +189,12 @@ def autonomy_snapshot(
     把整页打成错误(健康语义分界线: 本端点的答案不是二元的)。
     """
     watchdog: dict = {"events": [], "degraded": True}
-    trigger: dict = {"funnel": {}, "degraded": True}
+    trigger: dict = {
+        "retired": True,
+        "reason": "Trigger 漏斗机制已退役",
+        "funnel": {},
+        "degraded": True,
+    }
     speculative: dict = {"tasks": [], "read_policy": dict(_READ_POLICY_DEGRADED), "degraded": True}
     switches: dict = {"degraded": True}
     patrol: dict = dict(_PATROL_DEGRADED)

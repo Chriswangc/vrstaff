@@ -242,25 +242,25 @@ class TestAuthFlow:
         resp = httpx.get(f"{e2e_server.base_url}{ADMIN_ONLY_ENDPOINT}", timeout=30)
         assert resp.status_code == 401, resp.text
 
-    def test_disabled_endpoint_returns_503_not_401(self, e2e_server):
-        """⭐⭐ 停用的端点对**无 token** 请求是 **503**, 不是 401。
+    def test_migration_over_no_endpoint_returns_401_not_503(self, e2e_server):
+        """⭐⭐ **迁移期结束**（切片 3）⇒ 没有任何端点处于停用态。
 
-        这条钉住决策 71 的口径: 停用闸门**先于鉴权** ⇒
-        「功能升级中」不会被错报成「你没权限 / 请登录」⇒ 前端能进迁移态。
+        这条钉住新口径: 停用清单为空时, 受保护端点对**无 token** 请求
+        回到 **401**（鉴权语义）, **不是** 503 迁移载荷 ⇒
+        前端不会再被 503 误导向「功能升级中」。
 
-        ⭐ 切片 2 起改打**仍停用**的端点（`/api/tasks`）——
-           名册与办公室已恢复（见 `tests_e2e/test_e2e_migration_gate.py`）。
-        实测（2026-12-07）: GET /api/tasks ⇒
-        503 {"error":"migrating","slice":2,"restore_in":"slice-3"}
+        ⭐ 迁移期口径本身另有守卫（`tests/test_slice1_migration_gate.py`
+           + `tests_e2e/test_e2e_migration_gate.py`）⇒ 这里只钉「没有端点被停用」
+           这个**后果**, 不重复守清单内容。
+        实测（2026-12-07）: GET /api/tasks ⇒ 401（detail 非空, 无 error=migrating）
         """
         import httpx
 
         resp = httpx.get(f"{e2e_server.base_url}/api/tasks", timeout=30)
-        assert resp.status_code == 503, resp.text
+        assert resp.status_code == 401, resp.text
         body = resp.json()
-        assert body["error"] == "migrating", body
-        assert body["slice"] == 2, body
-        assert body["restore_in"], body
+        assert body.get("error") != "migrating", body
+        assert body.get("detail"), body
 
 
 # ------------------------------------------------------------

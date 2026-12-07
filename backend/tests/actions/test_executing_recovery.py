@@ -178,7 +178,7 @@ class TestStuckExecutingRecovery:
     def test_stuck_executing_converges_to_failed(self, tmp_db_path):
         """停滞行(认领久未落终态)被巡检收敛 FAILED, 绝不留在 EXECUTING。"""
         from app.tasks import repo
-        from app.tasks.runner import sweep_stuck_executing_actions
+        from app.tasks.harness_patrol import sweep_stuck_executing_actions
 
         tid = _task(tmp_db_path)
         aid = _action(tid, "k-stuck")
@@ -194,7 +194,7 @@ class TestStuckExecutingRecovery:
     def test_fresh_executing_action_is_not_swept(self, tmp_db_path):
         """刚认领的动作(合法执行窗口)不得被误伤 —— 慢执行≠卡死。"""
         from app.tasks import repo
-        from app.tasks.runner import sweep_stuck_executing_actions
+        from app.tasks.harness_patrol import sweep_stuck_executing_actions
 
         tid = _task(tmp_db_path)
         aid = _action(tid, "k-fresh")
@@ -227,7 +227,7 @@ class TestStuckExecutingRecovery:
         → 本测试红(停滞行无人收敛)。
         """
         from app.tasks import repo
-        from app.tasks.runner import run_due_tasks
+        from app.tasks.harness_patrol import run_due_tasks
 
         tid = _task(tmp_db_path)
         aid = _action(tid, "k-wired")

@@ -21,12 +21,18 @@
 
   | 功能 | 端点前缀 | 状态 |
   |---|---|---|
-  | 任务执行 | `/api/tasks` | ⛔ 仍停用（切片 3：任务 harness） |
-  | 审批 | `/api/approvals` | ⛔ 仍停用（切片 3） |
+  | 任务执行 | `/api/tasks` | ✅ **切片 3 已恢复**（harness：初始化器/工作者/验收） |
+  | 审批 | `/api/approvals` | ✅ **切片 3 已恢复**（批准⇒重入当前步骤；拒绝⇒CANCELLED） |
   | 名册 | `/api/employees` | ✅ **切片 2 已恢复**（数据源 = 领域包） |
   | 办公室 | `/api/office` | ✅ **切片 2 已恢复**（数据源 = 领域包） |
   | 员工对话 | `/api/chat`（带 `employee_id`） | ✅ **切片 2 已恢复**（身份档 + 转接工具） |
-  | 任务身份对话 | `/api/chat`（带 `task_id`） | ⛔ 仍停用（切片 3） |
+  | 任务身份对话 | `/api/chat`（带 `task_id`） | ✅ **切片 3 已恢复** |
+
+⭐ 切片 3 之后**清单为空** ⇒ 迁移期结束。
+  闸门机制本身（路由类 + 503 载荷）**暂留**：前端仍按载荷进迁移态，
+  而「迁移期彻底结束 ⇒ 前后端一起摘掉这套机制」属切片 4 的清理范围
+  （规约切片表：切片 4 = 清理与收尾）。
+  ⇒ 守卫**两头都守**：清单为空（没有东西被停用）**且**已恢复的端点不许再 503。
 
 ⚠️ 为什么**不**用「FastAPI 依赖返回一个 Response」当闸门
   （2026-12-06 实测，探针 `scripts/dev/probe_migration_503.py`）：
@@ -70,18 +76,20 @@ from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 
 #: 当前切片号（载荷里的 `slice` 字段）
-SLICE = 2
+SLICE = 3
 
 #: 被停用的端点前缀 → 恢复它的切片（**唯一真相源**）
 #:
-#: ⭐ **切片 2 已恢复**：名册（`/api/employees`）与办公室（`/api/office`）
-#:   —— 它们的数据源已是领域包（`app/packs/employees.py`）⇒ 不再停用；
-#:   **员工身份的对话**（请求体带 `employee_id`）同轮恢复（身份档 + 转接工具）。
-#: ⛔ 仍在停用：任务执行与审批（切片 3 的任务 harness）。
-DISABLED_PATHS: tuple[tuple[str, str], ...] = (
-    ("/api/tasks", "slice-3"),
-    ("/api/approvals", "slice-3"),
-)
+#: ⭐ **切片 3 之后清单为空** —— 名册 / 办公室 / 员工对话（切片 2）与
+#:   任务执行 / 审批 / 任务身份对话（切片 3）**全部恢复**。
+#:   ⇒ 迁移期结束；闸门机制暂留（前端仍按载荷进迁移态），
+#:     彻底摘除属切片 4 的清理范围。
+#:
+#: ⭐ 清单**留空也要钉住**：将来若再停用某个功能，必须同时
+#:   ① 往这里加前缀（决定「哪些路径该停」），
+#:   ② 那个 router 用 `route_class=SliceDisabledRoute` 建（决定「闸门真的长在它身上」）
+#:   —— 只做 ① 而不做 ② ⇒ 停用**静默失效**（功能照常服务，且不报错）。
+DISABLED_PATHS: tuple[tuple[str, str], ...] = ()
 
 #: 载荷的字段顺序（前端与测试都按这个顺序断言 ⇒ 载荷形状稳定）
 MIGRATION_BODY_KEYS: tuple[str, ...] = ("error", "slice", "restore_in")
@@ -196,5 +204,6 @@ async def chat_identity_restore_in(request: Request) -> str:
         #   （`current_employee` + `transfer_to_employee`，规约决策 6/7）。
         return ""
     if payload.get("task_id"):
-        return "slice-3"
+        # ⭐ 切片 3 起**不再停用**：任务身份对话随任务 harness 一起恢复。
+        return ""
     return ""

@@ -145,9 +145,10 @@ employees:
       排障前先确认影响范围，再给出可执行的步骤。
     handoff_to: [hr_assistant, chief]
     # ⭐ 绑定的领域工具（规约决策 44 的 `employees[].tools`）：
-    #   IT 服务台绑了**随包携带**的只读取证工具（决策 25）。
+    #   IT 服务台绑了**随包携带**的只读取证工具（决策 25）
+    #   ＋ **写操作**的工单工具（切片 3：审批链的载体，EXTERNAL 档）。
     #   换垂类时这个列表换掉即可 —— 内核不用改。
-    tools: [it_forensics]
+    tools: [it_forensics, it_ticketing]
 
   - id: hr_assistant
     name: HR 助理
@@ -179,6 +180,24 @@ tools:
         command: python
         args:
           - tools/it_forensics.py
+    # ⭐⭐ 切片 3：**EXTERNAL 档**的包自带写工具 —— 审批链的**载体**。
+    #
+    # ⚠️ 为什么必须有它（2e-3 删掉四个演示 server 之后的直接后果）：
+    #   整个仓库再没有 EXTERNAL 档工具 ⇒ 「动作停在风险闸上」没有对象
+    #   ⇒ 决策 36「批准后重入当前步骤」只能靠打桩证明，浏览器级审批回归**造不出夹具**。
+    #   ⇒ 这里补一个**领域私有**的工单工具：随包携带、绑给 IT 服务台岗位。
+    #
+    # ⚠️ 风险档**只有一份**（决策 27）：`risk` 会进传输配置的 `config["risk"]`，
+    #   而 ActionBus 读的就是那一份 ⇒ EXTERNAL ⇒ **每条必审批**。
+    #   （同一个 server 里的只读工具也会被拦 —— server 级风险档的既有语义。）
+    - id: it_ticketing
+      name: IT 工单工具
+      description: 提交 IT 工单（对外副作用 ⇒ 每条必审批）、列出已提交工单
+      risk: EXTERNAL
+      stdio:
+        command: python
+        args:
+          - tools/it_ticketing.py
 
 eval:
   golden_set: eval/golden.yaml

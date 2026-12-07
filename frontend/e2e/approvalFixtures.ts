@@ -11,50 +11,86 @@
  *   审批单**没有**造它的 API —— `repo.create_approval` 只被动作总线
  *   (app/actions/bus.py::_record) 调用, 所以审批单是"动作真的停在风险闸上"
  *   的**副产品**。想造夹具就只能真的跑一次任务。
- *   ⭐ 好消息: 跑任务走的是**真实链路**(真图 → 真员工 → 真 MCP server →
+ *   ⭐ 好消息: 跑任务走的是**真实链路**(真 harness → 真领域工具 →
  *   真动作总线), 于是夹具天然是最真的那个。
  *
  * ── ⭐⭐ 发起人必须是**另一个角色**, 否则夹具永远批不掉 ──────────
- *   审批单的 requested_by = **任务发起人**(app/tasks/runner.py:235
- *   `user_id = task.get("created_by")`), 而自审批会被拦
+ *   审批单的 requested_by = **任务发起人**, 而自审批会被拦
  *   (app/tasks/approval.py::self_approval_denied —— 批准与拒绝**都**拦)。
  *   ⇒ 用 admin 建的任务, admin 自己永远批不掉它 ⇒ 那条待办会**永远挂着**,
  *     把后面"审批中心为空"的用例全部污染。
  *   ⇒ 所以夹具一律由 **editor** 发起, **admin** 审批 —— 这也正是
  *     "执行与审批分离"在夹具层面的体现。
  *
+ * ── ⭐⭐ 切片 3: EXTERNAL 档的载体换成了**包自带写工具** ──────────
+ *   切片 2 · 2e 删掉四个演示 MCP server(hr/finance/sales/ops)之后,
+ *   仓库里**再没有 EXTERNAL 档工具** ⇒ "动作停在风险闸上"没有对象
+ *   ⇒ 这条夹具当时只能**抛错**。
+ *   ⇒ 切片 3 给 IT 包加了**包自带**的写工具:
+ *      `packs/it_support/tools/it_ticketing.py`(server `it_ticketing`,
+ *      **EXTERNAL 档**, 绑给岗位 `it_support`)。
+ *   ⇒ 夹具改成: 派一个 `it_support` 的任务, 目标里带**离线档口令**
+ *     (假 LLM 据此调工单工具) ⇒ 动作真的停在风险闸上。
+ *
  * ── ② 真相源: 三个**互相独立**的来源 ──────────────────────────────
- *   · 业务系统自己: ~~财务 MCP server 的状态文件~~
- *     ⚠️⚠️ **2026-12-07 切片 2 · 2e-3: 这个证据源已随删除清单退场**
- *     （演示 finance MCP server 与它的状态文件一起删了 ——
- *      「写死的岗位专属工具」与「写死的员工美术资产」是同一种病）。
- *     ⇒ 下面的 `readFinanceReimbursements()` **必须抛错**, 不能回空集合 ——
- *       回空集合 = 「业务系统里一张单子都没有」⇒ 断言会**假绿**。
- *     ⇒ 浏览器级审批回归在**切片 3** 用「包自带写工具」重写时再回来。
- *   · 后端 API: /api/tasks/{id}/actions (动作账本)
+ *   · 业务系统自己: **IT 工单状态文件**（包自带工具真的写出来的东西）
+ *     ⇒ 「动作真的执行了」的**效果层**证据
+ *     （动作账本只是账本的**声称** —— 它说执行了, 不等于业务系统里真有单子）。
+ *   · 后端 API: /api/tasks/{id}/actions (动作账本) + /api/approvals
  *   · 界面: 审批中心 / 任务台的动作账本
  */
 
+import { existsSync, readFileSync } from 'node:fs'
 import type { APIRequestContext } from '@playwright/test'
-import { apiGet } from './api'
+import { apiGet, apiGetWithToken, apiPostWithToken } from './api'
 
 /**
- * ⚠️⚠️ **效果层证据源已随 2e-3 删除**（切片 2 · 2e-3）。
+ * ⭐ 离线档口令 —— 假 LLM 据此调工单工具。
  *
- * 原来这里读的是「财务 MCP server 写的那个状态文件」——
- * 演示 finance MCP server 写的状态文件，是「动作真的执行了」的**效果层**证据。
- * 那四个演示 MCP server 已随规约的删除清单退场（它们是「写死的岗位专属工具」）。
+ * ⚠️ 必须与 `backend/scripts/dev/fake_llm_server.py::HARNESS_TICKET_TOKEN`
+ *   **逐字一致**（那边是产品侧的常量）⇒ 拼错 ⇒ 剧本不命中 ⇒
+ *   没有 EXTERNAL 动作 ⇒ 这条夹具会**造不出**待批单（症状很像"审批链坏了"）。
+ */
+export const HARNESS_TICKET_TOKEN = 'ERR-E2E-TICKET'
+
+/** 受理岗位（IT 包里的 IT 服务台；它绑了 EXTERNAL 档的工单工具）。 */
+export const TICKET_EMPLOYEE = 'it_support'
+
+/** 派单目标 —— 必须**明确要求提交工单**（只查政策不会产生审批单）。 */
+export const TICKET_GOAL =
+  '请用 IT 工单工具提交一张工单：标题「支付网关 502」，紧急度 P1，' +
+  `详情「下单页持续报错，影响下单」。（离线档口令 ${HARNESS_TICKET_TOKEN}）`
+
+/** IT 工单系统里的一张工单。 */
+export interface ItTicket {
+  title: string
+  urgency: string
+  detail: string
+  requester: string
+  status: string
+}
+
+/**
+ * ⭐⭐ 读**效果层证据源**：IT 工单状态文件（包里那个工具真的写出来的）。
  *
- * ⭐ 为什么这里**抛错**而不是回空集合:
+ * ⚠️ 为什么不能回空集合了事：
  *   回空集合 = 「业务系统里一张单子都没有」⇒ 断言会**假绿**
  *   （"批前没执行"与"证据源没了"看起来一模一样）⇒ 那正是最坏的失败方式。
- *   ⇒ 宁可炸：谁把它重新启用，谁就会立刻看到「证据源不存在」。
+ *   ⇒ 文件不存在 ⇒ 回 `{}`（**确实**一张都没有）；路径没注入 ⇒ **抛错**。
  */
-export function readFinanceReimbursements(): Record<string, Reimbursement> {
-  throw new Error(
-    '效果层证据源不存在：演示财务 MCP server 及其状态文件已随切片 2 · 2e-3 删除。' +
-      '⇒ 浏览器级审批回归要等切片 3 用「包自带写工具」重写（造得出 EXTERNAL 档动作）才能恢复。',
-  )
+export function readItTickets(): Record<string, ItTicket> {
+  const path = process.env.E2E_TICKET_STATE_FILE
+  if (!path) {
+    throw new Error(
+      '效果层证据源不存在：E2E_TICKET_STATE_FILE 没注入 ⇒ ' +
+        '「批前没有工单 / 批后有工单」这条断言无法成立。',
+    )
+  }
+  if (!existsSync(path)) return {}
+  const raw = JSON.parse(readFileSync(path, 'utf-8')) as {
+    tickets?: Record<string, ItTicket>
+  }
+  return raw?.tickets ?? {}
 }
 
 export interface ApprovalRow {
@@ -63,7 +99,7 @@ export interface ApprovalRow {
   action_id: number
   requested_by: string
   /**
-   * ⭐ 发起人的可读名 (2026-10-30 批次 8-N)。
+   * 发起人的可读名 (2026-10-30 批次 8-N)。
    * 后端按 user_id / username **两套口径**都解析 —— 库里的存量两种都落过。
    */
   requested_by_name?: string | null
@@ -77,7 +113,7 @@ export interface ApprovalRow {
   expires_at: string | null
   created_at: string
   /**
-   * ⭐ 任务标题 (2026-10-30 批次 8-N, 后端 JOIN tasks 补的)。
+   * 任务标题 (2026-10-30 批次 8-N, 后端 JOIN tasks 补的)。
    * 为 null = 后端没 JOIN 到任务行(LEFT JOIN 的退化情形)。
    */
   task_title?: string | null
@@ -101,14 +137,6 @@ export interface ActionRow {
   executed_at: string | null
 }
 
-/** 财务系统里的一张报销单。 */
-export interface Reimbursement {
-  employee: string
-  amount: number
-  category: string
-  status: string
-}
-
 /** 动作账本。 */
 export async function taskActions(
   request: APIRequestContext,
@@ -128,28 +156,65 @@ export interface PendingApproval {
 /**
  * 造一条**真的**停在风险闸上的待审批动作。
  *
- * @param token **发起人**的 token(必须是 editor 之类的非审批角色 ——
- *   理由见文件头)。
+ * @param token **发起人**的 token（必须是 editor 之类的非审批角色 ——
+ *   理由见文件头）。
  *
- * 流程: 建任务 → 跑它 → 等审批单出现。
- * ⚠️ 跑任务要真的进图, 本机降级档几十秒 ⇒ 超时给到 5 分钟。
- *
- * ⚠️⚠️ **2026-12-07 切片 2 · 2e-3: 这条夹具当前**造不出来** ⇒ 直接抛错。**
- *   「停在风险闸上」要求一条 **EXTERNAL 档**动作（对外副作用 ⇒ 必审批）。
- *   四个演示 MCP server（finance/hr/sales/ops）已随删除清单退场,
- *   当前包（it_support / hr）只有 READ 档的 it_forensics ⇒
- *   **没有任何 EXTERNAL 档工具** ⇒ 这条夹具没有对象。
- *   ⭐ 抛错而不是「造一条假的」: 假动作会让「审批链断了」这条性质**假绿**。
- *   ⇒ 切片 3（审批链 + 包自带写工具）回来后, 这条夹具按包里的 EXTERNAL
- *     工具重写, 上面那份 goal/employee 也要一起换（'finance' 岗位已不存在）。
+ * 流程: 建任务（派给 IT 服务台）→ 跑它 → 等审批单出现。
+ * ⚠️ 跑任务要真的进 harness（LLM + 领域工具），本机降级档几十秒 ⇒ 超时给到 5 分钟。
  */
 export async function createPendingApproval(
   request: APIRequestContext,
   opts: { token: string; title: string },
 ): Promise<PendingApproval> {
-  throw new Error(
-    '审批夹具当前造不出来：切片 2 · 2e-3 删掉了四个演示 MCP server, ' +
-      '当前包里没有任何 EXTERNAL 档工具 ⇒ 没有动作会卡在风险闸上。' +
-      '⇒ 浏览器级审批回归等切片 3 用「包自带写工具」重写后再启用。',
+  const task = await apiPostWithToken<{ task_id: string; status: string }>(
+    request,
+    '/api/tasks',
+    opts.token,
+    {
+      title: opts.title,
+      goal: TICKET_GOAL,
+      employee_id: TICKET_EMPLOYEE,
+    },
   )
+  if (!task?.task_id) {
+    throw new Error(`建任务失败：${JSON.stringify(task)}`)
+  }
+
+  // ⭐ 跑任务（同步执行；响应即结果）。
+  const run = await apiPostWithToken<{ status: string; skipped?: string }>(
+    request,
+    `/api/tasks/${task.task_id}/run`,
+    opts.token,
+    undefined,
+    { timeout: 300_000 },
+  )
+  if (run?.status !== 'WAITING_APPROVAL') {
+    throw new Error(
+      `任务没有停在风险闸上（status=${run?.status}）—— ` +
+        'EXTERNAL 动作没触发 ⇒ 审批链没得测（先查工单工具是否被发现）。',
+    )
+  }
+
+  // 等审批单出现在待批列表里
+  const deadline = Date.now() + 120_000
+  while (Date.now() < deadline) {
+    const body = await apiGetWithToken<{ approvals: ApprovalRow[] } | ApprovalRow[]>(
+      request,
+      '/api/approvals?status_filter=pending',
+      opts.token,
+    )
+    const rows = Array.isArray(body) ? body : (body?.approvals ?? [])
+    const hit = rows.find((a) => a.task_id === task.task_id)
+    if (hit) {
+      return {
+        taskId: task.task_id,
+        approvalId: hit.id,
+        actionId: hit.action_id,
+        title: opts.title,
+        requestedBy: hit.requested_by,
+      }
+    }
+    await new Promise((r) => setTimeout(r, 500))
+  }
+  throw new Error(`任务 ${task.task_id} 的审批单 120s 内未出现`)
 }

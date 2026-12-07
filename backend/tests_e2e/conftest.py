@@ -357,6 +357,11 @@ def e2e_server(tmp_path_factory, fake_llm):
     #      所以它只是防线, 不是机制。机制是上面暴露出来的 bm25_index_path。
     os.environ["BM25_INDEX_PATH"] = str(bm25_index)
 
+    # ⭐ 包自带写工具（IT 工单，EXTERNAL 档）的**效果层证据**落点。
+    #   被测进程写它、用例读它 ⇒ 「动作真的执行了」有独立于接口的证据源。
+    #   ⚠️ 路径必须与**被测进程**的 env 一致（两份会漂 ⇒ 读到空文件 ⇒ 假绿）。
+    os.environ["VRSTAFF_TICKET_STATE_FILE"] = env["VRSTAFF_TICKET_STATE_FILE"]
+
     # ⭐ 起进程与等就绪也在共用模块里（与「临时 HR 包」那个进程同一份）。
     proc = spawn_server(env, log_path, port)
     base_url = f"http://127.0.0.1:{port}"
@@ -381,6 +386,8 @@ def e2e_server(tmp_path_factory, fake_llm):
         sqlite_path=str(sqlite_path),
         checkpoint_db_path=str(checkpoint_db),
         upload_dir=str(upload_dir),
+        # ⭐ 包自带写工具的状态文件（效果层证据源）—— 用例从这里取权威路径。
+        ticket_state_path=str(env["VRSTAFF_TICKET_STATE_FILE"]),
         # ⭐ 数据根与模型挂载情况 —— 诊断"向量路为什么降级"时第一眼要看这两个。
         data_root=str(tmp_dir),
         workspace_dir=str(workspace_dir),
