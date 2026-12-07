@@ -162,14 +162,3 @@ def pack_predicate(alias: str = "n") -> str:
     if not alias or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", alias):
         raise ValueError(f"非法的 Cypher 别名: {alias!r}")
     return f"{alias}.pack_id = $pack_id"
-
-
-def pack_id_from_pack_dir(pack_dir_path: str | Path) -> str:
-    """从包目录路径推出包 id（目录名）。
-
-    ⚠️ 为什么可以只信目录名：`app/packs/loader.py` 已经强制
-       **包 id 必须与目录名一致**（不一致就是字段级错误，拒绝加载）。
-       ⇒ 目录名是包 id 的可靠投影，且不必为此再读一次 YAML。
-    """
-    name = Path(pack_dir_path).name
-    return assert_pack_id(name)

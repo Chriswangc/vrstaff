@@ -263,8 +263,3 @@ def get_catalog(pack_id: str) -> PackToolCatalog:
     ⚠️ 空目录 ⇒ 该包**没有**领域工具（最小包就是这样）⇒ 内核照常工作。
     """
     return _CATALOGS.get(pack_id) or PackToolCatalog(pack_id=pack_id)
-
-
-def clear_catalogs() -> None:
-    """清空登记（测试隔离用）。"""
-    _CATALOGS.clear()

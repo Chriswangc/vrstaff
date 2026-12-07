@@ -156,7 +156,7 @@ VRstaff/
 │   │   ├── evaluation/ # 评估层（**改走内核**）+ action_guards.py（L1 动作守门断言）
 │   │   │              # + judgment_bench.py（判定层基准，只对教学包有效）
 │   │   │              # ⭐ pack_golden.py（**包黄金集**的加载 + 新口径检查层）
-│   │   ├── learn/      # L1-L5 教学模块（_common + l1_langchain_basics ... l5_typed_judgment）
+│   │   ├── learn/      # L1-L5 教学模块（l1_langchain_basics ... l5_typed_judgment）
 │   │   │              # ⭐ 判定层的**自足副本**在 l5_typed_judgment/_impl/（生产路径已无判定层）
 │   │   └── utils/      # LLM 封装(streaming=True) + 嵌入/重排客户端 + 脱敏 + logging_config(structlog)
 │   │                    # + resilience.py（限流熔断）

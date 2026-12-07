@@ -48,7 +48,6 @@ from app.tasks.harness import (
     Step,
     acceptance_verdict,
     advance,
-    approval_transition,
     next_step,
     plan_outcome,
     step_context,
@@ -562,21 +561,3 @@ def reenter_after_approval(task_id: str, *, actor: str = "approver") -> dict:
         if not _cas(task_id, "WAITING_APPROVAL", "EXECUTING", actor, "审批通过，重入当前步骤"):
             return {"task_id": task_id, "status": status, "skipped": "状态被并发推进"}
     return run_task(task_id, actor=actor)
-
-
-def cancel_after_rejection(task_id: str, *, actor: str = "approver") -> dict:
-    """审批**拒绝**后：任务 CANCELLED（决策 36）。"""
-    task = repo.get_task(task_id)
-    if task is None:
-        return {"task_id": task_id, "skipped": "no_task"}
-    status = task.get("status") or ""
-    if status in TERMINAL_STATES:
-        return {"task_id": task_id, "status": status, "skipped": "already_terminal"}
-    branch, reason = approval_transition("rejected")
-    if branch != "cancel":
-        return {"task_id": task_id, "status": status, "skipped": "分叉异常"}
-    if _cas(task_id, status, "CANCELLED", actor, reason):
-        repo.set_result(task_id, {"verdict": reason}, finished=True)
-        _release(task_id, "cancelled")
-        return {"task_id": task_id, "status": TaskStatus.CANCELLED.value}
-    return {"task_id": task_id, "status": status, "skipped": "状态被并发推进"}

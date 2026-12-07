@@ -30,7 +30,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from app.packs.models import FieldError, PackErrors, PackLoadError, RedactionRule
+from app.packs.models import PackLoadError, RedactionRule
 
 
 @dataclass(frozen=True)
@@ -223,20 +223,3 @@ def assert_redaction_ok(pack_id: str, rules: CompiledRules, vectors: tuple[str, 
             + "\n  - ".join(repr(v) for v in failed)
             + "\n「声明会脱敏」与「实际脱敏了」必须在启动期绑定在一起。"
         )
-
-
-def redaction_errors(pack_id: str, rules: CompiledRules, vectors: tuple[str, ...]) -> PackErrors:
-    """脱敏自检的**字段级**版本（给 loader / 启动流程用，不抛异常）。"""
-    failed = verify_must_mask(rules, vectors)
-    if not failed:
-        return PackErrors(pack_id=pack_id)
-    return PackErrors(
-        field_errors=tuple(
-            FieldError(
-                field="safety.redaction.must_mask",
-                message=f"测试向量没有被脱敏: {v!r}",
-            )
-            for v in failed
-        ),
-        pack_id=pack_id,
-    )

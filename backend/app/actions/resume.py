@@ -172,8 +172,23 @@ def _still_pending(task_id: str) -> bool:
 
 
 def _cancel_on_rejection(task_id: str, *, actor: str) -> dict | None:
+    """被拒且没有别的在等 ⇒ 任务 CANCELLED（决策 36）。
+
+    ⭐⭐ **分叉口径只有一个真相源**：`app/tasks/harness.py::approval_transition`
+    （纯函数）说了算 —— 这里**不许**再自己写一份「拒绝 ⇒ cancel」的判断。
+    为什么要钉死：切片 4 · 4-2 摘掉死代码时发现，这里曾经与
+    `app/tasks/harness_run.py::cancel_after_rejection` **各写一份**拒绝分支
+    ⇒ 改了一处、另一处不动 ⇒ 两套口径悄悄分叉。
+    ⇒ 现在活路径只有这一条，且它**必须**问那个纯函数。
+    """
     from app.tasks import queue as task_queue
+    from app.tasks.harness import APPROVAL_CANCEL, approval_transition
     from app.tasks.state_machine import TaskStatus
+
+    branch, reason = approval_transition("rejected")
+    if branch != APPROVAL_CANCEL:
+        # 纯函数改了口径（不再是 cancel）⇒ 这里不许自作主张 ⇒ 返回 None 让人来查。
+        return None
 
     status = (repo.get_task(task_id) or {}).get("status") or ""
     if status != TaskStatus.WAITING_APPROVAL.value:
@@ -183,10 +198,10 @@ def _cancel_on_rejection(task_id: str, *, actor: str) -> dict | None:
         from_status=TaskStatus.WAITING_APPROVAL.value,
         to_status=TaskStatus.CANCELLED.value,
         actor=actor,
-        reason="存在被拒动作, 任务取消",
+        reason=reason,
     ):
         return None
-    repo.set_result(task_id, {"verdict": "审批被拒, 任务取消"}, finished=True)
+    repo.set_result(task_id, {"verdict": reason}, finished=True)
     task_queue.release(task_id, outcome="cancelled")
     return {"task_id": task_id, "status": TaskStatus.CANCELLED.value}
 

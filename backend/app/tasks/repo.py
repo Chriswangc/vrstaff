@@ -991,27 +991,6 @@ def employee_status_counts() -> dict[str, dict[str, int]]:
     return out
 
 
-def employee_active_count(employee_id: str) -> int:
-    """该员工的非终态任务数。忙闲判据的轻量版本(对话流每步都要问一次)。
-
-    与 employee_task_stats 同源, 不另写判据。
-    """
-    from app.tasks import state_machine as _sm
-
-    terminals = tuple(sorted(s.value for s in _sm.TERMINAL_STATES))
-    placeholders = ",".join("?" * len(terminals))
-    conn = _conn()
-    try:
-        row = conn.execute(
-            f"SELECT COUNT(*) AS n FROM tasks "  # noqa: S608
-            f"WHERE employee_id = ? AND status NOT IN ({placeholders})",
-            (employee_id, *terminals),
-        ).fetchone()
-    finally:
-        conn.close()
-    return int(row[0] or 0) if row else 0
-
-
 # ============================================================
 # 员工维度视图 (虚拟办公室用) —— 零 schema 变更
 # ============================================================

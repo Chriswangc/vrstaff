@@ -278,15 +278,6 @@ class UpdateUserRequest(BaseModel):
     #   (FastAPI 构造 body model 时保留该语义, 已实测验证)
 
 
-class UserOut(BaseModel):
-    id: str
-    username: str
-    team_id: str | None = None
-    roles: list[str] = []
-    status: str
-    must_change_password: bool
-
-
 class CreateRoleRequest(BaseModel):
     name: str
     description: str = ""
@@ -299,14 +290,6 @@ class UpdateRoleRequest(BaseModel):
     permission_ids: list[str] | None = None
 
 
-class RoleOut(BaseModel):
-    id: str
-    name: str
-    description: str
-    is_system: bool
-    permissions: list[str] = []
-
-
 class CreateTeamRequest(BaseModel):
     name: str
     description: str = ""
@@ -315,12 +298,6 @@ class CreateTeamRequest(BaseModel):
 class UpdateTeamRequest(BaseModel):
     name: str | None = None
     description: str | None = None
-
-
-class TeamOut(BaseModel):
-    id: str
-    name: str
-    description: str
 
 
 # ============================================================

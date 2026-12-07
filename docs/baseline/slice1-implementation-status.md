@@ -1774,7 +1774,7 @@ RESULT: ERR-SYS5001 / 分类: PAY / 级别: error / 原因: 支付回调签名�
 |---|---|---|
 | **纯函数内核** | `app/tasks/harness.py` | `Step`/`Plan`/`Budget`；`validate_plan()` / `next_step()` / `advance()` / `plan_outcome()` / `step_budget_verdict()` / `plan_budget_verdict()` / `acceptance_verdict()` / `approval_transition()` / `step_context()`。⭐ **零 I/O、零 import**（不 import repo / LLM）⇒ 规则可穷举证明 |
 | **LLM 侧** | `app/tasks/harness_llm.py` | 三个角色：`initializer()` / `worker_step()` / `acceptance()`；提示词特征串 `[harness:initializer]` / `[harness:worker]` / `[harness:acceptance]`（假 LLM 按它匹配剧本） |
-| **编排器** | `app/tasks/harness_run.py` | `run_task()`（**进程内并发护栏** `_INFLIGHT_TASKS`）/ `_plan()` / `_execute()` / `_run_one_step()` / `_finalize()`（最终答案**过合规层**）/ `reenter_after_approval()` / `cancel_after_rejection()` |
+| **编排器** | `app/tasks/harness_run.py` | `run_task()`（**进程内并发护栏** `_INFLIGHT_TASKS`）/ `_plan()` / `_execute()` / `_run_one_step()` / `_finalize()`（最终答案**过合规层**）/ `reenter_after_approval()`。⚠️ **`cancel_after_rejection()` 已在切片 4 · 4-2 摘掉**（零调用的第二份拒绝分支实现）⇒ 拒绝路径的唯一实现在 `app/actions/resume.py::_cancel_on_rejection`，且它**必须**问 `harness.approval_transition`（见 §2.33(3)） |
 | **巡检** | `app/tasks/harness_patrol.py` | 到期入队 → 串行认领执行 → 清扫（过期审批 / 停滞动作行）+ 看门狗（决策 38/40/41） |
 
 ⚠️ **harness 的 LLM 调用是同步阻塞的** ⇒ `POST /api/tasks/{id}/run` 用
@@ -2006,6 +2006,90 @@ RESULT: ERR-SYS5001 / 分类: PAY / 级别: error / 原因: 支付回调签名�
 - ⛔ **48 条真模型档**仍被配额 429 挡住；⛔ **向量路不可用**（4.5GB 模型未下载）；
   ⛔ **包图谱种子没进真 Neo4j**；⛔ **token ≤ 基线 60% 的基线数仍缺**。
 - ⛔ **任务路径上的降级侧车仍没有产出方**（内核那张图的侧车不在任务路径上）。
+
+---
+
+## 2.33 ⭐ 2026-12-07 第十四轮：切片 4 · 4-2 —— **删尽死代码**（零读者模块 / 零引用符号 / 口径分裂）
+
+### (1) 「死」怎么判定（口径先说清，别当成审美问题）
+
+| 维度 | 判据 | 排除项 |
+|---|---|---|
+| **零读者模块** | AST 扫全仓 `import`：**除自身外**没有任何文件 import 它（`from pkg import mod` 也算） | 教学层 `app/learn/`（那些 demo 是**命令行入口**：`python -m app.learn...` / `make demo-l5`，本来就没有 import 读者；教学层另有 `make demos` 校 demo ↔ 测试配对） |
+| **零引用符号** | 全仓（含 `app/` 以外）没有任何**代码**引用它 | 注释 / docstring 里提到**不算**（那是历史记录，守卫与台账都要写这些名字） |
+| **路由函数** | FastAPI 路由由 HTTP 调用 ⇒ 不算「零引用」 | 带 `@router.*` / `@app.*` 装饰器的函数 |
+
+⚠️ **旋钮维度已经干净**：`app/config.py` 的 **94 个**旋钮在 `app/` 下
+**已无零读者**（切片 2e 摘了 6 个、切片 3c 摘了 2 个）⇒ 本轮不需要再摘旋钮。
+
+### (2) 删了什么（全部**逐条自己 grep 核对过**，不采信任何自动结论）
+
+| # | 目标 | 为什么它是死的（证据） |
+|---|---|---|
+| 1 | `app/utils/text_guard.py`（59 行） | 切片 1 删掉旧编排后它就**没有调用方**了 —— 当时的读者是 `app/agents/base.py` + `app/graph/injection_guard.py`，两者都已删。⭐ 切片 1 的分诊报告（`docs/baseline/slice1-triage-D.md` §5.5）就把它记成「**观察项，未动**」⇒ 切片 4 才动它 |
+| 2 | `app/utils/time.py`（15 行） | 全仓零引用。⚠️ **它的 docstring 在撒谎**：「所有写 SQLite timestamp 的模块都用这个」—— 实际上 `tasks/repo.py` / `tasks/queue.py` / `tasks/patrol.py` **各有自己的** `_now()` ⇒ 文档与事实分叉，正是本项目反复吃亏的那族问题 |
+| 3 | `app/learn/_common/`（21 行，**只有 docstring、没有任何函数**） | 它承诺「LLM 工厂 / mock fixtures / 示例数据加载器」三样，**三样都不存在**；零引用 |
+| 4 | `app/tasks/harness_run.py::cancel_after_rejection` | ⭐ **零调用的第二份「拒绝 ⇒ 取消」实现**（活的那份在 `app/actions/resume.py::_cancel_on_rejection`）⇒ 见 (3) 的口径分裂 |
+| 5 | `app/kernel/pack_tools.py::clear_catalogs` | 零引用（注释写着「测试隔离用」，**没有一个测试用它**） |
+| 6 | `app/packs/storage.py::pack_id_from_pack_dir` | 零引用 |
+| 7 | `app/packs/redaction.py::redaction_errors` | 零引用（活的是抛异常的变体 `assert_redaction_ok`） |
+| 8 | `app/tasks/repo.py::employee_active_count` | 零引用（注释写着「对话流每步都要问一次」，**对话流并没有问**） |
+| 9 | `app/utils/llm.py::metered_model` | 零引用的工厂（`MeteredChatModel` / `MeteredRunnable` 仍被诊断探针 `scripts/dev/probe_llm_span_coverage.py` 用着 ⇒ 保留） |
+| 10 | `app/api/admin.py::{UserOut, RoleOut, TeamOut}` | 零引用的 pydantic 响应模型（端点返回裸 dict，没挂 `response_model=`） |
+
+### (3) ⭐ 本轮抓到的**真问题**：审批拒绝的分叉**有两份口径**
+
+切片 3 把审批链接到 harness 时，留下了**两份**「拒绝 ⇒ 任务 CANCELLED」的实现：
+
+| 位置 | 状态 | 口径 |
+|---|---|---|
+| `app/tasks/harness_run.py::cancel_after_rejection` | **零调用**（死的那份） | 调 `harness.approval_transition("rejected")` |
+| `app/actions/resume.py::_cancel_on_rejection` | 活的（`POST /api/approvals/{id}` → `resume_after_decision` → 这里） | ⭐ **自己写死**「存在被拒动作, 任务取消」，**从不问那个纯函数** |
+
+⇒ 两套口径：改了一处、另一处不动 ⇒ **悄悄分叉**（本项目最贵的一族问题）。
+
+⇒ 修法（两件事一起做）：
+1. **摘掉死的那份**（`cancel_after_rejection`）；
+2. ⭐ **活的那份改为问纯函数**：`resume.py::_cancel_on_rejection` 现在**必须**调
+   `app/tasks/harness.py::approval_transition("rejected")`，并用它的 `reason` 落审计
+   （⇒ 「拒绝 ⇒ 取消」只剩**一个**真相源；纯函数改了口径，活路径会跟着变）。
+
+### (4) ⭐ 新守卫：守「**死代码不许复活**」+「**零读者模块不许存在**」+「**分叉只有一个真相源**」
+
+守卫 `backend/tests/test_slice4_dead_code_guard.py`（**7 条**）：
+
+| 判据 | 内容 |
+|---|---|
+| **R1** | `app/` 下（教学层除外）**不许**有零读者模块；另有一条**扫描面自检**（扫到的模块数 / 有读者的模块数都必须 > 50 ⇒ 防「扫错目录 = 永远绿」） |
+| **R2** | 本轮摘掉的 **3 个文件 + 9 个符号**不许复活；⭐ 且**不许被别处引用**（接线到旧口径上 = 机制复活）⇒ 引用判据只看 AST 的 Name / Attribute（**注释与 docstring 不算**） |
+| **R3** | 审批分叉**只有一个真相源**：`app/actions/resume.py` 必须**真的调用** `approval_transition`；且除 `app/tasks/harness.py` 外**不许**有第二处写死「拒绝 ⇒ 取消」的字面量 |
+
+探针 `backend/scripts/dev/probe_slice4_dead_code_red.py`（隔离副本模式，**14/14 自证红**）：
+把 10 个死模块/死符号逐个**复活** + 把 `resume.py` 改回「自己写一份分支」 +
+在 `app/` 下塞一个零读者模块 + **在别处引用一个死符号** + **在别处写死拒绝口径**
+⇒ **每一条都让守卫真的红**，且红因指向具体断言
+（⭐ 最后两条专门补的是「不许被别处引用」与「分叉只有一个真相源」那两条断言的红证据）。
+
+### (5) 本轮**实测**的账
+
+- 新守卫 **7 条真绿**；探针 **14/14 变红**（M1–M10 复活 / M11 口径分裂 / M12 零读者模块 /
+  M13 别处引用死符号 / M14 别处写死拒绝口径）。
+- ruff 通过；mypy **128 文件**通过（比切片 3 少 2 个文件 = 本轮删的两个模块）。
+- ⭐ **后端全量 4 段**：core **3085 passed / 5 skipped**、evaluation **134**、
+  learn12 **51**、learn345 **168** ⇒ **3438 passed / 0 failed**（约 22 分钟）。
+- ⭐ **e2e 离线档**：**64 passed / 10 skipped / 0 failed**（165s）⇒ 审批拒绝路径
+  改口径后**行为不变**（拒绝 ⇒ 任务 CANCELLED 仍成立）。
+- ⭐ **覆盖矩阵守卫 23 条 + 文档数字守卫 4 条全绿**；README 测试数按生成产物刷新
+  （后端 **3443** = L0 3224 + L1~L5 219；前端 1132）。
+- ⚠️ **「少了两条测试」的真相**（不是丢测试）：`tests/test_judgment_not_live_guard.py`
+  **按 `app/` 的模块逐个参数化** ⇒ 删掉两个模块 ⇒ 自动少两条用例
+  （+7 新守卫 −2 参数化 = 净 +5）。核对方式：把 HEAD 树导出到临时目录，
+  **逐条比对两边的 pytest 收集 id 集合** ⇒ 只在 HEAD 有的恰好是那两条参数化用例。
+- ⭐ **行尾陷阱又踩了一次**：`app/packs/redaction.py` 被编辑工具写成 **CRLF**
+  ⇒ git 报「CRLF will be replaced by LF」⇒ **行尾锚点会静默失配**（切片 3 的同族事故）
+  ⇒ 已用字节写回还原为 LF，并核对全部改动文件的行尾。
+- ⭐ **前端零引用文件 = 0**：每个 `frontend/src` 文件都至少有 1 处引用；
+  CSS 类名由既有守卫 `frontend/tests/deadCssClassGuard.test.ts` 守着 ⇒ 前端本轮**无死代码可删**。
 
 ---
 
