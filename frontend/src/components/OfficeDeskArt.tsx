@@ -37,7 +37,6 @@ import OfficePerson from './OfficePerson'
 import type { WorkState } from '../api/office'
 
 interface OfficeDeskArtProps {
-  employeeId: string
   state: WorkState
   /** 排队号码牌上的真实计数(active_task_count) */
   activeTaskCount: number
@@ -46,7 +45,6 @@ interface OfficeDeskArtProps {
 }
 
 export default function OfficeDeskArt({
-  employeeId,
   state,
   activeTaskCount,
   empty = false,
@@ -75,7 +73,7 @@ export default function OfficeDeskArt({
       focusable="false"
     >
       <ChairBack />
-      <OfficePerson employeeId={employeeId} layer="back" />
+      <OfficePerson layer="back" />
       <DeskTop />
       <Monitor>
         {/* ⭐ 代码条与光标都在**嵌套视口**里 —— 溢出屏幕会被自动裁掉 */}
@@ -87,7 +85,7 @@ export default function OfficeDeskArt({
         ) : null}
       </Monitor>
       <Keyboard />
-      <OfficePerson employeeId={employeeId} layer="front" />
+      <OfficePerson layer="front" />
       {state === 'awaiting_approval' ? <Paper /> : null}
       {state === 'queued' ? <NumberCard count={activeTaskCount} /> : null}
       {state === 'idle' ? (

@@ -2931,6 +2931,240 @@
    "verdict": "red",
    "seconds": 61.4,
    "batch": "batch2"
+  },
+  {
+   "label": "员工头像守卫（有人把手绘头像注册表写回前端）",
+   "target": "C:\\codePlace\\VRstaff\\frontend\\src\\components\\EmployeeAvatar.tsx",
+   "files": [
+    "tests/employeeAvatar.test.tsx"
+   ],
+   "per_file": {
+    "tests/employeeAvatar.test.tsx": {
+     "cases": [
+      "tests/employeeAvatar.test.tsx > ⭐ 前端不持有岗位专属美术资产（切片 2 · 2e） > 源码里不再有手绘头像注册表"
+     ],
+     "verdict": "red"
+    }
+   },
+   "verdict": "red",
+   "seconds": 4.696,
+   "batch": "2E-avatar"
+  },
+  {
+   "label": "员工头像守卫（有人把办公室坐姿像注册表写回前端）",
+   "target": "C:\\codePlace\\VRstaff\\frontend\\src\\assets\\office\\people.tsx",
+   "files": [
+    "tests/employeeAvatar.test.tsx"
+   ],
+   "per_file": {
+    "tests/employeeAvatar.test.tsx": {
+     "cases": [
+      "tests/employeeAvatar.test.tsx > ⭐ 前端不持有岗位专属美术资产（切片 2 · 2e） > 办公室场景不再有按 employee_id 写死的坐姿像注册表"
+     ],
+     "verdict": "red"
+    }
+   },
+   "verdict": "red",
+   "seconds": 3.98,
+   "batch": "2E-avatar"
+  },
+  {
+   "label": "员工头像守卫（tokens.css 里又声明了按岗位分叉的颜色）",
+   "target": "C:\\codePlace\\VRstaff\\frontend\\src\\styles\\tokens.css",
+   "files": [
+    "tests/employeeAvatar.test.tsx"
+   ],
+   "per_file": {
+    "tests/employeeAvatar.test.tsx": {
+     "cases": [
+      "tests/employeeAvatar.test.tsx > ⭐ 前端不持有岗位专属美术资产（切片 2 · 2e） > tokens.css 里不再声明按岗位分叉的颜色"
+     ],
+     "verdict": "red"
+    }
+   },
+   "verdict": "red",
+   "seconds": 3.946,
+   "batch": "2E-avatar"
+  },
+  {
+   "label": "员工头像守卫（identicon 的无障碍名丢了 title）",
+   "target": "C:\\codePlace\\VRstaff\\frontend\\src\\components\\EmployeeAvatar.tsx",
+   "files": [
+    "tests/employeeAvatar.test.tsx"
+   ],
+   "per_file": {
+    "tests/employeeAvatar.test.tsx": {
+     "cases": [
+      "tests/employeeAvatar.test.tsx > EmployeeAvatar 渲染 > 渲染成带 aria-label 的 svg"
+     ],
+     "verdict": "red"
+    }
+   },
+   "verdict": "red",
+   "seconds": 5.297,
+   "batch": "2E-avatar"
+  },
+  {
+   "label": "员工头像守卫（无 title 时 aria-label 回落成空串）",
+   "target": "C:\\codePlace\\VRstaff\\frontend\\src\\components\\EmployeeAvatar.tsx",
+   "files": [
+    "tests/employeeAvatar.test.tsx"
+   ],
+   "per_file": {
+    "tests/employeeAvatar.test.tsx": {
+     "cases": [
+      "tests/employeeAvatar.test.tsx > EmployeeAvatar 渲染 > 无 title 时 aria-label 回落成 employee_id"
+     ],
+     "verdict": "red"
+    }
+   },
+   "verdict": "red",
+   "seconds": 3.881,
+   "batch": "2E-avatar"
+  },
+  {
+   "label": "员工头像守卫（尺寸不跟着 size 走）",
+   "target": "C:\\codePlace\\VRstaff\\frontend\\src\\components\\EmployeeAvatar.tsx",
+   "files": [
+    "tests/employeeAvatar.test.tsx"
+   ],
+   "per_file": {
+    "tests/employeeAvatar.test.tsx": {
+     "cases": [
+      "tests/employeeAvatar.test.tsx > EmployeeAvatar 渲染 > 尺寸生效(名册卡 48 / 侧栏 22 / 工作台 64)"
+     ],
+     "verdict": "red"
+    }
+   },
+   "verdict": "red",
+   "seconds": 4.282,
+   "batch": "2E-avatar"
+  },
+  {
+   "label": "员工头像守卫（忙碌状态灯的类名被改了）",
+   "target": "C:\\codePlace\\VRstaff\\frontend\\src\\components\\EmployeeAvatar.tsx",
+   "files": [
+    "tests/employeeAvatar.test.tsx"
+   ],
+   "per_file": {
+    "tests/employeeAvatar.test.tsx": {
+     "cases": [
+      "tests/employeeAvatar.test.tsx > EmployeeAvatar 渲染 > 忙碌时带状态灯, 空闲时不带"
+     ],
+     "verdict": "red"
+    }
+   },
+   "verdict": "red",
+   "seconds": 5.013,
+   "batch": "2E-avatar"
+  },
+  {
+   "label": "员工头像守卫（缺省状态也渲染状态灯）",
+   "target": "C:\\codePlace\\VRstaff\\frontend\\src\\components\\EmployeeAvatar.tsx",
+   "files": [
+    "tests/employeeAvatar.test.tsx"
+   ],
+   "per_file": {
+    "tests/employeeAvatar.test.tsx": {
+     "cases": [
+      "tests/employeeAvatar.test.tsx > EmployeeAvatar 渲染 > 不传 status 时完全不渲染状态灯(不猜)"
+     ],
+     "verdict": "red"
+    }
+   },
+   "verdict": "red",
+   "seconds": 4.517,
+   "batch": "2E-avatar"
+  },
+  {
+   "label": "员工头像守卫（identicon 改回 Math.random ⇒ 同一个人两张脸）",
+   "target": "C:\\codePlace\\VRstaff\\frontend\\src\\components\\EmployeeAvatar.tsx",
+   "files": [
+    "tests/employeeAvatar.test.tsx"
+   ],
+   "per_file": {
+    "tests/employeeAvatar.test.tsx": {
+     "cases": [
+      "tests/employeeAvatar.test.tsx > identicon 的确定性与网格 > ⭐ 同一个 id 两次渲染的图形完全一致"
+     ],
+     "verdict": "red"
+    }
+   },
+   "verdict": "red",
+   "seconds": 3.7,
+   "batch": "2E-avatar"
+  },
+  {
+   "label": "员工头像守卫（哈希只看 id 长度 ⇒ 同长度的人长得一样）",
+   "target": "C:\\codePlace\\VRstaff\\frontend\\src\\components\\EmployeeAvatar.tsx",
+   "files": [
+    "tests/employeeAvatar.test.tsx"
+   ],
+   "per_file": {
+    "tests/employeeAvatar.test.tsx": {
+     "cases": [
+      "tests/employeeAvatar.test.tsx > identicon 的确定性与网格 > 不同 id 产出不同图形(否则所有新员工长得一样)"
+     ],
+     "verdict": "red"
+    }
+   },
+   "verdict": "red",
+   "seconds": 3.917,
+   "batch": "2E-avatar"
+  },
+  {
+   "label": "员工头像守卫（identicon 格子数超上限）",
+   "target": "C:\\codePlace\\VRstaff\\frontend\\src\\components\\EmployeeAvatar.tsx",
+   "files": [
+    "tests/employeeAvatar.test.tsx"
+   ],
+   "per_file": {
+    "tests/employeeAvatar.test.tsx": {
+     "cases": [
+      "tests/employeeAvatar.test.tsx > identicon 的确定性与网格 > identicon 是 5×5 网格(格子数 ≤ 25 + 1 底板)"
+     ],
+     "verdict": "red"
+    }
+   },
+   "verdict": "red",
+   "seconds": 3.518,
+   "batch": "2E-avatar"
+  },
+  {
+   "label": "员工头像守卫（底板几何被改成非常数）",
+   "target": "C:\\codePlace\\VRstaff\\frontend\\src\\components\\EmployeeAvatar.tsx",
+   "files": [
+    "tests/employeeAvatar.test.tsx"
+   ],
+   "per_file": {
+    "tests/employeeAvatar.test.tsx": {
+     "cases": [
+      "tests/employeeAvatar.test.tsx > 底板几何与留白 > ⭐ 底板几何固定(48×48 坐标系, 尺寸只整体缩放)"
+     ],
+     "verdict": "red"
+    }
+   },
+   "verdict": "red",
+   "seconds": 3.586,
+   "batch": "2E-avatar"
+  },
+  {
+   "label": "员工头像守卫（图案铺满整块底板）",
+   "target": "C:\\codePlace\\VRstaff\\frontend\\src\\components\\EmployeeAvatar.tsx",
+   "files": [
+    "tests/employeeAvatar.test.tsx"
+   ],
+   "per_file": {
+    "tests/employeeAvatar.test.tsx": {
+     "cases": [
+      "tests/employeeAvatar.test.tsx > 底板几何与留白 > ⭐ 图案居中留白, 不铺满底板(铺满 = 像坏图而不是像头像)"
+     ],
+     "verdict": "red"
+    }
+   },
+   "verdict": "red",
+   "seconds": 3.114,
+   "batch": "2E-avatar"
   }
  ]
 }

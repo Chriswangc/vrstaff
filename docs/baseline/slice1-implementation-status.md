@@ -1543,7 +1543,7 @@ RESULT: ERR-SYS5001 / 分类: PAY / 级别: error / 原因: 支付回调签名�
 列表混入包里没有的 server / 风险档出现第二份 / 绑定岗位与包脱钩 /
 前端 API 又出现写调用 / 前端页面又出现写入口。
 
-### (8) ⭐⭐ 全量回归当场红了 **11 条** —— 全是「打桩点没了 / 台账过期」这一类
+### (7) ⭐⭐ 全量回归当场红了 **11 条** —— 全是「打桩点没了 / 台账过期」这一类
 
 第一轮全量回归（core 段）红了 11 条，**没有一条是产品逻辑错**，但每一条都指向
 同一个根因：**机制换了，依赖旧机制的打桩与台账没跟着搬**：
@@ -1561,7 +1561,7 @@ RESULT: ERR-SYS5001 / 分类: PAY / 级别: error / 原因: 支付回调签名�
 删掉一个机制时，**谁在打桩它、谁在台账里记着它**，都要一起找出来 ——
 否则症状是「测试崩了 / 台账过期」，而不是「你删了一个 API」。
 
-### (9) 本轮**实测**的账
+### (8) 本轮**实测**的账
 
 | 项 | 结果 |
 |---|---|
@@ -1577,7 +1577,7 @@ RESULT: ERR-SYS5001 / 分类: PAY / 级别: error / 原因: 支付回调签名�
 ⚠️ **本轮没跑的**：浏览器级 e2e（Playwright，需起完整栈）、48 条真模型黄金集（配额 429）、
 向量路（本地 4.5GB 嵌入模型未下载）⇒ 上表所有数字都是「**BM25 词法路 + 假 LLM**」口径。
 
-### (7) ⛔ 本轮**没做**什么
+### (9) ⛔ 本轮**没做**什么
 
 - ⛔ **四个 demo server 脚本**（`backend/mcp_servers/{finance,hr,ops,sales}_server.py`）
   随种子下线后**不再被注册** ⇒ 现在是**无归属的脚本**（`workspace` / `shell` 两个是
@@ -1593,6 +1593,163 @@ RESULT: ERR-SYS5001 / 分类: PAY / 级别: error / 原因: 支付回调签名�
 
 ---
 
+## 2.30 ⭐ 2026-12-07 第十一轮：切片 2e —— **删除清单**（规约 `specs/anthropic-alignment-refactor-spec.md:363`）
+
+### (1) 这一轮把「哪些东西**不许**留在产品代码里」变成**可执行的性质**
+
+规约 :363 给切片 2 列了一份删除清单。删除这件事最容易「**看起来删了**」：
+
+- 文件删了，但某个脚本/测试还在引用它 ⇒ 运行时才炸（或者更糟：被静默跳过）；
+- 死旋钮从配置里摘了，但另有一份同义常量在别处；
+- 前端不画手绘头像了，但 CSS 里还留着 6 组岗位色 ⇒ **前端仍然知道本产品有哪些岗位**；
+- 变异注册表里还有一条锚在**已删文件**上 ⇒ 那条变异是 no-op，
+  「注册表全绿」与「那条性质没人守」看起来**一模一样**（静默失效）。
+
+⇒ 所以 2e 不只是「删文件」，还配了**一条新守卫**（`tests/test_slice2_deletion_guard.py`）
++ **一个自证红探针**（`scripts/dev/probe_slice2_deletion_red.py`，7/7 自证红）。
+
+### (2) 2e-1：六个**零读者**死旋钮（`app/config.py`）
+
+判据：**`app/` 下除自身外没有任何读者**的常量才算死旋钮（不是「看着像旧编排」）。
+
+| 旋钮 | 原用途 | 为什么零读者 | 现行口径 |
+|---|---|---|---|
+| `CHIEF_CONSULT_ENABLED` | 主管↔员工咨询回环开关 | 服务 `consult_<employee_id>` 工具，随旧编排删除 | 内核 3 节点无咨询回环 |
+| `CHIEF_CONSULT_MAX_ROUNDS` | 回环轮数上限 | 同上 | — |
+| `SUPERVISOR_DIRECT_ROUTE_ENABLED` | 主管直答路由 | 服务 `app/graph/` 的 supervisor | 主管就是「主管身份」，无路由层 |
+| `SUPERVISOR_DIRECT_MIN_CONFIDENCE` | 直答置信阈值 | 同上 | — |
+| `SUPERVISOR_MAX_HOPS` | 派单跳数上限 | 服务派单/升级判据 | 转接走岗位声明的 `handoff_to`，每轮 ≤2 次 |
+| `EMPLOYEE_HANDOFF_STRATEGY` | 转交时机策略（LLM 判岗位） | 服务旧编排的转交半边 | 转接口径 = `handoff_to` + 规约决策 6/7 |
+
+⚠️ **没有动的**：`EMPLOYEE_AGENT_*` / `EMPLOYEE_TOOL_LOOP_*` —— 它们**有真实读者**
+（`app/observability/tool_span.py` 仍读）⇒ **不是**死旋钮。
+
+### (3) 2e-2：前端**零岗位专属美术**
+
+| 删掉的东西 | 换成什么 |
+|---|---|
+| `frontend/src/assets/employees/index.tsx`（5 张按 employee_id 写死的手绘头像） | **确定性 identicon**（FNV-1a + 5×5 镜像网格 + 固定底板） |
+| `EMPLOYEE_AVATARS` / `hasHandDrawnAvatar`（注册表与它的查询函数） | 无（前端不再持有任何注册表） |
+| `frontend/src/assets/office/people.tsx` 里 6 位按 employee_id 写死的坐姿像 + `OFFICE_PEOPLE` / `officePersonArt()` | **一位「通用同事」**（中性冷灰，不借用任何岗位色） |
+| `tokens.css` 里 6 组 `--emp-<岗位>-*` + 4 个悬空头像 token（**21 个死 token**） | 无（岗位色也是岗位专属美术） |
+
+- ⭐ **核心不变量没变**：同一个 `employee_id`，任何会话、任何时刻必须长得一样
+  （identicon 早期用 `Math.random()` ⇒ 员工在侧栏和名册卡里长成两个人 ⇒ 用户以为是两个员工）。
+- ⭐ 死 token 的复算**必须复刻守卫的三条引用通道**（CSS `var(--x)` / TS `tokens.<camel>` /
+  TS 字符串字面量 `--x`）**且 TS 侧也要查 `var(--x)`** —— 第一版漏了 TS 侧 `var()`，
+  误报 60 个，实际 **21 个**。
+- ⚠️ `npm run gen:tokens` 重生成 `src/theme/tokens.gen.ts`（改完 CSS 必跑，否则 tokens 同步守卫红）。
+
+### (4) ⭐ 2e-2 的**账目同步**（三处；漏一处就红）
+
+前端用例改名 ⇒ **三处**必须同步，否则覆盖矩阵守卫直接报「stale / 未登记」：
+
+| 账目 | 改了什么 |
+|---|---|
+| 变异注册表 `verify_e2e_catches_regressions.py` | 「员工头像守卫」13 条**整体重写**（3 条锚在被删的 `assets/employees/index.tsx` 上 ⇒ 必须重挂/退役） |
+| `backend/tests/data/frontend_case_coverage.json` | `tests/employeeAvatar.test.tsx` 的 13 条用例 ↔ 13 条变异，**一对一** |
+| `deliverables/engineering-assurance/8E-frontend-mutation-measurements.json` | 追加 13 条**实测**记录（`batch=2E-avatar`），不是手写的 |
+
+⭐ 13 条新变异**逐条实跑**（`--only 员工头像`）：**13/13 变红**，且每条**只**打红它自己那条用例
+（变异与用例**一对一**，没有一条「冒充两件事」）。实测：基线 3.3 秒 / 变异 56.6 秒 / 每条 4.35 秒。
+
+⚠️ **一条性质被从「对比」改成「常数」**：旧用例「兜底头像与手绘头像共用同一块底板」在美术资产退场后
+**变成恒真**（只有一块底板）⇒ 没有变异能打红它 ⇒ 改成「**底板几何是常数**」
+（`x=1.5 / y=1.5 / w=45 / h=45 / rx=11`，与头像尺寸无关）⇒ 性质不变且可被证伪。
+
+### (5) 2e-3：四个**演示 MCP server**退场（+ 连带处置）
+
+| 文件 | 为什么能删 | 连带处置 |
+|---|---|---|
+| `backend/mcp_servers/{finance,hr,ops,sales}_server.py` | 「写死的岗位专属工具」—— 与被删的美术资产同一种病；`app/` 内零引用（server 归属已在 2d 搬进包） | 变异/探针/演示数据/浏览器级 e2e 全部改口径（见下） |
+| `backend/mcp_servers/_common.py` | 只被那四个 server 用 | — |
+| `backend/mcp_servers/state/finance.json`（**未追踪**的运行时文件） | 由被删的 finance server 写 | 浏览器级 e2e 的「效果层证据源」随之消失 |
+| `backend/scripts/dev/prune_extensions_dirty_rows.py` | 操作 `extensions` 表 —— 该表**已在 2d 下线** | 删 |
+| `backend/scripts/dev/probe_employee_tool_loop.py` | 探的正是「extensions 表里的 server 绑定 + finance 岗位」⇒ 没有对象了 | 删 + **退役 1 条变异** |
+
+⭐ **变异退役是账**：那条变异（`[w5] 出口守卫: 探针脚本直调传输层(绕过 ActionBus)`）
+锚在被删的探针上 ⇒ 锚点失效的变异是 **no-op** ⇒ 注册表 **942 → 941**，
+`ci.yml` 的 `@budget entries` 同步改 941。
+⇒ 「scripts/ 里不许出现传输层直调」这条纪律**仍有人守**：
+`tests/actions/test_exit_point_guard.py` 自带 canary 验真（造一个真旁路脚本 ⇒ 守卫必须红）。
+
+⚠️ **连带改口径的四处**（不改就是「引用已删文件」）：
+
+1. `probe_tool_span_latency.py`：采样车辆从演示 server 换成**内核内置**的
+   `workspace_server`（read=READ / write=WRITE）与 `shell_server`（bash=DESTRUCTIVE），
+   三档风险 × 两种传输的口径不变；
+2. `seed_demo_tasks.py`：只给**当前名册**（`it_support` / `hr_assistant`）种演示任务；
+3. `frontend/e2e/`：**4 份 spec**（`approvals` / `displayNames` / `permissionVisibility` /
+   `taskActionScope`）标 `skip` + 写明原因；夹具 `readFinanceReimbursements()` 与
+   `createPendingApproval()` **改成抛错**（不是回空集合 —— 回空集合 = 假绿）；
+4. `backend/tests_e2e/test_e2e_approval_loop.py`：原样保留（xfail），头部写明
+   「`finance` 岗位与 EXTERNAL 工具已删 ⇒ 切片 3 必须用**包自带写工具**重写」。
+
+### (6) 新守卫与探针账
+
+| 产物 | 条数 | 结果 |
+|---|---|---|
+| `backend/tests/test_slice2_deletion_guard.py` | **13**（6 条性质 + 6 条反向自检 + 1 条健康态） | ✅ 13 passed |
+| `backend/scripts/dev/probe_slice2_deletion_red.py` | **7** 条变异 | ✅ **7/7 自证红** |
+
+⚠️ **记账**：这条守卫**没有**进变异注册表 —— 与 2d 的
+`tests/test_extension_readonly_pack_guard.py` 同款做法（靠**探针**自证红，
+不进后端矩阵的受管范围 R8）。⇒ `--check-anchors` 的「尚未进变异清单」清单里会有它，
+**这是已知且有意的**，不是漏登记。
+
+### (7) ⛔ 本轮的**代价**（必须说清，不能只报「删干净了」）
+
+- ⛔ **当前包没有任何 EXTERNAL 档工具**（只有 READ 档的 `it_forensics`）
+  ⇒ 「**等审批**」这一态**种不出**演示数据（原来靠 finance server 的 EXTERNAL 动作）
+  ⇒ 演示脚本改成**如实说明**，不编数据；
+- ⛔ **浏览器级审批回归（4 份 spec）停用** ⇒ 那条「**没批之前到底有没有执行**」的
+  浏览器层覆盖**暂时没有**（**skip ≠ 通过**）；
+- ⛔ 四个演示 server 的能力（报销 / 工单 / 线索 / 指标）**整体消失**
+  ⇒ 要用得按「**包自带 server**」重做（那是切片 3 的活）；
+- ⛔ **内置 `workspace` / `shell` 两个 server 仍默认不启用**（本轮**未替用户**做
+  「给 LLM 开 shell」这个安全姿态决定）。
+
+### (8) 本轮**实测**的账
+
+| 项 | 结果 |
+|---|---|
+| 后端 core 段（`tests/` 去掉 learn + evaluation） | ✅ **3030 passed / 6 skipped / 0 failed**（16:55） |
+| 后端 evaluation 段 | ✅ 134 passed（1:08） |
+| 后端 learn_l1+l2 段 | ✅ 51 passed |
+| 后端 learn_l3+l4+l5 段 | ✅ 168 passed |
+| **后端四段合计** | ✅ **3383 passed / 6 skipped / 0 failed**（2d 基线 3370 ⇒ **+13** = 本轮新守卫的 13 条） |
+| e2e 离线档（假 LLM，真 HTTP） | ✅ **72 passed / 10 skipped / 13 xfailed / 0 failed**（2:35；10 skip = 真模型冒烟，13 xfail = 切片 3 才恢复的停用端点） |
+| 前端 vitest 全量 | ✅ **119 文件 / 1070 tests 全绿**（174s） |
+| 前端 tsc（`tsconfig.json` + `tsconfig.tests.json`） | ✅ 两档都无输出 |
+| `ruff check app tests scripts tests_e2e` | ✅ All checks passed |
+| `mypy` | ✅ Success: no issues found（127 个源文件） |
+| 变异锚点 `--check-anchors` | ✅ **941 条全部恰好命中 1 次**（942 → 941：本轮退役 1 条） |
+| 2e 守卫 `tests/test_slice2_deletion_guard.py` | ✅ **13 passed** |
+| 2e 自证红探针 `probe_slice2_deletion_red.py` | ✅ **7/7 自证红** |
+| 13 条头像变异实跑（`--only 员工头像`） | ✅ **13/13 变红**（基线 3.3s / 变异 56.6s / 每条 4.35s），且每条**只**打红它自己那条用例 |
+| 前端实测背书 `frontend_case_measurement check` | ✅ 待补测清单与事实一致 |
+| 工具耗时探针（改指内置 server 后） | ✅ 5 个采样计划全部 `EXECUTED`（stdio ×3 + http ×2） |
+
+⚠️ **第一次跑红的 2 条要记账**：后端 core 段第一次跑出
+`tests/test_mutation_matrix_slice_ledger_guard.py` 的 2 条红
+（`test_freeze_doc_total_matches_registry` / `test_freeze_doc_equals_freshly_rendered_markdown`）
+—— 原因是 `docs/baseline/mutation-matrix-freeze.md` 是**生成产物**，本轮改了注册表（942 → 941
+且重写了 13 条标签）⇒ 冻结台账过期 ⇒ **重生成**（`map_mutation_matrix_to_slices.py --write`）后绿。
+⇒ **不是**手改文档糊过去的。
+
+⚠️ **本轮没跑的**：浏览器级 e2e（Playwright，需起完整栈；CI 有 `test-browser-e2e` job）、
+48 条真模型黄金集（配额 429）、向量路（本地 4.5GB 嵌入模型未下载）、
+包图谱种子进真 Neo4j（本地无 Neo4j）⇒ 上表所有数字都是「**BM25 词法路 + 假 LLM**」口径。
+
+### (9) ⛔ 本轮**没做**什么
+
+- ⛔ **48 条真模型档**仍被配额 429 挡住；⛔ **向量路不可用**（本地 4.5GB 嵌入模型未下载）；
+  ⛔ **包图谱种子没进真 Neo4j**。
+- ⛔ **浏览器级 e2e（Playwright）未在本机跑**（需起完整栈；CI 有 `test-browser-e2e` job）。
+- ⛔ **未替用户决定**：内置 `workspace` / `shell` 是否对 LLM 启用（安全姿态）。
+- ⛔ 切片 2 剩余：**切片 3**（任务执行 / 审批 / 任务身份对话的恢复）。
+
+---
 ## 3. 尚未完成（切片 1 的剩余部分）
 
 | 项 | 内容 | 阻塞/前置 |

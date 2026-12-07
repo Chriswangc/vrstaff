@@ -6,8 +6,8 @@
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![LangGraph 1.x](https://img.shields.io/badge/langgraph-1.x-00C4B3.svg)](https://github.com/langchain-ai/langgraph)
-[![Backend Tests](https://img.shields.io/badge/backend-3376%20passed-success)](./backend/tests)
-[![Frontend Tests](https://img.shields.io/badge/frontend-1135%20passed-success)](./frontend/tests)
+[![Backend Tests](https://img.shields.io/badge/backend-3389%20passed-success)](./backend/tests)
+[![Frontend Tests](https://img.shields.io/badge/frontend-1136%20passed-success)](./frontend/tests)
 [![L0~L5](https://img.shields.io/badge/levels-L0~L5-blueviolet)](./LEARN.md)
 [![TDD](https://img.shields.io/badge/methodology-TDD-red)](./CONTRIBUTING.md)
 
@@ -22,7 +22,7 @@
 VRstaff 是一个面向 **2026 企业级 Agent + RAG** 的学习与面试准备项目,由两层组成:
 
 - **L0 问答工业基线** —— LangGraph **Supervisor 多智能体**:LLM 用 function calling 语义调度 4 个专业 subagent,带 **AsyncSqliteSaver 多轮记忆**、**interrupt 真 human-in-the-loop** 故障诊断、**五路混合检索**、**MCP 工具生态**、**真流式 SSE**、**自建 trace 可观测**、**引用溯源**与权限纵深防御。
-- **数字员工执行层** —— 把系统从"会答 chatbot"升级为"**会干活**":5 个虚拟员工具备 **四档风险闸**、**幂等动作总线**、**9 状态任务机**、**审批往返**与**动作账本**,每个员工挂自己的 MCP 能力服务器。
+- **数字员工执行层** —— 把系统从"会答 chatbot"升级为"**会干活**":虚拟员工具备 **四档风险闸**、**幂等动作总线**、**9 状态任务机**、**审批往返**与**动作账本**,每个岗位挂自己的能力服务器（**由领域包声明**,不是写死在产品代码里）。
 - **L1-L5 课程** —— 33 个 vertical slice demos,按 **TDD(Red → Green → Refactor)** 实施,覆盖 LangChain LCEL/Runnable/Pydantic、LangGraph ReAct/Plan-and-Solve/Self-Reflect/Checkpoint、Agentic RAG、Multi-Agent Supervisor、缓存/限流/可观测/安全,以及 **L5 结构化判定层**(Choice / Noul / Score 原语 + 置信门控)。
 
 ### 适用人群
@@ -50,14 +50,14 @@ VRstaff 是一个面向 **2026 企业级 Agent + RAG** 的学习与面试准备�
 - ✅ **幂等动作总线**(`sha256(task|step|tool|规范化args)`,重放=读结果,不重复执行)
 - ✅ **真审批往返**(动作停 `PENDING_APPROVAL` → 任务挂起 → 人批 → 恢复驱动重放 → 收敛 `DONE`)
 - ✅ **9 状态任务机**(`PENDING→PLANNING→PLANNED→EXECUTING→WAITING_APPROVAL→VERIFYING→DONE`,终态不可迁出)
-- ✅ **5 个虚拟员工 + 4 个 demo MCP server**(员工↔能力绑定写在 `extensions.config.employee_id`,拓展管理页改绑即改能力)
+- ✅ **虚拟员工 + 随包携带的 MCP 工具**(岗位↔能力绑定写在**领域包**里:包声明 server、岗位声明自己绑了哪些 ⇒ 换垂类只改包)
 
 **工程**
 
 - ✅ **5 层渐进课程**(L0 工业基线 → L5 结构化判定,TDD 严格实施,每个 demo 都有测试)
 - ✅ **可执行的完整性门禁**(`make demos` 校验 demo ↔ 测试配对、`make audit-docs` 校验注释规范,两者均为 CI 硬门禁)
 - ✅ **可执行的架构守卫**(`tests/actions/test_bypass_guard.py` AST 扫描:任何绕过动作总线直连 MCP 传输层的位置即红)
-- ✅ **可直接写简历 / 上面试**(后端 3376 条 = L0 工业基线 3157 + L1~L5 教学 219；另有前端 1135 条 + E2E 四档共 51 条 + 意图黄金集 48 条 + 任务黄金集 9 条)
+- ✅ **可直接写简历 / 上面试**(后端 3389 条 = L0 工业基线 3170 + L1~L5 教学 219；另有前端 1136 条 + E2E 四档共 51 条 + 意图黄金集 48 条 + 任务黄金集 9 条)
   （⚠️ 口径：后端 = `pytest tests/ --collect-only -q` 的**收集数**；通过/跳过数随环境变化，README 不缓存它 ⇒ 要看现值请跑一次 pytest；
   L0/L1~L5 按 `tests/learn_l1..l5/` 目录切分，其余算 L0；
   **N / A / B / M 由 `python -m scripts.dev.readme_test_counts --write` 生成**，不手写 ⇒ 两处徽章与正文永远同值）
@@ -234,36 +234,33 @@ python -m app.learn.l5_typed_judgment.l5_02_noul_rag_gate   # L5 全部离线可
 
 问答系统答得再好也只是"会答"。数字员工层让它**接单、干活、要审批、留痕**。
 
-### 5 个员工
+### 名册由**领域包**决定
+
+名册不再写死在产品代码里 —— 它由**当前激活的领域包**声明（`packs/<id>/pack.yaml` 的
+`employees[]`）。当前包里只有两个岗位：
 
 | employee_id | 岗位 | 能力服务器 | 风险档 | 可转交 |
 |---|---|---|---|---|
-| `it_support` | IT 服务台 / 技术支持工程师 | **无**(仅共享知识库) | — | HR 助理 |
-| `hr_assistant` | HR 助理 / 人事行政专员 | `hr_server` HR 事务系统 | WRITE | IT 服务台 |
-| `finance` | 财务专员 / 财务专员 | `finance_server` 财务系统 | **EXTERNAL** | HR 助理、IT 服务台 |
-| `sales` | 销售助理 / 销售运营专员 | `sales_server` 销售系统 | WRITE | IT 服务台、财务专员 |
-| `ops` | 运营专员 / 数据运营专员 | `ops_server` 运营数据系统 | READ | 销售助理、财务专员 |
+| `it_support` | IT 服务台 / 技术支持工程师 | `it_forensics` IT 取证工具（**随包携带**） | READ | HR 助理、主管 |
+| `hr_assistant` | HR 助理 / 人事行政专员 | **无**（没绑定业务系统 ⇒ 如实说「接不了」） | — | 主管 |
 
-> ⚠️ 4 个新员工(hr/finance/sales/ops)**目前只有岗位声明**,没有领域知识内容
-> (intents / 实体 / 图谱标签),检索走 `it_support` 共享知识库。这是**已知且
-> 有意的边界**,UI 不得暗示它们具备未验证的领域能力。
-> `it_support` 没有 MCP server 同样是真实能力边界,不是缺失。
+> ⚠️ 岗位**没有**领域知识内容（intents / 实体 / 图谱标签）时，检索走共享知识库。
+> 这是**已知且有意的边界**，UI 不得暗示它们具备未验证的领域能力。
+> 换垂类只改包，不改产品代码。
 
-### 4 个 demo MCP server
+### MCP server：随包携带 + 内置两件套
 
-`backend/mcp_servers/` 下 4 个 stdio server,启动期由 `BUILTIN_MCP_SERVERS`
-幂等注册(`INSERT OR IGNORE` 以 id 为键,你在拓展管理页的编辑不会被重种子覆盖):
+- **随包携带**（决策 25）：脚本放在包内 `tools/<name>.py`，由包声明
+  `tools.mcp_servers[]`、岗位用 `employees[].tools` 绑定 ⇒ 包可以整体搬走。
+  例：IT 包的 `it_forensics`（只读取证工具，READ 档）。
+- **内核内置**（决策 26）：`backend/mcp_servers/workspace_server.py`（read/write/edit，WRITE）
+  与 `shell_server.py`（bash，DESTRUCTIVE）—— 脚本随产品发布，路径相对产品根解析。
+  ⚠️ 内置 server **默认不启用**：包里要用得显式声明 `tools.builtin[]`。
 
-| server | 工具 |
-|---|---|
-| `hr_server` | `query_employee_profile` / `create_onboarding_ticket` / `request_system_permission` |
-| `finance_server` | `query_reimbursement_policy` / `submit_reimbursement` / `list_reimbursements` |
-| `sales_server` | `register_lead` / `query_opportunity` / `update_opportunity_stage` |
-| `ops_server` | `query_kpi` / `generate_report_draft` / `list_report_drafts` |
-
-业务状态落 `mcp_servers/state/<domain>.json`——**文件而非内存**,因为 stdio
-子进程按需拉起,审批等待会跨进程重启,内存状态一重启就丢,于是"动作执行了"
-与"业务库里查得到"对不上。
+> ⚠️ 2026-12-07 切片 2 · 2e-3：`backend/mcp_servers/` 下原有的 4 个演示 server
+> （`hr_server` / `finance_server` / `sales_server` / `ops_server`）**已删除** ——
+> 它们是「写死的岗位专属工具」，与被删掉的「写死的员工美术资产」是同一种病。
+> 审批往返（见下）随 EXTERNAL 档工具一起在**切片 3** 回来。
 
 ### 审批往返(演示主线)
 
@@ -441,7 +438,7 @@ VRstaff/
 │   │   └── learn/                 # ⭐ L1-L5 学习课程 (33 demos)
 │   ├── mcp_servers/               # ⭐ 4 个 demo MCP server (stdio) + state/
 │   ├── data/                      # mock 数据 + SQLite + BM25 索引
-│   ├── tests/                     # 3376 tests(L0 3157 + learn_l1..l5 219)
+│   ├── tests/                     # 3389 tests(L0 3170 + learn_l1..l5 219)
 │   ├── demo_e2e_mcp.py            # ⭐ 端到端演示脚本(真审批往返)
 │   └── scripts/                   # 运维脚本(dev/data) + audit_learn_docs
 ├── frontend/                      # React 前端

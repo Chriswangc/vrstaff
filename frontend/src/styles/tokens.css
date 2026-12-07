@@ -31,10 +31,12 @@
    1. **发丝边永远实色** (白叠白等于没有, 黑叠黑同理)。
    2. **凹陷面 = 更深** (bg-hover 比卡片深)。
    3. **状态色在自己的面板底上过 3:1** (图形) / 4.5:1 (文字)。
-   4. **办公室场景锁浅色** —— --office-* / --avatar-* / --emp-* 是卡通场景
-      与拟人头像的自包含画板。⚠️ 单主题后它们**不再需要**"深色档豁免"
+   4. **办公室场景锁浅色** —— --office-* / --avatar-* 是卡通场景的自包含画板。
+      ⚠️ 单主题后它们**不再需要**"深色档豁免"
       这个说法了 (没有第二档), 但它们**仍然必须存在** —— 场景是浅色画板,
       不要因为"主色变灰了"就去动它们。
+      ⭐ 2026-12-07 切片 2 · 2e: --emp-<岗位>-* 六组**岗位色**已随
+      「写死的员工美术资产」删除 ⇒ 前端不再持有任何按岗位分叉的颜色。
 
    ⭐ 风险四级色的**双 ramp 纪律**: brief 的四个色值 (#48A878/#D49048/
       #D1604A/#757575) 是**图形档** (状态点/描边/徽标底); 它们在白底只有
@@ -298,40 +300,17 @@
   --scrollbar-thumb: #C3C9D2;
   --scrollbar-thumb-hover: #AFB7C3;
 
-  /* ---------- 员工拟人头像色板 (自包含画板, 不出深色档) ----------
+  /* ---------- 场景人物色板 (自包含画板, 不出深色档) ----------
      ⚠️ 裸 hex 只允许出现在本文件(themeTokens.test.ts 守卫)。
-     岗位色刻意与状态色错开色相, 避免身份色被误读成状态。 */
+     ⭐ 2026-12-07 切片 2 · 2e: 这一段原本还有 **--emp-<岗位>-* 六组岗位色**
+       与 5 组肤色/发色 —— 那是「写死的员工美术资产」的调色板
+       (前端按 employee_id 写死 5 张头像 + 6 个办公室坐姿像)。
+       随那批美术资产删除, 这些 token 全部变成**死 token**
+       (声明了但全仓零引用) ⇒ 一并摘掉, 不留悬空声明。
+       现在只剩: 墨线 / 一种肤色 / 一种发色 —— 办公室里的「通用同事」。 */
   --avatar-ink: #33261D;
-  --avatar-light: #EFE6DC;
   --avatar-skin-fair: #F0C4A0;
-  --avatar-skin-warm: #E2AC80;
-  --avatar-skin-deep: #C89068;
-  --avatar-hair-black: #262019;
   --avatar-hair-brown: #4A3323;
-  --avatar-hair-chestnut: #5B3A24;
-  /* it_support: 冷蓝 = 品牌色相(技术岗), 工装深蓝 */
-  --emp-it-support-cloth: #33517A;
-  --emp-it-support-deep: #24395A;
-  /* hr_assistant: 陶土玫瑰, 温和 */
-  --emp-hr-assistant-cloth: #A66A62;
-  /* ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-b): 删掉 --emp-hr-assistant-deep /
-     --emp-hr-assistant-accent —— 全仓零引用 (该岗位只用到 cloth 一档)。 */
-  /* finance: 石板衬衫 + 金铜领带(结算/账目) */
-  --emp-finance-cloth: #3A4856;
-  --emp-finance-deep: #2B3642;
-  --emp-finance-accent: #C0A35B;
-  /* sales: 赭石开衫, 外向暖调 */
-  --emp-sales-cloth: #A3623C;
-  --emp-sales-deep: #7C492D;
-  --emp-sales-accent: #DD9A66;
-  /* ops: 青灰连帽衫 + 毛线帽(值守/轮班) */
-  --emp-ops-cloth: #4E7370;
-  --emp-ops-deep: #3A5653;
-  --emp-ops-accent: #7FB3AE;
-  /* researcher: 靛紫开衫 + 浅围巾(检索/调研) */
-  --emp-researcher-cloth: #5B5480;
-  --emp-researcher-deep: #423D60;
-  --emp-researcher-accent: #9A93C4;
 
   /* ---------- 虚拟办公室 · 场景色板 (锁浅色, 不出深色档) ----------
      ⚠️ 装饰色不表达状态, 刻意避开状态色相; 值一律字面量 (canvas 教训)。 */
@@ -363,9 +342,10 @@
   /* ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-b): 删掉 --office-board-bg /
      --office-board-frame —— 公告板早已改中性面 (设计 P1-3), 这两个"木牌色"
      只剩 office.css 注释里的一句历史说明, 零引用。 */
-  /* 场景里的"通用同事"兜底人物: 中性冷灰, 不借用任何岗位色 */
+  /* 场景里的"通用同事": 中性冷灰, 不借用任何岗位色
+     ⭐ 2026-12-07 切片 2 · 2e: 删掉 --office-person-fallback-deep ——
+       随 6 位按 employee_id 写死的坐姿像一起退场(那条 deep 只被那些图用)。 */
   --office-person-fallback-cloth: #8A93A3;
-  --office-person-fallback-deep: #6E7787;
 
   /* ---------- 动效引擎 (动效只服务功能, 无线性缓动) ----------
      ⭐ 2026-11-19 批次 UX-v2: 刻度按 TEAM.md §3 前端美观第 6 条收敛到

@@ -624,7 +624,7 @@ jobs:
     #     ⭐ 但摘条**只减条目** ⇒ 实测口径只会比上轮**更短** ⇒ 保留旧值是**偏保守**的。
     #   · 模型口径的最慢片本来就 > 平台上限 360 ⇒ 上限按平台上限截断,
     #     靠的是**实测口径**(231 分钟)兜底 —— 本批 -273 条不改变这个结构。
-    # @budget entries: 942
+    # @budget entries: 941
     # @budget baseline_seconds: 2303.7
     # @budget per_entry_seconds: 10.59
     # @budget safety_factor: 8

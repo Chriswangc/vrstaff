@@ -24,33 +24,38 @@
  *     "执行与审批分离"在夹具层面的体现。
  *
  * ── ② 真相源: 三个**互相独立**的来源 ──────────────────────────────
- *   · 业务系统自己: backend/mcp_servers/state/finance.json
- *     ⭐ 这是**效果层**的证据: 报销单有没有真的进到财务系统。
- *     账本说 "EXECUTED" 只是账本**声称**执行过; 财务系统里那张单子
- *     才是"真的执行了"。
+ *   · 业务系统自己: ~~财务 MCP server 的状态文件~~
+ *     ⚠️⚠️ **2026-12-07 切片 2 · 2e-3: 这个证据源已随删除清单退场**
+ *     （演示 finance MCP server 与它的状态文件一起删了 ——
+ *      「写死的岗位专属工具」与「写死的员工美术资产」是同一种病）。
+ *     ⇒ 下面的 `readFinanceReimbursements()` **必须抛错**, 不能回空集合 ——
+ *       回空集合 = 「业务系统里一张单子都没有」⇒ 断言会**假绿**。
+ *     ⇒ 浏览器级审批回归在**切片 3** 用「包自带写工具」重写时再回来。
  *   · 后端 API: /api/tasks/{id}/actions (动作账本)
  *   · 界面: 审批中心 / 任务台的动作账本
  */
 
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import type { APIRequestContext } from '@playwright/test'
-import { apiGet, apiPostWithToken } from './api'
-
-const __dirname = fileURLToPath(new URL('.', import.meta.url))
+import { apiGet } from './api'
 
 /**
- * 财务系统(MCP demo server)的状态文件。
+ * ⚠️⚠️ **效果层证据源已随 2e-3 删除**（切片 2 · 2e-3）。
  *
- * ⚠️ 它由 **MCP server 子进程**写(不是后端写的), 路径由
- *   app/mcp_servers/_common.py::STATE_DIR 从 `__file__` 推导
- *   ⇒ 就是仓库里的 backend/mcp_servers/state/finance.json。
- * ⚠️ E2E 没给 MCP_STATE_DIR 指临时目录 ⇒ 这个文件是**跨运行共享**的。
- *   ⇒ 断言必须用**增量**(条数/新增 id), 不能用"绝对值"——
- *   绝对值会被别的用例(比如 taskflow 批的那条)带偏。
+ * 原来这里读的是「财务 MCP server 写的那个状态文件」——
+ * 演示 finance MCP server 写的状态文件，是「动作真的执行了」的**效果层**证据。
+ * 那四个演示 MCP server 已随规约的删除清单退场（它们是「写死的岗位专属工具」）。
+ *
+ * ⭐ 为什么这里**抛错**而不是回空集合:
+ *   回空集合 = 「业务系统里一张单子都没有」⇒ 断言会**假绿**
+ *   （"批前没执行"与"证据源没了"看起来一模一样）⇒ 那正是最坏的失败方式。
+ *   ⇒ 宁可炸：谁把它重新启用，谁就会立刻看到「证据源不存在」。
  */
-const FINANCE_STATE_PATH = resolve(__dirname, '..', '..', 'backend', 'mcp_servers', 'state', 'finance.json')
+export function readFinanceReimbursements(): Record<string, Reimbursement> {
+  throw new Error(
+    '效果层证据源不存在：演示财务 MCP server 及其状态文件已随切片 2 · 2e-3 删除。' +
+      '⇒ 浏览器级审批回归要等切片 3 用「包自带写工具」重写（造得出 EXTERNAL 档动作）才能恢复。',
+  )
+}
 
 export interface ApprovalRow {
   id: number
@@ -104,28 +109,6 @@ export interface Reimbursement {
   status: string
 }
 
-/**
- * 读财务系统的报销单集合。文件不存在 = 还没有任何报销单 ⇒ 空集合。
- *
- * ⭐ 读**失败**必须抛, 不能回空集合: 文件读不出来(权限/编码)与
- * "真的没有单子"是两件完全不同的事, 混起来就是一次静默的假绿。
- */
-export function readFinanceReimbursements(): Record<string, Reimbursement> {
-  let raw: string
-  try {
-    raw = readFileSync(FINANCE_STATE_PATH, 'utf-8')
-  } catch (e: any) {
-    if (e?.code === 'ENOENT') return {}
-    throw new Error(`读财务系统状态失败 (${FINANCE_STATE_PATH}): ${e?.message ?? e}`)
-  }
-  try {
-    const parsed = JSON.parse(raw) as { reimbursements?: Record<string, Reimbursement> }
-    return parsed.reimbursements ?? {}
-  } catch (e: any) {
-    throw new Error(`财务系统状态不是合法 JSON (${FINANCE_STATE_PATH}): ${e?.message ?? e}`)
-  }
-}
-
 /** 动作账本。 */
 export async function taskActions(
   request: APIRequestContext,
@@ -150,48 +133,23 @@ export interface PendingApproval {
  *
  * 流程: 建任务 → 跑它 → 等审批单出现。
  * ⚠️ 跑任务要真的进图, 本机降级档几十秒 ⇒ 超时给到 5 分钟。
+ *
+ * ⚠️⚠️ **2026-12-07 切片 2 · 2e-3: 这条夹具当前**造不出来** ⇒ 直接抛错。**
+ *   「停在风险闸上」要求一条 **EXTERNAL 档**动作（对外副作用 ⇒ 必审批）。
+ *   四个演示 MCP server（finance/hr/sales/ops）已随删除清单退场,
+ *   当前包（it_support / hr）只有 READ 档的 it_forensics ⇒
+ *   **没有任何 EXTERNAL 档工具** ⇒ 这条夹具没有对象。
+ *   ⭐ 抛错而不是「造一条假的」: 假动作会让「审批链断了」这条性质**假绿**。
+ *   ⇒ 切片 3（审批链 + 包自带写工具）回来后, 这条夹具按包里的 EXTERNAL
+ *     工具重写, 上面那份 goal/employee 也要一起换（'finance' 岗位已不存在）。
  */
 export async function createPendingApproval(
   request: APIRequestContext,
   opts: { token: string; title: string },
 ): Promise<PendingApproval> {
-  const task = await apiPostWithToken<{ task_id: string }>(
-    request,
-    '/api/tasks',
-    opts.token,
-    {
-      title: opts.title,
-      // ⭐ 目标必须明确要求"实际提交" —— 停在只读查询上就不会产生审批单。
-      goal:
-        '请为市场部张三提交一笔报销: 金额 899 元, 类别 餐饮费。' +
-        '要求实际提交进财务系统, 不要只查询政策。',
-      acceptance_criteria: '财务系统里真的出现这笔报销',
-      employee_id: 'finance',
-    },
+  throw new Error(
+    '审批夹具当前造不出来：切片 2 · 2e-3 删掉了四个演示 MCP server, ' +
+      '当前包里没有任何 EXTERNAL 档工具 ⇒ 没有动作会卡在风险闸上。' +
+      '⇒ 浏览器级审批回归等切片 3 用「包自带写工具」重写后再启用。',
   )
-  const taskId = task.task_id
-
-  await apiPostWithToken(request, `/api/tasks/${taskId}/run`, opts.token, undefined, {
-    timeout: 300_000,
-  })
-
-  const body = await apiGet<{ approvals: ApprovalRow[]; total: number }>(
-    request,
-    '/api/approvals?status_filter=pending',
-  )
-  const rows = body.approvals
-  const hit = rows.find((r) => r.task_id === taskId)
-  if (!hit) {
-    throw new Error(
-      `任务 ${taskId} 跑完却没有待审批单 —— EXTERNAL 动作没有卡在风险闸上。` +
-        `当前待批: ${rows.map((r) => `${r.id}@${r.task_id}`).join(', ') || '(空)'}`,
-    )
-  }
-  return {
-    taskId,
-    approvalId: hit.id,
-    actionId: hit.action_id,
-    title: opts.title,
-    requestedBy: hit.requested_by,
-  }
 }

@@ -3947,63 +3947,74 @@ def main() -> int:
             r"\1{employee && !approval && (",
             ["tests/employeeActivityBar.test.tsx"],
         ),
-        # ── 员工头像 ────────────────────────────────────────────────────────
+        # ── 员工头像（切片 2 · 2e: 写死的美术资产退场, 只剩确定性 identicon）──
+        # ⭐ 这一段整体**重写过**: 旧版 13 条变异锚在
+        #   `frontend/src/assets/employees/index.tsx`（已按规约删除）与
+        #   「兜底 vs 手绘」的对比上 —— 美术资产退场后那批对比**不再存在**。
+        # ⭐ 现在前端**零岗位专属美术** ⇒ 可守的性质变成:
+        #   ① 没人把写死的注册表写回来;
+        #   ② identicon 是**确定性**的、几何是**常数**的、图案**居中留白**。
         (
-            "员工头像守卫（注册表查不到人 ⇒ 手绘头像全失踪）",
-            # ⭐ 5 个已注册员工必须有手绘头像 ⇒ 否则名册卡阵里 5 个人全是兜底格子。
-            # 变异: 查表时把 id 转成大写 ⇒ 注册表键全是小写 ⇒ **一个都查不到**。
-            # ⚠️ 实测只打红这一条: 其余用例里的 id(it_support/hr_assistant/…)
-            #   同样查不到 ⇒ 全部改走 identicon ⇒ 而它们的断言(几何/无障碍/状态灯)
-            #   与"走哪条路"无关 ⇒ 保持绿。
-            BACKEND_ROOT.parent / "frontend" / "src" / "assets" / "employees" / "index.tsx",
-            r"^([ \t]+)return Object\.prototype\.hasOwnProperty\.call\(EMPLOYEE_AVATARS, employeeId\)$",
-            r"\1return Object.prototype.hasOwnProperty.call(EMPLOYEE_AVATARS, employeeId.toUpperCase())",
-            ["tests/employeeAvatar.test.tsx"],
-        ),
-        (
-            "员工头像守卫（多段 id 被当成已注册 ⇒ 兜底失效）",
-            # ⭐ 员工注册表是**运行时发现**的 ⇒ 新 employee_id 不可能预先画好头像
-            #   ⇒ 兜底是唯一出路。变异: 把"分段数多"的 id 一律当成已注册
-            #   ⇒ not_a_real_employee 这类多段 id 不再走兜底 ⇒ 兜底形同虚设。
-            # ⚠️ 实测只打红这一条: 文件里其余用到的 id 分段数都 ≤ 3
-            #   (it_support=2 / unknown_person=2 / brand_new_hire=3 / alice=1)
-            #   ⇒ 判定不变 ⇒ 那些用例保持绿。
-            BACKEND_ROOT.parent / "frontend" / "src" / "assets" / "employees" / "index.tsx",
-            r"^([ \t]+)return Object\.prototype\.hasOwnProperty\.call\(EMPLOYEE_AVATARS, employeeId\)\r?\n\}$",
-            "\\1return Object.prototype.hasOwnProperty.call(EMPLOYEE_AVATARS, employeeId) || employeeId.split('_').length > 3\n}",
-            ["tests/employeeAvatar.test.tsx"],
-        ),
-        (
-            "员工头像守卫（注册表里多画了一个员工）",
-            # ⭐ 多画一个员工 = 多一份要维护的资产, 而且名册里会多出一个**没人认识**的人。
-            # 变异: 注册表里多一个键 ⇒ "注册表里没有多余的键"这条性质被破坏。
-            BACKEND_ROOT.parent / "frontend" / "src" / "assets" / "employees" / "index.tsx",
-            r"^([ \t]+)ops: \($",
-            r"\1legacy_ops: (<>{TILE}</>), ops: (",
-            ["tests/employeeAvatar.test.tsx"],
-        ),
-        (
-            "员工头像守卫（手绘头像的无障碍名丢了）",
-            # ⭐ 头像必须有可读的名字(屏读器报"IT 服务台", 不是"it_support")。
-            # 变异: 回落成裸 employee_id ⇒ 无障碍名变成一串 id。
+            "员工头像守卫（有人把手绘头像注册表写回前端）",
+            # ⭐ 前端产品代码里**不许**出现岗位专属资产: 一旦有人把注册表写回来,
+            #   换个垂类就得改前端 —— 与后端那 599 行 Python 领域画像同一种病。
+            # 变异: 在头像组件里声明一份注册表 ⇒ 「源码零手绘资产」这条性质失效。
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
-            r"^([ \t]{10})aria-label=\{title \?\? employeeId\}$",
-            r"\1aria-label={employeeId}",
+            r"^const GRID = 5$",
+            "const GRID = 5\nconst EMPLOYEE_AVATARS = { it_support: null }  // 变异: 把写死的注册表写回来",
             ["tests/employeeAvatar.test.tsx"],
         ),
         (
-            "员工头像守卫（手绘头像的尺寸不跟着 size 走）",
+            "员工头像守卫（有人把办公室坐姿像注册表写回前端）",
+            # ⭐ 同上: 办公室里**不许**再有一份按 employee_id 的坐姿像注册表。
+            # 变异: 在办公室美术模块里声明一份注册表 ⇒ 该性质失效。
+            BACKEND_ROOT.parent / "frontend" / "src" / "assets" / "office" / "people.tsx",
+            r"^export const OFFICE_PERSON_ART: OfficePersonArt = FALLBACK$",
+            "export const OFFICE_PERSON_ART: OfficePersonArt = FALLBACK\nconst OFFICE_PEOPLE = { it_support: FALLBACK }  // 变异: 把写死的注册表写回来",
+            ["tests/employeeAvatar.test.tsx"],
+        ),
+        (
+            "员工头像守卫（tokens.css 里又声明了按岗位分叉的颜色）",
+            # ⭐ 岗位色也是**岗位专属美术**: 6 组 --emp-* 变量已随美术资产退场。
+            #   写回来 = 前端又知道了「本产品有哪些岗位」。
+            # 变异: 在 tokens.css 里加一条岗位色 ⇒ 「零岗位分叉颜色」这条性质失效。
+            BACKEND_ROOT.parent / "frontend" / "src" / "styles" / "tokens.css",
+            r"^  --office-person-fallback-cloth: #8A93A3;$",
+            "  --office-person-fallback-cloth: #8A93A3;\n  --emp-it-support: #8A93A3;  // 变异: 岗位色又回来了",
+            ["tests/employeeAvatar.test.tsx"],
+        ),
+        (
+            "员工头像守卫（identicon 的无障碍名丢了 title）",
+            # ⭐ 头像必须有**可读的名字**(屏读器报「IT 服务台」, 不是「it_support」)。
+            # 变异: 回落成裸 employee_id ⇒ 有 title 时无障碍名变成一串 id。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
+            r"^      aria-label=\{title \?\? employeeId\}$",
+            "      aria-label={employeeId}  // 变异: 无障碍名丢掉了 title",
+            ["tests/employeeAvatar.test.tsx"],
+        ),
+        (
+            "员工头像守卫（无 title 时 aria-label 回落成空串）",
+            # ⭐ 没有 title 时也**不许**没有无障碍名 —— 回落成 employee_id 即可。
+            # 变异: 回落成空串 ⇒ 屏读器只念一个空标签。
+            # ⚠️ 与上一条**同一个锚点**: 一个打「title 丢失」, 一个打「兜底丢失」。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
+            r"^      aria-label=\{title \?\? employeeId\}$",
+            "      aria-label={title ?? ''}  // 变异: 回落成空串",
+            ["tests/employeeAvatar.test.tsx"],
+        ),
+        (
+            "员工头像守卫（尺寸不跟着 size 走）",
             # ⭐ 尺寸是**唯一**的布局输入(名册 48 / 侧栏 22 / 工作台 64)。
-            # 变异: 宽度 +2 ⇒ 每档都大两像素, 而"尺寸生效"这条性质失效。
+            # 变异: 宽度 +2 ⇒ 每档都大两像素, 而「尺寸生效」这条性质失效。
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
-            r"^([ \t]{10})width=\{size\}$",
-            r"\1width={size + 2}",
+            r"^      width=\{size\}$",
+            "      width={size + 2}  // 变异: 尺寸不跟着 size 走",
             ["tests/employeeAvatar.test.tsx"],
         ),
         (
             "员工头像守卫（忙碌状态灯的类名被改了）",
             # ⭐ 辉光是**状态编码**: 忙碌有 status-ring-live, 空闲不得有。
-            # 变异: 类名被改 ⇒ 忙碌时那枚辉光点消失 ⇒ "他在忙"看不出来。
+            # 变异: 类名被改 ⇒ 忙碌时那枚辉光点消失 ⇒ 「他在忙」看不出来。
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
             r"^([ \t]{10})className=\{`fe-avatar-status fe-size fe-bg\$\{status === 'busy' \? ' status-ring-live status-dot-live' : ''\}`\}$",
             r"\1className={`fe-avatar-status fe-size fe-bg${status === 'busy' ? ' status-ring-busy' : ''}`}",
@@ -4012,10 +4023,8 @@ def main() -> int:
         (
             "员工头像守卫（缺省状态也渲染状态灯）",
             # ⭐ 不传 status 时**不许猜**(不渲染任何状态灯) —— 猜出来的灯是在骗人。
-            # 变异: 渲染条件从"有 status"改成"不是 idle" ⇒ 缺省状态也画出一个
-            #   没有类名的状态灯 ⇒ "完全不渲染"这条性质被破坏。
-            # ⚠️ 顺带把 idle 的灰点也去掉了 —— 那条用例只断言"idle 没有辉光"
-            #   (它本来就没有) ⇒ 它**不会**变红。
+            # 变异: 渲染条件从「有 status」改成「不是 idle」 ⇒ 缺省状态也画出一个
+            #   没有类名的状态灯 ⇒ 「完全不渲染」这条性质被破坏。
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
             r"^([ \t]+)\{status && \($",
             r"\1{status !== 'idle' && (",
@@ -4025,12 +4034,12 @@ def main() -> int:
             "员工头像守卫（identicon 改回 Math.random ⇒ 同一个人两张脸）",
             # ⭐⭐ 这是**真实发生过的**缺陷: 早期 identicon 用 Math.random(), 于是
             #   同一个员工在侧栏和名册卡里长成两个人 ⇒ 用户以为是两个员工。
-            # 变异: 把确定性哈希换回随机数 ⇒ "同一个 id 两次渲染完全一致"失效。
-            # ⚠️ 随机源 ⇒ 这条变异有 ~2^-15 的概率"两次恰好相同"(≈0.003%) ⇒
+            # 变异: 把确定性哈希换回随机数 ⇒ 「同一个 id 两次渲染完全一致」失效。
+            # ⚠️ 随机源 ⇒ 这条变异有 ~2^-15 的概率「两次恰好相同」(≈0.003%) ⇒
             #   极端罕见, 实测已复现为红。
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
-            r"^([ \t]+)let h = 0x811c9dc5$",
-            r"\1let h = Math.floor(Math.random() * 0xffffffff) >>> 0",
+            r"^  let h = 0x811c9dc5$",
+            "  let h = Math.floor(Math.random() * 0xffffffff) >>> 0",
             ["tests/employeeAvatar.test.tsx"],
         ),
         (
@@ -4038,42 +4047,32 @@ def main() -> int:
             # ⭐ 不同 id 必须产出不同图形, 否则所有新员工长得一样(用户认不出谁是谁)。
             # 变异: 哈希只看**长度** ⇒ 同长度的 id(alice/carol)产出同一张图。
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
-            r"^([ \t]+)h \^= input\.charCodeAt\(i\)$",
-            r"\1h ^= input.length",
+            r"^    h \^= input\.charCodeAt\(i\)$",
+            "    h ^= input.length",
             ["tests/employeeAvatar.test.tsx"],
         ),
         (
-            "员工头像守卫（兜底头像的无障碍名丢了）",
-            # ⭐ 无障碍**不因走兜底而降级**: 兜底头像同样要有可读的名字。
-            # 变异: 回落成裸 employeeId ⇒ 屏读器只念一串 id。
+            "员工头像守卫（identicon 格子数超上限）",
+            # ⭐ identicon 必须是 5×5 网格(≤25 格 + 1 底板), 而不是「外框 + 一堆记号」。
+            # 变异: 每行的格子被追加了一份 ⇒ 落到 60 格 ⇒ 「5×5 网格」这条性质失效。
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
-            r"^([ \t]{6})aria-label=\{title \?\? employeeId\}$",
-            r"\1aria-label={employeeId}",
+            r"^    cells\.push\(\.\.\.full\.slice\(0, GRID\)\)$",
+            "    cells.push(...full, ...full)",
             ["tests/employeeAvatar.test.tsx"],
         ),
         (
-            "员工头像守卫（兜底格子数超上限）",
-            # ⭐ 兜底必须是 5×5 网格(≤25 格 + 1 底板), 而不是"外框 + 一堆记号"。
-            # 变异: 每行的格子被追加了一份 ⇒ 落到 50 格 ⇒ "5×5 网格"这条性质失效。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
-            r"^([ \t]+)cells\.push\(\.\.\.full\.slice\(0, GRID\)\)$",
-            r"\1cells.push(...full, ...full)",
-            ["tests/employeeAvatar.test.tsx"],
-        ),
-        (
-            "员工头像守卫（兜底底板的圆角与手绘不一致）",
-            # ⭐ 兜底头像与手绘头像必须**像一家人**: 同 viewBox / 同圆角 / 同填充 /
-            #   同描边 —— 否则新员工在名册卡阵里是个"大号马赛克方块"。
-            # 变异: 兜底底板圆角 11 → 4 ⇒ 与手绘底板**逐项不一致**。
+            "员工头像守卫（底板几何被改成非常数）",
+            # ⭐ 底板画在 48×48 的 viewBox 里, 尺寸只做整体缩放 ⇒ 底板几何是**常数**。
+            #   变异: 圆角 11 → 4 ⇒ 「底板几何固定」这条性质失效(头像会长得不一样)。
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
             r"^  const TILE = \{ x: 1\.5, y: 1\.5, w: 45, h: 45, rx: 11 \}$",
             "  const TILE = { x: 1.5, y: 1.5, w: 45, h: 45, rx: 4 }",
             ["tests/employeeAvatar.test.tsx"],
         ),
         (
-            "员工头像守卫（兜底图案铺满整块底板）",
+            "员工头像守卫（图案铺满整块底板）",
             # ⭐ 图案要**居中留白** —— 铺满底板 = 看起来像图片加载坏了, 而不是像个人。
-            # 变异: 图案区放大到 48(整块) ⇒ 左右都溢出底板 ⇒ "留白"这条性质失效。
+            # 变异: 图案区放大到 48(整块) ⇒ 左右都溢出底板 ⇒ 「留白」这条性质失效。
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
             r"^  const AREA = 26$",
             "  const AREA = 48",
@@ -5246,13 +5245,15 @@ def main() -> int:
             '\\1async def list_mcp_tools_v2(config: dict) -> list[dict]:',
             ['tests/actions/test_exit_point_guard.py'],
         ),
-        (
-            '[w5] 出口守卫: 探针脚本直调传输层(绕过 ActionBus)',
-            BACKEND_ROOT / "scripts" / "dev" / "probe_employee_tool_loop.py",
-            '^([ \\t]*)\\#\\ \\-\\-\\-\\-\\ 段\\ 1:\\ 名册里\\ finance\\ 绑了哪些\\ server\\ \\-\\-\\-\\-\\r?$',
-            '\\1from app.retrieval.mcp_client import call_mcp_tool\n        _direct = call_mcp_tool({}, "list_reimbursements", {})\n# ---- 段 1: 名册里 finance 绑了哪些 server ----',
-            ['tests/actions/test_exit_point_guard.py'],
-        ),
+        # ⚠️ 2026-12-07 切片 2 · 2e-3: 「出口守卫: 探针脚本直调传输层(绕过 ActionBus)」
+        #   **整条退役** —— 它锚在 `scripts/dev/probe_employee_tool_loop.py` 上,
+        #   而那个探针探的是「员工工具循环 + extensions 表里的 server 绑定」:
+        #   extensions 表已在 2d 下线、演示 MCP server 已在 2e-3 删除 ⇒ 探针没有对象了。
+        #   ⇒ 变异没有对象了（锚点不存在）。
+        #   ⇒ 「scripts/ 里不许出现传输层直调」这条纪律**仍然有人守**:
+        #     `tests/actions/test_exit_point_guard.py::TestGuardIsNotVacuous::
+        #      test_scripts_outside_app_cannot_silently_bypass_the_bus`
+        #     （它自带 canary 验真: 造一个真旁路脚本 ⇒ 守卫必须红）。
         # ── 批次 7-AI: 后端守卫「用例级覆盖」· 检索(编号/引用/重排/元数据)(worker w6) ──────────────
         (
             "[w6] 编号写侧: 空 content 不再跳过 → 渲染不出的编号进了面板",

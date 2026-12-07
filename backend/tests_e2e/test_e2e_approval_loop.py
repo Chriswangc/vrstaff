@@ -9,9 +9,9 @@ test_e2e_approval_loop.py — 审批闭环端到端（建任务→run→待批�
             2026-10-01.md blocker「审批闭环断裂」
 
 设计思路:
-1. 全链真驱动 —— finance_server 的 submit_reimbursement 是 EXTERNAL
-   风险档, LLM 工具循环真调它 → ActionBus 双闸 → PENDING_APPROVAL →
-   审批单自动创建 → 定案 → resume_after_decision 重放 → finalize。
+1. 全链真驱动 —— 一条 **EXTERNAL 档**动作（对外副作用 ⇒ 必审批）真调出去
+   → ActionBus 双闸 → PENDING_APPROVAL → 审批单自动创建 → 定案 →
+   resume_after_decision 重放 → finalize。
    这条链曾断在"approve 只改审批表, 什么都不会发生" —— 单测全绿
    也看不出来, 因为 executor 是 fake。
 2. 自审批拦截在**纯函数层** (decided_by != requested_by), API/定时/
@@ -20,6 +20,15 @@ test_e2e_approval_loop.py — 审批闭环端到端（建任务→run→待批�
 3. 拒绝路径同样必须收敛: reject → 动作 REJECTED + 任务 CANCELLED,
    不是停在半路。批准前 WAITING_APPROVAL 下任何高风险动作不得执行
    (may_execute) —— 体现在批准前动作行不可能已是 EXECUTED。
+
+⚠️⚠️ **2026-12-07 切片 2 · 2e-3: 这份 E2E 当前**不可运行**, 且必须重写。**
+   原文用的 EXTERNAL 档工具来自 `finance_server`（演示 MCP server）——
+   四个演示 MCP server 已随规约的删除清单退场（它们是「写死的岗位专属工具」）。
+   ⇒ 现在**没有任何 EXTERNAL 档工具**（当前包只有 READ 档的 it_forensics），
+     'finance' 岗位本身也不存在了 ⇒ 下面 `_run_finance_task` 的岗位/目标写法
+     **必须**在切片 3 换成「包自带写工具」那一套。
+   ⇒ 本文件**原样保留**（含 strict=False 的 xfail）：功能回来时 pytest 报
+     XPASS 提醒摘 marker；切片 3 重写时按这里的断言清单复原。
 
 运行方式: cd backend && pytest tests_e2e/test_e2e_approval_loop.py -v
 ================================================================

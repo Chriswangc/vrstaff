@@ -70,6 +70,9 @@ LLM 用例的断言纪律：**只断言结构与状态，不断言答案内容**
 诊断脚本（都按退出码判成败，不看打印）：
 - `scripts/dev/probe_fake_llm.py` —— 用项目自己的 `get_llm` 打三种形态
 - `scripts/dev/probe_employee_tool_loop.py` —— 把"任务直接 DONE"拆成 5 段打印，一次定位断点
+  ⚠️ **2026-12-07 切片 2 · 2e-3 已删除**：它探的是「extensions 表里的 server 绑定 + finance 岗位」，
+  而 extensions 表已在 2d 下线、四个演示 MCP server 已随删除清单退场 ⇒ 没有对象了。
+  ⇒ 员工工具循环的诊断探针随**切片 3**（任务/审批恢复 + 包自带写工具）重写。
 - `scripts/dev/probe_sse_order.py` —— 真实进程打真实 HTTP，定案 `role`/`step` 顺序（§8）
 - `scripts/dev/probe_model_reload.py` —— 模拟 conftest 的模块重置，观测模型单例是否被反复加载（§9）
 

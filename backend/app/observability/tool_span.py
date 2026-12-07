@@ -408,34 +408,37 @@ if __name__ == "__main__":  # pragma: no cover - 手工自检
     from pathlib import Path
 
     _tmp = Path(tempfile.gettempdir()) / "vrstaff_tool_span_selfcheck.db"
+    # ⚠️ 2026-12-07 切片 2 · 2e-3: 手工自检里的 server_id / tool_name 改用
+    #   **中性夹具名** —— 原来的 "hr_server" / "create_onboarding_ticket" 指的是
+    #   已随删除清单退场的演示 MCP server ⇒ 留着就是「产品代码里还记着它」。
     _meta = build_meta(
-        tool_name="create_onboarding_ticket",
-        server_id="hr_server",
+        tool_name="package_write_tool",
+        server_id="pack_server",
         risk_level="WRITE",
         status="EXECUTED",
         ok=True,
         executed=True,
         args={"name": "张三", "department": "研发"},
-        result_text="入职工单 ONB-0001 已创建",
+        result_text="写入完成 RECORD-0001",
         error_type="",
         exec_ms=123.456,
         total_ms=130.0,
     )
     print(meta := _meta)
     assert "张三" not in str(meta), "meta 里不许出现参数正文"
-    assert "ONB-0001" not in str(meta), "meta 里不许出现结果正文"
+    assert "RECORD-0001" not in str(meta), "meta 里不许出现结果正文"
     # ⚠️ 字段名不许承诺"被掐断"（2026-12-04 返工）：旧名 budget_cut 必须绝迹
     assert META_BUDGET_EXCEEDED in meta, "meta 里必须有 budget_exceeded"
     assert "budget_cut" not in meta, "旧字段名 budget_cut 必须绝迹（会让人误读成「被掐断」）"
     record_tool_span(
-        tool_name="create_onboarding_ticket",
-        server_id="hr_server",
+        tool_name="package_write_tool",
+        server_id="pack_server",
         risk_level="WRITE",
         status="EXECUTED",
         ok=True,
         executed=True,
         args={"name": "张三"},
-        result_text="入职工单 ONB-0001 已创建",
+        result_text="写入完成 RECORD-0001",
         error_type="",
         exec_ms=123.456,
         total_ms=130.0,

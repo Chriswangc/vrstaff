@@ -17,9 +17,6 @@
     ],
     "TestGuardIsNotVacuous::test_transport_function_names_still_exist": [
       "[w5] 出口守卫: 传输层 list_mcp_tools 改名(守卫名单过期)"
-    ],
-    "TestGuardIsNotVacuous::test_scripts_outside_app_cannot_silently_bypass_the_bus": [
-      "[w5] 出口守卫: 探针脚本直调传输层(绕过 ActionBus)"
     ]
   },
   "tests/actions/test_mcp_wiring.py": {

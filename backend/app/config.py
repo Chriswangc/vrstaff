@@ -106,6 +106,18 @@ class Settings(BaseSettings):
     # 计价币种 (只影响前端显示符号, 不做汇率换算)。
     LLM_PRICE_CURRENCY: str = "CNY"
 
+    # ⚠️ 2026-12-07 切片 2 · 2e（删除清单）：**Supervisor 编排三件套**
+    #   （`SUPERVISOR_MAX_HOPS` / `SUPERVISOR_DIRECT_MIN_CONFIDENCE` /
+    #   `SUPERVISOR_DIRECT_ROUTE_ENABLED`）与**主管↔员工咨询回环两件套**
+    #   （`CHIEF_CONSULT_ENABLED` / `CHIEF_CONSULT_MAX_ROUNDS`）**已删除**：
+    #   它们服务的 supervisor / consult_<employee_id> / 派单 / 升级判据
+    #   随旧编排（`app/graph/` + `app/agents/`）整体退役 ⇒ 这 5 个旋钮
+    #   在 `app/` 下**零读者** ⇒ 留着就是「改了不起任何事的旋钮」
+    #   （规约决策 70：随功能同生共死）。
+    #   ⭐ 转接岗位的**现行**口径 = 包的 `employees[].handoff_to`
+    #     （内核 `transfer_to_employee` 工具，见 `app/kernel/tools.py`）——
+    #     它不读任何 config 旋钮。
+    #
     # ⚠️ `DIAGNOSTIC_ROUND_TIMEOUT` / `DIAGNOSTIC_TOTAL_TIMEOUT`
     #   （诊断取证的两道墙钟闸）已随切片 1.8-c 的**诊断 ReAct 链**删除：
     #   诊断 agent 与它的预算壳都不在了 ⇒ 这两个配置**没有任何消费者**
@@ -163,34 +175,6 @@ class Settings(BaseSettings):
     EMPLOYEE_TOOL_LOOP_ROUND_TIMEOUT: float = 30.0
     EMPLOYEE_TOOL_LOOP_TOTAL_TIMEOUT: float = 60.0
 
-    # ========== Supervisor 编排 ==========
-    # 回环上限 (跳数)。1 = 单跳 = 与编排重构前行为逐字一致 —— 这是回滚开关。
-    SUPERVISOR_MAX_HOPS: int = 2
-    # 直连路由的最低置信度: 意图属于 direct_route 且置信度 ≥ 此值 →
-    #   直接路由到该 agent 节点, 跳过 supervisor 的那次 LLM 往返。
-    #   ⚠️ 只有 profile 显式声明 direct_route 的意图才适用 (领域判断归 profile),
-    #   且 knowledge/business 这类边界重叠的意图永远不走直连。
-    SUPERVISOR_DIRECT_MIN_CONFIDENCE: float = 0.8
-    # ⭐ 直连路由总开关 (2026-10-21): False = 一律走 supervisor,
-    #   行为与本轮重构前逐字一致 —— 这是直连这条优化的**回滚开关**。
-    #   为什么要单独一个开关而不是只靠 direct_route 字段:
-    #   领域判断 (哪些意图可直连) 与"要不要启用直连"是两件事 ——
-    #   前者归 profile, 后者是**产品级决策**。两者混在一起时,
-    #   想临时关掉直连就得改 5 个 profile 声明, 改完还得记得改回来。
-    SUPERVISOR_DIRECT_ROUTE_ENABLED: bool = True
-
-    # ========== 主管↔员工咨询回环 (2026-10-26) ==========
-    # ⭐ supervisor 升级为「主管」persona 后, 可用 consult_<employee_id> 工具
-    #   向虚拟员工发起咨询(委派 → 答复 → 追问/换人/综合作答)。
-    #   每一次"等答复"的咨询 = 一整套员工节点执行(检索+LLM+可能的工具调用),
-    #   所以回环必须有自己的硬预算 —— 与 SUPERVISOR_MAX_HOPS(约束 escalation
-    #   升级路径)是两个**独立**的预算, 互不挤压:
-    #     · SUPERVISOR_MAX_HOPS 管"业务 agent 最多承接几跳"
-    #     · CHIEF_CONSULT_MAX_ROUNDS 管"主管最多向员工发起几次咨询"
-    #   CHIEF_CONSULT_MAX_ROUNDS=0 = 关闭咨询回环(咨询一次后直接进融合,
-    #   员工答复按"本跳产出优先"被选中) —— 这是本功能的回滚开关。
-    CHIEF_CONSULT_ENABLED: bool = True
-    CHIEF_CONSULT_MAX_ROUNDS: int = 2
 
     # ⭐ 连续未解决转人工阈值(轮) (SPEC orchestration-review-fix-spec S4 · B6):
     #   safety 的"连续 N 轮未解决 → 追加转人工提示"原来是裸字面量 `>= 3`。
@@ -396,11 +380,12 @@ class Settings(BaseSettings):
     #   正常"认领→执行→落终态"窗口是毫秒级, 30 分钟足够宽容;
     #   **调到极大值即等效关闭**(回滚语义), 与 TASK_SCHEDULER 同款逃生舱。
     EXECUTING_STUCK_THRESHOLD_SECONDS: int = 1800
-    # 转交时机策略(计划 §2.4 的"策略"半边): off = 不转交(机制默认);
-    # llm = 员工作答后用一次 LLM 判定"本任务是否属于本岗位", 不属于则从
-    # handoff_targets 里挑一个。判定失败/不确定一律不转交(安全侧)。
-    EMPLOYEE_HANDOFF_STRATEGY: str = "off"  # off | llm
 
+    # ⚠️ 2026-12-07 切片 2 · 2e：`EMPLOYEE_HANDOFF_STRATEGY`（"转交时机策略"）
+    #   **已删除** —— 它服务的是旧编排里「用 LLM 判定本任务属于哪个岗位、
+    #   再按 handoff_targets 转交」的那条**策略半边**；旧编排退役后
+    #   `app/` 下零读者（现行转接口径见上面的 `handoff_to` 说明）。
+    #
     # ========== Super-agent 架构对齐（specs/super-agent-alignment-spec.md）==========
     # 运行时开关: 存 app_settings KV 表（settings_store.py）, 页面可改, 不必重启。
     # ⭐ 键名白名单 = SUPER_AGENT_SWITCH_KEYS —— 不在表里的键 PUT 一律拒绝,

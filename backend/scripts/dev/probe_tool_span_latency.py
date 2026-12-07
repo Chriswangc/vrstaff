@@ -3,8 +3,8 @@
 scripts/dev/probe_tool_span_latency.py — 工具耗时采样探针
 ============================================================
 
-作用: 用**真实的本地 MCP server** 采样工具调用耗时, 按 READ / WRITE /
-      DESTRUCTIVE 分档给出 p50/p90/p99/max, 并把原始样本落盘。
+作用: 用**真实的本地 MCP server**（内核内置的 workspace / shell）采样工具调用耗时,
+      按 READ / WRITE / DESTRUCTIVE 分档给出 p50/p90/p99/max, 并把原始样本落盘。
 
 为什么需要它（2026-12-04）:
   `agent_traces` 里 kind='tool' 的行数一直是 0 ⇒ 员工侧墙钟预算
@@ -248,41 +248,18 @@ def _invoke(
 
 
 def _plans(repeat: int, state_dir: Path, workspace_dir: Path) -> list[Plan]:
-    """采样计划 —— READ / WRITE / DESTRUCTIVE 三档，stdio 与 http 两种传输。"""
+    """采样计划 —— READ / WRITE / DESTRUCTIVE 三档，stdio 与 http 两种传输。
+
+    ⭐ 2026-12-07 切片 2 · 2e-3: 采样车辆换成了**内核内置 server**
+      （`workspace_server` / `shell_server`）—— 四个演示 MCP server
+      （ops / hr / finance / sales）已随规约的删除清单退场, 它们是
+      「写死的岗位专属工具」, 与「写死的员工美术资产」是同一种病。
+    ⭐ 口径不变: 三档风险 × 两种传输都要量（stdio 与 http 的超时语义不同）。
+      READ 档用 workspace 的 `read`（只读工具, 声明为 READ）,
+      WRITE 档用 workspace 的 `write`, DESTRUCTIVE 档用 shell 的 `bash`。
+    """
     return [
         # ---- stdio（每次调用拉起一个子进程）----
-        Plan(
-            server_id="ops_server",
-            transport="stdio",
-            script="ops_server.py",
-            risk="READ",
-            tool_name="query_kpi",
-            args={"month": "2026-08", "metric": "all"},
-        ),
-        Plan(
-            server_id="hr_server",
-            transport="stdio",
-            script="hr_server.py",
-            risk="WRITE",
-            tool_name="create_onboarding_ticket",
-            args={
-                "name": "探针员工",
-                "department": "研发",
-                "effective_date": "2026-12-04",
-            },
-        ),
-        Plan(
-            server_id="hr_server",
-            transport="stdio",
-            script="hr_server.py",
-            risk="WRITE",
-            tool_name="request_system_permission",
-            args={
-                "employee_name": "探针员工",
-                "system": "Jira",
-                "permission": "read",
-            },
-        ),
         Plan(
             server_id="workspace_server",
             transport="stdio",
@@ -290,6 +267,16 @@ def _plans(repeat: int, state_dir: Path, workspace_dir: Path) -> list[Plan]:
             risk="WRITE",
             tool_name="write",
             args={"path": "probe_note.md", "content": "探针写入\n"},
+        ),
+        # ⚠️ read 排在 write 之后: `read` 读的是上面刚写下的那个文件
+        #   ⇒ 样本是「真读到一个存在的文件」, 而不是「读一个不存在的路径」。
+        Plan(
+            server_id="workspace_server",
+            transport="stdio",
+            script="workspace_server.py",
+            risk="READ",
+            tool_name="read",
+            args={"path": "probe_note.md"},
         ),
         Plan(
             server_id="shell_server",
@@ -302,24 +289,20 @@ def _plans(repeat: int, state_dir: Path, workspace_dir: Path) -> list[Plan]:
         ),
         # ---- http（300s 客户端超时只管这一条分支）----
         Plan(
-            server_id="ops_server_http",
+            server_id="workspace_server_http",
             transport="http",
-            script="ops_server",
+            script="workspace_server",
             risk="READ",
-            tool_name="query_kpi",
-            args={"month": "2026-09", "metric": "all"},
+            tool_name="read",
+            args={"path": "probe_note.md"},
         ),
         Plan(
-            server_id="hr_server_http",
+            server_id="workspace_server_http_write",
             transport="http",
-            script="hr_server",
+            script="workspace_server",
             risk="WRITE",
-            tool_name="create_onboarding_ticket",
-            args={
-                "name": "探针员工",
-                "department": "研发",
-                "effective_date": "2026-12-04",
-            },
+            tool_name="write",
+            args={"path": "probe_note_http.md", "content": "探针写入\n"},
         ),
     ]
 
@@ -497,7 +480,7 @@ def _build_report(
     return {
         "generated_at": datetime.now(UTC).isoformat(),
         "repeat_per_plan": repeat,
-        "source": "本地 demo MCP server（backend/mcp_servers/*_server.py）",
+        "source": "本地内核内置 MCP server（backend/mcp_servers/workspace_server.py、shell_server.py）",
         "notes": notes,
         "transport_semantics": {
             "stdio": "每次工具调用都拉起一个 MCP 子进程（进程启动成本计入耗时）",
@@ -519,7 +502,7 @@ def _build_report(
         "spans_in_db": span_rows,
         "span_count": len(span_rows),
         "caveats": [
-            "样本来自**本地 demo MCP server**（本地 JSON 文件 / 本地子进程），"
+            "样本来自**本地内置 MCP server**（本地文件 / 本地子进程），"
             "**不是**生产业务系统 ⇒ 它能证明量级与口径，不能替代生产写耗时的实测。",
             "生产侧的真实写耗时**未采到样本**（本地没有生产 MCP server）⇒ "
             "超时建议值按规则给出，并给出复采办法。",
