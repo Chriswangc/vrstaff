@@ -65,7 +65,6 @@ import FetchNotice from './FetchNotice'
 import type { TaskItem, ApprovalItem, TaskActionItem, TaskStatus } from '../api/tasks'
 import { statusTone, riskTone, actionTone } from '../theme/semantic'
 import SemanticTag from './SemanticTag'
-import MigrationNotice from './MigrationNotice'
 import DegradedBadge, { DegradationList } from './DegradedBadge'
 import CountBadge, { UnknownCountBadge } from './CountBadge'
 
@@ -140,19 +139,6 @@ export default function WorkforceView({
     store.loadApprovals()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-
-  // ⭐ 切片 1：**迁移态**（决策 71 的停用闸门）。
-  //   任务台 / 审批中心在切片 1 一律 503 + 迁移标记 ⇒ 这不是「没有待办」，
-  //   也不是「取不到」⇒ 整块画布换成一句「功能升级中」。
-  //   ⚠️ 不许只换 emptyText：那样表格骨架还在 ⇒ 看着像"加载中/空"，
-  //     而真相是"这个功能在切片 1 不提供"。
-  if (store.migration) {
-    return (
-      <div className="wf-block-p">
-        <MigrationNotice info={store.migration} />
-      </div>
-    )
-  }
 
   const employeeName = (id: string) =>
     store.employees.find((e) => e.employee_id === id)?.display_name ?? id

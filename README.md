@@ -6,8 +6,8 @@
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![LangGraph 1.x](https://img.shields.io/badge/langgraph-1.x-00C4B3.svg)](https://github.com/langchain-ai/langgraph)
-[![Backend Tests](https://img.shields.io/badge/backend-3389%20passed-success)](./backend/tests)
-[![Frontend Tests](https://img.shields.io/badge/frontend-1136%20passed-success)](./frontend/tests)
+[![Backend Tests](https://img.shields.io/badge/backend-3438%20passed-success)](./backend/tests)
+[![Frontend Tests](https://img.shields.io/badge/frontend-1132%20passed-success)](./frontend/tests)
 [![L0~L5](https://img.shields.io/badge/levels-L0~L5-blueviolet)](./LEARN.md)
 [![TDD](https://img.shields.io/badge/methodology-TDD-red)](./CONTRIBUTING.md)
 
@@ -57,7 +57,7 @@ VRstaff 是一个面向 **2026 企业级 Agent + RAG** 的学习与面试准备�
 - ✅ **5 层渐进课程**(L0 工业基线 → L5 结构化判定,TDD 严格实施,每个 demo 都有测试)
 - ✅ **可执行的完整性门禁**(`make demos` 校验 demo ↔ 测试配对、`make audit-docs` 校验注释规范,两者均为 CI 硬门禁)
 - ✅ **可执行的架构守卫**(`tests/actions/test_bypass_guard.py` AST 扫描:任何绕过动作总线直连 MCP 传输层的位置即红)
-- ✅ **可直接写简历 / 上面试**(后端 3389 条 = L0 工业基线 3170 + L1~L5 教学 219；另有前端 1136 条 + E2E 四档共 51 条 + 意图黄金集 48 条 + 任务黄金集 9 条)
+- ✅ **可直接写简历 / 上面试**(后端 3438 条 = L0 工业基线 3219 + L1~L5 教学 219；另有前端 1132 条 + E2E 四档共 51 条 + 包黄金集 48 条 + 任务黄金集 9 条)
   （⚠️ 口径：后端 = `pytest tests/ --collect-only -q` 的**收集数**；通过/跳过数随环境变化，README 不缓存它 ⇒ 要看现值请跑一次 pytest；
   L0/L1~L5 按 `tests/learn_l1..l5/` 目录切分，其余算 L0；
   **N / A / B / M 由 `python -m scripts.dev.readme_test_counts --write` 生成**，不手写 ⇒ 两处徽章与正文永远同值）
@@ -166,7 +166,7 @@ pytest tests/ -q
 # 仅 L1-L5 课程(纯 mock,无需基础设施与 API Key)
 pytest tests/learn_l1 tests/learn_l2 tests/learn_l3 tests/learn_l4 tests/learn_l5 -q
 
-# 黄金评估集(48 条意图 + 9 条任务用例,LLM 依赖有效 API Key)
+# 黄金评估集(包黄金集 48 条 + 任务用例 9 条,LLM 依赖有效 API Key)
 python -m app.evaluation.runner --dry-run    # 只验结构
 python -m app.evaluation.runner --limit 5    # 快速冒烟
 python -m app.evaluation.runner --suite task # 只跑任务门禁
@@ -441,14 +441,13 @@ VRstaff/
 │   │   ├── api/                   # FastAPI 端点(chat SSE / tasks / employees / traces)
 │   │   ├── observability/         # ⭐ 自建 trace: TraceCallbackHandler + span 聚合
 │   │   ├── auth/ permissions/     # 认证 + 权限(检索层过滤)
-│   │   ├── evaluation/            # 黄金集(48 意图 + 9 任务)+ CI 门禁
+│   │   ├── evaluation/            # 黄金集(包黄金集 48 + 任务 9)+ CI 门禁
 │   │   ├── ingestion/             # 文档导入
 │   │   ├── utils/                 # LLM 封装 / 嵌入重排 / structlog / 限流熔断
 │   │   └── learn/                 # ⭐ L1-L5 学习课程 (33 demos)
-│   ├── mcp_servers/               # ⭐ 4 个 demo MCP server (stdio) + state/
+│   ├── mcp_servers/               # ⭐ 内置 stdio server(workspace / shell)+ state/
 │   ├── data/                      # mock 数据 + SQLite + BM25 索引
-│   ├── tests/                     # 3389 tests(L0 3170 + learn_l1..l5 219)
-│   ├── demo_e2e_mcp.py            # ⭐ 端到端演示脚本(真审批往返)
+│   ├── tests/                     # 3438 tests(L0 3219 + learn_l1..l5 219)
 │   └── scripts/                   # 运维脚本(dev/data) + audit_learn_docs
 ├── frontend/                      # React 前端
 │   └── src/
@@ -495,7 +494,7 @@ VRstaff/
 | 后端 | Python 3.11 + FastAPI + structlog |
 | 前端 | React 18 + Ant Design 5 + @ant-design/x + Zustand + TypeScript + Vite |
 | 持久化 | SQLite(对话 / traces / checkpoint / 任务域六表)+ AsyncSqliteSaver |
-| 评估 | RAGAS(占位)+ 启发式规则引擎 + LLM Judge + 48 意图 + 9 任务黄金集 |
+| 评估 | RAGAS(占位)+ 启发式规则引擎 + LLM Judge + 包黄金集 48 + 任务黄金集 9 |
 | 容器 | Docker Compose |
 | 代码质量 | ruff + pytest(2080 tests)+ vitest(281 tests)+ pre-commit |
 | 前端字体 | Outfit Variable + JetBrains Mono(自托管, 离线可跑) |

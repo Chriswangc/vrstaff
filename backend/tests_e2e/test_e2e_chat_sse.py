@@ -116,9 +116,10 @@ class TestChatSse:
         带 employee_id (不带 task_id) 的请求是员工工作台的普通闲聊,
         曾因 `task_id` 单判据而整轮退回通用 supervisor。
 
-        ⭐ 切片 2 起这类请求**不再显式 503**（决策 71 的闸门在
+        ⭐ 切片 2 起这类请求**不再显式 503**（决策 71 的闸门当时在
         `backend/app/api/migration.py::chat_identity_restore_in` 里
-        对 `employee_id` 放行）⇒ 本用例**摘掉 xfail 转正**。
+        对 `employee_id` 放行；⭐ **该模块已在切片 4 · 4-1 整份删除**
+        ⇒ 现在端点一律先走鉴权）⇒ 本用例**摘掉 xfail 转正**。
 
         ⚠️ 断言口径：内核的 SSE 事件族是
         **token / step / sources / interrupt / done / replace**（规约决策 11）——

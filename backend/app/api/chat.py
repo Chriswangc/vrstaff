@@ -38,20 +38,17 @@ from app.api.conversation import (
     set_pending_interrupt,
 )
 from app.api.deps import UserContext, get_current_user
-from app.api.migration import SliceChatIdentityRoute
 from app.kernel.state import create_kernel_state
 from app.retrieval.context_index import numbered_entries
 from app.utils.security import mask_sensitive
 
-# ⭐ 切片 1 的**请求体身份闸门**（决策 71）：带 `employee_id`（员工对话，
-#   切片 2 回来）或 `task_id`（任务身份对话，切片 3 回来）的对话一律 503。
-#   ⚠️ 闸门是**路由类**而不是端点体里的 if —— 闸门必须**先于鉴权**
-#     且**随 router 走**（最小测试应用里也生效）。
-router = APIRouter(
-    prefix="/api/chat",
-    tags=["chat"],
-    route_class=SliceChatIdentityRoute,
-)
+# ⭐ 切片 4：迁移期结束 ⇒ **停用闸门机制彻底摘除**。
+#   切片 1 的「请求体身份闸门」（决策 71）曾把带 `employee_id`（切片 2 恢复）
+#   或 `task_id`（切片 3 恢复）的对话显式 503 ⇒ 现在两者都活着 ⇒
+#   闸门只剩一个**永不触发**的路由类 ⇒ 纯负担（每个请求多走一层包装）。
+#   ⇒ 路由恢复默认的 `APIRoute`；「闸门不许复活」由守卫钉住
+#   （backend/tests/test_migration_gate_retired_guard.py）。
+router = APIRouter(prefix="/api/chat", tags=["chat"])
 
 
 class ChatRequest(BaseModel):
@@ -1112,10 +1109,10 @@ async def chat(
             media_type="text/event-stream",
         )
 
-    # ⭐ 切片 1：**员工对话**与**任务身份对话**的停用闸门在**路由类**上
-    #   （`SliceChatIdentityRoute`，见 app/api/migration.py）—— 判据在
-    #   **请求体**里（employee_id / task_id），不是路径 ⇒ 路径闸门看不见它。
-    #   ⚠️ 这里**不再**重复判一次：一个行为只能有一个生产点。
+    # ⭐ 切片 4：员工对话与任务身份对话的**停用闸门已彻底摘除** ⇒
+    #   带 `employee_id` / `task_id` 的对话与普通对话**同款**处理。
+    #   ⚠️ 身份相关的授权判据在**端点体**里（`_authorize_task_chat`）——
+    #     一个行为只有一个生产点。
     #   ⚠️ 普通对话（无身份）不受影响 ⇒ 鉴权照旧，不会把「登录过期」
     #     错报成「功能升级中」。
 

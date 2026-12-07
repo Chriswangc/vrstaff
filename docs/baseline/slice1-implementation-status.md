@@ -1913,6 +1913,102 @@ RESULT: ERR-SYS5001 / 分类: PAY / 级别: error / 原因: 支付回调签名�
 
 ---
 
+## 2.32 ⭐ 2026-12-07 第十三轮：切片 4 · 4-1 —— **迁移闸门机制彻底摘除**（规约决策 71 收尾）
+
+### (1) 为什么现在摘
+
+切片 3 之后 `DISABLED_PATHS` 已空 ⇒ 闸门**永不触发** ⇒ 剩下的只有负担：
+
+| 负担 | 表现 |
+|---|---|
+| 后端 | 每个请求多走一层 `route_class` 路由包装（一个**永不触发**的分支） |
+| 前端 | 一整套迁移态契约 + store 状态位 + 提示组件 + 样式段 + 4 处 503 分支 |
+
+切片 1 当初留它的理由是「迁移期结束前，别让人以为功能没了」⇒ 现在这个理由**过期**了。
+
+⇒ 切片 4（清理与收尾）把它**连根拔掉**。
+
+### (2) 删了什么 / 改了什么
+
+| 类别 | 文件 | 处理 |
+|---|---|---|
+| 后端闸门模块 | `backend/app/api/migration.py`（209 行） | **整份删** |
+| 后端路由类 | `app/api/tasks.py` / `app/api/chat.py` 的 `route_class=SliceDisabledRoute` / `SliceChatIdentityRoute` | 回到默认 `APIRouter(...)` ⇒ 路由类是默认 `APIRoute` |
+| 后端守卫 | `backend/tests/test_slice1_migration_gate.py`（23 条） | **删**（前提已消失：停用清单已空） |
+| 后端 e2e | `backend/tests_e2e/test_e2e_migration_gate.py` | **删** |
+| 前端契约 | `frontend/src/api/migration.ts`（71 行） | **删**（`MigrationError` / `isMigrationError` / `parseMigrationInfo` 一并退场） |
+| 前端组件 | `frontend/src/components/MigrationNotice.tsx`（43 行） | **删** |
+| 前端状态位 | `frontend/src/stores/{office,workforce}.ts` 的 `migration` 槽位 + 4 处 `isMigrationError` 分支 | **删** |
+| 前端渲染分支 | `frontend/src/components/{EmployeesRoster,VirtualOffice,WorkforceView}.tsx` | **删** |
+| 前端 API 层 | `frontend/src/api/client.ts` 的 503 迁移分支 | **删** |
+| 前端样式 | `frontend/src/styles/tokens.css` 的 `.migration-notice*` 段 | **删** |
+| 前端守卫 | `frontend/tests/migrationState.test.tsx`（11 条） | **删** |
+| 变异注册表 | `backend/scripts/dev/probe_slice1_e2e_red.py` 里 10 条迁移期变异 | **摘**（目标文件已不存在 ⇒ 变异必然 no-op） |
+
+### (3) ⭐ 新守卫：守的是「**不许复活**」，不是「已经删掉」
+
+> 删掉机制很容易，**静默复活**才是真风险：
+> 后端有人再加一个 `route_class=SliceDisabledRoute` ⇒ 又多一层包装，而清单早已清空 ⇒ 闸门是**死的**（不报错、不生效）⇒ 纯属负担；
+> 前端有人再加 `isMigrationError` 分支 ⇒ 界面多一个**永不出现**的槽位 ⇒ 而「取不到 / 退役 / 0」三态语义全乱。
+
+| 守卫 | 条数 | 守住的性质 | 自证红 |
+|---|---|---|---|
+| `backend/tests/test_migration_gate_retired_guard.py` | **9** | 闸门模块不存在 / 产品代码无闸门标记 / 无迁移载荷字面量 / ⭐**任何 router 都不许挂 `route_class=`**（闸门的唯一挂载点）/ chat+tasks 的路由类是默认 `APIRoute` / 前端契约模块与提示组件不存在 / 前端无闸门标记 / store 无 `migration` 槽位 | `backend/scripts/dev/probe_migration_gate_retired_red.py` —— **7/7 变红** |
+| `frontend/tests/migrationGateRetired.test.ts` | **5** | 前端同上（**样式层单列一条**） | `frontend/scripts/dev/probe_migration_gate_retired_red.mjs` —— **4/4 变红** |
+
+⭐ 纪律（新增）：**摘机制必须同时用新守卫钉住「不许复活」** ——
+「删了就没了」不是安全，是把删掉当成了证据。
+
+### (4) ⚠️ 本轮**当场抓到**的两个真缺陷（都是「假绿」）
+
+1. ⭐ **守卫的扫描根算错 = 空判据 = 假绿**：新守卫写成 `parents[2]` ⇒ 扫的是 `REPO/app`（**不存在**）
+   ⇒ **9 条全绿，但什么都没查**。探针第一轮「一条都没红」当场暴露 ⇒ 改为 `parents[1]`（= `REPO/backend`）。
+   ⇒ 纪律：**守卫的扫描根必须自己验一次**；探针第一轮全绿就是「扫错目录」的信号。
+   ⇒ 同族纪律：**探针副本布局必须与真实布局同构**（守卫用 `parents[N]` 定位根 ⇒ 副本里守卫文件必须在 `<root>/backend/tests/`）。
+2. ⭐ **标记表比扫描面宽 = 标记成了空判据**：守卫的标记表里有 `migration-notice`（**CSS 类名**），
+   但扫描函数只收 `.ts/.tsx` ⇒ 「样式层复活」这条性质**没人守** ⇒ 探针 M7 变红失败当场暴露
+   ⇒ 扫描面补上 `.css`。
+   ⇒ 同族纪律：**锚点失效的变异 = no-op，比没有变异更危险**。
+
+### (5) 本轮**实测**的账
+
+- 新后端守卫 **9 条真绿**（修掉第 (4) 条的假绿之后）；新前端守卫 **5 条** + `uxv7ClassNameGuard` **9 条**通过。
+- 探针：后端 **7/7 变红**、前端 **4/4 变红**（前端探针按仓库既有惯例就地改 + `finally`
+  写回原始字节 + **还原自检**）。
+- ruff 通过（自动修 3 处：未用 import ×2 + import 排序 ×1）/ mypy（**130 文件**）通过。
+- ⭐ **变异锚点复核**：**941 条全部恰好命中 1 次**。
+- ⭐ **覆盖矩阵同步**：`backend/tests/data/backend_case_coverage.json` 重生成
+  （受管 109 / 登记 394 / 豁免 415 / 待补测 395）⇒ 矩阵守卫 **23 条全绿**。
+  （被删的旧闸门守卫**本来就没进矩阵** ⇒ 无过期登记要清。）
+- 前端：typecheck（src + tests）通过；vitest **119 文件 / 1064 条全绿**
+  （切片 3 是 1070 ⇒ −11 条已删迁移态 + 5 条新退役守卫 = 1064，数字自洽）。
+- ⭐ **e2e 离线档**：**64 passed / 10 skipped / 0 failed**（167s）。
+  10 条 skip 全是**真模型冒烟**（离线档跑假 LLM 是假绿 ⇒ 主动跳过）。
+  比切片 3 少 22 条 ⇒ 正是被删的 `test_e2e_migration_gate.py` 的 **22 条**用例。
+- ⭐ **后端全量 4 段**（`scripts/dev/run_tests_safe.ps1`）：core **3080 passed / 5 skipped**、
+  evaluation **134**、learn12 **51**、learn345 **168** ⇒ **3433 passed / 0 failed**（约 19 分钟）。
+- ⚠️ **全量里抓到 1 条真失败**（第一次跑 core 时）：`tests/test_readme_frontend_truth_guard.py::
+  test_readme_test_counts_are_not_inflated` —— 前端删了 11 条用例 ⇒ README 徽章里
+  写死的条数**吹大了** ⇒ 守卫变红。修法：**不手写数字**，跑
+  `python -m scripts.dev.readme_test_counts --write` 重生成 `docs/test-counts.json` + README
+  （后端 3438 = L0 3219 + L1~L5 219；前端 1132）。
+  ⇒ 纪律：**文档里的测试条数是生成产物**，手改必红。
+- ⭐ 顺手修掉 README 里另外 **3 条已失真的事实**（同一个守卫族）：
+  ① `mcp_servers/` 还写「4 个 demo MCP server」⇒ 实际只剩内置 `workspace` / `shell`；
+  ② 目录树里还有已删的 `demo_e2e_mcp.py`（切片 2 · 2d 已删）；
+  ③ 三处「48 **意图**黄金集」⇒ 意图识别已删，实际是**包黄金集**（`packs/<id>/eval/golden.yaml`，48 条）。
+
+### (6) ⛔ 本轮**没做**什么（边界写在前面，别让人误读）
+
+- ⛔ **切片 4 的其余四块未开工**：4-2 删尽死代码 / 4-3 AGENTS.md 瘦到 ≤600 行 +
+  旧面试文档归档 + 新写 `docs/architecture.md` / 4-4 评测迁移收尾 + CI 口径 / 4-5 终测标尺落盘。
+- ⛔ **浏览器级 e2e（Playwright）仍未在本机跑过**（需完整栈）⇒ 4 份审批相关 spec 仍 skip（**skip ≠ 通过**）。
+- ⛔ **48 条真模型档**仍被配额 429 挡住；⛔ **向量路不可用**（4.5GB 模型未下载）；
+  ⛔ **包图谱种子没进真 Neo4j**；⛔ **token ≤ 基线 60% 的基线数仍缺**。
+- ⛔ **任务路径上的降级侧车仍没有产出方**（内核那张图的侧车不在任务路径上）。
+
+---
+
 ## 3. 尚未完成（切片 1 的剩余部分）
 
 | 项 | 内容 | 阻塞/前置 |

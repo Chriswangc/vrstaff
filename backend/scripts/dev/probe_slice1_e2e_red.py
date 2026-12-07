@@ -68,18 +68,6 @@ MUTATIONS: list[tuple[str, list[tuple[str, list[tuple[str, str]]]], str]] = [
         )])],
         "tests_e2e/test_e2e_health_auth.py::TestAuthFlow::test_garbage_token_401",
     ),
-    (
-        "停用闸门完全失效（停用端点不再 503）",
-        [("app/api/migration.py", [(
-            "            restore_in = disabled_restore_in(request.url.path)\n"
-            "            if restore_in:\n"
-            "                return migration_response(restore_in)\n",
-            "            restore_in = disabled_restore_in(request.url.path)\n"
-            "            if False:\n"
-            "                return migration_response(restore_in)\n",
-        )])],
-        "tests_e2e/test_e2e_health_auth.py::TestAuthFlow::test_disabled_endpoint_returns_503_not_401",
-    ),
     # ---------- RBAC：权限层仍在，必须真的拦得住 / 放得过 ----------
     (
         "权限层变成「一律拒绝」（有权限的角色也进不去）",
@@ -176,117 +164,6 @@ MUTATIONS: list[tuple[str, list[tuple[str, list[tuple[str, str]]]], str]] = [
             "        permissions=[],\n",
         )])],
         "tests_e2e/test_e2e_health_auth.py::TestRbac::test_role_permission_matrix_is_visible_over_http",
-    ),
-    # ---------- 迁移闸门：前缀匹配 + 枚举 + 先于鉴权 + 不许越界 ----------
-    (
-        "停用前缀不再前缀匹配（子路径漏网）",
-        [("app/api/migration.py", [(
-            '        if path == prefix or path.startswith(prefix + "/"):\n',
-            '        if path == prefix:\n',
-        )])],
-        "tests_e2e/test_e2e_migration_gate.py::TestDisabledPathsReturn503::test_registered_sub_path_is_also_503",
-    ),
-    (
-        "停用闸门完全失效（枚举守卫失守）",
-        [("app/api/migration.py", [(
-            "            restore_in = disabled_restore_in(request.url.path)\n"
-            "            if restore_in:\n"
-            "                return migration_response(restore_in)\n",
-            "            restore_in = disabled_restore_in(request.url.path)\n"
-            "            if False:\n"
-            "                return migration_response(restore_in)\n",
-        )])],
-        "tests_e2e/test_e2e_migration_gate.py::TestEveryRegisteredDisabledRouteIs503::test_every_registered_disabled_route_returns_503",
-    ),
-    (
-        "闸门改成「先鉴权后停用」（admin 拿到真实端点而不是 503）",
-        [("app/api/migration.py", [(
-            "            restore_in = disabled_restore_in(request.url.path)\n"
-            "            if restore_in:\n",
-            "            restore_in = disabled_restore_in(request.url.path)\n"
-            '            if restore_in and not request.headers.get("authorization"):\n',
-        )])],
-        "tests_e2e/test_e2e_migration_gate.py::TestDisabledPathsIgnoreRole::test_admin_gets_503_not_403",
-    ),
-    (
-        "闸门越界到管理端点（停用清单加 /api/admin + admin router 挂闸门）",
-        [
-            ("app/api/migration.py", [(
-                '    ("/api/employees", "slice-2"),\n',
-                '    ("/api/employees", "slice-2"),\n'
-                '    ("/api/admin", "slice-2"),\n',
-            )]),
-            ("app/api/admin.py", [
-                (
-                    "from app.api.deps import UserContext, require_permission\n",
-                    "from app.api.deps import UserContext, require_permission\n"
-                    "from app.api.migration import SliceDisabledRoute\n",
-                ),
-                (
-                    'router = APIRouter(prefix="/api/admin", tags=["admin"])\n',
-                    'router = APIRouter(\n'
-                    '    prefix="/api/admin", tags=["admin"], route_class=SliceDisabledRoute\n'
-                    ")\n",
-                ),
-            ]),
-        ],
-        "tests_e2e/test_e2e_migration_gate.py::TestLivePathsKeepWorking::test_admin_users_is_not_503",
-    ),
-    (
-        "闸门越界到文档端点（停用清单加 /api/documents + documents router 挂闸门）",
-        [
-            ("app/api/migration.py", [(
-                '    ("/api/employees", "slice-2"),\n',
-                '    ("/api/employees", "slice-2"),\n'
-                '    ("/api/documents", "slice-2"),\n',
-            )]),
-            ("app/api/documents.py", [
-                (
-                    "from app.api.deps import UserContext, get_current_user, require_permission\n",
-                    "from app.api.deps import UserContext, get_current_user, require_permission\n"
-                    "from app.api.migration import SliceDisabledRoute\n",
-                ),
-                (
-                    'router = APIRouter(prefix="/api/documents", tags=["documents"])\n',
-                    'router = APIRouter(\n'
-                    '    prefix="/api/documents", tags=["documents"], route_class=SliceDisabledRoute\n'
-                    ")\n",
-                ),
-            ]),
-        ],
-        "tests_e2e/test_e2e_migration_gate.py::TestLivePathsKeepWorking::test_documents_is_not_503",
-    ),
-    (
-        "迁移载荷不再是扁平的（前端要多剥一层）",
-        [("app/api/migration.py", [(
-            '    return {"error": "migrating", "slice": SLICE, "restore_in": restore_in}\n',
-            '    return {"detail": {"error": "migrating", "slice": SLICE, "restore_in": restore_in}}\n',
-        )])],
-        "tests_e2e/test_e2e_migration_gate.py::TestDisabledPathsReturn503::test_path_is_503_with_migration_payload",
-    ),
-    (
-        "普通对话也被闸门误伤（identity 闸门判据放宽）",
-        [("app/api/migration.py", [(
-            '    if payload.get("employee_id"):\n',
-            '    if True:\n',
-        )])],
-        "tests_e2e/test_e2e_migration_gate.py::TestLivePathsKeepWorking::test_plain_chat_is_not_503",
-    ),
-    (
-        "员工对话不再被停用（identity 闸门漏判）",
-        [("app/api/migration.py", [(
-            '    if payload.get("employee_id"):\n',
-            '    if False:\n',
-        )])],
-        "tests_e2e/test_e2e_migration_gate.py::TestIdentityChatGate::test_employee_chat_is_503",
-    ),
-    (
-        "任务身份对话不再被停用（identity 闸门漏判）",
-        [("app/api/migration.py", [(
-            '    if payload.get("task_id"):\n',
-            '    if False:\n',
-        )])],
-        "tests_e2e/test_e2e_migration_gate.py::TestIdentityChatGate::test_task_chat_is_503",
     ),
 ]
 

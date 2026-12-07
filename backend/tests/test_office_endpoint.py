@@ -10,7 +10,8 @@ test_office_endpoint.py — 虚拟办公室「工作态」语义守卫（切片 
 切片 1 决策 71: 被停用的功能**显式返回 503 + 迁移标记**
 ⇒ `GET /api/office` 与 `GET /api/office/{employee_id}` 现在恒 503
 ⇒ 任何走 HTTP 的办公室断言都会变成"断言 503"—— 那是**停用闸门**的活,
-   由 `tests/test_slice1_migration_gate.py` 接管。
+   ⭐ 切片 4 起停用闸门机制已彻底摘除 ⇒ 端点一律先走鉴权；
+   「闸门不许复活」由 `tests/test_migration_gate_retired_guard.py` 守。
 
 但这个文件守的是**活着的**语义（办公室降级语义在承重墙清单里）:
   - 端点通了但把"查询失败"显示成"全员空闲" —— 那是**骗人**, 不是功能。

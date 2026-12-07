@@ -61,8 +61,6 @@ const ALLOWED_DASH: Record<string, string> = {
     'chat.css · 侧栏面板的两种形态 (嵌入/独立), 是词不是缩写',
   'side-panel--standalone':
     'chat.css · 同上',
-  'migration-notice--compact':
-    'tokens.css · 迁移态提示的两种形态 (整块说明/一行横幅), 是词不是缩写',
 }
 
 /* ── 工具 ────────────────────────────────────────────────────────── */

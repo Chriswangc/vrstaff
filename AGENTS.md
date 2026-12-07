@@ -10,10 +10,11 @@
   + `harness_patrol.py`（巡检）+ `webhook.py`（验签三态）。
   守卫 `backend/tests/tasks/test_harness_{budget,llm,run,scope}_guard.py`（70 条）
   + 探针 `scripts/dev/probe_harness_*_red.py`（**28/28 自证红**）。
-- ⭐ **迁移期结束**：`backend/app/api/migration.py::DISABLED_PATHS` **为空** ⇒
-  任务执行 / 审批 / 任务身份对话 / 名册 / 办公室 / 员工对话**全部恢复**（不再 503）。
-  守卫 `backend/tests/test_slice1_migration_gate.py`（23 条，**两头守**：清单真的是空的 +
-  已恢复的端点不许再回 503）+ 探针（**4/4 自证红**）。
+- ⭐ **迁移期结束**（切片 3）⇒ 任务执行 / 审批 / 任务身份对话 / 名册 / 办公室 / 员工对话
+  **全部恢复**（不再 503）；⭐ **切片 4 · 4-1 起闸门机制本身已彻底摘除**
+  （`app/api/migration.py` 连根拔掉，前端迁移态全退场）
+  ⇒ 新守卫 `backend/tests/test_migration_gate_retired_guard.py`（9 条，**守「不许复活」**）
+  + `frontend/tests/migrationGateRetired.test.ts`（5 条），探针 **7/7 + 4/4 自证红**。
 - ⭐ **删掉**：`app/tasks/{runner.py,trigger_inbox.py,trigger_filter.py}`（旧单步路径 + Trigger 管线）
   + 死旋钮 `super_agent.trigger` / `TRIGGER_LLM_MAX_PER_ROUND`（`app/` 下零读者）。
 - ⭐ **审批链的载体 = 包自带 EXTERNAL 档写工具**：`packs/it_support/tools/it_ticketing.py`
@@ -54,10 +55,9 @@
 | `backend/app/domain/`（`DomainProfile` 画像 + 岗位档案） | **领域包**：`backend/app/packs/`（`schema.json` + `packs/<id>/pack.yaml`）；名册由 `app/packs/employees.py` 从包派生 |
 | `app/retrieval/entity_linker.py` / `app/tasks/handoff.py` / `app/utils/decision_client.py` / `app/utils/judgment_thresholds.py` | 无（连带死代码） |
 
-**迁移期已结束（切片 3）**：停用清单（`backend/app/api/migration.py::DISABLED_PATHS`）
-**为空** ⇒ 任务执行、审批、任务身份对话、名册、办公室、员工对话**全部恢复**（不再 503）。
-闸门机制（路由类 + `{"error":"migrating","slice":3,"restore_in":...}` 载荷）**暂留** ——
-前端仍按载荷进迁移态；彻底摘除属**切片 4** 的清理范围。
+**迁移期已结束（切片 3）**：任务执行、审批、任务身份对话、名册、办公室、员工对话**全部恢复**（不再 503）。
+⭐ **闸门机制已在切片 4 · 4-1 彻底摘除**（后端路由类 + 503 迁移载荷 + 前端迁移态全退场）——
+「删了就没了」不是安全 ⇒ 另配**不许复活**的新守卫（见下表）。
 
 ⚠️ **本文件后半部分仍有大量描述旧编排的章节**（"编排深化"、"主管编排"、"意图边界口径"、
 `DomainProfile` 真相源、state 键守卫里的 `AgentState` 等）—— 它们描述的是**已删除的架构**，
@@ -70,11 +70,11 @@
 | 守什么 | 守卫在哪 |
 |---|---|
 | 内核（3 节点 / 状态键 / 工具契约 / 合规层 / 检索预算 / 中断恢复 / 路由缓存 / 线程记忆 / 降级侧车） | `backend/tests/kernel/` |
-| 迁移期 503 闸门 | `backend/tests/test_slice1_migration_gate.py` + `backend/tests_e2e/test_e2e_migration_gate.py` |
+| 迁移闸门**不许复活**（切片 4 已彻底摘除） | `backend/tests/test_migration_gate_retired_guard.py`（9 条）+ `frontend/tests/migrationGateRetired.test.ts`（5 条） |
 | LLM 调用预算 / 节点数 / 领域字面量（1.9 三条） | `backend/tests/test_llm_call_budget.py` / `test_graph_node_budget.py` / `test_domain_literal_scan.py` |
 | 工具结果注入 | `backend/tests/test_tool_result_injection_guard.py` |
 | 接入验收（最小 HR 包 / 名册·引用·条款·脱敏·转人工 / 零产品代码字面量） | `backend/tests_e2e/test_e2e_hr_pack_acceptance.py`（12 条）+ 探针 `backend/scripts/dev/probe_hr_pack_acceptance_red.py`（**6/6 自证红**） |
-| 前端迁移态 | `frontend/tests/migrationState.test.tsx` |
+| 前端迁移态**不许复活** | `frontend/tests/migrationGateRetired.test.ts`（5 条） |
 | 旧编排守卫的**逐条去向**（删了什么、为什么、迁到哪） | `docs/baseline/slice1-triage-{A,B,C,D,E}.md` + `docs/baseline/guard-ledger.md` |
 
 ⚠️ **切片 1 收尾（2026-12-06）的三条账目**（别只看代码，账要看这里）：
@@ -148,7 +148,7 @@ VRstaff/
 │   │   ├── kg/         # Neo4j Schema/建图/查询 + entity_provenance.py（实体来源: 导入写入/启动回填/删除摘除）
 │   │   ├── retrieval/  # Milvus/BM25/Reranker/Text2Cypher/GraphRAG + mcp_client（工具发现/适配）
 │   │   ├── ingestion/  # 文档导入流水线: parser/chunker/extractor/ingest
-│   │   ├── api/        # FastAPI SSE 真流式对话 + migration.py（⭐ 迁移闸门）+ traces/文档/图谱/大盘
+│   │   ├── api/        # FastAPI SSE 真流式对话 + traces/文档/图谱/大盘
 │   │   │              # + tasks.py（任务/审批 REST + webhook + 巡检）
 │   │   ├── observability/ # ⭐ 自建 trace: TraceCallbackHandler + agent_traces 表（FinOps）
 │   │   ├── auth/       # JWT 认证（jwt_handler/password/providers/user_repo）
@@ -265,7 +265,10 @@ cd backend && python scripts/download_models.py
 - **HITL**: 内核的 `ask_user` **工具**触发 `interrupt()` 挂图（状态持久化）→ SSE `interrupt` 事件下发追问 → 用户回复 → 后端检测挂起态走 `Command(resume)` 恢复。⚠️ 旧口径的"诊断 ReAct 门 + 诊断预算壳 + 诊断记忆"已随旧编排删除（切片 1）
 - **多轮记忆**: `AsyncSqliteSaver`（thread_id=conversation_id）承载会话状态，**checkpointer 库文件按包 id 隔离**；⚠️ 同步 SqliteSaver 在 astream_events/ainvoke 下直接 NotImplementedError。生产入口一律 `await get_kernel_graph_async()`（`get_kernel_graph()` 同步版无 checkpointer，仅测试）
 - **真流式** (`api/chat.py: _iter_graph_events`): `astream_events(v2)` 监听 `on_chat_model_stream`。⚠️ **token 来自 `utils/llm.py` 的 `streaming=True`**，不是来自 Agent 的 `astream()` —— 后者已于 2026-09-30 删除：LangGraph 对普通对象节点**只调 `__call__`**（探针实测），它那段"切块 + sleep"只是模拟流式，留着会让人以为可以删 `streaming=True`
-- **⭐ 迁移期闸门** (`api/migration.py`): ⭐ **切片 3 起停用清单为空**（`DISABLED_PATHS = ()`，`SLICE = 3`）⇒ **迁移期结束**，任务执行 / 审批 / 任务身份对话**全部恢复**（不再 503）。⚠️ 闸门机制本身（路由类 + `{"error":"migrating","slice":3,"restore_in":...}` 载荷，**先于鉴权**）**暂留** ⇒ 彻底摘除属**切片 4** 的清理范围（前端仍按 503 载荷进迁移态）。守卫 `tests/test_slice1_migration_gate.py`（23 条，**两头守**：清单真的是空的 + **已恢复的端点不许再回 503**）+ `tests_e2e/test_e2e_migration_gate.py`（真实进程）
+- ⭐ **迁移期闸门已彻底摘除**（切片 3 清单清空 → 切片 4 · 4-1 连根拔掉）：`api/migration.py` **不存在**，
+  路由不再挂 `route_class=`，后端不再吐 `{"error":"migrating",...}` 载荷，前端不再有迁移态契约 /
+  状态位 / 提示组件 / 样式段。⇒ 守「**不许复活**」：`tests/test_migration_gate_retired_guard.py`（9 条）
+  + `frontend/tests/migrationGateRetired.test.ts`（5 条），探针 **7/7 + 4/4 自证红**。
 - **领域包** (`packs/`): `packs/<id>/pack.yaml` 声明 id / 欢迎语 / 推荐问题 / 条款 / 转人工受理组 / 岗位 / 图谱 schema；`app/packs/loader.py` 做字段级校验（不一致 = 拒绝加载，**不降级**）；存储按包 id 隔离（向量集合 / BM25 索引 / checkpointer 库文件）
 - **LLM 调用预算**: 典型问答 **2 次**（一次工具循环的模型步 + 一次作答），不多不少。守卫 `tests/test_llm_call_budget.py`（A 结构判据 + B 名册判据 + C 动态判据：HTTP 接缝 + 假 LLM 剧本 ⇒ 总调用数 == 2）。⚠️ **「2 次」有前提**：剧本固定为「恰好一次检索」**且语料已进索引**（决策 47 的启动期导入）；检索恒空时模型会反复换词再检索 ⇒ **实测打满到 10 次** ⇒ 那个数字不成立（台账 §2.20）
 - **⭐ 包文档启动期导入**（规约决策 47）: `app/main.py::_import_pack_documents` 在 lifespan 里跑；阶段由 `VRSTAFF_PACK_IMPORT_STAGES` 控制（`bm25` / `vectors` / **`graph`**（切片 2c：按包写图谱种子），**pytest 进程默认全关** ⇒ 否则每个 TestClient 启动都写生产数据目录）。词法路（BM25）**不依赖 Milvus 与嵌入模型** —— 包内文档是磁盘上的文件（`app/packs/docindex.py`），所以最小部署（无 Milvus、无模型）也有语料。守卫 `tests/test_pack_import_wiring_guard.py`（AST 查接线）+ `tests/test_pack_switch_isolation.py`（切包不串味）

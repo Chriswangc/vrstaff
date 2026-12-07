@@ -1026,39 +1026,6 @@ html {
   font-size: var(--text-sm);
 }
 
-/* ---------- 迁移态提示（MigrationNotice, 切片 1 停用闸门） ----------
-   ⭐ 住 tokens.css 的判据: 被 ≥2 个视图消费(office / employees / workforce)
-   且不属于任何单一视图语义 ⇒ 全局基础层, 不进 views/*.css。
-   ⚠️ 刻意**不用**错误色: 迁移态不是故障(红色错误框会让人以为系统坏了),
-   用中性描边 + 次要文字 —— 安静但看得见。 */
-.migration-notice {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  padding: var(--space-12);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-md);
-  background: var(--bg-subtle);
-  color: var(--text-tertiary);
-  font-size: var(--text-sm);
-}
-
-.migration-notice--compact {
-  flex-direction: row;
-  align-items: baseline;
-  gap: var(--space-8);
-  padding: var(--space-8) var(--space-12);
-}
-
-.migration-notice-title {
-  color: var(--text-secondary);
-  font-weight: var(--font-weight-medium);
-}
-
-.migration-notice-detail {
-  color: var(--text-tertiary);
-}
-
 /* ---------- KPI 行交错入场 ---------- */
 .kpi-row .kpi-card {
   animation: rise-in var(--motion-slow) var(--ease-out-expo) both;

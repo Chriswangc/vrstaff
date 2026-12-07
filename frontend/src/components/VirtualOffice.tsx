@@ -35,7 +35,6 @@ import {
 } from '@ant-design/icons'
 import OfficeScene, { OFFICE_ROW_MODIFIERS } from './OfficeScene'
 import PageEmpty from './PageEmpty'
-import MigrationNotice from './MigrationNotice'
 import { computeOfficeFit } from './officeFit'
 import { useOfficeStore } from '../stores/office'
 import { useNavigationStore } from '../stores/navigation'
@@ -86,7 +85,6 @@ export default function VirtualOffice() {
   const employees = useOfficeStore((s) => s.employees)
   const loading = useOfficeStore((s) => s.loading)
   const error = useOfficeStore((s) => s.error)
-  const migration = useOfficeStore((s) => s.migration)
   const degraded = useOfficeStore((s) => s.degraded)
   const lastUpdatedAt = useOfficeStore((s) => s.lastUpdatedAt)
   const loadOverview = useOfficeStore((s) => s.loadOverview)
@@ -282,18 +280,6 @@ export default function VirtualOffice() {
   // ⭐ 公告板上的"最近更新"时刻。拿不到就是 null ⇒ **不显示这一项**
   //   (显示成"最近更新 --:--:--"等于凭空造了一个时刻)。
   const updatedAt = useMemo(() => formatClock(lastUpdatedAt), [lastUpdatedAt])
-
-  // ⭐ 切片 1：**迁移态**（决策 71 的停用闸门）——
-  //   办公室端点在切片 1 被停用（503 + 迁移标记）。
-  //   ⚠️ 必须排在下面的「取不到」分支**之前**：迁移态不是故障，
-  //     更不是「全员空闲」⇒ 两者都不能拿来当办公室的替身。
-  if (migration) {
-    return (
-      <div className="office-page">
-        <MigrationNotice info={migration} />
-      </div>
-    )
-  }
 
   // ⭐ 概览失败 → 显式错误态。**不渲染"全员空闲"**。
   if (error && employees.length === 0) {

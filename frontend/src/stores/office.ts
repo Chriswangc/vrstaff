@@ -29,7 +29,6 @@ import {
   type OfficeEmployee,
   type OfficeEmployeeDetail,
 } from '../api/office'
-import { isMigrationError, type MigrationInfo } from '../api/client'
 
 /** 轮询间隔(ms)。⭐ 10s: 30s 的节拍下动画基本感知不到。 */
 export const OFFICE_POLL_INTERVAL_MS = 10_000
@@ -42,16 +41,6 @@ interface OfficeState {
    *   有 error 时界面必须显式报错, 绝不渲染成"全员空闲"。
    */
   error: string | null
-  /**
-   * ⭐ **迁移态**（切片 1 停用闸门，决策 71）。
-   *
-   * 办公室端点在切片 1 被停用（503 + 迁移标记）⇒ 这不是「故障」，
-   * 也不是「全员空闲」⇒ 必须显式摆出「正在升级」，让界面说真话。
-   *
-   * ⚠️ 与 `error` **分开**：迁移态不是错误（不该弹红色错误框），
-   *   故障也不是迁移（真故障必须照旧报错）⇒ 两者不能共用一个槽位。
-   */
-  migration: MigrationInfo | null
   /** 后端是否把上游判据说成不可信(degraded) */
   degraded: boolean
   lastUpdatedAt: string | null
@@ -80,7 +69,6 @@ export const useOfficeStore = create<OfficeState>((set, get) => ({
   employees: [],
   loading: false,
   error: null,
-  migration: null,
   degraded: false,
   lastUpdatedAt: null,
   selectedEmployeeId: null,
@@ -102,7 +90,6 @@ export const useOfficeStore = create<OfficeState>((set, get) => ({
         employees: res.employees,
         degraded: res.degraded,
         error: null,
-        migration: null,
         loading: false,
         lastUpdatedAt: new Date().toISOString(),
       })
@@ -110,11 +97,6 @@ export const useOfficeStore = create<OfficeState>((set, get) => ({
       if (seq !== overviewSeq) return
       // ⚠️ 失败时**保留**上一次的数据(可能还是对的), 但把 error 摆出来。
       //   界面上"数据旧了"与"取不到"是两件事, 后者必须被看见。
-      // ⭐ 迁移态(切片 1 停用)不是故障 ⇒ 单独一个槽位, 不占用 error。
-      if (isMigrationError(e)) {
-        set({ migration: e.info, error: null, loading: false })
-        return
-      }
       set({ error: e?.message ?? String(e), loading: false })
     }
   },

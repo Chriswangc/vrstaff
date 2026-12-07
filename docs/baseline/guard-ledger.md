@@ -70,6 +70,7 @@
 | deepagents | 2 | `tests/agents/test_deep_employee.py` |
 | 员工节点 / handoff / 岗位 profile | 2 | `tests/graph/test_employee_nodes.py`、`tests/graph/test_employee_tools.py`、`tests/tasks/test_handoff.py`、`tests/test_transfer_handoff.py` |
 | 拓展管理写接口 | 2 | `frontend/tests/extensionStatus.test.ts`、`frontend/e2e/extensions.spec.ts` |
+| 迁移闸门机制（503 + 迁移载荷 + 前端迁移态） | 4 | ✅ **已删（切片 4 · 4-1）**：`backend/tests/test_slice1_migration_gate.py`（23 条）、`backend/tests_e2e/test_e2e_migration_gate.py`、`frontend/tests/migrationState.test.tsx`（11 条）⇒ 性质**换人接手**（见 §4 新两行：守「不许复活」而不是「已经删掉」） |
 
 ⚠️ **上表的「归属切片 1」各行已在 2026-12-06 全部执行完毕**（切片 1 收尾批），
 逐文件结论与「谁覆盖了它」见 §2.2 与 `docs/baseline/slice1-triage-{A,B,C,D,E}.md`；
@@ -184,11 +185,13 @@ SSE 入口、结构化输出不许硬编码 `json_schema`、名册由包派生�
 
 | 守卫 | 钉住的性质 | 自证红 |
 |---|---|---|
-| `tests/test_slice1_migration_gate.py`（**23 条**；⭐ **切片 3 整体重写**） | ⭐ **迁移期结束**（`SLICE=3` / `DISABLED_PATHS=()`）：① **清单真的是空的**；② ⭐ **已恢复的端点不许再回 503**（防回退 —— 只守①是**半边守卫**）；③ 载荷**扁平** + 字段顺序；④ 切片号；**枚举全量路由**逐条断言（漏网路由的兜底） | `scripts/dev/probe_migration_gate_red.py`（**4 个变异全红**；⭐ 切片 3 **整体重写** —— 旧四条变异随迁移期结束**全部失效**（锚点打空 ⇒ 探针永远报红/永远报绿）⇒ 换成新四条：清单被加回 / 任务身份对话重新停用 / 载荷改嵌套 / 切片号回退） |
+| `tests/test_slice1_migration_gate.py`（**23 条**；⭐ **切片 3 整体重写 → 切片 4 · 4-1 已删**） | ⭐ **迁移期结束**（`SLICE=3` / `DISABLED_PATHS=()`）：① **清单真的是空的**；② ⭐ **已恢复的端点不许再回 503**（防回退 —— 只守①是**半边守卫**）；③ 载荷**扁平** + 字段顺序；④ 切片号；**枚举全量路由**逐条断言（漏网路由的兜底） | `scripts/dev/probe_migration_gate_red.py`（**4 个变异全红**；⭐ 切片 3 **整体重写** —— 旧四条变异随迁移期结束**全部失效**（锚点打空 ⇒ 探针永远报红/永远报绿）⇒ 换成新四条：清单被加回 / 任务身份对话重新停用 / 载荷改嵌套 / 切片号回退） |
 | `tests/kernel/test_transfer_to_employee.py`（**20 条，切片 2**） | ⭐ **身份档与转接**（规约决策 6/7）：工具**包里声明了岗位才绑**；转接目标受岗位声明的 `handoff_to` 约束（`chief` = 转回主管）；**转接上限**生效；成功后 `current_employee` **写回 state**（否则是静默的身份漂移）；失败时**身份不变** | `scripts/dev/probe_transfer_to_employee_red.py`（**6 个变异全红**） |
 | `tests/evaluation/test_l3_chinese_tokenization.py`（**13 条**） | ⭐ **L3 对中文成立**：jieba 分词 + 逐内容词命中 + 停用词 + 单字过滤；⭐ **分词结果不受 import 顺序影响**（`bm25.py` 在 import 期改全局 jieba 词典 ⇒ 指标不可复现） | `scripts/dev/probe_l3_chinese_tokenization_red.py`（**6 个变异全红**） |
 | `tests/test_tool_result_injection_guard.py`（5 条） | 夹带指令的检索结果被判为不安全；**正常文档不被误判**（守卫够窄）；内核**真的**用上了这个检查 | `scripts/dev/probe_kernel_guards_red.py`（17 个变异，其中 2 条针对 tool_guard） |
 | `frontend/tests/migrationState.test.tsx`（11 条） | 客户端认得出迁移载荷；迁移态走**自己的槽位**（不占用 error）；真故障**不被**认成迁移态；界面说「升级中」而不是空态 | `frontend/scripts/dev/probe_migration_state_red.mjs`（4 个变异全红） |
+| `tests/test_migration_gate_retired_guard.py`（**9 条，切片 4 · 4-1 新**） | ⭐ **摘掉的闸门不许复活**（不是「已经删掉」）：闸门模块**不存在**；产品代码**无闸门标记**；**无迁移载荷字面量**；⭐ **任何 router 都不许挂 `route_class=`**（闸门长在**路由类**上 ⇒ 复活形态就是这个）；chat+tasks 的路由类是**默认 `APIRoute`**；前端契约模块与提示组件**不存在**；前端**无闸门标记**（含 **CSS** —— 标记表里有 `migration-notice` 而扫描面只收 `.ts/.tsx` ⇒ 那条标记本会是**空判据**）；store **无 `migration` 槽位**（前端「取不到 / 退役 / 0」三态不容第四态） | `scripts/dev/probe_migration_gate_retired_red.py`（**7 个变异全红**：闸门模块复活 / router 又挂 route_class / 又构造迁移载荷 / 前端契约复活 / 提示组件复活 / store 又有状态位 / 样式层又有类名） |
+| `frontend/tests/migrationGateRetired.test.ts`（**5 条，切片 4 · 4-1 新**） | 前端侧同上（**样式层单列一条** —— 前端守卫归前端管，与后端守卫**分工不重叠**） | `frontend/scripts/dev/probe_migration_gate_retired_red.mjs`（**4 个变异全红**） |
 | `tests/test_pack_switch_isolation.py`（7 条） | ⭐ **切包不串味**（切片 1 验收项第三条）：两个随仓库发布的包都在（IT 全功能参考包 + HR 最小包，规约决策 51）；导入产物**按包隔离**（各包索引里只有自己的条目 / 两个索引是两个文件）；检索层**只召回当前包**的文档 —— 用**故意混装两个包条目**的索引来测，否则「索引里本来就只有一个包」时归属判定写错也测不出来 | `scripts/dev/probe_pack_switch_isolation_red.py`（**6 个变异全红**；其中 2 条针对接线） |
 | `tests/test_pack_import_wiring_guard.py`（10 条） | ⭐ **规约决策 47 的接线还在**：启动流程**真的调用**导入器（**AST** 结构检查 —— 字符串搜会被注释与 docstring 骗过）；词法路**没有 Milvus / 没有嵌入模型也能**把包文档变成可检索索引；指纹幂等（第二次跳过）；**pytest 进程默认不导入**（否则每个 TestClient 启动都写生产数据目录）；E2E 显式开启词法路 | 同上（6 个变异里的 ⑤⑥ 两条专门打这条接线） |
 | `tests/evaluation/test_pack_golden_checks.py`（16 条，**新**） | ⭐ **新口径的判据本身**（规约决策 54）：条款覆盖（缺条款判红 / **未知条款 id 判红而不是跳过** / 与合规层**同款语义**）；脱敏（残留原始手机号判红 / 没期望时**不判**）；转人工落点（转错组判红 / 没期望时**不判**）；关键词；**分母为 0 的指标返回 `None`**（不是 0 也不是 100） | `scripts/dev/probe_pack_golden_checks_red.py`（**8 个变异全红**；含一条打"接线被拆回遗留 json"） |

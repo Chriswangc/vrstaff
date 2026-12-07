@@ -18,7 +18,8 @@
 名册端点 `/api/employees` 已被**停用闸门**关掉（恒 503 + 迁移标记,
 见 app/api/migration.py）⇒「注册表 → API 响应」那一段
 **随被停用的功能一起下线** —— 切片 2 恢复名册时会随新实现重写。
-（503 + 迁移载荷本身由 `tests/test_slice1_migration_gate.py` 接管。）
+（⭐ 切片 4 起停用闸门机制已彻底摘除 ⇒ 端点一律先走鉴权；
+「闸门不许复活」由 `tests/test_migration_gate_retired_guard.py` 守。）
 
 岗位声明的真相源也换了: 旧的 Python 岗位档案
 （`app/domain/employees.py` + `employees_profiles/*`）整层删除 ⇒
