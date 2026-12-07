@@ -76,9 +76,13 @@ CODE_SCAN_ROOTS = (
 
 #: ⭐ 豁免文件（相对仓库根）：这些文件**必须**提到旧文件名
 #:    —— 守卫自己（写判据）与探针（写变异）都属于此类。
+#:    ⚠️ 4-4b 的 CI 口径探针也在此列：它的变异之一就是
+#:    「CI 又引用了已删除的遗留评估集 / 已退役脚本」
+#:    ⇒ 要构造那条变异，**必须**写出那些文件名。
 EXEMPT_CODE_FILES = (
     "backend/tests/test_slice4_eval_truth_guard.py",
     "backend/scripts/dev/probe_slice4_eval_truth_red.py",
+    "backend/scripts/dev/probe_ci_eval_caliber_red.py",
 )
 
 #: 判定层金标（教学资产）的位置 —— 切片 4 · 4-4a 从 specs/ 搬进教学包
@@ -418,4 +422,10 @@ class TestRetiredDevScriptsDoNotComeBack:
         doc = REPO_ROOT / "docs" / "baseline" / "slice0-baseline.md"
         assert doc.exists(), "切片 0 基线表不见了"
         text = doc.read_text(encoding="utf-8")
-        assert "冻结" in text, "切片 0 基线表不再声明自己已冻结 ⇒ 它会被误当成现状表"
+        # ⚠️ 判据**必须够具体**：只查「冻结」二字出现过 ⇒ 一次提及就能过
+        #   （4-4a 给表加的抬头里也写着「冻结的历史快照」⇒ 替掉正文那句，
+        #    抬头那句还在 ⇒ 守卫照样绿 ⇒ 那条变异就成了装饰）。
+        # ⇒ 真正承载「不再刷新」这个意思的是**「不再刷新」**这句声明本身。
+        assert "不再刷新" in text, (
+            "切片 0 基线表不再声明自己被冻结 ⇒ 它会被误当成现状表"
+        )

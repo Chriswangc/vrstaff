@@ -121,20 +121,43 @@ jobs:
           pytest tests/learn_l1 tests/learn_l2 tests/learn_l3 tests/learn_l4 tests/learn_l5 \
             --tb=short -v
 
-      - name: Run Golden Set dry-run
+      # ⭐ 答案文本套件 · **结构档**（2026-12-07 切片 4 · 4-4b 改口径）:
+      #   真相源 = **领域包** `packs/<id>/eval/golden.yaml`（规约决策 53
+      #   「评估集随包走」）—— 不是仓库级 json（那份已在 4-4a 删除）。
+      #   ⚠️ `--dry-run` 只验**结构**（48 条的字段齐不齐、负向用例在不在）
+      #   ⇒ 它**不证明**"包里那份黄金集真的被执行器消费、断言真的执行了"
+      #   ⇒ 那半截由**下面的离线档跑批**补上。
+      - name: Run Golden Set dry-run (structure only)
         working-directory: backend
         run: |
           python -m app.evaluation.runner --dry-run
+
+      # ⭐ 答案文本套件 · **离线档跑批**（2026-12-07 切片 4 · 4-4b 新增）:
+      #   48 条**真的跑一遍**（假 LLM ⇒ 确定性、秒级、不花钱、不需要真模型）
+      #   ⇒ 「包里那份黄金集被执行器消费」在 CI 里**有证据**了,
+      #     且**确定性判据**（脱敏率 —— 一票否决那一档）在 CI 里真的生效。
+      #   ⚠️ 离线档的**内容指标不作结论**（产物带 verdict=wiring_verified_offline）
+      #     —— 内容质量要看**真模型档**, 那个需要 key, CI 里跑不了。
+      #   ⚠️ 产物写进 runner.temp ⇒ **不污染工作树**（CI 里没人看 docs/baseline/）。
+      - name: Pack golden set offline run (deterministic, no real LLM)
+        working-directory: backend
+        env:
+          JWT_SECRET_KEY: ${{ secrets.JWT_SECRET_KEY || 'ci-test-secret-key-must-be-32bytes' }}
+        run: |
+          python scripts/dev/run_pack_golden.py --mode offline \
+            --out "${{ runner.temp }}/pack-golden-offline.json"
 
       # ⭐ 动作守门套件进 CI (2026-10-21):
       #   它是**纯账本断言** —— 不跑图、不调 LLM、秒级完成, 却覆盖了
       #   审批闭环 / 风险档 / 幂等键 / 状态机这些最要紧的不变量。
       #   之前它只存在于"跑 --suite task"的命令行里, CI 从不执行 ——
       #   于是"最该做硬门禁的套件"反而在门外。
+      #   ⚠️ 真相源 = **仓库级** `specs/task-action-golden-set.json`
+      #     （切片 4 · 4-4a 归位）—— 它断言的是**动作账本**、跨岗位 ⇒
+      #     不能塞进某个包（那是分类错误）⇒ 与上面的答案文本套件**两个入口两个常量**。
       #   ⚠️ 多跳套件(--suite multihop)与派单注入套件已随切片 1.8-c 的旧编排
       #     一起删除(规约决策 83: 套件名只保留"黄金集"与"动作守门"两个),
-      #     对应的测试文件 tests/evaluation/test_multihop_suite.py 也已删除
-      #     ⇒ 这条注释原先指向的"确定性不变量已由该测试覆盖"已不成立。
+      #     对应的测试文件与评估集文件也已在切片 4 · 4-4a 一并删除。
       - name: Action guard suite (deterministic, no LLM)
         working-directory: backend
         env:
@@ -624,7 +647,7 @@ jobs:
     #     ⭐ 但摘条**只减条目** ⇒ 实测口径只会比上轮**更短** ⇒ 保留旧值是**偏保守**的。
     #   · 模型口径的最慢片本来就 > 平台上限 360 ⇒ 上限按平台上限截断,
     #     靠的是**实测口径**(231 分钟)兜底 —— 本批 -273 条不改变这个结构。
-    # @budget entries: 945
+    # @budget entries: 951
     # @budget baseline_seconds: 2303.7
     # @budget per_entry_seconds: 10.59
     # @budget safety_factor: 8

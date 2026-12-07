@@ -444,6 +444,7 @@
       "[7-AJ] 乐观并发：状态条件被旁路（非执行中的任务也会被改）"
     ]
   },
+  "tests/test_ci_eval_caliber_guard.py": {},
   "tests/test_ci_timeout_budget_backfill_guard.py": {
     "test_check_honors_explicit_artifact_but_default_still_uses_repo_record": [
       "[w9] CI 预算回填：--artifact 口子被架空"
@@ -2585,6 +2586,60 @@
       "file": "tests/test_chat_task_failure_guard.py",
       "kind": "pending",
       "reason": "8-AF 登记待补测：本文件 13 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），2 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_ci_eval_caliber_guard.py",
+      "case": "TestBothEvaluationSuitesRunInCI::test_action_guard_suite_is_in_ci",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 9 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4b] CI 口径守卫：CI 不再跑动作守门套件」「[4-4b] CI 口径守卫：CI 不再跑包黄金集的离线档跑批」「[4-4b] CI 口径守卫：CI 不再跑答案文本套件的结构检查」「[4-4b] CI 口径守卫：CI 又跑起已退役的多跳套件」「[4-4b] CI 口径守卫：变异有效性 job 整个没了」「[4-4b] CI 口径守卫：离线档产物写回工作树（不写 runner.temp）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_ci_eval_caliber_guard.py",
+      "case": "TestBothEvaluationSuitesRunInCI::test_answer_text_suite_dry_run_is_in_ci",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 9 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4b] CI 口径守卫：CI 不再跑动作守门套件」「[4-4b] CI 口径守卫：CI 不再跑包黄金集的离线档跑批」「[4-4b] CI 口径守卫：CI 不再跑答案文本套件的结构检查」「[4-4b] CI 口径守卫：CI 又跑起已退役的多跳套件」「[4-4b] CI 口径守卫：变异有效性 job 整个没了」「[4-4b] CI 口径守卫：离线档产物写回工作树（不写 runner.temp）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_ci_eval_caliber_guard.py",
+      "case": "TestBothEvaluationSuitesRunInCI::test_ci_file_exists_and_is_not_empty",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 9 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4b] CI 口径守卫：CI 不再跑动作守门套件」「[4-4b] CI 口径守卫：CI 不再跑包黄金集的离线档跑批」「[4-4b] CI 口径守卫：CI 不再跑答案文本套件的结构检查」「[4-4b] CI 口径守卫：CI 又跑起已退役的多跳套件」「[4-4b] CI 口径守卫：变异有效性 job 整个没了」「[4-4b] CI 口径守卫：离线档产物写回工作树（不写 runner.temp）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_ci_eval_caliber_guard.py",
+      "case": "TestGuardEffectivenessJobStillExists::test_job_exists",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 9 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4b] CI 口径守卫：CI 不再跑动作守门套件」「[4-4b] CI 口径守卫：CI 不再跑包黄金集的离线档跑批」「[4-4b] CI 口径守卫：CI 不再跑答案文本套件的结构检查」「[4-4b] CI 口径守卫：CI 又跑起已退役的多跳套件」「[4-4b] CI 口径守卫：变异有效性 job 整个没了」「[4-4b] CI 口径守卫：离线档产物写回工作树（不写 runner.temp）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_ci_eval_caliber_guard.py",
+      "case": "TestPackGoldenOfflineRunIsInCI::test_offline_pack_golden_run_is_in_ci",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 9 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4b] CI 口径守卫：CI 不再跑动作守门套件」「[4-4b] CI 口径守卫：CI 不再跑包黄金集的离线档跑批」「[4-4b] CI 口径守卫：CI 不再跑答案文本套件的结构检查」「[4-4b] CI 口径守卫：CI 又跑起已退役的多跳套件」「[4-4b] CI 口径守卫：变异有效性 job 整个没了」「[4-4b] CI 口径守卫：离线档产物写回工作树（不写 runner.temp）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_ci_eval_caliber_guard.py",
+      "case": "TestPackGoldenOfflineRunIsInCI::test_offline_run_writes_to_a_temp_path",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 9 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4b] CI 口径守卫：CI 不再跑动作守门套件」「[4-4b] CI 口径守卫：CI 不再跑包黄金集的离线档跑批」「[4-4b] CI 口径守卫：CI 不再跑答案文本套件的结构检查」「[4-4b] CI 口径守卫：CI 又跑起已退役的多跳套件」「[4-4b] CI 口径守卫：变异有效性 job 整个没了」「[4-4b] CI 口径守卫：离线档产物写回工作树（不写 runner.temp）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_ci_eval_caliber_guard.py",
+      "case": "TestRetiredEvalArtifactsAreNotInCI::test_retired_dev_scripts_are_not_referenced",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 9 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4b] CI 口径守卫：CI 不再跑动作守门套件」「[4-4b] CI 口径守卫：CI 不再跑包黄金集的离线档跑批」「[4-4b] CI 口径守卫：CI 不再跑答案文本套件的结构检查」「[4-4b] CI 口径守卫：CI 又跑起已退役的多跳套件」「[4-4b] CI 口径守卫：变异有效性 job 整个没了」「[4-4b] CI 口径守卫：离线档产物写回工作树（不写 runner.temp）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_ci_eval_caliber_guard.py",
+      "case": "TestRetiredEvalArtifactsAreNotInCI::test_retired_eval_set_files_are_not_referenced",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 9 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4b] CI 口径守卫：CI 不再跑动作守门套件」「[4-4b] CI 口径守卫：CI 不再跑包黄金集的离线档跑批」「[4-4b] CI 口径守卫：CI 不再跑答案文本套件的结构检查」「[4-4b] CI 口径守卫：CI 又跑起已退役的多跳套件」「[4-4b] CI 口径守卫：变异有效性 job 整个没了」「[4-4b] CI 口径守卫：离线档产物写回工作树（不写 runner.temp）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_ci_eval_caliber_guard.py",
+      "case": "TestRetiredEvalArtifactsAreNotInCI::test_retired_suite_names_are_not_executed",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 9 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4b] CI 口径守卫：CI 不再跑动作守门套件」「[4-4b] CI 口径守卫：CI 不再跑包黄金集的离线档跑批」「[4-4b] CI 口径守卫：CI 不再跑答案文本套件的结构检查」「[4-4b] CI 口径守卫：CI 又跑起已退役的多跳套件」「[4-4b] CI 口径守卫：变异有效性 job 整个没了」「[4-4b] CI 口径守卫：离线档产物写回工作树（不写 runner.temp）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
     },
     {
       "case": "test_compose_env_example_exists",
@@ -5002,6 +5057,51 @@
       "file": "tests/test_chat_task_failure_guard.py",
       "case": "TestTaskChatAuthorization::test_viewer_cannot_drive_someone_elses_task",
       "reason": "8-AF 登记待补测：本文件 13 条用例里，3 条已被实测证明（7X∪8Y 合并证据集），2 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/test_ci_eval_caliber_guard.py",
+      "case": "TestBothEvaluationSuitesRunInCI::test_action_guard_suite_is_in_ci",
+      "reason": "8-AF 登记待补测：本文件 9 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4b] CI 口径守卫：CI 不再跑动作守门套件」「[4-4b] CI 口径守卫：CI 不再跑包黄金集的离线档跑批」「[4-4b] CI 口径守卫：CI 不再跑答案文本套件的结构检查」「[4-4b] CI 口径守卫：CI 又跑起已退役的多跳套件」「[4-4b] CI 口径守卫：变异有效性 job 整个没了」「[4-4b] CI 口径守卫：离线档产物写回工作树（不写 runner.temp）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_ci_eval_caliber_guard.py",
+      "case": "TestBothEvaluationSuitesRunInCI::test_answer_text_suite_dry_run_is_in_ci",
+      "reason": "8-AF 登记待补测：本文件 9 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4b] CI 口径守卫：CI 不再跑动作守门套件」「[4-4b] CI 口径守卫：CI 不再跑包黄金集的离线档跑批」「[4-4b] CI 口径守卫：CI 不再跑答案文本套件的结构检查」「[4-4b] CI 口径守卫：CI 又跑起已退役的多跳套件」「[4-4b] CI 口径守卫：变异有效性 job 整个没了」「[4-4b] CI 口径守卫：离线档产物写回工作树（不写 runner.temp）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_ci_eval_caliber_guard.py",
+      "case": "TestBothEvaluationSuitesRunInCI::test_ci_file_exists_and_is_not_empty",
+      "reason": "8-AF 登记待补测：本文件 9 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4b] CI 口径守卫：CI 不再跑动作守门套件」「[4-4b] CI 口径守卫：CI 不再跑包黄金集的离线档跑批」「[4-4b] CI 口径守卫：CI 不再跑答案文本套件的结构检查」「[4-4b] CI 口径守卫：CI 又跑起已退役的多跳套件」「[4-4b] CI 口径守卫：变异有效性 job 整个没了」「[4-4b] CI 口径守卫：离线档产物写回工作树（不写 runner.temp）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_ci_eval_caliber_guard.py",
+      "case": "TestGuardEffectivenessJobStillExists::test_job_exists",
+      "reason": "8-AF 登记待补测：本文件 9 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4b] CI 口径守卫：CI 不再跑动作守门套件」「[4-4b] CI 口径守卫：CI 不再跑包黄金集的离线档跑批」「[4-4b] CI 口径守卫：CI 不再跑答案文本套件的结构检查」「[4-4b] CI 口径守卫：CI 又跑起已退役的多跳套件」「[4-4b] CI 口径守卫：变异有效性 job 整个没了」「[4-4b] CI 口径守卫：离线档产物写回工作树（不写 runner.temp）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_ci_eval_caliber_guard.py",
+      "case": "TestPackGoldenOfflineRunIsInCI::test_offline_pack_golden_run_is_in_ci",
+      "reason": "8-AF 登记待补测：本文件 9 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4b] CI 口径守卫：CI 不再跑动作守门套件」「[4-4b] CI 口径守卫：CI 不再跑包黄金集的离线档跑批」「[4-4b] CI 口径守卫：CI 不再跑答案文本套件的结构检查」「[4-4b] CI 口径守卫：CI 又跑起已退役的多跳套件」「[4-4b] CI 口径守卫：变异有效性 job 整个没了」「[4-4b] CI 口径守卫：离线档产物写回工作树（不写 runner.temp）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_ci_eval_caliber_guard.py",
+      "case": "TestPackGoldenOfflineRunIsInCI::test_offline_run_writes_to_a_temp_path",
+      "reason": "8-AF 登记待补测：本文件 9 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4b] CI 口径守卫：CI 不再跑动作守门套件」「[4-4b] CI 口径守卫：CI 不再跑包黄金集的离线档跑批」「[4-4b] CI 口径守卫：CI 不再跑答案文本套件的结构检查」「[4-4b] CI 口径守卫：CI 又跑起已退役的多跳套件」「[4-4b] CI 口径守卫：变异有效性 job 整个没了」「[4-4b] CI 口径守卫：离线档产物写回工作树（不写 runner.temp）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_ci_eval_caliber_guard.py",
+      "case": "TestRetiredEvalArtifactsAreNotInCI::test_retired_dev_scripts_are_not_referenced",
+      "reason": "8-AF 登记待补测：本文件 9 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4b] CI 口径守卫：CI 不再跑动作守门套件」「[4-4b] CI 口径守卫：CI 不再跑包黄金集的离线档跑批」「[4-4b] CI 口径守卫：CI 不再跑答案文本套件的结构检查」「[4-4b] CI 口径守卫：CI 又跑起已退役的多跳套件」「[4-4b] CI 口径守卫：变异有效性 job 整个没了」「[4-4b] CI 口径守卫：离线档产物写回工作树（不写 runner.temp）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_ci_eval_caliber_guard.py",
+      "case": "TestRetiredEvalArtifactsAreNotInCI::test_retired_eval_set_files_are_not_referenced",
+      "reason": "8-AF 登记待补测：本文件 9 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4b] CI 口径守卫：CI 不再跑动作守门套件」「[4-4b] CI 口径守卫：CI 不再跑包黄金集的离线档跑批」「[4-4b] CI 口径守卫：CI 不再跑答案文本套件的结构检查」「[4-4b] CI 口径守卫：CI 又跑起已退役的多跳套件」「[4-4b] CI 口径守卫：变异有效性 job 整个没了」「[4-4b] CI 口径守卫：离线档产物写回工作树（不写 runner.temp）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
+    },
+    {
+      "file": "tests/test_ci_eval_caliber_guard.py",
+      "case": "TestRetiredEvalArtifactsAreNotInCI::test_retired_suite_names_are_not_executed",
+      "reason": "8-AF 登记待补测：本文件 9 条用例里，0 条已被实测证明（7X∪8Y 合并证据集），0 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。⚠️ 补充（注册表级）：变异注册表里**已经**给这个文件挂了专属变异「[4-4b] CI 口径守卫：CI 不再跑动作守门套件」「[4-4b] CI 口径守卫：CI 不再跑包黄金集的离线档跑批」「[4-4b] CI 口径守卫：CI 不再跑答案文本套件的结构检查」「[4-4b] CI 口径守卫：CI 又跑起已退役的多跳套件」「[4-4b] CI 口径守卫：变异有效性 job 整个没了」「[4-4b] CI 口径守卫：离线档产物写回工作树（不写 runner.temp）」，但它**尚无实测快照**（证据集里查无此标签）⇒ 它还没打红过任何一条用例 ⇒ 本文件这批用例的证明只能等那一轮实跑（**不要**再写一条重复的变异）。"
     },
     {
       "file": "tests/test_compose_no_literal_secrets.py",

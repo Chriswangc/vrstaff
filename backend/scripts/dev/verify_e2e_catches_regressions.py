@@ -5975,6 +5975,60 @@ def main() -> int:
             '"golden_set": [], "task_cases"  # mutation: 两套件又混装',
             ["tests/test_slice4_eval_truth_guard.py"],
         ),
+        # ============================================================
+        # 2026-12-07 切片 4 · 4-4b: CI 评测口径守卫
+        #   （tests/test_ci_eval_caliber_guard.py）
+        # ------------------------------------------------------------
+        # ⭐ 变异目标 = **CI 工作流自己**（.github/workflows/ci.yml）——
+        #   这条守卫守的是"CI 声称自己跑什么", 而 CI 文件**不是产品代码**,
+        #   但它同样会腐化且**没有任何东西会红**（CI 不跑 ⇒ 没人看；
+        #   CI 跑 ⇒ 跑的是错的东西, 照样绿）。
+        # ⭐ 锚点全部落在**会被执行的命令**上 ——
+        #   注释里提到某个套件名**不算**「CI 跑了它」（那是文档, 不是行为）。
+        # ⭐ 探针 `scripts/dev/probe_ci_eval_caliber_red.py` 已实跑 8/8 全红。
+        # ============================================================
+        (
+            "[4-4b] CI 口径守卫：CI 不再跑答案文本套件的结构检查",
+            BACKEND_ROOT.parent / ".github" / "workflows" / "ci.yml",
+            r"^(\s+)python -m app\.evaluation\.runner --dry-run$",
+            r"\1echo 'dry-run 已下线'  # mutation: 不再跑结构检查",
+            ["tests/test_ci_eval_caliber_guard.py"],
+        ),
+        (
+            "[4-4b] CI 口径守卫：CI 不再跑动作守门套件",
+            BACKEND_ROOT.parent / ".github" / "workflows" / "ci.yml",
+            r"^(\s+)python -m app\.evaluation\.runner --suite task$",
+            r"\1echo 'task suite 已下线'  # mutation: 不再跑动作守门",
+            ["tests/test_ci_eval_caliber_guard.py"],
+        ),
+        (
+            "[4-4b] CI 口径守卫：CI 不再跑包黄金集的离线档跑批",
+            BACKEND_ROOT.parent / ".github" / "workflows" / "ci.yml",
+            r"^(\s+)python scripts/dev/run_pack_golden\.py --mode offline \\$",
+            r"\1echo '离线档已下线' \  # mutation: 不再证明'被消费'",
+            ["tests/test_ci_eval_caliber_guard.py"],
+        ),
+        (
+            "[4-4b] CI 口径守卫：离线档产物写回工作树（不写 runner.temp）",
+            BACKEND_ROOT.parent / ".github" / "workflows" / "ci.yml",
+            r'--out "\$\{\{ runner\.temp \}\}/pack-golden-offline\.json"',
+            '--out "docs/baseline/slice1-pack-golden-offline.json"  # mutation: 污染工作树',
+            ["tests/test_ci_eval_caliber_guard.py"],
+        ),
+        (
+            "[4-4b] CI 口径守卫：CI 又跑起已退役的多跳套件",
+            BACKEND_ROOT.parent / ".github" / "workflows" / "ci.yml",
+            r"^(\s+)python -m app\.evaluation\.runner --suite task$",
+            r"\1python -m app.evaluation.runner --suite multihop  # mutation: 退役套件复活",
+            ["tests/test_ci_eval_caliber_guard.py"],
+        ),
+        (
+            "[4-4b] CI 口径守卫：变异有效性 job 整个没了",
+            BACKEND_ROOT.parent / ".github" / "workflows" / "ci.yml",
+            r"^  test-guard-effectiveness:$",
+            "  test-guard-effectiveness-REMOVED:  # mutation: 变异流水线没了",
+            ["tests/test_ci_eval_caliber_guard.py"],
+        ),
         (
             "[w9] 加载闸门守卫：请求路径绕过单例缓存",
             BACKEND_ROOT / "app" / "utils" / "embedding_client.py",

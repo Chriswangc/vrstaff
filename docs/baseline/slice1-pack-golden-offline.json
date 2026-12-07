@@ -1,6 +1,6 @@
 {
   "meta": {
-    "generated_at": "2026-12-07T00:26:49",
+    "generated_at": "2026-12-07T19:13:42",
     "mode": "offline-fake-llm",
     "pack": "it_support",
     "cases": 48,
@@ -16,10 +16,10 @@
       "包黄金集新口径"
     ],
     "isolated_paths": [
-      "SQLITE_PATH=C:\\Users\\王海彬\\AppData\\Local\\Temp\\vrstaff_pack_golden_lcrh_fto\\data/sqlite/conversations.db",
-      "CHECKPOINT_DB_PATH=C:\\Users\\王海彬\\AppData\\Local\\Temp\\vrstaff_pack_golden_lcrh_fto\\data/sqlite/checkpoints.db",
-      "BM25_INDEX_PATH=C:\\Users\\王海彬\\AppData\\Local\\Temp\\vrstaff_pack_golden_lcrh_fto\\data/packs/it_support/bm25_index.pkl",
-      "UPLOAD_DIR=C:\\Users\\王海彬\\AppData\\Local\\Temp\\vrstaff_pack_golden_lcrh_fto\\data/uploads"
+      "SQLITE_PATH=C:\\Users\\王海彬\\AppData\\Local\\Temp\\vrstaff_pack_golden_jpva3u7l\\data/sqlite/conversations.db",
+      "CHECKPOINT_DB_PATH=C:\\Users\\王海彬\\AppData\\Local\\Temp\\vrstaff_pack_golden_jpva3u7l\\data/sqlite/checkpoints.db",
+      "BM25_INDEX_PATH=C:\\Users\\王海彬\\AppData\\Local\\Temp\\vrstaff_pack_golden_jpva3u7l\\data/packs/it_support/bm25_index.pkl",
+      "UPLOAD_DIR=C:\\Users\\王海彬\\AppData\\Local\\Temp\\vrstaff_pack_golden_jpva3u7l\\data/uploads"
     ],
     "vector_path_available": false,
     "verdict": "wiring_verified_offline",
