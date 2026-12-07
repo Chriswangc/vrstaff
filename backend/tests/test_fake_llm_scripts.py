@@ -44,7 +44,12 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
-from scripts.dev.fake_llm_server import DEFAULT_SCRIPTS, kernel_tool_names  # noqa: E402
+from scripts.dev.fake_llm_server import (  # noqa: E402
+    DEFAULT_SCRIPTS,
+    harness_tool_names,
+    harness_tool_required_params,
+    kernel_tool_names,
+)
 
 
 def _kernel_tool_names() -> set[str]:
@@ -219,12 +224,17 @@ class TestFakeLLMScripts:
 
         拼错或漏命名空间前缀的后果是**静默回落纯文本**(见文件头), 不报错。
         """
-        known = _kernel_tool_names() | _namespaced_mcp_tool_names()
+        known = (
+            _kernel_tool_names()
+            | _namespaced_mcp_tool_names()
+            | harness_tool_names()
+        )
         assert known, "工具扫描全空 —— 扫描方式本身坏了"
         unknown = [s.tool_name for s in DEFAULT_SCRIPTS if s.tool_name not in known]
         assert not unknown, (
             f"假 LLM 脚本引用了模型看不到的工具: {unknown}。\n"
             f"可见内核工具: {sorted(_kernel_tool_names())}\n"
+            f"可见 harness 工具: {sorted(harness_tool_names())}\n"
             f"可见 MCP 全名(带前缀): {sorted(_namespaced_mcp_tool_names())}"
         )
 
@@ -343,7 +353,11 @@ class TestFakeLLMScripts:
         ⭐ 必填参数**从产品代码读**（内核=pydantic 模型 / MCP=函数签名），
           不手抄 ⇒ 内核改了签名，这条会自动跟着红，而不是变成空转。
         """
-        required_by_tool = _kernel_tool_required_params() | _mcp_required_params()
+        required_by_tool = (
+            _kernel_tool_required_params()
+            | _mcp_required_params()
+            | harness_tool_required_params()
+        )
         checked = 0
         for script in DEFAULT_SCRIPTS:
             if not script.args:

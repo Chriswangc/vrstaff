@@ -189,6 +189,68 @@ _FAKE_EXTRACTION_JSON = json.dumps(
     ensure_ascii=False,
 )
 
+#: ⭐ harness **初始化器**的剧本计划（切片 3）。
+#:
+#: ⚠️ 为什么必须有它：初始化器是「无 tools 的普通 invoke」⇒
+#:   工具名匹配那套永远命中不了 ⇒ 没有这条文本剧本，假 LLM 会回声
+#:   ⇒ JSON 解析失败 ⇒ 计划不合法 ⇒ 重试一次仍不合法 ⇒ **任务 FAILED**
+#:   ⇒ 症状像"harness 坏了"，真相在测试基础设施里（同图谱抽取那一族）。
+_FAKE_HARNESS_PLAN_JSON = json.dumps(
+    {
+        "steps": [
+            {
+                "index": 1,
+                "title": "查清现状",
+                "acceptance": "检索到与问题相关的资料并记录来源",
+            },
+            {
+                "index": 2,
+                "title": "给出结论",
+                "acceptance": "结论有资料支撑且写明了依据",
+            },
+        ]
+    },
+    ensure_ascii=False,
+)
+
+#: ⭐ harness **验收**的剧本结论（切片 3）—— 离线档一律通过。
+_FAKE_HARNESS_ACCEPT_JSON = json.dumps(
+    {"passed": True, "reason": "离线路剧本：验收通过"}, ensure_ascii=False
+)
+
+
+def harness_tool_names() -> set[str]:
+    """harness 层（任务作用域）bind 的工具名。
+
+    ⭐ **从产品源码抽，不手抄** —— 同 `kernel_tool_names` 的理由：
+      手抄的名单会随 harness 演进悄悄过期，而过期的症状是
+      「静默回落纯文本」，没有任何报错。
+    """
+    try:
+        from app.tasks.harness_llm import FINISH_STEP_TOOL
+
+        return {FINISH_STEP_TOOL}
+    except Exception:  # pragma: no cover - app 起不来时静默退化
+        return set()
+
+
+def harness_tool_required_params() -> dict[str, set[str]]:
+    """harness 工具名 → 必填参数（从 pydantic 输入模型读，不手抄）。"""
+    try:
+        from app.tasks.harness_llm import _FinishStepInput
+
+        required = {
+            field
+            for field, spec in _FinishStepInput.model_fields.items()
+            if getattr(spec, "is_required", lambda: False)()
+        }
+        from app.tasks.harness_llm import FINISH_STEP_TOOL
+
+        return {FINISH_STEP_TOOL: required}
+    except Exception:  # pragma: no cover
+        return {}
+
+
 #: 默认的**提示词剧本**：覆盖"无 tools 的结构化文本产出"这类链路。
 #:
 #: ⚠️ 做成**工厂函数**而不是模块级常量：构造它要 import 产品模块取特征串，
@@ -198,6 +260,10 @@ def default_text_replies() -> list[ScriptedTextReply]:
     """默认的提示词剧本（每次构造 server 时现取特征串）。"""
     return [
         ScriptedTextReply(marker=_extraction_marker(), text=_FAKE_EXTRACTION_JSON),
+        # ⭐ harness 的两个角色（切片 3）：初始化器出计划、验收出结论。
+        #   两者都是「无 tools 的普通 invoke」⇒ 工具名匹配那套命中不了。
+        ScriptedTextReply(marker="[harness:initializer]", text=_FAKE_HARNESS_PLAN_JSON),
+        ScriptedTextReply(marker="[harness:acceptance]", text=_FAKE_HARNESS_ACCEPT_JSON),
     ]
 
 
@@ -214,6 +280,28 @@ def default_text_replies() -> list[ScriptedTextReply]:
 #:    守卫见 backend/tests/test_fake_llm_scripts.py —— 它按**同一套前缀规则**
 #:    展开真实工具名, 拼错与漏前缀都会红。
 DEFAULT_SCRIPTS: list[ScriptedToolCall] = [
+    # ============================================================
+    # ⭐⭐⭐ harness（`app/tasks/harness_llm.py`）的工作者 —— 切片 3
+    # ============================================================
+    #
+    #   ⭐ 为什么排在**最前面**：工作者 bind 的工具里有 `finish_step`
+    #     与内核那批只读工具 ⇒ 命中哪条由**列表顺序**决定。
+    #     放在最前面 = 工作者的请求**一定**先命中 finish_step 剧本。
+    #
+    #   ⚠️ 对话（内核）请求里**没有** finish_step ⇒ 这条不会抢走内核剧本
+    #     ⇒ 对话链路的行为一字不变。
+    #
+    #   `advance_when_called=True`：验收不通过会**重做**这一步 ⇒ 第二次请求的
+    #     历史里已有 finish_step ⇒ 默认语义会回落纯文本 ⇒ 步骤会被误判失败。
+    ScriptedToolCall(
+        tool_name="finish_step",
+        args={
+            "summary": "（离线档）本步已完成",
+            "notes": ["（离线档）剧本笔记"],
+            "artifacts": [],
+        },
+        advance_when_called=True,
+    ),
     # ============================================================
     # ⭐⭐⭐ 内核（`app/kernel`）工具链的剧本 —— 切片 1.7 的前置
     # ============================================================

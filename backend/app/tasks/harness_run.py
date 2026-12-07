@@ -1,0 +1,493 @@
+"""
+================================================================
+模块名: app/tasks/harness_run.py
+作用: harness 的**编排器** —— 把一个任务沿状态机驱动到终态
+      (PENDING → PLANNING → PLANNED → EXECUTING → VERIFYING → DONE/FAILED,
+       动作停进待审批 ⇒ WAITING_APPROVAL)
+级别: 数字员工重构 · 切片 3
+对应 SPEC: specs/anthropic-alignment-refactor-spec.md
+          · 决策 30 状态机沿用现有 9 个状态
+          · 决策 31 计划结构落在任务的计划字段里
+          · 决策 32 初始化器 · 决策 33 工作者 · 决策 34 验收 · 决策 35 持久化与续跑
+          · 决策 36 审批：批准 ⇒ 重入当前步骤；拒绝 ⇒ CANCELLED
+对应测试: tests/tasks/test_harness_run_guard.py（编排判据）
+          tests/tasks/test_harness_budget_guard.py（纯函数口径）
+
+设计思路:
+  1. ⭐ 为什么**同步**函数而不是 async：
+     LLM 调用（`chat_invoke` → `llm.invoke`）本来就是同步的，
+     而内核图用 async 只是因为 LangGraph 的图是 async 的。
+     ⇒ harness 里的 LLM 调用是**阻塞**的 ⇒ 放在 async 端点里会卡住事件循环
+     ⇒ 本模块是**同步**的，由 API 层用 `asyncio.to_thread` 兜住
+     （见 `app/api/tasks.py::run_task`）。
+  2. ⭐ 每步结束**立刻写回计划**（决策 35）：
+     进程重启后从库里未完成的步骤续跑 ⇒ 计划必须是最新的。
+     事件流水（`repo.record_event`）追加式记录状态迁移。
+  3. ⭐ 失败是**结论**（决策 34）：
+     某步验收两次都不通过 ⇒ 该步 FAILED ⇒ 任务 FAILED，原因里带验收理由。
+     ⇒ 不再自动续跑（续跑点由 `harness.next_step` 判：FAILED 的步不会被重跑）。
+  4. ⭐ 审批挂起**不是失败**：
+     动作停在待审批时，总线已把任务挂成 WAITING_APPROVAL ⇒ 本步**暂停**，
+     步骤保持 RUNNING ⇒ 批准后从**当前步骤**重入（决策 36）。
+================================================================
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from typing import Any
+
+from app.tasks import repo
+from app.tasks.harness import (
+    ACCEPT_PASS,
+    ACCEPT_RETRY,
+    STEP_RUNNING,
+    Budget,
+    Plan,
+    Step,
+    acceptance_verdict,
+    advance,
+    approval_transition,
+    next_step,
+    plan_outcome,
+    step_context,
+)
+from app.tasks.harness_llm import WorkerResult, acceptance, initializer, worker_step
+from app.tasks.state_machine import TERMINAL_STATES, TaskStatus
+
+logger = logging.getLogger(__name__)
+
+
+def _cas(task_id: str, from_status: str, to_status: str, actor: str, reason: str) -> bool:
+    return repo.compare_and_set_status(
+        task_id, from_status=from_status, to_status=to_status, actor=actor, reason=reason
+    )
+
+
+def _plan_of(task: dict) -> Plan:
+    """从任务行读回计划（`plan_json`）。"""
+    try:
+        raw = json.loads(task.get("plan_json") or "{}")
+    except (TypeError, ValueError):
+        raw = {}
+    return Plan.from_dict(raw if isinstance(raw, dict) else {})
+
+
+def _budget() -> Budget:
+    """步内预算（配置优先 ⇒ 运维可调；纯函数层保持默认不变）。"""
+    from app.config import settings
+
+    return Budget(
+        max_tool_calls=int(settings.HARNESS_MAX_TOOL_CALLS_PER_STEP),
+        max_seconds=float(settings.HARNESS_STEP_TIMEOUT_SECONDS),
+    )
+
+
+def _max_steps() -> int:
+    from app.config import settings
+
+    return int(settings.HARNESS_MAX_STEPS)
+
+
+def _pack_and_employee(task: dict) -> tuple[Any, Any]:
+    """当前包 + 任务对应的岗位（找不到岗位 ⇒ None ⇒ 按主管身份跑）。"""
+    from app.packs.runtime import get_active_pack
+
+    pack = get_active_pack()
+    employee_id = task.get("employee_id") or ""
+    employee = next((e for e in pack.employees if e.id == employee_id), None)
+    return pack, employee
+
+
+def _action_ledger(task_id: str) -> list[str]:
+    """本步的动作账本（验收的输入之一，决策 34）。"""
+    return [
+        f"{a.get('tool_name')}({a.get('status')})" for a in repo.list_actions(task_id)
+    ]
+
+
+def run_task(task_id: str, *, actor: str = "system") -> dict:
+    """驱动一个任务沿状态机走到终态或 WAITING_APPROVAL。
+
+    状态入口：PENDING / PLANNING（规划）、PLANNED / EXECUTING（执行）、
+    VERIFYING（收敛）。终态与 WAITING_APPROVAL 直接跳过。
+    """
+    task = repo.get_task(task_id)
+    if task is None:
+        raise LookupError(f"任务不存在: {task_id}")
+    status = task.get("status") or ""
+    if status in TERMINAL_STATES:
+        return {"task_id": task_id, "status": status, "skipped": "already_terminal"}
+    if status == TaskStatus.WAITING_APPROVAL.value:
+        return {"task_id": task_id, "status": status, "skipped": "等待审批中"}
+
+    if status in (TaskStatus.PENDING.value, TaskStatus.PLANNING.value):
+        outcome = _plan(task, actor=actor)
+        if outcome is not None:
+            return outcome
+        task = repo.get_task(task_id) or task
+        status = task.get("status") or ""
+
+    if status == TaskStatus.PLANNED.value:
+        if not _cas(task_id, "PLANNED", "EXECUTING", actor, "开始执行"):
+            return {"task_id": task_id, "status": status, "skipped": "状态被并发推进"}
+        status = TaskStatus.EXECUTING.value
+
+    if status == TaskStatus.EXECUTING.value:
+        return _execute(task, actor=actor)
+
+    if status == TaskStatus.VERIFYING.value:
+        return _finalize(task, actor=actor)
+
+    return {"task_id": task_id, "status": status, "skipped": f"status={status} 不可执行"}
+
+
+# ============================================================
+# 规划（决策 32）
+# ============================================================
+
+
+def _plan(task: dict, *, actor: str) -> dict | None:
+    """初始化器 + 落计划。成功返回 None（继续走）；失败返回终态结论。"""
+    task_id = task["task_id"]
+    if not _cas(task_id, "PENDING", "PLANNING", actor, "开始规划"):
+        # 已经在 PLANNING（续跑）⇒ 继续规划
+        current = (repo.get_task(task_id) or {}).get("status") or ""
+        if current != TaskStatus.PLANNING.value:
+            return {"task_id": task_id, "status": current, "skipped": "状态被并发推进"}
+
+    pack, employee = _pack_and_employee(task)
+    identity = _identity(task)
+    tool_names = _tool_catalog(pack, employee, identity)
+
+    goal = task.get("goal") or task.get("title") or ""
+    plan, problems = initializer(
+        goal=goal,
+        employee=_employee_label(employee),
+        tools=tool_names,
+        max_steps=_max_steps(),
+    )
+    if plan is None:
+        reason = "计划不合法（重试一次后仍不合法）: " + "; ".join(problems)
+        _cas(task_id, "PLANNING", "FAILED", actor, reason)
+        repo.set_result(task_id, {"verdict": reason, "problems": problems}, finished=True)
+        _release(task_id, "crashed")
+        return {"task_id": task_id, "status": TaskStatus.FAILED.value, "verdict": reason}
+
+    repo.set_plan(task_id, plan.to_dict())
+    _cas(task_id, "PLANNING", "PLANNED", actor, f"计划就绪（{len(plan.steps)} 步）")
+    repo.record_event(
+        task_id,
+        from_status="PLANNING",
+        to_status="PLANNED",
+        actor=actor,
+        reason=f"计划就绪: {len(plan.steps)} 步",
+    )
+    return None
+
+
+def _employee_label(employee: Any) -> str:
+    if employee is None:
+        return "主管"
+    return f"{employee.name}（{employee.title}）"
+
+
+def _identity(task: dict) -> dict:
+    from app.tasks.task_context import identity_for
+
+    return identity_for(task)
+
+
+def _tool_catalog(pack: Any, employee: Any, identity: dict) -> list[dict]:
+    """可用工具清单（初始化器的输入之一，决策 32）。"""
+    from app.kernel.pack_tools import build_domain_tools
+    from app.kernel.tools import ToolContext, build_builtin_tools
+
+    employee_id = getattr(employee, "id", "") or ""
+    tool_ctx = ToolContext(
+        pack=pack,
+        permitted_doc_ids=list(identity.get("permitted_doc_ids") or []) or None,
+        user_id=identity.get("user_id") or "",
+        user_roles=identity.get("user_roles") or (),
+        team_id=identity.get("team_id") or "",
+        ask_user_enabled=False,
+        graph_enabled=bool(getattr(pack, "graph_enabled", False)),
+        current_employee=employee_id,
+    )
+    tools = [*build_builtin_tools(tool_ctx), *build_domain_tools(pack, employee_id)]
+    return [{"name": t.name, "description": (t.description or "")[:160]} for t in tools]
+
+
+# ============================================================
+# 执行（决策 33 / 34 / 35）
+# ============================================================
+
+
+def _execute(task: dict, *, actor: str) -> dict:
+    """跑完剩下的步骤。"""
+    task_id = task["task_id"]
+    pack, employee = _pack_and_employee(task)
+    identity = _identity(task)
+    employee_id = getattr(employee, "id", "") or task.get("employee_id") or ""
+    employee_name = getattr(employee, "name", "") or ""
+    goal = task.get("goal") or task.get("title") or ""
+    plan = _plan_of(task)
+
+    while True:
+        step = next_step(plan)
+        if step is None:
+            break
+        # ---- 标记 RUNNING 并**立刻写回**（决策 35：每步结束即写回）----
+        plan = advance(plan, step.index, status=STEP_RUNNING)
+        repo.set_plan(task_id, plan.to_dict())
+
+        outcome = _run_one_step(
+            task_id=task_id,
+            plan=plan,
+            step=step,
+            goal=goal,
+            pack=pack,
+            identity=identity,
+            employee_id=employee_id,
+            employee_name=employee_name,
+            actor=actor,
+        )
+        if outcome.get("paused"):
+            # ⭐ 动作停在待审批 ⇒ 任务已被总线挂成 WAITING_APPROVAL
+            repo.set_plan(task_id, plan.to_dict())
+            current = (repo.get_task(task_id) or {}).get("status") or ""
+            return {
+                "task_id": task_id,
+                "status": current,
+                "waiting_approval": True,
+                "step": step.index,
+            }
+        if outcome.get("failed"):
+            reason = str(outcome.get("reason") or "")
+            plan = advance(plan, step.index, status="failed", summary=reason)
+            repo.set_plan(task_id, plan.to_dict())
+            _cas(task_id, "EXECUTING", "FAILED", actor, reason)
+            repo.set_result(
+                task_id,
+                {"verdict": reason, "failed_step": step.index, "answer": ""},
+                finished=True,
+            )
+            _release(task_id, "crashed")
+            return {"task_id": task_id, "status": TaskStatus.FAILED.value, "verdict": reason}
+
+        plan = outcome["plan"]
+        repo.set_plan(task_id, plan.to_dict())
+        repo.record_event(
+            task_id,
+            from_status="EXECUTING",
+            to_status="EXECUTING",
+            actor=actor,
+            reason=f"第 {step.index} 步通过: {outcome.get('summary', '')}"[:400],
+        )
+
+    # ---- 全部步骤通过 ⇒ 收敛 ----
+    _cas(task_id, "EXECUTING", "VERIFYING", actor, "全部步骤通过，进入收敛")
+    return _finalize(repo.get_task(task_id) or task, actor=actor)
+
+
+def _run_one_step(
+    *,
+    task_id: str,
+    plan: Plan,
+    step: Step,
+    goal: str,
+    pack: Any,
+    identity: dict,
+    employee_id: str,
+    employee_name: str,
+    actor: str,
+) -> dict:
+    """跑一步（含验收 + 重做一次）。
+
+    ⭐ 返回 dict（不是 dataclass）：这条路径的「结论」有好几种
+      （完成 / 失败 / 暂停），用键名比用枚举更不容易漏判。
+    """
+    retry_used = False
+    retry_reason = ""
+    while True:
+        ctx = step_context(
+            goal=goal,
+            plan=plan,
+            current_index=step.index,
+            employee_id=employee_id,
+            employee_name=employee_name,
+        )
+        result: WorkerResult = worker_step(
+            ctx=ctx,
+            pack=pack,
+            budget=_budget(),
+            permitted_doc_ids=identity.get("permitted_doc_ids") or [],
+            user_id=identity.get("user_id") or "",
+            user_roles=identity.get("user_roles") or (),
+            team_id=identity.get("team_id") or "",
+            task_id=task_id,
+            requested_by=identity.get("user_id") or "",
+            retry_reason=retry_reason,
+            should_pause=lambda: _is_waiting_approval(task_id),
+        )
+        if result.paused:
+            return {"paused": True, "reason": result.reason}
+        if not result.ok:
+            return {"failed": True, "reason": result.reason or "该步执行失败"}
+
+        passed, reason = acceptance(
+            criteria=step.acceptance,
+            summary=result.summary,
+            actions=_action_ledger(task_id),
+        )
+        verdict, final_reason = acceptance_verdict(
+            passed=passed, reason=reason, retry_used=retry_used
+        )
+        if verdict == ACCEPT_PASS:
+            new_plan = advance(
+                plan,
+                step.index,
+                status="passed",
+                summary=result.summary,
+                notes=result.notes,
+                artifacts=result.artifacts,
+            )
+            return {"plan": new_plan, "summary": result.summary}
+        if verdict == ACCEPT_RETRY:
+            # ⭐ 决策 34：不通过 ⇒ **带理由重做一次**
+            retry_used = True
+            retry_reason = final_reason
+            continue
+        # 已经是重做过一次还不通过（ACCEPT_FAILED）⇒ 该步失败
+        return {
+            "failed": True,
+            "reason": f"第 {step.index} 步验收不通过（已重做一次）: {final_reason}",
+        }
+
+
+def _is_waiting_approval(task_id: str) -> bool:
+    """任务是否已被总线挂成 WAITING_APPROVAL（动作停进待审批）。"""
+    try:
+        row = repo.get_task(task_id) or {}
+    except Exception:  # noqa: BLE001 - 读不到就当没挂起
+        return False
+    return (row.get("status") or "") == TaskStatus.WAITING_APPROVAL.value
+
+
+# ============================================================
+# 收敛（决策 34：全部步骤通过才 DONE）
+# ============================================================
+
+
+def _finalize(task: dict, *, actor: str) -> dict:
+    """把任务收敛到 DONE，并给最终答案**过一遍合规层**。"""
+    task_id = task["task_id"]
+    plan = _plan_of(task)
+    if plan_outcome(plan) != "passed":
+        reason = "计划尚未全部通过，不能收敛为 DONE"
+        _cas(task_id, "VERIFYING", "FAILED", actor, reason)
+        repo.set_result(task_id, {"verdict": reason}, finished=True)
+        _release(task_id, "crashed")
+        return {"task_id": task_id, "status": TaskStatus.FAILED.value, "verdict": reason}
+
+    answer = _compose_answer(plan)
+    answer, notices = _apply_compliance(answer, task)
+
+    if not _cas(task_id, "VERIFYING", "DONE", actor, "全部步骤通过"):
+        return {"task_id": task_id, "status": "VERIFYING", "skipped": "状态被并发推进"}
+    # ⭐ 结果字段与旧运行器**同形**（answer / verdict / actions）⇒ 前端与既有守卫
+    #   不必为新形态再写一份解析；降级明细若有则**带上**（不被覆盖语义抹掉）。
+    actions = repo.list_actions(task_id)
+    result: dict = {
+        "answer": answer,
+        "verdict": "全部步骤通过",
+        "actions": len(actions),
+        "notices": notices,
+    }
+    existing = repo.get_result(task_id).get("degradations")
+    if isinstance(existing, list) and existing:
+        result["degradations"] = existing
+    repo.set_result(task_id, result, finished=True)
+    repo.record_event(
+        task_id, from_status="VERIFYING", to_status="DONE", actor=actor, reason="全部步骤通过"
+    )
+    _release(task_id, "done")
+    return {"task_id": task_id, "status": TaskStatus.DONE.value, "answer": answer}
+
+
+def _compose_answer(plan: Plan) -> str:
+    """最终答案 = 每一步的结果摘要。"""
+    lines = [f"{s.index}. {s.title}: {s.summary}" for s in plan.steps if s.summary]
+    return "\n".join(lines)
+
+
+def _apply_compliance(answer: str, task: dict) -> tuple[str, list[str]]:
+    """最终答案过合规层（**每条对外答案必过**，与对话同一套）。"""
+    try:
+        from app.kernel.safety import apply_compliance
+        from app.packs.runtime import get_active_pack
+
+        pack = get_active_pack()
+        result = apply_compliance(
+            answer,
+            pack=pack,
+            question=task.get("goal") or task.get("title") or "",
+        )
+        return result.answer, list(getattr(result, "added_notice_ids", []) or [])
+    except Exception as exc:  # noqa: BLE001 - 合规层坏了也不能让任务崩
+        logger.error("[harness_run] 合规层执行失败: %s: %s", type(exc).__name__, exc)
+        return answer, []
+
+
+def _release(task_id: str, outcome: str) -> None:
+    """任务进终态 ⇒ 队列条目必须释放（否则队列永远显示它在跑）。"""
+    try:
+        from app.tasks import queue as task_queue
+
+        task_queue.release(task_id, outcome=outcome)
+    except Exception as exc:  # noqa: BLE001 - 释放失败不该带崩收敛
+        logger.warning("[harness_run] 释放队列条目失败 task=%s: %s", task_id, exc)
+
+
+# ============================================================
+# 审批重入（决策 36）
+# ============================================================
+
+
+def reenter_after_approval(task_id: str, *, actor: str = "approver") -> dict:
+    """审批**批准**后：重入当前步骤（全新上下文）。
+
+    ⭐ 决策 36：「批准后重入当前步骤（全新上下文），已批动作的结果从动作账本读取」。
+    ⇒ 本函数只做「继续跑」这一件事；已批动作的**重放**由 `app/actions/resume.py`
+      经 ActionBus 完成（幂等键保证不重复执行副作用），结果落在动作账本里，
+      验收阶段会读到。
+    """
+    task = repo.get_task(task_id)
+    if task is None:
+        return {"task_id": task_id, "skipped": "no_task"}
+    status = task.get("status") or ""
+    if status in TERMINAL_STATES:
+        return {"task_id": task_id, "status": status, "skipped": "already_terminal"}
+    if status == TaskStatus.WAITING_APPROVAL.value:
+        if not _cas(task_id, "WAITING_APPROVAL", "EXECUTING", actor, "审批通过，重入当前步骤"):
+            return {"task_id": task_id, "status": status, "skipped": "状态被并发推进"}
+    return run_task(task_id, actor=actor)
+
+
+def cancel_after_rejection(task_id: str, *, actor: str = "approver") -> dict:
+    """审批**拒绝**后：任务 CANCELLED（决策 36）。"""
+    task = repo.get_task(task_id)
+    if task is None:
+        return {"task_id": task_id, "skipped": "no_task"}
+    status = task.get("status") or ""
+    if status in TERMINAL_STATES:
+        return {"task_id": task_id, "status": status, "skipped": "already_terminal"}
+    branch, reason = approval_transition("rejected")
+    if branch != "cancel":
+        return {"task_id": task_id, "status": status, "skipped": "分叉异常"}
+    if _cas(task_id, status, "CANCELLED", actor, reason):
+        repo.set_result(task_id, {"verdict": reason}, finished=True)
+        _release(task_id, "cancelled")
+        return {"task_id": task_id, "status": TaskStatus.CANCELLED.value}
+    return {"task_id": task_id, "status": status, "skipped": "状态被并发推进"}

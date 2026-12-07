@@ -62,70 +62,26 @@ def _cas(task_id: str, from_status: str, to_status: str, actor: str, reason: str
 
 
 def _short_roles(user_id: str) -> list[str]:
-    """user_id → RBAC 短角色名(admin/editor/viewer)。
+    """user_id → RBAC 短角色名（admin/editor/viewer）。
 
-    deps.py 的 get_current_user 做过同样的映射; 这里复用它的表 —— 复制一份
-    会在角色种子改名时静默分叉。
+    ⭐ 口径在 `app/tasks/task_context.py`（**唯一定义处**）——
+      旧实现在这里另写一份，切片 3 的 harness 也用同一份 ⇒ 两份真相迟早漂。
     """
-    if not user_id:
-        return []
-    try:
-        from app.auth.user_repo import get_user_roles
-        from app.rbac import SYSTEM_ROLE_ID_TO_NAME
+    from app.tasks.task_context import short_roles
 
-        return [SYSTEM_ROLE_ID_TO_NAME.get(r, r) for r in get_user_roles(user_id)]
-    except Exception as exc:  # noqa: BLE001 - 角色查询失败按"无角色"降级
-        logger.warning("[runner] 查询用户角色失败 user_id=%s: %s", user_id, exc)
-        return []
+    return short_roles(user_id)
 
 
 def _permitted_for_user(user_id: str, roles: list[str], team_id: str) -> list[str]:
     """无人值守场景按 created_by 重建 permitted_doc_ids。
 
-    与 chat.py 的预算逻辑同一套底层(compute_permitted_doc_ids + row_adapter
-    投影); 失败降级为仅公开文档并 **logger.error** —— 权限层挂了必须吭声,
-    否则表现为"检索变差"而不是"权限计算失败"(AGENTS.md 约定 #14)。
+    ⭐ 口径在 `app/tasks/task_context.py`（**唯一定义处**）——
+      权限层失败 ⇒ 降级为仅公开文档并 logger.error，
+      绝不能降级成"不过滤"（那等于把私有文档全放出去）。
     """
-    if not user_id:
-        return []
-    try:
-        from app.ingestion.ingest import list_documents
-        from app.permissions.retrieval_filter import compute_permitted_doc_ids
-        from app.permissions.row_adapter import to_checkable_doc
+    from app.tasks.task_context import permitted_doc_ids_for
 
-        docs = [
-            to_checkable_doc(d, context="tasks/runner.py:permitted_doc_ids")
-            for d in list_documents()
-        ]
-        # ⭐ 权限在这里解析**一次**再传下去 —— compute_permitted_doc_ids 内部
-        #   是逐文档循环, 若让它每次自己解析就是 N 次 DB 查询。
-        #   自定义角色的权限来自 role_permissions 表, 无人值守场景同样认。
-        from app.rbac import resolve_user_permissions
-
-        return compute_permitted_doc_ids(
-            docs,
-            {
-                "id": user_id,
-                "roles": roles,
-                "team_id": team_id,
-                "permissions": resolve_user_permissions(roles),
-            },
-        )
-    except Exception as exc:  # noqa: BLE001
-        logger.error(
-            "[runner] 计算 permitted_doc_ids 失败, 降级为仅公开文档: %s: %s",
-            type(exc).__name__, exc,
-        )
-        try:
-            # ⭐ 兜底口径只有一份 (retrieval_filter.public_fallback_doc_ids, 与 chat.py
-            #   同源): 此前这里内联的兜底不看 is_public / read_deny_user, 字段缺失还
-            #   默认公开 —— 无人值守的任务在降级期间读到了不该读的文档。
-            from app.ingestion.ingest import list_documents as _docs
-            from app.permissions.retrieval_filter import public_fallback_doc_ids
-
-            return public_fallback_doc_ids(_docs())
-        except Exception:  # noqa: BLE001 - 连文档表都读不到: 零权限(严格侧)
-            return []
+    return permitted_doc_ids_for(user_id, roles, team_id)
 
 
 def _pending_actions(task_id: str) -> list[dict]:

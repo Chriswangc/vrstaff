@@ -366,6 +366,17 @@ class Settings(BaseSettings):
     #: 关掉即纯截断（只保留最近 N 轮，不做摘要）。这是**廉价可切换**的行为，
     #: 所以留运行时开关；其余机制（内核拓扑等）不留开关（决策 69/71）。
     HISTORY_COMPACTION_ENABLED: bool = True
+    # ========== 长时运行 harness 预算（规约决策 67）==========
+    # ⚠️ 这三个键的默认值与 `app/tasks/harness.py` 的常量**必须一致**：
+    #    harness 层是纯函数（不 import config ⇒ 不被配置污染），
+    #    配置层是运维可调的那一份 ⇒ 两份数字之间由**守卫**钉住
+    #    （tests/tasks/test_harness_budget_guard.py 同时断言两边 = 字面量）。
+    #: 每个计划的步数上限（决策 32）。
+    HARNESS_MAX_STEPS: int = 10
+    #: 每步的工具调用上限（决策 33）。
+    HARNESS_MAX_TOOL_CALLS_PER_STEP: int = 15
+    #: 每步的墙钟上限（秒）（决策 33）。
+    HARNESS_STEP_TIMEOUT_SECONDS: int = 600
     # ========== 数字员工任务域 ==========
     # 常驻调度器: 开启后 lifespan 起 asyncio 循环, 每 N 秒跑一轮
     # "到期任务入队 + 排空执行 + 过期审批清扫"(tasks/runner.run_due_tasks)。
