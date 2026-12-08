@@ -3680,6 +3680,149 @@ core 第二半则是在**最终树**上重跑的（`-rs`，6:27）⇒ 上表的�
 `chat.spec.ts` 2 条（需要向量检索，本机 Milvus 未起）、`displayNames` 2 条、
 `entryOutcome` / `permissionVisibility` / `taskActionScope` / `uxv6Evidence` 各 1 条。
 
+## 2.48 ⭐ 2026-12-08 第二十九轮：剩余 4 条「理由已失效」的 skip **转正**（8 条 skip → 4 条）
+
+### (1) 为什么要有这一轮
+
+§2.47 之后剩下的 **8 条** skip 里，有 **4 条**（`displayNames` 2 条 +
+`permissionVisibility` 1 条 + `taskActionScope` 1 条）的跳过理由是**同一句话**：
+
+> 「切片 3: 审批夹具已按『包自带写工具』(IT 工单, EXTERNAL 档) 重写,
+> 但**本机未跑完整栈** ⇒ 这条浏览器级回归**仍未验证**（skip ≠ 通过）」
+
+⭐ 这句话里有**两个前提**，§2.47 之后**双双失效**：
+
+| 前提 | 为什么已失效 |
+|---|---|
+| 「审批夹具造不出来」 | 切片 3 给 IT 包加了**包自带写工具**（`it_ticketing`，EXTERNAL 档）⇒ 夹具能造出**真的**停在风险闸上的动作（§2.47 已在完整栈下**实跑**证明） |
+| 「本机未跑完整栈」 | 切片 4 · 4-11 把**完整栈**跑通了（整轮 217 passed / 13 skipped / 0 failed）⇒ 4-14 又复跑一遍（222 passed / 8 skipped / 0 failed） |
+
+⇒ **skip ≠ 通过**：这 4 条用例的跳过理由早已从真变假，而它们**一直零覆盖**，
+报告里只显示 "skipped" ⇒ 看上去像「环境不支持」，实际上**环境早就能跑了**。
+
+### (2) 转正时抓到的**三个真问题**（都不是产品缺陷，但都会让这条回归失真）
+
+| # | 根因 | 症状 | 真因 | 处置 |
+|---|---|---|---|---|
+| ① | ⭐⭐ **同一标题下 2 条待批单** ⇒ 按标题找行会**匹配多行** | Playwright strict mode 报错（"resolved to 2 elements"） | 多步 harness ⇒ 每个任务产生 **2 条** EXTERNAL 动作 ⇒ **2 条**审批单，**任务标题一模一样**（与 §2.47(2)② 同根因） | 行定位落到**审批单号 `#N`** 上（`filter({ hasText: title }).filter({ has: getByText('#'+id, {exact:true}) })`）⇒ 与「位置假设」无关 |
+| ② | ⭐⭐ **收尾只清第一条** ⇒ 残留待批单污染后面用例 | 「审批中心是空的」类断言在**另一个**文件里变红（真因隔了三层） | 与 §2.47(3) 同根因，但这三个文件**还留着旧写法** | 新增 `approvalFixtures.ts::rejectPendingByTitle(request, title)`（**按标题**扫出全部待批单并逐条拒）⇒ 三个文件统一用它 |
+| ③ | ⭐⭐ **两份 `makeEditor`，参数顺序相反** | 类型上都是对象 ⇒ **TS 不报错** ⇒ 运行时才炸（症状极像「夹具造不出来」） | `permissionVisibility.spec.ts` 自己抄了一份 `makeEditor(page, request)`，而 `roles.ts` 那份是 `makeEditor(request, page)` ⇒ 两份都在，迟早有一处写错顺序 | 删掉本地副本，**统一用 `roles.ts` 那一份**（与 `approvals.spec.ts` / `taskActionScope.spec.ts` 同款） |
+
+### (3) ⭐⭐ 顺手把断言**收紧**了一档（抓到「截断显示」这个盲区）
+
+原来只断言「**裸 id 全串**不得出现」。但界面完全可能**截断显示**
+（`NotificationDrawer.tsx` 的回落就是 `task_id.slice(0, 12)`）
+⇒ 那是**既不是人话、又躲得过全串比对**的写法 ⇒ 断言只查全串**会漏掉**。
+
+⇒ 追加「**前缀也不许出现**」的断言（`fx.taskId.slice(0, 12)`）⇒
+截断显示现在也会被抓到。
+
+### (4) ⭐⭐ 新守卫 + 自证红探针：**「停用纪律」**
+
+守卫 `frontend/tests/e2eSkipDiscipline.test.ts`（**3 条**）：
+
+| # | 钉住的性质 |
+|---|---|
+| **R0** | 扫描器**自证**：扫得到用例文件 + 看得见**真的** `test.skip(` 调用（否则它可能整体失明） |
+| **R1** | **恒真停用**（`test.skip(true, …)`）与**整组停用**（`describe.skip` / `test.describe.skip`）都不许 —— 停用必须**由运行期事实驱动** |
+| **R2** | 每条 skip 都必须**写清为什么现在不适用**（无理由 ⇒ 读者分不清「环境事实」与「懒得跑」） |
+| **R3** | ⭐⭐⭐ **反向自检**：判据本体被摘 ⇒ 必须仍报错；且**好样本必须通过**（否则这条守卫就是「见谁杀谁」的空壳） |
+
+⭐⭐ **判据为什么落在「实参形态」上而不是「理由文本」上**：
+「按事实 skip」与「永久停用」在**理由文本**上长得几乎一样（都会写"因为…所以跳过"）
+⇒ **文本扫描分不开**。唯一能区分它们的是**条件是不是运行期事实**：
+恒真 (`true`) ⇒ 永久停用；变量 / 比较表达式 / 函数调用 ⇒ 事实驱动。
+⇒ 判据读**调用形态**（`test.skip(<实参>)` 的第一个实参）。
+
+⭐ 为此把 `graph.spec.ts` 里那处 `test.skip(true, '当前图谱为空…')` 改成
+**条件式** `test.skip(data.nodes.length === 0, …)` —— **语义不变**，
+但源码层面能一眼看出它是「事实驱动的跳过」而不是「被停用的用例」。
+
+探针 `backend/scripts/dev/probe_e2e_skip_discipline_red.py` ⇒ **5/5 自证红**
+（塞一条恒真 skip / 塞 `describe.skip` / 删掉一条 skip 的理由 /
+⭐ **用 `const ALWAYS = true` 藏住恒真条件** / ⭐ **判据本体被摘**）。
+
+⚠️ 第 ④ 条是**探针当场抓到自己守卫的松判据**的结果：第一版判据只认字面
+`true` ⇒ `const ALWAYS = true` + `test.skip(ALWAYS, …)` 能**整个绕过去**
+⇒ 收紧到「实参是**被赋 `true` 的标识符**也算恒真」后才 5/5 成立。
+
+### (5) 本轮实测
+
+- 前端 vitest：**121 文件 / 1073 passed / 0 failed**
+  （较 §2.47 多 1 文件 / 4 条 = 新守卫 `e2eSkipDiscipline` 的 3 条 + `e2eIsolationGuard` 新增的 R6）。
+- e2e 目录的一次性类型检查（`npx tsc --noEmit … e2e/*.ts`）：**全绿**。
+- 探针 `probe_e2e_skip_discipline_red.py`：**5/5 自证红**（复跑确认）。
+- 探针 `probe_e2e_isolation_guard_red.py`：**7/7 自证红**（复跑确认）。
+- 变异锚点自检（`verify_e2e_catches_regressions.py --check-anchors`）：
+  **970 条，锚点全部恰好命中 1 次** ✅。
+- ruff（`app tests scripts tests_e2e`）：**All checks passed**；
+  mypy：**128 文件 no issues**。
+- 产物刷新（`readme_test_counts --write` → `measure_slice4_final --write`）
+  + `measure_slice4_final --check`：**✅ 终点标尺表与实测一致**。
+- 文档守卫组（`test_slice4_final_baseline_guard` / `test_slice4_docs_guard` /
+  `test_readme_frontend_truth_guard` / `docs/test_docs_match_code` /
+  `test_mutation_matrix_slice_ledger_guard`）：**47 passed**。
+- 浏览器级：这 3 个 spec 与整轮的结果见 (6)。
+
+### (6) 浏览器级
+
+#### (6.1) 这 3 个 spec 单独实跑
+
+`displayNames` + `permissionVisibility` + `taskActionScope` 三个 spec 一起跑：
+**9 passed（1.2 min）** ⇒ 转正的 4 条确实跑得通，不是「摘掉 skip 就绿」。
+
+#### (6.2) 整轮三轮的实测结果（⛔ 失败位置逐轮点名）
+
+| 轮次 | 结果 | 失败点 | 失败性质 |
+|---|---|---|---|
+| 第 1 轮 | 225 passed / 4 skipped / **1 failed**（16.8 min） | `conversationSearch.spec.ts:218`（G-13「搜索的服务端重载不能抹掉本地草稿」） | ⛔ **失败详情当时未落盘**（见下方「取证缺陷」） |
+| 第 2 轮 | 225 passed / 4 skipped / **1 failed**（15.0 min） | `conversations.spec.ts:276`（收尾：删掉本文件造出来的会话） | ⭐ **`worker process exited unexpectedly (code=3221226505, signal=null)`** ⇒ `0xC0000409` = Windows 原生崩溃，**不是断言失败** |
+| ⭐ **第 3 轮** | ⭐ **226 passed / 4 skipped / 0 failed（16.4 min）** | — | ✅ **整轮全绿** |
+
+⭐⭐ **第 3 轮全绿 ⇒ 口径坐实**：整轮**可以**是 0 failed（226 = 230 − 4 skip）。
+⇒ 前两轮各出现的那 1 条失败是**资源/时序类抖动**，**不是**稳定复现的产品缺陷。
+⚠️ 但**不能说**「已证明它在任何机器上都不失败」—— 只在本机三轮里观察到
+「1 绿 2 红、红的两轮失败点各不相同、单跑与按序跑全绿」这一组事实。
+
+**skip 的 4 条逐条点名（与源码一致）**：
+
+| # | 出处 | 跳过原因（事实） |
+|---|---|---|
+| 1 | `chat.spec.ts:141` | 检索链路在本环境不可用（读不出 bge-m3 权重 / 隔离环境没挂模型目录）⇒ **环境事实** |
+| 2 | `chat.spec.ts:172` | 同上（同一条 `SKIP_REASON`） |
+| 3 | `entryOutcome.spec.ts:394` | 导入流水线到不了 `ok`/`partial` ⇒ 本环境**没有一份可预览的文档** ⇒ **环境事实** |
+| 4 | `uxv6Evidence.spec.ts:118` | 需显式指定 `EVIDENCE_DIR`（截图不该由常规回归触发）⇒ **环境事实** |
+
+#### (6.3) ⭐ 前两轮那 1 条失败：失败点**逐轮漂移**，且**都不是断言型产品缺陷**
+
+三条独立证据：
+
+1. **失败位置逐轮不同**（第 1 轮在 `conversationSearch:218`，第 2 轮在
+   `conversations.spec.ts:276`）⇒ 一个真缺陷不会每轮换个地方炸。
+2. **第 2 轮的失败根本不是断言失败**：worker 进程以 `0xC0000409` 原生崩溃
+   （Windows 上的 fail-fast / 栈溢出类退出码）⇒ 死在**跑用例的进程**里，
+   而死在进程里 = 资源问题，不是产品行为。
+   ⚠️ 佐证：跑第 2 轮时本机 16 GB 内存只剩 **3.1 GB 空闲**（整轮期间还要
+   扛住 Chromium + 隔离后端 + 假 LLM + vite）。
+3. **单独跑与按序跑都全绿**：
+   - `conversationSearch.spec.ts` 单独跑：**3 passed（46.4s）**；
+   - 同一 spec `--repeat-each=3`：**9 passed（1.5 min）**；
+   - 按**真实字母序**跑前序 5 个文件
+     （`approvals` → `chat` → `chatDegraded` → `conversations` → `conversationSearch`）：
+     **18 passed / 2 skipped / 0 failed（2.1 min）**。
+4. ⭐ **第 3 轮整轮全绿**（226 passed / 4 skipped / 0 failed）⇒ 整轮**可以**是 0 failed。
+
+⇒ 结论：**不作产品缺陷结论**，按「环境/资源类不稳定」记入台账；
+⚠️ **未验证**：这 1 条失败在**资源充裕**的机器上是否必然消失（没测），
+也不排除是某个**特定**用例的**低概率**时序脆弱点（本轮三轮样本不足以定位）。
+
+⚠️⚠️ **本轮自己的取证缺陷（必须记下来）**：第 1 轮的失败详情**丢了** ——
+Playwright 每轮启动会**清空** `test-results/`，而我在第 1 轮结束后**先**起了
+复跑 ⇒ 失败现场被自己的复跑冲掉 ⇒ 事后只拿到一条「哪条用例红了」，
+拿不到断言原文。⇒ 纪律：**整轮跑完先读 `test-results/<用例目录>/error-context.md`
+再起任何下一轮**（第 2、3 轮因为输出落盘，才拿到了第 2 轮的原文）。
+
+
 ## 3. 尚未完成（切片 1 的剩余部分）
 
 | 项 | 内容 | 阻塞/前置 |

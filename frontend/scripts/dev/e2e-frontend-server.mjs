@@ -38,7 +38,22 @@ const VITE_BIN = resolve(FRONTEND_ROOT, 'node_modules', 'vite', 'bin', 'vite.js'
 const PORT = Number(process.env.E2E_FRONTEND_PORT || 13100)
 
 /**
- * 找出占用端口的进程 pid。
+ * 找出**真正在监听**端口的进程 pid。
+ *
+ * ⚠️⚠️⚠️ 2026-12-08 切片 4 · 4-15 实测挖到并修掉的**真缺陷**:
+ *   原来的正则 `^\s*TCP\s+\S+:PORT\s+\S+\s+\S+\s+(\d+)\s*$` 会把
+ *   **TIME_WAIT** 的 socket 行也匹配进来（netstat -ano 的第 4 列是状态，
+ *   `\S+` 把 TIME_WAIT / ESTABLISHED / SYN_RCVD 全放行；pid 那一列是 0）。
+ *   ⇒ 刚跑完一轮的机器上，13100 上全是 TIME_WAIT ⇒ 壳认为「端口被占用」
+ *   ⇒ 去 `taskkill /PID 0 /F`（**pid 0 不是有效目标**，而且这条命令很危险）
+ *   ⇒ 3 次尝试都失败 ⇒ 壳**响亮地放弃启动** ⇒ **本轮没有前端**
+ *   ⇒ 整轮用例全红在 `page.goto`（ERR_CONNECTION_REFUSED）。
+ *   ⚠️ 症状极具欺骗性: 看起来像"整轮环境坏了"，而真因是**清场逻辑自己**
+ *   把「连接已关闭的残骸」误判成「有人在服务」。
+ *
+ * ⇒ 修法: **只认 LISTENING**（那才是"有人在这个端口上服务"），
+ *   并且**永不对 pid 0 下手**（pid 0 不是进程）。
+ *
  * @returns {string[]}
  */
 function pidsOnPort(port) {
@@ -50,16 +65,18 @@ function pidsOnPort(port) {
       return []
     }
     const pids = new Set()
-    const re = new RegExp(`^\\s*TCP\\s+\\S+:${port}\\s+\\S+\\s+\\S+\\s+(\\d+)\\s*$`)
+    // ⚠️ 第 4 列必须是 LISTENING —— TIME_WAIT/ESTABLISHED 不是"占用者"。
+    const re = new RegExp(`^\\s*TCP\\s+\\S+:${port}\\s+\\S+\\s+LISTENING\\s+(\\d+)\\s*$`)
     for (const line of out.split(/\r?\n/)) {
       const m = line.match(re)
-      if (m) pids.add(m[1])
+      // ⚠️ pid 0 不是进程（TIME_WAIT 行就是 0）⇒ 绝不能拿它去 taskkill。
+      if (m && m[1] !== '0') pids.add(m[1])
     }
     return [...pids]
   }
   try {
     const out = execFileSync('lsof', ['-ti', `tcp:${port}`], { encoding: 'utf8' })
-    return out.split(/\r?\n/).filter(Boolean)
+    return out.split(/\r?\n/).filter((p) => p && p !== '0')
   } catch {
     return []
   }
@@ -94,7 +111,7 @@ async function main() {
   const left = pidsOnPort(PORT)
   if (left.length > 0) {
     console.error(
-      `[e2e-frontend] 端口 ${PORT} 仍被占用（pid=${left.join(',')}）⇒ 放弃启动。` +
+      `[e2e-frontend] 端口 ${PORT} 仍被**监听**（pid=${left.join(',')}）⇒ 放弃启动。` +
         '⚠️ 这是**响亮地失败**，不是换个端口接着跑 —— 那样会把验证打到别的服务上。',
     )
     process.exit(1)

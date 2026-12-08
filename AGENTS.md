@@ -25,10 +25,12 @@
   → **4-12 收尾复跑 ✅（后端全量 3531 条重新坐实：拆批清单漏了 `tests/kernel`（146 条）⇒ 补跑；退役模块的 `__pycache__` 残留让守卫误报「旧编排复活」⇒ 清理后整段重跑 1949 passed / 0 failed ⇒ 合计 3526 passed / 5 skipped / 0 failed）**
   → **4-13 旧编排守卫判据改写 ✅（判「退役位置上还有没有**可导入的源码**」而不是判「目录还在不在」⇒ `__pycache__` 残留不再误报；⭐ 补上**模块形态**漏网（`app/graph.py`）；双向探针 **8/8 成立**：红向 6 条全红 + ⭐ 绿向 2 条全绿 —— 台账 §2.46）**
   → **4-14 浏览器级 `approvals.spec.ts` 转正 ✅（跳过理由「本机没跑过完整栈」已失效 ⇒ 摘掉 `describe.skip`；⭐ 转正时抓到两个真问题：夹具用**发起人 token**列审批单（403 `action:approve`）+ **「多步 ⇒ 多条审批」**（同一任务标题下 2 条待批单 ⇒ 判据落到**单号 `#N`** 并逐条批）—— 台账 §2.47）**。
+  → **4-15 剩余 4 条「理由已失效」的 skip 转正 ✅（`displayNames` 2 条 + `permissionVisibility` 1 条 + `taskActionScope` 1 条：跳过理由「夹具造不出来 / 本机未跑完整栈」双双失效 ⇒ 8 条 skip → 4 条；⭐ 转正时抓到三个真问题：同标题 2 条待批单 ⇒ 行定位落到**单号 `#N`** / 收尾只清第一条 ⇒ 改为**按标题扫**（新 helper `rejectPendingByTitle`）/ **两份 `makeEditor` 参数顺序相反** ⇒ 统一用 `roles.ts` 那份；⭐⭐ 新守卫 **`e2eSkipDiscipline`**（禁「恒真停用」+ 禁「整组停用」+ 禁「无理由停用」）+ 探针 5/5；⭐⭐ 顺手修掉**清场壳自己的真缺陷**（把 `TIME_WAIT` 残骸当端口占用者 ⇒ `taskkill /PID 0` ⇒ 壳放弃启动 ⇒ **整轮没有前端** ⇒ 全红在 `page.goto`）⇒ 守卫补 R6 + 探针扩到 7/7 —— 台账 §2.48）**。
+  → **4-15 浏览器级整轮复跑 ✅（三轮：1 绿 2 红 ⇒ 前两轮那 1 条失败是**资源/时序抖动**，不是稳定缺陷：⭐ **第 3 轮整轮 226 passed / 4 skipped / 0 failed（16.4 min）**；前两轮各红 1 条且**失败点不同**（第 2 轮明确是 worker 原生崩溃 `0xC0000409`，**不是断言失败**）⇒ 单跑该 spec 3 次 / 按真实字母序跑前序 5 个文件 / `--repeat-each=3` **全绿** ⇒ **不作产品缺陷结论**，按环境/资源类不稳定记入台账 §2.48(6)）**。
 - ⛔ **未验证的**（skip ≠ 通过）：任务路径上的降级侧车没有产出方；
   向量路（Milvus 未起，模型已下载 ⇒ 检索数字仍是**词法路**口径）；CI 上的 `--suite wall` 未在真实 CI 跑过；
-  **浏览器级仍有 8 条 skip**（`approvals.spec.ts` 那 5 条**已于 4-14 转正**；剩下的是 `chat` 2 条（需向量检索）、`displayNames` 2 条、`entryOutcome` / `permissionVisibility` / `taskActionScope` / `uxv6Evidence` 各 1 条）。
-- ✅ **已实测成立的**：真模型档 48 条（MiniMax 配额恢复 ⇒ 重跑 + 合并，**门禁通过**）；包图谱种子**已进真 Neo4j 5.25**（节点 207 / 关系 48，内核图谱工具真查得到东西）；**后端全量 3531 条 = 3526 passed / 5 skipped / 0 failed**。
+  **浏览器级仍有 4 条 skip**（`chat` 2 条（需向量检索）、`entryOutcome` 1 条（导入流水线到不了 ok/partial ⇒ 没有一份可预览的文档）、`uxv6Evidence` 1 条（需 `EVIDENCE_DIR`）—— 三类都是**环境事实**；`displayNames` / `permissionVisibility` / `taskActionScope` 那 4 条**已于 4-15 转正**）。
+- ✅ **已实测成立的**：真模型档 48 条（MiniMax 配额恢复 ⇒ 重跑 + 合并，**门禁通过**）；包图谱种子**已进真 Neo4j 5.25**（节点 207 / 关系 48，内核图谱工具真查得到东西）；**后端全量 3531 条 = 3526 passed / 5 skipped / 0 failed**；**浏览器级整轮 226 passed / 4 skipped / 0 failed**（4-15 第 3 轮，16.4 min）。
 
 ## 项目概述
 

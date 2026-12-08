@@ -235,6 +235,43 @@ export async function createPendingApproval(
 }
 
 /**
+ * ⭐⭐ 把这条任务名下**所有**还挂着的待批单逐条拒掉（收尾用）。
+ *
+ * 为什么不能只拒 `fx.approvalId`（2026-12-08 转正时实测）:
+ *   harness 的计划有**两步**，每一步都命中工单剧本 ⇒ **每个任务产生 2 条
+ *   EXTERNAL 动作 ⇒ 2 条待批单**（标题一模一样）⇒ 只拒第一条会**留下残留**
+ *   ⇒ 那条残留会一直挂在审批中心里 ⇒ 把后面所有"审批中心是空的"类断言污染掉
+ *   （症状是"另一个用例红了"，真因隔了三层，极难定位）。
+ *   ⇒ 收尾必须**按标题扫**：这个标题下还挂着多少条，就拒多少条。
+ *
+ * @param title 任务标题（后端 JOIN 出来的 task_title）
+ * @returns 真的拒掉的单号（拒不掉的 — 自审批 — 由那个用例自己用另一个身份清）
+ */
+export async function rejectPendingByTitle(
+  request: APIRequestContext,
+  title: string,
+  opts?: { approverToken?: string; note?: string },
+): Promise<number[]> {
+  const token = opts?.approverToken ?? adminToken()
+  const ids = await pendingApprovalIds(request, title, token)
+  const rejected: number[] = []
+  for (const id of ids) {
+    try {
+      await apiPostWithToken(
+        request,
+        `/api/approvals/${id}`,
+        token,
+        { approve: false, note: opts?.note ?? 'E2E 收尾清理(按标题扫)' },
+      )
+      rejected.push(id)
+    } catch {
+      // 拒不掉的那条（自审批）留给造它的用例自己清 —— 这里不硬失败。
+    }
+  }
+  return rejected
+}
+
+/**
  * ⭐⭐ 这条任务**当前还挂着**的待批审批单 id（按任务标题精确过滤）。
  *
  * 为什么必须走**接口**而不是数界面上的行：

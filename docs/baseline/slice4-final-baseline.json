@@ -22,12 +22,12 @@
   },
   "frontend_e2e": {
     "files": 48,
-    "lines": 12925
+    "lines": 12979
   },
   "frontend_unit": {
-    "files": 123,
-    "lines": 25064,
-    "static_cases": 1138
+    "files": 124,
+    "lines": 25363,
+    "static_cases": 1152
   },
   "judgment_layer": {
     "product_lines": 0,

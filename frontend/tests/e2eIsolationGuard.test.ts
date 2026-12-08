@@ -100,6 +100,53 @@ describe('⭐⭐ 浏览器级回归的隔离纪律 (4-14)', () => {
       src,
       '清场壳必须用 --strictPort ⇒ 端口真被占时要**响亮地失败**，而不是换个端口接着跑',
     ).toContain('--strictPort')
+    // ⭐⭐⭐ 2026-12-08 切片 4 · 4-15 补：**端口占用的判据必须只认 LISTENING**。
+    //   实测挖到的真缺陷（§2.48）：清场壳原来用 `\S+` 匹配 netstat 的**状态列**
+    //   ⇒ TIME_WAIT 的 socket 行也被算成"占用者"（pid 还是 0）
+    //   ⇒ 去 `taskkill /PID 0 /F` ⇒ 失败 ⇒ 壳**放弃启动**
+    //   ⇒ **本轮没有前端** ⇒ 整轮用例全红在 page.goto（ERR_CONNECTION_REFUSED）。
+    //   ⚠️ 这条判据写成"必须出现 LISTENING 字样"**不够** —— 那只能证明文本在，
+    //   证明不了它**真的在过滤** ⇒ 所以 R6 另配**反向自检**。
+    expect(
+      src,
+      '清场壳的端口占用判据必须**只认 LISTENING** ⇒ ' +
+        'TIME_WAIT / ESTABLISHED 的 socket 不是"有人在服务"（2026-12-08 实测：' +
+        '把残骸当占用者 ⇒ taskkill pid 0 ⇒ 壳放弃启动 ⇒ 整轮没有前端）',
+    ).toContain('LISTENING')
+  })
+
+  it('R6 ⭐⭐⭐ 端口占用判据必须只认 LISTENING, 且永不对 pid 0 下手', () => {
+    const src = readFileSync(LAUNCHER, 'utf-8')
+    // ⚠️ 钉**代码形态**而不是「有没有某个字符串」——
+    //   "文件里有 LISTENING" 只能证明文本在，证明不了它**真的在过滤**。
+    const m = src.match(/const\s+re\s*=\s*new RegExp\(([^)]*)\)/)
+    expect(
+      m,
+      '清场壳里找不到构造 netstat 正则的那行 ⇒ 端口判据被改了形态（或被摘了）',
+    ).toBeTruthy()
+    const reSrc = m![1]
+    expect(
+      reSrc,
+      'netstat 的正则没有把状态列钉成 LISTENING ⇒ TIME_WAIT 的残骸会被当成占用者',
+    ).toContain('LISTENING')
+    // ⭐ pid 0 不是进程（TIME_WAIT 行就是 0）⇒ 绝不能拿它去 taskkill。
+    // ⚠️⚠️ 判据必须钉**「把 pid 加进集合」的那一行**，不能只查文件里有没有
+    //   `!== '0'` 这种字样 —— POSIX 分支里也有一处 ⇒ 摘掉 Windows 分支的
+    //   守卫仍然绿（探针当场抓到的松判据，2026-12-08）。
+    const addLines = src
+      .split('\n')
+      .filter((l) => /pids\.add\(/.test(l))
+    expect(
+      addLines.length,
+      '清场壳里找不到「把 pid 加进集合」的那一行 ⇒ 端口判据被改了形态（或被摘了）',
+    ).toBeGreaterThan(0)
+    for (const line of addLines) {
+      expect(
+        line,
+        `把 pid 加进集合的那一行没有挡住 pid 0 ⇒ 可能去 taskkill /PID 0：` +
+          `${line.trim()}`,
+      ).toMatch(/!==\s*['"]0['"]/)
+    }
   })
 
   it('R4 后端端口的老纪律不许被删（两个端口口径一致）', () => {

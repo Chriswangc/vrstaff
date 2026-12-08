@@ -97,6 +97,22 @@ MUTATIONS: list[tuple[str, str, list[tuple[str, str]]]] = [
             "  if (ws) return out // 变异: 判据本体被摘\n",
         )],
     ),
+    (
+        "⭐⭐ ⑥ 端口占用判据不再只认 LISTENING（TIME_WAIT 残骸又被当成占用者）",
+        LAUNCHER_REL,
+        [(
+            "const re = new RegExp(`^\\\\s*TCP\\\\s+\\\\S+:${port}\\\\s+\\\\S+\\\\s+LISTENING\\\\s+(\\\\d+)\\\\s*$`)",
+            "const re = new RegExp(`^\\\\s*TCP\\\\s+\\\\S+:${port}\\\\s+\\\\S+\\\\s+\\\\S+\\\\s+(\\\\d+)\\\\s*$`)",
+        )],
+    ),
+    (
+        "⭐⭐ ⑦ 对 pid 0 的保护被摘（可能去 taskkill /PID 0）",
+        LAUNCHER_REL,
+        [(
+            "if (m && m[1] !== '0') pids.add(m[1])",
+            "if (m) pids.add(m[1]) // 变异: 不再挡 pid 0",
+        )],
+    ),
 ]
 
 
