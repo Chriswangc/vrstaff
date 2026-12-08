@@ -521,6 +521,7 @@ export default async function globalSetup(): Promise<void> {
   let fakeUrl = ''
   let diagTrigger = ''
   let ticketTrigger = ''
+  let kbTrigger = ''
   for (let i = 0; i < 60 && !fakeUrl; i++) {
     await sleep(500)
     if (existsSync(fakePortFile)) {
@@ -529,6 +530,7 @@ export default async function globalSetup(): Promise<void> {
           base_url: string
           diag_trigger?: string
           ticket_trigger?: string
+          kb_trigger?: string
         }
         fakeUrl = info.base_url
         // ⭐ 排障触发口令**从假 LLM 侧取**, 不在用例里复制一份 ——
@@ -538,6 +540,10 @@ export default async function globalSetup(): Promise<void> {
         // ⭐ 工单口令同理 —— 假 LLM 只有在目标里带它时才会调 EXTERNAL 档的
         //   工单工具(否则**每个**任务都卡在审批上 ⇒ 其它 e2e 全被污染)。
         ticketTrigger = info.ticket_trigger ?? ''
+        // ⭐ 检索口令同理 —— 浏览器级专属剧本「工作者先检索再收尾」的条件键:
+        //   没有它, 工作者永远直接 finish_step ⇒ 任务路径上观察不到检索降级
+        //   ⇒ 任务卡的「有降级」标记没有数据可亮。
+        kbTrigger = info.kb_trigger ?? ''
       } catch {
         // 文件还在写, 下一轮再读
       }
@@ -567,6 +573,15 @@ export default async function globalSetup(): Promise<void> {
     )
   }
   process.env.E2E_TICKET_TRIGGER = ticketTrigger
+  if (!kbTrigger) {
+    throw new Error(
+      '假 LLM 桥接没有交出检索触发口令(kb_trigger) —— ' +
+        '「任务路径上的降级 → 任务卡亮出『有降级』标记」那条用例会造不出降级。\n' +
+        '检查 backend/scripts/dev/fake_llm_server.py::HARNESS_KB_TOKEN 与 ' +
+        'frontend/e2e/fake_llm_bridge.py 的端口文件契约。',
+    )
+  }
+  process.env.E2E_KB_TRIGGER = kbTrigger
 
   // ── 2) 真实后端 ────────────────────────────────────────────────────
   // ⚠️ 先确认端口可用: 上一轮跑崩留下的僵尸后端可能还占着它, 而它是杀不掉的

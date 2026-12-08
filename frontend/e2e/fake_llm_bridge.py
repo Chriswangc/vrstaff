@@ -46,6 +46,7 @@ def main() -> int:
 
     from scripts.dev.fake_llm_server import (
         DIAG_TRIGGER_TOKEN,
+        HARNESS_KB_TOKEN,
         HARNESS_TICKET_TOKEN,
         DEFAULT_SCRIPTS,
         FakeLLMServer,
@@ -98,9 +99,34 @@ def main() -> int:
         ),
     ]
 
+    # ⭐⭐ 浏览器级专属：**工作者先检索再收尾**（切片 4 · 4-17 加）
+    #
+    # 为什么需要它:
+    #   DEFAULT_SCRIPTS 里 `finish_step` 排在 `knowledge_search` **前面**
+    #   ⇒ 工作者的请求**一定**先命中 `finish_step` ⇒ 工作者**从不检索**
+    #   ⇒ 任务路径上**永远观察不到检索降级** ⇒ 任务卡上的「有降级」标记
+    #     在**真实任务**上既没有数据、也没有人验过。
+    # ⇒ 这里给「目标里带 KB 口令」的任务加一条**排最前**的检索剧本:
+    #   调过一次之后 `advance_when_called` ⇒ 下一轮命中 `finish_step`
+    #   ⇒ 这一步正常收尾（不会卡在工具循环里）。
+    #
+    # ⚠️ **条件化**: 没有口令的任务**行为一字不变** ⇒ 其它 e2e 不受影响。
+    # ⚠️ **只在这一层加**: DEFAULT_SCRIPTS 是后端 E2E 也在用的 ⇒ 在那儿加会
+    #   连带改变后端 E2E 的行为（那边不需要"强制走检索"）。
+    worker_kb_scripts = [
+        ScriptedToolCall(
+            tool_name="knowledge_search",
+            # ⭐ 查询用**固定串**：工作者的"用户文本"是整段目标 + 计划 + 笔记，
+            #   塞进 query 会让检索参数变得又长又不确定 ⇒ 断言没法复现。
+            args={"query": "报销流程"},
+            when_user_text_contains=HARNESS_KB_TOKEN,
+            advance_when_called=True,
+        ),
+    ]
+
     stats_path = os.environ.get("FAKE_LLM_STATS_FILE") or None
     server = FakeLLMServer(
-        scripts=[*diagnostic_scripts, *DEFAULT_SCRIPTS],
+        scripts=[*worker_kb_scripts, *diagnostic_scripts, *DEFAULT_SCRIPTS],
         stats_path=stats_path,
     ).start()
 
@@ -125,6 +151,13 @@ def main() -> int:
                     #   ⇒ 同样**只交一份**（Python 常量 → 端口文件 → globalSetup
                     #     → 环境变量 → 用例）⇒ 用例侧不复制口令。
                     "ticket_trigger": HARNESS_TICKET_TOKEN,
+                    # ⭐⭐ 检索口令（切片 4 · 4-17 加）
+                    #   浏览器级专属剧本「工作者先检索再收尾」的条件键 ——
+                    #   没有它，任务路径上永远观察不到检索降级
+                    #   ⇒ 任务卡的「有降级」标记没有数据可亮。
+                    #   ⇒ 同样**只交一份**（Python 常量 → 端口文件 → globalSetup
+                    #     → 环境变量 → 用例）⇒ 用例侧不复制口令。
+                    "kb_trigger": HARNESS_KB_TOKEN,
                     # ⭐ 统计文件路径 —— 用例靠它读「KB_UNRELIABLE 计数」等证据。
                     "stats_path": stats_path,
                 }

@@ -89,6 +89,20 @@ KERNEL_TRANSFER_EMPLOYEE_TOKEN = "ERR-E2E-XFER-EMP"
 #:   否则**每个**任务都会卡在审批上 ⇒ 其它 e2e 全被污染。
 HARNESS_TICKET_TOKEN = "ERR-E2E-TICKET"
 
+#: ⭐⭐ 工作者**先检索再收尾**的口令（切片 4 · 4-17 新）。
+#:
+#:   为什么需要它: 默认剧本里 `finish_step` 排在 `knowledge_search` **前面**
+#:   ⇒ 工作者的请求**一定**先命中 `finish_step` ⇒ 工作者**从不检索**
+#:   ⇒ 任务路径上**永远观察不到检索降级** ⇒ 「任务卡上的『有降级』标记」
+#:   在真实任务上既没有数据、也没有人验过。
+#:
+#:   ⚠️ 只在**浏览器级桥接**里加对应剧本（`frontend/e2e/fake_llm_bridge.py`）——
+#:   本文件只出**口令**（单一真相源），DEFAULT_SCRIPTS 一字不动
+#:   ⇒ 后端 E2E 的默认行为不变。
+#:
+#:   口令纪律与 `HARNESS_TICKET_TOKEN` 同款：纯 ASCII、≥8 字符、不含空格。
+HARNESS_KB_TOKEN = "ERR-E2E-KB"
+
 #: ⭐⭐ 弱证据标记 (2026-11-23 · 「检索半残」不许冒充命中)
 #:
 #:   后端 `app/agents/diagnostic_tools.py::_kb_search` 在「语义向量路故障 +
