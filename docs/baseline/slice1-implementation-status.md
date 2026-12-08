@@ -3437,7 +3437,7 @@ core 段 3000+ 条，而单条后台命令上限 3600s ⇒ **必须拆批**。
 | 段 | 范围 | 收集 | 结果 | 耗时 |
 |---|---|---|---|---|
 | core 第一半 | 9 个目录 + 顶层文件按名排序**前 96** 个 | 1949 | **1949 passed / 0 skipped / 0 failed** | 17:33 |
-| core 第二半 | 顶层文件**后 95** 个 | 1083 | 1078 passed / **5 skipped** / 0 failed | 6:47 |
+| core 第二半 | 顶层文件**后 95** 个 | 1083 | 1078 passed / **5 skipped** / 0 failed | 6:27（最终树复跑） |
 | ⭐ **补跑** | `tests/kernel`（**两半清单漏掉的**，见 (3)） | 146 | **146 passed** | 17.47s |
 | evaluation | `tests/evaluation` | 134 | 134 passed | — |
 | learn_l1 + learn_l2 | 教学段 | 51 | 51 passed | — |
@@ -3445,7 +3445,21 @@ core 段 3000+ 条，而单条后台命令上限 3600s ⇒ **必须拆批**。
 | **合计** | — | **3531** | **3526 passed / 5 skipped / 0 failed** | — |
 
 ⭐ 合计收集 **3531** = `docs/test-counts.json` 的 3531 ⇒ **一条不漏**。
-⚠️ 5 条 skip **不作结论**（skip ≠ 通过），全在 core 第二半。
+⚠️ **口径**：core 第一半那次整段重跑**期间**，我顺手清了 4-10 守卫文件的未用导入
+（见 (5)）⇒ 该文件在本轮是「收集在前、文件后改」⇒ 改完**单独复跑**
+`tests/kg` + `tests/test_graph_node_budget.py` ⇒ **28 passed**。
+core 第二半则是在**最终树**上重跑的（`-rs`，6:27）⇒ 上表的数字同属一棵树的结论。
+⚠️ 5 条 skip **不作结论**（skip ≠ 通过），全在 core 第二半，逐条出处（`-rs` 实测）：
+
+| # | 位置 | 原因 |
+|---|---|---|
+| 1 | `tests/test_llm_factory.py:207` | 已安装 `langchain-anthropic` ⇒ 构造成功属于**预期** |
+| 2 | `tests/test_path_traversal_security.py:81` | 文件系统**不支持 symlink**（Windows） |
+| 3 | `tests/test_path_traversal_security.py:133` | 同上 |
+| 4 | `tests/test_ragas_real_impl.py:60` | RAGAS 真 LLM 集成**尚未配置**（占位实现，待回移真实现） |
+| 5 | `tests/test_ragas_real_impl.py:81` | 同上 |
+
+⇒ **这 5 条是环境/占位导致的「没测」，不是「测过且通过」** ⇒ 一律不作结论。
 
 ### (3) ⭐ 真发现 1：拆批的目录清单**漏了 `tests/kernel`（146 条）**
 
