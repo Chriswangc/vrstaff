@@ -204,64 +204,10 @@ def _start_background_warmup() -> threading.Thread | None:
     return thread
 
 
-def _deepagents_warmup_skip() -> tuple[str, str]:
-    """深度代理导入预热是否被跳过, 以及**为什么**。返回 ("", "") = 不跳过。
-
-    ⚠️ 为什么单独一份（而不是并进 `_warmup_skip`）:
-      `_warmup_skip` 管的是**本地大模型**（~4GB, MODEL_PRELOAD_ENABLED 决定）;
-      deepagents 的**导入**是另一件事（纯 CPU, 几秒, 不吃内存）——
-      两个开关绑在一起 ⇒ 关掉模型预热就顺带关掉了它, 与它们的语义无关。
-
-    ⚠️ 测试进程内必须跳过: 每个 TestClient 都会跑 lifespan ⇒ 每个实例都起
-      一个 3s 的导入线程 ⇒ 纯 CPU 争抢, 套件变慢（与 2026-10-01 模型预热
-      那次同款教训, 但这次不需要豁免模型, 只需要豁免导入线程）。
-    """
-    if "PYTEST_CURRENT_TEST" in os.environ:
-        return "test", "pytest 进程内跳过深度代理导入预热(避免每个 TestClient 都起一个导入线程)"
-    if not settings.DEEPAGENTS_PRELOAD_ENABLED:
-        return "config", "配置 DEEPAGENTS_PRELOAD_ENABLED=false"
-    return "", ""
-
-
-def _start_deepagents_warmup() -> threading.Thread | None:
-    """启动后台线程预热 **deepagents 的导入**（2026-12-03）。
-
-    ⭐ 为什么值得单独预热（实测）:
-      `app/agents/deep_employee.py::build_deep_agent` 里是**惰性 import**
-      （`from deepagents import create_deep_agent`）⇒ **首次**调用要付
-      ≈ 3.2s（热调用只要 0.015s —— 实测见 dev-team/evidence/frontend-2026-12-03/
-      build-deeagent-cost.utf8.txt）。
-      而 `app.agents.deep_employee` 自己也是惰性 import（约 2.9s）
-      ⇒ 进程启动后的**第一个研究员问题**要等 ~6s 才轮到模型开口。
-
-    ⚠️ 为什么放后台线程: 导入是纯 CPU 几秒, 同步做会拖住服务启动
-      （与模型预热同款理由）。daemon=True 保证进程退出不被拖住。
-
-    ⚠️ 失败不阻断启动（约定 #14）: deepagents 是**可选依赖**, 没装/装坏了
-      应该在**请求路径**上降级（deep_agent_factory_failed）, 而不是让服务起不来。
-    """
-    kind, reason = _deepagents_warmup_skip()
-    if kind:
-        print(f"[VRstaff] 深度代理导入预热已跳过 ({kind}): {reason}")
-        return None
-
-    def _run():
-        try:
-            import deepagents  # noqa: F401
-            from deepagents.middleware.filesystem import (  # noqa: F401
-                FilesystemMiddleware,
-            )
-
-            import app.agents.deep_employee  # noqa: F401
-
-            print("[VRstaff] 深度代理导入预热完成")
-        except Exception as e:
-            print(f"[VRstaff] 深度代理导入预热失败 (非致命): {type(e).__name__}: {e}")
-
-    thread = threading.Thread(target=_run, name="deepagents-warmup", daemon=True)
-    thread.start()
-    return thread
-
+# ⭐ 切片 1.8-c：**deepagents 预热整段删除**。
+#   deepagents 不在本次重构范围内（规约「不在范围内」一节），而它预热的
+#   是 `app/agents/deep_employee.py` —— 那个模块随旧编排一起删除。
+#   ⇒ 留着预热就是预热一个**不存在的模块**（每次启动白等一次导入）。
 
 def _start_entity_provenance_backfill() -> threading.Thread | None:
     """启动后台线程回填**存量实体**的来源 (2026-12-05 评审修复 P0)。
@@ -311,6 +257,129 @@ def _announce_seeded_admin(initial_pwd: str) -> None:
         print("[VRstaff] 默认 admin 已创建 (初始密码来自配置 ADMIN_SEED_PASSWORD, 不打印)")
     else:
         print(f"[VRstaff] 默认 admin 已创建, 初始密码: {initial_pwd}")
+
+
+def _pack_import_stages() -> tuple[str, ...]:
+    """启动时要跑哪些包文档导入阶段（`VRSTAFF_PACK_IMPORT_STAGES`）。
+
+    ⭐ 默认值分两种情形，**不是**一刀切：
+       · 生产进程 → `("bm25", "vectors", "graph", "tools")` 四个阶段都跑
+         （`graph` = 按包写图谱种子，见 `_import_pack_graph`；切片 2c
+         `tools` = 发现包自带工具，见 `_import_pack_tools`；切片 2b）
+       · pytest 进程 → **一个都不跑**：否则每个 TestClient 启动都会把包文档
+         灌进**生产数据目录**（`VRSTAFF_DATA_DIR`），还会去连 Milvus。
+       环境变量一旦**显式**给了，就以环境变量为准 ——
+       E2E 就是靠这个显式要 `"bm25"`（它不需要向量路：本地模型没下载）。
+    """
+    raw = os.environ.get("VRSTAFF_PACK_IMPORT_STAGES")
+    if raw is None:
+        if "PYTEST_CURRENT_TEST" in os.environ:
+            return ()
+        raw = "bm25,vectors,graph,tools"
+    stages = tuple(s.strip() for s in raw.split(",") if s.strip())
+    return tuple(s for s in stages if s in ("bm25", "vectors", "graph", "tools"))
+
+
+def _import_pack_documents() -> None:
+    """启动期导入包内文档（规约决策 47）。
+
+    ⭐ **词法路同步、语义路后台**：
+       · `bm25` —— 直接从包文件建索引，**不依赖 Milvus 与嵌入模型**，
+         毫秒级到秒级 ⇒ 同步跑，服务一开始就有语料可检索。
+       · `vectors` —— 要 Milvus + 嵌入模型（首次要加载几 GB 权重）⇒ 后台跑，
+         失败只降级（向量路本来就允许降级，BM25 路仍然可用）。
+    """
+    stages = _pack_import_stages()
+    if not stages:
+        return
+
+    try:
+        from app.kernel.importer import import_pack_documents
+        from app.packs.runtime import get_active_pack
+
+        pack = get_active_pack()
+    except Exception as e:  # noqa: BLE001 - 导入失败不该让服务起不来
+        print(f"[VRstaff] ⚠️ 包文档导入跳过 (非致命): {type(e).__name__}: {e}")
+        return
+
+    if "bm25" in stages:
+        try:
+            report = import_pack_documents(pack, stages=("bm25",))
+            print(f"[VRstaff] 包文档导入 ({pack.id}): {report.summary()}")
+        except Exception as e:  # noqa: BLE001
+            print(f"[VRstaff] ⚠️ 包文档导入失败 (非致命): {type(e).__name__}: {e}")
+
+    if "vectors" in stages:
+
+        def _run_vectors() -> None:
+            try:
+                rep = import_pack_documents(pack, stages=("vectors",))
+                print(f"[VRstaff] 包文档向量导入 ({pack.id}): {rep.summary()}")
+            except Exception as e:  # noqa: BLE001
+                print(f"[VRstaff] ⚠️ 包文档向量导入失败 (非致命): {type(e).__name__}: {e}")
+
+        threading.Thread(target=_run_vectors, name="pack-vector-import", daemon=True).start()
+
+
+def _import_pack_graph() -> None:
+    """启动期导入**包内的图谱种子**（切片 2）。
+
+    ⭐ 为什么需要：内核的 `graph_query` 按包过滤（`n.pack_id = $pack_id`），
+      但旧写入器写的是 `data/mock/*` 的模拟数据、**不带 pack_id**
+      ⇒ 被过滤掉 ⇒ 「图谱路查不到东西」。
+    ⚠️ **失败只降级**（Neo4j 没起不该让服务起不来 ——
+      最小部署本来就不启 Neo4j，规约决策 50/68）。
+    """
+    stages = _pack_import_stages()
+    if "graph" not in stages:
+        return
+
+    try:
+        from app.kg.pack_importer import import_pack_graph
+        from app.packs.runtime import get_active_pack
+
+        pack = get_active_pack()
+    except Exception as e:  # noqa: BLE001 - 导入失败不该让服务起不来
+        print(f"[VRstaff] ⚠️ 包图谱导入跳过 (非致命): {type(e).__name__}: {e}")
+        return
+
+    try:
+        report = import_pack_graph(pack)
+        print(f"[VRstaff] 包图谱导入: {report.summary()}")
+    except Exception as e:  # noqa: BLE001
+        print(f"[VRstaff] ⚠️ 包图谱导入失败 (非致命): {type(e).__name__}: {e}")
+
+
+async def _import_pack_tools() -> None:
+    """启动期发现**包自带的工具**（切片 2 · 规约决策 25/28）。
+
+    ⭐ 为什么必须在**启动期**发现：工具定义的懒加载被明确排除（决策 28）
+      ⇒ 每轮装配工具时不该再拉 `tools/list`（那会拉起子进程，~1.2s/server）。
+    ⭐ 为什么必须放进**工作线程**：发现内部会 `asyncio.run(...)`，
+      而 lifespan 本身**在事件循环里** ⇒ 直接调会炸 "loop already running"。
+    ⚠️ **失败只降级**：包里的工具用不了，不该让服务起不来。
+    """
+    stages = _pack_import_stages()
+    if "tools" not in stages:
+        return
+
+    try:
+        from app.kernel.pack_tools import discover_pack_tools, set_catalog
+        from app.packs.runtime import get_active_pack
+
+        pack = get_active_pack()
+    except Exception as e:  # noqa: BLE001 - 发现失败不该让服务起不来
+        print(f"[VRstaff] ⚠️ 包工具发现跳过 (非致命): {type(e).__name__}: {e}")
+        return
+
+    try:
+        catalog = await asyncio.to_thread(discover_pack_tools, pack)
+        set_catalog(catalog)
+        print(f"[VRstaff] 包工具发现: {catalog.summary()}")
+        for server_id, err in catalog.failed.items():
+            print(f"[VRstaff] ⚠️ server {server_id} 不可用: {err}")
+    except Exception as e:  # noqa: BLE001
+        print(f"[VRstaff] ⚠️ 包工具发现失败 (非致命): {type(e).__name__}: {e}")
 
 
 @asynccontextmanager
@@ -431,16 +500,11 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[VRstaff] 孤儿导入清扫失败 (非致命): {e}")
 
-    # ⭐ 内置 demo MCP server 注册 (P1 ⑦): 员工绑定的领域能力与 WeKnora
-    #    内置同款先例 —— 启动期 INSERT OR IGNORE 自动注册进 extensions,
-    #    拓展管理页可见可管(改 employee_id 绑定/改风险档/启停); 用户编辑
-    #    不会被覆盖, 删除后重启会回来(demo 组件)。
-    try:
-        from app.api.extensions import ensure_builtin_mcp_servers
-        server_ids = ensure_builtin_mcp_servers()
-        print(f"[VRstaff] 内置 demo MCP server 就绪: {', '.join(server_ids)}")
-    except Exception as e:
-        print(f"[VRstaff] demo MCP server 注册失败 (非致命, 员工退化为纯检索): {e}")
+    # ⭐ 内置 demo MCP server 的**数据库种子已下线**（切片 2 · 规约决策 49/65/80）：
+    #    server 的归属搬进了**领域包**（`tools.mcp_servers[]` + 岗位 `tools` 绑定），
+    #    拓展管理改只读 ⇒ 页面上没有"新建/改绑定"的入口 ⇒ 数据库里也不该有
+    #    一份 server 定义副本（两份会漂）。
+    #    ⇒ 这里不再注册任何 server；启动期只做**包工具发现**（见 `_import_pack_tools`）。
 
     # ⭐ 孤儿会话巡检 (2026-09-29): 让"故障可见", 而不是静默累积。
     #
@@ -464,14 +528,23 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[VRstaff] 孤儿会话巡检失败 (非致命): {e}")
 
+    # ⭐ 包文档导入 (规约决策 47): 启动时幂等把包内文档灌进检索。
+    #    没有它, 新部署的检索**恒空** —— 而"检索恒空"在界面上与
+    #    "知识库里没有相关资料"长得一样, 排查者根本想不到是导入没接上。
+    _import_pack_documents()
+
+    # ⭐ 包图谱导入 (切片 2): 把包里的图谱种子按 pack_id 写进 Neo4j
+    #    ⇒ 内核的包过滤谓词 (`n.pack_id = $pack_id`) 才查得到东西。
+    _import_pack_graph()
+
+    # ⭐ 包工具发现 (切片 2): 拉起包里自带的 MCP server, 发现它们的工具
+    #    ⇒ 领域工具能在对话里被岗位调用（决策 25 / 用户故事 9）。
+    await _import_pack_tools()
+
     # ⭐ 启动期预热 (2026-10-01): 把 ~25s 的本地大模型加载与 Milvus 首查的
     #    index 等待移出用户的首个请求 —— 首请求 TTFT 从 ~25s 回到正常基线。
     #    后台 daemon 线程, 不阻塞启动; 失败已在预热函数内部降级并记录。
     _start_background_warmup()
-
-    # ⭐ 深度代理(deepagents)导入预热 (2026-12-03): 它的惰性 import 要 ~3.2s
-    #    ⇒ 进程启动后的第一个研究员问题本来要等它; 挪到后台线程 ⇒ 首请求不等。
-    _start_deepagents_warmup()
 
     # ⭐ 存量实体来源回填 (2026-12-05 评审修复 P0): 没有它, 图谱实体可见性的修复
     #    对已导入的文档不生效。后台 daemon 线程, 幂等, 失败留日志不阻断启动。
@@ -512,7 +585,10 @@ async def _task_scheduler_loop() -> None:
     """常驻巡检循环。单轮失败只记日志不退出 —— 调度器死了比一轮巡检
     失败严重得多, 而 asyncio 任务静默退出正是那种"看起来一切正常"的故障。"""
     from app.tasks import patrol
-    from app.tasks.runner import run_due_tasks
+
+    # ⭐ 切片 3：旧的 `app/tasks/runner.py`（单步执行路径）已随删除清单退场
+    #   ⇒ 巡检改由 `harness_patrol` 承担（语义不变，执行换成 harness 多步）。
+    from app.tasks.harness_patrol import run_due_tasks
 
     # ⭐ B0-1: 标记"巡检协程活着" —— 观测端点的「巡检是否在跑」读它。
     #   协程退出/被取消时必须**清掉**, 否则面板会一直说"在跑"（谎报）。
@@ -748,7 +824,7 @@ async def health_live():
 from app.api import admin as admin_api
 from app.api import auth as auth_api
 from app.api import autonomy as autonomy_api
-from app.api import chat, conversation, documents, feedback, graph, weknora
+from app.api import chat, conversation, documents, feedback, graph
 from app.api import dashboard as dashboard_api
 from app.api import extensions as extensions_api
 from app.api import profile as profile_api
@@ -761,7 +837,8 @@ app.include_router(conversation.router)
 app.include_router(feedback.router)
 app.include_router(documents.router)
 app.include_router(graph.router)
-app.include_router(weknora.router)
+# ⚠️ `weknora` 路由已随切片 1.8-c 删除（规约切片 1 删除表：
+#    "WeKnora 与 API 扩展源、MCP 的检索源身份"）—— 留在这里会 import 失败。
 app.include_router(auth_api.router)
 app.include_router(admin_api.router)
 app.include_router(extensions_api.router)

@@ -56,22 +56,17 @@ class _FailBM25:
 
 @pytest.fixture
 def wired(monkeypatch):
-    """五路全部接线: 只让向量路有内容, 其余可控地空/故障。"""
+    """三路全部接线: 只让向量路有内容, 其余可控地空/故障。"""
 
     def configure(rerank_result, n=6):
         monkeypatch.setattr(gr, "get_chroma_store", lambda: _VectorStore(n))
         monkeypatch.setattr(gr, "get_bm25", lambda: _FailBM25())
-        monkeypatch.setattr(gr, "search_weknora", lambda q: [])
         monkeypatch.setattr(gr, "get_neo4j_driver", lambda: object())
         monkeypatch.setattr(gr, "get_entity_neighbors_batch", lambda *a, **k: {})
         monkeypatch.setattr(
             gr, "reranker",
             type("R", (), {"rerank": lambda self, q, docs, top_n: rerank_result})(),
         )
-        # 扩展源读真实 SQLite 的用户配置 → 必须隔离, 否则结果随开发机配置漂移
-        import app.api.extensions as ext_mod
-
-        monkeypatch.setattr(ext_mod, "list_enabled", lambda: [])
 
     return configure
 

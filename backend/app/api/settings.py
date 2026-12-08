@@ -24,10 +24,14 @@ router = APIRouter(prefix="/api/settings", tags=["settings"])
 
 #: 每个开关的管理页说明文案（键 → 说明）。与 SUPER_AGENT_SWITCH_KEYS 同源校验:
 #: 守卫钉住「键清单里每个键都有说明」, 防止加开关忘配文案。
+#:
+#: ⚠️ 2026-12-06 切片 1: `super_agent.speculative`（投机执行）随旧编排退役，
+#:   机制已不存在 ⇒ 连同它的说明一起摘掉（假旋钮比不展示更误导）。
+#: ⚠️ 2026-12-07 切片 3: `super_agent.trigger`（Trigger 两级过滤）随决策 39
+#:   一起退役 —— 事件入口只留一条（webhook 验签 + 去重 → 建任务），
+#:   LLM 二筛与收件箱删除 ⇒ 这个开关**零读者** ⇒ 同款摘除。
 SWITCH_DESCRIPTIONS: dict[str, str] = {
     "super_agent.watchdog": "任务看门狗：巡检轮检测卡死/连续失败任务并重试或死信",
-    "super_agent.trigger": "Trigger 两级过滤：webhook HMAC 验签 + 程序预筛 + LLM 二筛",
-    "super_agent.speculative": "投机执行：对话中可独立跟进的问题后台建只读任务预跑",
     "super_agent.context_budget": "上下文长度预算：检索上下文超预算时折叠为可展开清单",
 }
 

@@ -7,6 +7,8 @@
 ================================================================
 """
 
+import ast
+
 import pytest
 from app.utils import llm as llm_mod
 
@@ -295,27 +297,101 @@ class TestMiniMaxStructuredOutput:
         assert llm_mod.structured_output_kwargs()["method"] == "function_calling"
 
 
-class TestIntentEntityUseCentralMethod:
-    """回归: 两处 with_structured_output 必须走集中配置, 不能硬编码默认值"""
+class TestNoHardcodedJsonSchemaMethod:
+    """⭐ 2026-12-06 (切片 1 台账 F): 补一条**真实缺口**的守卫。
 
-    def test_intent_passes_central_kwargs(self):
+    背景: 原来的 `TestIntentEntityUseCentralMethod` 守的是
+      「app/agents/intent.py 与 app/agents/entity.py 两处 with_structured_output
+        必须走集中配置 structured_output_kwargs(), 不能硬编码 method」。
+    那两个模块随旧编排一起删了 ⇒ 守卫**失去了落点**(R1 删)。
+    但它守的**纪律本身还活着**:
+      · langchain-openai 1.x 的 with_structured_output 默认 method="json_schema";
+      · 实测 json_schema 与 json_mode 在 MiniMax / OpenAI 兼容端点上均失败,
+        只有 function_calling(走 tool_calls) 通(见 TestMiniMaxStructuredOutput 坑 2);
+      · 失败信息具有迷惑性(ValueError: expected value at line 1 column 1),
+        看不出是协议不支持 ⇒ 谁新写一个调用点而忘了传集中配置, 会踩同一个坑,
+        而且**没有任何测试会红**。
+    ⇒ 把纪律从「那两个文件」提升到「app/ 下的每一个调用点」(R2 改写, 加强)。
+
+    判据(两条, 都用 AST 判定**真实调用点**, 不搜子串):
+      ① 不得把 method 硬编码成 "json_schema";
+      ② 必须从集中配置 structured_output_kwargs() 取 method。
+    """
+
+    @staticmethod
+    def _calls_in_tree(tree) -> list:
+        """挑出树里所有 ``<任意>.with_structured_output(...)`` 调用节点。
+
+        ⚠️ 用 AST 而不是搜子串: 文档字符串/注释里提到 with_structured_output
+        不算调用点(app/ 下就有好几处这样的说明文字)。
+        """
+        return [
+            node
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "with_structured_output"
+        ]
+
+    @classmethod
+    def _calls_in_app(cls) -> list[tuple[str, object]]:
+        """扫出 app/ 下所有 with_structured_output(...) 调用点 → [(相对路径, 节点)]。"""
         from pathlib import Path
 
-        src = (Path(llm_mod.__file__).resolve().parents[1]
-               / "agents" / "intent.py").read_text(encoding="utf-8")
-        assert "structured_output_kwargs()" in src
-        # 只断言没有把 json_schema 当**实参**传下去 (注释里提到它是允许的)
-        assert 'method="json_schema"' not in src
-        assert "method='json_schema'" not in src
+        app_dir = Path(llm_mod.__file__).resolve().parents[1]
+        found: list[tuple[str, object]] = []
+        for p in sorted(app_dir.rglob("*.py")):
+            if "__pycache__" in p.parts:
+                continue
+            tree = ast.parse(p.read_text(encoding="utf-8-sig"))
+            for node in cls._calls_in_tree(tree):
+                found.append((p.relative_to(app_dir).as_posix(), node))
+        return found
 
-    def test_entity_passes_central_kwargs(self):
-        from pathlib import Path
+    def test_detector_recognizes_a_call_node(self):
+        """⭐ 自证: 探测器本身能认出调用点。
 
-        src = (Path(llm_mod.__file__).resolve().parents[1]
-               / "agents" / "entity.py").read_text(encoding="utf-8")
-        assert "structured_output_kwargs()" in src
-        assert 'method="json_schema"' not in src
-        assert "method='json_schema'" not in src
+        没有这一条, 下面两条守卫就可能因为「探测器写坏了」而**恒绿** ——
+        空转的守卫比没有守卫更危险(它会让人以为这条纪律有人守)。
+        """
+        tree = ast.parse('llm.with_structured_output(schema, method="json_schema")')
+        assert len(self._calls_in_tree(tree)) == 1, "守卫自己的探测器失效了"
+
+        # 文档字符串里的同名文字**不算**调用点
+        tree2 = ast.parse('"""with_structured_output 的说明文字"""')
+        assert self._calls_in_tree(tree2) == [], "探测器把文档字符串当成了调用点"
+
+    def test_no_call_site_hardcodes_json_schema(self):
+        offenders: list[str] = []
+        for rel, node in self._calls_in_app():
+            for kw in node.keywords:
+                if (
+                    kw.arg == "method"
+                    and isinstance(kw.value, ast.Constant)
+                    and kw.value.value == "json_schema"
+                ):
+                    offenders.append(rel)
+        assert not offenders, (
+            "这些调用点把 method=\"json_schema\" 写死了 —— MiniMax / OpenAI 兼容端点"
+            f"在 json_schema 模式下直接失败, 且报错具有迷惑性: {offenders}"
+        )
+
+    def test_every_call_site_uses_the_central_kwargs(self):
+        offenders: list[str] = []
+        for rel, node in self._calls_in_app():
+            has_central = any(
+                kw.arg is None
+                and isinstance(kw.value, ast.Call)
+                and isinstance(kw.value.func, ast.Name)
+                and kw.value.func.id == "structured_output_kwargs"
+                for kw in node.keywords
+            )
+            if not has_central:
+                offenders.append(rel)
+        assert not offenders, (
+            "这些 with_structured_output 调用点没有用集中配置 structured_output_kwargs() "
+            f"⇒ method 会退回 langchain 的默认值 json_schema: {offenders}"
+        )
 
 
 class TestUnknownProvider:

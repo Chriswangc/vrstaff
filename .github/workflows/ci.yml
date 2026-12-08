@@ -121,19 +121,43 @@ jobs:
           pytest tests/learn_l1 tests/learn_l2 tests/learn_l3 tests/learn_l4 tests/learn_l5 \
             --tb=short -v
 
-      - name: Run Golden Set dry-run
+      # ⭐ 答案文本套件 · **结构档**（2026-12-07 切片 4 · 4-4b 改口径）:
+      #   真相源 = **领域包** `packs/<id>/eval/golden.yaml`（规约决策 53
+      #   「评估集随包走」）—— 不是仓库级 json（那份已在 4-4a 删除）。
+      #   ⚠️ `--dry-run` 只验**结构**（48 条的字段齐不齐、负向用例在不在）
+      #   ⇒ 它**不证明**"包里那份黄金集真的被执行器消费、断言真的执行了"
+      #   ⇒ 那半截由**下面的离线档跑批**补上。
+      - name: Run Golden Set dry-run (structure only)
         working-directory: backend
         run: |
           python -m app.evaluation.runner --dry-run
+
+      # ⭐ 答案文本套件 · **离线档跑批**（2026-12-07 切片 4 · 4-4b 新增）:
+      #   48 条**真的跑一遍**（假 LLM ⇒ 确定性、秒级、不花钱、不需要真模型）
+      #   ⇒ 「包里那份黄金集被执行器消费」在 CI 里**有证据**了,
+      #     且**确定性判据**（脱敏率 —— 一票否决那一档）在 CI 里真的生效。
+      #   ⚠️ 离线档的**内容指标不作结论**（产物带 verdict=wiring_verified_offline）
+      #     —— 内容质量要看**真模型档**, 那个需要 key, CI 里跑不了。
+      #   ⚠️ 产物写进 runner.temp ⇒ **不污染工作树**（CI 里没人看 docs/baseline/）。
+      - name: Pack golden set offline run (deterministic, no real LLM)
+        working-directory: backend
+        env:
+          JWT_SECRET_KEY: ${{ secrets.JWT_SECRET_KEY || 'ci-test-secret-key-must-be-32bytes' }}
+        run: |
+          python scripts/dev/run_pack_golden.py --mode offline \
+            --out "${{ runner.temp }}/pack-golden-offline.json"
 
       # ⭐ 动作守门套件进 CI (2026-10-21):
       #   它是**纯账本断言** —— 不跑图、不调 LLM、秒级完成, 却覆盖了
       #   审批闭环 / 风险档 / 幂等键 / 状态机这些最要紧的不变量。
       #   之前它只存在于"跑 --suite task"的命令行里, CI 从不执行 ——
       #   于是"最该做硬门禁的套件"反而在门外。
-      #   ⚠️ 多跳套件(--suite multihop)要跑图 → 需要真 LLM → 暂不进 CI;
-      #     它的**确定性不变量**已由 tests/evaluation/test_multihop_suite.py
-      #     在上面的 pytest 步骤里覆盖(正向+负向对照都在)。
+      #   ⚠️ 真相源 = **仓库级** `specs/task-action-golden-set.json`
+      #     （切片 4 · 4-4a 归位）—— 它断言的是**动作账本**、跨岗位 ⇒
+      #     不能塞进某个包（那是分类错误）⇒ 与上面的答案文本套件**两个入口两个常量**。
+      #   ⚠️ 多跳套件(--suite multihop)与派单注入套件已随切片 1.8-c 的旧编排
+      #     一起删除(规约决策 83: 套件名只保留"黄金集"与"动作守门"两个),
+      #     对应的测试文件与评估集文件也已在切片 4 · 4-4a 一并删除。
       - name: Action guard suite (deterministic, no LLM)
         working-directory: backend
         env:
@@ -311,11 +335,18 @@ jobs:
   test-guard-effectiveness:
     name: Guard Effectiveness (mutation verification, shard ${{ matrix.shard }})
     runs-on: ubuntu-latest
-    # ⭐⭐⭐ 2026-10-23 批次 7-T: 这个 job **拆成 3 片**(matrix)。
+    # ⭐⭐⭐ 2026-12-07 切片 4 · 4-4c: 分片数 6 → **2**。
+    #   理由: CI 现在跑的是**承重墙小矩阵**（`--suite wall`，规约决策 70），
+    #   实测 **116 条 / 整轮 21.6 分钟**（本地）⇒ 2 片各 ≈ 11 分钟。
+    #   ⚠️ 片数**跟着实际跑的规模走**：旧矩阵 963 条时是 6 片；
+    #     现在只跑 116 条 ⇒ 6 片会让每片只有 ~19 条（而且**承重墙条目
+    #     集中在一片**）⇒ 机时白烧。⇒ 分片数由 `ci_timeout_budget.py check`
+    #     **交叉核对**（预算块 `shards` ↔ `matrix.shard` 列表），不一致就红。
+    # ⭐⭐⭐ 2026-10-23 批次 7-T: 这个 job **拆成多片**(matrix)。
     # ⭐⭐⭐ 2026-10-25 批次 7-AI: 注册表 {old} → **{new}** 条（后端守卫的**用例级**覆盖补齐）
-    #   ⇒ 分片数跟着**注册表规模**走: 3 → **6 片** ⇒ 每片的实测量约减半
+    #   ⇒ 分片数跟着**注册表规模**走: 3 → 6 →（4-4c）**2**
     #   ⇒ 上限随之重算（数字见下面的 @budget 块与 timeout-minutes）。
-    #   为什么必须拆: 整轮 172 条按**实测**口径要 ~360+ 分钟, 而平台单 job 的
+    #   为什么必须拆: 整轮按**实测**口径要 ~360+ 分钟, 而平台单 job 的
     #   `timeout-minutes` **上限是 360 分钟**(GitHub Actions 语义; Gitee Go 是
     #   1440 但那不是本仓用的产品线) ⇒ 整轮**装不下**。
     #   ⇒ 分片不是"优化", 是**唯一的出路**。
@@ -327,7 +358,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ["0/6", "1/6", "2/6", "3/6", "4/6", "5/6"]
+        shard: ["0/2", "1/2"]
     # ⭐⭐ 2026-10-23 加条件: 这个 job 是**全仓最重**的（本地整轮 ≈ 43 分钟,
     #   分成 6 片后**每片** ≈ 20 分钟; CI 更慢 ⇒ 每片实际约 25~40 分钟）
     #   ⇒ **每次 push 都跑**会把月度构建配额吃光
@@ -342,6 +373,24 @@ jobs:
     #   ⭐ 六片**并行**跑 ⇒ 墙钟约等于最慢那一片, 但**总机时**≈ 6 片之和
     #     ⇒ 配额按**总机时**算 ⇒ 分片不省配额（这是"单 job 上限"与"月度配额"
     #     两个不同约束, 别混为一谈）。
+    # ⭐⭐⭐ 2026-12-05 切片 0（重构 Q10）：**冻结**变异矩阵 ——
+    #   切片 1 起会成批删除产品代码（意图/实体/派单/融合/诊断/画像…），
+    #   锚点指向被删文件 ⇒ 整轮必然大面积红（"锚点命中 0 次"），
+    #   此时它不再是信号，而是噪音 ⇒ PR 门禁里摘掉。
+    #   ⇒ 只保留 workflow_dispatch 手动跑（重算预算 / 自证时按需）；
+    #     切片 4 按新架构为承重墙重建一份**小矩阵**后，再把 PR 门禁接回去。
+    #   ⚠️ 与旧口径的差别：原来"PR → master/dev"也算门禁 ⇒ 直接 push 到
+    #     master 就绕过它。冻结期间靠
+    #     `backend/scripts/dev/probe_slice0_red_guards.py` 这类**本地自证**
+    #     脚本证明新守卫能红（切片 0 的做法）。
+    # ⭐⭐⭐ 2026-12-07 切片 4 · 4-4c: **PR 门禁接回去了** ——
+    #   条件从「只手动」改成「手动 + 合并前」（与 test-e2e-fullstack 同款）。
+    #   理由: 承重墙小矩阵**已经重建好**（117 条 / 2 片 / 每片 ≈ 13 分钟）⇒
+    #     规模从「整轮 963 条 / 6 片 / 每片 ≈ 40 分钟」降到 **1/8** ⇒
+    #     机时代价可接受 ⇒ 而**接回去**才是「决策 70」要的那件事
+    #     （收尾时为承重墙重建一份小矩阵 ⇒ **并把它接回门禁**）。
+    #   ⚠️ **判据要看会被执行的条件**：注释里写「PR 门禁接回去了」不算。
+    #     守卫 `tests/test_wall_matrix_guard.py::R5` 直接读**这个 if 条件**。
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'pull_request' && (github.base_ref == 'master' || github.base_ref == 'dev'))
@@ -572,12 +621,54 @@ jobs:
     #     ⇒ 不许手抄冒充实测(下一轮全量实跑后由 `ci_timeout_budget.py backfill` 回填);
     #   · 模型口径的最慢片本来就 > 平台上限 360 ⇒ 上限按平台上限截断,
     #     靠的**实测口径**(231 分钟)兜底 —— 本批 +6 条不改变这个结构。
-    # @budget entries: 1232
-    # @budget baseline_seconds: 2303.7
-    # @budget per_entry_seconds: 10.59
+    # ⚠️⚠️ **2026-12-05 切片 1「删除 DAG 画布」的诚实账目**:
+    #   · 注册表 **1232 → 1222**: 下线 DAG 画布时删掉 **10 条**指向 DAG 前端产物
+    #     (dagTopology.ts / DagCanvas.tsx / AGENTS.md 的 DAG 口径) 的行为变异 ——
+    #     目标文件已不存在 ⇒ 锚点必然命中 0 次 ⇒ 变异**静默失效**。
+    #   · 随后 **1222 → 1223**: 把 `[8-S] 面板上多了一条解析不了的 PASS 行`
+    #     **换锚点重挂**到仍在面板上的 `demoBadgeGuard.test.tsx`
+    #     (语义不变: 面板上出现一条解析不了的 PASS 行 ⇒ 覆盖度悄悄少一条) ——
+    #     ⭐ 变异锚点失效比没有变异更危险 ⇒ 该换锚点, 不该整条删掉。
+    #   · `shard_seconds` / `baseline_seconds` **仍是上一轮全量的实测值** ——
+    #     本批**没有跑全量变异轮** ⇒ 删条后的分片归属**未实测**
+    #     ⇒ 不许手抄冒充实测(下一轮全量实跑后由 `ci_timeout_budget.py backfill` 回填);
+    #   · 模型口径的最慢片本来就 > 平台上限 360 ⇒ 上限按平台上限截断,
+    #     靠的是**实测口径**(231 分钟)兜底 —— 本批 -9 条不改变这个结构。
+    #   · 随后 **1223 → 1215**（切片 1 停用闸门批次，提交 `68507e0`）:
+    #     8 条变异锚点随**被停用的功能**一起下线（决策 70「守卫随功能同生共死」
+    #     ⇒ 锚点也在）—— 锚点打在被删/被改写的端点上，锚点留着就是**打空气**。
+    #     其中 `[8-F] 自审批不再被拦` 是**改指**而非撤下（自审批是承重墙语义
+    #     ⇒ 改指 `tests/tasks/test_approval.py`）。
+    #     ⇒ 条数减 8 ⇒ 模型口径的需求略降 ⇒ `timeout-minutes` **不动**
+    #       （上限是 deadline，不是目标；保守方向安全）。
+    #   · `shard_seconds` / `baseline_seconds` **仍是上一轮全量的实测值** ——
+    #     本批**没有跑全量变异轮** ⇒ 删条后的分片归属**未实测**
+    #     ⇒ 不许手抄冒充实测(下一轮全量实跑后由 `ci_timeout_budget.py backfill` 回填);
+    # ⚠️⚠️ **2026-12-06 切片 1 收尾「变异矩阵摘死锚点」的诚实账目**:
+    #   · 注册表 **1215 → 942**: 摘掉 **269 条**指向**已删除/已改写**文件的变异
+    #     (旧编排 app/graph|agents|domain、第五路扩展源检索、DAG 画布等) ——
+    #     目标文件不存在 ⇒ 锚点必然命中 0 次 ⇒ 变异**静默失效**
+    #     ⇒ ⭐ 摘掉它们不是"少守一点", 是**把打空气的变异清出去**
+    #       (锚点失效比没有变异更危险)。
+    #   · 其中「性质还在、只是搬家」的 **11 条**是**换锚点重挂**(不是删):
+    #     判定层硬闸 → 生产路径零接入点 / w3 开关 → 教学包配置 /
+    #     权限语义 → 假检索范围转发 / stdio 超时 → 动作路径 /
+    #     投机观测 → 已退役(None)语义 / 文档数字 → 图(3 节点)。
+    #   · 「性质随功能一起没了」的 **4 条**整条退役(并**原地写明为什么**):
+    #     扩展源清单替身 / [8-P] sla_text / 两条 w5 出口守卫。
+    #   · 口径核对: 出 279 (269 死锚点 + 6 改名) / 进 6 (改名后的新名) ⇒ 净 −273。
+    #   · `shard_seconds` / `baseline_seconds` **仍是上一轮全量的实测值** ——
+    #     本批**没有跑全量变异轮** ⇒ 摘条后的分片归属**未实测**
+    #     ⇒ 不许手抄冒充实测(下一轮全量实跑后由 `ci_timeout_budget.py backfill` 回填);
+    #     ⭐ 但摘条**只减条目** ⇒ 实测口径只会比上轮**更短** ⇒ 保留旧值是**偏保守**的。
+    #   · 模型口径的最慢片本来就 > 平台上限 360 ⇒ 上限按平台上限截断,
+    #     靠的是**实测口径**(231 分钟)兜底 —— 本批 -273 条不改变这个结构。
+    # @budget entries: 117
+    # @budget baseline_seconds: 214.8
+    # @budget per_entry_seconds: 9.38
     # @budget safety_factor: 8
-    # @budget shards: 6
-    # @budget shard_seconds: 1687.3, 1561.1, 1726.4, 1585.3, 1653.5, 1508.2
+    # @budget shards: 2
+    # @budget shard_seconds: 677.5, 636.1
     # ⚠️⚠️ **2026-11-07 批次 8-AR 的诚实账目**(8-AQ 设计的 6 条 Edit 登记):
     #   · 注册表 **1101** → **1105**: 8-AQ 设计的 6 条 office_endpoint/
     #     await_reply 变异中, 4/6 --only 实跑 RED; 2 条绿变异
@@ -1590,7 +1681,7 @@ jobs:
     #   ⭐ **7-AE 起这一步由仓库内的工具做**（`ci_timeout_budget.py backfill`）⇒ 不再靠手抄。
     #   ⚠️ 7-AB 那轮**没有**动 `baseline_seconds`（仍是 188 条那轮的 390）——
     #     它**偏大** ⇒ 方向保守 ⇒ 不影响安全性; 7-AE 把它改成了实测（并加了新鲜度判据）。
-    timeout-minutes: 360
+    timeout-minutes: 92
     steps:
       - uses: actions/checkout@v4
 
@@ -1687,7 +1778,16 @@ jobs:
           #   (`per_entry_seconds`) ⇒ 「每加一条前端用例值不值」才可计算。
           #   ⚠️ 路径在 `.run/` 下 ⇒ gitignored; 三个 matrix job 各写各的
           #   (各自独立 checkout) ⇒ 不会互相覆盖。
+          # ⭐⭐ 2026-12-07 切片 4 · 4-4c: `--suite wall` —— **承重墙小矩阵**
+          #   规约决策 70: 旧变异矩阵在切片 0 冻结, 收尾时按新架构为承重墙
+          #   重建一份**小矩阵** ⇒ 这里跑的就是那一档(合规层 / ActionBus /
+          #   状态机与审批 / 检索权限 / 内核工具循环)。
+          #   ⚠️ 承重墙名单在 `backend/scripts/dev/wall_scopes.py`(单一真相源);
+          #     守卫 `tests/test_wall_matrix_guard.py` 钉住「五面都有条目」
+          #     + 「CI 真的跑这一档」。
+          #   ⚠️ `--suite` 的过滤在**分片之前** ⇒ 每片都是承重墙条目, 不会出空片。
           python scripts/dev/verify_e2e_catches_regressions.py \
+            --suite wall \
             --shard="${{ matrix.shard }}" \
             --timings-out=".run/mutation_timings.json" 2>&1 | tee verify_mutation.log
 

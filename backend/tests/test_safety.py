@@ -57,17 +57,28 @@ def test_mask_no_sensitive():
 
 
 def test_evaluation_rules():
-    """测试 L1 规则评估"""
-    from app.evaluation.rules import evaluate_l1
+    """测试 L1 规则评估（**包驱动**）。
+
+    ⭐ 切片 1.8-c 起，合规声明的判据不再是 Python 画像里的四个字面量，
+    而是**当前领域包的常驻条款**（`pack.safety.always_notices`）——
+    判据 = 答案里包含任意一条常驻条款的整段文本。
+    ⇒ 本用例从包里取条款文本来构造「合规答案」，而不是写死一句文案
+    （写死的话，条款一改，这个用例就会**假红**，而它其实没坏）。
+    """
+    from app.evaluation.rules import active_always_notices, evaluate_l1
+
+    notices = active_always_notices()
+    assert notices, "当前领域包必须声明常驻条款，否则 L1 判据失效"
 
     # 信息声明缺失
     result = evaluate_l1("支付网关处理支付回调", is_business=True)
     assert not result["passed"]
     assert not result["checks"]["disclaimer"]["passed"]
 
-    # 信息声明完整
+    # 信息声明完整（带上包里的常驻条款原文）
+    notice_text = notices[0].text.strip()
     result = evaluate_l1(
-        "支付网关处理支付回调\n\n---\n以上信息仅供参考，具体以最新技术文档和系统实际配置为准。",
+        f"支付网关处理支付回调\n\n---\n{notice_text}",
         is_business=True,
     )
     assert result["passed"]

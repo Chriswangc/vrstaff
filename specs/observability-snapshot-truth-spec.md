@@ -56,7 +56,7 @@
 
 | 守卫 | 实际覆盖 |
 |---|---|
-| `backend/tests/test_docs_interview_numbers_guard.py` | `docs/interview/README.md` + glossary |
+| `backend/tests/test_slice4_docs_guard.py` | `AGENTS.md` + `docs/architecture.md` + 术语表 |
 | `backend/tests/docs/test_docs_match_code.py::test_golden_set_size` | `AGENTS.md` |
 | `render_points.py::snapshot_no_rotting_score_property` | 只**禁词**（passed/skipped/准确率/覆盖率/脱敏率/裸百分比），**不校数** |
 
@@ -81,7 +81,7 @@
 
 | 性质 | 问的问题 | 推导侧（独立来源） |
 |---|---|---|
-| **T1 数字** | 面板说的用例总数 == 金标集真值吗？ | `specs/evaluation-golden-set.json` 的 `golden_set` 长度 |
+| **T1 数字** | 面板说的用例总数 == 金标集真值吗？ | **包**声明的黄金集 `packs/<id>/eval/golden.yaml`（切片 4 · 4-4 起） |
 | **T2 文件** | 面板点名的每个守卫文件**在磁盘上**吗？ | `frontend/tests/` 目录 |
 | **T3 描述** | 面板转述的那句话，是那个文件里**真实用例标题**的子串吗？ | 该文件里 `it()` / `test()` 的**第一个参数** |
 
@@ -170,7 +170,7 @@ T3 的判据（已定型）：
 
 1. 面板上出现的每个 `*.test.ts(x)` 文件名，在 `frontend/tests/` 下**真实存在**。
 2. 面板转述的每条描述，都能在该守卫文件里找到对应的**真实用例标题**。
-3. 面板上的「用例总数」== `specs/evaluation-golden-set.json` 的 `golden_set` 长度。
+3. 面板上的「用例总数」== **包**声明的黄金集（`packs/<id>/eval/golden.yaml`）条数。
 4. 快照常量改名/搬走 ⇒ 守卫**必须红**（不许静默失效）。
 5. 三层守卫**各自**能红，且**红因不同**（源码层红数字 / 效果层红渲染 / 浏览器层红界面）。
 

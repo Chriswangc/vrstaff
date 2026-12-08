@@ -111,7 +111,10 @@ async function stubChatWithSources(page: Page, sources: unknown[]): Promise<void
       status: 'done',
       data: { intent: 'knowledge', intent_label: '知识查询' },
     },
-    { type: 'role', role: '小助手', badge: '助' },
+    // ⚠️ 2026-12-08（切片 4 · 4-8）：这里原来有一行 `{ type: 'role', ... }` ——
+    //   `role` 事件后端**从不下发**（退役类型）⇒ 前端已不再处理它 ⇒ 那行只是
+    //   一条**假契约**，留着会让后来人以为角色身份是流里带来的。
+    //   ⚠️ 本文件是 Playwright 场景，本机跑不了完整栈 ⇒ 本行改动**未实测**。
     { type: 'sources', sources, hidden: 0 },
     { type: 'token', content: '根据知识库文档, 结论如下。' },
     { type: 'thinking_end' },

@@ -15,7 +15,9 @@
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from app.agents.judgment import judge as judgment_judge
+# ⭐ 切片 1.8-c：判定层搬进教学包 ⇒ 评估侧改指**自足副本**
+#   （产品侧不再有判定层，评估侧要评判定模型就只能从教学包取实现）。
+from app.learn.l5_typed_judgment._impl import judge as judgment_judge
 from app.utils.llm import chat_invoke, get_llm
 
 JUDGE_SYSTEM_PROMPT = """你是一个回答质量评估专家。请对以下客服回答进行评分。

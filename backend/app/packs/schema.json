@@ -1,0 +1,397 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vrstaff.local/schemas/domain-pack.schema.json",
+  "title": "VRstaff 领域包清单",
+  "description": "一个领域垂类的全部声明：人设、知识、岗位、安规、工具、评测。字段级错误由 app/packs/loader.py 翻译成 FieldError。",
+  "type": "object",
+  "required": [
+    "id",
+    "name"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "description": "领域 id。决定存储命名空间（向量集合名/BM25 路径/库文件名/图谱 pack_id 谓词），因此不允许路径分隔符与大写。"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "领域名，对外展示。"
+    },
+    "description": {
+      "type": "string",
+      "description": "一句话简介。"
+    },
+    "persona": {
+      "type": "string",
+      "description": "人设（系统提示的开头）。"
+    },
+    "welcome": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "suggested_questions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "required": [
+        "title",
+        "description"
+      ]
+    },
+    "knowledge": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "docs": {
+          "type": "string",
+          "description": "知识文档目录（相对包根）。为空 = 不启用文档检索。"
+        },
+        "graph": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "schema": {
+              "type": "string",
+              "description": "图谱 schema 文件（相对包根）。"
+            },
+            "seed": {
+              "type": "string",
+              "description": "预置实体与关系文件（相对包根）。"
+            }
+          },
+          "required": [
+            "schema"
+          ]
+        }
+      }
+    },
+    "safety": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "notices": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "text"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1
+              },
+              "always": {
+                "type": "boolean",
+                "description": "true = 每条对外答案都必带；缺省 true。false = 条件条款。"
+              },
+              "when": {
+                "type": "string",
+                "description": "条件条款的自然语言条件（写进系统提示）。"
+              },
+              "keywords": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "条件条款的关键词兜底。always=false 时必填。"
+              }
+            }
+          }
+        },
+        "confidential": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "keywords": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "notice": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "keywords",
+            "notice"
+          ]
+        },
+        "redaction": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "rules": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "name",
+                  "pattern"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "pattern": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "mask": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            },
+            "must_mask": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": "测试向量：启动期逐条验证有一条没被脱敏就拒绝启动。"
+            },
+            "notice_id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "脱敏发生后要附的条款 id（指向 safety.notices 里的一条）。"
+            }
+          }
+        },
+        "transfer": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "keywords": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "hotline": {
+              "type": "string"
+            },
+            "hours": {
+              "type": "string"
+            },
+            "handoff_text": {
+              "type": "string",
+              "minLength": 1
+            },
+            "groups": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "name"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "when": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "unresolved_keywords": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": "答案表示没答上来时的信号词（匹配答案）；与 keywords（匹配问题的转人工请求）语义不同。"
+            }
+          },
+          "required": [
+            "handoff_text"
+          ]
+        }
+      }
+    },
+    "employees": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "duties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "instructions": {
+            "type": "string"
+          },
+          "handoff_to": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "可转交的岗位 id；`chief` 是保留 id，表示转回主管。"
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "绑定的工具（server id 或内核内置 server）。"
+          }
+        }
+      }
+    },
+    "tools": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "builtin": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "启用的内核内置 server id（如 workspace、shell）。"
+        },
+        "mcp_servers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "name": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "risk": {
+                "type": "string",
+                "enum": [
+                  "READ",
+                  "WRITE",
+                  "EXTERNAL",
+                  "DESTRUCTIVE"
+                ]
+              },
+              "stdio": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "command": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "args": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "env": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "description": "环境变量映射；值只从进程环境取，模型不可填。"
+                  }
+                },
+                "required": [
+                  "command"
+                ]
+              },
+              "http": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "url"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "eval": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "golden_set": {
+          "type": "string",
+          "description": "黄金集文件（相对包根）。"
+        }
+      }
+    }
+  }
+}

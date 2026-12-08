@@ -17,7 +17,7 @@
 
 import pytest
 from app.learn.l5_typed_judgment import _demo_client as demo
-from app.utils.decision_client import DecisionResult
+from app.learn.l5_typed_judgment._impl.decision_client import DecisionResult
 
 
 @pytest.fixture(autouse=True)
@@ -25,7 +25,7 @@ def no_network(monkeypatch):
     """
     任何真实 HTTP 调用都让测试失败 —— 证明整套 L5 是离线可跑的。
     """
-    from app.utils.decision_client import DecisionClient
+    from app.learn.l5_typed_judgment._impl.decision_client import DecisionClient
 
     def _boom(*args, **kwargs):
         raise AssertionError(
@@ -39,7 +39,7 @@ def no_network(monkeypatch):
 @pytest.fixture(autouse=True)
 def reset_singleton():
     """避免 DecisionClient 单例跨测试污染"""
-    from app.utils.decision_client import reset_decision_client
+    from app.learn.l5_typed_judgment._impl.decision_client import reset_decision_client
 
     reset_decision_client()
     yield

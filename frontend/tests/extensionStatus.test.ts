@@ -12,7 +12,12 @@
  *   改 enabled 时跟着动一下; 前端又是 `status === 'active' ? 运行中 : 错误`。
  *   两边合谋, 界面对着用户说"它在跑", 而真相是"没人知道它在不在跑"。
  *
- * 这条用例守的是**词汇表**: 五档状态各一条, 尤其钉死
+ * ⭐ 切片 2 · 2d 之后的词汇表**只有四档**（决策 49 / 65 / 80）:
+ *   active / unavailable / error / unknown
+ *   ⇒ 不再有 'inactive'（用户停用）：写接口下线后**没有启停开关**能产生它
+ *     ⇒ 渲染它 = 渲染一个没人能产生的状态（用户会以为那个能力被人关了）。
+ *
+ * 这条用例守的是**词汇表**: 四档状态各一条, 尤其钉死
  *   'unknown'(没探过) → 「未检测」, **绝不能**是「运行中」。
  * 只测纯函数(不渲染 antd 表格) —— 要守的是一条判定, 不是一棵组件树。
  */
@@ -20,20 +25,20 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { presentExtensionStatus } from '../src/components/extensionStatus'
+import { presentExtensionStatus, presentExtensionRisk } from '../src/components/extensionStatus'
 import { EXTENSION_STATUS, type ExtensionItem } from '../src/api/extensions'
 
 function ext(over: Partial<ExtensionItem> = {}): ExtensionItem {
   return {
-    id: 'hr_server',
-    name: 'HR 事务系统 (demo)',
+    id: 'it_forensics',
+    name: 'IT 取证工具',
     description: '',
     type: 'mcp',
+    builtin: false,
+    risk: 'READ',
+    bound_roles: ['it_support'],
     config: {},
-    enabled: true,
     status: 'unknown',
-    created_at: '2026-10-20T00:00:00',
-    updated_at: '2026-10-20T00:00:00',
     ...over,
   }
 }
@@ -52,17 +57,12 @@ describe('拓展页状态列', () => {
     expect(p.hint).toContain('MCP 不可达')
   })
 
-  it('本部署未启用该能力 → 「未启用」(不是「错误」, 也不是「运行中」)', () => {
+  it('包里声明不成立 → 「不可用」(不是「错误」, 也不是「运行中」)', () => {
     const p = presentExtensionStatus(
-      ext({ status: 'unavailable', status_detail: 'WEKNORA_ENABLED=false' }),
+      ext({ status: 'unavailable', status_detail: '内置 server 脚本不存在' }),
     )
-    expect(p.label).toBe('未启用')
+    expect(p.label).toBe('不可用')
     expect(p.isError).toBe(false)
-  })
-
-  it('用户停用 → 「已禁用」', () => {
-    const p = presentExtensionStatus(ext({ enabled: false, status: 'active' }))
-    expect(p.label).toBe('已禁用')
   })
 
   it('⭐ 从没探过活 → 「未检测」, 绝不能是「运行中」', () => {
@@ -70,13 +70,6 @@ describe('拓展页状态列', () => {
     expect(p.label).toBe('未检测')
     expect(p.label).not.toBe('运行中')
     expect(p.isError).toBe(false)
-  })
-
-  it('⭐ 停用优先于任何状态(哪怕库里写着 active)', () => {
-    // 后端会把停用的行同步成 inactive, 但前端不能只信那一个字段 ——
-    // 一旦哪边漏同步, 界面就会把一个关掉的源显示成「运行中」。
-    const p = presentExtensionStatus(ext({ enabled: false, status: 'active' }))
-    expect(p.label).toBe('已禁用')
   })
 
   it('⭐ 后端将来加一档未知状态时, 保守显示「未检测」而不是「运行中」', () => {
@@ -90,6 +83,30 @@ describe('拓展页状态列', () => {
   it('「未检测」要告诉用户下一步做什么', () => {
     const p = presentExtensionStatus(ext({ status: 'unknown' }))
     expect(p.hint).toContain('检测')
+  })
+
+  it('⭐ 词汇表里**没有** inactive（写接口下线 ⇒ 没有启停开关）', () => {
+    expect(Object.values(EXTENSION_STATUS)).not.toContain('inactive')
+    // 一档"用户停用"没有产生源 ⇒ 渲染它只会骗用户
+    const p = presentExtensionStatus(ext({ status: 'inactive' as any }))
+    expect(p.label).toBe('未检测')
+  })
+})
+
+describe('风险档列', () => {
+  it('四档风险各有说法', () => {
+    expect(presentExtensionRisk('READ').label).toBe('READ')
+    expect(presentExtensionRisk('WRITE').label).toBe('WRITE')
+    expect(presentExtensionRisk('EXTERNAL').label).toBe('EXTERNAL')
+    expect(presentExtensionRisk('DESTRUCTIVE').label).toBe('DESTRUCTIVE')
+  })
+
+  it('⭐ 破坏性档必须说清「每条都要审批」', () => {
+    expect(presentExtensionRisk('DESTRUCTIVE').hint).toContain('审批')
+  })
+
+  it('未知风险档不许被渲染成某个已知档', () => {
+    expect(presentExtensionRisk('WEIRD').label).toBe('WEIRD')
   })
 })
 

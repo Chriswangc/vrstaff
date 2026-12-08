@@ -553,7 +553,7 @@ def snapshot_no_rotting_score_property(markers: tuple[str, ...]) -> Property:
 #       (「右下角浮动消息面板存在性」vs 现在的「FAB / 通知抽屉 / 点通知不跳页」);
 #     · 「用例总数」这个数字**没有任何守卫覆盖** ——
 #       注释里那句「有 docs 守卫钉着」是**假的**
-#       (那个守卫只钉 docs/interview/README.md 与 glossary, 不覆盖这一份)。
+#       (那条 docs 守卫只钉 AGENTS.md / 架构文档 / 术语表, 不覆盖这一份)。
 #
 # ⇒ 这里的对账器只做一件事: **面板说的 vs 文件里真有的**。
 #   判据打在**效果**上(那个文件在不在? 那句话是不是它真实的用例标题?),

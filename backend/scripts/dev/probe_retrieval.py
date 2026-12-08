@@ -45,10 +45,9 @@ def show(tag: str, res: dict, key: str = "merged") -> list:
 res_none = hybrid_retrieve(QUESTION, [], top_k=5, permitted_doc_ids=None)
 print("\n返回键: " + ", ".join(sorted(res_none.keys())))
 items_none = show("1 None", res_none)
-print(f"    五路原始命中: vector={len(res_none.get('vector_results') or [])} "
+print(f"    三路原始命中: vector={len(res_none.get('vector_results') or [])} "
       f"bm25={len(res_none.get('bm25_results') or [])} "
-      f"graph={len(res_none.get('graph_results') or [])} "
-      f"weknora={len(res_none.get('weknora_results') or [])}")
+      f"graph={len(res_none.get('graph_results') or [])}")
 
 # 2) permitted_doc_ids=[] —— 用户对所有文档都无权
 res_empty = hybrid_retrieve(QUESTION, [], top_k=5, permitted_doc_ids=[])
@@ -60,6 +59,6 @@ items_alt = show("3 alt-query", res_alt)
 
 print("\n" + "=" * 64)
 ok = len(items_none) > 0 and len(items_alt) > 0
-print("结论: " + ("✓ 向量检索可用(集合已建索引且 loaded,五路融合有结果)"
+print("结论: " + ("✓ 向量检索可用(集合已建索引且 loaded,三路融合有结果)"
                   if ok else "✗ 检索仍为空 —— 见下方排查"))
 sys.exit(0 if ok else 1)

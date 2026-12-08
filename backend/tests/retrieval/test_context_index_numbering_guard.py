@@ -24,13 +24,18 @@
        且必须**委托**给它 (不是抄一份);
     2. 编号按**原始位置**给, 空 content **占号但不渲染** —— 跳号是刻意的,
        编号必须与 merged 下标对得上, 侧车/评估才能反查来源;
-    3. 写侧产出的文本与读侧解析出的编号**必须对得上**
-       (context_index ↔ app/agents/citation.py)。
+    3. 写侧产出的文本与读侧解析出的编号**必须对得上**。
 
-⚠️ 为什么要第 1 条(逐字一致 + 委托):
-    只断言"编号集合相等"不够 —— 两份实现只要在**当前这批数据**上碰巧一致,
-    守卫就绿; 而下一次有人只改一边, 数据一变就露馅, 那时守卫已经失去
-    预警价值。逐字一致 + 委托断言把"两份实现"这件事本身变成不可能。
+切片 1 迁移说明 (2026-12-06):
+  旧读侧是 `app/agents/citation.py`（`context_citation_ids` /
+  `context_citation_sources`），随旧编排一起删除。
+  新读侧 = `app/kernel/knowledge.py::extract_citations`（按答案里的 [n]
+  回查 `retrieval_results["entries"]`），新写侧 =
+  `app/kernel/knowledge.py::format_entries`（`[n] (标题) 正文`）。
+
+  ⇒ 第 3 条从「context_index ↔ app/agents/citation」改成
+    「内核写侧 ↔ 内核读侧」的**闭合回路** —— 判据没变弱：
+    写侧产出的编号必须能被读侧原样解析回来，且指向同一条证据。
 """
 
 import inspect
@@ -39,7 +44,6 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
-from app.agents.citation import context_citation_ids, context_citation_sources
 from app.retrieval import graph_rag
 from app.retrieval.context_index import (
     build_context_text,
@@ -50,6 +54,7 @@ from app.retrieval.context_index import (
 # ============================================================
 # 1. 编号规则: 空 content 占号但不渲染
 # ============================================================
+
 
 def _demo_merged() -> list[dict]:
     """3 条里第 2 条 content 为空 → 编号必须是 1, 3 (跳号)。"""
@@ -99,6 +104,7 @@ def test_numbered_entries_ignores_non_dict_items():
 # 2. 唯一真相源: graph_rag 必须**委托**给 context_index
 # ============================================================
 
+
 def test_graph_rag_delegates_to_context_index():
     """
     ⭐ graph_rag._build_context_text 必须**委托**, 不是自己抄一份。
@@ -127,37 +133,127 @@ def test_graph_rag_output_equals_context_index():
 
 
 # ============================================================
-# 3. 写侧 ↔ 读侧: 上下文文本里的编号必须能被 citation.py 解析回来
+# 3. 写侧 ↔ 读侧: 内核的引用编号必须能原样解析回来
 # ============================================================
 
-def test_context_text_numbers_match_numbered_entries():
-    """
-    ⭐ 写侧产出与读侧解析必须对得上。
 
-    这是整个契约的**闭合点**: safety 层用 citation.py 从 context_text
-    解析编号去做引用校验, 前端面板用同一套编号渲染来源。
+def _kernel_entries() -> dict:
+    """内核形状的检索结果（`SearchResult.to_dict()` 的产物）。"""
+    return {
+        "entries": [
+            {
+                "index": 1,
+                "id": "d1_chunk_0",
+                "title": "支付网关",
+                "content": "支付网关默认限流 1000 QPS。",
+                "score": 0.9,
+                "doc_id": "d1",
+                "truncated": False,
+                "origin": "vector",
+            },
+            {
+                "index": 2,
+                "id": "d2_chunk_0",
+                "title": "退款口径",
+                "content": "退款 7 个工作日到账。",
+                "score": 0.8,
+                "doc_id": "d2",
+                "truncated": False,
+                "origin": "bm25",
+            },
+        ],
+        "failed_paths": [],
+        "total_candidates": 2,
+    }
+
+
+def test_kernel_write_side_numbers_match_entry_index():
+    """
+    ⭐ 写侧（`format_entries`）渲染出来的 `[n]` 必须与 `entries[].index` 一致。
+
+    模型在答案里写 `[2]` 时，读者必须能把它对回第 2 条证据。
+    """
+    from app.kernel.knowledge import SearchEntry, SearchResult, format_entries
+
+    raw = _kernel_entries()["entries"]
+    result = SearchResult(
+        entries=[
+            SearchEntry(
+                index=e["index"],
+                source_id=e["id"],
+                title=e["title"],
+                content=e["content"],
+                score=e["score"],
+                doc_id=e["doc_id"],
+                origin=e["origin"],
+            )
+            for e in raw
+        ]
+    )
+    text = format_entries(result)
+
+    for e in raw:
+        assert f"[{e['index']}] ({e['title']}) {e['content']}" in text, (
+            f"写侧没有渲染出 [{e['index']}] ({e['title']}) —— "
+            "编号与 entries[].index 对不上"
+        )
+
+
+def test_kernel_read_side_maps_answer_numbers_back_to_entries():
+    """
+    ⭐⭐ 写侧 ↔ 读侧的**闭合回路**: 答案里的编号必须原样解析回同一条证据。
+
+    这是整个契约的闭合点: 合规层用 `extract_citations` 从答案解析编号
+    去做引用校验, 前端面板用同一套编号渲染来源。
     两边对不上 = 校验的对象与用户看到的东西不是一回事。
     """
-    merged = _demo_merged()
-    text = build_context_text(merged)
-    parsed = context_citation_ids(text)
-    expected = [i for i, _ in numbered_entries(merged)]
-    assert parsed == expected, (
-        f"写侧编号 {expected} 与读侧解析 {parsed} 不一致 —— "
-        "引用校验与来源面板会指向不同的证据"
+    from app.kernel.knowledge import extract_citations
+
+    retrieval = _kernel_entries()
+    answer = "依据 [1] 与 [2] 可以确认限流与退款口径。"
+
+    parsed = extract_citations(answer, retrieval)
+
+    assert [c["index"] for c in parsed] == [1, 2], (
+        f"读侧解析出的编号 {parsed} 与写侧渲染的 [1] [2] 对不上"
+    )
+    by_index = {c["index"]: c for c in parsed}
+    assert by_index[1]["source"] == "d1_chunk_0", "编号 1 指向了别的证据"
+    assert by_index[2]["source"] == "d2_chunk_0", "编号 2 指向了别的证据"
+    assert by_index[1]["known"] is True and by_index[2]["known"] is True
+
+
+def test_unknown_citation_number_is_reported_not_dropped():
+    """
+    ⭐ 模型引用了一个**不存在**的编号 ⇒ 必须**如实记下来**(known=False)。
+
+    静默丢掉的话，"模型引用了一个不存在的来源"就永远查不出来。
+    """
+    from app.kernel.knowledge import extract_citations
+
+    parsed = extract_citations("依据 [9] 可以确认。", _kernel_entries())
+
+    assert len(parsed) == 1, f"引用了不存在的编号却被静默丢掉: {parsed}"
+    assert parsed[0]["index"] == 9
+    assert parsed[0]["known"] is False, (
+        "引用了不存在的来源编号却标成 known —— 溯源面板会说谎"
     )
 
 
-def test_context_source_labels_match_source_label():
-    """来源标签写侧与读侧也要一致 (标签变了会导致校验/展示口径分叉)。"""
-    merged = _demo_merged()
-    text = build_context_text(merged)
-    parsed = context_citation_sources(text)
-    for idx, item in numbered_entries(merged):
-        assert parsed.get(idx) == source_label(item.get("source", "")), (
-            f"编号 {idx} 的来源标签写读不一致: 写侧 {source_label(item.get('source', ''))!r}, "
-            f"读侧 {parsed.get(idx)!r}"
-        )
+def test_citation_extraction_tolerates_missing_retrieval():
+    """检索结果缺失/形状不对时不得抛 (checkpoint 反序列化可能给出 None)。"""
+    from app.kernel.knowledge import extract_citations
+
+    assert extract_citations("没有编号的答案", None) == []
+    assert extract_citations("没有编号的答案", {}) == []
+    # 有编号但检索结果为空 ⇒ 记成"引用了未知的来源", 而不是抛异常
+    unknown = extract_citations("依据 [1]", {"entries": None})
+    assert len(unknown) == 1 and unknown[0]["known"] is False
+
+
+# ============================================================
+# 4. 上下文文本的空结果与未知来源标签
+# ============================================================
 
 
 def test_build_context_text_empty_result_is_readable():

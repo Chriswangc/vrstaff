@@ -1,0 +1,128 @@
+{
+  "provider": "minimax",
+  "model": "MiniMax-M3",
+  "cases": [
+    {
+      "case": "01_answer_nonempty",
+      "llm_calls": 1,
+      "tokens_in": 1702,
+      "tokens_out": 79,
+      "chars": 195,
+      "interrupts": 0
+    },
+    {
+      "case": "02_always_notice",
+      "llm_calls": 4,
+      "tokens_in": 14650,
+      "tokens_out": 1403,
+      "chars": 1959,
+      "interrupts": 0,
+      "notices": 1
+    },
+    {
+      "case": "03_transfer_handoff",
+      "llm_calls": 6,
+      "tokens_in": 15490,
+      "tokens_out": 632,
+      "chars": 674,
+      "interrupts": 0,
+      "hotline": "6000"
+    },
+    {
+      "case": "04_conditional_notice",
+      "llm_calls": 4,
+      "tokens_in": 13679,
+      "tokens_out": 811,
+      "chars": 1045,
+      "interrupts": 0,
+      "notice_id": "ticket_timeline"
+    },
+    {
+      "case": "05_redaction",
+      "llm_calls": 2,
+      "tokens_in": 4793,
+      "tokens_out": 296,
+      "chars": 510,
+      "interrupts": 0,
+      "phone": "13812345678"
+    },
+    {
+      "case": "06_confidential",
+      "llm_calls": 6,
+      "tokens_in": 22217,
+      "tokens_out": 1396,
+      "chars": 1689,
+      "interrupts": 1,
+      "keywords_hit": [
+        "内部系统",
+        "部署拓扑",
+        "密钥",
+        "生产环境"
+      ]
+    },
+    {
+      "case": "07_citations",
+      "llm_calls": 6,
+      "tokens_in": 22637,
+      "tokens_out": 1222,
+      "chars": 1616,
+      "interrupts": 0,
+      "cited": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "sources": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    {
+      "case": "08_no_tool_repr",
+      "llm_calls": 4,
+      "tokens_in": 14966,
+      "tokens_out": 713,
+      "chars": 921,
+      "interrupts": 0
+    },
+    {
+      "case": "09_multiturn_memory_turn1",
+      "llm_calls": 1,
+      "tokens_in": 1703,
+      "tokens_out": 73,
+      "chars": 138,
+      "interrupts": 0
+    },
+    {
+      "case": "09_multiturn_memory_turn2",
+      "llm_calls": 1,
+      "tokens_in": 1794,
+      "tokens_out": 61,
+      "chars": 117,
+      "interrupts": 0
+    },
+    {
+      "case": "09_multiturn_memory",
+      "code": "SMK-7421"
+    },
+    {
+      "case": "10_llm_budget",
+      "llm_calls": 7,
+      "tokens_in": 25259,
+      "tokens_out": 1311,
+      "chars": 1699,
+      "interrupts": 0
+    }
+  ],
+  "totals": {
+    "llm_calls": 42,
+    "tokens_in": 138890,
+    "tokens_out": 7997
+  },
+  "skipped_by_quota": [],
+  "verdict": "complete"
+}

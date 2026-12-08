@@ -311,7 +311,7 @@ async def _close_checkpointer() -> None:
     ⇒ 不显式关掉的话, 探针**打完结论也不退出**。
     """
     try:
-        from app.graph.router import _checkpointer
+        from app.kernel.router import _checkpointer
 
         if _checkpointer is not None:
             await _checkpointer.conn.close()

@@ -50,12 +50,23 @@ DERIVED_FIELDS = (
     "WORKSPACE_DIR",
 )
 
+#: 默认激活包的 id（`VRSTAFF_DOMAIN_PACK=packs/it_support` → 目录名）。
+#:
+#: ⚠️ 为什么这里**写死**而不读 `settings.PACK_ID`：
+#:   守卫要断言"产品算出来的值" ⇒ 期望值必须由守卫**自己**算出来；
+#:   从产品代码里取期望值 = 让被测对象给自己判卷。
+DEFAULT_PACK_ID = "it_support"
+
 
 def _expected_from_root(root: str) -> dict[str, str]:
     root = root.rstrip("/\\")
     return {
         "MODELS_DIR": f"{root}/models",
-        "BM25_INDEX_PATH": f"{root}/sqlite/bm25_index.pkl",
+        # ⭐ BM25 索引是**包拥有的**（它索引的是包内文档的切块）：
+        #   换包后旧索引必须留在旧位置，而不是被新包覆盖
+        #   —— 否则"上一个包的词条还在新包的索引里"，切包不串味就破了。
+        #   其余 5 条仍是机器级（会话/用户/任务与模型权重跟垂类无关）。
+        "BM25_INDEX_PATH": f"{root}/packs/{DEFAULT_PACK_ID}/bm25_index.pkl",
         "SQLITE_PATH": f"{root}/sqlite/conversations.db",
         "CHECKPOINT_DB_PATH": f"{root}/sqlite/checkpoints.db",
         "UPLOAD_DIR": f"{root}/uploads",

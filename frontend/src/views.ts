@@ -52,7 +52,7 @@ export const SIDER_COLLAPSED = 64
 export type View =
   | 'employees'      // 虚拟员工 · 画布: 全部员工名册卡阵
   | 'chat'           // 知识库 · 画布: 主管受理链路 (不带 employee_id)
-  | 'orchestration'  // 虚拟员工 · 画布: 任务编排 (DAG + ActionBus 审计)
+  | 'orchestration'  // 虚拟员工 · 画布: 任务编排 (ActionBus 审计 + 任务台)
   | 'docs'           // 知识库 · 抽屉: 文档预览与管理
   | 'observability'  // 虚拟员工 · 画布: 观测 & 验收
   | 'approvals'      // 虚拟员工 · 画布: 审批中心

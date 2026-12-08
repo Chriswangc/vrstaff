@@ -241,16 +241,20 @@ def test_failure_chain_walks_parent_line():
 
 def test_inflight_tasks_are_skipped():
     from app import settings_store
-    from app.tasks import repo, runner
+
+    # ⭐ 切片 3：并发护栏集合从旧的 `runner` 迁到 `harness_run`
+    #   （旧单步执行路径已删除 ⇒ 看门狗必须看**同一份**护栏，
+    #    看另一份就等于看不见正在跑的任务 ⇒ 会误判卡死）。
+    from app.tasks import harness_run, repo
 
     settings_store.set_switch("super_agent.watchdog", True)
     tid = _mk_task(repo, status="EXECUTING")
     _age_events(repo, tid, 3600)
-    runner._INFLIGHT_TASKS.add(tid)
+    harness_run._INFLIGHT_TASKS.add(tid)
     try:
         result = sweep_stalled_tasks(now=NOW)
     finally:
-        runner._INFLIGHT_TASKS.discard(tid)
+        harness_run._INFLIGHT_TASKS.discard(tid)
     assert result["checked"] == 0
     assert (repo.get_task(tid)["status"]) == "EXECUTING", "正在跑的任务不许被杀"
 
@@ -323,10 +327,18 @@ def test_speculative_expired_cancelled_via_watchdog_scan():
 
 
 def test_speculative_sweep_off_by_default():
-    from app import settings_store
+    """⚠️ 本用例随 `super_agent.speculative` 开关一起退役（切片 1，2026-12-06）。
+
+    为什么删：它守的是**逃生舱**（开关关 ⇒ 不扫投机任务）。
+    投机执行机制随旧编排退役，开关也被摘除 ⇒ 逃生舱**不存在了**，
+    而清扫逻辑保留（无投机任务时是空转）⇒
+    "开关关时不扫"这条性质已无处可守（规约决策 70：守卫随功能同生共死）。
+
+    保留的性质由 `test_speculative_expired_cancelled_via_watchdog_scan` 守：
+    超时的投机任务仍会被取消（存量数据不随代码删除而消失）。
+    """
     from app.tasks import repo
 
-    assert settings_store.is_switch_enabled("super_agent.speculative") is False
     tid = repo.create_task(
         title=f"{SPECULATIVE_TITLE_PREFIX} 旧投机",
         goal="g",
@@ -344,5 +356,7 @@ def test_speculative_sweep_off_by_default():
         conn.commit()
     finally:
         conn.close()
-    assert sweep_expired_speculative() == []
-    assert (repo.get_task(tid)["status"]) == "PENDING"
+    # 开关已不存在 ⇒ 清扫不再被闸住（但只影响**超时**的投机任务）。
+    expired = sweep_expired_speculative()
+    assert tid in expired, "摘掉开关后，超时的存量投机任务仍应被清理"
+    assert (repo.get_task(tid)["status"]) == "CANCELLED"

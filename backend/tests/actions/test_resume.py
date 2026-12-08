@@ -13,6 +13,14 @@
   R3  拒绝后动作落 REJECTED、任务 CANCELLED —— 账本必须闭合。
   R4  任务终态后已批准的动作**不得**再执行(终态闸补到重放路径)。
   R5  恢复幂等: 重复调用 resume 不会重复执行任何动作(总线幂等键)。
+  R6  ⭐ 切片 3(决策 36): 批准 ⇒ **重入当前步骤**(全新上下文),
+      而不是"直接判完成"。⇒ 本文件断言"重入被触发 + 步骤跑完 + 任务收敛"。
+
+⭐ 为什么工作者/验收在这里被打桩:
+  重入当前步骤要真跑一次 LLM(规划-执行-验收) —— 单元测试里没有模型,
+  而本文件守的是**审批恢复**这条路径, 不是"模型能不能写计划"。
+  ⇒ 工作者/验收用假实现替掉(与 tests/tasks/test_harness_run_guard.py 同款),
+    断言的仍然是"重入被触发 + 步骤跑完 + 任务收敛 DONE"。
 ================================================================
 """
 
@@ -40,18 +48,40 @@ def task_env(tmp_db_path, monkeypatch):
 
     calls: list[tuple[str, dict]] = []
 
-    import app.api.extensions as ext_mod
+    # ⭐ 切片 2 (2d): server 配置来自**包**（不再是 extensions 表）
+    #   ⇒ 打桩点也搬到 `app.packs.toolbinding.server_binding`。
+    import app.packs.toolbinding as binding_mod
     import app.retrieval.mcp_client as mcp_mod
 
     monkeypatch.setattr(
-        ext_mod, "get_by_id", lambda ext_id: type("Ext", (), {"id": ext_id, "enabled": True, "config": {}})()
+        binding_mod,
+        "server_binding",
+        lambda pack, server_id: type(
+            "Binding", (), {"server_id": server_id, "config": {}, "error": ""}
+        )(),
     )
     monkeypatch.setattr(
         mcp_mod,
         "make_server_executor",
         lambda config: (lambda tool_name, args: calls.append((tool_name, dict(args))) or "TKT-1"),
     )
-    return {"calls": calls, "repo": repo}
+    # ---- 切片 3：harness 的工作者/验收打桩（重入当前步骤要跑它们）----
+    import app.tasks.harness_run as harness_run
+    from app.tasks.harness_llm import WorkerResult
+
+    steps: list[dict] = []
+
+    def _fake_worker(**kwargs):
+        steps.append(kwargs)
+        return WorkerResult(ok=True, summary="重入后做完了", notes=("n1",), artifacts=())
+
+    def _fake_acceptance(**kwargs):
+        return True, "达标"
+
+    monkeypatch.setattr(harness_run, "worker_step", _fake_worker)
+    monkeypatch.setattr(harness_run, "acceptance", _fake_acceptance)
+
+    return {"calls": calls, "repo": repo, "steps": steps}
 
 
 def _mk_task_in_exec(repo, *, created_by="u1"):
@@ -68,6 +98,23 @@ def _mk_task_in_exec(repo, *, created_by="u1"):
                                 to_status=TaskStatus.PLANNED.value)
     repo.compare_and_set_status(tid, from_status=TaskStatus.PLANNED.value,
                                 to_status=TaskStatus.EXECUTING.value)
+    # ⭐ 切片 3：重入的是**当前步骤** ⇒ 计划里要有一步在 running。
+    repo.set_plan(
+        tid,
+        {
+            "steps": [
+                {
+                    "index": 1,
+                    "title": "提交报销单",
+                    "acceptance": "报销单已提交并拿到单号",
+                    "status": "running",
+                    "summary": "",
+                    "notes": [],
+                    "artifacts": [],
+                }
+            ]
+        },
+    )
     return tid
 
 
@@ -110,6 +157,9 @@ class TestApprovedActionResumes:
         result = resume_after_decision(tid)
         assert result["final"]["status"] == sm.TaskStatus.DONE.value, result
         assert task_env["calls"], "批准后动作没有真正执行 —— 审批闭环仍断着"
+        # ⭐ R6：批准 ⇒ **重入当前步骤**（决策 36），不是"直接判完成"。
+        assert task_env["steps"], "批准后没有重入当前步骤"
+        assert task_env["steps"][0]["ctx"].current_index == 1, task_env["steps"][0]
 
         row = repo.get_action(action_id)
         assert row["status"] == "EXECUTED"

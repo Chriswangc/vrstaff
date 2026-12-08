@@ -1,16 +1,16 @@
 """
 ================================================================
-测试: config.py + weknora_client 安全加固 (P0-01)
+测试: config.py + 凭据泄露守卫 (P0-01)
 ================================================================
 对应审查报告 Cody §C-01:
   - backend/app/config.py:72 硬编码真实 WeKnora API Key
   - backend/.env.example:43 硬编码真实 WeKnora API Key
   - weknora_client.search_weknora() 不校验空 API Key
 目标:
-  1. config.py 源码不含真实 Key
+  1. config.py 源码不含真实 Key(切片 1 后: 连 WEKNORA_* 字段都不该再有)
   2. .env.example 不含真实 Key
-  3. weknora_client 在 WEKNORA_ENABLED=True 且 KEY 为空时抛错
-     (而非用空字符串发 X-API-Key，导致静默 401 / 计费异常)
+  3. (已下线) weknora_client 在 WEKNORA_ENABLED=True 且 KEY 为空时抛错
+     —— 随 WeKnora 检索路一起删除(决策 70: 守卫随功能同生共死)
   4. ⭐ 全仓(任意文件类型)不含那枚真实 Key
 
 ⭐⭐ 2026-10-22 重写(批次 7-D, E-3): **本文件不再存明文 Key**
@@ -46,7 +46,6 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from unittest.mock import patch
 
 import pytest
 
@@ -54,6 +53,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 # ⭐ 单一真相源: 检测规则只写在 scripts/dev/scan_secrets.py 里。
 #   CI(.github/workflows/ci.yml 的 security-audit)调的是**同一个**脚本。
+from scripts.dev import scan_secrets  # noqa: E402
 from scripts.dev.scan_secrets import (  # noqa: E402
     CANDIDATE_RE,
     EXTRA_SHAPES,
@@ -114,26 +114,28 @@ def _iter_repo_text_files():
 # T1: config.py 源码不含那枚真实 WeKnora Key
 # ============================================================
 
-def test_config_py_does_not_leak_real_weknora_key():
-    """config.py 源码中不应出现真实 WeKnora API Key
+def test_config_py_has_no_weknora_fields_anymore():
+    """⭐ 切片 1 之后 `config.py` 里**不该再有**任何 `WEKNORA_*` 字段。
 
-    对应审查报告 C-01: config.py:72 硬编码那枚 Key
+    对应审查报告 C-01 的源头: config.py:72 曾硬编码真实 WeKnora API Key。
+    WeKnora 这条检索路随切片 1 整体下线, 配置项也一并删除
+    (规约决策 66: 随被删机制一起删除对应的配置项)。
+
+    ⚠️ 为什么要**显式**钉住"字段不存在", 而不是只钉"默认值不是真 key":
+    只钉后者的话, 把字段搬回来并塞一个空串也能过 —— 而那条路已经
+    没有任何代码在读它, 留着就是个误导源。
     """
     content = (BACKEND_ROOT / "app" / "config.py").read_text(encoding="utf-8")
+
     assert not _contains_leaked_key(content), (
-        "config.py 仍包含硬编码的真实 WeKnora API Key — "
-        "请立即吊销该 Key 并从源码移除"
+        "config.py 仍包含硬编码的真实 API Key — 请立即吊销该 Key 并从源码移除"
     )
 
-    # WEKNORA_API_KEY 字段默认值不应是高熵 sk- 字符串
-    m = re.search(r'WEKNORA_API_KEY\s*:\s*str\s*=\s*"([^"]*)"', content)
-    assert m, "应能在 config.py 中定位 WEKNORA_API_KEY 字段声明"
-    default_value = m.group(1)
-    if default_value and default_value != "sk-your-api-key-here":
-        assert not _HIGH_ENTROPY.fullmatch(default_value), (
-            f"WEKNORA_API_KEY 默认值是真实 Key 形状的字符串: {default_value!r} — "
-            f"应改为空串 '' 或占位符 'sk-your-api-key-here'"
-        )
+    leftovers = re.findall(r"WEKNORA_[A-Z_]+", content)
+    assert not leftovers, (
+        f"config.py 里还有 WeKnora 配置项 {sorted(set(leftovers))} —— "
+        "WeKnora 检索路已随切片 1 下线, 配置项必须一起删(决策 66)"
+    )
 
 
 # ============================================================
@@ -161,42 +163,12 @@ def test_env_example_does_not_leak_real_weknora_key():
 
 
 # ============================================================
-# T3: weknora_client 在 enabled + 空 key 时拒绝执行
+# T3: (已下线) weknora_client 在 enabled + 空 key 时拒绝执行
+#     —— 切片 1 删掉 WeKnora 检索路与 weknora_client.py, 连同它的守卫
+#        (规约决策 70: 守卫随功能同生共死)。
+#        "空 key 必须拒绝"这条不变量已无被测对象, 留着只会变成
+#        一条 import 已删模块的红。
 # ============================================================
-
-def test_weknora_client_rejects_empty_key_when_enabled():
-    """当 WEKNORA_ENABLED=True 且 API Key 为空时，应抛 ValueError
-
-    防止配置错误时静默用空字符串发 X-API-Key (服务端 401 或意外计费)
-    """
-    with patch("app.retrieval.weknora_client.settings") as mock_settings:
-        mock_settings.WEKNORA_BASE_URL = "https://kb.example.com/api/v1"
-        mock_settings.WEKNORA_API_KEY = ""  # 空 Key
-        mock_settings.WEKNORA_KB_IDS = "kb1"
-        mock_settings.WEKNORA_ENABLED = True
-
-        from app.retrieval.weknora_client import search_weknora
-
-        with pytest.raises((ValueError, RuntimeError)) as exc_info:
-            search_weknora("test query")
-
-        assert "API Key" in str(exc_info.value) or "API_KEY" in str(exc_info.value), (
-            f"错误消息应明确提到 API Key 未配置，实际: {exc_info.value!r}"
-        )
-
-
-def test_weknora_client_rejects_whitespace_only_key():
-    """当 API Key 仅为空白字符时也应拒绝"""
-    with patch("app.retrieval.weknora_client.settings") as mock_settings:
-        mock_settings.WEKNORA_BASE_URL = "https://kb.example.com/api/v1"
-        mock_settings.WEKNORA_API_KEY = "   \t\n  "  # 空白字符
-        mock_settings.WEKNORA_KB_IDS = "kb1"
-        mock_settings.WEKNORA_ENABLED = True
-
-        from app.retrieval.weknora_client import search_weknora
-
-        with pytest.raises((ValueError, RuntimeError)):
-            search_weknora("query")
 
 
 # ============================================================
@@ -260,6 +232,101 @@ def test_no_other_credential_shapes_anywhere_in_repo():
                 offenders.append(f"{rel}: {kind}")
     assert not offenders, (
         f"以下文件包含疑似真实凭据({', '.join(k for k, _ in EXTRA_SHAPES)}): {offenders}"
+    )
+
+
+# ============================================================
+# T7: 环境模板（*.env.example）里的凭据型键名不得赋真实值
+# ============================================================
+
+def test_env_template_credential_keys_must_be_placeholders():
+    """⭐ 模板里的凭据型键名（KEY/SECRET/PASSWORD/TOKEN）只能填空或占位符。
+
+    为什么单列一条（2026-12-05, 切片 0）：
+    高熵形状扫描认的是"值的形状"，但**形状会变** —— 一枚 24 字符的真 key
+    就能从 `sk-[A-Za-z0-9_-]{30,}` 的网眼里溜过去（见 T8）。
+    而"这是个凭据键"是**结构事实**，与长度无关：
+    模板文件里的 `*_API_KEY=` 后面跟的东西，只要不是占位符，就是真凭据。
+    """
+    # ⚠️ 合成串**不连续写进源码**（拼接）—— 否则本文件自己就成了真 key 形状的
+    #    载体，全仓扫描会把它当泄露报出来（与既有 T6 守卫同款纪律）。
+    content = "LLM_API_KEY=sk-" + "AbCdEf0123456789XyZ0123" + "\n"
+    findings = scan_secrets.find_in_content(content, "backend/.env.example")
+    assert any(f.kind == "env_credential" for f in findings), (
+        "模板里的凭据型键名赋了非占位值，检测器没报 env_credential —— "
+        "形状扫描有长度盲区，模板规则必须能独立兜底"
+    )
+
+    # 占位符与空值必须放过（否则这条守卫会变成噪音，迟早被人注释掉）
+    for ok in ("LLM_API_KEY=\n", "LLM_API_KEY=sk-your-api-key-here\n",
+               "NEO4J_PASSWORD=please-change-me\n", "JWT_SECRET_KEY=${JWT_SECRET_KEY}\n"):
+        findings = scan_secrets.find_in_content(ok, "backend/.env.example")
+        assert not any(f.kind == "env_credential" for f in findings), (
+            f"占位符/空值被误报了: {ok!r}"
+        )
+
+
+# ============================================================
+# T8: 高熵形状扫描的长度盲区（2026-12-05 实测的真洞）
+# ============================================================
+
+def test_short_but_real_shaped_key_is_still_caught():
+    """⭐ 一枚 22 字符的真 key 形状串必须被抓到。
+
+    ⚠️ 这是实测出来的洞：`HIGH_ENTROPY_RE` 原阈值是 `sk-[...]{30,}`，
+    **比多数真实 key 长** —— 实测 `sk-` + 24 字符的合成 key 扫出 **0 条 finding**，
+    也就是说仓库里躺着一枚 25 字符的真 key，扫描器与 CI 会全绿。
+    阈值已下调到 {20,}（与 `CANDIDATE_RE` 同口径），本条钉住这个下限。
+    """
+    synthetic = "sk-" + "A1b2C3d4E5f6G7h8I9j0K2"
+    assert not _is_placeholder(synthetic), "合成串不该被当成占位符"
+    findings = find_in_content(f"LLM_API_KEY={synthetic}", "backend/app/config.py")
+    assert any(f.kind == "high_entropy" for f in findings), (
+        "22 字符的真 key 形状没被抓到 —— 高熵阈值仍有盲区"
+    )
+
+
+# ============================================================
+# T9: 环境模板里不得出现实例标识（UUID 形态的知识库 id）
+# ============================================================
+
+def test_env_templates_contain_no_instance_identifiers():
+    """⭐ `*.env.example` 是给新机器抄的模板，不该含具体实例的 UUID。
+
+    命中的现实例子：WeKnora 的 3 个知识库 id 写死在模板与
+    `app/config.py` 的默认值里 —— 一家具体公司的实例标识进了开源仓库。
+    （模板这一侧在切片 0 清理；`config.py` 默认值那一侧见 T10。）
+    """
+    offenders = []
+    for rel, content in _iter_repo_text_files():
+        if not rel.endswith(".env.example"):
+            continue
+        for _ in scan_secrets.UUID_RE.finditer(content):
+            offenders.append(rel)
+    assert not offenders, (
+        f"以下环境模板含 UUID 形态的实例标识: {sorted(set(offenders))} —— "
+        "模板应留占位，由部署方填自己的实例 id"
+    )
+
+
+# ============================================================
+# T10: 产品默认值里不得有具体公司的实例标识（切片 1 转绿）
+# ============================================================
+
+def test_product_defaults_have_no_company_instance_identifiers():
+    """⭐ `app/config.py` 的默认值不得写死具体公司的实例地址与知识库 id。
+
+    ⚠️ 与 T9 同源但落在**产品代码**：ADR-0006 明确要求
+    「配置默认值里不再有任何一个具体公司的实例地址或知识库 id」。
+
+    处置：切片 1 把 WeKnora 整体删掉 → 本条已转绿（原先是 strict=True 的
+    xfail，提前转绿会 XPASS 失败，逼着人把标记摘掉而不是让它悄悄绿）。
+    """
+    content = (BACKEND_ROOT / "app" / "config.py").read_text(encoding="utf-8")
+    offenders = list(scan_secrets.UUID_RE.finditer(content))
+    assert not offenders, (
+        f"config.py 默认值里含 {len(offenders)} 个实例标识（UUID）—— "
+        "具体公司的知识库 id 不该进源码默认值"
     )
 
 

@@ -17,18 +17,17 @@
  *     ④ active_task_count 被 limit 封顶 ⇒ 数据量一涨, 数字永久停在上限。
  *     ⑤ 编排页标题写死「真实 22 节点快照 · 7 岗位 / 任务 9 态状态机」
  *        —— 拓扑或状态机一改, 界面就在说一件**已经不成立**的事。
+ *        (⭐ 2026-12-05 切片 1: DAG 画布删除后, 编排页只剩状态标签表一个真值来源。)
  *
  * ⭐⭐ 三条判据纪律(本文件全部遵守):
  *
  *   ① **注入不同的真值, 才能区分"实时算"与"写死"**。
- *      编排页那两条用的是**替身拓扑**(3 节点 / 1 岗位 / 3 个状态标签):
- *      若产品写死了 22/7/9, 界面会显示 22/7/9 而真值是 3/1/3 ⇒ **红**。
- *      ⚠️ 直接拿真拓扑断言"标题里的数 == DAG_NODES.length"是**空判据** ——
- *        今天真拓扑恰好是 22, 写死的 22 与实时算的 22 **无法区分**。
+ *      编排页那两条用的是**替身状态标签表**(3 个状态标签):
+ *      若产品写死了 9, 界面会显示 9 而真值是 3 ⇒ **红**。
  *
  *   ② **效果层 + 源码层配对**。
  *      效果层(渲染出来的字)抓"数字错了"; 源码层抓"根本没用那个真值"。
- *      只守否定式(源码里不许出现字面量 22)会被"整段删掉"骗过
+ *      只守否定式(源码里不许出现字面量 9)会被"整段删掉"骗过
  *      (8-S 教训) ⇒ 必须同时守肯定式(源码里**真的**读了这个真值)。
  *
  *   ③ **正对照必须有**。
@@ -45,23 +44,7 @@ import { join } from 'node:path'
 // 模块替身 (必须在被测组件 import 之前声明)
 // ============================================================
 
-/**
- * ⭐⭐ 替身拓扑: **故意与真拓扑不同** (3 节点 / 1 岗位)。
- *
- * ⇒ 写死 22/7 的实现会显示 22/7, 而真值是 3/1 ⇒ 这条断言能区分。
- */
-vi.mock('../src/components/pages/dagTopology', () => ({
-  DAG_NODES: [
-    { id: 'n1', label: '替身节点一', type: 'agent', x: 0, y: 0 },
-    { id: 'n2', label: '替身节点二', type: 'employee', x: 0, y: 0 },
-    { id: 'n3', label: '替身节点三', type: 'planner', x: 0, y: 0 },
-  ],
-  DAG_EDGES: [],
-  DAG_LEGEND: [],
-}))
-
 /** 画布本体与任务台在单测里不需要(也不该)把重量拖进来。 */
-vi.mock('../src/components/pages/DagCanvas', () => ({ default: () => null }))
 vi.mock('../src/components/WorkforceView', () => ({ default: () => null }))
 
 /**
@@ -206,25 +189,6 @@ afterEach(() => {
 // ============================================================
 
 describe('⭐⭐ 编排页标题的数字必须实时算 (批次 8-U)', () => {
-  it('⭐⭐⭐ 节点数与岗位数来自**拓扑本身**, 不是写死的字面量', () => {
-    render(<OrchestrationPage />)
-
-    const text = document.body.textContent ?? ''
-    // ⭐ 替身拓扑是 3 节点 / 1 岗位 ⇒ 写死 22/7 的话这里会红
-    expect(text, '节点数不是从拓扑算的 ⇒ 标题在说一件不成立的事').toContain('真实 3 节点快照')
-    expect(text, '岗位数不是从拓扑算的 ⇒ 标题在说一件不成立的事').toContain('1 岗位')
-    // ⭐⭐ 旧值不得出现 —— 只断言新值的话, "两个都写"也能绿
-    expect(text, '旧的写死节点数还在界面上').not.toContain('真实 22 节点快照')
-  })
-
-  it('⭐⭐⭐ UX-v4: 节点数分说**真节点**与**入口标记**(22 里有 2 个不是真节点)', () => {
-    render(<OrchestrationPage />)
-
-    const text = document.body.textContent ?? ''
-    // ⭐ 替身拓扑 3 个节点全是真节点(没有 type==='entry') ⇒ 入口标记数 = 0
-    expect(text, '入口标记数不是从拓扑算的 ⇒ 标题在说一件不成立的事').toContain('画布另含 0 个入口标记')
-  })
-
   it('⭐⭐⭐ 任务状态机的"态数"来自状态标签表, 不是写死的 9', () => {
     render(<OrchestrationPage initialTab="tasks" />)
 
@@ -234,13 +198,8 @@ describe('⭐⭐ 编排页标题的数字必须实时算 (批次 8-U)', () => {
     expect(text, '旧的写死态数还在界面上').not.toContain('任务 9 态状态机')
   })
 
-  it('⭐⭐ 源码层配对: 标题**真的**读了拓扑与状态表 (不只是 import)', () => {
+  it('⭐⭐ 源码层配对: 标题**真的**读了状态表 (不只是 import)', () => {
     const src = readFileSync(join(SRC, 'components', 'pages', 'OrchestrationPage.tsx'), 'utf8')
-    // ⭐ 肯定式: 必须有**表达式**在用 DAG_NODES —— 只有 import 行不算
-    expect(
-      src,
-      'OrchestrationPage 里没有 DAG_NODES 的表达式用法 ⇒ 标题的数字可能又变回写死了',
-    ).toMatch(/DAG_NODES\s*\.\s*filter\(/)
     expect(src, 'OrchestrationPage 里没有 STATUS_LABELS 的用法').toMatch(/STATUS_LABELS/)
   })
 })

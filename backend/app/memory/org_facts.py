@@ -215,7 +215,7 @@ if __name__ == "__main__":  # pragma: no cover - 手工自检
         with repo.using_db(str(Path(tmp) / "facts.db")):
             repo.ensure_schema()
             tid = repo.create_task(
-                title="t", employee_id="hr_assistant", source="manual", created_by="u1"
+                title="t", employee_id="emp_selfcheck", source="manual", created_by="u1"
             )
             for a, b in (
                 ("PENDING", "PLANNING"), ("PLANNING", "PLANNED"),

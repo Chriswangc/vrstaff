@@ -1,25 +1,28 @@
 /**
  * ============================================================
- * EmployeeAvatar.tsx — 虚拟员工头像渲染
+ * EmployeeAvatar.tsx — 虚拟员工头像（确定性 identicon）
  * ============================================================
  *
- * 两条路径:
- *   1. 手绘 SVG (assets/employees) —— 5 个已注册的员工
- *   2. identicon 兜底 —— 由 employee_id 确定性生成
+ * ⭐ 为什么只有一条路（2026-12-07 切片 2 · 2e：删除「写死的员工美术资产」）:
+ *   旧形态有一份**按 employee_id 写死**的手绘 SVG 注册表（5 张头像）：
+ *   它把「本产品有哪些岗位」写进了前端产品代码 ⇒ 换一个垂类就得改前端
+ *   —— 与后端那 599 行 Python 领域画像是同一种病，只是换了个地方住。
+ *   规约把「写死的员工美术资产」列进**切片 2 的删除清单**，同时把
+ *   「领域包自定义头像与美术资产」列为**不在范围内** ⇒
+ *   两句合起来就是终态：**前端不持有任何岗位专属美术**。
  *
- * ⭐ 为什么必须有兜底:
- *   员工注册表是**运行时发现**的 (pkgutil 扫 app/domain/employees_profiles),
- *   新增一个 profile 就会多一个 employee_id, 而手绘头像不可能预先覆盖。
- *   缺了兜底, 新员工会渲染成空白方块 —— 那正是"占位图"反模式。
+ * ⭐ 确定性是第一要务:
+ *   identicon 早期版本用 Math.random()，于是员工在侧栏和名册卡里
+ *   长成两个人 —— 用户以为是两个员工。确定性（FNV-1a）保住这一点：
+ *   同一个 employee_id，任何会话、任何时刻都必须生成**同一张图**。
  *
- * ⭐ identicon 的确定性要求:
- *   同一个 employee_id 在任何会话、任何时刻都必须生成**同一张图**,
- *   否则员工在侧栏和名册卡里会长得不一样, 用户会以为是两个人。
- *   因此用 FNV-1a 哈希, 不用 Math.random / Date.now。
+ * ⭐ 与「占位图反模式」的距离:
+ *   底板与图案留白的比例保持不变（见 Identicon）⇒ 新员工的头像
+ *   看起来是「这个产品里的人」，而不是「一个占位块」。
+ * ============================================================
  */
 
 import { memo } from 'react'
-import { EMPLOYEE_AVATARS, hasHandDrawnAvatar } from '../assets/employees'
 import { cssVars } from '../theme/cssVars'
 
 /** FNV-1a 32 位哈希 —— 确定性, 跨会话稳定 */
@@ -38,8 +41,8 @@ const GRID = 5
 /**
  * 由 employee_id 生成 5×5 对称网格。
  *
- * 为什么要镜像: 只取左半 3 列, 右半由它翻转得到。共享边界的图形人类
- * 天然觉得"像个脸/像只动物", 而纯随机噪声看着像故障。
+ * 为什么镜像: 只取左半 3 列, 右半由它翻转得到. 共享边界的图形人类
+ * 天然觉得"像个脸/像只动物", 而纯随机噪声看着像故障.
  */
 function identiconCells(employeeId: string): boolean[] {
   const h = fnv1a(employeeId)
@@ -49,7 +52,6 @@ function identiconCells(employeeId: string): boolean[] {
   for (let y = 0; y < GRID; y++) {
     const row: boolean[] = []
     for (let x = 0; x < half; x++) {
-      // 每个格子取 1 bit, 从低位依次取
       const bitIndex = y * half + x
       row.push(((h >>> bitIndex) & 1) === 1)
     }
@@ -82,34 +84,17 @@ function EmployeeAvatarImpl({
   className,
   title,
 }: EmployeeAvatarProps) {
-  const handDrawn = hasHandDrawnAvatar(employeeId)
   const dotSize = Math.max(8, Math.round(size * 0.26))
 
   return (
     <span
       className={`fe-avatar-wrap${className ? ` ${className}` : ''}`}
     >
-      {handDrawn ? (
-        <svg
-          width={size}
-          height={size}
-          viewBox="0 0 48 48"
-          fill="none"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          role="img"
-          aria-label={title ?? employeeId}
-          className="employees-avatar"
-        >
-          {EMPLOYEE_AVATARS[employeeId]}
-        </svg>
-      ) : (
-        <Identicon employeeId={employeeId} size={size} title={title} />
-      )}
+      <Identicon employeeId={employeeId} size={size} title={title} />
 
       {/* ⭐ 工作状态动态反馈: busy = 状态灯(呼吸) + 头像外圈脉冲波。
           脉冲环属于"允许辉光"的在线灯语义(tokens.css), 不作装饰;
-          reduced-motion 下整环淡出, 只留静态呼吸点。 */}
+          reduced-motion 下整环淡出, 只留静态呼吸点. */}
       {status === 'busy' && (
         <span
           aria-hidden="true"
@@ -132,25 +117,15 @@ function EmployeeAvatarImpl({
 }
 
 /**
- * 兜底头像: 由 employee_id 确定性生成的几何图案
+ * 头像图形: 由 employee_id 确定性生成的几何图案.
  *
- * ⭐⭐ 与手绘头像**共用同一块底板** (2026-10-21 浅色迁移时修):
- *   旧版兜底头像是"直角白方块 + 灰色格子铺满整块", 于是同一个名册里
- *   新员工的头像和 5 个手绘头像**不像一家人**:
- *   · 剪影是直角方块, 手绘那边是圆角矩形 (rx=11)
- *   · 灰格铺满整块 → 视觉重量远大于手绘头像(手绘图只占中间, 四周有底板)
- *   · 灰色格子在浅色纸面上读起来像"图片加载坏了"
- *   实测截图: 名册卡阵里"深度研究员"的兜底头像是一个大号马赛克方块,
- *   旁边五个手绘头像都是小巧的圆形人像 —— 一眼就像坏图。
- *
- *   现在的规则: **底板逐项照抄 assets/employees 的 TILE**(同 viewBox /
- *   同圆角 / 同填充 / 同描边), 只把图案画在中间 —— 于是新员工的头像
- *   一眼看过去就是"这个产品里的人", 而不是"一个占位块"。
+ * ⭐ 底板(圆角方 tile) + 图案留白:
+ *   图案区只占底板 ~58% —— 居中留白, 图案不铺满 ⇒ 看起来像头像,
+ *   而不是一块坏掉的图.
  */
 function Identicon({ employeeId, size, title }: { employeeId: string; size: number; title?: string }) {
   const cells = identiconCells(employeeId)
-  // ⭐ 统一用 48×48 坐标系(与手绘头像一致) → 底板几何可以逐字对齐,
-  //   尺寸只是整体缩放, 内部比例永远不变。
+  // 统一用 48×48 坐标系 ⇒ 底板几何固定, 尺寸只是整体缩放, 内部比例永远不变。
   const VB = 48
   const TILE = { x: 1.5, y: 1.5, w: 45, h: 45, rx: 11 }
   /** 图案区边长: 占底板 ~58% —— 居中留白, 与"人物坐在底板里"同一构图 */
@@ -169,7 +144,6 @@ function Identicon({ employeeId, size, title }: { employeeId: string; size: numb
       aria-label={title ?? employeeId}
       className="employees-avatar"
     >
-      {/* 底板: 与 assets/employees/index.tsx 的 TILE 逐项一致 */}
       <rect
         x={TILE.x}
         y={TILE.y}

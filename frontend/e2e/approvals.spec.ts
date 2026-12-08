@@ -23,12 +23,36 @@
  *   ⑤ 刷新持久性: 待办不是只活在内存里
  *
  * ⭐⭐ 断言纪律:
- *   · **效果层优先** —— 财务系统自己的状态文件(mcp_servers/state/finance.json)
+ *   · **效果层优先** —— **IT 工单状态文件**（包自带写工具真的写出来的东西）
  *     是"动作真的执行了"的证据; 动作账本只是账本的**声称**。
  *   · **两个独立来源交叉核对** —— 界面 + 后端 API + 业务系统文件。
  *   · **不写死业务文案** —— 断言落在"待办还在/不在"、"状态是 X"、
  *     "单子多了几张"这类**效果**上, 不落在 antd 的中文措辞上。
  *   · 用例之间**零共享状态** —— 每条自己造夹具, 不复用上一条留下的数据。
+ *
+ * ⚠️⚠️ **2026-12-08 切片 4 收尾：本文件已转正（describe.skip 摘掉）**。
+ *   切片 2 · 2e-3 曾把这份文件停用, 理由是「两条腿都退场了」:
+ *     ① 效果层证据源（演示财务 MCP server 的状态文件）已删;
+ *     ② 夹具要的「EXTERNAL 档动作」没有对象（当前包只有 READ 档工具）。
+ *   ⇒ 切片 3 给 IT 包加了**包自带写工具**（`it_ticketing`, EXTERNAL 档）
+ *     ⇒ 两条腿都回来了: 证据源 = **IT 工单状态文件**,
+ *       夹具 = 派一个 `it_support` 的任务让假 LLM 调工单工具。
+ *   ⇒ 切片 4 · 4-11 把**完整栈**跑通了 ⇒ 「本机没跑过完整栈」这个跳过理由
+ *     **失效** ⇒ 转正, 并在完整栈下**实跑**过。
+ *
+ * ⭐ 转正时抓到并修掉的**两个真问题**（都不是产品缺陷, 但都会让这条回归失真）:
+ *   ① **夹具用错 token**: `GET /api/approvals` 要 `action:approve` 权限
+ *      ⇒ **只有审批人**能列; 夹具却拿**发起人**（editor）的 token 去列
+ *      ⇒ 403 ⇒ 症状极像"审批单没出现"。
+ *      ⇒ 处置: 建任务/跑任务仍用发起人 token, **读待批列表**改用审批人 token
+ *        （这两件事本来就不该是同一个角色）。
+ *   ② ⭐⭐ **「多步 ⇒ 多条审批」**（与 4-11 的根因 D 同族）:
+ *      harness 的计划有**两步**（假 LLM 的计划: 查清现状 + 给出结论）,
+ *      每一步都会命中工单剧本 ⇒ **每个任务产生 2 条 EXTERNAL 动作 ⇒ 2 条审批单**,
+ *      而它们的**任务标题一模一样**。
+ *      ⇒ 「按标题找那一行, 断言它消失」**必然不成立**（批掉 #1, #2 又冒出来）。
+ *      ⇒ 处置: 判据落在**审批单号 `#N`** 上, 并**逐条批**到
+ *        「这个标题下没有待批单了」为止（与 `taskflow.spec.ts` 同款判据）。
  */
 
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
@@ -38,7 +62,8 @@ import { loginAs, createUser, freshContext, makeEditor } from './roles'
 import { adminToken, apiGet, apiLogin, apiPostWithToken } from './api'
 import {
   createPendingApproval,
-  readFinanceReimbursements,
+  pendingApprovalIds,
+  readItTickets,
   taskActions,
   type ApprovalRow,
 } from './approvalFixtures'
@@ -79,6 +104,46 @@ async function closeQuietly(ctx: { close: () => Promise<void> }): Promise<void> 
 }
 
 /**
+ * ⭐⭐ 把这条任务**所有**待批单逐条批掉（走界面），返回批掉了几条。
+ *
+ * 为什么必须循环（2026-12-08 转正时实测）:
+ *   harness 的计划有**两步**（假 LLM 的计划: 查清现状 + 给出结论）,
+ *   每一步都会命中工单剧本 ⇒ **每个任务产生 2 条 EXTERNAL 动作 ⇒ 2 条审批单**,
+ *   而它们的**任务标题一模一样**。
+ *   ⇒ 「批一条 ⇒ 那一行消失」**不成立**（批掉 #1, #2 又冒出来）。
+ *   ⇒ 必须批到「这个标题下**没有待批单**了」为止。
+ *
+ * ⭐ 判据落在**审批单号 `#N`** 上, 不靠"第一条/最后一条"这种位置假设。
+ * ⭐ 「还剩几条待批」用**接口**数（界面行数在列表刷新那一瞬可能是空的
+ *   ⇒ 拿它当循环条件会**随机早退**）—— 与 `taskflow.spec.ts` 同款判据。
+ */
+async function approveAllPending(
+  page: Page,
+  request: APIRequestContext,
+  title: string,
+): Promise<number[]> {
+  const approved: number[] = []
+  for (let round = 0; round < 5; round++) {
+    const ids = await pendingApprovalIds(request, title)
+    if (ids.length === 0) break
+    const id = ids[0]
+    const row = page.getByRole('row').filter({ hasText: title }).filter({ hasText: `#${id}` })
+    await expect(row, `审批中心没有待批单 #${id}`).toBeVisible({ timeout: 30_000 })
+    await row.getByRole('button', { name: '批准' }).click()
+    await expect(
+      page.getByText(`#${id}`, { exact: true }),
+      `批准之后审批单 #${id} 还在 —— 审批中心没刷新, 用户会以为没批成功而重复批`,
+    ).toHaveCount(0, { timeout: 60_000 })
+    approved.push(id)
+  }
+  expect(
+    await pendingApprovalIds(request, title),
+    '所有待批单都批完了, 这条任务却还挂在审批中心',
+  ).toHaveLength(0)
+  return approved
+}
+
+/**
  * ⭐⭐ 本文件造出来的待审批单 —— 收尾时统一拒掉。
  *
  * 为什么不留着: 一条**永远批不掉**的待办会一直挂在审批中心里, 于是
@@ -91,6 +156,17 @@ async function closeQuietly(ctx: { close: () => Promise<void> }): Promise<void> 
  */
 const createdApprovalIds: number[] = []
 
+/**
+ * ⭐⭐ 本文件造出来的**任务标题** —— 收尾时用来**扫掉所有**残留待批单。
+ *
+ * 为什么不能只按 id 清（2026-12-08 转正时实测）:
+ *   多步 harness ⇒ 一个任务可能先后产生**多条**待批单（#1、#2 …），
+ *   而用例只记住了**第一条**的 id ⇒ 只清它会留下残留 ⇒
+ *   那条残留会一直挂在审批中心里 ⇒ 把后面所有"审批中心是空的"类断言污染掉
+ *   （症状是"另一个用例红了"，真因隔了三层）。
+ */
+const createdApprovalTitles: string[] = []
+
 test.afterEach(async ({ request }) => {
   for (const id of createdApprovalIds.splice(0)) {
     await apiPostWithToken(
@@ -99,6 +175,19 @@ test.afterEach(async ({ request }) => {
       adminToken(),
       { approve: false, note: 'E2E 收尾清理' },
     ).catch(() => undefined)
+  }
+  // ⭐ 按**任务标题**扫一遍: 这个任务名下还挂着多少条待批单, 就清多少条。
+  //   （清不掉的那条 —— 自审批 —— 由自审批用例自己用另一个身份清。）
+  for (const title of createdApprovalTitles.splice(0)) {
+    const ids = await pendingApprovalIds(request, title).catch(() => [] as number[])
+    for (const id of ids) {
+      await apiPostWithToken(
+        request,
+        `/api/approvals/${id}`,
+        adminToken(),
+        { approve: false, note: 'E2E 收尾清理(按标题扫)' },
+      ).catch(() => undefined)
+    }
   }
 })
 
@@ -144,7 +233,7 @@ test.describe('审批中心的权限边界（浏览器级）', () => {
 })
 
 test.describe('审批的动作后果（浏览器级）', () => {
-  test('⭐ 批之前: 动作停在待审批, 财务系统里**一张单子都没有**; 批完才有', async ({
+  test('⭐ 批之前: 动作停在待审批, IT 工单系统里**一张单子都没有**; 批完才有', async ({
     page,
     request,
   }) => {
@@ -152,21 +241,22 @@ test.describe('审批的动作后果（浏览器级）', () => {
     const editor = await makeEditor(request, page)
 
     // 业务系统的**基线**(跨运行共享 ⇒ 只看增量)
-    const baseline = Object.keys(readFinanceReimbursements()).length
+    const baseline = Object.keys(readItTickets()).length
 
     const fx = await createPendingApproval(request, {
       token: editor.token,
       title: probeTitle('批前未执行'),
     })
     createdApprovalIds.push(fx.approvalId)
+    createdApprovalTitles.push(fx.title)
 
     // ── 效果层: 任务跑完了, 但财务系统里**没有新单子** ──────────
     // ⭐ 这是"动作真的没执行"的**最强**证据: 账本说 PENDING_APPROVAL
     //   只是账本的声称; 财务系统里那张单子才是"真的执行了"。
-    const afterRun = Object.keys(readFinanceReimbursements()).length
+    const afterRun = Object.keys(readItTickets()).length
     expect(
       afterRun,
-      '任务停在风险闸上, 财务系统却已经有单子 —— 动作在审批前就执行了, 审批形同虚设',
+      '任务停在风险闸上, IT 工单系统却已经有单子 —— 动作在审批前就执行了, 审批形同虚设',
     ).toBe(baseline)
 
     // ── 账本层: 那行停在待审批, 从没执行过, 也没有审批人 ─────────
@@ -186,35 +276,35 @@ test.describe('审批的动作后果（浏览器级）', () => {
       '审批中心没有这条待办 —— 审批单没被自动创建, 或者列表没刷新',
     ).toBeVisible({ timeout: 30_000 })
 
-    // ── 批它 ─────────────────────────────────────────────────────
-    await approvalRow.getByRole('button', { name: '批准' }).click()
-    // ⭐ 断言的是**自己那条**待办消失了, 不是"整个列表空了"。
-    //   后者是**全局**断言 ⇒ 一旦别的用例留下一条待办, 这里就红 ——
-    //   而症状是"审批中心刷新失败", 真因却在别的文件里, 隔了三层。
-    await expect(
-      page.getByRole('row').filter({ hasText: fx.title }),
-      '批准之后这条待办还在 —— 审批中心没刷新, 用户会以为没批成功而重复批',
-    ).toHaveCount(0, { timeout: 60_000 })
+    // ── 批它(们) ─────────────────────────────────────────────────
+    // ⭐⭐ 多步 harness ⇒ 同一个任务标题下可能有多条待批单（#1、#2 …），
+    //   批掉一条下一条又冒出来 ⇒ 必须**逐条批**到没有为止。
+    //   判据落在**审批单号**上, 不靠"第一条/最后一条"这种位置假设。
+    const approved = await approveAllPending(page, request, fx.title)
+    expect(approved.length, '一条待批单都没批到 —— 这条用例没测到东西').toBeGreaterThan(0)
 
-    // ── 效果层: 现在财务系统里**多了一张**单子 ───────────────────
+    // ── 效果层: 现在 IT 工单系统里**多了一张单子** ───────────────────
+    // ⭐ 每批准一条 EXTERNAL 动作 ⇒ 工具真的写出一张工单 ⇒ 增量应当
+    //   **等于**批掉的条数（不是"至少一张" —— 那太松, 抓不到多写/少写）。
     await expect
-      .poll(() => Object.keys(readFinanceReimbursements()).length, {
+      .poll(() => Object.keys(readItTickets()).length, {
         timeout: 60_000,
-        message: '批准后财务系统里始终没有出现报销单 —— 审批通过没有驱动执行',
+        message: '批准后 IT 工单系统里始终没有出现工单 —— 审批通过没有驱动执行',
       })
-      .toBe(baseline + 1)
+      .toBe(baseline + approved.length)
   })
 
   test('⭐ 拒绝: 动作落 REJECTED, 任务收敛到「已取消」', async ({ page, request }) => {
     await openApp(page)
     const editor = await makeEditor(request, page)
 
-    const baseline = Object.keys(readFinanceReimbursements()).length
+    const baseline = Object.keys(readItTickets()).length
     const fx = await createPendingApproval(request, {
       token: editor.token,
       title: probeTitle('拒绝'),
     })
     createdApprovalIds.push(fx.approvalId)
+    createdApprovalTitles.push(fx.title)
 
     await gotoView(page, 'approvals')
     await expect(page.getByRole('tab', { name: /审批中心/ })).toBeVisible({ timeout: 20_000 })
@@ -241,8 +331,8 @@ test.describe('审批的动作后果（浏览器级）', () => {
 
     // ── 效果层: 被拒的动作**真的没执行** ──────────────────────────
     expect(
-      Object.keys(readFinanceReimbursements()).length,
-      '动作被拒了, 财务系统里却有单子 —— 拒绝没拦住执行',
+      Object.keys(readItTickets()).length,
+      '动作被拒了, IT 工单系统里却有单子 —— 拒绝没拦住执行',
     ).toBe(baseline)
 
     // ── 界面层: 任务台显示「已取消」 ─────────────────────────────
@@ -275,6 +365,7 @@ test.describe('审批的动作后果（浏览器级）', () => {
       title: probeTitle('自审批'),
     })
     createdApprovalIds.push(fx.approvalId)
+    createdApprovalTitles.push(fx.title)
 
     try {
       await gotoView(page, 'approvals')
@@ -331,6 +422,7 @@ test.describe('审批的动作后果（浏览器级）', () => {
       title: probeTitle('刷新持久性'),
     })
     createdApprovalIds.push(fx.approvalId)
+    createdApprovalTitles.push(fx.title)
 
     await gotoView(page, 'approvals')
     await expect(page.getByRole('tab', { name: /审批中心/ })).toBeVisible({ timeout: 20_000 })
@@ -350,8 +442,9 @@ test.describe('审批的动作后果（浏览器级）', () => {
       '刷新后待办没了 —— 待办只活在内存里, 换个页面就消失',
     ).toBeVisible({ timeout: 30_000 })
 
-    // ── 批掉, 再刷新 ──────────────────────────────────────────────
-    await page.getByRole('row').filter({ hasText: fx.title }).getByRole('button', { name: '批准' }).click()
+    // ── 批掉(可能有多条), 再刷新 ─────────────────────────────────
+    // ⭐ 多步 ⇒ 同一个标题下可能有多条待批单 ⇒ 逐条批到没有为止。
+    await approveAllPending(page, request, fx.title)
     await expect(
       page.getByRole('row').filter({ hasText: fx.title }),
       '批准之后这条待办还在 —— 审批中心没刷新',

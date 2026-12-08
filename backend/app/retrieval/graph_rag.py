@@ -1,15 +1,13 @@
 """
 ================================================================
 模块名: graph_rag.py
-作用: 五路混合检索 — 向量 + BM25 + WeKnora + 图谱 + 动态扩展源 → RRF 融合 → 重排
+作用: 三路混合检索 — 向量 + BM25 + 图谱 → RRF 融合 → 重排
 
 设计思路:
   1. 为什么是多路？
      → 向量路: 理解语义（"网关"≈"gateway"），但错误码/工单号等专有 token 召回差
      → BM25 路: 精确匹配关键词，错误码/系统名/工单号靠它兜底
-     → WeKnora 路: 跨项目/跨团队的外部知识库（bug 排查文档、架构图、运维 SOP）
      → 图谱路: 结构化关系扩展（支付网关→HAS_FEATURE→支付回调），补充事实上下文
-     → 扩展源路: 用户在 UI 里挂的 MCP 服务器 / 自定义 API, 运行时动态接入
      → 各路互补覆盖更多 query 类型
   2. 检索流水线:
      召回: 各路独立, 失败互不影响
@@ -19,31 +17,24 @@
   3. 优雅降级（任一路异常不中断检索）:
      → 向量服务挂 → 其余路
      → BM25 索引缺 → 其余路
-     → WeKnora 服务挂 → 跳过外部知识库
-     → 扩展源挂 → 跳过扩展源
      → 重排服务挂 → 保持 RRF 顺序
      → 图谱查询挂 → 跳过图谱补充
   4. ⭐ 降级必须**可观测且区分故障与无命中**（AGENTS.md #14 的另一半）
      → 降级本身是对的; 但曾只有逐路 print, 没有汇总 —— 检索悄悄退化成
        只剩一两路时, 答案质量下降却零信号。
      → 关键区分: **抛异常**(故障) vs **没命中**(正常)。图谱路没有
-       linked_entities、扩展源没配置, 都是正常的"无结果", 不该告警;
+       linked_entities, 是正常的"无结果", 不该告警;
        向量路挂了却是故障, 必须报出来。
      → failed_paths 记录故障路径, 汇总时与"正常无命中"分开列出。
   5. Neo4j 驱动: 进程级单例（get_neo4j_driver），不 close
 ================================================================
 """
 
-import asyncio
 import hashlib
 import logging
 import re
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any
 
-# 判定层 (System One 段落门控) — 模块级导入, 不用函数内延迟导入
-# (约定 #12: 延迟导入会绕过测试的 monkeypatch, 也让替换实现变难)
-from app.agents.judgment import rag_gate as judgment_gate
 from app.config import settings
 from app.kg.queries import get_entity_neighbors_batch, get_neo4j_driver
 from app.permissions.retrieval_filter import filter_visible_nodes
@@ -52,14 +43,13 @@ from app.retrieval.bm25 import get_bm25
 from app.retrieval.chroma_store import get_chroma_store
 from app.retrieval.context_index import build_context_text
 from app.retrieval.source_names import derive_source_name
-from app.retrieval.weknora_client import search_weknora
 from app.utils.watchdog import call_with_budget
 
 logger = logging.getLogger(__name__)
 
-# 五路召回的路径名, 顺序必须与 hybrid_retrieve 里的 recall_lists 一致:
+# 三路召回的路径名, 顺序必须与 hybrid_retrieve 里的 recall_lists 一致:
 # 降级汇总按位置对齐, 改一处忘另一处会把告警指向错误的路径。
-RECALL_PATHS = ("vector", "bm25", "weknora", "graph", "extension")
+RECALL_PATHS = ("vector", "bm25", "graph")
 
 # 未参与重排的候选在**排序比较**时用的哨兵值。
 # ⭐ 为什么需要它、为什么不用 0.0:
@@ -77,11 +67,10 @@ _UNSCORED_RERANK_SCORE = -1e9
 # ⭐ 每条召回路径的**权限范围策略** —— 声明式, 不是实现细节
 # ============================================================
 # 为什么需要这张表:
-#   permitted_doc_ids 只在向量/BM25/图谱三路的代码里出现过。WeKnora 与扩展源
-#   从来不读它, 而调用方读代码时看到的是"五路都参与权限过滤"的印象 ——
-#   事实是其中两路**在任何 scope 下都不参与**。这正是 §8.1 守不住的原因:
-#   "每个调用点都传 scope"(不变量 1) 与 "每条路径都读 scope"(不变量 2)
-#   是两件不同的事, 只测前者, WeKnora 这类漏洞永远测不出来。
+#   permitted_doc_ids 只在向量/BM25/图谱三路的代码里出现过。这张表是
+#   「每条召回路径要么受权限过滤、要么显式声明豁免」的唯一真相源 ——
+#   少一条而路径还在, tests/test_recall_scope_policy.py 会红;
+#   路径删了而表里还在, 同样会红。
 #
 # 策略取值:
 #   "scoped" —— 该路径按 permitted_set 过滤
@@ -90,7 +79,7 @@ _UNSCORED_RERANK_SCORE = -1e9
 # ⚠️ exempt 本身不是缺陷, **静默**豁免才是: 读者分不清"这条路有权限模型"
 #   和"这条路忘了查"。所以豁免必须声明, 并且 hybrid_retrieve 会在有 scope 时
 #   把豁免路径打进返回值的 scope_exempt_paths, 供测试与 trace 断言。
-#   新增第 6 路时若忘记在这里登记, tests/test_recall_scope_policy.py 会红。
+#   新增召回路径时若忘记在这里登记, tests/test_recall_scope_policy.py 会红。
 RECALL_SCOPE_POLICY: dict[str, tuple[str, str]] = {
     "vector": (
         "scoped",
@@ -103,16 +92,6 @@ RECALL_SCOPE_POLICY: dict[str, tuple[str, str]] = {
     "graph": (
         "scoped",
         "按节点 source_doc_ids 与 permitted_set 求交, 命中数变化会记日志",
-    ),
-    "weknora": (
-        "exempt",
-        "外部企业知识库, 返回项没有本系统 doc_id, 无从按 permitted_doc_ids 过滤; "
-        "单租户部署下视为全员可见的企业内部资料",
-    ),
-    "extension": (
-        "exempt",
-        "用户在 UI 里自行配置的 MCP/API 源, 由配置者自己决定可见范围, "
-        "不经本系统的文档权限模型",
     ),
 }
 
@@ -279,37 +258,12 @@ def _usable_items(items: list[dict]) -> list[dict]:
 # 三路混合检索
 # ============================================================
 
-def _run_async_extension_safe(coro, timeout: float = 30.0) -> list[dict]:
-    """
-    在可能已有 running event loop 的上下文中安全执行扩展源协程 (P0-08).
-
-    - 无运行中 loop (同步 RAG 流程) → asyncio.run 直接执行
-    - 已有 running loop (LangGraph astream 内) → ThreadPoolExecutor 里
-      跑独立事件循环, 规避 "asyncio.run() cannot be called from a running loop"
-    - 协程异常/超时 → 返回 [] (优雅降级, 与五路召回降级哲学一致)
-    """
-    async def _guarded():
-        return await asyncio.wait_for(coro, timeout=timeout)
-
-    try:
-        try:
-            asyncio.get_running_loop()
-            with ThreadPoolExecutor(max_workers=1) as ex:
-                return ex.submit(asyncio.run, _guarded()).result(timeout=timeout + 10)
-        except RuntimeError:
-            return asyncio.run(_guarded())
-    except Exception as e:
-        logger.warning("[graph_rag] 扩展源协程整体失败 (降级为空): %s: %s",
-                       type(e).__name__, e)
-        return []
-
-
 
 # ============================================================
-# 五路召回 worker (并发化 2026-10-01)
+# 三路召回 worker (并发化 2026-10-01)
 # ============================================================
-# 五路原本是 hybrid_retrieve 里五个顺序 try 块, 总耗时 = 各路之和, 任一路
-# 变慢 (Neo4j 卡 24-30s / WeKnora 慢) 都全额计入 TTFT。各路互不依赖
+# 三路原本是 hybrid_retrieve 里三个顺序 try 块, 总耗时 = 各路之和, 任一路
+# 变慢 (Neo4j 卡 24-30s) 都全额计入 TTFT。各路互不依赖
 # (只吃入参, 唯一汇合点是 RRF 融合), 因此抽成独立 worker 交给线程池并发。
 #
 # ⚠️ 语义约束 (守卫: tests/test_graph_rag_parallel.py + test_recall_scope_policy.py):
@@ -461,23 +415,9 @@ def _recall_bm25(enhanced_question: str, permitted_set: set[str] | None) -> dict
     return {"results": results, "failed": failed}
 
 
-def _recall_weknora(enhanced_question: str) -> dict:
-    """路径 3: WeKnora 外部知识库（REST hybrid_search）"""
-    # 跨项目/跨团队的企业知识：bug 排查文档、架构图、运维 SOP
-    # 失败时返回空列表，不中断整个检索管线（优雅降级）
-    results: list[dict] = []
-    failed = False
-    try:
-        results = search_weknora(enhanced_question)  # WeKnora 用补全后的 query
-    except Exception as e:
-        logger.warning("[graph_rag] WeKnora 召回失败: %s", type(e).__name__)
-        failed = True
-    return {"results": results, "failed": failed}
-
-
 def _recall_graph(linked_entities: list[dict], permitted_set: set[str] | None,
                   user_id: str | None) -> dict:
-    """路径 4: 图谱召回（Neo4j 邻居关系, 参与RRF融合）"""
+    """路径 3: 图谱召回（Neo4j 邻居关系, 参与RRF融合）"""
     results: list[dict] = []
     failed = False
     # ⚠️ 必须做权限二次校验。图谱路的节点属性里带 source_doc_ids(来自用户导入
@@ -493,7 +433,7 @@ def _recall_graph(linked_entities: list[dict], permitted_set: set[str] | None,
         #
         # ⚠️ 必须有预算: neo4j 驱动的 `session.run` **没有默认执行超时**
         #   (connection_timeout 只管建连, acquisition_timeout 只管取连接)。
-        #   Neo4j "连得上但不返回"时这一行会永远阻塞 → 五路召回的线程池
+        #   Neo4j "连得上但不返回"时这一行会永远阻塞 → 三路召回的线程池
         #   shutdown(wait=True) 跟着一起等 → 检索请求整个挂死,
         #   而 except 降级分支成了死代码(见 watchdog.py 头注释)。
         neighbors_by_entity = call_with_budget(
@@ -578,76 +518,6 @@ def _recall_graph(linked_entities: list[dict], permitted_set: set[str] | None,
     return {"results": results, "failed": failed}
 
 
-def _recall_extensions(enhanced_question: str) -> dict:
-    """路径 5: 动态扩展源召回 (MCP / 自定义 API / 已启用扩展源)"""
-    results: list[dict] = []
-    failed = False
-    # 用户在 UI 中添加的 MCP 服务器或自定义 API, 动态加载并参与 RRF 融合
-    try:
-        from app.api.extensions import dispatch_query, list_enabled
-        ext_list = list_enabled()
-        # ⭐ WeKnora **不重复查**: 它已经有专属的第 3 路(_recall_weknora)。
-        #   扩展表里那条 weknora 行是内置种子(enabled=1), 于是路径 5 会
-        #   再查一遍 —— 同一份网络请求打两次(实测日志里每轮出现两次
-        #   "[weknora] 全部 3 个知识库均检索失败"), 纯属浪费。
-        #   ⚠️ ext 可能是 dict 也可能是 Extension 对象 —— 用 getattr 判 type
-        #   对 dict 恒为 None, 过滤会**静默失效**(重复查还在发生)。
-        ext_list = [
-            e for e in ext_list
-            if (e.get("type") if isinstance(e, dict) else getattr(e, "type", None))
-            != "weknora"
-        ]
-        if ext_list:
-            # 串行执行 (避免并发 + 限流); 单源超时 10s
-            async def _run_all():
-                # ⭐ 混装 _EXTENSION_FAILED_SENTINEL 哨兵 → list[Any] (消费方按身份判)
-                results_inner: list[Any] = []
-                inner_failed = False
-                for ext in ext_list:
-                    # ⚠️ list_enabled() 返回的是 Extension (pydantic 模型), 不是 dict。
-                    # 这里曾写成 ext['id'], 一旦走到异常分支就抛 TypeError,
-                    # **把真正的 inner_e 盖掉** —— 排障时看到的是一个与根因
-                    # 毫无关系的报错, 而真实的扩展源失败原因彻底丢失。
-                    ext_id = getattr(ext, "id", "?")
-                    try:
-                        r = await asyncio.wait_for(
-                            dispatch_query(ext, enhanced_question),
-                            timeout=10.0,
-                        )
-                        results_inner.extend(r)
-                    except Exception as inner_e:
-                        inner_failed = True
-                        logger.warning(
-                            "[graph_rag] 扩展源 %s 召回失败: %s: %s",
-                            ext_id, type(inner_e).__name__, inner_e,
-                        )
-                if inner_failed:
-                    # 用哨兵把"至少一个源失败"带回调用方 —— 比闭包 nonlocal
-                    # 更直白: worker 的返回值本身就是跨线程边界。
-                    # (哨兵对象与 dict 混装 —— results_inner 的消费方按身份判哨兵;
-                    #  mypy: results_inner 标注见函数头)
-                    results_inner.append(_EXTENSION_FAILED_SENTINEL)
-                return results_inner
-
-            ext_results = _run_async_extension_safe(_run_all(), timeout=30.0)
-            # 分离哨兵与真实结果 (未配置任何扩展源 → 空列表, 正常不标故障)
-            results = [r for r in ext_results if r is not _EXTENSION_FAILED_SENTINEL]
-            if _EXTENSION_FAILED_SENTINEL in ext_results:
-                # 只有"配了却至少一个失败"才是故障。
-                failed = True
-    except Exception as e:
-        logger.warning("[graph_rag] 扩展源召回整体失败: %s: %s", type(e).__name__, e)
-        failed = True
-    return {"results": results, "failed": failed}
-
-
-class _ExtensionFailed:
-    """扩展源"至少一源失败"的哨兵 (不进召回结果)"""
-
-
-_EXTENSION_FAILED_SENTINEL = _ExtensionFailed()
-
-
 def hybrid_retrieve(
     question: str,
     linked_entities: list[dict],
@@ -658,11 +528,11 @@ def hybrid_retrieve(
     user_roles: list[str] | None = None,
 ) -> dict:
     """
-    五路混合检索 + RRF 融合 + 重排 (含文档权限过滤)
+    三路混合检索 + RRF 融合 + 重排 (含文档权限过滤)
 
     流程:
-      1. 召回: 向量路 top-20 + BM25 路 top-20 + WeKnora 路 top-15 + 图谱路 top-10
-      2. 融合: RRF 合并五路 → top-20
+      1. 召回: 向量路 top-20 + BM25 路 top-20 + 图谱路 top-10
+      2. 融合: RRF 合并三路 → top-20
       3. 重排: bge-reranker 精排 → top-5
       4. 图谱邻居去重追加到最终结果（最多 top_k*2）
       5. 构建上下文字符串
@@ -672,7 +542,7 @@ def hybrid_retrieve(
       - None 表示"调用方显式声明本次不过滤"(仅限无用户上下文的内部调用)
       - []   表示用户对所有文档都无权 → 过滤掉全部用户文档
       - [..] 白名单
-      - faqs 与 weknora/extension 的豁免见 RECALL_SCOPE_POLICY / FAQ_SCOPE_POLICY
+      - faqs 的豁免见 FAQ_SCOPE_POLICY
 
     ⚠️ 为什么 permitted_doc_ids 是**必填**而不是可选:
       它的缺省值是**宽松**的那一态(None = 不过滤), 于是"忘了传"与"显式要全量"
@@ -688,7 +558,6 @@ def hybrid_retrieve(
             "vector_results": [...],
             "bm25_results": [...],
             "graph_results": [...],
-            "weknora_results": [...],
             "merged": [...],         # 最终结果（重排+图谱补充后）
             "context_text": "...",   # LLM 上下文
             "reranked": bool,        # 是否经过重排
@@ -697,7 +566,6 @@ def hybrid_retrieve(
     vector_results = []
     bm25_results = []
     graph_results = []
-    weknora_results = []
     # ⭐ 记录"哪一路**抛异常**了" —— 空结果既可能是"这路没命中"(正常),
     # 也可能是"这路挂了"(故障)。只统计空列表区分不了两者, 降级汇总就会把
     # 故障说成"正常无命中", 检索质量下降就成了无声故障。
@@ -731,7 +599,7 @@ def hybrid_retrieve(
                 [RECALL_SCOPE_POLICY[n][1] for n in scope_exempt_paths],
             )
 
-    # --- 五路并发召回 ---
+    # --- 三路并发召回 ---
     # ⭐ 各路只吃入参互不依赖, 汇合点是下面的 RRF 融合 —— 并发后总耗时
     #   ≈ 最慢单路, 而不是各路之和 (任一路变慢不再全额计入 TTFT)。
     #   每个 worker 自吞异常并返回 failed 标记, 降级登记语义与串行版逐字一致;
@@ -741,45 +609,35 @@ def hybrid_retrieve(
         _futures = {
             "vector": _pool.submit(_recall_vector, question, permitted_set),
             "bm25": _pool.submit(_recall_bm25, enhanced_question, permitted_set),
-            "weknora": _pool.submit(_recall_weknora, enhanced_question),
             "graph": _pool.submit(_recall_graph, linked_entities, permitted_set, user_id),
-            "extension": _pool.submit(_recall_extensions, enhanced_question),
         }
         vector_out = _futures["vector"].result()
         bm25_out = _futures["bm25"].result()
-        weknora_out = _futures["weknora"].result()
         graph_out = _futures["graph"].result()
-        extension_out = _futures["extension"].result()
 
     vector_results = vector_out["results"]
     bm25_results = bm25_out["results"]
-    weknora_results = weknora_out["results"]
     graph_results = graph_out["results"]
-    extension_results = extension_out["results"]
 
     if vector_out["failed"]:
         failed_paths.add("vector")
     if bm25_out["failed"]:
         failed_paths.add("bm25")
-    if weknora_out["failed"]:
-        failed_paths.add("weknora")
     if graph_out["failed"]:
         failed_paths.add("graph")
-    if extension_out["failed"]:
-        failed_paths.add("extension")
 
     failed_collections = vector_out["failed_collections"]
     vector_ok_collections = vector_out["ok_collections"]
 
-    # --- 融合: RRF (五路: 向量 + BM25 + WeKnora + 图谱 + 扩展源) ---
-    recall_lists = [vector_results, bm25_results, weknora_results, graph_results, extension_results]
+    # --- 融合: RRF (三路: 向量 + BM25 + 图谱) ---
+    recall_lists = [vector_results, bm25_results, graph_results]
     # 只用**有可用条目**的路融合。rrf_fuse 本身也会丢弃空 content,
     # 这里先过一遍是为了让"这一路能不能贡献"与后面的降级汇总用**同一判据**
     # (否则会出现"融合里没它、汇总里说它存活"的自相矛盾)。
     non_empty = [lst for lst in recall_lists if _usable_items(lst)]
     fused = rrf_fuse(non_empty, k=60)[:20] if non_empty else []  # RRF top-10→20
 
-    # ⭐ 逐路 print 只留下零散日志, 没人看得出"五路里有几路已经死了"。
+    # ⭐ 逐路 print 只留下零散日志, 没人看得出"三路里有几路已经死了"。
     # 必须区分两种空: **抛异常**(故障, 检索质量已降级) vs **没命中**(正常)。
     # 只按空列表统计会把故障报成"正常无命中", 那比不报更糟 —— 检索悄悄
     # 退化成只剩一两路, 答案质量下降却没有任何信号。
@@ -895,7 +753,7 @@ def hybrid_retrieve(
             )
             reranked = True
         except Exception as e:
-            # ⚠️ 重排降级**不在**五路召回汇总里, 但同样静默降低答案质量
+            # ⚠️ 重排降级**不在**三路召回汇总里, 但同样静默降低答案质量
             # (少了精排, 拿 RRF 原始顺序直接生成)。所以必须单独报出来。
             logger.warning("[graph_rag] 重排服务不可用, 保持 RRF 顺序 (答案质量降级): %s: %s",
                            type(e).__name__, e)
@@ -908,12 +766,11 @@ def hybrid_retrieve(
     # ⭐ 位置在**权限过滤之后**、重排之后, 这个顺序不能挪: 门控绝不能成为
     #   绕过权限的通道, 所以它只能对**已授权**段落做判定。
     #
-    # ⚠️⚠️ 关于"权限过滤已完成"的准确口径 —— 三路本地源都已过滤, 两路外部源没有:
+    # ⚠️⚠️ 关于"权限过滤已完成"的准确口径 —— 三路都已过滤:
     #   · 向量路: permitted_doc_ids 下推 where + 业务层二次校验 ✅
     #   · BM25 路: 业务层按 "{doc_id}_chunk_{i}" 校验 ✅
     #   · 图谱路 (2026-12-05 评审修复后): Cypher 下推 (起点实体 + 邻居, 与图谱页
     #     同一个 _visibility_clause) + filter_visible_nodes 业务层二次校验 ✅
-    #   · WeKnora / 扩展源: 外部知识源, 无本项目 doc 概念, 按其自身权限 ❌
     #
     #   此前这里写的是"permitted_doc_ids 下推 Chroma/BM25/**Neo4j** 已在各路
     #   召回里完成" —— 与代码相反: 图谱路的 get_entity_neighbors 不接受任何权限
@@ -921,38 +778,8 @@ def hybrid_retrieve(
     #   注释写反比不写更危险: 后来的维护者会信它, 把门控往前挪, 而
     #   "门控在权限过滤之前 = 越权数据进 prompt" 这条不变式就悄悄破了。
     #   (2026-12-05: 下推补上了, 但这句话留着 —— 修复前它在这个位置错了很久。)
-    #
-    #   外部源那两路是**已知且被接受**的缺口: 它们返回的是第三方知识库内容,
-    #   不属于本项目的文档权限体系。真要收紧需要在扩展源配置里加租户/密钥级
-    #   隔离, 属于独立需求 —— 在此显式记录, 而不是留一句含糊的"已完成"。
     # 门控是过滤器不是安全边界: 分数低于阈值的段落仍会进 prompt。
     gate_stats: dict = {}
-    # ============================================================
-    # 判定段落门控 (System One) — 只对重排后前 N 段打分
-    # ⭐ 判定层未上线: 门控阈值是官方示例占位值, 未在本项目金标上校准,
-    #    故 config 构造期硬拒绝打开任何判定开关 (config.py::
-    #    _guard_judgment_not_backfilled)。阈值回填后本标注必须撤掉。
-    # ⚠️ 门控是过滤器不是安全边界: 分数低于阈值的段落仍会进 prompt。
-    # ============================================================
-    if settings.JUDGMENT_ENABLED and settings.JUDGMENT_RAG_GATE_ENABLED and fused:
-        gated = judgment_gate.gate_passages(question, fused)
-        if gated is not None:
-            # include 优先, 冲突块紧随其后, 其余丢弃
-            order = {
-                judgment_gate.ROUTE_INCLUDE: 0,
-                judgment_gate.ROUTE_CONFLICT: 1,
-            }
-            fused = sorted(
-                gated,
-                key=lambda item: order.get(item.get("judgment_route") or "", 2),
-            )
-            gate_stats = judgment_gate.gate_stats(fused)
-            # 判定门控是**正常状态**输出 (不是降级), 用 info 而非 warning
-            logger.info("[graph_rag] 判定段落门控: %s", gate_stats)
-        else:
-            gate_stats = {"unavailable": 1}
-            logger.info("[graph_rag] 判定段落门控不可用，保持 RRF+重排顺序")
-
     # 截断到 top_k
     merged = fused[:top_k]
 
@@ -972,7 +799,6 @@ def hybrid_retrieve(
         "vector_results": vector_results,
         "bm25_results": bm25_results,
         "graph_results": graph_results,
-        "weknora_results": weknora_results,
         "merged": merged,
         "context_text": context_text,
         "reranked": reranked,

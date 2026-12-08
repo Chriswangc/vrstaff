@@ -22,7 +22,7 @@ readme_test_counts.py — README 里的测试数**由收集数生成**, 不手�
 
 ⭐ 为什么守卫**不**要求 README 的数永远等于当前收集数:
   精确值每加一条测试就过期 ⇒ 每批都要改 README ⇒ 改到最后没人改 ⇒ 又是漂移
-  （`tests/test_docs_interview_numbers_guard.py` 记着这条教训）。
+  （`tests/test_slice4_docs_guard.py` 记着这条教训）。
   ⇒ 守卫卡的是**说谎**（吹大）与**口径分裂**（两处不一致），
     "数字变老"由 `python -m scripts.dev.readme_test_counts --write` 主动刷新。
 """
@@ -139,13 +139,25 @@ def render_readme(text: str, counts: dict) -> str:
 
 
 def write(counts: dict) -> None:
+    """落盘两个文件 —— ⚠️ **按字节写**，不用 `write_text`。
+
+    ⭐⭐ 为什么（Windows 坑，2026-12-05 实测）:
+      `Path.write_text` 在 Windows 上默认把 `\\n` 转成 `\\r\\n` ⇒
+      一次 `--write` 就把 LF 文件变成 CRLF ⇒
+      而本仓的 `.gitattributes` 规定 `* text=auto eol=lf` / `*.md eol=lf`
+      ⇒ git 于是报「CRLF will be replaced by LF」，
+      **更要命的是**基于 `$` 锚点的变异/守卫会因此失配。
+
+      ⇒ 生成器自己把行尾搞坏 ⇒ 它就成了 CRLF 的**源头** ⇒
+      下一个人手工归一化也没用，下次 `--write` 又变回去。
+      ⇒ 根因必须在**生成器**里修。
+    """
     ARTIFACT.parent.mkdir(parents=True, exist_ok=True)
-    ARTIFACT.write_text(
-        json.dumps(counts, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
+    ARTIFACT.write_bytes(
+        (json.dumps(counts, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
     )
     readme = README.read_text(encoding="utf-8")
-    README.write_text(render_readme(readme, counts), encoding="utf-8")
+    README.write_bytes(render_readme(readme, counts).encode("utf-8"))
 
 
 def _as_int(raw: str) -> int | None:

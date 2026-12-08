@@ -8,15 +8,15 @@
 """
 
 import pytest
-from app.agents.judgment import tool_dispatch as j_dispatch
 from app.learn.l5_typed_judgment._demo_client import (
     DEMO_TOOLS,
     DemoDecisionClient,
     _tool_args_answers,
     _tool_pick_answers,
 )
-from app.utils.decision_client import DecisionResult
-from app.utils.judgment_thresholds import (
+from app.learn.l5_typed_judgment._impl import tool_dispatch as j_dispatch
+from app.learn.l5_typed_judgment._impl.decision_client import DecisionResult
+from app.learn.l5_typed_judgment._impl.thresholds import (
     TOOL_DISPATCH_MIN_CONFIDENCE,
 )
 
@@ -76,7 +76,7 @@ class TestClosedSetExtraction:
 
     def test_current_project_tools_have_no_literal(self):
         """现有工具都是裸 str → 自动检测为空, 靠手写 ArgSpec 兜住"""
-        from app.agents.tools.registry import get_registry
+        from app.learn.l5_typed_judgment._impl.tool_catalog import get_registry
 
         for t in get_registry(include_mcp=False):
             fn = getattr(t, "func", None) or getattr(t, "_run", None)

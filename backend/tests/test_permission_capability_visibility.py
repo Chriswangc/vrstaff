@@ -235,30 +235,37 @@ class TestMeEndpointIsLive:
 # ============================================================
 
 class TestCapabilitiesMatchBackendEffect:
-    def test_t3_custom_role_with_task_create_can_really_create_task(
+    def test_t3_custom_role_with_permission_can_really_use_the_feature(
         self, app_client, admin_headers
     ):
-        """⭐⭐⭐ 自定义角色勾了 task:create ⇒ 该用户**真的能建任务**(201, 不是 403)。
+        """⭐⭐⭐ 自定义角色勾了权限码 ⇒ 该用户**真的能用**那个功能(201, 不是 403)。
 
         这是 G-29 的根: 后端放行、前端(按角色名)判不出来 ⇒
-        界面上的「新建任务」按钮不出现, 而用户明明有这个能力。
+        界面上的入口不出现, 而用户明明有这个能力。
+
+        ⚠️ 切片 1: 任务端点(`/api/tasks`)已被**停用闸门**关掉(恒 503)
+           ⇒ 探针端点换成**仍然活着**的受保护端点
+           (`POST /api/admin/users`, 需 user:manage) ——
+           判据形态不变: 勾了 ⇒ 真的放行, 没勾 ⇒ 真的 403。
         """
         client, _ = app_client
-        role_id = _create_role(client, admin_headers, "8o_creator", ["perm_task_create"])
+        role_id = _create_role(client, admin_headers, "8o_creator", ["perm_user_manage"])
         pwd = _create_user(client, admin_headers, "8o_creator_user", [role_id])
         headers = _login(client, "8o_creator_user", pwd)
 
         me = client.get("/api/auth/me", headers=headers).json()
-        assert "task:create" in me["permissions"], (
+        assert "user:manage" in me["permissions"], (
             f"后端放行的能力没出现在下发的权限码里 ⇒ 前端不会显示入口: {me}"
         )
 
         r = client.post(
-            "/api/tasks",
+            "/api/admin/users",
             headers=headers,
-            json={"title": "8-O 探针任务", "goal": "验证自定义角色能建任务", "employee_id": "hr_assistant"},
+            json={"username": "8o_created_user", "role_ids": [], "must_change_password": False},
         )
-        assert r.status_code == 201, f"配了 task:create 仍然建不了任务: {r.status_code} {r.text}"
+        assert r.status_code == 201, (
+            f"配了 user:manage 仍然用不了那个功能: {r.status_code} {r.text}"
+        )
 
     def test_t3_role_labels_fall_back_to_reference_when_unknown(
         self, app_client, admin_headers

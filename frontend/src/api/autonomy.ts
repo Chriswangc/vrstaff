@@ -93,14 +93,18 @@ export interface SpeculativeTask {
  *
  * ⚠️ `judge_hit_rate` 的 `null` 是后端给的「**判据一次都没被调用过**」
  *   ⇒ 语义是**未知**, 不是 0%。渲染成 0% 就是谎报。
+ *
+ * ⭐⭐ 切片 1.8-c：投机执行**随旧编排退役** ⇒ 后端在退役态下把三个计数
+ *   全部给 `null`（**不是 0**）。语义是「机制不存在」，与「读不出来」
+ *   （degraded）和「跑过但一条没建出来」（0）是三件事。
  */
 export interface SpeculativeCounters {
-  /** 任务表里 source='speculative' 的总条数 (不受列表 20 条上限影响)。0 = 真的一条都没建出来 */
-  created_total: number
-  /** 判据命中次数 (记在建任务之前)。0 = 从没命中过 */
-  judge_hit: number
-  /** 判据未命中次数。0 = 从没未命中过 */
-  judge_miss: number
+  /** 任务表里 source='speculative' 的总条数 (不受列表 20 条上限影响)。0 = 真的一条都没建出来；`null` = 未知/已退役 */
+  created_total: number | null
+  /** 判据命中次数 (记在建任务之前)。0 = 从没命中过；`null` = 未知/已退役 */
+  judge_hit: number | null
+  /** 判据未命中次数。0 = 从没未命中过；`null` = 未知/已退役 */
+  judge_miss: number | null
   /** 命中率 0..1；`null` = 判据一次都没被调用过 ⇒ **未知, 不是 0%** */
   judge_hit_rate: number | null
 }
@@ -182,11 +186,36 @@ export interface SpeculativeReadPolicy {
 
 export interface AutonomySnapshot {
   watchdog: { events: WatchdogEvent[]; degraded: boolean }
-  trigger: { funnel: TriggerFunnel; degraded: boolean }
+  /**
+   * ⭐⭐ 切片 3（规约决策 39）：Trigger 两级过滤**已退役** ⇒
+   *   事件入口只留一条（webhook 验签 + 去重 → 建任务），收件箱与 LLM 二筛删除。
+   *
+   * ⚠️ `retired=true` 的语义是「**机制不存在**」，与 `degraded=true`
+   *   （读不出来）和漏斗全 0（跑过但一条没进）是**三件事** ——
+   *   渲染成 0 或「取不到」都是谎报。
+   */
+  trigger: {
+    funnel: TriggerFunnel
+    degraded: boolean
+    /** 机制已退役（切片 3） */
+    retired?: boolean
+    /** 退役原因（后端给，前端原样渲染） */
+    reason?: string
+  }
   speculative: {
     tasks: SpeculativeTask[]
     counters: SpeculativeCounters
     delivery: SpeculativeDelivery
+    /**
+     * ⭐ 切片 1.8-c：`true` = 投机执行**机制已退役**（随旧编排删除）。
+     *
+     * ⚠️ 与 `degraded=true`（读不出来）是**两件事**：退役时后端读得很清楚，
+     *   只是这个机制不存在了 ⇒ 面板要说「已退役」，不能说「取不到」，
+     *   更不能显示 0（那是谎报：它压根没跑过）。
+     */
+    retired?: boolean
+    /** 退役原因（后端原话，直接展示，前端不另写） */
+    reason?: string
     /**
      * ⭐ B3 新增（整段可选）: 投机只读预跑可用性。
      *

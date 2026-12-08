@@ -332,11 +332,11 @@ function TracePanel() {
  *
  * ⭐⭐⭐ 2026-10-31 批次 8-S: 上面那条注释**曾经是假的** ——
  *   它写着「有 docs 守卫钉着」, 而那个守卫
- *   (`backend/tests/test_docs_interview_numbers_guard.py`) 只钉
- *   `docs/interview/README.md` 与 glossary, **压根不覆盖这一份**
+ *   (`backend/tests/test_slice4_docs_guard.py`，2026-12-07 起接替已退役的旧守卫) 只钉
+ *   `docs/architecture.md` 与术语表, **压根不覆盖这一份**
  *   ⇒ 这个数字当时没有任何机制跟着金标集走。
  *   ⇒ 现在由 `backend/tests/test_observability_snapshot_truth.py` 拿
- *     `specs/evaluation-golden-set.json` 的 `golden_set` 长度**对账**
+ *     **包**声明的黄金集 (`packs/it_support/eval/golden.yaml`) 的条数**对账**
  *     (声明侧 vs 推导侧) ⇒ 数字腐化了它就红。
  */
 export const GOLDEN_SNAPSHOT = {
@@ -419,7 +419,6 @@ export const GUARD_SNAPSHOT = [
   'PASS  moduleDeepLink.test.ts     设置区视图不切模块 (两模块共享的底部设置区)',
   'PASS  themeToggle.test.tsx       顶栏不再有主题切换钮 —— 单主题 (SPEC §4.2)',
   'PASS  demoBadgeGuard.test.tsx    渲染出可断言的角标 (data-testid)',
-  'PASS  dagCanvas.test.tsx         全部节点与图例渲染, 类型着色真的不同色',
   'PASS  messageDock.test.tsx       点击 FAB → 打开通知抽屉 (kind=notification)',
   'INFO  守卫纪律                    新守卫必须证明自己能红 (变异产品行为 → 守卫应变红)',
   'INFO  当前条目数                  见 .github/workflows/ci.yml 的 @budget entries (活的)',

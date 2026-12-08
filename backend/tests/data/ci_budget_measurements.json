@@ -14,18 +14,14 @@
     "   刷新后的值 = 该轮实测 ⇒ 所以「比上轮低」是合法的（机器变快）⇒ 不会造成永久红。",
     "⚠️ 守卫: backend/tests/test_ci_timeout_budget_backfill_guard.py"
   ],
-  "measured_baseline_seconds": 2303.7,
-  "measured_per_entry_seconds": 13.75,
-  "measured_entries": 707,
+  "measured_baseline_seconds": 214.8,
+  "measured_per_entry_seconds": 9.38,
+  "measured_entries": 117,
   "measured_shard_seconds": [
-    1679.2,
-    1580.4,
-    1703.8,
-    1557.6,
-    1685.3,
-    1516.1
+    677.5,
+    636.1
   ],
-  "measured_at_commit": "b60d4e1",
-  "measured_at": "2026-10-26",
-  "source": "C:/codePlace/VRstaff/.run/7AJ-round/merged_timings/timings_shard1.json, C:/codePlace/VRstaff/.run/7AJ-round/merged_timings/timings_shard2.json, C:/codePlace/VRstaff/.run/7AJ-round/merged_timings/timings_shard3.json, C:/codePlace/VRstaff/.run/7AJ-round/merged_timings/timings_shard4.json, C:/codePlace/VRstaff/.run/7AJ-round/merged_timings/timings_shard5.json, C:/codePlace/VRstaff/.run/7AJ-round/merged_timings/timings_shard6.json"
+  "measured_at_commit": "4-4c-working",
+  "measured_at": "2026-12-07",
+  "source": "C:/Users/王海彬/AppData/Local/Temp/vrstaff_wall_c0.json, C:/Users/王海彬/AppData/Local/Temp/vrstaff_wall_c1.json"
 }

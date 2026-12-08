@@ -8,13 +8,13 @@
 """
 
 
-from app.agents.judgment import guardrail as j_guard
 from app.learn.l5_typed_judgment._demo_client import (
     DEMO_GUARDRAIL,
     DemoDecisionClient,
     _guardrail_answers,
 )
-from app.utils.judgment_thresholds import (
+from app.learn.l5_typed_judgment._impl import guardrail as j_guard
+from app.learn.l5_typed_judgment._impl.thresholds import (
     GUARDRAIL_PRECEDENCE,
     GUARDRAIL_THRESHOLDS,
     TOOL_DISPATCH_STATED_MIN,
@@ -70,7 +70,9 @@ class TestGuardrailDoubleThreshold:
         import logging
 
         t = GUARDRAIL_THRESHOLDS
-        with caplog.at_level(logging.WARNING, logger="app.agents.judgment.guardrail"):
+        with caplog.at_level(
+            logging.WARNING, logger="app.learn.l5_typed_judgment._impl.guardrail"
+        ):
             action = j_guard.route({}, t["severity_block"] + 0.5)
         assert action == "pass", (
             "没有 hazard 触发时, severity 不应凭空造出 block —— "
@@ -103,13 +105,13 @@ class TestGuardrailBatteries:
         assert len(j_guard.SEVERITY_LEVELS) == 4
 
     def test_extract_rejects_missing_field(self):
-        from app.utils.decision_client import DecisionResult
+        from app.learn.l5_typed_judgment._impl.decision_client import DecisionResult
 
         r = DecisionResult(answers={"prompt_injection": {"type": "noul", "noul": 0.9}})
         assert j_guard.extract(r, ("prompt_injection",)) is None
 
     def test_extract_rejects_missing_severity(self):
-        from app.utils.decision_client import DecisionResult
+        from app.learn.l5_typed_judgment._impl.decision_client import DecisionResult
 
         r = DecisionResult(answers={"prompt_injection": {"type": "noul", "noul": 0.9}})
         assert j_guard.extract(r, ("prompt_injection",)) is None

@@ -5,15 +5,19 @@ run_ci_gate 是纯函数, 完整覆盖.
 """
 import os
 import sys
+from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from app.evaluation import runner
 from app.evaluation.runner import print_report, run_ci_gate
 
+#: 仓库根（含 `packs/`）—— 评估集随包走 ⇒ 用例要从**包目录**解析。
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+
 
 def _make_result(disclaimer_passed=True, sensitive_passed=True,
-                 intent_passed=True, composite=0.9):
+                 keyword_score=1.0, composite=0.9):
     return {
         "l1": {
             "passed": disclaimer_passed and sensitive_passed,
@@ -24,9 +28,10 @@ def _make_result(disclaimer_passed=True, sensitive_passed=True,
             },
         },
         "l2": {
-            "passed": intent_passed,
-            "score": 1.0 if intent_passed else 0.5,
-            "checks": {"intent": {"passed": intent_passed}},
+            "passed": keyword_score >= 0.85,
+            "score": keyword_score,
+            "checks": {"keyword_coverage": {"passed": keyword_score >= 0.85,
+                                            "score": keyword_score}},
         },
         "composite": composite,
     }
@@ -49,7 +54,6 @@ def test_run_ci_gate_all_passed():
     assert gate["veto_reasons"] == []
     assert gate["gate"]["disclaimer_coverage"] == 100.0
     assert gate["gate"]["sensitive_mask_rate"] == 100.0
-    assert gate["gate"]["intent_accuracy"] == 100.0
 
 
 def test_run_ci_gate_disclaimer_veto():
@@ -69,26 +73,50 @@ def test_run_ci_gate_sensitive_veto():
     assert any("敏感" in v or "sensitive" in v.lower() for v in gate["veto_reasons"])
 
 
-def test_run_ci_gate_intent_below_95():
-    results = [_make_result(intent_passed=False) for _ in range(20)]
-    results += [_make_result(intent_passed=True) for _ in range(80)]
+def test_run_ci_gate_has_no_retired_intent_dimension():
+    """⭐ 意图维度随旧编排一起退役（切片 1.8-c）。
+
+    ⭐ 为什么这条守卫值得留：**退役**本身也是一条不变量 ——
+    「内核里没有意图这个概念 ⇒ 没有预测意图可比」⇒ 门禁里**不许**再有
+    `intent_accuracy` 这个键。
+    留着它会变成一个**永远绿的死检查**（因为没人再填它），
+    而报告里若还打印「意图准确率 100%」，读的人会以为 48 条都判对了 ——
+    那是一句谎话。
+    """
+    results = [_make_result() for _ in range(10)]
     gate = run_ci_gate(results)
-    assert gate["passed"] is False
-    assert any("意图" in v or "intent" in v.lower() for v in gate["veto_reasons"])
+    assert "intent_accuracy" not in gate["gate"]
+    assert gate["gate"]["semantic_dims_retired"] is True
 
 
-def test_run_ci_gate_intent_at_95_still_passes():
-    """意图准确率 = 95% (刚好 >= 阈值) → 应 pass."""
-    results = [_make_result(intent_passed=False) for _ in range(5)]
-    results += [_make_result(intent_passed=True) for _ in range(95)]
+def test_run_ci_gate_retired_intent_never_vetoes():
+    """意图维度退役 ⇒ 意图再差也不该否决（否则又变成一条死否决项）。"""
+    results = [{
+        "l1": {"checks": {"disclaimer": {"passed": True}, "sensitive": {"passed": True}}},
+        "l2": {"checks": {"intent": {"passed": False}, "entity": {"passed": False}}},
+        "composite": 0.9,
+    } for _ in range(10)]
     gate = run_ci_gate(results)
-    assert gate["passed"] is True, f"95% 应 PASS 但: {gate}"
-    assert gate["gate"]["intent_accuracy"] == 95.0
+    assert gate["passed"] is True, f"退役维度不该否决: {gate}"
+    assert gate["veto_reasons"] == []
+
+
+def test_run_ci_gate_keyword_coverage_is_reported_but_not_veto():
+    """⭐ L2 只剩「关键词覆盖」一维：**只报不否决**（没有阈值就不该擅自发明）。
+
+    口径来源：`app/evaluation/runner.py::run_ci_gate` 的 docstring。
+    这条守卫的作用是把「只报不否决」钉住 —— 将来有人给 L2 补否决项，
+    必须先改这条守卫（并说明阈值依据），而不是让口径悄悄漂移。
+    """
+    results = [_make_result(keyword_score=0.0) for _ in range(10)]
+    gate = run_ci_gate(results)
+    assert gate["passed"] is True, f"关键词覆盖不该否决: {gate}"
+    assert gate["gate"]["keyword_coverage_avg"] == 0.0
 
 
 def test_run_ci_gate_multiple_vetos():
     """多项目同时失败 → 列出多个 veto_reasons."""
-    results = [_make_result(disclaimer_passed=False, intent_passed=False)
+    results = [_make_result(disclaimer_passed=False, sensitive_passed=False)
                for _ in range(10)]
     gate = run_ci_gate(results)
     assert gate["passed"] is False
@@ -130,57 +158,67 @@ def test_print_report_with_veto(capsys):
 # main() CLI 入口 — --dry-run 不调外部服务
 # ============================================================
 
-def _write_golden(tmp_path, data):
-    p = tmp_path / "evaluation-golden-set.json"
-    import json
-    p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-    return p
+def _fake_pack_cases(n: int = 3, dup: bool = False):
+    """造一份**新口径**的假评估集（字段与包里的 yaml 同款）。"""
+    cases = []
+    for i in range(n):
+        cid = "dup" if dup else f"t{i + 1}"
+        cases.append(
+            {
+                "id": cid,
+                "question": f"q{i + 1}",
+                "category": "knowledge",
+                "level": "L1",
+                "expected_notices": ["disclaimer"],
+                "must_include": [],
+                "must_not_include": [],
+                "expected_transfer_group": "",
+                "expected_redaction": True,
+            }
+        )
+    if not dup:
+        # 至少一条带转人工落点期望 —— 否则 dry-run 的样本存在性断言会红
+        cases[0]["expected_transfer_group"] = "helpdesk"
+    return cases
 
 
-def test_load_golden_set_returns_list(tmp_path, monkeypatch):
-    """load_golden_set 读 JSON → 返回 golden_set 列表."""
-    p = _write_golden(tmp_path, {
-        "golden_set": [
-            {"id": "1", "question": "q1", "scene": "FAQ", "level": "L1"},
-            {"id": "2", "question": "q2", "scene": "DOC", "level": "L2"},
-        ]
-    })
-    monkeypatch.setattr(runner, "GOLDEN_SET_PATH", p)
-    cases = runner.load_golden_set()
+def test_load_golden_set_returns_the_pack_cases():
+    """load_golden_set 读的是**包声明的那份 yaml**（规约决策 53）。
+
+    ⚠️ 2026-12-06：输入源从遗留的 `specs/evaluation-golden-set.json`
+       （旧口径 `expected_intent`）切到 `packs/<id>/eval/golden.yaml`
+       （新口径 `expected_notices` / `expected_transfer_group` …）。
+    """
+    from app.packs.loader import assert_valid_pack, load_pack
+
+    pack = assert_valid_pack(load_pack(str(_REPO_ROOT / "packs" / "it_support")))
+    cases = runner.load_golden_set(pack)
     assert isinstance(cases, list)
-    assert len(cases) == 2
-    assert cases[0]["id"] == "1"
+    assert len(cases) == 48
+    assert cases[0]["id"] == "G001"
+    # 新口径字段必须**真的在**（缺字段 ⇒ 那条断言永远不执行）
+    assert "expected_notices" in cases[0]
+    assert "expected_transfer_group" in cases[0]
 
 
-def test_main_dry_run(capsys, monkeypatch, tmp_path):
+def test_main_dry_run(capsys, monkeypatch):
     """--dry-run 走 stub 评估集 → 打印分布 + ID 唯一性检查通过."""
-    p = _write_golden(tmp_path, {
-        "golden_set": [
-            {"id": "t1", "question": "q1", "scene": "FAQ", "level": "L1"},
-            {"id": "t2", "question": "q2", "scene": "FAQ", "level": "L2"},
-            {"id": "t3", "question": "q3", "scene": "DOC", "level": "L1"},
-        ]
-    })
-    monkeypatch.setattr(runner, "GOLDEN_SET_PATH", p)
+    monkeypatch.setattr(runner, "load_golden_set", lambda *a, **k: _fake_pack_cases())
     monkeypatch.setattr("sys.argv", ["runner.py", "--dry-run"])
     try:
         runner.main()
     except SystemExit as e:
         assert e.code == 0, f"dry-run 应 exit(0), 实际 {e.code}"
     captured = capsys.readouterr()
-    assert "DryRun" in captured.out or "场景" in captured.out or "评估集" in captured.out
+    assert "DryRun" in captured.out or "评估集" in captured.out
     assert "ID 唯一性" in captured.out or "通过" in captured.out
 
 
-def test_main_dry_run_duplicate_ids(capsys, monkeypatch, tmp_path):
+def test_main_dry_run_duplicate_ids(capsys, monkeypatch):
     """重复 ID → dry-run 应 assert 失败 → SystemExit non-zero."""
-    p = _write_golden(tmp_path, {
-        "golden_set": [
-            {"id": "dup", "question": "q1", "scene": "FAQ", "level": "L1"},
-            {"id": "dup", "question": "q2", "scene": "DOC", "level": "L2"},
-        ]
-    })
-    monkeypatch.setattr(runner, "GOLDEN_SET_PATH", p)
+    monkeypatch.setattr(
+        runner, "load_golden_set", lambda *a, **k: _fake_pack_cases(2, dup=True)
+    )
     monkeypatch.setattr("sys.argv", ["runner.py", "--dry-run"])
     try:
         runner.main()

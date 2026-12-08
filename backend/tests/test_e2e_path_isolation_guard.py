@@ -36,6 +36,8 @@ AST 只看真实代码, 注释进不来。
 import ast
 from pathlib import Path
 
+from tests import _e2e_isolation
+
 E2E_DIR = Path(__file__).resolve().parents[1] / "tests_e2e"
 
 #: 不许从"测试进程自己的 settings"里取的路径字段。
@@ -132,23 +134,25 @@ def test_conftest_exposes_authoritative_paths():
 def test_conftest_isolation_paths_have_single_source():
     """⭐ 规则二之二: 隔离路径**只算一次**, env 与暴露值引用同一个变量。
 
-    为什么要这条: 如果 conftest 里一边写 `"BM25_INDEX_PATH": str(tmp_dir / "bm25_index.pkl")`,
+    为什么要这条: 如果一边写 `"BM25_INDEX_PATH": str(tmp_dir / "bm25_index.pkl")`,
     一边又把别的路径写进命名空间, 两处就会**各自漂移** —— 而这类漂移
     极难被发现: 测试与被测进程各读各的, 却都"看起来正常"。
 
-    判据: 文件里 "bm25_index.pkl" 字面量**只出现一次**(定义处),
-    子进程 env 与命名空间两处都引用那个变量。
-    """
-    conftest = E2E_DIR / "conftest.py"
-    source = conftest.read_text(encoding="utf-8")
+    ⭐ 切片 2: 隔离的实现搬到了 `tests_e2e/_isolated_server.py`
+    （默认包那个进程与「临时 HR 包」那个进程共用同一份）⇒ 扫的位置跟着搬,
+    **性质不变**。
 
-    assert source.count('"bm25_index.pkl"') == 1, (
-        "conftest.py 里 \"bm25_index.pkl\" 字面量出现了 "
-        f"{source.count(chr(34) + 'bm25_index.pkl' + chr(34))} 次 —— "
+    判据: 隔离实现里 "bm25_index.pkl" 字面量**只出现一次**(定义处),
+    且 env 注入与命名空间暴露最终指向**同一个 paths key**。
+    """
+    source = _e2e_isolation.source_text()
+    count = source.count(chr(34) + "bm25_index.pkl" + chr(34))
+    assert count == 1, (
+        f"隔离实现里 {chr(34)}bm25_index.pkl{chr(34)} 字面量出现了 {count} 次 —— "
         "隔离路径必须只算一次(单一真相源), 否则 env 与暴露值会各自漂移。"
     )
 
-    tree = _parsed(conftest)
+    tree = _e2e_isolation.parsed()
 
     # env 注入的那一项
     env_value = None
@@ -162,19 +166,24 @@ def test_conftest_isolation_paths_have_single_source():
         if env_value is not None:
             break
 
-    assert env_value is not None, "conftest.py 里找不到 BM25_INDEX_PATH 的 env 注入"
+    assert env_value is not None, "隔离实现里找不到 BM25_INDEX_PATH 的 env 注入"
     assert isinstance(env_value, ast.Call) and isinstance(env_value.func, ast.Name), (
         "BM25_INDEX_PATH 的 env 值不是直接调用, 形态变了请重新审视本守卫"
     )
     assert env_value.func.id == "str", (
         f"BM25_INDEX_PATH 的 env 值期望是 str(...), 实际是 {env_value.func.id}(...)"
     )
-    assert isinstance(env_value.args[0], ast.Name), "BM25_INDEX_PATH 的 env 值不是单一变量"
-    env_var_name = env_value.args[0].id
+    # ⭐ env 侧取的是 `paths["bm25_index_path"]` ⇒ 记住那个 key
+    env_key = _e2e_isolation.paths_key_of(env_value.args[0], tree)
+    assert env_key is not None, (
+        "BM25_INDEX_PATH 的 env 值不是 paths 里的某一条（形状变了请重新审视本守卫）"
+    )
 
-    # 命名空间暴露的那一项
+    # 命名空间暴露的那一项（在 conftest 里）
+    conftest = E2E_DIR / "conftest.py"
+    conftest_tree = _parsed(conftest)
     ns_value = None
-    for node in ast.walk(tree):
+    for node in ast.walk(conftest_tree):
         if not isinstance(node, ast.Call):
             continue
         func = node.func
@@ -192,9 +201,15 @@ def test_conftest_isolation_paths_have_single_source():
     )
     assert isinstance(ns_value.args[0], ast.Name), "bm25_index_path 的值不是单一变量"
 
-    assert ns_value.args[0].id == env_var_name, (
-        f"env 注入用的是 {env_var_name}, 命名空间暴露用的是 {ns_value.args[0].id} —— "
-        "两者必须是同一个变量, 否则测试与被测进程会指向不同的文件"
+    # ⭐ 两边追到 `paths` 之后必须是**同一个 key**
+    #   （命名空间侧多一层变量：bm25_index = paths["bm25_index_path"]）
+    ns_key = _e2e_isolation.paths_key_of(ns_value.args[0], conftest_tree)
+    assert ns_key is not None, (
+        "命名空间暴露的 bm25_index_path 不是 paths 里的某一条（形状变了请重新审视本守卫）"
+    )
+    assert ns_key == env_key, (
+        f"env 注入的是 paths[{env_key!r}], 命名空间暴露的是 paths[{ns_key!r}] —— "
+        "两者必须是同一条, 否则测试与被测进程会指向不同的文件"
     )
 
 
@@ -244,20 +259,14 @@ def test_e2e_env_sets_isolated_data_root():
       实测(注入 tmp 路径后再读 settings):
         SQLITE_PATH = C:/vrstaff-data/sqlite/conversations.db   ← 生产
 
-    变红方式: 从 conftest 的 env 字典里删掉 "VRSTAFF_DATA_DIR" 那一行。
+    变红方式: 从隔离实现的 env 字典里删掉 "VRSTAFF_DATA_DIR" 那一行。
     """
-    conftest = E2E_DIR / "conftest.py"
-    tree = _parsed(conftest)
-
-    keys: set[str] = set()
-    for node in _env_dict_nodes(tree):
-        for key in node.keys:
-            if isinstance(key, ast.Constant) and isinstance(key.value, str):
-                keys.add(key.value)
+    # ⭐ 切片 2: env 的**构造**搬到了 `tests_e2e/_isolated_server.py`
+    keys = _e2e_isolation.env_dict_keys()
 
     assert "VRSTAFF_DATA_DIR" in keys, (
         "E2E 的 env 里没有 VRSTAFF_DATA_DIR —— "
-        "backend/.env 里的数据根会显式生效, 于是 conftest 注入的隔离路径"
+        "backend/.env 里的数据根会显式生效, 于是隔离的路径"
         "全部被按根重算掉, E2E 直接写生产库。"
     )
 
@@ -269,14 +278,8 @@ def test_e2e_env_sets_all_derived_paths():
     在本机会落到默认的 `D:/vrstaff-data/...` —— 那是**迁移前的旧副本**,
     所在的那块盘每 16 秒复位一次(见 AGENTS.md 存储层事故), 读它会挂死。
     """
-    conftest = E2E_DIR / "conftest.py"
-    tree = _parsed(conftest)
-
-    keys: set[str] = set()
-    for node in _env_dict_nodes(tree):
-        for key in node.keys:
-            if isinstance(key, ast.Constant) and isinstance(key.value, str):
-                keys.add(key.value)
+    # ⭐ 切片 2: env 的**构造**搬到了 `tests_e2e/_isolated_server.py`
+    keys = _e2e_isolation.env_dict_keys()
 
     missing = {
         "VRSTAFF_DATA_DIR",
@@ -310,12 +313,14 @@ def test_e2e_injected_paths_land_under_the_isolated_root(tmp_path):
 
     root = tmp_path / "e2e_server"
     (root / "sqlite").mkdir(parents=True)
+    (root / "packs" / "it_support").mkdir(parents=True)
     injected = {
         "VRSTAFF_DATA_DIR": str(root),
         "SQLITE_PATH": str(root / "sqlite" / "conversations.db"),
         "UPLOAD_DIR": str(root / "uploads"),
         "CHECKPOINT_DB_PATH": str(root / "sqlite" / "checkpoints.db"),
-        "BM25_INDEX_PATH": str(root / "sqlite" / "bm25_index.pkl"),
+        # ⭐ BM25 索引按包分（规约决策 47）：<root>/packs/<pack_id>/bm25_index.pkl
+        "BM25_INDEX_PATH": str(root / "packs" / "it_support" / "bm25_index.pkl"),
         "WORKSPACE_DIR": str(root / "workspace"),
         "MODELS_DIR": str(root / "models"),
     }
@@ -357,18 +362,22 @@ def test_e2e_models_dir_is_not_hardcoded_to_a_legacy_path():
     ⭐ 用 AST 而不是字符串扫描: conftest 里有一大段**注释**正是拿这条坑
     当反面教材讲(里面就写着那个生产路径), 字符串扫描会把注释当成硬编码。
     AST 只看真实的字符串字面量, 注释进不来。
-    """
-    conftest = E2E_DIR / "conftest.py"
-    tree = _parsed(conftest)
 
+    ⭐ 切片 2: 模型目录的**解析**搬到了 `tests_e2e/_isolated_server.py`
+    ⇒ **两个文件都要扫**（conftest 是消费方, 隔离实现才是解析处）。
+    """
     offenders: list[str] = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Constant) and isinstance(node.value, str):
-            if "vrstaff-data" in node.value:
-                offenders.append(f"{conftest.name}:{node.lineno} -> {node.value!r}")
+    for path in (E2E_DIR / "conftest.py", _e2e_isolation.ISOLATION_SOURCE):
+        tree = _parsed(path)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                if "vrstaff-data" in node.value:
+                    offenders.append(f"{path.name}:{node.lineno} -> {node.value!r}")
 
     assert not offenders, (
-        "conftest.py 里硬编码了数据路径:\n  " + "\n  ".join(offenders) + "\n"
+        "E2E 隔离实现里硬编码了数据路径:\n  " + "\n  ".join(offenders) + "\n"
         "模型目录必须从环境变量(E2E_MODELS_DIR / MODELS_DIR / "
         "<VRSTAFF_DATA_DIR>/models)解析, 否则会读到迁移前的旧副本。"
     )
+
+

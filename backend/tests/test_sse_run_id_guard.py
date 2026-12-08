@@ -46,23 +46,38 @@ def _run_sse(gen) -> list[dict]:
 
 
 def _fake_graph_with_done():
-    """最小可用图替身: 走完 intent → 检索 → safety → fusion。"""
+    """最小可用图替身: 走完 tools（工具活动）→ safety（合规层 + 最终答案）。
+
+    ⭐ 切片 1：内核只有三个节点 —— agent / tools / safety。
+      旧图的 intent → 检索 → safety → fusion 序列已不存在。
+    """
+    from langchain_core.messages import AIMessage
 
     async def fake_astream(*args, **kwargs):
-        yield {"intent_recognition": {"intent": "knowledge"}}
         yield {
-            "knowledge_agent": {
-                "agent_outputs": {"knowledge": "回答"},
+            "tools": {
+                "tool_events": [
+                    {
+                        "stage": "tool_call",
+                        "name": "knowledge_search",
+                        "detail": "q=网关",
+                        "ms": 4,
+                    }
+                ],
                 "retrieval_results": {
                     "has_results": True,
                     "merged": [
                         {"content": "网关配置片段", "source": "vector", "score": 0.9},
                     ],
                 },
-            },
+            }
         }
-        yield {"safety_compliance": {"safety_checks": {"disclaimer_added": True}}}
-        yield {"answer_fusion": {"agent_outputs": {"final": "回答"}}}
+        yield {
+            "safety": {
+                "messages": [AIMessage(content="回答")],
+                "safety_checks": {"disclaimer_added": True},
+            }
+        }
 
     graph = MagicMock()
     graph.astream = fake_astream

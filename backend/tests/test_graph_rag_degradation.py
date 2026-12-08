@@ -1,18 +1,21 @@
 """
 ================================================================
 模块名: test_graph_rag_degradation.py
-作用: 五路混合检索的降级汇总 —— 区分"故障"与"正常无命中"
+作用: 三路混合检索的降级汇总 —— 区分"故障"与"正常无命中"
 级别: L0 单元测试
 对应 SPEC: AGENTS.md #14 静默降级纪律的另一半
 ================================================================
 
-问题: 五路检索各自 print 一行异常, 但**没有任何汇总**。
+问题: 各路检索各自 print 一行异常, 但**没有任何汇总**。
 空结果有两种完全不同的含义:
   - 抛异常    = 故障。这路已死, 检索质量降级, 必须能被发现
   - 没命中    = 正常。这路本来就没匹配到, 不该告警
 
 只按空列表统计会把故障报成"正常无命中"; 完全不统计则检索悄悄退化成只剩
 一两路, 答案质量下降却零信号。两者都比"有汇总"糟。
+
+⚠️ 切片 1 之后: WeKnora 路与扩展源路已删, 召回只剩三路
+   (向量 / BM25 / 图谱)。"哪些路径"变了, "故障 vs 无命中"这条纪律没变。
 """
 
 import logging
@@ -62,19 +65,15 @@ class _BM25:
 
 @pytest.fixture
 def wired(monkeypatch):
-    """把五路全部换成可控替身, 返回一个改配置并执行 retrieval 的闭包"""
+    """把三路全部换成可控替身, 返回一个改配置并执行 retrieval 的闭包"""
     state = {}
 
-    def configure(*, vector="ok", bm25="ok", weknora="ok", graph="ok"):
+    def configure(*, vector="ok", bm25="ok", graph="ok"):
         monkeypatch.setattr(
             gr, "get_chroma_store",
             lambda: _Store(fail=vector == "fail", hits=vector == "ok"))
         monkeypatch.setattr(
             gr, "get_bm25", lambda: _BM25(fail=bm25 == "fail", n=2 if bm25 == "ok" else 0))
-        monkeypatch.setattr(
-            gr, "search_weknora",
-            lambda q: (_ for _ in ()).throw(RuntimeError("down")) if weknora == "fail"
-            else _hit("weknora"))
         monkeypatch.setattr(gr, "get_neo4j_driver", lambda: object())
         monkeypatch.setattr(
             gr, "get_entity_neighbors_batch",
@@ -84,36 +83,28 @@ def wired(monkeypatch):
             "rerank": lambda self, q, docs, top_n: [
                 {"index": i, "relevance_score": 1.0} for i in range(len(docs))]
         })())
-        # 扩展源读的是真实 SQLite 里的用户配置。不隔离的话, 测试结果会随
-        # 开发机上加了什么扩展源而变 —— 而"扩展源故障"正是本文件要断言的对象。
-        #
-        # ⚠️ 必须先 import 再打补丁: conftest 的 _reset_app_modules 每个测试前后
-        # 清空 sys.modules 里的 app.*, 字符串路径 "app.api.extensions.list_enabled"
-        # 解析到的可能是另一个模块对象, 补丁静默失效 (本文件踩过)。
-        import app.api.extensions as ext_mod
-
-        monkeypatch.setattr(ext_mod, "list_enabled", lambda: [])
-        monkeypatch.setattr(ext_mod, "dispatch_query", lambda ext, q: _hit("ext"))
-        state.update(vector=vector, bm25=bm25, weknora=weknora, graph=graph)
+        state.update(vector=vector, bm25=bm25, graph=graph)
 
     return configure
 
 
 class TestRecallPathNames:
-    def test_paths_match_five_recall_lists(self):
+    def test_paths_match_three_recall_lists(self):
         """
         RECALL_PATHS 靠**位置**与 recall_lists 对齐。改一处忘另一处,
         降级告警就会指向错误的路径 —— 比没有告警更误导人。
+
+        ⚠️ 切片 1: 路径从五条(向量/BM25/WeKnora/图谱/扩展源)缩到三条。
         """
-        assert len(gr.RECALL_PATHS) == 5
-        assert gr.RECALL_PATHS == ("vector", "bm25", "weknora", "graph", "extension")
+        assert len(gr.RECALL_PATHS) == 3
+        assert gr.RECALL_PATHS == ("vector", "bm25", "graph")
 
 
 class TestDegradationSummary:
     """
-    注意前提: "无结果"对 graph / extension 两路是**正常**的 ——
-    图谱路只从 linked_entities 取输入, 没链接实体时本就没有可查的;
-    扩展源没配置时同理。所以"全健康"的基线是这三路有结果 + 那两路无结果。
+    注意前提: "无结果"对 graph 一路是**正常**的 ——
+    图谱路只从 linked_entities 取输入, 没链接实体时本就没有可查的。
+    所以"全健康"的基线是向量/BM25 两路有结果 + 图谱路无结果。
     """
 
     def test_no_degradation_noise_when_healthy(self, wired, caplog):
@@ -153,7 +144,7 @@ class TestDegradationSummary:
         ⭐ 全线降级是 ERROR 不是 WARNING —— 检索已经完全不可用,
         答案全靠 LLM 兜, 属于必须被立刻发现的故障。
         """
-        wired(vector="fail", bm25="fail", weknora="fail", graph="fail")
+        wired(vector="fail", bm25="fail", graph="fail")
         with caplog.at_level(logging.ERROR, logger="app.retrieval.graph_rag"):
             gr.hybrid_retrieve("支付网关有哪些功能？", [], permitted_doc_ids=None)
         assert [r for r in caplog.records if "完全降级" in r.message]
@@ -173,8 +164,8 @@ class TestDegradationSummary:
         ⚠️ 安全不变量: 降级路径绝不能绕过权限过滤。
         向量路挂掉时, BM25 的二次兜底过滤必须仍然生效。
 
-        过滤**只作用于用户文档**(faqs 是公开知识, WeKnora 有自己的鉴权,
-        不走 permitted_doc_ids)。所以断言只看 vector/bm25 两路。
+        过滤**只作用于用户文档**(faqs 是公开知识, 不走 permitted_doc_ids)。
+        所以断言只看 vector/bm25 两路。
         """
         wired(vector="fail")
         out = gr.hybrid_retrieve("支付网关", [], permitted_doc_ids=[])

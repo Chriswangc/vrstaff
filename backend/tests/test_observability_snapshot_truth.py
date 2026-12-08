@@ -18,9 +18,10 @@
    源码里早已没有"浮动消息面板" ⇒ 面板在**转述一个已经改掉的性质**。
 
 ③ **G-54 「用例总数」没有任何守卫覆盖**
-   快照里的注释写着「有 docs 守卫钉着」—— 那个守卫
-   (`test_docs_interview_numbers_guard.py`) 只钉 `docs/interview/README.md`
-   与 glossary, **不覆盖这一份** ⇒ 数字腐化了也没人红。
+   快照里的注释写着「有 docs 守卫钉着」—— 那条 docs 守卫
+   (`tests/test_slice4_docs_guard.py`，2026-12-07 起接替已退役的
+   `test_docs_interview_numbers_guard.py`) 钉的是 AGENTS.md / 架构文档 / 术语表,
+   **不覆盖这一份** ⇒ 数字腐化了也没人红。
 
 ⇒ 本文件把「面板宣称的东西」与「文件里真有的东西」**对账**:
   · 声明侧 = `frontend/src/components/pages/ObservabilityPage.tsx` 的两个常量;
@@ -39,7 +40,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import sys
 
@@ -58,15 +58,16 @@ def _page_src() -> str:
 def _golden_truth() -> int:
     """金标集**真值**条数 —— 推导侧来源。
 
-    ⚠ 用后端自己的 resolver (`app.evaluation.paths.spec_file`) 而不是手抄路径 ——
+    ⚠ 用后端自己的 resolver 而不是手抄路径 ——
       `paths.py` 的 docstring 明确写了: 数父目录会在导入路径含 `..` 时数错。
-    """
-    from app.evaluation.paths import spec_file
 
-    data = json.loads(
-        spec_file("evaluation-golden-set.json").read_text(encoding="utf-8")
-    )
-    return len(data.get("golden_set") or [])
+    ⭐ 2026-12-07 切片 4 · 4-4：真值源从遗留的
+    `specs/evaluation-golden-set.json`（已删）换成**包**声明的那份
+    （规约决策 53「黄金集随包走」）⇒ 面板上的数字对着**产品侧**的黄金集。
+    """
+    from app.evaluation.pack_golden import load_pack_golden_set
+
+    return len(load_pack_golden_set())
 
 
 def _claims(src: str | None = None):
@@ -107,10 +108,11 @@ def _replace_once(src: str, old: str, new: str) -> str:
 # ============================================================
 
 
-def test_t1_golden_total_matches_golden_set_json():
-    """T1 「用例总数」== 金标集真值 (G-54: 此前**没有任何守卫**覆盖这个数字)。
+def test_t1_golden_total_matches_pack_golden_set():
+    """T1 「用例总数」== **包**黄金集真值 (G-54: 此前**没有任何守卫**覆盖这个数字)。
 
-    ⚠ 声明侧 = 面板里写的字符串; 推导侧 = specs/evaluation-golden-set.json
+    ⚠ 声明侧 = 面板里写的字符串; 推导侧 = **包**声明的黄金集
+      （`packs/<id>/eval/golden.yaml`，切片 4 · 4-4 之后）
       的 `golden_set` 长度。两个**独立来源** ⇒ 数字腐化了它就红。
     """
     claims = _claims()

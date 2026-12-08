@@ -2,7 +2,6 @@
 workspace_server 真实通路测试 (见文件头规约说明)。
 """
 
-import json
 import os
 import sys
 
@@ -22,41 +21,45 @@ EXPECTED_TOOLS = {"read", "write", "edit"}
 
 
 @pytest.fixture
-def seeded_workspace_server(tmp_db_path, tmp_path):
-    from app import config
+def seeded_workspace_server(tmp_db_path, tmp_path, monkeypatch):
+    """把「工作区」server 装成一个**包里声明的内置 server**（切片 2 · 2d）。
+
+    ⭐ 旧形态: server 定义在 **extensions 表**里（`_ensure_extensions_table` 播种）
+      ⇒ 本文件得自己去建表、改配置、再从表里读回来。
+    ⭐ 新形态: server 归属**领域包** ⇒ 造一个声明了 `tools.builtin: [workspace]`
+      的包, 用**产品代码**（`builtin_server_config`）算出传输配置
+      ⇒ 测试和产品走**同一条**代码路径, 不再自己拼一份配置。
+    """
     from app.actions.bus import ActionBus, ActionContext, ActionRequest, action_scope
-    from app.api.extensions import _ensure_extensions_table, get_by_id
+    from app.packs.models import Pack
+    from app.packs.toolbinding import builtin_server_config
     from app.retrieval.mcp_client import make_server_executor
     from app.tasks import repo  # ensure_schema 见 app/tasks/repo.py
 
-    _ensure_extensions_table()
     repo.ensure_schema()  # ⭐ task_actions / tasks 表不存在, 总线读幂等键会 OperationalError
     ws = tmp_path / "workspace"
     ws.mkdir()
-    eid = "workspace_server"
-    ext = get_by_id(eid)
-    cfg = ext.config if isinstance(ext.config, dict) else json.loads(ext.config)
-    cfg["env"] = {
-        **cfg.get("env", {}),
-        "WORKSPACE_DIR": str(ws),
-        # ⭐⭐⭐ MCP 子进程 (stdio) 默认**继承**父进程的 env, 但 PYTHONPATH
-        # 可能没在 pytest 环境里。子进程需要能找到 mcp_servers/_workspace.py。
-        # 把 mcp_servers/ 目录绝对路径塞进 PYTHONPATH 是最稳的传法。
-        "PYTHONPATH": os.path.join(os.path.dirname(__file__), "..", "..", "mcp_servers"),
-    }
-    import sqlite3
-    conn = sqlite3.connect(config.settings.SQLITE_PATH)
-    try:
-        conn.execute(
-            "UPDATE extensions SET config = ? WHERE id = ?",
-            (json.dumps(cfg, ensure_ascii=False), eid),
-        )
-        conn.commit()
-    finally:
-        conn.close()
-    executor = make_server_executor({"id": eid, "type": "mcp", **cfg})
+    # ⭐ 沙箱根与 PYTHONPATH 走**进程环境** ⇒ `builtin_server_config` 复制
+    #   os.environ 时自然带上 ⇒ 审批重放链重建执行器时拿到的是**同一份**环境。
+    monkeypatch.setenv("WORKSPACE_DIR", str(ws))
+    # ⭐⭐⭐ MCP 子进程 (stdio) 的 PYTHONPATH 可能没在 pytest 环境里。
+    #   子进程需要能找到 mcp_servers/_workspace.py ⇒ 把 mcp_servers/ 的
+    #   绝对路径塞进 PYTHONPATH 是最稳的传法。
+    monkeypatch.setenv(
+        "PYTHONPATH", os.path.join(os.path.dirname(__file__), "..", "..", "mcp_servers")
+    )
+
+    pack = Pack(
+        id="it_support",
+        name="IT 运维助手",
+        builtin_tools=("workspace",),
+        root=str(tmp_path),
+    )
+    cfg = builtin_server_config(pack, "workspace")
+    executor = make_server_executor({"id": "workspace", "type": "mcp", **cfg})
     return {
         "ws": ws,
+        "pack": pack,
         "executor": executor,
         "ActionBus": ActionBus,
         "ActionContext": ActionContext,
@@ -97,17 +100,25 @@ def _invoke(seeded, ctx, tool, args, risk="WRITE"):
         )
 
 
-def test_registration_and_discovery(seeded_workspace_server):
-    """D1+D2: 注册幂等, 风险档 WRITE, 绑 it_support。"""
-    from app.api.extensions import _ensure_extensions_table, get_by_id
+def test_pack_declared_binding_is_write_risk(seeded_workspace_server):
+    """D1+D2: 包里声明的内置 server ⇒ 风险档 **WRITE** + stdio 传输。
 
-    _ensure_extensions_table()
-    _ensure_extensions_table()
-    ext = get_by_id("workspace_server")
-    cfg = ext.config if isinstance(ext.config, dict) else json.loads(ext.config)
-    assert cfg["risk"] == "WRITE"
-    assert cfg["employee_id"] == "it_support"
-    assert cfg["transport"] == "stdio"
+    ⭐ 切片 2 · 2d 之后 server 的真身是**包**（不是 extensions 表）⇒
+      这里断言的是 `server_configs(pack)` 算出来的那份绑定。
+    ⭐ 风险档**只从 `config["risk"]` 取**（决策 27）⇒ 两处都要是 WRITE,
+      否则 ActionBus 读的那份与界面显示的那份会漂。
+    """
+    from app.packs.toolbinding import server_configs
+
+    pack = seeded_workspace_server["pack"]
+    bindings = {b.server_id: b for b in server_configs(pack)}
+    assert "workspace" in bindings, "包里声明的内置 server 没有出现在绑定里"
+    binding = bindings["workspace"]
+    assert binding.builtin is True
+    assert binding.risk == "WRITE"
+    assert binding.config["transport"] == "stdio"
+    assert binding.config["risk"] == "WRITE"
+    assert not binding.error
 
 
 def test_write_then_read_roundtrip(seeded_workspace_server, task_ctx):

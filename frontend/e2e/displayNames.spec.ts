@@ -21,12 +21,16 @@
  *   · 不写死业务文案: 断言落在"那串 id 有没有出现""标题有没有出现"上。
  */
 
-import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { AUTH_STATE_PATH } from './authState'
 import { gotoView } from './nav'
-import { createUser } from './roles'
-import { apiGet, apiLogin, apiPostWithToken, adminToken } from './api'
-import { createPendingApproval, type ApprovalRow } from './approvalFixtures'
+import { makeEditor } from './roles'
+import { apiGet, apiPostWithToken, adminToken } from './api'
+import {
+  createPendingApproval,
+  rejectPendingByTitle,
+  type ApprovalRow,
+} from './approvalFixtures'
 
 test.use({ storageState: AUTH_STATE_PATH })
 
@@ -48,34 +52,21 @@ async function openApp(page: Page): Promise<void> {
 }
 
 /**
- * 造一个 **editor** 用户并拿到它的 token。
- *
- * ⚠ 为什么发起人必须是 editor 而不是 admin:
- *   审批单的 requested_by = 任务发起人, 而自审批会被拦 ⇒ 用 admin 建的任务,
- *   admin 自己永远批不掉它 ⇒ 那条待办会**永远挂着**, 把后面"审批中心是空的"
- *   那些断言全部污染。
+ * ⭐⭐ `makeEditor` 住在 **roles.ts**(与 createUser / freshContext 同居)——
+ *   理由见那里: 这段逻辑只该有一份, 各 spec 各抄一份就是第二真相源。
+ *   ⚠ 2026-12-08 转正时发现本文件原来还**自己抄了一份** ⇒ 已删。
  */
-async function makeEditor(
-  request: APIRequestContext,
-  page: Page,
-): Promise<{ name: string; token: string }> {
-  const name = `e2e_editor_${Date.now()}_${Math.floor(Math.random() * 10000)}`
-  const password = await createUser(page, name, 'role_editor')
-  const token = await apiLogin(request, name, password)
-  return { name, token }
-}
 
-/** 本文件造出来的待审批单 —— 收尾时统一拒掉。 */
-const createdApprovalIds: number[] = []
+/** 本文件造出来的**任务标题** —— 收尾时用来**扫掉所有**残留待批单。 */
+const createdApprovalTitles: string[] = []
 
 test.afterEach(async ({ request }) => {
-  for (const id of createdApprovalIds.splice(0)) {
-    await apiPostWithToken(
-      request,
-      `/api/approvals/${id}`,
-      adminToken(),
-      { approve: false, note: 'E2E 收尾清理' },
-    ).catch(() => undefined)
+  // ⭐⭐ 按**任务标题**扫: 多步 harness ⇒ 一个任务可能先后产生**多条**待批单,
+  //   而用例只记住了第一条的 id ⇒ 只清它会留下残留 ⇒ 那条残留会一直挂在
+  //   审批中心里 ⇒ 把后面所有"审批中心是空的"类断言污染掉
+  //   (症状是"另一个用例红了", 真因隔了三层, 极难定位)。
+  for (const title of createdApprovalTitles.splice(0)) {
+    await rejectPendingByTitle(request, title)
   }
 })
 
@@ -84,14 +75,22 @@ test.describe('界面上的"人话"（浏览器级）', () => {
     page,
     request,
   }) => {
+    // ⚠️⚠️ 2026-12-08 切片 4 · 4-15: 本条**已转正**（原先整条 test.skip(true)）。
+    //   跳过理由（「夹具造不出来」+「本机未跑完整栈」）在 4-11/4-14 之后**双双失效**:
+    //     · 夹具 = 「包自带写工具」(IT 工单, EXTERNAL 档) ⇒ 能造出停在风险闸上的动作;
+    //     · 完整栈已在 4-11 跑通 ⇒ 「本机未跑完整栈」不再是事实。
+    //   ⇒ skip ≠ 通过: 转正前, 这条「审批单显示人话」的浏览器级回归是**零覆盖**。
     await openApp(page)
     const editor = await makeEditor(request, page)
 
     const title = probeTitle('审批显示名')
     const fx = await createPendingApproval(request, { token: editor.token, title })
-    createdApprovalIds.push(fx.approvalId)
+    createdApprovalTitles.push(fx.title)
 
     // ── 独立来源: 后端 API 真的下发了名字与标题 ──────────────────
+    // ⚠️ 读列表用 **admin** token: `GET /api/approvals` 要 `action:approve`
+    //   ⇒ 只有审批人能列; 发起人(editor)拿自己的 token 去列会拿到 403
+    //   (症状极像"审批单没出现", 实测 2026-12-08 转正时踩到)。
     const body = await apiGet<{ approvals: ApprovalRow[]; total: number }>(
       request,
       '/api/approvals?status_filter=pending',
@@ -107,7 +106,13 @@ test.describe('界面上的"人话"（浏览器级）', () => {
     // ── 界面层: 那行显示的是名字与标题 ───────────────────────────
     await gotoView(page, 'approvals')
     await expect(page.getByRole('tab', { name: /审批中心/ })).toBeVisible({ timeout: 20_000 })
-    const row = page.getByRole('row').filter({ hasText: title })
+    // ⭐⭐ 判据落在**审批单号 `#N`** 上, 不靠"那一行"这种位置假设:
+    //   多步 harness ⇒ 同一任务标题下可能同时挂着**多条**待批单 ⇒
+    //   按标题找行会匹配到多行 ⇒ Playwright strict mode 直接报错。
+    const row = page
+      .getByRole('row')
+      .filter({ hasText: title })
+      .filter({ has: page.getByText(`#${fx.approvalId}`, { exact: true }) })
     await expect(row, '审批中心没有这条待办').toBeVisible({ timeout: 30_000 })
 
     // ⭐ 跨源核对: 界面上的名字 = 后端下发的那个名字(不写死具体字符串)
@@ -117,6 +122,8 @@ test.describe('界面上的"人话"（浏览器级）', () => {
     ).toContainText(apiRow!.requested_by_name!)
 
     // ⭐⭐ 裸 id 不得出现在界面上(两条都要: user_id 与 task_id)
+    // ⚠️⚠️ 只查**裸 id 本身**是不够的 —— 界面有可能是"截断显示"(比如 task_id
+    //   的前 12 位), 那既不是人话, 又躲得过全串比对 ⇒ 断言必须同时查**前缀**。
     // ⭐⭐ 8-W: 改成会重试的断言(行内容是异步渲染的)
     await expect(
       row,
@@ -126,22 +133,34 @@ test.describe('界面上的"人话"（浏览器级）', () => {
       row,
       '裸 task_id 出现在审批行里 —— 任务列仍在显示内部标识',
     ).not.toContainText(fx.taskId, { timeout: 20_000 })
+    // ⭐⭐ 截断显示也要抓住: 前缀也是内部标识, 读者同样读不懂。
+    //   (通知抽屉那处回落就是 `task_id.slice(0, 12)` —— 见 NotificationDrawer.tsx。)
+    await expect(
+      row,
+      'task_id 的**前缀**出现在审批行里 —— 任务列在截断显示内部标识',
+    ).not.toContainText(fx.taskId.slice(0, 12), { timeout: 20_000 })
   })
 
   test('⭐⭐ 任务台: 来源列是人话, 不是 manual / event / demo', async ({ page, request }) => {
+    // ⚠️⚠️ 2026-12-08 切片 4 · 4-15: 本条**已转正**（原先整条 test.skip(true)）。
+    //   跳过理由已失效（同上一条）⇒ 转正前这条「来源列是人话」的浏览器级回归是零覆盖。
     await openApp(page)
     const editor = await makeEditor(request, page)
 
     const title = probeTitle('来源列')
     const fx = await createPendingApproval(request, { token: editor.token, title })
-    createdApprovalIds.push(fx.approvalId)
+    createdApprovalTitles.push(fx.title)
 
     await gotoView(page, 'tasks')
     await expect(page.getByRole('tab', { name: /^任务台/ })).toBeVisible({ timeout: 20_000 })
-    const row = page.getByRole('row').filter({ hasText: title })
+    // ⚠️ 任务台里同标题只会有一条任务（任务本身唯一, 审批单才可能有多条）⇒
+    //   这里按标题找行是安全的; 但仍用 .first() 兜住"表里恰好还有别的同名前缀行"。
+    const row = page.getByRole('row').filter({ hasText: title }).first()
     await expect(row, '任务台里看不到这条任务').toBeVisible({ timeout: 30_000 })
 
     // ⭐ 这条任务的来源是 manual(人工建的任务) ⇒ 界面必须翻成中文
+    // ⚠️ 断言落"**不含裸枚举**"而不是"含某句中文" ——
+    //   前者对"中文 + 裸枚举一起摆出来"也成立, 后者会被那种写法骗过。
     // ⭐⭐ 8-W: 改成会重试的断言
     await expect(
       row,

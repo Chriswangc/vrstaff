@@ -12,10 +12,13 @@
   python scripts/dev/seed_demo_tasks.py --target-dir D:/tmp/probe  # 写到别处(探针用)
 
 ⭐ 为什么需要它:
-  全新安装时 seed_data.py **不种任何任务** → 6 位员工全是 idle,
-  办公室页打开就是六个一动不动的工位, 动画等于没做。
+  全新安装时 seed_data.py **不种任何任务** → 岗位全是 idle,
+  办公室页打开就是一动不动的工位, 动画等于没做。
   而任务调度器默认是关的 (TASK_SCHEDULER_ENABLED=False),
   也没有人会去手工派单 —— 所以必须有一份显式、可重复的演示数据。
+  ⭐ 2026-12-07 切片 2 · 2e-3: 名册改为**包驱动** ⇒ 当前只有
+    it_support / hr_assistant 两个岗位 ⇒ 演示任务只种给这两个,
+    不再种给已删除的演示 server 对应的岗位(finance/sales/ops)。
 
 ⭐⭐⭐ 为什么必须走 compare_and_set_status (而不是直接 UPDATE tasks.status):
   1. 合法路径产出的**状态流转事件是真的** —— 抽屉里的时间线不是编的。
@@ -134,7 +137,7 @@ def seed() -> None:
     _advance(tid, "PLANNING", "PLANNED", "EXECUTING")
     repo.insert_action(
         task_id=tid,
-        tool_name="code_search",
+        tool_name="knowledge_search",
         idempotency_key=f"demo-{tid}-0",
         risk_level="READ",
         step_index=0,
@@ -144,7 +147,7 @@ def seed() -> None:
     )
     repo.insert_action(
         task_id=tid,
-        tool_name="knowledge_search",
+        tool_name="document_read",
         idempotency_key=f"demo-{tid}-1",
         risk_level="READ",
         step_index=1,
@@ -154,47 +157,20 @@ def seed() -> None:
     )
     print(f"  任务 {tid} 已推进到 EXECUTING, 动作流水 2 条")
 
-    # ---------- 2. finance: 等审批 ----------
-    _step(2, "finance —— 等审批 (WAITING_APPROVAL) + 一张待批审批单")
+    # ---------- 2. hr_assistant: 排队待跑 ----------
+    _step(2, "hr_assistant —— 排队待跑 (PENDING)")
     tid = _make_task(
-        "finance",
-        title="提交 8 月差旅报销 860 元",
-        goal="走完报销提交流程并留存票据",
-        acceptance="工单已建且财务已收到通知",
-    )
-    _advance(tid, "PLANNING", "PLANNED", "EXECUTING", "WAITING_APPROVAL")
-    # ⚠️ 动作不显式给 status —— 让 insert_action 按风险档自己判
-    #    (repo._default_action_status 会问 app.actions.risk)。
-    #    EXTERNAL 档 → PENDING_APPROVAL, 正是"等人批"该有的样子。
-    action_id = repo.insert_action(
-        task_id=tid,
-        tool_name="mcp_finance_submit_reimbursement",
-        idempotency_key=f"demo-{tid}-0",
-        risk_level="EXTERNAL",
-        step_index=0,
-        server_id="finance",
-        args_json='{"amount": 860, "month": 8}',
-    )
-    # ⚠️⭐ 审批单必须建 —— 否则"任务卡着等人批、审批中心里却看不到",
-    #    正是 repo.create_approval 的 docstring 警告的漏接。
-    approval_id = repo.create_approval(tid, action_id, requested_by="demo_seed")
-    print(f"  任务 {tid} 已推进到 WAITING_APPROVAL")
-    print(f"  动作 {action_id} 处于 PENDING_APPROVAL, 审批单 {approval_id} 已建")
-
-    # ---------- 3. sales: 排队待跑 ----------
-    _step(3, "sales —— 排队待跑 (PENDING)")
-    tid = _make_task(
-        "sales",
-        title="整理 Q4 重点客户跟进清单",
-        goal="按成交概率排序并标出停滞超过两周的客户",
-        acceptance="清单含排序与停滞标记",
+        "hr_assistant",
+        title="整理新同事入职材料清单",
+        goal="按入职流程列出材料清单与办理顺序",
+        acceptance="清单含办理顺序与责任方",
     )
     print(f"  任务 {tid} 已创建(初始即 PENDING, 无需推进)")
 
-    # ---------- 4. ops: 已完成 ----------
-    _step(4, "ops —— 已完成 (DONE) + 一条动作流水")
+    # ---------- 3. it_support: 已完成 ----------
+    _step(3, "it_support —— 已完成 (DONE) + 一条动作流水")
     tid = _make_task(
-        "ops",
+        "it_support",
         title="统计上周工单超时率",
         goal="给出一周的超时率与前三名超时原因",
         acceptance="统计口径与原始明细对齐",
@@ -212,10 +188,37 @@ def seed() -> None:
     )
     print(f"  任务 {tid} 已推进到 DONE")
 
-    # ---------- 5. 两个空闲的人 ----------
-    _step(5, "hr_assistant / researcher —— 空闲 (不种任务)")
-    print("  两位员工不种任何任务 → 办公室上显示'空闲'")
-    print("  (researcher 走 identicon 兜底头像, 正好让办公室里出现 6 个工位)")
+    # ---------- 4. hr_assistant: 已完成 ----------
+    _step(4, "hr_assistant —— 已完成 (DONE) + 一条动作流水")
+    tid = _make_task(
+        "hr_assistant",
+        title="汇总本月考勤异常名单",
+        goal="列出本月请假与迟到异常并给出核对口径",
+        acceptance="名单与考勤原始记录一致",
+    )
+    _advance(tid, "PLANNING", "PLANNED", "EXECUTING", "VERIFYING", "DONE")
+    repo.insert_action(
+        task_id=tid,
+        tool_name="knowledge_search",
+        idempotency_key=f"demo-{tid}-0",
+        risk_level="READ",
+        step_index=0,
+        server_id="",
+        args_json='{"query": "考勤异常"}',
+        result_json='{"rows": 2}',
+    )
+    print(f"  任务 {tid} 已推进到 DONE")
+
+    # ---------- 5. 「等审批」这一态: **种不出来, 如实说明 ----------
+    _step(5, "「等审批 (WAITING_APPROVAL)」—— 当前**种不出来**")
+    # ⚠️ 为什么不再种这一态（2026-12-07 切片 2 · 2e-3）:
+    #   这一态要求一条 **EXTERNAL 档**的动作（会发对外副作用 ⇒ 必审批）。
+    #   四个演示 MCP server（ops/hr/finance/sales）已随规约删除清单退场,
+    #   当前包（it_support / hr）只有 **READ 档**的 it_forensics ⇒
+    #   **没有**任何 EXTERNAL 档工具 ⇒ 种一条 EXTERNAL 动作就是**编数据**。
+    #   ⇒ 不种。如实说明, 等切片 3 的审批链与包自带写工具回来再补。
+    print("  当前包只有 READ 档工具 ⇒ 没有 EXTERNAL 档动作 ⇒ 这一态种不出来(不编数据)")
+    print("  审批链本身在切片 3 恢复(任务/审批 API 现在是迁移期 503)")
 
 
 def clear() -> None:
@@ -232,8 +235,9 @@ def main() -> int:
     print(f"目标库: {repo.settings.SQLITE_PATH}")
 
     if args.dry_run:
-        print("dry-run: 将种入 4 个任务 (it_support/finance/sales/ops), hr_assistant 与 researcher 不种")
-        print("         it_support=EXECUTING  finance=WAITING_APPROVAL  sales=PENDING  ops=DONE")
+        print("dry-run: 将种入 4 个任务 (it_support×2 / hr_assistant×2)")
+        print("         it_support=EXECUTING + DONE   hr_assistant=PENDING + DONE")
+        print("         「等审批」这一态种不出来: 当前包只有 READ 档工具, 没有 EXTERNAL 档动作")
         return 0
 
     # ⚠️ SQLite **不建中间目录** —— 指向一个全新的数据根时,
@@ -250,15 +254,16 @@ def main() -> int:
         return 0
     seed()
 
-    _step(9, "完成 —— 四态分布")
+    _step(9, "完成 —— 工作态分布")
     from app.tasks.office import derive_work_state
 
-    for emp in ("it_support", "finance", "sales", "ops", "hr_assistant", "researcher"):
+    for emp in ("it_support", "hr_assistant"):
         tasks = repo.list_active_tasks(employee_id=emp, limit=50)
         recent = repo.list_tasks_by_employee(emp, limit=20)
         state, waiting = derive_work_state(tasks)
         print(f"  {emp:14} work_state={state:18} 等审批={waiting}  任务总数={len(recent)}")
-    print("\n  现在可以打开「虚拟办公室」看四态了。")
+    print("\n  现在可以打开「虚拟办公室」看工作态了。")
+    print("  ⚠️ 「等审批」那一态当前种不出来(没有 EXTERNAL 档工具) —— 见上面第 5 步的说明。")
     return 0
 
 

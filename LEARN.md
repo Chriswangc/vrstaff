@@ -245,7 +245,6 @@ python -m app.evaluation.judgment_bench --live --repeat 3   # ⭐ 加跑几轮�
 ```
 backend/app/learn/
 ├── __init__.py                    # 学习路线顶层入口
-├── _common/                       # 共享 fixtures
 ├── l1_langchain_basics/           # L1: LCEL/Runnable/Pydantic/Loader (6 demos)
 │   ├── __init__.py                # Seams 索引
 │   ├── l1_01_chatmodel_and_prompt.py

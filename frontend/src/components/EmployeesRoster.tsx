@@ -244,7 +244,6 @@ export default function EmployeesRoster() {
   const loading = useWorkforceStore((s) => s.loadingRoster)
   const rosterError = useWorkforceStore((s) => s.rosterError)
   const loadRoster = useWorkforceStore((s) => s.loadRoster)
-
   // ⭐⭐ 「名册是空的」与「名册取不到」是两件事 (批次 8-T):
   //   以前这里只判 employees.length === 0 ⇒ 请求挂了也显示「名册还没有员工」,
   //   还附了一份**错误的修复指引**(让用户去改后端 profile 重启) ——

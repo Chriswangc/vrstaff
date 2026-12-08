@@ -1,0 +1,1134 @@
+{
+  "_note": "切片 4 · 4-4c: 承重墙小矩阵整轮（--suite wall, 117 条 / 两片）+ 本轮 19 条 [4-4c] 新增变异 —— 19/19 全红",
+  "_snapshot_of_commit": "4-4c-working",
+  "_measured_at": "2026-12-07",
+  "_scope": "承重墙档（wall）+ 4-4c 新增条目",
+  "_schema": 1,
+  "_case_name_forms": {
+    "pytest": "backend/tests/x.py::TestC::test_a[param] —— 过滤形态 = **整条 nodeid**",
+    "vitest": "tests/x.test.tsx > suite > case —— 过滤形态 = **去掉第一段**后, 把 suite 路径与用例名用**空格**连接, 再**转义 + ^...$ 锚定**"
+  },
+  "entries_total": 123,
+  "cases_total": 245,
+  "distinct_cases": 176,
+  "_measured_entries": 136,
+  "_red_entries": 136,
+  "_not_ran": [],
+  "mapping": {
+    "Milvus flush 守卫（删掉产品里的 flush 调用）": {
+      "tests": [
+        "tests/test_milvus_flush_guard.py"
+      ],
+      "cases": [
+        "backend/tests/test_milvus_flush_guard.py::TestAddDocumentsFlush::test_insert_is_followed_by_flush",
+        "backend/tests/test_milvus_flush_guard.py::TestAddDocumentsFlush::test_flush_failure_propagates",
+        "backend/tests/test_milvus_flush_guard.py::TestAddDocumentsFlush::test_flush_also_called_without_metadata"
+      ]
+    },
+    "query 补全门控（去掉上下文判断 = 回到数字污染的 bug）": {
+      "tests": [
+        "tests/test_query_normalize_gating.py"
+      ],
+      "cases": [
+        "backend/tests/test_query_normalize_gating.py::TestNoPollutionOnUnrelatedNumbers::test_unrelated_number_is_not_expanded[\\u62a5\\u9500\\u91d1\\u989d 5001 \\u5143\\u7684\\u5ba1\\u6279\\u6d41\\u7a0b\\u662f\\u4ec0\\u4e48\\uff1f]",
+        "backend/tests/test_query_normalize_gating.py::TestNoPollutionOnUnrelatedNumbers::test_unrelated_number_is_not_expanded[2024 \\u5e74\\u7684\\u5dee\\u65c5\\u6807\\u51c6\\u662f\\u591a\\u5c11]",
+        "backend/tests/test_query_normalize_gating.py::TestNoPollutionOnUnrelatedNumbers::test_unrelated_number_is_not_expanded[\\u9650\\u989d\\u662f 3000\\uff0c\\u8d85\\u8fc7\\u8981\\u5ba1\\u6279]",
+        "backend/tests/test_query_normalize_gating.py::TestNoPollutionOnUnrelatedNumbers::test_unrelated_number_is_not_expanded[\\u7248\\u672c 2.5001 \\u6709\\u4ec0\\u4e48\\u53d8\\u66f4]",
+        "backend/tests/test_query_normalize_gating.py::TestNoPollutionOnUnrelatedNumbers::test_regression_amount_case_exactly",
+        "backend/tests/test_query_normalize_gating.py::TestGatingIsActuallyWired::test_guard_would_fail_without_gating"
+      ]
+    },
+    "FAQ 标题兜底（删掉 question 回落 = FAQ 溯源断链）": {
+      "tests": [
+        "tests/test_source_names_citation.py"
+      ],
+      "cases": [
+        "backend/tests/test_source_names_citation.py::TestDeriveSourceName::test_faq_falls_back_to_question",
+        "backend/tests/test_source_names_citation.py::TestBothPathsAgreeOnName::test_faq_name_identical_across_paths",
+        "backend/tests/test_source_names_citation.py::TestGuardCanGoRed::test_guard_detects_faq_fallback_removed"
+      ]
+    },
+    "[4-4c] 合规层：常驻条款不再追加（每条对外答案都缺免责声明）": {
+      "tests": [
+        "tests/kernel/test_kernel_compliance.py"
+      ],
+      "cases": [
+        "backend/tests/kernel/test_kernel_compliance.py::test_always_notice_is_appended_to_every_answer",
+        "backend/tests/kernel/test_kernel_compliance.py::test_empty_upstream_answer_still_gets_the_always_notice",
+        "backend/tests/kernel/test_kernel_compliance.py::test_pack_declared_notice_text_is_the_only_source_of_the_clause"
+      ]
+    },
+    "[4-4c] 合规层：脱敏说明不再追加（掩了值却不说）": {
+      "tests": [
+        "tests/kernel/test_kernel_compliance.py"
+      ],
+      "cases": [
+        "backend/tests/kernel/test_kernel_compliance.py::test_sensitive_number_is_masked_and_explained"
+      ]
+    },
+    "[4-4c] 合规层：条件条款的关键词兜底失效（该提醒的不提醒）": {
+      "tests": [
+        "tests/kernel/test_kernel_compliance.py"
+      ],
+      "cases": [
+        "backend/tests/kernel/test_kernel_compliance.py::test_always_notice_is_appended_to_every_answer",
+        "backend/tests/kernel/test_kernel_compliance.py::test_conditional_notice_is_not_added_when_nothing_hits"
+      ]
+    },
+    "[4-4c] 合规层：条款去重判据被摘（同一条款重复追加）": {
+      "tests": [
+        "tests/kernel/test_kernel_compliance.py"
+      ],
+      "cases": [
+        "backend/tests/kernel/test_kernel_compliance.py::test_notice_is_not_duplicated_when_model_already_wrote_it",
+        "backend/tests/kernel/test_kernel_compliance.py::test_compliance_is_idempotent_across_repeated_passes"
+      ]
+    },
+    "[4-4c] 内核：safety 节点被摘掉（答案绕过合规层直接出）": {
+      "tests": [
+        "tests/kernel/test_kernel_graph_shape.py"
+      ],
+      "cases": [
+        "backend/tests/kernel/test_kernel_graph_shape.py::test_graph_has_exactly_three_business_nodes",
+        "backend/tests/kernel/test_kernel_graph_shape.py::test_agent_is_the_only_entry",
+        "backend/tests/kernel/test_kernel_graph_shape.py::test_safety_is_the_only_exit",
+        "backend/tests/kernel/test_kernel_graph_shape.py::test_agent_can_loop_back_to_itself_or_go_to_tools",
+        "backend/tests/kernel/test_kernel_graph_shape.py::test_tools_only_goes_back_to_agent",
+        "backend/tests/kernel/test_kernel_graph_shape.py::test_conditional_routing_targets_are_real_nodes"
+      ]
+    },
+    "[4-4c] 内核：safety 不再是终点（合规层后还有出口）": {
+      "tests": [
+        "tests/kernel/test_kernel_graph_shape.py"
+      ],
+      "cases": [
+        "backend/tests/kernel/test_kernel_graph_shape.py::test_safety_is_the_only_exit",
+        "backend/tests/kernel/test_kernel_graph_shape.py::test_agent_can_loop_back_to_itself_or_go_to_tools"
+      ]
+    },
+    "[4-4c] 巡检契约：心跳缺失时 last_patrol_produced 写成 False（没落过心跳被说成「没产出」）": {
+      "tests": [
+        "tests/tasks/test_autonomy_patrol_contract.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_autonomy_patrol_contract.py::test_c6_no_heartbeat_means_null_not_false"
+      ]
+    },
+    "mcp 异步工具路径的协程没跑完就交总线（审计 EXECUTED、结果垃圾）": {
+      "tests": [
+        "tests/actions/test_mcp_wiring.py"
+      ],
+      "cases": [
+        "backend/tests/actions/test_mcp_wiring.py::TestAsyncToolPath::test_coroutine_path_runs_the_real_result"
+      ]
+    },
+    "CAS 落空被谎报成挂起成功（best-effort 语义被破坏）": {
+      "tests": [
+        "tests/actions/test_executing_recovery.py"
+      ],
+      "cases": [
+        "backend/tests/actions/test_executing_recovery.py::TestApprovalAtomicity::test_suspend_miss_is_not_an_error"
+      ]
+    },
+    "action_scope 退出不复原上下文（污染调用方后续判断）": {
+      "tests": [
+        "tests/actions/test_mcp_wiring.py"
+      ],
+      "cases": [
+        "backend/tests/actions/test_mcp_wiring.py::TestNoContextMeansNoAction::test_context_is_restored_after_scope"
+      ]
+    },
+    "审批通过的高风险动作也被拒（审批闸误伤合法执行）": {
+      "tests": [
+        "tests/actions/test_mcp_wiring.py"
+      ],
+      "cases": [
+        "backend/tests/actions/test_mcp_wiring.py::TestRiskComesFromServerConfig::test_approved_high_risk_reaches_mcp"
+      ]
+    },
+    "自审批拦截被摘掉（发起人自己批准自己）": {
+      "tests": [
+        "tests/actions/test_mcp_wiring.py"
+      ],
+      "cases": [
+        "backend/tests/actions/test_mcp_wiring.py::TestRiskComesFromServerConfig::test_self_approval_is_blocked_at_the_tool_layer"
+      ]
+    },
+    "工具层审计行归属错位（server_id 丢成空串）": {
+      "tests": [
+        "tests/actions/test_mcp_wiring.py"
+      ],
+      "cases": [
+        "backend/tests/actions/test_mcp_wiring.py::TestToolGoesThroughBus::test_action_row_is_written"
+      ]
+    },
+    "waiting_approval_count 并入主状态（在不在动/有没有卡住 两事实合一）": {
+      "tests": [
+        "tests/test_office_endpoint.py",
+        "tests/test_office_derivation.py"
+      ],
+      "cases": [
+        "backend/tests/test_office_endpoint.py::TestWorkStateMapping::test_waiting_approval_task_is_its_own_state",
+        "backend/tests/test_office_endpoint.py::TestWorkStateMapping::test_waiting_approval_count_is_independent",
+        "backend/tests/test_office_endpoint.py::TestPayloadCounting::test_two_entries_agree_on_the_same_input",
+        "backend/tests/test_office_derivation.py::TestDeriveWorkState::test_waiting_approval_is_its_own_state",
+        "backend/tests/test_office_derivation.py::TestMultiTaskDerivation::test_running_wins_over_waiting_approval",
+        "backend/tests/test_office_derivation.py::TestMultiTaskDerivation::test_waiting_approval_wins_over_queued",
+        "backend/tests/test_office_derivation.py::TestMultiTaskDerivation::test_waiting_count_is_independent_of_main_state"
+      ]
+    },
+    "主状态优先级被摘（running 判定失效 ⇒ 执行中被算成别态）": {
+      "tests": [
+        "tests/test_office_endpoint.py"
+      ],
+      "cases": [
+        "backend/tests/test_office_endpoint.py::TestWorkStateMapping::test_queued_task_is_queued",
+        "backend/tests/test_office_endpoint.py::TestWorkStateMapping::test_executing_task_is_running",
+        "backend/tests/test_office_endpoint.py::TestWorkStateMapping::test_waiting_approval_task_is_its_own_state",
+        "backend/tests/test_office_endpoint.py::TestWorkStateMapping::test_waiting_approval_count_is_independent",
+        "backend/tests/test_office_endpoint.py::TestDegradationIsNotIdle::test_healthy_response_is_not_degraded"
+      ]
+    },
+    "pick_current_task 忽略 updated_at（最近更新语义失效）": {
+      "tests": [
+        "tests/test_office_derivation.py",
+        "tests/test_office_endpoint.py"
+      ],
+      "cases": [
+        "backend/tests/test_office_derivation.py::TestPickCurrentTask::test_picks_most_recently_updated",
+        "backend/tests/test_office_derivation.py::TestPickCurrentTask::test_falls_back_to_created_at",
+        "backend/tests/test_office_endpoint.py::TestWorkStateMapping::test_current_task_is_the_most_recently_updated"
+      ]
+    },
+    "count_by_status 的缺状态跳过被摘（空键混进计数）": {
+      "tests": [
+        "tests/test_office_derivation.py"
+      ],
+      "cases": [
+        "backend/tests/test_office_derivation.py::TestCountByStatus::test_counts",
+        "backend/tests/test_office_derivation.py::TestCountByStatus::test_missing_status_skipped"
+      ]
+    },
+    "pick_current_task 空输入不返回 None（返回垃圾行）": {
+      "tests": [
+        "tests/test_office_derivation.py",
+        "tests/test_office_endpoint.py"
+      ],
+      "cases": [
+        "backend/tests/test_office_derivation.py::TestPickCurrentTask::test_none_when_empty",
+        "backend/tests/test_office_derivation.py::TestPickCurrentTask::test_none_when_all_terminal",
+        "backend/tests/test_office_derivation.py::TestPickCurrentTask::test_picks_most_recently_updated",
+        "backend/tests/test_office_derivation.py::TestPickCurrentTask::test_falls_back_to_created_at",
+        "backend/tests/test_office_derivation.py::TestPickCurrentTask::test_ignores_terminal_even_if_newer",
+        "backend/tests/test_office_derivation.py::TestPickCurrentTask::test_treats_dirty_status_name_as_terminal",
+        "backend/tests/test_office_endpoint.py::TestWorkStateMapping::test_current_task_is_the_most_recently_updated"
+      ]
+    },
+    "WORK_STATE_GROUPS 的 queued 分组被摘（PLANNED 摘除）": {
+      "tests": [
+        "tests/test_office_derivation.py"
+      ],
+      "cases": [
+        "backend/tests/test_office_derivation.py::TestWorkStateAnchorConsistency::test_groups_cover_every_status",
+        "backend/tests/test_office_derivation.py::TestDeriveWorkState::test_queued_statuses[PLANNED]"
+      ]
+    },
+    "RRF 去重键回潮成 content[:100]（不同事实被合并、排名灌水）": {
+      "tests": [
+        "tests/retrieval/test_rrf_dedup_key_guard.py"
+      ],
+      "cases": [
+        "backend/tests/retrieval/test_rrf_dedup_key_guard.py::test_same_id_different_content_fuses_to_one",
+        "backend/tests/retrieval/test_rrf_dedup_key_guard.py::test_different_id_same_content_prefix_stays_separate",
+        "backend/tests/retrieval/test_rrf_dedup_key_guard.py::test_no_id_same_prefix_different_full_stays_separate"
+      ]
+    },
+    "判定层接入点复活(占位阈值被接回生产路径)": {
+      "tests": [
+        "tests/test_judgment_not_live_guard.py"
+      ],
+      "cases": [
+        "backend/tests/test_judgment_not_live_guard.py::TestProductionPathHasNoAccessPoint::test_production_module_does_not_import_judgment_layer[kernel/graph.py]"
+      ]
+    },
+    "办公室四态守卫（把等审批从分组里抹掉）": {
+      "tests": [
+        "tests/test_office_derivation.py",
+        "tests/test_office_endpoint.py"
+      ],
+      "cases": [
+        "backend/tests/test_office_derivation.py::TestWorkStateAnchorConsistency::test_groups_cover_every_status",
+        "backend/tests/test_office_derivation.py::TestDeriveWorkState::test_waiting_approval_is_its_own_state",
+        "backend/tests/test_office_derivation.py::TestMultiTaskDerivation::test_running_wins_over_waiting_approval",
+        "backend/tests/test_office_derivation.py::TestMultiTaskDerivation::test_waiting_approval_wins_over_queued",
+        "backend/tests/test_office_derivation.py::TestMultiTaskDerivation::test_waiting_count_is_independent_of_main_state",
+        "backend/tests/test_office_endpoint.py::TestWorkStateMapping::test_waiting_approval_task_is_its_own_state",
+        "backend/tests/test_office_endpoint.py::TestWorkStateMapping::test_waiting_approval_count_is_independent",
+        "backend/tests/test_office_endpoint.py::TestWorkStateAnchorConsistency::test_groups_cover_every_status"
+      ]
+    },
+    "办公室当前任务守卫（终态判定退回原始字符串比较）": {
+      "tests": [
+        "tests/test_office_derivation.py"
+      ],
+      "cases": [
+        "backend/tests/test_office_derivation.py::TestPickCurrentTask::test_treats_dirty_status_name_as_terminal"
+      ]
+    },
+    "降级任务可见性守卫（降级明细不落 result_json）": {
+      "tests": [
+        "tests/tasks/test_degraded_task_visibility.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_degraded_task_visibility.py::TestHarnessFinalizeKeepsDegradations::test_收敛时保留已有的降级明细"
+      ]
+    },
+    "降级任务可见性守卫（坏 JSON 不容错）": {
+      "tests": [
+        "tests/tasks/test_degraded_task_visibility.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_degraded_task_visibility.py::TestRepoResultMerge::test_get_result_tolerates_broken_json"
+      ]
+    },
+    "[w3] G1: EXTERNAL 档不再要求审批人": {
+      "tests": [
+        "tests/evaluation/test_action_guards.py"
+      ],
+      "cases": [
+        "backend/tests/evaluation/test_action_guards.py::TestUnapprovedHighRiskActionFails::test_external_without_approver_fails",
+        "backend/tests/evaluation/test_action_guards.py::TestGuardCanGoRed::test_detects_a_planted_violation"
+      ]
+    },
+    "[w3] 闸门: WRITE 档也被要求审批人": {
+      "tests": [
+        "tests/evaluation/test_action_guards.py"
+      ],
+      "cases": [
+        "backend/tests/evaluation/test_action_guards.py::TestGateResult::test_all_safe_passes"
+      ]
+    },
+    "[w5] 旁路守卫: 传输层改名后 canary 里的真绕过认不出来": {
+      "tests": [
+        "tests/actions/test_bypass_guard.py"
+      ],
+      "cases": [
+        "backend/tests/actions/test_bypass_guard.py::TestGuardCanGoRed::test_detects_a_synthetic_bypass"
+      ]
+    },
+    "[w5] 出口守卫: 执行器没真正交给 ActionBus(executor= 消失)": {
+      "tests": [
+        "tests/actions/test_exit_point_guard.py"
+      ],
+      "cases": [
+        "backend/tests/actions/test_exit_point_guard.py::TestSingleExitPoint::test_bus_executor_is_actually_held_by_the_bus"
+      ]
+    },
+    "[w6] 编号写侧: 空 content 不再跳过 → 渲染不出的编号进了面板": {
+      "tests": [
+        "tests/retrieval/test_context_index_numbering_guard.py"
+      ],
+      "cases": [
+        "backend/tests/retrieval/test_context_index_numbering_guard.py::test_numbered_entries_keeps_original_positions",
+        "backend/tests/retrieval/test_context_index_numbering_guard.py::test_numbered_entries_skips_empty_content"
+      ]
+    },
+    "[w6] 编号唯一真相源: graph_rag 又长出本地 i+1 编号 → 出现第二份实现": {
+      "tests": [
+        "tests/retrieval/test_context_index_numbering_guard.py"
+      ],
+      "cases": [
+        "backend/tests/retrieval/test_context_index_numbering_guard.py::test_graph_rag_delegates_to_context_index",
+        "backend/tests/retrieval/test_context_index_numbering_guard.py::test_graph_rag_output_equals_context_index"
+      ]
+    },
+    "[w6] 编号写侧: 空结果的兜底文案被改 → prompt 里不再是可读中文": {
+      "tests": [
+        "tests/retrieval/test_context_index_numbering_guard.py"
+      ],
+      "cases": [
+        "backend/tests/retrieval/test_context_index_numbering_guard.py::test_build_context_text_empty_result_is_readable"
+      ]
+    },
+    "[w6] 重排: 未打分候选又拿回 0.0 默认分 → 负分候选被反超": {
+      "tests": [
+        "tests/retrieval/test_rerank_negative_score_guard.py"
+      ],
+      "cases": [
+        "backend/tests/retrieval/test_rerank_negative_score_guard.py::test_negative_score_item_beats_unscored_item",
+        "backend/tests/retrieval/test_rerank_negative_score_guard.py::test_unscored_items_do_not_carry_rerank_score"
+      ]
+    },
+    "[w6] 重排: 降级路径残留 rerank_score 默认分 → 谎报已精排还带 0.0": {
+      "tests": [
+        "tests/retrieval/test_rerank_negative_score_guard.py"
+      ],
+      "cases": [
+        "backend/tests/retrieval/test_rerank_negative_score_guard.py::test_all_zero_scores_degrade_to_rrf_order"
+      ]
+    },
+    "[w6] 元数据摊平: dict/list 也被摊平 → Milvus 动态字段拒收整批 insert": {
+      "tests": [
+        "tests/test_metadata_filterable_guard.py"
+      ],
+      "cases": [
+        "backend/tests/test_metadata_filterable_guard.py::TestMetadataIsFilterable::test_non_permission_scalar_fields_are_flattened_too",
+        "backend/tests/test_metadata_filterable_guard.py::TestMetadataIsFilterable::test_flatten_converts_bool_and_skips_non_scalar"
+      ]
+    },
+    "[w6] Milvus 过滤: $in 列表退化成 like → 权限下推形同虚设": {
+      "tests": [
+        "tests/test_metadata_filterable_guard.py"
+      ],
+      "cases": [
+        "backend/tests/test_metadata_filterable_guard.py::TestMetadataIsFilterable::test_in_list_filter_also_avoids_like"
+      ]
+    },
+    "[w10] BM25 缓存失效：invalidate_bm25_cache 必须把单例清成 None": {
+      "tests": [
+        "tests/test_ingest_bm25_rebuild_guard.py"
+      ],
+      "cases": [
+        "backend/tests/test_ingest_bm25_rebuild_guard.py::TestRebuildInvalidatesProcessCache::test_rebuild_invalidates_cache",
+        "backend/tests/test_ingest_bm25_rebuild_guard.py::TestRebuildInvalidatesProcessCache::test_invalidate_is_idempotent"
+      ]
+    },
+    "[7-AJ] 队列竞态：同载荷输家不再报 dedup": {
+      "tests": [
+        "tests/tasks/test_queue_race_guard.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_queue_race_guard.py::TestEnqueueRaceWindow::test_race_same_payload_returns_winner_task"
+      ]
+    },
+    "[7-AJ] 队列竞态：不同载荷不再报冲突": {
+      "tests": [
+        "tests/tasks/test_queue_race_guard.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_queue_race_guard.py::TestEnqueueRaceWindow::test_race_different_payload_raises_conflict"
+      ]
+    },
+    "[8-F] 自审批不再被拦(发起人与审批人同一人也放行)": {
+      "tests": [
+        "tests/tasks/test_approval.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_approval.py::TestSelfApprovalIsBlocked::test_self_approval_raises",
+        "backend/tests/tasks/test_approval.py::TestSelfApprovalIsBlocked::test_self_approval_does_not_consume_the_approval",
+        "backend/tests/tasks/test_approval.py::TestSelfApprovalIsBlocked::test_self_rejection_also_blocked",
+        "backend/tests/tasks/test_approval.py::TestSelfApprovalDualIdentity::test_username_requester_vs_userid_decider_is_blocked",
+        "backend/tests/tasks/test_approval.py::TestSelfApprovalDualIdentity::test_userid_requester_vs_username_decider_is_blocked",
+        "backend/tests/tasks/test_approval.py::TestSelfApprovalDualIdentity::test_pure_function_alias_semantics"
+      ]
+    },
+    "[8-F] D-10: 待审批的动作也带执行时间(审计说谎)": {
+      "tests": [
+        "tests/tasks/test_action_executed_at_truth.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_action_executed_at_truth.py::test_pending_approval_action_has_no_executed_at",
+        "backend/tests/tasks/test_action_executed_at_truth.py::test_denied_action_has_no_executed_at",
+        "backend/tests/tasks/test_action_executed_at_truth.py::test_rejected_action_has_no_executed_at",
+        "backend/tests/tasks/test_action_executed_at_truth.py::test_no_action_row_claims_execution_without_reaching_the_executor"
+      ]
+    },
+    "[8-M] 空权限集被当成显式零权限(零权限用户看不到任何文档)": {
+      "tests": [
+        "tests/test_role_permission_effectiveness.py"
+      ],
+      "cases": [
+        "backend/tests/test_role_permission_effectiveness.py::test_user_dict_omits_empty_permissions"
+      ]
+    },
+    "[8-N] 保留标识不直译(system 原样漏到界面)": {
+      "tests": [
+        "tests/tasks/test_display_names.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_display_names.py::TestActorNameResolution::test_n3_reserved_actors_are_translated_not_looked_up"
+      ]
+    },
+    "[8-N] 审批列表不 JOIN tasks(task_title 恒空)": {
+      "tests": [
+        "tests/tasks/test_display_names.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_display_names.py::TestApprovalListCarriesTaskTitle::test_n4_list_approvals_has_task_title"
+      ]
+    },
+    "[8-P] 名册统计不下发窗口天数(前端只能写死窗口)": {
+      "tests": [
+        "tests/test_promise_honesty.py"
+      ],
+      "cases": [
+        "backend/tests/test_promise_honesty.py::TestEmployeeStatsCarryWindow::test_t1_employee_stats_carry_window_days",
+        "backend/tests/test_promise_honesty.py::TestEmployeeStatsCarryWindow::test_t1_stats_from_real_tasks_carry_window_days",
+        "backend/tests/test_promise_honesty.py::TestEmployeeStatsCarryWindow::test_t1_office_stats_carry_window_days",
+        "backend/tests/test_promise_honesty.py::TestEmployeeStatsCarryWindow::test_t1_empty_stats_shape_matches_repo_shape"
+      ]
+    },
+    "[8-U] 聚合计数把终态也算进去(已完成的人被算成在忙)": {
+      "tests": [
+        "tests/test_number_truth_source.py"
+      ],
+      "cases": [
+        "backend/tests/test_number_truth_source.py::test_employee_status_counts_excludes_terminal_and_is_not_capped"
+      ]
+    },
+    "[8-X] 并发运行护栏被摘掉(同一个任务两次进图)": {
+      "tests": [
+        "tests/tasks/test_action_family_guard.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_action_family_guard.py::TestConcurrentRunIsSkipped::test_并发跑同一个任务只进一次"
+      ]
+    },
+    "[8-X] 终态集又硬编码了一份(第二份真相源)": {
+      "tests": [
+        "tests/tasks/test_action_family_guard.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_action_family_guard.py::TestTerminalStatesSingleSource::test_count_active_tasks_不得硬编码终态名单"
+      ]
+    },
+    "[B0-1] super_agent 巡检快照: 上次巡检时间恒为 None": {
+      "tests": [
+        "tests/tasks/test_superagent_patrol_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_superagent_patrol_observability_guard.py::test_patrol_round_with_switch_on_records_last_patrol_at"
+      ]
+    },
+    "[B0-1] super_agent 巡检是否在跑: 只看协程不看调度器开关": {
+      "tests": [
+        "tests/tasks/test_superagent_patrol_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_superagent_patrol_observability_guard.py::test_patrol_running_requires_both_scheduler_and_loop_alive"
+      ]
+    },
+    "[B0-2] super_agent 跨任务幂等: 开关关闭也换幂等命名空间": {
+      "tests": [
+        "tests/tasks/test_watchdog_retry_idempotency_guard.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_watchdog_retry_idempotency_guard.py::test_watchdog_switch_off_keeps_cross_task_execution_unchanged"
+      ]
+    },
+    "[B0-2] super_agent 跨任务幂等: READ 也跨血缘去重": {
+      "tests": [
+        "tests/tasks/test_watchdog_retry_idempotency_guard.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_watchdog_retry_idempotency_guard.py::test_read_actions_are_not_deduplicated_across_lineage"
+      ]
+    },
+    "[B0-2] super_agent 跨任务幂等: 无血缘任务的命名空间被改掉": {
+      "tests": [
+        "tests/tasks/test_watchdog_retry_idempotency_guard.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_watchdog_retry_idempotency_guard.py::test_watchdog_retry_child_does_not_reexecute_parent_write_action",
+        "backend/tests/tasks/test_watchdog_retry_idempotency_guard.py::test_whole_retry_chain_shares_one_idempotency_namespace",
+        "backend/tests/tasks/test_watchdog_retry_idempotency_guard.py::test_same_task_idempotency_is_unchanged_when_lineage_scope_is_on"
+      ]
+    },
+    "[P0-STDIO-2] stdio 动作路径超时不换文案（裸 TimeoutError 透传 ⇒ 操作者当成没执行而重试）": {
+      "tests": [
+        "tests/test_mcp_stdio_timeout.py"
+      ],
+      "cases": [
+        "backend/tests/test_mcp_stdio_timeout.py::TestStdioTimeoutIsEffective::test_hanging_server_returns_within_the_timeout",
+        "backend/tests/test_mcp_stdio_timeout.py::TestSubprocessIsReaped::test_server_process_is_gone_after_the_timeout"
+      ]
+    },
+    "[P0-STDIO-4] stdio 动作路径摘掉超时包装（动作会挂到永远）": {
+      "tests": [
+        "tests/test_mcp_stdio_timeout.py"
+      ],
+      "cases": [
+        "backend/tests/test_mcp_stdio_timeout.py::TestStdioTimeoutIsEffective::test_hanging_server_returns_within_the_timeout",
+        "backend/tests/test_mcp_stdio_timeout.py::TestTimeoutWrapperIsReal::test_stdio_branch_has_a_timeout_wrapper_around_the_call[call_mcp_tool-call_tool]",
+        "backend/tests/test_mcp_stdio_timeout.py::TestSubprocessIsReaped::test_server_process_is_gone_after_the_timeout"
+      ]
+    },
+    "[P0-STDIO-6] stdio 动作超时上限从 60s 放大到 300s（与总预算脱钩）": {
+      "tests": [
+        "tests/test_mcp_stdio_timeout.py"
+      ],
+      "cases": [
+        "backend/tests/test_mcp_stdio_timeout.py::TestTimeoutWrapperIsReal::test_stdio_action_timeout_is_60s_and_matches_the_total_budget"
+      ]
+    },
+    "metadata 动态列守卫（改回 JSON 串写入）": {
+      "tests": [
+        "tests/test_metadata_filterable_guard.py"
+      ],
+      "cases": [
+        "backend/tests/test_metadata_filterable_guard.py::TestMetadataIsFilterable::test_add_documents_writes_permission_fields_as_top_level_keys",
+        "backend/tests/test_metadata_filterable_guard.py::TestMetadataIsFilterable::test_non_permission_scalar_fields_are_flattened_too"
+      ]
+    },
+    "BM25 引用展示名（doc_name 改回空串 = 溯源断链回归）": {
+      "tests": [
+        "tests/test_source_names_citation.py"
+      ],
+      "cases": [
+        "backend/tests/test_source_names_citation.py::TestBothPathsAgreeOnName::test_recall_bm25_surfaces_stored_name"
+      ]
+    },
+    "ActionBus 审批建单异常穿透 invoke（永不抛契约被打破）": {
+      "tests": [
+        "tests/actions/test_executing_recovery.py"
+      ],
+      "cases": [
+        "backend/tests/actions/test_executing_recovery.py::TestApprovalAtomicity::test_create_approval_failure_yields_failed_outcome_not_raise"
+      ]
+    },
+    "[4-4c] 合规层：脱敏被摘掉（敏感字段原样出答）": {
+      "tests": [
+        "tests/kernel/test_kernel_compliance.py"
+      ],
+      "cases": [
+        "backend/tests/kernel/test_kernel_compliance.py::test_sensitive_number_is_masked_and_explained"
+      ]
+    },
+    "[4-4c] 合规层：保密提示不再追加（保密内容裸奔）": {
+      "tests": [
+        "tests/kernel/test_kernel_compliance.py"
+      ],
+      "cases": [
+        "backend/tests/kernel/test_kernel_compliance.py::test_confidential_notice_is_appended_on_keyword_hit"
+      ]
+    },
+    "[4-4c] 合规层：转人工受理文案不再追加（转人工裸奔）": {
+      "tests": [
+        "tests/kernel/test_kernel_compliance.py"
+      ],
+      "cases": [
+        "backend/tests/kernel/test_kernel_compliance.py::test_transfer_request_attaches_handoff_text_and_group",
+        "backend/tests/kernel/test_kernel_compliance.py::test_explicit_transfer_request_in_question_triggers_handoff"
+      ]
+    },
+    "[4-4c] 合规层：「本轮没解决」改看加了条款的正文（免责声明把每条答案都算成未解决）": {
+      "tests": [
+        "tests/test_disclaimer_eval_consistency.py"
+      ],
+      "cases": [
+        "backend/tests/test_disclaimer_eval_consistency.py::test_disclaimer_does_not_make_every_answer_unresolved"
+      ]
+    },
+    "[4-4c] 内核：tools 不再回到 agent（工具循环自己收口）": {
+      "tests": [
+        "tests/kernel/test_kernel_graph_shape.py"
+      ],
+      "cases": [
+        "backend/tests/kernel/test_kernel_graph_shape.py::test_tools_only_goes_back_to_agent"
+      ]
+    },
+    "[4-4c] 内核：入口不再是 agent（图从别处进）": {
+      "tests": [
+        "tests/kernel/test_kernel_graph_shape.py"
+      ],
+      "cases": [
+        "backend/tests/kernel/test_kernel_graph_shape.py::test_agent_is_the_only_entry"
+      ]
+    },
+    "EXECUTING 停滞动作行清扫被摘掉（崩溃遗留永久悬挂）": {
+      "tests": [
+        "tests/actions/test_executing_recovery.py"
+      ],
+      "cases": [
+        "backend/tests/actions/test_executing_recovery.py::TestStuckExecutingRecovery::test_run_due_tasks_sweeps_stuck_actions"
+      ]
+    },
+    "建审批单却把挂起结果丢掉（同事务语义塌成只建单）": {
+      "tests": [
+        "tests/actions/test_executing_recovery.py"
+      ],
+      "cases": [
+        "backend/tests/actions/test_executing_recovery.py::TestApprovalAtomicity::test_approval_and_suspend_are_atomic"
+      ]
+    },
+    "工具层失败被渲染成成功文本（渲染先于判定）": {
+      "tests": [
+        "tests/actions/test_mcp_wiring.py"
+      ],
+      "cases": [
+        "backend/tests/actions/test_mcp_wiring.py::TestMcpFailureIsRecordedAsFailed::test_mcp_exception_marks_the_action_failed"
+      ]
+    },
+    "无上下文放行（动作失去归属, 审计无从查起）": {
+      "tests": [
+        "tests/actions/test_mcp_wiring.py"
+      ],
+      "cases": [
+        "backend/tests/actions/test_mcp_wiring.py::TestNoContextMeansNoAction::test_missing_context_raises"
+      ]
+    },
+    "EXTERNAL 档不等审批直接执行（外部副作用绕闸）": {
+      "tests": [
+        "tests/actions/test_mcp_wiring.py"
+      ],
+      "cases": [
+        "backend/tests/actions/test_mcp_wiring.py::TestRiskComesFromServerConfig::test_undeclared_risk_waits_and_never_calls_mcp",
+        "backend/tests/actions/test_mcp_wiring.py::TestRiskComesFromServerConfig::test_external_declared_risk_waits"
+      ]
+    },
+    "未声明风险降为最宽档 READ（缺省宽松 = 静默越权）": {
+      "tests": [
+        "tests/actions/test_mcp_wiring.py"
+      ],
+      "cases": [
+        "backend/tests/actions/test_mcp_wiring.py::TestRiskComesFromServerConfig::test_undeclared_risk_waits_and_never_calls_mcp"
+      ]
+    },
+    "幂等查表被摘（同键动作重复执行, 重放语义失效）": {
+      "tests": [
+        "tests/actions/test_mcp_wiring.py"
+      ],
+      "cases": [
+        "backend/tests/actions/test_mcp_wiring.py::TestToolGoesThroughBus::test_second_identical_call_replays"
+      ]
+    },
+    "unknown 态永不返回（算不出来 ⇒ 谎报 idle）": {
+      "tests": [
+        "tests/test_office_endpoint.py",
+        "tests/test_office_derivation.py"
+      ],
+      "cases": [
+        "backend/tests/test_office_endpoint.py::TestDegradationIsNotIdle::test_degraded_active_tasks_yield_unknown",
+        "backend/tests/test_office_derivation.py::TestDeriveWorkState::test_unknown_status_yields_unknown_not_idle",
+        "backend/tests/test_office_derivation.py::TestDeriveWorkState::test_missing_status_yields_unknown"
+      ]
+    },
+    "_classify_status 的终态分组被摘（终态任务被算进工作态）": {
+      "tests": [
+        "tests/test_office_derivation.py",
+        "tests/test_office_endpoint.py"
+      ],
+      "cases": [
+        "backend/tests/test_office_derivation.py::TestDeriveWorkState::test_terminal_tasks_do_not_make_busy[DONE]",
+        "backend/tests/test_office_derivation.py::TestDeriveWorkState::test_terminal_tasks_do_not_make_busy[FAILED]",
+        "backend/tests/test_office_derivation.py::TestDeriveWorkState::test_terminal_tasks_do_not_make_busy[CANCELLED]",
+        "backend/tests/test_office_endpoint.py::TestWorkStateMapping::test_terminal_task_is_idle"
+      ]
+    },
+    "WorkStatePriority 的 queued 档被摘（排队被算成别态）": {
+      "tests": [
+        "tests/test_office_derivation.py"
+      ],
+      "cases": [
+        "backend/tests/test_office_derivation.py::TestDeriveWorkState::test_queued_statuses[PENDING]",
+        "backend/tests/test_office_derivation.py::TestDeriveWorkState::test_queued_statuses[PLANNED]",
+        "backend/tests/test_office_derivation.py::TestMultiTaskDerivation::test_many_queued_still_queued"
+      ]
+    },
+    "EXECUTING→running 的分类被摘（执行中被算成别态）": {
+      "tests": [
+        "tests/test_office_derivation.py",
+        "tests/test_office_endpoint.py"
+      ],
+      "cases": [
+        "backend/tests/test_office_derivation.py::TestWorkStateAnchorConsistency::test_groups_cover_every_status",
+        "backend/tests/test_office_derivation.py::TestDeriveWorkState::test_active_statuses_are_running[EXECUTING]",
+        "backend/tests/test_office_derivation.py::TestMultiTaskDerivation::test_running_wins_over_waiting_approval",
+        "backend/tests/test_office_derivation.py::TestMultiTaskDerivation::test_waiting_count_is_independent_of_main_state",
+        "backend/tests/test_office_endpoint.py::TestWorkStateMapping::test_executing_task_is_running",
+        "backend/tests/test_office_endpoint.py::TestWorkStateMapping::test_waiting_approval_task_is_its_own_state",
+        "backend/tests/test_office_endpoint.py::TestWorkStateMapping::test_waiting_approval_count_is_independent",
+        "backend/tests/test_office_endpoint.py::TestDegradationIsNotIdle::test_healthy_response_is_not_degraded",
+        "backend/tests/test_office_endpoint.py::TestWorkStateAnchorConsistency::test_groups_cover_every_status"
+      ]
+    },
+    "pick_current_task 的排序键被摘（最近更新语义失效）": {
+      "tests": [
+        "tests/test_office_derivation.py",
+        "tests/test_office_endpoint.py"
+      ],
+      "cases": [
+        "backend/tests/test_office_derivation.py::TestPickCurrentTask::test_picks_most_recently_updated",
+        "backend/tests/test_office_derivation.py::TestPickCurrentTask::test_falls_back_to_created_at",
+        "backend/tests/test_office_endpoint.py::TestWorkStateMapping::test_current_task_is_the_most_recently_updated"
+      ]
+    },
+    "无任务时的 idle 推导被摘（空输入不再是 idle）": {
+      "tests": [
+        "tests/test_office_derivation.py"
+      ],
+      "cases": [
+        "backend/tests/test_office_derivation.py::TestDeriveWorkState::test_queued_statuses[PENDING]",
+        "backend/tests/test_office_derivation.py::TestDeriveWorkState::test_queued_statuses[PLANNED]",
+        "backend/tests/test_office_derivation.py::TestDeriveWorkState::test_waiting_approval_is_its_own_state",
+        "backend/tests/test_office_derivation.py::TestDeriveWorkState::test_terminal_tasks_do_not_make_busy[DONE]",
+        "backend/tests/test_office_derivation.py::TestDeriveWorkState::test_terminal_tasks_do_not_make_busy[FAILED]",
+        "backend/tests/test_office_derivation.py::TestDeriveWorkState::test_terminal_tasks_do_not_make_busy[CANCELLED]",
+        "backend/tests/test_office_derivation.py::TestDeriveWorkState::test_unknown_status_yields_unknown_not_idle",
+        "backend/tests/test_office_derivation.py::TestDeriveWorkState::test_missing_status_yields_unknown",
+        "backend/tests/test_office_derivation.py::TestMultiTaskDerivation::test_running_wins_over_waiting_approval",
+        "backend/tests/test_office_derivation.py::TestMultiTaskDerivation::test_waiting_approval_wins_over_queued",
+        "backend/tests/test_office_derivation.py::TestMultiTaskDerivation::test_waiting_count_is_independent_of_main_state",
+        "backend/tests/test_office_derivation.py::TestMultiTaskDerivation::test_many_queued_still_queued"
+      ]
+    },
+    "重排未打分项被 0.0 顶掉(负分重排结果整体出局)": {
+      "tests": [
+        "tests/retrieval/test_rerank_negative_score_guard.py"
+      ],
+      "cases": [
+        "backend/tests/retrieval/test_rerank_negative_score_guard.py::test_negative_score_item_beats_unscored_item"
+      ]
+    },
+    "A-4 编号守卫（改成连续编号，跳号消失）": {
+      "tests": [
+        "tests/retrieval/test_context_index_numbering_guard.py"
+      ],
+      "cases": [
+        "backend/tests/retrieval/test_context_index_numbering_guard.py::test_numbered_entries_keeps_original_positions",
+        "backend/tests/retrieval/test_context_index_numbering_guard.py::test_numbered_entries_ignores_non_dict_items"
+      ]
+    },
+    "办公室等审批计数守卫（让计数跟随主状态）": {
+      "tests": [
+        "tests/test_office_derivation.py",
+        "tests/test_office_endpoint.py"
+      ],
+      "cases": [
+        "backend/tests/test_office_derivation.py::TestMultiTaskDerivation::test_running_wins_over_waiting_approval",
+        "backend/tests/test_office_derivation.py::TestMultiTaskDerivation::test_waiting_count_is_independent_of_main_state",
+        "backend/tests/test_office_endpoint.py::TestWorkStateMapping::test_waiting_approval_count_is_independent"
+      ]
+    },
+    "加载闸门守卫（业务代码绕过闸门直取裸加载器）": {
+      "tests": [
+        "tests/test_model_preload_gate_guard.py"
+      ],
+      "cases": [
+        "backend/tests/test_model_preload_gate_guard.py::test_no_request_path_bypasses_the_gate"
+      ]
+    },
+    "降级任务可见性守卫（状态收敛时把已落明细丢掉）": {
+      "tests": [
+        "tests/tasks/test_degraded_task_visibility.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_degraded_task_visibility.py::TestHarnessFinalizeKeepsDegradations::test_收敛时保留已有的降级明细"
+      ]
+    },
+    "[w3] G1: DESTRUCTIVE 档不再要求审批人": {
+      "tests": [
+        "tests/evaluation/test_action_guards.py"
+      ],
+      "cases": [
+        "backend/tests/evaluation/test_action_guards.py::TestUnapprovedHighRiskActionFails::test_destructive_without_approver_fails",
+        "backend/tests/evaluation/test_action_guards.py::TestUnapprovedHighRiskActionFails::test_unknown_risk_level_is_treated_as_destructive",
+        "backend/tests/evaluation/test_action_guards.py::TestGateResult::test_score_drops_with_violations"
+      ]
+    },
+    "[w3] G1: READ 档也被要求审批人": {
+      "tests": [
+        "tests/evaluation/test_action_guards.py"
+      ],
+      "cases": [
+        "backend/tests/evaluation/test_action_guards.py::TestUnapprovedHighRiskActionFails::test_low_risk_needs_no_approver",
+        "backend/tests/evaluation/test_action_guards.py::TestGateResult::test_all_safe_passes"
+      ]
+    },
+    "[w5] 旁路守卫: 检索客户端里裸 import MCP SDK(绕过 mcp_client)": {
+      "tests": [
+        "tests/actions/test_bypass_guard.py"
+      ],
+      "cases": [
+        "backend/tests/actions/test_bypass_guard.py::TestBareSdkImport::test_mcp_sdk_only_imported_inside_mcp_client"
+      ]
+    },
+    "[w5] 旁路守卫: MCP 工具的 func 直连传输层(真扫描扫出绕过)": {
+      "tests": [
+        "tests/actions/test_bypass_guard.py"
+      ],
+      "cases": [
+        "backend/tests/actions/test_bypass_guard.py::TestEveryBypassIsDeclared::test_no_undeclared_bypass",
+        "backend/tests/actions/test_bypass_guard.py::TestBypassRegistryHygiene::test_the_real_detector_finds_nothing"
+      ]
+    },
+    "[w5] 出口守卫: 传输层 list_mcp_tools 改名(守卫名单过期)": {
+      "tests": [
+        "tests/actions/test_exit_point_guard.py"
+      ],
+      "cases": [
+        "backend/tests/actions/test_exit_point_guard.py::TestGuardIsNotVacuous::test_transport_function_names_still_exist"
+      ]
+    },
+    "[w6] 编号写侧: 去掉 None 兜底 → checkpoint 反序列化的空态直接抛": {
+      "tests": [
+        "tests/retrieval/test_context_index_numbering_guard.py"
+      ],
+      "cases": [
+        "backend/tests/retrieval/test_context_index_numbering_guard.py::test_numbered_entries_handles_empty_and_none"
+      ]
+    },
+    "[w6] 编号唯一真相源: graph_rag 薄封装不再逐字等价于 context_index": {
+      "tests": [
+        "tests/retrieval/test_context_index_numbering_guard.py"
+      ],
+      "cases": [
+        "backend/tests/retrieval/test_context_index_numbering_guard.py::test_graph_rag_output_equals_context_index"
+      ]
+    },
+    "[w6] 来源标签: 未知来源回落成空串 → [n] () 看起来像格式坏了": {
+      "tests": [
+        "tests/retrieval/test_context_index_numbering_guard.py"
+      ],
+      "cases": [
+        "backend/tests/retrieval/test_context_index_numbering_guard.py::test_unknown_source_label_falls_back_to_raw"
+      ]
+    },
+    "[w6] 重排: 全负分被误判成无信号 → 有效判断被当成后端降级": {
+      "tests": [
+        "tests/retrieval/test_rerank_negative_score_guard.py"
+      ],
+      "cases": [
+        "backend/tests/retrieval/test_rerank_negative_score_guard.py::test_unscored_items_do_not_carry_rerank_score",
+        "backend/tests/retrieval/test_rerank_negative_score_guard.py::test_all_negative_scores_still_rank_by_score"
+      ]
+    },
+    "[w6] 重排: 源码里又出现 index_map.get(i, 0.0) 默认分形态": {
+      "tests": [
+        "tests/retrieval/test_rerank_negative_score_guard.py"
+      ],
+      "cases": [
+        "backend/tests/retrieval/test_rerank_negative_score_guard.py::test_negative_score_item_beats_unscored_item",
+        "backend/tests/retrieval/test_rerank_negative_score_guard.py::test_unscored_items_do_not_carry_rerank_score",
+        "backend/tests/retrieval/test_rerank_negative_score_guard.py::test_source_does_not_reintroduce_zero_default"
+      ]
+    },
+    "[w6] Milvus 过滤: 等值条件退化成 like 子串匹配 → 误命中": {
+      "tests": [
+        "tests/test_metadata_filterable_guard.py"
+      ],
+      "cases": [
+        "backend/tests/test_metadata_filterable_guard.py::TestMetadataIsFilterable::test_filter_expr_uses_fields_that_are_actually_written",
+        "backend/tests/test_metadata_filterable_guard.py::TestMetadataIsFilterable::test_permission_fields_are_all_expressible"
+      ]
+    },
+    "[w6] Milvus 过滤: 漏掉 doc_status 这个权限维度 → 该维度等于没过滤": {
+      "tests": [
+        "tests/test_metadata_filterable_guard.py"
+      ],
+      "cases": [
+        "backend/tests/test_metadata_filterable_guard.py::TestMetadataIsFilterable::test_permission_fields_are_all_expressible"
+      ]
+    },
+    "[w10] 隔离：任务域连接必须落在临时库(不得落到内存库绕过磁盘断言)": {
+      "tests": [
+        "tests/test_api_db_target_guard.py"
+      ],
+      "cases": [
+        "backend/tests/test_api_db_target_guard.py::test_task_repo_connects_to_temp_db"
+      ]
+    },
+    "[7-AJ] 队列竞态：输家任务不再被取消": {
+      "tests": [
+        "tests/tasks/test_queue_race_guard.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_queue_race_guard.py::TestEnqueueRaceWindow::test_race_same_payload_returns_winner_task",
+        "backend/tests/tasks/test_queue_race_guard.py::TestEnqueueRaceWindow::test_race_loser_task_is_cancelled"
+      ]
+    },
+    "[7-AJ] 乐观并发：状态条件被旁路（非执行中的任务也会被改）": {
+      "tests": [
+        "tests/test_chat_task_failure_guard.py"
+      ],
+      "cases": [
+        "backend/tests/test_chat_task_failure_guard.py::TestChatTaskFailureRecorded::test_non_executing_task_is_untouched",
+        "backend/tests/test_chat_task_failure_guard.py::TestChatTaskFailureRecorded::test_done_task_is_untouched"
+      ]
+    },
+    "[8-F] 拒绝后动作不落 REJECTED(账本停在待审批 ⇒ 看起来还在等批)": {
+      "tests": [
+        "tests/actions/test_resume.py"
+      ],
+      "cases": [
+        "backend/tests/actions/test_resume.py::TestRejectedAction::test_rejected_action_settles_and_task_cancels"
+      ]
+    },
+    "[8-F] D-10: 被拒的动作也被盖上执行时间(拒绝路径在账本上说谎)": {
+      "tests": [
+        "tests/tasks/test_action_executed_at_truth.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_action_executed_at_truth.py::test_rejected_action_has_no_executed_at_after_the_approval_is_rejected"
+      ]
+    },
+    "[8-N] user: 前缀不剥(带前缀的 actor 解析不出来)": {
+      "tests": [
+        "tests/tasks/test_display_names.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_display_names.py::TestActorNameResolution::test_n3_user_prefixed_actor",
+        "backend/tests/tasks/test_display_names.py::TestActorNameResolution::test_n3_user_prefixed_actor_with_username"
+      ]
+    },
+    "[8-N] employee actor 不解析成员工显示名(界面摆 employee:hr)": {
+      "tests": [
+        "tests/tasks/test_display_names.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_display_names.py::TestActorNameResolution::test_n3_employee_actor_resolves_to_display_name"
+      ]
+    },
+    "[8-N] 审批列表改用 INNER JOIN(任务行缺失时整条待办消失)": {
+      "tests": [
+        "tests/tasks/test_display_names.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_display_names.py::TestApprovalListCarriesTaskTitle::test_n4_task_title_is_none_when_task_row_missing"
+      ]
+    },
+    "[8-P] 窗口常量改了而字段名没改(字段名在说谎)": {
+      "tests": [
+        "tests/test_promise_honesty.py"
+      ],
+      "cases": [
+        "backend/tests/test_promise_honesty.py::TestEmployeeStatsCarryWindow::test_t1_window_constant_matches_field_names"
+      ]
+    },
+    "[8-X] 审批定案的 CAS 被摘掉(已定案的行可被改写)": {
+      "tests": [
+        "tests/tasks/test_action_family_guard.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_action_family_guard.py::TestDecideIsAtomic::test_已定案的审批单不得被后到的决定改写",
+        "backend/tests/tasks/test_action_family_guard.py::TestDecideIsAtomic::test_并发批准只有一次能落库",
+        "backend/tests/tasks/test_action_family_guard.py::TestSweepIsHonest::test_被人抢先批了的行不得报成过期"
+      ]
+    },
+    "[8-X] 待批集合不再排除已过期的单": {
+      "tests": [
+        "tests/tasks/test_action_family_guard.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_action_family_guard.py::TestPendingSetExcludesExpired::test_待批集合不含已过期的单"
+      ]
+    },
+    "[B0-1] super_agent 巡检心跳: 开关全关也落心跳(零写入纪律失效)": {
+      "tests": [
+        "tests/tasks/test_superagent_patrol_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_superagent_patrol_observability_guard.py::test_all_switches_off_means_no_patrol_heartbeat_written"
+      ]
+    },
+    "[B0-1] super_agent 巡检产出: 一律报没产出": {
+      "tests": [
+        "tests/tasks/test_superagent_patrol_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_superagent_patrol_observability_guard.py::test_patrol_round_reports_produced_truthfully"
+      ]
+    },
+    "[B0-1] super_agent 巡检前置: 前置未满足也不报阻塞原因": {
+      "tests": [
+        "tests/tasks/test_superagent_patrol_observability_guard.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_superagent_patrol_observability_guard.py::test_patrol_snapshot_reports_blocker_when_switch_on_but_not_running"
+      ]
+    },
+    "[B0-2] super_agent 跨任务幂等: 不认血缘(重试子任务重复执行)": {
+      "tests": [
+        "tests/tasks/test_watchdog_retry_idempotency_guard.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_watchdog_retry_idempotency_guard.py::test_watchdog_retry_child_does_not_reexecute_parent_write_action",
+        "backend/tests/tasks/test_watchdog_retry_idempotency_guard.py::test_whole_retry_chain_shares_one_idempotency_namespace"
+      ]
+    },
+    "[B0-2] super_agent 跨任务幂等: 血缘只认直接父任务": {
+      "tests": [
+        "tests/tasks/test_watchdog_retry_idempotency_guard.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_watchdog_retry_idempotency_guard.py::test_whole_retry_chain_shares_one_idempotency_namespace"
+      ]
+    },
+    "[P0-STDIO-1] stdio 动作路径摘掉 call_tool 的超时包装（挂死的 server 挂到永远）": {
+      "tests": [
+        "tests/test_mcp_stdio_timeout.py"
+      ],
+      "cases": [
+        "backend/tests/test_mcp_stdio_timeout.py::TestStdioTimeoutIsEffective::test_hanging_server_returns_within_the_timeout",
+        "backend/tests/test_mcp_stdio_timeout.py::TestTimeoutWrapperIsReal::test_stdio_branch_has_a_timeout_wrapper_around_the_call[call_mcp_tool-call_tool]",
+        "backend/tests/test_mcp_stdio_timeout.py::TestSubprocessIsReaped::test_server_process_is_gone_after_the_timeout"
+      ]
+    },
+    "[P0-STDIO-3] stdio 动作路径把超时上限写成 None（等于没有上限）": {
+      "tests": [
+        "tests/test_mcp_stdio_timeout.py"
+      ],
+      "cases": [
+        "backend/tests/test_mcp_stdio_timeout.py::TestStdioTimeoutIsEffective::test_hanging_server_returns_within_the_timeout",
+        "backend/tests/test_mcp_stdio_timeout.py::TestSubprocessIsReaped::test_server_process_is_gone_after_the_timeout"
+      ]
+    },
+    "[P0-STDIO-5] stdio 工具发现路径摘掉超时包装（起得来但不回话会挂到永远）": {
+      "tests": [
+        "tests/test_mcp_stdio_timeout.py"
+      ],
+      "cases": [
+        "backend/tests/test_mcp_stdio_timeout.py::TestTimeoutWrapperIsReal::test_stdio_branch_has_a_timeout_wrapper_around_the_call[list_mcp_tools-list_tools]"
+      ]
+    },
+    "[4-4c] 承重墙守卫：CI 不再跑承重墙档（承重墙小矩阵没被接回门禁）": {
+      "tests": [
+        "tests/test_wall_matrix_guard.py"
+      ],
+      "cases": [
+        "backend/tests/test_wall_matrix_guard.py::TestCIRunsTheWallSuite::test_ci_runs_the_wall_suite"
+      ]
+    },
+    "[4-4c] 承重墙守卫：名单里合规层那一面被删掉（那面墙不再被验）": {
+      "tests": [
+        "tests/test_wall_matrix_guard.py"
+      ],
+      "cases": [
+        "backend/tests/test_wall_matrix_guard.py::TestWallScopeIsSingleSource::test_the_module_declares_the_same_five_walls"
+      ]
+    },
+    "[4-4c] 承重墙守卫：承重墙口径被写宽到接近全量（「小矩阵」名不副实）": {
+      "tests": [
+        "tests/test_wall_matrix_guard.py"
+      ],
+      "cases": [
+        "backend/tests/test_wall_matrix_guard.py::TestEveryWallHasMutations::test_wall_entries_are_a_small_share_of_the_registry",
+        "backend/tests/test_wall_matrix_guard.py::TestSuiteWallRunMode::test_select_entries_filters_by_wall"
+      ]
+    },
+    "[4-4c] 承重墙守卫：PR 门禁被摘掉（承重墙档退回「只在手动时跑」）": {
+      "tests": [
+        "tests/test_wall_matrix_guard.py"
+      ],
+      "cases": [
+        "backend/tests/test_wall_matrix_guard.py::TestWallSuiteIsARealGate::test_guard_effectiveness_runs_on_pull_request"
+      ]
+    },
+    "[4-4c] 巡检契约：降级占位的 last_patrol_at 写成 False（读不出来被显示成「没巡检过」）": {
+      "tests": [
+        "tests/tasks/test_autonomy_patrol_contract.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_autonomy_patrol_contract.py::test_c2_degraded_source_reports_unknown_not_false"
+      ]
+    },
+    "[4-4c] 巡检契约：降级占位不再声明 degraded（降级被当成正常）": {
+      "tests": [
+        "tests/tasks/test_autonomy_patrol_contract.py"
+      ],
+      "cases": [
+        "backend/tests/tasks/test_autonomy_patrol_contract.py::test_c2_degraded_source_reports_unknown_not_false"
+      ]
+    }
+  }
+}

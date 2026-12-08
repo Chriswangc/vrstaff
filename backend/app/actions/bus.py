@@ -437,23 +437,7 @@ class ActionBus:
                 )
             return self._record(req, level, key, args_blob, STATUS_DENIED, verdict.reason)
 
-        # --- 2.5 投机任务 READ 闸(Super-agent 批次 4) ---
-        #   投机任务 = 只读预跑, 非 READ 动作零容忍。READ 动作零开销(不查库);
-        #   仅当动作要动真格时才查一次任务行。放唯一收口点 = 工具循环怎么
-        #   被 LLM 说服都逃不掉(prompt 约束只是愿望)。
-        if level != "READ" and req.task_id:
-            # 局部导入: agents 包初始化较重, 且避免任何潜在导入环
-            from app.agents.speculative import speculative_read_only_guard
-
-            _spec_reason = speculative_read_only_guard(
-                task_source=self._task_source_of(req.task_id), risk_level=level
-            )
-            if _spec_reason:
-                return self._record(
-                    req, level, key, args_blob, STATUS_DENIED, _spec_reason
-                )
-
-        # --- 3. 风险闸(自审批等) ---
+        # --- 2.5 风险闸(自审批等) ---
         gate = evaluate(
             level,
             has_approval=bool(req.approved_by),
@@ -816,7 +800,7 @@ def _self_check() -> None:  # pragma: no cover - 手工自检
             repo.ensure_schema()
             bus = ActionBus(executor=_executor)
             tid = repo.create_task(
-                title="t", employee_id="hr_assistant", source="manual", created_by="u1"
+                title="t", employee_id="emp_selfcheck", source="manual", created_by="u1"
             )
             # ⭐ 显式标注参数类型: 裸 dict 字面量推断 dict[str, object],
             #   **base 展开进 ActionRequest 时 mypy 报 arg-type (8-AI)

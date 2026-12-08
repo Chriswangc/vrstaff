@@ -222,11 +222,16 @@ def sweep_stalled_tasks(*, now: datetime | None = None) -> dict:
 
 
 def _inflight_task_ids() -> set[str]:
-    """进程内正在执行的任务集合(运行器的并发护栏集合)。"""
-    try:
-        from app.tasks import runner
+    """进程内正在执行的任务集合(harness 运行器的并发护栏集合)。
 
-        return set(runner._INFLIGHT_TASKS)
+    ⚠️ 切片 3：旧的 `app/tasks/runner.py`（单步执行路径）已删除 ⇒
+      在跑的任务集合改读 `harness_run._INFLIGHT_TASKS`（**同一份**护栏，
+      换一份就等于看门狗看不见正在跑的任务 ⇒ 会误判卡死）。
+    """
+    try:
+        from app.tasks import harness_run
+
+        return set(harness_run._INFLIGHT_TASKS)
     except Exception:  # noqa: BLE001 - 读不到就当空集(判据由事件时间兜底)
         return set()
 
@@ -265,11 +270,13 @@ def sweep_expired_speculative(*, now: datetime | None = None) -> list[str]:
     与 stalled 检测独立: 投机任务大多停在 PENDING(后台预跑), 判"超时"
     用 created_at 而不是事件时间。空串/解析不了的时间按未超时处理 ——
     取消是删事实的动作, 宁可漏(下轮再扫)不可错杀。
-    """
-    from app import settings_store
 
-    if not settings_store.is_switch_enabled("super_agent.speculative"):
-        return []
+    ⚠️ 2026-12-06 切片 1: 投机执行机制随旧编排退役, `super_agent.speculative`
+    开关也已摘除 ⇒ 这里**不再有开关闸**。
+      为什么保留这段清理: 库里可能**残留**旧机制建的投机任务
+      （存量数据不会随代码删除而消失）⇒ 超时清理仍要跑。
+      没有投机任务时它是**空转**（扫一遍 PENDING，无 `[投机]` 前缀就跳过）。
+    """
     now = now or datetime.now(UTC)
     ttl = timedelta(hours=settings.SPECULATIVE_TTL_HOURS)
     from app.tasks import repo

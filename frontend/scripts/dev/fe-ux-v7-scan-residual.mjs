@@ -48,7 +48,6 @@ if (residual > 0) {
 /** 样式层里活着的带 -- 的类名 (人写的语义名, 逐条带理由)。 */
 const ALLOWED_DASH = [
   'content--composer',
-  'dag-block-w--fit',
   'obs-autonomy-readpolicy--blocked',
   'obs-autonomy-readpolicy--ok',
   'obs-autonomy-readpolicy--unknown',

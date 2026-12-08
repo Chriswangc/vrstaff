@@ -20,6 +20,8 @@ export default function EmployeesPage() {
       {/* F1: 这层只当 GraphBackdrop 的定位容器 —— 留白/限宽归 .roster-box-p
           (此前两层各带 padding ⇒ 名册水平留白 44px) */}
       <div className="emppage-block-p">
+        {/* ⭐ 切片 1 的**迁移态**由名册组件自己判（app/api/employees 在切片 1
+            被停用 ⇒ 503 + 迁移标记）⇒ 页面壳不重复判，避免两处真相源。 */}
         <EmployeesRoster />
       </div>
     </div>

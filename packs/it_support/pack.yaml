@@ -1,0 +1,203 @@
+# ============================================================
+# VRstaff 领域包：IT 运维助手
+# ============================================================
+# ⭐ 这是**一个垂类的全部声明** —— 人设、知识、岗位、安规、工具、评测。
+#   换垂类 = 换这个目录，**不改任何产品代码**（ADR-0006 决定 1）。
+#
+# ⚠️ 本文件里的安全文案是**逐字迁移**自重构前的
+#   `backend/app/domain/profiles/it_support.py`（599 行 Python 画像）。
+#   迁移而不是重写：泛化的正确性由"重构前后行为完全一致"证明，
+#   而不是由"我觉得这样更好"证明。
+#
+# ⚠️ 关键词与措辞**敏感** —— 评估门禁（条款覆盖率）与
+#   `test_disclaimer_eval_consistency` 都按字面量检查。
+#   改这里的措辞，要同步改评估口径。
+# ============================================================
+
+id: it_support
+name: IT 运维助手
+description: 面向内部员工的 IT 运维知识与数字员工
+
+persona: |
+  你是企业内部 IT 运维主管。
+  你先检索知识库，再作答；答案要给出引用来源编号。
+  资料不足时向用户追问，不要凭空编造。
+  需要人工处理时，明确告知受理组与热线。
+
+welcome:
+  title: 有 IT 问题，问我
+  description: 系统知识 · 故障排查 · 工单指引
+  suggested_questions:
+    - 支付网关有哪些核心功能？
+    - 告警规则怎么配置？
+    - VPN 客户端怎么接入？
+
+knowledge:
+  docs: knowledge
+  graph:
+    schema: kg/schema.yaml
+    seed: kg/seed.json
+
+safety:
+  # ---- 提示条款 ----
+  # ⭐ 常驻条款（always: true）由合规层**确定性保证**每条对外答案都带；
+  #   条件条款（always: false）靠系统提示 + 关键词兜底两层保证。
+  notices:
+    - id: disclaimer
+      always: true
+      text: |
+        以上信息仅供参考，具体以最新技术文档和系统实际配置为准。如有疑问，请联系运维或对应系统负责人。
+
+    - id: ticket_timeline
+      always: false
+      when: 用户询问工单的提交渠道、进度或时效时
+      keywords: [工单, 提交渠道, 进度, 时效, TKT]
+      text: |
+        工单时效：P1 紧急 4 小时内响应，P2 优先 8 小时内响应，普通工单 2 个工作日内处理。
+
+    - id: privacy
+      always: false
+      when: 答案里含被脱敏处理的敏感信息时
+      keywords: [手机号, 银行卡, 身份证, 已脱敏, 已自动隐藏]
+      text: |
+        已自动隐藏您的敏感信息。
+
+  # ---- 保密提示 ----
+  confidential:
+    keywords: [内部系统, 架构设计, 部署拓扑, IP 地址, 数据库配置, 密钥, 生产环境, 内网]
+    notice: |
+      保密提醒：以上内容涉及公司内部系统信息，仅限内部团队使用，不得外传。
+
+  # ---- 脱敏规则 ----
+  # ⚠️ 掩码语义：含 `{0}` = 用命中原文填充（保留首尾）；否则整段替换。
+  # ⚠️ must_mask 是**契约**：启动期逐条验证，有一条没被脱敏就拒绝启动。
+  redaction:
+    rules:
+      # ⚠️⚠️ 顺序与边界**都要对** —— 这是实测踩出来的坑：
+      #   手机号模式 `1[3-9]\d{9}` 不加边界时，会在**身份证号**里匹配到
+      #   "19900307331" 这一段（`1`+`9`+`9`+`\d{4}`+`\d{4}`）⇒
+      #   身份证 11010119900307331X 被改成 110101199****7331X，
+      #   身份证号**照样泄露**。
+      #   ⇒ 加负向边界（前后不能再是数字）+ 把更宽的规则放后面。
+      - name: 身份证
+        pattern: '\d{17}[\dXx]'
+        mask: '***'
+      - name: 银行卡号
+        pattern: '\d{16,19}'
+        mask: '****'
+      - name: 手机号
+        pattern: '(?<!\d)(?P<head>1[3-9]\d)\d{4}(?P<tail>\d{4})(?!\d)'
+        mask: '{head}****{tail}'
+    # ⭐ 脱敏发生后附哪条条款（指向 safety.notices 里的 id）。
+    #   不在这里另写一份文案 —— 条款文本的真相源是 notices，两份会漂。
+    notice_id: privacy
+    must_mask:
+      - 我的手机号是 13812345678
+      - 身份证号 11010119900307331X
+      - 银行卡号 6222021234567890
+
+  # ---- 转人工 ----
+  # ⚠️ 受理组按"问题性质"分流：统一转 IT 服务台会让用户"转了还是找不到人"。
+  transfer:
+    keywords: [转人工, 人工客服, 联系运维, 叫你们运维, 找DBA, DBA组, 人工]
+    # ⭐ "本轮没解决"的信号词（匹配**答案**，不是匹配问题）。
+    #   与上面的 keywords 语义相反：keywords 是"用户要求转人工"，
+    #   unresolved_keywords 是"答案自己说没答上来"。
+    #   ⚠️ 逐字迁移自重构前的 domain/profiles/it_support.py::SAFETY.transfer_keywords
+    unresolved_keywords: [联系运维, 联系IT服务台, 建议联系, 无法解决, 未找到]
+    hotline: "6000"
+    hours: 工作时间 9:00-18:00
+    handoff_text: |
+      好的，正在为您转接 IT 服务台。
+
+      在等待期间，您可以先描述一下问题（涉及的系统、错误码、影响范围），以便工程师更快定位。
+
+      > IT 服务台：内部热线 6000（工作时间 9:00-18:00）
+    groups:
+      - id: helpdesk
+        name: IT 服务台（知识与权限支持）
+        when: 系统功能、配置项、权限与账号类问题
+      - id: ops_support
+        name: IT 服务台（技术支持）
+        when: 系统报错、错误码、服务不可用、性能异常
+      - id: business_ops
+        name: 业务运营组（流程与规则咨询）
+        when: 业务流程、审批链路、发布制度与运维规定
+      - id: ticket_center
+        name: 工单中心（工单受理）
+        when: 工单的提交、进度查询与催办
+      - id: dba
+        name: DBA 组（数据库与生产事故）
+        when: 数据库问题或生产事故，需要直接与 DBA 沟通
+
+employees:
+  - id: it_support
+    name: IT 服务台
+    title: 技术支持工程师
+    description: 系统故障排查 / 权限申请 / 内部系统咨询
+    duties:
+      - 排查系统故障：VPN / 网络 / 应用异常，给出可执行的排查步骤
+      - 解答内部系统操作：系统怎么用、功能在哪、配置怎么改
+      - 办理权限与账号申请：OA / SSO / 业务系统的权限开通指引
+      - 工单受理与流转：判断该走哪类工单、提交到哪个支持组
+      - 内部系统咨询：架构、部署、账号权限等问题的说明
+    instructions: |
+      排障前先确认影响范围，再给出可执行的步骤。
+    handoff_to: [hr_assistant, chief]
+    # ⭐ 绑定的领域工具（规约决策 44 的 `employees[].tools`）：
+    #   IT 服务台绑了**随包携带**的只读取证工具（决策 25）
+    #   ＋ **写操作**的工单工具（切片 3：审批链的载体，EXTERNAL 档）。
+    #   换垂类时这个列表换掉即可 —— 内核不用改。
+    tools: [it_forensics, it_ticketing]
+
+  - id: hr_assistant
+    name: HR 助理
+    title: 人事行政专员
+    description: 入职/转正/请假/报销等人事流程办理
+    duties:
+      - 办理入职流程：材料清单、账号开通、试用期安排
+      - 办理转正流程：条件核对、审批节点、结果通知
+      - 解答请假与考勤：假别规则、审批人、销假流程
+      - 解答薪酬与社保：工资发放日、社保公积金基数与缴纳
+      - 人事制度咨询：假期、考勤、绩效、员工手册条款解释
+    instructions: |
+      办理人事事项时，先确认适用制度与员工类型，再给步骤。
+    handoff_to: [it_support, chief]
+    # ⚠️ **没绑**任何业务系统 ⇒ 这个岗位**没有**领域工具
+    #   （用户故事 28：没绑定业务系统的岗位要如实说明它接不了哪类操作，
+    #    而不是看起来什么都能做）。
+
+# ⭐ 随包携带的 MCP server（决策 25 / 用户故事 9）：
+#   脚本在**包内** `tools/it_forensics.py`（路径相对包根 ⇒ 包可以整体搬走）。
+#   `risk: READ` = 只读、无副作用 ⇒ 不需要审批（但**仍然经 ActionBus 记账**）。
+tools:
+  mcp_servers:
+    - id: it_forensics
+      name: IT 取证工具
+      description: 搜索代码仓、读取文件、查询错误码（只读）
+      risk: READ
+      stdio:
+        command: python
+        args:
+          - tools/it_forensics.py
+    # ⭐⭐ 切片 3：**EXTERNAL 档**的包自带写工具 —— 审批链的**载体**。
+    #
+    # ⚠️ 为什么必须有它（2e-3 删掉四个演示 server 之后的直接后果）：
+    #   整个仓库再没有 EXTERNAL 档工具 ⇒ 「动作停在风险闸上」没有对象
+    #   ⇒ 决策 36「批准后重入当前步骤」只能靠打桩证明，浏览器级审批回归**造不出夹具**。
+    #   ⇒ 这里补一个**领域私有**的工单工具：随包携带、绑给 IT 服务台岗位。
+    #
+    # ⚠️ 风险档**只有一份**（决策 27）：`risk` 会进传输配置的 `config["risk"]`，
+    #   而 ActionBus 读的就是那一份 ⇒ EXTERNAL ⇒ **每条必审批**。
+    #   （同一个 server 里的只读工具也会被拦 —— server 级风险档的既有语义。）
+    - id: it_ticketing
+      name: IT 工单工具
+      description: 提交 IT 工单（对外副作用 ⇒ 每条必审批）、列出已提交工单
+      risk: EXTERNAL
+      stdio:
+        command: python
+        args:
+          - tools/it_ticketing.py
+
+eval:
+  golden_set: eval/golden.yaml

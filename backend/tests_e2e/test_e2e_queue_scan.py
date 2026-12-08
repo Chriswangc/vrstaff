@@ -26,7 +26,15 @@ import uuid
 
 import pytest
 
-pytestmark = [pytest.mark.e2e, pytest.mark.llm]
+pytestmark = [
+    pytest.mark.e2e,
+    pytest.mark.llm,
+    # ⭐ 切片 3（2026-12-07）：迁移期结束（`DISABLED_PATHS` 为空）⇒
+    #   事件入口与队列巡检**已恢复** ⇒ 摘掉切片 1 的 xfail marker
+    #   （strict=False 会在功能回来时报 XPASS 提醒 ⇒ 现在已摘）。
+    #   ⭐ 切片 4：停用闸门机制**已彻底摘除** ⇒ 端点一律先走鉴权；
+    #   「闸门不许复活」由 `tests/test_migration_gate_retired_guard.py` 守。
+]
 
 
 def _hook_payload(goal: str, event_id: str) -> dict:

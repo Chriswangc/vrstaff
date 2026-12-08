@@ -48,16 +48,23 @@ logger = logging.getLogger(__name__)
 
 def _server_executor(server_id: str):
     """按动作行上的 server_id 重建执行器。**惰性解析**: 查不到在调用时抛,
-    让 ActionBus 把它记成 FAILED(带清晰 error), 而不是在恢复入口崩。"""
+    让 ActionBus 把它记成 FAILED(带清晰 error), 而不是在恢复入口崩。
+
+    ⭐ 配置来自**包**（规约决策 49/65/80：server 的归属随包走，
+    不再有数据库副本）⇒ 与拓展页显示的是**同一份**。
+    """
 
     def _exec(tool_name: str, args: dict) -> str:
-        from app.api.extensions import get_by_id
+        from app.packs.runtime import get_active_pack
+        from app.packs.toolbinding import server_binding
         from app.retrieval.mcp_client import make_server_executor
 
-        ext = get_by_id(server_id) if server_id else None
-        if ext is None or not getattr(ext, "enabled", True):
-            raise RuntimeError(f"扩展源 {server_id or '(空)'} 不存在或已停用, 动作无法执行")
-        return make_server_executor(ext.config)(tool_name, args)
+        binding = server_binding(get_active_pack(), server_id) if server_id else None
+        if binding is None or binding.error:
+            raise RuntimeError(
+                f"扩展源 {server_id or '(空)'} 不存在或不可用, 动作无法执行"
+            )
+        return make_server_executor(binding.config)(tool_name, args)
 
     return _exec
 
@@ -87,11 +94,18 @@ def _replay(bus_cache: dict, row: dict, requested_by: str, approved_by: str | No
 
 
 def resume_after_decision(task_id: str, *, actor: str = "approver") -> dict:
-    """审批定案后的恢复入口: 批准 → 重放; 拒绝 → 落账; 然后尝试收敛任务。
+    """审批定案后的恢复入口: 批准 → 重放 + 重入当前步骤; 拒绝 → 落账 + 取消。
 
     由 POST /api/approvals/{id} 在 decide_approval 成功后调用; 也供定时
     巡检对"已批但没跑"的遗留动作做兜底。幂等: 重放命中总线幂等键, 重复
     调用不会重复执行任何动作。
+
+    ⭐ 决策 36 的口径（切片 3）：
+      · **批准** ⇒ 动作重放（经 ActionBus，副作用只发生一次）+
+        **重入当前步骤**（全新上下文；已批动作的结果从动作账本读）。
+        重入由 `app/tasks/harness_run.reenter_after_approval` 驱动。
+      · **拒绝** ⇒ 动作落 REJECTED；没有别的待审动作 ⇒ 任务 **CANCELLED**
+        （拒绝是"这条路被封了"，FAILED 是"努力过没成"，审计上必须可区分）。
     """
     task = repo.get_task(task_id)
     if task is None:
@@ -104,8 +118,6 @@ def resume_after_decision(task_id: str, *, actor: str = "approver") -> dict:
             "settled": [],
             "final": {"task_id": task_id, "skipped": "already_terminal"},
         }
-
-    from app.tasks.runner import finalize_task
 
     resumed: list[dict] = []
     settled: list[dict] = []
@@ -139,15 +151,17 @@ def resume_after_decision(task_id: str, *, actor: str = "approver") -> dict:
             settled.append({"action_id": row["id"], "status": "REJECTED"})
         # pending / expired: 仍在等人批, 不动
 
-    # 有被拒动作且没有别的在等 → 任务按计划走 CANCELLED(WAITING_APPROVAL→CANCELLED
-    # 是转移表里的合法迁移)。拒绝走的是取消而不是 FAILED: FAILED 是"努力过没成",
-    # 被拒是"这条路被封了", 语义不同, 审计上必须可区分。
+    # 有被拒动作且没有别的在等 → 任务 CANCELLED(WAITING_APPROVAL→CANCELLED
+    # 是转移表里的合法迁移)。
     if settled and not _still_pending(task_id):
         cancelled = _cancel_on_rejection(task_id, actor=actor)
         if cancelled is not None:
             return {"resumed": resumed, "settled": settled, "final": cancelled}
 
-    final = finalize_task(task_id, actor=actor)
+    # ⭐ 批准 ⇒ **重入当前步骤**（决策 36）—— 不是"直接判完成"。
+    from app.tasks.harness_run import reenter_after_approval
+
+    final = reenter_after_approval(task_id, actor=actor)
     return {"resumed": resumed, "settled": settled, "final": final}
 
 
@@ -158,8 +172,23 @@ def _still_pending(task_id: str) -> bool:
 
 
 def _cancel_on_rejection(task_id: str, *, actor: str) -> dict | None:
+    """被拒且没有别的在等 ⇒ 任务 CANCELLED（决策 36）。
+
+    ⭐⭐ **分叉口径只有一个真相源**：`app/tasks/harness.py::approval_transition`
+    （纯函数）说了算 —— 这里**不许**再自己写一份「拒绝 ⇒ cancel」的判断。
+    为什么要钉死：切片 4 · 4-2 摘掉死代码时发现，这里曾经与
+    `app/tasks/harness_run.py::cancel_after_rejection` **各写一份**拒绝分支
+    ⇒ 改了一处、另一处不动 ⇒ 两套口径悄悄分叉。
+    ⇒ 现在活路径只有这一条，且它**必须**问那个纯函数。
+    """
     from app.tasks import queue as task_queue
+    from app.tasks.harness import APPROVAL_CANCEL, approval_transition
     from app.tasks.state_machine import TaskStatus
+
+    branch, reason = approval_transition("rejected")
+    if branch != APPROVAL_CANCEL:
+        # 纯函数改了口径（不再是 cancel）⇒ 这里不许自作主张 ⇒ 返回 None 让人来查。
+        return None
 
     status = (repo.get_task(task_id) or {}).get("status") or ""
     if status != TaskStatus.WAITING_APPROVAL.value:
@@ -169,10 +198,10 @@ def _cancel_on_rejection(task_id: str, *, actor: str) -> dict | None:
         from_status=TaskStatus.WAITING_APPROVAL.value,
         to_status=TaskStatus.CANCELLED.value,
         actor=actor,
-        reason="存在被拒动作, 任务取消",
+        reason=reason,
     ):
         return None
-    repo.set_result(task_id, {"verdict": "审批被拒, 任务取消"}, finished=True)
+    repo.set_result(task_id, {"verdict": reason}, finished=True)
     task_queue.release(task_id, outcome="cancelled")
     return {"task_id": task_id, "status": TaskStatus.CANCELLED.value}
 
@@ -183,13 +212,21 @@ if __name__ == "__main__":  # pragma: no cover - 手工自检
     from pathlib import Path
 
     problems: list[str] = []
+    # ⭐ 2026-12-08（切片 4 · 4-7）：这里原先是
+    #   `TemporaryDirectory(..., ignore_cleanup_errors=True)` —— 因为当时
+    #   **根因未定位**（临时库删不掉 ⇒ 自检在报结论之前就崩 ⇒ 死剧本）。
+    #   ⇒ 根因已定位并修掉（`app/api/conversation.py::_ConnMgr.ensure_db`
+    #   的**提前 return 路径不关连接** ⇒ 每次 `get_db()` 漏一个连接
+    #   ⇒ 文件被锁）⇒ 这里恢复**真口径**：清理失败就该红，不该被吞掉。
     with tempfile.TemporaryDirectory(prefix="vrstaff_resume_") as tmp:
         with repo.using_db(str(Path(tmp) / "resume.db")):
             repo.ensure_schema()
-            # 打桩执行器解析: 自检环境没有真实的 extensions 表 / MCP 传输,
-            # 不打桩的话 _server_executor 会因"扩展源不存在"把动作记 FAILED
+            # 打桩执行器解析: 自检环境没有真实的包 / MCP 传输,
+            # 不打桩的话 _server_executor 会因"server 不存在"把动作记 FAILED
             # —— 那是打桩缺失, 不是被测逻辑的信号。
-            import app.api.extensions as ext_mod
+            # ⭐ 切片 2: server 配置来自**包**（不再是 extensions 表）
+            #   ⇒ 打桩点也搬到 `app.packs.toolbinding.server_binding`。
+            import app.packs.toolbinding as binding_mod
             import app.retrieval.mcp_client as mcp_mod
             from app.tasks import state_machine as sm
 
@@ -199,13 +236,35 @@ if __name__ == "__main__":  # pragma: no cover - 手工自检
                 seen.append(f"resume:{t}")
                 return "TKT-1"
 
-            ext_mod.get_by_id = lambda ext_id: type(
-                "Ext", (), {"id": ext_id, "enabled": True, "config": {}}
+            binding_mod.server_binding = lambda pack, server_id: type(
+                "Binding", (), {"server_id": server_id, "config": {}, "error": ""}
             )()
             mcp_mod.make_server_executor = lambda config: _stub_mcp_executor
 
             tid = repo.create_task(
-                title="t", employee_id="hr", source="manual", created_by="u1"
+                title="t", employee_id="emp_selfcheck", source="manual", created_by="u1"
+            )
+            # ⭐ 夹具的计划：**一步，且已经通过**。
+            #   为什么要有它（切片 4 · 4-7 修的过期期望）：
+            #     切片 3 之后 `harness_run._finalize` 有「**计划没全通过不许判 DONE**」
+            #     这条承重闸 ⇒ 自检原来建的任务**没有计划** ⇒ 批准后重入时
+            #     必然落到 FAILED ⇒ 自检**永远红**（= 过期剧本，不是产品缺陷）。
+            #   ⇒ 现在给一个「步骤已通过」的计划 ⇒ 重入时 `next_step` 返回 None
+            #     ⇒ 直接进 VERIFYING ⇒ 按契约收敛到 **DONE** ✔
+            #     （自检要验的是「批准 ⇒ 动作重放 + 任务收敛」，不是「工作者怎么跑」）。
+            repo.set_plan(
+                tid,
+                {
+                    "steps": [
+                        {
+                            "index": 1,
+                            "title": "自检步",
+                            "acceptance": "动作已执行",
+                            "status": "passed",
+                            "summary": "自检夹具：这一步视为已完成",
+                        }
+                    ]
+                },
             )
             repo.compare_and_set_status(tid, from_status="PENDING", to_status="PLANNING")
             repo.compare_and_set_status(tid, from_status="PLANNING", to_status="PLANNED")
@@ -224,7 +283,7 @@ if __name__ == "__main__":  # pragma: no cover - 手工自检
                 ActionRequest(
                     task_id=tid,
                     tool_name="notify",
-                    args={"to": "finance"},
+                    args={"to": "team_selfcheck"},
                     server_id="ext_x",
                     declared_risk="EXTERNAL",
                     requested_by="u1",
@@ -247,6 +306,10 @@ if __name__ == "__main__":  # pragma: no cover - 手工自检
                 problems.append(f"审批没有落 approved: {decision['status']}")
 
             result = resume_after_decision(tid)
+            # ⚠️ 这里的期望是**现行契约**（切片 4 · 4-7 已按契约重写夹具）：
+            #   批准 ⇒ 动作重放（EXECUTED）+ 任务收敛到 DONE
+            #   （夹具的计划是「一步已通过」⇒ 按「计划没全通过不许判 DONE」这条闸，
+            #     DONE 是**唯一**正确的终态 ⇒ 判据不是放宽，是对准）。
             if result["final"].get("status") != "DONE":
                 problems.append(f"批准恢复后任务应 DONE, 实际 {result}")
             if not seen:

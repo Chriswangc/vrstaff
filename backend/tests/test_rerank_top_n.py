@@ -59,11 +59,9 @@ def test_hybrid_retrieve_uses_configured_top_n(monkeypatch):
 
     monkeypatch.setattr(graph_rag, "get_chroma_store", lambda: _fake_store(15))
     monkeypatch.setattr(graph_rag, "get_bm25", lambda: MagicMock(search=lambda q, top_k=20: []))
-    monkeypatch.setattr(graph_rag, "search_weknora", lambda q: [])
     monkeypatch.setattr(graph_rag, "get_neo4j_driver", lambda: MagicMock())
     monkeypatch.setattr(graph_rag, "get_entity_neighbors_batch", lambda *a, **k: {})
     monkeypatch.setattr(graph_rag.reranker, "rerank", _spy_rerank)
-    monkeypatch.setattr("app.api.extensions.list_enabled", lambda: [])
 
     out = graph_rag.hybrid_retrieve("q", [], permitted_doc_ids=["d1"])
 

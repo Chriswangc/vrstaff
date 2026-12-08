@@ -4,7 +4,7 @@
 作用: 教学替身客户端 — 无 key 时让 5 个 demo 完整展示判定层逻辑
 级别: L5 结构化判定
 对应 SPEC: 判定层教学
-对比课程: L0 app/utils/decision_client.py (真实传输层)
+对比课程: L5 判定层自足副本 _impl/decision_client.py (本包自己的传输层)
 
 设计思路:
   1. 为什么要替身而不是直接用真实客户端?
@@ -17,15 +17,15 @@
         换真实客户端时 demo 逻辑一行都不用改。
   3. ⭐ 构造数据里**故意混入低置信项** (如 "这个流程怎么走" 的 0.41),
         让 demo 能真实演示置信门控回落, 而不是清一色 0.9 的漂亮数字。
-  4. 想看真实效果: 配置 DASHSCOPE_API_KEY + JUDGMENT_ENABLED=true 后,
-     把各 demo 里的 demo_client 换成 get_decision_client() 即可 ——
+  4. 想看真实效果: 配置 DASHSCOPE_API_KEY 后, 把各 demo 里的 demo_client
+     换成 _impl.decision_client.get_decision_client() 即可 ——
      路由逻辑完全一致, 只有答案来源不同。
 ================================================================
 """
 
 from __future__ import annotations
 
-from app.utils.decision_client import DecisionResult
+from app.learn.l5_typed_judgment._impl.decision_client import DecisionResult
 
 # 显式标注: 别让人误以为是真实模型输出
 DEMO_TAG = "[演示数据 · 非真实模型输出]"

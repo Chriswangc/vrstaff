@@ -34,8 +34,11 @@ const FINANCE: EmployeeItem = {
   avatar: 'finance',
   status: 'busy',
   capabilities: [
-    { server_id: 'finance_server', name: '财务系统 (demo)', risk: 'DESTRUCTIVE' },
-    { server_id: 'hr_server', name: 'HR 事务系统', risk: 'EXTERNAL' },
+    // ⚠️ 2026-12-07 切片 2 · 2e-3: 这里**不再**用已删除的演示 server id
+    //   （finance_server / hr_server 已随删除清单退场）⇒ 换成中性的夹具 id,
+    //   但**"(demo)" 字面量必须留着** —— 它才是这条用例要考的东西。
+    { server_id: 'demo_server', name: '演示业务系统 (demo)', risk: 'DESTRUCTIVE' },
+    { server_id: 'partner_server', name: '演示协作系统', risk: 'EXTERNAL' },
   ],
   duties: [],
   work_state: 'running',
@@ -79,9 +82,9 @@ describe('能力 chip: 演示标记走 DemoBadge, 颜色中性 (设计 P0-11)', 
   it('⭐⭐⭐ 演示能力挂 DemoBadge (R-8: 演示数据必须带角标)', () => {
     render(<EmployeesRoster />)
     const chip = [...document.querySelectorAll('.roster-cap-chip')].find((el) =>
-      (el.textContent ?? '').includes('财务系统'),
+      (el.textContent ?? '').includes('演示业务系统'),
     )
-    expect(chip, '没找到「财务系统」那条能力 chip').toBeTruthy()
+    expect(chip, '没找到「演示业务系统」那条能力 chip').toBeTruthy()
     expect(
       chip?.querySelector('[data-testid="demo-badge"]'),
       '演示能力没有挂 DemoBadge ⇒ 演示数据会被当成真数据',
@@ -99,7 +102,7 @@ describe('能力 chip: 演示标记走 DemoBadge, 颜色中性 (设计 P0-11)', 
       ).not.toMatch(/color\s*:/)
     }
     // 风险档信息没丢: 仍在 title 里
-    const demoChip = chips.find((el) => (el.textContent ?? '').includes('财务系统'))
+    const demoChip = chips.find((el) => (el.textContent ?? '').includes('演示业务系统'))
     expect(demoChip?.getAttribute('title') ?? '').toContain('风险档')
   })
 })

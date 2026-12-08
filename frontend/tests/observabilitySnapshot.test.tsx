@@ -22,8 +22,13 @@
  *   迟早漂。这里只做源码层做不到的事: **看渲染结果**。
  *
  * ⚠️ 断言纪律:
- *   · **不写死数字**: 「用例总数」的真值从 `specs/evaluation-golden-set.json`
- *     现读 (两个独立来源) ⇒ 金标集变了它自动跟着变, 不会假红。
+ *   · **不写死数字**: 「用例总数」的真值从**包**声明的黄金集
+ *     (`packs/it_support/eval/golden.yaml`) 现读 (两个独立来源)
+ *     ⇒ 金标集变了它自动跟着变, 不会假红。
+ *     ⚠️ 前端**没有 yaml 解析器** ⇒ 这里读的是该文件里的 `meta.total` 标量;
+ *       那条标量与**实际条数**是否一致由后端守卫
+ *       (`tests/docs/test_docs_match_code.py::test_pack_golden_meta_total_matches_actual_count`)
+ *       守着 ⇒ 标量撒谎 ⇒ 面板的数字撒谎, 且一定会红。
  *   · **不写死业务文案**: 用 `data-testid` 的**稳定语义键**定位
  *     (`golden-metric-value-total`), 不去匹配中文标签。
  *   · **断言"看不见"而非"不存在"** 同族: 这里断言的是"渲染出来的文件都存在",
@@ -59,12 +64,27 @@ vi.mock('../src/api/traces', () => ({
 const ObservabilityPage = (await import('../src/components/pages/ObservabilityPage')).default
 
 const TESTS_DIR = __dirname
-const GOLDEN_JSON = join(__dirname, '..', '..', 'specs', 'evaluation-golden-set.json')
+const GOLDEN_YAML = join(
+  __dirname,
+  '..',
+  '..',
+  'packs',
+  'it_support',
+  'eval',
+  'golden.yaml',
+)
 
-/** 金标集**真值**条数 —— 推导侧来源 (与面板里写的那个数字是两个独立来源)。 */
+/**
+ * 金标集**真值**条数 —— 推导侧来源 (与面板里写的那个数字是两个独立来源)。
+ *
+ * ⭐ 读 `meta.total` 标量而不是逐条数 cases: 前端没有 yaml 解析器。
+ *   该标量与**实际条数**的一致性由后端守卫守着 ⇒ 它撒谎一定会红。
+ */
 function goldenTruth(): number {
-  const data = JSON.parse(readFileSync(GOLDEN_JSON, 'utf-8')) as { golden_set?: unknown[] }
-  return (data.golden_set ?? []).length
+  const text = readFileSync(GOLDEN_YAML, 'utf-8')
+  const m = text.match(/^\s*total:\s*(\d+)\s*$/m)
+  if (!m) throw new Error(`没读到 ${GOLDEN_YAML} 的 meta.total ⇒ 判据失明`)
+  return Number(m[1])
 }
 
 /**

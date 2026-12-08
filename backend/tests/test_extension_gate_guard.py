@@ -5,11 +5,15 @@ test_extension_gate_guard.py — 「扩展源闸门」的**静态**断言层
 
 背景 (2026-10-24 批次 7-AB / 7-AD 实测):
 
-  第五路(扩展源召回) 与 agent 工具注册中心 都靠
-  `app.api.extensions.list_enabled()` 决定"要不要真跑扩展源",
-  而 extensions 表被 `_ensure_extensions_table()` **播种了 4 个 enabled=1 的
-  内置 demo MCP server** ⇒ 每次检索 / 每次员工节点建工具 ⇒ 逐个真跑
-  ⇒ 每个拉起一个 **stdio 子进程**。
+  agent 工具注册中心 靠"扩展源清单"决定"要不要真跑扩展源"。
+  ⚠️ 切片 2 · 2d 之后清单的真身换成了**领域包**
+  （`app.packs.toolbinding.server_configs(pack)`）⇒ 闸门也换目标
+  （`no_extensions` → `no_domain_servers`）⇒ 这道闸门**继续有效**。
+
+  ⚠️ 切片 1 之后: 扩展源**不再参与检索**（WeKnora 路 / API 扩展源路 /
+     MCP 的检索源身份都被删了）; 切片 2 · 2d 之后 extensions 表与它的种子
+     也下线了 ⇒ 清单改由**领域包**给出 ⇒ 这道闸门**继续有效**,
+     不是随功能一起删的死规则。
 
   全量实测: 整个 `backend/tests` 共拉起 **108 次**子进程 ——
   其中 **70 次是「意外」**(6 个文件 / 17 条测试), 38 次是合法的。
@@ -31,7 +35,7 @@ test_extension_gate_guard.py — 「扩展源闸门」的**静态**断言层
        几乎抵掉省下的 ~84 秒 —— 在经济上也不成立。
 
   ✅ 定稿: **局部预防 + 全局检测**
-     ① 局部: 6 个「意外」文件各带一个**模块级** autouse 闸门
+     ① 局部: 每个「意外」文件各带一个**模块级** autouse 闸门
         (文件级 fixture 晚于 `_reset_app_modules` ⇒ 补丁打在活着的对象上;
           实测 `list_enabled()` 返回空)。
      ② 全局: 会话级在**第三方包** `mcp.client.stdio.stdio_client` 上装
@@ -45,7 +49,7 @@ test_extension_gate_guard.py — 「扩展源闸门」的**静态**断言层
 
 本文件钉住的不变量:
 
-  1. ⭐ 6 个「意外」文件必须各自带**模块级**闸门
+  1. ⭐ 每个「意外」文件必须各自带**模块级**闸门
      (局部闸门被摘掉时, 运行时那条由全局检测兜底, 这里再钉一道。)
 
   2. ⭐ 豁免白名单 ↔ 实际 marker 用法**对账**
@@ -75,10 +79,7 @@ ALLOWED_OPT_OUT_FILES: tuple[str, ...] = (
     # 真实 stdio MCP server 本体 + 动作总线的真实通路
     "actions/test_workspace_server.py",
     "actions/test_real_mcp_path.py",
-    "actions/test_demo_mcp_servers.py",
     "actions/test_shell_server.py",
-    # 第五路的**能力探测**（真的起子进程问"这个 server 是不是检索源"）
-    "test_mcp_retrieval_capability.py",
     # 扩展源状态必须是真的（探活要真起子进程）
     "test_extension_status_truth.py",
     # stdio 传输的**客户端超时**（2026-12-04 P0）: 真起一个挂死的子进程,
@@ -86,14 +87,20 @@ ALLOWED_OPT_OUT_FILES: tuple[str, ...] = (
     "test_mcp_stdio_timeout.py",
 )
 
-#: ⭐ 6 个「意外」文件 —— 2026-10-24 全量审计实测每个都起过 MCP 子进程。
+#: ⭐ 「意外」文件 —— 2026-10-24 全量审计实测每个都起过 MCP 子进程。
+#:
+#: ⚠️ 2026-12-06 (切片 1 台账 F): 这份清单**随文件本身的增删而增删** ——
+#:   · graph/test_employee_nodes.py —— 随旧编排整体删除 ⇒ 条目移除;
+#:   · test_state_get_default_trap.py —— 已改写成内核版, 不再触碰扩展源
+#:     ⇒ 它不再起子进程 ⇒ 条目移除。
+#:   判据: 清单里**只留当前真实存在、且仍会真起扩展源**的文件。
+#:   留着已删文件 ⇒ 守卫去读不存在的路径 (FileNotFoundError, 报错点离根因很远);
+#:   留着已改写的文件 ⇒ 给一条**不存在的风险**发通行证, 清单名不副实。
 FILES_WITH_LOCAL_GATE: tuple[str, ...] = (
     "test_chat_retrieval_filter.py",
     "test_graph_rag.py",
     "test_graph_rag_extra.py",
-    "graph/test_employee_nodes.py",
     "agents/test_employee_retrieval_results_guard.py",
-    "test_state_get_default_trap.py",
 )
 
 #: marker 的**精确**用法。⚠️ 必须是「赋值」形态, 不能只搜子串 ——
@@ -122,22 +129,27 @@ def _files_using_marker() -> set[str]:
 
 
 def _local_gate_present(path: Path) -> bool:
-    """该文件里有没有「模块级 autouse 闸门 + 调 no_extensions()」。"""
+    """该文件里有没有「模块级 autouse 闸门 + 调 no_domain_servers()」。
+
+    ⭐ 切片 2 · 2d: 闸门的目标从 **extensions 表**换成了**领域包**
+      （`no_extensions` → `no_domain_servers`）⇒ 判据里的调用名必须跟着换,
+      否则闸门被摘掉时这条守卫**照样绿**（它找的是一个已经不存在的名字）。
+    """
     text = path.read_text(encoding="utf-8-sig")
     has_fixture = "def _no_extension_sources(" in text
-    has_call = "no_extensions()" in text
+    has_call = "no_domain_servers()" in text
     return has_fixture and has_call
 
 
 # ============================================================
-# 1. 6 个「意外」文件必须各自带局部闸门
+# 1. 「意外」文件必须各自带局部闸门
 # ============================================================
 
 
 def test_unexpected_spawn_files_have_local_gate():
-    """⭐ 6 个实测起过子进程的文件, 各自必须带**模块级**闸门。
+    """⭐ 实测起过子进程的文件, 各自必须带**模块级**闸门。
 
-    ⭐ 为什么这 6 个不放进**全局**闸门:
+    ⭐ 为什么这些文件不放进**全局**闸门:
       - conftest 级 autouse 的补丁活不过 `_reset_app_modules`（实测失效）;
       - 全局闸门还要每用例 import app.api.extensions（≈30ms × 2700 ≈ 80 秒）,
         几乎抵掉省下的 ~84 秒 —— 在经济上不成立。

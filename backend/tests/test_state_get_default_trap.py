@@ -1,455 +1,290 @@
 """
 ================================================================
-测试: state.get(k, default) 的默认值拦不住 None
+模块名: test_state_get_default_trap.py
+作用: `state.get(k, default)` 的默认值拦不住 None
 对应规约: AGENTS.md §11.2 — "本项目已踩 6 次" 的陷阱
+================================================================
 
 ⭐ 这个文件是 §11.2 修复的"REGRESSION 守门"。
-AGENTS.md §11.2 的"已修位置"里曾写 `agents/knowledge.py` 已修,
-但实际文件里 4 个业务 agent + 1 个 safety agent + 1 个 fusion agent
-全部仍然是 `state.get(k, default)` 形态, 与 §11.2 的教导完全相反 —
-文档自欺。这是修复它们之前的状态。
 
 不变量 (本文件守住):
-  agents 把 None 值透传到下游 (grounded_retrieve / dict unpack) 时,
-  任何下游都不应收到 None, 也不应抛 TypeError。下游应当收到 [] 或 {}。
+  节点把 None 值透传到下游时, 任何下游都不应收到 None, 也不应抛 TypeError。
+  下游应当收到 [] 或 {}。
   原因: §11.2 — LangGraph state 天然长这样, 节点声明了某键但没赋值 →
-         键就在, 值为 None。`d.get(k, default)` 在键存在但值为 None 时
-         **仍返回 None**。
+       键就在, 值为 None。`d.get(k, default)` 在键存在但值为 None 时
+       **仍返回 None**。
+
 ================================================================
+切片 1 的落点迁移(2026-12-06)
+================================================================
+  旧落点: `app/agents/`（4 个业务 agent + safety + fusion）
+          + `app/domain/employees.py`（岗位档案）
+  新落点: `app/kernel/`（3 个节点）+ `app/packs/`
+          + `app/ingestion/`（不变）
+
+  ⭐ 旧实现里的具体踩坑点（`dict(state.get('agent_outputs', {}))` 在值为
+     None 时 = `dict(None)` = TypeError）**在切片 1 里已经无处可守** ——
+     `agent_outputs` 这个键本身不存在了（消息流是唯一事实来源）。
+
+  ⇒ 但 §11.2 这条**形态**纪律仍然成立, 且仍在新代码里有活的落点:
+     · 内核节点的 `state.get(...)` 一律必须是 `(state.get(k) or default)` 形态
+     · `app/ingestion/extractor.py` 的 None 容错（与旧编排无关，一直有效）
+     · `app/packs/employees.py` 的派生（包声明缺字段时不炸）
 """
 
 from __future__ import annotations
 
-import os
-import sys
-from unittest.mock import MagicMock, patch
+import re
+from pathlib import Path
 
 import pytest
 
-from tests._hermetic import no_extensions
-
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-
-
-# ⭐ 测试期「没配扩展源」闸门（批次 7-AD）—— 本文件实测会拉起 MCP stdio
-#   子进程: 诊断路径真连 Milvus + 第五路逐个真跑内置 demo MCP server
-#   ⇒ 每个拉起一个 stdio 子进程(2026-10-24 全量审计: 整个 backend/tests
-#   共 108 次, 其中 70 次是「意外」)。
-#   本文件测的不是扩展源 ⇒ 清单置空(语义 = "没配扩展源")。
-#   ⭐ 为什么闸门在**文件里**不在 conftest 里: conftest 的
-#   `_reset_app_modules` 每个用例前后把 sys.modules 里的 app.* 整个清掉
-#   ⇒ conftest 级 autouse 装在 app.* 上的补丁**活不过一个用例**
-#   (实测: 补丁装上了, 下一个用例模块对象被换掉, 补丁随旧对象被丢弃)。
-#   文件级 fixture 晚于它 ⇒ 补丁打在**活着的**模块对象上。
-#   详见 tests/test_mcp_spawn_guard.py。
-@pytest.fixture(autouse=True)
-def _no_extension_sources():
-    """测试期默认「没配扩展源」⇒ 第五路不起 MCP 子进程。"""
-    with no_extensions():
-        yield
+BACKEND_ROOT = Path(__file__).resolve().parents[1]
+APP_DIR = BACKEND_ROOT / "app"
 
 
 # ============================================================
-# 4 个业务 agent + 它们的入口符号
-# (knowledge 用模块级函数, 其余用类)
-# ============================================================
-BUSINESS_AGENTS = [
-    # (module_path, entry_symbol, expected_output_key, agent_name_for_log)
-    ("app.agents.knowledge", "_run_knowledge_sync", "knowledge", "KnowledgeAgent"),
-    ("app.agents.business", "BusinessAgent", "business", "BusinessAgent"),
-    ("app.agents.claim", "ClaimAgent", "claim", "ClaimAgent"),
-    ("app.agents.troubleshoot", "TroubleshootingAgent", "troubleshoot",
-     "TroubleshootingAgent"),
-]
-
-
-def _state_with(entities=None, agent_outputs=None, safety_checks=None):
-    """构造一个 §11.2 触发场景的 state：字段在 dict 中存在但值为 None。"""
-    return {
-        "messages": [MagicMock(content="test", type="human")],
-        # ⚠️ 关键: 键在、值是 None —— 正是 §11.2 描述的陷阱
-        "entities": entities,
-        "intent": "knowledge",
-        "agent_outputs": agent_outputs,
-        "safety_checks": safety_checks,
-        "permitted_doc_ids": [],
-        "user_id": "u_test",
-        "user_roles": ["viewer"],
-        "diagnostic_resume_used": True,  # 避免 troubleshoot 进 gate 路径
-    }
-
-
-def _spy_grounded_retrieve(captured: dict, high_risk: bool = True):
-    """spy 形态: 把透传参数收进 captured, 返回高风险短路结果避免打 LLM。"""
-    def _spy(**kwargs):
-        captured["grounded_retrieve"] = kwargs
-        return {
-            "is_high_risk": high_risk,
-            "has_results": not high_risk,
-            "context_text": "",
-            "merged": [],
-            "doc_results": [],
-            "retrieval_results": {},
-        }
-    return _spy
-
-
-def _invoke_agent(module_path, entry_symbol, state):
-    """跑指定 agent，patch 掉 grounded_retrieve + get_llm + 诊断子调用。
-
-    ⚠️ 必须 patch **模块属性**：4 个 agent 都在模块级 import grounded_retrieve，
-    函数体内按全局名查找（不是函数内延迟 import）。
-    """
-    import importlib
-
-    mod = importlib.import_module(module_path)
-    if entry_symbol.startswith("_"):
-        fn = getattr(mod, entry_symbol)
-    else:
-        agent = getattr(mod, entry_symbol)()
-        fn = agent.__call__
-
-    captured = {}
-    spy = _spy_grounded_retrieve(captured)
-
-    # troubleshoot 还会调 DiagnosticAgent；走 KB 命中分支不让它进
-    with (
-        patch.object(mod, "grounded_retrieve", spy),
-        patch.object(mod, "get_llm", MagicMock()),
-    ):
-        result = fn(state)
-
-    return result, captured
-
-
-# ============================================================
-# T1: 4 个业务 agent 在 entities=None 时不能炸
+# ① 形态守卫: 生产路径下不许出现 `state.get(k, default)`
 # ============================================================
 
-def test_business_agents_survive_entities_none():
-    """§11.2: 4 个业务 agent 在 entities=None 时必须：
-    1. 不抛任何异常
-    2. 透传给 grounded_retrieve 的 linked_entities 必须是 []，**不是 None**
+#: §11.2 的扫描口诀: `.get("k", {})` / `.get("k", [])` 形态。
+#:
+#: ⚠️ 必须用 **negative lookahead** 跳过 `.get(k, default) or default` 形态
+#:   （那种已经修对了: None 会被 `or` 兜底成 default, 不再炸）。
+_UNSAFE_GET = re.compile(r'\.get\(["\'](\w+)["\'], *(\{\}|\[\])\)(?!\s*or\b)')
 
-    修前: state.get('entities', []) 在键值是 None 时仍返回 None →
-          grounded_retrieve(linked_entities=None) → _recall_graph 内
-          `for entity in linked_entities` 抛 'NoneType is not iterable'。
-          4 个 agent 共用同一种调用, **任何一个有问题, 整条业务问答链路
-          在那个 agent 上炸, 用户看到的是泛化的"答案生成失败"**。
-    """
-    for module_path, entry, _key, label in BUSINESS_AGENTS:
-        state = _state_with(entities=None)
-        result, captured = _invoke_agent(module_path, entry, state)
-
-        assert "grounded_retrieve" in captured, (
-            f"{label}: 没调到 grounded_retrieve —— 守卫打错位置了 "
-            f"(可能 entry_symbol 写错, 或 _spy 没接住)"
-        )
-        forwarded = captured["grounded_retrieve"].get("linked_entities")
-        assert forwarded is not None, (
-            f"{label}: 把 entities=None 原样透传给 grounded_retrieve！\n"
-            f"  forwarded = {forwarded!r}\n"
-            f"  后果: _recall_graph 内 `for entity in linked_entities` 会抛\n"
-            f"  'NoneType is not iterable'，整条业务问答链路在 {label} 上炸，\n"
-            f"  用户看到的是泛化的'答案生成失败'，无法定位到这一层。\n"
-            f"  修法 (AGENTS.md §11.2): (state.get('entities') or [])。"
-        )
-        assert forwarded == [], (
-            f"{label}: 透传的不是 [] 而是 {forwarded!r}"
-        )
-        # 短路结果: agent_outputs 必须含预期 key, 且值是字符串
-        assert "agent_outputs" in result, (
-            f"{label}: 没回传 agent_outputs"
-        )
+#: ⭐ LangGraph **state** 的更严格口诀: `state.get(k, <任何默认值>)` 一律不行。
+#:
+#: ⚠️ 为什么 state 要比普通 dict 更严:
+#:   §11.2 的坑是"键存在但值为 None 时, `.get(k, default)` 仍返回 None"。
+#:   对**普通** dict 来说这很少见（解析出来的 dict 通常不给 None）；
+#:   而 LangGraph 的 state **天生**长这样（节点声明了某键但没赋值 ⇒ 键在、值 None）
+#:   ⇒ state 上用 `.get(k, default)` 几乎必踩。
+#:
+#:   ⚠️ 而且 default 的类型无关紧要: `.get(k, 0)` 拿到 None 后 `int(None)` 一样炸。
+#:   ⇒ 这里匹配**任何**第二实参。
+_UNSAFE_STATE_GET = re.compile(r'\bstate\.get\(["\'](\w+)["\'], *[^)]+\)')
 
 
-# ============================================================
-# T2: safety.py 在 agent_outputs=None 时不能炸 (dict(None) = TypeError)
-# ============================================================
-
-def test_safety_agent_survives_agent_outputs_none():
-    """§11.2: safety 的入口 `dict(state.get('agent_outputs', {}))`
-    在键值是 None 时 = dict(None) = TypeError: 'NoneType' object is not iterable。
-
-    修前: 当 LangGraph state 因某次合并把 agent_outputs 写成 None
-          (实测 §11.2 中说 6 个节点有 4 个可能写 None),
-          下一轮 safety 节点就抛 TypeError, 整轮问答的"安全合规"
-          强制收敛点失效 —— 而 safety 是 AGENTS.md 标注的
-          "强制收敛红线, 不可绕过", 失效意味着敏感信息直接到达用户。
-    """
-    from app.agents.safety import SafetyComplianceAgent
-
-    state = _state_with(
-        entities=[],
-        agent_outputs=None,        # 关键: §11.2 触发
-        safety_checks=None,        # 顺便覆盖 safety_checks 也是 None 的形态
-    )
-
-    agent = SafetyComplianceAgent()
-    # 不能抛 TypeError; 必须回传 safety_checks
-    result = agent(state)
-
-    assert isinstance(result, dict), f"safety 返回的不是 dict: {type(result)}"
-    assert "safety_checks" in result
-    # ⭐ 契约在 E9 (2026-10-21) 之后**变了**, 这里跟着改:
-    #   旧契约是"上游没答案 → safety 整层跳过 → safety_checks 保持空"。
-    #   而那正是 E9 修掉的缺陷 —— 整层跳过意味着这条路径上
-    #   没有免责声明 / 没有脱敏 / 没有降级标记, 而兜底文案照样发给用户,
-    #   于是"安全层是强制收敛红线"这句话在这条路径上是假的。
-    #   新契约: 上游没答案 → 产兜底答案 + 记降级 + **继续走 4 条规则**,
-    #   所以 safety_checks 里带着声明标记, 而不是空的。
-    assert result["safety_checks"].get("disclaimer_added") is True, (
-        f"上游答案为空时, safety 应当产出兜底答案并走完 4 条规则; "
-        f"得到 {result['safety_checks']!r}"
-    )
-    # ⭐ 而"上游没答案"这条路径**不能**把"连续未解决"计数清零 ——
-    #   空答案是系统故障(检索全空), 不是"用户的问题解决了"。
-    assert "unresolved_count" not in result, (
-        f"上游没答案时不该结算连续未解决计数; 得到 {result.get('unresolved_count')!r}"
-    )
-
-
-# ============================================================
-# T3: fusion.py 在 agent_outputs=None 时不能炸 ({**None, ...} = TypeError)
-# ============================================================
-
-def test_fusion_agent_survives_agent_outputs_none():
-    """§11.2: fusion 在 agent_outputs=None 时:
-    - 第 45 行 `state.get('agent_outputs', {})` → None
-    - 第 55/78 行 `{**agent_outputs, ...}` → **None 抛 TypeError
-
-    修前: 整条"融合最终答案"在 agent_outputs=None 时直接炸,
-          用户看不到任何回答, 也看不到兜底文案 (因为压根没到那一步)。
-    """
-    from app.agents.fusion import AnswerFusionAgent
-
-    state = _state_with(
-        entities=[],
-        agent_outputs=None,         # 关键
-        safety_checks={},
-    )
-
-    agent = AnswerFusionAgent()
-    result = agent(state)
-
-    assert isinstance(result, dict)
-    assert "messages" in result
-    assert len(result["messages"]) >= 1
-    # 兜底文案必须出现 (这是 fusion 的承诺)
-    final = result["agent_outputs"].get("final", "")
-    assert final, "fusion 没产出 final 答案"
-
-
-# ============================================================
-# T4: 全仓扫查 —— 防"第四个漏网"
-# AGENTS.md §11.2 的扫描口诀是 `\.get\("(\w+)", *(\{\}|\[\])\)`
-# 后跟 `.` 或 `[` 的都是嫌疑。这里把扫描结果固化成断言:
-# 业务路径 (app/agents/) 下不允许再出现 state.get(k, default) 形态。
-#
-# 这条是**结构性**守卫, 不依赖具体输入 —— 修完一次就锁死形态,
-# 防止下次写新 agent 时再次踩进同一个坑。
-# ============================================================
-
-def test_no_unsafe_state_get_in_business_agents():
-    """AGENTS.md §11.2 扫描口诀的应用版:
-    业务 agent 目录下不允许出现 `state.get(k, default)` 这种不安全形态。
-    排除已经修对的 employees.py / entity.py (作正面教材保留)。
-    """
-    import re
-    from pathlib import Path
-
-    agents_dir = Path(__file__).resolve().parents[1] / "app" / "agents"
-    unsafe_pattern = re.compile(r'\bstate\.get\(["\'](\w+)["\'], *(\{\}|\[\])\)')
-
-    offenders = []
-    for py_file in agents_dir.glob("*.py"):
-        text = py_file.read_text(encoding="utf-8")
-        for m in unsafe_pattern.finditer(text):
-            # 排除"形态守卫自己" (本规则的存在) ——
-            # 用注释里说"安全"的字样作 escape, 但简单起见只排除合规的兄弟文件
-            offenders.append(f"{py_file.name}: {m.group(0)}")
-
-    assert not offenders, (
-        "AGENTS.md §11.2 陷阱的形态仍然存在于业务 agent 目录:\n  "
-        + "\n  ".join(offenders)
-        + "\n\n修法: 把 state.get(k, default) 改成 (state.get(k) or default)。"
-        "\n理由: §11.2 — d.get(k, default) 只在键不存在时返回 default;"
-        "键存在但值为 None 时仍返回 None, 下游解包会炸。"
-    )
-
-
-# ============================================================
-# T5-T8: 其他生产路径 (extractor / diagnostic / diagnostic_tools /
-#        employees) 的 §11.2 形态 —— T1-T3 之外的"另起炉灶"
-# ============================================================
-
-def test_extractor_validate_survives_entities_none():
-    """§11.2: _validate(result) 在 result['entities']=None 时:
-    - 第 188 行 `result.get('entities', [])` → None
-    - 第 189 行 `for ent in ...` 抛 'NoneType is not iterable'
-
-    修前: LLM 输出偶尔返回 entities=null (json.loads 不会自动 None→[]),
-          _validate 立即抛, 整条摄取流水线中断, 文档/图谱
-          那一步半途而废 —— 而且没有重试入口。
-    """
-    from app.ingestion.extractor import _validate
-
-    # entities 显式 None, 模拟 LLM 输出异常
-    result = _validate({"entities": None, "relations": []})
-    assert result["entities"] == [], f"entities=None 应降级为 [], 得到 {result['entities']!r}"
-
-
-def test_extractor_validate_survives_relations_none():
-    """§11.2: _validate 在 result['relations']=None 时同 T5。"""
-    from app.ingestion.extractor import _validate
-
-    result = _validate({"entities": [], "relations": None})
-    assert result["relations"] == [], f"relations=None 应降级为 [], 得到 {result['relations']!r}"
-
-
-def test_extractor_extract_chunks_survives_entities_none():
-    """§11.2: extract_from_chunks 在 result['entities']=None 时:
-    - 第 150 行 `for ent in result.get('entities', [])` 抛 TypeError
-    """
-    # extract_from_chunks 内部调 _validate 类似的 None 容错
-    # 用空 chunk + patch LLM 返回 None entities
-    from unittest.mock import MagicMock, patch
-
-    from app.ingestion.extractor import _validate as _  # noqa: F401  # 触发 import
-    from app.ingestion.extractor import extract_from_chunks
-    mock_llm = MagicMock()
-    mock_llm.invoke.return_value = MagicMock(
-        content='{"entities": null, "relations": null}'
-    )
-
-    with patch("app.ingestion.extractor.get_llm", return_value=mock_llm):
-        result = extract_from_chunks([{"content": "test chunk", "metadata": {}}])
-    assert isinstance(result, dict)
-    assert result["entities"] == []
-    assert result["relations"] == []
-
-
-def test_diagnostic_survives_messages_none():
-    """§11.2: diagnostic.py 的 result.get('messages', []) 在 None 时:
-    - 第 152 行 `msgs[-1].content if msgs else ""` → msgs=None 走 else
-      分支, 不会炸, 但行为还是错的 (应该给个 warning 而非静默)
-    验证: msgs=None 不抛 + output 是空字符串。
-    """
-    from unittest.mock import MagicMock, patch
-
-    from app.agents.diagnostic import DiagnosticAgent
-
-    agent = DiagnosticAgent(permitted_doc_ids=[])
-
-    # mock _get_agent() 返回的 ReAct 子图, 让其 invoke 返回 messages=None
-    fake_graph = MagicMock()
-    fake_graph.invoke.return_value = {"messages": None}
-
-    # patch _search_kb_first 让 KB 快速通道跳过, 直接进 _diagnose_loop
-    with (
-        patch.object(agent, "_search_kb_first", return_value="[KB_EMPTY]"),
-        patch.object(agent, "_get_agent", return_value=fake_graph),
-    ):
-        out = agent.run("test query")
-    assert out == "", f"messages=None 应降级为空字符串, 得到 {out!r}"
-
-
-def test_diagnostic_tool_survives_merged_none():
-    """§11.2: diagnostic_tools.py 的 result.get('merged', []) 在 None 时:
-    - 第 111 行 `if not merged` → None 走 if, return KB_EMPTY 字符串
-    - 不会炸, 但路径上 hybrid_retrieve 的 result 是 mocked
-    """
-    from unittest.mock import patch
-
-    from app.agents.diagnostic_tools import _kb_search
-
-    # ⚠️ hybrid_retrieve 是 diagnostic_tools.py 第 99 行的函数内 import,
-    #   patch 模块属性打不到, 必须 patch **源模块** graph_rag 的同名符号
-    #   (与 tests/test_permissions_semantics.py 同款教训)
-    # 直接调内部 _kb_search 而非 StructuredTool 包装层 (后者不可直接 call)
-    with patch("app.retrieval.graph_rag.hybrid_retrieve",
-               return_value={"merged": None}):
-        out = _kb_search("test query", permitted_doc_ids=[])
-    assert "[KB_EMPTY]" in out, f"merged=None 应给 KB_EMPTY 提示, 得到 {out!r}"
-
-
-def test_employee_spec_survives_risk_overrides_none():
-    """§11.2: domain/employees.py 的 dict(declared.get('risk_overrides', {}))
-    在 declared['risk_overrides']=None 时:
-    - dict(None) 抛 TypeError
-    后果: 启动期构造 EmployeeSpec 时炸, 整张名册都进不来;
-          员工工作台/名册首屏直接 500。
-    """
-    from app.domain.employees import _spec_from_declared
-
-    declared = {
-        "employee_id": "test",
-        "display_name": "Test",
-        # 显式 None 模拟 profile 配置缺失
-        "risk_overrides": None,
-    }
-    spec = _spec_from_declared(declared, fallback_id="test")
-    assert spec.risk_overrides == {}, (
-        f"risk_overrides=None 应降级为 {{}}, 得到 {spec.risk_overrides!r}"
-    )
-
-
-# ============================================================
-# T9: 全 app/ 扫查 —— 修完 T5-T8 后, 把 §11.2 形态锁死到
-#     "app/agents/ + app/ingestion + app/domain/employees" 之外
-#     也不再出现。
-# 注意: app/learn/ 是 L3/L4 教学模块, 故意保留反面教材,
-#       排除 (已在 T1-T3 的 safety/fusion 修复中明确);
-#       app/evaluation/ 也有类似形态但属离线评估, 单独治理。
-# ============================================================
-
-def test_no_unsafe_state_get_in_app_excluding_learn():
-    """AGENTS.md §11.2 扫描口诀的全 app 应用版:
-    app/agents/ + app/ingestion/ + app/domain/employees.py 下
-    不允许再出现 dict.get(k, default) (None 时炸) 的形态。
-
-    排除:
-      - app/learn/ 教学模块 (L3/L4 故意保留反面教材)
-      - app/evaluation/ 离线评估 (有独立覆盖)
-    """
-    import re
-    from pathlib import Path
-
-    app_dir = Path(__file__).resolve().parents[1] / "app"
-    # 检测: d.get(k, default) 形态 (任意 d, 不止 state)
-    # 默认值是 {} 或 [] 时 d.get(k, default) 才是 §11.2 形态
-    # ⚠️ 必须 negative-lookahead 跳过 .get(k, default) or default 形态
-    #   (那种已经修对了: None 会被 or 兜底成 default, 不再炸)
-    unsafe_pattern = re.compile(
-        r'\.get\(["\'](\w+)["\'], *(\{\}|\[\])\)(?!\s*or\b)'
-    )
-
-    # 要扫的目录白名单 + 文件白名单
-    scan_paths: list[Path] = [
-        app_dir / "agents",
-        app_dir / "ingestion",
-        app_dir / "domain" / "employees.py",
-        # api/ 也常有 dict 字面量回包, 但形态有差异 (chat.py 早就用
-        # out.get(k) or {} 模式), 暂时不扫, 留给后续轮次
-    ]
-
-    offenders = []
-    for p in scan_paths:
-        if p.is_file():
-            files = [p]
-        else:
-            files = list(p.rglob("*.py"))
+def _scan(paths: list[Path]) -> list[str]:
+    offenders: list[str] = []
+    for p in paths:
+        files = [p] if p.is_file() else list(p.rglob("*.py"))
         for py_file in files:
             text = py_file.read_text(encoding="utf-8")
-            for m in unsafe_pattern.finditer(text):
-                # 排除"形态守卫自己" —— 我们的 scan 本身要写 `get` 字面量
-                # 实际是文件名 + 行号粒度的精确报告
-                offenders.append(f"{py_file.relative_to(app_dir)}: {m.group(0)}")
+            for m in _UNSAFE_GET.finditer(text):
+                offenders.append(f"{py_file.relative_to(APP_DIR)}: {m.group(0)}")
+    return offenders
 
-    assert not offenders, (
-        "AGENTS.md §11.2 陷阱的形态仍然存在于 app/ 生产路径:\n  "
-        + "\n  ".join(offenders)
-        + "\n\n修法: 把 .get(k, default) 改成 (.get(k) or default)。"
-        "\n理由: §11.2 — .get(k, default) 只在键不存在时返回 default;"
-        "键存在但值为 None 时仍返回 None, 下游解包会炸。"
-    )
+
+def _scan_state_get(paths: list[Path]) -> list[str]:
+    """扫 `state.get(k, default)` 形态（任何默认类型都算）。"""
+    offenders: list[str] = []
+    for p in paths:
+        files = [p] if p.is_file() else list(p.rglob("*.py"))
+        for py_file in files:
+            text = py_file.read_text(encoding="utf-8")
+            for m in _UNSAFE_STATE_GET.finditer(text):
+                offenders.append(f"{py_file.relative_to(APP_DIR)}: {m.group(0)}")
+    return offenders
+
+
+class TestNoUnsafeStateGetInProductionPaths:
+    def test_kernel_and_packs_use_the_safe_form(self):
+        """⭐ §11.2 形态守卫的应用版: **内核与包**目录下不许出现
+        `state.get(k, default)` 这种不安全形态。
+
+        ⚠️ 为什么这条仍然重要: 内核节点每个都读十几个 state 键,
+           漏一个就是"这一轮答案读不到某个字段", 而症状是**静默的**。
+        """
+        offenders = _scan([APP_DIR / "kernel", APP_DIR / "packs"])
+        assert not offenders, (
+            "AGENTS.md §11.2 陷阱的形态仍然存在于生产路径:\n  "
+            + "\n  ".join(offenders)
+            + "\n\n修法: 把 state.get(k, default) 改成 (state.get(k) or default)。"
+            "\n理由: §11.2 — d.get(k, default) 只在键不存在时返回 default;"
+            "键存在但值为 None 时仍返回 None, 下游解包会炸。"
+        )
+
+    def test_ingestion_uses_the_safe_form(self):
+        """⭐ 摄取流水线（与旧编排无关，一直有效）也不许有这个形态。"""
+        offenders = _scan([APP_DIR / "ingestion"])
+        assert not offenders, (
+            "AGENTS.md §11.2 陷阱的形态存在于摄取路径:\n  "
+            + "\n  ".join(offenders)
+            + "\n\n修法: 把 .get(k, default) 改成 (.get(k) or default)。"
+        )
+
+    def test_kernel_state_get_never_carries_a_default(self):
+        """⭐⭐ LangGraph 的 state 更严: **任何** `state.get(k, default)` 都不许。
+
+        ⚠️ 为什么比上面那条更严:
+           LangGraph 的 state **天生**是"键存在但值为 None"（节点声明了某键
+           但这轮没赋值）⇒ `.get(k, default)` 几乎必踩 §11.2。
+           而且 default 的类型无关紧要 —— `.get(k, 0)` 拿到 None 后
+           `int(None)` 一样炸。
+        """
+        offenders = _scan_state_get([APP_DIR / "kernel"])
+        assert not offenders, (
+            "LangGraph state 上出现了 `state.get(k, default)` 形态:\n  "
+            + "\n  ".join(offenders)
+            + "\n\n修法: 改成 (state.get(k) or default)。"
+            "\n理由: §11.2 — 键存在但值为 None 时, .get(k, default) 仍返回 None。"
+        )
+
+    def test_scan_is_not_vacuous(self):
+        """⭐ 防空转: 扫描必须真的扫到文件（否则"扫不到东西"也能绿）。"""
+        kernel_files = list((APP_DIR / "kernel").rglob("*.py"))
+        assert len(kernel_files) >= 5, (
+            f"内核只扫到 {len(kernel_files)} 个文件 —— 判据可能空转"
+        )
+
+    def test_the_regex_actually_catches_the_unsafe_form(self):
+        """⭐⭐ 扫描口诀本身必须**能抓**（自证）。
+
+        ⚠️ 这一条是本文件最容易变成假绿的地方: 口诀写错了 ⇒ 扫不到任何东西
+           ⇒ "内核没有不安全形态"永远成立 ⇒ 守卫形同虚设。
+        """
+        unsafe = 'x = state.get("messages", [])'
+        safe = 'x = state.get("messages") or []'
+        assert _UNSAFE_GET.search(unsafe), "扫描口诀抓不到 `get(k, [])` 形态 ⇒ 守卫是假绿"
+        assert not _UNSAFE_GET.search(safe), (
+            "扫描口诀把已修好的 `get(k) or []` 也算成违规 ⇒ 守卫会永远红"
+        )
+        # ⭐ state 的严格口诀: 任何 default 类型都算违规
+        assert _UNSAFE_STATE_GET.search('x = state.get("n", 0)'), (
+            "state 扫描口诀抓不到 `get(k, 0)` 形态 ⇒ 守卫是假绿"
+        )
+        assert not _UNSAFE_STATE_GET.search(safe), (
+            "state 扫描口诀把已修好的 `get(k) or []` 也算成违规 ⇒ 守卫会永远红"
+        )
+
+
+# ============================================================
+# ② 内核节点在"键存在但值为 None"时必须不崩
+# ============================================================
+
+
+class TestKernelNodesSurviveNoneValuedKeys:
+    def _state_with_none_values(self):
+        """构造一个 §11.2 触发场景: 键在 dict 中存在, 但值为 None。"""
+        from app.kernel.state import create_kernel_state
+
+        state = create_kernel_state("测试问题")
+        # ⚠️ 关键: 键在、值是 None —— 正是 §11.2 描述的陷阱
+        state["safety_checks"] = None
+        state["retrieval_results"] = None
+        state["degradations"] = None
+        state["tool_events"] = None
+        state["citations"] = None
+        state["history_summary"] = None
+        return state
+
+    def test_safety_node_survives_none_valued_sidecars(self):
+        """⭐ 合规层节点: 侧车全为 None 时不许炸。
+
+        ⚠️ 为什么这条是红线级的: safety 是**唯一出口** ——
+           它一炸，整轮问答的安全合规强制收敛点就失效，
+           而敏感信息会直接到达用户。
+        """
+        from app.kernel.graph import safety_node
+
+        out = safety_node(self._state_with_none_values())
+        assert isinstance(out, dict), f"safety 返回的不是 dict: {type(out)}"
+        assert "safety_checks" in out, "safety 必须回传 safety_checks"
+        assert isinstance(out["safety_checks"], dict)
+
+    def test_tools_node_survives_none_valued_sidecars(self):
+        """⭐ 工具节点: 侧车全为 None 时不许炸（否则整轮对话变成 500）。"""
+        from app.kernel.graph import tools_node
+
+        state = self._state_with_none_values()
+        # 没有工具调用 ⇒ 节点直接返回
+        out = tools_node(state)
+        assert isinstance(out, dict), f"tools 返回的不是 dict: {type(out)}"
+        assert "messages" in out
+
+    def test_agent_node_survives_none_valued_history_summary(self):
+        """⭐ agent 节点: `history_summary=None` 时不许炸。"""
+        from app.kernel.graph import agent_node
+
+        state = self._state_with_none_values()
+        # 只断言"不抛 TypeError/AttributeError" ——
+        # agent 节点要真调模型，这里换成结构检查（见下一条）。
+        assert state["history_summary"] is None
+        # 源码层面: 读 history_summary 必须用 `or ""` 兜底
+        import inspect
+
+        src = inspect.getsource(agent_node)
+        assert 'state.get("history_summary") or ""' in src, (
+            "agent 节点读 history_summary 必须用 `or \"\"` 兜底（§11.2）"
+        )
+
+
+# ============================================================
+# ③ 摄取流水线（与旧编排无关，None 容错一直有效）
+# ============================================================
+
+
+class TestExtractorSurvivesNoneValuedFields:
+    def test_validate_survives_entities_none(self):
+        """§11.2: LLM 输出偶尔返回 entities=null (json.loads 不会自动 None→[]),
+        _validate 立即抛 ⇒ 整条摄取流水线中断, 文档/图谱那一步半途而废
+        —— 而且**没有重试入口**。
+        """
+        from app.ingestion.extractor import _validate
+
+        result = _validate({"entities": None, "relations": []})
+        assert result["entities"] == [], f"entities=None 应降级为 [], 得到 {result['entities']!r}"
+
+    def test_validate_survives_relations_none(self):
+        """§11.2: _validate 在 result['relations']=None 时同款。"""
+        from app.ingestion.extractor import _validate
+
+        result = _validate({"entities": [], "relations": None})
+        assert result["relations"] == [], f"relations=None 应降级为 [], 得到 {result['relations']!r}"
+
+
+# ============================================================
+# ④ 名册派生（包声明缺字段时不炸）
+# ============================================================
+
+
+class TestRosterDerivationSurvivesMissingFields:
+    def test_employee_view_tolerates_missing_optional_fields(self):
+        """⭐ 名册视图的派生: 包里只声明 id/name 时也必须能派生出来。
+
+        ⚠️ 旧实现里这一格是 `dict(declared.get('risk_overrides', {}))` ——
+           `risk_overrides=None` 时 = `dict(None)` = TypeError，
+           后果是**启动期就炸**，整张名册都进不来（名册首屏直接 500）。
+        """
+        from app.packs.employees import EmployeeView
+
+        view = EmployeeView(employee_id="t", display_name="T")
+        assert view.risk_overrides == {}, (
+            f"缺省风险覆盖应为空 dict, 得到 {view.risk_overrides!r}"
+        )
+        assert view.duties == ()
+        assert view.handoff_targets == ()
+
+    def test_packed_employee_derives_a_full_view(self, monkeypatch):
+        """⭐ 包声明的岗位必须能派生出完整的名册视图（且缺失项是空值不是炸）。"""
+        from app.packs import employees as employees_mod
+        from app.packs.models import Employee
+
+        pack = type("P", (), {})()
+        pack.id = "demo"
+        pack.employees = (Employee(id="it_support", name="IT 服务台"),)
+
+        monkeypatch.setattr(
+            employees_mod, "get_active_pack", lambda: pack
+        )
+        specs = employees_mod.load_employees()
+        assert "it_support" in specs, f"包声明的岗位没进名册: {list(specs)}"
+        view = specs["it_support"]
+        assert view.display_name == "IT 服务台"
+        assert view.risk_overrides == {}
+
+
+if __name__ == "__main__":
+    pytest.main([__file__, "-v"])

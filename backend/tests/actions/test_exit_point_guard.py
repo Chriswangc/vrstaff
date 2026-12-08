@@ -36,11 +36,9 @@ APP_DIR = Path(__file__).resolve().parent.parent.parent / "app"
 
 #: **会发副作用**的 MCP 传输函数。
 #:
-#: ⚠️ 刻意**不含** search_mcp / search_mcp_sync: 那两个是**只读检索**,
-#:   走的是 graph_rag 的 RECALL_SCOPE_POLICY 豁免登记(见 CONTEXT.md
-#:   「范围豁免」一节), 不经 ActionBus 是设计如此。把它们塞进这份名单的话,
-#:   守卫第一次跑就会报 extensions.py 的预览端点 —— 而那不是缺陷,
-#:   是把"读"与"写"混为一谈。真正的副作用出口只有 call_mcp_tool。
+#: ⚠️ 切片 1 之后 MCP **不再有只读检索通路** —— `search_mcp` / `search_mcp_sync`
+#:   已随"MCP 的检索源身份"删除, 所以这里不再需要"只读检索要豁免"的说明。
+#:   剩下的传输函数里, 只有 `call_mcp_tool` 会发副作用;
 #:
 #: list_mcp_tools 只做 tools/list(schema 读取), 同样不发副作用, 但它与
 #: call_mcp_tool 同属工具通路, 一并看着更稳妥。
@@ -107,24 +105,12 @@ class TestSingleExitPoint:
             + "\n若确属总线执行器内部, 请确认它是被 ActionBus 持有的闭包。"
         )
 
-    def test_read_only_search_is_not_treated_as_a_bypass(self):
-        """只读检索(search_mcp)不经总线是**设计**, 不是缺陷。
-
-        它走 graph_rag 的 RECALL_SCOPE_POLICY 豁免登记, 有自己的权限语义。
-        曾经把 search_mcp 也算进"传输层旁路"名单, 结果第一次跑就报
-        api/extensions.py 的预览端点 —— 而那是**误报**。守卫一旦开始误报,
-        就会被整体忽略, 那才是真正的损失。
-
-        本用例把"只读通路确实存在且被有意豁免"钉成显式事实, 而不是靠
-        "名单里没列它"这种沉默来表达。
-        """
-        src = (APP_DIR / "api" / "extensions.py").read_text(encoding="utf-8")
-        assert "search_mcp(" in src, (
-            "api/extensions.py 里的只读检索通路不见了 —— 若它被改成走 ActionBus, "
-            "请确认是有意为之(读与写的闸门语义不同), 并更新这条说明"
-        )
-        # 关键: 它不在"会被判为旁路"的名单里
-        assert "search_mcp" not in TRANSPORT_FNS
+    # (已下线) 只读检索(search_mcp)不经总线是**设计**, 不是缺陷。
+    #     —— 切片 1 把"MCP 的检索源身份"一起删了, 这条通路不存在了,
+    #        它的豁免说明与"只读通路确实存在"这条显式事实一起消失
+    #        (规约决策 70: 守卫随功能同生共死)。
+    #     剩下的工具通路里, 唯一会发副作用的是 call_mcp_tool, 它**必须**
+    #     经 ActionBus —— 由 test_transport_fns_are_actual_bypasses 守着。
 
     def test_bus_executor_is_actually_held_by_the_bus(self):
         """S1 的另一半: 执行器必须真的流进 ActionBus, 而不是被直接调用。
@@ -166,69 +152,62 @@ class TestSingleExitPoint:
             "require_action_context() 抛错, 而员工本身看起来完全正常"
         )
 
-    def test_the_binding_lives_in_the_agent_that_actually_runs_actions(self):
-        """S2 的精确版: 绑定必须在**员工基类**里, 而不是随便某个文件。
+    def test_the_binding_lives_in_the_module_that_actually_writes(self):
+        """S2 的精确版: 绑定必须**落在真正写东西的那个函数里**, 而不是随便某个文件。
 
-        为什么上一版不够: 它只检查"app/ 内某处有绑定"。若有人把绑定挪到
-        派单节点或转交节点, 它照样绿 —— 而那两个节点**本来就不该有**绑定
-        (派单只查库, 转交只写 task_events, 都不发副作用)。症状是
-        "绑定在那儿、绿着, 但员工一调工具仍然 500"。
+        为什么不能是"app/ 内某处有绑定": 若有人把绑定挪到某个不写东西的
+        模块里, 它照样绿 —— 而真正写的那条路径**不会**有上下文
+        ⇒ 经 ActionBus 的写入会抛 "动作上下文未绑定" 而 500,
+        而那个模块看起来完全正常。
 
-        ⚠️ 找的是基类而不是某个具体员工: ItSupportEmployee 与
-        HrAssistantEmployee 都继承 BaseEmployeeAgent, 绑定写在基类里
-        两个都覆盖。写成"每个员工类各绑一次"会诱导人复制粘贴。
+        ⚠️ **切片 1 的口径变化**（2026-12-06）:
+          旧口径盯的是 `app/agents/employees.py` 的 `BaseEmployeeAgent.__call__`
+          —— 那是旧编排里唯一跑 MCP 动作的节点。它随旧编排整体删除
+          （规约切片 1 删除表 + 决策 70：守卫随功能同生共死）。
+          ⇒ 切片 1 里**还**会经 ActionBus 写库的路径是
+          **组织级事实沉淀**（`app/memory/org_facts.py`）⇒ 绑定必须在那儿。
+          ⇒ 切片 2 的员工节点回来后, 这条守卫**要跟着扩回去**
+          （那时会有第二条跑动作的路径 ⇒ 两条都要有绑定）。
         """
-        src = (APP_DIR / "agents" / "employees.py").read_text(encoding="utf-8")
+        src = (APP_DIR / "memory" / "org_facts.py").read_text(encoding="utf-8")
         tree = ast.parse(src)
-        base = next(
-            (n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "BaseEmployeeAgent"),
-            None,
-        )
-        assert base is not None, "找不到 BaseEmployeeAgent —— 员工基类被改名或拆分了?"
-        call = next(
-            (m for m in base.body if isinstance(m, ast.FunctionDef) and m.name == "__call__"),
-            None,
-        )
-        assert call is not None, "BaseEmployeeAgent 没有 __call__"
-        has = any(
-            isinstance(n, ast.With)
-            and "action_scope" in ast.dump(n.items[0].context_expr)
-            for n in ast.walk(call)
-        )
-        assert has, (
-            "BaseEmployeeAgent.__call__ 里没有 action_scope 绑定 —— "
-            "员工经 MCP 工具发任何动作都会抛 '动作上下文未绑定' 而 500, "
-            "而员工本身(检索/作答)看起来完全正常"
-        )
-
-    def test_non_action_nodes_are_not_required_to_bind(self):
-        """反向: 派单/转交节点**本来就不该**有绑定。
-
-        把它们也算进"必须有绑定"会诱导人给纯查询节点加无意义的
-        action_scope —— 那会让真正该守的地方变得不显眼。
-        """
-        src = (APP_DIR / "agents" / "employees.py").read_text(encoding="utf-8")
-        tree = ast.parse(src)
-        for cls_name in ("EmployeeDispatchAgent", "HandoffAgent"):
-            cls = next(
-                (n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == cls_name),
-                None,
-            )
-            assert cls is not None, f"找不到 {cls_name}"
-            call = next(
-                (m for m in cls.body if isinstance(m, ast.FunctionDef) and m.name == "__call__"),
-                None,
-            )
-            assert call is not None
-            has = any(
+        binders = [
+            fn.name
+            for fn in tree.body
+            if isinstance(fn, ast.FunctionDef)
+            and any(
                 isinstance(n, ast.With)
                 and "action_scope" in ast.dump(n.items[0].context_expr)
-                for n in ast.walk(call)
+                for n in ast.walk(fn)
             )
-            assert not has, (
-                f"{cls_name}.__call__ 里有 action_scope 绑定 —— "
-                "这个节点不发副作用(只查库/只写事件), 绑了没有意义"
-            )
+        ]
+        assert binders, (
+            "app/memory/org_facts.py 里没有 action_scope 绑定 —— "
+            "经 ActionBus 沉淀组织事实会抛 '动作上下文未绑定' 而 500, "
+            "而这个模块看起来完全正常"
+        )
+
+    def test_the_kernel_never_binds_action_scope(self):
+        """反向: **内核**（只读工具）**不该**有绑定。
+
+        内核的 5 个工具全是只读/无副作用（检索、读文档、查图谱、追问、转人工）
+        ⇒ 给它绑 action_scope 是**无意义的**, 而且会让真正该守的地方
+        （唯一那条写入路径）变得不显眼。
+
+        ⭐ 这条也是切片 1 的口径: 旧编排里"派单/转交节点不该有绑定"的那条
+        守卫随节点删除而无从谈起 ⇒ 改成守**当前唯一还在的**纯只读路径。
+        """
+        offenders = []
+        for path, rel in _iter_app_sources():
+            if not rel.as_posix().startswith("kernel/"):
+                continue
+            src = path.read_text(encoding="utf-8")
+            if re.search(r"with action_scope\(", src):
+                offenders.append(rel.as_posix())
+        assert not offenders, (
+            f"内核模块里有 action_scope 绑定: {offenders} —— "
+            "内核的 5 个工具全是只读的, 绑了没有意义"
+        )
 
 
 # ============================================================
@@ -243,8 +222,14 @@ class TestGuardIsNotVacuous:
         names = {rel.as_posix() for _, rel in files}
         assert "actions/bus.py" in names
         assert "retrieval/mcp_client.py" in names
-        assert "agents/employees.py" in names, (
-            "没扫到 employees.py —— 它是 S2 要守的那条运行路径"
+        # ⚠️ 切片 1: 旧口径盯的 `agents/employees.py`（旧编排里唯一跑 MCP 动作的
+        #   节点）已随旧编排删除 ⇒ 改盯**当前**的那条运行路径：
+        #   内核（图）+ 组织事实沉淀（唯一还会经 ActionBus 写库的路径）。
+        assert "kernel/graph.py" in names, (
+            "没扫到 kernel/graph.py —— 它是当前唯一的对话运行路径"
+        )
+        assert "memory/org_facts.py" in names, (
+            "没扫到 memory/org_facts.py —— 它是 S2 要守的那条写入路径"
         )
 
     def test_transport_function_names_still_exist(self):

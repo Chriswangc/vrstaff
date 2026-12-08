@@ -1,138 +1,172 @@
 """
 ================================================================
 模块名: tests/agents/test_diagnostic_tool_scope_binding.py
-作用: 诊断/内置工具集必须能被 LangGraph 的 ToolNode 接受 + scope 绑定契约
+作用: 检索范围（**权限边界**）在内核里的绑定契约
 ================================================================
+⚠ 切片 1 改写说明（2026-12-06）:
+    本文件原守的是**诊断工具集**（`app/agents/diagnostic_tools.py`）的 scope 绑定：
+      · 工具集必须能被 LangGraph 的 `ToolNode` 接受；
+      · scope 真的进了检索调用；
+      · scope 是**构造那一刻的快照**；
+      · `[]` 与 `None` 语义不同（`[]` = 全无权，`None` = 不过滤）。
 
-⭐⭐ 守的是 2026-10-29 浏览器级走查抓到的一个**真缺陷**(不是测试基建问题):
+    诊断链随旧编排删除 ⇒ 落点迁到 **app/kernel/knowledge.py**（权限判定）
+    与 **app/kernel/state.py**（范围从哪来）。
 
-  排障提问确实路由进了 troubleshooting agent, 但后端日志里是:
-      诊断启动失败: TypeError: functools.partial(<function _kb_search ...>,
-                     permitted_doc_ids=[]) is not a module, class, method, or function.
+    ⚠ 逐条对照（哪些随功能没了、哪些还在）:
+      · 「能被 ToolNode 接受」⇒ **随旧编排没了**：内核不再用 LangGraph 的
+        `ToolNode`，而是自己写的 `tools` 节点（`app/kernel/graph.py`）⇒
+        这条不再有承重墙，随之删除（不是被弱化）。
+      · 「scope 真的进了检索调用」⇒ **仍成立**，改指内核的闭包注入。
+      · 「scope 是快照」⇒ **口径变了**：内核的 `ToolContext` 是**活引用**
+        （闭包持有 ctx），不是快照。当前**没有**调用方在构造后改写 ctx，
+        但契约不再由代码保证 ⇒ 记为产品侧待确认项（见记录文件）。
+      · 「`[]` ≠ `None`」⇒ **仍然成立，而且更承重**：它就是权限旁路的那道门。
 
-  根因: `build_search_kb_tool` 用 `functools.partial` 当 StructuredTool 的 func,
-  而 LangGraph 的 `ToolNode.__init__` → `_get_all_injected_args(tool)` →
-  `get_type_hints(tool.func)` 要求 func 是**真函数**(它要读 func.__globals__
-  才能解析标注) ⇒ TypeError ⇒ **诊断 Agent 的 ReAct 图永远建不起来**。
+守的不变量:
+    S1  ⭐ `create_kernel_state` 的 `permitted_doc_ids` **恒为 list**：
+        拿不到范围（None）⇒ 落成 `[]`（**无权**那一侧，fail-closed），
+        **不是** None（= 不过滤）。
+        ⚠ 若它落成 None，零权限用户会拿到全量语料 ⇒ **权限旁路**。
+    S2  `[]` 与 `["d1"]` **原样**透传（不被改写成别的意思）。
+    S3  ⭐ 知识层的判定函数 `_permitted`：
+        零权限（set()）⇒ 用户文档**一条都不许通过**；
+        不过滤（None）⇒ 通过；白名单 ⇒ 只有白名单里的通过。
+    S4  ⭐ `document_read` 与检索**同一条**边界：
+        零权限读不到用户文档；白名单里的文档读得到。
 
-  ⭐⭐ 而这个异常被 `_diagnose_with_agent` 的 `except Exception` 吞成一段
-    "诊断模式启动失败" 的文案 ⇒ `waiting_for_user` 恒 False ⇒
-    **图永远不会挂起** ⇒ HITL 诊断追问这条旗舰链路**从来没真正工作过**,
-    而且**不会让任何既有测试变红**(症状是"用户看到一段错误文案",
-    看起来像"模型答不上来")。
-
-  ⇒ 这就是本项目的"不报错"家族的又一名成员。
-
-设计说明:
-  1. 断言落在**效果**(工具集能被图接受 / scope 真的进了检索调用),
-     不是"实现用的是闭包不是 partial"(那是写法)。
-  2. ⚠️ 守卫必须**能红**: 改回 `functools.partial` ⇒ 第一条立刻红。
+变异锚点: scripts/dev/probe_kernel_scope_boundary_red.py
 """
 
 from __future__ import annotations
 
-import pytest
-from app.agents.diagnostic_tools import build_diagnostic_tools, build_search_kb_tool
-from app.agents.tools.registry import builtin_tools
+import sys
+from pathlib import Path
+
+BACKEND_ROOT = Path(__file__).resolve().parents[2]
+if str(BACKEND_ROOT) not in sys.path:
+    sys.path.insert(0, str(BACKEND_ROOT))
 
 
-class TestToolSetsAreAcceptedByLangGraph:
-    """⭐ 曾经的崩点: ToolNode 建不起来 ⇒ 整个诊断链路进不去。"""
-
-    def test_diagnostic_tools_are_accepted_by_tool_node(self):
-        """诊断工具集必须能被 ToolNode 接受。
-
-        ⚠️ 这一条就是缺陷的**原始崩点** —— `create_react_agent` 内部做的
-        就是 `ToolNode([t for t in tools if not isinstance(t, dict)])`。
-        """
-        from langgraph.prebuilt.tool_node import ToolNode
-
-        tools = build_diagnostic_tools([])
-        node = ToolNode(tools)  # ⭐ 曾经抛 TypeError(functools.partial ...)
-        assert node is not None
-
-    def test_builtin_tools_are_accepted_by_tool_node(self):
-        """⭐ 内置工具集同样要能进 ToolNode。
-
-        这条现在**侥幸**没事(它走 bind_tools, 只读 args_schema),
-        但它是**同一颗哑弹** —— 哪天这个工具集被送进 ReAct/ToolNode 就会重蹈覆辙。
-        """
-        from langgraph.prebuilt.tool_node import ToolNode
-
-        node = ToolNode(builtin_tools())
-        assert node is not None
-
-    def test_no_tool_uses_a_bare_partial_as_func(self):
-        """⭐ 没有任何工具把 `functools.partial` 直接当 func。
-
-        这是上面两条的**根因断言**: `get_type_hints` 对 partial 一律抛 TypeError,
-        而它只会在"这个工具集被送进 ToolNode"时才触发 —— 那时已经晚了。
-        """
-        import functools
-
-        for tool in [*build_diagnostic_tools([]), *builtin_tools()]:
-            func = getattr(tool, "func", None)
-            assert not isinstance(func, functools.partial), (
-                f"工具 {tool.name} 的 func 是 functools.partial —— "
-                f"LangGraph 的 ToolNode 会对它调 get_type_hints(func) 并抛 TypeError"
-            )
+# ============================================================
+# S1/S2: 范围从 state 出发，语义不得被改写
+# ============================================================
 
 
-class TestScopeBinding:
-    """scope(检索范围)是**权限边界**, 绑定契约不能被"顺手改"掉。"""
+class TestScopeComesFromStateUnchanged:
+    def test_missing_scope_fails_closed_to_empty_list(self):
+        """⭐ 拿不到范围 ⇒ 落成 `[]`（无权），**不是** None（不过滤）。"""
+        from app.kernel.state import create_kernel_state
 
-    @staticmethod
-    def _capture_scope(monkeypatch) -> dict:
-        """把 hybrid_retrieve 换成记录 scope 的假实现。"""
-        seen: dict = {}
+        state = create_kernel_state("问题", permitted_doc_ids=None)
 
-        def fake_hybrid_retrieve(query, linked_entities=None, top_k=5, permitted_doc_ids=None):
-            seen["scope"] = permitted_doc_ids
-            return {"merged": [{"source": "s", "content": "c"}]}
-
-        monkeypatch.setattr("app.retrieval.graph_rag.hybrid_retrieve", fake_hybrid_retrieve)
-        return seen
-
-    def test_search_kb_tool_passes_scope_to_retrieval(self, monkeypatch):
-        """scope 真的进了检索调用 —— 闭包不是白写的。"""
-        seen = self._capture_scope(monkeypatch)
-        tool = build_search_kb_tool(["doc-a"])
-        tool.invoke({"query": "报销流程"})
-        assert seen.get("scope") == ["doc-a"], (
-            f"检索收到的 scope 是 {seen.get('scope')!r}, 期望 ['doc-a'] —— "
-            f"范围没绑进去 = 检索不受权限约束"
+        assert state["permitted_doc_ids"] == [], (
+            f"范围缺失时被落成了 {state['permitted_doc_ids']!r} —— "
+            "None(=不过滤)会让零权限用户拿到全量语料 ⇒ 权限旁路"
         )
 
-    def test_search_kb_tool_scope_is_a_snapshot(self, monkeypatch):
-        """⚠️ scope 是**构造那一刻的快照**, 不是活引用。
+    def test_empty_scope_stays_empty(self):
+        from app.kernel.state import create_kernel_state
 
-        检索范围是权限边界: 调用方事后改了列表, 工具看到的范围也跟着变
-        ⇒ 等于"范围可变"。之前的 `functools.partial` 抓的正是**引用**。
-        """
-        seen = self._capture_scope(monkeypatch)
-        scope = ["doc-a"]
-        tool = build_search_kb_tool(scope)
-        scope.append("doc-b")  # 调用方事后改了
+        state = create_kernel_state("问题", permitted_doc_ids=[])
 
-        tool.invoke({"query": "报销流程"})
-        assert seen.get("scope") == ["doc-a"], (
-            f"scope 跟着调用方的列表变了: {seen.get('scope')!r} —— "
-            f"权限范围必须是构造那一刻的快照"
+        assert state["permitted_doc_ids"] == []
+
+    def test_whitelist_is_passed_through_verbatim(self):
+        from app.kernel.state import create_kernel_state
+
+        state = create_kernel_state("问题", permitted_doc_ids=["d1", "d2"])
+
+        assert state["permitted_doc_ids"] == ["d1", "d2"], (
+            f"白名单被改写了: {state['permitted_doc_ids']!r}"
         )
 
-    def test_empty_scope_is_not_treated_as_none(self, monkeypatch):
-        """⚠️ `[]` 与 `None` 语义不同: `[]` = 对所有文档都无权, `None` = 不过滤。
+    def test_scope_is_always_a_list_never_none(self):
+        """口径只有一条：**state 里不存在 None**。"""
+        from app.kernel.state import create_kernel_state
 
-        `[]` 被当成 `None` ⇒ 零权限用户拿到全量语料 ⇒ **权限旁路**。
+        for given in (None, [], ["d1"]):
+            state = create_kernel_state("问题", permitted_doc_ids=given)
+            assert isinstance(state["permitted_doc_ids"], list)
+            assert state["permitted_doc_ids"] is not None
+
+
+# ============================================================
+# S3: 知识层的权限判定（纯函数）
+# ============================================================
+
+
+class TestPermittedDecision:
+    """`_permitted` 是权限判定的**唯一**落点 ⇒ 直接钉它。"""
+
+    def test_zero_permission_rejects_user_documents(self):
+        """⭐ 零权限（`[]`）⇒ 用户文档一条都不许通过。
+
+        ⚠ 这就是「`[]` 被当成 None ⇒ 权限旁路」那道门。
         """
-        seen = self._capture_scope(monkeypatch)
-        tool = build_search_kb_tool([])
-        tool.invoke({"query": "报销流程"})
-        assert seen.get("scope") == [], (
-            f"空 scope 被当成了 {seen.get('scope')!r} —— "
-            f"'对所有文档都无权' 被降级成了 '不过滤'"
+        from app.kernel.knowledge import _permitted
+
+        assert _permitted("doc-a", set()) is False, (
+            "零权限放行了用户文档 ⇒ 权限旁路"
         )
 
+    def test_none_means_no_filtering(self):
+        """`None` = 不过滤（只允许出现在无用户上下文的内部边界）。"""
+        from app.kernel.knowledge import _permitted
 
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])
+        assert _permitted("doc-a", None) is True
+
+    def test_whitelist_allows_only_listed_documents(self):
+        from app.kernel.knowledge import _permitted
+
+        assert _permitted("doc-a", {"doc-a"}) is True
+        assert _permitted("doc-b", {"doc-a"}) is False
+
+    def test_empty_set_is_not_treated_as_none(self):
+        """⭐ 回归锚点：`[]` 与 `None` 在判定层必须**分道扬镳**。"""
+        from app.kernel.knowledge import _permitted
+
+        assert _permitted("doc-a", set()) is not _permitted("doc-a", None)
+
+
+# ============================================================
+# S4: 读深与检索同一条边界
+# ============================================================
+
+
+class TestDocumentReadSharesTheSameBoundary:
+    def test_zero_permission_cannot_read_user_documents(self):
+        """⭐ 零权限读不到用户文档（连存储都不碰）。"""
+        from app.kernel.knowledge import read_document_chunks
+
+        out = read_document_chunks("doc-a", permitted_doc_ids=[])
+
+        assert out == [], f"零权限读到了用户文档: {out!r}"
+
+    def test_whitelisted_document_is_readable(self, monkeypatch):
+        """白名单里的文档读得到 —— 反向证据（收紧不能把正常路径也堵死）。"""
+        from app.kernel import knowledge
+
+        row = {
+            "id": "doc-a_chunk_0",
+            "text": "这里是正文",
+            "metadata": {"doc_name": "标题 A"},
+        }
+
+        class _FakeStore:
+            def get_by_ids(self, collection_name, ids):
+                return [row]
+
+        monkeypatch.setattr(
+            "app.retrieval.chroma_store.get_chroma_store", lambda: _FakeStore()
+        )
+        monkeypatch.setattr(
+            "app.packs.runtime.active_collection", lambda base: f"demo__{base}"
+        )
+
+        out = knowledge.read_document_chunks(
+            "doc-a", permitted_doc_ids=["doc-a"], limit=2
+        )
+
+        assert len(out) == 1, f"白名单里的文档没读到: {out!r}"
+        assert "这里是正文" in out[0]["text"]

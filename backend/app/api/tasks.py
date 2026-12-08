@@ -40,6 +40,12 @@ from app.api.deps import UserContext, get_current_user, require_permission
 from app.tasks import repo
 from app.tasks.approval import SelfApprovalError
 
+# ⭐ 切片 4：迁移期结束 ⇒ **停用闸门机制彻底摘除**（规约切片表：切片 4 = 清理与收尾）。
+#   切片 1 的停用闸门（决策 71）曾把任务 / 审批 / 名册 / 办公室显式 503；
+#   名册与办公室在切片 2 恢复、任务与审批在切片 3 恢复 ⇒ 清单已空 ⇒
+#   闸门只剩一个**永不触发**的路由类 ⇒ 纯负担（每个请求多走一层包装）。
+#   ⇒ 路由恢复默认的 `APIRoute`；「闸门不许复活」由守卫钉住
+#   （backend/tests/test_migration_gate_retired_guard.py）。
 router = APIRouter(prefix="/api", tags=["tasks"])
 
 
@@ -343,17 +349,24 @@ async def run_task(
     task_id: str,
     user: UserContext = Depends(require_permission("action:execute")),
 ) -> dict:
-    """手动驱动任务执行(P0 人工派单的落地路径)。
+    """手动驱动任务执行（harness：规划 → 逐步执行 → 验收 → 收敛）。
 
-    任务从 PENDING 一路推进到终态或 WAITING_APPROVAL; 图执行经
-    get_graph_async(生产入口), thread_id=task_id。幂等: 终态/等待态任务
-    再调一次只会得到 skipped, 不会重复执行动作(动作层另有总线幂等键)。
+    ⭐ 切片 3：执行路径换成 **harness**（`app/tasks/harness_run.py`）——
+      初始化器出计划 → 每步在全新上下文里跑工具循环 → 每步一次验收 →
+      全部通过才 DONE。旧的单步执行路径随切片 3 删除。
+
+    ⭐ 用 `asyncio.to_thread`：harness 的 LLM 调用是**同步阻塞**的
+      ⇒ 直接在事件循环里调会卡住整个服务。
+
+    幂等：终态/等待态任务再调一次只会得到 skipped。
     """
-    from app.tasks.runner import execute_task
+    import asyncio
+
+    from app.tasks.harness_run import run_task as harness_run_task
 
     repo.ensure_schema()
     try:
-        return await execute_task(task_id, actor=f"user:{user.id}")
+        return await asyncio.to_thread(harness_run_task, task_id, actor=f"user:{user.id}")
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
@@ -397,7 +410,7 @@ async def trigger_scan(
        触发的任务无人值守完成"(P2 出口)永远差最后一公里 —— 任务躺在队列
        里, 没有任何消费者。需要 action:execute 权限: 巡检会真的跑动作。
     """
-    from app.tasks.runner import run_due_tasks
+    from app.tasks.harness_patrol import run_due_tasks
 
     return await run_due_tasks()
 
@@ -413,98 +426,40 @@ async def trigger_hook(
     user: UserContext = Depends(require_permission("task:create")),
     x_signature: str | None = Header(default=None, alias="X-Signature"),
 ) -> dict | JSONResponse:  # 202 分支返回 JSONResponse, 其余返回 dict
-    """事件触发(webhook)。P2。
+    """事件触发(webhook)。规约决策 39：**入口只留一条**。
+
+    ⭐ 口径(决策 39):
+      **验签(缺密钥时如实标注未验签) + 事件去重 → 建任务**。
+      LLM 二筛与 Trigger 收件箱随切片 3 删除 ⇒ 这里**没有**二筛、没有收件箱,
+      任务**当场建好**(响应里带 task_id)。
 
     ⭐ 去重是这个端点存在的**全部理由**的一半: 上游 webhook 按"至少一次"
-    语义重试, 没有 dedup_key 时一次重试就会多发一整轮动作(建工单/发通知)。
-    ActionBus 的幂等键只覆盖"同一 task_id 内的同一动作", **救不了跨任务的重复**。
+      语义重试, 没有 dedup_key 时一次重试就会多发一整轮动作(建工单/发通知)。
+      ActionBus 的幂等键只覆盖"同一 task_id 内的同一动作", **救不了跨任务的重复**。
 
-    没给 event_id 时照常入队(人工/可信上游), 但响应里明确标出"未去重",
+    没给 event_id 时照常建任务(人工/可信上游), 但响应里明确标出"未去重",
     让调用方知道重试会被放大。
-
-    ⭐ Super-agent 批次 3（super_agent.trigger 开启时）: 本端点升级为
-    Trigger 管线的入口 —— HMAC 验签(缺 secret 如实声明 unverified, 不假装
-    验过) + 程序规则预筛(纯函数) → 落收件箱 → **立即 202**; LLM 二筛由
-    巡检心跳轮异步做。开关关闭时以下行为与升级前**逐字一致**。
     """
-    from app import settings_store
-    from app.domain.employees import load_employees
+    from app.packs.employees import load_employees
+    from app.tasks import queue as q
+    from app.tasks.webhook import INVALID, verify_signature, webhook_secret
 
     known_employees = load_employees()
-
-    if settings_store.is_switch_enabled("super_agent.trigger"):
-        # ---- Trigger 管线路径 ----
-        from app.tasks import trigger_inbox
-        from app.tasks.trigger_filter import (
-            INVALID,
-            prefilter_trigger,
-            trigger_secret,
-            verify_signature,
-        )
-
-        raw = await request.body()
-        sig_status = verify_signature(
-            secret=trigger_secret(source), body=raw, signature=x_signature
-        )
-        if sig_status == INVALID:
-            raise HTTPException(status_code=401, detail="签名校验失败")
-
-        payload = {
-            "employee_id": body.employee_id,
-            "title": body.title,
-            "goal": body.goal,
-            "acceptance_criteria": body.acceptance_criteria,
-            "created_by": user.id,
-        }
-        event_id = body.event_id or ""
-        duplicate = bool(
-            event_id and trigger_inbox.has_event(source, event_id)
-        )
-        pre = prefilter_trigger(
-            employee_id=body.employee_id,
-            title=body.title,
-            goal=body.goal,
-            known_employees=set(known_employees),
-            duplicate=duplicate,
-        )
-        status_map = (
-            trigger_inbox.STATUS_PENDING_LLM
-            if pre.verdict == "passed"
-            else trigger_inbox.STATUS_SKIPPED
-        )
-        trigger_inbox.record(
-            source=source,
-            event_id=event_id,
-            payload=payload,
-            prefilter_result=f"预筛{pre.verdict}: {pre.reason}"
-            if pre.verdict == "rejected"
-            else "预筛通过",
-            status=status_map,
-        )
-        # 202 Accepted: 收下了, 但任务还没建(二筛在心跳轮) —— 语义要对,
-        # 200 会让上游误以为任务已经存在。
-        return JSONResponse(
-            status_code=202,
-            content={
-                "prefilter": pre.verdict,
-                "reason": pre.reason,
-                "signature": sig_status,
-                "task_id": None,
-                "screening": "async" if pre.verdict == "passed" else "not_needed",
-                "duplicate": duplicate,
-            },
-        )
-
-    # ---- 既有路径(开关关闭): 与升级前逐字一致 ----
     if body.employee_id not in known_employees:
         raise HTTPException(
             status_code=400,
             detail=f"未注册的员工: {body.employee_id}",
         )
 
-    dedup_key = f"hook:{source}:{body.event_id}" if body.event_id else None
-    from app.tasks import queue as q
+    # ---- 验签(决策 39: 缺密钥 ⇒ 如实标注未验签, 不拒绝) ----
+    raw = await request.body()
+    sig_status = verify_signature(
+        secret=webhook_secret(source), body=raw, signature=x_signature
+    )
+    if sig_status == INVALID:
+        raise HTTPException(status_code=401, detail="签名校验失败")
 
+    dedup_key = f"hook:{source}:{body.event_id}" if body.event_id else None
     try:
         res = q.enqueue(
             title=body.title,
@@ -518,7 +473,6 @@ async def trigger_hook(
     except q.QueueConflict as exc:
         # ⭐ 载荷冲突**要说出来**。静默返回旧任务会让上游以为投递成功,
         #   而系统里跑的是另一个意图 —— 两边都绿灯, 属于最难查的一类谎报。
-        #   409 + 显式 dedup_conflict, 上游能据此告警而不是默默跑偏。
         return {
             "task_id": None,
             "deduped": True,
@@ -533,6 +487,7 @@ async def trigger_hook(
         "dedup_conflict": False,
         "deduplicated": bool(res.deduped),
         "untrusted_retry": dedup_key is None,
+        "signature": sig_status,
         "task": task,
     }
 
@@ -556,7 +511,7 @@ def list_employees(
        真相唯一, 进程重启无残留。代价是表达不出"已排队未开工"与"真闲着"的
        区别 —— 但任务一创建即 PENDING 立刻可跑, 这个区分没有实际价值。
     """
-    from app.domain.employees import load_employees
+    from app.packs.employees import load_employees
     from app.tasks import office as office_mod
 
     specs = load_employees()
@@ -615,35 +570,40 @@ def list_employees(
 
 
 def _employee_capabilities() -> dict[str, list[dict]]:
-    """employee_id → 绑定的启用扩展源(只读派生, 非真相源)。
+    """employee_id → 包里声明给它的领域 server（只读派生, 非真相源）。
 
     返回 server_id / name / risk 三元组: 前端要展示**人类可读的名称**与
-    **风险档**, 裸 id 两者都给不出(名字在 extensions.name, 风险在 config.risk)。
-    ⚠️ 风险档是 **server 级**的(计划 §7.3), 不是工具级, 前端不得自行细分。
+    **风险档**, 裸 id 两者都给不出(名字在包声明里, 风险在传输配置里)。
+    ⚠️ 风险档是 **server 级**的(决策 27), 不是工具级, 前端不得自行细分。
+
+    ⭐ 真相源 = **领域包**（规约决策 49/65/80：拓展管理改只读 ⇒
+    server 的绑定与风险档都随包走, 不再有一份数据库副本）。
+    ⚠️ 绑定口径在 `app/packs/toolbinding.py::allowed_server_ids`
+    （唯一定义处）—— 这里**不许**自己再算一遍。
     """
     import logging
 
     try:
-        from app.api.extensions import list_enabled
+        from app.packs.runtime import get_active_pack
+        from app.packs.toolbinding import allowed_server_ids, server_binding
 
+        pack = get_active_pack()
         out: dict[str, list[dict]] = {}
-        for e in list_enabled():
-            if getattr(e, "type", "") != "mcp":
-                continue
-            cfg = e.config if isinstance(e.config, dict) else {}
-            bound_to = (cfg.get("employee_id") or "").strip()
-            if not bound_to:
-                # 缺省无能力 —— 与总线"缺省最严"同向: 没显式授予就不显示
-                continue
-            out.setdefault(bound_to, []).append(
-                {
-                    "server_id": e.id,
-                    "name": e.name,
-                    "risk": (cfg.get("risk") or "").strip().upper() or "DESTRUCTIVE",
-                }
-            )
+        for emp in pack.employees:
+            for sid in allowed_server_ids(pack, emp.id):
+                binding = server_binding(pack, sid)
+                if binding is None or binding.error:
+                    # 配置不成立（脚本缺失/声明不完整）⇒ 不算"这个岗位有的能力"
+                    continue
+                out.setdefault(emp.id, []).append(
+                    {
+                        "server_id": sid,
+                        "name": binding.name or sid,
+                        "risk": binding.risk,
+                    }
+                )
         return out
-    except Exception as exc:  # noqa: BLE001 - 扩展表不可用时名册仍要能出
+    except Exception as exc:  # noqa: BLE001 - 包不可用时名册仍要能出
         logging.getLogger(__name__).warning(
             "[employees] 读取 MCP 绑定失败, 名册能力视图降级为空: %s: %s",
             type(exc).__name__, exc,
@@ -840,7 +800,7 @@ def list_office(
     """
     import logging
 
-    from app.domain.employees import load_employees
+    from app.packs.employees import load_employees
     from app.tasks import office as office_mod
 
     specs = load_employees()
@@ -917,7 +877,7 @@ def office_employee_detail(
     """
     import logging
 
-    from app.domain.employees import load_employees
+    from app.packs.employees import load_employees
 
     specs = load_employees()
     spec = specs.get(employee_id)

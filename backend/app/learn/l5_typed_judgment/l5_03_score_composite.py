@@ -5,7 +5,8 @@
 级别: L5 结构化判定
 对应 SPEC: 判定层切入点 4 (评估层 Judge)
 对应面试题: 为什么 LLM-as-judge 要拆维度而不是让模型给一个总分
-对比课程: L0 evaluation/llm_judge.py (DeepSeek JSON 版) / L2 生产 RAG 的 Rerank
+对比课程: L2 生产 RAG 的 Rerank
+归属: 判定层自足副本 —— 本 demo 用的是教学包内的 _impl/, 不依赖产品层
 
 设计思路:
   1. Score = 有序量表, 返回 score / legend / probabilities / confidence。
@@ -42,14 +43,17 @@ LangChain/LangGraph 抽象映射:
 
 from __future__ import annotations
 
-from app.agents.judgment import judge as j_judge
 from app.learn.l5_typed_judgment._demo_client import (
     DEMO_JUDGE,
     DEMO_TAG,
     DemoDecisionClient,
     _judge_answers,
 )
-from app.utils.judgment_thresholds import JUDGE_PASS_PER_DIMENSION, JUDGE_PASS_SCORE
+from app.learn.l5_typed_judgment._impl import judge as j_judge
+from app.learn.l5_typed_judgment._impl.thresholds import (
+    JUDGE_PASS_PER_DIMENSION,
+    JUDGE_PASS_SCORE,
+)
 
 demo_client = DemoDecisionClient({"judge": (lambda s: s, _judge_answers)})
 
@@ -129,7 +133,7 @@ def run() -> None:
 
     print("\n  答案已经存在 answers 里, 换权重只是本地重算 —— 零 API 成本。")
     print("  反过来改 instructions 就必须重跑, 且前后两次结果不可比。")
-    print("  ⭐ 所以: 阈值与权重放 app/utils/judgment_thresholds.py, 不写进问题描述。")
+    print("  ⭐ 所以: 阈值与权重放 _impl/thresholds.py, 不写进问题描述。")
 
     print("\n【7】相比 llm_judge.py 的 JSON 打分")
     print("  llm_judge.py:76-84 在 json.loads 失败时静默填 0.5 ——")

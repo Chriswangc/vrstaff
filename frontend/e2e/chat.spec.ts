@@ -297,7 +297,7 @@ test.describe.serial('对话 · 链路档（浏览器级 · 降级也能跑）',
     await askAndWaitForAnswer(page, question)
 
     await gotoView(page, 'employees')
-    await expect(page.getByTestId('employee-card-finance')).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByTestId('employee-card-hr_assistant')).toBeVisible({ timeout: 20_000 })
 
     await gotoView(page, 'chat')
     // ⚠️ 判据是"气泡还在"(至少两条), 不是"原文还在" —— 正文会被脱敏

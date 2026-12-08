@@ -37,9 +37,14 @@
   用一个"什么都返回"的宽松替身, 即使生产代码忘了传 output_fields, 替身
   也会把正文喂回来 → 用例永远绿 → 守卫是假的。
   **替身比生产更宽容 = 假绿。** (与 test_chroma_store.py 同款纪律)
+
+⚠️ 2026-12-06 (切片 1 台账 F): 原 `TestEntityLinkerNoLongerSearchesTheVectorStore`
+  整条删除(R1) —— 它守的是 app/retrieval/entity_linker.py「不得是 search() 的
+  调用方」, 而该模块已随旧编排删除; 且 Milvus 的 `entities` 集合**至今没有任何
+  写入方**(app/ 下已无该集合的引用) ⇒ 被守的调用方不存在, 守卫随功能同生共死。
+  仍活着的「向量路必须带正文」由本文件其余用例继续守着(未减配)。
 """
 
-import inspect
 import logging
 import time
 from unittest.mock import MagicMock
@@ -260,14 +265,13 @@ def _hit(source, n=2):
 
 @pytest.fixture
 def wired(monkeypatch):
-    """五路全部换成可控替身。vector_blank=True 时向量路"活着但正文全空"。"""
+    """三路全部换成可控替身。vector_blank=True 时向量路"活着但正文全空"。"""
     def configure(*, vector_blank=False):
         monkeypatch.setattr(
             gr, "get_chroma_store",
             lambda: _BlankContentStore() if vector_blank else _HealthyStore(),
         )
         monkeypatch.setattr(gr, "get_bm25", lambda: _BM25(n=2))
-        monkeypatch.setattr(gr, "search_weknora", lambda q: _hit("weknora"))
         monkeypatch.setattr(gr, "get_neo4j_driver", lambda: object())
         monkeypatch.setattr(
             gr, "get_entity_neighbors_batch",
@@ -278,12 +282,12 @@ def wired(monkeypatch):
             "rerank": lambda self, q, docs, top_n: [
                 {"index": i, "relevance_score": 1.0} for i in range(len(docs))]
         })())
-        # 扩展源读真实 SQLite 里的用户配置 —— 必须隔离, 否则测试结果随开发机
-        # 上加了什么扩展源而变, 而"扩展源故障"正是本文件要断言的对象。
-        import app.api.extensions as ext_mod
-
-        monkeypatch.setattr(ext_mod, "list_enabled", lambda: [])
-        monkeypatch.setattr(ext_mod, "dispatch_query", lambda ext, q: _hit("ext"))
+        # ⚠️ 切片 1：扩展源不再参与检索（WeKnora/扩展源路已删）；
+        #   ⭐ 切片 2 · 2d：连"扩展源清单"的读法都换了（数据库表 → 领域包），
+        #   `app.api.extensions.list_enabled` 这个函数**已经不存在** ⇒
+        #   留着这条 patch 会变成 AttributeError（症状是"测试崩了"，
+        #   而真因是"打桩点没了"）。
+        #   ⇒ 检索层现在只有三条后端（向量 / BM25 / 重排），上面已经逐条隔离。
     return configure
 
 
@@ -348,31 +352,6 @@ class TestBlankContentIsAFault:
         wired(vector_blank=True)
         out = gr.hybrid_retrieve("报销流程是怎样的?", [], permitted_doc_ids=None)
         assert "支付网关支持哪些核心功能?" not in out["context_text"]
-
-
-class TestEntityLinkerNoLongerSearchesTheVectorStore:
-    """
-    ⭐ 2026-10-20: 本文件原来还有一条 "TestEntityLinkerWithRealSearchSemantics",
-    它是 `search()` 的**第二个调用方** —— 用真实 search 语义证明
-    "实体名能活着穿过 output_fields 往返"。
-
-    那条链路**整体被删掉了**: Milvus 的 `entities` 集合从来没有写入方
-    (只有 faqs / documents / diagnostic_memory 三个集合有写入方), 所以向量
-    那一步恒"无命中", 实体链接一直走的是 Neo4j 模糊搜索。
-
-    留着那条用例等于**守着一条不存在的链路** —— 它会让人以为向量实体检索
-    还在生效。所以这里换成一条**反向**守卫: 实体链接不得再是 `search()` 的
-    调用方(契约见 tests/test_entity_linker_degradation.py)。
-    """
-
-    def test_entity_linker_is_not_a_search_caller(self):
-        from app.retrieval import entity_linker as el
-
-        src = inspect.getsource(el)
-        assert ".search(" not in src, (
-            "entity_linker 又开始调 search() 了 —— entities 集合从来没有写入方, "
-            "那一步恒无命中, 且会建出一个永远为空的集合"
-        )
 
 
 class TestUsableItems:

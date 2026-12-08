@@ -151,12 +151,22 @@ def test_readme_design_system_section_has_no_stale_values():
     )
 
 
-def test_readme_node_count_is_twenty_real_nodes_plus_two_entry_markers():
-    """⭐⭐ 节点数口径: 20 真节点 + 2 入口标记（PRD F-04-a）。"""
+def test_readme_node_count_is_current_kernel_not_legacy_supervisor_graph():
+    """⭐⭐ 节点数口径：**当前内核 3 节点**（切片 1 之后），不许留着 v1 的 20 真节点。
+
+    ⭐ 2026-12-07 切片 4 · 4-3 改写：
+        原判据钉的是「20 真节点 + 2 入口标记」（v1 supervisor 图的口径），
+        而那套编排已在切片 1 整体删除 ⇒ 判据本身绑定在**已删除的功能**上
+        （规约决策 76：绑定被删功能的规约随功能删除）。
+        现在钉当前事实：README 必须写「3 节点」，且**不许**再出现 v1 的节点数说法。
+    """
     readme = _read(README)
-    assert "20 真节点" in readme, "README 没写「20 真节点」"
-    assert "2 入口标记" in readme, "README 没写「2 入口标记」"
-    assert "18 节点" not in readme, "README 里还留着旧的「18 节点」"
+    assert "3 节点" in readme, "README 没写当前内核的「3 节点」"
+    for stale in ("20 真节点", "2 入口标记", "18 节点", "19 节点"):
+        assert stale not in readme, (
+            f"README 里还留着 v1 的节点数说法「{stale}」⇒ "
+            "那一版编排已在切片 1 删除，读会照着改代码"
+        )
 
 
 def test_readme_test_counts_are_generated_and_consistent():

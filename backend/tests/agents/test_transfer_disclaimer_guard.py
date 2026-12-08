@@ -1,4 +1,8 @@
-"""守卫: 转人工(短路)路径也必须带合规声明。
+"""
+================================================================
+模块名: tests/agents/test_transfer_disclaimer_guard.py
+作用: 转人工路径也必须带**合规声明**，且转人工文案必须带**受理组与热线**
+================================================================
 
 背景 (2026-10-21, 黄金集全量实跑发现):
     48 条黄金集实跑的 CI 门禁输出:
@@ -7,146 +11,212 @@
         意图准确率:     77.1%
 
     缺的正是**转人工**用例。根因不在文案, 在**拓扑**:
+    旧实现里 transfer 意图的 short_circuit 直接进融合节点 ——
+    整层绕过了 safety_compliance。而 handoff_text 里**不含**合规关键词,
+    所以这份对外文案一条声明都没有。
 
-        profile 里 transfer 意图的 short_circuit = "answer_fusion",
-        route_after_intent 因此**直接**进融合节点 —— 整层绕过了
-        safety_compliance。而 handoff_text 里**不含** 4 个合规关键词中的
-        任何一个, 所以这份对外文案一条声明都没有。
+    ⚠️ 这与「所有业务路径强制收敛 safety_compliance（红线, 不可绕过）」
+       矛盾 —— 短路路径恰好绕过了。
 
-    ⚠️ 这与 AGENTS.md 写的「所有业务路径强制收敛 safety_compliance
-    (红线, 不可绕过)」矛盾 —— 短路路径恰好绕过了。
-    闲聊(general) 不受影响: 它的 short_circuit 是 general_conversation,
-    而那个节点**有边**通向 safety_compliance。
+================================================================
+切片 1 的落点迁移(2026-12-06)
+================================================================
+  旧落点: `app/agents/fusion.py`（在**产出对外答案**的那一层补声明）
+  新落点: 内核的 `safety` 节点是**唯一出口** ⇒ 转人工答案必然过合规层。
+          合规声明由 `app/kernel/safety.py::apply_compliance` 补；
+          转人工的**受理组/热线**由 `app/api/chat.py::_transfer_payload`
+          从**领域包**下发（`pack.safety.transfer`）。
 
-⭐ 修复放在"产出对外答案"的那一层(fusion), 而不是"改造拓扑让 transfer
-  也过 safety": 转人工恰恰没有业务 agent 产出答案, 硬造一个只会让链路
-  更绕; 而合规声明是"每一条对外答案都要带"的东西, 在产出处补才是它的
-  正确位置。
+  ⭐ 因此本文件分成两段:
+    ① 转人工答案必带合规声明（内核 safety 节点）
+    ② 转人工载荷必带受理组与热线（api/chat.py + 包）
 
-⭐ 本守卫同时钉住"不重复加": safety 层已经加过的答案, fusion 不能再加一遍
-  (两遍声明会让答案变得又长又怪, 且说明两层职责没分清)。
+  ⚠️⚠️ **载荷里没有 `sla_text`**:
+     领域包**没有声明响应时限**（`TransferSpec` 无该字段）⇒ 界面不许许诺
+     包没承诺的东西（承诺链断 ⇒ 用户照着等一个不会来的时限）。
+     ⇒ 本文件断言 **`sla_text` 不存在**，而不是"它等于某个值"。
 """
 
 from __future__ import annotations
 
 import pytest
-from app.domain.spec import REQUIRED_DISCLAIMER_KEYWORDS
+
+# ============================================================
+# 夹具
+# ============================================================
 
 
-def _state(**over):
-    base = {
-        "agent_outputs": {},
-        "safety_checks": {},
-        "intent": "transfer",
-        "dispatch_log": [],
-        "degradations": [],
-    }
-    base.update(over)
-    return base
+def _pack():
+    """带全部安规声明的包（纯数据）。"""
+    from app.packs.models import (
+        Notice,
+        Pack,
+        SafetySpec,
+        TransferGroup,
+        TransferSpec,
+    )
+
+    return Pack(
+        id="demo_pack",
+        name="示例包",
+        persona="你是一个演示用的助手。",
+        safety=SafetySpec(
+            notices=(Notice(id="disclaimer", text="以上信息仅供参考。", always=True),),
+            transfer=TransferSpec(
+                keywords=("转人工",),
+                unresolved_keywords=("未找到",),
+                hotline="6000",
+                hours="工作时间 9:00-18:00",
+                groups=(
+                    TransferGroup(id="helpdesk", name="IT 服务台（知识与权限支持）"),
+                    TransferGroup(id="ops_support", name="IT 服务台（技术支持）"),
+                ),
+                handoff_text="正在为您转接 IT 服务台。内部热线 6000（工作时间 9:00-18:00）。",
+            ),
+        ),
+    )
 
 
-def _has_disclaimer(text: str) -> bool:
-    return any(k in text for k in REQUIRED_DISCLAIMER_KEYWORDS)
+def _active_pack(monkeypatch):
+    """把运行时激活包换成夹具包（内核的 safety 节点走 `get_active_pack()`）。"""
+    from app.packs import runtime
+
+    pack = _pack()
+    monkeypatch.setattr(runtime, "get_active_pack", lambda: pack)
+    return pack
 
 
-class TestTransferPathHasDisclaimer:
-    def test_transfer_answer_contains_disclaimer(self):
-        """⭐ 转人工的对外答案必须带合规声明"""
-        from app.agents.fusion import AnswerFusionAgent
+# ============================================================
+# ① 转人工答案必须带合规声明
+# ============================================================
 
-        out = AnswerFusionAgent()(_state())
-        final = (out.get("agent_outputs") or {}).get("final", "")
-        assert final, "转人工没有产出任何答案"
-        assert _has_disclaimer(final), (
-            f"转人工答案里没有合规声明: {final!r}。"
-            "短路路径绕过了 safety 层, 合规声明必须由产出答案的 fusion 补上"
-        )
 
-    def test_disclaimer_comes_from_profile(self):
-        """声明文本取自 profile (唯一真相源) —— 不在这里硬编码第二份"""
-        from app.agents.fusion import AnswerFusionAgent
-        from app.domain.loader import get_profile
+class TestTransferAnswerHasDisclaimer:
+    def test_transfer_answer_contains_the_always_notice(self):
+        """⭐ 转人工的对外答案必须带合规声明。
 
-        out = AnswerFusionAgent()(_state())
-        final = (out.get("agent_outputs") or {}).get("final", "")
-        assert get_profile().safety.disclaimer in final, (
-            "转人工答案里的声明不是 profile 那份 —— 出现了第二份真相源"
-        )
-
-    def test_handoff_text_alone_has_no_disclaimer(self):
-        """⚠️ 记录这个事实: 短路路径确实绕过了 safety
-
-        这条断言看着"奇怪", 但它正是**问题存在**的证据:
-        profile 的 handoff_text 本身不含合规关键词, 所以合规声明
-        只能由产出答案的那一层补 —— 断言它含声明, 就等于把修复点钉死了。
+        新内核里这条是**拓扑保证**的：safety 是唯一出口 ⇒ 转人工答案
+        必然过合规层。本守卫钉住"这条拓扑不许被绕开"。
         """
-        from app.domain.loader import get_profile
+        from app.kernel import safety
 
-        handoff = get_profile().transfer.handoff_text
-        assert not _has_disclaimer(handoff), (
-            "handoff_text 里已经有合规声明了 —— "
-            "那 fusion 里的补偿逻辑可能是多余的, 请重新评估"
+        out = safety.apply_compliance(
+            "好的，我来帮您处理。",
+            pack=_pack(),
+            transfer_requested=True,
+            transfer_group="helpdesk",
+        )
+        assert "以上信息仅供参考。" in out.answer, (
+            f"转人工答案里没有合规声明: {out.answer!r}"
         )
 
-    def test_not_added_twice_when_safety_already_added(self):
-        """⭐ 不重复叠加声明
+    def test_transfer_answer_also_carries_the_handoff_text(self):
+        """转人工答案必须带**受理文案**（否则用户不知道发生了什么）。"""
+        from app.kernel import safety
 
-        ⚠️ 注意 transfer 路径上 `disclaimer_added` **恒为 False** ——
-           短路路径根本没经过 safety 层, 没人写这个标志。
-           所以这条守的是一个**防御性分支**: 万一将来 transfer 也过 safety,
-           fusion 不能再补一遍(两遍声明既长又怪, 且说明两层职责没分清)。
+        out = safety.apply_compliance(
+            "好的。", pack=_pack(), transfer_requested=True, transfer_group="helpdesk"
+        )
+        assert "正在为您转接 IT 服务台" in out.answer, (
+            f"转人工答案里没有受理文案: {out.answer!r}"
+        )
+        assert out.should_transfer is True
 
-        因此断言的是"至多一份", 而不是"恰好一份":
-        标志为 True 时答案是 0 份(fusion 没补), 为 False 时是 1 份。
+    def test_not_added_twice_when_compliance_already_added(self):
+        """⭐ 不重复叠加声明（过两次闸也不能出现两遍）。"""
+        from app.kernel import safety
+
+        pack = _pack()
+        first = safety.apply_compliance(
+            "好的。", pack=pack, transfer_requested=True, transfer_group="helpdesk"
+        )
+        second = safety.apply_compliance(first.answer, pack=pack, transfer_requested=True)
+        assert second.answer.count("以上信息仅供参考。") <= 1, (
+            f"声明出现了 {second.answer.count('以上信息仅供参考。')} 次 —— 重复叠加"
+        )
+
+    def test_keyword_request_in_question_also_triggers_transfer(self):
+        """用户明说"转人工" ⇒ 同样走转人工文案（关键词兜底）。"""
+        from app.kernel import safety
+
+        out = safety.apply_compliance("好的。", pack=_pack(), question="我要转人工。")
+        assert out.should_transfer is True, "明确的转人工请求没有被兜底"
+        assert "以上信息仅供参考。" in out.answer
+
+
+# ============================================================
+# ② 转人工载荷：受理组 + 热线，**且不下发 sla_text**
+# ============================================================
+
+
+class TestTransferPayload:
+    def test_payload_has_group_and_hotline(self, monkeypatch):
+        """⭐ 转人工载荷必须带**受理组**与**热线** —— 缺一个用户就不知道找谁。"""
+        from app.api.chat import _transfer_payload
+
+        _active_pack(monkeypatch)
+        p = _transfer_payload(reason="系统无法直接解答该问题", group_id="helpdesk")
+        assert p["type"] == "transfer"
+        assert p["to_agent"], "转人工载荷里没有受理组"
+        assert p["hotline"], "转人工载荷里没有热线"
+        assert p["hours"], "转人工载荷里没有工时"
+        assert p["reason"] == "系统无法直接解答该问题"
+
+    def test_payload_does_not_promise_an_sla(self, monkeypatch):
+        """⭐⭐ 载荷**不许**下发 `sla_text`。
+
+        领域包没有声明响应时限（`TransferSpec` 无该字段）⇒ 界面不许许诺
+        包没承诺的东西。旧实现按 intent 映射出一句写死的时限文案 ⇒
+        那是"承诺链断了"（用户等一个不会来的时限）。
+
+        ⇒ 这里断言**不存在**，而不是"等于某个值"。
         """
-        from app.agents.fusion import AnswerFusionAgent
-        from app.domain.loader import get_profile
+        from app.api.chat import _transfer_payload
 
-        disclaimer = get_profile().safety.disclaimer
-        out = AnswerFusionAgent()(_state(safety_checks={"disclaimer_added": True}))
-        final = (out.get("agent_outputs") or {}).get("final", "")
-        assert final.count(disclaimer) <= 1, (
-            f"声明出现了 {final.count(disclaimer)} 次 —— 重复叠加"
+        _active_pack(monkeypatch)
+        p = _transfer_payload(reason="系统无法直接解答该问题", group_id="helpdesk")
+        assert "sla_text" not in p, (
+            f"转人工载荷下发了 sla_text: {p!r} —— "
+            "包没声明响应时限，界面不许许诺"
         )
 
-    def test_transfer_route_indeed_skips_safety(self):
-        """⭐ 记录拓扑事实: transfer 意图的 short_circuit 绕过了安全层
+    def test_group_id_resolves_to_the_pack_group_name(self, monkeypatch):
+        """受理组名必须来自**包**（唯一真相源），不是按 intent 映射的写死表。"""
+        from app.api.chat import _transfer_payload
 
-        若哪天 profile 改成让 transfer 也过 safety, 这条会红 ——
-        那时 fusion 里的补偿逻辑就该撤掉(而不是两处都留着)。
-        """
-        from app.domain.loader import get_profile
-
-        spec = get_profile().intent("transfer")
-        assert spec is not None
-        assert spec.short_circuit == "answer_fusion", (
-            f"transfer 的 short_circuit 变成了 {spec.short_circuit!r} —— "
-            "若它现在会过 safety_compliance, fusion 里的补偿就该撤掉"
+        pack = _active_pack(monkeypatch)
+        p = _transfer_payload(reason="", group_id="ops_support")
+        expected = next(g.name for g in pack.safety.transfer.groups if g.id == "ops_support")
+        assert p["to_agent"] == expected, (
+            f"受理组名与包不一致: {p['to_agent']!r} != {expected!r}"
         )
 
-    def test_general_path_is_not_affected(self):
-        """闲聊路径本来就走 safety(有边), 不受这条补偿影响"""
-        from app.domain.loader import get_profile
+    def test_unknown_group_falls_back_to_the_first_declared_group(self, monkeypatch):
+        """未知 group_id ⇒ 落到包里声明的第一个组（不许空）。"""
+        from app.api.chat import _transfer_payload
 
-        spec = get_profile().intent("general")
-        assert spec is not None
-        assert spec.short_circuit == "general_conversation", (
-            "general 的短路目标变了 —— 若它不再通向 safety, "
-            "闲聊路径也会缺合规声明, 需要单独处理"
+        pack = _active_pack(monkeypatch)
+        p = _transfer_payload(reason="", group_id="不存在的组")
+        assert p["to_agent"] == pack.safety.transfer.groups[0].name, (
+            f"未知受理组没有兜底: {p!r}"
         )
 
+    def test_explicit_target_wins(self, monkeypatch):
+        """已解析出的受理组必须原样透传。"""
+        from app.api.chat import _transfer_payload
 
-class TestDisclaimerKeywordCoverage:
-    @pytest.mark.parametrize("keyword", list(REQUIRED_DISCLAIMER_KEYWORDS))
-    def test_profile_disclaimer_covers_each_keyword(self, keyword):
-        """profile 的声明必须覆盖**每一个**关键词
+        _active_pack(monkeypatch)
+        p = _transfer_payload(reason="", target="自定义受理组", group_id="helpdesk")
+        assert p["to_agent"] == "自定义受理组"
 
-        ⚠️ 检查逻辑是"命中任一关键词即通过", 所以一份只含 1 个关键词的
-        声明也能让所有用例通过 —— 但 CI 门禁的口径是"合规声明覆盖率",
-        语义上应该是**完整**的声明。这里守住"每个关键词都在"。
-        """
-        from app.domain.loader import get_profile
+    def test_from_role_is_stable(self, monkeypatch):
+        """发信人恒为内核身份（决策 10: 意图与角色不再是概念）。"""
+        from app.api.chat import KERNEL_ROLE_NAME, _transfer_payload
 
-        assert keyword in get_profile().safety.disclaimer, (
-            f"profile 的免责声明不含关键词 {keyword!r}"
-        )
+        _active_pack(monkeypatch)
+        p = _transfer_payload(reason="", group_id="helpdesk")
+        assert p["from_role"] == KERNEL_ROLE_NAME
+
+
+if __name__ == "__main__":
+    pytest.main([__file__, "-v"])

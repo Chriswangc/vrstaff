@@ -211,11 +211,9 @@ describe('⭐⭐ 源码里的类名不许"有类名无规则" (PRD F-13-c)', () 
   })
 
   it('⭐ 本批点名的 9 个类名已逐条处置 (不再是有类名无规则)', () => {
-    // 补规则的 8 个 + 删类名的 1 个 (office-desk-art-empty 已从组件里删掉)
+    // 补规则的 6 个
     const fixed = [
       'module-switch-label',
-      'dag-legend-sample',
-      'workforce-dag-fit-button',
       'workforce-obs-funnel-column',
       'admin-user-menu-role-hint',
       'office-desk-skeleton',
@@ -224,9 +222,17 @@ describe('⭐⭐ 源码里的类名不许"有类名无规则" (PRD F-13-c)', () 
     ]
     const still = fixed.filter((n) => !explained(n))
     expect(still, '这些类名还没被处置').toEqual([])
-    expect(
-      SOURCE_CLASSES.has('office-desk-art-empty'),
-      'office-desk-art-empty 已删类名(它的职责由 .office-desk-empty 承担, 两个标记会一起烂)',
-    ).toBe(false)
+    // 删类名的 3 个 (office-desk-art-empty 已从组件里删掉;
+    //   dag-legend-sample / workforce-dag-fit-button 随 DAG 编排画布整块删除而消失)
+    for (const gone of [
+      'office-desk-art-empty',
+      'dag-legend-sample',
+      'workforce-dag-fit-button',
+    ]) {
+      expect(
+        SOURCE_CLASSES.has(gone),
+        `${gone} 已删类名(不该再出现在组件里)`,
+      ).toBe(false)
+    }
   })
 })

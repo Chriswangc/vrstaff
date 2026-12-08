@@ -47,6 +47,9 @@ _REPO = _BACKEND.parent
 _COMPOSE = _REPO / "docker" / "docker-compose.yml"
 _START_SH = _REPO / "start.sh"
 _E2E_CONFTEST = _BACKEND / "tests_e2e" / "conftest.py"
+#: ⭐ 切片 2: 就绪等待的实现搬到了隔离模块
+#:   （默认包那个进程与「临时 HR 包」那个进程共用同一份）
+_E2E_ISOLATION = _BACKEND / "tests_e2e" / "_isolated_server.py"
 
 
 def _compose() -> dict:
@@ -232,7 +235,7 @@ class TestE2EReadinessWait:
         依赖不在环时 /api/health 回 503 ⇒ 若仍用 "==200" 判就绪,
         E2E 会**永远等不到** → 全套假死在启动等待(且没有任何失败断言)。
         """
-        source = _E2E_CONFTEST.read_text(encoding="utf-8")
+        source = _E2E_ISOLATION.read_text(encoding="utf-8")
         tree = ast.parse(source)
         found = False
         for node in ast.walk(tree):
@@ -255,7 +258,7 @@ class TestE2EReadinessWait:
                         if isinstance(elt, ast.Constant) and elt.value == 503:
                             found = True
         assert found, (
-            "tests_e2e/conftest.py 的就绪等待没有接受 503 —— "
+            "tests_e2e/_isolated_server.py 的就绪等待没有接受 503 —— "
             "依赖不在环时全套 E2E 会假死在启动等待"
         )
 

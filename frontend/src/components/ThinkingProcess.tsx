@@ -19,7 +19,7 @@
  * ⚠️ 关于 2-5 号模式 (@deprecated, 保留勿删):
  *   它们**生产链路不调用** —— ChatWindow 只传 mode="static"。
  *   保留原因: LEARN.md「前端 ThinkingProcess 5 模式」把 5 模式列为已完成
- *   交付项并勾了 [x], CHANGELOG.md / docs/interview/05_agent_product_frontend.md
+ *   交付项并勾了 [x], CHANGELOG.md / docs/archive/interview/05_agent_product_frontend.md
  *   均引用"六模式可视化", .github/CODEOWNERS 把本文件划给 curriculum-team。
  *   删掉会让上述文档当场失真。若要下线, 先同步这四处文档 + CODEOWNERS。
  *   新增能力请加在 static 模式 (即 StepDetail) 里, 不要新增 mode 分支 ——

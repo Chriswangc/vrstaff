@@ -23,12 +23,12 @@
  *   · 断言"**不该出现的没出现**"(裸 id / 空态文案), 而不是"某句话出现了"。
  */
 
-import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { AUTH_STATE_PATH } from './authState'
 import { gotoView } from './nav'
-import { createRole, createUser, freshContext, loginAs } from './roles'
-import { apiLogin, apiPostWithToken, adminToken } from './api'
-import { createPendingApproval } from './approvalFixtures'
+import { createRole, createUser, freshContext, loginAs, makeEditor } from './roles'
+import { adminToken } from './api'
+import { createPendingApproval, rejectPendingByTitle } from './approvalFixtures'
 
 test.use({ storageState: AUTH_STATE_PATH })
 
@@ -65,19 +65,14 @@ async function makeCustomRoleUser(page: Page) {
 }
 
 /**
- * 造一个 **editor** 用户并拿到它的 token。
- *
- * ⚠️ 为什么发起人必须是 editor 而不是 admin:
- *   审批单的 requested_by = 任务发起人, 而自审批会被拦 ⇒ 用 admin 建的任务,
- *   admin 自己永远批不掉它 ⇒ 那条待办会**永远挂着**, 把后面"审批中心是空的"
- *   那些断言全部污染。(同 approvalFixtures.ts 的文件头说明。)
+ * ⭐⭐ `makeEditor` 住在 **roles.ts**(与 createUser / freshContext 同居)——
+ *   理由见那里: 这段逻辑只该有一份, 各 spec 各抄一份就是第二真相源。
+ *   ⚠️⚠️ 2026-12-08 转正时发现本文件原来还**自己抄了一份**, 而且**参数顺序是反的**
+ *   (`makeEditor(page, request)` vs roles.ts 的 `makeEditor(request, page)`)
+ *   ⇒ 两份都在, 迟早有一处调用点写错顺序 ⇒ 静默把 request 当成 page 用
+ *   (类型上都是对象 ⇒ TS 不报错 ⇒ 运行时才炸, 症状极像"夹具造不出来")。
+ *   ⇒ 现在统一用 roles.ts 那一份, 本地的副本已删。
  */
-async function makeEditor(page: Page, request: APIRequestContext) {
-  const username = probeName('编辑')
-  const password = await createUser(page, username, 'role_editor')
-  const token = await apiLogin(request, username, password)
-  return { name: username, token }
-}
 
 test.describe('界面显示的权限 == 后端实际生效的（浏览器级）', () => {
   test('⭐⭐⭐ 自定义角色被授予 task:create 后, 界面上真的看得见「新建任务」', async ({
@@ -177,10 +172,13 @@ test.describe('界面显示的权限 == 后端实际生效的（浏览器级）'
   })
 
   test('⭐⭐ 通知抽屉里的审批条目是标题与人名, 不是裸 id', async ({ page, request }) => {
+    // ⚠️⚠️ 2026-12-08 切片 4 · 4-15: 本条**已转正**（原先整条 test.skip(true)）。
+    //   跳过理由（「夹具造不出来」+「本机未跑完整栈」）在 4-11/4-14 之后**双双失效**
+    //   ⇒ 转正前, 这条「通知条目显示人话」的浏览器级回归是**零覆盖**。
     await openApp(page)
 
     // ⚠️ 发起人必须是 editor: admin 建的待办自己批不掉 ⇒ 会永远挂着污染别的用例。
-    const editor = await makeEditor(page, request)
+    const editor = await makeEditor(request, page)
     const title = probeName('通知条目')
     const fx = await createPendingApproval(request, { token: editor.token, title })
 
@@ -190,22 +188,32 @@ test.describe('界面显示的权限 == 后端实际生效的（浏览器级）'
       const drawer = page.getByTestId('notification-drawer')
       await expect(drawer, '通知抽屉没打开').toBeVisible({ timeout: 20_000 })
 
+      // ⭐⭐ 判据落在**审批单号**上(不是"那一行"): 多步 harness ⇒ 同一标题下
+      //   可能有多条待批单 ⇒ 按标题找会匹配多行 ⇒ strict mode 直接报错。
       const item = drawer.getByTestId(`notification-approval-${fx.approvalId}`)
       await expect(item, '通知抽屉里没有这条待办').toBeVisible({ timeout: 30_000 })
 
       // ⭐⭐ 8-W: 改成会重试的断言(条目内容是异步渲染的)
       await expect(item, '通知条目里没有任务标题').toContainText(title, { timeout: 20_000 })
+      // ⭐⭐⭐ 发起人必须是**人名**(不是裸 user_id) —— 通知抽屉这一处
+      //   与审批中心是**两个不同的渲染点**, 各自都可能漏改。
+      await expect(
+        item,
+        '通知条目里没有发起人的可读名 —— 发起人列仍在显示内部标识',
+      ).toContainText(editor.name, { timeout: 20_000 })
       await expect(
         item,
         '裸 task_id 出现在通知条目里 —— 任务列仍在显示内部标识',
       ).not.toContainText(fx.taskId, { timeout: 20_000 })
+      // ⚠️⚠️ 界面有可能是"截断显示"(NotificationDrawer.tsx 的回落是
+      //   `task_id.slice(0, 12)`) ⇒ 只查全串会漏掉 ⇒ 必须同时查前缀。
+      await expect(
+        item,
+        'task_id 的**前缀**出现在通知条目里 —— 任务列在截断显示内部标识',
+      ).not.toContainText(fx.taskId.slice(0, 12), { timeout: 20_000 })
     } finally {
-      await apiPostWithToken(
-        request,
-        `/api/approvals/${fx.approvalId}`,
-        adminToken(),
-        { approve: false, note: 'E2E 收尾清理' },
-      ).catch(() => undefined)
+      // ⭐⭐ 按**标题**扫掉所有残留待批单(多步 harness ⇒ 可能不止一条)
+      await rejectPendingByTitle(request, title)
     }
   })
 

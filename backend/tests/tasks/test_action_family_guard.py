@@ -39,14 +39,11 @@
   ⇒ 不用计时器, 不靠概率。
 """
 
-import asyncio
 import os
 import sys
 from pathlib import Path
 
 import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
@@ -267,37 +264,17 @@ class TestPendingSetExcludesExpired:
         rows = repo.list_approvals(status=repo.APPROVAL_APPROVED)
         assert any(r["id"] == aid for r in rows), "已定案的行从历史里消失了 ⇒ 审计记录凭空不见"
 
-class TestUnknownTaskIs404:
-    @pytest.fixture
-    def client(self, tmp_db_path):
-        from app.api import admin as admin_api
-        from app.api import auth as auth_api
-        from app.api import tasks as tasks_api
-
-        app = FastAPI()
-        app.include_router(auth_api.router)
-        app.include_router(admin_api.router)
-        app.include_router(tasks_api.router)
-        with TestClient(app) as c:
-            yield c
-
-    @pytest.fixture
-    def admin_headers(self, client):
-        from app.api import admin as admin_api
-
-        pwd = admin_api.seed_initial_admin()
-        assert pwd is not None
-        r = client.post("/api/auth/login", json={"username": "admin", "password": pwd})
-        assert r.status_code == 200, r.text
-        return {"Authorization": f"Bearer {r.json()['access_token']}"}
-
-    def test_动作端点对不存在的任务返404(self, client, admin_headers):
-        r = client.get("/api/tasks/task_不存在的/actions", headers=admin_headers)
-        assert r.status_code == 404, f"期望 404, 实际 {r.status_code}: {r.text[:200]}"
-
-    def test_事件端点对不存在的任务返404(self, client, admin_headers):
-        r = client.get("/api/tasks/task_不存在的/events", headers=admin_headers)
-        assert r.status_code == 404, f"期望 404, 实际 {r.status_code}: {r.text[:200]}"
+# ============================================================
+# G4: 动作/事件端点对不存在的任务返 404
+# ============================================================
+#
+# ⚠️⚠️ 切片 1: 动作/事件端点(`/api/tasks/{id}/actions` / `events`)已被
+#    **停用闸门**关掉（恒 503 + 迁移标记）⇒ 这一节的 HTTP 用例随被停用的
+#    功能一起下线，切片 3 恢复端点时随新实现重写。
+#
+#    ⇒ 本文件其余各节（审批"不可改判"由 DB CAS 仲裁 / 终态名单单一真相源 /
+#      待批集合排除过期 / 并发跑只进一次图）守的是**数据层与运行器层**的
+#      语义，与被停用的 HTTP 端点无关 ⇒ **原样保留**。
 
 
 # ============================================================
@@ -306,51 +283,54 @@ class TestUnknownTaskIs404:
 
 
 class TestConcurrentRunIsSkipped:
-    def test_并发跑同一个任务只进一次图(self, repo_env, monkeypatch):
-        import app.tasks.runner as runner_mod
+    def test_并发跑同一个任务只进一次(self, repo_env, monkeypatch):
+        """G5: 并发第二次必须**跳过**，不许两路同时写同一份计划。
+
+        ⭐ 切片 3：并发护栏从旧的 `runner.execute_task` 迁到
+          `harness_run.run_task`（**同步**实现 ⇒ 并发靠**线程**制造，
+          不用 asyncio —— 在同步函数里 asyncio.run 会直接抛）。
+        """
+        import threading
+
+        import app.tasks.harness_run as harness_run
 
         repo = repo_env
         tid = _mk_task(repo)
 
-        started = asyncio.Event()
-        release = asyncio.Event()
-        graph_calls: list[dict] = []
+        started = threading.Event()
+        release = threading.Event()
+        bodies: list[str] = []
 
-        async def _slow_graph(state, config):
-            graph_calls.append(dict(config))
-            # ⭐⭐⭐ 只有**第一次**进图才卡住等 release。
-            #   理由: 这条守卫的失败模式必须是「**红**」, 不是「挂死」。
-            #   若第二次也卡在 release.wait() 上, 而 release.set() 排在
-            #   `second = await execute_task(tid)` **之后** ⇒ 护栏一旦被摘掉,
-            #   第二次调用就永远等不到 release ⇒ 死锁 ⇒ pytest 挂到超时 ⇒
-            #   整轮变异验证被拖死(8-X 实测: 900s timeout, 14 条只跑完 4 条)。
-            #   ⇒ 现在第二次**立即返回** ⇒ 护栏被摘掉时它照样进图,
+        def _fake_body(task_id: str, *, actor: str = "system") -> dict:
+            bodies.append(task_id)
+            # ⭐⭐⭐ 只有**第一次**进体才卡住等 release。
+            #   理由: 这条守卫的失败模式必须是「**红**」，不是「挂死」。
+            #   ⇒ 第二次**立即返回** ⇒ 护栏被摘掉时它照样进体，
             #     但**快速**返回 ⇒ 下面的断言当场失败 ⇒ 红。
-            if len(graph_calls) == 1:
+            if len(bodies) == 1:
                 started.set()
-                await release.wait()
-            return {"agent_outputs": {"final": "ok"}}
+                release.wait(timeout=30)
+            return {"task_id": task_id, "status": "DONE"}
 
-        monkeypatch.setattr(runner_mod, "_run_graph", _slow_graph)
+        monkeypatch.setattr(harness_run, "_run_task_body", _fake_body)
 
-        async def _both():
-            first = asyncio.create_task(runner_mod.execute_task(tid))
-            await started.wait()  # 第一次已经进图(卡住)
-            try:
-                second = await runner_mod.execute_task(tid)  # 并发的第二次
-            except Exception as exc:  # noqa: BLE001 - 护栏被摘掉时它可能抛
-                # ⭐ 吞掉异常并**记下来**: 这条守卫要的结论是「第二次**没有**被跳过」,
-                #   不是一个无关的异常 ⇒ 异常要变成**证据**, 不是变成挂死或噪声。
-                second = {"__error__": f"{type(exc).__name__}: {exc}"}
-            finally:
-                # ⭐⭐ 无论第二次成功还是抛异常, 都**放行**第一次 ⇒ 不会挂死。
-                release.set()
-            return second, await first
+        first_result: dict = {}
 
-        second, first = asyncio.run(_both())
+        def _first():
+            first_result.update(harness_run.run_task(tid))
+
+        worker = threading.Thread(target=_first, daemon=True)
+        worker.start()
+        assert started.wait(timeout=30), "第一次执行没进体（前置不满足）"
+
+        try:
+            second = harness_run.run_task(tid)
+        finally:
+            release.set()
+        worker.join(timeout=30)
 
         assert second.get("skipped") == "任务正在运行中", (
-            f"并发第二次没有跳过, 而是进了图: {second}"
+            f"并发第二次没有跳过, 而是进了执行体: {second}"
         )
-        assert len(graph_calls) == 1, f"同一个任务进了 {len(graph_calls)} 次图 ⇒ 并发写同一 checkpoint"
-        assert first.get("status") == "DONE", first
+        assert len(bodies) == 1, f"同一个任务进了 {len(bodies)} 次执行体 ⇒ 并发写同一份计划"
+        assert first_result.get("status") == "DONE", first_result

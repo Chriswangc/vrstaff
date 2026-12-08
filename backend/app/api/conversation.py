@@ -106,15 +106,23 @@ class _ConnMgr:
 
     def ensure_db(self):
         conn = self.connect()  # 路径变化时自动失效 _initialized
-        if self._initialized:
-            return
-        init_db(conn)
-        self._migrate_user_id_column(conn)
-        conn.commit()
-        self._initialized = True
-        global _db_initialized
-        _db_initialized = True
-        conn.close()  # Windows: 释放文件句柄, 否则测试 teardown 无法删除 tmp 库
+        try:
+            if self._initialized:
+                # ⚠️⚠️ 2026-12-08 修（切片 4 · 4-7）：**提前 return 这条路原来不关连接**
+            #   ⇒ `_initialized` 为真之后（也就是**第一次之后的所有调用**）
+            #   每调一次 `ensure_db()` 就漏一个连接 ⇒ `get_db()` 每次都漏
+            #   ⇒ 文件句柄被占着（Windows 上临时库因此删不掉 ⇒ 自检脚本崩在清理阶段），
+            #   进程长跑还会堆积句柄。
+            #   ⇒ 根因是「开了连接却只在一半路径上 close」⇒ 现在统一由 finally 关。
+                return
+            init_db(conn)
+            self._migrate_user_id_column(conn)
+            conn.commit()
+            self._initialized = True
+            global _db_initialized
+            _db_initialized = True
+        finally:
+            conn.close()  # Windows: 释放文件句柄, 否则测试 teardown 无法删除 tmp 库
 
     def _migrate_user_id_column(self, conn: sqlite3.Connection):
         """老库迁移: conversations 缺 user_id 列时补齐 (幂等)"""
@@ -866,7 +874,8 @@ async def delete_conversation(
     #   ⚠️ 这一步**失败不许让整个删除失败**: 业务库那两行已经删掉了,
     #      抛 500 会让前端以为"什么都没删"(而实际已删) ⇒ 记日志后继续。
     try:
-        from app.graph.router import get_checkpointer
+        # ⭐ 切片 1：旧图（app/graph/）已删 ⇒ checkpoint 归**内核**（app/kernel/）管。
+        from app.kernel.router import get_checkpointer
 
         saver = await get_checkpointer()
         await saver.adelete_thread(conversation_id)

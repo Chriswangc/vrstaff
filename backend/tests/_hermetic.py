@@ -64,10 +64,14 @@ SEAM_DIAGNOSTIC_RETRIEVAL = "diagnostic_retrieval"
 #: 诊断 Agent 的 LLM 出口: app/agents/diagnostic.py 模块级 `from app.utils.llm import get_llm`
 SEAM_DIAGNOSTIC_LLM = "diagnostic_llm"
 
-#: 第五路的扩展源清单: app/retrieval/graph_rag.py::_recall_extensions 在函数体内
-#: `from app.api.extensions import dispatch_query, list_enabled`。
-#: ⭐ 这是**最贵**的一条: 清单非空 ⇒ 逐个拉起 MCP stdio 子进程(实测每个 ~2.5s)。
-SEAM_EXTENSION_LIST = "extension_list"
+#: ⭐ 切片 2 (2d): 「扩展源清单」的真身从 **extensions 表**搬到了**领域包**:
+#:   清单 = `app.packs.toolbinding.server_configs(pack)` 返回的那些 server。
+#:   清单非空 ⇒ 建工具 / 启动期发现时逐个拉起 MCP stdio 子进程(实测每个 ~2.5s)。
+#:
+#: ⚠️ 旧目标 `app.api.extensions.list_enabled` 随**第五路扩展源检索**(切片 1)
+#:   与**数据库种子**(切片 2 · 2d)一起下线 ⇒ 接缝必须换目标,
+#:   否则 `patch()` 直接 AttributeError —— 测试期"不许起子进程"的闸门失效。
+SEAM_PACK_SERVER_LIST = "pack_server_list"
 
 #: MCP stdio 子进程(第三方包, 不在 app.* 清理范围内 ⇒ 补丁活得过用例)
 SEAM_MCP_STDIO = "mcp_stdio"
@@ -79,7 +83,7 @@ SEAM_HTTP_SEND = "http_send"
 _SEAM_TARGETS: dict[str, tuple[str, ...]] = {
     SEAM_DIAGNOSTIC_RETRIEVAL: ("app.retrieval.graph_rag.hybrid_retrieve",),
     SEAM_DIAGNOSTIC_LLM: ("app.agents.diagnostic.get_llm",),
-    SEAM_EXTENSION_LIST: ("app.api.extensions.list_enabled",),
+    SEAM_PACK_SERVER_LIST: ("app.packs.toolbinding.server_configs",),
     SEAM_MCP_STDIO: ("mcp.client.stdio.stdio_client",),
     SEAM_HTTP_SEND: ("httpx.Client.send", "httpx.AsyncClient.send"),
 }
@@ -160,13 +164,13 @@ def hermetic(label: str, seams: Sequence[str] = ()):
         stack.close()
 
 
-def no_extensions():
-    """把第五路(扩展源)的清单替身成"一个启用的扩展源都没有"。
+def no_domain_servers():
+    """把「领域 server 清单」替身成**空的** ⇒ 测试期不起 MCP stdio 子进程。
 
-    ⭐ 为什么必须有这个:
-      list_enabled() 读到的是 extensions 表, 而该表被播种了 4 个 enabled=1 的
-      内置 demo MCP server ⇒ 每次检索都会逐个真跑一遍 ⇒ 每个拉起一个
-      **stdio 子进程**(实测每个 ~1.7s, 一次检索 ~7s; 2026-10-24 全量实测:
+    ⭐ 切片 2 (2d) 之后清单的真身是**领域包**:
+      `app.packs.toolbinding.server_configs(pack)` 返回包里声明的 server;
+      清单非空 ⇒ 建工具 / 启动期发现会逐个真跑一遍 ⇒ 每个拉起一个
+      **stdio 子进程**(实测每个 ~1.7s; 2026-10-24 全量实测:
       整个 backend/tests 套件共拉起 **125 次**)。
 
     ⭐ 为什么单独抽出来(而不是每个文件各写一行 patch):
@@ -174,7 +178,9 @@ def no_extensions():
       ② 变异注册表能**精确**把某一处调用摘掉(改这一行 ⇒ 文件仍能编译);
       ③ 后续收口别的文件时是一行 import + 一行 with。
 
-    ⚠️ 语义: "没配扩展源" —— 不是"扩展源坏了"。第五路的降级行为由
-      tests/test_graph_rag_extension_bug.py 等文件**自己**patch 后单独验。
+    ⚠️ 语义: "这个包没声明任何 server" —— 不是"server 坏了"。
+    ⚠️ 旧名 `no_extensions` 随 extensions 表与数据库种子一起下线:
+      那条接缝守的是**第五路扩展源检索**(切片 1 已下线) ⇒ 留名会让人
+      以为还有第五路。名字改成它现在真正守的东西。
     """
-    return patch("app.api.extensions.list_enabled", return_value=[])
+    return patch("app.packs.toolbinding.server_configs", return_value=[])

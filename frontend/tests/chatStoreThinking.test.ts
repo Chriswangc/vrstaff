@@ -137,32 +137,38 @@ describe('chat store · 判定详情透传', () => {
 })
 
 /**
- * role 事件必须透传 color (链路带的角色身份依赖它)
+ * ⭐⭐ `role` 事件是**退役**的（切片 4 · 4-8, 2026-12-08）
  *
- * ⚠️ 后端 ROLE_MAP 的每个角色都备了 color, `role` 事件也一直在下发
- *   data.color —— 但前端此前只取 name/badge 把它丢了。
- *   后果是"功能做了但数据没用上", 且**不会报任何错**: 链路带拿不到颜色,
- *   6 个角色只能共用一个品牌蓝, 看不出是谁在答。
+ * 旧代码在这里断言「role 事件必须透传 color」，注释写着「后端 ROLE_MAP 的每个
+ * 角色都备了 color, `role` 事件也一直在下发」——**那是切片 0 之前的世界**。
+ * 实测: 后端 SSE 事件类型全集里**没有** `role`
+ * （`app/api/chat.py`: action / approval_required / done / error / interrupt /
+ *  reasoning / replace / sources / step / task / thinking_end / thinking_start /
+ *  token / tool_call / transfer, 共 15 种）; `git log --all -S'"type": "role"'`
+ * 全历史零命中 ⇒ **从来没有**下发过, 不是"现在没接上"。
+ *
+ * ⇒ 留着这条断言 = 把一个**永远不会发生的契约**固化成规范。
+ * ⇒ 现在改成**退役口径**: 前端不许再处理它（收到也不许改状态）。
+ *   守卫: `backend/tests/test_sse_event_contract_guard.py`
+ *   （前端处理的事件类型必须是后端会发的类型 ⇒ 不许有死分支）。
  */
-describe('chat store · role 事件的 color 透传', () => {
+describe('chat store · role 事件已退役（不许再处理）', () => {
   beforeEach(reset)
 
-  it('保留后端下发的 name / badge / color', () => {
+  it('收到 role 事件不许改状态（currentRole 保持默认值）', () => {
+    const before = useChatStore.getState().currentRole
     useChatStore.getState().handleSSEEvent({
       type: 'role',
       role: '业务专家',
       badge: '业',
       color: '#0891b2',
     })
-    const role = useChatStore.getState().currentRole
-    expect(role.name).toBe('业务专家')
-    expect(role.badge).toBe('业')
-    expect(role.color).toBe('#0891b2')
+    expect(useChatStore.getState().currentRole).toEqual(before)
   })
 
-  it('后端未下发 color 时 color 为 undefined, 不应崩也不应造默认值', () => {
-    useChatStore.getState().handleSSEEvent({ type: 'role', role: '小助手', badge: '助' })
-    const role = useChatStore.getState().currentRole
-    expect(role.color).toBeUndefined()
+  it('⚠️ 退役口径自检: 默认值必须与后端 KERNEL_ROLE_NAME 一致', () => {
+    // 后端 `app/api/chat.py::KERNEL_ROLE_NAME` = "小助手"（切片 0 起）
+    // ⇒ 前端这个写死的展示名是**后端名的副本**, 改名时两处一起改。
+    expect(useChatStore.getState().currentRole.name).toBe('小助手')
   })
 })

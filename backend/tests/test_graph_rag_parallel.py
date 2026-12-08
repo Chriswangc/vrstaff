@@ -1,17 +1,20 @@
 """
 ================================================================
-测试: graph_rag — 五路召回并发化 (性能深度包 TDD)
+测试: graph_rag — 三路召回并发化 (性能深度包 TDD)
 ================================================================
 背景:
-  五路召回 (向量/BM25/WeKnora/图谱/扩展源) 逐个串行 try 块执行, 总检索
-  耗时 = 各路之和。任一路变慢 (Neo4j 卡 / WeKnora 慢) 都直接叠加进 TTFT。
+  召回路径逐个串行 try 块执行, 总检索耗时 = 各路之和。任一路变慢
+  (Neo4j 卡 / BM25 索引慢) 都直接叠加进 TTFT。
+
+⚠️ 切片 1 之后: WeKnora 路与扩展源路已删, 召回只剩**三路**
+   (向量 / BM25 / 图谱)。并发化本身没变, 只是参与并发的路少了。
 
 不变量 (并发化后必须原样保留):
   1. 慢路不拖快路: 总耗时 ≈ 最慢单路, 而非各路之和
   2. 单路抛异常 → failed_paths 登记 + 其余路结果照常融合 (约定 #14)
   3. 权限三态语义不变: permitted 过滤仍然生效 (向量/BM25/图谱)
-  4. scope_exempt_paths 仍出现在返回值 (豁免可观测)
-  5. 返回结构不变 (vector/bm25/graph/weknora/merged/context_text/reranked)
+  4. scope_exempt_paths 仍出现在返回值 (豁免可观测; 当前恒为空列表)
+  5. 返回结构不变 (vector/bm25/graph/merged/context_text/reranked)
 ================================================================
 """
 
@@ -44,6 +47,10 @@ class _FakeStore:
 
 
 class _FakeBM25:
+    """BM25 路替身: 索引非空(否则会被判"空索引=故障"), 命中为空"""
+
+    ids = ["b0"]
+
     def search(self, query, top_k=20):
         return []
 
@@ -53,16 +60,12 @@ class _FakeDriver:
         raise RuntimeError("graph path not exercised in this test")
 
 
-def _patch_common(monkeypatch, graph_neighbors=None, weknora=None, store=None):
-    """五路全 mock (绝不打真实模型/网络), 可按路注入延时与故障"""
+def _patch_common(monkeypatch, graph_neighbors=None, store=None, bm25=None):
+    """三路全 mock (绝不打真实模型/网络), 可按路注入延时与故障"""
     from app.retrieval import graph_rag
 
     monkeypatch.setattr(graph_rag, "get_chroma_store", lambda: store or _FakeStore())
-    monkeypatch.setattr(graph_rag, "get_bm25", lambda: _FakeBM25())
-    monkeypatch.setattr(
-        graph_rag, "search_weknora",
-        weknora if weknora is not None else (lambda q: []),
-    )
+    monkeypatch.setattr(graph_rag, "get_bm25", lambda: bm25 or _FakeBM25())
     monkeypatch.setattr(graph_rag, "get_neo4j_driver", lambda: _FakeDriver())
     monkeypatch.setattr(
         graph_rag, "get_entity_neighbors_batch",
@@ -75,21 +78,31 @@ def _patch_common(monkeypatch, graph_neighbors=None, weknora=None, store=None):
             {"index": i, "relevance_score": 1.0} for i in range(len(texts))
         ],
     )
-    monkeypatch.setattr("app.api.extensions.list_enabled", lambda: [])
     return graph_rag
 
 
-def test_slow_paths_do_not_drag_fast_paths(monkeypatch):
-    """两条慢路 (WeKnora+图谱 各 0.4s) 并发后总耗时 ≈0.45s, 串行则 ≥0.85s"""
-    def _slow_weknora(q):
-        time.sleep(_DELAY)
-        return [{"source": "weknora", "content": "wk", "score": 0.9}]
+class _SlowBM25:
+    """BM25 替身: search 睡 _DELAY 秒后返回空命中"""
 
-    def _slow_graph(*a, **k):
-        time.sleep(_DELAY)
+    ids = ["b0"]
+
+    def __init__(self, delay=_DELAY):
+        self._delay = delay
+
+    def search(self, query, top_k=20):
+        time.sleep(self._delay)
         return []
 
-    graph_rag = _patch_common(monkeypatch, graph_neighbors=_slow_graph, weknora=_slow_weknora)
+
+def test_slow_paths_do_not_drag_fast_paths(monkeypatch):
+    """两条慢路 (BM25 + 图谱 各 0.4s) 并发后总耗时 ≈0.45s, 串行则 ≥0.85s"""
+    def _slow_graph(*a, **k):
+        time.sleep(_DELAY)
+        return {}
+
+    graph_rag = _patch_common(
+        monkeypatch, graph_neighbors=_slow_graph, bm25=_SlowBM25(),
+    )
 
     # ⭐ 必须给一条已链接实体, 否则图谱路整个不执行, 计时测试没有区分度
     linked = [{"canonical": "VPN网关", "label": "Product", "linked": True}]
@@ -98,10 +111,10 @@ def test_slow_paths_do_not_drag_fast_paths(monkeypatch):
     out = graph_rag.hybrid_retrieve("q", linked, permitted_doc_ids=["d1"])
     elapsed = time.perf_counter() - t0
 
-    assert out["weknora_results"], "慢路结果不能丢"
     assert elapsed < 0.7, (
-        f"五路应并发执行 (≈最慢单路 {_DELAY}s), 串行为各路之和 ≥0.85s, 实际 {elapsed:.2f}s"
+        f"三路应并发执行 (≈最慢单路 {_DELAY}s), 串行为各路之和 ≥0.85s, 实际 {elapsed:.2f}s"
     )
+    assert out["merged"] is not None
 
 
 def test_path_failure_registers_and_other_paths_still_merge(monkeypatch, caplog):
@@ -112,11 +125,13 @@ def test_path_failure_registers_and_other_paths_still_merge(monkeypatch, caplog)
         def search(self, **kw):
             raise ConnectionError("Milvus 挂了(模拟)")
 
-    graph_rag = _patch_common(
-        monkeypatch,
-        store=_BrokenStore(),
-        weknora=lambda q: [{"source": "weknora", "content": "wk", "score": 0.9}],
-    )
+    class _HitBM25:
+        ids = ["b1"]
+
+        def search(self, query, top_k=20):
+            return [{"id": "b1", "text": "wk 命中", "score": 0.9}]
+
+    graph_rag = _patch_common(monkeypatch, store=_BrokenStore(), bm25=_HitBM25())
 
     with caplog.at_level(logging.WARNING, logger="app.retrieval.graph_rag"):
         out = graph_rag.hybrid_retrieve("q", [], permitted_doc_ids=["d1"])
@@ -156,7 +171,11 @@ def test_return_shape_is_stable(monkeypatch):
 
     out = graph_rag.hybrid_retrieve("q", [], permitted_doc_ids=["d1"])
 
-    for key in ("vector_results", "bm25_results", "graph_results", "weknora_results",
+    for key in ("vector_results", "bm25_results", "graph_results",
                 "merged", "context_text", "reranked", "scope_exempt_paths",
                 "judgment_gate_stats"):
         assert key in out, f"返回值缺键: {key}"
+
+    # ⭐ 切片 1: 已删的两条路不许再出现在返回值里
+    assert "weknora_results" not in out
+    assert "extension_results" not in out

@@ -48,12 +48,15 @@ async function openOffice(page: Page): Promise<void> {
 }
 
 /**
- * 打开拓展页「检测」抽屉 (财务系统 demo) —— 这是**唯一**一个
- * 不走全局抽屉store 的独立抽屉外壳 (ExtensionManager 自己的 <Drawer>)。
+ * 打开拓展页「检测」抽屉 —— 这是**唯一**一个不走全局抽屉 store 的
+ * 独立抽屉外壳 (ExtensionManager 自己的 <Drawer>)。
+ *
+ * ⭐ 切片 2 · 2d: 拓展页改**只读清单** ⇒ 行里没有 demo server 了；
+ *   清单 = **包里声明的 server**（默认 IT 包 ⇒ IT 取证工具）。
  */
 async function openDetectionDrawer(page: Page): Promise<void> {
   await openExtensions(page)
-  const row = page.getByRole('row').filter({ hasText: '财务系统 (demo)' }).first()
+  const row = page.getByRole('row').filter({ hasText: 'IT 取证工具' }).first()
   await expect(row).toBeVisible({ timeout: 20_000 })
   await row.getByRole('button', { name: /^检测 / }).click()
   await expect(page.locator('.ant-drawer-content')).toBeVisible({ timeout: 30_000 })

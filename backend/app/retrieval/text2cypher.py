@@ -90,9 +90,20 @@ def generate_cypher(
     return cypher.strip()
 
 
-def validate_cypher(cypher: str) -> tuple[bool, str]:
+def validate_cypher(
+    cypher: str,
+    allowed_labels: list[str] | None = None,
+    allowed_relations: list[str] | None = None,
+) -> tuple[bool, str]:
     """
     5 层 Cypher 安全校验
+
+    参数:
+        cypher: 待校验的 Cypher
+        allowed_labels: 允许的节点标签白名单。**None = 用本模块的默认值**
+            （IT 域的那套 —— 产品代码里的默认值只对 IT 域成立；
+            换垂类的包应当传自己的标签集，见 `app/kernel/graph_tool.py`）。
+        allowed_relations: 允许的关系类型白名单（同样可覆盖）。
 
     返回:
         (is_valid, error_message)
@@ -104,9 +115,13 @@ def validate_cypher(cypher: str) -> tuple[bool, str]:
     # 提取 Cypher 中所有 :Label 形式的标签引用
     label_pattern = re.compile(r':(\w+)')
     found_labels = set(label_pattern.findall(cypher))
+    labels_allowed = set(allowed_labels) if allowed_labels is not None else set(ALLOWED_LABELS)
+    relations_allowed = (
+        set(allowed_relations) if allowed_relations is not None else set(ALLOWED_RELATIONS)
+    )
     for label in found_labels:
         # 排除关系类型（在 [] 中的）和变量名
-        if label not in ALLOWED_LABELS and label not in ALLOWED_RELATIONS:
+        if label not in labels_allowed and label not in relations_allowed:
             # 检查是否是已知的函数名（如 toLower, count 等）
             known_funcs = {"toLower", "toUpper", "count", "sum", "size",
                           "collect", "distinct", "type", "labels", "keys"}

@@ -59,10 +59,6 @@ import re
 import sys
 from pathlib import Path
 
-import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
-
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from tests import render_points as rp  # noqa: E402
@@ -73,43 +69,12 @@ BACKEND_APP = REPO_DIR / "backend" / "app"
 
 
 # ============================================================
-# 夹具
-# ============================================================
-
-
-@pytest.fixture
-def client(tmp_db_path):
-    """挂 auth + admin + tasks 三个 router 的子应用。
-
-    ⚠️ 刻意不用 app.main 的完整应用: 这三个端点只依赖 tasks router,
-       挂最小集合跑得快, 且不受主应用启动副作用影响。
-    """
-    from app.api import admin as admin_api
-    from app.api import auth as auth_api
-    from app.api import tasks as tasks_api
-
-    app = FastAPI()
-    app.include_router(auth_api.router)
-    app.include_router(admin_api.router)
-    app.include_router(tasks_api.router)
-    with TestClient(app) as c:
-        yield c
-
-
-@pytest.fixture
-def admin_headers(client):
-    from app.api import admin as admin_api
-
-    pwd = admin_api.seed_initial_admin()
-    assert pwd is not None, "seed_initial_admin 没返回初始密码"
-    r = client.post("/api/auth/login", json={"username": "admin", "password": pwd})
-    assert r.status_code == 200, r.text
-    return {"Authorization": f"Bearer {r.json()['access_token']}"}
-
-
-# ============================================================
 # 源码读取工具 (跨源守卫用)
 # ============================================================
+#
+# ⭐⭐ 切片 1: 名册/办公室端点已停用 ⇒ 本文件**不再挂 HTTP 客户端**
+#    (原先的 `client` / `admin_headers` 两个 fixture 已随之撤下,
+#    统计类断言改为直接调统计函数 —— 见 TestEmployeeStatsCarryWindow)。
 
 #: ⭐⭐ 2026-10-31 批次 8-Q: 剥注释与 JS 结构扫描**已收编**到 tests/render_points.py
 #:   ——「同一规则的 N 个消费点 ⇒ 规则只写一处」。本文件只保留**独有**的判据,
@@ -143,42 +108,17 @@ class TestEmployeeStatsCarryWindow:
       · 写死 7 ⇒ 第二份真相源(改后端窗口只改得到一半);
       · 不显示 ⇒ 算得出来却不显示。
     两条都是"界面不许诺做不到的事"的变体。
+
+    ⚠️⚠️ 切片 1: 名册(/api/employees)与办公室(/api/office)端点**已停用**
+       (恒 503 + 迁移标记) ⇒ 本组**直接调统计函数**, 不走 HTTP:
+         · `app.tasks.repo.employee_task_stats()` —— **主路径**(有任务时走它)
+         · `app.api.tasks._office_stats()`           —— 办公室的统计入口
+         · `app.api.tasks._empty_employee_stats()`   —— **兜底形状**
+       语义一条没减: 窗口必须随统计**一起**下发, 且兜底与主路径形状一致。
     """
 
-    def test_t1_employees_endpoint_stats_carry_window_days(self, client, admin_headers):
-        """名册端点下发的每一份统计都必须带 window_days。"""
-        from app.tasks.repo import EMPLOYEE_STATS_WINDOW_DAYS
-
-        r = client.get("/api/employees", headers=admin_headers)
-        assert r.status_code == 200, r.text
-        employees = r.json()["employees"]
-        assert employees, "名册是空的 —— 断言锚点错了"
-
-        for e in employees:
-            stats = e.get("stats")
-            assert stats is not None, f"{e['employee_id']} 没有 stats"
-            assert "window_days" in stats, (
-                f"{e['employee_id']} 的 stats 里没有 window_days ⇒ 前端只能写死窗口"
-            )
-            assert stats["window_days"] == EMPLOYEE_STATS_WINDOW_DAYS, (
-                f"{e['employee_id']} 下发的窗口与后端常量不一致"
-            )
-
-    def test_t1_stats_from_real_tasks_carry_window_days(self, client, admin_headers):
-        """⭐⭐⭐ **有任务时走的是 repo 主路径** —— 那条路径也必须带窗口。
-
-        ⚠️⭐⭐ 这条是**补上**的, 而且补的缘由本身就是一次教训:
-        首轮变异自证时, 把 `repo.py` 里的 `window_days` 改掉, 守卫**照样全绿**。
-        ⇒ 根因: **空库**时名册对每个员工都走 `_empty_employee_stats()` 兜底
-        (`api/tasks.py::list_employees` 的 `stats.get(eid, _empty_employee_stats())`)
-        ⇒ **repo 主路径根本没被执行过** ⇒ 守在兜底路径上的守卫打不到它。
-
-        ⇒ 纪律: 「兜底路径正常」**不等于**「主路径正常」。
-        凡是同一个值有**两条产出路径**的, 两条都得被断言,
-        且主路径那条必须**先造出触发它的数据**。
-
-        ⇒ 这里造一个任务, 让那位员工命中 repo 主路径, 再断言两个端点。
-        """
+    def _seed_one_task(self, employee_id: str = "it_support") -> str:
+        """造一条任务, 让统计走**主路径**(不是兜底)。"""
         from app.tasks import repo
 
         repo.ensure_schema()
@@ -186,82 +126,125 @@ class TestEmployeeStatsCarryWindow:
             title="8-P 探针任务",
             goal="",
             acceptance_criteria="",
-            employee_id="it_support",
+            employee_id=employee_id,
             source="manual",
             created_by="u1",
         )
         assert task_id, "造不出任务 ⇒ 下面的断言会变成空跑"
+        return task_id
 
-        r = client.get("/api/employees", headers=admin_headers)
-        assert r.status_code == 200, r.text
-        emp = next(e for e in r.json()["employees"] if e["employee_id"] == "it_support")
-        stats = emp["stats"]
+    def test_t1_employee_stats_carry_window_days(self, tmp_db_path):
+        """名册下发的每一份统计都必须带 window_days。"""
+        from app.tasks import repo
+        from app.tasks.repo import EMPLOYEE_STATS_WINDOW_DAYS
+
+        self._seed_one_task("it_support")
+        self._seed_one_task("hr_assistant")
+
+        stats = repo.employee_task_stats()
+        assert stats, "统计是空的 —— 断言锚点错了(主路径根本没被执行过)"
+
+        for emp, bucket in stats.items():
+            assert "window_days" in bucket, (
+                f"{emp} 的 stats 里没有 window_days ⇒ 前端只能写死窗口"
+            )
+            assert bucket["window_days"] == EMPLOYEE_STATS_WINDOW_DAYS, (
+                f"{emp} 下发的窗口与后端常量不一致"
+            )
+
+        # ⭐ 兜底形状(没有任何任务的那位员工)同样必须带窗口 ——
+        #   否则"没活干的员工"看起来是对的, "有活干的员工"却是错的。
+        from app.api.tasks import _empty_employee_stats
+
+        assert _empty_employee_stats()["window_days"] == EMPLOYEE_STATS_WINDOW_DAYS
+
+    def test_t1_stats_from_real_tasks_carry_window_days(self, tmp_db_path):
+        """⭐⭐⭐ **有任务时走的是 repo 主路径** —— 那条路径也必须带窗口。
+
+        ⚠️⭐⭐ 这条是**补上**的, 而且补的缘由本身就是一次教训:
+        首轮变异自证时, 把 `repo.py` 里的 `window_days` 改掉, 守卫**照样全绿**。
+        ⇒ 根因: **空库**时名册对每个员工都走 `_empty_employee_stats()` 兜底
+        ⇒ **repo 主路径根本没被执行过** ⇒ 守在兜底路径上的守卫打不到它。
+
+        ⇒ 纪律: 「兜底路径正常」**不等于**「主路径正常」。
+        凡是同一个值有**两条产出路径**的, 两条都得被断言,
+        且主路径那条必须**先造出触发它的数据**。
+
+        ⇒ 这里造一个任务, 让那位员工命中 repo 主路径, 再断言两个产出点
+          (名册侧的 repo.employee_task_stats / 办公室侧的 _office_stats)。
+        """
+        from app.api.tasks import _office_stats
+        from app.tasks import repo
+
+        self._seed_one_task("it_support")
+
+        stats = repo.employee_task_stats()
+        bucket = stats.get("it_support")
+        assert bucket is not None, "主路径没被命中 ⇒ 断言会变成空跑"
         assert (
-            "window_days" in stats
+            "window_days" in bucket
         ), (
             "有任务时走的是 repo 主路径, 而那条路径的统计里没有 window_days ⇒ "
             "前端对**有活干的员工**只能写死窗口(无活干的员工走兜底, 看起来是对的)"
         )
-        assert stats["window_days"] == repo.EMPLOYEE_STATS_WINDOW_DAYS
+        assert bucket["window_days"] == repo.EMPLOYEE_STATS_WINDOW_DAYS
 
-        # 同一个道理在办公室端点上也成立 —— 它的兜底是同一个 _empty_employee_stats
-        r2 = client.get("/api/office", headers=admin_headers)
-        assert r2.status_code == 200, r2.text
-        emp2 = next(
-            e for e in r2.json()["employees"] if e["employee_id"] == "it_support"
-        )
-        assert emp2["stats"] is not None, "办公室的 stats 不该是 null(取不到才 null)"
+        # 同一个道理在办公室的统计入口上也成立 —— 它走的是同一个 repo 函数
+        office_stats, available = _office_stats()
+        assert available is True, "办公室统计取不到 ⇒ 前置条件不成立"
+        office_bucket = office_stats.get("it_support")
+        assert office_bucket is not None, "办公室没拿到这位员工的统计"
         assert (
-            "window_days" in emp2["stats"]
-        ), "办公室端点的 repo 主路径同样没带 window_days ⇒ 抽屉只能写死窗口"
-        assert emp2["stats"]["window_days"] == repo.EMPLOYEE_STATS_WINDOW_DAYS
+            "window_days" in office_bucket
+        ), "办公室的 repo 主路径同样没带 window_days ⇒ 抽屉只能写死窗口"
+        assert office_bucket["window_days"] == repo.EMPLOYEE_STATS_WINDOW_DAYS
 
-    def test_t1_office_endpoint_stats_carry_window_days(self, client, admin_headers):
-        """办公室端点下发的每一份统计也必须带 window_days。"""
+    def test_t1_office_stats_carry_window_days(self, tmp_db_path):
+        """办公室下发的每一份统计也必须带 window_days。"""
+        from app.api.tasks import _office_stats
         from app.tasks.repo import EMPLOYEE_STATS_WINDOW_DAYS
 
-        r = client.get("/api/office", headers=admin_headers)
-        assert r.status_code == 200, r.text
-        employees = r.json()["employees"]
-        assert employees, "办公室是空的 —— 断言锚点错了"
+        self._seed_one_task("it_support")
+        self._seed_one_task("finance")
 
-        for e in employees:
-            stats = e.get("stats")
-            # 降级时 stats 是 None(表示"取不到") —— 那是允许的
-            if stats is None:
-                continue
-            assert "window_days" in stats, (
-                f"{e['employee_id']} 的 stats 里没有 window_days ⇒ 抽屉只能写死窗口"
+        stats_by_emp, available = _office_stats()
+        assert available is True, "办公室统计取不到 ⇒ 断言锚点错了"
+        assert stats_by_emp, "办公室统计是空的 —— 断言锚点错了"
+
+        for emp, bucket in stats_by_emp.items():
+            assert "window_days" in bucket, (
+                f"{emp} 的 stats 里没有 window_days ⇒ 抽屉只能写死窗口"
             )
-            assert stats["window_days"] == EMPLOYEE_STATS_WINDOW_DAYS
+            assert bucket["window_days"] == EMPLOYEE_STATS_WINDOW_DAYS
 
-    def test_t1_empty_stats_shape_matches_repo_shape(self, client, admin_headers, monkeypatch):
+    def test_t1_empty_stats_shape_matches_repo_shape(self, tmp_db_path):
         """⭐⭐ 兜底形状与 repo 下发的形状必须**逐字一致**。
 
         为什么要单独守: 兜底 stats 在 api/tasks.py 里手写了一遍字面量,
         repo 的真形状在 repo.py 里 —— 两份 ⇒ 改一边另一边不变 ⇒
         "同一个数在两个端点读到的字段集不同"。
 
-        这里用**降级路径**触发兜底: 让统计查询抛异常 ⇒ 走 _empty_employee_stats。
+        ⚠️ 切片 1: 这里直接比两个**统计函数**的形状(不再走 HTTP 端点)。
         """
-        import app.api.tasks as tasks_api
-        from app.tasks.repo import EMPLOYEE_STATS_WINDOW_DAYS
+        from app.api.tasks import _empty_employee_stats
+        from app.tasks import repo
 
-        def _boom(*a, **k):
-            raise RuntimeError("模拟数据库故障")
+        self._seed_one_task("it_support")
 
-        monkeypatch.setattr(tasks_api.repo, "employee_task_stats", _boom)
+        repo_bucket = repo.employee_task_stats().get("it_support")
+        assert repo_bucket is not None, "主路径没被命中 ⇒ 断言会变成空跑"
 
-        r = client.get("/api/employees", headers=admin_headers)
-        assert r.status_code == 200, r.text
-        for e in r.json()["employees"]:
-            assert set(e["stats"].keys()) == {
-                "active",
-                "done_7d",
-                "failed_7d",
-                "window_days",
-            }, f"{e['employee_id']} 的兜底 stats 形状与 repo 的真形状不一致"
-            assert e["stats"]["window_days"] == EMPLOYEE_STATS_WINDOW_DAYS
+        empty = _empty_employee_stats()
+        assert set(empty.keys()) == set(repo_bucket.keys()), (
+            f"兜底 stats 形状与 repo 的真形状不一致: "
+            f"{sorted(empty.keys())} vs {sorted(repo_bucket.keys())}"
+        )
+        assert set(empty.keys()) == {
+            "active",
+            "done_7d",
+            "failed_7d",
+            "window_days",
+        }, f"兜底 stats 形状变了: {sorted(empty.keys())}"
 
     def test_t1_window_constant_matches_field_names(self):
         """⭐⭐⭐ 机械守卫: 窗口常量与字段名里嵌的那个数字必须一致。
@@ -295,22 +278,50 @@ class TestEmployeeStatsCarryWindow:
 class TestTransferPromise:
     """⭐ 转人工卡片上的每句话都必须**后端真的承诺过**。
 
-    此前: 前端另写了一份时限("紧急故障 15 分钟内响应"), profile 的
-    next_steps 正文里还有一份 ⇒ 同一句承诺三份副本, 改 profile 只改到一半。
+    切片 1 迁移说明 (2026-12-06):
+      真相源从 `app/domain/profiles/it_support.py::TRANSFER_SPEC` 换成
+      **领域包**的 `pack.safety.transfer`（`app/packs/models.py::TransferSpec`）。
+
+      ⭐ 口径的关键变化: 旧 profile 有 `sla_text`（响应时限），
+        新包**没有**这个字段 —— 包没声明响应时限 ⇒ 后端**不下发** ⇒
+        界面拿不到就不显示那一句（`app/api/chat.py::_transfer_payload` 注释：
+        「领域包没有声明响应时限 ⇒ 界面不许许诺包没承诺的东西」）。
+        ⇒ 「不许许诺」的实现方式从"下发一份真话"变成"**不下发**"。
+      旧 profile 的 `next_steps` 换成了包的 `handoff_text`（转人工时对外说的那段话）。
     """
 
-    def test_t2_transfer_payload_carries_sla_text(self):
-        """transfer 事件的负载必须带 sla_text。"""
-        from app.api.chat import _transfer_payload
-        from app.domain.profiles.it_support import TRANSFER_SPEC
+    @staticmethod
+    def _transfer_spec():
+        from app.packs.runtime import get_active_pack
 
-        payload = _transfer_payload("transfer", reason="探针")
+        return get_active_pack().safety.transfer
+
+    def test_t2_transfer_payload_carries_hotline_and_hours(self):
+        """transfer 事件的负载必须带**包声明的**热线与工时。"""
+        from app.api.chat import _transfer_payload
+
+        transfer = self._transfer_spec()
+        payload = _transfer_payload(reason="探针")
         assert payload["type"] == "transfer"
-        assert "sla_text" in payload, (
-            "transfer 事件没有 sla_text ⇒ 前端只能自己写死时限(第二份真相源)"
+        assert payload["hotline"] == transfer.hotline, (
+            "下发的热线与包声明的不一致 —— 界面显示的是后端没承诺的那句"
         )
-        assert payload["sla_text"] == TRANSFER_SPEC.sla_text, (
-            "下发的时限与 profile 声明的不一致 —— 界面显示的是后端没承诺的那句"
+        assert payload["hours"] == transfer.hours, (
+            "下发的工时与包声明的不一致"
+        )
+
+    def test_t2_transfer_payload_does_not_invent_an_sla(self):
+        """⭐⭐ 包没声明响应时限 ⇒ 后端**不许**下发时限。
+
+        界面拿不到就不显示那一句 —— 这是"界面不许诺做不到的事"的
+        **正向形态**：与其下发一个谁都没承诺过的数字，不如不下发。
+        """
+        from app.api.chat import _transfer_payload
+
+        payload = _transfer_payload(reason="探针")
+        assert "sla_text" not in payload, (
+            "transfer 事件下发了 sla_text —— 包并没有声明响应时限, "
+            "界面会显示一句后端从没承诺过的话"
         )
 
     def test_t2_transfer_event_has_single_production_point(self):
@@ -318,51 +329,55 @@ class TestTransferPromise:
 
         为什么: 转移事件有两个产出路径(用户主动要人工 / safety 触发),
         此前它们共用 _transfer_payload —— 一旦有人新写一处 dict,
-        那个新起点就**不会**带 sla_text ⇒ 界面在某些路径上又变回写死时限。
+        那个新起点就**不会**带 hotline/hours ⇒ 界面在某些路径上又变回写死。
         ⇒ 数量 > 1 就是"某条路径漏了字段"的信号。
         """
         src = _backend_source("api/chat.py")
         hits = re.findall(r'"type"\s*:\s*"transfer"', src)
         assert len(hits) == 1, (
             f"chat.py 里 \"type\": \"transfer\" 出现了 {len(hits)} 处 ⇒ "
-            "有转移事件不走 _transfer_payload ⇒ 那条路径不会带 sla_text"
+            "有转移事件不走 _transfer_payload ⇒ 那条路径不会带 hotline/hours"
         )
 
-    def test_t2_profile_declares_non_empty_sla_text(self):
-        """profile 必须**声明**时限 —— 空串 = 后端没承诺, 前端就该不显示。"""
-        from app.domain.profiles.it_support import TRANSFER_SPEC
+    def test_t2_pack_declares_hotline_and_hours(self):
+        """包必须**声明**热线与工时 —— 空串 = 后端没承诺, 界面就该不显示。"""
+        transfer = self._transfer_spec()
 
-        assert TRANSFER_SPEC.sla_text.strip(), (
-            "profile 没声明 sla_text ⇒ 界面不该显示任何时限(空串是对的, 但要有人守)"
+        assert transfer.hotline.strip(), (
+            "包没声明 hotline ⇒ 界面不该显示任何热线(空串是对的, 但要有人守)"
         )
+        assert transfer.hours.strip(), (
+            "包没声明 hours ⇒ 界面不该显示任何工时"
+        )
+        assert transfer.groups, "包没声明受理组 ⇒ 转人工卡片无处可指"
 
-    def test_t2_next_steps_promise_nothing_false(self):
-        """⭐⭐⭐ profile 的 next_steps 不得承诺**界面上不存在的入口**。
+    def test_t2_handoff_text_promises_nothing_false(self):
+        """⭐⭐⭐ 转人工文案不得承诺**界面上不存在的入口**。
 
-        此前它写着"或在【拓展】页新建工单", 而那一页只有「添加扩展源」——
-        承诺链是断的: 用户照着做, 找不到那个入口。
+        旧 profile 的 next_steps 写着"或在【拓展】页新建工单", 而那一页
+        只有「添加扩展源」—— 承诺链是断的: 用户照着做, 找不到那个入口。
         """
-        from app.domain.profiles.it_support import TRANSFER_SPEC
+        text = self._transfer_spec().handoff_text
 
-        text = TRANSFER_SPEC.next_steps
+        assert text.strip(), "转人工文案是空的 —— 用户看不到任何交代"
         assert "新建工单" not in text, (
-            "next_steps 承诺了「新建工单」, 而界面上没有那个入口 ⇒ 承诺链是断的"
+            "转人工文案承诺了「新建工单」, 而界面上没有那个入口 ⇒ 承诺链是断的"
         )
         assert "拓展" not in text, (
-            "next_steps 提到了【拓展】页, 而那一页没有新建工单入口 ⇒ 承诺链是断的"
+            "转人工文案提到了【拓展】页, 而那一页没有新建工单入口 ⇒ 承诺链是断的"
         )
 
-    def test_t2_next_steps_are_actionable_without_missing_ui(self):
-        """⭐ next_steps 给出的每一步都必须**真的可执行**。
+    def test_t2_handoff_text_is_actionable_without_missing_ui(self):
+        """⭐ 转人工文案给出的每一步都必须**真的可执行**。
 
-        判据: 步骤里提到的**号码/动作**要么是 profile 自己的字段(hotline),
+        判据: 文案里提到的**号码/动作**要么是包自己的字段(hotline),
         要么是"在对话里补充信息"这种不依赖任何界面的动作。
         ⇒ 换句话说: 不许出现"到某个页面点某个按钮"这种依赖缺失入口的指令。
         """
-        from app.domain.profiles.it_support import TRANSFER_SPEC
+        transfer = self._transfer_spec()
 
-        assert TRANSFER_SPEC.hotline in TRANSFER_SPEC.next_steps, (
-            "next_steps 没提热线 —— 那是这一步唯一的可执行动作"
+        assert transfer.hotline in transfer.handoff_text, (
+            "转人工文案没提热线 —— 那是这一步唯一的可执行动作"
         )
 
 

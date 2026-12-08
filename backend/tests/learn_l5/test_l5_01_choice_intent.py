@@ -8,9 +8,11 @@
 """
 
 import pytest
-from app.agents.judgment import intent as j_intent
-from app.utils.decision_client import DecisionResult
-from app.utils.judgment_thresholds import JUDGMENT_INTENT_MIN_CONFIDENCE
+from app.learn.l5_typed_judgment._impl import intent as j_intent
+from app.learn.l5_typed_judgment._impl.decision_client import DecisionResult
+from app.learn.l5_typed_judgment._impl.thresholds import (
+    JUDGMENT_INTENT_MIN_CONFIDENCE,
+)
 
 from tests.learn_l5.conftest import make_choice
 
@@ -21,20 +23,23 @@ class TestIntentCriteria:
     def test_criteria_covers_closed_set(self):
         assert set(j_intent.INTENT_CRITERIA) == j_intent.VALID_INTENTS
 
-    def test_criteria_keys_match_domain_profile(self):
-        """与 DomainProfile 的意图闭集保持一致（约定: 意图名单一真相源）
+    def test_criteria_keys_match_intent_specs(self):
+        """与意图规格的真相源保持一致（约定: 意图名单一真相源）
 
-        ⚠️ 这条断言的形态在 PR-3 变过: 闭集的真相源曾是 intent.py 的
-        ``Literal[...]``。泛化后意图变成 profile 的运行时数据, 若继续比对
-        Literal, get_args(str) 返回空集, 这条测试会**静默失去意义**。
+        ⚠️ 这条断言的形态变过两次: 闭集的真相源曾是 intent.py 的
+        ``Literal[...]``; 后来变成产品侧 DomainProfile 的运行时数据
+        (比对 Literal 会让 get_args(str) 返回空集, 静默失去意义);
+        判定层整体搬进教学包后, 真相源是本包内的 _impl/intent_specs.py ——
+        领域画像 (app/domain/) 会被产品重构删掉, 教学副本不能依赖它。
         """
-        from app.domain import get_profile
+        from app.learn.l5_typed_judgment._impl import intent_specs
 
-        profile = get_profile()
-        assert set(j_intent.INTENT_CRITERIA) == set(profile.intent_ids)
-        assert j_intent.VALID_INTENTS == frozenset(profile.intent_ids)
+        assert set(j_intent.INTENT_CRITERIA) == set(intent_specs.INTENT_SPECS)
+        assert j_intent.VALID_INTENTS == frozenset(intent_specs.INTENT_SPECS)
         # criteria 必须非空: 空 criteria 会让判定模型无从下手
         assert all(c for c in j_intent.INTENT_CRITERIA.values())
+        # 闭集与文案必须同源: 少一个 key 就说明 spec 与闭集漂移了
+        assert j_intent.INTENT_INSTRUCTIONS == intent_specs.INTENT_INSTRUCTIONS
 
     def test_single_question_per_call(self):
         assert list(j_intent.INTENT_QUESTIONS) == [j_intent.INTENT_QID]

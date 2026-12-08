@@ -275,30 +275,10 @@ test.describe('虚拟办公室（浏览器级）', () => {
 // ============================================================
 
 test.describe('任务编排页（浏览器级）', () => {
-  test('DAG 画布渲染出节点与图例, 且节点类型七类齐全', async ({ page }) => {
-    await page.goto('/')
-    await gotoView(page, 'orchestration')
-
-    await expect(page.getByTestId('dag-canvas')).toBeVisible({ timeout: 20_000 })
-    await expect(page.getByTestId('dag-legend')).toBeVisible()
-
-    // ⭐ 七类节点着色契约(entry/planner/agent/employee/hitl/gate/fusion)
-    for (const type of ['entry', 'planner', 'agent', 'employee', 'hitl', 'gate', 'fusion']) {
-      await expect(page.getByTestId(`dag-legend-${type}`)).toBeVisible({ timeout: 10_000 })
-    }
-
-    // 节点真的渲染出来了(不是只有图例)
-    const nodes = page.locator('[data-testid^="dag-node-"]')
-    expect(await nodes.count(), 'DAG 画布一个节点都没渲染').toBeGreaterThan(0)
-  })
-
-  // ⭐⭐ 审计流水页签的契约已迁到 actionBusAudit.spec.ts (2026-10-31 批次 8-Q)。
-  //   原来这里只有一条 `emptyHint.or(table).first()` 的**二选一**断言 ——
-  //   空态出现时通过、表格出现时**也**通过 ⇒ 检出能力为零, 而且它只说
-  //   "有东西出现了", 根本没说那东西**对不对**(列齐不齐 / 口径一不一 /
-  //   幂等键摊没摊开 / 高风险行高不高亮 / 审批入口点不点得动)。
-  //   ⇒ 新文件用**路由拦截**把两种形态都做成确定的, 并把上面这些一并钉住。
-  //   规则只写一处: 这个页签的契约只归 actionBusAudit.spec.ts 管。
+  // ⭐⭐ 2026-12-05 切片 1 (SPEC 决策 60): DAG 编排画布已删除 ——
+  //   拓扑投影与连线几何都是运行期真图的静态快照, 真图一变就得重导,
+  //   而重导漏掉时没有任何测试会红 ⇒ 画布整体下线 (含它的浏览器级用例)。
+  //   审计流水页签的契约归 actionBusAudit.spec.ts 管。
 
   test('任务台页签可从编排页直达(页签归位后仍能到)', async ({ page }) => {
     await page.goto('/')

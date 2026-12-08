@@ -152,7 +152,6 @@ export default function OfficeDesk({ employee, onOpen }: OfficeDeskProps) {
     >
       <div className="office-desk-stage">
         <OfficeDeskArt
-          employeeId={employee.avatar || employee.employee_id}
           state={state}
           activeTaskCount={employee.active_task_count}
         />
@@ -219,7 +218,7 @@ export function OfficeEmptyDesk({ index }: { index: number }) {
   return (
     <div className="office-desk-cell office-desk-empty" data-testid={`office-empty-desk-${index}`}>
       <div className="office-desk-stage">
-        <OfficeDeskArt employeeId="" state="unknown" activeTaskCount={0} empty />
+        <OfficeDeskArt state="unknown" activeTaskCount={0} empty />
       </div>
     </div>
   )

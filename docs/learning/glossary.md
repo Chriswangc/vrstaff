@@ -78,12 +78,12 @@
 
 | 术语 | 解释 | 对应模块 |
 |------|------|----------|
-| **6 意图分类** | knowledge / business / troubleshoot / claim / transfer / general | `agents/intent.py` |
-| **20 节点图 流水线** | intent → entity → 业务分支 → safety → fusion + general 旁路 | `graph/router.py` |
-| **五路混合检索** | 向量 + BM25 + WeKnora + 图谱 + 扩展源 → RRF 融合 → bge-reranker 重排 | `retrieval/graph_rag.py` |
-| **安全规则引擎** | 4 条纯规则:信息声明 / 工单时效 / 脱敏 / 保密 | `agents/safety.py` |
+| **领域包** | 一个垂类的全部声明：人设 / 知识 / 岗位 / 安规 / 工具 / 评测（换垂类 = 换包） | `packs/<id>/pack.yaml` |
+| **3 节点图 流水线** | agent ⇄ tools → safety（合规层是唯一出口） | `kernel/graph.py` |
+| **三路混合检索** | 向量 + BM25 + 图谱 → RRF 融合 → bge-reranker 重排 | `retrieval/graph_rag.py` |
+| **合规层** | 随包声明的常驻条款 / 条件条款 / 脱敏 / 保密 / 转人工（**逐条对外答案**强制） | `kernel/safety.py` |
 | **文档导入流水线** | parser → chunker → 向量化 → LLM 实体抽取入图谱 | `ingestion/ingest.py` |
-| **权限三处同步** | SQLite + ChromaDB + Neo4j 三处权限元数据同步 | `permissions/` |
+| **权限三处同步** | SQLite + Milvus 向量元数据 + Neo4j 三处权限元数据同步 | `permissions/` |
 | **SSE 真流式** | `astream_events` 监听 `on_chat_model_stream` 事件 | `api/chat.py` |
 
 ---

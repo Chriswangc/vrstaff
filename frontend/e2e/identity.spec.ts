@@ -5,7 +5,7 @@
  *
  * ⭐ 这套用例守的正是 AGENTS.md §D 那起事故的**前端视角**。
  *
- *   事故形态（2026-10-03）：在「财务专员」的名册卡上写着报销/发票/结算，
+ *   事故形态（2026-10-03）：在某个岗位的名册卡上写着 A 领域的词，
  *   打开工作台问"你能干什么"，收回的是"我是企业内部知识库助手，
  *   主要帮你处理：1. 查系统文档 2. 故障排查…"。
  *
@@ -16,8 +16,19 @@
  *       API 的 employee_id 有没有进请求、渲染出来到底是不是这段文字。
  *       这三件事只有真实浏览器看得见。
  *
+ * ⭐⭐⭐ 2026-12-08（切片 4 · 4-11）: 岗位 id 全部改成**包驱动的现役员工**。
+ *   旧画像（`app/domain/profiles`，切片 1 随旧编排删掉）里有
+ *   `finance` / `sales` / `ops` 这些岗位；现在的名册由**领域包**派生
+ *   （IT 包 = `it_support` + `hr_assistant`；HR 包 = `hr_assistant`）
+ *   ⇒ 指向 `finance` 的断言**永远红**，因为**那个员工已经不存在了**。
+ *   ⇒ 断言纪律也随之升级：
+ *     · 名册那条**不再写死岗位 id** ⇒ 直接问后端 `/api/employees`
+ *       要名册，再逐个断言卡片在 ⇒ **换垂类不用改这条用例**；
+ *     · 「说人话」那条锚定**现役岗位的语义**（HR 助理说 HR 的话，
+ *       IT 服务台说 IT 的话），并**互相不许串**（身份漂移）。
+ *
  * 断言纪律（与 backend/tests_e2e 一致）:
- *   锚定**岗位语义**（欢迎语里有财务词 / 没有 IT 域词），
+ *   锚定**岗位语义**（欢迎语里有本岗位的词 / 没有别的域的词），
  *   不断言完整文案 —— 文案会随产品迭代调整，锚死只会制造假红。
  */
 
@@ -25,10 +36,16 @@ import { test, expect, type Page } from '@playwright/test'
 import { AUTH_STATE_PATH } from './authState'
 import { gotoView } from './nav'
 
-/** 财务岗位必须说财务的话。 */
-const FINANCE_KEYWORDS = ['报销', '发票', '结算', '预算', '财务']
-/** IT 域的标志性文案 —— 出现在财务工作台就是身份漂移(§D 事故同形)。 */
-const IT_DOMAIN_MARKERS = ['故障排查', '支付网关']
+/** ⭐ 现役岗位 id（**由包派生** —— 见各包 `pack.yaml` 的 employees[]）。 */
+const IT_EMPLOYEE_ID = 'it_support'
+const HR_EMPLOYEE_ID = 'hr_assistant'
+
+/** 人事岗位必须说人事的话。 */
+const HR_KEYWORDS = ['入职', '转正', '请假', '薪酬', '人事', '假期', '考勤', '报销']
+/** IT 域的标志性文案 —— 出现在 HR 工作台就是身份漂移（§D 事故同形）。 */
+const IT_DOMAIN_MARKERS = ['故障排查', '支付网关', 'VPN', '工单']
+/** 人事域的标志性文案 —— 出现在 IT 工作台就是身份漂移（反向同形）。 */
+const HR_DOMAIN_MARKERS = ['入职', '转正', '请假', '薪酬', '考勤']
 
 /** 已登录上下文(globalSetup 已备好 storageState)。 */
 test.use({ storageState: AUTH_STATE_PATH })
@@ -47,14 +64,34 @@ async function workspaceText(page: Page, employeeId: string): Promise<string> {
 }
 
 test.describe('员工身份（浏览器级）', () => {
-  test('名册画布渲染出全部员工卡片', async ({ page }) => {
+  test('名册画布渲染出**名册里的全部**员工卡片', async ({ page }) => {
     await page.goto('/')
     // ⭐ 名册现在是「虚拟员工 → 工位组 → 全部员工」的**画布**, 不是首屏。
     //   (曾有版本首屏是对话, 于是"员工是一等对象"在界面上根本看不到。)
     await gotoView(page, 'employees')
-    await expect(page.getByTestId('employee-card-finance')).toBeVisible()
-    for (const id of ['it_support', 'hr_assistant', 'sales', 'ops']) {
-      await expect(page.getByTestId(`employee-card-${id}`)).toBeVisible()
+
+    // ⭐⭐ 岗位 id **不写死** ⇒ 直接问后端要名册(名册由**包**派生)
+    //   ⇒ 换一个垂类不用改这条用例(「换一个垂类不改产品代码」在浏览器层的同款要求)。
+    // ⚠️ 令牌在 **localStorage** 里 ⇒ 必须走 `page.evaluate` 里的 fetch
+    //   (page.request 不会带 Authorization 头 ⇒ 会 401)。
+    const ids = await page.evaluate(async () => {
+      const token = localStorage.getItem('vrstaff_access_token')
+      const resp = await fetch('/api/employees', {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      })
+      if (!resp.ok) return null
+      const body = (await resp.json()) as { employees?: { employee_id: string }[] }
+      return (body.employees ?? []).map((e) => e.employee_id)
+    })
+    expect(ids, '拿不到名册(/api/employees) ⇒ 断言无从谈起').toBeTruthy()
+    expect(ids!.length, '名册是空的 ⇒ 这条用例的前提不成立(不是"通过")').toBeGreaterThan(0)
+
+    for (const id of ids!) {
+      await expect(page.getByTestId(`employee-card-${id}`)).toBeVisible({ timeout: 20_000 })
+    }
+    // 现役的两个岗位(ID 来自包 ⇒ 断言它们在, 不写死文案)
+    for (const id of [IT_EMPLOYEE_ID, HR_EMPLOYEE_ID]) {
+      await expect(page.getByTestId(`employee-card-${id}`)).toBeVisible({ timeout: 20_000 })
     }
   })
 
@@ -62,24 +99,27 @@ test.describe('员工身份（浏览器级）', () => {
     await page.goto('/')
     await expect(page.getByPlaceholder('输入您的问题...')).toBeVisible({ timeout: 20_000 })
     // 名册不在首屏 —— 它在另一个模块的画布上
-    await expect(page.getByTestId('employee-card-finance')).toHaveCount(0)
+    // ⚠️ 用**前缀选择器**而不是某个具体岗位 id ⇒ 换垂类也不用改这条断言
+    await expect(page.locator('[data-testid^="employee-card-"]')).toHaveCount(0)
   })
 
-  test('⭐ 财务专员工作台的空态说财务的话（2026-10-03 事故回归）', async ({ page }) => {
+  test('⭐ HR 助理工作台的空态说 HR 的话, 且**不混** IT 域文案（2026-10-03 事故回归）', async ({
+    page,
+  }) => {
     await page.goto('/')
-    const text = await workspaceText(page, 'finance')
+    const text = await workspaceText(page, HR_EMPLOYEE_ID)
 
-    // 1) 必须出现财务语义
+    // 1) 必须出现人事语义
     expect(
-      FINANCE_KEYWORDS.some((kw) => text.includes(kw)),
-      `财务专员工作台没有任何财务语义词: ${text.slice(0, 400)}`,
+      HR_KEYWORDS.some((kw) => text.includes(kw)),
+      `HR 助理工作台没有任何人事语义词: ${text.slice(0, 400)}`,
     ).toBe(true)
 
     // 2) 绝不能出现 IT 域标志文案 —— 这正是事故当时的形态
     for (const marker of IT_DOMAIN_MARKERS) {
       expect(
         text.includes(marker),
-        `财务专员工作台混入了 IT 域文案 "${marker}"（身份漂移?）: ${text.slice(0, 400)}`,
+        `HR 助理工作台混入了 IT 域文案 "${marker}"（身份漂移?）: ${text.slice(0, 400)}`,
       ).toBe(false)
     }
 
@@ -96,7 +136,7 @@ test.describe('员工身份（浏览器级）', () => {
     //        (元素不存在时返回 [] ⇒ 校验空串 ⇒ 恒真, 而那正是
     //         "确实没有推荐词"的正确结果) ⇒ 断言永远**执行**, 不再被跳过。
     const welcome = page.getByTestId('chat-empty-welcome')
-    await expect(welcome).toContainText('财务')
+    await expect(welcome).toContainText('HR')
 
     const suggestionText = (await page.getByTestId('chat-empty-suggestions').allInnerTexts()).join(
       ' ',
@@ -109,22 +149,29 @@ test.describe('员工身份（浏览器级）', () => {
     }
   })
 
-  test('⭐ 不同员工的工作台空态互不相同', async ({ page }) => {
+  test('⭐ 不同员工的工作台空态互不相同（而且不互相串域）', async ({ page }) => {
     await page.goto('/')
-    const finance = await workspaceText(page, 'finance')
+    const it = await workspaceText(page, IT_EMPLOYEE_ID)
 
     // 换一个员工 (workspaceText 自己会切回名册画布)
-    const hr = await workspaceText(page, 'hr_assistant')
+    const hr = await workspaceText(page, HR_EMPLOYEE_ID)
 
     // 两个岗位的空态若一字不差, 说明身份压根没跟着员工切换
-    expect(finance).not.toBe(hr)
-    expect(hr).toMatch(/人力|招聘|入职|假期|HR|员工/i)
+    expect(it).not.toBe(hr)
+    expect(hr).toMatch(/入职|转正|请假|薪酬|假期|人事|考勤|HR/i)
+    // ⭐ 反向: IT 工作台也不许混进人事域的标志词（身份漂移的另一半）
+    for (const marker of HR_DOMAIN_MARKERS) {
+      expect(
+        it.includes(marker),
+        `IT 服务台工作台混入了人事域文案 "${marker}"（身份漂移?）: ${it.slice(0, 400)}`,
+      ).toBe(false)
+    }
   })
 
   test('工作台受理条在对话后显示该员工而不是通用人设', async ({ page }) => {
     await page.goto('/')
     await gotoView(page, 'employees')
-    await page.getByTestId('employee-card-finance').click()
+    await page.getByTestId(`employee-card-${HR_EMPLOYEE_ID}`).click()
 
     // ⚠️ 受理条是**条件渲染**的 (EmployeeActivityBar.tsx:32): 没有员工、
     //   没有动作、没有审批时返回 null(刻意"不留一条空条")。而
@@ -132,13 +179,13 @@ test.describe('员工身份（浏览器级）', () => {
     //   所以必须在**发过一条消息之后**断言, 否则测的是一个不存在的东西。
     //   ⚠️ testid 用真实存在的 `employee-activity`, 不要凭印象写名字:
     //   写错的 testid 会让断言永远失败, 或永远通过。
-    await page.getByRole('textbox').fill('报销怎么走?')
+    await page.getByRole('textbox').fill('入职需要准备哪些材料?')
     await page.getByRole('textbox').press('Enter')
 
     const activityBar = page.getByTestId('employee-activity')
     await expect(activityBar).toBeVisible({ timeout: 30_000 })
     // 受理人必须写着这位员工 —— 事故当时显示的是"小助手"
-    await expect(activityBar).toContainText('财务')
+    await expect(activityBar).toContainText('HR 助理')
   })
 })
 

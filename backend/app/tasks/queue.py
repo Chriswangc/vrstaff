@@ -387,13 +387,13 @@ if __name__ == "__main__":  # pragma: no cover - 手工自检
             repo.ensure_schema()
             ensure_schema()
 
-            a = enqueue(title="A", employee_id="hr", source="event", dedup_key="k1")
-            b = enqueue(title="A", employee_id="hr", source="event", dedup_key="k1")
+            a = enqueue(title="A", employee_id="emp_selfcheck", source="event", dedup_key="k1")
+            b = enqueue(title="A", employee_id="emp_selfcheck", source="event", dedup_key="k1")
             if a.task_id != b.task_id:
                 problems.append("重复投递建出了第二个任务")
 
             try:
-                enqueue(title="DIFFERENT", employee_id="hr", source="event", dedup_key="k1")
+                enqueue(title="DIFFERENT", employee_id="emp_selfcheck", source="event", dedup_key="k1")
             except QueueConflict:
                 pass
             else:
@@ -405,7 +405,7 @@ if __name__ == "__main__":  # pragma: no cover - 手工自检
                 problems.append("认领不是独占的")
 
             tid = repo.create_task(
-                title="待巡检", employee_id="hr", source="manual", created_by="u1"
+                title="待巡检", employee_id="emp_selfcheck", source="manual", created_by="u1"
             )
             repo.mark_due(tid, "2026-01-01T00:00:00+00:00")
             n1 = scan_due("2026-01-02T00:00:00+00:00")

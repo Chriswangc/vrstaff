@@ -471,7 +471,8 @@ def test_e2e_env_allows_load_on_request():
     ⚠️ 用 AST 而不是字符串扫描: conftest 里有一大段注释**正是拿这个坑当
     反面教材**讲的, 字符串扫描会被注释里的开关名骗过去。
     """
-    conftest_path = BACKEND_ROOT / "tests_e2e" / "conftest.py"
+    # ⭐ 切片 2: 隔离 env 的**构造**搬到了 `tests_e2e/_isolated_server.py`
+    conftest_path = BACKEND_ROOT / "tests_e2e" / "_isolated_server.py"
     tree = ast.parse(conftest_path.read_text(encoding="utf-8"))
 
     values: list[ast.Constant] = []
@@ -483,7 +484,7 @@ def test_e2e_env_allows_load_on_request():
                 values.append(value)
 
     assert values, (
-        "tests_e2e/conftest.py 的 env 里没有 MODEL_LOAD_ON_REQUEST —— "
+        "tests_e2e/_isolated_server.py 的 env 里没有 MODEL_LOAD_ON_REQUEST —— "
         "E2E 关掉了预热, 又不许按需加载 ⇒ 向量路永远不可用"
     )
     for value in values:

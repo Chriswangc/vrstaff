@@ -19,6 +19,9 @@
   N3  actor 的三种形态: user:<id> / employee:<id> / 保留标识(system/queue/unknown)
   N4  审批列表带 task_title(JOIN tasks), 且 status 过滤仍然生效
   N5  API 层三处响应补 *_name(审批 / 动作 / 事件)
+     ⚠️ 切片 1: 任务/审批端点已停用(恒 503) ⇒ N5 的 HTTP 用例随被停用的
+        功能一起下线; 但"解析规则"本身(N1/N2/N3)**原样保留**,
+        切片 3 恢复端点时 N5 会随新实现重写。
   N6  G-19: 图谱 stats 必须带**真实总数**与**截断标记**, 且算不出来时是
       None 而不是 0(0 会被读成"图谱是空的")
   N7  跨源: 前端的动作状态/任务来源文案表**覆盖**后端的取值全集
@@ -30,10 +33,6 @@ import re
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
-
-import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
@@ -141,7 +140,10 @@ class TestActorNameResolution:
         assert out.get("unknown") == "未知"
 
     def test_n3_employee_actor_resolves_to_display_name(self):
-        from app.domain.employees import load_employees
+        # ⚠️ 切片 1: 员工名册的唯一真相源是**领域包** ⇒ 指向
+        #   `app/packs/employees.py`（包 → 名册视图的只读派生）。
+        #   旧的 `app/domain/employees.py`（Python 岗位档案）随旧编排删除。
+        from app.packs.employees import load_employees
         from app.tasks.display import resolve_actor_names
 
         specs = load_employees()
@@ -231,126 +233,15 @@ class TestApprovalListCarriesTaskTitle:
 # ============================================================
 # N5 —— API 层三处 *_name
 # ============================================================
-
-
-@pytest.fixture
-def client(tmp_db_path):
-    from app.api import admin as admin_api
-    from app.api import auth as auth_api
-    from app.api import tasks as tasks_api
-
-    app = FastAPI()
-    app.include_router(auth_api.router)
-    app.include_router(admin_api.router)
-    app.include_router(tasks_api.router)
-    with TestClient(app) as c:
-        yield c
-
-
-@pytest.fixture
-def admin_headers(client):
-    from app.api import admin as admin_api
-    from app.auth.user_repo import get_user_by_username
-
-    pwd = admin_api.seed_initial_admin()
-    assert pwd is not None
-    r = client.post("/api/auth/login", json={"username": "admin", "password": pwd})
-    assert r.status_code == 200, r.text
-    token = r.json()["access_token"]
-    admin_id = get_user_by_username("admin")["id"]
-    return {"Authorization": f"Bearer {token}"}, admin_id
-
-
-class TestApiCarriesDisplayNames:
-    def test_n5_approvals_carry_requested_by_name_and_task_title(self, client, admin_headers):
-        headers, admin_id = admin_headers
-        _task_with_approval(title="端到端任务", requested_by=admin_id)
-
-        r = client.get("/api/approvals?status_filter=pending", headers=headers)
-        assert r.status_code == 200, r.text
-        rows = r.json()["approvals"]
-        assert rows, "待批列表不该是空的"
-        row = rows[0]
-        assert row["requested_by_name"] == "admin", (
-            f"发起人必须是人名, 不是裸 id。实际: {row!r}"
-        )
-        assert row["requested_by"] == admin_id, "原始 id 必须保留(审计/排障要用)"
-        assert row["task_title"] == "端到端任务", (
-            f"审批行必须带任务标题。实际: {row!r}"
-        )
-
-    def test_n5_actions_carry_approved_by_name(self, client, admin_headers):
-        from app.tasks import repo
-
-        headers, admin_id = admin_headers
-        _tid, aid, _approval_id = _task_with_approval(requested_by="someone_else")
-        repo.mark_action_approved(aid, approved_by=admin_id, approved_at="2026-10-30T00:00:00+00:00")
-
-        r = client.get(f"/api/tasks/{_tid}/actions", headers=headers)
-        assert r.status_code == 200, r.text
-        rows = r.json()
-        assert rows, "动作账本不该是空的"
-        assert rows[0]["approved_by_name"] == "admin", (
-            f"审批人必须是人名, 不是裸 id。实际: {rows[0]!r}"
-        )
-        assert rows[0]["approved_by"] == admin_id, "原始 id 必须保留"
-
-    def test_n5_events_carry_actor_name(self, client, admin_headers):
-        from app.tasks import repo
-
-        headers, admin_id = admin_headers
-        tid, _aid, _approval_id = _task_with_approval()
-        repo.compare_and_set_status(
-            tid,
-            from_status="PENDING",
-            to_status="PLANNING",
-            actor=f"user:{admin_id}",
-            reason="人工推进",
-        )
-
-        r = client.get(f"/api/tasks/{tid}/events", headers=headers)
-        assert r.status_code == 200, r.text
-        rows = r.json()
-        assert rows, "事件列表不该是空的"
-        assert rows[0]["actor_name"] == "admin", (
-            f"操作者必须是人名, 不是 user:<id>。实际: {rows[0]!r}"
-        )
-        assert rows[0]["actor"] == f"user:{admin_id}", "原始 actor 必须保留"
-
-    def test_n5_system_actor_is_translated(self, client, admin_headers):
-        from app.tasks import repo
-
-        headers, _admin_id = admin_headers
-        tid, _aid, _approval_id = _task_with_approval()
-        repo.compare_and_set_status(
-            tid, from_status="PENDING", to_status="PLANNING", actor="system", reason="闸"
-        )
-
-        r = client.get(f"/api/tasks/{tid}/events", headers=headers)
-        rows = r.json()
-        assert rows[0]["actor_name"] == "系统", (
-            f"system 是非人类行为体, 直译成「系统」。实际: {rows[0]!r}"
-        )
-
-    def test_n5_unresolvable_actor_is_none_not_a_guess(self, client, admin_headers):
-        """⭐ 解析不出来 ⇒ *_name 是 None(原始值仍在)。
-
-        界面据此回落到原始值 —— **不显示编出来的名字**。
-        """
-        from app.tasks import repo
-
-        headers, _admin_id = admin_headers
-        tid, _aid, _approval_id = _task_with_approval()
-        repo.compare_and_set_status(
-            tid, from_status="PENDING", to_status="PLANNING", actor="user:ghost_xyz", reason="?"
-        )
-
-        r = client.get(f"/api/tasks/{tid}/events", headers=headers)
-        rows = r.json()
-        assert rows[0]["actor_name"] is None, (
-            f"认不出来的人不得被编一个名字。实际: {rows[0]!r}"
-        )
-        assert rows[0]["actor"] == "user:ghost_xyz", "原始值必须保留"
+#
+# ⚠️⚠️ 切片 1: 审批 / 动作 / 事件三个端点(`/api/approvals` ·
+#    `/api/tasks/{id}/actions` · `/api/tasks/{id}/events`)已被**停用闸门**
+#    关掉（恒 503 + 迁移标记）⇒ 这一节的 HTTP 用例随被停用的功能一起下线,
+#    切片 3 恢复端点时随新实现重写。
+#
+#    ⇒ 「名字怎么解析」这条语义**没丢**: 它由 N1/N2/N3 三节（纯函数层）
+#      原样守着 —— 两套口径都认 / 解析不出来不进映射 / actor 三形态。
+#      N5 守的只是「API 层有没有把解析结果接上去」, 那属于被停用端点的接线。
 
 
 # ============================================================

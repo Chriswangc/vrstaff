@@ -50,11 +50,10 @@ CONTRACT_KEYS = {
 def _iso(tmp_db_path):
     from app import settings_store
     from app.tasks import queue as task_queue
-    from app.tasks import repo, trigger_inbox
+    from app.tasks import repo
 
     repo.ensure_schema()
     task_queue.ensure_schema()
-    trigger_inbox.ensure_schema()
     settings_store.reset_for_tests()
     yield
     settings_store.invalidate_switch_cache()

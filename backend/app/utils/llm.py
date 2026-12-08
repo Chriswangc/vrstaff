@@ -937,16 +937,6 @@ class MeteredChatModel(BaseChatModel):
         return MeteredRunnable(bound, node=self.node)
 
 
-def metered_model(inner: Any, node: str = "") -> Any:
-    """把真实模型包成计量壳。**失败返回原模型** —— 宁可少计量, 不要弄坏主链路。"""
-    try:
-        return MeteredChatModel(inner=inner, node=node)
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("[LLM] 计量壳构造失败, 该路径不计量: %s: %s",
-                       type(exc).__name__, exc)
-        return inner
-
-
 if __name__ == "__main__":
     print("=" * 68)
     print("LLM 工厂自检")

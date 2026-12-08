@@ -180,10 +180,12 @@ def _install():
 
 
 # 真实 modules 路径 (供 test_chat_retrieval_filter 用, 必须每次 reset)
+#: ⭐ 切片 1 之后旧编排 (app.graph / app.agents / app.domain) 已整体删除,
+#: 这里登记**内核**模块 —— 清 sys.modules 的条件是 `name.startswith("app."")`,
+#: 本表只是把"必须每次重建的模块"显式列出来给人看。
 _REAL_APP_MODULES = [
-    "app.graph.state", "app.agents.diagnostic", "app.agents.knowledge",
-    "app.agents.troubleshoot", "app.agents.business", "app.agents.claim",
-    "app.agents.diagnostic_tools",
+    "app.kernel.state", "app.kernel.graph", "app.kernel.tools",
+    "app.kernel.knowledge", "app.kernel.safety",
 ]
 
 #: ⭐ 当前生效的隔离目标 (由 _isolate_sqlite 填写)。
@@ -359,7 +361,7 @@ def _isolate_sqlite(tmp_path, monkeypatch):
 #     · test_admin_api.admin_token 断言 seed_initial_admin() 返回密码,
 #       即断言 admin **不存在**
 #   两者不可能同时满足, 全局种子导致该文件 16 条 ERROR。
-#   改为在需要用户的测试内部自行建号(见 test_weknora_search_endpoint._auth_headers),
+#   改为在需要用户的测试内部自行建号(见 test_profile_endpoint.auth_headers),
 #   与本 fixture "只管隔离、不管业务数据" 的职责一致。
 
 
@@ -433,6 +435,26 @@ try:
 except ImportError:  # pragma: no cover —— 极早期 import 失败时不让整个套件挂掉
     _mcp_guard = None
 
+# ============================================================
+# ⭐ LLM HTTP 探针（2026-12-06 切片 1 验收期新增）
+# ============================================================
+# 目标: 测试**不得**真的向 LLM 供应商发请求。
+#
+# 起因: `tests/agents/test_hitl_observability_guard.py` 单独跑绿、全量跑红
+#       （额度用尽 ⇒ 429）⇒ **门禁的结论由额度决定, 不由代码决定**。
+#
+# 为什么必须**运行时**兜底: 静态判据只能回答「结构上可能连」,
+#   回答不了「这次连没连」—— 同一个 agent 类, 不同分支结论相反
+#   (纯规则分支 / 早退分支不连 LLM, 生成答案分支连)。
+#
+# 与 `_mcp_guard` 同款分层: **逻辑住独立模块**（`tests/_llm_http_guard.py`）,
+#   变异注册表里会有直接改测试文件的变异 ⇒ 探针与被测对象同生共死,
+#   变异一旦顺手删掉它, 变异就变成 no-op。这里只做**接线**。
+try:
+    from tests import _llm_http_guard
+except ImportError:  # pragma: no cover
+    _llm_http_guard = None
+
 
 def pytest_configure(config):  # noqa: ARG001
     """会话开始时装探针。
@@ -443,6 +465,8 @@ def pytest_configure(config):  # noqa: ARG001
     """
     if _mcp_guard is not None:
         _mcp_guard.install()
+    if _llm_http_guard is not None:
+        _llm_http_guard.install()
 
 
 def pytest_runtest_setup(item):
@@ -453,26 +477,34 @@ def pytest_runtest_setup(item):
     """
     if _mcp_guard is not None:
         _mcp_guard.begin(item.nodeid)
+    if _llm_http_guard is not None:
+        _llm_http_guard.begin(item.nodeid)
 
 
 @pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_call(item):
-    """用例跑完后裁决: 起了子进程且没豁免 ⇒ 让这条用例**失败**。
+    """用例跑完后裁决:
+      ① 起了子进程且没豁免 ⇒ 让这条用例**失败**（MCP 探针）
+      ② 真的向 LLM 供应商发了请求 ⇒ 让这条用例**失败**（LLM HTTP 探针）
 
     ⭐ 为什么在**用例阶段**抛（而不是全局统计）:
       全局统计只能告诉你"这个套件起过 N 次", 不能告诉你**是谁**。
       抛在用例阶段 ⇒ 报错点直接指到元凶那条用例。
     """
     outcome = yield
-    if _mcp_guard is None:
-        return
     # 测试体本来就失败 ⇒ 不掩盖它的报错
     if outcome.excinfo is not None:
         return
-    exempt = item.get_closest_marker(_mcp_guard.EXEMPT_MARKER) is not None
-    msg = _mcp_guard.check(item.nodeid, exempt)
-    if msg:
-        raise AssertionError(msg)
+    if _mcp_guard is not None:
+        exempt = item.get_closest_marker(_mcp_guard.EXEMPT_MARKER) is not None
+        msg = _mcp_guard.check(item.nodeid, exempt)
+        if msg:
+            raise AssertionError(msg)
+    if _llm_http_guard is not None:
+        llm_exempt = item.get_closest_marker(_llm_http_guard.EXEMPT_MARKER) is not None
+        llm_msg = _llm_http_guard.check(item.nodeid, llm_exempt)
+        if llm_msg:
+            raise AssertionError(llm_msg)
 
 
 _install()

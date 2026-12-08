@@ -56,7 +56,6 @@ LangChain/LangGraph 抽象映射: 无 (纯 HTTP 层, 不 import app 任何模块
 
 import json
 import os
-import socket
 import subprocess
 import sys
 import time
@@ -78,9 +77,23 @@ from dotenv import load_dotenv  # noqa: E402
 
 load_dotenv(BACKEND_ROOT / ".env")
 
+#: ⭐ **隔离 + 起服务的实现**在模块里（`tests_e2e/_isolated_server.py`），
+#: 这样「默认包」那个进程与「临时 HR 包」那个进程（接入验收守卫）
+#: 共用**同一份**算路径 / 造 env 的代码 ⇒ 两份不会漂。
+from tests_e2e._isolated_server import (  # noqa: E402
+    build_server_env,
+    free_port,
+    link_real_models,
+    make_isolated_paths,
+    spawn_server,
+    stop_process_tree,
+    wait_until_ready,
+)
+
 #: 测试桩凭据: 不在源码里写 fake-key-*/probe-pass 字面量, 一律从 env
 #: 读, 缺省时用一次性 UUID 兜底 (见 _test_credentials.py docstring)。
 from tests_e2e._test_credentials import fake_admin_pwd, fake_jwt_secret, fake_llm_key  # noqa: E402
+
 
 #: LLM 可用性: 决定 @llm 用例是否 skip (conftest 钩子统一处理)。
 #: ⚠️ CI 会给测试进程注入占位 key (如 'sk-test-dummy') —— 有占位等于没有,
@@ -104,10 +117,15 @@ HAS_LLM = _llm_key_present()
 # 种子 admin 密码由同一值注入子进程 env, 生命周期 = 本 pytest 进程。
 # ------------------------------------------------------------
 
-E2E_ADMIN_PASSWORD = "E2e-" + uuid.uuid4().hex
+E2E_ADMIN_PASSWORD = fake_admin_pwd()
 #: JWT_SECRET_KEY 缺失时 lifespan fail-fast 拒绝启动 (main.py P0-03,
 #: 要求 ≥32 字节)
-E2E_JWT_SECRET = "e2e-" + uuid.uuid4().hex + uuid.uuid4().hex
+#:
+#: ⚠️ 这两个值**必须**经 `tests_e2e/_test_credentials.py` 生成 ——
+#:   那里同时负责「显式 env 优先 + 一次性 UUID 兜底」的口径, 且不在源码里
+#:   写凭据字面量（安全扫描红线）。此前这里自己拼 `uuid4()`，既绕过了 env
+#:   覆盖口径，也让 `_test_credentials` 的两个导出变成"导了不用"的死符号。
+E2E_JWT_SECRET = fake_jwt_secret()
 
 #: 启动超时: uvicorn 冷启动 import langchain 全家桶约 10-30s, 留足余量
 SERVER_STARTUP_TIMEOUT = 180.0
@@ -192,9 +210,7 @@ def pytest_collection_modifyitems(config, items):
 
 def _free_port() -> int:
     """向 OS 要一个空闲端口 (绑定后立即释放; 极小概率被抢, 可接受)。"""
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+    return free_port()
 
 
 def _stop_process_tree(proc: subprocess.Popen) -> None:
@@ -203,20 +219,7 @@ def _stop_process_tree(proc: subprocess.Popen) -> None:
     Windows 用 taskkill /T: uvicorn 虽然跑在 python 进程内, 但保险起见
     按树杀 (与 start.sh 同款做法, 防止半杀留下占端口的僵尸)。
     """
-    if proc.poll() is not None:
-        return
-    if sys.platform == "win32":
-        subprocess.run(
-            ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
-            capture_output=True,
-            check=False,
-        )
-    else:
-        proc.terminate()
-        try:
-            proc.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            proc.kill()
+    stop_process_tree(proc)
 
 
 @pytest.fixture(scope="session")
@@ -242,54 +245,6 @@ def fake_llm():
         server.stop()
 
 
-def _link_real_models(target: Path) -> str | None:
-    """把**真实**模型目录挂进隔离数据根 (只读链接), 返回挂载说明。
-
-    与浏览器级 E2E (`frontend/e2e/globalSetup.ts::linkModels`) 同一套路:
-    模型是 ~4.4GB 的**只读资产**, 复制一份要几分钟, 而链接是 O(1) 的。
-
-    ⭐ 不 import app.config: E2E 的规矩是"测试进程与被测进程零共享状态",
-      而且 config 的路径字段在**测试进程**里指向的常常是**生产** ——
-      拿它来算模型目录, 就是在拿生产路径当真相。
-      ⇒ 这里只认**环境变量**(conftest 顶部已 load_dotenv 过 backend/.env):
-        E2E_MODELS_DIR > MODELS_DIR > <VRSTAFF_DATA_DIR>/models。
-      都没有 ⇒ 返回 None(向量路降级), **绝不猜 config 的默认值** ——
-      默认值指向 D: 的迁移前旧副本(那块盘每 16 秒复位一次), 读它会挂死。
-
-    返回: "symlink -> <real>" / "junction -> <real>" / None
-    """
-    explicit = os.environ.get("E2E_MODELS_DIR") or os.environ.get("MODELS_DIR")
-    if explicit:
-        real = Path(explicit)
-    else:
-        root = os.environ.get("VRSTAFF_DATA_DIR")
-        if not root:
-            return None
-        real = Path(root) / "models"
-    if not real.is_dir():
-        return None
-
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if target.exists():
-        return None
-    try:
-        os.symlink(real, target, target_is_directory=True)
-        return f"symlink -> {real}"
-    except OSError:
-        pass
-    if os.name == "nt":
-        # Windows: os.symlink 需要"开发者模式"或管理员; junction 不需要。
-        proc = subprocess.run(
-            ["cmd", "/c", "mklink", "/J", str(target), str(real)],
-            capture_output=True,
-            text=True,
-            errors="replace",
-        )
-        if proc.returncode == 0:
-            return f"junction -> {real}"
-    return None
-
-
 @pytest.fixture(scope="session")
 def e2e_server(tmp_path_factory, fake_llm):
     """session 级: 起一个隔离配置的真实 uvicorn, 全部测试共用。
@@ -303,15 +258,22 @@ def e2e_server(tmp_path_factory, fake_llm):
     #   (数据根 → <root>/sqlite/... , <root>/uploads , <root>/workspace , <root>/models)。
     #   原因见下面 "数据根 = 临时目录" 那段: 根一旦显式设置, 这 6 条路径**全部**
     #   按根重算 —— 子进程里生效的是派生值, 不是我们注入的那几个。
-    sqlite_dir = tmp_dir / "sqlite"
-    sqlite_dir.mkdir()
-    upload_dir = tmp_dir / "uploads"
-    upload_dir.mkdir()
-    workspace_dir = tmp_dir / "workspace"
-    workspace_dir.mkdir()
-    models_dir = tmp_dir / "models"
+    # ⭐ 布局的计算在 `tests_e2e/_isolated_server.py::make_isolated_paths`
+    #   —— **与「临时 HR 包」那个进程共用同一份**（接入验收守卫），不会漂。
+    paths = make_isolated_paths(tmp_dir, "it_support")
+    upload_dir = paths["upload_dir"]
+    workspace_dir = paths["workspace_dir"]
+    models_dir = paths["models_dir"]
     log_path = tmp_dir / "uvicorn_e2e.log"
     port = _free_port()
+
+    # ⭐ BM25 索引是**包拥有的**（它索引的是包内文档的切块）⇒ 路径按包分:
+    #   <root>/packs/<pack_id>/bm25_index.pkl
+    #   换包后旧索引留在旧位置 —— 否则"上一个包的词条进了新包的索引"，
+    #   切包不串味就破了（规约决策 47）。
+    # ⚠️ 这里的布局必须与 `config.Settings._derive_runtime_paths` **逐字一致**:
+    #   根显式时 6 条派生路径全部按根重算 ⇒ 注入值会被覆盖，
+    #   布局不一致 = 测试与被测进程指向不同的文件（下面那段注释讲的就是这个坑）。
 
     # ⭐⭐ 四条隔离路径在这里**只算一次**, 子进程 env 与测试进程共用同一批值。
     #
@@ -326,71 +288,26 @@ def e2e_server(tmp_path_factory, fake_llm):
     #     生产索引(假绿, 且违反"绝不碰生产数据"), 也可能是根本不存在的路径(红)
     # 所以**权威路径由本 fixture 产出并显式暴露**(bm25_index_path 等),
     # 测试一律从 server 命名空间取, 不再从自己进程的 settings 取。
-    bm25_index = sqlite_dir / "bm25_index.pkl"
-    sqlite_path = sqlite_dir / "conversations.db"
-    checkpoint_db = sqlite_dir / "checkpoints.db"
+    bm25_index = paths["bm25_index_path"]
+    sqlite_path = paths["sqlite_path"]
+    checkpoint_db = paths["checkpoint_db_path"]
 
     # ⭐ 把真实模型目录挂进隔离数据根(只读链接) —— 与浏览器级 E2E 同一套路。
     #   拿不到就退化成"向量路不可用"(快速降级), 绝不猜路径。
-    models_link = _link_real_models(models_dir)
+    models_link = link_real_models(models_dir)
 
     # ⚠️ PYTHONUTF8=1: app 里大量中文 print, Windows 子进程默认走 GBK
     #    编码, 遇到 emoji/特殊字符会 UnicodeEncodeError 把 lifespan 打死
-    env = {
-        **os.environ,
-        "PYTHONUTF8": "1",
-        "PYTHONUNBUFFERED": "1",
-        # ⭐⭐⭐ 数据根 = 本次运行的临时目录 (2026-10-22, 批次 7-H)。
-        #
-        #   为什么必须显式设根 —— 这是**实测**出来的, 不是推演:
-        #     `config._derive_runtime_paths` 的契约是"根被显式设置 → 根是整棵树的权威,
-        #     6 条派生路径一律按根重算, **不管它们自己有没有被单独设置过**"。
-        #     而 `backend/.env` 里通常钉着根(本机: VRSTAFF_DATA_DIR=C:/vrstaff-data)
-        #     ⇒ 子进程读到 .env 后根就是显式的 ⇒ 下面那 4 条**逐条被覆盖**!
-        #     实测(往 os.environ 注入 tmp 路径后再读 settings):
-        #       SQLITE_PATH = C:/vrstaff-data/sqlite/conversations.db   ← 生产库
-        #     ⇒ "数据隔离四件套"在有 .env 的机器上**完全无效**,
-        #       E2E 会写生产库 + 生产 BM25 索引。
-        #   设了根之后: 6 条路径全部落在 tmp_dir ⇒ 彻底隔离, 且**压得过 .env**
-        #     (pydantic-settings 的优先级: 环境变量 > .env)。
-        "VRSTAFF_DATA_DIR": str(tmp_dir),
-        # 数据隔离四件套 —— 绝不碰生产库(值来自上面统一算出的那批路径)
-        "SQLITE_PATH": str(sqlite_path),
-        "UPLOAD_DIR": str(upload_dir),
-        "CHECKPOINT_DB_PATH": str(checkpoint_db),
-        "BM25_INDEX_PATH": str(bm25_index),
-        # ⭐ 这两条也是派生路径, 根显式时会被重算 —— 显式写出来是为了
-        #   "派生规则变了能立刻看见"(而不是悄悄跑到别处)。
-        "WORKSPACE_DIR": str(workspace_dir),
-        "MODELS_DIR": str(models_dir),
-        # 降级开关: 显式关闭, 行为确定
-        "WEKNORA_ENABLED": "false",
-        "TASK_SCHEDULER_ENABLED": "false",
-        "VRSTAFF_DISABLE_MODEL_WARMUP": "1",
-        # ⭐ 重排模型**不加载** (2026-10-22 批次 7-H):
-        #   重排是进程内 ~2.2GB cross-encoder, 冷加载时 torch 反序列化
-        #   **长时间独占 GIL** ⇒ 事件循环被饿死。实测 (2026-10-22 首跑):
-        #   watchdog 的 120s 预算早就到期了, 但主线程**拿不到 GIL**,
-        #   连那行"降级"日志都打不出来 —— 整个请求冻了 **42 分钟**,
-        #   审批 POST 排队到 600s 读超时, 4 条用例失败。
-        #   ⇒ E2E 本来就"不验精排"(见下方取舍说明), 那就**别加载**它:
-        #     请求路径彻底不碰大模型, 也就没有 GIL 争抢。
-        #   守卫: tests/test_model_local_load_guard.py::test_e2e_env_does_not_load_reranker
-        "RERANK_ENABLED": "false",
-        # ⭐ 允许"请求路径按需加载" (2026-10-23 批次 7-I):
-        #   加载的唯一合法入口已收敛成"启动期预加载", 而 E2E **显式关掉了预热**
-        #   (VRSTAFF_DISABLE_MODEL_WARMUP=1, 见上) ⇒ 若不放行按需加载,
-        #   E2E 的向量路会**永远**不可用 —— 那不是 E2E 要验的东西, 只是
-        #   把被测环境改成了另一种配置。
-        #   ⇒ 这里显式开逃生舱, 让 E2E 的模型可用性与 7-H 之前**逐字一致**
-        #     (重排仍然不加载 —— 那是 7-H 单独钉的口径)。
-        #   守卫: tests/test_model_preload_gate_guard.py::test_e2e_env_allows_load_on_request
-        "MODEL_LOAD_ON_REQUEST": "true",
-        # 可复现凭据 (会话期生成, 见文件头)
-        "JWT_SECRET_KEY": E2E_JWT_SECRET,
-        "ADMIN_SEED_PASSWORD": E2E_ADMIN_PASSWORD,
-        "PORT": str(port),
-    }
+    # ⭐⭐ env 的**构造实现**在 `tests_e2e/_isolated_server.py::build_server_env`
+    #   —— 与「临时 HR 包」那个进程（接入验收守卫）**共用同一份**。
+    #   以前这段是本文件里的一份字面量 ⇒ 第二个进程要另写一份 ⇒ 迟早漂
+    #   ⇒ 而「第二个进程其实写进了生产库」这种事故**没有任何守卫会拦**。
+    env = build_server_env(
+        paths,
+        port,
+        jwt_secret=E2E_JWT_SECRET,
+        admin_password=E2E_ADMIN_PASSWORD,
+    )
 
     # ⚠️ 假 LLM 覆盖必须在 **.env 之后**: e2e_server 显式 env 优先于
     #    load_dotenv, 而 LLM_BASE_URL 在 backend/.env 里指向真供应商。
@@ -440,56 +357,20 @@ def e2e_server(tmp_path_factory, fake_llm):
     #      所以它只是防线, 不是机制。机制是上面暴露出来的 bm25_index_path。
     os.environ["BM25_INDEX_PATH"] = str(bm25_index)
 
-    with open(log_path, "ab") as log_file:
-        proc = subprocess.Popen(
-            [
-                sys.executable, "-m", "uvicorn",
-                "app.main:app",
-                "--host", "127.0.0.1",
-                "--port", str(port),
-            ],
-            cwd=str(BACKEND_ROOT),
-            env=env,
-            stdout=log_file,
-            stderr=subprocess.STDOUT,
-        )
+    # ⭐ 包自带写工具（IT 工单，EXTERNAL 档）的**效果层证据**落点。
+    #   被测进程写它、用例读它 ⇒ 「动作真的执行了」有独立于接口的证据源。
+    #   ⚠️ 路径必须与**被测进程**的 env 一致（两份会漂 ⇒ 读到空文件 ⇒ 假绿）。
+    os.environ["VRSTAFF_TICKET_STATE_FILE"] = env["VRSTAFF_TICKET_STATE_FILE"]
 
+    # ⭐ 起进程与等就绪也在共用模块里（与「临时 HR 包」那个进程同一份）。
+    proc = spawn_server(env, log_path, port)
     base_url = f"http://127.0.0.1:{port}"
-    deadline = time.monotonic() + SERVER_STARTUP_TIMEOUT
     try:
-        while time.monotonic() < deadline:
-            if proc.poll() is not None:
-                # 进程提前退出 = 启动失败, 把日志尾部甩出来
-                tail = _read_log_tail(log_path)
-                raise RuntimeError(
-                    f"E2E 服务进程启动即退出 (exit={proc.returncode})。\n"
-                    f"--- uvicorn 日志尾部 ---\n{tail}"
-                )
-            try:
-                # ⚠️ 超时必须 > /api/health 在依赖降级时的响应时间:
-                #   health 会真实探测 Milvus, Milvus 未启动时 pymilvus gRPC
-                #   wait_for_channel_ready 要等 ~3.4s 才返回 (实测), 3.0s
-                #   客户端超时会导致永远等不到 200 → 全套 E2E 假死在启动等待。
-                #
-                # ⭐ 2026-10-22 (批次 7-G, E-9): /api/health 在**依赖降级**时
-                #   回 **503** (不再是 200) ⇒ 这里不能再用 "==200" 判就绪,
-                #   否则 E2E 环境(本机没起 Docker)会永远等不到 200 → 假死。
-                #   正确的判据是"**收到 HTTP 响应**" —— 进程起来了就算就绪;
-                #   依赖是否可用由各用例自己断言 (test_e2e_health_auth 里
-                #   显式断言 status 与状态码一致)。
-                resp = httpx.get(f"{base_url}/api/health", timeout=10.0)
-                if resp.status_code in (200, 503):
-                    break
-            except httpx.HTTPError:
-                pass
-            time.sleep(0.5)
-        else:
-            _stop_process_tree(proc)
-            tail = _read_log_tail(log_path)
-            raise RuntimeError(
-                f"E2E 服务 {SERVER_STARTUP_TIMEOUT}s 内未就绪。\n"
-                f"--- uvicorn 日志尾部 ---\n{tail}"
-            )
+        # ⚠️ 就绪判据 = 「**收到 HTTP 响应**」（200 或 503 都算）：
+        #   /api/health 在**依赖降级**时回 503（本机没起 Docker ⇒ 必然降级）
+        #   ⇒ 用 "==200" 判会永远等不到 → 全套 E2E 假死。
+        #   依赖是否可用由各用例自己断言。
+        wait_until_ready(proc, base_url, log_path)
     except BaseException:
         _stop_process_tree(proc)
         raise
@@ -505,6 +386,8 @@ def e2e_server(tmp_path_factory, fake_llm):
         sqlite_path=str(sqlite_path),
         checkpoint_db_path=str(checkpoint_db),
         upload_dir=str(upload_dir),
+        # ⭐ 包自带写工具的状态文件（效果层证据源）—— 用例从这里取权威路径。
+        ticket_state_path=str(env["VRSTAFF_TICKET_STATE_FILE"]),
         # ⭐ 数据根与模型挂载情况 —— 诊断"向量路为什么降级"时第一眼要看这两个。
         data_root=str(tmp_dir),
         workspace_dir=str(workspace_dir),
@@ -552,6 +435,14 @@ class E2eClient:
 
     def delete(self, path: str, **kw) -> httpx.Response:
         return self._client.delete(path, **kw)
+
+    def request(self, method: str, path: str, **kw) -> httpx.Response:
+        """任意方法（`GET`/`POST`/`PUT`/...）—— 枚举型守卫要用。
+
+        闸门守卫要按「路由注册了哪些方法」逐条打过去 ⇒ 需要一个能发
+        **任意** HTTP 方法的入口（`get`/`post`/... 四个快捷方法不够用）。
+        """
+        return self._client.request(method, path, **kw)
 
     def sse(self, path: str, payload: dict) -> list[dict]:
         """POST 一个 SSE 端点, 阻塞收完全部事件, 返回事件 dict 列表。

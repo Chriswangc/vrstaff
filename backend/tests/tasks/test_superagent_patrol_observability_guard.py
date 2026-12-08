@@ -40,21 +40,24 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 def _iso(tmp_db_path):
     from app import settings_store
     from app.tasks import queue as task_queue
-    from app.tasks import repo, trigger_inbox
+    from app.tasks import repo
 
     repo.ensure_schema()
     task_queue.ensure_schema()
-    trigger_inbox.ensure_schema()
     settings_store.reset_for_tests()
     yield
     settings_store.invalidate_switch_cache()
 
 
 def _run_patrol_round():
-    """真跑一轮巡检（run_due_tasks）。"""
-    from app.tasks import runner
+    """真跑一轮巡检（run_due_tasks）。
 
-    return asyncio.run(runner.run_due_tasks())
+    ⚠️ 切片 3：巡检的实现从 `app/tasks/runner.py`（单步执行路径，已删除）
+      迁到 `app/tasks/harness_patrol.py`（语义不变，执行换成 harness 多步）。
+    """
+    from app.tasks import harness_patrol
+
+    return asyncio.run(harness_patrol.run_due_tasks())
 
 
 def _heartbeat_rows():
@@ -75,9 +78,14 @@ def _heartbeat_rows():
 def test_all_switches_off_means_no_patrol_heartbeat_written():
     """P1: 开关全关 ⇒ 跑一轮巡检**不落心跳**（零写入）。"""
     from app import settings_store
+
+    # ⭐ 开关清单**从配置取**（唯一定义处 `SUPER_AGENT_SWITCH_KEYS`）——
+    #   手抄一份名单会随开关退役悄悄过期（切片 1 摘了 speculative、
+    #   切片 3 摘了 trigger ⇒ 手抄的名单里那两个键已经是**零读者**了）。
+    from app.config import settings as cfg
     from app.tasks import patrol
 
-    for key in ("super_agent.watchdog", "super_agent.trigger", "super_agent.speculative"):
+    for key in cfg.SUPER_AGENT_SWITCH_KEYS:
         settings_store.set_switch(key, False)
 
     _run_patrol_round()
@@ -108,16 +116,18 @@ def test_patrol_round_with_switch_on_records_last_patrol_at():
 def test_patrol_round_reports_produced_truthfully(monkeypatch):
     """P3: 上次巡检**有没有产出**要如实报告（有产出 True / 空转 False）。"""
     from app import settings_store
-    from app.tasks import patrol, runner
+    from app.tasks import harness_run, patrol
 
     settings_store.set_switch("super_agent.watchdog", True)
 
-    # ⚠️ 执行器替身: 真执行会跑图(LLM + 检索 + MCP 子进程) ⇒ 单测变集成测试。
+    # ⚠️ 执行器替身: 真执行会跑 LLM + 检索 + MCP 子进程 ⇒ 单测变集成测试。
     #   这里只验「巡检轮的产出**记账**」, 不验任务的执行内容。
-    async def _fake_execute(task_id):
+    #   ⭐ 切片 3：巡检调的是 `harness_run.run_task`（**同步**，被 to_thread 包着）
+    #     ⇒ 替身也必须是同步的（异步替身会返回 coroutine，巡检会把它当结果收下）。
+    def _fake_run(task_id, **_kwargs):
         return {"task_id": task_id, "status": "DONE"}
 
-    monkeypatch.setattr(runner, "execute_task", _fake_execute)
+    monkeypatch.setattr(harness_run, "run_task", _fake_run)
 
     # 第一轮: 没有任何到期任务 ⇒ 这一轮**没有产出**
     _run_patrol_round()

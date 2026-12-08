@@ -42,32 +42,29 @@ import { test, expect } from '@playwright/test'
 import { AUTH_STATE_PATH } from './authState'
 import { gotoView } from './nav'
 import { makeEditor } from './roles'
-import { apiPostWithToken, adminToken } from './api'
-import { createPendingApproval, taskActions } from './approvalFixtures'
+import { createPendingApproval, rejectPendingByTitle, taskActions } from './approvalFixtures'
 
 test.use({ storageState: AUTH_STATE_PATH })
 test.describe.configure({ timeout: 300_000 })
 
 /**
- * 本条用例造出来的审批单 —— 收尾时拒掉。
+ * 本条用例造出来的**任务标题** —— 收尾时用来**扫掉所有**残留待批单。
  *
  * ⚠️ 为什么必须收尾: 一条**永远批不掉**的待办会一直挂在审批中心里,
  *   于是"审批中心是空的"那类断言全部变红 —— 而症状是"另一个用例红了",
  *   与真正的病因(这里留了张单子)隔了三层, 极难定位。
  *   (仓库既有约定见 e2e/approvals.spec.ts 的同款 afterEach。)
+ *
+ * ⭐⭐ 2026-12-08 转正时补上"按**标题**扫": 多步 harness ⇒ 一个任务可能
+ *   先后产生**多条**待批单 ⇒ 只记住第一条的 id 会留下残留。
  */
-let createdApprovalId: number | null = null
+let createdApprovalTitle: string | null = null
 
 test.afterEach(async ({ request }) => {
-  if (createdApprovalId === null) return
-  const id = createdApprovalId
-  createdApprovalId = null
-  await apiPostWithToken(
-    request,
-    `/api/approvals/${id}`,
-    adminToken(),
-    { approve: false, note: 'E2E 收尾清理' },
-  ).catch(() => undefined)
+  if (createdApprovalTitle === null) return
+  const title = createdApprovalTitle
+  createdApprovalTitle = null
+  await rejectPendingByTitle(request, title)
 })
 
 test.describe('任务台 · 动作账本面板 (8-X)', () => {
@@ -75,6 +72,9 @@ test.describe('任务台 · 动作账本面板 (8-X)', () => {
     page,
     request,
   }) => {
+    // ⚠️⚠️ 2026-12-08 切片 4 · 4-15: 本条**已转正**（原先整条 test.skip(true)）。
+    //   跳过理由（「夹具造不出来」+「本机未跑完整栈」）在 4-11/4-14 之后**双双失效**
+    //   ⇒ 转正前, 这条「动作账本面板」的浏览器级回归是**零覆盖**。
     await page.goto('/')
 
     // ── 1) 造一条**真的停在风险闸上**的任务 ──────────────────────────
@@ -82,7 +82,7 @@ test.describe('任务台 · 动作账本面板 (8-X)', () => {
     const editor = await makeEditor(request, page)
     const title = `E2E 8-X 动作账本 ${Date.now()}`
     const fx = await createPendingApproval(request, { token: editor.token, title })
-    createdApprovalId = fx.approvalId
+    createdApprovalTitle = fx.title
 
     // ── 2) 后端账本(第二个独立来源) ────────────────────────────────
     const backendRows = await taskActions(request, fx.taskId)

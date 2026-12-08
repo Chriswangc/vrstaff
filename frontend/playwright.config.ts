@@ -91,9 +91,18 @@ export default defineConfig({
     //   npx 会先做一次"包在不在"的解析, 多一层进程包装 —— 而这一层包装
     //   正是"Playwright 杀掉了 webServer 却在日志里什么都看不到"的来源。
     //   直接 node <path> 只有一层, 退出码与 stderr 都能原样带出来。
-    command: `node node_modules/vite/bin/vite.js --port ${FRONTEND_PORT} --strictPort`,
+    //
+    // ⭐⭐ 2026-12-08 改走**启动器壳**（scripts/dev/e2e-frontend-server.mjs）:
+    //   本地默认的 `reuseExistingServer: true` 会「端口上有东西就直接用」⇒
+    //   上一轮剩下的**孤儿 vite** 会被下一轮复用, 随后它被上一轮的清理杀掉
+    //   ⇒ **本轮没有前端** ⇒ 整轮用例卡在页面加载上, 一条断言都没跑。
+    //   ⚠️ 这正是本项目最怕的「验证打在了别人的服务上」那一族。
+    //   ⇒ 壳里先**清场**（杀掉占用 E2E 前端端口的陈旧进程）再起自己的 vite;
+    //   并且 `reuseExistingServer` 必须改成 **false** —— 否则端口被占时
+    //   Playwright **根本不会执行这条命令**, 清场逻辑也就不会被触发。
+    command: `node scripts/dev/e2e-frontend-server.mjs`,
     url: FRONTEND_URL,
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: false,
     timeout: 120_000,
     // ⚠️⚠️ 必须把 vite 的输出接到测试输出上 (2026-10-21 补):
     //   Playwright 的 webServer 默认 `stdout: 'ignore'` —— vite 启动失败、

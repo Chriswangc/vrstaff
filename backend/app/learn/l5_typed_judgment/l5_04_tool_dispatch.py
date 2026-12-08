@@ -3,9 +3,10 @@
 模块名: l5_04_tool_dispatch.py
 作用: L5.04 工具调用调度 — Choice 选工具 + Choice 填闭集参数 + stated Noul 省略
 级别: L5 结构化判定
-对应 SPEC: 判定层切入点 5 (工具调度) / agents/tools/registry.py
+对应 SPEC: 判定层切入点 5 (工具调度)
 对应面试题: Function Calling vs 判定式调度;为什么参数必须能"省略"
-对比课程: L0 graph/supervisor.py 的 bind_tools 路径 / L3.05 工具工程
+对比课程: L3.05 工具工程
+归属: 判定层自足副本 —— 本 demo 用的是教学包内的 _impl/, 不依赖产品层
 
 设计思路:
   1. ⭐ 前提: 判定模型**不支持 Function Calling** (官方能力表明确列为不支持)。
@@ -38,7 +39,7 @@
 LangChain/LangGraph 抽象映射:
   - 对应 supervisor.py 的 bind_tools(SUPERVISOR_AGENT_TOOLS): 两者都是
     "决定调谁", 但一个产出 tool_calls (需解析), 一个产出 typed 判定 (无需解析)
-  - 工具清单从 get_registry() 取 (约定 #13), 本模块不硬编码
+  - 工具清单从教学包内的 _impl/tool_catalog.py 取 (约定 #13), 本模块不硬编码
 
 运行方式:
   python -m app.learn.l5_typed_judgment.l5_04_tool_dispatch
@@ -47,14 +48,14 @@ LangChain/LangGraph 抽象映射:
 
 from __future__ import annotations
 
-from app.agents.judgment import tool_dispatch as j_dispatch
 from app.learn.l5_typed_judgment._demo_client import (
     DEMO_TAG,
     DemoDecisionClient,
     _tool_args_answers,
     _tool_pick_answers,
 )
-from app.utils.judgment_thresholds import (
+from app.learn.l5_typed_judgment._impl import tool_dispatch as j_dispatch
+from app.learn.l5_typed_judgment._impl.thresholds import (
     TOOL_DISPATCH_MIN_CONFIDENCE,
     TOOL_DISPATCH_STATED_MIN,
 )
@@ -89,7 +90,7 @@ def run() -> None:
 
     dispatcher = j_dispatch.build_dispatcher()
 
-    print("\n【1】可调度工具 (从 get_registry() 取, 不硬编码)")
+    print("\n【1】可调度工具 (从工具目录取, 不硬编码)")
     print("  ⛔ 排除有状态/终止语义的工具:")
     print("     conclude_tool (终止诊断并给结论) / ask_user_tool (挂起图) /")
     print("     give_up_tool (终止流程) / query_db_tool (写查询意图, 误判代价高)")

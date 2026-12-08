@@ -60,6 +60,49 @@ MODEL_NAME = "fake-llm-e2e"
 #:   再由 globalSetup 放进 `E2E_DIAG_TRIGGER` 环境变量 ⇒ 用例侧**不复制**它。
 DIAG_TRIGGER_TOKEN = "ERR-E2E-DIAG"
 
+#: ⭐⭐ 内核（`app/kernel`）工具链的**条件口令**（2026-12-06 加，切片 1.7 前置）
+#:
+#:   内核的工具名与旧编排**完全不同**（knowledge_search / document_read /
+#:   graph_query / ask_user / transfer_to_human）⇒ 旧剧本一条都匹配不上
+#:   ⇒ 假 LLM 会**静默回落纯文本** ⇒ 离线档"看起来绿"，实际**根本没走工具**
+#:   （症状与产品缺陷难以区分，与 2026-10-10「工具名拼错 → 风险闸失效」同族）。
+#:
+#:   ⭐ 口令纪律与 `DIAG_TRIGGER_TOKEN` 同款：纯 ASCII、≥8 字符、不含空格 ——
+#:     中文词太容易与真实提问撞车，撞车后用例会**被悄悄改道**。
+KERNEL_ASK_TOKEN = "ERR-E2E-ASK"
+KERNEL_TRANSFER_TOKEN = "ERR-E2E-TRANSFER"
+KERNEL_GRAPH_TOKEN = "ERR-E2E-GRAPH"
+KERNEL_DOC_TOKEN = "ERR-E2E-DOC"
+#: 转接**岗位**（切片 2 的 `transfer_to_employee`）—— 与转人工是**两个**工具，
+#: 走不同的剧本 ⇒ 口令也必须不同（否则一条口令会同时命中两条剧本）。
+KERNEL_TRANSFER_EMPLOYEE_TOKEN = "ERR-E2E-XFER-EMP"
+
+#: ⭐ 提交 IT 工单（切片 3 的**包自带写工具**）—— 审批链的载体。
+#:
+#: ⚠️ 为什么要有这条剧本：IT 包自带一个 **EXTERNAL 档**工具
+#:   （`mcp_it_ticketing_submit_ticket`）⇒ 它的动作会**真的**停在风险闸上
+#:   ⇒ 任务进 WAITING_APPROVAL ⇒ 审批闭环才有对象可测。
+#:   没有这条剧本时，假 LLM 会直接 `finish_step` ⇒ 没有任何 EXTERNAL 动作
+#:   ⇒ 「审批闭环」那条用例测的是「没有审批单时审批中心是空的」⇒ 假绿。
+#:
+#: ⚠️ 条件化是刻意的：只有目标里带这个口令的任务才会调工单工具，
+#:   否则**每个**任务都会卡在审批上 ⇒ 其它 e2e 全被污染。
+HARNESS_TICKET_TOKEN = "ERR-E2E-TICKET"
+
+#: ⭐⭐ 工作者**先检索再收尾**的口令（切片 4 · 4-17 新）。
+#:
+#:   为什么需要它: 默认剧本里 `finish_step` 排在 `knowledge_search` **前面**
+#:   ⇒ 工作者的请求**一定**先命中 `finish_step` ⇒ 工作者**从不检索**
+#:   ⇒ 任务路径上**永远观察不到检索降级** ⇒ 「任务卡上的『有降级』标记」
+#:   在真实任务上既没有数据、也没有人验过。
+#:
+#:   ⚠️ 只在**浏览器级桥接**里加对应剧本（`frontend/e2e/fake_llm_bridge.py`）——
+#:   本文件只出**口令**（单一真相源），DEFAULT_SCRIPTS 一字不动
+#:   ⇒ 后端 E2E 的默认行为不变。
+#:
+#:   口令纪律与 `HARNESS_TICKET_TOKEN` 同款：纯 ASCII、≥8 字符、不含空格。
+HARNESS_KB_TOKEN = "ERR-E2E-KB"
+
 #: ⭐⭐ 弱证据标记 (2026-11-23 · 「检索半残」不许冒充命中)
 #:
 #:   后端 `app/agents/diagnostic_tools.py::_kb_search` 在「语义向量路故障 +
@@ -144,35 +187,15 @@ def _extraction_marker() -> str:
     return EXTRACT_SYSTEM_PROMPT.splitlines()[0].strip()
 
 
-def _diagnostic_marker() -> str:
-    """诊断 Agent 提示词的特征串（与 `_extraction_marker` 同款纪律：从产品常量取）。"""
-    from app.agents.diagnostic_prompt import DIAGNOSTIC_SYSTEM_PROMPT
-
-    return DIAGNOSTIC_SYSTEM_PROMPT.splitlines()[0].strip()
-
-
-#: 假 LLM 在**诊断**链路里回的内容。
+#: ⭐ 诊断 Agent 的**文本剧本**已随切片 1.8-c 删除（2026-12-06）。
 #:
-#: ⭐⭐ 关键点: 必须带上 `[WAITING_FOR_USER_INPUT]` 标记 ——
-#:   它是 DiagnosticAgent 判定"要等用户补充信息"的**唯一依据**
-#:   (app/agents/diagnostic.py::WAITING_MARKER)。
-#:   没有它 ⇒ waiting_for_user 恒 False ⇒ 图**永远不会**挂起 ⇒
-#:   interrupt() 这条路在浏览器层**结构性不可达**。
-#:
-#: ⭐ 还要带 "## 需要补充信息": DiagnosticAgent 只在正文含
-#:   「## 故障定位报告 / ## 故障定位方向 / ## 需要补充信息」之一时
-#:   才把正文当作**报告**收下(否则 report 为空 ⇒ 追问是空的)。
-#:
-#: ⭐ 标记从**产品常量**取(见 diagnostic.py), 不手抄 —— 手抄的产品常量
-#:   一改, 假 LLM 就静默失配, 症状是"追问是空的", 看起来像产品缺陷。
-_FAKE_DIAGNOSTIC_WAITING = (
-    "## 需要补充信息\n\n"
-    "当前证据不足以定位根因, 需要人工补充信息:\n"
-    "- 故障发生时间段的**服务日志**片段\n"
-    "- 最近一次**配置或发布变更**记录\n\n"
-    "请把上面的信息贴回来, 我继续定位。\n\n"
-    "[WAITING_FOR_USER_INPUT]"
-)
+#: 旧口径: 假 LLM 看到诊断 system prompt 就回一段带 `[WAITING_FOR_USER_INPUT]`
+#:   的自由文本 ⇒ 老 DiagnosticAgent 把它当报告收下 ⇒ 图挂起。
+#: 新口径: 内核（`app/kernel`）的 HITL 走 **`ask_user` 工具** ⇒ 假 LLM 回的是
+#:   **tool_call**（`KERNEL_ASK_TOKEN` 剧本），不是自由文本。
+#:   ⇒ 旧文本剧本既没有匹配对象，又会在**构造 server 时** import 已删模块
+#:      （`app.agents.diagnostic_prompt`）⇒ 直接让整个 e2e 假 LLM 起不来。
+#: ⇒ 整段删除，不留"空壳"（空壳就是死旋钮）。
 
 
 #: 假 LLM 回的抽取结果。标签/关系必须取自 app.kg.schema 的白名单
@@ -192,6 +215,68 @@ _FAKE_EXTRACTION_JSON = json.dumps(
     ensure_ascii=False,
 )
 
+#: ⭐ harness **初始化器**的剧本计划（切片 3）。
+#:
+#: ⚠️ 为什么必须有它：初始化器是「无 tools 的普通 invoke」⇒
+#:   工具名匹配那套永远命中不了 ⇒ 没有这条文本剧本，假 LLM 会回声
+#:   ⇒ JSON 解析失败 ⇒ 计划不合法 ⇒ 重试一次仍不合法 ⇒ **任务 FAILED**
+#:   ⇒ 症状像"harness 坏了"，真相在测试基础设施里（同图谱抽取那一族）。
+_FAKE_HARNESS_PLAN_JSON = json.dumps(
+    {
+        "steps": [
+            {
+                "index": 1,
+                "title": "查清现状",
+                "acceptance": "检索到与问题相关的资料并记录来源",
+            },
+            {
+                "index": 2,
+                "title": "给出结论",
+                "acceptance": "结论有资料支撑且写明了依据",
+            },
+        ]
+    },
+    ensure_ascii=False,
+)
+
+#: ⭐ harness **验收**的剧本结论（切片 3）—— 离线档一律通过。
+_FAKE_HARNESS_ACCEPT_JSON = json.dumps(
+    {"passed": True, "reason": "离线路剧本：验收通过"}, ensure_ascii=False
+)
+
+
+def harness_tool_names() -> set[str]:
+    """harness 层（任务作用域）bind 的工具名。
+
+    ⭐ **从产品源码抽，不手抄** —— 同 `kernel_tool_names` 的理由：
+      手抄的名单会随 harness 演进悄悄过期，而过期的症状是
+      「静默回落纯文本」，没有任何报错。
+    """
+    try:
+        from app.tasks.harness_llm import FINISH_STEP_TOOL
+
+        return {FINISH_STEP_TOOL}
+    except Exception:  # pragma: no cover - app 起不来时静默退化
+        return set()
+
+
+def harness_tool_required_params() -> dict[str, set[str]]:
+    """harness 工具名 → 必填参数（从 pydantic 输入模型读，不手抄）。"""
+    try:
+        from app.tasks.harness_llm import _FinishStepInput
+
+        required = {
+            field
+            for field, spec in _FinishStepInput.model_fields.items()
+            if getattr(spec, "is_required", lambda: False)()
+        }
+        from app.tasks.harness_llm import FINISH_STEP_TOOL
+
+        return {FINISH_STEP_TOOL: required}
+    except Exception:  # pragma: no cover
+        return {}
+
+
 #: 默认的**提示词剧本**：覆盖"无 tools 的结构化文本产出"这类链路。
 #:
 #: ⚠️ 做成**工厂函数**而不是模块级常量：构造它要 import 产品模块取特征串，
@@ -201,101 +286,162 @@ def default_text_replies() -> list[ScriptedTextReply]:
     """默认的提示词剧本（每次构造 server 时现取特征串）。"""
     return [
         ScriptedTextReply(marker=_extraction_marker(), text=_FAKE_EXTRACTION_JSON),
-        # ⭐ 诊断剧本 (2026-10-29): 让 HITL 诊断门在浏览器层**可达**。
-        #   ⚠️ 它只命中"系统提示词是诊断 prompt"的请求 ——
-        #   在此之前那条请求回的是**回声**(纯文本, 没有 WAITING 标记),
-        #   于是 waiting_for_user 恒 False ⇒ 图永远不挂起。
-        #   ⇒ 只影响诊断链路, 不碰其它任何链路(默认行为不变)。
-        ScriptedTextReply(marker=_diagnostic_marker(), text=_FAKE_DIAGNOSTIC_WAITING),
+        # ⭐ harness 的两个角色（切片 3）：初始化器出计划、验收出结论。
+        #   两者都是「无 tools 的普通 invoke」⇒ 工具名匹配那套命中不了。
+        ScriptedTextReply(marker="[harness:initializer]", text=_FAKE_HARNESS_PLAN_JSON),
+        ScriptedTextReply(marker="[harness:acceptance]", text=_FAKE_HARNESS_ACCEPT_JSON),
     ]
 
 
 #: 默认脚本: 覆盖三条 E2E 链路各自需要的派单决定。
 #:
 #: ⚠️ 工具名必须与**模型实际看到的名字**一致, 而那不等于源码里的函数名:
-#:    MCP 工具装配时被加了命名空间前缀 `mcp_{server_label}_{tool}`
-#:    (mcp_client.py:550), 模型看到的是 `mcp_finance_server_submit_reimbursement`。
-#:    写裸名 finance 的 submit_reimbursement **不会报错**, 只是永远不命中
-#:    → 回落纯文本 → 员工不调任何动作 → 没人卡审批 → 任务直接 DONE,
+#:    MCP 工具装配时被加了命名空间前缀 `mcp_{server_id}_{tool}`
+#:    (app/retrieval/mcp_client.py), 模型看到的是
+#:    `mcp_{server_id}_{tool}`（server_id = 包里声明的 server id）。
+#:    写裸名（不带前缀）**不会报错**, 只是永远不命中
+#:    → 回落纯文本 → 不调任何动作 → 没人卡审批 → 任务直接 DONE,
 #:    用例于是报出"风险闸失效"这种完全指错方向的结论。
 #:    (2026-10-10 实测连踩两次: 先写 finance_submit_expense, 后写裸名。)
 #:    守卫见 backend/tests/test_fake_llm_scripts.py —— 它按**同一套前缀规则**
 #:    展开真实工具名, 拼错与漏前缀都会红。
 DEFAULT_SCRIPTS: list[ScriptedToolCall] = [
-    # ⭐⭐⭐ 排障意图 (2026-10-29 加, 批次 8-E) —— **必须排在下面那条知识剧本前面**。
+    # ============================================================
+    # ⭐⭐⭐ 包自带写工具（IT 工单，EXTERNAL 档）—— 切片 3 的审批链载体
+    # ============================================================
     #
-    #   背景: HITL 诊断门(troubleshoot → diagnostic_gate → interrupt)在浏览器层
-    #   **零覆盖**, 而且不是"没人写测试", 是**结构性不可达** ——
-    #   本文件里的 intent 剧本**无条件**判成 knowledge ⇒ 诊断路径永远进不去。
-    #   (这个缺口在 2026-10-29 用 Playwright 逐模块走查时被抓出来。)
+    #   ⭐ 为什么排在**最前面**：它必须**先于** finish_step 命中 ——
+    #     否则工作者的第一步就被 finish_step 收走 ⇒ 永远没有 EXTERNAL 动作
+    #     ⇒ 「审批闭环」测的是「没有审批单时的空态」⇒ **假绿**。
     #
-    #   ⚠️ 为什么是**条件**剧本而不是直接把默认改成 troubleshoot:
-    #   默认剧本服务的是**其它所有**用例(检索/派单/落库),
-    #   把它改掉会连带改变那些用例的行为 ⇒ 违反"只加条件剧本, 不改默认行为"。
-    #   ⇒ 条件不命中时, 匹配会**落回**下面那条无条件剧本。
-    #
-    #   ⚠️ 为什么口令要长这样: 条件剧本命中后会改变**意图分类**,
-    #   用常见词(如"排查")会让将来**恰好含这个词**的用例被悄悄改道,
-    #   症状极难定位。口令把影响面锁死在这一条用例上。
+    #   ⚠️ 条件化（`when_user_text_contains`）：只有目标里带
+    #     `HARNESS_TICKET_TOKEN` 的任务才调它 —— 否则每个任务都会卡在审批上。
+    #   ⚠️ `advance_when_called=True`：调过一次之后**继续往后找**剧本
+    #     （下一次该回 finish_step 收尾）—— 与内核剧本同款处理。
     ScriptedToolCall(
-        tool_name="IntentResult",
+        tool_name="mcp_it_ticketing_submit_ticket",
         args={
-            "intent": "troubleshoot",
-            "confidence": 0.95,
-            "reason": "假 LLM: 提问带排障口令 ⇒ 判为故障排查(让链路进 diagnostic_gate)",
-            "entities": [],
+            "title": "（离线档）E2E 审批闭环工单",
+            "urgency": "P2",
+            "detail": "假 LLM 剧本：用于把动作停在风险闸上。",
+            "requester": "e2e",
         },
-        when_no_tool_name="IntentResult",
-        when_user_text_contains=DIAG_TRIGGER_TOKEN,
+        when_user_text_contains=HARNESS_TICKET_TOKEN,
+        advance_when_called=True,
     ),
-    # ⭐⭐ supervisor 派单到排障 agent (同上, 必须排在 ask_knowledge 前面)。
-    #   ⚠️ 工具名取自 **profile 声明**的 tool_name(it_support.py::TROUBLESHOOT),
-    #   不是手抄 —— 手抄的名字改了, 假 LLM 会静默回落纯文本,
-    #   症状是"派单没发生", 与产品缺陷难以区分。
-    ScriptedToolCall(
-        tool_name="ask_troubleshoot",
-        args={},
-        when_user_text_contains=DIAG_TRIGGER_TOKEN,
-    ),
-    # ⭐ intent 分类节点 (2026-10-10 加): tools 里出现 IntentResult 时,
-    #   必须回**带 intent 的 tool_call**, 否则回落纯文本 →
-    #   intent 节点拿不到分类结果 → 一律落 general_conversation 短路 →
-    #   整条链里**没有检索节点** → 对话永远不发 sources 事件。
-    #   症状极像"检索链路坏了", 真因只是分类这一步没喂对。
+    # ============================================================
+    # ⭐⭐⭐ harness（`app/tasks/harness_llm.py`）的工作者 —— 切片 3
+    # ============================================================
     #
-    #   字段契约取自 app/agents/intent.py::IntentResult (intent/confidence/
-    #   reason/entities), **不是猜的** —— 少字段会被 pydantic 校验拒掉,
-    #   表现为 with_structured_output 返回 None, 同样是静默回落。
-    #   confidence 给 0.95: 太低会被判定层当低置信度而拒收, 于是又落兜底分支。
+    #   ⭐ 为什么排在**最前面**：工作者 bind 的工具里有 `finish_step`
+    #     与内核那批只读工具 ⇒ 命中哪条由**列表顺序**决定。
+    #     放在最前面 = 工作者的请求**一定**先命中 finish_step 剧本。
+    #
+    #   ⚠️ 对话（内核）请求里**没有** finish_step ⇒ 这条不会抢走内核剧本
+    #     ⇒ 对话链路的行为一字不变。
+    #
+    #   `advance_when_called=True`：验收不通过会**重做**这一步 ⇒ 第二次请求的
+    #     历史里已有 finish_step ⇒ 默认语义会回落纯文本 ⇒ 步骤会被误判失败。
     ScriptedToolCall(
-        tool_name="IntentResult",
+        tool_name="finish_step",
         args={
-            "intent": "knowledge",
-            "confidence": 0.95,
-            "reason": "假 LLM 固定判为知识查询(让链路进检索节点)",
-            "entities": [],
+            "summary": "（离线档）本步已完成",
+            "notes": ["（离线档）剧本笔记"],
+            "artifacts": [],
         },
-        # ⭐ 用 when_no_tool_name 而不是裸 tool_name 匹配: IntentResult 是
-        #   **结构化输出**用的名字(method="function_calling"), 与业务工具
-        #   不同来源, 显式声明意图更清楚, 也避免将来出现同名工具时误配。
-        when_no_tool_name="IntentResult",
+        advance_when_called=True,
     ),
-    # supervisor 派单: 通用问题走知识管家
-    ScriptedToolCall(tool_name="ask_knowledge", args={}),
-    # 员工工具循环: finance 写业务系统 = EXTERNAL 动作(审批闭环的前置)
-    # ⚠️ 带 mcp_ 命名空间前缀 —— 与模型看到的名字逐字一致
+    # ============================================================
+    # ⭐⭐⭐ 内核（`app/kernel`）工具链的剧本 —— 切片 1.7 的前置
+    # ============================================================
+    #
+    #   ⭐ 为什么排在最前面: 内核的 agent 节点 bind 的是这 5~6 个工具
+    #     （第 6 个 `transfer_to_employee` 只在包里声明了岗位时才绑），
+    #     匹配靠「工具名出现在请求的 tools 里」⇒ 命中哪条由**列表顺序**决定。
+    #     放在最前面 = 内核请求**一定**先命中内核剧本，不会被旧剧本抢走。
+    #
+    #   ⚠️ 旧剧本（ask_knowledge / ask_troubleshoot / mcp_*）在**内核请求**里
+    #     一个都匹配不上 ⇒ 顺序上互不干扰 ⇒ 旧链路的默认行为一字不变。
+    #
+    #   ⭐ `advance_when_called=True` 的理由: 内核是「模型一步 ↔ 工具一步」的
+    #     循环 —— 第一步调 knowledge_search，第二步要**接着**看有没有别的工具
+    #     该调（ask_user / graph_query / document_read）。
+    #     默认语义是「同一个工具被调过 ⇒ 收尾纯文本」⇒ 那会让第二步永远回纯文本，
+    #     条件剧本（ask_user 等）**永远不可达**。
+    #     ⚠️ 这个开关只加在内核剧本上 ⇒ 旧链路的收尾语义不变。
     ScriptedToolCall(
-        tool_name="mcp_finance_server_submit_reimbursement",
-        args={"employee_name": "张三", "amount": 899.0, "category": "餐饮费"},
+        tool_name="knowledge_search",
+        # ⭐ `{user_text}` 是**占位符**: 在 `_tool_call_message` 里替换成用户原话
+        #   ⇒ 检索用的 query 与用户真的问的内容一致（否则 sources 事件会指向
+        #   与问题无关的文档，引用面板看起来是坏的）。
+        args={"query": "{user_text}"},
+        advance_when_called=True,
     ),
-    # 其余只读动作: 让需要它们的用例也能走到工具循环
+    # 追问（触发内核的 `interrupt()` ⇒ 挂起 → 用户下一条消息恢复）
     ScriptedToolCall(
-        tool_name="mcp_finance_server_query_reimbursement_policy",
-        args={"category": "餐饮费"},
+        tool_name="ask_user",
+        args={"question": "请补充一下具体现象与出现时间。"},
+        when_user_text_contains=KERNEL_ASK_TOKEN,
+        advance_when_called=True,
     ),
+    # 转人工（内核的 transfer_to_human）
     ScriptedToolCall(
-        tool_name="mcp_finance_server_list_reimbursements", args={}
+        tool_name="transfer_to_human",
+        args={"group_id": "", "reason": "用户要求人工"},
+        when_user_text_contains=KERNEL_TRANSFER_TOKEN,
+        advance_when_called=True,
     ),
+    # 图谱查询（关系型事实）
+    ScriptedToolCall(
+        tool_name="graph_query",
+        args={"question": "{user_text}"},
+        when_user_text_contains=KERNEL_GRAPH_TOKEN,
+        advance_when_called=True,
+    ),
+    # 文档深读
+    ScriptedToolCall(
+        tool_name="document_read",
+        args={"doc_id": "", "chunk_offset": 0},
+        when_user_text_contains=KERNEL_DOC_TOKEN,
+        advance_when_called=True,
+    ),
+    # 转接岗位（切片 2 的 `transfer_to_employee` —— 身份切换）
+    # ⚠️ 目标 id 必须**包内真实存在**，否则工具会回 `[TOOL_ERROR]`
+    #    （转接目标受岗位声明的 `handoff_to` 约束）。
+    #    选 `hr_assistant`：它在 IT 包与 HR 包里都存在，且两个包的岗位
+    #    都声明了彼此 ⇒ 无论当前身份是主管还是员工，这个目标都合法。
+    ScriptedToolCall(
+        tool_name="transfer_to_employee",
+        args={"employee_id": "hr_assistant", "reason": "转给 HR 助理"},
+        when_user_text_contains=KERNEL_TRANSFER_EMPLOYEE_TOKEN,
+        advance_when_called=True,
+    ),
+    # ============================================================
+    # ⚠️⚠️ 2026-12-06 切片 1: 旧编排剧本已删除
+    # ============================================================
+    #
+    #   删掉的四条: `IntentResult`（意图节点的结构化输出，条件版 + 默认版）、
+    #   `ask_troubleshoot`（旧 supervisor 的排障派单）、`ask_knowledge`（知识派单）。
+    #
+    #   为什么删: 这些工具名随 `app/agents/` 与旧 supervisor 一起消失 ⇒
+    #   **模型永远看不见它们** ⇒ 剧本永远匹配不上 ⇒
+    #   留着它们是"看起来覆盖了、实际是死剧本"。
+    #   （死剧本比没有剧本更坏：有人会以为排障链路被覆盖了。）
+    #
+    #   ⚠️⚠️ 2026-12-07 切片 2 · 2d: MCP 家族的剧本（`mcp_finance_server_*`）
+    #     **整族删除** —— 那些 server 的**注册入口**（数据库种子
+    #     `ensure_builtin_mcp_servers`）随 2d 下线 ⇒ 工具**不再存在** ⇒
+    #     剧本永远命中不了。
+    #     ⇒ **死剧本比没有剧本更坏**: 留着会让人以为"审批闭环那条链
+    #       仍有剧本兜底"，排查时被带偏（切片 1 的 triage 记录曾特意
+    #       保留它们，等的就是"员工工具循环回来"—— 现在它的真身是
+    #       **包里随包携带**的 server，不是数据库种子里那几个）。
+    #     ⇒ 领域工具的剧本该在**包自带 server** 上写（server id 随包走），
+    #       而剧本表是**按激活的包**装配的，不是写死在这里。
+    #
+    #   守卫: `backend/tests/test_fake_llm_scripts.py`
+    #     · R1「每个剧本的工具名必须是模型看得见的真名」
+    #     · R2「带参剧本必须给齐必填参数」
 ]
 
 
@@ -454,7 +600,42 @@ def _text_content(text: str) -> dict:
     return {"role": "assistant", "content": text}
 
 
-def _tool_call_message(script: ScriptedToolCall, call_id: str) -> dict:
+def kernel_tool_names() -> set[str]:
+    """内核（`app/kernel/tools.py`）bind 的全部内置工具名。
+
+    ⭐ **从源码 AST 抽取，不手抄** —— 手抄的名单会随内核演进悄悄过期，
+      而过期的症状是「静默回落纯文本」，没有任何报错。
+    """
+    import ast
+    from pathlib import Path
+
+    src = Path(__file__).resolve().parents[2] / "app" / "kernel" / "tools.py"
+    try:
+        tree = ast.parse(src.read_text(encoding="utf-8-sig"))
+    except (OSError, SyntaxError):  # pragma: no cover
+        return set()
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        if not (isinstance(func, ast.Name) and func.id == "_make"):
+            continue
+        if node.args and isinstance(node.args[0], ast.Constant):
+            value = node.args[0].value
+            if isinstance(value, str):
+                names.add(value)
+    return names
+
+
+def _tool_call_message(script: ScriptedToolCall, call_id: str, body: dict | None = None) -> dict:
+    """把一条剧本变成 assistant 的 tool_calls 消息。
+
+    ⭐ 支持 `{user_text}` 占位符: 参数里写这个串, 运行时替换成**用户原话**。
+      为什么需要: 内核的 `knowledge_search` 的 query 必须与用户真问的一致 ——
+      否则检索会命中不相干的文档 ⇒ `sources` 事件指向错误的来源，
+      引用面板看起来像坏了（而真因在测试基础设施里）。
+    """
     return {
         "role": "assistant",
         "content": None,
@@ -464,11 +645,31 @@ def _tool_call_message(script: ScriptedToolCall, call_id: str) -> dict:
                 "type": "function",
                 "function": {
                     "name": script.tool_name,
-                    "arguments": json.dumps(script.args, ensure_ascii=False),
+                    "arguments": json.dumps(
+                        _fill_user_text(script.args, body), ensure_ascii=False
+                    ),
                 },
             }
         ],
     }
+
+
+def _fill_user_text(args: dict[str, Any], body: dict | None) -> dict[str, Any]:
+    """把参数里的 `{user_text}` 换成用户最后一条消息的纯文本。"""
+    if not isinstance(args, dict):
+        return args
+    if not any(
+        isinstance(v, str) and "{user_text}" in v for v in args.values()
+    ):
+        return args
+    text = _last_user_text(body or {})
+    out: dict[str, Any] = {}
+    for key, value in args.items():
+        if isinstance(value, str) and "{user_text}" in value:
+            out[key] = value.replace("{user_text}", text)
+        else:
+            out[key] = value
+    return out
 
 
 def _completion_id() -> str:
@@ -711,7 +912,9 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _blocking_reply(self, script: ScriptedToolCall | None) -> dict:
         if script is not None:
-            msg = _tool_call_message(script, f"call_{_completion_id()}")
+            msg = _tool_call_message(
+                script, f"call_{_completion_id()}", type(self).last_body
+            )
             finish = "tool_calls"
         else:
             msg = _text_content(_derive_reply(type(self).last_body, type(self).text_replies))
@@ -748,7 +951,10 @@ class _Handler(BaseHTTPRequestHandler):
                                         "name": script.tool_name,
                                         # 流式下 arguments 分片到达; 单片即可
                                         "arguments": json.dumps(
-                                            script.args, ensure_ascii=False
+                                            _fill_user_text(
+                                                script.args, type(self).last_body
+                                            ),
+                                            ensure_ascii=False,
                                         ),
                                     },
                                 }

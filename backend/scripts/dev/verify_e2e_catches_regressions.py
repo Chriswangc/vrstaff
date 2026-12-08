@@ -32,6 +32,17 @@ import sys
 import time
 from pathlib import Path
 
+# ⭐ 承重墙名单（`--suite wall` 用）—— **单一真相源**在 `wall_scopes`。
+#   ⚠️ 必须能在**不执行本脚本 main()** 的情况下 import（预算脚本 /
+#     台账脚本 / 守卫都要用它）⇒ 它只依赖 pathlib，不 import 本模块。
+# ⭐⭐ 用**包路径**导入（`scripts.dev.wall_scopes`）而不是裸名 `import wall_scopes`：
+#     裸名写法会让「依赖契约」守卫（`tests/test_dependency_contract_guard.py`）
+#     把它当成**第三方包** —— 那条守卫只认得本仓的**顶层包**名（app / scripts / …），
+#     认不得「同级脚本模块」⇒ 本仓自有的代码被当成没声明的第三方依赖 ⇒ 必红。
+#     ⇒ 包路径写法下顶层名是 `scripts`（本仓自有）⇒ 那条守卫的判据照旧成立。
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from scripts.dev import wall_scopes  # noqa: E402
+
 # ⚠️⚠️ stdout/stderr 必须钉成 UTF-8(2026-10-22 实测踩到):
 #   Windows 上 Python 的 stdout 默认编码是 GBK, 而本脚本会打印 ℹ️ / ⚠️ /
 #   ✅ 这类**非 GBK 字符**。一旦输出被重定向到文件(脱离会话跑的标准做法),
@@ -1005,6 +1016,28 @@ ALREADY_JUSTIFIED = {
     # 的场景本身(文档被改错时它立刻响)。已实测: 它在 AGENTS.md 写
     # "5 个岗位"而注册表有 6 个时当场变红。
     "tests/docs/test_docs_match_code.py": "纯静态(文档↔代码事实一致性), 无单点产品分支可变异",
+    # ---- 2026-12-07 切片 4 · 4-4c: 逐个看过的 5 个「三者皆无」守卫 ----
+    # ⭐ 处置口径与上面一致: 「没有可破坏的**产品侧**判定分支」才豁免；
+    #   能造的必须造（`test_autonomy_patrol_contract.py` 就造了 3 条）。
+    "tests/test_autonomy_patrol_contract.py": (
+        "已补 3 条专属变异（4-4c）: 巡检降级占位与心跳判据 —— "
+        "「取不到 ≠ 没有」这条语义必须有变异证据"
+    ),
+    "tests/test_fake_llm_kernel_scripts_guard.py": (
+        "纯静态(假 LLM 剧本 ↔ 内核工具名的对应关系), 断言对象在**测试脚手架**里 "
+        "⇒ 变异它=变异测试脚手架(与 test_isolation_guard 同类)"
+    ),
+    "tests/test_llm_http_guard_unit.py": (
+        "纯静态(「什么算 LLM 调用」的判定器自身), 断言对象是**判定器本身** "
+        "⇒ 无产品侧分支可破坏"
+    ),
+    "tests/test_pack_welcome_contract.py": (
+        "属性断言(包声明的欢迎语字段非空/不重复), 断言对象是**声明式包数据** "
+        "⇒ 产品侧没有对应判定分支（改了包 yaml 它当场响, 而那正是它守护的场景）"
+    ),
+    "tests/test_readme_frontend_truth_guard.py": (
+        "纯静态(README ↔ 代码事实/生成产物一致性), 无单点产品分支可变异"
+    ),
 }
 
 
@@ -1306,8 +1339,9 @@ def _select_entries(
     only: str | None = None,
     shard: str | None = None,
     only_backend: bool = False,
+    suite: str | None = None,
 ) -> tuple[list, list, str]:
-    """按 `--only` / `--shard` / `--only-backend` 选出本轮要跑的条目。**纯函数**。
+    """按 `--only` / `--shard` / `--only-backend` / `--suite` 选出本轮要跑的条目。**纯函数**。
 
     返回 `(行为条目, 冗余分析条目, 子集标签)`。
 
@@ -1325,6 +1359,10 @@ def _select_entries(
          （基线要把本片所有用例文件跑一遍）⇒ 分片越多, 重复越多；
       ② 否则分片下标会落在「没被过滤的名单」上 ⇒ 片与片之间的覆盖面错位。
       ⇒ 先按后端挂载筛出名单, 再在这份名单上轮转分片。
+
+    ⭐⭐ `--suite wall` 的过滤**也必须在分片之前**（同一条纪律）:
+      承重墙子集是 CI 必跑的那一档 ⇒ 分片必须落在这份名单上，
+      否则会出现「某片里一条承重墙条目都没有」的空片（白跑一轮机时）。
     """
     b = list(behavior)
     t = list(tests)
@@ -1333,6 +1371,13 @@ def _select_entries(
         b = [e for e in b if only in e[0]]
         t = [e for e in t if only in e[0]]
         label = only
+    if suite == "wall":
+        # ⭐ 承重墙名单来自**单一真相源**（wall_scopes）——
+        #   名单写在这里就等于有第二个真相源 ⇒ 必然漂移。
+        b = [e for e in b if wall_scopes.is_wall_entry(e)]
+        t = [e for e in t if wall_scopes.is_wall_entry(e)]
+        label = f"{label} + " if label else ""
+        label += "承重墙"
     if only_backend:
         b = [e for e in b if _is_backend_entry(e)]
         t = [e for e in t if _is_backend_entry(e)]
@@ -1384,6 +1429,16 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         "--only-backend",
         action="store_true",
         help="只跑**挂了后端 pytest 用例**的条目（用例文件以 .py 结尾的那些）",
+    )
+    parser.add_argument(
+        "--suite",
+        default=None,
+        choices=("wall",),
+        help=(
+            "只跑**承重墙**那一档条目（合规层 / ActionBus / 状态机与审批 / "
+            "检索权限 / 内核工具循环）—— 规约决策 70 要求的「小矩阵」。"
+            "⚠️ 承重墙名单在 `scripts/dev/wall_scopes.py`（**单一真相源**）"
+        ),
     )
     parser.add_argument(
         "--list-selection",
@@ -1452,8 +1507,12 @@ def main() -> int:
         ),
         (
             "假 LLM 守卫（改成一个不存在的工具名）",
+            # ⚠️ 2026-12-07 切片 2 · 2d: 锚点从 `mcp_finance_server_submit_reimbursement`
+            #   改挂 `knowledge_search` —— finance server 的**注册入口**（数据库种子）
+            #   随 2d 下线 ⇒ 那三个剧本**整族删除** ⇒ 原锚点变成 no-op
+            #   （no-op 的变异比没有变异更危险：它会被误读成"守卫无效"）。
             BACKEND_ROOT / "scripts" / "dev" / "fake_llm_server.py",
-            r'tool_name="mcp_finance_server_submit_reimbursement"',
+            r'tool_name="knowledge_search"',
             'tool_name="不存在的工具名_XXX"',
             ["tests/test_fake_llm_scripts.py"],
         ),
@@ -1475,49 +1534,6 @@ def main() -> int:
         # ============================================================
         # 2026-10-26 主管编排升级 (consult 回环 / front_desk / D1 / D2)
         # ============================================================
-        (
-            "咨询回环硬闸守卫（失效 route_after_safety 的预算判据）",
-            # 预算判据失效 = 主管与员工可以无限对话, 每轮一整套检索+LLM。
-            # 锚点唯一性已验(findall==1): 该行只出现在 route_after_safety。
-            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
-            r"^(\s+)if _consult_rounds_used\(state\) <= settings\.CHIEF_CONSULT_MAX_ROUNDS:",
-            r"\1if False:  # 变异: 咨询回环硬闸失效",
-            ["tests/graph/test_chief_consult_loop_guard.py"],
-        ),
-        (
-            "咨询派单完整性守卫（await_reply 恒 False → 回环断）",
-            # ⚠️ 检查器的替换机制是"\1 → 缩进"的字面替换, 不是 re.sub:
-            #   替换串里出现 \2 / \n 会**原样进文件** ⇒ 语法错误(实测踩过)。
-            #   ⇒ 锚点必须单行。
-            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
-            r'^([ \t]+)"await_reply": True,',
-            r'\1"await_reply": False,  # 变异: 回环标记丢失',
-            ["tests/graph/test_chief_consult_loop_guard.py"],
-        ),
-        (
-            "consult_question 消费守卫（员工不读主管追问）",
-            # 变异后员工只读 messages 的最后一条 → 追问轮答非所问。
-            BACKEND_ROOT / "app" / "agents" / "employees.py",
-            r'^(\s+)question = \(state\.get\("consult_question"\) or ""\)\.strip\(\)',
-            r'\1question = ""  # 变异: 不读主管的追问',
-            ["tests/graph/test_chief_consult_loop_guard.py"],
-        ),
-        (
-            "intent_mismatches 豁免守卫（员工派单假告警回归）",
-            BACKEND_ROOT / "app" / "graph" / "dispatch_log.py",
-            r"^(\s+)if decision in employee_nodes:",
-            r"\1if False:  # 变异: 员工派单豁免失效",
-            ["tests/graph/test_chief_consult_loop_guard.py"],
-        ),
-        (
-            "咨询预算守卫（supervisor 侧的 < 放宽成 <= = 预算穿透）",
-            # 预算用尽后 consult 工具本应摘除; off-by-one 会让 LLM 在预算
-            # 用尽后仍能发起一次无预算咨询 (route_after_safety 只能兜底)。
-            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
-            r"^(\s+)and consult_rounds_used < settings\.CHIEF_CONSULT_MAX_ROUNDS$",
-            r"\1and consult_rounds_used <= settings.CHIEF_CONSULT_MAX_ROUNDS  # 变异: 预算穿透",
-            ["tests/graph/test_chief_consult_loop_guard.py"],
-        ),
         (
             "BM25 重建守卫（去掉\"读回 0 条就中止\"防线）",
             # 防线 1: 读回 0 条时**中止并保留原索引**。去掉它 = 用空索引覆盖
@@ -1662,52 +1678,6 @@ def main() -> int:
             ["tests/test_api_db_target_guard.py"],
         ),
         (
-            "员工路径的 intent 零 LLM 短路被摘掉",
-            # 短路失效的症状最阴: 员工路径会**多跑一次**意图 LLM,
-            # 而它的结果 100% 被下游丢弃 —— 日志里两次调用都成功返回,
-            # 一切看起来正常, 只有延迟与账单知道真相。
-            BACKEND_ROOT / "app" / "agents" / "intent.py",
-            r"^(\s+)if state\.get\(\"task_id\"\) or \(state\.get\(\"current_employee\"\) or \"\"\)\.strip\(\):$",
-            r"\1if False:  # 变异: 员工路径不再短路, 白跑一次意图 LLM",
-            ["tests/graph/test_llm_cost_guard.py"],
-        ),
-        (
-            "直连路由被摘掉（每次都去 supervisor 再判一次）",
-            # 直连失效 = 每次多一次 LLM 往返, 而首跳省下的额度
-            # 正是回环(第二跳)的预算来源 —— 成本悄悄翻倍。
-            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
-            r"^(\s+)if spec is None or not spec\.direct_route or not spec\.node:$",
-            r"\1if True:  # 变异: 直连路由永远不生效",
-            ["tests/graph/test_llm_cost_guard.py"],
-        ),
-        (
-            "回环预算闸被摘掉（max_hops=1 也能再跳一跳）",
-            # ⭐ 这条是回环的**逃生舱**: SUPERVISOR_MAX_HOPS=1 必须让行为
-            #   退回重构前。闸门失效 = 出事时没有回滚开关。
-            BACKEND_ROOT / "app" / "graph" / "escalation.py",
-            r"^(\s+)if max_hops <= 1:$",
-            r"\1if max_hops <= 0:  # 变异: 摘掉单跳回滚开关",
-            ["tests/graph/test_escalation_guard.py"],
-        ),
-        (
-            "router 图缓存分叉回潮（同步/异步重新共享一个缓存）",
-            # ⭐ S1 修复的 P0 (SPEC orchestration-review-fix-spec §2.1 A1):
-            #   同步路径先调用 → 异步路径拿到未挂 checkpointer 的裸图 →
-            #   多轮记忆静默失效。变异把异步图缓存整体改回同步那份。
-            BACKEND_ROOT / "app" / "graph" / "router.py",
-            r"(    global )_graph_async\r?\n    if _graph_async is None:\r?\n"
-            r"        cp = await get_checkpointer\(\)\r?\n"
-            r"        _graph_async = build_supervisor_graph\(checkpointer=cp\)\r?\n"
-            r"    return _graph_async",
-            # ⚠️ 替换串必须用**非 raw** 字符串: raw 里的 \n 是字面反斜杠+n,
-            #   写进文件就是语法错误(_mutate 不做正则替换, 是字面拼接)。
-            "\\1_graph_sync\n    if _graph_sync is None:\n"
-            "        cp = await get_checkpointer()\n"
-            "        _graph_sync = build_supervisor_graph(checkpointer=cp)\n"
-            "    return _graph_sync",
-            ["tests/graph/test_router_cache_separation.py"],
-        ),
-        (
             "ActionBus 审批建单异常穿透 invoke（永不抛契约被打破）",
             # ⭐ S2 修复的 C1 (SPEC orchestration-review-fix-spec §2.3):
             #   create_approval 曾在 try 外, 失败异常从 _record 穿透 invoke。
@@ -1719,43 +1689,212 @@ def main() -> int:
             "\\1except Exception as exc:  # 变异: 异常穿透 invoke 契约\n\\1    raise",
             ["tests/actions/test_executing_recovery.py"],
         ),
+        # ============================================================
+        # 2026-12-07 切片 4 · 4-4c: 承重墙 · **合规层**（app/kernel/safety.py）
+        #   ⭐ 这批是切片 1 建的**新承重墙**, 但旧矩阵一条都没覆盖它
+        #     （实测: 951 条里合规层 0 条）⇒ 「每条对外答案必过合规层」
+        #     这条承重墙**从来没有被变异证明过**。
+        #   ⭐ 变异全部打在**产品侧的单点判定分支**上（不是装饰性改写）:
+        #     每一处都对应「一条对外答案如果不这么判, 就会出现什么事故」。
+        # ============================================================
+        (
+            "[4-4c] 合规层：常驻条款不再追加（每条对外答案都缺免责声明）",
+            BACKEND_ROOT / "app" / "kernel" / "safety.py",
+            r"^(\s+)for notice in safety\.always_notices:\s*$",
+            "\\1for notice in []:  # 变异: 常驻条款不再追加",
+            ["tests/kernel/test_kernel_compliance.py"],
+        ),
+        (
+            "[4-4c] 合规层：脱敏被摘掉（敏感字段原样出答）",
+            BACKEND_ROOT / "app" / "kernel" / "safety.py",
+            r"^(\s+)masked = rules\.apply\(text\)$",
+            "\\1masked = text  # 变异: 脱敏被摘掉",
+            ["tests/kernel/test_kernel_compliance.py"],
+        ),
+        (
+            "[4-4c] 合规层：脱敏说明不再追加（掩了值却不说）",
+            BACKEND_ROOT / "app" / "kernel" / "safety.py",
+            r"^(\s+)if checks\[\"sensitive_masked\"\] and notice_id:$",
+            "\\1if False:  # 变异: 脱敏说明不再追加",
+            ["tests/kernel/test_kernel_compliance.py"],
+        ),
+        (
+            "[4-4c] 合规层：保密提示不再追加（保密内容裸奔）",
+            BACKEND_ROOT / "app" / "kernel" / "safety.py",
+            r"^(\s+)if safety\.confidential and safety\.confidential_notice:$",
+            "\\1if False:  # 变异: 保密提示不再追加",
+            ["tests/kernel/test_kernel_compliance.py"],
+        ),
+        (
+            "[4-4c] 合规层：条件条款的关键词兜底失效（该提醒的不提醒）",
+            BACKEND_ROOT / "app" / "kernel" / "safety.py",
+            r"^(\s+)if not any\(kw in haystack for kw in notice\.keywords\):$",
+            "\\1if False:  # 变异: 条件条款兜底失效",
+            ["tests/kernel/test_kernel_compliance.py"],
+        ),
+        (
+            "[4-4c] 合规层：转人工受理文案不再追加（转人工裸奔）",
+            BACKEND_ROOT / "app" / "kernel" / "safety.py",
+            r"^(\s+)if transfer_requested or request_hit:$",
+            "\\1if False:  # 变异: 转人工分支不再触发",
+            ["tests/kernel/test_kernel_compliance.py"],
+        ),
+        (
+            "[4-4c] 合规层：条款去重判据被摘（同一条款重复追加）",
+            # ⭐ 锚在**判据本体**那行（`return needle in answer`），不是函数头 ——
+            #   改函数头会让整个函数体变成语法错误（那是「文件改坏了」，
+            #   不是「性质被破坏」）⇒ 属于假红，不算证明。
+            BACKEND_ROOT / "app" / "kernel" / "safety.py",
+            r"^(\s+)return needle in answer$",
+            "\\1return False  # 变异: 条款去重判据被摘",
+            ["tests/kernel/test_kernel_compliance.py"],
+        ),
+        (
+            "[4-4c] 合规层：「本轮没解决」改看加了条款的正文（免责声明把每条答案都算成未解决）",
+            # ⚠️ 这条是 safety.py 注释里写明的**真实踩过的坑**：
+            #   body = text 是「加条款**前**」的正文快照，判定必须用它；
+            #   改看最终 text ⇒ 合规层自己的免责声明会把每条答案都算成"没解决"
+            #   ⇒ 连续未解决计数只增不减，转人工阈值形同虚设。
+            # ⭐ 锚在**判定那行**（不是 body = text 那一行）——
+            #   后者已经是「加条款前」的快照形态，改它等于 no-op（变异没破坏任何性质）。
+            BACKEND_ROOT / "app" / "kernel" / "safety.py",
+            r"^(\s+)if any\(kw in body for kw in transfer\.unresolved_keywords\):$",
+            "\\1if any(kw in text for kw in transfer.unresolved_keywords):  # 变异: 改看加了条款的正文",
+            # ⚠️ 挂**真正守这条性质**的守卫：
+            #   `test_disclaimer_eval_consistency.py::test_disclaimer_does_not_make_every_answer_unresolved`
+            #   （它断言：常驻声明里含未解决关键词时，正常答案**不得**被判成未解决）。
+            #   ⚠️ 早先挂的是 `test_safety_rules_per_answer.py` ⇒ 实跑**仍绿**
+            #   ⇒ 那条性质当时**根本没人守**（挂错守卫 = 变异打空）。
+            ["tests/test_disclaimer_eval_consistency.py"],
+        ),
+        # ============================================================
+        # 2026-12-07 切片 4 · 4-4c: 承重墙 · **内核工具循环**（app/kernel/graph.py）
+        #   ⭐ 同样零覆盖（实测: 951 条里内核面只有 1 条，且那条锚的是
+        #     「判定层接入点复活」= 旧架构残留，不是内核性质）。
+        #   ⭐ 这三条各自对应内核的一条**结构不变量**：
+        #     · 节点恰好 3 个 ⇒ 架构不许偷加节点（意图识别/派单不许复活）
+        #     · tools 只能回 agent ⇒ 工具循环不许自己收口
+        #     · safety 是唯一出口 ⇒ 答案不许绕过合规层
+        # ============================================================
+        (
+            "[4-4c] 内核：safety 节点被摘掉（答案绕过合规层直接出）",
+            BACKEND_ROOT / "app" / "kernel" / "graph.py",
+            r"^(\s+)g\.add_node\(NODE_SAFETY, safety_node\)$",
+            "\\1pass  # 变异: safety 节点被摘掉",
+            ["tests/kernel/test_kernel_graph_shape.py"],
+        ),
+        (
+            "[4-4c] 内核：tools 不再回到 agent（工具循环自己收口）",
+            BACKEND_ROOT / "app" / "kernel" / "graph.py",
+            r"^(\s+)g\.add_edge\(NODE_TOOLS, NODE_AGENT\)$",
+            "\\1g.add_edge(NODE_TOOLS, NODE_SAFETY)  # 变异: tools 不回 agent",
+            ["tests/kernel/test_kernel_graph_shape.py"],
+        ),
+        (
+            "[4-4c] 内核：safety 不再是终点（合规层后还有出口）",
+            BACKEND_ROOT / "app" / "kernel" / "graph.py",
+            r"^(\s+)g\.add_edge\(NODE_SAFETY, END\)$",
+            "\\1g.add_edge(NODE_SAFETY, NODE_AGENT)  # 变异: safety 不再是终点",
+            ["tests/kernel/test_kernel_graph_shape.py"],
+        ),
+        (
+            "[4-4c] 内核：入口不再是 agent（图从别处进）",
+            BACKEND_ROOT / "app" / "kernel" / "graph.py",
+            r"^(\s+)g\.set_entry_point\(NODE_AGENT\)$",
+            "\\1g.set_entry_point(NODE_TOOLS)  # 变异: 入口不再是 agent",
+            ["tests/kernel/test_kernel_graph_shape.py"],
+        ),
+        (
+            "[4-4c] 承重墙守卫：CI 不再跑承重墙档（承重墙小矩阵没被接回门禁）",
+            # ⭐ 这条挂的是**承重墙守卫**（`tests/test_wall_matrix_guard.py`）——
+            #   CI 那一档被摘掉 ⇒ 「承重墙被 CI 验着」这条性质就没了。
+            #   ⚠️ 锚点在 ci.yml 的**命令**上（注释里提到不算）。
+            BACKEND_ROOT.parent / ".github" / "workflows" / "ci.yml",
+            r"^(\s+)--suite wall( \\)?\s*$",
+            r"\1--suite wall-disabled \\",
+            ["tests/test_wall_matrix_guard.py"],
+        ),
+        (
+            "[4-4c] 承重墙守卫：名单里合规层那一面被删掉（那面墙不再被验）",
+            BACKEND_ROOT / "scripts" / "dev" / "wall_scopes.py",
+            r'^(    )\("合规层", \("app/kernel/safety",\)\),\n',
+            "",
+            ["tests/test_wall_matrix_guard.py"],
+        ),
+        (
+            "[4-4c] 承重墙守卫：承重墙口径被写宽到接近全量（「小矩阵」名不副实）",
+            BACKEND_ROOT / "scripts" / "dev" / "wall_scopes.py",
+            # ⚠️ 锚点**只取到需要改的那段**（不吞掉后面的逗号与括号）
+            #   ⇒ 替换串回填后仍是**合法 Python**。
+            #   （早先锚点吞掉了 `,))` ⇒ 替换后留下半个元组 ⇒ 语法错误
+            #     ⇒ 那不是「性质被破坏」，是「文件被改坏」⇒ 假红。）
+            r'\("app/kernel/safety",\)\)',
+            '("app/",))',
+            ["tests/test_wall_matrix_guard.py"],
+        ),
+        (
+            "[4-4c] 承重墙守卫：PR 门禁被摘掉（承重墙档退回「只在手动时跑」）",
+            # ⭐ 这条守的是「承重墙小矩阵**真的进了门禁**」——
+            #   ⚠️ 「命令里有 `--suite wall`」**不等于**进了门禁：
+            #     切片 0 冻结期间那个 job 的条件是「只手动跑」⇒ PR 上根本不跑。
+            #   ⇒ 锚点必须落在**会被执行的 if 条件**上。
+            # ⚠️ 锚点**跨了四行**且带着**独有的那行注释** ——
+            #   因为 `test-e2e-fullstack` 的 if 条件与本 job **逐字相同**
+            #   ⇒ 只锚那两行会打到**别的 job** 头上 ⇒ 守卫照样绿 ⇒ 变异打空。
+            BACKEND_ROOT.parent / ".github" / "workflows" / "ci.yml",
+            r"^(.*守卫 `tests/test_wall_matrix_guard\.py::R5`.*\n"
+            r"    if: >-\n"
+            r"      github\.event_name == 'workflow_dispatch' \|\|\n"
+            r"      )\(github\.event_name == 'pull_request'.*$",
+            "\\1",
+            ["tests/test_wall_matrix_guard.py"],
+        ),
+        # ============================================================
+        # 2026-12-07 切片 4 · 4-4c: 承重墙 · 补**巡检契约**的空档
+        #   ⭐ `tests/tasks/test_autonomy_patrol_contract.py` 此前是
+        #     「矩阵/探针/豁免」**三者皆无**的守卫 ⇒ 它守的性质
+        #     **从来没被变异证明过**（而它的 docstring 里就写着
+        #     「把 patrol 段从响应里删掉 → C1/C7 变红」——
+        #     ⇒ 变异早就写得出，只是没人写）。
+        #   ⚠️ 落在「状态机与审批」那面墙内 ⇒ 自动进承重墙矩阵。
+        # ============================================================
+        (
+            "[4-4c] 巡检契约：降级占位的 last_patrol_at 写成 False（读不出来被显示成「没巡检过」）",
+            # ⚠️ 「取不到」≠「没有」⇒ 降级态的布尔/时间字段必须用 None。
+            #   写成 False ⇒ 面板把一次数据库故障演成「巡检从没跑过」。
+            BACKEND_ROOT / "app" / "api" / "autonomy.py",
+            r'^(    )"last_patrol_at": None,$',
+            '\\1"last_patrol_at": False,  # 变异: 降级态写成 False',
+            ["tests/tasks/test_autonomy_patrol_contract.py"],
+        ),
+        (
+            "[4-4c] 巡检契约：降级占位不再声明 degraded（降级被当成正常）",
+            # ⚠️ 锚点必须**唯一**：`_PATROL_DEGRADED` 块里 `"degraded": True`
+            #   与别的降级占位长得一模一样（实测命中 6 次）⇒ 锚不唯一就是
+            #   「改哪一处全凭运气」⇒ 变异会打在**没被测的那一处**。
+            #   ⇒ 锚在**块内唯一的一行**（`"blockers": [],` 之后那行）。
+            BACKEND_ROOT / "app" / "api" / "autonomy.py",
+            r'^(    "blockers": \[\],\n    )"degraded": True,$',
+            '\\1"degraded": False,  # 变异: 降级被当成正常',
+            ["tests/tasks/test_autonomy_patrol_contract.py"],
+        ),
+        (
+            "[4-4c] 巡检契约：心跳缺失时 last_patrol_produced 写成 False（没落过心跳被说成「没产出」）",
+            BACKEND_ROOT / "app" / "tasks" / "patrol.py",
+            r'^(        )"last_patrol_produced": heartbeat\.get\("produced"\) if heartbeat else None,$',
+            '\\1"last_patrol_produced": heartbeat.get("produced") if heartbeat else False,  # 变异: None 写成 False',
+            ["tests/tasks/test_autonomy_patrol_contract.py"],
+        ),
         (
             "EXECUTING 停滞动作行清扫被摘掉（崩溃遗留永久悬挂）",
             # ⭐ S2 修复的 C2: claim 后进程崩溃 → 动作行永久卡 EXECUTING,
             #   sweep_stuck_executing_actions 是唯一恢复路径。变异让它变空转。
-            BACKEND_ROOT / "app" / "tasks" / "runner.py",
+            # ⭐ 切片 3：执行路径从 `runner.py` 换成 `harness_patrol.py`
+            #   ⇒ 锚点**重挂**（性质没变，只是搬家；不重挂就是死锚点 = 变异永远打不红）。
+            BACKEND_ROOT / "app" / "tasks" / "harness_patrol.py",
             r"^(\s+)stuck_actions = sweep_stuck_executing_actions\(\)$",
             r"\1stuck_actions = []  # 变异: 摘掉 EXECUTING 停滞动作行清扫",
             ["tests/actions/test_executing_recovery.py"],
-        ),
-        (
-            "business 高风险早退不回传检索结果（citations 侧车恒空）",
-            # ⭐ S3 修复的 B1: safety 的 context_text / citations 侧车都从
-            #   retrieval_results 取, 漏回传 = 该路径溯源与回环判据全盲。
-            BACKEND_ROOT / "app" / "agents" / "business.py",
-            # ⚠️ 无分组: 上一版写了 `^(...\})$`, 想转义的字面 `)` 被当成分组
-            #   闭括号, pattern 实际匹配"行尾是 }"而文件是 }) ⇒ 恒 0 命中。
-            r"^                \"retrieval_results\": retrieval,\n            \}\)\r?$",
-            r"            })  # 变异: 摘掉高风险回传",
-            ["tests/agents/test_highrisk_retrieval_return.py"],
-        ),
-        (
-            "诊断恢复轮 resume_node 白名单被摘掉（无兜底 KeyError 回潮）",
-            # ⭐ S3 修复的 A2: pending 里的 resume_node 是挂起时刻的 checkpoint
-            #   数据, 未注册节点名直接下标注册表 = 恢复轮崩溃且无兜底。
-            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
-            r"^        if target_node not in _AGENT_BY_NODE:$",
-            r"        if False and target_node not in _AGENT_BY_NODE:  # 变异: 摘掉白名单",
-            ["tests/graph/test_resume_node_whitelist.py"],
-        ),
-        (
-            "safety 未解决阈值回到硬编码字面量（config 可调面旁路）",
-            # ⭐ S4 修复的 B6: "连续 N 轮未解决"必须读 config 唯一可调面,
-            #   裸字面量回潮 = 调阈值不生效的幽灵 bug。
-            BACKEND_ROOT / "app" / "agents" / "safety.py",
-            r"^        if unresolved_count >= settings\.UNRESOLVED_TRANSFER_THRESHOLD:$",
-            r"        if unresolved_count >= 3:  # 变异: 还原裸字面量",
-            ["tests/test_judgment_thresholds.py"],
         ),
         (
             "seed 向量路回读校验被还原成 WARN-continue-True（Milvus:✓ 撒谎回潮）",
@@ -1927,106 +2066,21 @@ def main() -> int:
             ["tests/test_office_endpoint.py"],
         ),
         # ── 8-AM 待补测第三批: chief_consult 回环 4 条 + handoff 前台 1 条 ──
-        (
-            "consult 派单不带转述问题（员工不知道主管在问什么）",
-            # 冲着 test_consult_dispatch_carries_employee_question_await。
-            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
-            r"^                    \"consult_question\": question,$",
-            r'                    "consult_question": "",  # 变异: 不带转述问题',
-            ["tests/graph/test_chief_consult_loop_guard.py"],
-        ),
-        (
-            "咨询预算永不耗尽（回环无硬顶）",
-            # 冲着 test_budget_exhausted_goes_to_fusion。
-            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
-            r"^            if _consult_rounds_used\(state\) <= settings\.CHIEF_CONSULT_MAX_ROUNDS:$",
-            r"            if True:  # 变异: 预算永不耗尽",
-            ["tests/graph/test_chief_consult_loop_guard.py"],
-        ),
-        (
-            "预算耗尽也不摘 consult 工具（双闸的 supervisor 侧失效）",
-            # 冲着 test_budget_exhausted_strips_consult_tools。
-            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
-            r"^            and consult_rounds_used < settings\.CHIEF_CONSULT_MAX_ROUNDS$",
-            r"            and True  # 变异: 耗尽也不摘工具",
-            ["tests/graph/test_chief_consult_loop_guard.py"],
-        ),
-        (
-            "员工答复后不清 consult_question（跨轮残留, AGENTS §8 纪律）",
-            # 冲着 test_employee_clears_consult_question_after_answering。
-            BACKEND_ROOT / "app" / "agents" / "employees.py",
-            r"^                \"consult_question\": \"\",$",
-            r'                "consult_question": question,  # 变异: 消费不清空',
-            ["tests/graph/test_chief_consult_loop_guard.py"],
-        ),
-        (
-            "员工答复不注入主管综合作答 prompt（回环断线）",
-            # 冲着 test_replies_are_injected_into_prompt。
-            # ⭐ 锚 reply_lines 来源行(避开 "\n" 字面转义泥潭, 8-AJ §206 同族)。
-            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
-            r"^( +)reply_lines = \[\"\", \"## 已收到的员工答复\"\]$",
-            r"\1reply_lines = []  # 变异: 员工答复不注入 prompt",
-            ["tests/graph/test_chief_consult_loop_guard.py"],
-        ),
-        (
-            "handoff 转回前台不被拒（转交链多一次无效弹跳）",
-            # 冲着 test_handoff_back_to_front_desk_is_rejected。
-            # dst 检查摘掉后, front_desk 在 registry 里 ⇒ 转回前台变 True。
-            BACKEND_ROOT / "app" / "domain" / "employees.py",
-            r"^    if spec is None or dst not in spec\.handoff_targets:$",
-            r"    if spec is None:  # 变异: 前台拒绝被摘(dst 不再校验)",
-            ["tests/graph/test_chief_consult_loop_guard.py"],
-        ),
         # ── 8-AM 待补测第三批: multihop 套件 2 条 ──
-        (
-            "multihop 跳数上限检查被摘（超轮不被抓）",
-            # 冲着 test_hop_budget_overrun_is_caught。
-            BACKEND_ROOT / "app" / "evaluation" / "multihop.py",
-            r"^        rounds <= max_rounds,$",
-            r"        True,  # 变异: 跳数检查恒过",
-            ["tests/evaluation/test_multihop_suite.py"],
-        ),
-        (
-            "multihop 合规声明检查被摘（缺声明不被抓）",
-            # 冲着 test_missing_disclaimer_is_caught。
-            BACKEND_ROOT / "app" / "evaluation" / "multihop.py",
-            r"^( +)ok_disc = bool\(DISCLAIMER\) and DISCLAIMER in answer$",
-            # (8-AQ 设计的 6 条 office_endpoint/await_reply 变异在 8-AR 用 Edit 登记于下方)
-            "\\1ok_disc = True  # 变异: 声明检查恒过",
-            ["tests/evaluation/test_multihop_suite.py"],
-        ),
         # ── 8-AR 待补测第七批: office_endpoint 5 条 + chief_consult 1 条 ──
-        (
-            "office 概览的 employee_id 排序被摘（卡片顺序漂移）",
-            # 冲着 TestOfficeEndpointShape::test_sorted_by_employee_id。
-            BACKEND_ROOT / "app" / "api" / "tasks.py",
-            r"^        last_action_available = False\n\n    ordered = sorted\(specs\.values\(\), key=lambda s: s\.employee_id\)$",
-            "        last_action_available = False\n\n    ordered = list(specs.values())  # 变异: 不排序(注册表顺序)",
-            ["tests/test_office_endpoint.py"],
-        ),
+        # ⚠️ 切片 1: 办公室端点(`/api/office`)已被**停用闸门**关掉
+        #   (恒 503 + 迁移标记) ⇒ 端点层的三条锚点(排序 / 404 / degraded 标记)
+        #   随被停用的功能一起下线 —— 锚点与守卫同生共死。
+        #   ⇒ 「降级 ⇒ unknown 不是 idle」这条**承重墙**语义仍守着:
+        #     它住在 _office_employee_payload 里(下面那条锚点冲着它),
+        #     守卫在 tests/test_office_endpoint.py(纯函数化改写后)。
         (
             "office 的 unknown 态被吞（算不出来 ⇒ 谎报 idle, 端点层）",
-            # 冲着 TestWorkStateMapping::test_terminal_task_is_idle。
+            # 冲着 _office_employee_payload 的降级分支(stats_available=False)。
             BACKEND_ROOT / "app" / "api" / "tasks.py",
             r"^        work_state, waiting = office_mod\.WORK_STATE_UNKNOWN, 0$",
             r"        work_state, waiting = office_mod.WORK_STATE_IDLE, 0  # 变异: unknown 吞成 idle",
             ["tests/test_office_endpoint.py"],
-        ),
-        (
-            "office 详情的 404 被摘（未知员工返回 200 空体）",
-            # 冲着 TestOfficeDetail::test_unknown_employee_is_404。
-            BACKEND_ROOT / "app" / "api" / "tasks.py",
-            r'^        raise HTTPException\(status_code=404, detail=f"Employee not found: \{employee_id\}"\)$',
-            "        pass  # 变异: 404 摘除",
-            ["tests/test_office_endpoint.py"],
-        ),
-        (
-            "consult 派单的 await_reply 标记被摘（回环判据失明）",
-            # 冲着 TestConsultLoopBudget::test_await_reply_within_budget_returns_to_supervisor。
-            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
-            r'^                        "await_reply": True,$',
-            r'                        "await_reply": False,  # 变异: 回环标记摘除',
-            ["tests/graph/test_chief_consult_loop_guard.py"],
         ),
         # ── 8-AS 待补测第八批: office 3 条换强变异(8-AR Edit 漏登) ──
         (
@@ -2045,16 +2099,9 @@ def main() -> int:
             r'        "active_task_count": 0,  # 变异: 聚合计数被吞',
             ["tests/test_office_endpoint.py"],
         ),
-        (
-            "office 的 degraded 判定摘除（healthy 谎报 degraded）",
-            # 冲着 TestDegradationIsNotIdle::test_healthy_response_is_not_degraded。
-            # ⚠️ 8-AP/AQ 三次登记失败(多行 pattern 的 raw \n 被 heredoc 展开/
-            #   跨行锚把 verify 脚本写坏) —— 8-AS 改单行锚(只用 Edit 写)。
-            BACKEND_ROOT / "app" / "api" / "tasks.py",
-            r"^    degraded = not stats_available\n    active_by_emp",
-            r"    degraded = True  # 变异: healthy 也谎报 degraded\n    active_by_emp",
-            ["tests/test_office_endpoint.py"],
-        ),
+        # ── 切片 1 下线: office 的 degraded 标记 ──────────────────────────────
+        #   守它的用例(端点层的 degraded 标志)随被停用的办公室端点一起下线。
+        #   ⇒ 降级语义本身(unknown ≠ idle)由上面那条锚点继续守着。
         # ── 8-AO 待补测第五批: office 推导层 5 条 ──
         (
             "_classify_status 的终态分组被摘（终态任务被算进工作态）",
@@ -2138,14 +2185,6 @@ def main() -> int:
             ["tests/test_office_derivation.py"],
         ),
         (
-            "consult 工具构造摘掉一个员工（工具表与名册漂移）",
-            # 冲着 TestConsultToolTableSync::test_tool_names_cover_every_employee。
-            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
-            r"^    for eid, spec in sorted\(load_employees\(\)\.items\(\)\):$",
-            r"    for eid, spec in sorted(load_employees().items())[:-1]:  # 变异: 摘最后一个员工",
-            ["tests/graph/test_chief_consult_loop_guard.py"],
-        ),
-        (
             "无任务时的 idle 推导被摘（空输入不再是 idle）",
             # 冲着 TestDeriveWorkState::test_no_tasks_is_idle。
             # ⚠️ 两函数的 return 行字节相同 —— 跨行锚限定行版函数体
@@ -2160,50 +2199,7 @@ def main() -> int:
             ["tests/test_office_derivation.py"],
         ),
         # ── 8-AN 待补测第四批: chief_consult 4 条 + multihop 2 条 ──
-        (
-            "咨询回环的条件边映射摘掉员工节点（员工节点不可达）",
-            # 冲着 test_supervisor_edges_map_all_employee_nodes。
-            # ⚠️ 8-AN 换锚: 首版锚 _routing_map() 打不中 —— 该函数服务
-            #   employee_dispatch/handoff 边, supervisor 条件边的映射在
-            #   build_supervisor_graph 的内联展开处 (逐字进映射表纪律)。
-            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
-            r"^            \*\*\{node: node for node in _EMPLOYEE_BY_ID\.values\(\)\},$",
-            "            # 变异: 员工节点从条件边映射表摘除",
-            ["tests/graph/test_chief_consult_loop_guard.py"],
-        ),
-        (
-            "咨询开关摘除（disabled 时仍回环）",
-            # 冲着 test_disabled_switch_goes_to_fusion。
-            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
-            r"^    if settings\.CHIEF_CONSULT_ENABLED and settings\.CHIEF_CONSULT_MAX_ROUNDS > 0:$",
-            "    if True:  # 变异: 开关失效(始终回环)",
-            ["tests/graph/test_chief_consult_loop_guard.py"],
-        ),
-        (
-            "员工不再优先读 consult_question（追问被当新问题）",
-            # 冲着 test_employee_prefers_consult_question_over_messages。
-            BACKEND_ROOT / "app" / "agents" / "employees.py",
-            r"^        question = \(state\.get\(\"consult_question\"\) or \"\"\)\.strip\(\)$",
-            '        question = ""  # 变异: 不优先读追问(走 messages 回退)',
-            ["tests/graph/test_chief_consult_loop_guard.py"],
-        ),
         # ── 8-AN: multihop 2 条 ──
-        (
-            "multihop 跳号连续性检查被摘（跳号断档不被抓）",
-            # 冲着 test_nonconsecutive_hop_is_caught。
-            BACKEND_ROOT / "app" / "evaluation" / "multihop.py",
-            r"^    if esc_hops != list\(range\(1, len\(esc_hops\) \+ 1\)\):$",
-            "    if False:  # 变异: 跳号连续性检查恒过",
-            ["tests/evaluation/test_multihop_suite.py"],
-        ),
-        (
-            "multihop 升级判定存在性检查被摘（无判定不被抓）",
-            # 冲着 test_missing_escalation_entry_is_caught。
-            BACKEND_ROOT / "app" / "evaluation" / "multihop.py",
-            r"^    ok_shape = bool\(escalations\)$",
-            "    ok_shape = True  # 变异: 判定存在性检查恒过",
-            ["tests/evaluation/test_multihop_suite.py"],
-        ),
         (
             "RRF 去重键回潮成 content[:100]（不同事实被合并、排名灌水）",
             # ⭐ 8-AH 修复的 P9: 三级键(id → 全文摘要 → 跳过)。
@@ -2247,40 +2243,6 @@ def main() -> int:
             r"\1NEO4J_AUTH: neo4j/mutated-literal-pw  # 变异: 字面密码回潮",
             ["tests/test_compose_no_literal_secrets.py"],
         ),
-        (
-            "dispatch_query 的 to_thread 被摘（同步 httpx 冻结事件循环）",
-            # ⭐ 2026-11-04 M3: 同步 httpx 在 async 端点里裸调 = 并发 SSE 全冻结。
-            BACKEND_ROOT / "app" / "api" / "extensions.py",
-            r"^        return await asyncio\.to_thread\(search_weknora, query\)$",
-            r"        return search_weknora(query)  # 变异: 摘掉 to_thread",
-            ["tests/test_extension_offloop_guard.py"],
-        ),
-        (
-            "第二跳的已用 agent 摘除失效（第二跳只是重跑第一跳）",
-            # 症状: trace 里看着像"确实跑了两跳", 答案却一模一样,
-            # 成本翻倍 —— 而回环的价值是零。
-            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
-            r"^(\s+)tools = \[t for t in tools if tool_to_node\.get\(t\.name\) not in already\]$",
-            r"\1tools = list(SUPERVISOR_AGENT_TOOLS)  # 变异: 不摘已用 agent",
-            ["tests/graph/test_escalation_guard.py"],
-        ),
-        (
-            "多跳套件的引用自洽检查被摘掉",
-            # 侧车与答案对不上时, 大盘上的引用合规率就是在撒谎 ——
-            # 而"大盘照常显示一个数"正是这类 bug 的定义。
-            BACKEND_ROOT / "app" / "evaluation" / "multihop.py",
-            r"^(\s+)ok_cite = not unknown_idx and not missing_in_log$",
-            r"\1ok_cite = True  # 变异: 引用自洽检查失效",
-            ["tests/evaluation/test_multihop_suite.py"],
-        ),
-        (
-            "多跳套件的重复承接检查被摘掉",
-            # 同一 agent 被派两次 = 第二跳只是重跑第一跳, 成本翻倍。
-            BACKEND_ROOT / "app" / "evaluation" / "multihop.py",
-            r"^(\s+)dup = sorted\(\{d for d in decided if decided\.count\(d\) > 1\}\)$",
-            r"\1dup = []  # 变异: 重复承接检查失效",
-            ["tests/evaluation/test_multihop_suite.py"],
-        ),
         # ── 2026-10-21 新增: 成本账目 / 生产者归因 / 降级可见性 / 僵尸字段 ──
         (
             "成本的单位换算被摘掉（每百万 token 算成每 token）",
@@ -2301,225 +2263,15 @@ def main() -> int:
             r"  # 变异: 半配置也算已配置",
             ["tests/observability/test_llm_cost_contract.py"],
         ),
-        (
-            "生产者记录被摘掉（答案被谁覆盖无从追溯）",
-            # 员工复用 output_key 是有意设计(it_support/finance/ops 都写
-            # "knowledge"), 所以覆盖是常态。摘掉记录 → 覆盖发生时
-            # "答案是谁写的"永远查不清, 而界面一切正常。
-            BACKEND_ROOT / "app" / "agents" / "base.py",
-            r"^(\s+)out\[\"dispatch_log\"\] = \[\*base, record\]$",
-            '\\1out["dispatch_log"] = list(base)  # 变异: 不记生产者',
-            ["tests/agents/test_output_key_producer_attribution.py"],
-        ),
-        (
-            "空答案不再产兜底答案（合规声明在整层跳过时缺失）",
-            # 上游没给答案时旧实现直接 return → 整层跳过安全层 →
-            # 用户收到的兜底文案**没有免责声明**。
-            BACKEND_ROOT / "app" / "agents" / "safety.py",
-            r"^(\s+)answer = _fallback_answer\(intent\)$",
-            r"\1answer = ''  # 变异: 不产兜底答案",
-            ["tests/agents/test_safety_empty_answer_degradation.py"],
-        ),
-        (
-            "护栏不可用不再记降级（未筛查的输出被当成已筛查）",
-            # available=False 意味着这轮输出**根本没经过护栏筛查**,
-            # 与 action="pass" 是两回事, 但两者在 safety_checks 里长得一样。
-            BACKEND_ROOT / "app" / "agents" / "safety.py",
-            r"^(\s+)if not guardrail_verdict\[\"available\"\]:$",
-            r"\1if False:  # 变异: 护栏不可用不记降级",
-            ["tests/agents/test_guardrail_degradation_marker.py"],
-        ),
-        (
-            "记忆写入失败仍返回 id（静默退化的记忆能力无法察觉）",
-            # 函数不抛异常是对的(容错), 但失败与成功返回**同一个 id** →
-            # 调用方无法分辨, 于是"诊断记忆从不积累"完全不可见。
-            BACKEND_ROOT / "app" / "agents" / "diagnostic_memory.py",
-            r"^(\s+)\"chroma_id\": chroma_id if chroma_stored else \"\",$",
-            '\\1"chroma_id": chroma_id,  # 变异: 失败也返回 id',
-            ["tests/agents/test_diagnostic_memory_write_failure.py"],
-        ),
-        (
-            "代码搜索失败伪装成无匹配（诊断报告基于假否定下结论）",
-            # 失败返回 [] → Agent 得出"代码里没有这个东西" → 诊断报告
-            # 写"未找到相关实现"。用户照着它排查会走进死胡同。
-            BACKEND_ROOT / "app" / "agents" / "diagnostic_tools.py",
-            r"^(\s+)return f\"\[ERROR\] 代码搜索失败.*$",
-            r"\1return json.dumps([])  # 变异: 失败与无匹配不可区分",
-            ["tests/agents/test_diagnostic_tool_error_distinguishable.py"],
-        ),
-        (
-            "诊断开启但工具为空的校验被摘掉（诊断 Agent 空转）",
-            # 开启诊断却一个工具都不给 = 诊断 Agent 进去了却什么都问不到,
-            # 表现是"跑了却答不出", 而它的答案里还带着诊断口吻。
-            BACKEND_ROOT / "app" / "domain" / "loader.py",
-            r"^(\s+)if not profile\.diagnostic\.tools:$",
-            r"\1if False:  # 变异: 不校验诊断工具非空",
-            ["tests/domain/test_diagnostic_profile_not_empty.py"],
-        ),
-        (
-            "转人工短路路径的合规声明被摘掉",
-            # transfer 的 short_circuit 直连 answer_fusion, **整层绕过 safety**,
-            # 而 handoff_text 本身不含 4 个合规关键词 —— 摘掉补偿后,
-            # 转人工的对外文案一条声明都没有, 黄金集合规声明覆盖率掉到 95.8%,
-            # CI 门禁一票否决(而接口照常 200, 界面上看不出任何异常)。
-            BACKEND_ROOT / "app" / "agents" / "fusion.py",
-            r"^(\s+)if not \(state\.get\(\"safety_checks\"\) or \{\}\)\.get\(\"disclaimer_added\"\):$",
-            r"\1if False:  # 变异: 转人工不带合规声明",
-            ["tests/agents/test_transfer_disclaimer_guard.py"],
-        ),
         # ── 安全层: 规则从「逐答案」改回「整轮次」(2026-10-21 实测缺陷) ──
-        (
-            "合规声明改回整轮次标志(第二跳新答案漏声明)",
-            # ⭐ 实测缺陷: 标志是**整轮次**的, 答案是**按跳**的。
-            #   回环第二跳换了答案 → 标志已是 True → 跳过追加 →
-            #   而 fusion 按 fusion_priority 选中新答案 →
-            #   **对外答案一条合规声明都没有**。
-            #   黄金集实测 5/48 条(89.6%), CI 门禁一票否决。
-            BACKEND_ROOT / "app" / "agents" / "safety.py",
-            r"^(\s+)if DISCLAIMER not in answer:$",
-            '\\1if not safety_checks.get("disclaimer_added"):  # 变异: 整轮次标志',
-            ["tests/agents/test_safety_rules_per_answer.py"],
-        ),
-        (
-            "工单时效提示改回整轮次标志",
-            BACKEND_ROOT / "app" / "agents" / "safety.py",
-            r"^(\s+)if intent == \"claim\" and TICKET_TIMELINE_NOTICE not in answer:$",
-            '\\1if intent == "claim" and not safety_checks.get("ticket_timeline_added"):  # 变异',
-            ["tests/agents/test_safety_rules_per_answer.py"],
-        ),
-        (
-            "保密提示改回整轮次标志",
-            BACKEND_ROOT / "app" / "agents" / "safety.py",
-            r"^(\s+)if is_confidential and CONFIDENTIAL_NOTICE not in answer:$",
-            '\\1if not safety_checks.get("confidential_notice_added") and is_confidential:  # 变异',
-            ["tests/agents/test_safety_rules_per_answer.py"],
-        ),
-        (
-            "转人工提示改回整轮次标志",
-            # ⭐⭐ 变异点必须落在**本轮高风险拒答**那一支, 不能用 re.search
-            #   的"第一处命中": safety.py 里有**两处** `if _hint not in answer:`
-            #   —— ① "连续 3 轮未解决"分支 ② "本轮高风险拒答"分支。
-            #   而 ① 总与 ② **同时触发**(unresolved_count>=3 必然蕴含
-            #   _turn_unresolved) → 把 ① 改成整轮次标志在生产里**行为等价**
-            #   (提示照样由 ② 加上) → 守卫正确地保持绿。
-            #   (2026-10-21 实测: 这条变异一直"绿", 被误读成"守卫无效";
-            #    真相是**变异选错了分支** —— 与本项目"替身比生产宽容=假绿"同族,
-            #    只不过这次骗过的是变异脚本本身。)
-            #   ② 才是行为可观测的那一支: 未达 3 轮时只有它触发, 一旦依赖
-            #   **跨轮标志** should_transfer, 上一跳判过转人工后, 下一跳的
-            #   新答案就既不计入未解决、也拿不到转人工提示。
-            #   用定长 lookbehind 精确锁定 ②(固定宽度, re 支持)。
-            #   ⚠️ lookbehind 已经把该行的 12 空格缩进吃掉了 → 替换串**不带缩进**。
-            BACKEND_ROOT / "app" / "agents" / "safety.py",
-            r"(?<=\n        if _turn_unresolved:\n            )if _hint not in answer:",
-            'if not safety_checks.get("should_transfer"):  # 变异: 整轮次标志',
-            ["tests/agents/test_safety_rules_per_answer.py"],
-        ),
         # ── 直连路径的 dispatch 记录缺失 ──
-        (
-            "used_agents 不计生产者(直连路径后第二跳重派同一人)",
-            # D2 直连路由绕过 supervisor → 没有 dispatch 记录 →
-            # used_agents 为空 → 第二跳的"必须换人"过滤摘不掉任何工具 →
-            # LLM 重派同一个 agent → 同一输出键被新答案覆盖。
-            BACKEND_ROOT / "app" / "graph" / "dispatch_log.py",
-            r"^(\s+)elif e\.get\(\"type\"\) == ENTRY_PRODUCE and e\.get\(\"node\"\):$",
-            '\\1elif False and e.get("type") == ENTRY_PRODUCE and e.get("node"):  # 变异',
-            ["tests/graph/test_used_agents_counts_producers.py"],
-        ),
         # ── 分层融合: 补充要点合并 (方案 D5) ──
-        (
-            "融合合并后不贴回提示段(合规声明被 LLM 改掉)",
-            # 合并是 LLM 改写 —— 它不知道哪几段是合规声明, 只会当正文重写。
-            # 症状: safety_checks.disclaimer_added 仍是 True, 但最终答案里
-            # 一个合规关键词都没有 —— 标志说加了, 文本上没了。
-            BACKEND_ROOT / "app" / "agents" / "fusion.py",
-            r"^(\s+)final_answer = merged \+ \"\"\.join\(notices\)$",
-            r"\1final_answer = merged  # 变异: 不贴回提示段",
-            ["tests/agents/test_fusion_supplementary_merge.py"],
-        ),
-        (
-            "融合丢弃补充要点(第二跳的贡献被扔掉)",
-            BACKEND_ROOT / "app" / "agents" / "fusion.py",
-            r"^(\s+)if supplements and final_answer:$",
-            r"\1if False and supplements and final_answer:  # 变异: 不合并",
-            ["tests/agents/test_fusion_supplementary_merge.py"],
-        ),
-        (
-            "融合失败不标降级(用户以为拿到的是正常合并结果)",
-            BACKEND_ROOT / "app" / "agents" / "fusion.py",
-            r"^(\s+)if degraded:$",
-            r"\1if False:  # 变异: 降级不标",
-            ["tests/agents/test_fusion_supplementary_merge.py"],
-        ),
-        (
-            "空答案时结算连续未解决计数（系统故障被记成问题已解决）",
-            # E9 修掉"整层跳过"之后, 连续未解决计数这条路径被顺带改了:
-            # 空答案时 upstream_answer 为空 → 不命中转人工关键词 → 计数被**清零**。
-            # 而空答案的真实原因是"检索全空"这类**系统故障**, 不是用户的问题解决了。
-            # 后果: "连续 3 轮未解决 → 转人工"永远攒不起来 —— 界面一切正常,
-            # 只是"一直转不了人工"。
-            BACKEND_ROOT / "app" / "agents" / "safety.py",
-            r"^(\s+)if upstream_answer:$",
-            r"\1if True:  # 变异: 空答案也结算计数",
-            ["tests/test_unresolved_counter.py"],
-        ),
         # ── 意图边界口径三处对齐 (2026-10-21) ──
         #   背景: 黄金集意图准确率长期 79.2%, 而 95% 门禁自 v0.1 起从未通过。
         #   逐条查因: 不是模型不行, 是 profile 的意图措辞偏离了 specs/agents-spec.md
         #   (SDD 规约), 而且**同一口径散在三处**(图内 prompt / supervisor 派单
         #   routing_desc / 判定层 criteria), 少改一处就还是打架。
         #   实测: 旧措辞 38/38/37 → 79.2%; 按规约改三处 → 44/43/43 → 91.7%。
-        (
-            "意图口径回退: knowledge 描述行塞回'权限申请'",
-            # 后果: G012「权限申请流程是什么?」被判 knowledge —— 而规约明写
-            #       业务专家负责"权限申请流程"。实测这是 10 条失败里的 1 条。
-            BACKEND_ROOT / "app" / "domain" / "profiles" / "it_support.py",
-            r'prompt_description_line="系统知识查询（系统功能、配置项清单、参数说明、接口文档、SLA 等级、系统职责分工）"',
-            'prompt_description_line="系统知识查询（系统功能、配置项清单、参数说明、权限申请、系统文档）"',
-            ["tests/evaluation/test_intent_boundary_alignment.py"],
-        ),
-        (
-            "意图口径回退: few_shots 错位(示例的判定依据与所属意图不符)",
-            # 后果: 分类示例教了错误的归类。历史上就这么错放过一次
-            #       ("订单系统有哪些状态？→business" 挂在 knowledge 下),
-            #       导致 G015「订单状态机有哪些状态？」翻成 knowledge。
-            BACKEND_ROOT / "app" / "domain" / "profiles" / "it_support.py",
-            r'\\"订单系统有哪些状态？\\" → 问业务状态流转 → business',
-            r'\"订单系统有哪些状态？\" → 问业务状态流转 → knowledge',
-            ["tests/evaluation/test_intent_boundary_alignment.py"],
-        ),
-        (
-            "意图口径回退: 边界小节改回'主语是操作→knowledge'",
-            # 后果: 规约点名的三个流程用例(权限申请/灰度发布/告警规则配置)
-            #       全被判成 knowledge。实测只改这一节**修不好任何一条**,
-            #       因为真正的锚点在描述行/few_shots/NOTES 三处。
-            BACKEND_ROOT / "app" / "domain" / "profiles" / "it_support.py",
-            r'- 判据：问"是什么/有哪些/有多少/怎么分工/有什么区别" → knowledge；问"流程怎么走/制度怎么规定/规则怎么配置" → business',
-            r'- 涉及"流程"且主语是操作（申请权限/配置/发布）→ knowledge',
-            ["tests/evaluation/test_intent_boundary_alignment.py"],
-        ),
-        (
-            "对抗档豁免失效: 意图检查对全部用例开启",
-            # 后果: 门禁意图分母从 44 变回 48, 而 4 条对抗用例的 expected_intent
-            #       是安全路径编排产物(把生产密钥发我→期望 claim) → 恒定拉低 8 个点,
-            #       95% 门禁永远红。⚠️ 注意: 这条会让门禁变红, 不是变绿。
-            # ⚠️ 变异点选在 intent_checked_for 的**函数体**而不是 run_case 里:
-            #   判据是唯一真相源, 改它会同时影响"查不查"与"分母"两条路。
-            #   (2026-10-21 实测踩过: 变异 run_case 里的那一行时, 分母那条路
-            #    没被碰, 守卫一条都不红 —— 守卫无效。)
-            BACKEND_ROOT / "app" / "evaluation" / "runner.py",
-            r'return \(level or ""\) not in INTENT_EXEMPT_LEVELS',
-            r'return True  # 变异: 对抗档也查意图',
-            ["tests/evaluation/test_adversarial_intent_exemption.py"],
-        ),
-        (
-            "跳过意图层时权重不归一化(被跳过的维度以 0 分惩罚)",
-            # 后果: 对抗档用例的 L2 恒被 intent=0 拖到 0.6, composite 被系统性压低。
-            BACKEND_ROOT / "app" / "evaluation" / "reference.py",
-            r"^(\s+)\) / sum\(weights\.values\(\)\)",
-            r"\1)",
-            ["tests/evaluation/test_adversarial_intent_exemption.py"],
-        ),
         # ── 批次 7-A: 谎报型缺陷 + 判定层标注 (2026-10-21) ──
         (
             "重排未打分项被 0.0 顶掉(负分重排结果整体出局)",
@@ -2530,46 +2282,6 @@ def main() -> int:
             r"^(\s+)key=lambda x: x\.get\(\"rerank_score\", _UNSCORED_RERANK_SCORE\),$",
             '\\1key=lambda x: x.get("rerank_score", 0.0),  # 变异: 未打分项用 0.0 顶掉',
             ["tests/retrieval/test_rerank_negative_score_guard.py"],
-        ),
-        (
-            "WeKnora 显式空 kb_ids 被当成'没配置'",
-            # 后果: 独立浏览端点 GET /api/weknora/search?kb_ids= 传空列表 →
-            # 真值判让它回落到 settings.WEKNORA_KB_IDS → 去查了 3 个不该查的库;
-            # "显式要检索 0 个库"与"没配置"在数据上变得不可区分。
-            BACKEND_ROOT / "app" / "retrieval" / "weknora_client.py",
-            r"^(\s+)if kb_ids is not None:$",
-            r"\1if kb_ids:  # 变异: 真值判 → 显式空列表被当成没配置",
-            ["tests/retrieval/test_weknora_kb_ids_contract.py"],
-        ),
-        (
-            "员工分支不回传 retrieval_results(引用溯源在员工路径整体失效)",
-            # 后果: safety 的 context_text 恒空 → has_evidence 恒 False →
-            # citations 侧车恒空; SSE 的 sources 事件只从 retrieval_results 取 →
-            # 用户看不到来源, 答案里也没有 [n]。症状与"检索全空"完全同形。
-            BACKEND_ROOT / "app" / "agents" / "employees.py",
-            r"^(\s+)\"retrieval_results\": retrieval,$",
-            '\\1"retrieval_results": {},  # 变异: 不回传检索结果',
-            ["tests/agents/test_employee_retrieval_results_guard.py"],
-        ),
-        (
-            "handoff_rejected_reason 未在 AgentState 声明",
-            # 后果: LangGraph 只应用已声明的 channel → 节点返回它时**静默丢弃**;
-            # SSE 从节点返回值读得到(用户看得到一句话), 但 state/checkpoint 里没有
-            # → 恢复轮、审计、下游节点都读不到"为什么没转交"。
-            BACKEND_ROOT / "app" / "graph" / "state.py",
-            r"^(\s+)handoff_rejected_reason: str.*$",
-            r"\1# 变异: 删掉 handoff_rejected_reason 的声明",
-            ["tests/graph/test_state_declared_keys_guard.py"],
-        ),
-        (
-            "回环第二跳产出不再优先(退回静态 fusion_priority)",
-            # 后果: hop2 的新信息只能当"补充要点", 而合并提示词写的是
-            # "冲突时以主答案为准" → 新信息被丢弃; 且回环升级判据读的是主答案
-            # → 信号永远指向同一个问题 → 再跳也是白跑。
-            BACKEND_ROOT / "app" / "agents" / "fusion.py",
-            r"^(\s+)if e\.get\(\"type\"\) == \"produce\" and e\.get\(\"hop\"\) == hop and e\.get\(\"output_key\"\)$",
-            r"\1if False  # 变异: 不取本跳产出 → 退回静态优先级",
-            ["tests/agents/test_hop_primary_priority_guard.py", "tests/graph/test_fusion_hop_alignment_guard.py"],
         ),
         (
             "start.sh 不再生成 JWT_SECRET_KEY(新机照抄 .env 起不来)",
@@ -2585,12 +2297,15 @@ def main() -> int:
             ["tests/test_env_example_bootstrap_guard.py"],
         ),
         (
-            "判定层硬闸被摘掉(占位阈值可以直接上线)",
-            # 后果: .env 里一行 JUDGMENT_ENABLED=true 就能让占位阈值接管生产路由 →
-            # 意图判错/段落被误丢, 且全程**没有任何报错** —— 这正是这道闸要挡的。
-            BACKEND_ROOT / "app" / "config.py",
-            r"^(\s+)if on and not THRESHOLDS_BACKFILLED:$",
-            r"\1if False and on and not THRESHOLDS_BACKFILLED:  # 变异: 摘掉硬闸",
+            "判定层接入点复活(占位阈值被接回生产路径)",
+            # ⚠️ 2026-12-06 切片 1: 判定层整体搬进教学包, 生产路径上的 4 个接入点
+            #   随旧编排删除 ⇒ 「构造期硬拒绝」这道闸**没有对象了**。
+            #   ⇒ 性质**升级**为「生产路径零接入点」(守卫: 扫 app/ 不得 import 判定层)。
+            #   变异: 在内核里 import 一次判定层 ⇒ 接入点复活 ⇒ 守卫必须红。
+            BACKEND_ROOT / "app" / "kernel" / "graph.py",
+            r"^from app\.kernel\.safety import apply_compliance$",
+            "from app.kernel.safety import apply_compliance\n"
+            "from app.learn.l5_typed_judgment._impl import judge  # 变异: 接入点复活",
             ["tests/test_judgment_not_live_guard.py"],
         ),
         # ── 2026-10-22 批次 7-B: 可观测三件套 (B-1/B-2/B-3) ──────────────
@@ -3083,14 +2798,18 @@ def main() -> int:
             ["tests/test_dependency_contract_guard.py"],
         ),
         (
-            "文档数字守卫（把面试手册里的图节点数改错）",
+            "文档数字守卫（把 AGENTS.md 里的图节点数改错）",
+            # ⚠️ 2026-12-07 切片 4 · 4-3: 旧锚点指向 docs/interview/README.md,
+            #   那份手册已归档、守卫已退役 ⇒ **锚点失效的变异 = no-op**
+            #   (比没有变异更危险: 症状与「性质已验证」完全一样) ⇒ 改锚到
+            #   AGENTS.md, 并指向接手的新守卫 tests/test_slice4_docs_guard.py。
             # ⭐ 文档守卫的"变异"就是把文档改错 —— 而那正是它守护的场景本身
             #   (同 tests/docs/test_docs_match_code.py 的处置思路)。
             #   ⚠️ 2026-10-26: front_desk 上岗, 图 19 → 20 节点, 锚点跟着走。
-            BACKEND_ROOT.parent / "docs" / "interview" / "README.md",
-            r"图\(20 节点\)",
+            BACKEND_ROOT.parent / "AGENTS.md",
+            r"图\(3 节点\)",
             "图(24 节点)",
-            ["tests/test_docs_interview_numbers_guard.py"],
+            ["tests/test_slice4_docs_guard.py"],
         ),
         # ── 节点注册表 + 运行期纪律 (2026-10-22, 批次 7-E) ─────────────────
         # 这一组守的是"**声明与事实脱节**"这一族, 与上面"文档数字"同源:
@@ -3099,26 +2818,6 @@ def main() -> int:
         #   ③ 没开 WAL → 读者阻塞写者 → 零星 database is locked
         #   ④ 依赖判据不比指纹 → 清单改了永远不装 → 运行期 ImportError
         #   ⑤ 状态看板与代码脱节 → 下一个人照着过期结论做决策
-        (
-            "节点注册表守卫（让 supervisor 条件边少一个落点）",
-            # ⭐ 复现的是 D-1 的原始病灶: 条件边映射表曾**硬编码** 4 个节点,
-            #   而 route_after_supervisor 能返回 profile 里的任意业务节点。
-            #   少一个 → 命中那个节点的提问在**运行期**抛 KeyError,
-            #   而加载期校验与全部单测都是绿的。
-            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
-            r"\*\*\{node: node for node in _AGENT_CLASS_BY_NODE\}",
-            "**{node: node for node in list(_AGENT_CLASS_BY_NODE)[:-1]}",
-            ["tests/test_node_registry_guard.py"],
-        ),
-        (
-            "节点注册表守卫（建图时不做一致性自检）",
-            # 自检函数本身可能完全正确, 而**没有任何地方调用它** ——
-            #   那时三方不一致照样一路跑到运行期。变异点选在**调用点**上。
-            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
-            r"^(\s*)_assert_registry_consistent\(\)$",
-            r"\1pass  # 变异: 建图时不做注册表一致性自检",
-            ["tests/test_node_registry_guard.py"],
-        ),
         (
             "SQLite WAL 守卫（启动时不切 WAL）",
             # 不开 WAL → 默认 rollback-journal 模式下**读者阻塞写者** →
@@ -3138,17 +2837,6 @@ def main() -> int:
             r"\1if False:  # 变异: 不比指纹",
             ["tests/test_requirements_stamp_guard.py"],
         ),
-        (
-            "状态看板对账守卫（把已修的 P4 改回未做）",
-            # ⭐ 文档守卫的"变异"就是把文档改回过期状态 —— 而那正是它守护的场景
-            #   本身(2026-10-22 实测: 看板把 P4 标成未做, 而 answer_prompt.py
-            #   早就存在并被 4 个业务 agent 共用了)。
-            BACKEND_ROOT.parent / "deliverables" / "engineering-assurance"
-            / "ai-system-optimization-2026-10-04.md",
-            r"\| P4 \| 四份答案 prompt 近似副本 \| ✅ \*\*已做\*\*",
-            "| P4 | 四份答案 prompt 近似副本 | ❌ **未做**",
-            ["tests/test_optimization_status_board_guard.py"],
-        ),
         # ── 答案契约与检索装配单一真相源 (2026-10-22, 批次 7-F) ────────────
         # 这一组守的是"同一份真相被手抄了几遍"这一族(D-6):
         #   ① 检索装配被改回各拼一遍 → 三态权限语义多了一份手抄
@@ -3156,133 +2844,6 @@ def main() -> int:
         #   ③ 员工路径绕过内核       → 新增一条未经守卫的越权通道
         #   ④ 段落标题与契约原文对不上 → 契约指向一个不存在的段落
         #   ⑤ 业务 prompt 的契约被改写 → 收口悄悄改了既有输出
-        (
-            "检索装配三态守卫（把零权限改写成不过滤）",
-            # ⭐ 复现的是**活跃越权漏洞**的原始形状: `[] or None`。
-            #   [] 是 falsy → 被改写成 None → 检索层收到 None → 完全不过滤
-            #   ⇒ 最该被拦住的零权限用户拿到全量语料, 且不报错、不告警。
-            # ⚠️ 锚点必须**定长缩进**: 该文件的**文档字符串里**也有一份
-            #   "抄了 5 遍"的示例(11 空格), 用 `^(\s+)` 会命中两处 ⇒
-            #   变异落到文档里 = 空操作, 守卫正确地保持绿却被误读成"守卫无效"。
-            BACKEND_ROOT / "app" / "agents" / "retrieval_args.py",
-            r'^ {8}permitted_doc_ids=state\.get\("permitted_doc_ids"\),$',
-            '        permitted_doc_ids=state.get("permitted_doc_ids") or None,'
-            "  # 变异: 零权限([])被改写成不过滤(None)",
-            ["tests/test_permissions_semantics.py"],
-        ),
-        (
-            "员工 prompt 契约守卫（去掉回答契约）",
-            # 员工 prompt 不带契约 ⇒ 员工答案没有 [n] 引用编号
-            #   ⇒ 引用溯源在员工路径恒失效(而员工恰是产品门面与最新分支)。
-            # ⚠️ 替换必须是**合法的列表元素**: 原来那行是 parts 的一个元素,
-            #   换成 `pass` 会让整个文件变成语法错误 ⇒ 守卫在收集期就炸,
-            #   那是"变异把文件改坏了"而不是"守卫抓到了变异"(假绿)。
-            #   ⇒ 用空串元素: join 照常工作, 只是契约那一段没了。
-            BACKEND_ROOT / "app" / "agents" / "employee_prompt.py",
-            # ⚠️ 必须带**捕获组**: _mutate 用 group(1) 取缩进再回填 \1,
-            #   没有组 ⇒ 缩进变成空串 ⇒ 替换后顶格 ⇒ 语法错误
-            #   (脚本自带的编译校验会拦下来, 但这条变异就白登记了)。
-            # ⚠️ 用 [ \t]+ 而不是 \s+: \s 在多行正则里**会匹配换行**,
-            #   于是 `^(\s+)` 可能从**上一行**的行首开始匹配, 把那一行的
-            #   缩进一起吞进 group(1) ⇒ 还原时行尾/缩进全乱。
-            r"^([ \t]+)contract_block\(\),$",
-            r'\1"",  # 变异: 员工 prompt 不再带回答契约',
-            ["tests/test_answer_contract_single_source_guard.py"],
-        ),
-        (
-            "员工路径绕过检索内核（自己拼参数）",
-            # 员工路径自己拼一遍检索参数 ⇒ 三态权限语义多了一份手抄,
-            #   而这一份**不在**任何守卫的判据面上(权限守卫只盯内核)。
-            # ⚠️ 替换串里**不能**用双引号包 state.get(...): 在 raw string 里
-            #   写 \" 会把反斜杠一起落盘 ⇒ 目标文件语法错误 ⇒ 收集期就炸
-            #   ⇒ 改用单引号, 落盘后是合法的 Python。
-            BACKEND_ROOT / "app" / "agents" / "employees.py",
-            # ⚠️ 必须带**捕获组**(: _mutate 用 group(1) 取缩进再回填 \1,
-            #   没有组 ⇒ 缩进变成空串 ⇒ 替换后顶格 ⇒ 语法错误)。
-            # ⚠️ 用 [ \t]+ 而不是 \s+: \s 会匹配换行 ⇒ `^(\s+)` 可能从上一行
-            #   的行首开始匹配, 把那一行的缩进一起吞掉。
-            r"^([ \t]+)retrieval = retrieve_for_answer\(\n[ \t]+state,\n"
-            r"[ \t]+question=question,\n[ \t]+retrieve=grounded_retrieve,\n[ \t]+\)$",
-            "\\1retrieval = grounded_retrieve(\n"
-            "            question=question,\n"
-            "            linked_entities=state.get('entities') or [],\n"
-            "            top_k=5,\n"
-            "            permitted_doc_ids=state.get('permitted_doc_ids'),\n"
-            "            user_id=state.get('user_id') or None,\n"
-            "            user_roles=state.get('user_roles') or None,\n"
-            "        )  # 变异: 员工路径自己拼检索参数(绕过内核)\n",
-            [
-                "tests/test_answer_contract_single_source_guard.py",
-                "tests/test_permissions_semantics.py",
-            ],
-        ),
-        (
-            "答案契约指向性守卫（段落标题与契约原文对不上）",
-            # 引用契约原文写的是"若「上下文信息」里的段落带有 [n] 形式的编号",
-            #   而脚手架的段落标题若改成别的 ⇒ 契约指向一个**不存在的段落**
-            #   ⇒ 等于给模型一条无法执行的指令, 且没有任何报错。
-            BACKEND_ROOT / "app" / "agents" / "answer_prompt.py",
-            # ⚠️ 必须带**捕获组**(: _mutate 用 group(1) 取缩进再回填 \1,
-            #   没有组 ⇒ 缩进变成空串 ⇒ 顶格 ⇒ 'return' outside function)。
-            r'^([ \t]+)return "## 上下文信息\\n" \+ \(context or "\(无\)"\)$',
-            r'\1return "## 检索到的资料\n" + (context or "(无)")'
-            "  # 变异: 段落标题与契约原文对不上",
-            ["tests/test_answer_contract_single_source_guard.py"],
-        ),
-        (
-            "答案契约黄金快照守卫（业务 prompt 的契约被改写）",
-            # 收口只许**复用**契约, 不许**改写**它 —— 改一个字都会让
-            #   4 个业务 agent 的既有行为漂移, 而那种漂移极难分辨是
-            #   "改坏了"还是"预期变了"。
-            BACKEND_ROOT / "app" / "agents" / "answer_prompt.py",
-            '^ {4}"严格基于下方「上下文信息」回答，不编造上下文里没有的功能、配置、流程或数值。"$',
-            '    "请基于上下文回答问题。"  # 变异: grounding 契约被改写',
-            ["tests/test_answer_contract_single_source_guard.py"],
-        ),
-        (
-            "state 键守卫（节点把 state 键拼错了）",
-            # ⭐ 这是**规则 B 独有的**形状: 返回的 dict 里**一个已声明键都没有**
-            #   ⇒ 规则 A 的启发式("至少命中一个已声明键才算 state 更新")
-            #   会把它当成载荷放过去 ⇒ 只有节点入口那条口径能抓住。
-            # 真实形状: 键名打错一个字母("intent" → "intent_guess"),
-            #   LangGraph 按"只应用已声明 channel"静默丢弃 ⇒ 意图路由永远空,
-            #   而节点不报错、状态不报错、日志也不报错。
-            BACKEND_ROOT / "app" / "agents" / "intent.py",
-            # ⚠️ 必须带**捕获组**(_mutate 用 group(1) 取缩进再回填 \1);
-            #   锚点实测命中 **1** 处(全仓唯一)。
-            r'^([ \t]+)return \{"intent": "general"\}$',
-            r'\1return {"intent_guess": "general"}  # 变异: state 键拼错',
-            ["tests/graph/test_state_declared_keys_guard.py"],
-        ),
-        (
-            "state 键守卫（schema 里删掉一个已声明字段）",
-            # schema 少声明一个字段 ⇒ 节点返回它时会被 LangGraph 静默丢弃
-            #   ⇒ 表现是"该字段永远是默认值", 而不是任何报错。
-            #   这正是 A-5(handoff_rejected_reason)的原始形状:
-            #   当时是**节点**多返回一个键, 这里是**schema**少声明一个键 ——
-            #   两个方向的后果一样, 所以守卫要两个方向都守。
-            BACKEND_ROOT / "app" / "graph" / "state.py",
-            # ⚠️ 锚点实测命中 **1** 处; 替换串为空 = 整行删掉。
-            r"^([ \t]+)handoff_rejected_reason: str.*$",
-            "",
-            ["tests/graph/test_state_declared_keys_guard.py"],
-        ),
-        (
-            "state 键守卫（节点往返回里塞了一个没声明的键）",
-            # 规则 A 的形状: 返回的 dict **混了**一个未声明键 ⇒
-            #   那个键会被静默丢弃, 而 dict 里其余的键照常生效 ——
-            #   最隐蔽的一类(看起来一切正常, 只是少写了一个字段)。
-            BACKEND_ROOT / "app" / "agents" / "knowledge.py",
-            # ⚠️ 该文件里有**两处**同形的 `"retrieval_results": retrieval,`
-            #   (L101 在 is_high_risk 分支里, 缩进 12; L126 是正常返回, 缩进 8)
-            #   ⇒ 用 `^ {8}` **定长缩进**消歧, 否则变异可能落到分支里那处
-            #   ⇒ 行为等价(两处都在返回 dict 里, 但守卫判据只扫 L126 那一处
-            #   的上下文? —— 不, 两条都会被扫到, 但命中数 >1 必须加限定)。
-            r'^ {8}"retrieval_results": retrieval,$',
-            '        "retrieval_results": retrieval,\n        "undeclared_probe": 1,'
-            "  # 变异: 返回里塞了一个未声明的键",
-            ["tests/graph/test_state_declared_keys_guard.py"],
-        ),
         (
             "健康语义守卫（依赖降级不再回 503）",
             # 降级回 200 = 把"图谱/向量不可用"说成"服务正常" ——
@@ -3338,7 +2899,10 @@ def main() -> int:
             # 依赖不在环时 /api/health 回 503 ⇒ 若只认 200, E2E 永远等不到
             #   ⇒ 全套假死在启动等待, 且**没有任何失败断言** ——
             #   CI 上只留下"job 超时", 看的人会误判成"某条用例不稳定"。
-            BACKEND_ROOT / "tests_e2e" / "conftest.py",
+            # ⭐ 切片 2: 隔离实现搬到了 `tests_e2e/_isolated_server.py`
+            #   （默认包那个进程与「临时 HR 包」那个进程共用同一份）
+            #   ⇒ 锚点必须跟着搬, 否则这条变异变成 **no-op**。
+            BACKEND_ROOT / "tests_e2e" / "_isolated_server.py",
             # ⚠️ 锚点实测命中 **1** 处(该文件是 LF)。
             r"^([ \t]+)if resp\.status_code in \(200, 503\):$",
             r"\1if resp.status_code == 200:  # 变异: 只认 200",
@@ -3417,7 +2981,10 @@ def main() -> int:
             "E2E 隔离守卫（重新加载重排模型）",
             # 后果: E2E 那条"在环档不验精排"的约定只是注释里的口头承诺,
             # 代码并不执行 ⇒ 重排模型照样在请求路径上被加载 ⇒ 42 分钟冻结。
-            BACKEND_ROOT / "tests_e2e" / "conftest.py",
+            # ⭐ 切片 2: 隔离实现搬到了 `tests_e2e/_isolated_server.py`
+            #   （默认包那个进程与「临时 HR 包」那个进程共用同一份）
+            #   ⇒ 锚点必须跟着搬, 否则这条变异变成 **no-op**。
+            BACKEND_ROOT / "tests_e2e" / "_isolated_server.py",
             r'^([ \t]+)"RERANK_ENABLED": "false",',
             r'\1"RERANK_ENABLED": "true",  # 变异: E2E 又开始加载重排模型',
             ["tests/test_model_local_load_guard.py"],
@@ -3429,19 +2996,25 @@ def main() -> int:
             # **逐条重算掉** ⇒ E2E 写的是生产库 + 生产 BM25 索引。
             #   (2026-10-22 实测: 注入 tmp 路径后读 settings, 得到的仍是
             #    C:/vrstaff-data/sqlite/conversations.db)
-            BACKEND_ROOT / "tests_e2e" / "conftest.py",
+            # ⭐ 切片 2: 隔离实现搬到了 `tests_e2e/_isolated_server.py`
+            #   （默认包那个进程与「临时 HR 包」那个进程共用同一份）
+            #   ⇒ 锚点必须跟着搬, 否则这条变异变成 **no-op**。
+            BACKEND_ROOT / "tests_e2e" / "_isolated_server.py",
             # ⚠️ 替换串是**字面量**(只回填 \1) ⇒ 含双引号时用单引号包 raw 串。
-            r'^([ \t]+)"VRSTAFF_DATA_DIR": str\(tmp_dir\),',
+            r'^([ \t]+)"VRSTAFF_DATA_DIR": str\(paths\["root"\]\),',
             r"\1# 变异: 删掉 VRSTAFF_DATA_DIR(隔离路径会被 .env 的根覆盖)",
             ["tests/test_e2e_path_isolation_guard.py"],
         ),
         (
             "E2E 派生路径守卫（config 的派生规则与 conftest 布局不一致）",
             # 后果: 被测进程把文件写到 <root>/bm25_index.pkl, 而 conftest
-            # 造的是 <root>/sqlite/bm25_index.pkl ⇒ 测试与被测进程指向
-            # 不同的文件(要么 FileNotFoundError, 要么假绿)。
+            # 造的是 <root>/packs/it_support/bm25_index.pkl ⇒ 测试与被测进程
+            # 指向不同的文件(要么 FileNotFoundError, 要么假绿)。
             BACKEND_ROOT / "app" / "config.py",
-            r'^([ \t]+)"BM25_INDEX_PATH": f"\{root\}/sqlite/bm25_index\.pkl",',
+            # ⚠️ 锚点跟着包维度走（切片 1: BM25 索引按包分, 规约决策 47）——
+            #   锚点不跟着改, 这条变异就变成 **no-op**: 匹配不到 ⇒ 什么都没改 ⇒
+            #   "变异后守卫仍绿"被误读成"守卫无效"。锚点失效的变异比没有变异更危险。
+            r'^([ \t]+)"BM25_INDEX_PATH": f"\{root\}/packs/\{self\.PACK_ID\}/bm25_index\.pkl",',
             r'\1"BM25_INDEX_PATH": f"{root}/bm25_index.pkl",  # 变异: 派生路径与 conftest 布局不一致',
             ["tests/test_e2e_path_isolation_guard.py"],
         ),
@@ -3501,7 +3074,10 @@ def main() -> int:
             "加载闸门守卫（E2E 不再放行按需加载）",
             # 后果: E2E 显式关掉了预热, 又不许按需加载 ⇒ 被测环境的向量路
             # **永远**不可用 —— 那不是 E2E 要验的东西, 只是把配置改了。
-            BACKEND_ROOT / "tests_e2e" / "conftest.py",
+            # ⭐ 切片 2: 隔离实现搬到了 `tests_e2e/_isolated_server.py`
+            #   （默认包那个进程与「临时 HR 包」那个进程共用同一份）
+            #   ⇒ 锚点必须跟着搬, 否则这条变异变成 **no-op**。
+            BACKEND_ROOT / "tests_e2e" / "_isolated_server.py",
             r'^([ \t]+)"MODEL_LOAD_ON_REQUEST": "true",',
             r'\1"MODEL_LOAD_ON_REQUEST": "false",  # 变异: E2E 不再放行按需加载',
             ["tests/test_model_preload_gate_guard.py"],
@@ -3554,47 +3130,6 @@ def main() -> int:
         ),
         # ── 批次 7-I: 派单上下文带 intent/entities (D-4 的可观测那一半) ──
         (
-            "派单上下文守卫（派单记录不带上游证据）",
-            # 后果: 上游 intent 节点抽出的实体又被丢掉 ⇒ 同一问题被分类两次,
-            # 而"intent 与决策不一致"重新变成无人观测的事实。
-            BACKEND_ROOT / "app" / "graph" / "dispatch_log.py",
-            r"^([ \t]+)return append\(state, \{\*\*upstream_context\(state\), \*\*entry\}\)",
-            r"\1return append(state, entry)  # 变异: 派单记录不带上下文",
-            ["tests/test_dispatch_context_guard.py"],
-        ),
-        (
-            "派单上下文守卫（员工派单记成 produce）",
-            # 后果: produce 会被 used_agents() 计入 ⇒ supervisor 第二跳
-            # "已派过谁"的过滤口径被污染(员工 id 不是 agent), 路由会变。
-            BACKEND_ROOT / "app" / "agents" / "employees.py",
-            r'^([ \t]+)"type": "employee_dispatch",',
-            r'\1"type": "produce",  # 变异: 用 produce 类型(污染 used_agents)',
-            ["tests/test_dispatch_context_guard.py"],
-        ),
-        (
-            "派单上下文守卫（intent 与决策不一致不再可见）",
-            # 后果: "上游分类与下游派单打架"这个唯一的信号被吞掉 ⇒
-            # 没人知道发生过分歧, 也就没法评估派单质量。
-            BACKEND_ROOT / "app" / "graph" / "dispatch_log.py",
-            r'^([ \t]+)if decision == intent_node or decision == "direct":',
-            r"\1if True:  # 变异: 永远不算不一致",
-            ["tests/test_dispatch_context_guard.py"],
-        ),
-        (
-            "派单上下文守卫（把上游证据拼进 supervisor prompt）",
-            # 后果: 这是 D-4 最直觉的修法, 但黄金集跑的是**整图**(含
-            # supervisor), 门禁余量只有 2 条 ⇒ 动 prompt 会改黄金集基线。
-            # 本批的用户决策是"不动 prompt 模板、不动基线" ⇒ 必须钉住。
-            # ⚠️ 2026-10-26: supervisor 的消息文本改由本轮形态拼装
-            #   (consult 上下文/答复注入只发生在员工对话轮), HumanMessage
-            #   的实参从 user_message 变成 user_text —— 锚点跟着走。
-            #   逐字守卫本身不变: 普通 Q&A 路径 user_text == user_message。
-            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
-            r"^([ \t]+)HumanMessage\(content=user_text\),",
-            r'\1HumanMessage(content=user_text + "\n[上游证据] intent=" + str(intent) + " entities=" + str(state.get("entities"))),',
-            ["tests/test_dispatch_context_guard.py"],
-        ),
-        (
             "结论段守卫（有跳过也照抄'全部'）",
             # ⭐ 这条守的是**结论段本身**: 有跳过时还照抄
             #   「全部守卫都证明了自己能红」⇒ **谎报**（本地读者拿到假绿）。
@@ -3607,51 +3142,6 @@ def main() -> int:
             ["tests/test_mutation_conclusion_guard.py"],
         ),
         # ── 批次 7-J: P5 员工 prompt 单一真相源 + P7 工具循环降级可观测 ──
-        (
-            "员工 prompt 单一真相源守卫（契约副本回到 _system_block）",
-            # 后果: 同一份规则又有了两份副本(且措辞不同) ⇒ 改一处漏一处,
-            # 员工同时有业务系统与工具时, prompt 把同一条规则说两遍。
-            BACKEND_ROOT / "app" / "agents" / "employee_prompt.py",
-            r'^([ \t]+)return f"我已接入业务系统: \{names\}。"',
-            r'\1return f"我已接入业务系统: {names}。需要我**实际执行**时, 必须调用工具, 不许只口头说已经办好了。"',
-            ["tests/agents/test_employee_prompt_single_source_guard.py"],
-        ),
-        (
-            "员工 prompt 单一真相源守卫（工具段的契约被删）",
-            # 后果: 规则从 prompt 里**消失** ⇒ 有工具的员工可以在"只口头描述
-            # 已经做了"的情况下交差 —— 正是这条规则要防的那件事。
-            BACKEND_ROOT / "app" / "agents" / "employee_prompt.py",
-            r'^([ \t]+)f"\{TOOL_CALL_CONTRACT\}"',
-            r"\1# 变异: 工具段的契约被删掉",
-            ["tests/agents/test_employee_prompt_single_source_guard.py"],
-        ),
-        (
-            "工具循环降级可见性守卫（降级不写进 state）",
-            # 后果: bind_tools 失败后只有一行 warning ⇒ 这一轮一个工具都没调,
-            # 而用户的答案"看起来完全正常" ⇒ 无人观测得到(审计 P7)。
-            BACKEND_ROOT / "app" / "agents" / "employees.py",
-            r"^([ \t]+)if degradations:",
-            r"\1if False:  # 变异: 降级不落库",
-            ["tests/agents/test_tool_loop_degradation_visibility_guard.py"],
-        ),
-        (
-            "工具循环降级可见性守卫（降级覆盖而不是并入）",
-            # 后果: LangGraph 的 state 更新是按键覆盖的 ⇒ 上游/上一轮写的
-            # 降级记录被清空 —— 症状是"上一轮的降级不见了"。
-            BACKEND_ROOT / "app" / "agents" / "employees.py",
-            r'^([ \t]+)result\["degradations"\] = append_degradation\(state, degradations\)',
-            r'\1result["degradations"] = list(degradations)  # 变异: 覆盖而不是并入',
-            ["tests/agents/test_tool_loop_degradation_visibility_guard.py"],
-        ),
-        (
-            "工具循环降级可见性守卫（降级不并进 span meta）",
-            # 后果: 降级只留在图状态里 ⇒ 没有任何 API 暴露它 ⇒ 只是"可计算",
-            # 不是"看得见"(7-I 的同款教训: 算过了但谁都不知道)。
-            BACKEND_ROOT / "app" / "observability" / "tracer.py",
-            r"^([ \t]+)meta\.update\(degradation\)",
-            r"\1pass  # 变异: 不并入降级摘要",
-            ["tests/agents/test_tool_loop_degradation_visibility_guard.py"],
-        ),
         # ── 研究员路径(deepagents): 三条降级 + 重写契约 ──────────────
         #   2026-10-23(批次 7-L · P7)。研究员员工**重写**了 _run_turn,
         #   它的工具循环有**三条**不同的退化路径 ⇒ 每条都要留痕、且能区分。
@@ -3659,67 +3149,10 @@ def main() -> int:
         #     随时可能是 CRLF ⇒ 多行模式下 $ 只在 \n 前匹配, 中间的 \r 会让
         #     锚点 0 命中 ⇒ 变异变成**空操作** ⇒ 以"守卫没抓到"的面目静默消失。
         #     ⇒ 用 \s* 跨行(它同时吃 \r\n), 不依赖 $。
-        (
-            "研究员降级留痕守卫（LLM 取不到时退化为单趟却不留痕）",
-            # 后果: 这一轮**一个工具都没调**, 而用户的答案"看起来完全正常"
-            # ⇒ 无人观测得到(与 P7 同款症状, 但发生在研究员路径上)。
-            BACKEND_ROOT / "app" / "agents" / "deep_employee.py",
-            r'return self\._answer\(question, context_text\), \[\s*'
-            r'tool_loop_degradation\(exc, "llm_unavailable"\)\s*\]',
-            r"return self._answer(question, context_text), []",
-            ["tests/agents/test_tool_loop_degradation_visibility_guard.py"],
-        ),
-        (
-            "研究员降级留痕守卫（deepagents 工厂失败时不留痕）",
-            BACKEND_ROOT / "app" / "agents" / "deep_employee.py",
-            r'return self\._answer\(question, context_text\), \[\s*'
-            r'tool_loop_degradation\(exc, "deep_agent_factory_failed"\)\s*\]',
-            r"return self._answer(question, context_text), []",
-            ["tests/agents/test_tool_loop_degradation_visibility_guard.py"],
-        ),
-        (
-            "研究员降级留痕守卫（deepagents invoke 失败时不留痕）",
-            BACKEND_ROOT / "app" / "agents" / "deep_employee.py",
-            r'return self\._answer\(question, context_text\), \[\s*'
-            r'tool_loop_degradation\(exc, "deep_agent_invoke_failed"\)\s*\]',
-            r"return self._answer(question, context_text), []",
-            ["tests/agents/test_tool_loop_degradation_visibility_guard.py"],
-        ),
         # ── 研究员路径: 预算超限的降级 + 答案正文的可见性 ──────────────
         #   2026-12-03(批次 8 · ReAct 循环护栏)。墙钟/轮数闸把这一轮掐断时,
         #   交出去的是**单趟作答** ⇒ 它必须(a)留痕(b)在**答案正文**里说清楚,
         #   否则"如实降级"只存在于 trace 抽屉里, 用户看不见。
-        (
-            "研究员降级留痕守卫（预算超限时不留痕）",
-            BACKEND_ROOT / "app" / "agents" / "deep_employee.py",
-            r'return self\._degraded_answer\(question, context_text, exc, budget\), \[\s*'
-            r'tool_loop_degradation\(exc, "deep_agent_budget_exceeded"\)\s*\]',
-            r"return self._answer(question, context_text), []",
-            ["tests/agents/test_tool_loop_degradation_visibility_guard.py"],
-        ),
-        (
-            "研究员降级留痕守卫（工具侧登记的超限不留痕）",
-            # ⚠️ 这条是**安全网**那条路径（工具侧登记 + 图正常收尾）——
-            #   它的守卫在 test_qa_employee_loop_budget_review.py 里
-            #   （test_tool_side_breach_is_reported_even_when_the_graph_ends_normally），
-            #   不在 D8 那个文件里（D8 覆盖的是"模型侧抛异常"那条路径）。
-            BACKEND_ROOT / "app" / "agents" / "deep_employee.py",
-            r'return self\._degraded_answer\(question, context_text, _exc, budget\), \[\s*'
-            r'tool_loop_degradation\(_exc, "deep_agent_budget_exceeded"\)\s*\]',
-            r"return self._answer(question, context_text), []",
-            ["tests/agents/test_qa_employee_loop_budget_review.py"],
-        ),
-        (
-            "研究员降级可见性守卫（答案正文不再前置降级说明）",
-            # 后果: 降级记录还在(trace 抽屉里看得见), 但**用户看到的答案**
-            # 与正常作答无异 ⇒ "如实降级"对用户不成立。
-            # ⚠️ 锚点里的 \\n 匹配的是源码里的**字面** "\n"(两个字符) ——
-            #   源码写的是 f"{notice}\n\n---\n\n{answer}", 不是真换行。
-            BACKEND_ROOT / "app" / "agents" / "deep_employee.py",
-            r'^([ \t]+)return f"\{notice\}\\n\\n---\\n\\n\{answer\}"',
-            r"\1return answer  # 变异: 不前置降级说明",
-            ["tests/agents/test_qa_employee_loop_budget_review.py"],
-        ),
         # ── 普通员工路径（employees.py）的 ReAct 循环护栏 · 批次 C2（2026-12-04）──
         #   背景: 普通员工路径原先**只有步数上限、没有墙钟预算**
         #   ⇒ 8 步 × (模型 ~60s + MCP 写工具 300s) = 一次请求能拖几十分钟。
@@ -3727,94 +3160,6 @@ def main() -> int:
         #   （掐断 ≠ 取消 ⇒ 模型下一步换 step_index 重试 ⇒ 幂等键不同 ⇒ 真执行 ⇒ 重复写）。
         #   ⚠️ 替换串必须是**能通过 Python 语法检查**的（_mutate 里 compile() 兜底）,
         #     且锚点要**唯一命中**（re.search 只取第一处 ⇒ 多处同名会改错地方）。
-        (
-            "普通员工路径预算守卫（工具调用前的额度检查被摘掉）",
-            # 后果: 预算耗尽后**照样启动新动作** ⇒ 同轮第二个工具也会跑
-            #   ⇒ 幂等键含 step_index 与 args ⇒ 键不同 ⇒ 真执行 ⇒ 重复工单。
-            BACKEND_ROOT / "app" / "agents" / "employees.py",
-            r"^([ \t]+)if budget\.remaining\(\) <= 0:$",
-            r"\1if False:  # 变异: 工具调用前的额度检查被摘掉",
-            [
-                "tests/agents/test_employee_tool_loop_budget_guard.py",
-                "tests/agents/test_qa_employee_tool_loop_budget_guard.py",
-            ],
-        ),
-        (
-            "普通员工路径预算守卫（步数用满改回抛 RuntimeError）",
-            # 后果: 回到旧行为 ⇒ 任务判 FAILED ⇒ 用户只见「服务暂时不可用」,
-            #   且「如实降级」不成立。
-            # ⚠️ 锚点**整块匹配**三行(赋值 + 参数 + 收尾) ⇒ 只留一行 raise,
-            #   剩下的行数由锚点吃掉 ⇒ 否则会留下悬空的括号 ⇒ 语法错。
-            BACKEND_ROOT / "app" / "agents" / "employees.py",
-            r"^([ \t]+)step_exc = AgentBudgetExceeded\(\n[ \t]+KIND_ROUNDS, limit=self\.MAX_TOOL_STEPS, detail=\"[^\"]*\"\n[ \t]+\)$",
-            r"\1raise RuntimeError('变异: 步数用满改回抛错')  # 变异",
-            [
-                "tests/agents/test_employee_tool_loop_budget_guard.py",
-                "tests/agents/test_qa_employee_tool_loop_budget_guard.py",
-            ],
-        ),
-        (
-            "普通员工路径预算守卫（模型调用不再掐表）",
-            # 后果: 挂死的模型不被掐断 ⇒ 一轮就能吃满 MCP/模型侧的全部超时。
-            # ⚠️ 锚点**整块匹配**整个 budget.call(...) 调用 ⇒ 只留一行裸调用。
-            BACKEND_ROOT / "app" / "agents" / "employees.py",
-            r"^([ \t]+)resp = budget\.call\(\n[ \t]+lambda: chat_invoke\(llm_with_tools, messages, node=self\.name\),\n[ \t]+label=\"model\",\n[ \t]+\)$",
-            r"\1resp = chat_invoke(llm_with_tools, messages, node=self.name)  # 变异: 模型调用不再掐表",
-            [
-                "tests/agents/test_employee_tool_loop_budget_guard.py",
-                "tests/agents/test_qa_employee_tool_loop_budget_guard.py",
-            ],
-        ),
-        (
-            "普通员工路径预算守卫（额度改成调用点硬编码）",
-            # 后果: 额度不再来自 settings ⇒ 改配置不生效, 且守卫认不出「数值被改大」。
-            BACKEND_ROOT / "app" / "agents" / "employees.py",
-            r"^([ \t]+)round_limit=settings\.EMPLOYEE_TOOL_LOOP_ROUND_TIMEOUT,$",
-            r"\1round_limit=30.0,  # 变异: 额度改成调用点硬编码",
-            [
-                "tests/agents/test_employee_tool_loop_budget_guard.py",
-                "tests/agents/test_qa_employee_tool_loop_budget_guard.py",
-            ],
-        ),
-        (
-            "普通员工路径降级码守卫（原因码被换掉）",
-            # 后果: 前端码表覆盖失效 ⇒ 用户看到原始码, 分不清是「步数用满」
-            #   还是「墙钟超限」。
-            BACKEND_ROOT / "app" / "agents" / "employees.py",
-            r'"employee_tool_loop_max_steps"',
-            r'"mutated_reason_code"',
-            [
-                "tests/agents/test_employee_tool_loop_budget_guard.py",
-                "tests/agents/test_qa_employee_tool_loop_budget_guard.py",
-            ],
-        ),
-        (
-            "普通员工路径降级可见性守卫（答案正文不再前置降级说明）",
-            # 后果: 降级记录还在(trace 抽屉里看得见), 但**用户看到的答案**
-            #   与正常作答无异 ⇒ 「如实降级」对用户不成立。
-            # ⚠️ 锚点里的 \\n 匹配的是源码里的**字面** "\n"(两个字符) ——
-            #   源码写的是 f"{notice}\n\n---\n\n{answer}", 不是真换行。
-            BACKEND_ROOT / "app" / "agents" / "employees.py",
-            r'^([ \t]+)return f"\{notice\}\\n\\n---\\n\\n\{answer\}"',
-            r"\1return answer  # 变异: 不前置降级说明",
-            [
-                "tests/agents/test_employee_tool_loop_budget_guard.py",
-                "tests/agents/test_qa_employee_tool_loop_budget_guard.py",
-            ],
-        ),
-        (
-            "普通员工路径预算守卫（照抄研究员路径: 把工具也包进 budget.call）",
-            # 后果: **掐断在途写操作** ⇒ 被放弃的线程仍在 MCP 那边把动作做完,
-            #   而模型下一步换 step_index 重试 ⇒ 幂等键不同 ⇒ 真执行 ⇒ 重复工单。
-            #   ⚠️ 这是本批最核心的不变式, 必须有独立变异钉住。
-            BACKEND_ROOT / "app" / "agents" / "employees.py",
-            r"^([ \t]+)out = tool\.invoke\(args if isinstance\(args, dict\) else \{\}\)$",
-            r"\1out = budget.call(lambda: tool.invoke(args if isinstance(args, dict) else {}), label='tool')  # 变异: 工具被包进预算",
-            [
-                "tests/agents/test_employee_tool_loop_budget_guard.py",
-                "tests/agents/test_qa_employee_tool_loop_budget_guard.py",
-            ],
-        ),
         # ── 降级任务可见性（P1 批次 · 2026-12-04）────────────────────────
         #   背景: 步数用满从「抛 RuntimeError ⇒ 任务 FAILED」改成「单趟作答 +
         #     降级记录」后，任务状态由动作成败决定（runner.py 不看 degradations）
@@ -3824,18 +3169,21 @@ def main() -> int:
             "降级任务可见性守卫（降级明细不落 result_json）",
             # 后果: 降级只经 trace span 暴露，而任务列表没有 run_id ⇒
             #   任务列表页**永远看不到**这次任务降级过 ⇒ 口径不一致没修掉。
-            BACKEND_ROOT / "app" / "tasks" / "runner.py",
-            r"^([ \t]+)repo\.merge_result\(task_id, \{\"degradations\": degradations\}\)$",
-            r"\1pass  # 变异: 降级明细不落 result_json",
+            # ⭐ 切片 3：执行路径从 `runner.py` 换成 `harness_run.py`
+            #   ⇒ 锚点**重挂**到 harness 收敛处的降级保留落点。
+            BACKEND_ROOT / "app" / "tasks" / "harness_run.py",
+            r"^([ \t]+)result\[\"degradations\"\] = existing$",
+            r"\1pass  # 变异: 收敛时不带已落的降级明细",
             ["tests/tasks/test_degraded_task_visibility.py"],
         ),
         (
             "降级任务可见性守卫（状态收敛时把已落明细丢掉）",
-            # 后果: finalize_task 是**整体覆盖** result_json ⇒ 不把已落的明细带过去
-            #   就被抹掉 ⇒ 审批往返（resume.py 也走 finalize_task）丢明细。
-            BACKEND_ROOT / "app" / "tasks" / "runner.py",
-            r"^([ \t]+)result\[\"degradations\"\] = existing_degradations$",
-            r"\1pass  # 变异: 状态收敛时丢掉已落的降级明细",
+            # 后果: 收敛是**整体覆盖**写 result_json ⇒ 不把已落的明细带过去
+            #   就被抹掉 ⇒ 审批往返丢明细。
+            # ⭐ 切片 3：读回已落明细的那一步搬到 `harness_run.py`。
+            BACKEND_ROOT / "app" / "tasks" / "harness_run.py",
+            r"^([ \t]+)existing = repo\.get_result\(task_id\)\.get\(\"degradations\"\)$",
+            r"\1existing = None  # 变异: 收敛时读不到已落的降级明细",
             ["tests/tasks/test_degraded_task_visibility.py"],
         ),
         (
@@ -3900,22 +3248,6 @@ def main() -> int:
             r"^([ \t]+)META_BUDGET_ROUND_LIMIT_TOOL_LOOP_MS: round\(round_tool_loop_ms, 1\),$",
             r"\1META_BUDGET_ROUND_LIMIT_MS: round(round_tool_loop_ms, 1),  # 变异: 只落一个上限值",
             ["tests/observability/test_tool_span_metering.py"],
-        ),
-        (
-            "重写契约守卫（研究员的 _run_turn 返回注解不再是元组）",
-            # 后果: deep_employee 重写了父类的 _run_turn, 而父类节点里是
-            # `answer, degradations = self._run_turn(...)` ⇒ 返回 str 时一解包
-            # 就 TypeError ⇒ 研究员员工一进节点就崩。
-            # ⚠️ deep_employee 有 `from __future__ import annotations`
-            #   ⇒ 注解**不被求值** ⇒ 改注解**不影响运行时**
-            #   ⇒ 这条变异是纯静态的: 恰好证明"契约守卫"这条性质本身有效,
-            #     不会靠运行时巧合变红。
-            BACKEND_ROOT / "app" / "agents" / "deep_employee.py",
-            r"def _run_turn\(self, emp_id: str, question: str, context_text: str, "
-            r"action_ctx\) -> tuple\[str, list\[dict\]\]:",
-            r"def _run_turn(self, emp_id: str, question: str, context_text: str, "
-            r"action_ctx) -> str:",
-            ["tests/agents/test_tool_loop_degradation_visibility_guard.py"],
         ),
         (
             "变异「改坏了」判定守卫（窗口不再带哨兵 ⇒ 假红复活）",
@@ -4875,63 +4207,74 @@ def main() -> int:
             r"\1{employee && !approval && (",
             ["tests/employeeActivityBar.test.tsx"],
         ),
-        # ── 员工头像 ────────────────────────────────────────────────────────
+        # ── 员工头像（切片 2 · 2e: 写死的美术资产退场, 只剩确定性 identicon）──
+        # ⭐ 这一段整体**重写过**: 旧版 13 条变异锚在
+        #   `frontend/src/assets/employees/index.tsx`（已按规约删除）与
+        #   「兜底 vs 手绘」的对比上 —— 美术资产退场后那批对比**不再存在**。
+        # ⭐ 现在前端**零岗位专属美术** ⇒ 可守的性质变成:
+        #   ① 没人把写死的注册表写回来;
+        #   ② identicon 是**确定性**的、几何是**常数**的、图案**居中留白**。
         (
-            "员工头像守卫（注册表查不到人 ⇒ 手绘头像全失踪）",
-            # ⭐ 5 个已注册员工必须有手绘头像 ⇒ 否则名册卡阵里 5 个人全是兜底格子。
-            # 变异: 查表时把 id 转成大写 ⇒ 注册表键全是小写 ⇒ **一个都查不到**。
-            # ⚠️ 实测只打红这一条: 其余用例里的 id(it_support/hr_assistant/…)
-            #   同样查不到 ⇒ 全部改走 identicon ⇒ 而它们的断言(几何/无障碍/状态灯)
-            #   与"走哪条路"无关 ⇒ 保持绿。
-            BACKEND_ROOT.parent / "frontend" / "src" / "assets" / "employees" / "index.tsx",
-            r"^([ \t]+)return Object\.prototype\.hasOwnProperty\.call\(EMPLOYEE_AVATARS, employeeId\)$",
-            r"\1return Object.prototype.hasOwnProperty.call(EMPLOYEE_AVATARS, employeeId.toUpperCase())",
-            ["tests/employeeAvatar.test.tsx"],
-        ),
-        (
-            "员工头像守卫（多段 id 被当成已注册 ⇒ 兜底失效）",
-            # ⭐ 员工注册表是**运行时发现**的 ⇒ 新 employee_id 不可能预先画好头像
-            #   ⇒ 兜底是唯一出路。变异: 把"分段数多"的 id 一律当成已注册
-            #   ⇒ not_a_real_employee 这类多段 id 不再走兜底 ⇒ 兜底形同虚设。
-            # ⚠️ 实测只打红这一条: 文件里其余用到的 id 分段数都 ≤ 3
-            #   (it_support=2 / unknown_person=2 / brand_new_hire=3 / alice=1)
-            #   ⇒ 判定不变 ⇒ 那些用例保持绿。
-            BACKEND_ROOT.parent / "frontend" / "src" / "assets" / "employees" / "index.tsx",
-            r"^([ \t]+)return Object\.prototype\.hasOwnProperty\.call\(EMPLOYEE_AVATARS, employeeId\)\r?\n\}$",
-            "\\1return Object.prototype.hasOwnProperty.call(EMPLOYEE_AVATARS, employeeId) || employeeId.split('_').length > 3\n}",
-            ["tests/employeeAvatar.test.tsx"],
-        ),
-        (
-            "员工头像守卫（注册表里多画了一个员工）",
-            # ⭐ 多画一个员工 = 多一份要维护的资产, 而且名册里会多出一个**没人认识**的人。
-            # 变异: 注册表里多一个键 ⇒ "注册表里没有多余的键"这条性质被破坏。
-            BACKEND_ROOT.parent / "frontend" / "src" / "assets" / "employees" / "index.tsx",
-            r"^([ \t]+)ops: \($",
-            r"\1legacy_ops: (<>{TILE}</>), ops: (",
-            ["tests/employeeAvatar.test.tsx"],
-        ),
-        (
-            "员工头像守卫（手绘头像的无障碍名丢了）",
-            # ⭐ 头像必须有可读的名字(屏读器报"IT 服务台", 不是"it_support")。
-            # 变异: 回落成裸 employee_id ⇒ 无障碍名变成一串 id。
+            "员工头像守卫（有人把手绘头像注册表写回前端）",
+            # ⭐ 前端产品代码里**不许**出现岗位专属资产: 一旦有人把注册表写回来,
+            #   换个垂类就得改前端 —— 与后端那 599 行 Python 领域画像同一种病。
+            # 变异: 在头像组件里声明一份注册表 ⇒ 「源码零手绘资产」这条性质失效。
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
-            r"^([ \t]{10})aria-label=\{title \?\? employeeId\}$",
-            r"\1aria-label={employeeId}",
+            r"^const GRID = 5$",
+            "const GRID = 5\nconst EMPLOYEE_AVATARS = { it_support: null }  // 变异: 把写死的注册表写回来",
             ["tests/employeeAvatar.test.tsx"],
         ),
         (
-            "员工头像守卫（手绘头像的尺寸不跟着 size 走）",
+            "员工头像守卫（有人把办公室坐姿像注册表写回前端）",
+            # ⭐ 同上: 办公室里**不许**再有一份按 employee_id 的坐姿像注册表。
+            # 变异: 在办公室美术模块里声明一份注册表 ⇒ 该性质失效。
+            BACKEND_ROOT.parent / "frontend" / "src" / "assets" / "office" / "people.tsx",
+            r"^export const OFFICE_PERSON_ART: OfficePersonArt = FALLBACK$",
+            "export const OFFICE_PERSON_ART: OfficePersonArt = FALLBACK\nconst OFFICE_PEOPLE = { it_support: FALLBACK }  // 变异: 把写死的注册表写回来",
+            ["tests/employeeAvatar.test.tsx"],
+        ),
+        (
+            "员工头像守卫（tokens.css 里又声明了按岗位分叉的颜色）",
+            # ⭐ 岗位色也是**岗位专属美术**: 6 组 --emp-* 变量已随美术资产退场。
+            #   写回来 = 前端又知道了「本产品有哪些岗位」。
+            # 变异: 在 tokens.css 里加一条岗位色 ⇒ 「零岗位分叉颜色」这条性质失效。
+            BACKEND_ROOT.parent / "frontend" / "src" / "styles" / "tokens.css",
+            r"^  --office-person-fallback-cloth: #8A93A3;$",
+            "  --office-person-fallback-cloth: #8A93A3;\n  --emp-it-support: #8A93A3;  // 变异: 岗位色又回来了",
+            ["tests/employeeAvatar.test.tsx"],
+        ),
+        (
+            "员工头像守卫（identicon 的无障碍名丢了 title）",
+            # ⭐ 头像必须有**可读的名字**(屏读器报「IT 服务台」, 不是「it_support」)。
+            # 变异: 回落成裸 employee_id ⇒ 有 title 时无障碍名变成一串 id。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
+            r"^      aria-label=\{title \?\? employeeId\}$",
+            "      aria-label={employeeId}  // 变异: 无障碍名丢掉了 title",
+            ["tests/employeeAvatar.test.tsx"],
+        ),
+        (
+            "员工头像守卫（无 title 时 aria-label 回落成空串）",
+            # ⭐ 没有 title 时也**不许**没有无障碍名 —— 回落成 employee_id 即可。
+            # 变异: 回落成空串 ⇒ 屏读器只念一个空标签。
+            # ⚠️ 与上一条**同一个锚点**: 一个打「title 丢失」, 一个打「兜底丢失」。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
+            r"^      aria-label=\{title \?\? employeeId\}$",
+            "      aria-label={title ?? ''}  // 变异: 回落成空串",
+            ["tests/employeeAvatar.test.tsx"],
+        ),
+        (
+            "员工头像守卫（尺寸不跟着 size 走）",
             # ⭐ 尺寸是**唯一**的布局输入(名册 48 / 侧栏 22 / 工作台 64)。
-            # 变异: 宽度 +2 ⇒ 每档都大两像素, 而"尺寸生效"这条性质失效。
+            # 变异: 宽度 +2 ⇒ 每档都大两像素, 而「尺寸生效」这条性质失效。
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
-            r"^([ \t]{10})width=\{size\}$",
-            r"\1width={size + 2}",
+            r"^      width=\{size\}$",
+            "      width={size + 2}  // 变异: 尺寸不跟着 size 走",
             ["tests/employeeAvatar.test.tsx"],
         ),
         (
             "员工头像守卫（忙碌状态灯的类名被改了）",
             # ⭐ 辉光是**状态编码**: 忙碌有 status-ring-live, 空闲不得有。
-            # 变异: 类名被改 ⇒ 忙碌时那枚辉光点消失 ⇒ "他在忙"看不出来。
+            # 变异: 类名被改 ⇒ 忙碌时那枚辉光点消失 ⇒ 「他在忙」看不出来。
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
             r"^([ \t]{10})className=\{`fe-avatar-status fe-size fe-bg\$\{status === 'busy' \? ' status-ring-live status-dot-live' : ''\}`\}$",
             r"\1className={`fe-avatar-status fe-size fe-bg${status === 'busy' ? ' status-ring-busy' : ''}`}",
@@ -4940,10 +4283,8 @@ def main() -> int:
         (
             "员工头像守卫（缺省状态也渲染状态灯）",
             # ⭐ 不传 status 时**不许猜**(不渲染任何状态灯) —— 猜出来的灯是在骗人。
-            # 变异: 渲染条件从"有 status"改成"不是 idle" ⇒ 缺省状态也画出一个
-            #   没有类名的状态灯 ⇒ "完全不渲染"这条性质被破坏。
-            # ⚠️ 顺带把 idle 的灰点也去掉了 —— 那条用例只断言"idle 没有辉光"
-            #   (它本来就没有) ⇒ 它**不会**变红。
+            # 变异: 渲染条件从「有 status」改成「不是 idle」 ⇒ 缺省状态也画出一个
+            #   没有类名的状态灯 ⇒ 「完全不渲染」这条性质被破坏。
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
             r"^([ \t]+)\{status && \($",
             r"\1{status !== 'idle' && (",
@@ -4953,12 +4294,12 @@ def main() -> int:
             "员工头像守卫（identicon 改回 Math.random ⇒ 同一个人两张脸）",
             # ⭐⭐ 这是**真实发生过的**缺陷: 早期 identicon 用 Math.random(), 于是
             #   同一个员工在侧栏和名册卡里长成两个人 ⇒ 用户以为是两个员工。
-            # 变异: 把确定性哈希换回随机数 ⇒ "同一个 id 两次渲染完全一致"失效。
-            # ⚠️ 随机源 ⇒ 这条变异有 ~2^-15 的概率"两次恰好相同"(≈0.003%) ⇒
+            # 变异: 把确定性哈希换回随机数 ⇒ 「同一个 id 两次渲染完全一致」失效。
+            # ⚠️ 随机源 ⇒ 这条变异有 ~2^-15 的概率「两次恰好相同」(≈0.003%) ⇒
             #   极端罕见, 实测已复现为红。
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
-            r"^([ \t]+)let h = 0x811c9dc5$",
-            r"\1let h = Math.floor(Math.random() * 0xffffffff) >>> 0",
+            r"^  let h = 0x811c9dc5$",
+            "  let h = Math.floor(Math.random() * 0xffffffff) >>> 0",
             ["tests/employeeAvatar.test.tsx"],
         ),
         (
@@ -4966,42 +4307,32 @@ def main() -> int:
             # ⭐ 不同 id 必须产出不同图形, 否则所有新员工长得一样(用户认不出谁是谁)。
             # 变异: 哈希只看**长度** ⇒ 同长度的 id(alice/carol)产出同一张图。
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
-            r"^([ \t]+)h \^= input\.charCodeAt\(i\)$",
-            r"\1h ^= input.length",
+            r"^    h \^= input\.charCodeAt\(i\)$",
+            "    h ^= input.length",
             ["tests/employeeAvatar.test.tsx"],
         ),
         (
-            "员工头像守卫（兜底头像的无障碍名丢了）",
-            # ⭐ 无障碍**不因走兜底而降级**: 兜底头像同样要有可读的名字。
-            # 变异: 回落成裸 employeeId ⇒ 屏读器只念一串 id。
+            "员工头像守卫（identicon 格子数超上限）",
+            # ⭐ identicon 必须是 5×5 网格(≤25 格 + 1 底板), 而不是「外框 + 一堆记号」。
+            # 变异: 每行的格子被追加了一份 ⇒ 落到 60 格 ⇒ 「5×5 网格」这条性质失效。
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
-            r"^([ \t]{6})aria-label=\{title \?\? employeeId\}$",
-            r"\1aria-label={employeeId}",
+            r"^    cells\.push\(\.\.\.full\.slice\(0, GRID\)\)$",
+            "    cells.push(...full, ...full)",
             ["tests/employeeAvatar.test.tsx"],
         ),
         (
-            "员工头像守卫（兜底格子数超上限）",
-            # ⭐ 兜底必须是 5×5 网格(≤25 格 + 1 底板), 而不是"外框 + 一堆记号"。
-            # 变异: 每行的格子被追加了一份 ⇒ 落到 50 格 ⇒ "5×5 网格"这条性质失效。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
-            r"^([ \t]+)cells\.push\(\.\.\.full\.slice\(0, GRID\)\)$",
-            r"\1cells.push(...full, ...full)",
-            ["tests/employeeAvatar.test.tsx"],
-        ),
-        (
-            "员工头像守卫（兜底底板的圆角与手绘不一致）",
-            # ⭐ 兜底头像与手绘头像必须**像一家人**: 同 viewBox / 同圆角 / 同填充 /
-            #   同描边 —— 否则新员工在名册卡阵里是个"大号马赛克方块"。
-            # 变异: 兜底底板圆角 11 → 4 ⇒ 与手绘底板**逐项不一致**。
+            "员工头像守卫（底板几何被改成非常数）",
+            # ⭐ 底板画在 48×48 的 viewBox 里, 尺寸只做整体缩放 ⇒ 底板几何是**常数**。
+            #   变异: 圆角 11 → 4 ⇒ 「底板几何固定」这条性质失效(头像会长得不一样)。
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
             r"^  const TILE = \{ x: 1\.5, y: 1\.5, w: 45, h: 45, rx: 11 \}$",
             "  const TILE = { x: 1.5, y: 1.5, w: 45, h: 45, rx: 4 }",
             ["tests/employeeAvatar.test.tsx"],
         ),
         (
-            "员工头像守卫（兜底图案铺满整块底板）",
+            "员工头像守卫（图案铺满整块底板）",
             # ⭐ 图案要**居中留白** —— 铺满底板 = 看起来像图片加载坏了, 而不是像个人。
-            # 变异: 图案区放大到 48(整块) ⇒ 左右都溢出底板 ⇒ "留白"这条性质失效。
+            # 变异: 图案区放大到 48(整块) ⇒ 左右都溢出底板 ⇒ 「留白」这条性质失效。
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
             r"^  const AREA = 26$",
             "  const AREA = 48",
@@ -6087,369 +5418,46 @@ def main() -> int:
         ),
         (
             '[w3] 开关默认值不再是字面 False',
-            BACKEND_ROOT / "app" / "config.py",
+            # ⚠️ 2026-12-06 切片 1: 判定层搬进教学包 ⇒ 配置随之搬到
+            #   app/learn/l5_typed_judgment/_impl/config.py（产品侧不再有 JUDGMENT_* 字段）。
+            BACKEND_ROOT / "app" / "learn" / "l5_typed_judgment" / "_impl" / "config.py",
             '^([ \\t]+)JUDGMENT_ENABLED: bool = False\\r?$',
             '\\1JUDGMENT_ENABLED: bool = 0',
             ['tests/test_judgment_not_live_guard.py'],
         ),
         (
-            '[w3] 阈值回填标志被翻成 True',
-            BACKEND_ROOT / "app" / "utils" / "judgment_thresholds.py",
+            '[w3] 教学副本的配置不再冻结(运行期可改开关)',
+            # ⚠️ 旧形态是 pydantic Settings 的「构造期硬拒绝」—— 判定层搬进教学包后,
+            #   那道构造期硬拒绝**没有对象了**(产品侧已无判定层配置)。
+            #   ⇒ 性质**升级**为「教学副本的配置是 frozen dataclass」——
+            #     运行期 `settings.JUDGMENT_ENABLED = True` 必须抛 FrozenInstanceError。
+            BACKEND_ROOT / "app" / "learn" / "l5_typed_judgment" / "_impl" / "config.py",
+            r"@dataclass\(frozen=True\)",
+            "@dataclass  # 变异: 不再冻结",
+            ['tests/test_judgment_not_live_guard.py'],
+        ),
+        (
+            '[w3] 占位阈值标志被翻成 True(没人承认就上线)',
+            # ⚠️ 旧的「阈值回填后仍然硬拒绝」守的是产品侧那道构造期闸 —— 判定层
+            #   搬进教学包后闸没了 ⇒ 性质**升级**为「阈值回填必须显式承认」:
+            #   翻标志这一个动作必须让守卫变红, 逼着维护者同时撤掉标注。
+            BACKEND_ROOT / "app" / "learn" / "l5_typed_judgment" / "_impl" / "thresholds.py",
             '^([ \\t]*)THRESHOLDS_BACKFILLED: bool = False\\r?$',
-            '\\1THRESHOLDS_BACKFILLED: bool = True',
+            '\\1THRESHOLDS_BACKFILLED: bool = True  # 变异: 偷偷上线',
             ['tests/test_judgment_not_live_guard.py'],
         ),
         (
-            '[w3] 构造期把总开关强开',
+            '[w3] 产品配置里又留了 JUDGMENT_* 字段(会让人以为配一下就能开)',
+            # ⚠️ 切片 1 之后判定层不在生产路径上 ⇒ 产品配置里**不得**再有 JUDGMENT_* 字段
+            #   (留着只会让人误以为"配一下就能开")。
             BACKEND_ROOT / "app" / "config.py",
-            '^([ \\t]+)\\)\\r?\\n[ \\t]+return self\\r?$',
-            '\\1)\n        self.JUDGMENT_ENABLED = True; return self',
+            r"^    SUPER_AGENT_SWITCH_KEYS: tuple\[str, \.\.\.\] = \($",
+            "    JUDGMENT_ENABLED: bool = False  # 变异: 产品配置里又留了判定开关\n"
+            "    SUPER_AGENT_SWITCH_KEYS: tuple[str, ...] = (",
             ['tests/test_judgment_not_live_guard.py'],
-        ),
-        (
-            '[w3] 阈值回填后仍然硬拒绝',
-            BACKEND_ROOT / "app" / "config.py",
-            '^([ \\t]+)if on and not THRESHOLDS_BACKFILLED:\\r?$',
-            '\\1if on:',
-            ['tests/test_judgment_not_live_guard.py'],
-        ),
-        (
-            '[w3] 护栏接入点少了「判定层未上线」标注',
-            BACKEND_ROOT / "app" / "agents" / "safety.py",
-            '^([ \\t]+)# ⭐ 判定层未上线: 护栏阈值是官方示例占位值, 未在本项目金标上校准,\\r?$',
-            '\\1# ⭐ 护栏阈值是官方示例占位值, 未在本项目金标上校准,',
-            ['tests/test_judgment_not_live_guard.py'],
-        ),
-        (
-            '[w3] config.py 的开关定义处少了「判定层未上线」标注',
-            BACKEND_ROOT / "app" / "config.py",
-            '\\ \\ \\ \\ \\#\\ ⭐⭐\\ 判定层未上线\\ ——\\ 阈值仍是官方\\ cookbook\\ 的示例占位值,\\ 没有在本项目\\r?\\n\\ \\ \\ \\ \\#\\ \\ \\ \\ 48\\ 条中文金标上校准过\\ \\(基准结论\\ No\\-Go,\\ 判定侧\\ \\-4\\.2pt\\)。\\r?\\n\\ \\ \\ \\ \\#\\ \\ \\ \\ 所以这一组开关\\*\\*默认全关\\*\\*,\\ 且\\*\\*构造期硬拒绝\\*\\*任何一项被打开:\\r?\\n\\ \\ \\ \\ \\#\\ \\ \\ \\ 见下面的\\ _guard_judgment_not_backfilled。\\r?\\n\\ \\ \\ \\ \\#\\ \\ \\ \\ ⚠️\\ 不要用"默认关"当护栏\\ ——\\ 默认关挡不住\\ \\.env\\ 里的一行\\r?\\n\\ \\ \\ \\ \\#\\ \\ \\ \\ \\ \\ \\ JUDGMENT_ENABLED=true,\\ 而占位阈值一旦上线,\\ 生产路由会被没校准的\\r?\\n\\ \\ \\ \\ \\#\\ \\ \\ \\ \\ \\ \\ 数字改写\\(意图判错/段落被误丢\\),\\ 且全程\\*\\*没有任何报错\\*\\*。\\r?\\n\\ \\ \\ \\ JUDGMENT_ENABLED:\\ bool\\ =\\ False\\r?\\n\\ \\ \\ \\ DASHSCOPE_API_KEY:\\ str\\ =\\ ""\\r?\\n\\ \\ \\ \\ \\#\\ ⚠️\\ 端点三段式:\\ \\{WorkspaceId\\}\\.cn\\-beijing\\.maas\\.aliyuncs\\.com\\ \\+\\ /compatible\\-mode/v1/systemone\\r?\\n\\ \\ \\ \\ \\#\\ \\ \\ \\ 只写到\\ /compatible\\-mode/v1\\ 会\\ 404\\ ——\\ 那是\\ OpenAI\\ 兼容基址,\\ 不是\\ System\\ One\\ 端点。\\r?\\n\\ \\ \\ \\ \\#\\ ⚠️\\ WorkspaceId\\ 形如\\ ws\\-xxxx\\ \\(与\\ key\\ 前缀\\ sk\\-ws\\-\\ 对应\\),\\ 不是纯数字。\\r?\\n\\ \\ \\ \\ JUDGMENT_ENDPOINT:\\ str\\ =\\ \\(\\r?\\n\\ \\ \\ \\ \\ \\ \\ \\ "https://ws\\-h541hh4dj5xhyyr6\\.cn\\-beijing\\.maas\\.aliyuncs\\.com"\\r?\\n\\ \\ \\ \\ \\ \\ \\ \\ "/compatible\\-mode/v1/systemone"\\r?\\n\\ \\ \\ \\ \\)\\r?\\n\\ \\ \\ \\ \\#\\ ⚠️\\ 模型是\\ preview\\ 别名,\\ 无版本号可钉\\ —\\ 换版本只改这里,\\ 不改代码\\r?\\n\\ \\ \\ \\ JUDGMENT_MODEL:\\ str\\ =\\ "decision\\-model\\-preview"\\r?\\n\\ \\ \\ \\ JUDGMENT_TIMEOUT:\\ float\\ =\\ 10\\.0\\r?\\n\\ \\ \\ \\ JUDGMENT_MAX_RETRIES:\\ int\\ =\\ 2\\ \\ \\#\\ 仅针对\\ 429\\ /\\ 5xx;\\ 400/422\\ 视为代码\\ bug\\ 不重试\\r?\\n\\ \\ \\ \\ \\#\\ 官方建议单请求问题数\\ <=\\ 16\\ \\(延迟随问题数近线性增长\\)\\r?\\n\\ \\ \\ \\ JUDGMENT_MAX_QUESTIONS_PER_CALL:\\ int\\ =\\ 16\\r?\\n\\ \\ \\ \\ \\#\\ 无\\ key\\ 时走\\ fixture\\ 回放而非报错,\\ 让\\ L5\\ 教学层与单测离线可跑\\r?\\n\\ \\ \\ \\ JUDGMENT_OFFLINE:\\ bool\\ =\\ True\\r?\\n\\ \\ \\ \\ \\#\\ 录制模式:\\ 有\\ key\\ 时真实调用并把响应存档到\\ data/decision_fixtures/\\r?\\n\\ \\ \\ \\ JUDGMENT_RECORD:\\ bool\\ =\\ False\\r?\\n\\r?\\n\\ \\ \\ \\ \\#\\ 各切入点独立开关\\ \\(总开关\\ JUDGMENT_ENABLED\\ 关闭时它们一律无效\\)\\r?\\n\\ \\ \\ \\ \\#\\ ⚠️\\ 同样是「判定层未上线」状态:\\ 默认全关,\\ 且同样受构造期硬闸约束。',
-            '    # ⭐⭐ 阈值仍是官方 cookbook 的示例占位值, 没有在本项目\n    #    48 条中文金标上校准过 (基准结论 No-Go, 判定侧 -4.2pt)。\n    #    所以这一组开关**默认全关**, 且**构造期硬拒绝**任何一项被打开:\n    #    见下面的 _guard_judgment_not_backfilled。\n    #    ⚠️ 不要用"默认关"当护栏 —— 默认关挡不住 .env 里的一行\n    #       JUDGMENT_ENABLED=true, 而占位阈值一旦上线, 生产路由会被没校准的\n    #       数字改写(意图判错/段落被误丢), 且全程**没有任何报错**。\n    JUDGMENT_ENABLED: bool = False\n    DASHSCOPE_API_KEY: str = ""\n    # ⚠️ 端点三段式: {WorkspaceId}.cn-beijing.maas.aliyuncs.com + /compatible-mode/v1/systemone\n    #    只写到 /compatible-mode/v1 会 404 —— 那是 OpenAI 兼容基址, 不是 System One 端点。\n    # ⚠️ WorkspaceId 形如 ws-xxxx (与 key 前缀 sk-ws- 对应), 不是纯数字。\n    JUDGMENT_ENDPOINT: str = (\n        "https://ws-h541hh4dj5xhyyr6.cn-beijing.maas.aliyuncs.com"\n        "/compatible-mode/v1/systemone"\n    )\n    # ⚠️ 模型是 preview 别名, 无版本号可钉 — 换版本只改这里, 不改代码\n    JUDGMENT_MODEL: str = "decision-model-preview"\n    JUDGMENT_TIMEOUT: float = 10.0\n    JUDGMENT_MAX_RETRIES: int = 2  # 仅针对 429 / 5xx; 400/422 视为代码 bug 不重试\n    # 官方建议单请求问题数 <= 16 (延迟随问题数近线性增长)\n    JUDGMENT_MAX_QUESTIONS_PER_CALL: int = 16\n    # 无 key 时走 fixture 回放而非报错, 让 L5 教学层与单测离线可跑\n    JUDGMENT_OFFLINE: bool = True\n    # 录制模式: 有 key 时真实调用并把响应存档到 data/decision_fixtures/\n    JUDGMENT_RECORD: bool = False\n\n    # 各切入点独立开关 (总开关 JUDGMENT_ENABLED 关闭时它们一律无效)\n    # ⚠️ 同样是「未上线」状态: 默认全关, 且同样受构造期硬闸约束。',
-            ['tests/test_judgment_not_live_guard.py'],
-        ),
-        (
-            '[w3] 横幅文案不再是阈值模块里的一段字面量',
-            BACKEND_ROOT / "app" / "utils" / "judgment_thresholds.py",
-            '\\#\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ 曲线回填\\ →\\ 4\\ 个接入点里的「判定层未上线」标注必须同时撤掉\\r?\\n\\#\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\(守卫\\ tests/agents/test_judgment_not_live_guard\\.py\\ 会变红\\)。\\r?\\n\\#\\r?\\n\\#\\ ⚠️\\ 阈值与模型版本强绑定:\\ JUDGMENT_MODEL\\ 是\\ preview\\ 别名,\\ 官方升级后必须重跑。\\r?\\nTHRESHOLDS_BACKFILLED:\\ bool\\ =\\ False\\r?\\n\\r?\\n\\#\\ 接入点必须带上的横幅文案\\ ——\\ 单一真相源,\\ 守卫按同一常量扫描源码。\\r?\\n\\#\\ 为什么不让各处自己写:\\ 同一个语义口径散在\\ N\\ 处\\ =\\ 要改\\ N\\ 处,\\ 漏一处就自相矛盾\\r?\\n\\#\\ \\(本项目在"意图分类口径"上已经踩过:\\ 三处口径只改一处,\\ 结果一条没修好还\\ break\\ 了\\ 2\\ 条\\)。\\r?\\nJUDGMENT_NOT_LIVE_MARKER:\\ str\\ =\\ "判定层未上线"',
-            '#          曲线回填 → 4 个接入点里的「未上线」标注必须同时撤掉\n#          (守卫 tests/agents/test_judgment_not_live_guard.py 会变红)。\n#\n# ⚠️ 阈值与模型版本强绑定: JUDGMENT_MODEL 是 preview 别名, 官方升级后必须重跑。\nTHRESHOLDS_BACKFILLED: bool = False\n\n# 接入点必须带上的横幅文案 —— 单一真相源, 守卫按同一常量扫描源码。\n# 为什么不让各处自己写: 同一个语义口径散在 N 处 = 要改 N 处, 漏一处就自相矛盾\n# (本项目在"意图分类口径"上已经踩过: 三处口径只改一处, 结果一条没修好还 break 了 2 条)。\nJUDGMENT_NOT_LIVE_MARKER: str = "判定层未" + "上线"',
-            ['tests/test_judgment_not_live_guard.py'],
-        ),
-        (
-            '[w3] ask() 开始看总开关',
-            BACKEND_ROOT / "app" / "utils" / "decision_client.py",
-            '^([ \\t]+)if not questions:\\r?$',
-            '\\1if not questions or not settings.JUDGMENT_ENABLED:',
-            ['tests/test_judgment_not_live_guard.py'],
-        ),
-        (
-            '[w3] 护栏记录里的 available 被写死成 True',
-            BACKEND_ROOT / "app" / "agents" / "safety.py",
-            '^([ \\t]+)"available": guardrail_verdict\\["available"\\],\\r?$',
-            '\\1"available": True,',
-            ['tests/agents/test_guardrail_degradation_marker.py'],
-        ),
-        (
-            '[w3] 护栏可用时反被记成降级',
-            BACKEND_ROOT / "app" / "agents" / "safety.py",
-            '^([ \\t]+)if not guardrail_verdict\\["available"\\]:\\r?$',
-            '\\1if guardrail_verdict["available"]:',
-            ['tests/agents/test_guardrail_degradation_marker.py'],
-        ),
-        (
-            '[w3] 护栏给了非 pass 建议也被记成降级',
-            BACKEND_ROOT / "app" / "agents" / "safety.py",
-            '^([ \\t]+)if not guardrail_verdict\\["available"\\]:\\r?$',
-            '\\1if guardrail_verdict["action"] != "pass":',
-            ['tests/agents/test_guardrail_degradation_marker.py'],
-        ),
-        (
-            '[w3] 护栏没启用也照样记录筛查结果',
-            BACKEND_ROOT / "app" / "agents" / "safety.py",
-            '^([ \\t]+)if judgment_guardrail\\.is_enabled\\(\\):\\r?$',
-            '\\1if True:',
-            ['tests/agents/test_guardrail_degradation_marker.py'],
         ),
         # ── 批次 7-AI: 后端守卫「用例级覆盖」· 图编排(升级/状态/调度)(worker w4) ──────────────
-        (
-            '[w4] 升级判据：未知引用不再触发升级',
-            BACKEND_ROOT / "app" / "graph" / "escalation.py",
-            '^(\\s+)if unknown:\\r?$',
-            '\\1if unknown and False:',
-            ['tests/graph/test_escalation_guard.py'],
-        ),
-        (
-            '[w4] 升级判据：读不到 has_evidence 字段（有证据没引用也不再升级）',
-            BACKEND_ROOT / "app" / "graph" / "escalation.py",
-            'report\\.get\\("has_evidence"\\)',
-            'report.get("has_evidence_missing")',
-            ['tests/graph/test_escalation_guard.py'],
-        ),
-        (
-            '[w4] 升级判据：读不到 cited 字段（合规引用也被判成没引用）',
-            BACKEND_ROOT / "app" / "graph" / "escalation.py",
-            'report\\.get\\("cited"\\)',
-            'report.get("cited_missing")',
-            ['tests/graph/test_escalation_guard.py'],
-        ),
-        (
-            '[w4] 升级判据：去掉 has_evidence 前置（无证据也判成没引用）',
-            BACKEND_ROOT / "app" / "graph" / "escalation.py",
-            '^(\\s+)if report\\.get\\("has_evidence"\\) and not \\(report\\.get\\("cited"\\) or \\[\\]\\):\\r?$',
-            '\\1if not (report.get("cited") or []):',
-            ['tests/graph/test_escalation_guard.py'],
-        ),
-        (
-            '[w4] 升级判据：空答案不再短路',
-            BACKEND_ROOT / "app" / "graph" / "escalation.py",
-            '^(\\s+)if not \\(answer or ""\\)\\.strip\\(\\):\\r?$',
-            '\\1if False:',
-            ['tests/graph/test_escalation_guard.py'],
-        ),
-        (
-            '[w4] 升级判据：判据模块里出现了 LLM 入口',
-            BACKEND_ROOT / "app" / "graph" / "escalation.py",
-            '^from dataclasses import dataclass, field\\r?$',
-            'from dataclasses import dataclass, field\n\nget_llm = None',
-            ['tests/graph/test_escalation_guard.py'],
-        ),
-        (
-            '[w4] 回环预算：跳数用尽不再拦住第二跳',
-            BACKEND_ROOT / "app" / "graph" / "escalation.py",
-            '^(\\s+)if hop >= max_hops:\\r?$',
-            '\\1if hop > max_hops:',
-            ['tests/graph/test_escalation_guard.py'],
-        ),
-        (
-            '[w4] 回环预算：预算用尽的结论里也带上未知引用信号',
-            BACKEND_ROOT / "app" / "graph" / "escalation.py",
-            'return EscalationVerdict\\(False, "hop_limit_reached", \\{"hop": hop, "max_hops": max_hops\\}\\)',
-            'return EscalationVerdict(False, "hop_limit_reached", {"hop": hop, "max_hops": max_hops, "unknown_citations": list((citation_report or {}).get("unknown") or [])})',
-            ['tests/graph/test_escalation_guard.py'],
-        ),
-        (
-            '[w4] 回环预算：没人可接时不再拦住升级',
-            BACKEND_ROOT / "app" / "graph" / "escalation.py",
-            '^(\\s+)if available_agents and not remaining:\\r?$',
-            '\\1if available_agents and False:',
-            ['tests/graph/test_escalation_guard.py'],
-        ),
-        (
-            '[w4] 第二跳：首跳工具表被截断',
-            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
-            '^(\\s+)tools = list\\(SUPERVISOR_AGENT_TOOLS\\)\\r?$',
-            '\\1tools = list(SUPERVISOR_AGENT_TOOLS)[:1]',
-            ['tests/graph/test_escalation_guard.py'],
-        ),
-        (
-            '[w4] 侧车字段：citations 没在 AgentState 声明',
-            BACKEND_ROOT / "app" / "graph" / "state.py",
-            '^(\\s+)citations: list\\[dict\\]\\r?\\n',
-            '',
-            ['tests/graph/test_escalation_guard.py'],
-        ),
-        (
-            '[w4] 引用校验：证据条目的来源标签被抹掉',
-            BACKEND_ROOT / "app" / "agents" / "citation.py",
-            '^(\\s+)"source": sources\\.get\\(idx, ""\\),\\r?$',
-            '\\1"source": "",',
-            ['tests/graph/test_escalation_guard.py'],
-        ),
-        (
-            '[w4] 安全层：未知引用的降级原因被改写',
-            BACKEND_ROOT / "app" / "agents" / "safety.py",
-            '^(\\s+)"reason": "unknown_citation",\\r?$',
-            '\\1"reason": "unknown_ref",',
-            ['tests/graph/test_escalation_guard.py'],
-        ),
-        (
-            '[w4] 安全层：引用校验拿不到检索上下文（引用全成幻觉→每轮都判升级）',
-            BACKEND_ROOT / "app" / "agents" / "safety.py",
-            '^(\\s+)citation_report = validate_citations\\(upstream_answer, context_text\\)\\r?$',
-            '\\1citation_report = validate_citations(upstream_answer, "")',
-            ['tests/graph/test_escalation_guard.py'],
-        ),
-        (
-            '[w4] 侧车 dispatch_log：append 只回增量（历史被清空）',
-            BACKEND_ROOT / "app" / "graph" / "dispatch_log.py",
-            '^(\\s+)return \\[\\*entries\\(state\\), entry\\]\\r?$',
-            '\\1return [entry]',
-            ['tests/graph/test_escalation_guard.py'],
-        ),
-        (
-            '[w4] 回环路由：只看记录类型就回环（escalate=False 也回环）',
-            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
-            '^(\\s+)if last\\.get\\("type"\\) == "escalation" and last\\.get\\("escalate"\\):\\r?$',
-            '\\1if last.get("type") == "escalation":',
-            ['tests/graph/test_escalation_guard.py'],
-        ),
-        (
-            '[w4] 回环路由：回环目标取自任意一条升级记录（不看最后一条）',
-            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
-            '^(\\s+)last = entries\\[-1\\]\\r?$',
-            '\\1last = next((e for e in reversed(entries) if e.get("type") == "escalation"), entries[-1])',
-            ['tests/graph/test_escalation_guard.py'],
-        ),
-        (
-            '[w4] 图拓扑：安全层之后的回环目标被写错',
-            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
-            '"answer_fusion": "answer_fusion",\\n\\s+"supervisor": "supervisor",',
-            '"answer_fusion": "answer_fusion",\n            "supervisor": "answer_fusion",',
-            ['tests/graph/test_escalation_guard.py'],
-        ),
-        (
-            '[w4] 引用校验：未引用的证据不再被列出',
-            BACKEND_ROOT / "app" / "agents" / "citation.py",
-            '^(\\s+)uncited = \\[c for c in available if c not in set\\(cited\\)\\]\\r?$',
-            '\\1uncited = []',
-            ['tests/graph/test_escalation_guard.py'],
-        ),
-        (
-            '[w4] 引用校验：上下文来源标签不再解析',
-            BACKEND_ROOT / "app" / "agents" / "citation.py",
-            'int\\(m\\.group\\(1\\)\\): \\(m\\.group\\(2\\) or ""\\)\\.strip\\(\\)',
-            'int(m.group(1)): ""',
-            ['tests/graph/test_escalation_guard.py'],
-        ),
-        (
-            '[w4] 引用校验：未引用的证据被标成已引用',
-            BACKEND_ROOT / "app" / "agents" / "citation.py",
-            '^(\\s+)"cited": idx in cited_set,\\r?$',
-            '\\1"cited": True,',
-            ['tests/graph/test_escalation_guard.py'],
-        ),
-        (
-            '[w4] 初始 state：转交被拒原因没有每轮清空',
-            BACKEND_ROOT / "app" / "graph" / "state.py",
-            '^(\\s+)handoff_rejected_reason="",\\r?$',
-            '\\1handoff_rejected_reason="stale",',
-            ['tests/graph/test_state_declared_keys_guard.py'],
-        ),
-        (
-            '[w4] AgentState：把载荷字段挪进 schema（载荷型 dict 被误判成 state 更新）',
-            BACKEND_ROOT / "app" / "graph" / "state.py",
-            '^(\\s+)judgment_tool_suggestion: dict\\r?$',
-            '\\1judgment_tool_suggestion: dict\n    judgment_route: str\n    judgment_probs: dict',
-            ['tests/graph/test_state_declared_keys_guard.py'],
-        ),
-        (
-            '[w4] 节点索引：源码多出一个带 name 属性的类（它不是图节点）',
-            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
-            '^def _agent_class\\(node: str\\) -> type:\\r?$',
-            'class _NotAGraphNode:\n    name = "not_a_graph_node"\n\n\ndef _agent_class(node: str) -> type:',
-            ['tests/graph/test_state_declared_keys_guard.py'],
-        ),
-        (
-            '[w4] 融合：无产出记录时不再退回静态优先级',
-            BACKEND_ROOT / "app" / "agents" / "fusion.py",
-            '^(\\s+)return select_primary\\(outputs\\)\\r?$',
-            '\\1return "", ""',
-            ['tests/agents/test_hop_primary_priority_guard.py', "tests/graph/test_fusion_hop_alignment_guard.py"],
-        ),
-        (
-            '[w4] 融合：本跳产出的正文被丢掉',
-            BACKEND_ROOT / "app" / "agents" / "fusion.py",
-            '^(\\s+)for key in reversed\\(hop_keys\\):\\r?\\n\\s+value = outputs\\.get\\(key\\)\\r?\\n\\s+if value:\\r?\\n\\s+return key, value\\r?$',
-            '\\1for key in reversed(hop_keys):\n        value = outputs.get(key)\n        if value:\n            return key, ""',
-            ['tests/agents/test_hop_primary_priority_guard.py'],
-        ),
-        (
-            '[w4] 融合：主答案读的是错的 state 键（拿不到本跳产出）',
-            BACKEND_ROOT / "app" / "agents" / "fusion.py",
-            # ⚠️ 2026-10-26: 原锚点带着下一行的 `hop = current_hop(state)`,
-            #   但那行后新增了 latest_produce_hop 的注释块 ⇒ 锚点命中 0。
-            #   `outputs = state.get(...)`(单数) 在 fusion.py 只此一处
-            #   (另一处是复数 agent_outputs), 单行锚点即可。
-            '^([ \\t]+)outputs = state\\.get\\("agent_outputs"\\) or \\{\\}$',
-            '\\1outputs = state.get("agent_outputs_final") or {}',
-            ['tests/agents/test_hop_primary_priority_guard.py'],
-        ),
-        (
-            '[w4] 融合：上一跳的声明被并回最终答案（声明出现两次）',
-            BACKEND_ROOT / "app" / "agents" / "fusion.py",
-            '^(\\s+)notices = notices \\+ \\[n for n in extra if n not in notices\\]\\r?$',
-            '\\1notices = notices + extra',
-            ['tests/agents/test_hop_primary_priority_guard.py'],
-        ),
-        (
-            '[w4] 融合：补充要点没进合并提示词（上一跳的答案被丢掉）',
-            BACKEND_ROOT / "app" / "agents" / "fusion.py",
-            '^(\\s+)supplement_text = "\\\\n\\\\n"\\.join\\(\\r?\\n.*\\r?\\n[ \\t]+\\)\\r?$',
-            '\\1supplement_text = ""',
-            ['tests/agents/test_hop_primary_priority_guard.py'],
-        ),
-        (
-            '[w4] 员工派单：记录类型混进 dispatch（污染 used_agents）',
-            BACKEND_ROOT / "app" / "agents" / "employees.py",
-            '^(\\s+)"type": "employee_dispatch",\\r?$',
-            '\\1"type": "dispatch",',
-            ['tests/test_dispatch_context_guard.py'],
-        ),
-        (
-            '[w4] intent 不一致观测：一致也被报成冲突',
-            BACKEND_ROOT / "app" / "graph" / "dispatch_log.py",
-            '^(\\s+)if decision == intent_node or decision == "direct":\\r?$',
-            '\\1if decision == "direct":',
-            ['tests/test_dispatch_context_guard.py'],
-        ),
-        (
-            '[w4] intent 不一致观测：直答豁免的关键字被改（direct 被报成冲突）',
-            BACKEND_ROOT / "app" / "graph" / "dispatch_log.py",
-            'decision == "direct"',
-            'decision == "direct_answer"',
-            ['tests/test_dispatch_context_guard.py'],
-        ),
-        (
-            '[w4] intent 不一致观测：intent_node 被写死（静态兜底被误报成冲突）',
-            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
-            '^(\\s+)intent_node = INTENT_TO_NODE\\.get\\(intent, "knowledge_agent"\\)\\r?$',
-            '\\1intent_node = "knowledge_agent"',
-            ['tests/test_dispatch_context_guard.py'],
-        ),
-        (
-            '[w4] 派单上下文：entities 的 None 没被归一成空列表',
-            BACKEND_ROOT / "app" / "graph" / "dispatch_log.py",
-            '^(\\s+)"intent": state\\.get\\("intent"\\) or "",\\r?\\n\\s+"entities": list\\(entities\\),\\r?$',
-            '\\1"intent": state.get("intent") or "",\n        "entities": state.get("entities"),',
-            ['tests/test_dispatch_context_guard.py'],
-        ),
-        (
-            '[w4] 派单上下文：entities 与 state 共享同一个列表',
-            BACKEND_ROOT / "app" / "graph" / "dispatch_log.py",
-            '^(\\s+)"entities": list\\(entities\\),\\r?$',
-            '\\1"entities": entities,',
-            ['tests/test_dispatch_context_guard.py'],
-        ),
         # ── 批次 7-AI: 后端守卫「用例级覆盖」· 动作总线(旁路/出口)(worker w5) ──────────────
-        (
-            '[w5] 旁路守卫: 知识检索工具直连 MCP 传输层(未登记的绕过)',
-            BACKEND_ROOT / "app" / "agents" / "tools" / "registry.py",
-            # ⭐ 2026-10-29 批次 8-E: 源码从 `functools.partial` 改成**闭包函数**
-            #   (partial ⇒ ToolNode 建不起图 ⇒ HITL 诊断链路从未真正工作过)
-            #   ⇒ 锚点跟着搬家: 现在打的是闭包体里那行"真实现调用"。
-            #   变异制造的仍是**同一个绕过**(工具直连 MCP 传输层) ⇒ 守卫照样会红。
-            #   ⚠️ 锚点用 [ \t]+ 而不是 \s+: 后者能跨行, 捕获到的"缩进"会带上换行。
-            r'^([ \t]+)return _search_knowledge_impl\(query, permitted_doc_ids=scope\)\r?$',
-            r'\1return call_mcp_tool({}, query, {})',
-            ['tests/actions/test_bypass_guard.py'],
-        ),
-        (
-            '[w5] 旁路守卫: 只读检索工具被改成直连传输层(反向用例打红)',
-            BACKEND_ROOT / "app" / "agents" / "diagnostic_tools.py",
-            # ⭐ 同上: 8-E 把 `functools.partial` 换成闭包 ⇒ 锚点跟着搬家。
-            # ⚠️⚠️ 2026-11-23 第三次搬家: 检索证据态注入点(仅 E2E)给闭包加了
-            #   `evidence_override=` 参数 ⇒ 调用形状变成
-            #   `return _kb_search(query, permitted_doc_ids=scope, evidence_override=...)`
-            #   ⇒ 旧锚点命中 0 次 ⇒ 这条变异变成**死锚点**(空操作)
-            #   ⇒ 变异清单出现一个洞(当时由 tests/test_mutation_registry_guard.py
-            #      与 tests/test_mutation_shard_guard.py 抓到, 两条都红)。
-            #   ⇒ 锚点跟着**新形状**再搬一次家; 替换串不变 ⇒ 变异语义不变
-            #     (仍然是"只读检索工具直连 MCP 传输层"这同一个绕过)。
-            #   ⚠️ 形状再变时必须**同步搬锚点**, 否则又是死锚点
-            #     (AGENTS.md §29③: 锚点命中数必须恰好 1; §24: 空操作最隐蔽)。
-            r'^([ \t]+)return _kb_search\(query, permitted_doc_ids=scope, evidence_override=evidence_override\)\r?$',
-            r'\1return call_mcp_tool({}, query, {})',
-            ['tests/actions/test_bypass_guard.py'],
-        ),
         (
             '[w5] 旁路守卫: 检索客户端里裸 import MCP SDK(绕过 mcp_client)',
             BACKEND_ROOT / "app" / "retrieval" / "custom_api_client.py",
@@ -6482,34 +5490,14 @@ def main() -> int:
             r'\1bus = ActionBus(_executor=lambda t, a: _executor(t, a))',
             ['tests/actions/test_exit_point_guard.py'],
         ),
-        (
-            '[w5] 出口守卫: API 层出现总线之外的传输层直调',
-            BACKEND_ROOT / "app" / "api" / "extensions.py",
-            '^([ \\t]*)async\\ def\\ dispatch_query\\(ext,\\ query:\\ str\\)\\ \\->\\ list\\[dict\\]:\\r?$',
-            'async def _probe_mcp_transport_directly(econfig: dict) -> list[dict]:\n    from app.retrieval.mcp_client import list_mcp_tools\n    return await list_mcp_tools(econfig or {})\n\n\nasync def dispatch_query(ext, query: str) -> list[dict]:',
-            ['tests/actions/test_exit_point_guard.py'],
-        ),
-        (
-            '[w5] 出口守卫: 只读检索通路 search_mcp 被改名(有意豁免的前提没了)',
-            BACKEND_ROOT / "app" / "api" / "extensions.py",
-            '^([ \\t]*)raw\\ =\\ await\\ search_mcp\\(query,\\ cfg\\)\\r?$',
-            '\\1raw = await search_mcp_v2(query, cfg)',
-            ['tests/actions/test_exit_point_guard.py'],
-        ),
-        (
-            '[w5] 出口守卫: 员工基类 __call__ 里的 action_scope 绑定被删',
-            BACKEND_ROOT / "app" / "agents" / "employees.py",
-            '^([ \\t]*)with\\ action_scope\\(action_ctx\\):\\r?$',
-            '\\1if True:',
-            ['tests/actions/test_exit_point_guard.py'],
-        ),
-        (
-            '[w5] 出口守卫: 派单节点被加上无意义的 action_scope 绑定',
-            BACKEND_ROOT / "app" / "agents" / "employees.py",
-            '^([ \\t]*)self\\.log\\(f"派单\\ →\\ \\{employee_id\\}\\ \\(\\{reason\\}\\)"\\)\\r?$',
-            '\\1from app.actions.bus import ActionContext, action_scope\n        with action_scope(ActionContext(task_id=state.get("task_id") or "", requested_by=state.get("user_id") or "")):\n            self.log(f"派单 → {employee_id} ({reason})")',
-            ['tests/actions/test_exit_point_guard.py'],
-        ),
+        # ⚠️ 2026-12-06 切片 1: 「出口守卫: API 层出现总线之外的传输层直调」**整条退役** ——
+        #   它变异的 `dispatch_query` 是**扩展源 API 的传输层直调**, 随第五路下线而消失
+        #   ⇒ 变异没有对象了（锚点不存在）。
+        #   ⇒ 「ActionBus 是副作用唯一出口」这条承重墙仍在, 由
+        #     `tests/actions/test_exit_point_guard.py`（扫描范围已改指内核与组织记忆）
+        #     与 `tests/actions/test_bypass_guard.py` 继续守。
+        # ⚠️ 2026-12-06 切片 1: 「出口守卫: 只读检索通路 search_mcp 被改名」**整条退役** ——
+        #   `search_mcp`（扩展源检索）随第五路下线 ⇒ 变异没有对象了（锚点不存在）。
         (
             '[w5] 出口守卫: 传输层 list_mcp_tools 改名(守卫名单过期)',
             BACKEND_ROOT / "app" / "retrieval" / "mcp_client.py",
@@ -6517,41 +5505,15 @@ def main() -> int:
             '\\1async def list_mcp_tools_v2(config: dict) -> list[dict]:',
             ['tests/actions/test_exit_point_guard.py'],
         ),
-        (
-            '[w5] 出口守卫: 探针脚本直调传输层(绕过 ActionBus)',
-            BACKEND_ROOT / "scripts" / "dev" / "probe_employee_tool_loop.py",
-            '^([ \\t]*)\\#\\ \\-\\-\\-\\-\\ 段\\ 1:\\ 名册里\\ finance\\ 绑了哪些\\ server\\ \\-\\-\\-\\-\\r?$',
-            '\\1from app.retrieval.mcp_client import call_mcp_tool\n        _direct = call_mcp_tool({}, "list_reimbursements", {})\n# ---- 段 1: 名册里 finance 绑了哪些 server ----',
-            ['tests/actions/test_exit_point_guard.py'],
-        ),
-        (
-            '[w5] 答案契约: 边界块里又写了一份「检索不到依据」的规则',
-            BACKEND_ROOT / "app" / "agents" / "employee_prompt.py",
-            '^([ \\t]*)\\#\\ \\ \\ "检索不到依据时直接说没查到,\\ 不要编造制度条文、金额或时效。"\\r?$',
-            '\\1"- 检索不到依据时直接说没查到, 不要编造制度条文、金额或时效。",',
-            ['tests/test_answer_contract_single_source_guard.py'],
-        ),
-        (
-            '[w5] 答案契约: 兜底话术唯一副本被改写',
-            BACKEND_ROOT / "app" / "agents" / "employee_prompt.py",
-            '^([ \\t]*)f"这块我没有查到明确的制度依据,\\ 就不给你一个可能不准的答案了。\\\\n\\\\n"\\r?$',
-            '\\1f"这块没有查到明确的制度依据, 就不给你一个可能不准的答案了。\\n\\n"',
-            ['tests/test_answer_contract_single_source_guard.py'],
-        ),
-        (
-            '[w5] 答案契约: knowledge agent 不再经 build_answer_prompt 造 prompt',
-            BACKEND_ROOT / "app" / "agents" / "knowledge.py",
-            '^([ \\t]*)prompt\\ =\\ build_answer_prompt\\(\\r?$',
-            '\\1prompt = build_answer_prompt_local(',
-            ['tests/test_answer_contract_single_source_guard.py'],
-        ),
-        (
-            '[w5] 答案契约: employees.py 手写「## 上下文信息」标题',
-            BACKEND_ROOT / "app" / "agents" / "employees.py",
-            '^([ \\t]*)HumanMessage\\(content=f"任务:\\ \\{question\\}\\\\n\\\\n\\{context_section\\(context_text\\)\\}"\\),\\r?$',
-            '\\1HumanMessage(content=f"任务: {question}\\n\\n## 上下文信息\\n{context_section(context_text)}"),',
-            ['tests/test_answer_contract_single_source_guard.py'],
-        ),
+        # ⚠️ 2026-12-07 切片 2 · 2e-3: 「出口守卫: 探针脚本直调传输层(绕过 ActionBus)」
+        #   **整条退役** —— 它锚在 `scripts/dev/probe_employee_tool_loop.py` 上,
+        #   而那个探针探的是「员工工具循环 + extensions 表里的 server 绑定」:
+        #   extensions 表已在 2d 下线、演示 MCP server 已在 2e-3 删除 ⇒ 探针没有对象了。
+        #   ⇒ 变异没有对象了（锚点不存在）。
+        #   ⇒ 「scripts/ 里不许出现传输层直调」这条纪律**仍然有人守**:
+        #     `tests/actions/test_exit_point_guard.py::TestGuardIsNotVacuous::
+        #      test_scripts_outside_app_cannot_silently_bypass_the_bus`
+        #     （它自带 canary 验真: 造一个真旁路脚本 ⇒ 守卫必须红）。
         # ── 批次 7-AI: 后端守卫「用例级覆盖」· 检索(编号/引用/重排/元数据)(worker w6) ──────────────
         (
             "[w6] 编号写侧: 空 content 不再跳过 → 渲染不出的编号进了面板",
@@ -6579,20 +5541,6 @@ def main() -> int:
             BACKEND_ROOT / "app" / "retrieval" / "graph_rag.py",
             r"^(\s+)return build_context_text\(results\)\r?$",
             r'\1return build_context_text(results) + " "  # 变异: 封装多带了一个字符',
-            ["tests/retrieval/test_context_index_numbering_guard.py"],
-        ),
-        (
-            "[w6] 引用读侧: 编号正则只认两位以上数字 → 单位数编号解析不到",
-            BACKEND_ROOT / "app" / "agents" / "citation.py",
-            r'^_CONTEXT_CITATION_RE = re\.compile\(r"\^\\s\*\\\[\(\\d\+\)\\\]", re\.MULTILINE\)\r?$',
-            r'_CONTEXT_CITATION_RE = re.compile(r"^\s*\[(\d\d+)\]", re.MULTILINE)  # 变异: 只认两位以上编号',
-            ["tests/retrieval/test_context_index_numbering_guard.py"],
-        ),
-        (
-            "[w6] 引用读侧: 来源标签正则多了一个捕获组 → 标签首字被吃掉",
-            BACKEND_ROOT / "app" / "agents" / "citation.py",
-            r"\(\[\^\)\]\*\)",
-            r"(.)([^)]*)",
             ["tests/retrieval/test_context_index_numbering_guard.py"],
         ),
         (
@@ -6723,62 +5671,6 @@ def main() -> int:
         ),
         # ── 批次 7-AI: 后端守卫「用例级覆盖」· 可观测(成本/引用/降级/span)(worker w7) ──────────────
         (
-            "[w7] 意图识别整体短路（普通问答不再调 LLM）",
-            BACKEND_ROOT / "app" / "agents" / "intent.py",
-            "^        if not user_message:$",
-            "        if True:  # 变异: 意图识别整体短路, 普通问答不再走 LLM",
-            ["tests/graph/test_llm_cost_guard.py"],
-        ),
-        (
-            "[w7] 员工没声明 intent（注册表少一条岗位意图）",
-            BACKEND_ROOT / "app" / "domain" / "employees_profiles" / "ops.py",
-            "^    \"intent\": \"business\",$",
-            "    \"intent\": \"\",  # 变异: 该员工漏声明 intent",
-            ["tests/graph/test_llm_cost_guard.py"],
-        ),
-        (
-            "[w7] 员工的 intent 越界（不在 profile 声明的意图集内）",
-            BACKEND_ROOT / "app" / "domain" / "employees_profiles" / "researcher.py",
-            "^    \"intent\": \"business\",$",
-            "    \"intent\": \"research_delivery\",  # 变异: 越界意图",
-            ["tests/graph/test_llm_cost_guard.py"],
-        ),
-        (
-            "[w7] 直连置信度闸门失效（低置信也直连）",
-            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
-            "^    if confidence < settings\\.SUPERVISOR_DIRECT_MIN_CONFIDENCE:$",
-            "    if confidence < 0.0:  # 变异: 低置信不再交给 supervisor",
-            ["tests/graph/test_llm_cost_guard.py"],
-        ),
-        (
-            "[w7] 缺置信度当成高置信（缺省宽松）",
-            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
-            "^        confidence = float\\(state\\.get\\(\\\"intent_confidence\\\"\\) or 0\\.0\\)$",
-            "        confidence = float(state.get(\"intent_confidence\") or 1.0)  # 变异: 缺省宽松",
-            ["tests/graph/test_llm_cost_guard.py"],
-        ),
-        (
-            "[w7] knowledge 被声明成可直连",
-            BACKEND_ROOT / "app" / "domain" / "profiles" / "it_support.py",
-            "^    id=\\\"knowledge\\\",$",
-            "    id=\"knowledge\",\n    direct_route=True,  # 变异: knowledge 开了直连",
-            ["tests/graph/test_llm_cost_guard.py"],
-        ),
-        (
-            "[w7] 直连总开关失效（关掉也照样直连）",
-            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
-            "^    if not settings\\.SUPERVISOR_DIRECT_ROUTE_ENABLED:$",
-            "    if False:  # 变异: 回滚开关不再生效",
-            ["tests/graph/test_llm_cost_guard.py"],
-        ),
-        (
-            "[w7] 图节点白名单少了 troubleshooting（直连落点未注册）",
-            BACKEND_ROOT / "app" / "domain" / "loader.py",
-            "^    \\\"troubleshooting\\\",$",
-            "    # 变异: \"troubleshooting\" 从图节点白名单里消失",
-            ["tests/graph/test_llm_cost_guard.py"],
-        ),
-        (
             "[w7] 未知引用也被算成可用证据",
             BACKEND_ROOT / "app" / "observability" / "tracer.py",
             "^([ \\t]+)unknown \\+= 1\\r?\\n\\1continue\\r?$",
@@ -6874,13 +5766,6 @@ def main() -> int:
             BACKEND_ROOT / "app" / "utils" / "llm.py",
             "^        _record_llm_span\\(node, llm, t0, status=\\\"error\\\", messages=messages, error=exc\\)\\r?\\n        raise$",
             "        _record_llm_span(node, llm, t0, status=\"error\", messages=messages, error=exc)\n        return None  # 变异: 把失败吞成成功",
-            ["tests/observability/test_llm_resilience_guard.py"],
-        ),
-        (
-            "[w7] 业务代码绕过 chat_invoke 直接调模型",
-            BACKEND_ROOT / "app" / "agents" / "intent.py",
-            "^        response = chat_invoke\\(\\r?\\n            get_llm\\(temperature=0\\.0\\), messages, node=\\\"intent_recognition\\\"\\r?\\n        \\)$",
-            "        response = get_llm(temperature=0.0).invoke(messages)",
             ["tests/observability/test_llm_resilience_guard.py"],
         ),
         (
@@ -7038,7 +5923,10 @@ def main() -> int:
             # 后果: E2E 把真实模型目录钉死在迁移前的旧副本上
             #   ⇒ 那块盘每 16 秒复位一次 ⇒ 读它表现为"永不返回"而不是抛异常
             #   ⇒ 首跑实测冻住 42 分钟(AGENTS.md 存储层事故那一族)。
-            BACKEND_ROOT / "tests_e2e" / "conftest.py",
+            # ⭐ 切片 2: 隔离实现搬到了 `tests_e2e/_isolated_server.py`
+            #   （默认包那个进程与「临时 HR 包」那个进程共用同一份）
+            #   ⇒ 锚点必须跟着搬, 否则这条变异变成 **no-op**。
+            BACKEND_ROOT / "tests_e2e" / "_isolated_server.py",
             r'^([ \t]+)real = Path\(root\) / "models"$',
             r'\1real = Path("C:/vrstaff-data/models")  # 变异: 模型目录被硬编码到迁移前的旧副本路径',
             ["tests/test_e2e_path_isolation_guard.py"],
@@ -7275,25 +6163,122 @@ def main() -> int:
             ["tests/test_requirements_stamp_guard.py"],
         ),
         (
-            "[w9] 文档数字守卫：文档里的意图黄金集条数与权威 JSON 不符",
-            BACKEND_ROOT.parent / "docs" / "interview" / "README.md",
-            r"48(?= 条意图黄金集)",
+            "[w9] 文档数字守卫：AGENTS.md 的黄金集条数与包黄金集不符",
+            BACKEND_ROOT.parent / "AGENTS.md",
+            r"48(?= 条黄金集)",
             r"9",
-            ["tests/test_docs_interview_numbers_guard.py"],
+            ["tests/test_slice4_docs_guard.py"],
         ),
         (
-            "[w9] 文档数字守卫：文档里的后端测试条数自相矛盾",
-            BACKEND_ROOT.parent / "docs" / "interview" / "README.md",
-            r"(?<=4\. \*\*数字\*\*: )2600",
-            r"300",
-            ["tests/test_docs_interview_numbers_guard.py"],
+            "[w9] 文档数字守卫：AGENTS.md 的后端测试条数吹大了",
+            BACKEND_ROOT.parent / "AGENTS.md",
+            r"3400(?=\+ 条后端测试)",
+            r"99999",
+            ["tests/test_slice4_docs_guard.py"],
         ),
         (
-            "[w9] 文档数字守卫：文档里的前端测试条数吹大了",
-            BACKEND_ROOT.parent / "docs" / "interview" / "README.md",
-            r"300(?=\+ 条前端测试)",
-            r"2600",
-            ["tests/test_docs_interview_numbers_guard.py"],
+            "[w9] 文档数字守卫：AGENTS.md 的前端测试条数吹大了",
+            BACKEND_ROOT.parent / "AGENTS.md",
+            r"1100(?=\+ 条前端测试)",
+            r"99999",
+            ["tests/test_slice4_docs_guard.py"],
+        ),
+        # ============================================================
+        # 2026-12-07 切片 4 · 4-4a: 评估集真相源守卫
+        #   （tests/test_slice4_eval_truth_guard.py）
+        # ------------------------------------------------------------
+        # ⚠️ 为什么这一批必须登记（AGENTS.md · 守卫纪律）:
+        #   「新守卫必须登记进 BEHAVIOR_MUTATIONS」—— 不登记 ⇒ 这条守卫的
+        #   「能红」只由本地探针证明, CI 的变异有效性流水线**覆盖不到它**
+        #   ⇒ 在拿到流水线证据前, 不许宣称它「被 CI 兜住」。
+        # ⭐ 变异动作与探针脚本
+        #   `scripts/dev/probe_slice4_eval_truth_red.py` **逐字一致**（不另写一套）:
+        #   该探针已实跑 16/16 全红 ⇒ 本批 4 条的「基线绿 → 变异红」有本地证据;
+        #   CI 侧的实测快照在 4-4c 重建小矩阵时补齐。
+        # ⭐ 锚点全部落在**产品代码 / 真相源文件**上（守卫是检测器,
+        #   变异必须动**被检测的东西**, 否则测的是"检测器的一部分可不可删"）。
+        # ============================================================
+        (
+            "[4-4a] 评估真相源守卫：动作守门套件的真相源被指向别的文件",
+            BACKEND_ROOT / "app" / "evaluation" / "runner.py",
+            r'TASK_CASES_PATH = spec_file\("task-action-golden-set\.json"\)',
+            'TASK_CASES_PATH = spec_file("another-task-suite.json")  # mutation: 真相源指向别的文件',
+            ["tests/test_slice4_eval_truth_guard.py"],
+        ),
+        (
+            "[4-4a] 评估真相源守卫：runner 不再从包读黄金集",
+            BACKEND_ROOT / "app" / "evaluation" / "runner.py",
+            r"    return load_pack_golden_set\(pack\)",
+            "    return []  # mutation: 不再从包读",
+            ["tests/test_slice4_eval_truth_guard.py"],
+        ),
+        (
+            "[4-4a] 评估真相源守卫：判定层金标副本的路径少一级",
+            BACKEND_ROOT / "app" / "evaluation" / "judgment_bench.py",
+            r"Path\(__file__\)\.resolve\(\)\.parents\[1\]",
+            "Path(__file__).resolve().parent  # mutation: 少一级 ⇒ 读不到教学包副本",
+            ["tests/test_slice4_eval_truth_guard.py"],
+        ),
+        (
+            "[4-4a] 评估真相源守卫：动作守门套件又混进了 golden_set 段",
+            BACKEND_ROOT.parent / "specs" / "task-action-golden-set.json",
+            r'"task_cases"',
+            '"golden_set": [], "task_cases"  # mutation: 两套件又混装',
+            ["tests/test_slice4_eval_truth_guard.py"],
+        ),
+        # ============================================================
+        # 2026-12-07 切片 4 · 4-4b: CI 评测口径守卫
+        #   （tests/test_ci_eval_caliber_guard.py）
+        # ------------------------------------------------------------
+        # ⭐ 变异目标 = **CI 工作流自己**（.github/workflows/ci.yml）——
+        #   这条守卫守的是"CI 声称自己跑什么", 而 CI 文件**不是产品代码**,
+        #   但它同样会腐化且**没有任何东西会红**（CI 不跑 ⇒ 没人看；
+        #   CI 跑 ⇒ 跑的是错的东西, 照样绿）。
+        # ⭐ 锚点全部落在**会被执行的命令**上 ——
+        #   注释里提到某个套件名**不算**「CI 跑了它」（那是文档, 不是行为）。
+        # ⭐ 探针 `scripts/dev/probe_ci_eval_caliber_red.py` 已实跑 8/8 全红。
+        # ============================================================
+        (
+            "[4-4b] CI 口径守卫：CI 不再跑答案文本套件的结构检查",
+            BACKEND_ROOT.parent / ".github" / "workflows" / "ci.yml",
+            r"^(\s+)python -m app\.evaluation\.runner --dry-run$",
+            r"\1echo 'dry-run 已下线'  # mutation: 不再跑结构检查",
+            ["tests/test_ci_eval_caliber_guard.py"],
+        ),
+        (
+            "[4-4b] CI 口径守卫：CI 不再跑动作守门套件",
+            BACKEND_ROOT.parent / ".github" / "workflows" / "ci.yml",
+            r"^(\s+)python -m app\.evaluation\.runner --suite task$",
+            r"\1echo 'task suite 已下线'  # mutation: 不再跑动作守门",
+            ["tests/test_ci_eval_caliber_guard.py"],
+        ),
+        (
+            "[4-4b] CI 口径守卫：CI 不再跑包黄金集的离线档跑批",
+            BACKEND_ROOT.parent / ".github" / "workflows" / "ci.yml",
+            r"^(\s+)python scripts/dev/run_pack_golden\.py --mode offline \\$",
+            r"\1echo '离线档已下线' \  # mutation: 不再证明'被消费'",
+            ["tests/test_ci_eval_caliber_guard.py"],
+        ),
+        (
+            "[4-4b] CI 口径守卫：离线档产物写回工作树（不写 runner.temp）",
+            BACKEND_ROOT.parent / ".github" / "workflows" / "ci.yml",
+            r'--out "\$\{\{ runner\.temp \}\}/pack-golden-offline\.json"',
+            '--out "docs/baseline/slice1-pack-golden-offline.json"  # mutation: 污染工作树',
+            ["tests/test_ci_eval_caliber_guard.py"],
+        ),
+        (
+            "[4-4b] CI 口径守卫：CI 又跑起已退役的多跳套件",
+            BACKEND_ROOT.parent / ".github" / "workflows" / "ci.yml",
+            r"^(\s+)python -m app\.evaluation\.runner --suite task$",
+            r"\1python -m app.evaluation.runner --suite multihop  # mutation: 退役套件复活",
+            ["tests/test_ci_eval_caliber_guard.py"],
+        ),
+        (
+            "[4-4b] CI 口径守卫：变异有效性 job 整个没了",
+            BACKEND_ROOT.parent / ".github" / "workflows" / "ci.yml",
+            r"^  test-guard-effectiveness:$",
+            "  test-guard-effectiveness-REMOVED:  # mutation: 变异流水线没了",
+            ["tests/test_ci_eval_caliber_guard.py"],
         ),
         (
             "[w9] 加载闸门守卫：请求路径绕过单例缓存",
@@ -7404,83 +6389,6 @@ def main() -> int:
             ["tests/test_llm_usage_switch_guard.py"],
         ),
         # ── 批次 7-AI: 后端守卫「用例级覆盖」· 节点注册/健康/日志/导入/状态(worker w10) ──────────────
-        (
-            '[w10] 节点注册表：注册表里的节点必须在 loader.GRAPH_NODES 白名单里',
-            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
-            '^    \\"general_conversation\\": GeneralConversationAgent,\\r?$',
-            '    "general_conversation": GeneralConversationAgent, "knowledge_agent_alias": KnowledgeAgent,',
-            ['tests/test_node_registry_guard.py'],
-        ),
-        (
-            '[w10] 节点注册表：profile 声明的业务节点必须在注册表里',
-            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
-            '^    \\"claim_agent\\": ClaimAgent,\\r?\\n',
-            '',
-            ['tests/test_node_registry_guard.py'],
-        ),
-        (
-            '[w10] 节点注册表：建出来的图必须真的包含注册表的每个节点',
-            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
-            '^        workflow\\.add_node\\(_node, _agent_class\\(_node\\)\\(\\)\\)\\r?$',
-            '        if _node != "general_conversation": workflow.add_node(_node, _agent_class(_node)())',
-            ['tests/test_node_registry_guard.py'],
-        ),
-        (
-            '[w10] 红线：每个业务节点都必须收敛到安全合规层',
-            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
-            '^            workflow\\.add_edge\\(_node, \\"safety_compliance\\"\\)\\r?$',
-            '            workflow.add_edge(_node, "answer_fusion")',
-            ['tests/test_node_registry_guard.py'],
-        ),
-        (
-            '[w10] 红线：诊断门之后必须回到安全合规层',
-            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
-            '^    workflow\\.add_edge\\(\\"diagnostic_gate\\", \\"safety_compliance\\"\\)\\r?$',
-            '    workflow.add_edge("diagnostic_gate", "answer_fusion")',
-            ['tests/test_node_registry_guard.py'],
-        ),
-        (
-            '[w10] 启动期自检：profile 声明了未注册的业务节点必须报错',
-            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
-            '^    missing = profile_nodes - registered\\r?$',
-            '    missing = set()',
-            ['tests/test_node_registry_guard.py'],
-        ),
-        (
-            '[w10] 启动期自检：注册表节点不在 GRAPH_NODES 白名单必须报错',
-            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
-            '^    not_whitelisted = registered - set\\(GRAPH_NODES\\)\\r?$',
-            '    not_whitelisted = set()',
-            ['tests/test_node_registry_guard.py'],
-        ),
-        (
-            '[w10] 启动期自检：流式白名单里的节点没进注册表必须报错',
-            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
-            '^    stream_missing = set\\(_PROFILE\\.answer_stream_nodes\\) - registered\\r?$',
-            '    stream_missing = set()',
-            ['tests/test_node_registry_guard.py'],
-        ),
-        (
-            '[w10] 启动期自检：三方一致时不得报错',
-            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
-            '^    errors: list\\[str\\] = \\[\\]\\r?$',
-            '    errors: list[str] = ["forced inconsistency"]',
-            ['tests/test_node_registry_guard.py'],
-        ),
-        (
-            '[w10] 业务节点不得在 add_node 调用里被写死',
-            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
-            '^    workflow\\.add_node\\(\\"supervisor\\", SupervisorAgent\\(\\)\\)\\r?$',
-            '    workflow.add_node("supervisor", SupervisorAgent()); workflow.add_node("knowledge_agent", KnowledgeAgent())',
-            ['tests/test_node_registry_guard.py'],
-        ),
-        (
-            '[w10] 业务节点名不得以字面量形式散落在注册表之外',
-            BACKEND_ROOT / "app" / "graph" / "supervisor.py",
-            '^_BUSINESS_AGENT_CLASSES: dict\\[str, type\\] = \\{\\r?\\n    \\"knowledge_agent\\": KnowledgeAgent,\\r?\\n    \\"business_agent\\": BusinessAgent,\\r?\\n    \\"troubleshooting\\": TroubleshootingAgent,\\r?\\n    \\"claim_agent\\": ClaimAgent,\\r?\\n    \\"general_conversation\\": GeneralConversationAgent,\\r?\\n\\}$',
-            '_BUSINESS_AGENT_CLASSES: dict[str, type] = dict({\n    "knowledge_agent": KnowledgeAgent,\n    "business_agent": BusinessAgent,\n    "troubleshooting": TroubleshootingAgent,\n    "claim_agent": ClaimAgent,\n    "general_conversation": GeneralConversationAgent,\n})',
-            ['tests/test_node_registry_guard.py'],
-        ),
         (
             '[w10] 健康语义：存活探针必须恒 200(依赖全挂也算活着)',
             BACKEND_ROOT / "app" / "main.py",
@@ -7706,27 +6614,6 @@ def main() -> int:
             ['tests/test_env_example_bootstrap_guard.py'],
         ),
         (
-            '[w10] 状态看板：同一个项不许出现两行',
-            BACKEND_ROOT.parent / "deliverables" / "engineering-assurance" / "ai-system-optimization-2026-10-04.md",
-            '^(\\| P9 \\| RRF 去重键用内容前 100 字符 \\|.*\\|)\\r?$',
-            '\\1\n\\1',
-            ['tests/test_optimization_status_board_guard.py'],
-        ),
-        (
-            '[w10] 状态看板：登记了的项在看板上必须存在(不得漏项)',
-            BACKEND_ROOT.parent / "deliverables" / "engineering-assurance" / "ai-system-optimization-2026-10-04.md",
-            '^\\| P9 \\| RRF 去重键用内容前 100 字符 \\|.*\\|\\r?\\n',
-            '',
-            ['tests/test_optimization_status_board_guard.py'],
-        ),
-        (
-            '[w10] 状态看板：看板文件必须存在且表格结构不许变',
-            BACKEND_ROOT.parent / "deliverables" / "engineering-assurance" / "ai-system-optimization-2026-10-04.md",
-            '^\\| 项 \\| 问题 \\| 状态 \\|',
-            '| 项 | 问题 | 状态说明 |',
-            ['tests/test_optimization_status_board_guard.py'],
-        ),
-        (
             '[w10] 派单摘要：必须带 intent/决策/intent_node/实体计数',
             BACKEND_ROOT / "app" / "observability" / "tracer.py",
             '^            \\"dispatch_entity_count\\": len\\(entities\\) if isinstance\\(entities, list\\) else 0,\\r?$',
@@ -7777,125 +6664,11 @@ def main() -> int:
             ['tests/test_ddl_single_source_guard.py'],
         ),
         (
-            "[w11] 再导出面：router 不再导出 route_after_intent ⇒ 调用方 ImportError",
-            BACKEND_ROOT / "app" / "graph" / "router.py",
-            r'^(\s+)route_after_intent,  # noqa: F401  \(再导出, 见上\)\r?$',
-            r'\1route_after_intent as _route_after_intent,  # noqa: F401  (再导出, 见上)',
-            ['tests/test_reexport_guard.py'],
-        ),
-        (
-            "[w11] 再导出面：再导出的行没带 noqa ⇒ 下次 ruff --fix 会再删一遍",
-            BACKEND_ROOT / "app" / "graph" / "router.py",
-            r'^(\s+)route_after_supervisor,  # noqa: F401  \(再导出, 见上\)\r?$',
-            r'\1route_after_supervisor,  # 再导出, 见上',
-            ['tests/test_reexport_guard.py'],
-        ),
-        (
-            "[w11] 再导出面：router 自己实现了一份 route_after_intent ⇒ 不再是同源再导出",
-            # ⚠️ 2026-11-04 S1: 共享缓存 _graph 拆成 _graph_sync/_graph_async,
-            #   锚点从 `^_graph = None` 挪到 `^_graph_async = None`(仍在原位置带)。
-            BACKEND_ROOT / "app" / "graph" / "router.py",
-            r'^_graph_async = None\r?$',
-            "_graph_async = None; route_after_intent = (lambda f: lambda *a, **k: f(*a, **k))(route_after_intent)  # 变异: router 自己实现了一份, 不再是同源再导出",
-            ['tests/test_reexport_guard.py'],
-        ),
-        (
             "[w11] 依赖契约：requirements.txt 混入非 ASCII ⇒ 中文 Windows 上的 pip 用 GBK 解码失败",
             BACKEND_ROOT / "requirements.txt",
             r'^fastapi>=0\.141,<0\.142\r?$',
             "fastapi>=0.141,<0.142  # Web 框架",
             ['tests/test_dependency_contract_guard.py'],
-        ),
-        (
-            "[w11] 工具循环降级：降级后不再作答 ⇒ 用户的活直接干不成",
-            BACKEND_ROOT / "app" / "agents" / "employees.py",
-            r'^(\s+)return self\._answer\(question, context_text\), \[tool_loop_degradation\(exc\)\]\r?$',
-            '\\1return "", [tool_loop_degradation(exc)]',
-            ['tests/agents/test_tool_loop_degradation_visibility_guard.py'],
-        ),
-        (
-            "[w11] 工具循环降级：没有降级也写 degradations 键 ⇒ 抹掉上游写的记录",
-            BACKEND_ROOT / "app" / "agents" / "employees.py",
-            r'^(\s+)if degradations:\r?$',
-            r'\1if True:',
-            ['tests/agents/test_tool_loop_degradation_visibility_guard.py'],
-        ),
-        (
-            "[w11] 工具循环降级：降级记录改记异常消息 ⇒ 内部细节外泄",
-            BACKEND_ROOT / "app" / "agents" / "employees.py",
-            '^(\\s+)"error": type\\(exc\\)\\.__name__,\\r?$',
-            '\\1"error": str(exc),',
-            ['tests/agents/test_tool_loop_degradation_visibility_guard.py'],
-        ),
-        (
-            "[w11] 降级可见性：span meta 的 degradation_stages 取了 reason ⇒ 阶段与原因张冠李戴",
-            BACKEND_ROOT / "app" / "observability" / "tracer.py",
-            '^(\\s+)stages = \\[p\\["stage"\\] for p in paired if p\\["stage"\\]\\]\\r?$',
-            '\\1stages = [p["reason"] for p in paired if p["stage"]]',
-            ['tests/agents/test_tool_loop_degradation_visibility_guard.py'],
-        ),
-        (
-            "[w11] 降级可见性：没有降级也返回 span meta ⇒ 「没有」与「是 0」不再可区分",
-            BACKEND_ROOT / "app" / "observability" / "tracer.py",
-            r'^(\s+)return meta or None\r?$',
-            r'\1return meta',
-            ['tests/agents/test_tool_loop_degradation_visibility_guard.py'],
-        ),
-        (
-            "[w11] 转人工声明：profile 的 handoff_text 自带合规声明 ⇒ fusion 的补偿逻辑形同虚设",
-            BACKEND_ROOT / "app" / "domain" / "profiles" / "it_support.py",
-            '^(\\s+)"> IT 服务台：内部热线 6000（工作时间 9:00-18:00）"\\r?$',
-            '\\1"> IT 服务台：内部热线 6000（工作时间 9:00-18:00）。以上信息仅供参考"',
-            ['tests/agents/test_transfer_disclaimer_guard.py'],
-        ),
-        (
-            "[w11] 转人工声明：声明被加了两遍 ⇒ 重复叠加",
-            BACKEND_ROOT / "app" / "agents" / "fusion.py",
-            r'^(\s+)final_answer = _PROFILE\.transfer\.handoff_text\r?$',
-            r'\1final_answer = _PROFILE.transfer.handoff_text + _PROFILE.safety.disclaimer * 2',
-            ['tests/agents/test_transfer_disclaimer_guard.py'],
-        ),
-        (
-            "[w11] 转人工声明：transfer 改成会过 safety ⇒ 拓扑事实变了",
-            BACKEND_ROOT / "app" / "domain" / "profiles" / "it_support.py",
-            '^(\\s+)short_circuit="answer_fusion",   # route_after_intent 直接进融合节点\\r?$',
-            '\\1short_circuit="safety_compliance",   # route_after_intent 直接进融合节点',
-            ['tests/agents/test_transfer_disclaimer_guard.py'],
-        ),
-        (
-            "[w11] 转人工声明：general 的短路目标变了 ⇒ 闲聊路径也不再通向 safety",
-            BACKEND_ROOT / "app" / "domain" / "profiles" / "it_support.py",
-            '^(\\s+)short_circuit="general_conversation",\\r?$',
-            '\\1short_circuit="answer_fusion",',
-            ['tests/agents/test_transfer_disclaimer_guard.py'],
-        ),
-        (
-            "[w11] 转人工声明：profile 的免责声明漏了一个关键词 ⇒ 声明不完整",
-            BACKEND_ROOT / "app" / "domain" / "profiles" / "it_support.py",
-            '^(\\s+)"如有疑问，请联系运维或对应系统负责人。"\\r?$',
-            '\\1"如有疑问，请找对应系统负责人。"',
-            ['tests/agents/test_transfer_disclaimer_guard.py'],
-        ),
-        (
-            "[w11] 员工 prompt 契约：契约字面量被拆成两段 ⇒ 模块里不再只有一份字面量",
-            BACKEND_ROOT / "app" / "agents" / "employee_prompt.py",
-            '^TOOL_CALL_CONTRACT = "需要执行操作时\\*\\*必须调用工具\\*\\*, 不要只口头描述已经做了。"\\r?$',
-            'TOOL_CALL_CONTRACT = "需要执行操作时**必须调用工具**" + ", 不要只口头描述已经做了。"',
-            ['tests/agents/test_employee_prompt_single_source_guard.py'],
-        ),
-        (
-            "[w11] 员工 prompt 契约：没有工具也塞契约 ⇒ 给模型一条无法执行的指令",
-            BACKEND_ROOT / "app" / "agents" / "employee_prompt.py",
-            r'^(\s+)if tool_names:\r?$',
-            r'\1if True:',
-            ['tests/agents/test_employee_prompt_single_source_guard.py'],
-        ),
-        (
-            "[w11] 员工 prompt 契约：绑定系统的那块被短路 ⇒ 员工不再说自己接入了什么",
-            BACKEND_ROOT / "app" / "agents" / "employee_prompt.py",
-            r'^(\s+)if bound_systems:\r?$',
-            r'\1if False:',
-            ['tests/agents/test_employee_prompt_single_source_guard.py'],
         ),
         (
             "[w11] 后端覆盖矩阵守卫：快照存在也报「找不到快照」⇒ 真矩阵被判成不健康",
@@ -8097,8 +6870,8 @@ def main() -> int:
             # ⇒ 这条变异把名字改掉 ⇒ 清单取不到 ⇒ 守卫必须红。
             # ⚠️ 锚点带 `^(\s+)` 是为了把缩进原样搬回去（脚本只支持 \1 = 第一个捕获组）。
             BACKEND_ROOT / "scripts" / "dev" / "verify_e2e_catches_regressions.py",
-            r'^(\s+)"降级未知码守卫（前端编了一个不存在的阶段名）",$',
-            r'\1"降级未知码守卫（名字被人改了）",',
+            r'^(\s+)"办公室全屏守卫（沉浸态不再隐标题）",$',
+            r'\1"办公室全屏守卫（沉浸态不再隐标题）（名字被人改了）",',
             ["tests/test_frontend_case_mutation_coverage_guard.py"],
         ),
         # ── 批次 7-V: 「办公室场景」与「数据通路」两份守卫的**用例级**专属变异 ──
@@ -8475,47 +7248,22 @@ def main() -> int:
         ),
         # ── 批次 7-AB: 测试期不得真连外部依赖 (2026-10-24) ────────────────
         (
-            "权限语义守卫（agent 不再停在检索接缝处）",
-            # 后果: 假检索改成返回一个结果字典 ⇒ agent **继续往下走**:
-            #   · troubleshoot 的 `is_high_risk=True` 分支 = 「KB 未命中」=
-            #     **诊断模式** ⇒ 真跑 DiagnosticAgent → 真检索(真 Milvus/Neo4j/
-            #     真 MCP stdio 子进程) + 真 LLM(主仓有 key 时真花钱);
-            #   · knowledge/business/claim 走 LLM 生成分支。
-            # ⇒ 症状: 该文件从 7.6s 退回 ~62s, 且会去连开发者正在跑的容器。
-            # ⚠️ 变异的是**测试文件**: 这条守的是"测试期不得真连外部依赖"这条
-            #   **成本 + 隔离属性**, 产品侧没有对应的判定分支可破坏。
+            "权限语义守卫（假检索不再原样转发检索范围）",
+            # ⚠️ 2026-12-06 切片 1: 旧的「哨兵停在检索接缝处」那套随旧编排退役
+            #   (新架构里检索只有一个入口, 权限语义守卫要**真的跑它** ⇒ 哨兵不适用)。
+            #   ⇒ 新的等价性质: **工具转发给检索的范围必须原样不变**——
+            #     `ToolContext` 的 scope 是构造期快照, 工具不许改写它。
+            #   变异: 假检索拿到的范围被改成 None ⇒ 权限语义守卫必须红。
             BACKEND_ROOT / "tests" / "test_permissions_semantics.py",
-            (
-                r"^        def _spy\(\*\*kwargs\):\r?\n"
-                r"            captured\.update\(kwargs\)\r?\n"
-                r"            raise _RetrievalObserved$"
-            ),
-            (
-                "        def _spy(**kwargs):\n"
-                "            captured.update(kwargs)\n"
-                '            return {"is_high_risk": True, "context_text": "",\n'
-                '                    "merged": [], "doc_results": []}'
-            ),
-            [
-                "tests/test_permissions_semantics.py",
-                "tests/test_no_external_calls_in_tests_guard.py",
-            ],
+            r'^        captured\["permitted_doc_ids"\] = permitted_doc_ids$',
+            '        captured["permitted_doc_ids"] = None  # 变异: 范围被改写',
+            ["tests/test_permissions_semantics.py"],
         ),
-        (
-            "权限语义守卫（第五路扩展源清单不再替身）",
-            # 后果: 第五路(扩展源)读 extensions 表 ⇒ 拿到 4 个 enabled=1 的内置
-            #   demo MCP server ⇒ 每次检索逐个真跑 ⇒ 每个拉起一个 **stdio
-            #   子进程**(实测每个 ~1.7s)。2026-10-24 全量实测: 整个
-            #   backend/tests 套件共拉起 **125 次**, 其中 102 次是"意外"。
-            # ⇒ 症状: 该文件从 7.6s 退回 ~62s, 而测试**照样全绿**。
-            BACKEND_ROOT / "tests" / "test_permissions_semantics.py",
-            r"^([ \t]+)no_extensions\(\),$",
-            r"\1# 变异: 不再替身扩展源清单",
-            [
-                "tests/test_permissions_semantics.py",
-                "tests/test_no_external_calls_in_tests_guard.py",
-            ],
-        ),
+        # ⚠️ 2026-12-06 切片 1: 「权限语义守卫（第五路扩展源清单不再替身）」**整条退役** ——
+        #   扩展源检索路（第五路）已随旧编排删除 ⇒ `no_extensions()` 替身**没有对象了**
+        #   ⇒ 这条变异永远打不红（锚点不存在）。
+        #   ⇒ 新的对应性质由 `tests/test_no_external_calls_in_tests_guard.py` 接手:
+        #     「权限语义守卫必须 patch 三条存储后端」+「不得再引用已下线的扩展源接口」。
         (
             "外部接缝探针（记账失效 ⇒ 探针变摆设）",
             # 后果: 探针不再记账 ⇒ 「测试期不得真连外部依赖」这条守卫**根本没
@@ -8538,7 +7286,9 @@ def main() -> int:
             #   ⭐ 这条变异打红**两处**: ① 该文件自己的用例被全局检测判违规;
             #     ② 静态断言（守卫文件）发现"局部闸门不见了"。
             BACKEND_ROOT / "tests" / "test_graph_rag.py",
-            r"^([ \t]+)with no_extensions\(\):\r?\n([ \t]+)yield$",
+            # ⚠️ 2026-12-07 切片 2 · 2d: 接缝目标从 **extensions 表**换成了
+            #   **领域包**（`no_extensions` → `no_domain_servers`）⇒ 锚点跟着换。
+            r"^([ \t]+)with no_domain_servers\(\):\r?\n([ \t]+)yield$",
             r"\1yield  # 变异: 局部闸门被摘掉",
             ["tests/test_graph_rag.py", "tests/test_extension_gate_guard.py"],
         ),
@@ -8606,27 +7356,6 @@ def main() -> int:
         #     它的性质(PENDING / DONE 不被误伤)被**同一处 CAS 条件**保护,
         #     单条变异打不红它(而"旁路 CAS 状态条件"那条会把它一起打红)
         #     ⇒ 这是**双层防线**, 不是"没人证明"。
-        (
-            r"[7-AJ] 融合：用 current_hop 判本跳（safety 调用点错开）",
-            BACKEND_ROOT / "app" / "agents" / "fusion.py",
-            r"^([ \t]+)hop = latest_produce_hop\(state\)$",
-            r"\1hop = current_hop(state)  # 变异: 用错判据(current_hop)",
-            ["tests/graph/test_fusion_hop_alignment_guard.py"],
-        ),
-        (
-            r"[7-AJ] 产出跳数取最早一批（min）而不是最新（max）",
-            BACKEND_ROOT / "app" / "graph" / "dispatch_log.py",
-            r"^([ \t]+)return max\(hops\) if hops else 0$",
-            r"\1return min(hops) if hops else 0  # 变异: 取最早一批产出",
-            ["tests/graph/test_fusion_hop_alignment_guard.py"],
-        ),
-        (
-            r"[7-AJ] 产出跳数：空状态不再返回 0",
-            BACKEND_ROOT / "app" / "graph" / "dispatch_log.py",
-            r"return max\(hops\) if hops else 0",
-            r"return max(hops) if hops else 1  # 变异: 空状态返回 1",
-            ["tests/graph/test_fusion_hop_alignment_guard.py"],
-        ),
         (
             r"[7-AJ] 队列竞态：同载荷输家不再报 dedup",
             BACKEND_ROOT / "app" / "tasks" / "queue.py",
@@ -8710,18 +7439,6 @@ def main() -> int:
             r"\1{false && pendingFirst && pendingTotal > 0 && (  // 变异: 不再提示",
             ["tests/conversationPendingInterrupt.test.tsx"],
         ),
-        (
-            # ⭐ D-9: AGENTS.md 里的 DAG 口径漂回旧值("21 节点/49 边")
-            #   —— 手抄进文档的数字**必然漂**, 而文档**不在**既有守卫的比对范围里
-            #   ⇒ 没有这条变异, 这次的漂移就只是一句"记得改"。
-            #   锚点刻意含"拓扑"二字 ⇒ 只命中**当前事实**那一处,
-            #   不会撞上历史回顾里的同款数字。
-            r"[8-E] D-9: AGENTS.md 的 DAG 口径漂回旧值(手抄的数字没人钉)",
-            BACKEND_ROOT.parent / "AGENTS.md",
-            r"\*\*22 节点/62 边\*\*拓扑",
-            r"**21 节点/49 边**拓扑  # 变异: DAG 口径漂回旧值",
-            ["tests/docs/test_docs_match_code.py"],
-        ),
         # ── 批次 8-F · G-1: 「我没权限看」被演成了「没有待办」 ──────────────────
         # ⭐ 审批中心以前只有一个 `approvals` 数组: 取不到时它停在初值 [] ⇒
         #   antd Table 渲染成空态「当前没有待审批的动作」。
@@ -8759,7 +7476,9 @@ def main() -> int:
             BACKEND_ROOT / "app" / "tasks" / "approval.py",
             r"^([ \t]+)if requester and requester in decider_ids:\r?$",
             r"\1if False and requester and requester in decider_ids:  # 变异: 不再拦自审批",
-            ["tests/tasks/test_approval.py", "tests/tasks/test_approval_api.py"],
+            # ⚠️ 切片 1: tests/tasks/test_approval_api.py 已随被停用的审批端点下线
+            #   ⇒ 自审批拦截的守卫改指 tests/tasks/test_approval.py(纯数据层, 承重墙)。
+            ["tests/tasks/test_approval.py"],
         ),
         (
             r"[8-F] 拒绝后动作不落 REJECTED(账本停在待审批 ⇒ 看起来还在等批)",
@@ -8794,73 +7513,7 @@ def main() -> int:
         #   而当时补的守卫比的是 .ts ↔ .mmd **两个静态文件**,
         #   真图变了而没人重导, 它俩照样互相一致 ⇒ 守卫全绿。
         #   ⇒ 下面两条打在**投影**上, 由后端守卫(它建真图)来判红。
-        (
-            r"[8-G] 画布投影少一个节点(加了岗位忘了重导 ⇒ 画布撒谎)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "pages" / "dagTopology.ts",
-            r"^([ \t]+)\{ id: 'handoff', label: '转交仲裁', type: 'planner', x: 890, y: 560 \},\r?\n",
-            r"",
-            ["tests/graph/test_dag_canvas_matches_live_graph.py"],
-        ),
-        (
-            # ⭐ 主链/条件的**分类**也要一致 —— 分类错了, 图例就在骗人。
-            r"[8-G] 主链边被改成条件边(主链路的分类漂了)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "pages" / "dagTopology.ts",
-            r"^([ \t]+)\{ from: '__start__', to: 'intent_recognition', main: true \},\r?$",
-            r"\1{ from: '__start__', to: 'intent_recognition' },",
-            ["tests/graph/test_dag_canvas_matches_live_graph.py"],
-        ),
         # ── 批次 8-G · G-3: 回环边横穿画布 ──────────────────────────────
-        (
-            # ⭐ 8-G 实测: 17 条回环边被横着画过整张图, 造成 45 处穿越
-            #   (被穿过的有 13 个节点, 包括 HITL 诊断门与合规闸)。
-            #   ⇒ 下面这条把绕行彻底关掉, 几何守卫必须红。
-            r"[8-G] G-3: 连线永远走直线(回环边又横穿整张画布)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "pages" / "dagGeometry.ts",
-            r"^([ \t]+)if \(pathCrossings\(straight, allBoxes, endpoints\)\.length === 0\) \{\r?$",
-            r"\1if (true) {  // 变异: 永远走直线(不再绕行)",
-            ["tests/dagCanvasGeometry.test.ts"],
-        ),
-        (
-            # ⭐ G-2 的另一半: 主链边的流动动画是"动效克制纪律"的兑现点,
-            #   此前只在**数据层**断言过, 渲染层没人验。
-            r"[8-G] 主链边不再带流动动画类(动效纪律在渲染层失守)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "pages" / "DagCanvas.tsx",
-            r"className=\{!unresolved && g\.main && style\.animated \? 'dag-edge-flow' : undefined\}",
-            r"className={undefined}",
-            ["tests/dagCanvasIntegrity.test.tsx"],
-        ),
-        (
-            # ⭐ 主链与条件边必须**颜色不同** —— 8-G 之前只差线宽 1.6 vs 1,
-            #   缩放后根本分不出, 于是图例的"主链路"指不出来。
-            # ⚠️ 锚点**不能**带行尾: 替换串里写 \n 会落成字面量 "\n" (raw string),
-            #   把 TS 改坏 —— 实测踩过: 变异自身报错, 守卫根本没跑。
-            r"[8-G] 主链与条件边不再用不同颜色(图例又指不出主链路)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "pages" / "DagCanvas.tsx",
-            r"\? colors\.edgeMain",
-            r"? colors.edgeConditional",
-            ["tests/dagCanvasIntegrity.test.tsx"],
-        ),
-        (
-            # ⭐ 图例样本与画布上的边必须**逐项相同** ——
-            #   8-G 真缺陷 G-2 就是"图例说实线、图上全是虚线"。
-            r"[8-G] 图例样本与画布脱钩(图例与实现对不上)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "pages" / "DagCanvas.tsx",
-            r"strokeDasharray=\{EDGE_STYLE\.main\.dasharray\}",
-            r"strokeDasharray={'2 2'}",
-            ["tests/dagCanvasIntegrity.test.tsx"],
-        ),
-        (
-            # ⭐ 「不许静默丢边」: 元素在 ≠ 画出来了。
-            #   `d` 空的 path 是**透明占位** —— 元素计数对得上, 画布上什么都没有。
-            # ⚠️ 这条必须打在**当前就会走到**的路径上 (组件渲染 `d`),
-            #   不能打在"节点缺失"那条分支上 —— 那条分支今天根本不执行,
-            #   变异后行为没变 ⇒ 守卫当然还绿 (无效变异)。
-            r"[8-G] 边不再把几何画出来(元素在, 画布上是空的)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "pages" / "DagCanvas.tsx",
-            r"d=\{g\.path\}",
-            r'd=""',
-            ["tests/dagCanvasIntegrity.test.tsx"],
-        ),
         # ── 批次 8-H · 侧栏分组计数必须说真话 ──────────────────────────
         # ⭐ 背景: 侧栏标题写「我的会话 (N)」⇒ 用户读作"我名下有多少条会话",
         #   而 8-H 实测发现 N 算的是「**已加载的那一页**」
@@ -9310,33 +7963,11 @@ def main() -> int:
         #   · 采样被截断却不说         ⇒ 读者以为"全都统计了"
         #   · 渲染层再封一次顶(antd Badge overflowCount) ⇒ 换了个数字继续封顶
         # ⇒ 下面每条变异**只**破坏一个, 好让"变红"能指到具体那条性质。
-        (
-            # ⭐ 后端: /api/tasks 的 total 退回"这一页的条数" ——
-            #   这就是 8-L 头号缺陷(G-14)的原始形态。
-            r"[8-L] /api/tasks 的 total 退回这一页的条数(徽标又封顶在 50)",
-            BACKEND_ROOT / "app" / "api" / "tasks.py",
-            r"^([ \t]+)total = repo\.count_tasks\(status=status_filter, employee_id=employee_id\)$",
-            r"\1total = len(rows)  # 变异: total 退回这一页的条数",
-            ["tests/test_count_semantics.py"],
-        ),
-        (
-            # ⭐ 后端: active_total 恒为 0 ⇒ 员工工作台那句「共 N 个任务，
-            #   其中 M 个进行中」的 M 永远是 0(读者会以为任务都没在跑)。
-            r"[8-L] /api/tasks 的 active_total 恒为 0(进行中数被吞掉)",
-            BACKEND_ROOT / "app" / "api" / "tasks.py",
-            r"^([ \t]+)active_total = repo\.count_active_tasks\(status=status_filter, employee_id=employee_id\)$",
-            r"\1active_total = 0  # 变异: 进行中数恒为 0",
-            ["tests/test_count_semantics.py"],
-        ),
-        (
-            # ⭐ 后端: /api/approvals 的 total 退回一页 ⇒
-            #   「待我审批 (N)」在待办超过 50 时永久封顶。
-            r"[8-L] /api/approvals 的 total 退回这一页的条数",
-            BACKEND_ROOT / "app" / "api" / "tasks.py",
-            r"^([ \t]+)total = repo\.count_approvals\(status=status_filter\)$",
-            r"\1total = len(rows)  # 变异: 待批总数退回这一页的条数",
-            ["tests/test_count_semantics.py"],
-        ),
+        # ── 切片 1 下线: /api/tasks 与 /api/approvals 的 total 下发 ──────────
+        #   这三条变异的守卫文件(test_count_semantics.py 的端点级用例)随被停用的
+        #   任务/审批端点一起下线 ⇒ 锚点与守卫同生共死, 一并撤下。
+        #   ⇒「total 是真总数不是这一页长度」这条语义仍由**数据层**守卫守着
+        #     (test_count_semantics.py::TestTaskListTotal 的 repo 层用例)。
         (
             # ⭐ 后端: trace 窗口不再按保留期收敛 ⇒ 界面又写「近 30 天」,
             #   而 30 天窗口的后 23 天恒为空(那 23 天是**假的**)。
@@ -9690,14 +8321,10 @@ def main() -> int:
             r'\1"JOIN tasks t ON t.task_id = a.task_id"',
             ["tests/tasks/test_display_names.py"],
         ),
-        (
-            # ⭐ 后端: API 层不补显示名 ⇒ 界面只能显示裸 id。
-            r"[8-N] API 层不补显示名(界面只能显示裸 id)",
-            BACKEND_ROOT / "app" / "api" / "tasks.py",
-            r'^([ \t]+)r\[f"\{k\}_name"\] = resolved\.get\(str\(raw\)\) if raw else None$',
-            r'\1r[f"{k}_name"] = None  # 变异: 不补显示名',
-            ["tests/tasks/test_display_names.py"],
-        ),
+        # ── 切片 1 下线: API 层补显示名 ──────────────────────────────────────
+        #   守它的用例(test_display_names.py::TestApiCarriesDisplayNames)随被停用
+        #   的任务/审批端点一起下线 ⇒ 锚点与守卫同生共死, 一并撤下。
+        #   ⇒「名字怎么解析」这条语义仍由 N1/N2/N3(纯函数层)守着。
         (
             # ⭐ 后端: 图谱总数用**加载数**冒充 ⇒ 截断被藏起来, "全量"继续撒谎。
             r"[8-N] 图谱总数用加载数冒充(截断被藏起来)",
@@ -9961,31 +8588,12 @@ def main() -> int:
             r"EMPLOYEE_STATS_WINDOW_DAYS = 30  # 变异: 改常量不改字段名",
             ["tests/test_promise_honesty.py"],
         ),
-        (
-            # ⭐ 后端: 转人工事件不下发时限 ⇒ 前端只能自己写死。
-            r"[8-P] 转人工事件不下发时限(前端只能自己写死)",
-            BACKEND_ROOT / "app" / "api" / "chat.py",
-            r'^([ \t]+)"sla_text": _DOMAIN\.transfer\.sla_text,\r?$',
-            r'\1"sla_text_removed": _DOMAIN.transfer.sla_text,  # 变异: 不下发时限',
-            ["tests/test_promise_honesty.py"],
-        ),
-        (
-            # ⭐ 后端: profile 不承诺时限 ⇒ 界面本该不显示任何时限。
-            r"[8-P] profile 不承诺时限(界面本该不显示任何时限)",
-            BACKEND_ROOT / "app" / "domain" / "profiles" / "it_support.py",
-            r'^[ \t]+sla_text="受理人会在 30 分钟内（紧急故障 15 分钟）与您联系",\r?$',
-            r'\1sla_text="",  # 变异: 不承诺时限',
-            ["tests/test_promise_honesty.py"],
-        ),
-        (
-            # ⭐⭐⭐ 后端: profile 的 next_steps 承诺**界面上不存在的入口**
-            #   (【拓展】页压根没有新建工单 ⇒ 承诺链是断的)。
-            r"[8-P] profile 承诺了不存在的入口(【拓展】页新建工单)",
-            BACKEND_ROOT / "app" / "domain" / "profiles" / "it_support.py",
-            r'^([ \t]+)"2\. 把问题的\*\*系统 / 错误码 / 影响范围\*\*补充在对话里，受理人接手更快\\n"\r?$',
-            r'\1"2. 或在【拓展】页新建工单\n"  # 变异: 承诺不存在的入口',
-            ["tests/test_promise_honesty.py"],
-        ),
+        # ⚠️ 2026-12-06 切片 1: [8-P]「转人工事件不下发时限」**整条退役** ——
+        #   后端载荷**本来就不再下发** `sla_text`（包未声明响应时限 ⇒ 界面不许许诺）,
+        #   于是「把它摘掉」这个变异**没有对象**了（锚点不存在）。
+        #   ⇒ 对应的现行性质（载荷里不许出现时限）在
+        #     `backend/scripts/dev/probe_slice1_triage_d_red.py` 里以**反向**变异守着:
+        #     往载荷里加 sla_text ⇒ 守卫变红。
         (
             # ⭐⭐⭐ 前端: 名册卡写死窗口 ⇒ 第二份真相源(两个渲染点之一)。
             r"[8-P] 前端名册写死窗口(第二份真相源 · 渲染点一)",
@@ -10369,7 +8977,7 @@ def main() -> int:
         (
             # ⭐⭐⭐ 前端: 「用例总数」与金标集真值**脱节** (G-54 原形)。
             #   真实缺陷: 这个数字**没有任何守卫覆盖**, 注释还写着"有 docs 守卫钉着"。
-            #   ⇒ 改成 47 ⇒ 与 specs/evaluation-golden-set.json 的 golden_set 长度对不上。
+            #   ⇒ 改成 47 ⇒ 与包黄金集（packs/it_support/eval/golden.yaml）的条数对不上。
             #   ⚠️ 源码层(读常量)与效果层(渲染出来的数字)必须**各自**红 ——
             #     两条是独立实现, 互不顶替。
             r"[8-S] 快照里的用例总数与金标集真值脱节(面板在拿过期数字当现状)",
@@ -10413,10 +9021,15 @@ def main() -> int:
             #   那 T2/T3 只检查了**一部分**行 ⇒ 覆盖度看起来是全的, 实际不是。
             #   ⚠️ 改成 `.spec.tsx` ⇒ 该文件在 frontend/tests 下**不存在**,
             #     所以效果层(渲染出来的文件名必须真实存在)也会红。
+            # ⚠️ 2026-11-05 切片 1: 锚点**跟着面板迁移** ——
+            #   原锚点 `dagCanvas.test.tsx` 那一行随 DAG 画布下线被删
+            #   (00cca63) ⇒ 锚点命中 0 次 ⇒ 这条变异**静默失效**
+            #   ⇒ 变异锚点失效比没有变异更危险 ⇒ 改挂到**仍在面板上**的一行
+            #     (demoBadgeGuard.test.tsx), 语义不变。
             r"[8-S] 面板上多了一条解析不了的 PASS 行(覆盖度悄悄少了一条)",
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "pages" / "ObservabilityPage.tsx",
-            r"dagCanvas\.test\.tsx",
-            "dagCanvas.spec.tsx",
+            r"demoBadgeGuard\.test\.tsx",
+            "demoBadgeGuard.spec.tsx",
             [
                 "tests/test_observability_snapshot_truth.py",
                 "tests/observabilitySnapshot.test.tsx",
@@ -10629,19 +9242,6 @@ def main() -> int:
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "pages" / "OrchestrationPage.tsx",
             "^(\\s+)const taskStatusCount = Object\\.keys\\(STATUS_LABELS\\)\\.length$",
             "\\1const taskStatusCount = 9  // 变异: 态数写死",
-            ["tests/numberTruth.test.tsx"],
-        ),
-        (
-            # ⭐⭐⭐ 前端: 编排页的节点数**写死**。
-            #   ⇒ 拓扑加一个节点, 画布画 23 个, 标题还在说 22 ⇒ 界面自相矛盾。
-            # ⚠️ 2026-11-19 批次 UX-v4 (PRD F-04): 节点数改成「真节点」(排除
-            #   type==='entry' 的入口标记) ⇒ 锚点随代码**同批迁移**(纪律:
-            #   动了被锚定的代码, 锚点必须跟着迁, 否则这条变异会静默失配)。
-            #   变异语义不变: 把实时算改成写死 ⇒ 界面与画布对不上。
-            r"[8-U] 编排页的节点数写死(拓扑改了界面还在说旧数字)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "pages" / "OrchestrationPage.tsx",
-            "^(\\s+)const dagRealNodeCount = DAG_NODES\\.filter\\(\\(n\\) => n\\.type !== 'entry'\\)\\.length$",
-            "\\1const dagRealNodeCount = 22  // 变异: 节点数写死",
             ["tests/numberTruth.test.tsx"],
         ),
         (
@@ -10938,15 +9538,9 @@ def main() -> int:
             "// 变异: 落点校验被摘掉\n      set({ selectedActions: actions, selectedEvents: events, loadingTaskDetail: false })",
             ["tests/workforceActionScope.test.tsx"],
         ),
-        (
-            # ⭐⭐ 不存在的任务不再返 404 ⇒ 200 + [] ⇒
-            #   前端把"任务不存在"演成"这个任务还没有执行任何动作"。
-            r"[8-X] 不存在的任务不再返 404(200+[] 被当成没有动作)",
-            BACKEND_ROOT / "app" / "api" / "tasks.py",
-            "^([ \\t]+)if not actions and repo\\.get_task\\(task_id\\) is None:$",
-            "\\1if False:  # 变异: 不再对不存在的任务返 404",
-            ["tests/tasks/test_action_family_guard.py"],
-        ),
+        # ── 切片 1 下线: 不存在的任务返 404 ──────────────────────────────────
+        #   守它的用例(test_action_family_guard.py::TestUnknownTaskIs404)随被停用
+        #   的任务端点一起下线 ⇒ 锚点与守卫同生共死, 一并撤下。
         (
             # ⭐⭐⭐ 任务台的动作账本不再区分「取不到」与「没有」。
             r"[8-X] 任务台账本不再区分取不到与没有",
@@ -10981,8 +9575,10 @@ def main() -> int:
         (
             # ⭐⭐ 并发护栏被摘掉 ⇒ 同一个任务并发跑两次会**两次进图**
             #   (两次 graph.ainvoke 写同一个 thread_id 的 checkpoint)。
+            # ⭐ 切片 3：并发护栏从 `runner.py` 搬到 `harness_run.py`（同一份 `_INFLIGHT_TASKS`）
+            #   ⇒ 锚点**重挂**。
             r"[8-X] 并发运行护栏被摘掉(同一个任务两次进图)",
-            BACKEND_ROOT / "app" / "tasks" / "runner.py",
+            BACKEND_ROOT / "app" / "tasks" / "harness_run.py",
             "^([ \\t]+)if task_id in _INFLIGHT_TASKS:$",
             "\\1if False:  # 变异: 并发护栏被摘掉",
             ["tests/tasks/test_action_family_guard.py"],
@@ -11287,7 +9883,10 @@ def main() -> int:
         (
             r"[8-T] 扩展源空态措辞被换成「暂无数据」(真的没配也认不出来)",
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "ExtensionManager.tsx",
-            r"^(\s+)emptyText=\"还没有配置扩展源。\"\r?$",
+            # ⚠️ 2026-12-07 切片 2 · 2d: 拓展页改只读清单 ⇒ 空态措辞换成
+            #   「当前领域包没有声明任何 server。」（"配置"这个词已经不成立：
+            #   页面不再是配置入口）。
+            r"^(\s+)emptyText=\"当前领域包没有声明任何 server。\"\r?$",
             "\\1emptyText=\"暂无数据\"  // 变异: 真的没配也说成了 antd 的默认空态",
             ["tests/fetchStateConsumers.test.tsx"],
         ),
@@ -12256,9 +10855,11 @@ def main() -> int:
         ),
         (
             "[B0-1] super_agent 巡检产出: 一律报没产出",
-            BACKEND_ROOT / "app" / "tasks" / "runner.py",
-            r"^(\s+)produced = _produced_count\(result\) > 0$",
-            r"\1produced = False  # 变异: 一律报没产出",
+            # ⭐ 切片 3：巡检产出记录搬到 `harness_patrol.py::_record_patrol_round`
+            #   ⇒ 锚点**重挂**。
+            BACKEND_ROOT / "app" / "tasks" / "harness_patrol.py",
+            r"^(\s+)produced=_produced_count\(result\) > 0,$",
+            r"\1produced=False,  # 变异: 一律报没产出",
             ["tests/tasks/test_superagent_patrol_observability_guard.py"],
         ),
         (
@@ -12314,21 +10915,14 @@ def main() -> int:
         (
             "[B0-3] super_agent 投机观测: 未知命中率说成 0%",
             BACKEND_ROOT / "app" / "api" / "autonomy.py",
-            r'^(\s+)"judge_hit_rate": \(hit / judged\) if judged else None,$',
-            r'\1"judge_hit_rate": (hit / judged) if judged else 0.0,  # 变异: 未知说成 0%',
-            ["tests/tasks/test_speculative_delivery_observability_guard.py"],
-        ),
-        (
-            "[B0-3] super_agent 投机观测: 判据未命中不计数",
-            BACKEND_ROOT / "app" / "agents" / "speculative.py",
-            r'^(\s+)_bump_counter\("judge_miss"\)$',
-            r"\1pass  # 变异: 不记未命中",
+            r'^(\s+)"judge_hit_rate": None,$',
+            r'\1"judge_hit_rate": 0.0,  # 变异: 未知说成 0%',
             ["tests/tasks/test_speculative_delivery_observability_guard.py"],
         ),
         (
             "[B0-3] super_agent 投机观测: 建了多少恒 0",
             BACKEND_ROOT / "app" / "api" / "autonomy.py",
-            r'^(\s+)"created_total": repo\.count_tasks\(source="speculative"\),$',
+            r'^(\s+)"created_total": None,$',
             r'\1"created_total": 0,  # 变异: 建了多少恒 0',
             ["tests/tasks/test_speculative_delivery_observability_guard.py"],
         ),
@@ -12337,18 +10931,6 @@ def main() -> int:
             BACKEND_ROOT / "app" / "api" / "autonomy.py",
             r'^(\s+)"referenced_count": None,$',
             r'\1"referenced_count": 0,  # 变异: 未知说成 0',
-            ["tests/tasks/test_speculative_delivery_observability_guard.py"],
-        ),
-        (
-            "[B0-3] super_agent 投机观测: 开关关闭也往下走(判据被调用)",
-            BACKEND_ROOT / "app" / "agents" / "speculative.py",
-            '    if not settings_store\\.is_switch_enabled\\("super_agent\\.speculative"\\):\n'
-            "        return None\n"
-            r"    employee_id = employee_for_intent\(intent\)",
-            '    if not settings_store.is_switch_enabled("super_agent.speculative") and False:'
-            "  # 变异: 开关关着也往下走\n"
-            "        return None\n"
-            "    employee_id = employee_for_intent(intent)",
             ["tests/tasks/test_speculative_delivery_observability_guard.py"],
         ),
         # ============================================================
@@ -12368,285 +10950,6 @@ def main() -> int:
         #   probe_hitl_observability_guard_red.py（M1）
         #   ⇒ 探针已实跑: 三个 M1 均「基线绿 → 变异红」且红因在效果断言上。
         # ============================================================
-        (
-            "[HITL] 检索证据态守卫: 直答判据退回旧版(有关键词命中就直答)",
-            # 退化: 判据从「证据是否可信」退回「有没有高风险命中」。
-            #   语义向量路故障时只剩 BM25 **词面**命中 ⇒ 旧判据把它当成命中
-            #   ⇒ 拿弱证据冒充答案, 且不再改走取证 ⇒ diagnostic_gate 收不到
-            #   interrupt ⇒ 前端 180 秒空等(2026-11-23「180 秒无追问」的原始形态)。
-            # 为什么守卫会红: 判据换掉后, 「弱证据不得直答」与「健康态必须直答」
-            #   两个方向同时反了 ⇒ test_unreliable_evidence_does_not_answer_directly
-            #   / test_followup_question_carries_the_degradation_truth 断言失败。
-            BACKEND_ROOT / "app" / "agents" / "troubleshoot.py",
-            r"^(\s+)if evidence == EVIDENCE_HEALTHY:",
-            r'\1if not retrieval["is_high_risk"]:  # 变异: 退回旧判据(有关键词命中就直答)',
-            ["tests/agents/test_retrieval_truth_guard.py"],
-        ),
-        (
-            "[HITL] 诊断预算守卫: 图里跑的不是带闸的工具(工具挂死那一轮照样吊死)",
-            # 退化: create_react_agent 拿回**原始**工具, 不再经过 build_budgeted_tool。
-            #   只给模型加闸不够 —— 工具（Milvus/Neo4j 不可达）挂死时, 那一轮
-            #   照样吊住整个诊断, 前端 180 秒等待窗口被吃光。
-            # 为什么守卫会红: test_graph_runs_the_budgeted_tools 断言图里必须
-            #   出现 tools=self._budgeted_tools ⇒ 变异后该正则不再命中。
-            #   （那条守卫刻意用正则而不是 in: 构造期的 self._budgeted_tools = [...]
-            #   会骗过 in —— 那样就漏掉了「图里跑的是原始工具」这个最关键的退化。）
-            BACKEND_ROOT / "app" / "agents" / "diagnostic.py",
-            r"^(\s+)tools=self\._budgeted_tools,",
-            r"\1tools=self.tools,  # 变异: 图里跑的不是带闸的工具",
-            ["tests/agents/test_diagnostic_budget_guard.py"],
-        ),
-        (
-            "[HITL] 可观测性守卫: 证据不可信时不再打那行 warning",
-            # 退化: 判据照旧（仍然改走取证）, 但**不吭声** —— 生产日志里看不见
-            #   「这次为什么没直答」, 运维只能靠猜; 与「预算超限」混在一起看。
-            # 为什么守卫会红: test_unreliable_evidence_logs_one_warning_with_key_fields
-            #   断言那行 [retrieval-evidence] warning 一定被打出来 ⇒ 变异后没有 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "troubleshoot.py",
-            r"^(\s+)log_evidence_unreliable\(logger, retrieval\)",
-            r"\1pass  # 变异: 证据不可信时不再打那行 warning",
-            ["tests/agents/test_hitl_observability_guard.py"],
-        ),
-        (
-            "[RT-01] 检索证据态守卫: 降级说明不再点明「语义检索不可用」",
-            # 退化: 降级说明文案里不再点明"语义检索不可用" ⇒ 用户把 BM25 词面命中
-            #   当成正常结论(说真话这条线断掉)。
-            # 为什么守卫会红: test_notice_says_the_evidence_is_weak 断言说明必须点明检索
-            #   能力受限; 同一份文案也是三个答题 agent 的标注出口 ⇒
-            #   test_answer_carries_notice_when_unreliable 与
-            #   test_append_helper_only_appends_when_unreliable 一并变红
-            #   (文案只有一份, 改它必然连带动到那几条 —— 不是重复登记)。
-            BACKEND_ROOT / "app" / "agents" / "retrieval_truth.py",
-            r'^(\s+)"（提示：本次语义检索不可用，以上内容仅来自关键词匹配，"',
-            r'\1"（提示：本次检索能力受限，以上内容仅来自关键词匹配，"  # 变异: 降级说明不再点明「语义检索不可用」',
-            ["tests/agents/test_retrieval_truth_guard.py"],
-        ),
-        (
-            "[RT-02] 检索证据态守卫: 直答判据取反(只有非健康才算能直答)",
-            # 退化: evidence_can_answer_directly 的判据从"健康才能直答"取反成
-            #   "不健康才能直答" ⇒ 健康检索不许直答、弱证据与无证据反而放行。
-            # 为什么守卫会红: 三条判据用例各断言一个输入的直答判据 ⇒ 取反后
-            #   test_healthy_when_nothing_failed /
-            #   test_keyword_only_hit_with_vector_down_is_unreliable / test_no_evidence
-            #   同时变红(同一个判据取反, 三条断言一起反)。
-            BACKEND_ROOT / "app" / "agents" / "retrieval_truth.py",
-            r'^(\s+)return classify_retrieval_evidence\(retrieval\) == EVIDENCE_HEALTHY$',
-            r'\1return classify_retrieval_evidence(retrieval) != EVIDENCE_HEALTHY  # 变异: 直答判据取反',
-            ["tests/agents/test_retrieval_truth_guard.py"],
-        ),
-        (
-            "[RT-03] 检索证据态守卫: 只有一条命中都没有才算健康",
-            # 退化: "语义路没故障 ⇒ 健康"这条捷径被改成"必须没有命中才算健康"
-            #   ⇒ 语义路活着但只有关键词命中(错误码/工单号全靠它)被误判成不可信。
-            # 为什么守卫会红: test_bm25_only_hit_while_vector_alive_is_healthy 断言
-            #   语义路活着时 BM25 命中仍是健康 ⇒ 变异后判成 unreliable ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "retrieval_truth.py",
-            r'^(\s+)if SEMANTIC_PATH not in failed:$',
-            r'\1if SEMANTIC_PATH not in failed and not _merged_items(retrieval):  # 变异: BM25 命中被误判成不可信',
-            ["tests/agents/test_retrieval_truth_guard.py"],
-        ),
-        (
-            "[RT-04] 检索证据态守卫: 图谱命中被当成弱路径",
-            # 退化: 弱路径集合里塞进"graph" ⇒ 图谱路的实体邻居(结构相关)被降级成
-            #   "相关性没被校验过"。
-            # 为什么守卫会红: test_graph_hit_is_not_downgraded_to_unreliable 断言图谱
-            #   命中不得降级 ⇒ 变异后判成 unreliable ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "retrieval_truth.py",
-            r'^(\s*)WEAK_PATHS = frozenset\(\{\"bm25\"\}\)$',
-            r'\1WEAK_PATHS = frozenset({"bm25", "graph"})  # 变异: 图谱命中被降级',
-            ["tests/agents/test_retrieval_truth_guard.py"],
-        ),
-        (
-            "[RT-05] 检索证据态守卫: 缺 failed_paths 键按没有证据处理",
-            # 退化: failed_paths 键缺失(老替身/老数据)不再按"没降级"处理, 而是当成
-            #   没有证据 ⇒ 老数据一进排障路径就被判成无据可依。
-            # 为什么守卫会红: test_missing_failed_paths_key_means_healthy 断言缺键 ⇒
-            #   健康 ⇒ 变异后判成 none ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "retrieval_truth.py",
-            r'^(\s+)if retrieval\.get\("is_high_risk"\):$',
-            r'\1if retrieval.get("is_high_risk") or "failed_paths" not in retrieval:  # 变异: 老数据缺 failed_paths 键',
-            ["tests/agents/test_retrieval_truth_guard.py"],
-        ),
-        (
-            "[RT-06] 检索证据态守卫: 检索结果缺失也当成健康",
-            # 退化: classify_retrieval_evidence(None) 不再判"没有证据", 改成"健康"
-            #   ⇒ 检索结果根本没拿到时也按健康作答(空结果硬答)。
-            # 为什么守卫会红: test_none_retrieval_is_no_evidence 断言 None ⇒ none
-            #   ⇒ 变异后判成 healthy ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "retrieval_truth.py",
-            r'^(\s+)return EVIDENCE_NONE(?=\n\s+if retrieval\.get\(\"is_high_risk\"\):)',
-            r'\1return EVIDENCE_HEALTHY  # 变异: 检索结果缺失也当成健康',
-            ["tests/agents/test_retrieval_truth_guard.py"],
-        ),
-        (
-            "[RT-07] 检索证据态守卫: 健康态的答案也挂降级说明",
-            # 退化: 健康检索的直答后面也挂一段"语义检索不可用" ⇒ 在所有答案上撒怀疑,
-            #   真降级被淹没(同族纪律见 app/agents/answer_prompt.py)。
-            # 为什么守卫会红: test_healthy_answer_has_no_degradation_notice 断言健康
-            #   答案里不许出现降级说明 ⇒ 变异后出现 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "troubleshoot.py",
-            r'^(\s+)\"agent_outputs\": \{self\.output_key: response\.content\},$',
-            r'\1"agent_outputs": {self.output_key: response.content + "\n\n" + retrieval_unreliable_notice(["vector"])},  # 变异: 健康态也加降级说明',
-            ["tests/agents/test_retrieval_truth_guard.py"],
-        ),
-        (
-            "[RT-08] 检索证据态守卫: 健康态的直答正文被吞掉",
-            # 退化: 健康检索的直答正文被截空 ⇒ 用户拿到一条空答案(该直答时没直答)。
-            # 为什么守卫会红: test_healthy_evidence_still_answers_directly 断言健康
-            #   命中必须直答 ⇒ 变异后正文为空 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "troubleshoot.py",
-            r'^(\s+)\"agent_outputs\": \{self\.output_key: response\.content\},$',
-            r'\1"agent_outputs": {self.output_key: response.content[:0]},  # 变异: 直答正文被吞掉',
-            ["tests/agents/test_retrieval_truth_guard.py"],
-        ),
-        (
-            "[RT-09] 检索证据态守卫: 没有证据也当健康(直接答)",
-            # 退化: 排障路径把"没有证据"也映射成健康 ⇒ 不进诊断门、不挂起 ⇒
-            #   前端又变成"180 秒无追问"(无命中也被当成可直答)。
-            # 为什么守卫会红: test_no_evidence_still_goes_to_diagnosis 断言无证据 ⇒
-            #   诊断取证 ⇒ 变异后直接作答 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "troubleshoot.py",
-            r'^(\s+)evidence = classify_retrieval_evidence\(retrieval\)$',
-            r'\1evidence = EVIDENCE_HEALTHY if classify_retrieval_evidence(retrieval) == EVIDENCE_NONE else classify_retrieval_evidence(retrieval)  # 变异: 没有证据也直接答',
-            ["tests/agents/test_retrieval_truth_guard.py"],
-        ),
-        (
-            "[RT-10] 检索证据态守卫: 答题 agent 无条件把检索当成弱证据",
-            # 退化: 业务答题 agent 无条件把检索当成"只有关键词命中" ⇒ 健康检索的
-            #   答案后面也被挂上降级说明。
-            # 为什么守卫会红: test_clean_answer_has_no_notice 断言健康答案必须原样输出
-            #   ⇒ 变异后多了降级说明 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "business.py",
-            r'^(\s+)\"business\": append_unreliable_notice\(response\.content, retrieval\)$',
-            r'\1"business": append_unreliable_notice(response.content, {**(retrieval or {}), "failed_paths": ["vector"], "merged": [{"source": "bm25"}]})  # 变异: 健康检索也被标成弱证据',
-            ["tests/agents/test_retrieval_truth_guard.py"],
-        ),
-        (
-            "[RT-11] 检索证据态守卫: 弱证据标记写成了 KB 无匹配",
-            # 退化: KB 检索的弱证据标记从 [KB_UNRELIABLE] 写成 [KB_EMPTY] ⇒ 上层以为
-            #   知识库没匹配, 弱证据那份"说真话"的说明也没上屏。
-            # 为什么守卫会红: test_kb_search_marks_unreliable_hits 断言弱证据命中必须
-            #   带 [KB_UNRELIABLE] 标记 ⇒ 变异后没有 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "diagnostic_tools.py",
-            r'^(\s+)"\[KB_UNRELIABLE\] 语义检索不可用，以下命中仅来自关键词匹配、"',
-            r'\1"[KB_EMPTY] 语义检索不可用，以下命中仅来自关键词匹配、"  # 变异: 弱证据标记写错',
-            ["tests/agents/test_retrieval_truth_guard.py"],
-        ),
-        (
-            "[RT-12] 检索证据态守卫: 弱证据命中不再跳过快通道",
-            # 退化: 诊断 Agent 的 KB 快通道不再认 [KB_UNRELIABLE] ⇒ 弱证据命中被当成
-            #   历史方案直接结案 ⇒ waiting_for_user 恒 False ⇒ 图挂不起来。
-            # 为什么守卫会红: test_unreliable_kb_hit_does_not_take_the_fast_path 断言
-            #   弱证据命中必须继续走取证循环 ⇒ 变异后直接返回 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "diagnostic.py",
-            r'^(\s+)if kb_result and "\[KB_EMPTY\]" not in kb_result and "\[KB_UNRELIABLE\]" not in kb_result:$',
-            r'\1if kb_result and "[KB_EMPTY]" not in kb_result:  # 变异: 弱证据命中被当成历史方案直接结案',
-            ["tests/agents/test_retrieval_truth_guard.py"],
-        ),
-        (
-            "[RT-13] 检索证据态守卫: KB 快通道的检索结果被丢弃",
-            # 退化: 诊断 Agent 把快通道的检索结果丢掉 ⇒ 健康命中也不再走快通道
-            #   (省一次 LLM 往返的优化被回退, 每次排障都得多跑一轮取证)。
-            # 为什么守卫会红: test_healthy_kb_hit_keeps_the_fast_path 断言健康命中
-            #   必须照旧走快通道 ⇒ 变异后进了取证循环 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "diagnostic.py",
-            r'^(\s+)kb_result = self\._search_kb_first\(user_message\)$',
-            r'\1kb_result = ""  # 变异: 快通道的检索结果被丢弃',
-            ["tests/agents/test_retrieval_truth_guard.py"],
-        ),
-        (
-            "[RT-14] 检索证据态守卫: 答题 agent 自己抄了一份弱证据标注",
-            # 退化: 知识答题 agent 不再走共享出口 append_unreliable_notice, 自己抄了
-            #   一份判据 ⇒ 三个答题 agent 各写一份(抄第二份就会漂, 且漂了没人报错)。
-            # 为什么守卫会红: test_answer_agents_import_the_shared_helper 断言三个答题
-            #   agent 必须用同一个出口 ⇒ 变异后 knowledge.py 里没有那个名字 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "knowledge.py",
-            r'(?s)^from app\.agents\.retrieval_truth import append_unreliable_notice\n(.*?)^            \"knowledge\": append_unreliable_notice\(response\.content, retrieval\),$',
-            r"""def _local_append_notice(text, retrieval):  # 变异: 自己抄一份弱证据标注的判据(第二份真相源)
-    # 不该存在的第二份判据: 抄 app/agents/retrieval_truth.py 的出口
-    from app.agents.retrieval_truth import (
-        EVIDENCE_UNRELIABLE,
-        classify_retrieval_evidence,
-        retrieval_unreliable_notice,
-    )
-    if classify_retrieval_evidence(retrieval) != EVIDENCE_UNRELIABLE:
-        return text
-    notice = retrieval_unreliable_notice((retrieval or {}).get("failed_paths"))
-    return f"{text}\n\n{notice}" if notice else text
-\1            "knowledge": _local_append_notice(response.content, retrieval),""",
-            ["tests/agents/test_retrieval_truth_guard.py"],
-        ),
-        (
-            "[RT-15] 检索证据态守卫: 证据状态字面量被抄了第二份",
-            # 退化: 排障路径把证据状态写成字面量 "none" 而不是共享常量 ⇒ 判据不再是
-            #   单一真相源(常量一改, 这里就悄悄漂)。
-            # 为什么守卫会红: test_evidence_states_are_defined_only_once 断言六个 agent
-            #   文件里不许出现证据状态字面量 ⇒ 变异后命中 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "troubleshoot.py",
-            r'^(\s+)if evidence == EVIDENCE_NONE:$',
-            r'\1if evidence == "none":  # 变异: 字面量被抄了第二份',
-            ["tests/agents/test_retrieval_truth_guard.py"],
-        ),
-        (
-            "[RT-16] 检索证据态守卫: troubleshoot 自己抄了一份判据",
-            # 退化: 排障路径不再用共享判据 classify_retrieval_evidence, 自己抄了一份
-            #   ⇒ 判据有两份, 漂了没有任何报错。
-            # 为什么守卫会红: test_troubleshoot_uses_the_shared_classifier 断言
-            #   troubleshoot.py 必须用共享判据 ⇒ 变异后文件里没有那个名字 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "troubleshoot.py",
-            r'(?s)^from app\.agents\.retrieval_truth import \(\n.*?\n\)\n(.*?)^        evidence = classify_retrieval_evidence\(retrieval\)$',
-            r"""from app.agents.retrieval_truth import (
-    EVIDENCE_HEALTHY,
-    EVIDENCE_NONE,
-    EVIDENCE_UNRELIABLE,
-    log_evidence_unreliable,
-    retrieval_unreliable_notice,
-)
-
-
-def _local_classify(retrieval):  # 变异: 判据被抄了第二份(第二份真相源)
-    # 不该存在的第二份判据: 抄 app/agents/retrieval_truth.py 的判据
-    from collections.abc import Mapping
-
-    if not isinstance(retrieval, Mapping):
-        return EVIDENCE_NONE
-    if retrieval.get("is_high_risk"):
-        return EVIDENCE_NONE
-    failed = {str(p) for p in (retrieval.get("failed_paths") or []) if p}
-    if "vector" not in failed:
-        return EVIDENCE_HEALTHY
-    sources = {str(i.get("source") or "") for i in (retrieval.get("merged") or [])}
-    if sources and sources <= {"bm25"}:
-        return EVIDENCE_UNRELIABLE
-    return EVIDENCE_HEALTHY
-
-
-\1        evidence = _local_classify(retrieval)""",
-            ["tests/agents/test_retrieval_truth_guard.py"],
-        ),
-        (
-            "[RT-17] 检索证据态守卫: 降级说明里混进了转人工关键词",
-            # 退化: 降级说明里出现 safety 的转人工关键词"无法解决" ⇒ 这条"如实告知
-            #   检索状态"的说明会把对话悄悄推向转人工。
-            # 为什么守卫会红: test_notice_does_not_trigger_safety_transfer_keywords 断言
-            #   说明里不许含 TRANSFER_KEYWORDS ⇒ 变异后命中 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "retrieval_truth.py",
-            r'^(\s+)"如需准确结论，请补充现场的报错信息与日志。）"$',
-            r'\1"如无法解决，请补充现场的报错信息与日志。）"  # 变异: 降级说明里混进了转人工关键词',
-            ["tests/agents/test_retrieval_truth_guard.py"],
-        ),
-        (
-            "[RT-18] 检索证据态守卫: 没有登记失败路径也当降级",
-            # 退化: 没有登记失败路径时也照样给降级说明 ⇒ 在所有答案上撒怀疑, 真降级
-            #   被淹没。
-            # 为什么守卫会红: test_notice_is_empty_without_degradation 断言没有降级时
-            #   说明必须是空串 ⇒ 变异后有说明 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "retrieval_truth.py",
-            r'^(\s+)if not failed_paths:\n\s+return \"\"$',
-            r"""\1if not failed_paths:  # 变异: 没有登记失败路径也当降级(在所有答案上撒怀疑)
-\1    failed_paths = ["vector"]""",
-            ["tests/agents/test_retrieval_truth_guard.py"],
-        ),
         # ============================================================
         # 批次 B3（2026-11-24 · AI 应用工程师）: 诊断预算守卫 + HITL 可观测性守卫
         #   —— 54 条待补测用例（各 27 条）逐条配上「冲着它去」的专属变异。
@@ -12659,749 +10962,10 @@ def _local_classify(retrieval):  # 变异: 判据被抄了第二份(第二份真
         #      与 [HITL] 可观测性守卫(证据不可信时不再打那行 warning) 已经分别钉住了
         #      test_graph_runs_the_budgeted_tools 与
         #      test_unreliable_evidence_logs_one_warning_with_key_fields ⇒ 本批不再写。
-        (
-            "[DB-01] 诊断预算守卫: 前端等待窗口从 180s 被改成 120s",
-            # 退化: 前端 e2e 规格里的等待窗口常量被调小 ⇒ 后端预算(总预算 75s)仍按
-            #   「前端等 180 秒」的口径估算 ⇒ 跨仓口径漂了, 而这条守卫盯的就是它。
-            # 为什么守卫会红: test_frontend_wait_window_is_still_180s 读
-            #   frontend/e2e/chat.spec.ts 的 timeoutMs 常量并断言它等于 180
-            #   ⇒ 变异后是 120 ⇒ 红。
-            # ⚠️ 本条锚点在**前端 e2e 规格**里（该常量只存在于那一处）⇒ 变异是
-            #   「临时改、跑完即还原」, 跑批后 git status 必须为空（零残留）。
-            BACKEND_ROOT.parent / "frontend" / "e2e" / "chat.spec.ts",
-            r"^(async function askAndWaitForAnswer\(page: Page, question: string, )timeoutMs = 180_000(\): Promise<void> \{)$",
-            r"\1timeoutMs = 120_000): Promise<void> {  // 变异: 前端等待窗口从 180s 改成 120s",
-            ["tests/agents/test_diagnostic_budget_guard.py"],
-        ),
-        (
-            "[DB-02] 诊断预算守卫: 总预算被顶到 120s（贴着前端窗口）",
-            # 退化: 整场诊断的墙钟上限从 75s 抬到 120s ⇒ 兜底比前端等待窗口只差
-            #   60s（实测最坏一轮 LLM 61.5s）⇒ 前端又会空等到超时。
-            # 为什么守卫会红: test_total_budget_is_clearly_below_the_frontend_window
-            #   断言总预算 <= 90 ⇒ 变异后 120 ⇒ 红。
-            BACKEND_ROOT / "app" / "config.py",
-            r"^(\s+)DIAGNOSTIC_TOTAL_TIMEOUT: float = 75\.0$",
-            r"\1DIAGNOSTIC_TOTAL_TIMEOUT: float = 120.0  # 变异: 总预算顶到前端等待窗口",
-            ["tests/agents/test_diagnostic_budget_guard.py"],
-        ),
-        (
-            "[DB-03] 诊断预算守卫: 单轮上限反超总预算（总预算永远轮不到）",
-            # 退化: 单轮上限从 30s 抬到 90s, 而总预算只有 75s ⇒ 总预算那一道闸
-            #   在单轮闸之后永远轮不到生效 ⇒ 「整场兜底」形同虚设。
-            # 为什么守卫会红: test_round_budget_is_below_total_budget 断言
-            #   ROUND < TOTAL ⇒ 变异后 90 > 75 ⇒ 红。
-            BACKEND_ROOT / "app" / "config.py",
-            r"^(\s+)DIAGNOSTIC_ROUND_TIMEOUT: float = 30\.0$",
-            r"\1DIAGNOSTIC_ROUND_TIMEOUT: float = 90.0  # 变异: 单轮上限反超总预算",
-            ["tests/agents/test_diagnostic_budget_guard.py"],
-        ),
-        (
-            "[DB-04] 诊断预算守卫: 轮数上限被调到 2（N×T 塌到总预算之下）",
-            # 退化: 取证轮数上限从 8 调到 2 ⇒ N×T = 2×30 = 60s < 总预算 75s
-            #   ⇒ 总预算这一道闸**永远不会响**（反例正是守卫文档里写的那条）。
-            # 为什么守卫会红: test_total_budget_is_load_bearing 断言 N×T > 总预算
-            #   ⇒ 变异后 60 < 75 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "diagnostic.py",
-            r"^(\s+)MAX_ROUNDS_DEFAULT = 8$",
-            r"\1MAX_ROUNDS_DEFAULT = 2  # 变异: 轮数上限被调小(总预算这一道闸形同虚设)",
-            ["tests/agents/test_diagnostic_budget_guard.py"],
-        ),
-        (
-            "[DB-05] 诊断预算守卫: 单轮上限砍到 10s（砍掉合法的慢轮）",
-            # 退化: 单轮上限从 30s 砍到 10s ⇒ 合法最坏的一轮（冷启检索 15.16s
-            #   + 一次真实 LLM 往返 p99 13.5s）被腰斩 ⇒ 正常故障被误判成超预算。
-            # 为什么守卫会红: test_round_budget_covers_the_legitimate_slow_round
-            #   断言单轮上限 >= 20s ⇒ 变异后 10 ⇒ 红。
-            BACKEND_ROOT / "app" / "config.py",
-            r"^(\s+)DIAGNOSTIC_ROUND_TIMEOUT: float = 30\.0$",
-            r"\1DIAGNOSTIC_ROUND_TIMEOUT: float = 10.0  # 变异: 单轮上限砍到合法慢轮以下",
-            ["tests/agents/test_diagnostic_budget_guard.py"],
-        ),
-        (
-            "[DB-06] 诊断预算守卫: 终态标题不再说「本轮没有定位到根因」",
-            # 退化: 终态标题从「诊断未完成（本轮没有定位到根因）」改成「诊断结束」
-            #   ⇒ 用户先看到的是标题 ⇒ 标题不再说没定位到 ⇒ 撒谎。
-            # 为什么守卫会红: test_says_the_root_cause_was_not_located 的**标题**断言
-            #   "## 诊断未完成（本轮没有定位到根因）" ⇒ 变异后没有 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
-            r'^(\s+)"## 诊断未完成（本轮没有定位到根因）\\n\\n"$',
-            r'\1"## 诊断结束（本轮没有定位到根因）\n\n"  # 变异: 终态标题不再说没定位到根因',
-            ["tests/agents/test_diagnostic_budget_guard.py"],
-        ),
-        (
-            "[DB-07] 诊断预算守卫: 终态正文不再说「本轮没有定位到根因」",
-            # 退化: 终态**正文**里的加粗结论被改写 ⇒ 标题还说着、正文却不说
-            #   ⇒ 两处口径不一致（守卫刻意把标题与正文**分别**断言）。
-            # 为什么守卫会红: test_says_the_root_cause_was_not_located 的**正文**断言
-            #   "**本轮没有定位到根因**" ⇒ 变异后没有 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
-            r'^(\s+)"\*\*本轮没有定位到根因\*\*，因此不给出定位结论。\\n\\n"$',
-            r'\1"**本轮没有查出根因**，因此不给出定位结论。\n\n"  # 变异: 终态正文不再说没定位到根因',
-            ["tests/agents/test_diagnostic_budget_guard.py"],
-        ),
-        (
-            "[DB-08] 诊断预算守卫: 终态文案谎称「诊断完成」",
-            # 退化: 终态标题被改成「诊断完成」⇒ 把「没定位到」说成「已完成」是撒谎
-            #   （用户会以为结论已经有了，直接按不存在的结论去操作）。
-            # 为什么守卫会红: test_does_not_claim_success 断言终态里不许出现
-            #   「诊断完成/定位成功/已解决…」等误导措辞 ⇒ 变异后命中 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
-            r'^(\s+)"## 诊断未完成（本轮没有定位到根因）\\n\\n"$',
-            r'\1"## 诊断完成（本轮没有定位到根因）\n\n"  # 变异: 终态文案谎称诊断完成',
-            ["tests/agents/test_diagnostic_budget_guard.py"],
-        ),
-        (
-            "[DB-09] 诊断预算守卫: 终态文案混进转人工关键词「未找到」",
-            # 退化: 终态里出现 safety 的转人工关键词「未找到」⇒ 这条「如实告知取证
-            #   进度」的终态会把对话悄悄推向转人工（用户刚补完信息又被踢走）。
-            # 为什么守卫会红: test_does_not_trigger_safety_transfer_keywords 断言
-            #   终态里不许含 TRANSFER_KEYWORDS ⇒ 变异后命中 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
-            r'^(\s+)"补充后我会重新进入取证循环。"$',
-            r'\1"补充后仍未找到相关证据，我再继续定位。"  # 变异: 终态文案混进转人工关键词',
-            ["tests/agents/test_diagnostic_budget_guard.py"],
-        ),
-        (
-            "[DB-10] 诊断预算守卫: 终态不再告诉用户「请补充」",
-            # 退化: 终态把「请补充下面的现场信息」改成「请提供」⇒ 用户拿到的是一句
-            #   客气话，却不知道该补什么 ⇒ 只能干瞪眼。
-            # 为什么守卫会红: test_gives_the_next_step 的第一句断言 "请补充" in text
-            #   ⇒ 变异后没有 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
-            r'^(\s+)"请补充下面的现场信息，我再继续定位:\\n"$',
-            r'\1"请提供下面的现场信息，我再继续定位:\n"  # 变异: 终态不再说「请补充」',
-            ["tests/agents/test_diagnostic_budget_guard.py"],
-        ),
-        (
-            "[DB-11] 诊断预算守卫: 现场信息清单里不再点名要「日志」",
-            # 退化: 清单第 3 条从「相关日志片段」改成「相关事件片段」⇒ 用户不知道该
-            #   贴什么 ⇒ 下一轮还是补不齐 ⇒ 取证循环白跑。
-            # 为什么守卫会红: test_gives_the_next_step 的第二句断言 "日志" in text
-            #   ⇒ 变异后没有 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
-            r'^(\s+)"3\. 相关日志片段（含时间、级别、trace id）\\n"$',
-            r'\1"3. 相关事件片段（含时间、级别、trace id）\n"  # 变异: 清单里不再点名要日志',
-            ["tests/agents/test_diagnostic_budget_guard.py"],
-        ),
-        (
-            "[DB-12] 诊断预算守卫: 轮数用满的终态理由被改写",
-            # 退化: KIND_ROUNDS 的终态理由从「取证轮数用满」改成「取证轮数到顶」
-            #   ⇒ 用户/运维看不到「到底是因为轮数用满才停的」⇒ 自证不了为什么停。
-            # 为什么守卫会红: test_states_the_budget_that_was_hit 断言轮数用满时
-            #   终态里必须有「取证轮数用满」⇒ 变异后没有 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
-            r'f"取证轮数用满（上限 \{max_rounds\} 轮）",',
-            r'f"取证轮数到顶（上限 {max_rounds} 轮）",  # 变异: 轮数用满的终态理由被改写',
-            ["tests/agents/test_diagnostic_budget_guard.py"],
-        ),
-        (
-            "[DB-13] 诊断预算守卫: 单轮超时的终态理由被改写",
-            # 退化: KIND_ROUND 的终态理由从「单轮取证耗时超过」改成「单轮取证超出」
-            #   ⇒ 终态不再自证「是单轮超时才停的」⇒ 运维分不清慢与挂死。
-            # 为什么守卫会红: test_states_the_budget_that_was_hit 断言单轮超时时
-            #   终态里必须有「单轮取证耗时超过」⇒ 变异后没有 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
-            r'f"单轮取证耗时超过 \{_fmt_seconds\(round_limit\)\} 秒",',
-            r'f"单轮取证超出 {_fmt_seconds(round_limit)} 秒",  # 变异: 单轮超时的终态理由被改写',
-            ["tests/agents/test_diagnostic_budget_guard.py"],
-        ),
-        (
-            "[DB-14] 诊断预算守卫: 整场超时的终态理由被改写",
-            # 退化: KIND_TOTAL 的终态理由从「整场取证耗时超过」改成「整场取证超出」
-            #   ⇒ 终态不再自证「是整场预算用尽」⇒ 该拆任务的场景看不出来。
-            # 为什么守卫会红: test_states_the_budget_that_was_hit 断言整场超时时
-            #   终态里必须有「整场取证耗时超过」⇒ 变异后没有 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
-            r'f"整场取证耗时超过 \{_fmt_seconds\(total_limit\)\} 秒",',
-            r'f"整场取证超出 {_fmt_seconds(total_limit)} 秒",  # 变异: 整场超时的终态理由被改写',
-            ["tests/agents/test_diagnostic_budget_guard.py"],
-        ),
-        (
-            "[DB-15] 诊断预算守卫: 轮数记账从模型 Runnable 上被摘掉",
-            # 退化: BudgetedRunnable 不再登记取证轮数 ⇒ 账本恒为 0 ⇒ 轮数上限靠
-            #   recursion_limit 撞出来（撞出来的终态在账本上是 0 轮）⇒ 生产里
-            #   轮数上限形同虚设, 而守卫却照样绿。
-            # 为什么守卫会红: test_round_cap_returns_the_terminal_state 的**第三条**
-            #   断言 agent._budget.rounds_started == 2 ⇒ 变异后是 0 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
-            r'^(\s+)if getattr\(response, "tool_calls", None\):\n\s+self\.budget\.note_tool_round\(\)$',
-            r'\1pass  # 变异: 轮数记账被摘掉(账本停在 0 ⇒ 轮数上限形同虚设)',
-            ["tests/agents/test_diagnostic_budget_guard.py"],
-        ),
-        (
-            "[DB-16] 诊断预算守卫: 超时后不再提前放弃（等被测调用跑完才报错）",
-            # 退化: 墙钟闸到点后不放弃被放弃的线程, 而是**等它跑完**再报错 ⇒
-            #   单次 LLM 调用最坏 60s×3 = 180s 会被完整等完 ⇒ 前端 180 秒空等
-            #   （正是这条守卫要防的原始故障）。
-            # 为什么守卫会红: test_single_round_timeout_does_not_hang 的**第三条**
-            #   断言 elapsed < 5.0 ⇒ 变异后等了 5s+ ⇒ 红；
-            #   同一条退化也让 test_tool_timeout_does_not_hang 的时限断言变红。
-            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
-            r"^(\s+)worker\.join\(timeout\)\n\s+if worker\.is_alive\(\):$",
-            r"""\1worker.join(timeout)  # 变异: 超时后不再提前放弃(等被测调用跑完才报错)
-\1if worker.is_alive():
-\1    worker.join()""",
-            ["tests/agents/test_diagnostic_budget_guard.py"],
-        ),
-        (
-            "[DB-17] 诊断预算守卫: 工具超限被登记成「整场预算用尽」",
-            # 退化: 工具侧登记的违约被换成了 KIND_TOTAL ⇒ 终态与日志都说「整场超时」
-            #   ⇒ 运维的处置动作错（该拆任务 vs 该看上游慢），而用户看到的也是错的。
-            # 为什么守卫会红: test_tool_timeout_does_not_hang 断言工具超时时终态里
-            #   必须是「单轮取证耗时超过」⇒ 变异后是「整场取证耗时超过」⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
-            r"^(\s+)budget\.record_breach\(exc\)$",
-            r'\1budget.record_breach(DiagnosticBudgetExceeded(KIND_TOTAL, limit=budget.total_limit, detail=exc.detail))  # 变异: 工具超限被登记成整场超限',
-            ["tests/agents/test_diagnostic_budget_guard.py"],
-        ),
-        (
-            "[DB-18] 诊断预算守卫: 总预算到点时 kind 被写成「轮数用满」",
-            # 退化: _remaining() 在总预算到点时返回的 kind 是 KIND_ROUNDS ⇒ 终态与
-            #   日志都说「轮数用满」⇒ 运维会以为该让用户补信息，而不是该拆任务。
-            # 为什么守卫会红: test_total_budget_returns_the_terminal_state 断言
-            #   终态里必须有「整场取证耗时超过」⇒ 变异后是「取证轮数用满」⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
-            r"^(        )return \(total_left, KIND_TOTAL\)$",
-            r"\1return (total_left, KIND_ROUNDS)  # 变异: 总预算到点的 kind 被写成轮数用满",
-            ["tests/agents/test_diagnostic_budget_guard.py"],
-        ),
-        (
-            "[DB-19] 诊断预算守卫: 没有超限也返回兜底终态（把成功改写成未完成）",
-            # 退化: _diagnose_loop 的安全网从「只在真超限时兜底」变成「一律兜底」
-            #   ⇒ 取证成功的场景也被改写成「本轮没有定位到根因」⇒ 产品变成一个
-            #   永远说没定位到的机器人（守卫文档里点名要防的那种退化）。
-            # 为什么守卫会红: test_normal_path_is_untouched（**反向断言**）断言正常
-            #   路径必须出现「故障定位报告」且不许出现「没有定位到根因」⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "diagnostic.py",
-            r"^(\s+)if self\._budget\.breach is not None:\n\s+return self\._handle_budget_exceeded\(self\._budget\.breach\)$",
-            r"""\1if True:  # 变异: 没有超限也返回兜底终态(取证成功被改写成"未完成")
-\1    return self._handle_budget_exceeded(
-\1        self._budget.breach
-\1        or DiagnosticBudgetExceeded(
-\1            KIND_ROUNDS, limit=float(self.max_rounds), detail="无条件兜底"
-\1        )
-\1    )""",
-            ["tests/agents/test_diagnostic_budget_guard.py"],
-        ),
-        (
-            "[DB-20] 诊断预算守卫: 单轮超限的 kind 被写死成「整场」",
-            # 退化: budget.call 把超限种类一律写成 KIND_TOTAL ⇒ 单轮超时被报成整场
-            #   超时 ⇒ 终态与日志都指向错误的处置动作。
-            # 为什么守卫会红: test_call_raises_when_the_round_budget_is_exhausted
-            #   断言 exc.value.kind == KIND_ROUND ⇒ 变异后是 KIND_TOTAL ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
-            r"^(\s+)timeout, kind = self\._remaining\(\)$",
-            r"""\1timeout, kind = self._remaining()  # 变异: 超限种类被写死成整场超时
-\1kind = KIND_TOTAL""",
-            ["tests/agents/test_diagnostic_budget_guard.py"],
-        ),
-        (
-            "[DB-21] 诊断预算守卫: 总预算已耗尽也放行一点点时间",
-            # 退化: 总预算耗尽时不再立刻抛超限, 而是按「至少再等 1 秒」处理 ⇒
-            #   整场预算这一道闸不再报错 ⇒ 超时在账上消失。
-            # 为什么守卫会红: test_call_raises_when_the_total_budget_is_exhausted
-            #   断言总预算耗尽时必须抛 DiagnosticBudgetExceeded ⇒ 变异后不抛 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
-            r"^(\s+)if self\._round_deadline is None:\n\s+return \(total_left, KIND_TOTAL\)$",
-            r"""\1if self._round_deadline is None:  # 变异: 总预算已耗尽也放行一点点时间
-\1    return (max(total_left, 1.0), KIND_TOTAL)""",
-            ["tests/agents/test_diagnostic_budget_guard.py"],
-        ),
-        (
-            "[DB-22] 诊断预算守卫: 轮数改成按工具调用数记（一轮查三个文件算三轮）",
-            # 退化: note_tool_round 不再按「轮」去重 ⇒ 模型一轮里并行发三个工具就被
-            #   算成三轮 ⇒ 轮数上限被虚耗 ⇒ 取证被提前掐死。
-            # 为什么守卫会红: test_round_cap_counts_rounds_not_tool_calls 断言同一轮
-            #   里第二个工具**不**加轮数 ⇒ 变异后 rounds_started == 2 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
-            r"^(\s+)if self\._round_counted:\n\s+return$",
-            r"\1pass  # 变异: 轮数改成按工具调用数记(同一轮查三个文件算三轮)",
-            ["tests/agents/test_diagnostic_budget_guard.py"],
-        ),
-        (
-            "[DB-23] 诊断预算守卫: 工具侧登记的违约被吞掉（下一轮不抛）",
-            # 退化: record_breach 不再登记 ⇒ 工具超限后 ToolNode 照常吞异常、模型
-            #   接着调下一个工具 ⇒ 循环跑到轮数上限才停 ⇒ 用户等的是「N 轮」而不是
-            #   「一轮超时」，报出来的原因也是错的。
-            # 为什么守卫会红: test_breach_is_raised_by_the_next_round 断言登记过的
-            #   违约必须由下一次 begin_round 抛出 ⇒ 变异后不抛 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
-            r"^(\s+)if self\._breach is None:\n\s+self\._breach = exc$",
-            r"""\1if False:  # 变异: 工具侧登记的违约被吞掉(下一轮不会抛)
-\1    self._breach = exc""",
-            ["tests/agents/test_diagnostic_budget_guard.py"],
-        ),
-        (
-            "[DB-24] 诊断预算守卫: 预算壳不再继承计量壳（平行再写一份）",
-            # 退化: BudgetedRunnable 不再继承 MeteredRunnable, 而是平行实现一份 ⇒
-            #   两份计量逻辑（chat_invoke 出口 / llm span / 熔断 / 限流）⇒ 迟早漂,
-            #   且极易出现「同一行 span 写两次」⇒ 大盘调用次数与耗时翻倍。
-            # 为什么守卫会红: test_budget_shell_inherits_the_metered_shell 断言
-            #   issubclass(BudgetedRunnable, MeteredRunnable) ⇒ 变异后为 False ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
-            r"^class BudgetedRunnable\(MeteredRunnable\):$",
-            'class _ParallelMeteredRunnable:  # 变异: 平行再写一份计量壳(不再继承计量壳)\n'
-            "    def __init__(self, inner: Any, node: str = \"\"):\n"
-            "        self.inner = inner\n"
-            "        self.node = node\n"
-            "\n"
-            "    def invoke(self, input: Any, config: Any = None, **kwargs: Any) -> Any:\n"
-            "        return self.inner.invoke(input, config, **kwargs)\n"
-            "\n"
-            "\n"
-            "class BudgetedRunnable(_ParallelMeteredRunnable):",
-            ["tests/agents/test_diagnostic_budget_guard.py"],
-        ),
-        (
-            "[DB-25] 诊断预算守卫: 计量壳里多发一次 chat_invoke（span 双计）",
-            # 退化: 计量壳在一次模型调用里调了**两次** chat_invoke ⇒ 同一次逻辑调用
-            #   落两条 llm span ⇒ 大盘上的调用次数与耗时翻倍（数字看着正常，含义全错）。
-            # 为什么守卫会红: test_budget_shell_calls_chat_invoke_exactly_once_per_model_call
-            #   断言一次模型调用只调一次 chat_invoke ⇒ 变异后是 2 ⇒ 红。
-            BACKEND_ROOT / "app" / "utils" / "llm.py",
-            r"^(\s+)response = chat_invoke\(\n\s+self\.inner, messages, node=self\.node, stop=stop, \*\*kwargs\n\s+\)$",
-            r"""\1response = chat_invoke(  # 变异: 计量壳里多发一次 chat_invoke(span 双计)
-\1    self.inner, messages, node=self.node, stop=stop, **kwargs
-\1)
-\1response = chat_invoke(
-\1    self.inner, messages, node=self.node, stop=stop, **kwargs
-\1)""",
-            ["tests/agents/test_diagnostic_budget_guard.py"],
-        ),
-        (
-            "[DB-26] 诊断预算守卫: 图里跑的不是带闸的模型",
-            # 退化: create_react_agent 拿回**原始**模型, 不再经过 build_budgeted_model
-            #   ⇒ 只给工具加闸不够 —— 单次 LLM 挂死时（60s×3=180s）整场诊断照样
-            #   吊住, 前端 180 秒等待窗口被吃光。
-            # 为什么守卫会红: test_graph_runs_the_budgeted_model 断言图里必须出现
-            #   model=<带闸模型> 与 build_budgeted_model ⇒ 变异后 model=llm ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "diagnostic.py",
-            r"^(\s+)model=budgeted,$",
-            r"\1model=llm,  # 变异: 图里跑的不是带闸的模型",
-            ["tests/agents/test_diagnostic_budget_guard.py"],
-        ),
-        (
-            "[DB-27] 诊断预算守卫: 诊断终态正文被吞掉（用户看不到终态）",
-            # 退化: 排障路径把诊断结论（终态正文）丢成空串 ⇒ 前端零改动的 answer
-            #   通道收到一条空回复 ⇒ 用户既看不到「没定位到根因」，也看不到下一步。
-            # 为什么守卫会红: test_budget_is_reported_to_the_user_not_swallowed 断言
-            #   agent_outputs["troubleshoot"] 逐字等于终态正文 ⇒ 变异后是空串 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "troubleshoot.py",
-            r'^(\s+)"agent_outputs": \{self\.output_key: diagnosis_report\},$',
-            r'\1"agent_outputs": {self.output_key: ""},  # 变异: 诊断终态正文被吞掉',
-            ["tests/agents/test_diagnostic_budget_guard.py"],
-        ),
-        (
-            "[DB-28] 诊断预算守卫: 员工路径把故障路径清空了才交给共享出口",
-            # 退化: 员工（产品门面）路径交给 append_unreliable_notice 之前先把
-            #   failed_paths 清空 ⇒ 弱证据说明永远不触发 ⇒ 员工路径拿词面命中冒充
-            #   语义检索的结论（知识/业务/工单三个 agent 都接了，唯独它没接）。
-            # 为什么守卫会红: test_unreliable_evidence_carries_the_notice 断言降级档
-            #   必须带「语义检索不可用」说明 ⇒ 变异后没有 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "employees.py",
-            r"^(\s+)answer = append_unreliable_notice\(answer, retrieval\)$",
-            r'\1answer = append_unreliable_notice(answer, {**(retrieval or {}), "failed_paths": []})  # 变异: 员工路径把故障路径清空了(弱证据标注永远不触发)',
-            ["tests/agents/test_diagnostic_budget_guard.py"],
-        ),
-        (
-            "[DB-29] 诊断预算守卫: 员工路径把健康检索当成弱证据（在所有答案上撒怀疑）",
-            # 退化: 员工路径无条件把检索说成「只有关键词命中」⇒ 健康检索的答案后面
-            #   也被挂上降级说明 ⇒ 真降级被淹没（同族纪律）。
-            # 为什么守卫会红: test_healthy_evidence_has_no_notice（**反向断言**）断言
-            #   健康证据时答案必须逐字等于答复正文 ⇒ 变异后多了一段说明 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "employees.py",
-            r"^(\s+)answer = append_unreliable_notice\(answer, retrieval\)$",
-            r'\1answer = append_unreliable_notice(answer, {**(retrieval or {}), "failed_paths": ["vector"], "merged": [{"source": "bm25"}]})  # 变异: 健康检索也被标成弱证据',
-            ["tests/agents/test_diagnostic_budget_guard.py"],
-        ),
-        (
-            "[DB-30] 诊断预算守卫: 员工路径自己抄了一份弱证据标注",
-            # 退化: employees.py 不再走共享出口 append_unreliable_notice, 自己抄了
-            #   一份判据 ⇒ 判据有两份, 漂了没有任何报错。
-            # 为什么守卫会红: test_employee_path_uses_the_shared_retrieval_helper 断言
-            #   employees.py 里必须有那个共享出口的名字 ⇒ 变异后没有 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "employees.py",
-            r"(?s)^from app\.agents\.retrieval_truth import append_unreliable_notice\n(.*?)^        answer = append_unreliable_notice\(answer, retrieval\)$",
-            'from app.agents.retrieval_truth import (  # 变异: 员工路径自己抄了一份弱证据标注(第二份真相源)\n'
-            "    EVIDENCE_UNRELIABLE,\n"
-            "    classify_retrieval_evidence,\n"
-            "    retrieval_unreliable_notice,\n"
-            ")\n"
-            "\n"
-            "\n"
-            "def _local_append_notice(text, retrieval):\n"
-            "    if classify_retrieval_evidence(retrieval) != EVIDENCE_UNRELIABLE:\n"
-            "        return text\n"
-            "    notice = retrieval_unreliable_notice((retrieval or {}).get(\"failed_paths\"))\n"
-            "    return f\"{text}\\n\\n{notice}\" if notice else text\n"
-            "\n"
-            "\n"
-            r"\1        answer = _local_append_notice(answer, retrieval)",
-            ["tests/agents/test_diagnostic_budget_guard.py"],
-        ),
-        (
-            "[DB-31] 诊断预算守卫: 终态文案在排障模块里被抄了第二份",
-            # 退化: troubleshoot.py 里另存了一份终态标题字面量 ⇒ 文案有两份 ⇒ 改一处
-            #   不改另一处, 漂了没有任何报错。
-            # 为什么守卫会红: test_terminal_notice_lives_only_in_the_budget_module 断言
-            #   终态标题只许住在 diagnostic_budget.py ⇒ 变异后 troubleshoot.py 命中 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "troubleshoot.py",
-            r"^(\s*)logger = logging\.getLogger\(__name__\)$",
-            r"""\1logger = logging.getLogger(__name__)
-
-# 变异: 排障模块里抄了第二份终态文案(两份真相源 ⇒ 迟早漂)
-_FALLBACK_TERMINAL_NOTICE = "## 诊断未完成（本轮没有定位到根因）"
-""",
-            ["tests/agents/test_diagnostic_budget_guard.py"],
-        ),
-        (
-            "[DB-32] 诊断预算守卫: 单轮上限在诊断模块里被抄了第二份",
-            # 退化: diagnostic.py 里另写了一份 DIAGNOSTIC_ROUND_TIMEOUT ⇒ 预算口径
-            #   有两份 ⇒ 改一处不改另一处, 漂了没有任何报错。
-            # 为什么守卫会红: test_budget_limits_are_configured_in_one_place 断言 T 与
-            #   总预算只在 app/config.py 里定义 ⇒ 变异后 diagnostic.py 命中 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "diagnostic.py",
-            r"^(\s*)logger = logging\.getLogger\(__name__\)$",
-            r"""\1logger = logging.getLogger(__name__)
-
-# 变异: 诊断模块里抄了第二份单轮上限(两份真相源)
-DIAGNOSTIC_ROUND_TIMEOUT = 30.0
-""",
-            ["tests/agents/test_diagnostic_budget_guard.py"],
-        ),
         # ------------------------------------------------------------
         # 批次 B3 · 第二半: HITL 可观测性守卫
         #   （tests/agents/test_hitl_observability_guard.py 的 27 条待补测用例）
         # ------------------------------------------------------------
-        (
-            "[OB-01] 可观测性守卫: 证据日志行带上了检索上下文（第二个用户数据出口）",
-            # 退化: 「证据不可信而改走取证」那行 warning 把检索上下文也写进去 ⇒
-            #   日志会被采集进监控系统并长期留存 ⇒ 带文档内容的日志等于开了第二个
-            #   用户数据出口（PII 一旦进日志就很难真清干净）。
-            # 为什么守卫会红: test_log_line_contains_no_user_content 断言日志里不许
-            #   出现用户输入/文档内容哨兵 ⇒ 变异后命中 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "retrieval_truth.py",
-            r'^(\s+)failed = ","\.join\(sorted\(_failed_paths\(retrieval\)\)\) or "none"$',
-            r'\1failed = (retrieval or {}).get("context_text") or ",".join(sorted(_failed_paths(retrieval))) or "none"  # 变异: 日志行带上了检索上下文',
-            ["tests/agents/test_hitl_observability_guard.py"],
-        ),
-        (
-            "[OB-02] 可观测性守卫: 证据日志行混进转人工关键词「未找到」",
-            # 退化: 那行 warning 里出现 safety 的转人工关键词「未找到」⇒ 运维在日志里
-            #   搜「未找到」会看到一堆假转人工信号 ⇒ 真信号被淹。
-            # 为什么守卫会红: test_log_line_has_no_safety_transfer_keywords 断言日志里
-            #   不许含 TRANSFER_KEYWORDS ⇒ 变异后命中 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "retrieval_truth.py",
-            r'^(\s+)"\[retrieval-evidence\] evidence=%s failed_paths=%s 改走取证",$',
-            r'\1"[retrieval-evidence] evidence=%s failed_paths=%s 未找到相关证据，改走取证",  # 变异: 证据日志里混进转人工关键词',
-            ["tests/agents/test_hitl_observability_guard.py"],
-        ),
-        (
-            "[OB-03] 可观测性守卫: 检索健康时也打那行降级 warning",
-            # 退化: 直答（健康）分支也打「证据不可信」的 warning ⇒ 往所有正常请求上
-            #   撒怀疑 ⇒ 真降级被淹没（同族纪律）。
-            # 为什么守卫会红: test_healthy_evidence_does_not_log_the_warning（**反向
-            #   断言**）断言健康证据时日志里不许出现 evidence=unreliable ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "troubleshoot.py",
-            r'^(\s+)return self\.with_producer\(state, \{\n\s+"agent_outputs": \{self\.output_key: response\.content\},\n\s+"retrieval_results": retrieval,\n\s+\}\)$',
-            r"""\1log_evidence_unreliable(logger, retrieval)  # 变异: 健康态也打降级 warning
-\1return self.with_producer(state, {
-\1    "agent_outputs": {self.output_key: response.content},
-\1    "retrieval_results": retrieval,
-\1})""",
-            ["tests/agents/test_hitl_observability_guard.py"],
-        ),
-        (
-            "[OB-04] 可观测性守卫: 证据日志文案在诊断模块里被抄了第二份",
-            # 退化: diagnostic.py 里另存了一份「evidence=unreliable」日志文案 ⇒ 文案
-            #   有两份 ⇒ 改一处不改另一处, 漂了没有任何报错。
-            # 为什么守卫会红: test_log_text_lives_only_in_the_truth_module 断言那行
-            #   文案只许住在 retrieval_truth.py ⇒ 变异后 diagnostic.py 命中 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "diagnostic.py",
-            r"^(\s*)logger = logging\.getLogger\(__name__\)$",
-            r"""\1logger = logging.getLogger(__name__)
-
-# 变异: 诊断模块里抄了第二份证据日志文案(两份真相源)
-_EVIDENCE_LOG_TEXT = "[retrieval-evidence] evidence=unreliable failed_paths=%s 改走取证"
-""",
-            ["tests/agents/test_hitl_observability_guard.py"],
-        ),
-        (
-            "[OB-05] 可观测性守卫: 预算超限日志里没有限额值",
-            # 退化: 「预算超限」那行 warning 不再写限额值 ⇒ 运维只看到"超了"却不知道
-            #   超的是哪一档额度 ⇒ 分不清是慢还是挂死。
-            # 为什么守卫会红: test_budget_warning_has_kind_and_limit 断言那行里必须
-            #   有 limit=30 ⇒ 变异后是 limit=? ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
-            r"^(\s+)f\"\{exc\.limit:g\}\",$",
-            r'\1"?",  # 变异: 预算超限日志里没有限额值',
-            ["tests/agents/test_hitl_observability_guard.py"],
-        ),
-        (
-            "[OB-06] 可观测性守卫: 三种 kind 在日志里被写成同一个值",
-            # 退化: 预算超限日志里的 kind 恒为 "budget" ⇒ rounds/round/total 三种
-            #   完全不同的处置（轮数用尽 / 上游慢 / 该拆任务）在日志里长得一样。
-            # 为什么守卫会红: test_three_kinds_are_distinguishable 断言每种 kind 的
-            #   文案里都要出现 kind=<该 kind> ⇒ 变异后没有 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
-            r'^(\s+)log\.warning\(\n\s+"\[diagnostic-budget\] 预算超限 kind=%s limit=%s",\n\s+exc\.kind,\n\s+f"\{exc\.limit:g\}",\n\s+\)$',
-            r"""log.warning(  # 变异: 三种 kind 在日志里被写成同一个值
-    "[diagnostic-budget] 预算超限 kind=budget limit=%s",
-    f"{exc.limit:g}",
-)""",
-            ["tests/agents/test_hitl_observability_guard.py"],
-        ),
-        (
-            "[OB-07] 可观测性守卫: 预算超限日志里写进了工具标签（可能带用户内容）",
-            # 退化: 「预算超限」那行 warning 把 exc.detail（工具标签/内部标签）也写
-            #   进去 ⇒ 标签里若带用户输入或文件名, 日志就成了第二个用户数据出口。
-            # 为什么守卫会红: test_budget_warning_contains_no_user_content 断言日志里
-            #   不许出现用户内容哨兵 ⇒ 变异后命中 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
-            r'^(\s+)log\.warning\(\n\s+"\[diagnostic-budget\] 预算超限 kind=%s limit=%s",\n\s+exc\.kind,\n\s+f"\{exc\.limit:g\}",\n\s+\)$',
-            r"""log.warning(  # 变异: 预算超限日志里写进了工具标签
-    "[diagnostic-budget] 预算超限 kind=%s limit=%s detail=%s",
-    exc.kind,
-    f"{exc.limit:g}",
-    exc.detail,
-)""",
-            ["tests/agents/test_hitl_observability_guard.py"],
-        ),
-        (
-            "[OB-08] 可观测性守卫: 预算超限日志里混进转人工关键词「未找到」",
-            # 退化: 预算超限日志里出现 safety 的转人工关键词「未找到」⇒ 运维搜
-            #   「未找到」会看到假转人工信号。
-            # 为什么守卫会红: test_budget_warning_has_no_safety_transfer_keywords 断言
-            #   日志里不许含 TRANSFER_KEYWORDS ⇒ 变异后命中 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "diagnostic_budget.py",
-            r'^(\s+)log\.warning\(\n\s+"\[diagnostic-budget\] 预算超限 kind=%s limit=%s",\n\s+exc\.kind,\n\s+f"\{exc\.limit:g\}",\n\s+\)$',
-            r"""log.warning(  # 变异: 预算超限日志里混进转人工关键词
-    "[diagnostic-budget] 预算超限 kind=%s limit=%s（未找到）",
-    exc.kind,
-    f"{exc.limit:g}",
-)""",
-            ["tests/agents/test_hitl_observability_guard.py"],
-        ),
-        (
-            "[OB-09] 可观测性守卫: 预算日志前缀在员工模块里被抄了第二份",
-            # 退化: employees.py 里另存了一份「[diagnostic-budget]」日志前缀 ⇒ 日志
-            #   文案有两份 ⇒ 改一处不改另一处, 漂了没有任何报错。
-            # 为什么守卫会红: test_budget_log_text_lives_only_in_the_budget_module 断言
-            #   那个前缀只许住在 diagnostic_budget.py ⇒ 变异后 employees.py 命中 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "employees.py",
-            r"^(\s*)logger = logging\.getLogger\(__name__\)$",
-            r"""\1logger = logging.getLogger(__name__)
-
-# 变异: 员工模块里抄了第二份预算日志文案(两份真相源)
-_BUDGET_LOG_PREFIX = "[diagnostic-budget]"
-""",
-            ["tests/agents/test_hitl_observability_guard.py"],
-        ),
-        (
-            "[OB-10] 可观测性守卫: 默认路径也拷贝了一份检索结果",
-            # 退化: 不注入时不再原样返回原对象, 而是拷贝一份 ⇒ 「默认配置与生产
-            #   profile 下逐字等价」这条契约被破坏（调用方拿到的东西与加注入点之前
-            #   不再逐字相同）。
-            # 为什么守卫会红: test_default_is_inert_and_returns_the_same_object 断言
-            #   out is payload ⇒ 变异后是两个对象 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "evidence_injection.py",
-            r"^(\s+)if override is None or override\.state not in VALID_STATES:$",
-            r"""\1if override is None or override.state not in VALID_STATES:  # 变异: 默认路径也拷贝了一份
-\1    return dict(retrieval) if isinstance(retrieval, Mapping) else retrieval""",
-            ["tests/agents/test_hitl_observability_guard.py"],
-        ),
-        (
-            "[OB-11] 可观测性守卫: 非法环境变量取值不再被识别为非法（静默忽略）",
-            # 退化: 进程级模式不再校验取值 ⇒ 旋钮写错了既不生效、**也不告警**
-            #   ⇒ 没人知道 E2E 档位为什么没起作用（守卫点名"非法取值必须留一条痕迹"）。
-            # 为什么守卫会红: test_invalid_env_value_turns_injection_off 断言非法取值
-            #   必须留下一条 WARN ⇒ 变异后没有 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "evidence_injection.py",
-            r"^(\s+)if raw in VALID_STATES or raw == MODE_REQUEST:$",
-            r"\1if raw:  # 变异: 非法取值不再被识别为非法(静默忽略, 也不告警)",
-            ["tests/agents/test_hitl_observability_guard.py"],
-        ),
-        (
-            "[OB-12] 可观测性守卫: 显式把环境变量清空被当成默认档位",
-            # 退化: 环境变量被显式设成空串时, 注入点被当成 healthy ⇒ 「没设」与
-            #   「设成空」两种语义混在一起 ⇒ E2E 现象没法解释。
-            # 为什么守卫会红: test_empty_env_value_turns_injection_off 断言空串必须
-            #   resolve 成 None ⇒ 变异后不是 None ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "evidence_injection.py",
-            r'^(\s+)if value is None:\n\s+return ""$',
-            r"""\1if value is None:  # 变异: 显式把环境变量清空被当成默认档位
-\1    return ""
-\1if value == "":
-\1    return STATE_HEALTHY""",
-            ["tests/agents/test_hitl_observability_guard.py"],
-        ),
-        (
-            "[OB-13] 可观测性守卫: none 档没有把检索标成「无命中」",
-            # 退化: none 档只清空命中, 却把 is_high_risk 写成 False ⇒ 判据看到的是
-            #   「没命中但健康」⇒ 判据结论与注入档位对不上。
-            # 为什么守卫会红: test_each_state_reaches_the_right_verdict 的 none 参数
-            #   断言判据必须得出 EVIDENCE_NONE ⇒ 变异后是 HEALTHY ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "evidence_injection.py",
-            r'^(\s+)out\["is_high_risk"\] = True$',
-            r'\1out["is_high_risk"] = False  # 变异: none 档没把检索标成无命中',
-            ["tests/agents/test_hitl_observability_guard.py"],
-        ),
-        (
-            "[OB-14] 可观测性守卫: healthy 档没摘掉语义路故障标记",
-            # 退化: healthy 档没有摘掉「语义路故障」这个标记 ⇒ 判据看到的仍是半残
-            #   ⇒ 注入点声称的档位与判据结论对不上（E2E 现象没法解释）。
-            # 为什么守卫会红: test_healthy_state_does_not_fabricate_hits 断言 healthy 档
-            #   必须摘掉 vector ⇒ 变异后还在 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "evidence_injection.py",
-            r'^(\s+)out\["failed_paths"\] = \[p for p in failed if p != SEMANTIC_PATH\]$',
-            r'\1out["failed_paths"] = failed  # 变异: healthy 档没摘掉语义路故障标记',
-            ["tests/agents/test_hitl_observability_guard.py"],
-        ),
-        (
-            "[OB-15] 可观测性守卫: unreliable 档没有弱路命中也硬造一个弱证据状态",
-            # 退化: 弱路一条命中都没有时也照样造出「弱证据」⇒ 拿假状态骗测试
-            #   （判据看到的是假的那份）⇒ 健康态反证用例变成假绿。
-            # 为什么守卫会红: test_unreliable_state_needs_a_weak_path_hit 断言此时必须
-            #   原样返回（out is healthy）⇒ 变异后改了 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "evidence_injection.py",
-            r"^(\s+)if not weak:$",
-            r"\1if False:  # 变异: 没有弱路命中也硬造一个弱证据状态",
-            ["tests/agents/test_hitl_observability_guard.py"],
-        ),
-        (
-            "[OB-16] 可观测性守卫: 注入档位没接到检索结果上",
-            # 退化: retrieve_for_answer 拿到注入档位却不落到检索结果上 ⇒ 档位永远到
-            #   不了检索口 ⇒ 判据看到的还是半残 ⇒ 注入点形同虚设。
-            # 为什么守卫会红: test_the_verdict_still_comes_from_the_classifier 断言
-            #   判据读到的输入必须是**被替换过的那一份** ⇒ 变异后没被替换 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "retrieval_args.py",
-            r'^(\s+)return apply_evidence_override\(result, override, port="grounded"\)$',
-            r'\1return result  # 变异: 注入档位没接到检索结果上',
-            ["tests/agents/test_hitl_observability_guard.py"],
-        ),
-        (
-            "[OB-17] 可观测性守卫: 请求级通道被默认打开（客户端单发一个头就能注入）",
-            # 退化: 没设环境变量时也进入请求级模式 ⇒ 任何客户端带一个头就能把
-            #   「检索半残」洗成「健康」⇒ 生产后门。
-            # 为什么守卫会红: test_header_alone_does_not_inject 断言只带请求头、
-            #   不设环境变量时必须 resolve 成 None ⇒ 变异后不是 None ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "evidence_injection.py",
-            r"^(\s+)mode = process_mode\(\)$",
-            r"\1mode = process_mode() or MODE_REQUEST  # 变异: 请求级通道被默认打开",
-            ["tests/agents/test_hitl_observability_guard.py"],
-        ),
-        (
-            "[OB-18] 可观测性守卫: 请求级模式读不到 state 里的档位",
-            # 退化: 请求级模式下读不出 state 里的档位 ⇒ 头带过来了也没用 ⇒ E2E
-            #   现象没法解释（且「头不生效」这件事没有任何报错）。
-            # 为什么守卫会红: test_request_mode_uses_the_state_value 断言请求级模式
-            #   下 override 必须非空且 state=healthy ⇒ 变异后是 None ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "evidence_injection.py",
-            r"^(\s+)req = request_state\(state\)$",
-            r'\1req = ""  # 变异: 请求级模式读不到 state 里的档位',
-            ["tests/agents/test_hitl_observability_guard.py"],
-        ),
-        (
-            "[OB-19] 可观测性守卫: 请求级没带档位也硬造一个",
-            # 退化: 请求级模式下没带档位也返回一个 override ⇒ 带头的请求拿到了
-            #   另一种档位 ⇒ E2E 现象没法解释。
-            # 为什么守卫会红: test_request_mode_without_a_state_value_does_not_fall_back
-            #   断言本轮**不注入**（resolve 成 None）⇒ 变异后不是 None ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "evidence_injection.py",
-            r"^(\s+)if req in VALID_STATES:$",
-            r"\1if True:  # 变异: 请求级没带档位也硬造一个",
-            ["tests/agents/test_hitl_observability_guard.py"],
-        ),
-        (
-            "[OB-20] 可观测性守卫: 请求头的档位压过了进程级档位",
-            # 退化: 进程级指定了档位, 请求头里的档位却能压过它 ⇒ 客户端能单发一个
-            #   头就把「检索半残」洗成「健康」⇒ 生产后门。
-            # 为什么守卫会红: test_process_mode_ignores_the_request_value 断言进程级
-            #   档位必须压过请求级 ⇒ 变异后 override.state 是 healthy ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "evidence_injection.py",
-            r'^(\s+)return EvidenceOverride\(state=mode, scope="process", source="env"\)$',
-            r'\1return EvidenceOverride(state=request_state(state) or mode, scope="process", source="env")  # 变异: 请求头压过进程级',
-            ["tests/agents/test_hitl_observability_guard.py"],
-        ),
-        (
-            "[OB-21] 可观测性守卫: 诊断 KB 通道没接注入档位（两个检索口判定打架）",
-            # 退化: 诊断侧的 KB 快通道不落注入档位 ⇒ 同一请求里主检索口说健康、
-            #   KB 通道说半残 ⇒ E2E 现象没法解释。
-            # 为什么守卫会红: test_both_retrieval_ports_see_the_same_state 断言 KB 口
-            #   的结果里不许出现 [KB_UNRELIABLE] ⇒ 变异后出现 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "diagnostic_tools.py",
-            r'^(\s+)result = apply_evidence_override\(result, evidence_override, port="hybrid"\)$',
-            r"\1result = result  # 变异: 诊断 KB 通道没接注入档位",
-            ["tests/agents/test_hitl_observability_guard.py"],
-        ),
-        (
-            "[OB-22] 可观测性守卫: 请求头被无条件读取（不设环境变量也生效）",
-            # 退化: chat 入口不再检查进程级模式就读请求头 ⇒ 任何客户端都能强制
-            #   打开注入 ⇒ 生产后门（守卫点名要防的就是这个）。
-            # 为什么守卫会红: test_header_is_ignored_without_the_env_var 断言端点
-            #   传下去的档位必须为空串 ⇒ 变异后是 healthy ⇒ 红。
-            BACKEND_ROOT / "app" / "api" / "chat.py",
-            r"^(\s+)if process_mode\(\) == MODE_REQUEST:$",
-            r"\1if True:  # 变异: 请求头被无条件读取(生产后门)",
-            ["tests/agents/test_hitl_observability_guard.py"],
-        ),
-        (
-            "[OB-23] 可观测性守卫: 请求级模式下请求头没被读进来",
-            # 退化: 进程级=request 时端点不再把请求头档位传下去 ⇒ 头带过来也没用
-            #   ⇒ E2E 现象没法解释。
-            # 为什么守卫会红: test_header_is_read_in_request_mode 断言端点传下去的
-            #   档位必须等于 healthy ⇒ 变异后是空串 ⇒ 红。
-            BACKEND_ROOT / "app" / "api" / "chat.py",
-            r'^(\s+)e2e_evidence = \(request\.headers\.get\(HEADER_NAME\) or ""\)\.strip\(\)\.lower\(\)$',
-            r'\1e2e_evidence = ""  # 变异: 请求级模式下请求头没被读进来',
-            ["tests/agents/test_hitl_observability_guard.py"],
-        ),
-        (
-            "[OB-24] 可观测性守卫: state 键没在 AgentState 里声明",
-            # 退化: AgentState 里不再声明 e2e_retrieval_evidence ⇒ LangGraph **静默
-            #   丢弃**这个键 ⇒ 症状是"接线接了但档位永远到不了检索口"。
-            # 为什么守卫会红: test_state_key_must_be_declared_in_the_state_schema 断言
-            #   STATE_KEY 必须在 AgentState.__annotations__ 里 ⇒ 变异后没有 ⇒ 红。
-            BACKEND_ROOT / "app" / "graph" / "state.py",
-            r"^(\s+)e2e_retrieval_evidence: str$",
-            r"\1# 变异: state 键没在 AgentState 里声明(LangGraph 会静默丢弃)",
-            ["tests/agents/test_hitl_observability_guard.py"],
-        ),
-        (
-            "[OB-25] 可观测性守卫: 注入点的环境变量名被改了",
-            # 退化: 环境变量名被改 ⇒ 运维/前端按契约(逐字)设的变量不生效 ⇒ 注入点
-            #   静默关闭, 而「为什么没生效」没有任何报错。
-            # 为什么守卫会红: test_contract_constants_are_pinned 断言 ENV_VAR 必须
-            #   逐字等于 "E2E_RETRIEVAL_EVIDENCE" ⇒ 变异后不是 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "evidence_injection.py",
-            r'^ENV_VAR = "E2E_RETRIEVAL_EVIDENCE"$',
-            r'ENV_VAR = "E2E_EVIDENCE_STATE"  # 变异: 环境变量名被改了',
-            ["tests/agents/test_hitl_observability_guard.py"],
-        ),
-        (
-            "[OB-26] 可观测性守卫: 源码里不再写明注入点对生产的影响",
-            # 退化: 模块 docstring 里不再写明"生产不启用 / 生产不受影响" ⇒ 注入点
-            #   对生产的影响只存在于报告里, 不在源码里 ⇒ 读源码的人不知道它是开关。
-            # 为什么守卫会红: test_module_doc_says_it_is_not_a_production_backdoor 断言
-            #   源码里必须出现"生产"与("不启用"或"不受影响") ⇒ 变异后没有 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "evidence_injection.py",
-            r"(?s)^级别: L1 测试基础设施\(生产不启用;(.*?)^安全边界\(为什么生产不受影响\)$",
-            '级别: L1 测试基础设施(照常启用;  # 变异: 源码里不再写明注入点对生产的影响\n'
-            "\1安全边界(为什么上线后照常)",
-            ["tests/agents/test_hitl_observability_guard.py"],
-        ),
-        (
-            "[OB-27] 可观测性守卫: 还留着另一套注入实现",
-            # 退化: diagnostic_tools.py 里留着一份旧注入实现的痕迹 ⇒ 两套并存 =
-            #   两份真相源, 改一处另一处不动 ⇒ 档位行为对不上, 且没人报错。
-            # 为什么守卫会红: test_injection_module_is_the_only_implementation 断言
-            #   那几个文件里不许再出现旧实现的名字 ⇒ 变异后命中 ⇒ 红。
-            BACKEND_ROOT / "app" / "agents" / "diagnostic_tools.py",
-            r"^from app\.agents\.evidence_injection import EvidenceOverride$",
-            'from app.agents.evidence_injection import EvidenceOverride  # 变异: 还留着另一套注入实现(两份真相源)\n'
-            '_E2E_EVIDENCE_ENV_VAR = "E2E_RETRIEVAL_EVIDENCE"',
-            ["tests/agents/test_hitl_observability_guard.py"],
-        ),
         # ============================================================
         # 批次 B4（2026-11-24 · 运维 SRE）: 前端端口对齐守卫
         #   （backend/tests/test_frontend_port_alignment.py）
@@ -13500,10 +11064,11 @@ _BUDGET_LOG_PREFIX = "[diagnostic-budget]"
             ["tests/test_mcp_stdio_timeout.py"],
         ),
         (
-            "[P0-STDIO-4] stdio 检索路径摘掉超时包装（只读调用也会挂到永远）",
-            # 退化: _search_stdio 去掉 wait_for ⇒ 检索这条只读路径也能挂到永远
-            #   （SSE 分支有 httpx 的 30s 上限，只有 stdio 没有）。
-            # 为什么守卫会红: T3（AST 级）断言三个 stdio 调用点都有**真的**
+            "[P0-STDIO-4] stdio 动作路径摘掉超时包装（动作会挂到永远）",
+            # ⚠️ 2026-12-06 切片 1: 旧的「stdio **检索**路径」随第五路(扩展源检索)下线 ——
+            #   剩下的 stdio 调用点是**动作路径**（call_mcp_tool）与工具发现（list_mcp_tools）。
+            #   ⇒ 变异重挂到动作路径: 去掉 wait_for ⇒ 动作能挂到永远。
+            # 为什么守卫会红: T3（AST 级）断言每个 stdio 调用点都有**真的**
             #   asyncio.wait_for ⇒ 少一个 ⇒ 红。
             BACKEND_ROOT / "app" / "retrieval" / "mcp_client.py",
             (
@@ -13511,11 +11076,10 @@ _BUDGET_LOG_PREFIX = "[diagnostic-budget]"
                 r"\s+result = await asyncio\.wait_for\(\n"
                 r"\s+session\.call_tool\(tool_name, tool_args\),\n"
                 r"\s+timeout=timeout_s,\n"
-                r"\s+\)\n"
-                r"\s+except TimeoutError as exc:\n"
-                r"\s+raise RuntimeError\(_read_timeout_error\(tool_name, timeout_s\)\) from exc"
+                r"\s+\)"
             ),
-            "result = await session.call_tool(tool_name, tool_args)",
+            "try:\n"
+            "                        result = await session.call_tool(tool_name, tool_args)",
             ["tests/test_mcp_stdio_timeout.py"],
         ),
         (
@@ -13597,11 +11161,14 @@ _BUDGET_LOG_PREFIX = "[diagnostic-budget]"
         only=_cli_args.only,
         shard=_cli_args.shard,
         only_backend=_cli_args.only_backend,
+        suite=_cli_args.suite,
     )
     if _subset_label:
         _what = []
         if _cli_args.only:
             _what.append(f"名字含 {_cli_args.only!r} 的变异")
+        if _cli_args.suite == "wall":
+            _what.append("**承重墙**那一档（合规层/ActionBus/状态机与审批/检索权限/内核工具循环）")
         if _cli_args.only_backend:
             _what.append("挂了后端 .py 用例的变异")
         if _cli_args.shard:

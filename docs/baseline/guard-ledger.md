@@ -1,0 +1,233 @@
+# 守卫台账（切片 0 立标尺）
+
+> 用途：重构会成批删功能、删守卫。**没有台账 ⇒ 删着删着就没人知道哪条不变量没人守了**。
+> 本表是"哪些守卫留、哪些随功能删"的唯一清单。
+>
+> 配套：`slice0-baseline.md`（结构基线）、`mutation-matrix-freeze.md`（变异矩阵冻结）。
+
+---
+
+## 1. 承重墙守卫 —— 保留，改造后必须继续绿
+
+四条安全承重墙（规约决策 1）：**每条对外答案必过合规层 / ActionBus 是副作用唯一出口 /
+任务状态机与审批恢复 / 检索权限过滤**。
+
+| # | 承重墙 | 守卫文件（已核对存在） | 钉住的性质 |
+|---|---|---|---|
+| 1 | 合规层 | `tests/agents/test_safety_rules_per_answer.py` | 4 条合规规则**逐条答案**生效 |
+| 1 | 合规层 | `tests/agents/test_transfer_disclaimer_guard.py` | 转人工短路路径也必带声明 |
+| 1 | 合规层 | `tests/agents/test_safety_empty_answer_degradation.py` | 上游空答案时安全层**不整层跳过** |
+| 2 | ActionBus | `tests/actions/test_risk_gate.py` | 风险闸 + 缺省 DESTRUCTIVE + 自审批拦截 |
+| 2 | ActionBus | `tests/actions/test_idempotency.py` | 幂等 + 双闸 + 审计三件 |
+| 2 | ActionBus | `tests/actions/test_bypass_guard.py` | AST：副作用必经 `ActionBus.invoke` |
+| 2 | ActionBus | `tests/actions/test_exit_point_guard.py` | 出口点扫描（唯一出口） |
+| 2 | ActionBus | `tests/actions/test_resume.py` | 批准后动作真的执行 + `approved_by` 回写 |
+| 2 | ActionBus | `tests/actions/test_executing_recovery.py` | 建单与挂起同事务 + 停滞动作行收敛 |
+| 2 | ActionBus | `tests/actions/test_action_sink.py` | 动作事件 sink（harness 的 step 事件要复用） |
+| 3 | 状态机与审批 | `tests/tasks/test_state_machine.py` | 9 状态 + 穷尽转移表 + 终态不可迁出 |
+| 3 | 状态机与审批 | `tests/tasks/test_repo.py` | 表 schema + CAS 比较并置换 + 事件 append-only |
+| 3 | 状态机与审批 | `tests/tasks/test_approval.py` | 自审批拦截 + 审批后闭环 |
+| 3 | 状态机与审批 | `tests/tasks/test_approval_seam_e2e.py` | bus→SSE→批准→重放→收敛的层间接缝 |
+| 3 | 状态机与审批 | `tests/tasks/test_action_family_guard.py` | 审批"不可改判"由 DB CAS 仲裁 |
+| 3 | 状态机与审批 | `tests/tasks/test_queue.py` / `test_queue_race_guard.py` | 三触发面去重 + 并发窗口收敛 |
+| 3 | 状态机与审批 | `tests/tasks/test_watchdog.py` | 看门狗判据纯函数（默认开策略见切片 3） |
+| 4 | 检索权限 | `tests/test_permissions_semantics.py` | 权限三态语义 + 每个调用点都传 scope |
+| 4 | 检索权限 | `tests/test_recall_scope_policy.py` | 每条召回路径要么受控要么已声明豁免 |
+| 4 | 检索权限 | `tests/test_state_get_default_trap.py` | `state.get(k, default)` 在值为 None 时失效 |
+| — | 状态契约 | `tests/kernel/test_state_declared_keys_guard.py`（切片 1 从 `tests/graph/` 迁到 `tests/kernel/`，扫 `app/kernel/**`） | 节点返回的 state 键必须先在 AgentState 声明 |
+| — | 图缓存 | `tests/kernel/test_kernel_router_cache_separation.py`（切片 1 迁到内核侧） | 同步/异步图缓存隔离（单例仍需双份） |
+| — | 数据根 | `tests/test_data_root_single_source.py` | 运行时数据根单一真相源 |
+| — | 健康语义 | `tests/test_health_semantics_guard.py` | 三处不许再撒谎（后端/start.sh/compose 探针） |
+| — | 办公室降级 | `tests/test_office_endpoint.py`（切片 1 已改写为**纯函数层**，文件保留） | 降级 ⇒ `work_state="unknown"`，不得是 `idle` |
+| — | 测试隔离 | `tests/test_isolation_guard.py` | 绝不写生产库 |
+| — | 脚本编码 | `tests/test_script_encoding_guard.py` | `.bat/.cmd` 纯 ASCII 无 BOM；`.ps1` 的 BOM 纪律 |
+| — | 凭据 | `tests/test_config_security.py` | 密钥形状 + 环境模板结构规则（本切片新增 T7–T10） |
+| — | 文档数字 | `tests/docs/test_docs_match_code.py` | 文档与代码数字一致（DAG 用例随切片 1 删除） |
+| — | 评测 | `tests/evaluation/test_action_guards.py` | L1 动作守门断言 |
+| — | 记忆 | `tests/memory/test_org_facts.py` | 只从 DONE 沉淀 + 可回溯撤销 + 拒个人画像 |
+
+## 2. 随功能删除的守卫（按**用例**粒度，不是按文件）
+
+⚠️ 有些文件**一文件含两类**：例如 `tests/test_dispatch_context_guard.py` 同时含
+"派单上下文"与"supervisor 提示逐字"两类断言 —— 按文件删会误伤，按用例删才准。
+
+| 被删功能 | 归属切片 | 守卫文件 |
+|---|---|---|
+| 意图识别 / 实体抽取 | 1 | `tests/test_intent_entity_merge.py`、`tests/evaluation/test_intent_boundary_alignment.py` |
+| supervisor 逐字提示 / 派单上下文 | 1 | `tests/test_dispatch_context_guard.py`（按用例） |
+| 派单注入（旧判据：意图没被带偏） | 1 | `tests/test_dispatch_injection_guard.py`、`tests/evaluation/test_dispatch_injection_suite.py` |
+| 升级回环 / 主管咨询回环 | 1 | `tests/graph/test_escalation_guard.py`、`tests/graph/test_chief_consult_loop_guard.py` |
+| 答案融合与合并 | 1 | `tests/agents/test_fusion_supplementary_merge.py`、`tests/graph/test_fusion_hop_alignment_guard.py`、`tests/agents/test_hop_primary_priority_guard.py` |
+| 已用节点计数 | 1 | `tests/graph/test_used_agents_counts_producers.py` |
+| 三套命名空间（节点名/输出键） | 1 | `tests/test_agent_output_keys.py`、`tests/test_node_registry_guard.py` |
+| 诊断 ReAct + 预算壳 + 记忆 | 1 | `tests/agents/test_diagnostic_*.py`、`tests/test_diagnostic_*.py` |
+| WeKnora / MCP 检索源身份 | 1 | `tests/test_weknora_*.py`、`tests/test_mcp_retrieval_capability.py` |
+| 投机执行 | 1 | `tests/agents/test_speculative.py`、`tests/tasks/test_speculative_*.py` |
+| 判定层 | 1 | `tests/test_judgment_*.py`、`tests/test_decision_client.py`、`tests/test_judgment_thresholds.py` |
+| DAG 画布 | 1 | ✅ **已删（切片 1，提交 `00cca63`）**：`frontend/tests/dagCanvas*.test.*`、`frontend/tests/dagTopologySync.test.ts`、`frontend/e2e/dagCanvas.spec.ts`、`backend/tests/graph/test_dag_canvas_matches_live_graph.py`、`backend/tests/test_frontend_dag_topology_parity_guard.py` |
+| 多跳编排套件 | 1 | `tests/evaluation/test_multihop_suite.py` |
+| Trigger 二筛 | 3 | `tests/tasks/test_trigger_filter.py`、`tests/tasks/test_trigger_funnel_closure_guard.py` |
+| deepagents | 2 | `tests/agents/test_deep_employee.py` |
+| 员工节点 / handoff / 岗位 profile | 2 | `tests/graph/test_employee_nodes.py`、`tests/graph/test_employee_tools.py`、`tests/tasks/test_handoff.py`、`tests/test_transfer_handoff.py` |
+| 拓展管理写接口 | 2 | `frontend/tests/extensionStatus.test.ts`、`frontend/e2e/extensions.spec.ts` |
+| 迁移闸门机制（503 + 迁移载荷 + 前端迁移态） | 4 | ✅ **已删（切片 4 · 4-1）**：`backend/tests/test_slice1_migration_gate.py`（23 条）、`backend/tests_e2e/test_e2e_migration_gate.py`、`frontend/tests/migrationState.test.tsx`（11 条）⇒ 性质**换人接手**（见 §4 新两行：守「不许复活」而不是「已经删掉」） |
+| 遗留评估集（混装 json / 多跳 / 派单注入）+ 退役的 dev 脚本 | 4 | ✅ **已删（切片 4 · 4-4a）**：`specs/evaluation-golden-set.json`（混装 `golden_set` 48 + `task_cases` 9）、`specs/evaluation-multihop-set.json`、`specs/dispatch-injection-golden-set.json`、`backend/scripts/dev/measure_slice0_baseline.py`、`backend/scripts/dev/migrate_golden_set_to_pack.py` ⇒ 性质**换人接手**（见 §4 新行 `tests/test_slice4_eval_truth_guard.py`：守「两套件真相源不许分叉/复活」）。⚠️ **守卫本体没退役**：`tests/evaluation/test_pack_golden_checks.py` / `tests/test_pack_golden_set_contract.py` / `tests/evaluation/test_task_golden_suite.py` 全部**活着** —— 它们的**输入源换了**（包 / 仓库级 json），不是「性质没了」。⚠️ 另有一处**改名**（不是删除）：`tests/test_observability_snapshot_truth.py::test_t1_golden_total_matches_golden_set_json` → `..._pack_golden_set`（断言对象从遗留 json 换成包黄金集）⇒ 覆盖矩阵里那条登记**剪掉**了：新名**没有实测背书**（证据快照记的是旧名）⇒ 按「未跑 ≠ 通过」进「待补测」，**历史证据一个字都没改** |
+| 旧面试作战手册（`docs/interview/` 整批归档） | 4 | ✅ **已删（切片 4 · 4-3）**：`backend/tests/test_docs_interview_numbers_guard.py`（4 条：黄金集条数 / 图节点数 / 后端测试条数 / 前端测试条数）⇒ 性质**换人接手**（见 §4 新行 `tests/test_slice4_docs_guard.py`：同样四条性质，载体从 `docs/interview/README.md` 换成 `AGENTS.md`）⇒ ⭐ 同时**改锚了 4 条变异**（旧锚点指向已归档文件 ⇒ **no-op 变异比没有变异更危险**） |
+
+⚠️ **上表的「归属切片 1」各行已在 2026-12-06 全部执行完毕**（切片 1 收尾批），
+逐文件结论与「谁覆盖了它」见 §2.2 与 `docs/baseline/slice1-triage-{A,B,C,D,E}.md`；
+「归属切片 2/3」各行**尚未执行**。
+
+### 2.1 切片 1（停用闸门 `06999e0` 之后）的测试分诊 —— 2026-12-06
+
+⚠️ 背景：决策 71 起，`/api/tasks` · `/api/approvals` · `/api/employees` · `/api/office`
+**显式 503 + 迁移标记** ⇒ 17 个既有测试文件里 105 条断言变红。
+按「**守卫随功能同生共死**」+「按**用例**粒度删，不是按文件删」处理。
+
+⭐ **判定口径（三条，逐条执行）**：
+① **HTTP 打在已停用端点上的用例** ⇒ 随端点下线；
+② **纯函数 / 数据层 / 源码扫描守卫** ⇒ 活着，**保留**（哪怕同一个文件里）；
+③ **语义还在、只是探针端点没了** ⇒ **换探针**，不删（如权限效果层改打仍然活着的受保护端点）。
+
+| 被删/被改的守卫文件 | 处置 | 为什么 | 替代它的新守卫 |
+|---|---|---|---|
+| `tests/tasks/test_approval_api.py` | **整文件删除** | 全部用例打 `/api/tasks` + `/api/approvals` + `/api/employees` 的 HTTP 行为 | 自审批/不可改判 → `tests/tasks/test_approval.py` + `tests/tasks/test_action_family_guard.py`（纯数据层）；`/api/taskmeta/health` 的"不被遮蔽" → `tests/test_slice1_migration_gate.py::test_taskmeta_health_is_not_disabled` |
+| `tests/tasks/test_task_api_routes.py` | **整文件删除** | 全部是任务/审批路由的 HTTP 行为（队列路由遮蔽、run/scan/decide） | 队列层语义 → `tests/tasks/test_queue.py`；CAS → `tests/tasks/test_action_family_guard.py` |
+| `tests/test_office_endpoint.py` | **改写为纯函数层**（文件保留） | 办公室端点已停用；但「降级 ⇒ unknown 不是 idle」是**承重墙**语义 | 改打 `app/tasks/office.py` 纯函数 + `app/api/tasks.py::_office_employee_payload`（不再走 HTTP） |
+| `tests/test_number_truth_source.py` | **改写**（8 条失败用例） | 名册/办公室端点已停用；「两处忙闲判定必须一致」「总数是真总数」仍活 | 直接调端点函数（`list_employees` / `list_office` / `office_employee_detail`）+ 数据层计数函数（`repo.count_tasks` / `employee_status_counts`） |
+| `tests/test_promise_honesty.py` | **改写 `TestEmployeeStatsCarryWindow`** | 名册/办公室端点已停用；「统计必须带窗口天数」仍活 | 直接调 `repo.employee_task_stats` / `api.tasks._office_stats` / `_empty_employee_stats`；**同文件其它类（转人工唯一生产点等源码扫描守卫）原样保留** |
+| `tests/test_employees_roster_fields.py` | **按用例** | `TestRosterResponse` / `TestDerivedBusy` / 全新库 HTTP 用例打 `/api/employees` | 注册表层逐键读取 + `repo.employee_task_stats` 自建表 → 保留在同文件 |
+| `tests/test_role_permission_effectiveness.py` | **按用例 + 换探针** | 7 条用例拿 `/api/tasks` 当"权限是否生效"的探针 | 探针换成仍然活着的 `/api/admin/users`（user:manage）与 `/api/admin/roles`（role:manage）；11 条 admin/矩阵用例原样保留 |
+| `tests/test_permission_capability_visibility.py` | **按用例 + 换探针** | T3 拿 `/api/tasks` 当探针 | T3 探针换成 `POST /api/admin/users`；T1/T2/T4/T5（含 `PERMISSION_GATE_FILES` 双向对账）原样保留 |
+| `tests/tasks/test_queue.py` | **按用例** | `TestWebhookEndpoint` 打 `/api/tasks/hooks/onboarding` | 队列层去重/认领/巡检（`TestEnqueueDeduplication` 等）原样保留 |
+| `tests/tasks/test_display_names.py` | **按用例** | N5 打 `/api/approvals` 与 `/api/tasks/{id}/actions|events` | N1/N2/N3 纯函数层（两套口径 / 不进映射 / actor 三形态）原样保留；N4/N6/N7 原样保留 |
+| `tests/tasks/test_action_family_guard.py` | **按用例** | `TestUnknownTaskIs404` 打 `/api/tasks/{id}` | CAS 定案 / 终态名单 / 待批集合 / 并发护栏原样保留 |
+| `tests/tasks/test_degraded_task_visibility.py` | **按用例** | 端点级用例打 `GET /api/tasks` | 改打 `repo.list_tasks` 的数据层行（用户读的就是这一行的 `result_json`） |
+| `tests/tasks/test_trigger_filter.py` | **按用例** | 端点级管线用例打 `/api/tasks/hooks/{source}` | 验签三态 / 预筛逐条规则 / 二筛（`screen_pending_with_llm`）原样保留 |
+| `tests/test_dispatch_injection_guard.py` | **按用例** | G8 打 `POST /api/tasks` | 长度收敛仍由 G3 的纯函数用例（`sanitize_dispatch_input` + `MAX_DISPATCH_INPUT_CHARS`）守着；G1–G7 原样保留 |
+| `tests/test_count_semantics.py` | **按用例** | 端点级 total 下发用例打 `/api/tasks` + `/api/approvals` | repo 层计数用例（真总数 vs 页长）+ trace 窗口 + 大盘文档数口径原样保留 |
+| `tests/render_points.py` | **保留** | 它是**共享测试辅助模块**（族性质 / 扫描实现），不是被停用功能的守卫 | — |
+
+⚠️ **变异锚点同生共死**（AGENTS.md「删掉的功能连同它的守卫和变异锚点一起删」）：
+本批从 `backend/scripts/dev/verify_e2e_catches_regressions.py` 撤下 **8 条**锚点
+（合计 1223 → 1215，切片 3 归属 88 → 80），并把 1 条改指：
+
+| 撤下的锚点 | 为什么 | 剩下的守卫 |
+|---|---|---|
+| `[8-L] /api/tasks 的 total 退回这一页的条数` / `[8-L] /api/tasks 的 active_total 恒为 0` / `[8-L] /api/approvals 的 total 退回这一页的条数` | 守卫用例（端点级 total 下发）随端点下线 | `tests/test_count_semantics.py::TestTaskListTotal` 的 repo 层用例 |
+| `[8-N] API 层不补显示名` | 守卫用例（N5 端点级）随端点下线 | `tests/tasks/test_display_names.py` 的 N1/N2/N3 |
+| `[8-X] 不存在的任务不再返 404` | 守卫用例（`TestUnknownTaskIs404`）随端点下线 | — |
+| `office 概览的 employee_id 排序被摘` / `office 详情的 404 被摘` / `office 的 degraded 判定摘除` | 锚点打在**端点层**（`app/api/tasks.py` 的 list_office / 详情），端点已停用 | 降级语义由 `office 的 unknown 态被吞（端点层）` 继续守着（它打在 `_office_employee_payload`，纯函数化守卫仍能打红） |
+| `[8-F] 自审批不再被拦`（**改指**而非撤下） | 守它的 `test_approval_api.py` 已删，但自审批是**承重墙**语义 | 改指 `tests/tasks/test_approval.py`（A1/A2/A7 自审批拦截） |
+
+⇒ 落盘台账 `docs/baseline/mutation-matrix-freeze.md` 已用
+`python backend/scripts/dev/map_mutation_matrix_to_slices.py --write` 重新生成。
+
+### 2.2 ⭐ 切片 1「旧编排删除」的守卫随功能同生共死 —— 2026-12-06（提交 `52499da` + 收尾批）
+
+⚠️ 背景：切片 1 把 `app/graph/`（7 文件）+ `app/agents/`（22 文件）+ `app/domain/`
+（画像）+ WeKnora 检索路 + 判定层生产接入点**整体删掉** ⇒ 守它们的守卫**全部失去被测对象**。
+按决策 70「守卫随功能同生共死」处理，**按用例粒度**判断，不按文件一刀切。
+
+**口径三条**：
+① 守的**不变量随功能一起没了** ⇒ 删；
+② 守的**不变量还在、只是换落点** ⇒ **改写移植**（不许改成「断言旧模块不存在」来糊弄）；
+③ 守的**不变量已被别的守卫覆盖** ⇒ 删，并写清「谁覆盖了它」。
+
+**处置总量**：**58 个测试文件删除** / **72 个文件改写** / **8 个文件新增**；桶 A–E 全部交付
+（逐文件结论见 `docs/baseline/slice1-triage-{A,B,C,D,E}.md`）。
+
+| 类别 | 代表文件 | 为什么 |
+|---|---|---|
+| 旧编排拓扑 | `tests/test_agent_output_keys.py`、`tests/test_node_registry_guard.py`、`tests/graph/test_employee_nodes.py`、`tests/graph/test_employee_tools.py` | 守的是「节点名 ↔ 输出键 ↔ 融合优先级」三套命名空间，内核只有 3 节点且**没有**这套概念 ⇒ 随旧编排没了 |
+| 诊断链 | `tests/test_diagnostic*.py`（6 个）、`tests/agents/test_diagnostic_*.py`（4 个） | 诊断 ReAct 链整体删除；其中「**失败 ≠ 没找到**」「scope = 权限边界」两条**仍成立** ⇒ 已**改写移植**到 `app/kernel/tools.py` + `app/kernel/knowledge.py` |
+| 答案融合 / 升级回环 / 主管咨询 | `tests/agents/test_fusion_*.py`、`tests/graph/test_escalation_guard.py`、`tests/graph/test_chief_consult_loop_guard.py`、`tests/graph/test_fusion_hop_alignment_guard.py` | 融合与回环是旧编排的机制，内核是单 agent 三节点 |
+| WeKnora / 扩展源检索 | `tests/test_weknora_*.py`（4 个）、`tests/retrieval/test_weknora_kb_ids_contract.py`、`tests/test_mcp_retrieval_capability.py`、`tests/test_graph_rag_extension_bug.py` | 第五路检索随切片 1 下线；生产检索现在是**三路**（向量 / BM25 / 图谱） |
+| 投机执行 | `tests/agents/test_speculative.py`、`tests/tasks/test_speculative_*.py`（2 个）、`tests/tasks/test_patrol_speculative_chain_guard.py` | 投机机制**已退役**（`app/api/autonomy.py` 明确标注）；「**未知必须说成 `None`**」这条纪律**仍成立** ⇒ 已改写移植到退役口径 |
+| Python 画像 | `tests/test_domain_profile.py`、`tests/domain/test_diagnostic_profile_not_empty.py`、`tests/domain/test_employee_registry.py` | `app/domain/**` 整层删除；新架构用 `app/packs/schema.json`（`additionalProperties:false`）在**结构层**杜绝僵尸字段 |
+| 判定层接入点 | `tests/test_judgment_intent_integration.py` | 判定层搬进教学包 ⇒ **生产路径零接入点** ⇒ 「它怎么接入生产」无处可守（正确形态就是零接入点） |
+| 状态契约 / 图缓存 | `tests/graph/test_state_declared_keys_guard.py`、`tests/graph/test_router_cache_separation.py` | 性质**还在** ⇒ **迁移**到 `tests/kernel/`（不是删） |
+| 优化看板 | `tests/test_optimization_status_board_guard.py` | 看板对账的是**旧编排**的 P1–P9（P4/P5/P6/P7/P8 全部指向已删模块）⇒ 交付物随旧架构退役 |
+
+⚠️ **「性质还在 ⇒ 改写移植」不许弱化断言**：移植后的守卫要么保住原不变量，
+要么**加强**（例：判定层的「每个接入点自报家门」**升级**为「生产路径零接入点」——
+扫 `app/` 不得 import 判定层；正确形态是零接入点，读代码的人不可能误以为它在工作）。
+
+⚠️ **「未知必须说成 None」不许说成 0**：投机观测退役后，
+`app/api/autonomy.py` 的 `created_total` / `judge_hit_rate` / `referenced_count`
+一律 `None`（不是 `0`）—— 把「算不出来」画成「一个都没有」就是在把一次故障演成日常。
+
+⚠️ **变异锚点随守卫同生共死**：本批从注册表摘掉 **269 条**死锚点（目标文件已不存在），
+**11 条换锚点重挂**（性质还在，只是搬家），**4 条整条退役**（性质随功能没了）。
+逐条清单见 `docs/baseline/slice1-implementation-status.md` §2.12（⚠️ 不在
+`mutation-matrix-freeze.md` —— 那份是**生成产物**，手改会被判红）。
+
+⚠️ **新守卫的覆盖矩阵登记**：桶 F/G/H 新增或改写的守卫用例（标签映射、SSRF 的
+SSE 入口、结构化输出不许硬编码 `json_schema`、名册由包派生…）**不在**实测快照里
+⇒ 由 `backend_matrix_expand.py` 派生进 **`_pending_measurement`（待补测）**清单。
+⇒ 这不是「漏登记」，是**诚实的缺口显式化**：R6 要求矩阵里的每条声明必须有
+**实测快照**背书，而快照要跑全量变异轮才有 —— 而变异矩阵已冻结（PR 门禁已摘）。
+⇒ 补测办法：切片 4 重建小矩阵时为这些用例各写一条专属变异并实跑入库。
+
+## 3. 切片 0 新增的守卫（红 → 切片 1 转绿）
+
+| 守卫 | 状态 | 切片 1 的转绿条件 |
+|---|---|---|
+| `tests/test_graph_node_budget.py` | ✅ **已转绿**（切片 1.8-c：旧编排删除 ⇒ 恒绿）→ **切片 4 收尾后判据改写**（判「可导入的源码」而不是判「目录还在不在」+ 双向探针 8/8，见 §4 末行） | 业务节点 ≤ 3；旧编排不许复活 |
+| `tests/test_llm_call_budget.py` | ✅ **已转绿**（切片 1.8-c：请求路径只剩内核两个调用模块）+ 2 条台账守卫（绿） | 请求路径只剩内核两个调用模块 |
+| `tests/test_domain_literal_scan.py` | ✅ **已转绿**（切片 1 规则 B）→ **切片 4 · 4-6 整体改写**（清单从包派生 + 零容忍，见 §4 末行） | 产品代码零包字面量 |
+| `tests/test_tool_result_injection_guard.py` | ✅ **已转绿**（切片 1，提交 `31aa3e0`） | 出现 `app/kernel/tool_guard.py` 注入检查（入口从 `app.agents` 改到 `app.kernel` —— 旧编排 1.8 会删，守卫不许指向一个即将不存在的模块） |
+| `tests/test_pack_switch_isolation.py` | ✅ **已转绿**（切片 2：包机制落地） | 出现 `app/packs/loader.py` + 按包存储 |
+| `tests/test_pack_validation_and_redaction_selfcheck.py` | ✅ **已转绿** ×2（切片 2） | 包校验字段级报错 + 脱敏自检 |
+| `tests/test_config_security.py` T7–T10 | ✅ **全部转绿**（T10 随 WeKnora 删除转绿 —— 切片 1.8-c） | T10 随 WeKnora 删除转绿 |
+
+**红因证据**：`python backend/scripts/dev/probe_slice0_red_guards.py`（打印每条红守卫的现状值）。
+
+## 4. 切片 1 新增的守卫（红 → 绿，均已自证过）
+
+| 守卫 | 钉住的性质 | 自证红 |
+|---|---|---|
+| `tests/test_slice1_migration_gate.py`（**23 条**；⭐ **切片 3 整体重写 → 切片 4 · 4-1 已删**） | ⭐ **迁移期结束**（`SLICE=3` / `DISABLED_PATHS=()`）：① **清单真的是空的**；② ⭐ **已恢复的端点不许再回 503**（防回退 —— 只守①是**半边守卫**）；③ 载荷**扁平** + 字段顺序；④ 切片号；**枚举全量路由**逐条断言（漏网路由的兜底） | `scripts/dev/probe_migration_gate_red.py`（**4 个变异全红**；⭐ 切片 3 **整体重写** —— 旧四条变异随迁移期结束**全部失效**（锚点打空 ⇒ 探针永远报红/永远报绿）⇒ 换成新四条：清单被加回 / 任务身份对话重新停用 / 载荷改嵌套 / 切片号回退） |
+| `tests/kernel/test_transfer_to_employee.py`（**20 条，切片 2**） | ⭐ **身份档与转接**（规约决策 6/7）：工具**包里声明了岗位才绑**；转接目标受岗位声明的 `handoff_to` 约束（`chief` = 转回主管）；**转接上限**生效；成功后 `current_employee` **写回 state**（否则是静默的身份漂移）；失败时**身份不变** | `scripts/dev/probe_transfer_to_employee_red.py`（**6 个变异全红**） |
+| `tests/evaluation/test_l3_chinese_tokenization.py`（**13 条**） | ⭐ **L3 对中文成立**：jieba 分词 + 逐内容词命中 + 停用词 + 单字过滤；⭐ **分词结果不受 import 顺序影响**（`bm25.py` 在 import 期改全局 jieba 词典 ⇒ 指标不可复现） | `scripts/dev/probe_l3_chinese_tokenization_red.py`（**6 个变异全红**） |
+| `tests/test_tool_result_injection_guard.py`（5 条） | 夹带指令的检索结果被判为不安全；**正常文档不被误判**（守卫够窄）；内核**真的**用上了这个检查 | `scripts/dev/probe_kernel_guards_red.py`（17 个变异，其中 2 条针对 tool_guard） |
+| `frontend/tests/migrationState.test.tsx`（11 条） | 客户端认得出迁移载荷；迁移态走**自己的槽位**（不占用 error）；真故障**不被**认成迁移态；界面说「升级中」而不是空态 | `frontend/scripts/dev/probe_migration_state_red.mjs`（4 个变异全红） |
+| `tests/test_migration_gate_retired_guard.py`（**9 条，切片 4 · 4-1 新**） | ⭐ **摘掉的闸门不许复活**（不是「已经删掉」）：闸门模块**不存在**；产品代码**无闸门标记**；**无迁移载荷字面量**；⭐ **任何 router 都不许挂 `route_class=`**（闸门长在**路由类**上 ⇒ 复活形态就是这个）；chat+tasks 的路由类是**默认 `APIRoute`**；前端契约模块与提示组件**不存在**；前端**无闸门标记**（含 **CSS** —— 标记表里有 `migration-notice` 而扫描面只收 `.ts/.tsx` ⇒ 那条标记本会是**空判据**）；store **无 `migration` 槽位**（前端「取不到 / 退役 / 0」三态不容第四态） | `scripts/dev/probe_migration_gate_retired_red.py`（**7 个变异全红**：闸门模块复活 / router 又挂 route_class / 又构造迁移载荷 / 前端契约复活 / 提示组件复活 / store 又有状态位 / 样式层又有类名） |
+| `frontend/tests/migrationGateRetired.test.ts`（**5 条，切片 4 · 4-1 新**） | 前端侧同上（**样式层单列一条** —— 前端守卫归前端管，与后端守卫**分工不重叠**） | `frontend/scripts/dev/probe_migration_gate_retired_red.mjs`（**4 个变异全红**） |
+| `tests/test_pack_switch_isolation.py`（7 条） | ⭐ **切包不串味**（切片 1 验收项第三条）：两个随仓库发布的包都在（IT 全功能参考包 + HR 最小包，规约决策 51）；导入产物**按包隔离**（各包索引里只有自己的条目 / 两个索引是两个文件）；检索层**只召回当前包**的文档 —— 用**故意混装两个包条目**的索引来测，否则「索引里本来就只有一个包」时归属判定写错也测不出来 | `scripts/dev/probe_pack_switch_isolation_red.py`（**6 个变异全红**；其中 2 条针对接线） |
+| `tests/test_pack_import_wiring_guard.py`（10 条） | ⭐ **规约决策 47 的接线还在**：启动流程**真的调用**导入器（**AST** 结构检查 —— 字符串搜会被注释与 docstring 骗过）；词法路**没有 Milvus / 没有嵌入模型也能**把包文档变成可检索索引；指纹幂等（第二次跳过）；**pytest 进程默认不导入**（否则每个 TestClient 启动都写生产数据目录）；E2E 显式开启词法路 | 同上（6 个变异里的 ⑤⑥ 两条专门打这条接线） |
+| `tests/evaluation/test_pack_golden_checks.py`（16 条，**新**） | ⭐ **新口径的判据本身**（规约决策 54）：条款覆盖（缺条款判红 / **未知条款 id 判红而不是跳过** / 与合规层**同款语义**）；脱敏（残留原始手机号判红 / 没期望时**不判**）；转人工落点（转错组判红 / 没期望时**不判**）；关键词；**分母为 0 的指标返回 `None`**（不是 0 也不是 100） | `scripts/dev/probe_pack_golden_checks_red.py`（**8 个变异全红**；含一条打"接线被拆回遗留 json"） |
+| `tests/test_pack_golden_set_contract.py`（10 条，含**接线**那条） | 包里的黄金集**有执行器消费**（原 strict xfail **已转正**）：runner 读的就是**当前包声明的那一份**，且加载到的用例**就是包里那 48 条**（含新口径字段） | 同上（第 8 条变异专门打接线） |
+| `tests/evaluation/test_eval_interrupted_caliber.py`（8 条，**第四轮**） | ⭐ **追问轮的口径**：`ask_user` 中断的那一轮**没有对外答案**（`app/api/chat.py:431-436` —— 带工具调用的消息正文被 `pending_text.pop` 丢掉、**到不了客户端**）⇒ 不进覆盖率类指标的分母、**单独计数且可见**；判据决策抽成纯函数 `runner.scoring_policy()`（三条性质各自能被打红） | `scripts/dev/probe_eval_interrupted_caliber_red.py`（**7 个变异全红**） |
+| `tests/evaluation/test_merge_pack_golden_slices.py`（8 条，**第四轮**） | ⭐ **门禁只有一处实现**：合并脚本**不得自带指标算法**（各片 `raw_results` 原样喂回 `runner.run_ci_gate`）；**混档直接拒绝合并**；产物条数**不写死 48**；**缺一条就拿别的顶上**也算错（守卫里**掺了一条不合格用例**） | `scripts/dev/probe_merge_pack_golden_slices_red.py`（**4 个变异全红**） |
+| `tests/kernel/test_graph_tool_pack_filter.py`（11 条，**第四轮**） | ⭐ **包过滤谓词只插在顶层子句边界**（嵌套表达式里的 `WHERE` 不是边界）—— 模型写 `WHERE any(rel IN r WHERE …)` 时不会插出 `any(rel IN r AND … WHERE …)` | `scripts/dev/probe_graph_tool_pack_filter_red.py`（**5 个变异全红**） |
+| `tests/evaluation/test_l3_chinese_tokenization.py`（12 条，**第五轮**） | ⭐ **L3 的分词对中文必须成立**（jieba + 逐内容词命中 + 停用词 + 单字过滤；jieba 不可用退回 bigram）：分词退化成「整句一个词」⇒ 三条指标全部失效；停用词必须**多字**（「可以」）才抓得住（单字「的/是」会被 `len>=2` 挡掉 ⇒ 守卫成装饰） | `scripts/dev/probe_l3_chinese_tokenization_red.py`（**5 个变异全红**） |
+| `tests/kg/test_pack_graph_importer.py`（**18 条，切片 2c**） | ⭐ **按包写图谱的导入器**（规约决策 25/68）：节点**必须带 `pack_id`**（否则被内核包过滤全部挡掉 ⇒ 图谱路恒空）；关系**两端都**限定同一个包；**白名单来自包的 schema**（未知标签/关系类型 ⇒ 跳过）；**幂等**（已导过就跳过）；**清理只删本包**；**复合唯一约束 `(name, pack_id)`**；⭐ **启动期接线还在**（AST 结构检查 —— 导入器曾有「全仓无生产调用方」的死代码事故）；⭐ **关系类型写成单字符串不被 `list()` 拆成字符**（合法 YAML ⇒ 静默半截失效）；⭐ **节点身份键是 `name → code → id`**（IT 包 30 条错误码用 `code` ⇒ 只认 `name` 会整批跳过）；⭐ **真包种子的每个节点都有身份**（用真数据兜住夹具） | `scripts/dev/probe_pack_graph_importer_red.py`（**10 个变异全红**；含两条打接线、一条打身份键） |
+| `tests/kernel/test_pack_tool_binding.py`（**24 条，切片 2b**） | ⭐ **包自带工具**（规约决策 25/27 + 用户故事 9/28）：**绑定口径**（主管 ⇒ 全部 server；员工 ⇒ 只有自己声明过的；未知 id ⇒ 忽略）；**工具名** `mcp_{server}_{tool}`；⭐ **全部经 ActionBus**（本模块**不许**自己构造 MCP 工具 —— 承重守卫 `test_bypass_guard.py` 的豁免表必须为空）；⭐ **会话作用域**的动作上下文（对话里能用，且动作**有归属**）且**绑定归动作层**（内核里不许有 action_scope —— 保留守卫 `test_exit_point_guard.py`）；⭐ **风险档只有一份**（`config["risk"]` 才是 ActionBus 真正读的那份 —— 两份拷贝会让写操作被当只读放行）；**传输配置**（相对路径解析到包根 / `python` ⇒ 当前解释器 / 注入 `VRSTAFF_PACK_ROOT`）；**发现失败只降级**；⭐ **IT 包真的带了取证工具**（声明 + 脚本存在 + 岗位绑定 + HR 岗位没有） | `scripts/dev/probe_pack_tool_binding_red.py`（**12 个变异全红**；含**两条包侧**变异：岗位不绑定 / 脚本路径写错） |
+| `tests_e2e/test_e2e_hr_pack_acceptance.py`（**12 条，切片 2 接入验收**） | ⭐ **接入验收守卫四条**（规约 :437-443）：**最小 HR 包启动**（Neo4j 故意指向不可达端口 ⇒ 「Neo4j 未运行时启动成功」的前提被钉住）；**名册 == 包声明的岗位**；**引用 HR 文档**（source 的 doc_id 带包前缀 `pkg_<pack_id>_`，且必须是**问的那篇**）；**带 HR 的常驻条款**；**包里的脱敏向量在回答里被掩码**（原文不得残留）；**转人工落到 HR 的受理组**（受理组与组名都来自包）；**产品代码零字面量**（AST 字符串常量口径 + 自证扫描没瞎）；**夹具在临时目录生成包**（仓库里没有这个包）；⭐ **自带假 LLM** ⇒ 真模型档与离线档都确定性成立 | `scripts/dev/probe_hr_pack_acceptance_red.py`（**6 个变异全红**：名册混进写死的岗位 / 常驻条款不再补 / 脱敏不再执行 / 受理组写死 / 产品代码出现包字面量 / 启动期必须连上 Neo4j） |
+⚠️ **变异锚点**：`scripts/dev/scan_tool_guard_false_positives.py` 是**误报扫描**
+（只读）—— tool_guard 会给检索结果加「不可信数据」前缀 ⇒ 一旦误判，正常 IT 文档
+的答案会凭空多一段警告 ⇒ 守卫变噪音。实测对 `packs/` 下 126 个文件**零命中**。
+| `tests/test_extension_readonly_pack_guard.py`（**10 条，切片 2d**） | ⭐ **拓展页只读 + 包驱动**（规约决策 49/65/80）：**写接口下线**（路由表里只剩「列表」与「探活」）；**产品代码里不再有 `extensions` 表的读写**（server 的真相只能在包里 ⇒ 两份定义迟早漂）；**启动期不再播种**；**列表每一行都来自包**（不多不少）；**风险档只有一份**（列表行 / 绑定信息 / `config["risk"]` 三处一致 —— ActionBus 读的是最后那份）；**绑定岗位来自包的 `employees[].tools`** 且岗位真实存在；**前端 API 与页面都不许有写入口**；⭐ **内置 server 的风险档逐个声明**（`shell` 必须是 DESTRUCTIVE —— 硬编码成 WRITE 会让「每条必审批」的安全闸失效） | `scripts/dev/probe_extension_readonly_red.py`（**8 个变异全红**：写路由挂回来 / 产品代码又写 extensions 表 / 启动期又播种 / 列表混入包里没有的 server / 风险档出现第二份 / 绑定岗位与包脱钩 / 前端 API 又出现写调用 / 前端页面又出现写入口） |
+| `tests/test_slice2_deletion_guard.py`（**13 条，切片 2e**） | ⭐ **删除清单真的删干净了**：旧编排的 6 个**零读者**死旋钮不在配置里；`backend/mcp_servers/` 只剩内核内置的 `workspace`/`shell`（**写死的岗位专属工具**退场）；**代码里不再引用**被删脚本/状态文件（删了但还被引用 = 没删干净）；前端**零岗位专属美术**（无手绘头像注册表 / 无办公室坐姿像注册表 / tokens 里无 `--emp-*` 岗位色）；⭐ **变异注册表里每条变异的目标文件都存在**（锚点指向已删文件 ⇒ no-op ⇒ 静默失效） | `scripts/dev/probe_slice2_deletion_red.py`（**7 个变异全红**：死旋钮塞回配置 / 演示 server 脚本放回 / 代码又引用已删脚本 / 前端又画手绘头像 / 前端又写死坐姿像 / tokens 又出现岗位色 / 注册表又锚在已删文件上） |
+| `tests/tasks/test_harness_budget_guard.py`（**29 条，切片 3a**） | ⭐ **harness 的续跑与预算**（规约决策 32/33/35，规约把「harness 的计划与步骤推进」列为第三测试接缝）：**三种预算触顶分别显式失败并写明原因**（步数 / 工具调用 / 时长 —— 合成一句「预算超了」用户只看到「卡了」）；**续跑点 = 首个未完成步骤**（RUNNING 的那步要接着跑；FAILED 之后**不**自动续跑 —— 失败是结论）；**验收「重做一次」**（不通过 ⇒ 重做 ⇒ 再不通过才失败）；**审批分叉**（批准重入 / 拒绝取消 / 认不出按拒绝）；**计划结构校验**（非空验收标准 / 状态白名单 / 步数上限 / ⭐ **序号唯一且递增**）；⭐ **守卫阈值用字面量 + 常量另有独立断言**（阈值引用被测常量 ⇒ 空判据） | `scripts/dev/probe_harness_budget_red.py`（**10 个变异全红**：工具调用触顶被架空 / 时长触顶被架空 / 步数上限被放宽 / 续跑点算错 / 重做次数被忽略 / 批准被当成拒绝 / 验收标准不再必填 / 状态白名单被架空 / 序号重复不被拒 / 序号乱序不被拒） |
+| `tests/tasks/test_harness_llm_guard.py`（**25 条，切片 3a**） | ⭐ **三个 LLM 角色的规则**：**初始化器**一次调用出结构化计划、**不合法重试一次**、再不合法交回 FAILED（不无限重试也不静默接受坏计划）；**工作者**必须以 `finish_step` **工具**收尾（自由文本收尾 = 失败）；⭐ **收尾那次调用也计入预算**（否则第 16 次才收尾的步绕过预算）；**步内预算触顶失败并写明哪一维爆了**；**动作停进待审批 ⇒ 暂停**（不是失败）；**验收**解析不出来 ⇒ **判不通过**（判不出真伪时放行 = 没验）；⭐ **提示词特征串**（`[harness:*]` —— 假 LLM 按它匹配剧本，改了不同步改剧本 ⇒ 离线档静默失配） | `scripts/dev/probe_harness_llm_red.py`（**8 个变异全红**：不重试 / 不校验步数 / JSON 解析被架空 / 验收失败却放行 / 自由文本收尾被接受 / 预算触顶不失败 / 收尾绕过预算 / 暂停不再生效） |
+| `tests/tasks/test_harness_run_guard.py`（**10 条，切片 3a**） | ⭐ **编排层的判据**（决策 30/34/35/36）：**计划不合法 ⇒ 任务 FAILED**（原因写明问题）；**验收不通过 ⇒ 带理由重做一次**，再不通过 ⇒ 该步失败、任务 FAILED 且**原因带验收理由**；**动作停进待审批 ⇒ 任务停在 WAITING_APPROVAL**（不是失败也不是 DONE）；**续跑**（EXECUTING 的任务从库里**未完成**的步骤接着跑，已通过的步骤不重跑，且上下文里带着前面步骤的笔记）；**计划没全通过不许判 DONE** | `scripts/dev/probe_harness_run_red.py`（**6 个变异全红**：坏计划被放行 / 重做被跳过 / 失败原因丢掉验收理由 / 续跑点算错 / 暂停不再生效 / 未完成也判 DONE） |
+| `tests/tasks/test_harness_scope_guard.py`（**6 条，切片 3a**） | ⭐ **作用域与身份**：任务作用域绑的是**真任务 id + 步骤号**（用会话前缀 ⇒ EXTERNAL 动作会挂起一个**不存在的任务** ⇒ 审批中心里有单、任务却不动）；作用域退出后**复原**；身份上下文**四个字段齐全**；**权限层失败 ⇒ 降级**（绝不变成「不过滤」） | `scripts/dev/probe_harness_scope_red.py`（**4 个变异全红**：绑成会话前缀 / 丢掉步骤号 / 少一个字段 / 权限层失败不降级） |
+| `tests/tasks/test_pack_write_tool_guard.py`（**15 条，切片 3c 新**） | ⭐ **审批链的载体 = 包自带写工具**（EXTERNAL 档）：**风险档是 EXTERNAL**（用**字面量**断言，不引用被测常量）；⭐ **风险档只有一份**（包声明 == `config["risk"]` == ActionBus 真正读的那份 —— 两处拷贝会漂到 READ ⇒ 写操作被静默放行）；**随包携带**（脚本在包内 `tools/`）；**岗位绑定**（IT 绑了 / HR 没绑）；⭐ **效果层证据**（工单**真的写下来** —— 只断言「调了那个函数」是打桩，不是证据）；⭐ **状态文件不落包目录**（那是版本控制的资产） | `scripts/dev/probe_pack_write_tool_red.py`（**12 个变异全红**：风险档漂到 READ / 岗位解绑 / 脚本路径写错 / 状态文件写进包目录 / 效果层不再落盘 / 包声明被摘 …） |
+| `frontend/tests/autonomyContractParity.test.ts`（**3 条，切片 3c 换对象**） | ⭐ **跨语言的「退役口径」同源**：后端 `GET /api/observability/autonomy` 的 trigger 段 = `retired=true` + 理由 + **空漏斗** ⇒ 前端类型声明 `retired?`/`reason?` ⇒ 面板**渲染退役提示**（⭐ 不许画成漏斗全零 —— 「退役 / 取不到 / 0」是三态） | 前端 vitest（守的是**跨语言契约**，另一端由后端 e2e 与 `test_autonomy_endpoint.py` 承担） |
+| `tests/test_slice4_dead_code_guard.py`（**7 条，切片 4 · 4-2 新**） | ⭐ **死代码不许复活**（删掉就没了不是安全）：**R1** `app/` 下（教学层除外）不许有**零读者模块**（AST 扫全仓 import；教学层是命令行入口，另有一套纪律）＋**扫描面自检**（防「扫错目录 = 永远绿」）；**R2** 本轮摘掉的 3 个文件 + 9 个符号不许复活，且**不许被别处引用**（接线到旧口径上 = 机制复活；⭐ 引用判据只看 AST 标识符 —— 注释与 docstring 不算）；**R3** 审批分叉**只有一个真相源**（`app/actions/resume.py` 必须**真的调用** `harness.approval_transition`；除真相源外不许有第二处写死「拒绝 ⇒ 取消」的字面量） | `scripts/dev/probe_slice4_dead_code_red.py`（**14 个变异全红**：10 个死模块/死符号逐个复活 / 活路径不再问纯函数 / `app/` 下多一个零读者模块 / **别处引用一个死符号** / **别处写死拒绝口径**） |
+| `tests/test_slice4_docs_guard.py`（**13 条，切片 4 · 4-3 新**） | ⭐ **瘦身后的文档不许腐化**（文档类守卫最容易**空判据**）：AGENTS.md **≤600 行**（按 `splitlines()` 数 —— `Measure-Object -Line` 会漏空行 ⇒ 判松）；**旧章节不许复活**（「编排深化」「主管编排」「Super-agent 对齐」「8-* 走查批次」等 10 个标题）；**必须有「文档地图」**（搬走的内容没人找得到）；`docs/architecture.md` **五条原则逐条成行**（判据落在表格行 `\| **<原则>** \|` 上 —— 只判「文中出现过」会被正文一次随口提及满足）；**落点指向的文件必须存在**（过期地图比没有地图更坏）；`docs/lessons/` 两份沉淀非空；`docs/archive/**` **逐份带「描述 v1 架构」头注**；**`docs/interview/` 不许复活**且归档件仍是 9 份；**数字口径**（黄金集 == 包黄金集 / 图(3 节点) == 内核图 / 测试条数下界 ≤ 生成产物）；**CONTEXT.md 新词成条**（判据落在 `## ` 标题上）+ **活词汇部分不许冒出已删除的旧词** | `scripts/dev/probe_slice4_docs_red.py`（**15 个变异全红**：超预算 / 复活两个旧章节 / 删掉文档地图 / 少一条原则 / 落点指向不存在文件 / 沉淀被清空 / 归档无头注 / interview 复活 / 归档少一份 / 黄金集吹大 / 节点数说成 20 / 测试条数吹大 / 少一个新词 / 旧词复活） |
+| `tests/test_slice4_eval_truth_guard.py`（**14 条，切片 4 · 4-4a 新**） | ⭐ **两套件的真相源不许分叉/复活**（评测迁移收尾）：**R1** 三份遗留评估集 json 不许复活 + **代码里不许引用它们的文件名**（AST 字符串常量口径 —— docstring/注释是历史记录不算引用）+ 扫描面自检；**R2** 答案文本套件的真相源 = **包**（`specs/` 下不许有第二份 `golden_set`；**runner 真的返回包里那 48 条**，新口径字段齐全、没有 `expected_intent`）；**R3** 动作守门套件的真相源 = **仓库级** `specs/task-action-golden-set.json`（只装 `task_cases` 不许再混装 / 不许有第二份 / ⭐ **负向用例不许删光** —— 只有正向用例时「把所有账本都判通过」的守门器也能让 CI 全绿）；**R4** 判定层金标 = **教学包自足副本**（`app/learn/l5_typed_judgment/_impl/golden_set.json`，产品侧 `app/evaluation/` 下不许有第二份）；**R5** 退役脚本不许复活 + **切片 0 基线表必须仍声明自己已冻结**（否则会被当成现状表引用；⚠️ **4-4b 收紧判据**：从查「冻结」二字改为查「**不再刷新**」那句声明本身 —— 「关键词出现过」这种弱判据会在文档长出第二处同名措辞时静默失效） | `scripts/dev/probe_slice4_eval_truth_red.py`（**16 个变异全红**：复活三份遗留 json / 代码又引用旧文件名 / `specs/` 下又出现第二份 `golden_set` / runner 不再从包读 / 动作守门套件真相源被指向别的文件 / 动作守门套件又混进 `golden_set` 段 / 又出现第二份 `task_cases` / 负向用例被删光 / 判定层金标副本被搬走 / 判定层基准路径少一级 / 产品侧又放一份判定层金标 / 复活两个退役脚本 / 基线表不再声明冻结） |
+| `tests/test_ci_eval_caliber_guard.py`（**9 条，切片 4 · 4-4b 新**） | ⭐ **CI 声称自己跑什么，不许腐化**（CI 口径腐化是最难发现的一类腐烂：CI 不跑 ⇒ 没人看；CI 跑 ⇒ 跑的是错的东西，照样绿）：**R1** 两个套件都在 CI 里（答案文本结构档 `--dry-run` + 动作守门 `--suite task`）+ ci.yml 扫描面自检；**R2** **包黄金集的离线档跑批**必须在 CI 里（`--dry-run` 只验结构 ⇒ 「被消费」那一半证据由它补）+ 产物必须写 `runner.temp`（不许污染工作树）；**R3** 已退役的套件入口 / 三份已删评估集 / 两个已退役脚本 **不许出现在 CI 的命令里**；**R4** `test-guard-effectiveness` job 必须还在（它是 4-4c 重建小矩阵的**接回点**；⚠️ **不钉条数** —— 条数会随 4-4c 变，钉死会让合法改动必红）| `scripts/dev/probe_ci_eval_caliber_red.py`（**8 个变异全红**：CI 不再跑结构档 / CI 不再跑动作守门 / CI 不再跑离线档跑批 / 产物写回工作树 / CI 又跑起多跳套件 / CI 又引用已删评估集 / CI 又引用已退役脚本 / 变异有效性 job 没了） |
+| `tests/test_wall_matrix_guard.py`（**16 条，切片 4 · 4-4c 新**） | ⭐ **承重墙小矩阵不许腐化**（规约决策 70：收尾时只为承重墙重建一份小矩阵）：**R1** 承重墙名单在**单一真相源** `scripts/dev/wall_scopes.py` 里 + **五面齐全**（合规层 / ActionBus / 状态机与审批 / 检索权限 / 内核工具循环）+ 不许在第二个地方再写一份名单（两个真相源必然漂移）；**R2** 承重墙子集非空 + **每一面都有条目**（⭐ 某一面 0 条 ⇒ 那面墙**从来没被变异证明过**而 CI 照样绿 —— 实测：合规层此前 **0** 条、内核工具循环仅 1 条）+ 「小矩阵」要真的是小的（≤25%，防止它退化回全量）；**R3** `--suite wall` 运行档存在且选得出条目 + **承重墙过滤必须在分片之前**（否则某片一条承重墙都没有 ⇒ 空片白烧机时）；**R4** CI 真的跑 `--suite wall`（⚠️ 只认**会被执行的命令**，注释里提到不算）；**R5** ⭐ 承重墙档**真的进了门禁**（那个 job 的 if 条件含 `pull_request` —— ⚠️「命令里有 `--suite wall`」**不等于**进了门禁：切片 0 冻结期间它只在手动时跑）+ 手动触发入口不许被摘掉 | `scripts/dev/probe_wall_matrix_red.py`（**10 个变异全红**：名单出现第二份 / 删掉合规层那面 / 删掉内核工具循环那面 / 口径写宽到接近全量 / 承重墙过滤被摘 / `--suite` 参数被摘 / CI 不再跑承重墙档 / 变异有效性 job 整个没了 / **PR 门禁被摘掉** / 手动触发入口被摘掉。⭐ 本轮抓到「**挂错守卫 ⇒ 变异打空**」：一条变异挂在错的守卫文件上 ⇒ 实跑仍绿 ⇒ 那条性质当时根本没人守 ⇒ 必须实跑，不能只看锚点命中） |
+| `tests/test_slice4_final_baseline_guard.py`（**13 条，切片 4 · 4-5 新**） | ⭐ **终测标尺表不许腐化**（切片 4 验收的第二条：「标尺数字全部落盘」）：**R1** 表与**现在的实测**一致（过期的表 = 骗人的表 ⇒ 红；判据 = 工具自己的 `check()` ⇒ 守卫与生成器不各写一套「什么算过期」）；**R2** 「起点」列的每个数字都能在**冻结起点表的 §1 对应行**里找到（起点是历史事实 ⇒ 抄本漂了就红；⚠️ 判据用**行定位**而不是「在文里出现过」—— 存在性判据太弱：`31` 在冻结表 §2 的说明文字里出现过 ⇒ 把状态键的起点改成 31 也照样绿 ⇒ 探针专门补了这条弱判据变异）；**R3** 「未跑 / 不作结论」**逐项在场**（少写一项 = 把一次没做的测量说成做了 ⇒ **skip ≠ 通过**）+ 那一节的**标题行**必须在（⚠️ 本轮实测踩到：只查「出现过那七个字」是**弱判据** —— 表头引言里也写着 ⇒ 删掉整节照样绿）；**R4** 人看的 MD 与机器读的 JSON **不许分叉**；**R5** ⭐ **反向自检**（喂一份**故意改坏**的产物 ⇒ 判据必须报出差异 —— 否则 R1 是「永远绿」的许愿）；**R6** 生成器**可重跑**且**不引用已退役评估集**（切片 0 那份脚本正是因输入没了而退役 ⇒ 「可重跑」变装饰）；**R7** 表里指向的**文件必须真的存在**（⚠️ 本轮实测踩到：我把 LLM 预算守卫写成了不存在的文件名 ⇒ 表在指路到虚空 ⇒ 读者按它去找一无所获） | `scripts/dev/probe_slice4_final_baseline_red.py`（**6 个变异全红**：过期判据被摘 / 起点抄本漂了（表里没有的数）/ **起点抄本漂了（弱判据会放过的数）** / 未跑那一节被删 / JSON 与 MD 分叉 / 表里指向的文件被改成不存在的名字。⭐ 本轮还抓到**两处假红**与**一处挂错守卫**：给 JSON 加注释会让守卫「红」得不是它该红的原因（**文件坏了** ≠ 抓到分叉）；变异改的是标题却期望「逐项在场」那条红 ⇒ 它本来就该绿 ⇒ 挂错守卫 = 变异打空） |
+| `tests/test_domain_literal_scan.py`（**6 条，切片 4 · 4-6 整体改写**） | ⭐ **「换一个垂类不改产品代码」这条不变量**（规约决策 45/46、ADR-0006）：产品代码**零**包字面量；⭐ **清单从 `packs/*/pack.yaml` 现算**（旧版那份**硬编码**清单 —— 注释里写着「切片 1 起改为从包读取」而代码没改 ⇒ 含 6 个**已删除画像**的角色名 + 4 个**从未存在**的岗位 id ⇒ 清单本身已过期）；⭐ **判据零容忍**（旧版规则 B「命中登记归属切片」的那张台账登记的切片 2 / 3 **都做完了** ⇒ 过期规则 + 过期登记 = 永远绿 ⇒ 台账退休）；⭐ **自检与现场数据解耦**（合成样本能报出命中 / 注释不算 / 扫描面覆盖哨兵文件 —— 旧版「必须扫得到东西」在清零之后**会因环境干净而红** = 假红）；⭐ **反向自检**（判据本体被摘 ⇒ 喂已知命中必须仍报错） | `scripts/dev/probe_domain_literal_scan_red.py`（**5 个变异全红**：判据被摘 / 产品代码里塞进一处包字面量 / 清单退回旧那份硬编码 / 扫描面缩到单文件 / 扫描器改成永远扫不到。⭐ 本轮实测踩到**两处变异打空**：①「把 `assert not hits` 改成恒真」这种**摘判据**的变异**只会让守卫更绿** ⇒ 改判「判据本体（纯函数）被摘」才打得到；② 扫描面变异只改了初始化行却留着循环 ⇒ 变异**没落地** ⇒ 守卫当然绿 ⇒ **变异必须真的落地**，不能只看锚点命中） |
+| `tests/test_chat_employee_event.py`（**7 条，切片 4 · 4-9 新**） | ⭐ **「谁在答」的信息流不许再断**（4-9 补的是一个**真实的功能回退**：切片 1 之前后端**真的在**下发 `employee` 事件（`master:backend/app/api/chat.py:1206`，注释原文「员工受理就是角色，这里补发」）⇒ 切片 1 换内核后**没被补回来** ⇒ 前端受理人条成了**永远不会亮起的死 UI**）：**R1** 内核换成某岗位 ⇒ 流里有一条 `employee` 事件，且 **display_name / title 来自包的名册**（不是硬编码）；**R2** 同一身份**不重复通告**；**R3** 切回主管（`current_employee = ""`）⇒ 有一条**空 id** 的 `employee` 事件（前端据此清掉受理人条）；**R4** 本轮一开始就是某岗位在答 ⇒ **首条**通告就是它；**R5** 该岗位**没有在跑的活** ⇒ 事件里**不带 `status`**（不猜）；**R6** 有在跑的活 ⇒ `status` 标 busy；**R7** ⭐ **等审批 ≠ 在忙**（`awaiting_approval` 不算 busy —— 「卡在审批上」和「正在干活」是两件事，混成一个就丢了信息）。⚠️ 判据打在**真的 SSE 字节流**上（`data: {...}` 行），不是「某个函数被调用了」⇒ 接线断了必须红。⚠️ 替身图用**手写的类**而不是 `MagicMock`（它自动生成任意属性 ⇒ `isinstance` 与 `astream` 形状都不可控）。⚠️ **`status` 只认办公室判据**（`app/tasks/office.py::derive_work_state_from_counts`）⇒ 忙闲是**推导出来的**，不是模型说的 | `scripts/dev/probe_chat_employee_event_red.py`（**7 个变异全红**：不再通告身份 / 名字写死不读名册 / 同一身份反复通告 / 切回主管不发空 id / 请求带 `employee_id` 却不通告 / ⭐ **忙闲判据被放宽**（等审批也算 busy）/ ⭐ **硬造 `status`**（没有在跑的活也发 busy）。⭐ 副本布局必须与真实布局同构 ⇒ **`packs/` 必须一起复制**（少它 ⇒ 名册取不到 ⇒ **假红**））。⭐ **另有端到端证据**：`tests_e2e/test_e2e_chat_sse.py::test_identity_switch_announces_the_new_employee`（假 LLM 调 `transfer_to_employee` ⇒ 真进程真 HTTP 下换身份 ⇒ 通告新受理人；真模型档明确 skip） |
+| `tests/test_sqlite_connection_hygiene_guard.py`（**3 条，切片 4 · 4-7 新**） | ⭐ **连接不许开了不关**（2026-12-08 实测挖到的**真缺陷**：`app/api/conversation.py::_ConnMgr.ensure_db` 的**提前 return 路径不关连接** ⇒ `_initialized` 为真之后每次调用漏一个连接 ⇒ Windows 上临时库删不掉 ⇒ `app/actions/resume.py` 自检**在报结论之前就崩** = 死剧本；生产上句柄堆积）：**R1-a** 首次调用（建表那条路）开的连接**必须已关闭**；**R1-b** ⭐ **第二次**调用（提前 return 那条路）开的连接**也必须已关闭**；**R2** ⭐ **AST 兜底**：`ensure_db` 必须把 `close` 放进 **`finally`**（⇒ 任何新加的 early return 自动被覆盖）；**R3** **反向自检**（夹具**真的拦到了连接** ⇒ 否则 monkeypatch 失效会让 R1 **恒绿** = 守卫成了许愿）。⚠️ **不能用「函数体里出现过 close」这种判据** —— 那条 close 明明在函数体里，只是只覆盖了一半路径 | `scripts/dev/probe_sqlite_connection_hygiene_red.py`（**4 个变异全红**：修复前的原形状 / `finally` 里根本没有 close / close 写在 try 体**外面** / close 写在 try 体**里面**。⭐ 两条纪律：① 四条变异都是**整函数替换**（不是插一行）⇒ 保证**语法合法**（初版有两条改成语法错 ⇒ pytest 退出码 **4 = no tests ran** ⇒ 按纪律判**假红**，不算数）；② ⭐ **探针抓出了守卫自身的假绿**：初版只测一次调用、靠 monkeypatch 设 `_initialized=True`，而 `_ConnMgr.connect()` 在**路径变化时把它打回 False** ⇒ 那条 early return **根本没被走到** ⇒ 变异照样绿 ⇒ 守卫改成**连续调两次**并断言「第二次确实走那条路」） |
+| `tests/test_sse_event_contract_guard.py`（**6 条，切片 4 · 4-8 新，4-9 同步改过快照**） | ⭐ **前端 SSE 处理面不许有死分支**（2026-12-08 实测：`frontend/src/stores/chatSseReducer.ts` 里的 `role` / `safety` 事件分支**后端从不下发** —— 后端事件类型全集 = `app/api/chat.py` 的 AST 扫描，`git log --all -S'"type": "role"'` **全历史零命中** ⇒ 不是「没接上」而是**从来没有**）：**R1** 后端下发表 == **钉死的契约快照**（改契约必须是**显式**动作）；**R2** ⭐ **前端处理的事件类型必须是后端会发的类型**；**R3** **退役类型**不许出现在前端处理面（⭐ 4-9 把 `employee` 移出退役名单 ⇒ 退役只剩 `role` / `safety`）；**R4** **扫描面自检**（两个集合非空 + 前端含核心类型 ⇒ 防「扫错文件 = 永远绿」）；**R5** ⭐ **反向自检**（判据本体必须能报出死分支 ⇒ 否则 R2 是许愿）；**R6** **事件分派面**不许长出第三个文件（`switch (data.type)` 只能在那两个文件里）。⚠️ 判据落在**行**上（源码里的 `case 'X':` 标签），**不是**「文里出现过 role」（那会被注释与 docstring 满足 —— 旧注释里就写着 ROLE_MAP）。⚠️ 守卫放**后端**：只有后端能同时读到「后端下发面」与「前端处理面」⇒ **一份口径，不两份拷贝**。⭐ **4-9 的价值证明**：契约真要改时，改的是**这一处**（快照 + 退役名单）⇒ 前后端被迫一起改 | `scripts/dev/probe_sse_event_contract_red.py`（**6 个变异全红**：退役 `role` 加回来 / **全新**死分支 `ghost` / ⭐ **后端不再下发 `employee`（前端还在处理 ⇒ 死分支）** / 后端把 `reasoning` 改成 `reasoning_v2` / 扫描器改成永远扫不到 / 事件分派面长出第三个文件。⭐ 副本布局必须与真实布局同构 ⇒ **`frontend/src` 整棵复制**（少它 ⇒ R6「红」是因为环境缺件 ⇒ **假红**））。⭐ **前端侧也自证过红**：把 `case 'role':` 临时加回 ⇒ 前端 vitest **4 条红** ⇒ 那三条「退役口径」断言不是空断言 |
+| `tests/kg/test_graph_path_real_neo4j_guard.py`（**7 条，切片 4 · 4-10 新**） | ⭐ **图谱路在真 Neo4j 上不许是瞎的**（2026-12-08 真容器 `vrstaff-neo4j` / `neo4j:5.25-community` 实测⇒ 当场暴露**三个真缺陷**：ⓐ 包的 `kg/schema.yaml` 把 `relations` 写成**一个空格分隔的字符串** ⇒ `load_kg_schema` 只做 `[relations]` ⇒ 白名单是整串 ⇒ **每条关系都被判「不在白名单」** ⇒ 图谱里**一条边也没有**；ⓑ `SHOW CONSTRAINTS YIELD labels` 是 **Neo4j 4.x 的列名**（5.x 改名 `labelsOrTypes`）⇒ 语法错 ⇒ **旧的单列 `name` 约束永远删不掉** ⇒ 新节点整批 `ConstraintError`（真机实测：300 个节点只写进 **20** 个）；ⓒ Cypher 里**没有** `DROP CONSTRAINT IF EXISTS` ⇒ 清理语句本身语法错 ⇒ 这段清理**从来没生效过**）：**R1** 真包种子用到的**每个**关系类型都**逐个**在白名单里；**R2** 白名单里**不许**留「整串」；**R3** 用真包导入 ⇒ **一条关系都不许被跳过**；**R4** 关系条数 **> 0** 且与写出的 `MERGE` 条数对得上；**R5** ⭐ **Neo4j 5 方言**下旧单列约束必须被 DROP 且**不许**把新建的复合约束也删了；**R6** 空格串必须被拆成一个个类型（正规 YAML 列表写法不许被弄坏）。⚠️ 假 session **按真 Neo4j 5 语义报错**（YIELD 旧列名 / `DROP ... IF EXISTS` 都报语法错）⇒ 方言错在假驱动下**测不出来**；⚠️ ⭐ **失败的语句不许记进 calls** ⇒ 守卫量的是「真的删掉了」不是「发过 DROP」 | `scripts/dev/probe_graph_path_real_neo4j_red.py`（**7 个变异全红**：relations 单串不再按空白拆开 / relations 只取第一个类型 / `SHOW CONSTRAINTS` 写回旧列名 / DROP 条件写成复合约束 / 干脆不 DROP / ⭐ `DROP` 写回不存在的 `IF EXISTS` 语法 / 关系白名单判据反过来。⭐ 副本布局必须与真实布局同构 ⇒ **`packs/` 必须一起复制**（少它 ⇒ 真包取不到 ⇒ 假红）。⭐ **探针抓出了守卫自身的假绿**：初版守卫把「发过的语句」当成功 ⇒ 「DROP 写回无效语法」那条变异**守卫仍然绿** ⇒ 已改成只记成功语句。⭐ **既有探针的锚点也一起修**：`probe_pack_graph_importer_red.py` 变异⑦的锚点写的是旧的 `relations = [relations]` ⇒ 产品代码一改就**找不到锚点**（**锚点失效的变异 = no-op，比没有变异更危险**）⇒ 已改锚新代码 ⇒ 重跑 **10/10** 全红） |
+| `frontend/tests/e2eIsolationGuard.test.ts`（**5 条**，切片 4 · 4-14 新，**4-15 补 R6**） | ⭐ **浏览器级回归的隔离纪律**（2026-12-08 实测挖到的**第三条**）：`webServer.reuseExistingServer`（本地默认 true）⇒ 本轮**复用**了上一轮遗留的**孤儿 vite** ⇒ 它随后被上一轮的清理杀掉 ⇒ **本轮没有前端** ⇒ 整轮用例卡在页面加载上、**一条断言都没跑**，而症状只有"慢" ⇒ **完全指错方向**（本项目最怕的「验证打在了别人的服务上」那一族，AGENTS.md 记的旧进程事故源 —— 这次是**前端**那一侧）：**R1/R2** 用**真的配置对象**判 `reuseExistingServer === false` 且 `command` 指向清场壳（⚠️ 不做「文本里有没有那串字」的断言）；**R3** 壳里必须有 **Windows + POSIX 两条**杀进程逻辑 + 找端口进程的逻辑 + `--strictPort` + ⭐ **端口占用判据只认 `LISTENING`**；**R4** 后端端口老纪律**调用点**还在（⚠️ 钉**调用点**而不是「文件里有没有这个名字」—— 函数**定义**里也有 ⇒ 查名字永远绿）；**R5** ⭐ **反向自检**（判据本体被摘 ⇒ 仍须报错）；**R6** ⭐⭐⭐ **4-15 新**：端口占用判据必须**只认 LISTENING**，且**逐行钉住「把 pid 加进集合」那一行**上的 pid-0 保护（2026-12-08 实测的**真缺陷**：清场壳原用 `\S+` 匹配 netstat 状态列 ⇒ **TIME_WAIT** 的残骸被当成占用者（pid=0）⇒ 去 `taskkill /PID 0 /F` ⇒ 失败 ⇒ 壳**放弃启动** ⇒ **本轮没有前端** ⇒ 整轮全红在 `page.goto`） | `backend/scripts/dev/probe_e2e_isolation_guard_red.py`（**7 个变异全红**：`reuseExistingServer` 改回 true / `command` 改回直接调 vite / **两条**杀进程分支都被摘 / `assertBackendPortFree` 调用被删 / ⭐ **判据本体被摘** / ⭐⭐ **LISTENING 过滤被摘** / ⭐⭐ **pid-0 保护被摘**。⭐ **探针当场抓到了守卫自己的两处松判据**：① 「杀进程逻辑」原判 `taskkill\|process.kill`（任一存在即可）⇒ 只删 Windows 分支仍绿；② 「后端端口纪律」原判「文件里有没有这个名字」⇒ 函数定义里就有 ⇒ 删掉调用点仍绿 ⇒ **两条都是装饰** ⇒ 当场收紧后重跑全红 —— 同族教训的第二次（§2.43 记过一次「探针抓守卫自身的假绿」）；③ ⭐ **4-15 第三次**：pid-0 保护原判「文件里有没有 `!== '0'`」⇒ **POSIX 分支**里也有一处 ⇒ 摘掉 Windows 分支仍绿 ⇒ 改成**逐行钉「pids.add(…) 那一行」** ⇒ 重跑 7/7 全红） |
+| `tests/test_graph_node_budget.py`（**3 条**，切片 4 收尾后**判据改写**） | ⭐ **旧编排不许复活**（切片 1.8-c 删掉的 `app/graph/` + `app/agents/` + `app/domain/`）：⭐ 判据从「`find_spec(...) is None`」改成「**退役位置上还有没有可导入的源码**」——`git rm` 之后的 `__pycache__` 残留**不可导入** ⇒ 旧判据会**误报**（而且第一条断言就失败 ⇒ 另外两个模块的同类误报根本没跑到）；⭐ 补上**模块形态**漏网（`app/graph.py` 不是包 ⇒ 旧判据抓不到）；顶层 sourceless `.pyc`（旧式布局，可导入）**算复活** | `scripts/dev/probe_legacy_orchestration_guard_red.py`（**8 条期望全部成立**：红向 6 条全红〔包形态 / 源码 / 顶层 `.pyc` / ⭐ 模块形态 / `app.agents` / `app.domain`〕+ ⭐ 绿向 2 条全绿〔干净副本 / 只剩 `__pycache__` 残留 —— 旧判据在这里误报〕。⭐ **绿向是关键**：只证明「会红」不够，还得证明「不会在该绿的时候误报」；⚠️ pytest 退出码 4 = no tests ran ⇒ 一律判**假红**） |
+| `frontend/tests/e2eSkipDiscipline.test.ts`（**3 条**，切片 4 · 4-15 新） | ⭐ **浏览器级用例的停用纪律**（2026-12-08 清点时挖到的**第四条**）：有 **4 条**用例挂着 `test.skip(true, '…本机未跑完整栈 ⇒ 仍未验证')` —— 跳过理由写下时**为真**，但环境修好之后它**悄悄变成假**（「夹具造不出来」⇒ 切片 3 给了包自带写工具；「本机未跑完整栈」⇒ 4-11 跑通了完整栈）⇒ 这 4 条用例**一直零覆盖**，报告里只显示 "skipped" ⇒ 看上去像"环境不支持"，实际**环境早就能跑了** —— 这正是「**skip ≠ 通过**」被自己违反：**R0** 扫描器**自证**（扫得到用例文件 + 看得见真的 `test.skip(` 调用 ⇒ 防"扫错文件 = 永远绿"）；**R1** **恒真停用**（`test.skip(true, …)`）与**整组停用**（`describe.skip` / `test.describe.skip`）都不许 ⇒ 停用必须**由运行期事实驱动**；**R2** 每条 skip 都必须**写清为什么现在不适用**（无理由 ⇒ 读者分不清「环境事实」与「懒得跑」）；**R3** ⭐⭐⭐ **反向自检**（判据本体被摘 ⇒ 必须仍报错；且**好样本必须通过** ⇒ 否则这条守卫就是「见谁杀谁」的空壳）。⭐⭐ **判据为什么落在「实参形态」上而不是「理由文本」上**：「按事实 skip」与「永久停用」在**理由文本**上长得几乎一样（都会写"因为…所以跳过"）⇒ **文本扫描分不开**；唯一能区分的是**条件是不是运行期事实**（恒真 ⇒ 永久停用；变量/比较/调用 ⇒ 事实驱动）⇒ 判据读**调用形态**（`test.skip(<实参>)` 的第一个实参） | `backend/scripts/dev/probe_e2e_skip_discipline_red.py`（**5 个变异全红**：塞一条 `test.skip(true, …)` / 塞 `describe.skip(…)` / 把一条 skip 的**理由删掉** / ⭐ **用 `const ALWAYS = true` 藏住恒真条件** / ⭐ **判据本体被摘**。⭐ **探针当场抓到了守卫自己的松判据**：初版判据只认字面 `true` ⇒ `test.skip(ALWAYS, …)` 整个绕过去 ⇒ 收紧到「被赋 `true` 的标识符也算恒真」后才 5/5 全红 —— 同族教训的第四次）。⚠️ 为此把 `graph.spec.ts` 里那处 `test.skip(true, '当前图谱为空…')` 改成**条件式** `test.skip(data.nodes.length === 0, …)` —— **语义不变**，但源码层面能一眼看出它是「事实驱动的跳过」而不是「被停用的用例」） |
+| `tests/tasks/test_task_degradation_producer_guard.py`（**15 条**，切片 4 · 4-16 新） | ⭐ **任务路径上的降级侧车不许没有产出方**（2026-12-08 实测：前端有「有降级」标记，但**真实任务上它一直是死的** —— 内核那张图的侧车不在任务路径上 ⇒ 界面上的降级标记只在对话里出现过）：**N-P1 产出**（工作者每步都要把降级带出来）；**N-P2 落库**（每步之后落进 `result_json.degradations`、**去重**、**无降级时不落键**、**失败路径不许抹掉已有降级**）；**N-P3 ⭐ 口径唯一**（「**什么算降级**」只许有一处出处 `kernel/knowledge.py::search_degradations` —— 内核图路与任务路径**共用**它 ⇒ 不会出现「同一个降级，对话里标了、任务里没标」的**两份真相源**；三个文件都**不许自己**去读 `failed_paths`）；**端到端**（真跑 `run_task` 到 DONE ⇒ 断言 `result_json.degradations` 真在位 —— 只测中间那段 ⇒ 前一段断了照样绿）。⚠️ 判据是 **AST 调用点扫描**（不许只查名字）⇒ 降级用 `merge_result` 读-改-写（`set_result` 整体覆盖会抹掉别人的字段） | `scripts/dev/probe_task_degradation_producer_red.py`（**7 个变异全红**：① 改用 `getattr(x, "failed_paths")` 读法 / ①b 改用**字符串下标**读法 / ② 任务路径不再调共享口径 / ③ 内核图路不再调共享口径 / ④ 把共享口径的定义摘掉 / ⑤ 把产出摘掉 / ⑥ 把落库摘掉）。⭐⭐ **探针当场抓到了守卫自己的松判据**（同族教训的第五次）：第一版 AST 判据只挡**属性读取**与**字符串下标**，**漏掉 `getattr(x, "failed_paths", None)`** ⇒ 变异① 守卫**仍然绿** ⇒ 当场收紧到**三种读法全挡**并给探针补一条下标读法变异 ⇒ 7/7 才成立。⭐ 另记一条踩坑：**pytest fixture 只在定义它的模块可见** ⇒ 本文件**自己**定义 `task_env`（跨文件 import fixture 无效 ⇒ `fixture 'task_env' not found`） |

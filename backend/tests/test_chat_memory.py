@@ -74,19 +74,24 @@ def test_chat_request_accepts_task_id_for_dispatch():
 
 
 # ============================================================
-# T1.2 后端：history 注入 AgentState
+# T1.2 后端：history 注入内核状态
 # ============================================================
 
-def test_agent_state_loads_history_into_messages():
-    """AgentState 应能把 history 转成 HumanMessage/AIMessage 注入 messages"""
-    from app.graph.state import AgentState
+def test_kernel_state_loads_history_into_messages():
+    """内核状态应能把 history 转成 HumanMessage/AIMessage 注入 messages
+
+    ⭐ 切片 1：旧实现注入的是 `AgentState`（32 键的旧编排状态），
+    随旧编排删除。新的落点是 `KernelState` —— 它的 `messages` 是
+    **唯一**的事实来源（决策 77）。
+    """
+    from app.kernel.state import KernelState
     from langchain_core.messages import AIMessage, HumanMessage
 
     history = [
         {"role": "user", "content": "ERR-5001"},
         {"role": "assistant", "content": "看代码 X.java"},
     ]
-    state = AgentState(messages=[HumanMessage(content="新一轮问题")])
+    state = KernelState(messages=[HumanMessage(content="新一轮问题")])
 
     # 模拟注入行为（与 chat.py 内联逻辑相同）
     history_msgs = []
@@ -106,6 +111,19 @@ def test_agent_state_loads_history_into_messages():
     assert state["messages"][0].content == "ERR-5001"
     assert isinstance(state["messages"][1], AIMessage)
     assert state["messages"][1].content == "看代码 X.java"
+
+
+def test_kernel_state_has_a_single_source_of_truth_for_the_answer():
+    """⭐ 内核状态**没有** `agent_outputs`（旧编排的答案字典）。
+
+    ⇒ 答案只有一个地方可读（messages[-1]）⇒ 不可能有"取错键"这回事。
+    """
+    from app.kernel.state import KernelState
+
+    assert "agent_outputs" not in KernelState.__annotations__, (
+        "KernelState 里不该再有 agent_outputs —— "
+        "旧编排靠它 + output_key 取答案，新内核靠消息流"
+    )
 
 
 # ============================================================

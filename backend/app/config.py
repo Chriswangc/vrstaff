@@ -21,12 +21,6 @@ from dotenv import dotenv_values
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-# 判定层上线状态的唯一真相源 (阈值模块)。
-# ⚠️ 为什么 config 反向依赖 utils: 能不能开判定层这件事, 由"阈值有没有回填"
-#    决定, 而阈值全部集中在 app/utils/judgment_thresholds.py。
-#    该模块不 import 任何 app.* 模块 → 无循环依赖。
-from app.utils.judgment_thresholds import THRESHOLDS_BACKFILLED
-
 # .env 以 backend/ 目录为锚点(绝对路径), 不受启动 CWD 影响
 _ENV_PATH = Path(__file__).resolve().parents[1] / ".env"
 
@@ -112,30 +106,28 @@ class Settings(BaseSettings):
     # 计价币种 (只影响前端显示符号, 不做汇率换算)。
     LLM_PRICE_CURRENCY: str = "CNY"
 
-    # ========== 诊断取证预算（2026-11-23）==========
-    # ⭐ 为什么诊断要单独有墙钟预算（而不是靠 LLM_TIMEOUT）：
-    #   LLM_TIMEOUT 管的是**一次** HTTP 调用（60s），而 SDK 还会重试 2 次
-    #   ⇒ 单次挂死的模型调用最坏 180s —— 正好是前端 e2e 的等待窗口
-    #   （frontend/e2e/*.spec.ts 的 180_000ms）⇒ 用户只能等超时，
-    #   而 LangGraph 的节点超时策略**只支持 async 节点**，同步诊断用不上。
-    #   所以这里另设两道闸：单轮 T 与整场总预算。
+    # ⚠️ 2026-12-07 切片 2 · 2e（删除清单）：**Supervisor 编排三件套**
+    #   （`SUPERVISOR_MAX_HOPS` / `SUPERVISOR_DIRECT_MIN_CONFIDENCE` /
+    #   `SUPERVISOR_DIRECT_ROUTE_ENABLED`）与**主管↔员工咨询回环两件套**
+    #   （`CHIEF_CONSULT_ENABLED` / `CHIEF_CONSULT_MAX_ROUNDS`）**已删除**：
+    #   它们服务的 supervisor / consult_<employee_id> / 派单 / 升级判据
+    #   随旧编排（`app/graph/` + `app/agents/`）整体退役 ⇒ 这 5 个旋钮
+    #   在 `app/` 下**零读者** ⇒ 留着就是「改了不起任何事的旋钮」
+    #   （规约决策 70：随功能同生共死）。
+    #   ⭐ 转接岗位的**现行**口径 = 包的 `employees[].handoff_to`
+    #     （内核 `transfer_to_employee` 工具，见 `app/kernel/tools.py`）——
+    #     它不读任何 config 旋钮。
     #
-    # T（单轮墙钟上限, 秒）= 30：
-    #   · 真实 LLM 单轮实测 2.84~3.14s（中位 2.86s, n=5, 绑 8 工具 + 诊断 prompt）
-    #   · 生产 agent_traces 的 llm span: p50 1.8s / p90 4.7s / p99 13.5s / max 61.5s
-    #     ⇒ 30s ≈ 2.2× p99，合法慢轮不会误杀；而"单次挂死"从最坏 180s 压到 30s
-    #   · search_kb 冷启（首次加载嵌入模型）实测 15.16s + 模型 3s ≈ 18s < 30s
-    # 总预算（秒）= 75：
-    #   · 合法最坏路径 ≈ 冷启 15s + 8 轮 × p90 4.7s ≈ 53s，留 ~40% 余量
-    #   · 8 轮 × T(30s) = 240s ⇒ 必须有总预算兜底，否则会吃满前端窗口
-    #   · 75 / 180 ≈ 42% ⇒ 距前端等待窗口还有 2.4 倍余量
-    DIAGNOSTIC_ROUND_TIMEOUT: float = 30.0
-    DIAGNOSTIC_TOTAL_TIMEOUT: float = 75.0
+    # ⚠️ `DIAGNOSTIC_ROUND_TIMEOUT` / `DIAGNOSTIC_TOTAL_TIMEOUT`
+    #   （诊断取证的两道墙钟闸）已随切片 1.8-c 的**诊断 ReAct 链**删除：
+    #   诊断 agent 与它的预算壳都不在了 ⇒ 这两个配置**没有任何消费者**
+    #   ⇒ 留着就是一个**改了不起任何事的旋钮**（规约决策 70：随功能同生共死）。
+    #   内核的工具循环用的是 `HARNESS_MAX_TOOL_CALLS_PER_STEP` 那一套（切片 3）。
 
     # ========== 员工侧 ReAct 循环（deepagents 路径）墙钟预算 ==========
-    # ⚠️ 为什么单独一份（而不是复用 DIAGNOSTIC_*）：诊断取证是"排障取证"
-    #   （8 轮、工具重、单轮可能到 10s+），员工侧是"带 MCP 工具回答业务问题"
-    #   （轮数更少、单轮更短）—— 同一把尺子量两件事会把合法的员工问答误杀。
+    # ⚠️ 为什么单独一份：排障取证是"取证"（工具重、单轮可能到 10s+），
+    #   员工侧是"带 MCP 工具回答业务问题"（轮数更少、单轮更短）——
+    #   同一把尺子量两件事会把合法的员工问答误杀。
     #
     # ⭐ 口径按实测定（2026-12-03 · QA 评审用生产 agent_traces 的 391 条 llm span 校准）:
     #   llm span 实测 p50 1.43s / p90 4.04s / p99 13.49s
@@ -146,10 +138,7 @@ class Settings(BaseSettings):
     # ⭐ 总预算取 **60s**（QA 评审建议 75s，这里取更紧的一个，理由三条）:
     #   1) 8 轮 × p90(4.04s) ≈ 32s ⇒ 60s 仍有 ~1.9 倍余量，合法任务不会被掐断
     #      （45s 只有 1.4 倍 ⇒ 那就是 QA 指出的"第 7~8 轮误杀"）
-    #   2) **必须窄于诊断侧的 DIAGNOSTIC_TOTAL_TIMEOUT(75s)** —— 否则"两条路径
-    #      两把尺子"就名存实亡（75 == 75 ⇒ 等于同一把尺子）。
-    #      守卫 tests/agents/test_qa_employee_loop_budget_review.py::N7 钉的就是这条
-    #   3) 8 轮 × 30s = 240s ⇒ 60s 让总闸真正有牙（不是摆设）
+    #   2) 8 轮 × 30s = 240s ⇒ 60s 让总闸真正有牙（不是摆设）
     # ⚠️ 别再拿"前端等待窗口 180s"当依据（QA 评审纠正）: 180s 是 **Playwright 的
     #   断言超时**，生产前端**没有**答案超时（只有用户主动停止的 AbortController）⇒
     #   真正的约束是"单轮闸 < MCP 工具默认超时 300s"与"总预算 < 轮数×单轮"。
@@ -158,16 +147,10 @@ class Settings(BaseSettings):
     EMPLOYEE_AGENT_ROUND_TIMEOUT: float = 30.0
     EMPLOYEE_AGENT_TOTAL_TIMEOUT: float = 60.0
 
-    # ========== 深度代理(deepagents)导入预热 ==========
-    # ⭐ 为什么需要这个开关（2026-12-03 实测）:
-    #   `build_deep_agent` 里是**惰性 import**（`from deepagents import
-    #   create_deep_agent`）⇒ 首次调用要付 ≈3.2s（热调用 0.015s）；
-    #   `app.agents.deep_employee` 自己也是惰性 import（约 2.9s）
-    #   ⇒ 进程启动后的**第一个研究员问题**要等 ~6s 才轮到模型开口。
-    #   ⇒ 启动后台线程预热掉（见 app/main.py::_start_deepagents_warmup）。
-    # ⚠️ 这是**纯 CPU 的几秒导入**，不吃内存 ⇒ 与 MODEL_PRELOAD_ENABLED
-    #   （本地大模型 ~4GB）是两件事，别绑在一起。
-    DEEPAGENTS_PRELOAD_ENABLED: bool = True
+    # ⚠️ `DEEPAGENTS_PRELOAD_ENABLED`（深度代理导入预热开关）**已随切片 1.8-c 删除**：
+    #   它服务的 `app/agents/deep_employee.py` 与 `app/main.py::_start_deepagents_warmup`
+    #   都随旧编排整体删除 ⇒ 留下这个开关就是一个**假旋钮**（改了没有任何效果）。
+    #   切片 2 若重建 deepagents 员工，预热开关随它一起回来。
 
     # ========== 普通员工路径（BaseEmployeeAgent._run_tool_loop）墙钟预算 ==========
     # ⭐ 为什么与 deepagents 路径**分开一份**（而不是复用 EMPLOYEE_AGENT_*）：
@@ -186,42 +169,12 @@ class Settings(BaseSettings):
     #     （app/retrieval/mcp_client.py:407 DEFAULT_ACTION_TIMEOUT）。
     # 总预算 = 60s：8 轮 × p90(4.04s) ≈ 32s ⇒ 仍有 ~1.9 倍余量；
     #   8 轮 × T(30s) = 240s ⇒ 必须有总预算兜底，否则会吃满整个等待窗口。
-    #   ⚠️ 必须**窄于** DIAGNOSTIC_TOTAL_TIMEOUT=75s：员工路径是"带工具回答业务
-    #     问题"，不是"排障取证" ⇒ 尺子不能比诊断侧宽（守卫钉住这条）。
     # ⚠️ 已知的残留风险（不在本批范围）：已经开始的那一个写工具若自己挂死，
     #   仍会吃满 MCP 客户端的 300s ⇒ 单次请求最坏 = 总预算 60s + 一个工具 300s。
     #   收口它需要先补工具侧耗时计量（另一批次 C2-b）。
     EMPLOYEE_TOOL_LOOP_ROUND_TIMEOUT: float = 30.0
     EMPLOYEE_TOOL_LOOP_TOTAL_TIMEOUT: float = 60.0
 
-    # ========== Supervisor 编排 ==========
-    # 回环上限 (跳数)。1 = 单跳 = 与编排重构前行为逐字一致 —— 这是回滚开关。
-    SUPERVISOR_MAX_HOPS: int = 2
-    # 直连路由的最低置信度: 意图属于 direct_route 且置信度 ≥ 此值 →
-    #   直接路由到该 agent 节点, 跳过 supervisor 的那次 LLM 往返。
-    #   ⚠️ 只有 profile 显式声明 direct_route 的意图才适用 (领域判断归 profile),
-    #   且 knowledge/business 这类边界重叠的意图永远不走直连。
-    SUPERVISOR_DIRECT_MIN_CONFIDENCE: float = 0.8
-    # ⭐ 直连路由总开关 (2026-10-21): False = 一律走 supervisor,
-    #   行为与本轮重构前逐字一致 —— 这是直连这条优化的**回滚开关**。
-    #   为什么要单独一个开关而不是只靠 direct_route 字段:
-    #   领域判断 (哪些意图可直连) 与"要不要启用直连"是两件事 ——
-    #   前者归 profile, 后者是**产品级决策**。两者混在一起时,
-    #   想临时关掉直连就得改 5 个 profile 声明, 改完还得记得改回来。
-    SUPERVISOR_DIRECT_ROUTE_ENABLED: bool = True
-
-    # ========== 主管↔员工咨询回环 (2026-10-26) ==========
-    # ⭐ supervisor 升级为「主管」persona 后, 可用 consult_<employee_id> 工具
-    #   向虚拟员工发起咨询(委派 → 答复 → 追问/换人/综合作答)。
-    #   每一次"等答复"的咨询 = 一整套员工节点执行(检索+LLM+可能的工具调用),
-    #   所以回环必须有自己的硬预算 —— 与 SUPERVISOR_MAX_HOPS(约束 escalation
-    #   升级路径)是两个**独立**的预算, 互不挤压:
-    #     · SUPERVISOR_MAX_HOPS 管"业务 agent 最多承接几跳"
-    #     · CHIEF_CONSULT_MAX_ROUNDS 管"主管最多向员工发起几次咨询"
-    #   CHIEF_CONSULT_MAX_ROUNDS=0 = 关闭咨询回环(咨询一次后直接进融合,
-    #   员工答复按"本跳产出优先"被选中) —— 这是本功能的回滚开关。
-    CHIEF_CONSULT_ENABLED: bool = True
-    CHIEF_CONSULT_MAX_ROUNDS: int = 2
 
     # ⭐ 连续未解决转人工阈值(轮) (SPEC orchestration-review-fix-spec S4 · B6):
     #   safety 的"连续 N 轮未解决 → 追加转人工提示"原来是裸字面量 `>= 3`。
@@ -263,7 +216,7 @@ class Settings(BaseSettings):
     #   它**不是** pymilvus 的配置项, 而是**应用层**看门狗预算, 由调用点显式使用。
     #   为什么要: pymilvus 的 search 调用**没有默认 deadline** ——
     #   Milvus "连得上但不返回"(外接盘坏态实测)时它会永远阻塞,
-    #   于是五路召回的线程池 shutdown(wait=True) 跟着一起等 →
+    #   于是三路召回的线程池 shutdown(wait=True) 跟着一起等 →
     #   整个检索请求挂死, 而所有 except 降级分支都成了死代码。
     MILVUS_QUERY_BUDGET: float = 10.0
 
@@ -303,10 +256,10 @@ class Settings(BaseSettings):
     #: 预算的意义不是"快", 而是**到点就放弃**: 模型目录可能在不稳定的介质上
     #: (实测: 外接 USB 盘链路复位时, 读 16MB 权重要 16.8 分钟)。那种情况下
     #: "加载不出来"表现为**永不返回**而不是抛异常 —— 于是调用方的 except
-    #: 降级分支永远不触发, 检索请求整个挂死 (五路召回的线程池 shutdown(wait=True)
+    #: 降级分支永远不触发, 检索请求整个挂死 (三路召回的线程池 shutdown(wait=True)
     #: 会跟着一起等)。
     #: 这里给加载本身一个预算, 超时即判定"模型不可用", 让上层按既有契约降级:
-    #: 向量路标记 failed, BM25/图谱/WeKnora 继续作答。
+    #: 向量路标记 failed, BM25/图谱继续作答。
     MODEL_LOAD_BUDGET_SECONDS: float = 120.0
     #: 加载失败后的重试冷却: 失败一次就再起一个线程去读 2GB 权重, 而卡死的
     #: 线程不会被回收 (它卡在内核 I/O 里, 连进程都杀不掉) —— 每个泄漏线程
@@ -373,22 +326,57 @@ class Settings(BaseSettings):
     #   超时即按"索引不可用"降级(关键词路标记故障, 其余路继续作答)。
     BM25_INDEX_LOAD_BUDGET: float = 15.0
 
-    # ========== MCP 扩展源 ==========
+    # ========== MCP 工具源 ==========
     # ⚠️ MCP 的 tools/list 软预算/缓存 TTL(秒)。
     #   stdio 模式下**每次** tools/list 都要**拉起一个子进程**(实测每个 server
-    #   ~1.2s, 6 个内置 server ≈ 7s)。而"能力探测"(这个 server 到底有没有
-    #   检索类工具)本身就需要 tools/list —— 不缓存的话, 探测花的时间和直接
-    #   调用一样多, 探测就没有意义了。
-    #   所以工具列表按**连接参数指纹**缓存 TTL 秒, 由"注册中心发现"与
-    #   "第五路能力探测"**共享同一份** —— 一次发现, 两处用。
+    #   ~1.2s, 6 个内置 server ≈ 7s) —— 不缓存的话, 每次发现都要付这份钱。
+    #   所以工具列表按**连接参数指纹**缓存 TTL 秒, 供"注册中心发现"与
+    #   "工具调用前的 tools/list"**共享同一份** —— 一次发现, 两处用。
     #   拓展页的「测试」按钮走**不缓存**的探活(用户就是要看此刻的真实状态)。
     MCP_TOOL_DISCOVERY_TTL: float = 300.0
 
     # ========== 领域配置 ==========
-    # 启动期选定的 DomainProfile（见 app/domain/）。加载或校验失败 = 进程起不来,
-    # **不降级**回落到硬编码默认值 —— 那等于泛化没做, 只是多包了一层。
-    DOMAIN_PROFILE: str = "it_support"
+    # ⭐ 规约决策 66: `DOMAIN_PROFILE`（Python 领域画像）改为 `VRSTAFF_DOMAIN_PACK`
+    #   （声明式领域包目录）。加载或校验失败 = 进程起不来，**不降级**
+    #   回落到硬编码默认值 —— 那等于泛化没做, 只是多包了一层。
+    # ⚠️ 值是**相对仓库根的目录**（绝对路径也接受）。
+    #   包 id = 目录名 —— `app/packs/loader.py` 会校验清单里的 `id` 与目录名一致,
+    #   不一致就是字段级错误、拒绝加载（存储命名空间由 id 决定）。
+    VRSTAFF_DOMAIN_PACK: str = "packs/it_support"
 
+    # ========== 激活包 id（派生）==========
+    # ⚠️ **派生字段, 不接受外部设置** —— 它是 `VRSTAFF_DOMAIN_PACK` 的目录名。
+    #   由 `_derive_runtime_paths` 一起算出（同一个 validator, 免得两处各算一次）。
+    #   存储命名空间（向量集合名 / BM25 索引路径）由它决定 ⇒ 它错了,
+    #   就会"两个包写进同一个集合", 那种错**不会报错**。
+    PACK_ID: str = ""
+
+    # ========== 单 agent 内核预算（规约决策 8 / 17 / 18）==========
+    #: 每轮最多几次工具调用。触顶时注入「预算用尽，请立即作答」，
+    #: **不报错、不静默截断** —— 静默截断会让模型以为自己的答案已经完整。
+    AGENT_MAX_TOOL_STEPS: int = 12
+    #: 每轮最多转接几次（切包/转岗位共用）。超限后工具返回错误，agent 必须作答。
+    AGENT_MAX_TRANSFERS: int = 2
+    #: 历史压缩：保留原文的最近轮数（更早的压成摘要）。
+    HISTORY_MAX_TURNS: int = 10
+    #: 累计字符超过这个数才触发压缩（一次 LLM 调用生成摘要）。
+    HISTORY_CHAR_BUDGET: int = 12000
+    #: 摘要长度上限（字）。
+    HISTORY_SUMMARY_MAX_CHARS: int = 500
+    #: 关掉即纯截断（只保留最近 N 轮，不做摘要）。这是**廉价可切换**的行为，
+    #: 所以留运行时开关；其余机制（内核拓扑等）不留开关（决策 69/71）。
+    HISTORY_COMPACTION_ENABLED: bool = True
+    # ========== 长时运行 harness 预算（规约决策 67）==========
+    # ⚠️ 这三个键的默认值与 `app/tasks/harness.py` 的常量**必须一致**：
+    #    harness 层是纯函数（不 import config ⇒ 不被配置污染），
+    #    配置层是运维可调的那一份 ⇒ 两份数字之间由**守卫**钉住
+    #    （tests/tasks/test_harness_budget_guard.py 同时断言两边 = 字面量）。
+    #: 每个计划的步数上限（决策 32）。
+    HARNESS_MAX_STEPS: int = 10
+    #: 每步的工具调用上限（决策 33）。
+    HARNESS_MAX_TOOL_CALLS_PER_STEP: int = 15
+    #: 每步的墙钟上限（秒）（决策 33）。
+    HARNESS_STEP_TIMEOUT_SECONDS: int = 600
     # ========== 数字员工任务域 ==========
     # 常驻调度器: 开启后 lifespan 起 asyncio 循环, 每 N 秒跑一轮
     # "到期任务入队 + 排空执行 + 过期审批清扫"(tasks/runner.run_due_tasks)。
@@ -403,27 +391,33 @@ class Settings(BaseSettings):
     #   正常"认领→执行→落终态"窗口是毫秒级, 30 分钟足够宽容;
     #   **调到极大值即等效关闭**(回滚语义), 与 TASK_SCHEDULER 同款逃生舱。
     EXECUTING_STUCK_THRESHOLD_SECONDS: int = 1800
-    # 转交时机策略(计划 §2.4 的"策略"半边): off = 不转交(机制默认);
-    # llm = 员工作答后用一次 LLM 判定"本任务是否属于本岗位", 不属于则从
-    # handoff_targets 里挑一个。判定失败/不确定一律不转交(安全侧)。
-    EMPLOYEE_HANDOFF_STRATEGY: str = "off"  # off | llm
 
+    # ⚠️ 2026-12-07 切片 2 · 2e：`EMPLOYEE_HANDOFF_STRATEGY`（"转交时机策略"）
+    #   **已删除** —— 它服务的是旧编排里「用 LLM 判定本任务属于哪个岗位、
+    #   再按 handoff_targets 转交」的那条**策略半边**；旧编排退役后
+    #   `app/` 下零读者（现行转接口径见上面的 `handoff_to` 说明）。
+    #
     # ========== Super-agent 架构对齐（specs/super-agent-alignment-spec.md）==========
     # 运行时开关: 存 app_settings KV 表（settings_store.py）, 页面可改, 不必重启。
     # ⭐ 键名白名单 = SUPER_AGENT_SWITCH_KEYS —— 不在表里的键 PUT 一律拒绝,
     #   否则"可写任意配置"就是一个隐藏的注入面。
     # ⭐ 逃生舱纪律: 任一开关关闭时对应机制行为与未上线**逐字一致**。
+    # ⚠️⚠️ 2026-12-06 切片 1: `super_agent.speculative` **已摘除** ——
+    #   投机执行（对话中后台预跑只读任务）随旧编排退役，机制已不存在，
+    #   只剩一个**能开、什么都不做**的旋钮 ⇒ 摘掉它（假旋钮比不展示更误导）。
+    #   watchdog 里那段「扫超时投机任务」的清理逻辑保留（无投机任务时是空转）。
+    # ⚠️⚠️ 2026-12-07 切片 3: `super_agent.trigger` **也摘除** ——
+    #   规约决策 39「事件入口只留一条：webhook 验签 + 事件去重 → 建任务；
+    #   LLM 二筛与投机执行删除」⇒ 收件箱与二筛整族退场 ⇒ 这个开关**零读者**
+    #   （`app/` 下除自身外没有任何 `is_switch_enabled("super_agent.trigger")`）
+    #   ⇒ 留着就是一个「能开、什么都不做」的旋钮（同 `speculative` 的病）。
     SUPER_AGENT_SWITCH_KEYS: tuple[str, ...] = (
         "super_agent.watchdog",
-        "super_agent.trigger",
-        "super_agent.speculative",
         "super_agent.context_budget",
     )
     # 默认全关: 新机制默认不改变任何既有行为（与 TASK_SCHEDULER_ENABLED 同款理由）
     SUPER_AGENT_SWITCH_DEFAULTS: dict[str, bool] = {
         "super_agent.watchdog": False,
-        "super_agent.trigger": False,
-        "super_agent.speculative": False,
         "super_agent.context_budget": False,
     }
     # 开关读取的 TTL 内存缓存窗口(秒): 改开关不必重启, 最多延迟本窗口生效
@@ -431,8 +425,9 @@ class Settings(BaseSettings):
     # Watchdog 阈值: EXECUTING 停滞判定(最新 task_events 距今秒数)与连续失败上限
     WATCHDOG_STALL_SECONDS: int = 900
     WATCHDOG_MAX_FAILURES: int = 3
-    # Trigger LLM 二筛: 每轮心跳最多筛几条(防一次 webhook 洪峰把一轮巡检拖死)
-    TRIGGER_LLM_MAX_PER_ROUND: int = 5
+    # ⚠️ 2026-12-07 切片 3: `TRIGGER_LLM_MAX_PER_ROUND` **已摘除** ——
+    #   它的唯一读者是 Trigger 收件箱的二筛轮（`trigger_inbox` 已随决策 39 删除）
+    #   ⇒ `app/` 下零读者 ⇒ 死旋钮（同 2e-1 的六个）。
     # 投机任务超时(小时): 超时由 watchdog 扫描 CANCELLED, 防投机无限堆积
     SPECULATIVE_TTL_HOURS: int = 24
     # 上下文长度预算(字符): Inline&Spill 的 Inline 档上限; 开关关闭时无预算
@@ -459,105 +454,12 @@ class Settings(BaseSettings):
     # 可通过环境变量 CODE_REPO_PATH 覆盖为其他路径
     CODE_REPO_PATH: str = "D:\\kd-codeplace"
 
-    # ========== WeKnora 外部知识库（hybrid_search REST API）==========
-    # WEKNORA_ENABLED=False 时不发起请求（关闭外部知识库）
-    # WEKNORA_KB_IDS 逗号分隔多个 KB，每个都查一次
-    # ⚠️ 安全: API Key 必须从 .env 注入 (WEKNORA_API_KEY), 不在源码硬编码
-    #    weknora_client.search_weknora() 会在 WEKNORA_ENABLED=True 时校验 Key 非空
-    WEKNORA_BASE_URL: str = "https://kb.kedongnet.com/api/v1"
-    WEKNORA_API_KEY: str = ""  # 必须从 .env 注入；weknora_client 启用时校验非空
-    WEKNORA_KB_IDS: str = "62005a7b-67d6-42d7-8a3d-b00cf2a12ccc,75af2507-4474-4c7c-a54a-81355f437d03,29d4229e-316e-4ee7-83f8-8790842d0756"
-    WEKNORA_ENABLED: bool = True
-    # 单 KB 请求超时 (秒)。WeKnora 是可降级的增强源, 不值得为其阻塞检索路
-    # (旧默认 30s × 3 KB 串行 = 最坏 90s 全部计入 TTFT; 现已并发 + 缺省 8s)
-    WEKNORA_TIMEOUT: float = 8.0
-
-    # ========== 决策模型 System One (百炼 decision-model-preview)==========
-    # 一次前向返回 分类/是非判断/评分 + 概率分布 + 置信度, 不生成文本。
-    # JUDGMENT_ENABLED=False 时所有判定代码路径完全不进入, 生产行为与接入前一致。
-    # ⚠️ 安全: API Key 必须从 .env 注入 (DASHSCOPE_API_KEY), 不在源码硬编码
-    # ⚠️ 定价: 百炼该模型当前「限时免费」, 限额 (1200 RPM / 2M TPM) 才是真瓶颈
-    #
-    # ⭐⭐ 判定层未上线 —— 阈值仍是官方 cookbook 的示例占位值, 没有在本项目
-    #    48 条中文金标上校准过 (基准结论 No-Go, 判定侧 -4.2pt)。
-    #    所以这一组开关**默认全关**, 且**构造期硬拒绝**任何一项被打开:
-    #    见下面的 _guard_judgment_not_backfilled。
-    #    ⚠️ 不要用"默认关"当护栏 —— 默认关挡不住 .env 里的一行
-    #       JUDGMENT_ENABLED=true, 而占位阈值一旦上线, 生产路由会被没校准的
-    #       数字改写(意图判错/段落被误丢), 且全程**没有任何报错**。
-    JUDGMENT_ENABLED: bool = False
-    DASHSCOPE_API_KEY: str = ""
-    # ⚠️ 端点三段式: {WorkspaceId}.cn-beijing.maas.aliyuncs.com + /compatible-mode/v1/systemone
-    #    只写到 /compatible-mode/v1 会 404 —— 那是 OpenAI 兼容基址, 不是 System One 端点。
-    # ⚠️ WorkspaceId 形如 ws-xxxx (与 key 前缀 sk-ws- 对应), 不是纯数字。
-    JUDGMENT_ENDPOINT: str = (
-        "https://ws-h541hh4dj5xhyyr6.cn-beijing.maas.aliyuncs.com"
-        "/compatible-mode/v1/systemone"
-    )
-    # ⚠️ 模型是 preview 别名, 无版本号可钉 — 换版本只改这里, 不改代码
-    JUDGMENT_MODEL: str = "decision-model-preview"
-    JUDGMENT_TIMEOUT: float = 10.0
-    JUDGMENT_MAX_RETRIES: int = 2  # 仅针对 429 / 5xx; 400/422 视为代码 bug 不重试
-    # 官方建议单请求问题数 <= 16 (延迟随问题数近线性增长)
-    JUDGMENT_MAX_QUESTIONS_PER_CALL: int = 16
-    # 无 key 时走 fixture 回放而非报错, 让 L5 教学层与单测离线可跑
-    JUDGMENT_OFFLINE: bool = True
-    # 录制模式: 有 key 时真实调用并把响应存档到 data/decision_fixtures/
-    JUDGMENT_RECORD: bool = False
-
-    # 各切入点独立开关 (总开关 JUDGMENT_ENABLED 关闭时它们一律无效)
-    # ⚠️ 同样是「判定层未上线」状态: 默认全关, 且同样受构造期硬闸约束。
-    #    5 个切入点与生产路径的对应关系 (4 处有消费方 + 1 处在评估侧):
-    #      JUDGMENT_INTENT_ENABLED        → agents/intent.py     → SSE 判定来源
-    #      JUDGMENT_RAG_GATE_ENABLED      → retrieval/graph_rag.py → SSE 判定段落门控
-    #      JUDGMENT_GUARDRAIL_ENABLED     → agents/safety.py     → SSE 判定护栏
-    #      JUDGMENT_TOOL_DISPATCH_ENABLED → graph/supervisor.py  → SSE 判定建议工具
-    #                                        (⚠️ 每轮多 2 次 HTTP 且**不参与决策**,
-    #                                         纯观测项 —— 审计原结论"没有消费方"
-    #                                         经复核不成立: 前端 ThinkingProcess
-    #                                         会展示它, 只是不参与路由)
-    #      JUDGMENT_JUDGE_ENABLED         → evaluation/llm_judge.py (L4 评估侧,
-    #                                         不在对话主链路上)
-    JUDGMENT_INTENT_ENABLED: bool = False
-    JUDGMENT_RAG_GATE_ENABLED: bool = False
-    JUDGMENT_GUARDRAIL_ENABLED: bool = False
-    JUDGMENT_JUDGE_ENABLED: bool = False
-    JUDGMENT_TOOL_DISPATCH_ENABLED: bool = False
-    # 段落门控只对重排后前 N 段打分 — 8 段 = 8 次请求, 是 RPM 预算的主要消耗方
-    JUDGMENT_RAG_GATE_TOP_N: int = 8
-
-    @model_validator(mode="after")
-    def _guard_judgment_not_backfilled(self) -> "Settings":
-        """占位阈值下不许开判定层 —— 构造期硬拒绝, 不是"默认关"。
-
-        为什么必须是硬拒绝: "默认关"只挡默认值, 挡不住 .env 里的
-        JUDGMENT_ENABLED=true。而阈值此刻全是官方示例值
-        (见 utils/judgment_thresholds.py::THRESHOLDS_BACKFILLED),
-        用没校准的数字改生产路由, 表现是意图判错/段落被误丢, 全程无报错。
-
-        ⚠️ 采集数据不受这道闸影响: evaluation/judgment_bench.py 直接调
-        DecisionClient.ask(), 那条路径**不看总开关**(见 decision_client.py:
-        ask() 只看 offline/has_key/熔断/限流), 所以"先采数据 → 回填阈值
-        → 再开判定层"的流程不会被堵死。
-        """
-        flags = {
-            "JUDGMENT_ENABLED": self.JUDGMENT_ENABLED,
-            "JUDGMENT_INTENT_ENABLED": self.JUDGMENT_INTENT_ENABLED,
-            "JUDGMENT_RAG_GATE_ENABLED": self.JUDGMENT_RAG_GATE_ENABLED,
-            "JUDGMENT_GUARDRAIL_ENABLED": self.JUDGMENT_GUARDRAIL_ENABLED,
-            "JUDGMENT_JUDGE_ENABLED": self.JUDGMENT_JUDGE_ENABLED,
-            "JUDGMENT_TOOL_DISPATCH_ENABLED": self.JUDGMENT_TOOL_DISPATCH_ENABLED,
-        }
-        on = sorted(name for name, value in flags.items() if value)
-        if on and not THRESHOLDS_BACKFILLED:
-            raise ValueError(
-                "判定层未上线: 阈值仍是官方示例占位值 "
-                "(app/utils/judgment_thresholds.py::THRESHOLDS_BACKFILLED=False), "
-                f"不能打开 {', '.join(on)}。请先跑 "
-                "python -m app.evaluation.judgment_bench 采集数据并回填阈值, "
-                "再把 THRESHOLDS_BACKFILLED 置 True。"
-            )
-        return self
+# ⭐ 切片 1.8-c：**判定层配置整段退役**。
+#   判定层的唯一归属地是教学包 `app/learn/l5_typed_judgment/_impl/`
+#   （规约：判定层留在产品里 ⇒ 不在范围内）。产品侧不再有任何判定开关、
+#   判定端点与判定阈值 —— 「能不能开判定层」这件事随产品里的判定层一起没了。
+#   ⚠️ 阈值与传输层在教学包里有**自足副本**（`_impl/thresholds.py` /
+#      `_impl/decision_client.py`），教学演示照旧可用。
 
     # ========== SQLite 对话历史 ==========
     SQLITE_PATH: str = "D:/vrstaff-data/sqlite/conversations.db"
@@ -595,11 +497,46 @@ class Settings(BaseSettings):
             .env 在、os.environ 在、构造参数在 —— 已实测)
 
         想单独留一个路径在别的盘? 那就**别设根**, 直接在 .env 里钉那 6 个字段。
+
+        ⭐⭐ 切片 1 追加: **包维度**（规约决策 47）
+           存储按包 id 划命名空间 —— 换包后上一个包的数据不会被检索到。
+           本文件只派生**包拥有的那一件**: BM25 索引
+           （`{root}/packs/<pack_id>/bm25_index.pkl`）。
+           其余三类命名空间不落在这里, 因为它们的"所有者"不是 config:
+             · 向量集合名  → `app/packs/runtime.py::active_collection`
+             · 图谱 pack_id → `app/packs/storage.py::pack_predicate`
+             · 文档行       → documents 表的 pack_id 列（见 ingestion 层）
+           而 SQLite 里的会话/用户/任务与 BM25 不同: 那些是**机器级**的
+           （一次部署一个包, 换包要重启 —— 切包不该把用户的登录态一起清掉）。
+           MODELS_DIR / WORKSPACE_DIR 同样是机器级: 模型权重（4.5GB）
+           与沙箱工作区跟垂类无关, 按包复制既慢又没意义。
+
+           ⚠️ 包 id 取 **包目录名**（不是清单里的 `id` 字段）:
+             `app/packs/loader.py` 强制两者一致（不一致 = 字段级错误、拒绝加载）,
+             所以目录名是包 id 的可靠投影 —— 而 config 处在 import 期,
+             那时**还不该**去读 YAML（读盘失败会让 config 变成 IO 依赖）。
         """
         root = self.VRSTAFF_DATA_DIR.rstrip("/\\")
+        # 包 id = 包目录名（loader 强制两者一致，见 VRSTAFF_DOMAIN_PACK 的说明）
+        #
+        # ⭐ 4-6：这里原先是 `... or "it_support"` —— 那是**旧画像的字面量**
+        #   兜底（切包机制的尾巴）。它有两个毛病：
+        #   ① 它是**产品代码里的一处垂类名** ⇒ 「换一个垂类不改产品代码」破了；
+        #   ② 它是**静默兜底** —— 环境变量指了个没有目录名的路径时，
+        #      进程会**假装**用的是 IT 包 ⇒ 存储命名空间（向量集合 / BM25 路径）
+        #      会写到**别的包**那个空间里 ⇒ 那种错**不会报错**。
+        #   ⇒ 改成 **fail-closed**：目录名取不到 ⇒ 直接起不来
+        #     （与决策 66「加载失败 = 进程起不来，不降级」同一条纪律）。
+        pack_id = Path(self.VRSTAFF_DOMAIN_PACK.replace("\\", "/")).name
+        if not pack_id:
+            raise ValueError(
+                "VRSTAFF_DOMAIN_PACK 必须指向一个**包目录**（目录名 = 包 id）—— "
+                f"当前值 {self.VRSTAFF_DOMAIN_PACK!r} 取不到目录名"
+            )
+        object.__setattr__(self, "PACK_ID", pack_id)
         derived = {
             "MODELS_DIR": f"{root}/models",
-            "BM25_INDEX_PATH": f"{root}/sqlite/bm25_index.pkl",
+            "BM25_INDEX_PATH": f"{root}/packs/{self.PACK_ID}/bm25_index.pkl",
             "SQLITE_PATH": f"{root}/sqlite/conversations.db",
             "CHECKPOINT_DB_PATH": f"{root}/sqlite/checkpoints.db",
             "UPLOAD_DIR": f"{root}/uploads",

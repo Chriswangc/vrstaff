@@ -5,7 +5,7 @@
 两个消费者：
 
   · ``backend/scripts/dev/scan_secrets.py`` —— 密钥扫描的范围
-  · ``backend/tests/test_docs_interview_numbers_guard.py`` —— 文档数字对账的范围
+  · ``backend/tests/test_slice4_docs_guard.py`` —— 文档数字对账的范围
 
 ⚠️ 为什么不直接遍历文件系统：
 ``backend/.env``（本来就该放真 Key）、``.mimosa/`` / ``.review/`` /

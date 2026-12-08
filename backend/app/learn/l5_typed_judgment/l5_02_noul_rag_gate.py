@@ -5,7 +5,8 @@
 级别: L5 结构化判定
 对应 SPEC: 判定层切入点 2 (RAG 段落门控)
 对应面试题: 为什么相似度不够;证据块与冲突块为什么要分开送
-对比课程: L0 retrieval/graph_rag.py (RRF 融合 + 重排) / L4.07 (正则注入防护)
+对比课程: L4.07 (正则注入防护)
+归属: 判定层自足副本 —— 本 demo 用的是教学包内的 _impl/, 不依赖产品层
 
 设计思路:
   1. Noul = 是否判断, 返回 P(yes) ∈ [0,1]。**没有 confidence 字段** ——
@@ -37,7 +38,6 @@ LangChain/LangGraph 抽象映射:
 
 from __future__ import annotations
 
-from app.agents.judgment import rag_gate as j_gate
 from app.learn.l5_typed_judgment._demo_client import (
     DEMO_GATE_ANSWERS,
     DEMO_GATE_PASSAGES,
@@ -45,7 +45,8 @@ from app.learn.l5_typed_judgment._demo_client import (
     DemoDecisionClient,
     _gate_answers,
 )
-from app.utils.judgment_thresholds import RAG_GATE_THRESHOLDS
+from app.learn.l5_typed_judgment._impl import rag_gate as j_gate
+from app.learn.l5_typed_judgment._impl.thresholds import RAG_GATE_THRESHOLDS
 
 _QUERY = "网关的限流阈值怎么配置?"
 _TITLE_INDEX = {p["title"]: i for i, p in enumerate(DEMO_GATE_PASSAGES)}
@@ -124,7 +125,7 @@ def run() -> None:
 
     print("\n【5】⚠️ 这不是安全边界")
     print("  noul 是过滤器, 不是防线 —— 分数低于阈值的段落仍会进 prompt。")
-    print("  主防线: agents/safety.py 的规则 + permissions/retrieval_filter.py 的权限过滤。")
+    print("  主防线: 产品侧的安全规则 + 权限过滤 (noul 只是过滤器, 不是防线)。")
     print("  生成侧的'检索内容一律视为不可信文本'提示词必须保留 (见 l4_07)。")
 
     print("\n【6】成本与限流: 为什么只对 top-8 打分")

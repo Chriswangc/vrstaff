@@ -146,6 +146,21 @@ SNAPSHOT_PATHS: tuple[Path, ...] = (
     #   （6 条变异, 子集口径 --only=P0-STDIO）⇒
     #   tests/test_mcp_stdio_timeout.py 的已证明用例退休。
     _ASSURANCE / "B9-mutation-case-map.snapshot.json",
+    # ⭐ 批次 S3（2026-12-07）: 切片 3 —— 执行路径从 `runner.py` 换成 harness
+    #   （`runner.py` 已随删除清单退场）⇒ 5 条变异的**锚点重挂**到 harness 侧
+    #   ⇒ 它们的**实测打红集合要重测**（用例名也可能变了：旧名带「图」，
+    #   harness 不走那张图 ⇒ 名字跟着改）⇒ 这份快照是重测后的新集合。
+    #   ⚠️ 同一标签取**最后一轮**的集合 ⇒ 这份覆盖旧快照里同名标签。
+    _ASSURANCE / "S3-mutation-case-map.snapshot.json",
+    # ⭐ 批次 S4（2026-12-07）: 切片 4 · 4-4c —— **承重墙小矩阵**
+    #   · 承重墙档整轮实跑（`--suite wall`, 117 条 / 两片，各条全打红）
+    #     ⇒ 承重墙五面的**已有**变异的打红集合；
+    #   · 本轮新增的 19 条 `[4-4c]` 变异（合规层 8 / 内核工具循环 4 /
+    #     巡检契约 3 / 承重墙守卫 4）实跑全打红 ⇒
+    #     `tests/test_wall_matrix_guard.py` 等 5 个**新受管守卫文件**的用例
+    #     第一次拿到「被实测证明」的证据（此前它们连矩阵都没入册）。
+    #   ⚠️ 同一标签取**最后一轮**的集合 ⇒ 这份覆盖旧快照里同名标签。
+    _ASSURANCE / "S4-mutation-case-map.snapshot.json",
 )
 
 #: 快照制品的 schema 版本（结构变了才 +1）

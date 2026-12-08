@@ -308,10 +308,15 @@ class TestFallbackRuleIsSharedAndConservative:
         assert fallback <= real, f"兜底比主规则还宽: 多出 {fallback - real}"
         assert fallback, "兜底什么都不放行 = 这条对表是空断言"
 
-    def test_runner_uses_the_same_fallback(self, monkeypatch):
-        """接线: 无人值守路径 (tasks/runner.py) 的兜底与对话路径同源。"""
+    def test_task_path_uses_the_same_fallback(self, monkeypatch):
+        """接线: 无人值守任务路径的兜底与对话路径同源。
+
+        ⭐ 切片 3：这条路径的落点从 `tasks/runner.py`（已随删除清单退场）
+        搬到 **`tasks/task_context.py::permitted_doc_ids_for`** ——
+        harness 的工作者、审批恢复都从那里取检索范围。
+        """
         import app.ingestion.ingest as ing
-        from app.tasks import runner
+        from app.tasks import task_context
 
         calls = {"n": 0}
 
@@ -323,17 +328,20 @@ class TestFallbackRuleIsSharedAndConservative:
 
         monkeypatch.setattr(ing, "list_documents", _boom_then_rows)
 
-        got = runner._permitted_for_user("u1", ["viewer"], "t1")
+        got = task_context.permitted_doc_ids_for("u1", ["viewer"], "t1")
 
-        assert got == ["pub"], f"runner 的降级放宽了: {got}"
+        assert got == ["pub"], f"任务路径的降级放宽了: {got}"
 
     def test_neither_caller_keeps_an_inline_fallback(self):
         """两处调用方都不许再留内联的宽松判据 (字段的宽松默认值是它的指纹)。"""
         import inspect
 
-        from app.tasks import runner
+        from app.tasks import task_context
 
-        for fn in (chat_mod._resolve_permitted_doc_ids, runner._permitted_for_user):
+        for fn in (
+            chat_mod._resolve_permitted_doc_ids,
+            task_context.permitted_doc_ids_for,
+        ):
             src = inspect.getsource(fn)
             assert "public_fallback_doc_ids" in src, f"{fn.__name__} 没走统一的兜底"
             for lenient_default in ('"doc_status", "published"', '"security_level", "public"'):

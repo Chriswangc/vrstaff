@@ -26,7 +26,14 @@ test_e2e_task_lifecycle.py — 任务生命周期端到端（状态机合法推�
 
 import pytest
 
-pytestmark = [pytest.mark.e2e]
+pytestmark = [
+    pytest.mark.e2e,
+    # ⭐ 切片 3（2026-12-07）：迁移期结束（`DISABLED_PATHS` 为空）⇒
+    #   任务生命周期**已恢复** ⇒ 摘掉切片 1 的 xfail marker
+    #   （strict=False 会在功能回来时报 XPASS 提醒 ⇒ 现在已摘）。
+    #   ⭐ 切片 4：停用闸门机制**已彻底摘除** ⇒ 端点一律先走鉴权；
+    #   「闸门不许复活」由 `tests/test_migration_gate_retired_guard.py` 守。
+]
 
 #: 状态机合法转移表 (镜像 tasks/state_machine.py::TRANSITIONS, 9 状态)。
 #: 事件审计里的每一对 (from, to) 都必须落在这张表内 —— compare_and_set_status

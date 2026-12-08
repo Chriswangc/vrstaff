@@ -70,6 +70,9 @@ LLM 用例的断言纪律：**只断言结构与状态，不断言答案内容**
 诊断脚本（都按退出码判成败，不看打印）：
 - `scripts/dev/probe_fake_llm.py` —— 用项目自己的 `get_llm` 打三种形态
 - `scripts/dev/probe_employee_tool_loop.py` —— 把"任务直接 DONE"拆成 5 段打印，一次定位断点
+  ⚠️ **2026-12-07 切片 2 · 2e-3 已删除**：它探的是「extensions 表里的 server 绑定 + finance 岗位」，
+  而 extensions 表已在 2d 下线、四个演示 MCP server 已随删除清单退场 ⇒ 没有对象了。
+  ⇒ 员工工具循环的诊断探针随**切片 3**（任务/审批恢复 + 包自带写工具）重写。
 - `scripts/dev/probe_sse_order.py` —— 真实进程打真实 HTTP，定案 `role`/`step` 顺序（§8）
 - `scripts/dev/probe_model_reload.py` —— 模拟 conftest 的模块重置，观测模型单例是否被反复加载（§9）
 
@@ -211,6 +214,162 @@ Playwright globalSetup                    vite (webServer)
 3. **断言了条件渲染的东西**：`EmployeeActivityBar.tsx:32` 写明"没有员工/动作/审批时返回 null"，且 `activeEmployee` 要 SSE 事件才设置 → 改成**发一条消息之后**再断言
 
 > 这三条共同的教训：**报错不指向真因时，先去拿证据**（`error-context.md` 快照 / trace），别在假设上再改一轮。
+
+### ⭐ 2026-12-08（切片 4 · 4-11）：这一档曾被误记成「本机跑不了」
+
+台账上那句「浏览器级 e2e（Playwright）本机跑不了完整栈 ⇒ 4 份审批相关 spec 仍 skip」
+**是错的**：本机（Chromium 已装 + Docker 可用）**整轮跑得起来**（33 分钟），
+真相比「跑不了」难看得多：**15 failed / 13 skipped / 204 passed** ⇒
+**15 条失败逐条定位后，全部是「切片 1 之后没同步的陈旧断言」，没有一条是产品缺陷**：
+
+| 根因 | 处理 |
+|---|---|
+| ⭐ **假 LLM 在喊一个不存在的工具**：`e2e/fake_llm_bridge.py` 的浏览器级专属剧本调的是**旧编排的工具名**（`search_kb_tool` / `ask_user_tool`，随切片 1 退役）⇒ 内核不绑定它们 ⇒ tool_call 没人接 ⇒ **追问永不出现** | 改调**内核的真名**（`knowledge_search` / `ask_user`）；口令与匹配逻辑不动 ⇒ 用例侧一行不改就能重新走到 interrupt |
+| ⭐ **断言一个已经不存在的员工**：旧画像（`app/domain/profiles`）里的 `finance` / `sales` / `ops`，而名册现在**由包派生** | 改指现役岗位；⭐ 名册那条**不再写死岗位 id** ⇒ 直接问 `/api/employees` ⇒ 换垂类不用改用例 |
+| ⭐ **守一个已经退役的契约**：`hitl.spec.ts` 的「弱证据态 / 健康态反证」守的是旧诊断链的检索证据态注入点（后端已搜不到 `KB_UNRELIABLE` / `retrieval_truth` / 那个请求头） | 摘掉那两条 + 它们的夹具 + `e2e/retrievalEvidence.ts`；⭐ 该性质现在由**后端守卫**守着（`tests/agents/test_diagnostic_tool_error_distinguishable.py` 等）⇒ **守卫随功能同生共死** |
+
+⚠️ 两个**本轮自己踩的坑**（写给别人省时间）：
+① 注释里写 `packs/*/pack.yaml` ⇒ **`*/` 把块注释提前闭合** ⇒ 后面全被当代码解析
+   （「Missing semicolon」）；② 手术式删代码切成半截函数 ⇒ 「'return' outside of function」。
+⚠️ **`frontend/e2e/**` 不在 `tsconfig` 的编译面里** ⇒ `npm run build`（只编译 `src/`）
+**发现不了**这两类错 ⇒ 改完要补一次
+`npx tsc --noEmit --target es2022 --module esnext --moduleResolution bundler --types node e2e/*.ts`。
+
+### ⭐ 同轮补上的两条：**「多步审批」不是 bug，是契约**（2026-12-08 实测）
+
+第一轮那 15 条修完后，`taskflow.spec.ts`（数字员工主闭环）仍红。取证链条：
+`error-context.md` 的页面快照显示审批中心那一行的单号是 **#2**，而后端日志里
+被点掉的请求是 **`POST /api/approvals/1`** ⇒ **批掉的是第一条，挂着的是第二条**。
+
+⇒ 真相：**harness 的计划有多步，每一步都可能停在审批闸上** ⇒ 批准第 1 条之后，
+第 2 步会**再**停一次 ⇒ **同一个任务标题**下先后出现 `#1`、`#2`。
+后端 E2E 早就写明了这件事（`tests_e2e/test_e2e_approval_loop.py::_decide_all_pending`
+是**循环**批所有待批单，注释原文就在那儿）—— 浏览器级用例只是**从来没覆盖过这条路**
+（它此前一直 skip）⇒ 第一次走就撞上。
+
+⇒ **处理**（改用例，不改产品）：
+- `taskflow.spec.ts` 改成**循环批完所有待批单**，判据落在**审批单号** `#N` 上
+  （下一条的**任务标题与上一条一模一样** ⇒ 拿标题当判据 ⇒ 永远批不完）；
+- 批完 ⇒ 任务收敛「已完成」；动作账本里**每步各一条**「已执行」⇒
+  `getByText('已执行')` 会撞 **strict mode violation**（实测 2 条）⇒ 加 `.first()`。
+- ⭐ 顺带拆掉**第二真相源**：`approvalFixtures.ts` 原先**手抄**了一遍
+  `HARNESS_TICKET_TOKEN` ⇒ 改成由**假 LLM 侧**交出
+  （Python 常量 → 端口文件 → `globalSetup.ts` → `E2E_TICKET_TRIGGER` → 用例），
+  与排障口令同款；`globalSetup.ts` 另加「假 LLM 没交出工单口令 ⇒ 直接报错」的兜底。
+
+⚠️ **教训**：拿到「界面没变」的报错时，先把**请求打到了哪个 id** 拿出来
+（后端 access log + 页面快照的单号），比盯着界面文案快得多。
+
+### ⭐ 2026-12-08（切片 4 · 4-14）：`approvals.spec.ts` 转正（13 条 skip → 8 条）
+
+`frontend/e2e/approvals.spec.ts` 此前是**整份 `describe.skip`**，跳过理由原文是
+「本机没跑过完整栈 ⇒ 启用一条没验过的浏览器级回归，风险是**假绿**」。
+⇒ 4-11 把完整栈跑通了 ⇒ **那条理由失效** ⇒ 转正，并**实跑**过（5 passed）。
+
+转正时抓到并修掉两个**真问题**（都不是产品缺陷，但都会让这条回归失真）：
+
+| # | 根因 | 症状 | 处置 |
+|---|---|---|---|
+| ① | **夹具用错 token** | `GET /api/approvals → 403 {"detail":"Missing permission: action:approve"}` | 建任务/跑任务用**发起人** token；**读待批列表**改用**审批人** token（admin）—— 这两件事本来就不该是同一个角色 |
+| ② | ⭐⭐ **「多步 ⇒ 多条审批」** | 点「批准」后**同名**待办还在 | 判据落到**审批单号 `#N`**；**逐条批**到「这个标题下没有待批单」为止（同上那条 `taskflow.spec.ts` 的判据） |
+
+⚠️ 顺带修掉一个**隐患**：收尾清理原先只记**第一条**待批单的 id ⇒ 多步下会留下残留
+⇒ 一直挂在审批中心 ⇒ 污染后面所有「审批中心是空的」类断言 ⇒ 改成**按任务标题扫**。
+
+⚠️ **`frontend/e2e/**` 不在 `tsconfig` 的编译面** ⇒ `npm run build`（只编译 `src/`）
+**发现不了**这里的错 ⇒ 改完必须单独跑一次：
+`npx tsc --noEmit --target es2022 --module esnext --moduleResolution bundler --skipLibCheck --types node e2e/*.ts`
+
+### ⭐ 2026-12-08（切片 4 · 4-15）：剩余 4 条「理由已失效」的 skip 转正（8 条 → 4 条）+ **停用纪律守卫**
+
+还有 4 条用例挂着 `test.skip(true, '…本机未跑完整栈 ⇒ 仍未验证')`
+（`displayNames` 2 条 + `permissionVisibility` 1 条 + `taskActionScope` 1 条）。
+那句理由里有**两个前提**，在 4-11/4-14 之后**双双失效**：
+「夹具造不出来」（切片 3 给了包自带写工具）与「本机未跑完整栈」（4-11 跑通了完整栈）
+⇒ 这 4 条用例**一直零覆盖**，报告里只显示 "skipped" ⇒ 看上去像"环境不支持"，
+实际上**环境早就能跑了** ⇒ 转正并实跑。
+
+转正时抓到三个**真问题**：
+
+| # | 根因 | 症状 | 处置 |
+|---|---|---|---|
+| ① | 同标题下 **2 条**待批单 ⇒ 按标题找行**匹配多行** | Playwright strict mode violation | 行定位落到**审批单号 `#N`**（`filter({hasText:title}).filter({has: getByText('#'+id,{exact:true})})`） |
+| ② | 收尾只清**第一条** ⇒ 残留待批单污染别的文件 | 「审批中心是空的」在**另一个**文件里变红（真因隔了三层） | 新 helper `approvalFixtures.ts::rejectPendingByTitle(request, title)`（**按标题**扫出全部待批单并逐条拒） |
+| ③ | ⭐ **两份 `makeEditor`，参数顺序相反** | 类型上都是对象 ⇒ **TS 不报错** ⇒ 运行时才炸（症状极像"夹具造不出来"） | 删掉本地副本，**统一用 `roles.ts` 那一份** |
+
+⭐ 顺手把断言**收紧**了一档：原来只查「**裸 id 全串**不得出现」，但界面完全可能
+**截断显示**（`NotificationDrawer.tsx` 的回落就是 `task_id.slice(0, 12)`）
+⇒ 那是**既不是人话、又躲得过全串比对**的写法 ⇒ 追加「**前缀也不许出现**」的断言。
+
+⭐⭐ 新守卫 `frontend/tests/e2eSkipDiscipline.test.ts`（**3 条**）：
+
+- **R0** 扫描器**自证**（扫得到用例文件 + 看得见**真的** `test.skip(` 调用 ⇒ 防「扫错文件 = 永远绿」）。
+- **R1** 浏览器级 e2e 里**不许**出现「**恒真停用**」（`test.skip(true, …)`）与「**整组停用**」
+  （`describe.skip` / `test.describe.skip`）⇒ 停用必须**由运行期事实驱动**。
+  ⭐ 恒真有**三种写法**都要挡住：字面 `true` / `!!x` / **被赋 `true` 的常量**
+  （`const ALWAYS = true` ⇒ `test.skip(ALWAYS, …)`）—— 第三种是探针当场抓出来的绕过写法。
+- **R2** 每条 skip 都必须**写清它为什么现在不适用**（无理由 ⇒ 读者分不清「环境事实」与「懒得跑」）。
+- **R3** ⭐⭐⭐ **反向自检**（判据本体被摘 ⇒ 必须仍报错；且**好样本必须通过**
+  ⇒ 否则这条守卫就是「见谁杀谁」的空壳）。
+
+⭐⭐ **判据为什么落在「实参形态」上而不是「理由文本」上**：「按事实 skip」与「永久停用」
+在**理由文本**上长得几乎一样（都会写"因为…所以跳过"）⇒ **文本扫描分不开**；
+唯一能区分的是**条件是不是运行期事实**（恒真 ⇒ 永久停用；变量/比较/调用 ⇒ 事实驱动）
+⇒ 判据读**调用形态**（`test.skip(<实参>)` 的第一个实参）。
+
+探针 `backend/scripts/dev/probe_e2e_skip_discipline_red.py` ⇒ **5/5 自证红**
+（塞恒真 skip / 塞 `describe.skip` / 删掉一条 skip 的理由 /
+⭐ **用 `const ALWAYS = true` 藏住恒真条件** / ⭐ **判据本体被摘**）。
+⭐ 第 ④ 条是**探针当场抓到自己守卫的松判据**：第一版判据只认字面 `true`
+⇒ `test.skip(ALWAYS, …)` 能整个绕过去 ⇒ 收紧到「被赋 `true` 的标识符也算恒真」。
+为此把 `graph.spec.ts` 里那处 `test.skip(true, '当前图谱为空…')` 改成**条件式**
+`test.skip(data.nodes.length === 0, …)` —— **语义不变**，但源码层面能一眼看出它是
+「事实驱动的跳过」而不是「被停用的用例」。
+
+### ⭐⭐ 2026-12-08（切片 4 · 4-15）：**清场壳自己的真缺陷**（差点让整轮变红）
+
+上面这轮转正的第一次实跑，**9 条全红**在 `page.goto`（`ERR_CONNECTION_REFUSED`）
+—— 包括**我没碰过**的那几条 ⇒ 指向系统性原因。
+
+- 真因：`scripts/dev/e2e-frontend-server.mjs`（4-14 刚加的清场壳）用
+  `^\\s*TCP\\s+\\S+:PORT\\s+\\S+\\s+\\S+\\s+(\\d+)\\s*$` 匹配 netstat，
+  其中第 4 列是**状态**，`\S+` 把 **TIME_WAIT / ESTABLISHED** 全放行
+  ⇒ 刚跑完一轮的机器上 13100 上全是 TIME_WAIT（pid 那一列是 **0**）
+  ⇒ 壳认为「端口被占用」⇒ 去 `taskkill /PID 0 /F`（**pid 0 不是进程**）
+  ⇒ 3 次尝试都失败 ⇒ 壳**响亮地放弃启动** ⇒ **本轮没有前端**。
+- ⚠️ 症状极具欺骗性：看起来像"整轮环境坏了"，而真因是**清场逻辑自己**把
+  「连接已关闭的残骸」误判成「有人在服务」。
+- 处置：端口占用判据改成**只认 `LISTENING`**（那才是"有人在这个端口上服务"），
+  且**永不对 pid 0 下手**。
+- 守卫 `frontend/tests/e2eIsolationGuard.test.ts` 补 **R6**（端口占用判据只认 `LISTENING`
+  + **逐行钉住「把 pid 加进集合」那一行**上的 pid-0 保护）；
+  探针扩到 **7 条变异**（新增「LISTENING 过滤被摘」「pid-0 保护被摘」）。
+  ⭐ 探针当场抓到 R6 的第一版是**松判据**（原判「文件里有没有 `!== '0'`」
+  ⇒ **POSIX 分支**里也有一处 ⇒ 摘掉 Windows 分支仍绿）⇒ 改成**逐行钉**后 7/7 全红。
+
+### ⭐⭐ 2026-12-08（切片 4 · 4-15）：整轮三轮的**失败取证纪律**（我自己踩的坑）
+
+浏览器级整轮**跑了三轮**，结果 **1 绿 2 红**：
+
+| 轮次 | 结果 | 失败点 | 失败性质 |
+|---|---|---|---|
+| 第 1 轮 | 225 passed / 4 skipped / 1 failed | `conversationSearch.spec.ts:218` | ⛔ **失败详情丢了**（见下） |
+| 第 2 轮 | 225 passed / 4 skipped / 1 failed | `conversations.spec.ts:276` | ⭐ `worker process exited unexpectedly (code=3221226505)` = `0xC0000409`（Windows 原生崩溃，**不是断言失败**） |
+| ⭐ 第 3 轮 | ⭐ **226 passed / 4 skipped / 0 failed**（16.4 min） | — | ✅ 整轮全绿 |
+
+⇒ **不作产品缺陷结论**（失败点逐轮漂移 + 第 2 轮是进程级崩溃 + 单跑/按序跑/`--repeat-each` 全绿 + 第 3 轮整轮全绿）
+⇒ 按「环境/资源类不稳定」记入台账 §2.48(6)。
+⭐ 另：**前序 5 个文件 + 本轮 4 条新转正的 3 个 spec 一起跑**（8 个文件 / 29 条）
+= **27 passed / 2 skipped / 0 failed（2.9 min）** ⇒ **「新转正的用例污染会话域」这个假设被排除**。
+
+⚠️⚠️ **取证纪律（本轮最值钱的教训）**：**整轮跑完先读 `test-results/<用例目录>/error-context.md`，
+再起任何下一轮**。Playwright 每轮启动会**清空** `test-results/` ⇒
+第 1 轮结束后我先起了复跑 ⇒ 失败现场被自己的复跑冲掉 ⇒ 只剩「哪条用例红了」，
+拿不到断言原文。第 2、3 轮因为**把 reporter 输出落盘**（`Out-File`）才拿到原文。
+
+⚠️ 另一个坑：`--reporter=line` 的输出经 PowerShell 管道会**块缓冲**
+⇒ 整轮结束前看不到进度；而 `Select-Object -First N` 会**提前关闭管道并杀掉 node 进程**
+⇒ 整轮要用 `Out-File` 落盘 + 事后读文件。
 
 ## 11. 全真链路档（`test_e2e_fullstack.py`，marker=`fullstack`）
 

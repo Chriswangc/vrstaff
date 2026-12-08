@@ -252,85 +252,11 @@ class TestSchedulerScan:
 # ============================================================
 # Q5 —— webhook 端点
 # ============================================================
-
-class TestWebhookEndpoint:
-    @pytest.fixture
-    def client(self, tmp_db_path):
-        from app.api import auth as auth_api
-        from app.api import tasks as tasks_api
-        from app.tasks import queue as q
-        from fastapi import FastAPI
-        from fastapi.testclient import TestClient
-
-        q.ensure_schema()
-        app = FastAPI()
-        app.include_router(auth_api.router)
-        app.include_router(tasks_api.router)
-        with TestClient(app) as c:
-            yield c
-
-    @pytest.fixture
-    def admin_headers(self, client):
-        from app.api import admin as admin_api
-
-        pwd = admin_api.seed_initial_admin()
-        r = client.post("/api/auth/login", json={"username": "admin", "password": pwd})
-        assert r.status_code == 200, r.text
-        return {"Authorization": f"Bearer {r.json()['access_token']}"}
-
-    def test_webhook_requires_token(self, client):
-        assert client.post("/api/tasks/hooks/onboarding", json={}).status_code == 401
-
-    def test_repeated_delivery_is_deduplicated(self, client, admin_headers):
-        """Q5 ⭐ 上游重试(至少一次语义)不能变成多个任务。
-
-        ⚠️ 必须带 event_id: 不带就没有 dedup_key, 端点按设计**每次都新建**
-        (并在响应里标 untrusted_retry=true)。那不是缺陷 —— 人工/可信上游
-        确实可能想建两个一样的任务 —— 但它测不到去重, 所以这里给 event_id。
-        """
-        body = {
-            "employee_id": "hr_assistant",
-            "title": "为 u42 办理入职",
-            "goal": "建账号并开通权限",
-            "event_id": "onboard-u42-2026-01-05",
-        }
-        a = client.post("/api/tasks/hooks/onboarding", headers=admin_headers, json=body)
-        b = client.post("/api/tasks/hooks/onboarding", headers=admin_headers, json=body)
-        assert a.status_code in (200, 201), a.text
-        assert b.status_code in (200, 201), b.text
-        assert a.json()["task_id"] == b.json()["task_id"], (
-            "webhook 重投建出了第二个任务 —— 上游一次重试就会多发一轮动作"
-        )
-        assert a.json()["deduped"] is False and b.json()["deduped"] is True
-
-    def test_without_event_id_every_delivery_creates_a_task(self, client, admin_headers):
-        """无 event_id 时不去重, 但响应里必须**明说**不可信。
-
-        不去重本身是有意的(见任务说明), 但上游必须能看见这个风险 ——
-        否则它会以为系统替它去重了, 于是在自己那侧不再做重试控制。
-        """
-        body = {"employee_id": "hr_assistant", "title": "无 id 事件"}
-        a = client.post("/api/tasks/hooks/onboarding", headers=admin_headers, json=body)
-        b = client.post("/api/tasks/hooks/onboarding", headers=admin_headers, json=body)
-        assert a.json()["task_id"] != b.json()["task_id"]
-        assert a.json()["untrusted_retry"] is True
-
-    def test_dedup_conflict_is_reported_in_response(self, client, admin_headers):
-        """冲突要在响应里说清楚, 而不是静默返回旧任务。"""
-        base = {"employee_id": "hr_assistant", "title": "X"}
-        client.post(
-            "/api/tasks/hooks/onboarding", headers=admin_headers,
-            json={**base, "event_id": "e1", "title": "入职 u42"},
-        )
-        r = client.post(
-            "/api/tasks/hooks/onboarding", headers=admin_headers,
-            json={**base, "event_id": "e1", "title": "入职 u43"},
-        )
-        assert r.json().get("dedup_conflict") is True, r.text
-
-    def test_unknown_employee_is_rejected(self, client, admin_headers):
-        r = client.post(
-            "/api/tasks/hooks/onboarding", headers=admin_headers,
-            json={"employee_id": "ghost", "title": "x"},
-        )
-        assert r.status_code in (400, 404), r.text
+#
+# ⚠️⚠️ 切片 1: webhook 端点(`/api/tasks/hooks/onboarding`)已被**停用闸门**
+#    关掉（恒 503 + 迁移标记）⇒ 这一节的 HTTP 用例随被停用的功能一起下线。
+#
+#    ⇒ 但"webhook 重投必须去重"这条**语义**没有消失 —— 它已经落在
+#      **队列层**（`TestEnqueueDeduplication`：同一 dedup_key 只建一个任务），
+#      那部分守卫**原样保留** ⇒ 切片 3 恢复端点时, 端点层用例会随新实现重写,
+#      而队列层的去重语义一直有人守。
