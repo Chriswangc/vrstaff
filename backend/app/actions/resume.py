@@ -314,7 +314,7 @@ if __name__ == "__main__":  # pragma: no cover - 手工自检
                 problems.append(f"批准恢复后任务应 DONE, 实际 {result}")
             if not seen:
                 problems.append("批准后动作没有真正执行")
-            action_row = repo.get_action(out.action_id)  # noqa: 上面已 assert 非 None
+            action_row = repo.get_action(out.action_id)
             assert action_row is not None, "已执行动作必有行"
             if action_row["status"] != "EXECUTED" or action_row["approved_by"] != "boss":
                 problems.append(
