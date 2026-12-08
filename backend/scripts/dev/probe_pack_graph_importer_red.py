@@ -122,12 +122,12 @@ MUTATIONS = [
         TARGET_FILE,
     ),
     (
-        "schema 关系类型被 list() 拆成字符（白名单失效）",
+        "schema 关系类型不再归一化（白名单失效）",
         GRAPH_TOOL_REL,
         [(
             "    relations = data.get(\"relations\") or []\n"
             "    if isinstance(relations, str):\n"
-            "        relations = [relations]\n"
+            "        relations = relations.split()\n"
             "    elif isinstance(relations, dict):\n",
             "    relations = data.get(\"relations\") or []\n"
             "    if isinstance(relations, dict):  # 变异: 单字符串不再归一化\n",

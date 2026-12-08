@@ -80,7 +80,7 @@ async function createTask(page: Page, title: string): Promise<void> {
   await expect(modal).toBeVisible({ timeout: 15_000 })
 
   await page.getByPlaceholder('例如: 提交 8 月差旅报销').fill(title)
-  await pickSelect(page, modal, /财务专员|HR|IT|销售|运营|研究/)
+  await pickSelect(page, modal, /HR 助理|IT 服务台|技术支持|人事行政/)
 
   await page.getByPlaceholder('做完什么算完成').fill('列出报销口径并核对')
   await page.getByPlaceholder('可断言的完成条件').fill('输出口径条目且无报错')

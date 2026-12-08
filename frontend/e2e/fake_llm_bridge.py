@@ -46,6 +46,7 @@ def main() -> int:
 
     from scripts.dev.fake_llm_server import (
         DIAG_TRIGGER_TOKEN,
+        HARNESS_TICKET_TOKEN,
         DEFAULT_SCRIPTS,
         FakeLLMServer,
         ScriptedToolCall,
@@ -59,26 +60,33 @@ def main() -> int:
     #   ⇒ 浏览器级专属剧本只在这里加, 后端默认剧本一字不动。
     #
     # 这两条剧本各治一个病:
-    #   ① search_kb_tool —— 诊断 Agent 的 ReAct 循环**必须真的调一次知识库检索**。
-    #      此前 e2e 的假 LLM 从不发 tool_call ⇒ 后端 diagnostic_tools._kb_search
-    #      的 [KB_UNRELIABLE] 分支在浏览器层**一次都没被走到**(实测计数=0),
-    #      只有后端守卫测试撑着。
-    #   ② ask_user_tool —— 让"要向用户取证"这件事由**剧本**(一次工具调用)决定,
+    #   ① knowledge_search —— 内核的 ReAct 循环**必须真的调一次知识库检索**
+    #      (此前 e2e 的假 LLM 从不发 tool_call ⇒ 检索失败那条分支在浏览器层
+    #      **一次都没被走到**(实测计数=0), 只有后端守卫测试撑着)。
+    #   ② ask_user —— 让"要向用户取证"这件事由**剧本**(一次工具调用)决定,
     #      而不是由"模型恰好回了段带 [WAITING_FOR_USER_INPUT] 的自由文本"决定。
     #      ⇒ 追问的出现不再依赖模型措辞。
+    #
+    # ⚠️⚠️ **2026-12-08（切片 4 · 4-11）**: 这两条剧本原来调的是**旧编排的工具名**
+    #   (`search_kb_tool` / `ask_user_tool`) —— 那两个工具**随切片 1 一起退役**,
+    #   内核根本不绑定它们 ⇒ 假 LLM 发出的 tool_call **没人接** ⇒
+    #   ⭐ **追问永远不会出现** (浏览器级 hitl 五条用例全红的真因;
+    #     症状极像产品缺陷, 实际是**假 LLM 在喊一个不存在的工具**)。
+    #   ⇒ 工具名改成**内核的真名** (`knowledge_search` / `ask_user`),
+    #     入参名也跟着内核的 schema 走 (`query` / `question`)。
     #
     # ⚠️ advance_when_called=True: 两条工具要**连着调**(先检索、再取证),
     #   而假 LLM 的默认语义是"同一个工具被调过就收尾"(那条对员工工具循环是对的,
     #   所以默认值不能改) ⇒ 这里显式声明"往后找下一个剧本"。
     diagnostic_scripts = [
         ScriptedToolCall(
-            tool_name="search_kb_tool",
+            tool_name="knowledge_search",
             args={"query": "服务启动报错 500 排查"},
             when_user_text_contains=DIAG_TRIGGER_TOKEN,
             advance_when_called=True,
         ),
         ScriptedToolCall(
-            tool_name="ask_user_tool",
+            tool_name="ask_user",
             args={
                 "question": (
                     "请补充故障发生时间段的**服务日志**片段, "
@@ -109,6 +117,14 @@ def main() -> int:
                     "base_url": server.base_url,
                     "port": server.port,
                     "diag_trigger": DIAG_TRIGGER_TOKEN,
+                    # ⭐⭐ 工单口令（2026-12-08 切片 4 · 4-11 补）
+                    #   为什么浏览器级也要它: 唯一能产生 **EXTERNAL** 动作的是
+                    #   IT 包自带的工单工具（EXTERNAL 档）⇒ 假 LLM 只有在**目标里
+                    #   带这个口令**时才会调它 ⇒ 任务才会真的停在风险闸上
+                    #   （`taskflow.spec.ts` 的「停在审批 → 批准 → 任务完成」）。
+                    #   ⇒ 同样**只交一份**（Python 常量 → 端口文件 → globalSetup
+                    #     → 环境变量 → 用例）⇒ 用例侧不复制口令。
+                    "ticket_trigger": HARNESS_TICKET_TOKEN,
                     # ⭐ 统计文件路径 —— 用例靠它读「KB_UNRELIABLE 计数」等证据。
                     "stats_path": stats_path,
                 }

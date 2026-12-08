@@ -140,9 +140,14 @@ def load_kg_schema(pack: Pack) -> dict:
     #    但 `list("HAS_FEATURE")` 会把它**拆成字符** ⇒ 白名单变成 {"H","A",...}
     #    ⇒ 所有关系类型都被判「不在白名单」⇒ **关系一条也写不进去**。
     #    ⇒ 这里显式归一化成列表（单串 → 单元素列表，dict → 取键）。
+    # ⭐⭐ **一个字符串里还可能有多个类型**（空格分隔）：
+    #    真 IT 包写的正是 `relations: HAS_FEATURE HAS_FAQ HAS_RESTRICTION ...`
+    #    （实测：那台真 Neo4j 上**每一条关系**都被判「不在白名单」⇒ 图谱里
+    #    一个边也没有 ⇒ 多跳图谱路在生产上是**瞎的**）。
+    #    ⇒ 单串按**空白**再切一刀（`split()`）⇒ 一个类型一个元素。
     relations = data.get("relations") or []
     if isinstance(relations, str):
-        relations = [relations]
+        relations = relations.split()
     elif isinstance(relations, dict):
         relations = list(relations)
     return {

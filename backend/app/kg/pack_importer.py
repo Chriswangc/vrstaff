@@ -141,12 +141,24 @@ def _ensure_constraints(session, labels: list[str]) -> None:
             logger.warning("[kg.pack_importer] 建约束失败 (%s): %s: %s", label, type(exc).__name__, exc)
 
     try:
-        rows = session.run("SHOW CONSTRAINTS YIELD labels, properties, name")
+        # ⭐⭐ 列名**随 Neo4j 版本变**：4.x 是 `labels`，5.x 改成 **`labelsOrTypes`**
+        #    （实测本项目的 neo4j:5.25-community 上 `YIELD labels` 直接语法错）。
+        #    ⇒ 写死 `YIELD labels` ⇒ 语句报错 ⇒ 被下面 except 吞掉 ⇒
+        #    **旧的单列约束永远删不掉** ⇒ 新写入的节点撞旧约束 ⇒
+        #    整批节点 ConstraintError（真 Neo4j 上实测：300 个节点只写进 20 个）。
+        #    ⇒ 用 `YIELD *`（两代都支持），列名从行里**兼容两种**取。
+        # ⭐⭐ **先物化成列表再删**：在**同一个 session** 上边遍历结果边发新语句
+        #    ⇒ 前一个结果会被作废 ⇒ 迭代中断 ⇒ 后面几条约束全漏（实测）。
+        rows = list(session.run("SHOW CONSTRAINTS YIELD *"))
         for row in rows:
-            labels_ = row.get("labels") or []
+            labels_ = row.get("labelsOrTypes") or row.get("labels") or []
             props = row.get("properties") or []
             if props == ["name"] and labels_:
-                session.run(f"DROP CONSTRAINT IF EXISTS `{row.get('name')}`")
+                # ⚠️⚠️ Cypher 里**没有** `DROP CONSTRAINT IF EXISTS`
+                #    （真 Neo4j 5.25 实测：`Invalid input 'EXISTS'` ⇒ 整条语句语法错
+                #      ⇒ 旧约束照样留着 ⇒ 这段清理**从来没生效过**）
+                #    ⇒ 正确写法就是 `DROP CONSTRAINT <名字>`（约束名带反引号）。
+                session.run(f"DROP CONSTRAINT `{row.get('name')}`")
     except Exception as exc:  # noqa: BLE001 - 老版本 Neo4j 可能不支持 SHOW
         logger.debug("[kg.pack_importer] 读约束列表失败（忽略）: %s: %s", type(exc).__name__, exc)
 

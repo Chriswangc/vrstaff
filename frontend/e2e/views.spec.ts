@@ -76,7 +76,7 @@ function faultReport(faults: PageFaults): string {
  *   不要用 .first() 糊过去, 那是把"选错元素"变成"偶尔通过"。
  */
 const VIEWS: { nav: string; landmark: () => ReturnType<Page['locator']> }[] = [
-  { nav: 'employees', landmark: () => page0.getByTestId('employee-card-finance') },
+  { nav: 'employees', landmark: () => page0.getByTestId('employee-card-hr_assistant') },
   // 编排页: 「ActionBus 审计流水」页签是它的标志性元素
   // (⭐ 2026-12-05 切片 1: DAG 画布已删除, 画布默认落在审计流水页签)
   { nav: 'orchestration', landmark: () => page0.getByTestId('orch-description') },
@@ -94,7 +94,7 @@ const VIEWS: { nav: string; landmark: () => ReturnType<Page['locator']> }[] = [
   // 图谱是**70vw 右抽屉**(左栏文档组末项进入), 不再是独立页面
   { nav: 'graph', landmark: () => page0.locator('canvas, .ant-empty, .ant-skeleton').first() },
   // 办公室场景是虚拟员工模块的默认画布
-  { nav: 'office', landmark: () => page0.getByRole('button', { name: /财务专员 · / }) },
+  { nav: 'office', landmark: () => page0.getByRole('button', { name: /HR 助理 · / }) },
   // 设置区在左栏底部 (两模块共享)
   { nav: 'extensions', landmark: () => page0.locator('.ant-table, .ant-empty').first() },
   { nav: 'admin', landmark: () => page0.getByRole('tab', { name: '用户管理' }) },

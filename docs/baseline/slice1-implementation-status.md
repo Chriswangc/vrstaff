@@ -3261,6 +3261,169 @@ ruff 全绿 / mypy 128 文件全绿。
 ⇒ 受理人条在**真实浏览器**里长什么样，本轮**没有实测背书**；
 但「后端确实下发了这条事件」这一半，已由新守卫的**字节流级**断言覆盖。
 
+## 2.43 ⭐ 2026-12-08 第二十四轮：切片 4 · 4-10 —— **图谱路在真 Neo4j 上是瞎的**（三个真缺陷）
+
+### (1) 为什么要有这一轮（缺口是**真环境才暴露的**）
+
+台账里挂了很久的一条：「⛔ **包图谱种子未进真 Neo4j**（本地无 Neo4j ⇒ 只用假驱动验语句）」。
+本轮 Docker 可用（`docker version` → 29.9.3）⇒ 起了真容器
+（`vrstaff-neo4j`，`neo4j:5.25-community`，端口 27687）⇒
+把包图谱种子**真的**写进去 ⇒ ⭐ **当场暴露三个真缺陷**：
+
+| # | 缺陷 | 后果 |
+|---|---|---|
+| ⭐ **A** | `packs/it_support/kg/schema.yaml` 的 `relations:` 写的是**一个空格分隔的字符串**（`relations: HAS_FEATURE HAS_FAQ …`），而 `load_kg_schema` 对「单字符串」只做 `relations = [relations]` ⇒ 白名单里是**整串** | **每一条关系**都被判「类型不在白名单」⇒ 图谱里**一条边也没有** ⇒ 多跳图谱路在生产上是**瞎的**（而检索路正常 ⇒ 症状极具误导性） |
+| ⭐ **B** | `_ensure_constraints` 里 `SHOW CONSTRAINTS YIELD labels, properties, name` —— `labels` 是 **Neo4j 4.x** 的列名，5.x 改名 **`labelsOrTypes`** | 语句**语法错** ⇒ 被 `except` 吞掉 ⇒ **旧的单列 `name` 唯一约束永远删不掉** ⇒ 新写入的节点撞旧约束 ⇒ 整批 `ConstraintError`（真机实测：300 个节点只写进 **20** 个） |
+| ⭐ **C** | Cypher 里**没有** `DROP CONSTRAINT IF EXISTS`（真机 5.25：`Invalid input 'EXISTS': expected 'IF EXISTS' or <EOF>`） | 即使 B 修好，**清理语句本身语法错** ⇒ 旧约束照样留着 ⇒ 这段清理**从来没生效过** |
+
+⚠️ **为什么三条都测不出来**（这才是本轮最值钱的一条）：
+① 旧守卫用的是**自己造的临时包**（schema 写成正规的 YAML 列表）⇒ 真包那种写法**从没被读过**；
+② 假驱动对**任何**语句都点头 ⇒ 语法错、约束冲突**都不存在**；
+③ 真机数据里**早就躺着**旧写入器留下的 8 条单列 `name` 约束
+（`SHOW CONSTRAINTS` 实测可见）⇒ 只有真库才撞得上。
+
+⇒ **真环境是唯一能验出「方言」这类缺陷的地方**。
+
+### (2) 改动
+
+| 位置 | 改动 |
+|---|---|
+| `backend/app/kernel/graph_tool.py::load_kg_schema` | 单字符串**按空白再切一刀**（`relations.split()`）⇒ 一个类型一个元素 ⇒ 空格串 / 单类型串 / 正规 YAML 列表**三种写法**都归一到同一份白名单 |
+| `backend/app/kg/pack_importer.py::_ensure_constraints` | ① `SHOW CONSTRAINTS YIELD *`（4.x/5.x 都支持）+ 列名**兼容** `labelsOrTypes` / `labels`；② 先 `list(...)` **物化**再删（同一 session 上边遍历结果边发语句 ⇒ 前一个结果会被作废 ⇒ 迭代中断 ⇒ 后面几条全漏）；③ `DROP CONSTRAINT \`名字\``（去掉**不存在的** `IF EXISTS`） |
+| `backend/tests/kg/test_graph_path_real_neo4j_guard.py`（**新**，7 条） | 见 (3) |
+| `backend/scripts/dev/probe_graph_path_real_neo4j_red.py`（**新**，7 变异） | 见 (4) |
+| `backend/scripts/dev/probe_pack_graph_importer_red.py` | ⭐ **既有探针的锚点失效**：变异⑦的锚点写的是旧的 `relations = [relations]` ⇒ 我的改动让它**找不到锚点** ⇒ 已改成锚住新代码（**锚点失效的变异 = no-op，比没有变异更危险**）⇒ 重跑 **10/10** 全红 |
+
+### (3) 新守卫 `backend/tests/kg/test_graph_path_real_neo4j_guard.py`（**7 条**）
+
+| 判据 | 钉住的性质 |
+|---|---|
+| **R1** | 真包种子里用到的**每一个**关系类型都**逐个**在白名单里 |
+| **R2** | 白名单里**不许**留「整串」（一个元素里不许有空白） |
+| **R3** | 用真包导入 ⇒ **一条关系都不许被跳过** |
+| **R4** | 用真包导入 ⇒ 关系条数 **> 0**，且与写出的 `MERGE` 条数**对得上**（不许计数口径有假） |
+| **R5** | ⭐ **Neo4j 5 方言**下旧的单列 `name` 约束必须被 DROP，且**不许**把新建的复合约束也删了 |
+| **R6** | 空格分隔的单字符串必须被拆成一个个类型；正规 YAML 列表写法**不许**被这次修复弄坏 |
+
+⭐ **假 session 按真 Neo4j 5 语义报错**：YIELD 旧列名 `labels` ⇒ 语法错；
+`DROP CONSTRAINT IF EXISTS` ⇒ 语法错；**失败的语句不记进 calls**
+⇒ 守卫量的是「**真的删掉了**」，不是「**发过 DROP**」。
+⚠️ ⭐ **这条是探针抓出来的**：初版守卫把**发过**的语句当成功 ⇒
+「DROP 写回无效语法」那条变异**守卫仍然绿**（假绿）⇒ 已改成只记成功语句。
+
+### (4) 探针 `backend/scripts/dev/probe_graph_path_real_neo4j_red.py`（**7/7 自证红**）
+
+| 变异 | 期望红在 |
+|---|---|
+| relations 单串不再按空白拆开 | R6 |
+| relations 只取第一个类型 | R1 |
+| `SHOW CONSTRAINTS` 写回旧列名 `labels` | R5 |
+| DROP 条件写成复合约束 | R5 |
+| 干脆不 DROP 旧约束 | R5 |
+| ⭐ `DROP` 写回不存在的 `IF EXISTS` 语法 | R5 |
+| 关系白名单判据反过来 | R3 |
+
+### (5) ⭐ 真机实测证据（修后，2026-12-08）
+
+真容器 `vrstaff-neo4j`（neo4j:5.25-community）+ 真的 `import_pack_graph`：
+
+| 项 | 修前 | 修后 |
+|---|---|---|
+| 真机导入报告 | 节点 **20** / 关系 **0**，`skipped_nodes` 280 条、`skipped_relations` 48 条 | 节点 **207** / 关系 **48**，`skipped_nodes` **[]**、`skipped_relations` **[]** |
+| 真库里包节点分布 | 只有 `Policy` 20 条 | `FAQ` 116 / `Product` 30 / `ErrorCode` 30 / `Policy` 20 / `Feature` 4 / `Department` 3 / `Restriction` 2 / `PricePlan` 2 |
+| 真库里包的关系 | **0 条** | `HAS_FAQ` 41 / `HAS_FEATURE` 4 / `GOVERNS` 3 = **48 条** |
+| 旧单列 `name` 约束 | 8 条还在（`Feature`/`ErrorCode`/`FAQ`/`Department`/`Restriction`/`Policy`/`PricePlan`/`Product`） | **全部删掉**（只剩 `(name, pack_id)` 复合约束） |
+| ⭐ **内核自己的** `graph_query`（真图） | 「没有命中任何实体」 | **真的返回节点**（`ErrorCode` / `code=ERR-SYS5001` / `pack_id=it_support` …） |
+
+⚠️ 关系本身**不带** `pack_id`（只有节点带）⇒ 数边要按**两端节点**判
+（`MATCH (a)-[r]->(b) WHERE a.pack_id=$pid AND b.pack_id=$pid`）。
+⚠️ 真库里还留着**旧写入器**的历史数据（`Document` 200 / `FAQ` 118 / `Product` 35 …，**无 pack_id**）
+⇒ 它们被内核的包过滤挡掉，**不影响**本包 ⇒ 本轮**不清理**（不是本轮的职责）。
+
+## 2.44 ⭐ 2026-12-08 第二十五轮：切片 4 · 4-11 —— **浏览器级 e2e 整轮复跑**（本机终于能跑）
+
+### (1) 为什么要有这一轮
+
+台账挂了很久的一条：「⛔ **浏览器级 e2e（Playwright）本机跑不了完整栈** ⇒ 4 份审批相关
+spec 仍 **skip** ⇒ **skip ≠ 通过**」。
+本轮先把「跑不了」这个说法**实测掉**：Docker 可用 ⇒ Chromium 已装 ⇒
+`npx playwright test` **整轮跑起来了**（33 分钟）⇒
+⭐ **真相比"跑不了"难看得多**：**15 failed / 13 skipped / 204 passed**。
+
+⇒ **15 条失败逐条定位 ⇒ 全部是「切片 1 之后没同步的陈旧断言」**，
+**没有一条是产品缺陷**（三类根因见 (2)）。
+⚠️ 这就是「把一个没跑的测量写成『跑不了』」的代价：
+台账上那句「跑不了完整栈」**掩盖了 15 条红**，也让「浏览器级回归」这一层
+整整两个切片**处于无人负责的状态**。
+
+### (2) 三类根因（逐条有据）
+
+| # | 根因 | 症状 | 证据 |
+|---|---|---|---|
+| ⭐ **A** | **假 LLM 在喊一个不存在的工具**：`frontend/e2e/fake_llm_bridge.py` 的浏览器级专属剧本调的是**旧编排的工具名**（`search_kb_tool` / `ask_user_tool`）—— 那两个工具**随切片 1 一起退役**，内核根本不绑定它们 | 假 LLM 发出的 tool_call **没人接** ⇒ ⭐ **追问永远不会出现** ⇒ HITL 五条用例全红（症状极像产品缺陷） | 内核工具清单（`app/kernel/tools.py` 的表）里只有 `knowledge_search` / `document_read` / `graph_query` / `ask_user` / `transfer_to_human` / `transfer_to_employee` |
+| ⭐ **B** | **断言一个已经不存在的员工**：旧画像（`app/domain/profiles`，切片 1 删掉）里有 `finance` / `sales` / `ops`；现在的名册由**领域包**派生（IT 包 = `it_support` + `hr_assistant`） | `employee-card-finance` / `rail-employee-finance` / `chief-member-sales` 永远找不到 ⇒ identity 4 条 + shell 2 条 + views 1 条 + chat 1 条 + taskflow 1 条 | `packs/*/pack.yaml` 的 `employees[]` 里只有 `it_support` / `hr_assistant`；`grep employee-card-finance` ⇒ 前端渲染的是**名册**（数据驱动） |
+| ⭐ **C** | **守一个已经退役的契约**：`hitl.spec.ts` 的「弱证据态 / 健康态反证」两条守的是**旧诊断链**的检索证据态注入点（请求头 `X-E2E-Retrieval-Evidence` + `[KB_UNRELIABLE]` 标记 + `app/agents/retrieval_truth.py`） | 后端**已经搜不到** `KB_UNRELIABLE` / `retrieval_truth` / 那个请求头 ⇒ 继续按老契约断言 = 断言一个**不存在的产品** | `grep -r "KB_UNRELIABLE\|语义检索不可用" backend/app` ⇒ **零命中** |
+
+### (3) 处理（按「守卫随功能同生共死」）
+
+| 根因 | 处理 | 说明 |
+|---|---|---|
+| A | `fake_llm_bridge.py` 的两条剧本改调**内核的真名**（`knowledge_search` / `ask_user`，入参 `query` / `question`） | 口令与匹配逻辑不动 ⇒ 用例侧**一行不改**就重新能走到 interrupt 这条路 |
+| B | 断言改指**现役岗位**（`hr_assistant` / `it_support`）；⭐ 名册那条**不再写死岗位 id** ⇒ 直接问后端 `/api/employees` 要名册再逐个断言卡片 ⇒ **换垂类不用改这条用例** | 「身份漂移」那条改成**双向**：HR 工作台不许混 IT 域文案，IT 工作台也不许混人事域文案 |
+| C | **摘掉**那两条用例 + 它们的夹具（`ensureKeywordPathAlive` 钩子）+ 共享契约模块 `frontend/e2e/retrievalEvidence.ts`（含 globalSetup 里那个**后端已经不读**的环境变量透传） | ⭐ **性质不许丢**：这条性质现在由**后端守卫**守着（`backend/tests/agents/test_diagnostic_tool_error_distinguishable.py` 的 F1~F4：`[检索错误]` vs `[KB_EMPTY]` vs `[降级] 检索路径不可用`；`test_no_result_degraded_notice.py`；`tests/kernel/test_kernel_degradation_sidecar.py`）⇒ 旧链的浏览器级守卫随旧链退场，**新性质由新层的守卫负责**（不在浏览器层重复守一遍） |
+
+⚠️ **本轮自己也踩了两个坑（都当场修掉）**：
+① 手写手术脚本把 `hitl.spec.ts` 的 `readFakeLlmStats()` **切剩了半截** ⇒
+   TS 报「'return' outside of function」⇒ 改成按行定位删块（不是按字符串猜）；
+② `identity.spec.ts` 的注释里写了 `packs/*/pack.yaml` ⇒ **`*/` 把块注释提前闭合**
+   ⇒ 后面全被当成代码解析 ⇒ 「Missing semicolon」⇒ 改成 `各包 pack.yaml`。
+⇒ ⚠️ **`frontend/e2e/**` 不在 `tsconfig` 的编译面里** ⇒ 前端 `npm run build`
+（只编译 `src/`）**发现不了**这两类错 ⇒ 本轮补了
+`npx tsc --noEmit … e2e/*.ts` 的一次性类型检查（**全绿**）。
+
+### (3.5) ⭐ 第二~四轮又挖出两条（**都不是产品缺陷**，但比第一轮更难查）
+
+第一轮那 15 条修完后，第二轮整轮仍剩 **1 条红**（`taskflow.spec.ts`）。
+它比第一轮那批难查得多 —— 因为它**不是**「断言了不存在的契约」，
+而是「**契约被当成了只有一条审批**」，而真相在**页面上看不见的地方**：
+
+| # | 根因 | 症状 | 取证 |
+|---|---|---|---|
+| ⭐ **D** | **harness 的计划有多步，每一步都可能停在审批闸上** ⇒ 批准第 1 条后，**第 2 步会再停一次** ⇒ 于是**同一个任务标题**下先后出现审批单 `#1`、`#2` | 用例只批一条 ⇒ 断言「这条待办消失」永远不成立（`#2` 接上了 `#1` 的位置）⇒ 卡 180s ⇒ **看起来像"批准没生效"** | 后端 E2E 早就写明了这件事：`tests_e2e/test_e2e_approval_loop.py::_decide_all_pending` 是**循环**批所有待批单，注释原文：「harness 的计划有多步，每一步都可能停在审批上 ⇒ 批准第 1 个之后，第 2 步会**再**停一次 ⇒ 只批一次会停在半路」。⭐ 浏览器级用例只是**从来没覆盖过这条路**（它此前一直 skip）⇒ 第一次走就撞上 |
+| ⭐ **E** | 计划多步 ⇒ 批准完**每一步各留下一条动作** ⇒ 动作账本里有**多条**「已执行」/「外部副作用」 | `ledger.getByText('已执行')` ⇒ **strict mode violation**（resolved to 2 elements）⇒ 报「动作账本里没有「已执行」」，而其实**有两条** | 页面快照（`error-context.md`）里两个 `<span class="ant-tag fe-semantic">已执行</span>` |
+
+⇒ **处理**（都是**改用例**，不改产品）：
+- D：`taskflow.spec.ts` 改成**循环批完所有待批单**（判据落在**审批单号** `#N` 上，不是整行标题 —— 因为下一条的标题与上一条**一模一样**），批完再断言任务收敛「已完成」。
+- E：两处 `getByText(...)` 加 `.first()`（**多条动作是正确行为**，不是缺陷）。
+- ⭐ 顺带把「工单口令」的**第二真相源**也拆了：`approvalFixtures.ts` 原先**手抄**了一遍
+  `HARNESS_TICKET_TOKEN`（注释里自己都写着「必须逐字一致」）⇒ 改成**从假 LLM 侧交出**
+  （Python 常量 → 端口文件 → `globalSetup.ts` → `E2E_TICKET_TRIGGER` → 用例），
+  与排障口令同款；`globalSetup.ts` 同时加了「假 LLM 没交出工单口令 ⇒ 直接报错」的兜底
+  （否则症状又是"审批链坏了"）。
+
+### (4) 实测
+
+浏览器级整轮（`cd frontend && npx playwright test`，隔离后端 + 假 LLM + 真 Chromium）：
+
+| 轮次 | 结果 | 说明 |
+|---|---|---|
+| ① 修前基线 | **15 failed / 13 skipped / 204 passed**（33 min） | 台账那句「本机跑不了」**是错的**；15 条全是切片 1 之后没同步的陈旧断言（根因 A/B/C） |
+| ② 处理 A/B/C 后 | 216 passed / **1 failed** / 13 skipped（20.2 min） | 只剩 `taskflow.spec.ts` 一条（根因 D/E） |
+| ③ 补上工单口令接线后 | 215 passed / **1 failed** / 14 skipped（18.1 min） | 接线（`globalSetup.ts` → `E2E_TICKET_TRIGGER`）后仍剩同一条 ⇒ 根因不在接线 |
+| ④ 处理 D/E 后 | ⭐ **217 passed / 13 skipped / 0 failed（15.6 min）** | ✅ **整轮绿**（230 条 = 217 + 13） |
+
+- ⭐ `taskflow.spec.ts`（数字员工主闭环）在整轮里 **ok 209（19.5s）**，日志里能看到它**批了两条**：
+  `批准审批单 #1 → 下一步又停了 —— 还有审批单 #2 要批 → 批准审批单 #2 → 待批单批完了`
+  ⇒ 正是根因 D 的正面证据（**多步审批**）。
+- 对照：后端 E2E 的审批闭环 `tests_e2e/test_e2e_approval_loop.py` **5 passed（24.09s）**
+  （它早就用循环批所有待批单 ⇒ 浏览器级那条是**第一次**走这条路）。
+- ⚠️ **13 条 skip 仍是「不作结论」**（skip ≠ 通过）：
+  `approvals.spec.ts` 5 条（**整份文件仍是 `describe.skip`**，理由写在文件头：
+  「本机没跑过完整栈 ⇒ 启用一条没验过的浏览器级回归，风险是假绿」—— 本轮把完整栈跑通了，
+  **转正**这件事单列为下一步）、`chat.spec.ts` 2 条（需要向量检索，本机模型目录未挂载）、
+  `displayNames` 2 条、`entryOutcome` 1 条、`permissionVisibility` 1 条、
+  `taskActionScope` 1 条、`uxv6Evidence` 1 条（逐屏截图证据）。
+
 ## 3. 尚未完成（切片 1 的剩余部分）
 
 | 项 | 内容 | 阻塞/前置 |

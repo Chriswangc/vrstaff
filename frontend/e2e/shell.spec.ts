@@ -91,21 +91,21 @@ test.describe('应用左栏（浏览器级）', () => {
     await page.goto('/')
     await gotoModule(page, 'workforce')
     await expect(page.getByTestId('rail-chief')).toBeVisible({ timeout: 20_000 })
-    await expect(page.getByTestId('rail-employee-finance')).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByTestId('rail-employee-hr_assistant')).toBeVisible({ timeout: 20_000 })
 
     // 展开态: 员工名字是可见文字(工位是固定座位, 名字是主要识别方式)
-    await expect(page.getByTestId('rail-employee-finance')).toContainText('财务')
+    await expect(page.getByTestId('rail-employee-hr_assistant')).toContainText('HR 助理')
 
     // 折叠 —— 走真实按钮, 不是改 store
     await page.getByRole('button', { name: '折叠侧栏' }).click()
 
     // ⭐ 折叠后**工位还在**(只是名字藏起来了): 折叠是省空间, 不是赶人走
-    await expect(page.getByTestId('rail-employee-finance')).toBeVisible({ timeout: 10_000 })
-    await expect(page.getByTestId('rail-employee-finance')).not.toContainText('财务')
+    await expect(page.getByTestId('rail-employee-hr_assistant')).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByTestId('rail-employee-hr_assistant')).not.toContainText('HR 助理')
 
     // 展开回来
     await page.getByRole('button', { name: '展开侧栏' }).click()
-    await expect(page.getByTestId('rail-employee-finance')).toContainText('财务')
+    await expect(page.getByTestId('rail-employee-hr_assistant')).toContainText('HR 助理')
   })
 
   test('左栏点员工 → 进的是**那个员工**的工作台', async ({ page }) => {
@@ -256,11 +256,11 @@ test.describe('主管首页（浏览器级）', () => {
     await page.getByTestId('rail-chief').click()
     await expect(page.getByTestId('chief-team-section')).toBeVisible({ timeout: 20_000 })
 
-    await page.getByTestId('chief-member-sales').click()
+    await page.getByTestId('chief-member-hr_assistant').click()
 
     // 落地必须是"销售"这个岗位, 而不是随便某个员工
     await expect(page.getByTestId('chat-empty-welcome')).toBeVisible({ timeout: 20_000 })
-    await expect(page.locator('body')).toContainText('销售')
+    await expect(page.locator('body')).toContainText('HR 助理')
   })
 
   test('快捷入口「任务台」→ 真的落到任务台', async ({ page }) => {

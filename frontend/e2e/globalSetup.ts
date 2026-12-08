@@ -42,7 +42,6 @@ import {
 import { freemem, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { EVIDENCE_OVERRIDE_ENV } from './retrievalEvidence'
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url))
 const FRONTEND_ROOT = resolve(__dirname, '..')
@@ -521,6 +520,7 @@ export default async function globalSetup(): Promise<void> {
 
   let fakeUrl = ''
   let diagTrigger = ''
+  let ticketTrigger = ''
   for (let i = 0; i < 60 && !fakeUrl; i++) {
     await sleep(500)
     if (existsSync(fakePortFile)) {
@@ -528,12 +528,16 @@ export default async function globalSetup(): Promise<void> {
         const info = JSON.parse(readFileSync(fakePortFile, 'utf-8')) as {
           base_url: string
           diag_trigger?: string
+          ticket_trigger?: string
         }
         fakeUrl = info.base_url
         // ⭐ 排障触发口令**从假 LLM 侧取**, 不在用例里复制一份 ——
         //   它是假 LLM 条件剧本的匹配键, 两边各写一份 = 第二真相源,
         //   改一边就静默失配(症状: 追问永远不出现, 极像产品缺陷)。
         diagTrigger = info.diag_trigger ?? ''
+        // ⭐ 工单口令同理 —— 假 LLM 只有在目标里带它时才会调 EXTERNAL 档的
+        //   工单工具(否则**每个**任务都卡在审批上 ⇒ 其它 e2e 全被污染)。
+        ticketTrigger = info.ticket_trigger ?? ''
       } catch {
         // 文件还在写, 下一轮再读
       }
@@ -554,6 +558,15 @@ export default async function globalSetup(): Promise<void> {
     )
   }
   process.env.E2E_DIAG_TRIGGER = diagTrigger
+  if (!ticketTrigger) {
+    throw new Error(
+      '假 LLM 桥接没有交出工单触发口令(ticket_trigger) —— ' +
+        '「停在审批 → 批准 → 任务完成」那条用例会造不出 EXTERNAL 动作。\n' +
+        '检查 backend/scripts/dev/fake_llm_server.py::HARNESS_TICKET_TOKEN 与 ' +
+        'frontend/e2e/fake_llm_bridge.py 的端口文件契约。',
+    )
+  }
+  process.env.E2E_TICKET_TRIGGER = ticketTrigger
 
   // ── 2) 真实后端 ────────────────────────────────────────────────────
   // ⚠️ 先确认端口可用: 上一轮跑崩留下的僵尸后端可能还占着它, 而它是杀不掉的
@@ -619,15 +632,12 @@ export default async function globalSetup(): Promise<void> {
         WEKNORA_ENABLED: 'false',
         TASK_SCHEDULER_ENABLED: 'false',
         VRSTAFF_DISABLE_MODEL_WARMUP: '1',
-        // ⭐⭐ 检索证据态注入点 (2026-11-23 · 健康态反证):
-        //   把「本轮跑批要用哪个证据态」的变量**透传给隔离后端**。
-        //   ⚠️ **只有显式设置了才透传** ⇒ 默认(=没设)时后端行为与今天**逐字相同**
-        //   (没设 = 不注入)。
-        //   ⚠️ 变量名/取值以**后端注入点契约**为准(见 e2e/retrievalEvidence.ts,
-        //     那里是 QA 侧唯一落点) —— 我**不猜**后端会读哪个名字。
-        ...(process.env[EVIDENCE_OVERRIDE_ENV]
-          ? { [EVIDENCE_OVERRIDE_ENV]: process.env[EVIDENCE_OVERRIDE_ENV]! }
-          : {}),
+        // ⚠️ 2026-12-08(切片 4 · 4-11): 原来的「检索证据态注入点」透传
+        //   (`EVIDENCE_OVERRIDE_ENV`) 已**删除** —— 后端那一整套注入点
+        //   (`X-E2E-Retrieval-Evidence` 请求头) 随切片 1 的旧诊断链退役
+        //   ⇒ 透传一个后端**不读**的变量 = 死旋钮。
+        //   ⇒ 「检索失败 ≠ 未命中」现在由后端守卫守着(见 backend/tests/agents/
+        //      test_diagnostic_tool_error_distinguishable.py 等)。
         // ⭐ 重排模型不加载 (2026-10-22 批次 7-H, 与后端 E2E 对齐):
         //   重排是进程内 ~2.2GB cross-encoder, 冷加载时 torch 反序列化
         //   **长时间独占 GIL** ⇒ 事件循环被饿死 —— 后端 E2E 实测: 预算早就

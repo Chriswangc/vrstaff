@@ -47,11 +47,12 @@ import { apiGet, apiGetWithToken, apiPostWithToken } from './api'
 /**
  * ⭐ 离线档口令 —— 假 LLM 据此调工单工具。
  *
- * ⚠️ 必须与 `backend/scripts/dev/fake_llm_server.py::HARNESS_TICKET_TOKEN`
- *   **逐字一致**（那边是产品侧的常量）⇒ 拼错 ⇒ 剧本不命中 ⇒
- *   没有 EXTERNAL 动作 ⇒ 这条夹具会**造不出**待批单（症状很像"审批链坏了"）。
+ * ⚠️ **不在这里写死**: 口令是假 LLM 条件剧本的匹配键, 两边各写一份就是
+ *   第二真相源 ⇒ 改一边就静默失配(症状: 造不出待批单, 极像"审批链坏了")。
+ *   ⇒ 由**假 LLM 侧**交出(Python 常量 → 端口文件 → globalSetup → 环境变量),
+ *     这里只读。
  */
-export const HARNESS_TICKET_TOKEN = 'ERR-E2E-TICKET'
+export const HARNESS_TICKET_TOKEN = process.env.E2E_TICKET_TRIGGER ?? ''
 
 /** 受理岗位（IT 包里的 IT 服务台；它绑了 EXTERNAL 档的工单工具）。 */
 export const TICKET_EMPLOYEE = 'it_support'
@@ -166,6 +167,12 @@ export async function createPendingApproval(
   request: APIRequestContext,
   opts: { token: string; title: string },
 ): Promise<PendingApproval> {
+  if (!HARNESS_TICKET_TOKEN) {
+    throw new Error(
+      'E2E_TICKET_TRIGGER 没拿到 —— 假 LLM 侧没交出工单口令, ' +
+        '剧本不命中 ⇒ 任务不会停在审批上(症状很像"审批链坏了")。',
+    )
+  }
   const task = await apiPostWithToken<{ task_id: string; status: string }>(
     request,
     '/api/tasks',

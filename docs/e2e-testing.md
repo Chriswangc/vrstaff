@@ -215,6 +215,51 @@ Playwright globalSetup                    vite (webServer)
 
 > 这三条共同的教训：**报错不指向真因时，先去拿证据**（`error-context.md` 快照 / trace），别在假设上再改一轮。
 
+### ⭐ 2026-12-08（切片 4 · 4-11）：这一档曾被误记成「本机跑不了」
+
+台账上那句「浏览器级 e2e（Playwright）本机跑不了完整栈 ⇒ 4 份审批相关 spec 仍 skip」
+**是错的**：本机（Chromium 已装 + Docker 可用）**整轮跑得起来**（33 分钟），
+真相比「跑不了」难看得多：**15 failed / 13 skipped / 204 passed** ⇒
+**15 条失败逐条定位后，全部是「切片 1 之后没同步的陈旧断言」，没有一条是产品缺陷**：
+
+| 根因 | 处理 |
+|---|---|
+| ⭐ **假 LLM 在喊一个不存在的工具**：`e2e/fake_llm_bridge.py` 的浏览器级专属剧本调的是**旧编排的工具名**（`search_kb_tool` / `ask_user_tool`，随切片 1 退役）⇒ 内核不绑定它们 ⇒ tool_call 没人接 ⇒ **追问永不出现** | 改调**内核的真名**（`knowledge_search` / `ask_user`）；口令与匹配逻辑不动 ⇒ 用例侧一行不改就能重新走到 interrupt |
+| ⭐ **断言一个已经不存在的员工**：旧画像（`app/domain/profiles`）里的 `finance` / `sales` / `ops`，而名册现在**由包派生** | 改指现役岗位；⭐ 名册那条**不再写死岗位 id** ⇒ 直接问 `/api/employees` ⇒ 换垂类不用改用例 |
+| ⭐ **守一个已经退役的契约**：`hitl.spec.ts` 的「弱证据态 / 健康态反证」守的是旧诊断链的检索证据态注入点（后端已搜不到 `KB_UNRELIABLE` / `retrieval_truth` / 那个请求头） | 摘掉那两条 + 它们的夹具 + `e2e/retrievalEvidence.ts`；⭐ 该性质现在由**后端守卫**守着（`tests/agents/test_diagnostic_tool_error_distinguishable.py` 等）⇒ **守卫随功能同生共死** |
+
+⚠️ 两个**本轮自己踩的坑**（写给别人省时间）：
+① 注释里写 `packs/*/pack.yaml` ⇒ **`*/` 把块注释提前闭合** ⇒ 后面全被当代码解析
+   （「Missing semicolon」）；② 手术式删代码切成半截函数 ⇒ 「'return' outside of function」。
+⚠️ **`frontend/e2e/**` 不在 `tsconfig` 的编译面里** ⇒ `npm run build`（只编译 `src/`）
+**发现不了**这两类错 ⇒ 改完要补一次
+`npx tsc --noEmit --target es2022 --module esnext --moduleResolution bundler --types node e2e/*.ts`。
+
+### ⭐ 同轮补上的两条：**「多步审批」不是 bug，是契约**（2026-12-08 实测）
+
+第一轮那 15 条修完后，`taskflow.spec.ts`（数字员工主闭环）仍红。取证链条：
+`error-context.md` 的页面快照显示审批中心那一行的单号是 **#2**，而后端日志里
+被点掉的请求是 **`POST /api/approvals/1`** ⇒ **批掉的是第一条，挂着的是第二条**。
+
+⇒ 真相：**harness 的计划有多步，每一步都可能停在审批闸上** ⇒ 批准第 1 条之后，
+第 2 步会**再**停一次 ⇒ **同一个任务标题**下先后出现 `#1`、`#2`。
+后端 E2E 早就写明了这件事（`tests_e2e/test_e2e_approval_loop.py::_decide_all_pending`
+是**循环**批所有待批单，注释原文就在那儿）—— 浏览器级用例只是**从来没覆盖过这条路**
+（它此前一直 skip）⇒ 第一次走就撞上。
+
+⇒ **处理**（改用例，不改产品）：
+- `taskflow.spec.ts` 改成**循环批完所有待批单**，判据落在**审批单号** `#N` 上
+  （下一条的**任务标题与上一条一模一样** ⇒ 拿标题当判据 ⇒ 永远批不完）；
+- 批完 ⇒ 任务收敛「已完成」；动作账本里**每步各一条**「已执行」⇒
+  `getByText('已执行')` 会撞 **strict mode violation**（实测 2 条）⇒ 加 `.first()`。
+- ⭐ 顺带拆掉**第二真相源**：`approvalFixtures.ts` 原先**手抄**了一遍
+  `HARNESS_TICKET_TOKEN` ⇒ 改成由**假 LLM 侧**交出
+  （Python 常量 → 端口文件 → `globalSetup.ts` → `E2E_TICKET_TRIGGER` → 用例），
+  与排障口令同款；`globalSetup.ts` 另加「假 LLM 没交出工单口令 ⇒ 直接报错」的兜底。
+
+⚠️ **教训**：拿到「界面没变」的报错时，先把**请求打到了哪个 id** 拿出来
+（后端 access log + 页面快照的单号），比盯着界面文案快得多。
+
 ## 11. 全真链路档（`test_e2e_fullstack.py`，marker=`fullstack`）
 
 **它补的是哪一层**：`tests_e2e` 的全部前提是**没有外部依赖** —— conftest 关掉 WeKnora、跳过模型预热，`/api/health` 报 **503 + degraded**（2026-10-22 起：依赖降级不再回 200，见批次 7-G / E-9）。正因如此，它在 CI 上稳定，但也因此**看不见依赖真在环时的行为**。
