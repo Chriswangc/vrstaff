@@ -11,8 +11,13 @@
 ⚠️ **边界必须写进产物**（`meta.content_concluded`）：
   · 离线档 ⇒ `content_concluded: false`（假 LLM 的回答是脚本化的）；
   · 真模型档 ⇒ `content_concluded: true`（内容指标**有**结论），
-    但**向量路不可用**时（本地模型未下载）必须同时写明
-    `vector_path_available: false` —— 检索只走了词法路（BM25）。
+    但**本次跑批走的是词法路**（本脚本**主动关闭**了向量路）⇒ 必须同时写明
+    `vector_path_enabled: false` 与关闭的**原因**（成本选择，不是环境缺失）。
+
+⚠️ 2026-12-08 实测更正（切片 4 · 4-16）：旧文案写「本地模型未下载 ⇒ 向量路不可用」
+   —— **这句是错的**：模型早就下载好了（`settings.MODELS_DIR` = `C:/vrstaff-data/models`，
+   权重读得动），Milvus 3.0.2 容器也是活的 ⇒ 实测预加载后 `search_documents(...)`
+   的 `failed_paths` 为**空** ⇒ 向量路**本身是通的**；真正关掉它的是本脚本的三个开关。
 
 为什么这个脚本存在
 ------------------
@@ -67,10 +72,23 @@ OFFLINE_CAVEATS = [
 ]
 
 #: 真模型档的**边界说明**。
+#:
+#: ⭐⭐ 2026-12-08 实测更正（切片 4 · 4-16）：
+#:   旧文案写「本地嵌入模型未下载（4.5GB）⇒ 向量路不可用」—— **这句是错的**：
+#:   模型**早就下载好了**（`settings.MODELS_DIR` = `C:/vrstaff-data/models`，
+#:   权重读得动；Milvus 3.0.2 容器也是活的），2026-12-08 实测预加载后
+#:   `search_documents(...)` 的 `failed_paths` 为**空** ⇒ 向量路**真的通**。
+#:   ⇒ 真正的原因是**本脚本主动把向量路关掉了**（见 `_prepare_env` 的三个开关）。
+#:   ⇒ 因此「评测数字是词法路口径」这个**结论不变**，但它的**理由**必须改
+#:     —— 否则读者会去「下载模型」，而模型早就在那儿了。
 REAL_CAVEATS = [
-    "本地嵌入模型未下载（4.5GB）⇒ **向量路不可用**"
-    " ⇒ 检索只走了词法路（BM25）⇒ 与生产（向量+词法+图谱）不完全同构",
-    "包图谱种子尚未进 Neo4j ⇒ 图谱路查不到东西",
+    "本脚本**主动关闭**了向量路（`VRSTAFF_PACK_IMPORT_STAGES=bm25` + "
+    "`VRSTAFF_DISABLE_MODEL_WARMUP=1` + `RERANK_ENABLED=false`）"
+    " ⇒ 检索只走了词法路（BM25）⇒ 与生产（向量+词法+图谱）不完全同构。"
+    "⚠️ 不是「模型没下载」—— 模型与 Milvus 都在（2026-12-08 实测：预加载后 "
+    "`failed_paths` 为空 ⇒ 向量路本身是通的）",
+    "包图谱种子**已在**共享 Neo4j 里（2026-12-08 实测：it_support 207 节点 / 48 关系）"
+    " ⇒ 图谱路**没有被本档隔离**，与生产同源；未同构的只有向量路这一条",
 ]
 
 
@@ -79,7 +97,18 @@ def _prepare_env(data_dir: Path, *, real: bool) -> None:
     os.environ["VRSTAFF_DATA_DIR"] = str(data_dir)
     # 只建**词法路**索引（不需要 Milvus / 嵌入模型）
     os.environ["VRSTAFF_PACK_IMPORT_STAGES"] = "bm25"
-    # 不加载本地大模型（4.5GB 没下载；向量路降级不影响本档的目的）
+    # ⭐⭐ 2026-12-08 实测更正（切片 4 · 4-16）：这三行**主动关掉**了向量路 ——
+    #   旧注释写「4.5GB 没下载」是**错的**：模型早就下载好了（`settings.MODELS_DIR`
+    #   = `C:/vrstaff-data/models`，权重读得动），Milvus 容器也是活的；
+    #   实测预加载后 `search_documents(...)` 的 `failed_paths` 为**空**
+    #   ⇒ 向量路**本身是通的**。
+    #   ⇒ 保留这三行是因为「评测档不加载 4.4GB 常驻模型」是**刻意的成本选择**
+    #     （48 条跑很久，模型常驻会拖慢每一条），**不是**因为模型不存在。
+    #   ⇒ 「向量路同构」的评测档**尚未实现**：向量阶段会 `clear_collection`
+    #     **共享**的 `{pack_id}__documents` 集合（`app/kernel/importer.py`）
+    #     ⇒ 那是对共享数据的**破坏性重建** ⇒ 要跑这一档必须先给评测一个
+    #     **隔离的向量库**；否则宁可**不跑**（当前档明确标注「词法路口径」
+    #     ⇒ 不作「与生产同构」的结论）。
     os.environ["VRSTAFF_DISABLE_MODEL_WARMUP"] = "1"
     os.environ["MODEL_LOAD_ON_REQUEST"] = "false"
     os.environ["RERANK_ENABLED"] = "false"
@@ -255,13 +284,21 @@ def main() -> int:
             "llm_layers_run": real,
             "deterministic_layers": ["L1 规则", "L2 关键词", "包黄金集新口径"],
             "isolated_paths": outcome.get("isolated_paths", []),
-            "vector_path_available": False,
+            "vector_path_enabled": False,
+            "vector_path_note": (
+                "本脚本**主动关闭**了向量路（`VRSTAFF_PACK_IMPORT_STAGES=bm25` + "
+                "`VRSTAFF_DISABLE_MODEL_WARMUP=1` + `RERANK_ENABLED=false`）"
+                " ⇒ 检索只走词法路（BM25）⇒ 与生产（向量+词法+图谱）不完全同构。"
+                "⚠ **不是「模型没下载」**：模型与 Milvus 都在"
+                "（2026-12-08 实测：预加载后 `failed_paths` 为空 ⇒ 向量路本身是通的）"
+            ),
             "verdict": "content_evaluated_with_real_llm" if real
             else "wiring_verified_offline",
             "content_concluded": real,
             "note": (
-                "真模型档：内容指标有结论；但**向量路不可用**（本地模型未下载）"
-                " ⇒ 检索只走词法路（BM25）"
+                "真模型档：内容指标有结论；但**本次跑批走的是词法路**"
+                "（本脚本主动关闭了向量路 ⇒ 不是「模型没下载」）"
+                " ⇒ 与生产不完全同构"
                 if real else
                 "假 LLM 的回答是脚本化的 ⇒ 通过率没有内容参考价值；"
                 "本产物证明的是『48 条真的跑完了、每条的断言真的执行了』。"

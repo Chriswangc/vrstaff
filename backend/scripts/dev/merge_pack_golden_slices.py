@@ -123,7 +123,14 @@ def main() -> int:
             "pack": "it_support",
             "cases": len(ordered_raw),
             "llm_layers_run": content_concluded,
-            "vector_path_available": False,
+            "vector_path_enabled": False,
+            "vector_path_note": (
+                "各片**主动关闭**了向量路（`VRSTAFF_PACK_IMPORT_STAGES=bm25` + "
+                "`VRSTAFF_DISABLE_MODEL_WARMUP=1` + `RERANK_ENABLED=false`）"
+                " ⇒ 检索只走词法路（BM25）⇒ 与生产（向量+词法+图谱）不完全同构。"
+                "⚠ **不是「模型没下载」**：模型与 Milvus 都在"
+                "（2026-12-08 实测：预加载后 `failed_paths` 为空 ⇒ 向量路本身是通的）"
+            ),
             "verdict": (
                 "content_evaluated_with_real_llm"
                 if content_concluded
@@ -132,9 +139,13 @@ def main() -> int:
             "content_concluded": content_concluded,
             "merged_from": slices_meta,
             "caveats": [
-                "本地嵌入模型未下载（4.5GB）⇒ **向量路不可用**"
-                " ⇒ 检索只走了词法路（BM25）⇒ 与生产（向量+词法+图谱）不完全同构",
-                "包图谱种子尚未进 Neo4j ⇒ 图谱路查不到东西",
+                "各片**主动关闭**了向量路（`VRSTAFF_PACK_IMPORT_STAGES=bm25` + "
+                "`VRSTAFF_DISABLE_MODEL_WARMUP=1` + `RERANK_ENABLED=false`）"
+                " ⇒ 检索只走词法路（BM25）⇒ 与生产（向量+词法+图谱）不完全同构。"
+                "⚠ **不是「模型没下载」**：模型与 Milvus 都在"
+                "（2026-12-08 实测：预加载后 `failed_paths` 为空 ⇒ 向量路本身是通的）",
+                "包图谱种子**已在**共享 Neo4j 里（2026-12-08 实测：it_support "
+                "207 节点 / 48 关系）⇒ 图谱路与生产同源；未同构的只有向量路这一条",
             ],
             "note": (
                 "总账的门禁结论由 `app.evaluation.runner.run_ci_gate` 算出"

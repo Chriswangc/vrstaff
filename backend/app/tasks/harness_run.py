@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Sequence
 from typing import Any
 
 from app.tasks import repo
@@ -336,11 +337,17 @@ def _execute(task: dict, *, actor: str) -> dict:
             plan = advance(plan, step.index, status="failed", summary=reason)
             repo.set_plan(task_id, plan.to_dict())
             _cas(task_id, "EXECUTING", "FAILED", actor, reason)
-            repo.set_result(
-                task_id,
-                {"verdict": reason, "failed_step": step.index, "answer": ""},
-                finished=True,
-            )
+            # ⚠️ 失败路径用 `set_result`（**整体覆盖**）⇒ 先前几步观察到的
+            #   降级明细会被抹掉 ⇒ 必须显式**带上**（同 `_finalize` 的保全纪律）。
+            failed_result: dict = {
+                "verdict": reason,
+                "failed_step": step.index,
+                "answer": "",
+            }
+            existing = _existing_degradations(task_id)
+            if existing:
+                failed_result["degradations"] = existing
+            repo.set_result(task_id, failed_result, finished=True)
             _release(task_id, "crashed")
             return {"task_id": task_id, "status": TaskStatus.FAILED.value, "verdict": reason}
 
@@ -399,6 +406,12 @@ def _run_one_step(
             retry_reason=retry_reason,
             should_pause=lambda: _is_waiting_approval(task_id),
         )
+        # ⭐⭐ 把这一步观察到的**降级**并进任务结果（可观测侧车）。
+        #   ⚠️ 为什么必须在**每步之后**就落（而不是等收敛时一起落）:
+        #     任务可能停在待审批（往返一次）或直接失败 ⇒ 那时 `_finalize`
+        #     根本不会跑 ⇒ 降级就只存在于内存里 ⇒ 界面永远看不到
+        #     （"可计算" ≠ "看得见"）。
+        _record_degradations(task_id, result.degradations)
         if result.paused:
             return {"paused": True, "reason": result.reason}
         if not result.ok:
@@ -443,6 +456,49 @@ def _is_waiting_approval(task_id: str) -> bool:
     return (row.get("status") or "") == TaskStatus.WAITING_APPROVAL.value
 
 
+def _existing_degradations(task_id: str) -> list[dict]:
+    """⭐ 任务结果里**已落**的降级明细（没有就空列表）。
+
+    ⭐ 为什么**抽成一处**（而不是「收敛」与「失败路径」各写一遍）:
+      · 两处在做**同一件事**：把先前几步观察到的降级**保全**下来
+        （`set_result` 是**整体覆盖** ⇒ 不显式带上就会被抹掉）;
+      · 两处各写一遍 ⇒ 一处改了另一处没改 ⇒ 保全纪律只剩一半;
+      · 且**变异锚点**会同时命中两行 ⇒ `--check-anchors` 当场拦下
+        （锚点必须**恰好命中 1 次**）—— 这条纪律把重复逼成了这个 helper。
+    """
+    existing = repo.get_result(task_id).get("degradations")
+    return list(existing) if isinstance(existing, list) else []
+
+
+def _record_degradations(task_id: str, entries: Sequence[dict]) -> None:
+    """⭐⭐ 把降级明细并进任务的 `result_json`（**产出方**）。
+
+    ⭐ 为什么用 `merge_result` 而不是 `set_result`:
+      `set_result` 是**整体覆盖** ⇒ 用它写降级会把别人先落的字段抹掉
+      ⇒ 必须走 merge（读-改-写）。
+
+    ⭐ 为什么**去重**:
+      · 多步可能观察到**同一条**降级（同一个 `stage/reason`）⇒ 不去重会让
+        界面上出现「本次任务完成但有降级（3 条）」而其实只有 1 种降级；
+      · 验收不通过会**重做**那一步 ⇒ 同一条降级会被观察两次。
+
+    ⚠️ **没有降级时不落那个键** —— 别把降级做成"总是显示"
+    （守卫 `test_degraded_task_visibility.py` 的 N-D3 就在守这条）。
+    """
+    if not entries:
+        return
+    current = repo.get_result(task_id).get("degradations")
+    merged: list[dict] = list(current) if isinstance(current, list) else []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        if entry not in merged:
+            merged.append(entry)
+    if not merged:
+        return
+    repo.merge_result(task_id, {"degradations": merged})
+
+
 # ============================================================
 # 收敛（决策 34：全部步骤通过才 DONE）
 # ============================================================
@@ -473,8 +529,8 @@ def _finalize(task: dict, *, actor: str) -> dict:
         "actions": len(actions),
         "notices": notices,
     }
-    existing = repo.get_result(task_id).get("degradations")
-    if isinstance(existing, list) and existing:
+    existing = _existing_degradations(task_id)
+    if existing:
         result["degradations"] = existing
     repo.set_result(task_id, result, finished=True)
     repo.record_event(

@@ -44,7 +44,7 @@ from langgraph.graph import END, StateGraph
 
 from app.config import settings
 from app.kernel.history import plan_history, summarize_history
-from app.kernel.knowledge import extract_citations
+from app.kernel.knowledge import extract_citations, search_degradations
 from app.kernel.pack_tools import build_domain_tools, invoke_domain_tool
 from app.kernel.prompt import build_system_prompt, find_employee
 from app.kernel.safety import apply_compliance
@@ -356,20 +356,13 @@ def tools_node(state: KernelState) -> dict:
         #   但**可观测面板**（trace → degradation_entries）读的是 state 的
         #   `degradations` 侧车 ⇒ 不写这里，降级就只存在于答案正文里，
         #   面板上什么都看不到（"可计算" ≠ "看得见"）。
-        #   ⚠️ stage="retrieval" 是前端码表里已有的码（frontend/src/degradations.ts）。
-        # ⚠️ `ctx.last_search` 是**字典**（工具把 `SearchResult.to_dict()` 挂上去），
-        #   不是 dataclass ⇒ 取值必须按字典来（`getattr` 会静默拿到空值 ⇒
-        #   降级永远记不上，而且**没有任何报错**）。
-        failed_paths = (
-            ctx_last.get("failed_paths")
-            if isinstance(ctx_last, dict)
-            else getattr(ctx_last, "failed_paths", None)
-        ) or []
-        if failed_paths:
-            result["degradations"] = append_degradation(
-                state,
-                {"stage": "retrieval", "reason": f"检索路径不可用: {', '.join(failed_paths)}"},
-            )
+        #   ⚠️ 判定口径**不在这里**写 —— 由 `knowledge.search_degradations`
+        #   独占（⭐ 任务路径也用它 ⇒ 两条路径对"什么算降级"是**同一份**判定；
+        #   另写一份就是两份真相源 ⇒ 界面上会出现"同一个降级，对话里标了、
+        #   任务里没标"）。
+        degradations = search_degradations(ctx_last)
+        if degradations:
+            result["degradations"] = append_degradation(state, degradations)
 
     if transfer_requested:
         checks = dict(state.get("safety_checks") or {})

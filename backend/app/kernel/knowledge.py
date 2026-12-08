@@ -360,6 +360,49 @@ def search_documents(
     return SearchResult(entries=entries, failed_paths=failed_paths, total_candidates=total)
 
 
+#: ⭐ 降级侧车里**检索**那一档的 stage 码。
+#:
+#: ⚠️ 这不是随便起的名字 —— 它必须与前端码表
+#: (`frontend/src/degradations.ts::DEGRADATION_STAGE_LABELS`) 对齐，
+#: 否则界面会显示原始码（不崩，但不好看）。
+DEGRADATION_STAGE_RETRIEVAL = "retrieval"
+
+
+def search_degradations(search_result: object | None) -> list[dict]:
+    """⭐⭐ 一次检索结果的**降级记录**（纯函数，判定口径只有这一处）。
+
+    ⭐⭐ 为什么必须**抽出来**、由内核图路与任务路径**共用**:
+      · 内核图路（`app/kernel/graph.py`）在 `tools` 节点读 `ctx.last_search`
+        的 `failed_paths` ⇒ 写进 state 的 `degradations` 侧车;
+      · 任务路径（`app/tasks/harness_run.py`）**不经那张图** ⇒ 它自己那份判定
+        若另写一遍，就是**两份真相源**: 两条路径对"什么算降级"的判断迟早漂
+        ⇒ 界面上会出现"同一个降级，对话里标了、任务里没标"。
+
+    ⭐ 判定的**形状**纪律（这条踩过坑，代价是"降级永远记不上且无任何报错"）:
+      `ctx.last_search` / 工具挂上来的值是**字典**（`SearchResult.to_dict()`），
+      **不是** dataclass ⇒ 用 `getattr` 取值会静默拿到空值
+      ⇒ 这里**先判 isinstance(dict) 再用 `.get()`**，两种形状都支持。
+
+    :param search_result: `SearchResult` / 它的 `to_dict()` / None
+    :returns: 降级记录列表（**空列表 = 没有降级**，不是 None）
+    """
+    if search_result is None:
+        return []
+    failed_paths = (
+        search_result.get("failed_paths")
+        if isinstance(search_result, dict)
+        else getattr(search_result, "failed_paths", None)
+    ) or []
+    if not failed_paths:
+        return []
+    return [
+        {
+            "stage": DEGRADATION_STAGE_RETRIEVAL,
+            "reason": f"检索路径不可用: {', '.join(str(p) for p in failed_paths)}",
+        }
+    ]
+
+
 def read_document_chunks(
     doc_id: str,
     *,

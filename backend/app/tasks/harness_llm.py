@@ -306,6 +306,19 @@ class WorkerResult:
     #: True = 动作停在待审批（任务已被总线挂起 ⇒ 本步**暂停**，不是失败）
     paused: bool = False
     extra: dict = field(default_factory=dict)
+    #: ⭐⭐ 这一步**观察到的降级**（`{stage, reason}` 列表）。
+    #:
+    #: ⭐ 为什么任务路径要**自己产出**降级：
+    #:   任务执行链 = harness（初始化器 → 工作者 → 验收），**不经**内核那张
+    #:   3 节点图 ⇒ 图侧的 `degradations` 侧车**不在**任务路径上
+    #:   ⇒ 以前任务**永远**没有降级明细 ⇒ 前端「有降级」标记在真实任务上
+    #:   **从不出现**（"可计算" ≠ "看得见" 同族）。
+    #:
+    #: ⭐ 判定口径**不在这里**写 —— 由 `kernel.knowledge.search_degradations`
+    #:   独占（内核图路也用它）⇒ 两条路径对"什么算降级"是**同一份**判定；
+    #:   另写一份就是两份真相源 ⇒ 界面上会出现"同一个降级，对话里标了、
+    #:   任务里没标"。
+    degradations: tuple[dict, ...] = ()
 
 
 def _tool_descriptions(tools: Sequence[BaseTool]) -> list[dict]:
@@ -383,6 +396,21 @@ def worker_step(
     bound = base_llm.bind_tools(tools) if tools else base_llm
     started = time.perf_counter()
     tool_calls = 0
+    #: ⭐⭐ 本步观察到的**降级**（累积，见 `WorkerResult.degradations` 的说明）。
+    #:
+    #: ⚠️ 为什么**每次工具调用后**都看一眼，而不是只在收尾时看:
+    #:   `ToolContext.last_search` 是**最近一次** `knowledge_search` 的结果
+    #:   ⇒ 只在最后读一次的话，中间那次检索挂掉的事实会被后一次覆盖
+    #:   ⇒ 降级"消失"且**没有任何报错**。
+    degradations: list[dict] = []
+
+    def _collect_degradations() -> None:
+        """把工具上下文里**新出现**的检索降级并进累积列表。"""
+        from app.kernel.knowledge import search_degradations
+
+        for entry in search_degradations(getattr(tool_ctx, "last_search", None)):
+            if entry not in degradations:
+                degradations.append(entry)
 
     while True:
         response = chat_invoke(bound, messages, node=NODE_WORKER)
@@ -390,11 +418,13 @@ def worker_step(
         calls = list(getattr(response, "tool_calls", []) or [])
         if not calls:
             # ⭐ 决策 33：步骤**必须**以 finish_step 结束 ⇒ 自由文本收尾 = 失败。
+            _collect_degradations()
             return WorkerResult(
                 ok=False,
                 reason="步骤没有以 finish_step 结束（模型给了自由文本）",
                 kind="no_finish_step",
                 tool_calls=tool_calls,
+                degradations=tuple(degradations),
             )
 
         for call in calls:
@@ -415,6 +445,10 @@ def worker_step(
                     requested_by=requested_by,
                 )
             messages.append(ToolMessage(content=content, tool_call_id=call_id, name=name))
+            # ⭐⭐ 每跑一次工具就**看一眼**检索降级 ——
+            #   `last_search` 是「最近一次」检索的结果 ⇒ 只在收尾看一次的话，
+            #   中间那次检索挂掉的事实会被后一次覆盖 ⇒ 降级"消失"且无任何报错。
+            _collect_degradations()
             # ⭐ **每一次工具调用都计入预算**（含收尾这一次）——
             #   否则「第 16 次才收尾」的步会绕过预算：它已经超了上限，
             #   却因为"收尾了"而被判成功 ⇒ 预算成了一句空话。
@@ -429,6 +463,7 @@ def worker_step(
                     reason=verdict.reason,
                     kind=verdict.kind,
                     tool_calls=tool_calls,
+                    degradations=tuple(degradations),
                 )
 
             if name == FINISH_STEP_TOOL:
@@ -438,6 +473,7 @@ def worker_step(
                     notes=tuple(str(x) for x in (sink.get("notes") or [])),
                     artifacts=tuple(str(x) for x in (sink.get("artifacts") or [])),
                     tool_calls=tool_calls,
+                    degradations=tuple(degradations),
                 )
 
         verdict = step_budget_verdict(
@@ -450,6 +486,7 @@ def worker_step(
                 reason=verdict.reason,
                 kind=verdict.kind,
                 tool_calls=tool_calls,
+                degradations=tuple(degradations),
             )
         if should_pause is not None and should_pause():
             # ⭐ 动作停在待审批 ⇒ 本步**暂停**（不是失败）：任务已被总线挂起。
@@ -459,6 +496,7 @@ def worker_step(
                 kind="waiting_approval",
                 tool_calls=tool_calls,
                 paused=True,
+                degradations=tuple(degradations),
             )
 
 

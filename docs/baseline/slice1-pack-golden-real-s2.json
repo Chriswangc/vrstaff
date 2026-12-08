@@ -21,13 +21,15 @@
       "BM25_INDEX_PATH=C:\\Users\\王海彬\\AppData\\Local\\Temp\\vrstaff_pack_golden_xxqw9c8p\\data/packs/it_support/bm25_index.pkl",
       "UPLOAD_DIR=C:\\Users\\王海彬\\AppData\\Local\\Temp\\vrstaff_pack_golden_xxqw9c8p\\data/uploads"
     ],
-    "vector_path_available": false,
+    "vector_path_enabled": false,
+    "vector_path_note": "本次跑批**主动关闭**了向量路（跑批脚本的三个开关）⇒ 检索只走词法路（BM25）⇒ 与生产不完全同构。⚠ 不是「模型没下载」：模型与 Milvus 都在（2026-12-08 实测：预加载后 failed_paths 为空 ⇒ 向量路本身是通的）",
+    "meta_corrected_on": "2026-12-08：原 meta 写「向量路不可用（本地模型未下载）」是**错的**（模型与 Milvus 都在；真正关掉向量路的是跑批脚本自己的开关）⇒ 本次只更正**措辞与字段名**，**测量值一字未改**",
     "verdict": "content_evaluated_with_real_llm",
     "content_concluded": true,
-    "note": "真模型档：内容指标有结论；但**向量路不可用**（本地模型未下载） ⇒ 检索只走词法路（BM25）",
+    "note": "真模型档：内容指标有结论；但**本次跑批走的是词法路**（跑批脚本主动关闭了向量路 ⇒ 不是「模型没下载」） ⇒ 与生产不完全同构",
     "caveats": [
-      "本地嵌入模型未下载（4.5GB）⇒ **向量路不可用** ⇒ 检索只走了词法路（BM25）⇒ 与生产（向量+词法+图谱）不完全同构",
-      "包图谱种子尚未进 Neo4j ⇒ 图谱路查不到东西"
+      "本档**主动关闭**了向量路（VRSTAFF_PACK_IMPORT_STAGES=bm25 + VRSTAFF_DISABLE_MODEL_WARMUP=1 + RERANK_ENABLED=false） ⇒ 检索只走了词法路（BM25）⇒ 与生产（向量+词法+图谱）不完全同构。⚠ 不是「模型没下载」：模型与 Milvus 都在（2026-12-08 实测：预加载后 failed_paths 为空 ⇒ 向量路本身是通的）",
+      "包图谱种子**已在**共享 Neo4j 里（2026-12-08 实测：it_support 207 节点 / 48 关系）⇒ 图谱路与生产同源；未同构的只有向量路这一条"
     ]
   },
   "gate": {

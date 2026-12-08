@@ -6,7 +6,7 @@
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![LangGraph 1.x](https://img.shields.io/badge/langgraph-1.x-00C4B3.svg)](https://github.com/langchain-ai/langgraph)
-[![Backend Tests](https://img.shields.io/badge/backend-3531%20passed-success)](./backend/tests)
+[![Backend Tests](https://img.shields.io/badge/backend-3546%20passed-success)](./backend/tests)
 [![Frontend Tests](https://img.shields.io/badge/frontend-1152%20passed-success)](./frontend/tests)
 [![L0~L5](https://img.shields.io/badge/levels-L0~L5-blueviolet)](./LEARN.md)
 [![TDD](https://img.shields.io/badge/methodology-TDD-red)](./CONTRIBUTING.md)
@@ -57,7 +57,7 @@ VRstaff 是一个面向 **2026 企业级 Agent + RAG** 的学习与面试准备�
 - ✅ **5 层渐进课程**(L0 工业基线 → L5 结构化判定,TDD 严格实施,每个 demo 都有测试)
 - ✅ **可执行的完整性门禁**(`make demos` 校验 demo ↔ 测试配对、`make audit-docs` 校验注释规范,两者均为 CI 硬门禁)
 - ✅ **可执行的架构守卫**(`tests/actions/test_bypass_guard.py` AST 扫描:任何绕过动作总线直连 MCP 传输层的位置即红)
-- ✅ **可直接写简历 / 上面试**(后端 3531 条 = L0 工业基线 3312 + L1~L5 教学 219；另有前端 1152 条 + E2E 四档共 51 条 + 包黄金集 48 条 + 任务黄金集 9 条)
+- ✅ **可直接写简历 / 上面试**(后端 3546 条 = L0 工业基线 3327 + L1~L5 教学 219；另有前端 1152 条 + E2E 四档共 51 条 + 包黄金集 48 条 + 任务黄金集 9 条)
   （⚠️ 口径：后端 = `pytest tests/ --collect-only -q` 的**收集数**；通过/跳过数随环境变化，README 不缓存它 ⇒ 要看现值请跑一次 pytest；
   L0/L1~L5 按 `tests/learn_l1..l5/` 目录切分，其余算 L0；
   **N / A / B / M 由 `python -m scripts.dev.readme_test_counts --write` 生成**，不手写 ⇒ 两处徽章与正文永远同值）
@@ -433,7 +433,7 @@ VRstaff/
 │   │   └── learn/                 # ⭐ L1-L5 学习课程 (33 demos)
 │   ├── mcp_servers/               # ⭐ 内置 stdio server(workspace / shell)+ state/
 │   ├── data/                      # mock 数据 + SQLite + BM25 索引
-│   ├── tests/                     # 3531 tests(L0 3312 + learn_l1..l5 219)
+│   ├── tests/                     # 3546 tests(L0 3327 + learn_l1..l5 219)
 │   └── scripts/                   # 运维脚本(dev/data) + audit_learn_docs
 ├── frontend/                      # React 前端
 │   └── src/
