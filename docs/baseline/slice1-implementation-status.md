@@ -3424,6 +3424,82 @@ spec 仍 **skip** ⇒ **skip ≠ 通过**」。
   `displayNames` 2 条、`entryOutcome` 1 条、`permissionVisibility` 1 条、
   `taskActionScope` 1 条、`uxv6Evidence` 1 条（逐屏截图证据）。
 
+## 2.45 ⭐ 2026-12-08 第二十六轮：切片 4 收尾 —— **「后端全量」重新坐实**，并挖出**两个真问题**
+
+### (1) 为什么要有这一轮
+
+4-10 / 4-11 改的是**产品代码**（图谱路三个缺陷 + 浏览器级用例）⇒
+「后端全量是绿的」这句话**必须重测**，不能引用上一轮的数字。
+core 段 3000+ 条，而单条后台命令上限 3600s ⇒ **必须拆批**。
+
+### (2) 实测（全部实跑，非引用）
+
+| 段 | 范围 | 收集 | 结果 | 耗时 |
+|---|---|---|---|---|
+| core 第一半 | 9 个目录 + 顶层文件按名排序**前 96** 个 | 1949 | **1949 passed / 0 skipped / 0 failed** | 17:33 |
+| core 第二半 | 顶层文件**后 95** 个 | 1083 | 1078 passed / **5 skipped** / 0 failed | 6:47 |
+| ⭐ **补跑** | `tests/kernel`（**两半清单漏掉的**，见 (3)） | 146 | **146 passed** | 17.47s |
+| evaluation | `tests/evaluation` | 134 | 134 passed | — |
+| learn_l1 + learn_l2 | 教学段 | 51 | 51 passed | — |
+| learn_l3 + learn_l4 + learn_l5 | 教学段 | 168 | 168 passed | — |
+| **合计** | — | **3531** | **3526 passed / 5 skipped / 0 failed** | — |
+
+⭐ 合计收集 **3531** = `docs/test-counts.json` 的 3531 ⇒ **一条不漏**。
+⚠️ 5 条 skip **不作结论**（skip ≠ 通过），全在 core 第二半。
+
+### (3) ⭐ 真发现 1：拆批的目录清单**漏了 `tests/kernel`（146 条）**
+
+- 症状：两半合计只有 1949 + 1083 = **3032**，而 core 应为 **3178** ⇒ **差额 146**。
+- 定位：`pytest --collect-only` **逐段对收集数** ⇒ 差额正好 = `tests/kernel` 的 146 条
+  ⇒ 第一半的目录清单（actions / agents / docs / domain / kg / memory /
+  observability / retrieval / tasks）**漏了 kernel** ⇒
+  **内核守卫（`transfer_to_employee` 等）本轮根本没跑过**。
+- 处置：补跑 `tests/kernel` ⇒ **146 passed**（17.47s）。
+- ⭐ **教训**：「两段都绿」**不等于**「全量都绿」⇒ 段与段之间必须**对收集数**；
+  对不上就是**漏跑**，不是「差不多」。
+
+### (4) ⭐ 真发现 2：退役模块的 `__pycache__` 残留让守卫**误报**「旧编排复活」
+
+- 症状：`tests/test_graph_node_budget.py::test_legacy_orchestration_is_gone` 红：
+  「`app.graph` 又出现了 —— 旧编排已经被切片 1.8-c 删除」。
+- 真因：`git rm` 删掉 `app/graph/`、`app/agents/`、`app/domain/` 的**源码**后，
+  磁盘上只剩**未被 git 跟踪的 `__pycache__/*.pyc`** ⇒ Python 把这些目录当成
+  **命名空间包** ⇒ `find_spec('app.graph')` 非 None ⇒ 守卫误报。
+  ⚠️ 守卫在**第一条断言**就失败 ⇒ `app.agents` / `app.domain` 的同类误报
+  **根本没跑到**（只暴露了第一个）。
+- 处置：清掉三处残留目录（进回收站，可恢复）⇒ 该文件定点复跑 **3 passed**；
+  ⭐ core 第一半随后**整段重跑** ⇒ **1949 passed / 0 failed**（直接实测，不是拼的）。
+- ⚠️ **不是产品回归**：退役模块的源码在 git 里**确实不存在**
+  （`git ls-files app/graph` 为空）⇒ **仓库是干净的，脏的是本地工作树**；
+  `.gitignore` 已含 `__pycache__/` ⇒ 残留**不可能进仓库**（fresh checkout 无此问题）。
+- ⚠️ **待办（本轮不做）**：守卫仍用 `find_spec(...) is None` ⇒ 任何留着旧
+  `__pycache__` 的机器都会持续误报。改法应是把判据换成「目录里没有 `.py` 源码」
+  （**性质不变、误报消失**），且**必须自证红**（真把旧编排放回去仍要红）——
+  这是「改守卫」类改动，得配探针，**不许顺手改**。
+
+### (5) ⭐ 自曝一条：上一轮我报的「ruff All checks passed」是**错的**
+
+- `tests/kg/test_graph_path_real_neo4j_guard.py`（4-10 新增）里留着
+  **未使用的 `json` / `yaml` 导入** ⇒ `make lint`（= `ruff check app/ tests/`）**红**。
+- ⇒ 上一轮那句「ruff All checks passed」是**加这些导入之前**测的（或压根没测这一口径）
+  ⇒ **上一轮的报告在这一点上是错的**，本轮更正。
+- 处置：删掉两个未用导入 + 导入块排序 ⇒
+  ⭐ `ruff check app/ tests/ scripts/ tests_e2e` **All checks passed**；
+  mypy **128 个文件，no issues**；该守卫复跑 **7 passed**；探针仍 **7/7 自证红**。
+
+### (6) 产物刷新（本轮）
+
+- `readme_test_counts --write`：后端**收集数 3524 → 3531**
+  （新增 `tests/kg/test_graph_path_real_neo4j_guard.py` 7 条）
+  ⇒ README 徽章与正文、`docs/test-counts.json` 同步刷新。
+- `measure_slice4_final --write` + `--check`：✅「终点标尺表与实测一致」。
+  ⭐ **「未跑 / 不作结论」一节现在只剩两条**（向量路、CI 上的 `--suite wall`）：
+  真模型档 48 条 / 包图谱种子 / 浏览器级 e2e **三项已实测通过 ⇒ 移出该节**。
+- ⚠️ 顺手修掉一处**因本轮改动而失效的旧措辞**：标尺表 §2 的「LLM 调用预算」行
+  原本写「（真模型档未重跑，见 §3）」，而 §3 的真模型档行本轮已因实测通过被移走
+  ⇒ **指向落空** ⇒ 改生成器（`measure_slice4_final.py`）并重生成，
+  新措辞指到台账 §2.24 + 「本机检索仍是词法路口径」。
+
 ## 3. 尚未完成（切片 1 的剩余部分）
 
 | 项 | 内容 | 阻塞/前置 |

@@ -423,7 +423,9 @@ def render_markdown(data: dict) -> str:
         "| 领域包字面量 | 产品代码**零命中**（清单从 `packs/*/pack.yaml` 现算） | "
         "`tests/test_domain_literal_scan.py` |",
         "| LLM 调用预算 | 剧本恰好一次检索 ⇒ 总调用 **2** | "
-        "`tests/test_llm_call_budget.py`（真模型档未重跑，见 §3） |",
+        "`tests/test_llm_call_budget.py`（动态判据走**替身模型** ⇒ 确定性可测；"
+        "⭐ 真模型档 48 条已重跑、门禁通过 ⇒ 台账 §2.24；"
+        "⚠️ 本机检索仍是**词法路**口径，见 §3） |",
         "| 合规层逐答案规则 | 每条对外答案都过合规层 | `tests/kernel/test_kernel_compliance.py` |",
         "",
         "## 3. 未跑 / 不作结论（这一节**不许**被删小）",

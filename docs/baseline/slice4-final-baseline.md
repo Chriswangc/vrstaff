@@ -14,10 +14,10 @@
 
 | 维度 | 切片 0 起点（冻结） | 终测（实测） | 口径 |
 |---|---|---|---|
-| 后端单测 | 352 文件 / 85202 行 / 3890 用例 | 337 文件 / 78750 行 / **3524 用例** | `pytest tests/ --collect-only -q`（用例数取自 `docs/test-counts.json`） |
+| 后端单测 | 352 文件 / 85202 行 / 3890 用例 | 338 文件 / 79023 行 / **3531 用例** | `pytest tests/ --collect-only -q`（用例数取自 `docs/test-counts.json`） |
 | 后端 E2E | 9 文件 / 2558 行 / 48 用例 | 12 文件 / 4266 行 / **75 用例** | `pytest tests_e2e/ --collect-only -q` |
 | 前端单测 | 125 文件 / 25230 行 | 122 文件 / 24934 行（静态 1133 条） | `frontend/tests/**` 的 `it(`/`test(` 静态计数（保守下界） |
-| 前端 E2E | 50 文件 / 13587 行 | 49 文件 / 13226 行 | `frontend/e2e/**` 文件与行数 |
+| 前端 E2E | 50 文件 / 13587 行 | 48 文件 / 12805 行 | `frontend/e2e/**` 文件与行数 |
 | 运行期图 | 20 业务节点 / 62 边 | **3 业务节点** / 5 边 | 构建真的图后数 `get_graph()`（排除 `__start__`/`__end__`） |
 | 状态键 | 32 | **21** | AST 读 `KernelState` 的带注解赋值 |
 | 领域字面量（包声明清单全集） | 53 处 / 19 文件 | **0 处 / 0 文件** | 复用 `tests/test_domain_literal_scan.py` 的清单与扫描器（清单**从包现算**） |
@@ -40,17 +40,14 @@
 | 图的业务节点 | **恰好 3**（agent / tools / safety，集合相等） | `tests/kernel/test_kernel_graph_shape.py` |
 | agent 是唯一入口 / safety 是唯一出口 | 每条对外答案必过合规层 | `tests/kernel/test_kernel_graph_shape.py` |
 | 领域包字面量 | 产品代码**零命中**（清单从 `packs/*/pack.yaml` 现算） | `tests/test_domain_literal_scan.py` |
-| LLM 调用预算 | 剧本恰好一次检索 ⇒ 总调用 **2** | `tests/test_llm_call_budget.py`（真模型档未重跑，见 §3） |
+| LLM 调用预算 | 剧本恰好一次检索 ⇒ 总调用 **2** | `tests/test_llm_call_budget.py`（动态判据走**替身模型** ⇒ 确定性可测；⭐ 真模型档 48 条已重跑、门禁通过 ⇒ 台账 §2.24；⚠️ 本机检索仍是**词法路**口径，见 §3） |
 | 合规层逐答案规则 | 每条对外答案都过合规层 | `tests/kernel/test_kernel_compliance.py` |
 
 ## 3. 未跑 / 不作结论（这一节**不许**被删小）
 
 | 项 | 为什么不作结论 |
 |---|---|
-| 真模型档 48 条 | 被 MiniMax 配额 429 挡住 ⇒ 未重跑；`docs/baseline/slice1-pack-golden-real.json` 里的 L3 数字对应**旧分词实现** ⇒ 不能当现状引用 |
-| 浏览器级 e2e（Playwright） | 本机未跑完整栈 ⇒ 4 份审批相关 spec 仍 **skip** ⇒ **skip ≠ 通过** |
-| 向量路（bge-m3 / reranker，约 4.5GB） | 本机未下载 ⇒ 检索侧数字只是**词法路（BM25）**口径 |
-| 包图谱种子进真 Neo4j | 本机无 Neo4j ⇒ 图谱路数字未取 |
+| 向量路（bge-m3 / reranker，约 4.5GB） | 本机模型**已下载**（models/ 6.41GB）⇒ 但 Milvus 未起 + 评测档走的是**词法路（BM25）** ⇒ 检索侧数字仍是**词法路口径** |
 | CI 上的 `--suite wall` | 未在真实 CI 跑过 ⇒ 只在本机两片实测通过 |
 
 ## 4. 已知残留（**实测到**的；清零了就写「无残留」，不许留旧措辞）
