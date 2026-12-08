@@ -359,6 +359,8 @@ Playwright globalSetup                    vite (webServer)
 
 ⇒ **不作产品缺陷结论**（失败点逐轮漂移 + 第 2 轮是进程级崩溃 + 单跑/按序跑/`--repeat-each` 全绿 + 第 3 轮整轮全绿）
 ⇒ 按「环境/资源类不稳定」记入台账 §2.48(6)。
+⭐ 另：**前序 5 个文件 + 本轮 4 条新转正的 3 个 spec 一起跑**（8 个文件 / 29 条）
+= **27 passed / 2 skipped / 0 failed（2.9 min）** ⇒ **「新转正的用例污染会话域」这个假设被排除**。
 
 ⚠️⚠️ **取证纪律（本轮最值钱的教训）**：**整轮跑完先读 `test-results/<用例目录>/error-context.md`，
 再起任何下一轮**。Playwright 每轮启动会**清空** `test-results/` ⇒

@@ -3809,7 +3809,10 @@ core 第二半则是在**最终树**上重跑的（`-rs`，6:27）⇒ 上表的�
    - 同一 spec `--repeat-each=3`：**9 passed（1.5 min）**；
    - 按**真实字母序**跑前序 5 个文件
      （`approvals` → `chat` → `chatDegraded` → `conversations` → `conversationSearch`）：
-     **18 passed / 2 skipped / 0 failed（2.1 min）**。
+     **18 passed / 2 skipped / 0 failed（2.1 min）**；
+   - ⭐ **前序 5 个文件 + 本轮 4 条新转正的 3 个 spec 一起跑**（8 个文件 / 29 条）：
+     **27 passed / 2 skipped / 0 failed（2.9 min）**
+     ⇒ **「新转正的 4 条用例污染了会话域」这个假设被排除**。
 4. ⭐ **第 3 轮整轮全绿**（226 passed / 4 skipped / 0 failed）⇒ 整轮**可以**是 0 failed。
 
 ⇒ 结论：**不作产品缺陷结论**，按「环境/资源类不稳定」记入台账；
