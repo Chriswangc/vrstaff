@@ -260,6 +260,26 @@ Playwright globalSetup                    vite (webServer)
 ⚠️ **教训**：拿到「界面没变」的报错时，先把**请求打到了哪个 id** 拿出来
 （后端 access log + 页面快照的单号），比盯着界面文案快得多。
 
+### ⭐ 2026-12-08（切片 4 · 4-14）：`approvals.spec.ts` 转正（13 条 skip → 8 条）
+
+`frontend/e2e/approvals.spec.ts` 此前是**整份 `describe.skip`**，跳过理由原文是
+「本机没跑过完整栈 ⇒ 启用一条没验过的浏览器级回归，风险是**假绿**」。
+⇒ 4-11 把完整栈跑通了 ⇒ **那条理由失效** ⇒ 转正，并**实跑**过（5 passed）。
+
+转正时抓到并修掉两个**真问题**（都不是产品缺陷，但都会让这条回归失真）：
+
+| # | 根因 | 症状 | 处置 |
+|---|---|---|---|
+| ① | **夹具用错 token** | `GET /api/approvals → 403 {"detail":"Missing permission: action:approve"}` | 建任务/跑任务用**发起人** token；**读待批列表**改用**审批人** token（admin）—— 这两件事本来就不该是同一个角色 |
+| ② | ⭐⭐ **「多步 ⇒ 多条审批」** | 点「批准」后**同名**待办还在 | 判据落到**审批单号 `#N`**；**逐条批**到「这个标题下没有待批单」为止（同上那条 `taskflow.spec.ts` 的判据） |
+
+⚠️ 顺带修掉一个**隐患**：收尾清理原先只记**第一条**待批单的 id ⇒ 多步下会留下残留
+⇒ 一直挂在审批中心 ⇒ 污染后面所有「审批中心是空的」类断言 ⇒ 改成**按任务标题扫**。
+
+⚠️ **`frontend/e2e/**` 不在 `tsconfig` 的编译面** ⇒ `npm run build`（只编译 `src/`）
+**发现不了**这里的错 ⇒ 改完必须单独跑一次：
+`npx tsc --noEmit --target es2022 --module esnext --moduleResolution bundler --skipLibCheck --types node e2e/*.ts`
+
 ## 11. 全真链路档（`test_e2e_fullstack.py`，marker=`fullstack`）
 
 **它补的是哪一层**：`tests_e2e` 的全部前提是**没有外部依赖** —— conftest 关掉 WeKnora、跳过模型预热，`/api/health` 报 **503 + degraded**（2026-10-22 起：依赖降级不再回 200，见批次 7-G / E-9）。正因如此，它在 CI 上稳定，但也因此**看不见依赖真在环时的行为**。

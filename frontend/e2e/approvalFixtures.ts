@@ -42,7 +42,7 @@
 
 import { existsSync, readFileSync } from 'node:fs'
 import type { APIRequestContext } from '@playwright/test'
-import { apiGet, apiGetWithToken, apiPostWithToken } from './api'
+import { adminToken, apiGet, apiGetWithToken, apiPostWithToken } from './api'
 
 /**
  * ⭐ 离线档口令 —— 假 LLM 据此调工单工具。
@@ -159,13 +159,19 @@ export interface PendingApproval {
  *
  * @param token **发起人**的 token（必须是 editor 之类的非审批角色 ——
  *   理由见文件头）。
+ * @param approverToken **读待批列表**用的 token（默认 admin）——
+ *   ⭐ `GET /api/approvals` 要 `action:approve` 权限 ⇒ **只有审批人**能列；
+ *   发起人拿自己的 token 去列会拿到 **403**
+ *   （症状极像"审批单没出现"，实测 2026-12-08 转正时踩到）。
+ *   ⇒ **建任务 / 跑任务**用发起人 token，**读列表**用审批人 token ——
+ *   这两件事本来就不该是同一个角色。
  *
  * 流程: 建任务（派给 IT 服务台）→ 跑它 → 等审批单出现。
  * ⚠️ 跑任务要真的进 harness（LLM + 领域工具），本机降级档几十秒 ⇒ 超时给到 5 分钟。
  */
 export async function createPendingApproval(
   request: APIRequestContext,
-  opts: { token: string; title: string },
+  opts: { token: string; title: string; approverToken?: string },
 ): Promise<PendingApproval> {
   if (!HARNESS_TICKET_TOKEN) {
     throw new Error(
@@ -203,12 +209,14 @@ export async function createPendingApproval(
   }
 
   // 等审批单出现在待批列表里
+  // ⭐ 读列表用**审批人**的 token（发起人没有 `action:approve` ⇒ 403）
+  const approverToken = opts.approverToken ?? adminToken()
   const deadline = Date.now() + 120_000
   while (Date.now() < deadline) {
     const body = await apiGetWithToken<{ approvals: ApprovalRow[] } | ApprovalRow[]>(
       request,
       '/api/approvals?status_filter=pending',
-      opts.token,
+      approverToken,
     )
     const rows = Array.isArray(body) ? body : (body?.approvals ?? [])
     const hit = rows.find((a) => a.task_id === task.task_id)
@@ -224,4 +232,36 @@ export async function createPendingApproval(
     await new Promise((r) => setTimeout(r, 500))
   }
   throw new Error(`任务 ${task.task_id} 的审批单 120s 内未出现`)
+}
+
+/**
+ * ⭐⭐ 这条任务**当前还挂着**的待批审批单 id（按任务标题精确过滤）。
+ *
+ * 为什么必须走**接口**而不是数界面上的行：
+ *   界面行数在列表刷新那一瞬可能是空的 ⇒ 拿它当循环条件会**随机早退**
+ *   （早退 ⇒ 任务卡在"等审批" ⇒ 后面那条断言必红，而病因看着像产品坏了）。
+ *   —— 与 `taskflow.spec.ts` 同款判据（同源，不是各写一份）。
+ *
+ * ⭐⭐ 为什么需要这个函数（多步 harness）：
+ *   harness 的计划有多步（假 LLM 的计划是两步），每一步都可能停在风险闸上
+ *   ⇒ **批准第 1 条之后，第 2 步会再停一次** ⇒ 同一个任务标题下先后出现
+ *   审批单 #1、#2 ⇒ 「按标题找那一行并断言它消失」**必然不成立**。
+ *   ⇒ 用例必须**逐条批**，批到「这个标题下没有待批单了」为止。
+ *
+ * @param title 任务标题（后端 JOIN 出来的 task_title，与界面显示的是同一个值）
+ * @param approverToken 读列表用的**审批人** token（默认 admin —— `action:approve`）
+ */
+export async function pendingApprovalIds(
+  request: APIRequestContext,
+  title: string,
+  approverToken?: string,
+): Promise<number[]> {
+  const token = approverToken ?? adminToken()
+  const body = await apiGetWithToken<{ approvals: ApprovalRow[] } | ApprovalRow[]>(
+    request,
+    '/api/approvals?status_filter=pending',
+    token,
+  )
+  const rows = Array.isArray(body) ? body : (body?.approvals ?? [])
+  return rows.filter((a) => a.task_title === title).map((a) => a.id)
 }
