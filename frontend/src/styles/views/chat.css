@@ -754,6 +754,30 @@
   color: var(--text-inverse);
 }
 
+/* ============================================================
+   ChatWindow.tsx —— 输入框容器 (2026-12-09 视觉重构 · 批次 2)
+   ------------------------------------------------------------
+   ⭐ 为什么要接管 .ant-sender 本体:
+     Sender 属 @ant-design/x, **不在 antd 的 token 体系里** ⇒ antdTheme 配不到它
+     ⇒ 它的边框色/圆角/底色是组件自带的默认件, 与场内的冷灰发丝边不是同一套
+     (同一屏里出现两种灰、两种圆角, 正是"拼装感"的来源)。
+   ⭐ 只改**外观三件套** (圆角 / 描边 / 底色), 不碰 padding、height、宽度 ——
+     输入框的几何有浏览器级断言 (空态三块左缘轴、FAB 不压发送键), 不在本轮动。
+   ⚠️ 权重: .chat-composer .ant-sender (0,2,0) 胜过组件自带的 .ant-sender (0,1,0)。
+   ============================================================ */
+.chat-composer .ant-sender,
+.chat-stopped-banner .ant-sender {
+  border-radius: var(--radius-xl);
+  border-color: var(--border-default);
+  background: var(--bg-canvas);
+}
+
+/* 聚焦: 描边换成焦点色 (与全站 :focus-visible 同一 token) */
+.chat-composer .ant-sender:focus-within,
+.chat-stopped-banner .ant-sender:focus-within {
+  border-color: var(--border-focus);
+}
+
 /* ThinkingProcess.tsx */
 .chat-thinking-actor-name
 {

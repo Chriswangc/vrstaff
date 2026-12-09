@@ -307,9 +307,13 @@
   margin: 0;
   padding: var(--space-3) 16px 4px;
   font-size: var(--text-xs);
-  font-weight: 600;
+  /* ⭐ 2026-12-09 视觉重构 (批次 2): 组标题弱化一档 (600 → 500, 次要色 → 三级色)。
+     左栏的主角是**条目文字**, 组标题只负责"分堆"; 之前 600 的字重让它与条目
+     抢注意力, 一栏里出现两种"像正文"的字。竖线锚与间距不变 ⇒ 层级靠位置与
+     留白, 不靠字重。 */
+  font-weight: 500;
   letter-spacing: 0.02em;
-  color: var(--text-secondary);
+  color: var(--text-tertiary);
   border-left: 2px solid var(--border-default);
   user-select: none;
 }
@@ -350,10 +354,23 @@
   color: var(--text-primary);
 }
 
+/* ⭐ 2026-12-09 视觉重构 (批次 2): 激活态的底色从 --brand-soft 改成 --bg-active。
+   理由不是"去彩色" —— 品牌色本来就是近黑冷灰, 软底是中性的; 真正的问题是
+   **可辨性**: --brand-soft 是 8% 的品牌色, 落在白栏上约 #EFEFF0, 与悬停面
+   --bg-hover (#EEF1F4) 几乎同色 ⇒ 选中态与悬停态只差一条 2px 竖条,
+   鼠标扫过左栏时"哪个是当前页"会跟着闪。
+   ⇒ 改用深一档的 --bg-active: 三态可辨 —— 静默(透明) / 悬停(--bg-hover)
+     / 选中(--bg-active), 且三者都是中性面, 不引入任何新色相。 */
 .rail-item-active {
-  background: var(--brand-soft);
-  border-left-color: var(--brand);
+  background: var(--bg-active);
+  border-left-color: var(--brand-text);
   color: var(--text-primary);
+}
+
+/* 选中项 hover 不回退成更浅的悬停面 —— 否则鼠标一移上去"选中"就消失了。
+   ⚠️ 权重: `.rail-item:hover` 与本条同为 (0,2,0) ⇒ 必须写在它**之后**才赢。 */
+.rail-item-active:hover {
+  background: var(--bg-active);
 }
 
 .rail-item-collapsed {
@@ -458,8 +475,12 @@
   padding: 0 var(--space-4) 0 12px;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-full);
-  background: var(--bg-glass);
-  backdrop-filter: blur(8px);
+  /* ⭐ 2026-12-09 视觉重构 (批次 2): 去掉玻璃拟态 —— 此前是 --bg-glass (0.92 白)
+     + backdrop-filter: blur(8px)。半透明 + 模糊在**浅灰画布**上读不出"通透",
+     只读出一层发雾的灰, 而模糊本身是这套界面里唯一一处"材质特效", 与其余
+     全是实色 + 发丝边的语言不是一路。
+     ⇒ 改实底 --bg-canvas: 层级仍然由 1px 描边 + 浮层投影承担, 不靠材质。 */
+  background: var(--bg-canvas);
   color: var(--text-primary);
   font: inherit;
   font-size: var(--text-sm);
