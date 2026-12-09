@@ -113,7 +113,7 @@ export default function RoleManager() {
   }
 
   const columns = [
-    { title: '角色名', dataIndex: 'name', key: 'name', render: (name: string, r: AdminRole) => <Space>{name}{r.is_system && <SemanticTag tone="var(--brand-text)">系统</SemanticTag>}</Space> },
+    { title: '角色名', dataIndex: 'name', key: 'name', render: (name: string, r: AdminRole) => <Space>{name}{r.is_system && <SemanticTag tone="var(--brand-text)" variant="dot">系统</SemanticTag>}</Space> },
     { title: '描述', dataIndex: 'description', key: 'description' },
     { title: '权限数', key: 'permCount', render: (_: any, r: AdminRole) => r.permissions.length },
     {

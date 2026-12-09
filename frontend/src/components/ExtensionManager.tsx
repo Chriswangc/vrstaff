@@ -87,7 +87,7 @@ export default function ExtensionManager() {
           <Space>
             <strong>{name}</strong>
             {r.builtin && (
-              <SemanticTag tone="var(--brand-text)" className="fe-tag-flush">
+              <SemanticTag tone="var(--brand-text)" className="fe-tag-flush" variant="dot">
                 内置
               </SemanticTag>
             )}
@@ -109,7 +109,7 @@ export default function ExtensionManager() {
         roles && roles.length ? (
           <Space size={4} wrap>
             {roles.map((role) => (
-              <SemanticTag key={role} tone="var(--accent-cyan)" className="fe-tag-flush">
+              <SemanticTag key={role} tone="var(--accent-cyan)" className="fe-tag-flush" variant="dot">
                 {role}
               </SemanticTag>
             ))}
@@ -242,7 +242,7 @@ export default function ExtensionManager() {
                     <div className="admin-extension-tools-title">可用工具</div>
                     <Space size={4} wrap>
                       {testResult.data.tools.map((t) => (
-                        <SemanticTag key={t} tone="var(--accent-violet)">
+                        <SemanticTag key={t} tone="var(--accent-violet)" variant="dot">
                           {t}
                         </SemanticTag>
                       ))}

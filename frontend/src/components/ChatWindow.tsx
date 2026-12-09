@@ -368,6 +368,7 @@ function SourcesPanel({ sources, hidden }: { sources: SourceItem[]; hidden?: num
             <SemanticTag
               tone={relevanceTone(s.score)}
               className="fe-tag-cap"
+              variant="dot"
             >
               {s.score > 0 ? `相关度 ${s.score.toFixed(2)}` : '来源'}
             </SemanticTag>

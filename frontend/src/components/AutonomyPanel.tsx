@@ -232,7 +232,7 @@ export default function AutonomyPanel() {
       <div className="workforce-switch-row" data-testid="autonomy-switches">
         {Object.entries(SWITCH_LABELS).map(([key, label]) => (
           <span key={key} data-testid={`autonomy-switch-${key}`}>
-            <SemanticTag tone="var(--accent-cyan)">
+            <SemanticTag tone="var(--accent-cyan)" variant="dot">
               {label}: {boolLabel(switches[key], switchesDegraded, '开', '关')}
             </SemanticTag>
           </span>
@@ -418,7 +418,7 @@ export default function AutonomyPanel() {
           columns={[
             { title: '标题', dataIndex: 'title', render: (v: string) => <span className="workforce-obs-mono-cell">{v}</span> },
             { title: '状态', dataIndex: 'status', width: 130, render: (v: string, row: { is_active: boolean }) => (
-              <SemanticTag tone={row.is_active ? 'var(--accent-cyan)' : 'var(--text-secondary)'}>{v}</SemanticTag>
+              <SemanticTag tone={row.is_active ? 'var(--accent-cyan)' : 'var(--text-secondary)'} variant="dot">{v}</SemanticTag>
             ) },
             { title: '受理员工', dataIndex: 'employee_id', width: 110 },
             { title: '创建时间', dataIndex: 'created_at', width: 180, render: (v: string) => (v ?? '').replace('T', ' ').slice(0, 19) },

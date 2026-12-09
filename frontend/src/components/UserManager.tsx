@@ -163,7 +163,7 @@ export default function UserManager() {
         <Space size={4} wrap>
           {r.roles.map(rid => {
             const role = roles.find(rr => rr.id === rid || rr.name === rid)
-            return <SemanticTag key={rid} tone={rid === 'role_admin' || rid === 'admin' ? 'var(--brand-text)' : 'var(--text-tertiary)'}>{role?.name || rid}</SemanticTag>
+            return <SemanticTag key={rid} tone={rid === 'role_admin' || rid === 'admin' ? 'var(--brand-text)' : 'var(--text-tertiary)'} variant="dot">{role?.name || rid}</SemanticTag>
           })}
         </Space>
       ),

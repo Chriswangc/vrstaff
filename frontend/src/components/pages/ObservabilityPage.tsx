@@ -380,7 +380,7 @@ function GoldenSetPanel() {
         columns={[
           { title: 'ID', dataIndex: 'id', width: 70, render: (v: string) => <span className="workforce-obs-mono-cell">{v}</span> },
           { title: '问题', dataIndex: 'question' },
-          { title: '期望意图', dataIndex: 'expected', width: 110, render: (v: string) => <SemanticTag tone="var(--accent-cyan)">{v}</SemanticTag> },
+          { title: '期望意图', dataIndex: 'expected', width: 110, render: (v: string) => <SemanticTag tone="var(--accent-cyan)" variant="dot">{v}</SemanticTag> },
           { title: '备注', dataIndex: 'note', width: 260, render: (v: string) => <span className="workforce-obs-note">{v}</span> },
         ]}
       />

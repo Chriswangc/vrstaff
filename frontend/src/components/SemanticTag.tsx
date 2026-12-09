@@ -32,6 +32,20 @@ export interface SemanticTagProps {
   className?: string
   style?: CSSProperties
   onClick?: () => void
+  /**
+   * ⭐ 2026-12-09 视觉重构 (批次 3): 形态变体。
+   *
+   *   'solid' (默认, 现状): 彩边 + 彩字 + 彩底 —— 只留给**需要人立刻注意**的
+   *     三类: 待审批 / 失败 / 有降级(或含估算)。一屏里这类东西越少越显眼。
+   *
+   *   'dot': 6px 色点 + 中性文字, **无底无边** —— 给纯信息标签
+   *     (来源 / 角色 / 工具名 / 序号 / 分类 / 相关度)。这类标签只说"是什么",
+   *     不需要一块彩色底把读者的眼睛从正文上拉走。
+   *
+   *   ⚠️ 默认仍是 solid: 不改调用点就不会有任何行为变化 —— 降级是**逐处**的
+   *     语义判断, 不是全局开关 (全局换掉会把"待审批"也一起弱化, 那是事故)。
+   */
+  variant?: 'solid' | 'dot'
 }
 
 /**
@@ -46,7 +60,7 @@ export interface SemanticTagProps {
  */
 export const SemanticTag = forwardRef<HTMLSpanElement, SemanticTagProps>(
   function SemanticTag(
-    { tone, children, tintPercent = 10, icon, title, className, style, onClick },
+    { tone, children, tintPercent = 10, icon, title, className, style, onClick, variant = 'solid' },
     ref,
   ) {
     // ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-a): 声明住在样式层
@@ -61,7 +75,7 @@ export const SemanticTag = forwardRef<HTMLSpanElement, SemanticTagProps>(
         ref={ref}
         icon={icon}
         title={title}
-        className={`fe-semantic${className ? ` ${className}` : ''}`}
+        className={`fe-semantic${variant === 'dot' ? ' fe-semantic-dot' : ''}${className ? ` ${className}` : ''}`}
         onClick={onClick}
         style={merged}
       >

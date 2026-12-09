@@ -47,8 +47,8 @@ const MAX_INLINE_SITE = 60
 const REGISTERED_LOCAL_MERGES: Record<string, string> = {
   'components/CodePane.tsx:42':
     'CodePane 的 style prop 是**调用方透传** (外部要临时加一条样式); 静态那半已在样式层 (.fe-code-max-h / .code-block-*), 运行时那半是 --fe-max-height',
-  'components/SemanticTag.tsx:66':
-    'SemanticTag 的 style prop 同上 (调用方透传); 静态那半已在样式层 (.fe-semantic), 运行时那半是 --fe-tone / --fe-tint',
+  'components/SemanticTag.tsx:80':
+    'SemanticTag 的 style prop 同上 (调用方透传); 静态那半已在样式层 (.fe-semantic / .fe-semantic-dot), 运行时那半是 --fe-tone / --fe-tint (2026-12-09 批次 3 加 variant 后行号 66 → 80)',
   'components/StatusDot.tsx:59':
     'StatusDot 的 style prop 同上; 静态那半已在样式层 (.fe-status-dot / .fe-size / .fe-bg / .fe-border), 运行时那半是状态色与尺寸',
 }

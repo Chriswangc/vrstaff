@@ -637,6 +637,32 @@
   color: var(--fe-tone);
 }
 
+/* ⭐ 2026-12-09 视觉重构 (批次 3): dot 变体 —— 色点 + 中性文字, 无底无边。
+   ⭐ 为什么要有它: 彩底徽标一屏里超过三四个, 读者的眼睛就没有"该看哪"的
+     优先级了 —— 满屏都是重点等于没有重点。dot 变体把**纯信息**标签
+     (来源 / 角色 / 工具名 / 序号 / 分类) 的颜色收进一枚 6px 的点, 文字回中性,
+     于是彩色底只剩"需要人立刻注意"的那几类 (待审批 / 失败 / 有降级)。
+   ⚠️ 必须写在 .ant-tag.fe-semantic **之后**: 两者同为 (0,2,0), 靠顺序赢。 */
+.ant-tag.fe-semantic-dot
+{
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-secondary);
+  padding-inline: 0;
+}
+
+.ant-tag.fe-semantic-dot::before
+{
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: var(--space-2);
+  border-radius: 50%;
+  background: var(--fe-tone);
+  vertical-align: middle;
+}
+
 /* 头像右下角的状态点。
    ⚠️ 这里**不**声明 box-shadow —— 忙态的辉光来自 .status-ring-live
    (tokens.css), 在这里声明会把辉光顶掉 (同特异性, 后导入者赢)。 */

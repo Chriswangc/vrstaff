@@ -501,7 +501,7 @@ export default function GraphView({ filter: externalFilter, onToggleFilter }: Gr
           <>
             {/* ⚠️ 分类标签走 SemanticTag: 把 hex 塞给 antd Tag 的 color prop 会走
                "自定义色"反色逻辑 —— 浅底上就是深底白字, 可读性直接崩掉。 */}
-            <SemanticTag tone={colors.labels[detail.label] || cssToken('--text-tertiary', tokens.textTertiary)}>
+            <SemanticTag tone={colors.labels[detail.label] || cssToken('--text-tertiary', tokens.textTertiary)} variant="dot">
               {LABEL_NAMES[detail.label] || detail.label}
             </SemanticTag>
             <div className="knowledge-graph-attrs">

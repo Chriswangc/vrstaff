@@ -103,7 +103,7 @@ export default function RetrievalConfigDrawer() {
               自定义角色在 user.roles 里是 id, 直接渲染就是把内部标识摊给读者
               (与 8-N 修掉的"审批发起人显示裸 id"同族)。 */}
           {(user?.roles ?? []).map((r) => (
-            <SemanticTag key={r} tone="var(--brand-text)">
+            <SemanticTag key={r} tone="var(--brand-text)" variant="dot">
               {roleLabel(user, r)}
             </SemanticTag>
           ))}
