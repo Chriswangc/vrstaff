@@ -199,6 +199,9 @@ def _ensure_tables():
             ("perm_task_create", "task:create", "创建任务", "task"),
             ("perm_action_approve", "action:approve", "审批动作", "action"),
             ("perm_action_execute", "action:execute", "执行动作", "action"),
+            # ⭐ 自定义工作流的管理权（与 rbac.py 的常量同源 ——
+            #   两处都要有, 否则权限矩阵 UI 里勾了也不生效）。
+            ("perm_workflow_manage", "workflow:manage", "管理工作流", "task"),
         ]
         perm_id_by_code: dict[str, str] = {}
         for pid, code, desc, cat in perms:

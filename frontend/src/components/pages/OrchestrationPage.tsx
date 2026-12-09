@@ -20,6 +20,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Button, Segmented, Table, Tooltip } from 'antd'
 import { ReloadOutlined, AuditOutlined } from '@ant-design/icons'
 import WorkforceView from '../WorkforceView'
+import WorkflowsPanel from './WorkflowsPanel'
 import SemanticTag from '../SemanticTag'
 import PageEmpty from '../PageEmpty'
 import CodePane from '../CodePane'
@@ -36,8 +37,12 @@ import type { TaskActionItem, TaskEventItem, TaskStatus } from '../../api/tasks'
  * ⭐ 页签值取自 views.ts::CANVAS_TAB_VIEWS —— 深链 view id 与页签 value
  *   **同源**。两处各写一份字面量, 页签一改名深链就静默失效
  *   (表现: 跳过去了但页签没激活)。
+ *
+ * ⚠️ 'workflows' **不是** view id —— 它是编排页内的一个页签,
+ *   没有独立深链 (jumpToView 跳不到它) ⇒ 不进 views.ts 的 View 联合,
+ *   也就不会撞「可达集合 ≡ VIEWS ≡ EXPECTED_VIEWS」三方相等那条红线。
  */
-type OrchestrationTab = 'audit' | typeof CANVAS_TAB_VIEWS.orchestration
+type OrchestrationTab = 'audit' | 'workflows' | typeof CANVAS_TAB_VIEWS.orchestration
 
 interface Props {
   /**
@@ -64,6 +69,7 @@ export default function OrchestrationPage({ initialTab = 'audit' }: Props) {
           onChange={(v) => setTab(v as OrchestrationTab)}
           options={[
             { value: 'audit', label: 'ActionBus 审计流水' },
+            { value: 'workflows', label: '工作流' },
             { value: CANVAS_TAB_VIEWS.orchestration, label: '任务台' },
           ]}
         />
@@ -79,12 +85,14 @@ export default function OrchestrationPage({ initialTab = 'audit' }: Props) {
             **已经不成立**的事 ⇒ 改成**实时算**: 态数 = 状态标签表的条目数
             (与后端状态机同一份取值)。 */}
         {tab === 'audit' && '所有副作用的唯一收口点: 幂等键 sha256(task|step|tool|args) · 四档风险 · 双闸'}
+        {tab === 'workflows' && '自己编步骤清单 · 建任务时选中它就按这套步骤跑（不再由模型现编计划）'}
         {tab === CANVAS_TAB_VIEWS.orchestration &&
           `任务 ${taskStatusCount} 态状态机 · 审批是独立资源`}
       </div>
 
       <div className="workforce-orch-body">
         {tab === 'audit' && <ActionBusAuditPanel />}
+        {tab === 'workflows' && <WorkflowsPanel />}
         {tab === CANVAS_TAB_VIEWS.orchestration && <WorkforceView initialTab="tasks" />}
       </div>
     </div>

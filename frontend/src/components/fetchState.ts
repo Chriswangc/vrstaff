@@ -190,6 +190,13 @@ export const FETCH_STATE_CONSUMERS: FetchStateConsumer[] = [
   { file: 'components/TeamManager.tsx', label: '管理台 · 团队表', kind: 'error' },
   { file: 'components/pages/ObservabilityPage.tsx', label: '观测页 · trace 汇总', kind: 'degraded' },
   {
+    // ⭐ 自定义工作流模式: 编排页「工作流」页签的列表 ——
+    //   列表取不到 ⇒ 必须明说「取不到」, 不能说成「还没有工作流」。
+    file: 'components/pages/WorkflowsPanel.tsx',
+    label: '编排页 · 工作流列表',
+    kind: 'error',
+  },
+  {
     // ⭐ 2026-11-23 批次 P2-5: 「最近运行」列表 —— 后端 degraded 时返回
     //   `{traces: [], degraded: true}` ⇒ 与「一次都没跑过」在数据上完全一样 ⇒
     //   必须明说「取不到」(批次 8-T 同款纪律)。
@@ -253,6 +260,18 @@ export const FETCH_STATE_EXEMPT_EMPTY_FILES: FetchStateExemption[] = [
   //   不做任何数据判定（判定在各消费点的 fetchPhase / fetchPhase === 'empty'）,
   //   与 FetchNotice 同款豁免理由: 渲染出口, 不是断言点。
   { file: 'components/PageEmpty.tsx', reason: '真空态渲染出口 —— 判定在各消费点, 不在此处' },
+  {
+    // ⭐⭐⭐ 2026-12-09: 「计划步骤」卡（任务台 + 员工工作台共用一份组件）。
+    //   它声明了空态（`emptyText: '没有步骤'`）⇒ 必须登记, 否则反向守卫红。
+    //   ⭐ 为什么**豁免**而不是登记为消费点:
+    //   计划步骤**随任务行一起到达**（`plan_json` 在任务对象里）⇒
+    //   **没有独立接口** ⇒ 不存在「取不到」这个状态 ⇒ 「没有步骤」= 真的没有。
+    //   ⚠️ 但「计划字段坏了」是另一回事 ⇒ 卡里**单独**渲染「计划读不出来」
+    //   （parsePlanSteps 返回可判别的两种结果）⇒ 故障不会被说成「没有」。
+    file: 'components/PlanStepsCard.tsx',
+    reason:
+      '计划步骤随任务行一起到达（plan_json 在任务对象里）⇒ 没有独立接口 ⇒ "没有步骤" = 真的没有，不存在"取不到"；坏字段单独渲染「计划读不出来」',
+  },
   { file: 'App.tsx', reason: '失败态本身就是这个 Empty (应用级错误页)' },
   { file: 'components/CitationQualityPanel.tsx', reason: '空态写的是「引用数据不可用」—— 已经是失败态' },
   { file: 'components/LlmCostPanel.tsx', reason: '已登记为消费点' },

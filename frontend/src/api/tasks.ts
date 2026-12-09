@@ -40,6 +40,14 @@ export interface TaskItem {
   created_at: string
   updated_at: string
   finished_at: string | null
+  /**
+   * ⭐ 自定义工作流模式：任务绑的工作流 id（空 = 自动计划）。
+   *
+   * ⚠️ 它与 `plan_json` **不是一回事**：绑定关系是"用了哪套步骤"，
+   *   而 plan_json 是"这次执行到哪儿了"（每步状态都在里面）。
+   */
+  workflow_id?: string
+  workflow_version?: number
 }
 
 export interface TaskActionItem {
@@ -295,6 +303,8 @@ export async function createTask(data: {
   acceptance_criteria?: string
   employee_id: string
   source?: string
+  /** ⭐ 自定义工作流（可选）—— 给了就进「工作流模式」: 按这套步骤跑。 */
+  workflow_id?: string
 }) {
   return request<TaskItem>('/tasks', {
     method: 'POST',

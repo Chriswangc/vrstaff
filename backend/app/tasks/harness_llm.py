@@ -326,6 +326,20 @@ def _tool_descriptions(tools: Sequence[BaseTool]) -> list[dict]:
     return [{"name": t.name, "description": (t.description or "")[:200]} for t in tools]
 
 
+def _current_step_instructions(ctx: StepContext) -> str:
+    """当前步的「执行说明」段落（自定义工作流模式）。
+
+    ⭐ 为什么**只给当前步**: 把全部步骤的说明都罗列出来, 工作者会把别的
+    步的指令当成本步的动作 ⇒ 反而更危险。
+    ⭐ 为什么没有也**保留这一段**（写 "(无)"）: 段落本身恒在 ⇒ 工作者不会
+    因为"这轮没有这一段"而怀疑提示词被截断; 初始化器出的计划没有
+    instructions ⇒ 这一段是 "(无)", **既有行为逐字不变**。
+    """
+    step = ctx.plan.step(ctx.current_index)
+    text = (getattr(step, "instructions", "") or "").strip()
+    return f"本步执行说明：{text or '(无)'}"
+
+
 def worker_step(
     *,
     ctx: StepContext,
@@ -387,6 +401,8 @@ def worker_step(
                 + ("\n".join(f"- {n}" for n in ctx.notes) if ctx.notes else "- (无)")
                 + "\n\n"
                 + ctx.progress_text()
+                + "\n\n"
+                + _current_step_instructions(ctx)
                 + "\n\n可用工具："
                 + ", ".join(t.name for t in tools)
             )

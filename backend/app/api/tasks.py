@@ -32,6 +32,8 @@ LangChain/LangGraph 抽象映射:
 
 from __future__ import annotations
 
+import json
+
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
@@ -89,6 +91,9 @@ class CreateTaskRequest(BaseModel):
     source: str = Field(default="manual", description="manual | event | schedule")
     parent_task_id: str | None = None
     conversation_id: str | None = None
+    #: ⭐ 自定义工作流（可选）—— 给了就进「工作流模式」:
+    #:   计划 = 建任务这一刻**冻结**的工作流步骤（跳过初始化器 LLM）。
+    workflow_id: str | None = Field(default=None, description="自定义工作流 id（可选）")
 
 
 class DecideApprovalRequest(BaseModel):
@@ -141,6 +146,11 @@ def create_task(
        允许外部指定就等于允许外部跳过"先规划再执行"。
     """
     repo.ensure_schema()
+    workflow_id = (body.workflow_id or "").strip()
+    workflow_version: int | None = None
+    workflow_snapshot_json = ""
+    if workflow_id:
+        workflow_id, workflow_version, workflow_snapshot_json = _freeze_workflow(workflow_id)
     task_id = repo.create_task(
         title=body.title,
         goal=body.goal,
@@ -150,10 +160,51 @@ def create_task(
         created_by=user.id,
         parent_task_id=body.parent_task_id,
         conversation_id=body.conversation_id,
+        workflow_id=workflow_id or None,
+        workflow_version=workflow_version,
+        workflow_snapshot_json=workflow_snapshot_json,
     )
     created = repo.get_task(task_id)
     assert created is not None, "刚建的任务不可能查不到 (除非被并发删除)"
     return created
+
+
+def _freeze_workflow(workflow_id: str) -> tuple[str, int, str]:
+    """工作流 → 建任务时**冻结**的快照（工作流模式的那一半）。
+
+    ⭐ 三道闸（顺序固定）:
+      ① **存在且属于当前激活包** ⇒ 否则 404（不泄露"别的包有没有这个 id"）;
+      ② **启用中** ⇒ 否则 409（停用的工作流不该再被新任务选中）;
+      ③ 步骤**合法** ⇒ 用定义自己的校验口径再确认一次（库里可能被手改坏）。
+    ⭐ 冻结后, 工作流之后的编辑/停用/删除都**不影响**这个任务。
+    """
+    from app.packs.runtime import active_pack_id
+    from app.tasks.workflow import defn_from_row, snapshot_of, validate_workflow
+
+    row = repo.get_workflow(workflow_id)
+    if row is None or (row.get("pack_id") or "") != active_pack_id():
+        raise HTTPException(status_code=404, detail="工作流不存在")
+    if not row.get("active"):
+        raise HTTPException(status_code=409, detail="工作流已停用, 不能用于新建任务")
+    defn = defn_from_row(row)
+    checked, problems = validate_workflow(
+        {
+            "name": defn.name,
+            "description": defn.description,
+            "default_employee_id": defn.default_employee_id,
+            "steps": defn.to_dict()["steps"],
+        },
+        pack_id=defn.pack_id,
+        version=defn.version,
+        active=defn.active,
+    )
+    if checked is None:
+        raise HTTPException(
+            status_code=422,
+            detail={"message": "工作流定义不合法", "problems": problems},
+        )
+    snapshot = snapshot_of(checked)
+    return workflow_id, checked.version, json.dumps(snapshot, ensure_ascii=False)
 
 
 @router.get("/tasks")

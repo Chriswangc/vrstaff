@@ -831,6 +831,7 @@ from app.api import profile as profile_api
 from app.api import settings as settings_api
 from app.api import tasks as tasks_api
 from app.api import traces as traces_api
+from app.api import workflows as workflows_api
 
 app.include_router(chat.router)
 app.include_router(conversation.router)
@@ -846,6 +847,8 @@ app.include_router(dashboard_api.router)
 app.include_router(traces_api.router)
 # 数字员工任务域 (Slice 6): 任务 CRUD + 动作审计 + 审批中心
 app.include_router(tasks_api.router)
+# ⭐ 自定义工作流（用户自己编的步骤清单 → 指派给某个 agent 任务执行）
+app.include_router(workflows_api.router)
 # 空态展示文案（欢迎语 + 快捷推荐词）—— 领域文案由 DomainProfile 下发,
 # 前端不再持有 IT 专用措辞。放在最后注册, 与业务 router 无耦合。
 app.include_router(profile_api.router)

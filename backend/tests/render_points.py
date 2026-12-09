@@ -771,8 +771,11 @@ def snapshot_claim_violations(
 # ============================================================
 
 #: 权限码的"域"白名单 —— 取自后端权限目录的域前缀, 避免把普通字符串误判成权限码。
+#: ⭐ `workflow` 是自定义工作流模式新增的域（`workflow:manage`）。
+#:   ⚠️ 域白名单**必须**跟着后端权限目录一起长 —— 否则新权限码在前端
+#:   根本扫不到 ⇒ "新增能力门控点必须登记"这条纪律对新域**失效**。
 PERMISSION_CODE_RE = re.compile(
-    r"""['"](?P<code>(?:doc|user|role|team|audit|task|action):[a-z:]+)['"]"""
+    r"""['"](?P<code>(?:doc|user|role|team|audit|task|action|workflow):[a-z:]+)['"]"""
 )
 
 
@@ -851,6 +854,9 @@ GATE_FILES: dict[str, tuple[str, ...]] = {
         "views.ts",
         "components/WorkforceView.tsx",
         "components/EmployeeWorkspace.tsx",
+        # ⭐ 自定义工作流模式: 工作流面板用 `workflow:manage` 做写入门控
+        #   ⇒ 它**成了**一个门控点 ⇒ 按 8-O 的规矩必须登记进来。
+        "components/pages/WorkflowsPanel.tsx",
     ),
 }
 
@@ -963,6 +969,9 @@ FAMILIES: dict[str, Family] = {
             "components/MessageDock.tsx",
             "components/NotificationDrawer.tsx",
             "components/WorkforceView.tsx",
+            # ⭐ 自定义工作流模式: 工作流面板的「默认员工」列读的是**同一份名册**
+            #   ⇒ 它是 employees 族的一个渲染点 ⇒ 必须登记（清单 ≠ 覆盖的教训）。
+            "components/pages/WorkflowsPanel.tsx",
             "shell/ModuleRail.tsx",
             "shell/StationRailGroup.tsx",
         ),

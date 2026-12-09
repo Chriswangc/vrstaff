@@ -70,7 +70,13 @@ _SCHEMA = (
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
         finished_at TEXT,
-        due_at TEXT
+        due_at TEXT,
+        -- ⭐ 自定义工作流模式: 用了哪个工作流（第几版）+ 冻结的步骤快照。
+        --   ⚠️ 这三列也出现在下面的**幂等补列**里 —— 新库走 CREATE TABLE,
+        --   存量库走 ALTER TABLE（CREATE TABLE IF NOT EXISTS 不补列）。
+        workflow_id TEXT,
+        workflow_version INTEGER,
+        workflow_snapshot_json TEXT NOT NULL DEFAULT ''
     )
     """,
     """
@@ -126,6 +132,23 @@ _SCHEMA = (
         updated_at TEXT NOT NULL
     )
     """,
+    # ⭐ 自定义工作流（用户自己编的步骤清单）。按 pack_id 隔离 —— 任务库是
+    #   **全局单库**（settings.SQLITE_PATH），不按包隔离 ⇒ 隔离责任在这里。
+    """
+    CREATE TABLE IF NOT EXISTS workflows (
+        workflow_id TEXT PRIMARY KEY,
+        pack_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        steps_json TEXT NOT NULL DEFAULT '[]',
+        default_employee_id TEXT NOT NULL DEFAULT '',
+        version INTEGER NOT NULL DEFAULT 1,
+        active INTEGER NOT NULL DEFAULT 1,
+        created_by TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )
+    """,
 )
 
 _ORG_FACT_COLS = "subject, content, source_task_id, created_at, updated_at"
@@ -141,6 +164,11 @@ _INDEXES = (
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_actions_idem ON task_actions(idempotency_key)",
     # 定时巡检走 (status, due_at)
     "CREATE INDEX IF NOT EXISTS idx_tasks_due ON tasks(status, due_at)",
+    # ⭐ 自定义工作流: 列当前包的定义（含停用的, 管理页要显示"已停用"）
+    "CREATE INDEX IF NOT EXISTS idx_workflows_pack ON workflows(pack_id, active)",
+    # ⚠️ `idx_tasks_workflow` **不能**放在这里 —— 它依赖 tasks.workflow_id,
+    #   而存量库上那列要等下面的 ALTER 补出来 ⇒ 索引会先炸。
+    #   ⇒ 它在 ensure_schema 的补列**之后**建（见该函数）。
 )
 
 #: executescript 用的合并 DDL。execute(<循环变量>) 的形状会被安全门禁判为
@@ -156,7 +184,11 @@ _SCHEMA_SQL = (
 _TASK_COLS = (
     "task_id, title, goal, acceptance_criteria, employee_id, source, created_by, "
     "parent_task_id, status, plan_json, result_json, conversation_id, "
-    "created_at, updated_at, finished_at, due_at"
+    "created_at, updated_at, finished_at, due_at, "
+    # ⭐ 自定义工作流模式: 任务用了哪个工作流（第几版）+ 冻结的步骤快照。
+    #   快照独立成列（不塞进 plan_json）⇒ 保持"计划只在 PLANNING 落库"
+    #   这条既有不变量（建任务时 plan_json 仍是 {}）。
+    "workflow_id, workflow_version, workflow_snapshot_json"
 )
 _EVENT_COLS = "id, task_id, from_status, to_status, actor, reason, created_at"
 _ACTION_COLS = (
@@ -199,23 +231,55 @@ def using_db(db_path: str) -> Iterator[None]:
         _settings.SQLITE_PATH = previous
 
 
+def _db_key() -> str:
+    """当前库路径（**调用时**解析 —— 与 `settings.SQLITE_PATH` 同一口径）。"""
+    return str(settings.SQLITE_PATH)
+
+
+def _raw_conn() -> sqlite3.Connection:
+    """裸连接（**不**做表结构兜底）—— `ensure_schema` 自己用它, 免得递归。"""
+    return sqlite3.connect(settings.SQLITE_PATH)
+
+
 def _conn() -> sqlite3.Connection:
     """建库连接。
 
     ⚠️ settings.SQLITE_PATH 必须在**调用时**解析。若在模块导入期取快照,
       conftest 的 _isolate_sqlite 全局守卫就改不到它, 测试会直接写生产库
       —— 这正是 test_documents_api 那条 module-identity 守卫在防的事。
+
+    ⭐⭐ 为什么连接前要**兜底建表**:
+      `tasks` 表新增了 workflow_id / workflow_version / workflow_snapshot_json
+      三列, 而 `CREATE TABLE IF NOT EXISTS` **不会**给存量表补列 ⇒ 旧库上
+      任何 SELECT 都会 "no such column"。而读路径（`get_task` / `list_tasks`）
+      不一定先调 `ensure_schema` ⇒ 新列会**在读的时候炸**。
+      ⇒ 在连接层兜底: 每个库路径**只建一次**（同族先例:
+        `employee_task_stats` / `office` / `queue` 的"不该要求调用方先建表")。
+      ⚠️ 用**路径**做键而不是全局布尔 —— `using_db()` 会换库, 全局布尔会把
+        "A 库建过了" 错记成 "B 库也建过了"。
     """
-    return sqlite3.connect(settings.SQLITE_PATH)
+    _ensure_schema_ready()
+    return _raw_conn()
 
 
 def _now() -> str:
     return datetime.now(UTC).isoformat()
 
 
+#: 已经建过表结构的库路径（按路径记账 —— `using_db()` 会换库）。
+_SCHEMA_READY: set[str] = set()
+
+
+def _ensure_schema_ready() -> None:
+    """当前库还没建过表 ⇒ 建一次（幂等）。"""
+    if _db_key() in _SCHEMA_READY:
+        return
+    ensure_schema()
+
+
 def ensure_schema() -> None:
-    """建四表 + 索引。可重复调用, 不清数据 (T5)。"""
-    conn = _conn()
+    """建表 + 索引 + 幂等补列。可重复调用, 不清数据 (T5)。"""
+    conn = _raw_conn()
     try:
         # ⚠️ 建表/建索引合并成单条 DDL 走 executescript (见 _SCHEMA_SQL 注释)
         conn.executescript(_SCHEMA_SQL)
@@ -224,16 +288,28 @@ def ensure_schema() -> None:
         #   而 ensure_schema 是幂等的, 所以这类问题只在**存量库**上出现,
         #   测试用全新临时库时永远看不到。
         #   pragma_table_info 是表值函数, 接受绑定参数 (PRAGMA 语法不接受 ?)。
-        if "due_at" not in {
-            r[0]
-            for r in conn.execute(
-                "SELECT name FROM pragma_table_info(?)", ("tasks",)
-            )
-        }:
+        existing = {
+            r[0] for r in conn.execute("SELECT name FROM pragma_table_info(?)", ("tasks",))
+        }
+        if "due_at" not in existing:
             conn.execute("ALTER TABLE tasks ADD COLUMN due_at TEXT")
+        # ⭐ 自定义工作流模式的三列（同样走幂等补列, 存量库上不会炸）
+        if "workflow_id" not in existing:
+            conn.execute("ALTER TABLE tasks ADD COLUMN workflow_id TEXT")
+        if "workflow_version" not in existing:
+            conn.execute("ALTER TABLE tasks ADD COLUMN workflow_version INTEGER")
+        if "workflow_snapshot_json" not in existing:
+            conn.execute(
+                "ALTER TABLE tasks ADD COLUMN workflow_snapshot_json TEXT NOT NULL DEFAULT ''"
+            )
+        # ⚠️ 依赖 workflow_id 的索引必须**在补列之后**建（存量库上那列刚补出来）
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_tasks_workflow ON tasks(workflow_id)"
+        )
         conn.commit()
     finally:
         conn.close()
+    _SCHEMA_READY.add(_db_key())
 
 
 def mark_due(task_id: str, due_at: str) -> bool:
@@ -359,11 +435,17 @@ def create_task(
     parent_task_id: str | None = None,
     conversation_id: str | None = None,
     status: str = "PENDING",
+    workflow_id: str | None = None,
+    workflow_version: int | None = None,
+    workflow_snapshot_json: str = "",
 ) -> str:
     """建任务, 返回 task_id。
 
     状态默认 PENDING: 任务先落地, 再由员工去规划。**不要**在这里直接置成
     EXECUTING —— 那样会绕过"先有计划再动手"这条不变量。
+
+    ⭐ `workflow_snapshot_json` = 建任务那一刻**冻结**的工作流步骤。
+      之后工作流被编辑/停用/删除, 这个任务的步骤都不变 ⇒ 已建任务不受影响。
     """
     task_id = f"task_{uuid.uuid4().hex[:16]}"
     now = _now()
@@ -374,8 +456,10 @@ def create_task(
             INSERT INTO tasks
                 (task_id, title, goal, acceptance_criteria, employee_id, source,
                  created_by, parent_task_id, status, plan_json, result_json,
-                 conversation_id, created_at, updated_at, finished_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', '{}', ?, ?, ?, NULL)
+                 conversation_id, created_at, updated_at, finished_at,
+                 workflow_id, workflow_version, workflow_snapshot_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', '{}', ?, ?, ?, NULL,
+                    ?, ?, ?)
             """,  # noqa: S608 - 列名是模块常量, 无用户输入
             (
                 task_id,
@@ -390,6 +474,9 @@ def create_task(
                 conversation_id,
                 now,
                 now,
+                workflow_id or "",
+                workflow_version if workflow_version is not None else None,
+                workflow_snapshot_json or "",
             ),
         )
         conn.commit()
@@ -1818,6 +1905,172 @@ def delete_org_facts_by_source(source_task_id: str) -> int:
         )
         conn.commit()
         return cur.rowcount
+    finally:
+        conn.close()
+
+
+# ============================================================
+# 自定义工作流（定义 CRUD —— 规则在 app/tasks/workflow.py, 这里只管落库）
+# ============================================================
+
+_WORKFLOW_COLS = (
+    "workflow_id, pack_id, name, description, steps_json, default_employee_id, "
+    "version, active, created_by, created_at, updated_at"
+)
+
+
+def _workflow_rows_to_dicts(rows: list[Any]) -> list[dict]:
+    out = _rows_to_dicts(_WORKFLOW_COLS, rows)
+    for d in out:
+        d["active"] = bool(d.get("active"))
+    return out
+
+
+def create_workflow(
+    *,
+    workflow_id: str,
+    pack_id: str,
+    name: str,
+    description: str = "",
+    steps_json: str = "[]",
+    default_employee_id: str = "",
+    created_by: str = "",
+) -> str:
+    """建一条工作流定义, 返回 workflow_id。"""
+    now = _now()
+    conn = _conn()
+    try:
+        conn.execute(
+            """
+            INSERT INTO workflows
+                (workflow_id, pack_id, name, description, steps_json,
+                 default_employee_id, version, active, created_by, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, 1, 1, ?, ?, ?)
+            """,  # noqa: S608 - 列名是模块常量, 无用户输入
+            (
+                workflow_id,
+                pack_id,
+                name,
+                description,
+                steps_json,
+                default_employee_id,
+                created_by,
+                now,
+                now,
+            ),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return workflow_id
+
+
+def get_workflow(workflow_id: str) -> dict | None:
+    """读一条工作流定义（不存在 ⇒ None）。"""
+    conn = _conn()
+    try:
+        row = conn.execute(
+            f"SELECT {_WORKFLOW_COLS} FROM workflows WHERE workflow_id = ?",  # noqa: S608
+            (workflow_id,),
+        ).fetchone()
+        d = _row_to_dict(_WORKFLOW_COLS, row)
+        if d is None:
+            return None
+        d["active"] = bool(d.get("active"))
+        return d
+    finally:
+        conn.close()
+
+
+def list_workflows(pack_id: str) -> list[dict]:
+    """列某个包的全部工作流（含停用的 —— 管理页要显示"已停用"）。"""
+    conn = _conn()
+    try:
+        rows = conn.execute(
+            f"SELECT {_WORKFLOW_COLS} FROM workflows WHERE pack_id = ? ORDER BY created_at, workflow_id",  # noqa: S608
+            (pack_id,),
+        ).fetchall()
+        return _workflow_rows_to_dicts(rows)
+    finally:
+        conn.close()
+
+
+def update_workflow(
+    workflow_id: str,
+    *,
+    name: str,
+    description: str,
+    steps_json: str,
+    default_employee_id: str = "",
+) -> bool:
+    """编辑一条工作流定义（`version` +1 ⇒ 已建任务的快照仍指向旧版, 不受影响）。
+
+    ⭐ 编辑**不动**已建任务: 任务持有的是**快照**（`workflow_snapshot_json`）。
+    """
+    conn = _conn()
+    try:
+        cur = conn.execute(
+            """
+            UPDATE workflows
+               SET name = ?, description = ?, steps_json = ?, default_employee_id = ?,
+                   version = version + 1, updated_at = ?
+             WHERE workflow_id = ?
+            """,  # noqa: S608 - 列名是模块常量, 无用户输入
+            (
+                name,
+                description,
+                steps_json,
+                default_employee_id,
+                _now(),
+                workflow_id,
+            ),
+        )
+        conn.commit()
+        return cur.rowcount == 1
+    finally:
+        conn.close()
+
+
+def set_workflow_active(workflow_id: str, active: bool) -> bool:
+    """停用 / 启用一条工作流。
+
+    ⭐ 停用只影响「**新建任务时能不能选**」; 已建/在跑的任务靠快照,
+      完全不受影响。
+    """
+    conn = _conn()
+    try:
+        cur = conn.execute(
+            "UPDATE workflows SET active = ?, updated_at = ? WHERE workflow_id = ?",
+            (1 if active else 0, _now(), workflow_id),
+        )
+        conn.commit()
+        return cur.rowcount == 1
+    finally:
+        conn.close()
+
+
+def delete_workflow(workflow_id: str) -> bool:
+    """删一条工作流（**调用方**必须先确认它没被任何任务引用）。"""
+    conn = _conn()
+    try:
+        cur = conn.execute(
+            "DELETE FROM workflows WHERE workflow_id = ?", (workflow_id,)
+        )
+        conn.commit()
+        return cur.rowcount == 1
+    finally:
+        conn.close()
+
+
+def count_tasks_using_workflow(workflow_id: str) -> int:
+    """有多少个任务引用了这个工作流（删除保护靠它）。"""
+    conn = _conn()
+    try:
+        row = conn.execute(
+            "SELECT COUNT(*) FROM tasks WHERE workflow_id = ? AND workflow_id != ''",
+            (workflow_id,),
+        ).fetchone()
+        return int(row[0]) if row else 0
     finally:
         conn.close()
 

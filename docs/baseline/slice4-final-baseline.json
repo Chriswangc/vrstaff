@@ -6,10 +6,10 @@
     "lines": 4266
   },
   "backend_unit": {
-    "cases": 3546,
+    "cases": 3585,
     "cases_source": "docs/test-counts.json（既有生成产物，单一真相源）",
-    "files": 339,
-    "lines": 79501
+    "files": 340,
+    "lines": 80168
   },
   "domain_literals": {
     "details": [],
@@ -21,13 +21,13 @@
     "task_action_repo": 9
   },
   "frontend_e2e": {
-    "files": 49,
-    "lines": 13092
+    "files": 50,
+    "lines": 13280
   },
   "frontend_unit": {
-    "files": 124,
-    "lines": 25363,
-    "static_cases": 1152
+    "files": 125,
+    "lines": 25548,
+    "static_cases": 1163
   },
   "judgment_layer": {
     "product_lines": 0,

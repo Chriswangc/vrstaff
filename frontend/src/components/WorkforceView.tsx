@@ -57,6 +57,8 @@ import {
   isAllTasksScope,
 } from '../stores/workforce'
 import { useAuthStore } from '../stores/auth'
+// ⭐ 自定义工作流（工作流模式）—— 建任务时可选一套步骤清单。
+import { useWorkflowsStore } from '../stores/workflows'
 // 403 与其它错误必须能分开: "你没权限" 与 "服务端挂了" 是两句话 (8-O 的规矩)。
 import { isForbiddenError } from '../api/client'
 // ⭐ 批次 8-T: 「取不到」与「没有」是两件事 —— 判定收在共享层 (规则只写一处)。
@@ -65,6 +67,8 @@ import FetchNotice from './FetchNotice'
 import type { TaskItem, ApprovalItem, TaskActionItem, TaskStatus } from '../api/tasks'
 import { statusTone, riskTone, actionTone } from '../theme/semantic'
 import SemanticTag from './SemanticTag'
+// ⭐⭐ 「计划步骤」卡是**共享组件**（员工工作台也画同一张卡）⇒ 规则只写一处。
+import PlanStepsCard from './PlanStepsCard'
 import DegradedBadge, { DegradationList } from './DegradedBadge'
 import CountBadge, { UnknownCountBadge } from './CountBadge'
 
@@ -118,9 +122,20 @@ export default function WorkforceView({
 }) {
   const { message } = AntApp.useApp()
   const store = useWorkforceStore()
+  const workflowStore = useWorkflowsStore()
   const [tab, setTab] = useState<string>(initialTab)
   const [newOpen, setNewOpen] = useState(false)
   const [form] = Form.useForm()
+
+  // ⭐ 可选的工作流（只列**启用中**的 —— 停用的不该被新任务选中）
+  const activeWorkflows = workflowStore.workflows.filter((w) => w.active)
+
+  // ⚠️ 只在**打开新建弹窗时**取工作流列表 —— 平时不打扰, 也不白取。
+  useEffect(() => {
+    if (!newOpen) return
+    void workflowStore.load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [newOpen])
 
   // ⭐⭐ 批次 8-T: 任务台取不到任务时, antd Table 会渲染**默认的「暂无数据」**
   //   —— 那是在说"确实没有任务", 而真相是请求挂了。
@@ -461,6 +476,23 @@ export default function WorkforceView({
                 />
                 {selected && (
                   <>
+                    {/* ⭐ 计划步骤（工作流模式或自动计划）——
+                        任务详情此前只画动作账本 ⇒ 用户看不到「这一步要做什么」；
+                        工作流模式更是把用户写的步骤藏起来了。
+
+                        ⚠️⚠️ 2026-12-09 浏览器级整轮实测修: 标题**只写「计划步骤」**,
+                        **不重复任务标题** ——
+                        任务标题是**用户自己写的**, 可能含「动作账本」这类字样;
+                        而任务详情里同时存在「动作账本 — {任务标题}」那张卡
+                        ⇒ 既有浏览器级用例按 `hasText: '动作账本'` 定位账本卡
+                        ⇒ 本卡一旦也带上任务标题, 就会**同时命中两张卡**
+                        ⇒ 账本行数被算成「账本行 + 计划行」(实测 1 行期望数到 3 行)。
+                        ⇒ 口径: **详情区里每张卡的标题不重复任务标题**。
+
+                        ⭐⭐⭐ 2026-12-09: 本卡已抽成**共享组件**
+                        （components/PlanStepsCard.tsx）—— 员工工作台也画同一张卡 ⇒
+                        「列名不许与同屏别处重名」这条界面级纪律**只写一处**。 */}
+                    <PlanStepsCard planJson={selected.plan_json} />
                     <Card size="small" title={`动作账本 — ${selected.title}`}>
                       <Descriptions size="small" column={2} className="fe-desc-gap">
                         <Descriptions.Item label="目标">{selected.goal || '—'}</Descriptions.Item>
@@ -684,6 +716,13 @@ export default function WorkforceView({
           <Form.Item name="title" label="标题" rules={[{ required: true }]}>
             <Input placeholder="例如: 提交 8 月差旅报销" />
           </Form.Item>
+          {/* ⭐⭐ 受理员工排在**工作流之前**（2026-12-09 浏览器级回归实测修）:
+              既有浏览器级用例按「弹窗里第一个 Select」来选受理员工
+              (`getByRole('dialog').locator('.ant-select-selector').first()`)
+              ⇒ 把「工作流」Select 放在员工前面会让那些用例**选错人**
+              (症状: "没有选中 IT 服务台")。
+              ⇒ 口径: **受理员工永远是弹窗里的第一个 Select** ——
+                新增表单项一律排在它**后面**, 不动既有断言。 */}
           <Form.Item name="employee_id" label="派给哪个员工" rules={[{ required: true }]}>
             <Select
               options={store.employees.map((e) => ({
@@ -693,6 +732,30 @@ export default function WorkforceView({
               placeholder="选择受理员工"
             />
           </Form.Item>
+          {/* ⭐ 自定义工作流（可选）—— 选了它, 任务就按这套步骤跑,
+              不再由模型现编计划（后端跳过初始化器）。 */}
+          <Form.Item name="workflow_id" label="工作流（可选）">
+            <Select
+              allowClear
+              placeholder="不指定 —— 由模型自动拆步骤"
+              options={activeWorkflows.map((w) => ({
+                value: w.workflow_id,
+                label: `${w.name}（${w.steps?.length ?? 0} 步）`,
+              }))}
+              onChange={(v) => {
+                // ⭐ 定义里的默认员工 ⇒ 员工栏**空着时**才预填（用户仍可改）
+                const w = activeWorkflows.find((x) => x.workflow_id === v)
+                if (w?.default_employee_id && !form.getFieldValue('employee_id')) {
+                  form.setFieldsValue({ employee_id: w.default_employee_id })
+                }
+              }}
+            />
+          </Form.Item>
+          {workflowStore.error && (
+            <div className="workforce-wf-hint">
+              工作流列表取不到（{workflowStore.error}）—— 仍可按自动计划派单。
+            </div>
+          )}
           <Form.Item name="goal" label="目标">
             <Input.TextArea rows={2} placeholder="做完什么算完成" />
           </Form.Item>

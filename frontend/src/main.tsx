@@ -39,6 +39,9 @@ import './styles/views/knowledge.css'
 import './styles/views/workforce.css'
 import './styles/views/admin.css'
 import './styles/views/app.css'
+// ⭐ 「计划步骤」卡的样式（**共享组件**：任务台 + 员工工作台两处都在用）
+//   ⇒ 功能级样式住 styles/ 顶层（与 office.css 同款），不属于任何一个视图。
+import './styles/plan-steps.css'
 import { buildThemeConfig } from './theme/antdTheme'
 
 function Root() {

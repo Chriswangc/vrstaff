@@ -52,6 +52,10 @@ _SYSTEM_ROLE_PERMS: dict = {
         # 动作执行权: 驱动任务运行器 / 巡检排空队列。与 action:approve
         # 分离 —— 计划 §3 的第四个权限位, 补齐于实施验证(此前只定义了三个)。
         "action:execute",
+        # ⭐ 自定义工作流的管理权（建/改/停用/删工作流定义）。
+        #   与 task:create 同口径给 editor —— 能建任务的人就能编工作流;
+        #   审批权仍然只归 admin（安全属性不变）。
+        "workflow:manage",
     },
     "editor": {
         "doc:read:public",
@@ -66,6 +70,9 @@ _SYSTEM_ROLE_PERMS: dict = {
         "task:read",
         "task:create",
         "action:execute",
+        # ⭐ 自定义工作流的管理权（与 task:create 同口径）。
+        #   ⚠️ 刻意**不给** action:approve —— 审批权与执行权分离不变。
+        "workflow:manage",
     },
     "viewer": {
         "doc:read:public",

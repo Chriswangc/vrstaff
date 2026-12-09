@@ -965,3 +965,81 @@
   justify-content: center;
   height: 100%;
 }
+
+/* ============================================================
+   自定义工作流（编排页「工作流」页签 + 任务详情「计划步骤」卡）
+   ============================================================ */
+
+.workforce-wf-panel
+{
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.workforce-wf-form
+{
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.workforce-wf-form-label
+{
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  margin-bottom: var(--space-1);
+}
+
+.workforce-wf-step
+{
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+
+.workforce-wf-step-head
+{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.workforce-wf-step-index
+{
+  font-size: var(--text-sm);
+  font-weight: var(--weight-display);
+  color: var(--text-secondary);
+}
+
+.workforce-wf-readonly
+{
+  font-size: var(--text-sm);
+  color: var(--text-tertiary);
+}
+
+.workforce-wf-hint
+{
+  font-size: var(--text-sm);
+  color: var(--text-tertiary);
+  margin-bottom: var(--space-2);
+}
+
+/* ⭐ 「计划步骤」卡的样式**搬走了**（2026-12-09）——
+   它变成**共享组件**（任务台 + 员工工作台两处都在用）⇒ 规则住
+   styles/plan-steps.css（功能级样式住顶层，与 office.css 同款）。
+   ⛔ 这里**不许**再抄一份回来：同名类住在两个文件 = 两处真相源。 */
+
+/* ⭐ 工作流编辑弹窗: 步骤最多 10 步 ⇒ 弹窗内容可能比视口还高。
+   antd 的 Modal 会**锁住 body 滚动** ⇒ 弹窗一旦超出视口,
+   footer 的「取消 / 创建」就**够不着**（实测 1440×900 下 2 步就被挤出视口）。
+   ⇒ 让**内容区自己滚**, footer 永远留在视口内。
+   （按纪律: 样式只进样式层, 不在组件里写模块级样式对象。） */
+.workforce-wf-modal .ant-modal-body
+{
+  max-height: calc(100vh - 260px);
+  overflow-y: auto;
+}

@@ -55,6 +55,7 @@ from app.tasks.harness import (
 )
 from app.tasks.harness_llm import WorkerResult, acceptance, initializer, worker_step
 from app.tasks.state_machine import TERMINAL_STATES, TaskStatus
+from app.tasks.workflow import plan_from_snapshot
 
 logger = logging.getLogger(__name__)
 
@@ -218,13 +219,21 @@ def _run_task_body(task_id: str, *, actor: str = "system") -> dict:
 
 
 def _plan(task: dict, *, actor: str) -> dict | None:
-    """初始化器 + 落计划。成功返回 None（继续走）；失败返回终态结论。"""
+    """初始化器 + 落计划。成功返回 None（继续走）；失败返回终态结论。
+
+    ⭐ 自定义工作流模式: 任务带 `workflow_id` ⇒ 计划来自**建任务时冻结的快照**,
+      **一次 LLM 调用都不发**（跳过初始化器）。状态迁移与 CAS **完全照旧**
+      （PENDING → PLANNING → PLANNED）⇒ 状态机零改动。
+    """
     task_id = task["task_id"]
     if not _cas(task_id, "PENDING", "PLANNING", actor, "开始规划"):
         # 已经在 PLANNING（续跑）⇒ 继续规划
         current = (repo.get_task(task_id) or {}).get("status") or ""
         if current != TaskStatus.PLANNING.value:
             return {"task_id": task_id, "status": current, "skipped": "状态被并发推进"}
+
+    if (task.get("workflow_id") or "").strip():
+        return _plan_from_workflow(task, actor=actor)
 
     pack, employee = _pack_and_employee(task)
     identity = _identity(task)
@@ -252,6 +261,42 @@ def _plan(task: dict, *, actor: str) -> dict | None:
         to_status="PLANNED",
         actor=actor,
         reason=f"计划就绪: {len(plan.steps)} 步",
+    )
+    return None
+
+
+def _plan_from_workflow(task: dict, *, actor: str) -> dict | None:
+    """工作流模式: 计划 = 快照（**不调初始化器**）。
+
+    ⭐ 为什么读**快照**而不是现读工作流定义:
+      建任务那一刻冻结的步骤才是这个任务该跑的步骤 ⇒ 之后工作流被编辑/
+      停用/删除, 这个任务的计划都不变（已建任务不受影响）。
+    ⭐ 失败语义与自动计划**一致**: 快照不合法 ⇒ PLANNING → FAILED,
+      写明逐条原因 ⇒ 不带着半个计划往下跑。
+    """
+    task_id = task["task_id"]
+    raw = task.get("workflow_snapshot_json") or ""
+    try:
+        snapshot = json.loads(raw) if raw else None
+    except (TypeError, ValueError):
+        snapshot = None
+    plan, problems = plan_from_snapshot(snapshot)
+    if plan is None:
+        reason = "工作流快照不合法: " + "; ".join(problems)
+        _cas(task_id, "PLANNING", "FAILED", actor, reason)
+        repo.set_result(task_id, {"verdict": reason, "problems": problems}, finished=True)
+        _release(task_id, "crashed")
+        return {"task_id": task_id, "status": TaskStatus.FAILED.value, "verdict": reason}
+
+    label = f"工作流 {task.get('workflow_id') or ''} v{task.get('workflow_version') or 1}"
+    repo.set_plan(task_id, plan.to_dict())
+    _cas(task_id, "PLANNING", "PLANNED", actor, f"计划就绪（{label}，{len(plan.steps)} 步）")
+    repo.record_event(
+        task_id,
+        from_status="PLANNING",
+        to_status="PLANNED",
+        actor=actor,
+        reason=f"计划就绪: {label}，{len(plan.steps)} 步",
     )
     return None
 

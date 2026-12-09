@@ -37,6 +37,8 @@ import EmployeeStatusChip from './EmployeeStatusChip'
 import DemoBadge, { splitDemoSuffix } from './DemoBadge'
 import ChatWindow from './ChatWindow'
 import PageEmpty from './PageEmpty'
+// ⭐⭐ 「计划步骤」卡是**共享组件**（与任务台同一份 ⇒ 同一套列名）。
+import PlanStepsCard from './PlanStepsCard'
 import {
   useWorkforceStore,
   STATUS_LABELS,
@@ -50,6 +52,8 @@ import { isForbiddenError } from '../api/client'
 // 权限码 (后端 app/rbac.py 同一套)。判据按**权限码**而不是角色名 ——
 // 自定义角色的形态是 role id, 按角色名判一个能力都判不出来 (批次 8-O 的规矩)。
 import { useAuthStore } from '../stores/auth'
+// ⭐ 自定义工作流（工作流模式）—— 与任务台同一口径。
+import { useWorkflowsStore } from '../stores/workflows'
 // 语义色唯一出处 (employeesTokens 只保留 canvas 场景的 cssToken/CHART_ACCENT)
 import { RISK_TONES, statusTone } from '../theme/semantic'
 // ⭐ 批次 8-T: 「取不到」与「没有」是两件事 —— 判定收在共享层 (规则只写一处)。
@@ -60,9 +64,20 @@ import DegradedBadge, { DegradationList } from './DegradedBadge'
 
 export default function EmployeeWorkspace({ employee }: { employee: EmployeeItem }) {
   const store = useWorkforceStore()
+  const workflowStore = useWorkflowsStore()
   const [tab, setTab] = useState('chat')
   const [newOpen, setNewOpen] = useState(false)
   const [form] = Form.useForm()
+
+  // ⭐ 可选的工作流（只列**启用中**的 —— 停用的不该被新任务选中）
+  const activeWorkflows = workflowStore.workflows.filter((w) => w.active)
+
+  // ⚠️ 只在打开「交办任务」弹窗时取工作流列表 —— 平时不白取。
+  useEffect(() => {
+    if (!newOpen) return
+    void workflowStore.load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [newOpen])
 
   useEffect(() => {
     void store.loadTasks({ employee_id: employee.employee_id })
@@ -294,6 +309,8 @@ export default function EmployeeWorkspace({ employee }: { employee: EmployeeItem
                 employee_id: employee.employee_id,
                 goal: v.goal ?? '',
                 acceptance_criteria: v.acceptance_criteria ?? '',
+                // ⭐ 工作流模式（可选）—— 不传就是自动计划。
+                workflow_id: v.workflow_id || undefined,
               },
               { employee_id: employee.employee_id },
             )
@@ -313,6 +330,18 @@ export default function EmployeeWorkspace({ employee }: { employee: EmployeeItem
         <Form form={form} layout="vertical" className="fe-form-gap">
           <Form.Item name="title" label="任务标题" rules={[{ required: true, message: '请填写任务标题' }]}>
             <Input placeholder="例如：整理本周工单超时原因" />
+          </Form.Item>
+          {/* ⭐ 自定义工作流（可选）—— 与任务台的「新建任务」同一口径:
+              选了它, 任务就按这套步骤跑（后端跳过初始化器）。 */}
+          <Form.Item name="workflow_id" label="工作流（可选）">
+            <Select
+              allowClear
+              placeholder="不指定 —— 由模型自动拆步骤"
+              options={activeWorkflows.map((w) => ({
+                value: w.workflow_id,
+                label: `${w.name}（${w.steps?.length ?? 0} 步）`,
+              }))}
+            />
           </Form.Item>
           <Form.Item name="goal" label="目标">
             <Input.TextArea rows={3} placeholder="希望这个员工达成什么" />
@@ -455,6 +484,14 @@ function TaskBoard({
               {/* ⭐ 2026-12-04 P1: 与任务台详情同一个共享组件 ⇒ 同一口径。 */}
               <DegradationList task={selected} />
             </Card>
+
+            {/* ⭐⭐⭐ 「计划步骤」卡 —— 与**任务台同一份组件**
+                （components/PlanStepsCard.tsx）⇒ 两处界面看到同一套列名。
+                为什么员工侧也要画: 工作流模式下「这一步要做什么」是**用户写的**,
+                员工执行时正需要它（计划不是模型现编的, 但**界面必须看得见**）。
+                ⚠️ 列名纪律: 本屏的任务表有一列叫「状态」, 动作账本有一列叫「结果」
+                ⇒ 卡片用「执行情况」/「小结」区分（见 PlanStepsCard 的注释）。 */}
+            <PlanStepsCard planJson={selected.plan_json} />
 
             <Card size="small" title="动作账本" styles={{ body: { padding: 0 } }}>
               <Table

@@ -147,6 +147,19 @@ export const RUNNABLE_STATUSES: TaskStatus[] = ['PENDING', 'EXECUTING']
  * ⚠️ 颜色字段已删: 语义色唯一出处是 theme/semantic.ts 的 RISK_TONES ——
  *   store 只管文案, 不再兼任第二份色表 (antd 预设那套曾与 CSS var 那套并存)。
  */
+/**
+ * ⭐ 步骤状态徽标文案。key 与后端 `app/tasks/harness.py` 的 STEP_* 逐字一致。
+ *
+ * ⚠️ 与 `STATUS_LABELS` 是**两回事**: 那个说的是**任务**到哪一步了（9 态），
+ *   这个说的是**计划里的某一步**（4 态）—— 合并成一张表就会让两个域互相顶替。
+ */
+export const STEP_STATUS_LABELS: Record<string, string> = {
+  pending: '待执行',
+  running: '执行中',
+  passed: '通过',
+  failed: '失败',
+}
+
 export const RISK_LABELS: Record<string, { text: string }> = {
   READ: { text: '只读' },
   WRITE: { text: '可逆写' },

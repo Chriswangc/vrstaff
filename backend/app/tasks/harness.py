@@ -80,6 +80,15 @@ class Step:
     summary: str = ""
     notes: tuple[str, ...] = ()
     artifacts: tuple[str, ...] = ()
+    #: ⭐⭐「本步怎么做」—— 给人写的执行说明（自定义工作流模式新增）。
+    #:
+    #: ⚠️ **必须追加在字段列表的最后**: 既有守卫大量用**位置参数**构造
+    #:   `Step(1, "t", "a")`（tests/tasks/test_harness_budget_guard.py 等）
+    #:   ⇒ 插在中间会把 "a" 读成 status, 全线炸。
+    #:
+    #: ⚠️ 它是**可选**的: 初始化器出的计划没有这个字段 ⇒ 空串 ⇒
+    #:   工作者提示词里那一段显示 "(无)"，既有行为**逐字不变**。
+    instructions: str = ""
 
     def to_dict(self) -> dict:
         """落库形态（`tasks.plan_json` 里的一段）。"""
@@ -91,6 +100,7 @@ class Step:
             "summary": self.summary,
             "notes": list(self.notes),
             "artifacts": list(self.artifacts),
+            "instructions": self.instructions,
         }
 
     @classmethod
@@ -104,6 +114,7 @@ class Step:
             summary=str(raw.get("summary") or ""),
             notes=tuple(str(x) for x in (raw.get("notes") or ())),
             artifacts=tuple(str(x) for x in (raw.get("artifacts") or ())),
+            instructions=str(raw.get("instructions") or ""),
         )
 
 

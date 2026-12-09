@@ -1,0 +1,63 @@
+/* ============================================================
+ * styles/plan-steps.css —— 「计划步骤」卡（共享组件的样式层）
+ * ============================================================
+ *
+ * ⭐ 为什么单独一个文件（而不是塞进 views/workforce.css）:
+ *   这张卡**两个界面都在用** —— 任务台（WorkforceView）与员工工作台
+ *   （EmployeeWorkspace）⇒ 它是**共享组件**，不是某一个视图的东西。
+ *   ⇒ 规则住在一个文件里 ⇒ 两个界面看到的是**同一份样式**（不会一半生效）。
+ *
+ * ⭐ 为什么放在 styles/ 顶层（与 office.css 同款）:
+ *   styles/views/*.css 是**按页面**分的（chat / employees / knowledge /
+ *   workforce / admin / app）⇒ 共享组件的样式不属于任何一个页面
+ *   ⇒ 与 office.css（虚拟办公室这一块功能）同款：功能级样式住顶层。
+ *
+ * ⭐ 纪律: 只放**类**，不放色值（色值走 tokens.css 的语义变量）;
+ *   不许模块级样式对象（uxv6 守卫）; 不许 `--` 修饰符类名
+ *   （uxv7 守卫的白名单里没有 ⇒ 新增即红）。
+ */
+
+.plan-steps-card
+{
+  margin-bottom: var(--space-2);
+}
+
+.plan-steps-empty
+{
+  font-size: var(--text-sm);
+  color: var(--text-tertiary);
+}
+
+/* ============================================================
+ * 窄屏两档（全站刻度只有 1200 / 768 / 480，守卫 breakpoints.test.ts）
+ * ============================================================
+ *
+ * ⭐ 为什么这张卡需要窄屏规则: 它有 **6 列**（# / 步骤 / 验收标准 / 执行说明 /
+ *   执行情况 / 小结）⇒ 窄屏下横向溢出 ⇒ 卡片自己**横向滚**，而不是把列挤扁。
+ */
+
+@media (max-width: 768px)
+{
+  .plan-steps-card
+  {
+    overflow-x: auto;
+  }
+
+  .plan-steps-card .ant-table-wrapper
+  {
+    min-width: 560px;
+  }
+}
+
+@media (max-width: 480px)
+{
+  .plan-steps-card
+  {
+    font-size: var(--text-sm);
+  }
+
+  .plan-steps-empty
+  {
+    font-size: var(--text-xs);
+  }
+}
