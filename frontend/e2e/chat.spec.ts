@@ -207,9 +207,12 @@ test.describe.serial('对话 · 需要检索的档（浏览器级）', () => {
     await rail.click()
     await expect(page.locator('.rail-expanded').last()).toBeVisible({ timeout: 20_000 })
 
-    // 环节节点确实渲染出了几步(而不是空轨道)
-    const nodes = page.getByTestId('rail-node')
-    expect(await nodes.count(), '处理链路一个环节都没渲染, 用户看不到"它做了什么"').toBeGreaterThan(0)
+    // 工具活动行确实渲染出了几行(而不是空壳)
+    // ⭐ 2026-12-09 视觉重构: 圆点轨道已删 (它按 step 事件条数画, 而一次工具调用
+    //   推两条事件 ⇒ 轨道表达的是"事件条数"不是"做了几件事"); 现在展开态里是
+    //   **一次调用一行**的工具活动行。
+    const rows = page.getByTestId('tool-row')
+    expect(await rows.count(), '处理链路一个工具都没渲染, 用户看不到"它做了什么"').toBeGreaterThan(0)
   })
 })
 

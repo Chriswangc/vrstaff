@@ -1,36 +1,38 @@
 /**
- * TraceRail.tsx — Agent 链路带 (签名元素)
+ * TraceRail.tsx — 回答上方的「本轮做了什么」折叠条
  *
  * ============================================================
- * 为什么这是签名元素
+ * 为什么它是签名元素
  * ============================================================
- * 这个产品最独特、却最不被看见的能力 —— 9-Agent 调度、五路混合检索、
- * 判定层置信度、安全收敛 —— 原来藏在一个 `1px dashed` 灰色折叠框里,
- * 用户不主动展开就永远看不见。本组件把它提到每条 AI 回答的头部:
+ * 这个产品最独特、却最不被看见的能力 —— 工具调用、五路混合检索、安全收敛
+ * —— 原来藏在一个 `1px dashed` 灰色折叠框里, 用户不主动展开就永远看不见。
+ * 本组件把它提到每条 AI 回答的头部:
  *
- *   收起态: 一行拓扑轨道, 回答一读完就能看到"经过了哪些环节"
- *   展开态: 决策详情 (意图分布 / 派单 / 检索门控 / 安全命中) + 引用来源
+ *   收起态: 一行摘要「用了 N 个工具 · ~X.Xs」
+ *   展开态: 工具活动行 (ToolActivityList) + 引用来源
  *
- * 它回答三个只有真实 Agent 系统才有权回答的问题:
- *   1. 这个答案经过了哪些环节?      → 轨道节点链
- *   2. 每一环实际干了什么?          → 展开态的 StepDetail
- *   3. 哪些环节是跳过的?            → 节点只按**实际执行路径**渲染
+ * ⭐⭐ 2026-12-09 视觉重构 (批次 1b):
+ *   收起态此前是**圆点轨道 + 角色徽标 + 意图徽标**:
+ *     · 圆点链按 step 事件渲染 ⇒ 一次工具调用推两条事件 (tool_call + tool_result),
+ *       轨道上就是两个点 —— 它表达的是"事件条数", 不是"做了几件事";
+ *     · 角色徽标写死展示名「小助手」(role 事件早已退役, 没有任何事件会写它);
+ *     · 意图徽标读 `data.intent`, 而后端**永不下发**这个键 ⇒ 永不渲染。
+ *   ⇒ 三者都是"看起来有信息、其实没有"的装饰。改为一行摘要, 真正的信息
+ *     放进展开态的工具行里 (那里每个字都来自后端真的下发的字段)。
  *
  * ============================================================
  * 三个刻意的设计取舍
  * ============================================================
- * 1. 圆点+连线, 而不是编号圆圈。
- *    后端 STEP_INFO 的 11 个节点是**动态出现**的 (answer_fusion 不一定跑,
- *    diagnostic_gate 只在 HITL 挂起时出现)。圆点链让"这一轮实际走了哪些"
- *    一眼可见; 编号圆圈暗示一个固定的完整流程, 反而误导。
  *
- * 2. 展开后用 1px 细线分隔步骤与来源, 而不是两张卡片。
- *    轨道 + 详情 + 来源构成同一轮回答的三段, 细线把它们串在**同一个
- *    视觉容器**里。用卡片分隔会让来源看起来是另一件事。
+ * 1. 摘要只说**事实**: 工具个数 + 估算耗时。
+ *    不写"思考过程 (N 步)"—— N 是事件条数, 与用户理解的事不对应。
  *
- * 3. 实时态用"当前节点脉冲", 不叠骨架屏。
- *    链路带本身就是进度指示器, 再加 spinner 是双重表达。
- *    一次只动一个点, 视线不需要搜索。
+ * 2. 展开后用 1px 细线分隔工具活动与引用来源, 而不是两张卡片。
+ *    细线把它们串在**同一个视觉容器**里; 用卡片分隔会让来源看起来是另一件事。
+ *
+ * 3. 实时态不叠 spinner。
+ *    工具行里"进行中"的那一行自带转圈 (它是进度指示器), 摘要行再放一个
+ *    就是双重表达。
  *
  * ============================================================
  * 数据来源: 纯只读 chatStore, 不新增任何 store 字段
@@ -39,43 +41,10 @@
  * **不引入新 store 字段, 不改 SSE 处理链路** —— 后端协议零改动。
  */
 
-import { useState, useEffect, useRef, memo, type ReactNode } from 'react'
-import {
-  DownOutlined,
-  RightOutlined,
-  ThunderboltOutlined,
-} from '@ant-design/icons'
+import { useState, useEffect, useRef, type ReactNode } from 'react'
+import { DownOutlined, RightOutlined } from '@ant-design/icons'
 import type { ThinkingStep, AgentRole, SourceItem } from '../stores/chat'
-import { intentTone } from '../theme/semantic'
-import { cssVars } from '../theme/cssVars'
-
-// ============================================================
-// 意图 → 文案 / 色 (与后端 ROLE_MAP 的 6 意图对齐)
-// ============================================================
-
-/**
- * ⚠️ 意图文案的**兜底**表, 不是真相源。
- *
- * 真值由后端 SSE 下发（`intent_label`, 来自 DomainProfile）。此前本文件与
- * ThinkingProcess.tsx 各有一份 INTENT_LABEL, 而两者对 troubleshoot 给出
- * 不同中文（"故障排查" / "排障"）—— 同一屏上两个面板对同一个意图显示
- * 不同名字, 用户以为系统前后不一致。
- *
- * 保留这张表只为后端未下发时不至于显示原始英文 id。
- */
-const INTENT_LABEL_FALLBACK: Record<string, string> = {
-  knowledge: '知识查询',
-  business: '业务流程',
-  troubleshoot: '故障排查',
-  claim: '工单服务',
-  transfer: '转人工',
-  general: '',
-}
-
-// 意图弱色底已收口到 theme/semantic.ts 的 INTENT_TONES (经 intentTone().tint
-// 取值, color-mix 表达)。⚠️ 原来这里的 INTENT_TINT 是手写 rgba 三元组, 其中
-// knowledge/claim 的 rgba(59,130,246,0.10) 正是被禁的 Tailwind blue-500 的
-// 透明形式 —— hex 守卫抓不到它, 语义色统一时一并消灭。
+import { mergeToolActivity } from './ToolActivityList'
 
 export interface TraceRailProps {
   steps: ThinkingStep[]
@@ -83,9 +52,6 @@ export interface TraceRailProps {
   thinkingNow: { step: string; label: string; desc: string } | null
   role: AgentRole
   sources: SourceItem[]
-  intent?: string
-  /** 意图中文名 — 由后端 SSE 下发（DomainProfile）, 优先于本地兜底表 */
-  intentLabel?: string
   /** 展开态的内容区 (通常是 ThinkingProcess + SourcesPanel) */
   children?: ReactNode
 }
@@ -93,9 +59,9 @@ export interface TraceRailProps {
 // ============================================================
 // 耗时 — 前端估算
 // ============================================================
-// ⚠️ 后端 SSE **不下发耗时** (_build_step_payload 里没有时间字段),
+// ⚠️ 后端 SSE **不下发**整轮耗时 (step 事件里的 ms 是单个工具的),
 //   api/traces.py 的 span 耗时是独立接口, 与 SSE 不同步、也拿不到 run 映射。
-//   所以这里用 performance.now() 在事件到达时打点, 差值即该步耗时。
+//   所以这里用 performance.now() 在事件到达时打点, 差值即这一轮的墙钟耗时。
 //
 // ⚠️ 这是**估算值**, 含 SSE 网络抖动, 不参与任何断言、不写入 trace。
 //   UI 上用 "~" 前缀 + 弱化色 + 等宽字体, 不制造"精确测量"的暗示。
@@ -146,77 +112,14 @@ function useStepTimestamps(steps: ThinkingStep[], isStreaming: boolean): {
 }
 
 // ============================================================
-// 单个节点
-// ============================================================
-
-const NODE_SIZE = 6
-
-/**
- * 节点状态 — 不复用 ThinkingStep['status']。
- * ⚠️ store 里的 ThinkingStep.status 被收窄成字面量 'done' (后端只推 done),
- *   但 RailNode 还要渲染 running/failed 两种态 (running 是前端推导的当前态,
- *   failed 是防御性的)。直接用 ThinkingStep['status'] 会让 TS 判定
- *   `status === 'failed'` 永假并报错 —— 收窄带来的假绿, 和 AGENTS.md #11.1
- *   说的"猜错两次说明方法有问题"是同一类问题。
- */
-type RailStatus = 'done' | 'running' | 'failed'
-
-const RailNode = memo(function RailNode({
-  status,
-  isCurrent,
-}: {
-  status: RailStatus
-  isCurrent: boolean
-}) {
-  // 三态: 当前(蓝+脉冲) / 已完成(实心中性) / 未到达(空心描边)
-  const background =
-    status === 'failed' ? 'var(--rail-fail)'
-    : isCurrent ? 'var(--rail-active)'
-    : status === 'done' ? 'var(--rail-dot-done)'
-    : 'transparent'
-  const border =
-    isCurrent || status === 'failed' ? background : 'var(--rail-dot)'
-
-  return (
-    <span
-      data-testid="rail-node"
-      data-state={isCurrent ? 'current' : status}
-      className={`fe-rail-node${isCurrent && status !== 'failed' ? ' rail-node-active' : ''}`}
-      style={cssVars({
-        '--fe-size': NODE_SIZE,
-        '--fe-bg': background,
-        '--fe-border': `1.5px solid ${border}`,
-      })}
-    />
-  )
-})
-
-// ============================================================
-// 连接线
-// ============================================================
-
-const RailLink = memo(function RailLink({ spent }: { spent: boolean }) {
-  return (
-    <span
-      data-testid="rail-link"
-      aria-hidden="true"
-      className="chat-rail-link fe-bg" style={cssVars({ '--fe-bg': spent ? 'var(--rail-spent)' : 'var(--rail-track)' })}
-    />
-  )
-})
-
-// ============================================================
 // 主组件
 // ============================================================
 
 export default function TraceRail({
   steps,
   isStreaming,
-  thinkingNow,
   role,
   sources,
-  intent,
-  intentLabel,
   children,
 }: TraceRailProps) {
   // ============================================================
@@ -228,10 +131,6 @@ export default function TraceRail({
   //   completed  → 自动收起   (规范: 思考细节默认收敛, 答案才是主角)
   //   用户点击   → manualOverride = true, 完成态不再自动收
   //                (用户手动展开后不被自动覆盖, 下一次 phase 跃迁时清除)
-  //
-  // ⚠️ 这取代了 2026-09-29 的"默认展开"决策 —— 那版解决的是"详情永远不可见",
-  //   却把信息过载带回来了: 每条 AI 回答都拖着一块决策面板。D6 两全:
-  //   生成中自动展开保证可见性, 完成后自动收起保证答案优先; 用户仍可手动展开。
   //
   // ⚠️ expanded 只描述"当前开不开", manualOverride 用 **ref** 而不是 state:
   //   它只影响"下一次跃迁要不要自动收", 本身不需要触发渲染;
@@ -255,22 +154,11 @@ export default function TraceRail({
 
   const { elapsedMs } = useStepTimestamps(steps, isStreaming)
 
+  // 摘要里的工具个数 = **合并后**的行数 (一次调用一行), 不是 step 事件条数
+  const rows = mergeToolActivity(steps, isStreaming)
+
   // 无信息可显示时不留空壳 —— 收起态也要有存在的理由
   if (steps.length === 0 && !isStreaming) return null
-
-  // 当前节点: 后端 reasoning 事件推的"正在跑", 跑完由 step 事件清空
-  const currentStepKey = thinkingNow?.step
-
-  // ⚠️ 未到达节点的占位: 流式刚开始、首个 step 还没回来时, 轨道不能是空的,
-  //   否则"正在思考"的那一刻界面会突然少一块。用 1 个呼吸点占位。
-  const nodes: Array<{ key: string; status: RailStatus; isCurrent: boolean }> =
-    steps.length > 0
-      ? steps.map((s) => ({
-          key: s.step,
-          status: s.status as RailStatus,
-          isCurrent: s.step === currentStepKey,
-        }))
-      : [{ key: '__pending__', status: 'running', isCurrent: true }]
 
   // 用户点击 = 手动接管: 置 override, 本次会话内不再被自动态覆盖
   // (直到下一次 phase 跃迁把它清掉, 见上方 effect)
@@ -288,21 +176,17 @@ export default function TraceRail({
     }
   }
 
-  // 后端下发的文案优先; 未下发才查本地兜底表（见文件顶部说明）
-  const intentLabelText = intentLabel
-    || (intent ? INTENT_LABEL_FALLBACK[intent] : '')
-
-  // 当前节点的下标: 它之前的连线都已"走过"(--rail-spent), 之后还没走到
-  const currentIndex = nodes.findIndex((x) => x.isCurrent)
+  const summaryText =
+    rows.length === 0 ? '正在处理…' : `用了 ${rows.length} 个工具`
 
   return (
     <div className="chat-rail-body">
-      {/* ---------- 轨道行 ---------- */}
+      {/* ---------- 摘要行 ---------- */}
       <div
         role="button"
         tabIndex={0}
         aria-expanded={expanded}
-        aria-label={`${role.name} 的处理链路${steps.length} 个环节`}
+        aria-label={`${role.name} 的处理链路 · ${summaryText}`}
         onClick={toggle}
         onKeyDown={onKeyDown}
         className="chat-rail-item"
@@ -311,47 +195,7 @@ export default function TraceRail({
           {expanded ? <DownOutlined /> : <RightOutlined />}
         </span>
 
-        {/* ⭐ 角色身份: 2px 竖条 + 半透明底。
-            克制用法 —— 不是整块彩色按钮。竖条用后端 ROLE_MAP 的角色色,
-            文字仍走 text token, 保证暗色下的对比度不受浅色色值拖累。 */}
-        <span
-          data-testid="rail-role"
-          className="chat-rail-role fe-border-left" style={cssVars({ '--fe-border-left': `2px solid ${role.color || 'var(--brand)'}` })}
-        >
-          {role.name}
-        </span>
-
-        {intentLabelText && (
-          <span
-            data-testid="rail-intent"
-            className="chat-rail-intent fe-bg" style={cssVars({ '--fe-bg': (intent && intentTone(intent).tint) || 'var(--bg-hover)' })}
-          >
-            {intentLabelText}
-          </span>
-        )}
-
-        {/* 节点链 */}
-        <span
-          className="chat-rail-node-chain"
-        >
-          {nodes.map((n, i) => (
-            <span key={`${n.key}-${i}`} className="chat-rail-node-link">
-              {/* 第 i 个节点前面的连线, 在 i === 0 时不存在 */}
-              {i > 0 && (
-                <RailLink spent={currentIndex === -1 ? i <= nodes.length - 1 : i <= currentIndex} />
-              )}
-              <RailNode status={n.status} isCurrent={n.isCurrent} />
-            </span>
-          ))}
-        </span>
-
-        {/* 流式态: 一个轻量的"正在处理"提示 (不叠 spinner, 见文件头取舍 3) */}
-        {isStreaming && (
-          <ThunderboltOutlined
-            className="fe-icon-rail"
-            aria-label="正在处理"
-          />
-        )}
+        <span className="chat-rail-summary">{summaryText}</span>
 
         {/* 耗时: 估算值, 等宽 + 弱化 + "~" 前缀, 不制造精确感 */}
         {elapsedMs !== null && !isStreaming && (
@@ -366,13 +210,13 @@ export default function TraceRail({
 
       {/* ---------- 展开态 ---------- */}
       {expanded && (
-        <div className="rail-expanded" >
+        <div className="rail-expanded">
           {children}
 
-          {/* 细线: 把步骤详情与引用来源串成同一段回答的组成部分 */}
+          {/* 细线: 把工具活动与引用来源串成同一段回答的组成部分 */}
           {sources.length > 0 && (
-        <div className="rail-divider" role="separator" data-testid="rail-divider" />
-      )}
+            <div className="rail-divider" role="separator" data-testid="rail-divider" />
+          )}
         </div>
       )}
     </div>

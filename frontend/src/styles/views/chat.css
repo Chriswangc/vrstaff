@@ -755,127 +755,9 @@
 }
 
 /* ThinkingProcess.tsx */
-.chat-thinking-prob-label
-{
-  min-width: 76px;
-  color: var(--text-secondary);
-}
-
-/* ThinkingProcess.tsx */
-.chat-progress-track
-{
-  height: 100%;
-  border-radius: var(--radius-xs);
-  transition: width var(--motion-base) var(--ease-out-expo);
-}
-
-/* ThinkingProcess.tsx */
 .chat-thinking-actor-name
 {
   font-weight: 600;
-}
-
-/* ThinkingProcess.tsx */
-.chat-thinking-step-caption
-{
-  color: var(--text-secondary);
-}
-
-/* ThinkingProcess.tsx */
-.chat-thinking-employee-row
-{
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-/* ThinkingProcess.tsx */
-.chat-thinking-employee-body
-{
-  min-width: 0;
-}
-
-/* ThinkingProcess.tsx */
-.chat-thinking-employee-name
-{
-  font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-/* ThinkingProcess.tsx */
-.chat-thinking-employee-title
-{
-  font-weight: 400;
-  margin-left: var(--space-2);
-}
-
-/* ThinkingProcess.tsx */
-.chat-thinking-employee-status
-{
-  font-size: var(--text-xs);
-  margin-top: var(--space-1);
-}
-
-/* ThinkingProcess.tsx */
-.chat-thinking-rejected-note
-{
-  font-size: var(--text-xs);
-}
-
-/* ThinkingProcess.tsx */
-.chat-thinking-probability
-{
-  margin-top: 4px;
-}
-
-/* ThinkingProcess.tsx */
-.tp-step-dot
-{
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: var(--brand-soft);
-  color: var(--brand-text);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-/* ThinkingProcess.tsx */
-.chat-progress-caption
-{
-  margin-left: var(--space-2);
-  color: var(--text-tertiary);
-  font-size: var(--text-xs);
-}
-
-/* ThinkingProcess.tsx */
-.chat-thinking-step-title
-{
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-/* ThinkingProcess.tsx */
-.chat-thinking-step-desc
-{
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-}
-
-/* ThinkingProcess.tsx */
-.chat-thinking-intent-label
-{
-  font-weight: 600;
-  color: var(--text-primary);
 }
 
 /* ThinkingProcess.tsx */
@@ -988,15 +870,6 @@
 }
 
 /* TraceRail.tsx */
-.chat-rail-link
-{
-  width: 14px;
-  height: 1px;
-  flex-shrink: 0;
-  display: inline-block;
-}
-
-/* TraceRail.tsx */
 .chat-rail-body
 {
   margin-bottom: 12px;
@@ -1022,43 +895,12 @@
   display: flex;
 }
 
-/* TraceRail.tsx */
-.chat-rail-role
+/* TraceRail.tsx —— 摘要行的文字 (「用了 N 个工具」) */
+.chat-rail-summary
 {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding-left: var(--space-2);
   font-size: var(--text-sm);
-  font-weight: 500;
-  color: var(--text-primary);
-}
-
-/* TraceRail.tsx */
-.chat-rail-intent
-{
-  font-size: var(--text-xs);
-  padding: 1px var(--space-2);
-  border-radius: var(--radius-xs);
   color: var(--text-secondary);
   white-space: nowrap;
-}
-
-/* TraceRail.tsx */
-.chat-rail-node-chain
-{
-  display: inline-flex;
-  align-items: center;
-  gap: 0;
-  flex: 1;
-  min-width: 0;
-}
-
-/* TraceRail.tsx */
-.chat-rail-node-link
-{
-  display: inline-flex;
-  align-items: center;
 }
 
 /* TraceRail.tsx */
@@ -1074,6 +916,96 @@
 {
   padding-left: 16px;
   margin-top: 8px;
+}
+
+/* ============================================================
+   ToolActivityList.tsx —— 工具活动行 (一次工具调用一行)
+   ------------------------------------------------------------
+   ⭐ 形态: 16px 图标槽 + 等宽工具名 + 次要色摘要 + 等宽耗时。
+     没有卡片、没有徽标、没有圆点轨道 —— 一行就是一件事。
+   ⭐ 彩色只留给状态: 进行中的转圈与失败的红; "完成"是中性灰勾
+     ⇒ 一屏里颜色只出现在真的有信息的地方。
+   ============================================================ */
+.chat-tool-list
+{
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.chat-tool-row
+{
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: var(--text-xs);
+  line-height: var(--leading-body);
+}
+
+.chat-tool-icon
+{
+  flex-shrink: 0;
+  width: 16px;
+  display: inline-flex;
+  justify-content: center;
+  color: var(--text-tertiary);
+}
+
+.chat-tool-icon-spin
+{
+  color: var(--text-secondary);
+}
+
+.chat-tool-icon-done
+{
+  color: var(--text-tertiary);
+}
+
+.chat-tool-icon-failed
+{
+  color: var(--danger);
+}
+
+.chat-tool-name
+{
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  color: var(--text-secondary);
+}
+
+.chat-tool-detail
+{
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-tertiary);
+}
+
+.chat-tool-ms
+{
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  color: var(--text-tertiary);
+}
+
+.chat-tool-now
+{
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+.chat-tool-now-text
+{
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* TransferHandoff.tsx */
@@ -1225,132 +1157,4 @@
   font-weight: var(--weight-display);
   color: var(--text-secondary);
   margin-bottom: var(--space-2);
-}
-
-.tp-step-row
-{
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  color: var(--text-secondary);
-  line-height: var(--leading-body);
-  padding: var(--space-1) 0;
-}
-
-.tp-step-block
-{
-  margin-bottom: var(--space-2);
-}
-
-.tp-step-index
-{
-  color: var(--brand);
-  font-weight: var(--weight-display);
-  flex-shrink: 0;
-}
-
-/* ⭐ 用 .ant-tag 复合选择器 (0,2,0) 压过 antd 的 .ant-tag (0,1,0):
-   antd 给 Tag 定了 line-height: 20px / padding-inline / margin-inline-end,
-   而这个"迷你意图标签"要的是更紧凑的一档 —— 组件内联样式时代是内联压 antd,
-   搬进类名后必须靠特异性保住。 */
-.ant-tag.tp-mini-tag
-{
-  margin: 0 0 0 4px;
-  font-size: var(--text-xs);
-  line-height: var(--leading-body);
-  padding: 0 4px;
-}
-
-.tp-step-desc
-{
-  color: var(--text-tertiary);
-  font-size: var(--text-xs);
-  margin-left: var(--space-1);
-}
-
-.tp-detail-box
-{
-  margin-top: var(--space-1);
-  margin-left: var(--space-6);
-  padding: var(--space-2) 8px;
-  /* ⚠️ 原来这里写的是 `2px solid ${COLORS.primary}` —— COLORS.primary
-     就是 'var(--brand)' (模块常量) ⇒ 静态, 直接落成 token 引用。 */
-  border-left: 2px solid var(--brand);
-  /* ⚠️ 浅色下凹陷面用 bg-hover —— bg-subtle 是白, 白卡上白底等于没底 */
-  background: var(--bg-hover);
-  border-radius: var(--radius-lg);
-  font-size: var(--text-xs);
-  color: var(--text-secondary);
-}
-
-.tp-detail-row
-{
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-  padding: 1px 0;
-  flex-wrap: wrap;
-}
-
-.tp-detail-key
-{
-  color: var(--text-tertiary);
-  min-width: 72px;
-  flex-shrink: 0;
-}
-
-.tp-detail-val
-{
-  flex: 1;
-  color: var(--text-primary);
-}
-
-.tp-prob-row
-{
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 1px 0;
-}
-
-.tp-prob-track
-{
-  flex: 1;
-  height: 5px;
-  background: var(--border-default);
-  /* 3px → var(--radius-xs) (2px): 样式层的 border-radius 不许字面量
-     (tests/antdComponentTokens.test.ts 的 F7-c 守卫) */
-  border-radius: var(--radius-xs);
-  overflow: hidden;
-}
-
-.tp-prob-value
-{
-  min-width: 30px;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-.tp-prob-hint
-{
-  color: var(--text-tertiary);
-  font-size: var(--text-xs);
-  margin-top: var(--space-1);
-  line-height: var(--leading-body);
-}
-
-.tp-streaming-box
-{
-  padding: 8px 12px;
-  /* 原来写的是 COLORS.subtle / COLORS.border —— 都是 'var(--bg-hover)' /
-     'var(--border-default)' (模块常量) ⇒ 静态, 直接落成 token 引用。 */
-  background: var(--bg-hover);
-  border: 1px dashed var(--border-default);
-  border-radius: var(--radius-lg);
-  color: var(--text-tertiary);
-  font-size: var(--text-sm);
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-bottom: var(--space-3);
 }

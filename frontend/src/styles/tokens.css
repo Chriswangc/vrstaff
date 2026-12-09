@@ -256,14 +256,6 @@
        "token 的最后一个值" ⇒ 生成物会与基线值对不上。 */
   --card-cols: 4;
 
-  /* ---------- Agent 链路带 (Trace Rail) ---------- */
-  --rail-track: #E4E9ED;
-  --rail-dot: #B4BAC4;
-  --rail-dot-done: #6E7583;
-  --rail-active: #2B3034;
-  --rail-fail: #BE123C;
-  --rail-spent: #C8D1DA;
-
   /* ---------- 知识图谱节点色 (G6 · 白底 + 彩色描边 + 彩色文字) ----------
      ⚠️ 保持字面量 (canvas 消费方不解析 var())。 */
   --node-fill: #FFFFFF;
@@ -351,7 +343,6 @@
      ⭐ 2026-11-19 批次 UX-v2: 刻度按 TEAM.md §3 前端美观第 6 条收敛到
         150/200/250ms —— 此前 120ms (偏飘) 与 320ms (偏拖) 都在区间外。 */
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
-  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
   --motion-fast: 150ms;
   --motion-base: 200ms;
   --motion-slow: 250ms;
@@ -359,14 +350,13 @@
   /* ---------- 环境循环动效的**周期** (2026-11-20 批次 UX-v6 · C 组) ----------
      ⭐⭐ 为什么循环周期**不并进** 150/200/250 那三档:
        --motion-* 管的是**状态过渡** —— 一次性、150–250ms 内收尾, 越短越利落;
-       这一组管的是**环境循环** (骨架微光 / 呼吸点 / 头像脉冲 / 办公室场景 /
-       链路脉动) —— 它们是**常驻**的, 周期必须够长才不至于变成频闪:
+       这一组管的是**环境循环** (骨架微光 / 呼吸点 / 头像脉冲 / 办公室场景)
+       —— 它们是**常驻**的, 周期必须够长才不至于变成频闪:
        蒸汽升腾 2.6s 压到 250ms = 每秒 4 轮 ⇒ 满屏频闪 (可读性 + 视觉疲劳)。
      ⇒ 两套刻度各管一段: **过渡动效仍锁 150/200/250**, 循环动效走本组,
        样式层**零时长字面量** (纪律: 不许留字面量, 留 3 处和留 17 处没区别)。
-     ⚠️ 若技术总监裁定"循环也要并进 150/200/250", 改这 8 行即可 (视觉会频闪)。 */
+     ⚠️ 若技术总监裁定"循环也要并进 150/200/250", 改这 7 行即可 (视觉会频闪)。 */
   --loop-caret: 1.1s;     /* 光标闪烁 */
-  --loop-march: 1.3s;     /* 交接流动条 */
   --loop-shimmer: 1.4s;   /* 骨架微光 */
   --loop-scroll: 1.8s;    /* 办公室代码滚动 */
   --loop-pulse: 2.2s;     /* 头像脉冲 */
@@ -375,7 +365,6 @@
 
   /* ---------- 交错 / 流动的**延迟步长** ---------- */
   --stagger-step: 40ms;   /* 交错入场: 每张卡片错开一档 */
-  --flow-step: 140ms;     /* 交接流动条: 三段依次点亮 */
 
   /* ---------- 瞬时 (明确"不参与过渡"的通道, 如 visibility) ----------
      ⭐ visibility 的过渡时长必须是 0 —— 它要的是"立刻显隐", 不是"淡入"。
@@ -763,70 +752,6 @@ html {
 }
 
 /* ============================================================
-   派单/转交流动条 (DispatchStrip)
-   ============================================================ */
-@keyframes dispatch-march {
-  0%   { opacity: 0;    transform: translateX(-4px); }
-  30%  { opacity: 1;    transform: translateX(6px); }
-  100% { opacity: 0;    transform: translateX(16px); }
-}
-
-@keyframes dispatch-card-in {
-  from { opacity: 0;    transform: translateX(-8px); }
-  to   { opacity: 1;    transform: translateX(0); }
-}
-
-.dispatch-strip {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-  min-width: 0;
-}
-
-.dispatch-card {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  height: 26px;
-  padding: 0 8px;
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-lg);
-  background: var(--bg-hover);
-  font-size: var(--text-xs);
-  color: var(--text-primary);
-  white-space: nowrap;
-  min-width: 0;
-  animation: dispatch-card-in var(--motion-slow) var(--ease-spring) both;
-}
-.dispatch-card-to {
-  animation-delay: var(--flow-step);
-}
-
-.dispatch-flow {
-  position: relative;
-  width: 34px;
-  height: 2px;
-  flex-shrink: 0;
-  background: var(--border-strong);
-  border-radius: var(--radius-full);
-}
-.dispatch-flow span {
-  position: absolute;
-  top: 50%;
-  left: 0;
-  width: 5px;
-  height: 5px;
-  margin-top: -2.5px;
-  border-radius: 50%;
-  background: var(--brand-text);
-  opacity: 0;
-  animation: dispatch-march var(--loop-march) var(--ease-out-expo) infinite;
-}
-.dispatch-flow span:nth-child(2) { animation-delay: calc(var(--flow-step) * 2); }
-.dispatch-flow span:nth-child(3) { animation-delay: calc(var(--flow-step) * 4); }
-
-/* ============================================================
    员工工作台的 Tabs 高度链
    ============================================================ */
 .workspace-tabs,
@@ -881,16 +806,6 @@ html {
    Agent 链路带 (Trace Rail) — 签名元素
    ============================================================ */
 
-@keyframes rail-pulse {
-  0%, 100% { transform: scale(1); opacity: 1; }
-  50% { transform: scale(1.35); opacity: 0.7; }
-}
-
-.rail-node-active {
-  animation: rail-pulse var(--loop-march) var(--ease-out-expo) infinite;
-  transform-origin: center;
-}
-
 .rail-expanded {
   animation: rise-in var(--motion-base) var(--ease-out-expo) both;
 }
@@ -935,7 +850,6 @@ html {
   .stagger-in,
   .status-dot-live,
   .avatar-pulse,
-  .rail-node-active,
   .rail-expanded,
   .view-enter,
   .ant-avatar,
@@ -946,13 +860,6 @@ html {
   .rail-expanded,
   .view-enter {
     opacity: 1;
-  }
-  .dispatch-card {
-    animation: none;
-  }
-  .dispatch-flow span {
-    animation: none;
-    opacity: 0.6;
   }
   .avatar-pulse {
     opacity: 0;

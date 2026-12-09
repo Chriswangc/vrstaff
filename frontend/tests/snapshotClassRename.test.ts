@@ -36,7 +36,13 @@ const RENAMES: Record<string, string> = {
   'chat-block-pos--pos-abs-l-0-r-0-b-full-h-24-pe-none-bg-linear-gr-1wqqhb': 'chat-composer-fade',
   'chat-block-fs2-2--fs2-0-maw-chat-max-width-w-full-m-0-auto-p-8px-2-cotjoy': 'chat-error-banner',
   'chat-block-fs2-3--fs2-0-maw-chat-max-width-w-full-m-0-auto-p-12px--xkks60': 'chat-stopped-banner',
-  'tp-block-w--w-16-h-16-br-50pct-bg-brand-soft-c-brand-text-fs-108av8': 'tp-step-dot',
+  // ⭐ 2026-12-09 视觉重构 (批次 1a): 下面三条**不再登记** ——
+  //   tp-step-dot / chat-progress-track / chat-progress-caption 是旧思考面板
+  //   「静态时间线」的圆点、进度条轨道与说明文字; 后端**永不下发**驱动它们的键
+  //   ⇒ 它们连同 CSS 规则一起删除了。样式层没有规则、源码没有引用 ⇒ 登记在这里
+  //   只会让「新名必须有规则 + 有引用」那条判据指着一批不存在的类名报红。
+  //   ⚠️ 代价: 三个旧机器名的「0 残留」覆盖随之消失 (与 UX-v7 表同口径, 已确认接受)。
+  //   (改名记录脚本里保留原样 —— 那是历史记录, 不是"旧名还在用"。)
   'eab-block-fs--fs-sm-fw-500-c-primary-mw-0-ov-hidden-tov-ellips-f0jyex': 'eab-item-title',
   'chief-block-d-2--d-grid-gtc-repeat-card-cols-minmax-0-1fr-g-sp-8siquq': 'chief-card-grid',
   'chief-block-d--d-flex-ai-center-g-space-4-p-space-5-bg-bg-subtl-1kq63g': 'chief-card-head',
@@ -66,8 +72,6 @@ const RENAMES: Record<string, string> = {
   'eab-row-ff-2--ff-font-mono-c-secondary-ov-hidden-tov-ellipsis--guf1rf': 'chat-employee-activity-meta',
   'side-block-p--p-12px-12px-8px-bdb-1px-solid-var-border-subtle--1yhvku': 'chat-side-section',
   'side-row-fx--fx-1-ov-auto': 'chat-side-scroll-list',
-  'tp-box-h--h-full-br-3-tr-width-d2s-ease': 'chat-progress-track',
-  'tp-box-ml--ml-6-c-muted-fs-11': 'chat-progress-caption',
   'tp-box-p--p-4px-0-fs-12': 'chat-progress-item',
   'rail-block-d--d-flex-ai-center-g-8-mh-24-cur-pointer-us-none-b-125hxl': 'chat-rail-item',
   'handoff-box--m-12px-0-4px-p-14px-16px-br-radius-xl-tr-backgro-9x5l8s': 'chat-handoff-card',

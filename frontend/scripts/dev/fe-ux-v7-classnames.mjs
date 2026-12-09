@@ -19,8 +19,11 @@
  *      (只留 tokens.css 里真有规则的 `.skeleton` / `.stat-number`)。
  *
  * ⭐ 批次划分: 每批 ≤ 60 条, 每批一个 commit。
- *   B1 app+admin 47 · B2 knowledge 33 · B3 chat① 40 · B4 chat② 38
- *   B5 workforce 59 · B6 employees① 44 · B7 employees② 44 = 305 条
+ *   ⭐ 下面的数字是**当前表里的实际条数** (`node -e` 导入本文件即可复核),
+ *     不是历史申报值 —— 2026-12-09 视觉重构从 B4 摘掉了 17 条随死 UI 一起
+ *     消失的类名 (见下方 B4 段注释), 顺带把这里的计数改成实测值。
+ *   B1 app+admin 43 · B2 knowledge 33 · B3 chat① 38 · B4 chat② 23
+ *   B5 workforce 53 · B6 employees① 45 · B7 employees② 44 = 279 条
  */
 
 /** 视图前缀 → 样式层文件 (用于"一个类名只住在一个视图文件"自查)。 */
@@ -161,21 +164,16 @@ export const RENAMES = [
   { b: 3, old: 'side-box--c-brand-mr-6', new: 'chat-sidebar-conversation-owner' },
 
   // ─────────── B4 · chat.css ② (41-78) ───────────
+  // ⭐ 2026-12-09 视觉重构 (批次 1a): 本批原有 40 条, 其中 **17 条随死 UI 一起删除**
+  //   —— 思考面板的意图徽标 / 概率条 / 员工卡 / 步骤标题与描述、链路带的连接线 /
+  //   角色徽标 / 意图徽标 / 节点链, 读的都是后端**永不下发**的键
+  //   (`data.intent` / `data.kind` / `data.probabilities` / `data.entities` …)。
+  //   它们的 CSS 规则与组件引用已一并删除 ⇒ 对照表里的条目必须跟着摘掉,
+  //   否则守卫的「新名要有规则 + 要有引用」会指着一批已经不存在的类名报红。
+  //   ⚠️ 代价: 这 17 个旧机器名的「0 残留」覆盖随之消失 (已确认接受)。
   { b: 4, old: 'side-box-p--p-10px-12px-fs-sm-c-muted-ta-center', new: 'chat-sidebar-loading' },
   { b: 4, old: 'side-box-p-2--p-10px-12px-fs-xs-c-muted-ta-center', new: 'chat-sidebar-pagination-hint' },
-  { b: 4, old: 'tp-box--mw-76-c-secondary', new: 'chat-thinking-prob-label' },
   { b: 4, old: 'tp-text--fw-600', new: 'chat-thinking-actor-name' },
-  { b: 4, old: 'tp-text-c--c-secondary', new: 'chat-thinking-step-caption' },
-  { b: 4, old: 'tp-block--d-flex-ai-center-g-8-mw-0', new: 'chat-thinking-employee-row' },
-  { b: 4, old: 'tp-box-mw--mw-0', new: 'chat-thinking-employee-body' },
-  { b: 4, old: 'tp-text-fs--fs-sm-fw-600-c-primary', new: 'chat-thinking-employee-name' },
-  { b: 4, old: 'tp-box-fw--fw-400-ml-6', new: 'chat-thinking-employee-title' },
-  { b: 4, old: 'tp-box-fs--fs-xs-mt-2', new: 'chat-thinking-employee-status' },
-  { b: 4, old: 'tp-text-fs-2--fs-xs', new: 'chat-thinking-rejected-note' },
-  { b: 4, old: 'tp-box-mt--mt-4', new: 'chat-thinking-probability' },
-  { b: 4, old: 'tp-row--d-inline-flex-ai-center-g-6', new: 'chat-thinking-step-title' },
-  { b: 4, old: 'tp-row-fw2--d-inline-flex-ai-center-g-6-fw2-wrap', new: 'chat-thinking-step-desc' },
-  { b: 4, old: 'tp-text-c-2--fw-600-c-primary', new: 'chat-thinking-intent-label' },
   { b: 4, old: 'tp-box-ml-2--ml-12-p-6px-10px', new: 'chat-thinking-step-item' },
   { b: 4, old: 'tp-row-d--d-flex-ai-center-g-6', new: 'chat-thinking-step-tag-row' },
   { b: 4, old: 'tp-box-mt-2--mt-4-fs-xs-c-muted', new: 'chat-thinking-step-desc-text' },
@@ -190,13 +188,8 @@ export const RENAMES = [
   { b: 4, old: 'tp-box-p-3--p-4px-0-ml-12', new: 'chat-thinking-supervisor-step-row' },
   { b: 4, old: 'tp-box-ml-4--ml-6-fw-600', new: 'chat-thinking-supervisor-step-label' },
   { b: 4, old: 'tp-box-ml-5--ml-24-mt-4', new: 'chat-thinking-sub-agent-list' },
-  { b: 4, old: 'rail-block--w-14-h-1-fs2-0-d-inline-block', new: 'chat-rail-link' },
   { b: 4, old: 'rail-box--mb-12', new: 'chat-rail-body' },
   { b: 4, old: 'rail-row--c-muted-fs-xs-d-flex', new: 'chat-rail-expand-icon' },
-  { b: 4, old: 'rail-block-d-2--d-inline-flex-ai-center-g-5-pl-6-fs-sm-fw-500-c-primary', new: 'chat-rail-role' },
-  { b: 4, old: 'rail-box-fs--fs-xs-p-1px-6px-br-radius-xs-c-secondary-ws-nowrap', new: 'chat-rail-intent' },
-  { b: 4, old: 'rail-block-d-3--d-inline-flex-ai-center-g-0-fx-1-mw-0', new: 'chat-rail-node-chain' },
-  { b: 4, old: 'rail-row-d--d-inline-flex-ai-center', new: 'chat-rail-node-link' },
   { b: 4, old: 'stat-number--fs-xs-c-muted-ws-nowrap', new: 'chat-rail-elapsed' },
   { b: 4, old: 'handoff-block--d-flex-ai-center-g-space-2-mb-space-2', new: 'chat-handoff-head' },
   { b: 4, old: 'handoff-block-d--d-inline-block-w-5-h-5-mr-3-br-50pct-bg-warning', new: 'chat-handoff-pulse-dot' },

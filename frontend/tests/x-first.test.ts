@@ -47,11 +47,26 @@ describe('X-First: AI 会话界面构成单元必须使用 @ant-design/x 组件'
     )
   })
 
-  it('ThinkingProcess static 模式用 ThoughtChain 外壳 (不回退为纯自绘时间线)', () => {
+  /**
+   * ⭐ 2026-12-09 视觉重构 (批次 1a) —— 这条**方向反转**了, 是有记录的设计决策。
+   *
+   *   原来钉的是「static 模式用 ThoughtChain 外壳」。改掉的两个理由:
+   *   ① ThoughtChain 画的是"思考步骤链"(圆点轨道 + 卡片步骤), 而后端 step 事件
+   *      只推 `{stage, name, detail, ms}` ⇒ 一次工具调用推两条事件, 轨道上就是
+   *      两个点 —— 它表达的是"事件条数", 不是"做了几件事";
+   *   ② 旧面板里读 `data.intent` / `data.kind` / `data.probabilities` 的分支
+   *      是永不渲染的死 UI, 而 ThoughtChain 正是为那些分支准备的外壳。
+   *
+   *   ⇒ 现在 static 模式委托给 ToolActivityList (一次工具调用一行), 并且
+   *     **不许再 import ThoughtChain** —— 防止它被悄悄请回来。
+   *   ⚠️ 5 个教学演示模式仍在同一个文件里 (LEARN.md / CHANGELOG / CODEOWNERS
+   *     引用), 它们不走 static 分支, 与本条无关。
+   */
+  it('ThinkingProcess static 模式委托 ToolActivityList (不回退为 ThoughtChain 步骤链)', () => {
     const src = read('components/ThinkingProcess.tsx')
-    expect(src, 'ThinkingProcess 必须 import ThoughtChain').toMatch(
+    expect(src, 'static 模式必须委托 ToolActivityList').toMatch(/<ToolActivityList/)
+    expect(src, '不许再 import ThoughtChain (它是为已删的死分支准备的外壳)').not.toMatch(
       /import\s*{[^}]*\bThoughtChain\b[^}]*}\s*from\s*'@ant-design\/x'/,
     )
-    expect(src, '必须实际渲染 <ThoughtChain').toMatch(/<ThoughtChain/)
   })
 })

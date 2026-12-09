@@ -124,20 +124,6 @@
   font-size: var(--text-xs);
 }
 
-.ant-avatar.fe-avatar-brand
-{
-  background: var(--brand);
-  color: var(--text-primary);
-  flex-shrink: 0;
-}
-
-.ant-avatar.fe-avatar-muted
-{
-  background: var(--bg-active);
-  color: var(--text-secondary);
-  flex-shrink: 0;
-}
-
 .anticon.fe-icon-success
 {
   color: var(--success);
@@ -486,26 +472,9 @@
   color: var(--fe-color);
 }
 
-.fe-width
-{
-  width: var(--fe-width);
-}
-
-.ant-tag.fe-tag-mini
-{
-  margin-left: var(--space-2);
-  font-size: var(--text-xs);
-}
-
 .ant-tag.fe-tag-tiny
 {
   margin-right: 4px;
-}
-
-.ant-tag.fe-tag-end
-{
-  margin-left: auto;
-  font-size: var(--text-xs);
 }
 
 .fe-border-left
@@ -522,12 +491,6 @@
 {
   padding: 4px 8px;
   font-size: var(--text-xs);
-}
-
-.anticon.fe-icon-rail
-{
-  font-size: var(--text-xs);
-  color: var(--rail-active);
 }
 
 .anticon.fe-icon-swap
@@ -672,19 +635,6 @@
   border-color: var(--border-default);
   background: color-mix(in srgb, var(--fe-tone) var(--fe-tint), transparent);
   color: var(--fe-tone);
-}
-
-/* 链路节点 (TraceRail 的圆点)。 */
-.fe-rail-node
-{
-  display: inline-block;
-  width: var(--fe-size);
-  height: var(--fe-size);
-  border-radius: 50%;
-  flex-shrink: 0;
-  box-sizing: border-box;
-  background: var(--fe-bg);
-  border: var(--fe-border);
 }
 
 /* 头像右下角的状态点。

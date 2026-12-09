@@ -1,54 +1,53 @@
 /**
- * ThinkingProcess 组件 — 5 种渲染模式
+ * ThinkingProcess 组件 — 思考过程渲染入口
  *
  * 级别: L4 学习路线 — 前端扩展
- * 对应 SPEC: 6.1 ThinkingProcess 5 模式(静态/ReAct/Plan-and-Solve/Agentic RAG/Multi-Agent)
+ * 对应 SPEC: 6.1 ThinkingProcess 多模式可视化
  * 对应面试题: Q4 Agentic RAG vs 传统 RAG 差异(可视化展示)
  *
  * 设计思路:
- *  1. 5 种模式通过 `mode` prop 切换:
- *     - 'static': 时间线列表(现有 L0 默认) ← **生产链路唯一使用的模式**
- *     - 'react': 嵌套折叠(思考/工具/观察循环)
- *     - 'plan_solve': 左侧 Plan + 右侧执行日志
- *     - 'agentic_rag': 横向步骤条(查询改写→检索→评估→生成→反思)
- *     - 'multi_agent': 树形结构(Supervisor → SubAgent → Tool)
- *  2. 数据契约: SSE 事件 step_type 字段标识模式,data 字段携带步骤内容
- *  3. 视觉规范: 配色全部走 tokens.css 的语义 token (--brand/--success/
- *     --warning/--danger), 与全站唯一色源一致
+ *  1. `mode` prop 切换渲染器:
+ *     - 'static': **生产链路唯一使用的模式** → 委托给 ToolActivityList
+ *       (工具活动行: 一次工具调用一行, 见该文件头)
+ *     - 'react' / 'plan_solve' / 'self_reflect' / 'agentic_rag' / 'multi_agent':
+ *       教学演示模式, 生产链路不调用
+ *  2. 数据契约: SSE `step` 事件 (规约决策 11) —— `{stage, name, detail, ms}`
+ *  3. 视觉规范: 配色全部走 tokens.css 的语义 token
  *
- * ⚠️ 关于 2-5 号模式 (@deprecated, 保留勿删):
+ * ⭐ 2026-12-09 视觉重构 (批次 1a):
+ *   旧编排 (意图识别 / a2a 派单 / 判定段落门控 / 安全护栏 / 实体抽取) 已随
+ *   `app/graph/` 一起删除, 后端**永不下发** `data.intent` / `data.kind` /
+ *   `data.probabilities` / `data.judgment_gate` / `data.entities` 这些键
+ *   ⇒ 读它们的 StepDetail 分支是**永不渲染的死 UI**, 连同约 200 行 CSS 一起摘掉。
+ *   现在 static 模式只渲染后端真的会给的东西: 工具活动。
+ *
+ * ⚠️ 关于 2-5 号演示模式 (@deprecated, 保留勿删):
  *   它们**生产链路不调用** —— ChatWindow 只传 mode="static"。
- *   保留原因: LEARN.md「前端 ThinkingProcess 5 模式」把 5 模式列为已完成
- *   交付项并勾了 [x], CHANGELOG.md / docs/archive/interview/05_agent_product_frontend.md
- *   均引用"六模式可视化", .github/CODEOWNERS 把本文件划给 curriculum-team。
- *   删掉会让上述文档当场失真。若要下线, 先同步这四处文档 + CODEOWNERS。
- *   新增能力请加在 static 模式 (即 StepDetail) 里, 不要新增 mode 分支 ——
+ *   保留原因: LEARN.md「前端 ThinkingProcess 5 模式」把它们列为已完成交付项,
+ *   CHANGELOG.md / docs/archive/interview/05_agent_product_frontend.md 均引用,
+ *   .github/CODEOWNERS 把本文件划给 curriculum-team。删掉会让上述文档当场失真;
+ *   若要下线, 先同步这四处文档 + CODEOWNERS。
+ *   新增能力请加在 static 模式 (即 ToolActivityList) 里, 不要新增 mode 分支 ——
  *   分支越多, 生产链路与演示代码的漂移越大。
  */
 
 import React from 'react'
 import {
-  CodeSandboxOutlined,
   BranchesOutlined,
   BulbOutlined,
   NodeIndexOutlined,
   ApartmentOutlined,
-  ThunderboltOutlined,
   CheckCircleOutlined,
   ClockCircleOutlined,
   CloseCircleOutlined,
 } from '@ant-design/icons'
 import { Tooltip, Empty } from 'antd'
-import { ThoughtChain } from '@ant-design/x'
-// ThoughtChainItem 类型未从包根导出, 从模块路径取 (1.6.1)
-import type { ThoughtChainItem } from '@ant-design/x/es/thought-chain'
-import { EmployeeAvatar } from './EmployeeAvatar'
 import SemanticTag from './SemanticTag'
-import { INTENT_TONES, intentTone } from '../theme/semantic'
+import ToolActivityList from './ToolActivityList'
 import { cssVars } from '../theme/cssVars'
 
 // ============================================================
-// 类型定义(与后端 SSE step_type 对齐)
+// 类型定义(与后端 SSE step 事件对齐)
 // ============================================================
 
 export type ThinkingMode =
@@ -60,11 +59,11 @@ export type ThinkingMode =
   | 'multi_agent'
 
 export interface ThinkingStep {
-  step: string          // 步骤标识(如 'intent_recognition' / 'retrieve' / 'supervisor')
-  label: string         // 显示标签(如 '意图识别' / '检索 KB')
-  desc: string          // 详细描述
+  step: string          // 步骤标识(内核节点名: agent / tools / safety)
+  label: string         // 显示标签(工具名)
+  desc: string          // 详细描述(参数/结果摘要)
   status: 'done' | 'running' | 'failed'
-  data?: Record<string, any>  // 步骤结构化数据(如 retrieval_results / tool_calls)
+  data?: Record<string, any>  // 步骤结构化数据({stage, name, detail, ms})
 }
 
 export interface ThinkingProcessProps {
@@ -78,11 +77,6 @@ export interface ThinkingProcessProps {
 // ============================================================
 // 配色 — 全部走 tokens.css, 不留硬编码 hex
 // ============================================================
-// ⚠️ 原来这里是 AntD 旧色 (#1677ff / #52c41a / #faad14 / #ff4d4f / #bfbfbf),
-//   与全站 token 体系的 --brand / --success / --warning / --danger 全部冲突 ——
-//   表现为**同一个界面里蓝色出现两种值**(链路带是 #3B82F6, 这里还是 #1677ff)。
-//   G2 图表那样的 canvas 渲染确实不能读 CSS var, 但普通 DOM 可以;
-//   拿"可能渲不到 var()" 当理由留在组件里, 等于把不一致写进了代码。
 const COLORS = {
   primary: 'var(--brand)',
   success: 'var(--success)',
@@ -95,86 +89,8 @@ const COLORS = {
   border: 'var(--border-default)',
 } as const
 
-/** 段落门控路由标签 */
-const GATE_LABELS: Record<string, string> = {
-  include: '进证据块',
-  conflicting_evidence: '进冲突块',
-  drop: '丢弃',
-  unscored: '未打分',
-  unavailable: '判定模型不可用',
-  pass: '放行',
-  review: '转人工复核',
-  block: '拦截',
-}
-
-/**
- * 门控/护栏结果的语义色 (semantic.ts 的判定域色)。
- * ⚠️ 原来这里是 antd 预设色名 ('green'/'gold'/'default') —— 预设为亮色调校,
- *   且与 semantic.ts 的任务状态/风险档映射各说各话。现在统一走 token。
- */
-const GATE_TONES: Record<string, string> = {
-  include: 'var(--success)',
-  conflicting_evidence: 'var(--warning)',
-  pass: 'var(--success)',
-  review: 'var(--warning)',
-  block: 'var(--danger)',
-  drop: 'var(--text-tertiary)',
-  unscored: 'var(--text-tertiary)',
-  unavailable: 'var(--text-tertiary)',
-}
-
-function gateTone(key: string | undefined): string {
-  return (key && GATE_TONES[key]) || 'var(--text-tertiary)'
-}
-
-/**
- * ⚠️ 意图徽标的**兜底**文案, 不是真相源。
- *
- * 真值由后端 SSE 的 `intent_label` / `intent_badge` 下发（见 chat.py
- * `_build_step_payload` 的 intent_recognition 分支, 数据来自
- * DomainProfile）。此前本文件与 TraceRail.tsx 各有一份 INTENT_LABEL,
- * 而两者对 troubleshoot 给出不同中文（"排障" / "故障排查"）——
- * 同一屏上两个面板对同一个意图显示不同名字, 用户以为系统前后不一致。
- *
- * 保留这张表只为**后端未下发时不至于显示原始英文 id**; 一旦后端下发,
- * 以后端为准。新增领域时无需改这里。
- */
-const INTENT_LABEL_FALLBACK: Record<string, string> = {
-  knowledge: '知识',
-  business: '业务',
-  troubleshoot: '排障',
-  claim: '工单',
-  transfer: '转人工',
-  general: '闲聊',
-}
-
-// 意图徽标的颜色映射已收口到 theme/semantic.ts 的 INTENT_TONES (经 intentTone()
-// 取值)。组件本地不再留第二份"意图 → 颜色"表 —— 那曾是同一意图在链路带与
-// 思考面板颜色不同的根因。
-
-/**
- * a2a 派单卡的角色徽标兜底(与 INTENT_LABEL_FALLBACK 同一待遇: 只在后端
- * 未下发时垫一下, 真相源是 DomainProfile 的 RoleSpec.badge)。键是**节点名**
- * (supervisor step 的 data.decision), 不是意图 id。
- */
-const NODE_BADGE_FALLBACK: Record<string, string> = {
-  knowledge_agent: '知',
-  business_agent: '业',
-  troubleshooting: '技',
-  claim_agent: '单',
-}
-
-const MODE_META: Record<ThinkingMode, { icon: React.ReactNode; label: string }> = {
-  static: { icon: <CodeSandboxOutlined />, label: '静态链路' },
-  react: { icon: <BranchesOutlined />, label: 'ReAct 循环' },
-  plan_solve: { icon: <BulbOutlined />, label: 'Plan-and-Solve' },
-  self_reflect: { icon: <BulbOutlined />, label: 'Self-Reflect' },
-  agentic_rag: { icon: <NodeIndexOutlined />, label: 'Agentic RAG' },
-  multi_agent: { icon: <ApartmentOutlined />, label: 'Multi-Agent' },
-}
-
 // ============================================================
-// 状态图标
+// 状态图标 (演示模式用)
 // ============================================================
 
 function StatusIcon({ status }: { status: ThinkingStep['status'] }) {
@@ -184,505 +100,7 @@ function StatusIcon({ status }: { status: ThinkingStep['status'] }) {
 }
 
 // ============================================================
-// 模式 1: static(时间线列表 + 每步可展开详情)
-// ============================================================
-
-/** 概率条 — 展示判定模型给的分布, 0~1 映射到宽度 */
-function ProbBar({ label, value, highlight }: { label: string; value: number; highlight?: boolean }) {
-  return (
-    <div className="tp-prob-row">
-      <span className="chat-thinking-prob-label fe-weight" style={cssVars({ '--fe-weight': highlight ? 600 : 400 })}>{label}</span>
-      <div className="tp-prob-track">
-        <div
-          className="chat-progress-track fe-bg fe-width" style={cssVars({ '--fe-width': `${Math.max(0, Math.min(1, value)) * 100}%`, '--fe-bg': highlight ? COLORS.primary : COLORS.muted })}
-        />
-      </div>
-      <span className="tp-prob-value">{value.toFixed(2)}</span>
-    </div>
-  )
-}
-
-/** 键值明细行 */
-function DetailRow({ k, v }: { k: string; v: React.ReactNode }) {
-  return (
-    <div className="tp-detail-row">
-      <span className="tp-detail-key">{k}</span>
-      <span className="tp-detail-val">{v}</span>
-    </div>
-  )
-}
-
-/** 判定来源徽标 — 判定模型接管 vs 回落 DeepSeek */
-function SourceTag({ source }: { source: string }) {
-  const isDecision = source === 'decision'
-  // ⭐ 不用 antd Tooltip: 5.22 之前 Tooltip 内部走 findDOMNode (React 18 deprecation),
-  //   改为 title 属性原生 hover 提示 —— 零运行时开销, 不依赖 Tooltip 的 RC 实现。
-  const tip = isDecision ? '判定模型 (System One) 高置信接管' : '回落到 DeepSeek 结构化分类'
-  return (
-    // violet = 判定模型的专属色相 (semantic.ts 的 --accent-violet 语义)
-    <SemanticTag
-      tone={isDecision ? 'var(--accent-violet)' : 'var(--text-tertiary)'}
-      className="fe-tag-mini"
-      title={tip}
-    >
-      {isDecision ? 'Jev 判定' : 'DeepSeek'}
-    </SemanticTag>
-  )
-}
-
-// ============================================================
-// 派单/转交流动条 (动画样式在 tokens.css 的 .dispatch-*)
-// ============================================================
-// "谁把活交给了谁"的一眼可见: from 卡片 ─ 流动点 ─ to 卡片。
-// 员工分支的真实转交(名册员工, 带拟人头像)与通用对话的 a2a 派单
-// (抽象角色, 带角色徽标)共用同一条视觉语言 —— 但身份语义绝不混用:
-// 员工卡只渲染 step.data 里的名册身份, 角色卡只渲染 agent_label。
-
-function DispatchStrip({ from, to }: { from: React.ReactNode; to: React.ReactNode }) {
-  return (
-    <div className="dispatch-strip" data-testid="dispatch-strip">
-      <span className="dispatch-card">{from}</span>
-      <span className="dispatch-flow" aria-hidden="true">
-        <span />
-        <span />
-        <span />
-      </span>
-      <span className="dispatch-card dispatch-card-to" data-testid="dispatch-to">
-        {to}
-      </span>
-    </div>
-  )
-}
-
-/** 员工卡内容: 拟人头像 + 名册姓名 + 岗位 */
-function EmployeeChip({ data, size = 20 }: { data: Record<string, any>; size?: number }) {
-  const id = String(data.avatar || data.employee_id || '')
-  const name = String(data.display_name || data.employee_id || '')
-  return (
-    <>
-      <EmployeeAvatar employeeId={id} size={size} title={name} />
-      <b className="chat-thinking-actor-name">{name}</b>
-      {data.title ? (
-        <span className="fe-color" style={cssVars({ '--fe-color': COLORS.muted })}>{String(data.title)}</span>
-      ) : null}
-    </>
-  )
-}
-
-/** 在 index 之前找最近一个带员工身份的 step(转交条 from 侧的数据源) */
-function findPrevEmployee(steps: ThinkingStep[], index: number): Record<string, any> | null {
-  for (let i = index - 1; i >= 0; i--) {
-    const d = steps[i]?.data
-    if (d?.employee_id) return d
-  }
-  return null
-}
-
-/**
- * 每一步的专属详情。
- * ⭐ 这块是本次改造的重点: 原来只显示 label + desc(一个标签一行),
- *   现在把该环节的**决策依据**摊开 —— 意图的置信度与完整分布、
- *   a2a 的派单去向(动画)、员工分支的名册真身与转交链、检索门控的
- *   路由计数、安全层的护栏判定。
- */
-function StepDetail({
-  step,
-  steps,
-  index,
-}: {
-  step: ThinkingStep
-  steps: ThinkingStep[]
-  index: number
-}) {
-  const d = step.data || {}
-
-  // ---- 员工派单: 意图识别 ─▶ 名册员工 (转交动画主舞台) ----
-  if (d.kind === 'dispatch') {
-    return (
-      <div className="tp-detail-box">
-        <DispatchStrip
-          from={<span className="chat-thinking-step-caption">意图识别</span>}
-          to={<EmployeeChip data={d} />}
-        />
-      </div>
-    )
-  }
-
-  // ---- 员工受理: 名册真身卡 (头像 + 姓名 + 工作态) ----
-  if (d.kind === 'employee') {
-    return (
-      <div className="tp-detail-box">
-        <div className="chat-thinking-employee-row">
-          <EmployeeAvatar
-            employeeId={String(d.avatar || d.employee_id || '')}
-            size={28}
-            title={String(d.display_name || d.employee_id || '')}
-          />
-          <div className="chat-thinking-employee-body">
-            <div className="chat-thinking-employee-name">
-              {String(d.display_name || d.employee_id)}
-              {d.title ? (
-                <span className="chat-thinking-employee-title fe-color" style={cssVars({ '--fe-color': COLORS.muted })}>
-                  {String(d.title)}
-                </span>
-              ) : null}
-            </div>
-            <div className="chat-thinking-employee-status fe-color" style={cssVars({ '--fe-color': COLORS.muted })}>
-              {d.status === 'busy' ? '正在处理 · 工作中' : '受理处理中'}
-            </div>
-          </div>
-        </div>
-      </div>
-    )
-  }
-
-  // ---- 员工转交: 员工A ─▶ 员工B; 被拒时如实显示"仍由原员工处理" ----
-  //  from 侧数据 = 转交步之前最近一个带员工身份的 step(派单/受理都行)。
-  //  被拒时 HandoffAgent 原样回写 current_employee → prev 与 to 相同,
-  //  此时不再画"A ─▶ A"的假动作, 改成单卡 + 原因。
-  if (d.kind === 'handoff') {
-    const prev = findPrevEmployee(steps, index)
-    const rejected = d.handoff_rejected_reason ? String(d.handoff_rejected_reason) : ''
-    if (rejected || !prev || prev.employee_id === d.employee_id) {
-      return (
-        <div className="tp-detail-box">
-          <div className="dispatch-strip">
-            <span className="dispatch-card">
-              <EmployeeChip data={d} />
-            </span>
-            {rejected ? (
-              <span className="chat-thinking-rejected-note fe-color" style={cssVars({ '--fe-color': COLORS.warning })}>
-                转交未成（{rejected}），仍由本岗位处理
-              </span>
-            ) : null}
-          </div>
-        </div>
-      )
-    }
-    return (
-      <div className="tp-detail-box">
-        <DispatchStrip from={<EmployeeChip data={prev} />} to={<EmployeeChip data={d} />} />
-      </div>
-    )
-  }
-
-  // ---- 意图识别: 来源 + 置信度 + 6 类完整分布 ----
-  if (step.step === 'intent_recognition') {
-    const probs: Record<string, number> = d.probabilities || {}
-    const entries = Object.entries(probs).sort((a, b) => b[1] - a[1])
-    return (
-      <div className="tp-detail-box">
-        <DetailRow
-          k="判定来源"
-          v={<SourceTag source={d.source || 'deepseek'} />}
-        />
-        {(d.confidence ?? 0) > 0 && (
-          <DetailRow k="置信度" v={Number(d.confidence).toFixed(3)} />
-        )}
-        {entries.length > 0 && (
-          <div className="chat-thinking-probability">
-            <div className="tp-detail-key">完整概率分布</div>
-            {entries.map(([k, v]) => (
-              <ProbBar key={k} label={k} value={v} highlight={k === d.intent} />
-            ))}
-            <div className="tp-prob-hint">
-              分布越接近, 说明这句问话本身越有歧义(如 knowledge/business 边界), 而非模型没把握
-            </div>
-          </div>
-        )}
-      </div>
-    )
-  }
-
-  // ---- a2a: 调度去向(动画) + 判定式工具建议 ----
-  //  ⚠️ 通用对话的派单目标是抽象客服角色(知识管家/业务专家…, 来自
-  //    DomainProfile 的 agent_label), 不是员工名册里的数字员工 —— 两个
-  //    维度刻意正交。这里只做视觉升级(流动条), 不冒名员工。
-  if (step.step === 'supervisor' && d.kind === 'a2a') {
-    const ts = d.tool_suggestion || {}
-    const badge = NODE_BADGE_FALLBACK[String(d.decision || '')] || ''
-    return (
-      <div className="tp-detail-box">
-        <DispatchStrip
-          from={<span className="chat-thinking-step-caption">智能调度</span>}
-          to={
-            <>
-              {badge && (
-                <span
-                  aria-hidden="true"
-                  className="tp-step-dot"
-                >
-                  {badge}
-                </span>
-              )}
-              <b className="chat-thinking-actor-name">{String(d.to_agent)}</b>
-            </>
-          }
-        />
-        {ts.tool && (
-          <>
-            <DetailRow k="判定建议工具" v={<SemanticTag tone="var(--accent-violet)">{ts.tool}</SemanticTag>} />
-            {ts.arguments && Object.keys(ts.arguments).length > 0 && (
-              <DetailRow
-                k="建议参数"
-                v={Object.entries(ts.arguments).map(([k, v]) => `${k}=${v}`).join(', ')}
-              />
-            )}
-            <DetailRow
-              k="建议置信"
-              v={
-                <>
-                  {Number(ts.confidence ?? 0).toFixed(2)}
-                  <SemanticTag
-                    tone={ts.trusted ? 'var(--success)' : 'var(--warning)'}
-                    className="fe-tag-mini"
-                  >
-                    {ts.trusted ? '可采信(仅建议)' : '低于门限'}
-                  </SemanticTag>
-                </>
-              }
-            />
-          </>
-        )}
-      </div>
-    )
-  }
-
-  // ---- 检索: 门控路由统计 ----
-  if (d.judgment_gate) {
-    const g = d.judgment_gate
-    return (
-      <div className="tp-detail-box">
-        <DetailRow k="命中段落" v={d.result_count ?? '—'} />
-        <div className="chat-thinking-probability">
-          <div className="tp-detail-key">判定段落门控</div>
-          {Object.entries(g).map(([k, v]) => (
-            <DetailRow key={k} k={GATE_LABELS[k] || k} v={<SemanticTag tone={gateTone(k)}>{String(v)}</SemanticTag>} />
-          ))}
-        </div>
-      </div>
-    )
-  }
-
-  // ---- 安全层: 4 条规则 + 判定护栏 ----
-  if (step.step === 'safety_compliance') {
-    const gr = d.guardrail
-    return (
-      <div className="tp-detail-box">
-        <DetailRow
-          k="合规规则"
-          v={
-            <span>
-              {d.disclaimer ? <SemanticTag tone="var(--brand-text)" className="fe-tag-tiny">信息声明</SemanticTag> : null}
-              {d.masked ? <SemanticTag tone="var(--warning)" className="fe-tag-tiny">敏感脱敏</SemanticTag> : null}
-              {d.transfer ? <SemanticTag tone="var(--danger)" className="fe-tag-tiny">建议转人工</SemanticTag> : null}
-              {!d.disclaimer && !d.masked && !d.transfer ? '无命中' : null}
-            </span>
-          }
-        />
-        {gr && (
-          <DetailRow
-            k="判定护栏"
-            v={
-              <>
-                <SemanticTag tone={gateTone(gr.action)}>{GATE_LABELS[gr.action] || gr.action}</SemanticTag>
-                <span className="chat-progress-caption">
-                  危害度 {Number(gr.severity ?? 0).toFixed(1)}{gr.available ? ' · 仅记录不阻断' : ' · 判定模型不可用'}
-                </span>
-              </>
-            }
-          />
-        )}
-      </div>
-    )
-  }
-
-  // ---- 实体 ----
-  if (step.step === 'entity_extraction' && (d.entities || []).length > 0) {
-    return (
-      <div className="tp-detail-box">
-        <DetailRow
-          k="抽取实体"
-          v={d.entities.map((e: string) => (
-            <SemanticTag key={e} tone="var(--accent-cyan)" className="fe-tag-tiny">{e}</SemanticTag>
-          ))}
-        />
-      </div>
-    )
-  }
-
-  return null
-}
-
-// ============================================================
-// 模式 1: static — ThoughtChain 外壳 (D5, SPEC Phase 4-2)
-// ============================================================
-// thinkingSteps → ThoughtChainItem 映射:
-//   title       = 员工小头像(若有) + 标签 (单行, 由 ThoughtChain 省略保护)
-//   description = 描述 + 意图徽标 + 检索条数 (后端下发的 intent_label 优先)
-//   status      = 进行中 pending / 失败 error / 已完成 success
-//   content     = StepDetail 富内容原样嵌入 (ProbBar/DispatchStrip/员工卡/
-//                 检索门控/安全护栏), 零功能损失
-//
-// ⚠️ D5 兜底开关: ThoughtChain 的视觉 (间距/连接线/内容盒) 若与设计系统
-//   冲突且无法用 styles 校平, 置 false 退回自绘 StaticTimeline —— 一个
-//   布尔常量, 不阻塞其余 Phase。StaticTimeline 保留在下方。
-const USE_THOUGHT_CHAIN = true
-
-/** content-box 默认自带卡片底 + 边框, 与 StepDetail 自己的 detailBox 叠套;
-    校平成透明, 让 StepDetail 的样式做主。 */
-const CHAIN_CONTENT_STYLE: React.CSSProperties = {
-  padding: 0,
-  background: 'transparent',
-  border: 'none',
-  maxWidth: '100%',
-}
-
-function stepsToChainItems(
-  steps: ThinkingStep[],
-  isStreaming?: boolean,
-  thinkingNow?: ThinkingProcessProps['thinkingNow'],
-): ThoughtChainItem[] {
-  return steps.map((s, i) => {
-    const detail = StepDetail({ step: s, steps, index: i }) as React.ReactNode
-    // 进行中判定: reasoning 事件指向该步, 或是流式中的最后一步
-    const isPending =
-      thinkingNow?.step === s.step || (isStreaming && i === steps.length - 1)
-    return {
-      key: `${s.step}-${i}`,
-      title: (
-        <span className="chat-thinking-step-title">
-          {/* 员工分支的名册真身: 行内小头像让"是谁在处理"在链路层面直接可见 */}
-          {s.data?.avatar && s.data?.display_name && (
-            <EmployeeAvatar
-              employeeId={String(s.data.avatar)}
-              size={16}
-              title={String(s.data.display_name)}
-            />
-          )}
-          {s.label}
-        </span>
-      ),
-      description: (
-        <span className="chat-thinking-step-desc">
-          {s.desc && <span className="tp-step-desc">{s.desc}</span>}
-          {/* 意图徽标 — 文案优先用后端下发的 intent_label, 兜底才查本地表;
-              颜色统一走 semantic.ts 的 INTENT_TONES (与链路带同一出处) */}
-          {s.data?.intent && (
-            <SemanticTag tone={intentTone(s.data.intent).color} className="tp-mini-tag">
-              {s.data.intent_label || INTENT_LABEL_FALLBACK[s.data.intent] || s.data.intent}
-            </SemanticTag>
-          )}
-          {/* 检索条数 */}
-          {s.data?.result_count !== undefined && (
-            <SemanticTag
-              tone={s.data.result_count > 0 ? 'var(--success)' : 'var(--text-tertiary)'}
-              className="tp-mini-tag"
-            >
-              {s.data.result_count} 条
-            </SemanticTag>
-          )}
-        </span>
-      ),
-      status: isPending ? 'pending' : s.status === 'failed' ? 'error' : 'success',
-      content: detail,
-    }
-  })
-}
-
-function StaticTimeline({ steps, isStreaming, thinkingNow }: ThinkingProcessProps) {
-  if (steps.length === 0) {
-    return isStreaming ? (
-      <div className="tp-streaming-box">
-        <ThunderboltOutlined spin />
-        {thinkingNow ? (
-          <span>
-            正在 <b>{thinkingNow.label}</b>
-            {thinkingNow.desc ? ` — ${thinkingNow.desc}` : ''}
-          </span>
-        ) : (
-          <span>正在分析您的问题…</span>
-        )}
-      </div>
-    ) : null
-  }
-  if (USE_THOUGHT_CHAIN) {
-    return (
-      <div className="tp-process-container">
-        <div className="tp-process-header">
-          思考过程 ({steps.length} 步)
-          {isStreaming && thinkingNow && (
-            <SemanticTag tone="var(--brand-text)" className="fe-tag-end">
-              正在 {thinkingNow.label}
-            </SemanticTag>
-          )}
-        </div>
-        {/* size="small": 思考详情是内嵌信息, 不是页面主角 */}
-        <ThoughtChain
-          items={stepsToChainItems(steps, isStreaming, thinkingNow)}
-          size="small"
-          styles={{ itemContent: CHAIN_CONTENT_STYLE }}
-        />
-      </div>
-    )
-  }
-  // ---------- 自绘 fallback (USE_THOUGHT_CHAIN=false 时启用) ----------
-  return (
-    <div className="tp-process-container">
-      <div className="tp-process-header">
-        思考过程 ({steps.length} 步)
-        {isStreaming && thinkingNow && (
-          <SemanticTag tone="var(--brand-text)" className="fe-tag-end">
-            正在 {thinkingNow.label}
-          </SemanticTag>
-        )}
-      </div>
-      {steps.map((s, i) => {
-        const detail = StepDetail({ step: s, steps, index: i }) as React.ReactNode
-        return (
-          <div key={i} className="tp-step-block">
-            <div className="tp-step-row">
-              <span className="tp-step-index">{i + 1}.</span>
-              <StatusIcon status={s.status} />
-              {/* 员工分支的名册真身: 行内小头像让"是谁在处理"在时间线
-                  层面直接可见, 不必展开详情 */}
-              {s.data?.avatar && s.data?.display_name && (
-                <EmployeeAvatar
-                  employeeId={String(s.data.avatar)}
-                  size={20}
-                  title={String(s.data.display_name)}
-                />
-              )}
-              <span className="chat-thinking-intent-label">{s.label}</span>
-              {s.desc && <span className="tp-step-desc">· {s.desc}</span>}
-              {/* 意图徽标 — 合并前内联在 ChatWindow 里, 单一真相源后挪到这里。
-                  文案优先用后端下发的 intent_label, 兜底才查本地表;
-                  颜色统一走 semantic.ts 的 INTENT_TONES (与链路带同一出处)。 */}
-              {s.data?.intent && (
-                <SemanticTag tone={intentTone(s.data.intent).color} className="tp-mini-tag">
-                  {s.data.intent_label || INTENT_LABEL_FALLBACK[s.data.intent] || s.data.intent}
-                </SemanticTag>
-              )}
-              {/* 检索条数 */}
-              {s.data?.result_count !== undefined && (
-                <SemanticTag
-                  tone={s.data.result_count > 0 ? 'var(--success)' : 'var(--text-tertiary)'}
-                  className="tp-mini-tag"
-                >
-                  {s.data.result_count} 条
-                </SemanticTag>
-              )}
-            </div>
-            {detail}
-          </div>
-        )
-      })}
-    </div>
-  )
-}
-
-// ============================================================
-// 模式 2: react(嵌套折叠,思考/工具/观察循环)
+// 模式 2: react(嵌套折叠,思考/工具/观察循环) — 演示
 // ============================================================
 
 function ReactLoop({ steps }: ThinkingProcessProps) {
@@ -724,7 +142,7 @@ function ReactLoop({ steps }: ThinkingProcessProps) {
 }
 
 // ============================================================
-// 模式 3: plan_solve(左侧 Plan + 右侧执行日志)
+// 模式 3: plan_solve(左侧 Plan + 右侧执行日志) — 演示
 // ============================================================
 
 function PlanSolveView({ steps }: ThinkingProcessProps) {
@@ -766,7 +184,7 @@ function PlanSolveView({ steps }: ThinkingProcessProps) {
 }
 
 // ============================================================
-// 模式 4: self_reflect(版本对比)
+// 模式 4: self_reflect(版本对比) — 演示
 // ============================================================
 
 function SelfReflectView({ steps }: ThinkingProcessProps) {
@@ -787,7 +205,7 @@ function SelfReflectView({ steps }: ThinkingProcessProps) {
 }
 
 // ============================================================
-// 模式 5: agentic_rag(横向步骤条)
+// 模式 5: agentic_rag(横向步骤条) — 演示
 // ============================================================
 
 function AgenticRAGView({ steps }: ThinkingProcessProps) {
@@ -820,7 +238,7 @@ function AgenticRAGView({ steps }: ThinkingProcessProps) {
 }
 
 // ============================================================
-// 模式 6: multi_agent(树形 Supervisor 调度)
+// 模式 6: multi_agent(树形 Supervisor 调度) — 演示
 // ============================================================
 
 function MultiAgentView({ steps }: ThinkingProcessProps) {
@@ -849,15 +267,10 @@ function MultiAgentView({ steps }: ThinkingProcessProps) {
 }
 
 // ============================================================
-// 通用样式
-// ============================================================
-// ⚠️ 容器刻意**没有**边框和底色了。
-//   原来是一个 `1px dashed` + 灰底的独立盒子, 视觉上等于"这块信息是外挂的、
-//   可折叠的、不重要"。现在思考详情是 TraceRail 展开态的**内容区**,
-//   外框由链路带提供 —— 虚线盒与链路带首尾相接, 变成两个套在一起的框。
-// ============================================================
 // 组件入口(根据 mode 选择对应渲染器)
 // ============================================================
+// ⚠️ 容器刻意**没有**边框和底色 —— 思考详情是链路带展开态的**内容区**,
+//   外框由链路带提供; 再套一个盒子就成了"框套框"。
 
 export function ThinkingProcess({ steps, mode = 'static', isStreaming, thinkingNow }: ThinkingProcessProps) {
   if (mode === 'react') return <ReactLoop steps={steps} isStreaming={isStreaming} />
@@ -865,7 +278,8 @@ export function ThinkingProcess({ steps, mode = 'static', isStreaming, thinkingN
   if (mode === 'self_reflect') return <SelfReflectView steps={steps} isStreaming={isStreaming} />
   if (mode === 'agentic_rag') return <AgenticRAGView steps={steps} isStreaming={isStreaming} />
   if (mode === 'multi_agent') return <MultiAgentView steps={steps} isStreaming={isStreaming} />
-  return <StaticTimeline steps={steps} isStreaming={isStreaming} thinkingNow={thinkingNow} />
+  // ⭐ static (生产链路): 工具活动行 —— 一次工具调用一行, 不再是"思考过程 (N 步)"
+  return <ToolActivityList steps={steps} isStreaming={isStreaming} thinkingNow={thinkingNow} />
 }
 
 export default ThinkingProcess

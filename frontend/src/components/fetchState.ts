@@ -334,11 +334,6 @@ export const FETCH_STATE_LENGTH_GATED_FILES: FetchStateLengthGate[] = [
     reason: '「可转交」/「职责」子集; 抽屉正文有 degraded 提示 (已登记为消费点 + 豁免表)',
   },
   {
-    file: 'components/ThinkingProcess.tsx',
-    occurrences: 1,
-    reason: '"等待执行"不是数据断言 (已在豁免表)',
-  },
-  {
     file: 'components/TraceRail.tsx',
     occurrences: 1,
     reason: '引用来源子集 —— ⚠️ 它把"后端没下发 sources"说成了"没有引用来源" ⇒ 登记为**欠账**(8-Y 不在 chat 族范围内, 只登记不修)',

@@ -26,11 +26,9 @@ import {
 // BubbleDataType / RolesType 未从包根 re-export, 从模块路径取
 // (1.6.1 的 index.d.ts 只导出 BubbleProps)
 import type { BubbleDataType, RolesType } from '@ant-design/x/es/bubble/BubbleList'
-import { Avatar, Space, Button, Tooltip, Input, App as AntApp } from 'antd'
+import { Space, Button, Tooltip, Input, App as AntApp } from 'antd'
 import { XMarkdown } from '@ant-design/x-markdown'
 import {
-  UserOutlined,
-  RobotOutlined,
   CopyOutlined,
   CheckOutlined,
   RedoOutlined,
@@ -87,7 +85,6 @@ const SOURCE_LABEL: Record<string, string> = {
 //   原先是这里硬编码 1080, 而 tokens.css 里另有一个同名 token 写成 760px
 //   却无人读取 —— 两处真相源各说各话。现已统一到 token, 改宽度只改一处。
 const LAYOUT = {
-  avatarSize: 32,
   messageGap: 28,          // 消息之间的垂直呼吸 (Bubble.List 的 gap)
   chatMaxWidth: 'var(--chat-max-width)', // 主区域总宽
   contentMaxWidth: 920,    // AI 宽文档内容最大宽 (去气泡后放大)
@@ -109,10 +106,15 @@ const AI_CONTENT_STYLE = {
   maxWidth: LAYOUT.contentMaxWidth,
 }
 
-// 用户: filled + 受控样式 = 浅色卡 (品牌弱底 + 发丝边)
+// 用户: filled + 受控样式 = 中性凹陷面 (--bg-active) + 发丝边
+// ⭐ 2026-12-09 视觉重构: 底色从 --brand-soft 改中性面 —— 品牌色只该出现在
+//   "可操作的主控件"上 (主按钮 / 发送键 / 激活态), 用户气泡不是品牌位;
+//   用品牌弱底会让每一句用户提问都带一点"被染色"的观感。
+//   ⚠️ 为什么不用 --bg-hover: 画布是 --bg-app (#F1F4F7), bg-hover (#EEF1F4)
+//   叠上去等于隐形 (两者明度差 ~1%)。
 const USER_CONTENT_STYLE = {
-  background: 'var(--brand-soft)',
-  border: '1px solid var(--brand-soft-hover)',
+  background: 'var(--bg-active)',
+  border: '1px solid var(--border-default)',
   borderRadius: LAYOUT.borderRadius,
   padding: '12px 16px',
   color: 'var(--text-primary)',
@@ -136,13 +138,9 @@ const BUBBLE_ROLES: RolesType = {
     placement: 'start',
     // ⚠️ typing 必须禁用 (见文件头注释) —— 这里**没有** typing prop 是刻意的
     variant: 'borderless',
-    avatar: (
-      <Avatar
-        size={LAYOUT.avatarSize}
-        className="fe-avatar-brand"
-        icon={<RobotOutlined />}
-      />
-    ),
+    // ⭐ 2026-12-09 视觉重构: **不挂头像** —— 机器人图标头像不携带任何信息
+    //   (谁在答由 EmployeeActivityBar / 受理人条说), 却给每条回答加了一个
+    //   与正文无关的色块。去掉之后 AI 回答是纯宽文档, 与 Codex 一类 agent 界面同款。
     messageRender: (content: unknown) => <MemoMarkdown content={String(content ?? '')} />,
     styles: {
       content: AI_CONTENT_STYLE,
@@ -154,13 +152,7 @@ const BUBBLE_ROLES: RolesType = {
   user: {
     placement: 'end',
     variant: 'filled',
-    avatar: (
-      <Avatar
-        size={LAYOUT.avatarSize}
-        className="fe-avatar-muted"
-        icon={<UserOutlined />}
-      />
-    ),
+    // ⭐ 同上: 用户气泡右对齐本身就是"谁说的", 头像再说一遍是重复。
     styles: {
       content: USER_CONTENT_STYLE,
       // 编辑入口行贴近卡片 (Bubble footer 默认 marginTop 12 太空)
@@ -585,9 +577,9 @@ export default function ChatWindow({
   // 链路带是**常驻**的 (不是"思考时才出现"): 只要这一轮产生过步骤, 或正在
   // 流式, 就显示轨道。刻意**不**排除"已有正文"。
   const showTraceRail = thinkingSteps.length > 0 || isStreaming
-  // ⭐ 意图/标签由**后端下发**（DomainProfile → chat.py → SSE step.data）
-  const intentFromStep = thinkingSteps[0]?.data?.intent as string | undefined
-  const intentLabelFromStep = thinkingSteps[0]?.data?.intent_label as string | undefined
+  // ⭐ 2026-12-09: 意图徽标已随旧编排一起退役 —— 后端**永不下发** `data.intent`
+  //   / `data.intent_label`（SSE step 载荷只有 {stage,name,detail,ms}），
+  //   这两个读取此前恒为 undefined，是纯死代码。
 
   const bubbleItems: BubbleDataType[] = useMemo(() => {
     return messages.map((msg, i) => {
@@ -671,8 +663,6 @@ export default function ChatWindow({
                 thinkingNow={thinkingNow}
                 role={currentRole}
                 sources={sources}
-                intent={intentFromStep}
-                intentLabel={intentLabelFromStep}
               >
                 {/* 展开态上半段: 决策详情 (意图分布 / 派单 / 门控 / 护栏) */}
                 <ThinkingProcess
@@ -715,7 +705,7 @@ export default function ChatWindow({
     // ⚠️ 依赖刻意最小化: 这批状态变化必然伴随 messages/thinkingSteps 变化,
     //   重复列入只会多跑几次 map (与旧行为一致), 不列会读到过期闭包。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [messages, editingId, editingText, isStreaming, transfer, showTraceRail, thinkingSteps, thinkingNow, currentRole, sources, intentFromStep, intentLabelFromStep])
+  }, [messages, editingId, editingText, isStreaming, transfer, showTraceRail, thinkingSteps, thinkingNow, currentRole, sources])
 
   // 空状态
   // ⚠️ 与"有消息"分支保持同一套布局不变量: 滚动区与输入框是**兄弟节点**。

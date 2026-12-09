@@ -1,24 +1,37 @@
 /**
  * traceRail.test.tsx — Agent 链路带 (签名元素) 行为测试
  *
- * 测的 6 条对应"测试只测 public seam"原则: 全部走 TraceRail 的 props
- * 与用户可见的 DOM 契约 (data-testid / aria-expanded), 不碰内部实现。
+ * 测的是"用户看得见的契约": props → 摘要文案 / 展开态 / aria / data-testid,
+ * 不碰内部实现。
  *
  * ⚠️ 刻意**不补快照测试** —— 快照脆: 改一处 class 名整条快照失效,
  *   逼着人"为了过测试"去改快照而不是改设计。行为断言才是真正的锚。
+ *
+ * ⭐⭐ 2026-12-09 视觉重构 (批次 1b) 改了什么:
+ *   收起态从「圆点轨道 + 角色徽标 + 意图徽标」改成**一行摘要**
+ *   「用了 N 个工具 · ~X.Xs」。因此:
+ *     · 原先按 step 条数断言节点数的用例**语义错了** —— 一次工具调用推两条
+ *       事件, 轨道上是两个点, 表达的是"事件条数"而不是"做了几件事";
+ *     · 角色徽标展示的是写死的展示名, role 事件早已退役, 没有任何事件会写它;
+ *     · 意图徽标读 `data.intent`, 而后端**永不下发**这个键 ⇒ 永不渲染。
+ *   ⇒ 现在断言的是**合并后的工具行数**, 并留一条"不许回退"的用例。
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, cleanup, fireEvent } from '@testing-library/react'
 import TraceRail from '../src/components/TraceRail'
 import type { ThinkingStep, AgentRole, SourceItem } from '../src/stores/chat'
 
-function makeStep(over: Partial<ThinkingStep> = {}): ThinkingStep {
+/** 后端一次工具调用推的两条 step (见 kernel/graph.py)。 */
+function toolCall(name: string, detail = ''): ThinkingStep {
+  return { step: 'tools', label: name, desc: '', status: 'done', data: { stage: 'tool_call', name, detail } }
+}
+function toolResult(name: string, detail = '', ms?: number): ThinkingStep {
   return {
-    step: 'intent_recognition',
-    label: '意图识别',
-    desc: '分析您的问题类型',
+    step: 'tools',
+    label: name,
+    desc: '',
     status: 'done',
-    ...over,
+    data: { stage: 'tool_result', name, detail, ...(ms === undefined ? {} : { ms }) },
   }
 }
 
@@ -28,12 +41,11 @@ const SOURCES: SourceItem[] = [
 ]
 
 const baseProps = {
-  steps: [makeStep()],
+  steps: [toolCall('knowledge_search', '查询: 报销流程')],
   isStreaming: false,
   thinkingNow: null,
   role: ROLE,
   sources: [] as SourceItem[],
-  intent: 'knowledge' as const,
 }
 
 describe('TraceRail', () => {
@@ -46,45 +58,48 @@ describe('TraceRail', () => {
   })
 
   // ---------------------------------------------------------------
-  // 1. 轨道渲染
+  // 1. 摘要行 — 说事实, 不说装饰
   // ---------------------------------------------------------------
-  it('按 steps 的实际顺序渲染节点, 数量与 steps 一致', () => {
+  it('摘要按**合并后的工具行数**计数 (两条 step = 一次调用 = 1 个工具)', () => {
     render(
       <TraceRail
         {...baseProps}
         steps={[
-          makeStep({ step: 'intent_recognition' }),
-          makeStep({ step: 'entity_extraction' }),
-          makeStep({ step: 'supervisor' }),
+          toolCall('knowledge_search', '查询: 报销流程'),
+          toolResult('knowledge_search', '命中 3 篇', 820),
         ]}
       />,
     )
-    // 只渲染"实际走过的"节点 —— 不预设固定的 11 个 (STEP_INFO 是动态出现的)
-    expect(screen.getAllByTestId('rail-node')).toHaveLength(3)
-    expect(screen.getAllByTestId('rail-link')).toHaveLength(2) // 3 节点 = 2 连接线
+    // ⭐ 这是重构的核心语义: 轨道按事件条数画, 摘要按"做了几件事"说
+    expect(screen.getByRole('button')).toHaveTextContent('用了 1 个工具')
   })
 
-  it('未到达节点为空心 (transparent), 已完成节点实心', () => {
-    const { container } = render(
+  it('两个工具 ⇒ 摘要说 2 个', () => {
+    render(
       <TraceRail
         {...baseProps}
-        isStreaming
-        steps={[makeStep()]}
-        thinkingNow={{ step: '__none__', label: 'x', desc: '' }}
+        steps={[
+          toolCall('knowledge_search'),
+          toolResult('knowledge_search', 'ok', 100),
+          toolCall('graph_query'),
+          toolResult('graph_query', 'ok', 50),
+        ]}
       />,
     )
-    // 已完成节点用 --rail-dot-done, 当前节点占位用 --rail-active
-    expect(container.innerHTML).toContain('rail-dot-done')
+    expect(screen.getByRole('button')).toHaveTextContent('用了 2 个工具')
   })
 
-  it('显示角色名与后端下发的角色色竖条', () => {
+  it('⭐ 不许回退: 不再渲染圆点轨道 / 角色徽标 / 意图徽标', () => {
     render(<TraceRail {...baseProps} />)
-    expect(screen.getByTestId('rail-role')).toHaveTextContent('知识管家')
+    expect(screen.queryByTestId('rail-node')).toBeNull()
+    expect(screen.queryByTestId('rail-link')).toBeNull()
+    expect(screen.queryByTestId('rail-role')).toBeNull()
+    expect(screen.queryByTestId('rail-intent')).toBeNull()
   })
 
-  it('general 意图不显示意图标签 (无意义的标签不占位)', () => {
-    render(<TraceRail {...baseProps} intent="general" />)
-    expect(screen.queryByTestId('rail-intent')).toBeNull()
+  it('⭐ 摘要不写"思考过程 (N 步)" —— N 是事件条数, 与用户理解的事不对应', () => {
+    render(<TraceRail {...baseProps} />)
+    expect(screen.getByRole('button').textContent).not.toMatch(/思考过程/)
   })
 
   // ---------------------------------------------------------------
@@ -112,7 +127,7 @@ describe('TraceRail', () => {
     expect(screen.getByRole('button')).toHaveAttribute('aria-expanded', 'true')
   })
 
-  it('完成态点击轨道展开, aria-expanded 翻转, children 出现', () => {
+  it('完成态点击摘要行展开, aria-expanded 翻转, children 出现', () => {
     render(
       <TraceRail {...baseProps}>
         <div data-testid="detail">决策详情</div>
@@ -186,7 +201,7 @@ describe('TraceRail', () => {
     fireEvent.click(trigger) // 手动展开 (override = true)
     // isStreaming 引用未变 (false → false) 不触发跃迁, 重渲染保持展开
     rerender(
-      <TraceRail {...baseProps} steps={[makeStep(), makeStep({ step: 'supervisor' })]}>
+      <TraceRail {...baseProps} steps={[toolCall('knowledge_search'), toolCall('graph_query')]}>
         <div data-testid="detail">决策详情</div>
       </TraceRail>,
     )
@@ -217,32 +232,8 @@ describe('TraceRail', () => {
   })
 
   // ---------------------------------------------------------------
-  // 4. 流式态
+  // 4. 流式态与耗时
   // ---------------------------------------------------------------
-  it('流式期间当前节点高亮为 current', () => {
-    render(
-      <TraceRail
-        {...baseProps}
-        isStreaming
-        steps={[makeStep({ step: 'intent_recognition' }), makeStep({ step: 'supervisor' })]}
-        thinkingNow={{ step: 'supervisor', label: '智能调度', desc: '' }}
-      />,
-    )
-    const nodes = screen.getAllByTestId('rail-node')
-    expect(nodes[0]).toHaveAttribute('data-state', 'done')
-    expect(nodes[1]).toHaveAttribute('data-state', 'current')
-    // ★ 不再绑 className: 类名是样式细节, 改一次布局就会误报。
-    //   语义事实“这个节点正在跑”已由 data-state 表达。
-    expect(nodes[1].getAttribute('data-state')).toBe('current')
-  })
-
-  it('流式刚开始、尚无 step 时, 用一个占位节点而不是渲染空轨道', () => {
-    render(<TraceRail {...baseProps} steps={[]} isStreaming />)
-    const nodes = screen.getAllByTestId('rail-node')
-    expect(nodes).toHaveLength(1)
-    expect(nodes[0]).toHaveAttribute('data-state', 'current')
-  })
-
   it('流式期间不显示耗时 (数字还在跑, 显示会每秒跳动)', () => {
     render(<TraceRail {...baseProps} isStreaming />)
     expect(screen.queryByTestId('rail-elapsed')).toBeNull()
@@ -274,27 +265,14 @@ describe('TraceRail', () => {
     const { rerender, container } = render(<TraceRail {...baseProps} steps={[]} />)
     expect(container.firstChild).toBeNull()
 
-    rerender(<TraceRail {...baseProps} steps={[makeStep()]} />)
-    expect(screen.getAllByTestId('rail-node')).toHaveLength(1)
+    rerender(<TraceRail {...baseProps} steps={[toolCall('knowledge_search')]} />)
+    expect(screen.getByRole('button')).toBeInTheDocument()
 
     rerender(<TraceRail {...baseProps} steps={[]} />)
     expect(container.firstChild).toBeNull()
 
     rerender(<TraceRail {...baseProps} steps={[]} isStreaming />)
-    expect(screen.getAllByTestId('rail-node')).toHaveLength(1)
-  })
-
-  it('节点状态用独立的 RailStatus 类型, 不复用被收窄成 "done" 的 store 类型', () => {
-    // 后端只推 status:"done", store 里 ThinkingStep.status 被收窄成字面量 'done'。
-    // 若 TraceRail 直接复用它, `status === 'failed'` 会被 TS 判成永假,
-    // 失败分支就成了永不执行的死代码 (假绿)。这里断言 failed 态确实能渲染。
-    const { container } = render(
-      <TraceRail
-        {...baseProps}
-        steps={[makeStep({ status: 'failed' as unknown as 'done' })]}
-      />,
-    )
-    expect(container.innerHTML).toContain('rail-fail')
+    expect(screen.getByRole('button')).toBeInTheDocument()
   })
 
   // ---------------------------------------------------------------
@@ -316,10 +294,18 @@ describe('TraceRail', () => {
     expect(screen.queryByTestId('detail')).toBeNull()
   })
 
-  it('轨道可聚焦 (tabIndex=0), aria-label 描述链路长度', () => {
-    render(<TraceRail {...baseProps} steps={[makeStep(), makeStep({ step: 'supervisor' })]} />)
+  it('摘要行可聚焦 (tabIndex=0), aria-label 说清是谁的处理链路 + 工具数', () => {
+    render(
+      <TraceRail
+        {...baseProps}
+        steps={[toolCall('knowledge_search'), toolResult('knowledge_search', 'ok', 10)]}
+      />,
+    )
     const trigger = screen.getByRole('button')
     expect(trigger).toHaveAttribute('tabindex', '0')
-    expect(trigger.getAttribute('aria-label')).toContain('2')
+    const label = trigger.getAttribute('aria-label') ?? ''
+    expect(label).toContain('知识管家')
+    expect(label).toContain('的处理链路')
+    expect(label).toContain('1 个工具')
   })
 })
