@@ -305,32 +305,41 @@
   --avatar-hair-brown: #4A3323;
 
   /* ---------- 虚拟办公室 · 场景色板 (锁浅色, 不出深色档) ----------
-     ⚠️ 装饰色不表达状态, 刻意避开状态色相; 值一律字面量 (canvas 教训)。 */
+     ⚠️ 装饰色不表达状态, 刻意避开状态色相; 值一律字面量 (canvas 教训)。
+     ⭐ 2026-12-09 视觉重构 (批次 4): 只改**值**, 不动任何 .office-* 类名与场景结构。
+       两条口径:
+       ① **描边统一**: 踢脚线 / 窗框 / 白板框此前是三个各差一点的灰
+          (#CDD3DD / #C7CEDA / #CDD3DD) ⇒ 统一到 --border-strong 的同值 #C8D1DA,
+          办公室的线条语言与主界面的发丝边从此是同一套;
+       ② **色温向主界面冷灰靠拢**: 桌面木色 / 杯子 / 绿植 / 编号卡此前偏暖偏艳,
+          与全站冷灰白并排时像另一个产品的插画。降饱和、往灰里收, 但**保留一点暖**
+          (房间整体冷灰白, 桌面全灰会发冷 —— 这条原有判断不推翻, 只是把"暖"从
+          抢眼降到"还在")。 */
   --office-floor: #EEF1F5;
   --office-wall: #F8FAFC;
-  --office-baseboard: #CDD3DD;
-  --office-window-frame: #C7CEDA;
+  --office-baseboard: #C8D1DA;
+  --office-window-frame: #C8D1DA;
   --office-window-sky: #E4EEF8;
   --office-door: #DCE2EA;
   --office-whiteboard: #FFFFFF;
-  --office-whiteboard-frame: #CDD3DD;
-  --office-plant-leaf: #5E9C7E;
-  --office-plant-pot: #C9BBA9;
-  --office-carpet: #DCE5F0;
+  --office-whiteboard-frame: #C8D1DA;
+  --office-plant-leaf: #6A9A86;
+  --office-plant-pot: #C8C1B8;
+  --office-carpet: #DCE3EB;
   /* 桌子是暖木色: 房间整体冷灰白, 桌面给一点暖, 画面才不会发冷 */
-  --office-desk-top: #E3D6C4;
-  --office-desk-edge: #CDBCA4;
-  --office-desk-front: #BFA98D;
+  --office-desk-top: #E5DED4;
+  --office-desk-edge: #D0C7BB;
+  --office-desk-front: #B9AFA3;
   --office-chair: #8E9BAC;
   --office-monitor-frame: #5A6472;
   --office-monitor-screen: #33404F;
-  --office-code-bar: #8FC0E8;
+  --office-code-bar: #9CC0DC;
   --office-keyboard: #C9CFD8;
-  --office-mug: #D98E6A;
-  --office-paper: #FBFAF6;
-  --office-number-card: #E8D9A8;
+  --office-mug: #C8937C;
+  --office-paper: #F7F8FA;
+  --office-number-card: #E3DCC4;
   --office-nameplate-bg: #FFFFFF;
-  --office-nameplate-text: #1F2937;
+  --office-nameplate-text: #263238;
   /* ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-b): 删掉 --office-board-bg /
      --office-board-frame —— 公告板早已改中性面 (设计 P1-3), 这两个"木牌色"
      只剩 office.css 注释里的一句历史说明, 零引用。 */
