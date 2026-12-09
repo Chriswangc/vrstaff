@@ -18,7 +18,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react'
-import { Card, Col, Empty, Row, Skeleton, Table, Tooltip } from 'antd'
+import { Col, Empty, Row, Skeleton, Table, Tooltip } from 'antd'
 import { InfoCircleOutlined } from '@ant-design/icons'
 import SemanticTag from './SemanticTag'
 // ⭐ 批次 8-T: 「取不到」与「零」是两件事 —— 判定收在共享层 (规则只写一处)。
@@ -106,20 +106,26 @@ export default function LlmCostPanel() {
 
   if (loading && !summary) {
     return (
-      <Card title="LLM 成本账目">
+      <section>
+        <header className="fe-panel-head">
+          <h3 className="fe-panel-title">LLM 成本账目</h3>
+        </header>
         <Skeleton active paragraph={{ rows: 3 }} />
-      </Card>
+      </section>
     )
   }
 
   if (failed && !summary) {
     return (
-      <Card title="LLM 成本账目">
+      <section>
+        <header className="fe-panel-head">
+          <h3 className="fe-panel-title">LLM 成本账目</h3>
+        </header>
         <Empty
           description="成本数据不可用 (trace 未采集或接口异常)"
           image={Empty.PRESENTED_IMAGE_SIMPLE}
         />
-      </Card>
+      </section>
     )
   }
 
@@ -201,26 +207,23 @@ export default function LlmCostPanel() {
   ]
 
   return (
-    <Card
-      title={
-        <span>
+    <section>
+      <header className="fe-panel-head">
+        <h3 className="fe-panel-title">
           LLM 成本账目
           <Tooltip title="成本 = token 用量 × 单价, 两者都可能是估算值, 看的是量级不是账单">
             <InfoCircleOutlined
               className="fe-icon-info"
             />
           </Tooltip>
-        </span>
-      }
-      extra={
+        </h3>
         <span className="cost-card-extra">
           {/* ⭐ 窗口读后端 (2026-10-30 批次 8-L): trace 保留期默认 7 天,
               写死「近 30 天」是不实的。summary 与 breakdown 用**同一个**
               window_days ⇒ 同屏两个 N 不会打架。 */}
           近 {summary.window_days} 天 · {costDegraded ? '—' : summary.runs} 次运行
         </span>
-      }
-    >
+      </header>
       <Row gutter={[16, 16]} className="fe-row-gap">
         <Col xs={12} sm={6}>
           <div className="cost-metric-label">LLM 调用</div>
@@ -279,7 +282,7 @@ export default function LlmCostPanel() {
           因此只显示调用与 token 量 —— 配置后这里会出现金额。
         </div>
       ) : null}
-    </Card>
+    </section>
   )
 }
 

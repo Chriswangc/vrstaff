@@ -20,7 +20,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react'
-import { Card, Col, Empty, Row, Skeleton, Tooltip } from 'antd'
+import { Col, Empty, Row, Skeleton, Tooltip } from 'antd'
 import { InfoCircleOutlined } from '@ant-design/icons'
 import SemanticTag from './SemanticTag'
 import { getTracesSummary, type TracesSummary } from '../api/traces'
@@ -79,20 +79,26 @@ export default function CitationQualityPanel() {
 
   if (loading && !summary) {
     return (
-      <Card title="引用质量">
+      <section>
+        <header className="fe-panel-head">
+          <h3 className="fe-panel-title">引用质量</h3>
+        </header>
         <Skeleton active paragraph={{ rows: 1 }} />
-      </Card>
+      </section>
     )
   }
 
   if (failed && !summary) {
     return (
-      <Card title="引用质量">
+      <section>
+        <header className="fe-panel-head">
+          <h3 className="fe-panel-title">引用质量</h3>
+        </header>
         <Empty
           description="引用数据不可用 (trace 未采集或接口异常)"
           image={Empty.PRESENTED_IMAGE_SIMPLE}
         />
-      </Card>
+      </section>
     )
   }
 
@@ -103,25 +109,22 @@ export default function CitationQualityPanel() {
   const total = summary.citation_total ?? 0
 
   return (
-    <Card
-      title={
-        <span>
+    <section>
+      <header className="fe-panel-head">
+        <h3 className="fe-panel-title">
           引用质量
           <Tooltip title="答案里的 [n] 有多少真的指向了证据；分母 = 答案总共引用了多少条">
             <InfoCircleOutlined
               className="fe-icon-info"
             />
           </Tooltip>
-        </span>
-      }
-      extra={
+        </h3>
         <span className="cqp-card-extra">
           {/* ⭐ 窗口读后端 (2026-10-30 批次 8-L): trace 保留期默认 7 天,
               写死「近 30 天」是不实的(后 23 天恒为空)。 */}
           近 {summary.window_days} 天 · {summary.runs} 次运行
         </span>
-      }
-    >
+      </header>
       <Row gutter={[16, 16]}>
         <Col xs={12} sm={8}>
           <div className="cqp-metric-label">引用合规率</div>
@@ -157,7 +160,7 @@ export default function CitationQualityPanel() {
           是两回事, 前端不替后端下结论。
         </div>
       ) : null}
-    </Card>
+    </section>
   )
 }
 

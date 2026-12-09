@@ -2,12 +2,18 @@
  * DashboardView.tsx — 首页大盘 (Linear/Raycast 风格)
  *
  * 7 个模块, 不对称栅格 (避免均质卡片网格):
- *   Row 1 (KPI 卡行)        : 4 张 KPI
+ *   Row 1 (KPI 行)           : 4 个 KPI 单元
  *   Row 2 (趋势 + 关键词)    : 趋势折线(16) + 关键词条形(8)
  *   Row 3 (高频 + 图谱)      : 高频问题(12) + 图谱 label 环图(12)
  *   Row 4 (文档 + FAQ)       : 文档概览(16) + FAQ 分类环图(8)
  *   Row 5 (LLM 成本账目)     : 按节点聚合的成本表(24) —— 见 LlmCostPanel
  *   Row 6 (引用质量)         : 引用合规率 / 幻觉引用率(24) —— 见 CitationQualityPanel
+ *
+ * ⭐ 2026-12-09 视觉重构 · 批次 3b: **区块不再套卡片壳** —— 13 处 antd <Card>
+ *   换成 `<section>` + `.fe-panel-head`(标题行 + 一条发丝边); KPI 换成
+ *   `.kpi-cell`(只留顶发丝边)。层级靠标题字重 / 发丝边 / 留白, 不靠盒子。
+ *   ⚠️ 连带: KPI 的交错入场动效一并删掉 (`.kpi-row .kpi-card` 四档 delay
+ *   与 reduced-motion 关停块随之从 tokens.css 消失)。
  *
  * ⚠️ Row 5 与前四行不是一类东西: 前四行是**业务资产**(慢变),
  *   Row 5 是**工程账目**(每次对话都在变)。但它放在同一个页面是有意的 ——
@@ -28,7 +34,6 @@ import { useEffect, useState, useCallback, useMemo } from 'react'
 import {
   Row,
   Col,
-  Card,
   Empty,
   Button,
   Skeleton,
@@ -60,8 +65,9 @@ import FetchNotice from './FetchNotice'
  *
  * ⚠️ G2 v5 的 theme 接受主题配置对象: type 决定明暗基底, colors 决定
  *   分类色阶。两者都由我们给, 不再吃 G2 内置调色板。
- * ⚠️ background 必须显式给 'transparent' —— G2 默认会铺一层白底,
- *   而图表是坐在卡片上的, 底色叠底色看不出边界, 靠卡片描边交代。
+ * ⚠️ background 必须显式给 'transparent' —— G2 默认会铺一层白底, 而图表
+ *   现在**直接坐在画布上** (2026-12-09 批次 3b 去掉了卡片壳), 铺白底会变成
+ *   一块与画布不同色的突兀白板。
  * ⭐ 2026-10-26 双主题: 主题对象在组件内按当前 mode memo —— 同一 mode
  *   内引用稳定 (G2 不会当成"配置变了"重画), mode 变化时产出新引用
  *   (canvas 读不到 CSS var, 必须整份换新才能跟随主题)。
@@ -166,18 +172,18 @@ export default function DashboardView() {
         <Row gutter={[16, 16]} className="fe-row-gap">
           {[0, 1, 2, 3].map((i) => (
             <Col span={6} key={i}>
-              <Card>
+              <div className="kpi-cell">
                 <Skeleton active paragraph={{ rows: 1 }} />
-              </Card>
+              </div>
             </Col>
           ))}
         </Row>
         <Row gutter={[16, 16]}>
           <Col span={16}>
-            <Card><Skeleton active paragraph={{ rows: 4 }} /></Card>
+            <Skeleton active paragraph={{ rows: 4 }} />
           </Col>
           <Col span={8}>
-            <Card><Skeleton active paragraph={{ rows: 4 }} /></Card>
+            <Skeleton active paragraph={{ rows: 4 }} />
           </Col>
         </Row>
       </div>
@@ -220,10 +226,10 @@ export default function DashboardView() {
         </Button>
       </div>
 
-      {/* Row 1: 4 张 KPI 卡 (交错入场 + panel-hover) */}
-      <Row gutter={[16, 16]} className="kpi-row fe-row-gap" >
+      {/* Row 1: 4 个 KPI 单元 (批次 3b: 去卡片壳 —— 只留顶发丝边 + 留白) */}
+      <Row gutter={[16, 16]} className="fe-row-gap">
         <Col xs={12} sm={12} md={6}>
-          <Card className="stagger-in kpi-card panel-hover" styles={{ body: { padding: 20 } }}>
+          <div className="kpi-cell">
             <Statistic
               title={
                 <span className="dash-kpi-title">
@@ -234,10 +240,10 @@ export default function DashboardView() {
               value={data.kpi.doc_count}
               valueStyle={{ fontSize: 'var(--text-stat)', fontWeight: 600, color: 'var(--text-primary)', fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}
             />
-          </Card>
+          </div>
         </Col>
         <Col xs={12} sm={12} md={6}>
-          <Card className="stagger-in kpi-card panel-hover" styles={{ body: { padding: 20 } }}>
+          <div className="kpi-cell">
             <Statistic
               title={
                 <span className="dash-kpi-title">
@@ -248,10 +254,10 @@ export default function DashboardView() {
               value={data.kpi.chunk_count}
               valueStyle={{ fontSize: 'var(--text-stat)', fontWeight: 600, color: 'var(--text-primary)', fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}
             />
-          </Card>
+          </div>
         </Col>
         <Col xs={12} sm={12} md={6}>
-          <Card className="stagger-in kpi-card panel-hover" styles={{ body: { padding: 20 } }}>
+          <div className="kpi-cell">
             <Statistic
               title={
                 <span className="dash-kpi-title">
@@ -267,10 +273,10 @@ export default function DashboardView() {
               }
               valueStyle={{ fontSize: 'var(--text-stat)', fontWeight: 600, color: 'var(--text-primary)', fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}
             />
-          </Card>
+          </div>
         </Col>
         <Col xs={12} sm={12} md={6}>
-          <Card className="stagger-in kpi-card panel-hover" styles={{ body: { padding: 20 } }}>
+          <div className="kpi-cell">
             <Statistic
               title={
                 <span className="dash-kpi-title">
@@ -288,17 +294,18 @@ export default function DashboardView() {
               }
               valueStyle={{ fontSize: 'var(--text-stat)', fontWeight: 600, color: 'var(--text-primary)', fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}
             />
-          </Card>
+          </div>
         </Col>
       </Row>
 
       {/* Row 2: 趋势 (16) + 关键词条形 (8) */}
       <Row gutter={[16, 16]} className="fe-row-gap">
         <Col xs={24} md={16}>
-          <Card
-            title={`近 ${data.window_days} 天提问趋势`}
-            extra={<span className="dash-card-extra">每日用户提问量</span>}
-          >
+          <section>
+            <header className="fe-panel-head">
+              <h3 className="fe-panel-title">{`近 ${data.window_days} 天提问趋势`}</h3>
+              <span className="dash-card-extra">每日用户提问量</span>
+            </header>
             {trendData.length === 0 || trendData.every((d) => d.count === 0) ? (
               <Empty description="暂无提问数据" image={Empty.PRESENTED_IMAGE_SIMPLE} />
             ) : (
@@ -331,12 +338,12 @@ export default function DashboardView() {
                 tooltip={{ showTitle: true }}
               />
             )}
-          </Card>
+          </section>
         </Col>
         <Col xs={24} md={8}>
-          <Card
-            title={`近 ${data.window_days} 天提问热点 · Top 10`}
-            extra={
+          <section>
+            <header className="fe-panel-head">
+              <h3 className="fe-panel-title">{`近 ${data.window_days} 天提问热点 · Top 10`}</h3>
               <span className="dash-card-extra">
                 {/* ⭐ 采样上限 5000 条 (防全表扫描)。被截断时**必须说清楚** ——
                     否则读者以为"近 N 天所有提问"都被统计了。 */}
@@ -345,8 +352,7 @@ export default function DashboardView() {
                   ? ` · 已按最近 ${data.hot_sampled} 条采样（共 ${data.window_question_count} 条）`
                   : ''}
               </span>
-            }
-          >
+            </header>
             {keywordData.length === 0 ? (
               <Empty description="暂无热点数据" image={Empty.PRESENTED_IMAGE_SIMPLE} />
             ) : (
@@ -376,16 +382,16 @@ export default function DashboardView() {
                 }}
               />
             )}
-          </Card>
+          </section>
         </Col>
       </Row>
 
       {/* Row 3: 高频问题 (12) + 图谱 label 环图 (12) */}
       <Row gutter={[16, 16]} className="fe-row-gap">
         <Col xs={24} md={12}>
-          <Card
-            title={`近 ${data.window_days} 天高频问题 · Top 5`}
-            extra={
+          <section>
+            <header className="fe-panel-head">
+              <h3 className="fe-panel-title">{`近 ${data.window_days} 天高频问题 · Top 5`}</h3>
               <span className="dash-card-extra">
                 {/* ⭐ 这里原来写「归一化去重 · N 次提问」, 而那个 N 是
                     **Top 5 各自次数之和** —— 读起来像"提问总数", 其实只是
@@ -393,8 +399,7 @@ export default function DashboardView() {
                     (2026-10-30 批次 8-L)。⇒ 改成如实说明"前 5 名占用"。 */}
                 前 5 名占用 {data.hot_questions.reduce((s, x) => s + x.count, 0)} 次提问
               </span>
-            }
-          >
+            </header>
             {data.hot_questions.length === 0 ? (
               <Empty description="暂无提问数据" image={Empty.PRESENTED_IMAGE_SIMPLE} />
             ) : (
@@ -423,13 +428,14 @@ export default function DashboardView() {
                 )}
               />
             )}
-          </Card>
+          </section>
         </Col>
         <Col xs={24} md={12}>
-          <Card
-            title="图谱节点分布"
-            extra={<span className="dash-card-extra">按 label 聚合 · 排除 Document 节点</span>}
-          >
+          <section>
+            <header className="fe-panel-head">
+              <h3 className="fe-panel-title">图谱节点分布</h3>
+              <span className="dash-card-extra">按 label 聚合 · 排除 Document 节点</span>
+            </header>
             {graphDegraded ? (
               // ⭐⭐ 批次 8-T: Neo4j 不可用时后端返回 0 节点 0 关系 ——
               //   「图谱是空的」与「图谱取不到」在界面上完全一样。
@@ -458,16 +464,16 @@ export default function DashboardView() {
                 scale={{ color: { range: chartPalette } }}
               />
             )}
-          </Card>
+          </section>
         </Col>
       </Row>
 
       {/* Row 4: 文档概览 (16) + FAQ 分类环图 (8) */}
       <Row gutter={[16, 16]} className="fe-row-gap">
         <Col xs={24} md={16}>
-          <Card
-            title="文档概览"
-            extra={
+          <section>
+            <header className="fe-panel-head">
+              <h3 className="fe-panel-title">文档概览</h3>
               <span className="dash-card-extra">
                 {/* ⭐ 数的是**当前用户可见**的全部文档 (与文档管理页同一集合,
                     2026-10-30 批次 8-L) —— 含导入失败/导入中的那些:
@@ -476,8 +482,7 @@ export default function DashboardView() {
                     「文档总数」, 而且失败会在「按状态」分布里彻底隐身。 */}
                 {data.kpi.doc_count} 份文档
               </span>
-            }
-          >
+            </header>
             <Row gutter={[16, 16]}>
               <Col xs={24} sm={8}>
                 <div className="dash-section-title">按格式</div>
@@ -555,13 +560,14 @@ export default function DashboardView() {
                 )}
               </Col>
             </Row>
-          </Card>
+          </section>
         </Col>
         <Col xs={24} md={8}>
-          <Card
-            title="FAQ 分类分布"
-            extra={<span className="dash-card-extra">ChromaDB metadata 聚合</span>}
-          >
+          <section>
+            <header className="fe-panel-head">
+              <h3 className="fe-panel-title">FAQ 分类分布</h3>
+              <span className="dash-card-extra">ChromaDB metadata 聚合</span>
+            </header>
             {faqDegraded ? (
               // ⭐ 批次 8-T: 同款 —— ChromaDB 取不到时返回 []。
               <FetchNotice phase="degraded" compact />
@@ -587,7 +593,7 @@ export default function DashboardView() {
                 scale={{ color: { range: chartPalette } }}
               />
             )}
-          </Card>
+          </section>
         </Col>
       </Row>
 

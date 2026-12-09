@@ -207,6 +207,35 @@
   margin-bottom: 16px;
 }
 
+/* ============================================================
+   区块标题行 (2026-12-09 视觉重构 · 批次 3b: 去卡片壳)
+   ------------------------------------------------------------
+   ⭐ 大盘与 FinOps 的区块此前各套一个 antd <Card>: 白底 + 圆角 +
+     投影 + 一条 56px 高的 head —— 同一屏里六七个盒子, 层级全靠盒子。
+     去掉壳之后层级只靠三件事: 标题字重、标题下一条发丝边、留白。
+   ⚠️ 标题用 <h3> 而不是 antd 的 Card title: 后者是 div, 语义上不是标题,
+     而"区块标题"在读屏与文档大纲里都该是标题。
+   ============================================================ */
+.fe-panel-head
+{
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-bottom: var(--space-2);
+  margin-bottom: var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.fe-panel-title
+{
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: var(--weight-display);
+  color: var(--text-primary);
+  line-height: var(--leading-display);
+}
+
 .anticon.fe-icon-gap
 {
   margin-right: var(--space-2);

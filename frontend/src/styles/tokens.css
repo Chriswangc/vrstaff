@@ -942,17 +942,15 @@ html {
   font-size: var(--text-sm);
 }
 
-/* ---------- KPI 行交错入场 ---------- */
-.kpi-row .kpi-card {
-  animation: rise-in var(--motion-slow) var(--ease-out-expo) both;
-}
-.kpi-row > .ant-col:nth-child(1) .kpi-card { animation-delay: var(--motion-instant); }
-.kpi-row > .ant-col:nth-child(2) .kpi-card { animation-delay: var(--stagger-step); }
-.kpi-row > .ant-col:nth-child(3) .kpi-card { animation-delay: calc(var(--stagger-step) * 2); }
-.kpi-row > .ant-col:nth-child(4) .kpi-card { animation-delay: calc(var(--stagger-step) * 3); }
-
-@media (prefers-reduced-motion: reduce) {
-  .kpi-row .kpi-card { animation: none !important; opacity: 1; }
+/* ---------- KPI 单元 (2026-12-09 视觉重构 · 批次 3b: 去卡片壳) ----------
+   ⭐ 这里原来是 `.kpi-row .kpi-card` 的交错入场 + 四档 delay + 一条
+     reduced-motion 关停。KPI 去掉卡片壳之后只剩「标签 + 数字」两行,
+     入场动效一并删掉 (四档 delay 规则与关停块随之消失)。
+   ⚠️ 只留一条**顶发丝边**做行内分组: 层级靠留白与发丝边, 不靠盒子。 */
+.kpi-cell {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: var(--space-3);
+  padding-bottom: var(--space-2);
 }
 
 /* ============================================================
