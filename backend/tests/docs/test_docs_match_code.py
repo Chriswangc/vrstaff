@@ -99,10 +99,24 @@ def _pack_roster_count() -> int:
 
 
 def _recall_path_count() -> int:
-    """生产代码里的召回路数（向量 + BM25 + 图谱）。"""
-    from app.retrieval.graph_rag import RECALL_PATHS
+    """生产代码里的**文档召回路**数（切片 5 之后 = 向量 + BM25）。
 
-    return len(RECALL_PATHS)
+    ⚠️ 2026-12-10 (切片 5): 原来读 `app/retrieval/graph_rag.py::RECALL_PATHS`
+    （向量 / BM25 / 图谱）—— 那个模块随 Milvus 一起退役 ⇒ 改从**活路径**
+    `app/kernel/knowledge.py` 现算（数 `_recall_*` 召回函数）⇒ 文档说的路数
+    永远对着**当前代码**，不会对着一个已删的常量。
+
+    ⭐ 为什么图谱**不算**一条召回路: 规约决策 16 —— 图谱是**独立工具**
+    （`app/kernel/graph_tool.py`），不参与 RRF 融合 ⇒ 把它算进"混合检索路数"
+    会让文档继续描述一个已经不存在的融合形态。
+    """
+    from app.kernel import knowledge
+
+    paths = [
+        name for name in dir(knowledge)
+        if name.startswith("_recall_") and callable(getattr(knowledge, name))
+    ]
+    return len(paths)
 
 
 def _all_numbers(text: str, pattern: str) -> list[int]:
@@ -260,7 +274,17 @@ class TestOtherDocsFacts:
     """
 
     def test_retrieval_path_count_in_docs(self):
-        """术语表与架构文档说"几路混合检索"必须等于生产代码的召回路数"""
+        """术语表说"几路混合检索"必须等于生产代码的**文档召回路**数。
+
+        ⚠️ 2026-12-10 (切片 5): 原来这条还比对了 `design/architecture.md` ——
+           那份文件描述的是 **v1 架构**（Infinity / Milvus / WeKnora / 扩展源 /
+           意图识别 / 20 节点图，整条链路都已下线）⇒ 拿它跟当前代码对账
+           等于要求"历史文档必须等于现状" ⇒ 必然红，且红了也只能靠改历史
+           文档来"修"。
+
+           ⇒ 现在只对账**仍然描述现状**的文档（`docs/learning/glossary.md`）。
+           v1 架构文档的去向（归档 / 刷新）是文档治理的事，已登记在交付报告里。
+        """
         actual = _recall_path_count()
         wrong: dict[str, list[int]] = {}
 
@@ -270,13 +294,6 @@ class TestOtherDocsFacts:
         bad = sorted({n for n in nums if n != actual})
         if bad:
             wrong["docs/learning/glossary.md"] = bad
-
-        arch = _read_doc("design", "architecture.md")
-        nums = _numbers_maybe_cn(arch, r"(\d+|[一二三四五六七八九十])\s*路混合检索")
-        assert nums, "design/architecture.md 里找不到检索路数的表述"
-        bad = sorted({n for n in nums if n != actual})
-        if bad:
-            wrong["design/architecture.md"] = bad
 
         assert not wrong, (
             f"这些文档说 {wrong} 路混合检索, 而生产代码是 {actual} 路"

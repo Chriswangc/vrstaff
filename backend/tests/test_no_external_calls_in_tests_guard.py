@@ -29,7 +29,7 @@
 本文件钉住的不变量:
 
   1. ⭐ 权限语义守卫**必须**把三条存储后端都 patch 掉
-     （`chroma_store.get_chroma_store` / `bm25.get_bm25` / `reranker.rerank`）
+     （`vector_store.get_vector_store` / `bm25.get_bm25` / `reranker.rerank`）
      —— 否则: (a) 成本退回 ~62s/轮 —— 它是整轮变异验证里最贵的条目;
            (b) 成本**依赖本机有没有跑着 Milvus/Neo4j** ⇒ 同一份代码在
                开发机与 CI 上量出来的数不是同一个东西。
@@ -69,7 +69,10 @@ HERMETIC_MODULE = TESTS_DIR / "_hermetic.py"
 #: ⭐ 切片 1 之后, 检索底下的三条**存储后端**（真连外部的口子）。
 #:   向量库 / BM25 索引 / 重排模型 —— 权限语义守卫必须逐条 patch。
 STORAGE_SEAMS = (
-    "app.retrieval.chroma_store.get_chroma_store",
+    # ⭐ 切片 5.5：向量库端口由 chroma_store（Milvus 封装）换成 vector_store
+    #   （pgvector）⇒ 接缝名跟着实现走，否则这条守卫钉的是一个已不存在的目标
+    #   （永远"缺 patch" ⇒ 恒红，或被改成通配后恒绿）。
+    "app.retrieval.vector_store.get_vector_store",
     "app.retrieval.bm25.get_bm25",
     "app.retrieval.reranker.rerank",
 )

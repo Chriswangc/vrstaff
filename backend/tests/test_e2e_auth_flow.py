@@ -28,11 +28,12 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 @pytest.fixture
 def temp_db(tmp_db_path):
-    """临时库路径 — 已由 conftest._isolate_sqlite 全局守卫就位.
+    """当前测试库标识 — 已由 conftest 的 PG 隔离全局守卫就位.
 
-    ⚠️ 2026-09-29: 本文件原先自己 monkeypatch SQLITE_PATH, 而 conftest 会删
+    ⚠️ 2026-09-29: 本文件原先自己 monkeypatch 数据库路径, 而 conftest 会删
     sys.modules 里的 app.*, patch 落在会被丢弃的旧实例上 → 写进生产库。
-    现统一交给全局守卫, 这里只取路径。
+    ⭐ 切片 5.5: 隔离改成**换库**（PG_DSN 指向 `<生产库名>_test`），全局守卫负责,
+    这里只取标识。
     """
     yield tmp_db_path
 

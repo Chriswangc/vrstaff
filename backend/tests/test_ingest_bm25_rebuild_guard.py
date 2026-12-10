@@ -5,9 +5,25 @@
 级别: L0 单元测试
 ================================================================
 
+背景（切片 5 后的新契约）
+----------------------------------------------------------------
+本文件守的是**新向量契约**下的不变式: `_rebuild_bm25` 从向量库读回
+**用户文档**与 **FAQ** 两类语料（`(pack_id, collection)` 两列定位）,
+读失败 / 读空时**绝不覆盖**已有 BM25 索引。
+
+旧契约退役的原因: 集合名是拼出来的（`<pack>__user_documents`）, 写读口径
+不一致; 新契约统一成两列定位, 但"读回失败 ⇒ 覆盖成空索引"这个坑
+**与后端无关**（PG 不可用、连接池断了、迁移没跑, 症状一样）⇒ 这条守卫
+在 pgvector 下依然成立, 只需把替身换成新形状。
+
+⚠️ 替身形状（不许比生产更宽容）:
+    生产 `get_all(pack_id, collection)` 返回**行式** list[dict]:
+    `{"id", "document", "distance", "metadata"}` —— 正文键是 **document**
+    （旧 Chroma 的 `text` 已退役）。替身只回生产点名的字段。
+
 真实 bug (端到端排查时发现):
 
-本机 Milvus 处于 "collection not loaded" 状态时导入文档,
+本机向量库处于 "collection not loaded" 状态时导入文档,
 `_rebuild_bm25` 里两个 `get_all` 都抛异常 → entries 为空,
 但旧代码照样 `index.build([])` + `save()`,
 把生产路径上的索引覆盖成 **42 字节的空索引**, 还打印 "重建完成: 0 条文档"。
@@ -23,30 +39,51 @@ import logging
 
 from app.ingestion import ingest as ing
 from app.retrieval.bm25 import BM25Index
+from app.storage.ports import COLLECTION_FAQS, COLLECTION_USER_DOCUMENTS
+
+
+def _row(row_id: str, text: str, doc_name: str = "") -> dict:
+    """构造一行**行式**向量结果（生产 `get_all` 的形状）。
+
+    ⚠️ 正文键是 `document`（不是旧契约的 `text`）—— 生产
+    `_rebuild_bm25` 读的就是 `doc.get("document")`。
+    """
+    return {
+        "id": row_id,
+        "document": text,
+        "distance": 0.0,
+        "metadata": {"doc_id": row_id, "doc_name": doc_name},
+    }
 
 
 class _StoreAllRaises:
-    def get_all(self, collection):
+    """两路都读失败（向量库不可达 / 迁移没跑）。"""
+
+    def get_all(self, pack_id, collection):
         raise RuntimeError("collection not loaded")
 
 
 class _StoreOK:
-    def get_all(self, collection):
-        return [{"id": "faq-1", "text": "支付网关限流默认 1000 QPS"}]
+    """两路都读得到。"""
+
+    def get_all(self, pack_id, collection):
+        return [_row("faq-1", "支付网关限流默认 1000 QPS")]
 
 
 class _StoreEmpty:
-    def get_all(self, collection):
+    """两路都读到 0 行（向量库被清空）。"""
+
+    def get_all(self, pack_id, collection):
         return []
 
 
 class _StorePartial:
-    """faqs 正常、documents 读失败 —— 「部分失败」的现场。"""
+    """faqs 正常、用户文档读失败 —— 「部分失败」的现场。"""
 
-    def get_all(self, collection):
-        if collection == "faqs":
-            return [{"id": "faq-1", "text": "支付网关限流 1000 QPS"}]
-        raise RuntimeError("documents collection not loaded")
+    def get_all(self, pack_id, collection):
+        if collection == COLLECTION_FAQS:
+            return [_row("faq-1", "支付网关限流 1000 QPS")]
+        raise RuntimeError("user_documents collection not loaded")
 
 
 def _seed_existing_index(tmp_path):
@@ -68,7 +105,7 @@ class TestRebuildNeverOverwritesWithEmpty:
         before = path.stat().st_size
         assert before > 42, "前置索引应是有内容的"
 
-        monkeypatch.setattr(ing, "get_chroma_store", lambda: _StoreAllRaises())
+        monkeypatch.setattr(ing, "get_vector_store", lambda: _StoreAllRaises())
         monkeypatch.setattr(ing.settings, "BM25_INDEX_PATH", str(path))
         with caplog.at_level(logging.ERROR, logger="app.ingestion.ingest"):
             ing._rebuild_bm25()
@@ -81,7 +118,7 @@ class TestRebuildNeverOverwritesWithEmpty:
         """读到 0 条 (向量库被清空等) 同样不得覆盖"""
         path = _seed_existing_index(tmp_path)
         before = path.stat().st_size
-        monkeypatch.setattr(ing, "get_chroma_store", lambda: _StoreEmpty())
+        monkeypatch.setattr(ing, "get_vector_store", lambda: _StoreEmpty())
         monkeypatch.setattr(ing.settings, "BM25_INDEX_PATH", str(path))
         ing._rebuild_bm25()
         assert path.stat().st_size == before
@@ -89,7 +126,7 @@ class TestRebuildNeverOverwritesWithEmpty:
     def test_failure_is_logged_not_silent(self, tmp_path, monkeypatch, caplog):
         """中止必须留 ERROR 记录, 否则就成了无声的数据损坏"""
         path = _seed_existing_index(tmp_path)
-        monkeypatch.setattr(ing, "get_chroma_store", lambda: _StoreAllRaises())
+        monkeypatch.setattr(ing, "get_vector_store", lambda: _StoreAllRaises())
         monkeypatch.setattr(ing.settings, "BM25_INDEX_PATH", str(path))
         with caplog.at_level(logging.ERROR, logger="app.ingestion.ingest"):
             ing._rebuild_bm25()
@@ -102,7 +139,7 @@ class TestRebuildStillWorksNormally:
         """正常路径不受影响: 有数据就真的重建并覆盖"""
         path = tmp_path / "bm25.pkl"
         path.write_bytes(b"x" * 9999)  # 故意写个大文件, 确保被替换
-        monkeypatch.setattr(ing, "get_chroma_store", lambda: _StoreOK())
+        monkeypatch.setattr(ing, "get_vector_store", lambda: _StoreOK())
         monkeypatch.setattr(ing.settings, "BM25_INDEX_PATH", str(path))
         ing._rebuild_bm25()
         loaded = BM25Index.load(str(path))
@@ -125,13 +162,14 @@ class TestRebuildStillWorksNormally:
         path = _seed_existing_index(tmp_path)
         before = path.stat().st_size
         with caplog.at_level(logging.ERROR, logger="app.ingestion.ingest"):
-            monkeypatch.setattr(ing, "get_chroma_store", lambda: _StorePartial())
+            monkeypatch.setattr(ing, "get_vector_store", lambda: _StorePartial())
             monkeypatch.setattr(ing.settings, "BM25_INDEX_PATH", str(path))
             ing._rebuild_bm25()
 
         assert path.stat().st_size == before, "读失败了一路却重建了 —— 索引被残缺数据覆盖"
         assert BM25Index.load(str(path)).ids == ["faq-1"], "原有内容必须保留"
-        assert any("BM25 重建中止" in r.getMessage() and "documents" in r.getMessage()
+        assert any("BM25 重建中止" in r.getMessage()
+                   and COLLECTION_USER_DOCUMENTS in r.getMessage()
                    for r in caplog.records), "中止必须报 ERROR, 并点名是哪个集合读失败"
 
     def test_legitimately_empty_collection_is_not_a_failure(self, tmp_path, monkeypatch):
@@ -142,13 +180,13 @@ class TestRebuildStillWorksNormally:
         path = _seed_existing_index(tmp_path)
 
         class _StoreOneEmpty:
-            def get_all(self, collection):
-                if collection == "documents":
+            def get_all(self, pack_id, collection):
+                if collection == COLLECTION_USER_DOCUMENTS:
                     return []  # 还没人导入过文档
-                return [{"id": "faq-1", "text": "支付网关限流 1000 QPS"},
-                        {"id": "faq-2", "text": "退款多久到账"}]
+                return [_row("faq-1", "支付网关限流 1000 QPS"),
+                        _row("faq-2", "退款多久到账")]
 
-        monkeypatch.setattr(ing, "get_chroma_store", lambda: _StoreOneEmpty())
+        monkeypatch.setattr(ing, "get_vector_store", lambda: _StoreOneEmpty())
         monkeypatch.setattr(ing.settings, "BM25_INDEX_PATH", str(path))
         ing._rebuild_bm25()
 
@@ -169,7 +207,7 @@ class TestRebuildInvalidatesProcessCache:
         from app.retrieval import bm25 as bm25_mod
 
         path = _seed_existing_index(tmp_path)
-        monkeypatch.setattr(ing, "get_chroma_store", lambda: _StoreOK())
+        monkeypatch.setattr(ing, "get_vector_store", lambda: _StoreOK())
         monkeypatch.setattr(ing.settings, "BM25_INDEX_PATH", str(path))
         monkeypatch.setattr(bm25_mod.settings, "BM25_INDEX_PATH", str(path))
 
@@ -200,7 +238,7 @@ class TestRebuildVerifiesArtifact:
 
     def test_readback_failure_is_logged(self, tmp_path, monkeypatch, caplog):
         path = _seed_existing_index(tmp_path)
-        monkeypatch.setattr(ing, "get_chroma_store", lambda: _StoreOK())
+        monkeypatch.setattr(ing, "get_vector_store", lambda: _StoreOK())
         monkeypatch.setattr(ing.settings, "BM25_INDEX_PATH", str(path))
 
         # 让回读校验拿到空索引: save 之后 load 返回空的

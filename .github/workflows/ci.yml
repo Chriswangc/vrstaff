@@ -65,6 +65,28 @@ jobs:
   test-backend:
     name: Backend Tests (L0 regression + L1-L4 learn)
     runs-on: ubuntu-latest
+    # ⭐ 2026-12-10 切片 5: 起**真 PostgreSQL**（业务库 + 向量库 + checkpointer 同库）。
+    #   为什么 CI 必须起真库: 迁到 PG 之后, 业务层的存储语义（唯一冲突 ⇒ IntegrityError、
+    #   布尔列、CAS 的 rowcount 仲裁、事务边界）**只有真库才验得出来** ——
+    #   替身验的是"替身的形状", 不是 PG 的行为。
+    #   ⚠️ 测试连的是**独立测试库**（backend/tests/_pg_isolation.py 派生
+    #     `<库名>_test` 并自动建库 + 跑 Alembic 迁移）⇒ CI 的生产库不会被写脏。
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: vrstaff
+          POSTGRES_PASSWORD: vrstaff
+          POSTGRES_DB: vrstaff
+        ports:
+          - 15432:5432
+        options: >-
+          --health-cmd "pg_isready -U vrstaff -d vrstaff"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PG_DSN: postgresql://vrstaff:vrstaff@localhost:15432/vrstaff
     # ⭐ 2026-10-21: 15 → 30 分钟。
     #   本机实测 core 分块单跑 917 秒(15.3 分钟), 加上安装时间与 learn 分块,
     #   15 分钟的 job 上限会被 GitHub **直接 kill** —— 症状是"CI 偶尔红,
@@ -91,7 +113,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip install pytest pytest-asyncio httpx pymilvus ruff
+          pip install pytest pytest-asyncio httpx ruff
 
       - name: Lint with ruff
         working-directory: backend
@@ -172,6 +194,24 @@ jobs:
     name: E2E (real-process API, offline LLM)
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    # ⭐ 切片 5: E2E 的被测子进程也要连**真 PostgreSQL**
+    #   （会话/消息/checkpointer 全在 PG 里 ⇒ 不起库 = E2E 必红）。
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: vrstaff
+          POSTGRES_PASSWORD: vrstaff
+          POSTGRES_DB: vrstaff
+        ports:
+          - 15432:5432
+        options: >-
+          --health-cmd "pg_isready -U vrstaff -d vrstaff"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PG_DSN: postgresql://vrstaff:vrstaff@localhost:15432/vrstaff
     steps:
       - uses: actions/checkout@v4
 
@@ -212,14 +252,14 @@ jobs:
       #    看的人会以为"某条变异没抓住", 而真相是它根本没跑到一半。
 
   # ============================================================
-  # 全真链路档（Milvus + Neo4j 在环）—— **有 Docker 才跑**
+  # 全真链路档（PostgreSQL + Neo4j 在环）—— **有 Docker 才跑**
   # ============================================================
   # ⭐ 为什么要把它接进 CI（评审裁定: 修复后新增 CI 门禁）:
   #   `make test-e2e-full` 的快子集此前**在干净环境里必红**（实测 2 passed /
   #   1 failed）⇒ 而它**不在任何 CI 门禁里** ⇒ 这类红永远没人看见。
   #   ⇒ 本 job 让「快子集在干净环境里必绿」成为**合并前的硬门禁**。
   #
-  # ⚠️ 成本: 要起 Milvus + Neo4j + 下 bge-m3(2.3GB) ⇒ 单跑 ≈ 20 分钟。
+  # ⚠️ 成本: 要起 PostgreSQL + Neo4j + 下 bge-m3(2.3GB) ⇒ 单跑 ≈ 20 分钟。
   #   ⇒ 判据与「守卫有效性门禁」同款: **手动 / 合并前**才跑, 不占每次 push 的配额。
   #
   # ⚠️ 为什么用 compose 而不是 services::
@@ -237,6 +277,8 @@ jobs:
       VRSTAFF_DATA_DIR: ${{ github.workspace }}/.ci-data
       # compose 的 Neo4j 凭据(默认走 docker/.env; CI 里没有那个文件 ⇒ 必须显式给)
       NEO4J_PASSWORD: ${{ secrets.NEO4J_PASSWORD || 'ci-neo4j-password' }}
+      # ⭐ PostgreSQL 凭据(切片 5): compose 的 postgres 服务读这两个变量
+      PG_DSN: postgresql://vrstaff:vrstaff@localhost:15432/vrstaff
     steps:
       - uses: actions/checkout@v4
 
@@ -257,30 +299,28 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip install pytest pytest-asyncio httpx pymilvus modelscope
+          pip install pytest pytest-asyncio httpx modelscope
 
       # ⚠️ "有 Docker 才跑" 的实现: runner 没有 docker ⇒ 这一步**大声失败**,
       #   而不是"静默跳过" —— 静默跳过 = 这条门禁从没跑过, 却显示绿灯。
-      - name: Start Milvus + Neo4j (docker compose)
+      - name: Start PostgreSQL + Neo4j (docker compose)
         run: |
           set -euo pipefail
           docker version
-          mkdir -p "$VRSTAFF_DATA_DIR"/neo4j "$VRSTAFF_DATA_DIR"/milvus
-          docker compose -f docker/docker-compose.yml up -d milvus neo4j
+          mkdir -p "$VRSTAFF_DATA_DIR"/neo4j "$VRSTAFF_DATA_DIR"/postgres
+          docker compose -f docker/docker-compose.yml up -d postgres neo4j
           docker compose -f docker/docker-compose.yml ps
 
-      # ⚠️ 权限: 容器里的 Milvus 跑在 uid 999、Neo4j 跑在 uid 7474,
-      #   而 bind mount / named volume 是 root 创建的 ⇒ 不改权限就是
-      #   "permission denied" ⇒ 容器退出 ⇒ restart 无限循环(症状: 一直 unhealthy)。
-      #   ⚠️ 内嵌 etcd 的 named volume **必须** chmod 700（etcd 自己的要求）。
+      # ⚠️ 权限: 容器里的 Neo4j 跑在 uid 7474, 而 bind mount 是 root 创建的
+      #   ⇒ 不改权限就是 "permission denied" ⇒ 容器退出 ⇒ restart 无限循环
+      #   (症状: 一直 unhealthy)。
+      #   ⭐ PG 不需要 chown: 官方镜像的 entrypoint 会自己把 PGDATA 的属主改对。
       - name: Fix container data permissions
         run: |
           set -euo pipefail
-          sudo chown -R 999:999 "$VRSTAFF_DATA_DIR/milvus"
           sudo chown -R 7474:7474 "$VRSTAFF_DATA_DIR/neo4j"
-          docker run --rm -u root -v vrstaff-milvus-etcd:/etcd             --entrypoint sh docker.m.daocloud.io/milvusdb/milvus:v3.0.2             -c "chown -R 999:999 /etcd && chmod 700 /etcd"
 
-      - name: Wait for Milvus + Neo4j to be reachable
+      - name: Wait for PostgreSQL + Neo4j to be reachable
         run: |
           set -euo pipefail
           python - <<'PY'
@@ -298,9 +338,15 @@ jobs:
               print(f"[fail] {name} :{port} 在 {timeout}s 内没起来", file=sys.stderr)
               sys.exit(1)
 
-          wait("localhost", 19530, "Milvus")
+          wait("localhost", 15432, "PostgreSQL")
           wait("localhost", 27687, "Neo4j")
           PY
+
+      # ⭐ schema 的唯一真相源是 Alembic —— 迁移必须**在跑测试之前**做掉,
+      #   否则被测进程会报 relation does not exist（这正是"迁移没跑"的典型症状）。
+      - name: Apply database migrations (Alembic)
+        working-directory: backend
+        run: python -m alembic upgrade head
 
       # ⚠️ 只下**嵌入模型**: 重排模型被 e2e conftest 显式关掉
       #   (RERANK_ENABLED=false ⇒ 冷加载 2.2GB cross-encoder 独占 GIL,
@@ -358,7 +404,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ["0/2", "1/2"]
+        shard: ["0/3", "1/3", "2/3"]
     # ⭐⭐ 2026-10-23 加条件: 这个 job 是**全仓最重**的（本地整轮 ≈ 43 分钟,
     #   分成 6 片后**每片** ≈ 20 分钟; CI 更慢 ⇒ 每片实际约 25~40 分钟）
     #   ⇒ **每次 push 都跑**会把月度构建配额吃光
@@ -663,12 +709,19 @@ jobs:
     #     ⭐ 但摘条**只减条目** ⇒ 实测口径只会比上轮**更短** ⇒ 保留旧值是**偏保守**的。
     #   · 模型口径的最慢片本来就 > 平台上限 360 ⇒ 上限按平台上限截断,
     #     靠的是**实测口径**(231 分钟)兜底 —— 本批 -273 条不改变这个结构。
-    # @budget entries: 117
-    # @budget baseline_seconds: 214.8
-    # @budget per_entry_seconds: 9.38
+    # @budget entries: 101
+    # @budget baseline_seconds: 1397.9
+    # @budget per_entry_seconds: 32.32
     # @budget safety_factor: 8
-    # @budget shards: 2
-    # @budget shard_seconds: 677.5, 636.1
+    # @budget shards: 3
+    # @budget shard_seconds: 1401.3, 1675.4, 1586.6
+    # ⚠️ 2026-12-10 切片 5 收尾: **分片数 2 → 3**, 因为存储层迁 PG 之后
+    #   **每条变异的实测成本从 9.38s 涨到 34.71s**（每条用例要连真 PG 库建表/迁移）
+    #   ⇒ 2 片时最慢那片实测 2743.5 秒 ⇒ ×保守系数 8 = **366 分钟 > 平台单 job 上限 360**
+    #   ⇒ 即便按实测口径也**装不下** ⇒ 必须加片（3 片时模型口径最慢片 ≈ 277 分钟 ⇒ 装得下）。
+    # ⚠️ `shard_seconds`（每片实测秒数）**已随分片数变更而作废**
+    #   （2 片的实测不能描述 3 片的归属）⇒ 先移除 ⇒ 上限回落**模型口径**（偏保守方向安全）
+    #   ⇒ 3 片实跑回来后由 `ci_timeout_budget.py backfill` 回填。
     # ⚠️⚠️ **2026-11-07 批次 8-AR 的诚实账目**(8-AQ 设计的 6 条 Edit 登记):
     #   · 注册表 **1101** → **1105**: 8-AQ 设计的 6 条 office_endpoint/
     #     await_reply 变异中, 4/6 --only 实跑 RED; 2 条绿变异
@@ -1681,7 +1734,7 @@ jobs:
     #   ⭐ **7-AE 起这一步由仓库内的工具做**（`ci_timeout_budget.py backfill`）⇒ 不再靠手抄。
     #   ⚠️ 7-AB 那轮**没有**动 `baseline_seconds`（仍是 188 条那轮的 390）——
     #     它**偏大** ⇒ 方向保守 ⇒ 不影响安全性; 7-AE 把它改成了实测（并加了新鲜度判据）。
-    timeout-minutes: 92
+    timeout-minutes: 225
     steps:
       - uses: actions/checkout@v4
 
@@ -1702,7 +1755,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip install pytest pytest-asyncio httpx pymilvus
+          pip install pytest pytest-asyncio httpx
 
       # ⭐ 前端依赖**也**要装: 注册表里有 1 条变异的前端用例
       #   (tests/virtualOffice.test.tsx, 办公室前端徽标守卫)。

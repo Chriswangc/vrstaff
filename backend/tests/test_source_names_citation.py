@@ -192,12 +192,11 @@ class TestBothPathsAgreeOnName:
 
     def test_faq_name_identical_across_paths(self, tmp_path, monkeypatch):
         from app.config import settings
-        from app.retrieval import graph_rag
 
         faq_meta = {"question": "ERR-SYS5001 怎么处理", "category": "故障"}
 
         # 向量路: 直接调派生函数
-        vector_name = graph_rag.derive_source_name(faq_meta)
+        vector_name = derive_source_name(faq_meta)
 
         # BM25 路: 构建期把同一个值存进索引, 读取期再取出来
         # ⚠️ 语料必须 >=3 篇, 否则 rank_bm25 的 IDF 退化 → search() 返回空
@@ -206,7 +205,7 @@ class TestBothPathsAgreeOnName:
         entries[0] = {
             "id": "faq-0",
             "text": "问题: ERR-SYS5001 怎么处理",
-            "name": graph_rag.derive_source_name(faq_meta),
+            "name": derive_source_name(faq_meta),
         }
 
         path = tmp_path / "bm25.json"
@@ -222,11 +221,15 @@ class TestBothPathsAgreeOnName:
 
     def test_recall_bm25_surfaces_stored_name(self, monkeypatch):
         """
-        ⭐ 端到端过一层 graph_rag._recall_bm25:
-        确认读取侧真的把索引里的 name 放进了 doc_name,
+        ⭐ 端到端过一层活路径 `app/kernel/knowledge.py::_recall_bm25`:
+        确认读取侧真的把索引里的 name 放进了条目标题,
         而不是又回落成 "" (这正是修复前的样子)。
+
+        ⚠️ 2026-12-10 (切片 5): 原来这条打的是 `graph_rag._recall_bm25`
+        的返回值（键名是 `doc_name`）—— 活路径的键名是 `title`
+        （同一个值，字段名随检索层重构而变）。
         """
-        from app.retrieval import graph_rag
+        from app.kernel.knowledge import _recall_bm25
 
         class _FakeBM25:
             ids = ["faq-0"]
@@ -240,20 +243,26 @@ class TestBothPathsAgreeOnName:
                     "name": "ERR-SYS5001 怎么处理",
                 }]
 
-        monkeypatch.setattr(graph_rag, "get_bm25", lambda: _FakeBM25())
-        out = graph_rag._recall_bm25("ERR-SYS5001", None)
+        import app.retrieval.bm25 as bm
 
-        assert out["failed"] is False
-        assert len(out["results"]) == 1
-        assert out["results"][0]["doc_name"] == "ERR-SYS5001 怎么处理", \
-            "BM25 路的 doc_name 仍然是空的 —— 修复没生效"
+        original = bm.get_bm25
+        try:
+            bm.get_bm25 = lambda: _FakeBM25()
+            results, failed = _recall_bm25("ERR-SYS5001", None)
+        finally:
+            bm.get_bm25 = original
+
+        assert failed is False
+        assert len(results) == 1
+        assert results[0]["title"] == "ERR-SYS5001 怎么处理", \
+            "BM25 路的展示名仍然是空的 —— 修复没生效"
 
     def test_faq_doc_id_stays_empty(self):
         """
         钉住边界: 展示名补上了, 但 FAQ **依然**不属于文档库 ——
         doc_id 必须留空, 否则前端会去 documents 表里跳一个不存在的文档。
         """
-        from app.retrieval import graph_rag
+        from app.kernel.knowledge import _recall_bm25
 
         class _FakeBM25:
             ids = ["faq-0"]
@@ -265,14 +274,16 @@ class TestBothPathsAgreeOnName:
                     "name": "某个 FAQ 标题",
                 }]
 
-        original = graph_rag.get_bm25
-        try:
-            graph_rag.get_bm25 = lambda: _FakeBM25()
-            out = graph_rag._recall_bm25("测试", None)
-        finally:
-            graph_rag.get_bm25 = original
+        import app.retrieval.bm25 as bm
 
-        assert out["results"][0]["doc_id"] == ""
+        original = bm.get_bm25
+        try:
+            bm.get_bm25 = lambda: _FakeBM25()
+            results, failed = _recall_bm25("测试", None)
+        finally:
+            bm.get_bm25 = original
+
+        assert results[0]["doc_id"] == ""
 
 
 class TestGuardCanGoRed:

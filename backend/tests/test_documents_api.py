@@ -15,11 +15,12 @@ from fastapi.testclient import TestClient
 
 @pytest.fixture
 def temp_db(tmp_path):
-    """临时库路径 — 已由 conftest._isolate_sqlite 全局守卫就位.
+    """当前测试库标识 — 已由 conftest 的 PG 隔离全局守卫就位.
 
     ⚠️ 2026-09-29: 本文件曾整表清空生产 documents(2026-09-28 实踩)。
-    现在路径隔离由全局守卫统一负责, 这里不再自己改 SQLITE_PATH ——
-    原写法在 conftest 删 sys.modules 后 patch 会落在旧实例上, 等于没隔离。
+    ⭐ 切片 5.5: 隔离改成**换库**（PG_DSN 指向 `<生产库名>_test`），全局守卫
+    统一负责, 这里不再自己改任何配置字段 —— 原写法在 conftest 删 sys.modules
+    后 patch 会落在旧实例上, 等于没隔离。
     """
     from app.api import conversation
     conversation._conn_mgr._initialized = False

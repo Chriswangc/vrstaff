@@ -32,11 +32,12 @@
 """
 
 import os
-import sqlite3
 import sys
 from typing import Any, TypedDict
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
+
+from datetime import UTC
 
 from app.observability.tracer import (
     TraceCallbackHandler,
@@ -101,25 +102,29 @@ def _safety_node(state: _S) -> dict[str, Any]:
     }
 
 
-def test_safety_node_span_meta_carries_citation_counts(tmp_path):
+def test_safety_node_span_meta_carries_citation_counts(trace_db):
     """
     ⭐ 真跑一张最小图, 断言节点 span 的 meta 里带引用计数。
 
     走真实图路径 (而不是直接调回调) 才能证明:
       · LangGraph 真的把节点返回值交给 on_chain_end;
       · 图级链**不会**多写一行 span (它没有 langgraph_node 元数据)。
+
+    ⚠️ 切片 5.5: trace 账本在 PostgreSQL ⇒ 隔离靠 `trace_db` 夹具**清表**,
+       不再是"每个用例一个 .db 文件"; 读行走 dbx 适配层。
     """
-    db = str(tmp_path / "t.db")
     g = StateGraph(_S)
     g.add_node("safety_compliance", _safety_node)
     g.add_edge(START, "safety_compliance")
     g.add_edge("safety_compliance", END)
     graph = g.compile()
 
-    handler = TraceCallbackHandler(thread_id="t", db_path=db)
+    handler = TraceCallbackHandler(thread_id="t")
     graph.invoke({}, config={"configurable": {"thread_id": "t"}, "callbacks": [handler]})
 
-    conn = sqlite3.connect(db)
+    from app.storage import dbx
+
+    conn = dbx.connect()
     try:
         rows = conn.execute(
             "SELECT name, meta FROM agent_traces WHERE kind='node'"
@@ -139,10 +144,9 @@ def test_safety_node_span_meta_carries_citation_counts(tmp_path):
 # 3. 聚合: 两个比率
 # ============================================================
 
-def _seed(db_path: str, cited: int, unknown: int, run: str = "run_x") -> None:
+def _seed(cited: int, unknown: int, run: str = "run_x") -> None:
     record_span(
         run, "t", "node", "safety_compliance", 1.0,
-        db_path=db_path,
         meta={
             "citation_cited": cited,
             "citation_unknown": unknown,
@@ -152,17 +156,16 @@ def _seed(db_path: str, cited: int, unknown: int, run: str = "run_x") -> None:
     )
 
 
-def test_aggregate_reports_compliance_and_hallucination(tmp_path):
+def test_aggregate_reports_compliance_and_hallucination(trace_db):
     """
     ⭐ 两个比率的口径: 分母 = 合规引用 + 幻觉引用。
 
     造 3 条合规 + 1 条幻觉 → 合规率 0.75, 幻觉率 0.25。
     """
-    db = str(tmp_path / "t.db")
-    _seed(db, cited=2, unknown=1)
-    _seed(db, cited=1, unknown=0, run="run_y")
+    _seed(cited=2, unknown=1)
+    _seed(cited=1, unknown=0, run="run_y")
 
-    out = aggregate_traces(days=30, db_path=db)
+    out = aggregate_traces(days=30)
     assert out["citation_cited"] == 3
     assert out["citation_unknown"] == 1
     assert out["citation_total"] == 4
@@ -170,7 +173,7 @@ def test_aggregate_reports_compliance_and_hallucination(tmp_path):
     assert out["hallucination_citation_rate"] == 0.25
 
 
-def test_aggregate_returns_none_when_no_citations(tmp_path):
+def test_aggregate_returns_none_when_no_citations(trace_db):
     """
     ⭐ 没数据 → **None**, 不是 0。
 
@@ -178,50 +181,56 @@ def test_aggregate_returns_none_when_no_citations(tmp_path):
     混为一谈会让大盘给出一个虚假的安心信号 —— 这正是这个指标最容易
     骗人的地方, 所以守卫必须钉死 None。
     """
-    db = str(tmp_path / "t.db")
-    record_span("run_a", "t", "node", "intent_recognition", 1.0, db_path=db)
+    record_span("run_a", "t", "node", "intent_recognition", 1.0)
 
-    out = aggregate_traces(days=30, db_path=db)
+    out = aggregate_traces(days=30)
     assert out["citation_total"] == 0
     assert out["citation_compliance_rate"] is None
     assert out["hallucination_citation_rate"] is None
 
 
-def test_aggregate_ignores_spans_without_citation_meta(tmp_path):
+def test_aggregate_ignores_spans_without_citation_meta(trace_db):
     """普通节点 span (没有引用计数) 不得被当成"0 条引用"计入。"""
-    db = str(tmp_path / "t.db")
-    record_span("run_a", "t", "node", "intent_recognition", 1.0, db_path=db)
-    _seed(db, cited=2, unknown=0, run="run_b")
+    record_span("run_a", "t", "node", "intent_recognition", 1.0)
+    _seed(cited=2, unknown=0, run="run_b")
 
-    out = aggregate_traces(days=30, db_path=db)
+    out = aggregate_traces(days=30)
     assert out["citation_cited"] == 2
     assert out["citation_unknown"] == 0
     assert out["hallucination_citation_rate"] == 0.0  # 有分母 → 0% 是对的
 
 
-def test_aggregate_survives_malformed_meta(tmp_path):
+def test_aggregate_survives_malformed_meta(trace_db):
     """
     ⭐ 一个**非法 JSON** 的 meta 行不许让整块大盘失明。
 
     meta 是 TEXT 列, 理论上可能被手改过或被别的写入方写坏。
     而 json_extract 遇到非法 JSON 会直接抛错 → 整个聚合查询失败 →
     大盘所有指标归零。一个坏行不该让整块大盘失明。
+
+    ⚠️ 切片 5.5: 坏行现在直接写 PG (TEXT 列存非法 JSON 文本是合法的);
+       时间戳用 PG 的 `now()` (SQLite 的 `datetime('now','localtime')` 在 PG 不存在)。
     """
-    db = str(tmp_path / "t.db")
     record_span("run_ok", "t", "node", "safety_compliance", 1.0,
-                db_path=db, meta={"citation_cited": 2, "citation_unknown": 0})
-    conn = sqlite3.connect(db)
+                meta={"citation_cited": 2, "citation_unknown": 0})
+
+    from datetime import datetime
+
+    from app.storage import dbx
+
+    conn = dbx.connect()
     try:
         conn.execute(
             "INSERT INTO agent_traces (run_id, thread_id, kind, name, duration_ms,"
             " status, tokens_in, tokens_out, meta, created_at, token_source)"
-            " VALUES ('run_bad','t','node','x',1.0,'ok',NULL,NULL,'{not json',"
-            " datetime('now','localtime'),'unknown')"
+            " VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+            ("run_bad", "t", "node", "x", 1.0, "ok", None, None, "{not json",
+             datetime.now(UTC), "unknown"),
         )
         conn.commit()
     finally:
         conn.close()
 
-    out = aggregate_traces(days=30, db_path=db)
+    out = aggregate_traces(days=30)
     assert out["citation_cited"] == 2, "坏行让聚合整体失败了 —— 大盘不该因此失明"
     assert out["runs"] >= 2

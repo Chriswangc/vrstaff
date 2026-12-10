@@ -3,32 +3,21 @@
 测试: Phase 4 — 自建 trace 可观测 + SSE sources 引用溯源事件
 对应: app/observability/tracer.py + app/api/chat.py (sources)
 ================================================================
+⭐ 切片 5.5：trace 账本从 SQLite 迁到 PostgreSQL ⇒
+   · tracer 的 `db_path=` 形参**已删除**（PG 没有"库文件路径"这回事）；
+   · 隔离靠**根级 `trace_db` 夹具**（每次用例前后 TRUNCATE `agent_traces`），
+     不再是"每个用例一个 .db 文件"。
+================================================================
 """
 
 import asyncio
 import json
 import os
 import sys
-import tempfile
 import time
 from unittest.mock import MagicMock, patch
 
-import pytest
-
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-
-
-@pytest.fixture
-def trace_db():
-    """显式 db_path — 不 patch settings (conftest 每测试重建 app.* 模块,
-    patch 会打在被换掉的单例上)"""
-    tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
-    tmp.close()
-    yield tmp.name
-    try:
-        os.unlink(tmp.name)
-    except FileNotFoundError:
-        pass
 
 
 def _run_sse(gen):
@@ -61,7 +50,7 @@ def test_trace_handler_records_node_llm_tool_spans(trace_db):
     """
     from app.observability.tracer import TraceCallbackHandler, query_recent_traces
 
-    handler = TraceCallbackHandler(thread_id="conv_t1", db_path=trace_db)
+    handler = TraceCallbackHandler(thread_id="conv_t1")
 
     # 节点: intent_recognition
     handler.on_chain_start(None, {}, run_id="r1",
@@ -85,7 +74,7 @@ def test_trace_handler_records_node_llm_tool_spans(trace_db):
     handler.on_chain_start(None, {}, run_id="r4", metadata={}, name="LangGraph")
     handler.on_chain_end({}, run_id="r4")
 
-    traces = query_recent_traces(db_path=trace_db)
+    traces = query_recent_traces()
     assert len(traces) == 1
     row = traces[0]
     assert row["thread_id"] == "conv_t1"
@@ -101,19 +90,28 @@ def test_trace_handler_records_node_llm_tool_spans(trace_db):
 def test_trace_handler_records_errors(trace_db):
     from app.observability.tracer import TraceCallbackHandler, query_recent_traces
 
-    handler = TraceCallbackHandler(thread_id="conv_err", db_path=trace_db)
+    handler = TraceCallbackHandler(thread_id="conv_err")
     handler.on_chain_start(None, {}, run_id="r1",
                            metadata={"langgraph_node": "knowledge_agent"}, name="knowledge_agent")
     handler.on_chain_error(RuntimeError("boom"), run_id="r1")
 
-    traces = query_recent_traces(db_path=trace_db)
+    traces = query_recent_traces()
     assert traces[0]["errors"] == 1
 
 
-def test_record_span_failure_is_silent():
-    """写入失败 (库不可用) 不抛异常 — 可观测不反噬业务"""
+def test_record_span_failure_is_silent(monkeypatch):
+    """写入失败 (库不可用) 不抛异常 — 可观测不反噬业务
+
+    ⭐ 切片 5.5：PG 时代"库不可用"不再能用"路径写错"造出来
+    （没有路径了）⇒ 改成**让连接工厂直接抛**，那才是真的故障形态。
+    """
     from app.observability import tracer
-    tracer.record_span("run_x", "conv", "node", "n", 1.0, db_path="Z:/nonexistent/dir/x.db")  # 不应抛
+
+    def _boom(*_a, **_kw):
+        raise RuntimeError("库不可用")
+
+    monkeypatch.setattr(tracer.dbx, "connect", _boom)
+    tracer.record_span("run_x", "conv", "node", "n", 1.0)  # 不应抛
 
 
 # ============================================================
@@ -124,13 +122,13 @@ def test_aggregate_traces_summary(trace_db):
     from app.observability.tracer import aggregate_traces, record_span
 
     # 基线 -> 写入 -> 增量断言 (对同库其他测试的写入不敏感)
-    before = aggregate_traces(days=30, db_path=trace_db)
+    before = aggregate_traces(days=30)
 
-    record_span("run_a", "c1", "node", "intent_recognition", 12.0, db_path=trace_db)
-    record_span("run_a", "c1", "llm", "chat", 500.0, tokens_in=50, tokens_out=10, db_path=trace_db)
-    record_span("run_b", "c2", "node", "knowledge_agent", 30.0, status="error", db_path=trace_db)
+    record_span("run_a", "c1", "node", "intent_recognition", 12.0)
+    record_span("run_a", "c1", "llm", "chat", 500.0, tokens_in=50, tokens_out=10)
+    record_span("run_b", "c2", "node", "knowledge_agent", 30.0, status="error")
 
-    after = aggregate_traces(days=30, db_path=trace_db)
+    after = aggregate_traces(days=30)
     assert after["runs"] - before["runs"] == 2
     assert after["tokens_out"] - before["tokens_out"] == 10
     assert after["errors"] - before["errors"] == 1

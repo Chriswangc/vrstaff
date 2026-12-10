@@ -6,17 +6,22 @@
 要回答**三个**互不相同的问题(不要混为一谈):
 
   Q1 复活: 用户在**流式生成途中**删掉会话, 那一轮跑完后后端会不会把
-     它**重新建出来**? (chat.py 收尾处 ensure_conversation 是 INSERT OR IGNORE)
+    它**重新建出来**? (chat.py 收尾处 ensure_conversation 是 INSERT OR IGNORE)
   Q2 可见: 复活出来的那一行**给谁看**? (user_id 丢了 ⇒ 普通用户看不见,
-     admin 看得见 ⇒ "删掉了"却还在库里)
+    admin 看得见 ⇒ "删掉了"却还在库里)
   Q3 残留: 删除会话**清不清 LangGraph 的 checkpoint**?
-     (checkpoint 库是另一个 SQLite 文件; chat.py 的 resume 判定**只看**
-      checkpointer ⇒ 残留的 interrupt 会让下一条消息被当成"对旧追问的回复")
+    (checkpoint 与业务表**同在 PostgreSQL**; chat.py 的 resume 判定**只看**
+     checkpointer ⇒ 残留的 interrupt 会让下一条消息被当成"对旧追问的回复")
 
-⚠️ 本探针**不碰** Milvus / Neo4j / 任何模型 —— 只用 sqlite3 + langgraph
+⭐ 切片 5.5：SQLite 已整体退役 ⇒ 本探针的两条前提都变了:
+  · 会话/消息在 **PG 的 conversations / messages 表**（app.api.conversation）
+  · checkpoint 在 **PG 的 checkpoints / checkpoint_blobs / checkpoint_writes**
+    （LangGraph 自建的表, thread_id 形如 `{pack_id}:{conversation_id}`）
+  ⇒ 隔离不再是"把路径指到临时目录"，而是"**换库**"：本探针跑在
+    `<生产库名>_probe` 这个专用库里，绝不碰生产库。
+
+⚠️ 本探针**不碰** Milvus / Neo4j / 任何模型 —— 只用 PG + langgraph
    的 checkpointer ⇒ 本机检索链路不可用也能跑。
-
-⚠️ 全程把 SQLITE_PATH / CHECKPOINT_DB_PATH 指到**临时目录** ⇒ 不污染真实库。
 
 ⚠️⚠️ 2026-10-31 (8-V 收尾): 本探针现在打的是**真路径** ——
    删除走真的 delete_conversation 端点, 收尾落库走真的 persist_turn。
@@ -30,23 +35,116 @@
 """
 
 import asyncio
-import sqlite3
+import os
 import sys
-import tempfile
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(BACKEND_ROOT))
 
+#: 探针专用库的后缀（绝不与生产库 / 单测库 / E2E 库共用）
+PROBE_DB_SUFFIX = "_probe"
 
-def _redirect_paths(tmp_root: Path) -> None:
-    """把两个 SQLite 路径指到临时目录(必须在 import app.* 之前做)。"""
+#: 生产库 DSN 的兜底（与 backend/.env 的 PG_DSN 同口径）
+DEFAULT_PG_DSN = "postgresql://vrstaff:vrstaff@localhost:15432/vrstaff"
+
+
+def _probe_dsn(base_dsn: str | None = None) -> str:
+    """生产库 DSN → **探针专用库** DSN（只换库名，其余原样）。"""
+    raw = (base_dsn or os.environ.get("PG_DSN") or DEFAULT_PG_DSN).strip()
+    parts = urlsplit(raw)
+    db_name = parts.path.lstrip("/") or "vrstaff"
+    if not db_name.endswith(PROBE_DB_SUFFIX):
+        db_name += PROBE_DB_SUFFIX
+    return urlunsplit((parts.scheme, parts.netloc, "/" + db_name, parts.query, parts.fragment))
+
+
+def _isolate_database() -> str:
+    """把本进程指向**探针专用库**并把 schema 建好。
+
+    ⚠️ 必须用**环境变量**注入: app.config 的 settings 是 import 期建的单例,
+       之后只改 settings 属性对"还没 import 的模块"无效 ⇒ 环境变量才是
+       跨实例生效的注入点（与 tests/conftest.py 同一条纪律）。
+    """
+    dsn = _probe_dsn()
+    os.environ["PG_DSN"] = dsn
+    _ensure_probe_database(dsn)
+    return dsn
+
+
+def _ensure_probe_database(dsn: str) -> None:
+    """建库 + 跑 Alembic（幂等）。失败**不抛** —— 探针自己会报"库不可用"。"""
+    import psycopg
+
+    parts = urlsplit(dsn)
+    db_name = parts.path.lstrip("/")
+    admin_dsn = urlunsplit(
+        (parts.scheme, parts.netloc, "/postgres", parts.query, parts.fragment)
+    )
+    try:
+        with psycopg.connect(admin_dsn, autocommit=True) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT 1 FROM pg_database WHERE datname = %s", (db_name,))
+                if cur.fetchone() is None:
+                    # ⚠️ CREATE DATABASE 不支持参数绑定 ⇒ 库名自己转义
+                    safe = "".join(ch for ch in db_name if ch.isalnum() or ch == "_")
+                    cur.execute(f'CREATE DATABASE "{safe}"')
+    except Exception as exc:  # noqa: BLE001 —— 建库失败不该让探针崩在导入期
+        print(f"[probe] ⚠️ 探针库 {db_name} 不可用（{type(exc).__name__}: {exc}）")
+        return
+
+    try:
+        from alembic import command
+        from alembic.config import Config
+
+        cfg = Config(str(BACKEND_ROOT / "alembic.ini"))
+        cfg.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
+        # alembic/env.py 从 settings.PG_DSN 取连接串 ⇒ 环境变量已指到探针库
+        command.upgrade(cfg, "head")
+    except Exception as exc:  # noqa: BLE001
+        print(f"[probe] ⚠️ 探针库 schema 迁移失败（{type(exc).__name__}: {exc}）")
+
+
+def _checkpoint_thread_counts(thread_id: str) -> dict[str, int]:
+    """checkpoint 表里该 thread 的残留行数（按表分列）。
+
+    ⭐ 表名/列名**不猜**: 用 information_schema 现查
+      （langgraph-checkpoint-postgres 的真实 DDL 是 checkpoints /
+      checkpoint_blobs / checkpoint_writes，各带 thread_id 列；
+      checkpoint_migrations 没有 thread_id ⇒ 跳过）。
+    ⇒ 库升级后表名变了，这里照样对得上。
+    """
+    import psycopg
     from app.config import settings
 
-    sqlite_dir = tmp_root / "sqlite"
-    sqlite_dir.mkdir(parents=True, exist_ok=True)
-    settings.SQLITE_PATH = str(sqlite_dir / "conversations.db")
-    settings.CHECKPOINT_DB_PATH = str(sqlite_dir / "checkpoints.db")
+    sql = psycopg.sql
+    counts: dict[str, int] = {}
+    with psycopg.connect(settings.PG_DSN) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT table_name FROM information_schema.tables "
+                "WHERE table_schema = 'public' AND table_name LIKE 'checkpoint%' "
+                "ORDER BY table_name"
+            )
+            tables = [r[0] for r in cur.fetchall()]
+            for table in tables:
+                cur.execute(
+                    "SELECT COUNT(*) FROM information_schema.columns "
+                    "WHERE table_schema = 'public' AND table_name = %s "
+                    "AND column_name = 'thread_id'",
+                    (table,),
+                )
+                if cur.fetchone()[0] == 0:
+                    continue
+                cur.execute(
+                    sql.SQL("SELECT COUNT(*) FROM {} WHERE thread_id = %s").format(
+                        sql.Identifier(table)
+                    ),
+                    (thread_id,),
+                )
+                counts[table] = cur.fetchone()[0]
+    return counts
 
 
 def _row(conv_id: str):
@@ -171,9 +269,8 @@ async def _probe_checkpoint_residue(conv_id: str) -> dict:
     """Q3: 删除会话后, checkpoint 里的 interrupt 还在不在?"""
     from typing import TypedDict
 
-    import aiosqlite
-    from app.config import settings
-    from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+    from app.kernel.checkpointer import scope_thread_id
+    from app.kernel.router import get_checkpointer
     from langgraph.graph import END, START, StateGraph
     from langgraph.types import interrupt
 
@@ -189,9 +286,9 @@ async def _probe_checkpoint_residue(conv_id: str) -> dict:
     g.add_edge(START, "ask")
     g.add_edge("ask", END)
 
-    conn = await aiosqlite.connect(settings.CHECKPOINT_DB_PATH)
-    saver = AsyncSqliteSaver(conn)
-    await saver.setup()
+    # ⭐ 用**产品自己的** checkpointer（app/kernel/router.py）——
+    #   它带包前缀（{pack_id}:{thread_id}）⇒ 探针看到的与线上完全一致。
+    saver = await get_checkpointer()
     graph = g.compile(checkpointer=saver)
     cfg = {"configurable": {"thread_id": conv_id}}
     try:
@@ -223,28 +320,11 @@ async def _probe_checkpoint_residue(conv_id: str) -> dict:
         f"interrupts={interrupts_after}"
     )
 
-    # checkpoint 库里该 thread 的行数
-    c2 = sqlite3.connect(settings.CHECKPOINT_DB_PATH)
-    try:
-        tables = [
-            r[0]
-            for r in c2.execute(
-                "SELECT name FROM sqlite_master WHERE type='table'"
-            ).fetchall()
-        ]
-        counts = {}
-        for t in tables:
-            try:
-                counts[t] = c2.execute(
-                    f"SELECT COUNT(*) FROM {t} WHERE thread_id = ?", (conv_id,)
-                ).fetchone()[0]
-            except sqlite3.Error:
-                continue
-    finally:
-        c2.close()
-    print(f"[probe] checkpoint 库里 thread_id={conv_id!r} 的残留行: {counts}")
+    # checkpoint 表里该 thread 的残留行（thread_id 带包前缀 ⇒ 用产品口径算）
+    scoped = scope_thread_id(conv_id)
+    counts = _checkpoint_thread_counts(scoped)
+    print(f"[probe] checkpoint 表里 thread_id={scoped!r} 的残留行: {counts}")
 
-    await conn.close()
     return {"pending_after_delete": pending_after, "interrupts": interrupts_after}
 
 
@@ -272,14 +352,12 @@ async def _probe_truncate_regenerate(conv_id: str) -> dict:
     # checkpoint 侧: 旧轮次还在不在图状态里(跨轮记忆载体)
     from typing import Annotated, TypedDict
 
-    import aiosqlite
-    from app.config import settings
-    from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+    from app.kernel.router import get_checkpointer
     from langgraph.graph import END, START, StateGraph
     from langgraph.graph.message import add_messages
 
     class S(TypedDict, total=False):
-        # ⭐ 用 add_messages reducer —— 与真 supervisor 图同款 (chat.py:848 的说明)
+        # ⭐ 用 add_messages reducer —— 与真内核图同款
         messages: Annotated[list, add_messages]
 
     def note(state: S):
@@ -289,9 +367,7 @@ async def _probe_truncate_regenerate(conv_id: str) -> dict:
     g.add_node("note", note)
     g.add_edge(START, "note")
     g.add_edge("note", END)
-    conn = await aiosqlite.connect(settings.CHECKPOINT_DB_PATH)
-    saver = AsyncSqliteSaver(conn)
-    await saver.setup()
+    saver = await get_checkpointer()
     graph = g.compile(checkpointer=saver)
     cfg = {"configurable": {"thread_id": conv_id + "_ckpt2"}}
     await graph.ainvoke({"messages": ["第一轮问题"]}, config=cfg)
@@ -299,61 +375,70 @@ async def _probe_truncate_regenerate(conv_id: str) -> dict:
     snap = await graph.aget_state(cfg)
     kept = [str(m) for m in (snap.values or {}).get("messages", [])]
     print(f"[probe] Q4 checkpoint 里留下的轮次 = {kept}")
-    await conn.close()
     return {"db_turns": len(msgs), "ckpt_turns": len(kept)}
 
 
 async def _close_checkpointer() -> None:
-    """关掉**进程级 checkpointer 单例**(router.py::_checkpointer)。
+    """关掉**进程级 checkpointer 单例**与连接池。
 
-    ⭐ 真端点(delete_conversation)会走 `get_checkpointer()` ⇒ 懒初始化出
-    一个 AsyncSqliteSaver ⇒ 它的 aiosqlite 连接跑着**后台线程**
-    ⇒ 不显式关掉的话, 探针**打完结论也不退出**。
+    ⭐ PG 时代的关法与 SQLite 不同: saver 持有的是**连接池**
+      （不是 aiosqlite 的后台线程）⇒ 池不关的话进程也可能挂着不退。
     """
     try:
-        from app.kernel.router import _checkpointer
+        from app.kernel.router import close_checkpointer
+        from app.storage.pool import close_async_pool, close_pools
 
-        if _checkpointer is not None:
-            await _checkpointer.conn.close()
-            print("[probe] checkpointer 已关闭")
+        await close_checkpointer()
+        await close_async_pool()
+        close_pools()
+        print("[probe] checkpointer 已关闭")
     except Exception as e:  # noqa: BLE001 —— 清理失败不该影响探针结论
         print(f"[probe] 关 checkpointer 失败(不影响结论): {e}")
 
 
 def main() -> int:
-    with tempfile.TemporaryDirectory(prefix="probe_conv_lifecycle_", ignore_cleanup_errors=True) as td:
-        _redirect_paths(Path(td))
-        conv_id = "conv_probe_lifecycle_1"
-        owner = "user_probe_1"
+    dsn = _isolate_database()
+    # ⚠️ 凭据不回显: 只打库名
+    print(f"[probe] 探针库: {dsn.split('@')[-1]}")
 
-        print("\n[probe] ===== Q1/Q2: 删除正在流式的会话 =====")
-        res = asyncio.run(_probe_resurrection(conv_id, owner))
+    # ⭐ Windows 上必须先切事件循环策略: psycopg3 的异步驱动不支持
+    #   ProactorEventLoop ⇒ 异步池建不起来（实测: pool initialization
+    #   incomplete after 30s）。见 app/storage/loop.py。
+    from app.storage.loop import ensure_selector_loop_policy
 
-        print("\n[probe] ===== Q3: 删除会话后 checkpoint 的残留 =====")
-        ck = asyncio.run(_probe_checkpoint_residue(conv_id + "_ckpt"))
+    ensure_selector_loop_policy()
 
-        print("\n[probe] ===== Q4: 截断式重新生成 =====")
-        tr = asyncio.run(_probe_truncate_regenerate(conv_id + "_trunc"))
+    conv_id = "conv_probe_lifecycle_1"
+    owner = "user_probe_1"
 
-        print("\n[probe] ==== SUMMARY ====")
-        print(
-            f"[probe] Q1 resurrect_after_delete = {res['resurrected']}"
-        )
-        print(
-            f"[probe] Q2 owner_can_see_resurrected = {res['owner_visible']}, "
-            f"admin_can_see = {res['admin_visible']}"
-        )
-        print(
-            f"[probe] Q3 checkpoint_interrupt_survives_delete = "
-            f"{ck['pending_after_delete']} interrupts={ck['interrupts']}"
-        )
-        print(
-            f"[probe] Q4 regenerate_leaves_db_turns = {tr['db_turns']}, "
-            f"ckpt_turns = {tr['ckpt_turns']}"
-        )
+    print("\n[probe] ===== Q1/Q2: 删除正在流式的会话 =====")
+    res = asyncio.run(_probe_resurrection(conv_id, owner))
 
-        # 关掉进程级 checkpointer ⇒ 否则探针打完结论也不退出
-        asyncio.run(_close_checkpointer())
+    print("\n[probe] ===== Q3: 删除会话后 checkpoint 的残留 =====")
+    ck = asyncio.run(_probe_checkpoint_residue(conv_id + "_ckpt"))
+
+    print("\n[probe] ===== Q4: 截断式重新生成 =====")
+    tr = asyncio.run(_probe_truncate_regenerate(conv_id + "_trunc"))
+
+    print("\n[probe] ==== SUMMARY ====")
+    print(
+        f"[probe] Q1 resurrect_after_delete = {res['resurrected']}"
+    )
+    print(
+        f"[probe] Q2 owner_can_see_resurrected = {res['owner_visible']}, "
+        f"admin_can_see = {res['admin_visible']}"
+    )
+    print(
+        f"[probe] Q3 checkpoint_interrupt_survives_delete = "
+        f"{ck['pending_after_delete']} interrupts={ck['interrupts']}"
+    )
+    print(
+        f"[probe] Q4 regenerate_leaves_db_turns = {tr['db_turns']}, "
+        f"ckpt_turns = {tr['ckpt_turns']}"
+    )
+
+    # 关掉进程级 checkpointer ⇒ 否则探针打完结论也不退出
+    asyncio.run(_close_checkpointer())
     return 0
 
 

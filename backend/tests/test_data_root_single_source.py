@@ -17,7 +17,7 @@
 本守卫守三条性质:
     1. 根**没**被显式设置时, 行为与改造前一字不变
        (backend/.env 里显式钉住的路径照旧生效, 其余按默认根派生);
-    2. 根**被**显式设置时, 6 个路径**整棵**跟着走
+    2. 根**被**显式设置时, 4 个路径**整棵**跟着走
        —— 哪怕 .env 里钉死了其中几条(实测钉了 4 条)。
        "只搬一半"比"不搬"更危险: 它是静默的分裂脑;
     3. 根用默认值时, 单个字段仍可单独覆盖(不被派生覆盖)。
@@ -26,6 +26,10 @@
     4. compose 里不得再出现"裸的" D:/vrstaff-data 挂载源(必须走变量);
     5. start.sh 必须 export VRSTAFF_DATA_DIR
        —— 否则 compose 用默认值、后端用别的值, 又是分裂脑。
+
+⭐ 切片 5.5：派生字段从 6 条变成 **4 条** —— SQLITE_PATH /
+   CHECKPOINT_DB_PATH 随 SQLite 整体退役被**物理删除**（见 app/config.py）。
+   ⇒ 这里多了一条守卫：那两个字段**不许复活**（复活 = 静默分叉的入口）。
 ================================================================
 """
 
@@ -40,14 +44,24 @@ REPO_ROOT = BACKEND_ROOT.parent
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
-#: 由数据根派生的 6 个路径字段
+#: 由数据根派生的 4 个路径字段
 DERIVED_FIELDS = (
     "MODELS_DIR",
     "BM25_INDEX_PATH",
-    "SQLITE_PATH",
-    "CHECKPOINT_DB_PATH",
     "UPLOAD_DIR",
     "WORKSPACE_DIR",
+)
+
+#: ⭐ 切片 5.5：随 SQLite 退役被**物理删除**的路径字段。
+#:
+#: 为什么必须钉住"不许复活":
+#:   → 留着 = 部署时仍可能有人把 PG_DSN 配错、而这两个字段"看起来还在用"
+#:     ⇒ 静默分叉（库在 PG，数据在 SQLite 文件）;
+#:   → 更硬的一条: D: 是 USB 外接盘，读它会挂住 ⇒ 任何回落到这两个字段
+#:     的代码路径都会**挂死**而不是报错。
+RETIRED_PATH_FIELDS = (
+    "SQLITE_PATH",
+    "CHECKPOINT_DB_PATH",
 )
 
 #: 默认激活包的 id（`VRSTAFF_DOMAIN_PACK=packs/it_support` → 目录名）。
@@ -65,10 +79,8 @@ def _expected_from_root(root: str) -> dict[str, str]:
         # ⭐ BM25 索引是**包拥有的**（它索引的是包内文档的切块）：
         #   换包后旧索引必须留在旧位置，而不是被新包覆盖
         #   —— 否则"上一个包的词条还在新包的索引里"，切包不串味就破了。
-        #   其余 5 条仍是机器级（会话/用户/任务与模型权重跟垂类无关）。
+        #   其余 3 条仍是机器级（模型权重 / 上传原件 / 沙箱工作区与垂类无关）。
         "BM25_INDEX_PATH": f"{root}/packs/{DEFAULT_PACK_ID}/bm25_index.pkl",
-        "SQLITE_PATH": f"{root}/sqlite/conversations.db",
-        "CHECKPOINT_DB_PATH": f"{root}/sqlite/checkpoints.db",
         "UPLOAD_DIR": f"{root}/uploads",
         "WORKSPACE_DIR": f"{root}/workspace",
     }
@@ -89,12 +101,34 @@ def _explicit_value(field: str) -> str | None:
 
     优先级: os.environ > backend/.env > (未设置)
     ⚠️ 必须把 os.environ 算进去: 测试的 conftest 会用 monkeypatch.setenv
-       把 SQLITE_PATH / UPLOAD_DIR 指向临时目录做隔离(防测试写生产库),
+       把 UPLOAD_DIR 指向临时目录做隔离(防测试写生产目录),
        而环境变量优先级高于 .env —— 只看 .env 会误判成"被派生了"。
     """
     if field in os.environ:
         return os.environ[field]
     return _env_values().get(field)
+
+
+# ========== 切片 5.5: 退役字段不许复活 ==========
+
+
+def test_retired_sqlite_path_fields_are_gone():
+    """⛔ SQLITE_PATH / CHECKPOINT_DB_PATH 必须**不存在**于 Settings。
+
+    为什么这条比"派生对不对"更要紧:
+      → 这两个字段只要还在, 就会有人（旧的部署脚本/旧的运维手册/新的同事）
+        以为"改一下它就能换库" ⇒ 库在 PG、数据在 SQLite 文件 ⇒ 静默分叉;
+      → 而且它们的默认值指向 D:（会复位的外接盘）⇒ 读它会**挂死**而不是报错。
+    """
+    from app.config import Settings
+
+    fields = set(Settings.model_fields)
+    revived = [f for f in RETIRED_PATH_FIELDS if f in fields]
+    assert not revived, (
+        f"Settings 里又出现了已退役的路径字段: {revived} —— "
+        "SQLite 已整体退役, 业务表/向量表/checkpointer 同在 PostgreSQL(PG_DSN); "
+        "复活这两个字段 = 静默分叉的入口。"
+    )
 
 
 # ========== 性质 1: 根没被显式设置 → 行为与改造前一致 ==========
@@ -120,7 +154,7 @@ def test_default_root_keeps_explicit_env_paths(monkeypatch):
 
     explicit = {
         "MODELS_DIR": "D:/keep-me/models",
-        "SQLITE_PATH": "D:/keep-me/conversations.db",
+        "UPLOAD_DIR": "D:/keep-me/uploads",
     }
     settings = Settings(_env_file=None, **explicit)
     root = settings.VRSTAFF_DATA_DIR
@@ -144,7 +178,7 @@ def test_default_root_keeps_explicit_env_paths(monkeypatch):
 
 
 def test_explicit_root_moves_every_derived_path():
-    """构造参数指定根 → 6 个路径全部跟着走, 不留"半迁移"。"""
+    """构造参数指定根 → 4 个路径全部跟着走, 不留"半迁移"。"""
     from app.config import Settings
 
     settings = Settings(VRSTAFF_DATA_DIR="C:/vrstaff-data")
@@ -158,7 +192,7 @@ def test_explicit_root_moves_every_derived_path():
 
 
 def test_env_var_root_moves_every_derived_path(monkeypatch):
-    """环境变量指定根 → 6 个路径全部跟着走。
+    """环境变量指定根 → 4 个路径全部跟着走。
 
     这是 start.sh export VRSTAFF_DATA_DIR 走的那条路径, 必须一致。
     """
@@ -189,12 +223,18 @@ def test_single_field_override_still_wins_when_root_is_default(monkeypatch):
     settings = Settings(_env_file=None, MODELS_DIR="D:/keep-me/models")
     assert settings.MODELS_DIR == "D:/keep-me/models"
 
+    # ⭐ 另一条也得成立: 显式设的**派生字段**也不能被默认值盖掉
+    settings2 = Settings(
+        _env_file=None, BM25_INDEX_PATH="D:/keep-me/bm25.pkl"
+    )
+    assert settings2.BM25_INDEX_PATH == "D:/keep-me/bm25.pkl"
+
 
 # ========== E5: .env 里不许留被数据根覆盖的死配置 ==========
 
 
 def test_env_file_has_no_dead_data_root_paths():
-    """⭐ .env 显式设了数据根 → 那 6 条派生路径在 .env 里是**死配置**。
+    """⭐ .env 显式设了数据根 → 那 4 条派生路径在 .env 里是**死配置**。
 
     为什么必须清掉 (而不是"留着也无妨"):
       1. **误导**: 改 .env 里那几行以为改了路径, 实际被根重算 ——
@@ -210,11 +250,10 @@ def test_env_file_has_no_dead_data_root_paths():
     env_values = _env_values()
     root = env_values.get("VRSTAFF_DATA_DIR")
     if not root:
-        # .env 没设根 → 那 6 条路径**不是**死配置(各自生效), 本条不适用
+        # .env 没设根 → 那 4 条路径**不是**死配置(各自生效), 本条不适用
         return
 
-    dead = ("MODELS_DIR", "BM25_INDEX_PATH", "SQLITE_PATH",
-            "CHECKPOINT_DB_PATH", "UPLOAD_DIR", "WORKSPACE_DIR")
+    dead = ("MODELS_DIR", "BM25_INDEX_PATH", "UPLOAD_DIR", "WORKSPACE_DIR")
     offenders = [k for k in dead if k in env_values]
     assert not offenders, (
         f".env 里显式设了 VRSTAFF_DATA_DIR={root!r}, 于是这几条是死配置"

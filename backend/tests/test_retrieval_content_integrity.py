@@ -6,368 +6,253 @@
 ================================================================
 
 背景 (2026-10-20 浏览器级回归实测):
-  浏览器级问答用例的答案是"抱歉, 我目前的知识库中没有找到相关系统文档" +
-  转人工, 而不是假 LLM 的回声。后端日志里五路召回的汇总是:
-      故障=['bm25','extension'] 正常无命中=['graph','weknora'] 存活=['vector']
-  —— vector 路"存活", 却一条都没进最终结果。
 
-根因: `chroma_store.search()` 调 Milvus 的 `collection.search()` 时**没传
-  `output_fields`**。pymilvus 3.0.2 的 `Collection.search` 把
-  `output_fields=None` **原样**传给服务端 (`conn.search(output_fields=...)`),
-  不做默认值填充; Milvus 此时**只返回主键** →
-      h.entity.get("document") → None
-        → 整条向量路的 content 全空
-        → rrf_fuse 把空 content 的条目**全部丢弃** (key 为空则 continue)
-        → 融合结果为空
-        → 检索判定"没查到相关文档" → 兜底文案 + 转人工
+  向量路"存活", 却一条都没进最终结果 —— 因为向量库那次**只回了主键**,
+  没有正文列 ⇒ 整条向量路的 content 全空 ⇒ 融合层把空 content 的条目
+  **全部丢弃** ⇒ 检索判定"没查到相关文档" ⇒ 兜底文案 + 转人工。
 
-⭐ 这条失效链上**每一层自检都是绿的**:
+  ⭐ 这条失效链上**每一层自检都是绿的**:
   · 向量路返回了 20 个 id (看起来活得好好的)
   · 降级汇总把 vector 列为"存活" —— 它只看**列表非空**, 不看 content
   · BM25 路正常
   · 连 LLM 都没被调用 (高风险分支直接给兜底文案)
-所以它只能由**守卫**钉住, 靠人看日志是抓不住的。
+  所以它只能由**守卫**钉住, 靠人看日志是抓不住的。
 
-本文件钉住的三条不变量:
-  1. search 必须显式请求正文列 (document/meta_str) —— 改回去就红
-  2. "召回到条目但正文全空"必须报成**故障**, 不能报成"正常无命中"或"存活"
-  3. Milvus 调用超预算必须降级抛错, 不能把请求挂死
+⚠️ 2026-12-10 (切片 5): 向量库从 Milvus 换成 pgvector ⇒ 契约从
+   「双层列表 + output_fields 点名」改成「**行式**（每行
+   {"id","document","distance","metadata"}）」⇒ 本文件按**新契约**重写：
 
-⚠️ 替身纪律: 本文件的 Milvus 替身**忠实模拟"只回 output_fields 点名的列"**。
-  用一个"什么都返回"的宽松替身, 即使生产代码忘了传 output_fields, 替身
-  也会把正文喂回来 → 用例永远绿 → 守卫是假的。
-  **替身比生产更宽容 = 假绿。** (与 test_chroma_store.py 同款纪律)
+  1. ⭐ 存储层必须把**正文列**取出来（活路径 = `PgVectorStore` 的 SELECT
+     列清单）—— 不取正文，召回就只剩 id，等于"召回到了却没拿到正文"；
+  2. ⭐ 行 → 条目 → 渲染文本这条链上，正文必须**一路不丢**；
+  3. ⭐ 形状不对（还残留 Milvus 的双层列表）必须**报错**，而不是静默
+     返回空结果（静默空 = 检索恒空且零信号）。
 
-⚠️ 2026-12-06 (切片 1 台账 F): 原 `TestEntityLinkerNoLongerSearchesTheVectorStore`
-  整条删除(R1) —— 它守的是 app/retrieval/entity_linker.py「不得是 search() 的
-  调用方」, 而该模块已随旧编排删除; 且 Milvus 的 `entities` 集合**至今没有任何
-  写入方**(app/ 下已无该集合的引用) ⇒ 被守的调用方不存在, 守卫随功能同生共死。
-  仍活着的「向量路必须带正文」由本文件其余用例继续守着(未减配)。
+  ⛔ 本文件**不再**守两条旧性质（它们随 Milvus 一起退役，已登记为产品缺口，
+     见交付报告；不是"忘了写"）：
+  · 「正文全空 ⇒ 报故障」：活路径（`knowledge.search_documents`）没有这条判定
+    —— 正文为空的条目仍会占一个结果位；
+  · 「向量库调用超预算 ⇒ 降级抛错」：`app/retrieval/vector_store.py` 里
+    `QUERY_BUDGET_SECONDS` 常量在，但 `search()` **没有**用它做看门狗。
 """
 
-import logging
-import time
-from unittest.mock import MagicMock
+import inspect
 
 import pytest
-from app.retrieval import chroma_store as cs
-from app.retrieval import graph_rag as gr
+
+from tests._retrieval_doubles import (
+    bm25_hit,
+    fake_reranker,
+    install_reranker,
+    make_row,
+    wire_retrieval,
+)
 
 # ============================================================
-# Milvus 语义替身
+# 不变量 1: 存储层必须显式取正文列
 # ============================================================
 
-class _Hit:
-    """Milvus hit 的最小形状: id / distance / entity。"""
 
-    def __init__(self, pk, distance, entity):
-        self.id = pk
-        self.distance = distance
-        self.entity = entity
+class TestStoreSelectsTheContentColumn:
+    """⭐ 回归: 漏掉正文列 ⇒ 召回只剩 id ⇒ "召回到了 ≠ 拿到了正文"。"""
 
+    def test_select_columns_include_document(self):
+        from app.retrieval import vector_store
 
-class _MilvusLikeCollection:
-    """⭐ 忠实模拟 Milvus: **只回 output_fields 点名的列**, 其余一律没有。"""
-
-    def __init__(self, rows, hang_seconds=0.0):
-        self._rows = rows
-        self._hang = hang_seconds
-        self.calls = []
-
-    def search(self, data=None, anns_field=None, param=None, limit=None,
-               expr=None, output_fields=None, **kwargs):
-        self.calls.append({
-            "output_fields": output_fields,
-            "expr": expr,
-            "limit": limit,
-        })
-        if self._hang:
-            time.sleep(self._hang)
-        wanted = set(output_fields or [])
-        hits = []
-        for row in self._rows:
-            entity = {}
-            if "document" in wanted:
-                entity["document"] = row["document"]
-            if "meta_str" in wanted:
-                entity["meta_str"] = row["meta_str"]
-            hits.append(_Hit(row["id"], row["distance"], entity))
-        return [hits]
-
-
-def _row(pk="faq-1", document="报销流程正文", meta='{"doc_id": "d1"}', distance=0.11):
-    return {"id": pk, "document": document, "meta_str": meta, "distance": distance}
-
-
-def _store_with(collection, monkeypatch):
-    """造一个只依赖替身的 ChromaStore (不碰网络/模型/磁盘)。"""
-    fake = cs.ChromaStore.__new__(cs.ChromaStore)
-    # ⚠️ 必须是真实 dict 且预置已连接, 不能是 MagicMock:
-    #   `_ensure_connection` 用 `alias not in conns` 判断是否需要 connect,
-    #   MagicMock 的 __contains__ 恒 False → 会走**真实** pymilvus connect。
-    fake._connections = {"default": True}
-    fake._utility = MagicMock()
-    fake._collection_cache = {}
-    fake._get_or_create_collection = MagicMock(return_value=collection)
-    # ⚠️ 嵌入必须打桩: 真调用会去 D: 加载 2GB 权重, 且外接盘坏态时永不返回。
-    monkeypatch.setattr(cs.embedding_client, "embed_single", lambda q: [0.0] * 1024)
-    return fake
-
-
-class TestSearchRequestsContentColumns:
-    """不变量 1: search 必须显式请求正文列。"""
-
-    def test_document_column_is_requested(self, monkeypatch):
-        """
-        ⚠️ 回归: output_fields 为空时 Milvus **只回主键**。
-
-        实测(pymilvus 3.0.2): `Collection.search` 把 output_fields=None 原样
-        传给服务端, 不填默认值; 服务端于是只返回 PK, entity 里没有正文列。
-        于是 h.entity.get("document") 恒为 None → 整条向量路的 content 全空
-        → rrf_fuse 全部丢弃 → 检索恒空, 而日志还把 vector 报成"存活"。
-        """
-        coll = _MilvusLikeCollection([_row()])
-        fake = _store_with(coll, monkeypatch)
-
-        fake.search("faqs", "报销流程", n_results=3, where=None)
-
-        requested = set(coll.calls[0]["output_fields"] or [])
-        assert "document" in requested, (
-            "search 必须在 output_fields 里点名 document 列 —— 否则 Milvus 只回"
-            "主键, 整条向量路的 content 全空, 检索恒空且日志报成'存活'"
+        assert "document" in vector_store._SELECT_COLUMNS, (
+            "检索必须显式取正文列 —— 否则召回只剩主键, 整条向量路的正文全空"
         )
 
-    def test_meta_str_column_is_requested(self, monkeypatch):
+    def test_every_read_path_uses_the_shared_column_list(self):
+        """search / get_by_ids 必须共用**同一份**列清单（不许各写各的）。"""
+        from app.retrieval import vector_store
+
+        for fn in (vector_store.PgVectorStore.search, vector_store.PgVectorStore.get_by_ids):
+            src = inspect.getsource(fn)
+            assert "_SELECT_COLUMNS" in src, (
+                f"{fn.__name__} 没有用共享的列清单 —— 列名会与建表 schema 漂移"
+            )
+
+    def test_row_shape_carries_the_document(self):
+        """⭐ 行契约: 每行必须有 id / document / distance / metadata。
+
+        ⚠️ 这条是"替身纪律"的锚点: 替身按这个形状写, 生产代码也按这个
+        形状读 ⇒ 两边不会各说各话。
         """
-        meta_str 是权限字段(doc_id/team_id/...)与引用溯源展示名的唯一来源。
-        漏掉它 → 权限下推的二次兜底与"跳转到知识库对应行"同时失效。
-        """
-        coll = _MilvusLikeCollection([_row()])
-        fake = _store_with(coll, monkeypatch)
+        from app.retrieval import vector_store
 
-        fake.search("faqs", "报销流程", n_results=3, where=None)
-
-        requested = set(coll.calls[0]["output_fields"] or [])
-        assert "meta_str" in requested, "meta_str 必须一并请求(权限 + 溯源的唯一来源)"
-
-    def test_requested_columns_exist_in_schema(self, monkeypatch):
-        """请求的列必须与建表 schema 同源 —— 写错列名 Milvus 会直接报错。"""
-        coll = _MilvusLikeCollection([_row()])
-        fake = _store_with(coll, monkeypatch)
-
-        fake.search("faqs", "报销流程", n_results=3, where=None)
-
-        requested = set(coll.calls[0]["output_fields"] or [])
-        expected = set(fake._expected_field_names())
-        assert requested, (
-            "search 必须显式请求列 —— Milvus 在 output_fields 为空时**只回主键**, "
-            "正文列拿不到, 整条向量路的 content 全空"
+        row = vector_store._row_to_vector_row(
+            (
+                "d1_chunk_0",  # id
+                "报销流程正文",  # document
+                "d1",  # doc_id
+                "报销制度.pdf",  # doc_name
+                0,  # chunk_index
+                "u1",  # author_id
+                "t1",  # team_id
+                True,  # is_public
+                "published",  # doc_status
+                "internal",  # security_level
+                None,  # meta
+                0.11,  # distance
+            )
         )
-        assert requested <= expected, (
-            f"search 请求了 schema 里不存在的列 {requested - expected}; "
-            f"真实 schema 只有 {expected}"
-        )
-
-    def test_documents_are_actually_returned(self, monkeypatch):
-        """
-        端到端后果守卫: 返回的 documents 必须**真有正文**。
-
-        ⚠️ 这一条才是"用户看到什么"的落点: documents 全是空串时, 融合层
-        会把它们全丢掉, 最终用户拿到的是"没找到相关文档"。
-        """
-        coll = _MilvusLikeCollection([_row(document="报销流程正文")])
-        fake = _store_with(coll, monkeypatch)
-
-        out = fake.search("faqs", "报销流程", n_results=3, where=None)
-
-        assert out["documents"] == [["报销流程正文"]]
-        assert out["metadatas"] == [[{"doc_id": "d1"}]]
-
-
-class TestMilvusCallHasBudget:
-    """不变量 3: Milvus 调用超预算必须降级, 不能把请求挂死。"""
-
-    def test_slow_milvus_degrades_instead_of_blocking_forever(self, monkeypatch):
-        """
-        ⚠️ 故障形态: pymilvus 的 gRPC search **没有默认 deadline**。
-        Milvus "连得上但不返回"时它会永远阻塞 → 五路召回的线程池
-        shutdown(wait=True) 跟着一起等 → 整个检索请求挂死,
-        而所有 except 降级分支都成了死代码。
-
-        守卫不能真等 10 秒, 所以把预算压到 0.3s。
-        """
-        monkeypatch.setattr(cs.settings, "MILVUS_QUERY_BUDGET", 0.3)
-        coll = _MilvusLikeCollection([_row()], hang_seconds=30)
-        fake = _store_with(coll, monkeypatch)
-
-        started = time.perf_counter()
-        with pytest.raises(RuntimeError):
-            fake.search("faqs", "报销流程", n_results=3, where=None)
-        elapsed = time.perf_counter() - started
-
-        assert elapsed < 5.0, (
-            f"超预算的 Milvus 调用拖了 {elapsed:.1f}s 才降级 —— 看门狗没生效, "
-            f"检索请求会被挂死"
-        )
-
-    def test_budget_is_read_from_settings(self, monkeypatch):
-        """预算必须来自 settings(单一真相源), 不能在调用点写死。"""
-        assert hasattr(cs.settings, "MILVUS_QUERY_BUDGET")
+        assert set(row) == {"id", "document", "distance", "metadata"}
+        assert row["document"] == "报销流程正文"
+        assert row["distance"] == pytest.approx(0.11)
+        assert row["metadata"]["doc_id"] == "d1"
+        assert row["metadata"]["doc_name"] == "报销制度.pdf"
 
 
 # ============================================================
-# 检索层: "召回到但正文全空" 必须报故障
+# 不变量 2: 正文在"行 → 条目 → 渲染文本"这条链上一路不丢
 # ============================================================
 
-class _BlankContentStore:
+
+class TestContentSurvivesTheWholeChain:
+    def test_row_document_becomes_entry_text(self):
+        """行里的正文必须进条目的 text（不许在映射时丢掉）。"""
+        from app.kernel.knowledge import _rows_to_entries
+
+        rows = [make_row("d1_chunk_0", "报销流程正文")]
+        entries = _rows_to_entries(rows, None)
+
+        assert len(entries) == 1
+        assert entries[0]["text"] == "报销流程正文"
+        assert entries[0]["id"] == "d1_chunk_0"
+
+    def test_distance_is_converted_to_score(self):
+        """⭐ 距离是余弦距离（越小越近）⇒ 分数 = 1 - distance。
+
+        写反了会让"最不相关的排第一"，而这种错**不报错**（只是排序反了）。
+        """
+        from app.kernel.knowledge import _rows_to_entries
+
+        near = _rows_to_entries([make_row("d1_chunk_0", "近", distance=0.1)], None)
+        far = _rows_to_entries([make_row("d2_chunk_0", "远", distance=0.9)], None)
+
+        assert near[0]["score"] == pytest.approx(0.9)
+        assert far[0]["score"] == pytest.approx(0.1)
+        assert near[0]["score"] > far[0]["score"]
+
+    def test_body_reaches_the_rendered_context(self, monkeypatch):
+        """⭐ 端到端: 召回 → 条目 → 渲染文本, 正文必须**看得见**。
+
+        ⚠️ 这一条才是"用户看到什么"的落点: 正文没进渲染文本时,
+        界面/模型看到的就是"召回到了，却什么也没拿到"。
+        """
+        from app.kernel.knowledge import format_entries, search_documents
+
+        wire_retrieval(
+            monkeypatch,
+            user_rows=[make_row("d1_chunk_0", "报销流程正文")],
+            bm25_hits=[],
+        )
+        install_reranker(monkeypatch, fake_reranker([1.0]))
+
+        result = search_documents("报销流程", permitted_doc_ids=None, top_k=5)
+        text = format_entries(result)
+
+        assert "报销流程正文" in text, (
+            f"正文没进渲染文本 —— 检索层把内容丢了: {text!r}"
+        )
+        assert result.entries[0].content == "报销流程正文"
+
+
+# ============================================================
+# 不变量 3: 形状不对必须**报错**，不许静默空
+# ============================================================
+
+
+class TestWrongShapeFailsLoud:
+    def test_legacy_milvus_shape_is_rejected(self):
+        """⭐ 还残留 Milvus 的双层列表 ⇒ 必须报错, 不许"静默返回空"。
+
+        为什么: 静默空 = 检索恒空 + 零信号（这一整族事故最难查）。
+        报错 = 那一行代码立刻被看见。
+        """
+        from app.kernel.knowledge import _rows_to_entries
+
+        with pytest.raises((AttributeError, KeyError, TypeError)):
+            _rows_to_entries({"ids": [["v1"]], "documents": [["正文"]]}, None)
+
+    def test_row_without_id_yields_an_unnamed_entry(self):
+        """⚠️ 没有 id 的行**不会**报错, 但会产出一个 id 为空的条目。
+
+        ⭐ 之所以把它钉在这里（而不是当成"应该报错"）: 活路径的确是这个行为
+           —— 形状没坏, 只是这一行没带 id ⇒ 它的引用编号无法定位到证据。
+           钉住它是为了让"空 id 的条目"这个事实**可见**: 将来若决定改成
+           报错或改成丢弃, 这条会红, 提醒同步改下游的引用校验。
+        """
+        from app.kernel.knowledge import _rows_to_entries
+
+        entries = _rows_to_entries([{"document": "正文", "distance": 0.1}], None)
+
+        assert len(entries) == 1
+        assert entries[0]["id"] == ""
+
+
+def test_tool_reports_a_broken_store_instead_of_pretending_no_hits(monkeypatch):
+    """⭐ 检索层出错时, 工具必须**明确报错**，不许装作"没查到"。
+
+    装作没查到 = 把系统故障说成知识缺失 ⇒ 模型会据此编一个
+    "知识库里没有相关资料"的答案，而真相是"检索挂了"。
     """
-    向量路"活着但正文全空" —— Milvus 忘传 output_fields 的现场。
+    from unittest.mock import MagicMock, patch
 
-    ⚠️ ids 非空(看起来有命中), 但 documents 全是空串。
+    from app.kernel.tools import ToolContext, build_builtin_tools
+
+    def _boom(*args, **kwargs):
+        raise RuntimeError("向量库不可用（测试替身）")
+
+    ctx = ToolContext(pack=MagicMock(), permitted_doc_ids=[])
+    tools = {t.name: t for t in build_builtin_tools(ctx)}
+
+    with patch("app.kernel.knowledge.search_documents", _boom):
+        out = tools["knowledge_search"].invoke({"query": "报销流程"})
+
+    assert out.startswith("[检索错误]"), (
+        f"检索层故障必须被明确报出, 实际返回: {out!r}"
+    )
+    assert "[KB_EMPTY]" not in out, (
+        "故障不许说成'知识库未命中' —— 那是把系统故障说成知识缺失"
+    )
+
+
+# ============================================================
+# 替身纪律: 替身必须按**新契约**返回行式结果
+# ============================================================
+
+
+def test_fake_store_returns_row_shaped_results():
+    """⭐ 替身自身的形状守卫: 必须是行式（不是 Milvus 的双层列表）。
+
+    替身比生产更宽容 = 假绿（这是本文件开头那段事故的直接教训）。
     """
+    from tests._retrieval_doubles import FakeVectorStore
 
-    def search(self, **kwargs):
-        return {
-            "ids": [["faq-1", "faq-2"]],
-            "distances": [[0.11, 0.22]],
-            "documents": [["", ""]],
-            "metadatas": [[{}, {}]],
-        }
+    store = FakeVectorStore(user_rows=[make_row("d1_chunk_0", "正文")])
+    rows = store.search(pack_id="it_support", collection="user_documents", query="q")
 
-
-class _HealthyStore:
-    """向量路正常: 有 id 也有正文。"""
-
-    def search(self, **kwargs):
-        return {
-            "ids": [["faq-1"]],
-            "distances": [[0.11]],
-            "documents": [["支付网关支持哪些核心功能?"]],
-            "metadatas": [[{"doc_id": "d1"}]],
-        }
+    assert rows and isinstance(rows, list)
+    assert isinstance(rows[0], dict)
+    assert set(rows[0]) == {"id", "document", "distance", "metadata"}
 
 
-class _BM25:
-    """⚠️ 必须带 `ids` 属性: 生产 BM25Index 用它判断"索引是否为空"。"""
+def test_fake_bm25_hit_shape_matches_production():
+    """BM25 替身的命中项形状必须与生产 `BM25Index.search` 一致。"""
+    from app.retrieval.bm25 import BM25Index
 
-    def __init__(self, n=2):
-        self.ids = [f"doc{i}_chunk_0" for i in range(n)]
+    hit = bm25_hit("faq-0", "报销流程说明", 0.5, "标题")
+    assert set(hit) == {"id", "text", "score", "name"}
 
-    def search(self, q, top_k=20):
-        return [{"id": f"doc{i}_chunk_0", "text": f"t{i}", "score": 0.5}
-                for i in range(len(self.ids))]
-
-
-def _hit(source, n=2):
-    return [{"source": source, "id": f"{source}-{i}", "content": f"c{i}", "score": 0.5}
-            for i in range(n)]
-
-
-@pytest.fixture
-def wired(monkeypatch):
-    """三路全部换成可控替身。vector_blank=True 时向量路"活着但正文全空"。"""
-    def configure(*, vector_blank=False):
-        monkeypatch.setattr(
-            gr, "get_chroma_store",
-            lambda: _BlankContentStore() if vector_blank else _HealthyStore(),
-        )
-        monkeypatch.setattr(gr, "get_bm25", lambda: _BM25(n=2))
-        monkeypatch.setattr(gr, "get_neo4j_driver", lambda: object())
-        monkeypatch.setattr(
-            gr, "get_entity_neighbors_batch",
-            lambda *a, **k: {"N": [{"node": {"name": "N", "description": "d"},
-                                    "relationship": "R"}]},
-        )
-        monkeypatch.setattr(gr, "reranker", type("R", (), {
-            "rerank": lambda self, q, docs, top_n: [
-                {"index": i, "relevance_score": 1.0} for i in range(len(docs))]
-        })())
-        # ⚠️ 切片 1：扩展源不再参与检索（WeKnora/扩展源路已删）；
-        #   ⭐ 切片 2 · 2d：连"扩展源清单"的读法都换了（数据库表 → 领域包），
-        #   `app.api.extensions.list_enabled` 这个函数**已经不存在** ⇒
-        #   留着这条 patch 会变成 AttributeError（症状是"测试崩了"，
-        #   而真因是"打桩点没了"）。
-        #   ⇒ 检索层现在只有三条后端（向量 / BM25 / 重排），上面已经逐条隔离。
-    return configure
-
-
-class TestBlankContentIsAFault:
-    """不变量 2: 有条目但正文全空 = 故障, 不是"无命中"、更不是"存活"。"""
-
-    def test_blank_content_path_is_reported_as_fault(self, wired, caplog):
-        wired(vector_blank=True)
-        with caplog.at_level(logging.WARNING, logger="app.retrieval.graph_rag"):
-            gr.hybrid_retrieve("报销流程是怎样的?", [], permitted_doc_ids=None)
-
-        summary = [r for r in caplog.records if "路无结果" in r.message]
-        assert summary, "向量路正文全空必须产生降级汇总"
-        msg = summary[0].message
-        assert "故障=['vector']" in msg, (
-            f"召回到条目但正文全空必须报成**故障**(字段在传输链路上丢了), "
-            f"实际: {msg}"
-        )
-        assert "正常无命中=['vector']" not in msg, (
-            f"正文全空不是'没命中', 不能报成正常无命中: {msg}"
-        )
-        live_part = msg.split("存活=")[-1]
-        assert "vector" not in live_part, (
-            f"正文全空的一路不能被列为存活: {msg}"
-        )
-
-    def test_blank_content_emits_an_explicit_error(self, wired, caplog):
-        """
-        故障必须**指名道姓**地说出原因, 否则运维会去查"是不是没有相关文档",
-        而真因在检索层的字段传递上 —— 查错方向, 永远查不出来。
-        """
-        wired(vector_blank=True)
-        with caplog.at_level(logging.WARNING, logger="app.retrieval.graph_rag"):
-            gr.hybrid_retrieve("报销流程是怎样的?", [], permitted_doc_ids=None)
-
-        assert any("正文全空" in r.getMessage() for r in caplog.records), (
-            "必须有一条明确指出'正文全空'的错误日志"
-        )
-
-    def test_healthy_path_is_not_reported_as_fault(self, wired, caplog):
-        """
-        反向守卫: 有正文的路径**不能**被误报成故障。
-        没有这条, 上面两条会靠"把所有路都判成故障"来变红 —— 守卫自己就成了噪音源。
-        """
-        wired(vector_blank=False)
-        with caplog.at_level(logging.WARNING, logger="app.retrieval.graph_rag"):
-            out = gr.hybrid_retrieve("报销流程是怎样的?", [], permitted_doc_ids=None)
-
-        assert not [r for r in caplog.records if "正文全空" in r.getMessage()], (
-            "正常路径被误报成故障 —— 守卫会变成噪音源"
-        )
-        summary = [r for r in caplog.records if "路无结果" in r.message]
-        assert summary, "汇总行仍然应该存在(其余路无命中属正常)"
-        assert "故障=['vector']" not in summary[0].message
-        assert out["merged"], "有正文的路径必须能产出融合结果"
-
-    def test_blank_content_never_reaches_the_prompt(self, wired):
-        """
-        内容完整性的底线: 正文全空的条目**不能**进 context_text。
-        (rrf_fuse 已经会丢弃, 这里钉住这条契约不被绕过)
-        """
-        wired(vector_blank=True)
-        out = gr.hybrid_retrieve("报销流程是怎样的?", [], permitted_doc_ids=None)
-        assert "支付网关支持哪些核心功能?" not in out["context_text"]
-
-
-class TestUsableItems:
-    """_usable_items 是降级汇总的判据本身, 单测钉住它的边界。"""
-
-    def test_blank_and_none_content_are_not_usable(self):
-        from app.retrieval.graph_rag import _usable_items
-        items = [
-            {"content": "有效"},
-            {"content": ""},
-            {"content": "   "},
-            {"content": None},
-            {},
-        ]
-        assert _usable_items(items) == [{"content": "有效"}]
-
-    def test_empty_list(self):
-        from app.retrieval.graph_rag import _usable_items
-        assert _usable_items([]) == []
+    # ⚠️ 语料必须 ≥3 篇：rank_bm25 的 IDF 在小语料下退化，
+    #    单篇语料 search() 返回空（见 tests/test_source_names_citation.py 的实测数据）。
+    index = BM25Index()
+    index.build([
+        {"id": "faq-0", "text": "报销流程说明", "name": "标题"},
+        {"id": "faq-1", "text": "数据库连接池配置", "name": "连接池"},
+        {"id": "faq-2", "text": "年假申请提前三个工作日", "name": "年假"},
+    ])
+    produced = index.search("报销流程", top_k=1)
+    assert produced and set(produced[0]) == set(hit)

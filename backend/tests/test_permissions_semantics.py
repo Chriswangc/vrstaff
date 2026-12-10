@@ -59,28 +59,27 @@ APP_DIR = BACKEND_ROOT / "app"
 # ============================================================
 
 
-def _search_with_capture(permitted_doc_ids, *, rows: dict | None = None):
+def _search_with_capture(permitted_doc_ids, *, rows: list[dict] | None = None):
     """跑一次 `search_documents`，返回 (向量库的检索调用参数, 检索结果)。
 
     ⚠️ 所有外部依赖都被替身掉：向量库 / BM25 / 重排 / 集合命名。
        断言的是**权限边界**，不需要真库。
+
+    ⭐ 切片 5.5：向量端口换成 pgvector（行式返回 + (pack_id, collection) 定位），
+       替身也必须是**新契约**的替身 —— 旧契约的替身会让这里的断言形同虚设。
     """
     from app.kernel.knowledge import search_documents
 
-    store = MagicMock()
-    store.search.return_value = rows or {
-        "ids": [[]],
-        "documents": [[]],
-        "distances": [[]],
-        "metadatas": [[]],
-    }
+    from tests._vector_store_fake import FakeVectorStore
+
+    store = FakeVectorStore(rows=rows or [])
 
     bm25 = MagicMock()
     bm25.search.return_value = []
 
     with (
         patch("app.packs.runtime.active_collection", lambda base: base),
-        patch("app.retrieval.chroma_store.get_chroma_store", return_value=store),
+        patch("app.retrieval.vector_store.get_vector_store", return_value=store),
         patch("app.retrieval.bm25.get_bm25", return_value=bm25),
         patch("app.retrieval.reranker.rerank", side_effect=RuntimeError("no rerank")),
     ):
@@ -91,8 +90,7 @@ def _search_with_capture(permitted_doc_ids, *, rows: dict | None = None):
         )
 
     calls = {
-        c.kwargs["collection_name"]: c.kwargs.get("where")
-        for c in store.search.call_args_list
+        c["collection"]: c.get("where") for c in store.search_calls
     }
     return calls, result
 
@@ -152,13 +150,11 @@ def test_whitelist_pushes_where_filter_into_user_documents_search():
 # ============================================================
 
 
-def _rows_for(doc_id: str) -> dict:
-    return {
-        "ids": [[f"{doc_id}_chunk_0"]],
-        "documents": [["正文"]],
-        "distances": [[0.1]],
-        "metadatas": [[{"doc_name": "文档"}]],
-    }
+def _rows_for(doc_id: str) -> list[dict]:
+    """一条**行式**结果（切片 5 的新契约：{"id","document","distance","metadata"}）。"""
+    from tests._vector_store_fake import make_row
+
+    return [make_row(f"{doc_id}_chunk_0", document="正文", doc_id=doc_id)]
 
 
 def test_unauthorised_chunk_is_dropped_even_if_the_store_returns_it():
@@ -196,15 +192,17 @@ def test_read_deep_cannot_bypass_the_retrieval_scope():
     """
     from app.kernel.knowledge import read_document_chunks
 
-    store = MagicMock()
+    from tests._vector_store_fake import FakeVectorStore
+
+    store = FakeVectorStore()
     with (
         patch("app.packs.runtime.active_collection", lambda base: base),
-        patch("app.retrieval.chroma_store.get_chroma_store", return_value=store),
+        patch("app.retrieval.vector_store.get_vector_store", return_value=store),
     ):
         chunks = read_document_chunks("d1", permitted_doc_ids=[])
 
     assert chunks == [], "零权限用户读深拿到了内容 —— 读深绕过了检索范围"
-    assert not store.get_by_ids.called, (
+    assert not store.get_by_ids_calls, (
         "零权限用户的读深请求打到了向量库 —— "
         "说明范围校验发生在取数**之后**"
     )

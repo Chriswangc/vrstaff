@@ -4,8 +4,16 @@
 作用: 探针 — 为什么 LLM 级 trace span 几乎不产生 (节点 span 正常, LLM span 几乎没有)
 级别: 诊断探针 (scripts/dev/, 不参与生产链路)
 
+⭐⭐ 切片 5.5：trace 账本从 SQLite 迁到 **PostgreSQL** ⇒
+   · "每个探针段一个 .db 文件"这个隔离手段**不存在了** ⇒
+     隔离改成 **① 独立的探针库**（`<库名>_probe`，绝不允许写生产库）
+     + **② 每段一个 thread_id**（读回时按 thread_id 过滤）；
+   · `TraceCallbackHandler` / `set_trace_context` 的 `db_path=` 形参**已退役**。
+   ⚠️ 不做第 ① 条的后果很贵：探针会把采样行写进**生产库**，
+     而"生产库里有几条 span"正是它要回答的问题 ⇒ 证据被自己污染。
+
 要回答的问题 (2026-10-21):
-  生产库 (C:/vrstaff-data/sqlite/conversations.db) 里 agent_traces 有
+  生产库 (当时的 SQLite 账本) 里 agent_traces 有
   **691 个 node span**, 但真实 llm span 只有 **1 个** —— 同期有 253 次
   intent_recognition 节点执行, 每次都含一次 LLM 调用。
   也就是说: TraceCallbackHandler.on_chat_model_start/end 对
@@ -26,8 +34,6 @@
 """
 
 import os
-import sqlite3
-import tempfile
 from typing import Annotated, TypedDict
 
 from langchain_core.language_models import BaseChatModel
@@ -35,6 +41,55 @@ from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langgraph.graph import END, StateGraph
 from langgraph.graph.message import add_messages
+
+
+def _probe_dsn() -> str:
+    """探针专用库（`<库名>_probe`）—— **绝不写生产库**。
+
+    ⚠️ 必须**在任何 app.* import 之前**调用并把结果写进环境变量：
+       `app.config.settings` 在 import 期就读 `PG_DSN`。
+    """
+    from urllib.parse import urlsplit, urlunsplit
+
+    base = (
+        os.environ.get("PG_DSN")
+        or "postgresql://vrstaff:vrstaff@localhost:15432/vrstaff"
+    ).strip()
+    parts = urlsplit(base)
+    name = parts.path.lstrip("/") or "vrstaff"
+    probe = name if name.endswith("_probe") else name + "_probe"
+    dsn = urlunsplit((parts.scheme, parts.netloc, "/" + probe, parts.query, parts.fragment))
+
+    # 建库 + 跑迁移（幂等）⇒ agent_traces 这张表存在
+    from tests._pg_isolation import ensure_test_database
+
+    ensure_test_database(dsn)
+    os.environ["PG_DSN"] = dsn
+    return dsn
+
+
+def _rows_by_thread(thread_id: str, sql: str) -> list[tuple]:
+    """按 thread_id 读回这一段探针写的行（隔离靠 thread_id，不靠库文件）。"""
+    from app.storage import dbx
+
+    conn = dbx.connect()
+    try:
+        rows = conn.execute(sql, (thread_id,)).fetchall()
+    finally:
+        conn.close()
+    return [tuple(r) for r in rows]
+
+
+def _clear_thread(thread_id: str) -> None:
+    """清掉这一段探针的旧行（探针必须能重复跑出同一结论）。"""
+    from app.storage import dbx
+
+    conn = dbx.connect()
+    try:
+        conn.execute("DELETE FROM agent_traces WHERE thread_id = ?", (thread_id,))
+        conn.commit()
+    finally:
+        conn.close()
 
 
 class _FakeChatModel(BaseChatModel):
@@ -63,7 +118,7 @@ class _State(TypedDict):
     out: str
 
 
-def _probe_callback_path(db_path: str) -> dict:
+def _probe_callback_path(thread_id: str) -> dict:
     """A. 回调链路: handler 到底收到哪些事件。"""
     from app.observability.tracer import TraceCallbackHandler
 
@@ -86,7 +141,8 @@ def _probe_callback_path(db_path: str) -> dict:
             events.append("chat_model_end")
             return super().on_chat_model_end(*a, **kw)
 
-    handler = _CountingHandler(thread_id="probe", db_path=db_path)
+    _clear_thread(thread_id)
+    handler = _CountingHandler(thread_id=thread_id)
 
     def _node(state: _State) -> dict:
         # ⚠️ 关键: **直接** llm.invoke(), 不经过任何 Runnable 组合 ——
@@ -106,27 +162,24 @@ def _probe_callback_path(db_path: str) -> dict:
         config={"callbacks": [handler]},
     )
 
-    conn = sqlite3.connect(db_path)
-    try:
-        rows = conn.execute(
-            "SELECT kind, COUNT(*) FROM agent_traces GROUP BY kind"
-        ).fetchall()
-    finally:
-        conn.close()
+    rows = _rows_by_thread(
+        thread_id, "SELECT kind, COUNT(*) FROM agent_traces WHERE thread_id = ? GROUP BY kind"
+    )
 
     return {
         "events": events,
-        "span_rows": dict(rows),
+        "span_rows": {r[0]: r[1] for r in rows},
         "note": "chat_model_* 出现 = 回调下沉成功; 只有 chain_* = 回调没到 LLM 层",
     }
 
 
-def _probe_metered_path(db_path: str) -> dict:
+def _probe_metered_path(thread_id: str) -> dict:
     """B. 计量壳链路: chat_invoke 落 span 是否可靠, 且**不与回调双计**。"""
     from app.observability.tracer import reset_trace_context, set_trace_context
     from app.utils.llm import MeteredChatModel
 
-    token = set_trace_context("probe_run", thread_id="probe", db_path=db_path)
+    _clear_thread(thread_id)
+    token = set_trace_context("probe_run", thread_id=thread_id)
     try:
         llm = _FakeChatModel()
         metered = MeteredChatModel(inner=llm, node="probe_node")
@@ -134,13 +187,10 @@ def _probe_metered_path(db_path: str) -> dict:
     finally:
         reset_trace_context(token)
 
-    conn = sqlite3.connect(db_path)
-    try:
-        rows = conn.execute(
-            "SELECT kind, name, tokens_out, token_source FROM agent_traces"
-        ).fetchall()
-    finally:
-        conn.close()
+    rows = _rows_by_thread(
+        thread_id,
+        "SELECT kind, name, tokens_out, token_source FROM agent_traces WHERE thread_id = ?",
+    )
 
     llm_rows = [tuple(r) for r in rows if r[0] == "llm"]
     return {
@@ -152,7 +202,7 @@ def _probe_metered_path(db_path: str) -> dict:
     }
 
 
-def _probe_double_count(db_path: str) -> dict:
+def _probe_double_count(thread_id: str) -> dict:
     """D. 直接 chat_invoke 的调用: 必须**恰好一行** llm span。
 
     这是最容易出"双计"的地方 —— 回调写一行、chat_invoke 再写一行 →
@@ -161,7 +211,8 @@ def _probe_double_count(db_path: str) -> dict:
     from app.observability.tracer import reset_trace_context, set_trace_context
     from app.utils.llm import chat_invoke
 
-    token = set_trace_context("probe_run2", thread_id="probe", db_path=db_path)
+    _clear_thread(thread_id)
+    token = set_trace_context("probe_run2", thread_id=thread_id)
     try:
         llm = _FakeChatModel()
         for _ in range(3):
@@ -169,13 +220,10 @@ def _probe_double_count(db_path: str) -> dict:
     finally:
         reset_trace_context(token)
 
-    conn = sqlite3.connect(db_path)
-    try:
-        count = conn.execute(
-            "SELECT COUNT(*) FROM agent_traces WHERE kind='llm'"
-        ).fetchone()[0]
-    finally:
-        conn.close()
+    rows = _rows_by_thread(
+        thread_id, "SELECT COUNT(*) FROM agent_traces WHERE thread_id = ? AND kind='llm'"
+    )
+    count = int(rows[0][0]) if rows else 0
 
     return {
         "calls": 3,
@@ -206,7 +254,7 @@ def _probe_react_compat() -> dict:
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}"[:300]}
 
 
-def _probe_real_graph_path(db_path: str) -> dict:
+def _probe_real_graph_path(thread_id: str) -> dict:
     """E. ⭐ 真实图路径: 节点里调 chat_invoke, handler 挂在 config 上。
 
     这是生产链路的**精确复刻**: 图节点 → 直接 llm.invoke → 回调链路。
@@ -221,7 +269,8 @@ def _probe_real_graph_path(db_path: str) -> dict:
     from app.observability.tracer import TraceCallbackHandler
     from app.utils.llm import chat_invoke
 
-    handler = TraceCallbackHandler(thread_id="probe_e", db_path=db_path)
+    _clear_thread(thread_id)
+    handler = TraceCallbackHandler(thread_id=thread_id)
 
     def _node(state: _State) -> dict:
         llm = _FakeChatModel()
@@ -239,13 +288,9 @@ def _probe_real_graph_path(db_path: str) -> dict:
         config={"callbacks": [handler]},
     )
 
-    conn = sqlite3.connect(db_path)
-    try:
-        rows = conn.execute(
-            "SELECT kind, name, run_id FROM agent_traces"
-        ).fetchall()
-    finally:
-        conn.close()
+    rows = _rows_by_thread(
+        thread_id, "SELECT kind, name, run_id FROM agent_traces WHERE thread_id = ?"
+    )
 
     kinds = [r[0] for r in rows]
     llm_rows = [r for r in rows if r[0] == "llm"]
@@ -270,38 +315,37 @@ def main() -> None:
     print("探针: LLM 级 trace span 的覆盖率")
     print("=" * 68)
 
-    with tempfile.TemporaryDirectory() as tmp:
-        # ⚠️ 每段用**独立的库**: 共用一个库时, 上一段留下的行会被下一段
-        #   读成"双计", 证据就说不清了 —— 探针自己必须能证伪。
-        db_a = os.path.join(tmp, "probe_a.db")
-        db_b = os.path.join(tmp, "probe_b.db")
-        db_d = os.path.join(tmp, "probe_d.db")
-        db_e = os.path.join(tmp, "probe_e.db")
+    # ⭐⭐ 必须**先**把 PG_DSN 指到探针库，再 import 任何 app.* 模块
+    #   （app.config.settings 在 import 期就读环境变量）。
+    probe_dsn = _probe_dsn()
+    print(f"[probe] 探针库: {probe_dsn.rsplit('/', 1)[-1]}（不写生产库）")
 
-        a = _probe_callback_path(db_a)
-        print("\n[A] 回调链路 (handler 收到的事件)")
-        for k, v in a.items():
-            print(f"  {k}: {v}")
+    # ⚠️ 每段用**独立的 thread_id**: 共用时, 上一段留下的行会被下一段
+    #   读成"双计", 证据就说不清了 —— 探针自己必须能证伪。
+    a = _probe_callback_path("probe_a")
+    print("\n[A] 回调链路 (handler 收到的事件)")
+    for k, v in a.items():
+        print(f"  {k}: {v}")
 
-        b = _probe_metered_path(db_b)
-        print("\n[B] 计量壳链路 (chat_invoke 自己写 span)")
-        for k, v in b.items():
-            print(f"  {k}: {v}")
+    b = _probe_metered_path("probe_b")
+    print("\n[B] 计量壳链路 (chat_invoke 自己写 span)")
+    for k, v in b.items():
+        print(f"  {k}: {v}")
 
-        d = _probe_double_count(db_d)
-        print("\n[D] 双计检查 (3 次 chat_invoke)")
-        for k, v in d.items():
-            print(f"  {k}: {v}")
+    d = _probe_double_count("probe_d")
+    print("\n[D] 双计检查 (3 次 chat_invoke)")
+    for k, v in d.items():
+        print(f"  {k}: {v}")
 
-        e = _probe_real_graph_path(db_e)
-        print("\n[E] ⭐ 真实图路径 (节点内 chat_invoke + 挂载 handler)")
-        for k, v in e.items():
-            print(f"  {k}: {v}")
+    e = _probe_real_graph_path("probe_e")
+    print("\n[E] ⭐ 真实图路径 (节点内 chat_invoke + 挂载 handler)")
+    for k, v in e.items():
+        print(f"  {k}: {v}")
 
-        c = _probe_react_compat()
-        print("\n[C] create_react_agent 与计量壳的兼容性")
-        for k, v in c.items():
-            print(f"  {k}: {v}")
+    c = _probe_react_compat()
+    print("\n[C] create_react_agent 与计量壳的兼容性")
+    for k, v in c.items():
+        print(f"  {k}: {v}")
 
     print("\n结论 (人读):")
     print("  [A] span_rows 里有 llm → 回调链路已修好")

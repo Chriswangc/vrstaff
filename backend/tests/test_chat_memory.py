@@ -13,23 +13,42 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 
 # ============================================================
-# Helper: setup temporary database for SQLite tests
+# Helper: 测试库就位 (切片 5.5 起不再有"临时库文件")
 # ============================================================
 
 def setup_temp_db():
-    """建表并返回 (守卫分配的临时库路径, None)。
+    """保证 schema 就位, 返回 (当前测试库 DSN, None)。
 
-    ⚠️ 2026-09-29: 路径隔离交给 conftest._isolate_sqlite 全局守卫。
-    这里**不再**自己改 config.settings.SQLITE_PATH —— conftest 会删
-    sys.modules 里的 app.*, patch 落在会被丢弃的旧实例上, 测试数据会
-    静默写进生产库。第二个返回值保留仅为兼容既有 with 块里的 orig。
+    ⚠️ 切片 5.5：SQLite 已整体退役 ⇒ 不再有"库文件路径"，也没有
+       "切库"这个动作 —— 测试的隔离靠**换库**（conftest 在 import app.*
+       之前把 `PG_DSN` 指到 `<生产库名>_test`）。
+       ⇒ 这里既不改路径也不切库，只确保连接管理器就位。
+       第二个返回值保留仅为兼容既有 with 块里的 orig。
     """
     from app import config
     from app.api import conversation
 
     conversation._db_initialized = False
     conversation.ensure_db()
-    return config.settings.SQLITE_PATH, None
+    return config.settings.PG_DSN, None
+
+
+def _reset_conversations(*conv_ids):
+    """清掉这几次测试用过的会话（messages 由外键 CASCADE 连带清掉）。
+
+    ⭐ 为什么必须清: PG 时代用例之间**共用同一个测试库**
+       （SQLite 时代每个用例一份临时文件、天然隔离）⇒ 上一轮跑过的行
+       还在库里 ⇒ "恰好 3 条消息"这类计数断言会被**自己的历史**污染。
+    """
+    from app.api.conversation import get_db
+
+    conn = get_db()
+    try:
+        for conv_id in conv_ids:
+            conn.execute("DELETE FROM conversations WHERE id = ?", (conv_id,))
+        conn.commit()
+    finally:
+        conn.close()
 
 
 # ============================================================
@@ -132,7 +151,6 @@ def test_kernel_state_has_a_single_source_of_truth_for_the_answer():
 
 def test_load_messages_returns_ordered_by_time():
     """load_messages 应按 created_at 升序返回"""
-    from app import config
     from app.api.conversation import ensure_conversation, ensure_db, load_messages, save_message
 
     tmp_name, orig = setup_temp_db()
@@ -149,11 +167,8 @@ def test_load_messages_returns_ordered_by_time():
         assert msgs[0]["content"] == "第一条"
         assert msgs[2]["content"] == "第三条消息"
     finally:
-        config.settings.SQLITE_PATH = orig
-        try:
-            os.unlink(tmp_name)
-        except OSError:
-            pass  # Windows: sqlite 句柄延迟释放, 清理失败不影响断言
+        _reset_conversations("conv_test")
+        del tmp_name, orig
 
 
 def test_load_messages_returns_empty_for_unknown_conversation():
@@ -169,7 +184,6 @@ def test_load_messages_returns_empty_for_unknown_conversation():
 
 def test_messages_isolated_between_conversations():
     """A 会话不出现 B 会话内容"""
-    from app import config
     from app.api.conversation import ensure_conversation, load_messages, save_message
 
     tmp_name, orig = setup_temp_db()
@@ -187,11 +201,8 @@ def test_messages_isolated_between_conversations():
         assert len(msgs_a) == 1
         assert len(msgs_b) == 1
     finally:
-        config.settings.SQLITE_PATH = orig
-        try:
-            os.unlink(tmp_name)
-        except OSError:
-            pass  # Windows: sqlite 句柄延迟释放, 清理失败不影响断言
+        _reset_conversations("conv_A", "conv_B")
+        del tmp_name, orig
 
 
 # ============================================================

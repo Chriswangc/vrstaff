@@ -226,6 +226,12 @@ def hr_backend(hr_pack_dir, tmp_path_factory):
         port,
         jwt_secret=jwt_secret,
         admin_password=admin_password,
+        # ⭐⭐ 这个进程**必须占自己的库**（切片 5 踩到）:
+        #   默认包那个 E2E 进程与它共用一个库 ⇒ 两边的 admin 种子密码不同 ⇒
+        #   后 seed 的把密码改掉 ⇒ 先 seed 的那个进程登录 401
+        #   （症状与"用户没建出来"一模一样, 但真因是**种子互相覆盖**）。
+        db_suffix="_e2e_hr",
+        reset_db=True,
         extra_env={
             # ⭐ 激活包 = 临时 HR 包（不是仓库里的 it_support）
             "VRSTAFF_DOMAIN_PACK": str(hr_pack_dir),

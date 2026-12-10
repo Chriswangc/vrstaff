@@ -9,8 +9,14 @@
 这些都会一路走到"导入成功"这一步才暴露, 而且那时已经进了知识库。
 
 本文件改用 `data/mock/docs/` 下的**真实文件字节**驱动, 只把两个外部服务
-(Milvus 向量库 / Neo4j 图谱) 替掉 —— 它们是本机没有的依赖, 与"文件能不能
+(向量库 / Neo4j 图谱) 替掉 —— 它们是本机没有的依赖, 与"文件能不能
 被正确解析"正交。剩下的 parse / chunk / 元数据 / 权限字段全是生产代码。
+
+背景（切片 5 后的新契约）
+----------------------------------------------------------------
+向量库替身挂在 **`ingest.get_vector_store`**（模块级 import, 切片 5 从
+`get_chroma_store` 换过来）; 写入坐标是 **(激活包, user_documents)**。
+本文件守的性质不变: 真文件 → 真解析 → 真分块 → 权限元数据随块落库。
 """
 
 import sqlite3
@@ -157,7 +163,7 @@ class TestIngestPipelineWithRealBytes:
             #   的话第二次调用就拿到已关闭的连接(实测踩过: "Cannot operate
             #   on a closed database")。
             patch.object(ingest, "_get_db", side_effect=_conn),
-            patch.object(ingest, "get_chroma_store", return_value=store),
+            patch.object(ingest, "get_vector_store", return_value=store),
             patch.object(ingest, "extract_from_chunks", return_value={"entities": [], "relations": []}),
             patch.object(ingest, "_write_to_graph"),
             patch.object(ingest, "_rebuild_bm25"),
@@ -182,3 +188,13 @@ class TestIngestPipelineWithRealBytes:
             assert "is_public" in md and "security_level" in md, (
                 f"{name} 的 chunk metadata 缺权限字段: {md}"
             )
+        # ⭐ 新契约: 写入坐标必须是 (激活包, user_documents) —— 写读口径一致
+        from app.packs.runtime import active_pack_id
+        from app.storage.ports import COLLECTION_USER_DOCUMENTS
+
+        assert kwargs.get("pack_id") == active_pack_id(), (
+            f"{name} 写入的 pack_id 不是激活包: {kwargs.get('pack_id')}"
+        )
+        assert kwargs.get("collection") == COLLECTION_USER_DOCUMENTS, (
+            f"{name} 用户文档落错集合: {kwargs.get('collection')}"
+        )

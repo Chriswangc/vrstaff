@@ -93,7 +93,7 @@ class TestOnlyDoneTasksCanBeDistilled:
         from app.tasks import repo
 
         # ⚠️ ensure_schema 必须在 using_db **之内**: 建表语句走 _conn(),
-        #   而 _conn() 读的是当前 SQLITE_PATH。反过来(先建表再切库)会建到
+        #   而 _conn() 读的是当前 PG 连接串。反过来(先建表再切库)会建到
         #   隔离 fixture 指向的库, 于是这里报 "no such table: tasks" ——
         #   一个与本用例意图毫无关系的报错。
         with repo.using_db(tmp_db_path):

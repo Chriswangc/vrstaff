@@ -20,7 +20,6 @@
 
 from __future__ import annotations
 
-import sqlite3
 from types import SimpleNamespace
 
 import pytest
@@ -125,13 +124,13 @@ def test_price_config_reads_from_settings(monkeypatch):
 # 聚合层: 按节点统计
 # ============================================================
 
-@pytest.fixture
-def trace_db(tmp_path):
-    p = tmp_path / "llm_cost.db"
-    yield str(p)
+# ⭐ 切片 5.5: `trace_db` 夹具**统一由 `tests/conftest.py` 提供**
+#   (每次用例前后 TRUNCATE agent_traces) ⇒ 本文件**不得**再定义一份:
+#   重复定义会覆盖 conftest 的, 于是"库是空的"这个前提就丢了
+#   (用例之间会互相看见对方写的行, 聚合类断言直接被污染)。
 
 
-def _seed(db_path: str, name: str, tin: int, tout: int, source: str = "usage"):
+def _seed(name: str, tin: int, tout: int, source: str = "usage"):
     from app.observability.tracer import record_span
 
     record_span(
@@ -142,7 +141,6 @@ def _seed(db_path: str, name: str, tin: int, tout: int, source: str = "usage"):
         duration_ms=100.0,
         tokens_in=tin,
         tokens_out=tout,
-        db_path=db_path,
         token_source=source,
     )
 
@@ -151,11 +149,11 @@ def test_aggregate_llm_cost_groups_by_node(trace_db):
     """按节点聚合 —— "谁在烧钱"是回环 supervisor 最需要盯的数"""
     from app.observability.tracer import aggregate_llm_cost
 
-    _seed(trace_db, "supervisor", 1000, 500)
-    _seed(trace_db, "supervisor", 2000, 1000)
-    _seed(trace_db, "knowledge_agent", 3000, 1500)
+    _seed("supervisor", 1000, 500)
+    _seed("supervisor", 2000, 1000)
+    _seed("knowledge_agent", 3000, 1500)
 
-    agg = aggregate_llm_cost(days=30, db_path=trace_db)
+    agg = aggregate_llm_cost(days=30)
     rows = {r["name"]: r for r in agg["rows"]}
     assert set(rows) == {"supervisor", "knowledge_agent"}
     assert rows["supervisor"]["calls"] == 2
@@ -170,10 +168,10 @@ def test_aggregate_llm_cost_separates_exact_and_estimated(trace_db):
     """token 口径必须分开报 (精确 vs 估算)"""
     from app.observability.tracer import aggregate_llm_cost
 
-    _seed(trace_db, "a", 100, 50, source="usage")
-    _seed(trace_db, "a", 100, 50, source="estimate")
+    _seed("a", 100, 50, source="usage")
+    _seed("a", 100, 50, source="estimate")
 
-    agg = aggregate_llm_cost(days=30, db_path=trace_db)
+    agg = aggregate_llm_cost(days=30)
     row = agg["rows"][0]
     assert row["calls_exact"] == 1
     assert row["calls_estimated"] == 1
@@ -185,10 +183,10 @@ def test_aggregate_llm_cost_excludes_non_llm_spans(trace_db):
 
     record_span(run_id="r1", thread_id="t", kind="node", name="knowledge_agent",
                 duration_ms=10.0, tokens_in=999, tokens_out=999,
-                db_path=trace_db, token_source="usage")
-    _seed(trace_db, "knowledge_agent", 10, 5)
+                token_source="usage")
+    _seed("knowledge_agent", 10, 5)
 
-    agg = aggregate_llm_cost(days=30, db_path=trace_db)
+    agg = aggregate_llm_cost(days=30)
     row = agg["rows"][0]
     assert row["calls"] == 1
     assert row["tokens_in"] == 10, f"node span 的 token 被算进了 LLM 账目: {row}"
@@ -198,7 +196,7 @@ def test_aggregate_llm_cost_on_empty_db_returns_zeroed_shape(trace_db):
     """空库 → 形状完整但全零 (前端不许因缺字段崩)"""
     from app.observability.tracer import aggregate_llm_cost
 
-    agg = aggregate_llm_cost(days=30, db_path=trace_db)
+    agg = aggregate_llm_cost(days=30)
     assert agg["rows"] == []
     assert set(agg["totals"]) == {
         "calls", "tokens_in", "tokens_out", "duration_ms", "estimated_cost"
@@ -209,8 +207,8 @@ def test_aggregate_llm_cost_row_shape_matches_frontend_contract(trace_db):
     """每行的字段名必须与前端 LlmCostRow 逐个对"""
     from app.observability.tracer import aggregate_llm_cost
 
-    _seed(trace_db, "supervisor", 100, 50)
-    agg = aggregate_llm_cost(days=30, db_path=trace_db)
+    _seed("supervisor", 100, 50)
+    agg = aggregate_llm_cost(days=30)
     assert set(agg["rows"][0]) == {
         "name",
         "calls",
@@ -231,7 +229,7 @@ def test_aggregate_traces_carries_cost_block(trace_db):
     """summary 必须自带 cost 块 —— 前端不必再发一次请求, 也不会前后不一致"""
     from app.observability.tracer import aggregate_traces
 
-    agg = aggregate_traces(days=30, db_path=trace_db)
+    agg = aggregate_traces(days=30)
     assert "cost" in agg
     assert set(agg["cost"]) == {
         "currency",
@@ -255,8 +253,8 @@ def test_aggregate_traces_cost_block_reflects_tokens(trace_db):
     orig = cost_mod.settings
     cost_mod.settings = fake
     try:
-        _seed(trace_db, "supervisor", 1_000_000, 1_000_000)
-        agg = aggregate_traces(days=30, db_path=trace_db)
+        _seed("supervisor", 1_000_000, 1_000_000)
+        agg = aggregate_traces(days=30)
     finally:
         cost_mod.settings = orig
 
@@ -328,15 +326,27 @@ def test_cost_endpoint_is_not_captured_by_run_id():
 # 数据库健壮性
 # ============================================================
 
-def test_aggregate_llm_cost_tolerates_missing_table(trace_db):
-    """库文件损坏/表不存在 → 返回零值形状而不是抛异常"""
-    from app.observability.tracer import aggregate_llm_cost
+def test_aggregate_llm_cost_tolerates_missing_table(trace_db, monkeypatch):
+    """账本读不出来 → 返回零值形状而不是抛异常。
 
-    # 建一个**不是** trace 表的库
-    conn = sqlite3.connect(trace_db)
-    conn.execute("CREATE TABLE unrelated (x INTEGER)")
-    conn.commit()
-    conn.close()
+    ⚠️ 切片 5.5：**性质改写**。
+    原来的触发方式是"建一个只含无关表的 SQLite 文件" ⇒ 表不存在。
+    PG 时代表由 Alembic 建在**测试库**里 ⇒ "表不存在"这个前提不再成立
+    (真去 DROP 表会污染同库的其他用例) ⇒ 改成等价做法:
+    **让连接本身失败**（账本读不出来）—— 这正是线上真实会遇到的形态
+    （连接断开 / 库不可达），而"读不出来"与"真的没有数据"在界面上
+    完全一样，所以必须降级成零值形状 + degraded=True，而不是抛异常。
+    """
+    from app.observability import tracer
 
-    agg = aggregate_llm_cost(days=30, db_path=trace_db)
+    def _boom(*_args, **_kwargs):
+        raise RuntimeError("账本读不出来")
+
+    # ⚠️ 只替换 tracer 模块里的 dbx 引用（不动 app.storage.dbx 本体），
+    #   否则连 conftest 的清表也会被这个假连接顶掉。
+    monkeypatch.setattr(tracer, "dbx", SimpleNamespace(connect=_boom))
+
+    agg = tracer.aggregate_llm_cost(days=30)
     assert agg["totals"]["calls"] == 0
+    assert agg["degraded"] is True, "读不出来却没标 degraded ⇒ 前端会显示成「没花钱」"
+    assert agg["rows"] == []

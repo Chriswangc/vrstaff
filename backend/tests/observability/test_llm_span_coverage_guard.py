@@ -25,10 +25,8 @@
 (不是直接调函数 —— 直接调能绿不代表图节点里能绿)。
 """
 
-import sqlite3
 from typing import Annotated, TypedDict
 
-import pytest
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
@@ -58,14 +56,15 @@ class _State(TypedDict):
     out: str
 
 
-@pytest.fixture
-def trace_db(tmp_path):
-    p = tmp_path / "trace_guard.db"
-    yield str(p)
+# ⭐ 切片 5.5: `trace_db` 夹具**统一由 `tests/conftest.py` 提供**
+#   (每次用例前后 TRUNCATE agent_traces) ⇒ 本文件**不得**再定义一份。
 
 
-def _rows(db_path: str) -> list[tuple]:
-    conn = sqlite3.connect(db_path)
+def _rows() -> list[tuple]:
+    """读出账本里的全部 span (kind, name, run_id, status)。"""
+    from app.storage import dbx
+
+    conn = dbx.connect()
     try:
         return [
             tuple(r)
@@ -91,7 +90,7 @@ def test_graph_node_llm_call_writes_exactly_one_llm_span(trace_db):
     from app.observability.tracer import TraceCallbackHandler
     from app.utils.llm import chat_invoke
 
-    handler = TraceCallbackHandler(thread_id="guard_t1", db_path=trace_db)
+    handler = TraceCallbackHandler(thread_id="guard_t1")
 
     def _node(state: _State) -> dict:
         llm = _FakeChatModel()
@@ -109,7 +108,7 @@ def test_graph_node_llm_call_writes_exactly_one_llm_span(trace_db):
         config={"callbacks": [handler]},
     )
 
-    rows = _rows(trace_db)
+    rows = _rows()
     llm_rows = [r for r in rows if r[0] == "llm"]
     node_rows = [r for r in rows if r[0] == "node"]
 
@@ -132,7 +131,7 @@ def test_callback_path_writes_llm_span(trace_db):
     """
     from app.observability.tracer import TraceCallbackHandler
 
-    handler = TraceCallbackHandler(thread_id="guard_t2", db_path=trace_db)
+    handler = TraceCallbackHandler(thread_id="guard_t2")
     handler.on_chain_start(
         None, {}, run_id="c1", metadata={"langgraph_node": "n"}, name="n"
     )
@@ -143,7 +142,7 @@ def test_callback_path_writes_llm_span(trace_db):
         AIMessage(content="回答内容"), run_id="m1"
     )
 
-    rows = _rows(trace_db)
+    rows = _rows()
     llm_rows = [r for r in rows if r[0] == "llm"]
     assert len(llm_rows) == 1, f"回调链路应写出 1 行 llm span, 实际 {rows}"
 
@@ -161,7 +160,7 @@ def test_chat_invoke_and_callback_do_not_double_count(trace_db):
     from app.observability.tracer import TraceCallbackHandler
     from app.utils.llm import chat_invoke
 
-    handler = TraceCallbackHandler(thread_id="guard_t3", db_path=trace_db)
+    handler = TraceCallbackHandler(thread_id="guard_t3")
 
     def _node(state: _State) -> dict:
         llm = _FakeChatModel()
@@ -179,7 +178,7 @@ def test_chat_invoke_and_callback_do_not_double_count(trace_db):
         config={"callbacks": [handler]},
     )
 
-    rows = _rows(trace_db)
+    rows = _rows()
     llm_rows = [r for r in rows if r[0] == "llm"]
     assert len(llm_rows) == 1, f"chat_invoke + 回调双计了: {rows}"
 
@@ -198,7 +197,7 @@ def test_metered_model_does_not_double_count(trace_db):
     from app.observability.tracer import TraceCallbackHandler
     from app.utils.llm import MeteredChatModel
 
-    handler = TraceCallbackHandler(thread_id="guard_t4", db_path=trace_db)
+    handler = TraceCallbackHandler(thread_id="guard_t4")
 
     def _node(state: _State) -> dict:
         metered = MeteredChatModel(inner=_FakeChatModel(), node="guard_node")
@@ -216,7 +215,7 @@ def test_metered_model_does_not_double_count(trace_db):
         config={"callbacks": [handler]},
     )
 
-    rows = _rows(trace_db)
+    rows = _rows()
     llm_rows = [r for r in rows if r[0] == "llm"]
     assert len(llm_rows) == 1, f"计量壳双计了: {rows}"
 
@@ -233,7 +232,7 @@ def test_three_calls_write_three_spans(trace_db):
     )
     from app.utils.llm import chat_invoke
 
-    token = set_trace_context("guard_run5", thread_id="guard_t5", db_path=trace_db)
+    token = set_trace_context("guard_run5", thread_id="guard_t5")
     try:
         llm = _FakeChatModel()
         for _ in range(3):
@@ -241,6 +240,6 @@ def test_three_calls_write_three_spans(trace_db):
     finally:
         reset_trace_context(token)
 
-    rows = _rows(trace_db)
+    rows = _rows()
     llm_rows = [r for r in rows if r[0] == "llm"]
     assert len(llm_rows) == 3, f"3 次调用应写 3 行 llm span, 实际 {len(llm_rows)}"

@@ -2,7 +2,7 @@
 import os
 import sys
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
@@ -10,25 +10,30 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 
 def _pin_runtime_dirs(ms, tmp_path) -> None:
-    """把 lifespan 会 mkdir 的三个数据目录钉到 tmp。
+    """把 lifespan 会 mkdir 的数据目录钉到 tmp。
 
     ⚠️ 根因修复 (2026-11-04 波次三): settings 被 MagicMock 顶替后,
       lifespan 的 `Path(settings.MODELS_DIR).mkdir()` 会被字符串化成
       "MagicMock/settings.MODELS_DIR" 一类的**字面量相对路径**, 在
       backend/ 下长出垃圾目录树 —— .gitignore 挡得住 git, 挡不住它
       在每个新环境复活。这里给出真实 tmp 路径, 让 mkdir 落在 tmp 里。
+
+    ⭐ 切片 5.5：SQLite 整体退役 ⇒ `SQLITE_PATH` 这个字段**不存在了**
+      （业务表 / 向量表 / checkpointer 同在 PostgreSQL）⇒ 钉的只剩
+      lifespan 真正会 mkdir 的两个目录。
     """
-    for attr in ("SQLITE_PATH", "UPLOAD_DIR", "MODELS_DIR"):
+    for attr in ("UPLOAD_DIR", "MODELS_DIR"):
         setattr(ms, attr, str(Path(tmp_path) / f"settings.{attr}"))
 
 
 def test_health_check_all_connected(tmp_path):
     from app.main import app
-    driver = MagicMock()
-    store = MagicMock()
-    store.health_check.return_value = True
-    with patch("app.kg.queries.get_neo4j_driver", return_value=driver), \
-         patch("app.retrieval.chroma_store.get_chroma_store", return_value=store), \
+
+    from tests._vector_store_fake import FakeVectorStore
+
+    store = FakeVectorStore(health_ok=True)
+    with patch("app.kg.queries.get_neo4j_driver"), \
+         patch("app.retrieval.vector_store.get_vector_store", return_value=store), \
          patch("app.main.settings") as ms:
         ms.DEEPSEEK_API_KEY = "sk-test"
         _pin_runtime_dirs(ms, tmp_path)
@@ -38,16 +43,19 @@ def test_health_check_all_connected(tmp_path):
     body = r.json()
     assert body["status"] == "healthy"
     assert body["neo4j"] == "connected"
-    assert body["milvus"] == "connected"
+    # ⭐ 切片 5.5：向量路状态在 "postgres" 下（Milvus 退役 ⇒ key 正名）
+    assert body["postgres"] == "connected"
     assert body["llm"] == "available"
 
 
 def test_health_check_neo4j_error(tmp_path):
     from app.main import app
-    store = MagicMock()
-    store.health_check.return_value = True
+
+    from tests._vector_store_fake import FakeVectorStore
+
+    store = FakeVectorStore(health_ok=True)
     with patch("app.kg.queries.get_neo4j_driver", side_effect=Exception("down")), \
-         patch("app.retrieval.chroma_store.get_chroma_store", return_value=store), \
+         patch("app.retrieval.vector_store.get_vector_store", return_value=store), \
          patch("app.main.settings") as ms:
         ms.DEEPSEEK_API_KEY = "sk-test"
         _pin_runtime_dirs(ms, tmp_path)
@@ -61,13 +69,14 @@ def test_health_check_neo4j_error(tmp_path):
     assert body["neo4j"].startswith("error:")
 
 
-def test_health_check_milvus_unreachable(tmp_path):
+def test_health_check_vector_store_unreachable(tmp_path):
     from app.main import app
-    driver = MagicMock()
-    store = MagicMock()
-    store.health_check.return_value = False
-    with patch("app.kg.queries.get_neo4j_driver", return_value=driver), \
-         patch("app.retrieval.chroma_store.get_chroma_store", return_value=store), \
+
+    from tests._vector_store_fake import FakeVectorStore
+
+    store = FakeVectorStore(health_ok=False)
+    with patch("app.kg.queries.get_neo4j_driver"), \
+         patch("app.retrieval.vector_store.get_vector_store", return_value=store), \
          patch("app.main.settings") as ms:
         ms.DEEPSEEK_API_KEY = "sk-test"
         _pin_runtime_dirs(ms, tmp_path)
@@ -76,14 +85,17 @@ def test_health_check_milvus_unreachable(tmp_path):
     assert r.status_code == 503, r.text
     body = r.json()
     assert body["status"] == "degraded"
-    assert body["milvus"] == "error: unreachable"
+    assert body["postgres"] == "error: unreachable"
 
 
-def test_health_check_milvus_throws(tmp_path):
+def test_health_check_vector_store_throws(tmp_path):
     from app.main import app
-    driver = MagicMock()
-    with patch("app.kg.queries.get_neo4j_driver", return_value=driver), \
-         patch("app.retrieval.chroma_store.get_chroma_store", side_effect=Exception("crash")), \
+
+    with patch("app.kg.queries.get_neo4j_driver"), \
+         patch(
+             "app.retrieval.vector_store.get_vector_store",
+             side_effect=Exception("crash"),
+         ), \
          patch("app.main.settings") as ms:
         ms.DEEPSEEK_API_KEY = ""
         _pin_runtime_dirs(ms, tmp_path)
@@ -91,7 +103,7 @@ def test_health_check_milvus_throws(tmp_path):
             r = client.get("/api/health")
     body = r.json()
     assert r.status_code == 503, r.text
-    assert body["milvus"].startswith("error:")
+    assert body["postgres"].startswith("error:")
     assert body["llm"] == "not_configured"
     assert body["status"] == "degraded"
 
@@ -106,10 +118,12 @@ def test_health_live_endpoint_always_200():
       ⇒ compose 的 backend healthcheck 用 live, 不用 /api/health。
     """
     from app.main import app
-    store = MagicMock()
-    store.health_check.return_value = False
+
+    from tests._vector_store_fake import FakeVectorStore
+
+    store = FakeVectorStore(health_ok=False)
     with patch("app.kg.queries.get_neo4j_driver", side_effect=Exception("down")), \
-         patch("app.retrieval.chroma_store.get_chroma_store", return_value=store):
+         patch("app.retrieval.vector_store.get_vector_store", return_value=store):
         with TestClient(app) as client:
             r = client.get("/api/health/live")
     assert r.status_code == 200, r.text

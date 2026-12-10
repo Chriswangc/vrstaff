@@ -31,7 +31,13 @@
    ⇒ 评估会把 checkpointer / 会话库**写进生产数据目录**。
    （实测踩过：`C:/vrstaff-data/packs/it_support/checkpoints.db` 被写脏。）
    ⇒ 本脚本的顺序是：**先设 env → 再 import app**，
-     并在跑之前**断言**派生路径确实落在临时目录里（不落在就中止）。
+     并在跑之前**断言**隔离确实生效（不落在就中止）。
+
+⭐⭐ 切片 5.5：SQLite 整体退役 ⇒ 隔离的**两半**都变了：
+   · 文件系统那侧：数据根仍是 `VRSTAFF_DATA_DIR`（派生路径必须落在临时根下）；
+   · **数据库那侧**：库里没有"文件路径"了 ⇒ 隔离靠**换库**
+     （`PG_DSN` 指向 `<生产库名>_test`）⇒ 只断言路径 = 假绿。
+⇒ 跑之前两半都断言（见 `_assert_isolated`）。
 
 跑法
 ----
@@ -60,6 +66,9 @@ OUT_PATHS = {
     "offline": BASELINE / "slice1-pack-golden-offline.json",
     "real": BASELINE / "slice1-pack-golden-real.json",
 }
+
+#: 生产库 DSN 的兜底（与 backend/.env 的 PG_DSN 同口径）
+DEFAULT_PG_DSN = "postgresql://vrstaff:vrstaff@localhost:15432/vrstaff"
 
 #: 离线档的**边界说明**（写进产物，避免被当成内容结论）。
 OFFLINE_CAVEATS = [
@@ -92,9 +101,36 @@ REAL_CAVEATS = [
 ]
 
 
+def _production_pg_dsn() -> str:
+    """生产库 DSN（从 backend/.env 读; 读不到用兜底字面量）。
+
+    ⚠️ 不能读 `os.environ["PG_DSN"]`: 本脚本会把它改成测试库 ⇒ 拿它当
+       "生产"就是自证。
+    """
+    from dotenv import dotenv_values
+
+    raw = (dotenv_values(BACKEND_ROOT / ".env").get("PG_DSN") or "").strip()
+    return raw or DEFAULT_PG_DSN
+
+
+def _test_pg_dsn() -> str:
+    """测试库 DSN（= 生产库名 + `_test`）。
+
+    ⚠️ 复用 `tests/_pg_isolation.py::test_dsn_for`（**同一份派生规则**）
+      —— 复制一份规则就会分叉, 而分叉的后果是"以为在测试库、其实在生产库"。
+    """
+    from tests._pg_isolation import test_dsn_for
+
+    return test_dsn_for(_production_pg_dsn())
+
+
 def _prepare_env(data_dir: Path, *, real: bool) -> None:
-    """把运行环境指到**临时目录**（必须在任何 app.* import 之前调用）。"""
+    """把运行环境指到**临时目录 + 测试库**（必须在任何 app.* import 之前调用）。"""
     os.environ["VRSTAFF_DATA_DIR"] = str(data_dir)
+    # ⭐⭐ 切片 5.5：数据库隔离靠**换库**（SQLite 时代是"换路径"）。
+    #   "临时数据根"管不到数据库 ⇒ PG_DSN 必须显式指向 <生产库名>_test,
+    #   否则评测的会话 / checkpointer 会写进**生产库**。
+    os.environ["PG_DSN"] = _test_pg_dsn()
     # 只建**词法路**索引（不需要 Milvus / 嵌入模型）
     os.environ["VRSTAFF_PACK_IMPORT_STAGES"] = "bm25"
     # ⭐⭐ 2026-12-08 实测更正（切片 4 · 4-16）：这三行**主动关掉**了向量路 ——
@@ -120,12 +156,22 @@ def _prepare_env(data_dir: Path, *, real: bool) -> None:
 
 
 def _assert_isolated(data_dir: Path) -> list[str]:
-    """⭐ 断言派生路径**确实**落在临时目录里（否则中止，绝不写生产）。"""
+    """⭐ 断言隔离**确实**生效（否则中止，绝不写生产）。
+
+    切片 5.5 之后隔离有**两半**，缺一不可：
+      · **文件系统那侧**：派生路径必须落在临时数据根下；
+      · **数据库那侧**：连接的库必须是 `<生产库名>_test`
+        （SQLite 时代是"临时库文件"，PG 时代是"另一个库"）。
+
+    ⚠️ 为什么数据库那半也要断言：PG 时代"库"不再是一个路径 ⇒
+      路径断言全绿也**不代表**没写生产库 ⇒ 只查路径 = 假绿。
+    """
     from app.config import settings
+    from app.storage import dbx
 
     root = str(data_dir).rstrip("/\\").lower()
     checked: list[str] = []
-    for name in ("SQLITE_PATH", "CHECKPOINT_DB_PATH", "BM25_INDEX_PATH", "UPLOAD_DIR"):
+    for name in ("MODELS_DIR", "BM25_INDEX_PATH", "UPLOAD_DIR", "WORKSPACE_DIR"):
         value = str(getattr(settings, name, "") or "")
         checked.append(f"{name}={value}")
         if not value.lower().startswith(root):
@@ -133,6 +179,19 @@ def _assert_isolated(data_dir: Path) -> list[str]:
                 f"路径隔离失效：{name}={value} 不在临时数据根 {data_dir} 下 ⇒ "
                 "拒绝继续（否则会写生产数据目录）"
             )
+
+    conn = dbx.connect()
+    try:
+        row = conn.execute("SELECT current_database()").fetchone()
+    finally:
+        conn.close()
+    db_name = str(row[0]) if row else ""
+    checked.append(f"PG_DSN 库名={db_name}")
+    if not db_name.endswith("_test"):
+        raise RuntimeError(
+            f"数据库隔离失效：连的是 {db_name!r} 而不是测试库 ⇒ "
+            "拒绝继续（否则会把评测数据写进生产库）"
+        )
     return checked
 
 
@@ -149,6 +208,41 @@ def _latest_report_rows(report_dir: Path) -> list[dict]:
     return list(data.get("cases") or [])
 
 
+def _start_fake_llm():
+    """起**假 LLM** 并把它的 base url 写进 env（离线档）。
+
+    ⭐⭐ 为什么必须在**任何 app.* import 之前**做这件事:
+      `app/config.py` 的 settings 是 **import 期快照** ⇒ 只要 app.config 被 import 过,
+      之后再改 `os.environ["LLM_BASE_URL"]` **不生效**。
+      ⇒ 切片 5.5 加的 `ensure_test_database(...)`（它内部 import app.config）
+        把 app.config 提前拉了进来 ⇒ 快照里是 **.env 里的真供应商 base url**
+        ⇒ 离线档把请求打到了真端点（实测 401 "login fail: Please carry the API
+        secret key"）⇒ **静默地从"离线档"变成"真模型档"**（还烧 token）。
+      ⇒ 正确顺序: **先起假 LLM + 写 env → 再 import app**。
+
+    ⭐ 只给**一条**工具剧本（knowledge_search），且**不** advance:
+      假 LLM 的默认语义是"同一个工具被调过 ⇒ 回纯文本收尾"
+      ⇒ 每条用例只走 1 次检索 + 1 次作答。
+      ⚠️ 为什么不用默认剧本：默认里还有 graph_query / document_read
+      （advance_when_called=True）⇒ 每条用例会连着调好几个工具
+      ⇒ 48 条 × 每条多轮向量/图谱尝试 ⇒ 跑几十分钟。
+      本档要证明的是「接线通、断言执行了」，不是「模型会检索几次」。
+    """
+    from scripts.dev.fake_llm_server import FakeLLMServer, ScriptedToolCall
+
+    scripts = [
+        ScriptedToolCall(
+            tool_name="knowledge_search",
+            args={"query": "{user_text}"},
+        ),
+    ]
+    # ⚠️ `text_replies=[]` ⇒ 不走 `default_text_replies()` ⇒ 不会 import
+    #   `app.ingestion.extractor` ⇒ **不会在 env 设好之前拉起 app.config**。
+    server = FakeLLMServer(scripts=scripts, text_replies=[]).start()
+    os.environ["LLM_BASE_URL"] = server.base_url
+    return server
+
+
 async def _run(
     data_dir: Path,
     tmp_root: Path,
@@ -156,29 +250,11 @@ async def _run(
     real: bool,
     offset: int = 0,
     limit: int | None = None,
+    server: object | None = None,
 ) -> dict:
-    server = None
     raw_results: list[dict] = []
-    if not real:
-        # ⭐ 只给**一条**工具剧本（knowledge_search），且**不** advance：
-        #   假 LLM 的默认语义是"同一个工具被调过 ⇒ 回纯文本收尾"
-        #   ⇒ 每条用例只走 1 次检索 + 1 次作答。
-        #   ⚠️ 为什么不用默认剧本：默认里还有 graph_query / document_read
-        #   （advance_when_called=True）⇒ 每条用例会连着调好几个工具
-        #   ⇒ 48 条 × 每条多轮向量/图谱尝试 ⇒ 跑几十分钟。
-        #   本档要证明的是「接线通、断言执行了」，不是「模型会检索几次」。
-        from scripts.dev.fake_llm_server import FakeLLMServer, ScriptedToolCall
-
-        scripts = [
-            ScriptedToolCall(
-                tool_name="knowledge_search",
-                args={"query": "{user_text}"},
-            ),
-        ]
-        # ⚠️ `text_replies=[]` ⇒ 不走 `default_text_replies()` ⇒ 不会 import
-        #   `app.ingestion.extractor` ⇒ **不会在 env 设好之前拉起 app.config**。
-        server = FakeLLMServer(scripts=scripts, text_replies=[]).start()
-        os.environ["LLM_BASE_URL"] = server.base_url
+    if not real and server is None:
+        server = _start_fake_llm()
     try:
         isolated = _assert_isolated(data_dir)
         print(f"[PackGolden] 路径隔离自检: {'; '.join(isolated)}")
@@ -243,11 +319,35 @@ def main() -> int:
     tmp = tempfile.TemporaryDirectory(prefix="vrstaff_pack_golden_")
     tmp_root = Path(tmp.name)
     data_dir = tmp_root / "data"
-    (data_dir / "sqlite").mkdir(parents=True)
     (data_dir / "packs" / "it_support").mkdir(parents=True)
 
     # ⚠️ 顺序：**先设 env，再 import app**（settings 是 import 期快照）
     _prepare_env(data_dir, real=real)
+
+    # ⭐ Windows：psycopg3 的**异步**驱动不支持 ProactorEventLoop（Windows 默认
+    #   策略）⇒ checkpointer 的异步池建不起来（实测: pool initialization
+    #   incomplete after 30.0 sec ⇒ 每条用例都报"执行失败"）。
+    #   ⇒ 必须在建事件循环**之前**把策略切成 Selector。
+    # ⚠️⚠️ 必须 import **app.loop_policy**（而不是 app.storage.loop）:
+    #   app.storage 的 __init__ 会 import app.config ⇒ settings 在 import 期
+    #   被快照 ⇒ 这里的 import 会**抢在**假 LLM 的 base url 生效之前
+    #   ⇒ 离线档会打真供应商端点（实测 401，还烧 token）。
+    from app.loop_policy import ensure_selector_loop_policy
+
+    ensure_selector_loop_policy()
+
+    # ⭐ 切片 5.5：测试库可能压根没建过（首次跑 / 干净环境）⇒ 先把它建出来
+    #   并把迁移跑上去（schema 的唯一真相源是 Alembic）。
+    # ⚠️⚠️ 顺序: **先起假 LLM**（写 env）→ 再 import 任何 app.*：
+    #   `ensure_test_database` 内部 import app.config ⇒ settings 被**提前快照**
+    #   ⇒ 之后的 env 改动不生效 ⇒ 离线档会打**真供应商**端点（实测 401）。
+    from tests._pg_isolation import ensure_test_database
+
+    fake_server = None
+    if not real:
+        fake_server = _start_fake_llm()
+
+    ensure_test_database(_test_pg_dsn())
 
     try:
         outcome = asyncio.run(
@@ -257,6 +357,7 @@ def main() -> int:
                 real=real,
                 offset=args.offset,
                 limit=args.limit,
+                server=fake_server,
             )
         )
     finally:

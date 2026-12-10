@@ -18,9 +18,16 @@ from fastapi.testclient import TestClient
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+# ⚠️ 这两行是**夹具注册**, 不是无用 import（pytest 只认测试模块命名空间里的夹具）
+from tests._conv_pg import _isolate_conv_pg, conv_pg_dsn  # noqa: F401
+
+# ⚠️ 种子助手直连 PG（SQLite 时代的 admin_api._conn() 写在别的库里 ⇒ 鉴权查不到人）
+from tests._conv_pg import seed_conv as _seed_conv
+from tests._conv_pg import seed_user as _seed_user
+
 
 @pytest.fixture
-def conv_client(tmp_db_path):
+def conv_client():
     """最小 FastAPI 子应用, 仅挂 conversation 路由."""
     from app.api import conversation as conversation_api
 
@@ -33,64 +40,11 @@ def conv_client(tmp_db_path):
         yield client
 
 
-def _seed_user(username: str, roles: list[str]) -> str:
-    """直接建用户行并返回 id。
-
-    ⚠️ 不走 admin.create_user: 它是 FastAPI 路由处理器(req: CreateUserRequest),
-    参数签名与内部 helper 不同, 直接调会 TypeError。
-    这里按 admin._ensure_tables 建好的表结构直接 INSERT —— 与
-    test_api_auth_integration.py 的做法一致。
-    """
-    import uuid
-
-    from app.api import admin as admin_api
-
-    admin_api._ensure_tables()
-    uid = f"user_{uuid.uuid4().hex[:12]}"
-    conn = admin_api._conn()
-    try:
-        conn.execute(
-            "INSERT INTO users (id, username, password_hash, must_change_password, "
-            "status, team_id, created_at, updated_at) "
-            "VALUES (?, ?, ?, 0, 'active', ?, ?, ?)",
-            (uid, username, "x", "team_default", "2026-01-01T00:00:00", "2026-01-01T00:00:00"),
-        )
-        # ⚠️ 必须同时写 user_roles 关联: deps.get_current_user 的权限来自
-        #   get_user_roles(user_id) 查库, **不看 JWT 里的 roles** ——
-        #   只建 users 行的话 short_roles=[] → 无任何权限 →
-        #   admin 也拿不到 user:read:any, 列表返回空 (本文件曾踩)。
-        #
-        #   ⚠️ 这里存**短名**("admin"/"viewer")而不是 role_admin: deps 的
-        #   _ROLE_ID_TO_SHORT 只把 role_admin 映射成 admin, 传入 "admin"
-        #   会原样透传 —— 两种都能得到正确短名, 短名更直观。
-        for role_id in roles:
-            conn.execute(
-                "INSERT OR IGNORE INTO user_roles (user_id, role_id) VALUES (?, ?)",
-                (uid, role_id),
-            )
-        conn.commit()
-    finally:
-        conn.close()
-    return uid
-
-
-def _seed_conv(cid: str, title: str, user_id: str, updated_at: str) -> None:
-    from app.api.conversation import ensure_conversation, get_db
-
-    ensure_conversation(cid, title, user_id=user_id)
-    conn = get_db()
-    try:
-        conn.execute("UPDATE conversations SET updated_at=? WHERE id=?", (updated_at, cid))
-        conn.commit()
-    finally:
-        conn.close()
-
-
 # ============================================================
 # 1. 分页
 # ============================================================
 
-def test_list_returns_default_limit_50(conv_client, tmp_db_path):
+def test_list_returns_default_limit_50(conv_client):
     """默认 limit=50"""
     admin_id = _seed_user("pg_admin", ["admin"])
     for i in range(60):
@@ -104,7 +58,7 @@ def test_list_returns_default_limit_50(conv_client, tmp_db_path):
     assert r.json()["total"] == 60
 
 
-def test_list_offset_returns_next_page(conv_client, tmp_db_path):
+def test_list_offset_returns_next_page(conv_client):
     admin_id = _seed_user("pg_admin2", ["admin"])
     for i in range(60):
         _seed_conv(f"pg2_{i:03d}", f"会话{i}", admin_id, f"2026-01-{i%28+1:02d}T00:00:00")
@@ -124,7 +78,7 @@ def test_list_offset_returns_next_page(conv_client, tmp_db_path):
     assert p1["total"] == p2["total"] == 60
 
 
-def test_limit_clamped_to_200(conv_client, tmp_db_path):
+def test_limit_clamped_to_200(conv_client):
     """limit 超上限被夹到 200, 防止 limit=99999 拖库"""
     admin_id = _seed_user("pg_admin3", ["admin"])
     for i in range(5):
@@ -137,7 +91,7 @@ def test_limit_clamped_to_200(conv_client, tmp_db_path):
     assert "min(int(limit), 200)" in src, "limit 必须有上限钳制"
 
 
-def test_offset_beyond_end_returns_empty(conv_client, tmp_db_path):
+def test_offset_beyond_end_returns_empty(conv_client):
     admin_id = _seed_user("pg_admin4", ["admin"])
     _seed_conv("pg4_a", "a", admin_id, "2026-03-01T00:00:00")
 
@@ -153,7 +107,7 @@ def test_offset_beyond_end_returns_empty(conv_client, tmp_db_path):
 # 2. 归属人 (分区展示的前提)
 # ============================================================
 
-def test_list_includes_owner_id_and_name(conv_client, tmp_db_path):
+def test_list_includes_owner_id_and_name(conv_client):
     admin_id = _seed_user("pg_admin5", ["admin"])
     _seed_conv("pg5_a", "我的会话", admin_id, "2026-04-01T00:00:00")
 
@@ -166,7 +120,7 @@ def test_list_includes_owner_id_and_name(conv_client, tmp_db_path):
     assert c["owner_name"] == "pg_admin5", "前端要靠 owner_name 显示归属人"
 
 
-def test_orphan_conversation_visible_with_placeholder(conv_client, tmp_db_path):
+def test_orphan_conversation_visible_with_placeholder(conv_client):
     """⭐ LEFT JOIN 而非 INNER JOIN: 孤儿会话不能从列表静默消失。
 
     INNER JOIN 会让它们消失 → 用户以为对话丢了。必须可见且归属明确。"""
@@ -188,7 +142,7 @@ def test_orphan_conversation_visible_with_placeholder(conv_client, tmp_db_path):
 # 3. 权限隔离 (分页不能破坏原有隔离)
 # ============================================================
 
-def test_pagination_preserves_user_isolation(conv_client, tmp_db_path):
+def test_pagination_preserves_user_isolation(conv_client):
     """普通用户的 total 也必须只算自己的 —— 否则显示"总数 60"却只翻得到 3 条"""
     admin_id = _seed_user("pg_admin7", ["admin"])
     viewer_id = _seed_user("pg_viewer", ["viewer"])
@@ -209,7 +163,7 @@ def test_pagination_preserves_user_isolation(conv_client, tmp_db_path):
 # 4. 孤儿清理
 # ============================================================
 
-def test_count_orphan_conversations(conv_client, tmp_db_path):
+def test_count_orphan_conversations(conv_client):
     admin_id = _seed_user("pg_admin8", ["admin"])
     _seed_conv("pg8_real", "正常", admin_id, "2026-08-01T00:00:00")
     _seed_conv("pg8_orphan", "孤儿", "ghost_user", "2026-08-02T00:00:00")
@@ -218,7 +172,7 @@ def test_count_orphan_conversations(conv_client, tmp_db_path):
     assert count_orphan_conversations() == 1
 
 
-def test_purge_dry_run_deletes_nothing(conv_client, tmp_db_path):
+def test_purge_dry_run_deletes_nothing(conv_client):
     """dry_run 必须只统计不删 —— 清理不可逆, 要先看清楚"""
     admin_id = _seed_user("pg_admin9", ["admin"])
     _seed_conv("pg9_real", "正常", admin_id, "2026-09-01T00:00:00")
@@ -231,7 +185,7 @@ def test_purge_dry_run_deletes_nothing(conv_client, tmp_db_path):
     assert count_orphan_conversations() == 1, "dry_run 不该删除任何东西"
 
 
-def test_purge_removes_orphan_and_its_messages(conv_client, tmp_db_path):
+def test_purge_removes_orphan_and_its_messages(conv_client):
     """⭐ 删除会话时消息必须一并清除。
 
     不能依赖 ON DELETE CASCADE —— 它要求连接开 PRAGMA foreign_keys,
@@ -264,7 +218,7 @@ def test_purge_removes_orphan_and_its_messages(conv_client, tmp_db_path):
     assert real_msgs == 1, "正常会话的消息被误删了"
 
 
-def test_purge_keeps_real_conversations(conv_client, tmp_db_path):
+def test_purge_keeps_real_conversations(conv_client):
     admin_id = _seed_user("pg_admin11", ["admin"])
     _seed_conv("pg11_keep", "要保留", admin_id, "2026-11-01T00:00:00")
 

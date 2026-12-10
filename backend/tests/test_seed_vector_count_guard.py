@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-from types import SimpleNamespace
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 if str(BACKEND_ROOT) not in sys.path:
@@ -34,7 +33,11 @@ if str(BACKEND_ROOT) not in sys.path:
 
 
 class _CountingStore:
-    """替身: 记录 add 的条数; get_all 按 replay_count 回读(默认=写入数)。"""
+    """替身: 记录 add 的条数; get_all 按 replay_count 回读(默认=写入数)。
+
+    ⭐ 切片 5.2/5.5：端口换成 `vector_store`（pgvector）⇒ 定位键是
+    **(pack_id, collection)**，且 `get_all` 返回**行式** list[dict]。
+    """
 
     def __init__(self, *, fail_add: Exception | None = None, replay_count: int | None = None):
         self.fail_add = fail_add
@@ -42,28 +45,32 @@ class _CountingStore:
         self.stored = 0
         self.get_all_called = False
 
-    def clear_collection(self, name: str) -> None:
+    def clear_collection(self, pack_id: str, collection: str) -> None:
         self.stored = 0
 
-    def add_documents(self, collection_name, ids, documents, metadatas=None) -> None:
+    def add_documents(self, pack_id, collection, ids, documents, metadatas=None) -> None:
         if self.fail_add is not None:
             raise self.fail_add
         self.stored = len(ids)
 
-    def get_all(self, collection_name: str) -> list[dict]:
+    def get_all(self, pack_id: str, collection: str) -> list[dict]:
         self.get_all_called = True
         n = self.stored if self.replay_count is None else self.replay_count
-        return [{"content": f"row-{n}"} for _ in range(n)]
+        return [{"id": f"row-{i}"} for i in range(n)]
 
 
 def _patch(monkeypatch, tmp_path, store):
     import app.config
-    import app.retrieval.chroma_store as chroma_store
+    import app.retrieval.vector_store as vector_store
 
-    monkeypatch.setattr(chroma_store, "get_chroma_store", lambda: store)
+    monkeypatch.setattr(vector_store, "get_vector_store", lambda: store)
+    # ⭐ 只改**一个字段**, 不整体替换 settings:
+    #   切片 5 之后向量路还会读 settings.RERANK_ENABLED / MODEL_LOAD_BUDGET_SECONDS
+    #   等 ⇒ 整体替换成 SimpleNamespace 会让那些字段凭空消失,
+    #   报错发生在"读一个跟本用例无关的配置"上。
     monkeypatch.setattr(
-        app.config, "settings",
-        SimpleNamespace(BM25_INDEX_PATH=str(tmp_path / "bm25_index.pkl")),
+        app.config.settings, "BM25_INDEX_PATH", str(tmp_path / "bm25_index.pkl"),
+        raising=False,
     )
 
 

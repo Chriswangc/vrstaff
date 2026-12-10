@@ -31,18 +31,23 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 
 @pytest.fixture(autouse=True)
 def _isolate_data_dirs(tmp_path, monkeypatch):
-    """把 lifespan 会 mkdir 的三个数据目录全部指向临时路径。
+    """把 lifespan 会 mkdir 的数据目录全部指向临时路径。
 
     ⭐ 为什么必须做: 本文件下面的横幅测试会真的跑一遍 `app.main.lifespan`,
-       而 lifespan 开头就是把 SQLITE_PATH 的父目录 / UPLOAD_DIR / MODELS_DIR
-       逐个 mkdir。conftest 的 `_isolate_sqlite` 只管前两个, **MODELS_DIR 不管**;
-       再叠加任何对 settings 的 mock, `Path(<MagicMock>)` 会被字符串化成字面量
+       而 lifespan 开头就是把 UPLOAD_DIR / MODELS_DIR
+       逐个 mkdir。conftest 的 `_isolate_runtime_paths` 只管 UPLOAD_DIR,
+       **MODELS_DIR 不管**; 再叠加任何对 settings 的 mock,
+       `Path(<MagicMock>)` 会被字符串化成字面量
        "MagicMock", 于是在 backend/ 下长出一棵
        `MagicMock/settings.MODELS_DIR/...` 空目录树。
 
        那不是被测行为, 是测试自己制造的污染 —— 每跑一次留一身。
+
+    ⭐ 切片 5.5：SQLite 已退役 ⇒ 这里**不再**有 SQLITE_PATH;
+       改守 config 现在真正派生的 4 条路径字段（顺带把 BM25 索引与
+       工作区也圈进临时目录，免得某个用例把产物写到生产数据根）。
     """
-    for attr in ("SQLITE_PATH", "UPLOAD_DIR", "MODELS_DIR"):
+    for attr in ("UPLOAD_DIR", "MODELS_DIR", "WORKSPACE_DIR", "BM25_INDEX_PATH"):
         monkeypatch.setattr(settings, attr, str(tmp_path / attr.lower()), raising=False)
 
 

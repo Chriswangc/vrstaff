@@ -1,8 +1,18 @@
 """
 ================================================================
-测试: 三路混合检索 — RRF 融合 + BM25 关键词检索
-（纯 Python 逻辑测试，不依赖 Docker/Infinity 服务）
+测试: 检索融合 (RRF) + BM25 关键词检索
+（纯 Python 逻辑测试，不依赖 Docker / PG / Neo4j 服务）
 ================================================================
+
+⚠️ 2026-12-10 (切片 5): 原来本文件从 `app/retrieval/graph_rag.py` 导入
+   `rrf_fuse` —— 那个模块随 Milvus 一起退役 ⇒ 改测**活路径**
+   `app/kernel/knowledge.py::_rrf_fuse`（同一套语义：1/(k+rank) 融合、
+   id 去重、首次出现胜出）。
+
+   ⭐ 删掉一条用例: 「content 为空的项被跳过」。
+   活路径的去重键是 **id**（不是内容），正文空不空与去重无关；
+   「空正文不得进 prompt」这条性质改由
+   `tests/test_retrieval_content_integrity.py` 在新契约下守。
 """
 
 import os
@@ -13,8 +23,8 @@ import pytest
 # 让 import 能找到 app 包（从 tests/ 上一级目录）
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from app.retrieval.bm25 import BM25Index, _tokenize
-from app.retrieval.graph_rag import rrf_fuse
+from app.kernel.knowledge import _rrf_fuse  # noqa: E402
+from app.retrieval.bm25 import BM25Index, _tokenize  # noqa: E402
 
 # ============================================================
 # RRF 融合测试
@@ -23,45 +33,45 @@ from app.retrieval.graph_rag import rrf_fuse
 def test_rrf_single_list():
     """单路 RRF = 原始排名（分数递减）"""
     items = [
-        {"content": "支付网关 ERR-SYS5001"},
-        {"content": "数据库连接池 ERR-DB3002"},
-        {"content": "工单提交流程"},
+        {"id": "a", "text": "支付网关 ERR-SYS5001"},
+        {"id": "b", "text": "数据库连接池 ERR-DB3002"},
+        {"id": "c", "text": "工单提交流程"},
     ]
-    fused = rrf_fuse([items], k=60)
+    fused = _rrf_fuse([items])
     assert len(fused) == 3
-    assert fused[0]["content"] == "支付网关 ERR-SYS5001"
-    # 第一名 RRF 分数 = 1/(60+0) = 0.01667
-    assert fused[0]["rrf_score"] == round(1.0 / 60, 6)
+    assert fused[0]["text"] == "支付网关 ERR-SYS5001"
+    # 第一名 RRF 分数 = 1/(60+1) = 0.016393（rank 从 1 起）
+    assert fused[0]["score"] == pytest.approx(1.0 / 61)
 
 
 def test_rrf_two_lists_overlap():
     """两路有重叠: 重叠文档分数叠加，排名靠前"""
-    list_a = [{"content": "文档A"}, {"content": "文档B"}, {"content": "文档C"}]
-    list_b = [{"content": "文档B"}, {"content": "文档D"}, {"content": "文档A"}]
-    fused = rrf_fuse([list_a, list_b], k=60)
-    # 文档A: 1/60 + 1/62, 文档B: 1/61 + 1/60 → 文档B 分数最高（两路都靠前）
-    assert fused[0]["content"] == "文档B"
-    assert fused[1]["content"] == "文档A"
+    list_a = [
+        {"id": "a", "text": "文档A"},
+        {"id": "b", "text": "文档B"},
+        {"id": "c", "text": "文档C"},
+    ]
+    list_b = [
+        {"id": "b", "text": "文档B"},
+        {"id": "d", "text": "文档D"},
+        {"id": "a", "text": "文档A"},
+    ]
+    fused = _rrf_fuse([list_a, list_b])
+    # 文档A: 1/61 + 1/63, 文档B: 1/62 + 1/61 → 文档B 分数最高（两路都靠前）
+    assert fused[0]["text"] == "文档B"
+    assert fused[1]["text"] == "文档A"
     # 各分数应为两路之和
-    assert fused[0]["rrf_score"] > fused[1]["rrf_score"]
+    assert fused[0]["score"] > fused[1]["score"]
 
 
 def test_rrf_empty_lists():
     """空路列表 → 空结果"""
-    assert rrf_fuse([]) == []
-    assert rrf_fuse([[], []]) == []
-
-
-def test_rrf_empty_content_skipped():
-    """content 为空的项被跳过"""
-    items = [{"content": ""}, {"content": "有效文档"}]
-    fused = rrf_fuse([items])
-    assert len(fused) == 1
-    assert fused[0]["content"] == "有效文档"
+    assert _rrf_fuse([]) == []
+    assert _rrf_fuse([[], []]) == []
 
 
 # ============================================================
-# BM25 测试（需要 jieba + rank_bm25，不需要 Infinity/Neo4j）
+# BM25 测试（需要 jieba + rank_bm25，不需要 PG/Neo4j）
 # ============================================================
 
 def test_tokenize_chinese():

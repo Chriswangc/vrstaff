@@ -37,7 +37,6 @@
     这条判据钉死。两条都要: 只有一条时, 另一条退化时没人会发现。
 """
 
-import sqlite3
 from typing import Annotated, TypedDict
 
 from langchain_core.runnables import RunnableLambda, RunnableSequence
@@ -45,12 +44,32 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 
 
-def _node_rows(db_path) -> list[dict]:
-    conn = sqlite3.connect(db_path)
-    conn.row_factory = sqlite3.Row
+def _node_rows() -> list[dict]:
+    """读出全部 kind='node' 的 span。
+
+    ⚠️ 切片 5.5: 读行走 dbx 适配层（行对象同时支持 row[0] 与 row["col"]），
+       SQLite 时代的 `conn.row_factory = sqlite3.Row` 在 PG 下**不存在**
+       ⇒ 删掉那行（dbx 永远返回自造的 Row）。
+    """
+    from app.storage import dbx
+
+    conn = dbx.connect()
     try:
         rows = conn.execute(
             "SELECT run_id, name, duration_ms, meta FROM agent_traces WHERE kind='node'"
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def _tool_rows() -> list[dict]:
+    from app.storage import dbx
+
+    conn = dbx.connect()
+    try:
+        rows = conn.execute(
+            "SELECT kind, name FROM agent_traces WHERE kind='tool'"
         ).fetchall()
         return [dict(r) for r in rows]
     finally:
@@ -63,14 +82,14 @@ def _node_rows(db_path) -> list[dict]:
 
 
 class TestNestedChainDedup:
-    def _handler(self, db_path):
+    def _handler(self):
         from app.observability.tracer import TraceCallbackHandler
 
-        return TraceCallbackHandler(thread_id="t1", run_id="run_dedup", db_path=str(db_path))
+        return TraceCallbackHandler(thread_id="t1", run_id="run_dedup")
 
-    def test_same_name_nested_chain_writes_one_row(self, tmp_path):
+    def test_same_name_nested_chain_writes_one_row(self, trace_db):
         """⭐ 核心: 节点自身 + 两层同名内层链 → 只写 1 行。"""
-        h = self._handler(tmp_path / "t.db")
+        h = self._handler()
 
         # 节点自身的链(顶层, 无父)
         h.on_chain_start({}, {}, run_id="r1", metadata={"langgraph_node": "alpha"})
@@ -84,7 +103,7 @@ class TestNestedChainDedup:
         h.on_chain_end({}, run_id="r2", parent_run_id="r1")
         h.on_chain_end({}, run_id="r1")
 
-        rows = _node_rows(tmp_path / "t.db")
+        rows = _node_rows()
         assert len(rows) == 1, (
             f"同一次节点执行写了 {len(rows)} 行(应为 1 行): "
             f"{[(r['name'], r['duration_ms']) for r in rows]} —— "
@@ -92,12 +111,12 @@ class TestNestedChainDedup:
         )
         assert rows[0]["name"] == "alpha"
 
-    def test_different_name_nested_chain_is_still_recorded(self, tmp_path):
+    def test_different_name_nested_chain_is_still_recorded(self, trace_db):
         """
         ⭐ 不能"过度去重": 父链是**别的**节点(子图/别的节点名)时,
         那是一次不同的节点执行, 必须照记。
         """
-        h = self._handler(tmp_path / "t.db")
+        h = self._handler()
 
         h.on_chain_start({}, {}, run_id="r1", metadata={"langgraph_node": "alpha"})
         h.on_chain_start({}, {}, run_id="r2", parent_run_id="r1",
@@ -105,34 +124,34 @@ class TestNestedChainDedup:
         h.on_chain_end({}, run_id="r2", parent_run_id="r1")
         h.on_chain_end({}, run_id="r1")
 
-        rows = _node_rows(tmp_path / "t.db")
+        rows = _node_rows()
         names = sorted(r["name"] for r in rows)
         assert names == ["alpha", "beta"], (
             f"不同名的嵌套链被误去重了: {names} —— "
             "那样会把真实的另一次节点执行从大盘里抹掉"
         )
 
-    def test_top_level_node_is_recorded(self, tmp_path):
+    def test_top_level_node_is_recorded(self, trace_db):
         """没有父链的节点必须照记(去重不能把正常节点吃掉)。"""
-        h = self._handler(tmp_path / "t.db")
+        h = self._handler()
         h.on_chain_start({}, {}, run_id="r1", metadata={"langgraph_node": "alpha"})
         h.on_chain_end({}, run_id="r1")
 
-        rows = _node_rows(tmp_path / "t.db")
+        rows = _node_rows()
         assert len(rows) == 1, f"顶层节点没被记录: {rows}"
 
-    def test_node_span_carries_span_version(self, tmp_path):
+    def test_node_span_carries_span_version(self, trace_db):
         """
         节点 span 必须带 meta.span_version —— 用来把"去重后"的新行与
         "去重前"的历史行分开(历史行没有这个标记)。
         """
         import json
 
-        h = self._handler(tmp_path / "t.db")
+        h = self._handler()
         h.on_chain_start({}, {}, run_id="r1", metadata={"langgraph_node": "alpha"})
         h.on_chain_end({}, run_id="r1")
 
-        rows = _node_rows(tmp_path / "t.db")
+        rows = _node_rows()
         assert rows, "没有节点 span"
         meta = json.loads(rows[0]["meta"] or "{}")
         assert meta.get("span_version") == 2, (
@@ -140,21 +159,14 @@ class TestNestedChainDedup:
             "聚合时无法区分'去重前'与'去重后'的行"
         )
 
-    def test_tool_span_is_not_affected(self, tmp_path):
+    def test_tool_span_is_not_affected(self, trace_db):
         """工具 span 不受影响 —— 去重只针对节点链。"""
-        h = self._handler(tmp_path / "t.db")
+        h = self._handler()
         h.on_tool_start({}, "{}", run_id="t1", name="search_code_tool")
         h.on_tool_end("ok", run_id="t1")
 
-        conn = sqlite3.connect(tmp_path / "t.db")
-        conn.row_factory = sqlite3.Row
-        try:
-            rows = conn.execute(
-                "SELECT kind, name FROM agent_traces WHERE kind='tool'"
-            ).fetchall()
-        finally:
-            conn.close()
-        assert len(rows) == 1, f"工具 span 被去重误伤了: {[dict(r) for r in rows]}"
+        rows = _tool_rows()
+        assert len(rows) == 1, f"工具 span 被去重误伤了: {rows}"
 
 
 # ============================================================
@@ -167,7 +179,7 @@ class _State(TypedDict):
     out: str
 
 
-def test_real_graph_node_writes_one_span_per_execution(tmp_path):
+def test_real_graph_node_writes_one_span_per_execution(trace_db):
     """
     真实图路径: 节点内部是一条 RunnableSequence —— LangGraph 会把节点的
     metadata 传给内部每一条链, 于是产生"同名嵌套链"。
@@ -194,15 +206,14 @@ def test_real_graph_node_writes_one_span_per_execution(tmp_path):
     builder.add_edge("beta", END)
     graph = builder.compile()
 
-    db = tmp_path / "graph.db"
-    handler = TraceCallbackHandler(thread_id="t1", run_id="run_graph", db_path=str(db))
+    handler = TraceCallbackHandler(thread_id="t1", run_id="run_graph")
 
     graph.invoke(
         {"messages": [], "out": ""},
         config={"callbacks": [handler]},
     )
 
-    rows = _node_rows(db)
+    rows = _node_rows()
     assert rows, "真实图路径一个节点 span 都没写 —— 守卫本身失效"
 
     by_name: dict[str, int] = {}

@@ -128,9 +128,9 @@ def test_run_id_is_the_one_used_for_writing_spans():
 
     real_set_ctx = tracer_mod.set_trace_context
 
-    def _spy_set_ctx(run_id, thread_id="", db_path=None):
+    def _spy_set_ctx(run_id, thread_id=""):
         captured["ctx_run_id"] = run_id
-        return real_set_ctx(run_id, thread_id, db_path)
+        return real_set_ctx(run_id, thread_id)
 
     graph = _fake_graph_with_done()
     with patch.object(chat, "_get_graph_for_stream", return_value=graph), \

@@ -1,76 +1,100 @@
 """
 ================================================================
-测试: RERANK_TOP_N 配置化 (性能深度包 TDD)
+测试: 重排预算（活路径 = app/kernel/knowledge.py::_rerank）
 ================================================================
 背景:
-  hybrid_retrieve 对 RRF 融合后的全部 20 个候选跑 CPU cross-encoder
-  重排 (1-4s, 全部发生在答案 LLM 开始之前, 直接计入 TTFT)。
-  重排 top_n 收紧到可配置的 10: 精排只对进入 prompt 的头部候选有意义,
-  尾部候选本来就会被 top_k 截掉。
+  旧的 `hybrid_retrieve` 对 RRF 融合后的全部 20 个候选跑 CPU cross-encoder
+  重排 (1-4s, 全部发生在答案 LLM 开始之前, 直接计入 TTFT) ⇒ 重排 top_n
+  收紧到 10: 精排只对进入 prompt 的头部候选有意义, 尾部候选本来就会被
+  top_k 截掉。
 
 不变量:
-  1. settings.RERANK_TOP_N 存在且默认 10 (config 是唯一可调面)
-  2. hybrid_retrieve 的重排调用读取该配置 (不再是 len(fused))
-  3. 传更小的值时只重排头部候选, 结果仍按重排分排序
-================================================================
+  1. 重排的预算 = **结果预算**（top_k）—— 不许拿候选总数去跑 cross-encoder;
+  2. 更小的预算 ⇒ 只对头部候选打分, 结果仍按重排分排序;
+  3. 结果条数 = 预算（不许超出）。
+
+⚠️ 2026-12-10 (切片 5): 原来本文件守的是 `settings.RERANK_TOP_N`
+   （默认 10）被 `graph_rag.hybrid_retrieve` 读取 —— 那个模块随 Milvus 一起
+   退役 ⇒ 活路径 `knowledge._rerank` 的 top_n 取自**调用方的结果预算**
+   （`search_documents(top_k=...)`）。
+
+   ⇒ `settings.RERANK_TOP_N` **现在没有任何生产调用方**（它成了未接线的配置，
+     已登记在交付报告里）。本文件改守活路径真正成立的那条不变量：
+     **重排预算 = 结果预算**。
 """
 
-import os
-import sys
-from unittest.mock import MagicMock
-
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+import pytest
 
 
-def test_settings_have_rerank_top_n_default():
-    from app.config import settings
+@pytest.fixture
+def wired(monkeypatch):
+    """把重排替身接到活路径上（真重排会加载数百 MB 权重，绝不能真跑）。"""
+    import app.retrieval.reranker as rr
 
-    assert settings.RERANK_TOP_N == 10, (
-        "RERANK_TOP_N 必须存在且默认 10 (重排只对进入 prompt 的头部候选有意义)"
+    seen: dict = {}
+
+    def _spy(query, documents, top_n=None):
+        seen["query"] = query
+        seen["n_texts"] = len(documents)
+        seen["top_n"] = top_n
+        # 真实重排器只返回 top_n 条（top_n 就是它的算力预算）
+        picked = min(len(documents), top_n or len(documents))
+        return [
+            {"index": i, "relevance_score": 1.0 - i * 0.001}
+            for i in range(picked)
+        ]
+
+    monkeypatch.setattr(rr, "rerank", _spy)
+    return seen
+
+
+def _candidates(n: int) -> list[dict]:
+    return [
+        {"id": f"d1_chunk_{i}", "text": f"c{i}", "score": 0.1, "doc_id": "d1", "title": "t"}
+        for i in range(n)
+    ]
+
+
+@pytest.mark.parametrize("top_k", [1, 3, 5])
+def test_rerank_budget_equals_the_result_budget(wired, top_k):
+    """⭐ 重排的 top_n 必须取**结果预算**，不是候选总数。
+
+    为什么: 候选有 20 条、结果只要 5 条 ⇒ 拿 20 当预算就是白烧 4 倍算力，
+    而这段算力**全部计入 TTFT**（答案 LLM 开始之前）。
+    """
+    from app.kernel.knowledge import _rerank
+
+    out = _rerank("q", _candidates(15), top_k)
+
+    assert wired["top_n"] == top_k, (
+        f"重排 top_n 应取结果预算 top_k={top_k}, 实际 {wired['top_n']}"
+    )
+    assert wired["n_texts"] > top_k, (
+        "测试前提不成立: 候选数应大于预算, 否则断言无区分度"
+    )
+    assert len(out) == top_k, f"结果条数应等于预算 {top_k}, 实际 {len(out)}"
+
+
+def test_search_documents_passes_its_result_budget(wired, monkeypatch):
+    """端到端: `search_documents(top_k=5)` ⇒ 重排只打分 5 条。
+
+    ⭐ 这条守的是"预算真的从入口传到重排"（中间任何一环改用别的数都会红）。
+    """
+    from app.kernel.knowledge import search_documents
+
+    from tests._retrieval_doubles import bm25_hit, make_row, wire_retrieval
+
+    wire_retrieval(
+        monkeypatch,
+        user_rows=[make_row(f"d1_chunk_{i}", f"正文{i}") for i in range(12)],
+        bm25_hits=[bm25_hit(f"b1_chunk_{i}", f"关键词{i}") for i in range(12)],
     )
 
+    result = search_documents("q", permitted_doc_ids=None, top_k=5)
 
-def _fake_store(n_chunks):
-    from unittest.mock import MagicMock
-
-    store = MagicMock()
-    store.search.side_effect = lambda collection_name="documents", query="", n_results=20, where=None: {
-        "ids": [[f"d1_chunk_{i}" for i in range(n_chunks)]],
-        "distances": [[0.1 + i * 0.01 for i in range(n_chunks)]],
-        "documents": [[f"文档内容{i}" for i in range(n_chunks)]],
-        "metadatas": [[{"doc_id": "d1", "doc_name": "测试文档"} for _ in range(n_chunks)]],
-    } if collection_name == "documents" else {
-        "ids": [[]], "distances": [[]], "documents": [[]], "metadatas": [[]],
-    }
-    return store
-
-
-def test_hybrid_retrieve_uses_configured_top_n(monkeypatch):
-    """重排调用的 top_n 必须来自 settings.RERANK_TOP_N (不再是 len(fused))"""
-    from app.config import settings
-    from app.retrieval import graph_rag
-
-    captured = {}
-
-    def _spy_rerank(q, texts, top_n=0):
-        captured["top_n"] = top_n
-        captured["n_texts"] = len(texts)
-        return [{"index": i, "relevance_score": 1.0 - i * 0.001} for i in range(len(texts))]
-
-    monkeypatch.setattr(graph_rag, "get_chroma_store", lambda: _fake_store(15))
-    monkeypatch.setattr(graph_rag, "get_bm25", lambda: MagicMock(search=lambda q, top_k=20: []))
-    monkeypatch.setattr(graph_rag, "get_neo4j_driver", lambda: MagicMock())
-    monkeypatch.setattr(graph_rag, "get_entity_neighbors_batch", lambda *a, **k: {})
-    monkeypatch.setattr(graph_rag.reranker, "rerank", _spy_rerank)
-
-    out = graph_rag.hybrid_retrieve("q", [], permitted_doc_ids=["d1"])
-
-    assert captured["n_texts"] > settings.RERANK_TOP_N, (
-        f"测试前提: 融合候选数 ({captured['n_texts']}) 应大于 top_n "
-        f"({settings.RERANK_TOP_N}), 否则断言无区分度"
+    assert wired["top_n"] == 5, (
+        f"重排预算应取入口的结果预算 5, 实际 {wired['top_n']}"
     )
-    assert captured["top_n"] == settings.RERANK_TOP_N, (
-        f"重排 top_n 应取 settings.RERANK_TOP_N={settings.RERANK_TOP_N}, "
-        f"实际 {captured['top_n']} (旧实现传 len(fused)={captured['n_texts']})"
+    assert len(result.entries) == 5, (
+        f"结果条数应等于预算 5, 实际 {len(result.entries)}"
     )
-    assert out["reranked"] is True

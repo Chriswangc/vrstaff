@@ -193,6 +193,17 @@ MUTATIONS = [
         )],
         "tests/retrieval/test_context_index_numbering_guard.py",
     ),
+    (
+        # ⭐ 2026-12-10 新增: 空结果的兜底文案被清空 ⇒ prompt 里不再有可读中文
+        #   （这条断言是本轮变异轮实测发现"没人证明"之后补上的 ⇒ 必须自证红）
+        "空结果的兜底文案被清空（prompt 里没有可读中文）",
+        "app/retrieval/context_index.py",
+        [(
+            '        return "未找到相关上下文信息。"\n',
+            '        return ""  # 变异: 兜底文案被清空\n',
+        )],
+        "tests/retrieval/test_context_index_numbering_guard.py",
+    ),
     # ---------- ⑧ 会话删除连带清 checkpoint（api/conversation.py）----------
     (
         "删除会话不清 checkpoint（挂起态残留 ⇒ 界面说删了、正文还在库里）",

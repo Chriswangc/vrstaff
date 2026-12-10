@@ -4,7 +4,6 @@
 """
 import os
 import sys
-import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -12,25 +11,40 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
-def tmp_sqlite(monkeypatch):
-    """每次测试用临时 SQLite, 隔离状态."""
-    tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
-    tmp.close()
-    from app import config
-    monkeypatch.setattr(config.settings, "SQLITE_PATH", tmp.name)
-    # 重置 conversation 的连接缓存, 强制 ensure() 重建表
-    from app.api import conversation
-    if hasattr(conversation, "_conn_mgr"):
-        conversation._conn_mgr._initialized = False
-    # 触发一次连接以创建表结构 (在 yield 之前)
+def tmp_sqlite():
+    """每次测试用**测试库**隔离状态（切片 5.5：隔离靠**换库**，不靠路径）。
+
+    ⭐ SQLite 已整体退役 ⇒ "临时 .db 文件"这个概念不存在了 ⇒ 隔离由
+      `tests/conftest.py` 在 import 期把 `os.environ["PG_DSN"]` 指到
+      `<生产库名>_test` 实现；每个用例前的 autouse `_reset_pg_data`
+      再把数据表清干净 ⇒ 本 fixture 只剩"**确认隔离仍然生效**"的职责。
+
+    ⚠️ 为什么**不能**在这里改 `settings.PG_DSN`:
+      → conftest 每个用例前后都清掉 sys.modules 里的 app.* ⇒ 打在旧
+        settings 实例上的补丁会随旧实例一起消失 ⇒ 重新 import 的
+        app.config 拿回 .env 里的生产 DSN（2026-09-29 污染事故的形态）。
+      → **环境变量**才是跨实例生效的注入点。
+
+    ⚠️ fixture 名 `tmp_sqlite` 是**历史遗留**（既有测试按它取参数），
+      语义已变成"我这次写的是哪个库"。
+    """
+    from app.api import conversation as conv
+
+    conn = conv.get_db()
+    try:
+        row = conn.execute("SELECT current_database()").fetchone()
+    finally:
+        conn.close()
+    db_name = str(row[0]) if row else ""
+    assert db_name.endswith("_test"), (
+        f"documents 的连接落在 {db_name!r} 而不是测试库 ⇒ 用例会写生产库"
+    )
+
+    # 建表已不是业务模块的职责（schema 归 Alembic）⇒ 这里只保留调用点覆盖
     from app.ingestion import ingest as ingest_mod
+
     ingest_mod._ensure_documents_table()
-    yield tmp.name
-    if os.path.exists(tmp.name):
-        try:
-            os.unlink(tmp.name)
-        except OSError:
-            pass
+    yield db_name
 
 
 # ============================================================
@@ -239,10 +253,15 @@ def test_created_at_isoformat(tmp_sqlite):
     from app.ingestion.ingest import create_document_record, get_document
     doc_id = create_document_record("t.txt", "txt", 100)
     doc = get_document(doc_id)
-    # created_at 应能解析
+    # ⭐ 切片 5.5：PG 的 timestamptz 读出来是 **datetime 对象**
+    #   （SQLite 时代那一列是 TEXT ⇒ 读出来是 ISO 字符串）
+    #   ⇒ 断言从"字符串里含 T"改成"是 datetime 且能序列化成 ISO"。
+    #   性质没变：**时间必须可解析、可序列化**。
     from datetime import datetime
-    # ISO 格式 (可能带或不带 timezone)
-    assert "T" in doc["created_at"]
-    # 至少能 parse — 去掉 timezone 部分
-    parsed = datetime.fromisoformat(doc["created_at"].replace("Z", "+00:00"))
+    created = doc["created_at"]
+    assert isinstance(created, datetime), (
+        f"created_at 应是 datetime（PG timestamptz），实际 {type(created)}"
+    )
+    assert "T" in created.isoformat(), "ISO 文本里必须有日期与时间的分隔符 T"
+    parsed = datetime.fromisoformat(created.isoformat())
     assert parsed is not None

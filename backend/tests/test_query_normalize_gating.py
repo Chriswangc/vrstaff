@@ -1,14 +1,15 @@
 r"""
 ================================================================
 模块名: test_query_normalize_gating.py
-作用: 守住 query 补全的**上下文门控** —— 数字尾号不得污染无关问题
+作用: 守住检索入口的**query 纪律** —— 不得擅自改写用户问题
 级别: L0 单元测试
 ================================================================
 
 真实 bug (10-04 全链路优化报告 P1, 2026-10-17 修复):
 
-  `_normalize_query` 曾对用户问题里**任意** 4 位数字追加 ` ERR-SYSxxxx`。
-  正则 `(?<!\w)(\d{4})(?!\w)` 会命中金额 / 年份 / 数量 / 单号里的一切四位数。
+  旧实现里的 `_normalize_query` 曾对用户问题里**任意** 4 位数字追加
+  ` ERR-SYSxxxx`。正则 `(?<!\w)(\d{4})(?!\w)` 会命中金额 / 年份 / 数量 /
+  单号里的一切四位数。
 
   可复现的失败链路:
     问「报销金额 5001 元的审批流程」
@@ -23,12 +24,49 @@ r"""
 门控的取舍 (为什么要分"漏"和"误"两个方向):
   漏补全 → 用户重打一次 "ERR-SYS5001" 即可, 可恢复
   误补全 → 答案混入不相干证据, **用户无从察觉**
-  所以门控宁可收紧, 但必须给"用户只贴了一个裸编号"留逃生口,
-  否则把主场景也堵死了。
+  所以门控宁可收紧, 但必须给"用户只贴了一个裸编号"留逃生口。
+
+⚠️ 2026-12-10 (切片 5): `_normalize_query` 随 `app/retrieval/graph_rag.py`
+   一起退役了 —— 活路径 `app/kernel/knowledge.py` **根本不做 query 改写**:
+   用户原话原样进向量路与 BM25 路。
+
+   ⇒ 本文件改写成一条**更强**的守卫: 「检索入口不得改写用户问题」。
+   为什么比原来更强: 原来的守卫只钉"不乱补前缀"（仍允许别的改写），
+   现在的守卫钉的是"**一个字都不许改**" —— 因为 BM25 匹配的是用户原话，
+   任何改写都可能把命中的词换掉（旧事故就是这么发生的）。
+   ⭐ 被删的用例: 「门控常量 `_ERROR_HINT` / `_TICKET_HINT` / `_BARE_CODE` /
+   `_BARE_TICKET` 存在」—— 那四个常量随模块一起消失，
+   它们守的是"门控开关还在"（防的是"有人把门控删了"）；
+   现在连门控都不需要了（不改写 ⇒ 没有误补全的可能）⇒ 守卫随功能同生共死。
 """
 
 import pytest
-from app.retrieval.graph_rag import _normalize_query
+
+from tests._retrieval_doubles import (
+    bm25_hit,
+    fake_reranker,
+    install_reranker,
+    make_row,
+    wire_retrieval,
+)
+
+
+@pytest.fixture
+def wired(monkeypatch):
+    """两路召回都换成会**记账 query** 的替身（并把重排也替掉）。"""
+    store, index = wire_retrieval(
+        monkeypatch,
+        user_rows=[make_row("d1_chunk_0", "文档正文")],
+        bm25_hits=[bm25_hit("d2_chunk_0", "关键词正文")],
+    )
+    install_reranker(monkeypatch, fake_reranker([1.0]))
+    return store, index
+
+
+def _search(question: str):
+    from app.kernel.knowledge import search_documents
+
+    return search_documents(question, permitted_doc_ids=None, top_k=5)
 
 
 class TestNoPollutionOnUnrelatedNumbers:
@@ -45,25 +83,29 @@ class TestNoPollutionOnUnrelatedNumbers:
             "工号 10086 是谁",  # 5 位, 本来就不匹配, 顺带钉住
         ],
     )
-    def test_unrelated_number_is_not_expanded(self, question):
-        out = _normalize_query(question)
-        assert "ERR-SYS" not in out, f"错误码污染: {question!r} → {out!r}"
-        assert " TKT-" not in out, f"工单号污染: {question!r} → {out!r}"
+    def test_unrelated_number_is_not_expanded(self, wired, question):
+        """用户问题必须**原样**进两路召回（一个字都不许加）。"""
+        _search(question)
 
-    def test_regression_amount_case_exactly(self):
+        seen = wired[0].queries + wired[1].queries
+        assert seen, "两路召回一个都没被调用 —— 用例失去意义"
+        for q in seen:
+            assert q == question, f"用户问题被改写了: {question!r} → {q!r}"
+            assert "ERR-SYS" not in q, f"错误码污染: {question!r} → {q!r}"
+            assert "TKT-" not in q, f"工单号污染: {question!r} → {q!r}"
+
+    def test_regression_amount_case_exactly(self, wired):
         """优化报告 B2 用例逐字钉住 —— 这是最初被发现的场景。"""
-        out = _normalize_query("报销金额 5001 元的审批流程是什么？")
-        assert out == "报销金额 5001 元的审批流程是什么？"
+        question = "报销金额 5001 元的审批流程是什么？"
+        _search(question)
 
-    def test_expansion_appends_never_replaces(self):
-        """补全是**追加**, 原 query 必须原样保留 (BM25 要匹配原文)。"""
-        question = "支付网关报 ERR-SYS5001 怎么处理"
-        out = _normalize_query(question)
-        assert out.startswith(question)
+        seen = wired[0].queries + wired[1].queries
+        for q in seen:
+            assert q == question
 
 
-class TestPositivePathsStillExpand:
-    """⭐ 门控不能把**主场景**堵死 —— 正向用例必须仍然补全。"""
+class TestPositivePathsStillWork:
+    """⭐ 纪律不能把**主场景**堵死 —— 用户自己写了错误码, 必须原样送进检索。"""
 
     @pytest.mark.parametrize(
         "question",
@@ -76,10 +118,16 @@ class TestPositivePathsStillExpand:
             "支付网关 code 5001",
         ],
     )
-    def test_error_context_expands(self, question):
-        out = _normalize_query(question)
-        # 已含完整 ERR-SYS5001 时不重复追加, 但结果里必须有该 token
-        assert "ERR-SYS5001" in out or " ERR-SYS" in out, f"未补全: {question!r}"
+    def test_error_context_is_passed_through(self, wired, question):
+        """用户自己写的 token 必须原样到达 BM25（BM25 靠词面命中）。"""
+        _search(question)
+
+        seen = wired[0].queries + wired[1].queries
+        for q in seen:
+            assert q == question
+        assert any("5001" in q for q in wired[1].queries), (
+            "BM25 拿到的必须是用户原话（含错误码 token）"
+        )
 
     @pytest.mark.parametrize(
         "question",
@@ -89,56 +137,55 @@ class TestPositivePathsStillExpand:
             "ticket 2024001 status",
         ],
     )
-    def test_ticket_context_expands(self, question):
-        out = _normalize_query(question)
-        assert "TKT-2024001" in out, f"未补全: {question!r}"
+    def test_ticket_context_is_passed_through(self, wired, question):
+        _search(question)
 
-    def test_bare_number_escape_hatch(self):
-        """
-        裸编号逃生口: 用户只贴了编号本身, 没有上下文可用。
-        此时补全是唯一能让检索命中的办法 —— 门控若不放行就等于废掉主场景。
-        """
-        assert "ERR-SYS5001" in _normalize_query("5001")
-        assert "TKT-2024001" in _normalize_query("2024001")
+        for q in wired[1].queries:
+            assert q == question
 
-    def test_bare_number_escape_hatch_tolerates_spaces(self):
-        """逃生口要容忍首尾空白, 否则复制来的 " 5001 " 就失效了。"""
-        assert "ERR-SYS5001" in _normalize_query("  5001  ")
+    def test_bare_number_escape_hatch(self, wired):
+        """
+        裸编号逃生口: 用户只贴了编号本身。
+        旧实现靠"补前缀"让检索命中; 现在靠**原样送进去**命中 ——
+        裸编号同样必须原样到达 BM25（否则用户贴一个编号就查不到）。
+        """
+        _search("5001")
+
+        for q in wired[1].queries:
+            assert q == "5001"
+        assert "5001" in wired[1].queries[0]
 
 
 class TestPurity:
-    def test_plain_question_untouched(self):
+    def test_plain_question_untouched(self, wired):
         q = "如何申请年假"
-        assert _normalize_query(q) == q
+        _search(q)
 
-    def test_empty_input(self):
-        assert _normalize_query("") == ""
+        for seen in wired[0].queries:
+            assert seen == q
 
-    def test_returns_str(self):
-        assert isinstance(_normalize_query("任意输入 1234"), str)
+    def test_empty_input(self, wired):
+        _search("")
+
+        for seen in wired[0].queries:
+            assert seen == ""
+
+    def test_returns_str(self, wired):
+        from app.kernel.knowledge import search_documents
+
+        result = search_documents("任意输入 1234", permitted_doc_ids=None, top_k=5)
+        assert isinstance(result.entries, list)
 
 
-class TestGatingIsActuallyWired:
+class TestGuardIsActuallyWired:
     """
     ⭐ 防"守卫本身失效"（见 AGENTS.md: 守卫失效比没有守卫更糟）。
 
-    这组断言直接读模块级的门控正则, 防止将来有人把门控常量改名/改语义后
-    守卫还在原地假装通过。
+    变异验证: 把改写退化成**无门控**版本, 断言应当失败 ——
+    没有这一步, "测试通过" 只说明当前实现碰巧对。
     """
 
-    def test_hint_patterns_are_present(self):
-        from app.retrieval import graph_rag
-
-        for attr in ("_ERROR_HINT", "_TICKET_HINT", "_BARE_CODE", "_BARE_TICKET"):
-            assert hasattr(graph_rag, attr), f"门控常量 {attr} 消失了"
-
-    def test_guard_would_fail_without_gating(self):
-        """
-        变异验证: 把 _normalize_query 退化成**无门控**版本, 断言应当失败。
-
-        没有这一步, "测试通过" 只说明当前实现碰巧对, 说明不了这道守卫
-        真能抓住 bug —— 那正是"守卫写了但抓不住东西"的典型形态。
-        """
+    def test_guard_would_fail_without_gating(self, wired):
         import re
 
         question = "报销金额 5001 元的审批流程是什么？"
@@ -149,5 +196,7 @@ class TestGatingIsActuallyWired:
         )
         # 旧行为必然污染 → 我们的守卫条件必然对它不成立
         assert "ERR-SYS" in ungated
-        # 而修好的实现必须不污染
-        assert "ERR-SYS" not in _normalize_query(question)
+        # 而活路径（不改写）必须不污染
+        _search(question)
+        seen = wired[0].queries + wired[1].queries
+        assert all("ERR-SYS" not in q for q in seen)

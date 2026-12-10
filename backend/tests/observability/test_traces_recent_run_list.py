@@ -26,30 +26,37 @@
 
 import os
 import sys
-
-import pytest
+from datetime import UTC, datetime
+from types import SimpleNamespace
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
+# ⭐ 切片 5.5: `trace_db` 夹具**统一由 `tests/conftest.py` 提供**
+#   (每次用例前后 TRUNCATE agent_traces) ⇒ 本文件**不得**再定义一份。
 
-@pytest.fixture
-def trace_db(tmp_path):
-    return str(tmp_path / "traces.db")
+#: 固定的两个时间点 (UTC) —— 用来造"有先后顺序"的运行。
+_T0 = datetime(2026, 11, 19, 10, 0, 0, tzinfo=UTC)
+_T5 = datetime(2026, 11, 19, 10, 0, 5, tzinfo=UTC)
+_T7 = datetime(2026, 11, 19, 10, 0, 7, tzinfo=UTC)
+_T1 = datetime(2026, 11, 19, 10, 0, 1, tzinfo=UTC)
+_T2 = datetime(2026, 11, 19, 10, 0, 2, tzinfo=UTC)
+_T9 = datetime(2026, 11, 19, 10, 9, 0, tzinfo=UTC)
 
 
-def _write(trace_db, run_id, *, name="node", status="ok", duration=10.0, seconds_ago=None):
-    """写一条 span。seconds_ago 用于构造有先后顺序的运行。"""
-    import sqlite3
+def _write(run_id, *, name="node", status="ok", duration=10.0, created_at=None):
+    """写一条 span。created_at 用于构造有先后顺序的运行。
 
-    from app.observability.tracer import _ensure_table
+    ⚠️ 切片 5.5: PG 的 `created_at` 是 **timestamptz** ⇒ 读出来是带时区的
+       datetime 对象（不是 SQLite 时代那种字符串）⇒ 断言改比 datetime。
+    """
+    from app.storage import dbx
 
-    _ensure_table(trace_db)
-    conn = sqlite3.connect(trace_db)
+    conn = dbx.connect()
     try:
         conn.execute(
             "INSERT INTO agent_traces (run_id, thread_id, kind, name, duration_ms,"
             " status, tokens_in, tokens_out, meta, token_source, created_at)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            " VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
             (
                 run_id,
                 "conv_1",
@@ -61,7 +68,7 @@ def _write(trace_db, run_id, *, name="node", status="ok", duration=10.0, seconds
                 0,
                 "{}",
                 "unknown",
-                seconds_ago or "2026-11-19 10:00:00",
+                created_at or _T0,
             ),
         )
         conn.commit()
@@ -73,12 +80,12 @@ def test_r1_started_at_is_the_first_span(trace_db):
     """R1: started_at = 第一条 span 的时间。"""
     from app.observability.tracer import query_recent_traces
 
-    _write(trace_db, "r1", name="intent_recognition", seconds_ago="2026-11-19 10:00:00")
-    _write(trace_db, "r1", name="supervisor", seconds_ago="2026-11-19 10:00:05")
+    _write("r1", name="intent_recognition", created_at=_T0)
+    _write("r1", name="supervisor", created_at=_T5)
 
-    row = query_recent_traces(db_path=trace_db)[0]
-    assert row["started_at"] == "2026-11-19 10:00:00", f"started_at 不对: {row}"
-    assert row["created_at"] == "2026-11-19 10:00:05", (
+    row = query_recent_traces()[0]
+    assert row["started_at"] == _T0, f"started_at 不对: {row}"
+    assert row["created_at"] == _T5, (
         f"created_at 的语义被改了 (它一直是 MAX): {row}"
     )
 
@@ -87,10 +94,10 @@ def test_r2_duration_is_the_wall_clock_span(trace_db):
     """R2: duration_ms = 最后一条 - 第一条 (毫秒)。"""
     from app.observability.tracer import query_recent_traces
 
-    _write(trace_db, "r1", seconds_ago="2026-11-19 10:00:00")
-    _write(trace_db, "r1", seconds_ago="2026-11-19 10:00:07")
+    _write("r1", created_at=_T0)
+    _write("r1", created_at=_T7)
 
-    row = query_recent_traces(db_path=trace_db)[0]
+    row = query_recent_traces()[0]
     assert row["duration_ms"] == 7000, f"duration_ms 不对: {row}"
 
 
@@ -98,10 +105,10 @@ def test_r3_status_reflects_span_errors(trace_db):
     """R3: 任一 span 报错 ⇒ status=error; 全 ok ⇒ status=ok。"""
     from app.observability.tracer import query_recent_traces
 
-    _write(trace_db, "r_ok", name="intent_recognition", seconds_ago="2026-11-19 10:00:00")
-    _write(trace_db, "r_err", name="knowledge_agent", status="error", seconds_ago="2026-11-19 10:00:01")
+    _write("r_ok", name="intent_recognition", created_at=_T0)
+    _write("r_err", name="knowledge_agent", status="error", created_at=_T1)
 
-    rows = {r["run_id"]: r for r in query_recent_traces(db_path=trace_db)}
+    rows = {r["run_id"]: r for r in query_recent_traces()}
     assert rows["r_ok"]["status"] == "ok", rows["r_ok"]
     assert rows["r_err"]["status"] == "error", rows["r_err"]
 
@@ -110,11 +117,11 @@ def test_r4_errors_count_is_unchanged(trace_db):
     """R4: errors 仍是报错 span 条数 (老字段, 语义不许动)。"""
     from app.observability.tracer import query_recent_traces
 
-    _write(trace_db, "r1", status="error", seconds_ago="2026-11-19 10:00:00")
-    _write(trace_db, "r1", status="error", seconds_ago="2026-11-19 10:00:01")
-    _write(trace_db, "r1", status="ok", seconds_ago="2026-11-19 10:00:02")
+    _write("r1", status="error", created_at=_T0)
+    _write("r1", status="error", created_at=_T1)
+    _write("r1", status="ok", created_at=_T2)
 
-    row = query_recent_traces(db_path=trace_db)[0]
+    row = query_recent_traces()[0]
     assert row["errors"] == 2, f"errors 口径变了: {row}"
 
 
@@ -122,11 +129,11 @@ def test_r5_created_at_semantics_unchanged(trace_db):
     """R5: created_at 仍是 MAX(created_at) —— 老调用方(按它排序/展示)不受影响。"""
     from app.observability.tracer import query_recent_traces
 
-    _write(trace_db, "r1", seconds_ago="2026-11-19 10:00:00")
-    _write(trace_db, "r1", seconds_ago="2026-11-19 10:09:00")
+    _write("r1", created_at=_T0)
+    _write("r1", created_at=_T9)
 
-    row = query_recent_traces(db_path=trace_db)[0]
-    assert row["created_at"] == "2026-11-19 10:09:00", f"created_at 语义被改了: {row}"
+    row = query_recent_traces()[0]
+    assert row["created_at"] == _T9, f"created_at 语义被改了: {row}"
 
 
 def test_r6_endpoint_shape_unchanged(trace_db):
@@ -142,12 +149,22 @@ def test_r6_endpoint_shape_unchanged(trace_db):
         assert c.get("/api/traces/recent").status_code == 401
 
 
-def test_r6b_snapshot_reports_degraded_instead_of_silent_empty(tmp_path):
-    """R6b: 读不出来 ⇒ degraded=true (不许把故障显示成"一次都没跑过")。"""
-    from app.observability.tracer import recent_traces_snapshot
+def test_r6b_snapshot_reports_degraded_instead_of_silent_empty(trace_db, monkeypatch):
+    """R6b: 读不出来 ⇒ degraded=true (不许把故障显示成"一次都没跑过")。
 
-    # 指向一个不可用的目录 ⇒ SQLite 打不开
-    snap = recent_traces_snapshot(db_path="Z:/nonexistent-dir/x.db")
+    ⚠️ 切片 5.5：**性质改写**。原来触发降级的方式是"指向一个不存在的目录
+    ⇒ SQLite 打不开那个文件"。PG 时代没有"库文件路径"这回事 ⇒ 改成
+    **让连接本身失败**（账本读不出来）—— 这才是线上真实会遇到的形态。
+    守的性质不变: **读不出来 ≠ 真的没有数据**, 前端必须能区分。
+    """
+    from app.observability import tracer
+
+    def _boom(*_args, **_kwargs):
+        raise RuntimeError("账本读不出来")
+
+    monkeypatch.setattr(tracer, "dbx", SimpleNamespace(connect=_boom))
+
+    snap = tracer.recent_traces_snapshot()
     assert snap["degraded"] is True, f"读不出来却没标 degraded: {snap}"
     assert snap["traces"] == []
 
@@ -159,7 +176,7 @@ def test_r6c_limit_floor_blocks_unbounded_query(monkeypatch):
 
     seen: list[int] = []
 
-    def _fake(limit=20, db_path=None):
+    def _fake(limit=20):
         seen.append(limit)
         return {"traces": [], "degraded": False}
 
@@ -191,7 +208,7 @@ def test_r8_plain_user_does_not_see_thread_ids(monkeypatch):
     }
     monkeypatch.setattr(
         traces_api, "recent_traces_snapshot",
-        lambda limit=20, db_path=None: {"traces": [dict(row)], "degraded": False},
+        lambda limit=20: {"traces": [dict(row)], "degraded": False},
     )
 
     out = traces_api.recent_traces(limit=5, user=_user())
@@ -210,7 +227,7 @@ def test_r8b_user_with_read_any_still_sees_thread_ids(monkeypatch):
     row = {"run_id": "run-1", "thread_id": "conv_abc", "status": "ok"}
     monkeypatch.setattr(
         traces_api, "recent_traces_snapshot",
-        lambda limit=20, db_path=None: {"traces": [dict(row)], "degraded": False},
+        lambda limit=20: {"traces": [dict(row)], "degraded": False},
     )
 
     out = traces_api.recent_traces(limit=5, user=_user("user:read:any"))
@@ -222,8 +239,15 @@ def test_r8b_user_with_read_any_still_sees_thread_ids(monkeypatch):
     assert source == [{"thread_id": "conv_abc"}], "脱敏必须返回新列表, 不许就地改入参"
 
 
-def test_r7_empty_db_returns_empty_list(tmp_path):
-    """R7: 查不到时返回空列表, 不抛。"""
+def test_r7_empty_db_returns_empty_list(trace_db):
+    """R7: 查不到时返回空列表, 不抛。
+
+    ⚠️ 切片 5.5：**性质改写**。原来靠"库文件不存在"（`none.db` 那个路径
+    从没被创建过）触发空列表。PG 时代"库不存在"这个前提**不成立**
+    （连的是测试库，表由 Alembic 建好）⇒ 改成等价前提
+    **「表被清空 ⇒ 没有数据」**：`trace_db` 夹具在用例前 TRUNCATE 了
+    `agent_traces` ⇒ 这正是"确实没有运行"的形态 ⇒ 返回空列表、不抛。
+    """
     from app.observability.tracer import query_recent_traces
 
-    assert query_recent_traces(db_path=str(tmp_path / "none.db")) == []
+    assert query_recent_traces() == []

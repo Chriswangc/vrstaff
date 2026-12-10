@@ -163,13 +163,15 @@ class TestTaskChatAuthorization:
 
     def test_unrecognised_status_is_rejected_not_guessed(self, tmp_db_path):
         """脏状态 (旧库残留 / 人工改库) ⇒ 409 —— 认不出就拒绝, 绝不猜成执行中。"""
-        import sqlite3
-
         from app.api.chat import _authorize_task_chat
         from fastapi import HTTPException
 
         task_id = self._task("EXECUTING", created_by="owner-1")
-        conn = sqlite3.connect(tmp_db_path)
+        # ⭐ 切片 5.5: 库底座是 PostgreSQL ⇒ 直接改库走 PG 通道
+        #   （SQLite 时代是裸 sqlite3.connect(库文件路径)）。
+        from app.storage import dbx
+
+        conn = dbx.connect()
         try:
             conn.execute("UPDATE tasks SET status = 'WEIRD' WHERE task_id = ?", (task_id,))
             conn.commit()

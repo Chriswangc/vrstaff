@@ -92,14 +92,16 @@ ALLOWED_OPT_OUT_FILES: tuple[str, ...] = (
 #: ⚠️ 2026-12-06 (切片 1 台账 F): 这份清单**随文件本身的增删而增删** ——
 #:   · graph/test_employee_nodes.py —— 随旧编排整体删除 ⇒ 条目移除;
 #:   · test_state_get_default_trap.py —— 已改写成内核版, 不再触碰扩展源
-#:     ⇒ 它不再起子进程 ⇒ 条目移除。
+#:     ⇒ 它不再起子进程 ⇒ 条目移除;
+#:   · (2026-12-10, 切片 5) test_chat_retrieval_filter.py / test_graph_rag.py /
+#:     test_graph_rag_extra.py —— 这三个文件原来测的是已退休的
+#:     `app/retrieval/graph_rag.py`; 切片 5 把它改写成「内核检索路」版本
+#:     (app.kernel.knowledge / app.retrieval.context_index),
+#:     **不再起扩展源子进程** ⇒ 按上面的判据条目移除。
 #:   判据: 清单里**只留当前真实存在、且仍会真起扩展源**的文件。
 #:   留着已删文件 ⇒ 守卫去读不存在的路径 (FileNotFoundError, 报错点离根因很远);
 #:   留着已改写的文件 ⇒ 给一条**不存在的风险**发通行证, 清单名不副实。
 FILES_WITH_LOCAL_GATE: tuple[str, ...] = (
-    "test_chat_retrieval_filter.py",
-    "test_graph_rag.py",
-    "test_graph_rag_extra.py",
     "agents/test_employee_retrieval_results_guard.py",
 )
 

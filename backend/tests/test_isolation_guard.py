@@ -1,13 +1,12 @@
 ﻿"""
 ================================================================
-测试: 测试隔离守卫 — 绝不写生产库
+测试: 测试隔离守卫 — 绝不写生产库（PostgreSQL 口径）
 ================================================================
-本文件是 2026-09-29 那次数据污染事故的**回归防线**。
+本文件是 2026-09-29 那次数据污染事故的**回归防线**（PG 化后的形态）。
 
 事故还原 (已实测确认, 非推测):
-  生产库 D:/vrstaff-data/sqlite/conversations.db 里有 478 个会话,
-  其中 455 个是孤儿 (user_id 不在 users 表), 全部由
-  test_api_auth_integration.py 的 Alice/Bob 测试会话累积而成。
+  生产库里堆了 478 个会话, 其中 455 个是孤儿 (user_id 不在 users 表),
+  全部由某个 auth 集成测试的 Alice/Bob 测试会话累积而成。
 
 根因链:
   1. conftest._reset_app_modules 每个测试前后删除 sys.modules 里的 app.*
@@ -19,13 +18,67 @@
 **漏了 _conn_mgr.reset_for_tests()** —— 而 _conn_mgr._conn_path 才是
 "我已在哪个路径建过库"的记忆。
 
-本测试不依赖业务逻辑, 只验证"测试跑完, 真库没被动过"。
+⭐⭐ 2026-10-21 实测修正（第二次同形态事故）: 隔离守卫生效时
+  .env 里的 `SQLITE_PATH=` 其实是**死配置** —— config 的派生规则
+  ("根显式设置时根是整棵树的权威") 会用 VRSTAFF_DATA_DIR 把它重算掉。
+  ⇒ 断言拿 D: 路径去比, 而测试实际用的是 C: 生产库 ⇒ **假绿**。
+
+⭐⭐⭐ 切片 5.5：隔离的**形态**变了（性质不变）
+  · SQLite 时代: 隔离 = 换**路径**（settings.SQLITE_PATH → tmp_path）
+  · PG 时代:     隔离 = 换**库**（os.environ["PG_DSN"] → <生产库名>_test）
+  ⇒ 原来那些"路径记忆 / 路径脱节 / 建表标志"在 PG 时代**换了对应物**:
+      路径记忆        → 连接串（settings.PG_DSN）与连接管理器的关系
+      建表标志        → 初始化标志（_initialized, 迁移期遗留的空操作）
+      "没写进去"      → "没提交 ⇒ 行不落库"（PG 的 autocommit=False）
+
+⭐ 与 tests/test_api_db_target_guard.py 的分工（不重复）:
+  · 本文件守**声明层**: 环境变量 / settings / 连接管理器（"声称连哪儿"）
+  · 那份守**连接事实**: 直接问连接 "current_database() 是哪个库"
+  两边都绿才叫隔离成立 —— 单看一边都可能假绿。
+
+⚠️ 绝不为了"证明没写生产库"去**查生产库** —— 那是拿生产数据做实验。
+  口径是: 连接指向测试库 ⇒ 写进去的就是测试库的。
 ================================================================
 """
 
+from __future__ import annotations
+
 import os
-import sqlite3
 from pathlib import Path
+from urllib.parse import urlsplit
+
+BACKEND_ROOT = Path(__file__).resolve().parents[1]
+
+#: 生产库 DSN 的兜底（与 backend/.env 的 PG_DSN 同口径）
+DEFAULT_PG_DSN = "postgresql://vrstaff:vrstaff@localhost:15432/vrstaff"
+
+#: 测试库名的后缀（与 tests/_pg_isolation.py::TEST_DB_SUFFIX 同口径）
+TEST_DB_SUFFIX = "_test"
+
+
+# ============================================================
+# 真值计算（纯计算, 不 stat / 不连生产库）
+# ============================================================
+
+
+def _production_pg_dsn() -> str:
+    """生产库的 DSN（从 backend/.env 读; 读不到用兜底字面量）。
+
+    ⚠️ 不能读 `os.environ["PG_DSN"]`: 测试进程里它已经被 conftest 指到
+       **测试库**了 ⇒ 拿它当"生产"就是自证（永远相等 ⇒ 永远绿）。
+    """
+    from dotenv import dotenv_values
+
+    env_path = BACKEND_ROOT / ".env"
+    raw = ""
+    if env_path.exists():
+        raw = (dotenv_values(env_path).get("PG_DSN") or "").strip()
+    return raw or DEFAULT_PG_DSN
+
+
+def _production_db_name() -> str:
+    """生产库的**库名**（凭据不回显）。"""
+    return urlsplit(_production_pg_dsn()).path.lstrip("/")
 
 
 def _live_settings():
@@ -35,214 +88,283 @@ def _live_settings():
     conftest._reset_app_modules 每个测试都会删掉 sys.modules 里的 app.*,
     顶层拿到的引用随即变成**陈旧实例**, 与 app 实际使用的实例不是同一个 ——
     于是测试断言的是"陈旧对象", 而真正建库/写库的是另一个对象,
-    表现为"单独跑绿、整文件跑红" (本次就踩了这个坑)。
+    表现为"单独跑绿、整文件跑红"。
     """
     import app.config as _cfg
+
     return _cfg.settings
 
 
-def _prod_db_path() -> Path:
-    """生产库真值。
+def _db_name_of(dsn: str) -> str:
+    """DSN 里的库名（凭据不回显）。"""
+    return urlsplit(dsn).path.lstrip("/")
 
-    ⚠️ 不能读 settings.SQLITE_PATH —— 守卫生效时它已被指向 tmp_path,
-    那样读到的就是临时库, 断言会永远成立(假绿)。必须自己算。
 
-    ⭐⚠️ 2026-10-21 实测修正: 原来只读 .env 里的 `SQLITE_PATH=`,
-    那是**死配置** —— config 的派生规则("根显式设置时根是整棵树的权威")
-    会用 VRSTAFF_DATA_DIR 把它重算掉, 所以 .env 里那条 D: 路径**根本不是**
-    实际使用的生产库。后果有两个方向:
-      ① 断言拿 D: 路径去比, 而测试实际用的是 C: 生产库 → **假绿**
-      ② `_count_rows(prod, ...)` 会对 D: 做 exists() 探测 ——
-         而 D: 是会复位的外接盘, 读操作可能**永久挂起**。
-    所以这里必须按**同一套派生规则**算出真实生产路径:
-    先看根(VRSTAFF_DATA_DIR)有没有显式设置, 有就从根派生; 没有才用
-    .env 里单独钉的 SQLITE_PATH。
+def _assert_test_database(conn, what: str) -> str:
+    """断言这条连接连的是**测试库**, 返回库名。
+
+    ⚠️ 用 `SELECT current_database()` 而不是看 settings: settings 是"声称",
+    连接是"事实" —— 隔离失效时两者会分叉, 正是要抓的那一瞬间。
     """
-    env_file = Path(__file__).resolve().parents[1] / ".env"
-    env: dict[str, str] = {}
-    if env_file.exists():
-        for raw in env_file.read_text(encoding="utf-8").splitlines():
-            line = raw.strip()
-            if not line or line.startswith("#") or "=" not in line:
-                continue
-            key, value = line.split("=", 1)
-            env[key.strip()] = value.strip()
-
-    # ① 根显式设置 → 根是权威, 路径从根派生 (与 config._derive_runtime_paths 同款)
-    root = env.get("VRSTAFF_DATA_DIR", "").rstrip("/\\")
-    if root:
-        return Path(root) / "sqlite" / "conversations.db"
-
-    # ② 根没设 → 用 .env 里单独钉的 SQLITE_PATH
-    value = env.get("SQLITE_PATH", "")
-    if value:
-        return Path(value)
-
-    # ③ .env 缺失时回落 settings —— 此时无法断言隔离, 至少给出可诊断的路径
-    return Path(_live_settings().SQLITE_PATH)
+    row = conn.execute("SELECT current_database()").fetchone()
+    actual = str(row[0]) if row else ""
+    prod = _production_db_name()
+    assert actual, f"{what} 没有连上任何库 (current_database() 为空) —— 断言会退化成假绿"
+    assert actual != prod, (
+        f"{what} 连的是**生产库** ({actual})!\n"
+        "测试会读写生产数据 —— 这正是 2026-09-28 / 2026-09-29 两次污染事故的形态。"
+    )
+    assert actual.endswith(TEST_DB_SUFFIX), (
+        f"{what} 连的库 {actual!r} 不是测试库（应以 '_test' 结尾）—— "
+        "隔离库的名字必须一眼可辨, 否则写错库时没人会发现"
+    )
+    return actual
 
 
-def _count_rows(db: Path, table: str) -> int:
-    """行数; 表/库不存在返回 -1 (区别于"存在但是 0 行")。
+# ============================================================
+# 声明层: 环境变量 / settings 指向测试库
+# ============================================================
 
-    ⚠️ execute 只接受字面量 SQL, 按表名分派 (安全门禁: 不给拼接/f-string
-    留形状); 白名单之外的表名直接拒绝。
-    ⚠️ 先判 exists 再 connect: connect 一个不存在的路径会**创建**空库文件,
-       对生产路径的探测绝不能有写副作用。
+
+def test_env_pg_dsn_is_set():
+    """⚠️ 必须 setenv, 不能只改 settings 对象。
+
+    _reset_app_modules 之后 app.config 会被**重新 import**, 新实例重新读
+    环境变量; 而 pydantic-settings 的优先级是 **环境变量 > .env** ⇒
+    只有环境变量能压住 .env 里的生产 DSN。
     """
-    if not db.exists():
-        return -1
-    conn = sqlite3.connect(db)
+    raw = os.environ.get("PG_DSN")
+    assert raw, (
+        "环境变量 PG_DSN 未设置 —— 重新 import 的 app.config "
+        "会读到 .env 里的生产 DSN"
+    )
+
+
+def test_env_pg_dsn_points_at_the_test_database():
+    """注入的 PG_DSN 必须落在**测试库**（库名以 _test 结尾, 且不是生产库）。"""
+    name = _db_name_of(os.environ["PG_DSN"])
+    prod = _production_db_name()
+    assert name != prod, (
+        f"PG_DSN 指向的库 {name!r} 就是生产库 —— 隔离完全失效, 测试会写生产数据"
+    )
+    assert name.endswith(TEST_DB_SUFFIX), (
+        f"PG_DSN 指向的库 {name!r} 不是测试库（应以 '_test' 结尾）"
+    )
+
+
+def test_settings_pg_dsn_points_at_the_test_database():
+    """settings 层也必须落在测试库。
+
+    ⚠️ 这一层单独绿没有意义（settings 只是"声称"）⇒ 事实层在
+       tests/test_api_db_target_guard.py; 两边都绿才算隔离成立。
+    """
+    name = _db_name_of(str(_live_settings().PG_DSN))
+    prod = _production_db_name()
+    assert name != prod, f"settings.PG_DSN 指向生产库 ({name}) —— 隔离失效"
+    assert name.endswith(TEST_DB_SUFFIX), f"settings.PG_DSN 指向的不是测试库 ({name})"
+
+
+def test_settings_and_env_agree_on_the_database():
+    """settings 与环境变量必须指向**同一个库**。
+
+    ⚠️ 为什么要这条: 两边分叉意味着"重新 import 一次就漂到别的库" ——
+       2026-09-29 那次事故就是这个形态（patch 打在旧实例上, 新实例读 .env）。
+    """
+    env_name = _db_name_of(os.environ["PG_DSN"])
+    set_name = _db_name_of(str(_live_settings().PG_DSN))
+    assert env_name == set_name, (
+        f"环境变量指向 {env_name!r} 而 settings 指向 {set_name!r} —— "
+        "两者分叉 ⇒ 重新 import 的 app.config 会漂到别的库"
+    )
+
+
+# ============================================================
+# 连接管理器: 不得再有"路径记忆", 必须走统一收口
+# ============================================================
+
+
+def test_connection_manager_has_no_database_memory():
+    """⭐ 路径记忆随 SQLite 一起退役了 —— 不许把它带回来。
+
+    旧形态: `_ConnMgr._conn_path` 记着"我已在哪个路径建过库"
+    ⇒ 拿到临时路径也认为"建过了" ⇒ 跳过建表并继续用旧(可能是生产)路径
+    ⇒ **2026-09-29 污染事故的根因**。
+    ⇒ PG 时代的对应物是"连接串" ⇒ 连接管理器上不许再出现
+       "钉死一个库"的属性。
+    """
+    from app.api import conversation as conv
+
+    for attr in ("_conn_path", "_db_path", "_sqlite_path"):
+        assert not hasattr(conv._conn_mgr, attr), (
+            f"连接管理器上又长出了 {attr!r} —— 路径记忆已随 SQLite 退役, "
+            "把它带回来就等于把 2026-09-29 那次污染事故的根因请回来"
+        )
+
+
+def test_connection_manager_delegates_to_the_storage_layer(monkeypatch):
+    """连接必须由 `app.storage.dbx` 统一收口 —— 不许自己开连接。
+
+    ⚠️ 为什么: 适配层是"占位符翻译 / 异常分类 / 池归还"的唯一收口点;
+       绕开它 = 绕开池 = 泄漏连接 + SQL 方言分叉。
+    """
+    from app.api import conversation as conv
+    from app.storage import dbx
+
+    calls: list[str] = []
+    original = dbx.connect
+
+    def _spy(*args, **kwargs):  # type: ignore[no-untyped-def]
+        calls.append("connect")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(dbx, "connect", _spy)
+    conn = conv._conn_mgr.connect()
     try:
-        if table == "conversations":
-            return conn.execute("SELECT COUNT(*) FROM conversations").fetchone()[0]
-        if table == "messages":
-            return conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0]
-        if table == "documents":
-            return conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
-        if table == "users":
-            return conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
-        raise ValueError(f"未登记的表名: {table}")
-    except sqlite3.OperationalError:
-        return -1
+        assert calls, "连接管理器没有走 dbx.connect() ⇒ 绕开了统一收口"
     finally:
         conn.close()
 
 
-# ============================================================
-# 守卫自身: 测试期间 SQLITE_PATH 必须指向临时库
-# ============================================================
+def test_connection_manager_reset_clears_the_flag():
+    """reset_for_tests() 必须把初始化标志清回 False。
 
-def test_isolation_guard_redirects_sqlite_to_tmp(tmp_path):
-    """守卫生效时, _live_settings().SQLITE_PATH 必须在 tmp_path 下"""
-    assert str(_live_settings().SQLITE_PATH).startswith(str(tmp_path)), (
-        f"守卫未生效: SQLITE_PATH={_live_settings().SQLITE_PATH} 不在 tmp_path={tmp_path} 内, "
-        "测试会写入生产库。"
-    )
-
-
-def test_isolation_guard_sets_env_var():
-    """⚠️ 必须 setenv, 不能只改 settings 对象。
-
-    _reset_app_modules 之后 app.config 会被**重新 import**, 新实例走
-    load_dotenv 读 .env; 环境变量优先级高于 .env, 所以只有 setenv 能压住它。
+    ⚠️ PG 时代 schema 归 Alembic, 这个标志已是迁移期遗留 ⇒ 但它仍是
+       连接管理器"状态"的唯一记忆 ⇒ 重置不干净 = 状态残留。
     """
-    assert os.environ.get("SQLITE_PATH"), (
-        "环境变量 SQLITE_PATH 未设置 —— 重新 import 的 app.config "
-        "会读到 .env 里的生产路径"
+    from app.api import conversation as conv
+
+    conv._conn_mgr._initialized = True
+    conv._conn_mgr.reset_for_tests()
+    assert conv._conn_mgr._initialized is False, (
+        "reset_for_tests() 没把 _initialized 清回 False ⇒ 状态残留"
     )
-
-
-def test_connection_manager_knows_tmp_path():
-    """⚠️ _conn_mgr 必须已重置 —— 否则它记着"已在生产路径建过库",
-    拿到临时路径也认为"建过了"而跳过 CREATE TABLE, 继续用旧路径。"""
-    from app.api import conversation
-
-    assert conversation._conn_mgr._conn_path is None, (
-        f"_conn_mgr._conn_path 未重置: {conversation._conn_mgr._conn_path} —— "
-        "它会跳过建表并继续使用旧(可能是生产)路径"
-    )
-
-
-def test_connection_manager_initialized_flag_reset():
-    """_initialized 也必须为 False, 否则首次连接不会建表"""
-    from app.api import conversation
-
-    assert conversation._conn_mgr._initialized is False, (
-        "_conn_mgr._initialized 未重置 —— 首次连接会跳过建表"
-    )
-
-
-def test_db_file_actually_created_in_tmp(tmp_path):
-    """守卫必须让连接真的落到临时文件上"""
-    from app.api import conversation
-
-    conversation.ensure_db()
-    assert Path(_live_settings().SQLITE_PATH).exists()
-    assert str(_live_settings().SQLITE_PATH).startswith(str(tmp_path))
 
 
 # ============================================================
-# 核心防线: 写操作只落在临时库
+# 核心防线: 写操作只落在测试库
 # ============================================================
 
-def test_writing_conversation_does_not_touch_prod_db():
-    """⭐ 本文件最重要的一条: 模拟"测试里建会话", 断言生产库行数不变。"""
-    prod = _prod_db_path()
-    before = _count_rows(prod, "conversations")
 
-    # 走真实代码路径 (与 chat.py 调用方式一致)
+def test_writing_conversation_lands_in_the_test_database():
+    """⭐ 本文件最重要的一条: 建会话必须落在测试库, 且**真的落库**。
+
+    ⚠️ "没写进生产库"不能靠"去查生产库"来证明 ⇒ 口径是:
+       连接指向测试库 ⇒ 写进去的就是测试库的。
+    """
     from app.api.conversation import ensure_conversation
+    from app.storage import dbx
 
     ensure_conversation("isolation_probe_conv", "隔离探针", user_id="probe_user")
 
-    after = _count_rows(prod, "conversations")
-    assert before == after, (
-        f"生产库被写入了! conversations 行数 {before} → {after} (db={prod})。"
-        "测试隔离失效。"
-    )
+    conn = dbx.connect()
+    try:
+        _assert_test_database(conn, "写入后的连接")
+        row = conn.execute(
+            "SELECT id FROM conversations WHERE id = ?", ("isolation_probe_conv",)
+        ).fetchone()
+        assert row is not None, (
+            "探针行没写进去 —— '没污染生产库'可能只是因为**根本没写** ⇒ "
+            "本文件会退化成'永远通过'的假绿"
+        )
+    finally:
+        conn.close()
 
-    # 同时确认临时库里确实写进去了 —— 否则"没污染"是因为根本没写
-    assert _count_rows(Path(_live_settings().SQLITE_PATH), "conversations") >= 1, (
-        "临时库里没有记录 —— 测试可能根本没执行到写入, "
-        "本文件会退化成'永远通过'的假绿"
-    )
 
+def test_writing_message_lands_in_the_test_database():
+    """消息写入同样必须落在测试库。
 
-def test_writing_message_does_not_touch_prod_db():
-    """消息写入同样不得碰生产库"""
-    prod = _prod_db_path()
-    before_msgs = _count_rows(prod, "messages")
-    before_convs = _count_rows(prod, "conversations")
-
+    ⚠️ messages 有外键 → 先建会话; 并且要断言**两条**消息都在（提交了）。
+    """
     from app.api.conversation import ensure_conversation, save_message
+    from app.storage import dbx
 
     ensure_conversation("isolation_probe_conv2", "隔离探针2", user_id="probe_user")
     save_message("isolation_probe_conv2", "m1", "user", "探针消息")
     save_message("isolation_probe_conv2", "m2", "assistant", "探针回复")
 
-    assert _count_rows(prod, "messages") == before_msgs, "生产库 messages 被写入"
-    assert _count_rows(prod, "conversations") == before_convs, "生产库 conversations 被写入"
-
-
-def test_users_table_also_isolated():
-    """users 表走 admin.py 的独立连接, 必须同样被守卫覆盖"""
-    prod = _prod_db_path()
-    before = _count_rows(prod, "users")
-
-    from app.api.admin import _conn, _ensure_tables
-
-    _ensure_tables()
-    conn = _conn()
+    conn = dbx.connect()
     try:
+        _assert_test_database(conn, "写入消息后的连接")
+        rows = conn.execute(
+            "SELECT id FROM messages WHERE conversation_id = ? ORDER BY id",
+            ("isolation_probe_conv2",),
+        ).fetchall()
+        assert len(rows) == 2, (
+            f"只读到 {len(rows)} 条消息（应为 2）⇒ 有一轮没提交 ⇒ "
+            "'没污染生产库'可能只是因为**根本没写进去**"
+        )
+    finally:
+        conn.close()
+
+
+def test_users_table_write_lands_in_the_test_database():
+    """users 表走 admin.py 的独立连接, 必须同样落在测试库。
+
+    ⚠️ 2026-09-29 的事故就是 users 表被测试会话污染 ⇒ 这条不能少。
+    """
+    from app.api import admin as admin_mod
+    from app.storage import dbx
+
+    conn = admin_mod._conn()
+    try:
+        _assert_test_database(conn, "app.api.admin._conn()")
         conn.execute(
-            "INSERT OR IGNORE INTO users (id, username, password_hash, created_at) "
-            "VALUES (?, ?, ?, ?)",
-            ("isolation_probe_user", "probe_u", "x", "2026-01-01"),
+            "INSERT INTO users (id, username, password_hash, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (
+                "isolation_probe_user",
+                "isolation_probe_u",
+                "x",
+                "2026-01-01T00:00:00+00:00",
+                "2026-01-01T00:00:00+00:00",
+            ),
         )
         conn.commit()
     finally:
         conn.close()
 
-    assert _count_rows(prod, "users") == before, "生产库 users 被写入"
+    conn = dbx.connect()
+    try:
+        row = conn.execute(
+            "SELECT id FROM users WHERE id = ?", ("isolation_probe_user",)
+        ).fetchone()
+        assert row is not None, "探针用户没写进测试库 ⇒ users 表的写入路径没被覆盖"
+    finally:
+        conn.close()
 
 
-def test_documents_table_also_isolated():
-    """documents 表历史上出过整表清空生产库的事故(2026-09-28), 一并守住"""
-    prod = _prod_db_path()
-    before = _count_rows(prod, "documents")
+def test_documents_table_write_lands_in_the_test_database():
+    """documents 表历史上出过整表清空生产库的事故(2026-09-28), 一并守住。
 
-    from app.ingestion.ingest import _ensure_documents_table
+    ⚠️ PG 时代 schema 归 Alembic ⇒ 这里守的是"**写入落点**"，
+       不是"建表"（建表已不是业务模块的职责）。
+    """
+    from app.ingestion.ingest import create_document_record
+    from app.storage import dbx
 
-    _ensure_documents_table()
+    doc_id = create_document_record("isolation_probe.txt", "txt", 10)
 
-    assert _count_rows(prod, "documents") == before, "生产库 documents 被写入"
+    conn = dbx.connect()
+    try:
+        _assert_test_database(conn, "写入文档后的连接")
+        row = conn.execute(
+            "SELECT id FROM documents WHERE id = ?", (doc_id,)
+        ).fetchone()
+        assert row is not None, "探针文档没写进测试库 ⇒ documents 的写入路径没被覆盖"
+    finally:
+        conn.close()
 
 
-def test_under_test_path_is_not_production():
+def test_under_test_database_is_not_production():
     """兜底: 测试正在使用的库, 必须不是生产库。"""
-    prod = _prod_db_path()
-    tmp = Path(_live_settings().SQLITE_PATH)
-    assert str(tmp) != str(prod), (
-        f"测试正在使用生产库! tmp={tmp} prod={prod} —— 这是最严重的隔离失效"
+    from app.storage import dbx
+
+    conn = dbx.connect()
+    try:
+        actual = _assert_test_database(conn, "app.storage.dbx.connect()")
+    finally:
+        conn.close()
+    prod = _production_db_name()
+    assert actual != prod, (
+        f"测试正在使用生产库! 测试库={actual} 生产库={prod} —— 这是最严重的隔离失效"
     )

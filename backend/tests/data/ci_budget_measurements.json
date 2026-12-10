@@ -14,14 +14,15 @@
     "   刷新后的值 = 该轮实测 ⇒ 所以「比上轮低」是合法的（机器变快）⇒ 不会造成永久红。",
     "⚠️ 守卫: backend/tests/test_ci_timeout_budget_backfill_guard.py"
   ],
-  "measured_baseline_seconds": 214.8,
-  "measured_per_entry_seconds": 9.38,
-  "measured_entries": 117,
+  "measured_baseline_seconds": 1397.9,
+  "measured_per_entry_seconds": 32.32,
+  "measured_entries": 101,
   "measured_shard_seconds": [
-    677.5,
-    636.1
+    1401.3,
+    1675.4,
+    1586.6
   ],
-  "measured_at_commit": "4-4c-working",
-  "measured_at": "2026-12-07",
-  "source": "C:/Users/王海彬/AppData/Local/Temp/vrstaff_wall_c0.json, C:/Users/王海彬/AppData/Local/Temp/vrstaff_wall_c1.json"
+  "measured_at_commit": "2bf4a28",
+  "measured_at": "2026-12-10",
+  "source": "backend/runner.temp/wall3_c0.json, backend/runner.temp/wall3_c1.json, backend/runner.temp/wall3_c2.json"
 }

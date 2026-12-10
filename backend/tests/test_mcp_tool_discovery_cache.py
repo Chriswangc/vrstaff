@@ -126,13 +126,21 @@ def test_probe_table_stores_only_the_conclusion():
       留**探活结论**（server_id / status / status_detail / probed_at）。
     ⚠️ 为什么重要：一旦库里也存一份 server 定义（配置 / 工具清单），
       就会出现**两份真相** ⇒ 迟早漂 ⇒ 界面显示的和实际跑的不是同一个 server。
-    """
-    from app.api.extensions import _conn, _ensure_probe_table
 
-    _ensure_probe_table()
+    ⭐ 切片 5.5：schema 归 **Alembic** 唯一管 ⇒ 产品代码里不再有
+      `_ensure_probe_table()`（建表函数）⇒ 这条守卫改成**直接读真库的列**，
+      断言的仍然是"库里只有结论那几列"这条性质。
+    """
+    from app.api.extensions import _conn
+
     conn = _conn()
     try:
-        cols = [r[1] for r in conn.execute("PRAGMA table_info(extension_probes)")]
+        rows = conn.execute(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_name = 'extension_probes'"
+        ).fetchall()
     finally:
         conn.close()
+    cols = {str(r[0]) for r in rows}
+    assert cols, "extension_probes 表不存在 —— 测试库没跑 Alembic 迁移"
     assert set(cols) == {"server_id", "status", "status_detail", "probed_at"}, cols

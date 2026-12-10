@@ -1,5 +1,36 @@
-﻿"""ingestion/ingest.py 单元测试 — _write_to_graph, delete, rebuild_bm25, run_ingest"""
+﻿"""ingestion/ingest.py 单元测试 — _write_to_graph, delete, rebuild_bm25, run_ingest
+
+背景（切片 5 后的新契约）
+----------------------------------------------------------------
+本文件守的是**新向量契约**下的不变式:
+  · 用户文档写进 **(激活包, user_documents)**，删除时按同一坐标删；
+  · BM25 重建从 **(pack_id, collection)** 读回**行式**结果
+    （`{"id", "document", "distance", "metadata"}`，正文键是 `document`）。
+
+旧契约（Milvus/Chroma）退役的原因: 集合名是拼出来的
+（`<pack>__user_documents`），写侧写全局 `documents`、检索读包级集合
+⇒ 写读口径不一致。新契约把定位单位改成两列，写删两侧坐标必须一致。
+
+⭐ patch 点: `ingest.get_vector_store`（模块级 import）。
+"""
+
 from unittest.mock import MagicMock, patch
+
+from app.storage.ports import COLLECTION_FAQS, COLLECTION_USER_DOCUMENTS
+
+
+def _row(row_id: str, text: str) -> dict:
+    """构造一行**行式**向量结果（生产 `get_all` 的形状）。
+
+    ⚠️ 正文键是 `document`（旧 Chroma 的 `text` 已退役）—— 生产
+    `_rebuild_bm25` 读的就是 `doc.get("document")`。
+    """
+    return {
+        "id": row_id,
+        "document": text,
+        "distance": 0.0,
+        "metadata": {"doc_id": row_id},
+    }
 
 
 def _fake_strategy(texts: list[str]) -> MagicMock:
@@ -72,15 +103,16 @@ def test_find_label_returns_label_or_none():
 
 
 def test_rebuild_bm25():
-    """_rebuild_bm25 reads from chroma_store, builds BM25, saves to disk."""
+    """_rebuild_bm25 从向量库读回两集合文本, builds BM25, saves to disk."""
     from app.ingestion import ingest
     mock_store = MagicMock()
+    # ⚠️ 调用顺序 = 生产循环顺序: (COLLECTION_FAQS, COLLECTION_USER_DOCUMENTS)
     mock_store.get_all.side_effect = [
-        [{"id": "f1", "text": "FAQ1 content"}],
-        [{"id": "d1", "text": "Doc1 content"}, {"id": "d2", "text": "Doc2"}],
+        [_row("f1", "FAQ1 content")],
+        [_row("d1", "Doc1 content"), _row("d2", "Doc2")],
     ]
     mock_bm25 = MagicMock()
-    with patch.object(ingest, "get_chroma_store", return_value=mock_store), \
+    with patch.object(ingest, "get_vector_store", return_value=mock_store), \
          patch.object(ingest, "BM25Index", return_value=mock_bm25), \
          patch("builtins.print"):  # suppress progress prints
         ingest._rebuild_bm25()
@@ -104,6 +136,34 @@ def test_rebuild_bm25():
     mock_bm25.save.assert_called_once()
 
 
+def test_rebuild_bm25_reads_the_two_user_scoped_collections():
+    """⭐ 重建必须按 **(pack_id, collection)** 两列读回, 且读的是用户文档 + FAQ。
+
+    旧契约读的是集合名（faqs / documents）; 新契约两列定位。
+    写读口径不一致（写 user_documents、读别的集合）⇒ 用户导入的文档
+    在关键词检索里召不回, 且没有任何报错。
+    """
+    from app.ingestion import ingest
+
+    seen: list[tuple] = []
+    mock_store = MagicMock()
+    mock_store.get_all.side_effect = lambda pack_id, collection: (
+        seen.append((pack_id, collection)) or [_row("f1", "FAQ1 content")]
+    )
+    mock_bm25 = MagicMock()
+    with patch.object(ingest, "get_vector_store", return_value=mock_store), \
+         patch.object(ingest, "BM25Index", return_value=mock_bm25), \
+         patch("builtins.print"):
+        ingest._rebuild_bm25()
+
+    from app.packs.runtime import active_pack_id
+
+    assert seen == [
+        (active_pack_id(), COLLECTION_FAQS),
+        (active_pack_id(), COLLECTION_USER_DOCUMENTS),
+    ], f"重建读的坐标不对: {seen}"
+
+
 def test_rebuild_bm25_partial_failure_aborts_and_keeps_old_index():
     """⚠️ 语义修订 (2026-12-05 评审修复, P1): 一路读失败 ⇒ 整次重建中止, 不写索引。
 
@@ -114,11 +174,11 @@ def test_rebuild_bm25_partial_failure_aborts_and_keeps_old_index():
     from app.ingestion import ingest
     mock_store = MagicMock()
     mock_store.get_all.side_effect = [
-        Exception("milvus down"),
-        [{"id": "d1", "text": "doc"}],
+        RuntimeError("vector store down"),
+        [_row("d1", "doc")],
     ]
     mock_bm25 = MagicMock()
-    with patch.object(ingest, "get_chroma_store", return_value=mock_store), \
+    with patch.object(ingest, "get_vector_store", return_value=mock_store), \
          patch.object(ingest, "BM25Index", return_value=mock_bm25), \
          patch("builtins.print"):
         ingest._rebuild_bm25()
@@ -133,18 +193,18 @@ def test_rebuild_bm25_skips_empty_text():
     # Two collections both with same data
     mock_store.get_all.side_effect = [
         [
-            {"id": "1", "text": "valid"},
-            {"id": "2", "text": "   "},
-            {"id": "3", "text": ""},
+            _row("1", "valid"),
+            _row("2", "   "),
+            _row("3", ""),
         ],
         [
-            {"id": "1", "text": "valid"},
-            {"id": "2", "text": "   "},
-            {"id": "3", "text": ""},
+            _row("1", "valid"),
+            _row("2", "   "),
+            _row("3", ""),
         ],
     ]
     mock_bm25 = MagicMock()
-    with patch.object(ingest, "get_chroma_store", return_value=mock_store), \
+    with patch.object(ingest, "get_vector_store", return_value=mock_store), \
          patch.object(ingest, "BM25Index", return_value=mock_bm25), \
          patch("builtins.print"):
         ingest._rebuild_bm25()
@@ -167,7 +227,7 @@ def test_run_ingest_happy_path():
     }
     with patch.object(ingest, "parse_document", return_value="some text"), \
          patch.object(ingest, "get_strategy", return_value=_fake_strategy(["c1", "c2"])), \
-         patch.object(ingest, "get_chroma_store", return_value=mock_store), \
+         patch.object(ingest, "get_vector_store", return_value=mock_store), \
          patch.object(ingest, "extract_from_chunks", return_value=extraction), \
          patch.object(ingest, "_write_to_graph"), \
          patch.object(ingest, "_rebuild_bm25"), \
@@ -187,7 +247,7 @@ def test_run_ingest_extract_failure_partial_status():
     mock_store = MagicMock()
     with patch.object(ingest, "parse_document", return_value="text"), \
          patch.object(ingest, "get_strategy", return_value=_fake_strategy(["c1"])), \
-         patch.object(ingest, "get_chroma_store", return_value=mock_store), \
+         patch.object(ingest, "get_vector_store", return_value=mock_store), \
          patch.object(ingest, "extract_from_chunks", side_effect=RuntimeError("LLM down")), \
          patch.object(ingest, "_write_to_graph"), \
          patch.object(ingest, "_rebuild_bm25"), \
@@ -209,7 +269,7 @@ def test_run_ingest_progress_callback():
         progress_calls.append(kwargs.get("progress"))
     with patch.object(ingest, "parse_document", return_value="text"), \
          patch.object(ingest, "get_strategy", return_value=_fake_strategy(["c1", "c2"])), \
-         patch.object(ingest, "get_chroma_store", return_value=mock_store), \
+         patch.object(ingest, "get_vector_store", return_value=mock_store), \
          patch.object(ingest, "extract_from_chunks", side_effect=lambda chunks, max_chunks, progress_cb: [progress_cb(d, t) for d, t in [(0, 2), (1, 2), (2, 2)]] or extraction), \
          patch.object(ingest, "_write_to_graph", MagicMock()), \
          patch.object(ingest, "_rebuild_bm25", MagicMock()), \
@@ -267,7 +327,7 @@ def test_delete_document_not_found():
 
 
 def test_delete_document_success():
-    """delete_document cleans SQLite + chroma + neo4j + bm25 + 原件."""
+    """delete_document cleans SQLite + 向量库 + neo4j + bm25 + 原件."""
     from app.ingestion import ingest
     mock_conn = MagicMock()
     mock_conn.execute.return_value.fetchone.return_value = _doc_row()
@@ -280,7 +340,7 @@ def test_delete_document_success():
     # 本用例钉的是「Document 节点恰好删一次」, 来源维护的顺序/容错见文件末尾的用例。
     with patch.object(ingest, "_ensure_documents_table"), \
          patch.object(ingest, "_get_db", return_value=mock_conn), \
-         patch.object(ingest, "get_chroma_store", return_value=mock_store), \
+         patch.object(ingest, "get_vector_store", return_value=mock_store), \
          patch.object(ingest, "get_neo4j_driver", return_value=mock_driver), \
          patch.object(ingest, "ensure_entity_sources_backfilled"), \
          patch.object(ingest, "detach_document_from_entities"), \
@@ -289,7 +349,14 @@ def test_delete_document_success():
          patch("builtins.print"):
         result = ingest.delete_document("doc_xyz")
     assert result is True
-    mock_store.delete_by_where.assert_called_once_with("documents", {"doc_id": "doc_xyz"})
+    # ⭐ 新契约: 删除坐标必须与写入坐标**完全一致**（激活包, user_documents）。
+    # 旧实现写全局 documents、检索读 <pack>__user_documents ⇒ 删不掉旧块 ⇒
+    # "文档明明删了却还能搜到"的孤儿块（且没有任何报错）。
+    from app.packs.runtime import active_pack_id
+
+    mock_store.delete_by_where.assert_called_once_with(
+        active_pack_id(), COLLECTION_USER_DOCUMENTS, {"doc_id": "doc_xyz"}
+    )
     sess.run.assert_called_once()
     mock_bm.assert_called_once()
     # 第五处清理: 原件删除必须被调用 (约定 #7 删除链四处全清 → 五处)
@@ -305,7 +372,7 @@ def test_delete_document_removes_original_file():
     )
     with patch.object(ingest, "_ensure_documents_table"), \
          patch.object(ingest, "_get_db", return_value=mock_conn), \
-         patch.object(ingest, "get_chroma_store"), \
+         patch.object(ingest, "get_vector_store"), \
          patch.object(ingest, "get_neo4j_driver"), \
          patch.object(ingest, "_rebuild_bm25"), \
          patch.object(ingest, "delete_original_file") as mock_del_file, \
@@ -314,19 +381,19 @@ def test_delete_document_removes_original_file():
     mock_del_file.assert_called_once_with("D:/uploads/doc_xyz.pdf")
 
 
-def test_delete_document_chroma_failure_continues():
-    """Chroma delete failure doesn't abort — still deletes neo4j + bm25."""
+def test_delete_document_vector_store_failure_continues():
+    """向量库删除失败 doesn't abort — still deletes neo4j + bm25."""
     from app.ingestion import ingest
     mock_conn = MagicMock()
     mock_conn.execute.return_value.fetchone.return_value = _doc_row()
     mock_store = MagicMock()
-    mock_store.delete_by_where.side_effect = Exception("milvus timeout")
+    mock_store.delete_by_where.side_effect = Exception("vector store timeout")
     mock_driver = MagicMock()
     sess = MagicMock()
     mock_driver.session.return_value.__enter__.return_value = sess
     with patch.object(ingest, "_ensure_documents_table"), \
          patch.object(ingest, "_get_db", return_value=mock_conn), \
-         patch.object(ingest, "get_chroma_store", return_value=mock_store), \
+         patch.object(ingest, "get_vector_store", return_value=mock_store), \
          patch.object(ingest, "get_neo4j_driver", return_value=mock_driver), \
          patch.object(ingest, "ensure_entity_sources_backfilled"), \
          patch.object(ingest, "detach_document_from_entities"), \
@@ -347,7 +414,7 @@ def test_delete_document_neo4j_failure_continues():
     mock_store = MagicMock()
     with patch.object(ingest, "_ensure_documents_table"), \
          patch.object(ingest, "_get_db", return_value=mock_conn), \
-         patch.object(ingest, "get_chroma_store", return_value=mock_store), \
+         patch.object(ingest, "get_vector_store", return_value=mock_store), \
          patch.object(ingest, "get_neo4j_driver", return_value=mock_driver), \
          patch.object(ingest, "_rebuild_bm25", MagicMock()) as mock_bm, \
          patch("builtins.print"):
@@ -494,7 +561,7 @@ def _delete_with_recording(events, *, detach=None):
 
     with patch.object(ingest, "_ensure_documents_table"), \
          patch.object(ingest, "_get_db", return_value=mock_conn), \
-         patch.object(ingest, "get_chroma_store"), \
+         patch.object(ingest, "get_vector_store"), \
          patch.object(ingest, "get_neo4j_driver", return_value=driver), \
          patch.object(ingest, "ensure_entity_sources_backfilled", _ensure), \
          patch.object(ingest, "detach_document_from_entities", _detach), \
@@ -530,7 +597,7 @@ def test_delete_document_passes_its_doc_id_and_shared_driver_to_the_detach():
     driver = MagicMock()
     with patch.object(ingest, "_ensure_documents_table"), \
          patch.object(ingest, "_get_db", return_value=mock_conn), \
-         patch.object(ingest, "get_chroma_store"), \
+         patch.object(ingest, "get_vector_store"), \
          patch.object(ingest, "get_neo4j_driver", return_value=driver), \
          patch.object(ingest, "ensure_entity_sources_backfilled"), \
          patch.object(ingest, "detach_document_from_entities",

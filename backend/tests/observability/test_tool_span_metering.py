@@ -23,9 +23,9 @@
 from __future__ import annotations
 
 import json
-import sqlite3
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 
@@ -65,9 +65,15 @@ def _req(task_id, **over):
     return ActionRequest(**kw)
 
 
-def _tool_spans(db_path):
-    """读出库里全部 kind='tool' 的 span。"""
-    conn = sqlite3.connect(str(db_path))
+def _tool_spans():
+    """读出库里全部 kind='tool' 的 span。
+
+    ⚠️ 切片 5.5: trace 账本在 PostgreSQL ⇒ 读行走 dbx 适配层;
+       隔离靠 `trace_db` 夹具（清空 agent_traces），不再是"每个用例一个 .db"。
+    """
+    from app.storage import dbx
+
+    conn = dbx.connect()
     try:
         rows = conn.execute(
             "SELECT name, duration_ms, status, meta FROM agent_traces WHERE kind='tool'"
@@ -83,7 +89,7 @@ def _tool_spans(db_path):
 
 
 class TestToolSpanShape:
-    def test_one_action_writes_exactly_one_tool_span(self, tmp_db_path):
+    def test_one_action_writes_exactly_one_tool_span(self, trace_db):
         """一次动作 ⇒ 一条 span（不多不少）。"""
         from app.actions.bus import ActionBus
 
@@ -93,14 +99,14 @@ class TestToolSpanShape:
         out = bus.invoke(_req(tid))
 
         assert out.status == "EXECUTED"
-        rows = _tool_spans(tmp_db_path)
+        rows = _tool_spans()
         assert len(rows) == 1, f"期望 1 条工具 span, 实际 {len(rows)} 条 ⇒ 埋点重复或漏写"
         name, _duration, _status, _meta = rows[0]
         assert name == "mcp_hr_server_create_onboarding_ticket", (
             f"span 名字 {name!r} 不是「server_工具」形态 ⇒ 按名字聚合会糊成一团"
         )
 
-    def test_span_carries_risk_level_and_is_write(self, tmp_db_path):
+    def test_span_carries_risk_level_and_is_write(self, trace_db):
         """风险档与「是不是写」必须落库 ⇒ READ 与 WRITE 能分开统计。"""
         from app.actions.bus import ActionBus
 
@@ -110,13 +116,13 @@ class TestToolSpanShape:
         bus.invoke(_req(tid, declared_risk="WRITE", step_index=0))
         bus.invoke(_req(tid, declared_risk="READ", step_index=1, tool_name="query_profile"))
 
-        rows = _tool_spans(tmp_db_path)
+        rows = _tool_spans()
         by_risk = {meta["risk"]: meta for _n, _d, _s, meta in rows}
         assert set(by_risk) == {"WRITE", "READ"}, f"风险档没落全: {sorted(by_risk)}"
         assert by_risk["WRITE"]["is_write"] is True, "WRITE 档必须标成写"
         assert by_risk["READ"]["is_write"] is False, "READ 档必须标成非写"
 
-    def test_meta_keeps_no_business_content(self, tmp_db_path):
+    def test_meta_keeps_no_business_content(self, trace_db):
         """⚠️ 参数与结果的**正文一个字都不许落库**。"""
         from app.actions.bus import ActionBus
 
@@ -125,7 +131,7 @@ class TestToolSpanShape:
 
         bus.invoke(_req(tid, args={"name": "张三", "department": "研发"}))
 
-        rows = _tool_spans(tmp_db_path)
+        rows = _tool_spans()
         assert rows, "没有工具 span ⇒ 这条用例什么也没验到"
         blob = json.dumps(rows[0][3], ensure_ascii=False)
         assert "张三" not in blob, "span 里出现了参数正文 ⇒ 业务内容会被长期留存"
@@ -135,7 +141,7 @@ class TestToolSpanShape:
         assert meta["args_len"] > 0, "参数的**长度**要留下"
         assert meta["result_len"] > 0, "结果的**长度**要留下"
 
-    def test_duration_is_the_executor_duration(self, tmp_db_path):
+    def test_duration_is_the_executor_duration(self, trace_db):
         """耗时必须是**执行器**的耗时（闸门与落库的耗时不许混进来）。"""
         from app.actions.bus import ActionBus
 
@@ -148,14 +154,14 @@ class TestToolSpanShape:
         bus = ActionBus(executor=_slow)
         bus.invoke(_req(tid))
 
-        rows = _tool_spans(tmp_db_path)
+        rows = _tool_spans()
         assert rows
         _name, duration, _status, meta = rows[0]
         assert duration >= 100.0, f"span 记的耗时 {duration}ms < 执行器的 120ms ⇒ 记的不是执行器耗时"
         assert meta["exec_ms"] >= 100.0
         assert meta["total_ms"] >= meta["exec_ms"], "总耗时不许比执行器耗时还短"
 
-    def test_failed_tool_is_recorded_as_error(self, tmp_db_path):
+    def test_failed_tool_is_recorded_as_error(self, trace_db):
         """失败必须**如实**记成 error（不许记成 ok）。"""
         from app.actions.bus import ActionBus
 
@@ -168,14 +174,14 @@ class TestToolSpanShape:
         out = bus.invoke(_req(tid))
 
         assert out.status == "FAILED"
-        rows = _tool_spans(tmp_db_path)
+        rows = _tool_spans()
         assert rows
         _name, _duration, status, meta = rows[0]
         assert status == "error", f"失败的工具被记成 {status!r} ⇒ 大盘上的错误数是假的"
         assert meta["ok"] is False
         assert meta["error_type"] == "RuntimeError", "失败要留下异常**类型**（不带正文）"
 
-    def test_gated_action_is_recorded_as_not_executed(self, tmp_db_path):
+    def test_gated_action_is_recorded_as_not_executed(self, trace_db):
         """停在审批闸上的动作**没执行** ⇒ 必须记 executed=False, 耗时 0。"""
         from app.actions.bus import ActionBus
 
@@ -187,7 +193,7 @@ class TestToolSpanShape:
 
         assert out.status == "PENDING_APPROVAL"
         assert not called, "被审批闸拦下的动作不该执行"
-        rows = _tool_spans(tmp_db_path)
+        rows = _tool_spans()
         assert rows
         _name, duration, _status, meta = rows[0]
         assert meta["executed"] is False, "没执行的动作不许记成已执行"
@@ -437,12 +443,19 @@ class TestSingleWriter:
             "MCP 工具没有经 ActionBus ⇒ 一处埋点覆盖不到它"
         )
 
-    def test_callback_handler_does_not_double_write_mcp_tools(self):
+    def test_callback_handler_does_not_double_write_mcp_tools(self, monkeypatch):
         """回调那条链**不许**再写一遍 MCP 工具的 span（否则耗时与条数双计）。"""
-        from app.observability.tracer import TraceCallbackHandler
+        from app.observability import tracer
 
-        handler = TraceCallbackHandler(thread_id="t")
-        handler._db_path = ":memory:"  # 写不进去也无所谓: 这里只看"有没有写"
+        # ⚠️ 切片 5.5: 原来靠 `handler._db_path = ":memory:"` 让写库失败
+        #   （handler 上已经没有这个属性了）⇒ 改成**让连接本身失败**,
+        #   保持"写不进去也不影响主流程"的性质。
+        def _boom(*_args, **_kwargs):
+            raise RuntimeError("账本不可达")
+
+        monkeypatch.setattr(tracer, "dbx", SimpleNamespace(connect=_boom))
+
+        handler = tracer.TraceCallbackHandler(thread_id="t")
         handler.on_tool_start({"name": "mcp_hr_server_create_ticket"}, "{}", run_id="r1")
         handler.on_tool_end("ok", run_id="r1")
 
@@ -515,7 +528,7 @@ def _fake_discovery(descriptors):
 
 
 class TestBothReactPathsProduceSpans:
-    def test_regular_employee_path_tool_writes_a_tool_span(self, tmp_db_path, monkeypatch):
+    def test_regular_employee_path_tool_writes_a_tool_span(self, trace_db, monkeypatch):
         """普通员工路径：MCP 工具经 ActionBus ⇒ 必须落一条 tool span。"""
         from app.actions.bus import ActionContext, action_scope
 
@@ -527,7 +540,7 @@ class TestBothReactPathsProduceSpans:
             out = tools[0].invoke({"name": "张三", "department": "研发"})
 
         assert "工单已创建" in str(out)
-        rows = _tool_spans(tmp_db_path)
+        rows = _tool_spans()
         assert len(rows) == 1, f"期望 1 条工具 span, 实际 {len(rows)} 条"
         _name, duration, status, meta = rows[0]
         assert meta["tool"] == "create_onboarding_ticket"

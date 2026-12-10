@@ -75,23 +75,57 @@ class TestSeedPasswordSource:
             "ConfiguredPw123", _fetch_admin_hash(admin_mod)
         ) is True
 
-    def test_migrate_permissions_uses_same_source(self):
-        """两条 seed 路径必须同一取值来源, 否则行为分叉"""
-        from pathlib import Path
+    def test_admin_seed_password_has_a_single_source(self):
+        """所有**建 admin 账号**的路径必须读同一配置项, 否则行为分叉。
 
-        src = (Path(__file__).resolve().parents[1]
-               / "migrate_permissions.py").read_text(encoding="utf-8")
-        assert "ADMIN_SEED_PASSWORD" in src, \
-            "migrate_permissions.py 必须读同一配置项, 否则两条路径行为分叉"
-
-    def test_no_hardcoded_credential_in_source(self):
-        """源码里不应出现具体密码字面量"""
+        ⭐ 切片 5.5：`migrate_permissions.py`（SQLite 时代的一次性权限迁移
+           脚本）随 SQLite 退役被删 ⇒ "固定两条路径"这个清单不再成立 ⇒
+           改成**全仓扫描**：产品代码里每一处 `ADMIN_SEED_PASSWORD` 的**取值**
+           都必须来自配置（`settings.` / `config.`）⇒ 将来有人新写一条 seed
+           路径却自己另立一个来源, 都会在这里被抓到。
+        ⚠️ 为什么用 AST 而不是"扫字符串": 文档字符串与日志文案里也会提到这个
+           名字（app/main.py 的启动日志就提到）⇒ 扫字符串会误报。
+        """
+        import ast
         from pathlib import Path
 
         root = Path(__file__).resolve().parents[1]
-        for rel in ("app/api/admin.py", "migrate_permissions.py"):
-            src = (root / rel).read_text(encoding="utf-8")
-            assert "Abc123" not in src, f"{rel} 硬编码了密码字面量"
+        sources = sorted(root.glob("app/**/*.py")) + sorted(root.glob("*.py"))
+        offenders = []
+        for path in sources:
+            # ⚠️ 用 utf-8-sig: 个别文件带 BOM ⇒ ast.parse 会报
+            #   "invalid non-printable character U+FEFF"（与本守卫无关）。
+            try:
+                tree = ast.parse(path.read_text(encoding="utf-8-sig"))
+            except SyntaxError:
+                # 不是合法 Python 的 .py（散落的模板/临时文件）⇒ 本守卫不管它
+                continue
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Attribute) or node.attr != "ADMIN_SEED_PASSWORD":
+                    continue
+                holder = ast.unparse(node.value)
+                if "settings" in holder or "config" in holder:
+                    continue
+                offenders.append(f"{path.relative_to(root)}:{node.lineno}: {ast.unparse(node)}")
+        assert not offenders, (
+            "ADMIN_SEED_PASSWORD 必须统一从配置读 (config.settings.ADMIN_SEED_PASSWORD)，"
+            f"这些地方不是: {offenders}"
+        )
+
+    def test_no_hardcoded_credential_in_source(self):
+        """源码里不应出现具体密码字面量。
+
+        ⭐ 切片 5.5：扫描范围从"两个固定文件"扩到**全部产品代码**
+           （app/ + backend 根下的 .py）⇒ 原来只看两个文件, 别处写死
+           密码是漏网的。
+        """
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parents[1]
+        targets = sorted(root.glob("app/**/*.py")) + sorted(root.glob("*.py"))
+        for path in targets:
+            src = path.read_text(encoding="utf-8")
+            assert "Abc123" not in src, f"{path.relative_to(root)} 硬编码了密码字面量"
 
 
 class TestExistingAdminPassword:
@@ -169,14 +203,35 @@ def _source_of(fn) -> str:
 
 
 def _use_tmp_db(monkeypatch, tmp_path):
-    """把 admin 模块的 SQLite 指向临时文件, 不碰生产库"""
-    db = tmp_path / "admin_test.db"
+    """把 admin 模块的写入**隔离**在测试库里, 不碰生产库。
+
+    ⭐ 切片 5.5：SQLite 已整体退役 ⇒ 隔离改成**换库**（`PG_DSN` 指向
+    `<生产库名>_test`，由 `tests/conftest.py` 在 import 期注入到
+    **环境变量**）⇒ "库文件路径"这个概念不存在了 ⇒ 这里**不再改任何路径**。
+
+    ⚠️ 为什么不能在测试里改 `settings.PG_DSN`:
+      → conftest 每个用例前后都会清掉 sys.modules 里的 app.* ⇒ 打在旧
+        settings 实例上的补丁会随旧实例一起消失 ⇒ 重新 import 的
+        app.config 又拿回 .env 里的生产 DSN（2026-09-29 污染事故的形态）。
+      → **环境变量**才是跨实例生效的注入点（pydantic-settings：env 优先于 .env）。
+
+    ⇒ 所以这个 helper 现在的职责从"改路径"变成"**验证隔离仍然生效**"：
+      admin 的写入口（seed_initial_admin）落进哪个库，必须当场问连接本身。
+    """
     from app.api import admin as admin_mod
 
-    # admin 模块是 `from app.config import config`, 所以要改它自己引用的那个对象
-    monkeypatch.setattr(admin_mod.config.settings, "SQLITE_PATH", str(db),
-                        raising=False)
-    return db
+    conn = admin_mod._conn()
+    try:
+        row = conn.execute("SELECT current_database()").fetchone()
+    finally:
+        conn.close()
+    db_name = str(row[0]) if row else ""
+    assert db_name.endswith("_test"), (
+        f"admin 的连接落在 {db_name!r} 而不是测试库 ⇒ "
+        "seed_initial_admin 会把 admin 账号写进生产库"
+    )
+    # 形参保留: 既有测试签名不改（tmp_path 在 PG 时代不再有对应物）
+    return tmp_path
 
 
 def _fetch_admin_hash(admin_mod) -> str | None:

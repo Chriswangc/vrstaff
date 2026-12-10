@@ -30,10 +30,12 @@
   ④ 删除端点仍是"非 owner 非 admin ⇒ 404" (不许因为改成 async 就放松隔离)
   ⑤ chat.py 的两个落库点**不许**再直接调 ensure_conversation (源码断言)
 
-⚠️ 为什么 checkpoint 那部分用**真 AsyncSqliteSaver**:
-   判据必须落在"另一个 SQLite 文件里没有该 thread 的行"这个**效果**上,
+⚠️ 为什么 checkpoint 那部分用**真 saver**:
+   判据必须落在"另一个存储里没有该 thread 的行"这个**效果**上,
    而不是"代码里调了 adelete_thread" —— 后者只证明调用存在, 不证明它删掉了。
    ⇒ 这里用真 saver 写入真 checkpoint, 删会话后断言 thread 真的没了。
+   ⭐ 切片 5.4 起 saver 是 **PostgreSQL 版**（app/kernel/checkpointer.py）,
+     且 thread_id 带**包前缀** ⇒ 写与读必须用同一个（带前缀的）thread_id。
 """
 
 import os
@@ -45,6 +47,10 @@ from fastapi.testclient import TestClient
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+# ⚠️ 这两行是**夹具注册**, 不是无用 import（pytest 只认测试模块命名空间里的夹具）
+from tests._conv_pg import _isolate_conv_pg, conv_pg_dsn  # noqa: F401
+
+# ⚠️ 种子助手直连 PG（SQLite 时代的 admin_api._conn() 写在别的库里 ⇒ 鉴权查不到人）
 
 # ============================================================
 # 夹具
@@ -52,7 +58,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 
 @pytest.fixture
-def conv_client(tmp_db_path):
+def conv_client():
     """最小 FastAPI 子应用, 仅挂 conversation 路由."""
     from app.api import conversation as conversation_api
 
@@ -73,33 +79,6 @@ class _FakeUser:
 
     def has_permission(self, _perm: str) -> bool:
         return False
-
-
-def _seed_user(username: str, roles: list[str]) -> str:
-    """建用户行并返回 id (与 test_conversation_pending_interrupt.py 同款)."""
-    import uuid
-
-    from app.api import admin as admin_api
-
-    admin_api._ensure_tables()
-    uid = f"user_{uuid.uuid4().hex[:12]}"
-    conn = admin_api._conn()
-    try:
-        conn.execute(
-            "INSERT INTO users (id, username, password_hash, must_change_password, "
-            "status, team_id, created_at, updated_at) "
-            "VALUES (?, ?, ?, 0, 'active', ?, ?, ?)",
-            (uid, username, "x", "team_default", "2026-01-01T00:00:00", "2026-01-01T00:00:00"),
-        )
-        for role_id in roles:
-            conn.execute(
-                "INSERT OR IGNORE INTO user_roles (user_id, role_id) VALUES (?, ?)",
-                (uid, role_id),
-            )
-        conn.commit()
-    finally:
-        conn.close()
-    return uid
 
 
 def _login(client: TestClient, username: str, password: str = "x") -> str:
@@ -139,7 +118,7 @@ def _message_count(cid: str) -> int:
 # ============================================================
 
 
-def test_persist_turn_skips_deleted_conversation(tmp_db_path):
+def test_persist_turn_skips_deleted_conversation():
     """⭐⭐⭐ 核心: 会话被删后, 那一轮的落库必须**跳过**, 不许把行建回来."""
     from app.api import conversation
 
@@ -164,7 +143,7 @@ def test_persist_turn_skips_deleted_conversation(tmp_db_path):
     assert _message_count("c_deleted") == 0, "会话已删除时不该留下任何消息"
 
 
-def test_persist_turn_does_not_resurrect_with_null_user(tmp_db_path):
+def test_persist_turn_does_not_resurrect_with_null_user():
     """⭐⭐ 复活行必须是 user_id=NULL —— 那正是"属主再也删不掉它"的成因.
 
     ⇒ 这里直接断言: 走完"删 → 落库"之后, 库里**根本没有这一行**
@@ -192,7 +171,7 @@ def test_persist_turn_does_not_resurrect_with_null_user(tmp_db_path):
 # ============================================================
 
 
-def test_persist_turn_writes_when_conversation_exists(tmp_db_path):
+def test_persist_turn_writes_when_conversation_exists():
     """⭐⭐⭐ 正向对照 —— 只守否定式会被"整段删掉"骗过.
 
     persist_turn 必须在会话还在时**照常**落库 (否则这条守卫守的是个空壳)。
@@ -210,7 +189,7 @@ def test_persist_turn_writes_when_conversation_exists(tmp_db_path):
     assert row is not None and row["user_id"] == "u1", "属主不该变"
 
 
-def test_conversation_exists_reflects_reality(tmp_db_path):
+def test_conversation_exists_reflects_reality():
     """conversation_exists 是"该不该落库"的唯一判据 ⇒ 它必须说真话."""
     from app.api import conversation
 
@@ -235,46 +214,47 @@ def test_conversation_exists_reflects_reality(tmp_db_path):
 # ============================================================
 
 
-def test_delete_conversation_clears_checkpoint(tmp_db_path, monkeypatch):
+def test_delete_conversation_clears_checkpoint(monkeypatch):
     """⭐⭐⭐ 删除会话 ⇒ checkpoint 里的那个 thread 也必须消失.
 
-    ⭐ 用**真 AsyncSqliteSaver** (不是 mock) —— 判据落在"另一个 SQLite 文件里
-      没有该 thread 的行"这个**效果**上, 而不是"代码里调了 adelete_thread"。
+    ⭐ 用**真 PG saver** (不是 mock) —— 判据落在"存储里没有该 thread 的行"这个
+      **效果**上, 而不是"代码里调了 adelete_thread"。
+    ⚠️ 切片 5.4: checkpoint 已从 SQLite 迁到 PostgreSQL, 且 thread_id 带**包前缀**
+      (`{pack_id}:{conversation_id}`, 见 app/kernel/checkpointer.py::scope_thread_id)
+      ⇒ 写与读都走 saver（saver 自己加前缀）, 判据里也必须用同一个 thread_id。
     """
     import asyncio
 
     from app.api import conversation as conversation_api
     from app.kernel import router as kernel_router
+    from app.kernel.checkpointer import get_pg_checkpointer, scope_thread_id
 
     async def _drive():
-        # ⭐ checkpoint 库指向临时目录 (绝不碰生产库!)
-        # ⚠️ 切片 1: 库路径**按包隔离**（app/packs/storage.py::checkpoint_db_path），
-        #    `settings.CHECKPOINT_DB_PATH` 只是兜底 ⇒ 这里不用它,
-        #    而是直接把 saver 建在临时路径上（下面的 saver 即端点用的那个）。
-        ckpt_path = str(tmp_db_path) + ".ckpt"
-
-        # 造一个真 saver, 写进该 thread 的 checkpoint (模拟"这条会话挂起过")
-        import aiosqlite
-        from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
-
-        conn = await aiosqlite.connect(ckpt_path)
-        saver = AsyncSqliteSaver(conn)
-        await saver.setup()
-        await saver.adelete_thread("c_ckpt")
-        # ⭐ 直接往 checkpoints 表插一行 (判据只关心"这个 thread 有没有行";
-        #   走 aput 需要完整的 checkpoint 结构(含 id/versions), 与判据无关)。
-        await conn.execute(
-            "INSERT OR REPLACE INTO checkpoints "
-            "(thread_id, checkpoint_ns, checkpoint_id, parent_checkpoint_id, "
-            " type, checkpoint, metadata) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            ("c_ckpt", "", "ckpt-1", None, "json", "{}", "{}"),
+        # ⭐ 真 saver: PG 版 checkpointer（表由 saver.setup() 自建）
+        saver = await get_pg_checkpointer()
+        # 包前缀后的 thread_id —— 判据只关心"这个 thread 有没有行"
+        scoped_id = scope_thread_id("c_ckpt")
+        # 造一个真 checkpoint 行 (走 saver 的 aput, 免得手写 PG 的 jsonb 形状)
+        ckpt = {
+            "v": 4,
+            "id": "ckpt-1",
+            "ts": "2026-01-01T00:00:00+00:00",
+            "channel_values": {},
+            "channel_versions": {},
+            "versions_seen": {},
+        }
+        await saver.aput(
+            {"configurable": {"thread_id": "c_ckpt", "checkpoint_ns": ""}},
+            ckpt,
+            {},
+            {},
         )
-        await conn.commit()
 
         # 断言前置: checkpoint 确实存在 (否则下面全是空断言)
         state = await saver.aget_tuple({"configurable": {"thread_id": "c_ckpt"}})
         assert state is not None, (
-            "前置条件失败: checkpoint 本来就不存在 ⇒ 这条守卫是空断言"
+            f"前置条件失败: checkpoint 本来就不存在 ⇒ 这条守卫是空断言 "
+            f"(scoped thread_id={scoped_id})"
         )
 
         # 让删除端点用这个 saver (替换进程级单例)
@@ -297,12 +277,9 @@ def test_delete_conversation_clears_checkpoint(tmp_db_path, monkeypatch):
             "② 完整对话正文还躺在库里 (界面说'已删除', 正文还在)"
         )
 
-        await conn.close()
-
     asyncio.run(_drive())
 
-
-def test_delete_conversation_still_404s_for_non_owner(tmp_db_path, monkeypatch):
+def test_delete_conversation_still_404s_for_non_owner(monkeypatch):
     """⭐ 删除改成 async 之后, 隔离不许被放松 (非 owner ⇒ 404)."""
     import asyncio
 
@@ -326,7 +303,7 @@ def test_delete_conversation_still_404s_for_non_owner(tmp_db_path, monkeypatch):
     assert _conv_row("c_other") is not None, "归属判据没过就把别人的会话删了"
 
 
-def test_delete_conversation_404_for_missing(tmp_db_path, monkeypatch):
+def test_delete_conversation_404_for_missing(monkeypatch):
     """⭐ 删不存在的会话 ⇒ 404 (不是静默成功)."""
     import asyncio
 
@@ -365,7 +342,7 @@ class _PermUser:
         return perm in self._perms
 
 
-def test_read_any_permission_cannot_delete_or_rename_a_foreign_conversation(tmp_db_path, monkeypatch):
+def test_read_any_permission_cannot_delete_or_rename_a_foreign_conversation(monkeypatch):
     """只有 user:read:any ⇒ 删除 / 改名别人的会话都是 404, 会话原封不动."""
     import asyncio
 
@@ -395,7 +372,7 @@ def test_read_any_permission_cannot_delete_or_rename_a_foreign_conversation(tmp_
     assert _conv_row("c_audit")["title"] == "别人的会话", "只读角色改了别人的会话标题"
 
 
-def test_user_manage_permission_may_delete_and_rename_a_foreign_conversation(tmp_db_path, monkeypatch):
+def test_user_manage_permission_may_delete_and_rename_a_foreign_conversation(monkeypatch):
     """正向对照: user:manage 照常可以 (管理员的日常操作不受这次修复影响)."""
     import asyncio
 
@@ -429,7 +406,7 @@ def test_user_manage_permission_may_delete_and_rename_a_foreign_conversation(tmp
     assert renamed["ok"] is True and _conv_row("c_rename")["title"] == "新标题"
 
 
-def test_owner_needs_no_permission_to_delete_their_own_conversation(tmp_db_path, monkeypatch):
+def test_owner_needs_no_permission_to_delete_their_own_conversation(monkeypatch):
     """属主本人不需要任何权限 (与修复前一致)."""
     import asyncio
 

@@ -147,18 +147,14 @@ class TestDocumentReadSharesTheSameBoundary:
         """白名单里的文档读得到 —— 反向证据（收紧不能把正常路径也堵死）。"""
         from app.kernel import knowledge
 
-        row = {
-            "id": "doc-a_chunk_0",
-            "text": "这里是正文",
-            "metadata": {"doc_name": "标题 A"},
-        }
+        from tests._vector_store_fake import FakeVectorStore, make_row
 
-        class _FakeStore:
-            def get_by_ids(self, collection_name, ids):
-                return [row]
+        store = FakeVectorStore(
+            rows=[make_row("doc-a_chunk_0", document="这里是正文", doc_id="doc-a")]
+        )
 
         monkeypatch.setattr(
-            "app.retrieval.chroma_store.get_chroma_store", lambda: _FakeStore()
+            "app.retrieval.vector_store.get_vector_store", lambda: store
         )
         monkeypatch.setattr(
             "app.packs.runtime.active_collection", lambda base: f"demo__{base}"

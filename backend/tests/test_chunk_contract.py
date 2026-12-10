@@ -14,6 +14,15 @@ test_chunker.py 锚定的是**默认策略的行为**（边界优先级/overlap/
   3. len(chunks) == len(ids) == len(metadatas)
   4. 不得给所有块加统一前缀（RRF 去重 key = content[:100]）
   5. 粒度变化必须同步 MAX_EXTRACT_CHUNKS（块变细会静默缩小实体抽取范围）
+
+背景（切片 5 后的新契约）
+----------------------------------------------------------------
+契约 3 落地的写入侧是 pgvector 的 `add_documents`（切片 5 从 Milvus/Chroma
+迁过来）: 长度不齐时**抛 ValueError**，而 ingest 的 try/except 会把它吞成
+status="error" ⇒ 整份文档白导 ⇒ 等长这条必须在写入侧就钉住。
+⭐ 切片 5.5（Milvus 退役）: 旧的「chroma_store 静默丢 metadata」那条
+反向锚点随旧实现一起删除 —— 但契约 3 的保护**不能**跟着消失，
+⇒ 性质用例迁到新实现（`test_vector_store_rejects_length_mismatch_...`）。
 ================================================================
 """
 
@@ -73,38 +82,37 @@ def test_ingest_converts_chunks_to_plain_strings_before_extraction():
 # 契约 3: 三列表等长
 # ============================================================
 
-def test_chroma_store_silently_drops_metadata_on_length_mismatch():
-    """⚠️ 反向锚点: 长度不齐时 chroma_store **静默**只写核心字段
+def test_vector_store_rejects_length_mismatch_instead_of_silently_dropping():
+    """⚠️ 反向锚点: 长度不齐时向量库必须**报错**（而不是静默只写核心字段）
 
     这条不是测分块策略, 而是记录"契约 3 为什么重要"——
-    add_documents 的 use_meta 分支在长度不等时直接不写 metadata,
+    旧实现（Chroma/Milvus 时代）在长度不等时直接不写 metadata,
     不抛错、不告警。后果: 刚补上的 6 个权限字段(S1)全部消失,
     而导入日志显示一切正常。
+
+    ⭐ 切片 5 迁到 pgvector 后, 破坏方式变了但契约的重要性没变:
+    新实现对长度不齐是 **fail-loud（抛 ValueError）**,
+    而 ingest 的 try/except 会把它吞成 status="error" ⇒ 整份文档白导。
+    ⇒ 这条锚的是"长度不齐绝不能悄悄过去"。
+
+    ⭐ 切片 5.5（Milvus 退役）: 这条**取代**了旧的
+    「chroma_store 静默丢 metadata」那条反向锚点 —— 旧实现已删除,
+    但契约 3 的保护不能跟着消失 ⇒ 性质用例迁到新实现上。
     """
-    from unittest.mock import MagicMock, patch
+    import pytest
+    from app.retrieval.vector_store import PgVectorStore
+    from app.storage.ports import COLLECTION_USER_DOCUMENTS
 
-    from app.retrieval.chroma_store import ChromaStore
-    from app.utils import embedding_client as local_embedder
-
-    store = ChromaStore.__new__(ChromaStore)
-    coll = MagicMock()
-    store._collection_cache = {"documents": coll}
-
-    with patch.object(local_embedder, "embed_texts", return_value=[[0.1]] * 2):
+    store = PgVectorStore()
+    # ⚠️ 长度校验发生在**任何**嵌入/落库之前 ⇒ 这条用例不碰 DB、不碰模型
+    with pytest.raises(ValueError, match="长度不一致"):
         store.add_documents(
-            collection_name="documents",
+            pack_id="it_support",
+            collection=COLLECTION_USER_DOCUMENTS,
             ids=["a_chunk_0", "a_chunk_1"],
             documents=["t1", "t2"],
             metadatas=[{"doc_id": "a"}],   # 故意少一个
         )
-
-    args = coll.insert.call_args.args[0]
-    # 当前行为: 长度不齐 → 只写 3 列, metadata 被**静默**丢弃
-    # （不抛错、不告警, 导入日志显示一切正常）
-    assert len(args) == 3, (
-        "chroma_store 改变了长度不齐时的行为 —— 契约 3 的破坏方式变了, "
-        f"实际写入 {len(args)} 列"
-    )
 
 
 def test_ingest_keeps_ids_documents_metadatas_aligned():
@@ -126,7 +134,7 @@ def test_ingest_keeps_ids_documents_metadatas_aligned():
     with (
         patch.object(ingest, "parse_document", return_value="原文"),
         patch.object(ingest, "get_strategy", return_value=strategy),
-        patch.object(ingest, "get_chroma_store", return_value=store),
+        patch.object(ingest, "get_vector_store", return_value=store),
         patch.object(ingest, "get_neo4j_driver", return_value=driver),
         patch.object(ingest, "extract_from_chunks",
                      return_value={"entities": [], "relations": []}),

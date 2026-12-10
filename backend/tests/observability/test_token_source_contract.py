@@ -20,8 +20,6 @@
 0 表示"这次调用没花 token", 而实际花了几百 —— 那是失真, 不是精度。
 """
 
-import sqlite3
-
 import pytest
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage
@@ -75,14 +73,14 @@ class _BoomChatModel(_FakeChatModel):
         raise RuntimeError("上游炸了")
 
 
-@pytest.fixture
-def trace_db(tmp_path):
-    p = tmp_path / "token_source.db"
-    yield str(p)
+# ⭐ 切片 5.5: `trace_db` 夹具**统一由 `tests/conftest.py` 提供**
+#   (每次用例前后 TRUNCATE agent_traces) ⇒ 本文件**不得**再定义一份。
 
 
-def _llm_rows(db_path: str) -> list[tuple]:
-    conn = sqlite3.connect(db_path)
+def _llm_rows() -> list[tuple]:
+    from app.storage import dbx
+
+    conn = dbx.connect()
     try:
         return [
             tuple(r)
@@ -95,11 +93,11 @@ def _llm_rows(db_path: str) -> list[tuple]:
         conn.close()
 
 
-def _invoke(llm, db_path, node="guard_node"):
+def _invoke(llm, node="guard_node"):
     from app.observability.tracer import reset_trace_context, set_trace_context
     from app.utils.llm import chat_invoke
 
-    token = set_trace_context("guard_token_run", thread_id="guard", db_path=db_path)
+    token = set_trace_context("guard_token_run", thread_id="guard")
     try:
         chat_invoke(llm, [HumanMessage(content="hi")], node=node)
     finally:
@@ -114,9 +112,9 @@ def test_usage_source_keeps_exact_numbers(trace_db):
     from app.utils.llm import reset_llm_resilience
 
     reset_llm_resilience()
-    _invoke(_UsageChatModel(), trace_db)
+    _invoke(_UsageChatModel())
 
-    rows = _llm_rows(trace_db)
+    rows = _llm_rows()
     assert len(rows) == 1, f"期望 1 行 llm span, 实际 {rows}"
     source, tin, tout, status = rows[0]
     assert source == "usage"
@@ -137,9 +135,9 @@ def test_missing_usage_falls_back_to_estimate_not_zero(trace_db):
     from app.utils.llm import reset_llm_resilience
 
     reset_llm_resilience()
-    _invoke(_FakeChatModel(), trace_db)
+    _invoke(_FakeChatModel())
 
-    rows = _llm_rows(trace_db)
+    rows = _llm_rows()
     assert len(rows) == 1, f"期望 1 行 llm span, 实际 {rows}"
     source, tin, tout, status = rows[0]
     assert source == "estimate", f"应标 estimate 而不是 {source!r}"
@@ -158,9 +156,9 @@ def test_failed_call_is_unknown_source(trace_db):
 
     reset_llm_resilience()
     with pytest.raises(RuntimeError):
-        _invoke(_BoomChatModel(), trace_db)
+        _invoke(_BoomChatModel())
 
-    rows = _llm_rows(trace_db)
+    rows = _llm_rows()
     assert len(rows) == 1, f"失败也必须落一行 span, 实际 {rows}"
     source, tin, tout, status = rows[0]
     assert source == "unknown"
@@ -177,10 +175,10 @@ def test_aggregate_separates_exact_and_estimated(trace_db):
     from app.utils.llm import reset_llm_resilience
 
     reset_llm_resilience()
-    _invoke(_UsageChatModel(), trace_db, node="exact")
-    _invoke(_FakeChatModel(), trace_db, node="estimated")
+    _invoke(_UsageChatModel(), node="exact")
+    _invoke(_FakeChatModel(), node="estimated")
 
-    agg = aggregate_traces(days=30, db_path=trace_db)
+    agg = aggregate_traces(days=30)
     assert agg["llm_calls"] == 2
     assert agg["llm_calls_exact"] == 1, f"精确计数不对: {agg}"
     assert agg["llm_calls_estimated"] == 1, f"估算计数不对: {agg}"

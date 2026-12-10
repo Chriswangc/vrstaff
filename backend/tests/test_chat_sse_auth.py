@@ -75,11 +75,11 @@ def app_client(temp_db):
 
 @pytest.fixture
 def temp_db(tmp_db_path):
-    """临时库路径 — 已由 conftest._isolate_sqlite 全局守卫就位.
+    """当前测试库标识 — 已由 conftest 的 PG 隔离全局守卫就位.
 
-    ⚠️ 2026-09-29: 原先在这里改 SQLITE_PATH + monkeypatch env, 但 conftest 会删
+    ⚠️ 2026-09-29: 原先在这里改数据库路径 + monkeypatch env, 但 conftest 会删
     sys.modules 里的 app.*, patch 落在会被丢弃的旧实例上 → 有写进生产库的风险。
-    现统一交给全局守卫。
+    ⭐ 切片 5.5: 隔离改成**换库**（PG_DSN 指向 `<生产库名>_test`），全局守卫负责。
     """
     try:
         from app.api import conversation as conv

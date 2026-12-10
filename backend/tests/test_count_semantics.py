@@ -33,7 +33,7 @@
 
 import os
 import sys
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi import FastAPI
@@ -47,25 +47,18 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 # ============================================================
 
 @pytest.fixture
-def iso_db(tmp_db_path, monkeypatch):
-    """隔离的 sqlite 库 + 建好表."""
-    monkeypatch.setenv("SQLITE_PATH", str(tmp_db_path))
-    from app import config as _config
-    _config.settings.SQLITE_PATH = str(tmp_db_path)
+def iso_db():
+    """⭐ 切片 5.5：隔离靠**换库**（`PG_DSN` → `<生产库名>_test`，见 tests/conftest.py）。
 
-    from app.api import conversation as conversation_api
+    ⇒ 这里**不再**造临时库文件 ⇒ 只做两件事:
+      ① 确保参考数据（团队 / 角色 / 权限码）已 seed（`_ensure_tables` 幂等）；
+      ② 保证业务表已就位（schema 归 Alembic，测试库由 conftest 建好 + 迁移过）。
+    """
+    from app.api import admin as admin_api
 
-    conversation_api._db_initialized = False
-    conversation_api._conn_mgr.reset_for_tests()
-    conversation_api.init_db()
+    admin_api._ensure_tables()
 
-    from app.ingestion import ingest as ingest_mod
-    ingest_mod._ensure_documents_table()
-
-    from app.tasks import repo
-    repo.ensure_schema()
-
-    yield str(tmp_db_path)
+    yield "pg://test"
 
 
 def _seed_user(username: str, roles: list[str]) -> str:
@@ -80,8 +73,16 @@ def _seed_user(username: str, roles: list[str]) -> str:
         conn.execute(
             "INSERT INTO users (id, username, password_hash, must_change_password, "
             "status, team_id, created_at, updated_at) "
-            "VALUES (?, ?, ?, 0, 'active', 'team_default', ?, ?)",
-            (uid, username, "x", "2026-01-01T00:00:00", "2026-01-01T00:00:00"),
+            "VALUES (?, ?, ?, FALSE, 'active', 'team_default', ?, ?)",
+            # ⚠️ PG 的 must_change_password 是 boolean（写 0 会被拒）；
+            #   created_at/updated_at 是 timestamptz ⇒ 必须带时区。
+            (
+                uid,
+                username,
+                "x",
+                datetime.now(UTC),
+                datetime.now(UTC),
+            ),
         )
         for role_id in roles:
             conn.execute(
@@ -223,23 +224,21 @@ class TestTraceWindowHonesty:
     def test_summary_reports_the_window_it_used(self, iso_db):
         """⭐ 聚合结果必须把**实际用的窗口**下发 —— 否则界面无从说真话."""
         from app.observability import tracer
+        from app.storage import dbx
 
-        tracer._ensure_table(iso_db)
-        import sqlite3
-
-        conn = sqlite3.connect(iso_db)
+        conn = dbx.connect()
         try:
             conn.execute(
-                "INSERT OR IGNORE INTO agent_traces (run_id, kind, name, duration_ms, "
+                "INSERT INTO agent_traces (run_id, kind, name, duration_ms, "
                 "status, tokens_in, tokens_out, meta, created_at) "
                 "VALUES ('r1','llm','x',10,'ok',1,1,'{}',?)",
-                (datetime.now().isoformat(sep=" "),),
+                (datetime.now(UTC),),
             )
             conn.commit()
         finally:
             conn.close()
 
-        out = tracer.aggregate_traces(days=30, db_path=iso_db)
+        out = tracer.aggregate_traces(days=30)
         assert "window_days" in out, "聚合结果必须带 window_days"
         assert out["window_days"] == tracer.effective_trace_window_days(30)
 
@@ -247,9 +246,8 @@ class TestTraceWindowHonesty:
         """⭐ 成本面板与引用面板同屏 ⇒ 两个 N 必须一致."""
         from app.observability import tracer
 
-        tracer._ensure_table(iso_db)
-        summary = tracer.aggregate_traces(days=30, db_path=iso_db)
-        cost = tracer.aggregate_llm_cost(days=30, db_path=iso_db)
+        summary = tracer.aggregate_traces(days=30)
+        cost = tracer.aggregate_llm_cost(days=30)
         assert cost["days"] == summary["window_days"], (
             f"成本窗口 {cost['days']} 与引用窗口 {summary['window_days']} 不一致 "
             "⇒ 同屏两个「近 N 天」会打架"
@@ -258,23 +256,21 @@ class TestTraceWindowHonesty:
     def test_data_older_than_retention_is_not_counted(self, iso_db):
         """⭐ 保留期外的旧数据不该被算进"近 30 天"."""
         from app.observability import tracer
+        from app.storage import dbx
 
-        tracer._ensure_table(iso_db)
-        import sqlite3
-
-        conn = sqlite3.connect(iso_db)
+        conn = dbx.connect()
         try:
             conn.execute(
-                "INSERT OR IGNORE INTO agent_traces (run_id, kind, name, duration_ms, "
+                "INSERT INTO agent_traces (run_id, kind, name, duration_ms, "
                 "status, tokens_in, tokens_out, meta, created_at) "
                 "VALUES ('old','llm','x',10,'ok',1,1,'{}',?)",
-                ((datetime.now() - timedelta(days=20)).isoformat(sep=" "),),
+                ((datetime.now(UTC) - timedelta(days=20)),),
             )
             conn.commit()
         finally:
             conn.close()
 
-        out = tracer.aggregate_traces(days=30, db_path=iso_db)
+        out = tracer.aggregate_traces(days=30)
         assert out["runs"] == 0, (
             f"20 天前的数据不该出现在窗口里(实际窗口 {out['window_days']} 天), "
             f"实际 runs={out['runs']}"
@@ -285,26 +281,32 @@ class TestTraceWindowHonesty:
 # ③ 大盘文档数必须与文档管理页同集合
 # ============================================================
 
-def _seed_docs(rows: list[tuple], now: str) -> None:
+def _seed_docs(rows: list[tuple]) -> None:
     """rows = [(id, name, status, chunk_count, doc_status, read_deny_user)]"""
     import json
-    import sqlite3
 
-    conn = sqlite3.connect(REPO_DB_PATH)
+    from app.storage import dbx
+
+    conn = dbx.connect()
     try:
         for doc_id, name, status, chunks, doc_status, deny in rows:
             conn.execute(
-                "INSERT OR IGNORE INTO documents (id, name, type, size, chunk_count, "
+                "INSERT INTO documents (id, name, type, size, chunk_count, "
                 "entity_count, relation_count, status, created_at, doc_status, read_deny_user) "
                 "VALUES (?, ?, 'pdf', 10, ?, 0, 0, ?, ?, ?, ?)",
-                (doc_id, name, chunks, status, now, doc_status, json.dumps(deny)),
+                (
+                    doc_id,
+                    name,
+                    chunks,
+                    status,
+                    datetime.now(UTC),
+                    doc_status,
+                    json.dumps(deny),
+                ),
             )
         conn.commit()
     finally:
         conn.close()
-
-
-REPO_DB_PATH = ""
 
 
 class TestDashboardDocCount:
@@ -312,10 +314,6 @@ class TestDashboardDocCount:
 
     def test_doc_count_matches_documents_page(self, iso_db, monkeypatch):
         """⭐ 大盘的文档数必须与 GET /api/documents 对同一用户给出**同一个数**."""
-        global REPO_DB_PATH
-        REPO_DB_PATH = iso_db
-
-        now = datetime.now().isoformat()
         uid = _seed_user("dd_viewer", ["viewer"])
         _seed_docs(
             [
@@ -323,7 +321,6 @@ class TestDashboardDocCount:
                 ("pub1", "公开1", "ok", 5, "published", []),
                 ("priv", "私有", "ok", 5, "published", [uid]),
             ],
-            now,
         )
 
         import app.api.dashboard as dash
@@ -367,10 +364,6 @@ class TestDashboardDocCount:
           ⇒ 失败文档确实在知识库里(带"失败"徽标), 就该计入总数;
             它对分片的贡献天然是 0(失败路径不写 chunk_count, 探针实测)。
         """
-        global REPO_DB_PATH
-        REPO_DB_PATH = iso_db
-
-        now = datetime.now().isoformat()
         uid = _seed_user("df_admin", ["admin"])
         _seed_docs(
             [
@@ -379,7 +372,6 @@ class TestDashboardDocCount:
                 ("proc0", "导入中", "processing", 0, "published", []),
                 ("part0", "部分成功", "partial", 3, "published", []),
             ],
-            now,
         )
 
         import app.api.dashboard as dash
@@ -413,10 +405,6 @@ class TestDashboardDocCount:
 
     def test_doc_breakdowns_share_the_same_set(self, iso_db, monkeypatch):
         """⭐ doc_types / doc_status / doc_count 必须同源 —— 否则加起来对不上."""
-        global REPO_DB_PATH
-        REPO_DB_PATH = iso_db
-
-        now = datetime.now().isoformat()
         uid = _seed_user("db_admin", ["admin"])
         _seed_docs(
             [
@@ -424,7 +412,6 @@ class TestDashboardDocCount:
                 ("b", "B", "ok", 5, "published", []),
                 ("c", "C", "error", 0, "published", []),
             ],
-            now,
         )
 
         import app.api.dashboard as dash
@@ -454,23 +441,29 @@ class TestDashboardQuestionWindow:
 
     def test_question_count_and_trend_share_the_same_window(self, iso_db, monkeypatch):
         """⭐ KPI 提问数 == 趋势图 30 天窗口之和 —— 否则读者无从判断该信哪个."""
-        global REPO_DB_PATH
-        REPO_DB_PATH = iso_db
+        from app.storage import dbx
 
-        import sqlite3
-
-        now = datetime.now()
-        conn = sqlite3.connect(iso_db)
+        now = datetime.now(UTC)
+        conn = dbx.connect()
         try:
+            # ⭐ PG 的 messages 有**真外键**（conversation_id → conversations.id，
+            #   ON DELETE CASCADE）—— SQLite 时代没开 PRAGMA foreign_keys ⇒
+            #   那边可以直接插孤儿消息。这里必须先造出会话行。
+            for cid in ("c0", "c1", "c2"):
+                conn.execute(
+                    "INSERT INTO conversations (id, title, user_id, created_at, updated_at) "
+                    "VALUES (?, 't', 'u1', ?, ?)",
+                    (cid, now, now),
+                )
             for i, (cid, when) in enumerate([
                 ("c0", now - timedelta(days=40)),   # 窗口外
                 ("c1", now),
                 ("c2", now),
             ]):
                 conn.execute(
-                    "INSERT OR IGNORE INTO messages (id, conversation_id, role, content, created_at) "
+                    "INSERT INTO messages (id, conversation_id, role, content, created_at) "
                     "VALUES (?, ?, 'user', ?, ?)",
-                    (f"m{i}", cid, "提问", when.isoformat()),
+                    (f"m{i}", cid, "提问", when),
                 )
             conn.commit()
         finally:
@@ -505,24 +498,29 @@ class TestDashboardQuestionWindow:
 
     def test_hot_sample_is_reported_and_truncation_is_flagged(self, iso_db, monkeypatch):
         """⭐ 采样上限 5000 被截断时必须**如实告知**."""
-        global REPO_DB_PATH
-        REPO_DB_PATH = iso_db
+        from app.storage import dbx
 
-        import sqlite3
-
-        now = datetime.now()
-        conn = sqlite3.connect(iso_db)
+        now = datetime.now(UTC)
+        conn = dbx.connect()
         try:
+            # ⭐ 同上: 先造会话行（PG 的 messages 有真外键）
+            conn.execute(
+                "INSERT INTO conversations (id, title, user_id, created_at, updated_at) "
+                "VALUES ('c1', 't', 'u1', ?, ?)",
+                (now, now),
+            )
             rows = [
-                (f"bulk{i}", "c1", "常规业务咨询内容",
-                 (now - timedelta(seconds=i)).isoformat())
+                (f"bulk{i}", "c1", "常规业务咨询内容", now - timedelta(seconds=i))
                 for i in range(5001)
             ]
-            conn.executemany(
-                "INSERT OR IGNORE INTO messages (id, conversation_id, role, content, created_at) "
-                "VALUES (?, ?, 'user', ?, ?)",
-                rows,
-            )
+            # ⚠️ 逐行插（不用 executemany）: dbx 的批量接口在 PG 侧
+            #   的语义与 sqlite3 不同 ⇒ 这里走最朴素的逐行, 5001 行够快。
+            for row in rows:
+                conn.execute(
+                    "INSERT INTO messages (id, conversation_id, role, content, created_at) "
+                    "VALUES (?, ?, 'user', ?, ?)",
+                    row,
+                )
             conn.commit()
         finally:
             conn.close()
@@ -546,9 +544,6 @@ class TestDashboardQuestionWindow:
 
     def test_window_metadata_is_published(self, iso_db, monkeypatch):
         """⭐ 前端要渲染"N 天"就必须有 window_days 这个字段."""
-        global REPO_DB_PATH
-        REPO_DB_PATH = iso_db
-
         import app.api.dashboard as dash
 
         class _U:
