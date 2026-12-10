@@ -6,8 +6,8 @@
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![LangGraph 1.x](https://img.shields.io/badge/langgraph-1.x-00C4B3.svg)](https://github.com/langchain-ai/langgraph)
-[![Backend Tests](https://img.shields.io/badge/backend-3585%20passed-success)](./backend/tests)
-[![Frontend Tests](https://img.shields.io/badge/frontend-1163%20passed-success)](./frontend/tests)
+[![Backend Tests](https://img.shields.io/badge/backend-3667%20passed-success)](./backend/tests)
+[![Frontend Tests](https://img.shields.io/badge/frontend-1168%20passed-success)](./frontend/tests)
 [![L0~L5](https://img.shields.io/badge/levels-L0~L5-blueviolet)](./LEARN.md)
 [![TDD](https://img.shields.io/badge/methodology-TDD-red)](./CONTRIBUTING.md)
 
@@ -21,7 +21,7 @@
 
 VRstaff 是一个面向 **2026 企业级 Agent + RAG** 的学习与面试准备项目,由两层组成:
 
-- **L0 当前问答基线** —— **单 agent 内核**(3 节点: agent 模型步 + tools 工具执行 + safety 唯一出口)+ **声明式领域包**,带 **AsyncSqliteSaver 多轮记忆**、**interrupt 真 human-in-the-loop**(sk_user 工具)、**三路混合检索**(向量 + BM25 + 图谱)、**MCP 工具生态**、**真流式 SSE**、**自建 trace 可观测**、**引用溯源**与权限纵深防御。
+- **L0 当前问答基线** —— **单 agent 内核**(3 节点: agent 模型步 + tools 工具执行 + safety 唯一出口)+ **声明式领域包**,带 **AsyncPostgresSaver 多轮记忆**、**interrupt 真 human-in-the-loop**(sk_user 工具)、**三路混合检索**(向量 + BM25 + 图谱)、**MCP 工具生态**、**真流式 SSE**、**自建 trace 可观测**、**引用溯源**与权限纵深防御。
 - **数字员工执行层** —— 把系统从"会答 chatbot"升级为"**会干活**":虚拟员工具备 **四档风险闸**、**幂等动作总线**、**9 状态任务机**、**审批往返**与**动作账本**,每个岗位挂自己的能力服务器（**由领域包声明**,不是写死在产品代码里）。
 - **L1-L5 课程** —— 33 个 vertical slice demos,按 **TDD(Red → Green → Refactor)** 实施,覆盖 LangChain LCEL/Runnable/Pydantic、LangGraph ReAct/Plan-and-Solve/Self-Reflect/Checkpoint、Agentic RAG、Multi-Agent Supervisor、缓存/限流/可观测/安全,以及 **L5 结构化判定层**(Choice / Noul / Score 原语 + 置信门控)。
 
@@ -38,10 +38,10 @@ VRstaff 是一个面向 **2026 企业级 Agent + RAG** 的学习与面试准备�
 - ✅ **单 agent 内核 + 领域包**(内核只有 3 个节点,没有意图识别/派单/答案融合;合规层由**包**声明,强制收敛不可绕过;换垂类只改包)
 - ✅ **真 human-in-the-loop**(LangGraph `interrupt()` 挂图等用户补充取证,`Command(resume)` 恢复——不是字符串标记的模拟)
 - ✅ **真流式 SSE**(`astream_events` 逐 token 推送,TTFT = LLM 首个 token,而非整节点跑完的假打字机)
-- ✅ **Durable execution**(AsyncSqliteSaver checkpointer,thread_id=会话,多轮记忆服务端承载)
+- ✅ **Durable execution**(AsyncPostgresSaver checkpointer,thread_id=`{pack_id}:{conversation_id}`,多轮记忆服务端承载;**包前缀** ⇒ 切包读不到旧包会话)
 - ✅ **MCP 工具生态**(tools/list 动态发现 → JSON Schema 转 pydantic → StructuredTool;领域工具**由包声明**并全部经 ActionBus)
 - ✅ **三路混合检索**(向量 + BM25 + 知识图谱 → RRF 融合 → cross-encoder 重排)
-- ✅ **自建轻量可观测**(callback 采集节点/LLM/工具 span 入 SQLite,耗时/token/错误率聚合——FinOps for Agents)
+- ✅ **自建轻量可观测**(callback 采集节点/LLM/工具 span 入 PostgreSQL,耗时/token/错误率聚合——FinOps for Agents)
 - ✅ **引用溯源**(检索 chunk 来源随 SSE 下发,前端来源面板)
 
 **数字员工执行层**
@@ -57,7 +57,7 @@ VRstaff 是一个面向 **2026 企业级 Agent + RAG** 的学习与面试准备�
 - ✅ **5 层渐进课程**(L0 工业基线 → L5 结构化判定,TDD 严格实施,每个 demo 都有测试)
 - ✅ **可执行的完整性门禁**(`make demos` 校验 demo ↔ 测试配对、`make audit-docs` 校验注释规范,两者均为 CI 硬门禁)
 - ✅ **可执行的架构守卫**(`tests/actions/test_bypass_guard.py` AST 扫描:任何绕过动作总线直连 MCP 传输层的位置即红)
-- ✅ **可直接写简历 / 上面试**(后端 3585 条 = L0 工业基线 3366 + L1~L5 教学 219；另有前端 1163 条 + E2E 四档共 51 条 + 包黄金集 48 条 + 任务黄金集 9 条)
+- ✅ **可直接写简历 / 上面试**(后端 3667 条 = L0 工业基线 3448 + L1~L5 教学 219；另有前端 1168 条 + E2E 四档共 51 条 + 包黄金集 48 条 + 任务黄金集 9 条)
   （⚠️ 口径：后端 = `pytest tests/ --collect-only -q` 的**收集数**；通过/跳过数随环境变化，README 不缓存它 ⇒ 要看现值请跑一次 pytest；
   L0/L1~L5 按 `tests/learn_l1..l5/` 目录切分，其余算 L0；
   **N / A / B / M 由 `python -m scripts.dev.readme_test_counts --write` 生成**，不手写 ⇒ 两处徽章与正文永远同值）
@@ -70,7 +70,7 @@ VRstaff 是一个面向 **2026 企业级 Agent + RAG** 的学习与面试准备�
 
 - Python 3.11+
 - Node.js 18+
-- Docker(Neo4j 5.x + Milvus 3.x)
+- Docker(Neo4j 5.x + PostgreSQL 17 + pgvector)
 - DeepSeek API Key
 - Git
 - **ripgrep(`rg`)** — 诊断 Agent 的代码仓检索走 `rg`,缺失时回落到 Python
@@ -91,8 +91,11 @@ cp backend/.env.example backend/.env
 #   DEEPSEEK_API_KEY=sk-xxx                  # DeepSeek API Key
 #   JWT_SECRET_KEY=<python -c "import secrets;print(secrets.token_urlsafe(32))">
 #                                            # ≥32 字节,启动时强制校验
+#   PG_DSN=postgresql://vrstaff:vrstaff@localhost:15432/vrstaff
+#                                            # 一个 PostgreSQL:业务表 + 向量表(pgvector)
+#                                            # + LangGraph checkpointer 同库同实例
 
-# 3. 启动全部(Neo4j + Milvus → 本地模型下载(首次,约 4.5GB) → seed → 后端 + 前端)
+# 3. 启动全部(Neo4j + PostgreSQL → 本地模型下载(首次,约 4.5GB) → 迁移 → seed → 后端 + 前端)
 ./start.sh            # Windows: 双击 start.bat 或 cmd 下运行
 
 # 4. 浏览器访问
@@ -103,6 +106,11 @@ cp backend/.env.example backend/.env
 > ⚠️ 端口在 `frontend/vite.config.ts`(3100,`/api` 代理到 18000)与
 > `backend/.env` 的 `PORT` 各定义一次。改端口要**两边同时改**,单改一边前端
 > 会 404。
+>
+> ⚠️ **schema 的唯一真相源是 Alembic**(`backend/alembic/`)⇒ 业务模块里没有 DDL。
+> `./start.sh` 会在起后端**之前**自动跑 `python -m alembic upgrade head`;
+> 若你手动起后端(新库或旧库升级),**必须先跑一次迁移**,否则会报
+> `relation does not exist`。
 
 ### 首次登录
 
@@ -133,7 +141,7 @@ npm run dev
 | **进程内** | `make test-safe` | 无 | 单元 / 集成 / 守卫（1900+） | ✅ |
 | **真实进程** | `make test-e2e`<br>`make test-e2e-offline` | 无（假 LLM） | API · SSE · 状态机 · **审批闭环** · 队列巡检 | ✅ 跑 offline |
 | **浏览器级** | `make test-browser-e2e` | Node | 组件树与**渲染后**才可见的东西 | ✅ |
-| **全真链路** | `make test-e2e-full` | Docker + 真模型 | Milvus / Neo4j 在环的摄取→召回→权限隔离 | ❌ 只跑本机 |
+| **全真链路** | `make test-e2e-full` | Docker + 真模型 | PostgreSQL(pgvector)/ Neo4j 在环的摄取→召回→权限隔离 | ❌ 只跑本机 |
 
 四档**互补而非替代** —— 本项目最典型的形态就是"某一层全绿、另一层断裂"：
 API 层返回的 `duties` 是对的、纯函数也测对了，但用户在工作台看到的仍是错的那段文字。
@@ -146,7 +154,7 @@ make test-e2e-offline     # 39 条, 约 5 分钟
 make test-browser-e2e     # 6 条, 约 35 秒
 
 # 全真链路（需先起容器）
-docker compose -f docker/docker-compose.yml up -d milvus neo4j
+docker compose -f docker/docker-compose.yml up -d postgres neo4j
 make test-e2e-full        # 5 条, 约 1.5 分钟
 
 # 真模型冒烟（切片 1 验收用：需 backend/.env 里有真 key；离线档整档跳过）
@@ -181,7 +189,7 @@ python scripts/dev/verify_e2e_catches_regressions.py
 > —— 那是 `STATUS_ACCESS_VIOLATION` / `STATUS_STACK_BUFFER_OVERRUN`,
 > **不是测试失败**:输出里 0 个 FAILED/ERROR,进程在 ~40%~80% 处直接死掉。
 >
-> 原因是内存:bge-m3 嵌入模型约 2GB,加上 pymilvus / torch 等原生库,
+> 原因是内存:bge-m3 嵌入模型约 2GB,加上 torch / psycopg 等原生库,
 > 单个 pytest 进程跑完 1900+ 用例后常驻内存持续上涨,触发原生扩展崩溃。
 > **这就是 `make test-safe` 存在的原因** —— 它分 4 批跑,而不是绕过这个问题。
 >
@@ -193,7 +201,7 @@ python scripts/dev/verify_e2e_catches_regressions.py
 > 0..3 | % { pytest @($files | Select-Object -Skip ($_*$n) -First $n) -q }
 > ```
 >
-> ⚠️ **切勿并发跑两个 pytest**。它们会争抢 Neo4j / Milvus / stdio MCP 子进程,
+> ⚠️ **切勿并发跑两个 pytest**。它们会争抢 Neo4j / PostgreSQL / stdio MCP 子进程,
 > 表现是**CPU 几乎不动但任务不结束**(阻塞而非计算),看起来像卡死。
 > 一次只跑一个。
 >
@@ -368,19 +376,19 @@ make audit-docs     # 审计每个模块 docstring 的 级别/SPEC/设计思路/
 │                        │ EXTERNAL/DESTRUCTIVE → 待审批挂起          │
 │                        ↓ resume 驱动 → 重放执行 → DONE              │
 │                                                                │
-│  ⭐ AsyncSqliteSaver checkpointer (thread_id= 任务路径=task_id,      │
-│     对话路径=conversation_id; 两者谱系隔离)                         │
+│  ⭐ AsyncPostgresSaver checkpointer (thread_id={pack_id}:{conv_id}    │
+│     包前缀 ⇒ 切包读不到旧包会话)                                      │
 │  ⭐ interrupt() 真 HITL: ask_user 工具 → 挂起 → resume 恢复          │
 ├────────────────────────────────────────────────────────────────┤
 │  Data Layer                                                     │
-│  ├─ Milvus 3.x          向量检索(faqs + documents, 权限元数据下推)│
+│  ├─ pgvector / PG 17  向量检索(chunks 表, (pack_id,collection)) │
 │  ├─ 本地 bge 模型        bge-m3 嵌入 + bge-reranker 重排(进程内)  │
 │  ├─ BM25 (进程内)       rank_bm25 + jieba 关键词检索             │
 │  ├─ Neo4j 5.x (Docker)  知识图谱(EntityLink → 多跳扩展)          │
 │  ├─ MCP (按包声明)      领域包自带 server + 内置 workspace/shell  │
-│  └─ SQLite              对话 / traces / checkpoint /            │
-│                         tasks·task_events·task_actions·         │
-│                         task_approvals·org_facts·task_queue     │
+│  └─ PostgreSQL 业务表     对话 / traces / tasks·task_events·     │
+│                         task_actions·task_approvals·org_facts·  │
+│                         task_queue                                │
 └────────────────────────────────────────────────────────────────┘
 ```
 
@@ -432,8 +440,8 @@ VRstaff/
 │   │   ├── utils/                 # LLM 封装 / 嵌入重排 / structlog / 限流熔断
 │   │   └── learn/                 # ⭐ L1-L5 学习课程 (33 demos)
 │   ├── mcp_servers/               # ⭐ 内置 stdio server(workspace / shell)+ state/
-│   ├── data/                      # mock 数据 + SQLite + BM25 索引
-│   ├── tests/                     # 3585 tests(L0 3366 + learn_l1..l5 219)
+│   ├── data/                      # mock 数据 + BM25 索引
+│   ├── tests/                     # 3667 tests(L0 3448 + learn_l1..l5 219)
 │   └── scripts/                   # 运维脚本(dev/data) + audit_learn_docs
 ├── frontend/                      # React 前端
 │   └── src/
@@ -458,7 +466,7 @@ VRstaff/
 │   └── learning/                  # interview-qa / glossary
 ├── deliverables/                  # 已提交的工程保障产物(code-review 报告等)
 ├── specs/ design/                 # 规约 + 设计文档
-├── docker/                        # docker-compose(Neo4j + Milvus)
+├── docker/                        # docker-compose(Neo4j + PostgreSQL)
 ├── .github/workflows/             # CI(测试 + lint + 文档审计)
 ├── LEARN.md / AGENTS.md / CHANGELOG.md / LICENSE / CONTRIBUTING.md
 ├── Makefile / pyproject.toml
@@ -476,12 +484,12 @@ VRstaff/
 | 嵌入 | BGE-M3(本地 sentence-transformers 进程内加载) |
 | Reranker | bge-reranker-v2-m3(本地 FlagEmbedding 进程内加载) |
 | 关键词检索 | BM25 (rank_bm25 + jieba) |
-| 向量数据库 | Milvus 3.x(Docker) |
+| 向量数据库 | pgvector(PostgreSQL 17 扩展,**与业务表同库同实例**) |
 | 图数据库 | Neo4j 5.x(Docker) |
 | 工具协议 | MCP SDK(tools/list 动态发现, stdio + SSE/HTTP) + **包自带工具** |
 | 后端 | Python 3.11 + FastAPI + structlog |
 | 前端 | React 18 + Ant Design 5 + @ant-design/x + Zustand + TypeScript + Vite |
-| 持久化 | SQLite(对话 / traces / checkpoint / 任务域六表)+ AsyncSqliteSaver |
+| 持久化 | **一个 PostgreSQL 17**(业务表 + 向量表 pgvector + LangGraph checkpointer 同库同实例)+ AsyncPostgresSaver;schema 唯一真相源 = **Alembic** |
 | 评估 | RAGAS(占位)+ 启发式规则引擎 + LLM Judge + 包黄金集 48 + 任务黄金集 9 |
 | 容器 | Docker Compose |
 | 代码质量 | ruff + pytest(2080 tests)+ vitest(281 tests)+ pre-commit |

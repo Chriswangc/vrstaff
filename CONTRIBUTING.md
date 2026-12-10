@@ -18,7 +18,7 @@
 
 - Python 3.11+
 - Node.js 18+
-- Docker (Neo4j 5.x + Milvus 3.x)
+- Docker (Neo4j 5.x + PostgreSQL 17 + pgvector)
 - `DEEPSEEK_API_KEY` 环境变量(L1-L5 demo 需真实 LLM 时使用)
 
 ### 本地开发
@@ -65,7 +65,7 @@ pytest tests/learn_l{1,2,3,4}/ -v
 make test-e2e-offline
 ```
 
-⚠️ **切勿并发跑两个 pytest**（同一台机器上）。它们会争抢 Neo4j / Milvus /
+⚠️ **切勿并发跑两个 pytest**（同一台机器上）。它们会争抢 Neo4j / PostgreSQL /
 stdio MCP 子进程与 CPU，表现是"CPU 几乎不动但任务不结束"，看起来像卡死。
 一次只跑一个，长任务放后台并等它自己结束。
 
@@ -99,7 +99,7 @@ VRstaff/
 │   │       ├── l2_rag_pipeline/        # 7 demos
 │   │       ├── l3_single_agent/        # 8 demos
 │   │       └── l4_advanced/            # 7 demos
-│   ├── data/                   # 数据(mock/seed_data.py + SQLite + BM25)
+│   ├── data/                   # 数据(mock/seed_data.py + BM25 索引)
 │   ├── tests/                  # 测试(L0 + learn_l1/2/3/4/)
 │   ├── tests_e2e/              # ⭐ E2E 真实进程测试(独立 uvicorn 子进程 + 真实 HTTP)
 │   │                           #   marker: e2e / llm / fullstack, 见 docs/e2e-testing.md

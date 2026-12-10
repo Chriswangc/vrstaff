@@ -124,7 +124,7 @@
 | 保密提示命中率 | 100%（命中保密关键词的回答必含） | 全量 48 条 |
 | 综合评估得分 | ≥ 0.85 | 全量 48 条（被跳过意图层的用例，其 L2 权重在 entity/keyword 两层上重新归一化） |
 | 回答响应时间 | 流式首字 < 3s | — |
-| 对话历史保留 | 本地 SQLite，无限期 | — |
+| 对话历史保留 | 本地 PostgreSQL，无限期 | — |
 
 > ⭐ **口径为什么必须写在这里**: 2026-10-21 实测发现，意图准确率曾长期停在 79.2% 而 95% 门禁**自 v0.1 起从未通过过**。
 > 逐条查因发现**不是模型不行，是 profile 的意图措辞偏离了本仓库的 SDD 规约**
@@ -141,7 +141,8 @@
 
 - 使用 DeepSeek API 作为 LLM（兼容 OpenAI SDK）
 - 知识图谱使用 Neo4j Docker 容器（8 节点类型 / 12 关系类型）
-- 向量数据库使用 ChromaDB（嵌入式，无需独立部署）
-- 对话历史使用 SQLite（零配置）
+- 存储层用**一个 PostgreSQL 17 实例**（业务表 + 向量表 pgvector + LangGraph checkpointer 同库同实例），schema 唯一真相源 = **Alembic**
+- 向量数据库使用 pgvector（PostgreSQL 扩展，表 `chunks` = `vector(1024)` + HNSW，定位键 `(pack_id, collection)`）
+- 对话历史使用 PostgreSQL（需 `PG_DSN` + 跑 `alembic upgrade head`）
 - 领域数据共 83 条：20 个内部系统 / 38 条 FAQ / 15 个错误码 / 10 条运维制度
 - 所有数据本地化，不依赖外部数据库服务

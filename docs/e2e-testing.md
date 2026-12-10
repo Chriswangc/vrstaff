@@ -27,7 +27,7 @@ pytest 进程                          被测进程（session 级，全部用例
 │   spawn + 健康轮询    │◀──────── │   lifespan 完整在环：           │
 │   teardown 杀进程树   │   JSON/   │    seed admin / 内置 MCP 注册 / │
 │  E2eClient (httpx)   │   SSE     │    孤儿清扫 / 端口横幅           │
-│  parse_sse 等助手     │           │   Neo4j/Milvus 不在环 → degraded│
+│  parse_sse 等助手     │           │   Neo4j/PG 不在环 → degraded│
 └─────────────────────┘           └────────────────────────────────┘
 ```
 
@@ -35,7 +35,8 @@ pytest 进程                          被测进程（session 级，全部用例
 
 | 变量 | 值 | 为什么 |
 |---|---|---|
-| `SQLITE_PATH` / `UPLOAD_DIR` / `CHECKPOINT_DB_PATH` / `BM25_INDEX_PATH` | pytest 临时目录 | 数据绝对隔离（本项目发生过测试写生产库的事故，AGENTS.md §21/§23） |
+| `SQLITE_PATH` / `UPLOAD_DIR` / `CHECKPOINT_DB_PATH` / `BM25_INDEX_PATH` | pytest 临时目录 | 数据绝对隔离（本项目发生过测试写生产库的事故，AGENTS.md §21/§23）。⚠️ 切片 5 起**数据库连接串走 `PG_DSN`**（不在这个注入清单里）⇒ E2E 的库隔离口径以 `PG_DSN` 为准 |
+| `PG_DSN` | 环境变量（默认 = `backend/.env` 的生产库） | ⚠️ E2E 子进程**当前不派生独立测试库**；单元测试侧才有独立库 `vrstaff_test`（`backend/tests/_pg_isolation.py`） |
 | `WEKNORA_ENABLED=false` | 关 | 不碰外部知识库 |
 | `TASK_SCHEDULER_ENABLED=false` | 关 | 巡检由用例手动驱动（`POST /api/tasks/hooks/scan`），时序确定 |
 | `VRSTAFF_DISABLE_MODEL_WARMUP=1` | 跳过 | 不加载 4.5GB 本地模型，启动秒级 |
@@ -86,7 +87,7 @@ LLM 用例的断言纪律：**只断言结构与状态，不断言答案内容**
 | `test_e2e_approval_loop.py` | 审批闭环（llm） | 4 | EXTERNAL 动作→审批单自动创建；自审批 403 且不消耗；批准→重放→DONE→`approved_by` 回写；拒绝→CANCELLED |
 | `test_e2e_chat_sse.py` | SSE 真流式（llm） | 5 | done 回显 conversation_id；员工闲聊下发 employee 事件（2026-10-03 回归）；缺 id 兜底生成（2026-10-05 修复回归）；⭐ role/step 顺序语义断言（§8） |
 | `test_e2e_queue_scan.py` | 队列 / 巡检（llm） | 5 | webhook 同 event_id 去重且是同一任务；载荷冲突显式报 `dedup_conflict`；scan 排空→终态→队列 release |
-| `test_e2e_fullstack.py` | **全真链路**（fullstack） | 8 | 依赖在环时 health 报 connected；上传→摄取→真 Milvus→sources 召回；⭐ 删除真的清空 chunk；⭐ **权限隔离三角色**（admin/editor 搜得到、viewer 搜不到）；⭐ BM25 关键词路可达（⚠️ 必须用**磁盘上的真实索引**验，见该用例 docstring 里「单文档合成索引」的坑）；⭐ 重建不得用空索引覆盖旧索引；⭐ 图谱抽取产出 entity/relation 计数 |
+| `test_e2e_fullstack.py` | **全真链路**（fullstack） | 8 | 依赖在环时 health 报 connected；上传→摄取→真 pgvector→sources 召回；⭐ 删除真的清空 chunk；⭐ **权限隔离三角色**（admin/editor 搜得到、viewer 搜不到）；⭐ BM25 关键词路可达（⚠️ 必须用**磁盘上的真实索引**验，见该用例 docstring 里「单文档合成索引」的坑）；⭐ 重建不得用空索引覆盖旧索引；⭐ 图谱抽取产出 entity/relation 计数 |
 
 ## 5. 如何新增用例（迭代手册）
 
@@ -115,7 +116,7 @@ LLM 用例的断言纪律：**只断言结构与状态，不断言答案内容**
 1. ~~**`step`/`role` 顺序矛盾核实**~~ ✅ 2026-10-10 定案，见 §8。
 2. ~~**fake LLM stub server**~~ ✅ 2026-10-10 落地，见 §3.1。
 3. ~~**Playwright 浏览器级**~~ ✅ 2026-10-10 落地，见 §10。
-4. **Milvus/Neo4j 在环全真链路** → ✅ 2026-10-10 落地，见 §11。
+4. **PostgreSQL(pgvector)/Neo4j 在环全真链路** → ✅ 2026-10-10 落地，见 §11（切片 5 起向量路是 pgvector）。
 5. ~~**embed_client 进程级单例释放**~~ → **2026-10-10 已用探针定位，见 §9**：机制成立但**不是崩溃主因**（测试全程 mock，模型从未真加载）。Windows 全量崩溃真因仍未定位，`make test-safe` 继续作变通。
 
 ### 三档 E2E 的分工（选档位前先看这张表）
@@ -125,7 +126,7 @@ LLM 用例的断言纪律：**只断言结构与状态，不断言答案内容**
 | **进程内** | `cd backend && pytest tests/` | 无 | 单元/集成/守卫（1900+） | ✅ |
 | **真实进程** | `make test-e2e` / `make test-e2e-offline` | 无（假 LLM） | API · SSE · 状态机 · 审批闭环 · 队列 | ✅ 跑 offline 档 |
 | **浏览器级** | `make test-browser-e2e` | Node | 上面那层**之外**的组件树与渲染 | ✅ |
-| **全真链路** | `make test-e2e-full` | Docker + 真模型 | Milvus/Neo4j 在环的摄取→召回 | ❌ 只跑本机 |
+| **全真链路** | `make test-e2e-full` | Docker + 真模型 | PostgreSQL(pgvector)/Neo4j 在环的摄取→召回 | ❌ 只跑本机 |
 
 四档**互补而非替代**：本项目反复出现的正是"某一层全绿、另一层断裂"
 （§6 的每一个缺陷都是某一档单独发现不了的）。
@@ -381,15 +382,19 @@ Playwright globalSetup                    vite (webServer)
 > （CI 上只留下 job 超时，看的人会误判成"某条用例不稳定"）。
 
 ```bash
-docker compose -f docker/docker-compose.yml up -d milvus neo4j
+docker compose -f docker/docker-compose.yml up -d postgres neo4j
 make test-e2e-full    # 等价 pytest tests_e2e -m "e2e and fullstack" --offline-llm
 ```
 
-覆盖：健康检查断言 `milvus`/`neo4j` 真为 `connected`（与 tests_e2e 的 degraded 档对照，就知道在环生效了）、上传→摄取→分块→**真 Milvus 召回**→SSE `sources` 非空、不支持类型的拒绝。
+覆盖：健康检查断言 `postgres`/`neo4j` 真为 `connected`（与 tests_e2e 的 degraded 档对照，就知道在环生效了）、上传→摄取→分块→**真 pgvector 召回**→SSE `sources` 非空、不支持类型的拒绝。
 
 缺 Docker 时整档 skip，且 skip 理由会写清缺哪个依赖与启动命令 —— 否则 CI 上看到一堆 skip 会以为"这些用例没人写"。
 
-### ⭐ 这一档抓到的产品缺陷：摄取"成功"但检索永远召不回
+### ⭐ 这一档抓到的产品缺陷：摄取"成功"但检索永远召不回（**Milvus 时代的历史缺陷，已随向量库退役不复存在**）
+
+> ⚠️ 本小节是**历史复盘**：故障发生在 Milvus 的 `insert()` 异步持久化语义上。
+> 切片 5 起向量路换成 **pgvector**（表 `chunks`，写入即事务可见），**这条缺陷不会复现**。
+> 保留它的理由是那个**教训**（"每一层自检都绿，断的只有跨组件可见性"）依然适用于今天的摄取链路。
 
 现象：摄取一路 `status=ok`、`chunk_count=3`、日志一切正常，但对话问什么都召回不到。
 
@@ -517,7 +522,11 @@ bge-m3 只要 **1.2 GB** 就装得下，冷加载到能推理也就 31 秒。
 
 > 断言失败信息里带上 `steps` 列表是同一个思路：有检索节点 = 检索跑过但没结果；没有 = 压根没进检索。两者在"没有 sources"这个断言处看起来一模一样。
 
-### ⚠️ 待决策：metadata 以 JSON 字符串存储，导致 Milvus 过滤**完全失效**（2026-10-10 在环档发现）
+### ⚠️ 待决策：metadata 以 JSON 字符串存储，导致 Milvus 过滤**完全失效**（2026-10-10 在环档发现，**历史缺陷**）
+
+> ⚠️ 本小节是**历史复盘**（Milvus 时代）。切片 5 起向量表是 pgvector 的 `chunks`：
+> **权限字段落真列、其余进 `meta jsonb`** ⇒ "JSON 字符串里的字段过滤不到"这个形态不复存在。
+> 保留它的理由是那个**教训**（"`like` 子串'能用'不等于'该用'"）依然适用于任何过滤实现。
 
 由删除可见性探针（`probe_milvus_delete_visibility.py`）顺藤摸瓜发现的**第二个**产品缺陷，性质比 flush 更严重。
 
@@ -628,18 +637,22 @@ bge-m3 只要 **1.2 GB** 就装得下，冷加载到能推理也就 31 秒。
 
 只有第二端值得用真实用户路径守住。而它恰好是纯函数测试最容易漏的——
 `check_document_permission` 返回 `False` 是绿的，能不能**真的**不落到
-向量结果里，只有走完「算白名单 → 下推 Milvus → 业务层二次校验」才有答案。
+向量结果里，只有走完「算白名单 → 下推向量库(pgvector) → 业务层二次校验」才有答案。
 
 **角色矩阵前提**（`app/rbac.py`）：viewer 只有 `doc:read:public`，
 editor 多一档 `internal`，admin 全有。
 
-> 实现说明：系统目前没有"改密级"的 API（`documents.py:94` 上传时固定
-> `public`），所以测试直接改 SQLite 把密级升到 `internal`。改的是 E2E 自己的
-> 临时库（conftest 注入 `SQLITE_PATH`），不碰生产。
+> 实现说明：现在**用真实 API 改密级**（`PUT /api/documents/{id}/permissions`），不直接改库。
+> ⚠️ 第一版是 `sqlite3.connect(app.config.settings.SQLITE_PATH)` —— 切片 5 起业务表在 PG，
+> 这条路已不存在；现在改的是后端**自己**的库 ⇒ 天然同一个库。
 > 不这么做的后果是：只能写"viewer 能搜到"这种**证不了隔离**的正向断言——
 > 那是最容易假绿的形态。
 
-### ⚠️ 假阳性告警：跨进程测试里 `settings.XXX_PATH` 指向**另一个库**
+### ⚠️ 假阳性告警：跨进程测试里 `settings.XXX_PATH` 指向**另一个库**（**历史事故，SQLite 时代**）
+
+> ⚠️ 本小节是**历史复盘**（2026-10 的 SQLite 时代）。切片 5 起业务表在 PostgreSQL，
+> 这条"两个进程两个库"的形态已不复存在；但**教训仍然有效**：
+> 测试改库/改数据时，必须确认**改的和被测的是同一个库**。
 
 这条权限测试第一次跑红时报的是：
 `⚠️ viewer 搜到了 internal 文档 —— **权限泄漏**`。

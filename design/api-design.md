@@ -344,7 +344,7 @@ DELETE /api/documents/{doc_id}
 ```
 
 **设计要点**：
-- 清理链四处全清：ChromaDB documents 集合分块（where doc_id）→ Neo4j Document 节点（DETACH DELETE，连带 MENTIONS 边）→ SQLite documents 记录 → BM25 索引重建
+- 清理链四处全清：pgvector `chunks` 分块（where doc_id）→ Neo4j Document 节点（DETACH DELETE，连带 MENTIONS 边）→ PostgreSQL documents 记录 → BM25 索引重建
 - 已抽取的实体节点保留在图谱，不随文档删除
 
 ---

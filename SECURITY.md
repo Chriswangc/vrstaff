@@ -101,12 +101,12 @@ VRstaff 默认配置适合本地开发。生产部署请检查:
   export DEEPSEEK_API_KEY="sk-..."
   export JWT_SECRET_KEY="$(openssl rand -base64 32)"
   ```
-- [ ] **修改 Neo4j / Milvus / ChromaDB 默认密码**
+- [ ] **修改 Neo4j / PostgreSQL 默认密码**(PG 的 `POSTGRES_PASSWORD`,与 `PG_DSN` 保持一致)
 - [ ] **生产环境关闭 debug 模式**(`DEBUG=False`)
 - [ ] **启用 HTTPS**(FastAPI reverse proxy + Nginx / Caddy)
 - [ ] **限制 CORS 域**(`CORS_ALLOWED_ORIGINS`)
 - [ ] **文档上传限速 + 文件类型白名单**(防 DoS)
-- [ ] **定期备份 SQLite / Neo4j 数据**
+- [ ] **定期备份 PostgreSQL / Neo4j 数据**(PG 一个实例里装下业务表 + 向量表 + checkpointer ⇒ 备份它等于备份全部)
 
 ### 推荐项
 

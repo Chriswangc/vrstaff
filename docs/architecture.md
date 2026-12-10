@@ -69,7 +69,8 @@
        └─ 领域包 packs/<id>/pack.yaml  ← 人设/知识/岗位/安规/工具/评测
        └─ 动作总线 actions/bus.py  ← 副作用唯一收口(风险四档 + 幂等 + 双闸 + 审计)
        └─ 任务 harness tasks/harness*.py  ← 初始化器/工作者/验收 + 审批重入
-       └─ 数据 Milvus + BM25 + Neo4j + SQLite（按包 id 隔离）
+       └─ 数据 一个 PostgreSQL 17（业务表 + 向量表 pgvector + LangGraph checkpointer 同库同实例）
+                 + BM25（进程内）+ Neo4j（按包 id 隔离）
 ```
 
 ⚠️ 三个「唯一出口」不许混淆：**答案**只从 `safety` 出；**副作用**只从 ActionBus 出；
@@ -78,6 +79,38 @@
 ---
 
 ## 三、存储层与运行时数据根（2026-10-20，**先读这一节再动数据目录/启动脚本**）
+
+### 3.0 当前存储层（切片 5 起，**现状**）
+
+- ⭐ **一个 PostgreSQL 17 实例**装下三样东西：**业务表**（对话 / traces / 任务域六表 / org_facts …）+
+  **向量表**（`chunks`，`vector(1024)` + HNSW，pgvector 扩展）+ **LangGraph checkpointer**
+  （`AsyncPostgresSaver`）。容器 `vrstaff-postgres`（pgvector 镜像），宿主端口 **15432**。
+  ⇒ 落点：`backend/app/storage/dbx.py`（业务读写适配层，`dbx.connect()` ⇒ 行式 `Row`，
+  `row[0]` 与 `row["col"]` 都支持）、`backend/app/retrieval/vector_store.py`（向量端口 `PgVectorStore`）、
+  `backend/app/kernel/checkpointer.py`（会话记忆）。
+- ⭐ **schema 的唯一真相源是 Alembic**（`backend/alembic/`）⇒ **业务模块里不许有 DDL**。
+  新库与旧库升级都必须先跑 `python -m alembic upgrade head`（`./start.sh` 会自动跑）；
+  没跑就起后端 ⇒ `relation does not exist`。
+- ⭐ **按包隔离靠"键"，不靠"库"**：向量表定位键 = `(pack_id, collection)` 两列；
+  checkpointer 靠 **thread_id 包前缀**（`{pack_id}:{conversation_id}`，`app/kernel/checkpointer.py::scope_thread_id`）
+  ⇒ 切包读不到旧包会话。⚠️ **同步 saver 在 `astream_events`/`ainvoke` 下直接 NotImplementedError**
+  ⇒ 生产入口一律 `await get_kernel_graph_async()`。
+- ⭐ **测试连的是独立测试库** `vrstaff_test`：由 `backend/tests/_pg_isolation.py` 从生产 DSN 派生库名，
+  自动建库 + 跑迁移 ⇒ **测试不会写脏生产库**。业务表由 Alembic 建，checkpointer 的表由 saver `setup()` 自建。
+- ⚠️ **连接池必须跨 `app.*` 模块重置存活**（否则批量跑会打满 PG 的 `max_connections`）；
+  向量路不可用时**只降级不报错**（判别特征：检索日志出现「重排服务不可用, 保持 RRF 顺序」）。
+- ⚠️ `settings.SQLITE_PATH` / `settings.CHECKPOINT_DB_PATH` 是**退役中**的旧字段（切片 5.5 才物理删除），
+  现阶段只剩"派生路径 / 测试隔离令牌"用途；**别再把它们当存储层真相**——存储层真相是 `settings.PG_DSN`。
+
+### 3.1 历史复盘：2026-11-21 的 Milvus / 内嵌 etcd 事故（**已随向量库退役整体消失**）
+
+> ⚠️ 本小节是**历史叙述**，保留是因为它解释了"为什么数据根必须是稳定的本地盘"这条至今有效的纪律。
+> 事故本身发生在 **Milvus + 内嵌 etcd** 时代；切片 5 换成 PostgreSQL 之后，
+> 这条故障链（内嵌 etcd 在坏盘上"起来就退 ⇒ ExitCode=0 ⇒ restart:unless-stopped 无限重启"）
+> **在 PG 上整体不存在**（PG 的 WAL 刷盘失败会明确报错退出，不会静默正常收工）。
+> ⇒ 下文里 **Milvus 专属的排障步骤**（etcd 卷属主、`fix_milvus_etcd_perm`、Milvus 健康检查）
+> **已失效**（`start.sh` 里没有这些步骤了）；**仍然有效的只有一条**：
+> **运行时数据根必须是稳定的本地盘**（会复位的 USB 外接盘会把任何数据库拖进重启循环）。
 
 事故：`./start.sh` 报「Milvus 健康检查超时」，但 `docker logs vrstaff-milvus` 里 99% 是 etcd 的 raft 噪声
 （`no leader at term N` 每秒几百行），看不出所以然。真实链条（四层，每层都有硬证据）：
@@ -93,7 +126,7 @@
    `restart: unless-stopped` 立刻拉起 → 再阻塞 → **无限重启循环**（实测一晚 **750 次**）。
    而 healthcheck **只认进程退出**，所以容器永远不报 unhealthy，用户只看到"健康检查超时"。
 
-### 存储层不变量
+### 3.2 数据根不变量（**仍然有效** —— 与存储层换成什么无关）
 
 - ⭐ **本机现状（2026-10-20）**：运行时数据已迁到 `C:/vrstaff-data`（写在 `backend/.env`
   的 `VRSTAFF_DATA_DIR`）。**D: 是 3.7TB USB 3.0 外接盘，每 16 秒复位一次，
@@ -111,6 +144,8 @@
   `backend/app/config.py::Settings._derive_runtime_paths` 派生 `MODELS_DIR` / `BM25_INDEX_PATH` /
   `SQLITE_PATH` / `CHECKPOINT_DB_PATH` / `UPLOAD_DIR` / `WORKSPACE_DIR`。
   守卫：`tests/test_data_root_single_source.py`
+  - ⭐ **PostgreSQL 的数据卷也在数据根下**（compose bind mount `${VRSTAFF_DATA_DIR}/postgres`），
+    但**连接串不派生**——走 `settings.PG_DSN`（`backend/.env`）⇒ 换盘改数据根，**换库改 `PG_DSN`**。
   - **根一旦显式设置就是整棵树的权威**（6 个路径全部重算）——否则"只改一半"就是**分裂脑**：
     容器写新盘、后端读旧盘，数据看似导入了、检索却恒空，且**没有任何报错**；
   - 根用默认值时，各字段保持"谁被显式设置谁赢"（`.env` 钉的路径照旧生效，**默认行为零变化**）。
@@ -262,8 +297,8 @@
   一律回 ok —— 其中重置密码会给一个**不存在的账号**生成并返回初始密码
   （给幽灵发凭证）。现统一 404 `User not found`。
 - ⭐ **外键语义的字段要有引用完整性防线**（2026-10-20 补）：
-  `users.team_id` 有外键语义，但库里**没有真的建外键约束**（SQLite 建了也没人开
-  `PRAGMA foreign_keys`）。没有约束 + 没有校验 → 就能写进一个不存在的 `team_id`
+  `users.team_id` 有外键语义，但库里**没有真的建外键约束**（Alembic 的 `users.team_id`
+  只建了索引，没建 FK —— 切片 5 迁 PG 后同样如此）。没有约束 + 没有校验 → 就能写进一个不存在的 `team_id`
   → **悬空引用**成立：编辑弹窗的团队选择器显示裸 id，用户保存时还把它原样写回。
   两条防线（守卫：`backend/tests/test_admin_user_update_semantics.py` 7 条）：
   - **写之前校验**：`update_user` / `create_user` 写 `team_id` 前用 `_team_exists`

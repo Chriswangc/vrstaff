@@ -250,7 +250,7 @@ Admin → POST /api/admin/users {username, role_ids[], team_id}
 |------|----------|
 | conversations | `WHERE user_id = current_user`（管理员 `user:read:any` 可查所有） |
 | messages | 通过 `conversation_id` 间接关联用户 |
-| chat 检索 | GraphRAG 拿用户 `permitted_doc_ids` → 过滤 ChromaDB / Neo4j |
+| chat 检索 | 拿用户 `permitted_doc_ids` → 过滤 pgvector / Neo4j |
 | 对话创建 | `POST /api/conversations` 自动写入 `user_id = current_user` |
 
 **为什么对话按用户隔离？** 多用户系统下对话是隐私数据。用户 A 不应看到用户 B 的提问与回答。管理员支持场景下通过 `user:read:any` 权限控制。
@@ -272,16 +272,16 @@ CREATE INDEX idx_conv_user ON conversations(user_id);
 
 | 字段 | 类型 | 存储 | 说明 |
 |------|------|------|------|
-| `author_id` | TEXT | SQLite + ChromaDB + Neo4j | 上传者 user_id |
-| `team_id` | TEXT | SQLite + ChromaDB + Neo4j | 所属团队 |
-| `is_public` | BOOL | SQLite + ChromaDB + Neo4j | true=所有认证用户可见 |
-| `status` | TEXT | SQLite + ChromaDB + Neo4j | draft / published / archived |
-| `read_deny_user` | JSON | SQLite + Neo4j | 黑名单用户 ID 列表（最高优先级） |
-| `security_level` | TEXT | SQLite + ChromaDB + Neo4j | public / internal / confidential |
+| `author_id` | TEXT | PostgreSQL + pgvector + Neo4j | 上传者 user_id |
+| `team_id` | TEXT | PostgreSQL + pgvector + Neo4j | 所属团队 |
+| `is_public` | BOOL | PostgreSQL + pgvector + Neo4j | true=所有认证用户可见 |
+| `status` | TEXT | PostgreSQL + pgvector + Neo4j | draft / published / archived |
+| `read_deny_user` | JSON | PostgreSQL + Neo4j | 黑名单用户 ID 列表（最高优先级） |
+| `security_level` | TEXT | PostgreSQL + pgvector + Neo4j | public / internal / confidential |
 
-**为什么三个存储都打相同标签？** 权限不是后置过滤，而是嵌入全链路元数据。如果只在 SQLite 打权限标签，ChromaDB 召回的 chunk / Neo4j 召回的实体仍可能泄露——必须三处同步。
+**为什么三个存储都打相同标签？** 权限不是后置过滤，而是嵌入全链路元数据。如果只在业务库打权限标签，向量库召回的 chunk / Neo4j 召回的实体仍可能泄露——必须三处同步。
 
-**ChromaDB 元数据约束**：ChromaDB metadata 值仅支持 `str/int/float/bool`，不支持数组。因此 `read_deny_user` 无法存入 ChromaDB metadata。**策略**：业务层先查 SQLite 计算用户可访问的 `doc_id` 列表（`permitted_doc_ids`），再用 `{"doc_id": {"$in": permitted_doc_ids}}` 下推到 ChromaDB。
+**向量表元数据约束**：pgvector 表 `chunks` 的**权限字段落真列**（可过滤、可下推），其余进 `meta jsonb`；数组类字段（如 `read_deny_user`）不进向量表。**策略**：业务层先查业务库计算用户可访问的 `doc_id` 列表（`permitted_doc_ids`），再把 `doc_id` 白名单下推到向量检索层。
 
 ### 2.2 权限校验链（优先级从高到低）
 
@@ -331,7 +331,7 @@ CREATE INDEX idx_conv_user ON conversations(user_id);
   ├─ 计算 permitted_doc_ids:
   │     SELECT id FROM documents
   │     WHERE status = 'published'
-  │       AND (read_deny_user NOT LIKE '%"' || $user_id || '"%'  -- SQLite JSON 包含
+  │       AND (read_deny_user NOT LIKE '%"' || $user_id || '"%'  -- 业务层算（read_deny_user 是 TEXT，存 JSON 串）
   │            OR read_deny_user = '[]')
   │       AND security_level IN (
   │         SELECT CASE
@@ -339,11 +339,11 @@ CREATE INDEX idx_conv_user ON conversations(user_id);
   │             -- 用户有权限的密级
   │         END
   │       )
-  │       AND (is_public = 1 OR team_id = $user_team OR author_id = $user_id)
+  │       AND (is_public = true OR team_id = $user_team OR author_id = $user_id)
   │
   ├─ 并行检索：
-  │     ├── 向量检索 (ChromaDB documents collection):
-  │     │     where = {"doc_id": {"$in": permitted_doc_ids}}
+  │     ├── 向量检索 (pgvector 表 chunks):
+  │     │     doc_id ∈ permitted_doc_ids
   │     │     → top_k chunks
   │     │
   │     └── 图谱检索 (Neo4j Cypher):
@@ -361,7 +361,7 @@ CREATE INDEX idx_conv_user ON conversations(user_id);
   └─ 写审计日志 doc.read (记录被召回的 doc_id 列表)
 ```
 
-**为什么需要二次兜底校验？** 防御 ChromaDB / Neo4j 引擎绕过漏洞。即使向量库或图数据库的过滤条件有 bug，业务层再校验一遍，确保无权数据不进 LLM prompt——这是安全架构的"双保险"原则。
+**为什么需要二次兜底校验？** 防御向量库 / Neo4j 引擎绕过漏洞。即使向量库或图数据库的过滤条件有 bug，业务层再校验一遍，确保无权数据不进 LLM prompt——这是安全架构的"双保险"原则。
 
 ### 2.4 图谱权限继承方案
 
@@ -392,27 +392,27 @@ RETURN e, r, e2
 
 | 变更场景 | 联动操作 |
 |----------|----------|
-| 文档权限修改（PUT `/api/documents/{id}/permissions`） | 同步更新 ChromaDB chunk metadata + Neo4j Document 节点属性 + 关联 Entity 节点的 `source_doc_ids` 引用关系 |
+| 文档权限修改（PUT `/api/documents/{id}/permissions`） | 同步更新 pgvector `chunks` 权限列 + Neo4j Document 节点属性 + 关联 Entity 节点的 `source_doc_ids` 引用关系 |
 | 用户角色变更 | 无需改文档；检索时动态读取用户当前角色，实时生效 |
 | 团队成员变更 | 无需改文档；检索时动态读取用户 `team_id`，实时生效 |
 | 用户禁用（status=disabled） | 所有现存 JWT 在校验时检查 `status` 字段，禁用用户的 token 立即失效（无需等过期） |
 
-**权限传播的清理链扩展**：现有的 `delete_document` 清理链（SQLite → ChromaDB → Neo4j → BM25）已覆盖文档删除。新增 `update_document_permissions` 需扩展清理链：
+**权限传播的清理链扩展**：现有的 `delete_document` 清理链（PostgreSQL → pgvector → Neo4j → BM25）已覆盖文档删除。新增 `update_document_permissions` 需扩展清理链：
 
 ```
 update_document_permissions(doc_id, new_perm):
-  1. SQLite UPDATE documents SET ...
-  2. ChromaDB: UPDATE metadata of all chunks WHERE doc_id = doc_id
+  1. PostgreSQL UPDATE documents SET ...
+  2. pgvector: UPDATE chunks 的权限列 WHERE doc_id = doc_id
   3. Neo4j: MATCH (d:Document {doc_id: doc_id}) SET d = new_perm_props
   4. Neo4j: MATCH (e:Entity) WHERE doc_id IN e.source_doc_ids
             → 无需修改实体属性 (权限通过 source_doc_ids 动态计算)
 ```
 
-> **实现状态（2026-12-05 评审修复）**：这条联动此前**只做了第 1 步**（只写 SQLite）。现在第 3 步
+> **实现状态（2026-12-05 评审修复）**：这条联动此前**只做了第 1 步**（只写业务库）。现在第 3 步
 > 已接上（`ingest.sync_document_permission_stores`，失败不回滚但响应里 `neo4j_synced=false`）。
-> **第 2 步（向量库 chunk metadata）仍未实现**：当前没有任何读取方消费分块上的权限标签（检索权限
-> 全部由 SQLite → permitted_doc_ids 决定），旧值不会放宽访问；Milvus 的 upsert 语义未经真实验证，
-> 实施前必须先在真实 Milvus 上验证。实体来源（`source_doc_ids`）的写入/回填/删除见
+> **第 2 步（向量表 chunk 权限列）仍未实现**：当前没有任何读取方消费分块上的权限标签（检索权限
+> 全部由业务库 → permitted_doc_ids 决定），旧值不会放宽访问；pgvector 的 upsert 语义未经真实验证，
+> 实施前必须先在真实 pgvector 上验证。实体来源（`source_doc_ids`）的写入/回填/删除见
 > `design/kg-schema.md` 的「实现状态」。
 
 ### 2.6 数据回填迁移
@@ -425,10 +425,10 @@ update_document_permissions(doc_id, new_perm):
 - 管理员后续可逐篇收紧权限
 """
 
-# 1. SQLite: 添加字段（幂等 ALTER TABLE）
-# 2. SQLite: UPDATE 默认值
-# 3. SQLite: conversations 添加 user_id
-# 4. ChromaDB: 遍历 documents collection 所有 chunk, 更新 metadata
+# 1. 业务库: 添加字段（幂等 ALTER TABLE ⇒ 切片 5 起归 Alembic）
+# 2. 业务库: UPDATE 默认值
+# 3. 业务库: conversations 添加 user_id
+# 4. 向量库: 遍历 chunks 表, 更新权限列
 # 5. Neo4j: MATCH (d:Document) SET 默认权限属性
 # 6. 种子: 插入默认 teams/roles/permissions/role_permissions
 # 7. 创建默认 admin 用户（如不存在）
@@ -440,7 +440,7 @@ update_document_permissions(doc_id, new_perm):
 |------|--------|
 | author_id | `'admin'`（首次启动时自动创建的管理员 user_id） |
 | team_id | `'default'` |
-| is_public | `1` |
+| is_public | `true` |
 | status | `'published'` |
 | read_deny_user | `'[]'` |
 | security_level | `'public'` |
@@ -449,7 +449,7 @@ update_document_permissions(doc_id, new_perm):
 
 ### 2.7 删除文档清理链扩展
 
-按 `AGENTS.md` 第 7 条关键约定，新增强制删除必须同步四存储。`delete_document` 现有清理链（SQLite → ChromaDB → Neo4j → BM25）保持不变；新增 `update_document_permissions` 时按 2.5 节同步三存储。
+按 `AGENTS.md` 第 7 条关键约定，新增强制删除必须同步四存储。`delete_document` 现有清理链（PostgreSQL → pgvector → Neo4j → BM25）保持不变；新增 `update_document_permissions` 时按 2.5 节同步三存储。
 
 ---
 
@@ -644,7 +644,7 @@ allow_origins=[
 
 > **8. 权限字段三处同步（改一处必须改三处）**
 >
-> 文档的权限元数据（author_id, team_id, is_public, status, read_deny_user, security_level）必须同步写入三处存储：SQLite `documents` 表 + ChromaDB chunk metadata + Neo4j Document 节点属性。任何权限字段变更（PUT `/api/documents/{id}/permissions`）必须同步三处，缺失任一存储会导致权限绕过漏洞。
+> 文档的权限元数据（author_id, team_id, is_public, status, read_deny_user, security_level）必须同步写入三处存储：PostgreSQL `documents` 表 + pgvector `chunks` 权限列 + Neo4j Document 节点属性。任何权限字段变更（PUT `/api/documents/{id}/permissions`）必须同步三处，缺失任一存储会导致权限绕过漏洞。
 
 ---
 
@@ -654,7 +654,7 @@ allow_origins=[
 
 ### 8.1 完整多租户（tenants）
 
-**设计思路**：`tenants` 表 + `tenant_id` 全表 + ChromaDB 按租户分 collection + Neo4j 按租户分子图。当前 `team_id` 可升级为 `tenant_id`。
+**设计思路**：`tenants` 表 + `tenant_id` 全表 + 向量表按租户分 `collection`（定位键 `(pack_id, collection)`）+ Neo4j 按租户分子图。当前 `team_id` 可升级为 `tenant_id`。
 
 ### 8.2 目录 / 文件夹层
 
@@ -674,7 +674,7 @@ allow_origins=[
 
 ### 8.6 行级安全（RLS）
 
-**设计思路**：迁移到 PostgreSQL 后开启 RLS，数据库底层拦截越权查询。当前 SQLite 不支持 RLS，架构兼容（迁移成本可控）。
+**设计思路**：在 PostgreSQL 上开启 RLS，数据库底层拦截越权查询。切片 5 起存储层**已经是** PostgreSQL ⇒ 这条扩展不再需要"迁移"，只需建策略（迁移成本可控）。
 
 ### 8.7 权限可视化面板
 
