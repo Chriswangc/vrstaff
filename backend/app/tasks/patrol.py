@@ -186,10 +186,9 @@ if __name__ == "__main__":  # pragma: no cover - 运维前置检查
     ⚠️ 不写任何业务数据(只读 tasks / task_queue / app_settings);
       表还没建时打印"这个库还没建过任务域"而不是抛异常。
     """
-    import sqlite3
     import sys
 
-    from app.config import settings as cfg
+    from app.storage import dbx
 
     # Windows 控制台默认 cp936, 打印 "⇒" 这类符号会 UnicodeEncodeError。
     _reconfigure = getattr(sys.stdout, "reconfigure", None)
@@ -217,7 +216,8 @@ if __name__ == "__main__":  # pragma: no cover - 运维前置检查
     print(f"  上次巡检明细: {snap['last_patrol_detail'] or '(无)'}")
 
     # ---- 数据层: 投机任务卡在哪儿 / 队列里有没有待领的 ----
-    conn = sqlite3.connect(cfg.SQLITE_PATH)
+    # ⚠️ PG 时代"库文件路径"不存在了 ⇒ 连接从连接池取（app/storage/dbx.py）。
+    conn = dbx.connect()
     rows: list[tuple[str, int]] | None = None
     queued: int | None = None
     try:
@@ -228,7 +228,7 @@ if __name__ == "__main__":  # pragma: no cover - 运维前置检查
         queued = conn.execute(
             "SELECT COUNT(*) FROM task_queue WHERE queue_status = 'QUEUED'"
         ).fetchone()[0]
-    except sqlite3.Error:
+    except dbx.DBError:
         rows = None
         queued = None
     finally:

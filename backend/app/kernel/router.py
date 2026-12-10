@@ -29,31 +29,35 @@ _checkpointer = None
 
 
 async def get_checkpointer():
-    """`AsyncSqliteSaver` 进程级单例（懒初始化）。"""
+    """PG 版 checkpointer 单例（懒初始化）。
+
+    ⭐ 切片 5.4: 从 `AsyncSqliteSaver`（SQLite 文件）换成
+       `AsyncPostgresSaver` + **包前缀**隔离（见 app/kernel/checkpointer.py）。
+       ⇒ 隔离语义与 SQLite 时代等价（切包后读不到旧包的会话状态），
+         但实现从"每包一个文件"变成"单库 + thread_id 前缀"。
+    """
     global _checkpointer
     if _checkpointer is None:
-        import aiosqlite
-        from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+        from app.kernel.checkpointer import get_pg_checkpointer
 
-        path = _checkpoint_path()
-        conn = await aiosqlite.connect(path)
-        saver = AsyncSqliteSaver(conn)
-        await saver.setup()
-        _checkpointer = saver
+        _checkpointer = await get_pg_checkpointer()
     return _checkpointer
 
 
 def _checkpoint_path() -> str:
-    """checkpoint 库路径（按包隔离）。"""
+    """checkpoint 库路径 —— **已随 SQLite 退役**（切片 5.4/5.5）。
+
+    ⛔ checkpointer 现在落在 PostgreSQL 里，"库文件路径"这个概念不存在了。
+       保留这个函数只为兼容仍在引用它的旧代码/测试；
+       它**不再**是任何真实路径（返回空串 ⇒ 调用方拿不到路径就一定走不通）。
+    """
     try:
         from app.packs.runtime import active_paths
 
         paths = active_paths(settings.VRSTAFF_DATA_DIR)
-        return paths["checkpoint"]
+        return paths.get("checkpoint", "")
     except Exception:
-        # ⚠️ 兜底到机器级路径：包加载失败时也要能起进程
-        #   （真正的包错误会在别处 fail fast，这里只保证 checkpointer 有地方写）。
-        return settings.CHECKPOINT_DB_PATH
+        return ""
 
 
 async def get_kernel_graph_async():
@@ -82,16 +86,18 @@ def reset_graph_cache() -> None:
 
 
 async def close_checkpointer() -> None:
-    """关闭 checkpointer 的连接（进程退出前必须调）。"""
+    """释放 checkpointer 单例（进程退出前必须调）。
+
+    ⚠️ PG 时代**不需要**在这里关连接: saver 持有的是**连接池**，
+       池的关闭是 `await app.storage.pool.close_async_pool()`
+       （SQLite 时代 saver.conn 是 aiosqlite 连接, 不关进程永远不退出 ——
+        那个坑在 PG 时代不存在了, 但池仍然必须关）。
+    """
     global _checkpointer
-    saver = _checkpointer
     _checkpointer = None
-    if saver is None:
-        return
-    conn = getattr(saver, "conn", None)
-    if conn is None:
-        return
     try:
-        await conn.close()
-    except Exception:
+        from app.kernel.checkpointer import reset_checkpointer_cache
+
+        reset_checkpointer_cache()
+    except Exception:  # noqa: BLE001 —— 退出路径不该盖掉真正的退出原因
         pass

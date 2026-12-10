@@ -1,7 +1,7 @@
 """
 ================================================================
 模块名: seed_data.py
-作用: 一键导入 Neo4j 知识图谱 + Milvus 向量(本地 bge-m3 嵌入) + BM25 索引
+作用: 一键导入 Neo4j 知识图谱 + 向量库(PostgreSQL/pgvector, 本地 bge-m3 嵌入) + BM25 索引
 级别: L0 工业基线 + L4 学习场景演示工具
 对应 SPEC: 知识库初始化 / L4 Multi-Agent 工具集 / L3/L4 演示场景
 对比课程: L1.06 自定义 Document Loader / L4.03 Multi-Agent Supervisor
@@ -17,7 +17,7 @@
 
 数据流:
   1. seed_neo4j() — 建 schema + 清空旧数据 + 导入 products/features/faqs/error_codes/policies + 建关系
-  2. seed_retrieval() — 把 FAQ 文本写入 Milvus(本地 bge-m3 嵌入) + BM25 内存索引
+  2. seed_retrieval() — 把 FAQ 文本写入向量库(pgvector, 本地 bge-m3 嵌入) + BM25 内存索引
   3. import_tools() — 写入 Neo4j (:Tool {name, description, args_schema, permission})
   4. import_scenarios() — 写入 SQLite scenarios 表(供前端下拉选择)
 ================================================================
@@ -220,24 +220,26 @@ def seed_neo4j() -> bool:
 
 
 # ============================================================
-# 2. Milvus + BM25 索引
+# 2. 向量库(pgvector) + BM25 索引
 # ============================================================
 
 def seed_retrieval() -> bool:
-    """把 FAQ 文本写入 Milvus(本地 bge-m3 嵌入) + BM25 内存索引。失败不致命。"""
+    """把 FAQ 文本写入向量库(pgvector, 本地 bge-m3 嵌入) + BM25 内存索引。失败不致命。"""
     try:
         from app.config import settings
         from app.retrieval.bm25 import BM25Index
-        from app.retrieval.chroma_store import get_chroma_store  # 类名保留兼容旧调用
 
         # ⚠️ derive_source_name **必须在使用它之前**导入(它在下面的 FAQ 循环里
         #   就要用)。导入语句若留在循环之后, Python 会把整个函数作用域的同名
         #   名字判成**局部变量** -> 循环里第一次调用就抛
         #   UnboundLocalError("cannot access local variable 'derive_source_name'
         #   where it is not associated with a value")。
-        #   后果不是"少一个名字": 异常发生在写 Milvus **和** 建 BM25 之前,
+        #   后果不是"少一个名字": 异常发生在写向量库 **和** 建 BM25 之前,
         #   两路检索一起废掉, 而外层只打印一句 "retrieval 导入失败"。
         from app.retrieval.source_names import derive_source_name
+
+        # 集合常量（取代 Milvus 的集合名拼接）：faqs = seed 写入的问答对。
+        from app.storage.ports import COLLECTION_FAQS
     except Exception as e:
         print(f"[seed][WARN] retrieval 依赖未就绪,跳过 ({e})")
         return False
@@ -257,13 +259,12 @@ def seed_retrieval() -> bool:
                 "tags": ",".join(faq.get("tags", [])),
                 "priority": faq.get("priority", 3),
                 # ⭐ 显式声明"公开" (P2)。此前这条元数据里**没有任何权限字段**,
-                # 而 graph_rag 只在 source_tag == "doc" 时过滤, 于是 faqs 在
+                # 而检索侧只在 source_tag == "doc" 时过滤, 于是 faqs 在
                 # permitted_doc_ids=[] 下照常返回 —— 行为是公开, 声明却是空白。
                 # AGENTS.md §8.1 那句 "[] = 过滤掉全部" 因此长期是假的。
-                # 现在生效与声明一致: 豁免是**有意的**, 且理由写在
-                # graph_rag.FAQ_SCOPE_POLICY 里, 由 tests/test_recall_scope_policy.py 守护。
+                # 现在生效与声明一致: 豁免是**有意的**。
                 # ⚠️ 若将来 faqs 要承载团队专属内容, 必须给每条 FAQ 真正的 doc_id +
-                # 权限字段, 并去掉 graph_rag 里的 faqs 豁免 —— 那时它是"私有"而非"公开"。
+                # 权限字段, 并去掉检索侧的 faqs 豁免 —— 那时它是"私有"而非"公开"。
                 "is_public": True,
                 "security_level": "public",
             })
@@ -280,12 +281,12 @@ def seed_retrieval() -> bool:
                 "name": derive_source_name(metadatas[i]),
             })
 
-        # ⚠️ 必须写 Milvus 的 `faqs` 集合: graph_rag 的向量路读的是 faqs/documents,
-        # 写进 vrstaff_docs 等于数据落在没人查的集合里 —— seed 报成功, 检索恒空。
-        # 旧集合 vrstaff_docs 是历史遗留, 保留不动以免误删用户数据。
+        # ⚠️ 必须写 faqs 集合: 检索路的向量分支读的是 faqs/documents,
+        # 写进别的集合等于数据落在没人查的地方 —— seed 报成功, 检索恒空。
+        # (collection 常量来自 app.storage.ports, 与检索侧同源)
         #
         # ⭐ 向量路**单独 try**: BM25 自己就标着"纯内存, 无需任何外部服务",
-        #   却被 Milvus 的成败绑架 —— 容器一停, 关键词路跟着一起不建,
+        #   却被向量库的成败绑架 —— 容器一停, 关键词路跟着一起不建,
         #   检索从"降级"直接掉成"全灭", 而外层只打印一句
         #   "retrieval 导入失败", 看不出是哪一路废的(成功日志掩盖失败的老毛病)。
         vector_failed = False
@@ -308,33 +309,54 @@ def seed_retrieval() -> bool:
                 raise RuntimeError(f"嵌入模型预加载失败: {_pre}")
             print(f"[seed] 嵌入模型已预加载 (embed_ok=True, {_pre.get('embed_ms')}ms)")
 
-            store = get_chroma_store()
-            store.clear_collection("faqs")
-            # ⚠️⚠️ 必须**先清空再灌**: add_documents 走的是 collection.insert,
-            #   不是 upsert —— 而 Milvus 的主键默认**不唯一**, 同一个 id 再插一次
-            #   就是**多出一行**, 不是覆盖。
-            #   seed 的 id 是确定的(faq-0 … faq-N), 所以每跑一次 seed, faqs 集合
-            #   就**翻倍**(实测 116 → 232)。后果不是"多占点空间":
-            #   同一批 FAQ 在检索结果里出现两次, RRF 融合给它们双倍权重,
-            #   排名被灌水 —— 而 seed 打印的是"已写入 116 条", 一切看起来正常。
-            #   seed 的语义本就是"全量重导", 所以清空后重灌是对的。
-            #   (文档导入路径不受影响: 它的 id 带 uuid, 天然不会撞)
+            # ⭐ 定位单位是 (pack_id, collection) —— 不再有"集合名拼接"。
+            #   pack_id 取**当前激活包** ⇒ 同一份语料在多包之间天然隔离,
+            #   迁到单库后不需要再靠集合名前缀防串味。
+            #
+            #   ⚠️ 向量库的 import 放在**这里**（而不是函数头的 try 块里）:
+            #     向量库模块在 import 期就要读配置（PG DSN 等）, 一旦配置缺失
+            #     就抛 —— 放在外层会把 BM25 路一起带走, 而 BM25 是"纯内存,
+            #     无需任何外部服务"的那一路。它必须能独立活下来。
+            from app.packs.runtime import active_pack_id
+            from app.retrieval.vector_store import get_vector_store
+
+            pack_id = active_pack_id()
+            store = get_vector_store()
+            # ⚠️⚠️ 必须**先清空再灌**: seed 的语义是"全量重导"。
+            #   现在 clear_collection 只清**当前包**的 faqs(不再误伤别的包,
+            #   这正是迁到单库后的好处); 但同包的旧 id 仍要清掉,
+            #   否则"源数据里删掉的 FAQ"会永远留在库里 —— 重导之后库里
+            #   仍是旧的那一份, 而 seed 打印的是"已写入 N 条", 一切看起来正常。
+            store.clear_collection(pack_id, COLLECTION_FAQS)
             store.add_documents(
-                collection_name="faqs",
-                ids=ids,
-                documents=docs,
-                metadatas=metadatas,
+                pack_id,
+                COLLECTION_FAQS,
+                ids,
+                docs,
+                metadatas,
             )
-            print(f"[seed] Milvus 'faqs' 已写入 {len(docs)} 条 FAQ(本地 bge-m3 嵌入)")
+            print(f"[seed] 向量库 'faqs' 已写入 {len(docs)} 条 FAQ(本地 bge-m3 嵌入)")
             # ⭐ 写完立刻回读行数校验 (2026-11-06 批次 8-AH, AGENTS §210 留的尾巴):
             #   BM25 路在下方有同款"写完立刻回读校验", 向量路此前没有 ——
             #   嵌入模型未预加载时 add_documents 抛异常被 except 吞成 WARN,
-            #   汇总照样打 "Milvus:✓" 而 faqs 集合实际为 0 (2026-11-04 实测一晚,
-            #   多跳套件 5/6 失败才暴露)。get_all 走封装查询路径, flush 后可见
-            #   (add_documents 内部已 flush)。
-            written = store.get_all("faqs")
-            if len(written) != len(docs):
-                print(f"[seed][ERROR] faqs 回读 {len(written)} 条 != 写入 {len(docs)} 条 "
+            #   汇总照样打 "向量路:✓" 而 faqs 集合实际为 0 (2026-11-04 实测一晚,
+            #   多跳套件 5/6 失败才暴露)。
+            #
+            #   ⭐ 回读口径是**行式**(切片 5): 新实现返回 list[dict]
+            #   ({"id","document","distance","metadata"}), 不再是 Chroma 那种
+            #   双层列表 ⇒ 不能再按 `ids[0][0]` 那种形状解析,
+            #   只能按"行数 + 每行是不是带 id 的行对象"来数。
+            #   ⭐ 为什么还要多看一眼行形状: 端口契约变了(行式),
+            #   若调用方还按旧形状解析, 拿到的条数会是 0 或 1 ——
+            #   "条数对得上但内容全是空的"那种静默失效最难看。
+            rows = store.get_all(pack_id, COLLECTION_FAQS)
+            read_count = len(rows)
+            malformed = sum(
+                1 for r in rows if not isinstance(r, dict) or not r.get("id")
+            )
+            if read_count != len(docs) or malformed:
+                print(f"[seed][ERROR] faqs 回读 {read_count} 条 != 写入 {len(docs)} 条 "
+                      f"(其中 {malformed} 行形状异常) "
                       "—— 向量路不完整, 向量检索将降级/失效 (原因见上方 WARN/日志)",
                       file=sys.stderr)
                 vector_failed = True
@@ -368,8 +390,8 @@ def seed_retrieval() -> bool:
             return False
         print(f"[seed] BM25 索引已保存并回读校验通过: {bm25_path} ({len(reloaded.ids)} 条)")
         # ⭐ 向量路的结果参与返回值 (8-AH): 之前向量路失败只 WARN 然后 return True,
-        #   汇总打 "Milvus:✓" 而 faqs 集合为 0 —— 成功日志掩盖失败的同族事故。
-        #   返回 False ⇒ main 汇总打 Milvus:✗ 且退出码 1 ⇒ start.sh 显式 warn
+        #   汇总打 "向量库:✓" 而 faqs 集合为 0 —— 成功日志掩盖失败的同族事故。
+        #   返回 False ⇒ main 汇总打向量库:✗ 且退出码 1 ⇒ start.sh 显式 warn
         #   (运行时的 BM25 降级哲学不变 —— 那是"运行", 这里管的是"导入如实汇报")。
         return not vector_failed
     except Exception as e:
@@ -427,41 +449,26 @@ def import_tools() -> bool:
 # ============================================================
 
 def import_scenarios() -> bool:
-    """把 scenarios.json 写入 SQLite scenarios 表(供前端下拉选择)
+    """把 scenarios.json 写入 **PostgreSQL** 的 scenarios 表
 
-    SQLite 表结构:
-      scenarios(id TEXT PRIMARY KEY, level TEXT, paradigm TEXT,
-                title TEXT, input TEXT, description TEXT,
-                expected_tools TEXT, expected_steps INTEGER)
+    ⭐ 切片 5.3 起不再写 SQLite: 原实现写的是**硬编码相对路径**
+    （`backend/data/conversations.db`）—— 那个文件早就不是真正的业务库
+    （真库在数据根下），所以这张表在 SQLite 时代其实**没有读者**。
+    现在它落在 PG（表由 Alembic revision 0002_scenarios 建），
+    与其它业务表同库 ⇒ 至少"写在真库里"这件事变成了真的。
     """
     scenarios = _load_json("scenarios.json")
     if not scenarios:
         print("[seed][WARN] scenarios.json 为空或缺失,跳过场景导入")
         return False
     try:
-        import sqlite3
+        from app.storage import dbx
 
-        db_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "conversations.db")
-        conn = sqlite3.connect(db_path)
-        cursor = conn.cursor()
-        # 建表(IF NOT EXISTS,避免与 L0 schema 冲突)
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS scenarios (
-                id TEXT PRIMARY KEY,
-                level TEXT NOT NULL,
-                paradigm TEXT NOT NULL,
-                title TEXT NOT NULL,
-                input TEXT NOT NULL,
-                description TEXT,
-                expected_tools TEXT,
-                expected_steps INTEGER
-            )
-        """)
+        conn = dbx.connect()
         # 清空旧数据(幂等)
-        cursor.execute("DELETE FROM scenarios")
-        # 插入新数据
+        conn.execute("DELETE FROM scenarios")
         for s in scenarios:
-            cursor.execute(
+            conn.execute(
                 """
                 INSERT INTO scenarios (id, level, paradigm, title, input, description, expected_tools, expected_steps)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -479,7 +486,7 @@ def import_scenarios() -> bool:
             )
         conn.commit()
         conn.close()
-        print(f"[seed] Scenarios 已写入 SQLite: {len(scenarios)} 个")
+        print(f"[seed] Scenarios 已写入 PostgreSQL: {len(scenarios)} 个")
         return True
     except Exception as e:
         print(f"[seed][WARN] Scenarios 导入失败(不影响主链路): {e}")
@@ -492,7 +499,7 @@ def import_scenarios() -> bool:
 
 def main() -> int:
     # Windows 控制台默认 GBK 编码,编不了 ✓/✗ 这类符号。踩过的坑(2026-09-30):
-    # 种子导入其实全部成功(Neo4j/Milvus/BM25/Tools/Scenarios 都写完了),
+    # 种子导入其实全部成功(Neo4j/向量库/BM25/Tools/Scenarios 都写完了),
     # 却在最后一行汇总 print 处抛 UnicodeEncodeError —— 于是
     #   * 进程以非 0 退出,start.sh 把一次成功的 seed 判成失败;
     #   * "成功"这个信息永远打不出来,日志停在 Loading weights 那一行,
@@ -506,17 +513,17 @@ def main() -> int:
             pass
 
     print("=" * 60)
-    print("  VRstaff — 数据种子导入 (Neo4j + Milvus + BM25 + Tools + Scenarios)")
+    print("  VRstaff — 数据种子导入 (Neo4j + 向量库 + BM25 + Tools + Scenarios)")
     print("=" * 60)
     ok_kg = seed_neo4j()
     ok_rv = seed_retrieval()
     ok_tools = import_tools()
     ok_scenarios = import_scenarios()
     if ok_kg:
-        print(f"\n[seed] 完成（Neo4j ✓ Milvus:{'✓' if ok_rv else '✗'} Tools:{'✓' if ok_tools else '✗'} Scenarios:{'✓' if ok_scenarios else '✗'}）")
+        print(f"\n[seed] 完成（Neo4j ✓ 向量库:{'✓' if ok_rv else '✗'} Tools:{'✓' if ok_tools else '✗'} Scenarios:{'✓' if ok_scenarios else '✗'}）")
         if not ok_rv:
             # ⭐ 8-AH: 向量路未建成 ⇒ 退出码 1 (start.sh 会显式 warn 但继续启动)
-            #   此前这里返回 0, "Milvus:✗" 只活在 stdout 里 —— 与
+            #   此前这里返回 0, "向量库:✗" 只活在 stdout 里 —— 与
             #   "失败发生在报告成功的路上"同族 (main docstring 的 GBK 事故)。
             print("[seed][ERROR] 向量路未建成 (faqs 集合不完整) —— 向量检索不可用;"
                   " 排查后强制重导: MODEL_LOAD_ON_REQUEST=true ./start.sh seed",

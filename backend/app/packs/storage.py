@@ -28,9 +28,14 @@
      而 `entity_provenance` 的实体溯源要按标签集遍历 ⇒ 成本线性增长。
      属性 + 谓词复用既有的可见性过滤模式。
 
-  5. ⚠️ **SQLite 的包级文件是"包的语料与运行态"**，
-     而用户/RBAC/会话这些**跨包共享**的东西仍留在机器级库
-     （`config.SQLITE_PATH`）。两者的分工见 `app/packs/runtime.py` 的说明。
+  5. ⚠️ **SQLite 的包级文件已随切片 5.5 退役**（业务表 / 向量表 /
+     checkpointer 现在**同在 PostgreSQL**，见 `settings.PG_DSN`）。
+     ⇒ `sqlite_path()` / `checkpoint_db_path()` 这两个函数**只保留符号**
+     （`pack_paths()` 与既有调用方还在引用），返回的路径**不再是任何真实路径**
+     —— 包维度的隔离现在靠 **pack_id 列**（向量集合名 / 图谱属性 /
+     文档行）与 **thread_id 前缀**（checkpointer）。
+     而用户/RBAC/会话这些**跨包共享**的东西仍在同一个 PG 库里
+     （机器级），两者的分工见 `app/packs/runtime.py` 的说明。
 ================================================================
 """
 
@@ -110,12 +115,23 @@ def bm25_index_path(data_root: str | Path, pack_id: str) -> Path:
 
 
 def sqlite_path(data_root: str | Path, pack_id: str) -> Path:
-    """包的 SQLite 库文件（文档行 / trace span 等包级数据）。"""
+    """包的 SQLite 库文件 —— ⛔ **已随 SQLite 退役（切片 5.5），不再是真实路径**。
+
+    ⚠️ 为什么还留着这个符号: `pack_paths()` 与既有调用方还在引用它
+      （删符号 = ImportError ⇒ 迁移面一次性炸开）。
+    ⇒ 它现在只是个**占位路径**；真实存储在 PostgreSQL（`settings.PG_DSN`），
+      包维度靠 pack_id 列 / 集合名隔离。
+    """
     return pack_dir(data_root, pack_id) / "vrstaff.db"
 
 
 def checkpoint_db_path(data_root: str | Path, pack_id: str) -> Path:
-    """包的 LangGraph checkpoint 库。"""
+    """包的 LangGraph checkpoint 库 —— ⛔ **已随 SQLite 退役（切片 5.5）**。
+
+    ⚠️ 同上: 只保留符号。checkpointer 现在落在 **PostgreSQL**，
+      包隔离靠 thread_id 前缀 `{pack_id}:{conversation_id}`
+      （见 `app/kernel/checkpointer.py`）。
+    """
     return pack_dir(data_root, pack_id) / "checkpoints.db"
 
 
@@ -137,7 +153,13 @@ def ensure_pack_dirs(data_root: str | Path, pack_id: str) -> Path:
 
 
 def pack_paths(data_root: str | Path, pack_id: str) -> dict[str, Path]:
-    """一次拿齐包的四类路径（不建目录）。"""
+    """一次拿齐包的四类路径（不建目录）。
+
+    ⚠️ 切片 5.5: `sqlite` / `checkpoint` 两条**已随 SQLite 退役**，
+      它们返回的只是占位路径（真实存储在 PostgreSQL）⇒ 调用方若还拿它们
+      当"真实位置"用, 就是在读一个不存在的文件。
+      `dir` / `bm25` / `uploads` / `fingerprint` 仍是真实路径。
+    """
     return {
         "dir": pack_dir(data_root, pack_id),
         "bm25": bm25_index_path(data_root, pack_id),

@@ -93,7 +93,14 @@ def active_pack_id() -> str:
 
 
 def active_collection(base: str) -> str:
-    """当前包下的 Milvus 集合名（如 `it_support__documents`）。"""
+    """当前包下的 Milvus 集合名（如 `it_support__documents`）。
+
+    ⛔ **已随 Milvus 退役**：切片 5 之后向量库定位单位是 `(pack_id, collection)`
+    复合键，**不再有集合名拼接**（集合名只表达"哪一类语料"，不参与隔离）。
+    ⇒ 本函数**仅为兼容保留**，生产路径已无调用点
+    （唯一残留调用点是 tests/ 里 `patch("app.packs.runtime.active_collection", ...)`
+    —— 直接删函数会让那些 patch 抛 AttributeError ⇒ 测试从"红"变成"报错"）。
+    """
     return collection_name(active_pack_id(), base)
 
 

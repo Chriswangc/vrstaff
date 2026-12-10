@@ -337,11 +337,16 @@ def record_tool_span(
     error_type: str = "",
     exec_ms: float = 0.0,
     total_ms: float = 0.0,
-    db_path: str | None = None,
 ) -> str:
     """落一条 kind='tool' 的 span。**失败静默** —— 可观测不反噬业务。
 
     返回 span 的 name（便于调用方/测试断言）。
+
+    ⛔ 切片 5.5：`db_path` 形参**已删除**（PostgreSQL 没有"库文件路径"这回事）。
+       ⚠️ 删之前它还在这里 ⇒ `record_span(..., db_path=...)` 抛 TypeError、
+          而本函数是 `except Exception` 静默吞掉的 ⇒ **工具 span 一直一条都没写进去**，
+          而每层自检都是绿的（接口 200 / 面板有数字）。
+       ⇒ 这类"静默失败"必须在**改签名时**一起清掉，不能只改被调用方。
     """
     name = span_name(server_id, tool_name)
     meta = build_meta(
@@ -358,7 +363,7 @@ def record_tool_span(
         total_ms=total_ms,
     )
     try:
-        run_id, thread_id, ctx_db = current_run_identity()
+        run_id, thread_id = current_run_identity()
         record_span(
             run_id=run_id,
             thread_id=thread_id,
@@ -367,7 +372,6 @@ def record_tool_span(
             duration_ms=float(exec_ms),
             status="ok" if ok else "error",
             meta=meta,
-            db_path=db_path or ctx_db,
         )
     except Exception:  # noqa: BLE001 - 计量失败绝不能把动作带崩
         logger.debug("[tool-span] 写 span 失败, 已忽略", exc_info=True)
@@ -404,10 +408,10 @@ __all__ = [
 
 
 if __name__ == "__main__":  # pragma: no cover - 手工自检
-    import tempfile
-    from pathlib import Path
-
-    _tmp = Path(tempfile.gettempdir()) / "vrstaff_tool_span_selfcheck.db"
+    # ⚠️ 切片 5.5：自检不再造临时 SQLite 文件 —— span 现在落 **PostgreSQL**
+    #   （`agent_traces` 表，连接串在 `settings.PG_DSN`）。
+    #   ⚠️ 因此这个自检**会往当前 DSN 指向的库写一行** ⇒ 生产库上跑它会脏数据
+    #   ⇒ 请指向测试库再跑（`PG_DSN=..._test`）。
     # ⚠️ 2026-12-07 切片 2 · 2e-3: 手工自检里的 server_id / tool_name 改用
     #   **中性夹具名** —— 原来的 "hr_server" / "create_onboarding_ticket" 指的是
     #   已随删除清单退场的演示 MCP server ⇒ 留着就是「产品代码里还记着它」。
@@ -442,6 +446,5 @@ if __name__ == "__main__":  # pragma: no cover - 手工自检
         error_type="",
         exec_ms=123.456,
         total_ms=130.0,
-        db_path=str(_tmp),
     )
-    print(f"自检 OK: span 已写入 {_tmp}")
+    print("自检 OK: span 已写入（PostgreSQL 的 agent_traces 表）")

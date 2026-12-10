@@ -42,7 +42,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import sqlite3
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -51,6 +50,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.actions.risk import RiskLevel, evaluate, normalize_risk, requires_approval
+from app.storage import dbx
 from app.tasks import repo, state_machine
 
 #: 动作终态取值。与 task_actions.status 列一致。
@@ -498,9 +498,12 @@ class ActionBus:
                 result_json=_dump(result),
                 error=error,
             )
-        except sqlite3.IntegrityError:
+        except dbx.IntegrityError:
             # 并发: 有人在我们 find 之后、insert 之前写下了同键的一行。
             # 这不是异常情况, 是"已经做过了"的正常信号。
+            # ⚠️ 切片 5.3: 异常类型换成适配层的 dbx.IntegrityError ——
+            #   它按 SQLSTATE 分类（唯一冲突 23505 → IntegrityError）,
+            #   与 sqlite3 时代的 except 子句语义**逐字一致**。
             existing = repo.find_action_by_key(key)
             if existing is not None:
                 return self._replay(existing, level, key, probe)

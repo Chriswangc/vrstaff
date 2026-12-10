@@ -7,7 +7,7 @@
   1. 为什么单端点聚合?
      → 前端首屏一次拉取, 避免 6 个并发请求.
      → 聚合后内部可做并行优化(线程池), demo 数据量级同步足够.
-  2. 为什么 Neo4j / ChromaDB 失败不抛 500?
+  2. 为什么 Neo4j / 向量库失败不抛 500?
      → 单点异常不应让整个大盘空白. 优雅降级返回 0 / [].
      → 与 graph_rag 的多路降级策略保持一致.
   3. 为什么 jieba 热点用纯函数 + tokenize 注入?
@@ -219,22 +219,29 @@ def _neo4j_stats() -> dict:
 
 
 def _faq_categories() -> tuple[list[dict], bool]:
-    """从 faqs ChromaDB collection 拉 metadata 统计 category.
+    """从 faqs 集合拉 metadata 统计 category.
 
     ⭐ 返回 (分类列表, 是否取到) —— 2026-10-31 批次 8-T:
       失败时返回 [] 与"真的没有 FAQ"**在界面上完全一样** ⇒ 前端显示
       「暂无 FAQ 数据」, 而真相是"取不到"。⇒ 把 ok 一起带出来。
+
+    ⚠️ 切片 5：原来这里调的是 Milvus ORM 风格的 `get_or_create_collection`，
+       那个方法在向量存储上**根本不存在** ⇒ 每次调用都抛异常并被 except
+       吞成"取不到"（大盘的 FAQ 分类长期是空的）。
+       现在按端口契约读 (pack_id, collection) 两列定位。
     """
     try:
-        from app.retrieval.chroma_store import get_chroma_store
-        store = get_chroma_store()
-        col = store.get_or_create_collection("faqs")
-        data = col.get()
-        metadatas = (data or {}).get("metadatas") or []
+        from app.packs.runtime import active_pack_id
+        from app.retrieval.vector_store import get_vector_store
+        from app.storage.ports import COLLECTION_FAQS
+
+        store = get_vector_store()
+        rows = store.get_all(active_pack_id(), COLLECTION_FAQS)
         counter: Counter = Counter()
-        for m in metadatas:
-            if m and m.get("category"):
-                counter[m["category"]] += 1
+        for row in rows or []:
+            meta = row.get("metadata") or {}
+            if meta.get("category"):
+                counter[meta["category"]] += 1
         return [
             {"category": c, "count": n}
             for c, n in counter.most_common()
@@ -332,20 +339,26 @@ def get_dashboard_stats(_user: UserContext = Depends(get_current_user)):
         ).fetchone()["c"] or 0)
 
         cutoff = (datetime.now() - timedelta(days=29)).strftime("%Y-%m-%d")
+        # ⭐ 切片 5.3 之后 `messages.created_at` 是 **PG timestamptz**:
+        #   SQLite 时代的 `substr(created_at, 1, 10)`(按字符串取前 10 位 = 日期)
+        #   在 PG 上会报 "function substr(timestamp with time zone, integer, integer)
+        #   does not exist" ⇒ 日期截取必须用 PG 的日期函数。
+        #   · 窗口判定 → `created_at::date >= ?::date`（按**本地日**切窗, 语义不变）
+        #   · 分组键   → `to_char(created_at, 'YYYY-MM-DD')`（与 fill_trend_gaps 的键形一致）
         # ⭐ KPI 的「提问」与趋势图/热点**同窗口** (近 30 天,
         #   2026-10-30 批次 8-L): 原来是全量 COUNT(*), 而顶栏副标题声称
         #   「每 30 天滚动窗口」, 同屏的趋势图也是 30 天 ——
         #   一个全量一个 30 天, 读者无从判断该信哪个。
         question_count = int(conn.execute(
             "SELECT COUNT(*) AS c FROM messages "
-            "WHERE role='user' AND substr(created_at, 1, 10) >= ?",
+            "WHERE role='user' AND created_at::date >= ?::date",
             (cutoff,),
         ).fetchone()["c"] or 0)
         trend_rows = conn.execute(
-            "SELECT substr(created_at, 1, 10) AS d, COUNT(*) AS c "
+            "SELECT to_char(created_at, 'YYYY-MM-DD') AS d, COUNT(*) AS c "
             "FROM messages "
-            "WHERE role='user' AND substr(created_at, 1, 10) >= ? "
-            "GROUP BY d",
+            "WHERE role='user' AND created_at::date >= ?::date "
+            "GROUP BY 1",
             (cutoff,),
         ).fetchall()
         date_counts = {r["d"]: int(r["c"]) for r in trend_rows}
@@ -360,7 +373,7 @@ def get_dashboard_stats(_user: UserContext = Depends(get_current_user)):
         #     且**超出采样上限时如实告知**(见 hot_sampled / hot_truncated)。
         hot_q_rows = conn.execute(
             "SELECT content FROM messages "
-            "WHERE role='user' AND substr(created_at, 1, 10) >= ? "
+            "WHERE role='user' AND created_at::date >= ?::date "
             "ORDER BY created_at DESC LIMIT 5000",
             (cutoff,),
         ).fetchall()
@@ -369,7 +382,7 @@ def get_dashboard_stats(_user: UserContext = Depends(get_current_user)):
         # 窗口内提问总数 (与 KPI 的 question_count 同窗口 ⇒ 同屏两个数可对照)
         window_question_count = int(conn.execute(
             "SELECT COUNT(*) AS c FROM messages "
-            "WHERE role='user' AND substr(created_at, 1, 10) >= ?",
+            "WHERE role='user' AND created_at::date >= ?::date",
             (cutoff,),
         ).fetchone()["c"] or 0)
         # ⭐ 采样是否被 LIMIT 截断 —— 截断了就必须说清楚, 不能让读者以为
@@ -409,7 +422,7 @@ def get_dashboard_stats(_user: UserContext = Depends(get_current_user)):
     # 3. Neo4j 聚合 (失败降级)
     neo = _neo4j_stats()
 
-    # 4. ChromaDB FAQ 分类 (失败降级)
+    # 4. FAQ 分类 (向量库失败降级)
     faq_categories, faq_ok = _faq_categories()
 
     return {

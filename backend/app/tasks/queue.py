@@ -53,35 +53,18 @@ from __future__ import annotations
 
 import hashlib
 import json
-import sqlite3
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from app.config import settings
+from app.storage import dbx
 from app.tasks import repo
 from app.tasks.state_machine import TaskStatus
 
-QUEUE_TABLE = """
-CREATE TABLE IF NOT EXISTS task_queue (
-    task_id TEXT PRIMARY KEY,
-    dedup_key TEXT,
-    payload_hash TEXT NOT NULL DEFAULT '',
-    queue_status TEXT NOT NULL DEFAULT 'QUEUED',
-    outcome TEXT DEFAULT '',
-    claimed_at TEXT,
-    enqueued_at TEXT NOT NULL
-)
-"""
-
-QUEUE_INDEXES = (
-    # 认领要走 WHERE queue_status='QUEUED' ORDER BY enqueued_at
-    "CREATE INDEX IF NOT EXISTS idx_queue_status ON task_queue(queue_status, enqueued_at)",
-    # 去重要走 WHERE dedup_key=?
-    "CREATE UNIQUE INDEX IF NOT EXISTS idx_queue_dedup ON task_queue(dedup_key)",
-)
-
 # 任务终态后 dedup_key 刻意**保留**(at-least-once 迟到重试防重, 见设计思路 2)
 QUEUE_COLS = "task_id, dedup_key, payload_hash, queue_status, outcome, claimed_at, enqueued_at"
+
+#: ⭐ 任务队列的表结构由 Alembic 建（backend/alembic/versions/0001_baseline.py）。
+#: 本模块**不再**自带 CREATE TABLE —— schema 的真相源只能有一份。
 
 
 class QueueConflict(Exception):
@@ -98,14 +81,27 @@ class EnqueueResult:
     dedup_conflict: bool = False
 
 
-def _conn() -> sqlite3.Connection:
-    """路径在**调用时**解析(同 repo._conn 的理由: 测试隔离守卫改的是
-    当前 settings 对象, 导入期取快照就改不到了)。"""
-    return sqlite3.connect(settings.SQLITE_PATH)
+def _conn() -> dbx.Connection:
+    """取一条 PG 连接（从连接池）。
+
+    ⚠️ 旧实现在这里读 settings.SQLITE_PATH —— PG 时代"库文件路径"这个概念
+       不存在了, 连接串统一由 app/storage/pool.py 从 settings.PG_DSN 取。
+    """
+    return dbx.connect()
 
 
 def _now() -> str:
+    """当前时刻的 ISO 文本（**UTC**）—— PG 的 timestamptz 列直接收 ISO 文本。"""
     return datetime.now(UTC).isoformat()
+
+
+def _iso(value):
+    """timestamptz → ISO 文本（保持 SQLite 时代返回值的形状不变）。
+
+    ⚠️ 为什么: PG 读出来是 datetime 对象, 而队列视图/调用方一直按**字符串**
+       用 ⇒ 这里转回文本, 免得下游多出一处类型分支。
+    """
+    return value.isoformat() if isinstance(value, datetime) else value
 
 
 def _payload_hash(*, title: str, goal: str, employee_id: str, acceptance_criteria: str = "") -> str:
@@ -124,21 +120,12 @@ def _payload_hash(*, title: str, goal: str, employee_id: str, acceptance_criteri
 
 
 def ensure_schema() -> None:
-    """建 task_queue 表 + 索引。**同时确保 tasks 表存在**。
+    """空操作: task_queue 表由 Alembic 建（见本模块顶部的说明）。
 
-    ⚠️ 必须连带建 tasks: enqueue 内部会调 repo.create_task, 若调用方只建了
-    队列表, 就会撞 "no such table: tasks" —— 而那与"任务域没初始化"是两
-    件不同的事, 报错会把人引向错误方向。
+    ⚠️ 仍然连带调 repo.ensure_schema() 是为了**语义连续**: 调用方
+       （巡检 / worker 入口）照旧只调这一个函数, 不必知道表由谁建。
     """
     repo.ensure_schema()
-    conn = _conn()
-    try:
-        conn.execute(QUEUE_TABLE)
-        for ddl in QUEUE_INDEXES:
-            conn.execute(ddl)
-        conn.commit()
-    finally:
-        conn.close()
 
 
 def enqueue(
@@ -198,7 +185,7 @@ def enqueue(
             (task_id, dedup_key, phash, _now()),
         )
         conn.commit()
-    except sqlite3.IntegrityError:
+    except dbx.IntegrityError:
         # ⭐ SELECT-then-INSERT 的并发窗口 (2026-10-25 补): 两个并发投递
         #   同时通过了上面的 SELECT, 后 INSERT 者撞 dedup_key 唯一索引。
         #   此前这里把裸 IntegrityError 抛给调用方 = HTTP 500, 而"至少一次"
@@ -251,7 +238,9 @@ def _peek_title(task_id: str) -> str:
 
 def _row_to_dict(row) -> dict:
     names = [c.strip() for c in QUEUE_COLS.split(",")]
-    return dict(zip(names, row, strict=True))
+    # ⭐ 时间列转回 ISO 文本（见 _iso）: PG 的 timestamptz 读出来是 datetime
+    #   对象, 而调用方一直按字符串用。
+    return {name: _iso(value) for name, value in zip(names, row, strict=True)}
 
 
 def list_queued(*, queue_status: str = "QUEUED") -> list[dict]:
@@ -367,7 +356,7 @@ def scan_due(now_iso: str | None = None) -> int:
                 (task_id, f"due:{task_id}:{due_at}", phash, _now()),
             )
             conn.commit()
-        except sqlite3.IntegrityError:
+        except dbx.IntegrityError:
             # dedup_key 已在 = 同一 (task_id, due_at) 本轮已入过队, 幂等信号
             continue
         finally:
@@ -378,40 +367,38 @@ def scan_due(now_iso: str | None = None) -> int:
 
 if __name__ == "__main__":  # pragma: no cover - 手工自检
     import sys
-    import tempfile
-    from pathlib import Path
 
     problems: list[str] = []
-    with tempfile.TemporaryDirectory(prefix="vrstaff_queue_") as tmp:
-        with repo.using_db(str(Path(tmp) / "q.db")):
-            repo.ensure_schema()
-            ensure_schema()
+    # ⚠️ 跑在**当前 DSN 指向的库**上（PG 时代没有"临时库文件"这个概念）。
+    #   要在隔离环境里跑, 请把 PG_DSN 指到测试库再执行本模块。
+    repo.ensure_schema()
+    ensure_schema()
 
-            a = enqueue(title="A", employee_id="emp_selfcheck", source="event", dedup_key="k1")
-            b = enqueue(title="A", employee_id="emp_selfcheck", source="event", dedup_key="k1")
-            if a.task_id != b.task_id:
-                problems.append("重复投递建出了第二个任务")
+    a = enqueue(title="A", employee_id="emp_selfcheck", source="event", dedup_key="k1")
+    b = enqueue(title="A", employee_id="emp_selfcheck", source="event", dedup_key="k1")
+    if a.task_id != b.task_id:
+        problems.append("重复投递建出了第二个任务")
 
-            try:
-                enqueue(title="DIFFERENT", employee_id="emp_selfcheck", source="event", dedup_key="k1")
-            except QueueConflict:
-                pass
-            else:
-                problems.append("同 key 不同载荷未被报出")
+    try:
+        enqueue(title="DIFFERENT", employee_id="emp_selfcheck", source="event", dedup_key="k1")
+    except QueueConflict:
+        pass
+    else:
+        problems.append("同 key 不同载荷未被报出")
 
-            c1 = claim_next()
-            c2 = claim_next()
-            if c1 is None or (c2 is not None and c2["task_id"] == c1["task_id"]):
-                problems.append("认领不是独占的")
+    c1 = claim_next()
+    c2 = claim_next()
+    if c1 is None or (c2 is not None and c2["task_id"] == c1["task_id"]):
+        problems.append("认领不是独占的")
 
-            tid = repo.create_task(
-                title="待巡检", employee_id="emp_selfcheck", source="manual", created_by="u1"
-            )
-            repo.mark_due(tid, "2026-01-01T00:00:00+00:00")
-            n1 = scan_due("2026-01-02T00:00:00+00:00")
-            n2 = scan_due("2026-01-02T00:00:00+00:00")
-            if (n1, n2) != (1, 0):
-                problems.append(f"巡检不幂等: 首轮 {n1}, 次轮 {n2}")
+    tid = repo.create_task(
+        title="待巡检", employee_id="emp_selfcheck", source="manual", created_by="u1"
+    )
+    repo.mark_due(tid, "2026-01-01T00:00:00+00:00")
+    n1 = scan_due("2026-01-02T00:00:00+00:00")
+    n2 = scan_due("2026-01-02T00:00:00+00:00")
+    if (n1, n2) != (1, 0):
+        problems.append(f"巡检不幂等: 首轮 {n1}, 次轮 {n2}")
 
     if problems:
         for p in problems:

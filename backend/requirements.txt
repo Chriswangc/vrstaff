@@ -20,7 +20,10 @@ langchain-openai>=1.6,<2
 # family: the parent package may change its pin and the import breaks.
 langchain-core>=1.0,<2
 langgraph>=1.2,<2
-langgraph-checkpoint-sqlite>=3.1
+# Slice 5.5: the SQLite checkpointer is retired together with SQLite.
+# app/kernel/checkpointer.py now uses AsyncPostgresSaver (langgraph-checkpoint-postgres),
+# so langgraph-checkpoint-sqlite / aiosqlite MUST NOT come back - they would only
+# install a client nobody calls. The dependency contract guard asserts their absence.
 # Deep Agents - LangChain team's opinionated agent harness on top of create_agent
 # (sub-agents / skills / filesystem). Used by app/agents/deep_employee.py + L4.08 demo.
 # 0.7.x requires langchain>=1.4 + langgraph>=1.2; pin loose upper bound (still Beta(4)).
@@ -34,16 +37,13 @@ mcp>=2.2
 langchain-anthropic>=0.3
 
 # --- Retrieval ecosystem ---
-# chromadb removed in dev branch (replaced by Milvus, see docker-compose.yml)
+# Slice 5.5: the vector store moved to PostgreSQL/pgvector, so pymilvus is
+# retired and MUST NOT come back (the dependency contract guard asserts it
+# is absent). Rank-BM25 stays: the lexical path does not depend on the
+# vector store or the embedding models.
 rank_bm25>=0.2.2
 jieba>=0.42
 httpx>=0.27
-# MUST match the server in docker/docker-compose.yml (milvus:v3.0.2).
-# The old pin (<2.5) contradicted the deployed server AND the installed
-# client (3.0.2) - a new machine would have installed 2.4.x and hit the
-# "output_fields=None is passed through as-is" family of silent
-# under-fetching bugs. Guard: tests/test_dependency_contract_guard.py
-pymilvus>=3.0.2,<3.1
 
 # --- Local embedding (dev branch: model runs in-process, no Infinity container) ---
 sentence-transformers>=3.0.0
@@ -54,10 +54,25 @@ torch>=2.1,<3.0
 # transitively via torch/sentence-transformers today, but that is luck, not
 # a contract - a future torch pin may drop it.
 numpy>=1.26
-# aiosqlite is the async driver behind langgraph's AsyncSqliteSaver
-# (app/graph/router.py). It is only present because
-# langgraph-checkpoint-sqlite happens to pull it in today.
-aiosqlite>=0.20
+
+# --- PostgreSQL (business DB + pgvector + LangGraph checkpointer) ---
+# psycopg3: the business side uses the sync driver + psycopg_pool; the
+# LangGraph checkpointer uses psycopg's async pool (AsyncPostgresSaver
+# supports psycopg only). One driver for both sides.
+# NOTE: psycopg_pool ships inside the "pool" extra of the psycopg
+# distribution - do NOT add a separate psycopg-pool line. The dependency
+# contract guard maps the import name psycopg_pool -> psycopg.
+psycopg[binary,pool]>=3.3.10,<4
+# AsyncPostgresSaver replaces AsyncSqliteSaver (app/kernel/router.py).
+# It requires langgraph-checkpoint>=4.3 (installed: 4.3.2).
+langgraph-checkpoint-postgres>=3.2,<4
+# Alembic is the single source of truth for schema migrations - it
+# replaces the "CREATE TABLE IF NOT EXISTS + scattered ALTER TABLE"
+# pattern spread across app/tasks/repo.py, app/api/conversation.py, ...
+alembic>=1.20,<2
+# Alembic's runtime depends on SQLAlchemy and the migration env.py
+# imports it DIRECTLY - so it must be declared here (not "works by luck").
+SQLAlchemy>=2.0,<3
 
 # --- Knowledge graph ---
 neo4j>=5.20,<5.30

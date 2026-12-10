@@ -358,7 +358,10 @@ def update_document_permissions(
         raise HTTPException(403, "无权修改此文档权限")
     updates: dict = {}
     if req.is_public is not None:
-        updates["is_public"] = 1 if req.is_public else 0
+        # ⭐ 切片 5.3 之后 `documents.is_public` 是 **PG boolean** 列:
+        #   传 smallint(1/0) 会被 PG 拒 ("expression is of type smallint")。
+        #   SQLite 时代写 1/0 是因为那列是 INTEGER, 现在必须传原生 bool。
+        updates["is_public"] = bool(req.is_public)
     if req.security_level is not None:
         if req.security_level not in ("public", "internal", "confidential"):
             raise HTTPException(400, "security_level must be public/internal/confidential")

@@ -1,99 +1,75 @@
 """
 ================================================================
-用户 CRUD（SQLite users 表）
+模块名: app/auth/user_repo.py
+作用: 用户 CRUD（PostgreSQL users / user_roles 表）
 对应规约: specs/auth-permissions-spec.md 第 1.2 节
 ================================================================
 设计思路:
-1. 复用 backend/app/api/conversation.py 的 raw sqlite3 模式，
-   不引入 ORM（保持现有架构一致性）。
-2. users 表字段按 SPEC 1.2 节的 schema 创建。
+1. ⭐ 切片 5.3: 存储底座从 stdlib sqlite3 换成 PostgreSQL, 统一走
+   app.storage.dbx 适配层（连接 / 占位符 / 异常分类 / 行取法由适配层收口）。
+   **业务语义逐字不变**：函数签名、返回 dict 的键与形状、幂等性都不动。
+2. ⭐ schema 的唯一真相源是 Alembic（backend/alembic/versions/0001_baseline.py）
+   ⇒ 本模块**不再建表**。_ensure_users_table / _ensure_user_roles_table 保留为
+   **幂等空操作**的兼容入口，因为 api/deps.py 与 api/admin.py 仍在 import 它们
+   （那两个模块在切片 5.5 会连同调用点一起摘掉）。
 3. create_user 返回 user_id, get_user_by_username 是 authenticate 的入口。
 ================================================================
 """
 
-import sqlite3
+from __future__ import annotations
+
 import uuid
-from datetime import UTC
+from datetime import UTC, datetime
 from typing import Any
 
-from app import config
-
-_USERS_SCHEMA = """
-CREATE TABLE IF NOT EXISTS users (
-    id TEXT PRIMARY KEY,
-    username TEXT UNIQUE NOT NULL,
-    password_hash TEXT NOT NULL,
-    must_change_password INTEGER DEFAULT 0,
-    status TEXT DEFAULT 'active',
-    team_id TEXT,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);
-CREATE INDEX IF NOT EXISTS idx_users_team ON users(team_id);
-CREATE INDEX IF NOT EXISTS idx_users_status ON users(status);
-"""
+from app.storage import dbx
 
 
-def _ensure_users_table():
-    """幂等建表（迁移兼容——测试 setup 可能切换 SQLITE_PATH）"""
-    conn = sqlite3.connect(config.settings.SQLITE_PATH)
-    try:
-        conn.executescript(_USERS_SCHEMA)
-        conn.commit()
-    finally:
-        conn.close()
+def _ensure_users_table() -> None:
+    """兼容入口：users 表已由 Alembic 建好 ⇒ 这里**什么都不做**。
 
-
-# ⚠️⭐ user_roles 的**全仓唯一定义**。api/admin.py 也建这张表, 但它必须
-#   import 这个常量/函数, 不得自己再写一份 —— 见 _ensure_user_roles_table。
-_USER_ROLES_SCHEMA = """
-CREATE TABLE IF NOT EXISTS user_roles (
-    user_id TEXT NOT NULL,
-    role_id TEXT NOT NULL,
-    PRIMARY KEY (user_id, role_id)
-)
-"""
-
-
-def _ensure_user_roles_table(conn: sqlite3.Connection | None = None) -> None:
-    """幂等建 user_roles 表。传入 conn 可复用调用方已打开的连接。
-
-    ⚠️⭐ 为什么必须收敛到一处（2026-10-17 修的真实隐患）:
-
-      这里曾有两份 `user_roles` 的 DDL, api/admin.py 里还有第三份,
-      而 `get_user_roles` 那份**漏了 NOT NULL**:
-          user_repo.py:88   user_id TEXT NOT NULL, role_id TEXT NOT NULL
-          user_repo.py:160  user_id TEXT,         role_id TEXT      ← 弱
-          admin.py:67       user_id TEXT NOT NULL, role_id TEXT NOT NULL
-
-      麻烦不在于三份文本不同, 而在于 **`CREATE TABLE IF NOT EXISTS`
-      遇到已存在的表是静默 no-op** —— 谁先跑谁定 schema。于是同一个
-      "全新库", 首次请求打到登录接口还是打到管理接口, 拿到的
-      user_roles 列约束**可能不同**, 而两种都能正常跑。
-
-      这类缺陷不报错、不崩、行为差异小, 极难在测试里被发现 ——
-      但它和"类型对不齐"是同一族病: 系统安静地停在某个**没人选择过**的
-      状态上。
-
-      项目在角色名 / 意图名 / 端口号上都守住了"单一真相源", DDL 之前
-      漏在了同一标准之外。守卫见 tests/test_ddl_single_source_guard.py。
+    ⚠️ 为什么还留着: api/deps.py 与 api/admin.py 仍在 import 并调用它,
+       此刻删掉会让那两个模块 ImportError ⇒ 切片 5.5 之前必须留着。
+    ⚠️ 为什么不能在这里建表: schema 的真相源只能是 Alembic ——
+       "谁先跑谁定 schema"的静默 no-op 隐患正是这个函数当年存在的根因。
     """
-    if conn is not None:
-        conn.executescript(_USER_ROLES_SCHEMA)
-        conn.commit()
-        return
-    own = sqlite3.connect(config.settings.SQLITE_PATH)
-    try:
-        own.executescript(_USER_ROLES_SCHEMA)
-        own.commit()
-    finally:
-        own.close()
+    return None
 
 
-def _now() -> str:
-    from datetime import datetime
-    return datetime.now(UTC).isoformat()
+def _ensure_user_roles_table(conn: dbx.Connection | None = None) -> None:
+    """兼容入口：user_roles 表已由 Alembic 建好 ⇒ 这里**什么都不做**。
+
+    ⚠️ 历史隐患（2026-10-17 修的真实事故）: 过去全仓有三份 user_roles 的 DDL
+       （user_repo 两份 + api/admin.py 一份），其中一份**漏了 NOT NULL**。
+       `CREATE TABLE IF NOT EXISTS` 遇到已存在的表是**静默 no-op** ⇒
+       谁先跑谁定 schema，"全新库"的最终约束由调用顺序而不是由意图决定。
+       现在 DDL 归 Alembic（约束写死在那里），这类分叉**从根上消失**。
+    ⚠️ `conn` 形参保留: 调用方（api/admin.py）按"复用调用方连接"的形状调用，
+       切片 5.5 会连同调用点一起摘掉。
+    """
+    return None
+
+
+def _now() -> datetime:
+    """当前时刻（带时区）—— 写 PG 的 timestamptz 用。
+
+    ⚠️ 为什么必须带时区: PG 的 timestamptz 存的是**绝对时刻**；
+       不带时区的 datetime 会被按会话时区解释 ⇒ 存进去的时间会漂。
+       SQLite 时代写的是 `datetime('now','localtime')`（服务器本地时间），
+       迁移期口径统一到 UTC（与 alembic 基线第 3 条一致）。
+    """
+    return datetime.now(UTC)
+
+
+def _iso(value: Any) -> Any:
+    """timestamptz → ISO 文本（保持 SQLite 时代返回值的形状不变）。
+
+    ⚠️ 为什么: 业务语义要**逐字**保持 —— 旧实现存的是
+       `datetime.now(UTC).isoformat()` 文本, 调用方拿到的也是字符串；
+       PG 读出来是 datetime 对象 ⇒ 这里转回 ISO 文本，
+       免得下游（API 响应 / 前端）多出一处类型分支。
+    """
+    return value.isoformat() if isinstance(value, datetime) else value
 
 
 def create_user(
@@ -108,7 +84,7 @@ def create_user(
     _ensure_users_table()
     user_id = f"user_{uuid.uuid4().hex[:12]}"
     now = _now()
-    conn = sqlite3.connect(config.settings.SQLITE_PATH)
+    conn = dbx.connect()
     try:
         conn.execute(
             """
@@ -120,19 +96,20 @@ def create_user(
                 user_id,
                 username,
                 password_hash,
-                1 if must_change_password else 0,
+                # ⚠️ PG 里 must_change_password 是 boolean —— 必须写 True/False,
+                #   写 1/0 会被 PG 拒（integer 塞不进 boolean 列）。
+                bool(must_change_password),
                 status,
                 team_id,
                 now,
                 now,
             ),
         )
-        # 写入用户-角色关联（user_roles 表如果存在则写入，否则跳过）
+        # 写入用户-角色关联（幂等：同一 (user_id, role_id) 只落一行）
         if role_ids:
-            # ⚠️ DDL 收敛: 复用 _ensure_user_roles_table, 不再就地写一份。
-            #   传入当前 conn, 不额外开连接（否则事务边界会被切断）。
-            _ensure_user_roles_table(conn)
             for rid in role_ids:
+                # ⚠️ INSERT OR IGNORE 由适配层翻成 ON CONFLICT DO NOTHING ——
+                #   这里是**业务数据**（用户-角色绑定），不是 schema，必须保留。
                 conn.execute(
                     "INSERT OR IGNORE INTO user_roles (user_id, role_id) VALUES (?, ?)",
                     (user_id, rid),
@@ -146,7 +123,7 @@ def create_user(
 def get_user_by_username(username: str) -> dict[str, Any] | None:
     """按 username 查用户. 返回 dict 或 None."""
     _ensure_users_table()
-    conn = sqlite3.connect(config.settings.SQLITE_PATH)
+    conn = dbx.connect()
     try:
         row = conn.execute(
             "SELECT id, username, password_hash, must_change_password, status, "
@@ -162,7 +139,10 @@ def get_user_by_username(username: str) -> dict[str, Any] | None:
         "status", "team_id", "created_at", "updated_at",
     ]
     # strict=True: SELECT 列与 keys 一一对应, 列变更时宁可炸也不静默错位
-    return dict(zip(keys, row, strict=True))
+    data = dict(zip(keys, row, strict=True))
+    data["created_at"] = _iso(data["created_at"])
+    data["updated_at"] = _iso(data["updated_at"])
+    return data
 
 
 def get_user_by_id(user_id: str) -> dict[str, Any] | None:
@@ -173,7 +153,7 @@ def get_user_by_id(user_id: str) -> dict[str, Any] | None:
     那时没有 JWT, 拿不到 username。
     """
     _ensure_users_table()
-    conn = sqlite3.connect(config.settings.SQLITE_PATH)
+    conn = dbx.connect()
     try:
         row = conn.execute(
             "SELECT id, username, password_hash, must_change_password, status, "
@@ -188,18 +168,17 @@ def get_user_by_id(user_id: str) -> dict[str, Any] | None:
         "id", "username", "password_hash", "must_change_password",
         "status", "team_id", "created_at", "updated_at",
     ]
-    return dict(zip(keys, row, strict=True))
+    data = dict(zip(keys, row, strict=True))
+    data["created_at"] = _iso(data["created_at"])
+    data["updated_at"] = _iso(data["updated_at"])
+    return data
 
 
 def get_user_roles(user_id: str) -> list[str]:
     """查用户的角色 ID 列表."""
     _ensure_users_table()
-    conn = sqlite3.connect(config.settings.SQLITE_PATH)
+    conn = dbx.connect()
     try:
-        # ⚠️ 这里曾就地写第三份 DDL 且**漏了 NOT NULL**。静默 no-op 之下,
-        #   全新库的最终约束取决于哪段代码先跑 —— 详见
-        #   _ensure_user_roles_table 的 docstring。
-        _ensure_user_roles_table(conn)
         rows = conn.execute(
             "SELECT role_id FROM user_roles WHERE user_id = ?", (user_id,)
         ).fetchall()
@@ -220,9 +199,9 @@ def get_role_labels(role_refs: list[str]) -> dict[str, str]:
     ⚠️ **键与前端拿到的 roles 数组逐字一致**: 系统角色用短名, 自定义角色用 id。
       前端可以拿同一个字符串去 roles 与 role_labels 里各查一次。
 
-    ⚠️ ``roles`` 表的 DDL 与种子在 ``app/api/admin.py::_ensure_tables()`` 里
-      (历史上分家了), 所以这里的查询必须扛得住"表还不存在" ——
-      查不到就**回落到引用本身**(难看但为真), 绝不给一个编出来的名字。
+    ⚠️ ``roles`` 表由 Alembic 建（api/admin.py 负责 seed）—— 这里的查询必须
+      扛得住"表还不存在 / 库不可用" ⇒ 查不到就**回落到引用本身**(难看但为真),
+      绝不给一个编出来的名字。
     """
     refs = [r for r in (role_refs or []) if r]
     if not refs:
@@ -230,8 +209,8 @@ def get_role_labels(role_refs: list[str]) -> dict[str, str]:
     # 兜底: 认不出来就不改写(同 8-N「解析不出来不进映射」的规矩)
     out: dict[str, str] = {r: r for r in refs}
     try:
-        conn = sqlite3.connect(config.settings.SQLITE_PATH)
-    except sqlite3.Error:
+        conn = dbx.connect()
+    except dbx.DBError:
         return out
     try:
         # ⭐ id 与 name 都查: 系统角色的引用是**短名**(在 name 列),
@@ -242,7 +221,7 @@ def get_role_labels(role_refs: list[str]) -> dict[str, str]:
             f"OR name IN ({placeholders})",
             refs + refs,
         ).fetchall()
-    except sqlite3.Error:
+    except dbx.DBError:
         return out
     finally:
         conn.close()
@@ -259,12 +238,14 @@ def get_role_labels(role_refs: list[str]) -> dict[str, str]:
 def update_password_hash(user_id: str, new_hash: str) -> None:
     """更新用户密码哈希 + must_change_password=0."""
     _ensure_users_table()
-    conn = sqlite3.connect(config.settings.SQLITE_PATH)
+    conn = dbx.connect()
     try:
         conn.execute(
-            "UPDATE users SET password_hash = ?, must_change_password = 0, "
+            "UPDATE users SET password_hash = ?, must_change_password = ?, "
             "updated_at = ? WHERE id = ?",
-            (new_hash, _now(), user_id),
+            # ⚠️ PG 里 must_change_password 是 boolean —— 旧代码写 0,
+            #   现在必须写 False（写 0 会被 PG 拒: integer 塞不进 boolean 列）。
+            (new_hash, False, _now(), user_id),
         )
         conn.commit()
     finally:
@@ -284,14 +265,15 @@ def resolve_user_display_names(refs: list[str]) -> dict[str, str]:
       调用方据此回落到原始值, 而不是显示一个编出来的名字。
       "猜一个名字"比"显示原始值"更糟 —— 后者至少是真的。
 
-    ⚠ 参数上限: SQLite 单条 SQL 的占位符上限是 999 ⇒ 按批查
-      (每批 400 个引用 = 800 个占位符, 留出余量)。
+    ⚠ 参数上限: 保持按批查（每批 400 个引用 = 800 个占位符）。
+      PG 的参数上限比 SQLite 宽松得多, 但批大小沿用原值 —— 改它没有收益,
+      反而会让"两套口径"的分批逻辑多一个变量。
     """
     wanted = list(dict.fromkeys(r for r in refs if r))
     if not wanted:
         return {}
     _ensure_users_table()
-    conn = sqlite3.connect(config.settings.SQLITE_PATH)
+    conn = dbx.connect()
     try:
         by_id: dict[str, str] = {}
         by_name: dict[str, str] = {}

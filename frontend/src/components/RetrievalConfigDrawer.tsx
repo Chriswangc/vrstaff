@@ -31,7 +31,7 @@ const MODEL_PROVIDERS = [
 
 /** 五路检索来源 (与后端五路混合检索一一对应) */
 const WEIGHT_ROUTES = [
-  { key: 'vector', label: '向量 Milvus', tone: 'var(--accent-cyan)' },
+  { key: 'vector', label: '向量 pgvector', tone: 'var(--accent-cyan)' },
   { key: 'bm25', label: 'BM25 关键词', tone: 'var(--warning)' },
   { key: 'graph', label: '知识图谱', tone: 'var(--success)' },
   { key: 'weknora', label: 'WeKnora', tone: 'var(--agent-accent)' },

@@ -12,24 +12,27 @@
      5 解析中 / 15 分块中 / 20-60 向量化 / 60-92 LLM抽取(块 i/N)
      / 95 写入图谱 / 99 重建索引 / 100 完成
   3. 删除清理链（delete_document 五处全清，不留脏数据）:
-     ChromaDB 分块 → Neo4j Document 节点(DETACH DELETE)
+     向量库分块 → Neo4j Document 节点(DETACH DELETE)
      → SQLite 记录 → BM25 重建 → 磁盘原件(文档预览数据源)
   4. 幂等导入：同名文件重复上传时，先走删除清理再导入
   5. 孤儿清扫：导入跑在 daemon 线程, 进程重启即死 — 启动时把残留的
      processing 记录统一标记为失败（sweep_stale_processing, main.py lifespan 调用）,
      否则前端永远显示"排队中/导入中"且界面删不掉（DELETE 对 processing 返回 409）
   6. 权限字段三处同步（约定 #8）：SQLite 是定义层，但**写进定义层不等于落库**。
-     导入流水线曾只把 doc_id/doc_name/chunk_index 写进 Milvus、只把 name/created_at
+     导入流水线曾只把 doc_id/doc_name/chunk_index 写进向量库、只把 name/created_at
      写进 Neo4j，6 个权限字段全部缺失 —— 分块在两个存储里都没有任何权限标签。
      现由 _chunk_metadata / _write_to_graph 从 SQLite 读一次后同时喂两处。
+  7. ⭐ 切片 5：向量存储换成 PostgreSQL + pgvector 后，定位单位是
+     **(pack_id, collection)** 两列（不再有"集合名拼接"）。
+     用户文档一律写进 (激活包, user_documents) —— 与检索侧读的是同一组坐标，
+     写读口径不一致会让用户上传的文档在向量路根本召不回。
 ================================================================
 """
 
 import json
 import logging
-import sqlite3
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 from app.chunking.registry import get_strategy
@@ -43,8 +46,10 @@ from app.kg.entity_provenance import (
 from app.kg.queries import get_neo4j_driver
 from app.kg.schema import NodeLabel, RelationType
 from app.retrieval.bm25 import BM25Index, invalidate_bm25_cache
-from app.retrieval.chroma_store import get_chroma_store
 from app.retrieval.source_names import derive_source_name
+from app.retrieval.vector_store import get_vector_store
+from app.storage import dbx
+from app.storage.ports import COLLECTION_FAQS, COLLECTION_USER_DOCUMENTS
 
 # LLM 实体抽取的最大分块数（控制耗时与 token 成本）
 MAX_EXTRACT_CHUNKS = 8
@@ -56,68 +61,26 @@ logger = logging.getLogger(__name__)
 # SQLite documents 表
 # ============================================================
 
-def _get_db() -> sqlite3.Connection:
+def _get_db() -> dbx.Connection:
     """复用与 conversations 相同的 SQLite 文件"""
     from app.api.conversation import get_db
     return get_db()
 
 
 def _ensure_documents_table():
-    """确保 documents 表存在 + 旧表补列（幂等迁移）"""
-    conn = _get_db()
-    try:
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS documents (
-                id TEXT PRIMARY KEY,
-                name TEXT NOT NULL,
-                type TEXT NOT NULL,
-                size INTEGER NOT NULL,
-                chunk_count INTEGER NOT NULL DEFAULT 0,
-                entity_count INTEGER NOT NULL DEFAULT 0,
-                relation_count INTEGER NOT NULL DEFAULT 0,
-                status TEXT NOT NULL DEFAULT 'ok',
-                progress INTEGER NOT NULL DEFAULT 0,
-                stage TEXT NOT NULL DEFAULT '',
-                error_msg TEXT DEFAULT '',
-                created_at TEXT NOT NULL,
-                author_id TEXT,
-                team_id TEXT DEFAULT 'team_default',
-                is_public INTEGER DEFAULT 1,
-                doc_status TEXT DEFAULT 'published',
-                read_deny_user TEXT DEFAULT '[]',
-                security_level TEXT DEFAULT 'public',
-                file_path TEXT DEFAULT ''
-            )
-        """)
-        # 旧表补列（CREATE IF NOT EXISTS 不会给已存在的表加列）。
-        # ⚠️ 存量库与全新库两条路都幂等; 补列清单是编译期常量, DDL 逐条
-        #    字面量执行, 不给"拼接 SQL"留形状。
-        existing_cols = {r[1] for r in conn.execute("PRAGMA table_info(documents)")}
-        if "progress" not in existing_cols:
-            conn.execute("ALTER TABLE documents ADD COLUMN progress INTEGER NOT NULL DEFAULT 0")
-        if "stage" not in existing_cols:
-            conn.execute("ALTER TABLE documents ADD COLUMN stage TEXT NOT NULL DEFAULT ''")
-        if "error_msg" not in existing_cols:
-            conn.execute("ALTER TABLE documents ADD COLUMN error_msg TEXT DEFAULT ''")
-        if "author_id" not in existing_cols:
-            conn.execute("ALTER TABLE documents ADD COLUMN author_id TEXT")
-        if "team_id" not in existing_cols:
-            conn.execute("ALTER TABLE documents ADD COLUMN team_id TEXT DEFAULT 'team_default'")
-        if "is_public" not in existing_cols:
-            conn.execute("ALTER TABLE documents ADD COLUMN is_public INTEGER DEFAULT 1")
-        if "doc_status" not in existing_cols:
-            conn.execute("ALTER TABLE documents ADD COLUMN doc_status TEXT DEFAULT 'published'")
-        if "read_deny_user" not in existing_cols:
-            conn.execute("ALTER TABLE documents ADD COLUMN read_deny_user TEXT DEFAULT '[]'")
-        if "security_level" not in existing_cols:
-            conn.execute("ALTER TABLE documents ADD COLUMN security_level TEXT DEFAULT 'public'")
-        # ⭐ 原件落盘路径。存量文档导入时没存过原件 → 补列后是空串,
-        #   正好是"该文档不可预览"的判定依据（见 save_original_file 注释）
-        if "file_path" not in existing_cols:
-            conn.execute("ALTER TABLE documents ADD COLUMN file_path TEXT DEFAULT ''")
-        conn.commit()
-    finally:
-        conn.close()
+    """documents 表的建表 / 补列 —— ⛔ **已随切片 5.3 删除**。
+
+    为什么删:
+      schema 的唯一真相源现在是 **Alembic**（backend/alembic/versions/0001_baseline.py
+      里的 documents 表）。模块里留一份 `CREATE TABLE IF NOT EXISTS` + 一串
+      `ALTER TABLE ADD COLUMN` 就是"第二份 schema 副本" ——
+      而 `IF NOT EXISTS` 撞上已存在的表是**静默 no-op** ⇒ 谁先跑谁定 schema
+      ⇒ 同一个"全新库"可能有两种约束。
+
+    ⚠️ 调用点保留成**幂等空操作**：这些调用点散落在导入流水线的多个入口，
+       删掉调用点会改变控制流；空操作则让"表一定存在"这件事由 Alembic 负责。
+    """
+    return None
 
 
 def _update_doc(doc_id: str, **fields):
@@ -132,7 +95,7 @@ def _update_doc(doc_id: str, **fields):
             (*fields.values(), doc_id),
         )
         conn.commit()
-    except sqlite3.OperationalError:
+    except dbx.OperationalError:
         pass  # 记录已被删除（如导入中用户删了）→ 静默跳过
     finally:
         conn.close()
@@ -225,8 +188,15 @@ def create_document_record(
     """创建 processing 状态的文档记录，返回 doc_id（API 层先建记录再起线程）.
 
     携带权限元数据 (author_id/team_id/is_public/security_level),
-    与 SPEC 2.1 节"权限字段三处同步"对齐——SQLite 是定义层,
-    ChromaDB/Neo4j 同步在 _write_to_graph / store.add_documents 阶段.
+    与 SPEC 2.1 节"权限字段三处同步"对齐——PG 是定义层,
+    向量库(pgvector)/Neo4j 同步在 _write_to_graph / store.add_documents 阶段.
+
+    ⭐ `is_public` 写的是 **bool** 而不是 1/0:
+      → 切片 5.3 之后 PG 里 `documents.is_public` 是 **boolean** 列,
+        而 psycopg 不会把 int 塞进 boolean 列（会直接报错）。
+        SQLite 时代那个"1/0 约定"必须在这里换掉。
+    ⭐ 时间用 **UTC**: PG 的时间列是 timestamptz（统一 UTC），
+      写本地时间字符串会让读出来的时间与库里其它表对不上。
     """
     _ensure_documents_table()
     doc_id = f"doc_{uuid.uuid4().hex[:12]}"
@@ -237,8 +207,8 @@ def create_document_record(
             "created_at, author_id, team_id, is_public, doc_status, security_level) "
             "VALUES (?, ?, ?, ?, 'processing', 0, '排队中', ?, ?, ?, ?, 'published', ?)",
             (doc_id, filename, file_type, size,
-             datetime.now().isoformat(),
-             author_id, team_id, 1 if is_public else 0,
+             datetime.now(UTC).isoformat(),
+             author_id, team_id, bool(is_public),
              security_level),
         )
         conn.commit()
@@ -372,16 +342,31 @@ def _rebuild_bm25():
       3. **进程内缓存失效** —— 写进磁盘不等于本进程读得到,
          _bm25_index 是模块级单例, 不失效的话新文档在本进程里召不回。
     """
-    store = get_chroma_store()
+    from app.packs.runtime import active_pack_id
+
+    store = get_vector_store()
     entries = []
     failed = []
+    try:
+        pack_id = active_pack_id()
+    except Exception as e:  # noqa: BLE001 - 定位不到包 = 两路都读不了
+        # ⚠️ 包解析失败（配置错 / 包文件坏）= 读不回任何一块 ⇒ 走"防线 0"
+        #   的中止分支。**不许**在这里抛 —— 本函数的调用方 delete_document
+        #   不包 try, 抛出去会让"删文档"整条链断在清理步骤上。
+        logger.error("[ingest] BM25 重建中止: 解析激活包失败: %s: %s",
+                     type(e).__name__, e)
+        return
 
-    for collection in ("faqs", "documents"):
+    # ⭐ 集合口径（切片 5）：读的是**用户文档**与 **FAQ** 两类语料。
+    #   包自带知识不进这里 —— 它由 _pack_bm25_entries() 从包文件读入,
+    #   与导入器写向量库的路径彼此独立（改一个包文件只影响词法索引）。
+    for collection in (COLLECTION_FAQS, COLLECTION_USER_DOCUMENTS):
         try:
-            for doc in store.get_all(collection):
-                # ⚠️ `(doc.get("text") or "")`: 键存在但值为 None 时
+            for doc in store.get_all(pack_id, collection):
+                # ⚠️ `(doc.get("document") or "")`: 键存在但值为 None 时
                 # get 的默认值不生效, 下面 .strip() 直接 AttributeError
-                text = (doc.get("text") or "").strip()
+                # （行式结果的正文键是 document, 不是旧接口的 text）
+                text = (doc.get("document") or "").strip()
                 if text:
                     # ⭐ 顺带把引用展示名存进索引（format 3）。
                     #   与向量路同一个派生函数 → 同一条记录两路同名。
@@ -542,7 +527,7 @@ def _load_permission_fields(doc_id: str) -> dict:
             f"SELECT {', '.join(PERMISSION_FIELDS)} FROM documents WHERE id = ?",
             (doc_id,),
         ).fetchone()
-    except sqlite3.Error as e:
+    except dbx.DBError as e:
         # 表不存在 / 列没补齐（_ensure_documents_table 未跑）→ 用默认值继续
         logger.warning(
             "[ingest] 读权限字段失败(doc_id=%s)，按默认值写入: %s: %s",
@@ -636,10 +621,17 @@ def run_ingest(doc_id: str, filename: str, content: bytes):
                     len(chunks), get_strategy().name)
         # 快路径：全部分块向量化
         _update_doc(doc_id, progress=20, stage=f"向量化 0/{len(chunks)} 块")
-        store = get_chroma_store()
+        from app.packs.runtime import active_pack_id
+
+        store = get_vector_store()
         metadatas = _chunk_metadata(doc_id, filename, len(chunks))
         store.add_documents(
-            collection_name="documents",
+            # ⭐ 写读口径必须一致：用户文档写进 **(激活包, user_documents)**,
+            #   而检索侧（kernel/knowledge）读的正是这一组坐标。
+            #   旧实现写全局 `documents`、检索读 `<pack>__user_documents`
+            #   ⇒ 用户上传的文档在向量路根本召不回（写读不一致的典型）。
+            pack_id=active_pack_id(),
+            collection=COLLECTION_USER_DOCUMENTS,
             # ⚠️ id 格式是承重墙: 权限校验(graph_rag 从 id 字符串 rsplit 取 owner)、
             #   引用溯源、delete_by_where 四处都依赖 "{doc_id}_chunk_{i}"。
             #   改格式 = 权限校验与删除**静默全通过 + 留孤儿块**。
@@ -729,7 +721,7 @@ def _write_to_graph(doc_id: str, filename: str, extraction: dict):
             "d.is_public = $is_public, d.doc_status = $doc_status, "
             "d.security_level = $security_level, d.read_deny_user = $read_deny_user",
             doc_id=doc_id, name=filename,
-            created_at=datetime.now().isoformat(),
+            created_at=datetime.now(UTC).isoformat(),
             author_id=perms["author_id"],
             team_id=perms["team_id"],
             is_public=perms["is_public"],
@@ -877,8 +869,12 @@ def delete_document(doc_id: str) -> bool:
     #    Neo4j 节点还在), 表现为"文档明明删了却还能搜到", 且没有任何报错。
     #    降级继续是对的(不能因清理失败而卡住删除), 但必须留日志。
     try:
-        removed = get_chroma_store().delete_by_where(
-            "documents", {"doc_id": doc_id}
+        # ⚠️ 删的必须是**写进去的那一组坐标**：(激活包, user_documents)。
+        #   口径不一致 ⇒ 删不掉旧块 ⇒ "文档明明删了却还能搜到"的孤儿块。
+        from app.packs.runtime import active_pack_id
+
+        removed = get_vector_store().delete_by_where(
+            active_pack_id(), COLLECTION_USER_DOCUMENTS, {"doc_id": doc_id}
         )
         logger.info("[ingest] 向量库删除 %d 个分块", removed)
     except Exception as e:

@@ -36,12 +36,11 @@
 """
 
 import logging
-import sqlite3
 
 from fastapi import APIRouter, Depends
 
 from app.api.deps import UserContext, require_permission
-from app.config import settings
+from app.storage import dbx
 
 router = APIRouter(prefix="/api/observability", tags=["observability"])
 
@@ -53,8 +52,7 @@ def _watchdog_events(limit: int = 20) -> dict:
     from app.tasks import repo
 
     repo.ensure_schema()
-    conn = sqlite3.connect(settings.SQLITE_PATH)
-    conn.row_factory = sqlite3.Row
+    conn = dbx.connect()
     try:
         rows = conn.execute(
             "SELECT e.task_id, e.from_status, e.to_status, e.reason, e.created_at, "
