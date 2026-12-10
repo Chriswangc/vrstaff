@@ -23,7 +23,7 @@
 | **Document** | LangChain 文档数据结构(page_content + metadata) | L1.06 |
 | **BaseLoader** | 文档加载器抽象基类,子类实现 lazy_load | L1.06 |
 | **Retriever** | 检索器抽象,返回 list[Document] | L2.* |
-| **VectorStore** | 向量库抽象(Milvus / ChromaDB / Weaviate) | L2.02 / L2.06 |
+| **VectorStore** | 向量库抽象(LangChain `VectorStore`;本项目实现 = pgvector) | L2.02 / L2.06 |
 | **RecursiveCharacterTextSplitter** | 递归切片器(按段落/句末/字符优先级) | L2.01 |
 | **MarkdownHeaderTextSplitter** | 按 Markdown 标题切分 | L2.01 |
 | **SemanticChunker** | 基于 embedding 相似度的语义切片 | L2.01 |
@@ -61,7 +61,7 @@
 | **RecursionLimit** | LangGraph 最大递归次数限制 | L3.07 |
 | **Checkpointer** | Checkpoint 持久化器 | L3.06 |
 | **MemorySaver** | 进程内 Checkpointer | L3.06 |
-| **SqliteSaver** | 持久化 Checkpointer | L3.06 |
+| **SqliteSaver** | 持久化 Checkpointer(课程 demo 用它;**本项目生产用 `AsyncPostgresSaver`**) | L3.06 |
 | **thread_id** | 会话 ID,Checkpoint 按此隔离 | L3.06 |
 | **get_state(config)** | 获取当前 State 快照 | L3.06 |
 | **ReAct** | Reasoning + Acting,思考 → 工具 → 观察循环 | L3.02 |
@@ -80,10 +80,10 @@
 |------|------|----------|
 | **领域包** | 一个垂类的全部声明：人设 / 知识 / 岗位 / 安规 / 工具 / 评测（换垂类 = 换包） | `packs/<id>/pack.yaml` |
 | **3 节点图 流水线** | agent ⇄ tools → safety（合规层是唯一出口） | `kernel/graph.py` |
-| **三路混合检索** | 向量 + BM25 + 图谱 → RRF 融合 → bge-reranker 重排 | `retrieval/graph_rag.py` |
+| **2 路混合检索** | 向量 + BM25 → RRF 融合 → bge-reranker 重排（图谱是**独立工具**，不参与融合） | `kernel/knowledge.py` |
 | **合规层** | 随包声明的常驻条款 / 条件条款 / 脱敏 / 保密 / 转人工（**逐条对外答案**强制） | `kernel/safety.py` |
 | **文档导入流水线** | parser → chunker → 向量化 → LLM 实体抽取入图谱 | `ingestion/ingest.py` |
-| **权限三处同步** | SQLite + Milvus 向量元数据 + Neo4j 三处权限元数据同步 | `permissions/` |
+| **权限三处同步** | PostgreSQL + pgvector 向量元数据 + Neo4j 三处权限元数据同步 | `permissions/` |
 | **SSE 真流式** | `astream_events` 监听 `on_chat_model_stream` 事件 | `api/chat.py` |
 
 ---

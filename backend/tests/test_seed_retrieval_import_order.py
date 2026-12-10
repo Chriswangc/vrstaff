@@ -39,7 +39,6 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-from types import SimpleNamespace
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 if str(BACKEND_ROOT) not in sys.path:
@@ -55,23 +54,33 @@ class _RecordingStore:
        ⚠️ 2026-11-06 (8-AH): seed 新增了**回读行数校验**(get_all) ⇒
        替身必须跟着实现 —— 本替身实现为"返回 add 进来的条数",
        与生产语义(写多少读多少)一致。
+       ⭐ 切片 5.2/5.5：端口换成 `vector_store`（pgvector）⇒ 契约变成
+       **行式**且定位键是 **(pack_id, collection)**（不再有"集合名拼接"）：
+       · `clear_collection(pack_id, collection)`
+       · `add_documents(pack_id, collection, ids, documents, metadatas)`
+       · `get_all(pack_id, collection)` ⇒ list[dict]（每行带 id）
     """
 
     def __init__(self) -> None:
         self.calls: list[dict] = []
         self.stored: list[str] = []
 
-    def clear_collection(self, name: str) -> None:
-        self.calls.append({"op": "clear", "collection_name": name})
+    def clear_collection(self, pack_id: str, collection: str) -> None:
+        self.calls.append(
+            {"op": "clear", "pack_id": pack_id, "collection_name": collection}
+        )
         self.stored = []
 
-    def get_all(self, collection_name: str) -> list[dict]:
-        self.calls.append({"op": "get_all", "collection_name": collection_name})
-        return [{"content": f"row-{n}"} for n in range(len(self.stored))]
+    def get_all(self, pack_id: str, collection: str) -> list[dict]:
+        self.calls.append(
+            {"op": "get_all", "pack_id": pack_id, "collection_name": collection}
+        )
+        return [{"id": i} for i in self.stored]
 
     def add_documents(
         self,
-        collection_name: str,
+        pack_id: str,
+        collection: str,
         ids: list[str],
         documents: list[str],
         metadatas: list[dict] | None = None,
@@ -79,7 +88,8 @@ class _RecordingStore:
         self.calls.append(
             {
                 "op": "add",
-                "collection_name": collection_name,
+                "pack_id": pack_id,
+                "collection_name": collection,
                 "ids": list(ids),
                 "documents": list(documents),
                 "metadatas": list(metadatas or []),
@@ -91,20 +101,25 @@ class _RecordingStore:
 def _patch_retrieval(monkeypatch, tmp_path):
     """把向量库换成记录型替身, 把 BM25 索引路径挪到 tmp_path。
 
-    ⚠️ settings 用 SimpleNamespace 整体替换, 而不是改属性:
-       pydantic BaseSettings 的赋值校验行为不可控, 整体替换更稳;
-       seed_retrieval 只用到 settings.BM25_INDEX_PATH 一个字段。
+    ⚠️ **只改一个字段**, 不整体替换 settings:
+       切片 5 之后 seed 的向量路还会读 `settings.RERANK_ENABLED`
+       （重排），嵌入客户端也会读 `MODEL_LOAD_BUDGET_SECONDS` 等 ——
+       整体替换成 SimpleNamespace 会让这些字段**凭空消失** ⇒
+       报错发生在"读一个跟本用例无关的配置"上 ⇒ 症状离真因很远。
+       `Settings` 没开 validate_assignment ⇒ 改单个属性是安全的。
+    ⭐ 切片 5.5：接缝从 `chroma_store.get_chroma_store` 换成
+       `vector_store.get_vector_store`（pgvector）。
+       ⚠️ 补丁打在**模块属性**上：`data/seed_data.py` 是**函数内 import**
+       ⇒ 调用时才解析属性 ⇒ 补丁有效（打在被 import 到本地的名字上就无效）。
     """
     import app.config
-    import app.retrieval.chroma_store as chroma_store
+    import app.retrieval.vector_store as vector_store
 
     store = _RecordingStore()
-    monkeypatch.setattr(chroma_store, "get_chroma_store", lambda: store)
+    monkeypatch.setattr(vector_store, "get_vector_store", lambda: store)
     bm25_path = tmp_path / "bm25_index.pkl"
     monkeypatch.setattr(
-        app.config,
-        "settings",
-        SimpleNamespace(BM25_INDEX_PATH=str(bm25_path)),
+        app.config.settings, "BM25_INDEX_PATH", str(bm25_path), raising=False
     )
     return store, bm25_path
 
@@ -132,10 +147,9 @@ def test_seed_retrieval_builds_both_paths(tmp_path, monkeypatch):
     )
 
     # ⭐⭐ 必须**先清空再灌**:
-    #   add_documents 走的是 collection.insert, 不是 upsert; 而 Milvus 的主键
-    #   默认**不唯一** —— 同一个 id 再插一次就是多出一行。
-    #   seed 的 id 是确定的(faq-0…), 所以不先清空的话, 每跑一次 seed
-    #   faqs 集合就**翻倍**(实测 116 → 232)。后果不是"多占点空间":
+    #   向量行的定位键是 (pack_id, collection, id) ⇒ 不先清空的话,
+    #   seed 的 id 是确定的(faq-0…) ⇒ 每跑一次 seed 就**撞唯一键**(或翻倍)。
+    #   后果不是"多占点空间":
     #   同一批 FAQ 在检索里出现两次, RRF 给它们双倍权重, 排名被灌水 ——
     #   而 seed 打印的是"已写入 116 条", 一切看起来正常。
     clear_calls = [c for c in store.calls if c.get("op") == "clear"]
@@ -147,8 +161,8 @@ def test_seed_retrieval_builds_both_paths(tmp_path, monkeypatch):
     assert len(add_calls) == 1, f"向量路没被调用(调用记录: {store.calls})"
     call = add_calls[0]
     assert call["collection_name"] == "faqs", (
-        f"写错了集合: {call['collection_name']} —— graph_rag 的向量路读的是 "
-        "faqs/documents, 写进别的集合等于数据落在没人查的地方"
+        f"写错了集合: {call['collection_name']} —— 检索路的向量部分读的是 "
+        "faqs, 写进别的集合等于数据落在没人查的地方"
     )
     assert len(call["ids"]) > 0, "写进向量库的 FAQ 条数为 0"
     assert len(call["documents"]) == len(call["ids"]), "documents 与 ids 长度不一致"

@@ -8,6 +8,12 @@
 对应 SPEC: specs/super-agent-alignment-spec.md
 对应测试: tests/tasks/test_settings_store.py
 
+⭐⭐ 切片 5.3: 存储底座从 stdlib sqlite3 换成 PostgreSQL, 统一走
+   app.storage.dbx 适配层（连接 / 占位符 / 异常分类 / 行取法由适配层收口）。
+   **业务语义逐字不变**：函数签名、键白名单、TTL 缓存行为、默认值回落都不动。
+   ⭐ schema 的唯一真相源是 Alembic（backend/alembic/versions/0001_baseline.py）
+   ⇒ 本模块**不再建表**（ensure_schema 保留为幂等空操作的兼容入口）。
+
 设计思路:
   1. 为什么不直接用 env 配置（像 TASK_SCHEDULER_ENABLED 那样）?
      → 用户硬性要求「页面上可手动关闭」。env 改配置要重启进程, 页面上
@@ -18,13 +24,12 @@
        "可写任意配置"的隐藏注入面。白名单 = config.SUPER_AGENT_SWITCH_KEYS,
        不在表里的键写入一律拒绝（返回 False, 由 API 层回 400/404）。
   3. 为什么读走 TTL 缓存还要每次保证表存在?
-     → 每次查库前 ensure_schema() 是幂等的（先例: repo.employee_task_stats /
-       queue 巡检入口 —— "不该要求调用方先建表"）。全新库上第一个 GET
-       就能返回全 False 的默认开关集, 而不是 "no such table" 被上层吞成
-       "全员关闭也说不清是算出来的还是崩出来的"。
+     → 过去"每次查库前 ensure_schema()"是幂等的（先例: repo.employee_task_stats /
+       queue 巡检入口 —— "不该要求调用方先建表"）。表现在由 Alembic 建好，
+       ensure_schema 变成空操作 —— 调用点一个都不用改。
   4. 缓存为什么按键失效而不是整表失效?
      → set_switch 只改一个键, 精确失效避免把并发读到的其他键快照一并扔掉。
-       TTL 窗口内的短暂不一致在单进程 SQLite 上可接受（spec §9 已知限制）。
+       TTL 窗口内的短暂不一致在单进程部署下可接受（spec §9 已知限制）。
 
 运行方式: 无独立入口; 由 app/api/settings.py 与各机制挂钩点调用。
 
@@ -36,27 +41,20 @@
 
 from __future__ import annotations
 
-import sqlite3
+import logging
 import time
 
 from app.config import settings
+from app.storage import dbx
 
 # TTL 缓存: key -> (monotonic 戳, bool 值)。模块级单例（单进程语义, spec §9）。
 _CACHE: dict[str, tuple[float, bool]] = {}
 
-_SCHEMA = """
-CREATE TABLE IF NOT EXISTS app_settings (
-    key TEXT PRIMARY KEY,
-    value TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-)
-"""
 
-
-def _conn() -> sqlite3.Connection:
-    """⚠️ settings.SQLITE_PATH 必须在调用时解析（repo._conn 同款纪律）:
+def _conn() -> dbx.Connection:
+    """⚠️ 连接串必须在调用时解析（repo._conn 同款纪律）:
     模块导入期取快照会让 conftest 的隔离守卫改不到它, 测试直写生产库。"""
-    return sqlite3.connect(settings.SQLITE_PATH)
+    return dbx.connect()
 
 
 def _now() -> str:
@@ -66,12 +64,13 @@ def _now() -> str:
 
 
 def ensure_schema() -> None:
-    conn = _conn()
-    try:
-        conn.executescript(_SCHEMA)
-        conn.commit()
-    finally:
-        conn.close()
+    """空操作: app_settings 表由 Alembic 建好（见模块 docstring）。
+
+    ⚠️ 为什么保留这个符号: 调用点遍布全仓（api/settings.py / bus / watchdog …）,
+      迁移期删符号的连带面太大 ⇒ 这里必须**什么都不做**, 而不是偷偷再建一次表
+      （第二份 schema 真相源正是切片 5 要消灭的东西）。
+    """
+    return None
 
 
 def _cache() -> dict[str, tuple[float, bool]]:
@@ -105,6 +104,15 @@ def is_switch_enabled(key: str) -> bool:
     conn = _conn()
     try:
         row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (key,)).fetchone()
+    except dbx.DBError as exc:
+        # ⚠️ 表不存在（库还没跑过 Alembic）/ 库不可达 ⇒ 回落默认值, **不炸主链路**。
+        #   旧实现里 ensure_schema() 会先把表建出来, 所以读路径从来不会失败;
+        #   现在表归 Alembic 管 ⇒ 这里必须自己扛住"表还没建"的瞬间,
+        #   否则一个未初始化的库会让机制挂钩点整个崩掉。
+        logging.getLogger(__name__).warning(
+            "[settings_store] 读开关 %s 失败, 回落默认值: %s: %s", key, type(exc).__name__, exc
+        )
+        row = None
     finally:
         conn.close()
     value = _parse_bool(row[0]) if row else settings.SUPER_AGENT_SWITCH_DEFAULTS.get(key, False)

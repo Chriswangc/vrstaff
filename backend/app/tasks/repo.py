@@ -2,8 +2,8 @@
 ================================================================
 模块名: app/tasks/repo.py
 作用: 任务域四表 (tasks / task_events / task_actions / task_approvals) 的
-      建表与读写, 含乐观并发迁移原语
-级别: 数字员工重构 Slice 3
+      读写, 含乐观并发迁移原语
+级别: 数字员工重构 Slice 3（存储底座: 切片 5.3 迁到 PostgreSQL）
 对应 SPEC: 重构计划 §3 数据模型 / §4 并发与恢复语义
 对应测试: tests/tasks/test_repo.py
 
@@ -31,14 +31,13 @@ LangChain/LangGraph 抽象映射:
   - thread_id 的语义由调用方(Slice 4/5)绑定为 task_id, 本层不关心
 
 运行方式:
-  python -m app.tasks.repo   (建表 + 自检)
+  python -m app.tasks.repo   (自检; schema 由 Alembic 负责, 本模块不建表)
 ================================================================
 """
 
 from __future__ import annotations
 
 import json
-import sqlite3
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -46,140 +45,22 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from app.actions.risk import normalize_risk, requires_approval
-from app.config import settings
+from app.storage import dbx
 
 # ============================================================
-# 建表
+# Schema —— 真相源是 Alembic, 本模块**不建表**
 # ============================================================
-
-_SCHEMA = (
-    """
-    CREATE TABLE IF NOT EXISTS tasks (
-        task_id TEXT PRIMARY KEY,
-        title TEXT NOT NULL,
-        goal TEXT NOT NULL DEFAULT '',
-        acceptance_criteria TEXT NOT NULL DEFAULT '',
-        employee_id TEXT NOT NULL,
-        source TEXT NOT NULL,
-        created_by TEXT DEFAULT '',
-        parent_task_id TEXT,
-        status TEXT NOT NULL,
-        plan_json TEXT NOT NULL DEFAULT '{}',
-        result_json TEXT NOT NULL DEFAULT '{}',
-        conversation_id TEXT,
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL,
-        finished_at TEXT,
-        due_at TEXT,
-        -- ⭐ 自定义工作流模式: 用了哪个工作流（第几版）+ 冻结的步骤快照。
-        --   ⚠️ 这三列也出现在下面的**幂等补列**里 —— 新库走 CREATE TABLE,
-        --   存量库走 ALTER TABLE（CREATE TABLE IF NOT EXISTS 不补列）。
-        workflow_id TEXT,
-        workflow_version INTEGER,
-        workflow_snapshot_json TEXT NOT NULL DEFAULT ''
-    )
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS task_events (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        task_id TEXT NOT NULL,
-        from_status TEXT NOT NULL DEFAULT '',
-        to_status TEXT NOT NULL,
-        actor TEXT NOT NULL,
-        reason TEXT NOT NULL DEFAULT '',
-        created_at TEXT NOT NULL
-    )
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS task_actions (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        task_id TEXT NOT NULL,
-        step_index INTEGER NOT NULL DEFAULT 0,
-        server_id TEXT NOT NULL DEFAULT '',
-        tool_name TEXT NOT NULL,
-        args_json TEXT NOT NULL DEFAULT '{}',
-        risk_level TEXT NOT NULL,
-        status TEXT NOT NULL,
-        idempotency_key TEXT NOT NULL,
-        result_json TEXT NOT NULL DEFAULT '{}',
-        error TEXT,
-        approved_by TEXT,
-        approved_at TEXT,
-        created_at TEXT NOT NULL,
-        executed_at TEXT
-    )
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS task_approvals (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        task_id TEXT NOT NULL,
-        action_id INTEGER NOT NULL,
-        requested_by TEXT NOT NULL,
-        status TEXT NOT NULL,
-        decided_by TEXT,
-        decision_note TEXT,
-        decided_at TEXT,
-        expires_at TEXT,
-        created_at TEXT NOT NULL
-    )
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS org_facts (
-        subject TEXT PRIMARY KEY,
-        content TEXT NOT NULL,
-        source_task_id TEXT NOT NULL,
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-    )
-    """,
-    # ⭐ 自定义工作流（用户自己编的步骤清单）。按 pack_id 隔离 —— 任务库是
-    #   **全局单库**（settings.SQLITE_PATH），不按包隔离 ⇒ 隔离责任在这里。
-    """
-    CREATE TABLE IF NOT EXISTS workflows (
-        workflow_id TEXT PRIMARY KEY,
-        pack_id TEXT NOT NULL,
-        name TEXT NOT NULL,
-        description TEXT NOT NULL DEFAULT '',
-        steps_json TEXT NOT NULL DEFAULT '[]',
-        default_employee_id TEXT NOT NULL DEFAULT '',
-        version INTEGER NOT NULL DEFAULT 1,
-        active INTEGER NOT NULL DEFAULT 1,
-        created_by TEXT NOT NULL DEFAULT '',
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-    )
-    """,
-)
+#
+# ⚠️ 为什么删掉这里的 CREATE TABLE / CREATE INDEX:
+#   · SQLite 时代每张表都自带一份 DDL, 于是 schema 有 9 份副本
+#     (repo / queue / conversation / user_repo / admin / tracer /
+#      ingest / extensions / settings_store), 谁先跑到哪儿算哪儿;
+#   · 迁到 PG 后 schema 由 Alembic 唯一管 (backend/alembic/versions/0001_baseline.py),
+#     业务代码再建一次 = 两份真相源 ⇒ 迟早分叉。
+# ⇒ 因此 ensure_schema() 保留成**空操作**: 调用方遍布 watchdog / bus / api /
+#   queue 等模块, 迁移期直接删符号的连带面太大。
 
 _ORG_FACT_COLS = "subject, content, source_task_id, created_at, updated_at"
-
-_INDEXES = (
-    "CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status)",
-    "CREATE INDEX IF NOT EXISTS idx_tasks_employee ON tasks(employee_id)",
-    "CREATE INDEX IF NOT EXISTS idx_events_task ON task_events(task_id, id)",
-    "CREATE INDEX IF NOT EXISTS idx_actions_task ON task_actions(task_id, id)",
-    "CREATE INDEX IF NOT EXISTS idx_approvals_task ON task_approvals(task_id, id)",
-    "CREATE INDEX IF NOT EXISTS idx_approvals_status ON task_approvals(status)",
-    # T4: 幂等重放的唯一保证来源。Slice 5 靠它把"审批后重试"变成查表而非重跑。
-    "CREATE UNIQUE INDEX IF NOT EXISTS idx_actions_idem ON task_actions(idempotency_key)",
-    # 定时巡检走 (status, due_at)
-    "CREATE INDEX IF NOT EXISTS idx_tasks_due ON tasks(status, due_at)",
-    # ⭐ 自定义工作流: 列当前包的定义（含停用的, 管理页要显示"已停用"）
-    "CREATE INDEX IF NOT EXISTS idx_workflows_pack ON workflows(pack_id, active)",
-    # ⚠️ `idx_tasks_workflow` **不能**放在这里 —— 它依赖 tasks.workflow_id,
-    #   而存量库上那列要等下面的 ALTER 补出来 ⇒ 索引会先炸。
-    #   ⇒ 它在 ensure_schema 的补列**之后**建（见该函数）。
-)
-
-#: executescript 用的合并 DDL。execute(<循环变量>) 的形状会被安全门禁判为
-#: SQL 注入, 而建表/索引本来就是编译期常量 —— 合并成单个常量串, 与
-#: auth/user_repo.py 的 executescript(_USERS_SCHEMA) 同款形状。
-_SCHEMA_SQL = (
-    ";\n".join(stmt.strip() for stmt in _SCHEMA)
-    + ";\n"
-    + ";\n".join(idx.strip() for idx in _INDEXES)
-    + ";"
-)
 
 _TASK_COLS = (
     "task_id, title, goal, acceptance_criteria, employee_id, source, created_by, "
@@ -199,117 +80,56 @@ _ACTION_COLS = (
 
 @contextmanager
 def using_db(db_path: str) -> Iterator[None]:
-    """把本模块后续所有读写切到指定库。**仅供自检与测试**。
+    """兼容垫片: PG 时代**没有"库文件路径"这个概念**, 切库已无意义。
 
-    为什么要它: 缺省路径来自 settings.SQLITE_PATH, 那是**生产库**。
-    正常测试由 conftest 的 _isolate_sqlite 全局守卫改写 settings, 但那条
-    链路有三层(setenv / 实例身份 / 连接管理器路径记忆), 一层没接上就是
-    静默写生产库。给自检一条不经过它的独立通路, 才能在**没有 pytest 的
-    守卫**的环境里安全验证本模块 —— 前提是"守卫到底生效没有"本身存疑时,
-    这就是唯一可信的测法。
-
-    用完在 finally 复原, 不留残留状态。
-
-    ⚠️⚠️ 必须改 `app.config.settings` **对象上的属性**, 不能用 `global settings`
-       把本模块的名字重新绑定。踩过的坑: `global settings; settings =
-       SimpleNamespace(...)` 只让 `repo` 自己的 `settings` 名字变了 ——
-       其他 `from app.config import settings` 的模块(queue / org_facts)仍指向
-       原对象, 于是它们**继续连生产库**。
-       症状极具误导性: 作用域内 `repo.settings.SQLITE_PATH` 显示是临时库,
-       而 `queue.settings.SQLITE_PATH` 仍是生产路径, 于是报
-       "no such table: tasks" —— 而 `create_task` 明明刚在临时库里成功过。
-       同一对象不可能一个属性变一个不变, 看到这种输出就该立刻怀疑
-       "这两个名字指向的不是同一个对象"。
+    ⚠️ 为什么还留着这个入口: app/actions、app/memory、app/tasks/watchdog
+       等模块（不在本次迁移范围内）仍在调用它 ⇒ 直接删符号会让那些模块
+       ImportError。留成空操作, 等各自的迁移轮次收口。
+       ⚠️ 代价要说清: 过去"切到临时库"是**防写生产数据**的隔离手段,
+       现在它不再隔离 —— PG 侧的测试隔离靠**专用测试库**（见
+       backend/tests/tasks/conftest.py）, 而不是切库文件路径。
     """
-    from app.config import settings as _settings
-
-    previous = _settings.SQLITE_PATH
-    _settings.SQLITE_PATH = db_path
-    try:
-        yield
-    finally:
-        _settings.SQLITE_PATH = previous
+    yield
 
 
-def _db_key() -> str:
-    """当前库路径（**调用时**解析 —— 与 `settings.SQLITE_PATH` 同一口径）。"""
-    return str(settings.SQLITE_PATH)
+def _conn() -> dbx.Connection:
+    """取一条 PG 连接（从连接池）。
 
-
-def _raw_conn() -> sqlite3.Connection:
-    """裸连接（**不**做表结构兜底）—— `ensure_schema` 自己用它, 免得递归。"""
-    return sqlite3.connect(settings.SQLITE_PATH)
-
-
-def _conn() -> sqlite3.Connection:
-    """建库连接。
-
-    ⚠️ settings.SQLITE_PATH 必须在**调用时**解析。若在模块导入期取快照,
-      conftest 的 _isolate_sqlite 全局守卫就改不到它, 测试会直接写生产库
-      —— 这正是 test_documents_api 那条 module-identity 守卫在防的事。
-
-    ⭐⭐ 为什么连接前要**兜底建表**:
-      `tasks` 表新增了 workflow_id / workflow_version / workflow_snapshot_json
-      三列, 而 `CREATE TABLE IF NOT EXISTS` **不会**给存量表补列 ⇒ 旧库上
-      任何 SELECT 都会 "no such column"。而读路径（`get_task` / `list_tasks`）
-      不一定先调 `ensure_schema` ⇒ 新列会**在读的时候炸**。
-      ⇒ 在连接层兜底: 每个库路径**只建一次**（同族先例:
-        `employee_task_stats` / `office` / `queue` 的"不该要求调用方先建表")。
-      ⚠️ 用**路径**做键而不是全局布尔 —— `using_db()` 会换库, 全局布尔会把
-        "A 库建过了" 错记成 "B 库也建过了"。
+    ⚠️ 为什么不再"兜底建表": 旧版的兜底建表是 SQLite 时代
+       "库文件可能不存在 / CREATE TABLE IF NOT EXISTS 不补列"的补丁;
+       PG 侧库与表都由 Alembic（0001_baseline）保证 ⇒ 业务代码再建一次
+       就是第二份 schema 真相源。
     """
-    _ensure_schema_ready()
-    return _raw_conn()
+    return dbx.connect()
 
 
 def _now() -> str:
+    """当前时刻的 ISO 文本（**UTC**）。
+
+    ⚠️ 口径: 一律 UTC。PG 的 timestamptz 列接受 ISO 文本（psycopg 以
+       unknown 类型下发 ⇒ PG 自己转成 timestamptz）, 业务侧拿到的仍是
+       **字符串** ⇒ 与 SQLite 时代"写文本、读文本"的形状逐字一致,
+       下游（API 响应 / 前端 / decide_approval 的过期判定）不用加类型分支。
+    """
     return datetime.now(UTC).isoformat()
 
 
-#: 已经建过表结构的库路径（按路径记账 —— `using_db()` 会换库）。
-_SCHEMA_READY: set[str] = set()
+def _iso(value: Any) -> Any:
+    """timestamptz → ISO 文本（保持 SQLite 时代返回值的形状不变）。
 
-
-def _ensure_schema_ready() -> None:
-    """当前库还没建过表 ⇒ 建一次（幂等）。"""
-    if _db_key() in _SCHEMA_READY:
-        return
-    ensure_schema()
+    ⚠️ 为什么: PG 读出来是 datetime 对象, 而业务代码一直按**字符串**用
+       ⇒ 这里转回文本, 免得下游多出一处类型分支（同 auth/user_repo.py::_iso）。
+    """
+    return value.isoformat() if isinstance(value, datetime) else value
 
 
 def ensure_schema() -> None:
-    """建表 + 索引 + 幂等补列。可重复调用, 不清数据 (T5)。"""
-    conn = _raw_conn()
-    try:
-        # ⚠️ 建表/建索引合并成单条 DDL 走 executescript (见 _SCHEMA_SQL 注释)
-        conn.executescript(_SCHEMA_SQL)
-        # ⚠️ 幂等迁移: CREATE TABLE IF NOT EXISTS **不会**给已存在的表补列。
-        #   漏了这段, 旧库上的定时巡检会报 "no such column: due_at" ——
-        #   而 ensure_schema 是幂等的, 所以这类问题只在**存量库**上出现,
-        #   测试用全新临时库时永远看不到。
-        #   pragma_table_info 是表值函数, 接受绑定参数 (PRAGMA 语法不接受 ?)。
-        existing = {
-            r[0] for r in conn.execute("SELECT name FROM pragma_table_info(?)", ("tasks",))
-        }
-        if "due_at" not in existing:
-            conn.execute("ALTER TABLE tasks ADD COLUMN due_at TEXT")
-        # ⭐ 自定义工作流模式的三列（同样走幂等补列, 存量库上不会炸）
-        if "workflow_id" not in existing:
-            conn.execute("ALTER TABLE tasks ADD COLUMN workflow_id TEXT")
-        if "workflow_version" not in existing:
-            conn.execute("ALTER TABLE tasks ADD COLUMN workflow_version INTEGER")
-        if "workflow_snapshot_json" not in existing:
-            conn.execute(
-                "ALTER TABLE tasks ADD COLUMN workflow_snapshot_json TEXT NOT NULL DEFAULT ''"
-            )
-        # ⚠️ 依赖 workflow_id 的索引必须**在补列之后**建（存量库上那列刚补出来）
-        conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_tasks_workflow ON tasks(workflow_id)"
-        )
-        conn.commit()
-    finally:
-        conn.close()
-    _SCHEMA_READY.add(_db_key())
+    """空操作: schema 由 Alembic 管（见本文件顶部的说明）。
+
+    ⚠️ 保留这个函数是因为调用方遍布 watchdog / bus / api / queue 等模块,
+       迁移期删符号的连带面太大。
+    """
+    return None
 
 
 def mark_due(task_id: str, due_at: str) -> bool:
@@ -345,6 +165,9 @@ def set_result(task_id: str, result: dict, *, finished: bool = False) -> None:
     ⚠️ **整体覆盖**语义: 不带 `finished` 的写入不会动 finished_at,
        但**会替换整个 result_json**。⇒ 谁要先落一部分结果再让别人补,
        走 `merge_result` (读-改-写), 不要连续调两次 set_result。
+
+    ⚠️ finished 必须以 **bool** 绑定: PG 的 CASE WHEN 要求条件是 boolean,
+       写 1/0 会报 "argument of CASE/WHEN must be type boolean, not type smallint"。
     """
     conn = _conn()
     try:
@@ -354,7 +177,7 @@ def set_result(task_id: str, result: dict, *, finished: bool = False) -> None:
             (
                 json.dumps(result, ensure_ascii=False, default=str),
                 _now(),
-                1 if finished else 0,
+                bool(finished),
                 _now(),
                 task_id,
             ),
@@ -399,10 +222,17 @@ def _row_to_dict(cols: str, row: Any) -> dict | None:
     """tuple 行 → dict。列名由本模块的列常量给出, 不依赖外部 row_factory。
 
     row 为 None ⇒ 返回 None (调用方以 None 判"查无此行")。
+
+    ⭐ 时间列在这里统一转回 ISO 文本（见 _iso）: PG 的 timestamptz 读出来
+      是 datetime 对象, 而业务代码按字符串用 ⇒ 转换点收在这一个收口处,
+      各调用点不必各写一遍类型分支。
     """
     if row is None:
         return None
-    return dict(zip((c.strip() for c in cols.split(",")), row, strict=True))
+    return {
+        key: _iso(value)
+        for key, value in zip((c.strip() for c in cols.split(",")), row, strict=True)
+    }
 
 
 def _rows_to_dicts(cols: str, rows: Any) -> list[dict]:
@@ -712,13 +542,16 @@ def record_event(
             INSERT INTO task_events
                 (task_id, from_status, to_status, actor, reason, created_at)
             VALUES (?, ?, ?, ?, ?, ?)
+            RETURNING id
             """,
             (task_id, from_status, to_status, actor or "unknown", reason or "", _now()),
         )
         conn.commit()
-        # AUTOINCREMENT: insert 成功后 lastrowid 必为 int (mypy 不知道)
-        assert cur.lastrowid is not None, "insert 成功后 lastrowid 不应为 None"
-        return cur.lastrowid
+        # ⭐ PG 没有 lastrowid ⇒ 用 RETURNING id 把自增主键**显式**取回来
+        #   (适配层的 lastval() 兜底依赖会话状态, 显式更可靠)。
+        row = cur.fetchone()
+        assert row is not None, "INSERT ... RETURNING id 必有一行"
+        return int(row[0])
     finally:
         conn.close()
 
@@ -736,7 +569,7 @@ def list_events(task_id: str) -> list[dict]:
 
 
 def _cas_status_in_conn(
-    conn: sqlite3.Connection,
+    conn: dbx.Connection,
     *,
     task_id: str,
     from_status: str,
@@ -868,7 +701,7 @@ def insert_action(
     被算成"已执行"—— 而它本该按 DESTRUCTIVE 等人批。落什么、算什么,
     必须来自同一个归一化后的值。
 
-    幂等键重复时**抛 sqlite3.IntegrityError**(不静默忽略): 那是 ActionBus
+    幂等键重复时**抛 dbx.IntegrityError**(不静默忽略): 那是 ActionBus
     判断"这条已经做过"的信号, 悄悄返回旧 id 会让调用方以为执行了。
 
     result_json / error 必须在**入库时**写, 不能只留在调用方的内存里:
@@ -898,6 +731,7 @@ def insert_action(
                  status, idempotency_key, result_json, error, approved_by,
                  approved_at, created_at, executed_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?)
+            RETURNING id
             """,
             (
                 task_id,
@@ -915,9 +749,10 @@ def insert_action(
             ),
         )
         conn.commit()
-        # AUTOINCREMENT: insert 成功后 lastrowid 必为 int (mypy 不知道)
-        assert cur.lastrowid is not None, "insert 成功后 lastrowid 不应为 None"
-        return cur.lastrowid
+        # ⭐ PG 没有 lastrowid ⇒ RETURNING id 显式取回自增主键。
+        row = cur.fetchone()
+        assert row is not None, "INSERT ... RETURNING id 必有一行"
+        return int(row[0])
     finally:
         conn.close()
 
@@ -970,22 +805,23 @@ def employee_task_stats() -> dict[str, dict[str, int]]:
        用户会当成 bug。
 
     ⚠️ 终态集**不在这里另写一份**: 从 state_machine.TERMINAL_STATES 取。
-    ⚠️ 必须显式设 row_factory: `_conn()` 返回的是**默认**连接, 行是 tuple
-       不是 dict。直接 r["employee_id"] 会抛 TypeError, 而调用方的
+    ⚠️ 行必须能按**列名**取: `_conn()` 返回的是适配层连接, 它的行同时支持
+       `row["employee_id"]` 与 `row[0]`（见 app/storage/dbx.py::Row）。
+       直接 r["employee_id"] 会抛 TypeError, 而调用方的
        `except` 会把它静默降级成"全员 idle / 统计全 0" —— 一个只在生产
        数据下才显形的错误, 界面上完全看不出是坏了。
        (守卫: tests/test_employees_roster_fields.py::test_busy_when_non_terminal_task_exists)
     ⚠️⚠️ **必须自己保证表存在**, 不能要求调用方先建表:
        名册端点 `/api/employees` 是**读**接口, 它不建任何东西; 而任务表
-       要等"第一次建任务"才被 `ensure_schema()` 建出来。于是全新库上:
-         employee_task_stats() → OperationalError: no such table: tasks
+       由 Alembic 建好 ⇒ 全新库上:
+         employee_task_stats() → OperationalError: relation "tasks" does not exist
          → 调用方 except → 静默降级成"全员 idle"
        后果: ①每次名册轮询都刷一条 warning(实测一次 E2E 刷了 **78** 条);
             ②"全员 idle"既可能是**算出来的**也可能是**崩出来的**, 界面上
             两者完全一样 —— 又一次"降级把故障伪装成正常"。
        先例: `queue.py` 的巡检入口也带同一句注释
        ("独立可调用: 巡检常被调度器直接调, 不该要求调用方先建表")。
-       ensure_schema() 是幂等的, 代价只有一次 executescript。
+       ensure_schema() 现在是空操作（schema 归 Alembic 管）。
     """
     from datetime import datetime, timedelta
 
@@ -1006,7 +842,6 @@ def employee_task_stats() -> dict[str, dict[str, int]]:
     """
     conn = _conn()
     try:
-        conn.row_factory = sqlite3.Row
         rows = conn.execute(sql, (*terminals, cutoff, cutoff)).fetchall()  # noqa: S608
     finally:
         conn.close()
@@ -1065,7 +900,6 @@ def employee_status_counts() -> dict[str, dict[str, int]]:
     """
     conn = _conn()
     try:
-        conn.row_factory = sqlite3.Row
         rows = conn.execute(sql, terminals).fetchall()  # noqa: S608
     finally:
         conn.close()
@@ -1118,7 +952,6 @@ def list_active_tasks(employee_id: str | None = None, *, limit: int = 100) -> li
         params.append(employee_id)
     conn = _conn()
     try:
-        conn.row_factory = sqlite3.Row
         rows = conn.execute(
             f"SELECT {_TASK_COLS} FROM tasks {where} "  # noqa: S608
             "ORDER BY updated_at DESC, task_id DESC LIMIT ?",
@@ -1158,7 +991,6 @@ def list_actions_by_employee(employee_id: str, *, limit: int = 30) -> list[dict]
     ensure_schema()
     conn = _conn()
     try:
-        conn.row_factory = sqlite3.Row
         rows = conn.execute(
             "SELECT a.id, a.task_id, a.step_index, a.server_id, a.tool_name, "
             "a.risk_level, a.status, a.created_at, a.executed_at, "
@@ -1182,7 +1014,6 @@ def list_tasks_by_employee(employee_id: str, *, limit: int = 20) -> list[dict]:
     ensure_schema()
     conn = _conn()
     try:
-        conn.row_factory = sqlite3.Row
         rows = conn.execute(
             f"SELECT {_TASK_COLS} FROM tasks WHERE employee_id = ? "  # noqa: S608
             "ORDER BY updated_at DESC, task_id DESC LIMIT ?",
@@ -1199,7 +1030,7 @@ def list_last_actions_for_employees() -> list[dict]:
     ⚠️ 为什么不用 list_actions_by_employee 循环 N 次:
        办公室概览要的是"全员各一条最近动作", 逐个查就是 N+1 往返。
        这里用 ROW_NUMBER() OVER (PARTITION BY employee_id ...) 一次拿全 ——
-       SQLite 3.25+ 支持窗口函数, Python 3.11 自带的 sqlite3 版本足够。
+       PG 原生支持窗口函数。
 
     ⚠️ 排序与 list_actions_by_employee **保持同款**:
        COALESCE(executed_at, created_at) DESC, id DESC。
@@ -1213,7 +1044,6 @@ def list_last_actions_for_employees() -> list[dict]:
     ensure_schema()
     conn = _conn()
     try:
-        conn.row_factory = sqlite3.Row
         rows = conn.execute(
             "SELECT id, task_id, step_index, server_id, tool_name, risk_level, "
             "status, created_at, executed_at, task_title, employee_id FROM ("
@@ -1225,7 +1055,9 @@ def list_last_actions_for_employees() -> list[dict]:
             "           ORDER BY COALESCE(a.executed_at, a.created_at) DESC, a.id DESC"
             "         ) AS rn "
             "  FROM task_actions a JOIN tasks t ON t.task_id = a.task_id"
-            ") WHERE rn = 1"
+            # ⚠️ 子查询**必须**有别名: SQLite 允许 FROM (SELECT ...) 不带别名,
+            #   PG 会直接报 "subquery in FROM must have an alias" ⇒ 这里补 AS ranked。
+            ") AS ranked WHERE rn = 1"
         ).fetchall()
     finally:
         conn.close()
@@ -1247,65 +1079,63 @@ def list_actions(task_id: str) -> list[dict]:
 def _self_check() -> None:
     """不依赖 pytest / 不依赖 conftest 守卫的独立自检。
 
-    ⚠️ 全程在**临时库**上跑, 绝不碰生产库。
+    ⚠️ 跑在**当前 DSN 指向的库**上（PG 时代没有"临时库文件"这个概念）。
+      要在隔离环境里跑, 请把 PG_DSN 指到测试库再执行本模块。
     ⚠️ 判成功看**退出码**, 不看打印内容 —— 一次流程"全部写完却在最后
        打印时抛异常"的历史教训: 退出码非 0 时上层会把成功判成失败。
     """
-    with tempfile.TemporaryDirectory(prefix="vrstaff_tasks_selfcheck_") as tmp:
-        with using_db(str(Path(tmp) / "selfcheck.db")):
-            ensure_schema()
-            ensure_schema()  # 幂等
+    ensure_schema()  # 幂等（现在是空操作: schema 归 Alembic 管）
 
-            tid = create_task(
-                title="报销差旅",
-                goal="提交 8 月差旅报销",
-                acceptance_criteria="工单已建且财务已收到通知",
-                employee_id="emp_selfcheck",
-                source="manual",
-                created_by="u1",
-            )
-            _t0 = get_task(tid)
-            assert _t0 is not None and _t0["status"] == "PENDING", "新任务应落在 PENDING"
+    tid = create_task(
+        title="报销差旅",
+        goal="提交 8 月差旅报销",
+        acceptance_criteria="工单已建且财务已收到通知",
+        employee_id="emp_selfcheck",
+        source="manual",
+        created_by="u1",
+    )
+    _t0 = get_task(tid)
+    assert _t0 is not None and _t0["status"] == "PENDING", "新任务应落在 PENDING"
 
-            # 乐观并发: 第二次同 from 的迁移必须失败
-            assert compare_and_set_status(tid, from_status="PENDING", to_status="PLANNING")
-            assert not compare_and_set_status(tid, from_status="PENDING", to_status="PLANNING"), (
-                "并发迁移必须只有一方成功"
-            )
-            assert len(list_events(tid)) == 1, "成功迁移应恰好写一条事件"
+    # 乐观并发: 第二次同 from 的迁移必须失败
+    assert compare_and_set_status(tid, from_status="PENDING", to_status="PLANNING")
+    assert not compare_and_set_status(tid, from_status="PENDING", to_status="PLANNING"), (
+        "并发迁移必须只有一方成功"
+    )
+    assert len(list_events(tid)) == 1, "成功迁移应恰好写一条事件"
 
-            # 高风险动作入库即待审批
-            aid = insert_action(
-                task_id=tid,
-                tool_name="create_ticket",
-                idempotency_key="k-1",
-                risk_level="DESTRUCTIVE",
-            )
-            _a0 = get_action(aid)
-            assert _a0 is not None and _a0["status"] == "PENDING_APPROVAL", "不可逆动作不得默认已执行"
+    # 高风险动作入库即待审批
+    aid = insert_action(
+        task_id=tid,
+        tool_name="create_ticket",
+        idempotency_key="k-1",
+        risk_level="DESTRUCTIVE",
+    )
+    _a0 = get_action(aid)
+    assert _a0 is not None and _a0["status"] == "PENDING_APPROVAL", "不可逆动作不得默认已执行"
 
-            # 脏档位降级为最严, 且不抛
-            aid2 = insert_action(
-                task_id=tid, tool_name="t", idempotency_key="k-2", risk_level="SUPER_SAFE"
-            )
-            _a1 = get_action(aid2)
-            assert _a1 is not None and _a1["risk_level"] == "DESTRUCTIVE", "脏档位必须降级为 DESTRUCTIVE"
+    # 脏档位降级为最严, 且不抛
+    aid2 = insert_action(
+        task_id=tid, tool_name="t", idempotency_key="k-2", risk_level="SUPER_SAFE"
+    )
+    _a1 = get_action(aid2)
+    assert _a1 is not None and _a1["risk_level"] == "DESTRUCTIVE", "脏档位必须降级为 DESTRUCTIVE"
 
-            # 幂等键唯一
-            try:
-                insert_action(
-                    task_id=tid,
-                    tool_name="create_ticket",
-                    idempotency_key="k-1",
-                    risk_level="DESTRUCTIVE",
-                )
-            except sqlite3.IntegrityError:
-                pass
-            else:
-                raise AssertionError("重复幂等键竟然没被 UNIQUE 索引挡住")
-            _k1 = find_action_by_key("k-1")
-            assert _k1 is not None and _k1["id"] == aid
-            assert len(list_actions(tid)) == 2
+    # 幂等键唯一
+    try:
+        insert_action(
+            task_id=tid,
+            tool_name="create_ticket",
+            idempotency_key="k-1",
+            risk_level="DESTRUCTIVE",
+        )
+    except dbx.IntegrityError:
+        pass
+    else:
+        raise AssertionError("重复幂等键竟然没被 UNIQUE 索引挡住")
+    _k1 = find_action_by_key("k-1")
+    assert _k1 is not None and _k1["id"] == aid
+    assert len(list_actions(tid)) == 2
 
     print("OK: 四表就绪 / 乐观并发 / 事件审计 / 风险归一 / 幂等唯一 全部通过")
 
@@ -1394,6 +1224,7 @@ def create_approval(
                 (task_id, action_id, requested_by, status, decided_by, decision_note,
                  decided_at, expires_at, created_at)
             VALUES (?, ?, ?, ?, NULL, NULL, NULL, ?, ?)
+            RETURNING id
             """,
             (
                 task_id,
@@ -1405,9 +1236,10 @@ def create_approval(
             ),
         )
         conn.commit()
-        # AUTOINCREMENT: insert 成功后 lastrowid 必为 int (mypy 不知道)
-        assert cur.lastrowid is not None, "insert 成功后 lastrowid 不应为 None"
-        return cur.lastrowid
+        # ⭐ PG 没有 lastrowid ⇒ RETURNING id 显式取回自增主键。
+        row = cur.fetchone()
+        assert row is not None, "INSERT ... RETURNING id 必有一行"
+        return int(row[0])
     finally:
         conn.close()
 
@@ -1449,6 +1281,7 @@ def create_approval_and_suspend_task(
                 (task_id, action_id, requested_by, status, decided_by, decision_note,
                  decided_at, expires_at, created_at)
             VALUES (?, ?, ?, ?, NULL, NULL, NULL, ?, ?)
+            RETURNING id
             """,
             (
                 task_id,
@@ -1459,9 +1292,10 @@ def create_approval_and_suspend_task(
                 now,
             ),
         )
-        # AUTOINCREMENT: insert 成功后 lastrowid 必为 int
-        assert cur.lastrowid is not None, "审批单 insert 成功后 lastrowid 不应为 None"
-        approval_id = cur.lastrowid
+        # ⭐ PG 没有 lastrowid ⇒ RETURNING id 显式取回自增主键。
+        row = cur.fetchone()
+        assert row is not None, "INSERT ... RETURNING id 必有一行"
+        approval_id = int(row[0])
         suspended = False
         if task_id:
             # ⚠️ CAS 落空(任务不在 from_status)**不是错误也不回滚**: 审批单
@@ -1810,10 +1644,17 @@ def find_stuck_executing_actions(
     第二真相源。⚠️ 若未来出现**不经审批**的 EXECUTING 路径, 这里会漏扫
     (届时才需要加认领时间列)。
 
-    ⚠️ 比较用 `julianday()` 而不是 ISO 字符串字典序 (2026-11-05 审查):
+    ⚠️ 比较用 `EXTRACT(EPOCH FROM ...)` 而不是 ISO 字符串字典序 (2026-11-05 审查):
       字典序对 "YYYY-MM-DD HH:MM:SS"(无 T/无时区) 与 ISO 格式混存时会错判,
-      那是 C8 登记在案的反模式 —— 新代码不再复制。julianday 对两种格式
-      都能正确解析。返回按 id 升序, 供巡检逐行收敛。
+      那是 C8 登记在案的反模式 —— 新代码不再复制。把两边都换算成**秒数**
+      再比, 混存格式也判得对。
+      ⚠️ 量纲: SQLite 的 julianday() 返回**天**, PG 的 EXTRACT(EPOCH) 返回
+        **秒** ⇒ 两边必须同时换算（本 SQL 里左右两侧都换算, 比较关系不变）。
+      ⚠️ 参数侧必须显式 CAST: PG 的 EXTRACT 对 unknown 类型的参数是
+        **歧义函数**（extract(unknown, unknown) is not unique）⇒ 不 CAST 直接炸。
+    ⭐ GROUP BY 的列补全: PG 不允许"按 a.id 分组却 select 别的表的裸列",
+      而 decided_at 来自 JOIN 进来的 task_approvals ⇒ 用 MAX() 聚合。
+      (SQLite 时代是取组内任意一行; 这里取**最新**的那张审批单, 更确定。)
     """
     boundary = (now or _now_seconds_ago(threshold_seconds))
     conn = _conn()
@@ -1821,12 +1662,13 @@ def find_stuck_executing_actions(
         rows = conn.execute(
             """
             SELECT a.id, a.task_id, a.tool_name, a.step_index,
-                   ap.decided_at AS claimed_at_proxy
+                   MAX(ap.decided_at) AS claimed_at_proxy
             FROM task_actions a
             JOIN task_approvals ap ON ap.action_id = a.id
             WHERE a.status = 'EXECUTING'
-              AND COALESCE(julianday(ap.decided_at), 0) < julianday(?)
-            GROUP BY a.id
+              AND COALESCE(EXTRACT(EPOCH FROM ap.decided_at), 0)
+                  < EXTRACT(EPOCH FROM CAST(? AS timestamptz))
+            GROUP BY a.id, a.task_id, a.tool_name, a.step_index
             ORDER BY a.id ASC
             """,  # noqa: S608 - 常量 SQL, 无外部输入拼接
             (boundary,),
@@ -1945,7 +1787,7 @@ def create_workflow(
             INSERT INTO workflows
                 (workflow_id, pack_id, name, description, steps_json,
                  default_employee_id, version, active, created_by, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, 1, 1, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, 1, TRUE, ?, ?, ?)
             """,  # noqa: S608 - 列名是模块常量, 无用户输入
             (
                 workflow_id,
@@ -2036,12 +1878,14 @@ def set_workflow_active(workflow_id: str, active: bool) -> bool:
 
     ⭐ 停用只影响「**新建任务时能不能选**」; 已建/在跑的任务靠快照,
       完全不受影响。
+    ⚠️ 写侧必须写 True/False: PG 的 workflows.active 是 **boolean** 列,
+      写 1/0 会报 "column active is of type boolean but expression is of type integer"。
     """
     conn = _conn()
     try:
         cur = conn.execute(
             "UPDATE workflows SET active = ?, updated_at = ? WHERE workflow_id = ?",
-            (1 if active else 0, _now(), workflow_id),
+            (bool(active), _now(), workflow_id),
         )
         conn.commit()
         return cur.rowcount == 1
@@ -2077,12 +1921,10 @@ def count_tasks_using_workflow(workflow_id: str) -> int:
 
 if __name__ == "__main__":  # pragma: no cover - 手工自检
     import sys
-    import tempfile
-    from pathlib import Path
 
     try:
         _self_check()
     except AssertionError as exc:
         print(f"FAIL: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
-    print(json.dumps({"schemas": len(_SCHEMA), "indexes": len(_INDEXES)}, ensure_ascii=False))
+    print(json.dumps({"storage": "postgresql", "schema_owner": "alembic"}, ensure_ascii=False))

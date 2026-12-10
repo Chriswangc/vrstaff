@@ -6,26 +6,32 @@
 背景 —— E2E 同时跑着**两个进程**:
 
   · 被测进程: uvicorn 子进程, 它的 env 由 `tests_e2e/conftest.py` 注入
-    (SQLITE_PATH / UPLOAD_DIR / CHECKPOINT_DB_PATH / BM25_INDEX_PATH
-     全部指向 pytest 临时目录)
+    (UPLOAD_DIR / BM25_INDEX_PATH / WORKSPACE_DIR / MODELS_DIR
+     全部指向 pytest 临时目录; ⭐ 切片 5 起数据库改由 **PG_DSN** 换库承担)
   · 测试进程: pytest 本体, 它的 env 来自 backend/.env 与调用方环境变量
 
 于是"被测进程把文件写在哪"与"测试进程认为文件在哪"**可能不是同一处**。
 本目录已经因此踩过两次:
 
-  1. SQLite 版: 用例用自己进程的 `settings.SQLITE_PATH` 去改库 → 改的是
+  1. 数据库版: 用例用自己进程的 `settings.SQLITE_PATH` 去改库 → 改的是
      **生产库**, 而被测进程根本不知道 → 断言红了, 看着像权限缺陷
      (见 tests_e2e/test_e2e_fullstack.py 里那段注释)
   2. BM25 版: 用例用自己进程的 `settings.BM25_INDEX_PATH` 读索引 →
      读到**生产索引**(断言照样过 = 假绿, 而且碰了生产数据),
      或两条路径不一致时直接 FileNotFoundError
 
-⭐ 同一个坑在同一个文件里踩了两次(第一次修了 SQLite, 没顺手修 BM25),
+⭐ 同一个坑在同一个文件里踩了两次(第一次修了数据库, 没顺手修 BM25),
 所以这里不是加注释, 而是加**能测出来的守卫**:
 
   · 规则一: tests_e2e 下不许出现 `settings.<路径字段>` 形式的访问
   · 规则二: 隔离路径在 conftest 里**只算一次**, 子进程 env 与 fixture
     暴露的权威路径必须引用同一个变量(单一真相源)
+
+⭐ 切片 5.5：数据库侧的隔离从"路径"变成了"**库名**"
+    —— 业务表 / 向量表 / checkpointer 同在 PostgreSQL, "库文件路径"
+    这个概念不存在了 ⇒ 隔离必须**换库**: E2E 用 `<生产库名>_e2e`。
+    ⇒ 规则一的等价物: E2E 用例也不许用**自己进程**的 `settings.PG_DSN`
+    去连被测进程那个库（同样会连到生产库）。
 
 为什么规则一用 AST 而不是字符串扫描: 用例里有一大段**注释**正是拿
 `settings.SQLITE_PATH` 当反面教材讲坑的, 字符串扫描会误报。
@@ -35,22 +41,57 @@ AST 只看真实代码, 注释进不来。
 
 import ast
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from tests import _e2e_isolation
 
-E2E_DIR = Path(__file__).resolve().parents[1] / "tests_e2e"
+BACKEND_ROOT = Path(__file__).resolve().parents[1]
+E2E_DIR = BACKEND_ROOT / "tests_e2e"
 
 #: 不许从"测试进程自己的 settings"里取的路径字段。
 #: 这些字段在**被测进程**里指向隔离目录, 在**测试进程**里指向 .env 派生
 #: 的位置(很可能是生产) —— 两个进程两个答案, 取到哪边都可能错。
+#:
+#: ⭐ 切片 5.5: SQLITE_PATH / CHECKPOINT_DB_PATH 已随 SQLite 退役被删除
+#:   ⇒ 路径侧只剩这三条; 数据库侧由下面的 PG_DSN 专项守卫接手。
 FORBIDDEN_SETTINGS_FIELDS = frozenset(
     {
         "BM25_INDEX_PATH",
-        "SQLITE_PATH",
         "UPLOAD_DIR",
-        "CHECKPOINT_DB_PATH",
     }
 )
+
+#: ⭐ 数据库侧的等价守卫: E2E 用例不许用**测试进程自己**的 PG_DSN。
+#:
+#: ⚠️ 扫描时**排除隔离实现本身**（`_isolated_server.py`）:
+#:   它必须把 settings.PG_DSN **指到** E2E 库 —— 那是隔离动作, 不是读取。
+FORBIDDEN_DB_SETTINGS_FIELDS = frozenset({"PG_DSN"})
+
+#: 隔离实现文件（它有权写 settings.PG_DSN —— 那是隔离动作）
+_ISOLATION_IMPL = E2E_DIR / "_isolated_server.py"
+
+#: 生产库 DSN 的兜底（与 backend/.env 的 PG_DSN 同口径）
+DEFAULT_PG_DSN = "postgresql://vrstaff:vrstaff@localhost:15432/vrstaff"
+
+
+def _production_pg_dsn() -> str:
+    """生产库的 DSN（从 backend/.env 读; 读不到用兜底字面量）。
+
+    ⚠️ 不能读 `os.environ["PG_DSN"]`: 测试进程里它已经被 conftest 指到
+       **测试库**了 ⇒ 拿它当"生产"就是自证（永远相等 ⇒ 永远绿）。
+    """
+    from dotenv import dotenv_values
+
+    env_path = BACKEND_ROOT / ".env"
+    raw = ""
+    if env_path.exists():
+        raw = (dotenv_values(env_path).get("PG_DSN") or "").strip()
+    return raw or DEFAULT_PG_DSN
+
+
+def _db_name(dsn: str) -> str:
+    """DSN 里的**库名**（凭据不回显）。"""
+    return urlsplit(dsn).path.lstrip("/")
 
 
 def _e2e_sources() -> list[Path]:
@@ -85,8 +126,40 @@ def test_e2e_never_reads_paths_from_own_process_settings():
         + "\n\nE2E 是两个进程, 被测进程的路径由 tests_e2e/conftest.py 注入, "
         "测试进程自己 settings 里的那个位置不同(常是生产)。\n"
         "要读写被测进程写出的文件, 一律用 e2e_server fixture 暴露的权威路径:\n"
-        "  e2e_server.bm25_index_path / e2e_server.sqlite_path / ...\n"
+        "  e2e_server.bm25_index_path / e2e_server.upload_dir / ...\n"
         "参考正例: tests_e2e/test_e2e_fullstack.py 的 T6 / T7。"
+    )
+
+
+def test_e2e_never_reads_db_dsn_from_own_process_settings():
+    """⭐ 切片 5.5 的等价物: E2E 用例不许用**测试进程自己**的 PG_DSN。
+
+    为什么: 被测进程的库由**它的 env** 决定（E2E 专用库），
+    而测试进程自己的 settings.PG_DSN 指向 .env 里的位置（可能是生产）
+    ⇒ 用它去连被测进程那个库 = 连到生产库 = 测试数据写进生产。
+
+    ⚠️ 隔离实现本身（`_isolated_server.py`）不在扫描范围内 ——
+      它把 settings.PG_DSN **指到** E2E 库, 那是隔离动作, 不是读取。
+    """
+    offenders: list[str] = []
+    for path in _e2e_sources():
+        if path == _ISOLATION_IMPL:
+            continue
+        for node in ast.walk(_parsed(path)):
+            if (
+                isinstance(node, ast.Attribute)
+                and node.attr in FORBIDDEN_DB_SETTINGS_FIELDS
+            ):
+                offenders.append(f"{path.name}:{node.lineno} -> .{node.attr}")
+
+    assert not offenders, (
+        "tests_e2e 里出现了对**测试进程自己** settings.PG_DSN 的访问:\n  "
+        + "\n  ".join(offenders)
+        + "\n\nE2E 的数据库隔离靠**换库**（子进程 env 的 PG_DSN 指向 "
+        "<生产库名>_e2e）⇒ 测试进程自己 settings.PG_DSN 指向的是 .env 的位置"
+        "（常是生产库）⇒ 用它去连 = 写生产库。\n"
+        "要连被测进程那个库, 用 e2e_server fixture 暴露的库名:\n"
+        "  e2e_server.pg_db"
     )
 
 
@@ -117,7 +190,7 @@ def test_conftest_exposes_authoritative_paths():
             if isinstance(kw.value, ast.Constant) and kw.value.value in (None, "", 0):
                 empty_valued.append(kw.arg)
 
-    required = {"bm25_index_path", "sqlite_path", "checkpoint_db_path", "upload_dir"}
+    required = {"bm25_index_path", "upload_dir", "pg_db"}
     missing = required - exposed
     assert not missing, (
         f"e2e_server 命名空间缺少权威路径字段: {sorted(missing)}\n"
@@ -251,13 +324,13 @@ def test_e2e_env_sets_isolated_data_root():
 
     为什么这是硬要求 (2026-10-22 实测, 不是推演):
       `config._derive_runtime_paths` 的契约是"根被显式设置 → 根是整棵树的权威,
-      6 条派生路径一律按根重算, **不管它们自己有没有被单独设置过**"。
+      4 条派生路径一律按根重算, **不管它们自己有没有被单独设置过**"。
       而 `backend/.env` 里通常钉着根 ⇒ 子进程读到 .env 后根就是显式的
       ⇒ conftest 注入的那 4 条隔离路径**逐条被覆盖** ⇒ E2E 写的是
-      **生产库与生产 BM25 索引**。
+      **生产 BM25 索引 / 生产上传目录**。
 
       实测(注入 tmp 路径后再读 settings):
-        SQLITE_PATH = C:/vrstaff-data/sqlite/conversations.db   ← 生产
+        BM25_INDEX_PATH = D:/vrstaff-data/packs/it_support/bm25_index.pkl  ← 生产
 
     变红方式: 从隔离实现的 env 字典里删掉 "VRSTAFF_DATA_DIR" 那一行。
     """
@@ -267,40 +340,101 @@ def test_e2e_env_sets_isolated_data_root():
     assert "VRSTAFF_DATA_DIR" in keys, (
         "E2E 的 env 里没有 VRSTAFF_DATA_DIR —— "
         "backend/.env 里的数据根会显式生效, 于是隔离的路径"
-        "全部被按根重算掉, E2E 直接写生产库。"
+        "全部被按根重算掉, E2E 直接写生产位置。"
     )
 
 
 def test_e2e_env_sets_all_derived_paths():
-    """根显式时, 6 条派生路径全部按根重算 —— 所以它们**必须**都指向隔离目录。
+    """根显式时, 4 条派生路径全部按根重算 —— 所以它们**必须**都指向隔离目录。
 
     `WORKSPACE_DIR` 与 `MODELS_DIR` 尤其关键: 这两条没注入时,
     在本机会落到默认的 `D:/vrstaff-data/...` —— 那是**迁移前的旧副本**,
     所在的那块盘每 16 秒复位一次(见 AGENTS.md 存储层事故), 读它会挂死。
+
+    ⭐ 切片 5.5: 原来清单里的 SQLITE_PATH / CHECKPOINT_DB_PATH 已随
+    SQLite 退役删除 ⇒ 这里换成 **PG_DSN**（数据库隔离改由"换库"承担）。
     """
     # ⭐ 切片 2: env 的**构造**搬到了 `tests_e2e/_isolated_server.py`
     keys = _e2e_isolation.env_dict_keys()
 
     missing = {
         "VRSTAFF_DATA_DIR",
-        "SQLITE_PATH",
+        "PG_DSN",
         "UPLOAD_DIR",
-        "CHECKPOINT_DB_PATH",
         "BM25_INDEX_PATH",
         "WORKSPACE_DIR",
         "MODELS_DIR",
     } - keys
     assert not missing, (
-        f"E2E 的 env 缺少这些隔离路径: {sorted(missing)}\n"
+        f"E2E 的 env 缺少这些隔离项: {sorted(missing)}\n"
         "根一旦显式设置, 这些路径会**按根重算** —— 不显式写出来的话, "
         "它们会落到 config 的默认值(本机是 D:/vrstaff-data/... , "
-        "那块盘是迁移前的旧副本且每 16 秒复位一次)。"
+        "那块盘是迁移前的旧副本且每 16 秒复位一次)。\n"
+        "PG_DSN 更不能少: 少了它, 子进程连的就是**生产库**。"
     )
+
+
+# ==================================================================
+# ⭐ 切片 5.5: 数据库隔离从"路径"变成"库名"
+# ==================================================================
+
+
+def test_e2e_dsn_is_derived_from_the_production_db_name():
+    """E2E 库名必须是 `<生产库名>_e2e` —— 派生出错 = 撞上生产库。
+
+    ⚠️ 这里**显式**传生产 DSN, 不用环境里那个:
+      pytest 进程里的 PG_DSN 已经被 conftest 指到测试库
+      ⇒ 用它派生会得到 `<测试库名>_e2e`, 与本守卫要守的口径不是一回事。
+    """
+    from tests_e2e._isolated_server import e2e_pg_dsn
+
+    prod_dsn = _production_pg_dsn()
+    prod_db = _db_name(prod_dsn)
+    e2e_db = _db_name(e2e_pg_dsn(prod_dsn))
+
+    assert e2e_db == f"{prod_db}_e2e", (
+        f"E2E 库名 {e2e_db!r} 不是 {prod_db!r} + '_e2e' —— "
+        "换库的派生规则变了, 隔离可能指向生产库"
+    )
+
+
+def test_e2e_server_env_points_at_a_dedicated_pg_database(tmp_path):
+    """⭐⭐ 行为级: `build_server_env` 造的 env 里 PG_DSN 指向**专用库**。
+
+    为什么这是硬要求: E2E 起的是**完整 app**（种子 admin、会话、任务、
+    审批、trace 都会写库）⇒ PG_DSN 指错 = 测试数据直接写进生产库,
+    而且**没有任何报错**（症状是"生产库里多了一批 E2E 的会话"）。
+
+    ⭐ 这条同时守住了"确实注入了它": 只断言 env 字典里有这个键不够 ——
+      值也必须是真的 E2E 库, 不是随手写死的生产 DSN。
+    """
+    from tests_e2e._isolated_server import build_server_env, make_isolated_paths
+
+    prod_db = _db_name(_production_pg_dsn())
+    paths = make_isolated_paths(tmp_path / "e2e_root", "it_support")
+    env = build_server_env(
+        paths,
+        port=18099,
+        jwt_secret="probe-secret-not-a-real-key",
+        admin_password="probe-password",
+    )
+
+    assert "PG_DSN" in env, "E2E 子进程的 env 里没有 PG_DSN ⇒ 它会连生产库"
+    e2e_db = _db_name(env["PG_DSN"])
+    assert e2e_db != prod_db, (
+        f"E2E 子进程的 PG_DSN 指向生产库 ({e2e_db!r}) —— "
+        "E2E 会把种子 admin / 会话 / 任务 / trace 直接写进生产数据"
+    )
+    assert e2e_db.endswith("_e2e"), (
+        f"E2E 子进程的库名 {e2e_db!r} 不带 '_e2e' 后缀 —— "
+        "它必须是 E2E 专用库, 不能与生产库或单测库共用"
+    )
+
 
 
 def test_e2e_injected_paths_land_under_the_isolated_root(tmp_path):
     """⭐ 行为级: 用**真的** `Settings` 解析一遍 E2E 注入的那批环境变量,
-    断言 6 条路径**全部**落在隔离数据根下。
+    断言 4 条路径**全部**落在隔离数据根下。
 
     为什么必须行为级: AST 断言只能证明"conftest 里写了这些键",
     证明不了"config 解析出来的就是这些" —— 而真正的失效形态恰恰是
@@ -312,13 +446,10 @@ def test_e2e_injected_paths_land_under_the_isolated_root(tmp_path):
     from app.config import Settings
 
     root = tmp_path / "e2e_server"
-    (root / "sqlite").mkdir(parents=True)
     (root / "packs" / "it_support").mkdir(parents=True)
     injected = {
         "VRSTAFF_DATA_DIR": str(root),
-        "SQLITE_PATH": str(root / "sqlite" / "conversations.db"),
         "UPLOAD_DIR": str(root / "uploads"),
-        "CHECKPOINT_DB_PATH": str(root / "sqlite" / "checkpoints.db"),
         # ⭐ BM25 索引按包分（规约决策 47）：<root>/packs/<pack_id>/bm25_index.pkl
         "BM25_INDEX_PATH": str(root / "packs" / "it_support" / "bm25_index.pkl"),
         "WORKSPACE_DIR": str(root / "workspace"),
@@ -329,9 +460,7 @@ def test_e2e_injected_paths_land_under_the_isolated_root(tmp_path):
 
     root_resolved = Path(injected["VRSTAFF_DATA_DIR"]).resolve()
     for field in (
-        "SQLITE_PATH",
         "UPLOAD_DIR",
-        "CHECKPOINT_DB_PATH",
         "BM25_INDEX_PATH",
         "WORKSPACE_DIR",
         "MODELS_DIR",

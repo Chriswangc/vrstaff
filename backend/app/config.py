@@ -207,25 +207,29 @@ class Settings(BaseSettings):
     #   **应用层**的看门狗预算, 由调用点显式使用, 不传给驱动。
     NEO4J_QUERY_BUDGET: float = 10.0
 
-    # ========== Milvus 向量数据库 (dev 分支新增) ==========
-    # 容器/进程外独立运行的 Milvus standalone, gRPC 端口 19530
-    MILVUS_HOST: str = "localhost"
-    MILVUS_PORT: int = 19530
-    MILVUS_COLLECTION: str = "vrstaff_docs"
-    # ⚠️ 单次向量检索(gRPC search)的软预算(秒)。与 NEO4J_QUERY_BUDGET 同款:
-    #   它**不是** pymilvus 的配置项, 而是**应用层**看门狗预算, 由调用点显式使用。
-    #   为什么要: pymilvus 的 search 调用**没有默认 deadline** ——
-    #   Milvus "连得上但不返回"(外接盘坏态实测)时它会永远阻塞,
-    #   于是三路召回的线程池 shutdown(wait=True) 跟着一起等 →
-    #   整个检索请求挂死, 而所有 except 降级分支都成了死代码。
-    MILVUS_QUERY_BUDGET: float = 10.0
+    # ========== PostgreSQL（业务库 + 向量库 + checkpointer）==========
+    # ⭐ 切片 5：SQLite → PostgreSQL、Milvus → pgvector。
+    #   向量表（chunks，带 vector 列）与 19 张业务表在**同一个库**里，
+    #   checkpointer 也用同一个库（LangGraph 自带 checkpoints 系列表）。
+    # ⇒ 三者同生共死：pg 不可用 = 整体不可用（不再是"向量路单独降级"）。
+    #
+    # ⚠️ DSN 里带凭据 —— 生产必须用环境变量注入，**不要**写进仓库。
+    #   compose 里的容器内 DSN 用服务名 `postgres`；本机开发用 localhost:15432。
+    PG_DSN: str = "postgresql://vrstaff:vrstaff@localhost:15432/vrstaff"
+    #: 同步业务池 / 异步 checkpointer 池的连接数上下限
+    PG_POOL_MIN: int = 1
+    PG_POOL_MAX: int = 8
+    #: 单次数据库操作的软预算(秒)。与 NEO4J_QUERY_BUDGET / MILVUS_QUERY_BUDGET
+    #   同款：**应用层**看门狗，不是驱动配置项。
+    #:   为什么需要: PG 不可达时 psycopg 的连接/查询超时可能很长,
+    #:   没有这道闸 ⇒ 请求路径整个挂死, 而所有 except 降级分支都成了死代码。
+    PG_QUERY_BUDGET: float = 10.0
 
     # ========== 运行时数据根 (单一真相源) ==========
     #: 下列运行时路径全部由它派生:
-    #:   MODELS_DIR / BM25_INDEX_PATH / SQLITE_PATH / CHECKPOINT_DB_PATH
-    #:   / UPLOAD_DIR / WORKSPACE_DIR
+    #:   MODELS_DIR / BM25_INDEX_PATH / UPLOAD_DIR / WORKSPACE_DIR
     #:
-    #: ⚠️ 为什么要有这个: 这 6 个路径原先各自硬编码 "D:/vrstaff-data/...",
+    #: ⚠️ 为什么要有这个: 这 4 个路径原先各自硬编码 "D:/vrstaff-data/...",
     #:   而 docker-compose.yml 里的 bind mount 也各写一份 D: —— 两份真相源。
     #:   改存储位置时**只改一半**的后果是分裂脑: 容器写 C:、后端读 D:,
     #:   症状是"数据导入了但检索恒空"(本项目已有同族事故: BM25 索引写 A 读 B,
@@ -236,9 +240,6 @@ class Settings(BaseSettings):
     #:
     #: ⚠️ 这个盘必须是**稳定的本地盘**。实测(2026-10-20): 数据目录放在会复位的
     #:   USB 外接盘上时, 读操作"永不返回"而不是抛异常, 于是:
-    #:     - Milvus 的 rocksdb 初始化阻塞 → **内嵌 etcd 与 Milvus 同进程**,
-    #:       raft 选不出 leader → Milvus 以 ExitCode=0 退出 → restart 拉起
-    #:       → 无限重启循环(实测 750 次)
     #:     - 后端读模型权重 / BM25 索引同样挂死, except 降级分支全成死代码
     #:   换盘只改这一个变量: VRSTAFF_DATA_DIR=C:/vrstaff-data
     VRSTAFF_DATA_DIR: str = "D:/vrstaff-data"
@@ -320,7 +321,7 @@ class Settings(BaseSettings):
 
     # ========== BM25 索引（进程内 rank_bm25 + jieba）==========
     BM25_INDEX_PATH: str = "D:/vrstaff-data/sqlite/bm25_index.pkl"
-    # ⚠️ BM25 索引**加载**的软预算(秒)。与 MILVUS_QUERY_BUDGET / NEO4J_QUERY_BUDGET
+    # ⚠️ BM25 索引**加载**的软预算(秒)。与 NEO4J_QUERY_BUDGET / PG_QUERY_BUDGET
     #   同款的应用层看门狗: 索引文件在 D: 上(外接盘), 链路复位时读它会
     #   **永不返回**而不是抛异常 → 检索请求整个挂死, except 降级分支成死代码。
     #   超时即按"索引不可用"降级(关键词路标记故障, 其余路继续作答)。
@@ -461,12 +462,14 @@ class Settings(BaseSettings):
 #   ⚠️ 阈值与传输层在教学包里有**自足副本**（`_impl/thresholds.py` /
 #      `_impl/decision_client.py`），教学演示照旧可用。
 
-    # ========== SQLite 对话历史 ==========
-    SQLITE_PATH: str = "D:/vrstaff-data/sqlite/conversations.db"
-
-    # ========== LangGraph Checkpoint 持久化 (Phase 3) ==========
-    # thread_id = conversation_id; 图状态 (含 messages) 跨请求持久化
-    CHECKPOINT_DB_PATH: str = "D:/vrstaff-data/sqlite/checkpoints.db"
+    # ⛔ 切片 5.5：SQLite 已**整体退役** —— 业务表 / 向量表 / checkpointer
+    #   现在**同在 PostgreSQL**（`PG_DSN`）⇒ 原 `SQLITE_PATH` /
+    #   `CHECKPOINT_DB_PATH` 两个字段**物理删除**。
+    #   ⭐ 为什么必须删干净而不是留成"没用但无害":
+    #     → 留着 = 部署时仍可能有人把 PG_DSN 配错、而这两个字段"看起来还在用"
+    #       ⇒ 静默分叉（库在 PG，数据在 SQLite 文件）。
+    #     → 更硬的一条: D: 是 USB 外接盘，读它会挂住 ⇒ 任何回落到这两个字段
+    #       的代码路径都会**挂死**而不是报错。
 
     # ========== 上传文档目录 ==========
     UPLOAD_DIR: str = "D:/vrstaff-data/uploads"
@@ -484,9 +487,9 @@ class Settings(BaseSettings):
         ⭐ 两条规则, 按"根有没有被显式设置"分流:
 
         1. 根被显式设置(环境变量 / .env / 构造参数) → **根是整棵树的权威**,
-           6 个派生路径一律按根重算, 不管它们自己有没有被单独设置过。
+           4 个派生路径一律按根重算, 不管它们自己有没有被单独设置过。
            为什么不是"谁被显式设置谁赢": .env 里常常已经钉死了其中几条
-           (实测钉了 MODELS_DIR / BM25_INDEX_PATH / SQLITE_PATH / UPLOAD_DIR),
+           (实测钉了 MODELS_DIR / BM25_INDEX_PATH / UPLOAD_DIR),
            若"单项优先", 那么"只改数据根"就只会搬走另外两条 ——
            容器写新盘、后端读旧盘, **分裂脑**: 数据看似导入了, 检索却恒空,
            而且没有任何报错。宁可"根一来就整棵搬走", 也不要静默搬一半。
@@ -496,7 +499,7 @@ class Settings(BaseSettings):
            (model_fields_set 只含客户端实际给过的字段名: 默认值不在、
             .env 在、os.environ 在、构造参数在 —— 已实测)
 
-        想单独留一个路径在别的盘? 那就**别设根**, 直接在 .env 里钉那 6 个字段。
+        想单独留一个路径在别的盘? 那就**别设根**, 直接在 .env 里钉那 4 个字段。
 
         ⭐⭐ 切片 1 追加: **包维度**（规约决策 47）
            存储按包 id 划命名空间 —— 换包后上一个包的数据不会被检索到。
@@ -506,7 +509,7 @@ class Settings(BaseSettings):
              · 向量集合名  → `app/packs/runtime.py::active_collection`
              · 图谱 pack_id → `app/packs/storage.py::pack_predicate`
              · 文档行       → documents 表的 pack_id 列（见 ingestion 层）
-           而 SQLite 里的会话/用户/任务与 BM25 不同: 那些是**机器级**的
+           而 PG 里的会话/用户/任务与 BM25 不同: 那些是**机器级**的
            （一次部署一个包, 换包要重启 —— 切包不该把用户的登录态一起清掉）。
            MODELS_DIR / WORKSPACE_DIR 同样是机器级: 模型权重（4.5GB）
            与沙箱工作区跟垂类无关, 按包复制既慢又没意义。
@@ -537,8 +540,6 @@ class Settings(BaseSettings):
         derived = {
             "MODELS_DIR": f"{root}/models",
             "BM25_INDEX_PATH": f"{root}/packs/{self.PACK_ID}/bm25_index.pkl",
-            "SQLITE_PATH": f"{root}/sqlite/conversations.db",
-            "CHECKPOINT_DB_PATH": f"{root}/sqlite/checkpoints.db",
             "UPLOAD_DIR": f"{root}/uploads",
             "WORKSPACE_DIR": f"{root}/workspace",
         }

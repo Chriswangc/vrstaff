@@ -13,7 +13,6 @@
 """
 
 import secrets
-import sqlite3
 import string
 from datetime import UTC
 
@@ -23,6 +22,7 @@ from pydantic import BaseModel
 from app import config
 from app.api.deps import UserContext, require_permission
 from app.rbac import system_role_permissions
+from app.storage import dbx
 from app.utils.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -41,10 +41,16 @@ def _gen_password(length: int = 16) -> str:
 
 
 def _conn():
-    return sqlite3.connect(config.settings.SQLITE_PATH)
+    """一条 PostgreSQL 连接（走 app.storage.dbx 适配层）。
+
+    ⭐ 切片 5.5：SQLite 时代这里是 `sqlite3.connect(settings.SQLITE_PATH)`
+       —— 现在"库文件路径"这个概念不存在了，连接串在 `settings.PG_DSN`，
+       且由适配层统一收口（占位符 / 异常分类 / 行取法）。
+    """
+    return dbx.connect()
 
 
-def _user_exists(c: sqlite3.Connection, user_id: str) -> bool:
+def _user_exists(c: dbx.Connection, user_id: str) -> bool:
     """用户是否存在.
 
     用于"操作一个不存在的用户时不要谎报成功": 原本三个端点
@@ -55,7 +61,7 @@ def _user_exists(c: sqlite3.Connection, user_id: str) -> bool:
     return row is not None
 
 
-def _team_exists(c: sqlite3.Connection, team_id: str) -> bool:
+def _team_exists(c: dbx.Connection, team_id: str) -> bool:
     """团队是否存在.
 
     ⭐ `users.team_id` 是个**外键语义**的字段, 但库里没有真的建外键约束
@@ -69,7 +75,7 @@ def _team_exists(c: sqlite3.Connection, team_id: str) -> bool:
     return row is not None
 
 
-def _role_exists(c: sqlite3.Connection, role_id: str) -> bool:
+def _role_exists(c: dbx.Connection, role_id: str) -> bool:
     """角色是否存在.
 
     ⭐ 与 `_team_exists` 同一个道理: user_roles.role_id 没有外键约束,
@@ -81,26 +87,26 @@ def _role_exists(c: sqlite3.Connection, role_id: str) -> bool:
     return row is not None
 
 
-def _validate_role_ids(c: sqlite3.Connection, role_ids: list[str]) -> None:
+def _validate_role_ids(c: dbx.Connection, role_ids: list[str]) -> None:
     """校验 role_ids 全部存在于 roles 表 (否则 400)."""
     for rid in role_ids or []:
         if not _role_exists(c, rid):
             raise HTTPException(status_code=400, detail=f"Unknown role id: {rid}")
 
 
-def _user_has_role(c: sqlite3.Connection, user_id: str, role_id: str) -> bool:
+def _user_has_role(c: dbx.Connection, user_id: str, role_id: str) -> bool:
     row = c.execute(
         "SELECT 1 FROM user_roles WHERE user_id = ? AND role_id = ?", (user_id, role_id)
     ).fetchone()
     return row is not None
 
 
-def _user_status(c: sqlite3.Connection, user_id: str) -> str:
+def _user_status(c: dbx.Connection, user_id: str) -> str:
     row = c.execute("SELECT status FROM users WHERE id = ?", (user_id,)).fetchone()
     return str(row[0] or "") if row else ""
 
 
-def _active_admin_count_excluding(c: sqlite3.Connection, user_id: str) -> int:
+def _active_admin_count_excluding(c: dbx.Connection, user_id: str) -> int:
     """除该用户外, 还有几个**启用中** (status='active') 的用户持有 role_admin.
 
     ⚠️ 只数启用中的 (2026-12-05 评审修复): 被禁用的 admin 登不进去
@@ -115,7 +121,7 @@ def _active_admin_count_excluding(c: sqlite3.Connection, user_id: str) -> int:
     return int(row[0]) if row else 0
 
 
-def _reject_if_last_active_admin(c: sqlite3.Connection, user_id: str) -> None:
+def _reject_if_last_active_admin(c: dbx.Connection, user_id: str) -> None:
     """这次改动会让系统失去最后一个启用中的 admin ⇒ 拒绝 (409)。
 
     ⭐ 8-M: 最后一个 admin 保护。系统角色的权限已改成"代码定义、不可编辑" ⇒
@@ -139,36 +145,23 @@ def _reject_if_last_active_admin(c: sqlite3.Connection, user_id: str) -> None:
 
 
 def _ensure_tables():
-    """幂等建表 + seed 系统角色/权限/团队 (幂等 INSERT OR IGNORE)."""
+    """幂等 **seed** 系统角色/权限/团队（幂等 INSERT OR IGNORE）。
+
+    ⛔ 切片 5.5：本函数**不再建表** —— schema 的唯一真相源是 Alembic
+       （`alembic/versions/0001_baseline.py`）。
+       ⭐ 为什么必须删掉这里的 DDL:
+         → 历史上这个函数与 `auth/user_repo.py` 各持一份 `user_roles` 的 DDL，
+           其中一份漏了 NOT NULL；而 `CREATE TABLE IF NOT EXISTS` 遇到已存在的表
+           是**静默 no-op** ⇒ 全新库的最终约束由"谁先跑"决定，而不是由意图决定。
+         → DDL 归一处之后，这类分叉**从根上消失**。
+       ⇒ 这里只留**业务数据**的 seed（默认团队 / 权限码 / 系统角色 / 角色-权限关联）。
+    """
     from app.auth.user_repo import _ensure_user_roles_table, _ensure_users_table
     _ensure_users_table()
     c = _conn()
     try:
-        # ⚠️ user_roles **不在**这个 script 里: 它的唯一定义在
-        #   auth/user_repo.py::_USER_ROLES_SCHEMA。这里曾有第三份副本,
-        #   而 CREATE TABLE IF NOT EXISTS 是静默 no-op —— 三份定义并存时,
-        #   全新库的列约束由"哪段先跑"决定, 而不是由意图决定。
-        #   细节见 _ensure_user_roles_table 的 docstring。
-        c.executescript("""
-        CREATE TABLE IF NOT EXISTS teams (
-            id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL,
-            description TEXT DEFAULT '', created_at TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS roles (
-            id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL,
-            description TEXT DEFAULT '', is_system INTEGER DEFAULT 0,
-            created_at TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS permissions (
-            id TEXT PRIMARY KEY, code TEXT UNIQUE NOT NULL,
-            description TEXT DEFAULT '', category TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS role_permissions (
-            role_id TEXT NOT NULL, permission_id TEXT NOT NULL,
-            PRIMARY KEY (role_id, permission_id)
-        );
-        """)
-        # 建 RBAC 表用的是同一个连接 c —— 复用连接, 不切断事务边界
+        # ⚠️ user_roles **不在**这里建: 它的 DDL 归 Alembic
+        #   （细节见 _ensure_user_roles_table 的 docstring）。
         _ensure_user_roles_table(c)
         # Seed 默认团队
         c.execute(
@@ -220,7 +213,9 @@ def _ensure_tables():
             c.execute(
                 "INSERT OR IGNORE INTO roles (id, name, description, is_system, created_at) "
                 "VALUES (?, ?, ?, ?, ?)",
-                (rid, name, desc, is_sys, _now()),
+                # ⚠️ PG 的 roles.is_system 是 **boolean** —— 必须写 True/False,
+                #   写 1/0 会被 PG 拒（integer 塞不进 boolean 列）。
+                (rid, name, desc, bool(is_sys), _now()),
             )
         # Seed 角色-权限关联
         # ⭐ 8-M: 系统角色的关联行**从 rbac 常量派生** —— 之前这里手抄了三份
@@ -330,7 +325,7 @@ def seed_initial_admin() -> str | None:
         )
         c.execute(
             "INSERT OR IGNORE INTO roles (id, name, description, is_system, created_at) "
-            "VALUES (?, ?, ?, 1, ?)",
+            "VALUES (?, ?, ?, TRUE, ?)",
             ("role_admin", "admin", "系统管理员", _now()),
         )
         admin_id = "user_admin_seed"
@@ -338,7 +333,9 @@ def seed_initial_admin() -> str | None:
         initial_pwd = config.settings.ADMIN_SEED_PASSWORD or ("admin" + _gen_password(12))
         c.execute(
             "INSERT INTO users (id, username, password_hash, must_change_password, "
-            "team_id, status, created_at, updated_at) VALUES (?, ?, ?, 0, ?, 'active', ?, ?)",
+            "team_id, status, created_at, updated_at) VALUES (?, ?, ?, FALSE, ?, 'active', ?, ?)",
+            # ⚠️ PG 的 must_change_password 是 boolean —— 旧代码写 0，
+            #   现在必须写 FALSE（写 0 会被 PG 拒: integer 塞不进 boolean 列）。
             (admin_id, "admin", _hp(initial_pwd), "team_default", _now(), _now()),
         )
         c.execute(
@@ -396,10 +393,12 @@ def create_user(
                 "INSERT INTO users (id, username, password_hash, must_change_password, "
                 "team_id, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (user_id, req.username, _hp(initial_pwd),
-                 1 if req.must_change_password else 0,
+                 # ⚠️ PG 的 must_change_password 是 boolean —— 必须写 True/False,
+                 #   写 1/0 会被 PG 拒（integer 塞不进 boolean 列）。
+                 bool(req.must_change_password),
                  req.team_id, "active", _now(), _now()),
             )
-        except sqlite3.IntegrityError:
+        except dbx.IntegrityError:
             raise HTTPException(status_code=409, detail="Username already exists") from None
         _validate_role_ids(c, req.role_ids)
         for rid in req.role_ids:
@@ -521,7 +520,7 @@ def reset_password(
             raise HTTPException(status_code=404, detail="User not found")
         new_pwd = _gen_password()
         c.execute(
-            "UPDATE users SET password_hash = ?, must_change_password = 1, "
+            "UPDATE users SET password_hash = ?, must_change_password = TRUE, "
             "updated_at = ? WHERE id = ?",
             (_hp(new_pwd), _now(), user_id),
         )
@@ -535,7 +534,7 @@ def reset_password(
 # Role / Permission management (需要 role:manage)
 # ============================================================
 
-def _validate_permission_ids(c: sqlite3.Connection, permission_ids: list[str]) -> None:
+def _validate_permission_ids(c: dbx.Connection, permission_ids: list[str]) -> None:
     """校验 permission_id 都真实存在于 permissions 表.
 
     ⭐ 为什么必须校验: role_permissions 存的是 permission_id, 权限码在
@@ -595,10 +594,10 @@ def create_role(
         try:
             c.execute(
                 "INSERT INTO roles (id, name, description, is_system, created_at) "
-                "VALUES (?, ?, ?, 0, ?)",
+                "VALUES (?, ?, ?, FALSE, ?)",
                 (role_id, req.name, req.description, _now()),
             )
-        except sqlite3.IntegrityError:
+        except dbx.IntegrityError:
             raise HTTPException(status_code=409, detail="Role name already exists") from None
         _validate_permission_ids(c, req.permission_ids)
         for pid in req.permission_ids:
@@ -730,7 +729,7 @@ def create_team(
                 "INSERT INTO teams (id, name, description, created_at) VALUES (?, ?, ?, ?)",
                 (team_id, req.name, req.description, _now()),
             )
-        except sqlite3.IntegrityError:
+        except dbx.IntegrityError:
             raise HTTPException(status_code=409, detail="Team name already exists") from None
         c.commit()
     finally:

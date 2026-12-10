@@ -203,11 +203,9 @@ class TestRepoResultMerge:
         repo = runner_env["repo"]
         tid = _mk_task(repo)
 
-        import sqlite3
+        from app.storage import dbx
 
-        from app.config import settings as cfg
-
-        conn = sqlite3.connect(cfg.SQLITE_PATH)
+        conn = dbx.connect()
         try:
             conn.execute(
                 "UPDATE tasks SET result_json = ? WHERE task_id = ?",

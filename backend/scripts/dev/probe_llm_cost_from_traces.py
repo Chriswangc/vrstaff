@@ -35,7 +35,8 @@ def main() -> int:
     from app.config import settings
     from app.observability.tracer import aggregate_llm_cost, aggregate_traces
 
-    print(f"[probe] 数据库: {settings.SQLITE_PATH}")
+    # ⭐ 切片 5.5：SQLite 已退役 ⇒ 只回显**库名**（不回显 DSN 里的凭据）
+    print(f"[probe] 数据库: {settings.PG_DSN.split('@')[-1]}")
     print(f"[probe] 窗口: 近 {args.days} 天\n")
 
     agg = aggregate_llm_cost(days=args.days)

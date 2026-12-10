@@ -4,16 +4,19 @@
 ================================================================
 背景:
   bge-m3 (~2GB) 与 bge-reranker-v2-m3 (~2GB) 是进程内懒加载, 首次触发点在
-  用户对话请求内 → 首请求 TTFT ~25s+(两次大模型加载串联)。Milvus 集合的
-  index 等待 + load 也发生在重启后首次 search() 内 (最坏 120s)。
+  用户对话请求内 → 首请求 TTFT ~25s+(两次大模型加载串联)。
+  （向量库那侧的"集合 index 等待 + load"随 Milvus 一起退役 ——
+    pgvector 的 HNSW 索引由 Alembic 建好, 没有 load 这一步。）
 
 不变量:
   1. embedding_client.warmup_models() 存在: 预热嵌入 + 重排各一次,
      返回状态 dict, **永不抛异常** (约定 #14: 预热是增强, 失败不反噬启动)
   2. 嵌入失败不得阻断重排预热 (两模型独立, 部分可用优于整体不可用)
   3. main._start_background_warmup(): daemon 线程后台执行, 不阻塞 lifespan
-  4. chroma_store.warmup_collections(): 启动期触发 faqs/documents 的
-     建索引等待 + load, 单集合失败只告警
+  4. ⭐ 切片 5.5（Milvus 退役）: 向量库预热 = 确认 chunks 表就位
+     (vector_store.ensure_schema())，失败只降级告警
+     —— 旧的「建索引 + load 集合」随 Milvus 一起退休（PG 侧索引由
+        Alembic 建好，事务提交即可见，不需要 load）
 ================================================================
 """
 
@@ -167,38 +170,49 @@ def test_main_entity_provenance_backfill_failure_does_not_escape(monkeypatch, ca
     assert "存量实体来源回填意外失败" in capsys.readouterr().out
 
 
-def test_warmup_collections_loads_core_collections(monkeypatch):
-    """Milvus 常用集合应在启动期预热 (index 等待 + load 移出首次请求)"""
-    import app.retrieval.chroma_store as cs
+def test_vector_store_warmup_confirms_schema_is_in_place(monkeypatch):
+    """⭐ 启动期向量库预热 = 确认 chunks 表就位（切片 5.5：Milvus 退役）。
 
-    loaded = []
+    ⚠️ 为什么不再有"建索引 + load 集合"：Milvus 那套是**异步持久化**，
+       不 flush 就搜不到（"写进去了但搜不到"的静默失败源）；
+       PG 侧 HNSW 索引由 Alembic 建好，事务提交即可见 ⇒
+       预热只需确认 schema 在位（`ensure_schema`），
+       **不建表**（静默建表 = "迁移忘了跑"永远没症状）。
+    """
+    from app.retrieval import vector_store as vector_mod
 
-    class _FakeStore:
-        def get_or_create_collection(self, name):
-            loaded.append(name)
-            return object()
+    from tests._vector_store_fake import FakeVectorStore
 
-    monkeypatch.setattr(cs, "get_chroma_store", lambda: _FakeStore())
+    store = FakeVectorStore()
+    monkeypatch.setattr(vector_mod, "get_vector_store", lambda: store)
 
-    warmed = cs.warmup_collections()
+    store.ensure_schema()
 
-    assert "faqs" in warmed and "documents" in warmed
-    assert loaded == warmed
+    assert store.schema_ready is True, "预热没有确认 schema 就位"
 
 
-def test_warmup_collections_single_failure_does_not_raise(monkeypatch):
-    """单集合预热失败只跳过并告警, 不得让启动线程崩掉 (约定 #14)"""
-    import app.retrieval.chroma_store as cs
+def test_vector_store_warmup_failure_does_not_escape(monkeypatch, capsys):
+    """预热失败只跳过并告警, 不得让启动线程崩掉 (约定 #14)
 
-    class _HalfBrokenStore:
-        def get_or_create_collection(self, name):
-            if name == "faqs":
-                raise ConnectionError("Milvus 未就绪(模拟)")
-            return object()
+    ⭐ 这条守的是**启动期**的真实路径：`main._start_background_warmup()`
+      里的向量库预热（确认 chunks 表就位）失败时，必须降级 + 打印，
+      而不是把异常抛到线程外。
+    """
+    import app.main as main_mod
+    from app.retrieval import vector_store as vector_mod
+    from app.utils import embedding_client as ec
 
-    monkeypatch.setattr(cs, "get_chroma_store", lambda: _HalfBrokenStore())
+    class _BrokenStore:
+        def ensure_schema(self):
+            raise ConnectionError("PostgreSQL 未就绪(模拟)")
 
-    warmed = cs.warmup_collections()  # 不得抛
+    monkeypatch.setattr(main_mod, "_warmup_disabled", lambda: False)
+    monkeypatch.setattr(ec, "warmup_models", lambda: {"embed_ok": True, "rerank_ok": True})
+    monkeypatch.setattr(vector_mod, "get_vector_store", lambda: _BrokenStore())
 
-    assert "documents" in warmed
-    assert "faqs" not in warmed
+    thread = main_mod._start_background_warmup()
+    assert thread is not None
+    thread.join(timeout=10)
+    assert not thread.is_alive(), "预热线程卡住了 —— 失败没有就地降级"
+    out = capsys.readouterr().out
+    assert "向量库预热意外失败" in out, f"预热失败没有降级告警: {out!r}"

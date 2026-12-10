@@ -1,7 +1,7 @@
 """
 ================================================================
 模块名: test_rerank_pipeline.py
-作用: 重排链路 —— 从 graph_rag 调用面到本地模型后端
+作用: 重排链路 —— 从薄壳契约到本地模型后端
 级别: L0 单元测试
 ================================================================
 
@@ -9,26 +9,34 @@
 
 1. `settings.RERANK_API_URL` **在 config 里根本不存在**, 而
    `retrieval/reranker.py` 在读它 → 每次抛 AttributeError
-2. 那个 AttributeError 被 graph_rag 的降级分支吞掉 → 拿 RRF 原始顺序
+2. 那个 AttributeError 被检索层的降级分支吞掉 → 拿 RRF 原始顺序
    直接生成答案, 界面完全看不出异常
 3. 补上 config 字段后发现真正原因: docker-compose 早已没有 Infinity 服务,
    `RERANK_API_URL` 指向的 7997 端口没人监听
 4. 本地 `embedding_client` 其实**早已实现**了 cross-encoder 重排,
    只是 `retrieval/reranker.py` 还在走废弃的 HTTP 路径
 5. 本机没装 FlagEmbedding → 本地实现同样降级 → 需要 CrossEncoder 兜底
-6. 键名不一致: embedding_client 返回 "score", graph_rag 读 "relevance_score"
+6. 键名不一致: embedding_client 返回 "score", 上游读 "relevance_score"
 
 六个环节任意一环断了, 表现都是同一个: "答案质量略差", 无任何报错。
 
-⚠️ 还有第七环(本轮补上): 后端不可用时返回的是**全 0 分**而非异常,
-   全 0 分排序 = 原序, 上游还会把 reranked 置 True —— 于是"精排整个缺失"
-   这个事实连降级日志都不会留下。见 TestRerankDegradationIsObservable。
+⚠️ 还有第七环: 后端不可用时返回的是**全 0 分**而非异常,
+   全 0 分排序 = 原序, 上游还会报"已精排" —— 于是"精排整个缺失"
+   这个事实连降级日志都不会留下。
+
+⚠️ 2026-12-10 (切片 5): 原来本文件最后两条用例去 `graph_rag` 的源码里
+   找 `if not any(index_map.values()):`（"上游必须自己认一遍全 0 分"）——
+   那个模块随 Milvus 一起退役 ⇒ 被守的调用方不存在 ⇒ 整条删除。
+
+   留下来的不变量（精排缺失必须**可观测**、且不得谎报已精排）改写到
+   **活路径** `app/kernel/knowledge.py::_rerank`：
+     · 重排器返回空 ⇒ 上游**保序降级**到 RRF 原序（不是"悄悄排了个原序"）；
+     · 重排器抛错 ⇒ 上游保序降级**并留下日志**（降级不许静默）。
 """
 
-import inspect
+import logging
 
 import pytest
-from app.retrieval import graph_rag
 
 
 @pytest.fixture(autouse=True)
@@ -46,7 +54,7 @@ def _allow_load_on_request(monkeypatch):
 
 
 class TestRerankerShimContract:
-    """薄壳必须固定下游契约: graph_rag 读的是 relevance_score"""
+    """薄壳必须固定下游契约: 上游读的是 relevance_score"""
 
     def test_empty_documents_short_circuit(self):
         from app.retrieval import reranker
@@ -55,8 +63,8 @@ class TestRerankerShimContract:
 
     def test_returns_relevance_score_key(self, monkeypatch):
         """
-        ⭐ 键名归一: 上游 embedding_client 返回 "score", 下游 graph_rag 读
-        r["relevance_score"]。不一致时 graph_rag 要么 KeyError, 要么读到 0.0
+        ⭐ 键名归一: 上游 embedding_client 返回 "score", 下游读
+        r["relevance_score"]。不一致时下游要么 KeyError, 要么读到 0.0
         (后者更糟 —— 重排"看起来没生效"却没有任何报错)。
         """
         from app.retrieval import reranker
@@ -220,16 +228,11 @@ class TestRerankDegradationIsObservable:
 
     embedding_client.rerank 在模型不可用时返回全 0 分(它服务的是
     embedding 那种"尽量给个数"的场景), 但重排是**排序**: 全 0 分排序
-    等于原序, 精排名存实亡。上游拿到这份全 0 分后:
-      · sort 是稳定空操作 → 什么都没排
-      · reranked = True   → 对外宣称"精排已生效"
-      · except 分支       → 永不触发 → 一行 warning 都没有
-
-    结果: 整层精排缺失, trace 里显示已重排, 日志里什么都没有。
-    比"重排真的挂了"更难发现 —— 后者至少有报错。
+    等于原序, 精排名存实亡。
 
     所以 retrieval/reranker.py 现在在探到后端缺席时**抛 RuntimeError**,
-    把降级交回给 graph_rag 的 except, 那里有唯一会打 warning 的地方。
+    把降级交回给调用方 (`app/kernel/knowledge.py::_rerank`) 的 except,
+    那里有唯一会打 warning 的地方。
     """
 
     def test_reranker_raises_when_backend_missing(self, monkeypatch):
@@ -255,21 +258,53 @@ class TestRerankDegradationIsObservable:
         out = reranker.rerank("q", ["a", "b"])
         assert [r["relevance_score"] for r in out] == [0.9, 0.1]
 
-    def test_graph_rag_flags_all_zero_as_failure(self):
-        """
-        上游 graph_rag 也必须自己认一遍全 0 分 ——
-        防御"后端存在但返回了退化结果"这一路。
-        """
-        src = inspect.getsource(graph_rag)
-        assert "if not any(index_map.values()):" in src, \
-            "graph_rag 必须检测全零分数并转入降级分支, 而不是静默 sort"
+    def test_upstream_degrades_to_rrf_order_when_reranker_fails(self, monkeypatch, caplog):
+        """⭐ 活路径: 重排缺席 ⇒ **保序降级**（不是"排了个原序还宣称已精排"）。
 
-    def test_graph_rag_keeps_reranked_false_on_degradation(self):
-        """降级时 reranked 必须保持 False, 让 /api/traces 能看到"本次没精排" """
-        src = inspect.getsource(graph_rag)
-        # reranked = True 只能出现在"分数非全零"的判断之后
-        assert src.index("if not any(index_map.values()):") < src.index("reranked = True"), \
-            "全零判断必须发生在置位 reranked 之前"
+        这是"上游必须自己认一遍退化结果"这条性质的活路径版本：
+        重排器抛错时，上游按 RRF 原序返回候选，且**留下日志**。
+        """
+        import app.retrieval.reranker as rr
+        from app.kernel.knowledge import _rerank
+
+        def _boom(query, documents, top_n=None):
+            raise RuntimeError("重排后端不可用")
+
+        monkeypatch.setattr(rr, "rerank", _boom)
+
+        candidates = [
+            {"id": f"d{i}_chunk_0", "text": f"c{i}", "score": 0.1 * (3 - i)}
+            for i in range(3)
+        ]
+        with caplog.at_level(logging.INFO, logger="app.kernel.knowledge"):
+            out = _rerank("q", candidates, 3)
+
+        assert [c["text"] for c in out] == ["c0", "c1", "c2"], (
+            f"降级必须保 RRF 原序, 实际: {[c['text'] for c in out]}"
+        )
+        assert any("重排不可用" in r.getMessage() for r in caplog.records), (
+            "精排降级必须留日志 —— 静默降级比不降级更难查"
+        )
+
+    def test_upstream_degrades_when_reranker_returns_nothing(self, monkeypatch):
+        """⭐ 重排器返回空（退化后端）⇒ 上游保序降级, 不许交出空结果。
+
+        交出空结果 = "检索没查到" —— 系统故障被说成知识缺失。
+        """
+        import app.retrieval.reranker as rr
+        from app.kernel.knowledge import _rerank
+
+        monkeypatch.setattr(rr, "rerank", lambda q, docs, top_n=None: [])
+
+        candidates = [
+            {"id": f"d{i}_chunk_0", "text": f"c{i}", "score": 0.1 * (3 - i)}
+            for i in range(3)
+        ]
+        out = _rerank("q", candidates, 3)
+
+        assert [c["text"] for c in out] == ["c0", "c1", "c2"], (
+            "重排返回空时必须保序降级, 不许把候选全丢掉"
+        )
 
 
 class TestConfigFieldExists:

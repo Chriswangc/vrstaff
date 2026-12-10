@@ -1,8 +1,8 @@
 """
 ================================================================
 模块名: test_ddl_single_source_guard.py
-作用: 守住 `user_roles` 的 DDL **全仓唯一**, 且实际建出来的约束是强的
-级别: L0 单元测试
+作用: 守住 `user_roles` 的 DDL **只有一个出处** —— 切片 5.3 之后是 Alembic
+级别: L0 单元测试（打真 PG）
 ================================================================
 
 真实隐患 (2026-10-17 修):
@@ -22,147 +22,134 @@
   这类缺陷的特征与"类型对不齐"同族: 不报错、不崩、功能可用, 但系统
   安静地停在某个**没人选择过**的状态上。
 
-项目在角色名 / 意图名 / 端口号上都守住了单一真相源, DDL 之前漏在了
-同一标准之外。本测试把这条标准补上。
+切片 5.3 之后 (SQLite → PostgreSQL):
+
+  schema 的唯一真相源变成 Alembic（backend/alembic/versions/0001_baseline.py）,
+  业务模块里的 `CREATE TABLE IF NOT EXISTS` 全部删除 ⇒
+  "多份副本静默 no-op"这个隐患**从根上消失**。
+
+  本守卫因此换了一条不变量来守:
+    ① app/ 树下不得再出现 user_roles / users 的 CREATE TABLE;
+    ② Alembic 基线里必须有**强约束**的 user_roles 定义;
+    ③ 真 PG 里的 user_roles 确实 NOT NULL + 主键（文本对了不代表库对了）;
+    ④ 兼容入口 _ensure_user_roles_table() 是幂等空操作（不建表）。
 """
 
-import sqlite3
+import re
+from pathlib import Path
 
 import pytest
-from app.auth.user_repo import _USER_ROLES_SCHEMA, _ensure_user_roles_table
-from app.config import settings
+from app.auth.user_repo import _ensure_user_roles_table, _ensure_users_table
+
+_BACKEND_ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture
+def pg():
+    """一条真 PG 连接（用例自己造的数据自己删）。"""
+    from app.storage import dbx
+
+    conn = dbx.connect()
+    yield conn
+    conn.close()
 
 
 class TestSchemaIsSingleSource:
-    """⭐ 核心守卫: app/ 下不得再出现第二份 user_roles 的 DDL。"""
+    """⭐ 核心守卫: app/ 下不得再出现 user_roles / users 的建表语句。"""
 
-    def test_no_duplicate_ddl_in_app_tree(self):
+    def test_no_ddl_for_user_roles_in_app_tree(self):
         """
-        扫描 backend/app 下所有 .py, 除 user_repo.py 的唯一定义外,
-        不得再出现 user_roles 的 CREATE TABLE。
+        扫描 backend/app 下所有 .py, 不得再出现 user_roles 的 CREATE TABLE。
 
         为什么不只查 get_user_roles 一个函数: 缺陷的本质是
         "同表多副本", 任何新文件都可能是下一个副本 —— 必须按**表名**扫全树。
         """
-        import re
-        from pathlib import Path
-
-        app_root = Path(__file__).resolve().parents[1] / "app"
+        app_root = _BACKEND_ROOT / "app"
         pattern = re.compile(
-            r"CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+user_roles", re.IGNORECASE
+            r"CREATE\s+TABLE\s+(IF\s+NOT\s+EXISTS\s+)?user_roles", re.IGNORECASE
         )
         offenders = []
         for py in app_root.rglob("*.py"):
             text = py.read_text(encoding="utf-8")
-            if not pattern.search(text):
-                continue
-            # 唯一定义处: 模块级 _USER_ROLES_SCHEMA 常量本身
-            if py.name == "user_repo.py" and "_USER_ROLES_SCHEMA =" in text:
-                # 仍要确认文件里只有**一处**该 DDL 文本
-                assert len(pattern.findall(text)) == 1, (
-                    "user_repo.py 里出现了多份 user_roles DDL —— "
-                    "唯一定义必须只有 _USER_ROLES_SCHEMA 一个出处"
-                )
-                continue
-            offenders.append(py.relative_to(app_root).as_posix())
+            if pattern.search(text):
+                offenders.append(py.relative_to(app_root).as_posix())
 
         assert not offenders, (
-            "user_roles 的 DDL 出现了第二份出处: "
-            f"{offenders} —— 请 import auth.user_repo._USER_ROLES_SCHEMA "
-            "或调 _ensure_user_roles_table(), 不要就地再写一份"
+            f"user_roles 的 DDL 不该再出现在业务模块里（真相源是 Alembic）: {offenders}"
+        )
+
+    def test_no_ddl_for_users_in_app_tree(self):
+        """users 表同理 —— 它的建表语句只许存在于 Alembic 基线里。"""
+        app_root = _BACKEND_ROOT / "app"
+        pattern = re.compile(
+            r"CREATE\s+TABLE\s+(IF\s+NOT\s+EXISTS\s+)?users\b", re.IGNORECASE
+        )
+        offenders = [
+            py.relative_to(app_root).as_posix()
+            for py in app_root.rglob("*.py")
+            if pattern.search(py.read_text(encoding="utf-8"))
+        ]
+        assert not offenders, (
+            f"users 的 DDL 不该再出现在业务模块里（真相源是 Alembic）: {offenders}"
         )
 
     def test_admin_uses_the_shared_ensure(self):
         """api/admin.py 必须走共享入口, 而不是自己建表。"""
-        from pathlib import Path
-
-        admin = (
-            Path(__file__).resolve().parents[1] / "app" / "api" / "admin.py"
-        ).read_text(encoding="utf-8")
+        admin = (_BACKEND_ROOT / "app" / "api" / "admin.py").read_text(encoding="utf-8")
         assert "_ensure_user_roles_table" in admin, \
             "admin.py 应 import 并调用共享的 _ensure_user_roles_table"
         assert "CREATE TABLE IF NOT EXISTS user_roles" not in admin, \
             "admin.py 里仍有就地 DDL 副本"
 
-    def test_schema_is_declared_not_null(self):
+    def test_alembic_baseline_declares_the_strong_schema(self):
         """
         钉住约束本身: NOT NULL 是这次收敛的**实质内容**。
         漏了它, 收敛就只是搬了个代码位置, 没有改变任何东西。
         """
-        assert "user_id TEXT NOT NULL" in _USER_ROLES_SCHEMA
-        assert "role_id TEXT NOT NULL" in _USER_ROLES_SCHEMA
-        assert "PRIMARY KEY (user_id, role_id)" in _USER_ROLES_SCHEMA
+        baseline = (
+            _BACKEND_ROOT / "alembic" / "versions" / "0001_baseline.py"
+        ).read_text(encoding="utf-8")
+        assert "CREATE TABLE IF NOT EXISTS user_roles" in baseline, \
+            "Alembic 基线里必须有 user_roles 的定义（它是唯一的 schema 真相源）"
+        assert "user_id TEXT NOT NULL" in baseline
+        assert "role_id TEXT NOT NULL" in baseline
+        assert "PRIMARY KEY (user_id, role_id)" in baseline
 
 
-class TestActualSchemaOnDisk:
+class TestActualSchemaInPostgres:
     """
-    ⭐ 文本对了不代表库里的表对了 —— `IF NOT EXISTS` 是静默 no-op,
-    存量库可能早就是弱约束版本。所以必须真的建一次库、真的读回来验。
+    ⭐ 文本对了不代表库里的表对了 —— 存量库可能早就是弱约束版本。
+    所以必须真的读真 PG 的列约束验一遍。
     """
 
-    @pytest.fixture
-    def fresh_db(self, tmp_path, monkeypatch):
-        path = tmp_path / "conv.db"
-        monkeypatch.setattr(settings, "SQLITE_PATH", str(path))
-        return path
-
-    def test_ensure_creates_not_null_columns(self, fresh_db):
-        _ensure_user_roles_table()
-        conn = sqlite3.connect(str(fresh_db))
-        try:
-            cols = {
-                row[1]: row for row in conn.execute("PRAGMA table_info(user_roles)")
-            }
-        finally:
-            conn.close()
-
+    def test_real_columns_are_not_null(self, pg):
+        rows = pg.execute(
+            "SELECT column_name, is_nullable FROM information_schema.columns "
+            "WHERE table_name = 'user_roles'"
+        ).fetchall()
+        cols = {r[0]: r[1] for r in rows}
         assert set(cols) == {"user_id", "role_id"}, f"列不对: {set(cols)}"
-        assert cols["user_id"][3] == 1, "user_id 必须是 NOT NULL"
-        assert cols["role_id"][3] == 1, "role_id 必须是 NOT NULL"
+        assert cols["user_id"] == "NO", "user_id 必须是 NOT NULL"
+        assert cols["role_id"] == "NO", "role_id 必须是 NOT NULL"
 
-    def test_idempotent_second_call(self, fresh_db):
-        """重复调用不得抛错 (幂等是这些 ensure_* 的基本契约)。"""
-        _ensure_user_roles_table()
-        _ensure_user_roles_table()
-        conn = sqlite3.connect(str(fresh_db))
-        try:
-            cols = conn.execute("PRAGMA table_info(user_roles)").fetchall()
-        finally:
-            conn.close()
-        assert len(cols) == 2
+    def test_real_table_rejects_null_role_id(self, pg):
+        """⭐ 弱约束版本的**行为差异**所在: NOT NULL 存在时,
+        空 role_id 会被数据库挡下, 而不是悄悄写进去。"""
+        from app.storage import dbx
 
-    def test_reuses_caller_connection(self, fresh_db):
-        """传入 conn 时不得另开连接 —— 否则会切断调用方的事务边界。"""
-        conn = sqlite3.connect(str(fresh_db))
-        try:
-            _ensure_user_roles_table(conn)
-            conn.execute(
+        with pytest.raises(dbx.IntegrityError):
+            pg.execute(
                 "INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)",
-                ("u1", "r1"),
+                ("u_guard_probe", None),
             )
-            # 不 commit 也能在同一连接读到 → 证明是同一个连接
-            row = conn.execute(
-                "SELECT role_id FROM user_roles WHERE user_id = ?", ("u1",)
-            ).fetchone()
-        finally:
-            conn.close()
-        assert row == ("r1",)
+        pg.rollback()
 
-    def test_null_role_id_rejected(self, fresh_db):
-        """
-        ⭐ 弱约束版本的**行为差异**所在: NOT NULL 存在时
-        空 role_id 会被数据库挡下, 而不是悄悄写进去。
-        """
+    def test_ensure_helpers_are_idempotent_noops(self):
+        """重复调用不得抛错, 且**不得建表**（表归 Alembic 管）。"""
+        _ensure_users_table()
         _ensure_user_roles_table()
-        conn = sqlite3.connect(str(fresh_db))
-        try:
-            with pytest.raises(sqlite3.IntegrityError):
-                conn.execute(
-                    "INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)",
-                    ("u1", None),
-                )
-        finally:
-            conn.close()
+        _ensure_user_roles_table()
+        _ensure_user_roles_table()
 
 
 class TestGuardCanGoRed:
@@ -183,40 +170,46 @@ class TestGuardCanGoRed:
         with pytest.raises(AssertionError):
             assert "user_id TEXT NOT NULL" in weak
 
-    def test_missing_not_null_really_allows_null(self, tmp_path):
+    def test_missing_not_null_really_allows_null(self, pg):
         """
         量化这条缺陷的实际影响面: 弱 schema **真的**能写入空 role_id,
-        强 schema 不能。这不是假设, 是当场建两个库验出来的。
+        强 schema 不能。这不是假设, 是当场建一张**带唯一名**的临时表验出来的。
         """
-        weak_db = tmp_path / "weak.db"
-        strong_db = tmp_path / "strong.db"
+        import uuid
 
-        conn = sqlite3.connect(str(weak_db))
-        conn.execute(
-            "CREATE TABLE user_roles (user_id TEXT, role_id TEXT, "
-            "PRIMARY KEY (user_id, role_id))"
-        )
-        weak_ok = True
-        try:
-            conn.execute(
-                "INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)",
-                ("u1", None),
-            )
-        except sqlite3.IntegrityError:
-            weak_ok = False
-        conn.close()
+        from app.storage import dbx
 
-        conn = sqlite3.connect(str(strong_db))
-        conn.executescript(_USER_ROLES_SCHEMA)
-        strong_ok = True
+        weak_table = f"ut_weak_user_roles_{uuid.uuid4().hex[:8]}"
         try:
-            conn.execute(
-                "INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)",
-                ("u1", None),
+            # ⚠️ 弱表**还不能带主键**: SQLite 的 PRIMARY KEY 不隐含 NOT NULL
+            #   （那条历史缺陷正是在 SQLite 上才成立），而 PG 的主键列隐含 NOT NULL
+            #   ⇒ 带主键的"弱表"在 PG 上照样挡得住空值，量不出差异。
+            pg.execute(
+                f"CREATE TABLE {weak_table} (user_id TEXT, role_id TEXT)"
             )
-        except sqlite3.IntegrityError:
-            strong_ok = False
-        conn.close()
+            pg.commit()
+            weak_ok = True
+            try:
+                pg.execute(
+                    f"INSERT INTO {weak_table} (user_id, role_id) VALUES (?, ?)",
+                    ("u1", None),
+                )
+            except dbx.IntegrityError:
+                weak_ok = False
+            pg.rollback()
+
+            strong_ok = True
+            try:
+                pg.execute(
+                    "INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)",
+                    ("u1", None),
+                )
+            except dbx.IntegrityError:
+                strong_ok = False
+            pg.rollback()
+        finally:
+            pg.execute(f"DROP TABLE IF EXISTS {weak_table}")
+            pg.commit()
 
         assert weak_ok is True, "弱 schema 竟挡住了空值, 与前提不符"
         assert strong_ok is False, "强 schema 必须挡住空 role_id"

@@ -739,14 +739,11 @@ def _record_llm_span(
         meta["error_type"] = type(error).__name__
         meta["error"] = str(error)[:200]
 
-    run_id, thread_id, run_db_path = current_run_identity()
+    run_id, thread_id = current_run_identity()
     if not run_id:
         # 没有回调上下文 (CLI / 单测直调) → 用显式设置的上下文, 再兜一个本地 id
         run_id = str(ctx.get("run_id") or f"run_local_{uuid.uuid4().hex[:12]}")
         thread_id = str(ctx.get("thread_id") or "")
-    # ⚠️ 库的优先级: 回调上下文带出来的 db_path > contextvar 的。
-    #   两者都是"这次请求写哪个库"的同一个答案, 取不到才用默认库。
-    db_path = run_db_path or ctx.get("db_path")
 
     try:
         record_span(
@@ -759,7 +756,6 @@ def _record_llm_span(
             tokens_in=tokens_in,
             tokens_out=tokens_out,
             meta=meta,
-            db_path=db_path,
             token_source=source,
         )
     except Exception:

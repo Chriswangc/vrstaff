@@ -20,15 +20,17 @@
      BM25 索引也不写 ⇒ 检索恒空，而"检索恒空"在界面上
      与"知识库里没有相关资料"**长得一样**（这正是 2026-12-06 实测到的）。
 
-  4. ⭐ **两个集合，两个所有权**：
-       · `{pack_id}__documents`      —— **包自带**知识（导入器独占，可整体重建）
-       · `{pack_id}__user_documents` —— 用户导入的文档（摄取管线独占）
+  4. ⭐ **两个 collection，两个所有权**（切片 5 后按 `(pack_id, collection)` 定位）：
+       · `documents`      —— **包自带**知识（导入器独占，可整体重建）
+       · `user_documents` —— 用户导入的文档（摄取管线独占）
      分开的理由：包知识要能被**整体重建**（改一个文件就重灌），
-     而用户文档不能被重建冲掉 —— 混在一个集合里就没有"只清自己的"这个操作。
+     而用户文档不能被重建冲掉 —— 混在一起就没有"只清自己的"这个操作。
+     ⚠️ collection 名**不再参与隔离**（旧 Milvus 侧靠 `<pack>__documents`
+        拼接分包，那套命名正是"写读口径不一致"的源头）；隔离靠 pack_id 列。
 
-  5. ⚠️ **集合名按 `pack.id` 拼，不按"当前激活包"**：
+  5. ⚠️ **pack_id 按 `pack.id` 取，不按"当前激活包"**：
      原来这里用的是 `active_collection()` —— 那取的是**运行时**的激活包，
-     于是"给 B 包导入"会写进 **A 包**的集合 ⇒ **串味**。
+     于是"给 B 包导入"会写进 **A 包**的数据 ⇒ **串味**。
      导入器必须只认它正在导的那个包。
 
   6. ⚠️ 文档 id 用 `pkg_{pack_id}_{slug}` 前缀：
@@ -50,7 +52,6 @@ from app.packs.models import Pack
 from app.packs.storage import (
     PACK_KNOWLEDGE_COLLECTION_BASE,
     USER_DOCUMENTS_COLLECTION_BASE,
-    collection_name,
     ensure_pack_dirs,
     fingerprint_path,
     pack_paths,
@@ -294,16 +295,19 @@ def _import_vector_stage(
         return
 
     try:
-        from app.retrieval.chroma_store import get_chroma_store
+        from app.retrieval.vector_store import get_vector_store
 
-        store = get_chroma_store()
+        store = get_vector_store()
     except Exception as e:  # noqa: BLE001 - 向量路不可用是**降级**，不是致命
         report.stages[STAGE_VECTORS] = "failed"
         report.errors.append(f"向量库不可用: {type(e).__name__}: {e}")
         return
 
-    # ⭐ 集合名按 **pack.id** 拼（不是"当前激活包"）—— 见模块说明 5。
-    collection = collection_name(pack.id, PACK_COLLECTION_BASE)
+    # ⭐ 定位用 **(pack.id, collection)** 两列（不是"当前激活包"）—— 见模块说明 5。
+    #   pack_id 必须取"它正在导的那个包"：用激活包会给 B 包写进 A 包的数据 ⇒ 串味。
+    #   collection 是**语料类别**（不再参与隔离，见 app/storage/ports.py）。
+    pack_id = pack.id
+    collection = PACK_COLLECTION_BASE
 
     built = docindex.pack_entries(pack)
     if built.errors:
@@ -325,11 +329,15 @@ def _import_vector_stage(
     ]
 
     try:
-        # ⭐ 先清空再灌：这个集合**归导入器独占**
-        #   （用户文档在另一个集合），所以整体重建是安全的。
-        store.clear_collection(collection)
+        # ⭐ 先清空再灌：这个 collection **归导入器独占**
+        #   （用户文档在另一个 collection），所以整体重建是安全的。
+        #   ⚠️ 清空必须带 pack_id —— 旧实现按"集合名"清, 而集合名曾是
+        #     `<pack>__documents` 才能区分包; 现在集合名只有 "documents",
+        #     不带 pack_id 就会把**别的包**的知识一起清掉。
+        store.clear_collection(pack_id, collection)
         store.add_documents(
-            collection_name=collection,
+            pack_id=pack_id,
+            collection=collection,
             ids=ids,
             documents=documents,
             metadatas=metadatas,

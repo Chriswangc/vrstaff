@@ -27,9 +27,16 @@ from fastapi.testclient import TestClient
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+# ⚠️ 这两行是**夹具注册**, 不是无用 import（pytest 只认测试模块命名空间里的夹具）
+from tests._conv_pg import _isolate_conv_pg, conv_pg_dsn  # noqa: F401
+
+# ⚠️ 种子助手直连 PG（SQLite 时代的 admin_api._conn() 写在别的库里 ⇒ 鉴权查不到人）
+from tests._conv_pg import seed_conv as _seed_conv
+from tests._conv_pg import seed_user as _seed_user
+
 
 @pytest.fixture
-def conv_client(tmp_db_path):
+def conv_client():
     """最小 FastAPI 子应用, 仅挂 conversation 路由."""
     from app.api import conversation as conversation_api
 
@@ -40,49 +47,6 @@ def conv_client(tmp_db_path):
     app.include_router(conversation_api.router)
     with TestClient(app) as client:
         yield client
-
-
-def _seed_user(username: str, roles: list[str]) -> str:
-    """直接建用户行并返回 id (与 test_conversation_owner_counts.py 同款做法)."""
-    import uuid
-
-    from app.api import admin as admin_api
-
-    admin_api._ensure_tables()
-    uid = f"user_{uuid.uuid4().hex[:12]}"
-    conn = admin_api._conn()
-    try:
-        conn.execute(
-            "INSERT INTO users (id, username, password_hash, must_change_password, "
-            "status, team_id, created_at, updated_at) "
-            "VALUES (?, ?, ?, 0, 'active', ?, ?, ?)",
-            (uid, username, "x", "team_default", "2026-01-01T00:00:00", "2026-01-01T00:00:00"),
-        )
-        # ⚠️ 必须同时写 user_roles 关联: 权限来自查库, 不看 JWT 里的 roles
-        for role_id in roles:
-            conn.execute(
-                "INSERT OR IGNORE INTO user_roles (user_id, role_id) VALUES (?, ?)",
-                (uid, role_id),
-            )
-        conn.commit()
-    finally:
-        conn.close()
-    return uid
-
-
-def _seed_conv(cid: str, title: str, user_id, updated_at: str, pending: int = 0) -> None:
-    from app.api.conversation import ensure_conversation, get_db
-
-    ensure_conversation(cid, title, user_id=user_id)
-    conn = get_db()
-    try:
-        conn.execute(
-            "UPDATE conversations SET updated_at=?, pending_interrupt=? WHERE id=?",
-            (updated_at, pending, cid),
-        )
-        conn.commit()
-    finally:
-        conn.close()
 
 
 def _token(uid: str, username: str, roles: list[str]) -> str:
@@ -112,7 +76,7 @@ def _seed_many(prefix: str, count: int, user_id, newest_first: bool = True) -> N
 # ============================================================
 
 
-def test_pending_beyond_first_page_is_still_reported(conv_client, tmp_db_path):
+def test_pending_beyond_first_page_is_still_reported(conv_client):
     """⭐⭐⭐ 挂起会话排在**第一页之外**时, 前端必须**依然知道**它。
 
     这正是 8-I 的缺陷现场: 第一页 50 行里 pending=True 的有 **0** 条
@@ -140,7 +104,7 @@ def test_pending_beyond_first_page_is_still_reported(conv_client, tmp_db_path):
     )
 
 
-def test_pending_count_ignores_pagination(conv_client, tmp_db_path):
+def test_pending_count_ignores_pagination(conv_client):
     """⭐ pending_count **不受分页限制** —— 这是它能当"总数"用的前提."""
     admin_id = _seed_user("pc_admin2", ["admin"])
     _seed_many("pc2_", 60, admin_id)
@@ -158,7 +122,7 @@ def test_pending_count_ignores_pagination(conv_client, tmp_db_path):
 # ============================================================
 
 
-def test_other_users_pending_is_not_counted_for_admin(conv_client, tmp_db_path):
+def test_other_users_pending_is_not_counted_for_admin(conv_client):
     """⭐⭐ **别人的挂起不算**admin 的 —— 横幅写的是"等**我**补充"。
 
     admin 看得见别人的会话(admin_flag=1) ⇒ 若只按可见范围过滤,
@@ -177,7 +141,7 @@ def test_other_users_pending_is_not_counted_for_admin(conv_client, tmp_db_path):
     assert [p["id"] for p in body["pending_conversations"]] == ["pc3_mine"]
 
 
-def test_normal_user_pending_count_only_own(conv_client, tmp_db_path):
+def test_normal_user_pending_count_only_own(conv_client):
     """普通用户: pending_count = 自己的挂起条数, 别人的看不见。"""
     viewer_id = _seed_user("pc_viewer4", ["viewer"])
     other_id = _seed_user("pc_other4", ["viewer"])
@@ -192,7 +156,7 @@ def test_normal_user_pending_count_only_own(conv_client, tmp_db_path):
     assert {p["id"] for p in body["pending_conversations"]} == {"pc4_v1", "pc4_v2"}
 
 
-def test_unowned_pending_not_counted_for_normal_user(conv_client, tmp_db_path):
+def test_unowned_pending_not_counted_for_normal_user(conv_client):
     """⭐⭐⭐ 无归属的挂起会话对普通用户**不可见** ⇒ **不能**计入。
 
     ⚠️ 这是 8-H 踩过的同款坑(others_count 被减成负数):
@@ -212,7 +176,7 @@ def test_unowned_pending_not_counted_for_normal_user(conv_client, tmp_db_path):
     assert [p["id"] for p in body["pending_conversations"]] == ["pc5_v"]
 
 
-def test_admin_counts_unowned_pending_as_own(conv_client, tmp_db_path):
+def test_admin_counts_unowned_pending_as_own(conv_client):
     """admin 看得见无归属会话 ⇒ 按「缺省即自己」它算 admin 的。"""
     admin_id = _seed_user("pc_admin6", ["admin"])
     _seed_conv("pc6_orphan", "无归属挂起", None, "2026-06-01T00:00:00", pending=1)
@@ -229,7 +193,7 @@ def test_admin_counts_unowned_pending_as_own(conv_client, tmp_db_path):
 # ============================================================
 
 
-def test_no_pending_gives_zero_and_empty_list(conv_client, tmp_db_path):
+def test_no_pending_gives_zero_and_empty_list(conv_client):
     """没有挂起时: 计数必须是 0、列表必须为空(不是 null —— 前端要直接 .length)."""
     admin_id = _seed_user("pc_admin7", ["admin"])
     _seed_many("pc7_", 3, admin_id)
@@ -241,7 +205,7 @@ def test_no_pending_gives_zero_and_empty_list(conv_client, tmp_db_path):
     assert body["pending_conversations"] == []
 
 
-def test_pending_summary_is_ordered_by_updated_at_desc(conv_client, tmp_db_path):
+def test_pending_summary_is_ordered_by_updated_at_desc(conv_client):
     """⭐ 摘要列表按 **updated_at DESC** 排 ⇒ 前端跳过去的是**最近**那条。
 
     ⚠️ 与列表同序 ⇒ 与旧行为(跳已加载列表里的第一条)一致 ⇒ 用户看到的还是同一条。
@@ -257,7 +221,7 @@ def test_pending_summary_is_ordered_by_updated_at_desc(conv_client, tmp_db_path)
     assert [p["id"] for p in body["pending_conversations"]] == ["pc8_new", "pc8_mid", "pc8_old"]
 
 
-def test_pending_summary_is_capped_but_count_is_not(conv_client, tmp_db_path):
+def test_pending_summary_is_capped_but_count_is_not(conv_client):
     """⭐ 摘要列表有上限(**20**), 但 **pending_count 仍是真总数**。
 
     ⇒ 挂起 25 条时: 横幅写 25(真), 跳转目标来自列表第一条(能跳) ⇒ 两边都不说谎。
@@ -277,7 +241,7 @@ def test_pending_summary_is_capped_but_count_is_not(conv_client, tmp_db_path):
     assert len(body["pending_conversations"]) == 20, "摘要列表被截断到 20 条"
 
 
-def test_pending_summary_rows_carry_what_the_frontend_needs(conv_client, tmp_db_path):
+def test_pending_summary_rows_carry_what_the_frontend_needs(conv_client):
     """⭐ 摘要行必须带齐前端补行所需的字段(id/标题/时间/消息数/归属)。
 
     ⚠️ 前端要把这条补进列表才能"跳过去"(否则 fetchMessages 直接 return ⇒ 空白),

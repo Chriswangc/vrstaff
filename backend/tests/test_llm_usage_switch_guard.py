@@ -238,29 +238,30 @@ def test_after_downgrade_next_call_does_not_request_usage(monkeypatch):
     assert calls == [False], f"降级后不该再请求 usage: {calls!r}"
 
 
-def test_downgraded_call_still_records_span(tmp_path, monkeypatch):
+def test_downgraded_call_still_records_span(trace_db, monkeypatch):
     """⭐ 降级路径也必须落 llm span。
 
     为什么: "端点拒绝 usage"的那一次调用恰恰是**最需要被看见**的一次
     (它标记着本进程已永久切到估算口径)。它不落 span → 成本面板上这条
     调用**整条消失** → 降级发生过这件事没人知道。
-    """
-    import sqlite3
 
+    ⭐ 切片 5.5：trace 账本在 PostgreSQL ⇒ 隔离靠 `trace_db` 夹具
+    (清空 agent_traces), 读写走 dbx 适配层, 不再是"每个用例一个 .db"。
+    """
     from app.observability.tracer import reset_trace_context, set_trace_context
+    from app.storage import dbx
     from app.utils import llm as llm_mod
 
-    db_path = str(tmp_path / "usage_span.db")
     calls: list = []
     llm = _patched_llm(monkeypatch, calls)
 
-    token = set_trace_context("run_usage_span", thread_id="guard", db_path=db_path)
+    token = set_trace_context("run_usage_span", thread_id="guard")
     try:
         llm_mod.chat_invoke(llm, "hello", node="guard")
     finally:
         reset_trace_context(token)
 
-    conn = sqlite3.connect(db_path)
+    conn = dbx.connect()
     try:
         rows = conn.execute(
             "SELECT kind, status FROM agent_traces WHERE kind='llm'"

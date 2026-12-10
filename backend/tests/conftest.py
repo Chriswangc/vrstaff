@@ -2,12 +2,13 @@
 ================================================================
 conftest.py — 全局 stubs (供所有 test_* 共享)
 ================================================================
-许多模块 (documents/graph/chat) 间接 import langchain/neo4j/pymilvus/jieba 等重依赖.
+许多模块 (documents/graph/chat) 间接 import langchain/neo4j/jieba 等重依赖.
 本 conftest 优先使用真实依赖 (find_spec 探测, 不执行模块代码);
 仅当真实依赖缺失时才安装 fake 模块, 保证裸环境也能跑测试.
 ================================================================
 """
 
+import os
 import sys
 import types
 from importlib.util import find_spec
@@ -21,6 +22,36 @@ from dotenv import load_dotenv
 
 _BACKEND_ROOT = Path(__file__).resolve().parents[1]
 load_dotenv(_BACKEND_ROOT / ".env")
+
+# ============================================================
+# ⭐ 切片 5.3：测试连**独立的测试库**，不碰生产库
+# ------------------------------------------------------------
+# 为什么必须在**任何 app.* import 之前**做:
+#   → app/config.py 在 import 期就实例化 settings（settings.PG_DSN 读环境变量），
+#     而 tests/conftest.py 的 `_reset_app_modules` 会在每个测试前后清空
+#     sys.modules 里的 app.* ⇒ 之后重建的 settings 会**重新读环境变量**。
+#     ⇒ 环境变量必须在**这里**（最早）设成测试库, 否则新 settings 会拿回生产库。
+# 为什么必须有这一步（详见 tests/_pg_isolation.py 的模块 docstring）:
+#   → SQLite 时代测试靠 tmp_path 里的临时文件天然隔离;
+#     迁到 PG 后如果还连同一个库, 测试写的 users/tasks 行会**留在生产库**,
+#     并且用例之间会互相踩唯一键。
+# ============================================================
+from tests._pg_isolation import ensure_test_database, test_dsn_for  # noqa: E402
+
+_PRODUCTION_PG_DSN = os.environ.get("PG_DSN") or (
+    "postgresql://vrstaff:vrstaff@localhost:15432/vrstaff"
+)
+_TEST_PG_DSN = test_dsn_for(_PRODUCTION_PG_DSN)
+os.environ["PG_DSN"] = _TEST_PG_DSN
+
+# ⭐ 切片 5.1：Windows 上把事件循环策略切到 Selector。
+#   psycopg3 的异步驱动不支持 ProactorEventLoop（Windows 默认策略），
+#   而 PG 相关的异步测试（连接池 / checkpointer）会在事件循环里建连接
+#   ⇒ 不切策略 ⇒ 池建不起来（实测: pool initialization incomplete after 30s）。
+#   详见 app/storage/loop.py。
+from app.storage.loop import ensure_selector_loop_policy  # noqa: E402
+
+ensure_selector_loop_policy()
 
 
 def _available(name: str) -> bool:
@@ -58,14 +89,6 @@ def _install():
         m.GraphDatabase = lambda *a, **kw: None
         m.Driver = object
         sys.modules["neo4j"] = m
-    if not _available("chromadb"):
-        m = types.ModuleType("chromadb")
-        m.PersistentClient = lambda *a, **kw: None
-        m.EphemeralClient = lambda *a, **kw: None
-        sys.modules["chromadb"] = m
-        sub = types.ModuleType("chromadb.config")
-        sub.Settings = type("Settings", (), {})
-        sys.modules["chromadb.config"] = sub
     if not _available("rank_bm25"):
         m = types.ModuleType("rank_bm25")
         m.BM25Okapi = _FakeBM25
@@ -188,21 +211,19 @@ _REAL_APP_MODULES = [
     "app.kernel.knowledge", "app.kernel.safety",
 ]
 
-#: ⭐ 当前生效的隔离目标 (由 _isolate_sqlite 填写)。
+#: ⭐ 当前生效的隔离目标 (由 _isolate_runtime_paths 填写)。
 #:
-#: 为什么需要它: _reset_app_modules 会把 sys.modules 里的 app.* **整个清掉**,
-#:   于是下一次 `from app import config` 会造出一个**全新的** app.config,
-#:   那个实例重新走 load_dotenv 读 .env —— 路径又回到**生产库**。
+#: ⭐ 切片 5.5：数据库隔离**不再靠路径** —— SQLite 已整体退役，业务表 /
+#:   向量表 / checkpointer 同在 PostgreSQL ⇒ 隔离靠**换库**
+#:   （`os.environ["PG_DSN"]` 指向 `<生产库名>_test`，见文件头的
+#:   "测试连独立的测试库" 那段）。**环境变量**才是跨实例生效的注入点
+#:   （pydantic-settings: env 优先于 .env），而 settings 对象上的补丁
+#:   会随 `_reset_app_modules` 清掉 app.* 一起消失。
 #:
-#: ⚠️⚠️ 2026-10-21 实测: 在隔离生效的情况下, 测试里的 API 实际连的是
-#:   C:/vrstaff-data/sqlite/conversations.db (生产库) —— 探针打印
-#:   tmp_db_path == 生产路径, seed_initial_admin 因为"users 表已有 4 行"
-#:   返回 None, 12 条名册用例全部报错, 任务统计读到了生产的 16 条任务。
-#:   根因是上面那条: 隔离打在一个**会被丢弃的模块实例**上。
-#:
-#: 修法: 把隔离目标记在**模块级**, _reset_app_modules 清完 app.* 之后
-#:   **重新应用**一次。这样不管 fixture 顺序如何, 新 import 出来的实例
-#:   拿到的都是临时路径。
+#: ⇒ 这里剩下的隔离目标只有**文件系统**那侧（上传目录）：上传端点会把
+#:   原件写进 UPLOAD_DIR/{doc_id}{ext}，不隔离的话每个用例的原件都会落到
+#:   真实数据目录（与 2026-09-28 生产库污染同类的根因，只是换了介质），
+#:   而且这些文件永远不会被清（测试不会走真实删除链）⇒ 持续堆积。
 #:
 #: ⚠️ 为什么不改 config 的派生规则 (根是权威): 那条规则有守卫测试
 #:   (tests/test_data_root_single_source.py), 而且它的本意正是
@@ -217,22 +238,31 @@ def _apply_isolation() -> None:
         return
     from app import config as _config
 
-    _config.settings.SQLITE_PATH = _ISOLATION["db"]
     _config.settings.UPLOAD_DIR = _ISOLATION["uploads"]
 
     try:
         from app.api import conversation as _conv
     except Exception:
         return
-    # (3)(4) 清连接管理器的路径记忆与初始化标志
+    # PG 时代没有"库文件路径"要记 ⇒ 连接管理器只剩一个初始化标志要复位
     _conv._db_initialized = False
     _conn_mgr = getattr(_conv, "_conn_mgr", None)
     if _conn_mgr is not None and hasattr(_conn_mgr, "reset_for_tests"):
         _conn_mgr.reset_for_tests()
-    elif _conn_mgr is not None:
-        # 兼容旧的模块级标志写法
-        _conn_mgr._conn_path = None
-        _conn_mgr._initialized = False
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _ensure_test_pg_database():
+    """保证**测试库**存在且 schema 最新（切片 5.3）。
+
+    ⭐ 为什么要有这个 fixture:
+       → 测试库可能压根没建过（首次跑 / CI 的干净环境），
+         而业务表的 schema 归 Alembic 管 ⇒ 得有人先把库建出来、把迁移跑上去。
+    ⚠️ 失败**不抛**:
+       → PG 不可达时，套件里绝大多数用例（纯逻辑）仍应能跑；
+         真正需要库的用例会自己红，并把原因说清楚。
+    """
+    ensure_test_database(_TEST_PG_DSN)
 
 
 @pytest.fixture(autouse=True)
@@ -266,53 +296,31 @@ def _reset_app_modules():
 
 
 # ============================================================
-# ⭐⭐ 全局 SQLite 隔离守卫 (2026-09-29 污染事故的根治措施)
+# ⭐⭐ 全局**文件系统**隔离守卫 (上传目录)
 # ============================================================
 #
-# 事故: 生产库里堆了 455 条孤儿会话, 全部是 test_api_auth_integration.py
-# 的 Alice/Bob 测试会话。为什么隔离 fixture 会失效?
+# ⭐ 切片 5.5：数据库侧的隔离已经**换库**（`PG_DSN` → `<生产库名>_test`，
+#   见文件头）⇒ 这里不再有任何"临时库文件"，也没有"路径记忆"要清。
 #
-#   conftest._reset_app_modules 每个测试前后删除 sys.modules 里的 app.*,
-#   于是各测试文件里"改 config.settings.SQLITE_PATH"的写法**有两个致命问题**:
+# 但**上传目录**仍必须隔离：上传端点把原件写进 UPLOAD_DIR/{doc_id}{ext}。
+#   只隔离数据库时, 每个测试的原件都会落到真实数据目录 ——
+#   与 2026-09-28 生产库污染同类的根因 (测试写生产路径), 只是换了介质。
+#   而且这些文件永远不会被清 (测试不会走真实删除链), 会持续堆积。
 #
-#   1. 它 patch 的是**即将被丢弃的旧模块实例**; 之后 import 链会造出第二个
-#      app.config, 那个实例走 load_dotenv 读到 .env 里的**生产路径**。
-#   2. 只重置 conversation._db_initialized 不够 —— 真正记着"我在哪个路径
-#      建过库"的是 _conn_mgr._conn_path。路径记忆不清, 它就认为"建过了",
-#      跳过 CREATE TABLE 并继续用旧(生产)路径。
-#
-# 根治方式: 不再让各测试自己管这件事, 由这里 autouse 统一兜底 ——
-# 新增测试**默认就是隔离的**, 不可能再忘记。
-#
-# ⚠️ 四条缺一不可 (每条都对应上面那个坑):
-#   1. 必须在 _reset_app_modules **之后**跑, 否则 patch 打在会被丢弃的实例上
-#   2. 必须 monkeypatch.setenv, 而不只是改 settings 对象 —— 新 import 的
-#      app.config 走 load_dotenv, 环境变量优先级高于 .env
-#   3. 必须 _conn_mgr.reset_for_tests(), 清 _conn_path 路径记忆
-#   4. 必须清 _db_initialized 与各模块级 DB 缓存
+# ⚠️ 必须 monkeypatch.setenv, 而不只是改 settings 对象 ——
+#   新 import 的 app.config 走 load_dotenv, 环境变量优先级高于 .env
+#   ⇒ 打在 settings 对象上的补丁会随旧模块实例一起被丢弃。
 @pytest.fixture(autouse=True)
-def _isolate_sqlite(tmp_path, monkeypatch):
-    """强制所有测试使用临时 SQLite + 临时上传目录, 杜绝写生产数据。"""
+def _isolate_runtime_paths(tmp_path, monkeypatch):
+    """强制所有测试使用临时上传目录, 杜绝写生产文件。"""
     global _ISOLATION
-    db = tmp_path / "test.db"
-    # ⚠️ UPLOAD_DIR 必须与 SQLITE_PATH 一起隔离 (2026-09 文档预览功能):
-    #   上传端点会把原件写进 UPLOAD_DIR/{doc_id}{ext}。只隔离数据库时,
-    #   每个测试的原件都会落到真实的 D:/vrstaff-data/uploads ——
-    #   与 2026-09-28 生产库污染同类的根因 (测试写生产路径), 只是换了介质。
-    #   而且这些文件永远不会被清 (测试不会走真实删除链), 会持续堆积。
     uploads = tmp_path / "uploads"
     uploads.mkdir(parents=True, exist_ok=True)
-    # (2) setenv 压过 .env —— 这是"重新 import 的 config 也安全"的关键
-    monkeypatch.setenv("SQLITE_PATH", str(db))
+    # setenv 压过 .env —— 这是"重新 import 的 config 也安全"的关键
     monkeypatch.setenv("UPLOAD_DIR", str(uploads))
     # ⭐ 登记隔离目标: _reset_app_modules 清掉 app.* 之后要靠它重新应用
-    #   (见 _ISOLATION 的说明 —— 不登记的话新 import 的实例会读 .env
-    #    拿回生产库路径, 隔离形同虚设, 实测过)。
-    # ⚠️ 必须是 **str**: config.SQLITE_PATH 的生产类型是 str, 隔离期把它换成
-    #   Path 会让类型悄悄漂移 —— 症状是断言 `opened == tmp_db_path` 恒假
-    #   (sqlite3 返回的是 str, 与 Path 比永远不等), 而这条断言本来是
-    #   "作用域真的生效了"的证据, 于是变成一个永远红的假信号。
-    _ISOLATION = {"db": str(db), "uploads": str(uploads)}
+    #   (不登记的话新 import 的实例会读 .env 拿回生产路径, 隔离形同虚设)。
+    _ISOLATION = {"uploads": str(uploads)}
 
     def _apply() -> None:
         """把临时路径应用到**当前**这一批 app.* 实例上。
@@ -328,7 +336,7 @@ def _isolate_sqlite(tmp_path, monkeypatch):
         """给"之后才被 import"的 app 模块打上临时路径。
 
         setenv 只挡得住 config; 若某个模块在 import 期就把路径读进自己
-        的常量(或建了自己的连接管理器), 仍可能落到生产库。
+        的常量, 仍可能落到生产目录。
         这里在测试**结束后**再扫一遍 sys.modules 兜底, 把漏网的实例拉回来。
         """
         for name, mod in list(sys.modules.items()):
@@ -337,9 +345,9 @@ def _isolate_sqlite(tmp_path, monkeypatch):
             settings_obj = getattr(mod, "settings", None)
             if settings_obj is None:
                 continue
-            # ⚠️ 两个字段都要扫: 只补 SQLITE_PATH 会让 import 期就读走
-            #   UPLOAD_DIR 的模块继续把原件写进生产目录。
-            for field, value in (("SQLITE_PATH", db), ("UPLOAD_DIR", str(uploads))):
+            # ⚠️ 只剩上传目录一个字段: 数据库侧已改成"换库"(环境变量注入),
+            #   不再有需要回补的路径字段。
+            for field, value in (("UPLOAD_DIR", str(uploads)),):
                 if hasattr(settings_obj, field):
                     try:
                         setattr(settings_obj, field, value)
@@ -347,7 +355,7 @@ def _isolate_sqlite(tmp_path, monkeypatch):
                         pass
 
     _apply()
-    yield db
+    yield uploads
     # 复位: 避免下一个测试在清 sys.modules 前用到生产路径
     _apply()
     _patch_future_imports()
@@ -371,23 +379,97 @@ def _isolate_sqlite(tmp_path, monkeypatch):
 # 2026-09-29 之前有 8 个测试文件各写一份临时库 fixture, 全部依赖
 # "改 config.settings.SQLITE_PATH" 这个易碎姿势 —— 而 conftest 会删 sys.modules,
 # 于是 patch 落在会被丢弃的旧实例上, 测试数据静默写进生产库。
-# 现在统一由 _isolate_sqlite 兜底, 测试文件只需:
 #
-#     @pytest.fixture
-#     def temp_db(tmp_db_path):
-#         yield tmp_db_path
+# ⭐ 切片 5.5：SQLite 整体退役 ⇒ "临时库文件"这个概念没有了 ⇒
+#   隔离改成**换库**（PG_DSN 指向 `<生产库名>_test`，见文件头）。
+#   这个 fixture 的**名字**是历史遗留（几十个测试文件按它取参数），
+#   但它现在给的是**测试库的 DSN** —— 语义上仍然是"我这次写的是哪个库"。
 #
-# 保留 temp_db 这个 fixture 名, 是为了让既有测试签名不用改。
+# 保留 tmp_db_path 这个 fixture 名, 是为了让既有测试签名不用改。
 
 @pytest.fixture
 def tmp_db_path() -> str:
-    """当前隔离用的临时库路径 (_isolate_sqlite 已就位)。
+    """当前这次测试用的**库标识**（PG 时代 = 测试库 DSN）。
 
-    ⚠️ 不要再在测试里改 settings.SQLITE_PATH —— 全局守卫已经做过了,
-    而且各改各的正是生产库污染的根因。
+    ⚠️ 不要再在测试里改 settings.PG_DSN —— 全局守卫（文件头那段）
+    已经把环境变量指到测试库了, 而且各改各的正是生产库污染的根因。
     """
     from app import config
-    return config.settings.SQLITE_PATH
+    return config.settings.PG_DSN
+
+
+# ============================================================
+# ⭐⭐⭐ 用例级**数据**隔离（切片 5.5）
+# ============================================================
+#
+# 为什么必须有这一步（SQLite 时代它是白送的）:
+#   → SQLite 时代每个用例有一份自己的 .db 文件 ⇒ "库里恰好 N 条"这类
+#     计数断言天然成立。
+#   → PG 时代测试连的是**同一个测试库** ⇒ 用例之间会互相看见对方的行
+#     ⇒ 计数断言被污染（实测: tests/memory/test_org_facts.py 断言 8 == 1）。
+#
+# 为什么是「清业务表」而不是「换库」:
+#   → 换库 = 每个用例建一次 schema（Alembic 迁移）⇒ 慢几十倍；
+#     而测试库本来就是"参考数据 + 空数据表"，清数据行就等于回到初始态。
+#   → 参考数据表（roles / permissions / role_permissions / teams）**不清**：
+#     它们是 `_ensure_tables()` 幂等写进去的种子，清掉会让"读权限目录"的
+#     用例在没 seed 的路径上红 —— 那是把 fixture 依赖写进了产品逻辑。
+#
+# ⭐ 为什么 `users` **要**清:
+#   → `seed_initial_admin()` 的语义是"users 表为空时才建 admin 并返回初始密码"，
+#     而十几个用例断言"它返回了密码" ⇒ users 必须为空，否则互相踩。
+#
+# ⚠️ 失败不抛: PG 不可达时绝大多数用例（纯逻辑）仍应能跑；
+#   真正需要库的用例会自己红并把原因说清楚。
+@pytest.fixture(autouse=True)
+def _reset_pg_data():
+    """每个用例前清空**业务数据表**（PG 时代的用例隔离）。"""
+    from tests._pg_truncation import truncate_data_tables
+
+    truncate_data_tables()
+    yield
+
+
+# ============================================================
+# ⭐ trace 账本的用例隔离（切片 5.5）
+# ============================================================
+#
+# 为什么要有它:
+#   → 旧形态：每个用例在 `tmp_path` 里造一个**独立的 .db 文件**，
+#     tracer 的 `db_path=` 形参把写库指过去 ⇒ 用例之间天然隔离。
+#   → 新形态：trace 账本在 **PostgreSQL**（表 `agent_traces`）⇒
+#     "每个用例一个库文件"这个前提没了 ⇒ 隔离必须换成
+#     **每次用例前后清空这一张表**。
+#
+# 为什么用清表而不是换库:
+#   → 换库要每个用例建一次 schema（Alembic 迁移）⇒ 慢几十倍；
+#     而 trace 表是**纯写入**的账本，清掉即可。
+#
+# ⚠️ 清表只针对 `agent_traces` 这一张表 ⇒ 不会误删别的用例写的业务数据。
+# ⚠️ 放在**根 conftest**（不是 tests/observability/conftest.py）：
+#   `tests/test_observability.py` 在根目录下，同样要这份隔离 ⇒
+#   夹具必须**根级可见**（pytest 的 conftest 只对本目录及子目录生效）。
+@pytest.fixture
+def trace_db():
+    """trace 账本已清空 ⇒ 返回一个**占位值**（调用点不必改形状）。
+
+    ⚠️ 返回值本身没有意义（PG 时代没有"库路径"这回事），
+       保留它只是为了不改一屏调用点的签名。
+    """
+    from app.storage import dbx
+
+    def _truncate() -> None:
+        conn = dbx.connect()
+        try:
+            conn.execute("TRUNCATE TABLE agent_traces")
+            conn.commit()
+        finally:
+            conn.close()
+
+    _truncate()
+    yield "pg://test/agent_traces"
+    # ⭐ 收尾再清一次: 不把行留给下一个用例（否则"空库"那种断言会假红）
+    _truncate()
 
 
 # ============================================================

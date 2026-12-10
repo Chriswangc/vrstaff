@@ -5,15 +5,15 @@
 # 停止方式: docker-compose down
 # ============================================================
 # 数据约定:
-#   绝大多数运行时数据 (Neo4j 数据/日志、Milvus 向量库、
-#   嵌入模型、SQLite、上传文档) 全部落在 **数据根** 下, 默认
+#   绝大多数运行时数据 (Neo4j 数据/日志、PostgreSQL 数据、
+#   嵌入模型、上传文档) 全部落在 **数据根** 下, 默认
 #   D:/vrstaff-data/。项目代码仅保留源码,绝不持久化数据。
 #
 #   ⭐ 数据根由环境变量 VRSTAFF_DATA_DIR 决定(单一真相源):
 #       VRSTAFF_DATA_DIR=C:/vrstaff-data docker compose up -d
 #     后端侧同步认这个变量(app/config.py 的 VRSTAFF_DATA_DIR 字段,
-#     派生出 MODELS_DIR / BM25_INDEX_PATH / SQLITE_PATH /
-#     CHECKPOINT_DB_PATH / UPLOAD_DIR / WORKSPACE_DIR 六个路径)。
+#     派生出 MODELS_DIR / BM25_INDEX_PATH / UPLOAD_DIR / WORKSPACE_DIR
+#     四个路径)。
 #     ⚠️ 两边必须同源: 只改一边 = 容器写一处、后端读另一处 =
 #       "数据导入了但检索恒空"的分裂脑。
 #     start.sh 会自动 export 这个变量, 所以日常只需改它一处。
@@ -21,23 +21,17 @@
 #   ⚠️⚠️ 数据根必须是**稳定的本地盘**, 不能是会复位的 USB 外接盘。
 #     实测(2026-10-20, D: 是 USB 3.0 外接盘, 每 16 秒复位一次):
 #       盘一卡住, 读操作"永不返回"而不是抛异常 →
-#       Milvus 的 rocksdb 初始化阻塞 →
-#       **内嵌 etcd 与 Milvus 是同一个进程**, raft 选主同样做不了 →
-#       日志刷 "no leader at term N" → Milvus 以 ExitCode=0 退出 →
+#       容器里的数据库(当时的 Milvus + 内嵌 etcd 同进程)起不来 →
 #       restart:unless-stopped 立刻拉起 → 再阻塞 → 无限重启循环
 #       (实测一晚 750 次), 而 healthcheck 只认进程退出, 所以永远不报
 #       unhealthy, 用户只看到"健康检查超时"。
 #     同一条链上, 后端读 2GB 模型权重 / BM25 索引也会挂死, 于是
 #     所有 except 降级分支都成了死代码(见 config.py 的看门狗预算注释)。
 #
-#   例外: 内嵌 etcd 的元数据/WAL 用 Docker named volume (vrstaff-milvus-etcd),
-#         因为它对 fsync 延迟极敏感,放 Windows bind mount 会导致 Milvus
-#         无限重启循环。详见 milvus 服务里 ETCD_DATA_DIR 上方的注释。
 #   容器内路径约定(容器内路径固定, 不随数据根变):
 #     /vrstaff-data/neo4j   -> <数据根>/neo4j
-#     /vrstaff-data/milvus  -> <数据根>/milvus
 #     /vrstaff-data/models  -> <数据根>/models
-#     /vrstaff-data/sqlite  -> <数据根>/sqlite
+#     /vrstaff-data/sqlite  -> <数据根>/sqlite   (只剩 BM25 索引)
 #     /vrstaff-data/uploads -> <数据根>/uploads
 # ============================================================
 
@@ -72,91 +66,38 @@ services:
       retries: 5
 
   # ============================================================
-  # Milvus 向量数据库 — 单容器 standalone 模式
+  # PostgreSQL 17 + pgvector — 业务库 + 向量库 + checkpointer
   # ============================================================
-  # v3.x 起官方支持 ETCD_USE_EMBED=true,etcd 内嵌进 milvus 容器,
-  # 不再需要单独的 etcd/minio 容器,部署大幅简化。
-  # 数据卷: /var/lib/milvus (含 etcd 元数据) 全部映射到 D 盘。
-  # 参考官方 standalone_embed.sh:
-  #   DEPLOY_MODE=STANDALONE + ETCD_CONFIG_PATH=/milvus/configs/embedEtcd.yaml
-  #   + bind-mount embedEtcd.yaml + user.yaml
-  # ============================================================
-  milvus:
-    image: docker.m.daocloud.io/milvusdb/milvus:v3.0.2
-    container_name: vrstaff-milvus
-    command: ["milvus", "run", "standalone"]
+  # 切片 5 起，SQLite（业务库 + LangGraph checkpoint）与 Milvus（向量库）
+  # 合并到**一个** PostgreSQL 实例：
+  #   · 向量表 chunks 带 vector(1024) 列 + HNSW 索引（pgvector）
+  #   · 20 张业务表（tasks / conversations / agent_traces / ...）同库
+  #   · LangGraph 的 checkpoints 系列表也在这（同库同实例）
+  # ⇒ 三者同生共死：pg 挂 = 整体不可用（不再是"向量路单独降级"）。
+  #
+  # ⚠️ 端口 15432：避开 18000(后端) / 3100(前端) / 27474,27687(Neo4j)
+  #   与 Windows 动态端口区。
+  # ⚠️ 凭据走 docker/.env（与 NEO4J_PASSWORD 同一份），不进仓库。
+  postgres:
+    image: docker.m.daocloud.io/pgvector/pgvector:pg17
+    container_name: vrstaff-postgres
     environment:
-      ETCD_USE_EMBED: "true"
-      # ⚠️ etcd 数据目录必须用 Docker named volume,不能放 D: bind mount。
-      # 原因(2026-09-30 实测): 内嵌 etcd 的选主超时只有 1s(election-timeout=1s),
-      # 而 D: bind mount 上实测 fsync 延迟 p50=24ms / p99=40ms / max=42ms,
-      # named volume 为 p50=16ms / p99=23ms。宿主内存吃紧时延迟进一步放大,
-      # etcd 选不出 leader -> Milvus 以 ExitCode=0 自行退出 ->
-      # restart:unless-stopped 立刻拉起 -> 无限重启循环(实测 RestartCount=10),
-      # healthcheck 从不触发重启(只认进程退出),于是表现为"Up N minutes (unhealthy)"。
-      # 大块数据(rdb_data/data)仍留在 D:,只有延迟敏感的 WAL 挪到 VM 原生 ext4。
-      #
-      # ⚠️⚠️ 换机器 / `docker compose down -v` 之后,named volume 是 root:root 755,
-      # 而 Milvus 以 uid=999(gid=999) 运行 -> 写不进去。后果不是报错退出,而是更难查的链:
-      #   InitEtcdServer 失败(can not access data directory: ... permission denied)
-      #     -> GetEmbedEtcdClient() 返回 nil
-      #     -> GetEtcdClient() 解引用 nil
-      #     -> panic: SIGSEGV (etcd_server.go:23 / etcd_util.go:127)
-      #     -> 进程带 ExitCode=0 退出 -> restart:unless-stopped 立刻拉起 -> 无限重启循环
-      # 也就是说"换了存储层但忘了 chown"会伪装成和原来一模一样的症状。
-      # 重建 volume 后必须执行一次(见 start.sh 的 fix_milvus_etcd_perm):
-      #   docker run --rm -u root -v vrstaff-milvus-etcd:/etcd \
-      #     --entrypoint sh <milvus-image> -c "chown -R 999:999 /etcd && chmod 700 /etcd"
-      # (700 是 etcd 自己要求的权限,见 fileutil.go 的 recommended permission 告警)
-      #
-      # ⚠️⚠️ named volume 只保护 etcd 的 WAL, **保护不了 Milvus 自己的 rocksdb**
-      #   (rdb_data / rdb_data_meta_kv 仍在 <数据根>/milvus, 默认即 D:)。
-      #   而内嵌 etcd 与 Milvus 是**同一个进程** —— 盘卡住时 rocksdb 初始化
-      #   阻塞在 cgo 调用里, 同一进程里的 raft 选主同样做不了, 于是:
-      #     "no leader at term N" → Milvus 等 etcd 超时 → ExitCode=0 退出
-      #     → restart:unless-stopped 拉起 → 再阻塞 → 无限重启循环
-      #   结论: 挪 etcd 只能解决 etcd 自己的 fsync 延迟, 解决不了
-      #   "数据根所在盘不稳定"这个根因 —— 数据根必须放在稳定的本地盘上。
-      #   (2026-10-20 实测: D: 是 USB 3.0 外接盘, 每 16 秒复位一次,
-      #    一晚触发 750 次重启, NTFS 同时报出 event 140 刷盘失败)
-      ETCD_DATA_DIR: /var/lib/milvus-etcd
-      ETCD_CONFIG_PATH: /milvus/configs/embedEtcd.yaml
-      COMMON_STORAGETYPE: "local"
-      DEPLOY_MODE: "STANDALONE"
-      MILVUS_LOG_LEVEL: "info"
-    volumes:
-      - ${VRSTAFF_DATA_DIR:-D:/vrstaff-data}/milvus:/var/lib/milvus       # Milvus 数据(rdb_data/data)—— 批量写,对 fsync 延迟不敏感
-      - milvus-etcd:/var/lib/milvus-etcd            # 内嵌 etcd 元数据 + WAL —— 必须 VM 原生存储
-      # ⚠️ 这两个是**文件**挂载 ⇒ 源路径必须**已经存在**。
-      #   源路径不存在时 Docker 会建一个同名**目录**顶替 ⇒ 容器里那两项变成目录
-      #   ⇒ Milvus 读不了配置 ⇒ 容器退出 ⇒ restart:unless-stopped 拉起 ⇒
-      #   **无限重启循环**（症状: 一直 "unhealthy", 日志里是配置读不了）。
-      #   ⇒ 2026-11-19 批次 B0-4 把它们**收进仓库**(docker/milvus/) ⇒
-      #     干净机器（含 CI 的干净 runner）也能一次起起来。
-      - ./milvus/embedEtcd.yaml:/milvus/configs/embedEtcd.yaml:ro
-      - ./milvus/user.yaml:/milvus/configs/user.yaml:ro
+      POSTGRES_USER: ${POSTGRES_USER:-vrstaff}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-vrstaff}
+      POSTGRES_DB: ${POSTGRES_DB:-vrstaff}
     ports:
-      - "19530:19530"     # Milvus gRPC API
-      - "9091:9091"       # Milvus HTTP API / healthz
+      - "15432:5432"   # PostgreSQL（psycopg3 连接）
+    volumes:
+      # ⚠️ 数据目录必须落**稳定的本地盘**（同数据根纪律）：USB 外接盘链路复位时,
+      #   PG 的 WAL 刷盘会失败 ⇒ 容器反复重启, 而 healthcheck 只认进程退出。
+      - ${VRSTAFF_DATA_DIR:-D:/vrstaff-data}/postgres:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-vrstaff} -d ${POSTGRES_DB:-vrstaff}"]
       interval: 10s
       timeout: 5s
       retries: 10
-      start_period: 60s
+      start_period: 20s
     restart: unless-stopped
-    # ⭐ 内存上限 (2026-10-22 批次 7-G, E-9): 容器没有上限时,
-    #   一旦宿主机内存吃紧, 内核的 OOM killer 会在**随机进程**里挑一个杀 ——
-    #   而 Milvus + 内嵌 etcd 是同进程, 它被杀 = 数据面直接消失。
-    #   有了上限, 超限只杀这个容器(restart: unless-stopped 会拉起),
-    #   不会连累同宿主机的 Neo4j / 后端。
-    #   ⚠️ 4g 是 standalone + bge-reranker(约 2GB 常驻)下的实测安全档;
-    #     调小会让 Milvus 在导入大语料时被 OOM 杀掉, 调大则与后端的 2 个
-    #     ~2GB 模型抢内存 —— 那个抢法在 2026-10-20 那晚表现为"读操作永不返回"。
-    #   ⚠️ etcd **没有独立服务**(ETCD_USE_EMBED=true, 与 Milvus 同容器),
-    #     所以它共享这 4g 预算, 不另设上限 —— 另起一个 etcd 容器会改变
-    #     部署形态(且 named volume 的 fsync 延迟问题会回来)。
-    mem_limit: 4g
 
   # ============================================================
   # 后端 API 服务 — FastAPI + Agent 管线
@@ -175,16 +116,17 @@ services:
       - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY}
       - DEEPSEEK_BASE_URL=${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
       - DEEPSEEK_MODEL=${DEEPSEEK_MODEL:-deepseek-chat}
-      # Milvus (容器内走服务名)
-      - MILVUS_HOST=milvus
-      - MILVUS_PORT=19530
-      - MILVUS_COLLECTION=vrstaff_docs
+      # PostgreSQL (容器内走服务名) —— 业务库 + 向量库 + checkpointer 同库
+      - PG_DSN=postgresql://${POSTGRES_USER:-vrstaff}:${POSTGRES_PASSWORD:-vrstaff}@postgres:5432/${POSTGRES_DB:-vrstaff}
+      - PG_POOL_MIN=1
+      - PG_POOL_MAX=8
       # 本地模型 (容器内通过挂载读 bge-m3 / bge-reranker)
       - MODELS_DIR=/vrstaff-data/models
       - EMBEDDING_MODEL_NAME=BAAI/bge-m3
       - RERANK_MODEL_NAME=BAAI/bge-reranker-v2-m3
       # 数据目录 (挂到 D 盘)
-      - SQLITE_PATH=/vrstaff-data/sqlite/conversations.db
+      # ⛔ 切片 5.5：SQLite 已退役 ⇒ 不再有 SQLITE_PATH；
+      #   业务库 / 向量库 / checkpointer 同在 PostgreSQL（PG_DSN）。
       - BM25_INDEX_PATH=/vrstaff-data/sqlite/bm25_index.pkl
       - UPLOAD_DIR=/vrstaff-data/uploads
     volumes:
@@ -195,7 +137,7 @@ services:
     depends_on:
       neo4j:
         condition: service_healthy
-      milvus:
+      postgres:
         condition: service_healthy
     # ⭐ 存活探针 (2026-10-22 批次 7-G, E-9)。
     #   刻意用 /api/health/live 而不是 /api/health:
@@ -243,17 +185,11 @@ services:
 
 # ============================================================
 # 卷约定(2026-09-30 修正, 2026-10-20 补充数据根):
-#   绝大多数运行时数据 bind mount 到**数据根**(默认 D:/vrstaff-data/,
-#   由 VRSTAFF_DATA_DIR 决定) 下。
-#   唯一例外是 milvus-etcd —— 内嵌 etcd 的 WAL 对 fsync 延迟极敏感,
-#   放 Windows bind mount 会导致选主失败 → Milvus 无限重启循环。
-#   详见 milvus 服务里 ETCD_DATA_DIR 上方的注释。
-#
-#   ⚠️ 但别把 named volume 当成"存储层已解决": 它保护不了 Milvus 自己的
-#     rocksdb(rdb_data 仍在数据根上), 而内嵌 etcd 与 Milvus 同进程 ——
-#     盘卡住时连 raft 选主都做不了。数据根必须在稳定的本地盘上。
+#   运行时数据全部 bind mount 到**数据根**(默认 D:/vrstaff-data/,
+#   由 VRSTAFF_DATA_DIR 决定) 下 —— Neo4j / PostgreSQL / 模型 / BM25 索引。
+#   ⭐ 切片 5 之后**不再有 named volume**:
+#     Milvus 退役 ⇒ 它那个"必须放 VM 原生 ext4"的 milvus-etcd 卷
+#     (内嵌 etcd 的 WAL 对 fsync 延迟极敏感) 一起消失。
+#     PostgreSQL 的数据卷直接放数据根 —— PG 的 WAL 刷盘失败会让容器
+#     重启(而不是静默损坏), 纪律仍是"数据根必须在稳定的本地盘上"。
 # ============================================================
-
-volumes:
-  milvus-etcd:
-    name: vrstaff-milvus-etcd

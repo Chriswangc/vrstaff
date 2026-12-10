@@ -25,6 +25,12 @@ optimization-audit-2026-10-21.md §13.10）:
   ① 保证真失败时状态诚实。
 
 本文件守的就是这两条。
+
+背景（切片 5 后的新契约）
+----------------------------------------------------------------
+向量库替身挂在 **`ingest.get_vector_store`**（模块级 import, 切片 5 从
+`get_chroma_store` 换过来）。本文件守的性质与后端无关:
+"抽取全失败 ⇒ 文档 status 必须是 partial, 不许留在 ok"。
 ================================================================
 """
 
@@ -149,7 +155,7 @@ def test_ingest_status_is_partial_when_extraction_fully_fails():
     mock_store = MagicMock()
     with patch.object(ingest, "parse_document", return_value="text"), \
          patch.object(ingest, "get_strategy", return_value=strategy), \
-         patch.object(ingest, "get_chroma_store", return_value=mock_store), \
+         patch.object(ingest, "get_vector_store", return_value=mock_store), \
          patch.object(ingest, "_write_to_graph"), \
          patch.object(ingest, "_rebuild_bm25"), \
          patch.object(ingest, "_update_doc") as mock_update, \

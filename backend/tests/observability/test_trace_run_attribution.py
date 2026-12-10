@@ -31,15 +31,41 @@ from __future__ import annotations
 import ast
 import pathlib
 
-import pytest
-
 BACKEND_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
-@pytest.fixture
-def trace_db(tmp_path):
-    p = tmp_path / "run_attribution.db"
-    yield str(p)
+# ⭐ 切片 5.5: `trace_db` 夹具**统一由 `tests/conftest.py` 提供**
+#   (每次用例前后 TRUNCATE agent_traces) ⇒ 本文件**不得**再定义一份。
+
+
+def _llm_rows() -> list[tuple]:
+    from app.storage import dbx
+
+    conn = dbx.connect()
+    try:
+        return [
+            tuple(r)
+            for r in conn.execute(
+                "SELECT run_id, name FROM agent_traces WHERE kind='llm'"
+            ).fetchall()
+        ]
+    finally:
+        conn.close()
+
+
+def _distinct_llm_runs() -> list[tuple]:
+    from app.storage import dbx
+
+    conn = dbx.connect()
+    try:
+        return [
+            tuple(r)
+            for r in conn.execute(
+                "SELECT DISTINCT run_id FROM agent_traces WHERE kind='llm'"
+            ).fetchall()
+        ]
+    finally:
+        conn.close()
 
 
 class _FakeModel:
@@ -63,7 +89,7 @@ class TestRunAttributionMechanism:
         from app.utils.llm import chat_invoke
         from langchain_core.messages import HumanMessage
 
-        token = set_trace_context("run_shared", "thread-1", trace_db)
+        token = set_trace_context("run_shared", "thread-1")
         try:
             for i in range(3):
                 chat_invoke(
@@ -74,15 +100,7 @@ class TestRunAttributionMechanism:
         finally:
             reset_trace_context(token)
 
-        import sqlite3
-
-        conn = sqlite3.connect(trace_db)
-        try:
-            rows = conn.execute(
-                "SELECT run_id, name FROM agent_traces WHERE kind='llm'"
-            ).fetchall()
-        finally:
-            conn.close()
+        rows = _llm_rows()
 
         assert len(rows) == 3, f"应有 3 条 llm span, 实际 {rows}"
         assert {r[0] for r in rows} == {"run_shared"}, (
@@ -96,7 +114,7 @@ class TestRunAttributionMechanism:
         from langchain_core.messages import HumanMessage
 
         for run_id in ("run_a", "run_b"):
-            token = set_trace_context(run_id, "thread-1", trace_db)
+            token = set_trace_context(run_id, "thread-1")
             try:
                 chat_invoke(
                     _FakeModel(),
@@ -106,15 +124,7 @@ class TestRunAttributionMechanism:
             finally:
                 reset_trace_context(token)
 
-        import sqlite3
-
-        conn = sqlite3.connect(trace_db)
-        try:
-            rows = conn.execute(
-                "SELECT DISTINCT run_id FROM agent_traces WHERE kind='llm'"
-            ).fetchall()
-        finally:
-            conn.close()
+        rows = _distinct_llm_runs()
 
         assert {r[0] for r in rows} == {"run_a", "run_b"}, rows
 
@@ -164,7 +174,7 @@ class TestTraceContextLeakGuard:
             set_trace_context,
         )
 
-        token = set_trace_context("run_leak", "t", None)
+        token = set_trace_context("run_leak", "t")
         assert (current_trace_context() or {}).get("run_id") == "run_leak"
         reset_trace_context(token)
         ctx = current_trace_context() or {}

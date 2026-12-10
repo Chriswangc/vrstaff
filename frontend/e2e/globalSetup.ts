@@ -12,7 +12,8 @@
  *   · 固定但专门的端口(18999) —— 绝不碰 18000(开发实例可能正在跑)。
  *     本项目连续几轮验证全打在另一个端口的旧进程上, 修复完全没生效
  *     (AGENTS.md 排查线索), 所以"前端连的是谁"必须由配置钉死。
- *   · SQLITE_PATH / UPLOAD_DIR / CHECKPOINT_DB_PATH / BM25 全指向临时目录
+ *   · ⭐ 切片 5 起数据库隔离靠**换库**（`PG_DSN` 指向 `<生产库名>_e2e`），
+ *     文件路径隔离靠钉**数据根**（`VRSTAFF_DATA_DIR` + 派生规则）
  *     —— 本项目发生过测试写生产库的事故(AGENTS.md §21/§23)
  *   · 关掉外部依赖: WEKNORA / TASK_SCHEDULER / 模型预热
  *   · 凭据会话期生成, 不落源码
@@ -149,6 +150,42 @@ function readRealModelsDir(): string | null {
       env: { ...process.env, PYTHONUTF8: '1' },
       timeout: 60_000,
     })
+    return out.trim() || null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * ⭐⭐ 切片 5：准备**隔离的 PostgreSQL 库**，并拿回它的 DSN。
+ *
+ * 为什么必须换库（而不是像 SQLite 时代那样换个文件路径）:
+ *   业务表 / 向量表 / checkpointer 现在**同在 PostgreSQL** ⇒ "库文件路径"不存在了。
+ *   若不换库，浏览器级 E2E 起的**完整 app**（种子 admin / 会话 / 任务 / trace，
+ *   admin.spec.ts 还会改 admin 密码）会**直接写进生产库**。
+ *
+ * 为什么问后端而不是自己拼 DSN:
+ *   PG_DSN 在 `backend/.env` 里（含凭据），抄一份就成了"第二真相源"。
+ *   ⇒ 调后端自己的脚本 `scripts/dev/prepare_e2e_db.py`（建库 + Alembic 迁移），
+ *     它把 DSN 打到 stdout，我们原样注入子进程 env。
+ *
+ * ⚠️ 返回的 DSN 含凭据 ⇒ **不要**打进用户可见日志。
+ */
+function prepareE2eDatabase(): string | null {
+  try {
+    // ⚠️ --reset: 每轮从**空库**开始（切片 5 实测踩到）——
+    //   admin 种子是「已存在就跳过」（生产该有的行为）⇒ 上一轮留下的 admin
+    //   带着上一轮的随机密码 ⇒ 本轮登录 401 ⇒ 症状是「后端起不来 / 登录失败」。
+    const out = execFileSync(
+      venvPython(),
+      ['scripts/dev/prepare_e2e_db.py', '--print-dsn', '--reset'],
+      {
+        cwd: BACKEND_ROOT,
+        encoding: 'utf-8',
+        env: { ...process.env, PYTHONUTF8: '1' },
+        timeout: 180_000,
+      }
+    )
     return out.trim() || null
   } catch {
     return null
@@ -590,6 +627,21 @@ export default async function globalSetup(): Promise<void> {
   await assertBackendPortFree(BACKEND_PORT)
   console.log(`[pw-e2e] 后端端口: ${BACKEND_PORT}`)
 
+  // ⭐ 切片 5：先备好**隔离的 PG 库**（建库 + Alembic 迁移），再起后端。
+  //   ⚠️ 顺序不能反：后端起来后第一句查询就要有 schema。
+  //   ⚠️ 拿不到隔离库时**不静默**退回生产库 —— 那会让 E2E 写真实数据。
+  //     这里仍然起后端（让它自己降级），但明确告警。
+  const e2ePgDsn = prepareE2eDatabase()
+  if (e2ePgDsn) {
+    console.log('[pw-e2e] 数据库: 隔离库已就绪（库名与生产库不同，凭据不回显）')
+  } else {
+    console.error(
+      '[pw-e2e] ⚠️ 隔离库准备失败 —— 后端将连 backend/.env 里的库。\n' +
+        '         ⚠️ 这意味着 E2E 可能写进真实数据（admin.spec.ts 会改 admin 密码）。\n' +
+        '         检查 PostgreSQL 是否在跑（docker compose up -d postgres）。',
+    )
+  }
+
   // ⚠️ spawn 参数是常量字符串数组 (test infra 启动隔离子进程, 非用户输入),
   //   Mimosa 模式匹配仍可能标 "命令选项注入"; 把整个 argv 提前取为
   //   const 数组, 让模式匹配器看到"来源是 const, 不是动态拼接"。
@@ -598,6 +650,15 @@ export default async function globalSetup(): Promise<void> {
     '-m', 'uvicorn', 'app.main:app',
     '--host', '127.0.0.1',
     '--port', String(BACKEND_PORT),
+    // ⭐⭐ Windows 上必须显式给 **Selector loop factory**（切片 5 实测踩到）:
+    //   uvicorn 0.53 在 Windows 默认选 Proactor, 而 psycopg3 的异步驱动不支持
+    //   Proactor ⇒ checkpointer 的异步 PG 池建不起来
+    //   （症状: `pool initialization incomplete after 30.0 sec` ⇒ 走 /api/chat
+    //   的用例全部收到 error 事件 ⇒ 看起来像"后端坏了"）。
+    //   非 Windows 平台默认就是 Selector/uvloop ⇒ 不用给。
+    ...(process.platform === 'win32'
+      ? ['--loop', 'app.storage.loop:selector_loop_factory']
+      : []),
   ]
   backendProc = spawnIsolatedBackend(
     venvPython(),
@@ -611,25 +672,28 @@ export default async function globalSetup(): Promise<void> {
         PYTHONUTF8: '1',
         PYTHONUNBUFFERED: '1',
         // ── 数据隔离: 必须钉**数据根**, 不是子路径 ──────────────────
-        // ⚠️⚠️ 2026-10-21 修的真实事故: 这里原来只钉了 4 个子路径
-        //   (SQLITE_PATH / UPLOAD_DIR / CHECKPOINT_DB_PATH / BM25_INDEX_PATH),
+        // ⚠️⚠️ 2026-10-21 修的真实事故: 这里原来只钉了 4 个子路径,
         //   而 backend/app/config.py 的 `_derive_runtime_paths` 规则是
-        //   "**根被显式设置 → 根是整棵树的权威**, 6 个派生路径一律重算,
+        //   "**根被显式设置 → 根是整棵树的权威**, 派生路径一律重算,
         //   不管它们自己有没有被单独设置过"。
         //   本机 backend/.env 钉了 VRSTAFF_DATA_DIR → root_is_explicit=True
-        //   → 子进程里那 4 个环境变量**全部被覆盖**, E2E 后端实际读写的是
-        //   **真实开发库** (C:/vrstaff-data/sqlite/conversations.db)。
+        //   → 子进程里那些环境变量**全部被覆盖**, E2E 后端实际读写的是
+        //   **真实开发环境**。
         //
         //   症状极具欺骗性: 隔离后端里 users 表非空 → seed_initial_admin 跳过
         //   → 用注入的密码登录必然 401, 看起来像"凭据没生效";
         //   真因是**根本连错了库**。更糟的是 admin.spec.ts 会改 admin 密码 ——
         //   一旦登录这关过了, E2E 就在往开发库里写真实数据。
         //
-        //   修法 = 遵守那条契约: 想隔离就钉**根**, 让 6 个路径从根派生。
+        //   修法 = 遵守那条契约: 想隔离就钉**根**, 让路径从根派生。
         //   (config.py 的原话: "想单独留一个路径在别的盘? 那就别设根")
         //   ⚠️ 副作用: MODELS_DIR 也从根派生 → 隔离目录里没有模型 → 嵌入/重排
-        //   降级。这与 E2E 环境的定位一致(无 Neo4j/Milvus, health 报 degraded)。
+        //   降级。这与 E2E 环境的定位一致(无 Neo4j, health 报 degraded)。
         VRSTAFF_DATA_DIR: dataDir,
+        // ⭐ 切片 5：数据库隔离 = **换库**（不是换路径）。
+        //   注入隔离库 DSN（<生产库名>_e2e）；拿不到时不注入（后端读 .env 的生产库，
+        //   上面已经明确告警过）—— 静默注入生产库才是真正危险的事。
+        ...(e2ePgDsn ? { PG_DSN: e2ePgDsn } : {}),
         // ⭐ 切片 3: 包自带写工具（IT 工单，EXTERNAL 档）的**效果层证据**落点。
         //   落在隔离目录里 ⇒ 「动作真的执行了」有独立于接口的证据源,
         //   且不会污染开发环境（那个工具默认写系统临时目录）。

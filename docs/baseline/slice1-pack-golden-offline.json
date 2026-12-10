@@ -1,6 +1,6 @@
 {
   "meta": {
-    "generated_at": "2026-12-07T19:13:42",
+    "generated_at": "2026-12-10T16:18:01",
     "mode": "offline-fake-llm",
     "pack": "it_support",
     "cases": 48,
@@ -16,14 +16,14 @@
       "包黄金集新口径"
     ],
     "isolated_paths": [
-      "SQLITE_PATH=C:\\Users\\王海彬\\AppData\\Local\\Temp\\vrstaff_pack_golden_jpva3u7l\\data/sqlite/conversations.db",
-      "CHECKPOINT_DB_PATH=C:\\Users\\王海彬\\AppData\\Local\\Temp\\vrstaff_pack_golden_jpva3u7l\\data/sqlite/checkpoints.db",
-      "BM25_INDEX_PATH=C:\\Users\\王海彬\\AppData\\Local\\Temp\\vrstaff_pack_golden_jpva3u7l\\data/packs/it_support/bm25_index.pkl",
-      "UPLOAD_DIR=C:\\Users\\王海彬\\AppData\\Local\\Temp\\vrstaff_pack_golden_jpva3u7l\\data/uploads"
+      "MODELS_DIR=C:\\Users\\王海彬\\AppData\\Local\\Temp\\vrstaff_pack_golden_jnukvy3c\\data/models",
+      "BM25_INDEX_PATH=C:\\Users\\王海彬\\AppData\\Local\\Temp\\vrstaff_pack_golden_jnukvy3c\\data/packs/it_support/bm25_index.pkl",
+      "UPLOAD_DIR=C:\\Users\\王海彬\\AppData\\Local\\Temp\\vrstaff_pack_golden_jnukvy3c\\data/uploads",
+      "WORKSPACE_DIR=C:\\Users\\王海彬\\AppData\\Local\\Temp\\vrstaff_pack_golden_jnukvy3c\\data/workspace",
+      "PG_DSN 库名=vrstaff_test"
     ],
     "vector_path_enabled": false,
-    "vector_path_note": "本次跑批**主动关闭**了向量路（跑批脚本的三个开关）⇒ 检索只走词法路（BM25）⇒ 与生产不完全同构。⚠ 不是「模型没下载」：模型与 Milvus 都在（2026-12-08 实测：预加载后 failed_paths 为空 ⇒ 向量路本身是通的）",
-    "meta_corrected_on": "2026-12-08：原 meta 写「向量路不可用（本地模型未下载）」是**错的**（模型与 Milvus 都在；真正关掉向量路的是跑批脚本自己的开关）⇒ 本次只更正**措辞与字段名**，**测量值一字未改**",
+    "vector_path_note": "本脚本**主动关闭**了向量路（`VRSTAFF_PACK_IMPORT_STAGES=bm25` + `VRSTAFF_DISABLE_MODEL_WARMUP=1` + `RERANK_ENABLED=false`） ⇒ 检索只走词法路（BM25）⇒ 与生产（向量+词法+图谱）不完全同构。⚠ **不是「模型没下载」**：模型与 Milvus 都在（2026-12-08 实测：预加载后 `failed_paths` 为空 ⇒ 向量路本身是通的）",
     "verdict": "wiring_verified_offline",
     "content_concluded": false,
     "note": "假 LLM 的回答是脚本化的 ⇒ 通过率没有内容参考价值；本产物证明的是『48 条真的跑完了、每条的断言真的执行了』。",

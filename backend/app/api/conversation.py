@@ -1,31 +1,34 @@
 """
 ================================================================
 模块名: conversation.py
-作用: 对话历史管理 API — SQLite 持久化
+作用: 对话历史管理 API — PostgreSQL 持久化
 
 设计思路:
-  1. 为什么用 SQLite 而不是 MySQL？
-     → Demo 场景零配置，单文件数据库足够
-     → 对话历史的并发量不高，SQLite 性能完全够用
+  1. ⭐ 切片 5.3：存储底座从 stdlib sqlite3 换成 PostgreSQL。
+     → 连接/占位符/异常分类/行取法全部交给适配层 app.storage.dbx
+     → **业务语义逐字不变**：函数签名、返回形状、幂等性、SQL 的语义都不动
   2. 为什么端点用 def 而不是 async def？
-     → sqlite3 是同步库，async def 里调用会阻塞事件循环
+     → 同步 DB 驱动在 async def 里调用会阻塞事件循环
      → 改用 def 后 FastAPI 自动把端点放进线程池执行，不阻塞其他请求
-  3. 为什么要手动开 PRAGMA foreign_keys？
-     → SQLite 默认不启用外键约束，ON DELETE CASCADE 形同虚设
-     → 每个连接都要显式开启（PRAGMA 是连接级别的，不是库级别的）
+  3. ⭐ 为什么不再建表、不再开 PRAGMA？
+     → schema 的唯一真相源是 Alembic（backend/alembic/versions/0001_baseline.py）
+       ⇒ 业务模块再建一次表就是第二份真相源
+     → PG 的外键**永远生效**，不需要 SQLite 时代那个连接级开关
+     ⇒ 唯一保留的外键仍是 messages.conversation_id → conversations(id)
+       ON DELETE CASCADE（与 SQLite 时代显式声明的那一条同款）
 ================================================================
 """
 
 import asyncio
 import logging
-import sqlite3
-from datetime import datetime
+from datetime import UTC, datetime
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from app.api.deps import UserContext, get_current_user
-from app.config import settings
+from app.storage import dbx
 
 router = APIRouter(prefix="/api/conversations", tags=["conversations"])
 
@@ -68,71 +71,44 @@ def _like_pattern(raw: str) -> str:
 # 数据库连接与初始化
 # ============================================================
 
-# 延迟初始化标记——避免在模块导入时建库（此时数据目录可能还不存在）
+#: 兼容入口标记（保留符号，迁移期不删）
+#:
+#: ⚠️ 为什么还在: 切片 5.3 之前, 本模块的 schema 由"首次使用时建表"保证;
+#:   现在 schema 归 Alembic ⇒ 建表动作必须消失, 否则就是第二份真相源。
 _db_initialized = False
 
 
 class _ConnMgr:
     """
-    SQLite 连接管理器（进程级单例 `_conn_mgr`）
+    连接管理器（进程级单例 `_conn_mgr`）
 
-    设计:
-      1. 懒建库: 首次 connect()/ensure_db() 才建目录 + 建表（模块导入期不碰磁盘）
-      2. 路径感知: settings.SQLITE_PATH 变化时自动失效表初始化标志
-      3. 迁移: 老库缺 user_id 列时自动 ALTER TABLE 补齐
+    ⭐ 切片 5.3 后它只剩一件事：**给出一条 PG 连接**。
+
+    为什么还保留这个类（而不是让调用方直接 dbx.connect()）:
+      1. 调用点遍布全仓（api/chat.py / api/dashboard.py / ingestion 等）,
+         迁移期删符号的连带面太大 ⇒ 先让内部换实现, 让调用点零改动;
+      2. `reset_for_tests()` 仍是测试与 conftest 的调用点, 保留符号最省事。
     """
 
     def __init__(self):
-        self._conn_path: str | None = None
         self._initialized = False
 
-    def connect(self) -> sqlite3.Connection:
-        """
-        每次返回新连接 (现有调用方语义: 用完即 close).
+    def connect(self) -> dbx.Connection:
+        """取一条连接（从 PG 连接池）。
 
-        路径变化 (测试切换 SQLITE_PATH) 时自动失效表初始化标志.
+        ⚠️ 与 SQLite 时代的差别: **没有"库文件路径"这回事**了 ——
+        连接串在 settings.PG_DSN，池在 app/storage/pool.py。
         """
-        path = settings.SQLITE_PATH
-        if self._conn_path != path:
-            from pathlib import Path
-            Path(path).parent.mkdir(parents=True, exist_ok=True)
-            self._conn_path = path
-            self._initialized = False  # 新路径 → 表初始化状态失效
-        conn = sqlite3.connect(path)
-        conn.row_factory = sqlite3.Row
-        # 启用外键约束（SQLite 默认关闭，必须每个连接显式开启）
-        conn.execute("PRAGMA foreign_keys=ON")
-        return conn
+        return dbx.connect()
 
     def ensure_db(self):
-        conn = self.connect()  # 路径变化时自动失效 _initialized
-        try:
-            if self._initialized:
-                # ⚠️⚠️ 2026-12-08 修（切片 4 · 4-7）：**提前 return 这条路原来不关连接**
-            #   ⇒ `_initialized` 为真之后（也就是**第一次之后的所有调用**）
-            #   每调一次 `ensure_db()` 就漏一个连接 ⇒ `get_db()` 每次都漏
-            #   ⇒ 文件句柄被占着（Windows 上临时库因此删不掉 ⇒ 自检脚本崩在清理阶段），
-            #   进程长跑还会堆积句柄。
-            #   ⇒ 根因是「开了连接却只在一半路径上 close」⇒ 现在统一由 finally 关。
-                return
-            init_db(conn)
-            self._migrate_user_id_column(conn)
-            conn.commit()
-            self._initialized = True
-            global _db_initialized
-            _db_initialized = True
-        finally:
-            conn.close()  # Windows: 释放文件句柄, 否则测试 teardown 无法删除 tmp 库
-
-    def _migrate_user_id_column(self, conn: sqlite3.Connection):
-        """老库迁移: conversations 缺 user_id 列时补齐 (幂等)"""
-        cols = [r[1] for r in conn.execute("PRAGMA table_info(conversations)").fetchall()]
-        if cols and "user_id" not in cols:
-            conn.execute("ALTER TABLE conversations ADD COLUMN user_id TEXT")
+        """空操作: schema 由 Alembic 管（见模块 docstring 第 3 条）。"""
+        self._initialized = True
+        global _db_initialized
+        _db_initialized = True
 
     def reset_for_tests(self):
-        """测试隔离: 重置初始化标志与路径记忆"""
-        self._conn_path = None
+        """测试隔离: 清掉初始化标志（PG 侧没有"路径记忆"要清）。"""
         self._initialized = False
 
 
@@ -140,60 +116,44 @@ _conn_mgr = _ConnMgr()
 
 
 def ensure_db():
-    """确保数据库已初始化（延迟到首次使用时）"""
+    """确保数据库已初始化 —— **切片 5.3 后是空操作**。
+
+    ⚠️ 为什么保留这个符号: 调用点遍布全仓, 而"首次使用时建表"这个职责
+      已经交给 Alembic ⇒ 这里必须**什么都不做**, 而不是偷偷再建一次表。
+    """
     _conn_mgr.ensure_db()
 
 
-def get_db() -> sqlite3.Connection:
-    """获取数据库连接"""
-    ensure_db()
+def get_db() -> dbx.Connection:
+    """获取数据库连接（PG 连接池里的一条）。"""
     return _conn_mgr.connect()
 
 
-def init_db(conn: sqlite3.Connection | None = None):
-    """初始化数据库表 (conn 缺省时自建连接 — 兼容旧调用方)"""
-    own_conn = conn is None
-    conn = conn or sqlite3.connect(settings.SQLITE_PATH)
-    conn.execute("PRAGMA foreign_keys=ON")
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS conversations (
-            id TEXT PRIMARY KEY,
-            title TEXT DEFAULT '新对话',
-            user_id TEXT,
-            created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL,
-            pending_interrupt INTEGER NOT NULL DEFAULT 0
-        )
-    """)
-    # 幂等迁移: 老库无 user_id 列时 ALTER TABLE 补上
-    try:
-        conn.execute("ALTER TABLE conversations ADD COLUMN user_id TEXT")
-    except Exception:
-        pass
-    # ⭐⭐ 幂等迁移: 老库无 pending_interrupt 列时补上 (2026-10-29 · D-8)
-    #   这一列是"这条会话正挂在诊断追问上"的**唯一真相源** ——
-    #   前端靠它避开挂起会话(否则用户在别处问的问题会被吞成旧追问的回复)。
-    #   不补 ⇒ 老库升级上来直接崩(列表接口读不到列)。
-    try:
-        conn.execute(
-            "ALTER TABLE conversations ADD COLUMN pending_interrupt INTEGER NOT NULL DEFAULT 0"
-        )
-    except Exception:
-        pass
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS messages (
-            conversation_id TEXT NOT NULL,
-            id TEXT NOT NULL,
-            role TEXT NOT NULL,
-            content TEXT NOT NULL,
-            created_at TEXT NOT NULL,
-            PRIMARY KEY (conversation_id, id),
-            FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
-        )
-    """)
-    conn.commit()
-    if own_conn:
-        conn.close()
+def init_db(conn: dbx.Connection | None = None):
+    """兼容入口 —— **切片 5.3 后是空操作**。
+
+    ⚠️ 为什么保留: migrate_permissions.py 之类的老调用方仍在 import 它。
+      建表归 Alembic（0001_baseline）, 业务代码再建一次 = 第二份真相源。
+    """
+    return None
+
+
+def _now() -> str:
+    """当前时刻的 ISO 文本（**UTC**）。
+
+    ⚠️ 口径: PG 的 timestamptz 统一 UTC; 旧代码写的是**服务器本地时间**
+      (`datetime.now()`) ⇒ 迁移期统一到 UTC（与 alembic 基线的说明一致）。
+    """
+    return datetime.now(UTC).isoformat()
+
+
+def _iso(value: Any) -> Any:
+    """timestamptz → ISO 文本（保持"读出来是字符串"的形状不变）。
+
+    ⚠️ 为什么: PG 读出来是 datetime 对象, 而业务代码/前端一直按**字符串**用
+      ⇒ 这里转回文本, 免得下游多出一处类型分支（同 auth/user_repo.py::_iso）。
+    """
+    return value.isoformat() if isinstance(value, datetime) else value
 
 
 # ============================================================
@@ -247,7 +207,7 @@ def ensure_conversation(conversation_id: str, title: str = "新对话", user_id:
     ensure_db()
     conn = get_db()
     try:
-        now = datetime.now().isoformat()
+        now = _now()
         conn.execute(
             "INSERT OR IGNORE INTO conversations (id, title, user_id, created_at, updated_at) "
             "VALUES (?, ?, ?, ?, ?)",
@@ -335,10 +295,12 @@ def persist_turn(
     try:
         save_message(conversation_id, f"{msg_id}_user", "user", user_content)
         save_message(conversation_id, msg_id, "assistant", assistant_content)
-    except sqlite3.IntegrityError:
+    except dbx.IntegrityError:
         # ⭐ 会话在"查存在性"与"写消息"之间被删了 ⇒ 外键约束拦下 ⇒ 同样跳过。
         #   ⚠️ 注意 `INSERT OR IGNORE` **不吞**外键违规(实测: 只对 UNIQUE/NOT NULL/CHECK 生效),
         #     所以这里必须自己接住, 否则整条流会以 500 收场。
+        #     PG 侧同理: 适配层把它翻成 ON CONFLICT DO NOTHING, 而外键违规
+        #     (SQLSTATE 23503) 仍会抛出 ⇒ 适配层映射成 dbx.IntegrityError。
         #   不吞其它异常: 一次真正的写失败不该被当成"会话已删"。
         return False
     return True
@@ -348,7 +310,7 @@ def save_message(conversation_id: str, msg_id: str, role: str, content: str):
     """保存单条消息并更新对话时间戳"""
     conn = get_db()
     try:
-        now = datetime.now().isoformat()
+        now = _now()
         conn.execute(
             "INSERT OR IGNORE INTO messages (id, conversation_id, role, content, created_at) VALUES (?, ?, ?, ?, ?)",
             (msg_id, conversation_id, role, content, now),
@@ -381,6 +343,9 @@ def set_pending_interrupt(conversation_id: str, pending: bool):
 
     ⚠️ 会话行不存在时**不建行**: 这里只 UPDATE —— 建行是 ensure_conversation
       的职责, 免得凭空造出一条空会话(侧栏会多出"新对话")。
+
+    ⭐⭐ 切片 5.3: pending_interrupt 在 PG 里是 **boolean** ⇒ 写侧必须写
+      True/False —— 写 1/0 会被 PG 拒（integer 塞不进 boolean 列）。
     """
     if not conversation_id:
         return
@@ -389,7 +354,7 @@ def set_pending_interrupt(conversation_id: str, pending: bool):
     try:
         conn.execute(
             "UPDATE conversations SET pending_interrupt = ? WHERE id = ?",
-            (1 if pending else 0, conversation_id),
+            (bool(pending), conversation_id),
         )
         conn.commit()
     finally:
@@ -487,10 +452,13 @@ def list_conversations(
     # ⭐⭐⭐ 8-K: 搜索条件。空查询 ⇒ 完全不过滤(保持原行为)。
     #   ⚠️ 过滤条件以**参数**形式进 SQL(不拼字符串) ⇒ 注入面为零。
     #   ⚠️ **不用 f-string 拼 WHERE 片段** —— 本文件一贯的纪律(拼接形状过不了安全门禁);
-    #     三条查询(列表 / total / mine_count)里各写一遍**字面量** LIKE 子句,
-    #     且**三条的子句顺序一致**(LIKE 在前、归属在后) ⇒ 参数顺序不会写错行。
+    #     三条查询(列表 / total / mine_count)里各写一遍**字面量** ILIKE 子句,
+    #     且**三条的子句顺序一致**(ILIKE 在前、归属在后) ⇒ 参数顺序不会写错行。
     #   ⚠️⭐ 子句顺序是**被守卫钉住**的: 8-H/8-I 的变异锚点指向"归属条件所在的那一行",
     #     改顺序会让那些锚点命中 0 次或 2 次 ⇒ 变异清单自检当场报错(不是静默失效)。
+    #   ⭐⭐ 切片 5.3: 用 **ILIKE** 而不是 LIKE ——
+    #     SQLite 的 LIKE 对 ASCII **不区分大小写**, PG 的 LIKE **区分**
+    #     ⇒ 换库后不改这一处, "搜 zebrafish 就找不到 ZebraFish Report" (口径回归)。
     search_term = (q or "").strip()
     search_flag = 1 if search_term else 0
     like_pattern = _like_pattern(search_term) if search_term else ""
@@ -512,9 +480,13 @@ def list_conversations(
             FROM conversations c
             LEFT JOIN messages m ON c.id = m.conversation_id
             LEFT JOIN users u     ON c.user_id = u.id
-            WHERE (? = 0 OR c.title LIKE ? ESCAPE '\\')
+            WHERE (? = 0 OR c.title ILIKE ? ESCAPE '\\')
               AND (? = 1 OR c.user_id = ?)
-            GROUP BY c.id
+            -- ⭐⭐ 切片 5.3: GROUP BY 里**必须带上 u.username** ——
+            --   SQLite 允许"选一个没进 GROUP BY 的列"（取组内任意一行）,
+            --   PG 把它当**错误**(column must appear in the GROUP BY clause)。
+            --   带上之后分组结果**逐字不变**（u.username 由 c.user_id 唯一决定）。
+            GROUP BY c.id, u.username
             ORDER BY c.updated_at DESC
             LIMIT ? OFFSET ?
         """, (search_flag, like_pattern, admin_flag, user.id, limit, offset)).fetchall()
@@ -527,7 +499,7 @@ def list_conversations(
         #   "总数 478" 却只翻得到自己那几条。
         total = conn.execute(
             "SELECT COUNT(*) FROM conversations c "
-            "WHERE (? = 0 OR c.title LIKE ? ESCAPE '\\') "
+            "WHERE (? = 0 OR c.title ILIKE ? ESCAPE '\\') "
             "AND (? = 1 OR c.user_id = ?)",
             (search_flag, like_pattern, admin_flag, user.id),
         ).fetchone()[0]
@@ -553,7 +525,7 @@ def list_conversations(
         #     (前端原本就是"搜索中用已加载页内的命中数" ⇒ 同样是说谎, 只是范围不同)。
         mine_count = conn.execute(
             "SELECT COUNT(*) FROM conversations c "
-            "WHERE (? = 0 OR c.title LIKE ? ESCAPE '\\') "
+            "WHERE (? = 0 OR c.title ILIKE ? ESCAPE '\\') "
             "AND (? = 1 OR c.user_id = ?) AND (c.user_id IS NULL OR c.user_id = ?)",
             (search_flag, like_pattern, admin_flag, user.id, user.id),
         ).fetchone()[0]
@@ -576,14 +548,16 @@ def list_conversations(
         #     · 归属: 「缺省即自己」⇒ admin 看得见无归属的, 也算自己的;
         #     · ⭐ **别人的挂起不算** —— 横幅说的是"等**我**补充",
         #       别人的挂起会话不是等 admin 补的。
-        #   ⇒ 与 mine_count 一条 SQL 形状, 只是多一个 pending_interrupt = 1。
+        #   ⇒ 与 mine_count 一条 SQL 形状, 只是多一个 pending_interrupt = TRUE。
         #   ⚠️⭐ 8-K: 这里**故意不加**搜索条件 —— 横幅是**全局**信号
         #     ("有 N 个对话在等你补充信息"), 与当前搜索无关;
         #     且「去补充」要跳的那条**未必匹配**当前关键词 ⇒ 过滤掉反而跳不过去。
         #     ⇒ 搜索过滤的是**列表**, 横幅说的是**全局** —— 两个口径不能混。
+        #   ⭐⭐ 切片 5.3: pending_interrupt 在 PG 里是 **boolean** ⇒ 比较必须写 TRUE
+        #     （写 1 会报 "operator does not exist: boolean = integer"）。
         pending_where = (
             "WHERE (? = 1 OR c.user_id = ?) AND (c.user_id IS NULL OR c.user_id = ?) "
-            "AND c.pending_interrupt = 1"
+            "AND c.pending_interrupt = TRUE"
         )
         pending_count = conn.execute(
             f"SELECT COUNT(*) FROM conversations c {pending_where}",
@@ -605,8 +579,10 @@ def list_conversations(
                 {
                     "id": row["id"],
                     "title": row["title"],
-                    "created_at": row["created_at"],
-                    "updated_at": row["updated_at"],
+                    # ⭐ 切片 5.3: PG 的 timestamptz 读出来是 datetime ⇒ 转回 ISO 文本,
+                    #   保持"API 响应里是字符串"的形状不变（下游/前端不用加类型分支）。
+                    "created_at": _iso(row["created_at"]),
+                    "updated_at": _iso(row["updated_at"]),
                     "message_count": row["message_count"],
                     # ⭐⭐ D-8: 这条会话正挂在诊断追问上(等用户补充信息)?
                     #   前端据此**不自动选中**它 —— 否则用户在别处问的任何问题
@@ -631,8 +607,8 @@ def list_conversations(
                 {
                     "id": row["id"],
                     "title": row["title"],
-                    "created_at": row["created_at"],
-                    "updated_at": row["updated_at"],
+                    "created_at": _iso(row["created_at"]),
+                    "updated_at": _iso(row["updated_at"]),
                     "message_count": row["message_count"],
                     "pending_interrupt": True,
                     "owner_id": row["user_id"] or "",
@@ -668,10 +644,10 @@ def purge_orphan_conversations(dry_run: bool = False) -> dict:
     """删除孤儿会话及其消息。返回 {"conversations": N, "messages": M}。
 
     ⚠️ 消息**显式删除**, 不依赖 ON DELETE CASCADE:
-       级联删除要求连接开 `PRAGMA foreign_keys=ON`(虽然 _ConnMgr.connect()
-       已经开了), 但一旦某条路径用了没开 PRAGMA 的连接(比如 admin.py 的
-       `_conn()`), 级联就会静默失效 —— 删完留下一堆孤儿 messages,
-       而 messages 表自己又没有外键, 没人会发现。显式两段删除更可靠。
+       SQLite 时代级联依赖连接级 `PRAGMA foreign_keys=ON`(漏开就静默失效);
+       PG 时代外键**永远生效**, 但显式两段删除仍然保留 ——
+       判据要落在"删完 messages 真的没了"这个**效果**上, 而不是"级联应该会干活"。
+       (另: 存量库里可能有 SQLite 时代绕过外键写进去的孤儿消息。)
 
     dry_run=True 时只统计不删除 —— 清理不可逆, 先看清楚再动手。
     """
@@ -725,7 +701,7 @@ def create_conversation(
     import re
     import uuid
 
-    now = datetime.now().isoformat()
+    now = _now()
     title = req.title if req and req.title else "新对话"
 
     conv_id = None
@@ -757,7 +733,8 @@ def create_conversation(
                 return {
                     "id": conv_id,
                     "title": title,
-                    "created_at": existing["created_at"],
+                    # ⭐ 切片 5.3: 读出来的是 timestamptz ⇒ 转回 ISO 文本
+                    "created_at": _iso(existing["created_at"]),
                 }
 
         conn.execute(
@@ -797,8 +774,9 @@ def get_conversation(
         return {
             "id": conv["id"],
             "title": conv["title"],
-            "created_at": conv["created_at"],
-            "updated_at": conv["updated_at"],
+            # ⭐ 切片 5.3: timestamptz → ISO 文本（形状与 SQLite 时代一致）
+            "created_at": _iso(conv["created_at"]),
+            "updated_at": _iso(conv["updated_at"]),
             # ⭐⭐ D-8: 这条会话正挂在诊断追问上(等用户补充信息)?
             #   前端在**切换会话**时载入本详情 ⇒ 顺手把挂起态也带上,
             #   界面就能立刻知道"这条在等我" (不必等下一次刷列表)。
@@ -808,7 +786,7 @@ def get_conversation(
                     "id": msg["id"],
                     "role": msg["role"],
                     "content": msg["content"],
-                    "created_at": msg["created_at"],
+                    "created_at": _iso(msg["created_at"]),
                 }
                 for msg in messages
             ],
@@ -826,15 +804,15 @@ async def delete_conversation(
 
     ⭐⭐⭐ 8-V: 为什么必须连带删 checkpoint —— 否则"删除"只删了一半:
       会话的"删除"此前只定义在**业务库两张表**上, 而跨轮状态(checkpoint)
-      住在**另一个 SQLite 文件**里(thread_id = conversation_id) ⇒
+      住在**另一个存储**里(thread_id = conversation_id) ⇒
       删掉一条**挂起中**的会话后, 那个 thread 仍处于"挂着追问"的状态;
       此后**任何**发给这个 conversation_id 的消息都会走 Command(resume=message)
       ⇒ 用户的新问题被当成对旧追问的补充**吞掉**, 回答的是旧问题。
 
       ⚠️ 端点为什么从 `def` 改成 `async def`:
-        清 checkpoint 必须 await AsyncSqliteSaver.adelete_thread (它是异步的)
+        清 checkpoint 必须 await saver.adelete_thread (它是异步的)
         ⇒ 端点必须是 async。
-        而 sqlite3 是**同步**库 ⇒ 业务库那两行仍用 asyncio.to_thread 挪出事件循环
+        而业务库那两行是**同步**驱动 ⇒ 仍用 asyncio.to_thread 挪出事件循环
         (理由同本文件头部"为什么端点用 def"; 这里只把**必须异步**的那段留下)。
     """
     conn = get_db()
@@ -850,7 +828,7 @@ async def delete_conversation(
     finally:
         conn.close()
 
-    # ⭐ 业务库删除: 同步 sqlite3 挪出事件循环 (端点是 async, 不能直接裸调)
+    # ⭐ 业务库删除: 同步驱动挪出事件循环 (端点是 async, 不能直接裸调)
     def _delete_rows() -> None:
         conn2 = get_db()
         try:
@@ -906,7 +884,7 @@ def rename_conversation(
             raise HTTPException(status_code=404, detail="对话不存在")
         if not req.title.strip():
             raise HTTPException(status_code=422, detail="标题不能为空")
-        now = datetime.now().isoformat()
+        now = _now()
         conn.execute(
             "UPDATE conversations SET title = ?, updated_at = ? WHERE id = ?",
             (req.title.strip(), now, conversation_id),

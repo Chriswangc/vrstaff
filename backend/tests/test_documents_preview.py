@@ -29,22 +29,44 @@ from fastapi.testclient import TestClient
 
 @pytest.fixture
 def preview_client(tmp_db_path):
-    """admin 登录的 TestClient (上传时 mock 掉真正的导入流水线)."""
+    """admin 登录的 TestClient (上传时 mock 掉真正的导入流水线).
+
+    ⚠️ 切片 5.5：这里**不**走 `admin_api.seed_initial_admin()`。
+       理由: 那条路径正在被 admin.py 的迁移改写（app/api/admin.py 由
+       切片 5 的其它执行者负责），而本文件要守的性质是
+       **"文档预览端点的行为"**，不是"admin 种子怎么建" ⇒ 用例不该
+       被 admin 层的迁移细节绑住。
+       ⇒ 权限位仍由 `admin_api._ensure_tables()` 播种（系统角色
+       role_admin + 权限码），用户本身用 `app.auth.user_repo` 建。
+    """
     from app.api import admin as admin_api
     from app.auth.password import hash_password
-    from app.auth.user_repo import get_user_by_username, update_password_hash
+    from app.auth.user_repo import (
+        create_user,
+        get_user_by_username,
+        update_password_hash,
+    )
     from app.main import app
+
+    pwd = "admin123456"
     with patch("app.api.documents.run_ingest"), \
          patch("app.ingestion.ingest.run_ingest"):
         client = TestClient(app)
         admin_api._ensure_tables()
-        initial_pwd = admin_api.seed_initial_admin()
-        if initial_pwd is None:
-            user = get_user_by_username("admin")
-            update_password_hash(user["id"], hash_password("admin123456"))
-            initial_pwd = "admin123456"
+        user = get_user_by_username("admin")
+        if user is None:
+            create_user(
+                "admin",
+                hash_password(pwd),
+                role_ids=["role_admin"],
+                team_id="team_default",
+            )
+        else:
+            # 测试库是**共用**的（PG 时代不再每个用例一份临时库）
+            # ⇒ 上一轮跑过的 admin 可能存在但密码不同 ⇒ 统一重置。
+            update_password_hash(user["id"], hash_password(pwd))
         r = client.post("/api/auth/login",
-                        json={"username": "admin", "password": initial_pwd})
+                        json={"username": "admin", "password": pwd})
         assert r.status_code == 200, r.text
         token = r.json()["access_token"]
         yield client, {"Authorization": f"Bearer {token}"}
@@ -328,7 +350,7 @@ class TestPathTraversalDefense:
         from app.config import settings
         from app.ingestion.ingest import _update_doc
 
-        secret = Path(settings.SQLITE_PATH).parent.parent / "secret_outside.txt"
+        secret = Path(settings.UPLOAD_DIR).parent.parent / "secret_outside.txt"
         secret.write_text("TOP SECRET", encoding="utf-8")
 
         client, headers = preview_client

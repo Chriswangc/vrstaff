@@ -4,6 +4,9 @@
 （红: app.auth 模块尚未实现, 预期 ImportError 或断言失败）
 ================================================================
 对应规约: specs/auth-permissions-spec.md 第 1 章
+================================================================
+⭐ 切片 5.3: 存储底座是 PostgreSQL ⇒ 本文件**不再**用"临时 SQLite 库"隔离,
+   改成"造数据 → finally 删掉"（真库是共享的, 必须自己收拾干净）。
 """
 
 import os
@@ -14,23 +17,39 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 
-# ============================================================
-# Helper: 临时 SQLite 数据库
-# ============================================================
-# ⚠️ 2026-09-29: 隔离已由 conftest._isolate_sqlite 全局守卫负责, 这里**不再**
-#   自己改 config.settings.SQLITE_PATH —— conftest 会删 sys.modules 里的 app.*,
-#   patch 落在会被丢弃的旧实例上, 于是测试数据会静默写进生产库。
-#   保留本 helper 是因为既有测试用 `with ...: tmp, orig = setup_temp_db()` 的
-#   结构; 返回当前守卫路径即可, orig 恒为 None (不再需要还原)。
+@pytest.fixture(autouse=True)
+def _close_pg_pools():
+    """用例结束关掉连接池（conftest 会清 app.* ⇒ 池不会被复用）。"""
+    yield
+    from app.storage.pool import close_pools
 
-def setup_temp_db():
-    """返回 (守卫分配的临时库路径, None)。
+    close_pools()
 
-    第二个返回值保留是为了兼容既有 `with` 块里的 `orig` 变量,
-    它在本 fixture 模式下不再有还原语义。
-    """
-    from app import config
-    return config.settings.SQLITE_PATH, None
+
+# ============================================================
+# Helper: 真库（PostgreSQL）里的造数/清数
+# ============================================================
+# ⚠️ 2026-09-29: 隔离原由 conftest 的全局守卫负责, 本文件
+#   **不再**自己改任何配置字段 —— conftest 会删 sys.modules
+#   里的 app.*, patch 落在会被丢弃的旧实例上, 于是测试数据会静默写进生产库。
+# ⚠️ 切片 5.3: 底座换成 PG ⇒ "临时库文件"这个概念不存在了;
+#   隔离改成"换库"（conftest 把 PG_DSN 指到 `<生产库名>_test`）
+#   + "造完就删"（用户名固定 ⇒ 先清一次, 防上一次残留撞唯一约束）。
+
+def _cleanup_user(username: str) -> None:
+    """删掉指定用户（连带 user_roles 绑定）。"""
+    from app.storage import dbx
+
+    conn = dbx.connect()
+    try:
+        conn.execute(
+            "DELETE FROM user_roles WHERE user_id IN (SELECT id FROM users WHERE username = ?)",
+            (username,),
+        )
+        conn.execute("DELETE FROM users WHERE username = ?", (username,))
+        conn.commit()
+    finally:
+        conn.close()
 
 
 # ============================================================
@@ -113,7 +132,7 @@ def test_authenticate_success():
     from app.auth.password import hash_password
     from app.auth.providers import LocalAuthProvider
 
-    tmp_path, orig = setup_temp_db()
+    _cleanup_user("alice")
     try:
         # seed 一个用户
         from app.auth import user_repo
@@ -129,9 +148,7 @@ def test_authenticate_success():
         assert result["username"] == "alice"
         assert result["must_change_password"] is False
     finally:
-        os.unlink(tmp_path)
-        from app import config
-        config.settings.SQLITE_PATH = orig
+        _cleanup_user("alice")
 
 
 def test_authenticate_wrong_password():
@@ -139,7 +156,7 @@ def test_authenticate_wrong_password():
     from app.auth.password import hash_password
     from app.auth.providers import LocalAuthProvider
 
-    tmp_path, orig = setup_temp_db()
+    _cleanup_user("bob")
     try:
         from app.auth import user_repo
         user_repo.create_user(
@@ -152,9 +169,7 @@ def test_authenticate_wrong_password():
         result = provider.authenticate("bob", "WRONG")
         assert result is None
     finally:
-        os.unlink(tmp_path)
-        from app import config
-        config.settings.SQLITE_PATH = orig
+        _cleanup_user("bob")
 
 
 def test_authenticate_disabled_user():
@@ -162,7 +177,7 @@ def test_authenticate_disabled_user():
     from app.auth.password import hash_password
     from app.auth.providers import LocalAuthProvider
 
-    tmp_path, orig = setup_temp_db()
+    _cleanup_user("carol")
     try:
         from app.auth import user_repo
         user_repo.create_user(
@@ -176,17 +191,15 @@ def test_authenticate_disabled_user():
         result = provider.authenticate("carol", "carol-pwd")
         assert result is None
     finally:
-        os.unlink(tmp_path)
-        from app import config
-        config.settings.SQLITE_PATH = orig
+        _cleanup_user("carol")
 
 
 def test_authenticate_must_change_password_flag():
-    """must_change_password=1 时, 返回结果含 flag=True"""
+    """must_change_password=True 时, 返回结果含 flag=True"""
     from app.auth.password import hash_password
     from app.auth.providers import LocalAuthProvider
 
-    tmp_path, orig = setup_temp_db()
+    _cleanup_user("dave")
     try:
         from app.auth import user_repo
         user_repo.create_user(
@@ -201,6 +214,4 @@ def test_authenticate_must_change_password_flag():
         assert result is not None
         assert result["must_change_password"] is True
     finally:
-        os.unlink(tmp_path)
-        from app import config
-        config.settings.SQLITE_PATH = orig
+        _cleanup_user("dave")

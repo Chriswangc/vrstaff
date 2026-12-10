@@ -87,12 +87,12 @@ def _mk_task(repo, *, status="EXECUTING", title="t", parent=None, source="manual
 
 def _age_events(repo, task_id, seconds):
     """把该任务全部事件的时间戳拨回 seconds 前(制造"停滞")。"""
-    import sqlite3
-
-    from app.config import settings as cfg
+    # ⚠️ 切片 5.3: 任务域已迁到 PG ⇒ 这里不能再连 SQLite 文件,
+    #   必须走适配层(dbx.connect())连**同一个库**, 否则改的是另一个世界的数据。
+    from app.storage import dbx
 
     old = (NOW - timedelta(seconds=seconds)).isoformat()
-    conn = sqlite3.connect(cfg.SQLITE_PATH)
+    conn = dbx.connect()
     try:
         conn.execute("UPDATE task_events SET created_at = ? WHERE task_id = ?", (old, task_id))
         conn.commit()
@@ -305,12 +305,10 @@ def test_speculative_expired_cancelled_via_watchdog_scan():
     )
     normal_tid = _mk_task(repo, status="PENDING", title="普通任务")
     # 把旧投机拨回 25 小时前
-    import sqlite3
-
-    from app.config import settings as cfg
+    from app.storage import dbx
 
     old = (datetime.now(UTC) - timedelta(hours=25)).isoformat()
-    conn = sqlite3.connect(cfg.SQLITE_PATH)
+    conn = dbx.connect()
     try:
         conn.execute("UPDATE tasks SET created_at = ? WHERE task_id = ?", (old, old_tid))
         conn.commit()
@@ -345,12 +343,10 @@ def test_speculative_sweep_off_by_default():
         employee_id="it_support",
         source="speculative",
     )
-    import sqlite3
-
-    from app.config import settings as cfg
+    from app.storage import dbx
 
     old = (datetime.now(UTC) - timedelta(hours=25)).isoformat()
-    conn = sqlite3.connect(cfg.SQLITE_PATH)
+    conn = dbx.connect()
     try:
         conn.execute("UPDATE tasks SET created_at = ? WHERE task_id = ?", (old, tid))
         conn.commit()

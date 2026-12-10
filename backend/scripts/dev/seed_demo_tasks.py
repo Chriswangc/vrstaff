@@ -34,11 +34,13 @@
   不会混进用户真正派过的活。
   "此刻没有真的进程在跑"这一层由标签承担, 不伪装成真实执行。
 
-⚠️⚠️⚠️ 目标库由 **VRSTAFF_DATA_DIR** 决定, 不是 SQLITE_PATH:
-  app/config.py::Settings._derive_runtime_paths 的规则是"根一旦显式设置,
-  6 个派生路径一律重算" —— 于是**单独设 SQLITE_PATH 会被静默忽略**。
-  (实测踩过: 设了 SQLITE_PATH 指向临时文件, 结果照样写进了真实库。)
-  所以探针要用 --target-dir(它改的是根), 脚本启动时也会打印真正落笔的库路径。
+⚠️⚠️⚠️ 目标库由 **PG_DSN** 决定, 不由 VRSTAFF_DATA_DIR 决定:
+  切片 5.5 起 SQLite 整体退役 —— 业务表 / 向量表 / checkpointer 同在
+  PostgreSQL ⇒ 数据根只管**文件系统**那侧（上传目录 / 模型 / BM25 索引）,
+  数据库在**哪个库**只看 PG_DSN 的库名。
+  ⇒ --target-dir 只改文件系统那侧 ⇒ 探针要"不碰真库"必须改 PG_DSN
+    (指到 <库名>_test), 只改 --target-dir 是**碰不到**数据库的。
+  ⇒ 脚本启动时会打印真正落笔的**库名**（不回显连接串里的凭据）。
 ================================================================
 """
 
@@ -65,7 +67,8 @@ def _preparse(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--target-dir",
         default=None,
-        help="改写运行时数据根(VRSTAFF_DATA_DIR)。探针用 —— 指向临时目录就不碰真实库",
+        help="改写运行时数据根(VRSTAFF_DATA_DIR)。探针用 —— 只影响**文件系统**那侧"
+             "(上传/模型/BM25), 不影响数据库(数据库看 PG_DSN)",
     )
     return parser.parse_args(argv)
 
@@ -73,7 +76,8 @@ def _preparse(argv: list[str]) -> argparse.Namespace:
 _ARGS = _preparse(sys.argv[1:])
 
 if _ARGS.target_dir:
-    # ⭐ 改的是**根**, 不是 SQLITE_PATH —— 后者会被 _derive_runtime_paths 覆盖。
+    # ⚠️ 改的是**数据根**（文件系统那侧）。切片 5.5 之后数据库**不**由根决定
+    #   （库在 PG_DSN 里）⇒ 想不碰真库必须改 PG_DSN, 改根只搬得动文件。
     os.environ["VRSTAFF_DATA_DIR"] = _ARGS.target_dir
 
 from app.tasks import repo  # noqa: E402
@@ -227,12 +231,25 @@ def clear() -> None:
     print(f"  已删除 {n} 个 demo 任务(含其动作/事件/审批单)")
 
 
+def _target_db_name() -> str:
+    """目标库的**库名**（不回显连接串里的凭据）。
+
+    ⭐ 切片 5.5：SQLite 时代这里回显的是**文件路径**；PG 时代"库"由
+      `settings.PG_DSN` 决定 ⇒ 只取路径段（库名）⇒ 账号口令不进日志。
+    """
+    from urllib.parse import urlsplit
+
+    from app.config import settings
+
+    return urlsplit(str(settings.PG_DSN)).path.lstrip("/") or "(未知)"
+
+
 def main() -> int:
     args = _ARGS
 
-    # ⚠️ 打印真正落笔的库路径 —— 数据根是单一真相源, 光看 SQLITE_PATH
-    #   这个字段名会误判(它可能被根重算掉)。不打印 = 操作者不知道写哪儿去了。
-    print(f"目标库: {repo.settings.SQLITE_PATH}")
+    # ⚠️ 打印真正落笔的**库** —— 数据根只管文件系统, 数据库由 PG_DSN 决定。
+    #   只回显**库名**, 不回显连接串（里面有账号口令 ⇒ 打印 = 泄进日志）。
+    print(f"目标库: {_target_db_name()}")
 
     if args.dry_run:
         print("dry-run: 将种入 4 个任务 (it_support×2 / hr_assistant×2)")
@@ -240,11 +257,9 @@ def main() -> int:
         print("         「等审批」这一态种不出来: 当前包只有 READ 档工具, 没有 EXTERNAL 档动作")
         return 0
 
-    # ⚠️ SQLite **不建中间目录** —— 指向一个全新的数据根时,
-    #   sqlite/conversations.db 的父目录不存在, connect 直接报
-    #   "unable to open database file"。这在 --target-dir 探针时必现。
-    db_parent = Path(repo.settings.SQLITE_PATH).parent
-    db_parent.mkdir(parents=True, exist_ok=True)
+    # ⚠️ 切片 5.5：SQLite 整体退役 ⇒ **没有"库的父目录"要建**。
+    #   库由 PG 服务端持有（建库 / 迁移归 Alembic）, 客户端这边只有一条连接串
+    #   ⇒ 旧版那句 `mkdir(parents=True)` 留着只会让人以为"建目录 = 建库"。
 
     repo.ensure_schema()
 

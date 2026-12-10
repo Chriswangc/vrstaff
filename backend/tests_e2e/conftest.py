@@ -12,24 +12,25 @@ tests_e2e/conftest.py — 端到端真实进程测试基础设施
    (随机空闲端口), 用 httpx 打真实 HTTP。main.py 的 lifespan、CORS、
    路由注册顺序、SSE 真流式全部在环 —— 这些正是进程内测试永远验不到、
    而 2026-10-01 验证报告里连环断裂的那一层。
-2. 数据绝对隔离 —— SQLITE_PATH/UPLOAD_DIR/CHECKPOINT_DB_PATH/
-   BM25_INDEX_PATH 全部指向 pytest 临时目录。本项目曾发生测试写生产库
+2. 数据绝对隔离 —— ⭐ 切片 5 起数据库隔离靠 **换库**（`PG_DSN` 指向
+   `<生产库名>_e2e`，单测用 `<生产库名>_test`，两者也互相分开）；
+   UPLOAD_DIR / BM25_INDEX_PATH 仍指向 pytest 临时目录。本项目曾发生测试写生产库
    的事故 (AGENTS.md §21/§23), E2E 起的是完整 app, 隔离必须比单元测试更严。
 3. 降级开关全部显式关闭 —— WEKNORA_ENABLED=false (不碰外部知识库)、
    TASK_SCHEDULER_ENABLED=false (巡检由用例手动驱动, 时序确定)、
    VRSTAFF_DISABLE_MODEL_WARMUP=1 (不加载 4.5GB 本地模型, 启动秒级)。
-   Neo4j/Milvus 不在环: /api/health 报 degraded 而非 5xx, 这本身就是一个
+   Neo4j 不在环: /api/health 报 degraded 而非 5xx, 这本身就是一个
    被断言的降级行为 (约定 #14: 降级必须可观测)。
-4. ⭐ **两个进程, 一套路径** —— E2E 同时跑着两个进程:
+4. ⭐ **两个进程, 一套环境** —— E2E 同时跑着两个进程:
    被测进程(uvicorn 子进程, env 由本文件注入) 与 测试进程(pytest 本体,
-   env 来自 .env / 调用方环境)。两者对"数据文件在哪"的认知**可能不同**。
+   env 来自 .env / 调用方环境)。两者对"数据在哪"的认知**可能不同**。
    本目录已经因此踩过两次:
      · SQLite: 用例用自己进程的 settings.SQLITE_PATH 改库 → 改到**生产库**去
      · BM25:   用例用自己进程的 settings.BM25_INDEX_PATH 读索引 → 读到
        **生产索引**(假绿: 断言过了, 但验的根本不是被测进程写的那份),
        或读到不存在的路径(直接 FileNotFoundError 红)。
-   ⇒ 规矩: **凡是要读写"被测进程写出的文件", 一律用 e2e_server fixture
-   暴露出来的权威路径**(bm25_index_path / sqlite_path / ...),
+   ⇒ 规矩: **凡是要读写"被测进程写出的东西", 一律用 e2e_server fixture
+   暴露出来的权威值**(bm25_index_path / pg_db / ...),
    不许用自己进程的 settings.*。守卫:
    backend/tests/test_e2e_path_isolation_guard.py
 
@@ -82,6 +83,8 @@ load_dotenv(BACKEND_ROOT / ".env")
 #: 共用**同一份**算路径 / 造 env 的代码 ⇒ 两份不会漂。
 from tests_e2e._isolated_server import (  # noqa: E402
     build_server_env,
+    e2e_pg_dsn,
+    ensure_e2e_database,
     free_port,
     link_real_models,
     make_isolated_paths,
@@ -289,8 +292,16 @@ def e2e_server(tmp_path_factory, fake_llm):
     # 所以**权威路径由本 fixture 产出并显式暴露**(bm25_index_path 等),
     # 测试一律从 server 命名空间取, 不再从自己进程的 settings 取。
     bm25_index = paths["bm25_index_path"]
-    sqlite_path = paths["sqlite_path"]
-    checkpoint_db = paths["checkpoint_db_path"]
+
+    # ⭐ 切片 5：E2E 的**数据库隔离** = 换库（不是换路径）。
+    #   E2E 专用库名 = <生产库名>_e2e（与单测的 `_test` 也分开 ⇒ 互不踩踏）。
+    #   ⚠️ 必须在起进程**之前**备好库（建库 + Alembic 迁移），否则子进程
+    #     第一句查询就炸 —— 而炸的方式是"连上生产库"（更糟）。
+    e2e_dsn = e2e_pg_dsn()
+    # ⭐ reset=True = 每轮**从空库开始**（切片 5 实测踩到）:
+    #   admin 种子是"已存在就跳过"（生产该有的行为）⇒ 上一轮留下的 admin
+    #   带着**上一轮的随机密码** ⇒ 本轮登录 401 ⇒ 症状是"服务不可用"。
+    ensure_e2e_database(e2e_dsn, reset=True)
 
     # ⭐ 把真实模型目录挂进隔离数据根(只读链接) —— 与浏览器级 E2E 同一套路。
     #   拿不到就退化成"向量路不可用"(快速降级), 绝不猜路径。
@@ -383,8 +394,9 @@ def e2e_server(tmp_path_factory, fake_llm):
         # ⭐ 权威路径: 被测进程实际写在哪, 测试就读哪。
         #   用例**必须**从这里取, 不许用自己进程的 settings.*(两个进程两个环境)。
         bm25_index_path=str(bm25_index),
-        sqlite_path=str(sqlite_path),
-        checkpoint_db_path=str(checkpoint_db),
+        # ⭐ 切片 5：数据库隔离靠**库名**（`PG_DSN`），不靠路径。
+        #   ⇒ 这里暴露的是 E2E 专用库的**库名**（凭据不回显）。
+        pg_db=e2e_dsn.split("/")[-1].split("?")[0],
         upload_dir=str(upload_dir),
         # ⭐ 包自带写工具的状态文件（效果层证据源）—— 用例从这里取权威路径。
         ticket_state_path=str(env["VRSTAFF_TICKET_STATE_FILE"]),

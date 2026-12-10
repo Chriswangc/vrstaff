@@ -13,12 +13,10 @@ Public API:
 """
 
 import json
-import sqlite3
 
 from fastapi import APIRouter, Depends
 
 from app.api.deps import UserContext, get_current_user
-from app.config import settings
 from app.observability.tracer import (
     aggregate_llm_cost,
     aggregate_traces,
@@ -51,8 +49,9 @@ def redact_thread_ids(traces: list[dict], may_see: bool) -> list[dict]:
 
 
 def _run_spans(run_id: str) -> list[dict]:
-    conn = sqlite3.connect(settings.SQLITE_PATH)
-    conn.row_factory = sqlite3.Row
+    from app.storage import dbx
+
+    conn = dbx.connect()
     try:
         rows = conn.execute(
             "SELECT kind, name, duration_ms, status, tokens_in, tokens_out, meta, created_at"

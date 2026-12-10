@@ -112,11 +112,10 @@ def test_cache_holds_value_within_ttl():
     #   缓存是读路径的, 只有读过才有得缓存）
     assert settings_store.is_switch_enabled("super_agent.context_budget") is True
     # 直接改库（绕过 set_switch 的缓存失效）→ TTL 窗口内仍读缓存旧值
-    import sqlite3
+    # ⭐ 切片 5.3: 存储底座是 PostgreSQL ⇒ 直连走适配层（app.storage.dbx）
+    from app.storage import dbx
 
-    from app.config import settings as cfg
-
-    conn = sqlite3.connect(cfg.SQLITE_PATH)
+    conn = dbx.connect()
     try:
         conn.execute(
             "UPDATE app_settings SET value='false' WHERE key='super_agent.context_budget'"

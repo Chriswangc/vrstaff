@@ -23,8 +23,7 @@ RBAC 角色 → 权限聚合
 ================================================================
 """
 
-import sqlite3
-from pathlib import Path
+from app.storage import dbx
 
 # 系统角色权限矩阵 (SPEC 1.3 节种子数据 + Slice 6 的数字员工权限位)
 _SYSTEM_ROLE_PERMS: dict = {
@@ -122,19 +121,13 @@ def _db_role_permissions(role_ref: str) -> set[str] | None:
     """自定义角色 → role_permissions 表里的权限码集合.
 
     返回 None 表示"这个角色在库里查不到 / 表不可用" —— 调用方据此走兜底。
-    ⭐ 系统角色在库里也会被查到 (is_system=1), 此时返回**代码常量**,
+    ⭐ 系统角色在库里也会被查到 (is_system=TRUE), 此时返回**代码常量**,
     与系统角色的真相源保持一致 (表里的历史行不参与鉴权)。
     """
-    from app import config
-
-    db_path = str(config.settings.SQLITE_PATH)
-    # ⚠️ sqlite3.connect 对不存在的路径会**创建**一个空库文件 ——
-    #   单元测试 / 首次启动时那是一次意料之外的写盘, 这里挡掉。
-    if not Path(db_path).exists():
-        return None
     try:
-        conn = sqlite3.connect(db_path)
-    except sqlite3.Error:
+        conn = dbx.connect()
+    except dbx.DBError:
+        # ⭐ 库不可用 ⇒ 走兜底(空权限), 不把请求打成 500。
         return None
     try:
         row = conn.execute(
@@ -144,6 +137,8 @@ def _db_role_permissions(role_ref: str) -> set[str] | None:
         if row is None:
             return None
         role_id, role_name, is_system = row
+        # ⚠️ PG 里 is_system 是 boolean ⇒ 读出来就是 True/False（SQLite 时代是 1/0，
+        #   两者在真值判断上等价 ⇒ 语义不变）。
         if is_system:
             return system_role_permissions(role_name)
         rows = conn.execute(
@@ -153,7 +148,8 @@ def _db_role_permissions(role_ref: str) -> set[str] | None:
             (role_id,),
         ).fetchall()
         return {r[0] for r in rows}
-    except sqlite3.Error:
+    except dbx.DBError:
+        # ⭐ 表不存在 / 库不可达 ⇒ 同样走兜底, 不抛给请求层。
         return None
     finally:
         conn.close()

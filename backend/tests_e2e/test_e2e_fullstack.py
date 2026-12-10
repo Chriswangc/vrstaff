@@ -1,33 +1,35 @@
 """
 ================================================================
-test_e2e_fullstack.py — 全真链路端到端（Milvus + Neo4j 在环）
+test_e2e_fullstack.py — 全真链路端到端（PostgreSQL/pgvector + Neo4j 在环）
 ================================================================
 
-级别: E2E (marker=e2e + fullstack: **需要 Docker 里的 Milvus/Neo4j**)
-对应 SPEC: docs/e2e-testing.md §7 第 4 项「Milvus/Neo4j 在环全真链路」
+级别: E2E (marker=e2e + fullstack: **需要 Docker 里的 PostgreSQL/pgvector 与 Neo4j**)
+对应 SPEC: docs/e2e-testing.md §7 第 4 项「PostgreSQL/Neo4j 在环全真链路」
 
 ⭐ 为什么这条链路单独一档, 而不是并进 tests_e2e:
    tests_e2e 那一套的全部前提是**没有外部依赖** —— conftest 关掉 WeKnora、
    跳过模型预热, /api/health 报 degraded 而非 5xx, 于是它能在 CI 上稳定跑。
    而本文件要验的恰恰是"依赖**在**的时候链路通不通":
-     上传 → 摄取 → 分块 → 向量化(真 bge-m3) → Milvus → 混合检索 →
+     上传 → 摄取 → 分块 → 向量化(真 bge-m3) → **PG 的 chunks 表** → 混合检索 →
      对话 SSE 下发 sources → 引用溯源非空
    这些在 tests_e2e 里全都表现为"降级但 200", 一个断言都抓不到。
 
 ⚠️ 隔离纪律与 tests_e2e 相同, 但有一条**故意不同**:
-   SQLite/上传/BM25 仍然指向临时目录(**绝不碰生产数据**),
-   而 Milvus / Neo4j **连的是开发那套容器** —— 所以:
-     · 只**读**检索侧(Milvus collection 会被真写入, 用 run_id 前缀隔离)
-     · 绝不删 collection / 绝不写 Neo4j
+   上传目录 / BM25 索引仍然指向临时目录(**绝不碰生产数据**),
+   而数据库隔离靠**换库**(切片 5: `PG_DSN` 指向 `<生产库名>_e2e`,
+   每轮 E2E **先删再建**) —— 所以:
+     · chunk 会被**真写入** E2E 库的 `chunks` 表(用 run_id 前缀隔离断言对象)
+     · 用例只查**本轮那个 E2E 库**(DSN 现算 + 与被测进程对账, 见 _e2e_dsn)
      · 文档用带随机 run_id 的**罕见关键词**, 断言只认自己那条
    这样既能验真链路, 又不会踩到别人正在用的数据。
+   ⛔ Milvus 已退役（切片 5.2）: 向量块不再落在 Milvus, 而在 PG 的 `chunks` 表。
 
 运行方式:
-    docker compose -f docker/docker-compose.yml up -d milvus neo4j
+    docker compose -f docker/docker-compose.yml up -d postgres neo4j
     cd backend && pytest tests_e2e/test_e2e_fullstack.py -v
     # 或者按成本分档(见 Makefile): test-e2e-full / test-e2e-full-slow
 
-    无 Docker 时: 整个文件 skip(见 conftest 的 marker 处理), 不算失败。
+    无 Docker 时: 整个文件 skip(见 require_fullstack fixture), 不算失败。
 
 ⚠️ 跑慢子集(`make test-e2e-full-slow`)前确认**机器是闲的**: 这几条要做
    真实摄取, 冷加载 bge-m3 实测 20.3s + 首次推理 10.7s ≈ 31s, 只占 ~1.2GB
@@ -49,13 +51,43 @@ pytestmark = [pytest.mark.e2e, pytest.mark.fullstack]
 # 前置: 依赖是否在环
 # ============================================================
 
-def _milvus_reachable() -> bool:
-    try:
-        import socket
+def _e2e_dsn(e2e_server) -> str:
+    """E2E 专用库的 DSN —— **现算 + 与被测进程对账**, 绝不连生产库。
 
-        with socket.create_connection((os.getenv("MILVUS_HOST", "localhost"), 19530), timeout=3):
-            return True
-    except OSError:
+    ⛔ 为什么不能直接抄 `os.environ["PG_DSN"]`:
+       E2E 是**两个进程** —— 被测的 uvicorn 子进程(env 由 conftest 注入, 指向
+       `<生产库名>_e2e`) 与 pytest 本体(env 来自 backend/.env, 仍指向**生产库**)。
+       ⇒ 抄 .env 的 DSN = 把"查 chunk 行数"打到生产库上。
+       ⇒ 这里用**子进程用的同一个函数**(`tests_e2e._isolated_server.e2e_pg_dsn`)
+       现算, 并与 `e2e_server.pg_db` 对账 —— 对不上就拒连(宁可红, 不碰别的库)。
+    """
+    from tests_e2e._isolated_server import e2e_pg_dsn
+
+    dsn = e2e_pg_dsn()
+    db_name = dsn.split("/")[-1].split("?")[0]
+    assert db_name == e2e_server.pg_db, (
+        f"算出的 E2E 库名 {db_name!r} 与被测进程用的 {e2e_server.pg_db!r} 不一致 —— "
+        f"拒绝连接(防的是把这次查询打到别的库上)"
+    )
+    return dsn
+
+
+def _pg_reachable(dsn: str) -> bool:
+    """PG（pgvector 所在库）是否真的在环。
+
+    ⭐ 为什么探的是**具体库 + 具体表**而不是"端口通不通":
+       端口通 ≠ 能查 `chunks` 表（E2E 库没建 / Alembic 迁移没跑 ⇒ 表不存在）。
+       ⇒ 这里真的执行一次 SELECT —— 端口通但表不存在同样算"不在环"。
+    """
+    try:
+        import psycopg
+
+        with psycopg.connect(dsn, connect_timeout=5) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT 1 FROM chunks LIMIT 1")
+                cur.fetchall()
+        return True
+    except Exception:  # noqa: BLE001 —— 探测失败一律当作"不在环"(不猜)
         return False
 
 
@@ -92,21 +124,23 @@ def _neo4j_reachable() -> bool:
 
 
 @pytest.fixture(scope="module", autouse=True)
-def require_fullstack():
+def require_fullstack(e2e_server):
     """依赖不在环就整档 skip —— 而不是让用例红。
 
     ⚠️ skip 要说清"缺什么": 否则 CI 上看到一堆 skip 会以为"这些用例
     没人写", 实际是没起容器。让人一眼知道该怎么让它跑起来。
     """
     missing = []
-    if not _milvus_reachable():
-        missing.append("Milvus(:19530)")
+    dsn = _e2e_dsn(e2e_server)
+    db_name = dsn.split("/")[-1].split("?")[0]
+    if not _pg_reachable(dsn):
+        missing.append(f"PostgreSQL/pgvector(库 {db_name})")
     if not _neo4j_reachable():
         missing.append(f"Neo4j(:{_neo4j_port()})")
     if missing:
         pytest.skip(
             f"全真链路需要 Docker 依赖, 缺: {', '.join(missing)}。"
-            f"启动: docker compose -f docker/docker-compose.yml up -d milvus neo4j"
+            f"启动: docker compose -f docker/docker-compose.yml up -d postgres neo4j"
         )
 
 
@@ -131,7 +165,7 @@ _INGEST_TIMEOUT_S = 900.0
 #:
 #: ⚠️ 必须按 **stage 文本**判, 不能按 progress: ingest.py 在
 #:   `向量化 0/N` 之后直到 add_documents 返回才写下一条, 而
-#:   add_documents 里串着 嵌向量 → Milvus insert → flush 三步,
+#:   add_documents 里串着 嵌向量 → **PG 写 chunks 表并提交事务** 两步,
 #:   progress 全程都是 20。stage 才是真正会动的那个字段
 #:   (LLM 抽取阶段是 `LLM 抽取 i/N 块`, 会逐块变)。
 _INGEST_STALL_S = 300.0
@@ -186,11 +220,55 @@ def _wait_for_ingest(
 
 
 # ============================================================
+# 查 PG 的 chunks 表（切片 5: 向量块从 Milvus 迁到 PG/pgvector）
+# ============================================================
+
+def _active_pack_id() -> str:
+    """被测进程的**激活包 id**（向量命名空间的那一半）。
+
+    ⭐ 为什么向产品要而不是自己拼:
+      · 切片 5 之后向量块的定位键是 **(pack_id, collection)** 复合键
+        （`app/storage/ports.py` 的 `COLLECTIONS` 与 `app/retrieval/vector_store.py`
+        的读写口径都是这么写的）⇒ pack_id 拼错就是查错命名空间;
+      · 包 id 由 loader 强制"清单 id == 目录名" ⇒ 用产品的解析入口
+        (`app.packs.runtime.active_pack_id`) 拿到的就是被测进程那一份
+        （两个进程读**同一份 env** ⇒ 解析结果必然一致）。
+    """
+    from app.packs.runtime import active_pack_id
+
+    return active_pack_id()
+
+
+def _count_user_chunks(dsn: str, doc_id: str) -> int:
+    """PG `chunks` 表里属于这份文档的块数。
+
+    定位口径 = 摄取侧的写入口径（`app/ingestion/ingest.py`）:
+      · collection = `user_documents` —— **摄取管线独占**的那一类语料
+        （包自带知识在 `documents`, FAQ 在 `faqs` ⇒ 不该被这条断言算进去）
+      · pack_id = 激活包（见 _active_pack_id）
+      · doc_id = 上传接口返回的那份文档
+    ⚠️ 参数化查询（不拼字符串）: doc_id 虽是接口给的, 但仍不进 SQL 字面量。
+    """
+    import psycopg
+    from app.storage.ports import COLLECTION_USER_DOCUMENTS
+
+    with psycopg.connect(dsn, connect_timeout=10) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT count(*) FROM chunks "
+                "WHERE pack_id = %s AND collection = %s AND doc_id = %s",
+                (_active_pack_id(), COLLECTION_USER_DOCUMENTS, doc_id),
+            )
+            row = cur.fetchone()
+    return int(row[0]) if row else 0
+
+
+# ============================================================
 # 用例
 # ============================================================
 
 #: 这份文档的内容用罕见词, 保证断言只可能命中自己刚上传的那条,
-#: 不受 Milvus 里已有数据干扰(run_id 每次不同)。
+#: 不受库里已有数据干扰(run_id 每次不同)。
 _DOC_TEMPLATE = """# 检索探针文档 {run_id}
 
 故障代号: ZQ{run_id}-7731
@@ -207,11 +285,15 @@ _DOC_TEMPLATE = """# 检索探针文档 {run_id}
 def test_health_reports_connected_when_dependencies_up(admin_client):
     """依赖在环时 /api/health 必须说 connected —— 降级必须可观测(约定 #14)。
 
-    这条同时是"我确实连上了真 Milvus"的证据: tests_e2e 里它恒为 degraded,
+    这条同时是"我确实连上了真 PG/pgvector"的证据: tests_e2e 里它恒为 degraded,
     两者对照就知道在环档位真的生效了。
+
+    ⚠️ 字段名跟着实现走: 切片 5.5 起健康报告里的向量库项叫 **"postgres"**
+       （"milvus" 这个名字随 Milvus 退役一起退休）⇒ 断言必须用现名,
+       否则这条会永远红, 而且红得**看不出**是"字段改名"还是"依赖没在环"。
     """
     body = admin_client.get("/api/health").json()
-    assert body["milvus"] == "connected", f"Milvus 未在环: {body}"
+    assert body["postgres"] == "connected", f"PostgreSQL/pgvector 未在环: {body}"
     assert body["neo4j"] == "connected", f"Neo4j 未在环: {body}"
     assert body["status"] == "healthy", body
 
@@ -247,7 +329,7 @@ def test_upload_ingests_and_becomes_retrievable(admin_client, e2e_server):
     assert item.get("chunk_count", 0) > 0, f"未产出任何分块: {item}"
 
     # ⭐ 真检索: 问一个只有这份文档能回答的问题, 看 sources 里有没有它。
-    #   这一步同时穿过: 向量嵌入 → Milvus → 混合检索 → RRF → rerank → sources。
+    #   这一步同时穿过: 向量嵌入 → **PG 的 chunks 表** → 混合检索 → RRF → rerank → sources。
     #
     #   ⚠️⚠️ 提问必须**明确指向知识库**, 否则会被判成闲聊而短路:
     #     2026-10-10 实测: "故障代号 ZQ-xxx 应该怎么处理?" 被路由到
@@ -255,7 +337,7 @@ def test_upload_ingests_and_becomes_retrievable(admin_client, e2e_server):
     #     [intent_recognition, general_conversation, safety_compliance,
     #      answer_fusion] —— **压根没有检索节点**, 于是永远没有 sources。
     #     而那种失败看起来像"检索链路没跑通", 会把人引向错误的方向
-    #     (去查 Milvus / 向量库), 真因只是问题没问对。
+    #     (去查向量库 / PG 的 chunks 表), 真因只是问题没问对。
     #   断言里因此带上 steps 列表: 有没有检索节点一眼可见。
     conv_id = f"probe_conv_{run_id}"
     events = admin_client.sse(
@@ -270,7 +352,7 @@ def test_upload_ingests_and_becomes_retrievable(admin_client, e2e_server):
 
     sources_events = [e for e in events if e.get("type") == "sources"]
     # ⭐ 失败时把**完整事件流**打出来: "无 sources" 有好几种病因
-    #   (检索真的空 / 没派到检索节点 / 权限过滤掉 / 摄取没写进 Milvus),
+    #   (检索真的空 / 没派到检索节点 / 权限过滤掉 / 摄取没写进 PG 的 chunks 表),
     #   而它们在断言处看起来一模一样。事件序列能一眼区分:
     #   有 retrieval step = 检索跑过了但没结果; 没有 = 压根没进检索节点。
     assert sources_events, (
@@ -295,7 +377,7 @@ def test_upload_ingests_and_becomes_retrievable(admin_client, e2e_server):
     matched = [s for s in all_sources if run_id in (s.get("title") or "")]
     assert matched, (
         f"检索结果里没有本次上传的文档(run_id={run_id}) —— "
-        f"可能没写进 Milvus, 或检索没召回。"
+        f"可能没写进 PG 的 chunks 表, 或检索没召回。"
         f"实际来源: {[s.get('title') for s in all_sources]}"
     )
 
@@ -314,7 +396,7 @@ def test_upload_rejects_unsupported_type(admin_client):
 
 
 def test_document_delete_actually_removes_its_chunks(admin_client, e2e_server):
-    """⭐ 删除必须**真的删掉**向量块, 而不是只删 SQLite 记录。
+    """⭐ 删除必须**真的删掉**向量块, 而不是只删文档记录。
 
     2026-10-10 修掉的两个缺陷都会让这条红:
       · `delete_by_where` 的 where 条件恒 0 行(metadata 存 JSON 串) → 孤儿块
@@ -322,13 +404,14 @@ def test_document_delete_actually_removes_its_chunks(admin_client, e2e_server):
     症状都是"文档明明删了却还能搜到, 且没有任何报错"
     (ingest.py 的注释其实早就预警过这句)。
 
-    断言方式**不看 row_count**: 实测删除后 row_count 不降(Milvus 统计滞后),
-    但目标数据立刻查不到 —— 用错指标会去"修"一个不存在的问题。
-    这里直接查 Milvus: 该 doc_id 的 chunk 还剩几行。
+    断言方式: 直接查 **PG 的 `chunks` 表** —— 该 doc_id 的 chunk 还剩几行。
+    ⭐ 切片 5 之后判据从 Milvus 迁到 PG: Milvus 时代"删完 row_count 不降"
+       (统计滞后)⇒ 当时只能改查"目标数据还在不在"; PG 里**事务提交即见**
+       ⇒ 行数直接降 ⇒ 这里直接数行数, 判据更硬。
+       ⚠️ 数的仍是"**这一个 doc_id 的行**", 不是全集 —— 全集里还有别的文档的块
+       (FAQ / 包自带知识 / 别的用例上传的探针)。
     """
     import uuid as _uuid
-
-    from pymilvus import MilvusClient
 
     run_id = _uuid.uuid4().hex[:8]
     content = _DOC_TEMPLATE.format(run_id=run_id)
@@ -347,35 +430,28 @@ def test_document_delete_actually_removes_its_chunks(admin_client, e2e_server):
     assert item.get("status") != "error", item
     assert item.get("chunk_count", 0) > 0, f"未产出分块, 无从验证删除: {item}"
 
-    # 直接查 Milvus: 删除前该 doc 有几行
-    client = MilvusClient(uri=f"http://{os.getenv('MILVUS_HOST', 'localhost')}:19530")
-    expr = f'doc_id == "{doc_id}"'
+    # 直接查 PG 的 chunks 表: 删除前该 doc 有几行
+    dsn = _e2e_dsn(e2e_server)
 
-    def chunks_left() -> int:
-        try:
-            return len(client.query("documents", filter=expr, output_fields=["id"], limit=50))
-        except Exception:  # noqa: BLE001
-            return -1
-
-    before = chunks_left()
+    before = _count_user_chunks(dsn, doc_id)
     assert before > 0, (
-        f"摄取完成后 Milvus 里查不到 {doc_id} 的任何 chunk —— "
-        f"说明写入侧的动态列没生效(上传时也该红)"
+        f"摄取完成后 PG 的 chunks 表里查不到 {doc_id} 的任何 chunk —— "
+        f"说明写入侧的定位键(pack_id/collection/doc_id)没对上(上传时也该红)"
     )
 
     # 走真实删除 API
     resp = admin_client.delete(f"/api/documents/{doc_id}")
     assert resp.status_code == 200, f"删除失败: {resp.status_code} {resp.text}"
 
-    after = chunks_left()
+    after = _count_user_chunks(dsn, doc_id)
     assert after == 0, (
-        f"删除后 Milvus 里还剩 {after} 个 chunk —— 孤儿块(文档删了却仍能搜到)。"
+        f"删除后 PG 的 chunks 表里还剩 {after} 个 chunk —— 孤儿块(文档删了却仍能搜到)。"
         f"删除前 {before} 行。doc_id={doc_id}"
     )
 
-    # SQLite 侧也不该再有这条记录
+    # 文档记录侧也不该再有这条(切片 5: 业务表也在 PG 里)
     assert admin_client.get(f"/api/documents/{doc_id}").status_code == 404, (
-        "删除后仍能查到文档记录(SQLite 侧没删干净)"
+        "删除后仍能查到文档记录(documents 表侧没删干净)"
     )
 
 
@@ -416,7 +492,7 @@ def test_confidential_doc_not_retrievable_by_viewer(admin_client, make_user, e2e
     assert item.get("chunk_count", 0) > 0, item
 
     # ⚠️ 用**真实 API** 改密级(PUT /api/documents/{id}/permissions),
-    #   不直接改 SQLite。
+    #   不直接改库(切片 5 起业务表也在 PG 里, 但**仍然**只走 API —— 见下)。
     #
     #   第一版这里是 `sqlite3.connect(app.config.settings.SQLITE_PATH)`,
     #   结果改的是**生产库**(D:/vrstaff-data/...) —— pytest 进程读 .env,
@@ -459,7 +535,7 @@ def test_confidential_doc_not_retrievable_by_viewer(admin_client, make_user, e2e
 
     assert can_see(admin_client), (
         f"admin(admin 有全部密级权限) 都搜不到 internal 文档 {doc_id} —— "
-        f"过滤条件本身失效(白名单推给了 Milvus 但没匹配上)"
+        f"过滤条件本身失效(白名单推给了向量库但没匹配上)"
     )
 
     editor, _info = make_user("role_editor")
@@ -521,12 +597,14 @@ def _pick_index_term(idx) -> str:
 def test_bm25_keyword_path_is_reachable_after_ingest(admin_client, e2e_server):
     """⭐ BM25 关键词路必须能命中, 且**索引非空**。
 
-    为什么单列一条: 向量路和 BM25 路是**两套独立机制**, 前者走 Milvus,
+    为什么单列一条: 向量路和 BM25 路是**两套独立机制**, 前者走 PG 的 chunks 表,
     后者走本地索引文件(BM25_INDEX_PATH)。它们会**各自静默失效** ——
     而症状都是"搜不到", 很容易被当成同一个问题。
 
     2026-10-10 修过两处正好打在这条路上:
       · delete 后没 flush → 删掉的块还能被 BM25 读到(已由删除用例守住)
+        —— ⚠️ 这是 **Milvus 时代**的症状(insert 是异步的, 必须 flush 才可见);
+        PG 里事务提交即见, 但"删了却还能读到"这一族**故障形态**没变, 仍要守
       · 重建时读回 0 条会用空索引**覆盖**已有索引 → 关键词路彻底失效且
         不报错(由 test_ingest_bm25_rebuild_guard 守住)
 
@@ -622,7 +700,7 @@ def test_failed_ingest_does_not_overwrite_existing_bm25(admin_client, e2e_server
     """⭐ 摄取重建 BM25 时若读回 0 条, 必须**中止并保留原索引**。
 
     ⚠️ 这条与 `tests/test_ingest_bm25_rebuild_guard.py`(进程内) 的分工:
-      · 那是**单元**层: mock 掉 Milvus, 验 `_rebuild_bm25` 的分支
+      · 那是**单元**层: mock 掉向量存储, 验 `_rebuild_bm25` 的分支
       · 这是**真实链路**: 真上传一份文档 → 摄取会重建索引 → 再确认
         重建后的索引仍然非空, 且仍能检索到文档
 

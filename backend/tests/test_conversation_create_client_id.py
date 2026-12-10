@@ -31,9 +31,15 @@ from fastapi.testclient import TestClient
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+# ⚠️ 这两行是**夹具注册**, 不是无用 import（pytest 只认测试模块命名空间里的夹具）
+from tests._conv_pg import _isolate_conv_pg, conv_pg_dsn  # noqa: F401
+
+# ⚠️ 种子助手直连 PG（SQLite 时代的 admin_api._conn() 写在别的库里 ⇒ 鉴权查不到人）
+from tests._conv_pg import seed_user as _seed_user
+
 
 @pytest.fixture
-def conv_client(tmp_db_path):
+def conv_client():
     """最小 FastAPI 子应用, 仅挂 conversation 路由."""
     from app.api import conversation as conversation_api
 
@@ -44,33 +50,6 @@ def conv_client(tmp_db_path):
     app.include_router(conversation_api.router)
     with TestClient(app) as client:
         yield client
-
-
-def _seed_user(username: str, roles: list[str]) -> str:
-    """建用户行并返回 id (与 test_conversation_pagination.py 同款做法)."""
-    import uuid
-
-    from app.api import admin as admin_api
-
-    admin_api._ensure_tables()
-    uid = f"user_{uuid.uuid4().hex[:12]}"
-    conn = admin_api._conn()
-    try:
-        conn.execute(
-            "INSERT INTO users (id, username, password_hash, must_change_password, "
-            "status, team_id, created_at, updated_at) "
-            "VALUES (?, ?, ?, 0, 'active', ?, ?, ?)",
-            (uid, username, "x", "team_default", "2026-01-01T00:00:00", "2026-01-01T00:00:00"),
-        )
-        for role_id in roles:
-            conn.execute(
-                "INSERT OR IGNORE INTO user_roles (user_id, role_id) VALUES (?, ?)",
-                (uid, role_id),
-            )
-        conn.commit()
-    finally:
-        conn.close()
-    return uid
 
 
 def _token(user_id: str, username: str, roles: list[str]) -> str:
@@ -95,7 +74,7 @@ def _conv_row(cid: str):
 # 1. 客户端指定 id
 # ============================================================
 
-def test_create_with_client_id_uses_that_id(conv_client, tmp_db_path):
+def test_create_with_client_id_uses_that_id(conv_client):
     """⭐ 前端本地生成的 id 必须原样成为后端的 id —— 否则草稿与真会话对不上."""
     uid = _seed_user("cc_owner", ["admin"])
     token = _token(uid, "cc_owner", ["admin"])
@@ -114,7 +93,7 @@ def test_create_with_client_id_uses_that_id(conv_client, tmp_db_path):
     assert row["user_id"] == uid
 
 
-def test_create_without_id_behaves_as_before(conv_client, tmp_db_path):
+def test_create_without_id_behaves_as_before(conv_client):
     """不带 id → 仍然由服务端生成 (老行为不许被改坏)."""
     uid = _seed_user("cc_plain", ["admin"])
     token = _token(uid, "cc_plain", ["admin"])
@@ -129,7 +108,7 @@ def test_create_without_id_behaves_as_before(conv_client, tmp_db_path):
     assert r.json()["id"] != "conv_local_abc123"
 
 
-def test_create_same_id_twice_is_idempotent(conv_client, tmp_db_path):
+def test_create_same_id_twice_is_idempotent(conv_client):
     """⭐ 同一个 id 再建一次 → 幂等(更新标题), 不该报冲突."""
     uid = _seed_user("cc_twice", ["admin"])
     token = _token(uid, "cc_twice", ["admin"])
@@ -155,7 +134,7 @@ def test_create_same_id_twice_is_idempotent(conv_client, tmp_db_path):
 # 2. 归属校验 (id 是客户端给的 ⇒ 必须防顶号)
 # ============================================================
 
-def test_client_id_owned_by_other_user_is_rejected(conv_client, tmp_db_path):
+def test_client_id_owned_by_other_user_is_rejected(conv_client):
     """⭐⭐ id 已被**别人**占用 → 409, 绝不能顶掉别人的会话.
 
     这是"允许客户端指定 id"必须配套的安全门: 否则任何人都能改写
@@ -186,7 +165,7 @@ def test_client_id_owned_by_other_user_is_rejected(conv_client, tmp_db_path):
     assert _conv_row("conv_taken_1")["title"] == "别人的会话"
 
 
-def test_invalid_client_id_shape_is_rejected(conv_client, tmp_db_path):
+def test_invalid_client_id_shape_is_rejected(conv_client):
     """⭐ id 会进 URL 路径与日志 ⇒ 形状必须收窄."""
     uid = _seed_user("cc_bad", ["admin"])
     token = _token(uid, "cc_bad", ["admin"])

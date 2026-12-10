@@ -13,7 +13,8 @@
   前端加载时不自动选中带标记的会话。
 
 本文件守**后端契约**那一半:
-  ① conversations 表有 pending_interrupt 列 (且老库迁移会补上)
+  ① conversations 表有 pending_interrupt 列 (⭐ 切片 5.3 后由 **Alembic** 建,
+     不再由业务代码"发现缺列就 ALTER TABLE 补齐" —— 那样就有第二份 schema 真相源)
   ② set_pending_interrupt() 写得进 / 清得掉
   ③ 列表接口把标记以 **bool** 暴露出去 (不是 0/1 —— 前端 if 判断会踩)
   ④ chat.py 在「真的挂起」时置位、在「这一轮跑完」时清零
@@ -33,6 +34,12 @@ from fastapi.testclient import TestClient
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+# ⚠️ 这两行是**夹具注册**, 不是无用 import（pytest 只认测试模块命名空间里的夹具）
+from tests._conv_pg import _isolate_conv_pg, conv_pg_dsn  # noqa: F401
+
+# ⚠️ 种子助手直连 PG（SQLite 时代的 admin_api._conn() 写在别的库里 ⇒ 鉴权查不到人）
+from tests._conv_pg import seed_conv as _seed_conv
+from tests._conv_pg import seed_user as _seed_user
 
 # ============================================================
 # 夹具
@@ -40,7 +47,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 
 @pytest.fixture
-def conv_client(tmp_db_path):
+def conv_client():
     """最小 FastAPI 子应用, 仅挂 conversation 路由."""
     from app.api import conversation as conversation_api
 
@@ -51,40 +58,6 @@ def conv_client(tmp_db_path):
     app.include_router(conversation_api.router)
     with TestClient(app) as client:
         yield client
-
-
-def _seed_user(username: str, roles: list[str]) -> str:
-    """直接建用户行并返回 id (与 test_conversation_pagination.py 同款做法)."""
-    import uuid
-
-    from app.api import admin as admin_api
-
-    admin_api._ensure_tables()
-    uid = f"user_{uuid.uuid4().hex[:12]}"
-    conn = admin_api._conn()
-    try:
-        conn.execute(
-            "INSERT INTO users (id, username, password_hash, must_change_password, "
-            "status, team_id, created_at, updated_at) "
-            "VALUES (?, ?, ?, 0, 'active', ?, ?, ?)",
-            (uid, username, "x", "team_default", "2026-01-01T00:00:00", "2026-01-01T00:00:00"),
-        )
-        # ⚠️ 必须同时写 user_roles: 权限来自查库, 不看 JWT 里的 roles
-        for role_id in roles:
-            conn.execute(
-                "INSERT OR IGNORE INTO user_roles (user_id, role_id) VALUES (?, ?)",
-                (uid, role_id),
-            )
-        conn.commit()
-    finally:
-        conn.close()
-    return uid
-
-
-def _seed_conv(cid: str, title: str, user_id: str) -> None:
-    from app.api.conversation import ensure_conversation
-
-    ensure_conversation(cid, title, user_id=user_id)
 
 
 def _list(client: TestClient, token: str) -> dict:
@@ -98,40 +71,31 @@ def _list(client: TestClient, token: str) -> dict:
 # ============================================================
 
 
-def test_schema_has_pending_interrupt_column(tmp_db_path):
-    """conversations 表必须有 pending_interrupt 列 (默认 0 = 不是挂起态)."""
-    from app.api import conversation
+def _column_names(table: str) -> set[str]:
+    """PG 里某张表的列名集合（schema 的真相源 = Alembic）。"""
+    from app.storage import dbx
 
-    conversation.ensure_db()
-    cols = conversation.get_db().execute("PRAGMA table_info(conversations)").fetchall()
-    names = [c[1] for c in cols]
-    assert "pending_interrupt" in names, (
-        f"conversations 表缺 pending_interrupt 列 ⇒ 列表接口没法告诉前端"
-        f"「这条在等你补充」⇒ 前端就会自动选中它 ⇒ D-8 复发。现有列: {names}"
+    conn = dbx.connect()
+    try:
+        rows = conn.execute(
+            "SELECT column_name FROM information_schema.columns WHERE table_name = ?",
+            (table,),
+        ).fetchall()
+    finally:
+        conn.close()
+    return {r[0] for r in rows}
+
+
+def test_schema_has_pending_interrupt_column():
+    """conversations 表必须有 pending_interrupt 列 (默认 FALSE = 不是挂起态).
+
+    ⭐ 切片 5.3: 这一列由 **Alembic** 建（backend/alembic/versions/0001_baseline.py），
+      不再由业务代码"发现缺列就 ALTER TABLE 补齐" —— 那样就出现了第二份 schema 真相源。
+    """
+    assert "pending_interrupt" in _column_names("conversations"), (
+        "conversations 表缺 pending_interrupt 列 ⇒ 列表接口没法告诉前端"
+        "「这条在等你补充」⇒ 前端就会自动选中它 ⇒ D-8 复发。"
     )
-
-
-def test_migration_adds_pending_interrupt_to_old_db(tmp_db_path):
-    """老库(无该列)迁移后要补上 —— 否则升级上来的用户直接崩。"""
-    import sqlite3 as _sqlite3
-
-    conn = _sqlite3.connect(str(tmp_db_path))
-    conn.execute("""CREATE TABLE conversations (
-        id TEXT PRIMARY KEY,
-        title TEXT,
-        user_id TEXT,
-        created_at TEXT,
-        updated_at TEXT
-    )""")
-    conn.commit()
-    conn.close()
-
-    from app.api import conversation
-
-    conversation._conn_mgr.reset_for_tests()
-    conversation.ensure_db()
-    cols = conversation.get_db().execute("PRAGMA table_info(conversations)").fetchall()
-    assert "pending_interrupt" in [c[1] for c in cols]
 
 
 # ============================================================
@@ -139,7 +103,7 @@ def test_migration_adds_pending_interrupt_to_old_db(tmp_db_path):
 # ============================================================
 
 
-def test_set_pending_interrupt_true_then_false(tmp_db_path):
+def test_set_pending_interrupt_true_then_false():
     from app.api import conversation
 
     conversation.ensure_db()
@@ -151,7 +115,7 @@ def test_set_pending_interrupt_true_then_false(tmp_db_path):
     assert conversation._read_pending_interrupt("c1") is False
 
 
-def test_set_pending_interrupt_is_idempotent(tmp_db_path):
+def test_set_pending_interrupt_is_idempotent():
     """重复置位/清零不能报错, 也不能把行搞没。"""
     from app.api import conversation
 
@@ -168,7 +132,7 @@ def test_set_pending_interrupt_is_idempotent(tmp_db_path):
     ).fetchone()[0] == 1
 
 
-def test_get_pending_interrupt_default_false(tmp_db_path):
+def test_get_pending_interrupt_default_false():
     """没置过位的老会话必须读成 False (而不是 None / 抛错)."""
     from app.api import conversation
 
@@ -177,7 +141,7 @@ def test_get_pending_interrupt_default_false(tmp_db_path):
     assert conversation._read_pending_interrupt("c3") is False
 
 
-def test_get_pending_interrupt_unknown_id(tmp_db_path):
+def test_get_pending_interrupt_unknown_id():
     """查一个不存在的会话 ⇒ False, 不抛异常 (列表里可能有刚被删的会话)."""
     from app.api import conversation
 
@@ -190,7 +154,7 @@ def test_get_pending_interrupt_unknown_id(tmp_db_path):
 # ============================================================
 
 
-def test_list_exposes_pending_interrupt_as_bool(conv_client, tmp_db_path):
+def test_list_exposes_pending_interrupt_as_bool(conv_client):
     """⭐ 标记必须以 **bool** 暴露 —— 0/1 会让前端 `if (c.pending_interrupt)`
     虽然也成立, 但 JSON 里混着数字会让"字段有没有"这种判断变得含糊。"""
     from app.api import conversation
@@ -208,7 +172,7 @@ def test_list_exposes_pending_interrupt_as_bool(conv_client, tmp_db_path):
     assert isinstance(row["pending_interrupt"], bool)
 
 
-def test_list_pending_interrupt_defaults_false(conv_client, tmp_db_path):
+def test_list_pending_interrupt_defaults_false(conv_client):
     uid = _seed_user("pi_admin2", ["admin"])
     _seed_conv("c2", "普通会话", uid)
 
@@ -220,7 +184,7 @@ def test_list_pending_interrupt_defaults_false(conv_client, tmp_db_path):
     assert row["pending_interrupt"] is False
 
 
-def test_list_exposes_pending_flag_per_conversation(conv_client, tmp_db_path):
+def test_list_exposes_pending_flag_per_conversation(conv_client):
     """⭐ 每条会话各带各的标记 —— 不能整批一个值。"""
     from app.api import conversation
 

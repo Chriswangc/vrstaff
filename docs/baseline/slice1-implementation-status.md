@@ -19,6 +19,30 @@
 
 ---
 
+## 0. ⭐ 当前状态（切片 5 · 存储层已迁 PostgreSQL，2026-12）
+
+> 本节是**当前真相源**；下面 §1~§2 的历史轮次记录**保留原样**（含 Milvus / SQLite 字样），
+> 读到那些行时请以本节为准。切片 5 的完整作业书见 `docs/baseline/slice5-3-migration-notes.md`
+> （迁移期文件，切片 5.5 收口后归档）。
+
+| 项 | 当前真相 |
+|---|---|
+| 存储层 | **一个 PostgreSQL 17 实例**（容器 `vrstaff-postgres`，宿主端口 15432）装下三样东西：**业务表** + **向量表**（`chunks`，`vector(1024)` + HNSW，pgvector 扩展）+ **LangGraph checkpointer**（`AsyncPostgresSaver`） |
+| 向量端口 | `backend/app/retrieval/vector_store.py::PgVectorStore`；定位键 = `(pack_id, collection)` **两列**（不是"集合名拼接"） |
+| 业务存储层 | `backend/app/storage/dbx.py`（`dbx.connect()` ⇒ 行式 `Row`，`row[0]` 与 `row["col"]` 都支持） |
+| schema 真相源 | **Alembic**（`backend/alembic/`）⇒ 业务模块里**没有 DDL**；新库/旧库升级都要先 `python -m alembic upgrade head`（`./start.sh` 自动跑） |
+| 会话记忆隔离 | **thread_id 包前缀**（`{pack_id}:{conversation_id}`，`app/kernel/checkpointer.py::scope_thread_id`）⇒ 切包读不到旧包会话 |
+| 检索链路 | 向量(pgvector) + BM25(进程内) + 知识图谱(Neo4j)；⚠️ **同步 saver 在 `astream_events`/`ainvoke` 下直接 NotImplementedError** ⇒ 生产入口一律 `await get_kernel_graph_async()` |
+| 测试库 | 单元测试连**独立测试库** `vrstaff_test`（`backend/tests/_pg_isolation.py` 从生产 DSN 派生库名 + 自动建库 + 跑迁移）⇒ **测试不写脏生产库** |
+| 退役物 | Milvus（容器 / 内嵌 etcd 自愈 / 探针 / `docker/milvus/`）与 SQLite（业务库 + checkpointer / WAL 工具 / `settings.SQLITE_PATH` / `settings.CHECKPOINT_DB_PATH`）**整体退役**（切片 5.5 已**物理删除**） |
+| 测试隔离 | 单元测试连独立库 `vrstaff_test`（`backend/tests/_pg_isolation.py`）+ **每用例清业务表**（`backend/tests/_pg_truncation.py`）；E2E 连 `vrstaff_e2e`（`backend/tests_e2e/_isolated_server.py::e2e_pg_dsn`）；浏览器级 e2e 由 `backend/scripts/dev/prepare_e2e_db.py` 备库 ⇒ **测试不写脏生产库**。⭐ **E2E 每轮先删再建**（`ensure_e2e_database(dsn, reset=True)`）—— admin 种子是「已存在就跳过」（**生产**该有的行为，不能为测试改它）⇒ 旧库里的 admin 带着上一轮的随机密码 ⇒ 登录 401 ⇒ 症状像"服务挂了"；⭐ **两个 E2E 后端进程各占一个库**（默认包 A + 临时 HR 包 B ⇒ 共库会互相覆盖种子密码） |
+| Windows 事件循环 | psycopg3 的**异步**驱动不支持 ProactorEventLoop ⇒ 异步池建不起来（`pool initialization incomplete after 30.0 sec`）⇒ **每个**会跑内核/评估的入口都要在**建事件循环之前**切 Selector（`app/loop_policy.py::ensure_selector_loop_policy`；⚠️ 该模块**独立于 `app.storage` 包**，否则 import 它会顺带 import `app.config` ⇒ `settings` 提前快照 ⇒ 离线档的假 LLM base url 失效 ⇒ 静默打真端点） |
+| 承重墙 CI（变异矩阵） | 承重墙档 **101 条**（`--suite wall`）⇒ CI 分片 **3 片**（34/34/33，本机实跑 **101/101 全红**）；⭐ **每条变异的实测成本从 9.38s 涨到 32.32s**（迁 PG 后每条用例要连真库建表/迁移）⇒ 2 片口径下最慢片 ×保守系数 8 = **366 分钟 > 平台单 job 上限 360** ⇒ **必须加片**（见 §2.52(1)）；`@budget shard_seconds` = **1401.3 / 1675.4 / 1586.6**（3 片实测）⇒ `timeout-minutes` **225** ≤ 360 ✅ |
+| 本轮验收（切片 5 收口） | 后端单测 4 片合计 **0 failed**（A 1006 / B 1287 / C 1141+5skip / D 219 passed）；黄金集 **离线档 48 条门禁通过**（composite 0.9253）＋ **真模型档 48 条门禁通过**（evaluated 41 / interrupted 7 / composite 0.7988 / 条款覆盖 100% / 脱敏率 100%）；后端 E2E **65 passed / 10 skipped**（10 = 真模型档，**本轮已用真 key 转正为 10/10 passed**）；浏览器级 e2e **229 passed / 4 skipped**（4 = 环境事实）；前端 vitest **1089 全绿**；⚠️ 完整账目见 §2.52(5)(6) |
+| 仍有效的纪律 | 运行时数据根必须是**稳定的本地盘**（会复位的 USB 外接盘会把数据库拖进重启循环）—— 这条与存储层换成什么无关 |
+
+---
+
 ## 1. 本轮完成范围（1.4 / 1.5 / 1.6）
 
 **切片的剩余部分**：1.4 单 agent 内核 → 1.5 内置工具 → 1.6 随包合规层 → 1.7 切换 → 1.8 停用与清理 → 1.9 守卫转绿 → 验收。
@@ -36,7 +60,7 @@
 | 内置工具 | `backend/app/kernel/tools.py` | `knowledge_search` / `document_read` / `graph_query` / `ask_user` / `transfer_to_human` |
 | 图谱工具 | `backend/app/kernel/graph_tool.py` | 生成 → 校验（标签白名单来自**包**）→ 只读执行（`n.pack_id = $pack_id`） |
 | 随包合规层 | `backend/app/kernel/safety.py` | 常驻条款 / 条件条款关键词兜底 / 脱敏 / 保密 / 转人工；**幂等按内容判定** |
-| Checkpointer | `backend/app/kernel/router.py` | `AsyncSqliteSaver`，库文件按包隔离 |
+| Checkpointer | `backend/app/kernel/router.py` | 切片 1 当时是 `AsyncSqliteSaver`，库文件按包隔离；⭐ **切片 5 起改为 `AsyncPostgresSaver`**（`app/kernel/checkpointer.py`）+ **thread_id 包前缀**（`{pack_id}:{conversation_id}`）⇒ 见 §0 |
 
 ### 1.1 包契约的两处扩展（本次实施自决）
 
@@ -206,7 +230,7 @@ DAG 画布下线时，`frontend/src/components/pages/ObservabilityPage.tsx` 的
 
 | 事项 | 做法 | 依据 |
 |---|---|---|
-| 图入口 | `_get_graph_for_stream` → `app.kernel.router.get_kernel_graph_async()`（带 AsyncSqliteSaver，thread_id=conversation_id） | 决策 5 |
+| 图入口 | `_get_graph_for_stream` → `app.kernel.router.get_kernel_graph_async()`（切片 1 当时带 `AsyncSqliteSaver`，thread_id=conversation_id；⭐ **切片 5 起是 `AsyncPostgresSaver` + thread_id 包前缀**） | 决策 5 |
 | 初始状态 | `create_initial_state`（旧 32 键）→ `create_kernel_state`（**22 键**）；`employee_id` → `current_employee` | 决策 77 / 决策 6 |
 | 事件迭代器 | 重写为四类事件：`token` / `reasoning` / `step`（工具活动）/ `state`（节点返回值） | — |
 | `step` 载荷 | `{stage, name, detail, ms}`（决策 11）；**同时保留** `label`/`desc`/`data` 等兼容字段 ⇒ 前端思考面板零改动 | 决策 11 |
@@ -634,8 +658,8 @@ A–E 的清单里 ⇒ 全量回归才把它们暴露出来（**26 failed**）�
 
 | 改动 | 位置 | 要点 |
 |---|---|---|
-| 新增「包内文档 → 条目」层 | `app/packs/docindex.py`（新） | ⭐ **不依赖向量库**（包文档是磁盘上的文件）⇒ 最小部署（无 Milvus、无 4.5GB 模型）也有语料；支持 md/txt/**pdf/docx**（走摄取管线同一个 `parse_document`） |
-| 导入器改**两阶段** | `app/kernel/importer.py` | `bm25`（词法）/ `vectors`（语义）各自带指纹；⭐ **向量路失败不阻断词法路**（此前只有一个总闸 ⇒ Milvus 一挂，BM25 索引也不写） |
+| 新增「包内文档 → 条目」层 | `app/packs/docindex.py`（新） | ⭐ **不依赖向量库**（包文档是磁盘上的文件）⇒ 最小部署（无向量库、无 4.5GB 模型）也有语料；支持 md/txt/**pdf/docx**（走摄取管线同一个 `parse_document`） |
+| 导入器改**两阶段** | `app/kernel/importer.py` | `bm25`（词法）/ `vectors`（语义）各自带指纹；⭐ **向量路失败不阻断词法路**（此前只有一个总闸 ⇒ 向量库一挂，BM25 索引也不写） |
 | 启动期接线 | `app/main.py::_import_pack_documents` | 词法路**同步**（服务一开始就绪）、向量路**后台线程**（要加载模型）；阶段由 `VRSTAFF_PACK_IMPORT_STAGES` 控制，⭐ **pytest 进程默认全关**（否则每个 TestClient 启动都写**生产数据目录**） |
 | BM25 索引改**合并语义** | `app/kernel/importer.py::rebuild_bm25_index` | 只换掉**本包**的条目，保留种子语料与用户文档 —— 否则整体替换会把它们一起抹掉 |
 | 摄取流水线同款隐患 | `app/ingestion/ingest.py::_rebuild_bm25` | 用户上传文档后重建索引时**并入包条目** —— 否则「上传一份文档 ⇒ 包知识从关键词检索里消失」（无报错） |
@@ -2136,7 +2160,7 @@ RESULT: ERR-SYS5001 / 分类: PAY / 级别: error / 原因: 支付回调签名�
 | 项目概述 / 目录结构 / 常用命令 | 目录树与命令按当前结构重写（删掉 `app/graph/`、`app/agents/`、`app/domain/`、`docs/interview/` 等已删路径） |
 | 架构边界 | 内核 3 节点 / 领域包 / 包自带工具 / 拓展页只读 / 闸门已摘除 / 评测新口径 / 前端 IA 与样式体系 |
 | 存储层与数字员工（**短版**） | 只留不变量与三条「唯一出口」；全文在 `docs/architecture.md` |
-| L 层边界 / 环境配置 / 技术栈 | 教学层与机器级配置；技术栈表同步改成当前实现（Milvus / 单 agent 内核 / 包黄金集） |
+| L 层边界 / 环境配置 / 技术栈 | 教学层与机器级配置；技术栈表同步改成当前实现（Milvus / 单 agent 内核 / 包黄金集）—— ⭐ 其中"Milvus"已随**切片 5** 退役（现为 pgvector，见 §0） |
 | 换领域 Checklist | ⭐ **整节重写**：从 v1 的「改 `app/domain/profiles/<新域>.py`」改成**按包换域**（`packs/<new_id>/` 九步） |
 | 文档地图 | ⭐ 新增：搬走的内容去哪找 |
 | 标尺数字 | ⭐ 新增：黄金集 / 节点数 / 测试条数各自的**真相源**，并写明「不许拿绝对值冒充比例」「skip ≠ 通过」 |
@@ -4865,3 +4889,92 @@ Step.instructions
 | 4b | ⭐ **L3（RAGAS 启发式）对中文分词错误** | `app/evaluation/ragas_eval.py` 三个指标都用**空白分词** ⇒ 中文句子无空白 ⇒ 整句被当成一个词 ⇒ faithfulness 退化成「整句是否是上下文的子串」⇒ 恒 0。实测：L3 均值 **0.2177 / 0 条通过**，而同一批答案的 L4（真模型判定）均值 **0.8798 / 42 条通过** ⇒ **矛盾在 L3 那一侧** | ✅ **已修**（§2.24）：jieba 分词 + 逐内容词命中（faithfulness/answer_relevance/context_recall 三条全部换判据形态）+ 停用词表 + 单字过滤 + jieba 不可用时退回 bigram。**重跑 48 条真模型档**：L3 均值 **0.5204 / 14/42 通过**（原 0.2177 / 0/44）、composite ≥0.85 **22/42**（原 2/44）、门禁仍绿 ⇒ L3 从「恒红/失效」变成「有区分度的量」。新守卫 **13** 条 + 探针 **6/6 自证红**。⚠️ **修复前后 L3 数值不可直接比大小**（口径变了）。⚠️ **但 L3 ≠ 答案质量**：实测 L3~L4 逐条相关系数 **−0.374**（剔除 6 条拒答/转人工类后 **−0.101**）⇒ L3 实际衡量的是「**可 grounding 率**」⇒ composite 是**混合刻度**，**仍不许**单独拿它说「答得好不好」（§2.24(5)）。⭐ **2026-12-07 verifier 复核又抓出一处**：分词**受 import 顺序影响**（`bm25.py` 在 import 期改全局 jieba 词典）⇒ 已改用**独立 Tokenizer 实例** + 新增顺序依赖守卫（§2.25(7)） |
 | 6 | ⭐ **48 条真模型档需在配额恢复后重跑** | 切片 2 第一块把 L3 的分词实现从「全局 jieba」改成「独立 Tokenizer 实例」（修顺序依赖）⇒ 现有产物里的 **L3 均值 0.5204 / 14/42 对应旧实现**。本轮重跑实测 **HTTP 429「已达到 Token Plan 用量上限」** ⇒ 三片全 0 条，且失败的重跑把 4 份产物覆盖成 0 条（已用 `git restore --source=HEAD --` **只还原这 4 份生成产物**） | ⏳ **待配额恢复**：重跑 48 条（分 3 片 + 合并）并刷新 §2.24(2) 的 L3 数字与本条。⚠️ 在那之前 **不许**把 0.5204 说成「当前代码的数字」 |
 | 4 | `shard_seconds` / `baseline_seconds` 仍是上一轮全量的实测值 | ⚠️ 本轮**没跑全量变异轮**（变异矩阵已冻结且从 PR 门禁摘掉）⇒ 不许手抄冒充实测；下一轮全量实跑后由 `ci_timeout_budget.py backfill` 回填。摘条**只减条目** ⇒ 旧值是**偏保守**的上界 |
+
+## 2.52 ⭐ 2026-12-10 第三十三轮：切片 5 收口 —— **存储层迁 PG 的验收账** ＋ **承重墙 CI 从 2 片加到 3 片**
+
+### (1) 为什么这一轮必须单独记：**迁 PG 改变了「测试有多贵」**
+
+- 承重墙的 CI 预算是按**每条变异的实测秒数**算的（`ci_timeout_budget.py`）。
+- 切片 4 时代（SQLite）实测 **9.38 秒/条**；切片 5 迁 PG 后实测 **34.71 秒/条**
+  （混合均值 3506.1s ÷ 101 条）⇒ **翻了近 4 倍**。
+- ⇒ **原因**：PG 时代每条用例都要**连真库建表 / 跑迁移**；SQLite 时代是一个临时文件。
+- ⇒ **后果**：2 片口径下最慢那片实测 **2743.5 秒** ⇒ ×保守系数 8 = **366 分钟**
+  > GitHub 单 job 上限 **360 分钟** ⇒ **即便按实测口径也装不下** ⇒ 预算守卫直接红
+  （`实测口径最慢那一片需要 366 分钟，超过平台单 job 上限(360) ⇒ 必须加片`）。
+- ⇒ 处置：`ci.yml` 的 `matrix.shard` **2 → 3 片**（34 / 34 / 33 条）+ `@budget shards: 3`
+  + `timeout-minutes` 由工具重算；3 片时**模型口径**最慢片 ≈ 183 分钟 ⇒ 装得下。
+- ⇒ **3 片实跑（2026-12-10，本机）**：片 1/3 **34/34 红**（基线 485.4s / 变异 915.8s）、
+  片 2/3 **34/34 红**（491.1 / 1184.3）、片 3/3 **33/33 红**（421.3 / 1165.3）
+  ⇒ **101/101 条全部证明自己能红**。
+- ⇒ **预算按这轮实测回填**（`ci_timeout_budget.py backfill`）：
+  `entries 101` / `baseline_seconds 1397.9` / `per_entry_seconds 32.32` / `shards 3` /
+  `shard_seconds 1401.3, 1675.4, 1586.6` / `timeout-minutes 225`
+  （工具算的 need = **224** ⇒ +1 ⇒ 224 ≤ 平台上限 **360** ⇒ 装得下）
+  ⇒ `ci_timeout_budget.py check` **自洽通过**。
+- ⭐⭐ **沉淀**：「变异矩阵的**条数**没变」**不等于**「CI 预算没变」——
+  **存储层换实现 ⇒ 每条测试的成本会变 ⇒ 分片数必须跟着变**。
+  ⇒ 任何一次"把测试从文件态换成服务态"的迁移，都要**重新实测每条成本**。
+  （详见 `docs/baseline/slice5-3-migration-notes.md` §6.14）
+
+### (2) 变异矩阵：注册表 **948 → 937** 条（36 条失效条目处置）
+
+- **A 删除 15 条**（目标/守卫文件已物理消失 ⇒ 性质随功能没了 ⇒ 整条退役）：
+  pymilvus 钉位 / Milvus mem_limit / TraceRail 旧圆点轨道 7 条 / thinkingHandoff 5 条 /
+  MCP 局部闸门 1 条。
+- **B 重锚 16 条**（对象仍在但形态变了）：`user_roles` DDL / `json_valid` / tracer 保留期 3 条 /
+  `sqlite_path` / `get_chroma_store` / 8-K total·mine_count·LIKE / 8-L 大盘 KPI（锚到新的
+  `created_at::date`）/ 8-L 前端窗口天数。
+- **C 新增 4 条**前端 TraceRail 变异（实测 **4/4 变红**）。
+- ⇒ 锚点自检：**937 条全部恰好命中 1 次**（`--check-anchors` 退出码 0）⇒ 变异态**零残留**。
+
+### (3) ⭐ 等价变异处置：变异**没破坏它声明的性质** ⇒ 补断言 + 改变异 + 探针自证红
+
+- 承重墙第 1 片实测有一条变异**没有变红** ⇒ 查下去发现：
+  `[w6] 空结果的兜底文案被改` 把「未找到相关上下文信息。」改成「未找到相关内容。」——
+  **两句都是可读中文** ⇒ 性质（"兜底文案是可读中文"）**没被破坏** ⇒ 守了个寂寞。
+- ⇒ 处置三件套：
+  1. 守卫补一条**只钉性质本身**的断言
+     （`tests/retrieval/test_context_index_numbering_guard.py::test_empty_result_fallback_is_readable_chinese`：
+     非空 **且** 至少一个汉字）；
+  2. 注册表那条变异改成**真的破坏性质**（清空兜底文案）；
+  3. 探针 `scripts/dev/probe_slice1_triage_e_red.py` 加第 15 条 ⇒ **自证红实测通过**（红因 = 新断言失败）。
+- ⇒ 沉淀见 `docs/lessons/guard-and-mutation-craft.md` §211。
+
+### (4) 矩阵/证据的一致性处置：**变异条目退休 ⇒ 它的「登记」也要退休**
+
+- 变异「MCP 子进程闸门（局部闸门被摘掉 ⇒ 该文件重新真起子进程）」随 `test_extension_gate_guard.py`
+  的改写而**退役**（注册表里已无此条目）⇒ 但后端覆盖矩阵里**还挂着**它的登记
+  ⇒ 守卫报「登记的变异在注册表里不存在」（**谎报级别**，不是过期级别）。
+- ⇒ 处置：**删掉那条登记**（用例本身仍在，且历史证据已证明过它 ⇒ 不会变成新缺口）
+  + 用 `python -m scripts.dev.backend_matrix_expand write` 重生成清单。
+- ⚠️ **纪律**：证据快照（`deliverables/engineering-assurance/*.snapshot.json`）**原封不动**
+  （仓库既有纪律：历史证据不被改写）⇒ 退休只发生在**注册表 + 矩阵登记**两层。
+
+### (5) 本轮验收（全部实测）
+
+| 项 | 结果 |
+|---|---|
+| 后端单测（4 片，收尾复跑） | A（子目录）**1006 passed** / B（根目录前半 97 个文件）**1287 passed** / C（根目录后半 97 个文件）**1141 passed / 5 skipped** / D（learn）**219 passed** ⇒ **0 failed**（复跑口径：只收集 `test_*.py`，与真跑 `pytest tests/` 一致） |
+| 黄金集（离线档 48 条） | **门禁通过**（evaluated=48 / interrupted=0 / composite **0.9253**） |
+| 黄金集（**真模型档 48 条**，本轮补跑） | **门禁通过**（evaluated **41** / interrupted **7**（G001/G004/G005/G014/G022/G030/G046，追问轮无对外答案⇒ 不进分母）/ composite **0.7988** / 条款覆盖 **100%** / 脱敏率 **100%** / 转人工落点 66.7%（3 条样本））⇒ 产物 `docs/baseline/slice1-pack-golden-real.json`（+ 3 份分片 `-s1/-s2/-s3`） |
+| 后端 E2E（真进程） | 离线档全量 **65 passed / 10 skipped**（10 条 = 真模型档）；⭐ **本轮用真 key 把那 10 条转正：`tests_e2e/test_real_llm_smoke.py` 10/10 passed**（115 秒）⇒ 真模型档**不再是「未跑」** |
+| 浏览器级 e2e（3 片） | **229 passed / 4 skipped**（4 条 skip = 环境事实：向量检索 / 可预览文档 / `EVIDENCE_DIR`；模型目录因空闲内存 4463MB < 6000MB 预算未挂载）⇒ 与 `--list` 的 233 条对齐 |
+| 前端 vitest | **122 文件 / 1089 用例全绿** |
+| 承重墙变异（承重墙档 101 条） | **3 片实跑（CI 口径）：片 1/3 34/34 红、片 2/3 34/34 红、片 3/3 33/33 红 ⇒ 101/101 全红**（每条 26.9~35.3 秒）；另有一轮 2 片跑批：片 0 **50/51 红**、片 1 **50/50 红** ⇒ 唯一不红的那条 = §(3) 的等价变异，已修并单条复验通过 |
+| 锚点自检 | **937 条全部恰好命中 1 次**（退出码 0）⇒ 变异态零残留 |
+
+- ⚠️ **B/C 早先那 3 个 error 是分片方式造成的假红，不是产品缺陷**：
+  分片时把 `tests/` 下**所有** `.py` 都当测试文件传了进去 ⇒ `tests/_pg_isolation.py` 与
+  `tests/render_points.py` 这两个**辅助模块**里的 `test_*` 函数被 pytest 收集 ⇒
+  「fixture 'base_dsn' not found」⇒ 真跑 `pytest tests/` 时这两个文件**不匹配** `test_*.py`
+  ⇒ **不会被收集** ⇒ 不存在该 error。收尾复跑改成**只传 `test_*.py`** ⇒ 3 个 error 消失。
+- ⚠️ **skip ≠ 通过**：E2E 的 10 条（真模型档）与浏览器级的 4 条（环境事实）都**没有**被证明。
+
+### (6) 本轮**没做 / 不作结论**的事
+
+1. ⛔ 浏览器级 e2e 的 **4 条环境性 skip** 未转正（向量检索 / 可预览文档 / `EVIDENCE_DIR`）。
+2. ⛔ CI 上的 `--suite wall` **仍未在真实 CI 里跑过**（本机分片实测通过）。
+3. ⛔ `C:\codePlace\VRstaff` 下还留着 **8 个历史 worktree**（`.wt*` / `VRstaff_baseline_head`，
+   指向 12-03~12-05 的旧特性分支）—— **未清理**（清理有风险 ⇒ 需要时人工确认）。
+4. ⛔ **本轮改动全部只在工作区，未 `git commit`**（共享工作区 ⇒ 未获授权不提交）。
+5. ⚠️ 真模型档的 **L3（RAGAS 启发式）** 口径仍按 §2.24 的旧说明（只报不否决）；本轮未改 L3 实现。

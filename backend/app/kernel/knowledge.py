@@ -172,15 +172,16 @@ def _recall_vector(
        把整条向量路因为"用户文档全无权"而掐掉，等于让"零权限用户什么都查不到"，
        那不是权限，是把整个产品关掉。
     """
-    from app.packs.runtime import active_collection
-    from app.retrieval.chroma_store import get_chroma_store
+    from app.packs.runtime import active_pack_id
+    from app.retrieval.vector_store import get_vector_store
 
     try:
-        store = get_chroma_store()
+        store = get_vector_store()
     except Exception as e:
         logger.warning("[kernel.knowledge] 向量库不可用: %s: %s", type(e).__name__, e)
         return [], True
 
+    pack_id = active_pack_id()
     out: list[dict] = []
     failed = False
     for base, filtered in (
@@ -193,8 +194,9 @@ def _recall_vector(
                 continue  # 用户文档一路无权 ⇒ 直接跳过这一路
             where = {"doc_id": {"$in": sorted(permitted_set)}}
         try:
-            raw = store.search(
-                collection_name=active_collection(base),
+            rows = store.search(
+                pack_id=pack_id,
+                collection=base,
                 query=question,
                 n_results=20,
                 where=where,
@@ -205,27 +207,31 @@ def _recall_vector(
             )
             failed = True
             continue
-        out.extend(_rows_to_entries(raw, permitted_set))
+        out.extend(_rows_to_entries(rows, permitted_set))
     return out, failed
 
 
-def _rows_to_entries(raw: dict, permitted_set: set[str] | None) -> list[dict]:
-    """把向量库返回的行转成统一形状（并做业务层二次权限校验）。"""
+def _rows_to_entries(rows: list[dict], permitted_set: set[str] | None) -> list[dict]:
+    """把向量库返回的**行**转成统一形状（并做业务层二次权限校验）。
+
+    ⚠️ 切片 5：返回形状从 Chroma 的**双层列表**（ids/documents/distances/
+       metadatas 四个平行数组）改成**行式**（每行一个 dict）——
+       双层列表要靠下标对齐，四条数组长度不一致时会静默错位；
+       行式没有这个失配面。
+    """
     out: list[dict] = []
-    ids = (raw.get("ids") or [[]])[0]
-    docs = (raw.get("documents") or [[]])[0]
-    dists = (raw.get("distances") or [[]])[0]
-    metas = (raw.get("metadatas") or [[]])[0]
-    for i, chunk_id in enumerate(ids):
-        chunk_id = str(chunk_id)
+    for row in rows or []:
+        chunk_id = str(row.get("id") or "")
         owner = _owner_doc_id(chunk_id)
         if not _permitted(owner, permitted_set):
             continue
-        meta = metas[i] if i < len(metas) and isinstance(metas[i], dict) else {}
+        meta = row.get("metadata") or {}
+        distance = float(row.get("distance") or 0.0)
         out.append({
             "id": chunk_id,
-            "text": docs[i] if i < len(docs) else "",
-            "score": (1 - dists[i]) if i < len(dists) else 0.0,
+            "text": row.get("document") or "",
+            # ⭐ 距离是余弦距离（越小越近）⇒ 分数 = 1 - distance（与迁移前一致）
+            "score": (1 - distance),
             "doc_id": meta.get("doc_id") or owner,
             "title": meta.get("doc_name") or meta.get("name") or owner or chunk_id,
         })
@@ -429,16 +435,17 @@ def read_document_chunks(
         if not _is_pack_knowledge(doc_id):
             return []
 
-    from app.packs.runtime import active_collection
-    from app.retrieval.chroma_store import get_chroma_store
+    from app.packs.runtime import active_pack_id
+    from app.retrieval.vector_store import get_vector_store
 
     ids = [f"{doc_id}_chunk_{i}" for i in range(chunk_offset, chunk_offset + limit)]
-    store = get_chroma_store()
+    store = get_vector_store()
+    pack_id = active_pack_id()
     rows: list[dict] = []
-    # 包知识与用户文档在两个集合里 ⇒ 都要试
+    # 包知识与用户文档在两个 collection 里 ⇒ 都要试
     for base in (PACK_KNOWLEDGE_COLLECTION_BASE, USER_DOCUMENTS_COLLECTION_BASE):
         try:
-            found = store.get_by_ids(active_collection(base), ids)
+            found = store.get_by_ids(pack_id, base, ids)
         except Exception as e:
             logger.warning(
                 "[kernel.knowledge] 读深失败（%s）%s: %s: %s", base, doc_id, type(e).__name__, e
@@ -456,7 +463,7 @@ def read_document_chunks(
             if "_chunk_" in str(row.get("id", "")) else 0,
             "id": row.get("id"),
             "title": meta.get("doc_name") or meta.get("name") or doc_id,
-            "text": (row.get("text") or "").strip(),
+            "text": (row.get("document") or "").strip(),
         })
     out.sort(key=lambda c: c["index"])
     return out

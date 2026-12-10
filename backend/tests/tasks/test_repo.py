@@ -31,7 +31,6 @@ Slice 3 of the "企业智能员工" refactor。
 """
 
 import os
-import sqlite3
 import sys
 
 import pytest
@@ -75,17 +74,28 @@ class TestSchemaIsIdempotent:
         repo.ensure_schema()
 
     def test_all_four_tables_exist(self, tmp_db_path):
-        repo = _repo(tmp_db_path)
-        conn = sqlite3.connect(tmp_db_path)
+        """四张表必须**真的在库里**（切片 5.3: schema 由 Alembic 建, 不是业务代码建）。
+
+        ⚠️ 判据从"sqlite_master 里有这张表"改成"PG 的 to_regclass 能解析出来"
+           —— 迁移前后的 schema 真相源变了, 但**要验的东西没变**: 表在不在。
+        """
+        from app.tasks import repo
+
+        assert repo is not None
+        # ⚠️ 同上: 必须在测试体内 import（模块级 import 拿到的是旧实例）。
+        from app.storage import dbx
+
+        conn = dbx.connect()
         try:
-            names = {
-                r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
-            }
+            resolved = set()
+            for t in ("tasks", "task_events", "task_actions", "task_approvals"):
+                row = conn.execute("SELECT to_regclass(?)", (f"public.{t}",)).fetchone()
+                if row is not None and row[0] is not None:
+                    resolved.add(str(row[0]))
         finally:
             conn.close()
         for t in ("tasks", "task_events", "task_actions", "task_approvals"):
-            assert t in names, f"缺表 {t}; 实际有 {sorted(names)}"
-        assert repo is not None
+            assert t in resolved, f"缺表 {t}; 实际有 {sorted(resolved)}"
 
     def test_rerunning_schema_keeps_existing_rows(self, tmp_db_path):
         """重建表结构不能顺手把已落的数据清了。"""
@@ -270,7 +280,12 @@ class TestIdempotencyKeyIsUnique:
         first = repo.insert_action(**args)
         assert first
 
-        with pytest.raises(sqlite3.IntegrityError):
+        # ⚠️ 必须在**测试体内** import: 全局 conftest 每个用例前后会清空
+        #   sys.modules 里的 app.* ⇒ 模块级 import 拿到的是**上一个用例**的
+        #   旧实例, 异常类对象身份对不上, pytest.raises 就会漏判。
+        from app.storage import dbx
+
+        with pytest.raises(dbx.IntegrityError):
             repo.insert_action(**args)
         assert len(repo.list_actions(tid)) == 1, "重复幂等键竟然落了两行"
 
@@ -378,3 +393,54 @@ class TestRiskLevelIsCanonical:
             status="EXECUTED",
         )
         assert repo.get_action(aid)["status"] == "EXECUTED"
+
+
+# ============================================================
+# T1 (真并发) —— 切片 5.3 迁移 PG 后的 CAS 仲裁
+# ============================================================
+
+
+class TestCasUnderRealConcurrency:
+    """⭐ 乐观并发在**真并发**下仍必须只有一条成功。
+
+    为什么要补这一条: 迁移到 PG 之后, "UPDATE ... WHERE status=?" 的
+    仲裁判据从 SQLite 换成了 PG 的 rowcount —— 两者语义一致（受影响行数）,
+    但那是**文档上的断言**; 这里用两条真连接同时推进同一个任务, 把"只有
+    一条成功 + 只写一条事件"钉成可执行的证据。
+
+    ⚠️ 为什么不能省: 这条不变量一旦破了, 审批与执行会互相踩, 而状态
+    看起来仍然"正常" —— 是最安静也最贵的一类回归。
+    """
+
+    def test_two_workers_racing_leave_exactly_one_winner(self, tmp_db_path):
+        import threading
+
+        repo = _repo(tmp_db_path)
+        tid = _mk_task(repo)
+
+        barrier = threading.Barrier(2)
+        results: list[bool] = []
+        lock = threading.Lock()
+
+        def _worker() -> None:
+            barrier.wait()  # ⭐ 让两个 worker 尽量同时发起 UPDATE
+            ok = repo.compare_and_set_status(
+                tid, from_status="PENDING", to_status="PLANNING", actor="worker"
+            )
+            with lock:
+                results.append(ok)
+
+        threads = [threading.Thread(target=_worker) for _ in range(2)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=30)
+
+        assert len(results) == 2, "两个 worker 都没返回 —— CAS 卡住了"
+        assert sorted(results) == [False, True], (
+            f"并发迁移结果 {results} —— 必须恰好一个成功"
+        )
+        assert repo.get_task(tid)["status"] == "PLANNING"
+        assert len(repo.list_events(tid)) == 1, (
+            "并发下写了不止一条事件 —— 审计里会出现不存在的历史"
+        )

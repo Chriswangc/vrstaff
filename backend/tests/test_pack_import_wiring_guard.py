@@ -19,7 +19,7 @@
 
 本守卫钉住：
     1. **接线**：启动流程里确实调用了导入器（**AST** 结构检查，不是字符串搜）。
-    2. **词法路不依赖向量库**：没有 Milvus、没有嵌入模型也能把包文档变成
+    2. **词法路不依赖向量库**：没有向量库、没有嵌入模型也能把包文档变成
        可检索的索引（最小部署 / CI 的前提）。
     3. **幂等**：第二次导入跳过（指纹未变），不重复灌。
     4. **pytest 进程默认不导入**：否则每个 TestClient 启动都会把包文档
@@ -136,19 +136,20 @@ def test_lifespan_invokes_the_pack_import():
 
 
 def test_bm25_stage_works_without_a_vector_store(tmp_path, monkeypatch):
-    """⭐ 没有 Milvus 也能把包文档变成**可检索**的索引。
+    """⭐ 没有向量库也能把包文档变成**可检索**的索引。
 
     ⚠️ 这条是"最小部署"（规约决策 51 的 HR 最小包）能检索的前提：
-       向量路要 Milvus + 嵌入模型（4.5GB），词法路只要**磁盘上的文件**。
+       向量路要 PostgreSQL/pgvector + 嵌入模型（4.5GB），词法路只要
+       **磁盘上的文件**。
     """
     from app.kernel import importer
-    from app.retrieval import chroma_store as chroma_mod
+    from app.retrieval import vector_store as vector_mod
 
     pack = _minimal_pack(tmp_path)
     monkeypatch.setattr(
-        chroma_mod,
-        "get_chroma_store",
-        lambda: (_ for _ in ()).throw(RuntimeError("no milvus")),
+        vector_mod,
+        "get_vector_store",
+        lambda: (_ for _ in ()).throw(RuntimeError("no vector store")),
     )
 
     report = importer.import_pack_documents(
@@ -198,7 +199,7 @@ def test_pytest_process_does_not_import_by_default(monkeypatch):
     """⭐ pytest 进程里默认**一个阶段都不跑**。
 
     ⚠️ 否则每个 TestClient 启动都会把包文档灌进**生产数据目录**
-       （`VRSTAFF_DATA_DIR`），还会去连 Milvus —— 项目纪律：测试绝不碰生产数据。
+       （`VRSTAFF_DATA_DIR`），还会去连向量库 —— 项目纪律：测试绝不碰生产数据。
     """
     from app import main as main_mod
 

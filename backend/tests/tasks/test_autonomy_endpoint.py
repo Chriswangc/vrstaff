@@ -92,13 +92,12 @@ def test_snapshot_carries_real_data(client, admin_headers):
     tid = repo.create_task(title="停滞任务", goal="g", employee_id="it_support", source="manual")
     for f, t in (("PENDING", "PLANNING"), ("PLANNING", "PLANNED"), ("PLANNED", "EXECUTING")):
         repo.compare_and_set_status(tid, from_status=f, to_status=t, actor="t", reason="t")
-    import sqlite3
     from datetime import UTC, datetime, timedelta
 
-    from app.config import settings as cfg
+    from app.storage import dbx
 
     old = (datetime.now(UTC) - timedelta(hours=2)).isoformat()
-    conn = sqlite3.connect(cfg.SQLITE_PATH)
+    conn = dbx.connect()
     try:
         conn.execute("UPDATE task_events SET created_at = ? WHERE task_id = ?", (old, tid))
         conn.commit()

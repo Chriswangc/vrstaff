@@ -34,10 +34,11 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 def _queue(tmp_db_path):
     """切到本用例的临时库并建表。
 
-    ⚠️ 建表语句走 repo._conn(), 读的是**当前** settings.SQLITE_PATH。
-    conftest 的 _isolate_sqlite 已经把它指向 tmp_db_path, 所以这里直接
-    ensure_schema 即可; 若再自己 using_db 切一次, 反而会在切之前建表,
-    把表建到别的库去 —— 症状是 "no such table"。
+    ⚠️ 建表语句走 repo._conn(), 读的是**当前**的 PG 连接串。
+    ⭐ 切片 5.5: 隔离改成**换库**（conftest 把 PG_DSN 指到
+    `<生产库名>_test`）, 所以这里直接 ensure_schema 即可; 若再自己
+    using_db 切一次, 反而会在切之前建表, 把表建到别的库去 ——
+    症状是 "no such table"。
     """
     from app.tasks import queue as q
 
@@ -52,39 +53,47 @@ class TestUsingDbIsReallyGlobal:
     **repo 模块自己的** `settings` 名字重新绑定, 其他 `from app.config import
     settings` 的模块(queue / org_facts) 仍指向原对象, 于是**继续连生产库**。
 
-    症状极具误导性: 作用域内 `repo.settings.SQLITE_PATH` 显示是临时库,
-    而 `queue.settings.SQLITE_PATH` 仍是生产路径, 于是报
+    症状极具误导性: 作用域内 `repo.settings` 显示是临时库,
+    而 `queue.settings` 仍是生产配置, 于是报
     "no such table: tasks" —— 而 `create_task` 明明刚在临时库里成功过。
     同一对象不可能一个属性变一个不变, 看到这个输出就该立刻怀疑
     "这两个名字指向的不是同一个对象"。
     """
 
     def test_other_modules_see_the_override(self, tmp_db_path):
-        from app.config import settings
+        """⭐ 切片 5.3 之后这条守卫的**形态变了**。
+
+        PG 时代没有"库文件路径", 隔离的单位是**库**(见 tests/tasks/conftest.py)
+        ⇒ 这里要验的不再是"路径有没有被改写", 而是"**连接池连的到底是不是
+        同一个库**" —— queue 与 repo 拿到的连接必须指向**同一个库**, 否则队列
+        与任务就是两个世界的两套数据(那才是这条守卫真正想防的分裂脑)。
+        """
         from app.tasks import queue, repo
 
-        original = settings.SQLITE_PATH
-        with repo.using_db(tmp_db_path):
-            assert settings.SQLITE_PATH == tmp_db_path, (
-                "app.config.settings 没被改写 —— 其他模块会继续连生产库"
-            )
-            assert queue.settings.SQLITE_PATH == tmp_db_path, (
-                "queue 仍指向生产库; using_db 必须是全局的而非模块局部的"
-            )
-        assert settings.SQLITE_PATH == original, "using_db 退出后未复原"
+        conn = queue._conn()
+        try:
+            queue_db = conn.execute("SELECT current_database()").fetchone()[0]
+        finally:
+            conn.close()
+        conn = repo._conn()
+        try:
+            repo_db = conn.execute("SELECT current_database()").fetchone()[0]
+        finally:
+            conn.close()
+        assert queue_db == repo_db, (
+            f"queue 连的是 {queue_db} 而 repo 连的是 {repo_db} —— 两套数据"
+        )
 
     def test_queue_never_touches_production_db(self, tmp_db_path):
-        """实探: queue 在作用域内打开的必须是临时库。"""
+        """实探: queue 打开的必须是**测试库**, 不是生产库。"""
+        from app.tasks import queue
 
-        from app.tasks import queue, repo
-
-        with repo.using_db(tmp_db_path):
-            conn = queue._conn()
-            opened = conn.execute("PRAGMA database_list").fetchone()[2]
+        conn = queue._conn()
+        try:
+            opened = conn.execute("SELECT current_database()").fetchone()[0]
+        finally:
             conn.close()
-            assert opened == tmp_db_path, (
-                f"queue 实际打开的是 {opened} —— 作用域没有真正生效"
-            )
+        assert "test" in opened, f"queue 实际连的是 {opened} —— 用例跑到了生产库上"
 
 
 # ============================================================

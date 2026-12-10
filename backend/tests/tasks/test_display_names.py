@@ -34,10 +34,48 @@ import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 REPO_DIR = BACKEND_DIR.parent
+
+#: 本文件造的用户名（固定 ⇒ 真库上重复跑会撞唯一约束 ⇒ 用例前后都得清）
+_TEST_USERNAMES = ("lisi", "wangwu", "zhaoliu", "sunqi", "zhouba")
+
+
+def _cleanup_test_users() -> None:
+    """删掉本文件造的用户（连带 user_roles 绑定）。"""
+    from app.storage import dbx
+
+    conn = dbx.connect()
+    try:
+        for name in _TEST_USERNAMES:
+            conn.execute(
+                "DELETE FROM user_roles WHERE user_id IN "
+                "(SELECT id FROM users WHERE username = ?)",
+                (name,),
+            )
+            conn.execute("DELETE FROM users WHERE username = ?", (name,))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+@pytest.fixture(autouse=True)
+def _isolate_test_users():
+    """⭐ 切片 5.3: 存储底座是 PostgreSQL（**共享真库**）⇒
+    隔离从"临时 SQLite 文件"变成"造完就删"。
+
+    用例前也清一次: 上一次跑崩了留下的行会让下一次撞唯一约束。
+    """
+    _cleanup_test_users()
+    yield
+    _cleanup_test_users()
+    from app.storage.pool import close_pools
+
+    close_pools()
 
 
 # ============================================================

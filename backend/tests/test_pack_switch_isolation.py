@@ -123,19 +123,26 @@ def offline_retrieval(monkeypatch):
     """把检索的**外部依赖**换成不可用 / 固定的桩。
 
     ⭐ 为什么必须换：
-       · 向量路要 Milvus + 嵌入模型（本仓库的 CI 环境两者都没有）
+       · 向量路要 pgvector + 嵌入模型（本仓库的 CI 环境两者都没有）
        · 重排器要本地模型（4.5GB，没下载）
     ⇒ 本守卫只验"**归属判定**对不对"，不验"能不能召回"——
        召回由别的守卫与 E2E 覆盖。
+
+    ⭐ 切片 5.5：向量端口从 `chroma_store.get_chroma_store` 换成
+       `vector_store.get_vector_store`（pgvector）⇒ 接缝名跟着实现走。
+       ⚠️ 打补丁打在**模块属性**上（不是打在被 import 到本地的名字上）：
+       `app/kernel/knowledge.py` 是**函数内 import** ⇒ 调用时才解析属性 ⇒ 补丁有效。
     """
     from app.retrieval import bm25 as bm25_mod
-    from app.retrieval import chroma_store as chroma_mod
     from app.retrieval import reranker as rerank_mod
+    from app.retrieval import vector_store as vs_mod
 
     def _install(index) -> None:
         monkeypatch.setattr(bm25_mod, "get_bm25", lambda: index)
         monkeypatch.setattr(
-            chroma_mod, "get_chroma_store", lambda: (_ for _ in ()).throw(RuntimeError("no milvus"))
+            vs_mod,
+            "get_vector_store",
+            lambda: (_ for _ in ()).throw(RuntimeError("no vector store")),
         )
         monkeypatch.setattr(
             rerank_mod, "rerank", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no rerank"))

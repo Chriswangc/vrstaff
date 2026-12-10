@@ -18,7 +18,7 @@
   浏览器级仍有 4 条 skip（`chat` 2 条需向量检索 / `entryOutcome` 1 条需可预览文档 / `uxv6Evidence` 1 条需 `EVIDENCE_DIR`）
   —— 三类都是**环境事实**；CI 上的 `--suite wall` 未在真实 CI 跑过。
 - ✅ **已实测成立的**：真模型档 48 条（门禁通过）；包图谱种子已进真 Neo4j 5.25（节点 207 / 关系 48）；
-  向量路在开发环境实测是通的（Milvus 3.0.2 活 + 模型预加载后 `failed_paths` 为空）。
+  向量路在开发环境实测是通的（pgvector 活 + 模型预加载后 `failed_paths` 为空）。
 - ⚠️ **测试数字是生成产物**：`docs/test-counts.json` + `docs/baseline/slice4-final-baseline.{md,json}`
   ⇒ 精确条数**别手写**（刷新命令见「常用命令」）。
 
@@ -26,10 +26,10 @@
 
 **单 agent 内核 + 声明式领域包**：一次问答 = `agent`（模型步，`bind_tools` 调 6 个内置工具）
 → `tools`（工具执行）→ `safety`（**唯一出口**，随包的合规层强制收敛）；多轮记忆由
-AsyncSqliteSaver checkpointer 承载（thread_id=conversation_id）；`ask_user` 工具触发
+AsyncPostgresSaver checkpointer 承载（thread_id = `{pack_id}:{conversation_id}`）；`ask_user` 工具触发
 `interrupt()` 真 human-in-the-loop。检索是**向量 + BM25 + 知识图谱**（RRF 融合 → 重排），
-领域包按 id 隔离存储（向量集合 / BM25 索引 / checkpointer 库文件）。自建轻量 trace 可观测
-（节点/LLM/工具 span 入 SQLite）+ sources 引用溯源。
+领域包按 id 隔离存储（向量集合 / BM25 索引 / checkpointer 命名空间）。自建轻量 trace 可观测
+（节点/LLM/工具 span 入 PostgreSQL）+ sources 引用溯源。
 ⚠️ 典型问答的 LLM 调用预算 = **2 次**，**前提：语料已进索引** —— 检索恒空时真模型会反复换词再检索，
 打满工具步上限（实测到 10 次）⇒ 「2 次」不成立。
 
@@ -62,7 +62,8 @@ VRstaff/
 │   │   │              # + ⭐ workflow.py（自定义工作流纯函数层）/ office.py（办公室状态推导）
 │   │   ├── memory/     # ⭐ 组织级事实记忆 org_facts.py（只从 DONE 任务沉淀）
 │   │   ├── kg/         # Neo4j Schema/建图/查询 + pack_importer.py（按包写图谱种子）
-│   │   ├── retrieval/  # Milvus/BM25/Reranker/Text2Cypher/GraphRAG + mcp_client
+│   │   ├── storage/    # ⭐ PG 存储层: pool/tx/ports/dbx/errors/loop（切片 5）
+│   │   ├── retrieval/  # pgvector/BM25/Reranker/Text2Cypher/GraphRAG + mcp_client
 │   │   ├── ingestion/  # 文档导入流水线: parser/chunker/extractor/ingest
 │   │   ├── api/        # FastAPI SSE 真流式对话 + traces/文档/图谱/大盘 + tasks.py + workflows.py
 │   │   ├── observability/ # ⭐ 自建 trace: TraceCallbackHandler + agent_traces 表（FinOps）
@@ -93,7 +94,7 @@ VRstaff/
 ## 常用命令
 
 ```bash
-./start.sh                    # 启动全部（Neo4j → Milvus → 模型下载(首次) → seed → 后端 + 前端）
+./start.sh                    # 启动全部（Neo4j → PostgreSQL → 模型下载(首次) → 迁移 → seed → 后端 + 前端）
 ./start.sh stop               # 停止全部
 ./start.sh status             # 查看运行状态
 ./start.sh logs backend       # 跟踪后端日志（frontend 同理）
@@ -143,24 +144,24 @@ cd backend && python scripts/download_models.py
 
 ## 架构边界
 
-- **四层架构**: Frontend (React SSE 真流式) → API (FastAPI) → Kernel (LangGraph 1.x **3 节点单 agent 内核**) → Data (Milvus + BM25 + Neo4j + SQLite)
+- **四层架构**: Frontend (React SSE 真流式) → API (FastAPI) → Kernel (LangGraph 1.x **3 节点单 agent 内核**) → Data (PostgreSQL/pgvector + BM25 + Neo4j)
 - **⭐ 单 agent 内核** (`kernel/graph.py`): **3 个节点** —— `agent`（模型步，`bind_tools` 绑 6 个内置工具）→ `tools`（工具执行）→ `safety`（**唯一出口**）。
   ⚠️ 内核**不问「这是什么问题」**，只问「下一个工具要不要调」（无意图识别 / 无实体抽取 / 无派单 / 无答案融合）。
   - **内置工具** (`kernel/tools.py`): `knowledge_search` / `document_read` / `graph_query` / `ask_user` / `transfer_to_human` + **`transfer_to_employee`**（转接岗位 = 身份切换；包里声明了岗位才绑）。
   - ⭐ **身份档**：`current_employee`（空 = 主管）；提示**每一步**按身份重建；转接目标受岗位声明的 `handoff_to` 约束；每轮最多 2 次转接。
   - ⚠️ **`safety` 是唯一出口**：任何答案（含转人工文案、空答案兜底）都必须过合规层，由**领域包**声明常驻条款 / 条件条款 / 脱敏 / 保密 / 转人工 ⇒ **换一个垂类不改产品代码**。
 - **HITL**: `ask_user` **工具**触发 `interrupt()` 挂图（状态持久化）→ SSE `interrupt` 事件下发追问 → 用户回复后走 `Command(resume)` 恢复。
-- **多轮记忆**: `AsyncSqliteSaver`（thread_id=conversation_id），**checkpointer 库文件按包 id 隔离**；⚠️ 同步 SqliteSaver 在 astream_events/ainvoke 下直接 NotImplementedError ⇒ 生产入口一律 `await get_kernel_graph_async()`。
+- **多轮记忆**: `AsyncPostgresSaver` + **包前缀**（`app/kernel/checkpointer.py`，thread_id = `{pack_id}:{conversation_id}`）；⚠️ 同步 saver 在 astream_events/ainvoke 下直接 NotImplementedError ⇒ 生产入口一律 `await get_kernel_graph_async()`。
 - **真流式** (`api/chat.py: _iter_graph_events`): `astream_events(v2)` 监听 `on_chat_model_stream`；⚠️ **token 来自 `utils/llm.py` 的 `streaming=True`**（不是 Agent 的 `astream()`，那段已于 2026-09-30 删除）。
 - ⭐ **迁移期闸门已彻底摘除**：`api/migration.py` **不存在**，前端不再有迁移态契约 ⇒ 守「不许复活」：`tests/test_migration_gate_retired_guard.py` + `frontend/tests/migrationGateRetired.test.ts`。
 - **领域包** (`packs/`): `packs/<id>/pack.yaml` 声明 id / 人设 / 欢迎语 / 推荐问题 / 知识（文档 + 图谱 schema 与种子）/ 安规 / 岗位 / 工具 / 评测；`app/packs/loader.py` 做字段级校验（不一致 = 拒绝加载，**不降级**）。
-  - ⭐ **包文档启动期导入**：`app/main.py::_import_pack_documents` 在 lifespan 里跑，阶段由 `VRSTAFF_PACK_IMPORT_STAGES` 控制（`bm25` / `vectors` / `graph`，**pytest 进程默认全关**）。词法路（BM25）**不依赖 Milvus 与嵌入模型** ⇒ 最小部署也有语料。
+  - ⭐ **包文档启动期导入**：`app/main.py::_import_pack_documents` 在 lifespan 里跑，阶段由 `VRSTAFF_PACK_IMPORT_STAGES` 控制（`bm25` / `vectors` / `graph`，**pytest 进程默认全关**）。词法路（BM25）**不依赖 pgvector 与嵌入模型** ⇒ 最小部署也有语料。
   - ⭐ **按包写图谱** (`app/kg/pack_importer.py`): 节点**必带 `pack_id`**（否则被包过滤全挡掉 ⇒ 图谱路恒空）、关系两端同包、**幂等**、清理只删本包；节点身份键 `name → code → id`。
   - ⭐ **包自带工具**: `tools.mcp_servers[]` 声明随包携带的 MCP server（脚本在包内 `tools/`）、岗位用 `employees[].tools` 绑定 ⇒ 换垂类只改包。口径：**主管 ⇒ 全部 server 的工具；员工 ⇒ 只有自己声明过的**（没绑定 ⇒ 明说"接不了"）。⚠️ **全部经 ActionBus** ⇒ 对话里的写操作会被会话作用域的风险闸拦下。
   - ⭐ **拓展页只读 + 包驱动**: 只有 `GET /api/extensions`、`GET /api/extensions/status`、`POST /api/extensions/{id}/test`；**新建/修改/删除三个写接口已下线** ⇒ 要改绑定，改包的清单一行再重启。
 - ⚠️ **三个「唯一出口」不许混淆**：**答案**只从 `safety` 出；**副作用**只从 ActionBus 出；**任务状态**只从纯函数状态机出。
   ⭐ **审批拒绝分叉只有一个真相源** = `app/tasks/harness.py::approval_transition`。
-- **可观测/溯源**: `observability/tracer.py` + `api/traces.py` 自动采节点/LLM/工具 span 入 SQLite；SSE `sources` 事件下发检索来源。
+- **可观测/溯源**: `observability/tracer.py` + `api/traces.py` 自动采节点/LLM/工具 span 入 PostgreSQL；SSE `sources` 事件下发检索来源。
 - **⭐ 评估集随包走**: 答案文本套件输入源 = **包**声明的 `packs/<id>/eval/golden.yaml`；检查层在 `app/evaluation/pack_golden.py`，三条判据全是**确定性**的 ⇒ 不需要真模型就能证明"接线通"。
   ⚠️ **两个入口两个常量**：答案文本套件读**包**；动作守门套件读**仓库级** `specs/task-action-golden-set.json`。⚠️ **判据的性质决定能不能否决**：脱敏率（确定性）一票否决；条款覆盖率 / 转人工落点（模型相关）只报不否决；分母为 0 的指标返回 `None`（不是 0/100）。
 - **无路由多视图前端**，`frontend/src/views.ts` 是唯一真相源（加视图只改这一个文件）：
@@ -181,7 +182,13 @@ cd backend && python scripts/download_models.py
 ## 存储层与运行时数据根（短版）
 
 - ⭐ 本机现状：运行时数据在 `C:/vrstaff-data`（`backend/.env` 的 `VRSTAFF_DATA_DIR`）；仓库里保留 `D:/vrstaff-data` 作默认值。⚠️ **D: 是 USB 外接盘**，读它会挂住 ⇒ 别在 D: 上做批量 IO。
-- **存储层不变量**（全文见 `docs/architecture.md`）：模型只加载一次（启动期预热）｜Neo4j 驱动进程级单例｜BM25 索引路径**必须**写 `settings.BM25_INDEX_PATH`（写 A 读 B ⇒ 检索恒空）｜向量路不可用时**只降级不报错**｜checkpointer / BM25 / 向量集合**按包 id 隔离**。
+- ⭐ **切片 5 起：存储层收敛成「一个 PostgreSQL」** —— 业务表 + 向量表(pgvector) + LangGraph checkpointer **同库同实例**（Milvus 与 SQLite 已退役）。
+  - 业务读写走 `app/storage/dbx.py` 的适配层（`dbx.connect()` ⇒ 行式 `Row`，`row[0]` 与 `row["col"]` 都支持）；**schema 的唯一真相源是 Alembic**（`backend/alembic/`），业务模块里不许再有 DDL。
+  - 向量表 = `chunks`（`vector(1024)` + HNSW），定位键 `(pack_id, collection)`，权限字段落真列、其余进 `meta jsonb`；端口是 `app/retrieval/vector_store.py`。
+  - checkpointer = `AsyncPostgresSaver` + `app/kernel/checkpointer.py` 的**包前缀**（`{pack_id}:{conversation_id}`）⇒ 切包读不到旧包会话。
+  - ⚠️ **测试连的是独立测试库**（`vrstaff_test`，由 `backend/tests/_pg_isolation.py` 派生并自动建库 + 跑迁移）⇒ 测试**不会**写脏生产库。
+  - ⚠️ **`dbx` 是业务侧唯一的异常入口**：`dbx.IntegrityError` / `dbx.DBError` / `dbx.OperationalError` 必须在门面上**真的存在** —— `except` 子句是**懒求值**的，缺一个名字时平时全绿、真出事时抛 `AttributeError`（把真因盖掉）。
+- **存储层不变量**（全文见 `docs/architecture.md`）：模型只加载一次（启动期预热）｜Neo4j 驱动进程级单例｜BM25 索引路径**必须**写 `settings.BM25_INDEX_PATH`（写 A 读 B ⇒ 检索恒空）｜向量路不可用时**只降级不报错**｜**连接池必须跨 `app.*` 模块重置存活**（否则批量跑会打满 PG 的 max_connections）。
 - ⚠️ **降级必须"看得见"**：重排降级的判别特征是检索日志出现 `重排服务不可用, 保持 RRF 顺序` —— 少了精排就是拿 RRF 原始顺序直接生成。
 
 ## 数字员工子系统（短版）
@@ -217,11 +224,12 @@ L0 工业基线(已有)  →  L1 LangChain 筑基  →  L2 生产 RAG  →  L3 L
 
 - `backend/.env`（从 `.env.example` 复制）：按所用 provider 配 key（当前默认 **MiniMax-M3**，OpenAI 兼容端点，key 走 `LLM_API_KEY`）。
 - Neo4j: Docker 容器 `vrstaff-neo4j`，bolt://localhost:27687（HTTP 27474），neo4j/password。
-- 向量库: **Milvus**（`app/retrieval/chroma_store.py` 是端口适配器；元数据序列化成 JSON 存动态字段，**别按 Chroma 的列式 schema 理解**）。
-- SQLite: `backend/data/conversations.db`（零配置）。
+- 向量库 + 业务库: **PostgreSQL 17 + pgvector**（容器 `vrstaff-postgres`，宿主端口 15432）；向量端口是 `app/retrieval/vector_store.py`（`PgVectorStore`），业务存储适配层是 `app/storage/dbx.py`。
+- ⚠️ **schema 真相源 = Alembic**：`backend/` 下 `python -m alembic upgrade head` 才能建表；连接串走 `backend/.env` 的 `PG_DSN`。
 - Embedding/Rerank: **进程内本地推理**（bge-m3 + bge-reranker-v2-m3，模型从 `settings.MODELS_DIR` 加载）。⚠️ **只在启动期预加载**；预热被 `VRSTAFF_DISABLE_MODEL_WARMUP=1` 关掉时向量路不可用。
-- BM25 索引: 配置 `BM25_INDEX_PATH`（默认 `D:/vrstaff-data/sqlite/bm25_index.pkl`），进程内 rank_bm25 + jieba。⚠️ **持久化格式为 JSON**（旧 pickle 索引不可读 ⇒ 需重跑 `./start.sh seed`）。
+- BM25 索引: 配置 `BM25_INDEX_PATH`（**派生形态 = `<数据根>/packs/<包 id>/bm25_index.pkl`**），进程内 rank_bm25 + jieba。⚠️ **持久化格式为 JSON**（旧 pickle 索引不可读 ⇒ 需重跑 `./start.sh seed`）。
 - LLM: **provider 无关**（`app/utils/llm.py` 的 `LLM_PROVIDERS` 预设表）。⚠️ thinking token 计入 `max_tokens`（别把 `LLM_MAX_TOKENS` 调小于 8192）；temperature 范围 [0,2]。
+- ⭐ **Windows 上必须切 Selector 事件循环策略**（`app/loop_policy.py::ensure_selector_loop_policy`）：psycopg3 的**异步**驱动不支持 ProactorEventLoop ⇒ checkpointer 的异步池建不起来（症状：`pool initialization incomplete after 30.0 sec`）。**每个**会跑内核/评估的入口都要在**建事件循环之前**调它（app / 评估 runner / 黄金集脚本 / 探针）。⚠️ 该模块**必须**独立于 `app.storage` 包 —— 否则 import 它会顺带 import `app.config` ⇒ `settings` 在 import 期被快照 ⇒ 离线档的假 LLM base url 失效（静默打真端点）。
 
 ## 技术栈
 
@@ -232,9 +240,9 @@ L0 工业基线(已有)  →  L1 LangChain 筑基  →  L2 生产 RAG  →  L3 L
 | Reranker | BGE-reranker-v2-m3 cross-encoder，进程内 |
 | 关键词检索 | BM25 (rank_bm25 + jieba, 进程内) |
 | Agent 编排 | LangGraph + LangChain（**3 节点单 agent 内核**） |
-| 向量数据库 | Milvus 3.x ｜ 图数据库 | Neo4j 5.x (Docker) |
+| 数据库 | PostgreSQL 17 + pgvector ｜ 图数据库 | Neo4j 5.x (Docker) |
 | 后端 | Python 3.11 + FastAPI ｜ 前端 | React 18 + Ant Design 5 + Zustand + TS + Vite |
-| 持久化 | SQLite ｜ 评估 | 包黄金集 + 确定性检查层 + 动作守门套件 ｜ 容器 | Docker Compose |
+| 持久化 | PostgreSQL（业务表 + 向量表 + checkpointer 同库）｜ 评估 | 包黄金集 + 确定性检查层 + 动作守门套件 ｜ 容器 | Docker Compose |
 
 ## 换领域时的 Checklist（⭐ 按包换域，零产品代码改动）
 
@@ -242,7 +250,7 @@ L0 工业基线(已有)  →  L1 LangChain 筑基  →  L2 生产 RAG  →  L3 L
 
 1. **建包目录** `packs/<new_id>/`：`pack.yaml` + `knowledge/`（文档）+ 可选 `kg/` + `eval/` + `tools/`
 2. **写 `pack.yaml`**（字段级校验，不一致 = **拒绝加载**，不降级）：`id` / `name` / `description` / `persona` / `welcome` / `knowledge` / `safety` / `employees`（显示名 / 职责 / `handoff_to` / `tools` 绑定）/ `tools`（`mcp_servers[]` / `builtin[]`）
-3. **放文档**：`packs/<new_id>/knowledge/**` —— BM25 路**不依赖 Milvus 与嵌入模型** ⇒ 最小部署也有语料
+3. **放文档**：`packs/<new_id>/knowledge/**` —— BM25 路**不依赖 pgvector 与嵌入模型** ⇒ 最小部署也有语料
 4. **安规**：条款文案与关键词**逐字写清**（评估门禁按字面量检查条款覆盖率）⇒ 改措辞要同步改评估口径
 5. **岗位**：名册由包派生（`app/packs/employees.py`）；接工具就用 `employees[].tools` 绑定
 6. **图谱（可选）**：`kg/schema.yaml`（白名单）+ `kg/seed.json`（种子）⇒ 启动期 `graph` 阶段按包幂等导入
@@ -266,9 +274,11 @@ L0 工业基线(已有)  →  L1 LangChain 筑基  →  L2 生产 RAG  →  L3 L
 - 「重排服务不可用, 保持 RRF 顺序」⇒ 精排缺失，属**静默质量降级**。
 - 答案里少条款 ⇒ 查包的 `safety.notices`（常驻条款由合规层确定性保证）。
 - 动作没落库 ⇒ 对话里的写操作被**会话作用域**的风险闸拦下了（`app/actions/conversation.py`）。
+- ⚠️ **PG 布尔列不收 1/0**（`is_public` 写成 smallint ⇒ PG 直接拒）｜**`substr(timestamptz,…)` 在 PG 不存在**（按日期切窗用 `created_at::date` / `to_char(…, 'YYYY-MM-DD')`）｜**`PoolClosed: pool is already closed`** ⇒ 关池前先放 saver（`close_checkpointer()`），且池与**事件循环**绑定 ⇒ 换 loop 必须重建池。
 - 前端连不上 ⇒ 端口 18000 + vite 代理 + 老进程（见上一节）。
 - ⚠️⭐ **改完后端代码 ⇒ 必须重启 dev 后端进程**（`uvicorn app.main:app --port 18000`）：旧进程里**没有新注册的路由** ⇒ 前端看到的仍是旧行为。**一眼可辨的判据**：新接口返回 **404**（路由不存在）而**老接口返回 401**（路由在、只是要鉴权）⇒ 是**旧进程**，不是「没数据」。本轮症状：`/api/workflows` 404「取不到」+ 看不到「新建工作流」⇒ 真因是 12/5 起的旧后端（台账 §2.51(11.8)）。
 - ⚠️ **浏览器级「单会话整跑」在本机不可复现**（Vite 会中途静默消失 ⇒ 后续全红在 `ECONNREFUSED` / 超时，**无一条是断言不匹配**）⇒ **分片跑是默认姿势**，每片换一组新隔离端口，条数与 `playwright test --list` 逐片对得上。
+- ⚠️⭐ **存储层换实现 ⇒ 每条变异的成本会变 ⇒ CI 分片数会变**：切片 5 迁 PG 后**每条变异实测成本从 9.38s 涨到 32.32s**（每条用例要连真库建表/迁移）⇒ 承重墙 CI 从 **2 片加到 3 片**（`matrix.shard` 3 项 / `@budget shards: 3` / `timeout-minutes` **225**）。⚠️「变异条数没变」≠「CI 预算没变」⇒ 改完存储层**必须**跑 `cd backend && python scripts/dev/ci_timeout_budget.py check`（红在跑变异之前 ⇒ 秒级反馈）。
 - ⛔ **后端全量可能挂在一条单测上**：`tests/actions/test_shell_server.py` 会**真向 LLM 供应商发请求**（审批恢复链 → `run_task` → `worker_step`）⇒ 供应商流不返回就**永久阻塞**。⇒ 复跑时把 `LLM_BASE_URL` 指向**不可达回环端口** + `LLM_MAX_RETRIES=0` + `LLM_TIMEOUT=10`（结论与额度无关）；⚠️ 顺带：**`tests/_llm_http_guard.py` 在本机是瞎的**（openai 3.3.0 走 `httpx2`，而接缝只登记了 `httpx`）⇒ 台账 §2.51(11.6)。
 
 ## 文档地图

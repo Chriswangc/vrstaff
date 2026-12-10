@@ -29,10 +29,18 @@
       ① 后端: 降级 ⇒ 503（不是 200）; 另有 /api/health/live 恒 200
       ② compose: backend 的**存活**探针必须用 live, 不得用 /api/health
          （否则依赖降级 ⇒ 容器被误判 unhealthy ⇒ 重建风暴）
-      ③ compose: milvus 必须有 mem_limit; frontend 必须有 healthcheck
+      ③ compose: 数据面服务（PostgreSQL）必须有**自愈**配置
+         （healthcheck + restart 策略）; 前端必须有 healthcheck
       ④ start.sh: 就绪判据必须是「200 且 body.status == healthy」,
          且不得再用"只看 curl 退出码"的 wait_http 判后端就绪
       ⑤ E2E: 就绪等待必须接受 503（否则依赖不在环时全套 E2E 假死）
+
+⭐ 切片 5.5（Milvus 退役）改了什么:
+      · /api/health 的 body key 由 "milvus" 正名为 **"postgres"**
+        （它探的本来就是 pgvector）；响应**结构**不变。
+      · compose 里的 milvus 服务没了 ⇒ 「milvus 必有 mem_limit」那条
+        守卫随被守护对象一起退休（它是 Milvus 的 mem_limit，不是通用的）。
+        同款理由换成 PostgreSQL 的自愈配置（healthcheck + restart）。
 """
 
 import ast
@@ -75,22 +83,23 @@ class TestBackendHealthContract:
         from app.main import app
         from fastapi.testclient import TestClient
 
+        from tests._vector_store_fake import FakeVectorStore
+
         driver = MagicMock()
-        store = MagicMock()
+        store = FakeVectorStore(health_ok=True)
 
         # 健康: 两个存储都通
-        store.health_check.return_value = True
         with patch("app.kg.queries.get_neo4j_driver", return_value=driver), \
-             patch("app.retrieval.chroma_store.get_chroma_store", return_value=store):
+             patch("app.retrieval.vector_store.get_vector_store", return_value=store):
             with TestClient(app) as client:
                 ok_resp = client.get("/api/health")
         assert ok_resp.status_code == 200, ok_resp.text
         assert ok_resp.json()["status"] == "healthy"
 
-        # 降级: Milvus 不可达
-        store.health_check.return_value = False
+        # 降级: 向量库（pgvector）不可达
+        store.health_ok = False
         with patch("app.kg.queries.get_neo4j_driver", return_value=driver), \
-             patch("app.retrieval.chroma_store.get_chroma_store", return_value=store):
+             patch("app.retrieval.vector_store.get_vector_store", return_value=store):
             with TestClient(app) as client:
                 bad_resp = client.get("/api/health")
         assert bad_resp.status_code == 503, bad_resp.text
@@ -101,10 +110,11 @@ class TestBackendHealthContract:
         from app.main import app
         from fastapi.testclient import TestClient
 
-        store = MagicMock()
-        store.health_check.return_value = False
+        from tests._vector_store_fake import FakeVectorStore
+
+        store = FakeVectorStore(health_ok=False)
         with patch("app.kg.queries.get_neo4j_driver", side_effect=Exception("down")), \
-             patch("app.retrieval.chroma_store.get_chroma_store", return_value=store):
+             patch("app.retrieval.vector_store.get_vector_store", return_value=store):
             with TestClient(app) as client:
                 resp = client.get("/api/health/live")
         assert resp.status_code == 200, resp.text
@@ -115,19 +125,28 @@ class TestBackendHealthContract:
 
         改成抛 HTTPException 的话 body 会变成 {"detail": ...} ⇒
         客户端拿不到"哪一路挂了"。
+
+        ⭐ 切片 5.5: key 名随实现正名 —— "milvus" 变成 "postgres"
+          （探的是 pgvector）。**只改名字**，字段与取值一律不动。
         """
         from app.main import app
         from fastapi.testclient import TestClient
 
-        store = MagicMock()
-        store.health_check.return_value = False
+        from tests._vector_store_fake import FakeVectorStore
+
+        store = FakeVectorStore(health_ok=False)
         with patch("app.kg.queries.get_neo4j_driver", side_effect=Exception("down")), \
-             patch("app.retrieval.chroma_store.get_chroma_store", return_value=store):
+             patch("app.retrieval.vector_store.get_vector_store", return_value=store):
             with TestClient(app) as client:
                 resp = client.get("/api/health")
         body = resp.json()
-        for key in ("status", "neo4j", "milvus", "llm"):
+        for key in ("status", "neo4j", "postgres", "llm"):
             assert key in body, f"健康报告缺字段 {key}: {body}"
+        # ⭐ 旧名不许复活（它是 Milvus 时代的遗产，探的却是 pgvector）
+        assert "milvus" not in body, (
+            f"健康报告里还有 'milvus' 字段: {body} —— Milvus 已退役, "
+            "字段名必须与实现一致, 否则看报告的人会被误导"
+        )
 
 
 # ============================================================
@@ -137,10 +156,14 @@ class TestBackendHealthContract:
 
 class TestComposeHealthContract:
     def test_compose_parses_and_has_the_four_services(self):
-        """防空转: 解析必须成功, 且四个服务都在（否则下面的断言会空转）。"""
+        """防空转: 解析必须成功, 且四个服务都在（否则下面的断言会空转）。
+
+        ⭐ 切片 5.5：Milvus 服务退役 ⇒ 第四个服务是 **postgres**
+          （业务库 + 向量库 + checkpointer 同库）。
+        """
         compose = _compose()
         services = compose.get("services") or {}
-        for name in ("neo4j", "milvus", "backend", "frontend"):
+        for name in ("neo4j", "postgres", "backend", "frontend"):
             assert name in services, f"compose 里没有 {name} 服务: {sorted(services)}"
 
     def test_backend_healthcheck_uses_liveness_endpoint(self):
@@ -161,12 +184,23 @@ class TestComposeHealthContract:
             f"backend healthcheck 用了就绪端点: {joined}"
         )
 
-    def test_milvus_has_memory_limit(self):
-        """Milvus 必须有内存上限（E-9）。"""
-        milvus = _compose()["services"]["milvus"]
-        assert milvus.get("mem_limit"), (
-            "milvus 没有 mem_limit —— 宿主机内存吃紧时 OOM killer 会随机杀进程, "
-            "被杀的就是 Milvus + 内嵌 etcd(同进程) ⇒ 数据面直接消失"
+    def test_data_plane_service_has_self_healing_config(self):
+        """⭐ 数据面服务（PostgreSQL）必须有**自愈**配置。
+
+        ⚠️ 这条**替换**掉了 Milvus 时代的「milvus 必有 mem_limit」：
+          那条守的是一个已退役的服务（mem_limit 是它的专属配置），
+          随 Milvus 一起退休。
+        ⇒ 换成同款理由的当前版本：数据面挂掉必须能被拉回来
+          （healthcheck 让 compose 知道它真坏了，restart 让它自己起来）。
+        """
+        postgres = _compose()["services"]["postgres"]
+        assert postgres.get("healthcheck"), (
+            "postgres 没有 healthcheck —— 数据面坏了 compose 不知道, "
+            "backend 只会看到'连不上'而查不出原因"
+        )
+        assert postgres.get("restart"), (
+            "postgres 没有 restart 策略 —— 数据面挂掉后不会自愈, "
+            "整站（业务库 + 向量库 + checkpointer 同库）就永久不可用"
         )
 
     def test_frontend_has_healthcheck(self):

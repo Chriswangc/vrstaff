@@ -5,14 +5,11 @@
 
 两条独立的"谎报型"缺陷, 都属于**装完才发现**那一族:
 
-1. **版本契约矛盾 (E-1)**
-   `requirements.txt` 钉的 pymilvus 版本必须与 `docker/docker-compose.yml`
-   里的 milvus **服务端镜像 tag 同主次版本**。
-   历史事实: requirements 钉 `>=2.4.0,<2.5`, 而 compose 跑的是 `v3.0.2`,
-   代码也全部按 3.0.2 的行为写("pymilvus 3.0.2 的 Collection.search 把
-   output_fields=None 原样传给服务端")。
-   ⇒ 新机照 requirements 装 2.4.x → 与服务端行为不一致 →
-     `output_fields=None` 那类**静默少返字段**的坑正是这个家族。
+1. **退役的依赖不许复活 (切片 5.5)**
+   `pymilvus` 随 Milvus 一起退役了（向量库并进 PostgreSQL/pgvector）。
+   它若还留在 requirements.txt 里 ⇒ 新机照单全装，装的是**没人调用的客户端**；
+   它若还被代码 import ⇒ 说明旧端口没退役干净。
+   ⇒ 守卫方向是**"不在"**，而不是"钉位与镜像同版本"。
 
 2. **未声明依赖 (E-4)**
    代码里 `import` 的第三方模块, 必须在 requirements.txt 里有对应声明。
@@ -36,9 +33,7 @@ import sys
 from pathlib import Path
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
-REPO_ROOT = BACKEND_ROOT.parent
 REQUIREMENTS = BACKEND_ROOT / "requirements.txt"
-COMPOSE = REPO_ROOT / "docker" / "docker-compose.yml"
 
 #: 要扫描 import 的源码目录(产品代码 + 脚本 + MCP server)
 SCAN_DIRS = ("app", "scripts", "mcp_servers")
@@ -57,6 +52,12 @@ IMPORT_TO_DISTRIBUTION = {
     "pkg_resources": "setuptools",
     "Crypto": "pycryptodome",
     "google": "google-api-python-client",
+    # ⭐ 切片 5.1：psycopg_pool **不是独立发行名** —— 它是 psycopg 主发行名的
+    #   "pool" extra 一起装出来的（requirements 里写 `psycopg[binary,pool]`）。
+    #   而本守卫的归一规则是"下划线→连字符" ⇒ `import psycopg_pool` 会被
+    #   归一成 "psycopg-pool"，与声明里的 "psycopg" **不相等** ⇒ 误报。
+    #   ⇒ 在这里登记别名，让它映射回真正的发行名。
+    "psycopg_pool": "psycopg",
 }
 
 #: 本仓自有的顶层包(不是第三方)
@@ -125,24 +126,27 @@ def _third_party_imports() -> dict[str, list[str]]:
     return found
 
 
-def _pymilvus_pin() -> str:
-    """requirements.txt 里 pymilvus 的版本下界(下界才是"至少要多少")。"""
-    for raw in REQUIREMENTS.read_text(encoding="utf-8").splitlines():
-        line = raw.split("#", 1)[0].strip()
-        if not line.lower().startswith("pymilvus"):
-            continue
-        match = re.search(r">=\s*(\d+(?:\.\d+)+)", line)
-        assert match, f"无法从 pymilvus 声明里解析版本下界: {line!r}"
-        return match.group(1)
-    raise AssertionError("requirements.txt 里没有 pymilvus 声明")
+#: ⭐ 切片 5.5：随 Milvus / SQLite 一起退役的发行名
+#:   · pymilvus / chromadb —— 向量库已并入 PostgreSQL/pgvector；
+#:   · langgraph-checkpoint-sqlite / aiosqlite —— checkpointer 已换 AsyncPostgresSaver，
+#:     SQLite saver 客户端再没人调用（app/kernel/checkpointer.py 是唯一真相源）。
+RETIRED_DISTRIBUTIONS = (
+    "pymilvus",
+    "chromadb",
+    "langgraph-checkpoint-sqlite",
+    "aiosqlite",
+)
 
 
-def _compose_milvus_version() -> str:
-    """compose 里 milvus 服务端镜像的 tag 版本(去掉 v 前缀)。"""
-    text = COMPOSE.read_text(encoding="utf-8")
-    match = re.search(r"image:\s*\S*milvus\S*:v?(\d+(?:\.\d+)+)", text)
-    assert match, "docker-compose.yml 里找不到 milvus 镜像 tag"
-    return match.group(1)
+def _retired_import_hits() -> list[str]:
+    """代码里还 import 着已退役发行名的地方（模块名 → 文件列表）。"""
+    found = _third_party_imports()
+    hits: list[str] = []
+    for dist in RETIRED_DISTRIBUTIONS:
+        for module, files in found.items():
+            if _normalize(module) == _normalize(dist):
+                hits.extend(files)
+    return sorted(set(hits))
 
 
 # ============================================================
@@ -173,19 +177,37 @@ def test_requirements_file_is_pure_ascii():
 
 
 # ============================================================
-# 守卫 2: pymilvus 钉位必须与服务端镜像同主次版本 (E-1)
+# 守卫 2: 已退役的依赖不许复活 (切片 5.5)
 # ============================================================
 
-def test_pymilvus_pin_matches_compose_server_version():
-    """客户端与服务端的主次版本必须一致, 否则行为差异是**静默**的。"""
-    pin = _pymilvus_pin()
-    server = _compose_milvus_version()
-    pin_major_minor = ".".join(pin.split(".")[:2])
-    server_major_minor = ".".join(server.split(".")[:2])
-    assert pin_major_minor == server_major_minor, (
-        f"pymilvus 钉位({pin})与服务端镜像(milvus:{server})主次版本不一致 —— "
-        "新机会装到与服务端行为不同的客户端(pymilvus 3.x 与 2.4.x 在 "
-        "Collection.search 的 output_fields 处理上就不同, 且**不报错**)。"
+def test_retired_vector_store_dependencies_are_gone():
+    """⭐ `pymilvus` / `chromadb` / `langgraph-checkpoint-sqlite` / `aiosqlite` 不得再出现。
+
+    随 Milvus / SQLite 一起退役后，它们只剩一个作用: 让新机白装没人调用的客户端。
+    ⇒ 守卫方向是"**不在**", 而不是过去的"钉位与服务端镜像同版本"。
+    """
+    declared = _declared_distributions()
+    offenders = [d for d in RETIRED_DISTRIBUTIONS if _normalize(d) in declared]
+
+    assert not offenders, (
+        f"已退役的发行名又出现在 requirements.txt 里: {offenders} —— "
+        "向量库已并入 PostgreSQL/pgvector、checkpointer 已换 AsyncPostgresSaver，"
+        "这些客户端不再被任何代码调用。"
+    )
+
+
+def test_retired_vector_store_dependencies_are_not_imported():
+    """⭐ 代码里也不许再 import 已退役的发行名。
+
+    依赖清单干净了但代码还 import ⇒ 那是**退役做了一半**:
+    装机的机器会在 import 期就炸（而不是优雅降级）。
+    """
+    hits = _retired_import_hits()
+
+    assert not hits, (
+        "代码还在 import 已退役的存储层客户端:\n  " + "\n  ".join(hits)
+        + "\n\n修法: 向量路改成新端口 app/retrieval/vector_store.py 的 get_vector_store()；"
+        "checkpointer 改成 app/kernel/checkpointer.py 的 AsyncPostgresSaver。"
     )
 
 
@@ -227,8 +249,6 @@ def test_every_third_party_import_is_declared():
 # 等于没有守卫"。三类无法机械判定的情形:
 #   · `langchain` —— 代码不直接 import 它, 但它是 deepagents 的**版本地板**
 #     (deepagents>=0.7 要求 langchain>=1.4), 删了会让 pip 解出一个坏的版本组合;
-#   · `langgraph-checkpoint-sqlite` —— 它提供的是 `langgraph.checkpoint.sqlite`
-#     这个**子命名空间**, 顶层 import 名仍然是 `langgraph`, 靠 import 扫不出来;
 #   · `python-multipart` —— FastAPI 的 `Form()`/`UploadFile` 的**运行时**要求,
 #     代码里永远不会 import 它。
 # ⇒ "拼错发行名"这个失败模式由**守卫 3** 覆盖: 拼错 → 被 import 的模块

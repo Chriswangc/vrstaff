@@ -61,12 +61,14 @@ def _run_patrol_round():
 
 
 def _heartbeat_rows():
-    """app_settings 表里的内部键行（巡检心跳应该只有一条）。"""
-    import sqlite3
+    """app_settings 表里的内部键行（巡检心跳应该只有一条）。
 
-    from app.config import settings as cfg
+    ⚠️ 切片 5.3：app_settings 已随 settings_store 迁到 PG ⇒ 这里必须走
+       适配层读**同一个库**；再连 SQLite 文件会读到"另一个世界的空表"。
+    """
+    from app.storage import dbx
 
-    conn = sqlite3.connect(cfg.SQLITE_PATH)
+    conn = dbx.connect()
     try:
         rows = conn.execute("SELECT key FROM app_settings WHERE key LIKE 'internal.%'").fetchall()
     finally:

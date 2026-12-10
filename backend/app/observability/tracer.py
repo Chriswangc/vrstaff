@@ -23,9 +23,12 @@
        交给 chat_invoke 之后, **覆盖率由构造保证**。
        同时避免双写: handler 与 chat_invoke 都写会让同一个调用有两行,
        token 与耗时直接翻倍。
-  3. 表设计 (sqlite, 与 conversations 同库):
+  3. 表设计 (⭐ 切片 5.5 起在 PostgreSQL, 与业务表同库):
      agent_traces(run_id, thread_id, kind, name, duration_ms, status,
                   tokens_in, tokens_out, meta, token_source, created_at)
+     - ⭐ DDL 的唯一真相源是 **Alembic**（alembic/versions/0001_baseline.py），
+       启动期由 `app.storage.migrations.upgrade_head()` 建 ⇒ 本模块**不再**
+       自己 CREATE TABLE（两处 DDL 迟早漂）。
      - run_id: 一次对话请求 (uuid) — 一个 run 多个 span
      - kind: node / llm / tool
      - ⭐ token_source: 这一行 token 的口径 (usage=精确 / estimate=估算 /
@@ -50,7 +53,6 @@ LangChain/LangGraph 抽象映射:
 
 import json
 import logging
-import sqlite3
 import time
 import uuid
 from contextlib import contextmanager
@@ -61,7 +63,10 @@ from langchain_core.callbacks import BaseCallbackHandler
 
 from app.config import settings
 from app.observability.cost import cost_summary, estimate_cost, price_config
+from app.storage import dbx
 
+#: ⛔ 切片 5.5：表由 Alembic 建（唯一真相源）⇒ 本模块**不再**自己 CREATE TABLE。
+#:   保留这个标志位只为让「表是否就绪」的语义有个落点（写侧不再依赖它）。
 _TABLE_READY = False
 
 # ============================================================
@@ -105,13 +110,16 @@ _TRACE_CONTEXT: ContextVar[dict | None] = ContextVar("vrstaff_trace_context", de
 def set_trace_context(
     run_id: str,
     thread_id: str = "",
-    db_path: str | None = None,
 ) -> Token:
-    """设置当前请求的 trace 上下文。返回 token 供 reset 用。"""
+    """设置当前请求的 trace 上下文。返回 token 供 reset 用。
+
+    ⛔ 切片 5.5：原来的 `db_path` 形参**已删除** ——
+       PostgreSQL 下一个进程只有一个库 ⇒ "这次请求写哪个库"根本不是问题。
+       （SQLite 时代它是真问题：回调与 chat_invoke 可能写进不同文件。）
+    """
     return _TRACE_CONTEXT.set({
         "run_id": run_id,
         "thread_id": thread_id,
-        "db_path": db_path,
     })
 
 
@@ -135,8 +143,8 @@ def current_trace_context() -> dict | None:
     return _TRACE_CONTEXT.get()
 
 
-def current_run_identity() -> tuple[str, str, str | None]:
-    """找出本次请求的 (run_id, thread_id, db_path)。
+def current_run_identity() -> tuple[str, str]:
+    """找出本次请求的 (run_id, thread_id)。
 
     ⭐ 为什么要从**回调上下文**里反查, 而不是只靠 contextvar:
       图节点是**同步函数**, LangGraph 会把它们丢到线程池里跑。contextvar
@@ -147,10 +155,8 @@ def current_run_identity() -> tuple[str, str, str | None]:
       与回调自己写的 span 天然落在同一个 run 下。
       contextvar 只作为兜底 (CLI / 测试等没有回调上下文的场景)。
 
-    ⭐ db_path 必须一起带出来: 写 span 的库要与回调写 span 的库**同一个**。
-      只带 run_id 的话, chat_invoke 会写到默认库 (settings.SQLITE_PATH),
-      而回调写到 handler 指定的库 → 同一请求的 span 散在两个库 →
-      按 run 聚合时 LLM 与节点对不上号 (探针 [E] 就是这么红的)。
+    ⛔ 切片 5.5：原来还返回第三个元素 `db_path`（"写哪个库"）——
+       PG 下一个进程只有一个库 ⇒ 那个问题不存在了 ⇒ 形参直接删掉。
     """
     try:
         from langchain_core.runnables.config import var_child_runnable_config
@@ -166,14 +172,12 @@ def current_run_identity() -> tuple[str, str, str | None]:
                 return (
                     str(run_id),
                     str(getattr(cb, "thread_id", "") or ""),
-                    getattr(cb, "_db_path", None),
                 )
 
     ctx = current_trace_context() or {}
     return (
         str(ctx.get("run_id") or ""),
         str(ctx.get("thread_id") or ""),
-        ctx.get("db_path"),
     )
 
 
@@ -302,46 +306,18 @@ def estimate_tokens(text: str) -> int:
     return int(cjk + other / 4) + 1
 
 
-def _ensure_table(db_path: str | None = None):
+def _ensure_table() -> None:
+    """确保 `agent_traces` 表就绪 —— ⛔ 切片 5.5 起**退役**（no-op）。
+
+    ⭐ 为什么不再自己建表:
+       → DDL 的唯一真相源是 **Alembic**（`alembic/versions/0001_baseline.py`），
+         启动期由 `app.storage.migrations.upgrade_head()` 跑。
+       → 两处 DDL 迟早会漂（SQLite 时代就靠"CREATE TABLE IF NOT EXISTS +
+         ALTER 补列"打补丁，那正是漂移的开始）。
+
+    ⚠️ 保留这个函数（而不是删掉）: 调用点（测试 / 探针）不必改调用形状。
+    """
     global _TABLE_READY
-    if _TABLE_READY and not db_path:
-        return
-    conn = sqlite3.connect(db_path or settings.SQLITE_PATH)
-    try:
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS agent_traces (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                run_id TEXT NOT NULL,
-                thread_id TEXT NOT NULL DEFAULT '',
-                kind TEXT NOT NULL,
-                name TEXT NOT NULL,
-                duration_ms REAL NOT NULL DEFAULT 0,
-                status TEXT NOT NULL DEFAULT 'ok',
-                tokens_in INTEGER,
-                tokens_out INTEGER,
-                meta TEXT NOT NULL DEFAULT '{}',
-                created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
-            )
-        """)
-        # ⭐ 迁移: 加 token_source 列。
-        #   CREATE TABLE IF NOT EXISTS 对**已存在的表**不会补列, 所以老库
-        #   (2026-09 建的) 必须显式 ALTER。缺列时聚合查询会直接报错
-        #   ("no such column") → 大盘整个 500, 所以这里必须幂等地补上。
-        try:
-            conn.execute(
-                "ALTER TABLE agent_traces ADD COLUMN token_source TEXT NOT NULL DEFAULT 'unknown'"
-            )
-        except sqlite3.OperationalError:
-            pass  # 列已存在
-        conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_traces_run ON agent_traces(run_id)"
-        )
-        conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_traces_created ON agent_traces(created_at)"
-        )
-        conn.commit()
-    finally:
-        conn.close()
     _TABLE_READY = True
 
 
@@ -355,27 +331,25 @@ def record_span(
     tokens_in: int | None = None,
     tokens_out: int | None = None,
     meta: dict | None = None,
-    db_path: str | None = None,
     token_source: str = TOKEN_SOURCE_UNKNOWN,
 ):
     """写入一个 span (节点/工具/LLM 调用)。失败静默 — 可观测不反噬业务。
 
-    db_path: 显式指定库文件 (测试隔离用); 缺省用 settings.SQLITE_PATH。
-    ⚠️ 测试必须传 db_path 而非 patch settings — conftest 每测试重建
-    app.* 模块, settings 单例会被换掉, patch 打在旧对象上会失效。
+    ⚠️ 切片 5.5：`db_path` 形参**已退役**（PostgreSQL 没有"库文件路径"这回事）。
+       隔离靠**换库**（单测 `<库名>_test` / E2E `<库名>_e2e`），
+       由 `tests/conftest.py` 在 import 期把 `PG_DSN` 指到测试库。
 
     token_source: 这一行 token 的口径 (usage / estimate / unknown)。
     ⚠️ 必须传 —— 不传就落成 'unknown', 聚合会把精确值与估算值混在一起加总,
     那正是本模块要消灭的"数字看起来对但含义不明"。
     """
     try:
-        _ensure_table(db_path)
-        conn = sqlite3.connect(db_path or settings.SQLITE_PATH)
+        conn = dbx.connect()
         try:
             conn.execute(
                 "INSERT INTO agent_traces (run_id, thread_id, kind, name, duration_ms,"
                 " status, tokens_in, tokens_out, meta, token_source)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?)",
+                " VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                 (
                     run_id, thread_id, kind, name, round(duration_ms, 1), status,
                     tokens_in, tokens_out,
@@ -390,7 +364,7 @@ def record_span(
         pass
 
 
-def purge_traces_older_than(days: int = 7, db_path: str | None = None) -> int:
+def purge_traces_older_than(days: int = 7) -> int:
     """删除 N 天前的 trace 行, 返回删除行数。
 
     ⭐ 2026-10-22 (B-4): agent_traces 是**纯增长表** —— 一次对话写十几行
@@ -408,12 +382,11 @@ def purge_traces_older_than(days: int = 7, db_path: str | None = None) -> int:
     if days <= 0:
         return 0
     try:
-        _ensure_table(db_path)
-        conn = sqlite3.connect(db_path or settings.SQLITE_PATH)
+        conn = dbx.connect()
         try:
             cur = conn.execute(
-                "DELETE FROM agent_traces WHERE created_at < datetime('now', 'localtime', ?)",
-                (f"-{days} days",),
+                "DELETE FROM agent_traces WHERE created_at < now() - make_interval(days => %s)",
+                (days,),
             )
             conn.commit()
             return cur.rowcount or 0
@@ -424,23 +397,28 @@ def purge_traces_older_than(days: int = 7, db_path: str | None = None) -> int:
         return 0
 
 
-def _query_recent_traces(limit: int, db_path: str | None) -> tuple[list[dict], bool]:
+def _query_recent_traces(limit: int) -> tuple[list[dict], bool]:
     """最近 run 摘要的内部实现 —— 返回 (行, 是否降级)。
 
     ⚠️ 为什么要把"降级"单独拿出来: `query_recent_traces` 的老契约是
       "取不到就返回空列表"(调用方拿到的就是一个 list) ⇒ **读不出来**与
-      **真的没有运行**在数据上完全一样 ⇒ 观测面板会把一次 SQLite 故障
+      **真的没有运行**在数据上完全一样 ⇒ 观测面板会把一次数据库故障
       显示成"这段时间一次都没跑过"。
       ⇒ API 层用 `recent_traces_snapshot`(带 degraded), 老函数保持原样。
     """
     try:
-        _ensure_table(db_path)
-        conn = sqlite3.connect(db_path or settings.SQLITE_PATH)
-        conn.row_factory = sqlite3.Row
+        conn = dbx.connect()
         try:
             rows = conn.execute(
                 """
-                SELECT run_id, thread_id,
+                -- ⭐⭐ `thread_id` 必须**显式聚合**: SQLite 允许"GROUP BY run_id
+                --   时顺带 select 裸列 thread_id"（取任意一行），
+                --   而 PG **直接报错**（column must appear in the GROUP BY clause）
+                --   ⇒ 这条查询在 PG 时代恒失败 ⇒ 被 except 吞成"降级"
+                --   ⇒ 观测面板永远显示"取不到"而没人知道是 SQL 语法问题。
+                --   ⇒ 取 MIN(thread_id)：同一 run 的 thread_id 本就一致，
+                --     取聚合只是为了让 PG 接受这条 SQL。
+                SELECT run_id, MIN(thread_id) AS thread_id,
                        MIN(created_at) AS started_at,
                        MAX(created_at) AS created_at,
                        COUNT(*) AS span_count,
@@ -454,15 +432,18 @@ def _query_recent_traces(limit: int, db_path: str | None) -> tuple[list[dict], b
                            AS llm_calls_exact,
                        SUM(CASE WHEN kind='llm' AND token_source='estimate' THEN 1 ELSE 0 END)
                            AS llm_calls_estimated,
-                       CAST((strftime('%s', MAX(created_at))
-                             - strftime('%s', MIN(created_at))) AS INTEGER) * 1000
-                           AS duration_ms,
+                       -- ⭐ 口径与 SQLite 时代**逐字一致**: 秒级截断再乘 1000
+                       --   (旧写法是 strftime('%s', ...) 截断到整秒)。
+                       --   ⚠️ 别改成带小数: 前端按秒级粒度展示, 改了会出现
+                       --   "同一份数据两个界面显示不同耗时"。
+                       (FLOOR(EXTRACT(EPOCH FROM (MAX(created_at) - MIN(created_at))))
+                        ::bigint * 1000) AS duration_ms,
                        CASE WHEN SUM(CASE WHEN status='error' THEN 1 ELSE 0 END) > 0
                             THEN 'error' ELSE 'ok' END AS status
                 FROM agent_traces
                 GROUP BY run_id
                 ORDER BY MAX(created_at) DESC
-                LIMIT ?
+                LIMIT %s
                 """,
                 (limit,),
             ).fetchall()
@@ -473,7 +454,7 @@ def _query_recent_traces(limit: int, db_path: str | None) -> tuple[list[dict], b
         return [], True
 
 
-def query_recent_traces(limit: int = 50, db_path: str | None = None) -> list[dict]:
+def query_recent_traces(limit: int = 50) -> list[dict]:
     """最近的 run 摘要 (每个 run_id 聚一行)
 
     ⭐ 2026-11-19 (批次 B2 · P2-5 观测页「最近运行」列表) 补了三个**行级**字段:
@@ -492,19 +473,19 @@ def query_recent_traces(limit: int = 50, db_path: str | None = None) -> list[dic
     ⚠️ 降级时返回**空列表**(老契约): API 层要用降级标志请走
        `recent_traces_snapshot`。
     """
-    rows, _degraded = _query_recent_traces(limit, db_path)
+    rows, _degraded = _query_recent_traces(limit)
     return rows
 
 
-def recent_traces_snapshot(limit: int = 50, db_path: str | None = None) -> dict:
+def recent_traces_snapshot(limit: int = 50) -> dict:
     """最近 run 摘要 + **降级标志** (给 API 层用)。
 
     ⚠️ 为什么需要它: "读不出来"与"真的没有运行"在数据上完全一样 ——
-       空列表会把一次 SQLite 故障显示成"这段时间一次都没跑过"。
+       空列表会把一次数据库故障显示成"这段时间一次都没跑过"。
        ⇒ 返回 {"traces": [...], "degraded": bool}, degraded=True 时前端
        必须显示「取不到」而不是"没有运行"。
     """
-    rows, degraded = _query_recent_traces(limit, db_path)
+    rows, degraded = _query_recent_traces(limit)
     return {"traces": rows, "degraded": degraded}
 
 
@@ -533,7 +514,7 @@ def effective_trace_window_days(requested_days: int) -> int:
     return max(1, min(requested, int(settings.TRACE_RETENTION_DAYS)))
 
 
-def aggregate_traces(days: int = 30, db_path: str | None = None) -> dict:
+def aggregate_traces(days: int = 30) -> dict:
     """大盘聚合: 近 N 天的运行量 / 平均耗时 / token 用量 / 错误率
 
     ⭐ token 口径分开报: tokens_in/tokens_out 是**合计值**(精确+估算),
@@ -545,8 +526,7 @@ def aggregate_traces(days: int = 30, db_path: str | None = None) -> dict:
     #   报出来的"近 30 天"是不实的 ⇒ 窗口取实际可覆盖的那个, 并下发下去。
     days = effective_trace_window_days(days)
     try:
-        _ensure_table(db_path)
-        conn = sqlite3.connect(db_path or settings.SQLITE_PATH)
+        conn = dbx.connect()
         try:
             row = conn.execute(
                 """
@@ -574,31 +554,39 @@ def aggregate_traces(days: int = 30, db_path: str | None = None) -> dict:
                            SUM(CASE WHEN kind='llm' AND token_source='estimate' THEN 1 ELSE 0 END)
                                AS llm_estimated,
                            -- ⭐ B-5: 引用校验计数从 span meta 里取。
-                           --   ⚠️ json_valid 守卫: meta 是 TEXT, 理论上可能不是
-                           --   合法 JSON (手改过的库/未来别的写入方) —— 而
-                           --   json_extract 遇到非法 JSON 会**直接抛错**,
-                           --   于是整个聚合查询失败 → 大盘所有指标归零。
-                           --   一个坏行不该让整块大盘失明。
-                           COALESCE(SUM(CASE WHEN json_valid(meta)
-                               THEN COALESCE(json_extract(meta, '$.citation_cited'), 0)
+                           --   ⚠️ 坏行守卫: meta 是 TEXT, 理论上可能不是合法 JSON
+                           --   (手改过的库 / 未来别的写入方) —— 而 `meta::jsonb`
+                           --   遇到非法 JSON 会**直接抛错**, 于是整个聚合查询失败
+                           --   → 大盘所有指标归零。一个坏行不该让整块大盘失明。
+                           --   ⇒ `meta IS JSON` (PG 16+) 先判合法性, 再取数;
+                           --     且只认 number 类型 (字符串数字不算)。
+                           COALESCE(SUM(CASE
+                               WHEN meta IS JSON
+                                AND jsonb_typeof(meta::jsonb -> 'citation_cited') = 'number'
+                               THEN (meta::jsonb ->> 'citation_cited')::numeric
                                ELSE 0 END), 0) AS citation_cited,
-                           COALESCE(SUM(CASE WHEN json_valid(meta)
-                               THEN COALESCE(json_extract(meta, '$.citation_unknown'), 0)
+                           COALESCE(SUM(CASE
+                               WHEN meta IS JSON
+                                AND jsonb_typeof(meta::jsonb -> 'citation_unknown') = 'number'
+                               THEN (meta::jsonb ->> 'citation_unknown')::numeric
                                ELSE 0 END), 0) AS citation_unknown
                     FROM agent_traces
-                    WHERE created_at >= datetime('now', 'localtime', ?)
+                    WHERE created_at >= now() - make_interval(days => %s)
                     GROUP BY run_id
                 )
                 """,
-                (f"-{days} days",),
+                (days,),
             ).fetchone()
             # ⭐ 引用合规率 / 幻觉引用率 (B-5)。
             #   分母 = 合规引用 + 幻觉引用 (答案里总共引用了多少条)。
             #   ⚠️ 分母为 0 时返回 **None 而不是 0** ——
             #   "没有数据"与"0% 幻觉率"是两回事: 0% 是在断言"没有幻觉",
             #   而没有数据是"还没测过"。混为一谈会让大盘给出虚假的安心。
-            citation_cited = row[9] or 0
-            citation_unknown = row[10] or 0
+            # ⚠️ PG 的 numeric 回来是 Decimal ⇒ **必须转 float**:
+            #   Decimal 不能被 JSON 序列化 ⇒ FastAPI 会 500,
+            #   而症状看起来像"接口坏了"而不是"类型没转"。
+            citation_cited = float(row[9] or 0)
+            citation_unknown = float(row[10] or 0)
             citation_total = citation_cited + citation_unknown
             return {
                 # ⭐ 降级标志 (2026-10-31 批次 8-T): 下面那个 except 分支会返回
@@ -658,7 +646,7 @@ def aggregate_traces(days: int = 30, db_path: str | None = None) -> dict:
                 "hallucination_citation_rate": None}
 
 
-def aggregate_llm_cost(days: int = 30, db_path: str | None = None) -> dict:
+def aggregate_llm_cost(days: int = 30) -> dict:
     """按节点聚合的 LLM 账目 —— "谁在烧钱"。
 
     ⭐ 按 `name` 聚合而不是按 run: LLM span 的 name 是调用点传入的节点名
@@ -689,8 +677,7 @@ def aggregate_llm_cost(days: int = 30, db_path: str | None = None) -> dict:
     days = effective_trace_window_days(days)
     empty["days"] = days
     try:
-        _ensure_table(db_path)
-        conn = sqlite3.connect(db_path or settings.SQLITE_PATH)
+        conn = dbx.connect()
         try:
             rows = conn.execute(
                 """
@@ -703,11 +690,11 @@ def aggregate_llm_cost(days: int = 30, db_path: str | None = None) -> dict:
                        COALESCE(SUM(duration_ms), 0) AS duration_ms
                 FROM agent_traces
                 WHERE kind='llm'
-                  AND created_at >= datetime('now', 'localtime', ?)
+                  AND created_at >= now() - make_interval(days => %s)
                 GROUP BY name
                 ORDER BY (COALESCE(SUM(tokens_in),0) + COALESCE(SUM(tokens_out),0)) DESC
                 """,
-                (f"-{days} days",),
+                (days,),
             ).fetchall()
         finally:
             conn.close()
@@ -940,11 +927,9 @@ class TraceCallbackHandler(BaseCallbackHandler):
     处置见 on_chain_start 的注释。
     """
 
-    def __init__(self, thread_id: str = "", run_id: str | None = None,
-                 db_path: str | None = None):
+    def __init__(self, thread_id: str = "", run_id: str | None = None):
         self.thread_id = thread_id
         self.run_id = run_id or f"run_{uuid.uuid4().hex[:12]}"
-        self._db_path = db_path
         self._open: dict[Any, tuple[str, str, float]] = {}  # run_id -> (kind, name, t0)
         # ⭐ v2: 嵌套副本的 run_id (明确不写 span)
         self._skip: set[Any] = set()
@@ -1150,7 +1135,6 @@ class TraceCallbackHandler(BaseCallbackHandler):
             tokens_in=tokens_in,
             tokens_out=tokens_out,
             meta=meta,
-            db_path=self._db_path,
             token_source=token_source,
         )
 
@@ -1164,5 +1148,6 @@ if __name__ == "__main__":
         sys.exit(0)
 
     _ensure_table()
-    print("agent_traces 表就绪:", settings.SQLITE_PATH)
+    # ⚠️ 不打印 DSN（带凭据）⇒ 只报库名。
+    print("agent_traces 表就绪:", settings.PG_DSN.split("@")[-1])
     print("近 30 天聚合:", aggregate_traces())

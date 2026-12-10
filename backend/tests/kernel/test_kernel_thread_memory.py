@@ -7,7 +7,8 @@
     旧守卫 `tests/test_graph_router.py::test_build_supervisor_graph_with_checkpointer_persists_messages`
     （切片 1 随旧编排删除）。
     不变量本身**没有**随功能消失 —— 新内核仍用
-    `AsyncSqliteSaver`（`app/kernel/router.py`），`thread_id = conversation_id`。
+    `AsyncPostgresSaver`（`app/kernel/router.py` → `app/kernel/checkpointer.py`），
+    `thread_id = conversation_id`（PG 时代 saver 层会自动加包前缀）。
 
 为什么这条必须存在:
     "多轮记忆静默失效"是本项目最贵的一类 bug：**没有任何报错**，
@@ -56,7 +57,13 @@ class _RecordingLLM:
 
 @pytest.fixture()
 def memory_env(monkeypatch, tmp_path):
-    """隔离的数据根 + 假 LLM + 真实 AsyncSqliteSaver 图。"""
+    """隔离的数据根 + 假 LLM + 真实 PG checkpointer 图。
+
+    ⚠️ 切片 5.4：checkpoint 现在落在 **PostgreSQL**（测试库 `vrstaff_test`，
+       由 tests/conftest.py 统一指过去）⇒ 隔离靠**换库**，不再靠数据根。
+       这里仍然把数据根指到 tmp_path —— 因为 BM25 索引等**词法路**资产
+       还在数据根下。
+    """
     import app.utils.llm as llm_mod
 
     fake = _RecordingLLM()
@@ -143,11 +150,12 @@ async def test_different_threads_do_not_leak(memory_env):
 
 @pytest.mark.asyncio
 async def test_state_snapshot_is_persisted_for_the_thread(memory_env):
-    """⭐ checkpoint 真的落了盘（不是只在内存里转了一圈）。
+    """⭐ checkpoint 真的落了库（不是只在内存里转了一圈）。
 
-    ⭐ 为什么这条不是"多此一举": AsyncSqliteSaver 的库文件如果指错了地方
-    （比如写到只读目录），失败方式是**静默降级**——用完内存里的状态就扔，
-    进程重启后多轮记忆全丢。这里直接查库文件里的 checkpoint 行数。
+    ⭐ 为什么这条不是"多此一举": checkpoint 落盘如果指错了地方
+    （PG 时代 = 写到了另一个库 / 建表失败被吞），失败方式是**静默降级**
+    ——用完内存里的状态就扔，进程重启后多轮记忆全丢。
+    这里直接查**真 PG** 里的 checkpoint 行数。
     """
     router, _fake = memory_env
     graph = await router.get_kernel_graph_async()
@@ -155,9 +163,20 @@ async def test_state_snapshot_is_persisted_for_the_thread(memory_env):
 
     await graph.ainvoke(_state("要记住的一句", "conv-mem-c"), config)
 
-    db_path = Path(router._checkpoint_path())
-    assert db_path.exists(), f"checkpoint 库 {db_path} 不存在 —— 没有落盘"
-    assert db_path.stat().st_size > 0, f"checkpoint 库 {db_path} 是空的 —— 没有落盘"
+    from app.kernel.checkpointer import current_pack_scope, scope_thread_id
+    from app.storage import dbx
+
+    scoped = scope_thread_id("conv-mem-c", current_pack_scope())
+    conn = dbx.connect()
+    try:
+        rows = conn.execute(
+            "SELECT count(*) FROM checkpoints WHERE thread_id = ?", (scoped,)
+        ).fetchall()
+        count = int(rows[0][0]) if rows else 0
+    finally:
+        conn.rollback()
+        conn.close()
+    assert count > 0, f"PG 里 thread_id={scoped!r} 没有任何 checkpoint 行 —— 没有落库"
 
     snapshot = await graph.aget_state(config)
     contents = [str(getattr(m, "content", "")) for m in (snapshot.values or {}).get("messages", [])]

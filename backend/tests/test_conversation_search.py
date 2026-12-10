@@ -29,9 +29,16 @@ from fastapi.testclient import TestClient
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+# ⚠️ 这两行是**夹具注册**, 不是无用 import（pytest 只认测试模块命名空间里的夹具）
+from tests._conv_pg import _isolate_conv_pg, conv_pg_dsn  # noqa: F401
+
+# ⚠️ 种子助手直连 PG（SQLite 时代的 admin_api._conn() 写在别的库里 ⇒ 鉴权查不到人）
+from tests._conv_pg import seed_conv as _seed_conv
+from tests._conv_pg import seed_user as _seed_user
+
 
 @pytest.fixture
-def conv_client(tmp_db_path):
+def conv_client():
     """最小 FastAPI 子应用, 仅挂 conversation 路由."""
     from app.api import conversation as conversation_api
 
@@ -42,48 +49,6 @@ def conv_client(tmp_db_path):
     app.include_router(conversation_api.router)
     with TestClient(app) as client:
         yield client
-
-
-def _seed_user(username: str, roles: list[str]) -> str:
-    import uuid
-
-    from app.api import admin as admin_api
-
-    admin_api._ensure_tables()
-    uid = f"user_{uuid.uuid4().hex[:12]}"
-    conn = admin_api._conn()
-    try:
-        conn.execute(
-            "INSERT INTO users (id, username, password_hash, must_change_password, "
-            "status, team_id, created_at, updated_at) "
-            "VALUES (?, ?, ?, 0, 'active', ?, ?, ?)",
-            (uid, username, "x", "team_default", "2026-01-01T00:00:00", "2026-01-01T00:00:00"),
-        )
-        # ⚠️ 必须同时写 user_roles 关联: 权限来自查库, 不看 JWT 里的 roles
-        for role_id in roles:
-            conn.execute(
-                "INSERT OR IGNORE INTO user_roles (user_id, role_id) VALUES (?, ?)",
-                (uid, role_id),
-            )
-        conn.commit()
-    finally:
-        conn.close()
-    return uid
-
-
-def _seed_conv(cid: str, title: str, user_id, updated_at: str, pending: int = 0) -> None:
-    from app.api.conversation import ensure_conversation, get_db
-
-    ensure_conversation(cid, title, user_id=user_id)
-    conn = get_db()
-    try:
-        conn.execute(
-            "UPDATE conversations SET updated_at=?, pending_interrupt=? WHERE id=?",
-            (updated_at, pending, cid),
-        )
-        conn.commit()
-    finally:
-        conn.close()
 
 
 def _token(uid: str, username: str, roles: list[str]) -> str:
@@ -113,7 +78,7 @@ def _seed_60_with_keyword(admin_id: str, keyword: str, target_index: int = 55) -
 # ============================================================
 
 
-def test_search_finds_conversation_beyond_first_page(conv_client, tmp_db_path):
+def test_search_finds_conversation_beyond_first_page(conv_client):
     """⭐⭐⭐ 核心: 目标那条排在第 56 位(第一页之外) ⇒ 搜得到."""
     admin_id = _seed_user("sk_admin1", ["admin"])
     _seed_60_with_keyword(admin_id, "zebrafish")
@@ -128,7 +93,7 @@ def test_search_finds_conversation_beyond_first_page(conv_client, tmp_db_path):
     assert len(body["conversations"]) == 1, "只该有 1 条命中"
 
 
-def test_search_does_not_break_pagination_ordering(conv_client, tmp_db_path):
+def test_search_does_not_break_pagination_ordering(conv_client):
     """⭐ 搜索后仍按 updated_at DESC 排(与不搜索时同序)."""
     admin_id = _seed_user("sk_admin2", ["admin"])
     for i in range(10):
@@ -146,7 +111,7 @@ def test_search_does_not_break_pagination_ordering(conv_client, tmp_db_path):
 # ============================================================
 
 
-def test_counts_follow_the_search_filter(conv_client, tmp_db_path):
+def test_counts_follow_the_search_filter(conv_client):
     """⭐⭐ 搜索时 total / mine_count / others_count 必须都是**命中数**.
 
     ⚠️ 不然界面会写「我的会话 (61)」而实际只命中 2 条 ⇒ 又一处"显示与实际不符"
@@ -170,7 +135,7 @@ def test_counts_follow_the_search_filter(conv_client, tmp_db_path):
     assert body["mine_count"] + body["others_count"] == body["total"]
 
 
-def test_empty_query_keeps_original_behavior(conv_client, tmp_db_path):
+def test_empty_query_keeps_original_behavior(conv_client):
     """⭐ 空搜索 ⇒ **完全不过滤**(与 8-H/8-I 的口径逐字一致, 老前端不受影响)."""
     admin_id = _seed_user("sk_admin4", ["admin"])
     _seed_60_with_keyword(admin_id, "zebrafish")
@@ -188,7 +153,7 @@ def test_empty_query_keeps_original_behavior(conv_client, tmp_db_path):
 # ============================================================
 
 
-def test_wildcards_in_query_are_escaped(conv_client, tmp_db_path):
+def test_wildcards_in_query_are_escaped(conv_client):
     """⭐⭐ 搜 `100%` 必须只命中字面量 "100%", **不能**命中 "1000".
 
     ⚠️ 不转义的话 `%` 是 LIKE 的通配符 ⇒ 搜"100%"会命中"1000"、"1001"…
@@ -206,7 +171,7 @@ def test_wildcards_in_query_are_escaped(conv_client, tmp_db_path):
     assert titles == ["预算 100% 说明"], f"通配符没被转义 ⇒ 搜出了无关的: {titles}"
 
 
-def test_underscore_in_query_is_escaped(conv_client, tmp_db_path):
+def test_underscore_in_query_is_escaped(conv_client):
     """⭐ `_` 也是 LIKE 通配符 ⇒ 同样必须被转义."""
     admin_id = _seed_user("sk_admin6", ["admin"])
     _seed_conv("sk6_literal", "编号 A_B", admin_id, "2026-01-01T00:00:10")
@@ -224,7 +189,7 @@ def test_underscore_in_query_is_escaped(conv_client, tmp_db_path):
 # ============================================================
 
 
-def test_pending_count_is_not_affected_by_query(conv_client, tmp_db_path):
+def test_pending_count_is_not_affected_by_query(conv_client):
     """⭐⭐ 横幅说的是"有 N 个对话在等你补充信息"(**全局**信号), 与当前搜索无关.
 
     ⚠️ 而且「去补充」要跳的那条**未必匹配**当前关键词
@@ -247,7 +212,7 @@ def test_pending_count_is_not_affected_by_query(conv_client, tmp_db_path):
 # ============================================================
 
 
-def test_search_respects_visibility_scope(conv_client, tmp_db_path):
+def test_search_respects_visibility_scope(conv_client):
     """⭐ 普通用户搜**别人**的会话 ⇒ 搜不到(不可见的东西不能算).
 
     ⚠️ 种子命名必须**按请求者的视角**命名, 否则断言会写反:
@@ -270,7 +235,7 @@ def test_search_respects_visibility_scope(conv_client, tmp_db_path):
     assert body["others_count"] == 0, "普通用户看不见别人的 ⇒ 别人的命中数不该算进来"
 
 
-def test_search_is_case_insensitive_for_ascii(conv_client, tmp_db_path):
+def test_search_is_case_insensitive_for_ascii(conv_client):
     """⭐ 英文标题大小写不敏感(SQLite LIKE 对 ASCII 默认不区分大小写)."""
     admin_id = _seed_user("sk_admin9", ["admin"])
     _seed_conv("sk9", "ZebraFish Report", admin_id, "2026-01-01T00:00:10")

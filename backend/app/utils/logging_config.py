@@ -61,8 +61,6 @@ NOISY_LOGGERS = (
     "openai",
     "anthropic",
     "neo4j",
-    "pymilvus",
-    "milvus",
 )
 
 

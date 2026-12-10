@@ -994,6 +994,14 @@ def main():
     )
     args = parser.parse_args()
 
+    # ⭐ Windows：psycopg3 的**异步**驱动不支持 ProactorEventLoop（Windows 默认
+    #   策略）⇒ checkpointer 的异步池建不起来（实测: pool initialization
+    #   incomplete after 30.0 sec）⇒ 评估里每条用例都"执行失败"。
+    #   ⇒ 必须在建事件循环**之前**切策略（见 app/loop_policy.py）。
+    from app.loop_policy import ensure_selector_loop_policy
+
+    ensure_selector_loop_policy()
+
     if args.dry_run:
         cases = load_golden_set()
         categories: dict[str, int] = {}

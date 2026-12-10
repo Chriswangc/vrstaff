@@ -22,7 +22,16 @@ from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
+from app.storage.loop import ensure_selector_loop_policy
 from app.utils.logging_config import TraceIdMiddleware
+
+# ⭐ 切片 5.1：Windows 上先把事件循环策略切到 Selector。
+#   原因：psycopg3 的**异步**驱动不支持 ProactorEventLoop（Windows 默认策略），
+#   而 checkpointer 迁 PG 后要用异步池 ⇒ 不切策略，异步池根本建不起来
+#   （实测：pool initialization incomplete after 30.0 sec）。
+#   详见 app/storage/loop.py 的模块 docstring。
+#   ⚠️ 必须在**事件循环创建之前**设 —— 模块 import 期正好是这个时点。
+_LOOP_POLICY_SWITCHED = ensure_selector_loop_policy()
 
 #: 健康检查里每个外部依赖探针的时间预算(秒)。
 #:
@@ -165,10 +174,10 @@ def _assert_model_load_policy() -> None:
 
 def _start_background_warmup() -> threading.Thread | None:
     """
-    启动后台预热线程: 本地大模型 (bge-m3 + reranker) 与 Milvus 常用集合
+    启动后台预热线程: 本地大模型 (bge-m3 + reranker) 与向量库连通性/schema
 
     为什么后台线程: 模型加载 ~25s, 同步预热会拖住服务启动; daemon=True
-    保证进程退出不被预热拖住。失败已在 warmup_models/warmup_collections
+    保证进程退出不被预热拖住。失败已在 warmup_models/向量库预热
     内部静默降级并记录 (约定 #14), 这里只兜 import 级意外。
 
     ⭐ 2026-10-23(批次 7-I): 预热是**唯一**允许加载模型的地方。
@@ -192,12 +201,17 @@ def _start_background_warmup() -> threading.Thread | None:
         except Exception as e:
             print(f"[VRstaff] 模型预热意外失败 (非致命): {type(e).__name__}: {e}")
         try:
-            from app.retrieval.chroma_store import warmup_collections
-            warmed = warmup_collections()
-            if warmed:
-                print(f"[VRstaff] 向量集合预热完成: {', '.join(warmed)}")
+            # ⭐ 切片 5: 向量库从 Milvus 迁到 PostgreSQL/pgvector ⇒
+            #   Milvus 那套"建索引 + load 集合"**没有对应物**:
+            #   PG 侧的 HNSW 索引由 Alembic 建好(backend/alembic/versions/),
+            #   应用启动**不该**自己建表(静默建表 = "迁移忘了跑"永远没症状)。
+            #   ⇒ 预热只做一件事: 连一次 PG 并确认 chunks 表在位。
+            from app.retrieval.vector_store import get_vector_store
+
+            get_vector_store().ensure_schema()
+            print("[VRstaff] 向量库预热完成: PostgreSQL/pgvector (chunks 表就位)")
         except Exception as e:
-            print(f"[VRstaff] 向量集合预热意外失败 (非致命): {type(e).__name__}: {e}")
+            print(f"[VRstaff] 向量库预热意外失败 (非致命): {type(e).__name__}: {e}")
 
     thread = threading.Thread(target=_run, name="model-warmup", daemon=True)
     thread.start()
@@ -267,7 +281,7 @@ def _pack_import_stages() -> tuple[str, ...]:
          （`graph` = 按包写图谱种子，见 `_import_pack_graph`；切片 2c
          `tools` = 发现包自带工具，见 `_import_pack_tools`；切片 2b）
        · pytest 进程 → **一个都不跑**：否则每个 TestClient 启动都会把包文档
-         灌进**生产数据目录**（`VRSTAFF_DATA_DIR`），还会去连 Milvus。
+         灌进**生产数据目录**（`VRSTAFF_DATA_DIR`），还会去连向量库。
        环境变量一旦**显式**给了，就以环境变量为准 ——
        E2E 就是靠这个显式要 `"bm25"`（它不需要向量路：本地模型没下载）。
     """
@@ -284,9 +298,9 @@ def _import_pack_documents() -> None:
     """启动期导入包内文档（规约决策 47）。
 
     ⭐ **词法路同步、语义路后台**：
-       · `bm25` —— 直接从包文件建索引，**不依赖 Milvus 与嵌入模型**，
+       · `bm25` —— 直接从包文件建索引，**不依赖向量库与嵌入模型**，
          毫秒级到秒级 ⇒ 同步跑，服务一开始就有语料可检索。
-       · `vectors` —— 要 Milvus + 嵌入模型（首次要加载几 GB 权重）⇒ 后台跑，
+       · `vectors` —— 要 PostgreSQL/pgvector + 嵌入模型（首次要加载几 GB 权重）⇒ 后台跑，
          失败只降级（向量路本来就允许降级，BM25 路仍然可用）。
     """
     stages = _pack_import_stages()
@@ -400,26 +414,28 @@ async def lifespan(app: FastAPI):
     _configure_logging()
 
     for d in (
-        Path(settings.SQLITE_PATH).parent,
         Path(settings.UPLOAD_DIR),
         Path(settings.MODELS_DIR),
     ):
         d.mkdir(parents=True, exist_ok=True)
 
-    # ⭐ 开启 WAL (2026-10-22, E-8): 全仓 19 处 sqlite3.connect 共享
-    #   settings.SQLITE_PATH, 而写入分布在并发路径上 (每轮 LLM 落 trace
-    #   span / 任务执行 / SSE 对话写会话)。默认的 rollback-journal 模式下
-    #   **读者会阻塞写者** —— 一次慢查询就能让另一次写入拿到
-    #   "database is locked"。
-    #   ⚠️ WAL 是**数据库文件的持久属性**: 切一次, 之后所有连接都受益,
-    #   所以不必去改那 19 处 connect。
-    from app.utils.sqlite_util import enable_runtime_wal
+    # ⛔ 切片 5.5：SQLite 整体退役 ⇒ 这里**不再**开 WAL。
+    #   业务表 / 向量表 / checkpointer 现在同在 PostgreSQL —— PG 的 MVCC
+    #   没有"读者阻塞写者 ⇒ database is locked"这个问题。
 
-    _wal_on = enable_runtime_wal()
-    if _wal_on:
-        print(f"[VRstaff] SQLite WAL 已开启 ({len(_wal_on)} 个库)")
-    else:
-        print("[VRstaff] [WARN] SQLite WAL 未开启 —— 高并发下可能出现 database is locked")
+    # ⭐ 切片 5：schema 就位检查（schema 的唯一真相源是 Alembic）。
+    #   ⚠️ fail-closed: 迁移失败 ⇒ 进程起不来。
+    #     业务表缺失会让用户/会话/任务**静默丢数据**或在半路报错，
+    #     那比"起不来"糟得多（起不来至少是明确的）。
+    #   ⚠️ 只在"哨兵表不在"时才真的跑迁移 ⇒ 已就位时是一次快查询。
+    try:
+        from app.storage.migrations import ensure_schema
+
+        if ensure_schema():
+            print("[VRstaff] 数据库 schema 已迁移到最新 (alembic upgrade head)")
+    except Exception as e:  # noqa: BLE001 —— 迁移失败必须**炸**, 不能降级
+        print(f"[VRstaff] ❌ 数据库 schema 迁移失败: {type(e).__name__}: {e}")
+        raise
 
     # ⚠️ 模型加载闸门 (2026-10-23, 批次 7-I): 配置矛盾 ⇒ **启动失败**。
     #   与 JWT SECRET_KEY 同款处置: 宁可起不来, 也不要"起来了但向量检索恒空"。
@@ -466,9 +482,10 @@ async def lifespan(app: FastAPI):
         print(f"[VRstaff] ⚠️ 实际端口 {_uv_port} 与 settings.PORT "
               f"({settings.PORT}) 不一致 —— 前端代理连的是 settings.PORT, 会连不上")
     print(f"[VRstaff] Neo4j -> {settings.NEO4J_URI}")
-    print(f"[VRstaff] Milvus -> {settings.MILVUS_HOST}:{settings.MILVUS_PORT}  collection={settings.MILVUS_COLLECTION}")
+    # ⭐ 切片 5.5：Milvus 退役 ⇒ 向量库并进 PostgreSQL（pgvector）。
+    #   ⚠️ 不打印 DSN —— 里面带凭据（打印即抄进日志，见 _announce_seeded_admin 同款理由）。
+    print("[VRstaff] PostgreSQL -> 业务库 + pgvector 向量库 + checkpointer（同库）")
     print(f"[VRstaff] 模型目录 -> {settings.MODELS_DIR}")
-    print(f"[VRstaff] SQLite -> {settings.SQLITE_PATH}")
     print(f"[VRstaff] 上传目录 -> {settings.UPLOAD_DIR}")
 
     # ⭐ 启动时自动初始化角色/权限/管理员账号
@@ -510,7 +527,8 @@ async def lifespan(app: FastAPI):
     #
     # 背景: 曾有 455 条孤儿会话(user_id 在 users 表中不存在)在生产库里
     # 静静躺着, 无人知晓 —— 它们让侧栏看起来"混进了别人的对话"。
-    # 根因是测试写生产库, 已由 conftest._isolate_sqlite 全局守卫根治;
+    # 根因是测试写生产库, 已由 conftest 的**换库**守卫根治
+    # (切片 5.5: PG_DSN → <生产库名>_test, 见 tests/_pg_isolation.py);
     # 这里只负责**发现**: 一旦再出现, 启动日志必须喊出来。
     #
     # ⚠️ 只报警不自动删: 启动时删数据过于激进, 且可能误删"用户刚注销、
@@ -578,6 +596,19 @@ async def lifespan(app: FastAPI):
         _scheduler_task.cancel()
     if _retention_task is not None:
         _retention_task.cancel()
+    # ⭐ 关连接池: PG 池是**进程级单例**, 不关的话 uvicorn 重载时旧连接
+    #   会一直挂着（PG 侧表现为 idle in transaction 堆积, 且文件句柄不释放）。
+    # ⭐ 顺序: **先放 saver, 再关池** —— saver 持有池, 池先关 ⇒ saver 变成
+    #   "攥着已关的池"的僵尸（真踩过: PoolClosed: pool is already closed）。
+    try:
+        from app.kernel.router import close_checkpointer
+        from app.storage.pool import close_async_pool, close_pools
+
+        await close_checkpointer()
+        close_pools()
+        await close_async_pool()
+    except Exception as e:  # noqa: BLE001 - 退出路径不该盖掉真正的退出原因
+        print(f"[VRstaff] [WARN] 连接池关闭异常(非致命): {type(e).__name__}: {e}")
     print("[VRstaff] 服务关闭")
 
 
@@ -691,7 +722,7 @@ async def health_check(response: Response):
 
     真实探测各组件连通性（而不是返回写死的 "connected"）：
       - Neo4j: verify_connectivity() 做一次轻量握手
-      - ChromaDB: heartbeat() 确认客户端可用
+      - 向量库: health_check() 确认 PG/pgvector 可达
       - LLM: 检查 API Key 是否已配置
     任一存储组件异常 → 整体状态 degraded
 
@@ -743,24 +774,26 @@ async def health_check(response: Response):
     except Exception as e:
         neo4j_status = f"error: {type(e).__name__}"
 
-    chroma_status = "connected"
+    # ⭐ 切片 5.5：body 的 key 随实现一起改名 —— 探的是 pgvector，就叫 "postgres"。
+    #   （切片 5.2 迁移时**刻意**保留 "milvus" 这个名字，为了不破坏契约；
+    #    Milvus 退役后那个名字只剩误导性 ⇒ 这一轮把它正名。）
+    vector_status = "connected"
     try:
-        # dev 分支: ChromaStore 实际是 MilvusStore, 用 health_check() 探测
-        from app.retrieval.chroma_store import get_chroma_store
+        from app.retrieval.vector_store import get_vector_store
         from app.utils.watchdog import call_with_budget
 
         reachable = call_with_budget(
-            lambda: bool(get_chroma_store().health_check()),
+            lambda: bool(get_vector_store().health_check()),
             HEALTH_PROBE_BUDGET_SECONDS,
-            "健康检查·Milvus 心跳",
+            "健康检查·向量库心跳",
             default=None,
         )
         if reachable is None:
-            chroma_status = "error: timeout"
+            vector_status = "error: timeout"
         elif not reachable:
-            chroma_status = "error: unreachable"
+            vector_status = "error: unreachable"
     except Exception as e:
-        chroma_status = f"error: {type(e).__name__}"
+        vector_status = f"error: {type(e).__name__}"
 
     llm_status = "available" if settings.DEEPSEEK_API_KEY else "not_configured"
 
@@ -781,14 +814,16 @@ async def health_check(response: Response):
 
     overall = (
         "healthy"
-        if neo4j_status == "connected" and chroma_status == "connected"
+        if neo4j_status == "connected" and vector_status == "connected"
         else "degraded"
     )
 
     body = {
         "status": overall,
         "neo4j": neo4j_status,
-        "milvus": chroma_status,
+        # ⭐ key 名跟着实现走：探的是 PostgreSQL/pgvector ⇒ "postgres"。
+        #   （"milvus" 这个名字随 Milvus 退役一起退休。）
+        "postgres": vector_status,
         "llm": llm_status,
         "models": models_status,
     }
@@ -808,7 +843,7 @@ async def health_live():
     ⭐ 为什么要单独一个端点（2026-10-22, 批次 7-G, E-9）:
 
       "活着"和"能用"是两件事。
-      · /api/health        = 能用吗?（探测 Neo4j/Milvus, 降级回 503）
+      · /api/health        = 能用吗?（探测 Neo4j/PostgreSQL, 降级回 503）
       · /api/health/live   = 还在服务吗?（恒 200, 毫秒级返回）
 
       容器编排里, **存活探针**若用"能用"来判, 那么依赖一降级
@@ -867,9 +902,18 @@ if __name__ == "__main__":
     # reload 走独立开关 settings.RELOAD, 不再挂在 DEBUG 上 ——
     # 两个 ~2GB 模型是进程内加载的, 每次 reload 都重载一遍内存会翻倍,
     # 曾把 Docker 里的 Neo4j 一起拖死 (见 config.RELOAD 注释)。
+    #
+    # ⭐ 切片 5.1: Windows 上显式给 uvicorn 一个 **Selector** loop factory。
+    #   uvicorn 0.53 在 Windows 默认选 Proactor（uvicorn/loops/asyncio.py）,
+    #   而 psycopg3 异步驱动不支持 Proactor ⇒ 不给 factory, 异步 PG 池建不起来。
+    #   非 Windows 平台不动（默认就是 Selector/uvloop）。
+    _loop_kwargs = {}
+    if sys.platform == "win32":
+        _loop_kwargs["loop"] = "app.storage.loop:selector_loop_factory"
     uvicorn.run(
         "app.main:app",
         host=settings.HOST,
         port=settings.PORT,
         reload=settings.RELOAD,
+        **_loop_kwargs,
     )

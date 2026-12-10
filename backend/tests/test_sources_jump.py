@@ -1,6 +1,6 @@
 """
 ================================================================
-测试: api/chat.py 引用溯源负载 (sources 事件) + graph_rag 的 doc_id 透传
+测试: api/chat.py 引用溯源负载 (sources 事件) + 检索层的 doc_id 透传
 ================================================================
 锁定的契约 (每条都对应一个实测发现的真实缺陷):
 
@@ -14,6 +14,12 @@
      不能把 "faq-45" 当成文档 id 塞给前端(会跳到一个不存在的行)。
   4. 回查不到名字时**不返回该 key** 而不是返回空串 —— 空串会被调用方的
      `or` 链当成有效值吞掉, 标题就永久退化成来源标签。
+
+⚠️ 2026-12-10 (切片 5): 原来第 1 组守的是 `graph_rag` 的
+   `_recall_vector` / `_recall_bm25` 源码里有没有透传 doc_id/doc_name ——
+   那个模块随 Milvus 一起退役 ⇒ 改测**活路径**
+   `app/kernel/knowledge.py::_rows_to_entries` / `_recall_bm25`（**行为**判据，
+   比源码 grep 更硬：源码里写了字段但没真传进去，行为判据照样红）。
 ================================================================
 """
 
@@ -26,7 +32,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 
 # ============================================================
-# 1. doc_id 反解规则 (graph_rag 的透传逻辑)
+# 1. doc_id 反解规则（活路径：app/kernel/knowledge.py）
 # ============================================================
 
 @pytest.mark.parametrize(
@@ -40,34 +46,50 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
     ],
 )
 def test_chunk_id_to_doc_id(chunk_id, expected_doc_id):
-    """从 chunk id 反解归属 doc_id 的规则"""
-    doc_id = chunk_id.rsplit("_chunk_", 1)[0] if "_chunk_" in chunk_id else ""
-    assert doc_id == expected_doc_id
+    """从 chunk id 反解归属 doc_id 的规则（判据打在**活路径**的实现上）。"""
+    from app.kernel.knowledge import _owner_doc_id
+
+    assert _owner_doc_id(chunk_id) == expected_doc_id
 
 
 def test_vector_path_carries_doc_id_and_doc_name():
-    """graph_rag 向量路必须透传 doc_id/doc_name (否则下游无从跳转)"""
-    import inspect
+    """⭐ 向量路必须**真的**把 doc_id / 展示名透传出来（否则下游无从跳转）。"""
+    from app.kernel.knowledge import _rows_to_entries
 
-    from app.retrieval import graph_rag
+    entries = _rows_to_entries([
+        {
+            "id": "d1_chunk_0",
+            "document": "报销流程正文",
+            "distance": 0.1,
+            "metadata": {"doc_id": "d1", "doc_name": "报销制度.pdf"},
+        }
+    ], None)
 
-    # ⭐ 并发化后透传逻辑在 _recall_vector worker 里 (2026-10-01)
-    src = inspect.getsource(graph_rag._recall_vector)
-    # 透传字段必须真的写进结果 dict
-    assert '"doc_id"' in src, "向量路未透传 doc_id"
-    assert '"doc_name"' in src, "向量路未透传 doc_name"
-    assert '"metadata"' in src, "向量路未透传 metadata"
+    assert len(entries) == 1
+    assert entries[0]["doc_id"] == "d1", "向量路未透传 doc_id"
+    assert entries[0]["title"] == "报销制度.pdf", "向量路未透传展示名"
 
 
 def test_bm25_path_carries_doc_id():
-    """BM25 路也按同口径透传 doc_id (否则命中导入文档时跳不动)"""
-    import inspect
+    """⭐ BM25 路也按同口径透传 doc_id（否则命中导入文档时跳不动）。"""
+    from app.kernel.knowledge import _recall_bm25
 
-    from app.retrieval import graph_rag
+    class _FakeBM25:
+        def search(self, query, top_k=20):
+            return [{"id": "d1_chunk_0", "text": "报销流程正文", "score": 1.0, "name": ""}]
 
-    # ⭐ 并发化后 BM25 透传逻辑在 _recall_bm25 worker 里 (2026-10-01)
-    src = inspect.getsource(graph_rag._recall_bm25)
-    assert '"source": "bm25"' in src
+    import app.retrieval.bm25 as bm
+
+    original = bm.get_bm25
+    try:
+        bm.get_bm25 = lambda: _FakeBM25()
+        results, failed = _recall_bm25("报销流程", None)
+    finally:
+        bm.get_bm25 = original
+
+    assert failed is False
+    assert len(results) == 1
+    assert results[0]["doc_id"] == "d1", "BM25 路未透传 doc_id"
 
 
 # ============================================================

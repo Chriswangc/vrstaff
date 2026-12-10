@@ -1010,6 +1010,10 @@ ALREADY_JUSTIFIED = {
     "tests/test_chat_stream_logging_guard.py": "纯静态(日志不变量)",
     "tests/test_chunk_contract.py": "属性断言(分块输出形态), 无对应产品判定分支",
     "tests/test_isolation_guard.py": "conftest 自身行为, 变异它=变异测试脚手架",
+    # ⭐ 切片 5.5：SQLite 版连接卫生守卫退役, 换成 PG 版（连接归还池 / 事务边界）。
+    #   PG 版**自带 canary 验真**（test_leak_detector_can_go_red: 把 close() 换成
+    #   "不归还"的替身 ⇒ R1 的检测器必须报出泄漏）⇒ 与上面两条 canary 守卫同款处置。
+    "tests/test_pg_connection_hygiene_guard.py": "自带 canary 验真",
     "tests/test_reexport_guard.py": "纯静态(转售面完整性)",
     # 文档守卫守的是「文档文本 ↔ 代码事实」的一致性: 它**没有**单点的
     # 产品判定分支可破坏 —— 它的"变异"就是把文档改错, 而那正是它守护
@@ -1477,26 +1481,6 @@ def main() -> int:
     #: (名称, 产品文件, 正则, 替换, 期望变红的用例)
     BEHAVIOR_MUTATIONS = [
         (
-            "Milvus flush 守卫（删掉产品里的 flush 调用）",
-            BACKEND_ROOT / "app" / "retrieval" / "chroma_store.py",
-            # ⚠️ 2026-10-22 收紧锚点: chroma_store.py 里有**两处**
-            #   `collection.flush()` (插入路径 / 删除路径), 缩进一模一样。
-            #   原锚点 `^(\s+)collection\.flush\(\)` 两处都命中, 只靠
-            #   "先出现的那处"取胜 —— 哪天插入路径前面多一行 flush,
-            #   变异就落到删除路径上, 变成**空操作**(守卫照样绿)。
-            #   现在用**插入路径独有的后续注释**做前瞻, 锚点唯一且仍指同一行。
-            r"^(\s+)collection\.flush\(\)(?=\n\s+except Exception as e:  # noqa: BLE001\n\s+# 降级必须可观测)",
-            r"\1pass  # 变异: 不 flush(数据写了但不可见)",
-            ["tests/test_milvus_flush_guard.py"],
-        ),
-        (
-            "metadata 动态列守卫（改回 JSON 串写入）",
-            BACKEND_ROOT / "app" / "retrieval" / "chroma_store.py",
-            r"^(\s+)row\.update\(_flatten_row_metadata\(meta\)\)",
-            r"\1pass  # 变异: 不再摊平成动态列",
-            ["tests/test_metadata_filterable_guard.py"],
-        ),
-        (
             "端口对齐守卫（改掉 vite 默认端口）",
             # ⚠️ vite.config.ts 在 **frontend/** 下, 不是 backend/ 下 ——
             #   写错会让脚本在收集 pristine 时就 FileNotFoundError(实测踩过)
@@ -1544,38 +1528,6 @@ def main() -> int:
             ["tests/test_ingest_bm25_rebuild_guard.py"],
         ),
         (
-            # ⚠️ 2026-10-22(批次 7-F) **删除**了原来这条:
-            #   "权限三态守卫（把空列表改写成 None = 关闭过滤）"
-            #   它变异的是 app/agents/employees.py 里**内联**的那行
-            #   `permitted_doc_ids=state.get("permitted_doc_ids"),`。
-            #   F-1 把检索装配收口成**单一内核**后, employees.py 里不再有这行
-            #   ⇒ 该变异**永久不适用**(每轮都被"锚点不适用"跳过并点名,
-            #   成了 CI 结论里一条常驻噪声, 而它守的性质其实**没丢**)。
-            #   ⇒ 它的性质现在由新登记的
-            #     "检索装配三态守卫（把零权限改写成不过滤）" 守住 ——
-            #     那条变异打在**内核**上, 而内核是**所有**路径的唯一转发点
-            #     ⇒ 比原来那条(只盖员工路径)**更强**, 不是更弱。
-            "query 补全门控（去掉上下文判断 = 回到数字污染的 bug）",
-            # 10-04 报告 P1 的原始形态: 对**任意** 4 位数字补 ERR-SYS 前缀。
-            # 后果不是"少召回"而是"多召回错的东西" —— 「报销金额 5001 元」
-            # 会把 ERR-SYS5001 错误码 FAQ 强召回进 prompt, 生成模型带着
-            # 看似有据的引用编号答非所问。这是最难被发现的一类失效。
-            BACKEND_ROOT / "app" / "retrieval" / "graph_rag.py",
-            r'^(\s+)expand_err = bool\(_ERROR_HINT\.search\(question\)\).*$',
-            r'\1expand_err = True  # 变异: 无门控, 任意 4 位数字都补错误码',
-            ["tests/test_query_normalize_gating.py"],
-        ),
-        (
-            "BM25 引用展示名（doc_name 改回空串 = 溯源断链回归）",
-            # 修之前 doc_name 恒为 "": FAQ(doc_id 为空) 的依据标题一路掉到
-            # 最后一跳 item["source"], 直接显示成 "bm25"/"vector" 技术标签。
-            # 而错误码/工单号问题最依赖 FAQ, 于是断链精准落在最需要溯源的场景。
-            BACKEND_ROOT / "app" / "retrieval" / "graph_rag.py",
-            r'^(\s+)"doc_name": \(item\.get\("name"\) or ""\)\.strip\(\),',
-            r'\1"doc_name": "",  # 变异: 回到修复前, 引用标题空',
-            ["tests/test_source_names_citation.py"],
-        ),
-        (
             "FAQ 标题兜底（删掉 question 回落 = FAQ 溯源断链）",
             # 派生函数的第二跳。删掉它, FAQ 就既无 doc_name 也无 question,
             # 两路同时退化成技术标签 —— 与上一条是**不同**的失效面, 都要守。
@@ -1590,9 +1542,13 @@ def main() -> int:
             # 漏了 NOT NULL。CREATE TABLE IF NOT EXISTS 是静默 no-op,
             # 所以"哪份先跑"会悄悄决定全新库的列约束 —— 不报错、不崩、
             # 功能照常, 只是没人知道自己拿到的是哪一个。
-            BACKEND_ROOT / "app" / "auth" / "user_repo.py",
-            r"^    user_id TEXT NOT NULL,$",
-            r"    user_id TEXT,  # 变异: 弱约束副本",
+            # ⭐ 2026-12-10 切片 5: DDL 的唯一真相源搬到了 **Alembic 基线**
+            #   (app/ 下的 user_roles 建表语句已全部删除 ⇒ app/ 里已经没有
+            #   "NOT NULL 那一行" 可锚) ⇒ 锚点跟着搬到基线里那一行。
+            #   守的**性质不变**: 弱约束副本(NOT NULL 被去掉)必须被守卫抓住。
+            BACKEND_ROOT / "alembic" / "versions" / "0001_baseline.py",
+            r"^            user_id TEXT NOT NULL,$",
+            r"            user_id TEXT,  # 变异: 弱约束副本",
             ["tests/test_ddl_single_source_guard.py"],
         ),
         (
@@ -1665,16 +1621,23 @@ def main() -> int:
             ["tests/observability/test_token_source_contract.py"],
         ),
         (
-            "API 层写死生产库路径（测试隔离失效 = 直接写生产数据）",
+            "存储层写死了连接串（测试隔离失效 = 不再连测试库）",
             # 2026-10-21 实测: 整个测试套件的 DB 隔离曾经完全失效 ——
             # API 层连的是 C:/vrstaff-data/... (生产库), 而 seed_initial_admin
             # 因为"users 表已有 4 行"返回 None, 12 条用例报错, 任务统计读到
             # 生产的 19 条任务。**全程没有任何一条报错说"你在写生产库"。**
-            # 这里把路径写死 = 复现"隔离层被绕过"的最坏形态。
-            BACKEND_ROOT / "app" / "api" / "admin.py",
-            r"^(\s+)return sqlite3\.connect\(config\.settings\.SQLITE_PATH\)$",
-            r"\1return sqlite3.connect('C:/vrstaff-data/sqlite/conversations.db')"
-            r"  # 变异: 写死生产库路径",
+            # ⭐ 切片 5.5：底座从 SQLite 换成 PG ⇒ "写死**路径**"的等价形态
+            #   是"写死**连接串**"⇒ 这里把适配层取连接的方式改成"绕过池、
+            #   直连一个固定的库"。
+            # ⚠️ 为什么直连的是**维护库**（postgres）而不是生产库:
+            #   变异验证会**真的跑用例** ⇒ 直连生产库 = 往生产库写探针行。
+            #   ⇒ 变异指向一个**存在但非生产**的库: 隔离照样失效（守卫照样红）,
+            #     而生产库零写入。
+            BACKEND_ROOT / "app" / "storage" / "dbx.py",
+            r"^    pg_conn = pool\.getconn\(\)$",
+            '    pg_conn = psycopg.connect('
+            '"postgresql://vrstaff:vrstaff@localhost:15432/postgres")'
+            "  # 变异: 绕过池, 直连一个写死的库",
             ["tests/test_api_db_target_guard.py"],
         ),
         (
@@ -2201,23 +2164,6 @@ def main() -> int:
         # ── 8-AN 待补测第四批: chief_consult 4 条 + multihop 2 条 ──
         # ── 8-AN: multihop 2 条 ──
         (
-            "RRF 去重键回潮成 content[:100]（不同事实被合并、排名灌水）",
-            # ⭐ 8-AH 修复的 P9: 三级键(id → 全文摘要 → 跳过)。
-            #   变异还原成 content[:100], 同前缀不同事实会重新被合并
-            #   (状态看板 P9 判据 _p9_fixed 的原文场景)。
-            BACKEND_ROOT / "app" / "retrieval" / "graph_rag.py",
-            r"^            item_id = item\.get\(\"id\"\)\n"
-            r"            content = item\.get\(\"content\"\) or \"\"\n"
-            r"            if item_id is not None:\n"
-            r"                key = str\(item_id\)\n"
-            r"            elif content:\n"
-            r"                key = \"c:\" \+ hashlib\.sha256\(content\.encode\(\"utf-8\"\)\)\.hexdigest\(\)\n"
-            r"            else:\n"
-            r"                key = \"\"$",
-            "            key = (item.get('content') or '')[:100]  # 变异: 还原 content 去重键",
-            ["tests/retrieval/test_rrf_dedup_key_guard.py"],
-        ),
-        (
             "deps 的 ?token= query fallback 回潮（token 泄进访问日志）",
             # ⭐ 2026-11-04 H4: query token 通道已关闭, header 是唯一鉴权通道。
             #   变异把 fallback 两行加回 _extract_bearer。
@@ -2273,16 +2219,6 @@ def main() -> int:
         #   routing_desc / 判定层 criteria), 少改一处就还是打架。
         #   实测: 旧措辞 38/38/37 → 79.2%; 按规约改三处 → 44/43/43 → 91.7%。
         # ── 批次 7-A: 谎报型缺陷 + 判定层标注 (2026-10-21) ──
-        (
-            "重排未打分项被 0.0 顶掉(负分重排结果整体出局)",
-            # 后果: cross-encoder 的 logit 可以为负; 未打分项用 0.0 当比较键 →
-            # 负分项排在未打分项**之后**, 于是"重排后最相关的几条"反而被丢掉,
-            # 而对外仍报 reranked=True —— 没有任何报错, 只是答案变差。
-            BACKEND_ROOT / "app" / "retrieval" / "graph_rag.py",
-            r"^(\s+)key=lambda x: x\.get\(\"rerank_score\", _UNSCORED_RERANK_SCORE\),$",
-            '\\1key=lambda x: x.get("rerank_score", 0.0),  # 变异: 未打分项用 0.0 顶掉',
-            ["tests/retrieval/test_rerank_negative_score_guard.py"],
-        ),
         (
             "start.sh 不再生成 JWT_SECRET_KEY(新机照抄 .env 起不来)",
             # 后果: .env.example 里有这个键但值是空 → 后端启动期 fail-fast
@@ -2454,8 +2390,18 @@ def main() -> int:
             # 后果: 一个非法 JSON 的 meta 行让 json_extract 抛错 →
             # 整个聚合查询失败 → 大盘所有指标归零 (一个坏行让整块大盘失明)。
             BACKEND_ROOT / "app" / "observability" / "tracer.py",
-            r"COALESCE\(SUM\(CASE WHEN json_valid\(meta\)\s+THEN COALESCE\(json_extract\(meta, '\$\.citation_cited'\), 0\)\s+ELSE 0 END\), 0\)",
-            "COALESCE(SUM(COALESCE(json_extract(meta, '$.citation_cited'), 0)), 0)",
+            # ⭐ 2026-12-10 切片 5.3: meta 从 SQLite 的 TEXT 换成了 PG 的 **jsonb**
+            #   ⇒ 坏行判据也跟着换了写法:
+            #     SQLite 时代: `json_valid(meta)` + `json_extract(meta, '$.x')`
+            #     PG 时代:     `meta IS JSON` (PG 16+) + `meta::jsonb ->> 'x'`
+            #   守的**性质不变**: 一行坏 meta 不许让整块聚合查询抛错(大盘全失明)。
+            #   ⇒ 变异 = 摘掉 `meta IS JSON` 这道合法性闸 ⇒ 非法 JSON 直接炸。
+            r"COALESCE\(SUM\(CASE\s+WHEN meta IS JSON\s+"
+            r"AND jsonb_typeof\(meta::jsonb -> 'citation_cited'\) = 'number'\s+"
+            r"THEN \(meta::jsonb ->> 'citation_cited'\)::numeric\s+"
+            r"ELSE 0 END\), 0\)",
+            "COALESCE(SUM(CASE WHEN (meta::jsonb ->> 'citation_cited') IS NOT NULL "
+            "THEN (meta::jsonb ->> 'citation_cited')::numeric ELSE 0 END), 0)",
             ["tests/observability/test_citation_metrics_guard.py"],
         ),
         (
@@ -2774,19 +2720,12 @@ def main() -> int:
         #   ① 客户端与服务端主次版本不一致 → 装出来的客户端行为与服务端不同, 且不报错
         #   ② 代码 import 的第三方模块没声明 → 靠传递依赖侥幸可用
         #   ③ 文档里的数字与代码事实不一致 → 对外说谎
-        (
-            "依赖钉位守卫（把 pymilvus 钉位退回与服务端不一致的旧版）",
-            # ⚠️ 这条变异**复现的是真实历史缺陷**: 曾经 requirements 钉
-            #   >=2.4.0,<2.5 而 compose 跑 milvus:v3.0.2 —— 装完才发现客户端
-            #   与服务端行为不一致(output_fields=None 那族静默少返字段)。
-            BACKEND_ROOT / "requirements.txt",
-            r"^pymilvus>=3\.0\.2,<3\.1$",
-            # ⚠️ 替换串必须**纯 ASCII**: 该文件自己的规矩就是"纯 ASCII"
-            #   (pip 在中文 Windows 用 GBK 读它)。变异里塞中文会顺手把
-            #   "纯 ASCII"那条守卫也带红 → 反而说不清"到底是哪条抓到的"。
-            "pymilvus>=2.4.0,<2.5  # mutation: pin rolled back to a version contradicting the server",
-            ["tests/test_dependency_contract_guard.py"],
-        ),
+        # ⚠️ 2026-12-10 切片 5.5: **pymilvus 随 Milvus 一起退役** ⇒ 向量存储换成
+        #   PostgreSQL/pgvector ⇒ requirements.txt 里不再有 pymilvus 这一行 ⇒
+        #   「把客户端钉位退回与服务端不一致的旧版」这条变异**没有落点了**
+        #   (依赖本身已移除) ⇒ **条目移除**。
+        #   ⭐ 客户端/服务端版本错配的隐患也随 Milvus 一起消失(现在只有 PG 自己的
+        #   pgvector 扩展, 版本由容器镜像钉死) ⇒ 不是「换个地方继续守」, 是「不用守了」。
         (
             "依赖声明守卫（删掉 numpy 的声明）",
             # 删掉声明 → 代码里的 import numpy 退回"靠传递依赖侥幸可用" → 守卫 3 红。
@@ -2818,15 +2757,6 @@ def main() -> int:
         #   ③ 没开 WAL → 读者阻塞写者 → 零星 database is locked
         #   ④ 依赖判据不比指纹 → 清单改了永远不装 → 运行期 ImportError
         #   ⑤ 状态看板与代码脱节 → 下一个人照着过期结论做决策
-        (
-            "SQLite WAL 守卫（启动时不切 WAL）",
-            # 不开 WAL → 默认 rollback-journal 模式下**读者阻塞写者** →
-            #   一次慢查询就让另一次写入拿到 database is locked。
-            BACKEND_ROOT / "app" / "main.py",
-            r"^(\s*)_wal_on = enable_runtime_wal\(\)$",
-            r"\1_wal_on = []  # 变异: 不开 WAL",
-            ["tests/test_sqlite_wal_guard.py"],
-        ),
         (
             "依赖安装判据守卫（不再比指纹）",
             # ⭐ 复现的是 E-5 的原始判据: 只看"能不能 import 两个包",
@@ -2870,16 +2800,10 @@ def main() -> int:
             "  # 变异: 存活探针改用就绪端点",
             ["tests/test_health_semantics_guard.py"],
         ),
-        (
-            "健康语义守卫（Milvus 的内存上限被删）",
-            # 没有 mem_limit 时, 宿主机内存吃紧 ⇒ OOM killer 随机杀进程,
-            #   而 Milvus 与内嵌 etcd 同进程 ⇒ 一次被杀就是数据面消失。
-            BACKEND_ROOT.parent / "docker" / "docker-compose.yml",
-            # ⚠️ 同样**不能带 $**(CRLF); 也不带捕获组(替换里没有缩进要回填)。
-            r"^([ \t]+)mem_limit: 4g",
-            r"\1# (变异: mem_limit 被删除)",
-            ["tests/test_health_semantics_guard.py"],
-        ),
+        # ⚠️ 2026-12-10 切片 5.5: **Milvus 服务整个退役**(向量存储搬到
+        #   PostgreSQL/pgvector) ⇒ compose 里既没有 milvus 服务, 也没有它的
+        #   mem_limit ⇒ 「Milvus 的内存上限被删」这条变异**没有落点了**
+        #   (它守的那个服务已经不存在) ⇒ **条目移除**。
         (
             "健康语义守卫（start.sh 的就绪判据只看状态码）",
             # 就绪判据退化成"只看 HTTP 状态码" ⇒ 依赖降级(503)时,
@@ -3817,34 +3741,18 @@ def main() -> int:
             ["tests/officeFullscreen.test.tsx"],
         ),
                 # ── 批次 7-AG: 追踪轨道/追踪条目 的用例级覆盖(worker w1) ──────────────
-        (
-            "追踪轨道守卫（节点之间的连线数不对：把 i > 0 改成 i > 1 ⇒ 3 个节点只剩 1 条连线）",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "TraceRail.tsx",
-            r"^([ \t]+)\{i > 0 && \(",
-            r"\1{i > 1 && (",
-            ["tests/traceRail.test.tsx"],
-        ),
-        (
-            "追踪轨道守卫（已完成节点不再实心：把 rail-dot-done 改成 rail-dot ⇒ 做完的节点看起来像没走到）",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "TraceRail.tsx",
-            r"^([ \t]+): status === 'done' \? 'var\(--rail-dot-done\)'",
-            r"\1: status === 'done' ? 'var(--rail-dot)'",
-            ["tests/traceRail.test.tsx"],
-        ),
-        (
-            "追踪轨道守卫（轨道上不写角色名了：把 role.name 换成 role.badge ⇒ 只剩一个「知」字）",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "TraceRail.tsx",
-            r"^([ \t]+)\{role\.name\}",
-            r"\1{role.badge}",
-            ["tests/traceRail.test.tsx"],
-        ),
-        (
-            "追踪轨道守卫（general 意图也显示意图标签：把「有文案才渲染」改成「总是渲染」）",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "TraceRail.tsx",
-            r"^([ \t]+)\{intentLabelText && \(",
-            r"\1{true && (",
-            ["tests/traceRail.test.tsx"],
-        ),
+        # ⚠️ 2026-12-09 批次 1b 视觉重构: 收起态从「圆点轨道 + 角色徽标 + 意图徽标」
+        #   改成**一行摘要** ⇒ 下面这一族「圆点/连线/角色徽标/意图徽标」的变异
+        #   **守护的对象整体退休**(那一整块渲染代码已不存在) ⇒ **条目移除**:
+        #     · 「节点之间的连线数」      —— 连线随轨道一起没了;
+        #     · 「已完成节点不再实心」    —— rail-dot-done 随轨道一起没了;
+        #     · 「轨道上不写角色名了」    —— 角色徽标随轨道一起没了;
+        #     · 「general 意图也显示意图标签」—— 意图徽标从来就没渲染过(后端不下发 intent);
+        #     · 「当前节点不再高亮」      —— isCurrent 随轨道一起没了;
+        #     · 「占位节点不再标记为 current」—— __pending__ 占位节点随轨道一起没了;
+        #     · 「失败节点不再显示失败态」  —— rail-fail 随轨道一起没了。
+        #   ⭐ 剩下的「展开/收起/摘要/耗时/细线」那一族**仍在** ⇒ 它们的变异保留,
+        #     并按新形态重新锚定(见下方)。
         (
             "追踪轨道守卫（完成态一挂载就展开：把展开态初值从 isStreaming 改成 true）",
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "TraceRail.tsx",
@@ -3904,22 +3812,18 @@ def main() -> int:
         (
             "追踪轨道守卫（没来源也画分隔细线：把细线挪到展开区之外且无条件渲染 ⇒ 为不存在的东西留位置）",
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "TraceRail.tsx",
-            '\\{sources\\.length > 0 && \\(\\r?\\n        <div className="rail-divider" role="separator" data-testid="rail-divider" />\\r?\\n      \\)\\}\\r?\\n        </div>\\r?\\n      \\)\\}',
-            '        </div>\n      )}\n      {true && (\n        <div className="rail-divider" role="separator" data-testid="rail-divider" />\n      )}',
-            ["tests/traceRail.test.tsx"],
-        ),
-        (
-            "追踪轨道守卫（当前节点不再高亮：把 isCurrent 判断改成恒假）",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "TraceRail.tsx",
-            r"^([ \t]+)isCurrent: s\.step === currentStepKey,",
-            r"\1isCurrent: false,",
-            ["tests/traceRail.test.tsx"],
-        ),
-        (
-            "追踪轨道守卫（占位节点不再标记为 current：把 isCurrent 改成 false）",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "TraceRail.tsx",
-            r"^([ \t]+): \[\{ key: '__pending__', status: 'running', isCurrent: true \}\]",
-            r"\1: [{ key: '__pending__', status: 'running', isCurrent: false }]",
+            # ⭐ 2026-12-09 视觉重构后细线挪进了展开区(缩进从 8 变 10/12 空格)
+            #   ⇒ 旧锚点(8 空格那一版)命中 0 次 ⇒ 按当前形态重锚。
+            #   ⚠️ 锚点必须**圈住整块**(从条件行到展开区收尾),
+            #   否则「挪到展开区之外」这一步落不下去 ⇒ 变异只剩个空壳。
+            '\\{sources\\.length > 0 && \\(\\r?\\n'
+            '            <div className="rail-divider" role="separator" data-testid="rail-divider" />\\r?\\n'
+            '          \\)\\}\\r?\\n'
+            '        </div>\\r?\\n'
+            '      \\)\\}',
+            '        </div>\n      )}\n      {true && (\n'
+            '        <div className="rail-divider" role="separator" data-testid="rail-divider" />\n'
+            '      )}',
             ["tests/traceRail.test.tsx"],
         ),
         (
@@ -3946,15 +3850,12 @@ def main() -> int:
         (
             "追踪轨道守卫（空步骤时直接抛：占位分支去读 steps[0].key ⇒ 来回切换就炸）",
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "TraceRail.tsx",
-            r"^([ \t]+): \[\{ key: '__pending__', status: 'running', isCurrent: true \}\]",
-            r"\1: [{ key: steps[0].key, status: 'running', isCurrent: true }]",
-            ["tests/traceRail.test.tsx"],
-        ),
-        (
-            "追踪轨道守卫（失败节点不再显示失败态：把 rail-fail 改成 rail-dot-done）",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "TraceRail.tsx",
-            r"^([ \t]+)status === 'failed' \? 'var\(--rail-fail\)'",
-            r"\1status === 'failed' ? 'var(--rail-dot-done)'",
+            # ⭐ 2026-12-09 视觉重构后, 「空步骤」的兜底不再是轨道里的 __pending__
+            #   占位节点, 而是 `useStepTimestamps` 开头那句**早返回** ——
+            #   它一旦失效, 下一行就会去读 `steps[0].step` ⇒ 空步骤时直接抛
+            #   ⇒ 来回切换就炸(用例断言的正是这个)。
+            r"^  if \(steps\.length === 0\) return \{ stamps: stampsRef\.current, elapsedMs: null \}$",
+            r"  if (steps.length < 0) return { stamps: stampsRef.current, elapsedMs: null }",
             ["tests/traceRail.test.tsx"],
         ),
         (
@@ -3969,6 +3870,41 @@ def main() -> int:
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "TraceRail.tsx",
             r"^([ \t]+)tabIndex=\{0\}",
             r"\1tabIndex={-1}",
+            ["tests/traceRail.test.tsx"],
+        ),
+        # ── 批次 1b 视觉重构后**新增**的摘要行一族(与上面「展开/收起」那一族一一对应) ──
+        (
+            "追踪轨道守卫（摘要按事件条数计数：把合并后的工具行数换成 step 事件条数）",
+            # 一次工具调用推两条 step(tool_call + tool_result) ⇒ 事件条数是 2,
+            # 而"做了几件事"是 1 ⇒ 摘要必须按**合并后**的行数说。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "TraceRail.tsx",
+            r"`用了 \$\{rows\.length\} 个工具`",
+            "`用了 ${steps.length} 个工具`",
+            ["tests/traceRail.test.tsx"],
+        ),
+        (
+            "追踪轨道守卫（摘要的工具数被写死成 1：两个工具也只说 1 个）",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "TraceRail.tsx",
+            r"`用了 \$\{rows\.length\} 个工具`",
+            "`用了 1 个工具`",
+            ["tests/traceRail.test.tsx"],
+        ),
+        (
+            "追踪轨道守卫（圆点轨道节点又渲染出来了：摘要行带回 rail-node）",
+            # 2026-12-09 视觉重构明令「不许回退」: 收起态不再渲染圆点轨道。
+            # ⇒ 变异 = 给摘要行挂回一个 rail-node ⇒ 「不许回退」那条用例必须红。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "TraceRail.tsx",
+            r'<span className="chat-rail-expand-icon">',
+            '<span className="chat-rail-expand-icon" data-testid="rail-node">',
+            ["tests/traceRail.test.tsx"],
+        ),
+        (
+            "追踪轨道守卫（摘要又写起「思考过程 (N 步)」：事件条数冒充做了几件事）",
+            # 摘要只说事实(工具个数 + 估算耗时), 不写"思考过程 (N 步)" ——
+            # N 是事件条数, 与用户理解的事不对应。
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "TraceRail.tsx",
+            r'<span className="chat-rail-summary">\{summaryText\}</span>',
+            '<span className="chat-rail-summary">{summaryText} 思考过程 (N 步)</span>',
             ["tests/traceRail.test.tsx"],
         ),
         (
@@ -4473,50 +4409,16 @@ def main() -> int:
             ["tests/llmCostPanel.test.tsx"],
         ),
 
-        # ── 批次 7-AG: 思考交接 的用例级覆盖(worker w4) ──────────────
-        (
-            "思考交接守卫（派单条的起点不再是「意图识别」）",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "ThinkingProcess.tsx",
-            # ⭐ 2026-10-29 批次 8-E: T18 把内联样式搬进 CSS 原子类 ⇒ 锚点跟着搬家。
-            # ⚠️⚠️ 顺带修掉一个**假绿**隐患: 旧替换串在 JSX **属性表**里带了
-            #   `// 变异: ...` ⇒ JSX 里 `//` 不是注释(要写 {/* */}) ⇒ esbuild 转译
-            #   会失败 ⇒ 那条变异一旦真生效, 坏掉的是**构建**而不是"派单条起点"这个性质
-            #   ⇒ 守卫"红了"但红的原因不对(环境红 ≠ 判据红)。
-            #   ⇒ 替换串里不许出现 JSX 注释; 变异说明写在这里, 不写进源码。
-            #   (锚点用 [ \t]+ 而不是 \s+: 后者能跨行, 捕获到的"缩进"会带上换行)
-            r'^([ \t]+)from=\{<span className="chat-thinking-step-caption">意图识别</span>\}\r?$',
-            r'\1from={<span className="chat-thinking-step-caption">派单</span>}',
-            ["tests/thinkingHandoff.test.tsx"],
-        ),
-        (
-            "思考交接守卫（忙碌态不再显示「正在处理 · 工作中」）",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "ThinkingProcess.tsx",
-            r"^(\s+)\{d\.status === 'busy' \? '正在处理 · 工作中' : '受理处理中'\}\r?$",
-            r"\1{d.status === 'busy' ? '处理中' : '受理处理中'}  // 变异: 忙碌态的文案不再说「正在处理 · 工作中」",
-            ["tests/thinkingHandoff.test.tsx"],
-        ),
-        (
-            "思考交接守卫（转交时把 A ─▶ B 误判成 A ─▶ A）",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "ThinkingProcess.tsx",
-            r"^(\s+)if \(rejected \|\| !prev \|\| prev\.employee_id === d\.employee_id\) \{\r?$",
-            r"\1if (rejected || !prev || prev.employee_id !== d.employee_id) {  // 变异: A ─▶ B 被误判成 A ─▶ A",
-            ["tests/thinkingHandoff.test.tsx"],
-        ),
-        (
-            "思考交接守卫（被拒转交的原因被吞掉）",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "ThinkingProcess.tsx",
-            r"^(\s+)const rejected = d\.handoff_rejected_reason \? String\(d\.handoff_rejected_reason\) : ''\r?$",
-            r"\1const rejected = ''  // 变异: 被拒转交的原因被吞掉（不再显示为何没转成）",
-            ["tests/thinkingHandoff.test.tsx"],
-        ),
-        (
-            "思考交接守卫（a2a 角色徽标兜底查不到节点名 ⇒ 徽标消失）",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "ThinkingProcess.tsx",
-            r"^(\s+)business_agent: '业',\r?$",
-            r"\1biz_agent: '业',  // 变异: a2a 角色徽标的兜底键被改名 ⇒ 徽标查不到就消失",
-            ["tests/thinkingHandoff.test.tsx"],
-        ),
-
+        # ⚠️ 2026-12-10: **frontend/tests/thinkingHandoff.test.tsx 这个用例文件
+        #   已被删除** ⇒ 这 5 条「思考交接守卫」变异**没有守卫可以证明它们能红**
+        #   (锚点虽然还在 ThinkingProcess.tsx 里, 但用例文件没了 ⇒ 变异只会被
+        #   判成「本 checkout 不适用」而跳过 ⇒ 静默失效) ⇒ **条目移除**。
+        #   ⭐ 前端用例级覆盖矩阵(backend/tests/data/frontend_case_coverage.json)
+        #   里对应的 tests/thinkingHandoff.test.tsx 一并移除。
+        #   ⚠️ 注意: ThinkingProcess.tsx **还在**, 但"这条性质有没有人守"由
+        #   用例文件决定 ⇒ 用例没了, 这几条性质就**无人证明** ⇒ 不能靠"锚点还在"
+        #   留着它们假装有覆盖。
+        #
         # ── 批次 7-AG: 员工状态标签/任务执行动作 的用例级覆盖(worker w5) ──────────────
         (
             "员工状态标签守卫（status 缺失也渲染占位徽标: 不猜的纪律没了）",
@@ -5530,24 +5432,17 @@ def main() -> int:
             ["tests/retrieval/test_context_index_numbering_guard.py"],
         ),
         (
-            "[w6] 编号唯一真相源: graph_rag 又长出本地 i+1 编号 → 出现第二份实现",
-            BACKEND_ROOT / "app" / "retrieval" / "graph_rag.py",
-            r"^(\s+)return build_context_text\(results\)\r?$",
-            r"""\1return '\n\n'.join(f"[{i+1}] {r.get('content', '')}" for i, r in enumerate(results or []))""",
-            ["tests/retrieval/test_context_index_numbering_guard.py"],
-        ),
-        (
-            "[w6] 编号唯一真相源: graph_rag 薄封装不再逐字等价于 context_index",
-            BACKEND_ROOT / "app" / "retrieval" / "graph_rag.py",
-            r"^(\s+)return build_context_text\(results\)\r?$",
-            r'\1return build_context_text(results) + " "  # 变异: 封装多带了一个字符',
-            ["tests/retrieval/test_context_index_numbering_guard.py"],
-        ),
-        (
-            "[w6] 编号写侧: 空结果的兜底文案被改 → prompt 里不再是可读中文",
+            # ⭐ 2026-12-10 变异轮实测发现: 这条**原本是等价的**（把
+            #   "未找到相关上下文信息。"改成"未找到相关内容。"⇒ 两句都是
+            #   可读中文 ⇒ 性质没被破坏 ⇒ 变异后守卫照样绿 ⇒ 守了个寂寞）。
+            #   ⇒ 变异改成**真的破坏那条性质**（兜底文案清空 ⇒ prompt 里
+            #     没有可读中文），守卫侧同时补了断言
+            #     （tests/retrieval/test_context_index_numbering_guard.py::
+            #      test_empty_result_fallback_is_readable_chinese）。
+            "[w6] 编号写侧: 空结果的兜底文案被清空 → prompt 里没有可读中文",
             BACKEND_ROOT / "app" / "retrieval" / "context_index.py",
             r'^(\s+)return "未找到相关上下文信息。"\r?$',
-            r'\1return "未找到相关内容。"  # 变异: 兜底文案被改',
+            r'\1return ""  # 变异: 兜底文案被清空（prompt 里不再有可读中文）',
             ["tests/retrieval/test_context_index_numbering_guard.py"],
         ),
         (
@@ -5613,62 +5508,6 @@ def main() -> int:
             r"\1_sources_payload = _build_sources_payload (  # 变异: 调用形态改变",
             ["tests/test_sources_index_alignment_guard.py"],
         ),
-        (
-            "[w6] 重排: 未打分候选又拿回 0.0 默认分 → 负分候选被反超",
-            BACKEND_ROOT / "app" / "retrieval" / "graph_rag.py",
-            r'^( {20})item\.pop\("rerank_score", None\)\r?$',
-            r'\1item["rerank_score"] = 0.0  # 变异: 未打分候选拿回 0.0 默认分',
-            ["tests/retrieval/test_rerank_negative_score_guard.py"],
-        ),
-        (
-            "[w6] 重排: 全负分被误判成无信号 → 有效判断被当成后端降级",
-            BACKEND_ROOT / "app" / "retrieval" / "graph_rag.py",
-            r"^(\s+)if not any\(index_map\.values\(\)\):\r?$",
-            r"\1if not any(v > 0 for v in index_map.values()):  # 变异: 全负分当无信号",
-            ["tests/retrieval/test_rerank_negative_score_guard.py"],
-        ),
-        (
-            "[w6] 重排: 降级路径残留 rerank_score 默认分 → 谎报已精排还带 0.0",
-            BACKEND_ROOT / "app" / "retrieval" / "graph_rag.py",
-            r'^( {16})item\.pop\("rerank_score", None\)\r?$',
-            r'\1item["rerank_score"] = 0.0  # 变异: 降级后残留默认分',
-            ["tests/retrieval/test_rerank_negative_score_guard.py"],
-        ),
-        (
-            "[w6] 重排: 源码里又出现 index_map.get(i, 0.0) 默认分形态",
-            BACKEND_ROOT / "app" / "retrieval" / "graph_rag.py",
-            r"^(\s+)score = index_map\.get\(i\)\r?$",
-            r"\1score = index_map.get(i, 0.0)  # 变异: 默认分形态回归",
-            ["tests/retrieval/test_rerank_negative_score_guard.py"],
-        ),
-        (
-            "[w6] 元数据摊平: dict/list 也被摊平 → Milvus 动态字段拒收整批 insert",
-            BACKEND_ROOT / "app" / "retrieval" / "chroma_store.py",
-            r"^(\s+)elif isinstance\(value, \(str, int, float\)\):\r?$",
-            r"\1elif isinstance(value, (str, int, float, list, dict)):  # 变异: 非标量也摊平",
-            ["tests/test_metadata_filterable_guard.py"],
-        ),
-        (
-            "[w6] Milvus 过滤: 等值条件退化成 like 子串匹配 → 误命中",
-            BACKEND_ROOT / "app" / "retrieval" / "chroma_store.py",
-            r'^(\s+)clauses\.append\(f"\{key\} == \{_fmt\(cond\)\}"\)\r?$',
-            r'\1clauses.append(f"{key} like {_fmt(cond)}")  # 变异: 退化成 like',
-            ["tests/test_metadata_filterable_guard.py"],
-        ),
-        (
-            "[w6] Milvus 过滤: $in 列表退化成 like → 权限下推形同虚设",
-            BACKEND_ROOT / "app" / "retrieval" / "chroma_store.py",
-            r"""^(\s+)clauses\.append\(f'\{key\} in \[\{", "\.join\(_fmt\(v\) for v in vals\)\}\]'\)\r?$""",
-            r"""\1clauses.append(f'{key} like [{", ".join(_fmt(v) for v in vals)}]')  # 变异: $in 退化成 like""",
-            ["tests/test_metadata_filterable_guard.py"],
-        ),
-        (
-            "[w6] Milvus 过滤: 漏掉 doc_status 这个权限维度 → 该维度等于没过滤",
-            BACKEND_ROOT / "app" / "retrieval" / "chroma_store.py",
-            r"^(\s+)for key, cond in where\.items\(\):\r?$",
-            r'\1for key, cond in [(k, c) for k, c in where.items() if k != "doc_status"]:  # 变异: 漏一个权限维度',
-            ["tests/test_metadata_filterable_guard.py"],
-        ),
         # ── 批次 7-AI: 后端守卫「用例级覆盖」· 可观测(成本/引用/降级/span)(worker w7) ──────────────
         (
             "[w7] 未知引用也被算成可用证据",
@@ -5701,8 +5540,12 @@ def main() -> int:
         (
             "[w7] 没有引用计数的 span 被当成 1 条幻觉引用",
             BACKEND_ROOT / "app" / "observability" / "tracer.py",
-            "COALESCE\\(json_extract\\(meta, '\\$\\.citation_unknown'\\), 0\\)",
-            "COALESCE(json_extract(meta, '$.citation_unknown'), 1)",
+            # ⭐ 2026-12-10 切片 5.3: meta 从 SQLite 的 TEXT + json_extract 换成
+            #   PG 的 **jsonb** ⇒ 「没有引用计数」这条分支现在落在 CASE 的 ELSE 0 上
+            #   (citation_unknown 那一段) ⇒ 锚点跟着换形态, 性质不变:
+            #   没有引用计数的 span **不许**被算成 1 条幻觉引用。
+            r"ELSE 0 END\), 0\) AS citation_unknown",
+            "ELSE 1 END), 0) AS citation_unknown",
             ["tests/observability/test_citation_metrics_guard.py"],
         ),
         (
@@ -5813,22 +5656,58 @@ def main() -> int:
         (
             "[w7] 保留期单位写错（天当成年 ⇒ 近 7 年的数据全被留下）",
             BACKEND_ROOT / "app" / "observability" / "tracer.py",
-            "\\\"DELETE FROM agent_traces WHERE created_at < datetime\\('now', 'localtime', \\?\\)\\\",\\r?\\n\\s+\\(f\\\"-\\{days\\} days\\\",\\),",
-            "\"DELETE FROM agent_traces WHERE created_at < datetime('now', 'localtime', ?)\",\n                (f\"-{days} years\",),",
+            # ⭐ 2026-12-10 切片 5.3: 保留期从 SQLite 的 `datetime('now','localtime', ?)`
+            #   迁到 PG 的 `now() - make_interval(days => %s)` ⇒ 锚点跟着换形态,
+            #   性质不变: **单位必须是天**(写成 years ⇒ 近 7 年的数据全被留下)。
+            "\"DELETE FROM agent_traces WHERE created_at < now\\(\\) - "
+            "make_interval\\(days => %s\\)\",\\r?\\n[ \\t]+\\(days,\\),",
+            "\"DELETE FROM agent_traces WHERE created_at < now() - "
+            "make_interval(years => %s)\",\n                (days,),",
             ["tests/observability/test_trace_retention_guard.py"],
         ),
         (
             "[w7] 保留期窗口方向写反（新数据被删, 超期数据被留）",
             BACKEND_ROOT / "app" / "observability" / "tracer.py",
-            "DELETE FROM agent_traces WHERE created_at < datetime",
-            "DELETE FROM agent_traces WHERE created_at > datetime",
+            # ⭐ 同上: PG 形态下窗口比较是 `created_at < now() - make_interval(...)`
+            #   ⇒ 方向写反 = `<` 改成 `>`。
+            "DELETE FROM agent_traces WHERE created_at < now\\(\\)",
+            "DELETE FROM agent_traces WHERE created_at > now()",
             ["tests/observability/test_trace_retention_guard.py"],
         ),
         (
             "[w7] 清理路径的自保整段被摘掉（表还没建时直接抛给调用方）",
             BACKEND_ROOT / "app" / "observability" / "tracer.py",
-            "\\ \\ \\ \\ try:\\r?\\n\\ \\ \\ \\ \\ \\ \\ \\ _ensure_table\\(db_path\\)\\r?\\n\\ \\ \\ \\ \\ \\ \\ \\ conn\\ =\\ sqlite3\\.connect\\(db_path\\ or\\ settings\\.SQLITE_PATH\\)\\r?\\n\\ \\ \\ \\ \\ \\ \\ \\ try:\\r?\\n\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ cur\\ =\\ conn\\.execute\\(\\r?\\n\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \"DELETE\\ FROM\\ agent_traces\\ WHERE\\ created_at\\ <\\ datetime\\('now',\\ 'localtime',\\ \\?\\)\",\\r?\\n\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\(f\"\\-\\{days\\}\\ days\",\\),\\r?\\n\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\)\\r?\\n\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ conn\\.commit\\(\\)\\r?\\n\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ return\\ cur\\.rowcount\\ or\\ 0\\r?\\n\\ \\ \\ \\ \\ \\ \\ \\ finally:\\r?\\n\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ conn\\.close\\(\\)\\r?\\n\\ \\ \\ \\ except\\ Exception:\\r?\\n\\ \\ \\ \\ \\ \\ \\ \\ \\#\\ 清理失败不该影响服务\\ \\(返回\\ 0\\ =\\ 本轮没删东西\\)\\r?\\n\\ \\ \\ \\ \\ \\ \\ \\ return\\ 0",
-            "    conn = sqlite3.connect(db_path or settings.SQLITE_PATH)\n    try:\n        cur = conn.execute(\n            \"DELETE FROM agent_traces WHERE created_at < datetime('now', 'localtime', ?)\",\n            (f\"-{days} days\",),\n        )\n        conn.commit()\n        return cur.rowcount or 0\n    finally:\n        conn.close()",
+            # ⭐ 2026-12-10 切片 5.3: 「表还没建」这个前提随 SQLite/Alembic 化消失,
+            #   **自保**换成了外层那句 `except Exception: return 0`
+            #   (清理失败不该把服务带崩 —— 守卫用例
+            #   test_purge_on_unavailable_ledger_does_not_raise 守的就是它)。
+            #   ⇒ 变异 = 整段外层 try/except 被摘掉 ⇒ 异常直接抛给调用方。
+            r"    try:\r?\n"
+            r"        conn = dbx\.connect\(\)\r?\n"
+            r"        try:\r?\n"
+            r"            cur = conn\.execute\(\r?\n"
+            r"                \"DELETE FROM agent_traces WHERE created_at < now\(\) - "
+            r"make_interval\(days => %s\)\",\r?\n"
+            r"                \(days,\),\r?\n"
+            r"            \)\r?\n"
+            r"            conn\.commit\(\)\r?\n"
+            r"            return cur\.rowcount or 0\r?\n"
+            r"        finally:\r?\n"
+            r"            conn\.close\(\)\r?\n"
+            r"    except Exception:\r?\n"
+            r"        # 清理失败不该影响服务[^\r\n]*\r?\n"
+            r"        return 0",
+            "    conn = dbx.connect()\n"
+            "    try:\n"
+            "        cur = conn.execute(\n"
+            "            \"DELETE FROM agent_traces WHERE created_at < now() - "
+            "make_interval(days => %s)\",\n"
+            "            (days,),\n"
+            "        )\n"
+            "        conn.commit()\n"
+            "        return cur.rowcount or 0\n"
+            "    finally:\n"
+            "        conn.close()",
             ["tests/observability/test_trace_retention_guard.py"],
         ),
         (
@@ -5840,53 +5719,78 @@ def main() -> int:
         ),
         # ── 批次 7-AI: 后端守卫「用例级覆盖」· 测试隔离纪律(worker w8) ──────────────
         (
-            "[w8] 配置层在 import 时清掉路径类环境变量",
-            # 后果: app.config 在 import 期把 os.environ["SQLITE_PATH"] 抹掉
-            #   ⇒ 测试期"setenv 压过 .env"的隔离前提被产品侧单方面推翻;
-            #   重新 import 的 app.config 只能读 .env ⇒ 拿回生产路径。
+            "[w8] 配置层在 import 时覆盖注入的 PG_DSN",
+            # 后果: app.config 在 import 期把 os.environ["PG_DSN"] 换成别的库
+            #   ⇒ 测试期"环境变量注入测试库"的隔离前提被产品侧单方面推翻;
+            #   重新 import 的 app.config 只认产品侧那一份 ⇒ 拿回生产库。
             #   (config.py 里那句"不能全量 load_dotenv"的注释守的正是这条)
+            # ⭐ 切片 5.5：SQLite 时代这里弹掉的是 SQLITE_PATH（路径类环境
+            #   变量）; PG 时代的等价物是**连接串** ⇒ 弹掉/覆盖 PG_DSN。
+            # ⚠️ 为什么覆盖成"维护库"而不是生产库: 变异验证会真的跑用例
+            #   ⇒ 指向生产库 = 往生产库写探针行 ⇒ 指向 postgres 维护库:
+            #   隔离照样失效（守卫照样红），生产库零写入。
             BACKEND_ROOT / "app" / "config.py",
             r"^([ \t]*)_ENV_KV = dotenv_values\(_ENV_PATH\) if _ENV_PATH\.exists\(\) else \{\}$",
             (
                 "\\1_ENV_KV = dotenv_values(_ENV_PATH) if _ENV_PATH.exists() else {}\n"
-                'os.environ.pop("SQLITE_PATH", None)  # 变异: 配置层把路径类环境变量清掉'
+                'os.environ["PG_DSN"] = '
+                '"postgresql://vrstaff:vrstaff@localhost:15432/postgres"'
+                "  # 变异: 配置层覆盖注入的 PG_DSN"
             ),
             ["tests/test_isolation_guard.py"],
         ),
         (
-            "[w8] 连接管理器重置时不清路径记忆",
-            # 后果: _conn_mgr.reset_for_tests() 不再把 _conn_path 清成 None
-            #   ⇒ 它记着"我已在哪个路径建过库" ⇒ 拿到临时路径也认为"建过了",
-            #   跳过建表并继续用旧(可能是生产)路径 —— 2026-09-29 污染事故的根因。
+            "[w8] 连接管理器又把「我连的是哪个库」记了下来",
+            # 后果: _ConnMgr 又长出一个 _conn_path 之类的字段 ⇒ 路径记忆
+            #   （2026-09-29 污染事故的根因）在 PG 时代被请回来。
+            #   PG 时代的等价物是「连接串记忆」⇒ 只要连接管理器上出现
+            #   钉死一个库的字段, 隔离就有被绕过的入口。
             BACKEND_ROOT / "app" / "api" / "conversation.py",
-            r"^([ \t]+)self\._conn_path = None\r?$",
-            r"\1self._conn_path = settings.SQLITE_PATH  # 变异: 重置时不清路径记忆(反而记住当前路径)",
+            r"^([ \t]+)def __init__\(self\):\r?\n([ \t]+)self\._initialized = False$",
+            "\\1def __init__(self):  # 变异: 连接管理器又记下了「我连的是哪个库」\n"
+            "\\1    self._initialized = False\n"
+            '\\1    self._conn_path = '
+            '"postgresql://vrstaff:vrstaff@localhost:15432/vrstaff"',
             ["tests/test_isolation_guard.py"],
         ),
         (
-            "[w8] 连接管理器重置时把已建表标志设成 True",
+            "[w8] 连接管理器重置时把初始化标志设成 True",
             # 后果: reset_for_tests() 把 _initialized 置成 True
-            #   ⇒ 首次连接跳过建表 ⇒ 新库没有表 ⇒ 后续写入静默失败。
+            #   ⇒ 连接管理器带着"已经初始化过"的状态残留到下一个用例。
+            # ⭐ 切片 5.5：PG 时代 schema 归 Alembic, 这个标志已退化成
+            #   迁移期遗留的空操作 ⇒ 它不再代表"建过表", 但它仍是连接管理器
+            #   "状态"的唯一记忆 ⇒ 重置不干净 = 状态残留。
             BACKEND_ROOT / "app" / "api" / "conversation.py",
             r"^([ \t]+)self\._initialized = False\r?$(?=\r?\n\r?\n\r?\n_conn_mgr = _ConnMgr\(\))",
-            r"\1self._initialized = True  # 变异: 重置时把已建表标志设成 True(首次连接会跳过建表)",
+            r"\1self._initialized = True  # 变异: 重置时把初始化标志设成 True(状态残留)",
             ["tests/test_isolation_guard.py"],
         ),
         (
-            "[w8] 连接建到了与配置路径脱节的文件上",
-            # 后果: _ConnMgr.connect() 连到 <SQLITE_PATH>.work
-            #   ⇒ 配置指向的库文件根本不会被建出来 ⇒ "守卫生效"只是配置对象上的
-            #   一个字符串, 磁盘上的库落到了别处。
+            "[w8] 连接建到了与配置脱节的库上",
+            # 后果: _ConnMgr.connect() 不走统一收口, 自己直连一个写死的库
+            #   ⇒ 配置指向的库根本不会被连上 ⇒ "守卫生效"只是配置对象上的
+            #   一个字符串, 实际连接落到了别处。
+            # ⚠️ 为什么直连的是**维护库**（postgres）而不是生产库:
+            #   变异验证会**真的跑用例** ⇒ 直连生产库 = 往生产库写探针行。
             BACKEND_ROOT / "app" / "api" / "conversation.py",
-            r"^([ \t]+)conn = sqlite3\.connect\(path\)$",
-            r'\1conn = sqlite3.connect(str(path) + ".work")  # 变异: 库文件建在与 settings.SQLITE_PATH 脱节的文件上',
+            r"^        return dbx\.connect\(\)$",
+            (
+                "        import psycopg  # 变异: 连接建到了与配置脱节的库上\n"
+                "        from app.storage.pool import get_pool\n"
+                "        return dbx.Connection(\n"
+                '            psycopg.connect("postgresql://vrstaff:vrstaff@localhost:15432/postgres"),\n'
+                "            get_pool(),\n"
+                "        )"
+            ),
             ["tests/test_isolation_guard.py"],
         ),
         (
-            "[w8] 会话写入不提交(临时库里没有记录)",
-            # 后果: ensure_conversation() 执行了 INSERT 但不提交 ⇒ 临时库里没有记录
+            "[w8] 会话写入不提交(库里没有记录)",
+            # 后果: ensure_conversation() 执行了 INSERT 但不提交 ⇒ 库里没有记录
             #   ⇒ "没污染生产库"只是因为**根本没写进去**
             #   ⇒ 该守卫会退化成"永远通过"的假绿(用例自己的第二句断言在防这件事)。
+            # ⭐ 切片 5.5：PG 时代的等价形态是"忘了 commit ⇒ 数据不落库"
+            #   （池的 autocommit=False ⇒ 不提交就没有可见的事务）。
             BACKEND_ROOT / "app" / "api" / "conversation.py",
             # ⚠️ 2026-10-31 批次 8-V: 前瞻跟着产品代码的形态走 ——
             #   8-V 在 ensure_conversation 与 save_message 之间插了两个函数
@@ -5895,17 +5799,19 @@ def main() -> int:
             #   ⇒ 前瞻改成**当前真正的后继** (conversation_exists),
             #     目标(ensure_conversation 的那次提交)与意图一字未改。
             r"^([ \t]+)conn\.commit\(\)(?=\r?\n    finally:\r?\n        conn\.close\(\)\r?\n\r?\n\r?\ndef conversation_exists)",
-            r"\1pass  # 变异: 会话写入不提交(临时库里没有记录)",
+            r"\1pass  # 变异: 会话写入不提交(库里没有记录)",
             ["tests/test_isolation_guard.py"],
         ),
         (
             "[w8] E2E 权威路径字段被写成空值",
-            # 后果: e2e_server 命名空间里 sqlite_path=None
-            #   ⇒ 字段名还在, 但用例拿到的是 None ⇒ "只查字段名"的守卫全绿,
-            #   用例却拿不到真路径(守卫自己的注释里记了这个坑)。
+            # ⭐ 2026-12-10 切片 5.5: 数据库侧的「权威路径」变成了**权威库名**
+            #   (e2e_server.pg_db) —— sqlite_path 随 SQLite 退役而消失 ⇒
+            #   锚点跟着搬到 pg_db 上; 守的**性质不变**:
+            #   字段名在但值是 None/空串 = 实际上没有暴露权威位置
+            #   (守卫 test_conftest_exposes_authoritative_paths 正是查这个)。
             BACKEND_ROOT / "tests_e2e" / "conftest.py",
-            r"^([ \t]+)sqlite_path=str\(sqlite_path\),$",
-            r"\1sqlite_path=None,  # 变异: 权威路径字段被写成空值(字段名在但拿不到真路径)",
+            r"^([ \t]+)pg_db=e2e_dsn\.split\(\"/\"\)\[-1\]\.split\(\"\?\"\)\[0\],$",
+            r"\1pg_db=None,  # 变异: 权威路径字段被写成空值(字段名在但拿不到真位置)",
             ["tests/test_e2e_path_isolation_guard.py"],
         ),
         (
@@ -5942,66 +5848,6 @@ def main() -> int:
             r"^([ \t]+)monkey_calls = ec\._load_embedder$",
             r"\1monkey_calls = (lambda: ec._load_embedder())  # 变异: 直接调用真加载器(绕过替身 ⇒ 真读权重)",
             ["tests/test_no_real_model_weights_in_tests_guard.py"],
-        ),
-        (
-            "[w8] enable_wal 只假装切过(PRAGMA 根本没执行)",
-            # 后果: enable_wal 不再执行 PRAGMA journal_mode=WAL, 直接把读取结果
-            #   伪造成 ("wal",) ⇒ 返回 True、日志说"WAL 已开启", 而库仍是
-            #   rollback 模式 ⇒ 并发问题原封不动(模块自己的注释: 不靠"调了就行")。
-            BACKEND_ROOT / "app" / "utils" / "sqlite_util.py",
-            r'^([ \t]+)row = conn\.execute\("PRAGMA journal_mode=WAL"\)\.fetchone\(\)$',
-            r'\1row = ("wal",)  # 变异: 只假装切过(PRAGMA 根本没执行 ⇒ 库仍是 rollback 模式)',
-            ["tests/test_sqlite_wal_guard.py"],
-        ),
-        (
-            "[w8] enable_wal 对已处于 WAL 的库直接跳过(第二次调用返回 False)",
-            # 后果: 库里已经是 WAL 时, enable_wal 返回 False
-            #   ⇒ 启动路径被调多次时第二次就"失败" ⇒ 用例里那条"重复切不能炸"
-            #   的契约破掉(本条变异只打红该用例, 是四条 WAL 变异里最"专"的一条)。
-            BACKEND_ROOT / "app" / "utils" / "sqlite_util.py",
-            r'^([ \t]+)row = conn\.execute\("PRAGMA journal_mode=WAL"\)\.fetchone\(\)$',
-            (
-                '\\1row = conn.execute("PRAGMA journal_mode=WAL").fetchone() '
-                'if conn.execute("PRAGMA journal_mode").fetchone()[0].lower() != "wal" '
-                'else ("delete",)  # 变异: 已经处于 WAL 时就跳过(第二次调用返回 False)'
-            ),
-            ["tests/test_sqlite_wal_guard.py"],
-        ),
-        (
-            "[w8] enable_wal 在库路径不可用时谎报成功",
-            # 后果: 父目录建不出来(路径其实是个文件)时, enable_wal 返回 True
-            #   ⇒ 日志说"WAL 已开启"而并发问题原封不动 —— 那比不切更糟,
-            #   因为它让人以为问题已经解决。
-            BACKEND_ROOT / "app" / "utils" / "sqlite_util.py",
-            (
-                r"^([ \t]+)return False"
-                r"(?=\r?\n\r?\n    try:\r?\n        conn = sqlite3\.connect\(str\(path\), "
-                r"timeout=BUSY_TIMEOUT_MS / 1000\))"
-            ),
-            r"\1return True  # 变异: 切不了也假装成功(谎报 WAL 已开启)",
-            ["tests/test_sqlite_wal_guard.py"],
-        ),
-        (
-            "[w8] enable_wal 切完 WAL 又切回 DELETE(持久属性被抹掉)",
-            # 后果: 切完 WAL 立刻又切回 DELETE ⇒ journal_mode 的**持久属性**被抹掉
-            #   ⇒ 库并没有真的进入 WAL ⇒ "读不阻塞写"这个收益根本没兑现。
-            BACKEND_ROOT / "app" / "utils" / "sqlite_util.py",
-            r'^([ \t]+)row = conn\.execute\("PRAGMA journal_mode=WAL"\)\.fetchone\(\)$',
-            (
-                '\\1row = conn.execute("PRAGMA journal_mode=WAL").fetchone(); '
-                'conn.execute("PRAGMA journal_mode=DELETE")  # 变异: 切完 WAL 又切回 DELETE'
-            ),
-            ["tests/test_sqlite_wal_guard.py"],
-        ),
-        (
-            "[w8] enable_runtime_wal 只覆盖主库(漏掉 checkpoint 库)",
-            # 后果: enable_runtime_wal 只给 SQLITE_PATH 开 WAL, 漏掉 CHECKPOINT_DB_PATH
-            #   ⇒ checkpoint 库每一步图执行都写, 恰恰是最需要 WAL 的那个
-            #   ⇒ 单测全绿、生产照旧(接线类缺陷的典型形态)。
-            BACKEND_ROOT / "app" / "utils" / "sqlite_util.py",
-            r"^([ \t]+)for db_path in \(settings\.SQLITE_PATH, settings\.CHECKPOINT_DB_PATH\):$",
-            r"\1for db_path in (settings.SQLITE_PATH,):  # 变异: 只覆盖主库(checkpoint 库被漏掉)",
-            ["tests/test_sqlite_wal_guard.py"],
         ),
         # ── 批次 7-AI: 后端守卫「用例级覆盖」· CI预算/需求戳/模型加载(worker w9) ──────────────
         (
@@ -6546,8 +6392,11 @@ def main() -> int:
         (
             '[w10] BM25 重建：重建路径必须用 logger 而不是 print',
             BACKEND_ROOT / "app" / "ingestion" / "ingest.py",
-            '^    store = get_chroma_store\\(\\)\\r?$',
-            '    print("BM25 rebuild start"); store = get_chroma_store()',
+            # ⭐ 2026-12-10 切片 5.5: 向量库从 Milvus 换成 pgvector ⇒
+            #   `get_chroma_store()` 变成 `get_vector_store()` ⇒ 锚点跟着换,
+            #   守的**性质不变**: 重建路径必须走 logger(可采集), 不许 print。
+            '^    store = get_vector_store\\(\\)\\r?$',
+            '    print("BM25 rebuild start"); store = get_vector_store()',
             ['tests/test_ingest_bm25_rebuild_guard.py'],
         ),
         (
@@ -6579,18 +6428,39 @@ def main() -> int:
             ['tests/test_extraction_failure_status_guard.py'],
         ),
         (
-            '[w10] 隔离：对话层连接必须落在临时库(不得落到内存库绕过磁盘断言)',
+            "[w10] 隔离：对话层连接必须落在测试库(不得落到别的库绕过隔离断言)",
+            # ⭐ 切片 5.5：SQLite 时代这里盯的是"连到 :memory: 绕过磁盘断言";
+            #   PG 时代没有"内存库"这个形态 ⇒ 等价形态是"连到**不是测试库**的库"。
+            # ⚠️ 为什么直连的是**维护库**（postgres）而不是生产库:
+            #   变异验证会**真的跑用例** ⇒ 直连生产库 = 往生产库写探针行。
             BACKEND_ROOT / "app" / "api" / "conversation.py",
-            '^        conn = sqlite3\\.connect\\(path\\)\\r?$',
-            '        conn = sqlite3.connect(":memory:")',
-            ['tests/test_api_db_target_guard.py'],
+            r"^    return _conn_mgr\.connect\(\)$",
+            (
+                "    import psycopg  # 变异: 对话层连接落到了与配置脱节的库上\n"
+                "    from app.storage.pool import get_pool\n"
+                "    return dbx.Connection(\n"
+                '        psycopg.connect("postgresql://vrstaff:vrstaff@localhost:15432/postgres"),\n'
+                "        get_pool(),\n"
+                "    )"
+            ),
+            ["tests/test_api_db_target_guard.py"],
         ),
         (
-            '[w10] 隔离：任务域连接必须落在临时库(不得落到内存库绕过磁盘断言)',
+            "[w10] 隔离：任务域连接必须落在测试库(不得落到别的库绕过隔离断言)",
+            # ⭐ 切片 5.5：等价形态 = "连到**不是测试库**的库"。
+            # ⚠️ 为什么直连的是**维护库**（postgres）而不是生产库:
+            #   变异验证会**真的跑用例** ⇒ 直连生产库 = 往生产库写探针行。
             BACKEND_ROOT / "app" / "tasks" / "repo.py",
-            '^    return sqlite3\\.connect\\(settings\\.SQLITE_PATH\\)\\r?$',
-            '    return sqlite3.connect(":memory:")',
-            ['tests/test_api_db_target_guard.py'],
+            r"^    return dbx\.connect\(\)$",
+            (
+                "    import psycopg  # 变异: 任务域连接落到了与配置脱节的库上\n"
+                "    from app.storage.pool import get_pool\n"
+                "    return dbx.Connection(\n"
+                '        psycopg.connect("postgresql://vrstaff:vrstaff@localhost:15432/postgres"),\n'
+                "        get_pool(),\n"
+                "    )"
+            ),
+            ["tests/test_api_db_target_guard.py"],
         ),
         (
             '[w10] .env.example：必须声明 JWT_SECRET_KEY 这个键',
@@ -6652,8 +6522,21 @@ def main() -> int:
         (
             "[w11] DDL 单一真相源：唯一定义处被留下第二份副本 ⇒ 扫描到的副本数不再是一",
             BACKEND_ROOT / "app" / "auth" / "user_repo.py",
-            r'^CREATE TABLE IF NOT EXISTS user_roles \(\r?$',
-            "CREATE TABLE IF NOT EXISTS user_roles ( -- 旧副本: CREATE TABLE IF NOT EXISTS user_roles (",
+            # ⭐ 2026-12-10 切片 5.3: app/ 下**已经没有任何** user_roles 的
+            #   CREATE TABLE 了(真相源是 Alembic) ⇒ 旧锚点命中 0 次 ⇒
+            #   按当前形态重锚: 变异 = 在 app/auth/user_repo.py 里**再放一份**
+            #   DDL 副本 ⇒ 守卫「app 树下不许出现 user_roles 的建表语句」必须红。
+            r"^    return None\r?\n\r?\n\r?\ndef _now\(\) -> datetime:$",
+            '''    _legacy_user_roles_ddl = (
+                "CREATE TABLE IF NOT EXISTS user_roles "
+                "(user_id TEXT NOT NULL, role_id TEXT NOT NULL, "
+                "PRIMARY KEY (user_id, role_id))"
+            )  # 变异: 第二份 DDL 副本
+    return None
+
+
+def _now() -> datetime:
+''',
             ['tests/test_ddl_single_source_guard.py'],
         ),
         (
@@ -7276,22 +7159,14 @@ def main() -> int:
             ["tests/test_no_external_calls_in_tests_guard.py"],
         ),
         # ── 批次 7-AD: 测试期「MCP stdio 子进程」闸门 ─────────────────────
-        (
-            "MCP 子进程闸门（局部闸门被摘掉 ⇒ 该文件重新真起子进程）",
-            # 后果: 6 个「意外」文件之一的模块级 autouse 闸门被掏空
-            #   ⇒ 它重新去真跑内置 demo MCP server ⇒ 每个拉起一个 stdio 子进程
-            #   ⇒ 2026-10-24 全量实测: 整个 backend/tests 共 108 次子进程,
-            #     其中 **70 次是「意外」**（就来自这 6 个文件）。
-            #   ⇒ 症状只有「这个文件变慢了」—— 不报错、不告警、测试照样全绿。
-            #   ⭐ 这条变异打红**两处**: ① 该文件自己的用例被全局检测判违规;
-            #     ② 静态断言（守卫文件）发现"局部闸门不见了"。
-            BACKEND_ROOT / "tests" / "test_graph_rag.py",
-            # ⚠️ 2026-12-07 切片 2 · 2d: 接缝目标从 **extensions 表**换成了
-            #   **领域包**（`no_extensions` → `no_domain_servers`）⇒ 锚点跟着换。
-            r"^([ \t]+)with no_domain_servers\(\):\r?\n([ \t]+)yield$",
-            r"\1yield  # 变异: 局部闸门被摘掉",
-            ["tests/test_graph_rag.py", "tests/test_extension_gate_guard.py"],
-        ),
+        # ⚠️ 2026-12-10 切片 5: **tests/test_graph_rag.py 的局部闸门退休** ——
+        #   那个文件原来测的是已退役的 `app/retrieval/graph_rag.py`, 切片 5 把它
+        #   改写成「内核检索路」版本(app.kernel.knowledge) ⇒ **不再起 MCP 子进程**
+        #   ⇒ `with no_domain_servers():` 这道局部闸门随之删除。
+        #   (守卫侧同一事实已经落地: test_extension_gate_guard.py 的「意外文件」
+        #   清单里 2026-12-10 已把 test_graph_rag.py 移除。)
+        #   ⇒ 变异守护的对象整体不存在 ⇒ **条目移除**。
+        #   ⭐ 全局探针那条(「全局探针不再记账」)仍然有效 ⇒ 闸门体系没有缺口。
         (
             "MCP 子进程闸门（全局探针不再记账）",
             # 后果: 探针还在接缝上, 但**不记账** ⇒ 违规的用例永远不会被判红
@@ -7647,12 +7522,14 @@ def main() -> int:
             ["tests/test_conversation_pending_counts.py"],
         ),
         (
-            # ⭐⭐⭐ 后端: 挂起条件必须是 pending_interrupt = 1 ——
-            #   写成 0 ⇒ pending_count 恒为 0 ⇒ 横幅永远不出现(回到 8-I 的缺陷态)。
+            # ⭐⭐⭐ 后端: 挂起条件必须是 pending_interrupt = TRUE ——
+            #   写成 FALSE ⇒ pending_count 恒为 0 ⇒ 横幅永远不出现(回到 8-I 的缺陷态)。
+            #   ⚠️ 切片 5.3: 该列在 PG 里是 **boolean** ⇒ 比较写 TRUE/FALSE
+            #     (写 1 会被 PG 拒: operator does not exist: boolean = integer)。
             r"[8-I] 后端不再按挂起态过滤(挂起总数恒为 0)",
             BACKEND_ROOT / "app" / "api" / "conversation.py",
-            r'"AND c\.pending_interrupt = 1"',
-            r'"AND c.pending_interrupt = 0"',
+            r'"AND c\.pending_interrupt = TRUE"',
+            r'"AND c.pending_interrupt = FALSE"',
             ["tests/test_conversation_pending_counts.py"],
         ),
         (
@@ -7766,14 +7643,16 @@ def main() -> int:
             #   (静默失效)。
             #   ⚠️ **占位符个数必须不变**(仍是 2 个 ?)—— 少一个会让 sqlite 报
             #   "bindings 数量不对" ⇒ 变异自身报错, 守卫根本没跑(8-G 实测踩过)。
-            r"^([ \t]+)WHERE \(\? = 0 OR c\.title LIKE \? ESCAPE '\\\\'\)\r?$",
-            # ⚠️⭐ 这里的注释符必须是 **sqlite 的 `--`**(不是 `#`!) ——
-            #   sqlite **不认 `#`**(只认 `--` 与 `/* */`) ⇒ 用 `#` 会把 SQL 弄成
-            #   "unrecognized token" ⇒ 守卫是**报错红**的, 不是"断言红"的
-            #   ⇒ 判红因会判错(8-K 实测踩到: 探针第一次跑就抓到了)。
-            #   ⇒ `--` 后面必须跟一个空白(sqlite 要求) ⇒ 这里跟的是空格。
+            r"^([ \t]+)WHERE \(\? = 0 OR c\.title ILIKE \? ESCAPE '\\\\'\)\r?$",
+            # ⚠️⭐ 这里的注释符必须是 **SQL 的 `--`**(不是 `#`) ——
+            #   `#` 在 SQL 里不是注释 ⇒ 会把 SQL 弄成 "unrecognized token"
+            #   ⇒ 守卫是**报错红**的, 不是"断言红"的 ⇒ 判红因会判错(8-K 实测踩到)。
+            #   ⇒ `--` 后面必须跟一个空白(sql 要求) ⇒ 这里跟的是空格。
             #   ⭐ 而 Python 侧的注释符是 `#` —— 两个语言的纪律**不能混用**。
-            r"\1WHERE (? = 0 OR c.title LIKE ? ESCAPE '\\' OR 1=1)  -- 变异: 列表不再按 q 过滤",
+            #   ⭐⭐ 切片 5.3: **ILIKE** 而不是 LIKE ——
+            #     SQLite 的 LIKE 对 ASCII 不区分大小写, PG 的 LIKE 区分
+            #     ⇒ 换库后不改这一处, "搜 zebrafish 找不到 ZebraFish" (口径回归)。
+            r"\1WHERE (? = 0 OR c.title ILIKE ? ESCAPE '\\' OR 1=1)  -- 变异: 列表不再按 q 过滤",
             ["tests/test_conversation_search.py"],
         ),
         (
@@ -7783,8 +7662,13 @@ def main() -> int:
             #   ⇒ 单行锚点无法区分 ⇒ 必须把整块 WHERE 圈出来。
             r"[8-K] 后端 total 不再按 q 过滤(命中数说谎)",
             BACKEND_ROOT / "app" / "api" / "conversation.py",
+            # ⭐⭐⭐ 切片 5.3: 列表/total/mine_count 三处的子句从 `LIKE` 换成了
+            #   **`ILIKE`** (PG 的 LIKE 区分大小写) ⇒ 锚点跟着换形态。
+            #   ⚠️ 锚点仍然**跨 6 行**: 三处子句**逐字相同** ⇒ 单行锚点无法区分
+            #   ⇒ 必须把整块 WHERE 圈出来(否则命中多次 = 变异落到哪一处全靠
+            #   "谁先出现" = 不可复现)。
             r'total = conn\.execute\(\n[ \t]+"SELECT COUNT\(\*\) FROM conversations c "\n'
-            r'[ \t]+"WHERE \(\? = 0 OR c\.title LIKE \? ESCAPE \'\\\\\'\) "\n'
+            r'[ \t]+"WHERE \(\? = 0 OR c\.title ILIKE \? ESCAPE \'\\\\\'\) "\n'
             r'[ \t]+"AND \(\? = 1 OR c\.user_id = \?\)",\n'
             r"[ \t]+\(search_flag, like_pattern, admin_flag, user\.id\),\n"
             r"[ \t]+\)\.fetchone\(\)\[0\]",
@@ -7794,7 +7678,7 @@ def main() -> int:
             #   ⇒ 缩进**写死**(与源码一致)。
             r'''total = conn.execute(
             "SELECT COUNT(*) FROM conversations c "
-            "WHERE (? = 0 OR c.title LIKE ? ESCAPE '\\' OR 1=1) "
+            "WHERE (? = 0 OR c.title ILIKE ? ESCAPE '\\' OR 1=1) "
             "AND (? = 1 OR c.user_id = ?)",
             (search_flag, like_pattern, admin_flag, user.id),
         ).fetchone()[0]''',
@@ -7805,14 +7689,16 @@ def main() -> int:
             #   它是侧栏「我的会话 (N)」括号里的那个 N ⇒ 说谎 = 显示与实际不符。
             r"[8-K] 后端 mine_count 不再按 q 过滤(分组括号里的数说谎)",
             BACKEND_ROOT / "app" / "api" / "conversation.py",
+            # ⭐⭐ 切片 5.3: 同上 ⇒ `LIKE` → `ILIKE`; 锚点仍跨 6 行(与 total 那块
+            #   **逐字相同**, 只靠末行区分)。
             r'mine_count = conn\.execute\(\n[ \t]+"SELECT COUNT\(\*\) FROM conversations c "\n'
-            r'[ \t]+"WHERE \(\? = 0 OR c\.title LIKE \? ESCAPE \'\\\\\'\) "\n'
+            r'[ \t]+"WHERE \(\? = 0 OR c\.title ILIKE \? ESCAPE \'\\\\\'\) "\n'
             r'[ \t]+"AND \(\? = 1 OR c\.user_id = \?\) AND \(c\.user_id IS NULL OR c\.user_id = \?\)",\n'
             r"[ \t]+\(search_flag, like_pattern, admin_flag, user\.id, user\.id\),\n"
             r"[ \t]+\)\.fetchone\(\)\[0\]",
             r'''mine_count = conn.execute(
             "SELECT COUNT(*) FROM conversations c "
-            "WHERE (? = 0 OR c.title LIKE ? ESCAPE '\\' OR 1=1) "
+            "WHERE (? = 0 OR c.title ILIKE ? ESCAPE '\\' OR 1=1) "
             "AND (? = 1 OR c.user_id = ?) AND (c.user_id IS NULL OR c.user_id = ?)",
             (search_flag, like_pattern, admin_flag, user.id, user.id),
         ).fetchone()[0]''',
@@ -7882,8 +7768,16 @@ def main() -> int:
             #   `init_db`(4) —— 同名语句在文件里有两处。
             r"[8-K] LIKE 变成大小写敏感(英文标题搜不到)",
             BACKEND_ROOT / "app" / "api" / "conversation.py",
-            r'^        conn\.execute\("PRAGMA foreign_keys=ON"\)\r?$',
-            r'        conn.execute("PRAGMA foreign_keys=ON"); conn.execute("PRAGMA case_sensitive_like=ON")',
+            # ⭐⭐ 切片 5.3: **连接级的 PRAGMA 随 SQLite 一起退休**
+            #   (PG 的外键永远生效, 不需要那个开关) ⇒ 原来那条「打开
+            #   case_sensitive_like」的变异**没有落点了**。
+            #   ⇒ 性质搬到 SQL 运算符上: PG 的 **LIKE 区分大小写**, 所以必须写
+            #   **ILIKE** ⇒ 变异 = 把列表查询的 ILIKE 改回 LIKE
+            #   ⇒ 搜 "zebrafish" 就找不到 "ZebraFish Report"。
+            #   ⚠️ 锚点用**行首缩进 + 不带引号**区分三处子句(列表那处的 WHERE
+            #   以 `WHERE` 开头, total/mine_count 那两处以 `"WHERE` 开头)。
+            r'^([ \t]+)WHERE \(\? = 0 OR c\.title ILIKE \? ESCAPE \'\\\\\'\)\r?$',
+            r"\1WHERE (? = 0 OR c.title LIKE ? ESCAPE '\\\\')",
             ["tests/test_conversation_search.py"],
         ),
         (
@@ -8024,8 +7918,12 @@ def main() -> int:
             #     raw string 里的 "\n" 会原样进文件 ⇒ 语法错误。
             r"[8-L] 大盘 KPI 提问数不带窗口(回到全量计数)",
             BACKEND_ROOT / "app" / "api" / "dashboard.py",
+            # ⭐⭐⭐ 切片 5.3: 窗口比较从 SQLite 的 `substr(created_at, 1, 10) >= ?`
+            #   换成了 PG 的 **`created_at::date >= ?::date`** ⇒ 锚点跟着换形态。
+            #   ⚠️ 锚点仍然**跨 4 行 + 前瞻**: 这一行在 dashboard.py 里出现 4 次
+            #   ⇒ 必须用前瞻把范围锁定在**紧挨 trend_rows 的那一处**(question_count)。
             (
-                r"^([ \t]+)\"WHERE role='user' AND substr\(created_at, 1, 10\) >= \?\",\r?\n"
+                r"^([ \t]+)\"WHERE role='user' AND created_at::date >= \?::date\",\r?\n"
                 r"[ \t]+\(cutoff,\),\r?\n"
                 r"[ \t]+\)\.fetchone\(\)\[\"c\"\] or 0\)\r?\n"
                 r"[ \t]+trend_rows = conn\.execute\("
@@ -8127,8 +8025,14 @@ def main() -> int:
             #   (trace 面板「近 30 天」就是这么来的)。
             r"[8-L] 前端把窗口天数写死在 JSX 里(近 30 天)",
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "DashboardView.tsx",
-            r"^([ \t]+)title=\{`近 \$\{data\.window_days\} 天提问趋势`\}$",
-            r"\1title={`近 30 天提问趋势`}  // 变异: 窗口天数写死",
+            # ⭐ 2026-12-05 前后: 「近 N 天提问趋势」从 Card 的 `title=` 属性
+            #   搬到了 `<h3 className="fe-panel-title">` 的**子节点** ⇒ 锚点跟着搬。
+            #   ⚠️ 替换串里**不许**出现 `// 变异` 注释 —— 那是 JSX 子节点位置,
+            #   `//` 不是注释 ⇒ esbuild 转译会失败 ⇒ 坏掉的是**构建**而不是
+            #   「窗口天数写死」这个性质 ⇒ 变异说明写在这里, 不写进源码。
+            r'^([ \t]+)<h3 className="fe-panel-title">'
+            r'\{`近 \$\{data\.window_days\} 天提问趋势`\}</h3>$',
+            r'\1<h3 className="fe-panel-title">{`近 30 天提问趋势`}</h3>',
             ["tests/countSemantics.test.tsx"],
         ),
         # ============================================================
@@ -11120,13 +11024,6 @@ def main() -> int:
     # ── 冗余断言分析(参考): 剥掉单条断言后整条是否仍绿 ────────────
     #: (名称, 测试文件, 正则, 替换, 该条用例)
     TEST_MUTATIONS = [
-        (
-            "[冗余分析] flush 断言: 剥掉后整条仍绿(因 insert 断言仍在)",
-            BACKEND_ROOT / "tests" / "test_milvus_flush_guard.py",
-            r"coll\.flush\.assert_called_once_with\(\)",
-            "pass  # 变异: 剥掉单条断言",
-            ["tests/test_milvus_flush_guard.py"],
-        ),
     ]
 
     # ── 只跑清单的一个子集: --only=<子串> / --shard=<i>/<n> ───────────

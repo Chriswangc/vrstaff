@@ -21,8 +21,6 @@
      (绝不吞成"成功" —— 吞掉就是假成功)
 """
 
-import sqlite3
-
 import pytest
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage
@@ -64,14 +62,15 @@ def _reset_resilience():
     reset_llm_resilience()
 
 
-@pytest.fixture
-def trace_db(tmp_path):
-    p = tmp_path / "resilience.db"
-    yield str(p)
+# ⭐ 切片 5.5: `trace_db` 夹具**统一由 `tests/conftest.py` 提供**
+#   (每次用例前后 TRUNCATE agent_traces) ⇒ 本文件**不得**再定义一份。
 
 
-def _rows(db_path: str) -> list[tuple]:
-    conn = sqlite3.connect(db_path)
+def _rows() -> list[tuple]:
+    """读出账本里的全部 span (kind, status, meta)。"""
+    from app.storage import dbx
+
+    conn = dbx.connect()
     try:
         return [
             tuple(r)
@@ -95,7 +94,7 @@ def test_circuit_breaks_after_threshold(trace_db, monkeypatch):
     #   熔断器是懒建的单例, 建好就把阈值读进去了。
     monkeypatch.setattr("app.utils.llm.settings.LLM_CIRCUIT_FAILURE_THRESHOLD", 3)
 
-    token = set_trace_context("guard_res", thread_id="g", db_path=trace_db)
+    token = set_trace_context("guard_res", thread_id="g")
     try:
         llm = _BoomChatModel()
         # 前 3 次真调 (抛原始异常), 第 4 次应当被熔断挡下
@@ -111,7 +110,7 @@ def test_circuit_breaks_after_threshold(trace_db, monkeypatch):
     finally:
         reset_trace_context(token)
 
-    rows = _rows(trace_db)
+    rows = _rows()
     llm_rows = [r for r in rows if r[0] == "llm"]
     # 只有 3 次真调用 → 3 行 span (熔断的那次不落 span)
     assert len(llm_rows) == 3, f"熔断的请求不该落 span: {rows}"
@@ -163,7 +162,7 @@ def test_rate_limit_raises_and_writes_no_span(trace_db, monkeypatch):
     # 1 RPM → 桶容量 max(1, 1//60) = 1, 第一个请求用掉令牌后第二个被拒
     monkeypatch.setattr("app.utils.llm.settings.LLM_RATE_LIMIT_RPM", 1)
 
-    token = set_trace_context("guard_rl", thread_id="g", db_path=trace_db)
+    token = set_trace_context("guard_rl", thread_id="g")
     try:
         llm = _OkChatModel()
         chat_invoke(llm, [HumanMessage(content="hi")], node="n")
@@ -173,7 +172,7 @@ def test_rate_limit_raises_and_writes_no_span(trace_db, monkeypatch):
     finally:
         reset_trace_context(token)
 
-    rows = _rows(trace_db)
+    rows = _rows()
     llm_rows = [r for r in rows if r[0] == "llm"]
     # 限流的那次没发出去 → 不落 span
     assert len(llm_rows) == 1, f"被限流的请求不该落 span: {rows}"
@@ -187,14 +186,14 @@ def test_failure_is_raised_not_swallowed(trace_db):
     from app.observability.tracer import reset_trace_context, set_trace_context
     from app.utils.llm import chat_invoke
 
-    token = set_trace_context("guard_fail", thread_id="g", db_path=trace_db)
+    token = set_trace_context("guard_fail", thread_id="g")
     try:
         with pytest.raises(RuntimeError, match="上游炸了"):
             chat_invoke(_BoomChatModel(), [HumanMessage(content="hi")], node="n")
     finally:
         reset_trace_context(token)
 
-    rows = _rows(trace_db)
+    rows = _rows()
     llm_rows = [r for r in rows if r[0] == "llm"]
     assert len(llm_rows) == 1
     assert llm_rows[0][1] == "error"

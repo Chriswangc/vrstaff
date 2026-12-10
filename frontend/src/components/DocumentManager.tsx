@@ -288,7 +288,7 @@ export default function DocumentManager() {
           上传 PDF / Word / Markdown 文档，后台自动完成：解析 → 分块向量化（可被对话检索）→ LLM 实体抽取（写入图谱）。
         </p>
 
-        {/* 摘要条: 权限分组 / 版本 / Milvus 索引状态 (演示档) */}
+        {/* 摘要条: 权限分组 / 版本 / 向量索引状态 (演示档) */}
         <div
           data-testid="kb-meta-strip"
           className="doc-toolbar"
@@ -311,7 +311,7 @@ export default function DocumentManager() {
           </span>
 
           <span className="knowledge-doc-toolbar-chip">
-            <span className="knowledge-doc-toolbar-chip-label">Milvus 索引</span>
+            <span className="knowledge-doc-toolbar-chip-label">向量索引</span>
             <Tag className="fe-tag-flush">faqs 集合 · 已建索引</Tag>
           </span>
 

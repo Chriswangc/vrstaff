@@ -253,7 +253,7 @@
 
 ## 权限属性（⭐ 新增）
 
-对应规约：`specs/auth-permissions-spec.md` 第 2.1 / 2.4 / 2.5 节。权限不是后置过滤，而是嵌入全链路元数据——SQLite + ChromaDB + Neo4j 三处存储必须打相同权限标签。
+对应规约：`specs/auth-permissions-spec.md` 第 2.1 / 2.4 / 2.5 节。权限不是后置过滤，而是嵌入全链路元数据——PostgreSQL + pgvector 向量元数据 + Neo4j 三处存储必须打相同权限标签。
 
 ### Document 节点（直接挂载全部权限字段）
 

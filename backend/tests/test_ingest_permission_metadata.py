@@ -2,13 +2,29 @@
 ================================================================
 test_ingest_permission_metadata.py — S1: 导入路径必须写入完整权限元数据
 ================================================================
+背景（切片 5 后的新契约）
+----------------------------------------------------------------
+本文件守的是**新向量契约**下的一条不变式: 导入流水线必须把 6 个权限字段
+写进向量库的块 metadata, 且写入坐标必须是
+**(激活包, user_documents)**（`app/storage/ports.py::COLLECTION_USER_DOCUMENTS`）。
+
+旧契约（Milvus/Chroma 时代）退役的原因: 集合名是拼出来的
+（`<pack>__user_documents`）, 写侧写全局 `documents`、读侧读包级集合
+⇒ 写读口径不一致, 用户上传的文档在向量路根本召不回。
+新契约把定位单位改成 **(pack_id, collection) 两列** ⇒ 写读坐标必须一致,
+这正是本文件现在要钉的东西。
+
+⭐ patch 点: `ingest.get_vector_store`（模块级 import, 切片 5 从
+`get_chroma_store` 换过来）⇒ 替身必须实现 **pgvector 行式**返回
+（`{"id", "document", "distance", "metadata"}`）, 不是旧的 Chroma 双层列表。
+
 为什么必须是新文件、且必须打在 run_ingest 上
 ----------------------------------------------------------------
 既有 test_chroma_metadata_storage.py::test_ingest_writes_full_permission_metadata
 的 docstring 声称验证 run_ingest, 实际在测试体里**手搓** metadatas 直接喂
 store.add_documents —— run_ingest 一次都没调用。
 
-它只证明"ChromaStore 收到 metadata 时不丢"(存储层序列化正确),
+它只证明"存储层收到 metadata 时不丢"(存储层序列化正确),
 **不证明生产路径会传** —— 这正是 S1 缺陷能长期绿灯的原因。
 按 AGENTS.md 约定 #14: 替身比生产更宽容 = 假绿, 比没有测试更危险。
 本文件只测生产路径这一个 seam。
@@ -22,7 +38,6 @@ store.add_documents —— run_ingest 一次都没调用。
 """
 
 import json
-import sqlite3
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -44,10 +59,10 @@ def ingest_env(tmp_db_path):
     """替身化 run_ingest 的 6 个依赖，保留真实编排逻辑。
 
     ⚠️ 必须 patch **模块属性**而不是函数参数：run_ingest 在模块级 import
-    parse_document / get_strategy / extract_from_chunks / get_chroma_store /
+    parse_document / get_strategy / extract_from_chunks / get_vector_store /
     get_neo4j_driver，并在函数体里按全局名查找。patch 参数不会生效。
 
-    _rebuild_bm25 一并替身掉：它会去读真实 Milvus，且本文件不测 BM25。
+    _rebuild_bm25 一并替身掉：它会去读真实向量库，且本文件不测 BM25。
     """
     from app.ingestion import ingest
 
@@ -67,7 +82,7 @@ def ingest_env(tmp_db_path):
     with (
         patch.object(ingest, "parse_document", return_value="正文" * 200),
         patch.object(ingest, "get_strategy", return_value=strategy),
-        patch.object(ingest, "get_chroma_store", return_value=store),
+        patch.object(ingest, "get_vector_store", return_value=store),
         patch.object(ingest, "get_neo4j_driver", return_value=driver),
         patch.object(
             ingest,
@@ -121,10 +136,10 @@ def _create_record(env, **overrides) -> str:
 
 
 # ============================================================
-# T1: 6 个权限字段必须进入 Milvus metadata
+# T1: 6 个权限字段必须进入向量库的块 metadata
 # ============================================================
 
-def test_ingest_writes_all_permission_fields_to_milvus(ingest_env):
+def test_ingest_writes_all_permission_fields_to_vector_store(ingest_env):
     """每个分块的 metadata 必须带全部 6 个权限字段。
 
     现状（修复前）: ingest.py 只写 doc_id / doc_name / chunk_index 三个 key。
@@ -179,6 +194,11 @@ def test_ingest_ids_and_metadata_lengths_stay_aligned(ingest_env):
 
     id 格式 "{doc_id}_chunk_{i}" 被 4 处依赖（权限校验 / 引用溯源 /
     delete_by_where）。格式一改，删除与权限校验会**静默全通过 + 留孤儿块**。
+
+    ⚠️ 新契约下这条更硬: pgvector 的 add_documents 对长度不齐是**抛错**
+    （ValueError），不再是旧 Chroma/Milvus 那种"静默只写核心字段"。
+    但 ingest 的 try/except 会把异常吞成 status="error" ⇒
+    长度不齐 = 整份文档白导 ⇒ 等长这条必须在写入侧就钉住。
     """
     doc_id = _create_record(ingest_env)
     ingest_env["ingest"].run_ingest(doc_id, "运维手册.pdf", b"%PDF-1.4 fake")
@@ -189,10 +209,38 @@ def test_ingest_ids_and_metadata_lengths_stay_aligned(ingest_env):
 
     assert ids == [f"{doc_id}_chunk_{i}" for i in range(3)]
     assert len(ids) == len(documents) == len(metadatas), (
-        "chroma_store.add_documents 长度不齐会**静默降级为只写核心字段** "
-        "(见 chroma_store.py add_documents 的 use_meta 分支) —— metadata 全部丢失"
+        "向量库 add_documents 长度不齐会抛 ValueError, 而 ingest 把它吞成 "
+        "status='error' —— 整份文档白导"
     )
     assert [m["chunk_index"] for m in metadatas] == [0, 1, 2]
+
+
+# ============================================================
+# T3b: 写入坐标必须是 (激活包, user_documents) —— 切片 5 的写读口径
+# ============================================================
+
+def test_ingest_writes_to_active_pack_user_documents_collection(ingest_env):
+    """用户文档必须写进 **(激活包, user_documents)**。
+
+    ⭐ 为什么这条是切片 5 的核心不变量: 旧实现写全局 `documents`、
+    检索读 `<pack>__user_documents` ⇒ 写读口径不一致 ⇒ 用户上传的文档
+    在向量路**根本召不回**（且没有任何报错）。新契约用两列定位，
+    写侧坐标与检索侧坐标必须完全一致。
+    """
+    from app.packs.runtime import active_pack_id
+    from app.storage.ports import COLLECTION_USER_DOCUMENTS
+
+    doc_id = _create_record(ingest_env)
+    ingest_env["ingest"].run_ingest(doc_id, "运维手册.pdf", b"%PDF-1.4 fake")
+    _assert_pipeline_ran(ingest_env)
+
+    kwargs = ingest_env["store"].add_documents.call_args.kwargs
+    assert kwargs["pack_id"] == active_pack_id(), (
+        f"写入的 pack_id 不是激活包: {kwargs['pack_id']} != {active_pack_id()}"
+    )
+    assert kwargs["collection"] == COLLECTION_USER_DOCUMENTS, (
+        f"用户文档必须落在 user_documents 集合, 实际 {kwargs['collection']}"
+    )
 
 
 # ============================================================
@@ -275,14 +323,19 @@ def test_chunk_metadata_null_columns_return_safe_defaults(ingest_env):
         author_id="u1", team_id="t1", is_public=False, security_level="confidential",
     )
     # 人为把 3 个列打成 NULL，模拟存量脏数据
-    conn = sqlite3.connect(env["ingest"]._get_db().execute("PRAGMA database_list").fetchone()[2])
-    conn.execute(
-        "UPDATE documents SET team_id=NULL, read_deny_user=NULL, doc_status=NULL "
-        "WHERE id = ?",
-        (doc_id,),
-    )
-    conn.commit()
-    conn.close()
+    # ⭐ 切片 5: 存储底座是 PG ⇒ 用 dbx 连接改数据（不再是 sqlite3 + PRAGMA database_list）
+    from app.storage import dbx
+
+    conn = dbx.connect()
+    try:
+        conn.execute(
+            "UPDATE documents SET team_id=NULL, read_deny_user=NULL, doc_status=NULL "
+            "WHERE id = ?",
+            (doc_id,),
+        )
+        conn.commit()
+    finally:
+        conn.close()
 
     metas = env["ingest"]._chunk_metadata(doc_id, "n.pdf", 1)
     assert metas[0]["team_id"] == "team_default"

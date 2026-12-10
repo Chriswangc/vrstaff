@@ -117,12 +117,16 @@ def _login(client, username, password) -> dict:
 
 
 def _backend_permission_codes() -> set[str]:
-    """后端权限码目录 (真值: permissions 表 —— 管理台的勾选列表就来自它)。"""
+    """后端权限码目录 (真值: permissions 表 —— 管理台的勾选列表就来自它)。
+
+    ⚠️ 切片 5.3: 存储底座是 PostgreSQL ⇒ 这里走 dbx 适配层,
+       不再直连 sqlite 文件（user_repo 里已没有 sqlite3 了）。
+    """
     from app.api import admin as admin_api
-    from app.auth import user_repo
+    from app.storage import dbx
 
     admin_api._ensure_tables()
-    conn = user_repo.sqlite3.connect(user_repo.config.settings.SQLITE_PATH)
+    conn = dbx.connect()
     try:
         rows = conn.execute("SELECT code FROM permissions").fetchall()
     finally:

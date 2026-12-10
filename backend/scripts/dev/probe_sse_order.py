@@ -35,6 +35,10 @@ BACKEND_ROOT = Path(
     )
 )
 sys.path.insert(0, str(BACKEND_ROOT))
+from tests_e2e._isolated_server import (  # noqa: E402
+    e2e_pg_dsn,
+    ensure_e2e_database,
+)
 from tests_e2e._test_credentials import fake_admin_pwd, fake_jwt_secret  # noqa: E402
 
 
@@ -64,12 +68,18 @@ def main() -> int:
     tmp_dir.mkdir(parents=True, exist_ok=True)
     port = _free_port()
 
+    # ⭐ 切片 5.5：SQLite 已退役 ⇒ 数据库隔离靠**换库**。
+    #   探针起的是完整 app（会种子 admin、会写会话与 trace）⇒ 必须指向
+    #   专用库，否则探针把数据写进生产库。库名沿用 E2E 的口径
+    #   （<生产库名>_e2e），schema 由 Alembic 建好再起进程。
+    pg_dsn = e2e_pg_dsn()
+    ensure_e2e_database(pg_dsn)
+
     env = {
         **os.environ,
         "PYTHONUTF8": "1",
-        "SQLITE_PATH": str(tmp_dir / "probe.db"),
+        "PG_DSN": pg_dsn,
         "UPLOAD_DIR": str(tmp_dir / "uploads"),
-        "CHECKPOINT_DB_PATH": str(tmp_dir / "checkpoints.db"),
         "BM25_INDEX_PATH": str(tmp_dir / "bm25.pkl"),
         "TASK_SCHEDULER_ENABLED": "false",
         "VRSTAFF_DISABLE_MODEL_WARMUP": "1",

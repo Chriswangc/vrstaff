@@ -67,9 +67,9 @@
 │  │                    （20 系统/38 FAQ/15 错误码/10 制度）│
 │  ├─ Infinity (Docker) 嵌入+重排  bge-m3 / bge-reranker  │
 │  │                    OpenAI 兼容 HTTP  端口 7997      │
-│  ├─ Milvus (Docker)     向量索引  BGE-M3 1024 维(经Infinity)│
+│  ├─ pgvector (PG 17)   向量索引  BGE-M3 1024 维 + HNSW      │
 │  ├─ BM25 (进程内)     关键词检索  rank_bm25 + jieba    │
-│  └─ SQLite (本地文件) 对话历史  零配置                 │
+│  └─ PostgreSQL 17      业务表 + 向量表 + checkpointer 同库  │
 └──────────────────────────────────────────────────────┘
 ```
 
@@ -135,7 +135,7 @@
 | `/api/conversations/{id}` | GET | 获取对话详情（含历史消息） |
 | `/api/conversations/{id}` | DELETE | 删除对话 |
 | `/api/feedback` | POST | 提交赞/踩反馈 |
-| `/api/health` | GET | 健康检查（Neo4j + Milvus 连通性） |
+| `/api/health` | GET | 健康检查（Neo4j + PostgreSQL 连通性） |
 
 **SSE 数据格式**：
 ```
@@ -214,9 +214,9 @@ def route_after_intent(state: AgentState) -> str:
 |------|------|------|
 | 知识图谱 | Neo4j (Docker) | 结构化知识：内部系统、系统功能、FAQ、错误码、运维制度、技术团队、系统限制、SLA 等级 |
 | 嵌入+重排服务 | Infinity (Docker, 端口 7997) | bge-m3 向量化（OpenAI 兼容 `/embeddings`）+ bge-reranker-v2-m3 精排（`/rerank`），后端经 HTTP 调用 |
-| 向量索引 | Milvus (Docker, 端口 19530) | 语义检索：FAQ 和知识条目的向量化匹配（BGE-M3 1024 维，嵌入经 Infinity 服务）。⚠️ 实现文件仍叫 `app/retrieval/chroma_store.py` —— 它保留 **ChromaDB 兼容 API**（端口适配器模式），上层调用方零改动 |
+| 向量索引 | pgvector（PostgreSQL 17 扩展，**与业务表同库同实例**） | 语义检索：FAQ 和知识条目的向量化匹配（BGE-M3 1024 维）。表 `chunks` = `vector(1024)` + HNSW 索引；定位键 = `(pack_id, collection)` 两列。端口 = `app/retrieval/vector_store.py::PgVectorStore` |
 | 关键词索引 | BM25 (进程内, rank_bm25 + jieba) | 关键词召回，中文分词，持久化 `data/bm25_index.pkl` |
-| 对话历史 | SQLite (本地文件) | 对话记录持久化，支持历史查看 |
+| 业务数据 | PostgreSQL 17（容器 `vrstaff-postgres`，宿主端口 15432） | 对话记录 / traces / 任务域六表 / org_facts / LangGraph checkpointer；schema 唯一真相源 = **Alembic**（`backend/alembic/`），业务模块里没有 DDL |
 
 **企业知识库领域数据规模（共 83 条）**：
 
@@ -227,11 +227,12 @@ def route_after_intent(state: AgentState) -> str:
 | 错误码（ErrorCode） | 15 | ERR-SYS5001 支付网关超时、ERR-DB3002 连接池耗尽、ERR-AUTH1001 鉴权失败 |
 | 运维制度（Policy） | 10 | 发布管理制度、值班制度、应急预案、权限申请流程 |
 
-**为什么向量索引用 Milvus（而不是嵌入式 ChromaDB）？**
-- Milvus 以 Docker 容器独立部署，与 Neo4j 的运维方式一致；数据落在**稳定的本地盘**上（数据根由 `VRSTAFF_DATA_DIR` 单点派生）
-- ⚠️ 换存储层时**上层调用方零改动**：实现文件仍是 `app/retrieval/chroma_store.py`，它保留 ChromaDB 兼容 API（端口适配器模式），`where` 过滤经 `_to_milvus_filter` 翻译成 Milvus expr
-- ⭐ 代价是**运维面变大**：Milvus 自带 etcd，容器起不来时日志里 99% 是 `no leader at term N` 的 raft 噪声，真因往往被淹没 —— 排查抓手是 `docker inspect --format '{{.RestartCount}}'`，持续增长 = 起来就退（不是启动慢）
-- ⚠️ Milvus 的 `search` **必须显式传 `output_fields`**：不传时服务端只回主键，`content` 全是空串 → 融合层把结果全丢掉 → 检索恒空，而且每一层自检都是绿的（详见 `app/retrieval/chroma_store.py` 头注释）
+**为什么向量索引用 pgvector（而不是独立向量库）？**
+- ⭐ **切片 5 起向量库与业务库合并成**一个** PostgreSQL 17 实例**：业务表 + 向量表（`chunks`）+ LangGraph checkpointer 同库同实例 ⇒ 少一套容器、少一套备份、少一套跨库一致性
+- 向量表带 **HNSW 索引**（`vector(1024)`）+ 权限元数据下推；定位键是 `(pack_id, collection)` **两列**（不是"集合名拼接"）⇒ 按包隔离是**行级过滤**，不是"换一个库"
+- ⚠️ 换存储层时**上层调用方零改动**：端口是 `app/retrieval/vector_store.py::PgVectorStore`（旧的 `app/retrieval/chroma_store.py` 已随 ChromaDB 兼容层删除）
+- ⭐ 代价是**多一个依赖**：pgvector 扩展必须可用（镜像 `pgvector/pgvector:pg17`）⇒ 最小部署也要起这个容器
+- ⚠️ 向量路不可用时**只降级不报错**（BM25 / 图谱继续走）；判别特征是检索日志出现「重排服务不可用, 保持 RRF 顺序」——少了精排就是拿 RRF 原始顺序直接生成
 
 **为什么用 Infinity 托管嵌入/重排模型？**
 - Infinity 是 Docker 部署的推理服务，同时托管 bge-m3（嵌入）和 bge-reranker-v2-m3（重排）
@@ -239,10 +240,12 @@ def route_after_intent(state: AgentState) -> str:
 - 原先用 sentence-transformers 进程内加载，改为 Infinity 后模型内存与主进程解耦，重启更快、资源隔离更清晰
 - 任一检索路径失败时优雅降级（向量/BM25/重排/图谱互不影响）
 
-**为什么用 SQLite 而不是 MySQL？**
-- 零配置，不需要 Docker 容器
-- 单文件数据库，方便备份和迁移
-- 对话历史的并发量不高，SQLite 足够
+**为什么用 PostgreSQL 而不是"业务库一个 + 向量库一个"？**
+- ⭐ **一个 PostgreSQL 17 实例**：业务表 + 向量表（pgvector）+ LangGraph checkpointer 同库同实例 ⇒ 少一套容器、少一套备份、少一套跨库一致性
+- **schema 的唯一真相源是 Alembic**（`backend/alembic/`）⇒ 业务模块里没有 DDL；新库/旧库升级都要先跑 `python -m alembic upgrade head`（`./start.sh` 自动跑）
+- **按包隔离靠"键"不靠"库"**：向量表定位键 `(pack_id, collection)`；checkpointer 靠 **thread_id 包前缀**（`{pack_id}:{conversation_id}`）⇒ 切包读不到旧包会话
+- ⚠️ **不再是零配置**：需要 `PG_DSN`（写在 `backend/.env`）+ 起容器 + 跑迁移 ⇒ 相比旧 SQLite 方案多了运维步骤，这是"少一套容器"换来的
+- ⚠️ **测试连独立测试库** `vrstaff_test`（`backend/tests/_pg_isolation.py` 从生产 DSN 派生库名，自动建库 + 跑迁移）⇒ 测试不会写脏生产库
 
 ---
 
@@ -266,7 +269,7 @@ def route_after_intent(state: AgentState) -> str:
        "canonical":"ERR-SYS5001"}]
     3. GraphRAG 三路混合检索:
        - 向量召回: "支付网关 ERR-SYS5001" → Infinity(bge-m3) 向量化
-         → Milvus → top-10 语义相似，命中 "ERR-SYS5001 怎么处理？"
+         → pgvector(chunks 表) → top-10 语义相似，命中 "ERR-SYS5001 怎么处理？"
        - BM25 召回: jieba 分词 → rank_bm25 → top-10 关键词命中
        - WeKnora 召回: 外部知识库 REST hybrid_search（未配置/不可达 → 正常无命中）
        - 扩展源召回: MCP 工具发现 + 自定义 API（未配置 → 正常无命中）
@@ -302,7 +305,7 @@ def route_after_intent(state: AgentState) -> str:
            底部展示思考链路与合规提示
     │
     ▼
-[Data Layer] 保存对话历史到 SQLite
+[Data Layer] 保存对话历史到 PostgreSQL
 ```
 
 **为什么这个例子能体现企业知识库特性？**

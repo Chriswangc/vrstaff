@@ -1,215 +1,213 @@
 """
 ================================================================
-测试: chat 检索链 - permitted_doc_ids 下推过滤
-对应规约: SPEC 2.3/2.4 节
+测试: 检索链的 permitted_doc_ids 下推过滤（活路径 = app/kernel/knowledge.py）
+================================================================
 
 验证目标:
-  1. hybrid_retrieve(permitted_doc_ids=[d1, d2]) 只返回 d1/d2 的 chunks,
-     不会返回 d3 (即使 d3 在 ChromaDB/BM25 中匹配度最高)
-  2. hybrid_retrieve(permitted_doc_ids=[]) 返回空 (短路)
-  3. hybrid_retrieve(permitted_doc_ids=None) 不过滤 (admin/系统路径)
-  4. graph state 注入 user context 后, agents 调 hybrid_retrieve 时
-     自动传 permitted_doc_ids
+  1. permitted=[d1, d2] 只返回 d1/d2 的 chunks，不会返回 d3
+     （即使 d3 在向量库/BM25 中匹配度最高）；
+  2. permitted=[] 返回空（用户文档一路直接跳过）；
+  3. permitted=None 不过滤（admin/系统路径）；
+  4. ⭐ **业务层二次校验**必须独立于存储层的 where 下推 ——
+     存储层过滤一旦失效（改口径/索引漂移），业务层还得挡得住；
+  5. ⭐ **包自带知识豁免**：它随包发布，公开可读 ⇒ 零权限用户也搜得到；
+     但**别的包**的知识不豁免（切包不串味）；
+  6. 内核 state 注入 user context 后，检索工具收到同一个范围。
 
-策略: 直接 mock ChromaDB + BM25 + Neo4j, 验证 hybrid_retrieve 的过滤逻辑.
-================================================================
+⚠️ 2026-12-10 (切片 5): 原来 T1/T2 打的是 `app/retrieval/graph_rag.py`
+   的 `hybrid_retrieve` —— 那个模块随 Milvus 一起退役 ⇒ 改测**活路径**
+   `app/kernel/knowledge.py::search_documents`（向量路 + BM25 路）。
+   T3/T4（内核 state / 工具闭包 / compute_permitted_doc_ids）本来就是活路径，
+   原样保留。
 """
-
-import os
-import sys
-from unittest.mock import MagicMock, patch
 
 import pytest
 
-from tests._hermetic import no_domain_servers
+from tests._retrieval_doubles import (
+    FakeBM25,
+    FakeVectorStore,
+    bm25_hit,
+    fake_reranker,
+    install_bm25,
+    install_reranker,
+    install_vector_store,
+    make_row,
+    pack_doc_id,
+    wire_retrieval,
+)
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-
-# ⭐ 测试期「没配扩展源」闸门（批次 7-AD）—— 本文件实测会拉起 MCP stdio
-#   子进程: 第五路(扩展源召回) 与 agent 工具注册中心都靠
-#   `app.api.extensions.list_enabled()` 决定"要不要真跑扩展源", 而
-#   extensions 表被播种了 4 个 enabled=1 的内置 demo MCP server
-#   ⇒ 每个都真跑一遍 ⇒ 每个拉起一个 stdio 子进程
-#   (2026-10-24 全量审计: 整个 backend/tests 共 108 次, 其中 70 次是「意外」)。
-#   本文件测的不是扩展源 ⇒ 清单置空(语义 = "没配扩展源")。
-#   ⭐ 为什么闸门在**文件里**不在 conftest 里: conftest 的
-#   `_reset_app_modules` 每个用例前后把 sys.modules 里的 app.* 整个清掉
-#   ⇒ conftest 级 autouse 装在 app.* 上的补丁**活不过一个用例**
-#   (实测: 补丁装上了, 下一个用例模块对象被换掉, 补丁随旧对象被丢弃)。
-#   文件级 fixture 晚于它 ⇒ 补丁打在**活着的**模块对象上。
-#   详见 tests/test_mcp_spawn_guard.py。
 @pytest.fixture(autouse=True)
-def _no_extension_sources():
-    """测试期默认「没配扩展源」⇒ 第五路与工具注册中心不起 MCP 子进程。"""
-    with no_domain_servers():
-        yield
+def _no_real_bm25(monkeypatch):
+    """⭐ 默认把 BM25 换成**空索引**替身。
+
+    为什么: 真的 `get_bm25()` 会去磁盘读索引（默认路径在 D: 外接盘上 ——
+    实测会挂住）⇒ 测试必须**不碰磁盘**。需要 BM25 命中的用例自己再装一份。
+    """
+    install_bm25(monkeypatch, FakeBM25([]))
 
 
-def _mock_chroma_store(docs_per_collection: dict):
-    """构造 mock chroma_store.search 返回指定 doc_ids."""
-    store = MagicMock()
+def _search(permitted):
+    from app.kernel.knowledge import search_documents
 
-    def _search(collection_name, query, n_results, where=None):
-        all_ids = docs_per_collection.get(collection_name, [])
-        # where 过滤: 仅返回 doc_id IN permitted
-        if where and "doc_id" in where and "$in" in where["doc_id"]:
-            permitted = set(where["doc_id"]["$in"])
-            ids = [i for i in all_ids if any(i.startswith(p) for p in permitted)]
-        else:
-            ids = all_ids
-        # 返回 chromadb 结构
-        return {
-            "ids": [ids],
-            "documents": [[f"content of {i}" for i in ids]],
-            "distances": [[0.1] * len(ids)],
-            "metadatas": [[{"doc_id": i.split("_chunk_")[0]} for i in ids]],
-        }
-
-    store.search = _search
-    return store
-
-
-def _mock_bm25(items: list[dict]):
-    """构造 mock BM25."""
-    bm = MagicMock()
-    bm.search = lambda q, top_k: items
-    return bm
+    return search_documents("test query", permitted_doc_ids=permitted, top_k=10)
 
 
 # ============================================================
-# T1 permitted_doc_ids 过滤 ChromaDB chunks
+# T1 permitted_doc_ids 过滤向量路
 # ============================================================
 
-def test_hybrid_retrieve_filters_by_permitted_doc_ids_chroma():
-    """viewer (permitted=[d_public]) → 只看到 d_public 的 chunk, 不看 d_internal/d_conf."""
-    from app.retrieval.graph_rag import hybrid_retrieve
+def test_vector_path_pushes_the_scope_down(monkeypatch):
+    """⭐ 权限必须**下推**给存储层（where），而不是拉回来再过滤。
 
-    fake_chroma = _mock_chroma_store({
-        "faqs": ["faq_chunk_0"],
-        "documents": [
-            "d_public_chunk_0",   # 公开文档
-            "d_internal_chunk_0", # internal — 应被过滤
-            "d_conf_chunk_0",     # confidential — 应被过滤
-        ],
-    })
-    fake_bm25 = _mock_bm25([])
-
-    with patch("app.retrieval.graph_rag.get_chroma_store", return_value=fake_chroma), \
-         patch("app.retrieval.graph_rag.get_bm25", return_value=fake_bm25), \
-         patch("app.retrieval.graph_rag.get_neo4j_driver") as mock_neo4j, \
-         patch("app.retrieval.graph_rag.get_entity_neighbors_batch", return_value={}), \
-         patch("app.retrieval.graph_rag.reranker") as mock_reranker:
-        # reranker 直接返回原序
-        mock_reranker.rerank = lambda q, texts, top_n: [
-            {"index": i, "relevance_score": 1.0 - i * 0.01} for i in range(len(texts))
-        ]
-        mock_neo4j.return_value = MagicMock()
-
-        result = hybrid_retrieve(
-            question="test query",
-            linked_entities=[],
-            top_k=10,
-            permitted_doc_ids=["d_public"],
-        )
-
-    merged_ids = [m.get("id", "") for m in result["merged"]]
-    # d_internal / d_conf 不应出现
-    assert not any("d_internal" in mid for mid in merged_ids), (
-        f"internal 文档 chunk 应被过滤, 实际 merged: {merged_ids}"
+    为什么重要: 下推 = 索引层就少召回 ⇒ 省算力，且不会被"存储层把过滤
+    口径改了"悄悄绕过。
+    """
+    store = install_vector_store(
+        monkeypatch,
+        FakeVectorStore(user_rows=[make_row("d_public_chunk_0", "公开正文")]),
     )
-    assert not any("d_conf" in mid for mid in merged_ids), (
-        f"confidential 文档 chunk 应被过滤, 实际 merged: {merged_ids}"
-    )
-    # d_public 应保留 + faqs 不过滤
-    assert any("d_public" in mid for mid in merged_ids) or "faq" in str(merged_ids)
+    install_reranker(monkeypatch, fake_reranker([1.0]))
 
+    _search(["d_public"])
 
-def test_hybrid_retrieve_empty_permitted_returns_empty():
-    """viewer 没有任何 doc 权限 → 短路返回空 merged (无任何文档上下文)."""
-    from app.retrieval.graph_rag import hybrid_retrieve
-
-    fake_chroma = _mock_chroma_store({
-        "faqs": ["faq_chunk_0"],
-        "documents": ["d_public_chunk_0", "d_internal_chunk_0"],
-    })
-    fake_bm25 = _mock_bm25([])
-    with patch("app.retrieval.graph_rag.get_chroma_store", return_value=fake_chroma), \
-         patch("app.retrieval.graph_rag.get_bm25", return_value=fake_bm25), \
-         patch("app.retrieval.graph_rag.get_neo4j_driver"), \
-         patch("app.retrieval.graph_rag.reranker") as mock_reranker:
-        mock_reranker.rerank = lambda q, texts, top_n: []
-        result = hybrid_retrieve(
-            question="x", linked_entities=[],
-            top_k=10, permitted_doc_ids=[],
-        )
-    # 空 permitted → documents 集合被短路, 仅保留 faqs
-    merged_ids = [m.get("id", "") for m in result["merged"]]
-    assert not any("d_" in mid for mid in merged_ids), (
-        f"空 permitted 不应返回任何 d_*, 实际: {merged_ids}"
+    pushed = [w for w in store.wheres if w]
+    assert pushed, "向量路没有把范围下推给存储层"
+    assert pushed[0] == {"doc_id": {"$in": ["d_public"]}}, (
+        f"下推的 where 口径不对: {pushed[0]}"
     )
 
 
-def test_hybrid_retrieve_none_permitted_no_filter():
-    """permitted_doc_ids=None → 不过滤 (admin/系统路径)."""
-    from app.retrieval.graph_rag import hybrid_retrieve
+def test_unauthorized_documents_never_reach_the_result(monkeypatch):
+    """viewer (permitted=[d_public]) → 看不到 d_internal/d_conf。
 
-    fake_chroma = _mock_chroma_store({
-        "faqs": ["faq_0"],
-        "documents": ["d_public_chunk_0", "d_internal_chunk_0", "d_conf_chunk_0"],
-    })
-    fake_bm25 = _mock_bm25([])
-    with patch("app.retrieval.graph_rag.get_chroma_store", return_value=fake_chroma), \
-         patch("app.retrieval.graph_rag.get_bm25", return_value=fake_bm25), \
-         patch("app.retrieval.graph_rag.get_neo4j_driver"), \
-         patch("app.retrieval.graph_rag.reranker") as mock_reranker:
-        mock_reranker.rerank = lambda q, texts, top_n: [
-            {"index": i, "relevance_score": 1.0 - i * 0.01} for i in range(len(texts))
-        ]
-        result = hybrid_retrieve(
-            question="x", linked_entities=[],
-            top_k=10, permitted_doc_ids=None,
-        )
-    merged_ids = [m.get("id", "") for m in result["merged"]]
-    assert any("d_conf" in mid for mid in merged_ids), (
-        f"permitted=None 时应不过滤, 实际: {merged_ids}"
+    ⚠️ 这里让存储层**假装没过滤**（ignore_where）⇒ 验证业务层的
+       **二次校验**独立生效（否则存储层一改口径就全线失守）。
+    """
+    store = install_vector_store(
+        monkeypatch,
+        FakeVectorStore(
+            user_rows=[
+                make_row("d_public_chunk_0", "公开正文"),
+                make_row("d_internal_chunk_0", "内部正文"),
+                make_row("d_conf_chunk_0", "机密正文"),
+            ],
+            ignore_where=True,
+        ),
+    )
+    install_reranker(monkeypatch, fake_reranker([1.0]))
+
+    result = _search(["d_public"])
+
+    ids = [e.source_id for e in result.entries]
+    assert "d_public_chunk_0" in ids
+    assert not any("d_internal" in mid for mid in ids), (
+        f"internal 文档 chunk 应被过滤, 实际: {ids}"
+    )
+    assert not any("d_conf" in mid for mid in ids), (
+        f"confidential 文档 chunk 应被过滤, 实际: {ids}"
+    )
+    assert store.wheres, "（本用例的前提：范围必须已下推）"
+
+
+def test_empty_permitted_returns_no_user_documents(monkeypatch):
+    """viewer 没有任何 doc 权限 → 用户文档一路直接跳过。"""
+    install_vector_store(
+        monkeypatch,
+        FakeVectorStore(user_rows=[make_row("d_public_chunk_0", "公开正文")]),
+    )
+    install_reranker(monkeypatch, fake_reranker([1.0]))
+
+    result = _search([])
+
+    ids = [e.source_id for e in result.entries]
+    assert not any("d_" in mid for mid in ids), (
+        f"空 permitted 不应返回任何用户文档, 实际: {ids}"
+    )
+
+
+def test_none_permitted_no_filter(monkeypatch):
+    """permitted_doc_ids=None → 不过滤 (admin/系统路径)。"""
+    install_vector_store(
+        monkeypatch,
+        FakeVectorStore(user_rows=[make_row("d_conf_chunk_0", "机密正文")]),
+    )
+    install_reranker(monkeypatch, fake_reranker([1.0]))
+
+    result = _search(None)
+
+    ids = [e.source_id for e in result.entries]
+    assert any("d_conf" in mid for mid in ids), (
+        f"permitted=None 时应不过滤, 实际: {ids}"
     )
 
 
 # ============================================================
-# T2 BM25 二次兜底过滤 (ChromaDB where 失败时业务层兜底)
+# T2 BM25 二次兜底过滤（BM25 没有 where 下推）
 # ============================================================
 
-def test_bm25_results_filtered_by_permitted_doc_ids():
+def test_bm25_results_filtered_by_permitted_doc_ids(monkeypatch):
     """BM25 召回含 d_conf chunk, 但 viewer 无权 → 应被丢弃."""
-    from app.retrieval.graph_rag import hybrid_retrieve
+    wire_retrieval(
+        monkeypatch,
+        user_rows=[],
+        bm25_hits=[
+            bm25_hit("d_public_chunk_0", "公开文档片段", 0.9),
+            bm25_hit("d_conf_chunk_0", "机密文档片段", 0.85),
+        ],
+    )
+    install_reranker(monkeypatch, fake_reranker([1.0]))
 
-    # ChromaDB 模拟返回空 (只 BM25 召回)
-    fake_chroma = _mock_chroma_store({"faqs": [], "documents": []})
-    fake_bm25 = _mock_bm25([
-        {"id": "d_public_chunk_0", "text": "公开文档片段", "score": 0.9},
-        {"id": "d_conf_chunk_0", "text": "机密文档片段", "score": 0.85},
-    ])
-    with patch("app.retrieval.graph_rag.get_chroma_store", return_value=fake_chroma), \
-         patch("app.retrieval.graph_rag.get_bm25", return_value=fake_bm25), \
-         patch("app.retrieval.graph_rag.get_neo4j_driver"), \
-         patch("app.retrieval.graph_rag.reranker") as mock_reranker:
-        mock_reranker.rerank = lambda q, texts, top_n: [
-            {"index": i, "relevance_score": 1.0 - i * 0.01} for i in range(len(texts))
-        ]
-        result = hybrid_retrieve(
-            question="x", linked_entities=[],
-            top_k=10, permitted_doc_ids=["d_public"],
-        )
-    merged_ids = [m.get("id", "") for m in result["merged"]]
-    assert "d_public_chunk_0" in merged_ids
-    assert "d_conf_chunk_0" not in merged_ids, (
-        f"BM25 兜底过滤失败, conf 文档泄露: {merged_ids}"
+    result = _search(["d_public"])
+
+    ids = [e.source_id for e in result.entries]
+    assert "d_public_chunk_0" in ids
+    assert "d_conf_chunk_0" not in ids, (
+        f"BM25 兜底过滤失败, conf 文档泄露: {ids}"
     )
 
 
 # ============================================================
-# T3 内核 state 注入 user context 后, 检索工具收到同一个范围
+# T3 包自带知识的豁免（公开可读，但**不跨包**）
+# ============================================================
+
+def test_pack_knowledge_is_exempt_from_the_doc_scope(monkeypatch):
+    """⭐ 包自带知识随包发布 ⇒ 公开可读 ⇒ 零权限用户也搜得到。
+
+    ⭐ 为什么豁免: 零权限用户什么都查不到 = 把整个产品关掉，不是权限。
+    """
+    pkg_chunk = f"{pack_doc_id('faq')}_chunk_0"
+    install_vector_store(
+        monkeypatch,
+        FakeVectorStore(pack_rows=[make_row(pkg_chunk, "包内知识正文")]),
+    )
+    install_reranker(monkeypatch, fake_reranker([1.0]))
+
+    result = _search([])
+
+    assert pkg_chunk in [e.source_id for e in result.entries], (
+        "包自带知识必须豁免于文档权限（它是随包发布的公开资料）"
+    )
+
+
+def test_other_pack_knowledge_is_not_exempt(monkeypatch):
+    """⭐ 别的包的知识**不豁免**（切包不串味）。"""
+    other_chunk = "pkg_other_pack_faq_chunk_0"
+    install_vector_store(
+        monkeypatch,
+        FakeVectorStore(pack_rows=[make_row(other_chunk, "别的包的知识")]),
+    )
+    install_reranker(monkeypatch, fake_reranker([1.0]))
+
+    result = _search([])
+
+    assert other_chunk not in [e.source_id for e in result.entries], (
+        "别的包的知识漏进来了 —— 切包串味"
+    )
+
+
+# ============================================================
+# T4 内核 state 注入 user context 后, 检索工具收到同一个范围
 # ============================================================
 
 
@@ -244,6 +242,8 @@ def test_kernel_tool_context_reads_state_user_context():
     这是 T3 的核心: 范围从 state 走到工具的**途中**不能被改写
     （`[]` 被改成 `None` = 关掉过滤）。
     """
+    from unittest.mock import MagicMock
+
     from app.kernel.graph import _tool_context
     from app.kernel.state import create_kernel_state
 
@@ -279,6 +279,8 @@ def test_kernel_tool_context_never_widens_the_scope():
     state → `_tool_context` → 工具闭包。
     ⇒ 这条守卫守住"范围不会被某个分支悄悄放大"。
     """
+    from unittest.mock import MagicMock
+
     from app.kernel.graph import _tool_context
     from app.kernel.state import create_kernel_state
 
@@ -303,7 +305,7 @@ def test_kernel_tool_context_never_widens_the_scope():
 
 
 # ============================================================
-# T4 SSE chat 端点: viewer 收到的上下文不含 conf 文档片段
+# T5 SSE chat 端点: viewer 收到的上下文不含 conf 文档片段
 # ============================================================
 
 def test_chat_endpoint_viewer_excludes_confidential_chunks():

@@ -23,26 +23,71 @@
 
 import inspect
 import os
-import sqlite3
 import sys
+from types import SimpleNamespace
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
 from app.config import settings
-from app.observability.tracer import _ensure_table, purge_traces_older_than
+from app.observability.tracer import purge_traces_older_than
+
+# ⭐ 切片 5.5: `trace_db` 夹具**统一由 `tests/conftest.py` 提供**
+#   (每次用例前后 TRUNCATE agent_traces) ⇒ 本文件**不得**再定义一份。
 
 
-def _seed(db_path: str, run_id: str, created_at: str) -> None:
-    conn = sqlite3.connect(db_path)
+def _seed(run_id: str, created_at: str) -> None:
+    """写一条 span，created_at 传**带时区的 ISO 字符串**（PG timestamptz）。
+
+    ⚠️ 为什么必须带时区: PG 的 timestamptz 会把裸字符串按**会话时区**解释 ⇒
+       同一串字面量在不同机器上落到不同时刻 ⇒ "旧数据/新数据"的相对关系
+       会漂。带时区 ⇒ 时刻唯一确定。
+    """
+    _insert(run_id, "%s", (created_at,))
+
+
+def _seed_offset_days(run_id: str, days: int) -> None:
+    """写一条 span，时间 = **数据库的** now() ± N 天。
+
+    ⚠️ 为什么用数据库的 now() 而不是客户端算的时刻:
+       保留期的判定语句是 `created_at < now() - make_interval(days => N)`
+       —— 同一侧都用**数据库**的时钟 ⇒ 客户端与数据库时钟不一致时
+       也不会把"刚写的行"误判成超期（那种误判会让用例随机变红）。
+    """
+    _insert(run_id, "now() + make_interval(days => %s)", (days,))
+
+
+def _insert(run_id: str, created_at_sql: str, params: tuple) -> None:
+    from app.storage import dbx
+
+    conn = dbx.connect()
     try:
         conn.execute(
             "INSERT INTO agent_traces (run_id, thread_id, kind, name, duration_ms,"
             " status, tokens_in, tokens_out, meta, created_at, token_source)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-            (run_id, "t", "node", "x", 1.0, "ok", None, None, "{}",
-             created_at, "unknown"),
+            " VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s," + created_at_sql + ",%s)",
+            (run_id, "t", "node", "x", 1.0, "ok", None, None, "{}") + params + ("unknown",),
         )
         conn.commit()
+    finally:
+        conn.close()
+
+
+def _runs() -> list[str]:
+    from app.storage import dbx
+
+    conn = dbx.connect()
+    try:
+        return [r[0] for r in conn.execute("SELECT run_id FROM agent_traces").fetchall()]
+    finally:
+        conn.close()
+
+
+def _count() -> int:
+    from app.storage import dbx
+
+    conn = dbx.connect()
+    try:
+        return conn.execute("SELECT COUNT(*) FROM agent_traces").fetchone()[0]
     finally:
         conn.close()
 
@@ -111,57 +156,54 @@ def test_retention_loop_is_a_coroutine():
 # 2. 清理行为
 # ============================================================
 
-def test_purge_deletes_only_expired_rows(tmp_path):
+def test_purge_deletes_only_expired_rows(trace_db):
     """只删超期的, 新行必须留着。"""
-    db = str(tmp_path / "t.db")
-    _ensure_table(db)
-    _seed(db, "old", "2020-01-01 00:00:00")
-    _seed(db, "new", "2999-01-01 00:00:00")
+    _seed_offset_days("old", -30)
+    _seed_offset_days("new", 30)
 
-    removed = purge_traces_older_than(days=7, db_path=db)
+    removed = purge_traces_older_than(days=7)
     assert removed == 1, f"应只删 1 行超期数据, 实际 {removed}"
 
-    conn = sqlite3.connect(db)
-    try:
-        runs = [r[0] for r in conn.execute("SELECT run_id FROM agent_traces")]
-    finally:
-        conn.close()
-    assert runs == ["new"]
+    assert _runs() == ["new"]
 
 
-def test_purge_keeps_everything_when_nothing_expired(tmp_path):
-    db = str(tmp_path / "t.db")
-    _ensure_table(db)
-    _seed(db, "a", "2999-01-01 00:00:00")
-    _seed(db, "b", "2999-01-01 00:00:00")
+def test_purge_keeps_everything_when_nothing_expired(trace_db):
+    _seed_offset_days("a", 30)
+    _seed_offset_days("b", 30)
 
-    assert purge_traces_older_than(days=7, db_path=db) == 0
+    assert purge_traces_older_than(days=7) == 0
 
 
-def test_purge_refuses_non_positive_days(tmp_path):
+def test_purge_refuses_non_positive_days(trace_db):
     """
     ⭐ days<=0 一律拒绝执行。
 
     0 天的语义是"删掉所有不是今天的数据", 参数写错就等于
     "清空整个可观测历史" —— 不可逆, 所以在入口挡住。
     """
-    db = str(tmp_path / "t.db")
-    _ensure_table(db)
-    _seed(db, "a", "2020-01-01 00:00:00")
+    _seed_offset_days("a", -30)
 
-    assert purge_traces_older_than(days=0, db_path=db) == 0
-    assert purge_traces_older_than(days=-1, db_path=db) == 0
-    assert purge_traces_older_than(days=None, db_path=db) == 0
+    assert purge_traces_older_than(days=0) == 0
+    assert purge_traces_older_than(days=-1) == 0
+    assert purge_traces_older_than(days=None) == 0
 
-    conn = sqlite3.connect(db)
-    try:
-        count = conn.execute("SELECT COUNT(*) FROM agent_traces").fetchone()[0]
-    finally:
-        conn.close()
-    assert count == 1, "非正 days 把数据删了 —— 这是不可逆的误删"
+    assert _count() == 1, "非正 days 把数据删了 —— 这是不可逆的误删"
 
 
-def test_purge_on_missing_table_does_not_raise(tmp_path):
-    """表还没建时调用不得抛 (清理失败不该影响服务)。"""
-    db = str(tmp_path / "none.db")
-    assert purge_traces_older_than(days=7, db_path=db) == 0
+def test_purge_on_unavailable_ledger_does_not_raise(trace_db, monkeypatch):
+    """账本读不出来时调用不得抛 (清理失败不该影响服务)。
+
+    ⚠️ 切片 5.5：**性质改写**。原来靠"表还没建"（指向一个从没建过表的
+    SQLite 文件）触发降级。PG 时代表由 Alembic 建在测试库里 ⇒
+    "表不存在"这个前提不成立 ⇒ 改成等价做法: **让连接失败**
+    （账本不可达）。守的性质不变: 清理失败**不得**把服务带崩,
+    也不得顺手删掉不该删的数据。
+    """
+    from app.observability import tracer
+
+    def _boom(*_args, **_kwargs):
+        raise RuntimeError("账本不可达")
+
+    monkeypatch.setattr(tracer, "dbx", SimpleNamespace(connect=_boom))
+
+    assert purge_traces_older_than(days=7) == 0

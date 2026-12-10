@@ -42,8 +42,9 @@ def auth_client(tmp_path):
     from app.auth.user_repo import get_user_by_username, update_password_hash
     from app.main import app
 
-    # ⚠️ 2026-09-29: 路径隔离由 conftest._isolate_sqlite 全局守卫负责；
-    #   这里只重置连接管理器（原先自己改 SQLITE_PATH 有写进生产库的风险）。
+    # ⚠️ 2026-09-29: 隔离由 conftest 的全局守卫负责；
+    #   ⭐ 切片 5.5: 隔离改成**换库**（PG_DSN 指向 `<生产库名>_test`），
+    #   这里只重置连接管理器（原先自己改数据库路径有写进生产库的风险）。
     conversation._conn_mgr._initialized = False
     client = TestClient(app)
     admin_api._ensure_tables()

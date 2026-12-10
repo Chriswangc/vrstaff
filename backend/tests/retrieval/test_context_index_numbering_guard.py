@@ -1,7 +1,7 @@
 """
 ================================================================
 模块名: test_context_index_numbering_guard.py
-作用: 引用编号契约的**唯一真相源** —— 写侧与读侧必须同源
+作用: 引用编号契约 —— 写侧与读侧必须同源
 级别: L0 守卫 (审计整改 A-4)
 ================================================================
 
@@ -9,44 +9,32 @@
 
     答案里的 [7] 在来源面板上永远找不到 —— 面板只显示 [1]..[5]。
 
-    根因不是某一处写错, 而是**编号规则有两份**:
+    根因不是某一处写错, 而是**编号规则有两份**: 写侧与读侧各算各的,
+    于是答案与面板对不上号 —— 用户点不到依据, 看起来像"编的"。
 
-      · 写侧 app/retrieval/graph_rag.py::_build_context_text
-        按 merged 全表序号 i+1 编号, **空 content 占号但不渲染**(跳号)
-      · 读侧 app/api/chat.py 的 sources 事件
-        先 [:5] 再滤空 content, 然后拿**数组下标**当编号
+⭐ 本守卫锁三件事 (切片 5 之后的**活路径**):
+    1. 编号按**原始位置**给, 空 content **占号但不渲染** ——
+       编号必须与条目下标对得上, 侧车/评估才能反查来源;
+    2. 写侧（`app/kernel/knowledge.py::format_entries`）渲染出来的 `[n]`
+       必须与 `entries[].index` 一致;
+    3. 写侧 ↔ 读侧的**闭合回路**: 答案里的编号必须能原样解析回同一条证据,
+       且前端来源面板（`app/api/chat.py::_build_sources_payload` 用的
+       `app/retrieval/context_index.py::numbered_entries`）必须给出同一套编号。
 
-    两套规则各算各的, 于是答案与面板对不上号 —— 用户点不到依据,
-    看起来像"编的"。
-
-⭐ 本守卫锁三件事:
-    1. 编号规则**只有一份**: graph_rag 的封装必须与 context_index 逐字一致,
-       且必须**委托**给它 (不是抄一份);
-    2. 编号按**原始位置**给, 空 content **占号但不渲染** —— 跳号是刻意的,
-       编号必须与 merged 下标对得上, 侧车/评估才能反查来源;
-    3. 写侧产出的文本与读侧解析出的编号**必须对得上**。
-
-切片 1 迁移说明 (2026-12-06):
-  旧读侧是 `app/agents/citation.py`（`context_citation_ids` /
-  `context_citation_sources`），随旧编排一起删除。
-  新读侧 = `app/kernel/knowledge.py::extract_citations`（按答案里的 [n]
-  回查 `retrieval_results["entries"]`），新写侧 =
-  `app/kernel/knowledge.py::format_entries`（`[n] (标题) 正文`）。
-
-  ⇒ 第 3 条从「context_index ↔ app/agents/citation」改成
-    「内核写侧 ↔ 内核读侧」的**闭合回路** —— 判据没变弱：
-    写侧产出的编号必须能被读侧原样解析回来，且指向同一条证据。
+⚠️ 2026-12-10 (切片 5): 原第 2 组断言守的是
+   `app/retrieval/graph_rag.py::_build_context_text` 必须**委托**给
+   `context_index.build_context_text` —— 那个模块随 Milvus 一起退役了
+   （全仓 app/ 已无 import）⇒ 被守的调用方不存在 ⇒ 整组删除。
+   留下来的不变量（编号规则只有一份、编号↔证据对得上）由上面三组继续守，
+   判据没变弱：写侧渲染的编号仍必须能被读侧原样解析回来。
 """
 
-import inspect
 import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
-from app.retrieval import graph_rag
-from app.retrieval.context_index import (
-    build_context_text,
+from app.retrieval.context_index import (  # noqa: E402
     numbered_entries,
     source_label,
 )
@@ -69,7 +57,7 @@ def test_numbered_entries_keeps_original_positions():
     """
     ⭐ 核心不变量: 编号按**原始位置**给, 与 content 是否为空无关。
 
-    为什么必须跳号: 编号要与 merged 的**下标**对得上 —— 侧车
+    为什么必须跳号: 编号要与条目的**下标**对得上 —— 侧车
     (build_citation_entries) 与评估器靠编号反查来源。若改成"只给
     可渲染的条目连续编号", 编号 2 会指向第 3 条, 反查就查错了人。
     """
@@ -101,39 +89,7 @@ def test_numbered_entries_ignores_non_dict_items():
 
 
 # ============================================================
-# 2. 唯一真相源: graph_rag 必须**委托**给 context_index
-# ============================================================
-
-
-def test_graph_rag_delegates_to_context_index():
-    """
-    ⭐ graph_rag._build_context_text 必须**委托**, 不是自己抄一份。
-
-    只断言"输出相等"不够: 两份实现可以在当前数据上碰巧一致, 等有人
-    只改一边、下次数据一变才露馅 —— 那时守卫已失去预警价值。
-    断言"函数体里出现了 build_context_text(...)"把"两份实现"变成不可能。
-    """
-    src = inspect.getsource(graph_rag._build_context_text)
-    assert "build_context_text(" in src, (
-        "graph_rag._build_context_text 没有委托给 context_index.build_context_text —— "
-        "编号规则又出现了第二份实现"
-    )
-    # 且不得再出现本地的编号逻辑 (enumerate + i+1 拼字符串)
-    assert "i+1" not in src, (
-        "graph_rag._build_context_text 里又出现了 i+1 编号 —— "
-        "编号规则必须只在 context_index 一处"
-    )
-
-
-def test_graph_rag_output_equals_context_index():
-    """两条路径的输出必须逐字相同 (委托的直接后果)。"""
-    merged = _demo_merged()
-    assert graph_rag._build_context_text(merged) == build_context_text(merged)
-    assert graph_rag._build_context_text([]) == build_context_text([])
-
-
-# ============================================================
-# 3. 写侧 ↔ 读侧: 内核的引用编号必须能原样解析回来
+# 2. 写侧: 内核渲染出来的 [n] 必须与 entries[].index 一致
 # ============================================================
 
 
@@ -199,6 +155,11 @@ def test_kernel_write_side_numbers_match_entry_index():
         )
 
 
+# ============================================================
+# 3. 读侧: 写侧 ↔ 读侧的闭合回路
+# ============================================================
+
+
 def test_kernel_read_side_maps_answer_numbers_back_to_entries():
     """
     ⭐⭐ 写侧 ↔ 读侧的**闭合回路**: 答案里的编号必须原样解析回同一条证据。
@@ -252,21 +213,72 @@ def test_citation_extraction_tolerates_missing_retrieval():
 
 
 # ============================================================
-# 4. 上下文文本的空结果与未知来源标签
+# 4. 面板编号必须与内核编号同源（同一套规则、同一份结果）
 # ============================================================
 
 
-def test_build_context_text_empty_result_is_readable():
+def test_panel_numbering_matches_the_kernel_numbering():
     """
-    ⚠️ 空结果返回**可读的中文兜底**而不是空串。
+    ⭐⭐ 同一份检索结果，**面板**与**内核**必须给出同一套编号。
 
-    这段文本会直接进 prompt: 空串会让模型以为"没有上下文", 于是自由发挥。
+    前端来源面板走的是 `app/api/chat.py::_build_sources_payload` →
+    `context_index.numbered_entries`；内核写侧走 `knowledge.format_entries`。
+    两边若各算各的，答案里的 `[2]` 就可能指向面板上的第 3 条 ——
+    这正是缺陷 A-4 的形态（编号规则有两份）。
     """
-    assert build_context_text([]) == "未找到相关上下文信息。"
-    assert build_context_text(None) == "未找到相关上下文信息。"
+    from app.kernel.knowledge import SearchEntry, SearchResult, format_entries
+
+    raw = _kernel_entries()["entries"]
+    result = SearchResult(
+        entries=[
+            SearchEntry(
+                index=e["index"],
+                source_id=e["id"],
+                title=e["title"],
+                content=e["content"],
+                score=e["score"],
+                doc_id=e["doc_id"],
+                origin=e["origin"],
+            )
+            for e in raw
+        ]
+    )
+    text = format_entries(result)
+    panel = numbered_entries(raw)
+
+    assert [i for i, _ in panel] == [e["index"] for e in raw], (
+        "面板编号与 entries[].index 不一致 —— 编号规则又出现了第二份"
+    )
+    for index, _item in panel:
+        assert f"[{index}]" in text, f"写侧文本里找不到面板的编号 [{index}]"
+
+
+# ============================================================
+# 5. 上下文文本的空结果与未知来源标签
+# ============================================================
 
 
 def test_unknown_source_label_falls_back_to_raw():
     """未知来源回落成原始值而不是空串 (空串会让 [n] () 看起来像格式坏了)。"""
     assert source_label("mcp_custom") == "mcp_custom"
     assert source_label("") == ""
+
+
+def test_empty_result_fallback_is_readable_chinese():
+    """⭐ 空结果时给的是**可读中文**兜底，不是空串 / 英文 / 技术术语。
+
+    为什么必须守（2026-12-10 变异轮实测发现这条性质没人证明）:
+      这句兜底文案会**原样进 prompt** ⇒
+        · 空串 ⇒ 模型"无话可说"（或自由发挥）；
+        · 英文 / 技术术语 ⇒ 用户在界面上看到 "No relevant context"。
+
+    ⚠️ 判据刻意**不**钉死整句文案（钉死 ⇒ 改个措辞就得改守卫），
+      只钉"**非空 + 至少一个汉字**"这条性质本身。
+    """
+    from app.retrieval.context_index import build_context_text
+
+    text = build_context_text([])
+    assert text.strip(), f"空结果时上下文文本是空串 ⇒ 模型无话可说: {text!r}"
+    assert any("\u4e00" <= ch <= "\u9fff" for ch in text), (
+        f"空结果的兜底文案里没有汉字 ⇒ prompt 里不是可读中文: {text!r}"
+    )

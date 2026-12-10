@@ -41,15 +41,14 @@
 from __future__ import annotations
 
 import logging
-import sqlite3
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.api.deps import UserContext, get_current_user, require_permission
-from app.config import settings
 from app.packs.runtime import get_active_pack
 from app.packs.toolbinding import bound_roles, server_binding, server_configs
+from app.storage import dbx
 
 logger = logging.getLogger(__name__)
 
@@ -78,44 +77,32 @@ STATUS_UNKNOWN = "unknown"
 MANAGE_EXTENSIONS_PERMISSION = "user:manage"
 
 #: 探活结论表（**只有结论**，没有 server 行 —— server 来自包）
-_PROBE_SCHEMA = """
-CREATE TABLE IF NOT EXISTS extension_probes (
-    server_id TEXT PRIMARY KEY,
-    status TEXT NOT NULL,
-    status_detail TEXT DEFAULT '',
-    probed_at TEXT NOT NULL
-)
-"""
+#: ⛔ **DDL 已随切片 5.3 删除** —— schema 的唯一真相源是 Alembic
+#:    （backend/alembic/versions/0001_baseline.py 里的 extension_probes 表）。
+#:    留着它就等于"第二份 schema 副本"，而 SQLite 时代那种
+#:    `CREATE TABLE IF NOT EXISTS` 撞上已存在的表是**静默 no-op**
+#:    ⇒ 谁先跑谁定 schema ⇒ 同一个"全新库"可能有两种约束。
+_PROBE_TABLE = "extension_probes"
 
 
-def _conn() -> sqlite3.Connection:
-    """⚠️ `settings.SQLITE_PATH` 必须在**调用时**解析（与 `app/tasks/repo.py` 同款纪律）：
-    模块导入期取快照会让测试的隔离守卫改不到它 ⇒ 测试直写生产库。"""
-    return sqlite3.connect(settings.SQLITE_PATH)
+def _conn() -> dbx.Connection:
+    """一条 PG 连接。
 
-
-def _ensure_probe_table() -> None:
-    conn = _conn()
-    try:
-        conn.executescript(_PROBE_SCHEMA)
-        conn.commit()
-    finally:
-        conn.close()
+    ⚠️ 为什么这里**不再**解析"库文件路径":
+       切片 5 之后 SQLite 已整体退役 ⇒ 那个概念不存在了 —— 连接串统一在
+       `settings.PG_DSN`，而 `app/storage/pool.py` 在**调用时**读它
+       （模块导入期取快照 ⇒ 测试的隔离守卫改不到它 ⇒ 测试写生产库）。"""
+    return dbx.connect()
 
 
 def _read_probes() -> dict[str, dict]:
     """server id → 上次探活结论（没探过的 server **不在**返回里）。"""
-    try:
-        _ensure_probe_table()
-    except sqlite3.Error as exc:  # noqa: BLE001 - 探活结论读不到不该让列表挂掉
-        logger.warning("[extensions] 探活结论表不可用: %s: %s", type(exc).__name__, exc)
-        return {}
     conn = _conn()
     try:
         rows = conn.execute(
-            "SELECT server_id, status, status_detail, probed_at FROM extension_probes"
+            f"SELECT server_id, status, status_detail, probed_at FROM {_PROBE_TABLE}"
         ).fetchall()
-    except sqlite3.Error as exc:  # noqa: BLE001
+    except dbx.DBError as exc:  # noqa: BLE001
         logger.warning("[extensions] 读探活结论失败: %s: %s", type(exc).__name__, exc)
         return {}
     finally:
@@ -127,14 +114,21 @@ def _read_probes() -> dict[str, dict]:
 
 
 def _record_probe(server_id: str, outcome: dict) -> None:
-    """把探活结论落库（server id → 状态 / 说明 / 时间）。"""
-    _ensure_probe_table()
+    """把探活结论落库（server id → 状态 / 说明 / 时间）。
+
+    ⭐ 为什么用 `ON CONFLICT (server_id) DO UPDATE` 而不是 `INSERT OR REPLACE`:
+       → PG 没有 `INSERT OR REPLACE`；而且 REPLACE 的语义是"删旧行再插新行"
+         （会换掉行的物理身份），DO UPDATE 只改列 ⇒ 更贴近"更新一条结论"。
+    """
     now = datetime.now(UTC).isoformat()
     conn = _conn()
     try:
         conn.execute(
-            "INSERT OR REPLACE INTO extension_probes "
-            "(server_id, status, status_detail, probed_at) VALUES (?, ?, ?, ?)",
+            f"INSERT INTO {_PROBE_TABLE} "
+            "(server_id, status, status_detail, probed_at) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT (server_id) DO UPDATE SET "
+            "status = EXCLUDED.status, status_detail = EXCLUDED.status_detail, "
+            "probed_at = EXCLUDED.probed_at",
             (
                 server_id,
                 outcome.get("status") or STATUS_UNKNOWN,

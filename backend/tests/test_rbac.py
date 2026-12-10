@@ -8,8 +8,35 @@
 
 import os
 import sys
+import uuid
+from datetime import UTC, datetime
+
+import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+
+@pytest.fixture(autouse=True)
+def _close_pg_pools():
+    """用例结束关掉连接池（conftest 会清 app.* ⇒ 池不会被复用）。"""
+    yield
+    from app.storage.pool import close_pools
+
+    close_pools()
+
+
+@pytest.fixture
+def pg():
+    """一条真 PG 连接（用例自己造的角色/权限自己删）。"""
+    from app.storage import dbx
+
+    conn = dbx.connect()
+    yield conn
+    conn.close()
+
+
+def _unique(prefix: str) -> str:
+    return f"{prefix}_{uuid.uuid4().hex[:10]}"
 
 
 # ============================================================
@@ -53,6 +80,86 @@ def test_multi_role_permission_union():
     assert "doc:read:internal" in perms  # 来自 editor
     assert "doc:write" in perms
     assert "doc:delete:any" not in perms  # 仍不可
+
+
+# ============================================================
+# T7 自定义角色的权限来自 role_permissions 表（切片 5.3 · 真 PG）
+# ============================================================
+#
+# ⭐ 为什么单独一节: 8-M 修的就是"自定义角色存了矩阵但鉴权不认"。
+#   那条链路的末端是 role_permissions → permissions 的 JOIN,
+#   迁移到 PG 后这条 JOIN 必须**真的能跑通**（而不是 SQLite 替身照一遍）。
+#   造的数据带唯一前缀, finally 里删掉 —— 不碰库里既有业务数据。
+
+
+def _seed_custom_role(conn, role_id: str, name: str, code: str) -> None:
+    """造一个自定义角色 + 一个权限码 + 它们的关联行。"""
+    conn.execute(
+        "INSERT INTO roles (id, name, description, is_system, created_at) "
+        "VALUES (?, ?, ?, ?, ?)",
+        (role_id, name, "测试角色", False, datetime.now(UTC)),
+    )
+    conn.execute(
+        "INSERT INTO permissions (id, code, description, category) VALUES (?, ?, ?, ?)",
+        (f"perm_{role_id}", code, "测试权限", "test"),
+    )
+    conn.execute(
+        "INSERT INTO role_permissions (role_id, permission_id) VALUES (?, ?)",
+        (role_id, f"perm_{role_id}"),
+    )
+    conn.commit()
+
+
+def _drop_custom_role(conn, role_id: str) -> None:
+    conn.execute("DELETE FROM role_permissions WHERE role_id = ?", (role_id,))
+    conn.execute("DELETE FROM permissions WHERE id = ?", (f"perm_{role_id}",))
+    conn.execute("DELETE FROM roles WHERE id = ?", (role_id,))
+    conn.commit()
+
+
+def test_t7_custom_role_permissions_come_from_the_table(pg):
+    """⭐ 自定义角色的权限码必须从 role_permissions 表现查出来。"""
+    from app.rbac import resolve_user_permissions
+
+    role_id = _unique("role")
+    name = _unique("rolename")
+    code = _unique("code")
+    _seed_custom_role(pg, role_id, name, code)
+    try:
+        assert resolve_user_permissions([name]) == {code}
+        assert resolve_user_permissions([role_id]) == {code}
+    finally:
+        _drop_custom_role(pg, role_id)
+
+
+def test_t7_system_role_row_returns_code_constant(pg):
+    """⭐ is_system 的角色: 返回**代码常量**（表里的历史行不参与鉴权）。
+
+    判据是"返回空集而不是 None" —— None 表示"这个角色在库里查不到",
+    空集表示"查到了、且它是系统角色 ⇒ 走常量"。
+    """
+    from app.rbac import _db_role_permissions
+
+    role_id = _unique("role")
+    name = _unique("sysrole")
+    pg.execute(
+        "INSERT INTO roles (id, name, description, is_system, created_at) "
+        "VALUES (?, ?, ?, ?, ?)",
+        (role_id, name, "系统角色", True, datetime.now(UTC)),
+    )
+    pg.commit()
+    try:
+        assert _db_role_permissions(name) == set()
+    finally:
+        pg.execute("DELETE FROM roles WHERE id = ?", (role_id,))
+        pg.commit()
+
+
+def test_t7_unknown_role_returns_none(pg):
+    """查不到的角色 ⇒ None（调用方据此走兜底，而不是 403）。"""
+    from app.rbac import _db_role_permissions
+
+    assert _db_role_permissions("role_not_exist_xyz") is None
 
 
 # ============================================================

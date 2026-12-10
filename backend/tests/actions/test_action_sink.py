@@ -17,10 +17,11 @@
 ⚠️⚠️ 本文件**刻意不在模块顶层 import app.***。
 
    conftest._reset_app_modules 在每个测试前后清空 sys.modules 里的 app.*,
-   而 _isolate_sqlite 是靠 setenv("SQLITE_PATH") + 重新 import app.config
-   生效的。若在模块顶层 import, 绑定的是**重置前**那套模块图 —— 于是
-   bus.py 里模块级的 `from app.tasks import repo` 指向一个 SQLITE_PATH
-   还没被改的旧实例, 报 "no such table: task_actions"。
+   而隔离是靠**环境变量**注入的（切片 5.5 起是 PG_DSN 指向测试库 +
+   UPLOAD_DIR 指向临时目录）—— 新 import 的 app.config 会重新读环境变量。
+   若在模块顶层 import, 绑定的是**重置前**那套模块图 —— 于是
+   bus.py 里模块级的 `from app.tasks import repo` 指向一个还没被换库的
+   旧实例, 报 "no such table: task_actions"。
 
    这不是"测试写得笨", 是 conftest 守卫的设计约束: **app.* 一律在
    fixture/函数体内 import**(见 tests/actions/test_idempotency.py::_bus)。

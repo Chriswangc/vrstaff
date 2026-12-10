@@ -7,13 +7,26 @@
 
 为什么这条测试必须存在:
 
-`hybrid_retrieve` 的五路召回里, 向量路与 BM25 路都有 permitted_doc_ids 过滤,
+检索链里, 向量路与 BM25 路都有 permitted_doc_ids 过滤,
 **图谱路原本没有**。而图谱路的节点富文本字段(description / answer /
 solution ...) 会经 merged → context_text → **prompt**。
 
 后果: 同一套权限下, 用户导入的机密文档, 其内容虽在向量路和 BM25 路被挡住,
 却会通过图谱路的实体邻居泄漏给 LLM。权限形同虚设, 而界面上完全看不出异常
 (答案看起来就是"更详细了一些")。
+
+⚠️ 2026-12-10 (切片 5): 图谱已从**检索融合**里移出（现在是**独立工具**
+   `app/kernel/graph_tool.py::run_graph_query`）⇒ 原来的"图谱召回 worker"
+   （`graph_rag._recall_graph`）不存在了 ⇒ 下面两条用例（"图谱路必须调用
+   权限过滤"、"召回 worker 必须把 permitted 交给批量查询"）**整条删除**。
+
+   ⇒ 活着的权限判定仍是**同一个** Python 规则 `entity_node_visible`
+   （本文件其余用例继续守着）+ Cypher 侧的 `_visibility_clause`。
+   图谱工具侧的**包隔离**由 `tests/kernel/test_graph_tool_pack_filter.py` 守着。
+
+   ⛔ 已知缺口（已登记在交付报告里，不在这里假装守住）:
+   `run_graph_query(question, pack=...)` **不接收** `permitted_doc_ids`
+   ⇒ 图谱工具这条路上没有**文档级**权限下推。
 
 判定规则与 kg/queries.py::_visibility_clause 是同一张真值表 (Python 侧只有
 entity_node_visible 这一份; 2026-12-05 评审修复前 get_node_detail 里还有第三份):
@@ -203,70 +216,55 @@ class TestFilterVisibleNodes:
         assert nodes == snapshot
 
 
-class TestGraphRagAppliesTheFilter:
-    """验证 graph_rag 真的调用了它 —— 源码 grep 守不住运行时接线"""
+class TestGraphVisibilityIsEnforcedByTheSingleRule:
+    """
+    ⭐ 图谱的可见性判定**只有一份** Python 规则（`entity_node_visible`）
+    + 一份 Cypher 谓词（`_visibility_clause`）。
 
-    def test_graph_rag_imports_and_calls_filter(self):
-        """图谱路必须**真的调用**权限过滤, 且必须**先过滤再读内容**。
+    ⚠️ 2026-12-10 (切片 5): 原来的 `TestGraphRagAppliesTheFilter`
+       守的是 `graph_rag._recall_graph` 里"必须先过滤再读节点内容"的**源码接线**
+       —— 那个模块随 Milvus 一起退役 ⇒ 被守的调用方不存在 ⇒ 整类删除。
 
-        ⚠️ 2026-12-06 (切片 1 台账 F): 这条守卫升级为 **AST 判据** ——
-        原来它是字符串搜 `"filter_visible_nodes" in getsource(_recall_graph)`,
-        而 `_recall_graph` 的**注释里就写着这个词**(说明"下面 filter_visible_nodes
-        再校验一次") ⇒ **把调用删掉、只留注释**这种变异照样绿。
-        实测: 探针把 `visible = filter_visible_nodes(...)` 整段换成
-        `visible = list(raw_nodes)`, 本守卫仍然全绿 ⇒ 那时的它是装饰。
-        （同款教训见桶 E 的 `test_judgment_thresholds.py`: 注释里写着常量名。）
-        """
+       ⇒ 活着的等价性质（本文件其余用例继续守着，判据没变弱）：
+         · Python 侧只有 `entity_node_visible` 一份判定（`TestEntityNodeVisible`
+           + `TestPermissionRuleMatchesGraphApi`）；
+         · Cypher 侧过滤下推到两端、且发生在 RETURN 之前
+           （`TestRecallPushesThePredicateDown`）。
+    """
+
+    def test_python_rule_has_a_single_implementation(self):
+        """⭐ 判定规则不许有第二份实现（内联判定 = 迟早漂）。"""
         import ast
         import inspect
+        import textwrap
 
-        from app.retrieval import graph_rag
+        from app.permissions import retrieval_filter as rf
 
-        src = inspect.getsource(graph_rag._recall_graph)
-        tree = ast.parse(src)
+        def _code_without_docstring(fn) -> str:
+            module = ast.parse(textwrap.dedent(inspect.getsource(fn)))
+            func = module.body[0]
+            if (func.body and isinstance(func.body[0], ast.Expr)
+                    and isinstance(func.body[0].value, ast.Constant)):
+                func.body = func.body[1:]
+            return ast.unparse(func)
 
-        # ① 必须有**真实的调用**(注释不算)
-        filter_calls = [
-            node
-            for node in ast.walk(tree)
-            if isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
-            and node.func.id == "filter_visible_nodes"
-        ]
-        assert filter_calls, (
-            "图谱路必须调用权限过滤, 否则图谱路无权限边界"
+        # 规则真身: entity_node_visible 必须读 source_doc_ids
+        assert "source_doc_ids" in _code_without_docstring(rf.entity_node_visible), (
+            "entity_node_visible 不再读 source_doc_ids —— 判定规则被改坏了"
         )
 
-        # ② 过滤必须发生在**取内容之前**
-        content_reads = [
-            node.lineno
-            for node in ast.walk(tree)
-            if isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and node.func.attr == "get"
-            and isinstance(node.func.value, ast.Name)
-            and node.func.value.id == "node"
-            and node.args
-            and isinstance(node.args[0], ast.Constant)
-            and node.args[0].value == "description"
+        # 模块里**只有它**读 source_doc_ids（不许有第二份实现）
+        others = [
+            name
+            for name, obj in vars(rf).items()
+            if inspect.isfunction(obj)
+            and obj is not rf.entity_node_visible
+            and "source_doc_ids" in _code_without_docstring(obj)
         ]
-        assert content_reads, "图谱路没读节点内容? (判据本身失效了)"
-        assert min(c.lineno for c in filter_calls) < min(content_reads), (
-            "必须先裁掉无权节点再读它的内容, 顺序反了等于先读进内存再判断"
+        assert not others, (
+            f"又出现了第二份可见性判定实现: {others} —— "
+            "规则只许住在 entity_node_visible 里"
         )
-
-    # ⚠️ 2026-12-06 (切片 1 台账 F): 原来的
-    #   `test_permission_ordering_invariant_holds`(判定门控必须排在权限过滤之后)
-    #   整条**删除**(R1), 理由:
-    #     · 它守的是「判定门控 vs 权限过滤」的相对次序;
-    #     · 判定层已随旧编排搬进**教学包** app/learn/l5_typed_judgment/_impl/,
-    #       生产路径(app/retrieval/graph_rag.py)已无任何门控调用 ⇒
-    #       被比较的两端少了一端, 不变量随功能同生共死;
-    #     · 那条不变量里**还活着的一半**(权限过滤必须早于读节点内容)
-    #       由同类的 `test_graph_rag_imports_and_calls_filter` 覆盖 ——
-    #       它断言的正是 "filter_visible_nodes 出现在 node.get('description') 之前",
-    #       比原来那条**更直接**（原来跨函数比模块源码顺序）。
-    #   ⇒ 没有留下无人守的性质。
 
 
 class TestPermissionRuleMatchesGraphApi:
@@ -400,21 +398,13 @@ class TestRecallPushesThePredicateDown:
         assert "WHERE" not in query and "permitted_doc_ids" not in query
         assert params == {"names": ["Project Falcon"]}
 
-    def test_recall_worker_passes_the_caller_s_permissions(self, monkeypatch):
-        """接线: graph_rag._recall_graph 必须把 permitted / user_id 交给批量查询。"""
-        from app.retrieval import graph_rag
+    # ⚠️ 2026-12-10 (切片 5): 原来的
+    #   `test_recall_worker_passes_the_caller_s_permissions`
+    #   （"召回 worker 必须把 permitted / user_id 交给批量查询"）**整条删除**：
+    #     · 它守的是 `graph_rag._recall_graph` → `get_entity_neighbors_batch`
+    #       这条接线，而 `graph_rag` 已随 Milvus 一起退役；
+    #     · 活路径上 `get_entity_neighbors_batch` **已无生产调用方**
+    #       （图谱已从检索融合里移出，现在是独立工具）⇒ 被守的调用方不存在；
+    #     · 该函数本身的可见性下推仍由上面两条用例守着
+    #       （参数成对、过滤发生在 RETURN 之前）。
 
-        seen: dict = {}
-
-        def _fake_batch(driver, entities, limit=10, **kwargs):
-            seen.update(kwargs)
-            return {}
-
-        monkeypatch.setattr(graph_rag, "get_entity_neighbors_batch", _fake_batch)
-        graph_rag._recall_graph(
-            [{"label": "Product", "canonical": "Project Falcon", "linked": True}],
-            set(), "u1",
-        )
-
-        assert seen.get("permitted_doc_ids") == [], "没把 permitted 传下去 = 起点不设防"
-        assert seen.get("user_id") == "u1"

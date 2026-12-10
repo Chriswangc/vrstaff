@@ -7,9 +7,15 @@
 为什么需要它:
   backend/.env 显式设置了 VRSTAFF_DATA_DIR (=C:/vrstaff-data)。按
   app/config.py::_derive_runtime_paths 的规则 1 —— **根一旦显式设置就是整棵
-  树的权威**, 6 个派生路径一律按根重算。于是 .env 里那几行
-  MODELS_DIR / BM25_INDEX_PATH / SQLITE_PATH / UPLOAD_DIR 是**死配置**:
+  树的权威**, 4 个派生路径一律按根重算。于是 .env 里那几行
+  MODELS_DIR / BM25_INDEX_PATH / UPLOAD_DIR / WORKSPACE_DIR 是**死配置**:
   它们写什么都不生效。
+
+  ⭐ 切片 5.5：SQLite 整体退役 ⇒ 原清单里的 `SQLITE_PATH` /
+    `CHECKPOINT_DB_PATH` 两个字段**已从配置里物理删除** ⇒ 它们不再是
+    "死配置"，而是**根本不被读**的行 ⇒ 本脚本的清单跟着收窄到
+    **现存的 4 个派生路径**（app/config.py::_derive_runtime_paths 的
+    derived 字典一一对应）。
 
   为什么这是 bug 而不只是冗余:
     1. **误导**: 改 .env 里那几行以为改了路径, 实际不生效 ——
@@ -34,8 +40,8 @@ BACKEND_ROOT = Path(__file__).resolve().parents[2]
 ENV_PATH = BACKEND_ROOT / ".env"
 
 #: 被数据根覆盖的派生路径 (与 app/config.py::_derive_runtime_paths 的
-#: derived 字典一一对应)。
-DEAD_KEYS = ("MODELS_DIR", "BM25_INDEX_PATH", "SQLITE_PATH", "UPLOAD_DIR")
+#: derived 字典一一对应 —— 少一条 = 漏清; 多一条 = 删掉**活着的**配置)。
+DEAD_KEYS = ("MODELS_DIR", "BM25_INDEX_PATH", "UPLOAD_DIR", "WORKSPACE_DIR")
 
 #: 追加到 .env 末尾的说明 (让人一眼看出这些路径去哪了)
 NOTE = (
@@ -43,8 +49,10 @@ NOTE = (
     "# 本文件显式设置了 VRSTAFF_DATA_DIR, 按 app/config.py::_derive_runtime_paths\n"
     "# 的规则 1「根是整棵树的权威」, 下面 4 条路径都由它派生, 写在 .env 里是\n"
     "# **死配置**(改了不起作用, 还会误导人以为改了):\n"
-    "#   MODELS_DIR / BM25_INDEX_PATH / SQLITE_PATH / UPLOAD_DIR\n"
-    "# 想单独钉某一条? 就**别设根**, 直接写那 6 个字段。\n"
+    "#   MODELS_DIR / BM25_INDEX_PATH / UPLOAD_DIR / WORKSPACE_DIR\n"
+    "# 想单独钉某一条? 就**别设根**, 直接写那 4 个字段。\n"
+    "# ⭐ 切片 5.5：数据库不再有「文件路径」(SQLITE_PATH / CHECKPOINT_DB_PATH\n"
+    "#   已随 SQLite 退役删除) ⇒ 数据库位置只看 PG_DSN。\n"
 )
 
 #: 含这些字样的注释行是"路径专属"的, 路径没了注释也要跟着删

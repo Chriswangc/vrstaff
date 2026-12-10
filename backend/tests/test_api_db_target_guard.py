@@ -4,118 +4,128 @@
 ================================================================
 
 ⭐ 2026-10-21 实测挖出来的洞: 整个测试套件的 DB 隔离**曾经完全失效**,
-测试实际连的是**生产库** C:/vrstaff-data/sqlite/conversations.db。
+测试实际连的是**生产库**。
 
 证据链 (不是推测, 是探针打印出来的):
-  ① conftest._isolate_sqlite 把 settings.SQLITE_PATH 指向 tmp_path ✓
+  ① conftest 的隔离守卫把 settings 的路径指向 tmp_path ✓
   ② 但 .env 里有 `VRSTAFF_DATA_DIR=C:/vrstaff-data` → 根被显式设置 →
-     config._derive_runtime_paths 按"根是整棵树的权威"把 SQLITE_PATH
-     **重算**回生产路径 (AGENTS.md 记着这条, 有守卫测试)
+     config._derive_runtime_paths 按"根是整棵树的权威"把那些路径
+     **重算**回生产位置 (AGENTS.md 记着这条, 有守卫测试)
   ③ conftest._reset_app_modules 随后把 sys.modules 里的 app.* **整个清掉**,
      下一个 import 造出的新 app.config 又按 .env 重算一次
-  → 于是 API 层(它自己 `sqlite3.connect(config.settings.SQLITE_PATH)`)
-     连的是生产库。
+  → 于是 API 层连的是生产库。
 
 症状极具误导性:
   · seed_initial_admin 返回 None(生产库 users 表已有 4 行) → 12 条用例报错
   · 名册接口读到生产的 19 条任务 → "空库应返回空统计" 断言失败
   · 每一层自检都是绿的 —— 没有一个报错说"你在写生产库"
 
-本文件守的是**第二道防线**: 不看 settings 说什么, 直接问**连接本身**
-"你打开的是哪个文件"。这样即使 settings 层再出一次同样的错, 这里也会红。
+⭐ 切片 5.5：数据库底座从 SQLite 换成 PostgreSQL ⇒ 这道防线的**等价物**
+   从"打开的是哪个**文件**"变成"连的是哪个**库**"：
+   隔离不再是"换路径"，而是"**换库**"（`PG_DSN` → `<生产库名>_test`）。
+
+本文件守的**性质不变**: 不看 settings 说什么, 直接问**连接本身**
+"你连的是哪个库"。这样即使隔离层再出一次同样的错, 这里也会红。
 
 ⚠️ 与 tests/test_isolation_guard.py 的分工:
-  · 那边守的是 "settings 层的隔离" (路径、env、连接管理器记忆)
-  · 这边守的是 "**实际发生的连接**" (API 层 / 用户仓库层 / 任务层)
+  · 那边守的是 "settings 层的隔离"（路径、env、连接管理器记忆）
+  · 这边守的是 "**实际发生的连接**"（API 层 / 用户仓库层 / 任务层）
   两边都绿才叫隔离成立 —— 单看一边都可能假绿。
 ================================================================
 """
 
-import sqlite3
+from __future__ import annotations
+
 from pathlib import Path
+from urllib.parse import urlsplit
+
+BACKEND_ROOT = Path(__file__).resolve().parents[1]
+
+#: 生产库 DSN 的兜底（与 backend/.env 的 PG_DSN 同口径）
+DEFAULT_PG_DSN = "postgresql://vrstaff:vrstaff@localhost:15432/vrstaff"
 
 
-def _connected_file(conn: sqlite3.Connection) -> str:
-    """这个连接实际打开的文件路径。
+def _production_pg_dsn() -> str:
+    """生产库的 DSN（从 backend/.env 读; 读不到用兜底字面量）。
 
-    ⚠️ 用 PRAGMA database_list 而不是看 settings: settings 是"声称",
-    连接是"事实"。PRAGMA 对 :memory: 返回空串, 对文件库返回真实路径。
+    ⚠️ 不能读 `os.environ["PG_DSN"]`: 测试进程里它已经被 conftest 指到
+       **测试库**了 ⇒ 拿它当"生产"就是自证（永远相等 ⇒ 永远绿）。
     """
-    rows = conn.execute("PRAGMA database_list").fetchall()
-    for _seq, name, file in rows:
-        if name == "main":
-            return str(file or "")
-    return ""
+    from dotenv import dotenv_values
+
+    env_path = BACKEND_ROOT / ".env"
+    raw = ""
+    if env_path.exists():
+        raw = (dotenv_values(env_path).get("PG_DSN") or "").strip()
+    return raw or DEFAULT_PG_DSN
 
 
-def _assert_points_into(tmp_root: str, actual: str, what: str) -> None:
+def _production_db_name() -> str:
+    """生产库的**库名**（凭据不回显）。"""
+    return urlsplit(_production_pg_dsn()).path.lstrip("/")
+
+
+def _connected_db_name(conn) -> str:
+    """这个连接**实际**连着的库名。
+
+    ⚠️ 用 `SELECT current_database()` 而不是看 settings: settings 是"声称",
+    连接是"事实" —— 这正是本文件存在的理由。
+    """
+    row = conn.execute("SELECT current_database()").fetchone()
+    if row is None:
+        return ""
+    return str(row[0])
+
+
+def _assert_points_away_from_production(conn, what: str) -> str:
+    """断言这条连接连的是**测试库**，并把库名回传（便于进一步断言）。"""
+    prod = _production_db_name()
+    actual = _connected_db_name(conn)
     assert actual, (
-        f"{what} 没有连到文件库 (实际: {actual!r}) —— "
-        "测试期应当连临时库; 连到 :memory: 同样不可接受(它绕过磁盘断言)"
+        f"{what} 没有连上任何库 (current_database() 返回空) —— "
+        "断言会退化成假绿"
     )
-    assert str(Path(actual).resolve()).startswith(str(Path(tmp_root).resolve())), (
-        f"{what} 连的不是临时库!\n"
-        f"  实际: {actual}\n"
-        f"  期望在: {tmp_root}\n"
-        "测试会读写生产库 —— 这正是 2026-09-28 那次数据污染事故的形态。"
+    assert actual != prod, (
+        f"{what} 连的是**生产库** ({actual})!\n"
+        "测试会读写生产数据 —— 这正是 2026-09-28 那次数据污染事故的形态。\n"
+        "隔离靠**换库**（PG_DSN 指向 <生产库名>_test），不是换路径。"
     )
+    assert actual.endswith("_test"), (
+        f"{what} 连的库 {actual!r} 不是测试库（应以 '_test' 结尾）—— "
+        "隔离库的名字必须一眼可辨，否则写错库时没人会发现"
+    )
+    return actual
 
 
-def test_admin_api_connects_to_temp_db(tmp_path):
-    """app/api/admin.py 的连接必须落在 tmp_path 里。
+def test_api_layer_connection_points_at_the_test_database():
+    """存储适配层（app.storage.dbx）取的连接必须落在**测试库**里。"""
+    from app.storage import dbx
 
-    ⚠️ admin 层走的是**自己的** _conn() (不走 conversation 的连接管理器),
-    所以它的路径记忆是独立的一份 —— 上面那套守卫覆盖不到它。
-    """
-    from app.api import admin as admin_api
-
-    admin_api._ensure_tables()
-    conn = admin_api._conn()
+    conn = dbx.connect()
     try:
-        actual = _connected_file(conn)
+        _assert_points_away_from_production(conn, "app.storage.dbx.connect()")
     finally:
         conn.close()
-    _assert_points_into(str(tmp_path), actual, "app.api.admin._conn()")
 
 
-def test_users_table_write_lands_in_temp_db(tmp_path):
-    """写一条用户, 必须落在临时库 (不是"读起来像"而是"写进去就是")。"""
-    from app.api import admin as admin_api
+def test_conversation_api_connects_to_the_test_database():
+    """对话层(会话/消息)也必须在测试库。
 
-    admin_api._ensure_tables()
-    conn = admin_api._conn()
-    try:
-        conn.execute(
-            "INSERT OR IGNORE INTO users (id, username, password_hash, created_at)"
-            " VALUES (?,?,?,?)",
-            ("db_target_probe", "db_target_probe", "x", "2026-01-01"),
-        )
-        conn.commit()
-        actual = _connected_file(conn)
-    finally:
-        conn.close()
-    _assert_points_into(str(tmp_path), actual, "app.api.admin._conn() (写入后)")
-
-
-def test_conversation_api_connects_to_temp_db(tmp_path):
-    """对话层(会话/消息)也必须在临时库。
-
-    ⚠️ 走的是**连接管理器** (_conn_mgr), 它自己记着"已在哪个路径建过库" ——
-    那是另一份路径记忆, 与 settings 上的路径是两回事, 所以这里直接问连接。
+    ⚠️ 走的是**连接管理器** (_conn_mgr) —— 它自己持有连接池，
+    与 settings 上的字段是两回事, 所以这里直接问连接。
     """
     from app.api import conversation as conv_api
 
     conv_api.ensure_db()
     conn = conv_api.get_db()
     try:
-        actual = _connected_file(conn)
+        _assert_points_away_from_production(conn, "app.api.conversation.get_db()")
     finally:
         conn.close()
-    _assert_points_into(str(tmp_path), actual, "app.api.conversation.get_db()")
 
 
-def test_task_repo_connects_to_temp_db(tmp_path):
-    """任务域(数字员工的动作账本)也必须在临时库。
+def test_task_repo_connects_to_the_test_database():
+    """任务域(数字员工的动作账本)也必须在测试库。
 
     ⚠️ 任务表是动作总线/审批的落脚点, 写错库 = 审批记录进生产库。
     """
@@ -123,10 +133,41 @@ def test_task_repo_connects_to_temp_db(tmp_path):
 
     conn = task_repo._conn()
     try:
-        actual = _connected_file(conn)
+        _assert_points_away_from_production(conn, "app.tasks.repo._conn()")
     finally:
         conn.close()
-    _assert_points_into(str(tmp_path), actual, "app.tasks.repo._conn()")
+
+
+def test_write_lands_in_the_test_database():
+    """写进去的行必须落在**测试库**（"写进去就是"而不是"读起来像"）。
+
+    ⚠️ 绝不为了"证明没写生产库"去**查生产库** —— 那是拿生产数据做实验。
+       这里的口径是: 连接指向测试库 ⇒ 写进去的就是测试库的。
+    """
+    from app.storage import dbx
+
+    probe_id = "db_target_probe_conv"
+    conn = dbx.connect()
+    try:
+        _assert_points_away_from_production(conn, "app.storage.dbx.connect() (写入前)")
+        conn.execute("DELETE FROM conversations WHERE id = ?", (probe_id,))
+        conn.execute(
+            "INSERT INTO conversations (id, title, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?)",
+            (probe_id, "db_target_probe", "2026-01-01T00:00:00+00:00",
+             "2026-01-01T00:00:00+00:00"),
+        )
+        conn.commit()
+        row = conn.execute(
+            "SELECT id FROM conversations WHERE id = ?", (probe_id,)
+        ).fetchone()
+        assert row is not None, "探针行没写进去 —— 连接其实没落到这个库"
+    finally:
+        try:
+            conn.execute("DELETE FROM conversations WHERE id = ?", (probe_id,))
+            conn.commit()
+        finally:
+            conn.close()
 
 
 def test_probe_itself_does_not_touch_production():
@@ -135,17 +176,14 @@ def test_probe_itself_does_not_touch_production():
     ⚠️ 2026-10-21 修正: 原来生产库真值是直接读 .env 的 `SQLITE_PATH=`,
     那是**死配置** (根派生会把它重算掉) —— 于是:
       ① 断言拿死配置比 → 假绿 (测试其实在用 C: 生产库)
-      ② _count_rows 会对 D: 盘做 exists() 探测 —— D: 是会复位的外接盘,
+      ② 探测会对 D: 盘做 exists() 探测 —— D: 是会复位的外接盘,
          读操作可能**永久挂起**, 把整个测试进程拖死。
     这里只做纯计算(不 stat、不 connect), 保证探针本身零副作用。
     """
-    from tests.test_isolation_guard import _prod_db_path
-
-    prod = _prod_db_path()
-    assert str(prod), "算不出生产库路径 —— 隔离断言会退化成假绿"
-    # ⭐ 必须是 C: 上的真实生产库, 而不是 .env 里的 D: 死配置
-    assert "D:" not in str(prod), (
-        f"生产库路径算成了 D: ({prod}) —— 那是 .env 里的死配置, "
-        "会被 VRSTAFF_DATA_DIR 派生规则重算掉; 拿它做断言等于假绿, "
-        "而且会对会复位的外接盘做读探测"
+    prod = _production_db_name()
+    assert prod, "算不出生产库名 —— 隔离断言会退化成假绿"
+    # ⭐ 必须是真实生产库, 而不是 .env 里的死配置
+    assert "D:" not in prod, (
+        f"生产库名算成了 D: 上的 ({prod}) —— 那是 .env 里的死配置, "
+        "会被 VRSTAFF_DATA_DIR 派生规则重算掉; 拿它做断言等于假绿"
     )

@@ -76,7 +76,7 @@
 - ⚠ **LEFT 而不是 INNER**：任务行意外缺失时退化成「标题为空」，
   而**不是整条审批单消失** —— 少一条待办比显示半条更危险。
 - ⚠ **WHERE 必须在 JOIN 之后**（SQL 语序 `FROM … JOIN … WHERE …`）；
-  写反的报错长这样：`near "LEFT": syntax error` —— 看着像「SQLite 不支持 LEFT JOIN」。
+  写反的报错长这样：`near "LEFT": syntax error` —— 看着像「数据库不支持 LEFT JOIN」。
 
 ### 3.4 后端：图谱补真实总数与截断标记（G-19）
 

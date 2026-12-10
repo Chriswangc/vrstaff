@@ -3,13 +3,13 @@
     "cases": 75,
     "cases_source": "pytest tests_e2e/ --collect-only -q",
     "files": 12,
-    "lines": 4266
+    "lines": 4500
   },
   "backend_unit": {
-    "cases": 3585,
+    "cases": 3667,
     "cases_source": "docs/test-counts.json（既有生成产物，单一真相源）",
-    "files": 340,
-    "lines": 80168
+    "files": 349,
+    "lines": 82893
   },
   "domain_literals": {
     "details": [],
@@ -22,12 +22,12 @@
   },
   "frontend_e2e": {
     "files": 50,
-    "lines": 13280
+    "lines": 13344
   },
   "frontend_unit": {
     "files": 125,
     "lines": 25548,
-    "static_cases": 1163
+    "static_cases": 1168
   },
   "judgment_layer": {
     "product_lines": 0,
@@ -38,8 +38,8 @@
     "edges": 5
   },
   "mutation_matrix": {
-    "total": 970,
-    "wall": 117
+    "total": 937,
+    "wall": 101
   },
   "state_keys": 21
 }

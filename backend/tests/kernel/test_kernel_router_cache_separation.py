@@ -84,17 +84,9 @@ def isolated_router(monkeypatch, tmp_path):
     router.reset_graph_cache()
     yield router
 
-    async def _close_all():
-        for saver in created:
-            conn = getattr(saver, "conn", None)
-            if conn is None:
-                continue
-            try:
-                await conn.close()
-            except Exception:  # noqa: BLE001 - 收尾清理, 不许把测试搞红
-                pass
-
-    asyncio.run(_close_all())
+    # ⚠️ 切片 5.4：PG 时代**不能**在这里 `await saver.conn.close()` ——
+    #   saver.conn 现在是**进程级连接池**，关了它，后面的用例就没连接可用。
+    #   池由 app/storage/pool.py 在进程退出时统一关。
     router.reset_graph_cache()
 
 
@@ -148,21 +140,28 @@ def test_reset_clears_both_caches(isolated_router):
 # ============================================================
 
 
-def test_production_graph_uses_async_sqlite_checkpointer(isolated_router):
-    """⭐ 生产图必须挂 `AsyncSqliteSaver`。
+def test_production_graph_uses_async_postgres_checkpointer(isolated_router):
+    """⭐ 生产图必须挂 **PG 版异步 saver**（切片 5.4）。
 
-    同步 `SqliteSaver` 在 `ainvoke` / `astream_events` 下直接
+    同步 saver 在 `ainvoke` / `astream_events` 下直接
     `NotImplementedError` —— 而"同步图"是给测试用的裸图。
     ⇒ 挂错 saver 的症状是**运行期才炸**，加载期全绿。
+
+    ⚠️ 断言的是**包装后的**类型：`PackScopedSaver`（加包前缀）里包着
+       `AsyncPostgresSaver` —— 只断言内层会漏掉"前缀没加"这条语义。
     """
-    from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+    from app.kernel.checkpointer import PackScopedSaver
+    from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 
     g_async = asyncio.run(isolated_router.get_kernel_graph_async())
     saver = getattr(g_async, "checkpointer", None)
     assert saver is not None, "生产图没有 checkpointer ⇒ 多轮记忆不会生效"
-    assert isinstance(saver, AsyncSqliteSaver), (
-        f"生产图挂的不是 AsyncSqliteSaver，而是 {type(saver).__name__} —— "
-        "同步 saver 在异步执行下直接 NotImplementedError"
+    assert isinstance(saver, PackScopedSaver), (
+        f"生产图挂的不是 PackScopedSaver，而是 {type(saver).__name__} —— "
+        "包前缀隔离（切包读不到旧包会话）会失效"
+    )
+    assert isinstance(saver._saver, AsyncPostgresSaver), (
+        f"包前缀 saver 内层不是 AsyncPostgresSaver，而是 {type(saver._saver).__name__}"
     )
 
 
@@ -171,15 +170,23 @@ def test_production_graph_uses_async_sqlite_checkpointer(isolated_router):
 # ============================================================
 
 
-def test_checkpoint_db_is_isolated_per_pack(isolated_router):
-    """库文件必须落在 `<数据根>/packs/<包 id>/` 下 —— 切包不该把上一个包的会话状态带过来。"""
-    from app.packs.runtime import active_pack_id
+def test_checkpoint_is_isolated_per_pack_by_thread_prefix(isolated_router):
+    """⭐ 切片 5.4：切包隔离从「库文件路径不同」改成「**thread_id 前缀**」。
 
-    path = isolated_router._checkpoint_path()
-    assert active_pack_id() in str(path), (
-        f"checkpoint 库路径 {path} 里没有包 id {active_pack_id()!r} —— "
-        "切包会把上一个包的会话状态带过来"
+    为什么换实现但**不换语义**:
+      SQLite 时代 = 每个包一个 checkpoints.db ⇒ 切包自然读不到旧包状态；
+      PG 单库     = 只有一张 checkpoints 表 ⇒ 隔离靠 thread_id 带包前缀
+      （`{pack_id}:{conversation_id}`）。
+      ⇒ 两条路径下"切包读不到旧包会话状态"这条性质都必须成立。
+    """
+    from app.kernel.checkpointer import current_pack_scope, scope_thread_id
+
+    pack_id = current_pack_scope()
+    scoped = scope_thread_id("conv_isolation_probe")
+    assert scoped.startswith(f"{pack_id}:"), (
+        f"thread_id {scoped!r} 没有包前缀 {pack_id!r} —— 切包会读到上一个包的会话状态"
     )
-    assert "packs" in Path(path).parts, (
-        f"checkpoint 库路径 {path} 不在包目录下 —— 库的命名空间必须按包隔离"
-    )
+    # 换个包前缀 ⇒ 同一个 conversation_id 落在**另一个**命名空间
+    other = scope_thread_id("conv_isolation_probe", "other_pack")
+    assert other != scoped
+    assert other.endswith(":conv_isolation_probe")
