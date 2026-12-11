@@ -5173,10 +5173,20 @@ VRstaff **根** `.gitignore` 里按**目录名**匹配的两条规则会吃掉 A
 
 1. ⛔ **快照一次都没真跑过** —— `vendor/auto-ontology` 上的 `docker compose up -d` 从未执行
    （§2.53 的真 AO 联调仍缺 nvapi key 与 AO 服务账号 token）。
-2. ⛔ **升级路径未实测** —— README 里那套「tarball + `rsync -a --delete` + 忽略复核」是照着写的。
+2. ⛔ **升级路径未实测** —— README 里那套流程是照着写的（`tar` 解压 + 整目录替换 + 忽略复核
+   + 扫描器复跑）。⚠️ 顺带修掉一处**文档跑不通**：初版写的是 `rsync -a --delete`，而本机
+   （Windows + Git Bash）**没有 rsync**（实测 `command -v rsync` 为空，只有 `tar`）⇒ 已改成
+   `tar` 解压 + `rm -rf` + `mv` 的整目录替换（`vendor/.gitignore` 在 `vendor/` 下、
+   不在 `auto-ontology/` 里 ⇒ 不会被替换掉）。
 3. ⛔ **无上游历史** ⇒ 上面 (1) 的代价属实：无法追上游变更、无法 diff。
-4. ⚠️ **生成物反映整棵工作树**（含并行会话未提交的 `backend/tests` 改动）⇒ 单独检出本提交时
-   文档 / 基线守卫会红（与切片 5 同类的已知代价）。
+4. ⚠️⭐ **生成物必须在干净树上刷新**（本轮实测踩到）：首版提交 `5ff1274` 的生成物是按**整棵工作树**
+   刷的（含并行会话未提交的 `backend/tests` 改动）⇒ 干净检出时**不自洽**：
+   生成物写 354 文件 / 84945 行 / **3759 条**，实测 **353 / 84047 / 3749** ⇒ README 直接
+   **吹大了 10 条**，`measure_slice4_final --check` 与 `readme_test_counts --check` 双红。
+   修法：`git worktree add <临时目录> HEAD --detach` 在**干净 HEAD** 上重刷（顺序：先
+   `readme_test_counts --write` 再 `measure_slice4_final --write` —— 后者的用例数读前者），
+   再把 4 份产物拷回主仓库补一个提交。⚠️ 共享工作区里**永远**别用 `git stash` / `checkout`
+   借别人的改动来凑数。
 
 ### (6) ⭐⭐ 收编撞出的第二处冲突：仓库级凭据守卫怎么对待第三方快照
 
@@ -5209,6 +5219,6 @@ VRstaff **根** `.gitignore` 里按**目录名**匹配的两条规则会吃掉 A
 | 定向批次 13 个守卫文件（含本体 4 + 权限目录/角色 + 依赖契约 + 文档/基线/行尾 + 凭据 + 领域字面量 + 脚本编码） | **152 passed / 0 failed**（173 s） |
 | `scripts/dev/probe_secret_scan_vendor_red.py` | **6/6 自证红**（基线三条先绿；扫描器按字节还原并校验） |
 | `python scripts/dev/scan_secrets.py`（全仓，CI 同一条路径） | `OK: no secret-shaped strings found in tracked files` |
-| 生成物 `readme_test_counts --check` / `measure_slice4_final --check` | 一致（后端用例 3756 → **3759**，行 84855 → **84945**） |
+| 生成物自洽性（**干净 HEAD worktree** 上验，不受共享工作树污染） | 补提交后 `readme_test_counts --check` + `measure_slice4_final --check` **双绿**；后端单测 **353 文件 / 84047 行 / 3749 条** |
 | `ruff check`（扫描器 / 探针 / 守卫） | 全绿 |
 | ⛔ `probe_ontology_red.py`（24 条） | **本轮未重跑**（本体产品代码本轮零改动；上一轮 24/24） |

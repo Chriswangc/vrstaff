@@ -32,14 +32,21 @@ cd vendor/auto-ontology && docker compose down    # 停
 ```bash
 # 1) 下 tarball（github.com 的 git 协议在本机被重置过，tarball 走 codeload 是通的）
 curl -L -o ao.tar.gz https://codeload.github.com/NVIDIA/auto-ontology/tar.gz/refs/heads/main
-# 2) 覆盖（保留你本地改过的 vendor/auto-ontology/.env）
-tar -xzf ao.tar.gz && rsync -a --delete auto-ontology-main/ vendor/auto-ontology/ \
-  --exclude .env
+tar -xzf ao.tar.gz                       # 解出 auto-ontology-main/
+# 2) 整目录替换（快照没有上游历史 ⇒ 只能整包换；**保留**你本地改过的 .env）
+mv vendor/auto-ontology/.env /tmp/ao.env 2>/dev/null   # 本地 .env 先挪开（没有就跳过）
+rm -rf vendor/auto-ontology              # ⚠️ 旧快照整个删掉 —— 本地改动会没（.env 除外）
+mv auto-ontology-main vendor/auto-ontology
+mv /tmp/ao.env vendor/auto-ontology/.env 2>/dev/null
 # 3) ⚠️ 必做：复核 VRstaff 根 .gitignore 有没有又吃掉 AO 的源码目录
 git status --porcelain --ignored=matching -- vendor | grep '^!!'
 # 4) ⚠️ 必做：重跑仓库级凭据扫描（上游新增的夹具/示例值会变成新的命中）
 cd backend && python scripts/dev/scan_secrets.py
 ```
+
+⚠️ **别用 `rsync -a --delete`**：本机（Windows + Git Bash）**没有 rsync**（实测
+`command -v rsync` 为空，只有 `tar`）⇒ 上面那套 `rsync` 写法在这台机器上**根本跑不通**。
+`vendor/.gitignore` 在 `vendor/` 下、不在 `auto-ontology/` 里 ⇒ 整目录替换**不会**动它。
 
 ⚠️ **凭据扫描与 vendor 的关系**（2026-12-11 收编时定的口径）：仓库级扫描的范围是
 「git 会提交的文件」，所以 AO 快照里的**上游测试夹具 / 示例默认值**会命中。
