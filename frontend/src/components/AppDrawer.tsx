@@ -24,6 +24,7 @@ import GraphDrawer from './GraphDrawer'
 import RetrievalConfigDrawer from './RetrievalConfigDrawer'
 import NotificationDrawer from './NotificationDrawer'
 import { OfficeEmployeeDetailBody } from './OfficeEmployeeDrawer'
+import OntologyDetailBody from './OntologyDetailBody'
 import { useOfficeStore } from '../stores/office'
 import { useNavigationStore } from '../stores/navigation'
 import { useDrawerEscape } from '../hooks/useDrawerEscape'
@@ -145,6 +146,12 @@ export default function AppDrawer() {
         {kind === 'graph' && <GraphDrawer />}
         {kind === 'retrieval-config' && <RetrievalConfigDrawer />}
         {kind === 'notification' && <NotificationDrawer />}
+
+        {/* ⭐ 本体详情: 同样**只用正文** (外壳已由本 Drawer 提供) ——
+            再套一层就是嵌套抽屉 (内容跑到 portal 里, 外层看起来是空的)。 */}
+        {kind === 'ontology-detail' && payload.ontologyTermId && (
+          <OntologyDetailBody termId={payload.ontologyTermId} />
+        )}
 
         {/* ⭐ 只用**正文**, 不用带外壳的 OfficeEmployeeDrawer ——
             外壳已由本 Drawer 提供, 再套一层就是嵌套抽屉 (内容跑到

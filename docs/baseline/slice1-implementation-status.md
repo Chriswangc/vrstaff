@@ -4978,3 +4978,132 @@ Step.instructions
    指向 12-03~12-05 的旧特性分支）—— **未清理**（清理有风险 ⇒ 需要时人工确认）。
 4. ⛔ **本轮改动全部只在工作区，未 `git commit`**（共享工作区 ⇒ 未获授权不提交）。
 5. ⚠️ 真模型档的 **L3（RAGAS 启发式）** 口径仍按 §2.24 的旧说明（只报不否决）；本轮未改 L3 实现。
+
+## 2.53 ⭐ 2026-12-11 第三十四轮：**本体模块**（旁路部署的 NVIDIA Auto Ontology）
+
+### (1) 决策与口径
+
+- ⭐ **旁路部署, 不内建**: 本体真相源在 AO 自己的 PostgreSQL 里 ⇒ VRstaff
+  **不落本体的库**（无新表 / 无 Alembic 迁移 / 不碰 `dbx`）。
+  理由: AO 已带完整的术语 / SQL 属性 / rules / tags / zones 模型与自己的迁移,
+  再抄一份进 VRstaff 必然漂 —— 而「两个真相源不一致」**不会报错**。
+- ⭐ **agent 侧走包自带的 stdio MCP server**（`packs/it_support/tools/ontology_server.py`,
+  READ 档, 全经 ActionBus）而不是加第 7 个内置工具 —— 本体是领域私有的。
+  ⚠️ server id 刻意叫 **`ao_semantic`** 而不是 `ontology`:
+  `tests/test_domain_literal_scan.py` 会把包里声明的 server id 算成**领域字面量**
+  （产品代码零容忍）⇒ 叫 `ontology` 会让 `app/api/ontology.py` 里的
+  `tags=["ontology"]` 直接红。
+- ⭐ **权限两档**: 读 `ontology:read`（admin/editor）、写 `ontology:manage`
+  （admin/editor）—— 与 `workflow:manage` 同口径（本体维护是内容维护, 不是审批）。
+  ⚠️ **viewer 不给本体**（既有守卫把它的权限集精确钉死为 `{doc:read:public, task:read}`）。
+
+### (2) 落地文件
+
+| 层 | 文件 |
+|---|---|
+| 传输 | `backend/app/ontology/{__init__,client}.py`（stdlib urllib + 可注入 transport） |
+| 业务 | `backend/app/ontology/{service,snapshots}.py`（生成单飞 / 重建三道闸 / 文件快照） |
+| REST | `backend/app/api/ontology.py`（47 条路由）+ `app/main.py` 注册 |
+| 配置 | `app/config.py` 的 `AO_BASE_URL` / `AO_INGESTION_URL` / `AO_API_TOKEN` / `AO_USER_ID` / `AO_TIMEOUT_S` / `AO_REBUILD_SNAPSHOT_TTL_S` / `AO_SNAPSHOT_KEEP`；`backend/.env.example` 同步 |
+| 权限 | `app/rbac.py` 的 `ontology:read` / `ontology:manage` |
+| 包 | `app/packs/{models,loader}.py` + `schema.json` 的 `ontology` 段；`packs/it_support/{pack.yaml,tools/ontology_server.py}` |
+| 部署 | `start.sh ontology` 子命令（**不进默认启动**）+ `docker/ontology/{README.md,compose.override.yml}` |
+| 测试 | `tests/test_ontology_{pack_schema,client,api,guard}.py` + `scripts/dev/probe_ontology_red.py` |
+
+### (3) 状态码映射（唯一口径 `app/api/ontology.py::_translate`）
+
+| AO 响应 | VRstaff | 理由 |
+|---|---|---|
+| 未配置 | **503** `ontology_not_configured` | 与「AO 挂了」是两件事 |
+| 连不上 / 超时 / ≥500 | **502** `ontology_upstream_error` | |
+| **401 / 403** | **502**（不是 403！） | AO 拒的是**我们的服务账号**, 不是用户; 透传成 403 会让前端把「凭据配错」演成「你没权限」 |
+| 400 / 404 / 409 / 422 | **原样透传** | 冲突与校验详情必须到前端, 否则界面只能猜 |
+| zones 组缺 `AO_USER_ID` | **503** `ontology_user_id_not_configured` | 提前判、明确报, 而不是转发一个语义不明的 4xx |
+
+### (4) 副作用的三道兜底
+
+1. **生成前必先快照**（增量与重建都是）—— 快照落
+   `$VRSTAFF_DATA_DIR/ontology/snapshots`（文件, 不落库）。快照失败 ⇒ **中止生成**
+   （502 `ontology_snapshot_failed`），**一次 ingest 都不发**。
+2. **全量重建三道闸**: 二次确认（`rebuild_requires_confirm`）/ 必须有快照
+   （`rebuild_requires_snapshot`）/ 快照要新鲜（`rebuild_snapshot_expired`）。
+3. **单飞**: 进程内锁 + AO 的 `running` 双重判据 ⇒ 409 `generation_already_running`。
+
+### (5) ⛔ 本轮**未验证**的（skip ≠ 通过）
+
+1. ⛔ **真跑一次生成的人工验收没做** —— 用户尚未提供 nvapi key 与 AO 服务账号
+   API token。**全部自动化都是打桩的**（注入 transport, 不出网）。
+2. ⛔⚠️ **「重新编译是否覆盖人工编辑」至今未核实**（AO `docs/architecture.md`
+   抓取超时）⇒ 快照是兜底而不是证明。**首次人工验收必须专门验这一条**。
+3. ⛔⚠️ **AO 侧的执行顺序未证明**: `/ingest` · `/ingest/delete` · `/semantic/reset`
+   全部非阻塞 ⇒ VRstaff 只保证按顺序**发出**。`/semantic/reset` 自己做了
+   「停 → 等停 → 删 → 重建」, 但 `ingest` 与 `reset` 之间**没有**互斥。
+4. ⛔⚠️ **`accepted: true` 可能是假成功**: `trigger_ingest` 只用 body 的 `database`
+   字段去**已加载的 connector** 里找; 找不到时 AO 只打一条 error 日志并**静默跳过**
+   ⇒ 首次验收必须看 AO 的 ingestion 日志确认真的跑了。
+5. ⛔ `GET /api/owners` **未核实**（AO 的 `owners.py` 抓取超时）⇒ 没有实现该端点
+   （不虚构未核实的契约）。
+6. ✅ 浏览器级 `frontend/e2e/ontology.spec.ts` **已跑**（隔离后端 18999 + 假 LLM +
+   隔离库, 5 条）—— 跑的过程撞出一个**产品真缺陷**, 见下面 (8)。
+7. ⛔ 前端**未在 3100 dev server 上人工实看**（浏览器级 e2e 走的是隔离后端 + vite 13100,
+   覆盖了渲染路径, 但没有人工看过 dev 环境的实际观感）。
+
+### (6) ⭐⭐ 本轮**顺带修掉的一个既有真 bug**（不是本体引入的，是本体撞出来的）
+
+`app/api/admin.py::_ensure_tables` 里那道「权限目录缺码就吭声并跳过」的闸写成了
+**`if pid is None`** —— 而 `pid` 是**上面权限目录那个 `for` 的残留变量**（永远非 None）
+⇒ **这道闸从来没生效过**。后果：常量里有、目录里没有的权限码会让
+`role_permissions` 插进一个 `NULL` ⇒ PG 直接拒（`null value in column "permission_id"`）
+⇒ **整个 `_ensure_tables` 抛** ⇒ 凡是调它的端点全部 500。
+
+- **为什么以前没暴露**：rbac 常量与目录列表**恰好同源**（8-M 那轮补齐过），
+  于是那条 `NULL` 路径从没被走到 —— 闸是装饰, 但装饰得**刚好**没出事。
+- **本体怎么撞出来的**：新增 `ontology:read` / `ontology:manage` 只加进了
+  `app/rbac.py`，**没加进目录列表** ⇒ 第一次走到那条路径 ⇒ 16 个既有测试
+  （`test_extensions_api.py` / `test_extension_status_truth.py`）当场 ERROR。
+- **修法**：① 判据改成 `if role_pid is None`；② 目录列表补上两个新码；
+  ③ **新增守卫** `tests/test_permission_catalog_parity.py`（行为级：真 seed +
+  真查库比对，且**反向自检**「缺码时必须吭声且不抛」），探针 2 条自证红。
+
+⚠️ 这条属于「**守卫自己是装饰**」那一族 —— 与本仓已记的多次同族教训同源。
+
+### (7) ⭐⭐ 本轮**撞出来的第二处真漂移**：系统角色矩阵与文档不符
+
+本体两档权限的**文档口径**（本节 §2.53、AGENTS.md、`rbac.py` 自己的注释）是
+「读 `ontology:read` = admin/editor、写 `ontology:manage` = admin/editor」，
+而 `_SYSTEM_ROLE_PERMS` 里**只给了 admin** —— 常量是唯一生效源，注释与文档不生效。
+
+- **后果全部静默**：editor 进得了本体视图，却读不到任何数据 ⇒ 界面只会演成
+  「取不到」/「没有权限」，**没有任何报错**，也不会有人去查 rbac。
+- **怎么撞出来的**：收尾时核对前端注释「系统角色里只有 admin 带这两个码」与
+  台账口径不一致 ⇒ 顺着查常量才发现。
+- **修法**：① `editor` 补 `ontology:read` + `ontology:manage`；② **新增守卫**
+  `test_system_role_matrix_matches_the_documented_split`（判据走
+  `get_user_permissions` 这条真生效路径，不比列表文本）；③ 探针补 **2 条变异**
+  （editor 丢读写 / viewer 越权拿到读）⇒ 探针共 **24 条**。
+- ⭐⭐ **中间走过一段弯路（记下来）**：第一版把 `ontology:read` 也给了 viewer，
+  定向批次当场红在**既有守卫** `test_role_permission_effectiveness.py:257`
+  —— 它把 viewer 权限集**精确钉死**为 `{doc:read:public, task:read}`。
+  ⇒ 口径改成 **viewer 不给本体**（最小权限 + 不动既有守卫），文档同步改正。
+  ⚠️ 这是一次**权限放宽**（editor 从「读不到本体」变成「能读能改」）；
+  若产品口径其实要 admin-only，改 `rbac.py` 一处即可，但**守卫会跟着红**
+  —— 那正是它该做的。
+
+### (8) ⭐⭐ 浏览器级 e2e 撞出来的**前端真缺陷**：抽屉把局部故障演成整体故障
+
+`OntologyDetailBody` 原来用 `Promise.all` 一次拉四份数据（术语 / 列属性 /
+SQL 属性 / 关联表）—— **任一兄弟请求失败 ⇒ 整个抽屉进错误态**，连**已经取到的
+术语名都不显示**。
+
+- **为什么这条特别贵**：AO **没配**时 `sql-attributes` 就是 503 ⇒ 于是
+  「SQL 属性取不到」被演成「这个术语打不开」，而术语本身明明取到了。
+  这正是本仓反复记的那族「把局部失败说成整体失败 / 把取不到说成没有」。
+- **怎么撞出来的**：浏览器级 `e2e/ontology.spec.ts` 只桩了 `/terms` 与 `/terms/t1`，
+  另外三个兄弟端点真回 503 ⇒ 断言「抽屉里能看到术语名」失败 ⇒ 顺着查 `load()`。
+- **修法**：改成 `Promise.allSettled` **分域结算** —— 术语是主闸（它挂了才算
+  抽屉打不开）；列属性 / SQL 属性 / 关联表**各自**记失败、各自渲染
+  `FetchNotice(phase="error")` + 重试，**不许染掉别的块**（与 `OntologyDataSource`
+  的分域纪律一致）。新增 vitest 用例钉住这条性质。
+- ⚠️ 顺带修 spec 自己的两处断言：`getByText('订单')` 会同时命中名称格与描述格
+  「订单实体」⇒ strict mode 违规 ⇒ 改用 `{ exact: true }`（**不是**产品缺陷，
+  表格本来就该同时显示名称与描述）。

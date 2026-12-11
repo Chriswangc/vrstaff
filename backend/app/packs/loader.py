@@ -38,6 +38,7 @@ from app.packs.models import (
     KnowledgeSpec,
     McpServerDecl,
     Notice,
+    OntologySpec,
     Pack,
     PackErrors,
     PackLoadError,
@@ -342,6 +343,21 @@ def _semantic_errors(data: dict[str, Any]) -> list[FieldError]:
                 )
             )
 
+    # ---- 本体声明：启用就必须给默认连接 ----
+    # ⚠️ 缺 `connection` 的症状是界面上「默认连接」为空, 而"空"与"没配"
+    #   在界面上**长得一样** ⇒ 加载期拦下, 别等到界面上猜。
+    ontology = data.get("ontology") or {}
+    if ontology.get("enabled") is True and not (ontology.get("connection") or "").strip():
+        errors.append(
+            FieldError(
+                field="ontology.connection",
+                message=(
+                    "ontology.enabled=true 时必须给 connection（AO 里的连接名）"
+                    " —— 否则界面上「默认连接」是空的, 与「没配本体」无法区分"
+                ),
+            )
+        )
+
     return errors
 
 
@@ -520,6 +536,11 @@ def _build_pack(data: dict[str, Any], root: Path) -> tuple[Pack | None, list[Fie
 
     welcome = data.get("welcome") or {}
     eval_raw = data.get("eval") or {}
+    ontology_raw = data.get("ontology") or {}
+    ontology = OntologySpec(
+        enabled=bool(ontology_raw.get("enabled", False)),
+        connection=str(ontology_raw.get("connection") or "").strip(),
+    )
 
     pack = Pack(
         id=data.get("id", ""),
@@ -531,6 +552,7 @@ def _build_pack(data: dict[str, Any], root: Path) -> tuple[Pack | None, list[Fie
         suggested_questions=tuple(welcome.get("suggested_questions") or ()),
         knowledge=knowledge,
         safety=safety,
+        ontology=ontology,
         employees=tuple(employees),
         builtin_tools=tuple(tools_raw.get("builtin") or ()),
         mcp_servers=tuple(servers),

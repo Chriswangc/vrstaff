@@ -55,6 +55,11 @@ _SYSTEM_ROLE_PERMS: dict = {
         #   与 task:create 同口径给 editor —— 能建任务的人就能编工作流;
         #   审批权仍然只归 admin（安全属性不变）。
         "workflow:manage",
+        # ⭐ 本体（AO 旁路）的管理权：改术语 / 属性 / rules / tags / zones /
+        #   连接 / 触发生成 / 导入导出。与 workflow:manage 同口径给 editor ——
+        #   本体编辑是**内容维护**，不是审批。
+        "ontology:read",
+        "ontology:manage",
     },
     "editor": {
         "doc:read:public",
@@ -72,10 +77,18 @@ _SYSTEM_ROLE_PERMS: dict = {
         # ⭐ 自定义工作流的管理权（与 task:create 同口径）。
         #   ⚠️ 刻意**不给** action:approve —— 审批权与执行权分离不变。
         "workflow:manage",
+        # ⭐ 本体两档（与 admin 同口径, 见上面 admin 段的说明）:
+        #   本体编辑是**内容维护**不是审批 ⇒ editor 能读也能改。
+        "ontology:read",
+        "ontology:manage",
     },
     "viewer": {
         "doc:read:public",
         "task:read",
+        # ⚠️ 刻意**不给** ontology:read —— 既有守卫
+        #   `tests/test_role_permission_effectiveness.py` 把 viewer 权限集**精确钉死**
+        #   为 {doc:read:public, task:read}; 本体术语是从业务库 schema 推出来的语义层,
+        #   最小权限下不该进只读角色的视野（要放开就改这里 + 同步那条守卫与文档）。
     },
 }
 

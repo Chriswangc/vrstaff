@@ -28,6 +28,7 @@ export type DrawerKind =
   | 'retrieval-config' // 全局配置 (演示档: 模型服务商/检索权重/权限过滤)
   | 'notification'    // 通知中心 (待审批 / 员工动态 / 流式状态)
   | 'employee'        // 员工详情 (办公室工位点开)
+  | 'ontology-detail' // 本体详情 (术语 + 列属性 + SQL 属性)
   | null
 
 export interface DrawerPayload {
@@ -35,6 +36,8 @@ export interface DrawerPayload {
   docId?: string
   /** employee: 哪位员工 */
   employeeId?: string
+  /** ontology-detail: 哪个术语 */
+  ontologyTermId?: string
 }
 
 interface DrawerState {
@@ -64,4 +67,5 @@ export const DRAWER_WIDTHS: Record<Exclude<DrawerKind, null>, string> = {
   'retrieval-config': 'min(320px, 100vw)',
   notification: 'min(320px, 100vw)',
   employee: 'min(480px, 100vw)',
+  'ontology-detail': 'min(560px, 100vw)',
 }

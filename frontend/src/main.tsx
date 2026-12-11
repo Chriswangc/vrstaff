@@ -42,6 +42,8 @@ import './styles/views/app.css'
 // ⭐ 「计划步骤」卡的样式（**共享组件**：任务台 + 员工工作台两处都在用）
 //   ⇒ 功能级样式住 styles/ 顶层（与 office.css 同款），不属于任何一个视图。
 import './styles/plan-steps.css'
+// ⭐ 本体视图的样式层（术语表 / 语义图 / 数据源）—— 同样是功能级样式。
+import './styles/ontology.css'
 import { buildThemeConfig } from './theme/antdTheme'
 
 function Root() {

@@ -756,6 +756,55 @@ cmd_seed() {
     seed_if_needed true
 }
 
+# ---------- 本体（旁路部署的 NVIDIA Auto Ontology）----------
+# ⚠️ **刻意不在 cmd_start 里**：AO 全栈要拉 4.5GB 级镜像、还要 nvapi key，
+#   把它塞进默认启动会让"没配本体的人"每次启动都多等几分钟并多占几个端口。
+#   口径: 旁路 = 用才起。
+# ⚠️ clone 到**仓库外**（$AO_DIR）: AO 是第三方代码，不进 VRstaff 的版本库。
+AO_DIR="${AO_DIR:-$HOME/auto-ontology}"
+
+cmd_ontology() {
+    check_env_tools
+    if ! command -v git >/dev/null 2>&1; then
+        err "需要 git 才能 clone Auto Ontology"
+        exit 1
+    fi
+
+    if [ ! -d "$AO_DIR" ]; then
+        info "clone Auto Ontology 到仓库外: $AO_DIR"
+        git clone --depth 1 https://github.com/NVIDIA/auto-ontology.git "$AO_DIR" || {
+            err "clone 失败（检查网络 / 代理）"
+            exit 1
+        }
+    else
+        info "已存在 AO 目录: $AO_DIR（不自动更新 —— 升级由人决定）"
+    fi
+
+    if [ ! -f "$AO_DIR/.env" ]; then
+        cp "$AO_DIR/.env.example" "$AO_DIR/.env"
+        warn "已生成 $AO_DIR/.env —— 必须填这些才能起来:"
+        warn "  DEFAULT_MODELS_API_KEY（NVIDIA nvapi key）"
+        warn "  AUTH_SECRET / APP_URL / POSTGRES_* / CONNECTION_STRINGS"
+        warn "  AUTO_ONTOLOGY_ADMIN_EMAIL / AUTO_ONTOLOGY_ADMIN_PASSWORD"
+        warn "  AUTO_ONTOLOGY_MCP_PUBLIC_URL"
+        warn "⚠️ 端口冲突: VRstaff 的 PG 在 15432 ⇒ 把 AO 的 POSTGRES_PORT 改成 15433"
+        warn "（详见 docker/ontology/README.md）"
+    fi
+
+    info "启动 Auto Ontology 全栈（前端 :3000 / API :3001 / ingestion :3002）..."
+    (cd "$AO_DIR" && docker compose up -d) || {
+        err "docker compose 启动失败（先看 $AO_DIR/.env 填全没有）"
+        exit 1
+    }
+
+    info "AO 已起。接下来在 backend/.env 配:"
+    info "  AO_BASE_URL=http://localhost:3001"
+    info "  AO_API_TOKEN=<AO 里建的服务账号 API token>"
+    info "  AO_USER_ID=<AO 用户 id，zones 那组端点要它>"
+    info "然后重启后端进程（新路由只在重启后才有）"
+    info "语义编译默认**关** —— 要出术语得在 AO 的 Settings 里打开，或 PUT /api/configurations/semantic-compilation"
+}
+
 cmd_help() {
     cat <<'EOF'
 VRstaff 一键启动脚本 (dev 分支: PostgreSQL/pgvector + 本地 bge-m3)
@@ -768,6 +817,7 @@ VRstaff 一键启动脚本 (dev 分支: PostgreSQL/pgvector + 本地 bge-m3)
   status         查看各服务运行状态
   logs <target>  跟踪日志，target = backend | frontend
   seed           强制重新导入知识图谱 + 向量数据
+  ontology       ⭐ 启动旁路部署的本体（NVIDIA Auto Ontology，**不在默认启动里**）
   help           显示本帮助
 
 首次运行说明:
@@ -782,6 +832,12 @@ VRstaff 一键启动脚本 (dev 分支: PostgreSQL/pgvector + 本地 bge-m3)
   · 业务库 + 向量库(pgvector) + LangGraph 会话记忆(checkpointer) 同在一个 PostgreSQL
   · schema 的唯一真相源是 Alembic —— 启动时会自动跑 `alembic upgrade head`
   · 旧的 Milvus 容器与"内嵌 etcd 自愈"那一套已随向量库退役整体删除
+
+本体（旁路部署，**可选**）:
+  · 本体真相源在 Auto Ontology 自己的 PostgreSQL 里 —— VRstaff 不落库、无新表
+  · `./start.sh ontology` 会把 AO clone 到**仓库外**（$AO_DIR，默认 ~/auto-ontology）
+    并 `docker compose up -d`；**不写进默认启动**，因为它要 4.5GB 镜像 + nvapi key
+  · 详见 docker/ontology/README.md
 EOF
 }
 
@@ -792,6 +848,7 @@ case "${1:-start}" in
     status) cmd_status ;;
     logs)  cmd_logs "${2:-backend}" ;;
     seed)  cmd_seed ;;
+    ontology) cmd_ontology ;;
     help|--help|-h) cmd_help ;;
     *) err "未知命令: $1（查看帮助: ./start.sh help）"; exit 1 ;;
 esac

@@ -383,6 +383,24 @@
         }
       }
     },
+    "ontology": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "这个垂类是否启用本体（旁路部署的 Auto Ontology）。缺省 false。"
+        },
+        "connection": {
+          "type": "string",
+          "minLength": 1,
+          "description": "AO 里默认选中的连接名（= AO 的 database_name）。enabled=true 时必填。"
+        }
+      }
+    },
     "eval": {
       "type": "object",
       "additionalProperties": false,

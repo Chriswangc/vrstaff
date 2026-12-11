@@ -195,6 +195,10 @@ def _ensure_tables():
             # ⭐ 自定义工作流的管理权（与 rbac.py 的常量同源 ——
             #   两处都要有, 否则权限矩阵 UI 里勾了也不生效）。
             ("perm_workflow_manage", "workflow:manage", "管理工作流", "task"),
+            # ⭐ 本体（旁路部署的 Auto Ontology）的读/写两档 —— 与 rbac.py 的常量同源。
+            #   ⚠️ 目录缺码 = 自定义角色配了也拿不到（矩阵 UI 的勾选列表来自这张表）。
+            ("perm_ontology_read", "ontology:read", "查看本体语义层", "ontology"),
+            ("perm_ontology_manage", "ontology:manage", "编辑本体语义层", "ontology"),
         ]
         perm_id_by_code: dict[str, str] = {}
         for pid, code, desc, cat in perms:
@@ -230,7 +234,14 @@ def _ensure_tables():
         ):
             for code in sorted(system_role_permissions(role_name)):
                 role_pid = perm_id_by_code.get(code)
-                if pid is None:
+                # ⭐⭐ 2026-12-11 修：这里原先判的是 `pid is None` —— `pid` 是**上面
+                #   权限目录那个 for 的残留变量**（永远是最后一个权限的 id, 非 None）
+                #   ⇒ 这道「目录缺码就吭声」的闸**从来没生效过** ⇒ 缺码时
+                #   `role_pid` 是 None, 却照样 INSERT ⇒ PG 直接拒
+                #   （`null value in column "permission_id"`）⇒ **整个 _ensure_tables 抛**。
+                #   本体模块新增 `ontology:read` / `ontology:manage` 时第一次撞上它。
+                #   ⚠️ 判据必须落在 `role_pid` 上 —— 判错变量 = 守卫是装饰。
+                if role_pid is None:
                     # ⚠️ 常量里有码、目录表里没有 ⇒ 权限目录与代码常量漂了。
                     #   绝不能静默跳过(少一个权限却什么都不说) —— 吭声。
                     logger.error(

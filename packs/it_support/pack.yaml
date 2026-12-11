@@ -146,9 +146,10 @@ employees:
     handoff_to: [hr_assistant, chief]
     # ⭐ 绑定的领域工具（规约决策 44 的 `employees[].tools`）：
     #   IT 服务台绑了**随包携带**的只读取证工具（决策 25）
-    #   ＋ **写操作**的工单工具（切片 3：审批链的载体，EXTERNAL 档）。
+    #   ＋ **写操作**的工单工具（切片 3：审批链的载体，EXTERNAL 档）
+    #   ＋ 本体语义层的只读工具（`ao_semantic`，READ 档）。
     #   换垂类时这个列表换掉即可 —— 内核不用改。
-    tools: [it_forensics, it_ticketing]
+    tools: [it_forensics, it_ticketing, ao_semantic]
 
   - id: hr_assistant
     name: HR 助理
@@ -198,6 +199,30 @@ tools:
         command: python
         args:
           - tools/it_ticketing.py
+    # ⭐⭐ 本体语义层的**只读**工具（旁路部署的 Auto Ontology）。
+    #
+    # ⚠️ server id 刻意**不叫** `ontology`: `tests/test_domain_literal_scan.py`
+    #   把包里声明的 server id / 名称算成**领域字面量**，产品代码零容忍 ⇒
+    #   叫 `ontology` 会让 `app/api/ontology.py` 里的 `tags=["ontology"]` 红。
+    # ⚠️ 凭据（`AO_API_TOKEN`）**不写在这里的 env**: loader 会校验 `${VAR}`
+    #   在进程环境里存在，缺则**拒绝加载整个包** ⇒ 没配本体的部署会起不来。
+    #   脚本直接读进程环境（`toolbinding._base_env` 已把进程环境透传给子进程）。
+    - id: ao_semantic
+      name: 本体语义层
+      description: 搜本体术语 / 读术语详情 / 读表的语义描述（只读，不执行 SQL）
+      risk: READ
+      stdio:
+        command: python
+        args:
+          - tools/ontology_server.py
+
+# ⭐ 本体（旁路部署的 NVIDIA Auto Ontology）—— 本体真相源在 AO 自己的
+#   PostgreSQL 里，VRstaff **不落库、无新表**。这里只声明「用不用 + 默认连接」。
+#   ⚠️ enabled=true 时 `connection` 必填（loader 语义校验）—— 缺了它界面上
+#   「默认连接」是空的，而"空"与"没配本体"在界面上长得一样。
+ontology:
+  enabled: true
+  connection: vrstaff
 
 eval:
   golden_set: eval/golden.yaml

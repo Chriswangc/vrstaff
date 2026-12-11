@@ -42,6 +42,7 @@ const EXPECTED_VIEWS: View[] = [
   'chat',
   'docs',
   'graph',
+  'ontology',
   // 虚拟员工模块
   'office',
   'chief',
@@ -139,7 +140,7 @@ describe('左栏分组表 (可达性契约)', () => {
     return reachable
   }
 
-  it('⭐⭐ 14 个 view id 一个都可达 —— 左栏静态项 + 动态列表 + 设置区 + 页签深链', () => {
+  it('⭐⭐ 15 个 view id 一个都可达 —— 左栏静态项 + 动态列表 + 设置区 + 页签深链', () => {
     const reachable = reachableViews()
     const missing = EXPECTED_VIEWS.filter((v) => !reachable.has(v))
     expect(missing, `这些视图没有任何入口 ⇒ 死条目: ${missing.join(', ')}`).toEqual([])
@@ -217,11 +218,25 @@ describe('左栏分组表 (可达性契约)', () => {
 
   it('⭐⭐ 知识库有**常驻静态入口**指向主画布「对话检索」(IA-4)', () => {
     // ⚠️ 这条守的是"会话列表为空时, 左栏仍然有一个东西指向当前画布"。
+    // ⭐⭐ 2026-12-10 本体模块: 这一组**多了一条**「本体」入口 ——
+    //   本体进**已有的** knowledge-home 组 (左栏只减不增, 不新开一组),
+    //   所以可达性契约不破 (本体多一个入口, 不是少一个)。
     const home = railGroupsOf('knowledge').find((g) => g.id === 'knowledge-home')
     expect(home, '知识库模块缺少常驻静态入口组 knowledge-home').toBeTruthy()
-    expect(home!.canvas).toEqual(['chat'])
+    expect(home!.canvas).toEqual(['chat', 'ontology'])
     // 它必须是**静态**入口 (不是又一份动态列表)
     expect(home!.list, 'knowledge-home 是静态入口组, 不该带动态列表').toBeUndefined()
+  })
+
+  it('⭐⭐ 本体是**知识库模块**的 rail 型视图 (不新开左栏分组)', () => {
+    expect(VIEWS.ontology.nav).toBe('rail')
+    expect(VIEWS.ontology.module).toBe('knowledge')
+    // ⭐ 它住在**已有的** knowledge-home 组里 ⇒ 左栏不新增分组线
+    expect(railGroupsOf('knowledge').map((g) => g.id)).toEqual([
+      'knowledge-home',
+      'conversations',
+      'documents',
+    ])
   })
 
   it('⭐ docs / graph 是**抽屉型**视图 —— 它们永远不成为画布', () => {

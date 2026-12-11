@@ -40,6 +40,7 @@ import EmployeeWorkspace from './components/EmployeeWorkspace'
 import WorkforceView from './components/WorkforceView'
 import EmployeesPage from './components/pages/EmployeesPage'
 import ChatRetrievalPage from './components/pages/ChatRetrievalPage'
+import OntologyView from './components/OntologyView'
 import OrchestrationPage from './components/pages/OrchestrationPage'
 import ObservabilityPage from './components/pages/ObservabilityPage'
 // ⭐ 懒加载两个重型视图: @ant-design/charts (图表引擎) 与 @antv/g6 (图谱引擎)
@@ -301,6 +302,8 @@ export default function App() {
           >
             {/* ---------- 知识库模块 ---------- */}
             {view === 'chat' && <ChatRetrievalPage />}
+
+            {view === 'ontology' && <OntologyView />}
 
             {/* ---------- 虚拟员工模块 ---------- */}
             {view === 'office' && <VirtualOffice />}

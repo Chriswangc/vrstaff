@@ -99,6 +99,7 @@ VRstaff/
 ./start.sh status             # 查看运行状态
 ./start.sh logs backend       # 跟踪后端日志（frontend 同理）
 ./start.sh seed               # 强制重新导入知识图谱 + 向量数据 + BM25 索引
+./start.sh ontology           # ⭐ 旁路部署的本体（Auto Ontology）—— 不在默认启动里
 
 # Makefile 封装（等价于上述 + 以下）
 make test                     # 全部测试（pytest tests/ 全量 = L0 + L1-L5）
@@ -281,11 +282,42 @@ L0 工业基线(已有)  →  L1 LangChain 筑基  →  L2 生产 RAG  →  L3 L
 - ⚠️⭐ **存储层换实现 ⇒ 每条变异的成本会变 ⇒ CI 分片数会变**：切片 5 迁 PG 后**每条变异实测成本从 9.38s 涨到 32.32s**（每条用例要连真库建表/迁移）⇒ 承重墙 CI 从 **2 片加到 3 片**（`matrix.shard` 3 项 / `@budget shards: 3` / `timeout-minutes` **225**）。⚠️「变异条数没变」≠「CI 预算没变」⇒ 改完存储层**必须**跑 `cd backend && python scripts/dev/ci_timeout_budget.py check`（红在跑变异之前 ⇒ 秒级反馈）。
 - ⛔ **后端全量可能挂在一条单测上**：`tests/actions/test_shell_server.py` 会**真向 LLM 供应商发请求**（审批恢复链 → `run_task` → `worker_step`）⇒ 供应商流不返回就**永久阻塞**。⇒ 复跑时把 `LLM_BASE_URL` 指向**不可达回环端口** + `LLM_MAX_RETRIES=0` + `LLM_TIMEOUT=10`（结论与额度无关）；⚠️ 顺带：**`tests/_llm_http_guard.py` 在本机是瞎的**（openai 3.3.0 走 `httpx2`，而接缝只登记了 `httpx`）⇒ 台账 §2.51(11.6)。
 
+## 本体（旁路部署的 NVIDIA Auto Ontology）
+
+- ⭐ **旁路, 不是内建**: 本体真相源在 AO 自己的 PostgreSQL 里 ⇒ VRstaff **不落本体的库**
+  （无新表 / 无 Alembic 迁移 / 不碰 `dbx`）。AO 已带完整模型与自己的迁移, 再抄一份必然漂,
+  而「两个真相源不一致」**不会报错**。落点：`app/ontology/{client,service,snapshots}.py`
+  + `app/api/ontology.py`（**唯一**出网点与状态码映射口径）。
+- ⭐ **agent 侧走包自带的 stdio MCP server**（`packs/it_support/tools/ontology_server.py`,
+  READ 档, 全经 ActionBus）—— **不加第 7 个内置工具**（本体是领域私有的）。
+  ⚠️ server id 刻意叫 **`ao_semantic`** 而不是 `ontology`: 领域字面量守卫会把包里声明的
+  server id 算成产品代码里禁用的字面量 ⇒ 叫 `ontology` 会让 `tags=["ontology"]` 红。
+- ⭐ **权限两档**: 读 `ontology:read`（admin/editor）/ 写 `ontology:manage`（admin/editor）。
+  ⚠️ **viewer 刻意不给本体**（既有守卫把它的权限集精确钉死为 `{doc:read:public, task:read}`，
+  且本体术语是从业务库 schema 推出来的语义层）。
+- ⭐ **状态码映射**: 未配置 ⇒ 503；连不上 / ≥500 ⇒ 502；⚠️ **AO 的 401/403 也翻成 502**
+  （拒的是我们的服务账号, 不是用户 ⇒ 透传成 403 会让前端把「凭据配错」演成「你没权限」）；
+  其余 4xx **原样透传**。zones 组缺 `AO_USER_ID` ⇒ 503 `ontology_user_id_not_configured`。
+- ⭐ **生成前必先快照**（落 `$VRSTAFF_DATA_DIR/ontology/snapshots`, **文件不是表**）:
+  增量生成前自动落（失败即中止 ⇒ 502, **一次 ingest 都不发**）; 全量重建要二次确认
+  + 必须有**新鲜的**人工快照。⛔ 理由是「重新编译是否覆盖人工编辑」**至今未核实**
+  ⇒ 首次人工验收必须专门验。
+- ⚠️ **已知的上游限制（不在代码里假装解决）**: AO 的 `/ingest` · `/ingest/delete` ·
+  `/semantic/reset` 全部**非阻塞** ⇒ VRstaff 只保证按顺序**发出**;
+  `trigger_ingest` 只用 body 的 `database` 去**已加载的 connector** 里找, 找不到时 AO
+  只打一条 error 日志并**静默跳过** ⇒ 那时 `accepted: true` 是**假成功**。
+- 部署: `./start.sh ontology`（**不进默认启动**）· 详见 `docker/ontology/README.md`。
+- 守卫: `tests/test_ontology_guard.py` + `tests/test_permission_catalog_parity.py`；探针
+  `scripts/dev/probe_ontology_red.py`（**24 条自证红** = 本体 22 + 权限目录 2）。
+  ⚠️ **系统角色矩阵与文档同口径**（读/写都归 admin/editor，viewer 不给）——
+  实施时这里**只给了 admin**，是守卫把它钉住的。
+
 ## 文档地图
 
 | 想找什么 | 去哪 |
 |---|---|
 | 当前架构的**取舍理由**（五条原则 → 代码落点） | `docs/architecture.md` |
+| 本体（旁路 AO）的部署与已知限制 | `docker/ontology/README.md` |
 | 领域词汇（一个概念一个名字） | `CONTEXT.md` + `docs/learning/glossary.md` |
 | **实施台账**（每个切片做了什么、什么还没验） | `docs/baseline/slice1-implementation-status.md` |
 | 守卫清单（守什么、锚在哪） | `docs/baseline/guard-ledger.md` |

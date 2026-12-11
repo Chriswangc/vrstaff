@@ -1,0 +1,35 @@
+# ============================================================
+# Auto Ontology 的 compose override（**可选**）
+# ============================================================
+# 用途: 当 VRstaff 与 AO 在**同一台机器**上时，把 AO 的宿主端口错开，
+#       免得与 VRstaff 已占的端口撞车。
+#
+# 用法（在 AO 目录下）:
+#   docker compose -f docker-compose.yml \
+#                  -f /path/to/VRstaff/docker/ontology/compose.override.yml up -d
+#
+# ⚠️ 首选方案其实是改 AO 的 `.env`（`POSTGRES_PORT=15433`）——
+#   override 只在"不想动 AO 的 .env"时用。
+#   两处都改会互相覆盖 ⇒ **只选一个**。
+#
+# ⚠️ 为什么必须错开 PG: VRstaff 的 PostgreSQL 宿主端口是 **15432**
+#   （容器 `vrstaff-postgres`）。AO 的默认 5432 在多数机器上是空闲的，
+#   但如果你把 VRstaff 的 PG 改成了 5432，这两边就会撞 ——
+#   症状是"AO 起不来 / VRstaff 的库连不上"，而且**看不出是谁占了**。
+
+services:
+  postgres:
+    ports:
+      # 宿主 15433 → 容器 5432（VRstaff 占 15432）
+      - "15433:5432"
+
+  # ⭐ 这两个是 VRstaff 真正要连的服务，端口保持 AO 的默认（3001 / 3002），
+  #   与 backend/.env 的 AO_BASE_URL / AO_INGESTION_URL 对应。
+  #   要改就**同时**改 .env —— 只改一边会出现"404 但看不出为什么"。
+  auto-ontology:
+    ports:
+      - "3001:3001"
+
+  ingestion-service:
+    ports:
+      - "3002:3002"

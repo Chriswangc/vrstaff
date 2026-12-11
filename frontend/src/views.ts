@@ -43,6 +43,7 @@ import {
   MonitorOutlined,
   AuditOutlined,
   TeamOutlined,
+  PartitionOutlined,
 } from '@ant-design/icons'
 
 /** 侧栏宽度 (px)。改这里即可, 见上方注释。 */
@@ -62,6 +63,7 @@ export type View =
   | 'tasks'          // 虚拟员工 · 画布(深链): 任务台 (编排页的一个页签)
   | 'dashboard'      // 虚拟员工 · 画布(深链): 概览大盘 (观测页页签)
   | 'graph'          // 知识库 · 抽屉: 知识图谱 (70vw 宽抽屉)
+  | 'ontology'       // 知识库 · 画布: 本体 (术语表 / 图谱 / 数据源)
   | 'extensions'     // 设置区: 拓展
   | 'admin'          // 设置区: 管理 (admin 角色)
 
@@ -125,6 +127,17 @@ export const VIEWS: Record<View, ViewDef> = {
     icon: ApartmentOutlined,
     nav: 'drawer',
     module: 'knowledge',
+  },
+  ontology: {
+    // ⭐ 2026-12-10 本体模块: 知识库的**第三个常驻入口** ——
+    //   本体 (术语 / 图谱 / 数据源) 是 AO 旁路部署的语义层, 与「对话检索」
+    //   「文档」同属知识库。它进**已有的** knowledge-home 组, 不新开一组
+    //   (左栏只减不增)。
+    label: '本体',
+    icon: PartitionOutlined,
+    nav: 'rail',
+    module: 'knowledge',
+    title: '本体 · 术语与语义图谱',
   },
 
   // ---------- 虚拟员工模块 ----------
@@ -262,7 +275,9 @@ export const RAIL_GROUPS: RailGroupDef[] = [
   //   ⇒ 给它一个**常驻静态入口**; 「会话」组退成它下面的历史列表。
   //   ⚠️ 可达性契约不破: `chat` 同时出现在静态项与 LIST_VIEWS.conversations
   //      里 ⇒ 可达集合(去重后)仍然**恰好 14 个 view id**。
-  { id: 'knowledge-home', module: 'knowledge', title: '知识库', canvas: ['chat'] },
+  // ⭐⭐ 2026-12-10 本体模块: 本体进**这个已有的组** (不新开一组) ——
+  //   左栏只减不增: 再开一个「本体」组会让知识库模块多出一条分组线。
+  { id: 'knowledge-home', module: 'knowledge', title: '知识库', canvas: ['chat', 'ontology'] },
   { id: 'conversations', module: 'knowledge', title: '会话', list: 'conversations' },
   { id: 'documents', module: 'knowledge', title: '文档', list: 'documents' },
   // ---------- 虚拟员工 ----------
@@ -311,6 +326,7 @@ export const DRAWER_LABELS: Record<string, string> = {
   'retrieval-config': '检索配置',
   notification: '通知',
   employee: '员工详情',
+  'ontology-detail': '本体详情',
 }
 
 /**

@@ -19,6 +19,7 @@
  *   chat         → 模块[知识库] (对话是知识库的默认画布)
  *   docs         → 模块[知识库] → 文档组 → 文档管理      ⇒ 右抽屉
  *   graph        → 模块[知识库] → 文档组 → 知识图谱      ⇒ 70vw 右抽屉
+ *   ontology     → 模块[知识库] → 知识库组 → 本体        (2026-12-10 本体模块)
  *   office       → 模块[虚拟员工] → 工位组 → 办公室场景
  *   chief        → 模块[虚拟员工] → 工位组 → 主管
  *   employees    → 模块[虚拟员工] → 工位组 → 全部员工
@@ -127,6 +128,11 @@ export async function gotoView(page: Page, view: string): Promise<void> {
     case 'graph':
       await gotoModule(page, 'knowledge')
       await clickWhenReady(page, 'rail-graph')
+      return
+    // ⭐ 2026-12-10 本体模块: 本体是**左栏静态条目** (与「对话检索」同组)
+    case 'ontology':
+      await gotoModule(page, 'knowledge')
+      await clickWhenReady(page, 'rail-view-ontology')
       return
 
     // ---------- 虚拟员工模块 ----------

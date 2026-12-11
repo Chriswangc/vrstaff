@@ -224,6 +224,28 @@ export const FETCH_STATE_CONSUMERS: FetchStateConsumer[] = [
     label: '管理页 · 自主运行开关区',
     kind: 'error',
   },
+  {
+    // ⭐ 2026-12-10 本体模块: 本体是 AO 的**旁路服务** ⇒ 「AO 没配 / 不可达」
+    //   是常态, 不是异常 ⇒ 这三处必须明说「取不到」, 不许说成「没有术语」。
+    file: 'components/OntologyView.tsx',
+    label: '本体 · 术语表与状态条',
+    kind: 'error',
+  },
+  {
+    file: 'components/OntologyGraph.tsx',
+    label: '本体 · 语义图',
+    kind: 'error',
+  },
+  {
+    file: 'components/OntologyDataSource.tsx',
+    label: '本体 · 数据源（连接 / 快照 / 分区）',
+    kind: 'error',
+  },
+  {
+    file: 'components/OntologyDetailBody.tsx',
+    label: '本体详情抽屉 · 术语正文',
+    kind: 'error',
+  },
 ]
 
 /**

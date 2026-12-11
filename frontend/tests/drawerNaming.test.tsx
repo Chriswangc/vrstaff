@@ -57,8 +57,16 @@ beforeEach(() => {
 describe('抽屉目的地的名字只有一个出处 (PRD F-11)', () => {
   it('⭐⭐⭐ 注册表里有这个目的地的名字', () => {
     expect(DRAWER_LABELS['retrieval-config']).toBeTruthy()
-    // 5 种抽屉 kind 都有名字 (抽屉家族不允许有"没名字"的那一种)
-    for (const kind of ['document', 'graph', 'retrieval-config', 'notification', 'employee']) {
+    // 6 种抽屉 kind 都有名字 (抽屉家族不允许有"没名字"的那一种)
+    // ⭐⭐ 2026-12-10 本体模块: 新增第 6 种 `ontology-detail` ⇒ 同步登记。
+    for (const kind of [
+      'document',
+      'graph',
+      'retrieval-config',
+      'notification',
+      'employee',
+      'ontology-detail',
+    ]) {
       expect(DRAWER_LABELS[kind], `${kind} 没有名字`).toBeTruthy()
     }
   })

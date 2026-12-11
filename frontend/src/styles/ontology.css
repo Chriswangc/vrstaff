@@ -1,0 +1,330 @@
+/* ============================================================
+   ontology.css — 本体视图的样式层 (2026-12-10)
+
+   ⭐ 纪律 (与本仓其它样式层同款):
+     · 只放**类**, 不放色值 —— 色值一律走 tokens.css 的 token;
+     · 间距走 --space-* 刻度; 行高走 --leading-*; 字号走 --text-*;
+       圆角走 --radius-*; 动效走 --motion-* / --loop-*;
+     · 每个类名都**被某个组件用上** (deadCssClassGuard)，
+       每个组件里的类名都在这里**有规则** (orphanClassGuard)。
+
+   ⭐ 为什么另起一个文件 (而不是塞进 styles/views/knowledge.css):
+     本体是**一个独立的画布**, 它的类名全带 `ontology-` 前缀 ⇒
+     与知识图谱 / 文档两套样式不会串 (cssFileSemantics: 一个类名只住一处)。
+
+   ⚠️ 画布底色与网格线的色值来自 tokens.css 的 --ontology-* 一族
+      (canvas 消费方读不到 var(), 但**样式层**读得到 ⇒ 网格线用 token)。
+   ============================================================ */
+
+/* ---------- 画布容器 ---------- */
+.ontology-view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--page-padding);
+  height: 100%;
+  overflow-y: auto;
+  background: var(--bg-app);
+}
+
+.ontology-tabs {
+  flex: 1;
+  min-height: 0;
+}
+
+/* ---------- 状态条 ---------- */
+.ontology-status-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border-default);
+  border-left: 3px solid var(--ontology-accent);
+  border-radius: var(--radius-lg);
+  background: var(--bg-subtle);
+  box-shadow: var(--shadow-xs);
+}
+
+/* ---------- 术语页 ---------- */
+.ontology-terms {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.ontology-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.ontology-filter-input {
+  width: 240px;
+}
+
+.ontology-check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.ontology-count {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  color: var(--text-tertiary);
+}
+
+/* ---------- 口径说明 (前端过滤 / 前端筛选) ---------- */
+.ontology-hint {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+  color: var(--text-tertiary);
+}
+
+/* ---------- 通用小件 ---------- */
+.ontology-muted {
+  font-size: var(--text-sm);
+  color: var(--text-tertiary);
+}
+
+.ontology-mono {
+  font-family: var(--font-mono);
+  font-size: var(--text-table);
+  color: var(--text-secondary);
+}
+
+.ontology-note {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--bg-hover);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+  color: var(--text-secondary);
+}
+
+.ontology-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* ---------- 面板 (详情 / 数据源共用) ---------- */
+.ontology-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  background: var(--bg-subtle);
+  box-shadow: var(--shadow-xs);
+}
+
+.ontology-panel-head {
+  font-size: var(--text-md);
+  font-weight: var(--weight-display);
+  line-height: var(--leading-display);
+  color: var(--text-primary);
+  border-bottom: 1px solid var(--border-subtle);
+  padding-bottom: var(--space-2);
+}
+
+.ontology-datasource,
+.ontology-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* ---------- 详情抽屉正文 ---------- */
+.ontology-detail-name {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-display);
+  line-height: var(--leading-display);
+  color: var(--text-primary);
+}
+
+.ontology-detail-desc {
+  font-size: var(--text-base);
+  line-height: var(--leading-body);
+  color: var(--text-secondary);
+}
+
+.ontology-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.ontology-table-list,
+.ontology-zone-list {
+  margin: 0;
+  padding-left: var(--space-6);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+  color: var(--text-secondary);
+}
+
+.ontology-table-item,
+.ontology-zone-item {
+  margin-bottom: var(--space-1);
+}
+
+/* ---------- 数据源 · 语义编译 ---------- */
+.ontology-generation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.ontology-rebuild {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.ontology-rebuild-input {
+  width: 240px;
+}
+
+.ontology-rebuild-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+/* ---------- 数据源 · 连接表单 ---------- */
+.ontology-connection-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.ontology-connection-input {
+  width: 200px;
+}
+
+.ontology-connection-input-narrow {
+  width: 96px;
+}
+
+/* ---------- 图谱 (科幻感来自网格 + 扫描线 + 细环, 不靠改底色) ---------- */
+.ontology-graph {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.ontology-graph-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.ontology-graph-stats {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  color: var(--text-tertiary);
+}
+
+.ontology-graph-mode {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.ontology-graph-loading {
+  padding: var(--space-8);
+  text-align: center;
+  font-size: var(--text-sm);
+  color: var(--text-tertiary);
+}
+
+.ontology-graph-canvas {
+  position: relative;
+  min-height: 420px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xl);
+  background-color: var(--bg-subtle);
+  background-image:
+    linear-gradient(var(--ontology-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--ontology-grid) 1px, transparent 1px);
+  background-size: var(--space-8) var(--space-8);
+  box-shadow: var(--ontology-ring);
+  overflow: hidden;
+}
+
+/* 扫描线: 慢到不刺眼 (6s 一轮), 且只覆盖画布、不拦交互 */
+.ontology-graph-canvas::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    var(--ontology-accent-soft) 50%,
+    transparent 100%
+  );
+  animation: ontology-scan var(--loop-ontology-scan) var(--ease-out-expo) infinite;
+}
+
+@keyframes ontology-scan {
+  0% {
+    transform: translateY(-40%);
+  }
+  100% {
+    transform: translateY(40%);
+  }
+}
+
+/* ---------- 窄屏两档 (全站刻度: 768 / 480 —— 与 JS 的 NARROW_BREAKPOINT 同值) ---------- */
+@media (max-width: 768px) {
+  .ontology-view {
+    padding: var(--space-4);
+  }
+  .ontology-filter-input,
+  .ontology-rebuild-input,
+  .ontology-connection-input {
+    width: 100%;
+  }
+  .ontology-graph-canvas {
+    min-height: 320px;
+  }
+}
+
+@media (max-width: 480px) {
+  .ontology-view {
+    padding: var(--space-3);
+  }
+  .ontology-status-bar {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .ontology-connection-input-narrow {
+    width: 100%;
+  }
+}
+
+/* ---------- reduced-motion: 一律静止 (保留静态终态) ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .ontology-graph-canvas::after {
+    animation: none;
+    transform: translateY(0);
+  }
+}

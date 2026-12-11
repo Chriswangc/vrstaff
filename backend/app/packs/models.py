@@ -227,6 +227,33 @@ class KnowledgeSpec:
 
 
 # ============================================================
+# 本体（旁路部署的 Auto Ontology）
+# ============================================================
+
+
+@dataclass(frozen=True)
+class OntologySpec:
+    """包对**本体**的声明。
+
+    ⚠️ 本体真相源**不在 VRstaff**（旁路部署的 NVIDIA Auto Ontology 自己的
+    PostgreSQL）⇒ 这里只声明「这个垂类用不用本体、默认选中哪个连接」,
+    没有任何本体的数据模型。
+
+    读取方：
+    · `app/api/ontology.py`（`GET /api/ontology/status` 下发 `enabled` /
+      `default_connection`）
+    · `app/ontology/service.py`（状态聚合）
+
+    ⚠️ `enabled=true` 时 `connection` **必填**（loader 的语义校验拦）——
+      缺了它, 界面上「默认连接」是空的, 而"空"与"没配"在界面上长得一样。
+    """
+
+    enabled: bool = False
+    #: AO 里默认选中的连接名（= AO 的 `database_name`）。空 = 不预选。
+    connection: str = ""
+
+
+# ============================================================
 # 顶层
 # ============================================================
 
@@ -251,6 +278,8 @@ class Pack:
     suggested_questions: tuple[str, ...] = ()
     knowledge: KnowledgeSpec = field(default_factory=KnowledgeSpec)
     safety: SafetySpec = field(default_factory=SafetySpec)
+    #: 本体声明（缺省 = 这个垂类不用本体）
+    ontology: OntologySpec = field(default_factory=OntologySpec)
     employees: tuple[Employee, ...] = ()
     builtin_tools: tuple[str, ...] = ()
     mcp_servers: tuple[McpServerDecl, ...] = ()

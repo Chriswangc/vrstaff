@@ -76,6 +76,39 @@
 ⚠️ 三个「唯一出口」不许混淆：**答案**只从 `safety` 出；**副作用**只从 ActionBus 出；
 **任务状态**只从纯函数状态机出。
 
+### 2.1 本体（旁路部署的 NVIDIA Auto Ontology）
+
+⭐ **旁路, 不是内建**: 本体的真相源在 AO 自己的 PostgreSQL 里。VRstaff **不落本体的库** ——
+无新表、无 Alembic 迁移、不碰 `dbx`。VRstaff 只是「REST 代理 + 权限闸 + 生成前快照兜底」。
+理由: AO 已经带完整的术语 / SQL 属性 / rules / tags / zones 模型与自己的迁移, 再抄一份进
+VRstaff 必然漂 —— 而「两个真相源不一致」这种错**不会报错**。
+
+```
+前端 OntologyView / OntologyDetailBody（抽屉正文）
+  └─ api/ontology.py   ← 权限两档 ontology:read / ontology:manage + 状态码映射（唯一口径 _translate）
+       └─ ontology/service.py  ← 有副作用的那几件：生成单飞 / 重建三道闸 / 快照兜底
+            ├─ ontology/client.py   ← 唯一出网点（stdlib urllib，可注入 transport ⇒ 自动化全打桩）
+            └─ ontology/snapshots.py← 文件快照落 $VRSTAFF_DATA_DIR/ontology/snapshots
+       └─ agent 侧：packs/it_support/tools/ontology_server.py（stdio MCP，READ 档，走 ActionBus）
+```
+
+三条不变量（守卫 `tests/test_ontology_guard.py` + 探针 `probe_ontology_red.py`）：
+
+1. **不落库 / 不加内置工具** —— 本体是领域私有的 ⇒ 只能随包携带（server id `ao_semantic`，
+   ⚠️ 刻意不叫 `ontology`：它会成为领域字面量，让 `app/api/ontology.py` 里的
+   `tags=["ontology"]` 红）。
+2. **生成前必先快照** —— ⚠️⚠️「重新编译是否覆盖人工编辑」至今**未核实**（AO 的
+   `docs/architecture.md` 抓取超时）⇒ 触发生成是一个**可能毁掉人工编辑且没有任何报错**的动作。
+   增量生成前自动落快照（失败即中止 ⇒ 502 `ontology_snapshot_failed`）；
+   全量重建要二次确认 + 必须有**新鲜的**人工快照（`AO_REBUILD_SNAPSHOT_TTL_S`）。
+3. **AO 拒的是我们的凭据, 不是用户** —— AO 的 401/403 一律翻成 **502**；
+   透传成 403 会让前端把「凭据配错」演成「你没权限」。其余 4xx（400/404/409/422）**原样透传**。
+
+⚠️ 已知的上游限制（**不在代码里假装解决**，首次人工验收必须专门验）：
+AO 的 `/ingest` · `/ingest/delete` · `/semantic/reset` 全部非阻塞 ⇒ VRstaff 只能保证按顺序**发出**，
+不能保证 AO 侧按顺序**执行**；`trigger_ingest` 只用 body 的 `database` 字段去已加载的 connector
+里找 ⇒ 找不到时 AO 只打一条 error 日志并**静默跳过**，那时 `accepted: true` 是**假成功**。
+
 ---
 
 ## 三、存储层与运行时数据根（2026-10-20，**先读这一节再动数据目录/启动脚本**）

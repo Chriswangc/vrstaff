@@ -862,6 +862,7 @@ from app.api import autonomy as autonomy_api
 from app.api import chat, conversation, documents, feedback, graph
 from app.api import dashboard as dashboard_api
 from app.api import extensions as extensions_api
+from app.api import ontology as ontology_api
 from app.api import profile as profile_api
 from app.api import settings as settings_api
 from app.api import tasks as tasks_api
@@ -884,6 +885,9 @@ app.include_router(traces_api.router)
 app.include_router(tasks_api.router)
 # ⭐ 自定义工作流（用户自己编的步骤清单 → 指派给某个 agent 任务执行）
 app.include_router(workflows_api.router)
+# ⭐ 本体（旁路部署的 Auto Ontology）—— VRstaff 侧只是 REST 代理 + 权限闸 +
+#   快照兜底, **不落库、无新表**（真相源在 AO 自己的 PostgreSQL）。
+app.include_router(ontology_api.router)
 # 空态展示文案（欢迎语 + 快捷推荐词）—— 领域文案由 DomainProfile 下发,
 # 前端不再持有 IT 专用措辞。放在最后注册, 与业务 router 无耦合。
 app.include_router(profile_api.router)

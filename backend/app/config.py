@@ -471,6 +471,33 @@ class Settings(BaseSettings):
     #     → 更硬的一条: D: 是 USB 外接盘，读它会挂住 ⇒ 任何回落到这两个字段
     #       的代码路径都会**挂死**而不是报错。
 
+    # ========== 本体（NVIDIA Auto Ontology 旁路部署）==========
+    # ⭐ 架构口径：**旁路部署**。本体真相源在 AO 自己的 PostgreSQL 里，
+    #   VRstaff **不落库、无新表、无 Alembic 迁移** —— VRstaff 只是一层
+    #   REST 代理 + 权限闸 + 快照兜底。理由：AO 已经带完整的术语/属性/rules/
+    #   tags/zones 模型与自己的迁移，再抄一份进 VRstaff 必然漂。
+    #
+    # ⚠️ 这三个字段**一个都不能写进仓库**（`AO_API_TOKEN` 是服务账号凭据）：
+    #   只从 `backend/.env` / 进程环境注入；`app/ontology/client.py` 读到的值
+    #   **不进日志、不进异常信息、不进前端回显**。
+    AO_BASE_URL: str = ""
+    #: AO 的 ingestion 服务（:3002，**无鉴权**）。留空 = 用 `AO_BASE_URL` 的
+    #: 同主机 + 3002 端口推导（见 `app/ontology/client.py::ingestion_base`）。
+    AO_INGESTION_URL: str = ""
+    AO_API_TOKEN: str = ""
+    #: AO 用户 id —— zones 的 `uid` / `created_by` / `admin_uid` 都要它。
+    #: ⚠️ 未配置时 zones 那组端点**明确报错**（503 + hint），不静默失败。
+    AO_USER_ID: str = ""
+    #: 单次 AO 调用的墙钟预算（秒）。AO 不可达时**到点就放弃** ——
+    #: 没有这道闸，一个挂死的上游能把请求线程拖到分钟级。
+    AO_TIMEOUT_S: float = 30.0
+    #: 全量重建要求「先导出的快照」的新鲜度窗口（秒）。
+    #: 超过窗口的快照不足以兜底「重新编译可能覆盖人工编辑」这个未核实的风险
+    #: ⇒ 409 `rebuild_requires_snapshot`。
+    AO_REBUILD_SNAPSHOT_TTL_S: float = 3600.0
+    #: 快照保留份数（超出后从最旧开始删）。快照是文件不是库表 ⇒ 不占 PG。
+    AO_SNAPSHOT_KEEP: int = 20
+
     # ========== 上传文档目录 ==========
     UPLOAD_DIR: str = "D:/vrstaff-data/uploads"
 
