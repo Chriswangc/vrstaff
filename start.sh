@@ -760,25 +760,24 @@ cmd_seed() {
 # ⚠️ **刻意不在 cmd_start 里**：AO 全栈要拉 4.5GB 级镜像、还要 nvapi key，
 #   把它塞进默认启动会让"没配本体的人"每次启动都多等几分钟并多占几个端口。
 #   口径: 旁路 = 用才起。
-# ⚠️ clone 到**仓库外**（$AO_DIR）: AO 是第三方代码，不进 VRstaff 的版本库。
-AO_DIR="${AO_DIR:-$HOME/auto-ontology}"
+# ⭐ 2026-12-11 起 AO 以**快照**形式收编进 monorepo（`vendor/auto-ontology`），
+#   不再 clone 到仓库外。**旁路指的是"服务旁路"**（AO 自带 PG/前端/向量库，
+#   VRstaff 只做 REST 代理），不是"代码在仓库外"。
+#   ⚠️ 快照**没有上游 git 历史**；升级 = 重新下 tarball 覆盖（见 docker/ontology/README.md）。
+#   ⚠️ 仍然可以用 `AO_DIR=/别处/auto-ontology ./start.sh ontology` 指到外部副本。
+AO_DIR="${AO_DIR:-$ROOT/vendor/auto-ontology}"
 
 cmd_ontology() {
     check_env_tools
-    if ! command -v git >/dev/null 2>&1; then
-        err "需要 git 才能 clone Auto Ontology"
-        exit 1
-    fi
 
     if [ ! -d "$AO_DIR" ]; then
-        info "clone Auto Ontology 到仓库外: $AO_DIR"
-        git clone --depth 1 https://github.com/NVIDIA/auto-ontology.git "$AO_DIR" || {
-            err "clone 失败（检查网络 / 代理）"
-            exit 1
-        }
-    else
-        info "已存在 AO 目录: $AO_DIR（不自动更新 —— 升级由人决定）"
+        err "找不到 AO 目录: $AO_DIR"
+        err "  · 仓库内快照应为 $ROOT/vendor/auto-ontology（monorepo 收编, 2026-12-11）"
+        err "  · 若被误删: git checkout -- vendor/auto-ontology"
+        err "  · 或用外部副本: AO_DIR=/你的/auto-ontology ./start.sh ontology"
+        exit 1
     fi
+    info "使用 AO 目录: $AO_DIR（快照，不自动更新 —— 升级由人决定）"
 
     if [ ! -f "$AO_DIR/.env" ]; then
         cp "$AO_DIR/.env.example" "$AO_DIR/.env"
@@ -835,8 +834,10 @@ VRstaff 一键启动脚本 (dev 分支: PostgreSQL/pgvector + 本地 bge-m3)
 
 本体（旁路部署，**可选**）:
   · 本体真相源在 Auto Ontology 自己的 PostgreSQL 里 —— VRstaff 不落库、无新表
-  · `./start.sh ontology` 会把 AO clone 到**仓库外**（$AO_DIR，默认 ~/auto-ontology）
-    并 `docker compose up -d`；**不写进默认启动**，因为它要 4.5GB 镜像 + nvapi key
+  · AO 代码以**快照**收编在仓库内 `vendor/auto-ontology`（2026-12-11, 无上游 git 历史）
+  · `./start.sh ontology` 用它 `docker compose up -d`；**不写进默认启动**，
+    因为它要 4.5GB 镜像 + nvapi key
+  · 升级 AO = 重新下 tarball 覆盖（见 docker/ontology/README.md）
   · 详见 docker/ontology/README.md
 EOF
 }

@@ -12,15 +12,48 @@ AO 已经带了完整的术语 / SQL 属性 / rules / tags / zones 模型、自�
 
 所以口径是：**AO 是本体，VRstaff 是它的使用者与守门人。**
 
+⚠️ **「旁路」指的是服务旁路，不是代码在仓库外**：2026-12-11 起 AO 以**快照**形式
+收编进 monorepo（`vendor/auto-ontology/`，Apache-2.0，上游 `NVIDIA/auto-ontology`
+`main`，约 23 MB / 1512 个文件，**无上游 git 历史**）。
+
 ## 起停
 
 ```bash
-./start.sh ontology        # clone 到仓库外（$AO_DIR，默认 ~/auto-ontology）+ docker compose up -d
-docker compose -f ~/auto-ontology/docker-compose.yml down    # 停
+./start.sh ontology        # 用仓库内 vendor/auto-ontology 起 docker compose
+cd vendor/auto-ontology && docker compose down    # 停
+# 想用外部副本：AO_DIR=/你的/auto-ontology ./start.sh ontology
 ```
 
 ⚠️ **刻意不进默认启动**：AO 全栈要拉 GB 级镜像、还要 NVIDIA nvapi key，
 把它塞进 `./start.sh` 会让没配本体的人每次启动都多等几分钟、多占几个端口。
+
+## 升级 AO（快照没有上游历史）
+
+```bash
+# 1) 下 tarball（github.com 的 git 协议在本机被重置过，tarball 走 codeload 是通的）
+curl -L -o ao.tar.gz https://codeload.github.com/NVIDIA/auto-ontology/tar.gz/refs/heads/main
+# 2) 覆盖（保留你本地改过的 vendor/auto-ontology/.env）
+tar -xzf ao.tar.gz && rsync -a --delete auto-ontology-main/ vendor/auto-ontology/ \
+  --exclude .env
+# 3) ⚠️ 必做：复核 VRstaff 根 .gitignore 有没有又吃掉 AO 的源码目录
+git status --porcelain --ignored=matching -- vendor | grep '^!!'
+# 4) ⚠️ 必做：重跑仓库级凭据扫描（上游新增的夹具/示例值会变成新的命中）
+cd backend && python scripts/dev/scan_secrets.py
+```
+
+⚠️ **凭据扫描与 vendor 的关系**（2026-12-11 收编时定的口径）：仓库级扫描的范围是
+「git 会提交的文件」，所以 AO 快照里的**上游测试夹具 / 示例默认值**会命中。
+处理方式是 `backend/scripts/dev/scan_secrets.py` 里的**精确豁免清单**
+（路径 × 形状 × 键名，**不是**整目录不扫），由 `tests/test_config_security.py` 钉住
+「豁免只许在 `vendor/`」「每条豁免必须仍然需要」「非豁免路径照样要抓」。
+升级后扫描器若报新的命中：先判断它是假值（加豁免 + 写理由）还是真凭据（**别提交**）。
+
+⚠️⚠️ **收编时踩到的坑（必须记住）**：VRstaff **根** `.gitignore` 里按**目录名**匹配的
+`evidence/`（第 65 行）与 `ENV/`（第 34 行，Windows 大小写不敏感）会**静默吃掉** AO 的
+真实源码 —— `auto_ontology/retrieval/evidence/reference.py`（含测试）与
+`frontend/app/api/connections/env/route.ts`（一个 API 路由）。直接 `git add` 会提交一个
+**缺件的 AO**，**没有任何报错**。已用 `vendor/.gitignore` 的两条反忽略规则救回；
+升级 AO 后若上游新增同名目录，**必须**再跑一次上面第 3 步复核。
 
 ## 端口（与 VRstaff 的冲突面）
 

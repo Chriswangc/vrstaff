@@ -1,0 +1,23 @@
+# ============================================================
+# vendor/.gitignore — 只作用于 `vendor/` 的**反忽略**规则
+# ============================================================
+#
+# ⭐⭐ 为什么需要这个文件（2026-12-11 实测，monorepo 收编 AO 时撞出来的）:
+#   VRstaff **根** `.gitignore` 里有两条按**目录名**匹配的规则:
+#     · 第 65 行 `evidence/`
+#     · 第 34 行 `ENV/`（Windows 上大小写不敏感 ⇒ 也匹配 `env/`）
+#   它们本来是为 VRstaff 自己的产物目录写的, 但 gitignore 的目录名模式**不分层级**
+#   ⇒ 会把 AO（NVIDIA Auto Ontology）里的**真实源码**一起静默吃掉:
+#     · `auto_ontology/retrieval/evidence/reference.py`（+ `__init__.py` + 它的测试）
+#     · `frontend/app/api/connections/env/route.ts`（一个 Next.js API 路由）
+#   ⇒ 直接 `git add vendor/auto-ontology` 会提交一个**缺件的 AO**, 而且**没有任何报错**
+#     （与本仓反复记的「静默丢文件 / 守卫自己是装饰」同族）。
+#
+# ⭐ 修法: 在**更深的**这一层把这两个目录重新纳入（更深的 .gitignore 优先级更高）,
+#   规则**只写这两个路径**, 不放开别的 `evidence/` / `env/` 目录。
+#
+# ⚠️ 若将来升级 AO 版本, 出现新的同名目录被吃掉, 这里要跟着加 —— 加完用
+#   `git check-ignore -v <路径>` 复核（不要凭感觉）。
+
+!auto-ontology/auto_ontology/retrieval/evidence/
+!auto-ontology/frontend/app/api/connections/env/

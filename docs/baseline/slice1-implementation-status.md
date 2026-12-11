@@ -5107,3 +5107,108 @@ SQL 属性 / 关联表）—— **任一兄弟请求失败 ⇒ 整个抽屉进�
 - ⚠️ 顺带修 spec 自己的两处断言：`getByText('订单')` 会同时命中名称格与描述格
   「订单实体」⇒ strict mode 违规 ⇒ 改用 `{ exact: true }`（**不是**产品缺陷，
   表格本来就该同时显示名称与描述）。
+
+---
+
+## 2.54 ⭐ 2026-12-11 第三十五轮：**AO 源码收编进 monorepo**（快照，无上游历史）
+
+### (1) 决策与口径
+
+- ⭐ **形式 = 快照**：`vendor/auto-ontology/`（上游 `NVIDIA/auto-ontology` · `main` ·
+  Apache-2.0 · **1512 文件 / 约 23 MB** · **没有上游 git 历史**）。
+  - **为什么不 subtree / submodule**：本机 `github.com` 的 **git 协议被重置**
+    （`git clone` ⇒ `Recv failure: Connection was reset`），只有 `codeload.github.com`
+    的 tarball 通；且 subtree 会把上游整套历史灌进本仓。
+  - **代价**：不能 `git log` 追上游变更、不能 diff 上游 ⇒ 升级只能整包覆盖
+    （本地改动会被冲掉，`.env` 除外）。
+- ⭐ **「旁路」口径澄清**：旁路 = **服务旁路**（AO 自带 PG / 前端 / 向量库，VRstaff 只做
+  REST 代理 + 权限闸 + 快照兜底），**不是**「代码在仓库外」。§2.53 的「VRstaff 不落本体的库」
+  一条**完全不变**（无新表 / 无 Alembic 迁移 / 不碰 `dbx`）。
+- ⭐ **`start.sh ontology` 改用仓库内副本**：`AO_DIR="${AO_DIR:-$ROOT/vendor/auto-ontology}"`，
+  **删掉 clone 分支** —— 找不到目录就报错并给两条出路（`git checkout -- vendor/auto-ontology`
+  或 `AO_DIR=/别处/auto-ontology ./start.sh ontology`）。**不自动更新** ⇒ 升级由人决定。
+
+### (2) ⚠️⚠️ 收编时踩到的坑：根 `.gitignore` 会**静默**吃掉 AO 的真实源码
+
+VRstaff **根** `.gitignore` 里按**目录名**匹配的两条规则会吃掉 AO 源码：
+
+| 规则 | 位置 | 吃掉的 AO 文件 |
+|---|---|---|
+| `evidence/` | 第 65 行 | `auto_ontology/retrieval/evidence/{__init__,reference}.py` + `evidence/tests/**`（**含测试**） |
+| `ENV/` | 第 34 行（Windows 大小写不敏感） | `frontend/app/api/connections/env/route.ts`（**一个 API 路由**） |
+
+- **为什么这条特别贵**：直接 `git add vendor/` 会提交一个**缺件的 AO**，**没有任何报错**；
+  等到真跑起来才会以「模块找不到 / 路由 404」的形式爆出来。
+- **修法**：新增 `vendor/.gitignore` 两条**反忽略**规则；并用
+  `git check-ignore -v` + `git status --porcelain --ignored=matching -- vendor` 复核。
+  当前只剩 `vendor/auto-ontology/.cursor/` 与 `.vscode/` 被忽略（编辑器配置，**刻意不收**）。
+- ⚠️ **升级 AO 后必须再复核一次**（上游若新增同名目录会再次静默丢失）⇒ 已写进
+  `docker/ontology/README.md` 的升级流程第 3 步。
+
+### (3) 落地文件
+
+| 层 | 文件 |
+|---|---|
+| 快照 | `vendor/auto-ontology/`（1512 文件；保留上游 `LICENSE` / `THIRD_PARTY_NOTICES.md` / `OPEN_SOURCE_NOTICE*` / `SECURITY.md`） |
+| 忽略兜底 | `vendor/.gitignore`（两条反忽略规则） |
+| 启动 | `start.sh`（`AO_DIR` 默认值 + `cmd_ontology` 去掉 clone + `cmd_help` 本体段改写） |
+| 文档 | `docker/ontology/README.md`（口径澄清 / 起停 / 升级流程 / 忽略坑）；`AGENTS.md` 本体章节（快照 + 升级 + 忽略复核） |
+
+### (4) 凭据扫描结论（**区分「已验证」与「需要人工操作」**）
+
+- ✅ **已验证：暂存的 1512 个文件里没有真实凭据**。命中的全是占位 / 示例：
+  - `vendor/auto-ontology/.env.example`：`nvapi-your-api-key-here` / `change-me` /
+    `autoontologypassword123` / `myverylongsecret123`（上游公开的示例默认值）；
+  - 测试夹具里的 `AKIAIOSFODNN7EXAMPLE`（AWS 官方示例 key）与**假私钥块**
+    （只有 PEM 头 + `abc+/=` / `secret` 这类桩内容，**没有**真实密钥体）;
+  - 仓库里**只有** `.env.example`，**没有** `.env`。
+  - 用户的 nvapi key 与 AO 服务账号 API token 仍只在 `backend/.env`（未进仓库、未进日志）。
+- ⚠️ **需要人工注意（不是泄露，是弱默认值）**：`./start.sh ontology` 在缺 `.env` 时会
+  **复制 `.env.example` 并继续 `docker compose up -d`** ⇒ 若不逐项替换，AO 会带着上游公开的
+  `AUTH_SECRET=myverylongsecret123` + `AUTO_ONTOLOGY_ADMIN_PASSWORD=autoontologypassword123`
+  跑起来（当前只 `warn`，**不拦**）。**本轮没有改这个行为**（不擅自扩范围）⇒
+  要么人工把 `.env` 填全，要么后续加一道「占位值未替换就拒绝启动」的闸。
+
+### (5) ⛔ 本轮**未验证**的（skip ≠ 通过）
+
+1. ⛔ **快照一次都没真跑过** —— `vendor/auto-ontology` 上的 `docker compose up -d` 从未执行
+   （§2.53 的真 AO 联调仍缺 nvapi key 与 AO 服务账号 token）。
+2. ⛔ **升级路径未实测** —— README 里那套「tarball + `rsync -a --delete` + 忽略复核」是照着写的。
+3. ⛔ **无上游历史** ⇒ 上面 (1) 的代价属实：无法追上游变更、无法 diff。
+4. ⚠️ **生成物反映整棵工作树**（含并行会话未提交的 `backend/tests` 改动）⇒ 单独检出本提交时
+   文档 / 基线守卫会红（与切片 5 同类的已知代价）。
+
+### (6) ⭐⭐ 收编撞出的第二处冲突：仓库级凭据守卫怎么对待第三方快照
+
+收编后跑 `python backend/scripts/dev/scan_secrets.py`（**守卫与 CI security-audit 共用的
+同一份实现**）⇒ **9 条命中**：4 个上游测试夹具 / UI 占位里的假私钥块、4 条
+`vendor/auto-ontology/.env.example` 的示例默认值、以及 1 条**我自己写进台账的**私钥头字面量
+（已改写措辞，不在仓库里留这个形状）。
+
+- **为什么不能「整目录不扫」**：范围是「git 会提交的文件」，把 `vendor/` 排除掉 ⇒
+  以后 vendor 里真躺进一枚 key，守卫**永远绿**。而且「整目录排除」与「精确豁免 8 条」
+  在扫描结果上**完全一样**（都是 0 条）⇒ 光看结果分不出这两种实现。
+- **口径（用户 2026-12-11 选定）= 精确豁免**：`scripts/dev/scan_secrets.py` 新增
+  `VENDOR_EXEMPTIONS` —— **(路径, 形状, 键名) 三元组**，`.env.example` 按**键名**豁免
+  （同一文件里新增的其它凭据键照样会被抓）。
+- **三条纪律由守卫钉住**（`tests/test_config_security.py` T11，探针
+  `scripts/dev/probe_secret_scan_vendor_red.py`）：
+  ① 豁免只许落在 `vendor/` 下（不许借它豁免我们自己的代码）；
+  ② 每条豁免必须**仍然需要**（不带豁免重扫该文件必须真的产生那条命中）⇒ 过期即红；
+  ③ vendor 里**非豁免路径 / 非豁免键名**的真形状仍要被抓（这一条正是「整目录排除」
+  与「精确豁免」的判别式）；外加一条**全仓扫描必须真的干净**的断言。
+- ⚠️ **豁免的是「别把它当泄露」，不是「它安全」**：那 4 条弱默认值会被
+  `./start.sh ontology` 复制成真 `.env`（见上面 (4) 的「需要人工注意」）。
+- ⚠️ **升级 AO 后必须重跑扫描器**：上游新增的夹具会变成新的命中
+  （要么加豁免并写明理由，要么它就是真凭据）⇒ 已写进 `docker/ontology/README.md` 升级流程。
+
+### (7) 守卫复跑（实测）
+
+| 项 | 结果 |
+|---|---|
+| 定向批次 13 个守卫文件（含本体 4 + 权限目录/角色 + 依赖契约 + 文档/基线/行尾 + 凭据 + 领域字面量 + 脚本编码） | **152 passed / 0 failed**（173 s） |
+| `scripts/dev/probe_secret_scan_vendor_red.py` | **6/6 自证红**（基线三条先绿；扫描器按字节还原并校验） |
+| `python scripts/dev/scan_secrets.py`（全仓，CI 同一条路径） | `OK: no secret-shaped strings found in tracked files` |
+| 生成物 `readme_test_counts --check` / `measure_slice4_final --check` | 一致（后端用例 3756 → **3759**，行 84855 → **84945**） |
+| `ruff check`（扫描器 / 探针 / 守卫） | 全绿 |
+| ⛔ `probe_ontology_red.py`（24 条） | **本轮未重跑**（本体产品代码本轮零改动；上一轮 24/24） |

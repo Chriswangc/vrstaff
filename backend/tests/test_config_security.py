@@ -182,6 +182,9 @@ def test_no_leaked_key_anywhere_in_repo():
     `deliverables/engineering-assurance/code-review-vrstaff-2026-09-20.md`
     与 `review_results.json` 里, 上一版完全看不见。这就是"守卫覆盖不到
     真实泄露点"的样本。
+
+    ⚠️ **这一条刻意不走豁免机制**：那枚已泄露的 Key 无论出现在哪（哪怕在 vendor 快照里）
+    都必须报 —— 豁免清单只服务于「形状像但确认是假值」的命中。
     """
     offenders = []
     for rel, content in _iter_repo_text_files():
@@ -203,14 +206,17 @@ def test_no_high_entropy_key_anywhere_in_repo():
 
     与 T4 互补: T4 靠指纹认"那枚" Key, T5 认"任何 key 形状"。
     明确的占位/桩(sk-test- / sk-your- / sk-placeholder- ...)不算。
+
+    ⭐ 2026-12-11（AO 快照收编）：判据改为走 `find_in_content`（**单一实现**）——
+    原来这里自己遍历 + 自己跑正则，与扫描器是**两套逻辑**：豁免清单只作用于扫描器，
+    于是同一份仓库在扫描器里干净、在守卫里仍红。两套实现必然漂移，这正是本仓反复记的坑。
     """
-    offenders = []
-    for rel, content in _iter_repo_text_files():
-        for match in _HIGH_ENTROPY.finditer(content):
-            token = match.group(0)
-            if _is_placeholder(token):
-                continue
-            offenders.append(f"{rel}: {token[:12]}...")
+    offenders = [
+        f"{f.path}: {f.preview}..."
+        for rel, content in _iter_repo_text_files()
+        for f in find_in_content(content, rel)
+        if f.kind == "high_entropy"
+    ]
     assert not offenders, (
         f"以下文件包含疑似真实 API Key 的高熵 sk- 字符串: {offenders}"
     )
@@ -221,15 +227,19 @@ def test_no_other_credential_shapes_anywhere_in_repo():
 
     这几类的历史泄露事件远多于 sk- 系, 而旧扫描(只认 sk-)完全看不见。
     形状定义在 scripts/dev/scan_secrets.py::EXTRA_SHAPES, 与 CI 共用。
+
+    ⭐ 2026-12-11：同样改为走 `find_in_content`（单一实现）——
+    vendor 快照的**精确豁免**只对扫描器生效时，这条守卫会与 CI 口径分裂。
+    豁免本身的纪律由下面 T11 三条钉住（豁免只许在 vendor/ · 必须仍然需要 ·
+    非豁免路径照样要抓）。
     """
-    offenders = []
-    for rel, content in _iter_repo_text_files():
-        for kind, pattern in EXTRA_SHAPES:
-            for match in pattern.finditer(content):
-                token = match.group(0)
-                if _is_placeholder(token):
-                    continue
-                offenders.append(f"{rel}: {kind}")
+    shape_kinds = {kind for kind, _ in EXTRA_SHAPES}
+    offenders = [
+        f"{f.path}: {f.kind}"
+        for rel, content in _iter_repo_text_files()
+        for f in find_in_content(content, rel)
+        if f.kind in shape_kinds
+    ]
     assert not offenders, (
         f"以下文件包含疑似真实凭据({', '.join(k for k, _ in EXTRA_SHAPES)}): {offenders}"
     )
@@ -415,4 +425,86 @@ def test_scan_scope_reaches_tracked_files_in_a_real_git_repo(tmp_path, monkeypat
     findings = find_in_content((repo / "leaked.txt").read_text(encoding="utf-8"), "leaked.txt")
     assert any(f.kind == "high_entropy" for f in findings), (
         "已跟踪文件里的合成 key 没被抓到 —— 高熵扫描没接上扫描范围, 守卫永远绿"
+    )
+
+
+# ============================================================
+# T11: 第三方快照（vendor/）的**精确豁免**纪律（2026-12-11，AO 收编）
+# ============================================================
+#
+# 背景：AO 快照收编进 monorepo 后，仓库级扫描撞上上游自己的测试夹具（假私钥块）
+# 与 `.env.example` 的示例默认值。这些**不是**真凭据，但形状扫描不认识「上下文」。
+#
+# ⚠️ 这里守的是**豁免本身**——豁免是最容易被悄悄放宽成「整目录不扫」的地方，
+# 而那种放宽**不会报错**：vendor 里以后真躺进一枚 key，守卫会永远绿。
+
+
+def test_vendor_exemptions_stay_inside_vendor_and_are_still_needed():
+    """豁免清单必须：① 只落在 `vendor/` ② 每条都**仍然需要**。
+
+    ② 是防「过期豁免」：上游改了夹具、命中没了，豁免却还挂着 ⇒ 那条豁免
+    就成了没人看的白名单。判据 = 不带豁免重扫该文件，必须真的产生那条命中。
+    """
+    exemptions = scan_secrets.VENDOR_EXEMPTIONS
+    assert exemptions, (
+        "豁免清单空了 —— 要么 vendor 里已经没有命中（那就该删掉这段机制），"
+        "要么有人把清单清空了（等于把 vendor 变成不扫的目录）"
+    )
+
+    for ex in exemptions:
+        assert ex.path.startswith(scan_secrets.VENDOR_PREFIX), (
+            f"豁免 {ex.path} 不在 {scan_secrets.VENDOR_PREFIX} 下 —— "
+            "精确豁免只许给第三方快照用，不许借它豁免我们自己的代码"
+        )
+        path = REPO_ROOT / ex.path
+        assert path.is_file(), f"豁免指向的文件不存在: {ex.path}（快照被删/被改名？）"
+
+        raw = scan_secrets.find_in_content(
+            path.read_text(encoding="utf-8"), ex.path, ignore_exemptions=True
+        )
+        matched = [
+            f
+            for f in raw
+            if f.kind == ex.kind and (ex.key is None or f.preview.startswith(f"{ex.key}="))
+        ]
+        assert matched, (
+            f"豁免已过期: {ex.path} 不再产生 {ex.kind}"
+            + (f"（键 {ex.key}）" if ex.key else "")
+            + " ⇒ 删掉这条豁免，别让它变成没人看的白名单"
+        )
+
+
+def test_vendor_is_still_scanned_for_real_credential_shapes():
+    """⭐ 豁免必须是**精确**的：vendor 里非豁免路径 / 非豁免键名的真形状仍要被抓。
+
+    没有这一条，「把 vendor 整目录排除」与「精确豁免 8 条」在扫描结果上
+    **完全一样**（都是 0 条）—— 守卫就分不出这两种实现。
+    """
+    pem_header = "-----BEGIN " + "PRIVATE KEY-----\nMIIB\n"
+    cases = [
+        # 非豁免路径上的私钥块（豁免只覆盖 4 个已知夹具）
+        ("vendor/auto-ontology/auto_ontology/connectors/bigquery.py", pem_header, "private_key"),
+        ("vendor/auto-ontology/auto_ontology/connectors/bigquery.py", "AKIA" + "ABCDEFGHIJKLMNOP", "aws_access_key"),
+        ("vendor/auto-ontology/auto_ontology/utils/llm_invoke.py", "key = sk-" + "A1b2C3d4E5f6G7h8I9j0K2", "high_entropy"),
+        # ⭐ 同一个 `.env.example` 里**不在豁免键名单**上的凭据键照样要抓
+        ("vendor/auto-ontology/.env.example", "NEW_SECRET_KEY=realsecretvalue123\n", "env_credential"),
+    ]
+    for rel_path, content, expected_kind in cases:
+        kinds = {f.kind for f in scan_secrets.find_in_content(content, rel_path)}
+        assert expected_kind in kinds, (
+            f"{rel_path} 里的 {expected_kind} 形状没被抓到（扫到: {sorted(kinds)}）—— "
+            "豁免被放宽了：vendor 里的真凭据会永远扫不到"
+        )
+
+
+def test_repo_scan_is_clean_with_vendor_exemptions():
+    """⭐ 全仓扫描（CI security-audit 用的就是这条路径）在豁免之后必须**真的干净**。
+
+    这是唯一一条**全形状 + 全范围**的断言：既证明豁免清单覆盖全了，
+    也证明扫描器没在别处悄悄报红（否则 CI 会红，而本地守卫看不见）。
+    """
+    findings = scan_secrets.scan_repo(REPO_ROOT)
+    assert not findings, (
+        "全仓扫描仍有命中（豁免清单没覆盖全，或出现了新的真凭据）:\n"
+        + "\n".join(f"  - {f}" for f in findings[:20])
     )

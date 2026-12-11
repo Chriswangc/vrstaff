@@ -306,7 +306,12 @@ L0 工业基线(已有)  →  L1 LangChain 筑基  →  L2 生产 RAG  →  L3 L
   `/semantic/reset` 全部**非阻塞** ⇒ VRstaff 只保证按顺序**发出**;
   `trigger_ingest` 只用 body 的 `database` 去**已加载的 connector** 里找, 找不到时 AO
   只打一条 error 日志并**静默跳过** ⇒ 那时 `accepted: true` 是**假成功**。
-- 部署: `./start.sh ontology`（**不进默认启动**）· 详见 `docker/ontology/README.md`。
+- ⭐ **AO 源码以快照收编在仓库内** `vendor/auto-ontology`（上游 `NVIDIA/auto-ontology`
+  `main` · Apache-2.0 · **无上游 git 历史**）⇒ 「旁路」= **服务旁路**, 不是代码在仓库外。
+  升级 = 重新下 tarball 覆盖; ⚠️ 覆盖后**必须**复核忽略规则（根 `.gitignore` 的 `evidence/`
+  与 `ENV/` 会**静默**吃掉 AO 真实源码, `vendor/.gitignore` 有反忽略兜底）。
+- 部署: `./start.sh ontology`（**不进默认启动**; 默认读 `vendor/auto-ontology`,
+  可用 `AO_DIR=` 指向外部副本）· 详见 `docker/ontology/README.md`。
 - 守卫: `tests/test_ontology_guard.py` + `tests/test_permission_catalog_parity.py`；探针
   `scripts/dev/probe_ontology_red.py`（**24 条自证红** = 本体 22 + 权限目录 2）。
   ⚠️ **系统角色矩阵与文档同口径**（读/写都归 admin/editor，viewer 不给）——

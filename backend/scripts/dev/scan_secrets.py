@@ -183,6 +183,108 @@ class Finding(NamedTuple):
         return f"{self.kind}: {self.path}: {self.preview}..."
 
 
+class Exemption(NamedTuple):
+    """一条**精确**豁免：(路径, 形状, 键名)。"""
+
+    path: str  # 仓库相对路径（posix 分隔符）
+    kind: str  # Finding.kind
+    key: str | None  # `env_credential` 的键名；形状类为 None（= 该文件该形状整条豁免）
+    reason: str  # 为什么它是假值（写给后来人看，不写值本身）
+
+
+#: ⭐ 第三方快照（`vendor/`）里**已人工核实为假值**的命中 —— 精确豁免清单。
+#:
+#: 背景（2026-12-11，AO 快照收编进 monorepo）：本扫描器的范围是「git 会提交的文件」，
+#: 第三方快照一进来就会撞上**上游自己的测试夹具 / 示例默认值**。这些不是真凭据，
+#: 但形状扫描不认识「上下文」⇒ 只能**精确**豁免。
+#:
+#: ⚠️ **不许**把 `vendor/` 整目录排除：那等于以后 vendor 里的真凭据永远扫不到。
+#: 三条纪律由 `tests/test_config_security.py` 钉住（探针 `probe_secret_scan_vendor_red.py`）：
+#:   ① 豁免只许落在 `vendor/` 下 —— 不许借它豁免我们自己的代码；
+#:   ② 每条豁免必须**仍然需要**（该文件确实还产生这条命中）⇒ 过期即红，强制清理；
+#:   ③ 豁免是 (路径, 形状, 键名) 三元组 —— `.env.example` 按**键名**豁免，
+#:      同一文件里新增的其它凭据键照样会被抓。
+#:
+#: ⚠️ 升级 AO 快照后**必须**重跑 `python backend/scripts/dev/scan_secrets.py`：
+#: 上游新增的夹具会变成新的命中（要么加豁免并写明理由，要么它就是真凭据）。
+VENDOR_EXEMPTIONS: tuple[Exemption, ...] = (
+    # —— 上游测试夹具 / UI 占位串里的假私钥块（body 是 `abc+/=` / `secret` 这类桩）——
+    Exemption(
+        "vendor/auto-ontology/auto_ontology/connectors/tests/test_bigquery.py",
+        "private_key",
+        None,
+        "上游 BigQuery 连接器测试夹具里的假私钥块",
+    ),
+    Exemption(
+        "vendor/auto-ontology/auto_ontology/connectors/tests/test_connection_string_factory.py",
+        "private_key",
+        None,
+        "上游连接串工厂测试里的假私钥块",
+    ),
+    Exemption(
+        "vendor/auto-ontology/auto_ontology/server/connections/tests/test_service.py",
+        "private_key",
+        None,
+        "上游连接服务测试里的假私钥块",
+    ),
+    Exemption(
+        "vendor/auto-ontology/frontend/enums/connection.ts",
+        "private_key",
+        None,
+        "上游前端表单的私钥**占位提示**（placeholder，不是值）",
+    ),
+    # —— 上游 `.env.example` 的示例默认值（**弱默认值**，不是真凭据）——
+    # ⚠️ 它们有实际风险：`./start.sh ontology` 会把 .env.example 复制成真 .env 并继续启动
+    #   ⇒ 不逐项替换就会带着公开的弱密钥跑起来。风险已记在台账 §2.54(4) 与
+    #   `docker/ontology/README.md`；这里豁免的只是「扫描器别把它当泄露」，不是「它安全」。
+    Exemption(
+        "vendor/auto-ontology/.env.example",
+        "env_credential",
+        "POSTGRES_PASSWORD",
+        "上游示例默认值（change-me 形态）",
+    ),
+    Exemption(
+        "vendor/auto-ontology/.env.example",
+        "env_credential",
+        "PGADMIN_PASSWORD",
+        "上游示例默认值（change-me 形态）",
+    ),
+    Exemption(
+        "vendor/auto-ontology/.env.example",
+        "env_credential",
+        "AUTO_ONTOLOGY_ADMIN_PASSWORD",
+        "上游示例默认值（弱默认值，start.sh 会复制成真 .env ⇒ 见台账 §2.54(4)）",
+    ),
+    Exemption(
+        "vendor/auto-ontology/.env.example",
+        "env_credential",
+        "AUTH_SECRET",
+        "上游示例默认值（弱默认值，start.sh 会复制成真 .env ⇒ 见台账 §2.54(4)）",
+    ),
+)
+
+#: 豁免只许落在第三方快照里（守卫会钉住这条前缀）
+VENDOR_PREFIX = "vendor/"
+
+
+def _is_exempt(finding: Finding) -> bool:
+    """这条 finding 是否命中精确豁免清单。"""
+    for ex in VENDOR_EXEMPTIONS:
+        if ex.path != finding.path or ex.kind != finding.kind:
+            continue
+        if ex.key is None:
+            return True
+        # env_credential 的 preview 形如 `KEY=<redacted>`
+        if finding.preview.startswith(f"{ex.key}="):
+            return True
+    return False
+
+
+def apply_exemptions(findings: list[Finding]) -> list[Finding]:
+    """滤掉精确豁免清单里的命中（其余一条不少）。"""
+    return [f for f in findings if not _is_exempt(f)]
+
+
 def fingerprint(text: str) -> str:
     """文本的 SHA-256 指纹（十六进制）。"""
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
@@ -259,8 +361,14 @@ def iter_repo_files(root: Path) -> Iterator[tuple[str, str]]:
         yield rel.replace(os.sep, "/"), content
 
 
-def find_in_content(content: str, rel_path: str) -> list[Finding]:
-    """在单份内容里找可疑字符串。"""
+def find_in_content(
+    content: str, rel_path: str, *, ignore_exemptions: bool = False
+) -> list[Finding]:
+    """在单份内容里找可疑字符串。
+
+    ⭐ `ignore_exemptions=True` 只给**守卫自检**用（「这条豁免是否仍然需要」），
+    业务与 CI 一律走默认口径（豁免生效）。
+    """
     findings: list[Finding] = []
     known_leak_tokens: set[str] = set()
 
@@ -288,7 +396,9 @@ def find_in_content(content: str, rel_path: str) -> list[Finding]:
     # 环境模板的结构规则（凭据键名 / 实例标识）—— 与形状、长度无关
     findings.extend(find_env_template_findings(content, rel_path))
 
-    return findings
+    if ignore_exemptions:
+        return findings
+    return apply_exemptions(findings)
 
 
 def scan_repo(root: Path | None = None) -> list[Finding]:
