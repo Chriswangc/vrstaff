@@ -148,10 +148,16 @@
   --info: var(--brand);
 
   /* ---------- 字体 ----------
-     中文: 思源黑体 (Noto Sans SC Variable, unicode-range 子集按需加载);
-     拉丁/数字: Inter Variable; 等宽: JetBrains Mono (Trace/审计/Shell)。 */
-  --font-display: 'Inter Variable', 'Noto Sans SC Variable', -apple-system,
-                  BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+     标题: 衬线 (Georgia / 中文宋体) —— macOS Vibrancy 的排版三轨之一;
+     正文: 思源黑体 (Noto Sans SC Variable, unicode-range 子集按需加载)
+           + Inter Variable (拉丁/数字);
+     等宽: JetBrains Mono (Trace/审计/Shell)。
+     ⭐ 2026-12-13: display 从黑体改衬线。规范的 Self-Check 第 5 条是
+        "Serif headings, sans-serif body" —— 标题与正文靠**字族**分层,
+        而不是靠把黑体一路加粗加大 (那是模板化界面的通病)。
+        中文落 Songti SC / SimSun, 只给标题档 (--font-display),
+        正文/表格/按钮仍是黑体, 小字号宋体的可读性问题不出现。 */
+  --font-display: Georgia, 'Times New Roman', 'Songti SC', 'SimSun', 'Noto Serif SC', serif;
   --font-body: 'Inter Variable', 'Noto Sans SC Variable', -apple-system, BlinkMacSystemFont,
                'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --font-mono: 'JetBrains Mono Variable', 'Fira Code', 'Cascadia Code', Consolas, monospace;
@@ -160,7 +166,10 @@
      ⚠️ 中文标题字重封顶 600: 浅底上 700 的中文字面偏重发硬。 */
   --weight-display: 600;
   --weight-body: 450;
-  --tracking-display: -0.02em;
+  /* ⭐ 2026-12-13: 标题改衬线后字距归零 —— -0.02em 的黑体压缩字距
+     用在宋体/Georgia 上会把笔画挤在一起, 衬线标题靠字族与字号分层,
+     不靠负字距"显得紧凑"。 */
+  --tracking-display: 0;
   /* ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-b): 删掉 --tracking-body (0) ——
      全仓零引用 (没有"正文字距"档, 正文一律不设字距)。 */
   /* ⭐ 2026-11-19 批次 UX-v2: 行高按 TEAM.md §3 前端美观第 2 条收敛
@@ -217,20 +226,27 @@
   /* ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-b): 删掉 --card-padding ——
      全仓零引用 (卡片留白一律走 --space-* 刻度)。 */
 
-  /* ---------- 圆角 (2026-10-29 放宽: 4/6/8/8 → 6/8/12/16) ----------
-     ⭐ 跟 ChatGPT 桌面端一致: 控件 8px / 卡片 12px / 大面板 16px。
-        之前卡片只有 8px, 密集表格里显得"硬"; 放宽后层级靠圆角自己说话。 */
+  /* ---------- 圆角 ----------
+     ⭐ 2026-12-13 按 Vibrancy "Rounded corners max rounded-xl, never rounded-full"
+        把档位从 6/8/12/16 收成 **2/6/8/12**:
+        · 小徽章 6px / 控件·按钮·输入框 8px / 卡片·面板·浮层 12px;
+        · 原 --radius-xl(16px) 档退役 —— 它超出规范的圆角上限,
+          且 16px 与 12px 在面板上的差别不足以单开一档 (引用已并入 lg);
+        · --radius-full 只保留给**功能正圆** (滚动条滑块),
+          胶囊形容器一律不许再用它 —— 满屏胶囊是界面"模板味"的来源。 */
   --radius-xs: 2px;
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 12px;
-  --radius-xl: 16px;
   --radius-full: 9999px;
 
-  /* ---------- 投影: 冷黑低透明, 只给浮层与浮起卡片 ---------- */
+  /* ---------- 投影: 收敛到 2px 量级 ----------
+     ⭐ 2026-12-13 按 Vibrancy 的 "No shadows larger than 2px" 收敛:
+        深度由三层实色明度 + 1px 发丝边承担, 投影只剩一层极浅的贴合阴影,
+        不再用 12px/40px 的大散射把卡片"托起来"。 */
   --shadow-xs: 0 1px 2px rgba(16, 24, 40, 0.05);
-  --shadow-sm: 0 1px 3px rgba(16, 24, 40, 0.06), 0 1px 2px rgba(16, 24, 40, 0.04);
-  --shadow-md: 0 4px 12px -2px rgba(16, 24, 40, 0.08), 0 2px 4px -2px rgba(16, 24, 40, 0.04);
+  --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.06);
+  --shadow-md: 0 2px 8px rgba(16, 24, 40, 0.06);
   /* ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-b): 删掉 --shadow-lg / --shadow-xl ——
      全仓零引用 (浮层用 --shadow-diffusion, 卡片用 --shadow-sm/--shadow-md)。 */
 
@@ -274,13 +290,12 @@
        "这是本体视图, 不是知识图谱"。它不借用知识图谱的蓝紫, 也不借用品牌灰。
      ⚠️ canvas 消费方 (G6) **不解析 var()** ⇒ 这些值必须保持字面量。 */
   --ontology-accent: #0F6E8C;
-  --ontology-accent-soft: rgba(15, 110, 140, 0.12);
   --ontology-node-fill: #FFFFFF;
   --ontology-node-fill-alt: #E9F2F6;
   --ontology-edge: #7FA9BC;
-  /* 辉光**环** (不是霓虹晕): 本体画布外圈一道细环, 与全站 4 档状态辉光分开 */
-  --ontology-ring: 0 0 0 3px rgba(15, 110, 140, 0.16);
-  /* 画布网格线的浓度 (科幻感来自网格 + 扫描线, 不靠改底色) */
+  /* 1px 描边环 (2026-12-13: 原 3px 光晕按 Vibrancy "NO glow" 收敛) */
+  --ontology-ring: 0 0 0 1px rgba(15, 110, 140, 0.16);
+  /* 画布网格线浓度: 层级靠网格密度与明度, 不靠扫过画布的渐变光带 */
   --ontology-grid: rgba(15, 110, 140, 0.07);
 
   /* ---------- 图表分类色板 (G2/AntV) ----------
@@ -383,10 +398,7 @@
   --loop-caret: 1.1s;     /* 光标闪烁 */
   --loop-shimmer: 1.4s;   /* 骨架微光 */
   --loop-scroll: 1.8s;    /* 办公室代码滚动 */
-  --loop-pulse: 2.2s;     /* 头像脉冲 */
-  --loop-breathe: 2.4s;   /* 在线状态呼吸 / 办公徽标呼吸 */
   --loop-steam: 2.6s;     /* 咖啡蒸汽升腾 */
-  --loop-ontology-scan: 6s; /* 本体画布的扫描线 (慢到不刺眼) */
 
   /* ---------- 交错 / 流动的**延迟步长** ---------- */
   --stagger-step: 40ms;   /* 交错入场: 每张卡片错开一档 */
@@ -396,15 +408,19 @@
         写成字面量 0s 会被当成漏网的时长 ⇒ 给它一个名字, 意图写在名字里。 */
   --motion-instant: 0s;
 
-  /* ---------- 辉光: 仅状态编码, 紧环非霓虹晕 (全站只有 4 个位置) ---------- */
-  --glow-live: 0 0 0 3px rgba(4, 120, 87, 0.18);
-  --glow-running: 0 0 0 3px rgba(22, 58, 74, 0.22);
-  --glow-pending: 0 0 0 3px rgba(180, 83, 9, 0.20);
-  --glow-danger: 0 0 0 3px rgba(209, 96, 74, 0.22);
+  /* ---------- 状态环: 1px 描边环, 不是辉光 ----------
+     ⭐ 2026-12-13 按 Vibrancy 的 "NO glow effects" 把 3px 半透明光晕收成
+        1px 实色环 —— 状态仍由**颜色**表达, 只是不再向外发光。
+        环等价于一圈 border, 与全站 1px 哲学一致。 */
+  --glow-live: 0 0 0 1px var(--success);
+  --glow-running: 0 0 0 1px var(--brand);
+  --glow-pending: 0 0 0 1px var(--warning);
+  --glow-danger: 0 0 0 1px var(--risk-warn);
 
-  /* ---------- 浮层材质 (只给真正的浮层) ---------- */
-  --shadow-diffusion: 0 16px 40px -16px rgba(16, 24, 40, 0.18),
-                      0 2px 6px -2px rgba(16, 24, 40, 0.08);
+  /* ---------- 浮层材质 (只给真正的浮层) ----------
+     ⭐ 2026-12-13 收敛: 40px 大散射 → 2px 贴合阴影 (规范 shadow 上限)。
+        浮层的"浮起"由实色面 + 1px 发丝边 + 这一层浅影承担。 */
+  --shadow-diffusion: 0 2px 8px rgba(16, 24, 40, 0.12);
 
   /* ---------- Vibrancy 材质 (2026-12-12 · macOS Vibrancy 语法转译) ----------
      ⭐ 参考的"三层深度 + 半透明模糊 + 1px 发丝边 + 200ms 颜色过渡"在这套
@@ -461,40 +477,14 @@ body {
   text-spacing-trim: space-first;
 }
 
-/* ---------- Vibrancy 环境底层 ----------
-   ⭐⭐ 为什么需要它: 模糊只能放大"底下已有的东西"。此前把 blur 写在
-      FAB / 输入框上, 底下是 --bg-app 纯色 ⇒ 只剩一层发雾的灰, 于是
-      2026-12-09 把玻璃拟态整个删掉了。这次先给外壳一个**极低对比**的
-      中性冷灰明度起伏作为"桌面"(等价于 macOS 壁纸), 材质层才读得出通透。
-   ⚠️ 三条硬约束:
-      ① 只用 --bg-canvas / --bg-active 派生, 无色相、不引入新颜色;
-      ② 渐变末端用同色 0% 混合而非裸 transparent —— 裸透明的插值路径
-         经过黑色会留一圈灰边 (chat.css 的渐隐遮罩踩过这个坑);
-      ③ 固定层 + pointer-events:none, 不参与命中测试, 不随内容滚动。
-      #root 抬到 z-index 1 ⇒ 环境底只在**透明的外壳面板**处透出,
-      内容区仍由 .fe-content-fill 的不透明底色承载 ⇒ 正文可读性不变。 */
-body::before {
-  content: '';
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  background:
-    radial-gradient(circle at 8% 4%, var(--bg-canvas) 0%,
-      color-mix(in srgb, var(--bg-app) 0%, transparent) 40%),
-    /* 左栏中段这道冷灰暗场是"通透感"的来源: 玻璃层模糊它之后会读到
-       柔和的明度过渡, 而不是一块发白的纯色 (2026-12-12 实拍校正)。 */
-    radial-gradient(circle at 24% 62%, var(--bg-active) 0%,
-      color-mix(in srgb, var(--bg-app) 0%, transparent) 50%),
-    radial-gradient(circle at 80% 8%, var(--bg-canvas) 0%,
-      color-mix(in srgb, var(--bg-app) 0%, transparent) 55%);
-  opacity: 0.72;
-}
-
-#root {
-  position: relative;
-  z-index: 1;
-}
+/* ---------- 底层: 实色, 无渐变 ----------
+   ⭐⭐ 2026-12-13 按 macOS Vibrancy 的 Absolute Rules 收掉此前(12-12)加的
+      radial-gradient 环境底 —— 规范第一条就是 "NO gradients on any element",
+      层次由**三层实色明度**承担, 不由光斑承担。
+      那一层原本是为了让 blur 有东西可透; 但规范自身的做法就是
+      「实色底 + 半透明面板 + blur」( sidebar: bg-deep/80 + backdrop-blur-xl ),
+      透出的是均匀底色, 不需要人造光斑。光斑正是界面"AI 味"的来源之一。
+   ⇒ body 底色 = --bg-app, 外壳面板的半透明叠在它上面, 干净且可预期。 */
 
 button, input, textarea, select {
   font-family: inherit;
@@ -746,11 +736,13 @@ body .ant-picker-focused {
 }
 
 /* ============================================================
-   交错入场 (Stagger)
+   交错入场 (Stagger) —— 只淡入, 不位移
+   ⭐ 2026-12-13: 按 Vibrancy "Transitions are colors-only / no transforms"
+      去掉 translateY —— 入场不再是"内容从下面滑上来", 只是安静地出现。
    ============================================================ */
 @keyframes rise-in {
-  from { opacity: 0; transform: translateY(10px); }
-  to { opacity: 1; transform: translateY(0); }
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 .stagger-in {
@@ -760,26 +752,22 @@ body .ant-picker-focused {
 
 /* ---------- 视图切换入场 (250ms 淡入, brief 动效原则) ---------- */
 @keyframes view-enter {
-  from { opacity: 0; transform: translateY(6px); }
-  to   { opacity: 1; transform: translateY(0); }
+  from { opacity: 0; }
+  to   { opacity: 1; }
 }
 
 .view-enter {
   animation: view-enter var(--motion-slow) var(--ease-out-expo) both;
 }
 
-/* ---------- 永续微动效: 在线状态呼吸点 ---------- */
-@keyframes breathe {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.55; transform: scale(0.86); }
-}
-
-.status-dot-live {
-  animation: breathe var(--loop-breathe) var(--ease-out-expo) infinite;
-}
+/* ---------- 在线状态点: 静态, 不呼吸 ----------
+   ⭐ 2026-12-13 按 Vibrancy "No decorative animations (pulse)" 收掉呼吸动画
+      (原 @keyframes breathe 一并删除)。点的几何与颜色定义在 chat.css,
+      "在线/忙碌"由颜色表达, 不靠周期性缩放闪烁吸引注意力。
+      类名保留 (组件侧语义不变), 只是不再常驻动。 */
 
 /* ============================================================
-   状态辉光环 (仅 4 个允许位置)
+   状态环 (仅 4 个允许位置; 1px 描边环, 见 --glow-* 定义)
    ============================================================ */
 .status-ring-live    { box-shadow: var(--glow-live); }
 .status-ring-running { box-shadow: var(--glow-running); }
@@ -787,18 +775,10 @@ body .ant-picker-focused {
 .status-ring-danger  { box-shadow: var(--glow-danger); }
 
 /* ============================================================
-   员工工作状态动态反馈
+   员工忙碌态: 由静态环表达 (见 employees.css 的 .avatar-pulse)
+   ⭐ 2026-12-13 按 Vibrancy "No decorative animations" 删掉扩散脉冲
+      (@keyframes avatar-pulse 与 --loop-pulse 一并退役)。
    ============================================================ */
-@keyframes avatar-pulse {
-  0%   { opacity: 0.85; transform: scale(0.94); }
-  70%  { opacity: 0;    transform: scale(1.16); }
-  100% { opacity: 0;    transform: scale(1.16); }
-}
-
-.avatar-pulse {
-  animation: avatar-pulse var(--loop-pulse) var(--ease-out-expo) infinite;
-  pointer-events: none;
-}
 
 /* ============================================================
    虚拟办公室 · 场景动效 (锁浅色画板上的四条循环动画)
@@ -832,13 +812,11 @@ body .ant-picker-focused {
   100% { transform: translateY(-12px); opacity: 0; }
 }
 
+/* 待审批徽标: 静态 (2026-12-13 收掉 opacity 呼吸)。
+   "待审批"由徽标的底色/文字表达, 不需要周期性忽明忽暗去提醒。
+   类名保留 (OfficeDesk 的语义不变), 终态即静态 opacity:1。 */
 .office-badge-breathe {
-  animation: office-badge-breathe var(--loop-breathe) var(--ease-out-expo) infinite;
-}
-
-@keyframes office-badge-breathe {
-  0%, 100% { opacity: 1; }
-  50%      { opacity: 0.45; }
+  opacity: 1;
 }
 
 /* ---------- 用户菜单触发器 ---------- */
@@ -964,7 +942,6 @@ body .ant-picker-focused {
 @media (prefers-reduced-motion: reduce) {
   .stagger-in,
   .status-dot-live,
-  .avatar-pulse,
   .rail-expanded,
   .view-enter,
   .ant-avatar,
@@ -975,9 +952,6 @@ body .ant-picker-focused {
   .rail-expanded,
   .view-enter {
     opacity: 1;
-  }
-  .avatar-pulse {
-    opacity: 0;
   }
   .office-code-scroll {
     animation: none;

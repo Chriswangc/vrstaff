@@ -267,10 +267,13 @@
 /* EmployeeAvatar.tsx */
 .avatar-pulse
 {
+  /* ⭐ 2026-12-13: 扩散脉冲环退役 (Vibrancy "No decorative animations")。
+     忙碌态由状态点的 1px 描边环 (.status-ring-live) 表达,
+     头像外不再叠一圈会呼吸的绿环 —— 两处同义强调是装饰冗余。
+     保留 DOM 与类名 (组件语义不变), 只是不渲染。 */
+  display: none;
   position: absolute;
   inset: -3px;
-  /* ⭐ 2026-11-19 批次 UX-v4 (PRD F-07-c): 此前是字面量 `28%` ⇒ 改主题刻度时
-     它不会跟着变。28% ≈ 40px 头像的 12px ⇒ 正是 --radius-lg 的值。 */
   border-radius: var(--radius-lg);
   border: 1.5px solid var(--success);
 }
@@ -605,7 +608,8 @@
   gap: var(--space-2);
   height: 20px;
   padding: 0 8px;
-  border-radius: var(--radius-full);
+  /* 2026-12-13: 胶囊 → 6px 小圆角 (Vibrancy: never rounded-full) */
+  border-radius: var(--radius-sm);
   font-size: var(--text-xs);
   line-height: var(--leading-body);
   white-space: nowrap;
@@ -961,6 +965,8 @@
 /* OfficeEmployeeDrawer.tsx */
 .employees-office-stat-value
 {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: var(--text-lg);
 }
 

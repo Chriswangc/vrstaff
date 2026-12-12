@@ -16,10 +16,12 @@
  *   jsdom 没有布局引擎 ⇒ 量不出宽度/圆角 ⇒ DOM 层的形状断言恒绿
  *   (判据失明)。⇒ 形状在样式层断言 (机械可读), 像素级复核交给浏览器级
  *   (Playwright 实测: chip 宽度 214/200/276/144px 内容自适应、
- *   圆角 9999px、发送键 32×32 圆角 8px), 见交付报告。
+ *   圆角 8px、发送键 32×32 圆角 8px), 见交付报告。
  *
  * ⭐⭐ 本守卫必须能**自己红**: 它断言的是"推荐词不再用整宽长条"
  *   与"发送键不再有 50% 圆角"。
+ *   ⭐ 2026-12-13 macOS Vibrancy: chip 从胶囊(9999px)收成 8px 圆角矩形
+ *      (规范 "never rounded-full") ⇒ 断言同步, 并追加负向检查防止胶囊回流。
  */
 
 import { describe, it, expect } from 'vitest'
@@ -44,7 +46,8 @@ describe('推荐词 chip 形态 (设计 P0-10 / C-1)', () => {
     const body = ruleBody(CHAT_CSS, '.chat-prompts .ant-prompts-item')
     expect(body, 'chat.css 里没有 .chat-prompts .ant-prompts-item 规则').not.toBe('')
     expect(body, 'chip 的宽度不是内容自适应').toMatch(/width:\s*auto/)
-    expect(body, 'chip 不是圆角 chip').toMatch(/border-radius:\s*var\(--radius-full\)/)
+    expect(body, 'chip 圆角不是 8px 控件档').toMatch(/border-radius:\s*var\(--radius-md\)/)
+    expect(body, 'chip 又变回胶囊了 (Vibrancy: never rounded-full)').not.toMatch(/radius-full/)
   })
 
   it('⭐⭐ chip 有 hover 反馈 (不是静态的一块底色)', () => {

@@ -303,7 +303,7 @@
   bottom: 0;
   /* ⭐ 2026-11-19 批次 UX-v4 (PRD F-07-c): 圆角走 token —— 此前是字面量
      `56px 56px 0 0` ⇒ 改主题刻度时它不会跟着变。 */
-  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   background: var(--office-carpet);
   opacity: 0.75;
   pointer-events: none;

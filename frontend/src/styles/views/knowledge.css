@@ -492,6 +492,7 @@
 
 .doc-page-title
 {
+  font-family: var(--font-display);
   font-size: var(--text-xl);
   font-weight: var(--weight-display);
   margin-bottom: var(--space-1);

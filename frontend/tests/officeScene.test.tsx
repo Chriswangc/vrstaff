@@ -414,12 +414,11 @@ describe('工位交互', () => {
 // ============================================================
 
 describe('⭐ 样式层与动效纪律', () => {
-  it('四个循环动画的 keyframes 都在 tokens.css 里', () => {
+  it('三个循环动画的 keyframes 都在 tokens.css 里; 退役的徽标呼吸不许回来', () => {
     for (const name of [
       'office-code-scroll',
       'office-caret-blink',
       'office-steam-rise',
-      'office-badge-breathe',
     ]) {
       // ⭐ 用**正则**而不是子串: 子串会把 `@keyframes office-code-scroll-x`
       //   也算命中 ⇒ 把 keyframe 改名就绕过了守卫, 守卫等于失明。
@@ -427,9 +426,15 @@ describe('⭐ 样式层与动效纪律', () => {
         new RegExp(`@keyframes\\s+${name}\\s*\\{`),
       )
     }
+    // ⭐⭐ 2026-12-13 macOS Vibrancy: 待审批徽标的 opacity 呼吸是纯装饰,
+    //   已收敛成静态 (徽标底色/文字已表意)。类名留在 DOM 里,
+    //   但动画本体不许被请回来 ⇒ 这条是负向检查, 仍能自证红。
+    expect(TOKENS_CSS, 'office-badge-breathe 的循环动画回流了').not.toMatch(
+      /@keyframes\s+office-badge-breathe\s*\{/,
+    )
   })
 
-  it('⭐ 四个循环动画都有 reduced-motion 降级条目', () => {
+  it('⭐ 四个动效类都有 reduced-motion 降级条目 (含已静态化的徽标)', () => {
     // ⭐⭐ 只认 **@media (prefers-reduced-motion) 块里** 的条目。
     //   若只做全文子串查找, 文件主段的 `.office-code-scroll {` 也会命中 ——
     //   那条断言就永远绿, 守卫等于没写(这正是"守卫失明"的典型形态)。

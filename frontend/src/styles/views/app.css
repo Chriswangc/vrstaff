@@ -186,6 +186,15 @@
   max-width: 560px;
 }
 
+/* ⭐ 2026-12-13: 欢迎语标题走 display(衬线) 轨 —— 与正文黑体分层。
+   AntD X 的 Welcome 标题是 Typography.Title(4), 实际类名是
+   `.ant-typography.ant-welcome-title` (前缀 ant-, 不是 ant-x-) ⇒
+   用 .fe-welcome-cap + 组件类名提权, 压过 antd 运行时注入的 font-family。 */
+.ant-welcome.fe-welcome-cap .ant-welcome-title
+{
+  font-family: var(--font-display);
+}
+
 .fe-bg
 {
   background: var(--fe-bg);

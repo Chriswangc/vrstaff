@@ -259,7 +259,7 @@
   position: relative;
   min-height: 420px;
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-lg);
   background-color: var(--bg-subtle);
   background-image:
     linear-gradient(var(--ontology-grid) 1px, transparent 1px),
@@ -269,29 +269,10 @@
   overflow: hidden;
 }
 
-/* 扫描线: 慢到不刺眼 (6s 一轮), 且只覆盖画布、不拦交互 */
-.ontology-graph-canvas::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: linear-gradient(
-    180deg,
-    transparent 0%,
-    var(--ontology-accent-soft) 50%,
-    transparent 100%
-  );
-  animation: ontology-scan var(--loop-ontology-scan) var(--ease-out-expo) infinite;
-}
-
-@keyframes ontology-scan {
-  0% {
-    transform: translateY(-40%);
-  }
-  100% {
-    transform: translateY(40%);
-  }
-}
+/* 2026-12-13: 扫描线装饰退役 —— 那条缓慢掠过画布的渐变光带是纯装饰,
+   违反 Vibrancy 的 "NO gradients / no decorative animations", 也是画布上
+   唯一一处"为了让界面看起来高科技"而存在的东西。
+   图谱画布只保留坐标网格 + 实色面 + 1px 发丝边, 内容本身就是装饰。 */
 
 /* ---------- 窄屏两档 (全站刻度: 768 / 480 —— 与 JS 的 NARROW_BREAKPOINT 同值) ---------- */
 @media (max-width: 768px) {

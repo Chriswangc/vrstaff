@@ -664,7 +664,8 @@
   height: 28px;
   padding: 0 var(--space-3);
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-full);
+  /* 2026-12-13: 胶囊 → 8px 圆角矩形 (Vibrancy: never rounded-full) */
+  border-radius: var(--radius-md);
   background: var(--bg-subtle);
   transition: background-color var(--motion-fast) ease, border-color var(--motion-fast) ease;
 }
@@ -767,7 +768,7 @@
    ============================================================ */
 .chat-composer .ant-sender,
 .chat-stopped-banner .ant-sender {
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-lg);
   border-color: var(--border-default);
   background: var(--bg-canvas);
 }
@@ -1037,7 +1038,7 @@
 {
   margin: 12px 0 4px;
   padding: var(--space-4) 16px;
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-lg);
   transition: background var(--motion-base) var(--ease-out-expo),
               border-color var(--motion-base) var(--ease-out-expo);
 }

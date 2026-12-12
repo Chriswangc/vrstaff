@@ -61,10 +61,12 @@
   min-width: 0;
 }
 
-/* BrandMark.tsx —— 品牌标记的圆底容器 (BrandGlyph 画在里面)。
+/* BrandMark.tsx —— 品牌标记的底容器 (BrandGlyph 画在里面)。
    ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-d): 这条此前在 views/admin.css ——
    品牌位是**外壳**的东西(顶栏/登录页都用它), 归 shell.css 才找得到。
-   守卫: tests/cssFileSemantics.test.ts。 */
+   守卫: tests/cssFileSemantics.test.ts。
+   2026-12-13: 正圆 → 12px 圆角方形 (Vibrancy: never rounded-full),
+   与 macOS 应用图标的圆角矩形一致。 */
 .brand-mark-box
 {
   display: inline-flex;
@@ -72,7 +74,7 @@
   justify-content: center;
   width: 64px;
   height: 64px;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--brand) 12%, transparent);
   border: 1px solid var(--border-default);
 }

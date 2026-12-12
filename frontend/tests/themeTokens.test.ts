@@ -282,10 +282,14 @@ describe('单主题四纪律 (tokens.css 文件头声明的)', () => {
     }
   })
 
-  it('纪律 4: 圆角预算 = 控件 8px / 卡片 12px / 大面板 16px', () => {
+  it('纪律 4: 圆角预算 = 小徽章 6 / 控件 8 / 卡片·面板 12 (Vibrancy 上限 12, 无 16px 档)', () => {
+    expect(tokenIn(ROOT_BLOCK, 'radius-sm')).toBe('6px')
     expect(tokenIn(ROOT_BLOCK, 'radius-md')).toBe('8px')
     expect(tokenIn(ROOT_BLOCK, 'radius-lg')).toBe('12px')
-    expect(tokenIn(ROOT_BLOCK, 'radius-xl')).toBe('16px')
+    // ⭐ 2026-12-13 macOS Vibrancy: "Rounded corners max rounded-xl" ⇒
+    //   --radius-xl(16px) 档退役, 引用并入 --radius-lg。
+    //   断言保留成"负向检查": 谁把 16px 档请回来, 这条立刻红。
+    expect(tokenIn(ROOT_BLOCK, 'radius-xl')).toBeUndefined()
   })
 
   it('⭐ 页面留白 = 32px; 卡片留白**不再有独立 token** (走 --space-* 刻度)', () => {
