@@ -5,11 +5,14 @@ _mcp_guard.py — 测试期「MCP stdio 子进程记账闸门」（批次 7-AD�
 
 事故形态（2026-10-24 全量实测）:
 
-  第五路(扩展源召回) 与 agent 工具注册中心 都靠
-  `app.api.extensions.list_enabled()` 决定"要不要真跑扩展源",
-  而 extensions 表被 `_ensure_extensions_table()` **播种了 4 个 enabled=1 的
-  内置 demo MCP server** ⇒ 每次检索 / 每次员工节点建工具 ⇒ 逐个真跑
-  ⇒ 每个拉起一个 **stdio 子进程**。
+  第五路(扩展源召回) 与 agent 工具注册中心 都靠「扩展源清单」决定
+  "要不要真跑扩展源"。
+  ⚠️ 这段是**历史**: 第五路随切片 1 下线, extensions 表与它的种子随
+  切片 2 · 2d 下线 ⇒ 清单的真身换成了**领域包**
+  （`app.packs.toolbinding.server_configs(pack)`）。
+  但**症状不变**: 清单非空 ⇒ 建工具 / 启动期发现逐个真跑 ⇒ 每个拉起一个
+  **stdio 子进程**（内置 4 个 demo MCP server 当时被 enabled=1 播种进
+  extensions 表）。
 
   全量实测: 整个 `backend/tests` 共拉起 **108 次**子进程 ——
   其中 **70 次是「意外」**（6 个文件 / 17 条测试）,
@@ -32,7 +35,7 @@ _mcp_guard.py — 测试期「MCP stdio 子进程记账闸门」（批次 7-AD�
   2026-10-24 实测（7-AD 决定性实验）:
     [GATE] 补丁装上了 (<MagicMock>)
     [RESET] _reset_app_modules 把 app.* 清掉 ⇒ 模块对象被换掉
-    [PROBE] list_enabled 又变回真函数 ⇒ 补丁随**旧模块对象**一起被丢弃
+    [PROBE] 清单读取函数又变回真函数 ⇒ 补丁随**旧模块对象**一起被丢弃
   ⇒ 这就是"全局 autouse 闸门"失效的**精确机制**。
   而 `mcp.*` 不在清理范围 ⇒ 补丁**活得过整个会话**。
 

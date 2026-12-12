@@ -107,7 +107,7 @@ def _patch_retrieval(monkeypatch, tmp_path):
        整体替换成 SimpleNamespace 会让这些字段**凭空消失** ⇒
        报错发生在"读一个跟本用例无关的配置"上 ⇒ 症状离真因很远。
        `Settings` 没开 validate_assignment ⇒ 改单个属性是安全的。
-    ⭐ 切片 5.5：接缝从 `chroma_store.get_chroma_store` 换成
+    ⭐ 切片 5.5：接缝从旧的 Milvus 封装换成
        `vector_store.get_vector_store`（pgvector）。
        ⚠️ 补丁打在**模块属性**上：`data/seed_data.py` 是**函数内 import**
        ⇒ 调用时才解析属性 ⇒ 补丁有效（打在被 import 到本地的名字上就无效）。

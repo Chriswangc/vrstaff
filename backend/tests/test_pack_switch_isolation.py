@@ -128,7 +128,7 @@ def offline_retrieval(monkeypatch):
     ⇒ 本守卫只验"**归属判定**对不对"，不验"能不能召回"——
        召回由别的守卫与 E2E 覆盖。
 
-    ⭐ 切片 5.5：向量端口从 `chroma_store.get_chroma_store` 换成
+    ⭐ 切片 5.5：向量端口从旧的 Milvus 封装换成
        `vector_store.get_vector_store`（pgvector）⇒ 接缝名跟着实现走。
        ⚠️ 打补丁打在**模块属性**上（不是打在被 import 到本地的名字上）：
        `app/kernel/knowledge.py` 是**函数内 import** ⇒ 调用时才解析属性 ⇒ 补丁有效。

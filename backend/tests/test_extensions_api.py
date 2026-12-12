@@ -3,22 +3,34 @@
 test_extensions_api.py — 拓展管理**只读**契约（规约决策 49 / 65 / 80）
 ================================================================
 
+⭐ 本文件守的是「拓展管理**只读**」这条性质（规约决策 49 / 65 / 80）。
+  旧版守的是 `extensions` 表的 **upsert / 去重**（同名扩展源只留一行），
+  那个机制已随切片 2 · 2d **整体删除** ⇒ 本文件是它的**继任者**，
+  守的是「**列表 = 包里声明的 server**」这条新性质。
+
 口径（**本文件是这条契约的唯一定义处**）:
 
   1. ⭐ **列表 = 包里声明的 server**（`pack.yaml` 的 `tools.mcp_servers[]`
      与 `tools.builtin[]`）⇒ 数据源是**领域包**，不是数据库。
      每行必须带决策 49 明列的四件事：server / **绑定岗位** / **风险档** /
-     **探活结果**。
+     **探活结果**（含探活时间）。
   2. ⭐ **写接口全部下线**：新建 / 修改 / 删除三个接口**不存在**了
      （决策 80）。HTTP 上必须是 404 / 405 —— 不是 200，也不是"空操作"。
   3. ⭐ **没探过活就不许说它好**：status 必须是 `unknown`（未检测）。
      （旧形态把 status 在启动期写死成 `active` ⇒ 连不上的 server 也显示
      「运行中」—— 那是界面在说谎。）
-  4. ⭐ **没有管理权限就拿不到 config**（凭据可能在 env / args 里）。
+  4. ⭐ **没有管理权限就拿不到 config**（凭据可能在 env / args 里），
+     **有管理权限的人照常拿得到**（两条都要守：只守前者的话，
+     「config 恒为空」也会让它绿 ⇒ 守卫空转）。
 
 ⚠️ 为什么这些断言写在**HTTP 接缝**上（而不是直接调函数）:
   决策 80 的本质是"接口不存在" ⇒ 只有走一遍路由表才知道它真的没了
   （函数留着但没挂路由 = 用户调不到，但代码里还留着一条假开关）。
+
+⚠️ 为什么「列表 = 包」这条要用**夹具包**测（而不是直接用随仓库发布的 IT 包）:
+  只用默认包测 ⇒ 「列表来自包」与「列表来自某个写死的名单」**分不开**
+  （两者在默认包上恰好一样）⇒ 一旦列表退化成写死的名单，守卫仍然绿。
+  ⇒ 造**临时目录里的夹具包**并切过去 ⇒ 只有「真的读包」才能对上。
 ================================================================
 """
 
@@ -26,6 +38,7 @@ from __future__ import annotations
 
 import os
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -100,6 +113,70 @@ def _viewer_client(admin_client, admin_headers, username="ext_viewer"):
 
 
 # ============================================================
+# 夹具包（**列表 = 包**这条性质的取证工具）
+# ============================================================
+
+
+def _write_pack(
+    root: Path,
+    pack_id: str,
+    *,
+    servers: list[tuple[str, str]],
+    roles: list[tuple[str, list[str]]],
+) -> Path:
+    """在**临时目录**里造一个领域包，返回它的目录。
+
+    ⚠️ **id 必须等于目录名** —— loader 会拒绝两者不一致的包
+      （存储命名空间由 id 决定 ⇒ 不一致会让人以为切了包其实没切）。
+    ⚠️ 只写**清单**与一个占位脚本，不碰仓库里随包发布的任何文件。
+    """
+    import yaml
+
+    pack_dir = root / pack_id
+    pack_dir.mkdir(parents=True, exist_ok=True)
+    manifest = {
+        "id": pack_id,
+        "name": f"夹具包 {pack_id}",
+        "description": "拓展只读守卫用的夹具包",
+        "employees": [
+            {"id": role_id, "name": f"夹具岗位 {role_id}", "tools": list(tools)}
+            for role_id, tools in roles
+        ],
+        "tools": {
+            "mcp_servers": [
+                {
+                    "id": server_id,
+                    "name": f"夹具 server {server_id}",
+                    "description": "夹具",
+                    "risk": risk,
+                    "stdio": {"command": "python", "args": ["tools/fixture.py"]},
+                }
+                for server_id, risk in servers
+            ]
+        },
+    }
+    (pack_dir / "pack.yaml").write_text(
+        yaml.safe_dump(manifest, allow_unicode=True, sort_keys=False), encoding="utf-8"
+    )
+    (pack_dir / "tools").mkdir(exist_ok=True)
+    (pack_dir / "tools" / "fixture.py").write_text("# 夹具占位脚本\n", encoding="utf-8")
+    return pack_dir
+
+
+def _activate(monkeypatch, pack_dir: Path) -> None:
+    """把当前激活包切到 `pack_dir`。
+
+    ⚠️ **必须重置缓存**（`reset_active_pack`）：`get_active_pack()` 是进程级
+      单例 ⇒ 不重置的话，切完包拿到的还是上一个包 ⇒ 守卫会**假绿**
+      （它断言的其实一直是默认包）。
+    """
+    monkeypatch.setenv("VRSTAFF_DOMAIN_PACK", str(pack_dir))
+    from app.packs.runtime import reset_active_pack
+
+    reset_active_pack()
+
+
+# ============================================================
 # 1. 列表 = 包里声明的 server
 # ============================================================
 
@@ -126,14 +203,84 @@ def test_list_extensions_returns_pack_declared_servers(auth_client):
     )
 
 
+def test_list_shows_only_the_active_pack_servers(auth_client, tmp_path, monkeypatch):
+    """⭐⭐ 列表 = **当前包**声明的 server：**不多、不少**。
+
+    ⚠️ 为什么必须用**夹具包**（而不是随仓库发布的 IT 包）:
+      在默认包上，「列表来自包」与「列表来自某个写死的名单」**分不开**
+      ⇒ 列表一旦退化成写死的名单，这条守卫仍然绿（**假绿**）。
+      夹具包的 server id 是**仓库里不存在**的 ⇒ 只有真读包才对得上。
+    """
+    pack_dir = _write_pack(
+        tmp_path,
+        "fx_only",
+        servers=[("fx_server", "READ")],
+        roles=[("fx_role", ["fx_server"])],
+    )
+    _activate(monkeypatch, pack_dir)
+
+    client, headers = auth_client
+    rows = client.get("/api/extensions", headers=headers).json()["extensions"]
+    ids = {row["id"] for row in rows}
+    assert ids == {"fx_server"}, (
+        f"列表与夹具包的声明不一致（多了或少了）: {ids} —— "
+        "server 的真相只能在包里（决策 49）"
+    )
+
+
+def test_switching_pack_switches_the_list(auth_client, tmp_path, monkeypatch):
+    """⭐⭐ 换包 ⇒ 列表跟着换（**没有第二份真相**，也不串味）。
+
+    ⚠️ 这条同时钉住「换包要重置缓存」这个**操作纪律**：
+      `get_active_pack()` 是进程级单例 ⇒ 不重置就拿到旧包 ⇒ 守卫空转。
+
+    ⚠️ 断言**绑定岗位**也一起换（不只断言 id 集合）：
+      只断言 id ⇒ 「行里的 bound_roles 与包脱钩」这条退化**照样绿**
+      ⇒ 而那正是决策 49 明列的四件事之一被悄悄架空。
+    """
+    pack_a = _write_pack(
+        tmp_path, "fx_a", servers=[("srv_a", "READ")], roles=[("role_a", ["srv_a"])]
+    )
+    pack_b = _write_pack(
+        tmp_path, "fx_b", servers=[("srv_b", "WRITE")], roles=[("role_b", ["srv_b"])]
+    )
+    client, headers = auth_client
+
+    _activate(monkeypatch, pack_a)
+    rows_a = client.get("/api/extensions", headers=headers).json()["extensions"]
+    assert {r["id"] for r in rows_a} == {"srv_a"}, rows_a
+    assert rows_a[0]["bound_roles"] == ["role_a"], rows_a
+    assert rows_a[0]["risk"] == "READ", rows_a
+
+    _activate(monkeypatch, pack_b)
+    rows_b = client.get("/api/extensions", headers=headers).json()["extensions"]
+    assert {r["id"] for r in rows_b} == {"srv_b"}, (
+        f"切到第二个包后列表没跟着换: {rows_b} ⇒ 列表不是包驱动的（或缓存没重置）"
+    )
+    assert rows_b[0]["bound_roles"] == ["role_b"], rows_b
+    assert rows_b[0]["risk"] == "WRITE", rows_b
+
+
 def test_row_carries_the_four_facts_of_decision_49(auth_client):
-    """⭐ 每行必须带决策 49 明列的四件事：server / 绑定岗位 / 风险档 / 探活结果。"""
+    """⭐ 每行必须带决策 49 明列的四件事：server / 绑定岗位 / 风险档 / 探活结果。
+
+    ⚠️ `probed_at`（探活时间）也在其中：界面要能说清「这是**上一次**检测
+      的结果」，缺了它就分不清"刚测过"与"很久以前测过"。
+    """
     client, headers = auth_client
     rows = client.get("/api/extensions", headers=headers).json()["extensions"]
     assert rows, "列表为空 ⇒ 没有任何一行可断言"
 
     for row in rows:
-        for key in ("id", "name", "risk", "bound_roles", "status", "status_detail"):
+        for key in (
+            "id",
+            "name",
+            "risk",
+            "bound_roles",
+            "status",
+            "status_detail",
+            "probed_at",
+        ):
             assert key in row, f"行缺少字段 {key}: {row}"
         assert row["status"] in {"active", "unavailable", "error", "unknown"}, row["status"]
         assert isinstance(row["bound_roles"], list), row
@@ -300,7 +447,7 @@ def test_probe_failure_is_reported_as_error(auth_client, monkeypatch):
 
 
 # ============================================================
-# 4. 权限：没有管理权限拿不到 config
+# 4. 权限：没有管理权限拿不到 config，**有**权限的照常拿得到
 # ============================================================
 
 
@@ -318,6 +465,23 @@ def test_non_manager_sees_redacted_config(auth_client):
         assert row.get("config_redacted") is True
 
 
+def test_manager_still_sees_the_full_config(auth_client):
+    """⭐⭐ 正向对照：有 `user:manage` 的人**照常**拿到完整 config。
+
+    ⚠️ 为什么必须单列一条:
+      只守「非管理员拿不到」的话，**「config 恒为空」也会让它绿**
+      ⇒ 守卫变成空转，还把"管理员没法维护拓展"这个真缺陷放过去。
+    """
+    client, headers = auth_client
+    rows = client.get("/api/extensions", headers=headers).json()["extensions"]
+    assert rows, "列表为空 ⇒ 这条用例证明不了任何事"
+    for row in rows:
+        assert row["config"], f"管理员拿不到 config（误伤）: {row}"
+        assert "config_redacted" not in row, (
+            f"管理员的 config 不该被标成脱敏: {row}"
+        )
+
+
 # ============================================================
 # 5. 汇总
 # ============================================================
@@ -332,3 +496,46 @@ def test_status_endpoint_counts_by_status(auth_client):
     assert "total" in body
     assert "by_status" in body
     assert body["total"] == sum(body["by_status"].values())
+
+
+def test_status_endpoint_active_counts_only_probed_through(
+    auth_client, tmp_path, monkeypatch
+):
+    """⭐⭐ 汇总里的 `active` = **探活通过**的数，**不是**「声明了几个」。
+
+    ⚠️ 这两个口径混起来 ⇒ 面板上写着"3 个在跑"，实际一个都没测过。
+      ⇒ 用**两个** server 的夹具包：探活一个 ⇒ active 必须是 1（不是 2）。
+    """
+    import app.retrieval.mcp_client as mcp_mod
+
+    async def _fake_probe(config):
+        return {"ok": True, "tools": ["tool_a"], "error": None}
+
+    monkeypatch.setattr(mcp_mod, "probe_mcp_server", _fake_probe)
+
+    pack_dir = _write_pack(
+        tmp_path,
+        "fx_two",
+        servers=[("srv_one", "READ"), ("srv_two", "WRITE")],
+        roles=[("role_one", ["srv_one"])],
+    )
+    _activate(monkeypatch, pack_dir)
+
+    client, headers = auth_client
+
+    before = client.get("/api/extensions/status", headers=headers).json()
+    assert before["total"] == 2, before
+    assert before["active"] == 0, (
+        f"还没探过活就报 active={before['active']} ⇒ 汇总把「声明了几个」"
+        "当成了「跑着几个」"
+    )
+
+    r = client.post("/api/extensions/srv_one/test", headers=headers)
+    assert r.status_code == 200, r.text
+
+    after = client.get("/api/extensions/status", headers=headers).json()
+    assert after["total"] == 2, after
+    assert after["active"] == 1, after
+    assert after["by_status"].get("active") == 1, after
+    assert after["by_status"].get("unknown") == 1, after
+    assert after["by_risk"] == {"READ": 1, "WRITE": 1}, after

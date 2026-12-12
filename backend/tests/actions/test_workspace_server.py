@@ -1,5 +1,29 @@
 """
-workspace_server 真实通路测试 (见文件头规约说明)。
+================================================================
+模块名: test_workspace_server.py
+作用: workspace_server 真实通路测试（切片 2 · 2d 改走**包机制**）
+================================================================
+⭐ server 的配置从哪来
+----------------------
+  **切片 2 · 2d 之前**: server 定义在 **extensions 表**里
+  （`_ensure_extensions_table()` 播种）⇒ 测试要自己建表、自己改配置、
+  再从表里读回来 —— 而那份配置与产品真正读的那份**可能不是同一份**。
+  **切片 2 · 2d 之后**: server 的归属搬进了**领域包**
+  （`packs/<id>/pack.yaml` 的 `tools.builtin[]`）⇒ 测试造一个声明了
+  `tools.builtin: [workspace]` 的包，用**产品代码**
+  （`app.packs.toolbinding.builtin_server_config`）算出传输配置
+  ⇒ 测试与产品走**同一条**代码路径。
+
+⭐ 随 2d 删除的断言（**只服务于旧机制**，不是行为退化）
+--------------------------------------------------
+  · 「`_ensure_extensions_table()` 调用两次不报错」—— 建表幂等是
+    **数据库行**的性质，而 server 定义已不在库里 ⇒ 该断言随表一起删除
+    （schema 的真相源现在是 Alembic，见 `tests/test_extension_readonly_pack_guard.py`）。
+  · 「`extensions.config["employee_id"] == "it_support"`」—— 绑定写在
+    **表的一列**里；新口径下绑定写在**包的 `employees[].tools`** ⇒
+    同一性质改由 `bound_roles` / `allowed_server_ids` 断言（见下方
+    `test_binding_to_a_role_is_declared_in_the_pack`），**一条都没丢**。
+================================================================
 """
 
 import os
@@ -31,7 +55,7 @@ def seeded_workspace_server(tmp_db_path, tmp_path, monkeypatch):
       ⇒ 测试和产品走**同一条**代码路径, 不再自己拼一份配置。
     """
     from app.actions.bus import ActionBus, ActionContext, ActionRequest, action_scope
-    from app.packs.models import Pack
+    from app.packs.models import Employee, Pack
     from app.packs.toolbinding import builtin_server_config
     from app.retrieval.mcp_client import make_server_executor
     from app.tasks import repo  # ensure_schema 见 app/tasks/repo.py
@@ -49,10 +73,15 @@ def seeded_workspace_server(tmp_db_path, tmp_path, monkeypatch):
         "PYTHONPATH", os.path.join(os.path.dirname(__file__), "..", "..", "mcp_servers")
     )
 
+    # ⭐ 岗位也要在包里**声明绑定**（`employees[].tools`）—— 旧口径这条
+    #   写在 extensions 表的一列里；新口径写在包里 ⇒ 同一个性质换地方断言。
     pack = Pack(
         id="it_support",
         name="IT 运维助手",
         builtin_tools=("workspace",),
+        employees=(
+            Employee(id="it_support", name="IT 服务台", tools=("workspace",)),
+        ),
         root=str(tmp_path),
     )
     cfg = builtin_server_config(pack, "workspace")
@@ -119,6 +148,31 @@ def test_pack_declared_binding_is_write_risk(seeded_workspace_server):
     assert binding.config["transport"] == "stdio"
     assert binding.config["risk"] == "WRITE"
     assert not binding.error
+
+
+def test_binding_to_a_role_is_declared_in_the_pack(seeded_workspace_server):
+    """⭐ 「server 绑给哪个岗位」必须由**包**声明（旧口径写在表的一列里）。
+
+    ⚠️ 为什么这条不许丢: 旧实现断言 `extensions.config["employee_id"]` ——
+      绑定写在**数据库行**里; 2d 之后绑定写在包的 `employees[].tools` ⇒
+      断言的**对象**换了，但「这个 server 归这个岗位管」这条性质**没换**
+      ⇒ 性质照旧断言，只是读的地方换了。
+
+    ⭐ 口径唯一定义处是 `app/packs.toolbinding`：
+      · `bound_roles(pack)` —— server id → 绑了它的岗位 id 列表
+      · `allowed_server_ids(pack, employee_id)` —— 某身份能用哪些 server
+      两处必须**一致** ⇒ 界面上显示的绑定 = 实际能调用的 server。
+    """
+    from app.packs.toolbinding import allowed_server_ids, bound_roles
+
+    pack = seeded_workspace_server["pack"]
+    roles = bound_roles(pack)
+    assert "workspace" in roles, f"包里没有任何岗位绑定 workspace: {roles}"
+    assert "it_support" in roles["workspace"], (
+        f"it_support 没绑 workspace: {roles['workspace']}"
+    )
+    # 身份 → 允许的 server：绑了就能用（这是「绑定」真正生效的那一步）
+    assert "workspace" in allowed_server_ids(pack, "it_support")
 
 
 def test_write_then_read_roundtrip(seeded_workspace_server, task_ctx):

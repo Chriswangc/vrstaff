@@ -212,7 +212,7 @@ MUTATIONS = [
     # ---------- ⑧ 向量路正文完整性（删掉 entity_linker 那条之后仍有牙齿） ----------
     (
         "向量路不再取正文列（整条向量路的 content 全空，检索恒空）",
-        # ⭐ 切片 5.5：目标从 `chroma_store.py`（Milvus 封装，已删）换成
+        # ⭐ 切片 5.5：目标从旧的 Milvus 封装（已删）换成
         #   `vector_store.py`（pgvector）—— 契约从「output_fields 点名」
         #   改成「行式 + 共享列清单 _SELECT_COLUMNS」。
         #   ⇒ 变异打在**列清单**上：把 document 列去掉 ⇒ 召回只剩 id。

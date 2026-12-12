@@ -406,6 +406,32 @@
   --shadow-diffusion: 0 16px 40px -16px rgba(16, 24, 40, 0.18),
                       0 2px 6px -2px rgba(16, 24, 40, 0.08);
 
+  /* ---------- Vibrancy 材质 (2026-12-12 · macOS Vibrancy 语法转译) ----------
+     ⭐ 参考的"三层深度 + 半透明模糊 + 1px 发丝边 + 200ms 颜色过渡"在这套
+        **中性灰浅色单主题**里如何落地:
+       · 深色壁纸 → 极低对比的中性冷灰环境底 (见 body::before), 无色相,
+         不改 --bg-* 色板, 也不引入第二档主题;
+       · 白叠白等于没有 ⇒ 边框转译成"上亮下暗"的光影双边 (见下方
+         .ant-card 等规则), 而不是照搬 white/8;
+       · blur(20px) + saturate(165%) 只给**结构性面板** (顶栏 / 左栏 /
+         画布工具条 / 浮层), 不给小控件 —— 小控件底下没有东西可透。
+       · 明度顺序照参考的 sidebar 最深 → middle 中 → content 最浅:
+         外壳玻璃取 --bg-active 档的半透明 (比内容画布 --bg-app 深一档),
+         卡片仍是 --bg-subtle 白 ⇒ 三级深度成立。
+     ⚠️ 2026-12-09 曾移除过玻璃拟态, 失败原因是"浅灰纯色底上读出发雾的灰"。
+        这次先补环境底、再上材质, 并把材质限定在真正有内容透出的位置。
+     单一来源纪律不变: 这里定义 → gen-tokens.mjs → tokens.gen.ts → AntD。 */
+  --vibrancy-glass: rgba(227, 232, 237, 0.82);
+  /* 浮起的 FAB 用白玻璃 —— 比结构性面板再亮一档, 读成"浮在内容之上"。 */
+  --vibrancy-raised: rgba(255, 255, 255, 0.88);
+  --vibrancy-blur: 20px;
+  --vibrancy-saturate: 165%;
+  --vibrancy-edge-light: rgba(255, 255, 255, 0.9);
+  --vibrancy-edge-dark: rgba(16, 24, 40, 0.1);
+  --vibrancy-hairline: rgba(255, 255, 255, 0.14);
+  /* ease-out: 起步快、收尾缓 —— 对应参考的 duration-200 ease-out。 */
+  --vibrancy-ease: cubic-bezier(0, 0, 0.2, 1);
+
   color-scheme: light;
 }
 
@@ -433,6 +459,41 @@ body {
   -moz-osx-font-smoothing: grayscale;
   font-weight: var(--weight-body);
   text-spacing-trim: space-first;
+}
+
+/* ---------- Vibrancy 环境底层 ----------
+   ⭐⭐ 为什么需要它: 模糊只能放大"底下已有的东西"。此前把 blur 写在
+      FAB / 输入框上, 底下是 --bg-app 纯色 ⇒ 只剩一层发雾的灰, 于是
+      2026-12-09 把玻璃拟态整个删掉了。这次先给外壳一个**极低对比**的
+      中性冷灰明度起伏作为"桌面"(等价于 macOS 壁纸), 材质层才读得出通透。
+   ⚠️ 三条硬约束:
+      ① 只用 --bg-canvas / --bg-active 派生, 无色相、不引入新颜色;
+      ② 渐变末端用同色 0% 混合而非裸 transparent —— 裸透明的插值路径
+         经过黑色会留一圈灰边 (chat.css 的渐隐遮罩踩过这个坑);
+      ③ 固定层 + pointer-events:none, 不参与命中测试, 不随内容滚动。
+      #root 抬到 z-index 1 ⇒ 环境底只在**透明的外壳面板**处透出,
+      内容区仍由 .fe-content-fill 的不透明底色承载 ⇒ 正文可读性不变。 */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 8% 4%, var(--bg-canvas) 0%,
+      color-mix(in srgb, var(--bg-app) 0%, transparent) 40%),
+    /* 左栏中段这道冷灰暗场是"通透感"的来源: 玻璃层模糊它之后会读到
+       柔和的明度过渡, 而不是一块发白的纯色 (2026-12-12 实拍校正)。 */
+    radial-gradient(circle at 24% 62%, var(--bg-active) 0%,
+      color-mix(in srgb, var(--bg-app) 0%, transparent) 50%),
+    radial-gradient(circle at 80% 8%, var(--bg-canvas) 0%,
+      color-mix(in srgb, var(--bg-app) 0%, transparent) 55%);
+  opacity: 0.72;
+}
+
+#root {
+  position: relative;
+  z-index: 1;
 }
 
 button, input, textarea, select {
@@ -477,7 +538,29 @@ html {
 .ant-upload, .ant-upload-drag, .ant-skeleton,
 .skeleton, .markdown-body, .markdown-body pre, .markdown-body code,
 .markdown-body blockquote, .markdown-body th, .markdown-body td {
-  transition: background-color var(--motion-fast) ease, border-color var(--motion-fast) ease;
+  transition: background-color var(--motion-base) var(--vibrancy-ease),
+              border-color var(--motion-base) var(--vibrancy-ease);
+}
+
+/* ---------- Vibrancy 凹陷面: 输入控件 ----------
+   参考里输入框是"最深一档底 + 1px 内缘"。浅色单主题不能用更深的色相,
+   ⇒ 用内缘暗边 (inset 0 1px 2px) 表达"这里可以打字、比卡片低一层"。
+   ⚠️ 选择器带 body 前缀是必需的: antd v5 的 CSS-in-JS 运行时注入
+      `:where(.css-hash).ant-input` (0,1,0) 排在本文件之后 ⇒ 同权重会被它赢。 */
+body .ant-input,
+body .ant-input-affix-wrapper,
+body .ant-select-selector,
+body .ant-picker {
+  box-shadow: inset 0 1px 2px var(--vibrancy-edge-dark);
+}
+
+body .ant-input:focus,
+body .ant-input-affix-wrapper-focused,
+body .ant-select-focused .ant-select-selector,
+body .ant-picker-focused {
+  border-color: var(--border-focus);
+  box-shadow: inset 0 1px 2px var(--vibrancy-edge-dark),
+              0 0 0 2px var(--brand-ring);
 }
 
 /* ============================================================
@@ -626,28 +709,35 @@ html {
 .ant-segmented-item,
 .ant-menu-item,
 .ant-tabs-tab {
-  transition: transform var(--motion-fast) var(--ease-out-expo),
-              background-color var(--motion-fast) ease,
-              border-color var(--motion-fast) ease;
+  /* ⭐ 2026-12-12: 统一到 200ms ease-out, 且只过渡颜色类属性。
+     参考的交互纪律是"no hover lift / no scale transforms"⇒ 把 transform
+     从过渡与按压里一并撤掉, 反馈交给背景/边框/透明度。 */
+  transition: background-color var(--motion-base) var(--vibrancy-ease),
+              border-color var(--motion-base) var(--vibrancy-ease),
+              color var(--motion-base) var(--vibrancy-ease),
+              opacity var(--motion-base) var(--vibrancy-ease);
 }
 
-.ant-btn:not(.ant-btn-text):not(.ant-btn-link):active {
-  transform: translateY(1px) scale(0.98);
-}
-
+.ant-btn:not(.ant-btn-text):not(.ant-btn-link):active,
 .ant-menu-item:active {
-  transform: scale(0.985);
+  opacity: 0.8;
 }
 
-/* 卡片 hover: 只提亮表面, 不做 translateY 抬升 */
-.ant-card {
-  transition: background-color var(--motion-base) ease,
-              border-color var(--motion-base) ease;
-}
-
+/* ⭐ 光影边框: 浅色下白边叠白面等于没有 ⇒ 用"上亮下暗"的 1px 双边
+   替代深色风格里的 white/8 描边; 层级由明度差 + --shadow-xs 承担。 */
+.ant-card,
 .panel-hover {
-  transition: background-color var(--motion-base) ease,
-              border-color var(--motion-base) ease;
+  box-shadow: inset 0 1px 0 var(--vibrancy-edge-light),
+              inset 0 -1px 0 var(--vibrancy-edge-dark),
+              var(--shadow-xs);
+  transition: background-color var(--motion-base) var(--vibrancy-ease),
+              border-color var(--motion-base) var(--vibrancy-ease);
+}
+
+.ant-modal-content,
+.ant-drawer-content {
+  box-shadow: inset 0 1px 0 var(--vibrancy-edge-light),
+              var(--shadow-diffusion);
 }
 
 .panel-hover:hover {
@@ -926,6 +1016,22 @@ html {
     /* 交接三点: 静止成"常亮的三个点" (不再是跳动的波) */
     opacity: 0.55;
     transform: scale(1);
+  }
+  /* ⭐ 2026-12-12: Vibrancy 材质与外壳的**过渡**也一起静止。
+     只关 animation 不够 —— 左栏展开/折叠、材质面板的 hover 仍会滑动。
+     静态终态由各规则本身给出 (展开态仍是 translateX(0)), 不会留第一帧。 */
+  .topnav,
+  .module-rail,
+  .module-rail.module-rail-overlay,
+  .module-rail.module-rail-overlay-open,
+  .canvas-toolbar,
+  .msgdock-fab,
+  .rail-item,
+  .module-switch-item,
+  .ant-btn,
+  .ant-card,
+  .panel-hover {
+    transition: none !important;
   }
 }
 

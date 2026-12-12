@@ -477,11 +477,13 @@ def trace_db():
 # ============================================================
 #
 # 事故形态（7-AB 全量审计实测）:
-#   第五路(扩展源召回) 与 agent 工具注册中心 都靠
-#   `app.api.extensions.list_enabled()` 决定"要不要真跑扩展源"。
-#   而 extensions 表被 `_ensure_extensions_table()` **播种了 4 个 enabled=1 的
-#   内置 demo MCP server** ⇒ 每次检索 / 每次员工节点建工具 ⇒ 逐个真跑
-#   ⇒ 每个拉起一个 **stdio 子进程**。
+#   第五路(扩展源召回) 与 agent 工具注册中心 都靠「扩展源清单」决定
+#   "要不要真跑扩展源"。
+#   ⚠️ 这段是**历史**: 第五路随切片 1 下线, extensions 表与它的种子随
+#     切片 2 · 2d 下线 ⇒ 清单的真身换成了**领域包**
+#     （`app.packs.toolbinding.server_configs(pack)`）
+#     ⇒ 局部闸门的名字也跟着换（`no_extensions` → `no_domain_servers`）。
+#   但**症状不变**: 清单非空 ⇒ 逐个真跑 ⇒ 每个拉起一个 **stdio 子进程**。
 #
 #   全量实测: 整个 `backend/tests` 共拉起 **108 次**子进程 ——
 #   其中 **70 次是「意外」**（6 个文件 / 17 条测试）,
@@ -491,13 +493,13 @@ def trace_db():
 # 处置分两层（**为什么不是"全局 autouse 闸门"** —— 实测打脸过）:
 #
 #   ① **预防（局部）**: 6 个"意外"文件各加一个**模块级** autouse 闸门,
-#      把扩展源清单替身成空（`tests/_hermetic.py::no_extensions`）。
+#      把 server 清单替身成空（`tests/_hermetic.py::no_domain_servers`）。
 #      放在**文件里**而不是 conftest 里, 是因为:
 #      - conftest 级 autouse 的补丁活不过 `_reset_app_modules`
 #        （实测: [GATE] 补丁装上了 → [RESET] 清 sys.modules → 补丁随
 #          **旧模块对象**一起被丢弃 ⇒ 闸门形同虚设);
 #      - 文件级 fixture 晚于 conftest 的 `_reset_app_modules` ⇒ 补丁打在
-#        **活着的**模块对象上（实测: `list_enabled()` 返回空）。
+#        **活着的**模块对象上（实测: 清单读取返回空）。
 #
 #   ② **检测（全局，fail-closed）**: 会话级在**第三方包**
 #      `mcp.client.stdio.stdio_client` 上装「记账 + 放行」探针,

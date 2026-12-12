@@ -1,6 +1,27 @@
 """
-shell_server 真实通路测试 (含 D4 审批闭环实弹 ——
-  DESTRUCTIVE 档每条命令必经 PENDING_APPROVAL, 批准后重放真执行)。
+================================================================
+模块名: test_shell_server.py
+作用: shell_server 真实通路测试（含 D4 审批闭环实弹 —— DESTRUCTIVE 档
+      每条命令必经 PENDING_APPROVAL, 批准后重放真执行）
+================================================================
+⭐ 切片 2 · 2d 的改动
+--------------------
+  server 的配置从 **extensions 表**搬到了**领域包**
+  （`packs/<id>/pack.yaml` 的 `tools.builtin: [shell]`）⇒ 测试造一个
+  声明了它的包、用**产品代码**（`builtin_server_config`）算传输配置 ⇒
+  测试与产品走同一条代码路径。
+  ⚠️ 审批重放链（`app/actions/resume.py`）会按动作行上的 server_id
+    **重新**取一次绑定（`server_binding(get_active_pack(), server_id)`）
+    ⇒ 它拿到的必须是**同一个 server id**（`shell`）与**同一份环境**
+    （沙箱根）⇒ 所以这里把沙箱根放进**进程环境**。
+
+⭐ 随 2d 删除的断言（**只服务于旧机制**，不是行为退化）
+--------------------------------------------------
+  · 「`extensions.config["employee_id"] == "it_support"`」—— 绑定写在
+    **表的一列**里；新口径下绑定写在**包的 `employees[].tools`** ⇒
+    同一性质改由 `bound_roles` / `allowed_server_ids` 断言（见
+    `test_binding_to_a_role_is_declared_in_the_pack`），**一条都没丢**。
+================================================================
 """
 
 import os
@@ -33,7 +54,7 @@ if sys_path not in sys.path:
 #
 # 修法不是 skip(那会让 Windows 上整条审批闭环失去覆盖), 而是**按平台选
 # 等价命令**: 验的是"白名单执行 + cwd 钉死 WORKSPACE_DIR + 元字符不展开"
-# 这三件事, 而不是某���个具体程序。
+# 这三件事, 而不是某个具体程序。
 # ------------------------------------------------------------
 
 _IS_WINDOWS = os.name == "nt"
@@ -88,7 +109,7 @@ def seeded_shell_server(tmp_db_path, tmp_path, monkeypatch):
       与**同一份环境**（沙箱根）⇒ 所以这里把沙箱根放进**进程环境**。
     """
     from app.actions.bus import ActionBus, ActionContext, ActionRequest, action_scope
-    from app.packs.models import Pack
+    from app.packs.models import Employee, Pack
     from app.packs.toolbinding import builtin_server_config
     from app.retrieval.mcp_client import make_server_executor
     from app.tasks import repo
@@ -103,10 +124,15 @@ def seeded_shell_server(tmp_db_path, tmp_path, monkeypatch):
         "PYTHONPATH", os.path.join(os.path.dirname(__file__), "..", "..", "mcp_servers")
     )
 
+    # ⭐ 岗位也要在包里**声明绑定**（`employees[].tools`）—— 旧口径这条
+    #   写在 extensions 表的一列里；新口径写在包里 ⇒ 同一个性质换地方断言。
     pack = Pack(
         id="it_support",
         name="IT 运维助手",
         builtin_tools=("shell",),
+        employees=(
+            Employee(id="it_support", name="IT 服务台", tools=("shell",)),
+        ),
         root=str(tmp_path),
     )
     # ⭐ 让**产品代码**按 server id 取绑定（审批重放链走的就是这条）
@@ -227,6 +253,28 @@ def test_pack_declared_binding_is_destructive_risk(seeded_shell_server):
     assert binding.risk == "DESTRUCTIVE"
     assert binding.config["risk"] == "DESTRUCTIVE"
     assert not binding.error
+
+
+def test_binding_to_a_role_is_declared_in_the_pack(seeded_shell_server):
+    """⭐ 「shell 绑给哪个岗位」必须由**包**声明（旧口径写在表的一列里）。
+
+    ⚠️ 为什么这条不许丢: 旧实现断言 `extensions.config["employee_id"]` ——
+      绑定写在**数据库行**里; 2d 之后绑定写在包的 `employees[].tools` ⇒
+      断言的**对象**换了，但「这个 server 归这个岗位管」这条性质**没换**
+      ⇒ 性质照旧断言，只是读的地方换了。
+
+    ⭐ 口径唯一定义处是 `app/packs.toolbinding`：
+      · `bound_roles(pack)` —— server id → 绑了它的岗位 id 列表
+      · `allowed_server_ids(pack, employee_id)` —— 某身份能用哪些 server
+      两处必须**一致** ⇒ 界面上显示的绑定 = 实际能调用的 server。
+    """
+    from app.packs.toolbinding import allowed_server_ids, bound_roles
+
+    pack = seeded_shell_server["pack"]
+    roles = bound_roles(pack)
+    assert "shell" in roles, f"包里没有任何岗位绑定 shell: {roles}"
+    assert "it_support" in roles["shell"], f"it_support 没绑 shell: {roles['shell']}"
+    assert "shell" in allowed_server_ids(pack, "it_support")
 
 
 def test_windows_whitelist_has_no_shell_builtins():

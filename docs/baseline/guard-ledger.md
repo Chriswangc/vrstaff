@@ -66,7 +66,7 @@
 | 判定层 | 1 | `tests/test_judgment_*.py`、`tests/test_decision_client.py`、`tests/test_judgment_thresholds.py` |
 | DAG 画布 | 1 | ✅ **已删（切片 1，提交 `00cca63`）**：`frontend/tests/dagCanvas*.test.*`、`frontend/tests/dagTopologySync.test.ts`、`frontend/e2e/dagCanvas.spec.ts`、`backend/tests/graph/test_dag_canvas_matches_live_graph.py`、`backend/tests/test_frontend_dag_topology_parity_guard.py` |
 | 多跳编排套件 | 1 | `tests/evaluation/test_multihop_suite.py` |
-| Trigger 二筛 | 3 | `tests/tasks/test_trigger_filter.py`、`tests/tasks/test_trigger_funnel_closure_guard.py` |
+| Trigger 二筛 | 3 | ✅ **已删（切片 3 · 决策 39）**：`tests/tasks/test_trigger_filter.py`、`tests/tasks/test_trigger_funnel_closure_guard.py`、`tests/tasks/test_runner.py`（旧单步执行路径的守卫一并退场）⇒ 性质**换人接手**（见 §4：`tests/tasks/test_action_family_guard.py` 守并发护栏、`tests/tasks/test_autonomy_endpoint.py` 守 trigger 段必须说「已退役」、`frontend/tests/autonomyContractParity.test.ts` 守跨语言退役口径） |
 | deepagents | 2 | `tests/agents/test_deep_employee.py` |
 | 员工节点 / handoff / 岗位 profile | 2 | `tests/graph/test_employee_nodes.py`、`tests/graph/test_employee_tools.py`、`tests/tasks/test_handoff.py`、`tests/test_transfer_handoff.py` |
 | 拓展管理写接口 | 2 | `frontend/tests/extensionStatus.test.ts`、`frontend/e2e/extensions.spec.ts` |

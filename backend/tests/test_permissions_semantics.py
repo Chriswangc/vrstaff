@@ -70,7 +70,7 @@ def _search_with_capture(permitted_doc_ids, *, rows: list[dict] | None = None):
     """
     from app.kernel.knowledge import search_documents
 
-    from tests._vector_store_fake import FakeVectorStore
+    from tests._retrieval_doubles import FakeVectorStore
 
     store = FakeVectorStore(rows=rows or [])
 
@@ -90,7 +90,7 @@ def _search_with_capture(permitted_doc_ids, *, rows: list[dict] | None = None):
         )
 
     calls = {
-        c["collection"]: c.get("where") for c in store.search_calls
+        c["collection"]: c.get("where") for c in store.calls
     }
     return calls, result
 
@@ -152,7 +152,7 @@ def test_whitelist_pushes_where_filter_into_user_documents_search():
 
 def _rows_for(doc_id: str) -> list[dict]:
     """一条**行式**结果（切片 5 的新契约：{"id","document","distance","metadata"}）。"""
-    from tests._vector_store_fake import make_row
+    from tests._retrieval_doubles import make_row
 
     return [make_row(f"{doc_id}_chunk_0", document="正文", doc_id=doc_id)]
 
@@ -192,7 +192,7 @@ def test_read_deep_cannot_bypass_the_retrieval_scope():
     """
     from app.kernel.knowledge import read_document_chunks
 
-    from tests._vector_store_fake import FakeVectorStore
+    from tests._retrieval_doubles import FakeVectorStore
 
     store = FakeVectorStore()
     with (

@@ -83,7 +83,7 @@ class TestBackendHealthContract:
         from app.main import app
         from fastapi.testclient import TestClient
 
-        from tests._vector_store_fake import FakeVectorStore
+        from tests._retrieval_doubles import FakeVectorStore
 
         driver = MagicMock()
         store = FakeVectorStore(health_ok=True)
@@ -110,7 +110,7 @@ class TestBackendHealthContract:
         from app.main import app
         from fastapi.testclient import TestClient
 
-        from tests._vector_store_fake import FakeVectorStore
+        from tests._retrieval_doubles import FakeVectorStore
 
         store = FakeVectorStore(health_ok=False)
         with patch("app.kg.queries.get_neo4j_driver", side_effect=Exception("down")), \
@@ -132,7 +132,7 @@ class TestBackendHealthContract:
         from app.main import app
         from fastapi.testclient import TestClient
 
-        from tests._vector_store_fake import FakeVectorStore
+        from tests._retrieval_doubles import FakeVectorStore
 
         store = FakeVectorStore(health_ok=False)
         with patch("app.kg.queries.get_neo4j_driver", side_effect=Exception("down")), \

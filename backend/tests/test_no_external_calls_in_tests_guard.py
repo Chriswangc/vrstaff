@@ -69,8 +69,8 @@ HERMETIC_MODULE = TESTS_DIR / "_hermetic.py"
 #: ⭐ 切片 1 之后, 检索底下的三条**存储后端**（真连外部的口子）。
 #:   向量库 / BM25 索引 / 重排模型 —— 权限语义守卫必须逐条 patch。
 STORAGE_SEAMS = (
-    # ⭐ 切片 5.5：向量库端口由 chroma_store（Milvus 封装）换成 vector_store
-    #   （pgvector）⇒ 接缝名跟着实现走，否则这条守卫钉的是一个已不存在的目标
+    # ⭐ 切片 5.5：向量库端口由旧的 Milvus 封装换成 vector_store（pgvector）
+    #   ⇒ 接缝名跟着实现走，否则这条守卫钉的是一个已不存在的目标
     #   （永远"缺 patch" ⇒ 恒红，或被改成通配后恒绿）。
     "app.retrieval.vector_store.get_vector_store",
     "app.retrieval.bm25.get_bm25",

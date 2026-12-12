@@ -133,8 +133,10 @@ export const WORK_STATE_LABELS: Record<string, string> = {
 /**
  * ⭐ 运行器**真正能推进**的状态。
  *
- * 真相在后端 app/tasks/runner.py::execute_task: 只有 PENDING(完整推进)
+ * 真相在后端 app/tasks/harness_run.py::run_task: 只有 PENDING(完整推进)
  * 与 EXECUTING(重入) 会真的进图; 其余状态一律返回 skipped。
+ * （⚠️ 2026-12-07 切片 3: 旧的单步执行路径 `app/tasks/runner.py::execute_task`
+ *   已删除 ⇒ 执行路径换成 harness 的多步编排, 状态口径不变。）
  * 前端只在这两种状态上显示运行入口 —— 否则用户会点到一个注定返回
  * "状态不在可执行集"的按钮, 而那在用户看来就是"点了没反应"。
  *

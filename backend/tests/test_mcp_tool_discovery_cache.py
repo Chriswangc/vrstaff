@@ -144,3 +144,39 @@ def test_probe_table_stores_only_the_conclusion():
     cols = {str(r[0]) for r in rows}
     assert cols, "extension_probes 表不存在 —— 测试库没跑 Alembic 迁移"
     assert set(cols) == {"server_id", "status", "status_detail", "probed_at"}, cols
+
+
+def test_pack_rows_carry_no_discovery_results():
+    """⭐ 发现结果**不得**混进**列表行**（server 定义仍是包里那一份）。
+
+    ⚠️ 为什么这条不许丢: 旧实现守的是「tools/list 的结果**不得**写回
+      `extensions.config`」—— 断言 config 仍是个 dict（没被塞进工具清单）。
+      2d 之后 config 的载体从**表的一列**换成了**包的声明** ⇒ 断言的**对象**
+      换了，但「发现结果不得变成第二份 server 定义」这条性质**没换**
+      ⇒ 性质照旧断言，只是读的地方换了。
+
+    ⭐ 判据落在**外部行为**（列表行里有什么）而不是实现细节：
+      · config 仍是**传输配置**（dict），不是 tools/list 的描述符列表;
+      · 行里**没有**工具清单字段 ⇒ 前端拿到的就是「server + 绑定 + 风险档
+        + 探活结论」四件事（决策 49），不是一份会漂的第二份定义。
+    """
+    from app.api.extensions import pack_server_rows
+    from app.packs.runtime import get_active_pack
+    from app.packs.toolbinding import server_configs
+
+    rows = pack_server_rows()
+    assert rows, "包里至少声明了一个 server 才谈得上这条性质"
+
+    declared = {b.server_id: b for b in server_configs(get_active_pack())}
+    for row in rows:
+        assert isinstance(row["config"], dict), (
+            f"{row['id']}: config 不是 dict —— 发现结果被塞进 server 定义了"
+        )
+        # 传输配置里**不该**出现 tools/list 的产物（工具名清单 / 描述符）
+        assert "tools" not in row["config"], (
+            f"{row['id']}: config 里出现了 tools —— 那是发现结果, 不是传输配置"
+        )
+        # 行里的 config 必须与**包里那一份**一致（不是另算的一份）
+        assert row["config"] == declared[row["id"]].config, (
+            f"{row['id']}: 列表里的 config 与包的声明漂了"
+        )

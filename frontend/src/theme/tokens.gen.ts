@@ -168,6 +168,14 @@ export const tokens = {
   glowPending: '0 0 0 3px rgba(180, 83, 9, 0.20)',
   glowDanger: '0 0 0 3px rgba(209, 96, 74, 0.22)',
   shadowDiffusion: '0 16px 40px -16px rgba(16, 24, 40, 0.18), 0 2px 6px -2px rgba(16, 24, 40, 0.08)',
+  vibrancyGlass: 'rgba(227, 232, 237, 0.82)',
+  vibrancyRaised: 'rgba(255, 255, 255, 0.88)',
+  vibrancyBlur: '20px',
+  vibrancySaturate: '165%',
+  vibrancyEdgeLight: 'rgba(255, 255, 255, 0.9)',
+  vibrancyEdgeDark: 'rgba(16, 24, 40, 0.1)',
+  vibrancyHairline: 'rgba(255, 255, 255, 0.14)',
+  vibrancyEase: 'cubic-bezier(0, 0, 0.2, 1)',
 } as const
 
 export type TokenKey = keyof typeof tokens

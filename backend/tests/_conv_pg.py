@@ -1,29 +1,30 @@
 """
 ================================================================
 模块名: backend/tests/_conv_pg.py
-作用: 会话域测试的 **PostgreSQL 隔离** + 种子助手（切片 5.3）
+作用: 会话域测试的 **PostgreSQL 隔离**（进程专属库）+ 种子助手
 级别: 切片 5 · 存储层迁移（SQLite/Milvus → PostgreSQL/pgvector）
 对应 SPEC: 切片 5 计划 §5.3 —— 业务表迁 PG
 
 设计思路:
-  1. 为什么需要它?
-     → 迁到 PG 之前, 每个用例有一份**独立的临时 SQLite 文件** ⇒ 用例之间
-       天然隔离。迁到 PG 之后大家共用同一个库 ⇒ "库里恰好 2 条会话"这类
-       计数断言会被别的用例留下的行污染。
-     ⇒ 隔离必须**换库**, 而不是换表。
-  2. ⭐ 为什么是"**进程专属的独立库**"而不是全局那个测试库?
-     → 同库并行迁移的同事仍在同一个库里干活 ⇒ 我们清表就会清掉他们的数据
-       （共享工作区里互相清表是最容易踩的坑）。
-     ⇒ 独立库对他们**零干扰**；schema 由 Alembic 建 ⇒ 与生产库同构,
-       列名/类型对不上会立刻炸, 而不是"测试库能跑、生产库炸"。
-     （口径与 tests/tasks/conftest.py 完全一致。）
-  3. ⭐ 为什么**不用改 backend/tests/conftest.py**?
-     → 那是全局文件, 多个迁移者同时在改（共享工作区）⇒ 本模块自带夹具,
-       由各测试文件**显式 import** 进来, 不影响别的目录的用例。
-  4. 为什么种子助手直接写 PG 而不走 admin.py?
-     → app/api/admin.py 属于别的迁移者的范围（它还在 SQLite 侧）⇒
-       借它的连接写出来的用户行**不在** PG 里 ⇒ 鉴权查库时找不到这个人
-       ⇒ 列表接口返回空。所以这里直连 PG 建行。
+  1. ⭐ 为什么要有"**进程专属的库**"?
+     → 全局 conftest（切片 5.5）的用例隔离是"每个用例前清空业务表"，
+       而**清表是全局动作** ⇒ 共享工作区里并行的另一条测试进程
+       会在我 seed 之后、断言之前把 users/conversations **清掉**
+       ⇒ 症状是"User not found"这种**与代码无关**的假红
+       （实测: 同一批用例单跑绿、与别的进程并行跑红）。
+     ⇒ 隔离必须**换库**：进程专属的库 ⇒ 别的进程看不见、也清不掉。
+     （口径与 tests/tasks/conftest.py 一致。）
+  2. ⭐ 为什么这个夹具是**会话级**的?
+     → 夹具的**执行顺序**: 会话级 > 函数级 ⇒ 本夹具先跑 ⇒ 它把
+       `PG_DSN` 指到进程专属库之后，**函数级**的全局清表夹具
+       （tests/conftest.py::_reset_pg_data）才第一次建连接池
+       ⇒ 池从一开始就是连到本进程专属库的。
+       ⚠️ 如果换成函数级夹具, 全局清表夹具会**先**建池（连到共享测试库）,
+         之后再改 DSN 就**来不及**了（池是进程级单例）⇒ 又变成两个库。
+  3. 为什么种子助手**直连 PG** 而不走 admin.py?
+     → admin.py 是**别人的模块**（API 层 + 路由 + 业务校验）
+       ⇒ 借它的连接写"用户行"会让种子依赖一堆路由层的东西
+       ⇒ 这里直接用适配层，最小依赖。
 ================================================================
 """
 
@@ -43,6 +44,10 @@ _BACKEND_ROOT = Path(__file__).resolve().parents[1]
 #: ⚠️ 为什么连 users / user_roles 一起清: 归属判据与权限都查这两张表
 #:   ⇒ 上一条用例留下的用户会让"列表里有多少条会话"这类计数失真。
 _CONV_TABLES = ("messages", "conversations", "user_roles", "users")
+
+#: 固定的时间戳（种子用）—— 与"写本地时间字符串"的旧口径不同，
+#: 这里显式带 UTC 偏移 ⇒ PG 的 timestamptz 存的是同一个绝对时刻。
+_SEED_TS = "2026-01-01T00:00:00+00:00"
 
 
 def _dsn_for_db(base_dsn: str, db_name: str) -> str:
@@ -74,9 +79,16 @@ def _truncate_conv_tables(dsn: str) -> None:
         conn.execute(f"TRUNCATE {tables} RESTART IDENTITY CASCADE")  # noqa: S608 - 常量表名
 
 
-@pytest.fixture(scope="session")
-def conv_pg_dsn() -> str:
-    """建**进程专属**的测试库 + 用 Alembic 建 schema, 返回该库的 DSN。"""
+@pytest.fixture(scope="session", autouse=True)
+def conv_pg_dsn():
+    """建**进程专属**的测试库 + 用 Alembic 建 schema, 并把 PG_DSN 指过去。
+
+    ⚠️ 为什么改**环境变量**而不只是改 settings 对象:
+      全局 conftest 每个用例前后会清空 sys.modules 里的 app.* ⇒ 下一次
+      import app.config 会拿到**全新的 settings 实例** ⇒ 打在 settings 对象上的
+      补丁会随旧实例一起消失。环境变量是唯一跨实例生效的注入点
+      （pydantic-settings: 环境变量优先于 .env）。
+    """
     from app.config import settings
 
     base_dsn = settings.PG_DSN
@@ -96,20 +108,26 @@ def conv_pg_dsn() -> str:
     from alembic import command
     from alembic.config import Config
 
-    previous = settings.PG_DSN
+    previous_dsn = settings.PG_DSN
+    previous_env = os.environ.get("PG_DSN")
     settings.PG_DSN = test_dsn
+    os.environ["PG_DSN"] = test_dsn
     try:
         cfg = Config(str(_BACKEND_ROOT / "alembic.ini"))
         cfg.set_main_option("script_location", str(_BACKEND_ROOT / "alembic"))
         command.upgrade(cfg, "head")
     finally:
-        settings.PG_DSN = previous
+        settings.PG_DSN = previous_dsn
 
     try:
         yield test_dsn
     finally:
-        # ③ 收尾: 删掉测试库。FORCE 会踢掉残留连接（池可能还攥着连接）。
+        # ③ 复位环境变量 + 删掉测试库。FORCE 会踢掉残留连接（池可能还攥着连接）。
         #    ⚠️ 必须在**管理库**连接上删（PG 不许删自己正连着的库）。
+        if previous_env is None:
+            os.environ.pop("PG_DSN", None)
+        else:
+            os.environ["PG_DSN"] = previous_env
         try:
             with psycopg.connect(_admin_dsn_for(base_dsn), autocommit=True) as conn:
                 conn.execute(f'DROP DATABASE IF EXISTS "{db_name}" WITH (FORCE)')
@@ -118,33 +136,11 @@ def conv_pg_dsn() -> str:
 
 
 @pytest.fixture(autouse=True)
-def _isolate_conv_pg(monkeypatch, conv_pg_dsn):
-    """每个用例: 把连接池指到进程专属测试库, 并清空会话域表。
-
-    ⚠️ 环境变量注入: 全局 conftest 每个用例前后会**清空 sys.modules 里的 app.***
-      ⇒ 下一次 import app.config 会拿到**全新的 settings 实例** ⇒ 打在
-      settings 对象上的补丁会随旧实例一起消失。环境变量是唯一跨实例生效的
-      注入点（pydantic-settings: 环境变量优先于 .env）。
-    """
-    monkeypatch.setenv("PG_DSN", conv_pg_dsn)
-    # 当前这一批 app.* 实例上的 settings 也直接改一份（双保险: 已经 import
-    # 好的实例不会因为 env 变化而自动更新）。
-    from app import config as _config
-
-    _config.settings.PG_DSN = conv_pg_dsn
-
+def _isolate_conv_pg(conv_pg_dsn):
+    """每个用例: 清空会话域表（**只清自己进程专属的库** ⇒ 不碰别人的数据）。"""
     _truncate_conv_tables(conv_pg_dsn)
     yield
     _truncate_conv_tables(conv_pg_dsn)
-    # 池在用例之间**必须**关掉: 全局 conftest 清 sys.modules 会把
-    # app.storage.pool 整个丢掉, 而池里的连接还攥在 PG 那边 ⇒ 不关的话
-    # 几百个用例会一路把 max_connections 撑爆。
-    try:
-        from app.storage import pool as _pool
-
-        _pool.close_pools()
-    except Exception:  # noqa: BLE001 —— 收尾不该盖掉用例本身的失败
-        pass
 
 
 # ============================================================
@@ -161,7 +157,7 @@ def _utc_iso(value: str) -> str:
       PG 容器时区设置而漂移。
     """
     text = value.strip()
-    if text.endswith("Z") or "+" in text[10:] or text[10:].count("-") > 0:
+    if text.endswith("Z") or "+" in text[10:] or "-" in text[10:]:
         return text
     return f"{text}+00:00"
 
@@ -170,23 +166,22 @@ def seed_user(username: str, roles: list[str]) -> str:
     """建用户行并返回 id（**直连 PG**）。
 
     ⚠️ 必须同时写 user_roles: 权限来自查库（app/api/deps.py → get_user_roles）,
-      **不看 JWT 里的 roles** ⇒ 只建 users 行的话 short_roles=[] ⇒
-      admin 也拿不到 user:read:any ⇒ 列表返回空。
+      **不看 JWT 里的 roles** ⇒ 只建 users 行 ⇒ 列表接口返回空。
     ⚠️ must_change_password 在 PG 里是 **boolean** ⇒ 必须写 False（写 0 会被拒）。
     """
     from app.storage import dbx
 
     uid = f"user_{uuid.uuid4().hex[:12]}"
-    now = "2026-01-01T00:00:00+00:00"
     conn = dbx.connect()
     try:
         conn.execute(
             "INSERT INTO users (id, username, password_hash, must_change_password, "
             "status, team_id, created_at, updated_at) "
             "VALUES (?, ?, ?, ?, 'active', ?, ?, ?)",
-            (uid, username, "x", False, "team_default", now, now),
+            (uid, username, "x", False, "team_default", _SEED_TS, _SEED_TS),
         )
         for role_id in roles:
+            # ⚠️ INSERT OR IGNORE 由适配层翻成 ON CONFLICT DO NOTHING（幂等）
             conn.execute(
                 "INSERT OR IGNORE INTO user_roles (user_id, role_id) VALUES (?, ?)",
                 (uid, role_id),

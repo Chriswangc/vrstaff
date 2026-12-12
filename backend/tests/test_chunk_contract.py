@@ -17,11 +17,11 @@ test_chunker.py 锚定的是**默认策略的行为**（边界优先级/overlap/
 
 背景（切片 5 后的新契约）
 ----------------------------------------------------------------
-契约 3 落地的写入侧是 pgvector 的 `add_documents`（切片 5 从 Milvus/Chroma
+契约 3 落地的写入侧是 pgvector 的 `add_documents`（切片 5 从旧向量库封装
 迁过来）: 长度不齐时**抛 ValueError**，而 ingest 的 try/except 会把它吞成
 status="error" ⇒ 整份文档白导 ⇒ 等长这条必须在写入侧就钉住。
-⭐ 切片 5.5（Milvus 退役）: 旧的「chroma_store 静默丢 metadata」那条
-反向锚点随旧实现一起删除 —— 但契约 3 的保护**不能**跟着消失，
+⭐ 切片 5.5（旧向量库退役）: 旧的「静默丢 metadata」那条反向锚点随旧实现
+一起删除 —— 但契约 3 的保护**不能**跟着消失，
 ⇒ 性质用例迁到新实现（`test_vector_store_rejects_length_mismatch_...`）。
 ================================================================
 """
@@ -95,8 +95,8 @@ def test_vector_store_rejects_length_mismatch_instead_of_silently_dropping():
     而 ingest 的 try/except 会把它吞成 status="error" ⇒ 整份文档白导。
     ⇒ 这条锚的是"长度不齐绝不能悄悄过去"。
 
-    ⭐ 切片 5.5（Milvus 退役）: 这条**取代**了旧的
-    「chroma_store 静默丢 metadata」那条反向锚点 —— 旧实现已删除,
+    ⭐ 切片 5.5（旧向量库退役）: 这条**取代**了旧的
+    「旧实现静默丢 metadata」那条反向锚点 —— 旧实现已删除,
     但契约 3 的保护不能跟着消失 ⇒ 性质用例迁到新实现上。
     """
     import pytest

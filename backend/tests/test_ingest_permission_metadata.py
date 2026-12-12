@@ -15,8 +15,8 @@ test_ingest_permission_metadata.py — S1: 导入路径必须写入完整权限�
 这正是本文件现在要钉的东西。
 
 ⭐ patch 点: `ingest.get_vector_store`（模块级 import, 切片 5 从
-`get_chroma_store` 换过来）⇒ 替身必须实现 **pgvector 行式**返回
-（`{"id", "document", "distance", "metadata"}`）, 不是旧的 Chroma 双层列表。
+旧的 Milvus 封装换过来）⇒ 替身必须实现 **pgvector 行式**返回
+（`{"id", "document", "distance", "metadata"}`）, 不是旧的双层列表。
 
 为什么必须是新文件、且必须打在 run_ingest 上
 ----------------------------------------------------------------

@@ -37,10 +37,10 @@ mcp>=2.2
 langchain-anthropic>=0.3
 
 # --- Retrieval ecosystem ---
-# Slice 5.5: the vector store moved to PostgreSQL/pgvector, so pymilvus is
-# retired and MUST NOT come back (the dependency contract guard asserts it
-# is absent). Rank-BM25 stays: the lexical path does not depend on the
-# vector store or the embedding models.
+# Slice 5.5: the vector store moved to PostgreSQL/pgvector, so the retired
+# Milvus client package MUST NOT come back (the dependency contract guard
+# asserts its absence). Rank-BM25 stays: the lexical path does not depend on
+# the vector store or the embedding models.
 rank_bm25>=0.2.2
 jieba>=0.42
 httpx>=0.27

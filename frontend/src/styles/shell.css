@@ -38,8 +38,16 @@
   align-items: center;
   gap: var(--space-4);
   padding: 0 var(--space-5);
-  background: var(--bg-canvas);
+  /* ⭐ 2026-12-12: 结构性玻璃面 —— 与左栏同一材质口径。
+     底下是 body::before 的中性环境底, blur 才有东西可透;
+     内容区仍不透明, 所以这里不会糊掉任何正文。 */
+  background: var(--vibrancy-glass);
+  backdrop-filter: blur(var(--vibrancy-blur)) saturate(var(--vibrancy-saturate));
+  -webkit-backdrop-filter: blur(var(--vibrancy-blur)) saturate(var(--vibrancy-saturate));
   border-bottom: 1px solid var(--border-default);
+  /* 光影边框的上半边: 一道内缘白高光, 不增加盒模型尺寸。 */
+  box-shadow: inset 0 1px 0 var(--vibrancy-hairline);
+  transition: background-color var(--motion-base) var(--vibrancy-ease);
   flex-shrink: 0;
 }
 
@@ -106,8 +114,16 @@
    ============================================================ */
 
 .module-rail {
-  background: var(--bg-canvas);
+  /* ⭐ 2026-12-12: 玻璃侧栏 = macOS Vibrancy 的主落点。
+     ⚠️ antd 的 <Sider> 注入 .ant-layout-sider { background: siderBg }
+        与这条同权重、且运行时排在后 ⇒ 背景色以 antdTheme.Layout.siderBg
+        (= --vibrancy-glass) 为准; 这里重复声明是给静态上下文/测试兜底,
+        backdrop-filter 则只有这条能写 (antd 不管材质)。 */
+  background: var(--vibrancy-glass);
+  backdrop-filter: blur(var(--vibrancy-blur)) saturate(var(--vibrancy-saturate));
+  -webkit-backdrop-filter: blur(var(--vibrancy-blur)) saturate(var(--vibrancy-saturate));
   border-right: 1px solid var(--border-default);
+  box-shadow: inset 1px 0 0 var(--vibrancy-hairline);
   overflow: hidden;
   height: 100%;
   display: flex;
@@ -154,12 +170,12 @@
   margin-left: auto;
   flex-shrink: 0;
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--text-tertiary);
   font: inherit;
   cursor: pointer;
-  transition: background-color var(--motion-fast) ease, color var(--motion-fast) ease;
+  transition: background-color var(--motion-base) var(--vibrancy-ease), color var(--motion-base) var(--vibrancy-ease);
 }
 
 .module-rail-collapse:hover {
@@ -220,7 +236,7 @@
   height: 26px;
   padding: 0 var(--space-2);
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--text-secondary);
   font: inherit;
@@ -229,7 +245,7 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  transition: background-color var(--motion-fast) ease, color var(--motion-fast) ease;
+  transition: background-color var(--motion-base) var(--vibrancy-ease), color var(--motion-base) var(--vibrancy-ease);
 }
 
 .module-switch-item:hover {
@@ -344,9 +360,9 @@
   font-size: var(--text-sm);
   text-align: left;
   min-width: 0;
-  transition: background-color var(--motion-fast) ease,
-              border-color var(--motion-fast) ease,
-              color var(--motion-fast) ease;
+  transition: background-color var(--motion-base) var(--vibrancy-ease),
+              border-color var(--motion-base) var(--vibrancy-ease),
+              color var(--motion-base) var(--vibrancy-ease);
 }
 
 .rail-item:hover {
@@ -435,7 +451,11 @@
   gap: var(--space-2);
   padding: 8px var(--space-5);
   border-bottom: 1px solid var(--border-subtle);
-  background: var(--bg-canvas);
+  /* 画布内工具条: 与顶栏/左栏同材质, 滚动内容从它下方经过时可见模糊。 */
+  background: var(--vibrancy-glass);
+  backdrop-filter: blur(var(--vibrancy-blur)) saturate(var(--vibrancy-saturate));
+  -webkit-backdrop-filter: blur(var(--vibrancy-blur)) saturate(var(--vibrancy-saturate));
+  box-shadow: inset 0 1px 0 var(--vibrancy-hairline);
   flex-shrink: 0;
 }
 
@@ -474,28 +494,34 @@
   height: 40px;
   padding: 0 var(--space-4) 0 12px;
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-full);
-  /* ⭐ 2026-12-09 视觉重构 (批次 2): 去掉玻璃拟态 —— 此前是 --bg-glass (0.92 白)
-     + backdrop-filter: blur(8px)。半透明 + 模糊在**浅灰画布**上读不出"通透",
-     只读出一层发雾的灰, 而模糊本身是这套界面里唯一一处"材质特效", 与其余
-     全是实色 + 发丝边的语言不是一路。
-     ⇒ 改实底 --bg-canvas: 层级仍然由 1px 描边 + 浮层投影承担, 不靠材质。 */
-  background: var(--bg-canvas);
+  /* 参考纪律: 圆角止于 rounded-xl ⇒ FAB 从全圆角收进 12px, 与卡片同档。 */
+  border-radius: var(--radius-lg);
+  /* ⭐ 2026-12-12: 恢复材质, 但这次**有前提** ——
+     2026-12-09 删掉它是因为当时底下只有 --bg-app 纯色, 模糊读成发雾的灰。
+     现在 FAB 浮在内容之上, 且顶栏/左栏/工具条共用同一套玻璃语言,
+     它不再是"整套实色界面里唯一一处材质特效"。
+     ⚠️ 用 --vibrancy-raised(白玻璃)而非外壳的中灰玻璃: 明度顺序要求
+        浮层比外壳亮一档, 否则 FAB 会沉进背景里。 */
+  background: var(--vibrancy-raised);
+  backdrop-filter: blur(var(--vibrancy-blur)) saturate(var(--vibrancy-saturate));
+  -webkit-backdrop-filter: blur(var(--vibrancy-blur)) saturate(var(--vibrancy-saturate));
   color: var(--text-primary);
   font: inherit;
   font-size: var(--text-sm);
   cursor: pointer;
-  box-shadow: var(--shadow-diffusion);
-  transition: transform var(--motion-fast) var(--ease-out-expo),
-              border-color var(--motion-fast) ease;
+  box-shadow: inset 0 1px 0 var(--vibrancy-hairline), var(--shadow-diffusion);
+  transition: background-color var(--motion-base) var(--vibrancy-ease),
+              border-color var(--motion-base) var(--vibrancy-ease),
+              opacity var(--motion-base) var(--vibrancy-ease);
 }
 
 .msgdock-fab:hover {
+  background: var(--bg-canvas);
   border-color: var(--border-strong);
 }
 
 .msgdock-fab:active {
-  transform: translateY(1px) scale(0.98);
+  opacity: 0.8;
 }
 
 .msgdock-fab-label {
@@ -540,7 +566,7 @@
   text-align: left;
   font: inherit;
   cursor: pointer;
-  transition: background-color var(--motion-fast) ease;
+  transition: background-color var(--motion-base) var(--vibrancy-ease);
 }
 
 .notification-item:hover {
@@ -567,7 +593,7 @@
   padding: 8px var(--space-3);
   border-left: 2px solid var(--brand);
   background: var(--bg-hover);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   font-size: var(--text-xs);
   color: var(--text-secondary);
   display: flex;
@@ -612,14 +638,14 @@
   flex-shrink: 0;
   padding: 0;
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--text-secondary);
   font: inherit;
   /* 图标按 em 缩放 ⇒ 16px 槽 = 16px 图标 */
   font-size: var(--text-md);
   cursor: pointer;
-  transition: background-color var(--motion-fast) ease, color var(--motion-fast) ease;
+  transition: background-color var(--motion-base) var(--vibrancy-ease), color var(--motion-base) var(--vibrancy-ease);
 }
 
 .topnav-menu-btn:hover {
@@ -633,6 +659,10 @@
   inset: 0;
   z-index: 999;
   background: var(--bg-overlay);
+  /* 遮罩也轻微模糊一层: 打开覆盖层左栏时, 画布退到后景,
+     与玻璃侧栏形成"前/中/后"三层深度 (不盖掉文字, 只柔化)。 */
+  backdrop-filter: blur(calc(var(--vibrancy-blur) / 5));
+  -webkit-backdrop-filter: blur(calc(var(--vibrancy-blur) / 5));
 }
 
 /* 覆盖层形态的左栏: 固定在顶栏之下, 默认滑出视口左侧。
@@ -714,5 +744,27 @@
 
   .topnav-brand-name {
     font-size: var(--text-md);
+  }
+}
+
+/* ============================================================
+   Vibrancy 能力降级 (2026-12-12)
+   ------------------------------------------------------------
+   不支持 backdrop-filter 的浏览器里, 半透明面板下只剩环境底 ⇒
+   文字对比度会掉到 AA 以下。这里统一回退成"实底 + 发丝边",
+   功能、布局与可读性完全不变 —— 材质是增强项, 不是前提。
+   ============================================================ */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  /* 降级也要保住明度顺序: 外壳深一档, FAB 仍浮在最亮的一档。 */
+  .topnav,
+  .canvas-toolbar {
+    background: var(--bg-active);
+  }
+  .msgdock-fab {
+    background: var(--bg-canvas);
+  }
+  /* 双类提权: antd 运行时注入的 .ant-layout-sider 背景排在本文件之后。 */
+  .module-rail.ant-layout-sider {
+    background: var(--bg-active);
   }
 }

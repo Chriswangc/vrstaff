@@ -181,7 +181,7 @@ def test_vector_store_warmup_confirms_schema_is_in_place(monkeypatch):
     """
     from app.retrieval import vector_store as vector_mod
 
-    from tests._vector_store_fake import FakeVectorStore
+    from tests._retrieval_doubles import FakeVectorStore
 
     store = FakeVectorStore()
     monkeypatch.setattr(vector_mod, "get_vector_store", lambda: store)

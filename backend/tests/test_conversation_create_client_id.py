@@ -31,10 +31,9 @@ from fastapi.testclient import TestClient
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-# ⚠️ 这两行是**夹具注册**, 不是无用 import（pytest 只认测试模块命名空间里的夹具）
-from tests._conv_pg import _isolate_conv_pg, conv_pg_dsn  # noqa: F401
 
 # ⚠️ 种子助手直连 PG（SQLite 时代的 admin_api._conn() 写在别的库里 ⇒ 鉴权查不到人）
+from tests._conv_pg import _isolate_conv_pg, conv_pg_dsn  # noqa: F401
 from tests._conv_pg import seed_user as _seed_user
 
 

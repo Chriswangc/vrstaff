@@ -177,7 +177,7 @@ class TestPurity:
         assert isinstance(result.entries, list)
 
 
-class TestGuardIsActuallyWired:
+class TestGatingIsActuallyWired:
     """
     ⭐ 防"守卫本身失效"（见 AGENTS.md: 守卫失效比没有守卫更糟）。
 

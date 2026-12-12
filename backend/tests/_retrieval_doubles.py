@@ -73,15 +73,26 @@ def pack_doc_id(slug: str = "faq") -> str:
 
 
 class FakeVectorStore:
-    """pgvector 行式替身（**只**返回行，不返回 Milvus 的双层列表）。"""
+    """pgvector 行式替身（**只**返回行，不返回 Milvus 的双层列表）。
+
+    ⭐ 切片 5.5（Milvus 退役）：本替身实现**新端口的完整契约**——
+      `ensure_schema()` / `health_check()` / `add_documents(pack_id, collection,
+      ids, documents, metadatas)` / `get_all(pack_id, collection)` /
+      `clear_collection(pack_id, collection)` / `count(pack_id, collection)`
+      —— 而不是只实现"检索用到的那几个方法"。
+      理由：替身比生产更宽容 = 把生产的 AttributeError 藏起来 = 假绿
+      （本项目已连栽 3 次）；契约只写一处，将来端口改了只改这一处。
+    """
 
     def __init__(
         self,
         *,
         pack_rows: list[dict] | None = None,
         user_rows: list[dict] | None = None,
+        rows: list[dict] | None = None,
         fail: bool = False,
         ignore_where: bool = False,
+        health_ok: bool = True,
     ) -> None:
         from app.packs.storage import (
             PACK_KNOWLEDGE_COLLECTION_BASE,
@@ -92,15 +103,125 @@ class FakeVectorStore:
             PACK_KNOWLEDGE_COLLECTION_BASE: list(pack_rows or []),
             USER_DOCUMENTS_COLLECTION_BASE: list(user_rows or []),
         }
+        #: ⭐ "不区分集合"的行（给只关心行形状、不关心集合归属的用例）：
+        #:   它们对**任意** collection 都可见。
+        self._any_rows = list(rows or [])
         self.fail = fail
         #: ⭐ 模拟"存储层没执行 where 过滤"（权限下推失效时的现场）
         #: ⇒ 用来验证**业务层二次校验**还在生效。
         self.ignore_where = ignore_where
+        #: ⭐ 健康探针的返回值（/api/health 用它判"向量路通不通"）
+        self.health_ok = health_ok
+        #: schema 是否已确认在位（启动期预热只做这一件事）
+        self.schema_ready = False
         self.calls: list[dict] = []
         #: 本次实例收到的全部 query（用来守"不得改写用户问题"）。
         self.queries: list[str] = []
         #: 本次实例收到的全部 where（用来守"权限必须下推"）。
         self.wheres: list[dict | None] = []
+        #: 写侧的记账（pack_id, collection, ids）
+        self.added: list[tuple[str, str, list[str]]] = []
+        #: 清空集合的记账（pack_id, collection）
+        self.cleared: list[tuple[str, str]] = []
+        #: get_by_ids 的记账（用来守"零权限不许碰存储"）
+        self.get_by_ids_calls: list[dict] = []
+
+    # ---------- schema / 健康 ----------
+
+    def ensure_schema(self) -> None:
+        """确认 schema 已就位（启动期预热用）。
+
+        ⚠️ 真实现是 **fail-closed**（chunks 表不在就抛错）——
+           替身不抛（表在不在与本组用例无关），但**记账**，
+           让"预热确实确认过 schema"这件事可断言。
+        """
+        self.schema_ready = True
+
+    def health_check(self) -> bool:
+        """连通性探针（/api/health 的向量路判据）。"""
+        return self.health_ok
+
+    # ---------- 写 ----------
+
+    def add_documents(
+        self,
+        pack_id: str,
+        collection: str,
+        ids: list[str],
+        documents: list[str],
+        metadatas: list[dict] | None = None,
+    ) -> int:
+        """写入块（幂等：同 id 覆盖）。
+
+        ⚠️ 长度不齐必须**报错**（与真实现同款：fail-loud，不静默丢字段）——
+           契约 3（ids/documents/metadatas 等长）就落在这道门上。
+        """
+        if self.fail:
+            raise RuntimeError("向量库不可用（测试替身）")
+        if len(ids) != len(documents):
+            raise ValueError(f"ids({len(ids)}) 与 documents({len(documents)}) 长度不一致")
+        if metadatas is not None and len(metadatas) != len(ids):
+            raise ValueError(f"metadatas({len(metadatas)}) 与 ids({len(ids)}) 长度不一致")
+        self.added.append((pack_id, collection, list(ids)))
+        bucket = self._by_collection.setdefault(collection, [])
+        for i, chunk_id in enumerate(ids):
+            meta = metadatas[i] if metadatas is not None else {}
+            bucket.append(
+                {
+                    "id": str(chunk_id),
+                    "document": documents[i],
+                    "distance": 0.0,
+                    "metadata": dict(meta),
+                }
+            )
+        return len(ids)
+
+    def clear_collection(self, pack_id: str, collection: str) -> int:
+        """清空某个 (pack, collection) 的全部块（seed 重灌前用）。"""
+        self.cleared.append((pack_id, collection))
+        bucket = self._by_collection.get(collection) or []
+        removed = len(bucket)
+        self._by_collection[collection] = []
+        return removed
+
+    def delete_by_where(self, pack_id: str, collection: str, where: dict) -> int:
+        """按条件删除（撤权 / 删文档时用），返回删除条数。
+
+        ⚠️ 只支持 `{"字段": 值}` 与 `{"字段": {"$in": [...]}}` 两种形状 ——
+           过滤语义的真身是 `app/storage/ports.py::build_where_clause`。
+        """
+        rows = self._by_collection.get(collection) or []
+        keep, dropped = [], 0
+        for row in rows:
+            meta = row.get("metadata") or {}
+            hit = True
+            for key, cond in (where or {}).items():
+                if isinstance(cond, dict) and "$in" in cond:
+                    hit = meta.get(key) in set(cond["$in"])
+                else:
+                    hit = meta.get(key) == cond
+                if not hit:
+                    break
+            if hit:
+                dropped += 1
+            else:
+                keep.append(row)
+        self._by_collection[collection] = keep
+        return dropped
+
+    def get_all(self, pack_id: str, collection: str) -> list[dict]:
+        """取全集（seed 回读校验用）。"""
+        return [dict(r) for r in self._rows_of(collection)]
+
+    def count(self, pack_id: str, collection: str) -> int:
+        """块数（seed 的行数自检用）。"""
+        return len(self._rows_of(collection))
+
+    # ---------- 读 ----------
+
+    def _rows_of(self, collection: str) -> list[dict]:
+        """某个集合里的行 + "不区分集合"的行。"""
+        return list(self._by_collection.get(collection) or []) + list(self._any_rows)
 
     def search(
         self,
@@ -122,7 +243,7 @@ class FakeVectorStore:
         self.wheres.append(where)
         if self.fail:
             raise RuntimeError("向量库不可用（测试替身）")
-        rows = self._by_collection.get(collection, [])
+        rows = self._rows_of(collection)
         allowed = None
         if where and "doc_id" in where and "$in" in where["doc_id"]:
             allowed = set(where["doc_id"]["$in"])
@@ -137,7 +258,10 @@ class FakeVectorStore:
 
     def get_by_ids(self, pack_id: str, collection: str, ids: list[str]) -> list[dict]:
         """按 id 精确取（保持传入顺序）。"""
-        rows = self._by_collection.get(collection, [])
+        self.get_by_ids_calls.append(
+            {"pack_id": pack_id, "collection": collection, "ids": list(ids)}
+        )
+        rows = self._rows_of(collection)
         by_id = {str(r.get("id")): r for r in rows}
         return [dict(by_id[i]) for i in ids if i in by_id]
 

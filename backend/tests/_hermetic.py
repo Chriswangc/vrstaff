@@ -11,9 +11,11 @@ _hermetic.py — 测试期「不得真连外部依赖」的探针
   都被 enabled=1 播种进 extensions 表) ⇒ 每个 server 一次 stdio 子进程。
   同一个文件还顺手连了开发者**正在跑的** Milvus / Neo4j 容器。
 
-  症状只有「这个文件变慢了」—— 不报错、不告警、测试照样全绿。
-  ⇒ 光"改快它"没用: 缺的是**闸门**。任何一条新分支只要碰到检索层,
-  就会静默地去真连外部依赖。
+  ⚠️ 这段是**历史**: 第五路(扩展源检索)随切片 1 下线, extensions 表与它的
+  种子随切片 2 · 2d 下线 ⇒ 「扩展源清单」的真身换成了**领域包**
+  （`app.packs.toolbinding.server_configs(pack)`）⇒ 闸门换目标继续有效
+  （`SEAM_PACK_SERVER_LIST` / `no_domain_servers`）。
+  **症状不变**: 只写"改快它"没用, 缺的是**闸门**。
 
 本模块提供三样东西:
   1. `hermetic(label, seams=...)` —— 上下文管理器: 在指定接缝上装探针。

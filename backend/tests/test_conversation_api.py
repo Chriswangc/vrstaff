@@ -1,15 +1,12 @@
 """api/conversation.py 单元测试 — DB helpers
 
 ⭐ 切片 5.3: 存储底座从 SQLite 换成 PostgreSQL ⇒
-  · 夹具从"每个用例一个临时 .db 文件"换成"进程专属的 PG 测试库"
-    （见 backend/tests/_conv_pg.py 的说明）;
+  · 用例隔离由全局 conftest 负责（每个用例前清空业务数据表，
+    见 backend/tests/conftest.py 的 `_reset_pg_data`）；
   · schema 不再由业务代码建 ⇒ 断言改成查 **PG 的 information_schema**
     （真相源是 Alembic，见 backend/alembic/versions/0001_baseline.py）。
 """
 
-
-# ⚠️ 这两行是**夹具注册**, 不是无用 import:
-#   pytest 只认"测试模块命名空间里的夹具" ⇒ 必须显式 import 进来。
 from tests._conv_pg import _isolate_conv_pg, conv_pg_dsn  # noqa: F401
 
 

@@ -48,9 +48,11 @@ const t = tokens
  */
 export const ANTD_COMPONENT_TOKEN_MAP = {
   Layout: {
-    // 层级: 画布灰 / 面板白
-    siderBg: t.bgCanvas,
-    headerBg: t.bgCanvas,
+    // ⭐ 2026-12-12 Vibrancy: 顶栏/左栏是**结构性玻璃面**(半透明底色),
+    //   blur/saturate 由 shell.css 提供, 底下的中性环境底由 tokens.css
+    //   body::before 提供。内容区 bodyBg 仍是不透明 --bg-app ⇒ 正文可读性不变。
+    siderBg: t.vibrancyGlass,
+    headerBg: t.vibrancyGlass,
     bodyBg: t.bgApp,
     footerBg: t.bgCanvas,
   },
@@ -158,9 +160,19 @@ export const ANTD_COMPONENT_TOKEN_MAP = {
     paddingBlock: px(t.space1),
   },
   Button: {
+    /* ⭐ 2026-12-12 · macOS Vibrancy 按钮规范:
+         primary   = 实心深灰面 / 浅色字 (参考 bg-surface + text-white/90),
+                     hover 提亮一档, active 由样式层 opacity:0.8 表达;
+         secondary = 实底 + 1px 发丝边 + hover 凹陷面 (参考描边变体);
+         两种都不带阴影/渐变 (primaryShadow/defaultShadow = none)。
+       ⚠️ 种子色必须字面量取自 tokens.gen —— 传 var() 会打断派色计算。 */
     primaryShadow: 'none',
     defaultShadow: 'none',
     fontWeight: 500,
+    primaryBg: t.brand,
+    primaryColor: t.textInverse,
+    primaryHoverBg: t.brandHover,
+    primaryActiveBg: t.brandActive,
     defaultBg: t.bgCanvas,
     defaultColor: t.textPrimary,
     defaultBorderColor: t.borderDefault,

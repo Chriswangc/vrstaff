@@ -29,6 +29,13 @@ export interface WatchdogEvent {
 /**
  * ⭐⭐ Trigger 过滤漏斗（口径由后端 trigger_inbox.funnel_counts 决定, 前端不许自己算）。
  *
+ * ⚠️⚠️ 2026-12-07 切片 3 · 规约决策 39：**机制已退役** ——
+ *   Trigger 收件箱与 LLM 二筛整族退场（后端 `app/tasks/trigger_inbox.py` /
+ *   `app/tasks/trigger_filter.py` 已删除）⇒ 后端返回的 trigger 段是
+ *   `retired=true` + 理由 + **空漏斗** ⇒ 本类型只剩**历史形状**，
+ *   前端**不许**再把桶值画成漏斗（那是「退役 / 取不到 / 0」三态里的一态，
+ *   见 `AutonomyPanel.tsx` 的 `autonomy-trigger-retired` 分支）。
+ *
  * ⚠️⚠️ 2026-11-19 批次 B3: **两个既有桶的取值口径被修正**（键名与类型不变, 值变了）:
  *
  *   ① `llm_accepted` = **二筛采纳**的行数 = 建成任务 + 建任务失败

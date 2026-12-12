@@ -67,7 +67,6 @@ for _stream in (sys.stdout, sys.stderr):
         pass
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
-CHROMA = BACKEND_ROOT / "app" / "retrieval" / "chroma_store.py"
 SHELL = BACKEND_ROOT / "mcp_servers" / "shell_server.py"
 
 #: ⭐ 批次 7-Y: 落「精确 nodeid」的 pytest **插件**所在目录
@@ -1474,7 +1473,7 @@ def main() -> int:
     #    而不是变异断言。断言只是"检测器", 要证明检测器有效, 必须让
     #    **被检测的东西**坏掉 —— 否则测的是"检测器的一部分可不可删"。
     #
-    #    下面 CHROMA_MUTATIONS 才是有效的变异; TEST_MUTATIONS 保留作为
+    #    下面 BEHAVIOR_MUTATIONS 才是有效的变异; TEST_MUTATIONS 保留作为
     #    "哪些断言是冗余的"的参考(删掉它整条仍绿 ⇒ 该断言不唯一决定成败)。
 
     # ── 有效的变异: 破坏产品行为, 期望守卫变红 ──────────────────
@@ -2720,8 +2719,8 @@ def main() -> int:
         #   ① 客户端与服务端主次版本不一致 → 装出来的客户端行为与服务端不同, 且不报错
         #   ② 代码 import 的第三方模块没声明 → 靠传递依赖侥幸可用
         #   ③ 文档里的数字与代码事实不一致 → 对外说谎
-        # ⚠️ 2026-12-10 切片 5.5: **pymilvus 随 Milvus 一起退役** ⇒ 向量存储换成
-        #   PostgreSQL/pgvector ⇒ requirements.txt 里不再有 pymilvus 这一行 ⇒
+        # ⚠️ 2026-12-10 切片 5.5: **Milvus 客户端随 Milvus 一起退役** ⇒ 向量存储换成
+        #   PostgreSQL/pgvector ⇒ requirements.txt 里不再有那一行 ⇒
         #   「把客户端钉位退回与服务端不一致的旧版」这条变异**没有落点了**
         #   (依赖本身已移除) ⇒ **条目移除**。
         #   ⭐ 客户端/服务端版本错配的隐患也随 Milvus 一起消失(现在只有 PG 自己的
@@ -6393,7 +6392,7 @@ def main() -> int:
             '[w10] BM25 重建：重建路径必须用 logger 而不是 print',
             BACKEND_ROOT / "app" / "ingestion" / "ingest.py",
             # ⭐ 2026-12-10 切片 5.5: 向量库从 Milvus 换成 pgvector ⇒
-            #   `get_chroma_store()` 变成 `get_vector_store()` ⇒ 锚点跟着换,
+            #   旧的取库函数变成 `get_vector_store()` ⇒ 锚点跟着换,
             #   守的**性质不变**: 重建路径必须走 logger(可采集), 不许 print。
             '^    store = get_vector_store\\(\\)\\r?$',
             '    print("BM25 rebuild start"); store = get_vector_store()',

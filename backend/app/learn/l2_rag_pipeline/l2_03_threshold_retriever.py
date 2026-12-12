@@ -5,7 +5,7 @@
 级别: L2 生产级 RAG 全链路
 对应 SPEC: Q2.2 Retriever 优化方式 / 阈值过滤 / TopK 动态
 对应面试题: 拒绝低质量召回;TopK 动态调整
-对比课程: L0 retrieval/chroma_store.py(无阈值) / L2.02 MultiQuery
+对比课程: L0 旧版向量库封装(无阈值, 切片 5.5 已退役) / L2.02 MultiQuery
 
 设计思路:
   1. 阈值过滤的意义:

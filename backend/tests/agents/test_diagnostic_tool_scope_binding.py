@@ -147,7 +147,7 @@ class TestDocumentReadSharesTheSameBoundary:
         """白名单里的文档读得到 —— 反向证据（收紧不能把正常路径也堵死）。"""
         from app.kernel import knowledge
 
-        from tests._vector_store_fake import FakeVectorStore, make_row
+        from tests._retrieval_doubles import FakeVectorStore, make_row
 
         store = FakeVectorStore(
             rows=[make_row("doc-a_chunk_0", document="这里是正文", doc_id="doc-a")]

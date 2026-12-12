@@ -29,7 +29,7 @@ def _pin_runtime_dirs(ms, tmp_path) -> None:
 def test_health_check_all_connected(tmp_path):
     from app.main import app
 
-    from tests._vector_store_fake import FakeVectorStore
+    from tests._retrieval_doubles import FakeVectorStore
 
     store = FakeVectorStore(health_ok=True)
     with patch("app.kg.queries.get_neo4j_driver"), \
@@ -51,7 +51,7 @@ def test_health_check_all_connected(tmp_path):
 def test_health_check_neo4j_error(tmp_path):
     from app.main import app
 
-    from tests._vector_store_fake import FakeVectorStore
+    from tests._retrieval_doubles import FakeVectorStore
 
     store = FakeVectorStore(health_ok=True)
     with patch("app.kg.queries.get_neo4j_driver", side_effect=Exception("down")), \
@@ -72,7 +72,7 @@ def test_health_check_neo4j_error(tmp_path):
 def test_health_check_vector_store_unreachable(tmp_path):
     from app.main import app
 
-    from tests._vector_store_fake import FakeVectorStore
+    from tests._retrieval_doubles import FakeVectorStore
 
     store = FakeVectorStore(health_ok=False)
     with patch("app.kg.queries.get_neo4j_driver"), \
@@ -119,7 +119,7 @@ def test_health_live_endpoint_always_200():
     """
     from app.main import app
 
-    from tests._vector_store_fake import FakeVectorStore
+    from tests._retrieval_doubles import FakeVectorStore
 
     store = FakeVectorStore(health_ok=False)
     with patch("app.kg.queries.get_neo4j_driver", side_effect=Exception("down")), \
