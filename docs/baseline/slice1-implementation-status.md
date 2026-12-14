@@ -5222,3 +5222,54 @@ VRstaff **根** `.gitignore` 里按**目录名**匹配的两条规则会吃掉 A
 | 生成物自洽性（**干净 HEAD worktree** 上验，不受共享工作树污染） | 补提交后 `readme_test_counts --check` + `measure_slice4_final --check` **双绿**；后端单测 **353 文件 / 84047 行 / 3749 条** |
 | `ruff check`（扫描器 / 探针 / 守卫） | 全绿 |
 | ⛔ `probe_ontology_red.py`（24 条） | **本轮未重跑**（本体产品代码本轮零改动；上一轮 24/24） |
+
+---
+
+## 2.55 ⭐ 2026-12-15 第三十六轮：**AO 启动弱默认值闸门 + 升级流程实测修正 + 生成物刷新**
+
+### (1) 起点（核实后的真实状态）
+
+- 当前 `master` HEAD = `e30f7d9`（比 2595068 多两个前端提交：`a958216` / `e30f7d9`）；
+  主工作树只剩未跟踪的 `backend/.tmp_*` 临时文件，上一轮提到的「未提交 `backend/tests` 改动」
+  已随 `a958216` 提交，**不再存在**。
+- 干净 HEAD 的工作树里 `readme_test_counts --check` 绿、`scan_secrets.py` 绿，但
+  `measure_slice4_final --check` **红**：终点表写 3749 条 / 84047 行（后端单测）与
+  26165 行（前端单测），实测已是 3760 条 / 84646 行 / 26177 行
+  —— 即第 4 项（生成物过期）属实。
+
+### (2) 本轮改动
+
+| 项 | 改动 |
+|---|---|
+| 弱默认值闸门（第 1 项） | `start.sh` 新增 `ao_env_unreplaced_keys()`；`cmd_ontology` 缺 `.env` 仍复制模板，但随后检查：仍含上游公开默认值/占位凭证（`AUTH_SECRET=myverylongsecret123`、`AUTO_ONTOLOGY_ADMIN_PASSWORD=autoontologypassword123`、`POSTGRES_PASSWORD`/`PGADMIN_PASSWORD=change-me`、`*_API_KEY=nvapi-your-api-key-here`、`CONNECTION_STRINGS=...://user:password@...` 或关键键为空）⇒ 列出**键名**（不回显值）并 `exit 1`，**一次 docker compose 都不调用** |
+| 守卫 | 新增 `backend/tests/test_ontology_startup_gate_guard.py`（8 条行为级：直接跑真实 bash 函数；含反向面「填全必须放行」与「fake docker 没被调用」） |
+| 自证红 | 新增 `backend/scripts/dev/probe_ontology_startup_gate_red.py`（4 条变异：闸门绕过 / 漏 AUTH_SECRET / 空值放行 / 输出回显弱值），4/4 变红并字节级还原 `start.sh` |
+| 升级流程（第 2 项） | `docker/ontology/README.md` 升级命令改为先 `rm -rf auto-ontology-main` 再解压（实测：旧流程在存在残留目录时 tar 会合并、把旧文件带进新快照）；`.env` 备份改 `mktemp` 且无 `.env` 时不造假文件；并同步写入闸门说明 |
+| 生成物（第 4 项） | 按约定顺序刷新 `readme_test_counts --write` → `measure_slice4_final --write`：后端单测 **354 文件 / 84898 行 / 3768 条**（新增 1 个守卫文件 +8 条） |
+| 顺手修既有红 | e30f7d9 退役 `--radius-xl` 后遗留的 README/守卫漂移：`test_readme_frontend_truth_guard.py` 期望的圆角档位去掉 `radius-xl`，README「前端设计系统」改成 `2px / 6px / 8px / 12px`（16px 已退役） |
+| 文档 | AGENTS.md 本体章节补闸门/守卫/升级提醒；本台账 |
+
+### (3) 本轮验证证据
+
+| 项 | 结果 |
+|---|---|
+| `pytest tests/test_ontology_startup_gate_guard.py` | **8 passed** |
+| `python scripts/dev/probe_ontology_startup_gate_red.py` | **4/4 自证红**（基线 3 条先绿；`start.sh` 按字节还原） |
+| 相关守卫批次（8 个文件，含本体/基线/文档/凭据/脚本编码/README 真相） | **82 passed**（136.79s） |
+| 升级流程同构模拟（临时目录 + 假 tarball） | 旧写法：残留 `auto-ontology-main/` 里的旧文件**混入新快照**（已复现）；新写法：残留不混入、`.env` 保留、无 `.env` 不造假文件、`vendor/.gitignore` 保留 |
+| `readme_test_counts --check` | 绿（README 与 `docs/test-counts.json` 一致，后端 3768 条） |
+| `measure_slice4_final --check` | 绿（刷新后实测 354 文件 / 84898 行 / 3768 条；前端单测 128 文件 / 26177 行） |
+| `test_readme_frontend_truth_guard.py`（既有红修复） | 修前 1 failed（`tokens.css 里没有 --radius-xl`，e30f7d9 退役该档遗留）→ 对齐 README/守卫后 **7 passed** |
+| `python scripts/dev/scan_secrets.py` | `OK: no secret-shaped strings found in tracked files` |
+| `vendor/auto-ontology` 上 `docker compose config --quiet` | **失败**：`env file …\.env not found` —— 无 `.env` 时连 compose 配置都解析不了（`docker-compose.yml` 多个服务声明 `env_file: .env`）；未执行 `docker compose up -d` |
+
+### (4) 本轮**未做 / 未验证**的
+
+1. ⛔ **真 AO 快照启动（`docker compose up -d`）仍未跑**：本机没有 AO 镜像（`auto-ontology:*`
+   需构建/拉取，GB 级）、无 `.env`；且会创建容器/卷/占用 3000/3001/3002/5432 等端口，
+   属不可忽略的副作用 ⇒ 按边界只给结论，不启动。
+2. ⛔ **真 AO 联调（第 5 项）未跑**：缺 NVIDIA nvapi key 与 AO 服务账号 API token；
+   仍需用户把值填进 `backend/.env` 与 `vendor/auto-ontology/.env`（不进对话/仓库）。
+3. ⚠️ 升级流程第 1 步「从 codeload 当次下载真实 tarball」未实测（只验证了本地同构 tarball
+   的替换机制；下载地址沿用既有结论）。
+4. ⚠️ 本轮改动**只在隔离工作树**（分支 `feat/auto-20261215-bbf58507`），未推送、未合并 master。

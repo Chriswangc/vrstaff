@@ -27,22 +27,46 @@ cd vendor/auto-ontology && docker compose down    # 停
 ⚠️ **刻意不进默认启动**：AO 全栈要拉 GB 级镜像、还要 NVIDIA nvapi key，
 把它塞进 `./start.sh` 会让没配本体的人每次启动都多等几分钟、多占几个端口。
 
+⚠️ **弱默认值闸门**：缺 `.env` 时 `./start.sh ontology` 仍会从 `.env.example`
+复制一份，但**不会**带着上游公开的默认密钥/口令启动 —— 只要 `.env` 里还有
+`AUTH_SECRET=myverylongsecret123` / `AUTO_ONTOLOGY_ADMIN_PASSWORD=autoontologypassword123` /
+`POSTGRES_PASSWORD=change-me` / `PGADMIN_PASSWORD=change-me` / `*_API_KEY=nvapi-your-api-key-here` /
+`CONNECTION_STRINGS=...://user:password@...` 中的任意一项（或关键键留空），
+脚本会列出**键名**（不回显值）并 `exit 1`，**一次 docker compose 都不调用**。
+逐项替换后再跑。守卫：`backend/tests/test_ontology_startup_gate_guard.py`
+（8 条行为级；探针 `scripts/dev/probe_ontology_startup_gate_red.py` 4 条自证红）。
+
 ## 升级 AO（快照没有上游历史）
 
 ```bash
+# 0) 在仓库根执行（以下命令在 Windows + Git Bash 实测过；本机没有 rsync）
 # 1) 下 tarball（github.com 的 git 协议在本机被重置过，tarball 走 codeload 是通的）
 curl -L -o ao.tar.gz https://codeload.github.com/NVIDIA/auto-ontology/tar.gz/refs/heads/main
-tar -xzf ao.tar.gz                       # 解出 auto-ontology-main/
+# ⚠️ 先清掉上次残留的 auto-ontology-main/：tar 会**合并**进旧目录，
+#    不清就会把上游已删除的旧文件带进新快照（2026-12-15 实测复现）
+rm -rf auto-ontology-main && tar -xzf ao.tar.gz
 # 2) 整目录替换（快照没有上游历史 ⇒ 只能整包换；**保留**你本地改过的 .env）
-mv vendor/auto-ontology/.env /tmp/ao.env 2>/dev/null   # 本地 .env 先挪开（没有就跳过）
+AO_ENV_BACKUP=""
+if [ -f vendor/auto-ontology/.env ]; then
+  AO_ENV_BACKUP="$(mktemp)"
+  cp -p vendor/auto-ontology/.env "$AO_ENV_BACKUP"
+fi
 rm -rf vendor/auto-ontology              # ⚠️ 旧快照整个删掉 —— 本地改动会没（.env 除外）
 mv auto-ontology-main vendor/auto-ontology
-mv /tmp/ao.env vendor/auto-ontology/.env 2>/dev/null
+if [ -n "$AO_ENV_BACKUP" ]; then
+  mv "$AO_ENV_BACKUP" vendor/auto-ontology/.env
+fi
+rm -f ao.tar.gz
 # 3) ⚠️ 必做：复核 VRstaff 根 .gitignore 有没有又吃掉 AO 的源码目录
 git status --porcelain --ignored=matching -- vendor | grep '^!!'
 # 4) ⚠️ 必做：重跑仓库级凭据扫描（上游新增的夹具/示例值会变成新的命中）
 cd backend && python scripts/dev/scan_secrets.py
 ```
+
+✅ **已实测（2026-12-15，临时目录同构模拟）**：`rm -rf auto-ontology-main && tar -xzf`
+后再替换 ⇒ 残留文件不混入、`.env` 保留、无 `.env` 时不会凭空造出空文件、
+`vendor/.gitignore` 保留。⚠️ 未实测的只有第 1 步对真实 codeload 的**当次下载**
+（下载地址沿用既有结论）。
 
 ⚠️ **别用 `rsync -a --delete`**：本机（Windows + Git Bash）**没有 rsync**（实测
 `command -v rsync` 为空，只有 `tar`）⇒ 上面那套 `rsync` 写法在这台机器上**根本跑不通**。
@@ -88,6 +112,10 @@ AUTO_ONTOLOGY_MCP_PUBLIC_URL=
 
 ⚠️ **语义编译默认关闭** —— 不打开它，术语（Term）根本不会生成。
 在 AO 的 Settings → Semantic Compilation 打开，或 `PUT /api/configurations/semantic-compilation`。
+
+⚠️ **`.env.example` 里的值是上游公开默认值，不是可用的配置**：
+`./start.sh ontology` 的弱默认值闸门会拒绝带着它们启动（见「起停」一节）。
+随机值可用 `openssl rand -hex 24` 生成；`DEFAULT_MODELS_API_KEY` 需要你自己的 NVIDIA nvapi key。
 
 ## VRstaff 侧要配的（`backend/.env`）
 

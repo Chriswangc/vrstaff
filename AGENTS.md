@@ -308,12 +308,17 @@ L0 工业基线(已有)  →  L1 LangChain 筑基  →  L2 生产 RAG  →  L3 L
   只打一条 error 日志并**静默跳过** ⇒ 那时 `accepted: true` 是**假成功**。
 - ⭐ **AO 源码以快照收编在仓库内** `vendor/auto-ontology`（上游 `NVIDIA/auto-ontology`
   `main` · Apache-2.0 · **无上游 git 历史**）⇒ 「旁路」= **服务旁路**, 不是代码在仓库外。
-  升级 = 重新下 tarball 覆盖; ⚠️ 覆盖后**必须**复核忽略规则（根 `.gitignore` 的 `evidence/`
+  升级 = 重新下 tarball 覆盖（先 `rm -rf auto-ontology-main` 再解压，否则 tar 会合并旧残留）;
+  ⚠️ 覆盖后**必须**复核忽略规则（根 `.gitignore` 的 `evidence/`
   与 `ENV/` 会**静默**吃掉 AO 真实源码, `vendor/.gitignore` 有反忽略兜底）。
 - 部署: `./start.sh ontology`（**不进默认启动**; 默认读 `vendor/auto-ontology`,
   可用 `AO_DIR=` 指向外部副本）· 详见 `docker/ontology/README.md`。
-- 守卫: `tests/test_ontology_guard.py` + `tests/test_permission_catalog_parity.py`；探针
-  `scripts/dev/probe_ontology_red.py`（**24 条自证红** = 本体 22 + 权限目录 2）。
+  ⚠️ 缺 `.env` 会从模板复制，但**带着上游公开默认值/占位凭证就拒绝启动**（`exit 1`，
+  一次 docker 都不调；只报键名不回显值）。
+- 守卫: `tests/test_ontology_guard.py` + `tests/test_permission_catalog_parity.py` +
+  `tests/test_ontology_startup_gate_guard.py`；探针
+  `scripts/dev/probe_ontology_red.py`（**24 条自证红** = 本体 22 + 权限目录 2）+
+  `scripts/dev/probe_ontology_startup_gate_red.py`（4 条自证红）。
   ⚠️ **系统角色矩阵与文档同口径**（读/写都归 admin/editor，viewer 不给）——
   实施时这里**只给了 admin**，是守卫把它钉住的。
 

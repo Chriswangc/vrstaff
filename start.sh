@@ -767,6 +767,68 @@ cmd_seed() {
 #   ⚠️ 仍然可以用 `AO_DIR=/别处/auto-ontology ./start.sh ontology` 指到外部副本。
 AO_DIR="${AO_DIR:-$ROOT/vendor/auto-ontology}"
 
+# ---------- AO .env 弱默认值闸门 ----------
+# ⚠️ 上游 `.env.example` 带着一串**公开的默认密钥/口令**（AUTH_SECRET、
+#   AUTO_ONTOLOGY_ADMIN_PASSWORD、POSTGRES_PASSWORD、pgadmin 口令、nvapi 占位 key）。
+#   `./start.sh ontology` 缺 `.env` 时会复制这个模板 —— 如果只告警不拦截，
+#   人一忙直接回车，AO 就带着**人人可查的公开值**监听起来。
+# ⇒ 本函数把这些键逐项列成"未替换"；`cmd_ontology` 拿到非空结果就**拒绝启动**。
+#   ⚠️ 只输出**键名**，绝不回显键值（避免把用户刚填的真密钥打进日志/终端）。
+# 返回码: 0 = 全部已替换; 1 = 仍有未替换项（stdout 每行一个键名）; 2 = 读不到 .env
+ao_env_unreplaced_keys() {
+    local env_file="$1"
+    if [ ! -f "$env_file" ]; then
+        return 2
+    fi
+    local -a unreplaced=()
+    local key weak value k
+    # (a) 已知弱默认值的键：空值也算"没填"；弱值按"整值相等"判
+    while IFS='|' read -r key weak; do
+        [ -z "$key" ] && continue
+        value=$(grep -E "^[[:space:]]*${key}=" "$env_file" 2>/dev/null | tail -n 1 \
+            | cut -d= -f2- | tr -d '\r' \
+            | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
+                  -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/")
+        if [ -z "$value" ]; then
+            unreplaced+=("$key")
+            continue
+        fi
+        for weak in $weak; do
+            if [ "$value" = "$weak" ]; then
+                unreplaced+=("$key")
+                break
+            fi
+        done
+    done <<'AO_WEAK_KEYS'
+AUTH_SECRET|myverylongsecret123 change-me
+AUTO_ONTOLOGY_ADMIN_PASSWORD|autoontologypassword123 change-me
+POSTGRES_PASSWORD|change-me postgres password
+PGADMIN_PASSWORD|change-me
+AO_WEAK_KEYS
+
+    # (b) 任意 *_API_KEY 仍是占位形状（nvapi-your-api-key-here / your-... / change-me）
+    while IFS= read -r k; do
+        [ -z "$k" ] && continue
+        unreplaced+=("$k")
+    done <<EOF
+$(grep -E '^[[:space:]]*[A-Z0-9_]+_API_KEY=' "$env_file" 2>/dev/null \
+    | tr -d "\"'\r" \
+    | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
+    | awk -F= '{ v=substr($0, index($0,"=")+1); if (v=="nvapi-your-api-key-here" || v ~ /^your-/ || v=="change-me") print $1 }')
+EOF
+
+    # (c) 占位连接串（模板里的 user:password@）
+    if grep -qE '^[[:space:]]*CONNECTION_STRINGS=.*://user:password@' "$env_file" 2>/dev/null; then
+        unreplaced+=("CONNECTION_STRINGS")
+    fi
+
+    if [ "${#unreplaced[@]}" -eq 0 ]; then
+        return 0
+    fi
+    printf '%s\n' "${unreplaced[@]}" | sort -u
+    return 1
+}
+
 cmd_ontology() {
     check_env_tools
 
@@ -780,7 +842,10 @@ cmd_ontology() {
     info "使用 AO 目录: $AO_DIR（快照，不自动更新 —— 升级由人决定）"
 
     if [ ! -f "$AO_DIR/.env" ]; then
-        cp "$AO_DIR/.env.example" "$AO_DIR/.env"
+        cp "$AO_DIR/.env.example" "$AO_DIR/.env" || {
+            err "复制模板失败: $AO_DIR/.env.example → $AO_DIR/.env"
+            exit 1
+        }
         warn "已生成 $AO_DIR/.env —— 必须填这些才能起来:"
         warn "  DEFAULT_MODELS_API_KEY（NVIDIA nvapi key）"
         warn "  AUTH_SECRET / APP_URL / POSTGRES_* / CONNECTION_STRINGS"
@@ -788,6 +853,22 @@ cmd_ontology() {
         warn "  AUTO_ONTOLOGY_MCP_PUBLIC_URL"
         warn "⚠️ 端口冲突: VRstaff 的 PG 在 15432 ⇒ 把 AO 的 POSTGRES_PORT 改成 15433"
         warn "（详见 docker/ontology/README.md）"
+    fi
+
+    # ⭐ 弱默认值闸门（只告警不拦截 = 等于没管）: 上游 .env.example 的
+    #   AUTH_SECRET / AUTO_ONTOLOGY_ADMIN_PASSWORD 等是**公开值** ⇒
+    #   未替换就 docker compose up -d = 用公开密钥把 AO 监听起来。
+    local unreplaced
+    if ! unreplaced=$(ao_env_unreplaced_keys "$AO_DIR/.env"); then
+        err "拒绝启动 Auto Ontology: $AO_DIR/.env 里仍有未替换的上游公开默认值/占位凭证:"
+        while IFS= read -r _ao_key; do
+            [ -z "$_ao_key" ] && continue
+            err "  · $_ao_key"
+        done <<< "$unreplaced"
+        err "⇒ 把这些键改成你自己的随机值/真实凭据后再运行 ./start.sh ontology"
+        err "  · 随机值示例: openssl rand -hex 24"
+        err "  · 不要带着上游公开默认值启动（模板值人人可查）"
+        exit 1
     fi
 
     info "启动 Auto Ontology 全栈（前端 :3000 / API :3001 / ingestion :3002）..."
@@ -837,6 +918,7 @@ VRstaff 一键启动脚本 (dev 分支: PostgreSQL/pgvector + 本地 bge-m3)
   · AO 代码以**快照**收编在仓库内 `vendor/auto-ontology`（2026-12-11, 无上游 git 历史）
   · `./start.sh ontology` 用它 `docker compose up -d`；**不写进默认启动**，
     因为它要 4.5GB 镜像 + nvapi key
+  · 缺 .env 会从模板复制；但**带着上游公开默认值/占位凭证就拒绝启动**（先逐项填全）
   · 升级 AO = 重新下 tarball 覆盖（见 docker/ontology/README.md）
   · 详见 docker/ontology/README.md
 EOF

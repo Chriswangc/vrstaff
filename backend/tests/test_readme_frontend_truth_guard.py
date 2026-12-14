@@ -78,7 +78,8 @@ def _token(name: str) -> str:
 
 def _expected_literals() -> list[str]:
     """README「前端设计系统」小节必须逐字包含的字面量（全部取自 tokens.css）。"""
-    radii = [_token(n) for n in ("radius-xs", "radius-sm", "radius-md", "radius-lg", "radius-xl")]
+    # 2026-12-13 Vibrancy 重构：--radius-xl(16px) 档退役（themeTokens.test.ts 断言它不存在）
+    radii = [_token(n) for n in ("radius-xs", "radius-sm", "radius-md", "radius-lg")]
     fonts = [
         _token("text-xs"),
         _token("text-base"),
