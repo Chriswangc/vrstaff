@@ -425,6 +425,9 @@ export default function ChatWindow({
   autoSendPending?: boolean
 }) {
   const scrollRef = useRef<HTMLDivElement>(null)
+  // ⭐ 2026-12-15: 内容列 ref —— 供 ResizeObserver 观测非 token 的高度变化
+  //   (见下方钉底 effect 的注释)。
+  const contentRef = useRef<HTMLDivElement>(null)
   // 可控钉底 (Phase 5): 用户上滚阅读历史时解除自动跟随, 滚回底部恢复
   const stickToBottomRef = useRef(true)
 
@@ -487,6 +490,7 @@ export default function ChatWindow({
 
   const lastMessage = messages[messages.length - 1]
   const lastContent = lastMessage?.content || ''
+  const hasMessages = messages.length > 0
 
   // Phase 5: 消息编辑状态 (仅一条处于编辑中)
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -499,6 +503,30 @@ export default function ChatWindow({
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight
     }
   }, [messages.length, lastContent, thinkingSteps.length])
+
+  // ⭐ 2026-12-15: 回答收尾时还有一批**不伴随上面三个依赖**的高度变化 ——
+  //   sources 面板挂载 / TraceRail 自动收起 / 操作条与追问词出现 / 状态横幅。
+  //   实测（浏览器级复现，可控 SSE）：收尾瞬间内容列 +126px、视口 -40px，
+  //   而 scrollTop 停在旧位置 ⇒ 距底 259px，答案结尾（代码块 + 操作条）被顶出
+  //   可视区。⇒ 用 ResizeObserver 盯滚动容器（视口高度）与内容列（内容高度）；
+  //   只在 stickToBottomRef 为真时钉底 —— 用户上翻阅读历史时 handleScroll
+  //   会把它置 false，这里不会把用户拽回底部。
+  //   ⚠️ 必须保留上面那条 effect：jsdom 没有 ResizeObserver（测试环境），
+  //     且它承担"新消息到达第一帧"的同帧钉底。
+  useEffect(() => {
+    if (!hasMessages) return
+    const el = scrollRef.current
+    if (!el) return
+    const pin = () => {
+      if (stickToBottomRef.current) el.scrollTop = el.scrollHeight
+    }
+    pin()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(pin)
+    ro.observe(el)
+    if (contentRef.current) ro.observe(contentRef.current)
+    return () => ro.disconnect()
+  }, [hasMessages])
 
   const handleScroll = () => {
     const el = scrollRef.current
@@ -686,7 +714,11 @@ export default function ChatWindow({
         content: msg.content,
         ...(header ? { header } : {}),
         // 操作按钮: 流式结束后展示 (Bubble footer 槽)
-        ...(msg.content && !isStreaming
+        // ⚠️ 2026-12-15: 只有**正在流式的那一条**（最后一条）隐藏操作条 ——
+        //   此前条件是 `!isStreaming`，发送瞬间会让**全部历史 AI 消息**的
+        //   操作条整批卸载（实测 4→0），收尾时再整批挂回（0→5）：
+        //   既像"界面闪了一下"，也把历史消息的复制/重发入口短暂夺走。
+        ...(msg.content && (!isStreaming || !isLast)
           ? {
               footer: (
                 <MessageActions
@@ -804,6 +836,7 @@ export default function ChatWindow({
         className="chat-stream-scroll"
       >
         <div
+          ref={contentRef}
           className="chat-content-column"
         >
           {/* ⚠️ autoScroll=false: 钉底由自建的 stickToBottom (<60px 判定) 负责,

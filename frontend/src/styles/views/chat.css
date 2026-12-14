@@ -806,18 +806,126 @@
    ⭐ 只改**外观三件套** (圆角 / 描边 / 底色), 不碰 padding、height、宽度 ——
      输入框的几何有浏览器级断言 (空态三块左缘轴、FAB 不压发送键), 不在本轮动。
    ⚠️ 权重: .chat-composer .ant-sender (0,2,0) 胜过组件自带的 .ant-sender (0,1,0)。
+   ⭐ 2026-12-15: 外部容器之外, 内部 textarea 的原生外观另由下面一组规则
+     收口 (常态内框 / 聚焦双层环 / 禁用 / 自动填充 / placeholder / resize)。
    ============================================================ */
 .chat-composer .ant-sender,
 .chat-stopped-banner .ant-sender {
   border-radius: var(--radius-lg);
   border-color: var(--border-default);
   background: var(--bg-canvas);
+  box-shadow: none;
 }
 
-/* 聚焦: 描边换成焦点色 (与全站 :focus-visible 同一 token) */
+/* 聚焦: 描边换成焦点色 + 单层焦点环 —— 与全站 body .ant-input:focus 同一套
+   焦点语言 (border-color + 0 0 0 2px var(--brand-ring))。
+   ⚠️ Sender 组件自带的 :focus-within 会把 ::after 描边加粗 (2px) 并叠
+     shadowSecondary ⇒ 两处都收回到 1px 描边 + 统一的品牌环。 */
 .chat-composer .ant-sender:focus-within,
 .chat-stopped-banner .ant-sender:focus-within {
   border-color: var(--border-focus);
+  box-shadow: 0 0 0 2px var(--brand-ring);
+}
+
+.chat-composer .ant-sender:focus-within::after,
+.chat-stopped-banner .ant-sender:focus-within::after {
+  border-width: 1px;
+}
+
+/* 禁用态: 容器退到凹陷面 + 发丝边 (textarea 自身另见下方禁用规则) */
+.chat-composer .ant-sender.ant-sender-disabled,
+.chat-stopped-banner .ant-sender.ant-sender-disabled {
+  background: var(--bg-hover);
+  border-color: var(--border-subtle);
+  box-shadow: none;
+}
+
+/* ============================================================
+   ChatWindow.tsx —— 输入框 textarea 原生样式收口 (2026-12-15)
+   ------------------------------------------------------------
+   ⭐ 浏览器逐态实测 (常态/聚焦/禁用/有内容/自动填充) 发现 Sender 内部的
+     AntD Input.TextArea (variant="borderless") 仍露着原生/框架默认件:
+     ① 常态: tokens.css 的 `body .ant-input` 内投影落在 textarea 上 ⇒
+        白色 Sender 里又套一圈矩形内框 ("框中框");
+     ② 聚焦: `body .ant-input:focus` 的 1.85px 内层 focus ring 叠在
+        Sender 外层焦点描边之内 ⇒ 双层焦点轮廓;
+     ③ 自动填充: Chrome 盖浅蓝底 + 换掉文字色;
+     ④ 禁用: 只有 AntD 默认降淡, 没有与场内一致的底色/占位/光标;
+     ⑤ placeholder 未走 --text-disabled; `:focus-visible` 会被全局
+        outline 命中 (2px 外描边)。
+   ⚠️ 权重: 选择器比 `body .ant-input*` 与 AntD 运行时注入的
+     `:where(.css-hash).ant-input*` 都高; 用 textarea.ant-sender-input 锁定
+     发送区输入 (不波及消息编辑框 .chat-edit-box textarea)。
+   ⚠️ 几何 (padding/宽高) 一行不动 —— 输入框几何有浏览器级断言。
+   ============================================================ */
+.chat-composer .ant-sender textarea.ant-sender-input,
+.chat-stopped-banner .ant-sender textarea.ant-sender-input {
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  background: transparent;
+  box-shadow: none;
+  resize: none;
+  color: var(--text-primary);
+  -webkit-text-fill-color: var(--text-primary);
+  caret-color: var(--text-primary);
+}
+
+.chat-composer .ant-sender textarea.ant-sender-input::placeholder,
+.chat-stopped-banner .ant-sender textarea.ant-sender-input::placeholder {
+  color: var(--text-disabled);
+  -webkit-text-fill-color: var(--text-disabled);
+  opacity: 1;
+}
+
+.chat-composer .ant-sender textarea.ant-sender-input:focus,
+.chat-composer .ant-sender textarea.ant-sender-input:focus-visible,
+.chat-stopped-banner .ant-sender textarea.ant-sender-input:focus,
+.chat-stopped-banner .ant-sender textarea.ant-sender-input:focus-visible {
+  outline: none;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* Chrome 自动填充: 用 1000px 内投影盖掉浏览器浅蓝底, 文字/光标回到场内刻度
+   (顺序在 :focus 之后, 保证聚焦 + 自动填充同时成立时内投影仍在) */
+.chat-composer .ant-sender textarea.ant-sender-input:-webkit-autofill,
+.chat-composer .ant-sender textarea.ant-sender-input:-webkit-autofill:hover,
+.chat-composer .ant-sender textarea.ant-sender-input:-webkit-autofill:focus,
+.chat-composer .ant-sender textarea.ant-sender-input:-webkit-autofill:focus-visible,
+.chat-stopped-banner .ant-sender textarea.ant-sender-input:-webkit-autofill,
+.chat-stopped-banner .ant-sender textarea.ant-sender-input:-webkit-autofill:hover,
+.chat-stopped-banner .ant-sender textarea.ant-sender-input:-webkit-autofill:focus,
+.chat-stopped-banner .ant-sender textarea.ant-sender-input:-webkit-autofill:focus-visible {
+  -webkit-text-fill-color: var(--text-primary);
+  caret-color: var(--text-primary);
+  -webkit-box-shadow: 0 0 0 1000px var(--bg-canvas) inset;
+  box-shadow: 0 0 0 1000px var(--bg-canvas) inset;
+}
+
+/* 禁用态 (textarea 自带 disabled 或 Sender 整体 disabled 两种入口) */
+.chat-composer .ant-sender textarea.ant-sender-input:disabled,
+.chat-composer .ant-sender.ant-sender-disabled textarea.ant-sender-input,
+.chat-stopped-banner .ant-sender textarea.ant-sender-input:disabled,
+.chat-stopped-banner .ant-sender.ant-sender-disabled textarea.ant-sender-input {
+  color: var(--text-disabled);
+  -webkit-text-fill-color: var(--text-disabled);
+  background: transparent;
+  box-shadow: none;
+  cursor: not-allowed;
+  opacity: 1;
+}
+
+.chat-composer .ant-sender textarea.ant-sender-input:disabled::placeholder,
+.chat-composer .ant-sender.ant-sender-disabled textarea.ant-sender-input::placeholder,
+.chat-stopped-banner .ant-sender textarea.ant-sender-input:disabled::placeholder,
+.chat-stopped-banner .ant-sender.ant-sender-disabled textarea.ant-sender-input::placeholder {
+  color: var(--text-disabled);
+  -webkit-text-fill-color: var(--text-disabled);
+  opacity: 1;
 }
 
 /* ThinkingProcess.tsx */

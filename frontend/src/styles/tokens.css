@@ -553,6 +553,32 @@ body .ant-picker-focused {
               0 0 0 2px var(--brand-ring);
 }
 
+/* ---------- 输入控件: 占位符与浏览器自动填充 (2026-12-15) ----------
+   ⭐ 浏览器逐态实测露出的两类原生/框架默认件 (此处为全站兜底):
+     ① 占位符此前全靠 AntD 默认 rgba(38,50,56,0.25) —— 比 --text-disabled
+        更淡且不在刻度内; tokens.css 注释早已写明"占位/disabled 用
+        --text-disabled";
+     ② Chrome 自动填充会给输入框盖浅蓝底 (rgba(232,240,254,0.8)) 并把
+        文字染成浏览器默认色, 仓库此前没有任何 :-webkit-autofill 规则。
+   ⚠️ 自动填充不能用 transition 延时技巧 (样式层守卫禁时长字面量) ⇒
+      改用 0 0 0 1000px 内投影盖住浏览器底色 (inset shadow 画在背景之上)。
+   ⚠️ 聊天发送区的 textarea 权重更高, 需要在 chat.css 里再写一份同款
+      更高权重的规则 (否则会被那里的 box-shadow: none 盖掉)。 */
+body .ant-input::placeholder {
+  color: var(--text-disabled);
+  -webkit-text-fill-color: var(--text-disabled);
+  opacity: 1;
+}
+
+body .ant-input:-webkit-autofill,
+body .ant-input:-webkit-autofill:hover,
+body .ant-input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--text-primary);
+  caret-color: var(--text-primary);
+  -webkit-box-shadow: 0 0 0 1000px var(--bg-canvas) inset;
+  box-shadow: 0 0 0 1000px var(--bg-canvas) inset;
+}
+
 /* ============================================================
    数字员工对话 (AntD X Bubble.List)
    ============================================================ */
