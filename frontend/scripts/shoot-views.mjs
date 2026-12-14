@@ -27,10 +27,11 @@
  *   <outDir>/light-<view>.png / dark-<view>.png   每视图 × 两主题
  *   控制台输出每个视图新增的 console error 数(应为 0)
  *
- * ⚠️ 2026-12-15 知识库模式布局收敛:
- *   左栏只剩两个入口 —— 「标准 RAG 知识库」(rail-view-chat) 与「设置」(rail-settings)。
- *   会话 / 文档与图谱 / 本体 / 检索配置 / 虚拟员工全部 / 拓展 / 管理
- *   都从设置页 (settings-entry-* / rail-*) 进入。
+ * ⚠️ 2026-12-15 知识库模式布局调整:
+ *   知识库左栏 = 「会话」分组 (对话管理: 新建/搜索/历史列表) + 底部「设置」。
+ *   默认主画布是知识问答 (chat), 左栏没有「标准 RAG 知识库」静态导航项。
+ *   文档与图谱 / 本体 / 检索配置 / 拓展 / 管理从设置页进入;
+ *   虚拟员工是并列模块 (顶部模块切换), 保留自己的左栏分组。
  */
 
 import { chromium } from '@playwright/test'
@@ -105,7 +106,7 @@ console.log('EMPLOYEE:', empId)
 /**
  * ⭐ 2026-12-15 布局调整后的导航钩子:
  *   知识库与虚拟员工是并列的两个大模块, 左栏顶部模块切换器可切换。
- *   知识库模式左栏只有「标准 RAG 知识库」(rail-view-chat) 与「设置」(rail-settings),
+ *   知识库模式左栏 = 「会话」分组 (对话管理) + 底部「设置」(rail-settings),
  *   知识库侧其余入口在设置页里; 虚拟员工保留自己的左栏导航分组。
  */
 async function gotoModule(module) {
@@ -123,7 +124,19 @@ async function openSettings() {
 
 async function gotoChat() {
   await gotoModule('knowledge')
-  await page.getByTestId('rail-view-chat').click({ timeout: 8000 })
+  const input = page.getByPlaceholder('输入您的问题...')
+  if (await input.isVisible().catch(() => false)) {
+    await page.waitForTimeout(400)
+    return
+  }
+  // 不在对话画布 (如设置页): 点第一条会话 (没有会话则点「新建会话」) 切回 chat
+  const firstConv = page.locator('.module-rail .ant-conversations-item').first()
+  if (await firstConv.count()) {
+    await firstConv.click({ timeout: 8000 })
+  } else {
+    await page.locator('.module-rail').getByRole('button', { name: /新建会话/ }).click({ timeout: 8000 })
+  }
+  await input.waitFor({ state: 'visible', timeout: 8000 })
   await page.waitForTimeout(400)
 }
 

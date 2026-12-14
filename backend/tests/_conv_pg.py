@@ -198,10 +198,11 @@ def seed_conv(
     user_id: str | None,
     updated_at: str | None = None,
     pending: bool = False,
+    pinned: bool = False,
 ) -> None:
-    """造一条会话行（并按需改 updated_at / pending_interrupt）。
+    """造一条会话行（并按需改 updated_at / pending_interrupt / pinned）。
 
-    ⚠️ pending_interrupt 在 PG 里是 **boolean** ⇒ 写侧必须写 True/False。
+    ⚠️ pending_interrupt 与 pinned 在 PG 里都是 **boolean** ⇒ 写侧必须写 True/False。
     """
     from app.api.conversation import ensure_conversation, get_db
 
@@ -210,13 +211,13 @@ def seed_conv(
     try:
         if updated_at is None:
             conn.execute(
-                "UPDATE conversations SET pending_interrupt=? WHERE id=?",
-                (bool(pending), cid),
+                "UPDATE conversations SET pending_interrupt=?, pinned=? WHERE id=?",
+                (bool(pending), bool(pinned), cid),
             )
         else:
             conn.execute(
-                "UPDATE conversations SET updated_at=?, pending_interrupt=? WHERE id=?",
-                (_utc_iso(updated_at), bool(pending), cid),
+                "UPDATE conversations SET updated_at=?, pending_interrupt=?, pinned=? WHERE id=?",
+                (_utc_iso(updated_at), bool(pending), bool(pinned), cid),
             )
         conn.commit()
     finally:

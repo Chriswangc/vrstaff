@@ -87,6 +87,7 @@ vi.mock('../src/api/chat', () => ({
   getConversation: vi.fn(async () => ({ messages: [] })),
   deleteConversation: vi.fn(async () => ({ deleted: true })),
   renameConversation: vi.fn(async () => ({ ok: true })),
+  pinConversation: vi.fn(async () => ({ ok: true, id: 'x', pinned: false })),
   createConversation: vi.fn(async () => ({ ok: true })),
   submitFeedback: vi.fn(async () => ({ ok: true })),
 }))

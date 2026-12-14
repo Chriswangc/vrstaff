@@ -26,7 +26,7 @@
 
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test'
 import { AUTH_STATE_PATH } from './authState'
-import { openSettings } from './nav'
+import { gotoModule } from './nav'
 import { apiGet, apiPost, apiDelete } from './api'
 
 test.use({ storageState: AUTH_STATE_PATH })
@@ -49,11 +49,11 @@ interface ConversationRow {
   owner_id?: string
 }
 
-/** 打开设置页 (会话列表与搜索框在设置页的「会话」组里)。 */
+/** 打开知识库模块 (会话列表与搜索框在左栏「会话」分组里 = 对话管理)。 */
 async function openKnowledge(page: Page): Promise<void> {
   await page.goto('/')
   await expect(page.getByTestId('module-rail')).toBeVisible({ timeout: 30_000 })
-  await openSettings(page)
+  await gotoModule(page, 'knowledge')
   await expect(page.getByTestId('sidebar-embedded')).toBeVisible({ timeout: 15_000 })
 }
 
@@ -222,10 +222,9 @@ test.describe('会话搜索 · 必须跨页（浏览器级）', () => {
       await openKnowledge(page)
 
       // ---------- 1. 点「新建会话」⇒ 造一条**本地草稿**(后端还没这一行) ----------
-      // ⭐ 2026-12-15: 新建后自动切回对话画布 ⇒ 回设置页看会话列表
+      // ⭐ 2026-12-15: 新建后自动切回默认主画布 (知识问答); 会话列表仍在左栏
       await page.getByRole('button', { name: /新建会话/ }).click()
       await expect(page.getByPlaceholder('输入您的问题...')).toBeVisible({ timeout: 20_000 })
-      await openSettings(page)
       const draft = page.locator('.ant-conversations-item').filter({ hasText: '新对话' }).first()
       await expect(draft, '本地草稿没出现在列表里 —— 夹具没造出来').toBeVisible({ timeout: 20_000 })
 

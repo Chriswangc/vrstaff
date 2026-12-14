@@ -17,11 +17,17 @@
 
 import { useMemo, useState, useCallback } from 'react'
 import { Button, Input, Modal, App as AntApp } from 'antd'
-import { PlusOutlined, SearchOutlined, DeleteOutlined, EditOutlined } from '@ant-design/icons'
+import {
+  PlusOutlined,
+  SearchOutlined,
+  DeleteOutlined,
+  EditOutlined,
+  PushpinOutlined,
+} from '@ant-design/icons'
 import { Conversations } from '@ant-design/x'
 import type { Conversation as XConversation } from '@ant-design/x'
 import type { Conversation } from '../stores/conversation'
-import { useConversationStore } from '../stores/conversation'
+import { useConversationStore, sortPinnedFirst } from '../stores/conversation'
 import { useAuthStore } from '../stores/auth'
 import SemanticTag from './SemanticTag'
 import PageEmpty from './PageEmpty'
@@ -34,6 +40,11 @@ interface Props {
   onCreate: () => void
   onDelete: (id: string) => void
   onRename: (id: string, title: string) => void
+  /**
+   * ⭐ 2026-12-15: 置顶 / 取消置顶（落库 conversations.pinned）。
+   * 只对「我的会话」开放；他人会话不显示置顶项。
+   */
+  onPin?: (id: string, pinned: boolean) => void
   /**
    * ⭐ 内嵌模式 (2026-10-29 双模块 IA 重塑):
    *   会话历史从对话页的左栏搬进了**应用左栏**的「会话」分组,
@@ -66,6 +77,7 @@ export default function Sidebar({
   onCreate,
   onDelete,
   onRename,
+  onPin,
   embedded,
 }: Props) {
   const { modal } = AntApp.useApp()
@@ -95,14 +107,17 @@ export default function Sidebar({
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
-    if (!q) return conversations
-    // ⭐⭐⭐ 8-K: 服务端返回的行**已经**按 q 过滤过了(标题, 覆盖全部可见行)
-    //   ⇒ 只有**本地草稿**还需要客户端过滤 —— 它还没落库, 服务端不知道它。
-    //   ⚠️ 反过来做(对全部行再过滤一次)会把"服务端按**全部可见行**过滤"
-    //     的语义降级成"按**已加载的那一页**过滤" ⇒ 回到 8-K 的缺陷态。
-    return conversations.filter((c) =>
-      c.local_draft === true ? (c.title || '新会话').toLowerCase().includes(q) : true,
-    )
+    // ⭐ 2026-12-15: 置顶会话恒在最前（无论服务端顺序 / 本地草稿 / 搜索过滤）
+    const base = !q
+      ? conversations
+      : // ⭐⭐⭐ 8-K: 服务端返回的行**已经**按 q 过滤过了(标题, 覆盖全部可见行)
+        //   ⇒ 只有**本地草稿**还需要客户端过滤 —— 它还没落库, 服务端不知道它。
+        //   ⚠️ 反过来做(对全部行再过滤一次)会把"服务端按**全部可见行**过滤"
+        //     的语义降级成"按**已加载的那一页**过滤" ⇒ 回到 8-K 的缺陷态。
+        conversations.filter((c) =>
+          c.local_draft === true ? (c.title || '新会话').toLowerCase().includes(q) : true,
+        )
+    return sortPinnedFirst(base)
   }, [conversations, searchQuery])
 
   // ⭐⭐⭐ 回落文案**带序号** (2026-11-19 批次 UX-v4 · 设计 P1-14)。
@@ -136,7 +151,19 @@ export default function Sidebar({
             <div
               className="chat-sidebar-conversation-title fe-weight" style={cssVars({ '--fe-weight': c.id === activeId ? 500 : 400 })}
             >
-              {c.title || `新会话 ${untitledOrdinal.get(c.id) ?? ''}`}
+              {c.pinned && (
+                <span
+                  className="chat-sidebar-pin-badge"
+                  data-testid="conversation-pin-badge"
+                  aria-label="已置顶"
+                  title="已置顶"
+                >
+                  <PushpinOutlined />
+                </span>
+              )}
+              <span className="chat-sidebar-conversation-name">
+                {c.title || `新会话 ${untitledOrdinal.get(c.id) ?? ''}`}
+              </span>
             </div>
             <div className="chat-sidebar-owner">
               {/* 他人会话额外显示归属人 —— 分区里需要一眼看出是谁的 */}
@@ -267,13 +294,28 @@ export default function Sidebar({
     const own = !storeConv || isOwn(storeConv)
     const owner = storeConv?.owner_name || '其他用户'
     const title = storeConv?.title || '新会话'
+    const pinned = storeConv?.pinned === true
     return {
       items: [
+        // ⭐ 2026-12-15: 置顶 / 取消置顶（仅自己的会话）
+        ...(own && onPin
+          ? [
+              {
+                key: 'pin',
+                label: pinned ? '取消置顶' : '置顶',
+                icon: <PushpinOutlined />,
+              },
+            ]
+          : []),
         { key: 'rename', label: '重命名', icon: <EditOutlined /> },
         { key: 'delete', label: '删除', danger: true, icon: <DeleteOutlined /> },
       ],
       onClick: ({ key }: { key: string }) => {
         if (!convId) return
+        if (key === 'pin') {
+          if (own) onPin?.(convId, !pinned)
+          return
+        }
         if (key === 'delete') {
           // ⭐ 他人会话: 二次确认并**明示归属**。
           //   "删除对话?" 用户可能顺手确认; "删除 Alice 的对话?" 会让他停一下。

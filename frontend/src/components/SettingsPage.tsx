@@ -4,12 +4,13 @@
  * ============================================================
  *
  * ⭐⭐ 2026-12-15 布局调整:
- *   知识库模式下左栏只保留「标准 RAG 知识库」一个一级页面；
- *   知识库侧其余功能入口收进本页，按 SETTINGS_GROUPS 声明分组、可折叠展开。
- *   （虚拟员工是与知识库并列的另一个大模块 —— 它在左栏顶部切过去，
+ *   知识库模式下默认主画布是知识问答(chat)，左栏只留「会话（对话管理）」+
+ *   底部「设置」；知识库侧其余功能入口收进本页，按 SETTINGS_GROUPS 声明分组、
+ *   可折叠展开。（虚拟员工是与知识库并列的另一个大模块 —— 它在左栏顶部切过去，
  *   工位/编排/审批/观测留在虚拟员工模块自己的左栏里，不在这里。）
  *
- *   · 只搬**入口**，不搬功能实现：会话列表、文档列表、文档与图谱抽屉、
+ *   · 对话管理（会话列表）回到左栏「会话」分组 ⇒ 设置页不再重复放会话入口。
+ *   · 只搬**入口**，不搬功能实现：文档列表、文档与图谱抽屉、
  *     本体、检索配置、拓展、管理全部复用原组件。
  *   · 分组与入口声明住在 views.ts (单一真相源)，这里只负责渲染。
  *   · 可折叠：每组一个原生 <button> 标题（aria-expanded），默认展开。
@@ -18,7 +19,6 @@
 
 import { useState } from 'react'
 import { DownOutlined, RightOutlined, ToolOutlined } from '@ant-design/icons'
-import ConversationRailGroup from '../shell/ConversationRailGroup'
 import DocumentRailGroup from '../shell/DocumentRailGroup'
 import { useAuthStore } from '../stores/auth'
 import { useDrawerStore } from '../stores/drawer'
@@ -50,7 +50,7 @@ export default function SettingsPage({ onNavigate }: Props) {
         <header className="settings-page-head">
           <h2 className="settings-page-title">{viewTitle('settings')}</h2>
           <p className="settings-page-subtitle">
-            知识库模式下的其余功能入口都在这里，按分组折叠展开；功能与原来一致。虚拟员工请从左上角切换到「虚拟员工」模块。
+            知识库模式下的其余功能入口都在这里，按分组折叠展开；功能与原来一致。会话（对话管理）在左侧栏「会话」分组，虚拟员工请从左上角切换到「虚拟员工」模块。
           </p>
         </header>
 
@@ -82,15 +82,6 @@ export default function SettingsPage({ onNavigate }: Props) {
 
               {open && hasEntries && (
                 <div className="settings-group-body" id={`settings-group-body-${group.id}`}>
-                  {group.list === 'conversations' && (
-                    <div className="settings-embed">
-                      <ConversationRailGroup
-                        collapsed={false}
-                        groupTitle={group.title}
-                        onOpened={() => onNavigate('chat')}
-                      />
-                    </div>
-                  )}
                   {group.list === 'documents' && (
                     <div className="settings-embed">
                       <DocumentRailGroup collapsed={false} />

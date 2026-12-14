@@ -4,7 +4,7 @@
  * ============================================================
  *
  * ┌ 模块切换器 (知识库 / 虚拟员工) ──────────────────────────┐
- * │ 知识库: 标准 RAG 知识库                                   │
+ * │ 知识库: 会话（对话管理）                                  │
  * │ 虚拟员工: 工位 / 编排 / 审批 / 观测                        │
  * │ ── 底部 ── 设置                                          │
  * └──────────────────────────────────────────────────────────┘
@@ -12,8 +12,11 @@
  * ⭐⭐ 2026-12-15 布局调整:
  *   · 「知识库」与「虚拟员工」是**并列的两个大模块**, 左栏顶部
  *     ModuleSwitch 可随时切换 (模块各记各的最后画布)。
- *   · 知识库模式左栏只保留一个一级页面「标准 RAG 知识库」(chat)；
- *     会话 / 文档与图谱 / 本体 / 检索配置 / 拓展 / 管理移进
+ *   · 知识库模式默认主画布是 chat (知识问答)，但左栏**不再出现**
+ *     「标准 RAG 知识库」这个导航项/标签；
+ *     对话管理回到左栏「会话」分组（原形态：内嵌 Sidebar，
+ *     新建 / 搜索 / 历史列表 / 重命名 / 删除）。
+ *   · 文档与图谱 / 本体 / 检索配置 / 拓展 / 管理 移进
  *     设置页 (components/SettingsPage.tsx)，分组折叠承载。
  *   · 虚拟员工模块保留自己的导航分组 (工位 / 编排 / 审批 / 观测)。
  *   · 底部统一一枚「设置」入口 (两模块共享)。
@@ -32,6 +35,7 @@ import {
 } from '@ant-design/icons'
 import ModuleSwitch from './ModuleSwitch'
 import { RailGroup, RailItem } from './RailGroup'
+import ConversationRailGroup from './ConversationRailGroup'
 import StationRailGroup from './StationRailGroup'
 import { useWorkforceStore } from '../stores/workforce'
 import {
@@ -141,10 +145,21 @@ export default function ModuleRail({
           {groups.map((g) => {
             /* ⭐ 2026-11-19 批次 UX-v2 (设计 IA-1 / P0-2):
                **单条目组不渲染组标题** —— 静态单条目组只出条目;
-               带动态列表的组(工位)保留标题 (它是**分组**, 不是一条入口)。 */
+               带动态列表的组(会话/工位)保留标题 (它是**分组**, 不是一条入口)。 */
             const singleItem = !g.list && g.canvas?.length === 1
             return (
               <RailGroup key={g.id} title={g.title} collapsed={railCollapsed} hideTitle={singleItem}>
+                {g.list === 'conversations' && (
+                  /* ⭐ 原形态 (master 916d632 同款): 左栏「会话」分组 = 内嵌 Sidebar。
+                     折叠态只出一枚图标按钮(aria-label = 组标题), 点它展开左栏。
+                     ⚠️ onOpened: 在设置页等非对话画布上点会话/新建会话时切回 chat 画布。 */
+                  <ConversationRailGroup
+                    collapsed={railCollapsed}
+                    groupTitle={g.title}
+                    onExpand={() => onCollapsedChange(false)}
+                    onOpened={() => onNavigate('chat')}
+                  />
+                )}
                 {g.list === 'stations' && (
                   <StationRailGroup
                     view={view}

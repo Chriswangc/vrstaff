@@ -13,7 +13,8 @@
  *      **单条目组不再渲染组标题**(带动态列表的组仍然保留标题 ——
  *      那是"分组", 不是一条入口)。
  *
- *   2. ⭐⭐ 知识库模式只留「标准 RAG 知识库」一个一级页面 + 底部设置;
+ *   2. ⭐⭐ 知识库模式左栏只剩「会话（对话管理，内嵌 Sidebar）」+ 底部设置,
+ *      **不出现**「标准 RAG 知识库」这个导航项/标签(默认主画布仍是知识问答);
  *      虚拟员工仍是并列模块, 保留自己的工位/编排/审批/观测分组。
  *
  * ⚠️ 断言落在**渲染结果**上(不扫源码): 扫源码只能证明"某行字面量还在",
@@ -105,28 +106,30 @@ describe('左栏分组 · 单条目组不出标题', () => {
 // 三、知识库侧一级页面收敛 (2026-12-15)
 // ------------------------------------------------------------
 
-describe('知识库 · 只留标准 RAG 知识库一级入口', () => {
-  it('⭐⭐ 左栏有一个指向主画布「标准 RAG 知识库」的静态条目 (文案来自注册表)', () => {
-    renderRail({ module: 'knowledge', view: 'chat' })
-    const item = screen.getByTestId('rail-view-chat')
-    expect(item.textContent ?? '').toContain(VIEWS.chat.label)
-    expect(item.querySelector('.anticon'), '静态入口必须带图标').toBeTruthy()
+describe('知识库 · 只剩对话管理（会话分组）+ 底部设置', () => {
+  it('⭐⭐ 左栏出现「会话」分组（内嵌 Sidebar，带组标题），没有「标准 RAG 知识库」导航项', () => {
+    const { container } = renderRail({ module: 'knowledge', view: 'chat' })
+    expect(screen.getByTestId('rail-group-会话')).toBeTruthy()
+    // 带动态列表的组保留标题（它是分组，不是一条入口）
+    expect(screen.getByTestId('rail-group-title-会话')).toBeTruthy()
+    expect(screen.getByTestId('sidebar-embedded')).toBeTruthy()
+    expect(screen.queryByTestId('rail-view-chat')).toBeNull()
+    expect(container.textContent ?? '').not.toContain('标准 RAG 知识库')
   })
 
-  it('⭐⭐ 点它 → onNavigate 收到 chat (它真的能进主画布)', () => {
-    const seen: View[] = []
-    renderRail({ module: 'knowledge', view: 'chat', onNavigate: (v) => seen.push(v) })
-    screen.getByTestId('rail-view-chat').click()
-    expect(seen).toEqual(['chat'])
-  })
-
-  it('⭐ 知识库模式只剩 2 枚条目 (标准 RAG 知识库 + 设置), 会话/文档/工位不再占左栏', () => {
+  it('⭐⭐ 左栏只剩底部「设置」这一枚 .rail-item（对话管理走内嵌 Sidebar，不是 rail-item）', () => {
     const { container } = renderRail({ module: 'knowledge' })
-    expect(container.querySelectorAll('.rail-item')).toHaveLength(2)
+    expect(container.querySelectorAll('.rail-item')).toHaveLength(1)
     expect(screen.getByTestId('rail-settings')).toBeTruthy()
-    expect(screen.queryByTestId('rail-group-会话')).toBeNull()
     expect(screen.queryByTestId('rail-group-文档')).toBeNull()
     expect(screen.queryByTestId('rail-group-工位')).toBeNull()
+  })
+
+  it('⭐⭐ 点「新建会话」→ onNavigate 收到 chat (对话管理能把人带回默认主画布)', () => {
+    const seen: View[] = []
+    renderRail({ module: 'knowledge', view: 'settings', onNavigate: (v) => seen.push(v) })
+    screen.getByRole('button', { name: /新建会话/ }).click()
+    expect(seen).toEqual(['chat'])
   })
 
   it('⭐ 知识库模式仍有模块切换器 (可切到并列的虚拟员工模块)', () => {

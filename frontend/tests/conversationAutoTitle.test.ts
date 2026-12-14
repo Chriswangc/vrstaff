@@ -34,6 +34,7 @@ vi.mock('../src/api/chat', () => ({
   getConversation: vi.fn(async () => ({ id: 'x', title: 'x', created_at: '' })),
   deleteConversation: vi.fn(async () => ({ ok: true })),
   renameConversation: vi.fn(async () => ({ ok: true, id: 'x', title: 'x' })),
+  pinConversation: vi.fn(async () => ({ ok: true, id: 'x', pinned: false })),
   // ⚠️ store 也 import 了它(改名时"先把草稿建出来")—— 少一个会直接
   //   "No matching export" 报错, 不是断言失败(那会让失败原因指错方向)。
   createConversation: vi.fn(async () => ({ id: 'x', title: 'x', created_at: '' })),

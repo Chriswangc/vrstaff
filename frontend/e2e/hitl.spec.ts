@@ -47,7 +47,7 @@
 
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test'
 import { AUTH_STATE_PATH } from './authState'
-import { gotoView, openSettings } from './nav'
+import { gotoView } from './nav'
 import { apiGet, apiDelete } from './api'
 
 test.use({ storageState: AUTH_STATE_PATH })
@@ -102,9 +102,8 @@ async function openChat(page: Page): Promise<void> {
  *   极具误导性(看起来像"恢复功能坏了")。
  */
 async function newConversation(page: Page): Promise<void> {
-  // ⭐ 2026-12-15: 会话列表搬进设置页 ⇒ 先进设置页点「新建会话」,
-  //   新建后 onOpened 会切回标准 RAG 知识库画布。
-  await openSettings(page)
+  // ⭐ 2026-12-15: 会话列表在左栏「会话」分组里 ⇒ 直接点「新建会话」,
+  //   新建后 onOpened 会切回默认主画布 (知识问答)。
   await page.getByRole('button', { name: /新建会话/ }).click()
   await expect(page.getByPlaceholder('输入您的问题...')).toBeVisible({ timeout: 20_000 })
 }
@@ -338,17 +337,15 @@ test.describe('HITL · 诊断追问（浏览器级）', () => {
     await page.reload()
     await expect(page.getByTestId('module-rail')).toBeVisible({ timeout: 30_000 })
 
-    // ⭐ 2026-12-15: 侧栏搬进设置页 ⇒ 先去设置页核对挂起提示条
-    await openSettings(page)
+    // ⭐ 2026-12-15: 会话列表恢复在左栏「会话」分组 ⇒ 刷新后直接核对挂起提示条
     // 提示条: 前端知道"有一个对话在等你补充信息"
     await expect(
       page.getByTestId('conversation-pending-banner'),
-      '设置页侧栏没有提示"有对话在等你补充信息" ⇒ 用户根本不知道有这么一条',
+      '左栏没有提示"有对话在等你补充信息" ⇒ 用户根本不知道有这么一条',
     ).toBeVisible({ timeout: 30_000 })
 
-    // ⭐⭐ 回标准 RAG 知识库画布: 挂起的那条**没有被自动选中**
+    // ⭐⭐ 默认主画布就是知识问答: 挂起的那条**没有被自动选中**
     //   ⇒ 它的追问不在屏幕上(选中才会显示)
-    await page.getByTestId('rail-view-chat').click()
     await expect(page.getByPlaceholder('输入您的问题...')).toBeVisible({ timeout: 20_000 })
     await expect(
       page.getByText(RESUME_HINT),

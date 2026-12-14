@@ -3,8 +3,9 @@
  *
  * 守的是左栏的契约 (2026-12-15 布局调整后):
  *   1. 顶部两个模块入口 (知识库 / 虚拟员工), 切换回调带正确的 module id;
- *   2. **分组随模块整体替换** —— 知识库只剩「标准 RAG 知识库」,
- *      虚拟员工出「工位 / 编排 / 审批 / 观测」(这是"两个并列模块"的物理体现);
+ *   2. **分组随模块整体替换** —— 知识库只有「会话（对话管理）」分组
+ *      (内嵌 Sidebar: 新建会话 / 搜索 / 历史列表), **不出现**「标准 RAG 知识库」
+ *      这个导航项；虚拟员工出「工位 / 编排 / 审批 / 观测」;
  *   3. 工位组内: 办公室场景(组首) / 主管 / 名册员工位 / 全部员工;
  *   4. 点击员工位 → onOpenEmployee(员工 id) (由 App 原子切画布 + 带上人);
  *   5. 底部只有一枚「设置」入口 (两模块共享), 只对知识库侧页面/设置页高亮;
@@ -72,12 +73,14 @@ describe('ModuleRail · 模块切换器', () => {
   })
 
   it('⭐⭐ 分组随模块**整体替换** (不是两套入口并排)', () => {
-    const { unmount } = renderRail({ module: 'knowledge' })
-    // 知识库模式: 只有标准 RAG 知识库 + 设置, 不再有会话/文档/工位分组
-    expect(screen.getByTestId('rail-view-chat')).toBeTruthy()
+    const { container, unmount } = renderRail({ module: 'knowledge' })
+    // 知识库模式: 只有「会话」分组（对话管理），不再出现「标准 RAG 知识库」导航项
+    expect(screen.getByTestId('rail-group-会话')).toBeTruthy()
+    expect(screen.getByTestId('sidebar-embedded')).toBeTruthy()
+    expect(screen.queryByTestId('rail-view-chat')).toBeNull()
+    expect(container.textContent ?? '').not.toContain('标准 RAG 知识库')
     expect(screen.queryByTestId('rail-group-工位')).toBeNull()
     expect(screen.queryByTestId('rail-view-orchestration')).toBeNull()
-    expect(screen.queryByTestId('rail-group-会话')).toBeNull()
     expect(screen.queryByTestId('rail-group-文档')).toBeNull()
     unmount()
 
@@ -89,6 +92,26 @@ describe('ModuleRail · 模块切换器', () => {
     expect(screen.getByTestId('rail-group-观测')).toBeTruthy()
     expect(screen.queryByTestId('rail-view-chat')).toBeNull()
     expect(screen.queryByTestId('rail-group-会话')).toBeNull()
+    expect(screen.queryByTestId('sidebar-embedded')).toBeNull()
+  })
+})
+
+describe('ModuleRail · 对话管理（会话分组，恢复 master 原形态）', () => {
+  it('⭐⭐ 左栏「会话」分组内嵌 Sidebar: 新建会话 + 搜索历史会话 + 历史列表', () => {
+    renderRail({ module: 'knowledge', view: 'chat' })
+    expect(screen.getByTestId('rail-group-会话')).toBeTruthy()
+    expect(screen.getByTestId('rail-group-title-会话')).toBeTruthy()
+    const sidebar = screen.getByTestId('sidebar-embedded')
+    expect(sidebar).toBeTruthy()
+    expect(screen.getByRole('button', { name: /新建会话/ })).toBeTruthy()
+    expect(screen.getByPlaceholderText('搜索历史会话')).toBeTruthy()
+  })
+
+  it('⭐⭐ 在非对话画布上点「新建会话」→ onNavigate(chat) 切回默认主画布', () => {
+    const seen: View[] = []
+    renderRail({ module: 'knowledge', view: 'settings', onNavigate: (v) => seen.push(v) })
+    fireEvent.click(screen.getByRole('button', { name: /新建会话/ }))
+    expect(seen).toEqual(['chat'])
   })
 })
 
@@ -188,13 +211,22 @@ describe('ModuleRail · 折叠态', () => {
     expect(screen.getByTestId('rail-group-工位')).toBeTruthy()
   })
 
-  it('折叠时知识库入口与设置入口只剩图标, 但 aria-label 仍可访问', () => {
-    renderRail({ module: 'knowledge', view: 'chat', collapsed: true })
-    const chat = screen.getByTestId('rail-view-chat')
+  it('折叠时对话管理与设置入口只剩图标, 但 aria-label 仍可访问', () => {
+    const expanded: boolean[] = []
+    renderRail({
+      module: 'knowledge',
+      view: 'chat',
+      collapsed: true,
+      onCollapsedChange: (c) => expanded.push(c),
+    })
+    const conv = screen.getByTestId('rail-conversations-collapsed')
     const settings = screen.getByTestId('rail-settings')
-    expect(chat.getAttribute('aria-label')).toBe('标准 RAG 知识库')
+    expect(conv.getAttribute('aria-label')).toBe('会话')
     expect(settings.getAttribute('aria-label')).toBe('设置')
-    expect(chat.querySelector('.rail-item-label')).toBeNull()
+    expect(conv.querySelector('.rail-item-label')).toBeNull()
     expect(settings.querySelector('.rail-item-label')).toBeNull()
+    // 点折叠态的对话管理图标 ⇒ 展开左栏
+    fireEvent.click(conv)
+    expect(expanded).toEqual([false])
   })
 })

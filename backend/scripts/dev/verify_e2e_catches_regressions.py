@@ -7754,9 +7754,9 @@ def _now() -> datetime:
             # ⭐ 后端: 搜索后仍按 updated_at DESC 排(与不搜索时同序)。
             r"[8-K] 列表顺序反了(搜索后不再按 updated_at DESC)",
             BACKEND_ROOT / "app" / "api" / "conversation.py",
-            r"^([ \t]+)ORDER BY c\.updated_at DESC\r?$",
+            r"^([ \t]+)ORDER BY c\.pinned DESC, c\.updated_at DESC\r?$",
             # ⚠️ 注释符用 sqlite 认的 `--`(不是 `#`) —— 同 B1: `#` 会把 SQL 弄坏。
-            r"\1ORDER BY c.updated_at ASC  -- 变异: 顺序反了",
+            r"\1ORDER BY c.pinned DESC, c.updated_at ASC  -- 变异: 顺序反了",
             ["tests/test_conversation_search.py"],
         ),
         (

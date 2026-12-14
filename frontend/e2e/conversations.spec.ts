@@ -22,7 +22,7 @@
 
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test'
 import { AUTH_STATE_PATH } from './authState'
-import { openSettings } from './nav'
+import { gotoModule } from './nav'
 import { apiGet } from './api'
 
 test.use({ storageState: AUTH_STATE_PATH })
@@ -33,13 +33,14 @@ interface ConversationItem {
   title: string
   message_count?: number
   owner_id?: string
+  pinned?: boolean
 }
 
-/** 打开设置页 (会话列表在设置页的「会话」组里)。 */
+/** 打开知识库模块 (会话列表在左栏「会话」分组里 = 对话管理)。 */
 async function openKnowledge(page: Page): Promise<void> {
   await page.goto('/')
   await expect(page.getByTestId('module-rail')).toBeVisible({ timeout: 30_000 })
-  await openSettings(page)
+  await gotoModule(page, 'knowledge')
   await expect(page.getByTestId('sidebar-embedded')).toBeVisible({ timeout: 15_000 })
 }
 
@@ -93,9 +94,8 @@ async function countMineAcrossPages(
 async function createConversation(page: Page, title: string): Promise<void> {
   const before = await convItems(page).count()
   await page.getByRole('button', { name: /新建会话/ }).click()
-  // ⭐ 2026-12-15: 新建后 onOpened 切回标准 RAG 知识库画布 ⇒ 回设置页看列表
+  // ⭐ 2026-12-15: 新建后 onOpened 切回默认主画布 (知识问答); 会话列表仍在左栏
   await expect(page.getByPlaceholder('输入您的问题...')).toBeVisible({ timeout: 20_000 })
-  await openSettings(page)
   await expect(convItems(page)).toHaveCount(before + 1, { timeout: 20_000 })
   // 新会话默认标题是占位名; 重命名到目标标题
   await renameFirst(page, title)
@@ -117,15 +117,14 @@ async function renameFirst(page: Page, title: string): Promise<void> {
 }
 
 test.describe('会话组 · 生命周期（浏览器级）', () => {
-  test('⭐ 新建会话 → 回到对话画布, 设置页列表里也多了这一条且活跃', async ({ page }) => {
+  test('⭐ 新建会话 → 回到对话画布, 左栏列表里也多了这一条且活跃', async ({ page }) => {
     await openKnowledge(page)
     const before = await convItems(page).count()
 
     await page.getByRole('button', { name: /新建会话/ }).click()
-    // ⭐ 新建后自动切回标准 RAG 知识库画布 (会话本体在对话页)
+    // ⭐ 新建后自动切回默认主画布 (知识问答, 会话本体在对话页)
     await expect(page.getByPlaceholder('输入您的问题...')).toBeVisible({ timeout: 20_000 })
-    // ⭐ 回设置页看列表: 多了一条, 且新建的是当前活跃会话
-    await openSettings(page)
+    // ⭐ 左栏会话列表: 多了一条, 且新建的是当前活跃会话
     await expect(convItems(page)).toHaveCount(before + 1, { timeout: 20_000 })
     await expect(convItems(page).first()).toHaveClass(/ant-conversations-item-active/, {
       timeout: 10_000,
@@ -152,7 +151,7 @@ test.describe('会话组 · 生命周期（浏览器级）', () => {
     // 刷新后还在(且名字没丢) —— 只改界面不改后端的话, 刷新就会打回原形
     await page.reload()
     await expect(page.getByTestId('module-rail')).toBeVisible({ timeout: 30_000 })
-    await openSettings(page)
+    await expect(page.getByTestId('sidebar-embedded')).toBeVisible({ timeout: 15_000 })
     await expect(convItems(page).filter({ hasText: title }).first()).toBeVisible({
       timeout: 20_000,
     })
@@ -211,7 +210,7 @@ test.describe('会话组 · 生命周期（浏览器级）', () => {
     //     而**不是**产品把计数算错了(实测 4 种组合下都能复现为绿)。
     await page.reload()
     await expect(page.getByTestId('module-rail')).toBeVisible({ timeout: 30_000 })
-    await openSettings(page)
+    await expect(page.getByTestId('sidebar-embedded')).toBeVisible({ timeout: 15_000 })
     // 等**自己那条**出现 ⇒ 既证明列表加载完了, 也证明这条会话真的落库了
     await expect(convItems(page).filter({ hasText: title }).first()).toBeVisible({ timeout: 20_000 })
 
@@ -261,16 +260,73 @@ test.describe('会话组 · 生命周期（浏览器级）', () => {
     }
   })
 
-  test('⭐ 切到标准 RAG 知识库再回设置 → 会话列表还在(不丢不重)', async ({ page, request }) => {
+  test('⭐⭐ 置顶会话排最前 + 刷新后保留; 取消置顶按 updated_at 落回', async ({
+    page,
+    request,
+  }) => {
+    await openKnowledge(page)
+    const stamp = Date.now()
+    const titleA = `E2E 置顶 A ${stamp}`
+    const titleB = `E2E 置顶 B ${stamp}`
+    // A 先建（较旧），B 后建（最新）—— 不置顶时 B 应排在 A 前
+    await createConversation(page, titleA)
+    await createConversation(page, titleB)
+    await expect(convItems(page).filter({ hasText: titleB }).first()).toBeVisible({ timeout: 15_000 })
+
+    // 置顶较旧的 A
+    const targetA = convItems(page).filter({ hasText: titleA }).first()
+    await targetA.locator('.ant-conversations-menu-icon').click()
+    const pinItem = page.getByRole('menuitem', { name: /置顶/ })
+    await expect(pinItem, '会话菜单里没有「置顶」').toBeVisible({ timeout: 10_000 })
+    await pinItem.click()
+
+    // 界面: A 排最前且带置顶徽标
+    await expect(convItems(page).first()).toContainText(titleA, { timeout: 15_000 })
+    await expect(
+      convItems(page).first().getByTestId('conversation-pin-badge'),
+      '置顶会话没有置顶徽标',
+    ).toBeVisible()
+
+    // 后端: 真相源里 pinned=true
+    const serverAfterPin = await apiConversations(request)
+    const rowA = serverAfterPin.find((c) => c.title === titleA)
+    expect(rowA, '后端没有这条会话').toBeTruthy()
+    expect(rowA!.pinned, '后端 pinned 没落库').toBe(true)
+
+    // 刷新后仍排最前 + 徽标还在（持久化, 不是前端乐观态）
+    await page.reload()
+    await expect(page.getByTestId('module-rail')).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByTestId('sidebar-embedded')).toBeVisible({ timeout: 15_000 })
+    await expect(convItems(page).first()).toContainText(titleA, { timeout: 20_000 })
+    await expect(convItems(page).first().getByTestId('conversation-pin-badge')).toBeVisible()
+
+    // 取消置顶 → A 按 updated_at 落回 B 之后（B 更新）
+    await convItems(page).first().locator('.ant-conversations-menu-icon').click()
+    const unpinItem = page.getByRole('menuitem', { name: /取消置顶/ })
+    await expect(unpinItem, '置顶会话菜单里没有「取消置顶」').toBeVisible({ timeout: 10_000 })
+    await unpinItem.click()
+    await expect(convItems(page).first()).toContainText(titleB, { timeout: 15_000 })
+    await expect(
+      convItems(page).first().getByTestId('conversation-pin-badge'),
+    ).toHaveCount(0)
+
+    const serverAfterUnpin = await apiConversations(request)
+    expect(
+      serverAfterUnpin.find((c) => c.title === titleA)?.pinned,
+      '后端 pinned 没取消',
+    ).toBe(false)
+  })
+
+  test('⭐ 切到虚拟员工再切回知识库 → 会话列表还在(不丢不重)', async ({ page }) => {
     await openKnowledge(page)
     const title = `E2E 跨模块 ${Date.now()}`
     await createConversation(page, title)
     const before = await convItems(page).count()
 
-    await page.getByTestId('rail-view-chat').click()
-    await expect(page.getByPlaceholder('输入您的问题...')).toBeVisible({ timeout: 15_000 })
+    await gotoModule(page, 'workforce')
+    await expect(page.getByTestId('sidebar-embedded')).toHaveCount(0)
 
-    await openSettings(page)
+    await gotoModule(page, 'knowledge')
     await expect(page.getByTestId('sidebar-embedded')).toBeVisible({ timeout: 15_000 })
     await expect(convItems(page)).toHaveCount(before, { timeout: 20_000 })
     await expect(convItems(page).filter({ hasText: title }).first()).toBeVisible({ timeout: 15_000 })

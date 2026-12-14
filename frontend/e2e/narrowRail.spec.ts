@@ -25,7 +25,7 @@
 
 import { test, expect, type Page } from '@playwright/test'
 import { AUTH_STATE_PATH } from './authState'
-import { openSettings } from './nav'
+import { gotoChat, gotoModule, openSettings } from './nav'
 
 test.use({ storageState: AUTH_STATE_PATH })
 
@@ -92,11 +92,12 @@ test.describe('窄屏 · 左栏让位 (浏览器级)', () => {
     await menu.click()
     await expect(page.getByTestId('module-rail')).toBeVisible({ timeout: 10_000 })
 
-    await page.getByTestId('rail-view-chat').click()
+    await page.getByTestId('rail-settings').click()
 
-    // 覆盖层收起 (遮罩退场 + 左栏滑出视口)
+    // 覆盖层收起 (遮罩退场 + 左栏滑出视口) 且画布切到设置页
     await expect(page.getByTestId('module-rail-scrim')).toHaveCount(0, { timeout: 10_000 })
     await expect(page.getByTestId('module-rail')).toBeHidden({ timeout: 10_000 })
+    await expect(page.getByTestId('settings-page')).toBeVisible({ timeout: 10_000 })
   })
 
   test('⭐⭐ 可达性并集在窄屏下**不减少** (双模块可切换 + 设置页承载知识库侧其余功能)', async ({ page }) => {
@@ -106,19 +107,20 @@ test.describe('窄屏 · 左栏让位 (浏览器级)', () => {
     await menu.click()
     await expect(rail).toBeVisible({ timeout: 10_000 })
 
-    // 顶部模块切换器 (知识库 / 虚拟员工并列) + 知识库左栏两入口
+    // 顶部模块切换器 (知识库 / 虚拟员工并列) + 知识库左栏: 会话（对话管理）+ 设置
     await expect(page.getByTestId('module-switch-knowledge')).toBeVisible()
     await expect(page.getByTestId('module-switch-workforce')).toBeVisible()
-    await expect(page.getByTestId('rail-view-chat')).toBeVisible()
+    await expect(page.getByTestId('rail-group-会话')).toBeVisible()
+    await expect(page.getByTestId('sidebar-embedded')).toBeVisible()
     await expect(page.getByTestId('rail-settings')).toBeVisible()
+    await expect(page.getByTestId('rail-view-chat')).toHaveCount(0)
 
     // 点设置 ⇒ 覆盖层收起, 设置页在画布里
     await page.getByTestId('rail-settings').click()
     await expect(page.getByTestId('module-rail-scrim')).toHaveCount(0, { timeout: 10_000 })
     await expect(page.getByTestId('settings-page')).toBeVisible({ timeout: 10_000 })
 
-    // 知识库侧其余入口在设置页里 (会话/文档/本体/系统)
-    await expect(page.getByTestId('sidebar-embedded')).toBeVisible()
+    // 知识库侧其余入口在设置页里 (文档与图谱/本体/系统)
     await expect(page.getByTestId('rail-document-manager')).toBeVisible()
     await expect(page.getByTestId('rail-graph')).toBeVisible()
     await expect(page.getByTestId('settings-entry-ontology')).toBeVisible()
@@ -177,7 +179,7 @@ test.describe('切画布 ⇒ 抽屉让位 (浏览器级)', () => {
     await expect(drawer).toBeVisible({ timeout: 20_000 })
 
     // ⭐ 切画布 ⇒ 抽屉必须让位 (此前它一直开着, 把画布盖掉)
-    await page.getByTestId('rail-view-chat').click()
+    await gotoChat(page)
 
     await expect(
       page.getByTestId('app-drawer-graph'),
@@ -191,9 +193,10 @@ test.describe('切画布 ⇒ 抽屉让位 (浏览器级)', () => {
     await page.getByTestId('message-dock-fab').click()
     await expect(page.getByTestId('app-drawer-notification')).toBeVisible({ timeout: 10_000 })
 
-    await page.getByTestId('rail-view-chat').click()
+    await page.getByTestId('rail-settings').click()
 
     await expect(page.getByTestId('app-drawer-notification')).toHaveCount(0, { timeout: 10_000 })
+    await expect(page.getByTestId('settings-page')).toBeVisible({ timeout: 20_000 })
   })
 })
 
@@ -202,19 +205,20 @@ test.describe('切画布 ⇒ 抽屉让位 (浏览器级)', () => {
 // ============================================================
 
 test.describe('左栏密度 · 一条对齐轴 (浏览器级)', () => {
-  test('⭐⭐⭐ 左栏两枚条目的文字左缘**完全相同** (此前 18 / 38 / 46 三条)', async ({ page }) => {
+  test('⭐⭐⭐ 所有左栏条目的文字左缘**完全相同** (此前 18 / 38 / 46 三条)', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto('/')
-    // ⭐ 2026-12-15: 左栏只剩「标准 RAG 知识库」+「设置」两枚条目
-    await expect(page.getByTestId('rail-settings')).toBeVisible({ timeout: 20_000 })
+    await gotoModule(page, 'workforce')
+    // 名册出来才有"头像条目"(此前头像 20px ⇒ 文字左缘多出 8px)
+    await expect(page.getByTestId('rail-employees')).toBeVisible({ timeout: 20_000 })
 
     const edges = await page.evaluate(() =>
-      Array.from(document.querySelectorAll('.module-rail .rail-item-label')).map((el) =>
+      Array.from(document.querySelectorAll('.rail-item-label')).map((el) =>
         Math.round(el.getBoundingClientRect().left),
       ),
     )
 
-    expect(edges.length, '左栏里没量到条目文字').toBeGreaterThan(1)
+    expect(edges.length, '左栏里没量到条目文字').toBeGreaterThan(3)
     const distinct = [...new Set(edges)]
     expect(
       distinct.length,

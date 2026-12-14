@@ -141,25 +141,30 @@ test.describe('跨视图烟测', () => {
     }
   })
 
-  test('⭐ 知识库模式导航面: 左栏只有标准 RAG 知识库 + 设置; 知识库侧入口在设置页; 虚拟员工是并列模块可切换', async ({ page }) => {
+  test('⭐ 知识库模式导航面: 左栏只有对话管理(会话分组) + 设置; 无「标准 RAG 知识库」标签; 知识库侧其余入口在设置页; 虚拟员工是并列模块可切换', async ({ page }) => {
     await page.goto('/')
+    // 默认主画布仍是知识问答（输入框可见）
+    await expect(page.getByPlaceholder('输入您的问题...')).toBeVisible({ timeout: 15_000 })
     // 顶部模块切换器: 知识库 / 虚拟员工并列, 可切换
     await expect(page.getByTestId('module-switch-knowledge')).toBeVisible({ timeout: 15_000 })
     await expect(page.getByTestId('module-switch-workforce')).toBeVisible()
-    // 知识库左栏: 只有标准 RAG 知识库 + 底部设置
-    await expect(page.getByTestId('rail-view-chat')).toBeVisible()
+    // 知识库左栏: 会话（对话管理） + 底部设置
+    await expect(page.getByTestId('rail-group-会话')).toBeVisible()
+    await expect(page.getByTestId('sidebar-embedded')).toBeVisible()
     await expect(page.getByTestId('rail-settings')).toBeVisible()
-    await expect(page.getByTestId('rail-group-会话')).toHaveCount(0)
+    await expect(page.getByTestId('rail-view-chat')).toHaveCount(0)
+    await expect(page.locator('.module-rail')).not.toContainText('标准 RAG 知识库')
     await expect(page.getByTestId('rail-group-文档')).toHaveCount(0)
 
-    // 进入设置页: 4 个知识库侧分组 + 原各入口都在
+    // 进入设置页: 3 个知识库侧分组 + 原各入口都在 (会话只在左栏, 设置页不重复)
     await openSettings(page)
-    for (const id of ['conversations', 'documents', 'knowledge', 'system']) {
+    for (const id of ['documents', 'knowledge', 'system']) {
       await expect(page.getByTestId(`settings-group-${id}`)).toBeVisible()
     }
+    await expect(page.getByTestId('settings-group-conversations')).toHaveCount(0)
     await expect(page.getByTestId('settings-group-workforce')).toHaveCount(0)
-    // 会话列表 / 文档与图谱
-    await expect(page.getByTestId('sidebar-embedded')).toBeVisible()
+    await expect(page.locator('[data-testid="settings-page"] [data-testid="sidebar-embedded"]')).toHaveCount(0)
+    // 文档与图谱
     await expect(page.getByTestId('rail-document-manager')).toBeVisible()
     await expect(page.getByTestId('rail-graph')).toBeVisible()
     // 知识与检索
@@ -189,6 +194,7 @@ test.describe('跨视图烟测', () => {
     await expect(page.getByTestId('rail-view-orchestration')).toBeVisible()
     await expect(page.getByTestId('rail-view-approvals')).toBeVisible()
     await expect(page.getByTestId('rail-view-observability')).toBeVisible()
-    await expect(page.getByTestId('rail-view-chat')).toHaveCount(0)
+    await expect(page.getByTestId('rail-group-会话')).toHaveCount(0)
+    await expect(page.getByTestId('sidebar-embedded')).toHaveCount(0)
   })
 })

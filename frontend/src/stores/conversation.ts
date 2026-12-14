@@ -13,6 +13,7 @@ import {
   getConversation,
   deleteConversation as apiDeleteConversation,
   renameConversation as apiRenameConversation,
+  pinConversation as apiPinConversation,
   createConversation as apiCreateConversation,
 } from '../api/chat'
 // ⭐⭐⭐ 8-H: 删会话时要判断"删掉的是不是我的" ⇒ 才知道该扣 mine_count 还是 others_count。
@@ -72,6 +73,14 @@ export interface Conversation {
    */
   pending_interrupt?: boolean
   /**
+   * ⭐ 置顶状态 (2026-12-15)。
+   *
+   * 后端落库 conversations.pinned；列表排序**置顶优先**（pinned DESC,
+   * updated_at DESC）⇒ 刷新页面后置顶仍在、仍排最前。
+   * 本地草稿没有这个字段（缺省 = 未置顶）。
+   */
+  pinned?: boolean
+  /**
    * ⭐⭐ 待落库的**首次自动命名** (2026-10-29 浏览器级回归抓到的真实缺陷)。
    *
    *   症状: 用户发第一条消息后, 左栏里那条会话显示的是**首条消息的前 20 字**
@@ -126,6 +135,12 @@ interface ConversationState {
   fetchMessages: (id: string) => Promise<void>
   remove: (id: string) => Promise<void>
   rename: (id: string, title: string) => Promise<void>
+  /**
+   * ⭐ 置顶 / 取消置顶 (2026-12-15)。
+   * 乐观更新并重排（置顶优先），再持久化到 PUT /conversations/{id}/pin；
+   * 本地草稿还没落库时先建行再置顶（与 rename 的 404 兜底同款）。
+   */
+  setPinned: (id: string, pinned: boolean) => Promise<void>
   /**
    * ⭐ 把"首次自动命名"落库 (2026-10-29 浏览器级回归抓到)。
    *   必须在**服务端确认这条会话已存在之后**调用 —— 后端在请求入口处
@@ -381,7 +396,60 @@ function mergeDrafts(current: Conversation[], incoming: Conversation[]): Convers
   const incomingIds = new Set(incoming.map((c) => c.id))
   const drafts = current.filter((c) => c.local_draft === true && !incomingIds.has(c.id))
   // 草稿放最前: 它是用户**刚刚**做的动作(新建/正在聊) ⇒ 与"新建会话置顶"同款。
-  return [...drafts, ...incoming]
+  // ⭐ 2026-12-15: 但**置顶的会话永远在最前**（置顶优先于草稿）。
+  return sortPinnedFirst([...drafts, ...incoming])
+}
+
+/**
+ * ⭐ 2026-12-15: 置顶优先的稳定分区排序（纯函数）。
+ *
+ * 规则只有一条: pinned === true 的排前面，其余保持原有相对顺序不变。
+ * 为什么不做全量 updated_at 重排: 既有约定「草稿置顶」「改名/发消息只动那一条」
+ * 都依赖原顺序；这里只做**稳定分区**，不破坏它们。
+ */
+export function sortPinnedFirst(conversations: Conversation[]): Conversation[] {
+  if (conversations.every((c) => c.pinned !== true)) return conversations
+  return [
+    ...conversations.filter((c) => c.pinned === true),
+    ...conversations.filter((c) => c.pinned !== true),
+  ]
+}
+
+/**
+ * ⭐ 2026-12-15: 置顶 / 取消置顶后的列表重排（纯函数）。
+ *
+ * · 置顶 ⇒ 提到整张列表最前（置顶区最前）
+ * · 取消置顶 ⇒ 落回未置顶区，按 updated_at DESC 找到它的位置
+ *   （与服务端 `pinned DESC, updated_at DESC` 同序 ⇒ 取消后不跳位）
+ * ⚠️ 本地草稿仍在未置顶区最前（8-K 的既有约定）—— 它语义上是"刚新建"。
+ */
+export function reorderAfterPin(
+  conversations: Conversation[],
+  targetId: string,
+  pinned: boolean,
+): Conversation[] {
+  const idx = conversations.findIndex((c) => c.id === targetId)
+  if (idx < 0) return conversations
+  const target = { ...conversations[idx], pinned }
+  const rest = conversations.filter((c) => c.id !== targetId)
+  if (pinned) return [target, ...rest]
+
+  const pinnedRest = rest.filter((c) => c.pinned === true)
+  const unpinnedRest = rest.filter((c) => c.pinned !== true)
+  const drafts = unpinnedRest.filter((c) => c.local_draft === true)
+  const others = unpinnedRest.filter((c) => c.local_draft !== true)
+  const ts = new Date(target.updated_at || target.created_at || 0).getTime()
+  const at = others.findIndex(
+    (c) => new Date(c.updated_at || c.created_at || 0).getTime() < ts,
+  )
+  const insertAt = at < 0 ? others.length : at
+  return [
+    ...pinnedRest,
+    ...drafts,
+    ...others.slice(0, insertAt),
+    target,
+    ...others.slice(insertAt),
+  ]
 }
 
 /**
@@ -476,9 +544,17 @@ export function promoteConversation(
   if (idx < 0) return conversations
   const target = conversations[idx]
   const rest = conversations.filter((c) => c.id !== targetId)
-  // 草稿置顶区(8-K): 目标会话排在**所有草稿之后**的第一位
-  const draftCount = rest.filter((c) => c.local_draft === true).length
-  return [...rest.slice(0, draftCount), target, ...rest.slice(draftCount)]
+  // ⭐ 2026-12-15: 置顶会话被更新/改名 ⇒ 提到**置顶区最前**
+  //   (置顶区内部也按最近更新在前，与服务端 pinned DESC, updated_at DESC 同序)。
+  if (target.pinned === true) {
+    return [target, ...rest]
+  }
+  // 非置顶目标: 排在**所有置顶会话 + 草稿之后**的第一位
+  // (置顶会话永远最前；草稿置顶是 8-K 的既有约定)。
+  const pinnedCount = rest.filter((c) => c.pinned === true).length
+  const draftCount = rest.filter((c) => c.pinned !== true && c.local_draft === true).length
+  const insertAt = pinnedCount + draftCount
+  return [...rest.slice(0, insertAt), target, ...rest.slice(insertAt)]
 }
 
 export const useConversationStore = create<ConversationState>((set, get) => ({
@@ -529,7 +605,8 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
       local_draft: true,
     }
     set((state) => ({
-      conversations: [conv, ...state.conversations],
+      // ⭐ 2026-12-15: 新建草稿也遵守「置顶会话永远在最前」
+      conversations: sortPinnedFirst([conv, ...state.conversations]),
       activeConversationId: conv.id,
       // 新建后列表多了一条, total 要跟着涨 —— 否则侧栏"共 N 条"与实际不符
       total: state.total + 1,
@@ -943,6 +1020,31 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
         c.id === id ? { ...c, pending_interrupt: pending } : c,
       ),
     }))
+  },
+
+  /**
+   * ⭐ 置顶 / 取消置顶 (2026-12-15)
+   *
+   * 乐观更新: 本地**先**改 pinned 并重排（否则界面要等一个往返才变），
+   * 再 PUT 持久化。与 rename 同款兜底: 本地草稿后端还没有这一行 ⇒
+   * PUT 404 ⇒ 先 POST 建行（带本地 id），再 PUT 置顶。
+   */
+  setPinned: async (id, pinned) => {
+    set((state) => ({
+      conversations: reorderAfterPin(state.conversations, id, pinned),
+    }))
+    try {
+      await apiPinConversation(id, pinned)
+    } catch {
+      try {
+        const conv = get().conversations.find((c) => c.id === id)
+        await apiCreateConversation(conv?.title || '新对话', id)
+        get().clearDraftFlag(id)
+        await apiPinConversation(id, pinned)
+      } catch {
+        // 后端不可用: 保持本地乐观状态（本 store 的乐观更新哲学），不阻断交互
+      }
+    }
   },
 
   /**

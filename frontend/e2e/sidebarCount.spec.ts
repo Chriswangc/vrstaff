@@ -27,7 +27,7 @@
 
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test'
 import { AUTH_STATE_PATH } from './authState'
-import { openSettings } from './nav'
+import { gotoModule } from './nav'
 import { apiGet, apiPost, apiDelete } from './api'
 
 test.use({ storageState: AUTH_STATE_PATH })
@@ -45,11 +45,11 @@ interface ConversationRow {
   owner_id?: string
 }
 
-/** 打开设置页 (会话列表在设置页的「会话」组里)。 */
+/** 打开知识库模块 (会话列表在左栏「会话」分组里 = 对话管理)。 */
 async function openKnowledge(page: Page): Promise<void> {
   await page.goto('/')
   await expect(page.getByTestId('module-rail')).toBeVisible({ timeout: 30_000 })
-  await openSettings(page)
+  await gotoModule(page, 'knowledge')
   await expect(page.getByTestId('sidebar-embedded')).toBeVisible({ timeout: 15_000 })
 }
 
@@ -250,11 +250,10 @@ test.describe('会话分组的计数 · 必须说真话（浏览器级）', () =
       const before = await readMineCount(page)
 
       // ---------- 1. 新建会话 ⇒ 这是一条**本地草稿**(后端还没这一行) ----------
-      // ⭐ 2026-12-15: 新建后 onOpened 会切回标准 RAG 知识库画布
-      //   ⇒ 要再看会话列表与计数, 需要回设置页。
+      // ⭐ 2026-12-15: 新建后 onOpened 会切回默认主画布 (知识问答);
+      //   会话列表仍在左栏「会话」分组里, 无需切页。
       await page.getByRole('button', { name: /新建会话/ }).click()
       await expect(page.getByPlaceholder('输入您的问题...')).toBeVisible({ timeout: 20_000 })
-      await openSettings(page)
       await expect(page.locator('.ant-conversations-item').first()).toBeVisible({ timeout: 20_000 })
       // ⭐ 草稿必须被计入 ⇒ 标题 +1
       await expect

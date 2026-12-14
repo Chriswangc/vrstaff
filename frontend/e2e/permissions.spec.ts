@@ -91,7 +91,8 @@ test.describe('权限门 · 非 admin 账号（浏览器级）', () => {
 
       // ⭐ 反向: 其它入口必须还在 —— 否则就成了"viewer 什么都看不见"
       await expect(viewerPage.getByTestId('settings-entry-extensions')).toBeVisible({ timeout: 10_000 })
-      await expect(viewerPage.getByTestId('rail-view-chat')).toBeVisible({ timeout: 10_000 })
+      // 左栏的对话管理（会话分组）对 viewer 仍然可见
+      await expect(viewerPage.getByTestId('sidebar-embedded')).toBeVisible({ timeout: 10_000 })
     } finally {
       await viewerCtx.close()
     }

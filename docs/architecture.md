@@ -280,8 +280,8 @@ AO 的 `/ingest` · `/ingest/delete` · `/semantic/reset` 全部非阻塞 ⇒ VR
 - 前端员工体系（员工是一等对象）：
   `components/pages/`（`ChatRetrievalPage`（标准 RAG 知识库画布）/ `EmployeesPage`（名册卡阵画布）/
   `OrchestrationPage`（ActionBus 审计流水 + 任务台；DAG 画布已删）/ `ObservabilityPage`）、
-  `components/SettingsPage.tsx`（设置页：会话 / 文档与知识图谱 / 知识与检索 / 系统分组折叠承载）/
-  `shell/`（`ModuleRail.tsx`（左栏：按当前模块渲染知识库入口或虚拟员工分组 + 全局设置入口 + 唯一名册轮询挂载点）/
+  `components/SettingsPage.tsx`（设置页：文档与知识图谱 / 知识与检索 / 系统三组折叠承载；会话（对话管理）不在这里重复出现）/
+  `shell/`（`ModuleRail.tsx`（左栏：知识库模块渲染「会话」分组（对话管理，内嵌 Sidebar）+ 全局设置入口；虚拟员工模块渲染自己的分组 + 全局设置入口；唯一名册轮询挂载点）/
   `ModuleSwitch.tsx`（知识库 / 虚拟员工双模块切换器）/
   `RailGroup.tsx` / `ConversationRailGroup.tsx` / `DocumentRailGroup.tsx` /
   `StationRailGroup.tsx` / `navigation.ts`（导航规则全局单主））、

@@ -169,36 +169,36 @@ test.describe('2026-11-19 UX-v4 · 布局断言', () => {
     expect(gap, `末行右缘离容器右缘 ${gap}px ⇒ 末行留了半行空缺`).toBeLessThanOrEqual(16)
   })
 
-  test('⭐⭐ P1-13: 1280×800 下左栏两个一级入口都在视口内（标准 RAG + 设置）', async ({ page }) => {
+  test('⭐⭐ P1-13: 1280×800 下左栏对话管理（会话分组）与设置入口都在视口内', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 })
     await page.goto('/')
     await expect(page.getByTestId('module-rail')).toBeVisible({ timeout: 30_000 })
 
-    const chat = page.getByTestId('rail-view-chat')
+    const conversations = page.getByTestId('rail-group-会话')
     const settings = page.getByTestId('rail-settings')
-    await expect(chat).toBeVisible({ timeout: 30_000 })
+    await expect(conversations).toBeVisible({ timeout: 30_000 })
     await expect(settings).toBeVisible()
 
-    let boxes: { chat: { y: number; bottom: number }; settings: { y: number; bottom: number } } | null = null
+    let boxes: { conv: { y: number; bottom: number }; settings: { y: number; bottom: number } } | null = null
     await expect
       .poll(
         async () => {
-          const a = await chat.boundingBox()
+          const a = await conversations.boundingBox()
           const b = await settings.boundingBox()
           if (!a || !b) return false
           boxes = {
-            chat: { y: a.y, bottom: a.y + a.height },
+            conv: { y: a.y, bottom: a.y + a.height },
             settings: { y: b.y, bottom: b.y + b.height },
           }
           return true
         },
-        { timeout: 20_000, message: '取不到左栏两个入口的位置' },
+        { timeout: 20_000, message: '取不到左栏会话分组与设置入口的位置' },
       )
       .toBe(true)
 
-    const { chat: a, settings: b } = boxes!
-    expect(a.bottom, `标准 RAG 入口底边 ${a.bottom}px 超出视口高 800px`).toBeLessThanOrEqual(800)
+    const { conv: a, settings: b } = boxes!
+    expect(a.y, `会话分组顶边 ${a.y}px 在视口外`).toBeGreaterThanOrEqual(0)
     expect(b.bottom, `设置入口底边 ${b.bottom}px 超出视口高 800px`).toBeLessThanOrEqual(800)
-    expect(b.y, '设置入口应当在标准 RAG 入口下方').toBeGreaterThan(a.y)
+    expect(b.y, '设置入口应当在会话分组下方').toBeGreaterThan(a.y)
   })
 })

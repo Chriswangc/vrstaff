@@ -10,7 +10,7 @@
  *   **左栏内溢出元素 ≥ 14 个** ⇒ 折叠态根本没法用。
  *
  * ⭐ 2026-12-15 布局调整后:
- *   知识库模式左栏折叠后只剩 2 枚图标条目 (标准 RAG 知识库 + 设置)；
+ *   知识库模式左栏折叠后只剩 2 枚图标条目 (会话（对话管理） + 设置)；
  *   虚拟员工模块折叠后是办公室场景 / 主管 / 员工位图标条目。
  *   ⇒ 同样要求: 无输入框、无整宽块按钮、每枚条目都有可访问名。
  *
@@ -69,7 +69,7 @@ beforeEach(() => {
 })
 
 describe('折叠态左栏 · 溢出元素数 = 0 (P0-3)', () => {
-  it('⭐⭐⭐ 折叠态**不渲染**会话列表本体 (它已搬进设置页, 不在左栏里)', () => {
+  it('⭐⭐⭐ 折叠态**不渲染**会话列表本体 (只出一枚图标按钮, 点它展开左栏)', () => {
     renderRail({ module: 'knowledge', collapsed: true })
     expect(screen.queryByTestId('sidebar-embedded')).toBeNull()
     expect(screen.queryByTestId('rail-document-manager')).toBeNull()
@@ -84,12 +84,12 @@ describe('折叠态左栏 · 溢出元素数 = 0 (P0-3)', () => {
     ).toBe(0)
   })
 
-  it('⭐⭐ 折叠态知识库只剩两枚图标条目 (标准 RAG 知识库 + 设置)', () => {
+  it('⭐⭐ 折叠态知识库只剩两枚图标条目 (对话管理（会话） + 设置)', () => {
     const { container } = renderRail({ module: 'knowledge', collapsed: true })
     const items = [...container.querySelectorAll('.rail-item')]
     expect(items.map((el) => el.getAttribute('data-testid')).sort()).toEqual([
+      'rail-conversations-collapsed',
       'rail-settings',
-      'rail-view-chat',
     ])
     // 文字标签退场 (只出图标), 但可访问名不能丢
     expect(container.querySelectorAll('.rail-item-label').length).toBe(0)

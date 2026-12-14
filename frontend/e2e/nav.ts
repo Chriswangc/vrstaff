@@ -7,11 +7,13 @@
  * ⭐ 2026-12-15 布局调整后的入口表 (views.ts 是唯一真相源):
  *   · 「知识库」与「虚拟员工」是**并列的两个大模块**, 左栏顶部模块切换器
  *     (`module-switch-knowledge` / `module-switch-workforce`) 可随时切换。
- *   · 知识库模式左栏只留「标准 RAG 知识库」(`rail-view-chat`) + 底部「设置」
- *     (`rail-settings`); 知识库侧其余入口收进设置页 (分组折叠)。
+ *   · 知识库模式左栏只有「会话（对话管理：新建/搜索/历史列表）」+ 底部「设置」
+ *     (`rail-settings`); 默认主画布是知识问答(chat), 左栏**没有**
+ *     「标准 RAG 知识库」这个导航项 —— 回对话靠会话列表/新建会话。
+ *   · 知识库侧其余入口收进设置页 (分组折叠)。
  *   · 虚拟员工模块保留自己的左栏分组 (工位 / 编排 / 审批 / 观测)。
  *
- *   chat         → 模块[知识库] → 标准 RAG 知识库 (rail-view-chat)
+ *   chat         → 模块[知识库] → 对话画布 (已在对话画布则不动; 否则点会话项/新建会话)
  *   docs         → 设置页 → 文档管理 (rail-document-manager)   ⇒ 右抽屉
  *   graph        → 设置页 → 知识图谱 (rail-graph)              ⇒ 70vw 右抽屉
  *   ontology     → 设置页 → 知识与检索 → 本体 (settings-entry-ontology)
@@ -99,12 +101,38 @@ export async function openSettings(page: Page): Promise<void> {
   await page.getByTestId('settings-page').waitFor({ state: 'visible', timeout: 30_000 })
 }
 
+/**
+ * 回到知识库默认主画布（知识问答）。
+ *
+ * ⭐ 2026-12-15: 左栏不再有 rail-view-chat 静态条目 —— 对话画布通过
+ *   「会话」分组进入：已在对话画布(输入框可见)则不动；否则点第一条会话
+ *   （没有会话就点「新建会话」）⇒ onOpened 切回 chat 画布。
+ */
+export async function gotoChat(page: Page): Promise<void> {
+  await gotoModule(page, 'knowledge')
+  const input = page.getByPlaceholder('输入您的问题...')
+  if (await input.isVisible().catch(() => false)) return
+
+  const vp = page.viewportSize()
+  if (vp && vp.width <= NARROW_BREAKPOINT) await ensureRailOpen(page)
+
+  const firstConv = page.locator('.module-rail .ant-conversations-item').first()
+  if (await firstConv.count()) {
+    await firstConv.waitFor({ state: 'visible', timeout: 30_000 })
+    await firstConv.click()
+  } else {
+    const createBtn = page.locator('.module-rail').getByRole('button', { name: /新建会话/ })
+    await createBtn.waitFor({ state: 'visible', timeout: 30_000 })
+    await createBtn.click()
+  }
+  await input.waitFor({ state: 'visible', timeout: 30_000 })
+}
+
 export async function gotoView(page: Page, view: string): Promise<void> {
   switch (view) {
     // ---------- 知识库模块 ----------
     case 'chat':
-      await gotoModule(page, 'knowledge')
-      await clickWhenReady(page, 'rail-view-chat')
+      await gotoChat(page)
       return
     case 'settings':
       await openSettings(page)

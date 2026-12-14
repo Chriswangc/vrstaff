@@ -39,8 +39,9 @@ interface Props {
   /** 点图标按钮 ⇒ 展开左栏 (折叠态装不下列表, 只能把人带回展开态) */
   onExpand?: () => void
   /**
-   * ⭐ 2026-12-15: 会话列表现在住在设置页里 —— 选中或新建会话后
-   *   需要切回「标准 RAG 知识库」画布，否则用户看不到对话本体。
+   * ⭐ 2026-12-15: 会话列表住在左栏「会话」分组里（设置页 / 本体等非对话
+   *   画布上它仍可见）—— 选中或新建会话后需要切回知识问答画布，
+   *   否则用户看不到对话本体。
    */
   onOpened?: () => void
 }
@@ -105,6 +106,7 @@ export default function ConversationRailGroup({
         useChatStore.getState().resetTransient()
       }}
       onRename={(id, title) => convActions.rename(id, title)}
+      onPin={(id, pinned) => convActions.setPinned(id, pinned)}
     />
   )
 }

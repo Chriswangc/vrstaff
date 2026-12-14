@@ -180,6 +180,17 @@ class RenameConversationRequest(BaseModel):
     title: str
 
 
+class PinConversationRequest(BaseModel):
+    """置顶 / 取消置顶（2026-12-15）。
+
+    置顶是会话自身属性（落 conversations.pinned），列表按
+    `pinned DESC, updated_at DESC` 排 ⇒ 置顶会话永远排在列表最前，
+    且刷新页面后仍然保留。
+    """
+
+    pinned: bool
+
+
 # ============================================================
 # 持久化辅助函数（供 chat.py 调用）
 # ============================================================
@@ -475,6 +486,7 @@ def list_conversations(
             SELECT c.id, c.title, c.created_at, c.updated_at,
                    c.user_id,
                    c.pending_interrupt,
+                   c.pinned,
                    COALESCE(u.username, '(已删除用户)') AS owner_name,
                    COUNT(m.id) AS message_count
             FROM conversations c
@@ -487,7 +499,8 @@ def list_conversations(
             --   PG 把它当**错误**(column must appear in the GROUP BY clause)。
             --   带上之后分组结果**逐字不变**（u.username 由 c.user_id 唯一决定）。
             GROUP BY c.id, u.username
-            ORDER BY c.updated_at DESC
+            -- ⭐ 2026-12-15: 置顶优先; 同档内仍按 updated_at DESC (最近更新在前)
+            ORDER BY c.pinned DESC, c.updated_at DESC
             LIMIT ? OFFSET ?
         """, (search_flag, like_pattern, admin_flag, user.id, limit, offset)).fetchall()
 
@@ -589,6 +602,9 @@ def list_conversations(
                     #   都会被后端当成"对旧追问的回复"⇒ 问题被吞。
                     #   ⚠️ 必须是 bool: 0/1 会让"这个字段有没有"变得含糊。
                     "pending_interrupt": bool(row["pending_interrupt"]),
+                    # ⭐ 2026-12-15: 置顶状态 —— 列表排序已按 pinned DESC 优先
+                    #   (前端同口径渲染, 刷新后顺序仍一致)。
+                    "pinned": bool(row["pinned"]),
                     # 前端据此区分"我的会话"与"其他用户"
                     "owner_id": row["user_id"] or "",
                     "owner_name": row["owner_name"],
@@ -781,6 +797,8 @@ def get_conversation(
             #   前端在**切换会话**时载入本详情 ⇒ 顺手把挂起态也带上,
             #   界面就能立刻知道"这条在等我" (不必等下一次刷列表)。
             "pending_interrupt": bool(conv["pending_interrupt"]),
+            # ⭐ 2026-12-15: 详情同样带出置顶态（切会话时界面立刻知道）
+            "pinned": bool(conv["pinned"]),
             "messages": [
                 {
                     "id": msg["id"],
@@ -891,5 +909,38 @@ def rename_conversation(
         )
         conn.commit()
         return {"ok": True, "id": conversation_id, "title": req.title.strip()}
+    finally:
+        conn.close()
+
+
+@router.put("/{conversation_id}/pin")
+def pin_conversation(
+    conversation_id: str,
+    req: PinConversationRequest,
+    user: UserContext = Depends(get_current_user),
+):
+    """置顶 / 取消置顶会话. 仅 owner 或持有 user:manage 者可操作.
+
+    ⚠️ 不动 updated_at: 置顶只改变排序优先级（pinned DESC），
+    若顺手把 updated_at 顶到最新, 取消置顶后它的位置就会永久漂到最前,
+    与「取消置顶恢复原顺序」的直觉不符。
+    """
+    conn = get_db()
+    try:
+        conv = conn.execute(
+            "SELECT user_id FROM conversations WHERE id = ?",
+            (conversation_id,),
+        ).fetchone()
+        if not conv:
+            raise HTTPException(status_code=404, detail="对话不存在")
+        if conv["user_id"] != user.id and not user.has_permission(MANAGE_CONVERSATIONS_PERMISSION):
+            raise HTTPException(status_code=404, detail="对话不存在")
+        pinned = bool(req.pinned)
+        conn.execute(
+            "UPDATE conversations SET pinned = ? WHERE id = ?",
+            (pinned, conversation_id),
+        )
+        conn.commit()
+        return {"ok": True, "id": conversation_id, "pinned": pinned}
     finally:
         conn.close()

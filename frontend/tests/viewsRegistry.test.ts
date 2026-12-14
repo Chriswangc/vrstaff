@@ -10,8 +10,9 @@
  * ⭐⭐ 2026-12-15 布局调整:
  *   · 「知识库」与「虚拟员工」仍是**并列的两个大模块**, 顶部模块切换器
  *     可在两者之间切换 (模块各记各的最后画布)。
- *   · 知识库模式左栏只留「标准 RAG 知识库」(chat) 一个一级页面;
- *     知识库侧其余入口收进设置页 (SETTINGS_GROUPS, 4 组可折叠)。
+ *   · 知识库模式默认主画布是知识问答(chat)；左栏只剩「会话（对话管理）」
+ *     + 底部设置 —— 不再出现「标准 RAG 知识库」导航项/标签。
+ *     知识库侧其余入口收进设置页 (SETTINGS_GROUPS, 3 组可折叠)。
  *   · 虚拟员工模块保留自己的左栏分组 (工位 / 编排 / 审批 / 观测),
  *     不塞进设置页。
  *
@@ -203,11 +204,11 @@ describe('左栏分组表 (可达性契约)', () => {
     }
   })
 
-  it('⭐ 知识库左栏只剩标准 RAG 知识库; 虚拟员工保留工位/编排/审批/观测', () => {
+  it('⭐ 知识库左栏只有会话（对话管理）列表分组; 虚拟员工保留工位/编排/审批/观测', () => {
     const knowledge = railGroupsOf('knowledge')
-    expect(knowledge.map((g) => g.id)).toEqual(['knowledge-home'])
-    expect(knowledge[0].canvas).toEqual(['chat'])
-    expect(knowledge[0].list, 'knowledge-home 是静态入口组, 不该带动态列表').toBeUndefined()
+    expect(knowledge.map((g) => g.id)).toEqual(['conversations'])
+    expect(knowledge[0].list).toBe('conversations')
+    expect(knowledge[0].canvas, '知识库左栏没有静态画布导航项(不出现「标准 RAG 知识库」)').toBeUndefined()
 
     expect(railGroupsOf('workforce').map((g) => g.id)).toEqual([
       'stations',
@@ -217,9 +218,10 @@ describe('左栏分组表 (可达性契约)', () => {
     ])
   })
 
-  it('⭐ 知识库主入口文案是「标准 RAG 知识库」', () => {
-    expect(VIEWS.chat.label).toBe('标准 RAG 知识库')
+  it('⭐ chat 仍是知识库默认主画布, 但没有左栏静态条目 (入口走会话列表)', () => {
+    expect(defaultViewOf('knowledge')).toBe('chat')
     expect(VIEWS.chat.module).toBe('knowledge')
+    expect(LIST_VIEWS.conversations).toContain('chat')
   })
 
   it('⭐ 本体是知识库模块的 rail 型视图, 入口在设置页「知识与检索」组', () => {
@@ -244,10 +246,9 @@ describe('左栏分组表 (可达性契约)', () => {
 })
 
 describe('设置页分组 (知识库侧入口)', () => {
-  it('⭐ 设置区左栏入口只有「设置」; 4 个分组按声明顺序', () => {
+  it('⭐ 设置区左栏入口只有「设置」; 3 个分组按声明顺序 (会话已回到左栏)', () => {
     expect(SETTINGS_VIEWS).toEqual(['settings'])
     expect(SETTINGS_GROUPS.map((g) => g.id)).toEqual([
-      'conversations',
       'documents',
       'knowledge',
       'system',
@@ -272,11 +273,13 @@ describe('设置页分组 (知识库侧入口)', () => {
     expect(SETTINGS_GROUPS.some((g) => g.id === 'workforce')).toBe(false)
   })
 
-  it('⭐⭐ 设置页承载知识库侧动态列表与静态入口 (会话/文档/本体/拓展/管理)', () => {
+  it('⭐⭐ 设置页承载知识库侧动态列表与静态入口 (文档/图谱/本体/拓展/管理)', () => {
     const hosted = new Set(settingsHostedViews())
-    for (const v of ['chat', 'docs', 'graph', 'ontology', 'extensions', 'admin'] as View[]) {
+    for (const v of ['docs', 'graph', 'ontology', 'extensions', 'admin'] as View[]) {
       expect(hosted.has(v), `设置页承载列表缺 ${v}`).toBe(true)
     }
+    // 会话（对话管理）住在左栏「会话」分组 ⇒ 不在设置页承载列表里
+    expect(hosted.has('chat')).toBe(false)
     // 页签深链视图不归设置页
     expect(hosted.has('tasks')).toBe(false)
     expect(hosted.has('dashboard')).toBe(false)

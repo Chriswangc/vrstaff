@@ -32,7 +32,7 @@
 
 import { test, expect, type Page } from '@playwright/test'
 import { AUTH_STATE_PATH } from './authState'
-import { gotoModule, gotoView, openSettings } from './nav'
+import { gotoChat, gotoModule, gotoView, openSettings } from './nav'
 
 test.use({ storageState: AUTH_STATE_PATH })
 
@@ -63,29 +63,61 @@ test.describe('应用左栏（浏览器级）', () => {
     expect(Math.abs(kb!.x - wf!.x), '两个模块入口应在水平方向分开').toBeGreaterThan(10)
   })
 
-  test('⭐ 知识库模式左栏只剩两个入口: 标准 RAG 知识库 + 底部设置; 顶部保留双模块切换', async ({ page }) => {
+  test('⭐ 知识库模式左栏 = 会话（对话管理）+ 设置; 无「标准 RAG 知识库」标签; 默认画布仍是知识问答', async ({ page }) => {
     await page.goto('/')
-    const chat = page.getByTestId('rail-view-chat')
+    // 默认主画布仍是知识问答（输入框可见）
+    await expect(page.getByPlaceholder('输入您的问题...')).toBeVisible({ timeout: 20_000 })
+    // 对话管理回到左栏：会话分组内嵌 Sidebar
+    const convGroup = page.getByTestId('rail-group-会话')
     const settings = page.getByTestId('rail-settings')
-    await expect(chat).toBeVisible({ timeout: 20_000 })
+    await expect(convGroup).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByTestId('sidebar-embedded')).toBeVisible()
     await expect(settings).toBeVisible()
 
     // 顶部模块切换器: 知识库 / 虚拟员工并列可切换
     await expect(page.getByTestId('module-switch-knowledge')).toBeVisible()
     await expect(page.getByTestId('module-switch-workforce')).toBeVisible()
-    // 知识库模式不再有会话/文档/工位分组
-    await expect(page.getByTestId('rail-group-会话')).toHaveCount(0)
+    // 不再出现「标准 RAG 知识库」导航项/标签，也不再有文档/工位分组
+    await expect(page.getByTestId('rail-view-chat')).toHaveCount(0)
+    await expect(page.locator('.module-rail')).not.toContainText('标准 RAG 知识库')
     await expect(page.getByTestId('rail-group-文档')).toHaveCount(0)
     await expect(page.getByTestId('rail-group-工位')).toHaveCount(0)
 
-    // 左栏条目只有这两枚 (模块切换器是分段控件, 不算 rail-item)
-    await expect(page.locator('.module-rail .rail-item')).toHaveCount(2)
+    // 左栏静态条目只剩设置一枚 (会话列表是内嵌 Sidebar, 不算 rail-item)
+    await expect(page.locator('.module-rail .rail-item')).toHaveCount(1)
 
-    // ⭐ 几何关系: 设置固定在左栏底部 (在标准 RAG 知识库下方)
-    const [a, b] = await Promise.all([chat.boundingBox(), settings.boundingBox()])
-    expect(a, '标准 RAG 知识库入口应有布局盒').not.toBeNull()
+    // ⭐ 几何关系: 设置固定在左栏底部 (在会话分组下方)
+    const [a, b] = await Promise.all([convGroup.boundingBox(), settings.boundingBox()])
+    expect(a, '会话分组应有布局盒').not.toBeNull()
     expect(b, '设置入口应有布局盒').not.toBeNull()
-    expect(b!.y, '设置入口应在标准 RAG 知识库下方').toBeGreaterThan(a!.y)
+    expect(b!.y, '设置入口应在会话分组下方').toBeGreaterThan(a!.y)
+  })
+
+  test('⭐ 会话区域视觉融入左栏: 无独立底色 / 卡片边框 / 分隔线', async ({ page }) => {
+    await page.goto('/')
+    const embedded = page.getByTestId('sidebar-embedded')
+    await expect(embedded).toBeVisible({ timeout: 20_000 })
+    const styles = await embedded.evaluate((el) => {
+      const cs = getComputedStyle(el)
+      const section = el.querySelector('.chat-side-section')
+      const secCs = section ? getComputedStyle(section) : null
+      return {
+        bg: cs.backgroundColor,
+        boxShadow: cs.boxShadow,
+        borderTop: cs.borderTopWidth,
+        borderRight: cs.borderRightWidth,
+        borderBottom: cs.borderBottomWidth,
+        borderLeft: cs.borderLeftWidth,
+        sectionBorderBottom: secCs?.borderBottomWidth ?? '',
+      }
+    })
+    // 透明 ⇒ 直接承接 .module-rail 的玻璃底, 不另起一块白底卡片
+    expect(styles.bg, '会话区域应透明融入侧栏背景').toBe('rgba(0, 0, 0, 0)')
+    expect(styles.boxShadow, '会话区域不应自带卡片投影').toBe('none')
+    for (const side of ['borderTop', 'borderRight', 'borderBottom', 'borderLeft'] as const) {
+      expect(styles[side], `会话区域不应有 ${side}`).toBe('0px')
+    }
+    expect(styles.sectionBorderBottom, '内嵌态顶部区块不应有分隔线').toBe('0px')
   })
 
   test('⭐ 折叠态: 头部与两枚入口不溢出（都在左栏内可点）', async ({ page }) => {
@@ -96,7 +128,7 @@ test.describe('应用左栏（浏览器级）', () => {
     // 折叠后左栏只剩 64px ⇒ 元素挤一行必然被裁掉 ⇒ 这里钉住"都在框内"。
     const rail = await page.getByTestId('module-rail').boundingBox()
     expect(rail).not.toBeNull()
-    for (const id of ['module-switch-knowledge', 'module-switch-workforce', 'rail-view-chat', 'rail-settings']) {
+    for (const id of ['module-switch-knowledge', 'module-switch-workforce', 'rail-conversations-collapsed', 'rail-settings']) {
       const box = await page.getByTestId(id).boundingBox()
       expect(box, `${id} 应有布局盒`).not.toBeNull()
       expect(box!.x, `${id} 不应溢出左栏左边界`).toBeGreaterThanOrEqual(rail!.x - 1)
@@ -112,28 +144,24 @@ test.describe('应用左栏（浏览器级）', () => {
 
   test('折叠态只剩图标(有可访问名) —— 展开后文字回来', async ({ page }) => {
     await page.goto('/')
-    await expect(page.getByTestId('rail-view-chat')).toBeVisible({ timeout: 20_000 })
-    await expect(page.getByTestId('rail-settings')).toBeVisible()
-
-    // 展开态: 文字标签可见
-    await expect(page.getByTestId('rail-view-chat')).toContainText('标准 RAG 知识库')
+    await expect(page.getByTestId('rail-group-会话')).toBeVisible({ timeout: 20_000 })
     await expect(page.getByTestId('rail-settings')).toContainText('设置')
 
     // 折叠 —— 走真实按钮, 不是改 store
     await page.getByRole('button', { name: '折叠侧栏' }).click()
 
-    // ⭐ 折叠后两枚入口**还在**(只是文字藏起来了): 折叠是省空间, 不是赶人走
-    await expect(page.getByTestId('rail-view-chat')).toBeVisible({ timeout: 10_000 })
-    await expect(page.getByTestId('rail-view-chat')).not.toContainText('标准 RAG 知识库')
+    // ⭐ 折叠后对话管理与设置**还在**(只是文字藏起来了): 折叠是省空间, 不是赶人走
+    const conv = page.getByTestId('rail-conversations-collapsed')
+    await expect(conv).toBeVisible({ timeout: 10_000 })
     await expect(page.getByTestId('rail-settings')).not.toContainText('设置')
     // 可访问名不能丢
-    await expect(page.getByTestId('rail-view-chat')).toHaveAttribute('aria-label', '标准 RAG 知识库')
+    await expect(conv).toHaveAttribute('aria-label', '会话')
     await expect(page.getByTestId('rail-settings')).toHaveAttribute('aria-label', '设置')
 
-    // 展开回来
+    // 展开回来 → 会话列表本体回来
     await page.getByRole('button', { name: '展开侧栏' }).click()
-    await expect(page.getByTestId('rail-view-chat')).toContainText('标准 RAG 知识库')
-    await expect(page.getByTestId('rail-settings')).toContainText('设置')
+    await expect(page.getByTestId('rail-group-会话')).toBeVisible()
+    await expect(page.getByTestId('sidebar-embedded')).toBeVisible()
   })
 
   test('虚拟员工模块工位组点员工 → 进的是**那个员工**的工作台', async ({ page }) => {
@@ -182,16 +210,19 @@ test.describe('应用左栏（浏览器级）', () => {
     await expect(page.getByTestId(CHIEF_HOME)).toBeVisible({ timeout: 20_000 })
   })
 
-  test('⭐⭐ 设置页承载知识库侧全部入口: 四个分组 + 可折叠展开 (虚拟员工不在这里)', async ({ page }) => {
+  test('⭐⭐ 设置页承载知识库侧其余入口: 三个分组 + 可折叠展开 (会话在左栏, 虚拟员工不在这里)', async ({ page }) => {
     await page.goto('/')
     await openSettings(page)
 
-    for (const id of ['conversations', 'documents', 'knowledge', 'system']) {
+    for (const id of ['documents', 'knowledge', 'system']) {
       await expect(page.getByTestId(`settings-group-${id}`)).toBeVisible({ timeout: 20_000 })
     }
+    await expect(page.getByTestId('settings-group-conversations')).toHaveCount(0)
     await expect(page.getByTestId('settings-group-workforce')).toHaveCount(0)
-    // 组内的动态列表 / 静态入口 / 抽屉入口都在设置页里
+    // 会话（对话管理）只在左栏，不在设置页里重复出现
     await expect(page.getByTestId('sidebar-embedded')).toBeVisible()
+    await expect(page.locator('[data-testid="settings-page"] [data-testid="sidebar-embedded"]')).toHaveCount(0)
+    // 组内的动态列表 / 静态入口 / 抽屉入口都在设置页里
     await expect(page.getByTestId('rail-document-manager')).toBeVisible()
     await expect(page.getByTestId('rail-graph')).toBeVisible()
     await expect(page.getByTestId('settings-entry-ontology')).toBeVisible()
@@ -211,14 +242,14 @@ test.describe('应用左栏（浏览器级）', () => {
     }
 
     // 折叠 / 展开走真实按钮 (aria-expanded 同步)
-    const toggle = page.getByTestId('settings-group-toggle-conversations')
+    const toggle = page.getByTestId('settings-group-toggle-documents')
     await expect(toggle).toHaveAttribute('aria-expanded', 'true')
     await toggle.click()
     await expect(toggle).toHaveAttribute('aria-expanded', 'false')
-    await expect(page.getByTestId('sidebar-embedded')).toHaveCount(0)
+    await expect(page.getByTestId('rail-document-manager')).toHaveCount(0)
     await toggle.click()
     await expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    await expect(page.getByTestId('sidebar-embedded')).toBeVisible()
+    await expect(page.getByTestId('rail-document-manager')).toBeVisible()
   })
 
   test('⭐⭐ 知识库侧设置页保持设置选中; 切到虚拟员工模块后不误高亮设置, 切回知识库记住设置页', async ({ page }) => {
@@ -229,12 +260,10 @@ test.describe('应用左栏（浏览器级）', () => {
     await page.getByTestId('settings-entry-ontology').click()
     await expect(page.getByTestId('settings-page')).toHaveCount(0, { timeout: 20_000 })
     await expect(page.getByTestId('rail-settings')).toHaveAttribute('aria-current', 'page')
-    await expect(page.getByTestId('rail-view-chat')).not.toHaveAttribute('aria-current', 'page')
 
-    // 回标准 RAG 知识库 → 选中切回标准 RAG 入口
-    await page.getByTestId('rail-view-chat').click()
+    // 回知识问答画布 (通过左栏对话管理) → 设置不再高亮
+    await gotoChat(page)
     await expect(page.getByPlaceholder('输入您的问题...')).toBeVisible({ timeout: 20_000 })
-    await expect(page.getByTestId('rail-view-chat')).toHaveAttribute('aria-current', 'page')
     await expect(page.getByTestId('rail-settings')).not.toHaveAttribute('aria-current', 'page')
 
     // 再进设置页 → 仍能回设置

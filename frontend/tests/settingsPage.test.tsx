@@ -4,13 +4,14 @@
  * ============================================================
  *
  * 守的性质 (2026-12-15 布局调整):
- *   1. 知识库侧其余功能入口都按 SETTINGS_GROUPS 分组住在设置页里;
+ *   1. 知识库侧其余功能入口都按 SETTINGS_GROUPS 分组住在设置页里 (3 组);
  *   2. 分组可折叠/展开 (aria-expanded + 内容真消失/回来);
  *   3. 点页面入口 → onNavigate 收到原 view id;
- *   4. 动态列表 (会话 / 文档) 仍由原组件承载 —— 不复制第二份;
+ *   4. 动态列表 (文档) 仍由原组件承载 —— 不复制第二份;
  *   5. 管理入口按 role:manage 权限码过滤;
  *   6. 虚拟员工是**并列模块**、有自己左栏导航 ⇒ 不在设置页里
- *      (设置页不渲染工位/编排/审批/观测入口)。
+ *      (设置页不渲染工位/编排/审批/观测入口);
+ *   7. 会话（对话管理）回到左栏「会话」分组 ⇒ 设置页**不再重复**出现会话入口。
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest'
@@ -49,18 +50,23 @@ function renderSettings(over: Partial<React.ComponentProps<typeof SettingsPage>>
 }
 
 describe('SettingsPage · 分组与入口', () => {
-  it('⭐⭐ 设置页包含全部声明的分组 (4 组, 不含虚拟员工模块)', () => {
+  it('⭐⭐ 设置页包含全部声明的分组 (3 组: 文档与图谱 / 知识与检索 / 系统; 不含虚拟员工与会话)', () => {
     renderSettings()
     for (const g of SETTINGS_GROUPS) {
       expect(screen.getByTestId(`settings-group-${g.id}`), `缺分组 ${g.id}`).toBeTruthy()
       expect(screen.getByTestId(`settings-group-toggle-${g.id}`)).toBeTruthy()
     }
     expect(SETTINGS_GROUPS.map((g) => g.id)).toEqual([
-      'conversations',
       'documents',
       'knowledge',
       'system',
     ])
+  })
+
+  it('⭐⭐ 对话管理（会话）已回到左栏 ⇒ 设置页不再重复放会话分组/会话列表', () => {
+    renderSettings()
+    expect(screen.queryByTestId('settings-group-conversations')).toBeNull()
+    expect(screen.queryByTestId('sidebar-embedded')).toBeNull()
   })
 
   it('⭐⭐ 静态视图入口都渲染出来, 点击后 onNavigate 收到原 view id', () => {
@@ -79,9 +85,8 @@ describe('SettingsPage · 分组与入口', () => {
     expect(useDrawerStore.getState().kind).toBe('retrieval-config')
   })
 
-  it('⭐⭐ 动态列表由原组件承载: 会话/文档入口都在设置页里', () => {
+  it('⭐⭐ 动态列表由原组件承载: 文档/图谱入口都在设置页里', () => {
     renderSettings()
-    expect(screen.getByTestId('sidebar-embedded')).toBeTruthy()
     expect(screen.getByTestId('rail-document-manager')).toBeTruthy()
     expect(screen.getByTestId('rail-graph')).toBeTruthy()
   })

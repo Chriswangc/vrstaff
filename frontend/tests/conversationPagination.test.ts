@@ -15,6 +15,7 @@ vi.mock('../src/api/chat', () => ({
   getConversation: vi.fn(async () => ({ messages: [] })),
   deleteConversation: vi.fn(async () => ({ deleted: true })),
   renameConversation: vi.fn(async () => ({ ok: true })),
+  pinConversation: vi.fn(async () => ({ ok: true, id: 'x', pinned: false })),
 }))
 
 const { useConversationStore } = await import('../src/stores/conversation')

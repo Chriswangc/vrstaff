@@ -91,6 +91,19 @@ export async function renameConversation(id: string, title: string) {
   })
 }
 
+/**
+ * ⭐ 置顶 / 取消置顶 (2026-12-15)
+ *
+ * 落库 conversations.pinned ⇒ 刷新页面后置顶仍在。
+ * 列表排序 pinned DESC, updated_at DESC ⇒ 置顶会话永远排最前。
+ */
+export async function pinConversation(id: string, pinned: boolean) {
+  return request<{ ok: boolean; id: string; pinned: boolean }>(`/conversations/${id}/pin`, {
+    method: 'PUT',
+    body: JSON.stringify({ pinned }),
+  })
+}
+
 /** 提交反馈 */
 export async function submitFeedback(
   messageId: string,

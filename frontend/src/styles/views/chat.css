@@ -496,11 +496,34 @@
      (deadCssClassGuard 会红: 类名在 CSS 里有规则, 但没有任何组件用上它)。 */
 .chat-sidebar-conversation-title
 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
   font-size: var(--text-sm);
   color: var(--text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Sidebar.tsx · 会话标题文字（与置顶徽标同一行时负责省略号） */
+.chat-sidebar-conversation-name
+{
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Sidebar.tsx · 置顶徽标 (2026-12-15) —— 沿用三级文字色 + 小字号 */
+.chat-sidebar-pin-badge
+{
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
 }
 
 /* ---------- Sidebar.tsx · 面板容器 (2026-11-19 批次 UX-v4 · 设计 P1-13) ----------
@@ -537,6 +560,10 @@
      ⚠️ 上限取 min(360px, 42vh): 360px 是「四列卡片区 + 文档组标题」的
         高度预算; 42vh 保证超矮视口 (800px 以下) 不至于把列表压没。 */
   max-height: min(360px, 42vh);
+  /* ⭐ 2026-12-15: 会话区域融入左栏 —— 透明承接 .module-rail 的玻璃底,
+     不另起卡片、边框或不同底色 (此前 .side-panel 的 --bg-canvas 会在
+     玻璃侧栏里铺出一块白底, 观感上与侧栏分层)。 */
+  background: transparent;
 }
 
 /* Sidebar.tsx */
@@ -554,6 +581,12 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+/* ⭐ 2026-12-15: 内嵌到应用左栏时不要分隔边框 —— 会话区域与侧栏一体 */
+.side-panel--embedded .chat-side-section
+{
+  border-bottom: none;
 }
 
 /* Sidebar.tsx */
